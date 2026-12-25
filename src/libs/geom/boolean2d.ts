@@ -1,5 +1,6 @@
 import { Point2D } from './types';
 import { pointInPolygon, polygonSignedArea } from './curves';
+import { exactLoopSignedArea, type ExactLoopArea } from './exactMeasure';
 
 /**
  * 2D polygon Boolean operations for REGION (UNION / SUBTRACT / INTERSECT).
@@ -29,6 +30,8 @@ interface ArrEdge {
   inA: boolean;
   inB: boolean;
   src: number;
+  /** Optional source curve ID (-1 = straight segment, >= 0 = curve index in caller's curve table). */
+  curve: number;
 }
 
 /**
@@ -132,7 +135,7 @@ function dedupeEdges(edges: readonly ArrEdge[], idBound: number): ArrEdge[] {
       old.inA = old.inA !== e.inA;
       old.inB = old.inB !== e.inB;
     } else {
-      map.set(key, { u, v, inA: e.inA, inB: e.inB, src: e.src });
+      map.set(key, { u, v, inA: e.inA, inB: e.inB, src: e.src, curve: e.curve });
     }
   }
   return [...map.values()].filter((e) => e.inA || e.inB);
@@ -150,7 +153,7 @@ function dedupeEdgesByString(edges: readonly ArrEdge[]): ArrEdge[] {
       old.inA = old.inA !== e.inA;
       old.inB = old.inB !== e.inB;
     } else {
-      map.set(key, { u, v, inA: e.inA, inB: e.inB, src: e.src });
+      map.set(key, { u, v, inA: e.inA, inB: e.inB, src: e.src, curve: e.curve });
     }
   }
   return [...map.values()].filter((e) => e.inA || e.inB);
@@ -240,7 +243,7 @@ function splitPass(edges: readonly ArrEdge[], pool: VertexPool, tol: number): Ar
     const param = (id: number): number => (pts[id].x - a.x) * dx + (pts[id].y - a.y) * dy;
     const chain = [e.u, ...[...s].sort((p, q) => param(p) - param(q)), e.v];
     for (let k = 1; k < chain.length; k++) {
-      out.push({ u: chain[k - 1], v: chain[k], inA: e.inA, inB: e.inB, src: e.src });
+      out.push({ u: chain[k - 1], v: chain[k], inA: e.inA, inB: e.inB, src: e.src, curve: e.curve });
     }
   }
   return dedupeEdges(out, pts.length);
@@ -251,20 +254,25 @@ function buildArrangement(
   loopsB: readonly Point2D[][],
   pool: VertexPool,
   tol: number,
+  edgeCurvesA?: readonly (readonly number[] | undefined)[],
+  edgeCurvesB?: readonly (readonly number[] | undefined)[],
 ): ArrEdge[] {
   const raw: ArrEdge[] = [];
   let src = 0;
-  const addLoops = (loops: readonly Point2D[][], inA: boolean): void => {
-    for (const loop of loops) {
+  const addLoops = (loops: readonly Point2D[][], inA: boolean, loopCurves?: readonly (readonly number[] | undefined)[]): void => {
+    for (let li = 0; li < loops.length; li++) {
+      const loop = loops[li];
+      const cArr = loopCurves?.[li];
       const ids = loop.map((p) => pool.id(p));
       for (let i = 0; i < ids.length; i++) {
-        raw.push({ u: ids[i], v: ids[(i + 1) % ids.length], inA, inB: !inA, src });
+        const curve = cArr && i < cArr.length ? cArr[i] : -1;
+        raw.push({ u: ids[i], v: ids[(i + 1) % ids.length], inA, inB: !inA, src, curve });
       }
       src++;
     }
   };
-  addLoops(loopsA, true);
-  addLoops(loopsB, false);
+  addLoops(loopsA, true, edgeCurvesA);
+  addLoops(loopsB, false, edgeCurvesB);
 
   let edges = dedupeEdges(raw, pool.pts.length);
   // Snapping can nudge edges by up to `tol`, so repeat until planar (normally 2 passes).
@@ -328,6 +336,7 @@ function selectEdges(
   pts: readonly Point2D[],
   op: BooleanOp,
   srcOut?: number[],
+  curveOut?: number[],
 ): Array<[number, number]> {
   if (edges.length === 0) return [];
   const byY = new BandIndex(edges, (v) => pts[v].y);
@@ -369,6 +378,7 @@ function selectEdges(
     const nearIsLeft = steep ? q.y < p.y : q.x > p.x;
     out.push(nearIsLeft === near ? [e.u, e.v] : [e.v, e.u]);
     srcOut?.push(e.src);
+    curveOut?.push(e.curve);
   }
   return out;
 }
@@ -376,30 +386,35 @@ function selectEdges(
 /**
  * Stitch directed edges into simple loops of vertex ids. With `srcs` (one per directed edge), `loopSrc` receives
  * for every loop the source of the edge whose turn in the scan started the path the loop was traced on.
+ * With `edgeCurves`, `loopCurvesOut` receives the parallel per-edge curve IDs for each stitched loop.
  */
 function stitch(
   dirEdges: ReadonlyArray<[number, number]>,
   pts: readonly Point2D[],
   srcs?: readonly number[],
   loopSrc?: number[],
+  edgeCurves?: readonly number[],
+  loopCurvesOut?: number[][],
 ): number[][] {
-  const outgoing = new Map<number, number[]>();
-  for (const [u, v] of dirEdges) {
+  const outgoing = new Map<number, Array<{ to: number; curve: number }>>();
+  for (let di = 0; di < dirEdges.length; di++) {
+    const [u, v] = dirEdges[di];
+    const curve = edgeCurves ? edgeCurves[di] : -1;
     const list = outgoing.get(u);
-    if (list) list.push(v);
-    else outgoing.set(u, [v]);
+    if (list) list.push({ to: v, curve });
+    else outgoing.set(u, [{ to: v, curve }]);
   }
 
   /** Remove and return the next vertex from `at`, hugging the material (sharpest left turn). */
-  const takeNext = (from: number, at: number): number => {
+  const takeNext = (from: number, at: number): { to: number; curve: number } | null => {
     const list = outgoing.get(at);
-    if (!list || list.length === 0) return -1;
+    if (!list || list.length === 0) return null;
     let best = 0;
     if (list.length > 1) {
       const back = Math.atan2(pts[from].y - pts[at].y, pts[from].x - pts[at].x);
       let bestCw = Infinity;
       for (let i = 0; i < list.length; i++) {
-        const w = pts[list[i]];
+        const w = pts[list[i].to];
         let cw = back - Math.atan2(w.y - pts[at].y, w.x - pts[at].x);
         while (cw <= 1e-12) cw += Math.PI * 2;
         if (cw < bestCw) {
@@ -417,9 +432,12 @@ function stitch(
     const list = outgoing.get(start);
     if (!list || list.length === 0) continue;
     const path = [start];
+    const pathCurves: number[] = [];
     const seen = new Map<number, number>([[start, 0]]);
     let prev = start;
-    let cur = list.pop() as number;
+    const first = list.pop()!;
+    let cur = first.to;
+    let curCurve = first.curve;
     for (;;) {
       const at = seen.get(cur);
       if (at !== undefined) {
@@ -428,17 +446,21 @@ function stitch(
         if (loop.length >= 3) {
           loops.push(loop);
           if (loopSrc && srcs) loopSrc.push(srcs[di]);
+          if (loopCurvesOut) loopCurvesOut.push([...pathCurves.slice(at), curCurve]);
         }
         for (const id of path.splice(at + 1)) seen.delete(id);
+        pathCurves.splice(at);
         if (at === 0) break;
       } else {
         seen.set(cur, path.length);
         path.push(cur);
+        pathCurves.push(curCurve);
       }
       const next = takeNext(prev, cur);
-      if (next < 0) break; // numerically unbalanced remnant: drop the open chain
+      if (!next) break; // numerically unbalanced remnant: drop the open chain
       prev = cur;
-      cur = next;
+      cur = next.to;
+      curCurve = next.curve;
     }
   }
   return loops;
@@ -549,6 +571,128 @@ function orderBooleanLoops(raw: Point2D[][], tol: number): Point2D[][] {
   return outers.flatMap((o) => [clean(o.pts), ...o.holes.map(clean)]);
 }
 
+/** Drop split vertices in straight runs (`curve === -1` on both incident edges) while keeping curve IDs aligned. */
+function removeCollinearWithCurves(
+  loop: readonly Point2D[],
+  curves: readonly number[],
+  tol: number,
+): { pts: Point2D[]; curves: number[] } {
+  let pts = loop.slice();
+  let curCurves = curves.slice();
+  for (let changed = true; changed && pts.length >= 3; ) {
+    changed = false;
+    const out: Point2D[] = [];
+    const outC: number[] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const prev = out.length > 0 ? out[out.length - 1] : pts[pts.length - 1];
+      const inCurve = outC.length > 0 ? outC[outC.length - 1] : curCurves[pts.length - 1];
+      const cur = pts[i];
+      const outCurve = curCurves[i];
+      const next = i === pts.length - 1 && out.length > 0 ? out[0] : pts[(i + 1) % pts.length];
+      const base = Math.hypot(next.x - prev.x, next.y - prev.y);
+      const between = (cur.x - prev.x) * (next.x - cur.x) + (cur.y - prev.y) * (next.y - cur.y) > 0;
+      if (inCurve === -1 && outCurve === -1 && between && Math.abs(orient(prev, cur, next)) <= tol * base) {
+        changed = true;
+      } else {
+        out.push(cur);
+        outC.push(outCurve);
+      }
+    }
+    pts = out;
+    curCurves = outC;
+  }
+  return { pts, curves: curCurves };
+}
+
+/**
+ * Boolean of two multi-loop regions while preserving per-edge curve IDs (`-1` = straight, `>= 0` = source curve).
+ * Every split sub-edge inherits its source curve ID, and collinear cleanup never drops curve endpoints.
+ */
+export function booleanLoopsWithCurves2D(
+  loopsA: readonly Point2D[][],
+  edgeCurvesA: readonly (readonly number[] | undefined)[],
+  loopsB: readonly Point2D[][],
+  edgeCurvesB: readonly (readonly number[] | undefined)[],
+  op: BooleanOp,
+): { loops: Point2D[][]; edgeCurves: number[][] } {
+  const filterPaired = (
+    loops: readonly Point2D[][],
+    curves: readonly (readonly number[] | undefined)[],
+  ): { loops: Point2D[][]; curves: (readonly number[] | undefined)[] } => {
+    const outL: Point2D[][] = [];
+    const outC: (readonly number[] | undefined)[] = [];
+    for (let i = 0; i < loops.length; i++) {
+      const l = loops[i];
+      const c = curves[i];
+      const pts: Point2D[] = [];
+      const ecs: number[] = [];
+      for (let j = 0; j < l.length; j++) {
+        if (Number.isFinite(l[j].x) && Number.isFinite(l[j].y)) {
+          pts.push(l[j]);
+          ecs.push(c && j < c.length ? c[j] : -1);
+        }
+      }
+      if (pts.length >= 3) {
+        outL.push(pts);
+        outC.push(ecs);
+      }
+    }
+    return { loops: outL, curves: outC };
+  };
+  const a = filterPaired(loopsA, edgeCurvesA);
+  const b = filterPaired(loopsB, edgeCurvesB);
+  const all = [...a.loops, ...b.loops];
+  if (all.length === 0) return { loops: [], edgeCurves: [] };
+
+  const tol = snapTolerance(all);
+  const pool = new VertexPool(tol);
+  const edges = buildArrangement(a.loops, b.loops, pool, tol, a.curves, b.curves);
+  const dirCurves: number[] = [];
+  const dir = selectEdges(edges, pool.pts, op, undefined, dirCurves);
+  const stitchedCurves: number[][] = [];
+  const raw = stitch(dir, pool.pts, undefined, undefined, dirCurves, stitchedCurves).map((ids) =>
+    ids.map((i) => pool.pts[i]),
+  );
+
+  const outers: Array<{ pts: Point2D[]; curves: number[]; area: number; holes: Array<{ pts: Point2D[]; curves: number[] }> }> = [];
+  const holes: Array<{ pts: Point2D[]; curves: number[] }> = [];
+  for (let i = 0; i < raw.length; i++) {
+    const pts = raw[i];
+    const curves = stitchedCurves[i];
+    const area = localSignedArea(pts);
+    if (Math.abs(area) <= tol * perimeter(pts)) continue;
+    if (area > 0) outers.push({ pts, curves, area, holes: [] });
+    else holes.push({ pts, curves });
+  }
+  outers.sort((p, q) => q.area - p.area);
+  for (const h of holes) {
+    const mid = { x: (h.pts[0].x + h.pts[1].x) * 0.5, y: (h.pts[0].y + h.pts[1].y) * 0.5 };
+    for (let i = outers.length - 1; i >= 0; i--) {
+      if (i === 0 || pointInPolygon(mid, outers[i].pts)) {
+        outers[i].holes.push(h);
+        break;
+      }
+    }
+  }
+  const clean = (item: { pts: Point2D[]; curves: number[] }) => {
+    const res = removeCollinearWithCurves(item.pts, item.curves, tol);
+    return { pts: res.pts.map((p) => ({ x: p.x, y: p.y })), curves: res.curves };
+  };
+  const outLoops: Point2D[][] = [];
+  const outCurves: number[][] = [];
+  for (const o of outers) {
+    const co = clean(o);
+    outLoops.push(co.pts);
+    outCurves.push(co.curves);
+    for (const h of o.holes) {
+      const ch = clean(h);
+      outLoops.push(ch.pts);
+      outCurves.push(ch.curves);
+    }
+  }
+  return { loops: outLoops, edgeCurves: outCurves };
+}
+
 /** @internal Exported for {@link subtractEachLoops2D}, which replays `orderBooleanLoops` incrementally. */
 export { localSignedArea as booleanLocalSignedArea, perimeter as booleanLoopPerimeter, removeCollinear as booleanRemoveCollinear };
 
@@ -568,6 +712,166 @@ export function booleanPolygons2D(
 export function polygonBooleanArea(loops: readonly Point2D[][]): number {
   const total = booleanLoops2D(loops, [], 'union').reduce((sum, l) => sum + localSignedArea(l), 0);
   return Math.max(0, total);
+}
+
+const fillAreaCache = new WeakMap<readonly Point2D[][], { n: number; sx: number; sy: number; tags: unknown; area: number }>();
+
+/**
+ * The area a HATCH, GRADIENT or REGION covers as it is drawn: even-odd over all loops, in any order, with islands
+ * on any level, separate pieces and overlapping loops. The one net-area rule for Properties, LIST, AREA, fields,
+ * data extraction and the AI tools. Cached per loop array, so selecting or listing the same fill again is free;
+ * an in-place edit of the points changes the fingerprint and is recomputed.
+ */
+export function fillLoopsArea(loops: readonly Point2D[][], exact?: readonly (ExactLoopArea | null)[]): number {
+  let n = 0;
+  let sx = 0;
+  let sy = 0;
+  for (const loop of loops) {
+    for (const p of loop) {
+      n++;
+      sx += p.x * n;
+      sy += p.y * (n + 1);
+    }
+  }
+  const hit = fillAreaCache.get(loops);
+  if (hit && hit.n === n && hit.sx === sx && hit.sy === sy && hit.tags === exact) return hit.area;
+  const usable: Point2D[][] = [];
+  const usableExact: (number | undefined)[] = [];
+  loops.forEach((l, i) => {
+    if (l.length < 3) return;
+    usable.push(l);
+    const tag = exact?.[i];
+    usableExact.push(tag ? Math.abs(exactLoopSignedArea(l, tag)) : undefined);
+  });
+  // Exact loop areas apply when the loops nest cleanly; overlapping loops fall back to the Boolean of the samples.
+  const area = usable.length === 0 ? 0 : (nestedLoopsArea(usable, usableExact) ?? polygonBooleanArea(usable));
+  fillAreaCache.set(loops, { n, sx, sy, tags: exact, area });
+  return area;
+}
+
+/**
+ * Even-odd area of loops that neither cross nor touch (the normal hatch: pieces, holes and islands on any level):
+ * each loop counts + or − by how many other loops enclose it. Near-linear (edge grid), unlike the full Boolean.
+ * Returns null when any two edges cross or touch, or a loop crosses itself; the caller then uses the Boolean.
+ */
+function nestedLoopsArea(input: readonly Point2D[][], exactAreas?: readonly (number | undefined)[]): number | null {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const loop of input) {
+    for (const p of loop) {
+      if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return null;
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+  }
+  const span = Math.max(maxX - minX, maxY - minY);
+  if (!(span > 0)) return 0;
+  const eps = Math.max(span * 1e-9, Math.max(Math.abs(minX), Math.abs(maxX), Math.abs(minY), Math.abs(maxY)) * 1e-12);
+  // Drop repeated points (a closing point equal to the first), so neighbouring edges are the only ones that meet.
+  const loops: Point2D[][] = [];
+  const loopExact: (number | undefined)[] = [];
+  for (let r = 0; r < input.length; r++) {
+    const raw = input[r];
+    const loop: Point2D[] = [];
+    for (const p of raw) {
+      const q = loop[loop.length - 1];
+      if (!q || Math.abs(p.x - q.x) > eps || Math.abs(p.y - q.y) > eps) loop.push(p);
+    }
+    while (loop.length > 1 && Math.abs(loop[0].x - loop[loop.length - 1].x) <= eps && Math.abs(loop[0].y - loop[loop.length - 1].y) <= eps) loop.pop();
+    if (loop.length >= 3) {
+      loops.push(loop);
+      loopExact.push(exactAreas?.[r]);
+    }
+  }
+  if (loops.length === 0) return 0;
+
+  const edgeLoop: number[] = [];
+  const edgeIdx: number[] = [];
+  for (let li = 0; li < loops.length; li++) {
+    for (let k = 0; k < loops[li].length; k++) {
+      edgeLoop.push(li);
+      edgeIdx.push(k);
+    }
+  }
+  const total = edgeLoop.length;
+  const cols = Math.max(1, Math.min(2048, Math.ceil(Math.sqrt(total) * ((maxX - minX) / span || 1 / span))));
+  const rows = Math.max(1, Math.min(2048, Math.ceil(Math.sqrt(total) * ((maxY - minY) / span || 1 / span))));
+  const cw = (maxX - minX) / cols || 1;
+  const ch = (maxY - minY) / rows || 1;
+  const cell = (v: number, lo: number, size: number, count: number) => Math.max(0, Math.min(count - 1, Math.floor((v - lo) / size)));
+  const grid = new Map<number, number[]>();
+  for (let e = 0; e < total; e++) {
+    const loop = loops[edgeLoop[e]];
+    const a = loop[edgeIdx[e]];
+    const b = loop[(edgeIdx[e] + 1) % loop.length];
+    const c0 = cell(Math.min(a.x, b.x) - eps, minX, cw, cols), c1 = cell(Math.max(a.x, b.x) + eps, minX, cw, cols);
+    const r0 = cell(Math.min(a.y, b.y) - eps, minY, ch, rows), r1 = cell(Math.max(a.y, b.y) + eps, minY, ch, rows);
+    if ((c1 - c0 + 1) * (r1 - r0 + 1) > 16384) return null;
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) {
+        const key = r * cols + c;
+        const list = grid.get(key);
+        if (list) list.push(e);
+        else grid.set(key, [e]);
+      }
+    }
+  }
+  let budget = 64 * total + 100_000;
+  for (const list of grid.values()) {
+    for (let i = 0; i < list.length; i++) {
+      const ei = list[i];
+      const la = loops[edgeLoop[ei]];
+      const a = la[edgeIdx[ei]];
+      const b = la[(edgeIdx[ei] + 1) % la.length];
+      for (let j = i + 1; j < list.length; j++) {
+        if (--budget < 0) return null;
+        const ej = list[j];
+        if (edgeLoop[ei] === edgeLoop[ej]) {
+          const m = la.length;
+          const d = Math.abs(edgeIdx[ei] - edgeIdx[ej]);
+          if (d === 1 || d === m - 1) continue; // neighbours share exactly their common corner
+        }
+        const lb = loops[edgeLoop[ej]];
+        const c = lb[edgeIdx[ej]];
+        const d = lb[(edgeIdx[ej] + 1) % lb.length];
+        if (Math.max(a.x, b.x) + eps < Math.min(c.x, d.x) || Math.max(c.x, d.x) + eps < Math.min(a.x, b.x)) continue;
+        if (Math.max(a.y, b.y) + eps < Math.min(c.y, d.y) || Math.max(c.y, d.y) + eps < Math.min(a.y, b.y)) continue;
+        // A point within eps of the other edge's line counts as touching, like a crossing: the exact path decides.
+        const tab = eps * Math.hypot(b.x - a.x, b.y - a.y);
+        const tcd = eps * Math.hypot(d.x - c.x, d.y - c.y);
+        const o1 = orient(a, b, c), o2 = orient(a, b, d), o3 = orient(c, d, a), o4 = orient(c, d, b);
+        const s1 = Math.abs(o1) <= tab ? 0 : Math.sign(o1), s2 = Math.abs(o2) <= tab ? 0 : Math.sign(o2);
+        const s3 = Math.abs(o3) <= tcd ? 0 : Math.sign(o3), s4 = Math.abs(o4) <= tcd ? 0 : Math.sign(o4);
+        if (s1 * s2 <= 0 && s3 * s4 <= 0) return null;
+      }
+    }
+  }
+
+  const boxes = loops.map((loop) => {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of loop) {
+      if (p.x < x0) x0 = p.x;
+      if (p.x > x1) x1 = p.x;
+      if (p.y < y0) y0 = p.y;
+      if (p.y > y1) y1 = p.y;
+    }
+    return { x0, y0, x1, y1 };
+  });
+  let area = 0;
+  for (let i = 0; i < loops.length; i++) {
+    const p = loops[i][0];
+    let depth = 0;
+    for (let j = 0; j < loops.length; j++) {
+      if (j === i) continue;
+      const bx = boxes[j];
+      if (p.x < bx.x0 || p.x > bx.x1 || p.y < bx.y0 || p.y > bx.y1) continue;
+      if (pointInPolygon(p, loops[j])) depth++;
+    }
+    const a = loopExact[i] ?? Math.abs(polygonSignedArea(loops[i]));
+    area += depth % 2 === 0 ? a : -a;
+  }
+  return Math.max(0, area);
 }
 
 /**

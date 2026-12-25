@@ -10,6 +10,7 @@ export {
   inferPaperSizeFromMm,
   inferTextStyleFontMeta,
   isBinaryDxfBytes,
+  mapDxfLinetype,
   parseDxf,
   parseDxfBytesAsync,
   parseDxfBytesWithStats,
@@ -20,5 +21,5 @@ export {
   type DxfParseStats,
   type ParseDxfAsyncOptions,
 } from './parser';
-export { writeDxf, writeDxfBlob, writeDxfBlobAsync, writeDxfParts, inspectDxfExport, summarizeDxfExportSimplifications, encodeDxfSpecialChars, type DxfExportVersion } from './writer';
+export { writeDxf, writeDxfBlob, writeDxfBlobAsync, writeDxfParts, inspectDxfExport, dxfLosses, summarizeDxfExportSimplifications, encodeDxfSpecialChars, type DxfExportVersion } from './writer';
 export { unsupportedDxfUnitsReason, unsupportedInsunitsReason, isFullEllipseSweep } from './declaredUnits';

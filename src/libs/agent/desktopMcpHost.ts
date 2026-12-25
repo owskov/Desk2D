@@ -391,6 +391,10 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
         const session = sessionMgr.getExistingSession('default');
         const sourcePath = session?.lastSavedPath;
         const opened = deps.openTab(snapshot, sourcePath ? baseName(sourcePath) : undefined);
+        // The window may name an unnamed drawing in the user's language (Tegning1). The agent's copy takes that
+        // name, so its next edit or save does not turn the tab back into "Drawing1".
+        const shownName = deps.getTab(opened.tabId)?.doc.name;
+        if (session && shownName && shownName !== session.doc.name) session.doc = { ...session.doc, name: shownName };
         if (session) {
           // A new drawing starts its own history: undo must never bring the previous tab's drawing into this one.
           session.undoStack = [];

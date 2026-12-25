@@ -11,7 +11,8 @@ Desk2D follows **Semantic Versioning 2.0.0 (`MAJOR.MINOR.PATCH`)** and **Keep a 
 ## Microsoft Store
 
 The Microsoft Store workflow runs after a successful release tag push starting
-with `v1.0.0-beta.16`. Keep the tag at the tip of `main` until submission. The
+with `v1.0.0-beta.16`. Keep the tag at the tip of `main` until submission, or at
+most one automation-only commit behind it (see below). The
 workflow checks the published MSIX against GitHub's asset digest, SHA256SUMS,
 the expected publisher, identity, architecture and version. It submits a new
 x64 package for certification using the existing immediate publication policy.
@@ -20,9 +21,24 @@ Microsoft still performs certification. An existing draft stops the workflow.
 The final rolling updater step sends a `desk2d-store-release` repository
 dispatch with the numeric release run ID. The Store workflow independently
 checks the run, its completion, the repository, the tag and the commit through
-GitHub before submitting. Only the original beta.16 release allows a single
-follow-up commit limited to the Store handoff repair. Later releases require
-an exact match with the tip of `main`.
+GitHub before submitting. The release commit must be the tip of `main`, or
+`main` may be exactly one child commit ahead when that child only modifies or
+adds files under `.github/` or the post-build automation scripts listed in
+`RELEASE_AUTOMATION` in `scripts/microsoft_store.py`. Anything else, including
+two commits, a merge, a side branch, app code or build and packaging scripts,
+is rejected with `Release must match main`.
+
+Before tagging a beta, run the CI workflow manually (`workflow_dispatch`) on the
+candidate branch. A manual run includes the Windows Edge UI check (Suite 07),
+which a push runs only on `main`. `npm run release:check` also fails early when a
+workflow runs a Test Lab suite without building the profiles it needs.
+Running the release workflow manually on the candidate branch builds the Linux
+packages the same way as the tag does. Both CI and release install the Ubuntu
+packages through `.github/scripts/apt-install.sh`, which limits each download to
+5 minutes and tries three times. Every job in the CI, release and Store workflows
+has a `timeout-minutes` limit, so a stalled step fails the run instead of hanging
+for GitHub's default of 6 hours. `npm run release:check` fails when a job loses
+its limit or a workflow fetches packages without the script.
 
 Add optional `storeNotesEn` and `storeNotesDa` fields to the latest entry in
 `website/content/releases.json` for Store-specific release notes. Otherwise the
@@ -75,6 +91,20 @@ under review when changing edition support. Preview and Core retain their existi
   permissions and UI visibility. Test installed Store identity and updates on Windows separately.
   Extend the discovery code and add a negative test when introducing a new registration mechanism.
 
+## Beta Performance Gate
+
+Before cutting or tagging a new beta or stable release, run the beta-to-beta performance gate against the previous release tag to catch structural performance regressions, bundle bloat, and timing slowdowns:
+
+```bash
+node scripts/bench-beta-gate.mjs --base <prev-tag> --cand HEAD
+```
+
+Omit `--base` to automatically compare `HEAD` against the latest `v*` tag whose commit differs from `HEAD`. Prerequisites are `npm ci`, `npm --prefix test-lab ci`, and a local Edge/Chrome/Chromium binary (no private files or fixed paths are required).
+
+- **How it works:** Extracts both revisions via `git archive` into a temporary directory, builds isolated `dist-test` and `dist-prod` outputs, verifies `BUILD_COMMIT.txt` on both local HTTP servers (`127.0.0.1:0`), and generates deterministic SHA-256-verified synthetic drawings on demand via `scripts/bench-fixtures.mjs` (`simple-50k.dxf`, `heavy-50k.f2d`, `heavy-200k.f2d`).
+- **Layer 1 (hard gate, exit code `1` on failure):** Deterministic checks that produce identical results on a busy machine — production bundle gzip sizes (`index-*.js` and `sw.js` `BUILD_PRECACHE_ASSETS`), engine counters (scene index reuse on layer toggle, `O(1)` overlay entity reads, `curvedCompositeIndices`, Canvas2D sub-pixel LOD call counts, box-selection block lookup memoization, DXF handle `Set.add` count), single-paint browser layer toggles, and JS heap after forced GC.
+- **Layer 2 (timing signal, alternating A/B/B/A pairs):** Runs 6 alternating pairs across core CAD actions (`open`, `zoom`, `pan`, `osnapMove`, `windowSelect`, `delete`, `undo`, `layerOff`, `save`). When average host CPU is `>= 40%`, Layer 2 reports `NOT_MEASURED` (busy host) without failing the gate; run on a quiet machine (or pass `--fail-on-layer2`) when you need a clean timing comparison.
+
 ## Step-by-Step Release Checklist
 1. **Bump version:**
    ```bash
@@ -91,6 +121,7 @@ under review when changing edition support. Preview and Core retain their existi
    npm run check-licenses
    npm run build:ai    # verify v2 AI build stays healthy
    npm run build       # verify the standard desktop build with experimental AI
+   node scripts/bench-beta-gate.mjs --base <prev-tag> --cand HEAD
    ```
 4. **Run launcher smoke tests (Windows):**
    ```powershell

@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "548de58167dcbdb4e49cb159c06c4434fbe2b30fd3ef98196ec5a47798d63efd",
-    "featureRegistry.ts": "43fc733a422d2980987eafe6a0656cd86ede6250c7a7504e353aa1ae4109ef1b"
+    "commands.ts": "47c26c19a607da9fd862c6bb052c80df865e2808162461148d916c6968bf6e4d",
+    "featureRegistry.ts": "64dfa95c7daf5cdd4ba29e7f7d632607537f5940d5fc29c8d15c3d451ca190c2"
   },
   "cleanGroups": [
     {
@@ -147,32 +147,46 @@
       "previewCommands": [
         "SKETCHDIM"
       ]
+    },
+    {
+      "id": "find_blocks",
+      "graduated": false,
+      "previewCommands": [
+        "FINDBLOCKS"
+      ]
+    },
+    {
+      "id": "laser_box_maker",
+      "graduated": false,
+      "previewCommands": [
+        "FINGERBOX"
+      ]
     }
   ],
-  "generatedAt": "2026-12-23T06:09:18.285Z",
+  "generatedAt": "2026-12-25T06:48:50.879Z",
   "totals": {
-    "declared": 299,
-    "v1Active": 296,
-    "v2Active": 299,
+    "declared": 304,
+    "v1Active": 301,
+    "v2Active": 304,
     "families": 11,
     "byFamily": {
       "draw": 29,
-      "modify": 46,
+      "modify": 47,
       "annotate": 36,
-      "blocks": 22,
-      "inquiry": 14,
+      "blocks": 24,
+      "inquiry": 15,
       "view": 23,
       "settings": 31,
       "layers": 16,
       "file": 34,
       "parametric": 25,
-      "express": 23
+      "express": 24
     },
     "byMaturity": {
       "L0": 3,
-      "L1": 241,
-      "L2": 32,
-      "L3": 23
+      "L1": 244,
+      "L2": 33,
+      "L3": 24
     }
   },
   "commands": [
@@ -540,7 +554,8 @@
       "canonicalName": "HATCH",
       "aliases": [
         "H",
-        "BHATCH"
+        "BHATCH",
+        "BH"
       ],
       "label": "Hatch",
       "category": "draw",
@@ -682,7 +697,8 @@
       "canonicalName": "IMAGEATTACH",
       "aliases": [
         "IM",
-        "IMAGE"
+        "IMAGE",
+        "IAT"
       ],
       "label": "Image Underlay",
       "category": "draw",
@@ -1335,7 +1351,8 @@
     {
       "canonicalName": "MATCHPROP",
       "aliases": [
-        "MA"
+        "MA",
+        "PAINTER"
       ],
       "label": "Match Prop",
       "category": "modify",
@@ -1821,7 +1838,9 @@
     {
       "canonicalName": "CENTERMARK",
       "aliases": [
-        "CM"
+        "CM",
+        "DIMCENTER",
+        "DCE"
       ],
       "label": "Center Mark",
       "category": "annotate",
@@ -1902,7 +1921,9 @@
       "canonicalName": "LEADER",
       "aliases": [
         "LE",
-        "MLEADER"
+        "MLEADER",
+        "QLEADER",
+        "MLD"
       ],
       "label": "Leader",
       "category": "annotate",
@@ -2475,7 +2496,11 @@
     {
       "canonicalName": "REGEN",
       "aliases": [
-        "RE"
+        "RE",
+        "REGENALL",
+        "REA",
+        "REDRAW",
+        "REDRAWALL"
       ],
       "label": "Regen",
       "category": "view",
@@ -2613,6 +2638,31 @@
         "PASTE"
       ],
       "label": "Paste from Clipboard",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "PASTEORIG",
+      "aliases": [],
+      "label": "Paste to Original Coordinates",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,
@@ -2884,7 +2934,9 @@
       "aliases": [
         "PR",
         "MO",
-        "CH"
+        "CH",
+        "CHPROP",
+        "PROPS"
       ],
       "label": "Properties",
       "category": "settings",
@@ -2911,7 +2963,9 @@
     {
       "canonicalName": "UNITS",
       "aliases": [
-        "UN"
+        "UN",
+        "DDPTYPE",
+        "PTYPE"
       ],
       "label": "Units & Styles",
       "category": "settings",
@@ -3001,8 +3055,8 @@
         "QC",
         "QUICKCALC"
       ],
-      "label": "Calculator",
-      "category": "settings",
+      "label": "QuickCalc",
+      "category": "inquiry",
       "v1Active": true,
       "v2Active": true,
       "entryPoints": [
@@ -3016,7 +3070,7 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings",
+      "oracleFamily": "inquiry",
       "maturity": {
         "level": "L2",
         "l1Engine": true,
@@ -3717,7 +3771,8 @@
     {
       "canonicalName": "SUBTRACT",
       "aliases": [
-        "SUB"
+        "SUB",
+        "SU"
       ],
       "label": "Boolean Subtract",
       "category": "modify",
@@ -3744,7 +3799,8 @@
     {
       "canonicalName": "INTERSECT",
       "aliases": [
-        "ISECT"
+        "ISECT",
+        "IN"
       ],
       "label": "Boolean Intersect",
       "category": "modify",
@@ -4043,7 +4099,9 @@
       "canonicalName": "DIMSTYLE",
       "aliases": [
         "D",
-        "DDIM"
+        "DDIM",
+        "DST",
+        "DIMSTY"
       ],
       "label": "Dimension Styles",
       "category": "annotate",
@@ -4098,7 +4156,8 @@
     {
       "canonicalName": "DIMJOGGED",
       "aliases": [
-        "DJO"
+        "DJO",
+        "JOG"
       ],
       "label": "Jogged Radius Dim",
       "category": "annotate",
@@ -5052,7 +5111,9 @@
     {
       "canonicalName": "ISOPLANE",
       "aliases": [
-        "ISO"
+        "ISO",
+        "ISODRAFT",
+        "ISOMETRIC"
       ],
       "label": "Isometric Snap",
       "category": "settings",
@@ -6265,7 +6326,8 @@
       "canonicalName": "APPLOAD",
       "aliases": [
         "LISP",
-        "VLIDE"
+        "VLIDE",
+        "AP"
       ],
       "label": "CAD LISP Console",
       "category": "express",
@@ -6654,6 +6716,34 @@
         "GRIDMODE"
       ],
       "label": "Toggle Grid",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "SNAP",
+      "aliases": [
+        "SN",
+        "SNAPMODE"
+      ],
+      "label": "Toggle Grid Snap",
       "category": "settings",
       "v1Active": true,
       "v2Active": true,
@@ -7571,6 +7661,58 @@
       }
     },
     {
+      "canonicalName": "RENAME",
+      "aliases": [
+        "REN"
+      ],
+      "label": "Rename",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "FINDBLOCKS",
+      "aliases": [],
+      "label": "Find Blocks",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
+    },
+    {
       "canonicalName": "DWGOUTMODERN",
       "aliases": [
         "DWG2018"
@@ -7872,6 +8014,34 @@
         "level": "L1",
         "l1Engine": true,
         "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "FINGERBOX",
+      "aliases": [
+        "BOXGEN",
+        "LASERBOX"
+      ],
+      "label": "Finger-Joint Box",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
         "l3Workflow": false
       }
     },
@@ -8346,7 +8516,7 @@
         "LANG",
         "I18N"
       ],
-      "label": "UI Language (EN/DA)",
+      "label": "UI Language",
       "category": "settings",
       "v1Active": true,
       "v2Active": true,

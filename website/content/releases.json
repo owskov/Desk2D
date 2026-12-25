@@ -2,6 +2,68 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.38",
+      "storeNotesEn": "Number fields read 12,5 as 12.5 instead of 125. SCALE typed at the cursor scales by the number you type. A DWG you open is never overwritten, and Desk2D asks once before a DWG save loses editable content. Exporting after 2D Nesting no longer cuts every part twice. FILLET with radius 0 makes rounded corners sharp again. Preview: Find Blocks and Box Maker.",
+      "storeNotesDa": "Talfelter læser 12,5 som 12,5 i stedet for 125. SCALE skrevet ved markøren skalerer med det tal, du skriver. En DWG, du åbner, bliver aldrig overskrevet, og Desk2D spørger én gang, før en DWG-gemning mister redigerbart indhold. Eksport efter 2D Nesting skærer ikke længere alle dele to gange. FILLET med radius 0 gør runde hjørner skarpe igen. Preview: Find blokke og Æskegenerator.",
+      "date": "2026-12-25",
+      "status": "released",
+      "headlineEn": "Correct numbers in fields and at the cursor, safer DWG saves, nesting exports that cut each part once, and FILLET radius 0",
+      "headlineDa": "Rigtige tal i felter og ved markøren, sikrere DWG-gemning, nesting-eksport der skærer hver del én gang, og FILLET med radius 0",
+      "summaryEn": "Number fields read a decimal comma as a decimal point, so 12,5 is 12.5 and no longer 125, and a number typed in the field at the cursor means what the command asks for, so SCALE 2 scales by 2. A DWG you open is never overwritten, Desk2D asks once before a DWG save loses editable content, and DWG keeps real dimensions and exact colors. Exporting after 2D Nesting asks for the packed sheets only, so a laser does not cut every part twice. FILLET with radius 0 makes rounded corners sharp again, and many more texts appear in your language. Preview adds Find Blocks and Box Maker.",
+      "summaryDa": "Talfelter læser decimalkomma som decimalpunktum, så 12,5 er 12,5 og ikke længere 125, og et tal skrevet i feltet ved markøren betyder det, kommandoen spørger om, så SCALE 2 skalerer med 2. En DWG, du åbner, bliver aldrig overskrevet, Desk2D spørger én gang, før en DWG-gemning mister redigerbart indhold, og DWG beholder rigtige mål og præcise farver. Eksport efter 2D Nesting tilbyder kun de pakkede plader, så en laser ikke skærer alle dele to gange. FILLET med radius 0 gør runde hjørner skarpe igen, og mange flere tekster vises på dit sprog. Preview får Find blokke og Æskegenerator.",
+      "highlights": [
+        {
+          "tagEn": "Numbers",
+          "tagDa": "Tal",
+          "commands": ["SCALE", "ROTATE"],
+          "en": "Number fields in Properties, 2D Nesting, CAM Studio, AI → Laser and other dialogs read 12,5 as 12.5 in every UI language; before, they silently gave 125. A number typed in the field at the cursor is read like on the command line: SCALE 2 scales by 2 instead of 0.02, and ROTATE Copy turns by the typed degrees.",
+          "da": "Talfelter i Egenskaber, 2D Nesting, CAM Studio, AI → Laser og andre dialoger læser 12,5 som 12,5 på alle sprog; før gav de 125 uden besked. Et tal skrevet i feltet ved markøren læses som på kommandolinjen: SCALE 2 skalerer med 2 i stedet for 0,02, og ROTATE Copy drejer med de skrevne grader."
+        },
+        {
+          "tagEn": "DWG",
+          "tagDa": "DWG",
+          "commands": ["SAVEAS"],
+          "en": "A DWG you open is never overwritten; the first save goes to a new file and says what it lacks. Desk2D asks once before a DWG save turns content into loose lines, and DWG keeps real dimensions, exact colors and Default lineweights. The dimension style Standard keeps its own values; DWG files already saved with the wrong values are not repaired, so check Standard in them.",
+          "da": "En DWG, du åbner, bliver aldrig overskrevet; første gemning går til en ny fil og siger, hvad den mangler. Desk2D spørger én gang, før en DWG-gemning gør indhold til løse linjer, og DWG beholder rigtige mål, præcise farver og standardlinjetykkelser. Målsætningsstilen Standard beholder sine egne værdier; DWG-filer, der allerede er gemt med forkerte værdier, repareres ikke, så kontrollér Standard i dem."
+        },
+        {
+          "tagEn": "Nesting",
+          "tagDa": "Nesting",
+          "commands": ["NEST"],
+          "en": "Exporting after 2D Nesting asks once: Sheets only (recommended) writes just the packed parts, so a laser does not cut every part twice. Fill Sheet places more parts, the same count whichever way the sheet is typed, and the studio is in your language.",
+          "da": "Eksport efter 2D Nesting spørger én gang: Kun plader (anbefalet) skriver kun de pakkede dele, så en laser ikke skærer alle dele to gange. Udfyld plade placerer flere dele, det samme antal uanset hvilken vej pladen skrives, og studiet er på dit sprog."
+        },
+        {
+          "tagEn": "Editing",
+          "tagDa": "Redigering",
+          "commands": ["FILLET", "BOLTHOLES"],
+          "en": "FILLET with radius 0 makes rounded corners sharp again, a new radius replaces the old rounding in one undo step, and the first picked line stays marked. Bolt Holes draws the pitch circle and centerlines as on a technical drawing.",
+          "da": "FILLET med radius 0 gør runde hjørner skarpe igen, en ny radius erstatter den gamle afrunding i ét fortryd-trin, og den første valgte linje forbliver markeret. Bolthuller tegner hulkreds og centerlinjer som på en teknisk tegning."
+        },
+        {
+          "tagEn": "Preview",
+          "tagDa": "Preview",
+          "commands": ["FINDBLOCKS", "FINGERBOX"],
+          "en": "Find Blocks turns repeated loose geometry, such as exploded blocks in imported files, into one block. Box Maker draws the plates of a finger-joint box for laser or CNC. Both are off by default under Show Preview / Experimental Features.",
+          "da": "Find blokke gør gentaget løs geometri, fx sprængte blokke i importerede filer, til én blok. Æskegenerator tegner pladerne til en kasse med fingersamlinger til laser eller CNC. Begge er slået fra som standard under Indstillinger → Show Preview / Experimental Features."
+        },
+        {
+          "tagEn": "Interface",
+          "tagDa": "Brugerflade",
+          "commands": [],
+          "en": "Many more prompts, history lines and studios appear in all 13 UI languages, files that do not open get one compact notice with a next step, and opening a file that is already open switches to its tab.",
+          "da": "Mange flere prompter, historiklinjer og studier vises på alle 13 sprog, filer, der ikke kan åbnes, får én kort besked med et næste skridt, og åbner du en fil, der allerede er åben, skifter Desk2D til dens fane."
+        },
+        {
+          "tagEn": "Known issues",
+          "tagDa": "Kendte fejl",
+          "commands": ["REVERSE", "OVERKILL"],
+          "en": "Also in beta.37, fixed in the next beta: REVERSE can change the shape of splines from DWG or DXF (undo with Ctrl+Z, or use SPLINEDIT → Reverse). OVERKILL can delete a visible object and keep a hidden one (undo with Ctrl+Z, or run UNISOLATEOBJECTS first). The floor plan template is drawn 10 times too small. A block with two attributes of the same name keeps only one of them. Layouts set up in inches in DWG or DXF open at the wrong size (off by 25.4, also in prints and PDFs), and Ctrl+S over the original DXF writes the sheet wrong; model space is not affected (keep the original and use Save As with a new name).",
+          "da": "Findes også i beta.37 og rettes i næste beta: REVERSE kan ændre formen på splines fra DWG eller DXF (fortryd med Ctrl+Z, eller brug SPLINEDIT → Reverse). OVERKILL kan slette et synligt objekt og beholde et skjult (fortryd med Ctrl+Z, eller kør UNISOLATEOBJECTS først). Skabelonen med kontorplan er tegnet 10 gange for lille. Har en blok to attributter med samme navn, bevares kun den ene. Ark (layout) sat op i tommer i DWG eller DXF åbner i forkert størrelse (25,4 gange forkert, også i udskrift og PDF), og Ctrl+S over den oprindelige DXF gemmer arket forkert; modelrummet er ikke berørt (behold originalen, og brug Gem som med et nyt navn)."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.37",
       "storeNotesEn": "Floor plans: Wall, Door/Window, Wall Opening and Room Tag on the Home tab, and Room Tag finds a room through its door openings with area and perimeter. Bolt Holes draws center marks and a pitch circle in one step. Paste reads the system clipboard, unsupported files get one clear message, and many more messages appear in your language. Includes the ROTATE and SCALE Reference fixes from beta.36.",
       "storeNotesDa": "Plantegning: Væg, Dør / vindue, Vægåbning og Rummærke på fanen Start, og Rummærke finder et rum gennem dørhullerne med areal og omkreds. Bolthuller tegner centermærker og hulkreds i ét trin. Indsæt læser systemets udklipsholder, filer Desk2D ikke kan åbne giver én tydelig besked, og mange flere beskeder vises på dit sprog. Indeholder rettelserne af ROTATE og SCALE Reference fra beta.36.",

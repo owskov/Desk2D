@@ -1,5 +1,4 @@
 export {
-  darkModelDisplayLayers,
   renderCadViewport,
   renderCadScene,
   renderCadOverlay,
@@ -9,6 +8,8 @@ export {
   computeTiledViewportRects,
   paperSheetPlacement,
   renderPlotPreview,
+  subscribeRasterImageReady,
+  getRasterImageReadyRev,
   type PlotPreviewTileGrid,
   type RenderOverlayState,
   type SelectionBoxState,

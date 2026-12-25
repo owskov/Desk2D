@@ -791,4 +791,50 @@ for (const [pagePath, lang] of [['/de/', 'de'], ['/es/', 'es'], ['/pt-br/', 'pt'
   assert.deepEqual(Object.keys([...bucket.items.values()][0]).sort(),['channel','country','counts','day','event','schema']);
   assert.equal((await post({purpose:'work',sector:'metal',counts:{answer:1}})).status,202);
 }
+// 12b) Academy Mode counters (F-061) ride in the same ID-free summary: only the fixed Academy words are kept,
+// never a film, command, address or free text, and they count as reach like every other category.
+{
+  const todayUtc = new Date().toISOString().slice(0, 10);
+  const bucket = makeMockBucket();
+  const res = await onRequestPost({
+    request: new Request('https://desk2d.com/api/track', {
+      method: 'POST',
+      headers: { Origin: 'http://tauri.localhost', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        event: 'app_usage_summary',
+        day: todayUtc,
+        runtime: 'tauri',
+        os: 'windows',
+        version: '1.0.0-beta.38',
+        lang: 'da',
+        cont: true,
+        ctx: { preview: true, theme: 'dark', units: 'mm', size: 'xs', sample: 0 },
+        ac: {
+          on: 1, dynamic: 2, always: 1, manual: 1, popout: 6, open: 3, play: 4, fallback: 1,
+          'cmd-line': 9, 'https://desk2d.com/v/cmd-line': 2, LINE: 5, width: 300, slug: 'x', __proto__: 3,
+        },
+        nr: ['ac:play', 'ac:cmd-line', 'ac:popout', 'ac:width'],
+      }),
+    }),
+    env: { FEEDBACK_BUCKET: bucket },
+  });
+  assert.equal(res.status, 202, 'Academy counters must be accepted');
+  const [[, rec]] = [...bucket.items.entries()];
+  assert.deepEqual({ ...rec.ac }, { popout: 6, play: 4, open: 3, dynamic: 2, always: 1, fallback: 1, manual: 1, on: 1 });
+  assert.deepEqual(rec.nr, ['ac:play', 'ac:popout']);
+  assert.equal(/cmd-line|desk2d\.com\/v|LINE|width|slug/.test(JSON.stringify(rec)), false);
+
+  // A summary with only Academy counters is a real summary, not an empty one.
+  const only = makeMockBucket();
+  const onlyRes = await onRequestPost({
+    request: new Request('https://desk2d.com/api/track', {
+      method: 'POST',
+      headers: { Origin: 'https://desk2d.com', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event: 'app_usage_summary', day: todayUtc, runtime: 'web', os: 'linux', cont: false, ac: { play: 1 } }),
+    }),
+    env: { FEEDBACK_BUCKET: only },
+  });
+  assert.equal(onlyRes.status, 202);
+  assert.deepEqual({ ...[...only.items.values()][0].ac }, { play: 1 });
+}
 console.log('✔ /api/track function tests passed (including the introduction pages: TR, ZH, DE, ES, PT-BR)');

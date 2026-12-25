@@ -161,7 +161,7 @@ export default {
         const d = await doc(page);
         const centers = d.entities.filter((e) => e.type === 'circle').map((e) => `${e.center.x},${e.center.y},${e.radius}`);
         assert(centers.join(' ') === '35,60,6 85,60,6 135,60,6 185,60,6 235,60,6 285,60,6', `Wrong holes: ${centers.join(' ')}`);
-        assert(/Script finished: 6 command\(s\), 6 new objects/.test(await out(page)), `Unexpected output: ${await out(page)}`);
+        assert(/Script finished: 6 commands, 6 new objects/.test(await out(page)), `Unexpected output: ${await out(page)}`);
         await assertReadableOutput();
         const points = [35, 85, 135, 185, 235, 285].map((x) => [x + 6, 60]);
         const pixels = await scenePixels(points, 'Script hole');
@@ -186,6 +186,140 @@ export default {
         await undo(); // the CIRCLE before the error is one undo step
         await waitEntities(page, (d) => d.entities.length === 6);
         return 'Line 2 + "Did you mean CIRCLE", cursor on the line, partial run undoable';
+      });
+
+      // ── script-lang-koersel-01: a long .scr runs to its end in slices, with progress and Stop ───────────
+      await recordStep('SCRIPT (.scr)', 'Script Console > Run (long script) > Stop / Esc', 'Runs to the end, line n of m, drawing locked, Stop and Esc keep the run as 1 Undo, closing asks', async () => {
+        // A fresh, saved-looking drawing: closing it would not ask, so the question below comes from the running script.
+        const { page: lp, context: lctx } = await ctx.openWorkflowPage({ viewport });
+        try {
+          const ledit = lp.locator('[data-testid="script-editor"]');
+          const lout = async () => (await lp.locator('[data-testid="script-output"]').textContent().catch(() => '')) ?? '';
+          const lwaitOut = (re, timeout = 15000) =>
+            lp.waitForFunction(
+              ([src, flags]) => new RegExp(src, flags).test(document.querySelector('[data-testid="script-output"]')?.textContent ?? ''),
+              [re.source, re.flags],
+              { timeout },
+            );
+          const ldoc = async () => JSON.parse(await lp.evaluate(() => window.__DESK2D_TEST__.serializeActiveProject())).document;
+          const waitCount = async (n, timeout = 10000) => {
+            const t0 = Date.now();
+            for (;;) {
+              const got = (await ldoc()).entities.length;
+              if (got === n) return;
+              if (Date.now() - t0 > timeout) throw new Error(`Expected ${n} objects, the drawing has ${got}`);
+              await lp.waitForTimeout(100);
+            }
+          };
+          const summary = () => lp.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+          const overlay = lp.getByTestId('script-run-overlay');
+          const progressText = async () => (await lp.getByTestId('script-run-progress').textContent()) ?? '';
+          const holes = (n, x0) => Array.from({ length: n }, (_, k) => `CIRCLE ${x0 + (k % 200) * 2},${Math.floor(k / 200) * 2} 0.5`).join('\n') + '\n';
+          await clickRibbonTab(lp, 'Tools');
+          await clickRibbonTool(lp, /^Run Script$/);
+          await lp.waitForSelector('[data-testid="script-console"]', { timeout: 4000 });
+          // Long scripts come from a file (Load…), as a user would bring them.
+          const loadTimes = [];
+          const loadScr = async (name, text) => {
+            const t0 = Date.now();
+            await lp.locator('[data-testid="script-file-input"]').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text) });
+            await lwaitOut(new RegExp(`Loaded "${name.replace('.', '\\.')}"`), 60000);
+            loadTimes.push(((Date.now() - t0) / 1000).toFixed(1));
+          };
+
+          // 1) Stop button: progress moves, nothing reaches the drawing while it runs, what ran is kept as 1 Undo.
+          await loadScr('lang-40000.scr', holes(40000, 0));
+          const before = (await ldoc()).entities.length;
+          const undo0 = (await summary()).undoDepth;
+          await lp.locator('[data-testid="script-run"]').click();
+          await overlay.waitFor({ timeout: 15000 });
+          const seen = [await progressText()];
+          for (let k = 0; k < 2; k++) {
+            await lp.waitForFunction((t) => (document.querySelector('[data-testid="script-run-progress"]')?.textContent ?? t) !== t, seen[seen.length - 1], { timeout: 15000 });
+            seen.push(await progressText());
+          }
+          assert(seen.every((t) => /^Line \d+ of 40001$/.test(t)), `Progress must read "Line n of m": ${seen.join(' | ')}`);
+          const hint = await overlay.innerText();
+          assert(hint.includes('Esc or Stop ends the script between two commands. What has run is kept as one undo step.'), `The run window must say how to stop: ${hint}`);
+          // Locked: clicks on the drawing, the Ribbon and the tabs and typed commands, Save, Undo and a 2nd run do nothing.
+          const vp = await lp.locator('[data-testid="cad-viewport"]').boundingBox();
+          await lp.mouse.click(vp.x + vp.width / 2, vp.y + vp.height / 2);
+          await lp.mouse.click(vp.x + 40, Math.max(4, vp.y - 60));
+          await lp.keyboard.type('LINE');
+          await lp.keyboard.press('Enter');
+          for (const key of ['Control+z', 'Control+s', 'Control+Enter', 'Control+Tab', 'Delete']) await lp.keyboard.press(key);
+          const mid = await summary();
+          const midDoc = await ldoc();
+          assert(!mid.activeCommand, `No command may start during the run, got ${mid.activeCommand?.name}`);
+          assert(midDoc.entities.length === before && mid.undoDepth === undo0, `The drawing must not change before the run ends (n=${midDoc.entities.length}, undo=${mid.undoDepth})`);
+          assert((await lp.locator('.modal-card').count()) === 0, 'No dialog (Save…) may open during the run');
+          assert(await overlay.isVisible(), 'The run must still be going');
+          // Closing the page asks, as with unsaved work (the drawing itself has no unsaved edits yet).
+          let asked = null;
+          // The workflow harness dismisses every native dialog (Stay on the page); only note which one came.
+          lp.once('dialog', (dlg) => {
+            asked = dlg.type();
+          });
+          await lp.close({ runBeforeUnload: true });
+          for (let k = 0; k < 50 && asked === null; k++) await new Promise((r) => setTimeout(r, 100));
+          assert(asked === 'beforeunload' && !lp.isClosed(), `Closing during a run must ask first (dialog: ${asked})`);
+          await lp.getByTestId('script-run-stop').click();
+          await overlay.waitFor({ state: 'detached', timeout: 15000 });
+          await lwaitOut(/Line (\d+): Stopped by the user before this line\. \((\d+) command\(s\) ran and are kept as one undo step\)/);
+          const [, stopLine, keptRaw] = /Line (\d+): Stopped by the user before this line\. \((\d+) command/.exec(await lout());
+          const kept = Number(keptRaw);
+          assert(kept > 0 && kept < 40000 && Number(stopLine) === kept + 1, `Stop must keep the commands before line ${stopLine}, kept ${kept}`);
+          assert((await ldoc()).entities.length === before + kept, 'What ran before Stop must be in the drawing');
+          const caret = await ledit.evaluate((ta) => ta.value.slice(0, ta.selectionStart).split('\n').length);
+          assert(caret === Number(stopLine), `The cursor must be on the stop line ${stopLine}, got ${caret}`);
+          await lp.locator('[data-testid="cad-viewport"]').click({ position: { x: 12, y: 12 } });
+          await lp.keyboard.press('Escape');
+          await lp.keyboard.press('Control+z');
+          await waitCount(before);
+          assert((await ldoc()).entities.length === before && (await summary()).undoDepth === undo0, 'One Undo must remove the whole stopped run');
+
+          // 2) Esc stops it too.
+          await lp.locator('[data-testid="script-run"]').click();
+          await overlay.waitFor({ timeout: 15000 });
+          await lp.waitForFunction((t) => (document.querySelector('[data-testid="script-run-progress"]')?.textContent ?? t) !== t, await progressText(), { timeout: 15000 });
+          await lp.keyboard.press('Escape');
+          await overlay.waitFor({ state: 'detached', timeout: 15000 });
+          await lwaitOut(/Stopped by the user before this line/);
+          const escKept = Number(/\((\d+) command\(s\) ran and are kept/.exec(await lout())[1]);
+          assert((await ldoc()).entities.length === before + escKept, 'Esc must keep what ran');
+          await lp.locator('[data-testid="cad-viewport"]').click({ position: { x: 12, y: 12 } });
+          await lp.keyboard.press('Escape');
+          await lp.keyboard.press('Control+z');
+          await waitCount(before);
+          assert((await ldoc()).entities.length === before, 'One Undo must remove the run stopped with Esc');
+
+          // 3) A long script that used to stop after 10 s runs to its end; one Undo removes it all.
+          await loadScr('lang-30000.scr', holes(30000, 1000));
+          const t0 = Date.now();
+          await lp.locator('[data-testid="script-run"]').click();
+          await lwaitOut(/Script finished: 30000 commands, 30000 new objects/, 300000);
+          const secs = (Date.now() - t0) / 1000;
+          assert((await overlay.count()) === 0, 'The run window must close when the script ends');
+          assert((await ldoc()).entities.length === before + 30000, 'All 30 000 circles must be drawn');
+          await lp.locator('[data-testid="cad-viewport"]').click({ position: { x: 12, y: 12 } });
+          await lp.keyboard.press('Escape');
+          await lp.keyboard.press('Control+z');
+          await waitCount(before, 30000);
+          assert((await ldoc()).entities.length === before, 'One Undo must remove the whole 30 000-line run');
+
+          // 4) F1 says the same as the app.
+          await lp.keyboard.press('F1');
+          await lp.locator('.help-search').fill('Command scripts');
+          const guides = lp.locator('details.help-fold').filter({ has: lp.locator('summary', { hasText: /^Guides \(/ }) });
+          if ((await guides.count()) && !(await guides.evaluate((d) => d.open))) await guides.locator('summary').click();
+          await lp.getByText('Command scripts (.scr): syntax and example', { exact: true }).first().click();
+          const help = await lp.locator('.modal-card').innerText();
+          assert(help.includes('A script runs to its end, however long.') && help.includes('Esc or Stop ends it between two commands') && help.includes('10 seconds per expression'), 'F1 must describe long runs, Stop and the LISP limit');
+          await lp.keyboard.press('Escape');
+          return `Loaded in ${loadTimes.join(' and ')} s; progress ${seen.join(' → ')}; locked (no command, no Save, Undo unchanged, 0 objects mid-run); closing asked (${asked}); Stop kept ${kept} at line ${stopLine}, Esc kept ${escKept}, each 1 Undo; 30 000 lines finished in ${secs.toFixed(1)} s, 1 Undo; F1 matches`;
+        } finally {
+          await lctx.close();
+        }
       });
 
       // ── APPLOAD (LISP) ───────────────────────────────────────────────────────────────────────
@@ -442,6 +576,103 @@ export default {
         return 'JSRUN → JS tab; Esc closes; code kept';
       });
 
+      // ── gns-scripts-01: file encodings, typed = scripted, runaway LISP ──────────────────────
+      await recordStep('Scripts & Macros', 'Script Console > Load… (ANSI, UTF-8 BOM, UTF-16)', 'Danish letters survive the usual file encodings', async () => {
+        await page.locator('[data-testid="script-lang-scr"]').click();
+        const words = 'Rør Ø12 æøå ÆØÅ';
+        const text = `; plade med huller, æøå\r\nTEXT 100,-60 5 0 "${words}"\r\n`;
+        const files = [
+          ['ansi.scr', Buffer.from(text, 'latin1')], // Windows-1252, as older editors save it
+          ['utf8bom.scr', Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(text, 'utf8')])],
+          ['utf16.scr', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')])], // Notepad "Unicode"
+        ];
+        for (const [name, buffer] of files) {
+          await page.locator('[data-testid="script-file-input"]').setInputFiles({ name, mimeType: 'text/plain', buffer });
+          await waitOut(page, new RegExp(`Loaded "${name.replace('.', '\\.')}"`));
+          const code = await editor.inputValue();
+          assert(code.includes(words) && !code.includes('\ufffd') && !code.startsWith('\ufeff'), `${name} was read wrongly: ${JSON.stringify(code.slice(0, 60))}`);
+        }
+        const before = (await doc(page)).entities.length;
+        await run();
+        const d = await waitEntities(page, (dd, b) => dd.entities.length === b + 1, before);
+        assert(d.entities.at(-1).type === 'text' && d.entities.at(-1).text === words, `Text drawn as ${JSON.stringify(d.entities.at(-1).text)}`);
+        await undo();
+        await waitEntities(page, (dd, b) => dd.entities.length === b, before);
+        return `ANSI, UTF-8 with BOM and UTF-16 files all load as "${words}"; the text is drawn with the same letters`;
+      });
+
+      await recordStep('SCRIPT (.scr)', 'Command line vs Script Console', 'Same objects as typed by hand (UCS, OSNAP on and off, layer and colour)', async () => {
+        await canvasEsc();
+        const strip = (e) => { const { id, ...rest } = e; return JSON.stringify(rest); };
+        const ids0 = new Set((await doc(page)).entities.map((e) => e.id));
+        const typed = ['-LAYER', 'M', 'RØR', 'C', '1', 'RØR', '', 'UCS', '200,-120', '', 'LINE', '0,0', '30,0', '30,20', '', 'CIRCLE', '0,0', '5', 'UCS', 'W'];
+        for (const t of typed) {
+          await submitCli(page, t);
+          await raf(page);
+        }
+        const dTyped = await waitEntities(page, (d) => d.entities.filter((e) => !ids0.has(e.id)).length === 3);
+        assert(dTyped.settings.osnapEnabled === true, 'OSNAP must be on for the first comparison');
+        const byHand = dTyped.entities.filter((e) => !ids0.has(e.id));
+        assert(byHand.every((e) => e.layer === 'RØR'), 'Typed objects must be on RØR');
+        assert(byHand[0].p1.x === 200 && byHand[0].p1.y === -120 && byHand[2].type === 'circle' && byHand[2].center.x === 200, `UCS not applied by hand: ${strip(byHand[0])}`);
+        const scr = '-LAYER M RØR C 1 RØR\n\nUCS 200,-120\n\nLINE 0,0 30,0 30,20\n\nCIRCLE 0,0 5\nUCS W\n';
+        await page.locator('[data-testid="script-lang-scr"]').click();
+        await page.locator('[data-testid="script-layer"]').selectOption('0');
+        await editor.fill(scr);
+        const scripted = async (label) => {
+          const known = new Set((await doc(page)).entities.map((e) => e.id));
+          await run();
+          const d = await waitEntities(page, (dd) => dd.entities.filter((e) => !known.has(e.id)).length === 3);
+          const made = d.entities.filter((e) => !known.has(e.id));
+          assert(made.map(strip).join('\n') === byHand.map(strip).join('\n'), `${label}: script objects differ from the typed ones:\n${made.map(strip).join('\n')}\nvs\n${byHand.map(strip).join('\n')}`);
+          assert(!d.ucs || (d.ucs.origin.x === 0 && d.ucs.origin.y === 0 && !d.ucs.rotation), `${label}: UCS W must reset the UCS`);
+          const layer = d.layers.find((l) => l.name === 'RØR');
+          assert(layer && layer.color === dTyped.layers.find((l) => l.name === 'RØR').color, `${label}: layer colour differs`);
+          return d;
+        };
+        await scripted('OSNAP on');
+        await canvasEsc();
+        await submitCli(page, 'OSNAP');
+        const off = await waitEntities(page, (d) => d.settings.osnapEnabled === false);
+        assert(off.settings.osnapEnabled === false, 'OSNAP did not turn off');
+        const undo0 = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth);
+        await scripted('OSNAP off');
+        const undo1 = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth);
+        assert(undo1 === undo0 + 1, `The whole script must be one undo step (${undo0} → ${undo1})`);
+        await canvasEsc();
+        await submitCli(page, 'OSNAP');
+        await waitEntities(page, (d) => d.settings.osnapEnabled === true);
+        const n = (await doc(page)).entities.length;
+        await undo();
+        await waitEntities(page, (d, want) => d.entities.length === want - 3, n);
+        return 'LINE + CIRCLE in a moved UCS on layer RØR (red): identical objects typed and scripted, with OSNAP on and off; one Ctrl+Z removes one script run';
+      });
+
+      await recordStep('APPLOAD (LISP)', 'Script Console', 'Endless drawing loop stops after 10 s, nothing changed, app keeps working', async () => {
+        await page.locator('[data-testid="script-lang-lisp"]').click();
+        // Few LISP steps per object, so the drawing grows until the clock (not the step count) stops the loop.
+        await editor.fill('(setq n 0)\n(while T (entmake \'((0 . "LINE") (10 0.0 0.0) (11 1.0 1.0))))\n');
+        const before = await doc(page);
+        const undo0 = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth);
+        const t0 = Date.now();
+        await run();
+        await waitOut(page, /Line 2: Time limit \(10 s\) exceeded/, 90000);
+        const secs = (Date.now() - t0) / 1000;
+        assert(secs < 30, `The loop must stop at the time limit, took ${secs.toFixed(1)} s`);
+        const after = await doc(page);
+        const undo1 = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth);
+        assert(after.entities.length === before.entities.length && undo1 === undo0, 'A stopped LISP run must leave the drawing and Undo as they were');
+        await canvasEsc();
+        await submitCli(page, 'CIRCLE');
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'CIRCLE', null, { timeout: 3000 });
+        await canvasEsc();
+        await editor.fill('(command "CIRCLE" \'(0 0) 5)\n(getenv "PATH")\n');
+        await run();
+        await waitOut(page, /Line 2: no function definition: GETENV[\s\S]*Nothing in the drawing was changed\./);
+        assert((await doc(page)).entities.length === before.entities.length, 'A LISP error must not keep the half-finished result');
+        return `Stopped after ${secs.toFixed(1)} s with "Time limit (10 s)", 0 objects added, Undo unchanged, command line answers at once; an unknown function is named on its line`;
+      });
+
       // ── ALIASEDIT ────────────────────────────────────────────────────────────────────────────
       await recordStep('ALIASEDIT', 'Ribbon Tools > Aliases', 'Validation + suggestion + override guard', async () => {
         let n = 0;
@@ -569,6 +800,9 @@ export default {
       await recordStep('Scripts & Macros', 'F1 Help', 'Syntax, examples and the JSRUN API are discoverable', async () => {
         await page.keyboard.press('F1');
         await page.locator('.help-search').fill('JSRUN');
+        // Help answers with the JSRUN button first; the guides that match are folded underneath.
+        const guides = page.locator('details.help-fold').filter({ has: page.locator('summary', { hasText: /^Guides \(/ }) });
+        if (!(await guides.evaluate((d) => d.open))) await guides.locator('summary').click();
         await page.getByText('JavaScript macros (JSRUN): the cad API', { exact: true }).click();
         const help = await page.locator('.modal-card').innerText();
         assert(help.includes('cad.getSelection()') && help.includes('Example – number the selected holes'), 'F1 Help must show the JavaScript API and a usable example');
@@ -576,22 +810,27 @@ export default {
         return 'F1 → JSRUN → API, syntax and selection example';
       });
 
-      await recordStep('APPLOAD (LISP)', 'Command line with Preview off', 'Direct Help and truthful startup availability', async () => {
+      await recordStep('APPLOAD (LISP)', 'Command line with Preview off', 'Held with Turn on Preview, then Direct Help and truthful startup availability', async () => {
+        // Preview commands typed with Preview off are held (bank-f-055-01): a notice with "Turn on Preview", no console.
         const { page: corePage, context: coreContext } = await ctx.openWorkflowPage({ viewport, enablePreview: false });
         try {
           await submitCli(corePage, 'APPLOAD');
+          const enable = corePage.getByTestId('preview-gate-enable-btn');
+          await enable.waitFor({ timeout: 3000 });
           const consolePanel = corePage.getByTestId('script-console');
+          assert((await consolePanel.count()) === 0, 'APPLOAD typed with Preview off must not open the Script Console');
+          await enable.click();
           await consolePanel.getByTestId('script-editor').fill(FIX.numberLsp);
           await consolePanel.getByTestId('script-run').click();
           const startup = consolePanel.getByTestId('script-startup-toggle');
           await startup.waitFor({ timeout: 3000 });
-          assert(await startup.isDisabled(), 'Startup must be disabled when Preview features are off');
-          assert(/enable Preview features in Settings first/i.test(await startup.locator('..').innerText()), 'Startup must explain how to enable it');
+          assert(!(await startup.isDisabled()), 'Startup must be available once Preview features are on');
+          assert(!/enable Preview features in Settings first/i.test(await startup.locator('..').innerText()), 'Startup must not ask for Preview once it is on');
           await consolePanel.getByRole('button', { name: 'Help' }).click();
           const help = corePage.locator('.modal-card');
           await help.getByText('CAD LISP (.lsp): syntax and examples', { exact: true }).waitFor({ timeout: 3000 });
-          assert((await help.innerText()).includes('New command: (defun c:HULLER'), 'Direct Help must open the LISP guide when Preview is off');
-          return 'APPLOAD remains usable, startup explains Preview, and direct Help opens the LISP guide';
+          assert((await help.innerText()).includes('New command: (defun c:HULLER'), 'Direct Help must open the LISP guide');
+          return 'APPLOAD is held with Preview off; Turn on Preview opens the console, startup is available and direct Help opens the LISP guide';
         } finally {
           await coreContext.close();
         }

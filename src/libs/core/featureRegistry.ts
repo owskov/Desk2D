@@ -50,7 +50,9 @@ export type FeatureGroupId =
   | 'dxf_laser_cleanup'
   | 'ai_laser_studio'
   | 'academy_mode'
-  | 'sketch_dimensions';
+  | 'sketch_dimensions'
+  | 'find_blocks'
+  | 'laser_box_maker';
 
 export type RibbonTabId = 'home' | 'insert' | 'annotate' | 'parametric' | 'view' | 'tools' | 'poweredit' | 'output';
 
@@ -101,13 +103,13 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'OFFSET', 'TRIM', 'EXTEND',
       'FILLET', 'CHAMFER', 'STRETCH', 'ARRAY', 'LENGTHEN', 'OVERKILL', 'GROUP',
       'UNGROUP', 'BREAK', 'JOIN', 'EXPLODE', 'ERASE', 'MATCHPROP', 'ALIGN',
-      'DIVIDE', 'MEASURE', 'PEDIT', 'DRAWORDER', 'COPYCLIP', 'CUTCLIP', 'PASTECLIP',
+      'DIVIDE', 'MEASURE', 'PEDIT', 'DRAWORDER', 'COPYCLIP', 'CUTCLIP', 'PASTECLIP', 'PASTEORIG',
       // Annotate
       'TEXT', 'MTEXT', 'DIMLINEAR', 'DIMALIGNED', 'DIMANGULAR', 'DIMRADIUS',
       'DIMDIAMETER', 'DIMARC', 'DIMORDINATE', 'DIMCONTINUE', 'DIMBASELINE',
       'CENTERMARK', 'CENTERLINE', 'BOLTHOLES', 'LEADER', 'FIND', 'SMARTDIM',
       // Basic Blocks
-      'BLOCK', 'INSERT',
+      'BLOCK', 'INSERT', 'RENAME',
       // Inquiry & View
       'DIST', 'AREA', 'ID', 'LIST', 'MEASUREGEOM',
       'PAN', 'ZOOM', 'ZE', 'ZW', 'ZA', 'VIEW', 'UCS', 'MSPACE', 'PSPACE',
@@ -117,7 +119,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'LAYER', 'LAYISO', 'LAYUNISO', 'LAYOFF', 'LAYON', 'LAYLCK', 'LAYULK',
       'LAYFRZ', 'LAYTHW', 'LAYMCUR', 'LAYMRG', 'LAYDEL', 'CETRANSPARENCY', 'PURGE',
       'PROPERTIES', 'UNITS', 'OPTIONS', 'DEFAULTAPPS', 'LANGUAGE', 'CAL', 'HELP', 'TEXTSCR', 'GRAPHSCR', 'FEEDBACK', 'CHECKUPDATE',
-      'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
+      'ORTHO', 'GRID', 'SNAP', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
       'PERSISTSEL', 'GRANULARUNDO', 'HPGAPTOL', 'HATCHLEAKS', 'UNITSWITCH',
       'NEW', 'PLOT', 'TILEDPLOT', 'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE',
       'SAVEAS', 'SAVEALL', 'EXPORTALLPDF', 'BATCHEXPORT', 'RENAMEDWG', 'DUPLICATETAB',
@@ -432,8 +434,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
   },
   {
     id: 'sketch_dimensions',
-    label: 'Sketch Dimensions (Inventor-style driving dimensions)',
-    summary: 'Draw roughly, click a line or polyline edge, place the dimension and type the length: the dimension drives the geometry through the parametric solver. Driven dimensions in parentheses, double-click to change.',
+    label: 'Sketch Dimensions (driving dimensions)',
+    summary: 'Draw roughly, click a line, polyline edge, circle or arc (or two lines for an angle), place the dimension and type the value: the dimension drives the geometry through the parametric solver. Driven dimensions in parentheses, double-click to change.',
     tier: 'preview',
     l3TestLabVerified: true,
     ownerApproved: false,
@@ -441,6 +443,30 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     commands: ['SKETCHDIM'],
     primaryCommands: ['SKETCHDIM'],
     ribbonTabs: ['parametric'],
+  },
+  {
+    id: 'find_blocks',
+    label: 'Find Blocks',
+    summary: 'Turn repeated loose geometry (for example exploded blocks in imported DXF/DWG) into inserts of one new block.',
+    tier: 'preview',
+    l3TestLabVerified: true,
+    ownerApproved: false,
+    flowDoc: 'test-lab/e2e/08-groups/find_blocks.mjs',
+    commands: ['FINDBLOCKS'],
+    primaryCommands: ['FINDBLOCKS'],
+    ribbonTabs: ['insert'],
+  },
+  {
+    id: 'laser_box_maker',
+    label: 'Finger-Joint Box Generator (Laser / CNC)',
+    summary: 'Generate the 5 or 6 plates of a finger-joint box from inside or outside size, material thickness, kerf and finger width — closed, kerf-compensated outlines with live preview, placed on the canvas and ready for NEST and DXF export.',
+    tier: 'preview',
+    l3TestLabVerified: false,
+    ownerApproved: false,
+    flowDoc: 'test-lab/e2e/08-groups/laser_box_maker.mjs',
+    commands: ['FINGERBOX'],
+    primaryCommands: ['FINGERBOX'],
+    ribbonTabs: ['output'],
   },
 ];
 
@@ -515,6 +541,22 @@ export function isCommandInPreview(
   policy: FeatureGraduationPolicy = FEATURE_GRADUATION_POLICY,
 ): boolean {
   return !isFeatureGraduated(getFeatureForCommand(commandName), policy);
+}
+
+/**
+ * The single Command Line check for Preview commands: returns the Preview group that keeps `commandName` from starting
+ * while Preview is off, or `null` when it may run. It follows the registry, so a command (or an alias resolving to it)
+ * is held back only while its group has not graduated; commands that are not in the registry stay Core.
+ * Scripts, LISP and MCP do not use it and keep running every command (docs/FEATURE_GRADUATION.md §1.3).
+ */
+export function getPreviewGateForCommand(
+  commandName: string,
+  showPreviewFeatures: boolean,
+  policy: FeatureGraduationPolicy = FEATURE_GRADUATION_POLICY,
+): FeatureGroupSpec | null {
+  if (showPreviewFeatures) return null;
+  const spec = getFeatureForCommand(commandName);
+  return isFeatureGraduated(spec, policy) ? null : spec;
 }
 
 export const RIBBON_TAB_ORDER: readonly RibbonTabId[] = [

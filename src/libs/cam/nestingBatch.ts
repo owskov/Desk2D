@@ -13,7 +13,9 @@ import {
 } from '@core/index';
 import {
   extractNestableParts,
+  NEST_MAX_PART_QTY,
   type ExtractedNestPart,
+  type NestDoubtfulLayer,
   type NestOptions,
   type SkippedNestEntity,
 } from './nestingEngine';
@@ -99,6 +101,10 @@ export interface CompositeNestBuildResult {
   partMetaById: Map<string, NestPartSourceMeta>;
   partCountBySourceId: Map<string, number>;
   skippedCountBySourceId: Map<string, number>;
+  /** Layers whose role nesting cannot tell from the name (see `extractNestableParts`). */
+  doubtfulLayers: NestDoubtfulLayer[];
+  /** Interior contours treated as separate parts because `groupHoles` is false. */
+  detachedHoleCount: number;
 }
 
 const EXT_ENTITY_PREFIX = '__nf:';
@@ -225,6 +231,21 @@ export function prepareAppliedNestEntitiesAndLayers(
   return { entities: mappedEntities, layers: outLayers };
 }
 
+export type NestSourceScope = 'all' | 'selection' | 'files-only';
+
+/**
+ * Resolve the Nesting Studio source scope after adding external files or open tabs.
+ * Never silently drop the active drawing when it already contains entities; only
+ * switch to `'files-only'` when the active drawing is empty.
+ */
+export function resolveScopeAfterExternalAdd(
+  currentScope: NestSourceScope,
+  activeDocEntityCount: number,
+): NestSourceScope {
+  if (activeDocEntityCount <= 0) return 'files-only';
+  return currentScope;
+}
+
 /**
  * Disambiguate duplicate filenames cleanly: `plate.dxf` -> `plate (2).dxf`, `plate (3).dxf`, etc.
  */
@@ -262,7 +283,14 @@ export function buildCompositeNestDocument(
   externalSources: readonly NestExternalSource[],
   extractOpts: Pick<
     NestOptions,
-    'attachMarkings' | 'groupHoles' | 'autoChainOpenContours' | 'chainTolerance' | 'resolveBlocks' | 'excludeNonCuttingLayers'
+    | 'attachMarkings'
+    | 'groupHoles'
+    | 'autoChainOpenContours'
+    | 'chainTolerance'
+    | 'resolveBlocks'
+    | 'excludeNonCuttingLayers'
+    | 'layerChoices'
+    | 'undecidedLayers'
   >,
 ): CompositeNestBuildResult {
   const targetUnits = baseDoc.settings.units;
@@ -275,7 +303,7 @@ export function buildCompositeNestDocument(
     const entityIds = includeBaseDoc ? [...baseEntityIds] : [];
     const extraction = includeBaseDoc
       ? extractNestableParts(baseDoc, entityIds, extractOpts)
-      : { parts: [], skipped: [] };
+      : { parts: [], skipped: [], doubtfulLayers: [], detachedHoleCount: 0 };
     const partMetaById = new Map<string, NestPartSourceMeta>();
     for (const p of extraction.parts) {
       partMetaById.set(p.id, {
@@ -297,6 +325,8 @@ export function buildCompositeNestDocument(
       partMetaById,
       partCountBySourceId,
       skippedCountBySourceId,
+      doubtfulLayers: extraction.doubtfulLayers ?? [],
+      detachedHoleCount: extraction.detachedHoleCount ?? 0,
     };
   }
 
@@ -499,7 +529,7 @@ export function buildCompositeNestDocument(
 
     for (let i = 0; i < src.doc.entities.length; i++) {
       const orig = src.doc.entities[i];
-      if (orig.type === 'polyline' && orig.nestedOutput) continue;
+      if ((orig.type === 'polyline' && orig.nestedOutput) || orig.nestCopy) continue;
       const vis = isEntityVisible(orig, src.doc);
       const scaled = needsScale ? scaleEntity(orig, { x: 0, y: 0 }, factor) : orig;
       const remapped = remapBlockNamesInEntity(scaled, blockMap);
@@ -627,7 +657,12 @@ export function buildCompositeNestDocument(
     const idx = (seenIdxBySource.get(sid) ?? 0) + 1;
     seenIdxBySource.set(sid, idx);
     const totalFromFile = partCountBySourceId.get(sid) ?? 1;
-    const displayLabel = totalFromFile > 1 ? `${ext.fileName} #${idx}` : ext.fileName;
+    const displayLabel =
+      totalFromFile > 1
+        ? p.partName
+          ? `${ext.fileName} · ${p.partName}`
+          : `${ext.fileName} #${idx}`
+        : ext.fileName;
     const unitConvertedFrom = ext.originalUnits !== targetUnits ? ext.originalUnits : undefined;
     partMetaById.set(p.id, {
       partId: p.id,
@@ -649,6 +684,8 @@ export function buildCompositeNestDocument(
     partMetaById,
     partCountBySourceId,
     skippedCountBySourceId,
+    doubtfulLayers: extraction.doubtfulLayers ?? [],
+    detachedHoleCount: extraction.detachedHoleCount ?? 0,
   };
 }
 
@@ -706,7 +743,22 @@ export function parseStrictQtyToken(raw: string): { ok: true; value: number; cap
   if (!/^\d+(?:[.,]\d+)?$/.test(trimmed)) return { ok: false };
   const num = Number(trimmed.replace(',', '.'));
   if (!Number.isFinite(num) || !Number.isInteger(num) || num < 0) return { ok: false };
-  return { ok: true, value: Math.min(500, num), capped: num > 500 };
+  return { ok: true, value: Math.min(NEST_MAX_PART_QTY, num), capped: num > NEST_MAX_PART_QTY };
+}
+
+/**
+ * Read what the user typed into a Parts-sheet quantity cell. Every digit counts: a number above
+ * `NEST_MAX_PART_QTY` comes back lowered to the limit with `capped: true`, so the caller can say so.
+ */
+export function parseTypedQty(
+  raw: string,
+): { kind: 'empty' } | { kind: 'value'; value: number; typed: string; capped: boolean } {
+  const typed = raw.replace(/[^\d]/g, '').replace(/^0+(?=\d)/, '');
+  if (typed === '') return { kind: 'empty' };
+  const num = Number(typed);
+  if (!Number.isFinite(num) || num <= 0) return { kind: 'value', value: 0, typed, capped: false };
+  const value = Math.min(NEST_MAX_PART_QTY, Math.floor(num));
+  return { kind: 'value', value, typed, capped: num > NEST_MAX_PART_QTY };
 }
 
 export interface ParsedSpreadsheetRowPatch {
@@ -727,7 +779,7 @@ export interface SpreadsheetPasteResult {
   rows: ParsedSpreadsheetRowPatch[];
   /** 1-based line numbers containing unreadable qty or rotation cells. */
   invalidLines: number[];
-  /** 1-based line numbers whose quantity exceeded 500 and was capped to 500. */
+  /** 1-based line numbers whose quantity exceeded `NEST_MAX_PART_QTY` and was capped to it. */
   cappedLines: number[];
   /** True when a leading header row (e.g. `Qty\tRotation` or `Part\tAntal\tRotation`) was skipped. */
   headerSkipped: boolean;

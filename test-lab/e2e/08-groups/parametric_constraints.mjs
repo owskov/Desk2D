@@ -215,11 +215,16 @@ export default {
               await submitCli(page, '120');
               await waitRaf(page);
               const sized = await getActiveDoc(page);
-              const rule = cons(sized)[0];
-              assert(cons(sized).length === 1 && rule.kind === 'distance' && rule.entityIds.length === 1 && rule.entityIds[0] === top,
-                `${label}: expected one single-line dimension`);
+              // dc-maal-hjoerner-01: the leg that meets the line follows it (vertical, 65 long) and the corner gets a
+              // Join points rule; before, the leg stayed behind and the corner opened.
+              const dims = cons(sized).filter((c) => c.category === 'dimensional');
+              const rule = dims[0];
+              assert(dims.length === 1 && rule.kind === 'distance' && rule.entityIds.length === 1 && rule.entityIds[0] === top &&
+                cons(sized).every((c) => c === rule || c.kind === 'coincident'), `${label}: expected one single-line dimension`);
               assert(sameLine(ent(sized, top), { p1: { x: 0, y: 0 }, p2: { x: 120, y: 0 } }, 1e-3), `${label}: incorrect extension`);
-              unchanged(sized);
+              assert(sameLine(ent(sized, leg), { p1: { x: 120, y: 0 }, p2: { x: 120, y: -65 } }, 1e-3), `${label}: the leg must follow the corner`);
+              const moved = ent(sized, hole);
+              assert(near(moved.center.x, 0) && near(moved.center.y, -85) && near(moved.radius, 10), `${label}: circle changed`);
               await visibleBadge([rule.id]);
               await undo();
               const restored = await getActiveDoc(page);
@@ -1058,10 +1063,16 @@ export default {
 
         const reopenDownload = async (label, mimeType, expectedConstraints) => {
           await clickRibbonTab(page, 'Output');
-          const [download] = await Promise.all([
-            page.waitForEvent('download'),
-            page.locator('.cad-ribbon-strip').getByRole('button', { name: label, exact: true }).click(),
-          ]);
+          const downloaded = page.waitForEvent('download');
+          await page.locator('.cad-ribbon-strip').getByRole('button', { name: label, exact: true }).click();
+          if (mimeType === 'application/dxf') {
+            // A DXF loses the rules and variables: Desk2D asks once per drawing (4dace0c6a). Keep the plain DXF.
+            const question = page.getByTestId('confirm-dialog');
+            await question.waitFor({ state: 'visible', timeout: 4000 });
+            assert(/2 constraints and 1 variable|2 bindinger og 1 variabel/i.test(await question.innerText()), 'The DXF question must name what is lost');
+            await page.getByTestId('confirm-dialog-secondary').click();
+          }
+          const download = await downloaded;
           if (mimeType === 'application/dxf') await visibleLog(/(?:DXF contains the solved geometry.*constraints and variables|DXF indeholder den beregnede geometri.*bindinger og variabler).*\.f2d/i);
           const buffer = await readFile(await download.path());
           await ctx.startBlankViaRibbon(page);
@@ -1552,6 +1563,230 @@ export default {
         await undo();
         assert(near(len(ent(await getActiveDoc(page), ids[0])), 16000), 'Undo did not restore the previous width');
         return 'Builder and badge resize the plate around its pinned point; Undo restores the previous length';
+      });
+
+      // dc-maal-hjoerner-01: the DC buttons keep corners together as sketch dimensions do (User Test R1 B1–B8 of
+      // skitsemaal-hjoerne-01): ends that meet keep meeting, other edges keep length and direction, an impossible value
+      // changes nothing and says why, and every change is one Ctrl+Z.
+      await recordStep('DC rules keep corners together (lines, fillets, polylines)', 'Parametric > Angle / Length / Radius / Diameter → click → type; badge → new value', 'Verb-First pick + typed value + one Ctrl+Z each', async () => {
+        const meets = (p, q) => near(p.x, q.x, 1e-5) && near(p.y, q.y, 1e-5);
+        const depth = async () => (await summary()).undoDepth;
+        const closedLoop = (doc, ids) => ids.every((id, k) => meets(ent(doc, id).p2, ent(doc, ids[(k + 1) % ids.length]).p1));
+        const bulgeRadius = (p, q) => (Math.hypot(q.x - p.x, q.y - p.y) * (1 + p.bulge * p.bulge)) / (4 * Math.abs(p.bulge));
+        const arcRadii = (pl) => pl.vertices.flatMap((v, k) => (Math.abs(v.bulge ?? 0) > 1e-7 ? [bulgeRadius(v, pl.vertices[(k + 1) % pl.vertices.length])] : []));
+        const s45 = 10 * Math.SQRT1_2;
+
+        // B1: Angle 60° on LINE 0,0 → 50,0 → 50,40 → 90,40: the second line turns about the corner and keeps 40.
+        const [a, b, c] = await sketch([['LINE', '0,0', '50,0', '50,40', '90,40', '']], ['-30,-30', '130,100']);
+        let d0 = await depth();
+        let doc = await pick('DCANGLE', [[25, 0], [50, 20]], '60');
+        assert(meets(ent(doc, a).p1, { x: 0, y: 0 }) && meets(ent(doc, a).p2, { x: 50, y: 0 }), 'B1: the first line must stay where it was');
+        assert(meets(ent(doc, a).p2, ent(doc, b).p1), `B1: the corner must stay closed, got ${JSON.stringify([ent(doc, a).p2, ent(doc, b).p1])}`);
+        assert(near(len(ent(doc, b)), 40, 1e-5) && near(Math.abs(dirAngle(ent(doc, b)) - dirAngle(ent(doc, a))), 120, 1e-4), 'B1: the corner must be 60° with the second line 40 long');
+        assert(meets(ent(doc, b).p2, ent(doc, c).p1) && near(ent(doc, c).p1.y, ent(doc, c).p2.y, 1e-5) && near(len(ent(doc, c)), 40, 1e-5), 'B1: the next edge must move along, level and 40 long');
+        assert(await depth() === d0 + 1, 'B1: one angle = one Undo step');
+        await capture('dc-corner-angle-60');
+        // B1 (new value): the badge edit to 75° uses the same plan.
+        const angle = cons(doc).find((r) => r.kind === 'angle');
+        await visibleBadge([angle.id]);
+        const badge = (await constraintBadges()).find((h) => h.constraintId === angle.id);
+        const vp = await page.getByTestId('cad-viewport').boundingBox();
+        await page.mouse.click(vp.x + badge.x + badge.w / 2, vp.y + badge.y + badge.h / 2);
+        const input = page.getByTestId('constraint-inline-popover').locator('input');
+        await input.fill('75');
+        await input.press('Enter');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(meets(ent(doc, a).p2, ent(doc, b).p1) && near(len(ent(doc, b)), 40, 1e-5), 'B1: after 75° the corner must stay closed and the line 40 long');
+        assert(near(Math.abs(dirAngle(ent(doc, b)) - dirAngle(ent(doc, a))), 105, 1e-4), 'B1: the badge must set 75°');
+        assert(await depth() === d0 + 2, 'B1: one badge edit = one Undo step');
+        await undo();
+        doc = await getActiveDoc(page);
+        assert(near(Math.abs(dirAngle(ent(doc, b)) - dirAngle(ent(doc, a))), 120, 1e-4) && meets(ent(doc, a).p2, ent(doc, b).p1), 'B1: one Ctrl+Z must take back only the 75°');
+        await undo();
+        doc = await getActiveDoc(page);
+        assert(meets(ent(doc, b).p2, { x: 50, y: 40 }) && !cons(doc).length, 'B1: the second Ctrl+Z must restore the corner and remove its rules');
+        await escapeAll();
+
+        // B7 + B5: a rectangle of four lines stays closed for an angle and for a length (and says another edge changed).
+        let rect = await sketch([line('0,0', '60,0'), line('60,0', '60,40'), line('60,40', '0,40'), line('0,40', '0,0')], ['-30,-30', '130,100']);
+        d0 = await depth();
+        doc = await pick('DCANGLE', [[30, 0], [60, 20]], '80');
+        assert(closedLoop(doc, rect), 'B7: the rectangle must stay closed after the 80° angle');
+        assert(near(Math.abs(dirAngle(ent(doc, rect[1])) - dirAngle(ent(doc, rect[0]))), 100, 1e-4), 'B7: the corner must be 80°');
+        assert(await depth() === d0 + 1, 'B7: one angle = one Undo step');
+        await capture('dc-rectangle-angle-80');
+        rect = await sketch([line('0,0', '60,0'), line('60,0', '60,40'), line('60,40', '0,40'), line('0,40', '0,0')], ['-30,-30', '130,100']);
+        doc = await pick('DCDISTANCE', [[30, 0]], '80');
+        assert(near(len(ent(doc, rect[0])), 80, 1e-5) && closedLoop(doc, rect), 'B5: the bottom edge must be 80 and the rectangle closed');
+        assert(near(ent(doc, rect[1]).p1.x, ent(doc, rect[1]).p2.x, 1e-5) && near(len(ent(doc, rect[1])), 40, 1e-5), 'B5: the right edge must move along, vertical and 40 long');
+        await visibleLog(/edges you did not dimension changed length|andre kanter også fået ny længde/);
+        await capture('dc-rectangle-length-80');
+
+        // B4 + B3: a radius that does not fit changes nothing and says why; R20 on the R10 fillet trims both lines.
+        const [fa, fb, arc] = await sketch([line('0,0', '40,0'), line('50,10', '50,40'), ['ARC', '40,0', `${40 + s45},${10 - s45}`, '50,10']], ['-30,-30', '130,100']);
+        const before = await getActiveDoc(page);
+        d0 = await depth();
+        doc = await pick('DCRADIUS', [[40 + s45, 10 - s45]], '100');
+        assert(JSON.stringify(doc.entities) === JSON.stringify(before.entities) && !cons(doc).some((r) => r.kind === 'radius'), 'B4: an impossible radius must change nothing');
+        assert(await depth() === d0, 'B4: an impossible radius must not add an Undo step');
+        await visibleLog(/no longer fits between its lines|kan buen ikke længere være mellem sine linjer/);
+        doc = await pick('DCRADIUS', [[40 + s45, 10 - s45]], '20');
+        const f2 = ent(doc, arc);
+        assert(near(f2.radius, 20, 1e-6), 'B3: the arc must get radius 20');
+        assert(meets(ent(doc, fa).p1, { x: 0, y: 0 }) && meets(ent(doc, fb).p2, { x: 50, y: 40 }), 'B3: the far ends of the lines must stay');
+        assert(meets(ent(doc, fa).p2, { x: 30, y: 0 }) && meets(ent(doc, fb).p1, { x: 50, y: 20 }), `B3: the lines must be trimmed to the new fillet, got ${JSON.stringify([ent(doc, fa).p2, ent(doc, fb).p1])}`);
+        assert(await depth() === d0 + 1, 'B3: one radius = one Undo step');
+        await capture('dc-fillet-r20');
+
+        // B2 + B6: an angle between two edges of one polyline, and a length on a polyline edge.
+        let [pl] = await sketch([['PLINE', '0,0', '50,0', '50,40', '']], ['-30,-30', '130,100']);
+        doc = await pick('DCANGLE', [[25, 0], [50, 20]], '60');
+        let v = ent(doc, pl).vertices;
+        assert(meets(v[0], { x: 0, y: 0 }) && meets(v[1], { x: 50, y: 0 }), 'B2: the first polyline edge must stay');
+        assert(near(Math.hypot(v[2].x - v[1].x, v[2].y - v[1].y), 40, 1e-5) && near(Math.atan2(v[2].y - v[1].y, v[2].x - v[1].x) * 180 / Math.PI, 120, 1e-4), 'B2: the corner must be 60° with the second edge 40 long');
+        [pl] = await sketch([['PLINE', '0,0', '50,0', '50,40', '']], ['-30,-30', '130,100']);
+        doc = await pick('DCDISTANCE', [[25, 0]], '80');
+        v = ent(doc, pl).vertices;
+        assert(meets(v[0], { x: 0, y: 0 }) && meets(v[1], { x: 80, y: 0 }) && meets(v[2], { x: 80, y: 40 }), `B6: both polyline edges must keep their direction, got ${JSON.stringify(v)}`);
+
+        // B8: Radius on a fillet arc of a polyline (RECTANG with fillets): too big says why, R20 keeps the outline.
+        [pl] = await sketch([['RECTANG', 'F', '8', '0,0', '100,60']], ['-30,-30', '130,100']);
+        const plBefore = ent(await getActiveDoc(page), pl);
+        const onArc = [8 - 8 * Math.SQRT1_2, 8 - 8 * Math.SQRT1_2];
+        doc = await pick('DCRADIUS', [onArc], '60');
+        assert(JSON.stringify(ent(doc, pl)) === JSON.stringify(plBefore), 'B8: a radius that does not fit must change nothing');
+        await visibleLog(/no longer fits between its lines|kan buen ikke længere være mellem sine linjer/);
+        d0 = await depth();
+        doc = await pick('DCRADIUS', [onArc], '20');
+        const radii = arcRadii(ent(doc, pl)).sort((x, y) => x - y);
+        assert(radii.length === 4 && near(radii[3], 20, 1e-5) && radii.slice(0, 3).every((r) => near(r, 8, 1e-6)), `B8: one fillet must become R20, the others stay R8, got ${radii}`);
+        const xs = ent(doc, pl).vertices.map((p) => p.x);
+        const ys = ent(doc, pl).vertices.map((p) => p.y);
+        assert(near(Math.min(...xs), 0, 1e-5) && near(Math.max(...xs), 100, 1e-5) && near(Math.min(...ys), 0, 1e-5) && near(Math.max(...ys), 60, 1e-5), 'B8: the straight edges must stay on their lines');
+        assert(await depth() === d0 + 1, 'B8: one radius = one Undo step');
+        await capture('dc-polyline-fillet-r20');
+        await escapeAll();
+        return 'angle 60° and badge 75° keep the corner (2× Ctrl+Z back); rectangle stays closed for 80° and length 80 (with note); R100 refused with reason, R20 trims both lines; polyline angle 60° and length 80 keep edge directions; polyline fillet R60 refused, R20 keeps the outline';
+      });
+
+      // gns-parametrisk-01: before, the re-solve after ROTATE / SCALE pulled a bound rectangle back to its old rules
+      // (30° came back unrotated as 60 × 64.64, 2× came back 60 × 80) and MIRROR with erase dropped every rule.
+      await recordStep('ROTATE, SCALE and MIRROR keep a bound rectangle as the user made it', 'Auto Constrain + Length → ROTATE / SCALE / MIRROR', 'Noun-first + visible note + Ctrl+Z', async () => {
+        const boundRect = async () => {
+          const ids = await sketch([line('0,0', '60,0'), line('60,0', '60,40'), line('60,40', '0,40'), line('0,40', '0,0')], ['-120,-80', '160,120']);
+          await submitCli(page, 'SELECTALL');
+          await ribbon('AUTOCONSTRAINT');
+          await escapeAll();
+          await pick('DCDISTANCE', [[30, 0]], '60');
+          assert(cons(await getActiveDoc(page)).length === 9, 'Expected 4 joins, 2 H, 2 V and the length');
+          return ids;
+        };
+        const edgeLen = (doc, id) => len(ent(doc, id));
+        let [b, r] = await boundRect();
+        for (const s of ['SELECTALL', 'ROTATE', '0,0', '30']) await submitCli(page, s);
+        await escapeAll();
+        let doc = await getActiveDoc(page);
+        assert(near(dirAngle(ent(doc, b)), 30, 1e-6) && near(edgeLen(doc, b), 60, 1e-6) && near(edgeLen(doc, r), 40, 1e-6),
+          `ROTATE 30°: expected a turned 60 × 40 rectangle, got ${JSON.stringify(ent(doc, b))} / ${edgeLen(doc, r)}`);
+        assert(!cons(doc).some((c) => c.kind === 'horizontal' || c.kind === 'vertical') && cons(doc).length === 5, 'ROTATE 30°: the H / V rules must be gone, the rest kept');
+        await visibleLog(/4 Horizontal\/Vertical rule\(s\) no longer fit the turned objects|4 regel\(er\) om vandret eller lodret/);
+        await undo();
+        doc = await getActiveDoc(page);
+        assert(near(dirAngle(ent(doc, b)), 0, 1e-9) && cons(doc).length === 9, 'Ctrl+Z after ROTATE must bring back the rectangle and its rules');
+
+        for (const s of ['SELECTALL', 'SCALE', '0,0', '2']) await submitCli(page, s);
+        await escapeAll();
+        doc = await getActiveDoc(page);
+        assert(near(edgeLen(doc, b), 120, 1e-6) && near(edgeLen(doc, r), 80, 1e-6), `SCALE 2: expected 120 × 80, got ${edgeLen(doc, b)} × ${edgeLen(doc, r)}`);
+        assert(cons(doc).find((c) => c.kind === 'distance')?.targetValue === 120, 'SCALE 2: the length rule must become 120');
+        await visibleLog(/1 dimension\(s\) on the scaled objects were multiplied by 2|1 mål på de skalerede objekter er ganget med 2/);
+        await capture('scale-bound-rectangle');
+
+        [b, r] = await boundRect();
+        for (const s of ['SELECTALL', 'MIRROR', '-10,0', '-10,10', 'Y']) await submitCli(page, s);
+        await escapeAll();
+        doc = await getActiveDoc(page);
+        const live = new Set(doc.entities.map((e) => e.id));
+        assert(!live.has(b) && cons(doc).length === 9 && cons(doc).every((c) => c.entityIds.every((id) => live.has(id))),
+          `MIRROR (erase source): the 9 rules must move to the mirrored rectangle, got ${cons(doc).length}`);
+        return 'ROTATE 30° keeps 60 × 40 turned, removes 4 H/V rules with a note, Ctrl+Z restores; SCALE 2 gives 120 × 80 with length 120; MIRROR with erase keeps all 9 rules on the copies';
+      });
+
+      // parametrik-rest-01: MOVE of one bound edge 5 used to move the figure 4.9766. An edit now lands within 1e-6, an
+      // impossible one takes the nearest place and says so, and nothing about rules changes in silence.
+      await recordStep('A bound figure lands where you put it, and rules never change in silence', 'Click edge → MOVE 5 / Fix + MOVE / ERASE / BLOCK / ellipse / Join points', 'Noun-first + visible note + Ctrl+Z', async () => {
+        const boundRect = async () => {
+          const ids = await sketch([line('0,0', '60,0'), line('60,0', '60,40'), line('60,40', '0,40'), line('0,40', '0,0')], ['-120,-80', '160,120']);
+          await submitCli(page, 'SELECTALL');
+          await ribbon('AUTOCONSTRAINT');
+          await escapeAll();
+          await pick('DCDISTANCE', [[30, 0]], '60');
+          assert(cons(await getActiveDoc(page)).length === 9, 'Expected 4 joins, 2 H, 2 V and the length');
+          return ids;
+        };
+        const at = (p, x, y, tol = 1e-6) => near(p.x, x, tol) && near(p.y, y, tol);
+        const [b, r, t, l] = await boundRect();
+        await clickWorld(30, 0);
+        for (const s of ['MOVE', '0,0', '5,0']) await submitCli(page, s);
+        await escapeAll();
+        let doc = await getActiveDoc(page);
+        assert(at(ent(doc, b).p1, 5, 0) && at(ent(doc, b).p2, 65, 0) && at(ent(doc, t).p1, 65, 40) && at(ent(doc, l).p1, 5, 40),
+          `MOVE 5 of one bound edge must move the whole figure exactly 5, got ${JSON.stringify([ent(doc, b), ent(doc, t)])}`);
+        assert(cons(doc).length === 9, 'MOVE must keep all 9 rules');
+        await capture('move-bound-edge-exact');
+        await undo();
+        doc = await getActiveDoc(page);
+        assert(at(ent(doc, b).p1, 0, 0) && at(ent(doc, b).p2, 60, 0), 'Ctrl+Z after MOVE must bring the figure back');
+
+        // Impossible: the left edge is Fixed, so the bottom edge cannot go right. Nearest place + a note.
+        await pick('GCFIX', [[0, 20]]);
+        await clickWorld(30, 0);
+        for (const s of ['MOVE', '0,0', '5,0']) await submitCli(page, s);
+        await visibleLog(/could not be placed exactly where you put them|kunne ikke placeres præcist, hvor du satte dem/);
+        await escapeAll();
+        doc = await getActiveDoc(page);
+        assert(at(ent(doc, l).p1, 0, 40) && at(ent(doc, l).p2, 0, 0) && near(len(ent(doc, b)), 60, 1e-6),
+          'An impossible MOVE must keep the Fixed edge and the length 60');
+        await undo();
+        await undo();
+
+        // ERASE of one bound edge: 3 rules go with it (2 Join points, Vertical), and the history says 3.
+        await clickWorld(60, 20);
+        await submitCli(page, 'ERASE');
+        await visibleLog(/ERASE: 3 rules on these objects were removed as well|ERASE: 3 regler på disse objekter blev også fjernet/);
+        doc = await getActiveDoc(page);
+        assert(!doc.entities.some((e) => e.id === r) && cons(doc).length === 6, `ERASE must leave 6 rules, got ${cons(doc).length}`);
+        await undo();
+        assert(cons(await getActiveDoc(page)).length === 9, 'Ctrl+Z after ERASE must bring back the 9 rules');
+
+        // BLOCK with the selection converted: the 9 rules go, and the history says 9.
+        await escapeAll();
+        await submitCli(page, 'SELECTALL');
+        await submitCli(page, 'BLOCK');
+        await page.locator('.modal-card input[type="text"]').first().fill('RECT525');
+        await page.locator('.modal-card button.btn-primary').first().click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        await visibleLog(/BLOCK: 9 rules on these objects were removed as well|BLOCK: 9 regler på disse objekter blev også fjernet/);
+        doc = await getActiveDoc(page);
+        assert(cons(doc).length === 0 && doc.entities.some((e) => e.type === 'insert'), 'BLOCK (convert) must leave one insert and no rules');
+        await undo();
+        assert(cons(await getActiveDoc(page)).length === 9, 'Ctrl+Z after BLOCK must bring back the lines and their 9 rules');
+
+        // A preselected ellipse is never skipped in silence.
+        await sketch([['ELLIPSE', '100,0', '140,0', '10'], line('0,0', '50,1')], ['-40,-60', '260,140']);
+        await clickWorld(120, 10);
+        await ribbon('GCHORIZONTAL');
+        await visibleLog(/the selected ellipse was skipped|den valgte ellipse blev sprunget over/);
+        await escapeAll();
+
+        // Join points with a circle uses its centre: the history says so.
+        const [pt, hole] = await sketch([['POINT', '6,1', ''], circle('0,0', 5)], ['-20,-20', '20,20']);
+        doc = await pick('GCCOINCIDENT', [[6, 1], [-5, 0]]);
+        await visibleLog(/joined to the centre of the circle, not to its edge|samlet med cirklens centrum, ikke med dens kant/);
+        assert(at(ent(doc, pt).position, ent(doc, hole).center.x, ent(doc, hole).center.y, 1e-6), 'Join points must put the point on the centre');
+        await capture('join-circle-centre-note');
+        return 'MOVE 5 of a bound edge moves the figure exactly 5 (1e-6) and Ctrl+Z restores; with a Fixed edge the nearest place is kept and a note shows; ERASE says 3 rules, BLOCK says 9, both undo; a preselected ellipse and Join points at a circle centre each give a note';
       });
 
       assert(COMMANDS.every((cmd) => visuallyVerified.has(cmd)), `Missing visible outcome: ${COMMANDS.filter((cmd) => !visuallyVerified.has(cmd)).join(', ')}`);

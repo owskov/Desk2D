@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { expectGrowth } from '../../test-support/growth';
 import {
   applyAuditPlan,
   applyPreflightFix,
@@ -26,12 +27,14 @@ import {
   pickDefaultCompareIndex,
   pickDefaultCompareTarget,
   resolveDynamicInsertEntities,
+  suggestCompareOrder,
   runPreExportCheck,
+  isPlotPrecheckIssue,
+  isPreExportIssue,
 } from '@core/index';
 import { compareResultToCsv, deserializeProject, filterCompareResult, serializeProject } from '@export/index';
 import { parseDxf, writeDxf } from '@dxf/index';
 import { dwgRawElevation } from '@dwg/index';
-import { guessCurrentIsNewer } from '../../components/CompareResultsPanel';
 import { renderCadScene, RenderOverlayState } from '@renderer/index';
 import { exportShareableRedlineHtml, importRedlinesToTrace } from '@niche/index';
 import {
@@ -714,9 +717,13 @@ describe('Council round 2 regressions', () => {
   });
 
   it('older/newer guess understands old/new words; height inside blocks is found; DWG Z is read', () => {
-    expect(guessCurrentIsNewer('Plan', 'Plan_old')).toBe(true);
-    expect(guessCurrentIsNewer('Plan_draft', 'Plan_final')).toBe(false);
-    expect(guessCurrentIsNewer('rev B', 'rev A')).toBe(true);
+    const blank = createBlankDocument('n', 'mm');
+    const newer = (a: string, b: string) => suggestCompareOrder({ name: a, doc: blank }, { name: b, doc: blank }).currentIsNewer;
+    expect(newer('Plan', 'Plan_old')).toBe(true);
+    expect(newer('Plan_draft', 'Plan_final')).toBe(false);
+    expect(newer('rev B', 'rev A')).toBe(true);
+    // No hint in the names: ask, never sort the alphabet (sammenlign-retning-01).
+    expect(newer('from-supplier', 'revA')).toBeNull();
     const d = withBlocks(createBlankDocument('z', 'mm'));
     d.blocks.PLANTE = { ...d.blocks.PLANTE, entities: [{ ...d.blocks.PLANTE.entities[0], importedZ: 120 } as CadEntity] };
     d.entities = [plant(d, 'pz', 0, 0), chair(d, 'flat', 1000, 0)];
@@ -855,11 +862,22 @@ describe('Council round 5 regressions', () => {
     ({ ...makeBaseProps(d), id, layer, type: 'insert', blockName, position: { x, y }, scaleX: 1, scaleY: 1, rotation: 0 }) as CadEntity;
 
   it('loose-end check stays fast on big drawings and names the inner block, not the one around it', () => {
-    const big = createBlankDocument('big', 'mm');
-    for (let i = 0; i < 20_000; i++) big.entities.push(line(big, `l${i}`, i * 50, 0, i * 50 + 10, 0));
-    const t0 = Date.now();
-    expect(runPreExportCheck(big).find((c) => c.key === 'openEnds')?.count).toBe(40_000);
-    expect(Date.now() - t0).toBeLessThan(2500);
+    // n separate short lines: every one has two loose ends. Pairing each end with every other end grows with the square
+    // of the lines; the check must grow near-linearly (#203: a ratio, not a time limit).
+    const looseLines = (n: number) => {
+      const big = createBlankDocument('big', 'mm');
+      for (let i = 0; i < n; i++) big.entities.push(line(big, `l${i}`, i * 50, 0, i * 50 + 10, 0));
+      return big;
+    };
+    const openEnds = (doc: CadDocument) => runPreExportCheck(doc).find((c) => c.key === 'openEnds')?.count;
+    expect(openEnds(looseLines(20_000))).toBe(40_000);
+    expectGrowth({
+      label: 'loose-end check on separate lines',
+      sizes: [625, 2_500],
+      prepare: looseLines,
+      measure: openEnds,
+      check: (count, n) => expect(count).toBe(2 * n),
+    });
     const d = createBlankDocument('nested', 'mm');
     d.blocks.RING = { name: 'RING', basePoint: { x: 0, y: 0 }, entities: [{ ...makeBaseProps(d), id: 'c', type: 'circle', center: { x: 0, y: 0 }, radius: 1000 } as CadEntity] };
     d.blocks.OPEN = { name: 'OPEN', basePoint: { x: 0, y: 0 }, entities: [line(d, 'o', 0, 0, 100, 0)] };
@@ -1276,7 +1294,8 @@ describe('Post round 10 fixes', () => {
     expect(copied.doc.blocks).toBe(target.blocks);
     expect(copied.doc.layers).toBe(target.layers);
     expect(copied.doc.blocks.SEAT.entities[1].visible).not.toBe(false);
-    expect(buildBom(copied.doc).rows.map((row) => [row.values.name, row.values.qty])).toEqual([['CHAIR', 2]]);
+    // The SEAT inside each CHAIR is counted too (count-blokke-i-blokke-01); one shared CHAIR block, no renamed copy.
+    expect(buildBom(copied.doc).rows.map((row) => [row.values.name, row.values.qty])).toEqual([['CHAIR', 2], ['SEAT', 2]]);
   });
 
   it.each([true, false])('hides copied nested attributes by effective layer when the layer already exists in target: %s', (targetHasLayer) => {
@@ -2298,5 +2317,52 @@ describe('Post round 10 fixes', () => {
     const res = importCompareEntitiesSafe(target, source, [pl]);
     expect(res.imported).toBe(0);
     expect(res.skippedEmpty).toBe(1);
+  });
+});
+
+describe('Loose line ends: the PDF dialog asks only in laser work; a drawing that is not cut work gets one note (K3, gns-pdf-plot-02, kontrol-foer-eksport-laser-01)', () => {
+  const wiring = () => {
+    const d = createBlankDocument('Wiring', 'mm');
+    d.entities = [line(d, 'w1', 0, 0, 120, 0), line(d, 'w2', 0, 20, 120, 20), line(d, 'drop', 60, 0, 60, 40)];
+    return d;
+  };
+  const ends = (d: CadDocument) => getPreExportCheck(d).find((c) => c.key === 'openEnds')!;
+
+  it('a wiring diagram: the PDF dialog does not ask about its open ends; the check notes them with places, not as an error', () => {
+    const d = wiring();
+    const c = ends(d);
+    expect(c.count).toBe(5);
+    expect(c.points.length).toBe(c.count);
+    expect(isPlotPrecheckIssue(c, d)).toBe(false);
+    // kontrol-foer-eksport-laser-01: most of its ends are free, so it is not cut work and the ends are a note
+    expect(c.informational).toBe(true);
+    expect(isPreExportIssue(c)).toBe(false);
+    expect(c.explanation).toMatch(/does not look like laser\/CNC work/);
+    expect(c.explanation).toMatch(/Select & zoom shows where they are/);
+  });
+
+  it('on a cut layer or after nesting the PDF dialog asks too', () => {
+    const cut = wiring();
+    cut.layers = [...cut.layers, { ...cut.layers[0], name: 'LASER_CUT' }];
+    cut.entities = cut.entities.map((e) => ({ ...e, layer: 'LASER_CUT' }));
+    expect(isPlotPrecheckIssue(ends(cut), cut)).toBe(true);
+    const nested = wiring();
+    nested.entities = nested.entities.map((e) => ({ ...e, nestCopy: { role: 'part', run: 'r1' } }) as CadEntity);
+    expect(isPlotPrecheckIssue(ends(nested), nested)).toBe(true);
+  });
+
+  it('a laser plate drawn on layer 0 keeps its gap as an item to check before DXF export', () => {
+    const plate = createBlankDocument('Plate', 'mm');
+    plate.entities = [line(plate, 'a', 0, 0, 200, 0), line(plate, 'b', 200, 0, 200, 100), line(plate, 'c', 200, 100, 0, 100), line(plate, 'd', 0, 100, 0, 0.5)];
+    const c = ends(plate);
+    // one 0.5 mm gap: Laser Studio closes it (the same rule), so it is one place, not two open ends
+    expect(c.count).toBe(1);
+    expect(c.explanation).toMatch(/Small gaps \(0\.001–0\.5 mm\): 1\./);
+    expect(c.informational).toBeFalsy();
+    expect(isPreExportIssue(c)).toBe(true);
+  });
+
+  it('the explanation is in the UI language', () => {
+    expect(getPreExportCheck(wiring(), 'da').find((c) => c.key === 'openEnds')!.explanation).toMatch(/ligner ikke laser- eller CNC-arbejde.*Markér & zoom viser, hvor de er/);
   });
 });

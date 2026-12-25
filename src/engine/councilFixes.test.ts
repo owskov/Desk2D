@@ -89,6 +89,8 @@ import {
   unmarkLiveInstance,
   wouldCreateBlockCycle,
   writeInstanceAutosave,
+  isEntityVisible,
+  xrefChildDoc,
 } from '@core/index';
 import { repairDimensionVertexRefs, syncAssociativeDimensions, syncAssociativeHatches } from '@parametric/index';
 import { computeFilletLines, dist, generateHatchSegments, intersectCircleCircle, intersectInfiniteLineCircle, intersectSegmentArc, intersectSegments, matBlockTransform, pointInPolygon, polygonArea, polygonBooleanArea, triangulateLoops2D } from '@geom/index';
@@ -1255,7 +1257,7 @@ describe('Council R4 Regression Suite — Cumulative Polyline TRIM, LINE REVERSE
     const lineTrim = trimEntityAtPoint(docLine, docLine.entities[0], { x: 80, y: 0 });
     expect(lineTrim?.addEntities[0].id).toBe('keep-id-line');
 
-    // 5. Clicking an ELLIPSE in TRIM logs explicit unsupported-entity message (not misleading "No cutting intersections")
+    // 5. Clicking a crossed ELLIPSE in TRIM now trims it directly into an elliptical arc
     const docEl = createBlankDocument();
     docEl.entities.push(
       { id: 'el1', type: 'ellipse', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, center: { x: 0, y: 0 }, rx: 50, ry: 30, rotation: 0 },
@@ -1263,7 +1265,8 @@ describe('Council R4 Regression Suite — Cumulative Polyline TRIM, LINE REVERSE
     );
     const trimCmd = startCommand('TRIM', docEl, new Set()).nextState!;
     const elRes = handleCommandPoint(trimCmd, { x: 50, y: 0 }, docEl, 5);
-    expect(elRes.logs?.join(' ')).toContain('not supported');
+    expect(elRes.logs?.join(' ')).toContain('Trimmed object');
+    expect(elRes.docPatch).toBeDefined();
   });
 
   it('orbits hatched circle accurately in non-rotated Polar Array & Path Array using union bbox center', () => {
@@ -1580,7 +1583,7 @@ describe('Council R5 Regression Suite — BEDIT Nested Blocks, DXF/DWG Nested XC
     elDoc.entities.push({ id: 'el-msg', type: 'ellipse', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, center: { x: 0, y: 0 }, rx: 40, ry: 20, rotation: 0 });
     const elTrim = handleCommandPoint(trimState, { x: 40, y: 0 }, elDoc, 5);
     expect(elTrim.logs?.join(' ')).not.toContain('BREAK');
-    expect(elTrim.logs?.join(' ')).toContain('ELLIPSEARC');
+    expect(elTrim.logs?.join(' ')).toContain('No cutting intersections');
   });
 });
 
@@ -1897,12 +1900,10 @@ describe('Council R7 Regression Suite — Mirror Parity, Unified Resolver, Non-U
     expect(mImg.clipPolygon).toBeDefined();
     expect(Math.min(...mImg.clipPolygon!.map((p) => p.x))).toBeCloseTo(-70, 3);
     expect(Math.max(...mImg.clipPolygon!.map((p) => p.x))).toBeCloseTo(-30, 3);
-    // DWG export emits clipped image frame (-70..-30), NOT full unclipped (-120..-20)!
+    // billede-i-dxf-01: the DWG has no images, so the picture is left out: never a frame (clipped or not) to cut.
     doc.entities.push(mImg);
     const dwgImgDoc = (await parseDwg(writeDwg(doc), 'img.dwg')).doc;
-    const dwgImgBB = entityBBox(dwgImgDoc.entities[0], dwgImgDoc);
-    expect(dwgImgBB.minX).toBeCloseTo(-70, 2);
-    expect(dwgImgBB.maxX).toBeCloseTo(-30, 2);
+    expect(dwgImgDoc.entities).toHaveLength(0);
 
     // 3. 45-degree text mirrored across x=0 flips to 315 deg (-45 deg) and right-aligned
     const txt = {
@@ -2277,14 +2278,15 @@ describe('Council R8 Regression Suite — Non-Uniform Bulge/Donut, Small-Scale S
     expect(startCommand('CUTCLIP', doc, new Set()).exportAction).toBe('cutClip');
     expect(startCommand('PASTECLIP', doc, new Set()).exportAction).toBe('pasteClip');
 
-    // 3. Horizontal mirror (y=0) of 2-line MTEXT at (20,50) height=10 lineSpacing=1.5 (y in 20..50) moves anchor to (20,-20)
+    // 3. Horizontal mirror (y=0) of 2-line MTEXT at (20,50) height=10 lineSpacing=1.5: the shown frame runs from 50 down to the
+    //    descenders of line 2 (one pitch of 5/3 × 10 × 1.5/1.35 plus 1.3 × height), so the anchor moves to minus that bottom.
     const mt = {
       ...base, id: 'mt1', type: 'mtext' as const,
       position: { x: 20, y: 50 }, text: 'Line 1\nLine 2', height: 10, width: 80, rotation: 0, lineSpacing: 1.5,
     };
     const mMt = mirrorEntity(mt, { x: 0, y: 0 }, { x: 100, y: 0 });
     expect(mMt.position.x).toBeCloseTo(20, 3);
-    expect(mMt.position.y).toBeCloseTo(-20, 3);
+    expect(mMt.position.y).toBeCloseTo(-(50 - ((10 * 5) / 3) * (1.5 / 1.35) - 13), 3);
     expect(mMt.rotation).toBeCloseTo(0, 4);
   });
 });
@@ -2303,17 +2305,17 @@ describe('Council R9 Regression Suite — MTEXT Baselines, DWG SOLID Triangulati
       mt,
     );
 
-    // 1. Helper computes exact baselines (-10, -23.5)
+    // 1. Helper computes exact baselines (-10, -10 - 5/3 × 10: single spacing as AutoCAD)
     const lines = mtextLineBaselines(mt);
     expect(lines[0].pos.y).toBeCloseTo(-10, 4);
-    expect(lines[1].pos.y).toBeCloseTo(-23.5, 4);
+    expect(lines[1].pos.y).toBeCloseTo(-10 - 50 / 3, 4);
 
-    // 2. DWG round-trip places AAAA at y=-10 and BBBB at y=-23.5 (below line y=0!)
+    // 2. DWG round-trip places AAAA at y=-10 and BBBB at y=-26.67 (below line y=0!)
     const dwgDoc = (await parseDwg(writeDwg(doc), 'mt.dwg')).doc;
     const tA = dwgDoc.entities.find((e) => e.type === 'text' && e.text === 'AAAA');
     const tB = dwgDoc.entities.find((e) => e.type === 'text' && e.text === 'BBBB');
     expect(tA?.type === 'text' && tA.position.y).toBeCloseTo(-10, 2);
-    expect(tB?.type === 'text' && tB.position.y).toBeCloseTo(-23.5, 2);
+    expect(tB?.type === 'text' && tB.position.y).toBeCloseTo(-10 - 50 / 3, 2);
 
     // 3. PDF plots AAAA strictly below the y=0 line (lower PDF Y value!)
     const pdfStr = new TextDecoder('latin1').decode(exportDocumentToPdf(doc, doc.layouts[0]));
@@ -2415,9 +2417,12 @@ describe('Council R9 Regression Suite — MTEXT Baselines, DWG SOLID Triangulati
     const dxfClip = parseDxf(writeDxf(clipDoc), 'clips.dxf');
     const dwgClip = (await parseDwg(writeDwg(clipDoc), 'clips.dwg')).doc;
     expect(dxfClip.entities.some((e) => e.type === 'hatch' && e.pattern === 'SOLID')).toBe(true);
-    expect(dxfClip.entities.filter((e) => e.type === 'polyline').length).toBeGreaterThanOrEqual(2);
+    // The wipeout's frame is a polyline. The picture never is (billede-i-dxf-01): with no picture data to link it is
+    // left out of the DXF, and the DWG has no images.
+    expect(dxfClip.entities.filter((e) => e.type === 'polyline').length).toBe(1);
     expect(dwgClip.entities.some((e) => e.type === 'hatch' && e.pattern === 'SOLID')).toBe(true);
-    expect(dwgClip.entities.filter((e) => e.type === 'polyline').length).toBeGreaterThanOrEqual(2);
+    expect(dwgClip.entities.filter((e) => e.type === 'polyline').length).toBe(1);
+    expect([...dxfClip.entities, ...dwgClip.entities].some((e) => e.type === 'image')).toBe(false);
 
     // 2. Concave U-shaped image clip intersected with horizontal bar produces 2 disconnected image islands!
     const uImg = {
@@ -3439,14 +3444,14 @@ describe('Council R13 Regression Suite — Anon *D Blocks, Miter/Xref XCLIP, DWG
   });
 
   it('preserves AC1004 DWG tolerances, limits, alt units, precision, dot ticks, dimScale, *D blocks & unique 31-char layers', async () => {
-    // 1. Floor Plan precision=0 stays '900' (not '900.00') AND emits real *D0..*D4 AC1004 blocks!
+    // 1. Floor Plan precision=0 stays '9000' (not '9000.00') AND emits real *D0..*D4 AC1004 blocks!
     const floor = createFloorPlanSample();
     const floorBytes = writeDwg(floor);
     const floorRe = (await parseDwg(floorBytes, 'floor.dwg')).doc;
     const floorLabels = floorRe.entities
       .filter((e) => e.type === 'dimension')
       .map((d) => computeDimensionGeometry(d as any, floorRe).label);
-    expect(floorLabels).toEqual(['900', '520', '380', '600', '600']);
+    expect(floorLabels).toEqual(['9000', '5200', '3800', '6000', '6000']);
 
     // 2. Deviation tolerance + alt units + precision 3 (Sol P1-4 & Opus P1-1)
     const tolDoc = createBlankDocument('TolDwg', 'mm');
@@ -3935,7 +3940,9 @@ describe('Council R14 Regression Suite — 330 Owners, Non-Uniform XREF, Rationa
     expect(afterExplode.entities.filter((e) => e.type === 'line').length).toBe(3);
 
     const erStart = startCommand('ERASE', afterExplode, new Set()).nextState!;
-    const erAll = handleCommandInput(erStart, 'ALL', afterExplode, null, 5);
+    const erSelectAll = handleCommandInput(erStart, 'ALL', afterExplode, null, 5);
+    expect(erSelectAll.nextState?.entityIds).toHaveLength(afterExplode.entities.length);
+    const erAll = handleCommandInput(erSelectAll.nextState!, '', afterExplode, null, 5);
     expect(erAll.docPatch).toBeTruthy();
     expect(erAll.docPatch!(afterExplode).entities).toHaveLength(0);
 
@@ -5000,7 +5007,8 @@ describe('Council R17 Regression Suite — Layout Plot Rotation/Units, LibreDWG 
     const pDoc = createBlankDocument('PaperLisp', 'mm');
     pDoc.activeSpace = pDoc.layouts[0].id;
     const calRes = runAutoLisp('(command "CAL" "1+1")', pDoc);
-    expect(calRes.error).toMatch(/unknown command "1\+1"/i);
+    // CAL opens its calculator: LISP stops there and says so (array-fra-script-01), so "1+1" never runs as a command.
+    expect(calRes.error).toMatch(/^CAL opens a dialog, which a script cannot fill in\./);
     const msPsRes = runAutoLisp('(progn (command "MSPACE") (command "LINE" \'(0 0) \'(10 0) "") (command "PSPACE"))', pDoc);
     expect(msPsRes.error).toBeUndefined();
     expect(msPsRes.doc.entities).toHaveLength(1);
@@ -5119,7 +5127,8 @@ describe('Council R18 Regression Suite — DWG ATTDEF Geometry/Defaults, AC1004 
       scaleX: 1,
       scaleY: 1,
       rotation: 0,
-      clipPolygon: [{ x: -1, y: -1 }, { x: 13, y: -1 }, { x: 13, y: 20 }, { x: -1, y: 20 }],
+      // Wide enough for "45°" in 5 mm capitals (about 4.5 mm per character), not for the rest.
+      clipPolygon: [{ x: -1, y: -1 }, { x: 15, y: -1 }, { x: 15, y: 20 }, { x: -1, y: 20 }],
     });
     const rtClipDwg = (await parseDwg(writeDwg(clipDoc), 'clip.dwg')).doc;
     const rtClipDxf = parseDxf(writeDxf(clipDoc), 'clip.dxf');
@@ -8056,14 +8065,14 @@ describe('Council R29 Regression Suite — Real-Geometry Crossing, MuPDF Diacrit
     expect(entityMatchesBox(donut, { minX: -10, minY: -10, maxX: 10, maxY: 10 }, true, doc)).toBe(false);
     expect(entityMatchesBox(donut, { minX: 35, minY: -2, maxX: 45, maxY: 2 }, true, doc)).toBe(true);
 
-    // 4. Floor Plan sample (900 x 600 footprint): empty room interior (80..85, 80..85) misses wall HATCH/INSERT, while perimeter wall (5..10, 5..10) hits wall HATCH!
+    // 4. Floor Plan sample (9000 x 6000 mm footprint): empty room interior (800..850, 800..850) misses wall HATCH/INSERT, while perimeter wall (50..100, 50..100) hits wall HATCH!
     const floor = createFloorPlanSample();
     const emptyHits = floor.entities.filter(
-      (e) => (e.type === 'hatch' || e.type === 'insert') && entityMatchesBox(e, { minX: 80, minY: 80, maxX: 85, maxY: 85 }, true, floor),
+      (e) => (e.type === 'hatch' || e.type === 'insert') && entityMatchesBox(e, { minX: 800, minY: 800, maxX: 850, maxY: 850 }, true, floor),
     );
     expect(emptyHits).toHaveLength(0);
     const wallHits = floor.entities.filter(
-      (e) => e.type === 'hatch' && entityMatchesBox(e, { minX: 5, minY: 5, maxX: 10, maxY: 10 }, true, floor),
+      (e) => e.type === 'hatch' && entityMatchesBox(e, { minX: 50, minY: 50, maxX: 100, maxY: 100 }, true, floor),
     );
     expect(wallHits.length).toBeGreaterThanOrEqual(1);
 
@@ -8341,12 +8350,12 @@ describe('Council R30 Regression Suite — Cloned-Session & Quota-Safe Autosave,
     expect(entityMatchesBox(convexArc, { minX: -4, minY: 112, maxX: 4, maxY: 118 }, true, doc)).toBe(true);
     expect(entityMatchesBox(convexArc, { minX: 108, minY: 10, maxX: 114, maxY: 16 }, true, doc)).toBe(false);
 
-    // 2. Floor Plan DIMENSION "900" (horizontal) & "600" (vertical): hits actual rendered glyphs, misses empty air below/beside!
+    // 2. Floor Plan DIMENSION "9000" (horizontal) & "6000" (vertical): hits actual rendered glyphs, misses empty air below/beside!
     const floor = createFloorPlanSample();
     const dims = floor.entities.filter((e) => e.type === 'dimension');
-    const hit900Glyphs = dims.some((d) => entityMatchesBox(d, { minX: 440, minY: 676, maxX: 460, maxY: 681 }, true, floor));
-    const hit900Below = dims.some((d) => entityMatchesBox(d, { minX: 440, minY: 656, maxX: 460, maxY: 662 }, true, floor));
-    const hit600Right = dims.some((d) => entityMatchesBox(d, { minX: 969, minY: 296, maxX: 978, maxY: 304 }, true, floor));
+    const hit900Glyphs = dims.some((d) => entityMatchesBox(d, { minX: 4400, minY: 6760, maxX: 4600, maxY: 6810 }, true, floor));
+    const hit900Below = dims.some((d) => entityMatchesBox(d, { minX: 4400, minY: 6560, maxX: 4600, maxY: 6620 }, true, floor));
+    const hit600Right = dims.some((d) => entityMatchesBox(d, { minX: 9690, minY: 2960, maxX: 9780, maxY: 3040 }, true, floor));
     expect(hit900Glyphs).toBe(true);
     expect(hit900Below).toBe(false);
     expect(hit600Right).toBe(false);
@@ -8580,7 +8589,8 @@ describe('Council R31 Regression Suite — Transactional Durable Autosave, Annot
       textOverride: 'VERY LONG VERTICAL LABEL 123456',
       dimScale: 1,
     };
-    doc.dimStyle = { ...doc.dimStyle, textHeight: 10, arrowSize: 20, tickStyle: 'arrow' };
+    // Text kept inside (DIMTIX): a label this long would otherwise go outside the extension lines (maal-tekst-udenfor-01).
+    doc.dimStyle = { ...doc.dimStyle, textHeight: 10, arrowSize: 20, tickStyle: 'arrow', textInside: true };
     const dimBb = entityBBox(vertDim, doc);
     expect(dimBb.maxY).toBeGreaterThan(100);
     expect(dimBb.minY).toBeLessThan(-40);
@@ -9399,11 +9409,15 @@ describe('Council R35 Regression Suite — Non-Leaking Nested INSERT Visibility,
     }
 
     // 5. XATTACH snapshot respects source drawing visibility (Sol P2-1: hidden source layers never leak onto host layer '0'!)
+    // xbind-lagfarver-01: a line on the hidden layer is kept on it, hidden by the Xref's own layer table (so XBIND keeps
+    // it); geometry of a hidden INSERT is still left out.
     const hostDoc = createBlankDocument('HostR35', 'mm');
     const xref = createXrefFromDocument(hostDoc, doc, 'nested.f2d', { x: 0, y: 0 });
     expect(xref.entities.find((e) => e.type === 'line' && Math.abs(e.p2.x - 33) < 1e-3)).toBeDefined();
     expect(xref.entities.find((e) => e.type === 'line' && Math.abs(e.p2.x - 77.125) < 1e-3)).toBeUndefined();
-    expect(xref.entities.find((e) => e.type === 'line' && Math.abs(e.p2.x - 55) < 1e-3)).toBeUndefined();
+    const hidLine = xref.entities.find((e) => e.type === 'line' && Math.abs(e.p2.x - 55) < 1e-3);
+    expect(hidLine?.layer).toBe('HID');
+    expect(isEntityVisible(hidLine!, xrefChildDoc({ ...hostDoc, entities: [xref] }, xref))).toBe(false);
     expect(xref.entities.every((e) => e.visible !== false)).toBe(true);
 
     // 6. Depth-2+ layer-0 inheritance: with layer '0' OFF and 'A' ON, A -> INSERT(0) -> INSERT(0) -> line(0) stays VISIBLE!
@@ -9791,7 +9805,7 @@ describe('Council R36 Regression Suite — Huge-Radius Analytic Arc Clipping, Na
     const expRes = startCommand('EXPLODE', expDoc, new Set(['ins_mix']));
     expect(expRes.selection?.size).toBe(1);
 
-    // 4. Opus P3-4 / Fable P3-5: LAYDEL & LAYMRG rewrite embedded XREF entities and block attDefs[].layer!
+    // 4. LAYDEL & LAYMRG update host block attDefs[].layer while leaving embedded XREF entities untouched (oprydning-xref-01)!
     const layDoc = createBlankDocument('LayDelXrefAttR36', 'mm');
     layDoc.layers.push(
       { name: 'OLDL', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true },
@@ -9822,12 +9836,12 @@ describe('Council R36 Regression Suite — Huge-Radius Analytic Arc Clipping, Na
     });
     const afterDel = layerDeleteForce(layDoc, 'OLDL');
     const delXr = afterDel.entities.find((e) => e.type === 'xref');
-    expect(delXr?.type === 'xref' && delXr.entities.map((c) => c.id)).toEqual(['xc_keep']);
+    expect(delXr?.type === 'xref' && delXr.entities.map((c) => c.id)).toEqual(['xc_old', 'xc_keep']);
     expect(afterDel.blocks['ATTB'].attDefs?.[0].layer).toBe('0');
 
     const afterMrg = layerMerge(layDoc, 'OLDL', 'NEWL');
     const mrgXr = afterMrg.entities.find((e) => e.type === 'xref');
-    expect(mrgXr?.type === 'xref' && mrgXr.entities.every((c) => c.layer === 'NEWL')).toBe(true);
+    expect(mrgXr?.type === 'xref' && mrgXr.entities.map((c) => c.layer)).toEqual(['OLDL', 'NEWL']);
     expect(afterMrg.blocks['ATTB'].attDefs?.[0].layer).toBe('NEWL');
   });
 
@@ -9960,9 +9974,12 @@ describe('Council R37 Regression Suite — Intersection OSNAP Isolation, XREF OS
 
     const hostDoc = createBlankDocument('BlankHostR37', 'mm');
     const attached = createXrefFromDocument(hostDoc, srcDoc, 'src.f2d', { x: 0, y: 0 });
-    expect(attached.entities).toHaveLength(1);
-    expect(attached.entities[0].type).toBe('line');
-    expect(attached.entities[0].layer).toBe('0');
+    // xbind-lagfarver-01: the SECRET line is kept on its layer and stays hidden through the Xref's own layer table.
+    const shown = attached.entities.filter((e) => isEntityVisible(e, xrefChildDoc(hostDoc, attached)));
+    expect(shown).toHaveLength(1);
+    expect(shown[0].type).toBe('line');
+    expect(shown[0].layer).toBe('0');
+    expect(attached.entities.find((e) => e.layer === 'SECRET')).toBeDefined();
   });
 
   it('eliminates phantom negative-discriminant FENCE hits, preserves long-segment huge-radius crossings, and keeps circle-circle intersection symmetric & cancellation-free', () => {

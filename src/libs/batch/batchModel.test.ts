@@ -3,8 +3,10 @@ import {
   appendBatchSources,
   baseBatchReportRow,
   batchItemMatchesFilter,
+  batchItemOutputName,
   buildBatchCsv,
   buildBatchOutputFileName,
+  countUnsavedOutput,
   createBatchItem,
   nextBatchIndex,
   sortBatchItems,
@@ -89,5 +91,32 @@ describe('batchModel', () => {
     expect(lines[1]).toContain('"has, comma ""quote"""');
     expect(lines[1].endsWith(',3')).toBe(true);
     expect(lines[2].endsWith(',')).toBe(true);
+  });
+
+  it('counts only saveable files without a current save as unsaved', () => {
+    const done = (name: string, extra: object = {}) => ({ ...createBatchItem(fileSrc(name)), status: 'ready' as const, ...extra });
+    const saved = ['a', 'b', 'c', 'd', 'e'].map((n) => done(`${n}.dxf`, { savedAs: `laser-clean-5-files.zip` }));
+    const fresh = done('f.dxf');
+    expect(countUnsavedOutput([...saved, fresh])).toBe(1);
+    expect(countUnsavedOutput(saved)).toBe(0);
+    // Left out, failed, still processing or refused by the operation: nothing to save, nothing to warn about.
+    const other = [
+      done('g.dxf', { include: false }),
+      done('h.dxf', { status: 'error' as const }),
+      done('i.dxf', { status: 'processing' as const }),
+      done('j.dxf', { status: 'warning' as const }),
+    ];
+    expect(countUnsavedOutput(other)).toBe(1);
+    expect(countUnsavedOutput(other, (it) => it.fileName !== 'j.dxf')).toBe(0);
+  });
+
+  it('names the open drawing\'s file after the drawing, not after the list label (laser-keep-felt-01)', () => {
+    const custom = createBatchItem({ kind: 'custom', label: 'Aktuel tegning — Tegning1', outputName: 'Tegning1.dxf', data: null });
+    expect(custom.fileName).toBe('Aktuel tegning — Tegning1');
+    const name = buildBatchOutputFileName(batchItemOutputName(custom), { mode: 'suffix', suffix: '_laser', ext: '.dxf' });
+    expect(name).toBe('Tegning1_laser.dxf');
+    // A file the user added keeps its own name; a custom source without an output name keeps the old behaviour.
+    expect(batchItemOutputName(createBatchItem(fileSrc('plate.dxf')))).toBe('plate.dxf');
+    expect(batchItemOutputName(createBatchItem({ kind: 'custom', label: 'drawing.dxf', data: null }))).toBe('drawing.dxf');
   });
 });

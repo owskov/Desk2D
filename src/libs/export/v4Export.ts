@@ -378,6 +378,7 @@ export function filterCompareResult(
   const onlyInB = res.onlyInB.filter(keep);
   const unchanged = res.unchanged.filter(keep);
   const moved = res.moved?.filter((m) => keep(m.to));
+  const changed = res.changed?.filter((c) => keep(c.to));
   // Clouds must follow the filter: rebuild them from the boxes of the changes that are still shown.
   const boxes = res.changeBoxes;
   const revClouds = boxes
@@ -385,6 +386,7 @@ export function filterCompareResult(
         ...onlyInA.map((e) => boxes[`A:${e.id}`]),
         ...onlyInB.map((e) => boxes[`B:${e.id}`]),
         ...(moved ?? []).flatMap((m) => [boxes[`A:${m.from.id}`], boxes[`B:${m.to.id}`]]),
+        ...(changed ?? []).flatMap((c) => [boxes[`A:${c.from.id}`], boxes[`B:${c.to.id}`]]),
       ].filter((b): b is NonNullable<typeof b> => Boolean(b)))
     : res.revClouds;
   return {
@@ -394,7 +396,8 @@ export function filterCompareResult(
     unchanged,
     revClouds,
     ...(moved ? { moved } : {}),
-    summary: `[${filter}] ${onlyInA.length} removed, ${onlyInB.length} added${moved ? `, ${moved.length} moved` : ''}, ${unchanged.length} unchanged`,
+    ...(changed ? { changed } : {}),
+    summary: `[${filter}] ${onlyInA.length} removed, ${onlyInB.length} added${moved ? `, ${moved.length} moved` : ''}${changed ? `, ${changed.length} changed` : ''}, ${unchanged.length} unchanged`,
   };
 }
 
@@ -434,6 +437,14 @@ export function compareResultToCsv(
     const sign = names?.currentIsNewer ? -1 : 1;
     const p = anchor(newer);
     rows.push(['MOVED', friendlyEntityTypeName(newer.type), nameOf(newer), newer.layer, p.x, p.y, newer.dxfHandle ?? '', `moved by X ${num(sign * m.dx)} / Y ${num(sign * m.dy)}`]);
+  }
+  for (const c of res.changed ?? []) {
+    // Row shows the newer object; Details reads older → newer.
+    const newer = names?.currentIsNewer ? c.from : c.to;
+    const [before, after] = names?.currentIsNewer ? [c.valueB, c.valueA] : [c.valueA, c.valueB];
+    const value = (v: number | string) => (typeof v === 'number' ? num(v) : v);
+    const p = anchor(newer);
+    rows.push(['CHANGED', friendlyEntityTypeName(newer.type), nameOf(newer), newer.layer, p.x, p.y, newer.dxfHandle ?? '', `${c.kind} ${value(before)} → ${value(after)}`]);
   }
   for (const e of res.unchanged) {
     const p = anchor(e);

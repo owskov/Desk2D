@@ -27,13 +27,14 @@ interface DecimalInputProps {
   'aria-label'?: string;
   'data-testid'?: string;
   title?: string;
+  disabled?: boolean;
 }
 
 /**
  * Text-based decimal field: keeps the raw draft while typing, commits every valid value at once
  * (so "0.5" works), restores the last valid value on blur/Escape, and supports ↑/↓ stepping.
  */
-export const DecimalInput: React.FC<DecimalInputProps> = ({ value, min, max, step = 0.05, onChange, title, ...rest }) => {
+export const DecimalInput: React.FC<DecimalInputProps> = ({ value, min, max, step = 0.05, onChange, title, disabled, ...rest }) => {
   const [draft, setDraft] = useState(formatDecimal(value));
   const focusedRef = useRef(false);
   useEffect(() => {
@@ -46,6 +47,7 @@ export const DecimalInput: React.FC<DecimalInputProps> = ({ value, min, max, ste
       inputMode="decimal"
       value={draft}
       title={title}
+      disabled={disabled}
       aria-label={rest['aria-label']}
       aria-invalid={invalid || undefined}
       data-testid={rest['data-testid']}

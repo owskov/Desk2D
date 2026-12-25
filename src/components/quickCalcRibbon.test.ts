@@ -12,4 +12,15 @@ describe('QuickCalc ribbon buttons', () => {
     expect(ribbon).toContain('const active = open || activeCommand === cmd;');
     expect(app).toContain("quickCalcOpen={toolPanel?.id === 'calc'}");
   });
+
+  // Side finding from the Academy close fix: a second click on Calc / QuickCalc must close the panel, like its ✕.
+  it('toggle QuickCalc instead of only opening it', () => {
+    const buttons = [...ribbon.matchAll(/<ToolBtn cmd="CAL"[^\n]*\/>/g)].map((m) => m[0]);
+    for (const b of buttons) {
+      expect(b).toContain('onClick={props.onToggleQuickCalc}');
+      expect(b).not.toContain("onOpenDialog('calc')");
+    }
+    expect(app).toContain('onToggleQuickCalc={toggleQuickCalc}');
+    expect(app).toMatch(/if \(quickCalcOpen\) closeToolPanel\(\);\s*else openModal\('calc'\);/);
+  });
 });

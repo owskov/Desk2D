@@ -88,7 +88,7 @@ async function runAiScriptWorkflow(ctx) {
           const box = await id('script-ai-proposal').boundingBox();
           assert(box.x >= dock.x - 1 && box.x + box.width <= dock.x + dock.width + 1, 'Suggestion box outside the console');
           await id('script-ai-run').click();
-          await id('script-output').filter({ hasText: /Script finished: 4 command\(s\), 3 new objects/ }).waitFor();
+          await id('script-output').filter({ hasText: /Script finished: 4 commands, 3 new objects/ }).waitFor();
           await id('script-output').filter({ hasText: /Skipped for an AI script: SAVE/ }).waitFor();
           assert(!await id('script-ai-proposal').count(), 'Suggestion still pending after Run');
           now = await summary(page);
@@ -332,6 +332,8 @@ export default {
             assert(!/Free2dCad|&amp;/i.test(await id('ai-panel').innerText()), 'Stale product label or HTML entity');
             await id('lang-toggle-btn').click();
             await id('lang-opt-da').click();
+            // Danish is fetched before the switch (sprogfiler-efter-behov-01), so the new UI language comes a moment later.
+            await page.waitForFunction(() => document.documentElement.lang === 'da', null, { timeout: 10000 });
             assert(/Bed AI om/.test(await id('ai-prompt-input').getAttribute('placeholder')), 'Danish composer hint missing');
             assert(await id('ai-send-btn').getAttribute('title') === 'Send besked (Enter)', 'Danish Send title');
             // The language preference is applied after rendering the new UI language.

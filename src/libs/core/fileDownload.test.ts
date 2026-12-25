@@ -23,6 +23,73 @@ describe('fileDownload cross-platform save helper', () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
+  it('never replaces a protected original DWG, even with a save that loses nothing, and binds the new file', async () => {
+    const writer = () => ({ write: vi.fn(), close: vi.fn(), abort: vi.fn().mockResolvedValue(undefined) });
+    const original = { kind: 'file', name: 'Plate.dwg', getFile: vi.fn().mockResolvedValue({ size: 900, lastModified: 1 }),
+      createWritable: vi.fn(async () => writer()) } as any;
+    original.isSameEntry = vi.fn(async (other: unknown) => other === original);
+    // A new file is empty until written (both checks before close), then holds the drawing.
+    const fresh = { kind: 'file', name: 'Plate-2000.dwg', getFile: vi.fn().mockResolvedValueOnce({ size: 0, lastModified: 2 })
+      .mockResolvedValueOnce({ size: 0, lastModified: 2 }).mockResolvedValue({ size: 4, lastModified: 2 }),
+      createWritable: vi.fn(async () => writer()), isSameEntry: vi.fn(async () => false) } as any;
+    // Opened from a DWG 2018 file: the R2000 save is a full copy of what Desk2D shows, but the original stays.
+    const origin: SaveOrigin = { handle: Promise.resolve(original), protectExisting: true, copy: false };
+    const picker = vi.fn().mockResolvedValueOnce(original).mockResolvedValueOnce(fresh);
+    const save = () => downloadBlobFile(new Blob(['dwg!']), 'Plate.dwg', { win: { showSaveFilePicker: picker }, origin });
+    expect(await save()).toMatchObject({ saved: false, error: expect.stringContaining('original drawing is protected') });
+    expect(original.createWritable).not.toHaveBeenCalled();
+    expect(await save()).toMatchObject({ saved: true, via: 'picker', path: 'Plate-2000.dwg' });
+    expect(origin.protectExisting).toBe(false);
+    expect(origin.destination).toMatchObject({ file: fresh, name: 'Plate-2000.dwg' });
+  });
+
+  it('never replaces any existing file for a protected DWG opened without a file handle (Open button)', async () => {
+    // Without a handle the original cannot be told apart from another file, so only a new file is accepted.
+    const writer = { write: vi.fn(), close: vi.fn(), abort: vi.fn().mockResolvedValue(undefined) };
+    const existing = { kind: 'file', name: 'Plate.dwg', getFile: vi.fn().mockResolvedValue({ size: 900, lastModified: 1 }),
+      createWritable: vi.fn(async () => writer) } as any;
+    for (const origin of [{ protectExisting: true, choose: true, copy: false },
+      { protectExisting: true, choose: true, copy: true, replaceOwn: true }] as SaveOrigin[]) {
+      const res = await downloadBlobFile(new Blob(['dwg!']), 'Plate.dwg', { win: { showSaveFilePicker: async () => existing }, origin });
+      expect(res).toMatchObject({ saved: false, error: expect.stringContaining('original drawing is protected') });
+      expect(origin.protectExisting).toBe(true);
+    }
+    expect(existing.createWritable).not.toHaveBeenCalled();
+  });
+
+  it('lets a DWG the user agreed to replace its own file, binding a first one to a new file only', async () => {
+    // Desktop: first save goes to a new file and is remembered; the next replaces exactly that file.
+    const invoke = vi.fn().mockResolvedValue({ saved: true, path: 'Folder/Plate.dwg' });
+    const win = { __TAURI_INTERNALS__: { invoke } };
+    const first: SaveOrigin = { copy: true, replaceOwn: true, protectExisting: true, choose: true };
+    expect(await downloadBlobFile(new Blob(['a']), 'Plate.dwg', { win, origin: first })).toMatchObject({ saved: true });
+    const firstArgs = invoke.mock.calls[0][1];
+    expect(firstArgs).toMatchObject({ newFileOnly: true });
+    expect(firstArgs.saveCopy).toBeUndefined();
+    expect(first.destination).toEqual({ key: firstArgs.rememberKey, name: 'Plate.dwg' });
+    const again: SaveOrigin = { copy: true, replaceOwn: true, destination: first.destination };
+    expect(await downloadBlobFile(new Blob(['ab']), 'Plate.dwg', { win, origin: again, direct: true })).toMatchObject({ saved: true });
+    expect(invoke.mock.calls[1][1]).toMatchObject({ directKey: firstArgs.rememberKey });
+    expect(invoke.mock.calls[1][1].saveCopy).toBeUndefined();
+    // An ordinary lossy copy still never takes the drawing's file.
+    await downloadBlobFile(new Blob(['c']), 'Plate.dwg', { win, origin: { copy: true, destination: first.destination }, direct: true });
+    expect(invoke.mock.calls[2][1]).toMatchObject({ saveCopy: true });
+    expect(invoke.mock.calls[2][1].directKey).toBeUndefined();
+
+    // Browser: the bound file is written again without a picker, and the binding follows its new size.
+    let size = 3;
+    // As in a browser, the new contents reach the file when the writer closes.
+    const writer = { write: vi.fn(), close: vi.fn(() => { size = 5; }), abort: vi.fn() };
+    const file = { name: 'Plate.dwg', getFile: vi.fn(async () => ({ size, lastModified: size })),
+      createWritable: vi.fn(async () => writer) } as any;
+    const picker = vi.fn();
+    const own: SaveOrigin = { copy: true, replaceOwn: true, destination: { file, name: 'Plate.dwg', size: 3, modified: 3 } };
+    expect(await downloadBlobFile(new Blob(['lossy']), 'Plate.dwg', { win: { showSaveFilePicker: picker }, origin: own, direct: true }))
+      .toMatchObject({ saved: true, via: 'picker' });
+    expect(picker).not.toHaveBeenCalled();
+    expect(own.destination).toMatchObject({ file, size: 5, modified: 5 });
+  });
+
   it('keeps the original binding on cancelled and completed F2D copies, without retrying cancellation', async () => {
     const blob = new Blob(['drawing']);
     const source = { name: 'part.dxf' };

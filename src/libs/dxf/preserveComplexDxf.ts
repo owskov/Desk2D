@@ -204,6 +204,10 @@ export async function preserveComplexDxf(origin: SaveOrigin, doc: CadDocument): 
   }
   const added = doc.entities.slice(i);
   if (added.some(e => !doc.layers.some(l => l.name === e.layer))) return;
+  // A PDF underlay is left out of a DXF (underlag-i-dxf-01): the normal save names it first, never a silent splice.
+  if (added.some(e => e.type === 'pdfunderlay')) return;
+  // A new picture needs its IMAGEDEF and classes (billede-i-dxf-01): the normal writer links it, never a frame.
+  if (added.some(e => e.type === 'image')) return;
   if (!edits.size && !added.length) return new Blob([base.bytes as BlobPart], {type:'application/dxf'});
   try {
     return await spliceRecords(base, edits, added);

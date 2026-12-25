@@ -22,27 +22,53 @@ import {
 import { evaluateFieldText } from '@scripting/index';
 import {
   arctextGlyphs,
+  buildSheetPlotColorContext,
   CadDocument,
   CadEntity,
   computeDimensionGeometry,
+  dimensionDisplayGeometry,
+  dimensionInspectionFrame,
+  dimensionJogLine,
+  openJogGap,
   dimensionStrokeBreaks,
   dimensionStrokeSegments,
   sampleDimensionStrokes,
   computeDimensionTextPos,
+  dimensionLinePieces,
   computeDimensionTicks,
   computeMLineOutlineSegments,
   createDefaultLayouts,
+  constructionLinesOf,
+  constructionLineStarts,
+  effectiveTextHeight,
   entityBBox,
   GdtSymbol,
+  gdtSymbolPrimitives,
   getPdfUnderlayFrameCorners,
   getPdfUnderlayPageSize,
+  isAdaptiveColor7,
+  resolvePlotEntityColorAndWeight,
+  resolvePlotGradientColor,
+  SheetPlotColorContext,
   getPdfUnderlayWorldEntities,
   getToleranceDisplayRows,
   hexToRgb,
+  isEntityPlotted,
   isEntityVisible,
+  layoutToleranceCell,
+  parseToleranceCellTokens,
+  plotPointMarkSizeMm,
+  pointMarkerReach,
+  pointMarkerShape,
+  POINT_DOT_MM,
+  POINT_MARK_MIN_MM,
   LayoutConfig,
+  lowerLayerSet,
   layoutStrokeTextSegments,
-  LINETYPE_DASHES,
+  entityLinetypeDashes,
+  entityLinetypeFactor,
+  linetypeUnitLength,
+  linetypesFollowPrintScale,
   mtextLineBaselines,
   NamedPlotStyleEntry,
   PAPER_SIZES_MM,
@@ -50,9 +76,11 @@ import {
   PaperViewport,
   parseRichMText,
   PlotStyleEntry,
+  plotExtents,
   resolveDimStyle,
   resolveDynamicInsertEntities,
   resolveEffectiveLayerStyle,
+  xrefChildDoc,
   resolveEntityColor,
   resolveEntityLinetype,
   resolveEntityLineweight,
@@ -61,16 +89,53 @@ import {
   transformEntityByMatrix,
   wrapDimLabel,
 } from '@core/index';
-import { resolvePlotColorSafe } from './v4Export';
-import { autoLayoutNameForPaper, clearDemoTitleFields, fitPlotViewport, resolveSheetTitle, sheetScaleLabel } from '@core/paperSheet';
+import { activeCjkPdfCollector, cjkPdfCid, cjkPdfFontObjects, loadCjkPdfFont, withCjkPdfCollector } from './cjkPdfFont';
+import {
+  CJK_PDF_FACE_EM,
+  HELVETICA_CAP_EM,
+  MTEXT_STACK_BAR,
+  MTEXT_STACK_BOTTOM,
+  MTEXT_STACK_CAP,
+  MTEXT_STACK_TOP,
+  SYMBOL_CAP_EM,
+  TABLE_TITLE_ROW,
+  TABLE_TITLE_SCALE,
+  TEXT_LINE_PITCH,
+  leaderTextOrigin,
+  mtextLinePitch,
+  tableTextBaseline,
+} from '@core/textMetrics';
+
+/** Greek and symbols (PDF Symbol font) are drawn larger so their capitals match Helvetica's. */
+const SYMBOL_RUN_SCALE = HELVETICA_CAP_EM / SYMBOL_CAP_EM;
+/** Chinese, Japanese and Korean are drawn so their characters are as tall as the Latin capitals. */
+const CJK_RUN_SCALE = HELVETICA_CAP_EM / CJK_PDF_FACE_EM;
+import {
+  autoLayoutNameForPaper,
+  clearDemoTitleFields,
+  computeViewportModelTransform,
+  fitPlotViewport,
+  normalizeViewportTwistRad,
+  resolveSheetTitle,
+  sheetHasOwnTitleArea,
+  sheetScaleLabel,
+  titleBlockLabels,
+  titleBlockTexts,
+  viewportModelCullBounds,
+} from '@core/paperSheet';
+import { trUi, type AppLanguage } from '@core/i18n';
 import {
   classifyCjkPdfFont,
   classifyUax9CodePoint,
+  CONSOLAS_PER_CAP,
+  COURIER_PER_CAP,
   decodeImageDataUrlForPdf,
   decomposeAccentedGreek,
   decomposeLatinDiacritic,
   describeUnsupportedPdfScript,
   encodePdfUtf16BeHex,
+  GEORGIA_CAP_EM,
+  georgiaAdvanceEm,
   getArabicStrokeGlyph,
   getNonSpacingMarkStrokes,
   getRtlPunctStrokeGlyph,
@@ -84,7 +149,11 @@ import {
   isRtlChar,
   isZeroWidthFormatChar,
   PDF_SYMBOL_MAP,
+  pdfBaseFontName,
+  pdfFontAdvanceEm,
+  pdfFontCapEm,
   PdfDecodedImage,
+  timesAdvanceEm,
   Uax9BidiClass,
 } from './pdfUnicodeAndImages';
 
@@ -150,25 +219,15 @@ export function resolveCtbStyle(
   };
 }
 
-interface PlotContext {
+interface PlotContext extends SheetPlotColorContext {
   doc: CadDocument;
-  ctb?: PlotStyleEntry[];
-  stb?: NamedPlotStyleEntry[];
-  useStb: boolean;
-  monochrome: boolean;
-  grayscale: boolean;
   pdfA?: boolean;
 }
 
 function plotContext(doc: CadDocument, layout: LayoutConfig): PlotContext {
-  const styleName = (layout.plotStyleName ?? '').toLowerCase();
   return {
     doc,
-    ctb: styleName.startsWith('none') ? undefined : doc.ctbTable,
-    stb: styleName.startsWith('none') ? undefined : doc.stbTable,
-    useStb: doc.plotStyleMode === 'stb' && Boolean(doc.stbTable?.length),
-    monochrome: layout.monochrome || styleName.startsWith('monochrome'),
-    grayscale: styleName.startsWith('grayscale'),
+    ...buildSheetPlotColorContext(doc, layout),
     pdfA: Boolean(layout.pdfA),
   };
 }
@@ -207,15 +266,6 @@ export function resolveStbStyle(
     lineweight: entry && entry.lineweightMm >= 0 ? entry.lineweightMm : lineweight,
     matched: Boolean(entry),
   };
-}
-
-function plotStyle(ctx: PlotContext, color: string, lineweight: number): { color: string; lineweight: number } {
-  const style = resolveCtbStyle(color, lineweight, ctx.ctb, ctx.monochrome);
-  if (ctx.grayscale) {
-    const l = luma(style.color);
-    style.color = rgbToHex(l, l, l);
-  }
-  return style;
 }
 
 // ---------- PDF PRIMITIVES ----------
@@ -303,7 +353,7 @@ const INDIC_SPLIT_VOWELS: Record<number, readonly [string, string]> = {
 };
 
 /** Measure exact visual advance width in em units for any Unicode string rendered by `textOp`. */
-function measurePdfTextEm(text: string, bold = false): number {
+export function measurePdfTextEm(text: string, bold = false): number {
   const visibleClusters = splitGraphemeClusters(text).filter((cl) => !(cl.length === 1 && isZeroWidthFormatChar(cl)));
   let total = 0;
   for (let i = 0; i < visibleClusters.length; i++) {
@@ -321,11 +371,11 @@ function measurePdfTextEm(text: string, bold = false): number {
     } else if (LIGATURE_EXPANSIONS[cl]) {
       total += helveticaAdvanceEm(LIGATURE_EXPANSIONS[cl], bold);
     } else if (PDF_SYMBOL_MAP[cl]) {
-      total += PDF_SYMBOL_MAP[cl].width;
+      total += PDF_SYMBOL_MAP[cl].width * SYMBOL_RUN_SCALE;
     } else {
       const grk = decomposeAccentedGreek(cl) ?? (cl.length > 1 ? decomposeAccentedGreek(cl.normalize('NFC')) : null);
       if (grk && PDF_SYMBOL_MAP[grk.base]) {
-        total += PDF_SYMBOL_MAP[grk.base].width;
+        total += PDF_SYMBOL_MAP[grk.base].width * SYMBOL_RUN_SCALE;
       } else {
         if (baseCp >= 0x0600 && baseCp <= 0x06ff) {
           // Use stripped base letters of adjacent clusters so combining harakat never disturb Arabic contextual joining width!
@@ -341,7 +391,7 @@ function measurePdfTextEm(text: string, bold = false): number {
         if (g) {
           total += g.w;
         } else if (classifyCjkPdfFont(baseCh, cl)) {
-          total += 1.0;
+          total += CJK_RUN_SCALE;
         } else {
           const diac = decomposeLatinDiacritic(cl, (c) => helveticaAdvanceEm(c, bold));
           if (diac) total += helveticaAdvanceEm(diac.base, bold);
@@ -853,6 +903,9 @@ function textOp(
   widthFactor = 1,
   obliqueDeg = 0,
   frame?: { widthPt: number; align: 'left' | 'center' | 'right' },
+  fontFamily: 'sans' | 'serif' | 'mono' = 'sans',
+  italic = false,
+  fontResource?: string,
 ): string {
   if (!rawText) return '';
   const text = rawText.replace(/\t/g, '    ');
@@ -864,8 +917,8 @@ function textOp(
   // [a b c d e f] = [c, s, c*sh - s, s*sh + c, x, y]
   const mC = c * sh - s;
   const mD = s * sh + c;
-  const baseFont = bold ? 'F2' : 'F1';
-  const advFn = (ch: string) => helveticaAdvanceEm(ch, bold);
+  const baseFont = fontResource ?? (bold ? 'F2' : 'F1');
+  const advFn = (ch: string) => pdfFontAdvanceEm(ch, fontFamily, bold, italic);
   const fitToFrame = (advanceEm: number) => {
     if (!frame || frame.widthPt <= 0 || advanceEm <= 0) return;
     const advancePt = advanceEm * fontPt;
@@ -875,7 +928,7 @@ function textOp(
     y += offset * s;
   };
 
-  // Fast path: pure WinAnsi string (no combining marks, no non-WinAnsi chars) -> single clean Helvetica BT..ET block
+  // Fast path: pure WinAnsi string (no combining marks, no non-WinAnsi chars) -> single clean Type1 BT..ET block
   let allWinAnsi = true;
   for (const ch of text) {
     if (winAnsiCodeOf(ch) === null) {
@@ -884,7 +937,7 @@ function textOp(
     }
   }
   if (allWinAnsi) {
-    if (frame) fitToFrame(winAnsiAdvanceEm(text, bold));
+    if (frame) fitToFrame(pdfFontAdvanceEm(text, fontFamily, bold, italic));
     const squeeze = Math.abs(wf - 1) > 1e-3;
     return (
       `BT /${baseFont} ${n(fontPt)} Tf ${squeeze ? `${n(wf * 100)} Tz ` : ''}` +
@@ -1378,10 +1431,10 @@ function textOp(
   const runWidths: number[] = runs.map((run, idx) => {
     if (run.kind === 'winansi') return winAnsiAdvanceEm(run.visualOverride ?? run.raw, bold);
     if (run.kind === 'diacritic') return winAnsiAdvanceEm(run.mapped ?? run.raw, bold);
-    if (run.kind === 'symbol') return run.symbolWidth ?? PDF_SYMBOL_MAP[run.visualOverride ?? run.raw]?.width ?? 0;
-    if (run.kind === 'greek-diacritic') return PDF_SYMBOL_MAP[run.mapped ?? 'α']?.width ?? 0;
+    if (run.kind === 'symbol') return (run.symbolWidth ?? PDF_SYMBOL_MAP[run.visualOverride ?? run.raw]?.width ?? 0) * SYMBOL_RUN_SCALE;
+    if (run.kind === 'greek-diacritic') return (PDF_SYMBOL_MAP[run.mapped ?? 'α']?.width ?? 0) * SYMBOL_RUN_SCALE;
     if (run.kind === 'stroke') return strokePlans[idx]?.width ?? 0;
-    return Array.from(run.raw).length * 1.0;
+    return Array.from(run.raw).length * CJK_RUN_SCALE;
   });
 
   // Runs are already in exact UAX #9 L2 visual left-to-right order -> strictly increasing X offsets!
@@ -1482,7 +1535,7 @@ function textOp(
         const painted = run.visualOverride ?? run.raw;
         let localX = baseOff;
         for (const ch of painted) {
-          const adv = ch === ' ' ? 0.25 : (PDF_SYMBOL_MAP[ch]?.width ?? 0.55);
+          const adv = (ch === ' ' ? 0.25 : (PDF_SYMBOL_MAP[ch]?.width ?? 0.55)) * SYMBOL_RUN_SCALE;
           if (!emitTinyGlyph(ch, localX, adv)) {
             allVectorizable = false;
             break;
@@ -1492,7 +1545,7 @@ function textOp(
         if (!allVectorizable) break;
       } else if (run.kind === 'greek-diacritic') {
         const baseChar = run.mapped ?? 'α';
-        const adv = PDF_SYMBOL_MAP[baseChar]?.width ?? 0.55;
+        const adv = (PDF_SYMBOL_MAP[baseChar]?.width ?? 0.55) * SYMBOL_RUN_SCALE;
         if (!emitTinyGlyph(baseChar, baseOff, adv)) {
           allVectorizable = false;
           break;
@@ -1590,14 +1643,14 @@ function textOp(
         if (run.visualOverride && run.visualOverride !== run.raw) {
           // Mirrored RTL symbol (e.g. `≤` -> `≥`): emit visual Symbol byte directly so PDFium mirrors it back to exact logical `≤`!
           parts.push(
-            `BT /F3 ${n(fontPt)} Tf ${squeeze ? `${n(wf * 100)} Tz ` : ''}` +
+            `BT /F3 ${n(fontPt * SYMBOL_RUN_SCALE)} Tf ${squeeze ? `${n(wf * 100)} Tz ` : ''}` +
               `${n(c)} ${n(s)} ${n(mC)} ${n(mD)} ${n(rx)} ${n(ry)} Tm (${escaped}) Tj ${squeeze ? '100 Tz ' : ''}ET`,
           );
         } else {
           const actualHex = encodePdfUtf16BeHex(run.raw, true);
           parts.push(
             `/Span << /ActualText <${actualHex}> >> BDC ` +
-              `BT /F3 ${n(fontPt)} Tf ${squeeze ? `${n(wf * 100)} Tz ` : ''}` +
+              `BT /F3 ${n(fontPt * SYMBOL_RUN_SCALE)} Tf ${squeeze ? `${n(wf * 100)} Tz ` : ''}` +
               `${n(c)} ${n(s)} ${n(mC)} ${n(mD)} ${n(rx)} ${n(ry)} Tm (${escaped}) Tj ${squeeze ? '100 Tz ' : ''}ET EMC`,
           );
         }
@@ -1613,10 +1666,11 @@ function textOp(
             overlayOps.push(poly.map(([px, py], pi) => `${n(px)} ${n(py)} ${pi === 0 ? 'm' : 'l'}`).join(' '));
           }
         }
-        const a = c * fontPt * wf;
-        const b = s * fontPt * wf;
-        const mc = mC * fontPt;
-        const md = mD * fontPt;
+        const symPt = fontPt * SYMBOL_RUN_SCALE;
+        const a = c * symPt * wf;
+        const b = s * symPt * wf;
+        const mc = mC * symPt;
+        const md = mD * symPt;
         const strokeW = bold ? 0.088 : 0.064;
         const overlayPart =
           overlayOps.length > 0
@@ -1624,7 +1678,7 @@ function textOp(
             : '';
         parts.push(
           `/Span << /ActualText <${actualHex}> >> BDC ` +
-            `BT /F3 ${n(fontPt)} Tf ${squeeze ? `${n(wf * 100)} Tz ` : ''}` +
+            `BT /F3 ${n(symPt)} Tf ${squeeze ? `${n(wf * 100)} Tz ` : ''}` +
             `${n(c)} ${n(s)} ${n(mC)} ${n(mD)} ${n(rx)} ${n(ry)} Tm (${pdfEscapeSingleByte(entry.code)}) Tj ${squeeze ? '100 Tz ' : ''}ET` +
             `${overlayPart} EMC`,
         );
@@ -1670,16 +1724,32 @@ function textOp(
         );
       }
     } else {
-      // CJK via dedicated Adobe Type0 CIDFont (/F4 MS-Gothic Japan1, /F5 STSong-Light GB1, /F6 MalgunGothic Korea1) + /ActualText
+      // CJK: glyphs from the bundled font are embedded (/F7, Identity-H CIDs + ToUnicode); a character the font
+      // lacks is drawn as its embedded .notdef box. Only when the font is not loaded do the characters keep the referenced Adobe CIDFont
+      // (/F4 MS-Gothic Japan1, /F5 STSong-Light GB1, /F6 MalgunGothic Korea1). Each character still advances 1 em.
       const cidFont = run.cjkFont ?? 'F5';
       const paintedCjk = run.visualOverride ?? run.raw;
-      const utf16Hex = encodePdfUtf16BeHex(paintedCjk, false);
       const actualHex = encodePdfUtf16BeHex(paintedCjk, true);
-      parts.push(
-        `/Span << /ActualText <${actualHex}> >> BDC ` +
-          `BT /${cidFont} ${n(fontPt)} Tf ${squeeze ? `${n(wf * 100)} Tz ` : ''}` +
-          `${n(c)} ${n(s)} ${n(mC)} ${n(mD)} ${n(rx)} ${n(ry)} Tm <${utf16Hex}> Tj ${squeeze ? '100 Tz ' : ''}ET EMC`,
-      );
+      const chars = Array.from(paintedCjk);
+      const segments: Array<{ at: number; font: string; hex: string }> = [];
+      chars.forEach((ch, k) => {
+        const cid = cjkPdfCid(ch, rawText);
+        const font = cid === null ? cidFont : 'F7';
+        const hex = cid === null ? encodePdfUtf16BeHex(ch, false) : cid.toString(16).toUpperCase().padStart(4, '0');
+        const last = segments[segments.length - 1];
+        if (last && last.font === font) last.hex += hex;
+        else segments.push({ at: k, font, hex });
+      });
+      const cjkPt = fontPt * CJK_RUN_SCALE;
+      const shows = segments.map(({ at, font, hex }) => {
+        const sx = rx + at * cjkPt * wf * c;
+        const sy = ry + at * cjkPt * wf * s;
+        return (
+          `BT /${font} ${n(cjkPt)} Tf ${squeeze ? `${n(wf * 100)} Tz ` : ''}` +
+          `${n(c)} ${n(s)} ${n(mC)} ${n(mD)} ${n(sx)} ${n(sy)} Tm <${hex}> Tj ${squeeze ? '100 Tz ' : ''}ET`
+        );
+      });
+      parts.push(`/Span << /ActualText <${actualHex}> >> BDC ${shows.join(' ')} EMC`);
     }
   }
   return parts.join('\n');
@@ -1691,6 +1761,8 @@ interface PdfImageRegistry {
   register: (dataUrl: string) => { name: string; decoded: PdfDecodedImage } | null;
   extGStates: Array<{ name: string; alpha: number }>;
   registerAlpha: (alpha: number) => string;
+  extraFonts: Array<{ name: string; baseFont: string }>;
+  registerFont: (baseFont: string) => string;
 }
 
 function createPdfImageRegistry(): PdfImageRegistry {
@@ -1699,10 +1771,16 @@ function createPdfImageRegistry(): PdfImageRegistry {
   const byName = new Map<string, PdfDecodedImage>();
   const extGStates: Array<{ name: string; alpha: number }> = [];
   const byAlpha = new Map<string, string>();
+  const extraFonts: Array<{ name: string; baseFont: string }> = [];
+  const byFont = new Map<string, string>([
+    ['Helvetica', 'F1'],
+    ['Helvetica-Bold', 'F2'],
+  ]);
   return {
     images,
     byDataUrl,
     extGStates,
+    extraFonts,
     register(dataUrl: string): { name: string; decoded: PdfDecodedImage } | null {
       if (!dataUrl) return null;
       const existing = byDataUrl.get(dataUrl);
@@ -1728,6 +1806,15 @@ function createPdfImageRegistry(): PdfImageRegistry {
       byAlpha.set(key, name);
       return name;
     },
+    registerFont(baseFont: string): string {
+      const existing = byFont.get(baseFont);
+      if (existing) return existing;
+      // F1..F7 are fixed/CJK font slots; extra Core-14 fonts start at F8 and are only added when used.
+      const name = `F${8 + extraFonts.length}`;
+      extraFonts.push({ name, baseFont });
+      byFont.set(baseFont, name);
+      return name;
+    },
   };
 }
 
@@ -1739,6 +1826,8 @@ interface RenderTarget {
   /** World units -> page points */
   tx: (p: Point2D) => Point2D;
   ptPerUnit: number;
+  /** One linetype pattern unit (LTSCALE applied) in this target's world units (`linetypeUnitLength`). */
+  linetypeUnit: number;
   /** Lower-cased layer names hidden in this viewport */
   frozen: Set<string>;
   /** Length (world units) long enough for XLINE / RAY to cross the clip window */
@@ -1747,6 +1836,10 @@ interface RenderTarget {
   imageRegistry?: PdfImageRegistry;
   /** Optional map of lower-cased layer name -> PDF OCG resource key (e.g. 'OC_L0') (GAP-05) */
   ocgByLayer?: Map<string, string>;
+  /** Height of the printed window (model area, viewport, tile or sheet) in page points: relative point size. */
+  windowHeightPt: number;
+  /** True only when rendering `layout.paperEntities` directly on a sheet (never scaled by model `annotativeScale`). */
+  inPaperSpace?: boolean;
 }
 
 const GDT_LABELS: Record<GdtSymbol, string> = {
@@ -1792,14 +1885,12 @@ function circlePoints(center: Point2D, radius: number, steps = 64): Point2D[] {
   return Array.from({ length: steps }, (_, i) => polarPoint(center, radius, (Math.PI * 2 * i) / steps));
 }
 
-function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, depth = 0): void {
+function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, depth = 0, parentIsColor7?: boolean): void {
   const { ctx, ops, tx, ptPerUnit } = t;
   const doc = ctx.doc;
-  if (depth > 8 || !isEntityVisible(entity, doc)) return;
+  // The same rule as plotExtents: what is skipped here never moves or shrinks the drawing on the sheet.
+  if (depth > 8 || !isEntityPlotted(entity, doc, t.frozen)) return;
   const layerName = entity.layer.toLowerCase();
-  if (t.frozen.has(layerName)) return;
-  const layerObj = doc.layers.find((l) => l.name.toLowerCase() === layerName);
-  if (layerObj && !layerObj.printable) return;
 
   const ocgKey = depth === 0 ? t.ocgByLayer?.get(layerName) : undefined;
   if (ocgKey) ops.push(`/OC /${ocgKey} BDC`);
@@ -1809,64 +1900,28 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
     : undefined;
   const rawObjectColor = secStyle?.strokeColor ?? resolveEntityColor(entity, doc, 'dark', parentColor);
   const objectColor = rawObjectColor;
+  const objectIsColor7 = !secStyle?.strokeColor && isAdaptiveColor7(entity, doc, parentColor, parentIsColor7);
   const rawLineweight = secStyle?.lineweight ?? resolveEntityLineweight(entity, doc);
-  const isExplicitTrueColor = Boolean(entity.colorTrueColor);
-  const matchedCtb = ctx.ctb?.find((e) => normalizeHex(e.sourceColor) === normalizeHex(rawObjectColor));
-  let style: { color: string; lineweight: number };
-  const stbStyleName = entity.plotStyleName ?? layerObj?.plotStyleName;
-  if (ctx.useStb && stbStyleName) {
-    const stbRes = resolveStbStyle(rawObjectColor, rawLineweight, stbStyleName, ctx.stb, ctx.monochrome);
-    style = { color: stbRes.color, lineweight: stbRes.lineweight };
-    if (ctx.grayscale && !ctx.monochrome) {
-      const l = luma(style.color);
-      style.color = rgbToHex(l, l, l);
-    }
-  } else if (isExplicitTrueColor && !ctx.monochrome) {
-    // FR-034: Explicit TrueColor (including ACI 255 white -> #fefefe) bypasses CTB color override and luma inversion
-    const safeColor = resolvePlotColorSafe(rawObjectColor, {
-      monochrome: false,
-      explicitTrueColor: true,
-      colorAci: entity.colorAci,
-    });
-    style = {
-      color: ctx.grayscale ? (() => { const l = luma(safeColor); return rgbToHex(l, l, l); })() : safeColor,
-      lineweight: matchedCtb && matchedCtb.lineweightMm >= 0 ? matchedCtb.lineweightMm : rawLineweight,
-    };
-  } else {
-    // Look up CTB table against rawObjectColor FIRST so rules on #ffffff / #e6edf3 still match!
-    style = plotStyle(ctx, rawObjectColor, rawLineweight);
-    // If no CTB color override matched, enforce FR-034 safe paper contrast (e.g. pure #ffffff -> #000000)
-    // while preserving any CTB screening percentage!
-    if (!matchedCtb || matchedCtb.outputColor.toUpperCase() === 'OBJECT') {
-      const normRaw = normalizeHex(rawObjectColor);
-      const safe = resolvePlotColorSafe(normRaw, {
-        monochrome: ctx.monochrome,
-        explicitTrueColor: false,
-        colorAci: entity.colorAci,
-      });
-      if (!ctx.monochrome && normalizeHex(safe) !== normRaw) {
-        let finalColor = safe;
-        if (matchedCtb) {
-          const screen = Math.min(100, Math.max(0, matchedCtb.screening)) / 100;
-          if (screen < 1) {
-            const [r, g, b] = hexToRgb(finalColor);
-            finalColor = rgbToHex(255 - (255 - r) * screen, 255 - (255 - g) * screen, 255 - (255 - b) * screen);
-          }
-        }
-        if (ctx.grayscale) {
-          const l = luma(finalColor);
-          finalColor = rgbToHex(l, l, l);
-        }
-        style = { ...style, color: finalColor };
-      }
-    }
-  }
+  const style = resolvePlotEntityColorAndWeight(
+    entity,
+    doc,
+    ctx,
+    rawObjectColor,
+    rawLineweight,
+    parentColor,
+    parentIsColor7,
+  );
   const lwPt = Math.max(0.3, style.lineweight * MM_TO_PT);
   const ltKey = resolveEntityLinetype(entity, doc);
-  const dashes = Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, ltKey) ? LINETYPE_DASHES[ltKey] : [];
+  // linjetype-skala-03: a DXF/DWG drawing's own pattern for the linetype (file name through ByLayer).
+  const dashes = entityLinetypeDashes(entity, doc, ltKey);
+  // linjetype-skala-02: pattern × LTSCALE × object (and block) scale in world units, then onto the page.
+  const dashPt = dashes.length > 0 ? t.linetypeUnit * entityLinetypeFactor(entity, doc.settings) * ptPerUnit : 0;
+  // A Desk2D pattern keeps its old 0.8 pt floor so short dots print as before; a DXF/DWG pattern keeps its proportions.
+  const dashMinPt = linetypesFollowPrintScale(doc.settings) ? 0.8 : 0.001;
   const dashOp =
-    dashes.length > 0
-      ? `[${dashes.map((d) => n(Math.max(0.8, d * 0.45 * doc.settings.ltscale * entity.ltscale))).join(' ')}] 0 d`
+    dashes.length > 0 && Number.isFinite(dashPt) && dashPt * dashes.reduce((a, d) => a + d, 0) >= 0.3
+      ? `[${dashes.map((d) => n(Math.max(dashMinPt, d * dashPt))).join(' ')}] 0 d`
       : '[] 0 d';
 
   /** (Re)apply this entity's pen — needed after recursing into child entities */
@@ -1922,10 +1977,31 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
     widthFactor = 1,
     obliqueDeg = 0,
     frameWidth?: number,
+    fontFamily: 'sans' | 'serif' | 'mono' = 'sans',
+    italic = false,
   ) => {
-    const fontPt = Math.max(0.25, height * ptPerUnit * 1.15);
+    const capEm = pdfFontCapEm(fontFamily, bold, italic);
+    const fontPt = Math.max(0.25, (height * ptPerUnit) / capEm);
+    // Match Desk2D's drawn font width (Consolas for mono, Georgia for serif) to the PDF Core-14 face (Courier / Times).
+    let pdfWf = widthFactor;
+    if (fontFamily === 'mono') {
+      pdfWf = widthFactor * (CONSOLAS_PER_CAP / COURIER_PER_CAP);
+    } else if (fontFamily === 'serif' && value.length > 0) {
+      const timesW = timesAdvanceEm(value, bold, italic) / capEm;
+      const georgiaW = georgiaAdvanceEm(value, bold, italic) / GEORGIA_CAP_EM;
+      if (timesW > 0 && georgiaW > 0) pdfWf = widthFactor * (georgiaW / timesW);
+    }
+    const fontRes = fontFamily === 'sans' && !italic
+      ? (bold ? 'F2' : 'F1')
+      : (t.imageRegistry
+        ? t.imageRegistry.registerFont(pdfBaseFontName(fontFamily, bold, italic))
+        : (bold ? 'F2' : 'F1'));
     const frame = frameWidth === undefined ? undefined : { widthPt: frameWidth * ptPerUnit, align };
-    const estWidth = frame || align === 'left' ? 0 : measurePdfTextEm(value, bold) * fontPt * widthFactor;
+    const estWidth = frame || align === 'left'
+      ? 0
+      : (fontFamily === 'sans'
+        ? measurePdfTextEm(value, bold) * fontPt * pdfWf
+        : pdfFontAdvanceEm(value, fontFamily, bold, italic) * fontPt * pdfWf);
     const dx = align === 'center' ? -estWidth * 0.5 : align === 'right' ? -estWidth : 0;
     const p = tx(pos);
     ops.push(
@@ -1936,14 +2012,17 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         fontPt,
         bold,
         rotation,
-        widthFactor,
+        pdfWf,
         obliqueDeg,
         frame,
+        fontFamily,
+        italic,
+        fontRes,
       ),
     );
   };
 
-  const child = (e: CadEntity) => renderEntity(t, e, objectColor, depth + 1);
+  const child = (e: CadEntity) => renderEntity(t, e, objectColor, depth + 1, objectIsColor7);
 
   pen();
 
@@ -1989,12 +2068,20 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
     }
 
     case 'point': {
-      if (doc.settings.pdmode === 1) break;
-      const r = doc.settings.pdsize * 0.5;
-      const { x, y } = entity.position;
+      // The same mark as on screen (PDMODE), sized for paper (PDSIZE, see plotPointMarkSizeMm).
+      const shape = pointMarkerShape(doc.settings.pdmode);
+      if (!shape) break;
+      const s = plotPointMarkSizeMm(doc.settings.pdsize, ptPerUnit / MM_TO_PT, t.windowHeightPt / MM_TO_PT) * MM_TO_PT;
+      const c = tx(entity.position);
+      const at = (p: Point2D): Point2D => ({ x: c.x + p.x * s, y: c.y + p.y * s });
       solid();
-      stroke([{ x: x - r, y }, { x: x + r, y }]);
-      stroke([{ x, y: y - r }, { x, y: y + r }]);
+      for (const [a, b] of shape.lines) ops.push(`${pathOps([at(a), at(b)])} S`);
+      if (shape.circle) ops.push(`${pathOps(circlePoints(c, shape.circle * s, 48))} h S`);
+      if (shape.square) {
+        const h = shape.square * s;
+        ops.push(`${n(c.x - h)} ${n(c.y - h)} ${n(2 * h)} ${n(2 * h)} re S`);
+      }
+      if (shape.dot) ops.push(`${pathOps(circlePoints(c, Math.max((POINT_DOT_MM * MM_TO_PT) / 2, lwPt / 2), 16))} h f`);
       break;
     }
 
@@ -2002,13 +2089,14 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       const tStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
+      const effH = effectiveTextHeight(doc, entity, t.inPaperSpace);
       const textStr = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
       if (tStyle?.strokeFont && tStyle.strokeFont !== 'none') {
         solid();
         const strokes = layoutStrokeTextSegments(
           textStr,
           entity.position,
-          entity.height,
+          effH,
           entity.rotation,
           tStyle.strokeFont,
           entity.widthFactor ?? tStyle.widthFactor ?? 1,
@@ -2017,15 +2105,20 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         for (const s of strokes) stroke(s);
         break;
       }
+      const effFam = entity.fontFamily ?? tStyle?.fontFamily ?? 'sans';
+      const effItalic = Boolean(entity.italic ?? tStyle?.italic);
       text(
         textStr,
         entity.position,
-        entity.height,
+        effH,
         entity.rotation,
         entity.align,
         entity.bold ?? tStyle?.bold,
         entity.widthFactor ?? tStyle?.widthFactor ?? 1,
         entity.obliqueDeg ?? tStyle?.obliqueDeg ?? 0,
+        undefined,
+        effFam,
+        effItalic,
       );
       break;
     }
@@ -2034,25 +2127,27 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       const mStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
+      const effH = effectiveTextHeight(doc, entity, t.inPaperSpace);
       const resolvedRaw = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
       const richLines = parseRichMText(resolvedRaw, {
         bold: Boolean(entity.bold ?? mStyle?.bold),
         italic: Boolean(entity.italic ?? mStyle?.italic),
         height: entity.height,
       });
-      const step = entity.height * (entity.lineSpacing || 1.35);
+      const step = mtextLinePitch(effH, entity.lineSpacing);
       const upAngle = entity.rotation + Math.PI * 0.5;
       const wf = mStyle?.widthFactor ?? 1;
+      const emOf = (h: number) => h / HELVETICA_CAP_EM;
       const baseObl = mStyle?.obliqueDeg ?? 0;
       const baseColor = style.color;
 
       for (let i = 0; i < richLines.length; i++) {
         const rLine = richLines[i];
-        const lineOrigin = polarPoint(entity.position, -(entity.height + i * step), upAngle);
-        let xOff = (rLine.indentEm ?? 0) * entity.height + (rLine.isBullet ? entity.height * 0.25 : 0);
+        const lineOrigin = polarPoint(entity.position, -(effH + i * step), upAngle);
+        let xOff = ((rLine.indentEm ?? 0) + (rLine.isBullet ? 0.25 : 0)) * emOf(effH);
 
         for (const sp of rLine.spans) {
-          const spH = Math.max(1e-3, entity.height * sp.heightScale);
+          const spH = Math.max(1e-3, effH * sp.heightScale);
           const spObl = sp.italic && Math.abs(baseObl) < 1e-3 ? 12 : baseObl;
           let spColor = !ctx.monochrome && sp.color ? sp.color : baseColor;
           if (!ctx.monochrome && sp.color) {
@@ -2065,41 +2160,42 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
           ops.push(colorOps(spColor));
 
           if (sp.stack) {
-            const fracH = spH * 0.62;
-            const topW = Math.max(1, sp.stack.top.length) * fracH * 0.58 * wf;
-            const botW = Math.max(1, sp.stack.bottom.length) * fracH * 0.58 * wf;
-            const boxW = Math.max(topW, botW) + fracH * 0.25;
-            const topOrigin = polarPoint(polarPoint(lineOrigin, xOff + (boxW - topW) * 0.5, entity.rotation), spH * 0.52, upAngle);
-            const botOrigin = polarPoint(polarPoint(lineOrigin, xOff + (boxW - botW) * 0.5, entity.rotation), -spH * 0.08, upAngle);
+            // Numerator above, denominator below the bar, each at half the run's height (as the canvas and SVG).
+            const fracH = spH * MTEXT_STACK_CAP;
+            const topW = measurePdfTextEm(sp.stack.top, sp.bold) * emOf(fracH) * wf;
+            const botW = measurePdfTextEm(sp.stack.bottom, sp.bold) * emOf(fracH) * wf;
+            const boxW = Math.max(topW, botW) + emOf(fracH) * 0.25;
+            const topOrigin = polarPoint(polarPoint(lineOrigin, xOff + (boxW - topW) * 0.5, entity.rotation), spH * MTEXT_STACK_TOP, upAngle);
+            const botOrigin = polarPoint(polarPoint(lineOrigin, xOff + (boxW - botW) * 0.5, entity.rotation), -spH * MTEXT_STACK_BOTTOM, upAngle);
             text(sp.stack.top, topOrigin, fracH, entity.rotation, 'left', sp.bold, wf, spObl);
             text(sp.stack.bottom, botOrigin, fracH, entity.rotation, 'left', sp.bold, wf, spObl);
             if (sp.stack.divider === '/' || sp.stack.divider === '#') {
-              ops.push(`${n(Math.max(0.35, fracH * ptPerUnit * 0.07))} w`);
+              ops.push(`${n(Math.max(0.35, fracH * ptPerUnit * 0.1))} w`);
               if (sp.stack.divider === '#') {
                 const d1 = polarPoint(polarPoint(lineOrigin, xOff, entity.rotation), spH * 0.05, upAngle);
-                const d2 = polarPoint(polarPoint(lineOrigin, xOff + boxW, entity.rotation), spH * 0.85, upAngle);
+                const d2 = polarPoint(polarPoint(lineOrigin, xOff + boxW, entity.rotation), spH * 0.95, upAngle);
                 stroke([d1, d2]);
               } else {
-                const d1 = polarPoint(polarPoint(lineOrigin, xOff, entity.rotation), spH * 0.44, upAngle);
-                const d2 = polarPoint(polarPoint(lineOrigin, xOff + boxW, entity.rotation), spH * 0.44, upAngle);
+                const d1 = polarPoint(polarPoint(lineOrigin, xOff, entity.rotation), spH * MTEXT_STACK_BAR, upAngle);
+                const d2 = polarPoint(polarPoint(lineOrigin, xOff + boxW, entity.rotation), spH * MTEXT_STACK_BAR, upAngle);
                 stroke([d1, d2]);
               }
             }
-            xOff += boxW + fracH * 0.2;
+            xOff += boxW + emOf(fracH) * 0.2;
           } else {
             const spPos = polarPoint(lineOrigin, xOff, entity.rotation);
-            const estW = sp.text.length * spH * 0.58 * wf;
+            const estW = measurePdfTextEm(sp.text, sp.bold) * emOf(spH) * wf;
             if (sp.text.length > 0) {
               text(sp.text, spPos, spH, entity.rotation, 'left', sp.bold, wf, spObl);
               if (sp.underline) {
-                ops.push(`${n(Math.max(0.35, spH * ptPerUnit * 0.06))} w`);
-                const u1 = polarPoint(spPos, -spH * 0.14, upAngle);
+                ops.push(`${n(Math.max(0.35, spH * ptPerUnit * 0.1))} w`);
+                const u1 = polarPoint(spPos, -spH * 0.2, upAngle);
                 const u2 = polarPoint(u1, estW, entity.rotation);
                 stroke([u1, u2]);
               }
               if (sp.overline) {
-                ops.push(`${n(Math.max(0.35, spH * ptPerUnit * 0.06))} w`);
-                const o1 = polarPoint(spPos, spH * 1.08, upAngle);
+                ops.push(`${n(Math.max(0.35, spH * ptPerUnit * 0.1))} w`);
+                const o1 = polarPoint(spPos, spH * 1.15, upAngle);
                 const o2 = polarPoint(o1, estW, entity.rotation);
                 stroke([o1, o2]);
               }
@@ -2142,11 +2238,11 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
     }
 
     case 'gradient': {
-      // Flat mid-tone approximation of the gradient fill
+      // Flat mid-tone approximation of the gradient fill (preserves lightness in color; grayscale in monochrome)
       const a = hexToRgb(entity.color1);
       const b = hexToRgb(entity.color2);
       const mid = rgbToHex((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
-      ops.push(colorOps(plotStyle(ctx, mid, 0).color));
+      ops.push(colorOps(resolvePlotGradientColor(entity, doc, ctx, mid)));
       if (loopsPath(entity.loops)) ops.push('f*');
       break;
     }
@@ -2157,18 +2253,20 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
 
     case 'dimension': {
       const ds = resolveDimStyle(entity, doc);
-      const g = computeDimensionGeometry(entity, doc);
+      // The screen's own geometry (dimensionDisplay.ts): radial leaders, jog lines and inspection frames.
+      const g = dimensionDisplayGeometry(entity, doc);
       const sc = entity.dimScale ?? ds.scale ?? 1;
       const th = ds.textHeight * sc;
       solid();
       const hasBreaks = !!entity.breaks?.length;
+      const jogLine = dimensionJogLine(entity, g, doc);
       const basePos = computeDimensionTextPos(g, th);
       const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
       const wrapped = wrapDimLabel(g.label, wrapW, th);
-      const lineStep = th * 1.2;
+      const lineStep = th * TEXT_LINE_PITCH;
       if (entity.dimType === 'arcLength' && g.arc && wrapped.some(line => line.trim())) {
         // Same centered advance and font scale as text() below, in PDF points.
-        const font = Math.max(0.25, th * ptPerUnit * 1.15);
+        const font = Math.max(0.25, (th * ptPerUnit) / HELVETICA_CAP_EM);
         const pad = 0.12 * font + lwPt / 2;
         const { x, y } = tx(basePos);
         const w = wrapped.reduce((max, line) => Math.max(max, measurePdfTextEm(line)), 0) * font / 2 + pad;
@@ -2183,15 +2281,18 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
           for (const part of outsideArcLabel(path.map(tx), box)) ops.push(`${pathOps(part)} S`);
         }
         for (const line of sampleDimensionStrokes(cuts.filter(c => c.stroke.kind === 'segment'))) stroke(line);
+        if (!hasBreaks) for (const segment of g.extraLines ?? []) stroke(segment);
       } else if (hasBreaks) {
-        for (const segment of dimensionStrokeSegments(entity, g, doc)) stroke(segment);
+        for (const segment of openJogGap(dimensionStrokeSegments(entity, g, doc), jogLine)) stroke(segment);
       } else if (g.jogPath && g.jogPath.length >= 2) {
         stroke(g.jogPath);
       } else if (g.arc) {
         stroke(sampleArc(g.arc, undefined, 24));
+        for (const segment of g.extraLines ?? []) stroke(segment);
       } else {
-        stroke([g.dimLineStart, g.dimLineEnd]);
+        for (const segment of openJogGap(dimensionLinePieces(g), jogLine)) stroke(segment);
       }
+      if (jogLine) stroke(jogLine.zigzag);
       for (const tk of computeDimensionTicks(entity, g, doc)) {
         if (tk.kind === 'archtick') {
           stroke([tk.p1, tk.p2]);
@@ -2215,12 +2316,19 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
           'center',
         );
       }
+      // DIMINSPECT: the screen's frame; label and rate in the same lettering as the value.
+      const inspection = dimensionInspectionFrame(entity, g, doc);
+      if (inspection) {
+        for (const path of inspection.strokes) stroke(path);
+        for (const t of inspection.texts) text(t.text, t.pos, inspection.fontHeight, inspection.angle, 'center');
+      }
       break;
     }
 
     case 'tolerance': {
       solid();
-      const h = entity.height * 2;
+      const eh = entity.height;
+      const boxH = eh * 2;
       const rot = entity.rotation ?? 0;
       const cosR = Math.cos(rot);
       const sinR = Math.sin(rot);
@@ -2228,17 +2336,53 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         x: entity.position.x + lx * cosR - ly * sinR,
         y: entity.position.y + lx * sinR + ly * cosR,
       });
+      const measureWorldText = (str: string) => (measurePdfTextEm(str, false) * eh) / HELVETICA_CAP_EM;
       const allRows = getToleranceDisplayRows(entity);
       allRows.forEach((rowCells, rIdx) => {
         if (rowCells.length === 0) return;
         let lx = 0;
-        const ly = -rIdx * h;
+        const ly = -rIdx * boxH;
+        const rowMidY = ly + eh;
         for (const cell of rowCells) {
-          const textWorldW = cell ? measurePdfTextEm(cell, false) * entity.height * 1.15 : 0;
-          const w = Math.max(h, textWorldW + entity.height * 0.9);
-          stroke([toWorld(lx, ly), toWorld(lx + w, ly), toWorld(lx + w, ly + h), toWorld(lx, ly + h)], true);
-          if (cell) {
-            text(cell, toWorld(lx + w * 0.5, ly + entity.height * 0.55), entity.height, rot, 'center');
+          const tokens = parseToleranceCellTokens(cell);
+          const layout = layoutToleranceCell(tokens, eh, measureWorldText);
+          const w = layout.cellWidth;
+          stroke([toWorld(lx, ly), toWorld(lx + w, ly), toWorld(lx + w, ly + boxH), toWorld(lx, ly + boxH)], true);
+          for (const item of layout.items) {
+            const tok = item.token;
+            if (tok.kind === 'symbol') {
+              const scx = lx + item.x + item.width * 0.5;
+              const sr = layout.symbolRadius;
+              const prims = gdtSymbolPrimitives(tok.symbol);
+              for (const c of prims.circles) {
+                stroke(circlePoints(toWorld(scx + c.cx * sr, rowMidY + c.cy * sr), c.r * sr, 32), true);
+              }
+              for (const pl of prims.polylines) {
+                const worldPts = pl.pts.map(([px, py]) => toWorld(scx + px * sr, rowMidY + py * sr));
+                if (pl.fill) {
+                  ops.push(`${pathOps(worldPts.map(tx))} h f`);
+                } else {
+                  stroke(worldPts, Boolean(pl.closed));
+                }
+              }
+              if (prims.semicircle) {
+                const sc = prims.semicircle;
+                const arcPts: Point2D[] = [];
+                for (let k = 0; k <= 24; k++) {
+                  const a = (Math.PI * k) / 24;
+                  arcPts.push(toWorld(scx + (sc.cx + sc.r * Math.cos(a)) * sr, rowMidY + (sc.cy + sc.r * Math.sin(a)) * sr));
+                }
+                stroke(arcPts, sc.closed);
+              }
+            } else if (tok.kind === 'modifier') {
+              const mx = lx + item.x + layout.modRadius;
+              const letterH = eh * 0.82;
+              stroke(circlePoints(toWorld(mx, rowMidY), layout.modRadius, 32), true);
+              text(tok.letter, toWorld(mx, rowMidY - letterH * 0.5), letterH, rot, 'center');
+            } else if (tok.text) {
+              // Capitals of the frame's height, centred vertically in the row.
+              text(tok.text, toWorld(lx + item.x, ly + eh * 0.5), eh, rot, 'left');
+            }
           }
           lx += w;
         }
@@ -2262,7 +2406,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       }
       if (entity.text && entity.points.length > 0) {
         const last = entity.points[entity.points.length - 1];
-        text(evaluateFieldText(entity.text, doc, entity), { x: last.x + entity.textHeight * 0.4, y: last.y }, entity.textHeight, 0);
+        text(evaluateFieldText(entity.text, doc, entity), leaderTextOrigin(last, entity.textHeight), entity.textHeight, 0);
       }
       break;
     }
@@ -2289,18 +2433,11 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       if (!entity.loaded) break;
       const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY);
       const clip = entity.clipPolygon;
-      const xrefTarget =
-        entity.layerOverrides && Object.keys(entity.layerOverrides).length > 0
-          ? {
-              ...t,
-              ctx: {
-                ...ctx,
-                doc: { ...doc, layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, entity.layerOverrides)) },
-              },
-            }
-          : t;
+      // The Xref's own layers and overrides (xbind-lagfarver-01).
+      const xrefDoc = xrefChildDoc(doc, entity);
+      const xrefTarget = xrefDoc === doc ? t : { ...t, ctx: { ...ctx, doc: xrefDoc } };
       if (clip && clip.length >= 3) ops.push('q', `${pathOps(clip.map(tx))} h W n`);
-      for (const e of entity.entities) renderEntity(xrefTarget, transformEntityByMatrix(e, m), objectColor, depth + 1);
+      for (const e of entity.entities) renderEntity(xrefTarget, transformEntityByMatrix(e, m), objectColor, depth + 1, objectIsColor7);
       if (clip && clip.length >= 3) ops.push('Q');
       break;
     }
@@ -2331,15 +2468,15 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
     case 'table': {
       const { x: left, y: top } = entity.position;
       const totalW = entity.colWidths.reduce((a, b) => a + b, 0);
-      const titleH = entity.title ? entity.textHeight * 2.2 : 0;
+      const titleH = entity.title ? entity.textHeight * TABLE_TITLE_ROW : 0;
       const totalH = titleH + entity.rowHeights.reduce((a, b) => a + b, 0);
       let cy = top;
       stroke([entity.position, { x: left + totalW, y: cy }]);
       if (entity.title) {
         const title = evaluateFieldText(entity.title, doc, entity);
-        const height = entity.textHeight * 1.1;
+        const height = entity.textHeight * TABLE_TITLE_SCALE;
         const inset = tableCellInset(height, totalW);
-        text(title, { x: left + totalW * 0.5, y: cy - titleH * 0.7 }, height, 0, 'center', false, 1, 0, totalW - 2 * inset);
+        text(title, { x: left + totalW * 0.5, y: tableTextBaseline(cy, titleH, height) }, height, 0, 'center', false, 1, 0, totalW - 2 * inset);
         cy -= titleH;
         stroke([{ x: left, y: cy }, { x: left + totalW, y: cy }]);
       }
@@ -2352,7 +2489,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
           if (val) {
             const value = evaluateFieldText(val, doc, entity);
             const inset = tableCellInset(entity.textHeight, cw);
-            text(value, { x: cx + inset, y: cy - rh * 0.7 }, entity.textHeight, 0, 'left', false, 1, 0, cw - 2 * inset);
+            text(value, { x: cx + inset, y: tableTextBaseline(cy, rh, entity.textHeight) }, entity.textHeight, 0, 'left', false, 1, 0, cw - 2 * inset);
           }
           cx += cw;
         }
@@ -2493,13 +2630,65 @@ function multilineArcPlotBounds(entity: CadEntity, doc: CadDocument) {
   // DIMARC is horizontal. Match text()'s centered advance and line spacing,
   // reserving an em above the top baseline and space for descenders below.
   const { x, y } = computeDimensionTextPos(g, th);
-  const em = th * 1.15;
+  const em = th / HELVETICA_CAP_EM;
   const width = rows.reduce((max, row) => Math.max(max, measurePdfTextEm(row)), 0);
   const half = em * (0.12 + width / 2);
   points.push({ x: x - half, y: y - 0.3 * em },
-    { x: x + half, y: y + (rows.length - 1) * 1.2 * th + em });
+    { x: x + half, y: y + (rows.length - 1) * TEXT_LINE_PITCH * th + em });
   return bboxUnion(bboxFromArc(g.arc), bboxFromPoints(points));
 }
+
+/**
+/**
+ * Box of a point's whole mark when PDSIZE is absolute: the mark is printed at the scale of the sheet.
+ * Relative marks have a size on paper and are kept clear by `pointMarkPadPt`. Undefined for anything else.
+ */
+function pointMarkBBox(e: CadEntity, doc: CadDocument): ReturnType<typeof emptyBBox> | undefined {
+  if (e.type !== 'point' || !(doc.settings.pdsize > 0)) return undefined;
+  const shape = pointMarkerShape(doc.settings.pdmode);
+  const r = shape ? doc.settings.pdsize * pointMarkerReach(shape) : 0;
+  const { x, y } = e.position;
+  return { minX: x - r, minY: y - r, maxX: x + r, maxY: y + r };
+}
+
+/**
+ * Room (page points) a fitted window keeps free at its edges so no point mark is cut: the relative mark
+ * size, or the smallest mark on paper. 0 when the window prints no points.
+ */
+function pointMarkPadPt(doc: CadDocument, frozen: ReadonlySet<string>, windowHeightPt: number): number {
+  const shape = pointMarkerShape(doc.settings.pdmode);
+  if (!shape || !doc.entities.some((e) => e.type === 'point' && isEntityPlotted(e, doc, frozen))) return 0;
+  const sizeMm = doc.settings.pdsize > 0 ? POINT_MARK_MIN_MM : plotPointMarkSizeMm(doc.settings.pdsize, 0, windowHeightPt / MM_TO_PT);
+  return Math.max(sizeMm * pointMarkerReach(shape), shape.dot ? POINT_DOT_MM / 2 : 0) * MM_TO_PT;
+}
+
+/**
+ * Extents of what a model window prints (plotExtents): no Plot-off, hidden or frozen layers, no XLINE/RAY.
+ * Points with an absolute PDSIZE count with their whole mark.
+ * The PDF centres a fixed-scale sheet on this box, and the PDF dialog checks it against the sheet.
+ */
+export function modelPlotExtents(doc: CadDocument, frozenLayers: readonly string[] = []): ReturnType<typeof emptyBBox> | null {
+  return plotExtents(doc, doc.entities, { frozenLayers, bounds: (e) => pointMarkBBox(e, doc) });
+}
+
+/** The model window of a sheet without viewports, in PDF points: inside the border, above the title block. */
+export function layoutModelWindowPt(layout: Pick<LayoutConfig, 'paperSize' | 'orientation' | 'showTitleBlock'>): { x: number; y: number; width: number; height: number } {
+  const paper = PAPER_SIZES_MM[layout.paperSize] ?? PAPER_SIZES_MM.A3;
+  const long = Math.max(paper.width, paper.height);
+  const short = Math.min(paper.width, paper.height);
+  const pageW = (layout.orientation === 'landscape' ? long : short) * MM_TO_PT;
+  const pageH = (layout.orientation === 'landscape' ? short : long) * MM_TO_PT;
+  const titleH = layout.showTitleBlock ? TITLE_BLOCK_PT : 0;
+  return {
+    x: MARGIN_PT + 4,
+    y: MARGIN_PT + titleH + 4,
+    width: Math.max(20, pageW - 2 * MARGIN_PT - 8),
+    height: Math.max(20, pageH - 2 * MARGIN_PT - titleH - 8),
+  };
+}
+
+/** Points per millimetre on a PDF page. */
+export const PDF_PT_PER_MM = MM_TO_PT;
 
 /**
  * Render model space into a page rectangle (points). `scale` 1:N is centered on `center`;
@@ -2515,47 +2704,63 @@ function renderModelWindow(
   clipPolygonPt?: Point2D[],
   imageRegistry?: PdfImageRegistry,
   ocgByLayer?: Map<string, string>,
+  /** A sheet viewport sizes DXF/DWG linetypes by PSLTSCALE; a plotted model window as model space. */
+  linetypeKind: 'plot' | 'viewport' = 'plot',
+  viewTwistAngle = 0,
 ): void {
   const { doc } = ctx;
-  const frozen = new Set(frozenLayers.map((l) => l.toLowerCase()));
+  const frozen = lowerLayerSet(frozenLayers);
+  const twistRad = normalizeViewportTwistRad(viewTwistAngle);
 
-  let bb = emptyBBox();
+  // The same extents the PDF dialog checks against the sheet (modelPlotExtents).
+  let bb = modelPlotExtents(doc, frozenLayers) ?? emptyBBox();
   let painted: typeof bb | undefined;
-  const fitSheet = scale === 0 && !center && !clipPolygonPt;
-  for (const e of doc.entities) {
-    if (!isEntityVisible(e, doc) || frozen.has(e.layer.toLowerCase())) continue;
-    if (e.type === 'xline' || e.type === 'ray') continue;
-    const eb = entityBBox(e, doc);
-    if (fitSheet) {
-      const arc = multilineArcPlotBounds(e, doc);
-      if (arc || painted) painted = bboxUnion(painted ?? bb, arc ?? eb);
-    }
-    if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
+  const fitSheet = scale === 0 && !center && !clipPolygonPt && twistRad === 0;
+  if (fitSheet) {
+    // A multiline DIMARC paints its own bounds instead of the generic entity box.
+    let anyArc = false;
+    const union = plotExtents(doc, doc.entities, {
+      frozenLayers,
+      bounds: (e) => {
+        const arc = multilineArcPlotBounds(e, doc);
+        anyArc ||= !!arc;
+        return arc ?? pointMarkBBox(e, doc);
+      },
+    });
+    if (anyArc && union) painted = union;
   }
   if (!isBBoxValid(bb)) bb = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
 
-  let ptPerUnit: number;
-  let viewCenter: Point2D;
-  if (scale > 0) {
-    ptPerUnit = (unitToMm(doc) * MM_TO_PT) / scale;
-    viewCenter = center ?? bboxCenter(bb);
-  } else {
-    const size = bboxSize(bb);
-    ptPerUnit = Math.min(rect.width / Math.max(1e-3, size.width), rect.height / Math.max(1e-3, size.height)) * 0.9;
-    viewCenter = bboxCenter(bb);
-    if (painted && isBBoxValid(painted)) {
-      // Use spare space on the opposite edge first. Only refit an automatic
-      // sheet if the complete drawing cannot fit at the original scale.
-      const span = bboxSize(painted);
-      const available = Math.min((rect.width - 4) / span.width, (rect.height - 4) / span.height);
-      if (available < ptPerUnit) ptPerUnit = available * 0.9;
-      const halfW = (rect.width - 4) / (2 * ptPerUnit);
-      const halfH = (rect.height - 4) / (2 * ptPerUnit);
-      viewCenter = {
-        x: Math.max(painted.maxX - halfW, Math.min(viewCenter.x, painted.minX + halfW)),
-        y: Math.max(painted.maxY - halfH, Math.min(viewCenter.y, painted.minY + halfH)),
-      };
-    }
+  const size = bboxSize(bb);
+  const padMm = scale > 0 ? 0 : pointMarkPadPt(doc, frozen, rect.height) / MM_TO_PT;
+  const rectMm = { x: rect.x / MM_TO_PT, y: rect.y / MM_TO_PT, width: rect.width / MM_TO_PT, height: rect.height / MM_TO_PT };
+  const baseCenter = center ?? bboxCenter(bb);
+  const vpt = computeViewportModelTransform(
+    {
+      ...rectMm,
+      camera: { x: baseCenter.x, y: baseCenter.y, zoom: 1 },
+      scale,
+      viewTwistAngle: twistRad,
+    },
+    doc.settings.units,
+    { size, center: bboxCenter(bb) },
+    padMm,
+  );
+  let ptPerUnit = vpt.paperMmPerModelUnit * MM_TO_PT;
+  let viewCenter: Point2D = { x: vpt.modelCx, y: vpt.modelCy };
+
+  if (scale <= 0 && painted && isBBoxValid(painted)) {
+    // Use spare space on the opposite edge first. Only refit an automatic
+    // sheet if the complete drawing cannot fit at the original scale.
+    const span = bboxSize(painted);
+    const available = Math.min((rect.width - 4) / span.width, (rect.height - 4) / span.height);
+    if (available < ptPerUnit) ptPerUnit = available * 0.9;
+    const halfW = (rect.width - 4) / (2 * ptPerUnit);
+    const halfH = (rect.height - 4) / (2 * ptPerUnit);
+    viewCenter = {
+      x: Math.max(painted.maxX - halfW, Math.min(viewCenter.x, painted.minX + halfW)),
+      y: Math.max(painted.maxY - halfH, Math.min(viewCenter.y, painted.minY + halfH)),
+    };
   }
 
   const cx = rect.x + rect.width * 0.5;
@@ -2563,34 +2768,55 @@ function renderModelWindow(
 
   ops.push('q', `${n(rect.x)} ${n(rect.y)} ${n(rect.width)} ${n(rect.height)} re W n`);
   if (clipPolygonPt && clipPolygonPt.length >= 3) ops.push(`${pathOps(clipPolygonPt)} h W n`);
+  // Rotate model content CCW around the viewport centre in PDF (+Y up) page space after paper clipping.
+  if (vpt.twistRad !== 0) {
+    const r6 = (v: number) => (Number.isFinite(v) ? Number(v.toFixed(6)).toString() : '0');
+    const e = cx - cx * vpt.cos + cy * vpt.sin;
+    const f = cy - cx * vpt.sin - cy * vpt.cos;
+    ops.push(`${r6(vpt.cos)} ${r6(vpt.sin)} ${r6(-vpt.sin)} ${r6(vpt.cos)} ${n(e)} ${n(f)} cm`);
+  }
 
   const target: RenderTarget = {
     ctx,
     ops,
     ptPerUnit,
+    linetypeUnit: linetypeUnitLength(doc, { kind: linetypeKind, paperMmPerUnit: ptPerUnit / MM_TO_PT }),
     frozen,
     tx: (p) => ({ x: cx + (p.x - viewCenter.x) * ptPerUnit, y: cy + (p.y - viewCenter.y) * ptPerUnit }),
     reach: (rect.width + rect.height) / ptPerUnit + Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY) + Math.hypot(viewCenter.x, viewCenter.y),
     imageRegistry,
     ocgByLayer,
+    windowHeightPt: rect.height,
   };
-  const padWorld = 24 / Math.max(1e-6, ptPerUnit);
-  const winHalfW = (rect.width * 0.5) / Math.max(1e-6, ptPerUnit) + padWorld;
-  const winHalfH = (rect.height * 0.5) / Math.max(1e-6, ptPerUnit) + padWorld;
-  const winMinX = viewCenter.x - winHalfW;
-  const winMaxX = viewCenter.x + winHalfW;
-  const winMinY = viewCenter.y - winHalfH;
-  const winMaxY = viewCenter.y + winHalfH;
+  const cull = viewportModelCullBounds(
+    rectMm,
+    { ...vpt, modelCx: viewCenter.x, modelCy: viewCenter.y, paperMmPerModelUnit: ptPerUnit / MM_TO_PT },
+    24 / MM_TO_PT,
+  );
+  const winMinX = cull.minX;
+  const winMaxX = cull.maxX;
+  const winMinY = cull.minY;
+  const winMaxY = cull.maxY;
 
   for (const e of doc.entities) {
     // XLINE / RAY origins may sit far outside the window
     if (e.type === 'xline' || e.type === 'ray') {
       const away = Math.hypot(e.origin.x - viewCenter.x, e.origin.y - viewCenter.y);
       renderEntity({ ...target, reach: target.reach + away }, e);
+    } else if (constructionLinesOf(e, doc).length > 0) {
+      // A block or XREF with an XLINE/RAY: its box leaves the construction line out, so never cull it, and let the
+      // line reach the window from a start point far outside it.
+      const starts = constructionLineStarts(e, doc);
+      const away = isBBoxValid(starts)
+        ? Math.max(Math.abs(starts.minX - viewCenter.x), Math.abs(starts.maxX - viewCenter.x)) +
+          Math.max(Math.abs(starts.minY - viewCenter.y), Math.abs(starts.maxY - viewCenter.y))
+        : 0;
+      renderEntity({ ...target, reach: target.reach + away }, e);
     } else {
       // Per-window / per-tile BBox culling keeps multi-sheet tiled PDFs compact!
       const eb = entityBBox(e, doc);
       if (
+        e.type !== 'point' && // a point mark has its size on paper and may reach in from outside
         isBBoxValid(eb) &&
         (eb.maxX < winMinX || eb.minX > winMaxX || eb.maxY < winMinY || eb.minY > winMaxY)
       ) {
@@ -2606,6 +2832,46 @@ function viewportRect(vp: PaperViewport): Rect {
   return { x: vp.x * MM_TO_PT, y: vp.y * MM_TO_PT, width: vp.width * MM_TO_PT, height: vp.height * MM_TO_PT };
 }
 
+function renderNestSheetSummaryLine(
+  ops: string[],
+  doc: CadDocument,
+  pageW: number,
+  lang: AppLanguage = 'en',
+): void {
+  const perSheet = new Map<string, { sheetNum: number; places: Map<string, string> }>();
+  for (const e of doc.entities) {
+    const tag = e.nestCopy;
+    if (tag?.role !== 'part' || typeof tag.sheet !== 'number') continue;
+    const key = `${tag.run}:${tag.sheet}`;
+    let entry = perSheet.get(key);
+    if (!entry) {
+      entry = { sheetNum: perSheet.size + 1, places: new Map<string, string>() };
+      perSheet.set(key, entry);
+    }
+    const placeKey = `${tag.run}:${tag.place ?? e.id}`;
+    if (!entry.places.has(placeKey)) {
+      entry.places.set(placeKey, tag.partName?.trim() || `#${entry.places.size + 1}`);
+    }
+  }
+  if (perSheet.size === 0) return;
+
+  const sheetWord = trUi('Sheet', lang, 'nest');
+  const segments: string[] = [];
+  for (const entry of perSheet.values()) {
+    const counts = new Map<string, number>();
+    for (const name of entry.places.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
+    const items = [...counts.entries()].map(([name, cnt]) => `${name} ×${cnt}`).join(', ');
+    segments.push(`${sheetWord} ${entry.sheetNum}: ${items}`);
+  }
+  const fullLine = segments.join('  ·  ');
+  const maxWidthPt = Math.max(120, pageW - 2 * MARGIN_PT - 12);
+  const sizePt = 7.5;
+  const maxChars = Math.max(24, Math.floor(maxWidthPt / (sizePt * 0.52)));
+  const clipped = fullLine.length > maxChars ? `${fullLine.slice(0, maxChars - 1)}…` : fullLine;
+  // Pure PDF text (no vector path operators) right above the title block
+  ops.push('0.12 0.14 0.18 rg', textOp(clipped, MARGIN_PT + 4, MARGIN_PT + TITLE_BLOCK_PT + 4, sizePt, false));
+}
+
 function renderTitleBlock(
   ops: string[],
   doc: CadDocument,
@@ -2613,7 +2879,9 @@ function renderTitleBlock(
   pageW: number,
   sheet: number,
   sheetCount: number,
+  lang: AppLanguage = 'en',
 ): void {
+  const L = titleBlockLabels(lang);
   const y = MARGIN_PT;
   const w = pageW - 2 * MARGIN_PT;
   const h = TITLE_BLOCK_PT;
@@ -2627,35 +2895,8 @@ function renderTitleBlock(
   for (const x of [col1, col2, col3]) ops.push(`${n(x)} ${n(y)} m ${n(x)} ${n(y + h)} l S`);
   ops.push(`${n(col1)} ${n(y + h * 0.5)} m ${n(MARGIN_PT + w)} ${n(y + h * 0.5)} l S`);
 
-  const label = (x: number, ly: number, value: string, size: number, bold = false) => {
-    ops.push(textOp(value, x, ly, size, bold));
-  };
-
-  const titleText = resolveSheetTitle(layout, doc.name);
-  // Old drawings may still carry the demo author/number/revision; never print them.
-  const fields = clearDemoTitleFields(layout);
-  const maxTitlePt = Math.max(40, col1 - (MARGIN_PT + 8) - 8);
-  const estTitleW = Math.max(1, titleText.length) * 13 * 0.6;
-  const fittedTitlePt = estTitleW > maxTitlePt ? Math.max(6.5, 13 * (maxTitlePt / estTitleW)) : 13;
-
-  label(MARGIN_PT + 8, y + h - 13, 'DRAWING TITLE', 6);
-  label(MARGIN_PT + 8, y + 12, titleText, fittedTitlePt, true);
-  label(MARGIN_PT + 8, y + 3, `Generated by Desk2D - ${autoLayoutNameForPaper(layout.name, layout.paperSize)} - Page ${sheet}/${sheetCount}`, 5.5);
-
-  label(col1 + 6, y + h - 10, 'DWG NO.', 5.5);
-  label(col1 + 6, y + h * 0.5 + 4, fields.drawingNumber || '', 9, true);
-  label(col1 + 6, y + h * 0.5 - 9, 'AUTHOR', 5.5);
-  label(col1 + 6, y + 5, fields.author || '', 8);
-
-  label(col2 + 6, y + h - 10, 'SCALE', 5.5);
-  label(col2 + 6, y + h * 0.5 + 4, sheetScaleLabel(layout), 9, true);
-  label(col2 + 6, y + h * 0.5 - 9, 'UNITS', 5.5);
-  label(col2 + 6, y + 5, doc.settings.units.toUpperCase(), 8);
-
-  label(col3 + 6, y + h - 10, 'SHEET', 5.5);
-  label(col3 + 6, y + h * 0.5 + 4, fields.revision ? `${layout.paperSize} REV ${fields.revision}` : layout.paperSize, 8.5, true);
-  label(col3 + 6, y + h * 0.5 - 9, 'DATE', 5.5);
-  label(col3 + 6, y + 5, new Date().toISOString().slice(0, 10), 7.5);
+  const footer = L.footer(autoLayoutNameForPaper(layout.name, layout.paperSize), sheet, sheetCount);
+  for (const item of titleBlockTexts(doc, layout, pageW, footer, lang)) ops.push(textOp(item.text, item.x, item.y, item.sizePt, item.bold));
 }
 
 function renderLayoutPage(
@@ -2665,6 +2906,7 @@ function renderLayoutPage(
   sheetCount: number,
   imageRegistry: PdfImageRegistry,
   ocgByLayer?: Map<string, string>,
+  lang?: AppLanguage,
 ): { width: number; height: number; content: string } {
   const paper = PAPER_SIZES_MM[layout.paperSize] ?? PAPER_SIZES_MM.A3;
   const long = Math.max(paper.width, paper.height);
@@ -2689,7 +2931,7 @@ function renderLayoutPage(
               doc: { ...doc, layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, vp.layerOverrides)) },
             }
           : ctx;
-      renderModelWindow(vpCtx, ops, rect, vp.scale, vp.camera, vp.frozenLayers ?? [], clip, imageRegistry, ocgByLayer);
+      renderModelWindow(vpCtx, ops, rect, vp.scale, vp.camera, vp.frozenLayers ?? [], clip, imageRegistry, ocgByLayer, 'viewport', vp.viewTwistAngle ?? 0);
 
       ops.push('0.55 0.58 0.62 RG [] 0 d 0.35 w');
       ops.push(
@@ -2699,20 +2941,19 @@ function renderLayoutPage(
       );
     }
   } else {
-    const titleH = layout.showTitleBlock ? TITLE_BLOCK_PT : 0;
-    const rect = {
-      x: MARGIN_PT + 4,
-      y: MARGIN_PT + titleH + 4,
-      width: Math.max(20, pageW - 2 * MARGIN_PT - 8),
-      height: Math.max(20, pageH - 2 * MARGIN_PT - titleH - 8),
-    };
+    const rect = layoutModelWindowPt(layout);
     renderModelWindow(ctx, ops, rect, layout.scale, null, [], undefined, imageRegistry, ocgByLayer);
   }
 
-  // Page border & Title Block
-  ops.push(`${colorOps('#1f242e')} [] 0 d 1 w`);
-  ops.push(`${n(MARGIN_PT)} ${n(MARGIN_PT)} ${n(pageW - 2 * MARGIN_PT)} ${n(pageH - 2 * MARGIN_PT)} re S`);
-  if (layout.showTitleBlock) renderTitleBlock(ops, doc, layout, pageW, sheet, sheetCount);
+  // Page border & Title Block (a sheet with its own title block keeps its own frame: nothing of Desk2D's on top)
+  if (layout.showTitleBlock || !sheetHasOwnTitleArea(doc, layout)) {
+    ops.push(`${colorOps('#1f242e')} [] 0 d 1 w`);
+    ops.push(`${n(MARGIN_PT)} ${n(MARGIN_PT)} ${n(pageW - 2 * MARGIN_PT)} ${n(pageH - 2 * MARGIN_PT)} re S`);
+  }
+  if (layout.showTitleBlock) {
+    renderTitleBlock(ops, doc, layout, pageW, sheet, sheetCount, lang);
+    renderNestSheetSummaryLine(ops, doc, pageW, lang);
+  }
 
   // Paper space entities are drawn in sheet millimetres, on top of everything
   if (layout.paperEntities?.length) {
@@ -2720,11 +2961,14 @@ function renderLayoutPage(
       ctx,
       ops,
       ptPerUnit: MM_TO_PT,
+      linetypeUnit: linetypeUnitLength(doc, { kind: 'paper' }),
       frozen: new Set(),
       tx: (p) => ({ x: p.x * MM_TO_PT, y: p.y * MM_TO_PT }),
       reach: long * 4,
       imageRegistry,
       ocgByLayer,
+      windowHeightPt: pageH,
+      inPaperSpace: true,
     };
     ops.push('q');
     for (const e of layout.paperEntities) renderEntity(target, e);
@@ -2762,6 +3006,8 @@ export interface PdfExportOptions {
   pdfA?: boolean;
   /** Optional document title override for archival XMP metadata */
   title?: string;
+  /** Language of Desk2D's title block labels (default English) */
+  lang?: AppLanguage;
 }
 
 interface OcgLayerEntry {
@@ -3083,10 +3329,26 @@ function assemblePdfBinary(
     );
   }
 
+  // Embedded CJK glyphs (/F7), only when this export used any: Latin-only PDFs keep their exact bytes.
+  let cjkFontRes = '';
+  const cjkCollector = activeCjkPdfCollector();
+  const cjkObjects = cjkCollector ? cjkPdfFontObjects(cjkCollector, pdfObjects.length + 1) : null;
+  if (cjkObjects) {
+    cjkFontRes = ` /F7 ${pdfObjects.length + 1} 0 R`;
+    for (const o of cjkObjects) pdfObjects.push(o.stream ? makeStreamObj(o.dict, o.stream) : asciiBytes(o.dict));
+  }
+
+  let extraFontRes = '';
+  for (const ef of imageRegistry.extraFonts) {
+    const fObjNum = pdfObjects.length + 1;
+    pdfObjects.push(asciiBytes(`<< /Type /Font /Subtype /Type1 /BaseFont /${ef.baseFont} /Encoding /WinAnsiEncoding >>`));
+    extraFontRes += ` /${ef.name} ${fObjNum} 0 R`;
+  }
+
   const xObjRes = xObjectEntries.length > 0 ? ` /XObject << ${xObjectEntries.join(' ')} >>` : '';
   const extGsRes = extGsEntries.length > 0 ? ` /ExtGState << ${extGsEntries.join(' ')} >>` : '';
   const propRes = ocgPropEntries.length > 0 ? ` /Properties << ${ocgPropEntries.join(' ')} >>` : '';
-  const fontRes = '/Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R /F5 9 0 R /F6 12 0 R >>';
+  const fontRes = `/Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R /F5 9 0 R /F6 12 0 R${cjkFontRes}${extraFontRes} >>`;
   const pageObjNums: number[] = [];
 
   for (const page of renderedPages) {
@@ -3169,6 +3431,14 @@ export function exportMultiLayoutPdf(
   layoutIds?: string[],
   options?: PdfExportOptions,
 ): Uint8Array {
+  return withCjkPdfCollector(() => exportMultiLayoutPdfPages(doc, layoutIds, options));
+}
+
+function exportMultiLayoutPdfPages(
+  doc: CadDocument,
+  layoutIds?: string[],
+  options?: PdfExportOptions,
+): Uint8Array {
   const available = doc.layouts.length > 0 ? doc.layouts : [createDefaultLayouts()[0]];
   const layouts = layoutIds
     ? layoutIds.map((id) => {
@@ -3187,7 +3457,7 @@ export function exportMultiLayoutPdf(
 
   const imageRegistry = createPdfImageRegistry();
   const renderedPages = layouts.map((layout, i) =>
-    renderLayoutPage(doc, layout, i + 1, layouts.length, imageRegistry, ocgByLayer),
+    renderLayoutPage(doc, layout, i + 1, layouts.length, imageRegistry, ocgByLayer, options?.lang),
   );
   return assemblePdfBinary(renderedPages, imageRegistry, ocgEntries, {
     includeLayers,
@@ -3203,6 +3473,13 @@ export function exportMultiDocumentPdf(
   sheets: ReadonlyArray<{ doc: CadDocument; layout: LayoutConfig }>,
   options?: PdfExportOptions,
 ): Uint8Array {
+  return withCjkPdfCollector(() => exportMultiDocumentPdfPages(sheets, options));
+}
+
+function exportMultiDocumentPdfPages(
+  sheets: ReadonlyArray<{ doc: CadDocument; layout: LayoutConfig }>,
+  options?: PdfExportOptions,
+): Uint8Array {
   if (sheets.length === 0) throw new Error('SHEETSET: no sheets to publish.');
   const includeLayers = Boolean(options?.includeLayers);
   const pdfA = Boolean(options?.pdfA);
@@ -3211,7 +3488,7 @@ export function exportMultiDocumentPdf(
     : { entries: [] as OcgLayerEntry[], ocgByLayer: undefined };
   const imageRegistry = createPdfImageRegistry();
   const renderedPages = sheets.map((s, i) =>
-    renderLayoutPage(s.doc, s.layout, i + 1, sheets.length, imageRegistry, ocgByLayer),
+    renderLayoutPage(s.doc, s.layout, i + 1, sheets.length, imageRegistry, ocgByLayer, options?.lang),
   );
   return assemblePdfBinary(renderedPages, imageRegistry, ocgEntries, {
     includeLayers,
@@ -3237,6 +3514,8 @@ export interface TiledPdfOptions extends PdfExportOptions {
   cropMarks?: boolean;
   /** Monochrome output */
   monochrome?: boolean;
+  /** Darken pale strokes/text on white paper (default true when not monochrome) */
+  autoDarkenLightColors?: boolean;
   /** Optional CTB/STB plot style name */
   plotStyleName?: string;
 }
@@ -3278,16 +3557,13 @@ export function computeTiledPdfGrid(doc: CadDocument, options: TiledPdfOptions =
   const stepHeightMm = Math.max(10, printableHeightMm - overlapMm);
   const scale = options.scale && options.scale > 0 ? options.scale : 1;
 
-  let bb = emptyBBox();
-  for (const e of doc.entities) {
-    if (!isEntityVisible(e, doc)) continue;
-    if (e.type === 'xline' || e.type === 'ray') continue;
-    const eb = entityBBox(e, doc);
-    if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
-  }
-  if (!isBBoxValid(bb)) bb = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
-
+  // Tiles cover what prints: a far-away DEFPOINTS frame must not add empty sheets.
+  let bb = plotExtents(doc, doc.entities, { bounds: (e) => pointMarkBBox(e, doc) }) ?? { minX: 0, minY: 0, maxX: 100, maxY: 100 };
   const uMm = unitToMm(doc);
+  // Keep point marks on the poster whole: their room on paper, in drawing units at this scale.
+  const markPad = (pointMarkPadPt(doc, new Set(), printableHeightMm * MM_TO_PT) / MM_TO_PT) * (scale / uMm);
+  if (markPad > 0) bb = { minX: bb.minX - markPad, minY: bb.minY - markPad, maxX: bb.maxX + markPad, maxY: bb.maxY + markPad };
+
   const drawingWidthMm = Math.max(1, ((bb.maxX - bb.minX) * uMm) / scale);
   const drawingHeightMm = Math.max(1, ((bb.maxY - bb.minY) * uMm) / scale);
 
@@ -3330,6 +3606,10 @@ export function computeTiledPdfGrid(doc: CadDocument, options: TiledPdfOptions =
  * with configurable overlap and corner registration / cut marks for workshop assembly.
  */
 export function exportTiledPdf(doc: CadDocument, options: TiledPdfOptions = {}): Uint8Array {
+  return withCjkPdfCollector(() => exportTiledPdfPages(doc, options));
+}
+
+function exportTiledPdfPages(doc: CadDocument, options: TiledPdfOptions): Uint8Array {
   const grid = computeTiledPdfGrid(doc, options);
   if (grid.totalSheets > MAX_TILED_SHEETS) {
     throw new Error(
@@ -3357,6 +3637,7 @@ export function exportTiledPdf(doc: CadDocument, options: TiledPdfOptions = {}):
     orientation,
     scale: grid.scale,
     monochrome: Boolean(options.monochrome),
+    autoDarkenLightColors: options.autoDarkenLightColors,
     showTitleBlock: false,
     title: doc.name,
     author: '',
@@ -3478,7 +3759,13 @@ export function summarizePdfExportSimplifications(doc: CadDocument): string[] {
         if (e.title) texts.push(e.title);
         for (const row of e.cells) for (const cell of row) texts.push(cell);
       } else if (e.type === 'tolerance') {
-        for (const row of getToleranceDisplayRows(e)) for (const cell of row) texts.push(cell);
+        for (const row of getToleranceDisplayRows(e)) {
+          for (const cell of row) {
+            for (const tok of parseToleranceCellTokens(cell)) {
+              if (tok.kind === 'text') texts.push(tok.text);
+            }
+          }
+        }
       } else if (e.type === 'insert') {
         if (e.attributes) {
           for (const val of Object.values(e.attributes)) texts.push(val);
@@ -3548,4 +3835,98 @@ export function summarizePdfExportSimplifications(doc: CadDocument): string[] {
     );
   }
   return notices;
+}
+
+// ============================================================================
+// CJK text check before export: which texts would not be embedded?
+// ============================================================================
+
+/** CJK ideographs outside the Basic Multilingual Plane (Extension B and later, compatibility supplement). The PDF writer cannot paint them. */
+function isSupplementaryCjkIdeograph(ch: string): boolean {
+  const cp = ch.codePointAt(0) ?? 0;
+  return cp >= 0x20000 && cp <= 0x3ffff;
+}
+
+/**
+ * Characters of `text` that textOp paints from a CJK CIDFont (same routing order as textOp), plus supplementary-plane
+ * CJK ideographs, which no PDF font path can paint and therefore always count as missing.
+ */
+export function pdfCjkCharsOf(text: string): string[] {
+  const out: string[] = [];
+  for (const ch of text) {
+    if (ch.length === 2 && isSupplementaryCjkIdeograph(ch)) {
+      out.push(ch);
+      continue;
+    }
+    if (ch.length !== 1 || winAnsiCodeOf(ch) !== null || LIGATURE_EXPANSIONS[ch] || PDF_SYMBOL_MAP[ch]) continue;
+    if (decomposeAccentedGreek(ch) || getVectorStrokeGlyph(ch) || INDIC_SPLIT_VOWELS[ch.charCodeAt(0)]) continue;
+    if (classifyCjkPdfFont(ch, '') !== null) out.push(ch);
+  }
+  return out;
+}
+
+// Keys that hold identifiers, references or binary data rather than text printed on the sheet.
+const NON_PRINTED_KEYS = new Set([
+  'id', 'layer', 'linetype', 'handle', 'ownerId', 'ownerHandle', 'dataUrl', 'blockId', 'blockName', 'style', 'styleName',
+  'textStyle', 'dimStyle', 'dimStyleName', 'font', 'fontFamily', 'fontFile', 'bigFontFile', 'tag', 'prompt', 'url', 'href',
+  'xrefPath', 'path', 'sourcePath', 'fileName', 'plotStyleName', 'groupId', 'materialName', 'hyperlink',
+]);
+
+/** Distinct strings in the drawings that contain CJK characters (entities, blocks, sheets and the drawing name). */
+export function collectPdfCjkTexts(docs: readonly CadDocument[]): string[] {
+  const found = new Set<string>();
+  const seen = new WeakSet<object>();
+  const visit = (value: unknown, depth: number): void => {
+    if (typeof value === 'string') {
+      if (value.length < 20000 && pdfCjkCharsOf(value).length > 0) found.add(value);
+      return;
+    }
+    if (!value || typeof value !== 'object' || depth > 40 || seen.has(value)) return;
+    seen.add(value);
+    if (Array.isArray(value)) {
+      for (const v of value) if (v && (typeof v === 'object' || typeof v === 'string')) visit(v, depth + 1);
+      return;
+    }
+    for (const [k, v] of Object.entries(value)) {
+      if (NON_PRINTED_KEYS.has(k)) continue;
+      if (typeof v === 'string' || (v && typeof v === 'object')) visit(v, depth + 1);
+    }
+  };
+  for (const doc of docs) {
+    visit(doc.name, 0);
+    visit(doc.entities, 0);
+    visit(doc.blocks, 0);
+    visit(doc.layouts, 0);
+  }
+  return Array.from(found);
+}
+
+export interface PdfCjkCheck {
+  /** True when no CJK text exists or every CJK character will be embedded. */
+  ok: boolean;
+  /** The bundled font could not be loaded (e.g. offline on first use): every listed text falls back. */
+  fontUnavailable: boolean;
+  /** Affected texts with the characters that will not be embedded. */
+  texts: Array<{ text: string; missing: string[] }>;
+}
+
+/**
+ * Load the bundled CJK font if (and only if) the drawings, or Desk2D's title block in `options.lang`, contain CJK
+ * text, then report the texts whose characters cannot be embedded. Latin drawings in a Latin language never read the font.
+ */
+export async function checkPdfCjkText(docs: readonly CadDocument[], options?: { lang?: AppLanguage }): Promise<PdfCjkCheck> {
+  const texts = collectPdfCjkTexts(docs);
+  // Desk2D's own title block is printed in the UI language, so Chinese labels need the font even on a Latin drawing.
+  const L = options?.lang ? titleBlockLabels(options.lang) : null;
+  const labels = L ? [L.title, L.number, L.author, L.scale, L.units, L.sheet, L.date, L.rev, L.asShown, L.fit, L.footer('', 1, 1)].join(' ') : '';
+  if (pdfCjkCharsOf(labels).length > 0) texts.push(labels);
+  if (texts.length === 0) return { ok: true, fontUnavailable: false, texts: [] };
+  const font = await loadCjkPdfFont();
+  if (!font) {
+    return { ok: false, fontUnavailable: true, texts: texts.map((text) => ({ text, missing: Array.from(new Set(pdfCjkCharsOf(text))) })) };
+  }
+  const affected = texts
+    .map((text) => ({ text, missing: Array.from(new Set(pdfCjkCharsOf(text).filter((ch) => ch.length !== 1 || font.glyphFor(ch.charCodeAt(0)) === 0))) }))
+    .filter((t) => t.missing.length > 0);
+  return { ok: affected.length === 0, fontUnavailable: false, texts: affected };
 }

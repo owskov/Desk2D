@@ -325,7 +325,7 @@ export default {
         await clickRibbonTool(page, /^Add Field$/i);
         assert(await page.locator('[data-testid="attdef-block"] option', { hasText: 'SKRIVEBORD (1 field)' }).count() === 1, 'The block list must use singular field counts');
         await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'attdef-tag', null, { timeout: 3000 });
-        const heightField = page.getByRole('spinbutton', { name: 'Text height' });
+        const heightField = page.getByRole('textbox', { name: 'Text height' });
         assert(await heightField.getAttribute('placeholder') === 'Auto (picked block)', 'An unknown target must not advertise a guessed height');
         await page.getByTestId('attdef-block').selectOption('SKRIVEBORD');
         assert(await heightField.getAttribute('placeholder') === '120 (block text)', 'A chosen block must advertise its real inferred height');
@@ -386,7 +386,7 @@ export default {
         const grip = doc.blocks.SKRIVEBORD.dynamicParams?.[0];
         assert(grip?.kind === 'stretch' && grip.axis === 'x' && Math.abs(grip.position.x - 1600) < 1, `Width grip must sit on the right edge: ${JSON.stringify(grip)}`);
         await capture('dynblockeditor-width-grip');
-        const widthOffset = page.getByRole('spinbutton', { name: 'Width offset (mm)' });
+        const widthOffset = page.getByRole('textbox', { name: 'Width offset (mm)' });
         assert(await widthOffset.isVisible() && Number(await widthOffset.inputValue()) === 0,
           'Properties must present the initial zero as an offset in drawing units');
         await widthOffset.fill('400');
@@ -471,17 +471,17 @@ export default {
         await escAll();
         await clickRibbonTool(page, /^Name Blocks$/i);
         assert(await page.getByRole('heading', { name: 'Name Blocks (RENAMEANONBLOCKS)' }).isVisible(), 'The rename workflow must have its own title');
-        await page.locator('[data-testid="anon-name-0"]').fill('shelf');
+        await page.locator('[data-testid="anon-name-0"]').fill('Shelf');
         await capture('renameanonblocks-preview');
         await page.locator('[data-testid="anon-rename-btn"]').click();
         await waitNoModal();
         let doc = await getActiveDoc(page);
-        assert(doc.blocks.SHELF && !doc.blocks['*U7'], `*U7 must become SHELF (blocks: ${Object.keys(doc.blocks).join(',')})`);
-        assert(inserts(doc).some((e) => e.blockName === 'SHELF'), 'The copy must follow the new name');
+        assert(doc.blocks.Shelf && !doc.blocks.SHELF && !doc.blocks['*U7'], `*U7 must become Shelf, spelled as typed (blocks: ${Object.keys(doc.blocks).join(',')})`);
+        assert(inserts(doc).some((e) => e.blockName === 'Shelf'), 'The copy must follow the new name');
         await undo();
         doc = await getActiveDoc(page);
         assert(doc.blocks['*U7'], 'Undo must restore *U7');
-        return '*U7 → SHELF incl. its copy; undo restores';
+        return '*U7 → Shelf (as typed) incl. its copy; undo restores';
       });
 
       // 7. BEDIT / BSAVE / BCLOSE in the canvas.
@@ -508,8 +508,8 @@ export default {
         assert(field?.type === 'text' && field.text === 'PLADS', 'Clicking the label must select the field');
         const inspector = page.getByTestId('bedit-field-properties');
         assert(await inspector.getByText('PLADS', { exact: true }).isVisible(), 'The field name must appear in Properties');
-        assert(await inspector.locator('textarea, input[type="text"], select').count() === 0, 'Properties must not offer text or formatting edits that BSAVE cannot keep');
-        assert(await inspector.locator('input[type="number"]').count() === 4, 'Properties must expose position, height, and rotation');
+        assert(await inspector.locator('textarea, input[type="text"]:not([data-number-input]), select').count() === 0, 'Properties must not offer text or formatting edits that BSAVE cannot keep');
+        assert(await inspector.locator('input[data-number-input]').count() === 4, 'Properties must expose position, height, and rotation');
         await capture('bedit-field-properties');
         const undoBeforeFieldCommands = (await summary()).undoDepth;
         await submitCli(page, 'TXTEXP');
@@ -570,6 +570,10 @@ export default {
         await page.mouse.click(movedAnchor.x, movedAnchor.y);
         await page.keyboard.press('Control+x');
         await page.keyboard.press('Control+v');
+        // The cut field sits on the cursor (indsaet-med-punkt-01): one click puts it back.
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'PASTECLIP', null, { timeout: 4000 });
+        await page.mouse.move(movedAnchor.x - 15, movedAnchor.y - 10);
+        await page.mouse.click(movedAnchor.x, movedAnchor.y);
         await waitRaf(page);
         const pastedField = await geometry(field.id);
         assert(pastedField?.text === 'PLADS' && await inspector.isVisible(), 'Paste must restore a block field with its original identity');
@@ -577,6 +581,7 @@ export default {
         await page.keyboard.press('Control+v');
         await waitRaf(page);
         assert((await summary()).undoDepth === undoBeforeRepeat, 'Pasting the same field again must not create a duplicate');
+        assert((await summary()).activeCommand === null, 'A paste that cannot happen must say so at once, not put the field on the cursor');
         await clickWorld(800, 0);
         await waitRaf(page);
         const fieldAfterClick = await geometry(field.id);
@@ -677,11 +682,11 @@ export default {
           });
         };
         await openInvalidDrawing();
-        const errorNotice = page.getByTestId('drawing-open-notice');
+        const errorNotice = page.getByTestId('file-open-notice');
         await errorNotice.waitFor({ timeout: 3000 });
         assert((await errorNotice.getByRole('alert').innerText()).includes('invalid-project.f2d'),
           'The drawing error must identify the rejected file');
-        assert(await errorNotice.getByRole('button', { name: /Review error report/ }).isVisible(),
+        assert(await errorNotice.getByRole('button', { name: /Report this problem/ }).isVisible(),
           'The error report must remain available alongside the WBLOCK notice');
         const history = page.getByTestId('cli-history-expanded');
         const f2 = page.getByTestId('cli-history-toggle');
@@ -693,7 +698,7 @@ export default {
               `Expected the file notice and ${expanded ? 'expanded' : 'compact'} history in ${theme}`);
             const overlap = await notice.evaluate((banner) => {
               const a = banner.getBoundingClientRect();
-              const error = document.querySelector('[data-testid="drawing-open-notice"]').getBoundingClientRect();
+              const error = document.querySelector('[data-testid="file-open-notice"]').getBoundingClientRect();
               const intersects = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
               return intersects(a, error) || ['.cli-input-row', '.cli-history', '.cli-history-drawer'].some((selector) => {
                 const cli = document.querySelector(selector)?.getBoundingClientRect();
@@ -709,12 +714,17 @@ export default {
         }
         await notice.getByRole('button', { name: 'OK' }).click();
         assert(!await notice.isVisible() && await errorNotice.isVisible(), 'OK must dismiss only the WBLOCK notice');
-        await errorNotice.getByRole('button', { name: 'Dismiss', exact: true }).click();
+        await errorNotice.getByRole('button', { name: 'Close', exact: true }).click();
         assert(!await errorNotice.isVisible(), 'The user must be able to dismiss the error offer separately');
         await escAll(); // Clear the WBLOCK selection before checking idle Escape.
         await openInvalidDrawing();
         await errorNotice.waitFor({ timeout: 3000 });
+        // bank-f-047 N2: an idle Esc meant for the drawing (focus on the command line, not on the card) no longer
+        // closes the card unannounced; Close does.
+        await page.getByTestId('cli-input').focus();
         await page.keyboard.press('Escape');
+        assert(await errorNotice.isVisible(), 'Esc on the drawing must not close the file card');
+        await errorNotice.getByRole('button', { name: 'Close', exact: true }).click();
         await errorNotice.waitFor({ state: 'hidden', timeout: 3000 });
 
         // Verb-first: nothing selected → dialog → pick objects on canvas → Enter → click base point.
@@ -772,7 +782,7 @@ export default {
         const xrs = doc.entities.filter((e) => e.type === 'xref');
         assert(xrs.length === 1 && xrs[0].position.x === 0 && xrs[0].position.y === 0, `Xref must land at 0,0 (got ${JSON.stringify(xrs.map((x) => x.position))})`);
         await clickWorld(3000, -200);
-        const opacity = page.getByRole('spinbutton', { name: 'Opacity', exact: true });
+        const opacity = page.getByRole('textbox', { name: 'Opacity', exact: true });
         const savedOpacity = async () => (await getActiveDoc(page)).entities.find((e) => e.id === xrs[0].id)?.opacity;
         const initialOpacity = Number(await opacity.inputValue());
         assert(initialOpacity === 0.75 && await savedOpacity() === initialOpacity, 'The Xref must start at 75% opacity');

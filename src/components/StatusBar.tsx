@@ -278,7 +278,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         <button
           type="button"
           className={`st-btn ${s.gridVisible ? 'on' : ''}`}
-          onClick={() => onUpdateSettings({ gridVisible: !s.gridVisible })}
+          data-help-cmd="GRID" onClick={() => onUpdateSettings({ gridVisible: !s.gridVisible })}
           title={tr('Display Drawing Grid (F7)')}
         >
           {tUi('status.grid', uiLang)}
@@ -286,7 +286,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         <button
           type="button"
           className={`st-btn ${s.snapEnabled ? 'on' : ''}`}
-          onClick={() => onUpdateSettings({ snapEnabled: !s.snapEnabled })}
+          data-help-cmd="SNAP" onClick={() => onUpdateSettings({ snapEnabled: !s.snapEnabled })}
           title={tr('Snap to Grid (F9)')}
         >
           {tUi('status.snap', uiLang)}
@@ -294,7 +294,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         <button
           type="button"
           className={`st-btn ${s.ortho ? 'on' : ''}`}
-          onClick={() => onUpdateSettings({ ortho: !s.ortho, polar: s.ortho ? s.polar : false })}
+          data-help-cmd="ORTHO" onClick={() => onUpdateSettings({ ortho: !s.ortho, polar: s.ortho ? s.polar : false })}
           title={tr('Restrict Cursor Orthogonally (F8)')}
         >
           {tUi('status.ortho', uiLang)}
@@ -305,7 +305,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           <button
             type="button"
             className={`st-btn ${s.polar ? 'on' : ''}`}
-            onClick={() => onUpdateSettings({ polar: !s.polar, ortho: s.polar ? s.ortho : false })}
+            data-help-cmd="POLAR" onClick={() => onUpdateSettings({ polar: !s.polar, ortho: s.polar ? s.ortho : false })}
             title={tr('Polar Tracking (F10)')}
           >
             {tUi('status.polar', uiLang)} {s.polarAngleDeg}°
@@ -348,7 +348,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           <button
             type="button"
             className={`st-btn ${s.osnapEnabled ? 'on' : ''}`}
-            onClick={() => onUpdateSettings({ osnapEnabled: !s.osnapEnabled })}
+            data-help-cmd="OSNAP" onClick={() => onUpdateSettings({ osnapEnabled: !s.osnapEnabled })}
             title={tr('2D Object Snap (F3)')}
           >
             {tUi('status.osnap', uiLang)}
@@ -388,7 +388,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         <button
           type="button"
           className={`st-btn ${s.otrack ? 'on' : ''}`}
-          onClick={() => onUpdateSettings({ otrack: !s.otrack })}
+          data-help-cmd="OTRACK" onClick={() => onUpdateSettings({ otrack: !s.otrack })}
           title={tr('Object Snap Tracking Alignment Guides (F11)')}
         >
           {tUi('status.otrack', uiLang)}
@@ -396,7 +396,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         <button
           type="button"
           className={`st-btn ${s.dynInput ? 'on' : ''}`}
-          onClick={() => onUpdateSettings({ dynInput: !s.dynInput })}
+          data-help-cmd="DYNMODE" onClick={() => onUpdateSettings({ dynInput: !s.dynInput })}
           title={tr('Dynamic Input HUD near Crosshair (F12)')}
         >
           {tUi('status.dyn', uiLang)}
@@ -407,7 +407,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         <div className="st-pop-wrap">
           <button
             type="button"
-            data-testid="status-constr-toggle"
+            data-help-cmd="CONSTRAINTINFER" data-testid="status-constr-toggle"
             className={`st-btn ${s.inferConstraints ? 'on' : ''}`}
             onClick={() => {
               if (onRunCommand) {
@@ -518,7 +518,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         <button
           type="button"
           className={`st-btn ${s.showLineweights ? 'on' : ''}`}
-          onClick={() => onUpdateSettings({ showLineweights: !s.showLineweights })}
+          data-help-cmd="LWT" onClick={() => onUpdateSettings({ showLineweights: !s.showLineweights })}
           title={tr('Show/Hide Lineweights')}
         >
           {tUi('status.lwt', uiLang)}
@@ -533,7 +533,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             const next = s.isometricSnap ? order[(order.indexOf(cur) + 1) % 3] : 'top';
             onUpdateSettings({ isometricSnap: !(s.isometricSnap && cur === 'left'), isoplane: next });
           }}
-          title={tr('Isometric Grid & Isoplane (ISOPLANE)')}
+          data-help-cmd="ISOPLANE" title={tr('Isometric Grid & Isoplane (ISOPLANE)')}
         >
           {s.isometricSnap ? `ISO:${(s.isoplane ?? 'top')[0].toUpperCase()}` : 'ISO'}
         </button>
@@ -546,14 +546,14 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             const cur = s.annotativeScale ?? 1;
             onUpdateSettings({ annotativeScale: scales[(scales.indexOf(cur) + 1) % scales.length] });
           }}
-          title={tr('Annotative Scale (CANNOSCALE)')}
+          data-help-cmd="CANNOSCALE" title={tr('Annotative Scale (CANNOSCALE)')}
         >
           1:{s.annotativeScale ?? 1}
         </button>
         <button
           type="button"
           className={`st-btn ${ucsCustom ? 'on' : ''}`}
-          onClick={onResetUcs}
+          data-help-cmd="UCS" onClick={onResetUcs}
           title={
             ucsCustom
               ? tr('Custom UCS active — click to reset to World (WCS)')
@@ -562,7 +562,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         >
           {ucsCustom ? `UCS ${(doc.ucs.rotation * RAD2DEG).toFixed(0)}°` : 'WCS'}
         </button>
-        <button type="button" className="st-btn" onClick={onOpenUnits} title={tr('Drawing Units & DimStyle (UN)')}>
+        <button type="button" className="st-btn" data-help-cmd="UNITS" onClick={onOpenUnits} title={tr('Drawing Units & DimStyle (UN)')}>
           {s.units.toUpperCase()}
         </button>
         {(onSelectLanguage || onToggleLanguage) && (

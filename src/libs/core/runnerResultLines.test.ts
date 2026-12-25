@@ -94,7 +94,7 @@ describe('command runner result lines in the UI language (#297)', () => {
     'STRETCH: 1 object(s) selected.', 'STRETCH: Stretched 4 object(s) by (5, 0).', 'BREAK: Resulting pieces: 2.',
     'DIST: Distance = 14.14 mm | Angle = 45° | dX = 10 | dY = 10', 'AREA (Object): Area = 314.16 mm² | Perimeter = 62.83 mm',
     'LENGTHEN (DE=5): Updated arc.', 'LENGTHEN (TOTAL=100): Updated line (removed 1 invalidated constraint(s)).',
-    'CENTERMARK: Added center cross lines.', 'DIMARC: Click an Arc entity.',
+    'CENTERMARK: Added center cross lines.', 'DIMARC: Click an Arc entity.', 'DIMARC: That polyline segment is straight. Click an arc or a curved segment.',
     'AUDIT: Deleted 1 broken object. Ctrl+Z restores it.', 'AUDIT: Deleted 3 broken objects. Ctrl+Z restores them.',
     'AUDIT: Selected 2 broken object(s) — nothing deleted. Press Delete to remove them, or AUDIT again.',
     '-LAYER: Created layer(s) Walls, Doors.', '-LAYER: Set color 3 on Walls.', '-LAYER: Set plot=OFF on Walls.',

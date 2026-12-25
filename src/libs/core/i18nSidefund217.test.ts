@@ -45,7 +45,7 @@ describe('B1 Help steps', () => {
 
   it('the Modify guide shows translated steps, including the TRIM boundary step, in every language', () => {
     const english = localizedArticle('editing-modifying', 'en').steps;
-    expect(english).toHaveLength(8);
+    expect(english).toHaveLength(13);
     for (const lang of OTHER_LANGS) {
       const steps = localizedArticle('editing-modifying', lang).steps;
       expect(steps, lang).toHaveLength(english.length);
@@ -76,7 +76,8 @@ describe('B2 LINE and ZOOM prompts', () => {
     'LINE Specify first point:',
     'LINE Specify next point or [Undo]:',
     'LINE Specify next point or [Close/Undo]:',
-    'ZOOM Specify first corner of window or [Extents/All/Window]:',
+    'ZOOM Specify first corner of window or [Extents/All/Window/Object/Previous]:',
+    'ZOOM Select objects to zoom to, then press Enter:',
     'ZOOM WINDOW Specify first corner:',
     'ZOOM Specify opposite corner:',
     'ZOOM Specify opposite corner (drag the window larger):',
@@ -96,7 +97,8 @@ describe('B2 LINE and ZOOM prompts', () => {
 
   it('keeps the existing Danish prompt wording', () => {
     expect(commandPrompt({ prompt: 'LINE Specify next point or [Close/Undo]:' }, 'da')).toBe('LINE Angiv næste punkt eller [Close/Undo]:');
-    expect(commandPrompt({ prompt: 'ZOOM WINDOW Specify first corner:' }, 'da')).toBe('ZOOM WINDOW Angiv første hjørne:');
+    // #327 punkt 16: the English mode word WINDOW is now translated, like FILLET's "(R=10)".
+    expect(commandPrompt({ prompt: 'ZOOM WINDOW Specify first corner:' }, 'da')).toBe('ZOOM (Vindue) Angiv første hjørne:');
   });
 
   it('translates "Invalid input" and the ZOOM/LINE history lines without touching the user input', () => {

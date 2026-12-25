@@ -12,20 +12,37 @@ import {
   NamedView,
   TextStyle,
   addCustomSpellWord,
+  applySpellWordReplacement,
   applyTextStyleToDoc,
+  buildEditedDimStyle,
+  buildEditedTextStyle,
   createPathArray,
   createPolarArray,
   createRectangularArray,
+  findDimStyleByName,
+  ucsRotation,
   entityBBox,
+  type FindMatchItem,
+  FIND_DEFAULTS,
+  findReplaceHistoryLines,
   friendlyEntityTypeName,
+  replaceAllTextMatches,
+  replaceSingleTextMatch,
+  searchText,
   loadCustomSpellDictionary,
+  loadEnglishSpellDictionary,
+  getLoadedEnglishSpellDictionary,
+  type EnglishSpellDictionary,
+  type SpellDictionaryLoadState,
   purgeDocument,
   removeCustomSpellWord,
   setCurrentDimStyle,
   spellCheckDocument,
+  spellCheckDocumentReport,
   updateAssociativeArray,
   upsertDimStyle,
 } from '@core/index';
+import { lockedRefusalLine, lockedSkippedLine, splitLocked } from '@core/lockedLayers';
 import type { UxCanvasOverlay, UxInspectMarker } from '@renderer/index';
 import { boundsToPaddedWindow, fitWindowInCurrentCanvas } from '../libs/ui/fitAroundPanels';
 import { NumberInput } from './NumberInput';
@@ -33,234 +50,31 @@ import { ToolDock, type ToolPanelId } from './ToolDock';
 import { CountDialog, PreflightDialog, TraceDialog } from './CompareDataDialogs';
 import type { CommandOutcomeBanner } from './CommandOutcomeBar';
 import { SectionStylesPanel } from './SectionStylesPanel';
+import { DimLayerChoice } from './DimLayerChoice';
 import { createVerbFirstPickState, placementBlockedReason } from '../engine/annotatePlacement';
 import type { ActiveCommandState } from '../engine/commandRunner';
 import { useUiI18n } from './UiLanguageContext';
+import { entityTypeLabel } from './entityTypeLabel';
 import { trFmt } from '@core/i18n';
 import { purgeRemovedText } from '@core/commandDisplay';
+import { ARRAY_DEFAULTS, defaultArraySpacing } from '@core/arrayCreate';
 import { evaluateQuickCalc, MM_PER_UNIT } from '@core/quickCalcExpr';
 
-export interface FindMatchItem {
-  key: string;
-  entityId: string;
-  layer: string;
-  entityType: string;
-  field: 'text' | 'dimOverride' | 'tableTitle' | 'tableCell' | 'attribute';
-  rowIdx?: number;
-  colIdx?: number;
-  attrTag?: string;
-  occurrenceIdx: number;
-  matchStart: number;
-  matchLength: number;
-  fullText: string;
-  snippet: string;
-  bbox: { minX: number; minY: number; maxX: number; maxY: number } | null;
-}
-
-function makeSnippet(text: string, start: number, len: number): string {
-  const flat = text.replace(/\s+/g, ' ');
-  if (flat.length <= 46) return flat;
-  const from = Math.max(0, start - 14);
-  const to = Math.min(flat.length, start + len + 20);
-  return `${from > 0 ? '…' : ''}${flat.slice(from, to)}${to < flat.length ? '…' : ''}`;
-}
+// Find & Replace runs on the core engine, so the panel, findAndReplaceText and the tests count and change the same
+// text (find-erstat-alt-01). Re-exported for the tests that import them from here.
+export { findTextMatches, replaceAllTextMatches, replaceSingleTextMatch, type FindMatchItem } from '@core/index';
 
 /**
- * Pure, testable text match collector used by FindReplacePanel.
- * Returns one addressable entry per occurrence across TEXT, MTEXT, LEADER, DIMENSION overrides, TABLE cells, and INSERT attributes.
+ * What was typed in Find & Replace, kept for the session. The panel closes when Layers takes its dock on a narrow
+ * screen (the locked-layer note sends you there), and reopening Find must not lose the search.
  */
-export function findTextMatches(
-  doc: CadDocument,
-  query: string,
-  matchCase: boolean,
-  scopeIds?: ReadonlySet<string>,
-): FindMatchItem[] {
-  if (!query) return [];
-  const esc = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(esc, matchCase ? 'g' : 'gi');
-  const matches: FindMatchItem[] = [];
-
-  const scanString = (
-    ent: CadEntity,
-    field: FindMatchItem['field'],
-    str: string,
-    extra: { rowIdx?: number; colIdx?: number; attrTag?: string } = {},
-  ) => {
-    if (!str) return;
-    re.lastIndex = 0;
-    let occ = 0;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(str)) !== null) {
-      if (m[0].length === 0) {
-        re.lastIndex++;
-        continue;
-      }
-      const bbox = entityBBox(ent, doc);
-      matches.push({
-        key: `${ent.id}:${field}:${extra.rowIdx ?? ''}:${extra.colIdx ?? ''}:${extra.attrTag ?? ''}:${occ}`,
-        entityId: ent.id,
-        layer: ent.layer,
-        entityType: ent.type.toUpperCase(),
-        field,
-        rowIdx: extra.rowIdx,
-        colIdx: extra.colIdx,
-        attrTag: extra.attrTag,
-        occurrenceIdx: occ,
-        matchStart: m.index,
-        matchLength: m[0].length,
-        fullText: str,
-        snippet: makeSnippet(str, m.index, m[0].length),
-        bbox,
-      });
-      occ++;
-      if (matches.length >= 2000) return;
-    }
-  };
-
-  for (const e of doc.entities) {
-    if (scopeIds && scopeIds.size > 0 && !scopeIds.has(e.id)) continue;
-    if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader') {
-      scanString(e, 'text', e.text);
-    } else if (e.type === 'dimension' && e.textOverride) {
-      scanString(e, 'dimOverride', e.textOverride);
-    } else if (e.type === 'table') {
-      if (e.title) scanString(e, 'tableTitle', e.title);
-      for (let r = 0; r < e.cells.length; r++) {
-        for (let c = 0; c < e.cells[r].length; c++) {
-          scanString(e, 'tableCell', e.cells[r][c], { rowIdx: r, colIdx: c });
-        }
-      }
-    } else if (e.type === 'insert' && e.attributes) {
-      for (const [tag, val] of Object.entries(e.attributes)) {
-        if (typeof val === 'string') {
-          scanString(e, 'attribute', val, { attrTag: tag });
-        }
-      }
-    }
-    if (matches.length >= 2000) break;
-  }
-  return matches;
-}
-
-/**
- * Pure single-occurrence replacement preserving all other occurrences and entities.
- */
-export function replaceSingleTextMatch(
-  doc: CadDocument,
-  item: FindMatchItem,
-  replacement: string,
-): { doc: CadDocument; changed: boolean } {
-  let changed = false;
-  const splice = (src: string): string => {
-    if (item.matchStart < 0 || item.matchStart + item.matchLength > src.length) return src;
-    changed = true;
-    return src.slice(0, item.matchStart) + replacement + src.slice(item.matchStart + item.matchLength);
-  };
-
-  const entities = doc.entities.map((e) => {
-    if (e.id !== item.entityId) return e;
-    if (item.field === 'text' && (e.type === 'text' || e.type === 'mtext' || e.type === 'leader')) {
-      return { ...e, text: splice(e.text) };
-    }
-    if (item.field === 'dimOverride' && e.type === 'dimension' && e.textOverride) {
-      return { ...e, textOverride: splice(e.textOverride) };
-    }
-    if (item.field === 'tableTitle' && e.type === 'table' && e.title) {
-      return { ...e, title: splice(e.title) };
-    }
-    if (
-      item.field === 'tableCell' &&
-      e.type === 'table' &&
-      item.rowIdx !== undefined &&
-      item.colIdx !== undefined &&
-      e.cells[item.rowIdx]?.[item.colIdx] !== undefined
-    ) {
-      const cells = e.cells.map((row, ri) =>
-        ri === item.rowIdx ? row.map((cell, ci) => (ci === item.colIdx ? splice(cell) : cell)) : row,
-      );
-      return { ...e, cells };
-    }
-    if (item.field === 'attribute' && e.type === 'insert' && item.attrTag && e.attributes?.[item.attrTag] !== undefined) {
-      return {
-        ...e,
-        attributes: {
-          ...e.attributes,
-          [item.attrTag]: splice(e.attributes[item.attrTag]),
-        },
-      };
-    }
-    return e;
-  });
-
-  return { doc: changed ? { ...doc, entities } : doc, changed };
-}
-
-/**
- * Pure replace-all helper sharing the exact same entity/field coverage as `findTextMatches`.
- */
-export function replaceAllTextMatches(
-  doc: CadDocument,
-  query: string,
-  replacement: string,
-  matchCase: boolean,
-  scopeIds?: ReadonlySet<string>,
-): { doc: CadDocument; count: number; changedIds: string[] } {
-  if (!query) return { doc, count: 0, changedIds: [] };
-  const esc = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(esc, matchCase ? 'g' : 'gi');
-  let count = 0;
-  const changedIdSet = new Set<string>();
-
-  const replaceIn = (str: string, id: string): string => {
-    const found = str.match(re)?.length ?? 0;
-    if (found === 0) return str;
-    count += found;
-    changedIdSet.add(id);
-    return str.replace(re, () => replacement);
-  };
-
-  const entities = doc.entities.map((e) => {
-    if (scopeIds && scopeIds.size > 0 && !scopeIds.has(e.id)) return e;
-    if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader') {
-      const next = replaceIn(e.text, e.id);
-      return next === e.text ? e : { ...e, text: next };
-    }
-    if (e.type === 'dimension' && e.textOverride) {
-      const next = replaceIn(e.textOverride, e.id);
-      return next === e.textOverride ? e : { ...e, textOverride: next };
-    }
-    if (e.type === 'table') {
-      const nextTitle = e.title ? replaceIn(e.title, e.id) : e.title;
-      let cellChanged = false;
-      const nextCells = e.cells.map((row) =>
-        row.map((c) => {
-          const nc = replaceIn(c, e.id);
-          if (nc !== c) cellChanged = true;
-          return nc;
-        }),
-      );
-      if (nextTitle === e.title && !cellChanged) return e;
-      return { ...e, title: nextTitle, cells: nextCells };
-    }
-    if (e.type === 'insert' && e.attributes) {
-      let attrChanged = false;
-      const nextAttrs: Record<string, string> = { ...e.attributes };
-      for (const [tag, val] of Object.entries(e.attributes)) {
-        if (typeof val === 'string') {
-          const nv = replaceIn(val, e.id);
-          if (nv !== val) {
-            nextAttrs[tag] = nv;
-            attrChanged = true;
-          }
-        }
-      }
-      return attrChanged ? { ...e, attributes: nextAttrs } : e;
-    }
-    return e;
-  });
-
-  return { doc: count > 0 ? { ...doc, entities } : doc, count, changedIds: [...changedIdSet] };
-}
+const lastFindInput: {
+  query: string;
+  replacement: string;
+  matchCase: boolean;
+  wholeWord: boolean;
+  includeHidden: boolean;
+} = { query: '', replacement: '', matchCase: false, ...FIND_DEFAULTS };
 
 interface FindReplacePanelProps {
   doc: CadDocument;
@@ -268,12 +82,26 @@ interface FindReplacePanelProps {
   uiLang: AppLanguage;
   onClose: () => void;
   onSelectIds: (ids: Set<string>) => void;
-  onZoomWindow: (p1: Point2D, p2: Point2D) => void;
-  onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean, undoLabel?: string) => void;
+  /** `sheetMm`: the window is in sheet millimetres on a layout (paper entities), not model units. */
+  onZoomWindow: (p1: Point2D, p2: Point2D, options?: { sheetMm?: boolean }) => void;
+  onCommitDoc: (
+    patch: (d: CadDocument) => CadDocument,
+    pushUndo?: boolean,
+    opts?: { onOutcome?: (applied: boolean) => void; undoLabel?: string },
+  ) => void;
   onLog: (lines: string[]) => void;
   onUxOverlayChange: (overlay: UxCanvasOverlay | null) => void;
   onPublishOutcome: (outcome: Omit<CommandOutcomeBanner, 'id'>) => void;
+  /** Shows a match on another layout or in Model space. */
+  onSwitchSpace?: (space: string) => void;
+  /** Opens the Layers panel, to unlock a layer. */
+  onOpenLayers?: () => void;
+  /** In the Block Editor only the block is searched. */
+  blockEditor?: boolean;
 }
+
+const sameSlot = (a: FindMatchItem, b: FindMatchItem) =>
+  a.entityId === b.entityId && a.space === b.space && a.field === b.field && a.rowIdx === b.rowIdx && a.colIdx === b.colIdx && a.attrTag === b.attrTag;
 
 export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
   doc,
@@ -286,94 +114,203 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
   onLog,
   onUxOverlayChange,
   onPublishOutcome,
+  onSwitchSpace,
+  onOpenLayers,
+  blockEditor = false,
 }) => {
   const { tr } = useUiI18n();
-  const [query, setQuery] = useState('');
-  const [replacement, setReplacement] = useState('');
-  const [matchCase, setMatchCase] = useState(false);
+  const [query, setQuery] = useState(() => lastFindInput.query);
+  const [replacement, setReplacement] = useState(() => lastFindInput.replacement);
+  const [matchCase, setMatchCase] = useState(() => lastFindInput.matchCase);
+  // On from the start: a match too few is named in the panel, a match too many changes the drawing unseen (K5).
+  const [wholeWord, setWholeWord] = useState(() => lastFindInput.wholeWord);
+  const [includeHidden, setIncludeHidden] = useState(() => lastFindInput.includeHidden);
   const [useSelection, setUseSelection] = useState(false);
+  /** Said after Replace stepped past a match it does not change. Cleared by the next input. */
+  const [stepNote, setStepNote] = useState<string | null>(null);
+  useEffect(() => {
+    lastFindInput.query = query;
+    lastFindInput.replacement = replacement;
+    lastFindInput.matchCase = matchCase;
+    lastFindInput.wholeWord = wholeWord;
+    lastFindInput.includeHidden = includeHidden;
+    setStepNote(null);
+  }, [query, replacement, matchCase, wholeWord, includeHidden]);
   const [activeIdx, setActiveIdx] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
 
   const scopeIds = useSelection && selectedIds.size > 0 ? selectedIds : undefined;
-  const matches = useMemo(
-    () => findTextMatches(doc, query, matchCase, scopeIds),
-    [doc, query, matchCase, scopeIds],
+  const findOpts = useMemo(
+    () => ({ modelOnly: blockEditor, wholeWord, includeHidden, replacement }),
+    [blockEditor, wholeWord, includeHidden, replacement],
   );
+  const search = useMemo(
+    () => searchText(doc, query, matchCase, scopeIds, findOpts),
+    [doc, query, matchCase, scopeIds, findOpts],
+  );
+  const matches = search.items;
+  // Replace All changes every match that is not locked, not a left-out hidden one and not already the replacement,
+  // also those past the list. The engine counts it, so the button and the message say the same number.
+  const replaceable = search.replaceable;
+  const canChange = (m: FindMatchItem) => !m.locked && !(m.hidden && !includeHidden) && m.matchText !== replacement;
   const safeIdx = matches.length > 0 ? Math.min(activeIdx, matches.length - 1) : 0;
   const activeMatch = matches[safeIdx] ?? null;
+  const activeSpace = doc.activeSpace ?? 'model';
 
   useEffect(() => {
-    if (matches.length === 0) {
+    // Only the matches drawn in the space on screen get a box; the others are in the list with their layout name.
+    const here = matches.filter((m) => m.space === activeSpace);
+    if (here.length === 0) {
       onUxOverlayChange(null);
       return;
     }
-    const highlightIds = new Set(matches.map((m) => m.entityId));
-    const markers: UxInspectMarker[] = matches.slice(0, 120).map((m, idx) => ({
+    const markers: UxInspectMarker[] = here.slice(0, 120).map((m) => ({
       id: m.entityId,
       box: m.bbox ?? undefined,
       kind: 'match',
-      label: idx === safeIdx ? `${idx + 1}/${matches.length}` : undefined,
+      label: m === activeMatch ? `${safeIdx + 1}/${search.total}` : undefined,
     }));
     onUxOverlayChange({
-      highlightIds,
-      activeHighlightId: activeMatch?.entityId ?? null,
+      highlightIds: new Set(here.map((m) => m.entityId)),
+      activeHighlightId: activeMatch && activeMatch.space === activeSpace ? activeMatch.entityId : null,
       markers,
-      activeIndex: safeIdx,
+      activeIndex: Math.max(0, here.indexOf(activeMatch as FindMatchItem)),
     });
-  }, [matches, safeIdx, activeMatch?.entityId, onUxOverlayChange]);
+  }, [matches, safeIdx, activeMatch, activeSpace, search.total, onUxOverlayChange]);
 
   useEffect(() => () => onUxOverlayChange(null), [onUxOverlayChange]);
 
-  const focusMatch = (idx: number, zoom = true) => {
-    if (matches.length === 0) return;
-    const wrapped = ((idx % matches.length) + matches.length) % matches.length;
+  /** Shows match `idx` of `list` (the current matches unless a Replace just made new ones). */
+  const focusMatch = (idx: number, zoom = true, list: readonly FindMatchItem[] = matches) => {
+    if (list.length === 0) return;
+    const wrapped = ((idx % list.length) + list.length) % list.length;
     setActiveIdx(wrapped);
-    const m = matches[wrapped];
+    const m = list[wrapped];
     if (!m) return;
+    if (m.space !== activeSpace) onSwitchSpace?.(m.space);
     onSelectIds(new Set([m.entityId]));
     if (zoom && m.bbox) {
-      const win = fitWindowInCurrentCanvas(boundsToPaddedWindow(m.bbox, 24));
-      onZoomWindow(win[0], win[1]);
+      if (m.space === 'model') {
+        const win = fitWindowInCurrentCanvas(boundsToPaddedWindow(m.bbox, 24));
+        onZoomWindow(win[0], win[1]);
+      } else {
+        // Paper text is a few millimetres high: frame some of the sheet around it, in sheet millimetres.
+        const win = fitWindowInCurrentCanvas(boundsToPaddedWindow(m.bbox, 80));
+        onZoomWindow(win[0], win[1], { sheetMm: true });
+      }
     }
+  };
+
+  /** The first match from `from` on (wrapping) that Replace changes, or -1. `skip` leaves out what was just written. */
+  const nextChangeable = (list: readonly FindMatchItem[], from: number, skip?: (m: FindMatchItem) => boolean) => {
+    for (let k = 0; k < list.length; k++) {
+      const i = (from + k) % list.length;
+      if (canChange(list[i]) && !skip?.(list[i])) return i;
+    }
+    return -1;
+  };
+
+  /** One message for Replace and Replace All: the history lines and the banner say what was changed and skipped. */
+  const report = (
+    count: number,
+    skippedLocked: number,
+    lockedLayers: readonly string[],
+    changedIds: string[],
+    bounds?: FindMatchItem['bbox'],
+    skippedHidden = 0,
+    hiddenLayers: readonly string[] = [],
+  ) => {
+    onLog(findReplaceHistoryLines(query, replacement, count, skippedLocked, lockedLayers, skippedHidden, hiddenLayers));
+    const replaced = count === 1
+      ? trFmt("Replaced 1 occurrence of \"{v1}\" with \"{v2}\"", { v1: query, v2: replacement }, uiLang)
+      : trFmt("Replaced {v0} occurrences of \"{v1}\" with \"{v2}\"", { v0: count, v1: query, v2: replacement }, uiLang);
+    const skipped = [
+      skippedLocked > 0
+        ? trFmt("{v0} on locked layers not changed ({v1}). Unlock the layer in the Layers panel and replace again.", { v0: skippedLocked, v1: lockedLayers.join(', ') }, uiLang)
+        : '',
+      skippedHidden > 0
+        ? trFmt("{v0} not visible (layer off or frozen, or hidden) not changed ({v1}).", { v0: skippedHidden, v1: hiddenLayers.join(', ') }, uiLang)
+        : '',
+    ].filter(Boolean).join(' ');
+    onPublishOutcome({
+      cmd: 'FIND',
+      summary: count > 0 ? (skipped ? `${replaced}. ${skipped}` : replaced) : skipped,
+      tone: count > 0 && skippedLocked === 0 ? 'success' : 'warn',
+      changedIds,
+      ...(bounds ? { bounds } : {}),
+    });
   };
 
   const handleReplaceOne = () => {
     if (!activeMatch) return;
+    if (!canChange(activeMatch)) {
+      // Replace steps past what it does not change (locked, left out, already the text) by itself, and changes
+      // nothing the user has not seen: the next one is shown first.
+      const next = nextChangeable(matches, safeIdx + 1);
+      if (next < 0) return;
+      setStepNote(tr("Replace went on to the next match that can change. Press Replace again to change it."));
+      focusMatch(next);
+      return;
+    }
     const target = activeMatch;
-    onCommitDoc(
-      (d) => replaceSingleTextMatch(d, target, replacement).doc,
-      true,
-      `Find & Replace ("${query}" → "${replacement}")`,
-    );
-    onLog([`FIND: Replaced 1 occurrence of "${query}" with "${replacement}".`]);
-    onPublishOutcome({
-      cmd: 'FIND',
-      summary: trFmt("Replaced 1 occurrence of \"{v0}\"", { v0: query }, uiLang),
-      tone: 'success',
-      changedIds: [target.entityId],
-      bounds: target.bbox,
+    const targetIdx = safeIdx;
+    const result = replaceSingleTextMatch(doc, target, replacement, { includeHidden });
+    if (!result.changed) return;
+    onCommitDoc((d) => (d === doc ? result.doc : d), true, {
+      undoLabel: `Find & Replace ("${query}" → "${replacement}")`,
+      onOutcome: (applied) => {
+        if (!applied) return;
+        setStepNote(null);
+        // The banner's Zoom works in Model units: give it the box only for a Model match.
+        report(1, 0, [], [target.entityId], target.space === 'model' ? target.bbox : undefined);
+        // Go on to the next match that can change, past the text just written (it may contain the query again).
+        const after = searchText(result.doc, query, matchCase, scopeIds, findOpts).items;
+        const written = target.matchStart + replacement.length;
+        const next = nextChangeable(after, Math.min(targetIdx, Math.max(0, after.length - 1)), (m) => sameSlot(m, target) && m.matchStart < written && m.matchStart >= target.matchStart);
+        if (next >= 0) focusMatch(next, true, after);
+      },
     });
   };
 
   const handleReplaceAll = () => {
-    if (!query || matches.length === 0) return;
-    const snap = replaceAllTextMatches(doc, query, replacement, matchCase, scopeIds);
-    if (snap.count === 0) return;
-    onCommitDoc(
-      (d) => replaceAllTextMatches(d, query, replacement, matchCase, scopeIds).doc,
-      true,
-      `Replace All (${snap.count} × "${query}")`,
-    );
-    onLog([`FIND: Replaced ${snap.count} occurrence(s) of "${query}" with "${replacement}".`]);
-    onPublishOutcome({
-      cmd: 'FIND',
-      summary:
-        trFmt("Replaced {v0} occurrence(s) of \"{v1}\" with \"{v2}\"", { v0: snap.count, v1: query, v2: replacement }, uiLang),
-      tone: 'success',
-      changedIds: snap.changedIds,
+    if (!query || search.total === 0) return;
+    const result = replaceAllTextMatches(doc, query, replacement, matchCase, scopeIds, findOpts);
+    if (result.count === 0) {
+      report(0, result.skippedLocked, result.lockedLayers, [], undefined, result.skippedHidden, result.hiddenLayers);
+      return;
+    }
+    // One document for every space: one Ctrl+Z takes the whole Replace All back.
+    onCommitDoc((d) => (d === doc ? result.doc : d), true, {
+      undoLabel: `Replace All (${result.count} × "${query}")`,
+      onOutcome: (applied) => {
+        if (applied) report(result.count, result.skippedLocked, result.lockedLayers, result.changedIds, undefined, result.skippedHidden, result.hiddenLayers);
+      },
     });
   };
+
+  const quoted = (words: readonly string[]) => words.map((w) => `"${w}"`).join(', ');
+  const hiddenLeftOut = includeHidden ? 0 : search.hidden;
+  const alreadySame = Math.max(0, search.total - search.locked - hiddenLeftOut - replaceable);
+  /** Why Replace All changes nothing, said in the panel (not only in a tooltip). */
+  const nothingReason = !query || search.total === 0 || replaceable > 0
+    ? null
+    : search.locked === 0 && hiddenLeftOut === 0
+      ? trFmt("Already \"{v0}\": nothing to change.", { v0: replacement }, uiLang)
+      : trFmt("Nothing to change: {v0}.", {
+        v0: [
+          search.locked > 0 ? trFmt("{v0} on locked layers", { v0: search.locked }, uiLang) : '',
+          hiddenLeftOut > 0 ? trFmt("{v0} not visible and left out", { v0: hiddenLeftOut }, uiLang) : '',
+          alreadySame > 0 ? trFmt("{v0} already read \"{v1}\"", { v0: alreadySame, v1: replacement }, uiLang) : '',
+        ].filter(Boolean).join('; '),
+      }, uiLang);
+  /** Why the match on screen is not changed by Replace. */
+  const activeReason = !activeMatch || canChange(activeMatch)
+    ? null
+    : activeMatch.locked
+      ? tr("This match is on a locked layer and is not changed. Replace goes on to the next match that can change.")
+      : activeMatch.hidden && !includeHidden
+        ? tr("This match is not visible in the drawing and is left out. Replace goes on to the next match that can change.")
+        : trFmt("Already \"{v0}\": nothing to change.", { v0: replacement }, uiLang);
 
   return (
     <ToolDock
@@ -387,8 +324,9 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
           <button
             type="button"
             className="mini-btn"
-            disabled={!activeMatch}
+            disabled={!activeMatch || replaceable === 0}
             data-testid="find-replace-one"
+            title={activeReason ?? undefined}
             onClick={handleReplaceOne}
           >
             {tr("Replace")}
@@ -396,11 +334,12 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
           <button
             type="button"
             className="btn-primary"
-            disabled={!query || matches.length === 0}
+            disabled={!query || replaceable === 0}
             data-testid="find-replace-all"
+            title={nothingReason ?? undefined}
             onClick={handleReplaceAll}
           >
-            {trFmt("Replace All ({v0})", { v0: matches.length }, uiLang)}
+            {trFmt("Replace All ({v0})", { v0: replaceable }, uiLang)}
           </button>
         </div>
       }
@@ -440,6 +379,18 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
             <input type="checkbox" checked={matchCase} onChange={(e) => setMatchCase(e.target.checked)} />
             {tr("Match Case")}
           </label>
+          <label className="check-inline">
+            <input
+              type="checkbox"
+              data-testid="find-whole-word"
+              checked={wholeWord}
+              onChange={(e) => {
+                setWholeWord(e.target.checked);
+                setActiveIdx(0);
+              }}
+            />
+            {tr("Whole words only")}
+          </label>
           <label className="check-inline" title={selectedIds.size === 0 ? 'Select objects on canvas first' : undefined}>
             <input
               type="checkbox"
@@ -450,14 +401,70 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
             {trFmt("Selection ({v0})", { v0: selectedIds.size }, uiLang)}
           </label>
         </div>
-
+        {/* What is searched: before a search and when nothing is found. With matches the list names each sheet. */}
+        {(!query || search.total === 0) && (
+          <p className="prop-hint" data-testid="find-scope-hint">
+            {blockEditor
+              ? tr("Searches the block you are editing: text, MText, leaders, tables, dimension text and attributes of blocks in it.")
+              : tr("Searches Model and every layout: text, MText, leaders, tables, dimension text and block attributes. Not included: text inside block definitions, field expressions and the engineering title block that Print adds.")}
+          </p>
+        )}
+        {query && search.partial > 0 && (
+          <p className="prop-hint" role="status" data-testid="find-partial-note">
+            {wholeWord
+              ? trFmt("Part of a longer word, not included: {v0} (e.g. {v1}). Turn off Whole words only to include them.", { v0: search.partial, v1: quoted(search.partialWords) }, uiLang)
+              : trFmt("Part of a longer word: {v0} of these (e.g. {v1}). Replace All changes them too.", { v0: search.partial, v1: quoted(search.partialWords) }, uiLang)}
+          </p>
+        )}
+        {search.hidden > 0 && (
+          <div className="prop-hint" role="status" data-testid="find-hidden-note">
+            {trFmt("Not visible in the drawing (layer off or frozen, or hidden): {v0} ({v1}).", { v0: search.hidden, v1: search.hiddenLayers.join(', ') }, uiLang)}
+            <label className="check-inline">
+              <input
+                type="checkbox"
+                data-testid="find-include-hidden"
+                checked={includeHidden}
+                onChange={(e) => setIncludeHidden(e.target.checked)}
+              />
+              {tr("Replace these too")}
+            </label>
+          </div>
+        )}
+        {search.locked > 0 && (
+          <p className="prop-hint" role="status" data-testid="find-locked-note">
+            {trFmt("{v0} on locked layers will not be changed ({v1}). Unlock the layer in the Layers panel to replace them.", { v0: search.locked, v1: search.lockedLayers.join(', ') }, uiLang)}
+            {onOpenLayers && (
+              <>
+                {' '}
+                <button type="button" className="mini-btn" data-testid="find-open-layers" onClick={onOpenLayers}>
+                  {tr("Layers")}
+                </button>
+              </>
+            )}
+          </p>
+        )}
+        {nothingReason && (
+          <p className="prop-hint" role="status" data-testid="find-nothing-reason">
+            {nothingReason}
+          </p>
+        )}
+        {!nothingReason && activeReason && (
+          <p className="prop-hint" data-testid="find-active-reason">
+            {activeReason}
+          </p>
+        )}
+        {stepNote && !activeReason && (
+          <p className="prop-hint" role="status" data-testid="find-step-note">
+            {stepNote}
+          </p>
+        )}
         <div className="tool-dock-nav-bar" data-testid="find-match-nav">
           <span className="tool-dock-nav-count" data-testid="find-match-count">
             {matches.length === 0
               ? query
                 ? tr("0 matches")
                 : tr("Type to search")
-              : `${safeIdx + 1} / ${matches.length}`}
+              : `${safeIdx + 1} / ${search.total}`}
           </span>
           <div className="tool-dock-nav-btns">
             <button
@@ -500,10 +507,22 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
                 type="button"
                 className={`tool-dock-match-row${i === safeIdx ? ' active' : ''}`}
                 data-testid={`find-match-row-${i}`}
+                data-locked={m.locked ? 'true' : undefined}
+                data-hidden={m.hidden ? 'true' : undefined}
+                data-partial={m.partOf !== undefined ? 'true' : undefined}
+                title={m.locked ? tr("This match is on a locked layer. Unlock the layer to replace it.") : undefined}
                 onClick={() => focusMatch(i, true)}
               >
-                <span className="tool-dock-match-layer">{m.layer}</span>
-                <span className="tool-dock-match-snippet">{m.snippet}</span>
+                <span className="tool-dock-match-layer">
+                  {m.space !== 'model' ? `${m.spaceName} · ` : ''}
+                  {m.layer}
+                  {m.locked ? ' 🔒' : ''}
+                  {m.hidden ? ` · ${tr("not visible")}` : ''}
+                </span>
+                <span className="tool-dock-match-snippet">
+                  {m.snippet}
+                  {m.partOf !== undefined ? ` · ${trFmt("part of \"{v0}\"", { v0: m.partOf }, uiLang)}` : ''}
+                </span>
               </button>
             ))}
           </div>
@@ -634,7 +653,15 @@ export const QuickCalcPanel = React.memo(function QuickCalcPanel({
       <div className="tool-dock-form">
         <label>
           {tr("Expression (e.g. 1250/4 + 32.5 or 3.75 in + 10 mm)")}
-          <input type="text" data-autofocus="true" placeholder="3.75 in + 10 mm" value={expr} onChange={(e) => setExpr(e.target.value)} />
+          <input
+            type="text"
+            data-autofocus="true"
+            placeholder={tr("3.75 in + 10 mm")}
+            value={expr}
+            onChange={(e) => setExpr(e.target.value)}
+            // The result is already shown; Enter selects the sum, so typing the next one replaces it.
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.select(); } }}
+          />
         </label>
         <div className="prop-kv" style={{ background: 'var(--bg-chrome)', padding: '8px 10px', borderRadius: 4, flexWrap: 'wrap', gap: '4px 8px' }}>
           <span>{tr("Result")}</span>
@@ -925,10 +952,10 @@ export function computeArrayGhostPreview(
       const maxCells = Math.max(2, Math.ceil(ARRAY_PREVIEW_CAP / Math.max(1, sources.length)) + 1);
       const boundedCols = Math.min(c, maxCells);
       const boundedRows = Math.min(r, Math.max(1, Math.ceil(maxCells / Math.max(1, boundedCols))));
-      copies = createRectangularArray(sources, boundedRows, boundedCols, params.rowSp, params.colSp).slice(0, ARRAY_PREVIEW_CAP);
+      copies = createRectangularArray(sources, boundedRows, boundedCols, params.rowSp, params.colSp, ucsRotation(doc.ucs)).slice(0, ARRAY_PREVIEW_CAP);
       return { ghosts: copies, totalCopies: totalEst, truncated: true };
     }
-    copies = createRectangularArray(sources, r, c, params.rowSp, params.colSp);
+    copies = createRectangularArray(sources, r, c, params.rowSp, params.colSp, ucsRotation(doc.ucs));
   } else if (params.kind === 'polar') {
     const n = Math.max(2, Math.min(360, Math.round(params.count)));
     if (!Number.isFinite(params.center.x) || !Number.isFinite(params.center.y) || params.fillDeg === 0) {
@@ -960,7 +987,8 @@ interface ArrayPanelProps {
   subscribeCursor?: (listener: (point: Point2D) => void) => () => void;
   onStopPick?: () => void;
   pickingKind?: 'array-center' | 'array-path' | null;
-  onStartPickCenter: () => void;
+  /** Starts the pick on the drawing; `current` is the center in the fields, the base of a typed @dx,dy. */
+  onStartPickCenter: (current?: Point2D) => void;
   onStartPickPath: () => void;
   onPickObjects?: () => void;
   onRect: (rows: number, cols: number, rowSp: number, colSp: number) => void;
@@ -995,20 +1023,11 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
   const { tr } = useUiI18n();
   const editMembers = editArrayId ? doc.entities.filter((e) => e.arrayMeta?.arrayId === editArrayId) : [];
   const editMeta = editMembers[0]?.arrayMeta;
-  const defaultArrSp =
-    doc.settings.units === 'in'
-      ? 2
-      : doc.settings.units === 'ft'
-        ? 2
-        : doc.settings.units === 'm'
-          ? 0.5
-          : doc.settings.units === 'cm'
-            ? 5
-            : 50;
+  const defaultArrSp = defaultArraySpacing(doc.settings.units);
 
   const [mode, setMode] = useState<'rect' | 'polar' | 'path'>(editMeta?.kind ?? 'rect');
-  const [rows, setRows] = useState(editMeta?.rows ?? 3);
-  const [cols, setCols] = useState(editMeta?.cols ?? 4);
+  const [rows, setRows] = useState(editMeta?.rows ?? ARRAY_DEFAULTS.rows);
+  const [cols, setCols] = useState(editMeta?.cols ?? ARRAY_DEFAULTS.cols);
   const [rowSp, setRowSp] = useState(editMeta?.rowSpacing ?? defaultArrSp);
   const [colSp, setColSp] = useState(editMeta?.colSpacing ?? defaultArrSp);
   const [startCenter] = useState(() =>
@@ -1021,9 +1040,9 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
   const [cxText, setCxText] = useState(() => String(Number(cx.toFixed(4))));
   const [cyText, setCyText] = useState(() => String(Number(cy.toFixed(4))));
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [count, setCount] = useState(editMeta?.count ?? 6);
-  const [fillDeg, setFillDeg] = useState(editMeta?.fillAngleDeg ?? 360);
-  const [rotateItems, setRotateItems] = useState(editMeta?.rotateItems ?? true);
+  const [count, setCount] = useState(editMeta?.count ?? ARRAY_DEFAULTS.polarCount);
+  const [fillDeg, setFillDeg] = useState(editMeta?.fillAngleDeg ?? ARRAY_DEFAULTS.fillDeg);
+  const [rotateItems, setRotateItems] = useState(editMeta?.rotateItems ?? ARRAY_DEFAULTS.rotateItems);
   const editing = Boolean(editMeta && editArrayId && onUpdate);
 
   const pathCandidates = useMemo(
@@ -1038,9 +1057,9 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
   const [pathId, setPathId] = useState(pathCandidates[0]?.id ?? '');
   const [pathMode, setPathMode] = useState<'count' | 'distance'>('count');
   const editByDistance = editMeta?.kind === 'path' && editMeta.pathMode === 'distance';
-  const [pathVal, setPathVal] = useState(editMeta?.kind === 'path' ? (editByDistance ? editMeta.pathSpacing ?? 10 : editMeta.count ?? 8) : 8);
+  const [pathVal, setPathVal] = useState(editMeta?.kind === 'path' ? (editByDistance ? editMeta.pathSpacing ?? 10 : editMeta.count ?? 8) : ARRAY_DEFAULTS.pathValue);
   const editPathMissing = editMeta?.kind === 'path' && !doc.entities.some((e) => e.id === editMeta.pathEntityId);
-  const [pathAlign, setPathAlign] = useState(editMeta?.rotateItems ?? true);
+  const [pathAlign, setPathAlign] = useState(editMeta?.rotateItems ?? ARRAY_DEFAULTS.pathAlign);
 
   const [hoverCenter, setHoverCenter] = useState<Point2D | null>(null);
   useEffect(() => {
@@ -1151,6 +1170,10 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
 
   useEffect(() => () => onUxOverlayChange(null), [onUxOverlayChange]);
 
+  // The center the fields show is the base of a typed @dx,dy at the pick (array-centrum-og-markering-01).
+  const startPickCenter = () =>
+    onStartPickCenter(centerOk(cxText) && centerOk(cyText) ? { x: Number(cxText), y: Number(cyText) } : undefined);
+
   const selectedCount = selectedIds.size;
   const formatCandidate = (c: CadEntity, idx: number) =>
     `${friendlyEntityTypeName(c.type)} #${idx + 1} — ${c.layer}`;
@@ -1203,7 +1226,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
           <button type="button" className={mode === 'rect' ? 'active' : ''} disabled={editing && mode !== 'rect'} onClick={() => { onStopPick?.(); setMode('rect'); }}>
             {tr("Rectangular")}
           </button>
-          <button type="button" className={mode === 'polar' ? 'active' : ''} disabled={editing && mode !== 'polar'} onClick={() => { setMode('polar'); if (!editing) onStartPickCenter(); }}>
+          <button type="button" className={mode === 'polar' ? 'active' : ''} disabled={editing && mode !== 'polar'} onClick={() => { setMode('polar'); if (!editing) startPickCenter(); }}>
             {tr("Polar")}
           </button>
           <button type="button" className={mode === 'path' ? 'active' : ''} disabled={editing && mode !== 'path'} onClick={() => { setMode('path'); if (!editing) onStartPickPath(); }}>
@@ -1243,7 +1266,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
               className={`mini-btn array-center-pick span-2 ${pickingKind === 'array-center' ? 'accent' : ''}`}
               data-testid="array-pick-center-btn"
               aria-pressed={pickingKind === 'array-center'}
-              onClick={onStartPickCenter}
+              onClick={startPickCenter}
             >
               <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
                 <circle cx="8" cy="8" r="5" />
@@ -1256,7 +1279,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
             <label>{tr("Center X")}<NumberInput step="any" onFocus={onStopPick} aria-invalid={centerOk(cxText) ? undefined : true} value={cxText} onChange={(e) => { setCxText(e.target.value); setCx(Number(e.target.value)); }} onDraftChange={setCxText} /></label>
             <label>{tr("Center Y")}<NumberInput step="any" onFocus={onStopPick} aria-invalid={centerOk(cyText) ? undefined : true} value={cyText} onChange={(e) => { setCyText(e.target.value); setCy(Number(e.target.value)); }} onDraftChange={setCyText} /></label>
             <label>{tr("Total Items")}<NumberInput min={2} max={360} {...numField('count', count, setCount, (n) => Number.isInteger(n) && n >= 2 && n <= 360)} /></label>
-            <label>{tr("Fill Angle (°)")}<NumberInput step="any" {...numField('fill', fillDeg, setFillDeg, (n) => n !== 0)} /></label>
+            <label>{tr("Fill Angle (°)")}<NumberInput angle step="any" {...numField('fill', fillDeg, setFillDeg, (n) => n !== 0)} /></label>
             <label className="check-inline span-2">
               <input type="checkbox" checked={rotateItems} onChange={(e) => setRotateItems(e.target.checked)} />
               {tr("Rotate items as copied")}
@@ -1401,7 +1424,7 @@ export const QSelectPanel: React.FC<QSelectPanelProps> = ({
           <select data-testid="qselect-type" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
             <option value="ALL">{tr("All Object Types")}</option>
             {QSELECT_ENTITY_TYPES.map((t) => (
-              <option key={t} value={t}>{t.toUpperCase()}</option>
+              <option key={t} value={t}>{entityTypeLabel(t, uiLang)}</option>
             ))}
           </select>
         </label>
@@ -1470,6 +1493,7 @@ const StylesPanel: React.FC<{
   }, [initialTab]);
 
   // Text Style state
+  const [tsBase, setTsBase] = useState<TextStyle | null>(null);
   const [tsName, setTsName] = useState('CustomStyle');
   const [tsFont, setTsFont] = useState<'sans' | 'mono' | 'serif'>('mono');
   const [tsStroke, setTsStroke] = useState<NonNullable<TextStyle['strokeFont']>>('none');
@@ -1477,7 +1501,17 @@ const StylesPanel: React.FC<{
   const [tsObl, setTsObl] = useState(0);
   const [applyMsg, setApplyMsg] = useState('');
 
+  const loadTextStyleIntoForm = (ts: TextStyle) => {
+    setTsBase(ts);
+    setTsName(ts.name);
+    setTsFont(ts.fontFamily);
+    setTsStroke(ts.strokeFont ?? 'none');
+    setTsWf(ts.widthFactor);
+    setTsObl(ts.obliqueDeg);
+  };
+
   // Dim Style state
+  const [dsBase, setDsBase] = useState<DimStyle>(doc.dimStyle);
   const [dsName, setDsName] = useState(doc.dimStyle.name || 'CustomDim');
   const [dsTextH, setDsTextH] = useState(doc.dimStyle.textHeight);
   const [dsArrow, setDsArrow] = useState(doc.dimStyle.arrowSize);
@@ -1489,8 +1523,10 @@ const StylesPanel: React.FC<{
   const [dsTolUp, setDsTolUp] = useState(doc.dimStyle.toleranceUpper ?? 0.05);
   const [dsTolLo, setDsTolLo] = useState(doc.dimStyle.toleranceLower ?? 0.05);
   const [dsAlt, setDsAlt] = useState(Boolean(doc.dimStyle.altUnits));
+  const [dsTextMove, setDsTextMove] = useState<0 | 1 | 2>(doc.dimStyle.textMove ?? 0);
 
   const loadDimStyleIntoForm = (ds: DimStyle) => {
+    setDsBase(ds);
     setDsName(ds.name);
     setDsTextH(ds.textHeight);
     setDsArrow(ds.arrowSize);
@@ -1502,6 +1538,7 @@ const StylesPanel: React.FC<{
     setDsTolUp(ds.toleranceUpper ?? 0.05);
     setDsTolLo(ds.toleranceLower ?? 0.05);
     setDsAlt(Boolean(ds.altUnits));
+    setDsTextMove(ds.textMove ?? 0);
   };
 
   const editableLayer = (name: string) => {
@@ -1512,8 +1549,12 @@ const StylesPanel: React.FC<{
   const scopeEnts = (selectedEnts.length ? selectedEnts : doc.entities).filter((e) => editableLayer(e.layer));
   const textTargets = scopeEnts.filter((e) => e.type === 'text' || e.type === 'mtext');
   const dimTargets = selectedEnts.filter((e) => e.type === 'dimension' && editableLayer(e.layer));
-  const scopeWord = selectedEnts.length ? 'selected' : 'all';
-  const scopeLabel = (n: number) => (selectedEnts.length ? `Apply to ${n} selected` : `Apply to all ${n} in drawing`);
+  const scopeLabel = (n: number) => (selectedEnts.length
+    ? trFmt('Apply to {count} selected', { count: n }, uiLang)
+    : trFmt('Apply to all {count} in drawing', { count: n }, uiLang));
+  const giveStyleTitle = (n: number) => (selectedEnts.length
+    ? trFmt('Give selected existing text ({count}) this style', { count: n }, uiLang)
+    : trFmt('Give all existing text ({count}) this style', { count: n }, uiLang));
 
   const dimStyles = doc.dimStyles ?? [doc.dimStyle];
   const textStyles = doc.textStyles ?? [];
@@ -1597,7 +1638,7 @@ const StylesPanel: React.FC<{
             </label>
             <label>
               {__tr("Oblique (°)")}
-              <NumberInput value={tsObl} onChange={(e) => setTsObl(Number(e.target.value) || 0)} />
+              <NumberInput angle value={tsObl} onChange={(e) => setTsObl(Number(e.target.value) || 0)} />
             </label>
             <label className="span-2">
               {__tr("Single-line stroke font (for engraving / STROKEFONT)")}
@@ -1614,17 +1655,10 @@ const StylesPanel: React.FC<{
               className="btn-primary span-2"
               onClick={() => {
                 if (focusInvalidInput(bodyRef.current)) return;
-                const st: TextStyle = {
-                  name: tsName.trim() || 'Style1',
-                  fontFamily: tsFont,
-                  height: 0,
-                  widthFactor: tsWf,
-                  obliqueDeg: tsObl,
-                  bold: false,
-                  italic: false,
-                  ...(tsStroke !== 'none' ? { strokeFont: tsStroke } : {}),
-                };
-                onCommitDoc((d) => applyTextStyleToDoc(d, st, true), true, { undoLabel: `Text Style: ${st.name}` });
+                const tsDraft = { fontFamily: tsFont, widthFactor: tsWf, obliqueDeg: tsObl, strokeFont: tsStroke };
+                const st = buildEditedTextStyle(doc, tsBase, tsName, tsDraft);
+                loadTextStyleIntoForm(st);
+                onCommitDoc((d) => applyTextStyleToDoc(d, buildEditedTextStyle(d, tsBase, tsName, tsDraft), true), true, { undoLabel: `Text Style: ${st.name}` });
                 onLog([`STYLE: Saved & activated Text Style "${st.name}".`]);
                 setApplyMsg(`Saved & set current text style "${st.name}".`);
               }}
@@ -1635,16 +1669,25 @@ const StylesPanel: React.FC<{
               {textStyles.map((s) => (
                 <div key={s.name} className="layer-card" style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 6 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                    <span style={{ fontSize: 12 }}>
-                      <strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}{__tr(", Obl=")}{s.obliqueDeg}°{s.strokeFont && s.strokeFont !== 'none' ? `, stroke ${s.strokeFont}` : ''})
-                    </span>
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      style={{ textAlign: 'left', flex: 1, background: 'transparent', border: 'none', padding: 0, color: 'inherit', cursor: 'pointer', fontSize: 12 }}
+                      title={__tr("Load this style's parameters into the form above")}
+                      onClick={() => loadTextStyleIntoForm(s)}
+                    >
+                      <strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}{__tr(", Obl=")}{s.obliqueDeg}°{s.strokeFont && s.strokeFont !== 'none' ? `, ${trFmt('stroke {font}', { font: s.strokeFont }, uiLang)}` : ''})
+                    </button>
                     <button
                       type="button"
                       className={`mini-btn ${doc.currentTextStyle === s.name ? 'accent' : ''}`}
                       style={{ flex: '0 0 auto' }}
-                      onClick={() => onCommitDoc((d) => ({ ...d, currentTextStyle: s.name }), false)}
+                      onClick={() => {
+                        loadTextStyleIntoForm(s);
+                        onCommitDoc((d) => ({ ...d, currentTextStyle: s.name }), false);
+                      }}
                     >
-                      {doc.currentTextStyle === s.name ? 'Active' : 'Use'}
+                      {doc.currentTextStyle === s.name ? tr('Active', 'Aktiv') : tr('Use', 'Brug')}
                     </button>
                   </div>
                   <div style={{ display: 'flex', gap: 4 }}>
@@ -1652,7 +1695,7 @@ const StylesPanel: React.FC<{
                       type="button"
                       className="mini-btn"
                       disabled={textTargets.length === 0}
-                      title={`Give ${scopeWord} existing text (${textTargets.length}) this style`}
+                      title={giveStyleTitle(textTargets.length)}
                       onClick={() => {
                         const ids = new Set(textTargets.map((e) => e.id));
                         onCommitDoc(
@@ -1708,6 +1751,7 @@ const StylesPanel: React.FC<{
             >
               {__tr("Select Dimensions on Canvas →")}
             </button>
+            <DimLayerChoice doc={doc} onCommitDoc={onCommitDoc} onLog={onLog} />
             <label>
               {__tr("Style Name")}
               <input type="text" data-autofocus="true" value={dsName} onChange={(e) => setDsName(e.target.value)} />
@@ -1720,13 +1764,24 @@ const StylesPanel: React.FC<{
                 <option value="dot">{__tr("Dot")}</option>
               </select>
             </label>
+            <label className="span-2">
+              {__tr("When the value is moved")}
+              <select data-testid="dimstyle-text-move" aria-describedby="dimstyle-text-move-hint" value={dsTextMove} onChange={(e) => setDsTextMove(Number(e.target.value) as 0 | 1 | 2)}>
+                <option value={0}>{__tr("The dimension line follows the value")}</option>
+                <option value={1}>{__tr("A line leads to the value")}</option>
+                <option value={2}>{__tr("The value stands alone, without a line")}</option>
+              </select>
+              <span className="prop-hint" style={{ display: 'block', marginTop: 4 }} id="dimstyle-text-move-hint" data-testid="dimstyle-text-move-hint">
+                {__tr("Also for values that have no room between the extension lines and stand outside by themselves.")}
+              </span>
+            </label>
             <label>
               {__tr("Text Height")}
-              <NumberInput min={0.001} step="any" value={dsTextH} onChange={(e) => { const v = Number(e.target.value); setDsTextH(Number.isFinite(v) && v > 0 ? Math.max(0.001, Math.min(1e9, v)) : doc.dimStyle.textHeight); }} />
+              <NumberInput min={0.001} step="any" value={dsTextH} onChange={(e) => { const v = Number(e.target.value); setDsTextH(Number.isFinite(v) && v > 0 ? Math.max(0.001, Math.min(1e9, v)) : dsBase.textHeight); }} />
             </label>
             <label>
               {__tr("Arrow Size")}
-              <NumberInput min={0} step="any" value={dsArrow} onChange={(e) => { const v = Number(e.target.value); setDsArrow(Number.isFinite(v) && v >= 0 ? Math.min(1e9, v) : doc.dimStyle.arrowSize); }} />
+              <NumberInput min={0} step="any" value={dsArrow} onChange={(e) => { const v = Number(e.target.value); setDsArrow(Number.isFinite(v) && v >= 0 ? Math.min(1e9, v) : dsBase.arrowSize); }} />
             </label>
             <label>
               {__tr("Precision")}
@@ -1738,7 +1793,7 @@ const StylesPanel: React.FC<{
             </label>
             <label>
               {__tr("Unit Suffix")}
-              <input type="text" placeholder={doc.settings.units === 'in' ? 'e.g. in' : 'e.g. mm'} value={dsSuffix} onChange={(e) => setDsSuffix(e.target.value)} />
+              <input type="text" placeholder={doc.settings.units === 'in' ? tr('e.g. in', 'fx in') : tr('e.g. mm', 'fx mm')} value={dsSuffix} onChange={(e) => setDsSuffix(e.target.value)} />
             </label>
             <label>
               {__tr("Tolerance Mode")}
@@ -1761,8 +1816,8 @@ const StylesPanel: React.FC<{
                 </label>
                 <p className="prop-hint span-2" style={{ margin: 0 }}>
                   {dsTolMode === 'limits'
-                    ? 'Both limits use the same rounded measurement, retaining a second decimal when needed. Extra digits preserve the entered tolerances.'
-                    : 'Tolerances use Precision, with extra digits when needed to show the entered tolerances accurately.'}
+                    ? tr('Both limits use the same rounded measurement, retaining a second decimal when needed. Extra digits preserve the entered tolerances.', 'Begge grænser bruger den samme afrundede måling og beholder en ekstra decimal, når det er nødvendigt. Ekstra cifre bevarer de indtastede tolerancer.')
+                    : tr('Tolerances use Precision, with extra digits when needed to show the entered tolerances accurately.', 'Tolerancer bruger Præcision med ekstra cifre, når det er nødvendigt for at vise de indtastede tolerancer nøjagtigt.')}
                 </p>
               </>
             )}
@@ -1775,23 +1830,22 @@ const StylesPanel: React.FC<{
               className="btn-primary span-2"
               onClick={() => {
                 if (focusInvalidInput(bodyRef.current)) return;
-                const nextStyle: DimStyle = {
-                  ...doc.dimStyle,
-                  name: dsName.trim() || 'CustomDim',
-                  textHeight: Number.isFinite(dsTextH) ? Math.max(0.001, Math.min(1e9, dsTextH)) : doc.dimStyle.textHeight,
-                  arrowSize: Number.isFinite(dsArrow) ? Math.max(0, Math.min(1e9, dsArrow)) : doc.dimStyle.arrowSize,
-                  precision: Number.isFinite(dsPrec) ? Math.max(0, Math.min(8, Math.round(dsPrec))) : 2,
+                const dsDraft = {
+                  textHeight: dsTextH,
+                  arrowSize: dsArrow,
+                  precision: dsPrec,
                   tickStyle: dsTick,
                   unitSuffix: dsSuffix,
-                  scale: Number.isFinite(dsScale) ? Math.max(0.001, Math.min(1e6, dsScale)) : 1,
+                  scale: dsScale,
                   toleranceMode: dsTolMode,
                   toleranceUpper: dsTolUp,
                   toleranceLower: dsTolLo,
                   altUnits: dsAlt,
-                  altScale: 1 / 25.4,
-                  altSuffix: 'in',
+                  textMove: dsTextMove,
                 };
-                onCommitDoc((d) => setCurrentDimStyle(d, nextStyle), true, { undoLabel: `Dim Style: ${nextStyle.name}` });
+                const nextStyle = buildEditedDimStyle(doc, dsBase, dsName, dsDraft);
+                loadDimStyleIntoForm(nextStyle);
+                onCommitDoc((d) => setCurrentDimStyle(d, buildEditedDimStyle(d, dsBase, dsName, dsDraft)), true, { undoLabel: `Dim Style: ${nextStyle.name}` });
                 onLog([`DIMSTYLE: Saved & activated "${nextStyle.name}".`]);
                 setApplyMsg(`Saved & activated "${nextStyle.name}".`);
               }}
@@ -1817,11 +1871,11 @@ const StylesPanel: React.FC<{
                       style={{ flex: '0 0 auto' }}
                       onClick={() => {
                         loadDimStyleIntoForm(ds);
-                        onCommitDoc((d) => setCurrentDimStyle(d, ds), true, { undoLabel: `Active Dim Style: ${ds.name}` });
+                        onCommitDoc((d) => setCurrentDimStyle(d, findDimStyleByName(d, ds.name) ?? ds), true, { undoLabel: `Active Dim Style: ${ds.name}` });
                         onLog([`DIMSTYLE: Active dimension style set to "${ds.name}".`]);
                       }}
                     >
-                      {doc.dimStyle.name === ds.name ? 'Active' : 'Set Current'}
+                      {doc.dimStyle.name === ds.name ? tr('Active', 'Aktiv') : tr('Set Current', 'Gør aktuel')}
                     </button>
                   </div>
                   <div style={{ display: 'flex', gap: 4 }}>
@@ -1850,7 +1904,7 @@ const StylesPanel: React.FC<{
                         });
                       }}
                     >
-                      {dimTargets.length ? `Apply to ${dimTargets.length} selected` : 'Apply to selection'}
+                      {dimTargets.length ? trFmt('Apply to {count} selected', { count: dimTargets.length }, uiLang) : tr('Apply to selection', 'Anvend på markering')}
                     </button>
                   </div>
                 </div>
@@ -1896,17 +1950,56 @@ const SpellPanel: React.FC<{
   const [showCustomDict, setShowCustomDict] = useState(false);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [stepIdx, setStepIdx] = useState(0);
+  const [englishDict, setEnglishDict] = useState<EnglishSpellDictionary | null>(() => getLoadedEnglishSpellDictionary());
+  const [dictState, setDictState] = useState<SpellDictionaryLoadState>(() => (getLoadedEnglishSpellDictionary() ? 'ready' : 'loading'));
+  const [dictAttempt, setDictAttempt] = useState(0);
+
+  useEffect(() => {
+    const existing = getLoadedEnglishSpellDictionary();
+    if (existing) {
+      setEnglishDict(existing);
+      setDictState('ready');
+      return;
+    }
+    let cancelled = false;
+    setDictState('loading');
+    void loadEnglishSpellDictionary().then((dict) => {
+      if (cancelled) return;
+      if (dict) {
+        setEnglishDict(dict);
+        setDictState('ready');
+      } else {
+        setDictState('error');
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [dictAttempt]);
+
+  const report = useMemo(() => {
+    if (dictState === 'loading') {
+      return {
+        issues: [] as ReturnType<typeof spellCheckDocument>,
+        skippedNonEnglishCount: 0,
+        skippedLanguages: [] as string[],
+        checkedTextCount: 0,
+        lockedIssueCount: 0,
+      };
+    }
+    return spellCheckDocumentReport(doc, [...ignored, ...customDict], englishDict);
+  }, [doc, ignored, customDict, englishDict, dictState]);
 
   const issues = useMemo(() => {
     const groups = new Map<string, ReturnType<typeof spellCheckDocument>>();
-    for (const issue of spellCheckDocument(doc, [...ignored, ...customDict])) {
+    for (const issue of report.issues) {
       const key = issue.word.toLowerCase().replace(/’/g, "'");
       const group = groups.get(key);
       if (group) group.push(issue);
       else groups.set(key, [issue]);
     }
     return [...groups.values()];
-  }, [doc, ignored, customDict]);
+  }, [report.issues]);
 
   useEffect(() => () => onUxOverlayChange(null), [onUxOverlayChange]);
 
@@ -1936,56 +2029,42 @@ const SpellPanel: React.FC<{
   };
 
   const replaceWord = (group: ReturnType<typeof spellCheckDocument>, fixed: string) => {
-    const ids = new Set(group.map((issue) => issue.entityId));
-    const keys = new Set(group.map((issue) => issue.word.toLowerCase()));
-    const replace = (value: string) =>
-      value.replace(
-        /%<[\s\S]*?>%|\\[ACcFfHhQqTtWw][^;]*;|%%[cdop]|\\[LlOoKk~{}]|\\P|(?<![\p{L}\p{N}_])[\p{L}]+(?:['’][\p{L}]+)*(?![\p{L}\p{N}_])/gu,
-        (word) => {
-          if (!keys.has(word.toLowerCase())) return word;
-          if (word === word.toUpperCase()) return fixed.toUpperCase();
-          if (word === word.toLowerCase()) return fixed.toLowerCase();
-          if (word[0] === word[0].toUpperCase() && word.slice(1) === word.slice(1).toLowerCase()) {
-            return fixed[0].toUpperCase() + fixed.slice(1).toLowerCase();
-          }
-          return fixed;
-        },
-      );
+    const targetIds = new Set(group.map((issue) => issue.entityId));
+    const lockSplit = splitLocked(doc, targetIds);
+    if (lockSplit.editable.length === 0) {
+      const msg = lockedRefusalLine('SPELL', lockSplit);
+      onLog([msg]);
+      onPublishOutcome({
+        cmd: 'SPELL',
+        summary: __tr('On a locked layer (read-only) — unlock the layer to edit.'),
+        tone: 'warn',
+      });
+      return;
+    }
+
+    let resultChangedIds: string[] = [];
+    let resultSkippedLocked = 0;
     onCommitDoc(
-      (d) => ({
-        ...d,
-        entities: d.entities.map((e) => {
-          if (!ids.has(e.id)) return e;
-          if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader' || e.type === 'arctext') {
-            return { ...e, text: replace(e.text) };
-          }
-          if (e.type === 'dimension') {
-            return {
-              ...e,
-              ...(e.textOverride ? { textOverride: replace(e.textOverride) } : {}),
-              ...(e.inspection?.label ? { inspection: { ...e.inspection, label: replace(e.inspection.label) } } : {}),
-            };
-          }
-          if (e.type === 'insert' && e.attributes) {
-            const nextAttrs: Record<string, string> = {};
-            for (const [k, v] of Object.entries(e.attributes)) {
-              nextAttrs[k] = replace(v);
-            }
-            return { ...e, attributes: nextAttrs };
-          }
-          return e;
-        }),
-      }),
+      (d) => {
+        const res = applySpellWordReplacement(d, group, fixed);
+        resultChangedIds = res.changedIds;
+        resultSkippedLocked = res.skippedLockedIds.length;
+        return res.doc;
+      },
       true,
       { undoLabel: `Spell: "${group[0].word}" → "${fixed}"` },
     );
     onUxOverlayChange(null);
-    onLog([`SPELL: Replaced "${group[0].word}" with "${fixed}" in ${ids.size} object(s).`]);
+    const changedCount = resultChangedIds.length || lockSplit.editable.length;
+    const logs = [`SPELL: Replaced "${group[0].word}" with "${fixed}" in ${changedCount} object(s).`];
+    const skippedCount = resultSkippedLocked || lockSplit.locked.length;
+    if (skippedCount > 0) logs.push(lockedSkippedLine('SPELL', skippedCount));
+    onLog(logs);
     onPublishOutcome({
       cmd: 'SPELL',
-      summary: `Replaced "${group[0].word}" → "${fixed}" (${ids.size} object${ids.size === 1 ? '' : 's'})`,
+      summary: `Replaced "${group[0].word}" → "${fixed}" (${changedCount} object${changedCount === 1 ? '' : 's'})`,
       tone: 'success',
-      changedIds: [...ids],
+      changedIds: resultChangedIds.length > 0 ? resultChangedIds : lockSplit.editable.map((e) => e.id),
     });
   };
 
@@ -2003,10 +2082,44 @@ const SpellPanel: React.FC<{
           {tr('Checks drawing annotations. Table cells and generated fields are skipped.', 'Tjekker tegningens tekster og noter. Tabeller og felter springes over.')}
         </p>
 
-        {issues.length === 0 ? (
-          <p className="prop-hint" data-testid="spell-clean" style={{ color: 'var(--green)' }}>
-            ✓ {tr('No spelling issues found across the drawing.', 'Ingen stavefejl fundet på tegningen.')}
+        {dictState === 'error' && (
+          <div className="layer-card" data-testid="spell-dict-error" style={{ marginBottom: 8, borderColor: 'var(--amber)' }}>
+            <p className="prop-hint" style={{ margin: 0 }}>
+              {__tr('Could not load the English dictionary. Only built-in CAD terms and your custom dictionary are active.')}
+            </p>
+            <button
+              type="button"
+              className="mini-btn"
+              style={{ marginTop: 6 }}
+              onClick={() => setDictAttempt((n) => n + 1)}
+            >
+              {__tr('Retry')}
+            </button>
+          </div>
+        )}
+
+        {dictState !== 'loading' && report.skippedNonEnglishCount > 0 && (
+          <div className="layer-card" data-testid="spell-unsupported-lang" style={{ marginBottom: 8 }}>
+            <p className="prop-hint" style={{ margin: 0 }}>
+              {report.checkedTextCount === 0
+                ? __tr("Spell Check checks English text only. This drawing's text appears to be in another language, so it was not checked.")
+                : report.skippedNonEnglishCount === 1
+                  ? __tr('Spell Check checks English text only. 1 text in another language was skipped.')
+                  : trFmt('Spell Check checks English text only. {count} texts in another language were skipped.', { count: report.skippedNonEnglishCount }, uiLang)}
+            </p>
+          </div>
+        )}
+
+        {dictState === 'loading' ? (
+          <p className="prop-hint" data-testid="spell-loading">
+            {__tr('Loading spell-check dictionary…')}
           </p>
+        ) : issues.length === 0 ? (
+          report.skippedNonEnglishCount > 0 && report.checkedTextCount === 0 ? null : (
+            <p className="prop-hint" data-testid="spell-clean" style={{ color: 'var(--green)' }}>
+              ✓ {tr('No spelling issues found across the drawing.', 'Ingen stavefejl fundet på tegningen.')}
+            </p>
+          )
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {issues.map((group) => {
@@ -2014,6 +2127,7 @@ const SpellPanel: React.FC<{
               const key = iss.word.toLowerCase().replace(/’/g, "'");
               const isActive = activeKey === key;
               const currentPos = isActive ? Math.min(stepIdx, group.length - 1) : 0;
+              const allLocked = group.every((item) => item.locked);
               return (
                 <div key={key} className={`layer-card${isActive ? ' active' : ''}`} data-testid="spell-issue-card">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
@@ -2071,38 +2185,50 @@ const SpellPanel: React.FC<{
                     </button>
                   </div>
 
-                  <div style={{ display: 'flex', gap: 4, marginTop: 6, flexWrap: 'wrap' }}>
-                    {iss.suggestions.map((s) => (
-                      <button
-                        key={s}
-                        type="button"
-                        className="mini-btn accent"
-                        style={{ flex: '0 0 auto' }}
-                        onClick={() => replaceWord(group, s)}
-                        title={`Replace all ${group.length} occurrence(s)`}
+                  {allLocked ? (
+                    <p className="prop-hint" data-testid="spell-locked-note" style={{ margin: '6px 0 0' }}>
+                      {__tr('On a locked layer (read-only) — unlock the layer to edit.')}
+                    </p>
+                  ) : (
+                    <>
+                      <div style={{ display: 'flex', gap: 4, marginTop: 6, flexWrap: 'wrap' }}>
+                        {iss.suggestions.map((s) => (
+                          <button
+                            key={s}
+                            type="button"
+                            className="mini-btn accent"
+                            style={{ flex: '0 0 auto' }}
+                            onClick={() => replaceWord(group, s)}
+                            title={`Replace all ${group.length} occurrence(s)`}
+                          >
+                            → {s}
+                          </button>
+                        ))}
+                      </div>
+                      <form
+                        style={{ display: 'flex', gap: 4, marginTop: 6 }}
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const form = e.currentTarget;
+                          const v = (new FormData(form).get('fix') as string | null)?.trim();
+                          if (v) {
+                            replaceWord(group, v);
+                            form.reset();
+                          }
+                        }}
                       >
-                        → {s}
-                      </button>
-                    ))}
-                  </div>
-                  <form
-                    style={{ display: 'flex', gap: 4, marginTop: 6 }}
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const v = (new FormData(e.currentTarget).get('fix') as string | null)?.trim();
-                      if (v) replaceWord(group, v);
-                    }}
-                  >
-                    <input
-                      name="fix"
-                      type="text"
-                      placeholder={tr('Custom replacement…', 'Egen rettelse…')}
-                      style={{ flex: 1, minWidth: 0, fontSize: 11.5 }}
-                    />
-                    <button type="submit" className="mini-btn" style={{ flex: '0 0 auto' }}>
-                      {tr('Fix', 'Ret')}
-                    </button>
-                  </form>
+                        <input
+                          name="fix"
+                          type="text"
+                          placeholder={tr('Custom replacement…', 'Egen rettelse…')}
+                          style={{ flex: 1, minWidth: 0, fontSize: 11.5 }}
+                        />
+                        <button type="submit" className="mini-btn" data-testid="spell-fix-btn" style={{ flex: '0 0 auto' }}>
+                          {tr('Fix', 'Ret')}
+                        </button>
+                      </form>
+                    </>
+                  )}
                 </div>
               );
             })}
@@ -2147,6 +2273,8 @@ const SpellPanel: React.FC<{
 export interface ToolDockHostProps {
   panel: { id: ToolPanelId; tab?: string };
   doc: CadDocument;
+  /** The drawing (tab) `doc` belongs to. Forms copied from the drawing start over when it changes. */
+  drawingKey?: string;
   selectedIds: Set<string>;
   defaultCenter: Point2D;
   uiLang: AppLanguage;
@@ -2156,7 +2284,7 @@ export interface ToolDockHostProps {
   subscribeCursor?: (listener: (point: Point2D) => void) => () => void;
   onStopPick?: () => void;
   pickingKind?: 'array-center' | 'array-path' | null;
-  onStartPickArrayCenter?: () => void;
+  onStartPickArrayCenter?: (current?: Point2D) => void;
   onStartPickArrayPath?: () => void;
   onPickArrayObjects?: () => void;
   onArrayRect?: (rows: number, cols: number, rowSp: number, colSp: number) => void;
@@ -2171,7 +2299,7 @@ export interface ToolDockHostProps {
   ) => void;
   onLog: (lines: string[]) => void;
   onSelectIds: (ids: Set<string>) => void;
-  onZoomWindow: (p1: Point2D, p2: Point2D) => void;
+  onZoomWindow: (p1: Point2D, p2: Point2D, options?: { sheetMm?: boolean }) => void;
   onRestoreCamera: (cam: CameraState) => void;
   onSaveNamedView: (name: string) => void;
   onDeleteNamedView: (id: string) => void;
@@ -2182,11 +2310,16 @@ export interface ToolDockHostProps {
   onRunHostAction: (action: string) => void;
   onUxOverlayChange: (overlay: UxCanvasOverlay | null) => void;
   onPublishOutcome: (outcome: Omit<CommandOutcomeBanner, 'id'>) => void;
+  /** Switches between Model and a layout (Find & Replace shows a match on another sheet). */
+  onSwitchSpace?: (space: string) => void;
+  /** The tab is in the Block Editor. */
+  blockEditor?: boolean;
 }
 
 export const ToolDockHost: React.FC<ToolDockHostProps> = ({
   panel,
   doc,
+  drawingKey,
   selectedIds,
   defaultCenter,
   uiLang,
@@ -2218,6 +2351,8 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
   onRunHostAction,
   onUxOverlayChange,
   onPublishOutcome,
+  onSwitchSpace,
+  blockEditor = false,
 }) => {
   const { tr } = useUiI18n();
   const simpleCommit = (patch: (d: CadDocument) => CadDocument, pushUndo = true, undoLabel?: string) => {
@@ -2225,8 +2360,11 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
   };
 
   if (panel.id === 'styles') {
+    // The text and dimension style forms copy the drawing's styles. After a tab switch they show the new drawing's
+    // styles, so "Save & Set Current" never writes one drawing's style into another (gns-gem-gendan-01).
     return (
       <StylesPanel
+        key={drawingKey}
         initialTab={panel.tab}
         doc={doc}
         selectedIds={selectedIds}
@@ -2322,10 +2460,13 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
         onClose={onClose}
         onSelectIds={onSelectIds}
         onZoomWindow={onZoomWindow}
-        onCommitDoc={simpleCommit}
+        onCommitDoc={onCommitDoc}
         onLog={onLog}
         onUxOverlayChange={onUxOverlayChange}
         onPublishOutcome={onPublishOutcome}
+        onSwitchSpace={onSwitchSpace}
+        onOpenLayers={() => onRunHostAction('layers')}
+        blockEditor={blockEditor}
       />
     );
   }

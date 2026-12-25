@@ -61,10 +61,11 @@ export default {
         version = m[2];
         assert(!m[1].endsWith(' *'), `Fresh sample drawing must not be marked unsaved: "${title0}"`);
 
-        // Draw one line with the mouse (Ribbon › Line, two clicks, Esc) → unsaved marker appears.
+        // Draw one line with the mouse (Ribbon › Line, two clicks, Esc) → unsaved marker appears. The sample is a 9 m
+        // plan in millimetres, so the line is 2 m long inside the studio (a 40 mm line is only 2 px at the opening view).
         await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^Line$/i }).first().click();
-        const p1 = await worldToPagePoint(page, 0, 0);
-        const p2 = await worldToPagePoint(page, 40, 25);
+        const p1 = await worldToPagePoint(page, 1000, 1000);
+        const p2 = await worldToPagePoint(page, 3000, 2250);
         await page.mouse.click(p1.x, p1.y);
         await page.mouse.click(p2.x, p2.y);
         await page.keyboard.press('Escape');

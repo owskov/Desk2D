@@ -33,6 +33,11 @@ Everything in `website/functions/api/feedback.js` is built to stay comfortably i
 ### Step-by-Step Activation in Cloudflare Pages
 1. **Create an R2 bucket** (e.g. `desk2d-feedback`), enable a **90-day object expiration lifecycle rule**, and bind it to your Cloudflare Pages project under **Settings → Bindings → R2 bucket** with variable name:
    - `FEEDBACK_BUCKET`
+
+   **Spam-limit secret (required for the shared spam limit):** add the Pages environment variable **`FEEDBACK_RATE_SECRET`** as an encrypted *Secret* in the production environment, with at least 32 random characters (for example the output of `openssl rand -hex 32`), then redeploy. The spam limit (5 submissions per 10 minutes per IP address) stores only `_ratelimit/v2/<key>.json`, where the key is an HMAC-SHA-256 of the UTC date and the IP address under this secret. The key changes every UTC day, and without the secret it cannot be traced back to an address. The limit still holds across midnight.
+   - Without the secret (or with a shorter one), feedback stays open, but the spam limit only runs in memory inside each Cloudflare isolate, nothing derived from an IP address is written to R2, a Durable Object or the edge cache, and every submission logs a warning naming `FEEDBACK_RATE_SECRET`. With `FEEDBACK_REQUIRE_ATOMIC_RATE_LIMIT=true`, a missing secret fails closed (HTTP 503), as that mode promises.
+   - After each accepted submission, the function deletes `_ratelimit/` records whose 10-minute window has ended, including old records from before the secret. As a backstop for quiet periods, add an R2 **Object lifecycle rule** on the bucket: prefix `_ratelimit/`, *Delete objects* 1 day after upload.
+   - Changing the secret starts every counter afresh; that is harmless.
 2. *(Optional)* **GitHub Issues auto-creation** — add Pages environment variables (Secrets):
    - `GITHUB_TOKEN` — Fine-grained Personal Access Token with **Issues: Read & Write** on your Desk2D repo
    - `GITHUB_REPO` — e.g. `owskov/Desk2D`

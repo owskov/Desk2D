@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import type { AgentHostIO } from '../src/libs/agent/types';
 
@@ -255,8 +255,11 @@ function readCompletePng(pngPath: string): Uint8Array | null {
 
 const PNG_ATTEMPT_TIMEOUT_MS = 20_000;
 const PNG_ATTEMPTS = 2;
-/** After the screenshot is complete, let the browser exit by itself (releases profile locks on Windows) before killing it. */
-const PNG_EXIT_GRACE_MS = 2_000;
+/**
+ * After the screenshot is complete, let the browser exit by itself (releases profile locks on Windows) before
+ * stopping it. Edge needs about 2 s to shut down after the screenshot, and longer on a busy machine.
+ */
+const PNG_EXIT_GRACE_MS = 5_000;
 
 let lastPngRasterFailure: string | null = null;
 
@@ -269,50 +272,79 @@ export function getLastPngRasterFailure(): string | null {
  * One headless screenshot attempt. Headless Chrome on CI runners occasionally hangs, either before
  * writing the screenshot or after writing it without exiting. A complete PNG is accepted as soon as it exists;
  * a hang is killed at the deadline so the caller can retry with a fresh profile.
+ * A started process that exits with code 0 before the screenshot exists has handed over to another browser
+ * process (Edge 159 on Windows does this unless `--edge-skip-compat-layer-relaunch` works), so the wait goes
+ * on until the attempt's own deadline. Any other exit code without a screenshot fails after a short check.
+ * `handedOver` tells the caller that browser processes the started PID does not cover may still run.
  */
 function runHeadlessScreenshotAttempt(
   browserBin: string,
   args: string[],
   pngPath: string,
   timeoutMs: number,
-): Promise<{ png: Uint8Array | null; failure: string | null }> {
+  armTimeout?: (fire: () => void, ms: number) => () => void,
+): Promise<{ png: Uint8Array | null; failure: string | null; handedOver: boolean }> {
   return new Promise((resolve) => {
     let settled = false;
     let stderrTail = '';
     let exited = false;
+    let handedOverAfterMs: number | null = null;
+    const startedAt = Date.now();
     let graceTimer: ReturnType<typeof setTimeout> | undefined;
     const child = spawn(browserBin, args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
     child.stderr?.on('data', (chunk: Buffer) => {
       stderrTail = (stderrTail + chunk.toString('utf8')).slice(-400);
     });
+    let cancelDeadline: (() => void) | undefined;
     const finish = (png: Uint8Array | null, failure: string | null) => {
       if (settled) return;
       settled = true;
       clearInterval(poll);
-      clearTimeout(deadline);
+      cancelDeadline?.();
       if (graceTimer) clearTimeout(graceTimer);
+      const tail = stderrTail.replace(/\s+/g, ' ').trim().slice(-200);
       if (!exited) {
+        // Only the started process is killed here (instantly). On Windows its GPU, network, renderer and
+        // crash-handler processes can live on and keep the profile locked; the caller then finds them by the
+        // profile path and stops them before it removes the temp folder.
         try {
           child.kill();
         } catch {
           // already gone
         }
       }
-      const tail = stderrTail.replace(/\s+/g, ' ').trim().slice(-200);
-      resolve({ png, failure: failure && tail ? `${failure}; stderr: ${tail}` : failure });
+      resolve({ png, failure: failure && tail ? `${failure}; stderr: ${tail}` : failure, handedOver: handedOverAfterMs !== null });
     };
     const poll = setInterval(() => {
       if (graceTimer) return;
       const png = readCompletePng(pngPath);
-      if (png) graceTimer = setTimeout(() => finish(png, null), PNG_EXIT_GRACE_MS);
+      if (!png) return;
+      // After a handover there is no started process left to wait for; the caller ends what still runs.
+      if (exited) finish(png, null);
+      else graceTimer = setTimeout(() => finish(png, null), PNG_EXIT_GRACE_MS);
     }, 100);
-    const deadline = setTimeout(() => {
+    const onDeadline = () => {
       const png = readCompletePng(pngPath);
-      finish(png, png ? null : `timed out after ${timeoutMs} ms without a complete screenshot`);
-    }, timeoutMs);
+      const handover =
+        handedOverAfterMs === null
+          ? ''
+          : ` (the started process exited with code 0 after ${handedOverAfterMs} ms and handed over to another process)`;
+      finish(png, png ? null : `timed out after ${timeoutMs} ms without a complete screenshot${handover}`);
+    };
+    cancelDeadline = armTimeout
+      ? armTimeout(onDeadline, timeoutMs)
+      : (() => {
+          const t = setTimeout(onDeadline, timeoutMs);
+          return () => clearTimeout(t);
+        })();
     child.on('error', (err) => finish(null, `could not start: ${err.message}`));
     child.on('exit', (code, signal) => {
       exited = true;
+      if (code === 0 && !readCompletePng(pngPath)) {
+        // Handover: keep polling for the screenshot until the deadline above.
+        handedOverAfterMs = Date.now() - startedAt;
+        return;
+      }
       // The screenshot can land on disk a moment after the process exits.
       const until = Date.now() + 1500;
       const check = () => {
@@ -326,11 +358,247 @@ function runHeadlessScreenshotAttempt(
   });
 }
 
-async function removeTempDirReliably(dirPath: string): Promise<void> {
+/** One process whose command line names this rasterizer's temp folder. `startedAtMs` is null when unknown. */
+export interface TempDirProcess {
+  pid: number;
+  startedAtMs: number | null;
+}
+
+/** The part of `child_process.execFile` the process lookup uses (test seam). */
+export type ExecFileLike = (
+  file: string,
+  args: string[],
+  options: { env?: NodeJS.ProcessEnv; timeout: number },
+  cb: (err: (Error & { killed?: boolean; signal?: NodeJS.Signals | null }) | null, stdout: string) => void,
+) => void;
+
+/** Test seam for {@link stopBrowsersUsingTempDir}. Production code passes nothing. */
+export interface BrowserCleanupDeps {
+  execFile?: ExecFileLike;
+  platform?: NodeJS.Platform;
+  kill?: (pid: number) => void;
+  log?: (message: string) => void;
+  sleep?: (ms: number) => Promise<void>;
+  lookupTimeoutMs?: number;
+}
+
+const TEMP_DIR_NAME_RE = /^free2dcad-png-[A-Za-z0-9]{6,}$/;
+/** One read of the process list takes one to several seconds on Windows; a hung read is given up after this. */
+const PROCESS_LOOKUP_TIMEOUT_MS = 15_000;
+/** A failed or timed-out read of the process list is tried again, at most this many reads per step. */
+const PROCESS_LOOKUP_ATTEMPTS = 3;
+const PROCESS_LOOKUP_RETRY_DELAY_MS = 500;
+/** All reads of one cleanup together stop being retried after this, so a broken process list cannot block for minutes. */
+const PROCESS_CLEANUP_BUDGET_MS = 60_000;
+/**
+ * When the cleanup checks that the processes it stopped are gone (wait before each check). Under full test load a
+ * stopped Edge process was still listed after 2.5 s and gone a little later, so the last check comes after 7 s.
+ */
+const PROCESS_STOP_CHECK_DELAYS_MS = [500, 1_500, 5_000];
+/** ps on macOS and Linux gives the start time to the second; allow that much before the temp folder was made. */
+const START_TIME_SLACK_MS = 2_000;
+
+/** `[[dd-]hh:]mm:ss` from `ps -o etime` in milliseconds, or null. */
+function parseElapsed(etime: string): number | null {
+  const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(etime);
+  if (!m) return null;
+  const [, d = '0', h = '0', min, s] = m;
+  return (((Number(d) * 24 + Number(h)) * 60 + Number(min)) * 60 + Number(s)) * 1000;
+}
+
+/**
+ * The processes whose command line names this rasterizer's own temp folder (unique random name, passed in
+ * `--user-data-dir` to the browser and every child process it starts), with their start time. Never matches by
+ * process name, so the user's own Edge or Chrome is never touched. `error` says why the list could not be read.
+ */
+function processesUsingTempDir(
+  tmpDir: string,
+  deps: BrowserCleanupDeps,
+): Promise<{ processes: TempDirProcess[] | null; error: string | null }> {
+  const needle = path.basename(tmpDir);
+  const timeoutMs = deps.lookupTimeoutMs ?? PROCESS_LOOKUP_TIMEOUT_MS;
+  const run: ExecFileLike =
+    deps.execFile ??
+    ((file, args, options, cb) => {
+      execFile(file, args, { ...options, encoding: 'utf8', windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, out) =>
+        cb(err, String(out)),
+      );
+    });
+  return new Promise((resolve) => {
+    let settled = false;
+    const answer = (processes: TempDirProcess[] | null, error: string | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(guard);
+      resolve({ processes, error });
+    };
+    // execFile ends a read that runs past its timeout; this guard also covers a read that never answers at all.
+    const guard = setTimeout(() => answer(null, `timed out after ${timeoutMs} ms`), timeoutMs + 1_000);
+    const own = new Set([process.pid]);
+    const done = (
+      err: Parameters<Parameters<ExecFileLike>[3]>[0],
+      lines: string[],
+      parse: (line: string) => TempDirProcess | null,
+    ) => {
+      if (err) return answer(null, err.killed ? `timed out after ${timeoutMs} ms` : err.message.split(/\r?\n/)[0].slice(0, 160));
+      answer(
+        lines
+          .map(parse)
+          .filter((p): p is TempDirProcess => !!p && Number.isInteger(p.pid) && p.pid > 0 && !own.has(p.pid)),
+        null,
+      );
+    };
+    try {
+      if ((deps.platform ?? process.platform) === 'win32') {
+        // The folder name is passed in an environment variable, never spliced into the command.
+        const ps =
+          "Get-CimInstance Win32_Process -Filter (\"CommandLine LIKE '%\" + $env:D2D_PNG_TMP_NAME + \"%'\") | " +
+          'Where-Object { $_.ProcessId -ne $PID } | ForEach-Object { "$($_.ProcessId) $(if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() })" }';
+        run(
+          'powershell.exe',
+          ['-NoProfile', '-NonInteractive', '-Command', ps],
+          { env: { ...process.env, D2D_PNG_TMP_NAME: needle }, timeout: timeoutMs },
+          (err, out) =>
+            done(err, out.split(/\r?\n/), (line) => {
+              const [pid, started] = line.trim().split(/\s+/);
+              if (!pid) return null;
+              return { pid: Number(pid), startedAtMs: started && /^\d+$/.test(started) ? Number(started) : null };
+            }),
+        );
+      } else {
+        run('ps', ['-A', '-ww', '-o', 'pid=,etime=,args='], { timeout: timeoutMs }, (err, out) => {
+          const now = Date.now();
+          done(
+            err,
+            out.split('\n').filter((l) => l.includes(needle)),
+            (line) => {
+              const [pid, etime] = line.trim().split(/\s+/);
+              const elapsed = parseElapsed(etime ?? '');
+              return { pid: Number(pid), startedAtMs: elapsed === null ? null : now - elapsed };
+            },
+          );
+        });
+      }
+    } catch (err) {
+      answer(null, err instanceof Error ? err.message : String(err));
+    }
+  });
+}
+
+/**
+ * Ends the browser processes still using this rasterizer's temp folder: they get a short moment to exit by
+ * themselves (which releases the profile cleanly), and what still runs after that is stopped by PID.
+ * Only processes with the folder on their command line that started after `createdAtMs` (when the folder was
+ * made) are stopped; never by name. A failed or timed-out read of the process list is tried again a few times,
+ * and anything that may still run afterwards is logged on stderr.
+ * Returns true when such processes were found or may still run.
+ */
+export async function stopBrowsersUsingTempDir(
+  tmpDir: string,
+  createdAtMs: number,
+  deps: BrowserCleanupDeps = {},
+): Promise<boolean> {
+  const name = path.basename(tmpDir);
+  if (!TEMP_DIR_NAME_RE.test(name)) return false;
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const log = deps.log ?? ((m: string) => process.stderr.write(`[free2dcad-mcp] PNG preview cleanup: ${m}\n`));
+  const kill =
+    deps.kill ??
+    ((pid: number) => {
+      try {
+        process.kill(pid, process.platform === 'win32' ? undefined : 'SIGKILL');
+      } catch {
+        // already gone
+      }
+    });
+  const until = Date.now() + PROCESS_CLEANUP_BUDGET_MS;
+  const lookup = async () => {
+    const failures: string[] = [];
+    for (let attempt = 1; attempt <= PROCESS_LOOKUP_ATTEMPTS; attempt++) {
+      const { processes, error } = await processesUsingTempDir(tmpDir, deps);
+      if (processes) return { processes, failures };
+      failures.push(`attempt ${attempt}: ${error ?? 'no answer'}`);
+      if (attempt === PROCESS_LOOKUP_ATTEMPTS || Date.now() >= until) break;
+      await sleep(PROCESS_LOOKUP_RETRY_DELAY_MS);
+    }
+    return { processes: null, failures };
+  };
+  const startedAfterFolder = (p: TempDirProcess) => p.startedAtMs !== null && p.startedAtMs >= createdAtMs - START_TIME_SLACK_MS;
+  const notStopped = new Set<number>();
+  const ownOnly = (list: TempDirProcess[]) =>
+    list.filter((p) => {
+      if (startedAfterFolder(p)) return true;
+      notStopped.add(p.pid);
+      return false;
+    });
+  const reportNotStopped = () => {
+    if (notStopped.size) {
+      log(
+        `not stopped (${name} is on their command line, but they started before the folder was made or at an unknown time): PID ${[...notStopped].join(', ')}.`,
+      );
+    }
+  };
+  const unreadable = (failures: string[], what: string) =>
+    log(`could not read the process list after ${failures.length} attempts (${failures.join('; ')}). ${what}`);
+
+  const first = await lookup();
+  if (!first.processes) {
+    unreadable(first.failures, `Browser processes using ${name} may still run.`);
+    return true;
+  }
+  if (!ownOnly(first.processes).length) {
+    reportNotStopped();
+    return false;
+  }
+  await sleep(1000);
+  const second = await lookup();
+  if (!second.processes) {
+    unreadable(second.failures, `Browser processes using ${name} may still run.`);
+    return true;
+  }
+  const targets = ownOnly(second.processes).map((p) => p.pid);
+  for (const pid of targets) kill(pid);
+  reportNotStopped();
+  if (!targets.length) return true;
+
+  // Windows can list a stopped process for a while as it ends (seen under full test load), so the check is
+  // repeated, and what is still listed is stopped again, before anything is reported.
+  let left = targets;
+  for (let check = 1; check <= PROCESS_STOP_CHECK_DELAYS_MS.length; check++) {
+    await sleep(PROCESS_STOP_CHECK_DELAYS_MS[check - 1]);
+    const after = await lookup();
+    if (!after.processes) {
+      unreadable(after.failures, `It could not check that PID ${left.join(', ')} using ${name} stopped.`);
+      return true;
+    }
+    left = after.processes.filter((p) => left.includes(p.pid) && startedAfterFolder(p)).map((p) => p.pid);
+    if (!left.length) return true;
+    if (check === PROCESS_STOP_CHECK_DELAYS_MS.length || Date.now() >= until) break;
+    for (const pid of left) kill(pid);
+  }
+  log(`still running after being stopped (using ${name}): PID ${left.join(', ')}.`);
+  return true;
+}
+
+async function removeTempDirQuickly(dirPath: string): Promise<boolean> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      await fsp.rm(dirPath, { recursive: true, force: true });
+      if (!fs.existsSync(dirPath)) return true;
+    } catch {
+      // retry after brief delay
+    }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  return false;
+}
+
+async function removeTempDirReliably(dirPath: string, budgetMs: number): Promise<void> {
   // On Windows, headless Edge/Chrome child processes (Crashpad/GPU) can hold file locks inside
-  // `--user-data-dir` for a few hundred ms after main process exit; retry patiently so %TEMP% never leaks!
-  const maxAttempts = 24;
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+  // `--user-data-dir` for a few hundred ms after main process exit; on a fully busy machine the profile
+  // stayed locked for 12-33 s after Edge was stopped (measured). Retry patiently so %TEMP% never leaks!
+  const until = Date.now() + budgetMs;
+  do {
     try {
       await fsp.rm(dirPath, { recursive: true, force: true });
       if (!fs.existsSync(dirPath)) return;
@@ -338,7 +606,7 @@ async function removeTempDirReliably(dirPath: string): Promise<void> {
       // retry after brief delay
     }
     await new Promise((r) => setTimeout(r, 150));
-  }
+  } while (Date.now() < until);
 }
 
 /**
@@ -351,8 +619,13 @@ export async function rasterizeSvgWithLocalBrowser(
   svg: string,
   width: number,
   height: number,
-  /** Test seam only: a stand-in browser executable, leading args and a shorter per-attempt timeout. */
-  testOverrides?: { browserBin: string; argsPrefix?: string[]; attemptTimeoutMs?: number },
+  /** Test seam only: a stand-in browser executable, leading args, timeout and deterministic deadline trigger. */
+  testOverrides?: {
+    browserBin: string;
+    argsPrefix?: string[];
+    attemptTimeoutMs?: number;
+    armTimeout?: (fire: () => void, ms: number, attempt: number) => () => void;
+  },
 ): Promise<Uint8Array | null> {
   const browserBin = testOverrides?.browserBin ?? findLocalChromiumBinary();
   if (!browserBin) {
@@ -362,9 +635,13 @@ export async function rasterizeSvgWithLocalBrowser(
 
   const w = Math.max(160, Math.min(2400, Math.round(width)));
   const h = Math.max(160, Math.min(2400, Math.round(height)));
+  // Start time of everything this call starts: only processes started after it are ever stopped.
+  const createdAtMs = Date.now();
   const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'free2dcad-png-'));
   const htmlPath = path.join(tmpDir, 'preview.html');
   const pngPath = path.join(tmpDir, 'preview.png');
+  // Set when a started process handed over to another browser process that the started PID does not cover.
+  let browsersMayRemain = false;
 
   try {
     const svgBase64 = Buffer.from(svg, 'utf8').toString('base64');
@@ -386,11 +663,18 @@ export async function rasterizeSvgWithLocalBrowser(
       const profileDir = path.join(tmpDir, `profile-${attempt}`);
       await fsp.mkdir(profileDir, { recursive: true });
       await fsp.rm(pngPath, { force: true });
-      const { png, failure } = await runHeadlessScreenshotAttempt(
+      const { png, failure, handedOver } = await runHeadlessScreenshotAttempt(
         browserBin,
         [
           ...(testOverrides?.argsPrefix ?? []),
           '--headless=new',
+          // Edge on Windows relaunches itself in a new process when a Windows compatibility layer is set for
+          // it (the __COMPAT_LAYER environment variable, which a process can inherit). Since Edge 159 the
+          // process we start then exits with code 0 at once and the screenshot comes seconds later from the
+          // new process. This Edge switch skips that relaunch, so the started process writes the screenshot.
+          // Chrome and Chromium ignore it (Playwright passes it to every Chromium-based browser it starts).
+          // It is undocumented and may go away, so a handover is also waited for below.
+          '--edge-skip-compat-layer-relaunch',
           '--no-sandbox',
           '--disable-gpu',
           '--disable-crash-reporter',
@@ -408,7 +692,9 @@ export async function rasterizeSvgWithLocalBrowser(
         ],
         pngPath,
         testOverrides?.attemptTimeoutMs ?? PNG_ATTEMPT_TIMEOUT_MS,
+        testOverrides?.armTimeout ? (fire, ms) => testOverrides.armTimeout!(fire, ms, attempt) : undefined,
       );
+      if (handedOver) browsersMayRemain = true;
       if (png) {
         lastPngRasterFailure = null;
         return png;
@@ -421,7 +707,11 @@ export async function rasterizeSvgWithLocalBrowser(
     lastPngRasterFailure = `${path.basename(browserBin)} failed: ${err instanceof Error ? err.message : String(err)}`;
     return null;
   } finally {
-    await removeTempDirReliably(tmpDir);
+    // The process list is only read when something may still run (a handover, or a folder still in use),
+    // because that lookup takes one to several seconds on Windows.
+    const stopped =
+      (browsersMayRemain || !(await removeTempDirQuickly(tmpDir))) && (await stopBrowsersUsingTempDir(tmpDir, createdAtMs));
+    await removeTempDirReliably(tmpDir, stopped ? 30_000 : 10_000);
   }
 }
 

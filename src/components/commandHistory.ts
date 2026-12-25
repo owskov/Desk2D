@@ -1,10 +1,36 @@
 export type LogEntry = { readonly id: number; readonly raw: string };
+export type LogOrigin = 'user' | 'passive';
+export interface HistoryState {
+  readonly entries: LogEntry[];
+  readonly follow: number;
+}
 
 // Each dispatch trims the previous history, never the incoming batch.
 export function appendHistory(previous: LogEntry[], batch: LogEntry[], opening = false): LogEntry[] {
   if (!batch.length) return previous;
   const kept = opening ? previous.filter(entry => !entry.raw.startsWith('Loaded sample "')) : previous;
   return kept.slice(-500).concat(batch);
+}
+
+// User-driven writes return the history pane to the newest line; passive/background
+// lines leave a manual scroll position untouched.
+export function commitHistory(
+  state: HistoryState,
+  batch: LogEntry[],
+  options: { opening?: boolean; origin?: LogOrigin } = {},
+): HistoryState {
+  if (!batch.length) return state;
+  const entries = appendHistory(state.entries, batch, options.opening ?? false);
+  const follow = options.origin === 'passive' ? state.follow : state.follow + 1;
+  return { entries, follow };
+}
+
+export function requestFollow(state: HistoryState): HistoryState {
+  return { entries: state.entries, follow: state.follow + 1 };
+}
+
+export function clearHistory(state: HistoryState): HistoryState {
+  return { entries: [], follow: state.follow + 1 };
 }
 
 // null follows the bottom. A partially visible first row has a negative offset.
@@ -14,7 +40,7 @@ export function readPosition(
   ids: readonly number[], scrollTop: number, maxScroll: number,
   bounds: (index: number) => { top: number; bottom: number },
 ): ReadingPosition {
-  if (maxScroll - scrollTop <= 1) return null;
+  if (maxScroll - scrollTop <= 2) return null;
   let lo = 0, hi = ids.length;
   while (lo < hi) {
     const mid = Math.floor((lo + hi) / 2);

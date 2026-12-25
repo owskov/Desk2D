@@ -1,24 +1,32 @@
 import {
   angleBetweenPoints,
   arcEndpoints,
+  arcSweepCCW,
   arcToBulge,
   blendControlPoints,
   booleanLoops2D,
+  booleanLoopsWithCurves2D,
   BooleanOp,
+  bulgeToArc,
   closestPointOnArc,
   dist,
   distPointToSegment,
   generateHelix2D,
   matBlockTransform,
   Point2D,
+  polylineIsClosedLoop,
   PolylineVertex,
   polygonBooleanArea,
-  reversePoints,
+  compactExactLoops,
+  fillLoopsArea,
+  type ExactLoopArea,
   reversePolylineVertices,
+  reverseSpline,
   sampleArc,
   polygonSignedArea,
   samplePolyline,
   simplifyPolylineDP,
+  TWO_PI,
   unitDir,
 } from '@geom/index';
 import {
@@ -48,6 +56,7 @@ import {
   computeSuperHatch,
   superHatchWorkEstimate,
   detectFillArea,
+  insertFillInDrawOrder,
   fillAreaOfShape,
   groupSelectedFillAreas,
   matchLoopsToSources,
@@ -55,6 +64,13 @@ import {
   describeFillLoops,
   ensureLayer,
   entityFillLoops,
+  expandOperandEdgeCurves,
+  reconstructRegionCurves,
+  type RegionCurveSpan,
+  type RegionSourceCurve,
+  exactFillLoopTags,
+  exactTagFromEntity,
+  fillExactTags,
   fillTargetLayer,
   formatFillArea,
   formatSuperHatchSummary,
@@ -62,24 +78,31 @@ import {
   makeSuperHatchItemBlock,
   registerSuperHatchBlocks,
   SuperHatchOptions,
+  type SuperHatchStats,
+  type CadUnit,
   DimensionalConstraintKind,
   entityDistanceToPoint,
   explodeTextToPolylines,
   missingStrokeGlyphs,
+  shownEngravingLines,
   flattenDocument2D,
   flattenDocument2DWithStats,
   GeometricConstraintKind,
   BlockDefinition,
   GradientEntity,
+  getLayer,
   getLayerMap,
   isEntityLocked,
   isEntityVisible,
+  FREEZE_CURRENT_REFUSED,
   layerDeleteForce,
+  XREF_LAYER_UNCHANGED_NOTE,
+  xrefHasLayer,
   layerFreezeByEntity,
   layerMakeCurrent,
-  layerMerge,
   layerThawAll,
   makeBaseProps,
+  mmPerUnit,
   ParametricConstraint,
   pickBestEntity,
   PolylineEntity,
@@ -88,6 +111,9 @@ import {
   resolveDynamicInsertEntities,
   selectEntitiesByFence,
   selectEntitiesByLasso,
+  isTypedCommaModeActive,
+  parseCadInput,
+  parseCommandNumber,
   selectSimilarEntities,
   setDimensionInspection,
   spaceDimensionsEvenly,
@@ -107,6 +133,7 @@ import {
   bindDimensionAssociations,
   closestEndpointIndex,
   closestPolylineEdgeIndices,
+  entityConstraintPoints,
   deleteConstraintsForEntities,
   isEntityCompatibleForConstraint,
   measureDimensionInputValue,
@@ -123,27 +150,133 @@ import {
   evalParamExpr,
   resolveParameters,
   dimensionValueMustBePositive,
+  addRuleKeepingCorners,
+  updateRuleKeepingCorners,
+  polylineSegmentArc,
+  redundantRuleFeedback,
 } from '@parametric/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
+import { dimLayerNote, dimLayerOutcome } from '@core/annotationLayer';
 import { annotationLayerFor, createDimInspectOptionsState, createQdimPlaceState, createVerbFirstPickState, qdimHasChain, unusableLayerMessage } from './annotatePlacement';
+import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
+import { evaluateFieldText } from '@scripting/index';
 
-function entityToClosedLoops(ent: CadEntity): Point2D[][] | null {
-  if (ent.type === 'polyline' && ent.closed && ent.vertices.length >= 3) {
-    return [samplePolyline(ent.vertices, true)];
+/** Max radial chord deviation (sagitta) for polyline arcs in 2D Regions & Booleans: 0.005 mm (5 µm). */
+const BOOLEAN_ARC_MAX_SAGITTA_MM = 0.005;
+/** Hard upper bound per full circle so huge radii stay fast and bounded in vertex count. */
+const BOOLEAN_ARC_MAX_FULL_SEGMENTS = 1024;
+
+function sampleClosedPolylineForRegion(
+  vertices: readonly PolylineVertex[],
+  units: CadUnit,
+  curvesOut?: RegionCurveSpan[],
+): Point2D[] {
+  const n = vertices.length;
+  if (n < 2) return vertices.map((v) => ({ x: v.x, y: v.y }));
+  const maxSagitta = BOOLEAN_ARC_MAX_SAGITTA_MM / mmPerUnit(units);
+  const pts: Point2D[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = vertices[i];
+    const b = vertices[(i + 1) % n];
+    const bulge = a.bulge ?? 0;
+    if (Math.abs(bulge) < 1e-9) {
+      pts.push({ x: a.x, y: a.y });
+      continue;
+    }
+    const arc = bulgeToArc(a, b, bulge);
+    if (!arc) {
+      pts.push({ x: a.x, y: a.y });
+      continue;
+    }
+    const absSweep = arc.clockwise
+      ? arcSweepCCW(arc.endAngle, arc.startAngle)
+      : arcSweepCCW(arc.startAngle, arc.endAngle);
+    const signedSweep = arc.clockwise ? -absSweep : absSweep;
+    const minCircleSteps = Math.max(4, Math.ceil((absSweep / TWO_PI) * REGION_CIRCLE_SEGMENTS));
+    let steps = minCircleSteps;
+    if (arc.radius > maxSagitta && maxSagitta > 0) {
+      const cosHalf = Math.max(-1, Math.min(1, 1 - maxSagitta / arc.radius));
+      const maxDelta = 2 * Math.acos(cosHalf);
+      if (maxDelta > 1e-9) {
+        steps = Math.max(steps, Math.ceil(absSweep / maxDelta));
+      }
+    }
+    const maxSteps = Math.max(minCircleSteps, Math.ceil((absSweep / TWO_PI) * BOOLEAN_ARC_MAX_FULL_SEGMENTS));
+    steps = Math.min(steps, maxSteps);
+    const startVertex = pts.length;
+    pts.push({ x: a.x, y: a.y });
+    for (let j = 1; j < steps; j++) {
+      const ang = arc.startAngle + (signedSweep * j) / steps;
+      pts.push({
+        x: arc.center.x + arc.radius * Math.cos(ang),
+        y: arc.center.y + arc.radius * Math.sin(ang),
+      });
+    }
+    if (curvesOut) {
+      curvesOut.push({
+        kind: 'arc',
+        loopIndex: 0,
+        startVertex,
+        edgeCount: steps,
+        center: { x: arc.center.x, y: arc.center.y },
+        radius: arc.radius,
+        startAngle: arc.startAngle,
+        endAngle: arc.endAngle,
+        clockwise: Boolean(arc.clockwise),
+      });
+    }
+  }
+  return pts;
+}
+
+function entityToClosedLoopsWithCurves(
+  ent: CadEntity,
+  units: CadUnit = 'mm',
+): { loops: Point2D[][]; curves?: RegionCurveSpan[] } | null {
+  if (ent.type === 'polyline' && polylineIsClosedLoop(ent.vertices, ent.closed)) {
+    const curves: RegionCurveSpan[] = [];
+    const loop = sampleClosedPolylineForRegion(ent.vertices, units, curves);
+    return loop.length >= 3 ? { loops: [loop], ...(curves.length > 0 ? { curves } : {}) } : null;
   }
   if (ent.type === 'circle') {
-    return [
-      sampleArc(
-        { center: ent.center, radius: ent.radius, startAngle: 0, endAngle: Math.PI * 2, clockwise: false },
-        undefined,
-        REGION_CIRCLE_SEGMENTS,
-      ).slice(0, -1),
-    ];
+    const loop = sampleArc(
+      { center: ent.center, radius: ent.radius, startAngle: 0, endAngle: Math.PI * 2, clockwise: false },
+      undefined,
+      REGION_CIRCLE_SEGMENTS,
+    ).slice(0, -1);
+    return {
+      loops: [loop],
+      curves: [{ kind: 'circle', loopIndex: 0, center: { x: ent.center.x, y: ent.center.y }, radius: ent.radius }],
+    };
   }
   // Existing fills are never operands (a boolean must not consume the hatch instead of its outline).
   if (ent.type === 'hatch' || ent.type === 'gradient') return null;
-  // Regions keep their holes; closed splines, full ellipses and wipeouts use the shared sampler.
-  return entityFillLoops(ent);
+  if (ent.type === 'region') {
+    const loops = entityFillLoops(ent);
+    return loops ? { loops, ...(ent.curves && ent.curves.length > 0 ? { curves: ent.curves } : {}) } : null;
+  }
+  const loops = entityFillLoops(ent);
+  if (!loops) return null;
+  if (ent.type === 'ellipse' && loops.length === 1) {
+    return {
+      loops,
+      curves: [{ kind: 'ellipse', loopIndex: 0, center: { x: ent.center.x, y: ent.center.y }, rx: ent.rx, ry: ent.ry, rotation: ent.rotation }],
+    };
+  }
+  if (ent.type === 'spline' && loops.length === 1) {
+    return { loops, curves: [{ kind: 'smooth', loopIndex: 0 }] };
+  }
+  return { loops };
+}
+
+function entityToClosedLoops(ent: CadEntity, units: CadUnit = 'mm'): Point2D[][] | null {
+  return entityToClosedLoopsWithCurves(ent, units)?.loops ?? null;
+}
+
+/** Exact-area tags of an operand's loops: its own curve (a closed polyline, circle, …) or a region's stored tags. */
+function operandExactTags(ent: CadEntity, loops: readonly Point2D[][]): (ExactLoopArea | null)[] | undefined {
+  if (ent.type === 'region') return ent.exactLoops;
+  return loops.length === 1 ? compactExactLoops([exactTagFromEntity(loops[0], ent)]) : undefined;
 }
 
 function isRegionOperand(entity: CadEntity): boolean {
@@ -165,10 +298,33 @@ function booleanOptions(keep: boolean) {
   ];
 }
 
-function originalsNote(keep: boolean, count: number): string {
+function originalsNote(keep: boolean, count: number): HistoryText {
   return keep
-    ? `The ${count} original shape(s) were kept.`
-    : `The ${count} original shape(s) were replaced (Ctrl+Z undoes; turn on "Keep originals" to keep them).`;
+    ? historyCount(count, 'The original shape was kept.', 'The {count} original shapes were kept.')
+    : historyCount(count,
+      'The original shape was replaced (Ctrl+Z undoes; turn on "Keep originals" to keep it).',
+      'The {count} original shapes were replaced (Ctrl+Z undoes; turn on "Keep originals" to keep them).');
+}
+
+/** The SuperHatch errors of computeSuperHatch as UI-language parts (the numbers stay as values). */
+function superHatchErrorText(error: string): HistoryText {
+  const about = /^Too many items \(about (\d+)\)\. Use a larger item or spacing \(limit (\d+)\)\.$/.exec(error);
+  if (about) return historyPart('Too many items (about {count}). Use a larger item or spacing (limit {limit}).', { count: about[1], limit: about[2] });
+  const more = /^Too many items \(more than (\d+)\)\. Use a larger item or spacing\.$/.exec(error);
+  if (more) return historyPart('Too many items (more than {limit}). Use a larger item or spacing.', { limit: more[1] });
+  return historyPart(error);
+}
+
+/** formatSuperHatchSummary in the UI language: "3 × Tile (2 whole + 1 cut) · area … · covered …". */
+function superHatchSummaryText(stats: SuperHatchStats, units: CadUnit): HistoryText {
+  const items = stats.perItem
+    .filter((s) => s.whole + s.cut > 0)
+    .map((s) => historyPart('{count} × {name} ({whole} whole + {cut} cut)', { count: s.whole + s.cut, name: s.name, whole: s.whole, cut: s.cut }));
+  return historyPart('{items} · area {area} · covered {covered}', {
+    items: items.length ? historyJoin(items) : historyPart('0 items'),
+    area: formatFillArea(stats.fillArea, units),
+    covered: formatFillArea(stats.coveredArea, units),
+  });
 }
 
 function booleanSelectPrompt(name: string, count: number, mode: string | undefined, retain: boolean): string {
@@ -220,10 +376,15 @@ function runRegion(doc: CadDocument, ids: readonly string[], keep: boolean): Com
   const idSet = new Set(ids);
   for (const e of doc.entities) {
     if (!idSet.has(e.id) || isEntityLocked(e, doc) || e.type === 'region') continue;
-    const loops = entityToClosedLoops(e);
-    if (!loops) continue;
+    const extracted = entityToClosedLoopsWithCurves(e, doc.settings.units);
+    if (!extracted) continue;
     rmIds.add(e.id);
-    created.push({ ...makeBaseProps(doc), layer: e.layer, color: e.color, type: 'region', loops, fillOpacity: 0.16 });
+    const exactLoops = operandExactTags(e, extracted.loops);
+    created.push({
+      ...makeBaseProps(doc), layer: e.layer, color: e.color, type: 'region', loops: extracted.loops, fillOpacity: 0.16,
+      ...(exactLoops ? { exactLoops } : {}),
+      ...(extracted.curves ? { curves: extracted.curves } : {}),
+    });
   }
   if (created.length === 0) {
     return {
@@ -237,13 +398,18 @@ function runRegion(doc: CadDocument, ids: readonly string[], keep: boolean): Com
     docPatch: (d) => ({ ...d, entities: [...(keep ? d.entities : d.entities.filter((e) => !rmIds.has(e.id))), ...created] }),
     pushUndo: true,
     selection: new Set(created.map((r) => r.id)),
-    logs: [`REGION: Created ${created.length} region(s). ${REGION_EXPLAINER} ${originalsNote(keep, rmIds.size)}`],
+    logs: [historyLineCount(created.length, 'REGION: Created 1 region. {explainer} {originals}', 'REGION: Created {count} regions. {explainer} {originals}', {
+      explainer: historyPart(REGION_EXPLAINER),
+      originals: originalsNote(keep, rmIds.size),
+    })],
   };
 }
 
-function areaLabel(doc: CadDocument, area: number): string {
+function areaLabel(doc: CadDocument, area: number): HistoryText {
   // Regions keep polygon loops, including when a curved outline was sampled in an earlier command.
-  return `area ≈${Number(area.toPrecision(5))} ${doc.settings.units}² (${formatFillArea(area, doc.settings.units)})`;
+  return historyPart('area ≈{value} {units}² ({fill})', {
+    value: Number(area.toPrecision(5)), units: doc.settings.units, fill: formatFillArea(area, doc.settings.units),
+  });
 }
 
 function runBoolean(cmd: 'UNION' | 'SUBTRACT' | 'INTERSECT', doc: CadDocument, orderedIds: readonly string[], keep: boolean): CommandActionResult {
@@ -251,22 +417,41 @@ function runBoolean(cmd: 'UNION' | 'SUBTRACT' | 'INTERSECT', doc: CadDocument, o
   const loopEntities = orderedIds
     .map((id) => byId.get(id))
     .filter((e): e is CadEntity => !!e && !isEntityLocked(e, doc))
-    .map((e) => ({ entity: e, loops: entityToClosedLoops(e) }))
-    .filter((x): x is { entity: CadEntity; loops: Point2D[][] } => x.loops !== null);
+    .map((e) => {
+      const extracted = entityToClosedLoopsWithCurves(e, doc.settings.units);
+      return extracted ? { entity: e, loops: extracted.loops, curves: extracted.curves } : null;
+    })
+    .filter((x): x is { entity: CadEntity; loops: Point2D[][]; curves: RegionCurveSpan[] | undefined } => x !== null);
   if (loopEntities.length < 2) {
     const what =
       cmd === 'SUBTRACT'
-        ? 'a base shape and at least 1 shape to remove'
-        : 'at least 2 closed shapes (closed polylines, circles, ellipses or regions)';
+        ? historyPart('a base shape and at least 1 shape to remove')
+        : historyPart('at least 2 closed shapes (closed polylines, circles, ellipses or regions)');
     return {
       nextState: booleanSelectState(cmd, loopEntities.map((x) => x.entity.id), keep),
-      logs: [`${cmd}: Needs ${what} — ${loopEntities.length} usable shape(s) picked so far. Click more, or Esc to cancel.`],
+      logs: [historyLineCount(loopEntities.length,
+        '{cmd}: Needs {what} — 1 usable shape picked so far. Click more, or Esc to cancel.',
+        '{cmd}: Needs {what} — {count} usable shapes picked so far. Click more, or Esc to cancel.', { cmd, what })],
     };
   }
   const op: BooleanOp = cmd === 'UNION' ? 'union' : cmd === 'SUBTRACT' ? 'subtract' : 'intersect';
+  const hasAnyCurves = loopEntities.some((x) => Boolean(x.curves && x.curves.length > 0));
   let resultLoops = loopEntities[0].loops;
-  for (let i = 1; i < loopEntities.length; i++) {
-    resultLoops = booleanLoops2D(resultLoops, loopEntities[i].loops, op);
+  let resultCurves: RegionCurveSpan[] | undefined;
+  if (hasAnyCurves) {
+    const sourceTable: RegionSourceCurve[] = [];
+    let curEdgeCurves = expandOperandEdgeCurves(loopEntities[0].loops, loopEntities[0].curves, sourceTable);
+    for (let i = 1; i < loopEntities.length; i++) {
+      const nextEdgeCurves = expandOperandEdgeCurves(loopEntities[i].loops, loopEntities[i].curves, sourceTable);
+      const step = booleanLoopsWithCurves2D(resultLoops, curEdgeCurves, loopEntities[i].loops, nextEdgeCurves, op);
+      resultLoops = step.loops;
+      curEdgeCurves = step.edgeCurves;
+    }
+    resultCurves = reconstructRegionCurves(resultLoops, curEdgeCurves, sourceTable);
+  } else {
+    for (let i = 1; i < loopEntities.length; i++) {
+      resultLoops = booleanLoops2D(resultLoops, loopEntities[i].loops, op);
+    }
   }
   const baseArea = polygonBooleanArea(loopEntities[0].loops);
   if (resultLoops.length === 0) {
@@ -277,15 +462,17 @@ function runBoolean(cmd: 'UNION' | 'SUBTRACT' | 'INTERSECT', doc: CadDocument, o
       return {
         nextState: booleanSelectState('SUBTRACT', [], keep),
         logs: [
-          'SUBTRACT: Nothing would be left — the first shape you picked (the one to cut FROM) lies completely inside the shape(s) you are removing. ' +
-            'Wrong order? Pick the base shape first, then the hole(s). Subtract is ready to try again. Nothing was changed.',
+          'SUBTRACT: Nothing would be left — the first shape you picked (the one to cut FROM) lies completely inside the shapes you are removing. Wrong order? Pick the base shape first, then the holes. Subtract is ready to try again. Nothing was changed.',
         ],
         selection: new Set(),
       };
     }
-    return { nextState: null, logs: [`${cmd}: The result is empty. Nothing was changed.`], selection: new Set() };
+    return { nextState: null, logs: [historyLine('{cmd}: The result is empty. Nothing was changed.', { cmd })], selection: new Set() };
   }
-  const resultArea = polygonBooleanArea(resultLoops);
+  // Result loops that are an operand's loop unchanged keep its exact area (area-polylinjebuer-01).
+  const operandTags = loopEntities.flatMap((x) => operandExactTags(x.entity, x.loops) ?? []);
+  const exactLoops = exactFillLoopTags(null, resultLoops, undefined, operandTags);
+  const resultArea = exactLoops ? fillLoopsArea(resultLoops, exactLoops) : polygonBooleanArea(resultLoops);
   // "Nothing cut away" only when no cutter overlaps the base at all (a relative area test would refuse a
   // Ø10 mm bolt hole in a 10 m slab).
   if (
@@ -294,7 +481,7 @@ function runBoolean(cmd: 'UNION' | 'SUBTRACT' | 'INTERSECT', doc: CadDocument, o
   ) {
     return {
       nextState: null,
-      logs: ['SUBTRACT: The shape(s) to remove do not overlap the first shape, so nothing was cut away. Nothing was changed.'],
+      logs: ['SUBTRACT: The shapes to remove do not overlap the first shape, so nothing was cut away. Nothing was changed.'],
       selection: new Set(),
     };
   }
@@ -306,17 +493,26 @@ function runBoolean(cmd: 'UNION' | 'SUBTRACT' | 'INTERSECT', doc: CadDocument, o
     type: 'region',
     loops: resultLoops,
     fillOpacity: 0.18,
+    ...(exactLoops ? { exactLoops } : {}),
+    ...(resultCurves ? { curves: resultCurves } : {}),
   };
   // Boolean output: CCW outer loops (positive area) each followed by their CW holes.
   const pieces = resultLoops.filter((l) => polygonSignedArea(l) > 0).length;
-  const pieceNote = pieces > 1 ? ` The result has ${pieces} separate pieces in one region.` : '';
+  const pieceNote = pieces > 1 ? historyPart(' The result has {count} separate pieces in one region.', { count: pieces }) : '';
   return {
     nextState: null,
     docPatch: (d) => ({ ...d, entities: [...(keep ? d.entities : d.entities.filter((e) => !rmIds.has(e.id))), reg] }),
     pushUndo: true,
     selection: new Set([reg.id]),
     logs: [
-      `${cmd}: Boolean ${op} succeeded (${resultLoops.length} loop(s), ${areaLabel(doc, resultArea)}).${pieceNote} ${originalsNote(keep, rmIds.size)}`,
+      historyLine('{cmd}: Boolean {op} succeeded ({loops}, {area}).{pieces} {originals}', {
+        cmd,
+        op: historyPart(op),
+        loops: historyCount(resultLoops.length, '1 loop', '{count} loops'),
+        area: areaLabel(doc, resultArea),
+        pieces: pieceNote,
+        originals: originalsNote(keep, rmIds.size),
+      }),
     ],
   };
 }
@@ -872,7 +1068,7 @@ function applyDirectConstraintPatch(
   const dof = analyzeParametricDof(withCon);
   const nonRedundant = constraintsToAdd.filter((c) => !dof.redundantConstraintIds.includes(c.id));
   if (nonRedundant.length === 0 && newIds.size > 0) {
-    return { doc: originalDoc, warning: paramMsg('redundantSkip'), rolledBack: true, redundant: true };
+    return { doc: originalDoc, warning: redundantRuleFeedback(originalDoc, inputConstraints[0]).message, rolledBack: true, redundant: true };
   }
   const cleanDoc: CadDocument =
     nonRedundant.length === constraintsToAdd.length
@@ -890,6 +1086,19 @@ function applyDirectConstraintPatch(
     return { doc: originalDoc, warning: why.message, rolledBack: true, removableIds: why.removableIds };
   }
   return { doc: solved.doc, rolledBack: false };
+}
+
+/**
+ * One new dimensional rule (DC commands) with the sketch-dimension corner plan (`addRuleKeepingCorners`); the
+ * constraint badges are switched on as for every other direct constraint.
+ */
+function applyDimensionalKeepingCorners(
+  doc: CadDocument,
+  c: ParametricConstraint,
+): { ok: true; doc: CadDocument; note?: string } | { ok: false; reason: string; message: string; removableIds?: string[] } {
+  const res = addRuleKeepingCorners(doc, c);
+  if (!res.ok) return res.reason === 'redundant' ? { ...res, message: paramMsg('redundantSkip') } : res;
+  return { ...res, doc: { ...res.doc, settings: { ...res.doc.settings, showConstraints: true } } };
 }
 
 function delConstraintPickState(total: number, entityIds: string[] = [], affected = 0): ActiveCommandState {
@@ -1034,6 +1243,51 @@ function buildGeomConstraintForSingle(
   };
 }
 
+/** Find an already-shared endpoint pair between `e1` and `e2` (within scale-aware tolerance). When several pairs meet (e.g. a closed loop), choose the one nearest the clicks. */
+function sharedEndpointPair(
+  e1: CadEntity,
+  e2: CadEntity,
+  p1: Point2D,
+  p2: Point2D,
+  includeCenter: boolean,
+): [number, number] | undefined {
+  const pts1 = entityConstraintPoints(e1, includeCenter);
+  const pts2 = entityConstraintPoints(e2, includeCenter);
+  if (pts1.length === 0 || pts2.length === 0) return undefined;
+  let extent = 1;
+  let minSpan = Infinity;
+  for (const pts of [pts1, pts2]) {
+    for (let a = 0; a < pts.length; a++) {
+      const pa = pts[a].point;
+      extent = Math.max(extent, Math.abs(pa.x), Math.abs(pa.y));
+      for (let b = a + 1; b < pts.length; b++) {
+        const d = dist(pa, pts[b].point);
+        if (d > 1e-12 && d < minSpan) minSpan = d;
+      }
+    }
+  }
+  const baseTol = Math.max(1e-6, Math.min(1e-4, extent * 1e-6));
+  const meetTol = Number.isFinite(minSpan) ? Math.min(baseTol, minSpan * 1e-3) : baseTol;
+  const sameEntity = e1.id === e2.id;
+  let bestPair: [number, number] | undefined;
+  let bestClickDist = Infinity;
+  let bestGap = Infinity;
+  for (const a of pts1) {
+    for (const b of pts2) {
+      if (sameEntity && a.index === b.index) continue;
+      const gap = dist(a.point, b.point);
+      if (gap > meetTol) continue;
+      const clickDist = dist(a.point, p1) + dist(b.point, p2);
+      if (clickDist < bestClickDist - 1e-9 || (Math.abs(clickDist - bestClickDist) <= 1e-9 && gap < bestGap)) {
+        bestClickDist = clickDist;
+        bestGap = gap;
+        bestPair = [a.index, b.index];
+      }
+    }
+  }
+  return bestPair;
+}
+
 function buildGeomConstraintForPair(
   kind: GeometricConstraintKind,
   e1: CadEntity,
@@ -1044,17 +1298,55 @@ function buildGeomConstraintForPair(
 ): ParametricConstraint {
   let pointIndices: number[] | undefined;
   if ((kind === 'coincident' || kind === 'smooth') && p1 && p2) {
-    const i1 = closestEndpointIndex(e1, p1, kind === 'coincident');
-    const i2 = closestEndpointIndex(e2, p2, kind === 'coincident');
-    // Two lines clicked somewhere along their length (not clearly at an end): join the nearest pair of ends — a
-    // click in the middle must never swing a line across the drawing to its far end.
+    const includeCenter = kind === 'coincident';
+    const shared = sharedEndpointPair(e1, e2, p1, p2, includeCenter);
+    const i1 = closestEndpointIndex(e1, p1, includeCenter);
+    const i2 = closestEndpointIndex(e2, p2, includeCenter);
+    // Click clearly near a specific endpoint (within 1/4 of the entity's endpoint span).
     const clearlyAtEnd = (e: CadEntity, p: Point2D, i: number | undefined): boolean => {
-      if (e.type !== 'line' || i === undefined) return true;
-      const end = i === 0 ? e.p1 : e.p2;
-      return Math.hypot(p.x - end.x, p.y - end.y) <= Math.hypot(e.p2.x - e.p1.x, e.p2.y - e.p1.y) / 4;
+      if (i === undefined) return false;
+      if (e.type === 'line') {
+        const end = i === 0 ? e.p1 : e.p2;
+        return dist(p, end) <= dist(e.p1, e.p2) / 4;
+      }
+      if (e.type === 'spline' && e.points.length >= 2) {
+        const p0 = e.points[0];
+        const pEnd = e.points[e.points.length - 1];
+        const end = i === 0 ? p0 : pEnd;
+        return dist(p, end) <= dist(p0, pEnd) / 4;
+      }
+      if (e.type === 'arc' && (i === 0 || i === 1)) {
+        const s = { x: e.center.x + e.radius * Math.cos(e.startAngle), y: e.center.y + e.radius * Math.sin(e.startAngle) };
+        const t = { x: e.center.x + e.radius * Math.cos(e.endAngle), y: e.center.y + e.radius * Math.sin(e.endAngle) };
+        const end = i === 0 ? s : t;
+        return dist(p, end) <= Math.max(dist(s, t), e.radius) / 4;
+      }
+      return true;
     };
-    const vague = kind === 'coincident' && e1.type === 'line' && e2.type === 'line' && !(clearlyAtEnd(e1, p1, i1) && clearlyAtEnd(e2, p2, i2));
-    if (i1 !== undefined && i2 !== undefined && !vague) pointIndices = [i1, i2];
+    if (kind === 'smooth') {
+      // Smooth join: if the two curves already meet at a shared endpoint, always use that junction
+      // regardless of where along the line/curve the user clicked; otherwise use the ends nearest the clicks.
+      if (shared) {
+        pointIndices = shared;
+      } else if (i1 !== undefined && i2 !== undefined) {
+        pointIndices = [i1, i2];
+      }
+    } else if (shared) {
+      // Coincident: if the entities already meet at a shared endpoint, use that shared point unless the user
+      // explicitly clicked clearly on BOTH ends of a different pair (e.g. closing the far ends into a loop).
+      const explicitOtherEnds =
+        i1 !== undefined &&
+        i2 !== undefined &&
+        (i1 !== shared[0] || i2 !== shared[1]) &&
+        clearlyAtEnd(e1, p1, i1) &&
+        clearlyAtEnd(e2, p2, i2);
+      pointIndices = explicitOtherEnds ? [i1, i2] : shared;
+    } else {
+      // Two lines clicked somewhere along their length (not clearly at an end): join the nearest pair of ends — a
+      // click in the middle must never swing a line across the drawing to its far end.
+      const vague = e1.type === 'line' && e2.type === 'line' && !(clearlyAtEnd(e1, p1, i1) && clearlyAtEnd(e2, p2, i2));
+      if (i1 !== undefined && i2 !== undefined && !vague) pointIndices = [i1, i2];
+    }
   } else if (
     (kind === 'parallel' || kind === 'perpendicular' || kind === 'collinear' || kind === 'equal' || kind === 'tangent') &&
     (e1.type === 'polyline' || e2.type === 'polyline') &&
@@ -1085,6 +1377,11 @@ function deriveDimPointIndices(
     if (e.type === 'polyline' && (kind === 'distance' || kind === 'horizontalDist' || kind === 'verticalDist' || kind === 'angle')) {
       return closestPolylineEdgeIndices(e, clicks[0]);
     }
+    // A radius / diameter on the curved segment of a polyline (a polyline fillet), as SKETCHDIM measures it.
+    if (e.type === 'polyline' && (kind === 'radius' || kind === 'diameter')) {
+      const pair = closestPolylineEdgeIndices(e, clicks[0]);
+      return pair && polylineSegmentArc(e, pair[0]) ? pair : undefined;
+    }
     return undefined;
   }
   if (entities.length === 2 && clicks.length >= 2) {
@@ -1093,12 +1390,37 @@ function deriveDimPointIndices(
       const i2 = closestEndpointIndex(entities[1], clicks[1], true);
       if (i1 !== undefined && i2 !== undefined) return [i1, i2];
     } else if (kind === 'angle' && (entities[0].type === 'polyline' || entities[1].type === 'polyline')) {
+      // Two edges of one polyline are two entries of the same object, each with its own clicked segment.
       const i1 = entities[0].type === 'polyline' ? (closestPolylineEdgeIndices(entities[0], clicks[0])?.[0] ?? 0) : 0;
       const i2 = entities[1].type === 'polyline' ? (closestPolylineEdgeIndices(entities[1], clicks[1])?.[0] ?? 0) : 0;
       return [i1, i2];
     }
   }
   return undefined;
+}
+
+/** A preselected ellipse cannot take a rule yet: say so instead of skipping it in silence. */
+function ellipseSkipLogs(cmd: string, sel: readonly CadEntity[]): string[] {
+  let n = 0;
+  for (const e of sel) if (e.type === 'ellipse') n++;
+  return n ? [paramMsg('gcEllipseSkipped', { cmd, n })] : [];
+}
+
+/** True when the nearest unlocked object under the cursor is an ellipse, which cannot take a rule yet. */
+function ellipseUnderCursor(doc: CadDocument, pt: Point2D, tol: number): boolean {
+  return pickBestEntity(doc, pt, tol, (e) => !isEntityLocked(e, doc))?.type === 'ellipse';
+}
+
+/**
+ * Join points uses the centre of a circle (it has no other point). Say so when the other side is not a centre
+ * too, so a point never moves into the middle of a circle without a word.
+ */
+function circleCentreJoinLogs(cmd: string, c: ParametricConstraint, e1: CadEntity, e2: CadEntity): string[] {
+  if (c.kind !== 'coincident') return [];
+  const centre = (e: CadEntity, i: number | undefined) => e.type === 'circle' || (e.type === 'arc' && (i ?? 2) === 2);
+  const [i1, i2] = c.pointIndices ?? [];
+  const hit = (e1.type === 'circle' && !centre(e2, i2)) || (e2.type === 'circle' && !centre(e1, i1));
+  return hit ? [paramMsg('gcCircleCentre', { cmd })] : [];
 }
 
 /** Resolve selected entities in user selection order (not document creation order!). */
@@ -1112,6 +1434,148 @@ function orderedSelectedEntities(doc: CadDocument, selectedIds: ReadonlySet<stri
   }
   return out;
 }
+
+// --- A whole figure selected before a dimension or shape-rule tool (lodret-afstand-markering-01) ---
+// A selected rectangle used to give its first edge to the tool: Vertical distance bound the bottom (dY = 0) and the
+// plate became a triangle. A figure is several edges, so the tool binds an edge only when the selection says which.
+
+/** A polyline with more than one edge: selecting it does not say which edge a tool should use. */
+function isMultiEdgePolyline(e: CadEntity): boolean {
+  if (e.type !== 'polyline') return false;
+  const n = e.vertices.length;
+  return (e.closed && n > 2 ? n : n - 1) > 1;
+}
+
+/** Two of the selected lines or polylines share an end: they are parts of one figure, not separate objects. */
+function selectionHasJoinedLines(sel: readonly CadEntity[]): boolean {
+  const ends: Array<{ id: string; p: Point2D }> = [];
+  for (const e of sel) {
+    if (e.type === 'line') ends.push({ id: e.id, p: e.p1 }, { id: e.id, p: e.p2 });
+    else if (e.type === 'polyline' && e.vertices.length >= 2) {
+      ends.push({ id: e.id, p: e.vertices[0] }, { id: e.id, p: e.vertices[e.vertices.length - 1] });
+    }
+  }
+  for (let i = 0; i < ends.length; i++) {
+    for (let k = i + 1; k < ends.length; k++) {
+      if (ends[i].id !== ends[k].id && Math.hypot(ends[i].p.x - ends[k].p.x, ends[i].p.y - ends[k].p.y) <= 1e-6) return true;
+    }
+  }
+  return false;
+}
+
+interface FigureEdge {
+  entity: CadEntity;
+  /** Solver point indices of the edge's two ends (polyline vertices, or 0/1 for a line). */
+  ia: number;
+  ib: number;
+  a: Point2D;
+  b: Point2D;
+}
+
+/**
+ * The straight edges of ONE selected closed figure: a closed polyline (no arc segments), or selected lines that
+ * join end to end into one closed loop. Anything else returns null.
+ */
+function closedFigureEdges(sel: readonly CadEntity[]): FigureEdge[] | null {
+  if (sel.length === 1 && sel[0].type === 'polyline') {
+    const p = sel[0];
+    const n = p.vertices.length;
+    const first = p.vertices[0];
+    const last = p.vertices[n - 1];
+    const loopsBack = n >= 4 && Math.hypot(first.x - last.x, first.y - last.y) <= 1e-9;
+    if (n < 3 || (!p.closed && !loopsBack)) return null;
+    const segs = p.closed ? n : n - 1;
+    const out: FigureEdge[] = [];
+    for (let i = 0; i < segs; i++) {
+      if (polylineSegmentArc(p, i)) return null;
+      const j = (i + 1) % n;
+      const a = p.vertices[i];
+      const b = p.vertices[j];
+      if (Math.hypot(b.x - a.x, b.y - a.y) > 1e-9) out.push({ entity: p, ia: i, ib: j, a, b });
+    }
+    return out.length >= 3 ? out : null;
+  }
+  if (sel.length < 3 || !sel.every((e) => e.type === 'line')) return null;
+  const lines = sel as Extract<CadEntity, { type: 'line' }>[];
+  let extent = 1;
+  for (const l of lines) extent = Math.max(extent, Math.abs(l.p1.x), Math.abs(l.p1.y), Math.abs(l.p2.x), Math.abs(l.p2.y));
+  const tol = 1e-6 * extent;
+  const same = (p: Point2D, q: Point2D) => Math.hypot(p.x - q.x, p.y - q.y) <= tol;
+  const parent = lines.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  for (let i = 0; i < lines.length; i++) {
+    for (const end of [lines[i].p1, lines[i].p2]) {
+      let meets = 0;
+      for (let k = 0; k < lines.length; k++) {
+        if (k === i) continue;
+        if (same(end, lines[k].p1) || same(end, lines[k].p2)) {
+          meets++;
+          parent[find(i)] = find(k);
+        }
+      }
+      if (meets !== 1) return null;
+    }
+  }
+  if (lines.some((_, i) => find(i) !== find(0))) return null;
+  return lines.map((l) => ({ entity: l, ia: 0, ib: 1, a: l.p1, b: l.p2 }));
+}
+
+/**
+ * Vertical distance on a whole figure means its height, Horizontal distance its width. Only an edge that runs
+ * exactly along that direction across the full figure says so; the leftmost (height) or lowest (width) is used, with
+ * its lower / left end first so that end stays put. Null when no edge does (a skewed or rounded figure).
+ */
+function figureSpanTarget(
+  edges: readonly FigureEdge[],
+  kind: 'horizontalDist' | 'verticalDist',
+): { edge: FigureEdge; pointIndices: [number, number]; value: number; part: 'height' | 'width' } | null {
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const e of edges) {
+    for (const p of [e.a, e.b]) {
+      minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+      minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+    }
+  }
+  const vertical = kind === 'verticalDist';
+  const span = vertical ? maxY - minY : maxX - minX;
+  const tol = 1e-6 * Math.max(1, maxX - minX, maxY - minY);
+  if (!(span > tol)) return null;
+  let best: FigureEdge | null = null;
+  for (const e of edges) {
+    const across = vertical ? Math.abs(e.b.x - e.a.x) : Math.abs(e.b.y - e.a.y);
+    const along = vertical ? Math.abs(e.b.y - e.a.y) : Math.abs(e.b.x - e.a.x);
+    if (across > tol || Math.abs(along - span) > tol) continue;
+    const key = vertical ? Math.min(e.a.x, e.b.x) : Math.min(e.a.y, e.b.y);
+    const bestKey = best ? (vertical ? Math.min(best.a.x, best.b.x) : Math.min(best.a.y, best.b.y)) : Infinity;
+    if (key < bestKey - tol) best = e;
+  }
+  if (!best) return null;
+  const aFirst = vertical ? best.a.y <= best.b.y : best.a.x <= best.b.x;
+  return {
+    edge: best,
+    pointIndices: aFirst ? [best.ia, best.ib] : [best.ib, best.ia],
+    value: span,
+    part: vertical ? 'height' : 'width',
+  };
+}
+
+/** "Vertical distance · height, left edge": the tool name plus the part of the figure it binds. */
+function figurePartLabel(kind: DimensionalConstraintKind, part: 'height' | 'width'): string {
+  return `${constraintKindName(kind)} · ${paramMsg(part === 'height' ? 'figHeight' : 'figWidth')}`;
+}
+
+/** A single edge that lies across the measured direction measures 0 for Horizontal / Vertical distance. */
+function measuresZeroAcross(kind: DimensionalConstraintKind, measured: number | null, e: CadEntity): boolean {
+  if (kind !== 'horizontalDist' && kind !== 'verticalDist') return false;
+  if (measured === null || !Number.isFinite(measured)) return false;
+  let size = 1;
+  if (e.type === 'line') size = Math.max(size, Math.hypot(e.p2.x - e.p1.x, e.p2.y - e.p1.y));
+  else if (e.type === 'polyline') for (const v of e.vertices) size = Math.max(size, Math.abs(v.x), Math.abs(v.y));
+  return Math.abs(measured) <= 1e-9 * size;
+}
+
+/** Two edges of one polyline can take these rules (the solver keeps both edges in the same object). */
+const SAME_FIGURE_EDGE_RULES = new Set<GeometricConstraintKind>(['parallel', 'perpendicular', 'equal', 'collinear']);
 
 /**
  * Start any Free2dCad v3.0 command. Returns `null` if `cmd` is handled by core `commandRunner.ts`.
@@ -1138,7 +1602,9 @@ export function makeSelectedTextAnnotative(state: ActiveCommandState, doc: CadDo
     docPatch: markText,
     pushUndo: true,
     selection: ids,
-    logs: [`CANNOSCALE: ${ids.size === 1 ? '1 object is now annotative and follows' : `${ids.size} objects are now annotative and follow`} 1:${doc.settings.annotativeScale ?? 1}.`],
+    logs: [historyLineCount(ids.size,
+      'CANNOSCALE: 1 object is now annotative and follows 1:{scale}.', 'CANNOSCALE: {count} objects are now annotative and follow 1:{scale}.',
+      { scale: doc.settings.annotativeScale ?? 1 })],
   };
 }
 
@@ -1181,22 +1647,23 @@ export function refreshGradientState(state: ActiveCommandState, doc: CadDocument
   return { ...state, prompt: next.prompt, options: next.options, mode: next.mode };
 }
 
-/** "the area" / "an area with 2 hole(s)" / "3 separate areas with 1 hole(s)" for the fill message. */
-function fillWhat(loops: Point2D[][]): string {
+/** "the area" / "an area with 2 holes" / "3 separate areas with 1 hole" for the fill message. */
+function fillWhat(loops: Point2D[][]): HistoryText {
   const { pieces, holes } = describeFillLoops(loops);
-  const h = holes > 0 ? ` with ${holes} hole(s)` : '';
-  if (pieces > 1) return `${pieces} separate areas${h}`;
-  return holes > 0 ? `an area${h}` : 'the area';
+  const h = holes > 0 ? historyCount(holes, ' with 1 hole', ' with {count} holes') : '';
+  if (pieces > 1) return historyPart('{count} separate areas{holes}', { count: pieces, holes: h });
+  return holes > 0 ? historyPart('an area{holes}', { holes: h }) : historyPart('the area');
 }
 
 /** Honest associativity note: only loops that came from one closed shape follow later edits. */
-function assocNote(ids: readonly (string | null)[], fromRegion = false): string {
+function assocNote(ids: readonly (string | null)[], fromRegion = false): HistoryText | '' {
   const linked = ids.filter((id) => !!id).length;
-  if (linked === 0 && fromRegion) return ' (regions are not linked: fill again after editing the region)';
-  if (linked === 0) return ids.length ? ' (not linked: its boundary was traced from separate objects — click again after editing them)' : '';
-  if (linked === ids.length) return ' (follows its boundary when the shape is edited)';
-  const rest = fromRegion ? 'loops from a region stay as they are' : 'loops traced from separate lines stay as they are';
-  return ` (only ${linked} of ${ids.length} boundary loops follow edits — the ones made of a single closed shape; ${rest})`;
+  if (linked === 0 && fromRegion) return historyPart(' (regions are not linked: fill again after editing the region)');
+  if (linked === 0) return ids.length ? historyPart(' (not linked: its boundary was traced from separate objects — click again after editing them)') : '';
+  if (linked === ids.length) return historyPart(' (follows its boundary when the shape is edited)');
+  return fromRegion
+    ? historyPart(' (only {linked} of {count} boundary loops follow edits — the ones made of a single closed shape; loops from a region stay as they are)', { linked, count: ids.length })
+    : historyPart(' (only {linked} of {count} boundary loops follow edits — the ones made of a single closed shape; loops traced from separate lines stay as they are)', { linked, count: ids.length });
 }
 
 function gradientState(doc: CadDocument, style: string): ActiveCommandState {
@@ -1238,15 +1705,21 @@ function makeGradient(
     opacity: g.opacity,
     ...(hasAssoc ? { associativeIds } : {}),
   };
+  // Exact loop areas from the source curves (area-polylinjebuer-01).
+  const byId = new Map(doc.entities.map((e) => [e.id, e] as const));
+  const exactLoops = exactFillLoopTags(doc, loops, associativeIds.map((id) => (id ? byId.get(id) ?? null : null)), fillExactTags(doc.entities));
+  if (exactLoops) ent.exactLoops = exactLoops;
   return {
     nextState: null,
     docPatch: (d) => {
       const withLayer = target.createLayer ? ensureLayer(d, target.layer, '#38bdf8') : d;
-      return { ...withLayer, entities: [ent, ...withLayer.entities] };
+      return { ...withLayer, entities: insertFillInDrawOrder(withLayer, ent, associativeIds) };
     },
     pushUndo: true,
     logs: [
-      `GRADIENT: Filled ${fillWhat(loops)} with a ${style} gradient on layer ${target.layer}${assocNote(associativeIds, fromRegion)}.`,
+      historyLine('GRADIENT: Filled {what} with a {style} gradient on layer {layer}{note}.', {
+        what: fillWhat(loops), style: historyPart(style), layer: target.layer, note: assocNote(associativeIds, fromRegion),
+      }),
     ],
   };
 }
@@ -1306,7 +1779,11 @@ function makeSpiral(doc: CadDocument, center: Point2D, r1: number, r2: number): 
     docPatch: (d) => appendCurve(d, ent),
     pushUndo: true,
     logs: [
-      `SPIRAL: Created a flat 2D spiral, ${spiralPrefs.turns} turn(s) ${spiralPrefs.ccw ? 'counter-clockwise' : 'clockwise'} (inner R=${r1.toFixed(1)}, outer R=${r2.toFixed(1)}).`,
+      historyLine(spiralPrefs.ccw
+        ? 'SPIRAL: Created a flat 2D spiral, {turns} counter-clockwise (inner R={inner}, outer R={outer}).'
+        : 'SPIRAL: Created a flat 2D spiral, {turns} clockwise (inner R={inner}, outer R={outer}).', {
+        turns: historyCount(spiralPrefs.turns, '1 turn', '{count} turns'), inner: r1.toFixed(1), outer: r2.toFixed(1),
+      }),
     ],
   };
 }
@@ -1360,7 +1837,9 @@ export function handleV3CommandStroke(
     nextState: sketchState(doc, [], strokes),
     docPatch: (d) => appendCurve(d, ent),
     pushUndo: true,
-    logs: [`SKETCH: Freehand stroke ${strokes} → ${ent.type} with ${simplified.length} points (from ${raw.length} samples).`],
+    logs: [historyLine('SKETCH: Freehand stroke {stroke} → {type} with {points} points (from {samples} samples).', {
+      stroke: strokes, type: ent.type, points: simplified.length, samples: raw.length,
+    })],
   };
 }
 
@@ -1543,7 +2022,7 @@ function joinBlendedCurves(first: CadEntity, blend: SplineEntity, second: CadEnt
     docPatch: (d) => pruneOrphanedConstraints({ ...d, entities: [...d.entities.filter((e) => !consumedIds.has(e.id)), ent] }),
     pushUndo: true,
     selection: new Set([ent.id]),
-    logs: [`BLEND: Replaced the source curves with one joined polyline on layer ${ent.layer}. Ctrl+Z restores the sources.`],
+    logs: [historyLine('BLEND: Replaced the source curves with one joined polyline on layer {layer}. Ctrl+Z restores the sources.', { layer: ent.layer })],
   };
 }
 
@@ -1631,7 +2110,7 @@ export function applySuperHatchFill(
   const groupName = `SUPERHATCH_${gName}`;
   const groupId = createId('grp');
   const res = computeSuperHatch(doc, loops, { ...opts, layer: target.layer, groupId }, blocks);
-  if (res.error) return { nextState: null, logs: [`SUPERHATCH: ${res.error}`] };
+  if (res.error) return { nextState: null, logs: [historyLine('SUPERHATCH: {reason}', { reason: superHatchErrorText(res.error) })] };
   if (res.inserts.length === 0) {
     return { nextState: null, logs: ['SUPERHATCH: No item fits inside this area with the current size and spacing.'] };
   }
@@ -1648,7 +2127,9 @@ export function applySuperHatchFill(
       };
     },
     pushUndo: true,
-    logs: [`SUPERHATCH: ${summary}. Layer ${target.layer}, group ${groupName} (click one item to select the whole fill).`],
+    logs: [historyLine('SUPERHATCH: {summary}. Layer {layer}, group {group} (click one item to select the whole fill).', {
+      summary: superHatchSummaryText(res.stats, doc.settings.units), layer: target.layer, group: groupName,
+    })],
   };
 }
 
@@ -1702,6 +2183,23 @@ export function tryStartV3Command(
   const gcSpec = DIRECT_GEOM_CONSTRAINTS[cmd];
   if (gcSpec) {
     const orderedSel = orderedSelectedEntities(doc, selectedIds);
+    // A selected figure (several edges) does not say which edge the rule is for: never give it the first edge, ask.
+    const figureSel = gcSpec.kind !== 'fix' &&
+      (orderedSel.some(isMultiEdgePolyline) || (gcSpec.arity === 1 && selectionHasJoinedLines(orderedSel)));
+    if (figureSel) {
+      return {
+        nextState: {
+          name: cmd,
+          step: 0,
+          mode: 'PICK',
+          prompt: paramMsg(gcSpec.arity === 1 ? 'figPickOne' : 'figPickFirst', { cmd, label: constraintKindName(gcSpec.kind) }),
+          options: [],
+          points: [],
+          entityIds: [],
+          clickPoints: [],
+        },
+      };
+    }
     if (gcSpec.arity === 1) {
       const compat = orderedSel.filter((e) => isEntityCompatibleForConstraint(gcSpec.kind, e, 0));
       if (compat.length >= 1) {
@@ -1715,7 +2213,10 @@ export function tryStartV3Command(
           nextState: null,
           docPatch: (d) => applyDirectConstraintPatch(d, added).doc,
           pushUndo: true,
-          logs: [paramMsg('pickApplied', { label: `${cmd}: ${constraintKindName(gcSpec.kind)}`, n: compat.length })],
+          logs: [
+            paramMsg('pickApplied', { label: `${cmd}: ${constraintKindName(gcSpec.kind)}`, n: compat.length }),
+            ...ellipseSkipLogs(cmd, orderedSel),
+          ],
         };
       }
     }
@@ -1735,7 +2236,10 @@ export function tryStartV3Command(
           nextState: null,
           docPatch: (d) => applyDirectConstraintPatch(d, [c]).doc,
           pushUndo: true,
-          logs: [paramMsg('pickApplied', { label: `${cmd}: ${constraintKindName(gcSpec.kind)}`, n: 2 })],
+          logs: [
+            paramMsg('pickApplied', { label: `${cmd}: ${constraintKindName(gcSpec.kind)}`, n: 2 }),
+            ...circleCentreJoinLogs(cmd, c, e1, e2),
+          ],
         };
       }
     }
@@ -1776,6 +2280,7 @@ export function tryStartV3Command(
         entityIds: [],
         clickPoints: [],
       },
+      logs: ellipseSkipLogs(cmd, orderedSel),
     };
   }
 
@@ -1784,11 +2289,59 @@ export function tryStartV3Command(
   if (dcSpec) {
     const prec = doc.settings.precision;
     const orderedSel = orderedSelectedEntities(doc, selectedIds);
+    const pickState = (prompt: string): ActiveCommandState => ({
+      name: cmd,
+      step: 0,
+      mode: 'PICK',
+      prompt,
+      options: [],
+      points: [],
+      entityIds: [],
+      clickPoints: [],
+    });
+    // A whole figure selected: Vertical distance is its height, Horizontal distance its width, when one edge spans
+    // it. Otherwise (a skewed figure, several figures, Length or Angle) nothing is bound until the user clicks.
+    const figureEdges = dcSpec.allowTwo ? closedFigureEdges(orderedSel) : null;
+    if (dcSpec.allowTwo && (figureEdges || orderedSel.some(isMultiEdgePolyline))) {
+      const span = figureEdges && (dcSpec.kind === 'horizontalDist' || dcSpec.kind === 'verticalDist')
+        ? figureSpanTarget(figureEdges, dcSpec.kind)
+        : null;
+      if (!span) {
+        return { nextState: pickState(paramMsg('figPickFirst', { cmd, label: constraintKindName(dcSpec.kind) })) };
+      }
+      const label = figurePartLabel(dcSpec.kind, span.part);
+      const mid = { x: (span.edge.a.x + span.edge.b.x) / 2, y: (span.edge.a.y + span.edge.b.y) / 2 };
+      return {
+        nextState: {
+          name: cmd,
+          step: 2,
+          mode: 'VALUE',
+          entityIds: [span.edge.entity.id],
+          clickPoints: [mid],
+          numbers: [span.value],
+          points: [],
+          dimFigurePart: { part: span.part, pointIndices: span.pointIndices },
+          prompt: paramMsg('dcValue', { cmd, label, val: span.value.toFixed(prec) }),
+          options: [{ label: paramMsg('lockChip', { val: span.value.toFixed(prec) }), keyword: exactValueText(span.value) }],
+        },
+      };
+    }
     const validPreSel =
       (dcSpec.allowTwo ? orderedSel.length >= 1 && orderedSel.length <= 2 : orderedSel.length === 1) &&
       orderedSel.every((e, idx) => isEntityCompatibleForConstraint(dcSpec.kind, e, idx, orderedSel.slice(0, idx)));
     if (validPreSel) {
       const measured = measureDimensionInputValue(dcSpec.kind, orderedSel);
+      if (orderedSel.length === 1 && measuresZeroAcross(dcSpec.kind, measured, orderedSel[0])) {
+        // A horizontal line has no vertical distance of its own (and the reverse): measure from it to a second object.
+        return {
+          nextState: {
+            ...pickState(paramMsg('dcZeroEdge', { cmd, label: constraintKindName(dcSpec.kind) })),
+            step: 1,
+            entityIds: [orderedSel[0].id],
+            clickPoints: [],
+          },
+        };
+      }
       if (measured !== null && Number.isFinite(measured)) {
         return {
           nextState: {
@@ -1817,6 +2370,7 @@ export function tryStartV3Command(
         entityIds: [],
         clickPoints: [],
       },
+      logs: ellipseSkipLogs(cmd, orderedSel),
     };
   }
 
@@ -1858,7 +2412,7 @@ export function tryStartV3Command(
     case 'MVIEW':
     case 'PAGESETUP':
     case 'PUBLISH':
-      return { nextState: null, openDialog: 'layouts', logs: [`${cmd}: Opened Layouts, MVIEW Viewports & Multi-Sheet Publish Manager.`] };
+      return { nextState: null, openDialog: 'layouts', logs: [historyLine('{cmd}: Opened Layouts, MVIEW Viewports & Multi-Sheet Publish Manager.', { cmd })] };
     case 'SPELL':
       return { nextState: null, openDialog: 'spell', logs: ['SPELL: Opened Drawing Spell Checker.'] };
     case 'ALIASEDIT':
@@ -1900,7 +2454,7 @@ export function tryStartV3Command(
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, activeSpace: d.layouts[0]?.id ?? 'model' }),
-        logs: [`PSPACE: Switched to Paper Space (${doc.layouts[0]?.name ?? 'Layout 1'}).`],
+        logs: [historyLine('PSPACE: Switched to Paper Space ({layout}).', { layout: doc.layouts[0]?.name ?? 'Layout 1' })],
       };
     case 'ISOPLANE': {
       const order: Array<'left' | 'top' | 'right'> = ['top', 'right', 'left'];
@@ -1915,7 +2469,11 @@ export function tryStartV3Command(
         }),
         logs: [
           enable
-            ? `ISOPLANE: Isometric drafting ON — ${nextIso.toUpperCase()} plane (lines snap to 30°/90°/150°). Turn ORTHO on (F8) to lock lines to this plane; click Iso again to switch plane (Top → Right → Left → off).`
+            ? nextIso === 'top'
+              ? 'ISOPLANE: Isometric drafting ON — TOP plane (lines snap to 30°/90°/150°). Turn ORTHO on (F8) to lock lines to this plane; click Iso again to switch plane (Top → Right → Left → off).'
+              : nextIso === 'right'
+                ? 'ISOPLANE: Isometric drafting ON — RIGHT plane (lines snap to 30°/90°/150°). Turn ORTHO on (F8) to lock lines to this plane; click Iso again to switch plane (Top → Right → Left → off).'
+                : 'ISOPLANE: Isometric drafting ON — LEFT plane (lines snap to 30°/90°/150°). Turn ORTHO on (F8) to lock lines to this plane; click Iso again to switch plane (Top → Right → Left → off).'
             : 'ISOPLANE: Isometric drafting OFF (back to the normal square grid).',
         ],
       };
@@ -1930,7 +2488,11 @@ export function tryStartV3Command(
         logs: [
           next === 'single'
             ? 'VPORTS: Split view OFF — one view of the drawing.'
-            : `VPORTS: Split view ${next === '4' ? '4 panes' : next === '2v' ? '2 panes side by side' : '2 panes stacked'} — VP1 Main (where you draw), VP2 Whole drawing${next === '4' ? ', VP3 Zoom 2×, VP4 Around 0,0' : ''}. Click a pane to work in it; click Split View again to change layout.`,
+            : next === '4'
+              ? 'VPORTS: Split view 4 panes — VP1 Main (where you draw), VP2 Whole drawing, VP3 Zoom 2×, VP4 Around 0,0. Click a pane to work in it; click Split View again to change layout.'
+              : next === '2v'
+                ? 'VPORTS: Split view 2 panes side by side — VP1 Main (where you draw), VP2 Whole drawing. Click a pane to work in it; click Split View again to change layout.'
+                : 'VPORTS: Split view 2 panes stacked — VP1 Main (where you draw), VP2 Whole drawing. Click a pane to work in it; click Split View again to change layout.',
         ],
       };
     }
@@ -1975,15 +2537,21 @@ export function tryStartV3Command(
       // The deletion list is taken from the repaired drawing, and only exactly these objects can be deleted.
       const plan = planAudit(doc);
       const readable = (items: { text: string }[]) => items.slice(0, 6).map((i) => `  • ${i.text}`);
-      const more = (n: number) => (n > 6 ? [`  … and ${n - 6} more`] : []);
+      const more = (n: number) => (n > 6 ? [historyLine('  … and {count} more', { count: n - 6 })] : []);
       const deletionCount = plan.deletions.length;
       const lockedCount = plan.locked?.length ?? 0;
       const found = plan.repairs.length + deletionCount + lockedCount;
       const logs = [
-        `AUDIT: Checked ${doc.entities.length} ${doc.entities.length === 1 ? 'object' : 'objects'}. Found ${found} ${found === 1 ? 'error' : 'errors'}, repaired ${plan.repairsApplied}.`,
+        historyLineCount(doc.entities.length, 'AUDIT: Checked 1 object. Found {errors}, repaired {repaired}.', 'AUDIT: Checked {count} objects. Found {errors}, repaired {repaired}.', {
+          errors: historyCount(found, '1 error', '{count} errors'), repaired: plan.repairsApplied,
+        }),
         ...readable(plan.repairs),
         ...more(plan.repairs.length),
-        ...(lockedCount > 0 ? [`AUDIT: Kept ${lockedCount} broken ${lockedCount === 1 ? 'object' : 'objects'} on locked layers. Unlock the layers and run AUDIT again.`] : []),
+        ...(lockedCount > 0 ? [historyLineCount(lockedCount,
+          'AUDIT: Kept 1 broken object on locked layers. Unlock the layers and run AUDIT again.',
+          'AUDIT: Kept {count} broken objects on locked layers. Unlock the layers and run AUDIT again.')] : []),
+        // AUDIT reads the drawing's own data, not its geometry for cutting (K4): say so, so 0 errors never reads as "ready".
+        historyLine('AUDIT checks the drawing data only, not whether it can be cut. For laser/CNC use PREEXPORTAUDIT or Laser Studio (open ends, double paths).'),
       ];
       const repaired = plan.repairsApplied > 0;
       if (deletionCount === 0) {
@@ -2014,9 +2582,11 @@ export function tryStartV3Command(
         pushUndo: repaired,
         logs: [
           ...logs,
-          `AUDIT: Delete would remove ${deletionCount === 1 ? 'this object' : `these ${deletionCount} objects`}:`,
+          historyLineCount(deletionCount, 'AUDIT: Delete would remove this object:', 'AUDIT: Delete would remove these {count} objects:'),
           ...readable(plan.deletions),
-          ...(plan.deletions.length > 6 ? [`  … and ${plan.deletions.length - 6} more — choose Show to select all ${plan.deletions.length} on the canvas before deciding.`] : []),
+          ...(plan.deletions.length > 6 ? [historyLine('  … and {more} more — choose Show to select all {count} on the canvas before deciding.', {
+            more: plan.deletions.length - 6, count: plan.deletions.length,
+          })] : []),
         ],
       };
     }
@@ -2024,8 +2594,11 @@ export function tryStartV3Command(
       const { doc: flat, changedIds, changedBlockDefs } = flattenDocument2DWithStats(doc);
       const changed = changedIds.length > 0 || changedBlockDefs > 0;
       const summary = changed
-        ? `Reset Z=0 on ${changedIds.length} object(s)${changedBlockDefs > 0 ? ` and ${changedBlockDefs} block definition(s)` : ''}.`
-        : `All ${doc.entities.length} objects already lie on Z=0.`;
+        ? historyLine('Reset Z=0 on {objects}{blocks}.', {
+          objects: historyCount(changedIds.length, '1 object', '{count} objects'),
+          blocks: changedBlockDefs > 0 ? historyCount(changedBlockDefs, ' and 1 block definition', ' and {count} block definitions') : '',
+        })
+        : historyLineCount(doc.entities.length, 'The 1 object already lies on Z=0.', 'All {count} objects already lie on Z=0.');
       return {
         nextState: null,
         docPatch: changed ? () => flat : undefined,
@@ -2039,7 +2612,14 @@ export function tryStartV3Command(
           zero: !changed,
           changedIds,
         },
-        logs: [changed ? `FLATTEN: ${summary}` : `FLATTEN: Normalized ${flat.entities.length} objects to clean 2D Z=0 plane (0 non-zero Z values).`],
+        logs: [changed
+          ? historyLine('FLATTEN: Reset Z=0 on {objects}{blocks}.', {
+            objects: historyCount(changedIds.length, '1 object', '{count} objects'),
+            blocks: changedBlockDefs > 0 ? historyCount(changedBlockDefs, ' and 1 block definition', ' and {count} block definitions') : '',
+          })
+          : historyLineCount(flat.entities.length,
+            'FLATTEN: Normalized 1 object to clean 2D Z=0 plane (0 non-zero Z values).',
+            'FLATTEN: Normalized {count} objects to clean 2D Z=0 plane (0 non-zero Z values).')],
       };
     }
     case 'LAYTHW':
@@ -2051,49 +2631,45 @@ export function tryStartV3Command(
       };
     case 'LAYFRZ':
     case 'LAYMCUR':
-    case 'LAYMRG':
     case 'LAYDEL': {
       if (selectedIds.size === 0) {
-        return { nextState: null, logs: [`${cmd}: Select an object on the target layer first.`] };
+        return { nextState: null, logs: [historyLine('{cmd}: Select an object on the target layer first.', { cmd })] };
       }
       const ent = doc.entities.find((e) => selectedIds.has(e.id));
       if (!ent) return { nextState: null };
+      // The layer as the table spells it: a file may name it "Walls" for the layer WALLS (laymrg-retning-01).
+      const layer = getLayer(doc, ent.layer).name;
       if (cmd === 'LAYFRZ') {
+        if (ent.layer.toLowerCase() === doc.currentLayer.toLowerCase()) {
+          return { nextState: null, logs: [historyLine(FREEZE_CURRENT_REFUSED, { cmd, layer: doc.currentLayer })] };
+        }
         return {
           nextState: null,
-          docPatch: (d) => layerFreezeByEntity(d, ent.layer),
+          docPatch: (d) => layerFreezeByEntity(d, layer),
           pushUndo: true,
           selection: new Set(),
-          logs: [`LAYFRZ: Froze layer "${ent.layer}".`],
+          logs: [historyLine('LAYFRZ: Froze layer "{layer}".', { layer })],
         };
       }
       if (cmd === 'LAYMCUR') {
         return {
           nextState: null,
-          docPatch: (d) => layerMakeCurrent(d, ent.layer),
-          logs: [`LAYMCUR: Current layer set to "${ent.layer}".`],
+          docPatch: (d) => layerMakeCurrent(d, layer),
+          logs: [historyLine('LAYMCUR: Current layer set to "{layer}".', { layer })],
         };
       }
-      if (cmd === 'LAYMRG') {
-        if (ent.layer === doc.currentLayer) {
-          return { nextState: null, logs: ['LAYMRG: Selected object is already on the current layer. Switch current layer to the destination layer first.'] };
-        }
-        return {
-          nextState: null,
-          docPatch: (d) => layerMerge(d, ent.layer, d.currentLayer),
-          pushUndo: true,
-          logs: [`LAYMRG: Merged layer "${ent.layer}" into "${doc.currentLayer}".`],
-        };
-      }
-      if (ent.layer === '0') {
-        return { nextState: null, logs: ['LAYDEL: Layer "0" cannot be deleted.'] };
+      if (layer === '0') {
+        return { nextState: null, logs: ['LAYDEL: Layer "0" cannot be deleted. Select an object on the layer you want to delete.'] };
       }
       return {
         nextState: null,
-        docPatch: (d) => layerDeleteForce(d, ent.layer),
+        docPatch: (d) => layerDeleteForce(d, layer),
         pushUndo: true,
         selection: new Set(),
-        logs: [`LAYDEL: Deleted layer "${ent.layer}" and all entities on it.`],
+        logs: [
+          historyLine('LAYDEL: Deleted layer "{layer}" and all entities on it.', { layer }),
+          ...(xrefHasLayer(doc, layer) ? [historyLine(XREF_LAYER_UNCHANGED_NOTE, { cmd: 'LAYDEL', layer })] : []),
+        ],
       };
     }
     case 'SELECTSIMILAR': {
@@ -2104,12 +2680,14 @@ export function tryStartV3Command(
       return {
         nextState: null,
         selection: nextSel,
-        logs: [`SELECTSIMILAR: Selected ${nextSel.size} matching object(s).`],
+        logs: [historyLineCount(nextSel.size, 'SELECTSIMILAR: Selected 1 matching object.', 'SELECTSIMILAR: Selected {count} matching objects.')],
       };
     }
     case 'AUTOCONSTRAINT': {
       const targetIds =
         selectedIds.size > 0 ? [...selectedIds] : doc.entities.filter((e) => isEntityVisible(e, doc)).map((e) => e.id);
+      // An empty drawing has nothing to describe: say what to draw instead of "already described".
+      if (targetIds.length === 0) return { nextState: null, logs: [`AUTOCONSTRAINT: ${paramMsg('autoEmpty')}`] };
       const plan = planMinimalAutoConstraints(doc, targetIds);
       const floatingNote =
         plan.floatingRoundIds.length > 0
@@ -2177,7 +2755,7 @@ export function tryStartV3Command(
       return { nextState: delConstraintPickState(total) };
     }
     case 'REVERSE': {
-      if (selectedIds.size === 0) return { nextState: null, logs: ['REVERSE: Select line(s), arc(s), polyline(s), or spline(s) first.'] };
+      if (selectedIds.size === 0) return { nextState: null, logs: ['REVERSE: Select lines, arcs, polylines or splines first.'] };
       const applyReverse = (d: CadDocument): { doc: CadDocument; count: number; skippedFix: number } => {
         const fixedIds = new Set(
           (d.constraints ?? []).filter(isWholeEntityFix).flatMap((c) => c.entityIds),
@@ -2204,7 +2782,7 @@ export function tryStartV3Command(
           }
           if (e.type === 'spline') {
             reversedBefore.push(e);
-            return { ...e, points: reversePoints(e.points) };
+            return reverseSpline(e);
           }
           return e;
         });
@@ -2221,10 +2799,12 @@ export function tryStartV3Command(
         preSolved: true,
         logs: [
           preview.count > 0
-            ? `REVERSE: Reversed direction on ${preview.count} object(s)${preview.skippedFix > 0 ? ` (${preview.skippedFix} fixed skipped)` : ''}.`
+            ? historyLineCount(preview.count, 'REVERSE: Reversed direction on 1 object{skipped}.', 'REVERSE: Reversed direction on {count} objects{skipped}.', {
+              skipped: preview.skippedFix > 0 ? historyPart(' ({count} fixed skipped)', { count: preview.skippedFix }) : '',
+            })
             : preview.skippedFix > 0
-              ? 'REVERSE: Parametric FIX constraint prevents reversing anchored object(s).'
-              : 'REVERSE: No reversible unlocked object(s) selected.',
+              ? 'REVERSE: Parametric FIX constraint prevents reversing anchored objects.'
+              : 'REVERSE: No reversible unlocked objects selected.',
         ],
       };
     }
@@ -2270,14 +2850,22 @@ export function tryStartV3Command(
       const rm = new Set<string>();
       const missing = new Set<string>();
       let blank = 0;
+      let stacked = 0;
       for (const t of targets) {
         if (t.type !== 'text' && t.type !== 'mtext') continue;
-        const unsupported = missingStrokeGlyphs(t.text);
+        // Engrave what the drawing shows: field values and MTEXT formatting resolved.
+        const shownText = t.fieldExpr ? { ...t, text: evaluateFieldText(t.fieldExpr, doc, t) } : t;
+        const { lines, stackedFractions } = shownEngravingLines(shownText);
+        if (stackedFractions) {
+          stacked++;
+          continue;
+        }
+        const unsupported = missingStrokeGlyphs(lines.map((l) => l.spans.map((s) => s.text).join('')).join('\n'));
         if (unsupported.length > 0) {
           for (const ch of unsupported) missing.add(ch);
           continue;
         }
-        const converted = explodeTextToPolylines(t);
+        const converted = explodeTextToPolylines(shownText, doc);
         if (converted.length === 0) {
           blank++;
           continue;
@@ -2288,12 +2876,17 @@ export function tryStartV3Command(
       const logs = [];
       if (missing.size > 0) {
         const shown = [...missing].slice(0, 8).map((ch) => `"${ch}"`).join(', ');
-        const more = missing.size > 8 ? ` and ${missing.size - 8} more` : '';
-        logs.push(`TXTEXP: Kept text with unsupported characters (${shown}${more}). Edit those characters and retry.`);
+        const more = missing.size > 8 ? historyPart(' and {count} more', { count: missing.size - 8 }) : '';
+        logs.push(historyLine('TXTEXP: Kept text with unsupported characters ({chars}{more}). Edit those characters and retry.', { chars: shown, more }));
       }
+      if (stacked) logs.push('TXTEXP: Kept MTEXT with a stacked fraction. Write the fraction on one line, such as 1/2, and retry.');
       if (blank) logs.push('TXTEXP: Kept blank text because it has no strokes to draw.');
       if (rm.size === 0) return { nextState: null, logs };
-      logs.push(`TXTEXP: Converted ${rm.size} text object(s) to ${strokes.length} engraving strokes. The single-line font changes the appearance.`);
+      logs.push(historyLineCount(rm.size,
+        'TXTEXP: Converted 1 text object to {strokes}. The single-line font changes the appearance.',
+        'TXTEXP: Converted {count} text objects to {strokes}. The single-line font changes the appearance.', {
+          strokes: historyCount(strokes.length, '1 engraving stroke', '{count} engraving strokes'),
+        }));
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities.filter((e) => !rm.has(e.id)), ...strokes] }),
@@ -2324,13 +2917,20 @@ export function tryStartV3Command(
         undoLabel: `Burst (${inserts.length} block${inserts.length === 1 ? '' : 's'})`,
         outcome: {
           cmd: 'BURST',
-          summary: `Burst ${inserts.length} block(s) into ${geomCount} object(s) and ${textCount} text(s).`,
+          summary: historyLine('Burst {blocks} into {objects} and {texts}.', {
+            blocks: historyCount(inserts.length, '1 block', '{count} blocks'),
+            objects: historyCount(geomCount, '1 object', '{count} objects'),
+            texts: historyCount(textCount, '1 text', '{count} texts'),
+          }),
           tone: 'success',
           scope: 'selection',
           changedIds: added.map((e) => e.id),
         },
         selection: new Set(added.filter((a) => isEntityVisible(a, doc)).map((a) => a.id)),
-        logs: [`BURST: Burst ${inserts.length} block(s) into ${added.length} objects preserving attribute text.`],
+        logs: [historyLine('BURST: Burst {blocks} into {objects} preserving attribute text.', {
+          blocks: historyCount(inserts.length, '1 block', '{count} blocks'),
+          objects: historyCount(added.length, '1 object', '{count} objects'),
+        })],
       };
     }
     case 'TCASE': {
@@ -2405,7 +3005,8 @@ export function tryStartV3Command(
         docPatch: (d) => ({ ...d, entities: [...d.entities, ...worldChildren] }),
         pushUndo: true,
         selection: new Set(worldChildren.filter((c) => isEntityVisible(c, doc)).map((c) => c.id)),
-        logs: [`NCOPY: Copied ${worldChildren.length} nested object(s) in world coordinates into main drawing.`],
+        logs: [historyLineCount(worldChildren.length,
+          'NCOPY: Copied 1 nested object in world coordinates into main drawing.', 'NCOPY: Copied {count} nested objects in world coordinates into main drawing.')],
       };
     }
     case 'QDIM': {
@@ -2456,9 +3057,10 @@ export function tryStartV3Command(
         pushUndo: true,
         selection: new Set(dims),
         logs: [
-          `DIMSPACE: Moved ${moved} dimension(s) to ${spacing.toFixed(doc.settings.precision)} apart from the first one${
-            moved < dims.length - 1 ? ` (${dims.length - 1 - moved} not parallel or already in place)` : ''
-          }.`,
+          historyLineCount(moved, 'DIMSPACE: Moved 1 dimension to {spacing} apart from the first one{rest}.', 'DIMSPACE: Moved {count} dimensions to {spacing} apart from the first one{rest}.', {
+            spacing: spacing.toFixed(doc.settings.precision),
+            rest: moved < dims.length - 1 ? historyPart(' ({count} not parallel or already in place)', { count: dims.length - 1 - moved }) : '',
+          }),
         ],
       };
     }
@@ -2610,7 +3212,7 @@ export function tryStartV3Command(
       const pre = preAll[0];
       const da = paramLang() === 'da';
       if (!pre && doc.entities.some((e) => selectedIds.has(e.id) && e.type === 'dimension')) {
-        return { nextState: null, logs: [da ? 'DIMBREAK: De valgte mål er skjult eller på låste/frosne lag. Vis eller lås laget op i lagpanelet først.' : 'DIMBREAK: The selected dimensions are hidden or on locked/frozen layers. Show or unlock their layers in the Layers panel first.'] };
+        return { nextState: null, logs: ['DIMBREAK: The selected dimensions are hidden or on locked/frozen layers. Show or unlock their layers in the Layers panel first.'] };
       }
       return {
         nextState: {
@@ -2673,7 +3275,7 @@ export function tryHandleV3CommandPoint(
       if (!hit) {
         return {
           nextState: state,
-          logs: [paramLang() === 'da' ? 'DELCONSTRAINT: Klik på et objekt med bindinger.' : 'DELCONSTRAINT: Click an object that has constraints.'],
+          logs: ['DELCONSTRAINT: Click an object that has constraints.'],
         };
       }
       const cur = new Set(state.entityIds ?? []);
@@ -2693,18 +3295,22 @@ export function tryHandleV3CommandPoint(
         const summary =
           area.leakPoints.length > 0
             ? area.canAutoBridge
-              ? `Boundary is open${gapText} — gap marked on canvas.`
-              : `Open gap${gapText} is too wide to bridge automatically — close the opening first.`
+              ? historyLine('Boundary is open{gap} — gap marked on canvas.', { gap: gapText })
+              : historyLine('Open gap{gap} is too wide to bridge automatically — close the opening first.', { gap: gapText })
             : 'No closed area around that point.';
         return {
           nextState: state,
-          logs: [`GRADIENT: ${summary}`],
+          logs: [area.leakPoints.length > 0
+            ? area.canAutoBridge
+              ? historyLine('GRADIENT: Boundary is open{gap} — gap marked on canvas.', { gap: gapText })
+              : historyLine('GRADIENT: Open gap{gap} is too wide to bridge automatically — close the opening first.', { gap: gapText })
+            : 'GRADIENT: No closed area around that point.'],
           outcome: {
             cmd: 'GRADIENT',
             summary,
             tone: 'warn',
             zero: true,
-            persistent: true,
+            persistent: area.leakPoints.length > 0,
             gapPoints: area.leakPoints.slice(0, 12),
             hatchGapRepair: {
               command: 'GRADIENT',
@@ -2856,7 +3462,7 @@ export function tryHandleV3CommandPoint(
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
-        logs: [`BLEND: Created a smooth (tangent) blend spline between the two curves on layer ${ent.layer}.`],
+        logs: [historyLine('BLEND: Created a smooth (tangent) blend spline between the two curves on layer {layer}.', { layer: ent.layer })],
       };
     }
 
@@ -2875,7 +3481,7 @@ export function tryHandleV3CommandPoint(
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities.filter((e) => e.id !== hit.e.id), ...parts] }),
         pushUndo: true,
-        logs: [`BREAKATPOINT: Split ${hit.e.type.toUpperCase()} into ${parts.length} segment(s).`],
+        logs: [historyLineCount(parts.length, 'BREAKATPOINT: Split {type} into 1 segment.', 'BREAKATPOINT: Split {type} into {count} segments.', { type: hit.e.type.toUpperCase() })],
       };
     }
 
@@ -2926,7 +3532,8 @@ export function tryHandleV3CommandPoint(
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, dim] }),
         pushUndo: true,
-        logs: ['DIMJOGGED: Created associative jogged radius dimension.'],
+        logs: ['DIMJOGGED: Created associative jogged radius dimension.', ...dimLayerNote(doc, state.name, dim.layer)],
+        ...((o) => (o ? { outcome: o } : {}))(dimLayerOutcome(doc, state.name, dim.layer)),
       };
     }
 
@@ -2982,7 +3589,7 @@ export function tryHandleV3CommandPoint(
           }),
         }),
         pushUndo: true,
-        logs: [`${state.name}: Applied rectangular clip boundary.`],
+        logs: [historyLine('{cmd}: Applied rectangular clip boundary.', { cmd: state.name })],
       };
     }
 
@@ -3004,7 +3611,11 @@ export function tryHandleV3CommandPoint(
         if (!hit) {
           return {
             nextState: state,
-            logs: [paramMsg('gcNeedCompatible', { cmd: state.name, label: constraintKindName(gcSpec.kind) })],
+            logs: [
+              ellipseUnderCursor(doc, pt, pickTol)
+                ? paramMsg('gcEllipseClicked', { cmd: state.name })
+                : paramMsg('gcNeedCompatible', { cmd: state.name, label: constraintKindName(gcSpec.kind) }),
+            ],
           };
         }
         if (gcSpec.arity === 1) {
@@ -3015,7 +3626,14 @@ export function tryHandleV3CommandPoint(
             return { nextState: resolve ?? state, logs: [`${state.name}: ${res.warning ?? paramMsg('gcConflictSkipped')}`] };
           }
           return {
-            nextState: { ...state, step: 0, entityIds: [], clickPoints: [] },
+            nextState: {
+              ...state,
+              step: 0,
+              entityIds: [],
+              clickPoints: [],
+              // After the first edge, the "selection does not show which edge" prompt has done its job.
+              prompt: gcSpec.kind === 'fix' ? state.prompt : paramMsg('gcClickOne', { cmd: state.name, label: constraintKindName(gcSpec.kind) }),
+            },
             docPatch: (d) => applyDirectConstraintPatch(d, [c]).doc,
             pushUndo: true,
             logs: [paramMsg('gcAppliedNext', { cmd: state.name, label: constraintKindName(gcSpec.kind) })],
@@ -3023,6 +3641,11 @@ export function tryHandleV3CommandPoint(
         }
         const ids = [...prevIds, hit.id];
         const clicks = [...(state.clickPoints ?? []), pt];
+        // Two edges of one figure (a rectangle's top and bottom) are two different edges, not the same object twice.
+        const firstClick = state.clickPoints?.[0];
+        const otherEdgeOfSame = ids.length === 2 && ids[0] === ids[1] && SAME_FIGURE_EDGE_RULES.has(gcSpec.kind) &&
+          hit.type === 'polyline' && firstClick !== undefined &&
+          closestPolylineEdgeIndices(hit, firstClick)?.[0] !== closestPolylineEdgeIndices(hit, pt)?.[0];
         if (ids.length === 1) {
           return {
             nextState: {
@@ -3034,8 +3657,11 @@ export function tryHandleV3CommandPoint(
             },
           };
         }
-        if (ids[0] === ids[1] && gcSpec.arity >= 2) {
-          return { nextState: state, logs: [paramMsg('gcDistinct', { cmd: state.name })] };
+        if (ids[0] === ids[1] && gcSpec.arity >= 2 && !otherEdgeOfSame) {
+          return {
+            nextState: state,
+            logs: [paramMsg(ellipseUnderCursor(doc, pt, pickTol) ? 'gcEllipseClicked' : 'gcDistinct', { cmd: state.name })],
+          };
         }
         if (gcSpec.arity === 3 && ids.length === 2) {
           return {
@@ -3073,7 +3699,10 @@ export function tryHandleV3CommandPoint(
           },
           docPatch: (d) => applyDirectConstraintPatch(d, [c]).doc,
           pushUndo: true,
-          logs: [paramMsg('gcApplied', { cmd: state.name, label: constraintKindName(gcSpec.kind) })],
+          logs: [
+            paramMsg('gcApplied', { cmd: state.name, label: constraintKindName(gcSpec.kind) }),
+            ...circleCentreJoinLogs(state.name, c, e1, e2),
+          ],
         };
       }
 
@@ -3086,17 +3715,46 @@ export function tryHandleV3CommandPoint(
           .map((id) => doc.entities.find((e) => e.id === id))
           .filter((e): e is CadEntity => Boolean(e));
         const slotIdx = prevEnts.length;
+        const radial = dcSpec.kind === 'radius' || dcSpec.kind === 'diameter';
+        const hasArcSegment = (e: CadEntity) => e.type === 'polyline' && e.vertices.some((_, k) => polylineSegmentArc(e, k) !== null);
         const hit = pickBestEntity(
           doc,
           pt,
           pickTol,
-          (e) => !isEntityLocked(e, doc) && isEntityCompatibleForConstraint(dcSpec.kind, e, slotIdx, prevEnts),
+          (e) => !isEntityLocked(e, doc) &&
+            (isEntityCompatibleForConstraint(dcSpec.kind, e, slotIdx, prevEnts) || (radial && hasArcSegment(e))),
         );
+        if (hit && radial && hit.type === 'polyline') {
+          // Only the curved segment of a polyline has a radius: a straight one gets a clear way on, nothing else.
+          const pair = closestPolylineEdgeIndices(hit, pt);
+          const arc = pair ? polylineSegmentArc(hit, pair[0]) : null;
+          if (!arc) {
+            return {
+              nextState: state,
+              logs: [paramMsg('dcCurvedSegment', { cmd: state.name, label: constraintKindName(dcSpec.kind) })],
+            };
+          }
+          const val = dcSpec.kind === 'diameter' ? arc.radius * 2 : arc.radius;
+          return {
+            nextState: {
+              ...state,
+              step: 2,
+              mode: 'VALUE',
+              entityIds: [hit.id],
+              clickPoints: [pt],
+              numbers: [val],
+              prompt: paramMsg('dcValue', { cmd: state.name, label: constraintKindName(dcSpec.kind), val: val.toFixed(prec) }),
+              options: [{ label: paramMsg('lockChip', { val: val.toFixed(prec) }), keyword: exactValueText(val) }],
+            },
+          };
+        }
         if (!hit) {
           return {
             nextState: state,
             logs: [
-              dcSpec.allowTwo
+              ellipseUnderCursor(doc, pt, pickTol)
+                ? paramMsg('gcEllipseClicked', { cmd: state.name })
+                : dcSpec.allowTwo
                 ? paramMsg('dcCompatible', { cmd: state.name, label: constraintKindName(dcSpec.kind) })
                 : paramMsg('dcCircle', { cmd: state.name, label: constraintKindName(dcSpec.kind) }),
             ],
@@ -3118,6 +3776,21 @@ export function tryHandleV3CommandPoint(
                 numbers: [val],
                 prompt: paramMsg('dcValue', { cmd: state.name, label: constraintKindName(dcSpec.kind), val: val.toFixed(prec) }),
                 options: [{ label: paramMsg('lockChip', { val: val.toFixed(prec) }), keyword: exactValueText(val) }],
+              },
+            };
+          }
+          if (measuresZeroAcross(dcSpec.kind, measured1, hit)) {
+            // An edge across the direction measures 0 on its own: never offer 0.00, measure to a second object.
+            return {
+              nextState: {
+                ...state,
+                step: 1,
+                mode: 'PICK',
+                entityIds: [hit.id],
+                clickPoints: clicks1,
+                numbers: [],
+                options: [],
+                prompt: paramMsg('dcZeroEdge', { cmd: state.name, label: constraintKindName(dcSpec.kind) }),
               },
             };
           }
@@ -3147,7 +3820,11 @@ export function tryHandleV3CommandPoint(
           };
         }
         if (prevIds.length === 1 && dcSpec.allowTwo) {
-          if (prevIds[0] === hit.id) {
+          // An angle between two edges of one polyline: the second click picks another segment of the same object.
+          const firstClick = state.clickPoints?.[0];
+          const otherEdge = dcSpec.kind === 'angle' && hit.type === 'polyline' && firstClick &&
+            closestPolylineEdgeIndices(hit, firstClick)?.[0] !== closestPolylineEdgeIndices(hit, pt)?.[0];
+          if (prevIds[0] === hit.id && !otherEdge) {
             return { nextState: state, logs: [paramMsg('dcOtherSecond', { cmd: state.name })] };
           }
           const e1 = doc.entities.find((e) => e.id === prevIds[0]);
@@ -3184,24 +3861,26 @@ export function tryHandleV3CommandInput(
   const kw = rawInput.trim().toUpperCase();
   switch (state.name) {
     case 'DIMBREAK': {
-      const da = paramLang() === 'da';
       if (kw === 'CANCEL' || kw === 'ANNULLER') return { nextState: null };
       if (kw !== 'AUTO' && kw !== 'AUTOMATIC' && kw !== 'AUTOMATISK' && kw !== 'A') {
         // Coordinates and transparent M2P/FROM modifiers belong to the shared point parser.
-        return kw ? null : { nextState: state, logs: [da ? 'DIMBREAK: Vælg Automatisk, eller klik på mållinjen til et manuelt brud.' : 'DIMBREAK: Choose Automatic, or click the dimension line for a manual gap.'] };
+        return kw ? null : { nextState: state, logs: ['DIMBREAK: Choose Automatic, or click the dimension line for a manual gap.'] };
       }
       const onlyIds = state.entityIds?.length ? new Set(state.entityIds) : undefined;
       const result = breakDimensionsAtCrossings(doc, onlyIds);
       if (!result.addedCount) return {
         nextState: null,
-        logs: [da ? 'DIMBREAK: Ingen nye krydsninger på de synlige, ulåste mål. Eksisterende brud er bevaret.' : 'DIMBREAK: No new crossings on the visible, unlocked dimensions. Existing gaps were preserved.'],
+        logs: ['DIMBREAK: No new crossings on the visible, unlocked dimensions. Existing gaps were preserved.'],
       };
       return {
         nextState: null,
         docPatch: (d) => breakDimensionsAtCrossings(d, onlyIds).doc,
         pushUndo: true,
         selection: new Set(result.dimensionIds),
-        logs: [da ? `DIMBREAK: Tilføjede ${result.addedCount} automatiske brud på ${result.dimensionIds.length} mål.` : `DIMBREAK: Added ${result.addedCount} automatic gap(s) on ${result.dimensionIds.length} dimension(s).`],
+        logs: [historyLine('DIMBREAK: Added {gaps} on {dimensions}.', {
+          gaps: historyCount(result.addedCount, '1 automatic gap', '{count} automatic gaps'),
+          dimensions: historyCount(result.dimensionIds.length, '1 dimension', '{count} dimensions'),
+        })],
       };
     }
     case 'DELCONSTRAINT': {
@@ -3274,7 +3953,6 @@ export function tryHandleV3CommandInput(
       } catch {
         pending = null;
       }
-      const da = paramLang() === 'da';
       if (pending?.back && (kw === 'VALUE' || kw === 'RET' || kw === 'V')) {
         return { nextState: pending.back };
       }
@@ -3285,18 +3963,16 @@ export function tryHandleV3CommandInput(
         return tryHandleV3CommandInput(pending.back, rawInput, doc);
       }
       if (!pending || !isRemove) {
-        return { nextState: pending?.next ?? null, logs: [da ? 'Fortrudt — tegningen er uændret.' : 'Cancelled — drawing unchanged.'] };
+        return { nextState: pending?.next ?? null, logs: ['Cancelled — drawing unchanged.'] };
       }
       const { cmd, removeId } = pending;
       if (pending.stamp !== undefined && pending.stamp !== constraintsStamp(doc)) {
         return {
           nextState: pending.next ?? null,
-          logs: [da ? `${cmd}: Bindingerne er ændret siden — intet fjernet.` : `${cmd}: The constraints changed since — nothing removed.`],
+          logs: [historyLine('{cmd}: The constraints changed since — nothing removed.', { cmd })],
         };
       }
-      const doneLog = da
-        ? `${cmd}: Fjernede den blokerende binding og anvendte den nye.`
-        : `${cmd}: Removed the blocking constraint and applied the new one.`;
+      const doneLog = historyLine('{cmd}: Removed the blocking constraint and applied the new one.', { cmd });
       if (pending.spec && pending.entityIds) {
         const outcome = tryApplyConstraintSafely(doc, {
           ...pending.spec,
@@ -3321,6 +3997,13 @@ export function tryHandleV3CommandInput(
           ...doc,
           constraints: (doc.constraints ?? []).filter((c) => c.id !== removeId).map((c) => (c.id === id ? patched : c)),
         };
+        if (patched.category === 'dimensional') {
+          // A new value on a dimensional rule keeps corners together, as when it was placed.
+          const kept = updateRuleKeepingCorners(trial, id, {});
+          if (!kept.ok) return { nextState: pending.next ?? null, logs: [`${cmd}: ${kept.message}`] };
+          const keptDoc = kept.doc;
+          return { nextState: pending.next ?? null, docPatch: () => keptDoc, preSolved: true, pushUndo: true, logs: [doneLog, ...(kept.note ? [kept.note] : [])] };
+        }
         // Only the edited rule's sketch is re-solved: an independent sketch elsewhere never moves or blocks the fix.
         const solved = solveConstraintsSafe(trial, {
           scopeEntityIds: new Set(patched.entityIds),
@@ -3337,6 +4020,12 @@ export function tryHandleV3CommandInput(
         ...d,
         constraints: (d.constraints ?? []).filter((c) => c.id !== removeId),
       });
+      if (constraints.length === 1 && constraints[0].category === 'dimensional') {
+        const kept = applyDimensionalKeepingCorners(withoutBlocking(doc), constraints[0]);
+        if (!kept.ok) return { nextState: pending.next ?? null, logs: [`${cmd}: ${kept.message}`] };
+        const keptDoc = kept.doc;
+        return { nextState: pending.next ?? null, docPatch: () => keptDoc, preSolved: true, pushUndo: true, logs: [doneLog, ...(kept.note ? [kept.note] : [])] };
+      }
       const res = applyDirectConstraintPatch(withoutBlocking(doc), constraints);
       if (res.rolledBack) {
         return { nextState: pending.next ?? null, logs: [`${cmd}: ${res.warning ?? ''}`] };
@@ -3350,7 +4039,7 @@ export function tryHandleV3CommandInput(
         return {
           nextState: gradientState(doc, style),
           docPatch: (d) => ({ ...d, settings: { ...d.settings, gradientStyle: style as GradientEntity['gradientStyle'] } }),
-          logs: [`GRADIENT: Style set to ${styleLabel(style)}.`],
+          logs: [historyLine('GRADIENT: Style set to {style}.', { style: historyPart(styleLabel(style)) })],
         };
       }
       if (kw === 'S' || kw === 'SETTINGS' || kw === 'COLORS' || kw === 'COLOURS') {
@@ -3362,7 +4051,7 @@ export function tryHandleV3CommandInput(
     case 'SPIRAL': {
       if (state.mode === 'TURNS') {
         const raw = rawInput.trim();
-        const val = raw === '' ? spiralPrefs.turns : Number(raw);
+        const val = raw === '' ? spiralPrefs.turns : (parseCommandNumber(raw) ?? NaN);
         if (!Number.isFinite(val) || val < 0.25 || val > 500) {
           return { nextState: state, logs: ['SPIRAL: Enter a number of turns between 0.25 and 500 (e.g. 2.5).'] };
         }
@@ -3380,8 +4069,9 @@ export function tryHandleV3CommandInput(
         spiralPrefs.ccw = kw === 'CW' ? false : kw === 'CCW' ? true : !spiralPrefs.ccw;
         return { nextState: { ...state, prompt: spiralStepPrompt(state), options: spiralOptions() } };
       }
-      const val = Number(rawInput.trim());
-      if (Number.isFinite(val) && val > 0) {
+      const spiralParsed = parseCadInput(rawInput.trim());
+      if (spiralParsed.kind === 'number' && Number.isFinite(spiralParsed.value) && spiralParsed.value > 0) {
+        const val = spiralParsed.value;
         if (state.step === 1 && state.points.length >= 1) {
           const next = { ...state, step: 2, numbers: [val] };
           return { nextState: { ...next, prompt: spiralStepPrompt(next) } };
@@ -3405,17 +4095,17 @@ export function tryHandleV3CommandInput(
         const currentPct = Math.round((doc.settings.defaultTransparency ?? 0) * 100);
         return {
           nextState: null,
-          logs: [`CETRANSPARENCY: Kept default object transparency at ${currentPct}%.`],
+          logs: [historyLine('CETRANSPARENCY: Kept default object transparency at {percent}%.', { percent: currentPct })],
         };
       }
-      const val = Number(raw);
+      const val = parseCommandNumber(raw) ?? NaN;
       if (!Number.isFinite(val) || val < 0 || val > 90) {
         return { nextState: state, logs: ['Enter a number between 0 and 90.'] };
       }
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, settings: { ...d.settings, defaultTransparency: val / 100 } }),
-        logs: [`CETRANSPARENCY: Default object transparency set to ${val}%.`],
+        logs: [historyLine('CETRANSPARENCY: Default object transparency set to {percent}%.', { percent: val })],
       };
     }
 
@@ -3431,7 +4121,7 @@ export function tryHandleV3CommandInput(
             entities: d.entities.map((e) => (e.id === id && e.type === 'spline' ? { ...e, mode } : e)),
           }),
           pushUndo: true,
-          logs: [`SPLINEDIT: Switched spline to ${kw} mode.`],
+          logs: [historyLine('SPLINEDIT: Switched spline to {mode} mode.', { mode: kw })],
         };
       }
       if (kw === 'CLOSE' || kw === 'C' || kw === 'OPEN') {
@@ -3464,22 +4154,7 @@ export function tryHandleV3CommandInput(
             if (!target || target.type !== 'spline') return d;
             const reversedDoc: CadDocument = {
               ...d,
-              entities: d.entities.map((e) => {
-                if (e.id !== id || e.type !== 'spline') return e;
-                const revPoints = reversePoints(e.points);
-                const revWeights = e.weights ? reversePoints(e.weights) : undefined;
-                let revKnots: number[] | undefined;
-                if (e.knots && e.knots.length >= 2) {
-                  const kSum = e.knots[0] + e.knots[e.knots.length - 1];
-                  revKnots = reversePoints(e.knots).map((k) => kSum - k);
-                }
-                return {
-                  ...e,
-                  points: revPoints,
-                  ...(revWeights ? { weights: revWeights } : {}),
-                  ...(revKnots ? { knots: revKnots } : {}),
-                };
-              }),
+              entities: d.entities.map((e) => (e.id === id && e.type === 'spline' ? reverseSpline(e) : e)),
             };
             return remapConstraintsAfterReverse(reversedDoc, [target]);
           },
@@ -3512,7 +4187,7 @@ export function tryHandleV3CommandInput(
           entities: d.entities.map((e) => (idSet.has(e.id) ? changeTextCase([e], mode)[0] : e)),
         }),
         pushUndo: true,
-        logs: [`TCASE: Converted text case to ${mode.toUpperCase()}.`],
+        logs: [historyLine('TCASE: Converted text case to {mode}.', { mode: mode.toUpperCase() })],
       };
     }
 
@@ -3537,23 +4212,23 @@ export function tryHandleV3CommandInput(
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
         selection: new Set([ent.id]),
-        logs: [`ARCTEXT: Placed "${text}" along arc.`],
+        logs: [historyLine('ARCTEXT: Placed "{text}" along arc.', { text })],
       };
     }
 
     case 'CANNOSCALE': {
       const raw = rawInput.trim().toUpperCase();
-      if (!raw) return { nextState: null, logs: [`CANNOSCALE: Kept 1:${doc.settings.annotativeScale ?? 1}.`] };
+      if (!raw) return { nextState: null, logs: [historyLine('CANNOSCALE: Kept 1:{scale}.', { scale: doc.settings.annotativeScale ?? 1 })] };
       if (raw === 'MAKEANNO') return makeSelectedTextAnnotative(state, doc);
       const m = /^(?:1\s*:\s*)?(\d+(?:[.,]\d+)?)$/.exec(raw);
-      const n = m ? Number(m[1].replace(',', '.')) : NaN;
+      const n = m ? (m[1].includes(',') ? (parseCommandNumber(m[1]) ?? NaN) : Number(m[1])) : NaN;
       if (!(n > 0)) return { nextState: state, logs: ['CANNOSCALE: Type a scale such as 1:50, or pick one of the options.'] };
       // Same limit as the project file loader, so a saved drawing always opens again.
       if (n > 1e6) return { nextState: state, logs: ['CANNOSCALE: The largest scale is 1:1000000 — type a smaller one.'] };
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, settings: { ...d.settings, annotativeScale: n } }),
-        logs: [`CANNOSCALE: Annotative scale set to 1:${n}.`],
+        logs: [historyLine('CANNOSCALE: Annotative scale set to 1:{scale}.', { scale: n })],
       };
     }
 
@@ -3568,7 +4243,7 @@ export function tryHandleV3CommandInput(
           entities: d.entities.map((e) => (e.id === id ? { ...e, url: url || undefined } : e)),
         }),
         pushUndo: true,
-        logs: [url ? `GOTOURL: Attached hyperlink "${url}".` : 'GOTOURL: Removed hyperlink.'],
+        logs: [url ? historyLine('GOTOURL: Attached hyperlink "{url}".', { url }) : 'GOTOURL: Removed hyperlink.'],
       };
     }
 
@@ -3588,7 +4263,7 @@ export function tryHandleV3CommandInput(
             }),
           }),
           pushUndo: true,
-          logs: [`${state.name}: Removed clip boundary.`],
+          logs: [historyLine('{cmd}: Removed clip boundary.', { cmd: state.name })],
         };
       }
       return null;
@@ -3596,7 +4271,7 @@ export function tryHandleV3CommandInput(
     case 'SKETCH':
       if (state.mode === 'TOL') {
         const raw = rawInput.trim();
-        const val = raw === '' ? sketchPrefs.smooth : Number(raw);
+        const val = raw === '' ? sketchPrefs.smooth : (parseCommandNumber(raw) ?? NaN);
         if (!Number.isFinite(val) || val < 0 || val > 50) {
           return { nextState: state, logs: ['SKETCH: Enter a smoothing between 0 (keep every sample) and 50 screen pixels.'] };
         }
@@ -3632,7 +4307,7 @@ export function tryHandleV3CommandInput(
           nextState: sketchState(doc, [], (state.step ?? 0) + 1),
           docPatch: (d) => appendCurve(d, ent),
           pushUndo: true,
-          logs: [`SKETCH: Created a ${ent.type} from ${state.points.length} clicked points. Keep drawing, or Esc/Enter when done.`],
+          logs: [historyLine('SKETCH: Created a {type} from {count} clicked points. Keep drawing, or Esc/Enter when done.', { type: ent.type, count: state.points.length })],
         };
       }
       return null;
@@ -3657,7 +4332,7 @@ export function tryHandleV3CommandInput(
           nextState: null,
           docPatch: (d) => appendCurve(d, ent),
           pushUndo: true,
-          logs: [`SPLINECV: Created NURBS CV spline (${state.points.length} control vertices).`],
+          logs: [historyLine('SPLINECV: Created NURBS CV spline ({count} control vertices).', { count: state.points.length })],
         };
       }
       return null;
@@ -3679,7 +4354,11 @@ export function tryHandleV3CommandInput(
           openDialog: 'superhatch',
           dialogTab: `item:${made.name}`,
           logs: [
-            `SUPERHATCH: Made item "${made.name}" (${made.width.toFixed(2)} × ${made.height.toFixed(2)} ${doc.settings.units}) from ${made.count} object(s); the originals stay in place.`,
+            historyLineCount(made.count,
+              'SUPERHATCH: Made item "{name}" ({width} × {height} {units}) from 1 object; the original stays in place.',
+              'SUPERHATCH: Made item "{name}" ({width} × {height} {units}) from {count} objects; the originals stay in place.', {
+                name: made.name, width: made.width.toFixed(2), height: made.height.toFixed(2), units: doc.settings.units,
+              }),
           ],
         };
       }
@@ -3700,12 +4379,14 @@ export function tryHandleV3CommandInput(
             options: booleanOptions(keep),
             keepBooleanSources: keep,
           },
-          logs: [`${state.name}: For this run, ${keep ? 'the picked shapes stay and the result is added' : 'the picked shapes are replaced by the result'}.`],
+          logs: [keep
+            ? historyLine('{cmd}: For this run, the picked shapes stay and the result is added.', { cmd: state.name })
+            : historyLine('{cmd}: For this run, the picked shapes are replaced by the result.', { cmd: state.name })],
         };
       }
       if (kw === '' || kw === 'DONE' || kw === 'D') {
         const ids = state.entityIds ?? [];
-        if (ids.length === 0) return { nextState: null, logs: [`${state.name}: Cancelled — nothing picked.`] };
+        if (ids.length === 0) return { nextState: null, logs: [historyLine('{cmd}: Cancelled — nothing picked.', { cmd: state.name })] };
         const keep = Boolean(state.keepBooleanSources);
         if (state.name === 'REGION') return runRegion(doc, ids, keep);
         return runBoolean(state.name as 'UNION' | 'SUBTRACT' | 'INTERSECT', doc, ids, keep);
@@ -3740,7 +4421,9 @@ export function tryHandleV3CommandInput(
         if (state.points.length < 3) return { nextState: null, logs: ['LASSO: Need at least 3 points.'] };
         const isCrossing = state.mode !== 'window';
         const sel = selectEntitiesByLasso(doc, state.points, isCrossing);
-        return { nextState: null, selection: sel, logs: [`LASSO (${isCrossing ? 'Crossing' : 'Window'}): Selected ${sel.size} object(s).`] };
+        return { nextState: null, selection: sel, logs: [isCrossing
+          ? historyLineCount(sel.size, 'LASSO (Crossing): Selected 1 object.', 'LASSO (Crossing): Selected {count} objects.')
+          : historyLineCount(sel.size, 'LASSO (Window): Selected 1 object.', 'LASSO (Window): Selected {count} objects.')] };
       }
       return null;
 
@@ -3752,7 +4435,7 @@ export function tryHandleV3CommandInput(
       if (kw === '' || kw === 'DONE') {
         if (state.points.length < 2) return { nextState: null, logs: ['FENCE: Need at least 2 points.'] };
         const sel = selectEntitiesByFence(doc, state.points);
-        return { nextState: null, selection: sel, logs: [`FENCE: Selected ${sel.size} object(s) crossed by fence.`] };
+        return { nextState: null, selection: sel, logs: [historyLineCount(sel.size, 'FENCE: Selected 1 object crossed by fence.', 'FENCE: Selected {count} objects crossed by fence.')] };
       }
       return null;
 
@@ -3795,7 +4478,15 @@ export function tryHandleV3CommandInput(
         }
         const defaultVal = state.numbers?.[0];
         const raw = rawInput.trim();
-        const expr = raw === '' ? (defaultVal !== undefined ? exactValueText(defaultVal) : '') : raw;
+        let normalizedRaw = raw;
+        if (isTypedCommaModeActive() && raw.includes(',') && /^[@#]?[-+\d.,\s]+$/.test(raw)) {
+          const parsedVal = parseCommandNumber(raw, dcSpec.kind === 'angle');
+          if (parsedVal === null) {
+            return { nextState: state, logs: [`${state.name}: ${paramMsg('badFormula', { expr: raw, known: '' })}`] };
+          }
+          normalizedRaw = String(parsedVal);
+        }
+        const expr = normalizedRaw === '' ? (defaultVal !== undefined ? exactValueText(defaultVal) : '') : normalizedRaw;
         if (!expr) return { nextState: null };
         const num = Number(expr);
         const isPlainNum = Number.isFinite(num);
@@ -3814,8 +4505,9 @@ export function tryHandleV3CommandInput(
         const pickedEnts = ids
           .map((id) => doc.entities.find((e) => e.id === id))
           .filter((e): e is CadEntity => Boolean(e));
-        const pointIndices = deriveDimPointIndices(dcSpec.kind, pickedEnts, state.clickPoints);
-        const angleReference = joinedAngleReference(dcSpec.kind, pickedEnts, evaluated);
+        const figurePart = state.dimFigurePart;
+        const pointIndices = figurePart?.pointIndices ?? deriveDimPointIndices(dcSpec.kind, pickedEnts, state.clickPoints);
+        const angleReference = joinedAngleReference(dcSpec.kind, pickedEnts, evaluated, pointIndices);
         const c: ParametricConstraint = {
           id: createId('con'),
           category: 'dimensional',
@@ -3826,20 +4518,42 @@ export function tryHandleV3CommandInput(
           ...(pointIndices ? { pointIndices } : {}),
           ...(angleReference ? { angleReference } : {}),
         };
-        const res = applyDirectConstraintPatch(doc, [c]);
-        if (res.rolledBack) {
-          const resolve = conflictResolveState(state.name, doc, { constraints: [c] }, res.removableIds, { back: state });
+        // The same corner plan as a sketch dimension (dc-maal-hjoerner-01): ends that meet keep meeting, other edges
+        // keep their length and direction where they can, and a value that cannot be met changes nothing.
+        const res = applyDimensionalKeepingCorners(doc, c);
+        if (!res.ok) {
+          if (res.reason === 'redundant') {
+            // Say which hole or edge was picked, show it, and show the holes that are still free (greb-paa-bundet-01).
+            const fb = redundantRuleFeedback(doc, c);
+            return {
+              nextState: state,
+              logs: [`${state.name}: ${fb.message}`],
+              outcome: { cmd: state.name, summary: fb.message, tone: 'warn', zero: true, changedIds: fb.highlightIds },
+            };
+          }
+          const resolve = res.reason === 'failed' ? conflictResolveState(state.name, doc, { constraints: [c] }, res.removableIds, { back: state }) : null;
           return {
             nextState: resolve ?? state,
-            logs: [`${state.name}: ${res.warning ?? paramMsg('dcBadOrConflict')}`],
+            logs: [`${state.name}: ${res.message || paramMsg('dcBadOrConflict')}`],
           };
         }
+        const solvedDoc = res.doc;
         return {
           nextState: null,
-          docPatch: (d) => applyDirectConstraintPatch(d, [c]).doc,
+          docPatch: (d) => (d === doc ? solvedDoc : (() => {
+            const again = applyDimensionalKeepingCorners(d, c);
+            return again.ok ? again.doc : d;
+          })()),
           preSolved: true,
           pushUndo: true,
-          logs: [paramMsg('dcApplied', { cmd: state.name, label: constraintKindName(dcSpec.kind), v: expr })],
+          logs: [
+            paramMsg('dcApplied', {
+              cmd: state.name,
+              label: figurePart ? figurePartLabel(dcSpec.kind, figurePart.part) : constraintKindName(dcSpec.kind),
+              v: expr,
+            }),
+            ...(res.note ? [res.note] : []),
+          ],
         };
       }
 

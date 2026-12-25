@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createBlankDocument, makeBaseProps, resolveCommandName } from '@core/index';
 import { handleCommandPoint, startCommand } from '../../engine/commandRunner';
 import { commandHistoryLine, commandPrompt } from './commandDisplay';
+import { historyLine, historyPart } from './historyMessage';
 import { isAppLanguageLoaded, loadAppLanguage, SUPPORTED_APP_LANGUAGES } from './i18n';
 
 const prompt = 'BOUNDARY Pick internal point inside any enclosed region of lines/arcs/polylines:';
@@ -65,8 +66,8 @@ it('keeps explicit prompts, HATCH and unrelated or incomplete text distinct', ()
   expect(commandPrompt({ prompt, promptDa: 'Egen tekst' }, 'da')).toBe('Egen tekst');
   expect(commandPrompt({ prompt: 'HATCH Pick internal point (Pattern=SOLID)' }, 'da'))
     .toBe('HATCH Vælg indre punkt (Pattern=SOLID)');
-  for (const text of [prompt.slice(0, -1), prompt + ' more', prompt.replace('BOUNDARY', 'HATCH'),
-    prompt.replace('BOUNDARY', 'LINE')]) {
+  // The prompt.* catalog (oversaet-prompter-rest) translates this instruction after any command name, so HATCH is left out.
+  for (const text of [prompt.slice(0, -1), prompt + ' more', prompt.replace('BOUNDARY', 'LINE')]) {
     expect(commandPrompt({ prompt: text }, 'da')).toBe(text);
   }
   for (const line of [miss.replace('BOUNDARY', 'HATCH') + hint, miss.replace('BOUNDARY', 'LINE'),
@@ -76,13 +77,27 @@ it('keeps explicit prompts, HATCH and unrelated or incomplete text distinct', ()
   }
 });
 
-it('leaves the English source intact in every other supported language', async () => {
+// oversaet-rest-kommandoer-01 (UT R2): the runner writes the miss lines with historyLine, so the history shows them
+// in every language. oversaet-prompter-rest: the prompt is shown in the UI language too.
+it('shows the miss lines and the prompt in every other language', async () => {
+  const missLine = historyLine('BOUNDARY: No enclosed region found at click point.{gap}', { gap: '' });
+  const gapLine = historyLine('BOUNDARY: No enclosed region found at click point.{gap}', {
+    gap: historyPart(' Open gap near ({x}, {y}).', { x: '495.00', y: '81.00' }),
+  });
+  expect([missLine, gapLine]).toEqual([miss, miss + hint]);
   for (const lang of SUPPORTED_APP_LANGUAGES) {
     if (lang === 'da') continue;
     await loadAppLanguage(lang);
     expect(isAppLanguageLoaded(lang)).toBe(true);
-    expect(commandPrompt({ prompt }, lang)).toBe(prompt);
-    expect(commandHistoryLine(miss, lang)).toBe(miss);
-    expect(commandHistoryLine(miss + hint, lang)).toBe(miss + hint);
+    if (lang === 'en') expect(commandPrompt({ prompt }, lang)).toBe(prompt);
+    else expect(commandPrompt({ prompt }, lang), lang).not.toContain('Pick internal point');
+    if (lang === 'en') {
+      expect(commandHistoryLine(missLine, lang)).toBe(miss);
+      continue;
+    }
+    expect(commandHistoryLine(missLine, lang), lang).not.toBe(miss);
+    const shown = commandHistoryLine(gapLine, lang);
+    expect(shown, lang).toContain('495.00');
+    expect(shown, lang).not.toContain('Open gap');
   }
 });

@@ -564,6 +564,8 @@ export default {
         await page.locator('[data-testid="cam-export-gcode"]').click();
         assert(/G-code export blocked/i.test(await page.locator('[data-testid="cam-status"]').innerText()), 'wrong-size kerf paths were exported');
         await page.locator('[data-testid="cam-reapply-kerf-for-bit"]').click();
+        await page.locator('[data-testid="cam-reapply-confirm"]').waitFor({ state: 'visible', timeout: 3000 });
+        await page.locator('[data-testid="cam-reapply-confirm-btn"]').click();
         await page.waitForFunction(() => !document.querySelector('[data-testid="cam-gcode-blocker"]'), null, { timeout: 4000 });
         await page.locator('[data-testid="cam-spindle"]').fill('18000');
         await page.locator('label', { hasText: /^Feed F/ }).locator('input').fill('1234');
@@ -574,10 +576,31 @@ export default {
         const complete = await segments.count();
         await replay.press('Home');
         assert(await segments.count() < complete, 'replay did not hide later moves');
+        // A1/A3: sheet thickness comparison, cut direction notice, and inline bit/depth confirmation before first .nc export
+        const sheetInput = page.locator('[data-testid="cam-sheet-thickness"]');
+        await sheetInput.fill('18');
+        const depthSummary = await page.locator('[data-testid="cam-depth-summary"]').innerText();
+        assert(/6 mm/.test(depthSummary) && /12 mm less than the 18 mm sheet/.test(depthSummary), `sheet depth comparison unclear: ${depthSummary}`);
+        assert(await page.locator('[data-testid="cam-set-through-depth"]').isVisible(), '1-click through-cut button missing when depth < sheet');
+        const dirText = await page.locator('[data-testid="cam-cut-direction"]').innerText();
+        assert(/Climb milling/i.test(dirText) && /CW/.test(dirText) && /CCW/.test(dirText), `cut direction unclear: ${dirText}`);
+        await sheetInput.fill('');
+        let earlyDownload = false;
+        const onEarlyDownload = () => { earlyDownload = true; };
+        page.once('download', onEarlyDownload);
+        await page.locator('[data-testid="cam-export-gcode"]').click();
+        await waitRaf(page);
+        page.off('download', onEarlyDownload);
+        assert(!earlyDownload, 'first G-code export downloaded before bit and depth were confirmed');
+        assert(/confirm/i.test(await page.locator('[data-testid="cam-status"]').innerText()), 'missing confirmation guidance before first G-code export');
+        await page.locator('[data-testid="cam-confirm-tool-depth"]').check();
         const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.locator('[data-testid="cam-export-gcode"]').click()]);
         const fs = await import('node:fs');
         const gcode = fs.readFileSync(await dl.path(), 'utf8');
         assert(/^G21\b/m.test(gcode) && !/^G20\b/m.test(gcode), 'mm drawing must export G21');
+        assert(/^; Tool: .*diameter 3 mm, depth 6 mm, passes 4, units mm$/m.test(gcode), `G-code tool/depth header missing: ${gcode.slice(0, 300)}`);
+        assert(/^; Z0: top surface of material/m.test(gcode), `G-code Z0 header missing: ${gcode.slice(0, 300)}`);
+        assert(/M3 S18000\r?\nG4 P3 ; /.test(gcode), `GRBL G4 P3 spin-up dwell missing after M3 S18000: ${gcode.slice(0, 500)}`);
         assert(/S18000/.test(gcode) && /F1234\b/.test(gcode), 'typed spindle S18000 / feed F1234 missing from the file');
         // The file cuts the Ø3 kerf toolpaths: outer 200×100 → X −1.5 … 201.5, hole 50…110 → X 51.5 … 108.5
         const xs = gcode
@@ -738,7 +761,7 @@ export default {
         await page.locator('.cad-ribbon-strip').getByRole('button', { name: 'CNC/CAM-studie', exact: true }).click();
         await page.getByTestId('cam-border-to-defpoints').click();
         await page.waitForFunction(() => /Pladerammen er flyttet til DEFPOINTS/.test(document.querySelector('[data-testid="cam-status"]')?.textContent ?? ''), null, { timeout: 4000 });
-        const cutDepth = page.getByRole('spinbutton', { name: /Skæredybde/ });
+        const cutDepth = page.getByRole('textbox', { name: /Skæredybde/ });
         const originalDepth = await cutDepth.inputValue();
         await cutDepth.fill('0');
         const fieldError = page.locator('#cam-cut-depth-error');
@@ -803,6 +826,71 @@ export default {
         return 'One GRBL G83 hole has one visible bore marker. Simulate and Export both label the G41 programmed contour.';
       });
 
+      // 9e. gns-cam-laser-01: one cut depth for the whole job — a Ø35 hinge cup in an 18 mm board is cut through, so the
+      //     Studio says so and the cup can be cut alone with its own depth; an outline drawn twice is flagged and shown.
+      await recordStep('CNC / CAM Studio', 'Ribbon > Output > CNC / CAM (board + Ø35 cup, duplicate panel)', 'Same-depth warning, cup cut alone at 13 mm, duplicate outline shown', async () => {
+        await startBlankViaRibbon(page);
+        await rect(0, 0, 400, 300);
+        await submitCli(page, 'CIRCLE');
+        await submitCli(page, '50,50');
+        await submitCli(page, '17.5');
+        await waitNoCommand(page);
+        await zoomExtents();
+        await clearSelection();
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^CNC \/ CAM$/i);
+        await page.waitForSelector('[data-testid="cam-export-gcode"]', { timeout: 4000 });
+        const depthBox = page.getByRole('textbox', { name: /Cut depth/ });
+        await depthBox.fill('18.3');
+        const note = page.locator('[data-testid="cam-same-depth-note"]');
+        await note.waitFor({ state: 'visible', timeout: 4000 });
+        assert(/same depth as the parts: 18\.3 mm.*hinge cup.*cut through.*own layer/.test(await note.innerText()), `same-depth warning unclear: ${await note.innerText()}`);
+        if (captureDir) await note.scrollIntoViewIfNeeded();
+        await capture('same-depth-note');
+        const zOf = (text) => text.split(String.fromCharCode(10)).map((l) => /^G[01] .*Z(-[0-9.]+)/.exec(l)).filter(Boolean).map((m) => Number(m[1]));
+        const [all] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.locator('[data-testid="cam-export-gcode"]').click()]);
+        const allText = await readFile(await all.path(), 'utf8');
+        const cupBlock = allText.split('(Inner Cutout)')[1]?.split('; Path')[0] ?? '';
+        assert(Math.min(...zOf(cupBlock)) === -18.3, `the cup is not cut at the job depth (Z ${zOf(cupBlock).join(', ')})`);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        // The cup alone: click its edge, open the Studio on the selection, give it its own depth
+        await clickWorld(67.5, 50);
+        assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length)) === 1, 'cup not selected');
+        await clickRibbonTool(page, /^CNC \/ CAM$/i);
+        await page.waitForSelector('[data-testid="cam-export-gcode"]', { timeout: 4000 });
+        assert(await page.locator('[data-testid="cam-scope-selection"]').isChecked(), 'selected cup is not the scope');
+        await depthBox.fill('13');
+        assert(/same depth as the parts: 13 mm/.test(await note.innerText()), 'warning does not follow the new depth');
+        const [cup] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.locator('[data-testid="cam-export-gcode"]').click()]);
+        const cupText = await readFile(await cup.path(), 'utf8');
+        assert(Math.min(...zOf(cupText)) === -13 && !/Outer Profile/.test(cupText), `cup file is not the cup alone at Z-13 (Z ${[...new Set(zOf(cupText))].join(', ')})`);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        // A panel drawn twice on top of itself: flagged, shown on the canvas, gone after Delete
+        await rect(500, 0, 600, 60);
+        await rect(500, 0, 600, 60);
+        await clearSelection();
+        await clickRibbonTool(page, /^CNC \/ CAM$/i);
+        const dup = page.locator('[data-testid="cam-duplicate-warning"]');
+        await dup.waitFor({ state: 'visible', timeout: 4000 });
+        assert(/1 outline is drawn twice.*cut twice.*Geometry Doctor/.test(await dup.innerText()), `duplicate warning unclear: ${await dup.innerText()}`);
+        await capture('duplicate-warning');
+        assert(!/✓/.test(await page.locator('[data-testid="cam-step-strip"] .cam-step-pill').first().innerText()), 'step 1 is ticked as clean while an outline is drawn twice');
+        await page.locator('[data-testid="cam-show-duplicates"]').click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length)) === 1, 'Show them did not select exactly the repeat');
+        await page.keyboard.press('Delete');
+        await waitRaf(page);
+        await clickRibbonTool(page, /^CNC \/ CAM$/i);
+        await page.waitForSelector('[data-testid="cam-export-gcode"]', { timeout: 4000 });
+        assert((await dup.count()) === 0, 'duplicate warning stays after the repeat was deleted');
+        assert(/✓/.test(await page.locator('[data-testid="cam-step-strip"] .cam-step-pill').first().innerText()), 'step 1 not ticked again after the repeat was deleted');
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        return 'board + Ø35 cup at 18.3 → warning names 18.3 mm and the hinge-cup case, cup cut at Z-18.3; cup alone at 13 → Z-13 only; panel drawn twice → warning, Show them selects 1, Delete clears it';
+      });
+
       // 10. GCODEOUT inch drawing → G20 + G2/G3 arcs; empty drawing → actionable message (no blind export)
       await recordStep('CNC / CAM Studio', 'Inch template → CNC / CAM', 'G20 inch + G2/G3 arcs + empty-drawing guidance', async () => {
         await page.locator('select[title="Open Sample Drawing or Blank Template"]').selectOption('blank-in');
@@ -811,7 +899,8 @@ export default {
         await clickRibbonTool(page, /^CNC \/ CAM$/i);
         await page.waitForSelector('[data-testid="cam-simulate"]', { timeout: 4000 });
         assert(/G20 inch|\(in\)/i.test(await page.locator('.modal-card').innerText()), 'inch drawing does not show inch G-code units');
-        assert((await page.locator('select:has(option[value="em-1-4in"])').inputValue()) === 'em-1-4in', 'inch drawing does not default to the 1/4" bit');
+        // cam-tommer-afstand-01: 1/8" (as 3 mm in metric), so 2 × bit fits the 0.25 in router gap of 2D Nesting
+        assert((await page.locator('select:has(option[value="em-1-8in"])').inputValue()) === 'em-1-8in', 'inch drawing does not default to the 1/8" bit');
         await page.locator('[data-testid="cam-simulate"]').click();
         assert(/Nothing to cut/i.test(await page.locator('[data-testid="cam-status"]').innerText()), 'empty drawing: no actionable message');
         await page.keyboard.press('Escape');
@@ -828,14 +917,116 @@ export default {
         await waitNoCommand(page);
         await clickRibbonTool(page, /^CNC \/ CAM$/i);
         await page.waitForSelector('[data-testid="cam-export-gcode"]', { timeout: 4000 });
+        await page.locator('[data-testid="cam-confirm-tool-depth"]').check();
         const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.locator('[data-testid="cam-export-gcode"]').click()]);
         const fs = await import('node:fs');
         const gcode = fs.readFileSync(await dl.path(), 'utf8');
         assert(/^G20\b/m.test(gcode) && !/^G21\b/m.test(gcode), `inch drawing did not export G20 only: ${gcode.split(String.fromCharCode(10)).filter((l) => /^G2[01]/.test(l)).join(' / ')}`);
+        assert(/^; Tool: .*diameter 0\.125 in, depth 0\.25 in, passes \d+, units in$/m.test(gcode), `inch G-code tool/depth header missing: ${gcode.slice(0, 300)}`);
         assert(/^G[23] /m.test(gcode), 'circle not written as G2/G3 arcs');
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
-        return 'inch drawing → 1/4" bit default, G20 only + G2/G3; empty drawing → "Nothing to cut" + KERFCOMP guidance';
+        return 'inch drawing → 1/8" bit default, G20 only + G2/G3; empty drawing → "Nothing to cut" + KERFCOMP guidance';
+      });
+
+      // 11. fokus-cnc-01 (K1, K2, K3): custom 4 mm bit remembered across DOGBONE/KERFCOMP/Studio, safe Re-apply step 3
+      //     with selection kept + 1x Ctrl+Z, skipped dog-bone cutout reason + 1-click bit fix, Z0 + per-controller G4 dwell.
+      await recordStep('CNC / CAM fokus-cnc-01', 'Custom Ø4 mm + Re-apply + Dog-bone Ø6 vs Ø6.35 + Z0/G4', 'K1 custom bit & undo, K2 skipped cutout fix, K3 Z0 & 5-controller G4', async () => {
+        const fs = await import('node:fs');
+        await startBlankViaRibbon(page);
+        await rect(0, 0, 200, 120);
+        await rect(50, 35, 150, 85);
+        await zoomExtents();
+
+        // K1: DOGBONE 4 mm → KERFCOMP Enter (remembers 4 mm, leaves CAM_KERF selected) → Studio opens with Custom 4 mm!
+        await clickRibbonTab(page, 'Output');
+        await clickWorld(100, 35); // select 100×50 cutout
+        await clickRibbonTool(page, /^Dog-bones$/i);
+        await waitPrompt(page, /router bit diameter/);
+        await submitCli(page, '4');
+        await waitNoCommand(page);
+        await clearSelection();
+        await clickRibbonTool(page, /^Kerf Offset$/i);
+        await waitPrompt(page, /<4>/);
+        await submitCli(page, ''); // Enter accepts remembered 4 mm
+        await waitNoCommand(page);
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length === 2, null, { timeout: 4000 });
+        // Open Studio with ONLY the 2 CAM_KERF entities selected (exact K1 bug trigger!)
+        await clickRibbonTool(page, /^CNC \/ CAM$/i);
+        await page.waitForSelector('[data-testid="cam-bit"]', { timeout: 4000 });
+        assert((await page.getByTestId('cam-bit').inputValue()) === 'custom', 'Studio did not remember custom 4 mm bit');
+        assert((await page.getByTestId('cam-custom-bit-diameter').inputValue()) === '4', 'Custom bit field not pre-filled with 4');
+        assert(/Z0 is the top surface/i.test(await page.getByTestId('cam-z0-note').innerText()), 'Z0 note missing in Studio');
+
+        // Switch Step 4 to Ø3 mm → Re-apply step 3 asks for confirmation, keeps selection (2 outlines), and 1× Ctrl+Z restores 4 mm!
+        await page.getByTestId('cam-bit').selectOption('em-3mm');
+        await page.getByTestId('cam-gcode-blocker').waitFor({ state: 'visible', timeout: 3000 });
+        assert(await page.getByTestId('cam-use-kerf-bit').isVisible(), 'Use Ø4 mm in step 4 button missing');
+        await page.getByTestId('cam-reapply-kerf-for-bit').click();
+        await page.getByTestId('cam-reapply-confirm').waitFor({ state: 'visible', timeout: 3000 });
+        await page.getByTestId('cam-reapply-confirm-btn').click();
+        await page.waitForFunction(() => !document.querySelector('[data-testid="cam-gcode-blocker"]'), null, { timeout: 4000 });
+        const scopeAfterReapply = await page.getByTestId('cam-scope-status').innerText();
+        assert(/Selection \(2 outlines\)/.test(scopeAfterReapply) && !/0 outlines/.test(scopeAfterReapply), `Selection emptied after Re-apply step 3: "${scopeAfterReapply}"`);
+        // One Ctrl+Z restores the 4 mm kerf toolpaths cleanly!
+        await page.keyboard.press('Control+z');
+        await page.getByTestId('cam-gcode-blocker').waitFor({ state: 'visible', timeout: 4000 });
+        assert(/4 mm/.test(await page.getByTestId('cam-gcode-blocker').innerText()), 'Ctrl+Z did not restore 4 mm kerf paths');
+        // Click "Use Ø4 mm in step 4" → matches back to Custom 4 mm without changing the drawing
+        await page.getByTestId('cam-use-kerf-bit').click();
+        await page.waitForFunction(() => !document.querySelector('[data-testid="cam-gcode-blocker"]'), null, { timeout: 4000 });
+        assert((await page.getByTestId('cam-bit').inputValue()) === 'custom', 'Use Ø4 mm button did not select custom bit');
+        await page.getByTestId('cam-confirm-tool-depth').check();
+        const [dl4] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.getByTestId('cam-export-gcode').click()]);
+        const nc4 = fs.readFileSync(await dl4.path(), 'utf8');
+        assert(/diameter 4 mm/.test(nc4) && /Z0: top surface/.test(nc4) && /M3 S\d+\r?\nG4 P3 ; /.test(nc4), `Custom 4 mm G-code header/dwell invalid: ${nc4.slice(0, 450)}`);
+
+        // K3: verify controller-exact G4 dwell on Marlin (G4 S3), Mach3 (G4 P3.0), and Fanuc (G4 P3000)
+        const postSelect = page.locator('label', { hasText: /Machine \(post-processor\)/i }).locator('select');
+        for (const [post, re] of [['marlin', /M3 S\d+\r?\nG4 S3 ; /], ['mach3', /M3 S\d+\r?\nG4 P3\.0 \(/], ['fanuc', /M3 S\d+\r?\nG4 P3000 \(/]]) {
+          await postSelect.selectOption(post);
+          const [dlp] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.getByTestId('cam-export-gcode').click()]);
+          const ncp = fs.readFileSync(await dlp.path(), 'utf8');
+          assert(re.test(ncp), `${post} dwell mismatch: ${ncp.slice(0, 500)}`);
+        }
+        await postSelect.selectOption('grbl');
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+
+        // K2: 100×50 cutout with Ø6 mm dog-bones + Ø6.35 mm bit → real reason, pause before partial export, 1-click switch to Ø6 mm fixes it!
+        await startBlankViaRibbon(page);
+        await rect(0, 0, 200, 120);
+        await rect(50, 35, 150, 85);
+        await zoomExtents();
+        await clickWorld(100, 35);
+        await clickRibbonTool(page, /^Dog-bones$/i);
+        await waitPrompt(page, /router bit diameter/);
+        await submitCli(page, '6');
+        await waitNoCommand(page);
+        await clearSelection();
+        await clickRibbonTool(page, /^CNC \/ CAM$/i);
+        await page.waitForSelector('[data-testid="cam-bit"]', { timeout: 4000 });
+        await page.getByTestId('cam-bit').selectOption('em-1-4in'); // Ø6.35 mm
+        const smallText = await page.getByTestId('cam-small-holes').innerText();
+        assert(/100\s*×\s*50\s*mm/i.test(smallText) && /dog-bone/i.test(smallText) && /6 mm/.test(smallText) && /6\.35 mm/.test(smallText), `K2 real dog-bone reason missing: "${smallText}"`);
+        let blockedPartial = false;
+        const onBlockedPartial = () => { blockedPartial = true; };
+        page.once('download', onBlockedPartial);
+        await page.getByTestId('cam-export-gcode').click();
+        await waitRaf(page);
+        page.off('download', onBlockedPartial);
+        assert(!blockedPartial, 'K2 partial G-code exported without deliberate opt-in');
+        await page.getByTestId('cam-switch-fitting-bit').click();
+        await page.waitForFunction(() => !document.querySelector('[data-testid="cam-small-holes"]'), null, { timeout: 4000 });
+        assert((await page.getByTestId('cam-bit').inputValue()) === 'em-6mm', '1-click switch did not pick Ø6 mm bit');
+        await page.getByTestId('cam-apply-kerf').click();
+        await page.waitForFunction(() => /CAM_KERF/.test(document.querySelector('[data-testid="cam-status"]')?.textContent || ''), null, { timeout: 6000 });
+        const [dl6] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.getByTestId('cam-export-gcode').click()]);
+        const nc6 = fs.readFileSync(await dl6.path(), 'utf8');
+        assert(/2 paths.*skipped=0/.test(nc6) && /Outer Profile/.test(nc6) && /Inner Cutout/.test(nc6), `K2 fixed Ø6 G-code missing cutout: ${nc6.slice(0, 400)}`);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        return 'K1 custom Ø4 mm + safe Re-apply + Ctrl+Z; K2 100×50 dog-bone reason + 1-click Ø6 switch; K3 Z0 + GRBL/Marlin/Mach3/Fanuc G4 dwell';
       });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify(guards.telemetry).slice(0, 300)}`);

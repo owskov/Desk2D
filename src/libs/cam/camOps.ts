@@ -406,6 +406,8 @@ export function isCamPartCandidate(doc: CadDocument, ent: CadEntity): boolean {
   if (layer === CAM_KERF_LAYER || CAM_NON_PART_LAYER_RE.test(layer)) return false;
   // A generated kerf toolpath stays a toolpath even when it is moved to another layer
   if (ent.camKerf) return false;
+  // Marking packed by 2D Nesting (engraving, bend lines) travels with its part and is never cut (nesting-bukkelinjer-02)
+  if (ent.nestCopy?.mark) return false;
   if (!isEntityVisible(ent, doc)) return false;
   const lay = doc.layers.find((l) => l.name === ent.layer);
   return !lay || lay.printable !== false;
@@ -497,7 +499,7 @@ export function expandPartsWithHoles(doc: CadDocument, ids: readonly string[]): 
 
 /** Geometry-only signature of an outline (ignores id, layer, colour…) so kerf toolpaths can tell when their source changed. */
 export function camGeometrySignature(ent: CadEntity): string {
-  const { id: _id, layer: _l, color: _c, colorAci: _ca, colorTrueColor: _ct, linetype: _lt, lineweight: _lw, ltscale: _ls, visible: _v, transparency: _t, cutListMeta: _m, camKerf: _k, dxfHandle: _h, groupId: _g, url: _u, ...geom } = ent as CadEntity & Record<string, unknown>;
+  const { id: _id, layer: _l, color: _c, colorAci: _ca, colorTrueColor: _ct, linetype: _lt, lineweight: _lw, ltscale: _ls, visible: _v, transparency: _t, cutListMeta: _m, camKerf: _k, camDogbone: _db, dxfHandle: _h, groupId: _g, url: _u, ...geom } = ent as CadEntity & Record<string, unknown>;
   const json = JSON.stringify(geom);
   let h = 5381;
   for (let i = 0; i < json.length; i++) h = ((h << 5) + h + json.charCodeAt(i)) | 0;
@@ -612,6 +614,26 @@ export function findCutterInterference(doc: CadDocument, sourceIds: readonly str
     }
   }
   return [...clash];
+}
+
+/**
+ * Closed outlines in `ids` drawn exactly on top of an earlier one in `ids` (same corner points, any start point or
+ * direction): the cutter would run the same outline twice. Returns the repeats only; the first copy is not listed.
+ */
+export function findDuplicateOutlines(doc: CadDocument, ids: readonly string[]): string[] {
+  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  const seen = new Set<string>();
+  const repeats: string[] = [];
+  for (const id of ids) {
+    const e = byId.get(id);
+    const ring = e ? camClosedRing(e, doc) : null;
+    if (!ring || ring.length < 3) continue;
+    const q = (v: number) => Math.round(v * 1e6);
+    const key = `${q(Math.abs(signedPolygonArea(ring)))}|${ring.map((p) => `${q(p.x)},${q(p.y)}`).sort().join(';')}`;
+    if (seen.has(key)) repeats.push(id);
+    else seen.add(key);
+  }
+  return repeats;
 }
 
 // ============================================================================
@@ -1132,7 +1154,7 @@ export function analyzeNestCandidates(
   for (const e of doc.entities) {
     if (!idSet.has(e.id)) continue;
     if (e.layer.toUpperCase() === 'DEFPOINTS') continue;
-    if (excludeNested && e.type === 'polyline' && e.nestedOutput) continue;
+    if (excludeNested && ((e.type === 'polyline' && e.nestedOutput) || e.nestCopy)) continue;
     if (!isEntityVisible(e, doc) || isEntityLocked(e, doc)) {
       skippedLockedOrHidden++;
       continue;
@@ -1337,7 +1359,14 @@ export function applyDogBoneFillets(
     return { entity: pl, cornersModified: 0 };
   }
 
-  return { entity: { ...pl, vertices: outVerts }, cornersModified };
+  return {
+    entity: {
+      ...pl,
+      vertices: outVerts,
+      ...(cornersModified > 0 ? { camDogbone: { bitDiameter: toolDiameter, style } } : {}),
+    },
+    cornersModified,
+  };
 }
 
 /**
@@ -1356,6 +1385,7 @@ export function isContourInsideAnother(doc: CadDocument, ent: CadEntity): boolea
 export interface CamUnitDefaults {
   sheetW: number;
   sheetH: number;
+  /** Nesting Studio's gap between parts: small, so a laser or plasma sheet holds as many parts as it can. */
   partSpacing: number;
   kerfW: number;
   cutDepth: number;
@@ -1491,13 +1521,152 @@ export function getCamCutterPresets(units: CadUnit): CamCutterPreset[] {
   ];
 }
 
+/** Standard router bit of CNC / CAM Studio: Ø3 mm in metric drawings, the same-size 1/8" bit in inch and foot drawings. */
+export function defaultRouterToolId(units: CadUnit): string {
+  return units === 'in' || units === 'ft' ? 'em-1-8in' : 'em-3mm';
+}
+
+/**
+ * Smallest gap between two neighbouring parts for a router bit (document units, same as `bitDia`). The bit cuts a
+ * channel one bit wide on the waste side of each outline. A holding tab bridges that channel to the material between
+ * the parts, so with tabs the two channels must not meet (2 × bit); without tabs a channel may only not reach the
+ * neighbour part (1 × bit). The G-code export's tab check measures the same.
+ */
+export function routerGapNeed(bitDia: number, holdingTabs: number): number {
+  return (holdingTabs > 0 ? 2 : 1) * bitDia;
+}
+
+/** Nesting Studio's gap step per unit (0.5 mm, 0.1 cm, 0.001 m, 0.025 in, 0.005 ft): a gap rounded up to one a user types. */
+export function roundGapUp(v: number, units: CadUnit): number {
+  const step = units === 'in' ? 0.025 : units === 'ft' ? 0.005 : units === 'cm' ? 0.1 : units === 'm' ? 0.001 : 0.5;
+  const n = Math.ceil(v / step - 1e-6);
+  return Number((n * step).toFixed(6));
+}
+
+/** True when `gap` holds `need` (the export allows 0.1 % for rounding, as its own check does). */
+const gapHolds = (gap: number, need: number) => gap >= need * (1 - 1e-3);
+
+/**
+ * Nesting Studio's gap for parts cut with this router bit (document units): what the bit needs, rounded up to a gap a
+ * user types, and never below the laser gap. Standard bit with 2 tabs: 6 mm, 0.6 cm, 0.006 m, 0.25 in, 0.025 ft.
+ */
+export function routerPartSpacing(units: CadUnit, bitDia: number, holdingTabs: number): number {
+  return Math.max(getDefaultCamParamsForUnits(units).partSpacing, roundGapUp(routerGapNeed(bitDia, holdingTabs), units));
+}
+
+const isInchTool = (t: CamToolPreset) => /in$/.test(t.id);
+
+/**
+ * The widest end mill of the library that fits `gap` (document units) with these holding tabs, or null. Bits of the
+ * drawing's own system come first (metric in mm/cm/m, inch sizes in in/ft), as a user there buys them.
+ */
+export function fitRouterToolFor(gap: number, holdingTabs: number, units: CadUnit): CamToolPreset | null {
+  const k = UNIT_TO_MM[units] ?? 1;
+  const imperial = units === 'in' || units === 'ft';
+  const fits = CAM_TOOL_LIBRARY.filter((t) => t.kind === 'endmill' && gapHolds(gap, routerGapNeed(t.diameterMm / k, holdingTabs)));
+  const own = fits.filter((t) => isInchTool(t) === imperial);
+  return (own.length > 0 ? own : fits).sort((a, b) => b.diameterMm - a.diameterMm)[0] ?? null;
+}
+
+/** Smallest distance between two closed rings (0 when they touch or cross). */
+function ringGap(a: readonly Point2D[], b: readonly Point2D[]): number {
+  let best = Infinity;
+  for (let i = 0; i < a.length; i++) {
+    const a1 = a[i], a2 = a[(i + 1) % a.length];
+    for (let j = 0; j < b.length; j++) {
+      const b1 = b[j], b2 = b[(j + 1) % b.length];
+      if (segmentsIntersectInclusive(a1, a2, b1, b2)) return 0;
+      const d = Math.min(distPointToSegment(a1, b1, b2), distPointToSegment(a2, b1, b2), distPointToSegment(b1, a1, a2), distPointToSegment(b2, a1, a2));
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+
+/** Distance between two closed outlines of the drawing (document units), or null when one is not a closed outline. */
+export function outlineGap(doc: CadDocument, idA: string, idB: string): number | null {
+  const a = doc.entities.find((e) => e.id === idA);
+  const b = doc.entities.find((e) => e.id === idB);
+  const ra = a ? camClosedRing(a, doc) : null;
+  const rb = b ? camClosedRing(b, doc) : null;
+  return ra && rb ? ringGap(ra, rb) : null;
+}
+
+export interface NestGapCheck {
+  /** Two outlines of different packed parts on one sheet are closer than `need`. */
+  tooClose: boolean;
+  /** The smallest such gap (document units), null when every gap holds `need`. */
+  gap: number | null;
+  need: number;
+  /** The outlines that are too close (both sides), in drawing order. */
+  ids: string[];
+  /** Their sheets (1-based, over all runs in drawing order). */
+  sheets: number[];
+}
+
+/**
+ * Pre-check of CNC / CAM Studio (cam-tommer-afstand-01): after 2D Nesting, are the packed parts in `ids` far enough apart
+ * for the router (`need`, see {@link routerGapNeed})? Compares the closed outlines of different placements on the same
+ * sheet (a part in another part's hole counts too). Read only. Bounding boxes first, so it stays fast on big nests.
+ */
+export function checkNestGap(doc: CadDocument, ids: readonly string[], need: number): NestGapCheck {
+  const none: NestGapCheck = { tooClose: false, gap: null, need, ids: [], sheets: [] };
+  if (!(need > 0)) return none;
+  const inScope = new Set(ids);
+  const sheetNo = new Map<string, number>();
+  type Item = { id: string; sheet: string; place: string; ring: Point2D[]; minX: number; minY: number; maxX: number; maxY: number };
+  const items: Item[] = [];
+  for (const e of doc.entities) {
+    const tag = e.nestCopy;
+    if (!inScope.has(e.id) || tag?.role !== 'part' || typeof tag.sheet !== 'number') continue;
+    const ring = camClosedRing(e, doc);
+    if (!ring) continue;
+    const sheet = `${tag.run}:${tag.sheet}`;
+    if (!sheetNo.has(sheet)) sheetNo.set(sheet, sheetNo.size + 1);
+    const bb = bboxFromPoints(ring);
+    items.push({ id: e.id, sheet, place: `${tag.run}:${tag.place ?? e.id}`, ring, minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY });
+  }
+  if (items.length < 2) return none;
+  const reach = need * (1 - 1e-3);
+  const order = [...items].sort((a, b) => a.minX - b.minX);
+  let gap = Infinity;
+  const close = new Set<string>();
+  const sheets = new Set<number>();
+  for (let i = 0; i < order.length; i++) {
+    const a = order[i];
+    for (let j = i + 1; j < order.length; j++) {
+      const b = order[j];
+      if (b.minX > a.maxX + reach) break;
+      if (a.sheet !== b.sheet || a.place === b.place) continue;
+      if (b.minY > a.maxY + reach || a.minY > b.maxY + reach) continue;
+      const g = ringGap(a.ring, b.ring);
+      if (g >= reach) continue;
+      gap = Math.min(gap, g);
+      close.add(a.id);
+      close.add(b.id);
+      sheets.add(sheetNo.get(a.sheet)!);
+    }
+  }
+  if (close.size === 0) return none;
+  return {
+    tooClose: true,
+    gap,
+    need,
+    ids: items.filter((it) => close.has(it.id)).map((it) => it.id),
+    sheets: [...sheets].sort((x, y) => x - y),
+  };
+}
+
 export interface GcodeExportOptions {
   cutDepth: number;
   stepDown?: number;
   safeZ?: number;
   feedRate?: number;
   plungeRate?: number;
+  /** Spindle RPM (M3 S<rpm>; 0 skips spindle spin-up dwell). */
   spindleRpm?: number;
+  /** Spindle spin-up dwell in seconds after M3 S<rpm> (default 3 s when spindleRpm > 0; 0 disables). */
+  spindleDwellSec?: number;
   leadInLength?: number;
   holdingTabs?: number;
   tabWidth?: number;
@@ -1508,6 +1677,8 @@ export interface GcodeExportOptions {
   postProcessor?: CamPostProcessor;
   /** Tool number for T<n> M6 tool-change header (default 1) (GAP-13) */
   toolNumber?: number;
+  /** Human-readable tool name for the top-of-file header comment (sanitized to controller-safe ASCII). */
+  toolName?: string;
   /** Tool diameter in output units (used for drill recognition & header comment) (GAP-13) */
   toolDiameter?: number;
   /** Controller-side cutter radius compensation G41 (left) / G42 (right) with G40 cancel (GAP-13) */
@@ -1532,6 +1703,11 @@ export interface GcodeExportOptions {
    * exporter classifies only the exported subset, so a hole exported on its own would be treated as a part.
    */
   depthById?: ReadonlyMap<string, number>;
+  /**
+   * Outlines of the job that the caller left out because the bit does not fit them (cnc-kun-huller-01): counted in the
+   * header's skipped= and named by size, so the file itself says that something is missing.
+   */
+  leftOut?: { count: number; sizes: string };
 }
 
 type ToolMove = { p: Point2D; isTab: boolean };
@@ -1605,20 +1781,30 @@ export function fitArcMoves(start: Point2D, moves: readonly ToolMove[], tol: num
   return out;
 }
 
+let lastTabSubdivisionWorkSteps = 0;
+
+/** Exact loop-step count from the most recent `subdivideLoopWithTabs` call (diagnostic/complexity metric). */
+export function getLastTabSubdivisionWorkSteps(): number {
+  return lastTabSubdivisionWorkSteps;
+}
+
 function subdivideLoopWithTabs(
   pts: readonly Point2D[],
   tabCount: number,
   tabWidth: number,
 ): Array<{ p: Point2D; isTab: boolean }> {
+  let workSteps = 0;
   const closedRing = [...pts, pts[0]];
   const nSegs = closedRing.length - 1;
   const cumLen = new Float64Array(nSegs + 1);
   cumLen[0] = 0;
   for (let i = 1; i <= nSegs; i++) {
+    workSteps++;
     cumLen[i] = cumLen[i - 1] + dist(closedRing[i - 1], closedRing[i]);
   }
   const perim = cumLen[nSegs];
   if (tabCount <= 0 || perim < 1e-3) {
+    lastTabSubdivisionWorkSteps = workSteps;
     return closedRing.slice(1).map((p) => ({ p, isTab: false }));
   }
 
@@ -1626,6 +1812,7 @@ function subdivideLoopWithTabs(
   const maxSafeTabW = (perim / tabCount) * 0.5;
   const effTabWidth = Math.min(tabWidth, maxSafeTabW);
   if (effTabWidth < 1e-3) {
+    lastTabSubdivisionWorkSteps = workSteps;
     return closedRing.slice(1).map((p) => ({ p, isTab: false }));
   }
 
@@ -1650,40 +1837,68 @@ function subdivideLoopWithTabs(
     }
   };
   while (ci <= nSegs && ti < tabBreaks.length) {
+    workSteps++;
     if (cumLen[ci] <= tabBreaks[ti]) pushSorted(cumLen[ci++]);
     else pushSorted(tabBreaks[ti++]);
   }
-  while (ci <= nSegs) pushSorted(cumLen[ci++]);
-  while (ti < tabBreaks.length) pushSorted(tabBreaks[ti++]);
+  while (ci <= nSegs) {
+    workSteps++;
+    pushSorted(cumLen[ci++]);
+  }
+  while (ti < tabBreaks.length) {
+    workSteps++;
+    pushSorted(tabBreaks[ti++]);
+  }
 
   const moves: Array<{ p: Point2D; isTab: boolean }> = [];
   let segIdx = 0;
   let tabIdx = 0;
   for (let i = 1; i < sorted.length; i++) {
+    workSteps++;
     const s0 = sorted[i - 1], s1 = sorted[i];
     if (s1 - s0 < 1e-6) continue;
-    while (segIdx < nSegs - 1 && cumLen[segIdx + 1] < s1) segIdx++;
+    while (segIdx < nSegs - 1 && cumLen[segIdx + 1] < s1) {
+      workSteps++;
+      segIdx++;
+    }
     const segLen = Math.max(1e-9, cumLen[segIdx + 1] - cumLen[segIdx]);
     const t = Math.max(0, Math.min(1, (s1 - cumLen[segIdx]) / segLen));
     const a = closedRing[segIdx], b = closedRing[segIdx + 1];
     const p = pt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
 
     const mid = (s0 + s1) * 0.5;
-    while (tabIdx < tabRanges.length && tabRanges[tabIdx][1] < mid - 1e-6) tabIdx++;
+    while (tabIdx < tabRanges.length && tabRanges[tabIdx][1] < mid - 1e-6) {
+      workSteps++;
+      tabIdx++;
+    }
     const isTab =
       tabIdx < tabRanges.length &&
       mid >= tabRanges[tabIdx][0] - 1e-6 &&
       mid <= tabRanges[tabIdx][1] + 1e-6;
     moves.push({ p, isTab });
   }
+  lastTabSubdivisionWorkSteps = workSteps;
   return moves;
+}
+
+export interface GcodeExportResult {
+  gcode: string;
+  pathCount: number;
+  passCount: number;
+  skippedCount: number;
+  error?: string;
+  /**
+   * Set with `error` when the full-depth cut of one outline would cut away the holding tabs of another
+   * (cam-tommer-afstand-01): the ids of both, as given in `entityIds`, so the Studio can name and show them.
+   */
+  tabClash?: { tabId: string; cutId: string };
 }
 
 export function exportDocumentToGcode(
   doc: CadDocument,
   entityIds?: readonly string[],
   options: GcodeExportOptions = { cutDepth: 3 },
-): { gcode: string; pathCount: number; passCount: number; skippedCount: number; error?: string } {
+): GcodeExportResult {
   const outUnits: 'mm' | 'in' = options.units ?? (doc.settings.units === 'in' ? 'in' : 'mm');
   // Physical coordinate conversion from document units -> output G-code units (G21 mm / G20 in)
   const docToOut = UNIT_TO_MM[doc.settings.units] / UNIT_TO_MM[outUnits];
@@ -1741,6 +1956,7 @@ export function exportDocumentToGcode(
   const chordTol = camChordTol(doc);
   const drillHoles: Point2D[] = [];
   let skippedCount = 0;
+  const leftOutCount = Math.max(0, Math.floor(options.leftOut?.count ?? 0));
 
   const postProcessor: CamPostProcessor = options.postProcessor ?? 'grbl';
   const postCaps: Record<
@@ -1775,6 +1991,8 @@ export function exportDocumentToGcode(
     if (idSet && !idSet.has(e.id)) continue;
     if (!isEntityVisible(e, doc)) continue;
     if (!options.includeNonPrintableLayers && noPrintLayers.has(e.layer.toUpperCase())) continue;
+    // Marking packed by 2D Nesting is never a toolpath, also when the whole drawing is exported.
+    if (e.nestCopy?.mark) continue;
 
     if (drillCycle !== 'none' && e.type === 'point') {
       drillHoles.push(scalePt(e.position));
@@ -1848,35 +2066,35 @@ export function exportDocumentToGcode(
   // Cut open scribe/engraving paths & deepest nested contours FIRST, working outward to outer profiles LAST
   paths.sort((a, b) => b.depth - a.depth || a.area - b.area);
 
-  // Normalize closed loop winding when cutter radius compensation (G41/G42) is active so the
-  // compensated tool center ALWAYS offsets onto the waste side (never gouging the part!):
-  // - G41 (tool LEFT of motion): Outer profile -> CW (waste on left/outside), Inner cutout -> CCW (waste on left/inside)
-  // - G42 (tool RIGHT of motion): Outer profile -> CCW (waste on right/outside), Inner cutout -> CW (waste on right/inside)
-  if (effectiveCutterComp !== 'none') {
-    for (const p of paths) {
-      if (!p.closed || p.pts.length < 3) continue;
-      const isCCW = signedPolygonArea(p.pts) >= 0;
-      const wantCCW = effectiveCutterComp === 'G41' ? !p.isOuter : p.isOuter;
-      if (isCCW !== wantCCW) {
-        p.pts = [p.pts[0], ...p.pts.slice(1).reverse()];
+  // Normalize closed loop winding so identical contours ALWAYS cut in one fixed direction regardless of how they were drawn:
+  // - Climb milling (default when cutterComp is 'none', and required for G41 — tool LEFT of motion, M3 CW spindle):
+  //   Outer profile -> CW (material on right, waste on left/outside), Inner cutout -> CCW (material on right, waste on left/inside)
+  // - Conventional milling (required for G42 — tool RIGHT of motion):
+  //   Outer profile -> CCW (waste on right/outside), Inner cutout -> CW (waste on right/inside)
+  for (const p of paths) {
+    if (!p.closed || p.pts.length < 3) continue;
+    const isCCW = signedPolygonArea(p.pts) >= 0;
+    const wantCCW = effectiveCutterComp === 'G42' ? p.isOuter : !p.isOuter;
+    if (isCCW !== wantCCW) {
+      p.pts = [p.pts[0], ...p.pts.slice(1).reverse()];
+    }
+    if (effectiveCutterComp === 'none') continue;
+    // Start in the middle of the longest edge: a straight (180°) waste side there, so the perpendicular comp
+    // lead-in never lies along a neighbouring edge (rectangular holes) and the G41 entry / G40 exit never cut
+    // into the corner next to the start (a vertex start would gouge an inside corner).
+    let best = -1;
+    let bestLen = 0;
+    for (let k = 0; k < p.pts.length; k++) {
+      const l = dist(p.pts[k], p.pts[(k + 1) % p.pts.length]);
+      if (l > bestLen) {
+        bestLen = l;
+        best = k;
       }
-      // Start in the middle of the longest edge: a straight (180°) waste side there, so the perpendicular comp
-      // lead-in never lies along a neighbouring edge (rectangular holes) and the G41 entry / G40 exit never cut
-      // into the corner next to the start (a vertex start would gouge an inside corner).
-      let best = -1;
-      let bestLen = 0;
-      for (let k = 0; k < p.pts.length; k++) {
-        const l = dist(p.pts[k], p.pts[(k + 1) % p.pts.length]);
-        if (l > bestLen) {
-          bestLen = l;
-          best = k;
-        }
-      }
-      if (best >= 0 && bestLen > 1e-6) {
-        const a = p.pts[best], b = p.pts[(best + 1) % p.pts.length];
-        const mid = pt((a.x + b.x) / 2, (a.y + b.y) / 2);
-        p.pts = [mid, ...p.pts.slice(best + 1), ...p.pts.slice(0, best + 1)];
-      }
+    }
+    if (best >= 0 && bestLen > 1e-6) {
+      const a = p.pts[best], b = p.pts[(best + 1) % p.pts.length];
+      const mid = pt((a.x + b.x) / 2, (a.y + b.y) / 2);
+      p.pts = [mid, ...p.pts.slice(best + 1), ...p.pts.slice(0, best + 1)];
     }
   }
 
@@ -1979,9 +2197,31 @@ export function exportDocumentToGcode(
   }
   lines.push(
     comment(
-      `Desk2D 2D CAM G-Code [${postProcessor.toUpperCase()}] (${paths.length} paths, ${drillHoles.length} drill(s), ${passes.length} pass(es), skipped=${skippedCount})`,
+      `Desk2D 2D CAM G-Code [${postProcessor.toUpperCase()}] (${paths.length} paths, ${drillHoles.length} drill(s), ${passes.length} pass(es), skipped=${skippedCount + leftOutCount})`,
     ),
   );
+  const sanitizeHeaderText = (txt: string): string =>
+    txt
+      .replace(/"/g, 'in')
+      .replace(/[();%]/g, '')
+      .replace(/[^\x20-\x7E]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const fmtHeaderNum = (n: number): string => String(Number(n.toFixed(outUnits === 'in' ? 4 : 3)));
+  const cleanToolName = options.toolName ? sanitizeHeaderText(options.toolName) : '';
+  const toolLabel = cleanToolName ? `T${toolNumber} ${cleanToolName}` : `T${toolNumber}`;
+  const diaLabel = toolDia !== undefined ? `${fmtHeaderNum(toolDia)} ${outUnits}` : 'not specified';
+  lines.push(
+    comment(
+      `Tool: ${toolLabel}, diameter ${diaLabel}, depth ${fmtHeaderNum(cutDepth)} ${outUnits}, passes ${passes.length}, units ${outUnits}`,
+    ),
+  );
+  lines.push(
+    comment('Z0: top surface of material, Z+ above material, Z- cuts down into material'),
+  );
+  if (leftOutCount > 0) {
+    lines.push(comment(`NOT CUT: ${leftOutCount} outline(s) narrower than the tool were left out (${options.leftOut!.sizes}); cut them in a separate file with a narrower tool`));
+  }
   if (requestedCutterComp !== 'none' && !caps.supportsCutterComp) {
     lines.push(
       comment(`WARNING: ${postProcessor.toUpperCase()} does not support ${requestedCutterComp} cutter compensation; omitted for controller safety`),
@@ -2008,6 +2248,29 @@ export function exportDocumentToGcode(
   }
   lines.push(`G0 Z${fmt(safeZ)}`);
   lines.push(`M3 S${Math.round(rpm)}`);
+  const spindleDwellSec =
+    options.spindleDwellSec !== undefined
+      ? Math.max(0, options.spindleDwellSec)
+      : 3;
+  if (rpm > 0 && spindleDwellSec > 0) {
+    const secLabel = fmtHeaderNum(spindleDwellSec);
+    // Controller-verified G4 spin-up dwell syntax:
+    // - GRBL v1.1: G4 P<seconds>
+    // - Marlin:    G4 S<seconds> (P is milliseconds in Marlin)
+    // - LinuxCNC:  G4 P<seconds>
+    // - Mach3/4:   G4 P<seconds with decimal> (Mach4 requires decimal point for seconds; integer P is ms)
+    // - Fanuc:     G4 P<integer ms> (Fanuc alarms PS0007 on decimal point in P; avoids X word ambiguity)
+    if (postProcessor === 'marlin') {
+      lines.push(withComment(`G4 S${secLabel}`, `Spindle spin-up dwell ${secLabel} s`));
+    } else if (postProcessor === 'mach3') {
+      const machSec = Number.isInteger(spindleDwellSec) ? `${spindleDwellSec}.0` : secLabel;
+      lines.push(withComment(`G4 P${machSec}`, `Spindle spin-up dwell ${secLabel} s`));
+    } else if (postProcessor === 'fanuc') {
+      lines.push(withComment(`G4 P${Math.max(1, Math.round(spindleDwellSec * 1000))}`, `Spindle spin-up dwell ${secLabel} s`));
+    } else {
+      lines.push(withComment(`G4 P${secLabel}`, `Spindle spin-up dwell ${secLabel} s`));
+    }
+  }
   if (options.coolant) lines.push('M8');
 
   const planned: Array<{
@@ -2419,6 +2682,7 @@ export function exportDocumentToGcode(
                 passCount: 0,
                 skippedCount,
                 error: `Holding tabs on outer profile #${i + 1} would be cut away at full depth by toolpath #${j + 1}${toolDia ? ` (it passes within the Ø${fmt(toolDia)} ${outUnits} bit of the tab)` : ''}. Move that cut or the part apart, remove duplicate contours (OVERKILL / GEOMDOCTOR), or set Holding Tabs to 0.`,
+                tabClash: { tabId: planned[i].path.id, cutId: planned[j].path.id },
               };
             }
           }
@@ -2578,7 +2842,7 @@ export function exportDocumentToGcode(
     gcode: lines.join('\n') + '\n',
     pathCount: paths.length + drillHoles.length,
     passCount: passes.length,
-    skippedCount,
+    skippedCount: skippedCount + leftOutCount,
   };
 }
 

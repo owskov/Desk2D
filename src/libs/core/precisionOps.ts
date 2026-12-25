@@ -21,6 +21,8 @@ import {
 import type { CurvePrimitive, Point2D } from '@geom/index';
 import { freezeNonDefaultTableHandles, isEntityVisible, LAYER_HANDLE_PREFIX } from './colors';
 import { remapDynamicVisibilityIndices } from './blockOps';
+import { tableNameKey } from './tableNames';
+import { isHostSharedLayer, xrefHasOwnLayers } from './xrefLayers';
 import {
   clipEntitiesToPolygon,
   computeDimensionGeometry,
@@ -35,6 +37,7 @@ import {
 import type { SnapResult } from './snap';
 import { MIN_CAMERA_ZOOM } from './types';
 import type { CadDocument, CadEntity, Layer, LineEntity } from './types';
+import { historyLine } from './historyMessage';
 
 export type ExtendedSnapKind = 'extension' | 'parallel' | 'insertion';
 export type ExtendedSnapResult = Omit<SnapResult, 'kind'> & { kind: ExtendedSnapKind };
@@ -86,7 +89,7 @@ export function resolveExtendedSnap(
           cursorWorld.y + bestDistance,
           (entIdx) => {
             const entity = doc.entities[entIdx];
-            if ('position' in entity) consider(entity.position, 'insertion');
+            if ('position' in entity && isEntityVisible(entity, doc)) consider(entity.position, 'insertion');
           },
         );
       }
@@ -138,7 +141,7 @@ export function resolveExtendedSnap(
         cursorWorld.y + extRadius,
         (entIdx) => {
           const entity = doc.entities[entIdx];
-          if (entity.type === 'line') checkLineExt(entity);
+          if (entity.type === 'line' && isEntityVisible(entity, doc)) checkLineExt(entity);
         },
       );
     } else {
@@ -411,7 +414,7 @@ export function getEntitiesAtPointOrdered(doc: CadDocument, worldPt: Point2D, to
 }
 
 function layerKey(name: string): string {
-  return name.toLowerCase();
+  return tableNameKey(name);
 }
 
 export function saveLayerState(doc: CadDocument, name: string): CadDocument {
@@ -419,9 +422,16 @@ export function saveLayerState(doc: CadDocument, name: string): CadDocument {
   if (!label) return doc;
   const states = doc.layerStates ?? [];
   const existing = states.find((state) => layerKey(state.name) === layerKey(label));
-  const state = { id: existing?.id ?? createId('layerstate'), name: label, layers: doc.layers.map((layer) => ({ ...layer })), createdAt: new Date().toISOString() };
+  // Saving under an existing name in another spelling updates that state and keeps its name.
+  const state = { id: existing?.id ?? createId('layerstate'), name: existing?.name ?? label, layers: doc.layers.map((layer) => ({ ...layer })), createdAt: new Date().toISOString() };
   return { ...doc, layerStates: existing ? states.map((item) => item === existing ? state : item) : [...states, state] };
 }
+
+/** The layer properties each bit of a DXF/DWG layer state mask restores. */
+const LAYER_STATE_MASK_PROPS: ReadonlyArray<readonly [number, readonly (keyof Layer)[]]> = [
+  [1, ['visible']], [2, ['frozen']], [4, ['locked']], [8, ['printable']], [32, ['color', 'colorAci', 'sourceTrueColor']],
+  [64, ['linetype']], [128, ['lineweight', 'lineweightDefault']], [256, ['plotStyleName']], [1024, ['transparency']],
+];
 
 export function restoreLayerState(doc: CadDocument, stateIdOrName: string): CadDocument {
   const states = doc.layerStates ?? [];
@@ -435,14 +445,55 @@ export function restoreLayerState(doc: CadDocument, stateIdOrName: string): CadD
     const saved = savedLayers.get(key);
     if (!saved) return layer;
     const { handle: _savedHandle, ...savedProps } = saved;
+    // A layer state read from a DXF/DWG file may set only some properties (its mask). Desk2D's own set all.
+    let props: Omit<Layer, 'handle'> = savedProps;
+    if (state.mask !== undefined) {
+      const { handle: _handle, ...own } = layer;
+      const next: Record<string, unknown> = { ...own };
+      for (const [bit, keys] of LAYER_STATE_MASK_PROPS) {
+        if (!(state.mask & bit)) continue;
+        for (const k of keys) {
+          if (Object.prototype.hasOwnProperty.call(savedProps, k)) next[k] = savedProps[k as keyof typeof savedProps];
+          else delete next[k];
+        }
+      }
+      props = next as Omit<Layer, 'handle'>;
+    }
     return {
-      ...savedProps,
+      ...props,
       name: layer.name,
       ...(layer.handle ? { handle: layer.handle } : {}),
-      frozen: key === current ? false : savedProps.frozen,
+      frozen: key === current ? false : props.frozen,
     };
   });
   return { ...doc, layers };
+}
+
+/** History line when someone tries to freeze the current layer (gns-lag-blokke-01). Values: cmd, layer. */
+export const FREEZE_CURRENT_REFUSED =
+  '{cmd}: The current layer "{layer}" cannot be frozen: new objects on it would not be shown. Make another layer current first.';
+
+/** History line when new objects land on a current layer that is off or frozen (gns-lag-blokke-01). Value: layer. */
+export const DRAWN_ON_HIDDEN_LAYER =
+  'The current layer "{layer}" is turned off or frozen: new objects on it are drawn but not shown. Turn it on or thaw it in the Layers panel.';
+
+/**
+ * The line to show when an edit adds model objects to a current layer that is off or frozen, once per `scope`
+ * (the drawing tab) and layer until the layer is shown again. `warned` keeps that state between edits.
+ */
+export function hiddenCurrentLayerNote(prev: CadDocument, next: CadDocument, scope: string, warned: Set<string>): string | null {
+  const name = next.currentLayer.toLowerCase();
+  const key = scope + '\u0000' + name;
+  const layer = next.layers.find((l) => l.name.toLowerCase() === name);
+  if (!layer || (layer.visible !== false && !layer.frozen)) {
+    warned.delete(key);
+    return null;
+  }
+  if (warned.has(key) || next.entities === prev.entities || next.activeSpace !== 'model') return null;
+  const before = new Set(prev.entities.map((e) => e.id));
+  if (!next.entities.some((e) => !before.has(e.id) && (e.layer || '0').toLowerCase() === name)) return null;
+  warned.add(key);
+  return historyLine(DRAWN_ON_HIDDEN_LAYER, { layer: layer.name });
 }
 
 export function layerFreezeByEntity(doc: CadDocument, layerName: string): CadDocument {
@@ -464,37 +515,76 @@ export function layerMakeCurrent(doc: CadDocument, layerName: string): CadDocume
   return { ...doc, currentLayer: target.name, layers };
 }
 
-function removeLayer(doc: CadDocument, source: string, target?: string): CadDocument {
-  const removedIds = new Set<string>();
-  const rewriteInsertAttOverrides = (entity: CadEntity): CadEntity => {
-    if (entity.type !== 'insert' || !entity.attributeOverrides) return entity;
-    let changed = false;
-    const nextOverrides: NonNullable<typeof entity.attributeOverrides> = {};
-    for (const [tag, ov] of Object.entries(entity.attributeOverrides)) {
-      if (ov && ov.layer && layerKey(ov.layer) === source) {
-        nextOverrides[tag] = { ...ov, layer: target ?? '0' };
-        changed = true;
-      } else {
-        nextOverrides[tag] = ov;
+/** History line when a host layer operation leaves a matching layer inside attached references untouched. */
+export const XREF_LAYER_UNCHANGED_NOTE = '{cmd}: Layer "{layer}" inside attached references is left unchanged.';
+
+/** True when any attached Xref in `doc` defines or uses a layer with the same name as `layerName`. */
+export function xrefHasLayer(doc: CadDocument, layerName: string): boolean {
+  const target = layerKey(layerName);
+  if (!target) return false;
+  const entitiesUseLayer = (entities: readonly CadEntity[], depth = 0): boolean => {
+    if (depth > 16) return false;
+    for (const e of entities) {
+      if (layerKey(e.layer) === target) return true;
+      if (e.type === 'xref') {
+        if (e.layers?.some((l) => layerKey(l.name) === target)) return true;
+        if (entitiesUseLayer(e.entities, depth + 1)) return true;
       }
     }
-    return changed ? { ...entity, attributeOverrides: nextOverrides } : entity;
+    return false;
   };
+  const scanForXrefs = (entities: readonly CadEntity[] | undefined): boolean => {
+    if (!entities) return false;
+    for (const e of entities) {
+      if (e.type !== 'xref') continue;
+      if (e.layers?.some((l) => layerKey(l.name) === target)) return true;
+      if (entitiesUseLayer(e.entities, 1)) return true;
+    }
+    return false;
+  };
+  if (scanForXrefs(doc.entities)) return true;
+  for (const layout of doc.layouts) if (scanForXrefs(layout.paperEntities)) return true;
+  for (const block of Object.values(doc.blocks)) if (scanForXrefs(block.entities)) return true;
+  for (const trace of doc.traces ?? []) if (scanForXrefs(trace.entities)) return true;
+  return false;
+}
+
+function removeLayer(doc: CadDocument, source: string, target?: string): CadDocument {
+  const removedIds = new Set<string>();
+  const rewriteHostProps = (entity: CadEntity): CadEntity => {
+    if (entity.type === 'insert' && entity.attributeOverrides) {
+      let changed = false;
+      const nextOverrides: NonNullable<typeof entity.attributeOverrides> = {};
+      for (const [tag, ov] of Object.entries(entity.attributeOverrides)) {
+        if (ov && ov.layer && layerKey(ov.layer) === source) {
+          nextOverrides[tag] = { ...ov, layer: target ?? '0' };
+          changed = true;
+        } else {
+          nextOverrides[tag] = ov;
+        }
+      }
+      return changed ? { ...entity, attributeOverrides: nextOverrides } : entity;
+    }
+    if (
+      target !== undefined &&
+      entity.type === 'table' &&
+      entity.worksheetBinding?.filterLayer &&
+      layerKey(entity.worksheetBinding.filterLayer) === source
+    ) {
+      return { ...entity, worksheetBinding: { ...entity.worksheetBinding, filterLayer: target } };
+    }
+    return entity;
+  };
+  // Never recurse into XrefEntity.entities: objects inside attached references belong to the reference, not the host.
   const rewriteEntities = (entities: CadEntity[]): CadEntity[] => entities.flatMap((entity): CadEntity[] => {
     if (layerKey(entity.layer) === source) {
       if (target === undefined) {
         removedIds.add(entity.id);
         return [];
       }
-      const moved = rewriteInsertAttOverrides({ ...entity, layer: target });
-      return moved.type === 'xref'
-        ? [{ ...moved, entities: rewriteEntities(moved.entities) }]
-        : [moved];
+      return [rewriteHostProps({ ...entity, layer: target })];
     }
-    if (entity.type === 'xref') {
-      return [{ ...entity, entities: rewriteEntities(entity.entities) }];
-    }
-    return [rewriteInsertAttOverrides(entity)];
+    return [rewriteHostProps(entity)];
   });
   const entities = rewriteEntities(doc.entities);
   const blocks = Object.fromEntries(
@@ -521,19 +611,39 @@ function removeLayer(doc: CadDocument, source: string, target?: string): CadDocu
       ];
     }),
   );
+  const pruneViewportOverrides = (overrides: Record<string, import('./types').LayerSymbologyOverride> | undefined) => {
+    if (!overrides) return overrides;
+    let changed = false;
+    const out: Record<string, import('./types').LayerSymbologyOverride> = {};
+    for (const [k, v] of Object.entries(overrides)) {
+      if (layerKey(k) === source) changed = true;
+      else out[k] = v;
+    }
+    return changed ? out : overrides;
+  };
   const layouts = doc.layouts.map((layout) => ({
     ...layout,
     paperEntities: layout.paperEntities && rewriteEntities(layout.paperEntities),
-    viewports: layout.viewports?.map((viewport) => ({ ...viewport, frozenLayers: viewport.frozenLayers.filter((name) => layerKey(name) !== source) })),
+    viewports: layout.viewports?.map((viewport) => ({
+      ...viewport,
+      frozenLayers: viewport.frozenLayers.filter((name) => layerKey(name) !== source),
+      ...(viewport.layerOverrides ? { layerOverrides: pruneViewportOverrides(viewport.layerOverrides) } : {}),
+    })),
   }));
   const traces = doc.traces?.map((trace) => ({ ...trace, entities: rewriteEntities(trace.entities) }));
   const frozenLayers = freezeNonDefaultTableHandles(LAYER_HANDLE_PREFIX, doc.layers);
+  const dimLayer = doc.settings?.dimLayer?.trim();
+  const settings =
+    doc.settings && target !== undefined && dimLayer && dimLayer !== '.' && layerKey(dimLayer) === source
+      ? { ...doc.settings, dimLayer: target }
+      : doc.settings;
   const next = {
     ...doc,
     layers: frozenLayers.filter((layer) => layerKey(layer.name) !== source),
     entities,
     blocks,
     layouts,
+    settings,
     ...(traces !== undefined ? { traces } : {}),
     constraints: removedIds.size ? doc.constraints?.filter((constraint) => !constraint.entityIds.some((id) => removedIds.has(id))) : doc.constraints,
   };
@@ -562,15 +672,18 @@ export function filterLayersByQuery(
   const search = query.trim().toLowerCase();
   const used = new Set<string>();
   if (filter === 'used' && doc) {
-    const markEntity = (entity: CadEntity, depth = 0): void => {
+    const markEntity = (entity: CadEntity, depth = 0, insideOwnLayerXref = false): void => {
       if (depth > 12) return;
-      used.add(layerKey(entity.layer));
-      if (entity.type === 'insert' && entity.attributeOverrides) {
+      if (!insideOwnLayerXref || isHostSharedLayer(entity.layer)) {
+        used.add(layerKey(entity.layer));
+      }
+      if (!insideOwnLayerXref && entity.type === 'insert' && entity.attributeOverrides) {
         for (const ov of Object.values(entity.attributeOverrides)) {
           if (ov?.layer) used.add(layerKey(ov.layer));
         }
       } else if (entity.type === 'xref') {
-        for (const child of entity.entities) markEntity(child, depth + 1);
+        const own = insideOwnLayerXref || xrefHasOwnLayers(entity);
+        for (const child of entity.entities) markEntity(child, depth + 1, own);
       }
     };
     for (const entity of doc.entities) markEntity(entity);

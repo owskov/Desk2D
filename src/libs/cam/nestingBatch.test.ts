@@ -7,6 +7,7 @@ import {
   buildSheetLocalExportDocument,
   disambiguateSourceFileName,
   exportDocumentToGcode,
+  NEST_MAX_PART_QTY,
   nestParts2D,
   parseRotationToken,
   parseSpreadsheetPaste,
@@ -789,7 +790,9 @@ describe('nestingBatch — multi-file ingestion & spreadsheet helpers', () => {
     expect(parseRotationToken('auto')).toBe('auto');
 
     expect(parseStrictQtyToken('3.00')).toEqual({ ok: true, value: 3, capped: false });
-    expect(parseStrictQtyToken('999')).toEqual({ ok: true, value: 500, capped: true });
+    expect(parseStrictQtyToken('999')).toEqual({ ok: true, value: 999, capped: false });
+    expect(parseStrictQtyToken('1500')).toEqual({ ok: true, value: 1500, capped: false });
+    expect(parseStrictQtyToken('12000')).toEqual({ ok: true, value: NEST_MAX_PART_QTY, capped: true });
     expect(parseStrictQtyToken('1.5')).toEqual({ ok: false });
     expect(parseStrictQtyToken('2,5')).toEqual({ ok: false });
 

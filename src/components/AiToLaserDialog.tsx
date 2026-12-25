@@ -14,11 +14,12 @@ import {
   type BatchProcessContext,
 } from './batch/BatchFileStudio';
 import { prepareAiForLaserAsync } from '../libs/laser/aiLaserAsync';
-import type { BatchItem, BatchSource } from '../libs/batch/batchModel';
+import { batchItemOutputName, type BatchItem, type BatchSource } from '../libs/batch/batchModel';
 import { parseExternalCadFileForNesting } from './nestingFileLoader';
 import { readerUnitsMessage } from '../libs/dxf/unitsText';
 import {
   AI_LASER_PRESETS,
+  aiLaserSmallHoleWarning,
   applyAiLaserToDocument,
   getAiLaserPreset,
   writeAiLaserOutput,
@@ -37,11 +38,15 @@ import {
   type AiLaserChangeKind,
 } from '../libs/laser/aiToLaser';
 import { useUiI18n } from './UiLanguageContext';
+import { CommitNumberInput } from './NumberInput';
 import { trFmt } from '@core/i18n';
 import { aiLaserApplySummary, plural } from './aiLaserSummary';
+import { checkCutPaths, sheetThicknessMm, type CutPathCheck } from '../libs/laser/cutPathCheck';
 
 interface AiLaserItemResult {
   res: AiLaserResult;
+  /** The file as it is, by the rules the Pre-Export Check uses too (open ends, small gaps, double paths). */
+  check: CutPathCheck;
 }
 
 interface DrawingSourceData {
@@ -203,10 +208,6 @@ function previewFrame(r: AiLaserResult, fit: PreviewFit) {
   return { baseW: w + pad * 2, baseH: h + pad * 2, cx: (bb.minX + bb.maxX) / 2, cy: (bb.minY + bb.maxY) / 2 };
 }
 
-
-const blurOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
-  if (e.key === 'Enter') e.currentTarget.blur();
-};
 
 const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
   result,
@@ -596,8 +597,11 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
 
   const patchOptions = (patch: Partial<AiLaserOptions>) => setOptions((prev) => ({ ...prev, ...patch }));
   const selectPreset = (id: AiLaserPresetId) => {
-    setOptions(getAiLaserPreset(id));
+    // The sheet thickness belongs to the material, not to the preset: keep it.
+    setOptions((prev) => ({ ...getAiLaserPreset(id), sheetThicknessMm: prev.sheetThicknessMm }));
   };
+  // Thickness already set in the drawing (Properties › Cut list): shown as the default in the field.
+  const drawingThicknessMm = useMemo(() => sheetThicknessMm(doc), [doc]);
 
   // Load current drawing (or current selection when noun-first) as Row 1 when non-empty
   const initialSources = useMemo<BatchSource[]>(() => {
@@ -607,7 +611,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       scope && scope.length > 0
         ? trFmt("Selection ({v0}) — {v1}", { v0: scope.length, v1: doc.name }, uiLang)
         : trFmt("Current drawing — {v0}", { v0: doc.name }, uiLang);
-    return [{ kind: 'custom', label, data: { doc, scopeIds: scope && scope.length > 0 ? scope : null } satisfies DrawingSourceData }];
+    // The saved file is named after the drawing, never after the list's »Current drawing — …« (laser-keep-felt-01).
+    return [{ kind: 'custom', label, outputName: `${doc.name || 'Drawing1'}.dxf`, data: { doc, scopeIds: scope && scope.length > 0 ? scope : null } satisfies DrawingSourceData }];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -673,7 +678,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         ctx.reportProgress({ fraction: p.fraction, text: p.step === 8 ? `${stepText} · ${tr("Stencil bridges")}` : stepText });
       },
     });
-    return { result: { res }, warnings: [...parsed.warnings.map((w) => readerUnitsMessage(w, lang)), ...res.warnings] };
+    const check = checkCutPaths(parsed.doc, scopeIds ? new Set(scopeIds) : null);
+    return { result: { res, check }, warnings: [...parsed.warnings.map((w) => readerUnitsMessage(w, lang)), ...res.warnings] };
   }, []);
 
   const columns = useMemo<BatchColumn<AiLaserItemResult>[]>(() => {
@@ -752,9 +758,11 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       const hasWarnings = (item.warnings?.length ?? r.warnings.length) > 0;
       const totalChanges = AI_LASER_CHANGE_KINDS.reduce((acc, k) => acc + counts[k], 0);
       const warnList = groups.byKind.warning;
+      const holeList = warnList.filter((c) => c.sub === 'small-hole');
+      const check = item.result.check;
       const focusHere = focusOn(r);
       const focusList = (key: string): readonly AiLaserChange[] =>
-        key === 'warn' ? warnList : (groups.byNote[Number(key.slice(1))] ?? []);
+        key === 'warn' ? warnList : key === 'holes' ? holeList : (groups.byNote[Number(key.slice(1))] ?? []);
       const noteButton = (key: string, kind: AiLaserChangeKind, text: string, list: readonly AiLaserChange[]) => {
         const active = focusHere?.key === key;
         return (
@@ -789,8 +797,15 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             <span>
               <b>{s.cutCount}</b> {tr("CUT ·")} <b>{s.scoreCount}</b> {tr("SCORE ·")} <b>{s.engraveCount}</b> {tr("ENGRAVE")}
             </span>
-            <span>
-              {tr("Open:")} {s.openCutsBefore}→<b className={s.openCutsAfter > 0 ? 'bfs-err-text' : ''}>{s.openCutsAfter}</b>
+            <span
+              data-testid="ailaser-file-check"
+              title={tr("The file as it is, by the same rules as the Pre-Export Check: line ends that meet nothing, gaps up to 0.5 mm (closed for you) and paths lying on top of each other (removed for you).")}
+            >
+              {tr("In the file:")} <b className={check.openEnds.length > 0 ? 'bfs-err-text' : ''}>{check.openEnds.length}</b> {tr("open ends")} ·{' '}
+              <b>{check.smallGaps.length}</b> {tr("small gaps")} · <b>{check.doublePoints.length}</b> {tr("double paths")}
+            </span>
+            <span title={tr("Separate open lines and arcs before → after joining them into outlines. Not the same as open ends.")}>
+              {tr("Open pieces:")} {s.openCutsBefore}→<b className={s.openCutsAfter > 0 ? 'bfs-err-text' : ''}>{s.openCutsAfter}</b>
             </span>
             <span>
               {tr("Crossings:")} {s.crossingsBefore}→<b className={s.crossingsAfter > 0 ? 'bfs-err-text' : ''}>{s.crossingsAfter}</b>
@@ -991,6 +1006,11 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                   )}
                 </li>
               )}
+              {s.smallHolesCount > 0 && (
+                <li data-testid="ailaser-small-holes">
+                  {noteButton('holes', 'warning', `⚠ ${aiLaserSmallHoleWarning(s.smallHolesCount, s.smallHoleSizesMm, s.holeLimitMm, s.holeLimitFrom, uiLang)}`, holeList)}
+                </li>
+              )}
               {r.notes.map((n, i) => {
                 const link = r.noteLinks[i];
                 const list = groups.byNote[i] ?? [];
@@ -1008,7 +1028,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       );
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [da, fit, options.layerRoles, showChanges, hiddenKinds, smoothedTouched, focus],
+    [da, uiLang, fit, options.layerRoles, showChanges, hiddenKinds, smoothedTouched, focus],
   );
 
   const operation = useMemo<BatchOperation<AiLaserItemResult>>(
@@ -1097,7 +1117,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       renderDetails,
       buildOutput: (item) => {
         if (!item.result || item.result.res.allEntities.length === 0) return null;
-        const baseName = item.fileName.replace(/\.[^.]+$/, '') || 'laser_ready';
+        const baseName = batchItemOutputName(item).replace(/\.[^.]+$/, '') || 'laser_ready';
         const out = writeAiLaserOutput(item.result.res, baseName, options.outputFormat);
         return { fileName: `${baseName}${out.ext}`, bytes: out.bytes, mimeType: out.mimeType };
       },
@@ -1171,46 +1191,52 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             </label>
             <label title={tr("Optional target physical width in mm (blank = keep exact 1:1 original scale)")}>
               {tr("Target width")}{' '}
-              <input
-                type="number"
+              <CommitNumberInput
                 className="laser-short ailaser-num"
                 min={1}
                 max={10000}
                 step={1}
                 placeholder="1:1"
                 data-testid="ailaser-target-width"
-                defaultValue={options.targetWidthMm ?? ''}
+                value={options.targetWidthMm ?? null}
                 key={`tw-${options.preset}`}
-                onKeyDown={blurOnEnter}
-                onBlur={(e) => {
-                  const raw = e.target.value.trim();
-                  if (!raw) {
+                onCommit={(v) => {
+                  if (v === null) {
                     if (options.targetWidthMm !== null) patchOptions({ targetWidthMm: null });
-                    return;
-                  }
-                  const v = Number(raw);
-                  if (Number.isFinite(v) && v >= 1 && v <= 10000) patchOptions({ targetWidthMm: v });
-                  else e.target.value = options.targetWidthMm ? String(options.targetWidthMm) : '';
+                  } else if (v >= 1 && v <= 10000) patchOptions({ targetWidthMm: v });
                 }}
               />{' '}
               mm
             </label>
             <label title={tr("Auto-close near-closed contours with start/end gap <= value (mm)")}>
               {tr("Close gaps ≤")}{' '}
-              <input
-                type="number"
+              <CommitNumberInput
                 className="laser-short ailaser-num"
                 min={0}
                 max={5}
                 step={0.05}
                 data-testid="ailaser-close-gap"
-                defaultValue={options.closeMicroGapMm}
+                value={options.closeMicroGapMm}
                 key={`gap-${options.preset}`}
-                onKeyDown={blurOnEnter}
-                onBlur={(e) => {
-                  const v = Number(e.target.value);
-                  if (Number.isFinite(v) && v >= 0 && v <= 5) patchOptions({ closeMicroGapMm: v });
-                  else e.target.value = String(options.closeMicroGapMm);
+                onCommit={(v) => {
+                  if (v !== null && v >= 0 && v <= 5) patchOptions({ closeMicroGapMm: v });
+                }}
+              />{' '}
+              mm
+            </label>
+            <label title={tr("Holes smaller than the sheet thickness are flagged with their size (never removed). Empty: the thickness set in the drawing (Properties › Cut list), else a 1 mm standard limit.")}>
+              {tr("Sheet thickness")}{' '}
+              <CommitNumberInput
+                className="laser-short ailaser-num"
+                min={0.1}
+                max={100}
+                step={0.5}
+                placeholder={drawingThicknessMm ? String(drawingThicknessMm) : tr("none")}
+                data-testid="ailaser-sheet-thickness"
+                value={options.sheetThicknessMm ?? null}
+                onCommit={(v) => {
+                  if (v === null) patchOptions({ sheetThicknessMm: undefined });
+                  else if (v >= 0.1 && v <= 100) patchOptions({ sheetThicknessMm: v });
                 }}
               />{' '}
               mm
@@ -1228,20 +1254,16 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             </label>
             <label title={tr("Max chordal error in mm (default 0.03 mm = zero visible detail loss)")}>
               {tr("Tol")}{' '}
-              <input
-                type="number"
+              <CommitNumberInput
                 className="laser-short ailaser-num"
                 min={0.005}
                 max={0.25}
                 step={0.005}
                 data-testid="ailaser-curve-tol"
-                defaultValue={options.curveToleranceMm}
+                value={options.curveToleranceMm}
                 key={`ct-${options.preset}`}
-                onKeyDown={blurOnEnter}
-                onBlur={(e) => {
-                  const v = Number(e.target.value);
-                  if (Number.isFinite(v) && v >= 0.005 && v <= 0.25) patchOptions({ curveToleranceMm: v });
-                  else e.target.value = String(options.curveToleranceMm);
+                onCommit={(v) => {
+                  if (v !== null && v >= 0.005 && v <= 0.25) patchOptions({ curveToleranceMm: v });
                 }}
               />{' '}
               mm
@@ -1292,20 +1314,16 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               <>
                 <label>
                   {tr("Bridge")}{' '}
-                  <input
-                    type="number"
+                  <CommitNumberInput
                     className="laser-short ailaser-num"
                     min={0.5}
                     max={15}
                     step={0.25}
                     data-testid="ailaser-bridge-width"
-                    defaultValue={options.bridgeWidthMm}
+                    value={options.bridgeWidthMm}
                     key={`bw-${options.preset}`}
-                    onKeyDown={blurOnEnter}
-                    onBlur={(e) => {
-                      const v = Number(e.target.value);
-                      if (Number.isFinite(v) && v >= 0.5 && v <= 15) patchOptions({ bridgeWidthMm: v });
-                      else e.target.value = String(options.bridgeWidthMm);
+                    onCommit={(v) => {
+                      if (v !== null && v >= 0.5 && v <= 15) patchOptions({ bridgeWidthMm: v });
                     }}
                   />{' '}
                   mm
@@ -1321,18 +1339,25 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                     <option value="2">2</option>
                   </select>
                 </label>
-                <label
-                  className="laser-rule"
-                  title={tr("Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held.")}
-                >
-                  <input
-                    type="checkbox"
-                    data-testid="ailaser-hold-inner-islands"
-                    checked={options.holdInnerIslands === true}
-                    onChange={(e) => patchOptions({ holdInnerIslands: e.target.checked })}
-                  />
-                  <span>{tr("Hold inner islands via neighbours")}</span>
-                </label>
+                {/* Checkbox and its explanation wrap as one unit, so the explanation never lands on another row (bank-f-051-01). */}
+                <span className="ailaser-hold-group">
+                  <label
+                    className="laser-rule"
+                    title={tr("Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held.")}
+                  >
+                    <input
+                      type="checkbox"
+                      data-testid="ailaser-hold-inner-islands"
+                      aria-describedby="ailaser-hold-inner-islands-hint"
+                      checked={options.holdInnerIslands === true}
+                      onChange={(e) => patchOptions({ holdInnerIslands: e.target.checked })}
+                    />
+                    <span>{tr("Hold inner islands via neighbours")}</span>
+                  </label>
+                  <span id="ailaser-hold-inner-islands-hint" className="ailaser-rule-hint" data-testid="ailaser-hold-inner-islands-hint">
+                    {tr("Only for islands that cannot reach the edge of the hole, such as the middle of a grid.")}
+                  </span>
+                </span>
               </>
             )}
             <span className="laser-sep" aria-hidden="true" />

@@ -61,7 +61,7 @@
         "heading": "检查文件",
         "paragraphs": [
           "等待下载完成。在你选择的文件夹或“下载”文件夹中找到 <code>.f2d</code> 文件。",
-          "如果出现 <strong lang=\"en\">Did the download finish?</strong> 提示，请在找到文件之后再点击 <strong lang=\"en\">Download verified</strong>。如果不确定，请选择 <strong lang=\"en\">Not verified</strong>，并保持图纸打开。"
+          "如果出现 <strong lang=\"en\">Did the download finish?</strong> 提示，请在找到文件之后再点击 <strong lang=\"en\">Download verified</strong>。如果不确定，请选择 <strong lang=\"en\">Not yet</strong>，并保持图纸打开。"
         ]
       }
     ],
@@ -125,7 +125,7 @@
     },
     {
       "question": "本页面会收集哪些数据？",
-      "answer": "<p>我们会保存你的 Cookie 偏好。如果你同意，我们会统计本页面的访问量，以及对“在浏览器中打开”、下载按钮和 YouTube 视频链接的点击。你的图纸不包含在这些统计中。YouTube 和 Bilibili 链接会在其他网站中打开。</p><a href=\"/cookies/\" hreflang=\"en\">Cookie 政策（英文）</a>"
+      "answer": "<p>我们会保存你的 Cookie 偏好。如果你同意，我们会统计本页面的访问量，以及对“在浏览器中打开”、下载按钮和 YouTube 视频链接的点击。国家/地区由服务器判断，不会保存你的 IP 地址。你的图纸不包含在这些统计中。YouTube 和 Bilibili 链接会在其他网站中打开。</p><a href=\"/cookies/\" hreflang=\"en\">Cookie 政策（英文）</a>"
     }
   ],
   "footer": {
@@ -151,7 +151,7 @@
     "necessaryDesc": "保存你的 Cookie 偏好（d2d_consent）。",
     "necessaryBadge": "始终开启",
     "analyticsTitle": "统计",
-    "analyticsDesc": "我们统计访问次数、来源网站的域名和点击。会话 Cookie（d2d_sid）有效期为 30 分钟。没有广告，也没有跨网站跟踪。",
+    "analyticsDesc": "我们统计访问次数（含语言和屏幕尺寸）、来源网站的域名和点击。国家/地区由服务器判断，不会保存你的 IP 地址。会话 Cookie（d2d_sid）有效期为 30 分钟。没有广告，也没有跨网站跟踪。",
     "saveBtn": "保存偏好",
     "closeAria": "关闭 Cookie 设置"
   }

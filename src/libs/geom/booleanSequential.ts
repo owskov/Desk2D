@@ -36,8 +36,13 @@ import {
  *   overlapping bridges near a wall) is found up front as "hot points": every loop whose box comes within `eps` of
  *   one is re-traced at every step, so the pieces near it always interact exactly as in the full Boolean. A loop
  *   with a vertex or a collinear kink within `eps` of the snapping threshold (which a slightly larger tolerance
- *   could change) is re-traced at every step too. With more than {@link MAX_HOT_POINTS} hot points the input is
- *   treated as degenerate and the plain loop runs.
+ *   could change) is re-traced whenever the step's tolerance differs from the previous step's. At an unchanged
+ *   tolerance it snaps, splits and cleans as it did in the step that made it, so it comes back unchanged.
+ * - That holds only for a loop the Boolean output with no near contact. A step can create one (a bridge across a
+ *   spike thinner than the tolerance can leave a vertex on another loop's edge; see `nearContacts`), so each step's
+ *   result near its cutter is checked like the input, and every new contact becomes a hot point. With more than
+ *   {@link MAX_HOT_POINTS} hot points the input is treated as degenerate and the plain loop runs (for the remaining
+ *   cutters, if they are reached on the way).
  */
 export interface SubtractEachStats {
   /** 'plain' = the plain loop ran; 'local' = untouched loops were carried over. */
@@ -68,7 +73,10 @@ export const MAX_HOT_POINTS = 2000;
 interface Ctx {
   /** Margin for "near" (2 × the largest snap tolerance of any step). */
   eps: number;
-  hot: readonly Point2D[];
+  /** Hot points found up front, plus the near contacts later steps create (see `nearContacts`). */
+  hot: Point2D[];
+  /** `"x,y"` of every hot point, so a contact found again is not added twice. */
+  hotKeys: Set<string>;
 }
 
 interface Rec {
@@ -79,8 +87,13 @@ interface Rec {
   maxY: number;
   area: number;
   perim: number;
-  /** Re-trace this loop at every step (a feature sits close to the snapping threshold). */
+  /**
+   * Re-trace this loop even far from the cutter: it has a feature close to the snapping threshold (re-traced only when
+   * the step's snap tolerance differs from the previous step's) or lies near a hot point (re-traced at every step).
+   */
   sticky: boolean;
+  /** Sticky because a hot point lies near its box (not only because of its own vertices). */
+  stickyHot: boolean;
   /** Smallest non-zero |Δy| of any edge: below 1e-15 the point-in-polygon x-shortcut is not used. */
   minDy: number;
   /** Cached `pointInPolygon(hole midpoint, pts)` per hole record. */
@@ -132,15 +145,17 @@ function makeRec(pts: Point2D[], ctx: Ctx | null): Rec {
       }
     }
   }
-  if (!sticky && ctx) {
+  let stickyHot = false;
+  if (ctx) {
     const e = ctx.eps;
     for (const h of ctx.hot) {
       if (h.x >= minX - e && h.x <= maxX + e && h.y >= minY - e && h.y <= maxY + e) {
-        sticky = true;
+        stickyHot = true;
         break;
       }
     }
   }
+  if (stickyHot) sticky = true;
   return {
     pts,
     minX,
@@ -150,6 +165,7 @@ function makeRec(pts: Point2D[], ctx: Ctx | null): Rec {
     area: booleanLocalSignedArea(pts),
     perim: booleanLoopPerimeter(pts),
     sticky,
+    stickyHot,
     minDy,
   };
 }
@@ -285,6 +301,136 @@ function hotPoints(loops: readonly Point2D[][], probes: readonly Probe[], eps: n
   return hot;
 }
 
+/**
+ * Near contacts a step created near its cutter `B`: every vertex of `loops` within `2 × eps` of the cutter's box that
+ * lies within `eps` of an edge of another loop or of a non-adjacent edge of its own loop (the `hotPoints` test).
+ *
+ * Needed because a Boolean's output is not always its own fixpoint. Example: a bridge side crosses a spike thinner
+ * than the snap tolerance, so its two crossings snap to one vertex that the bridge's outline and the island share;
+ * `removeCollinear` then drops that vertex from the straight bridge side only. The island's vertex lies on the bridge
+ * side without being one of its vertices, and the next Boolean (whatever its cutter) splits the side there and traces
+ * the two loops differently. Such a contact has no hot point up front, because it only exists after the cut.
+ */
+function nearContacts(loops: readonly Point2D[][], B: readonly Point2D[], eps: number): Point2D[] {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of B) {
+    if (p.x < x0) x0 = p.x;
+    if (p.y < y0) y0 = p.y;
+    if (p.x > x1) x1 = p.x;
+    if (p.y > y1) y1 = p.y;
+  }
+  // New geometry lies within the snap tolerance of the cutter's outline; an old vertex near a new edge within eps more.
+  const m = 2 * eps;
+  x0 -= m;
+  y0 -= m;
+  x1 += m;
+  y1 += m;
+  const eLoop: number[] = [];
+  const eIdx: number[] = [];
+  for (let li = 0; li < loops.length; li++) {
+    const l = loops[li];
+    const n = l.length;
+    for (let i = 0; i < n; i++) {
+      const p = l[i];
+      const q = l[(i + 1) % n];
+      if (Math.max(p.x, q.x) + eps < x0 || Math.min(p.x, q.x) - eps > x1) continue;
+      if (Math.max(p.y, q.y) + eps < y0 || Math.min(p.y, q.y) - eps > y1) continue;
+      eLoop.push(li);
+      eIdx.push(i);
+    }
+  }
+  const out: Point2D[] = [];
+  if (eLoop.length === 0) return out;
+  const edge = (e: number): [Point2D, Point2D] => {
+    const l = loops[eLoop[e]];
+    return [l[eIdx[e]], l[(eIdx[e] + 1) % l.length]];
+  };
+  const cell = Math.max(eps * 4, Math.max(x1 - x0, y1 - y0) / 512);
+  const gx = (x: number) => Math.floor((x - x0) / cell);
+  const gy = (y: number) => Math.floor((y - y0) / cell);
+  const cols = gx(x1) + 3;
+  const cells = new Map<number, number[]>();
+  const large: number[] = [];
+  for (let e = 0; e < eLoop.length; e++) {
+    const [p, q] = edge(e);
+    const cx0 = gx(Math.min(p.x, q.x) - eps), cx1 = gx(Math.max(p.x, q.x) + eps);
+    const cy0 = gy(Math.min(p.y, q.y) - eps), cy1 = gy(Math.max(p.y, q.y) + eps);
+    if ((cx1 - cx0 + 1) * (cy1 - cy0 + 1) > 64) {
+      large.push(e);
+      continue;
+    }
+    for (let cx = cx0; cx <= cx1; cx++) {
+      for (let cy = cy0; cy <= cy1; cy++) {
+        const key = cy * cols + cx + 1;
+        const arr = cells.get(key);
+        if (arr) arr.push(e);
+        else cells.set(key, [e]);
+      }
+    }
+  }
+  for (let li = 0; li < loops.length; li++) {
+    const l = loops[li];
+    const n = l.length;
+    for (let i = 0; i < n; i++) {
+      const p = l[i];
+      if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1) continue;
+      const prevEdge = (i - 1 + n) % n;
+      const test = (e: number): boolean => {
+        if (eLoop[e] === li && (eIdx[e] === i || eIdx[e] === prevEdge)) return false;
+        const [a, b] = edge(e);
+        if (p.x < Math.min(a.x, b.x) - eps || p.x > Math.max(a.x, b.x) + eps) return false;
+        if (p.y < Math.min(a.y, b.y) - eps || p.y > Math.max(a.y, b.y) + eps) return false;
+        return distPointSeg(p, a, b) <= eps;
+      };
+      let hit = false;
+      for (const e of large) {
+        if (test(e)) {
+          hit = true;
+          break;
+        }
+      }
+      if (!hit) {
+        const x = gx(p.x), y = gy(p.y);
+        for (let cx = x - 1; cx <= x + 1 && !hit; cx++) {
+          for (let cy = y - 1; cy <= y + 1 && !hit; cy++) {
+            const arr = cells.get(cy * cols + cx + 1);
+            if (!arr) continue;
+            for (const e of arr) {
+              if (test(e)) {
+                hit = true;
+                break;
+              }
+            }
+          }
+        }
+      }
+      if (hit) out.push(p);
+    }
+  }
+  return out;
+}
+
+/**
+ * Adds a step's new near contacts to the hot points, and marks the loops kept from before that come within `eps` of
+ * one (normally none: they lie more than `eps` from the cutter). False when there are more than {@link MAX_HOT_POINTS}.
+ */
+function addNearContacts(loops: readonly Point2D[][], B: readonly Point2D[], ctx: Ctx, kept: readonly Rec[]): boolean {
+  const e = ctx.eps;
+  for (const h of nearContacts(loops, B, e)) {
+    const key = `${h.x},${h.y}`;
+    if (ctx.hotKeys.has(key)) continue;
+    ctx.hotKeys.add(key);
+    ctx.hot.push(h);
+    for (const r of kept) {
+      if (!r.stickyHot && h.x >= r.minX - e && h.x <= r.maxX + e && h.y >= r.minY - e && h.y <= r.maxY + e) {
+        r.stickyHot = true;
+        r.sticky = true;
+      }
+    }
+  }
+  return ctx.hot.length <= MAX_HOT_POINTS;
+}
+
 /** Proper crossing point of segments ab and cd, or null. */
 function crossPoint(a: Point2D, b: Point2D, c: Point2D, d: Point2D): Point2D | null {
   const o1 = orient(a, b, c);
@@ -390,8 +536,12 @@ export function subtractEachLoops2D(
 
   stats.path = 'local';
   stats.hotPoints = hot.length;
-  const ctx: Ctx = { eps, hot };
+  const hotKeys = new Set<string>();
+  for (const h of hot) hotKeys.add(`${h.x},${h.y}`);
+  const ctx: Ctx = { eps, hot, hotKeys };
   let S: Rec[] = first.map((l) => makeRec(l, ctx));
+  // Snap tolerance of the previous step's Boolean (NaN: unknown, so the first step re-traces every sticky loop).
+  let prevTol = NaN;
   for (let k = 0; k < rest.length; k++) {
     const B = rest[k];
     // `booleanLoops2D` drops operand loops with fewer than 3 points (a cleaned loop can shrink to 2).
@@ -399,19 +549,45 @@ export function subtractEachLoops2D(
     if (S.length === 0) {
       // booleanLoops2D([], [B], 'subtract'): nothing is filled, so nothing remains.
       S = booleanLoops2D([], [B], 'subtract').map((l) => makeRec(l, ctx));
+      prevTol = NaN;
       if (S.length === 0) break;
       continue;
     }
-    const step = localStep(S, B, ctx, stats);
-    S = step ?? booleanLoops2D(S.map((r) => r.pts), [B], 'subtract').map((l) => makeRec(l, ctx));
+    const step = localStep(S, B, ctx, stats, prevTol);
+    let ok = step.ok;
+    if (step.next) S = step.next;
+    else {
+      // The full Boolean takes its tolerance from the same box (every loop of S and B), so `step.tol` is its too.
+      const full = booleanLoops2D(S.map((r) => r.pts), [B], 'subtract');
+      ok = addNearContacts(full, B, ctx, []);
+      S = full.map((l) => makeRec(l, ctx));
+    }
+    prevTol = step.tol;
     onStep?.(k + 2, cutters.length);
     if (S.length === 0) break;
+    // Too many near contacts: degenerate input. The plain loop does the rest, from the same state.
+    if (!ok) {
+      stats.path = 'plain';
+      stats.reason = 'near-touching';
+      return plainLoop(S.map((r) => r.pts), cutters, k + 2, onStep);
+    }
   }
   return S.map((r) => r.pts);
 }
 
-/** One cutter, replayed on the loops it touches; null if the trace order is not the expected one. */
-function localStep(S: Rec[], B: readonly Point2D[], ctx: Ctx, stats: SubtractEachStats): Rec[] | null {
+/**
+ * One cutter, replayed on the loops it touches; `next` is null if the trace order is not the expected one. `tol` is
+ * the step's snap tolerance. A loop sticky only by its own features is re-traced far from the cutter just when `tol`
+ * differs from `prevTol`: every loop in S came out of (or was carried over from) a Boolean at `prevTol`, and at that
+ * same tolerance its near-threshold features snap, split and clean exactly as they did then.
+ */
+function localStep(
+  S: Rec[],
+  B: readonly Point2D[],
+  ctx: Ctx,
+  stats: SubtractEachStats,
+  prevTol: number,
+): { next: Rec[] | null; tol: number; ok: boolean } {
   const eps = ctx.eps;
   {
     let cMinX = Infinity, cMinY = Infinity, cMaxX = -Infinity, cMaxY = -Infinity;
@@ -436,7 +612,7 @@ function localStep(S: Rec[], B: readonly Point2D[], ctx: Ctx, stats: SubtractEac
       const r = S[i];
       if (!(r.minX > cMaxX + eps || r.maxX < cMinX - eps || r.minY > cMaxY + eps || r.maxY < cMinY - eps)) {
         take[i] = 1;
-      } else if (r.sticky) {
+      } else if (r.stickyHot || (r.sticky && tol !== prevTol)) {
         take[i] = 1;
         far.push(r);
       }
@@ -490,7 +666,7 @@ function localStep(S: Rec[], B: readonly Point2D[], ctx: Ctx, stats: SubtractEac
       raw.push({ pts: r.pts, rec: r, area: r.area, perim: r.perim });
     }
     // Trace sources out of order (never expected): let the caller run this step in full.
-    if (ti !== traced.loops.length) return null;
+    if (ti !== traced.loops.length) return { next: null, tol, ok: true };
 
     // `orderBooleanLoops`, replayed.
     interface Outer {
@@ -530,13 +706,20 @@ function localStep(S: Rec[], B: readonly Point2D[], ctx: Ctx, stats: SubtractEac
         }
       }
     }
-    const finish = (rw: Raw): Rec =>
-      rw.rec ?? makeRec(booleanRemoveCollinear(rw.pts, tol).map((p) => ({ x: p.x, y: p.y })), ctx);
-    const next: Rec[] = [];
+    // Clean the re-traced loops first: their near contacts at this cutter must be hot points before their records exist.
+    const order: Raw[] = [];
     for (const o of outers) {
-      next.push(finish(o.raw));
-      for (const h of o.holes) next.push(finish(h));
+      order.push(o.raw);
+      for (const h of o.holes) order.push(h);
     }
-    return next;
+    const cleaned = order.map((rw) => (rw.rec ? null : booleanRemoveCollinear(rw.pts, tol).map((p) => ({ x: p.x, y: p.y }))));
+    const ok = addNearContacts(
+      cleaned.filter((c): c is Point2D[] => c !== null),
+      B,
+      ctx,
+      order.flatMap((rw) => (rw.rec ? [rw.rec] : [])),
+    );
+    const next: Rec[] = order.map((rw, i) => rw.rec ?? makeRec(cleaned[i] as Point2D[], ctx));
+    return { next, tol, ok };
   }
 }

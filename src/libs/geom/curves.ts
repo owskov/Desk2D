@@ -1,4 +1,5 @@
 import { Arc2D, Circle2D, Ellipse2D, EPS, Point2D, PolylineVertex, TWO_PI } from './types';
+import { ellipseExactPerimeter, polylineExactLength } from './exactMeasure';
 import {
   angleBetweenPoints,
   arcSweepCCW,
@@ -207,10 +208,9 @@ export function sampleEllipse(el: Ellipse2D, segments = 72): Point2D[] {
   return pts;
 }
 
-/** Ramanujan approximation for full ellipse perimeter */
+/** Exact perimeter of a full ellipse (arithmetic-geometric mean, see exactMeasure.ts). */
 export function ellipsePerimeter(rx: number, ry: number): number {
-  const h = ((rx - ry) * (rx - ry)) / ((rx + ry) * (rx + ry));
-  return Math.PI * (rx + ry) * (1 + (3 * h) / (10 + Math.sqrt(4 - 3 * h)));
+  return ellipseExactPerimeter(rx, ry);
 }
 
 /**
@@ -321,12 +321,9 @@ export function samplePolyline(vertices: readonly PolylineVertex[], closed: bool
   return pts;
 }
 
+/** Exact length along the bulge arcs (the one formula in exactMeasure.ts). */
 export function polylineLength(vertices: readonly PolylineVertex[], closed: boolean): number {
-  let total = 0;
-  for (const pc of decomposePolyline(vertices, closed)) {
-    total += pc.kind === 'line' ? dist(pc.p1, pc.p2) : arcLength(pc.arc);
-  }
-  return total;
+  return polylineExactLength(vertices, closed);
 }
 
 /** Signed polygon area (positive for CCW, negative for CW), shifted to points[0] for large-coordinate/UTM precision */
@@ -886,17 +883,22 @@ export function clipArcToPolygons(
   return arcs;
 }
 
+/** Font size per unit of text height: capitals are the text height (Segoe UI capHeight 1434/2048; core `TEXT_DISPLAY_FONT_SCALE`). */
+const FONT_PER_TEXT_HEIGHT = 2048 / 1434;
+
 /**
  * Conservative proportional character width factor (relative to text height `h`) matching
- * Canvas sans-serif CAD font rendering (`fontSize = height * 1.15`) so wide glyphs
+ * the shown sans-serif CAD font (capitals as tall as the text height) so wide glyphs
  * (`W`, `M`, `@`, `%`) never protrude past `XCLIP` boundaries.
  */
 function charWidthFactor(ch: string): number {
-  if (ch === ' ') return 0.38;
-  if ('ilIjtfr1.,:;!|\'`'.includes(ch)) return 0.42;
-  if ('WM@%'.includes(ch)) return 1.145;
-  if ('mwGOQDHNUABCEFKLPRSVXYZ&'.includes(ch)) return 0.9;
-  return 0.72;
+  let em: number;
+  if (ch === ' ') em = 0.33;
+  else if ('ilIjtfr1.,:;!|\'`'.includes(ch)) em = 0.365;
+  else if ('WM@%'.includes(ch)) em = 0.996;
+  else if ('mwGOQDHNUABCEFKLPRSVXYZ&'.includes(ch)) em = 0.783;
+  else em = 0.626;
+  return em * FONT_PER_TEXT_HEIGHT;
 }
 
 /**

@@ -1,10 +1,19 @@
-import { generateRevCloudVertices, intersectPrimitives, polygonArea, type Point2D } from '@geom/index';
-import { createDefaultLayers, type BlockDefinition, type CadDocument, type CadEntity, type EntityType, type Layer, type TableEntity } from './types';
-import { createId, detectEnclosedLoops, entityBBox, entityToPrimitives, getEntityMetrics, translateEntity } from './entityOps';
+import { generateRevCloudVertices, intersectPrimitives, type Point2D } from '@geom/index';
+import { createDefaultLayers, type BlockDefinition, type CadDocument, type CadEntity, type EntityType, type InsertEntity, type Layer, type TableEntity } from './types';
+import { createId, detectEnclosedLoops, entityBBox, exactLoopsNetArea, entityToPrimitives, getEntityMetrics, insertAttributeSlots, translateEntity } from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
 import { getLayerMap, isEntityVisible } from './colors';
+import { countBlocksWithNested } from './blockTally';
+import { findTableName } from './tableNames';
 
 export interface DwgCompareMovedPair { from: CadEntity; to: CadEntity; dx: number; dy: number }
+/** What changed on an object that is surely the same object in both drawings. */
+export type DwgCompareChangeKind = 'radius' | 'length' | 'text' | 'layer';
+/**
+ * One object changed in place (opt-in via `detectChanges`): `from` lives in A, `to` in B, and `valueA` / `valueB`
+ * are the radius, line length, text or layer name in each drawing.
+ */
+export interface DwgCompareChangedPair { from: CadEntity; to: CadEntity; kind: DwgCompareChangeKind; valueA: number | string; valueB: number | string }
 export interface DwgCompareResult {
   onlyInA: CadEntity[];
   onlyInB: CadEntity[];
@@ -13,6 +22,8 @@ export interface DwgCompareResult {
   summary: string;
   /** Objects that only changed position (opt-in via `detectMoves`): `from` lives in A, `to` in B. */
   moved?: DwgCompareMovedPair[];
+  /** Objects changed in place — radius, length, text or layer (opt-in via `detectChanges`). */
+  changed?: DwgCompareChangedPair[];
   /** Position and DXF handle matches can imply different additions or removals. */
   needsDxfIdentityChoice?: boolean;
   /** One otherwise unmatched pair has identical geometry but only one member has a DXF handle. */
@@ -37,6 +48,8 @@ export interface DwgCompareResult {
   changeBoxes?: Record<string, ChangeBox>;
   /** Display direction chosen by the user: drawing A is the NEWER revision (A-only = added, green). */
   currentIsNewer?: boolean;
+  /** Display only: the change picked in the result list ("A:id" / "B:id"), marked on the canvas. */
+  focusKey?: string;
 }
 export interface ChangeBox { minX: number; minY: number; maxX: number; maxY: number }
 /** Revision clouds around merged change boxes (touching or overlapping boxes become one cloud). */
@@ -54,6 +67,11 @@ export interface DwgCompareOptions {
   dxfIdentity?: 'positions' | 'handles';
   /** Explicitly accept the position-based matches for objects that may have gained DXF handles. */
   matchDxfSaveMove?: boolean;
+  /**
+   * Report an object that is surely the same object with one changed property (radius, line length, text or
+   * layer) as one "changed" pair instead of one removed + one added. See `findChangedPairs` for the rule.
+   */
+  detectChanges?: boolean;
 }
 /** Keys that differ between revisions without being a drawing change (internal ids, DXF handles, import diagnostics). */
 const COMPARE_IGNORED_KEYS = new Set(['id', 'dxfHandle', 'importedZ']);
@@ -115,18 +133,16 @@ function compareSignature(ent: CadEntity, doc: CadDocument, offLayers?: Readonly
       .map((c) => ({ ...c, layer: c.layer.toLowerCase(), visible: c.visible !== false, __resolvedColor: colorOf(c) }));
     // Attribute values are block DATA (item numbers in the parts list) even when the attribute is invisible
     // and draws nothing: compare the effective value of every attribute (an explicit value, also blank, wins).
-    const defs = Object.prototype.hasOwnProperty.call(doc.blocks, ent.blockName) ? doc.blocks[ent.blockName]?.attDefs ?? [] : [];
-    const own = ent.attributes ?? {};
-    const attValues = defs.map((a) => [a.tag.toUpperCase(), Object.prototype.hasOwnProperty.call(own, a.tag) ? own[a.tag] : a.defaultValue]);
-    const definedTags = new Set(defs.map((definition) => definition.tag));
-    const extraAttValues = Object.entries(own)
-      .filter(([tag]) => !definedTags.has(tag))
-      .map(([tag, value]) => [tag.toUpperCase(), value])
+    const slots = insertAttributeSlots(ent, Object.prototype.hasOwnProperty.call(doc.blocks, ent.blockName) ? doc.blocks[ent.blockName] : undefined);
+    const attValues = slots.filter((s) => !s.extra).map((s) => [s.key.toUpperCase(), s.value]);
+    const extraAttValues = slots
+      .filter((s) => s.extra)
+      .map((s) => [s.key.toUpperCase(), s.value])
       .sort(([tagA, valueA], [tagB, valueB]) => tagA.localeCompare(tagB) || valueA.localeCompare(valueB));
     // DXFOUT writes effective ATTRIB geometry even if the insert had no overrides.
     // The resolved text already includes that geometry and any actual visual overrides.
     return {
-      ...ent, layer, visible: ent.visible !== false, attributes: undefined, attributeOverrides: undefined,
+      ...ent, layer, visible: ent.visible !== false, attributes: undefined, attributeOverrides: undefined, attributeTags: undefined, exactAttributes: undefined,
       __resolvedColor: colorOf(ent), __resolvedChildren: children, __attValues: attValues, __extraAttValues: extraAttValues,
     };
   }
@@ -137,15 +153,6 @@ function bboxCenter(e: CadEntity, doc: CadDocument): Point2D | null {
   if (![b.minX, b.maxX, b.minY, b.maxY].every(Number.isFinite)) return null;
   return { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
 }
-/** Imported ATTRIB overrides carry absolute positions; move them with the insert so a moved block still matches. */
-function shiftAttributeOverrides(e: CadEntity, dx: number, dy: number): CadEntity {
-  if (e.type !== 'insert' || !e.attributeOverrides) return e;
-  const attributeOverrides: NonNullable<typeof e.attributeOverrides> = {};
-  for (const [tag, ov] of Object.entries(e.attributeOverrides)) {
-    attributeOverrides[tag] = ov.position ? { ...ov, position: { x: ov.position.x + dx, y: ov.position.y + dy } } : ov;
-  }
-  return { ...e, attributeOverrides };
-}
 const movePoint = (e: CadEntity, doc: CadDocument) => e.type === 'insert' ? e.position : bboxCenter(e, doc);
 
 function movedPair(
@@ -154,7 +161,8 @@ function movedPair(
 ): DwgCompareMovedPair | undefined {
   if (b.type !== a.type || b.layer.toLowerCase() !== a.layer.toLowerCase() || Math.hypot(dx, dy) <= tol) return undefined;
   if (a.type === 'insert' && b.type === 'insert' && a.blockName !== b.blockName) return undefined;
-  const shifted = shiftAttributeOverrides(translateEntity(a, dx, dy), dx, dy);
+  // translateEntity also moves imported ATTRIB placement, so a moved block with attributes still matches (#176).
+  const shifted = translateEntity(a, dx, dy);
   // Allow rounding from subtracting world coordinates without letting a large origin mask a shape change.
   const scale = Math.max(Math.abs(pointB.x), Math.abs(pointB.y), Math.abs(dx), Math.abs(dy));
   if (equal(compareSignature(shifted, docA, offLayers), signatureB, Math.max(tol, scale * Number.EPSILON * 8))) {
@@ -402,7 +410,7 @@ type BlockMoveClass = {
 function localizedBlockMove(entity: CadEntity, doc: CadDocument, offLayers?: ReadonlySet<string>) {
   if (entity.type !== 'insert' || !Number.isFinite(entity.position.x) || !Number.isFinite(entity.position.y)) return undefined;
   const dx = -entity.position.x, dy = -entity.position.y;
-  const atOrigin = shiftAttributeOverrides(translateEntity(entity, dx, dy), dx, dy);
+  const atOrigin = translateEntity(entity, dx, dy);
   const signature = compareSignature(atOrigin, doc, offLayers) as Record<string, unknown>;
   let exact = true;
   const values: number[] = [];
@@ -523,6 +531,94 @@ function findGeometricMoveMatches(
   const result = assignIndependentMoves(candidates, docA.id > docB.id);
   result.matches.sort((a, b) => orderPoints(a.from, b.from) || orderPoints(a.to, b.to));
   return result;
+}
+
+/**
+ * Objects that are surely the same object, changed in one property (sammenlign-retning-01). The rule for "the same":
+ *  - same object type, and everything the comparison looks at is equal except exactly one property:
+ *    the radius of a circle or arc (same centre and angles), the text of a text, the layer of an object (not a
+ *    block), or one end of a line that keeps its other end and its direction (the length changed);
+ *  - and that pair is the only candidate on BOTH sides: one removed and one added object, nothing else that fits.
+ * Anything in doubt (two candidates, a block, two properties changed at once, a change and a move together) stays
+ * removed + added: a wrong pair would be worse than an unexplained one.
+ */
+function findChangedPairs(
+  onlyInA: readonly CadEntity[], onlyInB: readonly CadEntity[], sigOf: (e: CadEntity) => unknown, tol: number,
+): DwgCompareChangedPair[] {
+  if (!onlyInA.length || !onlyInB.length) return [];
+  const step = Math.max(tol, 1e-9);
+  // A key of everything except the varying property. Numbers on a grid of the tolerance: values that round apart
+  // only miss a pair, they never create one; the pair is then checked with the tolerance itself.
+  const keyWithout = (e: CadEntity, drop: readonly string[]) => {
+    const sig = { ...(sigOf(e) as Record<string, unknown>) };
+    for (const k of drop) delete sig[k];
+    return e.type + '\0' + JSON.stringify(sig, (name, value: unknown) => {
+      if (COMPARE_IGNORED_KEYS.has(name)) return undefined;
+      if (typeof value === 'number') return Number.isFinite(value) ? Math.round(value / step) : String(value);
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        const fields = value as Record<string, unknown>;
+        return Object.fromEntries(Object.keys(fields).sort().map((field) => [field, fields[field]]));
+      }
+      return value;
+    });
+  };
+  const same = (a: CadEntity, b: CadEntity, drop: readonly string[]) => {
+    const sa = { ...(sigOf(a) as Record<string, unknown>) }, sb = { ...(sigOf(b) as Record<string, unknown>) };
+    for (const k of drop) { delete sa[k]; delete sb[k]; }
+    return equal(sa, sb, tol);
+  };
+  type Candidate = DwgCompareChangedPair;
+  const candidates: Candidate[] = [];
+  const rule = (
+    kind: DwgCompareChangeKind, drop: readonly string[], applies: (e: CadEntity) => boolean,
+    pair: (a: CadEntity, b: CadEntity) => Candidate | undefined, keyExtra: (e: CadEntity) => string = () => '',
+  ) => {
+    const buckets = new Map<string, { a: CadEntity[]; b: CadEntity[] }>();
+    const add = (e: CadEntity, side: 'a' | 'b') => {
+      if (!applies(e)) return;
+      const key = keyWithout(e, drop) + keyExtra(e);
+      let bucket = buckets.get(key);
+      if (!bucket) buckets.set(key, (bucket = { a: [], b: [] }));
+      bucket[side].push(e);
+    };
+    for (const e of onlyInA) add(e, 'a');
+    for (const e of onlyInB) add(e, 'b');
+    for (const { a, b } of buckets.values()) {
+      if (a.length !== 1 || b.length !== 1 || !same(a[0], b[0], drop)) continue;
+      const found = pair(a[0], b[0]);
+      if (found) candidates.push({ ...found, kind });
+    }
+  };
+  const differs = (x: number, y: number) => Number.isFinite(x) && Number.isFinite(y) && Math.abs(x - y) > tol;
+  rule('radius', ['radius'], (e) => e.type === 'circle' || e.type === 'arc', (a, b) => {
+    const ra = (a as { radius: number }).radius, rb = (b as { radius: number }).radius;
+    return differs(ra, rb) ? { from: a, to: b, kind: 'radius', valueA: ra, valueB: rb } : undefined;
+  });
+  rule('text', ['text'], (e) => e.type === 'text' || e.type === 'mtext' || e.type === 'arctext', (a, b) => {
+    const ta = String((a as { text?: unknown }).text ?? ''), tb = String((b as { text?: unknown }).text ?? '');
+    return ta !== tb ? { from: a, to: b, kind: 'text', valueA: ta, valueB: tb } : undefined;
+  });
+  // Not blocks: their parts on layer "0" take the block's layer, so a layer change changes what they show.
+  rule('layer', ['layer', '__resolvedColor'], (e) => e.type !== 'insert', (a, b) =>
+    a.layer.toLowerCase() !== b.layer.toLowerCase() ? { from: a, to: b, kind: 'layer', valueA: a.layer, valueB: b.layer } : undefined);
+  // A line keeps one end and its direction while the other end moves along it: its length changed.
+  const lengthPair = (fixed: 'p1' | 'p2') => (a: CadEntity, b: CadEntity): Candidate | undefined => {
+    if (a.type !== 'line' || b.type !== 'line') return undefined;
+    const free = fixed === 'p1' ? 'p2' : 'p1';
+    const o = a[fixed];
+    const ua = { x: a[free].x - o.x, y: a[free].y - o.y }, ub = { x: b[free].x - o.x, y: b[free].y - o.y };
+    const la = Math.hypot(ua.x, ua.y), lb = Math.hypot(ub.x, ub.y);
+    if (la <= tol || lb <= tol || !differs(la, lb)) return undefined;
+    const cross = Math.abs(ua.x * ub.y - ua.y * ub.x) / (la * lb), dot = (ua.x * ub.x + ua.y * ub.y) / (la * lb);
+    if (dot <= 0 || cross > 1e-9) return undefined;
+    return { from: a, to: b, kind: 'length', valueA: la, valueB: lb };
+  };
+  rule('length', ['p2'], (e) => e.type === 'line', lengthPair('p1'));
+  rule('length', ['p1'], (e) => e.type === 'line', lengthPair('p2'), () => '\0end');
+  // An object that two rules pair with different partners (or twice) is in doubt: keep it out.
+  const uses = new Map<CadEntity, number>();
+  for (const c of candidates) for (const e of [c.from, c.to]) uses.set(e, (uses.get(e) ?? 0) + 1);
+  return candidates.filter((c) => uses.get(c.from) === 1 && uses.get(c.to) === 1);
 }
 
 /** True when two objects are the same drawing content (ignores internal ids and DXF handles). */
@@ -652,6 +748,17 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
     for (const pair of movedByPosition) matchedMoves.set(pair.from, pair);
     moved = entsA.flatMap((a) => { const pair = matchedMoves.get(a); return pair ? [pair] : []; });
   }
+  let changed: DwgCompareChangedPair[] | undefined;
+  // Not while the move matching is unfinished or a DXF match is still to be chosen: those objects are unsettled.
+  if (opts.detectChanges && !moveMatchingIncomplete && !needsDxfIdentityChoice) {
+    const indexA = new Map(entsA.map((e, i) => [e, i])), indexB = new Map(entsB.map((e, i) => [e, i]));
+    const sigOf = (e: CadEntity) => { const i = indexA.get(e); return i !== undefined ? sigA[i] : sigB[indexB.get(e)!]; };
+    changed = findChangedPairs(removed, onlyInB, sigOf, Math.max(0, tol));
+    const fromA = new Set(changed.map((c) => c.from)), toB = new Set(changed.map((c) => c.to));
+    removed = removed.filter((e) => !fromA.has(e));
+    onlyInB = onlyInB.filter((e) => !toB.has(e));
+    changed.sort((p, q) => (indexA.get(p.from) ?? 0) - (indexA.get(q.from) ?? 0));
+  }
   const changeBoxes: Record<string, ChangeBox> = {};
   // Keyed per side ("A:id" / "B:id"): revisions saved from the same file share object ids.
   // A block's box covers only what is shown: children on ignored (off) layers do not widen clouds or zoom.
@@ -668,9 +775,10 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
     ...removed.map(e => box(e, cmpA, 'A')),
     ...onlyInB.map(e => box(e, cmpB, 'B')),
     ...(moved ?? []).flatMap((m) => [box(m.from, cmpA, 'A'), box(m.to, cmpB, 'B')]),
+    ...(changed ?? []).flatMap((c) => [box(c.from, cmpA, 'A'), box(c.to, cmpB, 'B')]),
   ];
   const revClouds = changeCloudsFromBoxes(boxes, tol);
-  const movedPart = moved ? `, ${moved.length} moved` : '';
+  const movedPart = (moved ? `, ${moved.length} moved` : '') + (changed ? `, ${changed.length} changed` : '');
   const hiddenPart = opts.skipHiddenLayers && skippedHidden > 0 ? ` (${skippedHidden} on hidden layers ignored)` : '';
   const incompletePart = moveMatchingIncomplete ? ' (move matching incomplete)' : '';
   return {
@@ -680,6 +788,7 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
     revClouds,
     summary: `${removed.length} removed, ${onlyInB.length} added${movedPart}, ${unchanged.length} unchanged${hiddenPart}${incompletePart}`,
     ...(moved ? { moved } : {}),
+    ...(changed ? { changed } : {}),
     ...(needsDxfIdentityChoice ? { needsDxfIdentityChoice: true } : {}),
     ...(possibleDxfSaveMove ? { possibleDxfSaveMove } : {}),
     ...(possibleDxfSaveMoves ? { possibleDxfSaveMoves } : {}),
@@ -692,8 +801,39 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
     changeBoxes,
   };
 }
+/** Counts of a compare result read in the chosen direction (older → newer): what the result card and the CSV show. */
+export interface DwgCompareCounts {
+  removed: number; added: number; moved: number; changed: number; unchanged: number;
+  changedByKind: Record<DwgCompareChangeKind, number>;
+}
+export function compareResultCounts(res: DwgCompareResult, currentIsNewer: boolean): DwgCompareCounts {
+  const changedByKind: Record<DwgCompareChangeKind, number> = { radius: 0, length: 0, text: 0, layer: 0 };
+  for (const c of res.changed ?? []) changedByKind[c.kind]++;
+  return {
+    removed: currentIsNewer ? res.onlyInB.length : res.onlyInA.length,
+    added: currentIsNewer ? res.onlyInA.length : res.onlyInB.length,
+    moved: res.moved?.length ?? 0,
+    changed: res.changed?.length ?? 0,
+    unchanged: res.unchanged.length,
+    changedByKind,
+  };
+}
 export function importCompareEntities(targetDoc: CadDocument, entitiesToImport: readonly CadEntity[]): CadDocument { return {...targetDoc, entities:[...targetDoc.entities,...entitiesToImport.map(e=>({...structuredClone(e),id:createId()}))]}; }
-export interface CountItem { key: string; kind: 'block' | 'entityType'; count: number; entityIds: string[]; warning?: string; /** Plain-language name, e.g. "Line" or "Block STOL". */ label?: string }
+export interface CountItem {
+  key: string; kind: 'block' | 'entityType';
+  /** All copies: for a block the ones in the drawing plus the ones inside other blocks. */
+  count: number;
+  /** The objects placed in the drawing (or the selection). */
+  entityIds: string[]; warning?: string; /** Plain-language name, e.g. "Line" or "Block STOL". */ label?: string;
+  /** Block copies placed in the drawing (or the selection). */
+  looseCount?: number;
+  /** Block copies inside other blocks (all levels). */
+  nestedCount?: number;
+  /** Objects in the drawing that hold the nested copies: a click selects them with the loose copies. */
+  hostIds?: string[];
+  /** Names of those blocks. */
+  hostNames?: string[];
+}
 /** Inserts of the same block stacked on the exact same spot: `keepId` stays, `extraIds` are the copies on top. */
 export interface CountDuplicateGroup { blockName: string; position: Point2D; keepId: string; extraIds: string[] }
 const FRIENDLY_TYPE_NAMES: Record<string, string> = {
@@ -707,7 +847,7 @@ export function friendlyEntityTypeName(type: string): string {
   return FRIENDLY_TYPE_NAMES[type] ?? (type ? type.charAt(0).toUpperCase() + type.slice(1) : 'Object');
 }
 export interface CountOptions { /** Count only these objects (noun-first selection). */ ids?: ReadonlySet<string> }
-export function countDrawingObjects(doc: CadDocument, opts: CountOptions = {}): { items: CountItem[]; totalObjects: number; warnings: string[]; duplicates: CountDuplicateGroup[] } {
+export function countDrawingObjects(doc: CadDocument, opts: CountOptions = {}): { items: CountItem[]; totalObjects: number; warnings: string[]; duplicates: CountDuplicateGroup[]; /** Blocks that contain themselves through other blocks. */ rings: string[] } {
   const map = new Map<string,CountItem>(), warnings: string[] = [];
   const visibleEnts = doc.entities.filter((e) => (!opts.ids || opts.ids.has(e.id)) && isEntityVisible(e, doc));
   const stacks = new Map<string, CadEntity[]>();
@@ -742,11 +882,33 @@ export function countDrawingObjects(doc: CadDocument, opts: CountOptions = {}): 
     if (item) item.warning = item.warning?.includes('stacked copies') ? item.warning : [item.warning, 'stacked copies'].filter(Boolean).join(', ');
     warnings.push(`${list.length} × block ${first.blockName} lie exactly on top of each other at (${fmtNum(first.position.x)}, ${fmtNum(first.position.y)}) — probably an accidental copy.`);
   }
-  return {items:[...map.values()],totalObjects:visibleEnts.length,warnings,duplicates};
+  // Blocks inside other blocks (count-blokke-i-blokke-01): the shared count, also used by the parts list.
+  const nested = countBlocksWithNested(doc, visibleEnts.filter((e): e is InsertEntity => e.type === 'insert'));
+  for (const r of nested.rows.values()) {
+    const mapKey = 'block:' + r.name;
+    let item = map.get(mapKey);
+    if (!item) { item = { key: r.name, kind: 'block', count: 0, entityIds: [], label: `Block ${r.name}` }; map.set(mapKey, item); }
+    item.count = r.loose + r.nested;
+    item.looseCount = r.loose;
+    item.nestedCount = r.nested;
+    item.hostIds = r.hostIds;
+    item.hostNames = r.hostNames;
+  }
+  for (const name of nested.rings) warnings.push(`Block ${name} contains itself through other blocks. Each copy is counted once; the loop is not followed.`);
+  return {items:[...map.values()],totalObjects:visibleEnts.length,warnings,duplicates,rings:nested.rings};
 }
 function fmtNum(v: number): string { return Number.isFinite(v) ? String(Math.round(v * 100) / 100) : '?'; }
 function table(doc: CadDocument, position: Point2D, cells: string[][]): TableEntity { const cols=cells[0]?.length ?? 0, h=doc.settings.textHeight || 1; return {id:createId(),type:'table',layer:doc.currentLayer,color:'BYLAYER',linetype:'BYLAYER',lineweight:-1,ltscale:1,position:{...position},rows:cells.length,cols,colWidths:Array(cols).fill(h*10),rowHeights:Array(cells.length).fill(h*2),cells,textHeight:h}; }
-export function createCountTableEntity(doc: CadDocument, position: Point2D, opts: CountOptions = {}): TableEntity { return table(doc,position,[['Item','Kind','Qty'],...countDrawingObjects(doc, opts).items.map(i=>[i.kind==='block'?i.key:(i.label ?? friendlyEntityTypeName(i.key)),i.kind==='block'?'Block':'Object',String(i.count)])]); }
+export function createCountTableEntity(doc: CadDocument, position: Point2D, opts: CountOptions = {}): TableEntity {
+  const items = countDrawingObjects(doc, opts).items;
+  // With blocks inside other blocks the table shows where the copies are, as the dialog does.
+  const split = items.some((i) => (i.nestedCount ?? 0) > 0);
+  const head = split ? ['Item', 'Kind', 'Qty', 'In the drawing', 'Inside other blocks'] : ['Item', 'Kind', 'Qty'];
+  return table(doc, position, [head, ...items.map((i) => {
+    const cells = [i.kind === 'block' ? i.key : (i.label ?? friendlyEntityTypeName(i.key)), i.kind === 'block' ? 'Block' : 'Object', String(i.count)];
+    return split ? [...cells, String(i.looseCount ?? i.count), String(i.nestedCount ?? 0)] : cells;
+  })]);
+}
 export interface DataExtractionRow { id:string; type:string; layer:string; color:string; length:number; area:number; blockName:string; text:string; x:number; y:number; attributes:string }
 const columns: (keyof DataExtractionRow)[]=['id','type','layer','color','length','area','blockName','text','x','y','attributes'];
 export function extractDrawingData(doc: CadDocument, filterTypes?: EntityType[]): DataExtractionRow[] { return doc.entities.filter(e=>!filterTypes || filterTypes.includes(e.type)).map(e=>{ const m=getEntityMetrics(e,doc), b=entityBBox(e,doc), p='position' in e ? e.position : 'center' in e ? e.center : 'p1' in e ? e.p1 : {x:b.minX,y:b.minY}; return {id:e.id,type:e.type,layer:e.layer,color:e.color,length:m.length ?? m.perimeter ?? 0,area:m.area ?? 0,blockName:e.type==='insert'?e.blockName:'',text:'text' in e?e.text:'',x:p.x,y:p.y,attributes:e.type==='insert'?JSON.stringify(e.attributes ?? {}):''}; }); }
@@ -762,7 +924,12 @@ export function auditAndRecoverDocument(doc: CadDocument, fixErrors = false, opt
   if (!result.layers.some(l=>l.name==='0')) issue('Missing default layer 0',()=>result.layers.push(createDefaultLayers()[0]));
   const kept:CadEntity[]=[];
   for (const e of result.entities) { if(ids.has(e.id)) issue(`Duplicate id ${e.id}`,()=>{e.id=createId();}); ids.add(e.id);
-    if(!result.layers.some(l=>l.name===e.layer)) issue(`${e.id}: missing layer ${e.layer}`,()=>{e.layer='0';});
+    if(!result.layers.some(l=>l.name===e.layer)) {
+      // Another letter case of an existing layer ("Walls" for WALLS) is that layer: correct the spelling, never move it to 0.
+      const same=findTableName(result.layers.map(l=>l.name),e.layer);
+      if(same!==undefined) issue(`${e.id}: layer ${e.layer} is spelled ${same}`,()=>{e.layer=same;});
+      else issue(`${e.id}: missing layer ${e.layer}`,()=>{e.layer='0';});
+    }
     const clean=(obj:unknown,path:string):void=>{ if(!obj || typeof obj!=='object') return; for(const [k,v] of Object.entries(obj)) { if(typeof v==='number'&&!Number.isFinite(v)) issue(`${e.id}: non-finite ${path}${k}`,()=>{(obj as Record<string,unknown>)[k]=0;}); else if(typeof v==='object') clean(v,`${path}${k}.`); } }; clean(e,'');
     if ((e.type==='circle'||e.type==='arc'||e.type==='arctext') && !(e.radius>0)) issue(`${e.id}: invalid radius`,()=>{e.radius=Math.max(Math.abs(e.radius),1e-6);});
     let remove=false; const drop=()=>{ if(opts.keepDegenerate) fixed--; else remove=true; }; if(e.type==='insert'&&!result.blocks[e.blockName]) issue(`${e.id}: missing block ${e.blockName}`,drop);
@@ -771,4 +938,4 @@ export function auditAndRecoverDocument(doc: CadDocument, fixErrors = false, opt
   } if(fixErrors) result.entities=kept; return {doc:fixErrors?result:doc,errorsFound:issues.length,errorsFixed:fixed,issues};
 }
 export interface QuickMeasureResult { cursor:Point2D; left?:{point:Point2D;dist:number}; right?:{point:Point2D;dist:number}; up?:{point:Point2D;dist:number}; down?:{point:Point2D;dist:number}; nearestSegmentAngleDeg?:number; enclosedArea?:number }
-export function computeQuickMeasure(cursor: Point2D, doc: CadDocument): QuickMeasureResult { const result:QuickMeasureResult={cursor:{...cursor}}; let nearest=Infinity; for(const e of doc.entities) { if(!isEntityVisible(e,doc)) continue; for(const prim of entityToPrimitives(e,doc)) for(const [key,dir] of [['left',{x:-1,y:0}],['right',{x:1,y:0}],['up',{x:0,y:1}],['down',{x:0,y:-1}]] as const) { for(const p of intersectPrimitives({kind:'ray',origin:cursor,dir},prim)) { const d=Math.hypot(p.x-cursor.x,p.y-cursor.y); if(!result[key]||d<result[key]!.dist) result[key]={point:p,dist:d}; if(prim.kind==='segment' && d<nearest) {nearest=d; result.nearestSegmentAngleDeg=Math.atan2(prim.p2.y-prim.p1.y,prim.p2.x-prim.p1.x)*180/Math.PI;} } } } const loops=detectEnclosedLoops(doc,cursor); if(loops?.length) result.enclosedArea=Math.max(0,polygonArea(loops[0])-loops.slice(1).reduce((n,l)=>n+polygonArea(l),0)); return result; }
+export function computeQuickMeasure(cursor: Point2D, doc: CadDocument): QuickMeasureResult { const result:QuickMeasureResult={cursor:{...cursor}}; let nearest=Infinity; for(const e of doc.entities) { if(!isEntityVisible(e,doc)) continue; for(const prim of entityToPrimitives(e,doc)) for(const [key,dir] of [['left',{x:-1,y:0}],['right',{x:1,y:0}],['up',{x:0,y:1}],['down',{x:0,y:-1}]] as const) { for(const p of intersectPrimitives({kind:'ray',origin:cursor,dir},prim)) { const d=Math.hypot(p.x-cursor.x,p.y-cursor.y); if(!result[key]||d<result[key]!.dist) result[key]={point:p,dist:d}; if(prim.kind==='segment' && d<nearest) {nearest=d; result.nearestSegmentAngleDeg=Math.atan2(prim.p2.y-prim.p1.y,prim.p2.x-prim.p1.x)*180/Math.PI;} } } } const sources:(CadEntity|null)[]=[]; const loops=detectEnclosedLoops(doc,cursor,sources); if(loops?.length) result.enclosedArea=exactLoopsNetArea(doc,loops,sources); return result; }
