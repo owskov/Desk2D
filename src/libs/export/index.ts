@@ -127,6 +127,8 @@ export {
   serializeDrawingForFormat,
   buildSaveAllArtifacts,
   buildSaveAllZip,
+  saveAllDwgLossFiles,
+  withSaveAllF2dCopies,
   batchPdfPrintsNothing,
   buildBatchPdfExport,
   buildBatchFormatZip,

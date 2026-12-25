@@ -57,13 +57,30 @@ describe('Local-browser PNG rasterizer survives headless browser hangs', () => {
     await fsp.writeFile(script, fakeBrowserSource(mode), 'utf8');
     return { browserBin: process.execPath, argsPrefix: [script], attemptTimeoutMs };
   };
+  // Signal 0 also answers for a process that is still being torn down after SIGKILL, and on Linux for a zombie
+  // its new parent (init or a subreaper) has not reaped yet (CI 51640497849, ubuntu, attempt 1). Neither runs.
   const running = (pid: number) => {
     try {
       process.kill(pid, 0);
-      return true;
     } catch {
       return false;
     }
+    if (process.platform !== 'linux') return true;
+    try {
+      return fs.readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/^.*\)\s+/s, '')[0] !== 'Z';
+    } catch {
+      return false;
+    }
+  };
+  // A process that really keeps running (the stand-in lives 30 s) is still there after this short wait.
+  const stillRunning = async (pids: number[]) => {
+    const until = Date.now() + 5000;
+    let left = pids.filter(running);
+    while (left.length && Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 100));
+      left = left.filter(running);
+    }
+    return left;
   };
   const calls = (mode: string) => Number(fs.readFileSync(path.join(dir, `calls-${mode}.txt`), 'utf8'));
   const leaked = async () => (await fsp.readdir(tmpRoot)).filter((n) => n.startsWith('free2dcad-png-'));
@@ -123,7 +140,7 @@ describe('Local-browser PNG rasterizer survives headless browser hangs', () => {
       // The handed-over process held a file in the profile: the temp folder is still removed, and that
       // process (found by its own profile path, never by name) no longer runs.
       expect(await leaked()).toEqual([]);
-      expect(pids.filter(running)).toEqual([]);
+      expect(await stillRunning(pids)).toEqual([]);
     } finally {
       for (const pid of pids.filter(running)) process.kill(pid);
     }

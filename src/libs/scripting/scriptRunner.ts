@@ -27,6 +27,8 @@ import {
   HostHistoryState,
   LispEnv,
   runAutoLisp,
+  SCRIPT_TIME_LIMIT_MS,
+  scriptTimeLimitMessage,
   UndoControlMode,
   OBJECTS_FIRST_COMMANDS,
 } from './lisp';
@@ -75,8 +77,12 @@ interface ScriptToken {
  * - Balanced top-level `(...)` S-expressions are captured as inline AutoLISP tokens.
  * - Empty quotes `""` emit an empty string `""` (Enter).
  */
+/** A space between inputs, as on the command line (also a no-break space pasted from a document or web page). */
+const isScriptSpace = (ch: string | undefined): boolean => ch !== undefined && ch !== '\r' && ch !== '\n' && /\s/.test(ch);
+
 function tokenizeScript(scriptText: string): { tokens: ScriptToken[]; lines: string[]; error?: string } {
-  const lines = scriptText.split(/\r?\n/);
+  // CRLF, LF and old Mac CR-only files all give one script line per line.
+  const lines = scriptText.split(/\r\n|\r|\n/);
   const tokens: ScriptToken[] = [];
 
   for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
@@ -97,7 +103,7 @@ function tokenizeScript(scriptText: string): { tokens: ScriptToken[]; lines: str
     let lineHadToken = false;
     while (i < len) {
       let wsCount = 0;
-      while (i < len && (rawLine[i] === ' ' || rawLine[i] === '\t')) {
+      while (i < len && isScriptSpace(rawLine[i])) {
         wsCount++;
         i++;
       }
@@ -211,7 +217,7 @@ function tokenizeScript(scriptText: string): { tokens: ScriptToken[]; lines: str
         const startCol = i;
         // A standalone `"` followed by whitespace or end-of-line inside an existing command line (e.g. `TEXT 0,0 5 0 PIPE " DIA`)
         // is a literal inch/ditto mark rather than a quoted-string delimiter!
-        if (lineHadToken && (i + 1 >= len || rawLine[i + 1] === ' ' || rawLine[i + 1] === '\t')) {
+        if (lineHadToken && (i + 1 >= len || isScriptSpace(rawLine[i + 1]))) {
           tokens.push({ value: '"', quoted: false, lineIdx, startCol });
           i++;
           continue;
@@ -240,7 +246,7 @@ function tokenizeScript(scriptText: string): { tokens: ScriptToken[]; lines: str
             // Unpaired literal `"` mid-line: preserve as plain unquoted token instead of aborting the script!
             i = savedI + 1;
             let plain = '"';
-            while (i < len && rawLine[i] !== ' ' && rawLine[i] !== '\t' && rawLine[i] !== ';') {
+            while (i < len && !isScriptSpace(rawLine[i]) && rawLine[i] !== ';') {
               plain += rawLine[i++];
             }
             tokens.push({ value: plain, quoted: false, lineIdx, startCol });
@@ -261,8 +267,7 @@ function tokenizeScript(scriptText: string): { tokens: ScriptToken[]; lines: str
       let buf = '';
       while (
         i < len &&
-        rawLine[i] !== ' ' &&
-        rawLine[i] !== '\t' &&
+        !isScriptSpace(rawLine[i]) &&
         rawLine[i] !== ';'
       ) {
         buf += rawLine[i];
@@ -350,7 +355,11 @@ function runCadScriptInner(
   initialSelection?: Iterable<string>,
   /** Command shortcuts in effect (ALIASEDIT / drawing aliases), applied to command words like on the command line. */
   aliases?: Record<string, string>,
+  /** Stop the whole run (inline LISP included) after this many ms; default SCRIPT_TIME_LIMIT_MS. */
+  timeLimitMs: number = SCRIPT_TIME_LIMIT_MS,
 ): CadScriptResult {
+  const clockNow = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  const deadline = clockNow() + timeLimitMs;
   const { tokens, lines, error: lexError } = tokenizeScript(scriptText);
   if (lexError) {
     return { doc, logs: [], commandsExecuted: 0, error: lexError };
@@ -601,6 +610,12 @@ function runCadScriptInner(
       error = `Script step limit (${MAX_SCRIPT_STEPS}) exceeded.`;
       break;
     }
+    // Only between commands, so no command is left half-done.
+    if (i > 0 && activeState === null && clockNow() > deadline) {
+      // .scr has no loops, so this is a very long script: what ran so far is kept as one undo step.
+      error = scriptTimeLimitMessage(timeLimitMs, 'scr');
+      break;
+    }
 
     const tok = tokens[i];
     let token = tok.value;
@@ -611,7 +626,7 @@ function runCadScriptInner(
         hostHistoryProvided || undoStack.length > 0 || redoStack.length > 0 || undoGroupStarts.length > 0 || undoMarks.length > 0 || undoControl !== 'ALL' || !undoAuto
           ? { undoStack, redoStack, undoGroupStarts, undoMarks, undoControl, undoAuto }
           : undefined;
-      const lispRes = runAutoLisp(token, currentDoc, lispEnv, lispHist, { selection });
+      const lispRes = runAutoLisp(token, currentDoc, lispEnv, lispHist, { selection, deadline, timeLimitMs });
       if (lispRes.error) {
         error = `CAD LISP Error: ${lispRes.error}`;
         break;
@@ -715,7 +730,7 @@ function runCadScriptInner(
           hostHistoryProvided || undoStack.length > 0 || redoStack.length > 0 || undoGroupStarts.length > 0 || undoMarks.length > 0 || undoControl !== 'ALL' || !undoAuto
             ? { undoStack, redoStack, undoGroupStarts, undoMarks, undoControl, undoAuto }
             : undefined;
-        const lispRes = runAutoLisp(`(${lispCmdKey})`, currentDoc, lispEnv, lispHist, { selection });
+        const lispRes = runAutoLisp(`(${lispCmdKey})`, currentDoc, lispEnv, lispHist, { selection, deadline, timeLimitMs });
         if (lispRes.error) {
           error = `CAD LISP Error: ${lispRes.error}`;
           break;

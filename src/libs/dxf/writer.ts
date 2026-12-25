@@ -4,6 +4,7 @@ import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import { emitPaperSpaceViewports } from './paperSpaceWriter';
 import { boundXrefChild, originalFont } from '@core/cadExchange';
 import { blockPinsXdataStrings, wireConnectionsLostOnSave, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetXdataStrings, wireNetRoles } from '@core/wireNetExchange';
+import { planArrayExchange, type ArrayExchangePlan } from '@core/arrayExchange';
 import {
   angleBetweenPoints,
   arcSweepCCW,
@@ -139,6 +140,9 @@ class DxfBuilder {
   private hasHandseed = false;
   /** The pending lines hold the $HANDSEED placeholder: that chunk stays a string so it can be patched. */
   private linesHaveHandseed = false;
+  /** Records written so far (`0` pairs), and the last record that got Desk2D XDATA (dwg-moenster-advarsel-01). */
+  records = 0;
+  desk2dRecord = -1;
 
   constructor(handleSeq: HandleSeq) {
     this.handleSeq = handleSeq;
@@ -153,6 +157,8 @@ class DxfBuilder {
   }
 
   pair(code: number, value: string | number): void {
+    if (code === 0) this.records++;
+    else if (code === 1001 && value === DESK2D_APPID) this.desk2dRecord = this.records;
     this.lines.push(String(code), typeof value === 'number' ? formatNum(value) : String(value));
     if (this.lines.length >= DXF_BUILDER_FLUSH_LINES) this.flush();
   }
@@ -2117,6 +2123,24 @@ export type DxfExportVersion = 'AC1015' | 'AC1024' | 'AC1032';
 
 /** An INSERT the DXF writer explodes into its geometry: a clipped or dynamic (stretched, flipped, …) copy. */
 /** Objects marked Annotative: DWG and DXF from Desk2D do not carry the setting (User Test, ledning-dwg-forbindelse-01). */
+/** True when a model-space object is written as exactly one DXF record without other Desk2D XDATA. */
+function writtenAsOneRecord(doc: CadDocument, e: CadEntity): boolean {
+  const b = new DxfBuilder({ version: 'AC1015', next: 0x10n, maxIssued: 0x10n, reserved: new Set(), used: new Set() });
+  for (const _ of writeEntity(b, e, doc, '1F', [], [], false)) { /* one object */ }
+  return b.records === 1 && b.desk2dRecord < 0;
+}
+
+/** Which arrays a DXF of this drawing keeps (see `planArrayExchange`). Cached per drawing object. */
+const dxfArrayPlans = new WeakMap<CadDocument, ArrayExchangePlan>();
+function dxfArrayPlan(doc: CadDocument): ArrayExchangePlan {
+  let plan = dxfArrayPlans.get(doc);
+  if (!plan) {
+    plan = planArrayExchange(doc, (e) => writtenAsOneRecord(doc, e));
+    dxfArrayPlans.set(doc, plan);
+  }
+  return plan;
+}
+
 export function annotativeObjectCount(doc: CadDocument): number {
   let n = 0;
   for (const e of doc.entities) if (e.annotative) n++;
@@ -2362,8 +2386,17 @@ function* buildDxfSteps(
   }
 
   const entitiesBuilder = new DxfBuilder(handleSeq);
+  // Associative arrays (dwg-moenster-advarsel-01): kept as XDATA on their own objects.
+  const arrayTags = dxfArrayPlan(doc).tags;
   for (const e of doc.entities) {
+    const records = entitiesBuilder.records;
     yield* writeEntity(entitiesBuilder, e, doc, modelSpaceRecHandle, [], anonDimBlocks, false, styleTable);
+    const tag = arrayTags.get(e.id);
+    // The XDATA ends the object's own record: only for an object written as exactly one record without other Desk2D data.
+    if (tag && entitiesBuilder.records === records + 1 && entitiesBuilder.desk2dRecord <= records) {
+      entitiesBuilder.pair(1001, DESK2D_APPID);
+      for (const t of tag) entitiesBuilder.pair(1000, t);
+    }
     if (++processed % 256 === 0) yield;
   }
 
@@ -3161,12 +3194,10 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en') {
   let loaded = 0, unloaded = 0;
   let wallOpenings = false;
   let primitiveDimensions = false;
-  let hasArrays = false;
   let multilineAttributes = false;
   const scan = (entities: readonly CadEntity[]) => {
     for (const e of entities) {
       kinds.add(e.type);
-      if (e.arrayMeta) hasArrays = true;
       if (e.type === 'insert' && !multilineAttributes) {
         const blk = Object.prototype.hasOwnProperty.call(doc.blocks, e.blockName) ? doc.blocks[e.blockName] : undefined;
         multilineAttributes = hasMultilineAttributeValue(e, blk);
@@ -3197,11 +3228,10 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en') {
   if (doc.constraints?.length || doc.parameters?.length) {
     notes.push(trBi("DXF contains the solved geometry. Constraints and variables are saved in .f2d", "DXF indeholder den beregnede geometri. Bindinger og variabler gemmes i .f2d", lang));
   }
-  const arrayText = hasArrays ? trBi(
-    "DXF saves array members as separate objects. After reopening, you can only edit them individually. Save as .f2d to keep the array editable.",
-    "DXF gemmer mønstre som separate objekter. Når du åbner filen igen, kan du kun redigere objekterne enkeltvis. Gem som .f2d for at kunne redigere mønstret samlet.",
-    lang,
-  ) : undefined;
+  // Arrays the DXF keeps open as arrays again in Desk2D; only those it cannot keep are named (dwg-moenster-advarsel-01).
+  const lostArrays = dxfArrayPlan(withFileTitleBlocks(doc)).lost;
+  const arrayText = lostArrays
+    ? formatUi(tUi(lostArrays === 1 ? 'arrayExchange.dxf.one' : 'arrayExchange.dxf.many', lang), { n: lostArrays }) : undefined;
   // Wire and pipe connections the DXF cannot bring back (ledning-dwg-forbindelse-01) stop a plain Save the same way.
   const lostWires = wireConnectionsLostOnSave(doc, dxfWritesInsertAsGeometry);
   const wireText = lostWires

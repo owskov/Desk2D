@@ -328,6 +328,8 @@ import {
   buildBatchFormatZip,
   buildBatchPdfExport,
   buildSaveAllArtifacts,
+  saveAllDwgLossFiles,
+  withSaveAllF2dCopies,
   supportsSaveToDirectoryPicker,
   buildSaveAllZip,
   cloneDocumentForDuplicateTab,
@@ -5457,6 +5459,26 @@ export const App: React.FC = () => {
       if (!artifacts.length) return false;
       const arrayNotice = artifacts.find(a => a.arrayNotice)?.arrayNotice;
       if (arrayNotice && !await confirmArrayCopy(arrayNotice)) return false;
+      // The DWG files that lose something are named in one question before anything is written (dwg-moenster-advarsel-01).
+      // A drawing without changes, or whose user already answered for it, is not asked about again.
+      const dwgLoss = saveAllDwgLossFiles(artifacts, i => {
+        const tab = snapshots[i];
+        return Boolean(tab.dirty || tab.beditSession?.dirty) && !askedDwgLoss.current.has(tab.tabId);
+      });
+      let alsoF2d = false;
+      if (dwgLoss.length) {
+        const choice = await askDwgLossFiles(dwgLoss);
+        if (choice === 'cancel') {
+          setFileNotice(null);
+          appendLogs(['SAVEALL cancelled.']);
+          return false;
+        }
+        for (const f of dwgLoss) askedDwgLoss.current.add(snapshots[f.tabIndex].tabId);
+        alsoF2d = choice === 'both';
+      }
+      // "Also add .f2d files": in the same folder or ZIP; a single drawing gets its .f2d saved after the DWG.
+      const written = alsoF2d && (options?.folder || artifacts.length > 1)
+        ? withSaveAllF2dCopies(artifacts, sources, new Set(dwgLoss.map(f => f.tabIndex))) : artifacts;
       const complete = artifacts.every(a => !a.notices.length && !snapshots[a.tabIndex].beditSession?.dirty);
       let confirmed = false;
       let partialVerify = false;
@@ -5481,13 +5503,13 @@ export const App: React.FC = () => {
           appendLogs([message]);
           return false;
         }
-        await writeArtifactsToDirectory(dir, artifacts);
+        await writeArtifactsToDirectory(dir, written);
         destination = dir.name ?? 'folder';
         confirmed = true;
-        for (const a of artifacts) recordUsageFileExport(a.fileName);
+        for (const a of written) recordUsageFileExport(a.fileName);
       } else {
         zip = artifacts.length > 1;
-        const output = artifacts.length === 1 ? artifacts[0] : buildSaveAllZip(artifacts);
+        const output = artifacts.length === 1 ? artifacts[0] : buildSaveAllZip(written);
         const origin = artifacts.length === 1 ? { ...snapshots[artifacts[0].tabIndex].saveOrigin, copy: true } : undefined;
         if (origin && arrayNotice) origin.protectExisting = true;
         const result = await downloadBlob(new Blob([output.bytes as unknown as BlobPart], { type: output.mimeType }),
@@ -5495,6 +5517,7 @@ export const App: React.FC = () => {
         if (result.cancelled) { progress('export_cancel'); setFileNotice(interruptedSave(uiLang, !getTauriInvoke())); appendLogs(['SAVEALL cancelled.']); return false; }
         if (!result.saved) throw new Error(result.error ?? 'Could not write file.');
         recordUsageFileExport(output.fileName);
+        if (alsoF2d && artifacts.length === 1) saveF2dAfter(snapshots[artifacts[0].tabIndex].tabId);
         destination = result.path ? basenameFromPath(result.path) : output.fileName;
         // Drawings copied in full can be confirmed after a plain download; converted ones stay marked.
         const verifiable = artifacts.filter(a => !a.notices.length && !snapshots[a.tabIndex].beditSession?.dirty);
@@ -5544,7 +5567,7 @@ export const App: React.FC = () => {
       appendLogs([message]);
       return false;
     }
-  }), [runSave, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, confirmArrayCopy]);
+  }), [runSave, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, confirmArrayCopy, askDwgLossFiles, saveF2dAfter]);
 
   const handleSaveAllToFolder = useCallback(() => handleSaveAll({ folder: true }), [handleSaveAll]);
 
