@@ -591,6 +591,21 @@ export interface TextEntity extends BaseEntity {
   fieldExpr?: string;
   /** Source ID of a field label in the isolated Block Editor canvas. */
   blockEditorFieldSourceId?: string;
+  /**
+   * A field made before its block exists (ATTDEF on the drawing). The text shows the field name; BLOCK makes it a
+   * field of the new block. Saved as ATTDEF in DXF and DWG.
+   */
+  attDef?: FreeFieldDef;
+}
+
+/** The field part of a free ATTDEF: its name is the text, its place, size and style are those of the text. */
+export interface FreeFieldDef {
+  tag: string;
+  prompt: string;
+  defaultValue: string;
+  invisible?: boolean;
+  constant?: boolean;
+  otherFlags?: number;
 }
 
 export interface MTextEntity extends BaseEntity {
@@ -1261,6 +1276,12 @@ export interface TraceOverlay {
 
 export type PaperSizeName = 'A4' | 'A3' | 'A2' | 'A1' | 'A0' | 'Letter' | 'ANSI B' | 'ANSI C' | 'ANSI D' | 'ArchD';
 
+/** Transient plot area choice in the PDF dialog (Whole drawing, current selection, or a mouse-picked model window). */
+export type PlotAreaChoice =
+  | { kind: 'extents' }
+  | { kind: 'selection'; ids: string[] }
+  | { kind: 'window'; box: { minX: number; minY: number; maxX: number; maxY: number } };
+
 export interface LayoutConfig {
   id: string;
   name: string;
@@ -1295,6 +1316,8 @@ export interface LayoutConfig {
   tileScale?: number;
   /** Wave 1B: Automatically darken bright/yellow colors for crisp contrast on white paper (default true when color plotting) */
   autoDarkenLightColors?: boolean;
+  /** Sheet margin mode: 'standard' (10 mm border + 4 pt inset) or 'full' (0 mm edge-to-edge full page, no Desk2D outer border). */
+  pageMargin?: 'standard' | 'full';
 }
 
 /** Model camera scales supported by saved projects and canvas navigation. */

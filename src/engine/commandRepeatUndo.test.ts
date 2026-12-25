@@ -235,20 +235,24 @@ describe('Repeating commands in-command Undo (Ctrl+Z and U)', () => {
     expect(h.state?.name).toBe('EXTEND');
   });
 
-  it('OFFSET: U undoes last offset and keeps distance and layer option', () => {
+  it('OFFSET: U and Ctrl+Z undo last offset, keep distance, layer choice, and active layer chip across Undo/Redo', () => {
     const h = runWithHistory(trimDoc());
     h.start('OFFSET');
+    h.input('Current');
     h.input('15');
     h.click(25, 0);
     expect(h.state?.entityIds).toEqual(['h1']);
-    // U before side click clears picked object and stays in OFFSET with Dist=15
+    // U before side click clears picked object and keeps Dist=15 + Current layer chip pressed
     const clearPick = h.input('U');
     expect(clearPick.undoRedo).toBeUndefined();
     expect(h.state?.name).toBe('OFFSET');
     expect(h.state?.entityIds).toEqual([]);
     expect(h.state?.numbers?.[0]).toBe(15);
+    expect(h.state?.offsetLayer).toBe('Current');
+    expect(h.state?.options.find((o) => o.keyword === 'Current')?.pressed).toBe(true);
+    expect(h.state?.options.find((o) => o.keyword === 'Source')?.pressed).toBeUndefined();
 
-    // Complete one offset
+    // Complete one offset, undo, and redo — keeping Dist=15 and Current layer choice + chip
     h.click(25, 0);
     h.click(25, 20);
     expect(h.undoDepth).toBe(1);
@@ -257,6 +261,77 @@ describe('Repeating commands in-command Undo (Ctrl+Z and U)', () => {
     expect(h.undoDepth).toBe(0);
     expect(h.state?.name).toBe('OFFSET');
     expect(h.state?.numbers?.[0]).toBe(15);
+    expect(h.state?.offsetLayer).toBe('Current');
+    expect(h.state?.options.find((o) => o.keyword === 'Current')?.pressed).toBe(true);
+
+    const redoneOff = redoInActiveCommand(h.state, h.doc);
+    expect(redoneOff?.offsetLayer).toBe('Current');
+    expect(redoneOff?.numbers?.[0]).toBe(15);
+    expect(redoneOff?.options.find((o) => o.keyword === 'Current')?.pressed).toBe(true);
+    expect(redoneOff?.commandUndoHistory?.length).toBe(1);
+  });
+
+  it('Splines: LENGTHEN, TRIM, EXTEND, and BREAK on splines undo cleanly step by step', () => {
+    const base = createBlankDocument();
+    const splineDoc: CadDocument = {
+      ...base,
+      entities: [
+        {
+          ...makeBaseProps(base),
+          id: 'sp1',
+          type: 'spline',
+          points: [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 80, y: 0 }],
+          closed: false,
+        },
+        makeLine(base, 'cut', 50, -30, 50, 30),
+        makeLine(base, 'bound', 110, -30, 110, 30),
+      ],
+    };
+
+    // LENGTHEN on spline: 2 steps undone one by one while staying in LENGTHEN
+    const hLen = runWithHistory(splineDoc);
+    hLen.start('LENGTHEN');
+    hLen.input('D');
+    hLen.input('10');
+    hLen.click(78, 0);
+    hLen.click(88, 0);
+    expect(hLen.undoDepth).toBe(2);
+    expect(hLen.input('U').undoRedo).toBe('undo');
+    expect(hLen.undoDepth).toBe(1);
+    expect(hLen.state?.name).toBe('LENGTHEN');
+    expect(hLen.input('U').undoRedo).toBe('undo');
+    expect(hLen.undoDepth).toBe(0);
+    expect(hLen.state?.name).toBe('LENGTHEN');
+    expect(hLen.doc.entities.find((e) => e.id === 'sp1')).toEqual(splineDoc.entities[0]);
+
+    // TRIM on spline
+    const hTrim = runWithHistory(splineDoc);
+    hTrim.start('TRIM');
+    hTrim.click(70, 0);
+    expect(hTrim.undoDepth).toBe(1);
+    expect(hTrim.input('U').undoRedo).toBe('undo');
+    expect(hTrim.undoDepth).toBe(0);
+    expect(hTrim.state?.name).toBe('TRIM');
+    expect(hTrim.doc.entities.find((e) => e.id === 'sp1')).toEqual(splineDoc.entities[0]);
+
+    // EXTEND on spline
+    const hExt = runWithHistory(splineDoc);
+    hExt.start('EXTEND');
+    hExt.click(78, 0);
+    expect(hExt.undoDepth).toBe(1);
+    expect(hExt.input('U').undoRedo).toBe('undo');
+    expect(hExt.undoDepth).toBe(0);
+    expect(hExt.state?.name).toBe('EXTEND');
+    expect(hExt.doc.entities.find((e) => e.id === 'sp1')).toEqual(splineDoc.entities[0]);
+
+    // BREAK on spline: single-shot command exits after split; mid-command Ctrl+Z is cancel_only
+    const hBrk = runWithHistory(splineDoc);
+    hBrk.start('BREAK');
+    hBrk.click(30, 0);
+    expect(classifyActiveCommandCtrlZ(hBrk.state!)).toBe('cancel_only');
+    hBrk.click(60, 0);
+    expect(hBrk.undoDepth).toBe(1);
+    expect(hBrk.state).toBeNull();
   });
 
   it('COPY: U undoes each placed copy and keeps base point and selection', () => {

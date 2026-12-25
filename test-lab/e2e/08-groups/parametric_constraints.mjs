@@ -1708,8 +1708,9 @@ export default {
         await escapeAll();
         doc = await getActiveDoc(page);
         const live = new Set(doc.entities.map((e) => e.id));
-        assert(!live.has(b) && cons(doc).length === 9 && cons(doc).every((c) => c.entityIds.every((id) => live.has(id))),
-          `MIRROR (erase source): the 9 rules must move to the mirrored rectangle, got ${cons(doc).length}`);
+        const mirBottom = ent(doc, b);
+        assert(live.has(b) && Math.min(mirBottom.p1.x, mirBottom.p2.x) < -70 && cons(doc).length === 9 && cons(doc).every((c) => c.entityIds.every((id) => live.has(id))),
+          `MIRROR (erase source): the 9 rules must stay on the mirrored rectangle, got ${cons(doc).length}`);
         return 'ROTATE 30° keeps 60 × 40 turned, removes 4 H/V rules with a note, Ctrl+Z restores; SCALE 2 gives 120 × 80 with length 120; MIRROR with erase keeps all 9 rules on the copies';
       });
 

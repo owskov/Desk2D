@@ -18,7 +18,8 @@ export const ColorHexInput: React.FC<{
   onChange: (hex: string) => void;
   label: string;
   swatches?: Array<{ name: string; color: string }>;
-}> = ({ value, onChange, label, swatches }) => {
+  swatchPlaceholder?: string;
+}> = ({ value, onChange, label, swatches, swatchPlaceholder = 'Pick from layer…' }) => {
   const [draft, setDraft] = useState(value);
   const focusedRef = useRef(false);
   useEffect(() => {
@@ -69,7 +70,7 @@ export const ColorHexInput: React.FC<{
           }}
           style={{ flex: '1 1 90px', minWidth: 0 }}
         >
-          <option value="">…</option>
+          <option value="">{swatchPlaceholder}</option>
           {swatches.map((s) => (
             <option key={`${s.name}-${s.color}`} value={normalizeHexColor(s.color) ?? s.color}>
               {s.name} ({s.color})
@@ -114,7 +115,13 @@ export const PlotStyleHelpRow: React.FC<{
         {srcColor !== null && (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
             {t('Screen colour', 'Skærmfarve')}
-            <ColorHexInput label={t('Screen colour', 'Skærmfarve')} value={srcColor} onChange={onSrcColor} swatches={layers.map((l) => ({ name: l.name, color: l.color }))} />
+            <ColorHexInput
+              label={t('Screen colour', 'Skærmfarve')}
+              value={srcColor}
+              onChange={onSrcColor}
+              swatches={layers.map((l) => ({ name: l.name, color: l.color }))}
+              swatchPlaceholder={t('Pick from layer…', 'Vælg fra lag…')}
+            />
           </span>
         )}
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>

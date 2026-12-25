@@ -1,10 +1,11 @@
 // After 2D Nesting the packed copies lie next to their originals. A cutting file of the whole drawing then holds every
 // part twice, and a laser cuts every part twice. These helpers let an export see that and write the sheets only.
 
-import type { CadDocument, CadEntity } from '@core/index';
+import { entityBBox, translateEntity, type CadDocument, type CadEntity } from '@core/index';
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
 import { historyLine, historyPart } from '@core/historyMessage';
 import { NO_LEFT_OUT, addLeftOut, type NestLeftOut } from './nestLeftOut';
+import { splitCutByNestSheet } from './nestSheetCut';
 import { nestSheetsSummary } from './nestSheetFiles';
 
 export interface NestExportInfo {
@@ -89,16 +90,125 @@ export function hasNestedParts(doc: Pick<CadDocument, 'entities'>): boolean {
   return doc.entities.some(isPackedPart);
 }
 
+const UNIT_TO_MM_EXPORT: Record<string, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
+
+function entityListBBox(entities: readonly CadEntity[], doc: CadDocument) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const e of entities) {
+    const b = entityBBox(e, doc);
+    if (!Number.isFinite(b.minX) || !Number.isFinite(b.maxX)) continue;
+    if (b.minX < minX) minX = b.minX;
+    if (b.minY < minY) minY = b.minY;
+    if (b.maxX > maxX) maxX = b.maxX;
+    if (b.maxY > maxY) maxY = b.maxY;
+  }
+  return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
+}
+
 /**
- * The cutting file: only the packed parts, at their place on the sheets. The originals, the dashed sheet frames, the
- * sheet labels, other drawing content and Paper Space are left out. The drawing itself is not changed.
+ * The cutting file: only the packed parts, zeroed so Sheet 1 starts at (0, 0) just like the Nesting Studio sheet
+ * export, with multiple sheets kept cleanly separated and never overlapping. The originals, the dashed sheet frames,
+ * the sheet labels, other drawing content and Paper Space are left out. The drawing itself is not changed.
  */
-export function nestSheetsOnlyDoc(doc: CadDocument, suffix = '_sheets'): CadDocument {
+export function nestSheetsOnlyDoc(
+  doc: CadDocument,
+  suffix = '_sheets',
+  options?: { stripLayouts?: boolean },
+): CadDocument {
+  const stripLayouts = options?.stripLayouts ?? false;
+  const packed = doc.entities.filter(isPackedPart);
+  if (packed.length === 0) {
+    return {
+      ...doc,
+      name: `${doc.name}${suffix}`,
+      entities: [],
+      ...(stripLayouts ? { blocks: {}, layouts: [] } : { layouts: doc.layouts.map((l) => (l.paperEntities?.length ? { ...l, paperEntities: [] } : l)) }),
+    };
+  }
+
+  const byId = new Map(packed.map((e) => [e.id, e]));
+  const split = splitCutByNestSheet(doc, packed.map((e) => e.id));
+  const mmToDoc = (mm: number) => mm / (UNIT_TO_MM_EXPORT[doc.settings.units] ?? 1);
+  const shiftList = (ents: readonly CadEntity[], dx: number, dy: number): CadEntity[] =>
+    Math.abs(dx) <= 1e-9 && Math.abs(dy) <= 1e-9
+      ? [...ents]
+      : ents.map((e) => ({ ...translateEntity(e, dx, dy), id: e.id }));
+
+  const placedBoxes: Array<{ minX: number; minY: number; maxX: number; maxY: number }> = [];
+  const overlapsPlaced = (b: { minX: number; minY: number; maxX: number; maxY: number }) =>
+    placedBoxes.some(
+      (p) => b.minX < p.maxX - 1e-3 && b.maxX > p.minX + 1e-3 && b.minY < p.maxY - 1e-3 && b.maxY > p.minY + 1e-3,
+    );
+  const maxPlacedRight = () => (placedBoxes.length > 0 ? Math.max(...placedBoxes.map((p) => p.maxX)) : 0);
+
+  const outEntities: CadEntity[] = [];
+  let baseOrigin: { x: number; y: number } | null = null;
+
+  for (const sh of split.sheets) {
+    const shEnts = sh.ids.map((id) => byId.get(id)).filter((e): e is CadEntity => Boolean(e));
+    if (shEnts.length === 0) continue;
+    const rawBox = entityListBBox(shEnts, doc);
+    const origin = sh.origin ?? (rawBox ? { x: rawBox.minX, y: rawBox.minY } : { x: 0, y: 0 });
+    const size = sh.size ?? (rawBox ? { w: rawBox.maxX - rawBox.minX, h: rawBox.maxY - rawBox.minY } : { w: 0, h: 0 });
+
+    let dx: number;
+    let dy: number;
+    let targetBox: { minX: number; minY: number; maxX: number; maxY: number };
+
+    if (!baseOrigin) {
+      baseOrigin = origin;
+      dx = -origin.x;
+      dy = -origin.y;
+      targetBox = { minX: 0, minY: 0, maxX: size.w, maxY: size.h };
+    } else {
+      const relX = origin.x - baseOrigin.x;
+      const relY = origin.y - baseOrigin.y;
+      const candBox = { minX: relX, minY: relY, maxX: relX + size.w, maxY: relY + size.h };
+      if (!overlapsPlaced(candBox)) {
+        dx = -baseOrigin.x;
+        dy = -baseOrigin.y;
+        targetBox = candBox;
+      } else {
+        const gap = Math.max(size.w * 0.12, mmToDoc(100));
+        const nextX = maxPlacedRight() + gap;
+        dx = nextX - origin.x;
+        dy = -origin.y;
+        targetBox = { minX: nextX, minY: 0, maxX: nextX + size.w, maxY: size.h };
+      }
+    }
+
+    placedBoxes.push(targetBox);
+    outEntities.push(...shiftList(shEnts, dx, dy));
+  }
+
+  if (split.rest.length > 0) {
+    const restEnts = split.rest.map((id) => byId.get(id)).filter((e): e is CadEntity => Boolean(e));
+    const rb = entityListBBox(restEnts, doc);
+    if (rb) {
+      if (placedBoxes.length === 0) {
+        outEntities.push(...shiftList(restEnts, -rb.minX, -rb.minY));
+      } else {
+        const refDx = baseOrigin ? -baseOrigin.x : 0;
+        const refDy = baseOrigin ? -baseOrigin.y : 0;
+        const cand = { minX: rb.minX + refDx, minY: rb.minY + refDy, maxX: rb.maxX + refDx, maxY: rb.maxY + refDy };
+        if (!overlapsPlaced(cand)) {
+          outEntities.push(...shiftList(restEnts, refDx, refDy));
+        } else {
+          const gap = Math.max((rb.maxX - rb.minX) * 0.12, mmToDoc(100));
+          const nextX = maxPlacedRight() + gap;
+          outEntities.push(...shiftList(restEnts, nextX - rb.minX, -rb.minY));
+        }
+      }
+    } else {
+      outEntities.push(...restEnts);
+    }
+  }
+
   return {
     ...doc,
     name: `${doc.name}${suffix}`,
-    entities: doc.entities.filter(isPackedPart),
-    layouts: doc.layouts.map((l) => (l.paperEntities?.length ? { ...l, paperEntities: [] } : l)),
+    entities: outEntities,
+    ...(stripLayouts ? { blocks: {}, layouts: [] } : { layouts: doc.layouts.map((l) => (l.paperEntities?.length ? { ...l, paperEntities: [] } : l)) }),
   };
 }
 
