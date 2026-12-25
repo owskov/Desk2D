@@ -10507,5 +10507,11 @@
   "{v0} self-intersecting contours at {v1}": "{v0} självkorsande konturer vid {v1}",
   "Not cut: {v0}. Close or clean them in step 1 (Geometry Doctor).": "Skärs inte: {v0}. Stäng eller rensa dem i steg 1 (Geometridoktor).",
   "Held back 1 enclosed contour so it is not cut as an outer outline.": "Höll tillbaka 1 innesluten kontur så att den inte skärs som ytterkontur.",
-  "Held back {v0} enclosed contours so they are not cut as outer outlines.": "Höll tillbaka {v0} inneslutna konturer så att de inte skärs som ytterkonturer."
+  "Held back {v0} enclosed contours so they are not cut as outer outlines.": "Höll tillbaka {v0} inneslutna konturer så att de inte skärs som ytterkonturer.",
+  "cmd.history::SYMOFFSET: Source shape crosses itself — offset skipped.": "SYMOFFSET: Ursprungsformen korsar sig själv — förskjutning hoppades över.",
+  "cmd.history::SYMOFFSET: No room left on either side at this distance.": "SYMOFFSET: Det finns ingen plats på någon sida vid detta avstånd.",
+  "cmd.history::SYMOFFSET: Created 1 outward object at {distance} — inward side has no room at this distance.": "SYMOFFSET: Skapade 1 yttre objekt på avståndet {distance} — det finns ingen plats inåt vid detta avstånd.",
+  "cmd.history::SYMOFFSET: Created {count} outward objects at {distance} — inward side has no room at this distance.": "SYMOFFSET: Skapade {count} yttre objekt på avståndet {distance} — det finns ingen plats inåt vid detta avstånd.",
+  "cmd.history::SYMOFFSET: Created 1 object on one side at {distance} — the other side has no room at this distance.": "SYMOFFSET: Skapade 1 objekt på ena sidan på avståndet {distance} — det finns ingen plats på den andra sidan vid detta avstånd.",
+  "cmd.history::SYMOFFSET: Created {count} objects on one side at {distance} — the other side has no room at this distance.": "SYMOFFSET: Skapade {count} objekt på ena sidan på avståndet {distance} — det finns ingen plats på den andra sidan vid detta avstånd."
 }
