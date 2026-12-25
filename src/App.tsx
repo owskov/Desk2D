@@ -419,6 +419,7 @@ import {
   switchPlaceBlockSymbol,
   syncCommandStateWithDoc,
 } from './engine/commandRunner';
+import { isAngleInputStep } from './engine/angleInput';
 import { createWireTablePlacementState, resolveInterruptingCommand } from './engine/symbolDomainCommands';
 import { createNestRemnantPickState, NEST_REMNANT_CMD, NEST_REMNANT_FROM_DIALOG } from './engine/nestRemnantCommand';
 import {
@@ -1335,7 +1336,8 @@ export const App: React.FC = () => {
   const [commaQuestion, setCommaQuestion] = useState<{ raw: string; meta?: CommandPointMeta; fromCursorField: boolean } | null>(null);
   // broek-indtastning-01: a whole number just ended with Space ("6" of "6 3/4"), so a fraction typed next is not
   // used as a second point.
-  const spaceWholeRef = useRef<{ text: string; command: string } | null>(null);
+  // An angle step suggests 45+1/2, because 45-1/2 there is 44.5 (vinkel-broek-og-valg-01).
+  const spaceWholeRef = useRef<{ text: string; command: string; angle: boolean } | null>(null);
   // Academy Mode (Preview, off by default): the short guide video for the command just started.
   const [academyMode, setAcademyMode] = useState<boolean>(() => readAcademyMode());
   const academyActive = isAcademyModeActive(showPreviewFeatures, academyMode);
@@ -8112,7 +8114,7 @@ export const App: React.FC = () => {
       const spaceWhole = spaceWholeRef.current;
       spaceWholeRef.current = null;
       if (spaceWhole && activeCommand && activeCommand.name === spaceWhole.command && !origin?.pasted && !isCommandTextStep(activeCommand)) {
-        const split = spaceSplitFraction(spaceWhole.text, rawInput, doc.settings.units);
+        const split = spaceSplitFraction(spaceWhole.text, rawInput, spaceWhole.angle ? null : doc.settings.units);
         if (split) {
           appendLogs([trFmt('{v0} was not used: a space ends the input like Enter, so {v1} was entered on its own. Type {v2} without a space. Ctrl+Z undoes a point that was placed.',
             { v0: split.rest, v1: split.whole, v2: split.suggestion }, uiLang)]);
@@ -8120,7 +8122,7 @@ export const App: React.FC = () => {
         }
       }
       if (origin?.space && activeCommand && !isCommandTextStep(activeCommand)) {
-        spaceWholeRef.current = { text: rawInput.trim(), command: activeCommand.name };
+        spaceWholeRef.current = { text: rawInput.trim(), command: activeCommand.name, angle: isAngleInputStep(activeCommand) };
       }
       // Typed text, and a pasted single value such as 12,5 (also with a line break from a spreadsheet cell), use the choice.
       if (!origin?.pasted || isSinglePastedValue(rawInput)) { submitTypedInput(origin?.pasted ? rawInput.trim() : rawInput, inputMeta, false); return; }

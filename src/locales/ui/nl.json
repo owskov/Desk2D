@@ -9449,5 +9449,7 @@
   "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.": "{raw} is gelezen als {whole} en {frac} = {value}. Typ ({whole})-{frac} voor {whole} min {frac}.",
   "{raw} was read as {whole} and {frac} = {value}.": "{raw} is gelezen als {whole} en {frac} = {value}.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} is berekend als {whole} min {frac} = {value}. Typ {whole}+{frac} voor {whole} en {frac}.",
-  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Ongeldige invoer \"{input}\" na \"{whole}\": een spatie beëindigt de invoer net als Enter. Typ {suggestion} zonder spatie."
+  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Ongeldige invoer \"{input}\" na \"{whole}\": een spatie beëindigt de invoer net als Enter. Typ {suggestion} zonder spatie.",
+  "Invalid input {input}: there is no angle lock with <. Type the length and the angle together, for example @10<{angle}.": "Ongeldige invoer {input}: er is geen hoekvergrendeling met <. Typ de lengte en de hoek samen, bijvoorbeeld @10<{angle}.",
+  "{value} was not used as a length toward the cursor, because there is no angle lock with <{angle}. Type @{value}<{angle}.": "{value} is niet gebruikt als lengte richting de cursor, omdat er geen hoekvergrendeling met <{angle} is. Typ @{value}<{angle}."
 }

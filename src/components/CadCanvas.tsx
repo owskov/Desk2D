@@ -38,6 +38,8 @@ import {
   MIN_CAMERA_ZOOM,
   parseCadInput,
   parseNumberExpr,
+  parseAngleExpr,
+  withInputUnits,
   pickBestEntity,
   resolveSnap,
   SnapResult,
@@ -900,11 +902,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // Use the same scalar as Enter for the preview, readout and placement click.
   const cliAngle = useMemo(() => {
     if (!rotateDegrees || !rotationDraft || (!referenceDirection && !doc.settings.dynInput)) return null;
-    const input = parseCadInput(rotationDraft);
+    // Degrees as Enter reads them: 45-1/2 is 44.5 in every unit (vinkel-broek-og-valg-01).
+    const input = withInputUnits(doc.settings.units, () => parseCadInput(rotationDraft), true).result;
     return input.kind === 'number' ? input.value : null;
-  }, [rotateDegrees, referenceDirection, rotationDraft, doc.settings.dynInput]);
+  }, [rotateDegrees, referenceDirection, rotationDraft, doc.settings.dynInput, doc.settings.units]);
   const typedRotation = cliAngle ?? (rotateDegrees && dynFieldFocused === 'ang' && doc.settings.dynInput
-    ? parseNumberExpr(dynAng) : null);
+    ? parseAngleExpr(dynAng) : null);
   const typedReference = referenceDirection ? typedRotation : null;
   // A positive factor typed at the cursor. The preview and a click use it, like Enter.
   const typedFactorRaw = cursorKind === 'factor' && dynDist.trim() ? parseNumberExpr(normalizeCursorNumber(dynDist.trim())) : null;

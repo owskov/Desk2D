@@ -9497,5 +9497,7 @@
   "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.": "{raw}, {whole} ve {frac} = {value} olarak okundu. {whole} eksi {frac} için ({whole})-{frac} yazın.",
   "{raw} was read as {whole} and {frac} = {value}.": "{raw}, {whole} ve {frac} = {value} olarak okundu.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw}, {whole} eksi {frac} = {value} olarak hesaplandı. {whole} ve {frac} için {whole}+{frac} yazın.",
-  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "\"{whole}\" sonrasında geçersiz giriş \"{input}\": boşluk girişi Enter gibi bitirir. {suggestion} değerini boşluksuz yazın."
+  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "\"{whole}\" sonrasında geçersiz giriş \"{input}\": boşluk girişi Enter gibi bitirir. {suggestion} değerini boşluksuz yazın.",
+  "Invalid input {input}: there is no angle lock with <. Type the length and the angle together, for example @10<{angle}.": "Geçersiz giriş {input}: < ile açı kilidi yoktur. Uzunluğu ve açıyı birlikte yazın, örneğin @10<{angle}.",
+  "{value} was not used as a length toward the cursor, because there is no angle lock with <{angle}. Type @{value}<{angle}.": "{value} imlece doğru uzunluk olarak kullanılmadı, çünkü <{angle} ile açı kilidi yoktur. @{value}<{angle} yazın."
 }

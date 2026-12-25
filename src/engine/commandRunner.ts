@@ -138,7 +138,8 @@ import {
   layerMakeCurrent,
 } from '@core/index';
 import { auditAndRecoverDocument, auditDrawing, boundsOfEntities, resolveCommandName, type TableEntity } from '@core/index';
-import { lengthReadingLine, withInputUnits } from '@core/index';
+import { lengthReadingLine, parseAngleExpr, withInputUnits } from '@core/index';
+import { isAngleInputStep, tryHandleAngleLockInput } from './angleInput';
 import { UNAVAILABLE_TEXT } from '@core/commandWords';
 import { overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
 import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
@@ -318,6 +319,8 @@ export interface ActiveCommandState {
   placeStamp?: { rotation: number; placed: number; shift?: Point2D };
   /** Base point for rubber-band / ortho / polar / direct-distance */
   basePoint?: Point2D | null;
+  /** `<45` was refused at this base point (no angle lock): the next bare number is not a length toward the cursor. */
+  refusedAngleLock?: { angle: string; at: Point2D };
   /** Snap metadata captured at command start (for >400 entity coincident/concentric parity) */
   startSnap?: SnapResult | null;
   /** Snap metadata captured at intermediate endpoint step (e.g. ARC SER/SEA/SED step 1) */
@@ -5999,10 +6002,15 @@ export function handleCommandInput(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
+  // `<45` (an angle lock Desk2D does not have) is refused, and so is the bare number typed right after it.
+  const angleLock = tryHandleAngleLockInput(state, rawInput, isCommandTextStep(state, rawInput));
+  if (angleLock) return angleLock;
+  if (state.refusedAngleLock) state = { ...state, refusedAngleLock: undefined };
   // Lengths are read in the drawing's units (6-3/4 is 6.75 in inches, 6 minus 3/4 in millimetres), and the history
-  // says which number an ambiguous length became before the command answers (broek-indtastning-01).
+  // says which number an ambiguous length became before the command answers (broek-indtastning-01). A step that
+  // asks for an angle reads degrees the same way in every unit: 45-1/2 is 44.5 (vinkel-broek-og-valg-01).
   const { result: res, readings } = withInputUnits(doc.settings?.units ?? null, () =>
-    handleCommandInputInner(state, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta));
+    handleCommandInputInner(state, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta), isAngleInputStep(state));
   const out = withCornerNotice(state, isPowerEditSelectState(state) ? filterPowerEditSelection(state, res, doc) : res);
   if (!readings.length) return out;
   return { ...out, logs: [...readings.map(lengthReadingLine), ...(out.logs ?? [])] };
@@ -6597,7 +6605,8 @@ function handleCommandInputInner(
       return handleCommandInputInner({ ...state, mode: 'PLACE' }, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta);
     }
     if (state.mode === 'ROTATE_INPUT') {
-      const parsedAng = parseFloat(trimmed);
+      // Degrees as everywhere else: 45-1/2 is 44.5, never parseFloat's 45 (vinkel-broek-og-valg-01).
+      const parsedAng = parseAngleExpr(trimmed) ?? NaN;
       if (!Number.isFinite(parsedAng)) {
         return { nextState: { ...state, mode: 'PLACE', prompt: makePrompt(sx, sy, rotDeg, state.step) }, logs: ['PLACEBLOCK: Kept current rotation.'] };
       }

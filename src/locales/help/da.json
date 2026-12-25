@@ -189,6 +189,7 @@
         "Direkte afstand: peg markøren langs en Orto- eller Polar-hjælpelinje, skriv et enkelt tal (for eksempel 250) og tryk Enter.",
         "Komma på kommandolinjen: som standard skiller et komma x og y, så 12,5 er punktet x=12, y=5 (skriv 12.5 for et tal). I Indstillinger kan du i stedet vælge Decimaltegn (12,5): så er 12,5 et tal, og et punkt skrives 10,5;20. Første gang du skriver 12,5, hvor Desk2D venter ét tal, spørger Desk2D. @ og < virker med begge valg; scripts, LISP og AI-kommandoer læser altid komma som x,y.",
         "Brøker i tegninger i tommer og fod: 6-3/4 og 6 3/4 er 6,75, og 3/4 er 0,75, også i @6-3/4<0, @1-1/2,2-1/4 og i talfelterne i Egenskaber og dialoger. I tegninger i millimeter er 100-3/4 100 minus 3/4 (skriv 100+3/4 for 100,75). Kommandohistorikken viser, hvilket tal der blev brugt. På kommandolinjen afslutter mellemrum indtastningen ligesom Enter, så skriv 6-3/4 uden mellemrum.",
+        "Vinkler er grader og læses ens i alle tegningsenheder: 45-1/2 er 45 minus 1/2 = 44,5 (skriv 45+1/2 for 45,5) på kommandolinjen, ved markøren, i @10<45-1/2 og i scripts, og kommandohistorikken siger det. Vinkelfelterne i Egenskaber og dialoger tager ikke 45-1/2; skriv 44,5. Der findes ingen vinkellås med <45: skriv længden og vinklen sammen (@10<45).",
         "Brug UCS til at flytte eller rotere arbejdskoordinatsystemets origo til skrå fløje eller roterede delsamlinger; klik på UCS-knappen på statuslinjen for at nulstille til WCS."
       ],
       "tips": [

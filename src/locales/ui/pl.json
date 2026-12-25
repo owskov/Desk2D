@@ -9449,5 +9449,7 @@
   "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.": "{raw} odczytano jako {whole} i {frac} = {value}. Aby odjąć {frac} od {whole}, wpisz ({whole})-{frac}.",
   "{raw} was read as {whole} and {frac} = {value}.": "{raw} odczytano jako {whole} i {frac} = {value}.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} obliczono jako {whole} minus {frac} = {value}. Aby uzyskać {whole} i {frac}, wpisz {whole}+{frac}.",
-  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Nieprawidłowe dane \"{input}\" po \"{whole}\": spacja kończy wpisywanie jak Enter. Wpisz {suggestion} bez spacji."
+  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Nieprawidłowe dane \"{input}\" po \"{whole}\": spacja kończy wpisywanie jak Enter. Wpisz {suggestion} bez spacji.",
+  "Invalid input {input}: there is no angle lock with <. Type the length and the angle together, for example @10<{angle}.": "Nieprawidłowe dane {input}: nie ma blokady kąta za pomocą <. Wpisz długość i kąt razem, na przykład @10<{angle}.",
+  "{value} was not used as a length toward the cursor, because there is no angle lock with <{angle}. Type @{value}<{angle}.": "{value} nie zostało użyte jako długość w kierunku kursora, ponieważ nie ma blokady kąta za pomocą <{angle}. Wpisz @{value}<{angle}."
 }

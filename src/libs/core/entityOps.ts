@@ -3295,15 +3295,21 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
     }
     case 'dimension': {
       const g = computeDimensionGeometry(entity, doc);
-      let best = distPointToSegment(p, g.dimLineStart, g.dimLineEnd);
+      // Only what is drawn can be clicked (vinkel-broek-og-valg-01): an angular or arc length dimension draws its
+      // arc, never the straight chord between the arc's ends, and a jogged radius with a jog point draws its path.
+      let best = Infinity;
+      if (g.arc) {
+        best = closestPointOnArc(p, g.arc).dist;
+      } else if (g.jogPath) {
+        for (let i = 0; i < g.jogPath.length - 1; i++) best = Math.min(best, distPointToSegment(p, g.jogPath[i], g.jogPath[i + 1]));
+      } else {
+        best = distPointToSegment(p, g.dimLineStart, g.dimLineEnd);
+      }
       if (g.ext1Start && g.ext1End) {
         best = Math.min(best, distPointToSegment(p, g.ext1Start, g.ext1End));
       }
       if (g.ext2Start && g.ext2End) {
         best = Math.min(best, distPointToSegment(p, g.ext2Start, g.ext2End));
-      }
-      if (g.arc) {
-        best = Math.min(best, closestPointOnArc(p, g.arc).dist);
       }
       best = Math.min(best, dist(p, g.textPoint));
       // The label is a real click target at any zoom level (e.g. a Ø40 text placed away from its leader line).
@@ -4622,7 +4628,12 @@ export function pickBestEntity(
     }
     if (!isFill) {
       // Strictly `<` when iterating back-to-front so exact ties favor the TOPMOST entity!
-      if (rawD <= pickTol && (!bestCurve || rawD < bestCurveD - 1e-6)) {
+      // Except a dimension against other geometry (vinkel-broek-og-valg-01): where a line lies exactly under a
+      // dimension's extension or dimension line (an angular dimension's legs run along the lines it measures), the
+      // dimension's stroke is hidden there, so the click takes the line. Elsewhere (the arc, the arrows, the text and
+      // extension lines with nothing under them) the nearest stroke still wins, as before.
+      const geometryUnderDimension = bestCurve?.type === 'dimension' && e.type !== 'dimension' && rawD <= bestCurveD + 1e-6;
+      if (rawD <= pickTol && (!bestCurve || rawD < bestCurveD - 1e-6 || geometryUnderDimension)) {
         bestCurveD = rawD;
         bestCurve = e;
       }

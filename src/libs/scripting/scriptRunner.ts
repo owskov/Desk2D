@@ -7,6 +7,7 @@ import {
   suggestCommands,
   withScriptCommaReading,
   spaceSplitFraction,
+  parseAngleExpr,
 } from '@core/index';
 import { hasCollapsedConstrainedEntity } from '@parametric/index';
 import { isPdfClipInput } from '@core/pdfClipText';
@@ -21,6 +22,7 @@ import {
   startCommand,
   syncCommandStateWithDoc,
 } from '../../engine/commandRunner';
+import { isAngleInputStep, readTypedAngle } from '../../engine/angleInput';
 import {
   finalizeScriptDocMutation,
   HostActionSnapshot,
@@ -298,6 +300,12 @@ const TOGGLE_ARG_RE = /^(ON|OFF|1|0|T|F|TOGGLE)$/i;
 function isPlainNumberToken(tok: ScriptToken | undefined): boolean {
   if (!tok || tok.quoted || tok.isLisp) return false;
   return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(tok.value.trim());
+}
+
+/** A plain number or a calculation in degrees (45-1/2), for TEXT's rotation argument. */
+function isAngleToken(tok: ScriptToken | undefined): boolean {
+  if (!tok || tok.quoted || tok.isLisp) return false;
+  return isPlainNumberToken(tok) || (/^[+-]?[\d.(]/.test(tok.value.trim()) && parseAngleExpr(tok.value) !== null);
 }
 
 function unwrapScriptLispValue(v: unknown): unknown {
@@ -998,12 +1006,14 @@ function runCadScriptInner(
       curState.step === 1 &&
       isPlainNumberToken(tok) &&
       Number(tok.value) > 0 &&
-      isPlainNumberToken(tokens[i + 1]) &&
+      isAngleToken(tokens[i + 1]) &&
       i + 2 < tokens.length &&
       tokens[i + 2].value.trim() !== ''
     ) {
       const h = parseFloat(tok.value);
-      const rotDeg = parseFloat(tokens[i + 1].value);
+      // The rotation is degrees as on the command line: 45-1/2 is 44.5 (vinkel-broek-og-valg-01).
+      const rot = readTypedAngle(tokens[i + 1].value, currentDoc.settings?.units ?? null);
+      const rotDeg = rot.value ?? 0;
       let txtVal = tokens[i + 2].value;
       const textLine = tokens[i + 2].lineIdx;
       const wasQuoted = tokens[i + 2].quoted;
@@ -1019,7 +1029,7 @@ function runCadScriptInner(
       }
       const tweakedState: ActiveCommandState = { ...curState, numbers: [h, rotDeg] };
       const res = handleCommandInput(tweakedState, txtVal, currentDoc, null, 5, prevSelection);
-      applyResult(res, 'TEXT');
+      applyResult(rot.logs.length ? { ...res, logs: [...rot.logs, ...(res.logs ?? [])] } : res, 'TEXT');
       continue;
     }
 
@@ -1048,7 +1058,7 @@ function runCadScriptInner(
     // used and show how to write it (broek-indtastning-01).
     const nextTok = i + 1 < tokens.length ? tokens[i + 1] : undefined;
     const split = !isLiteralTextStep && !tok.quoted && nextTok && !nextTok.quoted && !nextTok.isLisp && nextTok.lineIdx === tok.lineIdx
-      ? spaceSplitFraction(resolvedToken, nextTok.value, currentDoc.settings?.units ?? null) : null;
+      ? spaceSplitFraction(resolvedToken, nextTok.value, isAngleInputStep(curState) ? null : currentDoc.settings?.units ?? null) : null;
     if (split) {
       errTokIdx = i + 1;
       error = `Invalid input "${split.rest}" after "${split.whole}": a space ends the input like Enter. Type ${split.suggestion} without a space.`;
