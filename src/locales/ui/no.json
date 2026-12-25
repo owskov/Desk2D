@@ -10017,5 +10017,8 @@
   "LENGTHEN ({mode}={value}): Updated polyline.": "LENGTHEN ({mode}={value}): Oppdaterte polylinjen.",
   "LENGTHEN ({mode}={value}): Updated spline.": "LENGTHEN ({mode}={value}): Oppdaterte splinen.",
   "LENGTHEN ({mode}={value}): Updated polyline ({removed}).": "LENGTHEN ({mode}={value}): Oppdaterte polylinjen ({removed}).",
-  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): Oppdaterte splinen ({removed})."
+  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): Oppdaterte splinen ({removed}).",
+  "Loading spell-check dictionary…": "Laster inn ordliste for stavekontroll…",
+  "Could not load the English dictionary. Only built-in CAD terms and your custom dictionary are active.": "Kunne ikke laste inn den engelske ordlisten. Bare innebygde CAD-ord og din egendefinerte ordliste er aktive.",
+  "Retry": "Prøv på nytt"
 }

@@ -26,6 +26,10 @@ import {
   replaceSingleTextMatch,
   searchText,
   loadCustomSpellDictionary,
+  loadEnglishSpellDictionary,
+  getLoadedEnglishSpellDictionary,
+  type EnglishSpellDictionary,
+  type SpellDictionaryLoadState,
   purgeDocument,
   removeCustomSpellWord,
   setCurrentDimStyle,
@@ -1914,17 +1918,44 @@ const SpellPanel: React.FC<{
   const [showCustomDict, setShowCustomDict] = useState(false);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [stepIdx, setStepIdx] = useState(0);
+  const [englishDict, setEnglishDict] = useState<EnglishSpellDictionary | null>(() => getLoadedEnglishSpellDictionary());
+  const [dictState, setDictState] = useState<SpellDictionaryLoadState>(() => (getLoadedEnglishSpellDictionary() ? 'ready' : 'loading'));
+  const [dictAttempt, setDictAttempt] = useState(0);
+
+  useEffect(() => {
+    const existing = getLoadedEnglishSpellDictionary();
+    if (existing) {
+      setEnglishDict(existing);
+      setDictState('ready');
+      return;
+    }
+    let cancelled = false;
+    setDictState('loading');
+    void loadEnglishSpellDictionary().then((dict) => {
+      if (cancelled) return;
+      if (dict) {
+        setEnglishDict(dict);
+        setDictState('ready');
+      } else {
+        setDictState('error');
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [dictAttempt]);
 
   const issues = useMemo(() => {
+    if (dictState === 'loading') return [];
     const groups = new Map<string, ReturnType<typeof spellCheckDocument>>();
-    for (const issue of spellCheckDocument(doc, [...ignored, ...customDict])) {
+    for (const issue of spellCheckDocument(doc, [...ignored, ...customDict], englishDict)) {
       const key = issue.word.toLowerCase().replace(/’/g, "'");
       const group = groups.get(key);
       if (group) group.push(issue);
       else groups.set(key, [issue]);
     }
     return [...groups.values()];
-  }, [doc, ignored, customDict]);
+  }, [doc, ignored, customDict, englishDict, dictState]);
 
   useEffect(() => () => onUxOverlayChange(null), [onUxOverlayChange]);
 
@@ -2021,7 +2052,27 @@ const SpellPanel: React.FC<{
           {tr('Checks drawing annotations. Table cells and generated fields are skipped.', 'Tjekker tegningens tekster og noter. Tabeller og felter springes over.')}
         </p>
 
-        {issues.length === 0 ? (
+        {dictState === 'error' && (
+          <div className="layer-card" data-testid="spell-dict-error" style={{ marginBottom: 8, borderColor: 'var(--amber)' }}>
+            <p className="prop-hint" style={{ margin: 0 }}>
+              {__tr('Could not load the English dictionary. Only built-in CAD terms and your custom dictionary are active.')}
+            </p>
+            <button
+              type="button"
+              className="mini-btn"
+              style={{ marginTop: 6 }}
+              onClick={() => setDictAttempt((n) => n + 1)}
+            >
+              {__tr('Retry')}
+            </button>
+          </div>
+        )}
+
+        {dictState === 'loading' ? (
+          <p className="prop-hint" data-testid="spell-loading">
+            {__tr('Loading spell-check dictionary…')}
+          </p>
+        ) : issues.length === 0 ? (
           <p className="prop-hint" data-testid="spell-clean" style={{ color: 'var(--green)' }}>
             ✓ {tr('No spelling issues found across the drawing.', 'Ingen stavefejl fundet på tegningen.')}
           </p>

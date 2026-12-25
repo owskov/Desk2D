@@ -3,6 +3,12 @@ import type { Point2D } from '@geom/index';
 import { computeDimensionGeometry, getEntityGrips, makeBaseProps, newLinearDimensionAxis } from './entityOps';
 import { createDefaultTextStyles } from './types';
 import type { CadDocument, CadEntity, DimensionEntity, DimStyle, GdtSymbol, TextStyle, ToleranceEntity } from './types';
+import {
+  getLoadedEnglishSpellDictionary,
+  popcount32,
+  wordLetterMask,
+  type EnglishSpellDictionary,
+} from './spellDictionary';
 
 export function createJoggedRadiusDim(
   doc: CadDocument,
@@ -322,7 +328,12 @@ export interface SpellIssue {
   suggestions: string[];
 }
 
-const ENGLISH_WORDS = `
+/**
+ * Compact core English words + contractions kept inline as an offline fallback when
+ * the lazy-loaded 60,388-word 12Dicts English dictionary (`public/dictionaries/en-12dicts-2of4brif.txt`)
+ * has not yet been fetched, and for English contractions (which 2of4brif omits).
+ */
+const ENGLISH_CORE_WORDS = `
   a about above across add added after again against all allow allowed along already also always am amount an and another any are area
   around as at away back be because been before being below beside between beyond both bottom bring build building built but by
   can cannot carry case change check checked close closed common complete connect connected contact contains continue correct count cover
@@ -338,55 +349,65 @@ const ENGLISH_WORDS = `
   still stop such sure system take test than that the their them then there these they thing this those three through time title to together
   too top total touch track true turn two under unit until up upon use used using value verify very view visible want was way we well were
   what when where which while white whole will with within without work working would write written year yes yet you your
-  approved approval available avoid careful clean clear carefully construction drawings engineering manufacturer manufactures manufacturing
-  specified specify specifications approved coordinate coordinates document electrical engineer general maintain maintenance mechanical
-  minimum maximum nominal observe option original owner permission procedure schedule section service technical typical unless warning
-  design studio meeting room archive lab laboratory double glazed single office kitchen bath bathroom bedroom living dining entry lobby
-  hall hallway corridor closet storage utility garage porch veranda author units summary notes qty quantity item north south east west
-  aluminum aluminium glass swing sliding flange circle free2dcad autocad drawing drawings
-  all's don't doesn't isn't it's aren't can't couldn't shouldn't wasn't weren't won't wouldn't that's there's we'll you'll you're
+  according approved approval available avoid brushed careful clean clear carefully construction drawings engineering history main
+  manufacturer manufactures manufacturing powder specified specify specification specifications coordinate coordinates document electrical
+  engineer general maintain maintenance mechanical minimum maximum nominal observe option original owner permission procedure schedule
+  section service technical typical unless warning design studio meeting room archive lab laboratory double glazed single office kitchen
+  bath bathroom bedroom living dining entry lobby hall hallway corridor closet storage utility garage porch veranda author units summary
+  notes qty quantity item north south east west aluminum aluminium glass swing sliding flange circle
+`;
+
+const ENGLISH_CONTRACTIONS = `
+  all's aren't can't couldn't didn't doesn't don't hadn't hasn't haven't he'd he'll he's here's how's i'd i'll i'm i've isn't it's
+  let's mustn't shan't she'd she'll she's shouldn't that's there's they'd they'll they're they've wasn't we'd we'll we're we've
+  weren't what's where's who's won't wouldn't you'd you'll you're you've
 `;
 
 const CAD_WORDS = `
   aci access acrylic adapter adjustable adjacent air align aligned alignment alloy anchor anchorage angle angular angularity annotation annotative
-  anodized aperture arc arch architectural architecture array assembly asphalt axis axes axonometric backing balcony band base baseline basement
-  batten bearing beam bevel bill bit blade blemish block bolt bored bore boundary brace bracket brass brazed brake brick bronze bulkhead butt
-  cabinet cable cad cam canopy cantilever cap casing cast casting catwalk ceiling cell cement center centerline centre centreline chamfer channel chase
-  circuit circular circularity clamp clearance clip clockwise cnc coarse coat coating collar column composite concrete concentric concentricity
-  conduit connector constrained constraint contour control copper corner corrosion counterbore countersink counterclockwise coupling cross curvature
-  cylinder cylindrical cylindricity damper datum datums deck deflection depth diagonal diameter diametrical dimension dimensional dimensioning
-  direction displacement distance door dovetail dowel draft drain duct drywall dwg dxf dynamic eccentric elevation ellipse elliptical embed
-  enclosure endpoint equipment escape etch expansion extension extrusion facade fabrication fastener felt fiber fibre fillet finish flange
-  flashing flatness flex floorplan flow fold footing foundation frame framing freeze friction frontgage fulcrum fuse galvanized gap gasket gauge
-  gdt gear geometry girder glazing granite grease grid groove grout gusset gypsum handrail hanger hatch header heat heating hex hexagon hidden
-  hinge hoist hole hollow housing hydraulic i beam insulation insert intersection inverter invert iron isometric jamb joist joint junction keyway
-  knurl laminate landing lasso latch latitude layer lean ledger lever lift limit lintel lining linear linetype lineweight lip load loadbearing
-  locating locked locknut longitudinal loop louver lug machine machined machining manifold markup masonry mating matrix mdf measure mesh meter
-  metre metric midpoint mill milled millimeter millimetre miter mitre model molding moulding mortise motor mount mullion neutral notch nozzle
-  npt nut offset ordinate orientation osnap orthogonal ortho orthographic outlet overlap panel parallel parallelism parapet patio pattern pedestal
-  perimeter perpendicular perpendicularity pier pile pin pitch pivot plate plenum plinth plug plumbing plywood pneumatic pocket polar polymer polygon
-  polyethylene polyline position positional post pour precast precision pressure primer profile projection pulley pump quadrant radius railing ramp
-  recess rectangular reducer rebar relief reinforcement render resistor retaining reveal revision rib ridge riser rivet rod roof roofing rotation
-  roughness router routing rubber runout saddle safety sanitary sash schematic screw seal sealant seam setback section sectional segment seismic
-  shaft shim siding sill sketch slab sleeve slip slot snap socket soffit spacer span spec spline spool sprocket square stainless stair staircase
-  stairwell standard steel stock straight straightness strap stringer structure structural stud substrate surface symmetry tab table tack tangent tank
-  tap tapped taper template tenon terminal termination terrace thaw thickness thread threaded throughhole threshold tile timber tolerance tongue torque
-  torsion tracking transformer transverse tread trench trim truss tube tubing turning undercut undersize unsupported valve vapor vapour vector vent
-  ventilation vertical viewport vinyl wall walls washer waterproof weatherstrip web weld welded weldment weldments width window wire wiring wood xref zinc
-  mounting drilling tapping chamfering countersunk counterbore countersink through thru aluminum aluminium bracket brackets flange flanges gasket gaskets
-  spacers bushing bushings bearing bearings anodized galvanized powdercoat deburr deburred deburring dimensions tolerances holes bolts screws nuts washers
-  edges corners chamfers fillets plates sheets covers housing enclosure assembly subassembly fabrication laser plasma bending formed forming stamped stamping
-  folded folding slots slotted reamed bored milled turned ground polished painted plated zincplated blackoxide passivated knurled engraved engraving
-  etched etching riveted clamped fastened welding brazed soldered bonded centerline centerlines
-  ansi asme astm bim bom bs cad cfm cl dim din dia elec eps ffl grp hvac id iec ip iso ksi lw max mech min mpa nema od pdf pe pem pex psi pvc rev rms
-  roi rpm sch sds sld svg ucs ul un unf unc upd uv wcs weld wip wll mm cm km ft in lbs lb kg hz kw ac dc xy xyz typ npt fov rcp dwgs
+  anodize anodized anodizing aperture arc arch architectural architecture array assembly asphalt axis axes axonometric backing balcony band
+  barcode barcodes base baseline basement batten bearing bearings beam bevel beveled bevelled bill bit blade blemish block bolt bolted bolting
+  bolts bore bored boring boundary brace bracket brackets brass braze brazed brazing brake brick bronze bulkhead butt cabinet cable cad callout
+  callouts cam canopy cantilever cantilevered cap carburize carburized carburizing casing cast casting catwalk ceiling cell cement center
+  centerline centerlines centre centreline chamfer chamfered chamfering chamfers channel chase circuit circular circularity clamp clamped
+  clamping clearcoat clearance clip clockwise cnc coarse coat coated coating collar column composite concrete concentric concentricity conduit
+  connector constrained constraint contour control copper corner corners corrosion counterbore counterbored countersink countersunk
+  counterclockwise coupling cross curvature cylinder cylindrical cylindricity damper datasheet datasheets datum datums deburr deburred
+  deburring deck deflection degrease degreased degreasing depth diagonal diameter diametrical dimension dimensional dimensioning dimensions
+  direction displacement distance door dovetail dowel draft drain drill drilled drilling duct drywall dwg dxf dynamic eccentric ejector ejectors
+  elevation ellipse elliptical embed enclosure endpoint engrave engraved engraving equipment escape etch etched etching expansion extension
+  extrusion facade fabrication fasten fastened fastener fasteners fastening felt fiber fibre fillet filleted filleting fillets finish finished
+  flange flanged flanges flashing flatness flex floorplan flow fold folded folding footing foundation frame framing freeze friction frontgage
+  fulcrum fuse galvanize galvanized galvanizing gap gasket gaskets gauge gdt gear geometry girder glazing granite grease grid grind grinding
+  groove grout gusset gypsum handrail hanger hatch header heat heating hex hexagon hidden hinge hoist hole holes hollow housing hydraulic
+  insulation insert intersection inverter invert iron isometric jamb joist joint junction keyway knurl knurled knurling laminate landing lasso
+  latch latitude layer lean ledger lever lift limit lintel lining linear linetype lineweight lip load loadbearing locating locked locknut
+  longitudinal loop louver lug machine machined machining manifold markup masonry mating matrix mdf measure mesh meter metre metric midpoint
+  mill milled millimeter millimetre milling miter mitered mitre mitred model molding moulding mortise motor mount mounted mounting mullion
+  neutral nitride nitrided nitriding notch notched nozzle npt nut nuts offset ordinate orientation osnap orthogonal ortho orthographic outlet
+  overlap paint painted painting panel parallel parallelism parapet patio pattern pedestal perimeter perpendicular perpendicularity pier pile
+  pin pitch pivot plasma plate plated plates plenum plinth plug plumbing plywood pneumatic pocket polar polymer polygon polyethylene polyline
+  polish polished polishing position positional post pour powdercoat powdercoated precast precision pressure primer profile projection pulley
+  pump quadrant radius railing ramp ream reamed reaming recess recessed rectangular reducer rebar relief reinforcement render resistor
+  retaining retardant reveal revision rib ribbed ridge riser rivet riveted riveting rod roof roofing rotation roughness router routing rubber
+  runout saddle safety sanitary sash schematic screw screws seal sealant seam setback section sectional segment seismic shaft shim siding
+  sill sketch slab sleeve slip slot slotted snap socket soffit solder soldered soldering spacer spacers bushing bushings span spec spline
+  spool sprocket square stainless stair staircase stairwell standard steel stock straight straightness strap stringer structure structural
+  stud subassembly substrate surface symmetry tab table tack tangent tank tap tapped tapping taper tapered template tenon terminal termination
+  terrace thaw thickness thread threaded throughhole threshold tile timber tolerance tolerances tongue torque torsion tracking transformer
+  transverse tread trench trim truss tube tubing turn turned turning undercut undersize unsupported urethane valve vapor vapour vector vent
+  ventilation vertical viewport vinyl wall walls washer washers waterproof weatherstrip web weld welded welding weldment weldments width
+  window wire wiring wood xref zinc zincplated blackoxide passivate passivated passivating sandblast sandblasted sandblasting bend bending
+  form formed forming stamp stamped stamping cut cutting laser thru free2dcad desk2d
+  ansi asme astm bim bom bs cad cfm cl dim din dia elec eps ffl grp hvac id iec ip iso ksi lw max mech min mpa nema od pdf pe pem pex psi pvc
+  rev rms roi rpm sch sds sld svg ucs ul un unf unc upd uv wcs wip wll mm cm km ft in lbs lb kg hz kw ac dc xy xyz typ npt fov rcp dwgs
 `;
 
-/** Common Danish drawing and workshop words (Desk2D ships in English and Danish). */
+/** Common Danish drawing and workshop words (used for Danish workshop labels and compounds such as FLANGEPLADE). */
 const DANISH_WORDS = `
   af alle allerede altid andet andre antal arbejde ark bag bagside bemærk bemærkning beskrivelse bestykning blad bolt bolte boring
   boringer brug bruges bund bøjning dato del dele denne der det detalje detaljer dimension dimensioner disse dybde efter eller emne en end er et
-  fase fasen faset fra fri flange flanger forside fra før færdig gevind godkendt grat afgrat afgrates afgratet gælder hjørne hjørner
+  fase fasen faset fra fri flange flanger forside før færdig gevind godkendt grat afgrat afgrates afgratet gælder hjørne hjørner
   hul huller højde i ikke ind inden indvendig kant kanter kontrol kontrolleret kontrolmål konstruktør kunde længde maks mat materiale
   med mellem min mod montage montering møtrik møtrikker navn note noter nr og om omkring op over overflade overflader pakning
   plade plader position positioner pos projekt pumpe radius rev revision rustfri set side sider sidst skal skala skive skiver skrue
@@ -464,50 +485,58 @@ export function removeCustomSpellWord(word: string, storage: SpellStorageLike | 
   return saveCustomSpellDictionary(current.filter((w) => w !== target), storage);
 }
 
-const DICTIONARY = new Set(`${ENGLISH_WORDS} ${CAD_WORDS} ${DANISH_WORDS}`.trim().split(/\s+/));
-/** Suggestion candidates include common plurals and -ing/-ed inflections so typos like "EGDES", "DIMENSONS", or "MOUNTNG" resolve cleanly. */
-const SUGGESTION_POOL: readonly string[] = (() => {
-  const pool = new Set<string>(DICTIONARY);
-  for (const w of DICTIONARY) {
-    if (w.length < 3 || w.includes("'")) continue;
-    pool.add(/(s|x|z|ch|sh)$/.test(w) ? `${w}es` : `${w}s`);
-    if (w.length >= 4 && !/(ing|ed|s)$/.test(w)) {
-      if (w.endsWith('e') && !w.endsWith('ee')) {
-        pool.add(`${w.slice(0, -1)}ing`);
-        pool.add(`${w}d`);
-      } else {
-        pool.add(`${w}ing`);
-        pool.add(`${w}ed`);
-      }
-    }
-  }
-  return [...pool];
-})();
+const ENGLISH_CORE_SET = new Set(ENGLISH_CORE_WORDS.trim().split(/\s+/));
+const CONTRACTION_SET = new Set(ENGLISH_CONTRACTIONS.trim().split(/\s+/));
+const CAD_WORD_SET = new Set(CAD_WORDS.trim().split(/\s+/));
+const DANISH_WORD_SET = new Set(DANISH_WORDS.trim().split(/\s+/));
+
+/** Built-in English + CAD words (used when the lazy 60k dictionary is unavailable, and for ranking priority). */
+const BUILTIN_ENGLISH_AND_CAD = new Set<string>([...ENGLISH_CORE_SET, ...CONTRACTION_SET, ...CAD_WORD_SET]);
+const CAD_AND_CORE_INDEX: ReadonlyArray<{ word: string; mask: number }> = [...BUILTIN_ENGLISH_AND_CAD].map((word) => ({
+  word,
+  mask: wordLetterMask(word),
+}));
 
 function normalizeWord(word: string): string {
   return word.toLowerCase().replace(/’/g, "'");
 }
 
-function isKnownWord(word: string, dictionary: ReadonlySet<string>): boolean {
-  if (dictionary.has(word)) return true;
-  // Danish (and German-style) compounds: FLANGEPLADE = FLANGE + PLADE, optionally joined by -s- or -e-.
-  // The tail must be 4+ letters so a missing space ("WITHTHE") is not accepted as a compound.
-  if (word.length >= 7) {
-    for (let i = 3; i <= word.length - 4; i++) {
-      const head = word.slice(0, i);
-      const tail = word.slice(i);
-      if (dictionary.has(tail) && (dictionary.has(head) || (/[se]$/.test(head) && dictionary.has(head.slice(0, -1))))) return true;
+function isDanishOrCadCompound(word: string): boolean {
+  // Danish (and German-style) workshop compounds: FLANGEPLADE = FLANGE + PLADE, optionally joined by -s- or -e-.
+  // Only Danish + CAD stems participate so missing English spaces ("WITHTHE") are never accepted.
+  if (word.length < 7) return false;
+  for (let i = 3; i <= word.length - 4; i++) {
+    const head = word.slice(0, i);
+    const tail = word.slice(i);
+    const tailKnown = DANISH_WORD_SET.has(tail) || CAD_WORD_SET.has(tail);
+    if (!tailKnown) continue;
+    const headDirect = DANISH_WORD_SET.has(head) || CAD_WORD_SET.has(head);
+    const headJoined =
+      /[se]$/.test(head) &&
+      (DANISH_WORD_SET.has(head.slice(0, -1)) || CAD_WORD_SET.has(head.slice(0, -1)));
+    if (headDirect || headJoined) return true;
+  }
+  return false;
+}
+
+function isKnownWord(
+  word: string,
+  englishDict: EnglishSpellDictionary | null,
+  customSet: ReadonlySet<string>,
+): boolean {
+  if (englishDict?.words.has(word)) return true;
+  if (BUILTIN_ENGLISH_AND_CAD.has(word)) return true;
+  if (customSet.has(word)) return true;
+  if (DANISH_WORD_SET.has(word)) return true;
+  // Possessive 's (e.g. "manufacturer's", "owner's")
+  if (word.length > 3 && word.endsWith("'s")) {
+    const stem = word.slice(0, -2);
+    if (englishDict?.words.has(stem) || BUILTIN_ENGLISH_AND_CAD.has(stem) || customSet.has(stem)) {
+      return true;
     }
   }
-  const stemCandidates = [
-    [/'s$/, ''], [/ies$/, 'y'], [/(s|x|z|ch|sh)es$/, '$1'], [/s$/, ''],
-    [/ied$/, 'y'], [/ed$/, ''], [/ed$/, 'e'], [/ing$/, ''], [/ing$/, 'e'],
-    [/([b-df-hj-np-tv-z])\1(?:ed|ing)$/, '$1'],
-  ] as const;
-  return word.length > 3 && stemCandidates.some(([suffix, replacement]) => {
-    if (!suffix.test(word)) return false;
-    return dictionary.has(word.replace(suffix, replacement));
-  });
+  if (isDanishOrCadCompound(word)) return true;
+  return false;
 }
 
 function editDistance(a: string, b: string): number {
@@ -530,6 +559,125 @@ function editDistance(a: string, b: string): number {
     previous = current;
   }
   return previous[b.length];
+}
+
+const ASCII_ALPHABET = 'abcdefghijklmnopqrstuvwxyz';
+
+/** Fast O(L * 26) Damerau-Levenshtein distance-1 candidate lookup against loaded English + CAD + custom sets. */
+function findEdit1Candidates(
+  word: string,
+  englishDict: EnglishSpellDictionary | null,
+  customSet: ReadonlySet<string>,
+): Set<string> {
+  const hits = new Set<string>();
+  const hasWord = (c: string) =>
+    Boolean(englishDict?.words.has(c)) || BUILTIN_ENGLISH_AND_CAD.has(c) || customSet.has(c);
+
+  const len = word.length;
+  // Deletes
+  for (let i = 0; i < len; i++) {
+    const c = word.slice(0, i) + word.slice(i + 1);
+    if (c.length >= 2 && hasWord(c)) hits.add(c);
+  }
+  // Adjacent transpositions
+  for (let i = 0; i < len - 1; i++) {
+    if (word[i] === word[i + 1]) continue;
+    const c = word.slice(0, i) + word[i + 1] + word[i] + word.slice(i + 2);
+    if (hasWord(c)) hits.add(c);
+  }
+  // Single-character replacements
+  for (let i = 0; i < len; i++) {
+    const pre = word.slice(0, i);
+    const suf = word.slice(i + 1);
+    for (let k = 0; k < 26; k++) {
+      const ch = ASCII_ALPHABET[k];
+      if (ch === word[i]) continue;
+      const c = pre + ch + suf;
+      if (hasWord(c)) hits.add(c);
+    }
+  }
+  // Single-character insertions
+  for (let i = 0; i <= len; i++) {
+    const pre = word.slice(0, i);
+    const suf = word.slice(i);
+    for (let k = 0; k < 26; k++) {
+      const c = pre + ASCII_ALPHABET[k] + suf;
+      if (hasWord(c)) hits.add(c);
+    }
+  }
+  return hits;
+}
+
+function findSuggestions(
+  normalized: string,
+  englishDict: EnglishSpellDictionary | null,
+  customSet: ReadonlySet<string>,
+): string[] {
+  const scored: Array<{ candidate: string; distance: number }> = [];
+  const seen = new Set<string>();
+
+  // 1. Exact Damerau distance-1 candidates (blazing fast)
+  const d1 = findEdit1Candidates(normalized, englishDict, customSet);
+  for (const candidate of d1) {
+    seen.add(candidate);
+    scored.push({ candidate, distance: 1 });
+  }
+
+  // 2. Distance-2 candidates when word length > 3 (via length-bucketed 26-bit mask prefilter)
+  if (normalized.length > 3 && scored.length < 6) {
+    const mask = wordLetterMask(normalized);
+    const minLen = Math.max(2, normalized.length - 2);
+    const maxLen = normalized.length + 2;
+
+    if (englishDict) {
+      for (let len = minLen; len <= maxLen; len++) {
+        const bucket = englishDict.byLength.get(len);
+        if (!bucket) continue;
+        const { words, masks } = bucket;
+        for (let i = 0; i < words.length; i++) {
+          if (popcount32(mask ^ masks[i]) > 4) continue;
+          const candidate = words[i];
+          if (seen.has(candidate)) continue;
+          const distance = editDistance(normalized, candidate);
+          if (distance <= 2) {
+            seen.add(candidate);
+            scored.push({ candidate, distance });
+          }
+        }
+      }
+    }
+
+    for (let i = 0; i < CAD_AND_CORE_INDEX.length; i++) {
+      const item = CAD_AND_CORE_INDEX[i];
+      if (item.word.length < minLen || item.word.length > maxLen) continue;
+      if (popcount32(mask ^ item.mask) > 4) continue;
+      if (seen.has(item.word)) continue;
+      const distance = editDistance(normalized, item.word);
+      if (distance <= 2) {
+        seen.add(item.word);
+        scored.push({ candidate: item.word, distance });
+      }
+    }
+
+    for (const candidate of customSet) {
+      if (candidate.length < minLen || candidate.length > maxLen || seen.has(candidate)) continue;
+      const distance = editDistance(normalized, candidate);
+      if (distance <= 2) {
+        seen.add(candidate);
+        scored.push({ candidate, distance });
+      }
+    }
+  }
+
+  return scored
+    .sort((a, b) =>
+      a.distance - b.distance ||
+      Number(b.candidate[0] === normalized[0]) - Number(a.candidate[0] === normalized[0]) ||
+      Number(!BUILTIN_ENGLISH_AND_CAD.has(a.candidate)) - Number(!BUILTIN_ENGLISH_AND_CAD.has(b.candidate)) ||
+      a.candidate.localeCompare(b.candidate),
+    )
+    .slice(0, 6)
+    .map(({ candidate }) => candidate);
 }
 
 function applyWordCase(suggestion: string, original: string): string {
@@ -556,11 +704,15 @@ function textForSpelling(entity: CadEntity): string[] {
   }
 }
 
-export function spellCheckDocument(doc: CadDocument, customWords: readonly string[] = []): SpellIssue[] {
-  const dictionary = new Set(DICTIONARY);
+export function spellCheckDocument(
+  doc: CadDocument,
+  customWords: readonly string[] = [],
+  englishDict: EnglishSpellDictionary | null = getLoadedEnglishSpellDictionary(),
+): SpellIssue[] {
+  const customSet = new Set<string>();
   for (const input of customWords) {
     const word = normalizeWord(input.trim());
-    if (word) dictionary.add(word);
+    if (word) customSet.add(word);
   }
   const issues: SpellIssue[] = [];
   const suggestions = new Map<string, string[]>();
@@ -575,19 +727,10 @@ export function spellCheckDocument(doc: CadDocument, customWords: readonly strin
           const normalized = normalizeWord(word);
           // Single letters (P in "P-1", A/B datums) and position marks are labels, not words.
           if (normalized.length < 2) continue;
-          if (isKnownWord(normalized, dictionary)) continue;
+          if (isKnownWord(normalized, englishDict, customSet)) continue;
           let matches = suggestions.get(normalized);
           if (!matches) {
-            const pool = customWords.length ? [...new Set([...SUGGESTION_POOL, ...dictionary])] : SUGGESTION_POOL;
-            const maxDistance = normalized.length <= 3 ? 1 : 2;
-            matches = pool.map((candidate) => ({ candidate, distance: editDistance(normalized, candidate) }))
-              .filter(({ distance }) => distance <= maxDistance)
-              .sort((a, b) =>
-                a.distance - b.distance ||
-                Number(!dictionary.has(a.candidate)) - Number(!dictionary.has(b.candidate)) ||
-                a.candidate.localeCompare(b.candidate))
-              .slice(0, 6)
-              .map(({ candidate }) => candidate);
+            matches = findSuggestions(normalized, englishDict, customSet);
             suggestions.set(normalized, matches);
           }
           issues.push({ entityId: entity.id, word, context, suggestions: matches.map((candidate) => applyWordCase(candidate, word)) });

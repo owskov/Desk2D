@@ -30,7 +30,10 @@ import {
   PlotStyleEntry,
   restoreLayerState,
   saveLayerState,
+  getLoadedEnglishSpellDictionary,
+  loadEnglishSpellDictionary,
   spellCheckDocument,
+  type EnglishSpellDictionary,
   TableEntity,
   TextStyle,
   upsertDimStyle,
@@ -857,16 +860,38 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
 const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog }) => {
   const { tr } = useUiI18n();
   const [ignored, setIgnored] = useState<string[]>([]);
+  const [englishDict, setEnglishDict] = useState<EnglishSpellDictionary | null>(() => getLoadedEnglishSpellDictionary());
+  const [loadingDict, setLoadingDict] = useState<boolean>(() => !getLoadedEnglishSpellDictionary());
+
+  useEffect(() => {
+    const existing = getLoadedEnglishSpellDictionary();
+    if (existing) {
+      setEnglishDict(existing);
+      setLoadingDict(false);
+      return;
+    }
+    let cancelled = false;
+    void loadEnglishSpellDictionary().then((dict) => {
+      if (cancelled) return;
+      if (dict) setEnglishDict(dict);
+      setLoadingDict(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const issues = useMemo(() => {
+    if (loadingDict) return [];
     const groups = new Map<string, ReturnType<typeof spellCheckDocument>>();
-    for (const issue of spellCheckDocument(doc, ignored)) {
+    for (const issue of spellCheckDocument(doc, ignored, englishDict)) {
       const key = issue.word.toLowerCase().replace(/’/g, "'");
       const group = groups.get(key);
       if (group) group.push(issue);
       else groups.set(key, [issue]);
     }
     return [...groups.values()];
-  }, [doc, ignored]);
+  }, [doc, ignored, englishDict, loadingDict]);
   const replaceWord = (group: ReturnType<typeof spellCheckDocument>, fixed: string) => {
     const ids = new Set(group.map((issue) => issue.entityId));
     const keys = new Set(group.map((issue) => issue.word.toLowerCase()));

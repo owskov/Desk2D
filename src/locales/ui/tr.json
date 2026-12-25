@@ -10065,5 +10065,8 @@
   "LENGTHEN ({mode}={value}): Updated polyline.": "LENGTHEN ({mode}={value}): Çoklu çizgi güncellendi.",
   "LENGTHEN ({mode}={value}): Updated spline.": "LENGTHEN ({mode}={value}): Spline eğrisi güncellendi.",
   "LENGTHEN ({mode}={value}): Updated polyline ({removed}).": "LENGTHEN ({mode}={value}): Çoklu çizgi güncellendi ({removed}).",
-  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): Spline eğrisi güncellendi ({removed})."
+  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): Spline eğrisi güncellendi ({removed}).",
+  "Loading spell-check dictionary…": "Yazım denetimi sözlüğü yükleniyor…",
+  "Could not load the English dictionary. Only built-in CAD terms and your custom dictionary are active.": "İngilizce sözlük yüklenemedi. Yalnızca yerleşik CAD terimleri ve özel sözlüğünüz etkin.",
+  "Retry": "Yeniden dene"
 }

@@ -10066,5 +10066,8 @@
   "LENGTHEN ({mode}={value}): Updated polyline.": "LENGTHEN ({mode}={value})：已更新多段线。",
   "LENGTHEN ({mode}={value}): Updated spline.": "LENGTHEN ({mode}={value})：已更新样条曲线。",
   "LENGTHEN ({mode}={value}): Updated polyline ({removed}).": "LENGTHEN ({mode}={value})：已更新多段线（{removed}）。",
-  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value})：已更新样条曲线（{removed}）。"
+  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value})：已更新样条曲线（{removed}）。",
+  "Loading spell-check dictionary…": "正在加载拼写检查词典…",
+  "Could not load the English dictionary. Only built-in CAD terms and your custom dictionary are active.": "无法加载英语词典。目前仅内置 CAD 术语和您的自定义词典处于启用状态。",
+  "Retry": "重试"
 }

@@ -10017,5 +10017,8 @@
   "LENGTHEN ({mode}={value}): Updated polyline.": "LENGTHEN ({mode}={value}): Zaktualizowano polilinię.",
   "LENGTHEN ({mode}={value}): Updated spline.": "LENGTHEN ({mode}={value}): Zaktualizowano splajn.",
   "LENGTHEN ({mode}={value}): Updated polyline ({removed}).": "LENGTHEN ({mode}={value}): Zaktualizowano polilinię ({removed}).",
-  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): Zaktualizowano splajn ({removed})."
+  "LENGTHEN ({mode}={value}): Updated spline ({removed}).": "LENGTHEN ({mode}={value}): Zaktualizowano splajn ({removed}).",
+  "Loading spell-check dictionary…": "Wczytywanie słownika sprawdzania pisowni…",
+  "Could not load the English dictionary. Only built-in CAD terms and your custom dictionary are active.": "Nie udało się wczytać słownika angielskiego. Aktywne są tylko wbudowane terminy CAD i słownik użytkownika.",
+  "Retry": "Spróbuj ponownie"
 }

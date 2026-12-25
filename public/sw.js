@@ -464,18 +464,18 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // The CJK PDF font (~3 MB) is NOT precached: it is fetched from this origin the first time a drawing with
-  // Chinese/Japanese/Korean text is exported, then kept in THIS build's cache. A new worker version uses a new
-  // cache, and `activate` deletes the old one, so no stale font file is left behind.
-  if (url.pathname.startsWith(`${scopePath}fonts/`)) {
-    const fontKey = `${url.origin}${url.pathname}${url.search}`;
+  // The CJK PDF font (~3 MB) and the SPELL English dictionary (~253 KB) are NOT precached: they are fetched
+  // from this origin the first time PDF CJK export or SPELL is opened, then kept in THIS build's cache. A new
+  // worker version uses a new cache, and `activate` deletes the old one, so no stale asset is left behind.
+  if (url.pathname.startsWith(`${scopePath}fonts/`) || url.pathname.startsWith(`${scopePath}dictionaries/`)) {
+    const assetKey = `${url.origin}${url.pathname}${url.search}`;
     event.respondWith(
       caches.open(cacheName).then(async (cache) => {
-        const cached = await cache.match(fontKey);
+        const cached = await cache.match(assetKey);
         if (cached && req.cache !== 'reload') return cached;
         try {
           const res = await fetch(req);
-          if (res && res.ok && res.type === 'basic') await cache.put(fontKey, res.clone());
+          if (res && res.ok && res.type === 'basic') await cache.put(assetKey, res.clone());
           return res;
         } catch {
           return cached || Response.error();
