@@ -6030,12 +6030,37 @@ function runSingleOrderingStrategy(
 }
 
 function isBetterStrategy(cand: StrategyResult, best: StrategyResult): boolean {
+  const candOver100 = !Number.isFinite(cand.utilizationPct) || cand.utilizationPct > 100;
+  const bestOver100 = !Number.isFinite(best.utilizationPct) || best.utilizationPct > 100;
+  if (candOver100 !== bestOver100) return !candOver100;
   if (cand.unplaced.length !== best.unplaced.length) return cand.unplaced.length < best.unplaced.length;
   if (cand.sheets.length !== best.sheets.length) return cand.sheets.length < best.sheets.length;
   if (Math.abs(cand.lastSheetBoundArea - best.lastSheetBoundArea) > 1e-4) {
     return cand.lastSheetBoundArea < best.lastSheetBoundArea;
   }
   return cand.utilizationPct > best.utilizationPct;
+}
+
+/**
+ * Guard against impossible >100% utilization (e.g., overlapping placements or double-counted area).
+ * Exact 100.00% is valid (e.g., exact grid fill with zero gap/margin); anything above 100% throws.
+ */
+export function assertValidNestUtilization(
+  sheets: ReadonlyArray<{ sheetIndex: number; utilizationPct: number }>,
+  utilizationPct: number,
+): void {
+  for (const s of sheets) {
+    if (!Number.isFinite(s.utilizationPct) || s.utilizationPct > 100) {
+      throw new Error(
+        `Nesting stopped: sheet ${s.sheetIndex + 1} utilization is ${Number.isFinite(s.utilizationPct) ? `${s.utilizationPct.toFixed(2)}%` : String(s.utilizationPct)} (exceeds 100%).`,
+      );
+    }
+  }
+  if (!Number.isFinite(utilizationPct) || utilizationPct > 100) {
+    throw new Error(
+      `Nesting stopped: utilization is ${Number.isFinite(utilizationPct) ? `${utilizationPct.toFixed(2)}%` : String(utilizationPct)} (exceeds 100%).`,
+    );
+  }
 }
 
 /**
@@ -6693,6 +6718,7 @@ function nestParts2DOnClock(
   const sheetsUsed = finalPlan.sheets.length;
   const totalSheetArea = Math.max(1e-12, sheetsUsed * sheetArea);
   const utilizationPct = sheetsUsed === 0 ? 0 : Number(((finalPlan.totalUsedArea / totalSheetArea) * 100).toFixed(2));
+  assertValidNestUtilization(sheetSummaries, utilizationPct);
   const wastePct = sheetsUsed === 0 ? 0 : Number(Math.max(0, 100 - utilizationPct).toFixed(2));
   const addedEntities = [...frames, ...labels, ...placedEntities];
 

@@ -9966,5 +9966,6 @@
   "Keep holes with part is off: {count} holes are nested as separate parts, so the plates are cut without their holes.": "“Manter furos com a peça” está desativado: {count} furos são distribuídos como peças separadas, então as chapas são cortadas sem seus furos.",
   "1 hole cut separately (plates without holes)": "1 furo cortado separado (chapas sem furos)",
   "{count} holes cut separately (plates without holes)": "{count} furos cortados separados (chapas sem furos)",
-  "Holes off: plates cut without holes": "Furos desativados: chapas sem furos"
+  "Holes off: plates cut without holes": "Furos desativados: chapas sem furos",
+  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Nesting interrompido: o aproveitamento calculado ultrapassou 100% (sobreposição inválida)."
 }

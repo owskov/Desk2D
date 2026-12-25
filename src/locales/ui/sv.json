@@ -9966,5 +9966,6 @@
   "Keep holes with part is off: {count} holes are nested as separate parts, so the plates are cut without their holes.": "”Behåll hål med detaljen” är avstängt: {count} hål placeras som egna detaljer, så plåtarna skärs utan sina hål.",
   "1 hole cut separately (plates without holes)": "1 hål skärs separat (plåtar utan hål)",
   "{count} holes cut separately (plates without holes)": "{count} hål skärs separat (plåtar utan hål)",
-  "Holes off: plates cut without holes": "Hål av: plåtar skärs utan hål"
+  "Holes off: plates cut without holes": "Hål av: plåtar skärs utan hål",
+  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Nestning stoppad: det beräknade utnyttjandet översteg 100 % (ogiltigt överlapp)."
 }

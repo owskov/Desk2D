@@ -1424,6 +1424,17 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     )
       .then(({ result: res, usedWorker }) => {
         if (!mountedRef.current || jobIdRef.current !== jobId) return;
+        const over100 =
+          !Number.isFinite(res.utilizationPct) ||
+          res.utilizationPct > 100 ||
+          res.sheets.some((s) => !Number.isFinite(s.utilizationPct) || s.utilizationPct > 100);
+        if (over100) {
+          setHoveredPlacement(null);
+          setPreviewSnapshot(null);
+          setPreviewInvalidReason('error');
+          setStatusMsg(__tr('Nesting stopped: calculated utilization exceeded 100% (invalid overlap).'));
+          return;
+        }
         const labelByPartId = new Map<string, string>();
         for (const p of snapParts) labelByPartId.set(p.id, p.label);
         const relabeledPlacements = res.placements.map((pl) => ({
@@ -1499,8 +1510,16 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
           setStatusMsg(__tr('Nesting preview cancelled — click Re-Nest to refresh.'));
           return;
         }
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes('100%')) {
+          setHoveredPlacement(null);
+          setPreviewSnapshot(null);
+          setPreviewInvalidReason('error');
+          setStatusMsg(__tr('Nesting stopped: calculated utilization exceeded 100% (invalid overlap).'));
+          return;
+        }
         setPreviewInvalidReason('error');
-        setStatusMsg(__trFmt('Nesting error: {message}', { message: err instanceof Error ? err.message : String(err) }));
+        setStatusMsg(__trFmt('Nesting error: {message}', { message: msg }));
       })
       .finally(() => {
         if (mountedRef.current && jobIdRef.current === jobId) setBusy(false);

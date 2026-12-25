@@ -10014,5 +10014,6 @@
   "Keep holes with part is off: {count} holes are nested as separate parts, so the plates are cut without their holes.": "“Delikleri parçayla birlikte tut” kapalı: {count} delik ayrı parça olarak yerleştirilir, bu nedenle plakalar deliksiz kesilir.",
   "1 hole cut separately (plates without holes)": "1 delik ayrı kesiliyor (plakalar deliksiz)",
   "{count} holes cut separately (plates without holes)": "{count} delik ayrı kesiliyor (plakalar deliksiz)",
-  "Holes off: plates cut without holes": "Delikler kapalı: plakalar deliksiz kesilir"
+  "Holes off: plates cut without holes": "Delikler kapalı: plakalar deliksiz kesilir",
+  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Yerleşim durduruldu: hesaplanan kullanım oranı %100’ü aştı (geçersiz çakışma)."
 }

@@ -10015,5 +10015,6 @@
   "Keep holes with part is off: {count} holes are nested as separate parts, so the plates are cut without their holes.": "“保留零件内孔”已关闭：有 {count} 个孔被当作独立零件排料，板件将不含内孔被切割。",
   "1 hole cut separately (plates without holes)": "1 个孔单独切割（板件无孔）",
   "{count} holes cut separately (plates without holes)": "{count} 个孔单独切割（板件无孔）",
-  "Holes off: plates cut without holes": "内孔已关：板件不含孔切割"
+  "Holes off: plates cut without holes": "内孔已关：板件不含孔切割",
+  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "排料已停止：计算出的利用率超过 100%（存在无效重叠）。"
 }

@@ -9966,5 +9966,6 @@
   "Keep holes with part is off: {count} holes are nested as separate parts, so the plates are cut without their holes.": "« Garder les trous avec la pièce » est désactivé : {count} trous sont imbriqués comme des pièces séparées, les tôles sont donc découpées sans leurs trous.",
   "1 hole cut separately (plates without holes)": "1 trou découpé à part (tôles sans trous)",
   "{count} holes cut separately (plates without holes)": "{count} trous découpés à part (tôles sans trous)",
-  "Holes off: plates cut without holes": "Trous désactivés : tôles sans trous"
+  "Holes off: plates cut without holes": "Trous désactivés : tôles sans trous",
+  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Imbrication arrêtée : le taux d’utilisation calculé a dépassé 100 % (chevauchement non valide)."
 }

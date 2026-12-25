@@ -10006,5 +10006,6 @@
   "Keep holes with part is off: {count} holes are nested as separate parts, so the plates are cut without their holes.": "»Behold huller med emnet« er slået fra: {count} huller placeres som egne emner, så pladerne skæres uden deres huller.",
   "1 hole cut separately (plates without holes)": "1 hul skæres separat (plader uden huller)",
   "{count} holes cut separately (plates without holes)": "{count} huller skæres separat (plader uden huller)",
-  "Holes off: plates cut without holes": "Huller fra: plader skæres uden huller"
+  "Holes off: plates cut without holes": "Huller fra: plader skæres uden huller",
+  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Nesting stoppet: den beregnede udnyttelse oversteg 100 % (ugyldigt overlap)."
 }

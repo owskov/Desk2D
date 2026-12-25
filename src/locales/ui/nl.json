@@ -9966,5 +9966,6 @@
   "Keep holes with part is off: {count} holes are nested as separate parts, so the plates are cut without their holes.": "‘Gaten bij onderdeel houden’ staat uit: {count} gaten worden als losse onderdelen geplaatst, dus de platen worden zonder hun gaten gesneden.",
   "1 hole cut separately (plates without holes)": "1 gat los gesneden (platen zonder gaten)",
   "{count} holes cut separately (plates without holes)": "{count} gaten los gesneden (platen zonder gaten)",
-  "Holes off: plates cut without holes": "Gaten uit: platen zonder gaten"
+  "Holes off: plates cut without holes": "Gaten uit: platen zonder gaten",
+  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Nesting gestopt: de berekende benutting kwam boven 100% uit (ongeldige overlap)."
 }

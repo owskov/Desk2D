@@ -9966,5 +9966,6 @@
   "Keep holes with part is off: {count} holes are nested as separate parts, so the plates are cut without their holes.": "Keep holes with part is off: {count} holes are nested as separate parts, so the plates are cut without their holes.",
   "1 hole cut separately (plates without holes)": "1 hole cut separately (plates without holes)",
   "{count} holes cut separately (plates without holes)": "{count} holes cut separately (plates without holes)",
-  "Holes off: plates cut without holes": "Holes off: plates cut without holes"
+  "Holes off: plates cut without holes": "Holes off: plates cut without holes",
+  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Nesting stopped: calculated utilization exceeded 100% (invalid overlap)."
 }

@@ -9966,5 +9966,6 @@
   "Keep holes with part is off: {count} holes are nested as separate parts, so the plates are cut without their holes.": "Opcja „Zachowaj otwory z elementem” jest wyłączona: {count} otworów jest rozmieszczanych jako osobne elementy, więc płyty zostaną wycięte bez otworów.",
   "1 hole cut separately (plates without holes)": "1 otwór cięty osobno (płyty bez otworów)",
   "{count} holes cut separately (plates without holes)": "{count} otworów ciętych osobno (płyty bez otworów)",
-  "Holes off: plates cut without holes": "Otwory wył.: płyty cięte bez otworów"
+  "Holes off: plates cut without holes": "Otwory wył.: płyty cięte bez otworów",
+  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Rozmieszczanie zatrzymane: obliczone wykorzystanie przekroczyło 100% (nieprawidłowe nakładanie)."
 }

@@ -9966,5 +9966,6 @@
   "Keep holes with part is off: {count} holes are nested as separate parts, so the plates are cut without their holes.": "»Löcher am Teil behalten« ist ausgeschaltet: {count} Löcher werden als eigene Teile geschachtelt, sodass die Platten ohne ihre Löcher geschnitten werden.",
   "1 hole cut separately (plates without holes)": "1 Loch separat geschnitten (Platten ohne Löcher)",
   "{count} holes cut separately (plates without holes)": "{count} Löcher separat geschnitten (Platten ohne Löcher)",
-  "Holes off: plates cut without holes": "Löcher aus: Platten ohne Löcher"
+  "Holes off: plates cut without holes": "Löcher aus: Platten ohne Löcher",
+  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Schachtelung gestoppt: Die berechnete Ausnutzung überschritt 100 % (ungültige Überlappung)."
 }

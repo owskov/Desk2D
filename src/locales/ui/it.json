@@ -9966,5 +9966,6 @@
   "Keep holes with part is off: {count} holes are nested as separate parts, so the plates are cut without their holes.": "«Mantieni i fori con il pezzo» è disattivato: {count} fori sono disposti come pezzi separati, quindi le piastre vengono tagliate senza i propri fori.",
   "1 hole cut separately (plates without holes)": "1 foro tagliato a parte (piastre senza fori)",
   "{count} holes cut separately (plates without holes)": "{count} fori tagliati a parte (piastre senza fori)",
-  "Holes off: plates cut without holes": "Fori disattivati: piastre senza fori"
+  "Holes off: plates cut without holes": "Fori disattivati: piastre senza fori",
+  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Disposizione interrotta: l’utilizzo calcolato ha superato il 100% (sovrapposizione non valida)."
 }

@@ -9966,5 +9966,6 @@
   "Keep holes with part is off: {count} holes are nested as separate parts, so the plates are cut without their holes.": "«Mantener agujeros con la pieza» está desactivado: {count} agujeros se anidan como piezas aparte, por lo que las chapas se cortan sin sus agujeros.",
   "1 hole cut separately (plates without holes)": "1 agujero cortado aparte (chapas sin agujeros)",
   "{count} holes cut separately (plates without holes)": "{count} agujeros cortados aparte (chapas sin agujeros)",
-  "Holes off: plates cut without holes": "Agujeros desactivados: chapas sin agujeros"
+  "Holes off: plates cut without holes": "Agujeros desactivados: chapas sin agujeros",
+  "Nesting stopped: calculated utilization exceeded 100% (invalid overlap).": "Anidado detenido: el aprovechamiento calculado superó el 100 % (solapamiento no válido)."
 }
