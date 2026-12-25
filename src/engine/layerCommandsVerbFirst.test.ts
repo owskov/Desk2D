@@ -16,7 +16,8 @@ import {
   startCommand,
 } from './commandRunner';
 import { commandHistoryLine, commandPrompt } from '@core/commandDisplay';
-import { SUPPORTED_APP_LANGUAGES, loadAppLanguage } from '@core/i18n';
+import { COMMAND_CATALOG } from '@core/commands';
+import { SUPPORTED_APP_LANGUAGES, loadAppLanguage, trUi } from '@core/i18n';
 
 function mkLine(id: string, x1: number, y1: number, x2: number, y2: number, layer: string): LineEntity {
   return {
@@ -453,7 +454,26 @@ describe('K5 · Blocks, Xrefs, and .f2d / DXF / DWG persistence', () => {
       expect(pAsk, `${lang} confirm prompt`).not.toBe(ask.prompt);
       const shownOn = commandHistoryLine(onLine, lang);
       expect(shownOn, `${lang} LAYON result`).not.toBe(onLine);
-      expect(shownOn).not.toMatch(/\{(count|frozen|off|layer)\}/);
+      expect(shownOn).not.toMatch(/\{(count|frozen|off|remaining|layer)\}/);
     }
+    // Regression checks for User Test R1 findings:
+    // 1. Danish Ribbon Current Layer dropdown "(Off)" suffix translates cleanly
+    expect(trUi('(Off)', 'da')).toBe('(Slukket)');
+    // 2. Danish singular vs plural remaining counts in LAYON and LAYTHW
+    expect(commandHistoryLine(onLine, 'da')).toContain('1 frosset tilbage');
+    const thwOneOff = startCommand('LAYTHW', {
+      ...doc,
+      layers: doc.layers.map((l) => (l.name === 'VAEG' ? { ...l, visible: false } : l.name === 'EL' || l.name === 'VVS' ? { ...l, frozen: true } : l)),
+    }, new Set()).logs![0];
+    expect(commandHistoryLine(thwOneOff, 'da')).toContain('1 slukket tilbage');
+    const thwTwoOff = startCommand('LAYTHW', {
+      ...doc,
+      layers: doc.layers.map((l) => (l.name === 'VAEG' || l.name === 'EL' ? { ...l, visible: false } : l.name === 'VVS' ? { ...l, frozen: true } : l)),
+    }, new Set()).logs![0];
+    expect(commandHistoryLine(thwTwoOff, 'da')).toContain('2 slukkede tilbage');
+    // 3. BREAKATPOINT description no longer claims to split closed circles
+    const brp = COMMAND_CATALOG.find((c) => c.name === 'BREAKATPOINT')!;
+    expect(brp.description.toLowerCase()).not.toContain('circle');
+    expect(trUi(brp.description, 'da', 'cmdDesc').toLowerCase()).not.toContain('cirkel');
   });
 });

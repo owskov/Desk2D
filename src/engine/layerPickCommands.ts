@@ -44,7 +44,7 @@ import {
   type Layer,
   type XrefEntity,
 } from '@core/index';
-import { historyLine, historyLineCount } from '@core/historyMessage';
+import { historyCount, historyLine, historyLineCount } from '@core/historyMessage';
 import type { ActiveCommandState, CommandActionResult } from './commandRunner';
 
 export const LAYER_PICK_COMMANDS: ReadonlySet<string> = new Set([
@@ -406,22 +406,24 @@ function runLayOn(doc: CadDocument): CommandActionResult {
     }
   }
 
+  const remaining = historyCount(remainingFrozen, '1 frozen remaining', '{count} frozen remaining');
   const log = turnedOn > 0
     ? (remainingFrozen > 0
         ? historyLineCount(
             turnedOn,
-            'LAYON: Turned on 1 layer ({frozen} frozen remaining — use LAYTHW to thaw).',
-            'LAYON: Turned on {count} layers ({frozen} frozen remaining — use LAYTHW to thaw).',
-            { frozen: remainingFrozen },
+            'LAYON: Turned on 1 layer ({remaining} — use LAYTHW to thaw).',
+            'LAYON: Turned on {count} layers ({remaining} — use LAYTHW to thaw).',
+            { remaining },
           )
         : historyLineCount(
             turnedOn,
-            'LAYON: Turned on 1 layer (0 frozen remaining).',
-            'LAYON: Turned on {count} layers (0 frozen remaining).',
+            'LAYON: Turned on 1 layer ({remaining}).',
+            'LAYON: Turned on {count} layers ({remaining}).',
+            { remaining },
           ))
     : (remainingFrozen > 0
-        ? historyLine('LAYON: All layers are already on ({frozen} frozen remaining — use LAYTHW to thaw).', { frozen: remainingFrozen })
-        : historyLine('LAYON: All layers are already on (0 frozen remaining).'));
+        ? historyLine('LAYON: All layers are already on ({remaining} — use LAYTHW to thaw).', { remaining })
+        : historyLine('LAYON: All layers are already on ({remaining}).', { remaining }));
 
   if (turnedOn === 0 && !doc.layerIsolation) {
     return { nextState: null, logs: [log] };
@@ -484,22 +486,24 @@ function runLayThw(doc: CadDocument): CommandActionResult {
     }
   }
 
+  const remaining = historyCount(remainingOff, '1 off remaining', '{count} off remaining');
   const log = thawed > 0
     ? (remainingOff > 0
         ? historyLineCount(
             thawed,
-            'LAYTHW: Thawed 1 layer ({off} off remaining — use LAYON to turn on).',
-            'LAYTHW: Thawed {count} layers ({off} off remaining — use LAYON to turn on).',
-            { off: remainingOff },
+            'LAYTHW: Thawed 1 layer ({remaining} — use LAYON to turn on).',
+            'LAYTHW: Thawed {count} layers ({remaining} — use LAYON to turn on).',
+            { remaining },
           )
         : historyLineCount(
             thawed,
-            'LAYTHW: Thawed 1 layer (0 off remaining).',
-            'LAYTHW: Thawed {count} layers (0 off remaining).',
+            'LAYTHW: Thawed 1 layer ({remaining}).',
+            'LAYTHW: Thawed {count} layers ({remaining}).',
+            { remaining },
           ))
     : (remainingOff > 0
-        ? historyLine('LAYTHW: No frozen layers to thaw ({off} off remaining — use LAYON to turn on).', { off: remainingOff })
-        : historyLine('LAYTHW: No frozen layers to thaw (0 off remaining).'));
+        ? historyLine('LAYTHW: No frozen layers to thaw ({remaining} — use LAYON to turn on).', { remaining })
+        : historyLine('LAYTHW: No frozen layers to thaw ({remaining}).', { remaining }));
 
   if (thawed === 0) {
     return { nextState: null, logs: [log] };

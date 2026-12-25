@@ -178,7 +178,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
 
   // MODIFY v3
   { name: 'BLEND', aliases: ['BLD'], label: 'Blend Curves', category: 'modify', description: 'Create tangent-continuous blend spline between two open curves' },
-  { name: 'BREAKATPOINT', aliases: ['BRP'], label: 'Break at Point', category: 'modify', description: 'Split line, arc, or circle into two at a single point' },
+  { name: 'BREAKATPOINT', aliases: ['BRP'], label: 'Break at Point', category: 'modify', description: 'Split line, polyline, arc, ellipse arc, or spline at one point' },
   { name: 'SPLINEDIT', aliases: ['SPE'], label: 'Edit Spline', category: 'modify', description: 'Toggle spline Fit/CV mode, Close/Open, or add/reverse points' },
   { name: 'OOPS', aliases: ['OOPS'], label: 'Unerase (Oops)', category: 'modify', description: 'Restore last erased objects without undoing later edits' },
   { name: 'REVERSE', aliases: ['REV'], label: 'Reverse Direction', category: 'modify', description: 'Reverse vertex direction on selected lines, polylines & splines' },
