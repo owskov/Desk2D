@@ -5683,7 +5683,7 @@ export const App: React.FC = () => {
     if (tab.beditSession) return;
     const info = inspectNestExport(tab.doc);
     if (info.packedParts === 0) return;
-    const sheets = nestSheetsOnlyDoc(tab.doc);
+    const sheets = nestSheetsOnlyDoc(tab.doc, '_sheets', { stripLayouts: true });
     if (await handleExportDxf(sheets)) appendLogs([nestSheetsExportedLog(`${sheets.name}.dxf`, info, uiLang)]);
   }, [currentTab, handleExportDxf, appendLogs, uiLang]);
 
@@ -14354,7 +14354,7 @@ export const App: React.FC = () => {
           }}
           onDownloadText={(fileName, content, mime = 'text/plain') => {
             void downloadBlobWithUsage(new Blob([content as BlobPart], { type: mime }), fileName, fileName, 'nesting');
-            appendLogs([`Exported "${fileName}".`]);
+            appendLogs([historyLine('Exported "{file}".', { file: fileName })]);
           }}
           onRepairDoc={(updater, logMsg) => {
             commitDocChange(updater, true, { onOutcome: (applied) => { if (applied) appendLogs([logMsg]); } });
