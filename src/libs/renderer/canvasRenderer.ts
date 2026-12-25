@@ -4597,7 +4597,7 @@ export function renderPlotPreview(
         ctx.fillRect(tx, ty, tw, tileGrid.overlapMm * pxPerMm);
       }
 
-      if (layout.tileCropMarks !== false) {
+      if (layout.tileCropMarks !== false && tw >= 36 && th >= 18) {
         ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
         ctx.font = '600 10px Inter, system-ui, sans-serif';
         ctx.fillText(`R${r + 1}·C${c + 1}`, tx + 5, ty + 13);

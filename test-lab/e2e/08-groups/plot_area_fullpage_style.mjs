@@ -247,6 +247,13 @@ export default {
           await page.getByRole('textbox', { name: /Plot Scale/ }).fill('1:1');
           const fitFix = page.getByTestId('plot-fit-full-page');
           await fitFix.waitFor({ state: 'visible', timeout: 4000 });
+          // Regression guard (User Test R1 Bug 1): warning fix buttons must never clip wrapped text
+          const fixOverflow = await page.locator('.plot-sheet-fit-fixes .mini-btn').evaluateAll((btns) =>
+            btns.map((b) => ({ text: b.textContent?.trim(), overflowY: b.scrollHeight - b.clientHeight, overflowX: b.scrollWidth - b.clientWidth })),
+          );
+          for (const b of fixOverflow) {
+            assert.ok(b.overflowY <= 2 && b.overflowX <= 2, `Warning button "${b.text}" clipped: overflowY=${b.overflowY}, overflowX=${b.overflowX}`);
+          }
           await fitFix.click();
           await waitRaf(page);
           assert.equal(await page.getByTestId('plot-sheet-fit').count(), 0, 'Sheet fit warning stayed after clicking Full page');

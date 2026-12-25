@@ -10039,5 +10039,7 @@
   "Grayscale": "Graustufen",
   "CTB ({count})": "CTB ({count})",
   "STB ({count})": "STB ({count})",
-  "Pick from layer…": "Von Layer übernehmen…"
+  "Pick from layer…": "Von Layer übernehmen…",
+  "paper sheet": "Blatt",
+  "paper sheets": "Blätter"
 }

@@ -10039,5 +10039,7 @@
   "Grayscale": "Gråtoner",
   "CTB ({count})": "CTB ({count})",
   "STB ({count})": "STB ({count})",
-  "Pick from layer…": "Velg fra lag…"
+  "Pick from layer…": "Velg fra lag…",
+  "paper sheet": "ark",
+  "paper sheets": "ark"
 }

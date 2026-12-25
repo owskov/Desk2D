@@ -12087,6 +12087,20 @@ div.ribbon-smart-wide {
   background: rgba(34, 197, 94, 0.08);
 }
 
+.plot-precheck-chip .mini-btn {
+  flex: 0 0 auto;
+  height: auto;
+  min-height: 24px;
+  line-height: 1.25;
+  padding: 3px 9px;
+  white-space: normal;
+  text-align: center;
+}
+
+.plot-precheck-chip.plot-dim-legibility {
+  flex-wrap: wrap;
+}
+
 .plot-precheck-chip.plot-dim-legibility > span {
   min-width: 0;
   overflow-wrap: anywhere;

@@ -10039,5 +10039,7 @@
   "Grayscale": "Niveaux de gris",
   "CTB ({count})": "CTB ({count})",
   "STB ({count})": "STB ({count})",
-  "Pick from layer…": "Choisir depuis un calque…"
+  "Pick from layer…": "Choisir depuis un calque…",
+  "paper sheet": "feuille",
+  "paper sheets": "feuilles"
 }

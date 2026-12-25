@@ -10039,5 +10039,7 @@
   "Grayscale": "Escala de grises",
   "CTB ({count})": "CTB ({count})",
   "STB ({count})": "STB ({count})",
-  "Pick from layer…": "Tomar de una capa…"
+  "Pick from layer…": "Tomar de una capa…",
+  "paper sheet": "hoja",
+  "paper sheets": "hojas"
 }

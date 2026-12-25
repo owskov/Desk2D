@@ -10039,5 +10039,7 @@
   "Grayscale": "Grijstinten",
   "CTB ({count})": "CTB ({count})",
   "STB ({count})": "STB ({count})",
-  "Pick from layer…": "Kies uit laag…"
+  "Pick from layer…": "Kies uit laag…",
+  "paper sheet": "vel",
+  "paper sheets": "vellen"
 }
