@@ -9485,5 +9485,6 @@
   "1 object was changed back by a constraint.": "1 object was changed back by a constraint.",
   "{n} objects were changed back by constraints.": "{n} objects were changed back by constraints.",
   "1 object has a diameter or radius constraint: the constraint now has the new value.": "1 object has a diameter or radius constraint: the constraint now has the new value.",
-  "{n} objects have diameter or radius constraints: the constraints now have the new value.": "{n} objects have diameter or radius constraints: the constraints now have the new value."
+  "{n} objects have diameter or radius constraints: the constraints now have the new value.": "{n} objects have diameter or radius constraints: the constraints now have the new value.",
+  "{field} was left empty, so nothing changed. Type a number.": "{field} was left empty, so nothing changed. Type a number."
 }

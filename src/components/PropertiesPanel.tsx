@@ -69,15 +69,18 @@ const DraftNumberInput: React.FC<{
   disabled?: boolean;
   onCommit: (v: number) => void;
   onFocus?: () => void;
-  /** The field was left holding text that is not a number (a paste such as "12 mm"); nothing was committed. */
+  /** A letter was refused, or the field was left holding text that is not a number ("12 mm"); nothing was committed. */
   onNotANumber?: () => void;
-}> = ({ value, step, label, placeholder, disabled, onCommit, onFocus, onNotANumber }) => (
+  /** The field was emptied and left; nothing was committed. */
+  onEmpty?: () => void;
+}> = ({ value, step, label, placeholder, disabled, onCommit, onFocus, onNotANumber, onEmpty }) => (
   <CommitNumberInput
     aria-label={label}
     step={step}
     disabled={disabled}
     placeholder={placeholder}
     onFocus={onFocus}
+    onRejectedInput={onNotANumber}
     onBlur={(e) => {
       const text = e.currentTarget.value.trim();
       if (onNotANumber && text !== '' && commitNumberDraft(text) === null) onNotANumber();
@@ -85,7 +88,8 @@ const DraftNumberInput: React.FC<{
     value={value === null ? null : Number(value.toFixed(4))}
     cancelOnEscape
     onCommit={(v) => {
-      if (v !== null && (value === null || Math.abs(v - value) > 1e-9)) onCommit(v);
+      if (v === null) onEmpty?.();
+      else if (value === null || Math.abs(v - value) > 1e-9) onCommit(v);
     }}
   />
 );
@@ -351,6 +355,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           disabled={targetsLocked}
           onFocus={() => setNotice(null)}
           onNotANumber={() => setNotice({ text: trFmt('{field} must be a number.', { field: shown }, uiLang), error: true })}
+          onEmpty={() => setNotice({ text: trFmt('{field} was left empty, so nothing changed. Type a number.', { field: shown }, uiLang) })}
           onCommit={(v) => {
             const err = numberRuleError(rule, v);
             if (err) {

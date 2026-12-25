@@ -9485,5 +9485,6 @@
   "1 object was changed back by a constraint.": "1 Objekt wurde durch eine Abhängigkeit zurückgesetzt.",
   "{n} objects were changed back by constraints.": "{n} Objekte wurden durch Abhängigkeiten zurückgesetzt.",
   "1 object has a diameter or radius constraint: the constraint now has the new value.": "1 Objekt hat eine Durchmesser- oder Radiusabhängigkeit: Die Abhängigkeit hat jetzt den neuen Wert.",
-  "{n} objects have diameter or radius constraints: the constraints now have the new value.": "{n} Objekte haben Durchmesser- oder Radiusabhängigkeiten: Die Abhängigkeiten haben jetzt den neuen Wert."
+  "{n} objects have diameter or radius constraints: the constraints now have the new value.": "{n} Objekte haben Durchmesser- oder Radiusabhängigkeiten: Die Abhängigkeiten haben jetzt den neuen Wert.",
+  "{field} was left empty, so nothing changed. Type a number.": "{field} wurde leer gelassen, daher wurde nichts geändert. Geben Sie eine Zahl ein."
 }

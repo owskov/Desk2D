@@ -9533,5 +9533,6 @@
   "1 object was changed back by a constraint.": "1 nesne bir kısıtlama tarafından geri alındı.",
   "{n} objects were changed back by constraints.": "{n} nesne kısıtlamalar tarafından geri alındı.",
   "1 object has a diameter or radius constraint: the constraint now has the new value.": "1 nesnenin çap veya yarıçap kısıtlaması var: kısıtlama artık yeni değere sahip.",
-  "{n} objects have diameter or radius constraints: the constraints now have the new value.": "{n} nesnenin çap veya yarıçap kısıtlaması var: kısıtlamalar artık yeni değere sahip."
+  "{n} objects have diameter or radius constraints: the constraints now have the new value.": "{n} nesnenin çap veya yarıçap kısıtlaması var: kısıtlamalar artık yeni değere sahip.",
+  "{field} was left empty, so nothing changed. Type a number.": "{field} boş bırakıldı, bu yüzden hiçbir şey değişmedi. Bir sayı yazın."
 }

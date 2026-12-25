@@ -266,11 +266,13 @@ export default {
         await page.keyboard.press('Control+a');
         await page.keyboard.type('abc');
         assert(!/abc/.test(await field('Diameter').inputValue()), 'Letters are not accepted in a number field');
+        msg = (await notice.textContent())?.trim() ?? '';
+        assert(/Diameter must be a number/.test(msg), `A refused letter must be explained: "${msg}"`);
         await page.keyboard.press('Control+a');
         await page.keyboard.press('Backspace');
         await page.keyboard.press('Enter');
         msg = (await notice.isVisible().catch(() => false)) ? ((await notice.textContent()) ?? '') : '';
-        assert(!/greater than 0/.test(msg), `An empty field must not say "greater than 0": "${msg}"`);
+        assert(/Diameter was left empty, so nothing changed/.test(msg), `An emptied field must say nothing changed: "${msg}"`);
         await field('Diameter').click();
         await page.keyboard.press('Control+a');
         await page.keyboard.type('-');

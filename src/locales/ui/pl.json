@@ -9485,5 +9485,6 @@
   "1 object was changed back by a constraint.": "Wiązanie przywróciło poprzedni stan 1 obiektu.",
   "{n} objects were changed back by constraints.": "Wiązania przywróciły poprzedni stan obiektów: {n}.",
   "1 object has a diameter or radius constraint: the constraint now has the new value.": "1 obiekt ma wiązanie średnicy lub promienia: wiązanie ma teraz nową wartość.",
-  "{n} objects have diameter or radius constraints: the constraints now have the new value.": "Obiekty z wiązaniem średnicy lub promienia: {n}. Wiązania mają teraz nową wartość."
+  "{n} objects have diameter or radius constraints: the constraints now have the new value.": "Obiekty z wiązaniem średnicy lub promienia: {n}. Wiązania mają teraz nową wartość.",
+  "{field} was left empty, so nothing changed. Type a number.": "{field}: pole pozostało puste, więc nic nie zmieniono. Wpisz liczbę."
 }

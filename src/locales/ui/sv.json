@@ -9485,5 +9485,6 @@
   "1 object was changed back by a constraint.": "1 objekt ändrades tillbaka av ett villkor.",
   "{n} objects were changed back by constraints.": "{n} objekt ändrades tillbaka av villkor.",
   "1 object has a diameter or radius constraint: the constraint now has the new value.": "1 objekt har ett diameter- eller radievillkor: villkoret har nu det nya värdet.",
-  "{n} objects have diameter or radius constraints: the constraints now have the new value.": "{n} objekt har diameter- eller radievillkor: villkoren har nu det nya värdet."
+  "{n} objects have diameter or radius constraints: the constraints now have the new value.": "{n} objekt har diameter- eller radievillkor: villkoren har nu det nya värdet.",
+  "{field} was left empty, so nothing changed. Type a number.": "{field} lämnades tomt, så inget ändrades. Skriv ett tal."
 }

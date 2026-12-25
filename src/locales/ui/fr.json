@@ -9485,5 +9485,6 @@
   "1 object was changed back by a constraint.": "1 objet a été rétabli par une contrainte.",
   "{n} objects were changed back by constraints.": "{n} objets ont été rétablis par des contraintes.",
   "1 object has a diameter or radius constraint: the constraint now has the new value.": "1 objet a une contrainte de diamètre ou de rayon : la contrainte a maintenant la nouvelle valeur.",
-  "{n} objects have diameter or radius constraints: the constraints now have the new value.": "{n} objets ont des contraintes de diamètre ou de rayon : les contraintes ont maintenant la nouvelle valeur."
+  "{n} objects have diameter or radius constraints: the constraints now have the new value.": "{n} objets ont des contraintes de diamètre ou de rayon : les contraintes ont maintenant la nouvelle valeur.",
+  "{field} was left empty, so nothing changed. Type a number.": "{field} est resté vide, rien n’a donc été modifié. Saisissez un nombre."
 }

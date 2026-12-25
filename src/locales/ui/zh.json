@@ -9534,5 +9534,6 @@
   "1 object was changed back by a constraint.": "1 个对象被约束改回。",
   "{n} objects were changed back by constraints.": "{n} 个对象被约束改回。",
   "1 object has a diameter or radius constraint: the constraint now has the new value.": "1 个对象有直径或半径约束：该约束现已使用新值。",
-  "{n} objects have diameter or radius constraints: the constraints now have the new value.": "{n} 个对象有直径或半径约束：这些约束现已使用新值。"
+  "{n} objects have diameter or radius constraints: the constraints now have the new value.": "{n} 个对象有直径或半径约束：这些约束现已使用新值。",
+  "{field} was left empty, so nothing changed. Type a number.": "{field}为空，因此未做任何更改。请输入数字。"
 }

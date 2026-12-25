@@ -9485,5 +9485,6 @@
   "1 object was changed back by a constraint.": "1 object is door een beperking teruggezet.",
   "{n} objects were changed back by constraints.": "{n} objecten zijn door beperkingen teruggezet.",
   "1 object has a diameter or radius constraint: the constraint now has the new value.": "1 object heeft een diameter- of straalbeperking: de beperking heeft nu de nieuwe waarde.",
-  "{n} objects have diameter or radius constraints: the constraints now have the new value.": "{n} objecten hebben diameter- of straalbeperkingen: de beperkingen hebben nu de nieuwe waarde."
+  "{n} objects have diameter or radius constraints: the constraints now have the new value.": "{n} objecten hebben diameter- of straalbeperkingen: de beperkingen hebben nu de nieuwe waarde.",
+  "{field} was left empty, so nothing changed. Type a number.": "{field} is leeg gelaten, dus er is niets gewijzigd. Typ een getal."
 }
