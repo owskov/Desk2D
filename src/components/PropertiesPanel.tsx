@@ -14,6 +14,7 @@ import {
   CadDocument,
   CadEntity,
   cloneEntity,
+  computeDimensionGeometry,
   CUSTOM_PROPERTY_MAX_COUNT,
   CUSTOM_PROPERTY_MAX_KEY_LEN,
   CUSTOM_PROPERTY_MAX_VALUE_LEN,
@@ -1334,6 +1335,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 {single.type === 'dimension' && (
                   <>
                     <div className="prop-kv"><span>{tr("Dim Type")}</span><strong>{single.dimType.toUpperCase()}</strong></div>
+                    <div className="prop-kv" data-testid="prop-dim-text"><span>{tr("Dimension Text")}</span><strong>{computeDimensionGeometry(single, doc).label}</strong></div>
                     <div className="prop-row">
                       <label>{tr("Override")}</label>
                       <DraftTextField

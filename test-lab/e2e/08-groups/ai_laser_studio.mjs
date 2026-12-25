@@ -1,9 +1,54 @@
-// Suite 08 · 8.G[ai_laser_studio] — AI -> Laser Studio (AILASER) L3 browser workflow on 100% synthetic .ai files.
-// Verifies Core UI discoverability (Tools -> AI -> Laser), verb-first (blank drawing + zero dead-end),
+// Suite 08 · 8.G[ai_laser_studio] — Illustrator -> Laser Studio (AILASER) L3 browser workflow on 100% synthetic .ai files.
+// Verifies Core UI discoverability (Tools -> Illustrator -> Laser), verb-first (blank drawing + zero dead-end),
 // multi-file complex .ai batch upload, live before/after SVG previews, problem scoreboard (Open, Crossings,
 // Floating Islands -> 0), stencil bridge markers, per-layer role override, 1-click DXF R12 & SVG 1:1 mm ZIP export
 // verified on disk, noun-first Apply to Drawing with visible canvas pixels & 1-step Undo, and Escape close.
 import fs from 'node:fs';
+import path from 'node:path';
+
+// Own Ribbon icon check (kept in this group file so an isolated test stage needs no extra helper module).
+/**
+ * Reads the icon of a visible Ribbon button as the user sees it: its rendered size, its SVG markup and the number
+ * of pixels in a given colour when the same SVG is drawn at that size and device pixel ratio.
+ * Used by Suite 08 groups that check a tool has its own recognisable icon (not one borrowed from another tool).
+ */
+async function inspectRibbonIcon(page, cmd, { colour = '#ea580c', tolerance = 60 } = {}) {
+  const btn = page.locator(`.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="${cmd}"]`).first();
+  await btn.waitFor({ state: 'visible', timeout: 5000 });
+  return btn.evaluate(async (b, { colour, tolerance }) => {
+    const svg = b.querySelector('svg');
+    if (!svg) return { missing: true };
+    const box = svg.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const clone = svg.cloneNode(true);
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    clone.setAttribute('color', getComputedStyle(b).color);
+    const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(clone));
+    const img = new Image();
+    await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = url; });
+    const w = Math.round(box.width * dpr), h = Math.round(box.height * dpr);
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    const g = canvas.getContext('2d');
+    g.drawImage(img, 0, 0, w, h);
+    const { data } = g.getImageData(0, 0, w, h);
+    const want = [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16));
+    let hits = 0, ink = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 128) continue;
+      ink++;
+      if (Math.abs(data[i] - want[0]) + Math.abs(data[i + 1] - want[1]) + Math.abs(data[i + 2] - want[2]) <= tolerance) hits++;
+    }
+    return { w: box.width, h: box.height, dpr, html: svg.innerHTML, colourPixels: hits, inkPixels: ink };
+  }, { colour, tolerance });
+}
+
+/** Signatures of icons a laser tool must not borrow: Text (T glyph), Trim (cutting cross) and the unknown-icon square. */
+const BORROWED_ICON_SIGNATURES = {
+  TEXT: 'points="5,7 5,5 19,5 19,7"',
+  TRIM: 'x1="12" y1="3" x2="12" y2="21"',
+  fallback: '<rect x="5" y="5" width="14" height="14" rx="2"',
+};
 
 function readStoredZip(buf) {
   const files = new Map();
@@ -152,7 +197,7 @@ function buildInnerIslandsSvg() {
 
 export default {
   id: 'ai_laser_studio',
-  title: 'AI -> Laser Studio (AILASER): Complex .ai Auto Repair, Stencil Bridges, Layer Roles, DXF/SVG Export & Apply/Undo',
+  title: 'Illustrator -> Laser Studio (AILASER): Complex .ai Auto Repair, Stencil Bridges, Layer Roles, DXF/SVG Export & Apply/Undo',
   commands: ['AILASER'],
   async run(ctx) {
     const { context, page, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: true });
@@ -162,10 +207,15 @@ export default {
       const aiBuf1 = buildSyntheticComplexAi('Art');
       const aiBuf2 = buildSyntheticComplexAi('Body');
 
-      await ctx.recordStep('AILASER Verb-First Open & Complex .ai Batch Auto-Prep', 'Tools -> AI -> Laser (blank 1280x720) -> drop 2 .ai -> presets, Slider layout, direct & ZIP export, Apply', 'AILASER', async () => {
+      await ctx.recordStep('AILASER Verb-First Open & Complex .ai Batch Auto-Prep', 'Tools -> Illustrator -> Laser (blank 1280x720) -> drop 2 .ai -> presets, Slider layout, direct & ZIP export, Apply', 'AILASER', async () => {
         await ctx.clickRibbonTab(page, 'Tools');
         const btn = page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').first();
         assert((await btn.count()) === 1, 'Tools tab missing AILASER button when Preview features are enabled');
+        const icon = await inspectRibbonIcon(page, 'AILASER');
+        assert(!icon.missing && icon.w === 20 && icon.h === 20, 'Large-button icon size: ' + JSON.stringify({ w: icon.w, h: icon.h }));
+        for (const [name, sig] of Object.entries(BORROWED_ICON_SIGNATURES)) assert(!icon.html.includes(sig), `Illustrator -> Laser must not use the ${name} icon: ${icon.html}`);
+        assert(icon.html.includes('M3 7h10l4 4v11H3z') && icon.html.includes('stroke-dasharray="1.4 1.5"'), 'Expected an artwork file whose curve is being cut: ' + icon.html);
+        assert(icon.colourPixels >= 8, `The laser beam must be visible at 20 px: ${icon.colourPixels} orange of ${icon.inkPixels} pixels`);
         await btn.click();
 
         const studio = page.locator('[data-testid="batch-file-studio"]');
@@ -443,7 +493,7 @@ export default {
 
       await ctx.recordStep(
         'AILASER Show Changes Diff View (D2D-20261211-D8798D)',
-        'Tools -> AI -> Laser -> drop ChangesDemo.ai -> changes legend + counts -> click summary line (zoom, cycle, keyboard) -> hide/show category -> toggle off/on -> 1920 + light theme',
+        'Tools -> Illustrator -> Laser -> drop ChangesDemo.ai -> changes legend + counts -> click summary line (zoom, cycle, keyboard) -> hide/show category -> toggle off/on -> 1920 + light theme',
         'AILASER',
         async () => {
           const evidenceDir = process.env.AILASER_REVIEW_DIR;
@@ -964,7 +1014,7 @@ export default {
 
       await ctx.recordStep(
         'AILASER Hold Inner Islands via Neighbours (laser-broer-indre-oeer)',
-        'Tools -> AI -> Laser -> drop InnerIslands.svg -> Islands 12->0 -> click "Hold inner islands via neighbours" off (12->2, warning) -> on again (12->0) -> Esc',
+        'Tools -> Illustrator -> Laser -> drop InnerIslands.svg -> Islands 12->0 -> click "Hold inner islands via neighbours" off (12->2, warning) -> on again (12->0) -> Esc',
         'AILASER',
         async () => {
           await ctx.clickRibbonTab(page, 'Tools');
@@ -1051,7 +1101,7 @@ export default {
         },
       );
 
-      await ctx.recordStep('AILASER Noun-First Apply to Drawing, Visible Pixels & 1-Step Undo', 'AIIMPORT -> Tools -> AI -> Laser -> Apply -> Ctrl+Z', 'AILASER / UNDO', async () => {
+      await ctx.recordStep('AILASER Noun-First Apply to Drawing, Visible Pixels & 1-Step Undo', 'AIIMPORT -> Tools -> Illustrator -> Laser -> Apply -> Ctrl+Z', 'AILASER / UNDO', async () => {
         await page.locator('[data-testid="ai-import-input"]').setInputFiles({
           name: 'StencilPlaque.ai',
           mimeType: 'application/illustrator',
@@ -1159,6 +1209,73 @@ export default {
         await page.getByRole('button', { name: 'Discard & Close' }).click();
         await studio.waitFor({ state: 'hidden', timeout: 4000 });
         return `${fileCheck} · ${words.slice(0, 90)}`;
+      });
+
+      // The tool is called Illustrator → Laser (»AI« was read as artificial intelligence). In every UI language the
+      // Tools button says Illustrator, never AI/IA/YZ →, and is not cut off at 1280x720; the studio title follows.
+      // Set AILASER_NAME_REVIEW_DIR to keep one Ribbon screenshot per language.
+      await ctx.recordStep('Illustrator -> Laser name in 13 languages', 'Status bar -> language -> Tools tab (1280x720) -> Illustrator -> Laser -> title -> Esc', 'AILASER', async () => {
+        const LANGS = ['en', 'da', 'de', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr', 'zh'];
+        const OLD_NAME = /(^|[^A-Za-z])(AI|IA|YZ)\s*(→|->)/;
+        const shotsDir = process.env.AILASER_NAME_REVIEW_DIR;
+        const pickLanguage = async (code) => {
+          const tag = code === 'zh' ? 'zh-Hans' : code;
+          const toggle = page.getByTestId('lang-toggle-btn');
+          if (await page.locator('html').getAttribute('lang') !== tag) {
+            await toggle.click();
+            await page.getByTestId('lang-opt-' + code).click();
+          }
+          await page.waitForFunction(t => document.documentElement.lang === t, tag, { timeout: 3000 });
+        };
+        const seen = [];
+        try {
+          for (const lang of LANGS) {
+            await pickLanguage(lang);
+            // The tab name is translated, so open it by its stable id.
+            await page.locator('.ribbon-tab-btn[data-ribbon-tab="tools"]').first().click();
+            await ctx.waitRaf(page);
+            await ctx.waitRaf(page);
+            const r = await page.locator('.cad-ribbon-strip').evaluate((strip) => {
+              const b = strip.querySelector('.cad-tool-btn[data-ribbon-cmd="AILASER"]');
+              if (!b) return { missing: true };
+              const box = strip.getBoundingClientRect();
+              const t = b.getBoundingClientRect();
+              const bad = [];
+              if (t.left < box.left - 0.5 || t.right > box.right + 0.5 || t.top < box.top - 0.5 || t.bottom > box.top + strip.clientHeight + 0.5) bad.push('outside the strip');
+              else if (!b.contains(document.elementFromPoint(t.x + t.width / 2, t.y + t.height / 2))) bad.push('covered');
+              for (const n of [b, ...b.querySelectorAll('*')]) {
+                const cs = getComputedStyle(n);
+                if (n.scrollWidth > n.clientWidth + 1 && n.clientWidth > 0 && cs.overflowX !== 'visible') bad.push(`cut off (${n.scrollWidth}>${n.clientWidth}px)`);
+                if (n.scrollHeight > n.clientHeight + 1 && n.clientHeight > 0 && cs.overflowY !== 'visible') bad.push(`cut off vertically (${n.scrollHeight}>${n.clientHeight}px)`);
+                if (cs.textOverflow === 'ellipsis' && n.scrollWidth > n.clientWidth + 1) bad.push('ellipsis');
+              }
+              return { text: (b.textContent || '').trim().replace(/\s+/g, ' '), title: b.getAttribute('title') || '', bad };
+            });
+            assert(!r.missing, `${lang}: Tools has no AILASER button`);
+            assert(/Illustrator/.test(r.text) && !OLD_NAME.test(r.text), `${lang}: button label should say Illustrator, got "${r.text}"`);
+            assert(/Illustrator/.test(r.title) && !OLD_NAME.test(r.title), `${lang}: tooltip should name Illustrator, got "${r.title.slice(0, 80)}"`);
+            assert(r.bad.length === 0, `${lang}: "${r.text}" ${r.bad.join('; ')}`);
+            if (shotsDir) {
+              fs.mkdirSync(shotsDir, { recursive: true });
+              await page.screenshot({ path: path.join(shotsDir, `tools-${lang}-1280x720.png`), clip: { x: 0, y: 0, width: 1280, height: 200 } });
+            }
+            if (['en', 'da', 'de'].includes(lang)) {
+              await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').first().click();
+              const studio = page.locator('[data-testid="batch-file-studio"]');
+              await studio.waitFor({ state: 'visible', timeout: 5000 });
+              const title = (await studio.locator('.bfs-header h3').innerText()).trim();
+              assert(/^.{0,10}Illustrator → /.test(title) && /\.ai/.test(title) && !OLD_NAME.test(title), `${lang}: studio title "${title}"`);
+              await page.keyboard.press('Escape');
+              await studio.waitFor({ state: 'hidden', timeout: 4000 });
+              seen.push(`${lang} "${r.text}" / "${title}"`);
+            } else {
+              seen.push(`${lang} "${r.text}"`);
+            }
+          }
+        } finally {
+          await pickLanguage('en');
+        }
+        return seen.join(' · ');
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Uncaught errors: ${JSON.stringify(guards.telemetry).slice(0, 400)}`);

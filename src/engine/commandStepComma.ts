@@ -55,8 +55,8 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
 
     case 'OFFSET':
       // Step 0 (initial distance or picking next object / typing new distance) expects a distance when typed;
-      // step 1 ("Click side to offset") expects a side point.
-      return step === 0 && (!state.entityIds || state.entityIds.length === 0) ? 'number-only' : 'point';
+      // mode LAYER expects Source/Current keyword, and step 1 ("Click side to offset") expects a side point.
+      return step === 0 && mode !== 'LAYER' && (!state.entityIds || state.entityIds.length === 0) ? 'number-only' : 'point';
 
     case 'CIRCLE':
       if (mode === 'TTR' && step === 2) return 'number-only';
@@ -95,9 +95,10 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
       return mode && ARRAY_NUMBER_MODES.has(mode) ? 'number-only' : 'point';
 
     case 'LENGTHEN':
-      // Every LENGTHEN step accepts one number (either directly updating the active mode or answering WAIT_*).
-      // Scripts and LISP still pick objects by coordinate outside typed comma mode (commandRunner.ts).
-      return 'number-only';
+      // WAIT_* steps expect ONLY one number (Delta/Percent/Total value).
+      // Once a value is active (delta/percent/total), typed coordinates (9.5,0 or 9,5;0) pick objects
+      // while plain numbers still update the active value.
+      return state.mode?.startsWith('WAIT_') ? 'number-only' : 'point';
 
     case 'TEXT':
       return step === 0 && mode === 'H' ? 'number-only' : 'point';

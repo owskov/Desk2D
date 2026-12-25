@@ -61,10 +61,12 @@ import {
   DimensionEntity,
   DimStyle,
   DimStyleOverrides,
+  dimDecimalSeparatorFromFile,
   DrawingSettings,
   dxfTrueColorToHex,
   EntityColor,
   GdtSymbol,
+  keepStyleDecimalSeparator,
   MTextEntity,
   TableEntity,
   TextEntity,
@@ -80,6 +82,7 @@ import {
 import { isFullEllipseSweep, unsupportedInsunitsReason } from './declaredUnits';
 import { DxfPairReader, type DxfPair } from './pairReader';
 import { paperEntitiesToMm, paperUnitMm } from './paperUnits';
+import { noteGuessedSheetPaper, paperFromMediaName } from './sheetPaper';
 import { getTableRecord, putTableRecord, resolveTableNameCase } from '@core/tableNames';
 import { julianDateToMs } from '@core/compareOrder';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
@@ -1196,8 +1199,11 @@ function extractDxfDimPostSuffix(raw: string): string {
   return trimmed;
 }
 
+/** Numeric DimStyle fields a DSTYLE entry can override (DIMDSEP is read on its own). */
+type NumericDimOverride = Exclude<keyof DimStyleOverrides, 'decimalSeparator'>;
+
 /** DSTYLE dimvar code → DimStyle field Desk2D applies per dimension. */
-const DSTYLE_OVERRIDE_FIELDS: Record<number, keyof DimStyleOverrides> = {
+const DSTYLE_OVERRIDE_FIELDS: Record<number, NumericDimOverride> = {
   140: 'textHeight', // DIMTXT
   41: 'arrowSize', // DIMASZ
   42: 'extOffset', // DIMEXO
@@ -1222,7 +1228,7 @@ export function dimFitStyleValue(field: 'textMove' | 'fit' | 'textInside' | 'lin
   return v === 0 ? false : v === 1 ? true : undefined;
 }
 
-function dstyleOverrideValue(field: keyof DimStyleOverrides, raw: string): DimStyleOverrides[keyof DimStyleOverrides] | undefined {
+function dstyleOverrideValue(field: NumericDimOverride, raw: string): DimStyleOverrides[NumericDimOverride] | undefined {
   if (field === 'textMove' || field === 'fit' || field === 'textInside' || field === 'lineInside') return dimFitStyleValue(field, raw);
   const v = Number(raw);
   if (!Number.isFinite(v)) return undefined;
@@ -1278,6 +1284,11 @@ export function parseDxfDimensionDstyle(pairs: readonly DxfPair[]): Pick<Dimensi
     if (dimvar === 40) {
       const sc = parseFloat(next.value);
       if (Number.isFinite(sc) && sc > 0 && out.dimScale === undefined) out.dimScale = sc;
+      continue;
+    }
+    const sep = dimvar === 278 ? dimDecimalSeparatorFromFile(next.value) : undefined;
+    if (sep) {
+      (out.styleOverrides ??= {}).decimalSeparator = sep; // DIMDSEP
       continue;
     }
     const field = DSTYLE_OVERRIDE_FIELDS[dimvar];
@@ -2852,6 +2863,8 @@ interface EntitySeqOptions {
   budget?: DxfExpansionBudget;
   /** What reading replaced, for the note on opening (dxf-besked-erstattet-01). */
   replaced?: OpenReplacements;
+  /** Read an ATTDEF outside a block as a free field (shown as its name), as in ENTITIES and on layouts. */
+  freeAttDefs?: boolean;
 }
 
 const IGNORED_AUX_ENTITY_TYPES = new Set([
@@ -3060,7 +3073,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
     const isPaper = body.some((p) => p.code === 67 && parseInt(p.value, 10) === 1);
     if (isPaper) body.forEach(recordAuxiliaryHandle);
     const targetList = isPaper && paperOut ? paperOut : entities;
-    const ent = parseEntityRecord({ type, pairs: body }, false, effectiveCtx);
+    const ent = type === 'ATTDEF' && opts.freeAttDefs ? parseFreeAttDef(body, effectiveCtx) : parseEntityRecord({ type, pairs: body }, false, effectiveCtx);
     if (!ent) {
       if (!isPaper) body.forEach(recordAuxiliaryHandle);
       if (skipped && !IGNORED_AUX_ENTITY_TYPES.has(type)) {
@@ -3247,6 +3260,8 @@ interface NativeDxfLayoutRecord {
   plotScaleNum?: number;
   plotScaleDen?: number;
   plotRot: number;
+  /** AcDbPlotSettings code 4: canonical media name, such as `ISO_A3_(420.00_x_297.00_MM)`. */
+  plotMedia?: string;
   limW: number;
   limH: number;
   blockRecHandle: string;
@@ -3365,6 +3380,34 @@ function runDxfParseSync(reader: DxfPairReader, fileName: string): DxfParseStats
     const step = gen.next();
     if (step.done) return step.value;
   }
+}
+
+/**
+ * An ATTDEF outside a block (a field made before its block, insert-feltvaerdier-01): drawn as its field name, with the
+ * question, default and flags kept, so BLOCK can make it a field and a save writes it back as ATTDEF.
+ */
+function parseFreeAttDef(body: DxfPair[], ctx: ParseEntityCtx | undefined): CadEntity | null {
+  const defs: NonNullable<BlockDefinition['attDefs']> = [];
+  collectDxfBlockAttDefs([{ code: 0, value: 'ATTDEF' }, ...body], 0, 0, defs);
+  const def = defs[0];
+  if (!def) return null;
+  // Read as TEXT for layer, colour, style and place: ATTDEF's vertical justification is group 74 (73 is its length).
+  const pairs = body
+    .filter((p) => p.code !== 73 && p.code !== 1)
+    .map((p) => (p.code === 74 ? { ...p, code: 73 } : p));
+  pairs.push({ code: 1, value: def.tag });
+  const asText = parseEntityRecord({ type: 'TEXT', pairs }, false, ctx);
+  if (!asText || asText.type !== 'text') return null;
+  asText.text = def.tag;
+  asText.attDef = {
+    tag: def.tag,
+    prompt: def.prompt,
+    defaultValue: def.defaultValue,
+    ...(def.invisible ? { invisible: true } : {}),
+    ...(def.constant ? { constant: true } : {}),
+    ...(def.otherFlags ? { otherFlags: def.otherFlags } : {}),
+  };
+  return asText;
 }
 
 /** Collect the ATTDEF records of one block-body chunk (each record is whole within the chunk). */
@@ -3581,7 +3624,7 @@ function* parseDxfCore(
       // Additional layouts store their paper entities in BLOCKS, including child records.
       for (const pair of blkSlice) addAuxiliaryHandle(auxiliaryHandles, pair);
       const blkVps: RawDxfViewport[] = [];
-      const pEnts = parseEntitySequence(blkSlice, { viewportsOut: blkVps, budget: docBudget, replaced, entityCtx: { tableStyleRefs } });
+      const pEnts = parseEntitySequence(blkSlice, { viewportsOut: blkVps, budget: docBudget, replaced, freeAttDefs: true, entityCtx: { tableStyleRefs } });
       if (pEnts.length > 0) {
         const prev = paperByBlockName.get(b.upper) ?? [];
         for (let k = 0; k < pEnts.length; k++) prev.push(pEnts[k]);
@@ -3788,6 +3831,9 @@ function* parseDxfCore(
           } else if (varName === '$DIMZIN') {
             const v = parseInt(valStr, 10);
             if (Number.isFinite(v) && v >= 0) headerDimPatch.zeroSuppression = v;
+          } else if (varName === '$DIMDSEP') {
+            const sep = dimDecimalSeparatorFromFile(valStr);
+            if (sep) headerDimPatch.decimalSeparator = sep;
           } else if (varName === '$DIMTSZ') {
             const v = parseFloat(valStr);
             if (v > 0) headerDimPatch.tickStyle = 'archtick';
@@ -3997,6 +4043,10 @@ function* parseDxfCore(
               } else if (p.code === 277) {
                 const v = parseInt(p.value, 10);
                 if (Number.isFinite(v) && v >= 1 && v <= 6) ds.unitFormat = v;
+              } else if (p.code === 278) {
+                const sep = dimDecimalSeparatorFromFile(p.value);
+                // '.' is the default and is kept as no value of its own, as Desk2D writes it.
+                if (sep === ',') ds.decimalSeparator = ',';
               }
             }
             if (dsName) {
@@ -4127,6 +4177,7 @@ function* parseDxfCore(
           entityCtx,
           budget: docBudget,
           replaced,
+          freeAttDefs: true,
         });
         for (let k = 0; k < partEntities.length; k++) entities.push(partEntities[k]);
       } else if (secName === 'OBJECTS') {
@@ -4143,6 +4194,7 @@ function* parseDxfCore(
             let plotScaleNum: number | undefined;
             let plotScaleDen: number | undefined;
             let plotRot = 0;
+            let plotMedia = '';
             let minX = 0;
             let minY = 0;
             let maxX = 0;
@@ -4161,7 +4213,8 @@ function* parseDxfCore(
                 else if (p.code === 21) maxY = parseFloat(p.value) || 0;
                 else if (p.code === 330) blockRecHandle = p.value.trim().toUpperCase();
               } else if (subclass === 'AcDbPlotSettings') {
-                if (p.code === 44) plotW = parseFloat(p.value) || 0;
+                if (p.code === 4) plotMedia = p.value.trim();
+                else if (p.code === 44) plotW = parseFloat(p.value) || 0;
                 else if (p.code === 45) plotH = parseFloat(p.value) || 0;
                 else if (p.code === 72) plotPaperUnits = parseInt(p.value, 10);
                 else if (p.code === 142) plotScaleNum = parseFloat(p.value);
@@ -4184,6 +4237,7 @@ function* parseDxfCore(
                 plotScaleNum,
                 plotScaleDen,
                 plotRot,
+                plotMedia,
                 limW: Math.abs(maxX - minX),
                 limH: Math.abs(maxY - minY),
                 blockRecHandle,
@@ -4445,10 +4499,14 @@ function* parseDxfCore(
       // Prefer physical `44/45` + `73` over `10/20..11/21` layout limits (which may be in inches or default 12x9)!
       let w = 420;
       let h = 297;
-      if (nl.plotW > 10 && nl.plotH > 10) {
+      // toast-over-gembanner-01 (S4): no paper size, but the file still names the paper: keep that paper.
+      const media = nl.plotW > 10 && nl.plotH > 10 ? null : paperFromMediaName(nl.plotMedia);
+      const plotW = media ? media.w : nl.plotW;
+      const plotH = media ? media.h : nl.plotH;
+      if (plotW > 10 && plotH > 10) {
         const swap = nl.plotRot === 1 || nl.plotRot === 3;
-        w = swap ? nl.plotH : nl.plotW;
-        h = swap ? nl.plotW : nl.plotH;
+        w = swap ? plotH : plotW;
+        h = swap ? plotW : plotH;
       } else if (nl.limW > 1 && nl.limH > 1) {
         const isInchLimits =
           nl.plotPaperUnits === 0 ||
@@ -4458,10 +4516,12 @@ function* parseDxfCore(
         h = nl.limH * factor;
       }
       const sheet = makeDefaultSheet(idx, nl.name, w, h);
+      // The file gives no paper for this sheet: it keeps the guessed size, and the open says so.
+      if (!(plotW > 10 && plotH > 10)) noteGuessedSheetPaper(doc, sheet.name);
       const blkNameUpper = blockRecordHandleToName.get(nl.blockRecHandle) ?? '';
       const pEnts = blkNameUpper ? paperByBlockName.get(blkNameUpper) : undefined;
       // ark-tommer-forkert-01: objects, viewports and sheet size in the same unit (mm).
-      const fromPlot = nl.plotW > 10 && nl.plotH > 10;
+      const fromPlot = plotW > 10 && plotH > 10;
       const sheetUnitMm = paperUnitMm({ plotPaperUnits: nl.plotPaperUnits, scaleNum: nl.plotScaleNum, scaleDen: nl.plotScaleDen, paperW: fromPlot ? w : 0, paperH: fromPlot ? h : 0, limW: nl.limW, limH: nl.limH });
       if (pEnts && pEnts.length > 0) {
         sheet.paperEntities = [...pEnts];
@@ -4551,7 +4611,10 @@ function* parseDxfCore(
     getTableRecord(dimStylesMap, headerDimStyleName || defaultUnitDim.name || 'ISO-25') ??
     (dimStylesMap.size > 0 && !headerDimStyleName ? Array.from(dimStylesMap.values())[0] : undefined) ??
     defaultUnitDim;
+  // DIMDSEP the active style's own record carries (absent in DXF = '.'), before the header value is applied.
+  const activeRecordSep = baseActive === defaultUnitDim ? headerDimPatch.decimalSeparator : baseActive.decimalSeparator;
   doc.dimStyle = { ...baseActive, ...headerDimPatch };
+  if (doc.dimStyle.decimalSeparator === '.') delete doc.dimStyle.decimalSeparator;
   putTableRecord(dimStylesMap, { ...doc.dimStyle, name: doc.dimStyle.name || defaultUnitDim.name });
   doc.dimStyle = getTableRecord(dimStylesMap, doc.dimStyle.name || defaultUnitDim.name) ?? doc.dimStyle;
   doc.dimStyles = Array.from(dimStylesMap.values());
@@ -4610,6 +4673,7 @@ function* parseDxfCore(
   }
   doc.blocks = blocks;
   doc.entities = entities;
+  keepStyleDecimalSeparator(doc, doc.dimStyle.name, activeRecordSep, headerDimPatch.decimalSeparator);
   if (registeredApps.has('DESK2D') && !registeredApps.has(DESK2D_TEXT_CAP_APPID)) {
     restoreLegacyDesk2dMTextSpacing([
       entities,

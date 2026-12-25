@@ -12,7 +12,8 @@ import { blockPinsXdataStrings, wireConnectionsLostOnSave, WIRE_LABEL_XDATA_TAG,
 import { planArrayExchange, type ArrayExchangePlan } from '@core/arrayExchange';
 import { pdfUnderlaysInDrawing, withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
 import { imageLinkFile, imagePixels, imagesInDrawing, imageToFileRecord } from '@core/imageExchange';
-import type { ImageEntity } from '@core/types';
+import type { ImageEntity, TextEntity } from '@core/types';
+import { freeFieldDef } from '@core/blockFieldEntry';
 import {
   angleBetweenPoints,
   arcSweepCCW,
@@ -68,6 +69,7 @@ import {
   DimensionEntity,
   DimStyle,
   DimStyleOverrides,
+  dimDecimalSeparatorCode,
   documentBBox,
   effectiveLinearRotation,
   effectiveDimLineIncrement,
@@ -1000,7 +1002,7 @@ const GRADIENT_DXF_NAMES: Record<string, string> = {
 };
 
 /** DimStyle override field → [DSTYLE dimvar code, XDATA value code]. */
-const DSTYLE_OVERRIDE_CODES: ReadonlyArray<[keyof DimStyleOverrides, number, number]> = [
+const DSTYLE_OVERRIDE_CODES: ReadonlyArray<[Exclude<keyof DimStyleOverrides, 'decimalSeparator'>, number, number]> = [
   ['textHeight', 140, 1040], // DIMTXT
   ['arrowSize', 41, 1040], // DIMASZ
   ['extOffset', 42, 1040], // DIMEXO
@@ -1031,6 +1033,7 @@ export function dimensionDstyleEntries(e: DimensionEntity): Array<[number, numbe
       const v = typeof raw === 'boolean' ? Number(raw) : raw;
       if (v !== undefined && Number.isFinite(v)) entries.push([dimvar, valueCode, valueCode === 1070 ? Math.round(v) : v]);
     }
+    if (ov.decimalSeparator) entries.push([278, 1070, dimDecimalSeparatorCode(ov.decimalSeparator)]); // DIMDSEP
   }
   for (const [dimvar, valueCode, raw] of e.dstyleUnmapped ?? []) {
     if (valueCode >= 1000 && valueCode !== 1001 && valueCode !== 1002 && valueCode !== 1005) entries.push([dimvar, valueCode, raw]);
@@ -1214,6 +1217,40 @@ function emitDxfText(
     b.pair(31, 0);
   }
   b.pair(100, 'AcDbText');
+}
+
+/** A free field (ATTDEF outside a block, insert-feltvaerdier-01), written as AutoCAD writes one in ENTITIES. */
+function emitFreeAttDef(
+  b: DxfBuilder,
+  e: TextEntity,
+  ownerHandle: string,
+  inPaperSpace: boolean,
+  exportedStyleName: string | null,
+): void {
+  const def = freeFieldDef(e);
+  b.pair(0, 'ATTDEF');
+  writeCommonProps(b, e, ownerHandle, inPaperSpace);
+  b.pair(100, 'AcDbText');
+  b.pair(10, e.position.x);
+  b.pair(20, e.position.y);
+  b.pair(30, 0);
+  b.pair(40, Math.max(1e-4, e.height));
+  b.pair(1, encodeDxfSpecialChars(def.defaultValue));
+  b.pair(50, (e.rotation ?? 0) * RAD2DEG);
+  if (def.widthFactor !== undefined) b.pair(41, def.widthFactor);
+  if (def.obliqueDeg !== undefined) b.pair(51, def.obliqueDeg);
+  if (exportedStyleName) b.pair(7, exportedStyleName);
+  const hCode = def.align === 'center' ? 1 : def.align === 'right' ? 2 : 0;
+  if (hCode !== 0) {
+    b.pair(72, hCode);
+    b.pair(11, e.position.x);
+    b.pair(21, e.position.y);
+    b.pair(31, 0);
+  }
+  b.pair(100, 'AcDbAttributeDefinition');
+  b.pair(3, encodeDxfSpecialChars(def.prompt || def.tag));
+  b.pair(2, encodeDxfSymbolName(def.tag));
+  b.pair(70, (def.invisible ? 1 : 0) | (def.constant ? 2 : 0) | ((def.otherFlags ?? 0) & ~3));
 }
 
 interface AnonDimBlockSpec {
@@ -1620,9 +1657,13 @@ function* writeEntity(
       break;
 
     case 'text': {
+      const styleEntry = resolveEntityDxfStyle(styleTable, doc, e);
+      if (e.attDef && !isClipped) {
+        emitFreeAttDef(b, e, ownerHandle, inPaperSpace, styleEntry?.exportedName ?? null);
+        break;
+      }
       const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e);
       const effH = effectiveTextHeight(doc, e, inPaperSpace);
-      const styleEntry = resolveEntityDxfStyle(styleTable, doc, e);
       const tStyle = styleEntry?.style;
       const effStyle = tStyle ?? styleTable?.standard;
       const forceWf = Boolean(effStyle && Math.abs(effStyle.widthFactor - 1) > 1e-9);
@@ -2665,7 +2706,9 @@ function* buildDxfSteps(
     userBlocksBuilder.pair(2, encBlkName);
     // An external reference read from a DXF keeps its flag and path (gns-lag-blokke-01).
     const xref = !blk.name.startsWith('*') && blk.xref?.path ? blk.xref : undefined;
-    userBlocksBuilder.pair(70, blk.name.startsWith('*') ? 1 : xref ? 4 | (xref.overlay ? 8 : 0) : 0);
+    // Flag 2: the block has fields to ask for, so INSERT in other CAD programs asks for their values.
+    const askedFields = !xref && blk.attDefs?.some((a) => !a.constant) ? 2 : 0;
+    userBlocksBuilder.pair(70, (blk.name.startsWith('*') ? 1 : xref ? 4 | (xref.overlay ? 8 : 0) : 0) | askedFields);
     userBlocksBuilder.pair(10, blk.basePoint.x);
     userBlocksBuilder.pair(20, blk.basePoint.y);
     userBlocksBuilder.pair(30, 0);
@@ -2966,6 +3009,8 @@ function* buildDxfSteps(
   b.pair(70, doc.dimStyle.unitFormat ?? 2);
   b.pair(9, '$DIMZIN');
   b.pair(70, doc.dimStyle.zeroSuppression ?? 0);
+  b.pair(9, '$DIMDSEP');
+  b.pair(70, dimDecimalSeparatorCode(doc.dimStyle.decimalSeparator));
   b.pair(9, '$DIMTOFL');
   b.pair(70, doc.dimStyle.lineInside === false ? 0 : 1);
   if (doc.dimStyle.textInside !== undefined) { b.pair(9, '$DIMTIX'); b.pair(70, doc.dimStyle.textInside ? 1 : 0); }
@@ -3284,6 +3329,7 @@ function* buildDxfSteps(
     b.pair(170, ds.altUnits ? 1 : 0);
     b.pair(271, ds.precision);
     if (ds.unitFormat && ds.unitFormat !== 2) b.pair(277, ds.unitFormat);
+    if (ds.decimalSeparator === ',') b.pair(278, dimDecimalSeparatorCode(ds.decimalSeparator)); // DIMDSEP ('.' is the DXF default)
   }
   b.pair(0, 'ENDTAB');
 

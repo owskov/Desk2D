@@ -3,6 +3,7 @@ import { resolveTableNameCase } from '@core/tableNames';
 import { isMutantActive } from '@core/testHooks';
 import { filledTitleFields, isDesk2dTitleBlock, sheetFieldsForFile, titleFieldIssues, withFileTitleBlocks, type TitleFieldIssue } from '@core/titleBlockFile';
 import { originalFont } from '@core/cadExchange';
+import { freeFieldDef } from '@core/blockFieldEntry';
 import { groupsToWrite, orderGroupHandles } from '@core/drawingGroups';
 import { isAssociativeDim, planDimensionAssociations, writtenAsFileDimension } from '@core/dimensionAssociation';
 /**
@@ -52,6 +53,7 @@ import {
   computeDimensionTicks,
   createDefaultDimStyle,
   DimensionEntity,
+  dimDecimalSeparatorCode,
   DimStyle,
   documentBBox,
   effectiveLinearRotation,
@@ -1391,7 +1393,11 @@ class R2000Builder {
   /** A model-space or sheet object: everything it is written as belongs to its group. */
   private lowerTop(out: Prim[], e: CadEntity): void {
     const start = out.length;
-    this.lowerSource(out, e, null);
+    // A free field (ATTDEF outside a block) is written as ATTDEF, as AutoCAD keeps it (insert-feltvaerdier-01).
+    if (e.type === 'text' && e.attDef) {
+      const prim = this.attDefPrim(freeFieldDef(e), { x: 0, y: 0 });
+      out.push(e.visible === false ? { ...prim, sty: { ...prim.sty, invisible: true } } : prim);
+    } else this.lowerSource(out, e, null);
     if (out.length === start + 1 && isNativePrim(out[start], e)) out[start].src = e.id;
     if (!e.groupId) return;
     for (let i = start; i < out.length; i++) {
@@ -2560,7 +2566,7 @@ class R2000Builder {
     w.BS(0); // DIMAUNIT
     w.BS(0); // DIMFRAC
     w.BS(ds.unitFormat ?? 2); // DIMLUNIT
-    w.BS(46); // DIMDSEP: '.', as Desk2D shows every dimension
+    w.BS(dimDecimalSeparatorCode(ds.decimalSeparator)); // DIMDSEP: 44 ',' or 46 '.', as Desk2D shows the dimensions
     w.BS(ds.textMove ?? 0); // DIMTMOVE
     w.BS(0); // DIMJUST
     w.B(0); // DIMSD1
