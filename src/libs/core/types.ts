@@ -256,6 +256,12 @@ export interface DrawingSettings {
   chamferDist2: number;
   offsetDist: number;
   hatchPattern: HatchPatternName;
+  /**
+   * maal-paa-valgt-lag-01: the layer for new dimensions and leaders, DIMLAYER in DXF/DWG. Missing: Automatic (the
+   * current layer unless it is 0 or holds drawing geometry, see annotationLayer.ts). '.': always the current layer.
+   * Any other value: that layer.
+   */
+  dimLayer?: string;
   hatchScale: number;
   hatchAngle: number;
   textHeight: number;
@@ -348,6 +354,15 @@ export interface AssociativeArrayMeta {
 }
 
 /** See `BaseEntity.nestCopy`. */
+/** Objects on the packed parts of one layer that the cutting files leave out (texts, open lines, dimensions …). */
+export interface NestLeftOutLayer {
+  layer: string;
+  texts: number;
+  lines: number;
+  /** Dimensions, leaders, hatches and other annotation. */
+  other: number;
+}
+
 export interface NestCopyTag {
   run: string;
   role: 'part' | 'sheet';
@@ -362,8 +377,13 @@ export interface NestCopyTag {
    * each sheet's file at its corner also without a sheet frame (remnants, frames switched off).
    */
   sheetBox?: { x: number; y: number; w: number; h: number };
+  /**
+   * Part only: a marking that travels with the packed part (engraving, bend line, its text) on its own layer. It is
+   * never cut: CNC / CAM Studio, G-code and the cut-path check leave it out (nesting-bukkelinjer-02).
+   */
+  mark?: boolean;
   /** Sheet only: what the run left off its sheets (parts that did not fit, text and open lines on the parts). */
-  left?: { unplaced: number; texts: number; lines: number };
+  left?: { unplaced: number; texts: number; lines: number; other?: number; byLayer?: NestLeftOutLayer[] };
 }
 
 export interface BaseEntity {
@@ -897,6 +917,12 @@ export interface ImageEntity extends BaseEntity {
   file?: string;
   /** Pixel size of the linked picture, from the file (kept so the link can be saved again without the picture). */
   pixels?: { w: number; h: number };
+  /**
+   * Shown as an underlay (default, also when missing): dimmed on the Model Space screen so lines drawn on top stay
+   * visible, which suits a scan. `false` shows the picture at its own opacity, as printed (photos, logos).
+   * Screen only: print, PDF, SVG and DXF/DWG use `opacity` either way.
+   */
+  underlay?: boolean;
 }
 
 export interface LayerSymbologyOverride {
@@ -1582,7 +1608,8 @@ export function createDefaultLayouts(units: CadUnit = 'mm'): LayoutConfig[] {
       paperSize: sz2,
       orientation: 'landscape',
       scale: 0,
-      monochrome: true,
+      // The same as Layout 1 (ark-sorthvid-standard): a PDF of both sheets must not come out half in black and white.
+      monochrome: false,
       showTitleBlock: true,
       title: 'UNTITLED DRAWING',
       // Empty title-block fields: never print demo text ("Desk2D User / DWG-001 / Rev A") on a real sheet.

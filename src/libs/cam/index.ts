@@ -1,4 +1,5 @@
 export * from './camOps';
+export * from './camHoleJob';
 export * from './nestingEngine';
 export * from './nestingBatch';
 export * from './engraveText';

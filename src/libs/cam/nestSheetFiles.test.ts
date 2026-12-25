@@ -61,16 +61,21 @@ function readBack(dxf: string) {
 }
 
 describe('nest on several sheets: every sheet in the cutting files (nesting-alle-plader-01)', () => {
-  it('facit: 11 + 1 parts, and the text and bend lines on the parts are counted per sheet', () => {
+  it('facit: 11 + 1 parts, and the text left on the parts is counted per sheet and layer', () => {
     const { doc, quantities } = k2Fixture();
     const res = nest(doc, doc.entities.map((e) => e.id), quantities);
     expect(res.sheets.map((s) => s.placedCount)).toEqual([11, 1]);
-    // 4 plates A with one engraving text each, all on sheet 1; 4 plates B with a bend line, 3 on sheet 1 and 1 on sheet 2.
-    expect(res.sheets.map((s) => [s.textsLeft, s.linesLeft])).toEqual([[4, 3], [0, 1]]);
-    expect(res.leftOut).toEqual({ unplaced: 0, texts: 4, lines: 4 });
-    // Also when only the outlines are selected: the text still lies on the part and is not cut.
+    // 4 plates A with one text each on layer 0 (a cutting layer), all on sheet 1. The bend line of the 4 plates B
+    // travels with its plate as marking (nesting-bukkelinjer-02), so it is in the file and not left out.
+    expect(res.sheets.map((s) => [s.textsLeft, s.linesLeft])).toEqual([[4, 0], [0, 0]]);
+    const text0 = { layer: '0', texts: 4, lines: 0, other: 0 };
+    expect(res.leftOut).toEqual({ unplaced: 0, texts: 4, lines: 0, other: 0, byLayer: [text0] });
+    // When only the outlines are selected, the bend line is not nested with them: it lies on the part, is not cut and
+    // is named with its layer.
     const outlinesOnly = doc.entities.filter((e) => e.type !== 'text' && e.layer !== 'BEND').map((e) => e.id);
-    expect(nest(doc, outlinesOnly, quantities).leftOut).toEqual({ unplaced: 0, texts: 4, lines: 4 });
+    expect(nest(doc, outlinesOnly, quantities).leftOut).toEqual({
+      unplaced: 0, texts: 4, lines: 4, other: 0, byLayer: [text0, { layer: 'BEND', texts: 0, lines: 4, other: 0 }],
+    });
   });
 
   it('one file per sheet holds exactly that sheet, at (0, 0): outlines, holes and outer size read back', () => {
@@ -163,13 +168,17 @@ describe('nest on several sheets: every sheet in the cutting files (nesting-alle
     expect(res.leftOut.unplaced).toBe(1);
     const info = inspectNestExport(res.doc);
     expect(info.sheetParts).toEqual([{ sheet: 0, parts: 11 }, { sheet: 1, parts: 1 }]);
-    expect(info.left).toEqual({ unplaced: 1, texts: 4, lines: 4 });
+    expect(info.left).toEqual({ unplaced: 1, texts: 4, lines: 0, other: 0, byLayer: [{ layer: '0', texts: 4, lines: 0, other: 0 }] });
     expect(nestAppliedSummary(info, 'en')).toBe(
-      '2 sheets: sheet 1: 11, sheet 2: 1. Not on the sheets: unplaced parts: 1, engraving texts: 4, open lines (bend lines): 4.',
+      '2 sheets: sheet 1: 11, sheet 2: 1. Not on the sheets: unplaced parts: 1, texts on layer 0: 4.',
     );
     expect(nestSheetsExportedLog('k2_sheets.svg', info, 'en')).toBe(
       'Sheets only: “k2_sheets.svg” holds the packed parts (12) without the originals and sheet frames. ' +
-        '2 sheets: sheet 1: 11, sheet 2: 1. Not in the file: unplaced parts: 1, engraving texts: 4, open lines (bend lines): 4.',
+        '2 sheets: sheet 1: 11, sheet 2: 1. Not in the file: unplaced parts: 1, texts on layer 0: 4.',
+    );
+    // A nest saved before the layers were counted keeps its old words.
+    expect(nestAppliedSummary({ ...info, left: { unplaced: 0, texts: 2, lines: 1 } }, 'en')).toBe(
+      '2 sheets: sheet 1: 11, sheet 2: 1. Not on the sheets: engraving texts: 2, open lines (bend lines): 1.',
     );
     // A nest saved before parts carried their sheet keeps the old message.
     const old = { ...res.doc, entities: res.doc.entities.map((e) => (e.nestCopy ? { ...e, nestCopy: { run: e.nestCopy.run, role: e.nestCopy.role, sourceIds: e.nestCopy.sourceIds, place: e.nestCopy.place } } : e)) };

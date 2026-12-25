@@ -407,6 +407,8 @@ import {
   sketchDimensionConstraint,
   sketchDimensionGripTarget,
   sketchGripAnchor,
+  planBoundGrip,
+  largestShift,
   type MinimalChangeAnchors,
   type InteractiveConstraintPickSpec,
 } from '@parametric/index';
@@ -508,7 +510,8 @@ import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceL
 import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, dwgLossQuestionFiles, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail, dwgLossQuestionWithLinks, dxfLossQuestion, dxfLossQuestionFiles, withDxfLossText, type DxfLosses } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } from './libs/ui/mouseFocus';
-import { historyJoin, historyLine } from '@core/historyMessage';
+import { historyJoin, historyLine, historyLineCount } from '@core/historyMessage';
+import { DIM_LAYER_MOVED, DIM_LAYER_MOVED_ONE, DIM_LAYER_MOVE_REFUSED, moveToLayer, newDimensionIdsOnLayer, shouldShowDimLayerOutcome } from '@core/annotationLayer';
 import { lockedRefusalLine, lockedSkippedLine, splitLocked, unlockedLayersLine, unlockLayers, type LockedSplit } from '@core/lockedLayers';
 import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
 import { openReplacementsLine, pastedReplacementsLine, pasteNameCaseParts, type OpenReplacements } from '@core/openReplacements';
@@ -5521,8 +5524,16 @@ export const App: React.FC = () => {
 
   const tabLabels = useMemo(() => drawingTabLabels(fileTabSummaries), [fileTabSummaries]);
   const batchTabs = useMemo(() => dialog === 'batchExport'
-    ? fileTabSummaries.map((summary, i) => ({ ...summary, source: batchSource(tabs[i]) }))
-    : [], [dialog, fileTabSummaries, tabs]);
+    ? fileTabSummaries.map((summary, i) => {
+      // Export All as PDF prints each drawing with the choices of its last PDF dialog in this tab (PlotChoiceMemory).
+      const ref = { tabId: tabs[i].tabId, fileName: tabs[i].sourceFileName };
+      const recalled = (sheet: LayoutConfig) => {
+        const r = plotMemory.recall(ref, sheet);
+        return r?.from === 'tab' ? r.choices.fields : null;
+      };
+      return { ...summary, source: { ...batchSource(tabs[i]), plotChoices: recalled, modelTitleBlock: plotMemory.modelTitleBlock(ref) } };
+    })
+    : [], [dialog, fileTabSummaries, tabs, plotMemory]);
 
   const dirtyTabCount = useMemo(
     () => fileTabSummaries.reduce((acc, t) => acc + (t.dirty ? 1 : 0), 0),
@@ -7267,6 +7278,47 @@ export const App: React.FC = () => {
     [doc, currentTab.tabId],
   );
 
+  // maal-paa-valgt-lag-01: new dimensions that did not go on the current layer. The banner shows where they went, and
+  // one click moves exactly those dimensions to the layer that is current at the click (one Ctrl+Z puts them back).
+  // Pairs (current layer → dimension layer) whose note the result bar already showed, per drawing tab.
+  const dimLayerOutcomesShownRef = useRef(new Map<string, Set<string>>());
+  const dimLayerMoveAction = useCallback(
+    (cmd: string, ids: readonly string[]): CommandOutcomeAction | undefined => {
+      if (ids.length === 0) return undefined;
+      return {
+        label: trUi('Move to current layer', uiLang),
+        tone: 'primary',
+        testId: 'outcome-dim-layer-move-btn',
+        onClick: () => {
+          const idSet = new Set(ids);
+          let target = '';
+          let moved = 0;
+          commitDocChange(
+            (d) => {
+              target = d.currentLayer;
+              const r = moveToLayer(d, idSet, target);
+              moved = r?.moved ?? 0;
+              return r && r.moved > 0 ? r.doc : d;
+            },
+            true,
+            {
+              undoLabel: 'Move to current layer',
+              onOutcome: (applied, rejected, finalDoc) => {
+                if (!applied || rejected) return;
+                const line = moved > 0
+                  ? historyLineCount(moved, DIM_LAYER_MOVED_ONE, DIM_LAYER_MOVED, { cmd, layer: target })
+                  : historyLine(DIM_LAYER_MOVE_REFUSED, { cmd, layer: target });
+                appendLogs([line]);
+                publishOutcome({ cmd, summary: line, tone: moved > 0 ? 'success' : 'warn', changedIds: moved > 0 ? [...ids] : undefined }, finalDoc ?? doc);
+              },
+            },
+          );
+        },
+      };
+    },
+    [uiLang, commitDocChange, appendLogs, publishOutcome, doc],
+  );
+
   // laast-lag-besked-01: everything chosen is on locked layers. One button unlocks those layers in one Undo step; the
   // selection stays, so the same command can run again right away.
   const unlockLayersAction = useCallback(
@@ -7428,7 +7480,14 @@ export const App: React.FC = () => {
             }
             if (pendingSelection) setSelectedIds(pendingSelection);
             if (pendingLogs) appendLogs(pendingLogs);
-            if (applied && !rejected && res.outcome) {
+            const dimLayerShown = (() => {
+              const o = res.outcome;
+              if (!applied || rejected || !o?.dimLayerMove) return true;
+              const tabSet = dimLayerOutcomesShownRef.current.get(currentTab.tabId) ?? new Set<string>();
+              dimLayerOutcomesShownRef.current.set(currentTab.tabId, tabSet);
+              return shouldShowDimLayerOutcome(tabSet, doc.currentLayer, { cmd: o.cmd, summary: o.summary, tone: o.tone === 'warn' ? 'warn' : 'info', dimLayerMove: o.dimLayerMove });
+            })();
+            if (applied && !rejected && res.outcome && dimLayerShown) {
               const activeTabNow = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
               const depthNow = activeTabNow
                 ? (activeTabNow.beditSession ? activeTabNow.beditSession.undoStack.length : activeTabNow.undoStack.length)
@@ -7445,6 +7504,10 @@ export const App: React.FC = () => {
                   gapPoints: res.outcome.gapPoints,
                   details: res.outcome.details,
                   undoDepth: res.pushUndo ? depthNow : undefined,
+                  ...(res.outcome.dimLayerMove && finalDoc
+                    ? ((ids) => ({ changedIds: res.outcome!.changedIds ?? ids, extraAction: dimLayerMoveAction(res.outcome!.cmd, ids) }))(
+                        newDimensionIdsOnLayer(doc, finalDoc, res.outcome.dimLayerMove.layer))
+                    : {}),
                 },
                 finalDoc ?? doc,
               );
@@ -12135,6 +12198,47 @@ export const App: React.FC = () => {
                 return;
               }
             }
+            // A bound figure keeps its origin: only the corners its dimensions leave free follow the grip, and when
+            // nothing can follow the drawing stays as it is (greb-paa-bundet-01).
+            const bound = planBoundGrip(doc, entityId, gripId, newPos, uiLang);
+            if (bound.kind === 'held' || bound.kind === 'rejected') {
+              appendLogs([bound.message]);
+              if (bound.kind === 'held') {
+                const blockerIds = bound.blockerIds;
+                publishOutcome({
+                  cmd: 'GRIP',
+                  summary: bound.message,
+                  tone: 'warn',
+                  changedIds: bound.entityIds,
+                  ...(bound.actionLabel && blockerIds.length
+                    ? {
+                        extraAction: {
+                          label: bound.actionLabel,
+                          tone: 'primary' as const,
+                          testId: 'grip-held-change-btn',
+                          onClick: () => openModal('parameters', `ids:${blockerIds.join(',')}`),
+                        },
+                      }
+                    : {}),
+                });
+              }
+              return;
+            }
+            const logApplied = (note?: string) => {
+              const field = currentTab.beditSession?.fields.get(entityId);
+              appendLogs([field ? `BEDIT: Moved field "${field.tag}".` : trBi('Grip edit applied.', 'Grebsændring udført.', uiLang), ...(note ? [note] : [])]);
+            };
+            if (bound.kind === 'moved') {
+              const solvedDoc = bound.doc;
+              const note = bound.note;
+              commitDocChange((d) => (d === doc ? solvedDoc : d), true, {
+                skipConstraintSolve: true,
+                onOutcome: (applied, rejected) => {
+                  if (applied && !rejected) logApplied(note);
+                },
+              });
+              return;
+            }
             commitDocChange(
               (d) => {
                 const index = d.entities.findIndex((entity) => entity.id === entityId);
@@ -12150,11 +12254,11 @@ export const App: React.FC = () => {
               {
                 priorityEntityIds: new Set([entityId]),
                 solveAnchors: sketchGripAnchor(doc, entityId, gripId),
-                onOutcome: (applied) => {
-                  if (applied) {
-                    const field = currentTab.beditSession?.fields.get(entityId);
-                    appendLogs([field ? `BEDIT: Moved field "${field.tag}".` : trBi('Grip edit applied.', 'Grebsændring udført.', uiLang)]);
-                  }
+                onOutcome: (applied, rejected, finalDoc) => {
+                  if (!applied || rejected) return;
+                  // Never report an applied grip edit when the rules put everything back where it was.
+                  if (finalDoc && largestShift(doc, finalDoc) <= 1e-9) appendLogs([paramMsg('gripNoChange', undefined, uiLang)]);
+                  else logApplied();
                 },
               },
             );

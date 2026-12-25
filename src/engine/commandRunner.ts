@@ -226,7 +226,7 @@ import {
   type SketchDimPayload,
 } from './sketchDimCommands';
 import { annotationLayerFor, createVerbFirstPickState } from './annotatePlacement';
-import { dimLayerNote } from '@core/annotationLayer';
+import { dimLayerNote, dimLayerOutcome } from '@core/annotationLayer';
 import { BOLTHOLES_CMD, boltHolesPicked, startBoltHoles } from './boltHoles';
 import { ARRAY_CLI_CMD, arrayObjectsPicked, handleArrayPromptInput, handleArrayPromptPoint, isArrayPromptPickStep, startArrayPrompts } from './arrayCommandLine';
 import { findBlocksNothingPicked, tryHandleFindBlocksInput, tryStartFindBlocksCommand } from './findBlocksCommand';
@@ -1205,6 +1205,8 @@ export interface CommandActionOutcome {
   gapPoints?: Point2D[];
   details?: string[];
   hatchGapRepair?: HatchGapRepairOffer;
+  /** New dimensions went on this layer, not the current one: the banner offers to move them (maal-paa-valgt-lag-01). */
+  dimLayerMove?: { layer: string };
   /** Everything chosen is on these locked layers: the app offers one button that unlocks them (laast-lag-besked-01). */
   lockedLayers?: string[];
 }
@@ -3433,9 +3435,10 @@ export { DIM_LAYER_NOTE } from '@core/annotationLayer';
  * New dimensions and leaders go where the drawing already keeps its dimensions (a received drawing's own dimension
  * layer, else a dimension layer by name, else the current layer), and the history says so (gns-lag-blokke-01).
  */
-function newDimLayer(doc: CadDocument, cmd: string): { layer: string; note: string[] } {
+function newDimLayer(doc: CadDocument, cmd: string): { layer: string; note: string[]; outcome?: CommandActionOutcome } {
   const layer = annotationLayerFor(doc, 'dim');
-  return { layer, note: dimLayerNote(doc, cmd, layer) };
+  // maal-paa-valgt-lag-01: shown above the command line too, with a one-click move to the current layer.
+  return { layer, note: dimLayerNote(doc, cmd, layer), outcome: dimLayerOutcome(doc, cmd, layer) };
 }
 
 export function handleCommandPoint(
@@ -5746,6 +5749,7 @@ function handleCommandPointInner(
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
         logs: [`${state.name} created${ent.assocRef1 || ent.assocRef2 ? ' (associative)' : ''}.`, ...dimLayer.note],
+        ...(dimLayer.outcome ? { outcome: dimLayer.outcome } : {}),
       };
     }
 
@@ -5772,6 +5776,7 @@ function handleCommandPointInner(
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
         logs: ['DIMANGULAR created.', ...dimLayer.note],
+        ...(dimLayer.outcome ? { outcome: dimLayer.outcome } : {}),
       };
     }
 
@@ -5820,6 +5825,7 @@ function handleCommandPointInner(
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
         logs: [`${state.name} created.`, ...dimLayer.note],
+        ...(dimLayer.outcome ? { outcome: dimLayer.outcome } : {}),
       };
     }
 
@@ -6153,6 +6159,7 @@ function handleCommandPointInner(
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
         logs: ['DIMARC created.', ...dimLayer.note],
+        ...(dimLayer.outcome ? { outcome: dimLayer.outcome } : {}),
       };
     }
 
@@ -6178,6 +6185,7 @@ function handleCommandPointInner(
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
         logs: ['DIMORDINATE created.', ...dimLayer.note],
+        ...(dimLayer.outcome ? { outcome: dimLayer.outcome } : {}),
       };
     }
 
@@ -6253,6 +6261,7 @@ function handleCommandPointInner(
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
         logs: dimLayer.note,
+        ...(dimLayer.outcome ? { outcome: dimLayer.outcome } : {}),
       };
     }
 
@@ -6476,6 +6485,7 @@ function handleCommandInputInner(
       docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
       pushUndo: true,
       logs: [`LEADER created: "${ent.text}".`, ...dimLayer.note],
+      ...(dimLayer.outcome ? { outcome: dimLayer.outcome } : {}),
     };
   }
 
