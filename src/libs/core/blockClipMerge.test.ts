@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createBlankDocument, documentBBox, makeBaseProps, type CadDocument, type CadEntity, type InsertEntity, type LayoutConfig, type PaperViewport } from './index';
+import { createBlankDocument, documentBBox, makeBaseProps, type CadDocument, type CadEntity, type InsertEntity, type LayoutConfig, type PaperViewport, type PlotAreaChoice } from './index';
 import { withInsertClip } from './blockClip';
 import { plotExtents } from './plotExtents';
 import { purgeDocument } from './modifyOps';
@@ -88,6 +88,7 @@ function pdfClipPaths(bytes: Uint8Array): Point2D[][] {
     else if (t === 'cm') ctm = mul(ctm, num.slice(-6));
     else if (t === 'm') path = [P(num[num.length - 2], num[num.length - 1])];
     else if (t === 'l') path.push(P(num[num.length - 2], num[num.length - 1]));
+    else if (t === 're') { const [x, y, w, h] = num.slice(-4); path = [P(x, y), P(x + w, y), P(x + w, y + h), P(x, y + h)]; }
     else if (t === 'W' || t === 'W*') clips.push([...path]);
     else if (['S', 's', 'f', 'f*', 'B', 'n'].includes(t)) path = [];
     num = [];
@@ -150,5 +151,47 @@ describe('a clipped block after the merge with rotated viewports, PURGE and the 
     // Same after a DXF round trip (the clip is read back from SPATIAL_FILTER).
     const back = parseDxf(writeDxf(doc, { xrefsAsBlocks: true } as never), 'x.dxf');
     expect(+documentBBox(back).maxX.toFixed(6)).toBe(50);
+  });
+});
+
+describe('a clipped block in a chosen PDF area and on a full page (blok-beskaering-04)', () => {
+  const sheet = (extra: Partial<LayoutConfig> = {}): LayoutConfig => ({
+    id: 'lay', name: 'Sheet', paperSize: 'A4', orientation: 'landscape', scale: 2, monochrome: false, showTitleBlock: false,
+    title: 'Sheet', author: '', drawingNumber: '', revision: '', ...extra,
+  });
+
+  it('a window area keeps the block clip where the block is, at the sheet scale', () => {
+    const { doc } = plateDoc();
+    const box = { minX: 20, minY: -10, maxX: 80, maxY: 30 };
+    const clips = pdfClipPaths(exportDocumentToPdf(doc, sheet(), { plotArea: { kind: 'window', box } }));
+    // The window (60 × 40 at 1:2) is the 30 × 20 mm clip; the block clip sits relative to its lower-left corner.
+    const win = clips.find((c) => c.length === 4 && Math.abs(Math.max(...c.map((q) => q.x)) - Math.min(...c.map((q) => q.x)) - 30) < 0.1
+      && Math.abs(Math.max(...c.map((q) => q.y)) - Math.min(...c.map((q) => q.y)) - 20) < 0.1);
+    expect(win, `PDF clips: ${JSON.stringify(clips)}`).toBeDefined();
+    const o = { x: Math.min(...win!.map((q) => q.x)), y: Math.min(...win!.map((q) => q.y)) };
+    const want = rect(-1, -1, 50, 21).map((q) => ({ x: o.x + (q.x - box.minX) / 2, y: o.y + (q.y - box.minY) / 2 }));
+    expect(clips.some((c) => sameCorners(c, want)), `PDF clips: ${JSON.stringify(clips)}`).toBe(true);
+  });
+
+  it('a selection area with only the clipped block keeps its clip', () => {
+    const { doc, a } = plateDoc();
+    const p = () => makeBaseProps(doc);
+    doc.entities.push({ ...p(), type: 'line', p1: { x: 0, y: 500 }, p2: { x: 900, y: 500 } } as CadEntity);
+    const plotArea: PlotAreaChoice = { kind: 'selection', ids: [a.id] };
+    const clips = pdfClipPaths(exportDocumentToPdf(doc, sheet({ scale: 1 }), { plotArea }));
+    const fit = clips.filter((c) => c.length === 4 && Math.abs(Math.max(...c.map((q) => q.x)) - Math.min(...c.map((q) => q.x)) - 51) < 0.1
+      && Math.abs(Math.max(...c.map((q) => q.y)) - Math.min(...c.map((q) => q.y)) - 22) < 0.1);
+    expect(fit.length, `PDF clips: ${JSON.stringify(clips)}`).toBeGreaterThan(0);
+  });
+
+  it('on a full page (0 mm margin) at 1:1 the block clip lands on the exact sheet millimetres', () => {
+    const { doc } = plateDoc();
+    const p = () => makeBaseProps(doc);
+    doc.entities = [
+      { ...withInsertClip({ ...doc.entities[0], position: { x: 100, y: 100 }, clipPolygon: undefined, clipFilter: undefined } as InsertEntity, rect(99, 99, 150, 121)) },
+      { ...p(), type: 'polyline', closed: true, vertices: rect(0, 0, 297, 210) } as CadEntity,
+    ];
+    const clips = pdfClipPaths(exportDocumentToPdf(doc, sheet({ scale: 1, pageMargin: 'full' })));
+    expect(clips.some((c) => sameCorners(c, rect(99, 99, 150, 121))), `PDF clips: ${JSON.stringify(clips)}`).toBe(true);
   });
 });
