@@ -2,10 +2,10 @@
 // `FILE$0$LAYER`, plus DESK2D XDATA on the INSERT. This turns such INSERTs back into XREFs when Desk2D opens the file.
 // dxf-xref-tab-01: the DXF writer uses the same naming, layers and data (`xrefsToBlocks`), so both files read back alike.
 import { cloneEntity, transformEntityByMatrix } from './entityOps';
-import type { BlockDefinition, CadDocument, CadEntity, InsertEntity, Layer, LayerSymbologyOverride, XrefEntity } from './types';
+import type { BlockDefinition, CadDocument, CadEntity, InsertEntity, Layer, LayerSymbologyOverride, PaperViewport, XrefEntity } from './types';
 import { matBlockTransform, type Point2D } from '@geom/index';
 import { tableNameKey } from './tableNames';
-import { isHostSharedLayer } from './xrefLayers';
+import { isHostSharedLayer, nestedXrefLayerName } from './xrefLayers';
 
 /**
  * Between the XREF name and the source layer name in the layers of an XREF written as a block, e.g. `slup-S1$0$SLUP`,
@@ -57,7 +57,55 @@ export function xrefHelperLayer(
     ...(ov?.linetype ? { linetype: ov.linetype } : {}),
     ...(ov?.lineweight !== undefined ? { lineweight: ov.lineweight, lineweightDefault: undefined } : {}),
     ...(ov?.visible !== undefined ? { visible: ov.visible } : {}),
+    ...(ov?.frozen !== undefined ? { frozen: ov.frozen } : {}),
   };
+}
+
+/**
+ * xref-lag-i-laglisten-01: a viewport's frozen layers and overrides with `x|A` named as the layers the Xref's objects
+ * are on in the file (`x$0$A`, `fileLayers`), so other programs freeze the same objects; other names are kept.
+ */
+function viewportsForFile(
+  viewports: PaperViewport[] | undefined,
+  fileLayers: ReadonlyMap<string, readonly string[]>,
+): PaperViewport[] | undefined {
+  if (!viewports || fileLayers.size === 0) return viewports;
+  const names = (n: string): readonly string[] => fileLayers.get(tableNameKey(n)) ?? [n];
+  let changed = false;
+  const out = viewports.map((vp) => {
+    const named = (vp.frozenLayers ?? []).some((n) => fileLayers.has(tableNameKey(n))) ||
+      Object.keys(vp.layerOverrides ?? {}).some((n) => fileLayers.has(tableNameKey(n)));
+    if (!named) return vp;
+    changed = true;
+    const frozenLayers = [...new Set((vp.frozenLayers ?? []).flatMap(names))];
+    let layerOverrides = vp.layerOverrides;
+    if (layerOverrides) {
+      const next: Record<string, LayerSymbologyOverride> = {};
+      for (const [k, v] of Object.entries(layerOverrides)) for (const n of names(k)) next[n] = v;
+      layerOverrides = next;
+    }
+    return { ...vp, frozenLayers, ...(layerOverrides ? { layerOverrides } : {}) };
+  });
+  return changed ? out : viewports;
+}
+
+/** The other way: the file's `x$0$A` names in viewports back to the Xref layer `x|A` (`qualified`, upper-case keys). */
+function viewportsFromFile(viewports: PaperViewport[] | undefined, qualified: ReadonlyMap<string, string>): PaperViewport[] | undefined {
+  if (!viewports || qualified.size === 0) return viewports;
+  const name = (n: string) => qualified.get(n.toUpperCase()) ?? n;
+  return viewports.map((vp) => {
+    const named = (vp.frozenLayers ?? []).some((n) => qualified.has(n.toUpperCase())) ||
+      Object.keys(vp.layerOverrides ?? {}).some((n) => qualified.has(n.toUpperCase()));
+    if (!named) return vp;
+    const frozenLayers = [...new Set((vp.frozenLayers ?? []).map(name))];
+    let layerOverrides = vp.layerOverrides;
+    if (layerOverrides) {
+      const next: Record<string, LayerSymbologyOverride> = {};
+      for (const [k, v] of Object.entries(layerOverrides)) next[name(k)] = v;
+      layerOverrides = next;
+    }
+    return { ...vp, frozenLayers, ...(layerOverrides ? { layerOverrides } : {}) };
+  });
 }
 
 /** The Desk2D data written on the INSERT of an XREF copy (see {@link XrefFileMeta}). */
@@ -131,6 +179,8 @@ export function xrefsToBlocks(doc: CadDocument): { doc: CadDocument; count: numb
   const layers = [...doc.layers];
   const blocks: Record<string, BlockDefinition> = { ...doc.blocks };
   const byKey = new Map<string, { name: string; children: CadEntity[]; renamed: Record<string, string> }>();
+  // `x|A` (tableNameKey) → the layers its objects are on in the file, for the viewports' frozen lists.
+  const fileLayers = new Map<string, string[]>();
   let anon = 0;
   let count = 0;
 
@@ -154,6 +204,12 @@ export function xrefsToBlocks(doc: CadDocument): { doc: CadDocument; count: numb
       if (layerName !== wanted || XREF_UNSAFE_NAME.test(src)) renamed[layerName] = src;
       layers.push(xrefHelperLayer(doc.layers, src, layerName, overrides, e.layers));
       layerFor.set(src, layerName);
+      if (!isHostSharedLayer(src)) {
+        const q = tableNameKey(nestedXrefLayerName(e.name, src));
+        const list = fileLayers.get(q) ?? [];
+        if (!list.includes(layerName)) list.push(layerName);
+        fileLayers.set(q, list);
+      }
       return layerName;
     };
     const made = { name, children: [] as CadEntity[], renamed };
@@ -196,8 +252,12 @@ export function xrefsToBlocks(doc: CadDocument): { doc: CadDocument; count: numb
     list.some((e) => e.type === 'xref') ? list.map((e) => (e.type === 'xref' ? lowerOne(e) : e)) : list as CadEntity[];
 
   const entities = lowerList(doc.entities);
-  const layouts = doc.layouts?.map((l) => (has(l.paperEntities) ? { ...l, paperEntities: lowerList(l.paperEntities!) } : l));
+  const lowered = doc.layouts?.map((l) => (has(l.paperEntities) ? { ...l, paperEntities: lowerList(l.paperEntities!) } : l));
   for (const [name, b] of Object.entries(doc.blocks)) if (b && has(b.entities)) blocks[name] = { ...b, entities: lowerList(b.entities) };
+  const layouts = lowered?.map((l) => {
+    const viewports = viewportsForFile(l.viewports, fileLayers);
+    return viewports === l.viewports ? l : { ...l, viewports };
+  });
   return { doc: { ...doc, entities, layers, blocks, ...(layouts ? { layouts } : {}) }, count };
 }
 
@@ -286,6 +346,8 @@ export function restoreXrefsFromBlocks(
   separator = '$0$',
 ): number {
   const restoredBlocks = new Set<string>();
+  // The file's `x$0$A` (upper case) → `x|A`, for the viewports' frozen lists (xref-lag-i-laglisten-01).
+  const qualifiedOf = new Map<string, string>();
   const prefixes = new Set<string>();
   const helperLayers = new Set<string>();
   let restored = 0;
@@ -306,7 +368,9 @@ export function restoreXrefsFromBlocks(
       const tableKeys = new Set<string>();
       const keep = (fileLayer: string, source: string) => {
         const k = source.toUpperCase();
-        if (tableKeys.has(k) || isHostSharedLayer(source)) return;
+        if (isHostSharedLayer(source)) return;
+        qualifiedOf.set(fileLayer.toUpperCase(), nestedXrefLayerName(meta.name, source));
+        if (tableKeys.has(k)) return;
         tableKeys.add(k);
         const lower = fileLayer.toLowerCase();
         const l = doc.layers.find((x) => x.name === fileLayer) ?? doc.layers.find((x) => x.name.toLowerCase() === lower);
@@ -366,6 +430,12 @@ export function restoreXrefsFromBlocks(
   for (const l of doc.layouts ?? []) visit(l.paperEntities);
   for (const b of Object.values(doc.blocks)) visit(b?.entities);
   if (!restored) return 0;
+  if (qualifiedOf.size > 0 && doc.layouts) {
+    doc.layouts = doc.layouts.map((l) => {
+      const viewports = viewportsFromFile(l.viewports, qualifiedOf);
+      return viewports === l.viewports ? l : { ...l, viewports };
+    });
+  }
 
   // Drop the blocks and `FILE$0$LAYER` layers that only held XREFs.
   const usedBlocks = new Set<string>();

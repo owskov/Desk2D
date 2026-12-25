@@ -9,6 +9,7 @@ import { getLayer, isEntityVisible } from './colors';
 import { clipEntitiesToPolygon, entityBBox, entityExtentsBBox, someConstructionLine, transformEntityByMatrix } from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
 import { xrefChildDoc } from './xrefLayers';
+import { xrefChildFrozen } from './xrefLayerTable';
 import { trFmt, trUi, type AppLanguage } from './i18n';
 import { historyLine, historyPart } from './historyMessage';
 
@@ -64,12 +65,14 @@ function printedBBox(entity: CadEntity, doc: CadDocument, frozen: ReadonlySet<st
     if (!entity.loaded) return emptyBBox();
     if (entity.clipPolygon && entity.clipPolygon.length >= 3) return entityBBox(entity, doc, depth);
     const xdoc = xrefChildDoc(doc, entity);
+    // The host's A frozen in a viewport is not the Xref's A (`x|A`, xref-lag-i-laglisten-01).
+    const inside = xrefChildFrozen(frozen, entity) ?? frozen;
     const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
     let bb = emptyBBox();
     for (const child of entity.entities) {
       const c = transformEntityByMatrix(child, m);
-      if (!isEntityPlotted(c, xdoc, frozen)) continue;
-      const eb = printedBBox(c, xdoc, frozen, depth + 1);
+      if (!isEntityPlotted(c, xdoc, inside)) continue;
+      const eb = printedBBox(c, xdoc, inside, depth + 1);
       if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
     }
     return bb;

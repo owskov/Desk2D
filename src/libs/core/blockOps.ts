@@ -43,6 +43,7 @@ import {
 } from './entityOps';
 import { syncBlockAttrParamLinks } from './v4BlockAndDataOps';
 import { sameBlockContent, tableNameKey } from './tableNames';
+import { forEachXref, mapXrefs } from './xrefLayerTable';
 import {
   applyLayerSymbologyOverride,
   BOUND_XREF_SEPARATOR,
@@ -1165,6 +1166,47 @@ function snapshotRefDocument(refDoc: CadDocument): { entities: CadEntity[]; laye
   return { entities, layers: usedLayerTable(entities, refDoc.layers, nested) };
 }
 
+/** The file name as an Xref stores it, compared without letter case and with `/` for `\\`. */
+function xrefFileKey(fileName: string): string {
+  return String(fileName || '').trim().replace(/\\/g, '/').replace(/^(\.\/)+/, '').toLowerCase();
+}
+
+/** xref-lag-i-laglisten-01: an Xref of the drawing that shows this file (the first insertion), if any. */
+export function existingXrefForFile(doc: CadDocument, fileName: string): XrefEntity | undefined {
+  const key = xrefFileKey(fileName);
+  if (!key) return undefined;
+  let hit: XrefEntity | undefined;
+  forEachXref(doc, (x) => {
+    if (!hit && (xrefFileKey(x.fileName) === key || (x.relativePath && xrefFileKey(x.relativePath) === key))) hit = x;
+  });
+  return hit;
+}
+
+/** Another insertion of an attached Xref: its definition (objects, layers, the host's layer settings), placed anew. */
+export function xrefInsertionOf(doc: CadDocument, xref: XrefEntity, position: Point2D, scale = 1, rotation = 0): XrefEntity {
+  const { clipPolygon: _clip, ...definition } = cloneEntity(xref);
+  return {
+    ...definition,
+    ...makeBaseProps(doc),
+    id: createId('xref'),
+    position: { x: position.x, y: position.y },
+    scaleX: scale,
+    scaleY: scale,
+    rotation,
+  };
+}
+
+/** The ids of every insertion of the Xref of `xrefId` (the same name, any letter case). */
+export function xrefInsertionIds(doc: CadDocument, xrefId: string): string[] {
+  let name: string | undefined;
+  forEachXref(doc, (x) => { if (x.id === xrefId) name = x.name; });
+  if (name === undefined) return [];
+  const key = tableNameKey(name);
+  const ids: string[] = [];
+  forEachXref(doc, (x) => { if (tableNameKey(x.name) === key) ids.push(x.id); });
+  return ids;
+}
+
 /** `XATTACH`: Create an `XrefEntity` snapshot referencing an external `CadDocument`. */
 export function createXrefFromDocument(
   hostDoc: CadDocument,
@@ -1174,6 +1216,9 @@ export function createXrefFromDocument(
   scale = 1,
   rotation = 0,
 ): XrefEntity {
+  // xref-lag-i-laglisten-01: the same file again is another insertion of the same Xref ("Using existing definition").
+  const same = existingXrefForFile(hostDoc, fileName);
+  if (same) return xrefInsertionOf(hostDoc, same, position, scale, rotation);
   const rawName = extractXrefBaseName(fileName, refDoc.name);
   const existingNames = new Set(
     hostDoc.entities
@@ -1215,6 +1260,8 @@ export function createXrefWithLinetypes(
   scale = 1,
 ): { xref: XrefEntity; patterns?: Record<string, number[]>; note: boolean } {
   const attached = createXrefFromDocument(hostDoc, refDoc, fileName, position, scale);
+  // Another insertion of an attached file keeps the definition and linetypes it already has in the host.
+  if (attached.name === existingXrefForFile(hostDoc, fileName)?.name) return { xref: attached, note: false };
   const plan = planPasteLinetypes(
     clipboardLinetypesOf(refDoc.settings), hostDoc.settings, scale, collectLinetypeKeys(attached.entities, attached.layers ?? refDoc.layers),
   );
@@ -1377,27 +1424,54 @@ export function bindXrefIntoDocument(
   };
 }
 
+/**
+ * xref-lag-i-laglisten-01: XBIND of an Xref binds every insertion of it (facit: `-XREF _B x` with 6 insertions gives
+ * one block `x` and 6 INSERTs), so all of them share one block and the same `x$0$A` layers.
+ */
+export function bindXrefGroup(doc: CadDocument, xrefId: string, mode: 'bind' | 'insert' = 'bind'): CadDocument {
+  const ids = xrefInsertionIds(doc, xrefId);
+  let out = doc;
+  for (const id of ids.length ? ids : [xrefId]) out = bindXrefIntoDocument(out, id, mode);
+  return out;
+}
+
+/** Unload (or load) every insertion of the Xref of `xrefId`. */
+export function setXrefGroupLoaded(doc: CadDocument, xrefId: string, loaded: boolean): CadDocument {
+  const ids = new Set(xrefInsertionIds(doc, xrefId));
+  return mapXrefs(doc, (e) => (ids.has(e.id) && e.loaded !== loaded ? { ...e, loaded } : e));
+}
+
+/** Detach every insertion of the Xref of `xrefId`. */
+export function detachXrefGroup(doc: CadDocument, xrefId: string): CadDocument {
+  const ids = new Set(xrefInsertionIds(doc, xrefId));
+  if (ids.size === 0) return doc;
+  const keep = (list: CadEntity[]) => (list.some((e) => ids.has(e.id)) ? list.filter((e) => !ids.has(e.id)) : list);
+  const layouts = doc.layouts?.map((l) => (l.paperEntities && keep(l.paperEntities) !== l.paperEntities ? { ...l, paperEntities: keep(l.paperEntities) } : l));
+  return { ...doc, entities: keep(doc.entities), ...(layouts ? { layouts } : {}) };
+}
+
 /** Reload an existing `XrefEntity` in `doc` with fresh entities from `freshRefDoc`. */
 export function reloadXrefEntity(
   doc: CadDocument,
   xrefId: string,
   freshRefDoc: CadDocument,
 ): CadDocument {
-  let found = false;
-  const nextEntities = doc.entities.map((e) => {
-    if (e.id !== xrefId || e.type !== 'xref') return e;
-    found = true;
+  // xref-lag-i-laglisten-01: every insertion of the Xref shows the file again. The host's settings of its layers
+  // (`x|A`) are kept, as VISRETAIN 1 does; an Xref with `visRetain: false` takes the file's layers as they are.
+  const ids = new Set(xrefInsertionIds(doc, xrefId));
+  if (ids.size === 0) return doc;
+  const fresh = snapshotRefDocument(freshRefDoc);
+  const next = mapXrefs(doc, (e) => {
+    if (!ids.has(e.id)) return e;
+    const { layerOverrides: _ov, ...rest } = cloneEntity(e);
     return {
-      ...cloneEntity(e),
+      ...(e.visRetain === false ? rest : cloneEntity(e)),
       loaded: true,
-      ...snapshotRefDocument(freshRefDoc),
-    };
+      ...fresh,
+    } as XrefEntity;
   });
-
-  if (!found) return doc;
   return {
-    ...doc,
-    entities: nextEntities,
+    ...next,
     modifiedAt: new Date().toISOString(),
   };
 }

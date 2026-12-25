@@ -329,6 +329,7 @@ function isValidLayerOverrideMap(ov: unknown): boolean {
     if (v.color !== undefined && !isValidColorString(v.color)) return false;
     if (v.lineweight !== undefined && (!isFiniteNum(v.lineweight) || v.lineweight < -1)) return false;
     if (v.visible !== undefined && typeof v.visible !== 'boolean') return false;
+    if (v.frozen !== undefined && typeof v.frozen !== 'boolean') return false;
   }
   return true;
 }

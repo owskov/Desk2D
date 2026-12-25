@@ -35,6 +35,7 @@ export function applyLayerSymbologyOverride(layer: Layer, overrides?: Record<str
     linetype: ov.linetype ?? layer.linetype,
     lineweight: ov.lineweight ?? layer.lineweight,
     visible: ov.visible ?? layer.visible,
+    frozen: ov.frozen ?? layer.frozen,
   };
 }
 

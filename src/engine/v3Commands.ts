@@ -85,6 +85,7 @@ import {
   isEntityLocked,
   isEntityVisible,
   FREEZE_CURRENT_REFUSED,
+  setAllXrefLayers,
   layerDeleteForce,
   layerFreezeByEntity,
   layerMakeCurrent,
@@ -2411,7 +2412,7 @@ export function tryStartV3Command(
     case 'LAYTHW':
       return {
         nextState: null,
-        docPatch: (d) => layerThawAll(d),
+        docPatch: (d) => setAllXrefLayers(layerThawAll(d), { frozen: false }),
         pushUndo: true,
         logs: ['LAYTHW: All frozen layers thawed.'],
       };

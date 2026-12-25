@@ -9,7 +9,10 @@ import {
   STANDARD_LINEWEIGHTS,
   findTableName,
   isValidTableName,
+  xrefLayerGroups,
+  type XrefLayerPatch,
 } from '@core/index';
+import { XrefLayerGroups } from './XrefLayerGroups';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
 import { dockCloseTitle } from './dockCloseTitle';
@@ -28,6 +31,8 @@ interface LayerManagerProps {
   onDeleteLayer: (name: string) => void;
   onIsolateLayer: (name: string) => void;
   onShowAllLayers: () => void;
+  /** xref-lag-i-laglisten-01: the host's settings of an Xref layer (`x|A`). Without it the Xref layers are not listed. */
+  onUpdateXrefLayer?: (xrefName: string, source: string, patch: XrefLayerPatch) => void;
   onClose: () => void;
   /** Screen edge the panel is docked on (default right). */
   dockSide?: 'left' | 'right';
@@ -51,6 +56,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
   onDeleteLayer,
   onIsolateLayer,
   onShowAllLayers,
+  onUpdateXrefLayer,
   onClose,
   dockSide = 'right',
   dockFlyout = false,
@@ -232,7 +238,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
           </p>
         )}
 
-        {(doc.layers.length > 6 || layerFilter) && (
+        {(doc.layers.length > 6 || layerFilter || (onUpdateXrefLayer && xrefLayerGroups(doc).length > 0)) && (
           <input type="search" className="layer-filter" value={layerFilter}
             aria-label={tr("Filter layers")} placeholder={tr("Filter layers…")}
             onChange={(e) => setLayerFilter(e.currentTarget.value)} />
@@ -364,6 +370,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
             );
           })}
         </div>
+        {onUpdateXrefLayer && <XrefLayerGroups doc={doc} uiLang={uiLang} filter={layerFilter} onUpdateXrefLayer={onUpdateXrefLayer} />}
       </div>
     </aside>
   );
