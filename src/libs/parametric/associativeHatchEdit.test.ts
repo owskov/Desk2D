@@ -82,6 +82,7 @@ describe('associative hatch keeps its hole when a boundary stays behind (A3)', (
   it.each([
     ['ROTATE 90', 'ROTATE', [{ x: 0, y: 0 }, '90'], { x: -50, y: 50 }, 1],
     ['SCALE 2', 'SCALE', [{ x: 0, y: 0 }, '2'], { x: 100, y: 100 }, 4],
+    ['MIRROR (erase source Y)', 'MIRROR', [{ x: 0, y: 0 }, { x: 0, y: 10 }, 'Y'], { x: -50, y: 50 }, 1],
   ] as const)('K: %s keeps the hole where the hatch went', (_n, name, steps, holeCentre, areaFactor) => {
     const s = setup('locked');
     const before = areaOf(s, s.hatch);
@@ -94,10 +95,10 @@ describe('associative hatch keeps its hole when a boundary stays behind (A3)', (
     expect(detached).toEqual([s.hatch.id]);
   });
 
-  it.each(['Y', 'N'])('K: MIRROR (erase source %s) makes a copy that keeps its hole; the locked circle is not tied to it', (erase) => {
+  it('K: MIRROR (erase source N) makes a copy that keeps its hole; the locked circle is not tied to it', () => {
     const s = setup('locked');
     const before = areaOf(s, s.hatch);
-    const { next, detached } = run(s.doc, 'MIRROR', unlocked(s), [{ x: 0, y: 0 }, { x: 0, y: 10 }, erase]);
+    const { next, detached } = run(s.doc, 'MIRROR', unlocked(s), [{ x: 0, y: 0 }, { x: 0, y: 10 }, 'N']);
     const copy = next.entities.find((e): e is HatchEntity => e.type === 'hatch' && e.id !== s.hatch.id)!;
     expect(copy.loops).toHaveLength(2);
     expect(centre(copy.loops[1]).x).toBeCloseTo(-50, 6);

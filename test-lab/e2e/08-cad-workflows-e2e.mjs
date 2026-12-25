@@ -1299,6 +1299,14 @@ export async function runCadWorkflowsSuite({
         await page.waitForSelector('[data-testid="nest-sheet-w"]', { timeout: 4000 });
         const selMeta = await page.locator('.nest-header-meta').innerText();
         assert(/2 part\(s\) detected/i.test(selMeta), `Expected 2 selected parts, got: "${selMeta}"`);
+        // Unchanged 100x60 part remembers Qty=3 from earlier in this drawing; reset all to 1 for the 1/2 oversized check.
+        const bulk1 = page.locator('.nest-bulk-qty-btn', { hasText: /^×1$/ }).first();
+        if (await bulk1.isVisible().catch(() => false)) {
+          await bulk1.click();
+        } else {
+          const qtys = page.locator('[data-testid="nest-part-qty"]');
+          for (let i = 0; i < (await qtys.count()); i++) await qtys.nth(i).fill('1');
+        }
         await page.locator('[data-testid="nest-sheet-w"]').fill('250');
         await page.locator('[data-testid="nest-sheet-h"]').fill('250');
         await page.waitForFunction(
