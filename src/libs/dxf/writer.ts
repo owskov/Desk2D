@@ -3491,8 +3491,9 @@ export function dxfLosses(doc: CadDocument): { xrefs: number; constraints: numbe
 }
 
 /** Keep the decision to warn independent of the translated wording. */
-export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en') {
+export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en', version?: DxfExportVersion) {
   const notes: string[] = [];
+  const info: string[] = [];
   // Large drawings need just one scan and a bounded set of kinds, not a second flat entity list.
   const kinds = new Set<CadEntity['type']>();
   let loaded = 0, unloaded = 0;
@@ -3519,7 +3520,23 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en') {
   if (kinds.has('mline')) notes.push('MLINEs exported as parallel lines');
   if (wallOpenings) notes.push('MLINE wall openings kept as fixed geometry');
   if (kinds.has('wipeout')) notes.push('WIPEOUTs exported as boundary polylines');
-  if (kinds.has('gradient') || kinds.has('region')) notes.push('gradients/regions exported as solid hatch + outline');
+  // GRADIENT and REGION round-trip intact in Desk2D via DESK2D XDATA; only other programs see a simpler fill.
+  const effectiveVersion: DxfExportVersion = version ?? (
+    Object.keys(sanitizeCustomProperties(doc.customProperties)).length > 0 ||
+    (doc.settings.linetypeUnits === 'drawing' &&
+      doc.settings.linetypeModelScale !== undefined &&
+      Number.isFinite(doc.settings.linetypeModelScale) &&
+      doc.settings.linetypeModelScale > 0 &&
+      Math.abs(doc.settings.linetypeModelScale - 1) > 1e-9)
+      ? 'AC1024'
+      : 'AC1015'
+  );
+  if (kinds.has('gradient') && effectiveVersion === 'AC1015') {
+    info.push('Gradients are kept in Desk2D; other programs show a solid fill');
+  }
+  if (kinds.has('region')) {
+    info.push('Regions are kept in Desk2D; other programs show a solid fill and outline');
+  }
   if (kinds.has('arctext')) notes.push('ARCTEXT exploded to per-glyph TEXT');
   if (multilineAttributes) notes.push(trBi('Multi-line attribute values saved on one line', 'Attributværdier med flere linjer er gemt på én linje', lang));
   for (const issue of titleFieldIssues(doc)) notes.push(describeTitleFieldIssue(issue, lang));
@@ -3564,5 +3581,5 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en') {
   const arrayNotice = losses.filter(Boolean).join(' ') || undefined;
   // The log wraps each list in a sentence. Keep the dialog's final period out of that list.
   for (const text of losses) if (text) notes.push(text.replace(/[.。]$/, ''));
-  return { notes, arrayNotice };
+  return { notes, info, arrayNotice };
 }

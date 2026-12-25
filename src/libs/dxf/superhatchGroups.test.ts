@@ -8,6 +8,7 @@ import {
   type BlockDefinition,
   type CadDocument,
   type DimensionEntity,
+  type GradientEntity,
   type InsertEntity,
   type LeaderEntity,
   type LineEntity,
@@ -17,9 +18,11 @@ import {
   type TableEntity,
   type XrefEntity,
 } from '@core/index';
+import { loadAppLanguage } from '@core/i18n';
 import { applySuperHatchFill } from '../../engine/v3Commands';
 import { parseDxfWithStats } from './parser';
-import { writeDxf } from './writer';
+import { inspectDxfExport, writeDxf } from './writer';
+import { dxfExportNotes, saveDetail } from '../export/saveNotice';
 
 type Pair = { code: number; value: string };
 
@@ -524,5 +527,87 @@ describe('DXF group preservation for SUPERHATCH and multi-record entities (Requi
     const after = res.docPatch!(blank);
     expect(after.entities.length).toBeGreaterThan(1);
     expect(blank).toEqual(beforeSnapshot);
+  });
+});
+
+describe('DXF export warnings and info notes (Requirement B)', () => {
+  const makeGradientDoc = (): CadDocument => {
+    const doc = createBlankDocument('GradOnly', 'mm');
+    const grad: GradientEntity = {
+      ...makeBaseProps(doc),
+      id: 'grad1',
+      type: 'gradient',
+      loops: [rectLoop(0, 0, 40, 25)],
+      gradientStyle: 'linear',
+      color1: '#0ea5e9',
+      color2: '#1e3a8a',
+      opacity: 0.85,
+      angle: 45,
+    };
+    doc.entities = [grad];
+    return doc;
+  };
+
+  it('does not treat GRADIENT as a DXF loss; reports truthfully in info that Desk2D keeps it while other programs see a solid fill', () => {
+    const doc = makeGradientDoc();
+    const res = inspectDxfExport(doc, 'en') as { notes: string[]; info?: string[]; arrayNotice?: string };
+    expect(res.notes).toEqual([]);
+    expect(res.arrayNotice).toBeUndefined();
+    expect(res.info).toEqual(['Gradients are kept in Desk2D; other programs show a solid fill']);
+    expect(res.info!.join(' ')).not.toMatch(/region|outline/i);
+
+    // Round-trip confirms GRADIENT really comes back intact in Desk2D.
+    const reopened = parseDxfWithStats(writeDxf(doc), doc.name).doc;
+    const g = reopened.entities.find((e): e is GradientEntity => e.type === 'gradient');
+    expect(g).toBeTruthy();
+    expect(g!.color1.toLowerCase()).toBe('#0ea5e9');
+    expect(g!.color2.toLowerCase()).toBe('#1e3a8a');
+    expect(g!.angle).toBe(45);
+    expect(g!.opacity).toBeCloseTo(0.85, 3);
+  });
+
+  it('keeps REGION out of loss notes and reports it separately from GRADIENT', () => {
+    const doc = createBlankDocument('RegionOnly', 'mm');
+    const reg: RegionEntity = {
+      ...makeBaseProps(doc),
+      id: 'reg1',
+      type: 'region',
+      loops: [rectLoop(0, 0, 30, 20)],
+      fillOpacity: 0.25,
+    };
+    doc.entities = [reg];
+    const res = inspectDxfExport(doc, 'en') as { notes: string[]; info?: string[] };
+    expect(res.notes).toEqual([]);
+    expect(res.info).toEqual(['Regions are kept in Desk2D; other programs show a solid fill and outline']);
+    expect(res.info!.join(' ')).not.toMatch(/gradient/i);
+  });
+
+  it('still reports real losses in notes while keeping GRADIENT in info, and translates both in saveDetail across locales', async () => {
+    const doc = makeGradientDoc();
+    const leader: LeaderEntity = {
+      ...makeBaseProps(doc),
+      id: 'ldr1',
+      type: 'leader',
+      points: [{ x: 0, y: 0 }, { x: 10, y: 10 }],
+      text: 'CALLOUT',
+      textHeight: 2.5,
+    };
+    doc.entities = [...doc.entities, leader];
+    const res = inspectDxfExport(doc, 'en');
+    expect(res.notes).toEqual(['leaders exported as polyline + solid arrowhead + text']);
+    expect(res.info).toEqual(['Gradients are kept in Desk2D; other programs show a solid fill']);
+    // AC1024 writes native gradient records, so no AC1015 solid-fill info note is needed.
+    expect(inspectDxfExport(doc, 'en', 'AC1024').info).toEqual([]);
+
+    const gradInfo = res.info[0];
+    for (const lang of ['da', 'de', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr', 'zh'] as const) {
+      await loadAppLanguage(lang);
+      const translated = saveDetail(gradInfo, lang);
+      expect(translated, `saveDetail(${lang}) must translate gradient info`).not.toBe(gradInfo);
+      expect(translated).toContain('Desk2D');
+      expect(dxfExportNotes([gradInfo], lang)).toBe(translated);
+      const translatedLoss = saveDetail(res.notes[0], lang);
+      expect(translatedLoss, `saveDetail(${lang}) must translate DXF loss notes`).not.toBe(res.notes[0]);
+    }
   });
 });
