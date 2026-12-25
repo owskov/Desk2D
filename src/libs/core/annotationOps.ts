@@ -836,6 +836,60 @@ function findEdit1Candidates(
   return hits;
 }
 
+function commonPrefixLen(a: string, b: string): number {
+  const n = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < n && a.charCodeAt(i) === b.charCodeAt(i)) i++;
+  return i;
+}
+
+function commonSuffixLen(a: string, b: string): number {
+  const n = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < n && a.charCodeAt(a.length - 1 - i) === b.charCodeAt(b.length - 1 - i)) i++;
+  return i;
+}
+
+/** True when `candidate` fixes an accidental doubled/tripled letter or missing vowel in `typo`. */
+function isNaturalTypoFix(typo: string, candidate: string): boolean {
+  // Dropped vowel (e.g. "coolng" -> "cooling", "mountng" -> "mounting", "checkd" -> "checked")
+  if (candidate.length === typo.length + 1) {
+    let ti = 0;
+    let ci = 0;
+    let inserted = '';
+    while (ti < typo.length && ci < candidate.length) {
+      if (typo[ti] === candidate[ci]) {
+        ti++;
+        ci++;
+      } else if (!inserted) {
+        inserted = candidate[ci];
+        ci++;
+      } else {
+        return false;
+      }
+    }
+    if (!inserted && ci < candidate.length) inserted = candidate[ci];
+    if (/[aeiouy]/.test(inserted)) return true;
+  }
+  // Extra repeated letter (e.g. "weldding" -> "welding", "brusheed" -> "brushed")
+  if (typo.length === candidate.length + 1) {
+    let ti = 0;
+    let ci = 0;
+    while (ti < typo.length && ci < candidate.length) {
+      if (typo[ti] === candidate[ci]) {
+        ti++;
+        ci++;
+      } else {
+        const extra = typo[ti];
+        return (ti > 0 && typo[ti - 1] === extra) || (ti + 1 < typo.length && typo[ti + 1] === extra);
+      }
+    }
+    const last = typo[typo.length - 1];
+    return typo.length >= 2 && typo[typo.length - 2] === last;
+  }
+  return false;
+}
+
 function findSuggestions(
   normalized: string,
   englishDict: EnglishSpellDictionary | null,
@@ -851,11 +905,22 @@ function findSuggestions(
     scored.push({ candidate, distance: 1 });
   }
 
-  // 2. Distance-2 candidates when word length > 3 (via length-bucketed 26-bit mask prefilter)
-  if (normalized.length > 3 && scored.length < 6) {
+  // 2. Only search distance-2 when NO distance-1 match exists, and only for words >= 5 chars
+  //    so clean typos are never padded with unrelated distance-2 noise.
+  if (scored.length === 0 && normalized.length >= 5) {
     const mask = wordLetterMask(normalized);
-    const minLen = Math.max(2, normalized.length - 2);
+    const minLen = Math.max(3, normalized.length - 2);
     const maxLen = normalized.length + 2;
+
+    const acceptD2 = (candidate: string) => {
+      if (seen.has(candidate)) return;
+      const distance = editDistance(normalized, candidate);
+      if (distance > 2) return;
+      // Reject distant matches where edits exceed 40% of the longer word (prevents random noise).
+      if (distance / Math.max(normalized.length, candidate.length) > 0.4) return;
+      seen.add(candidate);
+      scored.push({ candidate, distance });
+    };
 
     if (englishDict) {
       for (let len = minLen; len <= maxLen; len++) {
@@ -864,13 +929,7 @@ function findSuggestions(
         const { words, masks } = bucket;
         for (let i = 0; i < words.length; i++) {
           if (popcount32(mask ^ masks[i]) > 4) continue;
-          const candidate = words[i];
-          if (seen.has(candidate)) continue;
-          const distance = editDistance(normalized, candidate);
-          if (distance <= 2) {
-            seen.add(candidate);
-            scored.push({ candidate, distance });
-          }
+          acceptD2(words[i]);
         }
       }
     }
@@ -879,32 +938,30 @@ function findSuggestions(
       const item = CAD_AND_CORE_INDEX[i];
       if (item.word.length < minLen || item.word.length > maxLen) continue;
       if (popcount32(mask ^ item.mask) > 4) continue;
-      if (seen.has(item.word)) continue;
-      const distance = editDistance(normalized, item.word);
-      if (distance <= 2) {
-        seen.add(item.word);
-        scored.push({ candidate: item.word, distance });
-      }
+      acceptD2(item.word);
     }
 
     for (const candidate of customSet) {
-      if (candidate.length < minLen || candidate.length > maxLen || seen.has(candidate)) continue;
-      const distance = editDistance(normalized, candidate);
-      if (distance <= 2) {
-        seen.add(candidate);
-        scored.push({ candidate, distance });
-      }
+      if (candidate.length < minLen || candidate.length > maxLen) continue;
+      acceptD2(candidate);
     }
   }
 
+  const maxResults = d1.size > 0 ? 5 : 4;
   return scored
     .sort((a, b) =>
       a.distance - b.distance ||
       Number(b.candidate[0] === normalized[0]) - Number(a.candidate[0] === normalized[0]) ||
-      Number(!BUILTIN_ENGLISH_AND_CAD.has(a.candidate)) - Number(!BUILTIN_ENGLISH_AND_CAD.has(b.candidate)) ||
+      Number(b.candidate[b.candidate.length - 1] === normalized[normalized.length - 1]) -
+        Number(a.candidate[a.candidate.length - 1] === normalized[normalized.length - 1]) ||
+      Number(isNaturalTypoFix(normalized, b.candidate)) - Number(isNaturalTypoFix(normalized, a.candidate)) ||
+      Number(BUILTIN_ENGLISH_AND_CAD.has(b.candidate)) - Number(BUILTIN_ENGLISH_AND_CAD.has(a.candidate)) ||
+      (commonPrefixLen(normalized, b.candidate) + commonSuffixLen(normalized, b.candidate)) -
+        (commonPrefixLen(normalized, a.candidate) + commonSuffixLen(normalized, a.candidate)) ||
+      Math.abs(a.candidate.length - normalized.length) - Math.abs(b.candidate.length - normalized.length) ||
       a.candidate.localeCompare(b.candidate),
     )
-    .slice(0, 6)
+    .slice(0, maxResults)
     .map(({ candidate }) => candidate);
 }
 
@@ -1023,8 +1080,12 @@ export function spellCheckDocument(
 export function applySpellWordReplacement(
   doc: CadDocument,
   group: readonly SpellIssue[],
-  fixed: string,
+  rawFixed: string,
 ): SpellReplaceResult {
+  const fixed = rawFixed.trim();
+  if (!fixed) {
+    return { doc, changedIds: [], skippedLockedIds: [], lockedLayers: [] };
+  }
   const targetIds = new Set(group.map((issue) => issue.entityId));
   const split = splitLocked(doc, targetIds);
   const editableIds = new Set(split.editable.map((e) => e.id));

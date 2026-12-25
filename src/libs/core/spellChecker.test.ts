@@ -17,7 +17,10 @@ import {
   applySpellWordReplacement,
   createBlankDocument,
   loadCustomSpellDictionary,
+  loadEnglishSpellDictionary,
   makeBaseProps,
+  setEnglishSpellDictionaryForTest,
+  SPELL_DICT_MANIFEST,
   spellCheckDocument,
   spellCheckDocumentReport,
 } from './index';
@@ -138,9 +141,11 @@ describe('SPELL facit accuracy benchmark (B/C/D/E)', () => {
     const rightSugg = caught - badSuggestions.length;
     const top1 = rightSugg - notTop1.length;
     console.log(`[FACIT TYPOS] caught=${caught}/${FACIT_ENGLISH_TYPOS.length} missed=${missed.length} (${missed.join(',')}) rightSugg=${rightSugg}/${caught} top1=${top1}/${caught} badSuggCount=${badSuggestions.length}`);
+    if (notTop1.length) console.log(`[FACIT NOT TOP1] ${notTop1.join(' | ')}`);
     if (badSuggestions.length) console.log(`[FACIT BAD SUGG SAMPLE] ${badSuggestions.slice(0, 10).join(' | ')}`);
     expect(missed).toEqual([]);
     expect(badSuggestions).toEqual([]);
+    expect(notTop1).toEqual([]);
   });
 
   it('never flags CAD terms, command names, materials, measurements, part numbers or abbreviations', () => {
@@ -343,5 +348,94 @@ describe('SPELL language detection, CAD entity types, locked layers & scale (D)'
     expect(new Set(report.issues.map((i) => i.word))).toEqual(new Set(['WELDDING', 'ACCORDNG']));
     expect(elapsedMs).toBeLessThan(2000);
     console.log(`[2000 TEXTS] checked=${report.checkedTextCount} issues=${report.issues.length} elapsed=${elapsedMs.toFixed(1)}ms`);
+  });
+});
+
+describe('SPELL suggestion relevance & user custom fix non-reflagging (E)', () => {
+  it('ranks the intended fix #1 for K6 and common workshop typos without distance-2 noise', () => {
+    const cases: Array<[string, string]> = [
+      ['Weldding', 'Welding'],
+      ['accordng', 'according'],
+      ['brusheed', 'brushed'],
+      ['poweder', 'powder'],
+      ['histroy', 'history'],
+      ['egdes', 'edges'],
+      ['mountng', 'mounting'],
+      ['dimensons', 'dimensions'],
+      ['temprature', 'temperature'],
+      ['instalation', 'installation'],
+      ['specfication', 'specification'],
+      ['paintng', 'painting'],
+      ['grindding', 'grinding'],
+    ];
+    for (const [typo, want] of cases) {
+      const iss = spellCheckDocument(docWithText(`NOTE ${typo} REQUIRED`)).find(
+        (i) => i.word.toLowerCase() === typo.toLowerCase(),
+      );
+      expect(iss, `Expected ${typo} to be flagged`).toBeDefined();
+      expect(iss!.suggestions[0], `Top suggestion for ${typo}`).toBe(want);
+      // Distance-1 typos must not be padded with unrelated distance-2 noise
+      expect(iss!.suggestions.length, `Suggestions for ${typo}: [${iss!.suggestions.join(', ')}]`).toBeLessThanOrEqual(4);
+    }
+    // Specifically verify Weldding suggests Welding #1 and is not padded with unrelated distance-2 words
+    const weldIss = spellCheckDocument(docWithText('Weldding note'))[0];
+    expect(weldIss.suggestions[0]).toBe('Welding');
+    expect(weldIss.suggestions.length).toBeLessThanOrEqual(2);
+    expect(weldIss.suggestions).not.toContain('Wadding');
+    expect(weldIss.suggestions).not.toContain('Wedging');
+  });
+
+  it('returns no bogus suggestions for gibberish / random part tokens', () => {
+    const doc = docWithText('PART QXZZZV AND XZFLANGEBLK');
+    const issues = spellCheckDocument(doc);
+    for (const iss of issues) {
+      expect(iss.suggestions, `Unexpected bogus suggestions for ${iss.word}`).toEqual([]);
+    }
+  });
+
+  it('never re-flags a word the user corrected to a valid English word, phrase, or CAD code, while still flagging typos', () => {
+    const doc = createBlankDocument();
+    doc.entities.push(
+      { ...makeBaseProps(doc), id: 'e1', type: 'text', position: { x: 0, y: 0 }, text: 'Weldding accordng to spec', height: 3.5, rotation: 0, align: 'left' },
+      { ...makeBaseProps(doc), id: 'e2', type: 'text', position: { x: 0, y: 10 }, text: 'MOUNTNG POWEDER', height: 3.5, rotation: 0, align: 'left' },
+    );
+
+    // 1. User manually types "according" for "accordng" (exact K6 bug!)
+    let issues = spellCheckDocument(doc);
+    let next = applySpellWordReplacement(doc, issues.filter((i) => i.word === 'accordng'), '  according  ').doc;
+    issues = spellCheckDocument(next);
+    expect(issues.some((i) => i.word.toLowerCase() === 'according')).toBe(false);
+    expect(issues.some((i) => i.word === 'Weldding')).toBe(true);
+
+    // 2. User manually replaces "Weldding" with multi-word "TIG welding"
+    next = applySpellWordReplacement(next, issues.filter((i) => i.word === 'Weldding'), 'TIG welding').doc;
+    issues = spellCheckDocument(next);
+    expect(issues.some((i) => i.entityId === 'e1')).toBe(false);
+
+    // 3. User replaces "MOUNTNG" with a measurement/code "M8x20" and "POWEDER" with "powder-coated"
+    next = applySpellWordReplacement(next, issues.filter((i) => i.word === 'MOUNTNG'), 'M8x20').doc;
+    issues = spellCheckDocument(next);
+    next = applySpellWordReplacement(next, issues.filter((i) => i.word === 'POWEDER'), 'powder-coated').doc;
+    expect(spellCheckDocument(next)).toEqual([]);
+
+    // 4. If the user types another typo instead of a real word, it IS still flagged
+    const badFix = applySpellWordReplacement(doc, spellCheckDocument(doc).filter((i) => i.word === 'accordng'), 'accordngg').doc;
+    expect(spellCheckDocument(badFix).some((i) => i.word === 'accordngg')).toBe(true);
+  });
+
+  it('loads the 60,388-word Public Domain dictionary lazily and verifies its manifest', async () => {
+    setEnglishSpellDictionaryForTest(null, { disableNodeAutoLoad: true });
+    try {
+      const loaded = await loadEnglishSpellDictionary();
+      expect(loaded).not.toBeNull();
+      expect(loaded!.wordCount).toBe(SPELL_DICT_MANIFEST.wordCount);
+      expect(loaded!.wordCount).toBeGreaterThanOrEqual(60000);
+      expect(loaded!.words.has('according')).toBe(true);
+      expect(loaded!.words.has('brushed')).toBe(true);
+      expect(loaded!.words.has('powder')).toBe(true);
+      expect(loaded!.words.has('weldding')).toBe(false);
+    } finally {
+      setEnglishSpellDictionaryForTest(null);
+    }
   });
 });
