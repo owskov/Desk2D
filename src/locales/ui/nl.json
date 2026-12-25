@@ -10174,5 +10174,19 @@
   "⚠ Exported partial {v0} G-code ({v1}): {v2} — 1 outline was NOT included.": "⚠ Onvolledige {v0} G-code geëxporteerd ({v1}): {v2} — 1 contour is NIET opgenomen.",
   "⚠ Exported partial {v0} G-code ({v1}): {v2} — {v3} outlines were NOT included.": "⚠ Onvolledige {v0} G-code geëxporteerd ({v1}): {v2} — {v3} contouren zijn NIET opgenomen.",
   "Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit · Spindle waits 3 s after M3 to reach speed.": "Z0 is de bovenkant van het materiaal (Z+ erboven, Z− snijdt omlaag) · Bestand voor frees Ø{v0} {v1} · Spindel wacht 3 s na M3 om op toeren te komen.",
-  "Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit.": "Z0 is de bovenkant van het materiaal (Z+ erboven, Z− snijdt omlaag) · Bestand voor frees Ø{v0} {v1}."
+  "Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit.": "Z0 is de bovenkant van het materiaal (Z+ erboven, Z− snijdt omlaag) · Bestand voor frees Ø{v0} {v1}.",
+  "option::Router bit Ø{v0}": "Frees Ø{v0}",
+  "option::Auto corners (recommended)": "Automatische hoeken (aanbevolen)",
+  "option::Pocket/hole corners": "Kamer-/gathoeken",
+  "option::Outline inside corners": "Binnenhoeken van contour",
+  "option::Every corner (also outside — notches the part)": "Alle hoeken (ook buiten — kerft het onderdeel in)",
+  "option::Dog-bone style (relief on the corner diagonal)": "Dogbone-stijl (uitsparing op de hoekdiagonaal)",
+  "option::T-bone style (relief along one edge — hidden in a joint)": "T-bone-stijl (uitsparing langs één zijde — verborgen in verbinding)",
+  "3.0mm 2F Flat Endmill (Wood/Alu)": "3,0 mm 2-snijder vlakfrees (hout/alu)",
+  "6.0mm 2F Flat Endmill (Plywood/MDF)": "6,0 mm 2-snijder vlakfrees (multiplex/MDF)",
+  "1/8\" (3.175mm) 2F Flat Endmill (Wood)": "1/8\" (3,175 mm) 2-snijder vlakfrees (hout)",
+  "1/4\" (6.35mm) 2F Flat Endmill (Plywood/MDF)": "1/4\" (6,35 mm) 2-snijder vlakfrees (multiplex/MDF)",
+  "1.5mm 2F Detail Endmill (PCB/Acrylic)": "1,5 mm 2-snijder detailfrees (PCB/acryl)",
+  "To cut through, set the cut depth to the material thickness + about {v0}.": "Stel voor doorsnijden de snijdiepte in op de materiaaldikte plus ca. {v0}.",
+  "camSim::move": "beweging"
 }

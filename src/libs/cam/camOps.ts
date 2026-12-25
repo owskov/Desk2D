@@ -2207,7 +2207,7 @@ export function exportDocumentToGcode(
       .replace(/[^\x20-\x7E]/g, '')
       .replace(/\s+/g, ' ')
       .trim();
-  const fmtHeaderNum = (n: number): string => String(Number(n.toFixed(3)));
+  const fmtHeaderNum = (n: number): string => String(Number(n.toFixed(outUnits === 'in' ? 4 : 3)));
   const cleanToolName = options.toolName ? sanitizeHeaderText(options.toolName) : '';
   const toolLabel = cleanToolName ? `T${toolNumber} ${cleanToolName}` : `T${toolNumber}`;
   const diaLabel = toolDia !== undefined ? `${fmtHeaderNum(toolDia)} ${outUnits}` : 'not specified';

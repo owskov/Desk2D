@@ -10174,5 +10174,19 @@
   "⚠ Exported partial {v0} G-code ({v1}): {v2} — 1 outline was NOT included.": "⚠ Exported partial {v0} G-code ({v1}): {v2} — 1 outline was NOT included.",
   "⚠ Exported partial {v0} G-code ({v1}): {v2} — {v3} outlines were NOT included.": "⚠ Exported partial {v0} G-code ({v1}): {v2} — {v3} outlines were NOT included.",
   "Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit · Spindle waits 3 s after M3 to reach speed.": "Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit · Spindle waits 3 s after M3 to reach speed.",
-  "Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit.": "Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit."
+  "Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit.": "Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit.",
+  "option::Router bit Ø{v0}": "Router bit Ø{v0}",
+  "option::Auto corners (recommended)": "Auto corners (recommended)",
+  "option::Pocket/hole corners": "Pocket/hole corners",
+  "option::Outline inside corners": "Outline inside corners",
+  "option::Every corner (also outside — notches the part)": "Every corner (also outside — notches the part)",
+  "option::Dog-bone style (relief on the corner diagonal)": "Dog-bone style (relief on the corner diagonal)",
+  "option::T-bone style (relief along one edge — hidden in a joint)": "T-bone style (relief along one edge — hidden in a joint)",
+  "3.0mm 2F Flat Endmill (Wood/Alu)": "3.0mm 2F Flat Endmill (Wood/Alu)",
+  "6.0mm 2F Flat Endmill (Plywood/MDF)": "6.0mm 2F Flat Endmill (Plywood/MDF)",
+  "1/8\" (3.175mm) 2F Flat Endmill (Wood)": "1/8\" (3.175mm) 2F Flat Endmill (Wood)",
+  "1/4\" (6.35mm) 2F Flat Endmill (Plywood/MDF)": "1/4\" (6.35mm) 2F Flat Endmill (Plywood/MDF)",
+  "1.5mm 2F Detail Endmill (PCB/Acrylic)": "1.5mm 2F Detail Endmill (PCB/Acrylic)",
+  "To cut through, set the cut depth to the material thickness + about {v0}.": "To cut through, set the cut depth to the material thickness + about {v0}.",
+  "camSim::move": "move"
 }

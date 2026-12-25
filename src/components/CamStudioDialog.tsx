@@ -80,7 +80,7 @@ import {
   camConfirmToolDepthLabel, camConfirmToolDepthRequiredText, camCutDirectionText, camDepthSummaryText, camSetThroughDepthButtonText,
   camUseKerfBitText, camUseKerfBitAppliedText, camReapplyConfirmText, camReapplyConfirmBtnText, camKerfReplacedText,
   camSwitchFittingBitText, camSwitchedFittingBitText, camLeftOutDetailsText, camConfirmLeftOutLabel,
-  camLeftOutExportBlockedText, camGcodePartialExportedText, camZ0NoteText,
+  camLeftOutExportBlockedText, camGcodePartialExportedText, camZ0NoteText, camThroughDepthHintText, camSimMoveLabel,
 } from './camStudioText';
 
 /** One file of the cut job: the parts of one nest sheet zeroed at its corner, or (sheet null) the drawing's coordinates. */
@@ -1612,7 +1612,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                         }}
                       >
                         {ROUTER_TOOLS.map((t) => (
-                          <option key={t.id} value={t.id}>T{t.toolNumber}: {t.name}</option>
+                          <option key={t.id} value={t.id}>T{t.toolNumber}: {__tr(t.name)}</option>
                         ))}
                         <option value="custom">{tr('Custom diameter…', 'Egen diameter…')}</option>
                       </select>
@@ -1799,7 +1799,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 {camCutDirectionText(camComp === 'G42' && compSupported ? 'conventional' : 'climb', uiLang)}
               </p>
               <p style={hint}>
-                {tr('To cut through, set the cut depth to the material thickness + about', 'Ved gennemskæring sættes dybden til materialetykkelsen plus ca.')} {camGcodeUnit === 'in' ? tr('0.01 in', '0,01 in') : tr('0.3 mm', '0,3 mm')}.
+                {camThroughDepthHintText(camGcodeUnit === 'in' ? tr('0.01 in', '0,01 in') : tr('0.3 mm', '0,3 mm'), uiLang)}
                 {' '}{tr("Feed and spindle start from the bit's recommended values. Holding tabs keep parts attached to the sheet (0 = off).",
                   'Fremføring og spindelhastighed starter ved værktøjets anbefalede værdier. Holdetappe holder emnerne fast i pladen (0 = slået fra).')}
               </p>
@@ -2039,10 +2039,10 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                     {camSim.sheet !== null && <strong data-testid="cam-sim-sheet-name"> · {camSheetName(camSim.sheet, uiLang)}</strong>} —<span style={swatch('var(--accent)')} />{tr('cut', 'snit')} · <span style={swatch('var(--amber)', true)} />{tr('rapid move', 'hurtig bevægelse')} ·{' '}
                     <span style={{ ...swatch('var(--green)'), width: 8, height: 8, borderTop: 'none', borderRadius: 4, background: 'var(--green)' }} />{tr('drill. Scroll to zoom, drag to pan.', 'boring. Rul for at zoome, og træk for at flytte visningen.')}
                   </span>
-                  <span style={{ display: 'flex', gap: 6 }}>
-                    <button type="button" className="mini-btn" aria-label={tr('Zoom in', 'Zoom ind')} onClick={() => zoomBy(1 / 1.5)}>＋</button>
-                    <button type="button" className="mini-btn" aria-label={tr('Zoom out', 'Zoom ud')} onClick={() => zoomBy(1.5)}>－</button>
-                    <button type="button" className="mini-btn" onClick={() => setView(null)}>{tr('Fit', 'Vis alt')}</button>
+                  <span style={{ display: 'flex', gap: 6, flexShrink: 0, alignItems: 'center' }}>
+                    <button type="button" className="mini-btn" style={{ whiteSpace: 'nowrap' }} aria-label={tr('Zoom in', 'Zoom ind')} onClick={() => zoomBy(1 / 1.5)}>＋</button>
+                    <button type="button" className="mini-btn" style={{ whiteSpace: 'nowrap' }} aria-label={tr('Zoom out', 'Zoom ud')} onClick={() => zoomBy(1.5)}>－</button>
+                    <button type="button" className="mini-btn" style={{ whiteSpace: 'nowrap' }} onClick={() => setView(null)}>{tr('Fit', 'Vis alt')}</button>
                   </span>
                 </div>
                 {camSim.comp && (
@@ -2121,8 +2121,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                       style={{ flex: 1 }}
                     />
                   </label>
-                  <span>
-                    {tr('move', 'bevægelse')} {Math.min(camSimStep, sim.segments.length)}/{sim.segments.length}
+                  <span style={{ whiteSpace: 'nowrap' }}>
+                    {camSimMoveLabel(uiLang)} {Math.min(camSimStep, sim.segments.length)}/{sim.segments.length}
                   </span>
                 </div>
                 <p data-testid="cam-time-estimate" style={{ ...hint, marginTop: 6 }}>

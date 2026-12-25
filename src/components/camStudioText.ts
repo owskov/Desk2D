@@ -618,3 +618,8 @@ export const camZ0NoteText = (dia: number, units: 'mm' | 'in', spindleRpm: numbe
   spindleRpm > 0
     ? f('Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit · Spindle waits 3 s after M3 to reach speed.', { v0: n4(dia), v1: units }, lang)
     : f('Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit.', { v0: n4(dia), v1: units }, lang);
+
+export const camThroughDepthHintText = (margin: string, lang: AppLanguage) =>
+  f('To cut through, set the cut depth to the material thickness + about {v0}.', { v0: margin }, lang);
+
+export const camSimMoveLabel = (lang: AppLanguage) => trFmt('move', {}, lang, 'camSim');

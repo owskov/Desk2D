@@ -10174,5 +10174,19 @@
   "⚠ Exported partial {v0} G-code ({v1}): {v2} — 1 outline was NOT included.": "⚠ Unvollständiger {v0}-G-Code exportiert ({v1}): {v2} — 1 Kontur wurde NICHT aufgenommen.",
   "⚠ Exported partial {v0} G-code ({v1}): {v2} — {v3} outlines were NOT included.": "⚠ Unvollständiger {v0}-G-Code exportiert ({v1}): {v2} — {v3} Konturen wurden NICHT aufgenommen.",
   "Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit · Spindle waits 3 s after M3 to reach speed.": "Z0 ist die Oberseite des Materials (Z+ darüber, Z− schneidet nach unten) · Datei für Ø{v0} {v1}-Fräser · Spindel wartet 3 s nach M3 zum Hochlaufen.",
-  "Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit.": "Z0 ist die Oberseite des Materials (Z+ darüber, Z− schneidet nach unten) · Datei für Ø{v0} {v1}-Fräser."
+  "Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit.": "Z0 ist die Oberseite des Materials (Z+ darüber, Z− schneidet nach unten) · Datei für Ø{v0} {v1}-Fräser.",
+  "option::Router bit Ø{v0}": "Fräser Ø{v0}",
+  "option::Auto corners (recommended)": "Automatische Ecken (empfohlen)",
+  "option::Pocket/hole corners": "Taschen-/Lochecken",
+  "option::Outline inside corners": "Innenecken der Kontur",
+  "option::Every corner (also outside — notches the part)": "Alle Ecken (auch außen — kerbt das Teil ein)",
+  "option::Dog-bone style (relief on the corner diagonal)": "Dogbone-Stil (Freistich auf der Eckdiagonale)",
+  "option::T-bone style (relief along one edge — hidden in a joint)": "T-Bone-Stil (Freistich entlang einer Kante — in Verbindung verdeckt)",
+  "3.0mm 2F Flat Endmill (Wood/Alu)": "3,0 mm 2-Schneiden-Schaftfräser (Holz/Alu)",
+  "6.0mm 2F Flat Endmill (Plywood/MDF)": "6,0 mm 2-Schneiden-Schaftfräser (Sperrholz/MDF)",
+  "1/8\" (3.175mm) 2F Flat Endmill (Wood)": "1/8\" (3,175 mm) 2-Schneiden-Schaftfräser (Holz)",
+  "1/4\" (6.35mm) 2F Flat Endmill (Plywood/MDF)": "1/4\" (6,35 mm) 2-Schneiden-Schaftfräser (Sperrholz/MDF)",
+  "1.5mm 2F Detail Endmill (PCB/Acrylic)": "1,5 mm 2-Schneiden-Detailfräser (Platine/Acryl)",
+  "To cut through, set the cut depth to the material thickness + about {v0}.": "Zum Durchschneiden die Schnitttiefe auf die Materialdicke plus ca. {v0} einstellen.",
+  "camSim::move": "Bewegung"
 }

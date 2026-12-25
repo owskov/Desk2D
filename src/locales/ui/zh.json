@@ -10242,5 +10242,19 @@
   "⚠ Exported partial {v0} G-code ({v1}): {v2} — 1 outline was NOT included.": "⚠ 已导出部分 {v0} G-code（{v1}）：{v2} — 有 1 个轮廓未包含在内。",
   "⚠ Exported partial {v0} G-code ({v1}): {v2} — {v3} outlines were NOT included.": "⚠ 已导出部分 {v0} G-code（{v1}）：{v2} — 有 {v3} 个轮廓未包含在内。",
   "Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit · Spindle waits 3 s after M3 to reach speed.": "Z0 为材料上表面（Z+ 在上方，Z− 向下切削）· 适用于 Ø{v0} {v1} 铣刀 · M3 后主轴等待 3 秒达到转速。",
-  "Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit.": "Z0 为材料上表面（Z+ 在上方，Z− 向下切削）· 适用于 Ø{v0} {v1} 铣刀。"
+  "Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit.": "Z0 为材料上表面（Z+ 在上方，Z− 向下切削）· 适用于 Ø{v0} {v1} 铣刀。",
+  "option::Router bit Ø{v0}": "铣刀 Ø{v0}",
+  "option::Auto corners (recommended)": "自动清角（推荐）",
+  "option::Pocket/hole corners": "型腔/孔内角",
+  "option::Outline inside corners": "外轮廓凹角",
+  "option::Every corner (also outside — notches the part)": "全部角（含外角 — 会在零件上切出缺口）",
+  "option::Dog-bone style (relief on the corner diagonal)": "狗骨样式（沿角对角线清角）",
+  "option::T-bone style (relief along one edge — hidden in a joint)": "T 形样式（沿单边清角 — 隐藏在榫接内）",
+  "3.0mm 2F Flat Endmill (Wood/Alu)": "3.0mm 双刃平底立铣刀（木材/铝）",
+  "6.0mm 2F Flat Endmill (Plywood/MDF)": "6.0mm 双刃平底立铣刀（胶合板/MDF）",
+  "1/8\" (3.175mm) 2F Flat Endmill (Wood)": "1/8\" (3.175mm) 双刃平底立铣刀（木材）",
+  "1/4\" (6.35mm) 2F Flat Endmill (Plywood/MDF)": "1/4\" (6.35mm) 双刃平底立铣刀（胶合板/MDF）",
+  "1.5mm 2F Detail Endmill (PCB/Acrylic)": "1.5mm 双刃精细立铣刀（PCB/亚克力）",
+  "To cut through, set the cut depth to the material thickness + about {v0}.": "若要完全切穿，请将切削深度设为材料厚度加约 {v0}。",
+  "camSim::move": "步"
 }

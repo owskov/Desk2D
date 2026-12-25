@@ -318,4 +318,41 @@ describe('fokus-cnc-01 K3: Z0 surface comment, bit diameter, controller-exact G4
     const minZ = Math.min(...sim.segments.map((s) => Math.min(s.zFrom, s.zTo)));
     expect(minZ).toBeCloseTo(-12.3, 3);
   });
+
+  it('preserves 4-decimal inch bit diameters (3/16" = 0.1875 in) in G-code header and translates DOGBONE/KERFCOMP chips & Studio labels in DA/DE', async () => {
+    const { loadAppLanguage, trUi } = await import('@core/index');
+    const { commandChoiceLabel } = await import('@core/commandDisplay');
+    const { camSimMoveLabel, camThroughDepthHintText } = await import('../../components/camStudioText');
+    await Promise.all([loadAppLanguage('da'), loadAppLanguage('de')]);
+
+    // DE Bug 5: 0.1875 in stays exact 0.1875 in (not 0.187 in) in G-code header
+    const { doc } = makePlateWithCutout('in', 1 / 25.4);
+    const t316 = makeCustomRouterTool(4.7625, 'in');
+    const res = exportDocumentToGcode(doc, undefined, {
+      cutDepth: 0.51,
+      stepDown: 0.1,
+      units: 'in',
+      postProcessor: 'mach3',
+      toolNumber: t316.toolNumber,
+      toolName: t316.name,
+      toolDiameter: 0.1875,
+    });
+    expect(res.error).toBeUndefined();
+    expect(res.gcode).toContain('Custom 0.1875in Endmill, diameter 0.1875 in');
+
+    // DA/DE Bug 1: DOGBONE & KERFCOMP option chips translate cleanly
+    expect(commandChoiceLabel({ label: 'Router bit Ø6 mm', keyword: '6' }, 'DOGBONE', 'da')).toBe('Fræser Ø6 mm');
+    expect(commandChoiceLabel({ label: 'Router bit Ø0.1875 in', keyword: '0.1875' }, 'DOGBONE', 'de')).toBe('Fräser Ø0.1875 in');
+    expect(commandChoiceLabel({ label: 'Auto corners (recommended)', keyword: 'AUTO' }, 'DOGBONE', 'da')).toContain('Auto-hjørner');
+    expect(commandChoiceLabel({ label: 'Auto corners (recommended)', keyword: 'AUTO' }, 'DOGBONE', 'de')).toContain('Automatische Ecken');
+
+    // DA/DE Bug 2: preset tool names translate in UI dropdown
+    expect(trUi('6.0mm 2F Flat Endmill (Plywood/MDF)', 'da')).toContain('planfræser');
+    expect(trUi('6.0mm 2F Flat Endmill (Plywood/MDF)', 'de')).toContain('Schaftfräser');
+
+    // DE Bug 3 & Bug 4: German word order in through-cut hint and 'Bewegung' (not 'verschieben') in simulation scrubber
+    expect(camThroughDepthHintText('0,01 in', 'de')).toBe('Zum Durchschneiden die Schnitttiefe auf die Materialdicke plus ca. 0,01 in einstellen.');
+    expect(camSimMoveLabel('de')).toBe('Bewegung');
+    expect(camSimMoveLabel('da')).toBe('bevægelse');
+  });
 });

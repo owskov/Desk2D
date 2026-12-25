@@ -10174,5 +10174,19 @@
   "⚠ Exported partial {v0} G-code ({v1}): {v2} — 1 outline was NOT included.": "⚠ Wyeksportowano częściowy G-code {v0} ({v1}): {v2} — 1 obrys NIE został uwzględniony.",
   "⚠ Exported partial {v0} G-code ({v1}): {v2} — {v3} outlines were NOT included.": "⚠ Wyeksportowano częściowy G-code {v0} ({v1}): {v2} — {v3} obrysów NIE zostało uwzględnionych.",
   "Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit · Spindle waits 3 s after M3 to reach speed.": "Z0 to górna powierzchnia materiału (Z+ powyżej, Z− tnie w dół) · Plik dla frezu Ø{v0} {v1} · Wrzeciono czeka 3 s po M3 na osiągnięcie obrotów.",
-  "Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit.": "Z0 to górna powierzchnia materiału (Z+ powyżej, Z− tnie w dół) · Plik dla frezu Ø{v0} {v1}."
+  "Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit.": "Z0 to górna powierzchnia materiału (Z+ powyżej, Z− tnie w dół) · Plik dla frezu Ø{v0} {v1}.",
+  "option::Router bit Ø{v0}": "Frez Ø{v0}",
+  "option::Auto corners (recommended)": "Automatyczne narożniki (zalecane)",
+  "option::Pocket/hole corners": "Narożniki kieszeni/otworów",
+  "option::Outline inside corners": "Wewnętrzne narożniki konturu",
+  "option::Every corner (also outside — notches the part)": "Wszystkie narożniki (też zewnętrzne — nacina część)",
+  "option::Dog-bone style (relief on the corner diagonal)": "Styl dogbone (podcięcie po przekątnej narożnika)",
+  "option::T-bone style (relief along one edge — hidden in a joint)": "Styl T-bone (podcięcie wzdłuż jednej krawędzi — ukryte w połączeniu)",
+  "3.0mm 2F Flat Endmill (Wood/Alu)": "Frez płaski 3,0 mm 2-ostrzowy (drewno/alu)",
+  "6.0mm 2F Flat Endmill (Plywood/MDF)": "Frez płaski 6,0 mm 2-ostrzowy (sklejka/MDF)",
+  "1/8\" (3.175mm) 2F Flat Endmill (Wood)": "Frez płaski 1/8\" (3,175 mm) 2-ostrzowy (drewno)",
+  "1/4\" (6.35mm) 2F Flat Endmill (Plywood/MDF)": "Frez płaski 1/4\" (6,35 mm) 2-ostrzowy (sklejka/MDF)",
+  "1.5mm 2F Detail Endmill (PCB/Acrylic)": "Frez precyzyjny 1,5 mm 2-ostrzowy (PCB/akryl)",
+  "To cut through, set the cut depth to the material thickness + about {v0}.": "Aby przeciąć na wylot, ustaw głębokość cięcia na grubość materiału plus ok. {v0}.",
+  "camSim::move": "ruch"
 }

@@ -10174,5 +10174,19 @@
   "⚠ Exported partial {v0} G-code ({v1}): {v2} — 1 outline was NOT included.": "⚠ G-code parcial de {v0} exportado ({v1}): {v2} — 1 contorno NO se incluyó.",
   "⚠ Exported partial {v0} G-code ({v1}): {v2} — {v3} outlines were NOT included.": "⚠ G-code parcial de {v0} exportado ({v1}): {v2} — {v3} contornos NO se incluyeron.",
   "Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit · Spindle waits 3 s after M3 to reach speed.": "Z0 es la superficie superior del material (Z+ arriba, Z− corta hacia abajo) · Archivo para fresa Ø{v0} {v1} · El husillo espera 3 s tras M3 para alcanzar velocidad.",
-  "Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit.": "Z0 es la superficie superior del material (Z+ arriba, Z− corta hacia abajo) · Archivo para fresa Ø{v0} {v1}."
+  "Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit.": "Z0 es la superficie superior del material (Z+ arriba, Z− corta hacia abajo) · Archivo para fresa Ø{v0} {v1}.",
+  "option::Router bit Ø{v0}": "Fresa Ø{v0}",
+  "option::Auto corners (recommended)": "Esquinas automáticas (recomendado)",
+  "option::Pocket/hole corners": "Esquinas de huecos/bolsillos",
+  "option::Outline inside corners": "Esquinas interiores del contorno",
+  "option::Every corner (also outside — notches the part)": "Todas las esquinas (también exteriores — muesca la pieza)",
+  "option::Dog-bone style (relief on the corner diagonal)": "Estilo dogbone (alivio en la diagonal de la esquina)",
+  "option::T-bone style (relief along one edge — hidden in a joint)": "Estilo T-bone (alivio junto a un borde — oculto en la unión)",
+  "3.0mm 2F Flat Endmill (Wood/Alu)": "Fresa plana 3,0 mm 2 filos (madera/alu)",
+  "6.0mm 2F Flat Endmill (Plywood/MDF)": "Fresa plana 6,0 mm 2 filos (contrachapado/MDF)",
+  "1/8\" (3.175mm) 2F Flat Endmill (Wood)": "Fresa plana 1/8\" (3,175 mm) 2 filos (madera)",
+  "1/4\" (6.35mm) 2F Flat Endmill (Plywood/MDF)": "Fresa plana 1/4\" (6,35 mm) 2 filos (contrachapado/MDF)",
+  "1.5mm 2F Detail Endmill (PCB/Acrylic)": "Fresa de detalle 1,5 mm 2 filos (PCB/acrílico)",
+  "To cut through, set the cut depth to the material thickness + about {v0}.": "Para cortar de lado a lado, ajuste la profundidad al espesor del material más aprox. {v0}.",
+  "camSim::move": "movimiento"
 }
