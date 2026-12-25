@@ -1341,7 +1341,7 @@
         "Você pode colocar uma expressão LISP em uma linha, por exemplo (setq r 10) e depois usar !r como entrada."
       ],
       "tips": [
-        "Se o nome de um comando for digitado errado, o erro indica o número da linha e sugere o comando mais próximo (CIRCEL → CIRCLE)."
+        "Se o nome de um comando for digitado errado, o erro indica o número da linha e sugere o comando mais próximo (CIRCEL → CIRCLE). Um script que roda por mais de 10 segundos para na linha em que chegou; o que já foi executado é mantido, e um único Ctrl+Z desfaz tudo."
       ]
     },
     "scripts-lisp": {
@@ -1373,7 +1373,7 @@
       ],
       "tips": [
         "Exemplo – numerar os círculos selecionados: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",
-        "Os erros mostram a linha da expressão que falhou."
+        "Os erros mostram a linha da expressão que falhou. Um código que roda por mais de 10 segundos (por exemplo, um loop infinito) é interrompido, e nada é alterado no desenho."
       ]
     },
     "scripts-js": {

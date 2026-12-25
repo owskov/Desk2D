@@ -699,6 +699,7 @@
   "cmd.history::SKETCHDIM is a Preview feature. Turn on “Show Preview / Experimental Features” in Settings to use Sketch Dim.": "SKETCHDIM is a Preview feature. Turn on “Show Preview / Experimental Features” in Settings to use Sketch Dim.",
   "nest::Running…": "Running…",
   "script::Running…": "Running…",
+  "script::Nothing in the drawing was changed.": "Nothing in the drawing was changed.",
   " object": " object",
   "call": "call",
   "Applying…": "Applying…",

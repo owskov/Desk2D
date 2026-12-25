@@ -699,6 +699,7 @@
   "cmd.history::SKETCHDIM is a Preview feature. Turn on “Show Preview / Experimental Features” in Settings to use Sketch Dim.": "SKETCHDIM är en förhandsfunktion. Slå på ”Visa förhands- / experimentella funktioner” i Inställningar för att använda Skissmått.",
   "nest::Running…": "Körs…",
   "script::Running…": "Körs…",
+  "script::Nothing in the drawing was changed.": "Ritningen har inte ändrats.",
   " object": " objekt",
   "call": "anrop",
   "Applying…": "Tillämpar…",

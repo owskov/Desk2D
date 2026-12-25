@@ -699,6 +699,7 @@
   "cmd.history::SKETCHDIM is a Preview feature. Turn on “Show Preview / Experimental Features” in Settings to use Sketch Dim.": "SKETCHDIM est une fonctionnalité en aperçu. Activez « Afficher les fonctionnalités en aperçu / expérimentales » dans les Paramètres pour utiliser Cote d'esquisse.",
   "nest::Running…": "En cours…",
   "script::Running…": "En cours…",
+  "script::Nothing in the drawing was changed.": "Rien n'a été modifié dans le dessin.",
   " object": " objet",
   "call": "appel",
   "Applying…": "Application…",

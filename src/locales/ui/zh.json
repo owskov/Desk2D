@@ -604,6 +604,7 @@
   "cmd.history::SKETCHDIM is a Preview feature. Turn on “Show Preview / Experimental Features” in Settings to use Sketch Dim.": "SKETCHDIM 是预览功能。请在“设置”中打开“显示预览 / 实验性功能”以使用“草图尺寸”。",
   "nest::Running…": "运行中…",
   "script::Running…": "运行中…",
+  "script::Nothing in the drawing was changed.": "图纸未做任何更改。",
   " object": " 个对象",
   "call": "次调用",
   "Applying…": "正在应用…",
