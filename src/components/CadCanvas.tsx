@@ -104,6 +104,7 @@ import {
   isPickingRotationReference,
   isRotateAngleStep,
   cursorValueKind,
+  formatScaleRefLength,
   scaleFactorFromDrag,
   PLACEBLOCK_FIELD_VALUES,
 } from '../engine/commandRunner';
@@ -905,6 +906,23 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   const needsReferenceAngle = isPickingRotationReference(activeCommand);
 
+  const scaleRefMode =
+    activeCommand?.name === 'SCALE' &&
+    activeCommand.step === 1 &&
+    (activeCommand.mode === 'REF_BASE' ||
+      activeCommand.mode === 'REF_SECOND' ||
+      activeCommand.mode === 'REF_NEW' ||
+      activeCommand.mode === 'REF_NEW_FIRST' ||
+      activeCommand.mode === 'REF_NEW_SECOND')
+      ? activeCommand.mode
+      : null;
+  const scaleRefLengthHud =
+    scaleRefMode === 'REF_SECOND' || scaleRefMode === 'REF_NEW' || scaleRefMode === 'REF_NEW_SECOND';
+  const scaleRefShown =
+    scaleRefMode && (activeCommand?.numbers?.[0] ?? 0) > 0
+      ? formatScaleRefLength(activeCommand!.numbers![0], doc.settings.precision)
+      : null;
+
   // Clear stale snap and angle inputs when switching reference anchors.
   useEffect(() => {
     if ((!activeCommand && !activeGrip) || needsReferenceAngle) {
@@ -918,6 +936,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       setDynAng('');
     }
   }, [activeCommand, activeGrip, needsReferenceAngle]);
+
+  // Clear typed DYN length whenever SCALE Reference switches between sub-steps so stale digits never carry over.
+  useEffect(() => {
+    if (scaleRefMode) {
+      setDynDist('');
+      setDynAng('');
+      setDynAnchor(null);
+      setDynFieldFocused(null);
+    }
+  }, [scaleRefMode]);
 
   // A new reference direction takes an absolute angle. The engine subtracts the reference.
   const referenceDirection = activeCommand?.name === 'ROTATE' && activeCommand.mode === 'REF_NEW';
@@ -943,6 +971,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // A positive factor typed at the cursor. The preview and a click use it, like Enter.
   const typedFactorRaw = cursorKind === 'factor' && dynDist.trim() ? parseNumberExpr(normalizeCursorNumber(dynDist.trim())) : null;
   const typedFactor = typedFactorRaw !== null && typedFactorRaw > 0 ? typedFactorRaw : null;
+  // A positive new length typed at the cursor during SCALE Reference drives the live preview before Enter/click.
+  const typedScaleNewLenRaw =
+    (scaleRefMode === 'REF_NEW' || scaleRefMode === 'REF_NEW_SECOND') && dynDist.trim()
+      ? parseNumberExpr(normalizeCursorNumber(dynDist.trim()))
+      : null;
+  const typedScaleNewLen = typedScaleNewLenRaw !== null && typedScaleNewLenRaw > 0 ? typedScaleNewLenRaw : null;
 
   // FR-016: Capture Tab or numeric/sign keystrokes during base-point commands to focus Dynamic Input HUD directly
   useEffect(() => {
@@ -1318,9 +1352,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const angle = typedRotation * Math.PI / 180;
         previewPoint = { x: base.x + radius * Math.cos(angle), y: base.y + radius * Math.sin(angle) };
       }
-      // A typed scale factor previews exactly that factor, as Enter or a click will apply it.
-      const prev = computeCommandPreview(activeCommand, previewPoint ?? null, doc, viewZoom,
-        typedFactor !== null ? { scaleFactor: typedFactor } : undefined);
+      // A typed scale factor or SCALE Reference new length previews exactly that size, as Enter or a click will apply it.
+      const scaleTyped =
+        typedFactor !== null || typedScaleNewLen !== null
+          ? {
+              ...(typedFactor !== null ? { scaleFactor: typedFactor } : {}),
+              ...(typedScaleNewLen !== null ? { newLength: typedScaleNewLen } : {}),
+            }
+          : undefined;
+      const prev = computeCommandPreview(activeCommand, previewPoint ?? null, doc, viewZoom, scaleTyped);
       previewEntities = prev.entities;
       rubberBands = prev.rubberBands;
     } else if (sketchDimEdit?.blockers?.length && doc.activeSpace === 'model') {
@@ -1674,6 +1714,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     cursorWorld,
     typedRotation,
     typedFactor,
+    typedScaleNewLen,
     referenceDirection,
     activeCommand,
     theme,
@@ -2350,7 +2391,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         else commitDynInput();
         return;
       }
-      if (typedFactor !== null && e.button === 0) {
+      if ((typedFactor !== null || typedScaleNewLen !== null) && e.button === 0) {
         commitDynInput();
         return;
       }
@@ -3120,7 +3161,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           // The Reference chip is outside the viewport. Keep Tab available before the next mouse move.
           const hudPos = dynAnchor ?? (rotateDegrees ? angleOrigin : null) ?? cursorScreen ?? { x: size.width / 2, y: size.height - 70 };
           const hudPoint = liveInference?.point ?? snap?.point ?? cursorWorld;
-          const hudW = rotateDegrees ? angleHud.width : cursorKind ? 110 : 196;
+          const hudW = rotateDegrees ? angleHud.width : scaleRefLengthHud ? 210 : cursorKind ? 110 : 196;
           const hudH = angleHud.height;
           const gap = rotateDegrees ? angleHud.gap : 20;
           const margin = angleHud.margin;
@@ -3165,6 +3206,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             onMouseUp={(e) => e.stopPropagation()}
             onMouseMove={(e) => e.stopPropagation()}
           >
+            {scaleRefLengthHud && (
+              <span
+                data-testid="scale-ref-hud-label"
+                style={{ opacity: 0.88, whiteSpace: 'nowrap', fontWeight: 500 }}
+              >
+                {scaleRefMode === 'REF_SECOND'
+                  ? __tr('2nd ref pt')
+                  : scaleRefMode === 'REF_NEW'
+                    ? `Ref ${scaleRefShown ?? ''} → ${__tr('New length')}`
+                    : `Ref ${scaleRefShown ?? ''} → ${__tr('2nd point')}`}
+              </span>
+            )}
             {!rotateDegrees && hudPoint && <input
               ref={dynDistRef}
               aria-label={__tr(cursorKind === 'factor' ? "Dynamic Scale Factor" : cursorKind === 'angle' ? "Dynamic Angle"
@@ -3199,7 +3252,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 if (e.key === 'Tab') {
                   e.preventDefault();
                   e.stopPropagation();
-                  if (cursorKind) return;
+                  if (cursorKind || scaleRefLengthHud) return;
                   dynAngRef.current?.focus();
                   dynAngRef.current?.select();
                 } else if (e.key === 'Enter') {
@@ -3229,8 +3282,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             />}
             {cursorKind === 'factor' && <span aria-hidden="true">×</span>}
             {cursorKind === 'angle' && <span aria-hidden="true">°</span>}
-            {!cursorKind && <span style={{ opacity: 0.7 }}>∠</span>}
-            {!cursorKind && <input
+            {!cursorKind && !scaleRefLengthHud && <span style={{ opacity: 0.7 }}>∠</span>}
+            {!cursorKind && !scaleRefLengthHud && <input
               ref={dynAngRef}
               data-reference-angle={referenceDirection ? true : undefined}
               title={rotateDegrees ? (uiLang === 'da' ? 'Skriv vinklen og tryk Enter' : 'Type the angle and press Enter') : undefined}
@@ -3313,7 +3366,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 fontSize: 11,
               }}
             />}
-            {!cursorKind && <span>°</span>}
+            {!cursorKind && !scaleRefLengthHud && <span>°</span>}
           </div>
           );
         })();
@@ -3709,6 +3762,53 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 background: isLight ? 'rgba(255, 255, 255, 0.94)' : 'rgba(15, 23, 42, 0.92)',
                 color: isLight ? '#0f172a' : '#e2e8f0',
                 border: `1px solid ${eraseCount > 0 ? '#f87171' : '#38bdf8'}`,
+                borderRadius: 4,
+                padding: '2px 7px',
+                fontSize: 11,
+                fontWeight: 500,
+                boxShadow: '0 2px 6px rgba(0,0,0,0.22)',
+              }}
+            >
+              {hintText}
+            </div>
+          );
+        })()}
+
+      {doc.activeSpace === 'model' &&
+        doc.settings.dynInput &&
+        !doc.settings.suppressCursorBadges &&
+        cursorScreen &&
+        (scaleRefMode === 'REF_BASE' || scaleRefMode === 'REF_NEW_FIRST') && (() => {
+          const hintText =
+            scaleRefMode === 'REF_BASE'
+              ? __tr('1st reference point (or type length)')
+              : `Ref ${scaleRefShown ?? ''} · ${__tr('1st point of new length')}`;
+          const estW = Math.min(300, Math.max(160, hintText.length * 7 + 16));
+          const estH = 24;
+          const gap = 18;
+          const margin = 8;
+          const left =
+            cursorScreen.x + gap + estW <= size.width - margin
+              ? Math.max(margin, cursorScreen.x + gap)
+              : Math.max(margin, cursorScreen.x - gap - estW);
+          const top =
+            cursorScreen.y + gap + estH <= size.height - margin
+              ? Math.max(margin, cursorScreen.y + gap)
+              : Math.max(margin, cursorScreen.y - gap - estH);
+          const isLight = theme === 'light';
+          return (
+            <div
+              data-testid="scale-ref-cursor-hint"
+              style={{
+                position: 'absolute',
+                left,
+                top,
+                zIndex: 35,
+                pointerEvents: 'none',
+                whiteSpace: 'nowrap',
+                background: isLight ? 'rgba(255, 255, 255, 0.94)' : 'rgba(15, 23, 42, 0.92)',
+                color: isLight ? '#0f172a' : '#e2e8f0',
+                border: '1px solid #38bdf8',
                 borderRadius: 4,
                 padding: '2px 7px',
                 fontSize: 11,

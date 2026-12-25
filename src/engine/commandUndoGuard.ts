@@ -154,6 +154,7 @@ export function isOpenCliQuestionPrompt(cmd: ActiveCommandState): boolean {
 export function classifyActiveCommandCtrlZ(cmd: ActiveCommandState): ActiveCommandCtrlZAction {
   // Literal text-entry mode (e.g. LEADER TEXT) or sub-option prompt (e.g. SKETCH TOL) must cancel rather than submit "U".
   if (cmd.mode === 'TEXT' || cmd.mode === 'TOL' || cmd.mode === 'TURNS') return 'cancel_only';
+  if (cmd.name === 'SCALE' && cmd.step === 1) return 'step_undo';
   const hasPlacedSteps =
     cmd.points.length > 0 ||
     (cmd.polyVerts?.length ?? 0) > 1 ||

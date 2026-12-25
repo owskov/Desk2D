@@ -73,7 +73,9 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
       return mode === 'D1' || mode === 'D2' ? 'number-only' : 'point';
 
     case 'SCALE':
-      return step === 1 ? 'number-or-point' : 'point';
+      if (step !== 1) return 'point';
+      if (mode === 'REF_NEW_FIRST' || mode === 'REF_NEW_SECOND') return 'point';
+      return 'number-or-point';
 
     case 'ROTATE':
       if (step !== 1) return 'point';

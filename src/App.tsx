@@ -11886,9 +11886,9 @@ export const App: React.FC = () => {
   const activeSaveFormat = resolveDrawingFileFormat(currentTab.sourceFileName, defaultDrawingFormat);
 
   const activeTrace = doc.activeTraceId ? doc.traces?.find((t) => t.id === doc.activeTraceId) ?? null : null;
-  const canUndo = currentTab.beditSession
-    ? currentTab.beditSession.undoStack.length > 0
-    : currentTab.undoStack.length > 0;
+  const canUndo =
+    (currentTab.beditSession ? currentTab.beditSession.undoStack.length > 0 : currentTab.undoStack.length > 0) ||
+    Boolean(activeCommand?.name === 'SCALE' && activeCommand.step === 1);
   const canRedo = currentTab.beditSession
     ? currentTab.beditSession.redoStack.length > 0
     : currentTab.redoStack.length > 0;

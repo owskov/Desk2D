@@ -386,6 +386,7 @@
       ],
       "steps": [
         "Transformeer geselecteerde objecten met MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) en STRETCH (S).",
+        "Kies in SCALE voor Referentie (R) om de oude lengte in te typen of twee punten aan te klikken om deze te meten (ook het basispunt), en typ daarna de nieuwe lengte, klik vanaf het basispunt of kies Punten (P) om de nieuwe lengte tussen twee punten te meten. Ongedaan maken (U of Ctrl+Z) gaat één stap terug binnen het commando.",
         "Gebruik in TRIM Snijrand kiezen om de volgende snede tot één contour te beperken. Dat helpt als het origineel en een verschoven kopie dezelfde cirkel kruisen.",
         "Werk kruisingen en hoeken netjes af met TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) en JOIN (J).",
         "TRIM en BREAK werken ook op ellipsen, ellipsbogen en open of gesloten splines; STRETCH verplaatst één eindpunt van een boog met behoud van het andere uiteinde en de booghoogte; JOIN voegt collineaire lijnen samen tot één lijn en bogen op dezelfde cirkel tot één boog; LENGTHEN werkt op open polylijnen (met behoud van middelpunt en straal bij eindbogen) en open splines.",

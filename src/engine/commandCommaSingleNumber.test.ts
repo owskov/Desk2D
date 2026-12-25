@@ -278,6 +278,7 @@ describe('komma-forvalg-tal-01: single-number steps never misread a comma-pair a
       { name: 'POLYGON radius', build: () => walkToState(createBlankDocument(), 'POLYGON', [{ text: '6' }, { pt: { x: 100, y: 100 } }]) },
       { name: 'SCALE factor', build: () => walkToState(docWithLine(), 'SCALE', [{ pt: { x: 100, y: 100 } }], true) },
       { name: 'SCALE REF_BASE', build: () => walkToState(docWithLine(), 'SCALE', [{ pt: { x: 100, y: 100 } }, { text: 'R' }], true) },
+      { name: 'SCALE REF_SECOND', build: () => walkToState(docWithLine(), 'SCALE', [{ pt: { x: 100, y: 100 } }, { text: 'R' }, { pt: { x: 0, y: 0 } }], true) },
       { name: 'SCALE REF_NEW', build: () => walkToState(docWithLine(), 'SCALE', [{ pt: { x: 100, y: 100 } }, { text: 'R' }, { text: '50' }], true) },
       { name: 'ROTATE angle', build: () => walkToState(docWithLine(), 'ROTATE', [{ pt: { x: 100, y: 100 } }], true) },
       { name: 'ROTATE REF_NEW', build: () => walkToState(docWithLine(), 'ROTATE', [{ pt: { x: 100, y: 100 } }, { text: 'R' }, { text: '30' }], true) },

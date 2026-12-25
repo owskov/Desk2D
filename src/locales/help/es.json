@@ -350,6 +350,7 @@
       ],
       "steps": [
         "Transforma los objetos seleccionados con MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) y STRETCH (S).",
+        "En SCALE puede elegir Referencia (R) para escribir la longitud anterior o hacer clic en dos puntos para medirla (incluido el punto base), y luego escribir la nueva longitud, hacer clic desde el punto base o elegir Puntos (P) para medir la nueva longitud entre dos puntos. Deshacer (U o Ctrl+Z) retrocede un paso dentro del comando.",
         "En TRIM, use Elegir borde de corte para limitar el siguiente corte a un solo contorno. Esto ayuda cuando el original y una copia desfasada cruzan el mismo círculo.",
         "Limpia intersecciones con TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) y JOIN (J).",
         "TRIM y BREAK también funcionan en elipses, arcos elípticos y splines abiertos o cerrados; STRETCH mueve un extremo de un arco conservando el otro extremo y la altura del arco; JOIN une líneas colineales en una sola línea y arcos sobre el mismo círculo en un solo arco; y LENGTHEN funciona en polilíneas abiertas (conservando centro y radio en arcos extremos) y splines abiertos.",
