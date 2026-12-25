@@ -1,4 +1,4 @@
-import { bboxExpand, bboxUnion, emptyBBox, intersectSegments, isBBoxValid, Point2D, pt, type BBox } from '@geom/index';
+import { angleBetweenPoints, arcSweepCCW, bboxExpand, bboxUnion, dist, emptyBBox, intersectSegments, isBBoxValid, normalizeAngle, Point2D, polarPoint, pt, type BBox } from '@geom/index';
 import {
   BlockAttrParamLink,
   BlockDefinition,
@@ -110,11 +110,35 @@ export function resolveDimensionCollisions(
   }
 
   const placed: Array<{ x: number; y: number; w: number; h: number }> = [];
-  const placedLines: Array<{ geometry: ReturnType<typeof computeDimensionGeometry>; direction: Point2D }> = [];
+  const placedLines: Array<{ geometry: ReturnType<typeof computeDimensionGeometry>; direction: Point2D; dim: DimensionEntity }> = [];
   const updates = new Map<string, Point2D>();
   const unresolvedIds: string[] = [];
   let adjustedCount = 0;
   let unresolvedCount = 0;
+
+  const arcChords = (arc: NonNullable<ReturnType<typeof computeDimensionGeometry>['arc']>, steps = 12): Array<[Point2D, Point2D]> => {
+    const sweep = arcSweepCCW(arc.startAngle, arc.endAngle);
+    const segs: Array<[Point2D, Point2D]> = [];
+    let prev = polarPoint(arc.center, arc.radius, arc.startAngle);
+    for (let s = 1; s <= steps; s++) {
+      const next = polarPoint(arc.center, arc.radius, arc.startAngle + (sweep * s) / steps);
+      segs.push([prev, next]);
+      prev = next;
+    }
+    return segs;
+  };
+  const pointInSweptSector = (
+    p: Point2D,
+    arc0: NonNullable<ReturnType<typeof computeDimensionGeometry>['arc']>,
+    arc1: NonNullable<ReturnType<typeof computeDimensionGeometry>['arc']>,
+  ): boolean => {
+    const r = dist(arc1.center, p);
+    if (r <= arc0.radius + 1e-6 || r >= arc1.radius - 1e-6) return false;
+    const sweep = arcSweepCCW(arc1.startAngle, arc1.endAngle);
+    const rel = normalizeAngle(angleBetweenPoints(arc1.center, p) - arc1.startAngle);
+    return rel <= sweep + 1e-6;
+  };
+  const sameCenter = (a: Point2D, b: Point2D) => dist(a, b) < 1e-3;
 
   for (const d of dims) {
     const ds = resolveDimStyle(d, doc);
@@ -151,9 +175,43 @@ export function resolveDimensionCollisions(
     };
     const collidesAt = (b: { x: number; y: number; w: number; h: number }) =>
       hitsFixed(b) || placed.some((p) => Math.abs(b.x - p.x) < (b.w + p.w) * 0.5 && Math.abs(b.y - p.y) < (b.h + p.h) * 0.5);
-    // A moved dimension line must not run through a text either (the label alone is not enough).
-    const lineHitsFixed = (g: ReturnType<typeof computeDimensionGeometry>) =>
-      !g.arc && fixedBoxes.some((o) => segmentTouchesBox(g.dimLineStart, g.dimLineEnd, o));
+    // A moved dimension line or arc must not run through a text either (the label alone is not enough).
+    const lineHitsFixed = (g: ReturnType<typeof computeDimensionGeometry>) => {
+      if (!g.arc) return fixedBoxes.some((o) => segmentTouchesBox(g.dimLineStart, g.dimLineEnd, o));
+      const strokes = [...arcChords(g.arc), ...extensions(g)];
+      return fixedBoxes.some((o) => strokes.some(([a, b]) => segmentTouchesBox(a, b, o)));
+    };
+    const arcIntrudesOnNeighbor = (g: ReturnType<typeof computeDimensionGeometry>) => {
+      if (!g.arc || !g0.arc) return false;
+      const gArc = g.arc;
+      const gStrokes = [...arcChords(gArc), ...extensions(g)];
+      for (let pi = 0; pi < placedLines.length; pi++) {
+        const pl = placedLines[pi];
+        const concentric = Boolean(pl.geometry.arc && sameCenter(pl.geometry.arc.center, gArc.center));
+        const pb = placed[pi];
+        const pBox: BBox = { minX: pb.x - pb.w * 0.5, minY: pb.y - pb.h * 0.5, maxX: pb.x + pb.w * 0.5, maxY: pb.y + pb.h * 0.5 };
+        if (gStrokes.some(([a, b]) => segmentTouchesBox(a, b, pBox))) return true;
+        if (concentric) continue;
+        if (pointInSweptSector({ x: pb.x, y: pb.y }, g0.arc, gArc)) return true;
+        const pStrokes: Array<[Point2D, Point2D]> = [
+          ...(pl.geometry.arc ? arcChords(pl.geometry.arc) : [[pl.geometry.dimLineStart, pl.geometry.dimLineEnd] as [Point2D, Point2D]]),
+          ...extensions(pl.geometry),
+        ];
+        for (const [a1, b1] of gStrokes) {
+          for (const [a2, b2] of pStrokes) {
+            const hit = intersectSegments(a1, b1, a2, b2);
+            if (hit && hit.t1 > 1e-6 && hit.t1 < 1 - 1e-6 && hit.t2 > 1e-6 && hit.t2 < 1 - 1e-6) return true;
+          }
+        }
+      }
+      // Do not expand an angular/arc dimension across another (non-concentric) dimension's anchor points either.
+      for (const other of dims) {
+        if (other.id === d.id) continue;
+        if (other.dimType === d.dimType && sameCenter(other.p1, gArc.center)) continue;
+        if (pointInSweptSector(other.p1, g0.arc, gArc) || pointInSweptSector(other.p2, g0.arc, gArc)) return true;
+      }
+      return false;
+    };
 
     // Move direction: away from the measured object — the normal of the dimension line (linear/aligned) or
     // radially (angular/arc). The text point also decides what is measured (auto horizontal/vertical, the
@@ -204,7 +262,7 @@ export function resolveDimensionCollisions(
       const g = computeDimensionGeometry({ ...d, textPos: pt(cx, cy) }, doc);
       if (g.label !== g0.label || Math.abs(g.value - g0.value) > 1e-9 * Math.max(1, Math.abs(g0.value))) continue;
       const b = drawnBox(cx, cy);
-      if (collidesAt(b) || crosses(g) || lineHitsFixed(g)) continue;
+      if (collidesAt(b) || crosses(g) || lineHitsFixed(g) || arcIntrudesOnNeighbor(g)) continue;
       tx = cx;
       ty = cy;
       box = b;
@@ -218,7 +276,7 @@ export function resolveDimensionCollisions(
     }
 
     placed.push(box);
-    placedLines.push({ geometry, direction: dir });
+    placedLines.push({ geometry, direction: dir, dim: d });
     if (moved) {
       adjustedCount++;
       updates.set(d.id, pt(tx, ty));
