@@ -10113,5 +10113,17 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Radio {radius} aplicado entre círculos.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Radio {radius} aplicado entre círculos ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Radio {radius} aplicado entre arcos.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Radio {radius} aplicado entre arcos ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Radio {radius} aplicado entre arcos ({removed}).",
+  "option:LENGTHEN::Delta": "Delta",
+  "option:LENGTHEN::Percent": "Porcentaje",
+  "option:LENGTHEN::Total": "Total",
+  "LENGTHEN: Delta length cannot be 0 — enter a positive number to lengthen or a negative number to shorten.": "LENGTHEN: La longitud delta no puede ser 0 — introduzca un número positivo para alargar o uno negativo para acortar.",
+  "LENGTHEN: Percentage must be greater than 0 (for example 150 to lengthen or 50 to shorten).": "LENGTHEN: El porcentaje debe ser mayor que 0 (por ejemplo, 150 para alargar o 50 para acortar).",
+  "LENGTHEN: Total length must be greater than 0.": "LENGTHEN: La longitud total debe ser mayor que 0.",
+  "LENGTHEN: Enter a delta length (positive to lengthen, negative to shorten), or choose Delta, Percent, or Total.": "LENGTHEN: Introduzca una longitud delta (positiva para alargar, negativa para acortar) o elija Delta, Porcentaje o Total.",
+  "LENGTHEN: Enter a percentage greater than 0 (for example 150 or 50), or choose Delta, Percent, or Total.": "LENGTHEN: Introduzca un porcentaje mayor que 0 (por ejemplo, 150 o 50) o elija Delta, Porcentaje o Total.",
+  "LENGTHEN: Enter a total length greater than 0, or choose Delta, Percent, or Total.": "LENGTHEN: Introduzca una longitud total mayor que 0 o elija Delta, Porcentaje o Total.",
+  "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Introduzca primero una longitud delta (positiva o negativa) y luego haga clic en un objeto.",
+  "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Introduzca primero un porcentaje mayor que 0 y luego haga clic en un objeto.",
+  "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Introduzca primero una longitud total mayor que 0 y luego haga clic en un objeto."
 }

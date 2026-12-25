@@ -10172,5 +10172,17 @@
   "log::FILLET: Applied radius {v0} between circles.": "FILLET: Afrunding med radius {v0} oprettet mellem cirkler.",
   "log::FILLET: Applied radius {v0} between circles (removed {v1} invalidated constraint(s)).": "FILLET: Afrunding med radius {v0} oprettet mellem cirkler. Fjernede bindinger: {v1}.",
   "log::FILLET: Applied radius {v0} between arcs.": "FILLET: Afrunding med radius {v0} oprettet mellem buer.",
-  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: Afrunding med radius {v0} oprettet mellem buer. Fjernede bindinger: {v1}."
+  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: Afrunding med radius {v0} oprettet mellem buer. Fjernede bindinger: {v1}.",
+  "option:LENGTHEN::Delta": "Delta",
+  "option:LENGTHEN::Percent": "Procent",
+  "option:LENGTHEN::Total": "Total",
+  "LENGTHEN: Delta length cannot be 0 — enter a positive number to lengthen or a negative number to shorten.": "LENGTHEN: Længdeændring kan ikke være 0 — indtast et positivt tal for at forlænge eller et negativt tal for at forkorte.",
+  "LENGTHEN: Percentage must be greater than 0 (for example 150 to lengthen or 50 to shorten).": "LENGTHEN: Procent skal være større end 0 (fx 150 for at forlænge eller 50 for at forkorte).",
+  "LENGTHEN: Total length must be greater than 0.": "LENGTHEN: Samlet længde skal være større end 0.",
+  "LENGTHEN: Enter a delta length (positive to lengthen, negative to shorten), or choose Delta, Percent, or Total.": "LENGTHEN: Indtast en længdeændring (positiv for at forlænge, negativ for at forkorte), eller vælg Delta, Procent eller Total.",
+  "LENGTHEN: Enter a percentage greater than 0 (for example 150 or 50), or choose Delta, Percent, or Total.": "LENGTHEN: Indtast en procent større end 0 (fx 150 eller 50), eller vælg Delta, Procent eller Total.",
+  "LENGTHEN: Enter a total length greater than 0, or choose Delta, Percent, or Total.": "LENGTHEN: Indtast en samlet længde større end 0, eller vælg Delta, Procent eller Total.",
+  "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Indtast først en længdeændring (positiv eller negativ), og klik derefter på et objekt.",
+  "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Indtast først en procent større end 0, og klik derefter på et objekt.",
+  "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Indtast først en samlet længde større end 0, og klik derefter på et objekt."
 }
