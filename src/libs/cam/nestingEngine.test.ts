@@ -511,12 +511,23 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
   });
 
   it('Council R1-B1/B2: high-volume deadline jobs pack densely without 1-part sheet explosion and respect time budget', () => {
+    // Deterministic work clock (1 ms per 200 budget checks) so deadline enforcement is tested by engine work,
+    // never wall-clock jitter on a busy PC.
+    const makeWorkClock = (msPerCheck = 1 / 200) => {
+      let checks = 0;
+      return {
+        clock: () => checks++ * msPerCheck,
+        elapsedMs: () => checks * msPerCheck,
+      };
+    };
+
     // 1. Claude B1 exact probe: 500x (37x23) + 40x (120x80) on 1000x500 with tight budget
     const doc = createBlankDocument('HighVolumeDeadline', 'mm');
     const small = makeRect(doc, 0, 0, 37, 23);
     const med = makeRect(doc, 100, 0, 120, 80);
     doc.entities.push(small, med);
 
+    const b1Clock = makeWorkClock(1 / 200);
     const res = nestParts2D(doc, [small.id, med.id], {
       sheetWidth: 1000,
       sheetHeight: 500,
@@ -525,13 +536,13 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
       quality: 'balanced',
       timeBudgetMs: 600,
       quantities: { [small.id]: 500, [med.id]: 40 },
+      clock: b1Clock.clock,
     });
 
-    const isCi = Boolean((globalThis as { process?: { env?: { CI?: string } } }).process?.env?.CI);
     expect(res.placedCount).toBe(540);
     // Area lower bound = (500*851 + 40*9600)/500000 = 1.62 sheets -> MUST pack into <= 4 sheets (NEVER 278 sheets!)
     expect(res.sheetsUsed).toBeLessThanOrEqual(4);
-    expect(res.durationMs).toBeLessThan(isCi ? 5500 : 3500);
+    expect(b1Clock.elapsedMs()).toBeLessThan(1800);
     assertSheetInvariants(res, 1000, 500, 2, 2);
 
     // 2. GPT High #3 probe: 32 copies with 72 rotation steps (5°) and 500ms budget finishes cleanly near budget!
@@ -545,7 +556,7 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
     };
     docRot.entities.push(lPart);
     const angles5 = Array.from({ length: 72 }, (_, i) => i * 5);
-    const t0 = Date.now();
+    const b2Clock = makeWorkClock(1 / 200);
     const resRot = nestParts2D(docRot, [lPart.id], {
       sheetWidth: 1000,
       sheetHeight: 600,
@@ -554,11 +565,11 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
       quality: 'balanced',
       timeBudgetMs: 500,
       quantities: { [lPart.id]: 32 },
+      clock: b2Clock.clock,
     });
-    const elapsed = Date.now() - t0;
     expect(resRot.placedCount).toBe(32);
-    expect(elapsed).toBeLessThan(isCi ? 3500 : 2000);
-  }, 15000);
+    expect(b2Clock.elapsedMs()).toBeLessThan(1500);
+  });
 
   it('Council R1-B4: multi-loop INSERT blocks drawn from lines get globally unique part IDs', () => {
     const doc = createBlankDocument('MultiLoopBlock', 'mm');
