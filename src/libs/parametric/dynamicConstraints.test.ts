@@ -774,7 +774,10 @@ describe('Council R2 regression suite: ROTATE collapse, REVERSE remap, TRACE/GCF
     expect(solved.rolledBack).toBe(false);
     const out = solved.doc.entities[0] as LineEntity;
     expect(dist(out.p1, out.p2)).toBeCloseTo(10, 4);
-    expect(out.p1.y).toBeCloseTo(out.p2.y, 4);
+    // gns-parametrisk-01: the line stays where ROTATE put it (vertical) and its Horizontal rule turned Vertical with
+    // it; before, the re-solve swung it back to horizontal.
+    expect(out.p1.x).toBeCloseTo(out.p2.x, 4);
+    expect(solved.doc.constraints?.map((c) => c.kind)).toEqual(['vertical']);
   });
 
   it('REVERSE remaps coincident constraint pointIndices so connected neighbors do not jump', () => {

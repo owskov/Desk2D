@@ -18,7 +18,7 @@ import {
 } from '@core/index';
 import { evaluateFieldText } from '@scripting/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
-import { annotationLayerFor, createVerbFirstPickState, unusableLayerMessage } from './annotatePlacement';
+import { annotationLayerFor, createVerbFirstPickState, tableLayerFor, unusableLayerMessage } from './annotatePlacement';
 
 // ---------------------------------------------------------------------------------------------
 // TCOUNT
@@ -232,7 +232,7 @@ function worksheetOptions(state: ActiveCommandState, doc: CadDocument) {
 
 export function buildWorksheetAt(state: ActiveCommandState, doc: CadDocument, at: Point2D) {
   const tbl = createLiveWorksheet(doc, at, worksheetOptions(state, doc));
-  return { ...tbl, layer: annotationLayerFor(doc, 'text') };
+  return { ...tbl, layer: tableLayerFor(doc) };
 }
 
 function worksheetPrompt(filter: WorksheetFilter, rows: number, hasSel: boolean): string {
