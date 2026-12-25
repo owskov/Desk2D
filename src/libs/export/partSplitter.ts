@@ -3430,7 +3430,7 @@ export function analyzeSplitParts(
         }
       }
     };
-    const findSheetTitleRegions = <T extends { bbox: BBox; area: number; loop: { layer: string } }>(
+    const findSheetTitleRegions = <T extends { bbox: BBox; area: number; loop: { layer: string; sourceEntityIds?: readonly string[] } }>(
       sheet: BBox, contours: readonly T[],
     ) => {
       const open = findOpenCornerBoxes(sheet, horizontalDividers, verticalDividers)
@@ -3442,8 +3442,8 @@ export function analyzeSplitParts(
       const closed = candidates.filter(({ bbox, loop }) =>
         isTitleBlock(bbox, loop.layer, sheet, false) ||
         (laserFrame.titleIds.size > 0 &&
-          loop.sourceEntityIds.length > 0 &&
-          loop.sourceEntityIds.every((id) => laserFrame.titleIds.has(id))),
+          (loop.sourceEntityIds?.length ?? 0) > 0 &&
+          (loop.sourceEntityIds ?? []).every((id) => laserFrame.titleIds.has(id))),
       );
       // Group adjoining title-block cells (e.g. a cell with only "A3" or blank next to the main title box)
       // so individual cells in a subdivided title block never become phantom parts.

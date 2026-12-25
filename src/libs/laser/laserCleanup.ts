@@ -3614,8 +3614,10 @@ export function detectLaserDrawingFrame(
   };
   const geoItems: FlatItem[] = geoEntities
     .filter((e) => CUT_TYPES.has(e.type))
-    .map((e) => ({ e, sourceId: e.id, blocks: [], cat: null }));
-  const textItems: FlatItem[] = textEntities.map((e) => ({ e, sourceId: e.id, blocks: [], cat: 'text' }));
+    .map((e) => ({ e, sourceId: e.id, blocks: [], cat: null, exploded: false, hiddenLayer: false }));
+  const textItems: FlatItem[] = textEntities.map((e) => ({
+    e, sourceId: e.id, blocks: [], cat: 'text', exploded: false, hiddenLayer: false,
+  }));
   const all: FlatItem[] = [...geoItems, ...textItems];
   const detected = detectFrame(geoItems, all, ctx);
   if (detected.length === 0) return empty;

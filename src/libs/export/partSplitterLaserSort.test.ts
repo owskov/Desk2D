@@ -6,6 +6,7 @@ import {
   type CadDocument,
   type DimensionEntity,
   type LineEntity,
+  type LinetypeName,
   type PolylineEntity,
 } from '@core/index';
 import {
@@ -33,7 +34,7 @@ function addRect(doc: CadDocument, x: number, y: number, w: number, h: number, l
   return id;
 }
 
-function addLine(doc: CadDocument, x1: number, y1: number, x2: number, y2: number, layer = '0', linetype = 'BYLAYER'): string {
+function addLine(doc: CadDocument, x1: number, y1: number, x2: number, y2: number, layer = '0', linetype: LinetypeName = 'BYLAYER'): string {
   const id = createId();
   const line: LineEntity = {
     ...makeBaseProps(doc),
