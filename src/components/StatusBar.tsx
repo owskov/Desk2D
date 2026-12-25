@@ -15,6 +15,11 @@ import {
 } from '@core/index';
 import { getCachedParametricDof, paramMsg } from '@parametric/index';
 import { VisibilityStatus } from './VisibilityStatus';
+import {
+  decideStatusBarKeyDown,
+  decideStatusBarOutsidePointer,
+  type StatusBarMenuId,
+} from './statusBarMenus';
 
 interface StatusBarProps {
   doc: CadDocument;
@@ -34,6 +39,8 @@ interface StatusBarProps {
   onZoomExtents: () => void;
   /** Show toggles for Preview feature groups (CONSTR, ISO). Defaults to true. */
   showPreviewFeatures?: boolean;
+  /** Monotonic counter incremented when a command starts so open StatusBar menus close immediately. */
+  commandStartSeq?: number;
 }
 
 const ZERO_PT: Point2D = { x: 0, y: 0 };
@@ -55,6 +62,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   onResetUcs,
   onZoomExtents,
   showPreviewFeatures = true,
+  commandStartSeq = 0,
 }) => {
   const [showOsnapMenu, setShowOsnapMenu] = useState(false);
   const [showPolarMenu, setShowPolarMenu] = useState(false);
@@ -62,6 +70,8 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   const [showLangMenu, setShowLangMenu] = useState(false);
   const langWrapRef = useRef<HTMLDivElement | null>(null);
   const osnapWrapRef = useRef<HTMLDivElement | null>(null);
+  const polarWrapRef = useRef<HTMLDivElement | null>(null);
+  const constrWrapRef = useRef<HTMLDivElement | null>(null);
   const tabsRef = useRef<HTMLDivElement | null>(null);
   const tr = (text: string, ctx?: string) => trUi(text, uiLang, ctx);
   const s = doc.settings;
@@ -100,45 +110,79 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc.activeSpace, doc.layouts.length, uiLang]);
 
-  useEffect(() => {
-    if (!showLangMenu) return;
-    const onPointerDown = (e: PointerEvent) => {
-      if (langWrapRef.current && !langWrapRef.current.contains(e.target as Node)) {
-        setShowLangMenu(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowLangMenu(false);
-    };
-    window.addEventListener('pointerdown', onPointerDown, true);
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown, true);
-      window.removeEventListener('keydown', onKeyDown, true);
-    };
-  }, [showLangMenu]);
+  const closeAllMenus = () => {
+    setShowPolarMenu(false);
+    setShowOsnapMenu(false);
+    setShowConstrMenu(false);
+    setShowLangMenu(false);
+  };
 
   useEffect(() => {
-    if (!showOsnapMenu) return;
-    const dismissOutside = (event: PointerEvent) => {
-      if (osnapWrapRef.current?.contains(event.target as Node)) return;
-      // Suppress the compatibility mousedown that would also place a point or start a window.
-      if (event.target instanceof Element && event.target.closest('.cad-viewport')) event.preventDefault();
-      setShowOsnapMenu(false);
+    if (!commandStartSeq) return;
+    closeAllMenus();
+  }, [commandStartSeq]);
+
+  useEffect(() => {
+    const active: { id: StatusBarMenuId; wrap: React.RefObject<HTMLDivElement | null> } | null = showLangMenu
+      ? { id: 'lang', wrap: langWrapRef }
+      : showOsnapMenu
+        ? { id: 'osnap', wrap: osnapWrapRef }
+        : showPolarMenu
+          ? { id: 'polar', wrap: polarWrapRef }
+          : showConstrMenu
+            ? { id: 'constr', wrap: constrWrapRef }
+            : null;
+    if (!active) return;
+
+    const suppressStrayViewportMouseDown = () => {
+      const stopMouseDown = (ev: MouseEvent) => {
+        if (ev.target instanceof Element && ev.target.closest('.cad-viewport')) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+        cleanup();
+      };
+      const cleanup = () => {
+        window.removeEventListener('mousedown', stopMouseDown, true);
+        window.removeEventListener('pointerup', cleanup, true);
+        window.removeEventListener('mouseup', cleanup, true);
+      };
+      window.addEventListener('mousedown', stopMouseDown, true);
+      window.addEventListener('pointerup', cleanup, true);
+      window.addEventListener('mouseup', cleanup, true);
+      requestAnimationFrame(cleanup);
     };
-    const dismissEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      setShowOsnapMenu(false);
+
+    const handleOutside = (event: PointerEvent | MouseEvent) => {
+      const insideWrap = Boolean(active.wrap.current?.contains(event.target as Node));
+      const insideViewport = event.target instanceof Element && Boolean(event.target.closest('.cad-viewport'));
+      const decision = decideStatusBarOutsidePointer(active.id, insideWrap, insideViewport);
+      if (!decision.close) return;
+      if (decision.suppressViewportClick) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.type === 'pointerdown') suppressStrayViewportMouseDown();
+      }
+      closeAllMenus();
     };
-    window.addEventListener('pointerdown', dismissOutside, true);
-    window.addEventListener('keydown', dismissEscape, true);
+    const onKeyDown = (event: KeyboardEvent) => {
+      const decision = decideStatusBarKeyDown(active.id, event.key);
+      if (!decision.close) return;
+      if (decision.consumeEscape) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+      closeAllMenus();
+    };
+    window.addEventListener('pointerdown', handleOutside, true);
+    window.addEventListener('mousedown', handleOutside, true);
+    window.addEventListener('keydown', onKeyDown, true);
     return () => {
-      window.removeEventListener('pointerdown', dismissOutside, true);
-      window.removeEventListener('keydown', dismissEscape, true);
+      window.removeEventListener('pointerdown', handleOutside, true);
+      window.removeEventListener('mousedown', handleOutside, true);
+      window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [showOsnapMenu]);
+  }, [showLangMenu, showOsnapMenu, showPolarMenu, showConstrMenu]);
 
   // Preview toggles stay visible if the drawing already uses them, so state is never stranded.
   const showConstrToggle =
@@ -301,7 +345,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         </button>
 
         {/* Polar Tracking with angle popover */}
-        <div className="st-pop-wrap">
+        <div className="st-pop-wrap" ref={polarWrapRef}>
           <button
             type="button"
             className={`st-btn ${s.polar ? 'on' : ''}`}
@@ -404,7 +448,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
 
         {/* Dynamic Live Constraints (CONSTR / F6) with Popover — Preview group only */}
         {showConstrToggle && (
-        <div className="st-pop-wrap">
+        <div className="st-pop-wrap" ref={constrWrapRef}>
           <button
             type="button"
             data-help-cmd="CONSTRAINTINFER" data-testid="status-constr-toggle"

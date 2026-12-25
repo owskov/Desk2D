@@ -523,6 +523,7 @@ import type { AgentTabView, DesktopMcpHostDeps } from './libs/agent/desktopMcpHo
 import { CommandBar, type CommandBarActions, type CommandBarSubmitOrigin } from './components/CommandBar';
 import { appendHistory } from './components/commandHistory';
 import { StatusBar } from './components/StatusBar';
+import { shouldDismissMenusOnCommand } from './components/statusBarMenus';
 import { UiLanguageProvider } from './components/UiLanguageContext';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
 import { ResultFeedbackPrompt, type ResultFeedbackCloseReason } from './components/ResultFeedbackPrompt';
@@ -1934,8 +1935,12 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (dialog !== 'nesting') setNestRouterStart(null);
   }, [dialog]);
+  const [commandStartSeq, setCommandStartSeq] = useState(0);
   useEffect(() => {
     notifyActiveCommandChanged(activeCommand?.name ?? null);
+    if (activeCommand?.name && shouldDismissMenusOnCommand(activeCommand.name)) {
+      setCommandStartSeq((n) => n + 1);
+    }
   }, [activeCommand?.name]);
   useEffect(() => {
     notifyModalStateChanged(dialog !== null && dialog !== 'parameters' && dialog !== 'constraints');
@@ -8019,6 +8024,7 @@ export const App: React.FC = () => {
     (rawCmd: string, fromCli = false, selectionOverride?: ReadonlySet<string>, inputSource?: UsageInputSource) => {
       const upper = rawCmd.trim().toUpperCase();
       if (!upper) return;
+      if (shouldDismissMenusOnCommand(upper)) setCommandStartSeq((n) => n + 1);
       const effectiveSource: UsageInputSource = inputSource ?? (fromCli ? 'cli' : 'ribbon');
 
       const emitAcceptedCliSpotlight = (spotlightCmd: string) => {
@@ -13108,6 +13114,7 @@ export const App: React.FC = () => {
       <StatusBar
         doc={doc}
         showPreviewFeatures={showPreviewFeatures}
+        commandStartSeq={commandStartSeq}
         subscribeCursorWorld={subscribeCursorWorld}
         selectedCount={selectedIds.size}
         activeZoom={activePaneZoom}
