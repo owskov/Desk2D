@@ -10147,6 +10147,7 @@
   "LENGTHEN: Closed objects cannot be lengthened — use BREAK first to open it.": "LENGTHEN: Geschlossene Objekte können nicht verlängert werden — öffnen Sie sie zuerst mit BREAK.",
   "LENGTHEN: New length must be greater than zero.": "LENGTHEN: Die neue Länge muss größer als null sein.",
   "LENGTHEN: Arc cannot be lengthened to a full circle.": "LENGTHEN: Ein Bogen kann nicht zu einem Vollkreis verlängert werden.",
+  "LENGTHEN: This spline cannot be lengthened accurately and was left unchanged.": "LENGTHEN: Dieser Spline kann nicht genau verlängert werden und blieb unverändert.",
   "LENGTHEN ({mode}={value}): Updated polyline.": "LENGTHEN ({mode}={value}): Polylinie aktualisiert.",
   "LENGTHEN ({mode}={value}): Updated spline.": "LENGTHEN ({mode}={value}): Spline aktualisiert.",
   "LENGTHEN ({mode}={value}): Updated polyline ({removed}).": "LENGTHEN ({mode}={value}): Polylinie aktualisiert ({removed}).",

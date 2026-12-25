@@ -10195,6 +10195,7 @@
   "LENGTHEN: Closed objects cannot be lengthened — use BREAK first to open it.": "LENGTHEN: Kapalı nesneler uzatılamaz — açmak için önce BREAK kullanın.",
   "LENGTHEN: New length must be greater than zero.": "LENGTHEN: Yeni uzunluk sıfırdan büyük olmalıdır.",
   "LENGTHEN: Arc cannot be lengthened to a full circle.": "LENGTHEN: Yay tam daireye kadar uzatılamaz.",
+  "LENGTHEN: This spline cannot be lengthened accurately and was left unchanged.": "LENGTHEN: Bu spline doğru şekilde uzatılamadığı için değiştirilmeden bırakıldı.",
   "LENGTHEN ({mode}={value}): Updated polyline.": "LENGTHEN ({mode}={value}): Çoklu çizgi güncellendi.",
   "LENGTHEN ({mode}={value}): Updated spline.": "LENGTHEN ({mode}={value}): Spline eğrisi güncellendi.",
   "LENGTHEN ({mode}={value}): Updated polyline ({removed}).": "LENGTHEN ({mode}={value}): Çoklu çizgi güncellendi ({removed}).",
