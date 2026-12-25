@@ -488,7 +488,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   // Handle Zoom Extents / Zoom Window against the ACTIVE pane's exact dimensions (and supports ZW in Paper Space!)
   const lastZoomSignalRef = useRef<number>(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!zoomSignal || zoomSignal.id === lastZoomSignalRef.current) return;
     lastZoomSignalRef.current = zoomSignal.id;
     if (doc.activeSpace !== 'model') {

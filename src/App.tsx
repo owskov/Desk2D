@@ -3063,7 +3063,7 @@ export const App: React.FC = () => {
   const computedCommitResultsRef = useRef<Map<number, { applied: boolean; rejected: boolean; warnings: string[]; finalDoc?: CadDocument }>>(new Map());
   const [settledCommitIds, setSettledCommitIds] = useState<number[]>([]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (settledCommitIds.length === 0) return;
     // Out-of-order safe: an ID is undrained iff it is still registered in `pendingCallbacksRef`
     // (never skipped if a higher-ID urgent commit drained first while a lower-ID transition was pending!)
