@@ -158,7 +158,6 @@ interface StudioSettings {
   drill: CamDrillCycle;
   cutDepth: number | null;
   sheetThickness: number | null;
-  confirmedToolDepth: boolean;
   stepDown: number | null;
   feedRate: number | null;
   spindleRpm: number | null;
@@ -328,7 +327,6 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const [sheetThickness, setSheetThickness] = useState<number | null>(
     () => memU?.sheetThickness ?? initialSheetThicknessForCam(doc, [...selectedIds], camGcodeUnit),
   );
-  const [confirmedToolDepth, setConfirmedToolDepth] = useState<boolean>(memU?.confirmedToolDepth ?? false);
   const [confirmHighlighted, setConfirmHighlighted] = useState(false);
   const confirmToolDepthRef = useRef<HTMLInputElement>(null);
   const [confirmedLeftOut, setConfirmedLeftOut] = useState<boolean>(false);
@@ -378,7 +376,6 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       drill: camDrill,
       cutDepth,
       sheetThickness,
-      confirmedToolDepth,
       stepDown,
       feedRate,
       spindleRpm,
@@ -666,7 +663,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   };
   const selectBitByDiameterMm = (diaMm: number, prefUnit: 'mm' | 'in' = camGcodeUnit) => {
     const matched = matchLibraryRouterTool(diaMm, prefUnit);
-    if (matched) {
+    if (matched && toDocUnits(matched.diameterMm) === toDocUnits(diaMm)) {
       setCamToolId(matched.id);
       applyToolDescriptor(matched);
       rememberBitChoice(matched.diameterMm, prefUnit);
@@ -735,7 +732,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const kerfWidthsInScope = freshKerf.filter((id) => !narrowKerfSet.has(id)).map((id) => scopeData.kerfInfo.get(id)!.width);
   const fmtW = (ws: number[]) => [...new Set(ws.map((w) => Number(w.toPrecision(4))))].join(' / ');
   /** Router G-code: kerf toolpaths must be made for exactly the bit that cuts them, and never offset twice by G41/G42. */
-  const kerfWidthWrong = kerfWidthsInScope.some((w) => Math.abs(w - toolDiaDoc) > Math.max(toolDiaDoc * 0.01, 1e-6));
+  const kerfWidthWrong = kerfWidthsInScope.some((w) => w !== toolDiaDoc);
   const gcodeBlocker =
     kerfWidthWrong
       ? camKerfWidthWrongText(fmtW(kerfWidthsInScope), toolDiaDoc, units, uiLang)
@@ -752,6 +749,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const fileBlocker = fileKerfWidths.some((w) => Math.abs(w - kerfW) > Math.max(kerfW * 0.01, 1e-9))
     ? camFileKerfWidthText(fmtW(fileKerfWidths), kerfW, units, uiLang)
     : null;
+  const kerfWarning = kerfBlocker ?? (kerfWidthWrong ? gcodeBlocker : cutter === 'tool' ? null : fileBlocker);
   const pointIds = useMemo(
     () =>
       camDrill === 'none'
@@ -959,7 +957,20 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     return camOffSheetText(job.sheet, num(job.size.w * k), num(job.size.h * k), unitLabel, num(ext.minX), num(ext.maxX), num(ext.minY), num(ext.maxY), uiLang);
   };
   const gcodeTol = camGcodeUnit === 'in' ? 0.0005 : 0.01;
-  const jobKey = JSON.stringify([simJob?.sheet ?? null, simJob?.ids ?? cutIds, { ...gcodeOptions(), depthById: [...depthById] }, doc.modifiedAt ?? '', doc.entities.length]);
+  // The download includes every sheet. Changing only the sheet being previewed is harmless.
+  // Immutable entity revisions catch edits, Undo and re-generated paths even with identical IDs.
+  const programKey = JSON.stringify([
+    units, effectiveMode, partIds, cutIds, tooSmall.skip, cutter, kerfW, camToolId, customBitUnit,
+    { ...gcodeOptions(), depthById: [...depthById] },
+  ]);
+  const [confirmation, setConfirmation] = useState<{
+    programKey: string; entities: CadDocument['entities']; sheetThickness: number | null;
+  } | null>(null);
+  const confirmedToolDepth = confirmation !== null && confirmation.programKey === programKey
+    && confirmation.entities === doc.entities && confirmation.sheetThickness === sheetThickness;
+  // Discard the old approval during render, so returning to its values cannot revive it.
+  if (confirmation && !confirmedToolDepth) setConfirmation(null);
+  const jobKey = `${simJob?.sheet ?? ''}|${doc.modifiedAt ?? ''}|${doc.entities.length}|${programKey}`;
   const previewRef = useRef<HTMLDivElement>(null);
   const revealResult = () => requestAnimationFrame(() => previewRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
   const simStale = Boolean(camSim && camSim.key !== jobKey);
@@ -969,6 +980,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const toolDiaOut = Number((camGcodeUnit === 'in' ? tool.diameterMm / 25.4 : tool.diameterMm).toFixed(4));
   const plannedPasses = camPassCount(cutDepth, stepDown);
   const depthCmp = compareCutDepthToSheet(cutDepth, sheetThickness, camGcodeUnit);
+  const sheetWarning = sheetThickness === null
+    ? __tr('Thickness unknown. Enter it to check the cut depth.')
+    : cutDepth > sheetThickness ? __tr('The cut goes deeper than the sheet.') : null;
   const cutDepthError = Number.isFinite(cutDepth) && cutDepth > 0
     ? ''
     : tr('Enter a cut depth greater than 0.', 'Indtast en skæredybde større end 0.');
@@ -977,6 +991,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     setCamSim(null);
     setStatusMsg(bitDiaError, 'warn');
     customBitInputRef.current?.focus();
+    customBitInputRef.current?.scrollIntoView({ block: 'center' });
     return false;
   };
   const validateCutDepth = () => {
@@ -985,6 +1000,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     setCamSim(null);
     setStatusMsg('', 'ok');
     cutDepthInputRef.current?.focus();
+    cutDepthInputRef.current?.scrollIntoView({ block: 'center' });
     return false;
   };
 
@@ -1045,35 +1061,60 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     return cutJobs(splitCutByNestSheet(doc, skip), skip).map((j) => `${camSheetName(j.sheet, uiLang)}: ${text(j.ids.length)}`);
   };
 
+  const statusRef = useRef<HTMLDivElement>(null);
+  const kerfActionRef = useRef<HTMLButtonElement>(null);
+  const pathWarningRef = useRef<HTMLElement>(null);
+  const updatePathsRef = useRef<HTMLButtonElement>(null);
+  const clashRef = useRef<HTMLButtonElement>(null);
+  const scopeRef = useRef<HTMLInputElement>(null);
+  const openPathsRef = useRef<HTMLInputElement>(null);
+  const drillRef = useRef<HTMLSelectElement>(null);
+  const tabClashRef = useRef<HTMLButtonElement>(null);
+  const revealBlocker = (target: React.RefObject<HTMLElement | null>, explanation = target) => {
+    // Wait for the message (and possibly its action) to mount before measuring the scroll area.
+    requestAnimationFrame(() => {
+      const field = target.current ?? statusRef.current;
+      const details = field?.closest('details');
+      if (details) details.open = true;
+      field?.focus({ preventScroll: true });
+      (explanation.current ?? field)?.scrollIntoView({ block: 'center' });
+    });
+  };
+
   const exportGcode = () => {
     setTabClash(null);
     if (!validateCutDepth()) return;
     if (cutIds.length === 0) {
       setStatusMsg(nothingToCut(), 'warn');
+      revealBlocker(effectiveMode === 'selection'
+        ? selectedDrillPoints > 0 && camDrill === 'none' ? drillRef : scopeRef
+        : openIds.length > 0 ? openPathsRef : statusRef);
       return;
     }
     if (kerfBlocker || gcodeBlocker) {
       setStatusMsg(camGcodeBlockedText((kerfBlocker ?? gcodeBlocker)!, uiLang), 'warn');
+      if (!kerfBlocker) revealBlocker(kerfActionRef);
+      else if (staleMsg || noKerf.length) revealBlocker(updatePathsRef, pathWarningRef);
+      else revealBlocker(clashRef);
       return;
     }
     const results = gcodeJobs.map((job) => ({ job, res: jobGcode(job) }));
     const failed = results.find((r) => r.res.error);
     if (failed) {
       setStatusMsg(camGcodeBlockedText(explainGcodeError(failed.job, failed.res), uiLang), 'warn');
+      revealBlocker(failed.res.tabClash ? tabClashRef : statusRef);
       return;
     }
     if (!confirmedToolDepth) {
       setConfirmHighlighted(true);
       setStatusMsg(camConfirmToolDepthRequiredText(tool.toolNumber, toolDiaOut, cutDepth, camGcodeUnit, uiLang), 'warn');
-      confirmToolDepthRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
-      confirmToolDepthRef.current?.focus();
+      revealBlocker(confirmToolDepthRef);
       return;
     }
     if (tooSmall.skip.length > 0 && !confirmedLeftOut) {
       setLeftOutHighlighted(true);
       setStatusMsg(camLeftOutExportBlockedText(tooSmall.skip.length, leftOutDetailsMsg || leftOutSizesMsg, uiLang), 'warn');
-      confirmLeftOutRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
-      confirmLeftOutRef.current?.focus();
+      revealBlocker(confirmLeftOutRef);
       return;
     }
     const files = results.map(({ job, res }) => ({ name: jobFileName(baseName, job, gcodeJobs, 'nc'), data: res.gcode }));
@@ -1346,7 +1387,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 {tr('Selection', 'Markering')} ({camScopeOutlinesText(scopeData.selParts.length, uiLang)}{scopeData.selOpen.length > 0 ? `, ${scopeData.selOpen.length} ${openPathLabel(scopeData.selOpen.length)}` : ''})
               </label>
               <label className="check-inline" style={{ display: 'inline-flex', flexDirection: 'row', gap: 4, fontSize: 12, color: 'var(--text-main)' }}>
-                <input type="radio" name="cam-scope" data-testid="cam-scope-all" checked={effectiveMode === 'all'} onChange={() => setScopeMode('all')} />
+                <input type="radio" name="cam-scope" ref={scopeRef} data-testid="cam-scope-all" checked={effectiveMode === 'all'} onChange={() => setScopeMode('all')} />
                 {tr('All parts in the drawing', 'Alle emner i tegningen')} ({scopeData.allParts.length})
               </label>
               {hasSheets && (
@@ -1417,7 +1458,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               )}
               {effectiveMode === 'selection' && scopeData.addedHoles > 0 && <>{camAddedHolesText(scopeData.addedHoles, uiLang)}</>}
               {camScopeCountText(partIds.length - holeCount, holeCount, uiLang).split(/(\d+)/).map((part, i) => (i % 2 === 1 ? <strong key={i}>{part}</strong> : part))}
-              {kerfCount > 0 ? (
+              {kerfWidthWrong ? (
+                <strong style={{ color: 'var(--amber)' }}> ⚠ {gcodeBlocker} {camReapplyForBitText(toolDiaDoc, units, uiLang)}</strong>
+              ) : kerfCount > 0 ? (
                 <>
                   {' '}· <strong>{kerfCount - narrowKerf.length}</strong> {tr('cut on their kerf toolpath (layer', 'skæres langs kompenserede baner (lag')} {CAM_KERF_LAYER})
                   {onLineCount > 0 ? <>, {onLineCount} {tr('on the line', 'på linjen')}</> : null}
@@ -1476,7 +1519,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 </span>
               )}
               {kerfBlocker && kerfBlocker !== nestGapMsg && (
-                <strong data-testid="cam-kerf-blocker" style={{ color: 'var(--amber)' }}>
+                <strong ref={pathWarningRef} data-testid="cam-kerf-blocker" style={{ color: 'var(--amber)' }}>
                   {' '}
                   {kerfBlocker}
                 </strong>
@@ -1484,7 +1527,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               {interference.length > 0 && onSelectEntities && (
                 <>
                   {' '}
-                  <button type="button" className="mini-btn" data-testid="cam-show-interference" onClick={() => showOnCanvas(interference)}>
+                  <button type="button" className="mini-btn" ref={clashRef} data-testid="cam-show-interference" onClick={() => showOnCanvas(interference)}>
                     {tr('Show the clashing parts on the canvas', 'Vis emner, der støder sammen, på tegningen')}
                   </button>
                 </>
@@ -1567,11 +1610,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               2 · {tr('Dog-bones', 'Fræsehjørner')}
             </span>
             <span className="cam-step-arrow" aria-hidden="true">→</span>
-            <span className={`cam-step-pill ${kerfCount > 0 ? 'ready' : ''}`}>
-              3 · {tr('Kerf', 'Snitkomp.')} {kerfCount > 0 ? `(${kerfCount} ✓)` : ''}
+            <span className={`cam-step-pill ${kerfWarning ? 'warn' : kerfCount > 0 ? 'ready' : ''}`}>
+              3 · {tr('Kerf', 'Snitkomp.')} {kerfWarning ? '⚠' : kerfCount > 0 ? `(${kerfCount} ✓)` : ''}
             </span>
             <span className="cam-step-arrow" aria-hidden="true">→</span>
-            <span className={`cam-step-pill ${partIds.length > 0 ? 'ready' : ''}`} data-testid="cam-step-gcode">
+            <span className={`cam-step-pill ${kerfBlocker || gcodeBlocker ? 'warn' : partIds.length > 0 ? 'ready' : ''}`} data-testid="cam-step-gcode">
               4 · {tr('G-code', 'G-kode')} ({partIds.length - tooSmall.skip.length})
             </span>
           </div>
@@ -1638,9 +1681,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   />
                 </label>
               </div>
-              {fileBlocker !== null && (
+              {(kerfWidthWrong || (cutter !== 'tool' && fileBlocker)) && (
                 <p style={{ ...hint, color: 'var(--text-main)' }} data-testid="cam-kerf-mismatch">
-                  ⚠ {fileBlocker} {tr('Apply again to update them.', 'Beregn banerne igen for at opdatere dem.')}
+                  ⚠ {kerfWidthWrong ? gcodeBlocker : fileBlocker} {tr('Apply again to update them.', 'Beregn banerne igen for at opdatere dem.')}
                 </p>
               )}
             </section>
@@ -1755,7 +1798,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                     style={control}
                     min={0}
                     step={camGcodeUnit === 'in' ? '0.025' : '0.5'}
-                    placeholder={camGcodeUnit === 'in' ? '0.75' : '18'}
+                    aria-describedby={sheetWarning ? 'cam-sheet-warning' : undefined}
                     value={sheetThickness ?? ''}
                     onChange={(e) => {
                       const raw = e.target.value.trim();
@@ -1770,6 +1813,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                       if (t.trim() === '') setSheetThickness(null);
                     }}
                   />
+                  {sheetWarning && (
+                    <p id="cam-sheet-warning" role="status" style={{ ...hint, color: 'var(--amber)' }}>⚠ {sheetWarning}</p>
+                  )}
                 </div>
                 <div style={field}>
                   <label htmlFor="cam-cut-depth" title={`${tr('To cut through: material thickness + about', 'Ved gennemskæring: materialetykkelse plus ca.')} ${camGcodeUnit === 'in' ? tr('0.01 in', '0,01 in') : tr('0.3 mm', '0,3 mm')}`}>
@@ -1780,7 +1826,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                     onChange={(e) => setCutDepth(Number(e.target.value))} onDraftChange={(t) => t.trim() === '' && setCutDepth(0)} />
                   {cutDepthError && <p id="cam-cut-depth-error" style={{ ...hint, color: 'var(--amber)' }}>{cutDepthError}</p>}
                 </div>
-                <label style={field}>{tr('Depth per pass', 'Dybde pr. gennemløb')} ({camGcodeUnit})<NumberInput style={control} min={0} step={camGcodeUnit === 'in' ? '0.01' : '0.25'} value={stepDown} onChange={(e) => setStepDown(Number(e.target.value))} onDraftChange={(t) => t.trim() === '' && setStepDown(0)} /></label>
+                <label style={field}>{tr('Depth per pass', 'Dybde pr. gennemløb')} ({camGcodeUnit})<NumberInput data-testid="cam-step-down" style={control} min={0} step={camGcodeUnit === 'in' ? '0.01' : '0.25'} value={stepDown} onChange={(e) => setStepDown(Number(e.target.value))} onDraftChange={(t) => t.trim() === '' && setStepDown(0)} /></label>
                 <label style={field}>{tr('Feed F', 'Fremføring F')} ({camGcodeUnit}/min)<NumberInput style={control} min={1} step={camGcodeUnit === 'in' ? '5' : '50'} value={feedRate} onChange={(e) => setFeedRate(Number(e.target.value))} onDraftChange={(t) => t.trim() === '' && setFeedRate(0)} /></label>
                 <label style={field}>{tr('Spindle S (rpm)', 'Spindel S (omdr./min.)')}<NumberInput style={control} min={0} step={500} value={spindleRpm} data-testid="cam-spindle" onChange={(e) => setSpindleRpm(Math.max(0, Number(e.target.value) || 0))} onDraftChange={(t) => t.trim() === '' && setSpindleRpm(0)} /></label>
                 <label style={field}>
@@ -1853,7 +1899,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   data-testid="cam-confirm-tool-depth"
                   checked={confirmedToolDepth}
                   onChange={(e) => {
-                    setConfirmedToolDepth(e.target.checked);
+                    setConfirmation(e.target.checked ? { programKey, entities: doc.entities, sheetThickness } : null);
                     if (e.target.checked) setConfirmHighlighted(false);
                   }}
                 />
@@ -1888,7 +1934,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                     {tr('Write curves as G2/G3 arcs (smoother, smaller files — recommended)', 'Skriv kurver som G2/G3-buer (jævnere bevægelse og mindre filer)')}
                   </label>
                   <label className="check-inline" style={{ display: 'flex', flexDirection: 'row', gap: 6, fontSize: 12 }}>
-                    <input type="checkbox" checked={includeOpen} onChange={(e) => setIncludeOpen(e.target.checked)} data-testid="cam-include-open" />
+                    <input type="checkbox" checked={includeOpen} onChange={(e) => setIncludeOpen(e.target.checked)} ref={openPathsRef} data-testid="cam-include-open" />
                     {tr('Also cut open paths on the line in "All parts" (engrave / score — no kerf offset, no tabs; selected open paths are always cut)',
                       'Skær også åbne baner på linjen under alle emner. Brug det til gravering eller ridsning uden kompensation eller holdetappe. Markerede åbne baner medtages altid.')}
                   </label>
@@ -1903,7 +1949,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                     </label>
                     <label style={field}>
                       {tr('Drill cycle (points + round holes the bit size, ±0.5 %)', 'Borecyklus (punkter og runde huller med borets diameter, ±0,5 %)')}
-                      <select style={control} value={camDrill} onChange={(e) => setCamDrill(e.target.value as CamDrillCycle)}>
+                      <select style={control} ref={drillRef} value={camDrill} onChange={(e) => setCamDrill(e.target.value as CamDrillCycle)}>
                         <option value="none">{tr('None', 'Ingen')}</option>
                         <option value="G81">{tr('G81 (standard drill)', 'G81 (standardboring)')}</option>
                         <option value="G83">{tr('G83 (peck drill)', 'G83 (trinvis boring)')}</option>
@@ -1987,14 +2033,14 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                         <button
                           type="button"
                           className="mini-btn"
-                          data-testid="cam-reapply-kerf-for-bit"
+                          ref={kerfActionRef} data-testid="cam-reapply-kerf-for-bit"
                           onClick={() => setPendingReapply(true)}
                         >
                           {camReapplyForBitText(toolDiaDoc, units, uiLang)}
                         </button>
                       </>
                     ) : (
-                      <button type="button" className="mini-btn" data-testid="cam-comp-off" onClick={() => setCamComp('none')}>
+                      <button type="button" className="mini-btn" ref={kerfActionRef} data-testid="cam-comp-off" onClick={() => setCamComp('none')}>
                         {tr('Set radius compensation to None', 'Slå radiuskompensation fra')}
                       </button>
                     )}
@@ -2063,7 +2109,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 </div>
               )}
               {camMsg && (
-                <div role="status" aria-live="polite" data-testid="cam-status" style={{ fontSize: 12, color: camMsgTone === 'warn' ? 'var(--amber)' : 'var(--accent)' }}>
+                <div role="status" aria-live="polite" ref={statusRef} tabIndex={-1} data-testid="cam-status" style={{ fontSize: 12, color: camMsgTone === 'warn' ? 'var(--amber)' : 'var(--accent)' }}>
                   {camMsg}
                 </div>
               )}
@@ -2072,7 +2118,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 return (
                   <div data-testid="cam-tab-clash" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                     {onSelectEntities && (
-                      <button type="button" className="mini-btn" data-testid="cam-show-tab-clash" onClick={() => showOnCanvas(tabClash.ids)}>
+                      <button type="button" className="mini-btn" ref={tabClashRef} data-testid="cam-show-tab-clash" onClick={() => showOnCanvas(tabClash.ids)}>
                         {camShowTwoPartsText(uiLang)}
                       </button>
                     )}
@@ -2220,7 +2266,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
           </div>
         </div>
         <div className="modal-footer" style={{ ...btnRow, flexShrink: 0 }}>
-          <button type="button" className="mini-btn" data-testid="cam-apply-kerf" onClick={() => applyKerf()}>
+          <button type="button" className="mini-btn" ref={updatePathsRef} data-testid="cam-apply-kerf" onClick={() => applyKerf()}>
             {tr('Apply Kerf Offset', 'Beregn kompenserede baner')}
           </button>
           {gcodeJobs.length > 1 && (
@@ -2236,7 +2282,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
           <button type="button" className="mini-btn" data-testid="cam-simulate" onClick={simulate}>
             {tr('Simulate Toolpath', 'Simulér værktøjsbane')}
           </button>
-          <button type="button" className="mini-btn accent" data-testid="cam-export-gcode" onClick={exportGcode}>
+          <button type="button" className="mini-btn accent" data-commit="" data-testid="cam-export-gcode" onClick={exportGcode}>
             {tr('Export G-code (.nc)', 'Eksportér G-kode (.nc)')}
           </button>
           {onZoomWindow && partIds.length > 0 && (
