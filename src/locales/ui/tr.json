@@ -9805,5 +9805,15 @@
   "Copy {v0} removed object from “{v1}” back into “{v2}” (this drawing)…": "Kaldırılan {v0} nesneyi “{v1}” çiziminden “{v2}” çizimine (bu çizim) geri kopyala…",
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "Kaldırılan {v0} nesneyi “{v1}” çiziminden “{v2}” çizimine (bu çizim) geri kopyala…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "Eklenen {v0} nesneyi “{v1}” çiziminden “{v2}” çizimine (bu çizim) kopyala…",
-  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Eklenen {v0} nesneyi “{v1}” çiziminden “{v2}” çizimine (bu çizim) kopyala…"
+  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Eklenen {v0} nesneyi “{v1}” çiziminden “{v2}” çizimine (bu çizim) kopyala…",
+  "blockClip.open.planes.one": "{file} içindeki kırpılmış 1 bloğun ({names}) ön ve arka kırpma düzlemleri de var. Desk2D onu plan görünümünde kırpar ve kaydederken düzlemleri korur.",
+  "blockClip.open.planes.many": "{file} içindeki kırpılmış {n} bloğun ({names}) ön ve arka kırpma düzlemleri de var. Desk2D onları plan görünümünde kırpar ve kaydederken düzlemleri korur.",
+  "blockClip.open.unshown.one": "{file} içindeki 1 blok ({names}) plan görünümünden farklı bir görünümde kırpılmış, bu yüzden tamamı gösteriliyor. Kırpma kaydederken korunur.",
+  "blockClip.open.unshown.many": "{file} içindeki {n} blok ({names}) plan görünümünden farklı bir görünümde kırpılmış, bu yüzden tamamı gösteriliyor. Kırpmalar kaydederken korunur.",
+  "blockClip.open.unreadable.one": "{file} içindeki 1 bloğun ({names}) kırpması okunamadı, bu yüzden bloğun tamamı gösteriliyor. Kaydetme, kırpma kaybolmadan önce sorar.",
+  "blockClip.open.unreadable.many": "{file} içindeki {n} bloğun ({names}) kırpmaları okunamadı, bu yüzden blokların tamamı gösteriliyor. Kaydetme, kırpmalar kaybolmadan önce sorar.",
+  "blockClip.lost.one": "1 bloğun ({names}) kırpması dosya açılırken okunamadı, bu yüzden blok kırpmasız olarak tamamen kaydedilir.",
+  "blockClip.lost.many": "{n} bloğun ({names}) kırpmaları dosya açılırken okunamadı, bu yüzden bloklar kırpmasız olarak tamamen kaydedilir.",
+  "blockClip.lost.part.one": "1 blok kırpması",
+  "blockClip.lost.part.many": "{n} blok kırpması"
 }

@@ -9757,5 +9757,15 @@
   "Copy {v0} removed object from “{v1}” back into “{v2}” (this drawing)…": "Ricopia {v0} oggetto rimosso da «{v1}» in «{v2}» (questo disegno)…",
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "Ricopia {v0} oggetti rimossi da «{v1}» in «{v2}» (questo disegno)…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "Copia {v0} oggetto aggiunto da «{v1}» in «{v2}» (questo disegno)…",
-  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Copia {v0} oggetti aggiunti da «{v1}» in «{v2}» (questo disegno)…"
+  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Copia {v0} oggetti aggiunti da «{v1}» in «{v2}» (questo disegno)…",
+  "blockClip.open.planes.one": "1 blocco ritagliato in {file} ({names}) ha anche piani di ritaglio anteriore e posteriore. Desk2D lo ritaglia in vista in pianta e conserva i piani al salvataggio.",
+  "blockClip.open.planes.many": "{n} blocchi ritagliati in {file} ({names}) hanno anche piani di ritaglio anteriore e posteriore. Desk2D li ritaglia in vista in pianta e conserva i piani al salvataggio.",
+  "blockClip.open.unshown.one": "1 blocco in {file} ({names}) è ritagliato in una vista diversa dalla pianta, quindi è mostrato intero. Il ritaglio viene conservato al salvataggio.",
+  "blockClip.open.unshown.many": "{n} blocchi in {file} ({names}) sono ritagliati in una vista diversa dalla pianta, quindi sono mostrati interi. I ritagli vengono conservati al salvataggio.",
+  "blockClip.open.unreadable.one": "Non è stato possibile leggere il ritaglio di 1 blocco in {file} ({names}), quindi il blocco è mostrato intero. Al salvataggio ti verrà chiesto prima di perdere il ritaglio.",
+  "blockClip.open.unreadable.many": "Non è stato possibile leggere i ritagli di {n} blocchi in {file} ({names}), quindi i blocchi sono mostrati interi. Al salvataggio ti verrà chiesto prima di perdere i ritagli.",
+  "blockClip.lost.one": "Non è stato possibile leggere il ritaglio di 1 blocco ({names}) all'apertura del file, quindi il blocco viene salvato intero senza ritaglio.",
+  "blockClip.lost.many": "Non è stato possibile leggere i ritagli di {n} blocchi ({names}) all'apertura del file, quindi i blocchi vengono salvati interi senza ritaglio.",
+  "blockClip.lost.part.one": "1 ritaglio di blocco",
+  "blockClip.lost.part.many": "{n} ritagli di blocco"
 }

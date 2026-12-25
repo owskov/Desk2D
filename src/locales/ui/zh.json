@@ -9806,5 +9806,15 @@
   "Copy {v0} removed object from “{v1}” back into “{v2}” (this drawing)…": "将 {v0} 个已删除的对象从“{v1}”复制回“{v2}”（此图纸）…",
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "将 {v0} 个已删除的对象从“{v1}”复制回“{v2}”（此图纸）…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "将 {v0} 个新增的对象从“{v1}”复制到“{v2}”（此图纸）…",
-  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "将 {v0} 个新增的对象从“{v1}”复制到“{v2}”（此图纸）…"
+  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "将 {v0} 个新增的对象从“{v1}”复制到“{v2}”（此图纸）…",
+  "blockClip.open.planes.one": "{file} 中有 1 个已剪裁的块（{names}）还带有前后剪裁平面。Desk2D 在俯视图中剪裁它，并在保存时保留这些平面。",
+  "blockClip.open.planes.many": "{file} 中有 {n} 个已剪裁的块（{names}）还带有前后剪裁平面。Desk2D 在俯视图中剪裁它们，并在保存时保留这些平面。",
+  "blockClip.open.unshown.one": "{file} 中有 1 个块（{names}）是在俯视图以外的视图中剪裁的，因此显示完整的块。保存时会保留剪裁。",
+  "blockClip.open.unshown.many": "{file} 中有 {n} 个块（{names}）是在俯视图以外的视图中剪裁的，因此显示完整的块。保存时会保留剪裁。",
+  "blockClip.open.unreadable.one": "无法读取 {file} 中 1 个块（{names}）的剪裁，因此显示完整的块。保存时会在剪裁丢失前询问。",
+  "blockClip.open.unreadable.many": "无法读取 {file} 中 {n} 个块（{names}）的剪裁，因此显示完整的块。保存时会在剪裁丢失前询问。",
+  "blockClip.lost.one": "打开文件时无法读取 1 个块（{names}）的剪裁，因此该块将以完整形式保存，不带剪裁。",
+  "blockClip.lost.many": "打开文件时无法读取 {n} 个块（{names}）的剪裁，因此这些块将以完整形式保存，不带剪裁。",
+  "blockClip.lost.part.one": "1 个块剪裁",
+  "blockClip.lost.part.many": "{n} 个块剪裁"
 }

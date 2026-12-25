@@ -9757,5 +9757,15 @@
   "Copy {v0} removed object from “{v1}” back into “{v2}” (this drawing)…": "Skopiuj {v0} usunięty obiekt z „{v1}” z powrotem do „{v2}” (ten rysunek)…",
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "Skopiuj usunięte obiekty ({v0}) z „{v1}” z powrotem do „{v2}” (ten rysunek)…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "Skopiuj {v0} dodany obiekt z „{v1}” do „{v2}” (ten rysunek)…",
-  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Skopiuj dodane obiekty ({v0}) z „{v1}” do „{v2}” (ten rysunek)…"
+  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Skopiuj dodane obiekty ({v0}) z „{v1}” do „{v2}” (ten rysunek)…",
+  "blockClip.open.planes.one": "1 przycięty blok w {file} ({names}) ma też przednią i tylną płaszczyznę przycięcia. Desk2D przycina go w widoku z góry i zachowuje płaszczyzny przy zapisie.",
+  "blockClip.open.planes.many": "Przycięte bloki w {file} ({n}: {names}) mają też przednią i tylną płaszczyznę przycięcia. Desk2D przycina je w widoku z góry i zachowuje płaszczyzny przy zapisie.",
+  "blockClip.open.unshown.one": "1 blok w {file} ({names}) jest przycięty w widoku innym niż widok z góry, więc jest pokazany w całości. Przycięcie zostanie zachowane przy zapisie.",
+  "blockClip.open.unshown.many": "Bloki w {file} ({n}: {names}) są przycięte w widoku innym niż widok z góry, więc są pokazane w całości. Przycięcia zostaną zachowane przy zapisie.",
+  "blockClip.open.unreadable.one": "Nie udało się odczytać przycięcia 1 bloku w {file} ({names}), więc blok jest pokazany w całości. Przy zapisie pojawi się pytanie, zanim przycięcie zostanie utracone.",
+  "blockClip.open.unreadable.many": "Nie udało się odczytać przycięć bloków w {file} ({n}: {names}), więc bloki są pokazane w całości. Przy zapisie pojawi się pytanie, zanim przycięcia zostaną utracone.",
+  "blockClip.lost.one": "Nie udało się odczytać przycięcia 1 bloku ({names}) przy otwieraniu pliku, więc blok zostanie zapisany w całości, bez przycięcia.",
+  "blockClip.lost.many": "Nie udało się odczytać przycięć bloków ({n}: {names}) przy otwieraniu pliku, więc bloki zostaną zapisane w całości, bez przycięć.",
+  "blockClip.lost.part.one": "1 przycięcie bloku",
+  "blockClip.lost.part.many": "Przycięcia bloków: {n}"
 }

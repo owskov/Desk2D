@@ -506,6 +506,7 @@ import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } fr
 import { historyJoin, historyLine } from '@core/historyMessage';
 import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
 import { openReplacementsLine, pastedReplacementsLine, pasteNameCaseParts, type OpenReplacements } from '@core/openReplacements';
+import { blockClipOpenNote } from '@core/blockClip';
 import { addPastedTables } from '@core/pasteTables';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
@@ -9276,12 +9277,15 @@ export const App: React.FC = () => {
         let dwgRecoveryWarning: string | null = null;
         // What reading replaced (linetypes, hatch patterns, solid fills, meshes): one line after "Opened".
         let replacedLine: string | null = null;
+        // Block clips not shown as the file has them, or not read (blok-beskaering-01): said on the file card.
+        let openedReplaced: OpenReplacements | undefined;
         if (!asDxf && lower.endsWith('.dwg')) {
           appendLogs([`Decoding binary DWG "${file.name}"...`]);
           const buf = await file.arrayBuffer();
           const result = await parseDwg(buf, file.name);
           opened = result.doc;
           replacedLine = openReplacementsLine(file.name, result.replaced);
+          openedReplaced = result.replaced;
           // An opened DWG is never overwritten, not even an R2000 one (director, 24/12): it may be a customer's or a
           // supplier's original, and Desk2D does not yet write everything back (such as sheet viewports). The first
           // save goes to a new file; that file is the drawing's own file from then on.
@@ -9377,6 +9381,7 @@ export const App: React.FC = () => {
             const result = await parseDwg(buf, file.name);
             opened = result.doc;
             replacedLine = openReplacementsLine(file.name, result.replaced);
+            openedReplaced = result.replaced;
             const blockCount = Object.keys(opened.blocks).length;
             const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
             if (result.recoveredWithError) {
@@ -9401,6 +9406,7 @@ export const App: React.FC = () => {
             if (controller.signal.aborted) throw new DxfImportCancelledError();
             opened = dxfRes.doc;
             replacedLine = openReplacementsLine(file.name, dxfRes.replaced);
+            openedReplaced = dxfRes.replaced;
             const blockCount = Object.keys(opened.blocks).length;
             const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
             const parts: string[] = dxfInDwg ? ['DXF detected inside .dwg'] : [];
@@ -9457,13 +9463,15 @@ export const App: React.FC = () => {
         const releasedNote = releasedWires
           ? formatUi(tUi(releasedWires === 1 ? 'wireExchange.released.one' : 'wireExchange.released.many', uiLang), { n: releasedWires, file: file.name })
           : '';
+        const clipNote = blockClipOpenNote(openedReplaced?.blockClips, file.name, uiLang) ?? '';
         writeLogs([
           ...(dwgRecoveryWarning ? [dwgRecoveryWarning] : []),
           `Opened "${file.name}" (${drawingCounts(opened.entities.length, opened.layers.length)})${extraMsg}.`,
           ...(replacedLine ? [replacedLine] : []),
           ...(releasedNote ? [releasedNote] : []),
+          ...(clipNote ? [clipNote] : []),
         ], true);
-        if (releasedNote) setFileNotice(releasedNote);
+        if (releasedNote || clipNote) setFileNotice([releasedNote, clipNote].filter(Boolean).join(' '));
       } catch (err) {
         if (err instanceof DxfImportCancelledError) {
           appendLogs([trFmt("Opening \"{v0}\" cancelled — nothing was changed.", { v0: file.name }, uiLang)]);

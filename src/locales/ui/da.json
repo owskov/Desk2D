@@ -9797,5 +9797,15 @@
   "Copy {v0} removed object from “{v1}” back into “{v2}” (this drawing)…": "Kopiér {v0} objekt, der er fjernet, fra »{v1}« tilbage til »{v2}« (denne tegning)…",
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "Kopiér {v0} objekter, der er fjernet, fra »{v1}« tilbage til »{v2}« (denne tegning)…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "Kopiér {v0} objekt, der er tilføjet, fra »{v1}« ind i »{v2}« (denne tegning)…",
-  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Kopiér {v0} objekter, der er tilføjet, fra »{v1}« ind i »{v2}« (denne tegning)…"
+  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Kopiér {v0} objekter, der er tilføjet, fra »{v1}« ind i »{v2}« (denne tegning)…",
+  "blockClip.open.planes.one": "1 afskåret blok i {file} ({names}) har også for- og bagplan. Desk2D afskærer den set ovenfra og bevarer planerne, når der gemmes.",
+  "blockClip.open.planes.many": "{n} afskårne blokke i {file} ({names}) har også for- og bagplan. Desk2D afskærer dem set ovenfra og bevarer planerne, når der gemmes.",
+  "blockClip.open.unshown.one": "1 blok i {file} ({names}) er afskåret i en anden visning end set ovenfra, så den vises hel. Afskæringen bevares, når der gemmes.",
+  "blockClip.open.unshown.many": "{n} blokke i {file} ({names}) er afskåret i en anden visning end set ovenfra, så de vises hele. Afskæringerne bevares, når der gemmes.",
+  "blockClip.open.unreadable.one": "Afskæringen af 1 blok i {file} ({names}) kunne ikke læses, så blokken vises hel. Gem spørger, før afskæringen går tabt.",
+  "blockClip.open.unreadable.many": "Afskæringerne af {n} blokke i {file} ({names}) kunne ikke læses, så blokkene vises hele. Gem spørger, før afskæringerne går tabt.",
+  "blockClip.lost.one": "Afskæringen af 1 blok ({names}) kunne ikke læses, da filen blev åbnet, så blokken gemmes hel uden den.",
+  "blockClip.lost.many": "Afskæringerne af {n} blokke ({names}) kunne ikke læses, da filen blev åbnet, så blokkene gemmes hele uden dem.",
+  "blockClip.lost.part.one": "1 blokafskæring",
+  "blockClip.lost.part.many": "{n} blokafskæringer"
 }

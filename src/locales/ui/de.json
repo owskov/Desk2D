@@ -9757,5 +9757,15 @@
   "Copy {v0} removed object from “{v1}” back into “{v2}” (this drawing)…": "{v0} entferntes Objekt aus „{v1}“ zurück in „{v2}“ (diese Zeichnung) kopieren…",
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "{v0} entfernte Objekte aus „{v1}“ zurück in „{v2}“ (diese Zeichnung) kopieren…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "{v0} hinzugefügtes Objekt aus „{v1}“ in „{v2}“ (diese Zeichnung) kopieren…",
-  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "{v0} hinzugefügte Objekte aus „{v1}“ in „{v2}“ (diese Zeichnung) kopieren…"
+  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "{v0} hinzugefügte Objekte aus „{v1}“ in „{v2}“ (diese Zeichnung) kopieren…",
+  "blockClip.open.planes.one": "1 zugeschnittener Block in {file} ({names}) hat auch vordere und hintere Schnittebenen. Desk2D schneidet ihn in der Draufsicht zu und behält die Ebenen beim Speichern.",
+  "blockClip.open.planes.many": "{n} zugeschnittene Blöcke in {file} ({names}) haben auch vordere und hintere Schnittebenen. Desk2D schneidet sie in der Draufsicht zu und behält die Ebenen beim Speichern.",
+  "blockClip.open.unshown.one": "1 Block in {file} ({names}) ist in einer anderen Ansicht als der Draufsicht zugeschnitten und wird daher vollständig angezeigt. Der Zuschnitt bleibt beim Speichern erhalten.",
+  "blockClip.open.unshown.many": "{n} Blöcke in {file} ({names}) sind in einer anderen Ansicht als der Draufsicht zugeschnitten und werden daher vollständig angezeigt. Die Zuschnitte bleiben beim Speichern erhalten.",
+  "blockClip.open.unreadable.one": "Der Zuschnitt von 1 Block in {file} ({names}) konnte nicht gelesen werden, daher wird der Block vollständig angezeigt. Beim Speichern werden Sie gefragt, bevor der Zuschnitt verloren geht.",
+  "blockClip.open.unreadable.many": "Die Zuschnitte von {n} Blöcken in {file} ({names}) konnten nicht gelesen werden, daher werden die Blöcke vollständig angezeigt. Beim Speichern werden Sie gefragt, bevor die Zuschnitte verloren gehen.",
+  "blockClip.lost.one": "Der Zuschnitt von 1 Block ({names}) konnte beim Öffnen der Datei nicht gelesen werden, daher wird der Block vollständig ohne ihn gespeichert.",
+  "blockClip.lost.many": "Die Zuschnitte von {n} Blöcken ({names}) konnten beim Öffnen der Datei nicht gelesen werden, daher werden die Blöcke vollständig ohne sie gespeichert.",
+  "blockClip.lost.part.one": "1 Blockzuschnitt",
+  "blockClip.lost.part.many": "{n} Blockzuschnitte"
 }

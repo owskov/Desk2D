@@ -9757,5 +9757,15 @@
   "Copy {v0} removed object from “{v1}” back into “{v2}” (this drawing)…": "Kopiera {v0} borttaget objekt från ”{v1}” tillbaka till ”{v2}” (den här ritningen)…",
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "Kopiera {v0} borttagna objekt från ”{v1}” tillbaka till ”{v2}” (den här ritningen)…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "Kopiera {v0} tillagt objekt från ”{v1}” till ”{v2}” (den här ritningen)…",
-  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Kopiera {v0} tillagda objekt från ”{v1}” till ”{v2}” (den här ritningen)…"
+  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Kopiera {v0} tillagda objekt från ”{v1}” till ”{v2}” (den här ritningen)…",
+  "blockClip.open.planes.one": "1 beskuret block i {file} ({names}) har också främre och bakre beskärningsplan. Desk2D beskär det i planvy och behåller planen när du sparar.",
+  "blockClip.open.planes.many": "{n} beskurna block i {file} ({names}) har också främre och bakre beskärningsplan. Desk2D beskär dem i planvy och behåller planen när du sparar.",
+  "blockClip.open.unshown.one": "1 block i {file} ({names}) är beskuret i en annan vy än planvyn och visas därför helt. Beskärningen behålls när du sparar.",
+  "blockClip.open.unshown.many": "{n} block i {file} ({names}) är beskurna i en annan vy än planvyn och visas därför helt. Beskärningarna behålls när du sparar.",
+  "blockClip.open.unreadable.one": "Beskärningen av 1 block i {file} ({names}) kunde inte läsas, så blocket visas helt. Spara frågar innan beskärningen går förlorad.",
+  "blockClip.open.unreadable.many": "Beskärningarna av {n} block i {file} ({names}) kunde inte läsas, så blocken visas helt. Spara frågar innan beskärningarna går förlorade.",
+  "blockClip.lost.one": "Beskärningen av 1 block ({names}) kunde inte läsas när filen öppnades, så blocket sparas helt utan den.",
+  "blockClip.lost.many": "Beskärningarna av {n} block ({names}) kunde inte läsas när filen öppnades, så blocken sparas hela utan dem.",
+  "blockClip.lost.part.one": "1 blockbeskärning",
+  "blockClip.lost.part.many": "{n} blockbeskärningar"
 }

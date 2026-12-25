@@ -9757,5 +9757,15 @@
   "Copy {v0} removed object from “{v1}” back into “{v2}” (this drawing)…": "{v0} verwijderd object uit ‘{v1}’ terugkopiëren naar ‘{v2}’ (deze tekening)…",
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "{v0} verwijderde objecten uit ‘{v1}’ terugkopiëren naar ‘{v2}’ (deze tekening)…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "{v0} toegevoegd object uit ‘{v1}’ kopiëren naar ‘{v2}’ (deze tekening)…",
-  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "{v0} toegevoegde objecten uit ‘{v1}’ kopiëren naar ‘{v2}’ (deze tekening)…"
+  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "{v0} toegevoegde objecten uit ‘{v1}’ kopiëren naar ‘{v2}’ (deze tekening)…",
+  "blockClip.open.planes.one": "1 bijgesneden blok in {file} ({names}) heeft ook voorste en achterste snijvlakken. Desk2D snijdt het bij in bovenaanzicht en behoudt de vlakken bij het opslaan.",
+  "blockClip.open.planes.many": "{n} bijgesneden blokken in {file} ({names}) hebben ook voorste en achterste snijvlakken. Desk2D snijdt ze bij in bovenaanzicht en behoudt de vlakken bij het opslaan.",
+  "blockClip.open.unshown.one": "1 blok in {file} ({names}) is bijgesneden in een ander aanzicht dan bovenaanzicht en wordt daarom heel getoond. De bijsnijding blijft behouden bij het opslaan.",
+  "blockClip.open.unshown.many": "{n} blokken in {file} ({names}) zijn bijgesneden in een ander aanzicht dan bovenaanzicht en worden daarom heel getoond. De bijsnijdingen blijven behouden bij het opslaan.",
+  "blockClip.open.unreadable.one": "De bijsnijding van 1 blok in {file} ({names}) kon niet worden gelezen, dus het blok wordt heel getoond. Bij het opslaan krijg je eerst een vraag voordat de bijsnijding verloren gaat.",
+  "blockClip.open.unreadable.many": "De bijsnijdingen van {n} blokken in {file} ({names}) konden niet worden gelezen, dus de blokken worden heel getoond. Bij het opslaan krijg je eerst een vraag voordat de bijsnijdingen verloren gaan.",
+  "blockClip.lost.one": "De bijsnijding van 1 blok ({names}) kon bij het openen van het bestand niet worden gelezen, dus het blok wordt heel opgeslagen zonder bijsnijding.",
+  "blockClip.lost.many": "De bijsnijdingen van {n} blokken ({names}) konden bij het openen van het bestand niet worden gelezen, dus de blokken worden heel opgeslagen zonder bijsnijding.",
+  "blockClip.lost.part.one": "1 blokbijsnijding",
+  "blockClip.lost.part.many": "{n} blokbijsnijdingen"
 }

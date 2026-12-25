@@ -9757,5 +9757,15 @@
   "Copy {v0} removed object from “{v1}” back into “{v2}” (this drawing)…": "Recopier {v0} objet supprimé de « {v1} » dans « {v2} » (ce dessin)…",
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "Recopier {v0} objets supprimés de « {v1} » dans « {v2} » (ce dessin)…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "Copier {v0} objet ajouté de « {v1} » dans « {v2} » (ce dessin)…",
-  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Copier {v0} objets ajoutés de « {v1} » dans « {v2} » (ce dessin)…"
+  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Copier {v0} objets ajoutés de « {v1} » dans « {v2} » (ce dessin)…",
+  "blockClip.open.planes.one": "1 bloc délimité dans {file} ({names}) a aussi des plans de délimitation avant et arrière. Desk2D le délimite en vue de dessus et conserve les plans à l'enregistrement.",
+  "blockClip.open.planes.many": "{n} blocs délimités dans {file} ({names}) ont aussi des plans de délimitation avant et arrière. Desk2D les délimite en vue de dessus et conserve les plans à l'enregistrement.",
+  "blockClip.open.unshown.one": "1 bloc dans {file} ({names}) est délimité dans une autre vue que la vue de dessus ; il est donc affiché en entier. La délimitation est conservée à l'enregistrement.",
+  "blockClip.open.unshown.many": "{n} blocs dans {file} ({names}) sont délimités dans une autre vue que la vue de dessus ; ils sont donc affichés en entier. Les délimitations sont conservées à l'enregistrement.",
+  "blockClip.open.unreadable.one": "La délimitation de 1 bloc dans {file} ({names}) n'a pas pu être lue ; le bloc est donc affiché en entier. L'enregistrement vous demandera confirmation avant de perdre la délimitation.",
+  "blockClip.open.unreadable.many": "Les délimitations de {n} blocs dans {file} ({names}) n'ont pas pu être lues ; les blocs sont donc affichés en entier. L'enregistrement vous demandera confirmation avant de perdre les délimitations.",
+  "blockClip.lost.one": "La délimitation de 1 bloc ({names}) n'a pas pu être lue à l'ouverture du fichier ; le bloc est donc enregistré en entier, sans elle.",
+  "blockClip.lost.many": "Les délimitations de {n} blocs ({names}) n'ont pas pu être lues à l'ouverture du fichier ; les blocs sont donc enregistrés en entier, sans elles.",
+  "blockClip.lost.part.one": "1 délimitation de bloc",
+  "blockClip.lost.part.many": "{n} délimitations de bloc"
 }

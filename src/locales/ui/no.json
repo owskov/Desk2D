@@ -9757,5 +9757,15 @@
   "Copy {v0} removed object from “{v1}” back into “{v2}” (this drawing)…": "Kopier {v0} fjernet objekt fra «{v1}» tilbake til «{v2}» (denne tegningen)…",
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "Kopier {v0} fjernede objekter fra «{v1}» tilbake til «{v2}» (denne tegningen)…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "Kopier {v0} tilføyd objekt fra «{v1}» inn i «{v2}» (denne tegningen)…",
-  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Kopier {v0} tilføyde objekter fra «{v1}» inn i «{v2}» (denne tegningen)…"
+  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Kopier {v0} tilføyde objekter fra «{v1}» inn i «{v2}» (denne tegningen)…",
+  "blockClip.open.planes.one": "1 beskåret blokk i {file} ({names}) har også fremre og bakre beskjæringsplan. Desk2D beskjærer den sett ovenfra og beholder planene når du lagrer.",
+  "blockClip.open.planes.many": "{n} beskårne blokker i {file} ({names}) har også fremre og bakre beskjæringsplan. Desk2D beskjærer dem sett ovenfra og beholder planene når du lagrer.",
+  "blockClip.open.unshown.one": "1 blokk i {file} ({names}) er beskåret i en annen visning enn sett ovenfra, så den vises hel. Beskjæringen beholdes når du lagrer.",
+  "blockClip.open.unshown.many": "{n} blokker i {file} ({names}) er beskåret i en annen visning enn sett ovenfra, så de vises hele. Beskjæringene beholdes når du lagrer.",
+  "blockClip.open.unreadable.one": "Beskjæringen av 1 blokk i {file} ({names}) kunne ikke leses, så blokken vises hel. Lagring spør før beskjæringen går tapt.",
+  "blockClip.open.unreadable.many": "Beskjæringene av {n} blokker i {file} ({names}) kunne ikke leses, så blokkene vises hele. Lagring spør før beskjæringene går tapt.",
+  "blockClip.lost.one": "Beskjæringen av 1 blokk ({names}) kunne ikke leses da filen ble åpnet, så blokken lagres hel uten den.",
+  "blockClip.lost.many": "Beskjæringene av {n} blokker ({names}) kunne ikke leses da filen ble åpnet, så blokkene lagres hele uten dem.",
+  "blockClip.lost.part.one": "1 blokkbeskjæring",
+  "blockClip.lost.part.many": "{n} blokkbeskjæringer"
 }

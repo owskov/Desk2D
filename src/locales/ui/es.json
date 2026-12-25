@@ -9757,5 +9757,15 @@
   "Copy {v0} removed object from “{v1}” back into “{v2}” (this drawing)…": "Copiar {v0} objeto eliminado de «{v1}» de vuelta a «{v2}» (este dibujo)…",
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "Copiar {v0} objetos eliminados de «{v1}» de vuelta a «{v2}» (este dibujo)…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "Copiar {v0} objeto añadido de «{v1}» a «{v2}» (este dibujo)…",
-  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Copiar {v0} objetos añadidos de «{v1}» a «{v2}» (este dibujo)…"
+  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Copiar {v0} objetos añadidos de «{v1}» a «{v2}» (este dibujo)…",
+  "blockClip.open.planes.one": "1 bloque delimitado en {file} ({names}) también tiene planos de delimitación frontal y posterior. Desk2D lo delimita en vista en planta y conserva los planos al guardar.",
+  "blockClip.open.planes.many": "{n} bloques delimitados en {file} ({names}) también tienen planos de delimitación frontal y posterior. Desk2D los delimita en vista en planta y conserva los planos al guardar.",
+  "blockClip.open.unshown.one": "1 bloque en {file} ({names}) está delimitado en una vista distinta de la vista en planta, por lo que se muestra completo. La delimitación se conserva al guardar.",
+  "blockClip.open.unshown.many": "{n} bloques en {file} ({names}) están delimitados en una vista distinta de la vista en planta, por lo que se muestran completos. Las delimitaciones se conservan al guardar.",
+  "blockClip.open.unreadable.one": "No se pudo leer la delimitación de 1 bloque en {file} ({names}), por lo que el bloque se muestra completo. Al guardar se le preguntará antes de perder la delimitación.",
+  "blockClip.open.unreadable.many": "No se pudieron leer las delimitaciones de {n} bloques en {file} ({names}), por lo que los bloques se muestran completos. Al guardar se le preguntará antes de perder las delimitaciones.",
+  "blockClip.lost.one": "No se pudo leer la delimitación de 1 bloque ({names}) al abrir el archivo, por lo que el bloque se guarda completo sin ella.",
+  "blockClip.lost.many": "No se pudieron leer las delimitaciones de {n} bloques ({names}) al abrir el archivo, por lo que los bloques se guardan completos sin ellas.",
+  "blockClip.lost.part.one": "1 delimitación de bloque",
+  "blockClip.lost.part.many": "{n} delimitaciones de bloque"
 }

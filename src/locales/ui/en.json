@@ -9757,5 +9757,15 @@
   "Copy {v0} removed object from “{v1}” back into “{v2}” (this drawing)…": "Copy {v0} removed object from “{v1}” back into “{v2}” (this drawing)…",
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…",
-  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…"
+  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…",
+  "blockClip.open.planes.one": "1 clipped block in {file} ({names}) also has front and back clip planes. Desk2D clips it in plan view and keeps the planes when saving.",
+  "blockClip.open.planes.many": "{n} clipped blocks in {file} ({names}) also have front and back clip planes. Desk2D clips them in plan view and keeps the planes when saving.",
+  "blockClip.open.unshown.one": "1 block in {file} ({names}) is clipped in a view other than plan view, so it is shown whole. The clip is kept when saving.",
+  "blockClip.open.unshown.many": "{n} blocks in {file} ({names}) are clipped in a view other than plan view, so they are shown whole. The clips are kept when saving.",
+  "blockClip.open.unreadable.one": "The clip of 1 block in {file} ({names}) could not be read, so the block is shown whole. Saving asks before the clip is lost.",
+  "blockClip.open.unreadable.many": "The clips of {n} blocks in {file} ({names}) could not be read, so the blocks are shown whole. Saving asks before the clips are lost.",
+  "blockClip.lost.one": "The clip of 1 block ({names}) could not be read when the file was opened, so the block is saved whole without it.",
+  "blockClip.lost.many": "The clips of {n} blocks ({names}) could not be read when the file was opened, so the blocks are saved whole without them.",
+  "blockClip.lost.part.one": "1 block clip",
+  "blockClip.lost.part.many": "{n} block clips"
 }
