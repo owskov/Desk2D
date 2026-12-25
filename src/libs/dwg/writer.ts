@@ -42,7 +42,6 @@ import {
   makeArrowTriangle,
   mtextLineBaselines,
   resolveDimStyle,
-  getPdfUnderlayWorldEntities,
   resolveDynamicInsertEntities,
   sampleSplineEntity,
   tableCellInset,
@@ -1125,19 +1124,9 @@ export function writeDwg(doc: CadDocument): Uint8Array {
         }
         break;
       }
-      case 'pdfunderlay': {
-        const cached = getPdfUnderlayWorldEntities(e, false, doc);
-        if (cached.length > 0) {
-          const hasClip = Boolean(e.clipPolygon && e.clipPolygon.length >= 3);
-          if (hasClip) activeClips.push(e.clipPolygon!);
-          try {
-            for (const item of cached) emitEntity(item.entity, depth + 1);
-          } finally {
-            if (hasClip) activeClips.pop();
-          }
-        }
+      case 'pdfunderlay':
+        // underlag-i-dxf-01: a PDF underlay is a reference, never loose lines in the file.
         break;
-      }
     }
     } finally {
       curColorAci = prevColor;

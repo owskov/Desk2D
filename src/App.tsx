@@ -274,6 +274,7 @@ import {
   openLayersLabel,
   sheetPrintsNothing,
 } from '@core/index';
+import { pdfUnderlaysInDrawing } from '@core/pdfUnderlayExchange';
 import {
   ACADEMY_PANEL_WIDTH_STORAGE_KEY,
   ACADEMY_VIEW_STORAGE_KEY,
@@ -5089,9 +5090,14 @@ export const App: React.FC = () => {
       // After NEST a white page rectangle would be one more outline for a cutter: never add it then (User Test R2b B-2).
       const svg = exportDocumentToSvg(targetDoc, { theme: 'light', background: background ?? !hasNestedParts(targetDoc) });
       void downloadBlobWithUsage(new Blob([svg], { type: 'image/svg+xml' }), `${targetDoc.name}.svg`, 'svg');
-      appendLogs([`Exported Vector SVG "${targetDoc.name}.svg".`]);
+      // An SVG goes to cutters as it is, so PDF underlays are left out (underlag-i-dxf-01): say so.
+      const underlays = pdfUnderlaysInDrawing(targetDoc);
+      const underlayLine = underlays.count ? formatUi(tUi(underlays.count === 1 ? 'pdfUnderlayLoss.svg.one' : 'pdfUnderlayLoss.svg.many', uiLang),
+        { n: underlays.count, names: underlays.names.join(', ') }) : '';
+      if (underlayLine) setFileNotice(underlayLine);
+      appendLogs([`Exported Vector SVG "${targetDoc.name}.svg".`, ...(underlayLine ? [underlayLine] : [])]);
     },
-    [exportableDoc, currentTab.beditSession, appendLogs],
+    [exportableDoc, currentTab.beditSession, appendLogs, uiLang],
   );
 
   /**

@@ -999,11 +999,13 @@ function classifyByTypeAndName(item: FlatItem, ctx: ClassifyCtx): LaserCategory 
     case 'leader':
     case 'tolerance':
       return rules.dimension ? 'dimension' : (classifyByNameRules(item, ctx) ?? null);
+    case 'image':
+    case 'pdfunderlay':
+      // A raster picture or PDF underlay is a reference, never a cut (underlag-i-dxf-01): it goes also when fills are kept.
+      return rules.hatch ? 'hatch' : 'unsupported';
     case 'hatch':
     case 'gradient':
     case 'wipeout':
-    case 'image':
-    case 'pdfunderlay':
       // A wide polyline in a non-uniformly scaled block is exploded to a filled outline — it is
       // not a hatch the user drew, so it is reported (unsupported) instead of silently dropped.
       if (item.scaled === 'wide') return 'unsupported';

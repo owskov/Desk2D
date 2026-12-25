@@ -1,4 +1,5 @@
 import { CadDocument, CadEntity, ImageEntity } from '@core/index';
+import { pdfUnderlayFileName } from '@core/pdfUnderlayExchange';
 import { describeLayoutViewportReport } from '@dwg/r2000Writer';
 import { writeDxf } from '@dxf/writer';
 import { describeDwgVersion, exportDwgExchange, type DwgExchangeResult } from './dwgExchange';
@@ -211,6 +212,11 @@ function buildManifest(
       entities.flatMap((e) => (e.type === 'xref' ? [`${e.name} <- ${e.fileName}${e.loaded ? '' : ' (unloaded)'}`] : [])),
     ),
     ...section('Images', images),
+    // underlag-i-dxf-01: DWG and DXF leave PDF underlays out; only the .f2d has them. File names only, never a folder.
+    ...section(
+      'PDF underlays (only in the .f2d, not in DWG or DXF)',
+      entities.flatMap((e) => (e.type === 'pdfunderlay' ? [`${pdfUnderlayFileName(e.fileName)} (page ${e.pageNumber})`] : [])),
+    ),
     '',
     'Note: DWG and DXF are exchange copies; the .f2d file is the complete Desk2D drawing.',
     '',
