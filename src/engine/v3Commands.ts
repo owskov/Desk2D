@@ -3779,6 +3779,8 @@ export function tryHandleV3CommandPoint(
           };
         }
         // After a rejected 2nd pick, leave PICK_OR_VALUE -> PICK so typing a value next cannot silently apply to only the 1st edge (K1).
+        const isLinearDist =
+          dcSpec.kind === 'distance' || dcSpec.kind === 'horizontalDist' || dcSpec.kind === 'verticalDist';
         const rejectedState: ActiveCommandState =
           prevIds.length === 1 && state.mode === 'PICK_OR_VALUE'
             ? {
@@ -3803,33 +3805,37 @@ export function tryHandleV3CommandPoint(
               logs: [paramMsg('gcEllipseClicked', { cmd: state.name })],
             };
           }
-          const otherHit = pickBestEntity(doc, pt, pickTol, (e) => isEntityVisible(e, doc) && !isEntityLocked(e, doc));
-          if (otherHit) {
-            return {
-              nextState: rejectedState,
-              logs: [paramMsg('dcPickUnsupported', { cmd: state.name, label: constraintKindName(dcSpec.kind), type: entityTypeName(otherHit.type) })],
-            };
-          }
-          const insideCircle =
-            dcSpec.allowTwo &&
-            doc.entities.some(
+          if (isLinearDist) {
+            const otherHit = pickBestEntity(doc, pt, pickTol, (e) => isEntityVisible(e, doc) && !isEntityLocked(e, doc));
+            if (otherHit) {
+              return {
+                nextState: rejectedState,
+                logs: [paramMsg('dcPickUnsupported', { cmd: state.name, label: constraintKindName(dcSpec.kind), type: entityTypeName(otherHit.type) })],
+              };
+            }
+            const insideCircle = doc.entities.some(
               (e) =>
                 e.type === 'circle' &&
                 isEntityVisible(e, doc) &&
                 !isEntityLocked(e, doc) &&
                 Math.hypot(pt.x - e.center.x, pt.y - e.center.y) < e.radius,
             );
-          if (insideCircle) {
+            if (insideCircle) {
+              return {
+                nextState: rejectedState,
+                logs: [paramMsg('dcPickCircleRim', { cmd: state.name })],
+              };
+            }
             return {
               nextState: rejectedState,
-              logs: [paramMsg('dcPickCircleRim', { cmd: state.name })],
+              logs: [paramMsg(prevIds.length === 1 ? 'dcPickNothingSecond' : 'dcPickNothingFirst', { cmd: state.name })],
             };
           }
           return {
             nextState: rejectedState,
             logs: [
               dcSpec.allowTwo
-                ? paramMsg(prevIds.length === 1 ? 'dcPickNothingSecond' : 'dcPickNothingFirst', { cmd: state.name })
+                ? paramMsg('dcCompatible', { cmd: state.name, label: constraintKindName(dcSpec.kind) })
                 : paramMsg('dcCircle', { cmd: state.name, label: constraintKindName(dcSpec.kind) }),
             ],
           };
