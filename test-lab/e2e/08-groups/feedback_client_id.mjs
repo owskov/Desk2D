@@ -63,6 +63,10 @@ export default {
         const tag = enablePreview ? 'Preview on' : 'Preview off';
 
         await recordStep(`Client ID (${tag})`, 'Top bar > ⚑ Feedback > Client ID > Copy', 'Mouse-first, clipboard + paste', async () => {
+          // The line ends with the Service Worker state: let a worker that is still installing take control first,
+          // so the line copied here and the one in the saved report describe the same page.
+          await page.waitForFunction(() => !('serviceWorker' in navigator) || !!navigator.serviceWorker.controller, null, { timeout: 15000 })
+            .catch(() => {});
           await mouseClick(page, page.getByTestId('ribbon-feedback'));
           const row = page.getByTestId('feedback-client-id');
           await row.waitFor({ timeout: 4000 });

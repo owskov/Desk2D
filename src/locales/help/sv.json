@@ -1354,7 +1354,7 @@
         "Du kan lägga ett LISP-uttryck på en rad, t.ex. (setq r 10), och sedan använda !r som indata."
       ],
       "tips": [
-        "Om ett kommandonamn är felstavat visar felet radnumret och föreslår närmaste kommando (CIRCEL → CIRCLE)."
+        "Om ett kommandonamn är felstavat visar felet radnumret och föreslår närmaste kommando (CIRCEL → CIRCLE). Ett skript som körs längre än 10 sekunder stoppar på raden det nådde; det som hann köras behålls, och ett Ctrl+Z ångrar det."
       ]
     },
     "scripts-lisp": {
@@ -1386,7 +1386,7 @@
       ],
       "tips": [
         "Exempel – numrera markerade cirklar: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",
-        "Fel visar radnumret för uttrycket som misslyckades."
+        "Fel visar radnumret för uttrycket som misslyckades. Kod som körs längre än 10 sekunder (till exempel en oändlig loop) stoppas, och ritningen ändras inte."
       ]
     },
     "scripts-js": {

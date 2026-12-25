@@ -1380,7 +1380,7 @@
         "Sie können einen LISP-Ausdruck in eine Zeile setzen, z. B. (setq r 10), und anschließend !r als Eingabe verwenden."
       ],
       "tips": [
-        "Ist ein Befehlsname falsch geschrieben, nennt die Fehlermeldung die Zeilennummer und schlägt den ähnlichsten Befehl vor (CIRCEL → CIRCLE)."
+        "Ist ein Befehlsname falsch geschrieben, nennt die Fehlermeldung die Zeilennummer und schlägt den ähnlichsten Befehl vor (CIRCEL → CIRCLE). Ein Skript, das länger als 10 Sekunden läuft, stoppt an der erreichten Zeile; was bis dahin lief, bleibt erhalten, und ein Ctrl+Z macht es rückgängig."
       ]
     },
     "scripts-lisp": {
@@ -1412,7 +1412,7 @@
       ],
       "tips": [
         "Beispiel – ausgewählte Kreise durchnummerieren: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",
-        "Fehlermeldungen zeigen die Zeilennummer des fehlgeschlagenen Ausdrucks an."
+        "Fehlermeldungen zeigen die Zeilennummer des fehlgeschlagenen Ausdrucks an. Code, der länger als 10 Sekunden läuft (zum Beispiel eine Endlosschleife), wird gestoppt, und an der Zeichnung wird nichts geändert."
       ]
     },
     "scripts-js": {

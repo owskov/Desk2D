@@ -8,7 +8,7 @@ import type {
   InsertEntity,
   LinetypeName,
 } from './types';
-import { makeBaseProps } from './entityOps';
+import { attributeDefaultValues, makeBaseProps } from './entityOps';
 import { STANDARD_SYMBOL_LIBRARY, type SymbolLibraryItem } from './symbolLibrary';
 
 export type ExpandedSymbolCategory =
@@ -885,10 +885,7 @@ export function insertExpandedSymbolsBatch(
     }
 
     const def = nextBlocks[blockKey];
-    const attributes =
-      def.attDefs && def.attDefs.length > 0
-        ? Object.fromEntries(def.attDefs.map((a) => [a.tag, a.defaultValue]))
-        : undefined;
+    const attributes = attributeDefaultValues(def.attDefs);
 
     const insertEntity: InsertEntity = {
       ...makeBaseProps(doc),
