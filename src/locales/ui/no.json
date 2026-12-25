@@ -3326,6 +3326,8 @@
   "imageLink.open.one": "Bildet {names} vises som plassholder: bildefilen ble ikke åpnet sammen med tegningen. Dra bildefilen inn på tegningen, eller velg den med Sett inn › Bilde (IMAGEATTACH), for å vise det.",
   "imageLink.open.many": "{n} bilder vises som plassholdere: bildefilene ({names}) ble ikke åpnet sammen med tegningen. Dra bildefilene inn på tegningen, eller velg dem én om gangen med Sett inn › Bilde (IMAGEATTACH), for å vise dem.",
   "imageLink.openTwice": "Det ble valgt to forskjellige bildefiler med navnet {names}, så ingen av dem vises: det er ikke klart hvilken tegningen bruker. Dra den riktige inn på tegningen.",
+  "imageLink.unmatched.one": "Bildet {names} passet ikke til noen bilderamme i den åpnede tegningen og ble derfor ikke satt inn. Dra det inn alene, eller bruk Sett inn › Bilde (IMAGEATTACH), for å legge det ved.",
+  "imageLink.unmatched.many": "{n} bilder ({names}) passet ikke til noen bilderamme i den åpnede tegningen og ble derfor ikke satt inn. Dra dem inn alene, eller bruk Sett inn › Bilde (IMAGEATTACH), for å legge dem ved.",
   "imageLink.found.one": "Bildefilen {file} er funnet: bildet vises.",
   "imageLink.found.many": "Bildefilen {file} er funnet: {n} bilder vises.",
   "imageLink.placeholder": "Finner ikke bildefilen: {file}",

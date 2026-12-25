@@ -3289,6 +3289,8 @@
   "imageLink.open.one": "图像 {names} 显示为占位符：其图像文件未与图形一起打开。将图像文件拖到图形上，或通过 插入 › 图像 (IMAGEATTACH) 选择它，即可显示。",
   "imageLink.open.many": "{n} 个图像显示为占位符：其图像文件（{names}）未与图形一起打开。将这些图像文件拖到图形上，或通过 插入 › 图像 (IMAGEATTACH) 逐个选择，即可显示。",
   "imageLink.openTwice": "选择了两个名为 {names} 的不同图像文件，因此都不显示：无法确定图形使用的是哪一个。请将正确的文件拖到图形上。",
+  "imageLink.unmatched.one": "图像 {names} 与打开的图形中的任何图像框都不匹配，因此未被放置。请单独拖入，或使用 插入 › 图像 (IMAGEATTACH) 来附加它。",
+  "imageLink.unmatched.many": "{n} 个图像（{names}）与打开的图形中的任何图像框都不匹配，因此未被放置。请单独拖入，或使用 插入 › 图像 (IMAGEATTACH) 来附加它们。",
   "imageLink.found.one": "已找到图像文件 {file}：图像已显示。",
   "imageLink.found.many": "已找到图像文件 {file}：已显示 {n} 个图像。",
   "imageLink.placeholder": "未找到图像文件：{file}",

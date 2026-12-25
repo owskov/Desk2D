@@ -3694,9 +3694,9 @@ function* parseDxfCore(
                 if (Number.isFinite(v) && v > 0) sWf = v;
               } else if (p.code === 50) sObl = parseFloat(p.value) || 0;
               else if (p.code === 70) sFlags = parseInt(p.value, 10) || 0;
-              else if (p.code === 3) sFont = p.value.trim();
+              else if (p.code === 3) sFont = decodeDxfSymbolName(p.value.trim());
               else if (p.code === 1001) inAcadXdata = p.value.trim().toUpperCase() === 'ACAD';
-              else if (inAcadXdata && p.code === 1000 && !sTtFamily) sTtFamily = p.value.trim();
+              else if (inAcadXdata && p.code === 1000 && !sTtFamily) sTtFamily = decodeDxfSymbolName(p.value.trim());
               else if (inAcadXdata && p.code === 1071) sTtFlags = parseInt(p.value, 10) || 0;
             }
             // Skip SHX shape-file records (bit 1 in flags) and empty style names
@@ -3756,7 +3756,7 @@ function* parseDxfCore(
               else if (p.code === 10) bx = parseFloat(p.value) || 0;
               else if (p.code === 20) by = parseFloat(p.value) || 0;
               else if (p.code === 70) flags = parseInt(p.value, 10) || 0;
-              else if (p.code === 1) xrefPath = p.value.trim();
+              else if (p.code === 1) xrefPath = decodeDxfSymbolName(p.value.trim());
             }
             openBlock = { name: bName, upper: bName.toUpperCase(), bx, by, layoutChunks: [], attDefs: [], entities: [], flags, xrefPath };
           }
@@ -3859,7 +3859,7 @@ function* parseDxfCore(
             while (k < secPairs.length && secPairs[k].code !== 0) {
               const p = secPairs[k++];
               if (p.code === 5 && !handle) handle = normalizeObjectHandle(p.value);
-              else if (p.code === 1) file = p.value;
+              else if (p.code === 1) file = decodeDxfSymbolName(p.value);
             }
             if (handle) objectImageDefs.set(handle, { file });
           } else if (secPairs[k].code === 0 && secPairs[k].value.trim().toUpperCase() === 'DIMASSOC') {

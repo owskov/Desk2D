@@ -3326,6 +3326,8 @@
   "imageLink.open.one": "De afbeelding {names} wordt als tijdelijke aanduiding getoond: het afbeeldingsbestand is niet met de tekening geopend. Sleep het afbeeldingsbestand op de tekening, of kies het met Invoegen › Afbeelding (IMAGEATTACH), om haar te tonen.",
   "imageLink.open.many": "{n} afbeeldingen worden als tijdelijke aanduiding getoond: hun afbeeldingsbestanden ({names}) zijn niet met de tekening geopend. Sleep de afbeeldingsbestanden op de tekening, of kies ze een voor een met Invoegen › Afbeelding (IMAGEATTACH), om ze te tonen.",
   "imageLink.openTwice": "Je hebt twee verschillende afbeeldingsbestanden met de naam {names} gekozen, dus geen van beide wordt getoond: het is niet duidelijk welke de tekening gebruikt. Sleep de juiste op de tekening.",
+  "imageLink.unmatched.one": "De afbeelding {names} kwam niet overeen met een afbeeldingskader in de geopende tekening en is daarom niet geplaatst. Sleep het bestand los op de tekening of gebruik Invoegen › Afbeelding (IMAGEATTACH) om het bij te voegen.",
+  "imageLink.unmatched.many": "{n} afbeeldingen ({names}) kwamen niet overeen met een afbeeldingskader in de geopende tekening en zijn daarom niet geplaatst. Sleep ze los op de tekening of gebruik Invoegen › Afbeelding (IMAGEATTACH) om ze bij te voegen.",
   "imageLink.found.one": "Afbeeldingsbestand {file} gevonden: de afbeelding wordt getoond.",
   "imageLink.found.many": "Afbeeldingsbestand {file} gevonden: {n} afbeeldingen worden getoond.",
   "imageLink.placeholder": "Afbeeldingsbestand niet gevonden: {file}",

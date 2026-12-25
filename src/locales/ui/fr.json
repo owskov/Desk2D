@@ -3326,6 +3326,8 @@
   "imageLink.open.one": "L’image {names} est affichée comme espace réservé : son fichier image n’a pas été ouvert avec le dessin. Pour l’afficher, faites glisser le fichier image sur le dessin, ou choisissez-le avec Insérer › Image (IMAGEATTACH).",
   "imageLink.open.many": "{n} images sont affichées comme espaces réservés : leurs fichiers image ({names}) n’ont pas été ouverts avec le dessin. Pour les afficher, faites glisser les fichiers image sur le dessin, ou choisissez chacun avec Insérer › Image (IMAGEATTACH).",
   "imageLink.openTwice": "Vous avez choisi deux fichiers image différents nommés {names}, aucun n’est donc affiché : on ne sait pas lequel le dessin utilise. Faites glisser le bon sur le dessin.",
+  "imageLink.unmatched.one": "L'image {names} ne correspond à aucun cadre d'image dans le dessin ouvert et n'a donc pas été placée. Déposez-la seule ou utilisez Insérer › Image (IMAGEATTACH) pour l'attacher.",
+  "imageLink.unmatched.many": "{n} images ({names}) ne correspondent à aucun cadre d'image dans le dessin ouvert et n'ont donc pas été placées. Déposez-les seules ou utilisez Insérer › Image (IMAGEATTACH) pour les attacher.",
   "imageLink.found.one": "Fichier image {file} trouvé : l’image est affichée.",
   "imageLink.found.many": "Fichier image {file} trouvé : {n} images sont affichées.",
   "imageLink.placeholder": "Fichier image introuvable : {file}",

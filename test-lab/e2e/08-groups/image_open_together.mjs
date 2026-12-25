@@ -267,8 +267,10 @@ export default {
           // The same gård.png in both drawings, and 平面图.png only in A.
           assert(shown(A).find((e) => e.file === '平面图.png')?.dataUrl !== shown(B)[0].dataUrl, 'Each IMAGE shows the picture of its own name');
           const other = tabs.flatMap((d) => pictures(d)).filter((e) => !e.file);
-          assert(other.length === 1, `other.png, which no drawing uses, opens as on its own: placed once, got ${other.length}`);
+          assert(other.length === 0, `other.png, which no opened drawing uses, must NOT be placed on any tab (got ${other.length})`);
           const text = await logs();
+          assert(/The picture other\.png did not match any image frame in the opened drawing, so it was not placed\./.test(text),
+            `Unmatched other.png must be clearly reported, got "${text.slice(-500)}"`);
           assert(/The image stamp\.png is shown as a placeholder: its picture file was not opened with the drawing\. To show it, drop the picture file onto the drawing, or choose it with Insert › Image \(IMAGEATTACH\)\./.test(text),
             `B must name the missing picture and the way on, got "${text.slice(-500)}"`);
           assert(!/The image (gård|GÅRD|平面图)/.test(text), 'No placeholder note for a picture that came along');
@@ -283,7 +285,7 @@ export default {
           const notice = await page.getByTestId('file-notice').innerText({ timeout: 3000 }).catch(() => '');
           assert(/Picture file stamp\.png found: the image is shown\./.test(notice), `Image must say the picture is shown, got "${notice.slice(0, 200)}"`);
           await clickRibbonTab(page, 'Home');
-          return `A: ${shown(A).map((e) => e.file).join(', ')}; B: ${shown(B)[0].file} + placeholder stamp.png, then filled by Image; other.png placed once`;
+          return `A: ${shown(A).map((e) => e.file).join(', ')}; B: ${shown(B)[0].file} + placeholder stamp.png, then filled by Image; other.png not placed on any tab`;
         });
 
       await recordStep('Drop a DWG and its picture, the picture first: the picture shows in the DWG\'s IMAGE (name in another case)',
@@ -405,6 +407,119 @@ export default {
             `Re-dropped DXF + JPG must paint immediately without clicking (got pixel ${JSON.stringify(jpgReopenPx)})`);
 
           return `PNG px=${JSON.stringify(redPx)}, reopen PNG px=${JSON.stringify(reopenPx)}, JPG px=${JSON.stringify(jpgPx)}, PDF PNG+JPG embedded`;
+        });
+
+      await recordStep('billede-til-kollega D1 & D2: exported DXF and eTransmit encode Danish/Chinese image paths cleanly (round-trip shows image), and unmatched companion picture never modifies another open tab',
+        'Attach Køkken foto å.png + 平面图.png -> export DXF & eTransmit -> reopen DXF + images -> verify pixels; then open another DXF + unmatched image while existing tab is open',
+        'Zero mojibake in exported DXF/eTransmit; reopened images render immediately; other open tab stays completely clean and unmodified', async () => {
+          // 1. Create a fresh drawing, attach Danish (æøå) and Chinese (outside ANSI_1252) PNGs via standalone drop
+          await page.getByTestId('ribbon-new').click();
+          const startDoc = await getActiveDoc(page);
+          const dkPic = write('kollega/Køkken foto å.png', pngRgb(640, 480, 235, 35, 35));
+          const zhPic = write('kollega/平面图.png', pngRgb(640, 480, 35, 70, 235));
+          await drop([dkPic]);
+          await waitFor((d) => d.id === startDoc.id && shown(d).length === 1, 8000);
+          // Move the first image left so the two images sit side-by-side (non-overlapping) for clean pixel verification
+          await ctx.submitCli(page, 'MOVE');
+          await ctx.submitCli(page, '0,0');
+          await ctx.submitCli(page, '-220,0');
+          await page.waitForTimeout(150);
+          await drop([zhPic]);
+          await waitFor((d) => d.id === startDoc.id && shown(d).length === 2, 8000);
+
+          // 2. Export plain DXF via Output > Export DXF (confirm image-link question modal)
+          await clickRibbonTab(page, 'Output');
+          const dxfBtn = page.locator('.cad-ribbon-strip [data-ribbon-cmd="DXFOUT"]').first();
+          await dxfBtn.scrollIntoViewIfNeeded();
+          const dxfDownloadP = page.waitForEvent('download', { timeout: 15000 });
+          await dxfBtn.click();
+          const confirmBtn = page.locator('.modal-card').getByRole('button', { name: /Create DXF copy/i });
+          if (await confirmBtn.waitFor({ state: 'visible', timeout: 4000 }).then(() => true, () => false)) {
+            await confirmBtn.click();
+          }
+          const dxfDl = await dxfDownloadP;
+          const exportedDxfPath = write('kollega/Køkken plan øst.dxf', fs.readFileSync(await dxfDl.path()));
+          const exportedDxfText = fs.readFileSync(exportedDxfPath, 'utf8');
+          assert(!/[^\x09\x0a\x0d\x20-\x7e]/.test(exportedDxfText), 'Exported AC1015 DXF must be pure 7-bit ASCII (no raw UTF-8 mojibake)');
+          assert(exportedDxfText.includes('K\\U+00F8kken foto \\U+00E5.png'), 'Exported DXF must encode Danish IMAGEDEF path with \\U+XXXX');
+          assert(exportedDxfText.includes('\\U+5E73\\U+9762\\U+56FE.png'), 'Exported DXF must encode Chinese IMAGEDEF path with \\U+XXXX');
+
+          // 3. Export eTransmit ZIP via ETRANSMIT and verify DXF inside ZIP also uses 7-bit \U+XXXX
+          await ctx.submitCli(page, 'ETRANSMIT');
+          const pkgRun = page.getByTestId('package-run');
+          await pkgRun.waitFor({ state: 'visible', timeout: 5000 });
+          const [zipDl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), pkgRun.click()]);
+          const zipBytes = fs.readFileSync(await zipDl.path());
+          const zipLatin1 = zipBytes.toString('latin1');
+          const zipDxfMatch = /0\r?\nSECTION[\s\S]*?\n0\r?\nEOF\r?\n?/.exec(zipLatin1);
+          assert(zipDxfMatch, 'eTransmit ZIP must contain the exported DXF');
+          assert(!/[^\x09\x0a\x0d\x20-\x7e]/.test(zipDxfMatch[0]), 'DXF inside eTransmit ZIP must be pure 7-bit ASCII');
+          assert(zipDxfMatch[0].includes('images/K\\U+00F8kken foto \\U+00E5.png'), 'eTransmit DXF must encode Danish images/ path with \\U+XXXX');
+          assert(zipDxfMatch[0].includes('images/\\U+5E73\\U+9762\\U+56FE.png'), 'eTransmit DXF must encode Chinese images/ path with \\U+XXXX');
+          await page.keyboard.press('Escape');
+          await page.getByTestId('package-export-dialog').waitFor({ state: 'detached', timeout: 3000 }).catch(() => {});
+          await clickRibbonTab(page, 'Home');
+
+          // 4. Round-trip: open the exported DXF together with BOTH picture files and confirm both show immediately without click
+          await openWithDialog([exportedDxfPath, dkPic, zhPic]);
+          const rtDoc = await waitFor((d) => d.name === 'Køkken plan øst' && shown(d).length === 2, 10000);
+          assert(shown(rtDoc).length === 2, `Round-tripped DXF must show both Danish and Chinese images, got ${shown(rtDoc).length}`);
+          const rtFiles = pictures(rtDoc).map((e) => e.file).sort();
+          assert(rtFiles[0] === 'Køkken foto å.png' && rtFiles[1] === '平面图.png',
+            `Round-tripped image links must match exact filenames without mojibake, got ${JSON.stringify(rtFiles)}`);
+          const dkImg = pictures(rtDoc).find((e) => e.file === 'Køkken foto å.png');
+          const zhImg = pictures(rtDoc).find((e) => e.file === '平面图.png');
+          const dkPx = await waitForImagePixel(dkImg, (px) => px.r - px.b >= 35, 3000);
+          assert(dkPx && !dkPx.outOfBounds && dkPx.r - dkPx.b >= 35,
+            `Round-tripped Danish image must paint red immediately without click, got ${JSON.stringify(dkPx)}`);
+          const zhPx = await waitForImagePixel(zhImg, (px) => px.b - px.r >= 35, 3000);
+          assert(zhPx && !zhPx.outOfBounds && zhPx.b - zhPx.r >= 35,
+            `Round-tripped Chinese image must paint blue immediately without click, got ${JSON.stringify(zhPx)}`);
+
+          // 5. D2: With a clean drawing open in the active tab, open a DXF + unmatched picture together.
+          //    The previously open tab MUST remain completely untouched (not dirty, same entity count) and
+          //    a clear notice must explain that the picture did not match any frame in the opened drawing.
+          const cleanHostDxf = write('d2/clean-host.dxf', dxfWithPictures([]));
+          await openWithDialog([cleanHostDxf]);
+          const hostDoc = await waitFor((d) => d.name === 'clean-host', 8000);
+          const hostCountBefore = hostDoc.entities.length;
+          const hostTab = page.locator('.doc-tab.active');
+          const hostTabTextBefore = await hostTab.innerText();
+          assert(!hostTabTextBefore.includes('*'), `Host tab should start clean, got "${hostTabTextBefore}"`);
+
+          const targetDxf = write('d2/target-plan.dxf', dxfWithPictures(['expected-frame.png']));
+          const wrongPic = write('d2/wrong-photo.png', pngRgb(120, 90, 200, 120, 20));
+          await openWithDialog([targetDxf, wrongPic]);
+          const targetDoc = await waitFor((d) => d.name === 'target-plan', 8000);
+          await page.waitForTimeout(800);
+
+          assert(pictures(targetDoc).length === 1 && shown(targetDoc).length === 0 && pictures(targetDoc)[0].file === 'expected-frame.png',
+            `Target DXF must keep only its own placeholder without placing wrong-photo.png, got ${JSON.stringify(pictures(targetDoc).map((e) => [e.file, e.name]))}`);
+          const d2Notice = await page.getByTestId('file-notice').innerText({ timeout: 3000 }).catch(() => '');
+          assert(/wrong-photo\.png/.test(d2Notice) && /did not match any image frame/i.test(d2Notice),
+            `File notice must clearly explain unmatched wrong-photo.png, got "${d2Notice}"`);
+          assert(/expected-frame\.png/.test(d2Notice),
+            `File notice must also preserve the missing placeholder notice for expected-frame.png, got "${d2Notice}"`);
+
+          // Switch back to clean-host tab and confirm ZERO entities added and ZERO dirty flag!
+          const tabs = page.locator('.doc-tab');
+          const tabCount = await tabs.count();
+          let checkedHost = false;
+          for (let i = 0; i < tabCount; i++) {
+            const label = await tabs.nth(i).innerText();
+            if (/clean-host/i.test(label)) {
+              assert(!label.includes('*'), `clean-host tab must NOT become dirty when another DXF + unmatched image is opened, got "${label}"`);
+              await tabs.nth(i).click();
+              await page.waitForTimeout(200);
+              const hostAfter = await getActiveDoc(page);
+              assert(hostAfter.entities.length === hostCountBefore && pictures(hostAfter).length === 0,
+                `clean-host must remain completely unmodified (entities ${hostCountBefore} -> ${hostAfter.entities.length}, images ${pictures(hostAfter).length})`);
+              checkedHost = true;
+              break;
+            }
+          }
+          assert(checkedHost, 'Could not locate clean-host tab to verify D2 isolation');
+          return `D1 round-trip OK (${rtFiles.join(', ')}, px=${JSON.stringify(dkPx)}); D2 clean-host untouched & notice="${d2Notice.slice(0, 120)}"`;
         });
 
       assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.slice(0, 2).join(' | ')}`);

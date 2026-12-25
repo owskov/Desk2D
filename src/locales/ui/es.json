@@ -3326,6 +3326,8 @@
   "imageLink.open.one": "La imagen {names} se muestra como marcador de posición: su archivo de imagen no se abrió con el dibujo. Para mostrarla, arrastre el archivo de imagen al dibujo o elíjalo con Insertar › Imagen (IMAGEATTACH).",
   "imageLink.open.many": "{n} imágenes se muestran como marcadores de posición: sus archivos de imagen ({names}) no se abrieron con el dibujo. Para mostrarlas, arrastre los archivos de imagen al dibujo o elija cada uno con Insertar › Imagen (IMAGEATTACH).",
   "imageLink.openTwice": "Eligió dos archivos de imagen distintos con el nombre {names}, así que no se muestra ninguno: no está claro cuál usa el dibujo. Arrastre el correcto al dibujo.",
+  "imageLink.unmatched.one": "La imagen {names} no coincidió con ningún marco de imagen del dibujo abierto, por lo que no se colocó. Arrástrela por separado o use Insertar › Imagen (IMAGEATTACH) para adjuntarla.",
+  "imageLink.unmatched.many": "{n} imágenes ({names}) no coincidieron con ningún marco de imagen del dibujo abierto, por lo que no se colocaron. Arrástrelas por separado o use Insertar › Imagen (IMAGEATTACH) para adjuntarlas.",
   "imageLink.found.one": "Archivo de imagen {file} encontrado: se muestra la imagen.",
   "imageLink.found.many": "Archivo de imagen {file} encontrado: se muestran {n} imágenes.",
   "imageLink.placeholder": "Archivo de imagen no encontrado: {file}",

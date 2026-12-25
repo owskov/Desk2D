@@ -3326,6 +3326,8 @@
   "imageLink.open.one": "Obraz {names} jest pokazany jako symbol zastępczy: jego plik obrazu nie został otwarty razem z rysunkiem. Aby go pokazać, przeciągnij plik obrazu na rysunek lub wybierz go poleceniem Wstaw › Obraz (IMAGEATTACH).",
   "imageLink.open.many": "Obrazy ({n}) są pokazane jako symbole zastępcze: ich pliki obrazów ({names}) nie zostały otwarte razem z rysunkiem. Aby je pokazać, przeciągnij pliki obrazów na rysunek lub wybierz każdy poleceniem Wstaw › Obraz (IMAGEATTACH).",
   "imageLink.openTwice": "Wybrano dwa różne pliki obrazów o nazwie {names}, więc żaden nie jest pokazany: nie wiadomo, którego używa rysunek. Przeciągnij właściwy na rysunek.",
+  "imageLink.unmatched.one": "Obraz {names} nie pasował do żadnej ramki obrazu w otwartym rysunku, więc nie został wstawiony. Przeciągnij go osobno lub użyj Wstaw › Obraz (IMAGEATTACH), aby go dołączyć.",
+  "imageLink.unmatched.many": "{n} obrazy ({names}) nie pasowały do żadnej ramki obrazu w otwartym rysunku, więc nie zostały wstawione. Przeciągnij je osobno lub użyj Wstaw › Obraz (IMAGEATTACH), aby je dołączyć.",
   "imageLink.found.one": "Znaleziono plik obrazu {file}: obraz jest pokazany.",
   "imageLink.found.many": "Znaleziono plik obrazu {file}: pokazane obrazy: {n}.",
   "imageLink.placeholder": "Nie znaleziono pliku obrazu: {file}",

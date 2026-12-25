@@ -296,7 +296,7 @@ import {
   attributeDefaultValues,
 } from '@core/index';
 import { pdfUnderlaysInDrawing } from '@core/pdfUnderlayExchange';
-import { fillLinkedImages, isPictureFileName, linkedImageNames, missingImageFiles, pictureFileKey, pictureMimeType, planOpenTogether } from '@core/imageExchange';
+import { fillLinkedImages, isPictureFileName, linkedImageNames, missingImageFiles, pictureFileKey, pictureMimeType, planOpenTogether, unmatchedBatchPictures } from '@core/imageExchange';
 import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '@core/previewGate';
 import { doubleClickEditFor, type DoubleClickEdit } from '@core/doubleClickEdit';
 import { prepareImportedScene } from './libs/core/entityOps';
@@ -938,7 +938,7 @@ async function captureOpenedSourceFileBytes(file: File | DesktopDxf): Promise<Ca
  * Picture files chosen with drawings in one Open, drop or desktop open (billede-i-dxf-01, billednavn-dxf-01): by
  * `pictureFileKey`; names chosen twice as different files, which are never guessed; and the names a drawing used.
  */
-interface BatchPictures { files: Map<string, File>; ambiguous: Set<string>; used: Set<string> }
+interface BatchPictures { files: Map<string, File>; ambiguous: Set<string>; used: Set<string>; notices: string[] }
 
 /** Read a picture file as a data URL, inferring its image MIME type from its name when the OS/browser omits it. */
 async function readPictureDataUrl(picture: File): Promise<string> {
@@ -9515,6 +9515,7 @@ export const App: React.FC = () => {
           // tab (including savedDoc while in Block Editor) without touching any other edits on the drawing.
           const candidateDocs = open.beditSession ? [open.doc, open.beditSession.savedDoc] : [open.doc];
           const loadedPictures = await readBatchPicturesForDocs(candidateDocs, pictures);
+          let dupNotice = baseNotice;
           if (loadedPictures.length > 0) {
             const linkedSummaries: Array<{ file: string; count: number }> = [];
             for (const item of loadedPictures) {
@@ -9546,11 +9547,13 @@ export const App: React.FC = () => {
                 formatUi(tUi(count === 1 ? 'imageLink.found.one' : 'imageLink.found.many', uiLang), { n: count, file: fName }),
               );
               const combinedNotice = `${baseNotice} ${linkedNotes.join(' ')}`;
+              dupNotice = combinedNotice;
               duplicateOpenRef.current = { notice: combinedNotice, tabId: open.tabId, file, origin };
               setFileNotice(combinedNotice);
               appendLogs(linkedNotes);
             }
           }
+          pictures?.notices.push(dupNotice);
           return;
         }
         // A DXF saved with a .dwg name is read as DXF from its contents (gns-importfejl-01), just as a DWG saved
@@ -9818,7 +9821,11 @@ export const App: React.FC = () => {
           ...(releasedNote ? [releasedNote] : []),
           ...(picturesNote ? [picturesNote] : []),
         ], true);
-        if (releasedNote || picturesNote) setFileNotice([releasedNote, picturesNote].filter(Boolean).join(' '));
+        if (releasedNote || picturesNote) {
+          const notice = [releasedNote, picturesNote].filter(Boolean).join(' ');
+          setFileNotice(notice);
+          pictures?.notices.push(notice);
+        }
       } catch (err) {
         if (err instanceof DxfImportCancelledError) {
           appendLogs([trFmt("Opening \"{v0}\" cancelled — nothing was changed.", { v0: file.name }, uiLang)]);
@@ -9868,9 +9875,11 @@ export const App: React.FC = () => {
     [appendLogs, writeLogs, checkDxf, askSvgSize, clearAllCommands, handleAttachImageFile, handleImportPdfFile, handleImportAiFile, placeImportedTab, uiLang],
   );
 
-  // billednavn-dxf-01: File > Open, a drop and the desktop app open drawings and picture files chosen together alike.
-  // Drawings first, in any order chosen: each shows the pictures it links to (by name, without case) in its own tab,
-  // and a picture a drawing used is never placed again. A picture no drawing uses opens as on its own.
+  // billednavn-dxf-01 & billede-til-kollega D2: File > Open, a drop and the desktop app open drawings and picture files
+  // chosen together alike. Drawings first, in any order chosen: each shows the pictures it links to (by name, without
+  // case) in its own tab. When opened alongside a drawing, an unmatched picture is NEVER placed on another open tab —
+  // instead a clear notice explains that it matched no image frame in the opened drawing. Standalone pictures still open
+  // on the active drawing as before.
   const openFilesTogether = useCallback(
     async <T,>(items: readonly T[], nameOf: (item: T) => string, pictureOf: (item: T) => File | null,
       open: (item: T, pictures: BatchPictures) => Promise<void>, same?: (a: T, b: T) => boolean) => {
@@ -9880,19 +9889,34 @@ export const App: React.FC = () => {
         const picture = pictureOf(item);
         if (picture) files.set(key, picture);
       }
-      const batch: BatchPictures = { files, ambiguous: plan.ambiguous, used: new Set() };
+      const batch: BatchPictures = { files, ambiguous: plan.ambiguous, used: new Set(), notices: [] };
       for (const item of plan.ordered) {
         const name = nameOf(item);
-        if (isPictureFileName(name) && batch.used.has(pictureFileKey(name))) continue;
+        if (isPictureFileName(name)) {
+          if (plan.hasDrawings || batch.used.has(pictureFileKey(name))) continue;
+        }
         await open(item, batch);
       }
+      const extraNotes: string[] = [];
       // Two different files of one name: neither is guessed; say which, and how to show the right one.
       const unclear = [...plan.ambiguous].filter((key) => batch.used.has(key));
       if (unclear.length) {
         const names = unclear.map((key) => nameOf(items.find((item) => pictureFileKey(nameOf(item)) === key)!).split(/[\\/]/).pop());
-        const note = formatUi(tUi('imageLink.openTwice', uiLang), { names: names.join(', ') });
-        setFileNotice(note);
-        appendLogs([note]);
+        extraNotes.push(formatUi(tUi('imageLink.openTwice', uiLang), { names: names.join(', ') }));
+      }
+      // Pictures chosen alongside a drawing that matched no image frame in the opened drawing(s): never touch other tabs.
+      const unmatched = unmatchedBatchPictures(plan, batch.used, nameOf);
+      if (unmatched.length) {
+        extraNotes.push(
+          formatUi(tUi(unmatched.length === 1 ? 'imageLink.unmatched.one' : 'imageLink.unmatched.many', uiLang), {
+            n: unmatched.length,
+            names: unmatched.join(', '),
+          }),
+        );
+      }
+      if (extraNotes.length) {
+        setFileNotice([...batch.notices, ...extraNotes].join(' '));
+        appendLogs(extraNotes);
       }
     },
     [appendLogs, uiLang],

@@ -2741,6 +2741,8 @@
   "imageLink.open.one": "Billedet {names} vises som pladsholder: billedfilen blev ikke åbnet sammen med tegningen. Træk billedfilen ind på tegningen, eller vælg den med Indsæt › Billede (IMAGEATTACH), for at vise det.",
   "imageLink.open.many": "{n} billeder vises som pladsholdere: billedfilerne ({names}) blev ikke åbnet sammen med tegningen. Træk billedfilerne ind på tegningen, eller vælg dem en ad gangen med Indsæt › Billede (IMAGEATTACH), for at vise dem.",
   "imageLink.openTwice": "Der blev valgt to forskellige billedfiler med navnet {names}, så ingen af dem vises: det er ikke klart, hvilken tegningen bruger. Træk den rigtige ind på tegningen.",
+  "imageLink.unmatched.one": "Billedet {names} passede ikke til nogen billedramme i den åbnede tegning og blev derfor ikke sat ind. Træk det ind alene, eller brug Indsæt › Billede (IMAGEATTACH), for at vedhæfte det.",
+  "imageLink.unmatched.many": "{n} billeder ({names}) passede ikke til nogen billedramme i den åbnede tegning og blev derfor ikke sat ind. Træk dem ind alene, eller brug Indsæt › Billede (IMAGEATTACH), for at vedhæfte dem.",
   "imageLink.found.one": "Billedfilen {file} er fundet: billedet vises.",
   "imageLink.found.many": "Billedfilen {file} er fundet: {n} billeder vises.",
   "imageLink.placeholder": "Billedfilen findes ikke: {file}",

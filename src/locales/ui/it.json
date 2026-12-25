@@ -3326,6 +3326,8 @@
   "imageLink.open.one": "L’immagine {names} è mostrata come segnaposto: il suo file immagine non è stato aperto con il disegno. Per mostrarla, trascina il file immagine sul disegno o sceglilo con Inserisci › Immagine (IMAGEATTACH).",
   "imageLink.open.many": "{n} immagini sono mostrate come segnaposto: i loro file immagine ({names}) non sono stati aperti con il disegno. Per mostrarle, trascina i file immagine sul disegno o scegli ciascuno con Inserisci › Immagine (IMAGEATTACH).",
   "imageLink.openTwice": "Hai scelto due file immagine diversi di nome {names}, quindi nessuno è mostrato: non è chiaro quale usi il disegno. Trascina quello giusto sul disegno.",
+  "imageLink.unmatched.one": "L'immagine {names} non corrisponde a nessuna cornice immagine nel disegno aperto, quindi non è stata inserita. Trascinala da sola oppure usa Inserisci › Immagine (IMAGEATTACH) per allegarla.",
+  "imageLink.unmatched.many": "{n} immagini ({names}) non corrispondono a nessuna cornice immagine nel disegno aperto, quindi non sono state inserite. Trascinale da sole oppure usa Inserisci › Immagine (IMAGEATTACH) per allegarle.",
   "imageLink.found.one": "File immagine {file} trovato: l’immagine è mostrata.",
   "imageLink.found.many": "File immagine {file} trovato: {n} immagini sono mostrate.",
   "imageLink.placeholder": "File immagine non trovato: {file}",

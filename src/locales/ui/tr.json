@@ -3289,6 +3289,8 @@
   "imageLink.open.one": "{names} görüntüsü yer tutucu olarak gösteriliyor: görüntü dosyası çizimle birlikte açılmadı. Göstermek için görüntü dosyasını çizimin üzerine sürükleyin veya Ekle › Görüntü (IMAGEATTACH) ile seçin.",
   "imageLink.open.many": "{n} görüntü yer tutucu olarak gösteriliyor: görüntü dosyaları ({names}) çizimle birlikte açılmadı. Göstermek için görüntü dosyalarını çizimin üzerine sürükleyin veya her birini Ekle › Görüntü (IMAGEATTACH) ile seçin.",
   "imageLink.openTwice": "{names} adlı iki farklı görüntü dosyası seçildi, bu yüzden hiçbiri gösterilmiyor: çizimin hangisini kullandığı belli değil. Doğru olanı çizimin üzerine sürükleyin.",
+  "imageLink.unmatched.one": "{names} görüntüsü açılan çizimdeki hiçbir görüntü çerçevesiyle eşleşmediği için yerleştirilmedi. Eklemek için tek başına sürükleyin veya Ekle › Görüntü (IMAGEATTACH) kullanın.",
+  "imageLink.unmatched.many": "{n} görüntü ({names}) açılan çizimdeki hiçbir görüntü çerçevesiyle eşleşmediği için yerleştirilmedi. Eklemek için tek başına sürükleyin veya Ekle › Görüntü (IMAGEATTACH) kullanın.",
   "imageLink.found.one": "{file} görüntü dosyası bulundu: görüntü gösteriliyor.",
   "imageLink.found.many": "{file} görüntü dosyası bulundu: {n} görüntü gösteriliyor.",
   "imageLink.placeholder": "Görüntü dosyası bulunamadı: {file}",

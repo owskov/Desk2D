@@ -3326,6 +3326,8 @@
   "imageLink.open.one": "Bilden {names} visas som platshållare: bildfilen öppnades inte tillsammans med ritningen. Dra bildfilen till ritningen, eller välj den med Infoga › Bild (IMAGEATTACH), för att visa den.",
   "imageLink.open.many": "{n} bilder visas som platshållare: bildfilerna ({names}) öppnades inte tillsammans med ritningen. Dra bildfilerna till ritningen, eller välj dem en i taget med Infoga › Bild (IMAGEATTACH), för att visa dem.",
   "imageLink.openTwice": "Två olika bildfiler med namnet {names} valdes, så ingen av dem visas: det är inte klart vilken ritningen använder. Dra den rätta till ritningen.",
+  "imageLink.unmatched.one": "Bilden {names} matchade ingen bildram i den öppnade ritningen och placerades därför inte. Dra in den separat, eller använd Infoga › Bild (IMAGEATTACH), för att bifoga den.",
+  "imageLink.unmatched.many": "{n} bilder ({names}) matchade ingen bildram i den öppnade ritningen och placerades därför inte. Dra in dem separat, eller använd Infoga › Bild (IMAGEATTACH), för att bifoga dem.",
   "imageLink.found.one": "Bildfilen {file} hittades: bilden visas.",
   "imageLink.found.many": "Bildfilen {file} hittades: {n} bilder visas.",
   "imageLink.placeholder": "Bildfilen hittades inte: {file}",

@@ -3326,6 +3326,8 @@
   "imageLink.open.one": "The image {names} is shown as a placeholder: its picture file was not opened with the drawing. To show it, drop the picture file onto the drawing, or choose it with Insert › Image (IMAGEATTACH).",
   "imageLink.open.many": "{n} images are shown as placeholders: their picture files ({names}) were not opened with the drawing. To show them, drop the picture files onto the drawing, or choose each with Insert › Image (IMAGEATTACH).",
   "imageLink.openTwice": "Two different picture files named {names} were chosen, so neither is shown: it is not clear which one the drawing uses. Drop the right one onto the drawing.",
+  "imageLink.unmatched.one": "The picture {names} did not match any image frame in the opened drawing, so it was not placed. Drop it on its own, or use Insert › Image (IMAGEATTACH), to attach it.",
+  "imageLink.unmatched.many": "{n} pictures ({names}) did not match any image frame in the opened drawing, so they were not placed. Drop them on their own, or use Insert › Image (IMAGEATTACH), to attach them.",
   "imageLink.found.one": "Picture file {file} found: the image is shown.",
   "imageLink.found.many": "Picture file {file} found: {n} images are shown.",
   "imageLink.placeholder": "Picture file not found: {file}",
