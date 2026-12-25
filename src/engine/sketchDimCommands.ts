@@ -45,7 +45,7 @@ import {
   type SketchTarget,
 } from '@parametric/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
-import { annotationLayerFor, dimLayerNote } from '@core/annotationLayer';
+import { annotationLayerFor, dimLayerNote, dimLayerOutcome } from '@core/annotationLayer';
 
 export const SKETCHDIM = 'SKETCHDIM';
 
@@ -368,6 +368,7 @@ function applyValue(state: ActiveCommandState, raw: string, doc: CadDocument, as
       // Like the other dimension commands: say when the dimension goes on the drawing's dimension layer.
       ...dimLayerNote(doc, SKETCHDIM, annotationLayerFor(doc, 'dim')),
     ],
+    ...((o) => (o ? { outcome: o } : {}))(dimLayerOutcome(doc, SKETCHDIM, annotationLayerFor(doc, 'dim'))),
   };
 }
 
