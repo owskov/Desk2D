@@ -382,8 +382,11 @@ const PROCESS_LOOKUP_ATTEMPTS = 3;
 const PROCESS_LOOKUP_RETRY_DELAY_MS = 500;
 /** All reads of one cleanup together stop being retried after this, so a broken process list cannot block for minutes. */
 const PROCESS_CLEANUP_BUDGET_MS = 60_000;
-/** How many times the cleanup checks that the processes it stopped are gone. */
-const PROCESS_STOP_CHECKS = 3;
+/**
+ * When the cleanup checks that the processes it stopped are gone (wait before each check). Under full test load a
+ * stopped Edge process was still listed after 2.5 s and gone a little later, so the last check comes after 7 s.
+ */
+const PROCESS_STOP_CHECK_DELAYS_MS = [500, 1_500, 5_000];
 /** ps on macOS and Linux gives the start time to the second; allow that much before the temp folder was made. */
 const START_TIME_SLACK_MS = 2_000;
 
@@ -550,11 +553,11 @@ export async function stopBrowsersUsingTempDir(
   reportNotStopped();
   if (!targets.length) return true;
 
-  // Windows can list a stopped process for a moment while it ends (seen with six Edge processes under full test
-  // load), so the check is repeated, and what is still listed is stopped again, before anything is reported.
+  // Windows can list a stopped process for a while as it ends (seen under full test load), so the check is
+  // repeated, and what is still listed is stopped again, before anything is reported.
   let left = targets;
-  for (let check = 1; check <= PROCESS_STOP_CHECKS; check++) {
-    await sleep(check === 1 ? 500 : 1000);
+  for (let check = 1; check <= PROCESS_STOP_CHECK_DELAYS_MS.length; check++) {
+    await sleep(PROCESS_STOP_CHECK_DELAYS_MS[check - 1]);
     const after = await lookup();
     if (!after.processes) {
       unreadable(after.failures, `It could not check that PID ${left.join(', ')} using ${name} stopped.`);
@@ -562,7 +565,7 @@ export async function stopBrowsersUsingTempDir(
     }
     left = after.processes.filter((p) => left.includes(p.pid) && startedAfterFolder(p)).map((p) => p.pid);
     if (!left.length) return true;
-    if (check === PROCESS_STOP_CHECKS || Date.now() >= until) break;
+    if (check === PROCESS_STOP_CHECK_DELAYS_MS.length || Date.now() >= until) break;
     for (const pid of left) kill(pid);
   }
   log(`still running after being stopped (using ${name}): PID ${left.join(', ')}.`);
