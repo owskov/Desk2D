@@ -7709,6 +7709,26 @@ export const App: React.FC = () => {
                 );
               },
             },
+            {
+              label: trUi('Select more objects', uiLang),
+              tone: 'default' as const,
+              testId: 'outcome-join-pick-btn',
+              onClick: () => {
+                setCommandOutcome(null);
+                setUxOverlay(withoutGapMarks);
+                const keepIds = offer.entityIds.length > 0 ? offer.entityIds : [targetId];
+                setSelectedIds(new Set(keepIds));
+                setActiveCommand({
+                  name: 'JOIN',
+                  step: -1,
+                  mode: 'SELECT',
+                  prompt: 'JOIN Select at least 2 connected lines, arcs, or open polylines (Enter when done):',
+                  options: [{ label: 'Done', keyword: 'DONE' }],
+                  points: [],
+                  entityIds: keepIds,
+                });
+              },
+            },
           ];
         }
         if (offer.suggestedTol != null) {
@@ -7774,10 +7794,15 @@ export const App: React.FC = () => {
                       let summary: string;
                       let nextActions: CommandOutcomeAction[] | undefined;
                       let nextGapPoints: Point2D[] | undefined;
+                      const remainingSelfTol = remainingSelfGap
+                        ? suggestJoinGapTolerance(remainingSelfGap.minGap, unit)
+                        : null;
                       const useSelf = Boolean(
-                        remainingSelfGap && (!remainingGap || remainingSelfGap.minGap < remainingGap.minGap),
+                        remainingSelfGap &&
+                          remainingSelfTol != null &&
+                          (!remainingGap || remainingSelfGap.minGap < remainingGap.minGap),
                       );
-                      if (useSelf && remainingSelfGap) {
+                      if (useSelf && remainingSelfGap && remainingSelfTol != null) {
                         const selfGapStr = formatJoinGapValue(remainingSelfGap.minGap, unit);
                         const parts = [`${selfGapStr} ${unit} gap prevents closing`];
                         if (unjoinedCount > 0) parts.push(`${unjoinedCount} not joined`);
@@ -7789,7 +7814,7 @@ export const App: React.FC = () => {
                           entityIds: [remainingSelfGap.entityId],
                           polylineId: remainingSelfGap.entityId,
                           measuredGap: remainingSelfGap.minGap,
-                          suggestedTol: suggestJoinGapTolerance(remainingSelfGap.minGap, unit),
+                          suggestedTol: remainingSelfTol,
                           unit,
                         };
                         nextActions = buildJoinGapActions(nextOffer, remainingSelfGap.points, finalDoc ?? activeDoc);

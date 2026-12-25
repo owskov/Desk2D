@@ -364,4 +364,187 @@ describe('smartdim-join-02: SMARTDIM & JOIN behavior and guidance', () => {
       }
     });
   });
+
+  describe('5. smartdim-join-03: JOIN self-gap threshold, U-shape/L-shape/arc continuation, and mm/in parity', () => {
+    it.each([
+      { units: 'mm' as const, leg: 100, base: 40, arcR: 25, arcGapY: 12 },
+      { units: 'in' as const, leg: 4, base: 1.6, arcR: 1, arcGapY: 0.5 },
+    ])('continues selecting on U-shape, L-shape, and large-gap arc polyline in $units (never treats intentional opening as an error)', ({ units, leg, base, arcR, arcGapY }) => {
+      // 1) U-shape (100 x 40 x 100 -> perimeter 240, opening 40 = 16.7% <= 25%, > 5 mm cap)
+      const uDoc = createBlankDocument(`UShape-${units}`, units);
+      const uPoly: PolylineEntity = {
+        ...makeBaseProps(uDoc),
+        type: 'polyline',
+        closed: false,
+        vertices: [
+          { x: 0, y: leg },
+          { x: 0, y: 0 },
+          { x: base, y: 0 },
+          { x: base, y: leg },
+        ],
+      };
+      uDoc.entities.push(uPoly);
+      const closingLine = addLine(uDoc, base, leg, 0, leg);
+
+      // Noun-first: 1 U-shape selected + JOIN -> stays in SELECT with U-shape kept, no error banner
+      const uStart = startCommand('JOIN', uDoc, new Set([uPoly.id]));
+      expect(uStart.outcome).toBeUndefined();
+      expect(uStart.nextState?.name).toBe('JOIN');
+      expect(uStart.nextState?.mode).toBe('SELECT');
+      expect(uStart.nextState?.entityIds).toEqual([uPoly.id]);
+
+      // Picking the closing line next closes the contour cleanly
+      const uDone = handleCommandInput(
+        { ...uStart.nextState!, entityIds: [uPoly.id, closingLine.id] },
+        '',
+        uDoc,
+        null,
+        0.1,
+      );
+      expect(uDone.outcome?.summary).toBe('Merged 2 objects into 1 closed polyline.');
+      expect(uDone.docPatch).toBeTruthy();
+
+      // Verb-first: inside JOIN SELECT with only U-shape picked + Enter -> stays in SELECT with U-shape kept, then closes when line is added
+      const verbStart = startCommand('JOIN', uDoc, new Set());
+      const verbOnlyU = handleCommandInput({ ...verbStart.nextState!, entityIds: [uPoly.id] }, '', uDoc, null, 0.1);
+      expect(verbOnlyU.outcome).toBeUndefined();
+      expect(verbOnlyU.nextState?.name).toBe('JOIN');
+      expect(verbOnlyU.nextState?.mode).toBe('SELECT');
+      expect(verbOnlyU.nextState?.entityIds).toEqual([uPoly.id]);
+      expect(verbOnlyU.logs?.join(' ')).not.toMatch(/Open contour has a/i);
+      const verbThenClose = handleCommandInput(
+        { ...verbOnlyU.nextState!, entityIds: [uPoly.id, closingLine.id] },
+        '',
+        uDoc,
+        null,
+        0.1,
+      );
+      expect(verbThenClose.outcome?.summary).toBe('Merged 2 objects into 1 closed polyline.');
+
+      // Joining 3 loose lines that form a 100 x 40 x 100 U-shape -> simply says "1 open polyline.", NO "gap prevents closing"
+      const uLooseDoc = createBlankDocument(`ULoose-${units}`, units);
+      const s1 = addLine(uLooseDoc, 0, leg, 0, 0);
+      const s2 = addLine(uLooseDoc, 0, 0, base, 0);
+      const s3 = addLine(uLooseDoc, base, 0, base, leg);
+      const uMerged = startCommand('JOIN', uLooseDoc, new Set([s1.id, s2.id, s3.id]));
+      expect(uMerged.outcome?.summary).toBe('Merged 3 objects into 1 open polyline.');
+      expect(uMerged.outcome?.gapPoints).toBeUndefined();
+      expect(uMerged.outcome?.joinGapRepair).toBeUndefined();
+
+      // 2) L-shape selected alone -> continues in SELECT with L-shape kept
+      const lDoc = createBlankDocument(`LShape-${units}`, units);
+      const lPoly: PolylineEntity = {
+        ...makeBaseProps(lDoc),
+        type: 'polyline',
+        closed: false,
+        vertices: [
+          { x: 0, y: 0 },
+          { x: leg, y: 0 },
+          { x: leg, y: base },
+        ],
+      };
+      lDoc.entities.push(lPoly);
+      const lStart = startCommand('JOIN', lDoc, new Set([lPoly.id]));
+      expect(lStart.outcome).toBeUndefined();
+      expect(lStart.nextState?.name).toBe('JOIN');
+      expect(lStart.nextState?.mode).toBe('SELECT');
+      expect(lStart.nextState?.entityIds).toEqual([lPoly.id]);
+
+      // 3) Arc polyline with large opening (> 5 mm) -> continues in SELECT
+      const aDoc = createBlankDocument(`ArcOpen-${units}`, units);
+      const aPoly: PolylineEntity = {
+        ...makeBaseProps(aDoc),
+        type: 'polyline',
+        closed: false,
+        vertices: [
+          { x: 0, y: 0, bulge: 0.6 },
+          { x: arcR * 2, y: 0, bulge: 0.6 },
+          { x: 0, y: arcGapY },
+        ],
+      };
+      aDoc.entities.push(aPoly);
+      const aStart = startCommand('JOIN', aDoc, new Set([aPoly.id]));
+      expect(aStart.outcome).toBeUndefined();
+      expect(aStart.nextState?.name).toBe('JOIN');
+      expect(aStart.nextState?.mode).toBe('SELECT');
+      expect(aStart.nextState?.entityIds).toEqual([aPoly.id]);
+    });
+
+    it.each([
+      { units: 'mm' as const, leg: 100, base: 40 },
+      { units: 'in' as const, leg: 4, base: 1.6 },
+    ])('keeps the 1 joinable object selected when circles are also selected in $units so the user can pick more without starting over', ({ units, leg, base }) => {
+      const doc = createBlankDocument(`MixedOneOpen-${units}`, units);
+      const uPoly: PolylineEntity = {
+        ...makeBaseProps(doc),
+        type: 'polyline',
+        closed: false,
+        vertices: [
+          { x: 0, y: leg },
+          { x: 0, y: 0 },
+          { x: base, y: 0 },
+          { x: base, y: leg },
+        ],
+      };
+      doc.entities.push(uPoly);
+      const c1 = addCircle(doc, base * 0.5, leg * 0.3, base * 0.15);
+      const c2 = addCircle(doc, base * 0.5, leg * 0.7, base * 0.15);
+      const topLine = addLine(doc, base, leg, 0, leg);
+
+      const res = startCommand('JOIN', doc, new Set([uPoly.id, c1.id, c2.id]));
+      expect(res.nextState?.name).toBe('JOIN');
+      expect(res.nextState?.mode).toBe('SELECT');
+      // The 1 open object stays selected; circles are dropped and explained
+      expect(res.nextState?.entityIds).toEqual([uPoly.id]);
+      expect(res.selection).toEqual(new Set([uPoly.id]));
+      expect(res.logs?.join(' ')).toMatch(/2 circles cannot be joined/i);
+
+      // User picks the closing line right away -> joins cleanly into 1 closed polyline
+      const finish = handleCommandInput(
+        { ...res.nextState!, entityIds: [...(res.nextState!.entityIds ?? []), topLine.id] },
+        '',
+        doc,
+        null,
+        0.1,
+      );
+      expect(finish.outcome?.summary).toBe('Merged 2 objects into 1 closed polyline.');
+    });
+
+    it.each([
+      { units: 'mm' as const, w: 100, h: 60, smallGap: 0.4, expectedTol: 0.5 },
+      { units: 'in' as const, w: 4, h: 2.4, smallGap: 0.02, expectedTol: 0.02 },
+    ])('still offers 1-click close for a small near-closed contour gap in $units while preserving the polyline id to select more objects instead', ({ units, w, h, smallGap, expectedTol }) => {
+      const doc = createBlankDocument(`NearClosed-${units}`, units);
+      const poly: PolylineEntity = {
+        ...makeBaseProps(doc),
+        type: 'polyline',
+        closed: false,
+        vertices: [
+          { x: 0, y: 0 },
+          { x: w, y: 0 },
+          { x: w, y: h },
+          { x: 0, y: h },
+          { x: 0, y: smallGap },
+        ],
+      };
+      doc.entities.push(poly);
+      const c1 = addCircle(doc, w * 0.5, h * 0.5, h * 0.1);
+
+      const alone = startCommand('JOIN', doc, new Set([poly.id]));
+      expect(alone.nextState).toBeNull();
+      expect(alone.outcome?.gapPoints).toHaveLength(2);
+      expect(alone.outcome?.joinGapRepair?.kind).toBe('closePolyline');
+      expect(alone.outcome?.joinGapRepair?.suggestedTol).toBe(expectedTol);
+      expect(alone.outcome?.joinGapRepair?.polylineId).toBe(poly.id);
+      expect(alone.outcome?.joinGapRepair?.entityIds).toEqual([poly.id]);
+
+      const withCircle = startCommand('JOIN', doc, new Set([poly.id, c1.id]));
+      expect(withCircle.nextState).toBeNull();
+      expect(withCircle.outcome?.summary).toMatch(/1 circle cannot be joined/i);
+      expect(withCircle.outcome?.gapPoints).toHaveLength(2);
+      expect(withCircle.outcome?.joinGapRepair?.kind).toBe('closePolyline');
+      expect(withCircle.outcome?.joinGapRepair?.suggestedTol).toBe(expectedTol);
+      expect(withCircle.outcome?.joinGapRepair?.entityIds).toEqual([poly.id]);
+    });
+  });
 });

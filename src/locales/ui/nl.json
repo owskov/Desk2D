@@ -10167,5 +10167,6 @@
   "1 circle cannot be joined": "1 cirkel kan niet worden samengevoegd",
   "{count} circles cannot be joined": "{count} cirkels kunnen niet worden samengevoegd",
   "1 object cannot be joined": "1 object kan niet worden samengevoegd",
-  "{count} objects cannot be joined": "{count} objecten kunnen niet worden samengevoegd"
+  "{count} objects cannot be joined": "{count} objecten kunnen niet worden samengevoegd",
+  "Select more objects": "Meer objecten selecteren"
 }

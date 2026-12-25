@@ -10167,5 +10167,6 @@
   "1 circle cannot be joined": "1 circle cannot be joined",
   "{count} circles cannot be joined": "{count} circles cannot be joined",
   "1 object cannot be joined": "1 object cannot be joined",
-  "{count} objects cannot be joined": "{count} objects cannot be joined"
+  "{count} objects cannot be joined": "{count} objects cannot be joined",
+  "Select more objects": "Select more objects"
 }

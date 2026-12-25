@@ -10167,5 +10167,6 @@
   "1 circle cannot be joined": "1 Kreis kann nicht verbunden werden",
   "{count} circles cannot be joined": "{count} Kreise können nicht verbunden werden",
   "1 object cannot be joined": "1 Objekt kann nicht verbunden werden",
-  "{count} objects cannot be joined": "{count} Objekte können nicht verbunden werden"
+  "{count} objects cannot be joined": "{count} Objekte können nicht verbunden werden",
+  "Select more objects": "Weitere Objekte wählen"
 }

@@ -10234,5 +10234,6 @@
   "1 circle cannot be joined": "1 çember birleştirilemez",
   "{count} circles cannot be joined": "{count} çember birleştirilemez",
   "1 object cannot be joined": "1 nesne birleştirilemez",
-  "{count} objects cannot be joined": "{count} nesne birleştirilemez"
+  "{count} objects cannot be joined": "{count} nesne birleştirilemez",
+  "Select more objects": "Daha fazla nesne seç"
 }

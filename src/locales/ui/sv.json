@@ -10167,5 +10167,6 @@
   "1 circle cannot be joined": "1 cirkel kan inte sammanfogas",
   "{count} circles cannot be joined": "{count} cirklar kan inte sammanfogas",
   "1 object cannot be joined": "1 objekt kan inte sammanfogas",
-  "{count} objects cannot be joined": "{count} objekt kan inte sammanfogas"
+  "{count} objects cannot be joined": "{count} objekt kan inte sammanfogas",
+  "Select more objects": "Välj fler objekt"
 }

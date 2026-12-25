@@ -10167,5 +10167,6 @@
   "1 circle cannot be joined": "1 sirkel kan ikke samles",
   "{count} circles cannot be joined": "{count} sirkler kan ikke samles",
   "1 object cannot be joined": "1 objekt kan ikke samles",
-  "{count} objects cannot be joined": "{count} objekter kan ikke samles"
+  "{count} objects cannot be joined": "{count} objekter kan ikke samles",
+  "Select more objects": "Velg flere objekter"
 }

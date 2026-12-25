@@ -254,6 +254,125 @@ export default {
         },
       );
 
+      // 6. JOIN on 100x40x100 U-shape alone or with circles continues to SELECT so user can pick the closing line
+      await recordStep(
+        'JOIN U-shape continues picking (alone & with circles)',
+        '100x40x100 U-shape (+ circle) -> click U -> JOIN -> stays in SELECT -> click closing line -> Enter -> closed polyline',
+        'No false 40 mm gap error; U-shape stays selected (alone & with circle); picking closing line yields 1 closed polyline',
+        async () => {
+          await ctx.startBlankViaRibbon(page);
+          await ctx.submitCli(page, 'PLINE');
+          await ctx.submitCli(page, '0,100');
+          await ctx.submitCli(page, '0,0');
+          await ctx.submitCli(page, '40,0');
+          await ctx.submitCli(page, '40,100');
+          await page.keyboard.press('Enter');
+
+          await ctx.submitCli(page, 'LINE');
+          await ctx.submitCli(page, '40,100');
+          await ctx.submitCli(page, '0,100');
+          await page.keyboard.press('Escape');
+
+          await ctx.submitCli(page, 'CIRCLE');
+          await ctx.submitCli(page, '20,50');
+          await ctx.submitCli(page, '6');
+
+          await ctx.submitCli(page, 'ZOOM');
+          await ctx.submitCli(page, 'E');
+          await ctx.waitRaf(page);
+
+          const clickWorld = async (wx, wy, opts = {}) => {
+            const pt = await ctx.worldToPagePoint(page, wx, wy);
+            await page.mouse.move(pt.x, pt.y);
+            await ctx.waitRaf(page);
+            await page.mouse.click(pt.x, pt.y, opts);
+            await ctx.waitRaf(page);
+          };
+
+          // A) Click U-shape left leg alone -> JOIN -> stays in SELECT (not stopped with "40 mm gap")
+          await clickWorld(0, 50);
+          const sel1 = await readState(page);
+          assert(sel1.selectedCount === 1, `Expected 1 U-shape selected, got ${sel1.selectedCount}`);
+
+          await ctx.submitCli(page, 'JOIN');
+          const stU = await readState(page);
+          assert(
+            stU.activeCommand?.name === 'JOIN' && stU.activeCommand?.mode === 'SELECT',
+            `Expected JOIN SELECT on U-shape, got ${JSON.stringify(stU.activeCommand)}`,
+          );
+          assert(stU.uxMarkers.length === 0, `Expected 0 gap markers on U-shape, got ${stU.uxMarkers.length}`);
+          const barU = await readOutcomeBar(page);
+          assert(!barU || !/40 mm gap/i.test(barU.text), `U-shape must not be flagged as 40 mm gap: ${JSON.stringify(barU)}`);
+
+          // Click the closing top line inside JOIN SELECT and confirm with Enter -> 1 closed polyline
+          await clickWorld(20, 100);
+          await page.keyboard.press('Enter');
+          await ctx.waitRaf(page);
+          const barClosed = await readOutcomeBar(page);
+          assert(barClosed && /1 closed polyline/i.test(barClosed.text), `Expected 1 closed polyline, got ${JSON.stringify(barClosed)}`);
+
+          // Undo and test B) U-shape + circle -> JOIN -> stays in SELECT keeping U-shape selected -> click top line -> closed
+          await page.keyboard.press('Control+z');
+          await ctx.waitRaf(page);
+          await page.keyboard.press('Escape');
+          await clickWorld(0, 50);
+          await clickWorld(26, 50);
+          const selMixed = await readState(page);
+          assert(selMixed.selectedCount === 2, `Expected U-shape + circle selected (2), got ${selMixed.selectedCount}`);
+
+          await ctx.submitCli(page, 'JOIN');
+          const stMixed = await readState(page);
+          assert(
+            stMixed.activeCommand?.name === 'JOIN' && stMixed.activeCommand?.mode === 'SELECT',
+            `Expected JOIN SELECT on U-shape + circle, got ${JSON.stringify(stMixed.activeCommand)}`,
+          );
+          assert(
+            stMixed.selectedCount === 1,
+            `Expected U-shape kept selected (1 object), got selectedCount=${stMixed.selectedCount}`,
+          );
+          await clickWorld(20, 100);
+          await page.keyboard.press('Enter');
+          await ctx.waitRaf(page);
+          const barClosed2 = await readOutcomeBar(page);
+          assert(barClosed2 && /1 closed polyline/i.test(barClosed2.text), `Expected 1 closed polyline after mixed pick, got ${JSON.stringify(barClosed2)}`);
+
+          return 'JOIN kept U-shape in SELECT mode (alone and with circle) and closed cleanly when closing line was clicked';
+        },
+      );
+
+      // 7. JOIN on 0.4 mm near-closed single contour offers both 1-click close and Select more objects
+      await recordStep(
+        'JOIN 0.4 mm single contour offers close or pick more',
+        'Single polyline with 0.4 mm opening -> JOIN -> shows Close 0.4 mm gap + Select more objects -> click Select more objects',
+        'Offers 1-click close AND Select more objects keeping the contour selected in JOIN SELECT',
+        async () => {
+          await ctx.startBlankViaRibbon(page);
+          await ctx.submitCli(page, 'PLINE');
+          await ctx.submitCli(page, '0,0');
+          await ctx.submitCli(page, '100,0');
+          await ctx.submitCli(page, '100,60');
+          await ctx.submitCli(page, '0,60');
+          await ctx.submitCli(page, '0,0.4');
+          await page.keyboard.press('Enter');
+
+          await ctx.submitCli(page, 'SELECTALL');
+          await ctx.submitCli(page, 'JOIN');
+          const bar = await readOutcomeBar(page);
+          assert(bar && /0\.4 mm/i.test(bar.text), `Expected 0.4 mm gap message, got ${JSON.stringify(bar)}`);
+          assert(bar.buttons.some((b) => b.testId === 'outcome-join-gap-btn'), `Missing Close gap button: ${JSON.stringify(bar.buttons)}`);
+          assert(bar.buttons.some((b) => b.testId === 'outcome-join-pick-btn'), `Missing Select more objects button: ${JSON.stringify(bar.buttons)}`);
+
+          await page.getByTestId('outcome-join-pick-btn').click();
+          const st = await readState(page);
+          assert(st.activeCommand?.name === 'JOIN' && st.activeCommand?.mode === 'SELECT', `Expected JOIN SELECT after Select more objects, got ${JSON.stringify(st.activeCommand)}`);
+          assert(st.selectedCount === 1, `Expected contour to remain selected (1), got ${st.selectedCount}`);
+          assert(st.uxMarkers.length === 0, `Expected gap markers cleared when picking more, got ${st.uxMarkers.length}`);
+          await page.keyboard.press('Escape');
+
+          return 'JOIN offered both 1-click close and Select more objects on 0.4 mm contour while preserving selection';
+        },
+      );
+
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors');
     } finally {
       await context.close();
