@@ -1077,7 +1077,8 @@ function offsetPiecesTrimmed(
 }
 
 /** Chord ring of a bulged closed path with arcs split every ≤4° (chords then dip < 0.07 % of the radius). */
-function sampleToolpathRing(vertices: readonly PolylineVertex[]): Point2D[] {
+/** Chord ring of a bulged closed path; step angle stays ≤4° and chord dip ≤ maxSagitta when given. */
+function sampleToolpathRing(vertices: readonly PolylineVertex[], maxSagitta?: number): Point2D[] {
   const out: Point2D[] = [];
   const n = vertices.length;
   for (let k = 0; k < n; k++) {
@@ -1097,13 +1098,39 @@ function sampleToolpathRing(vertices: readonly PolylineVertex[]): Point2D[] {
     const cx = mx - ((b.y - a.y) / chord) * h;
     const cy = my + ((b.x - a.x) / chord) * h;
     const a0 = Math.atan2(a.y - cy, a.x - cx);
-    const steps = Math.max(1, Math.ceil(Math.abs(theta) / (Math.PI / 45)));
+    const sagStep = maxSagitta && r > maxSagitta ? 2 * Math.acos(Math.max(-1, 1 - maxSagitta / r)) : Math.PI / 45;
+    const stepRad = Math.min(Math.PI / 45, Math.max(1e-4, sagStep));
+    const steps = Math.max(1, Math.min(2048, Math.ceil(Math.abs(theta) / stepRad)));
     for (let s = 1; s < steps; s++) {
       const ang = a0 + (theta * s) / steps;
       out.push(pt(cx + r * Math.cos(ang), cy + r * Math.sin(ang)));
     }
   }
   return dedupeRing(out, 1e-9);
+}
+
+/** Exact signed area of a closed bulged polyline (chords plus exact circular segment areas). */
+function bulgedPolylineSignedArea(vertices: readonly PolylineVertex[]): number {
+  const n = vertices.length;
+  if (n < 2) return 0;
+  let sum = 0;
+  for (let i = 0; i < n; i++) {
+    const a = vertices[i];
+    const b = vertices[(i + 1) % n];
+    sum += 0.5 * (a.x * b.y - b.x * a.y);
+    const bu = a.bulge ?? 0;
+    if (Math.abs(bu) < 1e-12) continue;
+    const chord = Math.hypot(b.x - a.x, b.y - a.y);
+    if (chord < 1e-12) continue;
+    const theta = 4 * Math.atan(bu);
+    if (Math.abs(theta) < 1e-6) {
+      sum += (chord * chord * theta) / 24;
+    } else {
+      const r = chord / (2 * Math.sin(Math.abs(theta) / 2));
+      sum += 0.5 * r * r * (theta - Math.sin(theta));
+    }
+  }
+  return sum;
 }
 
 /** True when some segment of closed ring `a` comes closer than `limit` to some segment of closed ring `b`. */
@@ -1161,46 +1188,132 @@ function distSegmentToArcPiece(a1: Point2D, a2: Point2D, pc: Extract<OffsetSourc
   return best;
 }
 
-/** True when every segment of `path` stays at least `minDist` from every true line/arc piece of `pieces`. */
-function ringClearanceAtLeastPieces(path: readonly Point2D[], pieces: readonly OffsetSourcePiece[], minDist: number): boolean {
-  const np = path.length;
-  const boxes = pieces.map((pc) =>
-    pc.kind === 'line'
-      ? {
-          minX: Math.min(pc.p1.x, pc.p2.x),
-          maxX: Math.max(pc.p1.x, pc.p2.x),
-          minY: Math.min(pc.p1.y, pc.p2.y),
-          maxY: Math.max(pc.p1.y, pc.p2.y),
-        }
-      : {
-          minX: pc.center.x - pc.radius,
-          maxX: pc.center.x + pc.radius,
-          minY: pc.center.y - pc.radius,
-          maxY: pc.center.y + pc.radius,
-        },
+/** Exact analytical minimum distance between two circular arc pieces `a` and `b`. */
+function distArcPieceToArcPiece(
+  a: Extract<OffsetSourcePiece, { kind: 'arc' }>,
+  b: Extract<OffsetSourcePiece, { kind: 'arc' }>,
+): number {
+  const arcA = { center: a.center, radius: a.radius, startAngle: a.startAngle, endAngle: a.endAngle, clockwise: a.clockwise };
+  const arcB = { center: b.center, radius: b.radius, startAngle: b.startAngle, endAngle: b.endAngle, clockwise: b.clockwise };
+  const angTolA = Math.min(1e-6, Math.max(1e-12, 1e-7 / Math.max(1, a.radius)));
+  const angTolB = Math.min(1e-6, Math.max(1e-12, 1e-7 / Math.max(1, b.radius)));
+
+  // Boundary candidates (endpoint of each arc to the other arc)
+  let best = Math.min(
+    closestPointOnArc(a.p1, arcB).dist,
+    closestPointOnArc(a.p2, arcB).dist,
+    closestPointOnArc(b.p1, arcA).dist,
+    closestPointOnArc(b.p2, arcA).dist,
   );
-  for (let i = 0; i < np; i++) {
-    const a1 = path[i];
-    const a2 = path[(i + 1) % np];
-    const aMinX = Math.min(a1.x, a2.x) - minDist;
-    const aMaxX = Math.max(a1.x, a2.x) + minDist;
-    const aMinY = Math.min(a1.y, a2.y) - minDist;
-    const aMaxY = Math.max(a1.y, a2.y) + minDist;
-    for (let j = 0; j < pieces.length; j++) {
-      const b = boxes[j];
-      if (b.maxX < aMinX || b.minX > aMaxX || b.maxY < aMinY || b.minY > aMaxY) continue;
-      const pc = pieces[j];
-      if (pc.kind === 'line') {
-        if (segmentsIntersectInclusive(a1, a2, pc.p1, pc.p2)) return false;
+
+  const dx = b.center.x - a.center.x;
+  const dy = b.center.y - a.center.y;
+  const d = Math.hypot(dx, dy);
+  if (d <= 1e-12) return best;
+
+  const scaleTol = Math.max(a.radius, b.radius, 1) * 1e-9;
+
+  // Circle-circle intersections: distance is 0 whenever an intersection lies on BOTH arcs
+  if (d <= a.radius + b.radius + scaleTol && d >= Math.abs(a.radius - b.radius) - scaleTol) {
+    const aDist = (a.radius * a.radius - b.radius * b.radius + d * d) / (2 * d);
+    const h2 = a.radius * a.radius - aDist * aDist;
+    const h = Math.sqrt(Math.max(0, h2));
+    const ux = dx / d;
+    const uy = dy / d;
+    const mx = a.center.x + ux * aDist;
+    const my = a.center.y + uy * aDist;
+    const hits = h < 1e-12
+      ? [pt(mx, my)]
+      : [pt(mx - uy * h, my + ux * h), pt(mx + uy * h, my - ux * h)];
+    for (const hit of hits) {
+      if (
+        isAngleOnArc(angleBetweenPoints(a.center, hit), a.startAngle, a.endAngle, a.clockwise, angTolA) &&
+        isAngleOnArc(angleBetweenPoints(b.center, hit), b.startAngle, b.endAngle, b.clockwise, angTolB)
+      ) {
+        return 0;
+      }
+    }
+  }
+
+  // Interior stationary points: any common normal passes through both arc centres (angles phi and phi + pi)
+  const phi = Math.atan2(dy, dx);
+  const opp = phi + Math.PI;
+  const ptsA: Point2D[] = [];
+  if (isAngleOnArc(phi, a.startAngle, a.endAngle, a.clockwise, angTolA)) {
+    ptsA.push(pt(a.center.x + a.radius * Math.cos(phi), a.center.y + a.radius * Math.sin(phi)));
+  }
+  if (isAngleOnArc(opp, a.startAngle, a.endAngle, a.clockwise, angTolA)) {
+    ptsA.push(pt(a.center.x - a.radius * Math.cos(phi), a.center.y - a.radius * Math.sin(phi)));
+  }
+  if (ptsA.length > 0) {
+    const ptsB: Point2D[] = [];
+    if (isAngleOnArc(phi, b.startAngle, b.endAngle, b.clockwise, angTolB)) {
+      ptsB.push(pt(b.center.x + b.radius * Math.cos(phi), b.center.y + b.radius * Math.sin(phi)));
+    }
+    if (isAngleOnArc(opp, b.startAngle, b.endAngle, b.clockwise, angTolB)) {
+      ptsB.push(pt(b.center.x - b.radius * Math.cos(phi), b.center.y - b.radius * Math.sin(phi)));
+    }
+    for (const pa of ptsA) {
+      for (const pb of ptsB) {
+        const dd = dist(pa, pb);
+        if (dd < best) best = dd;
+      }
+    }
+  }
+  return best;
+}
+
+function offsetPieceBBox(pc: OffsetSourcePiece): { minX: number; maxX: number; minY: number; maxY: number } {
+  if (pc.kind === 'line') {
+    return {
+      minX: Math.min(pc.p1.x, pc.p2.x),
+      maxX: Math.max(pc.p1.x, pc.p2.x),
+      minY: Math.min(pc.p1.y, pc.p2.y),
+      maxY: Math.max(pc.p1.y, pc.p2.y),
+    };
+  }
+  return {
+    minX: pc.center.x - pc.radius,
+    maxX: pc.center.x + pc.radius,
+    minY: pc.center.y - pc.radius,
+    maxY: pc.center.y + pc.radius,
+  };
+}
+
+/** True when every true line/arc piece of `pathPieces` stays at least `minDist` from every true line/arc piece of `sourcePieces`. */
+function piecesClearanceAtLeastPieces(
+  pathPieces: readonly OffsetSourcePiece[],
+  sourcePieces: readonly OffsetSourcePiece[],
+  minDist: number,
+): boolean {
+  const pathBoxes = pathPieces.map(offsetPieceBBox);
+  const srcBoxes = sourcePieces.map(offsetPieceBBox);
+  for (let i = 0; i < pathPieces.length; i++) {
+    const a = pathPieces[i];
+    const ab = pathBoxes[i];
+    const aMinX = ab.minX - minDist;
+    const aMaxX = ab.maxX + minDist;
+    const aMinY = ab.minY - minDist;
+    const aMaxY = ab.maxY + minDist;
+    for (let j = 0; j < sourcePieces.length; j++) {
+      const bb = srcBoxes[j];
+      if (bb.maxX < aMinX || bb.minX > aMaxX || bb.maxY < aMinY || bb.minY > aMaxY) continue;
+      const b = sourcePieces[j];
+      if (a.kind === 'line' && b.kind === 'line') {
+        if (segmentsIntersectInclusive(a.p1, a.p2, b.p1, b.p2)) return false;
         const dd = Math.min(
-          distPointToSegment(a1, pc.p1, pc.p2),
-          distPointToSegment(a2, pc.p1, pc.p2),
-          distPointToSegment(pc.p1, a1, a2),
-          distPointToSegment(pc.p2, a1, a2),
+          distPointToSegment(a.p1, b.p1, b.p2),
+          distPointToSegment(a.p2, b.p1, b.p2),
+          distPointToSegment(b.p1, a.p1, a.p2),
+          distPointToSegment(b.p2, a.p1, a.p2),
         );
         if (dd < minDist) return false;
-      } else {
-        if (distSegmentToArcPiece(a1, a2, pc) < minDist) return false;
+      } else if (a.kind === 'line' && b.kind === 'arc') {
+        if (distSegmentToArcPiece(a.p1, a.p2, b) < minDist) return false;
+      } else if (a.kind === 'arc' && b.kind === 'line') {
+        if (distSegmentToArcPiece(b.p1, b.p2, a) < minDist) return false;
+      } else if (a.kind === 'arc' && b.kind === 'arc') {
+        if (distArcPieceToArcPiece(a, b) < minDist) return false;
       }
     }
   }
@@ -1280,7 +1393,8 @@ export function applyKerfCompensation(
       continue;
     }
 
-    const origSignedArea = signedPolygonArea(pts);
+    const origSignedArea = ent.type === 'polyline' ? bulgedPolylineSignedArea(ent.vertices) : signedPolygonArea(pts);
+    const origExactArea = Math.abs(origSignedArea);
     const isCCW = origSignedArea >= 0;
     const outwardSign = isCCW ? -1 : 1;
     const signedOffset = (isOuter ? outwardSign : -outwardSign) * halfKerf;
@@ -1294,21 +1408,24 @@ export function applyKerfCompensation(
     const minSegDoc = 0.01 * unitScale;
     const maxDevDoc = 0.0045 * unitScale;
     const trimmed = offsetPiecesTrimmed(sourcePieces, signedOffset, minSegDoc, maxDevDoc);
-    const ring = trimmed ? sampleToolpathRing(trimmed.vertices) : null;
-    const nextSignedArea = ring && ring.length >= 3 ? signedPolygonArea(ring) : 0;
+    const pathPieces = trimmed ? polylinePiecesToOffsetSource(decomposePolyline(trimmed.vertices, true)) : null;
+    const ring = trimmed ? sampleToolpathRing(trimmed.vertices, Math.min(camChordTol(doc), halfKerf * 0.25)) : null;
+    const nextSignedArea = trimmed ? bulgedPolylineSignedArea(trimmed.vertices) : 0;
     const sameSign =
       (origSignedArea >= 0 && nextSignedArea > minValidArea) ||
       (origSignedArea < 0 && nextSignedArea < -minValidArea);
     const valid =
       !!trimmed &&
+      !!pathPieces &&
+      pathPieces.length >= 2 &&
       !!ring &&
       sameSign &&
       trimmed.maxDroppedRun <= Math.PI * options.kerfWidth &&
       (isOuter
-        ? Math.abs(nextSignedArea) > area + areaEps && pointInPolygon(pts[0], ring)
-        : Math.abs(nextSignedArea) < area - areaEps && pointInPolygon(ring[0], pts)) &&
+        ? Math.abs(nextSignedArea) > origExactArea + areaEps && pointInPolygon(pts[0], ring)
+        : Math.abs(nextSignedArea) < origExactArea - areaEps && pointInPolygon(ring[0], pts)) &&
       !hasSelfIntersection(ring) &&
-      ringClearanceAtLeastPieces(ring, sourcePieces, halfKerf * (1 - 1e-3));
+      piecesClearanceAtLeastPieces(pathPieces, sourcePieces, halfKerf * (1 - 1e-3));
     if (!valid) {
       collapsedIds.push(ent.id);
       continue;
