@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { aciToHex, createBlankDocument, layerColorAci, type CadDocument, type CadEntity, type TextEntity } from '@core/index';
 import { parseDxf, writeDxf } from '@dxf/index';
 import { sampleEllipticalArc } from '@geom/index';
-import { expectGrowth } from '../../test-support/growth';
+import { expectCheaperThan, expectGrowth } from '../../test-support/growth';
 import { parseDxfWithStats } from '../dxf/parser';
 import {
   applyEngraveNameRules,
@@ -1693,13 +1693,37 @@ describe('flexible filename extraction rules, batch extra text, and placement ru
     // Escaped colon in template filters works cleanly.
     expect(renderEngraveTemplate('{base|after:\\:|beforeLast:\\:}', { fileName: 'A:1234:B.dxf', index: 1 })).toBe('1234');
 
-    // Named placement stays fast across 100 files thanks to branch-and-bound pruning.
+    // Named placement stays fast across batches and close to auto placement thanks to branch-and-bound pruning
+    // (load-independent growth + ratio checks instead of a fixed ms limit that flakes on busy CI runners).
     const mmDoc = plateDoc(rect(200, 100), [{ x: 100, y: 50, r: 15 }]);
-    const t0 = performance.now();
-    for (let i = 1; i <= 100; i++) {
-      const p = planEngraving(mmDoc, { fileName: `PART-${i}.dxf`, index: i }, P({ placement: 'bottom-left' }));
-      expect(p.fits).toBe(true);
-    }
-    expect(performance.now() - t0).toBeLessThan(3000);
+    expectGrowth({
+      label: 'named placement engraving batch',
+      sizes: [25, 100],
+      prepare: (n) => n,
+      measure: (n) => {
+        let fits = 0;
+        for (let i = 1; i <= n; i++) {
+          if (planEngraving(mmDoc, { fileName: `PART-${i}.dxf`, index: i }, P({ placement: 'bottom-left' })).fits) fits++;
+        }
+        return fits;
+      },
+      check: (fits, n) => expect(fits).toBe(n),
+    });
+    expectCheaperThan({
+      label: 'named placement branch-and-bound vs auto',
+      cheap: {
+        name: 'bottom-left',
+        prepare: () => mmDoc,
+        measure: (d) => planEngraving(d, { fileName: 'PART-1.dxf', index: 1 }, P({ placement: 'bottom-left' })),
+      },
+      costly: {
+        name: 'auto-x4',
+        prepare: () => mmDoc,
+        measure: (d) => {
+          for (let k = 0; k < 4; k++) planEngraving(d, { fileName: `PART-${k}.dxf`, index: k }, P({ placement: 'auto' }));
+        },
+      },
+      maxRatio: 1.5,
+    });
   });
 });
