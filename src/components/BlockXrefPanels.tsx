@@ -185,7 +185,10 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
               if (e.key === 'Enter') {
                 e.preventDefault();
                 commit();
-              } else if (e.key === 'Escape' && dirtyTags.length > 0) {
+                // In docked Properties (`commitOnBlur`), leave the field on Enter like DraftTextField / DraftNumberInput
+                // so the very next Esc clears the canvas selection instead of getting trapped inside the panel.
+                if (commitOnBlur) (e.currentTarget as HTMLInputElement).blur();
+              } else if (e.key === 'Escape' && (dirtyTags.length > 0 || commitOnBlur)) {
                 e.preventDefault();
                 e.stopPropagation();
                 cancelBlurRef.current = true;
@@ -732,7 +735,7 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
               <p className="prop-hint">
                 {doc.activeSpace === 'model'
                   ? `"${blkName}" is not placed in the drawing yet — insert a copy first, then add its fields.`
-                  : `"${blkName}" is not on this layout — insert a copy (this switches to Model Space), then add its fields there.`}
+                  : `"${blkName}" is not on this layout — switch to the Model tab to insert a copy, then add its fields there.`}
               </p>
               {onStartCommandState && (
                 <button

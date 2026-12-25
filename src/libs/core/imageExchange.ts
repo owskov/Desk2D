@@ -274,6 +274,8 @@ export function pictureMimeType(name: string): string {
 export interface OpenTogetherPlan<T> {
   /** Drawings first, in the order chosen, then the picture files: a drawing takes its pictures before they open. */
   ordered: T[];
+  /** True when at least one drawing was chosen alongside any picture files (billede-til-kollega D2). */
+  hasDrawings: boolean;
   /** One picture file per `pictureFileKey`, for the drawings that link to it. */
   pictures: Map<string, T>;
   /** Names chosen twice as different files (from two folders): never guessed, so neither is linked. */
@@ -302,7 +304,30 @@ export function planOpenTogether<T>(items: readonly T[], nameOf: (item: T) => st
     else if (seen !== item && !same(seen, item)) ambiguous.add(key);
   }
   for (const key of ambiguous) pictures.delete(key);
-  return { ordered: [...drawings, ...pictureItems], pictures, ambiguous };
+  return { ordered: [...drawings, ...pictureItems], hasDrawings: drawings.length > 0, pictures, ambiguous };
+}
+
+/**
+ * Picture file names chosen alongside one or more drawings that did not match any image frame in those drawings
+ * (billede-til-kollega D2). Never placed on another open tab.
+ */
+export function unmatchedBatchPictures<T>(
+  plan: OpenTogetherPlan<T>,
+  used: ReadonlySet<string>,
+  nameOf: (item: T) => string,
+): string[] {
+  if (!plan.hasDrawings) return [];
+  const seen = new Set<string>();
+  const unmatched: string[] = [];
+  for (const item of plan.ordered) {
+    const name = nameOf(item);
+    if (!isPictureFileName(name)) continue;
+    const key = pictureFileKey(name);
+    if (used.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    unmatched.push(imageFileName(name));
+  }
+  return unmatched;
 }
 
 /**
