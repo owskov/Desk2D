@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /**
  * Compares a manifest of confirmed-public Desk2D YouTube videos against:
  *   1. website/content/youtube.json

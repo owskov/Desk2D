@@ -200,7 +200,7 @@ export function parseGdtControlFrameText(raw: string): {
   const cells = firstRow.split(/%%v/i).map((c) => c.trim());
   const stripFont = (s: string) =>
     s
-      .replace(/\{\\Fgdt;([^}]*)\}/gi, '$1')
+      .replace(/\{\\Fgdt(?:\.shx)?(?:[^;]*);([^}]*)\}/gi, '$1')
       .replace(/\{\\f[^;]*;([^}]*)\}/gi, '$1')
       .replace(/[{}]/g, '')
       .trim();
@@ -208,7 +208,7 @@ export function parseGdtControlFrameText(raw: string): {
   // Cell 0: geometric characteristic symbol (GDT font letter or name)
   let symbol: GdtSymbol = 'position';
   const symCell = cells[0] ?? '';
-  const gdtSymMatch = /\{\\Fgdt;([a-z])\}/i.exec(symCell);
+  const gdtSymMatch = /\{\\Fgdt(?:\.shx)?(?:[^;]*);([a-z])\}/i.exec(symCell);
   if (gdtSymMatch && GDT_CHAR_TO_SYMBOL[gdtSymMatch[1].toLowerCase()]) {
     symbol = GDT_CHAR_TO_SYMBOL[gdtSymMatch[1].toLowerCase()];
   } else {
@@ -232,10 +232,10 @@ export function parseGdtControlFrameText(raw: string): {
 
   // Cell 1: tolerance zone (optional diameter `{\Fgdt;n}` / `%%c` / `Ø`, numeric value, optional MMC/LMC/RFS `{\Fgdt;m/l/s}`)
   let tolRaw = cells[1] ?? '';
-  let diameterSymbol = /\{\\Fgdt;n\}|%%c|Ø|⌀/i.test(tolRaw);
-  tolRaw = tolRaw.replace(/\{\\Fgdt;n\}|%%c|Ø|⌀/gi, '');
+  let diameterSymbol = /\{\\Fgdt(?:\.shx)?(?:[^;]*);n\}|%%c|Ø|⌀/i.test(tolRaw);
+  tolRaw = tolRaw.replace(/\{\\Fgdt(?:\.shx)?(?:[^;]*);n\}|%%c|Ø|⌀/gi, '');
   let materialCondition: '' | 'M' | 'L' | 'S' = '';
-  const mcMatch = /\{\\Fgdt;([mls])\}|\(([MLS])\)|([ⓂⓁⓈ])/i.exec(tolRaw);
+  const mcMatch = /\{\\Fgdt(?:\.shx)?(?:[^;]*);([mls])\}|\(([MLS])\)|([ⓂⓁⓈ])/i.exec(tolRaw);
   if (mcMatch) {
     const mcChar = mcMatch[1] || mcMatch[2] || (mcMatch[3] === 'Ⓜ' ? 'M' : mcMatch[3] === 'Ⓛ' ? 'L' : 'S');
     materialCondition = mcChar.toUpperCase() as 'M' | 'L' | 'S';
@@ -247,7 +247,7 @@ export function parseGdtControlFrameText(raw: string): {
     if (!s) return undefined;
     const cleaned = decodeAutoCadText(
       s
-        .replace(/\{\\Fgdt;([a-z]+)\}/gi, (_, chars: string) =>
+        .replace(/\{\\Fgdt(?:\.shx)?(?:[^;]*);([a-z]+)\}/gi, (_, chars: string) =>
           Array.from(chars)
             .map((ch) => GDT_CHAR_TO_UNICODE[ch.toLowerCase()] ?? ch)
             .join(''),
@@ -3694,9 +3694,9 @@ function* parseDxfCore(
                 if (Number.isFinite(v) && v > 0) sWf = v;
               } else if (p.code === 50) sObl = parseFloat(p.value) || 0;
               else if (p.code === 70) sFlags = parseInt(p.value, 10) || 0;
-              else if (p.code === 3) sFont = p.value.trim();
+              else if (p.code === 3) sFont = decodeDxfSymbolName(p.value.trim());
               else if (p.code === 1001) inAcadXdata = p.value.trim().toUpperCase() === 'ACAD';
-              else if (inAcadXdata && p.code === 1000 && !sTtFamily) sTtFamily = p.value.trim();
+              else if (inAcadXdata && p.code === 1000 && !sTtFamily) sTtFamily = decodeDxfSymbolName(p.value.trim());
               else if (inAcadXdata && p.code === 1071) sTtFlags = parseInt(p.value, 10) || 0;
             }
             // Skip SHX shape-file records (bit 1 in flags) and empty style names
@@ -3756,7 +3756,7 @@ function* parseDxfCore(
               else if (p.code === 10) bx = parseFloat(p.value) || 0;
               else if (p.code === 20) by = parseFloat(p.value) || 0;
               else if (p.code === 70) flags = parseInt(p.value, 10) || 0;
-              else if (p.code === 1) xrefPath = p.value.trim();
+              else if (p.code === 1) xrefPath = decodeDxfSymbolName(p.value.trim());
             }
             openBlock = { name: bName, upper: bName.toUpperCase(), bx, by, layoutChunks: [], attDefs: [], entities: [], flags, xrefPath };
           }
@@ -3859,7 +3859,7 @@ function* parseDxfCore(
             while (k < secPairs.length && secPairs[k].code !== 0) {
               const p = secPairs[k++];
               if (p.code === 5 && !handle) handle = normalizeObjectHandle(p.value);
-              else if (p.code === 1) file = p.value;
+              else if (p.code === 1) file = decodeDxfSymbolName(p.value);
             }
             if (handle) objectImageDefs.set(handle, { file });
           } else if (secPairs[k].code === 0 && secPairs[k].value.trim().toUpperCase() === 'DIMASSOC') {
