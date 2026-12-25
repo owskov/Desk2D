@@ -4891,12 +4891,6 @@ function handleCommandPointInner(
       if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
         return { nextState: state, logs: ['TRIM: Parametric FIX constraint prevents trimming anchored object.'] };
       }
-      if (hit.type === 'ellipse') {
-        return {
-          nextState: state,
-          logs: ['TRIM: Trimming ELLIPSE entities is not supported directly — use ELLIPSEARC or edit via grips.'],
-        };
-      }
       const res = trimEntityAtPoint(doc, hit, worldPt, state.mode === 'LIMITED' ? new Set(state.entityIds) : undefined);
       if (!res) return { nextState: state, logs: ['TRIM: No cutting intersections found on clicked entity.'] };
       const rm = new Set(res.removeIds);

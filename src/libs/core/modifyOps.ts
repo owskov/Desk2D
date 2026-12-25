@@ -345,11 +345,14 @@ export function trimEntityAtPoint(
   const cutterPrims = cutters.flatMap((c) => entityToPrimitives(c, doc));
   if (cutterPrims.length === 0) return null;
 
-  // Preserve full entity metadata (transparency, groupId, url, annotative) across TRIM!
+  // Preserve full entity metadata (colorAci, colorTrueColor, linetypeName, plotStyleName, transparency, groupId, url, annotative) across TRIM!
   const style = {
     layer: target.layer,
     color: target.color,
+    ...(target.colorAci !== undefined ? { colorAci: target.colorAci } : {}),
+    ...(target.colorTrueColor !== undefined ? { colorTrueColor: target.colorTrueColor } : {}),
     linetype: target.linetype,
+    ...(target.linetypeName !== undefined ? { linetypeName: target.linetypeName } : {}),
     lineweight: target.lineweight,
     ltscale: target.ltscale,
     visible: target.visible,
@@ -357,6 +360,7 @@ export function trimEntityAtPoint(
     ...(target.groupId !== undefined ? { groupId: target.groupId } : {}),
     ...(target.url !== undefined ? { url: target.url } : {}),
     ...(target.annotative !== undefined ? { annotative: target.annotative } : {}),
+    ...(target.plotStyleName !== undefined ? { plotStyleName: target.plotStyleName } : {}),
   };
 
   if (target.type === 'line') {
@@ -2570,11 +2574,23 @@ export function powerTrimAlongStroke(
         ent.type !== 'line' &&
         ent.type !== 'arc' &&
         ent.type !== 'circle' &&
-        ent.type !== 'polyline'
+        ent.type !== 'polyline' &&
+        ent.type !== 'ellipse' &&
+        ent.type !== 'spline'
       ) {
         continue;
       }
       if (!isEntityVisible(ent, curDoc) || isEntityLocked(ent, curDoc)) continue;
+      if (
+        (curDoc.constraints ?? []).some(
+          (c) =>
+            c.kind === 'fix' &&
+            !(c.pointIndices?.length && c.anchorPoints?.length === c.pointIndices.length) &&
+            c.entityIds.includes(ent.id),
+        )
+      ) {
+        continue;
+      }
       // Fast broad-phase BBox cull before decomposing entity into primitives
       const eb = getEntBBox(ent, curDoc);
       if (
