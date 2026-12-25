@@ -500,7 +500,7 @@ function renderEntitySvg(
       const hasWf = Math.abs(wf - 1) > 1e-4;
       const hasObl = Math.abs(oblDeg) > 1e-3;
       const hasRot = Math.abs(rotDeg) > 1e-3;
-      const resolvedText = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
+      const resolvedText = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity, { space: 'model' });
       if (tStyle?.strokeFont && tStyle.strokeFont !== 'none') {
         const strokes = layoutStrokeTextSegments(
           resolvedText,
@@ -547,7 +547,7 @@ function renderEntitySvg(
     }
 
     case 'mtext': {
-      const resolvedText = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
+      const resolvedText = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity, { space: 'model' });
       const mStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
@@ -811,7 +811,7 @@ function renderEntitySvg(
       }
       if (entity.text && entity.points.length > 0) {
         const last = entity.points[entity.points.length - 1];
-        const lText = evaluateFieldText(entity.text, doc, entity);
+        const lText = evaluateFieldText(entity.text, doc, entity, { space: 'model' });
         const at = leaderTextOrigin(last, entity.textHeight);
         out.push(
           `<text x="${fmt(at.x)}" y="${Y(at.y)}" fill="${color}" font-family="${SVG_SANS}" font-size="${fmt(entity.textHeight / ARIAL_CAP_EM)}">${svgTextBody(lText, entity.textHeight)}</text>`,
@@ -882,7 +882,7 @@ function renderEntitySvg(
       let cy = entity.position.y;
       out.push(`<rect x="${fmt(entity.position.x)}" y="${Y(entity.position.y)}" width="${fmt(totalW)}" height="${fmt(totalH)}" ${strokeAttrs}/>`);
       if (entity.title) {
-        const titleText = evaluateFieldText(entity.title, doc, entity);
+        const titleText = evaluateFieldText(entity.title, doc, entity, { space: 'model' });
         const titleCap = entity.textHeight * TABLE_TITLE_SCALE;
         const titleFit = svgFitLength(titleText, titleCap / ARIAL_CAP_EM, totalW - 2 * tableCellInset(titleCap, totalW), true);
         out.push(`<text x="${fmt(entity.position.x + totalW * 0.5)}" y="${Y(tableTextBaseline(cy, titleH, titleCap))}" fill="${color}" font-family="${SVG_SANS}" font-weight="700" font-size="${fmt(titleCap / ARIAL_CAP_EM)}" text-anchor="middle"${titleFit}>${svgTextBody(titleText, titleCap)}</text>`);
@@ -895,7 +895,7 @@ function renderEntitySvg(
         for (let c = 0; c < entity.cols; c++) {
           const cw = entity.colWidths[c] ?? 60;
           const rawVal = entity.cells[r]?.[c] ?? '';
-          const val = rawVal ? evaluateFieldText(rawVal, doc, entity) : '';
+          const val = rawVal ? evaluateFieldText(rawVal, doc, entity, { space: 'model' }) : '';
           if (val) {
             const inset = tableCellInset(entity.textHeight, cw);
             const fit = svgFitLength(val, entity.textHeight / ARIAL_CAP_EM, cw - 2 * inset, false);
@@ -1024,7 +1024,7 @@ function renderEntitySvg(
     }
 
     case 'arctext': {
-      const aText = evaluateFieldText(entity.text, doc, entity);
+      const aText = evaluateFieldText(entity.text, doc, entity, { space: 'model' });
       for (const glyph of arctextGlyphs(entity, aText)) {
         const rotDeg = -(glyph.rotation * RAD2DEG);
         const tf = Math.abs(rotDeg) > 1e-3 ? ` transform="rotate(${fmt(rotDeg)} ${fmt(glyph.pos.x)} ${Y(glyph.pos.y)})"` : '';

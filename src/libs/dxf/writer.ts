@@ -101,7 +101,7 @@ import {
   TextStyle,
   transformEntityByMatrix,
 } from '@core/index';
-import { evaluateFieldText } from '@scripting/index';
+import { blockHasSpaceDependentField, evaluateFieldText, type FieldEvalContext } from '@scripting/index';
 import { isFullEllipseSweep } from './declaredUnits';
 import { SaveTooLargeError } from '@core/memoryGuard';
 import { dimensionAssociationsLostOnSave, planDimensionAssociations, writtenAsFileDimension, type FileDimAssoc } from '@core/dimensionAssociation';
@@ -1439,6 +1439,79 @@ function emitDimensionPrimitives(
   emitDxfText(b, e, computeDimensionTextPos(g, th), th, g.label, g.textAngle, activeClips, ownerHandle, 'center', inPaperSpace);
 }
 
+interface AnonSpaceBlockSpec {
+  name: string;
+  recHandle: string;
+  builder: DxfBuilder;
+}
+
+interface AnonSpaceBlockState {
+  list: AnonSpaceBlockSpec[];
+  byKey: Map<string, AnonSpaceBlockSpec>;
+  usedNames: Set<string>;
+  nextIdx: number;
+  handleSeq: HandleSeq;
+}
+
+function fieldSpaceKey(ctx: FieldEvalContext | undefined): string {
+  if (!ctx || ctx.preserveSpaceFields) return '__preserve__';
+  const sp = ctx.space ?? 'model';
+  return typeof sp === 'object' ? sp.id : String(sp);
+}
+
+function emitBlockAttDef(
+  builder: DxfBuilder,
+  att: BlockDefinition['attDefs'] extends (infer T)[] | undefined ? T : never,
+  basePoint: Point2D,
+  blkRecHandle: string,
+  doc: CadDocument,
+  styleTable: DxfStyleExportTable | undefined,
+  fieldCtx: FieldEvalContext,
+): void {
+  const ax = basePoint.x + att.position.x;
+  const ay = basePoint.y + att.position.y;
+  const hCode = att.align === 'center' ? 1 : att.align === 'right' ? 2 : 0;
+  const attStyle = resolveExportedDxfStyle(styleTable, doc, att.styleName);
+  const defVal = att.constant
+    ? evaluateFieldText(att.defaultValue, doc, undefined, fieldCtx)
+    : att.defaultValue;
+  builder.pair(0, 'ATTDEF');
+  builder.pair(5, builder.nextHandle());
+  builder.pair(330, blkRecHandle);
+  builder.pair(100, 'AcDbEntity');
+  builder.pair(8, builder.names.layer(att.layer || '0'));
+  if (att.color === 'BYBLOCK') {
+    builder.pair(62, 0);
+  } else if (att.color && att.color !== 'BYLAYER') {
+    builder.pair(62, hexToClosestAci(att.color));
+    builder.pair(420, hexToDxfTrueColor(att.color));
+  }
+  builder.pair(100, 'AcDbText');
+  builder.pair(10, ax);
+  builder.pair(20, ay);
+  builder.pair(30, 0);
+  builder.pair(40, Math.max(1e-4, att.height));
+  builder.pair(1, encodeDxfSpecialChars(defVal));
+  builder.pair(50, (att.rotation ?? 0) * RAD2DEG);
+  if (att.widthFactor !== undefined && att.widthFactor > 0 && Math.abs(att.widthFactor - 1) > 1e-9) {
+    builder.pair(41, att.widthFactor);
+  }
+  if (att.obliqueDeg !== undefined && Math.abs(att.obliqueDeg) > 1e-4) {
+    builder.pair(51, att.obliqueDeg);
+  }
+  if (attStyle) builder.pair(7, attStyle.exportedName);
+  if (hCode !== 0) {
+    builder.pair(72, hCode);
+    builder.pair(11, ax);
+    builder.pair(21, ay);
+    builder.pair(31, 0);
+  }
+  builder.pair(100, 'AcDbAttributeDefinition');
+  builder.pair(3, encodeDxfSpecialChars(att.prompt || att.tag));
+  builder.pair(2, encodeDxfSymbolName(att.tag));
+  builder.pair(70, (att.invisible ? 1 : 0) | (att.constant ? 2 : 0) | ((att.otherFlags ?? 0) & ~3));
+}
+
 function* writeEntity(
   b: DxfBuilder,
   e: CadEntity,
@@ -1449,6 +1522,8 @@ function* writeEntity(
   inPaperSpace = false,
   styleTable?: DxfStyleExportTable,
   depth = 0,
+  fieldCtx: FieldEvalContext = { space: 'model' },
+  anonSpaceBlocks?: AnonSpaceBlockState,
 ): Generator<void> {
   if (depth > 8) return;
   const scopedGroup = depth === 0 && b.beginEntityGroup(e, ownerHandle);
@@ -1766,7 +1841,7 @@ function* writeEntity(
         emitFreeAttDef(b, e, ownerHandle, inPaperSpace, styleEntry?.exportedName ?? null);
         break;
       }
-      const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e);
+      const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e, fieldCtx);
       const effH = effectiveTextHeight(doc, e, inPaperSpace);
       const tStyle = styleEntry?.style;
       const effStyle = tStyle ?? styleTable?.standard;
@@ -1796,7 +1871,7 @@ function* writeEntity(
     }
 
     case 'mtext': {
-      const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e);
+      const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e, fieldCtx);
       const effH = effectiveTextHeight(doc, e, inPaperSpace);
       const effW = effectiveMTextWidth(doc, e, inPaperSpace);
       const annoScale = inPaperSpace ? 1 : getAnnotativeScaleFactor(doc, e);
@@ -1854,7 +1929,7 @@ function* writeEntity(
         try {
           for (const ch of children) {
             if (ch.visible === false) continue;
-            yield* writeEntity(b, ch, doc, ownerHandle, activeClips, anonDimBlocks, inPaperSpace, styleTable, depth + 1);
+            yield* writeEntity(b, ch, doc, ownerHandle, activeClips, anonDimBlocks, inPaperSpace, styleTable, depth + 1, fieldCtx, anonSpaceBlocks);
           }
         } finally {
           if (hasClip) activeClips.pop();
@@ -1862,6 +1937,61 @@ function* writeEntity(
         break;
       }
       const blk = Object.prototype.hasOwnProperty.call(doc.blocks, e.blockName) ? doc.blocks[e.blockName] : undefined;
+      let insertBlockName = b.names.block(e.blockName);
+      if (!fieldCtx.preserveSpaceFields && blk && anonSpaceBlocks && blockHasSpaceDependentField(e.blockName, doc)) {
+        const spaceKey = `${e.blockName}\u0000${fieldSpaceKey(fieldCtx)}`;
+        let spec = anonSpaceBlocks.byKey.get(spaceKey);
+        if (!spec) {
+          let anonName = '';
+          do anonName = `*U${anonSpaceBlocks.nextIdx++}`;
+          while (anonSpaceBlocks.usedNames.has(anonName.toUpperCase()));
+          anonSpaceBlocks.usedNames.add(anonName.toUpperCase());
+          const recHandle = b.nextHandle();
+          const ub = new DxfBuilder(anonSpaceBlocks.handleSeq);
+          spec = { name: anonName, recHandle, builder: ub };
+          anonSpaceBlocks.byKey.set(spaceKey, spec);
+          const askedFields = blk.attDefs?.some((a) => !a.constant) ? 2 : 0;
+          ub.pair(0, 'BLOCK');
+          ub.pair(5, ub.nextHandle());
+          ub.pair(330, recHandle);
+          ub.pair(100, 'AcDbEntity');
+          ub.pair(8, '0');
+          ub.pair(100, 'AcDbBlockBegin');
+          ub.pair(2, anonName);
+          ub.pair(70, 1 | askedFields);
+          ub.pair(10, blk.basePoint.x);
+          ub.pair(20, blk.basePoint.y);
+          ub.pair(30, 0);
+          ub.pair(3, anonName);
+          const blockClip = XREF_BLOCK_CLIPS.get(blk);
+          for (const child of blk.entities) {
+            yield* writeEntity(
+              ub,
+              child,
+              doc,
+              recHandle,
+              blockClip ? [blockClip] : [],
+              anonDimBlocks,
+              false,
+              styleTable,
+              depth + 1,
+              fieldCtx,
+              anonSpaceBlocks,
+            );
+          }
+          for (const att of blk.attDefs ?? []) {
+            emitBlockAttDef(ub, att, blk.basePoint, recHandle, doc, styleTable, fieldCtx);
+          }
+          ub.pair(0, 'ENDBLK');
+          ub.pair(5, ub.nextHandle());
+          ub.pair(330, recHandle);
+          ub.pair(100, 'AcDbEntity');
+          ub.pair(8, '0');
+          ub.pair(100, 'AcDbBlockEnd');
+          anonSpaceBlocks.list.push(spec);
+        }
+        insertBlockName = spec.name;
+      }
       // Every attribute the copy carries, also one whose field is not (or no longer) in the block. A constant field
       // has no ATTRIB, and a field an opened copy had no value for gets none.
       const slots = blk ? insertAttributeSlots(e, blk).filter(s => !s.constant) : [];
@@ -1874,7 +2004,7 @@ function* writeEntity(
       if (clipFilter && clipDict) b.clipFilters!.push({ insert: insHandle, xdict: clipDict, filter: clipFilter });
       b.pair(100, 'AcDbBlockReference');
       if (hasAttribs) b.pair(66, 1);
-      b.pair(2, b.names.block(e.blockName));
+      b.pair(2, insertBlockName);
       b.pair(10, e.position.x);
       b.pair(20, e.position.y);
       b.pair(30, 0);
@@ -1896,7 +2026,7 @@ function* writeEntity(
           // An ATTRIB holds one line: the other lines of a multi-line value follow on the same line (as in DWG).
           const lines = [txt.text];
           for (let li = 1; attById.has(`${txt.id}_L${li}`); li++) lines.push(attById.get(`${txt.id}_L${li}`)!.text);
-          const value = lines.join(' ');
+          const value = evaluateFieldText(lines.join(' '), doc, txt, fieldCtx);
           const ov = e.attributeOverrides && Object.prototype.hasOwnProperty.call(e.attributeOverrides, key) ? e.attributeOverrides[key] : undefined;
           const isInvisible = ov?.invisible ?? def.invisible ?? false;
           const hAlign = txt.align === 'center' ? 1 : txt.align === 'right' ? 2 : 0;
@@ -2188,7 +2318,7 @@ function* writeEntity(
       }
       if (e.text && e.points.length > 0) {
         const last = e.points[e.points.length - 1];
-        emitDxfText(b, e, leaderTextOrigin(last, e.textHeight), e.textHeight, evaluateFieldText(e.text, doc, e), 0, activeClips, ownerHandle, 'left', inPaperSpace);
+        emitDxfText(b, e, leaderTextOrigin(last, e.textHeight), e.textHeight, evaluateFieldText(e.text, doc, e, fieldCtx), 0, activeClips, ownerHandle, 'left', inPaperSpace);
       }
       break;
     }
@@ -2297,7 +2427,7 @@ function* writeEntity(
       };
       dxfLine(e.position.x, cy, e.position.x + totalW, cy);
       if (e.title) {
-        emitDxfText(b, e, { x: e.position.x + tableCellInset(e.textHeight, totalW), y: tableTextBaseline(cy, titleH, e.textHeight * TABLE_TITLE_SCALE) }, e.textHeight * TABLE_TITLE_SCALE, evaluateFieldText(e.title, doc, e), 0, activeClips, ownerHandle, 'left', inPaperSpace);
+        emitDxfText(b, e, { x: e.position.x + tableCellInset(e.textHeight, totalW), y: tableTextBaseline(cy, titleH, e.textHeight * TABLE_TITLE_SCALE) }, e.textHeight * TABLE_TITLE_SCALE, evaluateFieldText(e.title, doc, e, fieldCtx), 0, activeClips, ownerHandle, 'left', inPaperSpace);
         cy -= titleH;
         dxfLine(e.position.x, cy, e.position.x + totalW, cy);
       }
@@ -2308,7 +2438,7 @@ function* writeEntity(
           const cw = e.colWidths[c] ?? 60;
           const val = e.cells[r]?.[c] ?? '';
           if (val) {
-            emitDxfText(b, e, { x: cx + tableCellInset(e.textHeight, cw), y: tableTextBaseline(cy, rh, e.textHeight) }, e.textHeight, evaluateFieldText(val, doc, e), 0, activeClips, ownerHandle, 'left', inPaperSpace);
+            emitDxfText(b, e, { x: cx + tableCellInset(e.textHeight, cw), y: tableTextBaseline(cy, rh, e.textHeight) }, e.textHeight, evaluateFieldText(val, doc, e, fieldCtx), 0, activeClips, ownerHandle, 'left', inPaperSpace);
           }
           cx += cw;
         }
@@ -2513,7 +2643,7 @@ function* writeEntity(
     }
 
     case 'arctext': {
-      for (const glyph of arctextGlyphs(e, evaluateFieldText(e.text, doc, e))) {
+      for (const glyph of arctextGlyphs(e, evaluateFieldText(e.text, doc, e, fieldCtx))) {
         emitDxfText(b, e, glyph.pos, e.height, glyph.char, glyph.rotation, activeClips, ownerHandle, 'center', inPaperSpace);
       }
       break;
@@ -2529,7 +2659,7 @@ function* writeEntity(
           for (const ch of e.entities) {
             if (++childIndex % 256 === 0) yield;
             const styled = boundXrefChild(e, ch);
-            if (styled) yield* writeEntity(b, transformEntityByMatrix(styled, m), doc, ownerHandle, activeClips, anonDimBlocks, inPaperSpace, styleTable, depth + 1);
+            if (styled) yield* writeEntity(b, transformEntityByMatrix(styled, m), doc, ownerHandle, activeClips, anonDimBlocks, inPaperSpace, styleTable, depth + 1, fieldCtx, anonSpaceBlocks);
           }
         } finally {
           if (hasClip) activeClips.pop();
@@ -2809,6 +2939,13 @@ function* buildDxfSteps(
 
   // Pre-build user BLOCK bodies and ENTITIES body sharing `handleSeq` so every emitted native DIMENSION
   // (top-level, inside blocks, or inside unclipped XREFs/dynamic inserts) registers its `*Dk` geometry block!
+  const anonSpaceBlocks: AnonSpaceBlockState = {
+    list: [],
+    byKey: new Map(),
+    usedNames: new Set(blockList.flatMap((blk) => [blk.name.toUpperCase(), names.block(blk.name).toUpperCase()])),
+    nextIdx: 1,
+    handleSeq,
+  };
   const userBlocksBuilder = new DxfBuilder(handleSeq);
   for (let bi = 0; bi < blockList.length; bi++) {
     if (bi && bi % 256 === 0) yield;
@@ -2837,50 +2974,12 @@ function* buildDxfSteps(
     // A clipped XREF copy's picture is written clipped, as it was when the XREF was bound (dxf-xref-tab-01).
     const blockClip = XREF_BLOCK_CLIPS.get(blk);
     for (const child of blk.entities) {
-      yield* writeEntity(userBlocksBuilder, child, doc, blkRecHandle, blockClip ? [blockClip] : [], anonDimBlocks, false, styleTable);
+      yield* writeEntity(userBlocksBuilder, child, doc, blkRecHandle, blockClip ? [blockClip] : [], anonDimBlocks, false, styleTable, 0, { preserveSpaceFields: true });
       if (++processed % 256 === 0) yield;
     }
     if (blk.attDefs && blk.attDefs.length > 0) {
       for (const att of blk.attDefs) {
-        const ax = blk.basePoint.x + att.position.x;
-        const ay = blk.basePoint.y + att.position.y;
-        const hCode = att.align === 'center' ? 1 : att.align === 'right' ? 2 : 0;
-        const attStyle = resolveExportedDxfStyle(styleTable, doc, att.styleName);
-        userBlocksBuilder.pair(0, 'ATTDEF');
-        userBlocksBuilder.pair(5, userBlocksBuilder.nextHandle());
-        userBlocksBuilder.pair(330, blkRecHandle);
-        userBlocksBuilder.pair(100, 'AcDbEntity');
-        userBlocksBuilder.pair(8, names.layer(att.layer || '0'));
-        if (att.color === 'BYBLOCK') {
-          userBlocksBuilder.pair(62, 0);
-        } else if (att.color && att.color !== 'BYLAYER') {
-          userBlocksBuilder.pair(62, hexToClosestAci(att.color));
-          userBlocksBuilder.pair(420, hexToDxfTrueColor(att.color));
-        }
-        userBlocksBuilder.pair(100, 'AcDbText');
-        userBlocksBuilder.pair(10, ax);
-        userBlocksBuilder.pair(20, ay);
-        userBlocksBuilder.pair(30, 0);
-        userBlocksBuilder.pair(40, Math.max(1e-4, att.height));
-        userBlocksBuilder.pair(1, encodeDxfSpecialChars(att.defaultValue));
-        userBlocksBuilder.pair(50, (att.rotation ?? 0) * RAD2DEG);
-        if (att.widthFactor !== undefined && att.widthFactor > 0 && Math.abs(att.widthFactor - 1) > 1e-9) {
-          userBlocksBuilder.pair(41, att.widthFactor);
-        }
-        if (att.obliqueDeg !== undefined && Math.abs(att.obliqueDeg) > 1e-4) {
-          userBlocksBuilder.pair(51, att.obliqueDeg);
-        }
-        if (attStyle) userBlocksBuilder.pair(7, attStyle.exportedName);
-        if (hCode !== 0) {
-          userBlocksBuilder.pair(72, hCode);
-          userBlocksBuilder.pair(11, ax);
-          userBlocksBuilder.pair(21, ay);
-          userBlocksBuilder.pair(31, 0);
-        }
-        userBlocksBuilder.pair(100, 'AcDbAttributeDefinition');
-        userBlocksBuilder.pair(3, encodeDxfSpecialChars(att.prompt || att.tag));
-        userBlocksBuilder.pair(2, encodeDxfSymbolName(att.tag));
-        userBlocksBuilder.pair(70, (att.invisible ? 1 : 0) | (att.constant ? 2 : 0) | ((att.otherFlags ?? 0) & ~3));
+        emitBlockAttDef(userBlocksBuilder, att, blk.basePoint, blkRecHandle, doc, styleTable, { preserveSpaceFields: true });
       }
     }
     userBlocksBuilder.pair(0, 'ENDBLK');
@@ -2896,7 +2995,7 @@ function* buildDxfSteps(
   const arrayTags = dxfArrayPlan(doc).tags;
   for (const e of doc.entities) {
     const records = entitiesBuilder.records;
-    yield* writeEntity(entitiesBuilder, e, doc, modelSpaceRecHandle, [], anonDimBlocks, false, styleTable);
+    yield* writeEntity(entitiesBuilder, e, doc, modelSpaceRecHandle, [], anonDimBlocks, false, styleTable, 0, { space: 'model' }, anonSpaceBlocks);
     const tag = arrayTags.get(e.id);
     // The XDATA ends the object's own record: only for an object written as exactly one record without other Desk2D data.
     if (tag && entitiesBuilder.records === records + 1 && entitiesBuilder.desk2dRecord <= records) {
@@ -2928,9 +3027,10 @@ function* buildDxfSteps(
   if (layoutsList.length > 0) {
     emitPaperSpaceViewports(entitiesBuilder, layoutsList[primaryLayoutIdx], doc, paperSpaceRecHandle, layerHandleMap, extBb);
   }
-  const primaryPaperEnts = layoutsList[primaryLayoutIdx]?.paperEntities ?? [];
+  const primaryLayout = layoutsList[primaryLayoutIdx];
+  const primaryPaperEnts = primaryLayout?.paperEntities ?? [];
   for (const pe of primaryPaperEnts) {
-    yield* writeEntity(entitiesBuilder, pe, doc, paperSpaceRecHandle, [], anonDimBlocks, true, styleTable);
+    yield* writeEntity(entitiesBuilder, pe, doc, paperSpaceRecHandle, [], anonDimBlocks, true, styleTable, 0, { space: primaryLayout ?? 'model' }, anonSpaceBlocks);
     if (++processed % 256 === 0) yield;
   }
 
@@ -2974,7 +3074,7 @@ function* buildDxfSteps(
     pb.pair(3, pBlkName);
     emitPaperSpaceViewports(pb, layoutsList[li], doc, pRecH, layerHandleMap, extBb);
     for (const pe of layoutsList[li]?.paperEntities ?? []) {
-      yield* writeEntity(pb, pe, doc, pRecH, [], anonDimBlocks, true, styleTable);
+      yield* writeEntity(pb, pe, doc, pRecH, [], anonDimBlocks, true, styleTable, 0, { space: layoutsList[li] }, anonSpaceBlocks);
       if (++processed % 256 === 0) yield;
     }
     pb.pair(0, 'ENDBLK');
@@ -3457,7 +3557,7 @@ function* buildDxfSteps(
   b.pair(2, 'BLOCK_RECORD');
   b.pair(5, blkRecTblHandle);
   b.pair(100, 'AcDbSymbolTable');
-  b.pair(70, blockList.length + anonDimBlocks.length + extraPaperBlocks.length + 2);
+  b.pair(70, blockList.length + anonDimBlocks.length + anonSpaceBlocks.list.length + extraPaperBlocks.length + 2);
   for (const [specialBlk, recH, lytH] of [
     ['*Model_Space', modelSpaceRecHandle, modelLayoutHandle],
     ['*Paper_Space', paperSpaceRecHandle, primaryLayoutHandle],
@@ -3497,6 +3597,14 @@ function* buildDxfSteps(
     b.pair(100, 'AcDbBlockTableRecord');
     b.pair(2, ad.name);
   }
+  for (const asb of anonSpaceBlocks.list) {
+    b.pair(0, 'BLOCK_RECORD');
+    b.pair(5, asb.recHandle);
+    b.pair(330, blkRecTblHandle);
+    b.pair(100, 'AcDbSymbolTableRecord');
+    b.pair(100, 'AcDbBlockTableRecord');
+    b.pair(2, asb.name);
+  }
   b.pair(0, 'ENDTAB');
   b.pair(0, 'ENDSEC');
 
@@ -3533,6 +3641,9 @@ function* buildDxfSteps(
   }
   b.appendBuilder(userBlocksBuilder);
   b.appendBuilder(missingBlocksBuilder);
+  for (const asb of anonSpaceBlocks.list) {
+    b.appendBuilder(asb.builder);
+  }
   // Anonymous `*D1..*Dn` dimension geometry blocks required by AutoCAD & external DXF viewers
   for (const ad of anonDimBlocks) {
     const dimLayer = names.layer(ad.dim.layer || '0');
