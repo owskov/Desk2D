@@ -63,7 +63,8 @@ export default {
       await ctx.recordStep('Startup drawing', 'Reload', 'The next start opens a blank drawing', async () => {
         await page.reload();
         await setup.waitFor();
-        assert(await setup.locator('.startup-fields select').first().inputValue() === 'blank', 'Quick setup does not show the stored blank start');
+        // The start choice is template tiles since b9f5cad68: find the tile by name, not the first list by place.
+        assert(await setup.getByTestId('welcome-template-blank-mm').getAttribute('aria-pressed') === 'true', 'Quick setup does not show the stored blank start');
         await skip();
         assert(await entities() === 0, 'The next start did not open a blank drawing');
         assert(await offer.count() + await keep.count() + await choice.locator('.startup-choice').count() === 0, 'The startup offer is still shown on a blank start');
@@ -74,8 +75,8 @@ export default {
         await page.getByTestId('ribbon-settings').click();
         const section = page.locator('details.startup-defaults');
         await section.locator('summary').click();
-        const startWith = section.locator('.startup-fields select').first();
-        assert(await startWith.inputValue() === 'blank', 'Settings does not show the stored blank start');
+        const startWith = section.getByTestId('startup-drawing-select');
+        assert(await startWith.inputValue() === 'blank-mm', 'Settings does not show the stored blank start');
         await startWith.selectOption('sample');
         await page.getByRole('button', { name: 'Save Settings' }).first().click();
         await waitRaf(page);
