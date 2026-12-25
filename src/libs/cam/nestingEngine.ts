@@ -18,7 +18,8 @@ import {
   samplePolyline,
 } from '@geom/index';
 import { removePolylineSpikes } from './nestPrep';
-import { marksOnParts, type NestLeftOut } from './nestLeftOut';
+import { addLeftOutLayers, entityCentre, marksOnParts, nestLayerName, partLocator, type NestLeftOut } from './nestLeftOut';
+import { classifyCadName, isMarkLayerName, layerRoleByName } from '../laser/layerRoles';
 import { nestSheetSuffix } from './nestSheetFiles';
 import {
   ArcEntity,
@@ -29,8 +30,11 @@ import {
   createBlankDocument,
   createId,
   EllipseEntity,
+  entityBBox,
   explodeEntity,
+  explodeTextToPolylines,
   isEntityVisible,
+  NON_PART_LAYER_RE,
   makeBaseProps,
   NestCopyTag,
   PolylineEntity,
@@ -48,20 +52,40 @@ const UNIT_TO_MM: Record<CadUnit, number> = {
   ft: 304.8,
 };
 
-const NON_CUTTING_LAYER_RE =
-  /^(DEFPOINTS|DIMENSIONS?|DIMS?|CENTER|CENTERLINES?|HATCH|TEXT|ANNOT(ATION)?|NOTES?|TITLEBLOCK|VIEWPORTS?|CONSTRUCTION|GRID)$/i;
-
-/** Bend, fold, score and engraving layers: their paths travel with the part they lie in and are not cut through. */
-const MARKING_LAYER_RE = /(?:^|[_ -])(?:crease|fold|bend|engrave|engraving|score|etch|buk|bukke|gravering)(?:$|[_ -])/i;
-
-/** Whether a layer holds marking paths (bend, fold, score, engrave …) rather than cut outlines. */
-export function isMarkingLayer(name: string): boolean {
-  return MARKING_LAYER_RE.test(name);
-}
+/** Layers that never hold parts (dimensions, centre lines, text, title block …): the same list as CNC / CAM Studio. */
+const NON_CUTTING_LAYER_RE = NON_PART_LAYER_RE;
 
 /** Whether a layer name marks non-cutting linework (dimensions, centre lines, hatch, text, construction). */
 export function isNonCuttingLayer(name: string): boolean {
   return NON_CUTTING_LAYER_RE.test(name);
+}
+
+
+/**
+ * Whether a layer holds marking (bend, fold, score, engrave …) by its name: the shared laser rule `isMarkLayerName`,
+ * the same one the cutting-file SVG uses, so 2D Nesting, Laser Studio and the exports agree. A cut word always wins.
+ */
+export function isMarkingLayer(name: string): boolean {
+  return isMarkLayerName(nestLayerName(name));
+}
+
+/** How Nesting Studio treats a layer it asked about: cut it (closed shapes are holes) or carry it as marking. */
+export type NestLayerChoice = 'cut' | 'mark';
+
+/**
+ * A layer whose name says neither cut nor mark, holding closed shapes inside parts drawn on another layer, or text
+ * and open lines on parts (an engraving frame on layer GRAVYR, bend lines on PIEGA). Nesting Studio asks about it.
+ */
+export interface NestDoubtfulLayer {
+  layer: string;
+  /** Closed shapes that would be holes of a part on another layer. */
+  closed: number;
+  /** Open lines and arcs on parts. */
+  open: number;
+  /** Texts on parts. */
+  texts: number;
+  /** The answer given (`layerChoices`), undefined while not answered. */
+  choice?: NestLayerChoice;
 }
 
 export type NestQuality = 'fast' | 'balanced' | 'high';
@@ -134,8 +158,20 @@ export interface NestOptions {
   allowPartInHole?: boolean;
   /** Group interior hole contours with their parent outer contour so parts move/rotate intact. Default true. */
   groupHoles?: boolean;
-  /** Carry closed fold and engraving paths on their original layers. Off for generic contour analysis. */
+  /**
+   * Carry marking (engraving, bend and fold lines and their texts) with the part it lies on, on its own layer, never
+   * cut and never a hole; layers are read with the shared laser layer rule. Off for generic contour analysis.
+   */
   attachMarkings?: boolean;
+  /** With `attachMarkings`: the answer per layer Nesting Studio asked about (see `NestDoubtfulLayer`), by layer name. */
+  layerChoices?: Record<string, NestLayerChoice>;
+  /**
+   * With `attachMarkings`: a layer that would be asked about but has no answer yet. `cut` (default: API, CLI and
+   * agents nest as before) or `mark` (Nesting Studio: nothing on it is cut before the user has chosen).
+   */
+  undecidedLayers?: NestLayerChoice;
+  /** Text that travels with a part as marking: as text (default) or as the lines of its letters. */
+  markTextAs?: 'text' | 'strokes';
   /** Automatically chain touching open LINE / ARC / open POLYLINE entities into closed parts. Default true. */
   autoChainOpenContours?: boolean;
   /** Tolerance for chaining open endpoints (in document units). Default 0.05 mm equivalent. */
@@ -241,6 +277,8 @@ export interface SkippedNestEntity {
 export interface PartExtractionResult {
   parts: ExtractedNestPart[];
   skipped: SkippedNestEntity[];
+  /** With `attachMarkings`: the layers Nesting Studio asks about, in drawing order. */
+  doubtfulLayers?: NestDoubtfulLayer[];
 }
 
 export interface NestedPartPlacement {
@@ -269,6 +307,8 @@ export interface NestedPartPlacement {
   previewOuter: Point2D[];
   /** Sheet-local hole polygons for fast SVG preview rendering. */
   previewHoles: Point2D[][];
+  /** Sheet-local marking paths (engraving, bend lines; a text as its box), drawn dashed in the preview. */
+  previewMarks?: Point2D[][];
 }
 
 export interface NestSheetSummary {
@@ -283,8 +323,12 @@ export interface NestSheetSummary {
   wastePct: number;
   /** Text objects on the parts of this sheet (engraving) that its cutting file does not hold. */
   textsLeft: number;
-  /** Open lines on the parts of this sheet (bend lines) that its cutting file does not hold. */
+  /** Lines on the parts of this sheet that are neither cut nor marking, which its cutting file does not hold. */
   linesLeft: number;
+  /** Dimensions and other annotation on the parts of this sheet that its cutting file does not hold. */
+  otherLeft: number;
+  /** What this sheet's cutting file leaves out, per layer. */
+  leftByLayer: NonNullable<NestLeftOut['byLayer']>;
 }
 
 export interface NestResult {
@@ -313,6 +357,8 @@ export interface NestResult {
   /** Extracted parts metadata (useful for UI inspection). */
   extractedParts: ExtractedNestPart[];
   skippedEntities: SkippedNestEntity[];
+  /** Layers Nesting Studio asks about (with `attachMarkings`), with the answer used. */
+  doubtfulLayers: NestDoubtfulLayer[];
   /** Strategy that won multi-pass optimization. */
   strategyUsed: string;
   /** True if the soft time budget was reached and fast fallback completed remaining placements. */
@@ -3082,14 +3128,106 @@ function makePartLabel(
  * Extract all nestable 2D parts (with O(E) half-edge LINE/ARC loop chaining, resolved INSERT blocks,
  * topology validation, exact curve sagitta padding, and parent-hole grouping) from a CAD document.
  */
+type NestExtractOptions = Pick<
+  NestOptions,
+  | 'attachMarkings'
+  | 'groupHoles'
+  | 'autoChainOpenContours'
+  | 'chainTolerance'
+  | 'resolveBlocks'
+  | 'excludeNonCuttingLayers'
+  | 'layerChoices'
+  | 'undecidedLayers'
+>;
+
+/**
+ * Closed outlines (with their holes) that 2D Nesting can pack. With `attachMarkings`, marking travels with the part it
+ * lies on: closed shapes, open lines and texts on a marking layer (by name, shared laser layer rule) or on a layer the
+ * user chose to mark. A layer whose name says neither is returned in `doubtfulLayers` when it holds closed shapes
+ * inside a part on another layer (or text and lines on parts); until answered it follows `undecidedLayers`.
+ */
 export function extractNestableParts(
   doc: CadDocument,
   entityIds?: readonly string[],
-  options?: Pick<
-    NestOptions,
-    'attachMarkings' | 'groupHoles' | 'autoChainOpenContours' | 'chainTolerance' | 'resolveBlocks' | 'excludeNonCuttingLayers'
-  >,
+  options?: NestExtractOptions,
 ): PartExtractionResult {
+  if (!options?.attachMarkings) return extractPartsOnce(doc, entityIds, options, null).result;
+  const first = extractPartsOnce(doc, entityIds, options, null);
+  const choices = options.layerChoices ?? {};
+  const undecided = options.undecidedLayers ?? 'cut';
+  const doubtfulLayers = findDoubtfulLayers(doc, first).map((d) => ({ ...d, choice: choices[d.layer] }));
+  // Only closed shapes wait for an answer (`undecidedLayers`); text and open lines alone stay left out (and named)
+  // until the user keeps them as marking, so nothing new lands in a cutting file without a choice.
+  const marked = new Set(
+    doubtfulLayers.filter((d) => (d.choice ?? (d.closed > 0 ? undecided : 'cut')) === 'mark').map((d) => d.layer),
+  );
+  const final = marked.size === 0 ? first : extractPartsOnce(doc, entityIds, options, marked);
+  return { ...final.result, doubtfulLayers };
+}
+
+interface PartsOnce {
+  result: PartExtractionResult;
+  /** Layer (own name) → closed shapes that are holes of a part drawn on another layer. */
+  holeLayers: Map<string, number>;
+  /** Layers (own name) that hold a part outline. */
+  outlineLayers: Set<string>;
+}
+
+/** See `NestDoubtfulLayer`: layer 0, layers with part outlines and layers whose name decides are never asked about. */
+function findDoubtfulLayers(doc: CadDocument, once: PartsOnce): NestDoubtfulLayer[] {
+  const asked = (layer: string, closedHole: boolean): boolean => {
+    if (layer === '0' || once.outlineLayers.has(layer)) return false;
+    if (isMarkLayerName(layer)) return false;
+    const { role, byName } = layerRoleByName(layer);
+    if (role === 'cut' && byName) return false;
+    // Notes, dimensions, centre lines, hatch, hidden lines …: the name says what they are, so their text and lines are
+    // left out by name; only a closed shape inside a part is asked about.
+    if (role !== 'cut' || classifyCadName(layer) !== null) return closedHole;
+    return true;
+  };
+  const rows = new Map<string, NestDoubtfulLayer>();
+  const row = (layer: string) => {
+    let r = rows.get(layer);
+    if (!r) {
+      r = { layer, closed: 0, open: 0, texts: 0 };
+      rows.set(layer, r);
+    }
+    return r;
+  };
+  for (const [layer, n] of once.holeLayers) if (asked(layer, true)) row(layer).closed += n;
+  for (const m of marksOnParts(doc, once.result.parts).values()) {
+    for (const l of m.byLayer) {
+      const layer = nestLayerName(l.layer);
+      if (!asked(layer, false) || l.lines + l.texts === 0) continue;
+      const r = row(layer);
+      r.open += l.lines;
+      r.texts += l.texts;
+    }
+  }
+  return [...rows.values()];
+}
+
+const NEST_TEXT_TYPES = new Set<CadEntity['type']>(['text', 'mtext', 'arctext']);
+
+function extractPartsOnce(
+  doc: CadDocument,
+  entityIds: readonly string[] | undefined,
+  options: NestExtractOptions | undefined,
+  markedLayers: ReadonlySet<string> | null,
+): PartsOnce {
+  const attach = options?.attachMarkings ?? false;
+  const markMemo = new Map<string, boolean>();
+  const isMarkLayer = (layer: string): boolean => {
+    if (!attach) return false;
+    let v = markMemo.get(layer);
+    if (v === undefined) {
+      v = isMarkingLayer(layer) || Boolean(markedLayers?.has(nestLayerName(layer)));
+      markMemo.set(layer, v);
+    }
+    return v;
+  };
+  /** Open lines and texts on a marking layer: they travel with the part they lie on. */
+  const looseMarks: Array<{ ent: CadEntity; originId: string }> = [];
   const mmToDoc = (mm: number) => mm / (UNIT_TO_MM[doc.settings.units] ?? 1);
   const groupHoles = options?.groupHoles ?? true;
   const autoChain = options?.autoChainOpenContours ?? true;
@@ -3145,6 +3283,11 @@ export function extractNestableParts(
         const nested = nestedPaths.get(child);
         collectEntity(child, originId, true, nested ? [...inner, ...nested] : inner);
       }
+      return;
+    }
+
+    if (NEST_TEXT_TYPES.has(ent.type) && isMarkLayer(ent.layer)) {
+      if (isEntityVisible(ent, doc)) looseMarks.push({ ent, originId });
       return;
     }
 
@@ -3263,6 +3406,12 @@ export function extractNestableParts(
       return;
     }
 
+    // An open line on a marking layer (a bend line) is never chained into an outline: it travels with its part.
+    if (isMarkLayer(ent.layer) && entityToOpenEdge(ent, originId)) {
+      if (isEntityVisible(ent, doc)) looseMarks.push({ ent, originId });
+      return;
+    }
+
     if (autoChain) {
       const edge = entityToOpenEdge(ent, originId);
       if (edge) {
@@ -3360,9 +3509,9 @@ export function extractNestableParts(
   // Marking paths travel with the part, but never make a cavity for another part.
   const markings = new Map<number, RawExtractedLoop[]>();
   const markIndices = new Set<number>();
-  if (options?.attachMarkings) {
+  if (attach) {
     for (let i = 0; i < rawLoops.length; i++) {
-      if (MARKING_LAYER_RE.test(rawLoops[i].layer)) markIndices.add(i);
+      if (isMarkLayer(rawLoops[i].layer)) markIndices.add(i);
     }
   }
   const attached = new Set<number>();
@@ -3455,9 +3604,19 @@ export function extractNestableParts(
     }
   }
 
+  const holeLayers = new Map<string, number>();
+  const outlineLayers = new Set<string>();
   const holesByParent = new Map<number, ExtractedNestHole[]>();
   for (let i = 0; i < rawLoops.length; i++) {
-    if (groupHoles && depth[i] % 2 === 1 && parentIdx[i] >= 0) {
+    if (attached.has(i)) continue;
+    // A marking shape outside every part stays a part here: the Check before cutting leaves it out by its layer.
+    if (!(groupHoles && depth[i] % 2 === 1 && parentIdx[i] >= 0)) {
+      outlineLayers.add(nestLayerName(rawLoops[i].layer));
+      continue;
+    }
+    const own = nestLayerName(rawLoops[i].layer);
+    if (own !== nestLayerName(rawLoops[parentIdx[i]].layer)) holeLayers.set(own, (holeLayers.get(own) ?? 0) + 1);
+    {
       const p = parentIdx[i];
       const list = holesByParent.get(p) ?? [];
       list.push({
@@ -3542,7 +3701,22 @@ export function extractNestableParts(
     });
   }
 
-  return { parts, skipped };
+  // Open lines and texts on a marking layer travel with the part they lie on (by their centre).
+  if (looseMarks.length > 0) {
+    const locate = partLocator(parts);
+    for (const { ent, originId } of looseMarks) {
+      const c = entityCentre(ent, doc);
+      const part = c ? locate(c) : null;
+      if (!part) {
+        skipped.push({ entityId: originId, entityType: ent.type, layer: ent.layer, reason: 'Marking layer (not cut), not on a part' });
+        continue;
+      }
+      (part.markingEntities ??= []).push(ent);
+      if (!part.sourceEntityIds.includes(originId)) part.sourceEntityIds.push(originId);
+    }
+  }
+
+  return { result: { parts, skipped }, holeLayers, outlineLayers };
 }
 
 // ============================================================================
@@ -5122,6 +5296,8 @@ export function nestParts2D(
     chainTolerance: options.chainTolerance,
     resolveBlocks: options.resolveBlocks ?? true,
     excludeNonCuttingLayers: options.excludeNonCuttingLayers ?? false,
+    layerChoices: options.layerChoices,
+    undecidedLayers: options.undecidedLayers,
   });
 
   const jobs: PreparedPart[] = [];
@@ -5496,24 +5672,33 @@ export function nestParts2D(
   const base = makeBaseProps(doc);
   // One tag per run: an export can tell the packed copies (and their originals) from the rest of the drawing.
   const nestRun = createId();
-  // Text (engraving) and open lines (bend lines) on a part are not cut with it: count them for every copy placed.
+  // Objects on a part that are neither cut nor carried as marking (notes, centre lines, dimensions, text on a cutting
+  // layer) are left out: count them per layer for every copy placed, so Nesting Studio can name them.
   const marks = marksOnParts(doc, extraction.parts);
+  const byLayerAll: NonNullable<NestLeftOut['byLayer']> = [];
   const sheetMarks = finalPlan.sheets.map((sh) => {
     let texts = 0;
     let lines = 0;
+    let other = 0;
+    const byLayer: NonNullable<NestLeftOut['byLayer']> = [];
     for (const item of sh.items) {
       const m = marks.get(item.prepared.part.id);
       if (m) {
         texts += m.texts;
         lines += m.lines;
+        other += m.other;
+        addLeftOutLayers(byLayer, m.byLayer.map((l) => ({ ...l, layer: nestLayerName(l.layer) })));
       }
     }
-    return { texts, lines };
+    addLeftOutLayers(byLayerAll, byLayer);
+    return { texts, lines, other, byLayer };
   });
   const leftOut: NestLeftOut = {
     unplaced: finalPlan.unplaced.length,
     texts: sheetMarks.reduce((a, m) => a + m.texts, 0),
     lines: sheetMarks.reduce((a, m) => a + m.lines, 0),
+    other: sheetMarks.reduce((a, m) => a + m.other, 0),
+    byLayer: byLayerAll,
   };
   const sheetTag: NestCopyTag = { run: nestRun, role: 'sheet', left: leftOut };
   const placements: NestedPartPlacement[] = [];
@@ -5544,6 +5729,8 @@ export function nestParts2D(
       wastePct: Number(Math.max(0, 100 - shUtil).toFixed(2)),
       textsLeft: sheetMarks[sIdx].texts,
       linesLeft: sheetMarks[sIdx].lines,
+      otherLeft: sheetMarks[sIdx].other,
+      leftByLayer: sheetMarks[sIdx].byLayer,
     });
 
     // A remnant needs no frame: its own outline in the drawing is the sheet boundary.
@@ -5616,13 +5803,23 @@ export function nestParts2D(
         emittedIds.push(tagged.id);
       }
 
-      // Never promote fold/engraving lines to the dedicated cutting layer.
+      // Marking keeps its own layer (never the dedicated cutting layer) and is tagged so nothing ever cuts it.
+      const markTag: NestCopyTag = { ...partTag, mark: true };
+      const previewMarks: Point2D[][] = [];
       for (const ent of item.prepared.part.markingEntities ?? []) {
         const transformed = transformEntityForPlacement(ent, item.variant.rotCenter, item.variant.rad, shiftX, shiftY);
-        if (transformed.type === 'polyline') transformed.nestedOutput = true;
-        transformed.nestCopy = partTag;
-        placedEntities.push(transformed);
-        emittedIds.push(transformed.id);
+        const strokes =
+          options.markTextAs === 'strokes' && (transformed.type === 'text' || transformed.type === 'mtext')
+            ? explodeTextToPolylines(transformed, doc)
+            : [];
+        // A text whose letters have no stroke font stays a text.
+        for (const out of strokes.length > 0 ? strokes : [transformed]) {
+          const tagged: CadEntity = out.type === 'polyline' ? { ...out, nestedOutput: true, nestCopy: markTag } : { ...out, nestCopy: markTag };
+          placedEntities.push(tagged);
+          emittedIds.push(tagged.id);
+          const path = markPreviewPath(tagged, doc, ox, oy);
+          if (path) previewMarks.push(path);
+        }
       }
 
       for (const hole of item.prepared.part.holes) {
@@ -5660,6 +5857,7 @@ export function nestParts2D(
         nestedInHole: item.nestedInHole || undefined,
         previewOuter: item.outerMeta.pts,
         previewHoles: item.holeMetas.map((hm) => hm.pts),
+        ...(previewMarks.length > 0 ? { previewMarks } : {}),
       });
     }
   }
@@ -5734,6 +5932,7 @@ export function nestParts2D(
     effectiveMargin: effMargin,
     extractedParts: extraction.parts,
     skippedEntities: extraction.skipped,
+    doubtfulLayers: extraction.doubtfulLayers ?? [],
     strategyUsed: finalPlan.strategyName,
     timedOut: anyTimedOut,
     fillCapped,
@@ -5746,6 +5945,23 @@ export function nestParts2D(
       ? { outerLocal: remnantFrame.outerLocal, holesLocal: remnantFrame.holesLocal, netArea: sheetShape.netArea }
       : undefined,
   };
+}
+
+/** A marking object as a sheet-local path for the preview: its curve, or the box of a text. */
+function markPreviewPath(e: CadEntity, doc: CadDocument, ox: number, oy: number): Point2D[] | null {
+  const local = (p: Point2D) => pt(p.x - ox, p.y - oy);
+  if (e.type === 'line') return [local(e.p1), local(e.p2)];
+  if (e.type === 'polyline') return samplePolyline(e.vertices, e.closed).map(local);
+  if (e.type === 'circle') return sampleCircleFixed(e.center, e.radius, 48).pts.map(local).concat([local({ x: e.center.x + e.radius, y: e.center.y })]);
+  if (e.type === 'arc') return sampleArcFixed(e.center, e.radius, e.startAngle, e.endAngle, Boolean(e.clockwise), 24).pts.map(local);
+  const c = entityCentre(e, doc);
+  if (!c) return null;
+  try {
+    const b = entityBBox(e, doc);
+    return [pt(b.minX, b.minY), pt(b.maxX, b.minY), pt(b.maxX, b.maxY), pt(b.minX, b.maxY), pt(b.minX, b.minY)].map(local);
+  } catch {
+    return null;
+  }
 }
 
 interface RemnantFrame {
