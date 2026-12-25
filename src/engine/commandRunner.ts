@@ -133,6 +133,7 @@ import {
   findFilletArcOtherLine,
   SnapResult,
   findStretchAffectedIds,
+  entityHasStretchPointInBoxes,
   stretchEntity,
   translateEntity,
   trimEntityAtPoint,
@@ -154,6 +155,8 @@ import { sameTableName, tableNameKey } from '@core/tableNames';
 import { isAngleInputStep, tryHandleAngleLockInput } from './angleInput';
 import { UNAVAILABLE_TEXT } from '@core/commandWords';
 import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
+import { layerNameMatches } from '@core/layerFilter';
+import { LOCK_CHECKED_COMMANDS, lockedRefusalLine, lockedSkippedLine, splitLocked, type LockedSplit } from '@core/lockedLayers';
 import { healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
 import {
   AutoDimHint,
@@ -238,6 +241,7 @@ import {
   tryStartEngraveCommand,
 } from './engraveCommands';
 import { tryComputeAnnotatePreview, tryComputeCursorFreeAnnotatePreview, tryHandleAnnotateInput, tryHandleAnnotatePoint } from './annotateDispatch';
+import type { PastePlacement } from './pastePlacement';
 import {
   tryComputeBlockXrefPreview,
   tryHandleBlockXrefInput,
@@ -296,6 +300,8 @@ export interface ActiveCommandState {
    * The on-canvas instruction shows it (in the UI language) until the next input (bank-f-049 #3).
    */
   notice?: string;
+  /** DCVERT / DCHORIZ on a whole selected figure: the height or width it binds and that edge's ends, lower / left first. */
+  dimFigurePart?: { part: 'height' | 'width'; pointIndices: [number, number] };
   /** Temporary numeric parameters */
   numbers?: number[];
   /** LAYMRG: the layers being merged away and, once chosen, the layer that stays (layerMergeCommand.ts). */
@@ -981,6 +987,33 @@ function boxSelectIds(doc: CadDocument, p1: Point2D, p2: Point2D, crossing: bool
   return Array.from(ids);
 }
 
+/** Visible objects on locked layers that the same box would have taken (they are left out; laast-lag-besked-01). */
+function boxLockedEntities(doc: CadDocument, p1: Point2D, p2: Point2D, crossing: boolean): CadEntity[] {
+  const box = { minX: Math.min(p1.x, p2.x), minY: Math.min(p1.y, p2.y), maxX: Math.max(p1.x, p2.x), maxY: Math.max(p1.y, p2.y) };
+  return doc.entities.filter((ent) => isEntityVisible(ent, doc) && isEntityLocked(ent, doc) && entityMatchesBox(ent, box, crossing, doc));
+}
+
+/** The command does not take objects on locked layers: name the layer(s); the app adds the unlock button. */
+function lockedRefusal(state: ActiveCommandState | null, cmd: string, split: Pick<LockedSplit, 'locked' | 'layers'>): CommandActionResult {
+  const line = lockedRefusalLine(cmd, split);
+  return {
+    nextState: state,
+    logs: [line],
+    // The command has ended: the note stays until closed. While the command still waits for a click it hides itself.
+    outcome: { cmd, summary: line, tone: 'warn', zero: true, persistent: state === null, lockedLayers: [...split.layers] },
+  };
+}
+
+/** One clicked object on a locked layer. */
+function lockedPick(state: ActiveCommandState, cmd: string, hit: CadEntity, doc: CadDocument): CommandActionResult {
+  return lockedRefusal(state, cmd, splitLocked(doc, [hit]));
+}
+
+/** A box or ALL that left out `lockedCount` objects: the count follows the selection line. */
+function withLockedSkipped(res: CommandActionResult, cmd: string, lockedCount: number): CommandActionResult {
+  return lockedCount > 0 ? { ...res, logs: [...(res.logs ?? []), lockedSkippedLine(cmd, lockedCount)] } : res;
+}
+
 /**
  * True while a command expects free text, where a space is part of the text and never acts as Enter.
  * `typed` is what the command line holds so far: once a field value is being typed after NAME= (ATTDEF's next
@@ -1107,6 +1140,8 @@ export interface CommandActionOutcome {
   gapPoints?: Point2D[];
   details?: string[];
   hatchGapRepair?: HatchGapRepairOffer;
+  /** Everything chosen is on these locked layers: the app offers one button that unlocks them (laast-lag-besked-01). */
+  lockedLayers?: string[];
 }
 
 export interface CommandActionResult {
@@ -1222,7 +1257,12 @@ export interface CommandActionResult {
     | 'layUniso'
     | 'copyClip'
     | 'cutClip'
-    | 'pasteClip';
+    | 'pasteClip'
+    /** PASTEORIG: Desk2D's own copy at the coordinates it was copied from. */
+    | 'pasteOrig'
+    /** Paste placement (pastePlacement.ts) picked its point: paste the host's copy moved by `pastePlacement`. */
+    | 'pasteClipAt';
+  pastePlacement?: PastePlacement;
   /** What WBLOCK should write (block / selection / whole drawing, base point, file name). */
   wblockRequest?: WBlockRequest;
   togglePanel?: 'properties' | 'layers';
@@ -1711,6 +1751,27 @@ export function startCommand(
   selectedIds: ReadonlySet<string>,
 ): CommandActionResult {
   const name = cmdName.toUpperCase();
+  // laast-lag-besked-01: an edit command never asks to select again what is already selected but locked. All locked:
+  // say so with the layer(s). Some locked: run on the rest and give the count.
+  const mutantKeepsLocked =
+    typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M15_LOCKED_LAYER_DELETE');
+  if (selectedIds.size > 0 && LOCK_CHECKED_COMMANDS.has(name) && !mutantKeepsLocked) {
+    const split = splitLocked(doc, selectedIds);
+    if (split.locked.length > 0) {
+      if (split.editable.length === 0) return lockedRefusal(null, name, split);
+      const res = startCommandInner(name, doc, new Set(split.editable.map((e) => e.id)));
+      return { ...res, logs: [lockedSkippedLine(name, split.locked.length), ...(res.logs ?? [])] };
+    }
+  }
+  return startCommandInner(cmdName, doc, selectedIds);
+}
+
+function startCommandInner(
+  cmdName: string,
+  doc: CadDocument,
+  selectedIds: ReadonlySet<string>,
+): CommandActionResult {
+  const name = cmdName.toUpperCase();
   const bxStart = tryStartBlockXrefCommand(name, doc, selectedIds);
   if (bxStart) return bxStart;
   const findBlocksStart = tryStartFindBlocksCommand(name, doc, selectedIds);
@@ -1999,6 +2060,8 @@ export function startCommand(
       return { nextState: null, exportAction: 'cutClip' };
     case 'PASTECLIP':
       return { nextState: null, exportAction: 'pasteClip' };
+    case 'PASTEORIG':
+      return { nextState: null, exportAction: 'pasteOrig' };
     case 'LAYON':
       return {
         nextState: null,
@@ -2011,7 +2074,12 @@ export function startCommand(
     case 'LAYLCK':
     case 'LAYULK': {
       // The layer as the table spells it: an object may name it in another letter case ("Walls" for WALLS).
-      const targetLayer = selEntities[0] ? getLayer(doc, selEntities[0].layer).name : doc.currentLayer;
+      // LAYULK takes the selected object on a locked layer (selEntities leaves those out; laast-lag-besked-01).
+      const pickedForLayer =
+        name === 'LAYULK'
+          ? splitLocked(doc, selectedIds).locked[0] ?? selEntities[0]
+          : selEntities[0];
+      const targetLayer = pickedForLayer ? getLayer(doc, pickedForLayer.layer).name : doc.currentLayer;
       if (name === 'LAYISO') {
         return {
           nextState: null,
@@ -3550,12 +3618,12 @@ function handleCommandPointInner(
     const set = new Set(state.entityIds ?? []);
     for (const id of boxSelectIds(doc, state.points[0] ?? worldPt, dragEnd ?? worldPt, isCrossing)) set.add(id);
     const arr = Array.from(set);
-    return {
+    return withLockedSkipped({
       nextState: { ...state, mode: 'SELECT', points: [], basePoint: null, entityIds: arr, prompt: state.name === 'SMARTDIM'
         ? smartSelectionPrompt(arr.length) : `${state.name} ${arr.length} object(s) selected — click more or press Enter:` },
       selection: set,
       logs: [`${state.name}: ${arr.length} object(s) selected.`],
-    };
+    }, state.name, boxLockedEntities(doc, state.points[0] ?? worldPt, dragEnd ?? worldPt, isCrossing).length);
   }
 
   // Verb-noun object selection step for MOVE/COPY/ROTATE/SCALE/MIRROR/ALIGN/JOIN/ARRAY/BLOCK_PICK!
@@ -3564,12 +3632,12 @@ function handleCommandPointInner(
       const set = new Set(state.entityIds ?? []);
       for (const id of boxSelectIds(doc, worldPt, pointMeta.selectBoxTo, !!pointMeta.selectBoxCrossing)) set.add(id);
       const arr = Array.from(set);
-      const boxRes: CommandActionResult = {
+      const boxRes: CommandActionResult = withLockedSkipped({
         nextState: { ...state, entityIds: arr, prompt: state.name === 'SMARTDIM'
           ? smartSelectionPrompt(arr.length) : `${state.name} ${arr.length} object(s) selected — click more or press Enter:` },
         selection: set,
         logs: [`${state.name}: ${arr.length} object(s) selected.`],
-      };
+      }, state.name, boxLockedEntities(doc, worldPt, pointMeta.selectBoxTo, !!pointMeta.selectBoxCrossing).length);
       return isPowerBoxPick ? filterPowerEditSelection(state, boxRes, doc) : boxRes;
     }
     const hit = pickEntityAt(doc, worldPt, pickTol);
@@ -3584,9 +3652,7 @@ function handleCommandPointInner(
       };
     }
     if (!hit) return { nextState: state, logs: [`${state.name}: No object at click point. Click object or press Enter when done.`] };
-    if (isEntityLocked(hit, doc)) {
-      return { nextState: state, logs: [`${state.name}: Object is on a locked layer.`] };
-    }
+    if (isEntityLocked(hit, doc)) return lockedPick(state, state.name, hit, doc);
     const groupIds = hit.groupId
       ? doc.entities.filter((e) => e.groupId === hit.groupId && isEntityVisible(e, doc) && !isEntityLocked(e, doc)).map((e) => e.id)
       : [hit.id];
@@ -4559,7 +4625,7 @@ function handleCommandPointInner(
     case 'ERASE': {
       const hit = pickEntityAt(doc, worldPt, pickTol);
       if (!hit) return { nextState: state };
-      if (isEntityLocked(hit, doc)) return { nextState: state, logs: ['Object is on a locked layer.'] };
+      if (isEntityLocked(hit, doc)) return lockedPick(state, 'ERASE', hit, doc);
       const erasedCons = (doc.constraints ?? []).filter((c) => c.entityIds.includes(hit.id));
       return {
         nextState: state,
@@ -4578,7 +4644,8 @@ function handleCommandPointInner(
 
     case 'EXPLODE': {
       const hit = pickEntityAt(doc, worldPt, pickTol);
-      if (!hit || isEntityLocked(hit, doc)) return { nextState: state };
+      if (!hit) return { nextState: state };
+      if (isEntityLocked(hit, doc)) return lockedPick(state, 'EXPLODE', hit, doc);
       const nested = { kept: 0, skewed: 0, clipped: 0 };
       const res = explodeOneLevel(hit, doc, nested);
       if (!res) return { nextState: state, logs: ['Cannot explode this entity type.'] };
@@ -4745,6 +4812,8 @@ function handleCommandPointInner(
       if (!state.entityIds || state.entityIds.length === 0) {
         const hit = pickEntityAt(doc, worldPt, pickTol);
         if (!hit) return { nextState: state, logs: ['OFFSET: No object at click point.'] };
+        // AutoCAD LT 2027 refuses it too: "The object is on a locked layer."
+        if (isEntityLocked(hit, doc)) return lockedPick(state, 'OFFSET', hit, doc);
         return {
           nextState: {
             ...state,
@@ -4787,9 +4856,7 @@ function handleCommandPointInner(
       if (state.mode === 'LIMITED' && hit.id === state.entityIds?.[0]) {
         return { nextState: state, logs: ['TRIM: Click a different object to trim against the boundary.'] };
       }
-      if (isEntityLocked(hit, doc)) {
-        return { nextState: state, logs: ['TRIM: Object is on a locked layer.'] };
-      }
+      if (isEntityLocked(hit, doc)) return lockedPick(state, 'TRIM', hit, doc);
       if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
         return { nextState: state, logs: ['TRIM: Parametric FIX constraint prevents trimming anchored object.'] };
       }
@@ -4916,9 +4983,7 @@ function handleCommandPointInner(
     case 'EXTEND': {
       const hit = pickEntityAt(doc, worldPt, pickTol);
       if (!hit) return { nextState: state };
-      if (isEntityLocked(hit, doc)) {
-        return { nextState: state, logs: ['EXTEND: Object is on a locked layer.'] };
-      }
+      if (isEntityLocked(hit, doc)) return lockedPick(state, 'EXTEND', hit, doc);
       if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
         return { nextState: state, logs: ['EXTEND: Parametric FIX constraint prevents extending anchored object.'] };
       }
@@ -4972,9 +5037,7 @@ function handleCommandPointInner(
         // Outside the Polyline option a polyline edge can be picked too: two edges round the corner between them.
         state.mode === 'P' ? (e) => e.type === 'polyline' : (e) => e.type === 'line' || e.type === 'arc' || e.type === 'polyline',
       );
-      if (hit && isEntityLocked(hit, doc)) {
-        return { nextState: state, logs: ['FILLET: Object is on a locked layer.'] };
-      }
+      if (hit && isEntityLocked(hit, doc)) return lockedPick(state, 'FILLET', hit, doc);
       // Polyline option: after one polyline (or a refusal) FILLET waits for the next pick, as after a pair of lines,
       // until Esc or Enter (bank-f-049 #2). Choose P again for the next whole polyline.
       if (state.mode === 'P') {
@@ -5188,9 +5251,7 @@ function handleCommandPointInner(
         // it sharp and another radius replaces the old rounding, exactly as when both lines are picked.
         const otherLine = findFilletArcOtherLine(doc, lineOnly, arcOnly);
         if (otherLine) {
-          if (isEntityLocked(otherLine, doc)) {
-            return { nextState: filletFirstPick(state, radius), logs: ['FILLET: Object is on a locked layer.'] };
-          }
+          if (isEntityLocked(otherLine, doc)) return lockedPick(filletFirstPick(state, radius), 'FILLET', otherLine, doc);
           const mid = (l: LineEntity): Point2D => ({ x: (l.p1.x + l.p2.x) / 2, y: (l.p1.y + l.p2.y) / 2 });
           return filletLinePair(lineOnly, otherLine, mid(lineOnly), mid(otherLine));
         }
@@ -5273,9 +5334,7 @@ function handleCommandPointInner(
       const d1 = state.numbers?.[0] ?? doc.settings.chamferDist1;
       const d2 = state.numbers?.[1] ?? doc.settings.chamferDist2;
       const hit = pickEntityAt(doc, worldPt, pickTol, (e) => e.type === 'line' || e.type === 'polyline');
-      if (hit && isEntityLocked(hit, doc)) {
-        return { nextState: state, logs: ['CHAMFER: Object is on a locked layer.'] };
-      }
+      if (hit && isEntityLocked(hit, doc)) return lockedPick(state, 'CHAMFER', hit, doc);
       const firstPicked = state.entityIds?.length ? doc.entities.find((e) => e.id === state.entityIds![0]) : undefined;
       if ((!firstPicked && hit?.type === 'polyline') || firstPicked?.type === 'polyline') {
         return polylineCornerPick('CHAMFER', state, hit, worldPt, doc, {
@@ -5368,6 +5427,13 @@ function handleCommandPointInner(
       const completeStretchWindow = (p0: Point2D, p1: Point2D): CommandActionResult => {
         const box = bboxFromRect(p0, p1);
         const affectedIds = findStretchAffectedIds(doc, [box]);
+        const lockedInBox = doc.entities.filter(
+          (e) => isEntityVisible(e, doc) && isEntityLocked(e, doc) && entityHasStretchPointInBoxes(e, [box]),
+        );
+        if (affectedIds.length === 0 && lockedInBox.length > 0) {
+          return lockedRefusal({ ...state, step: 0, points: [], basePoint: null, entityIds: [], prompt: 'STRETCH Specify first corner of crossing window around vertices to stretch:' },
+            'STRETCH', splitLocked(doc, lockedInBox));
+        }
         if (affectedIds.length === 0) {
           return {
             nextState: {
@@ -5392,7 +5458,7 @@ function handleCommandPointInner(
             prompt: `STRETCH (${affectedIds.length} object(s) selected) Specify base point:`,
           },
           selection: new Set(affectedIds),
-          logs: [`STRETCH: ${affectedIds.length} object(s) selected.`],
+          logs: [`STRETCH: ${affectedIds.length} object(s) selected.`, ...(lockedInBox.length > 0 ? [lockedSkippedLine('STRETCH', lockedInBox.length)] : [])],
         };
       };
       if (state.points.length === 0) {
@@ -5449,9 +5515,7 @@ function handleCommandPointInner(
     case 'BREAK': {
       if (!state.entityIds || state.entityIds.length === 0) {
         const hit = pickEntityAt(doc, worldPt, pickTol);
-        if (hit && isEntityLocked(hit, doc)) {
-          return { nextState: state, logs: ['BREAK: Object is on a locked layer.'] };
-        }
+        if (hit && isEntityLocked(hit, doc)) return lockedPick(state, 'BREAK', hit, doc);
         if (!hit || (hit.type !== 'line' && hit.type !== 'polyline' && hit.type !== 'circle' && hit.type !== 'arc')) {
           return { nextState: state, logs: ['BREAK: Select a line, polyline, circle, or arc.'] };
         }
@@ -5499,7 +5563,9 @@ function handleCommandPointInner(
         };
       }
       const src = doc.entities.find((e) => e.id === state.entityIds![0]);
-      if (!src || isEntityLocked(hit, doc)) return { nextState: state };
+      if (!src) return { nextState: state };
+      // The source is only read and may be on a locked layer; the destination would change.
+      if (isEntityLocked(hit, doc)) return lockedPick(state, 'MATCHPROP', hit, doc);
       const updated = cloneEntity(hit);
       updated.layer = src.layer;
       updated.color = src.color;
@@ -5874,9 +5940,7 @@ function handleCommandPointInner(
     case 'LENGTHEN': {
       const hit = pickEntityAt(doc, worldPt, pickTol);
       if (!hit) return { nextState: state };
-      if (isEntityLocked(hit, doc)) {
-        return { nextState: state, logs: ['LENGTHEN: Object is on a locked layer.'] };
-      }
+      if (isEntityLocked(hit, doc)) return lockedPick(state, 'LENGTHEN', hit, doc);
       if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
         return { nextState: state, logs: ['LENGTHEN: Parametric FIX constraint prevents lengthening anchored object.'] };
       }
@@ -6517,7 +6581,7 @@ function handleCommandInputInner(
         docPatch: (d) => ({
           ...d,
           layers: d.layers.map((l) =>
-            matchAll || targetNames.includes(l.name.toLowerCase()) ? { ...l, color: hex } : l,
+            matchAll || targetNames.some((t) => layerNameMatches(t, l.name)) ? { ...l, color: hex } : l,
           ),
         }),
         pushUndo: true,
@@ -6544,7 +6608,7 @@ function handleCommandInputInner(
         docPatch: (d) => ({
           ...d,
           layers: d.layers.map((l) =>
-            matchAll || targetNames.includes(l.name.toLowerCase()) ? { ...l, printable } : l,
+            matchAll || targetNames.some((t) => layerNameMatches(t, l.name)) ? { ...l, printable } : l,
           ),
         }),
         pushUndo: true,
@@ -6557,9 +6621,11 @@ function handleCommandInputInner(
     const mode = state.mode;
     // The current layer is never frozen: new objects on it would be invisible (gns-lag-blokke-01).
     const current = doc.currentLayer.toLowerCase();
-    const freezesCurrent = mode === 'FREEZE' && (matchAll || targetNames.includes(current));
+    // E-* and other patterns with * or ? name every layer they match (lagfilter-moenster, the same rule as the filters).
+    const named = (layerName: string) => matchAll || targetNames.some((t) => layerNameMatches(t, layerName));
+    const freezesCurrent = mode === 'FREEZE' && named(doc.currentLayer);
     const refusal = freezesCurrent ? [historyLine(FREEZE_CURRENT_REFUSED, { cmd: '-LAYER', layer: doc.currentLayer })] : [];
-    if (freezesCurrent && !matchAll && targetNames.every((n) => n === current)) {
+    if (freezesCurrent && !doc.layers.some((l) => l.name.toLowerCase() !== current && named(l.name))) {
       return { nextState: menuState, logs: refusal };
     }
     return {
@@ -6567,7 +6633,7 @@ function handleCommandInputInner(
       docPatch: (d) => ({
         ...d,
         layers: d.layers.map((l) => {
-          if (!matchAll && !targetNames.includes(l.name.toLowerCase())) return l;
+          if (!named(l.name)) return l;
           if (mode === 'FREEZE' && l.name.toLowerCase() === d.currentLayer.toLowerCase()) return l;
           if (mode === 'ON') return { ...l, visible: true };
           if (mode === 'OFF') return { ...l, visible: false };
@@ -6609,7 +6675,7 @@ function handleCommandInputInner(
       const set = new Set(state.entityIds ?? []);
       for (const id of boxSelectIds(doc, state.points[0], boxPt.point, isCrossing)) set.add(id);
       const arr = Array.from(set);
-      return {
+      return withLockedSkipped({
         nextState: {
           ...state,
           mode: 'SELECT',
@@ -6620,7 +6686,7 @@ function handleCommandInputInner(
         },
         selection: set,
         logs: [`${state.name}: ${arr.length} object(s) selected.`],
-      };
+      }, state.name, boxLockedEntities(doc, state.points[0], boxPt.point, isCrossing).length);
     }
     if (upper === 'ALL') {
       // SUBTRACT step 2: the shape to cut FROM (picked in step 1) stays first, whatever the drawing order.
@@ -6629,7 +6695,8 @@ function handleCommandInputInner(
         .filter((e) => isEntityVisible(e, doc) && !isEntityLocked(e, doc) && e.id !== subtractBase)
         .map((e) => e.id);
       if (subtractBase) allIds.unshift(subtractBase);
-      return {
+      const lockedAll = doc.entities.filter((e) => isEntityVisible(e, doc) && isEntityLocked(e, doc)).length;
+      return withLockedSkipped({
         nextState: {
           ...state,
           entityIds: allIds,
@@ -6638,7 +6705,7 @@ function handleCommandInputInner(
         },
         selection: new Set(allIds),
         logs: [`${state.name}: Selected all ${allIds.length} unlocked visible object(s). ${state.name === 'SMARTDIM' ? 'Choose Done or press Enter.' : 'Press Enter to continue.'}`],
-      };
+      }, state.name, lockedAll);
     }
     if (upper === 'L' || upper === 'LAST') {
       const lastEnt = [...doc.entities].reverse().find((e) => isEntityVisible(e, doc) && !isEntityLocked(e, doc));
@@ -6931,7 +6998,14 @@ function handleCommandInputInner(
                 return last ? [last.id] : [];
               })();
       if (pickedIds.length === 0) {
+        // ALL over a drawing whose visible objects are all locked: name the layers instead of "nothing found".
+        const lockedVisible = upper === 'ALL' ? splitLocked(doc, doc.entities.filter((e) => isEntityVisible(e, doc))) : null;
+        if (lockedVisible && lockedVisible.locked.length > 0) return lockedRefusal(null, state.name, lockedVisible);
         return { nextState: null, logs: [`${state.name}: No unlocked visible objects found.`] };
+      }
+      if (upper === 'ALL') {
+        const lockedCount = doc.entities.filter((e) => isEntityVisible(e, doc) && isEntityLocked(e, doc)).length;
+        return withLockedSkipped(startCommand(state.name, doc, new Set(pickedIds)), state.name, lockedCount);
       }
       return startCommand(state.name, doc, new Set(pickedIds));
     }

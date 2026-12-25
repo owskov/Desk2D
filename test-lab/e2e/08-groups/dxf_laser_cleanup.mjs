@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { makeSheetMetalDrawing, makeSyntheticBatch, buildDxf } from '../../fixtures/synthetic-laser-dxf.mjs';
+import { makeBendPartDxf, makeSheetMetalDrawing, makeSyntheticBatch, buildDxf } from '../../fixtures/synthetic-laser-dxf.mjs';
 
 // File pickers may enumerate a directory in any order. Keep navigation positional
 // and address the fixtures used for edits by their original names.
@@ -583,6 +583,140 @@ export default {
         if (await page.locator('[data-testid="bfs-confirm-close"]').isVisible().catch(() => false)) await page.locator('[data-testid="bfs-confirm-discard"]').click();
         await studio.waitFor({ state: 'detached', timeout: 3000 });
         return 'Bend lines off: 3 cut + 2 bend lines in After/count, circle asked first, Apply kept 3 on BEND (one Undo); Keep layers BEND + »Cut them«: DXF with 2 LINEs on BEND, circle on CUT';
+      });
+
+      // 3d — laser-keep-felt-01 (finde-ux-20261224-2012 K3): kept bend lines stay dashed on their layer and their notes
+      //      go with them; »Keep layers« applies while typing, once per pause; a Save clicked right after typing is
+      //      not lost; the open drawing's file is named after the drawing.
+      /** The DXF in a saved ZIP: layers (name → linetype) and entities (type, layer, text). */
+      const savedDxf = (zipFile) => {
+        const dxfs = [...readStoredZip(fs.readFileSync(zipFile))].filter(([n]) => n.endsWith('.dxf'));
+        assert(dxfs.length === 1, `one DXF in the ZIP: ${dxfs.map(([n]) => n)}`);
+        const lines = dxfs[0][1].toString('utf8').split(/\r?\n/).map((l) => l.trim());
+        const records = [];
+        for (let i = 0; i < lines.length - 1; i += 2) {
+          if (lines[i] === '0') records.push({ type: lines[i + 1], g: {} });
+          else if (records.length) records[records.length - 1].g[lines[i]] ??= lines[i + 1];
+        }
+        const layers = new Map(records.filter((r) => r.type === 'LAYER').map((r) => [r.g['2'], r.g['6']]));
+        const start = records.findIndex((r) => r.type === 'SECTION' && r.g['2'] === 'ENTITIES');
+        const ents = records.slice(start + 1).filter((r) => !['VERTEX', 'SEQEND', 'ENDSEC', 'EOF'].includes(r.type)).map((r) => ({ type: r.type, layer: r.g['8'], text: r.g['1'] }));
+        return { name: dxfs[0][0], layers, ents };
+      };
+      const nPart = await loadDrawing('bukkedel.dxf', makeBendPartDxf());
+      await recordStep('DXF Laser Cleanup', 'Studio > Remove: Bend lines off > Notes for bending', 'Kept bend lines stay DASHED on their layer with their notes (file and Apply); Remove notes says how many', async () => {
+        await ctx.submitCli(page, 'ZE');
+        await waitRaf(page);
+        await openStudioViaRibbon();
+        await waitAllProcessed(1);
+        const row = rows.first();
+        const kept = async () => Number(await cell(row, 'kept').innerText());
+        assert(await kept() === 6, `standard: outline + 5 holes cut: ${await kept()}`);
+        // Keep the bend lines (mouse): their notes come along by default, on their bend layer.
+        await page.locator('[data-testid="laser-rule-bend"]').click();
+        await waitAllProcessed(1);
+        const notesBox = page.locator('[data-testid="laser-bend-notes"]');
+        await notesBox.waitFor({ timeout: 5000 });
+        assert(await page.locator('[data-testid="laser-bend-notes-keep"]').getAttribute('aria-pressed') === 'true', 'notes kept by default');
+        const details = async () => page.locator('[data-testid="laser-bend-notes-count"]').innerText();
+        assert((await details()).includes('2 bend notes kept on the bend layer (BEND, Buk) — not cut.'), `details: ${await details()}`);
+        assert((await page.locator('[data-testid="laser-bend-count"]').innerText()).includes('2 bend lines'), 'two bend lines kept');
+        await capture('bend-notes-kept');
+        const keptZip = path.join(tmp, 'notes-kept.zip');
+        await clickedDownload(keptZip);
+        const k = savedDxf(keptZip);
+        assert(k.name === 'bukkedel_laser.dxf', `file named after the drawing: ${k.name}`);
+        assert(k.layers.get('BEND') === 'DASHED' && k.layers.get('Buk') === 'DASHED' && k.layers.get('CUT') === 'CONTINUOUS', `layer linetypes: ${JSON.stringify([...k.layers])}`);
+        const on = (layer, type) => k.ents.filter((e) => e.layer === layer && (!type || e.type === type));
+        assert(on('BEND', 'LINE').length === 1 && on('Buk', 'LINE').length === 1, `one bend line per bend layer: ${JSON.stringify(k.ents)}`);
+        assert(on('BEND', 'TEXT').map((e) => e.text).join() === 'BEND UP 90 R2' && on('Buk', 'TEXT').map((e) => e.text).join() === 'Buk 90 grader op', `notes on their bend layer: ${JSON.stringify(k.ents)}`);
+        assert(on('CUT').length === 6 && on('CUT', 'TEXT').length === 0, `cut layer: 6 objects, no text: ${JSON.stringify(on('CUT'))}`);
+        // »Remove notes«: the count of removed notes is said, and the file has no text.
+        await page.locator('[data-testid="laser-bend-notes-remove"]').click();
+        await page.waitForFunction(() => document.querySelector('[data-testid="laser-bend-notes-remove"]')?.getAttribute('aria-pressed') === 'true', null, { timeout: 5000 });
+        await waitAllProcessed(1);
+        assert((await details()).includes('2 bend notes removed — they are not in the file.'), `details: ${await details()}`);
+        const removedZip = path.join(tmp, 'notes-removed.zip');
+        await clickedDownload(removedZip);
+        const r = savedDxf(removedZip);
+        assert(!r.ents.some((e) => e.type === 'TEXT') && r.layers.get('BEND') === 'DASHED', `no notes, bend layer still dashed: ${JSON.stringify(r.ents)}`);
+        await page.locator('[data-testid="laser-bend-notes-keep"]').click();
+        await waitAllProcessed(1);
+        await page.keyboard.press('Escape');
+        if (await page.locator('[data-testid="bfs-confirm-close"]').isVisible().catch(() => false)) await page.locator('[data-testid="bfs-confirm-discard"]').click();
+        await studio.waitFor({ state: 'detached', timeout: 3000 });
+        // Apply on the drawing: the bend layers stay dashed and the notes move onto them.
+        await openStudioViaRibbon();
+        await waitAllProcessed(1);
+        await page.locator('[data-testid="laser-rule-bend"]').click();
+        await waitAllProcessed(1);
+        await page.locator('[data-testid="bfs-apply-drawing"]').click();
+        await studio.waitFor({ state: 'detached', timeout: 4000 });
+        await waitRaf(page);
+        const doc = await ctx.getActiveDoc(page);
+        const layer = (n) => doc.layers.find((l) => l.name === n);
+        assert(layer('BEND')?.linetype === 'DASHED' && layer('Buk')?.linetype === 'DASHED', `bend layers dashed after Apply: ${JSON.stringify(doc.layers.map((l) => [l.name, l.linetype]))}`);
+        const texts = (n) => doc.entities.filter((e) => e.layer === n && e.type === 'text').map((e) => e.text).join();
+        assert(texts('BEND') === 'BEND UP 90 R2' && texts('Buk') === 'Buk 90 grader op', `notes moved with the lines: ${texts('BEND')} / ${texts('Buk')}`);
+        await page.keyboard.press('Control+z');
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, nPart, { timeout: 4000 });
+        return 'Bend lines off: BEND/Buk DASHED with their notes in the DXF, CUT 6 objects without text; Remove notes: »2 bend notes removed«, no TEXT; Apply kept the layers DASHED and moved the notes (one Undo)';
+      });
+
+      await recordStep('DXF Laser Cleanup', 'Studio > Keep layers (typed) > Save', 'The field applies while typing, once per pause; a Save clicked right after typing is not lost', async () => {
+        await openStudioViaRibbon();
+        await waitAllProcessed(1);
+        const row = rows.first();
+        assert(await page.locator('[data-testid="laser-bend-count"]').count() === 0, 'standard profile: bend lines removed');
+        await row.evaluate((el) => {
+          window.__laserRuns = 0;
+          new MutationObserver(() => { if (el.getAttribute('data-status') === 'queued') window.__laserRuns += 1; }).observe(el, { attributes: true, attributeFilter: ['data-status'] });
+        });
+        const keep = page.locator('[data-testid="laser-keep-layers"]');
+        await keep.click();
+        await page.keyboard.type('BEND', { delay: 60 });
+        await page.locator('[data-testid="laser-bend-count"]').waitFor({ timeout: 5000 });
+        await waitAllProcessed(1);
+        assert(await keep.evaluate((el) => el === document.activeElement), 'still typing in the field: no Enter, no Tab');
+        assert((await page.locator('[data-testid="laser-bend-count"]').innerText()).includes('1 bend line, not cut (layer BEND)'), 'Keep layers BEND applied while typing');
+        const runs = await page.evaluate(() => window.__laserRuns);
+        assert(runs === 1, `cleaned once for 4 keys, not per key: ${runs}`);
+        // Type », Buk« and click Save at once with the mouse, where the button is now: the click must not be lost.
+        const box = await page.locator('[data-testid="bfs-save"]').boundingBox();
+        await page.keyboard.type(', Buk', { delay: 20 });
+        const [download] = await Promise.all([
+          page.waitForEvent('download', { timeout: 15000 }),
+          page.mouse.click(box.x + box.width / 2, box.y + box.height / 2),
+        ]);
+        const fastZip = path.join(tmp, 'fast-save.zip');
+        await download.saveAs(fastZip);
+        const f = savedDxf(fastZip);
+        assert(f.layers.get('Buk') === 'DASHED' && f.ents.some((e) => e.layer === 'Buk' && e.type === 'LINE'), `the save has the typed »Buk«: ${JSON.stringify([...f.layers])}`);
+        await capture('keep-typed-saved');
+        await page.keyboard.press('Escape');
+        if (await page.locator('[data-testid="bfs-confirm-close"]').isVisible().catch(() => false)) await page.locator('[data-testid="bfs-confirm-discard"]').click();
+        await studio.waitFor({ state: 'detached', timeout: 3000 });
+        return `Keep layers »BEND« typed without Enter: applied after the pause, ${runs} run for 4 keys; Save clicked while typing », Buk« saved the file with Buk`;
+      });
+
+      await recordStep('DXF Laser Cleanup', 'File › New > Laser Clean > Save', 'The open drawing\'s file is named after the drawing', async () => {
+        // An unnamed drawing: the saved file is named after it, never »Current drawing — …«.
+        await ctx.startBlankViaRibbon(page);
+        await ctx.submitCli(page, 'CIRCLE');
+        await ctx.submitCli(page, '50,50');
+        await ctx.submitCli(page, '20');
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 1, null, { timeout: 5000 });
+        const docName = (await ctx.getActiveDoc(page)).name;
+        await openStudioViaRibbon();
+        await waitAllProcessed(1);
+        const unnamedZip = path.join(tmp, 'unnamed.zip');
+        await clickedDownload(unnamedZip);
+        const u = savedDxf(unnamedZip);
+        assert(u.name === `${docName}_laser.dxf` && !/Current drawing|—/.test(u.name), `unnamed drawing file: ${u.name}`);
+        await page.keyboard.press('Escape');
+        if (await page.locator('[data-testid="bfs-confirm-close"]').isVisible().catch(() => false)) await page.locator('[data-testid="bfs-confirm-discard"]').click();
+        await studio.waitFor({ state: 'detached', timeout: 3000 });
+        return `Unnamed drawing saved as ${u.name}`;
       });
 
       // 4 — 100-file batch: list, keyboard browsing, before/after, notes, search/filter/sort, exception, exclude, Save.

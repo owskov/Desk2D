@@ -106,6 +106,7 @@ import { NestExportChoice } from './NestExportChoice';
 import { renderPlotPreview, type UxCanvasOverlay } from '@renderer/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
 import type { CompareSession } from './CompareResultsPanel';
+import type { CompareFileFacts } from '@core/compareOrder';
 import { AnonBlocksSection, DynamicGripsSection } from './BlockXrefPanels';
 import type { ActiveCommandState } from '../engine/commandRunner';
 import type { WBlockRequest } from '../engine/blockXrefCommands';
@@ -207,6 +208,8 @@ interface DialogsProps {
   otherTabIds?: string[];
   currentTabIndex?: number;
   previousCompare?: CompareSession;
+  /** DWG Compare: what each tab knows about its file (current tab, then the other tabs in otherDocs order). */
+  compareFacts?: { current: CompareFileFacts; others: CompareFileFacts[] };
   selectedIds: Set<string>;
   cursorWorld: Point2D;
   onClose: () => void;
@@ -885,6 +888,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             otherTabIds={props.otherTabIds}
             currentTabIndex={props.currentTabIndex}
             previousCompare={props.previousCompare}
+            compareFacts={props.compareFacts}
             selectedIds={selectedIds}
             cursorWorld={cursorWorld}
             onClose={onClose}

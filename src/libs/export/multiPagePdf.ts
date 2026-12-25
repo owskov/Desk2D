@@ -71,6 +71,7 @@ import {
   resolveDimStyle,
   resolveDynamicInsertEntities,
   resolveEffectiveLayerStyle,
+  xrefChildDoc,
   resolveEntityColor,
   resolveEntityLinetype,
   resolveEntityLineweight,
@@ -2350,16 +2351,9 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       if (!entity.loaded) break;
       const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY);
       const clip = entity.clipPolygon;
-      const xrefTarget =
-        entity.layerOverrides && Object.keys(entity.layerOverrides).length > 0
-          ? {
-              ...t,
-              ctx: {
-                ...ctx,
-                doc: { ...doc, layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, entity.layerOverrides)) },
-              },
-            }
-          : t;
+      // The Xref's own layers and overrides (xbind-lagfarver-01).
+      const xrefDoc = xrefChildDoc(doc, entity);
+      const xrefTarget = xrefDoc === doc ? t : { ...t, ctx: { ...ctx, doc: xrefDoc } };
       if (clip && clip.length >= 3) ops.push('q', `${pathOps(clip.map(tx))} h W n`);
       for (const e of entity.entities) renderEntity(xrefTarget, transformEntityByMatrix(e, m), objectColor, depth + 1);
       if (clip && clip.length >= 3) ops.push('Q');

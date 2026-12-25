@@ -162,7 +162,7 @@ export function serializeDrawingForFormat(
     // After NEST (packed parts tagged by nestCopy) the SVG is a cutting file: a white page rectangle would be cut too,
     // and so would construction lines. Leave both out then.
     const cutFile = options.cutFile ?? doc.entities.some((e) => e.nestCopy?.role === 'part');
-    const svg = exportDocumentToSvg(doc, { theme: 'light', background: !cutFile, constructionLines: !cutFile });
+    const svg = exportDocumentToSvg(doc, { theme: 'light', background: !cutFile, constructionLines: !cutFile, cutFile });
     const construction = svgConstructionLinesNotice(doc, cutFile, lang);
     return {
       fileName: `${baseName}.svg`,
