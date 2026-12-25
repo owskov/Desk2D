@@ -771,7 +771,7 @@
       "steps": [
         "Hvert åpent vindu har sin egen isolerte autolagringsplass (trygt for flere faner og Windows RDS flerbrukerservere).",
         "Små og mellomstore tegninger autolagres raskt i nettleserlagringen; store tegninger (4 000+ objekter eller 12 000+ blokkobjekter) bytter automatisk til asynkron IndexedDB-autolagring slik at tegning og panorering holder seg jevn. Gjenopprettingskopien skrives også med én gang vinduet mister fokus, skjules eller lukkes.",
-        "I den installerte skrivebordsappen spør Desk2D når du lukker vinduet (X, Alt+F4 eller Lukk alle vinduer) med ulagrede endringer, en åpen blokkredigering eller et kjørende skript: Lagre, Lukk uten å lagre eller Bli (Esc blir i appen). Hvis ingenting er ulagret, lukkes vinduet med én gang.",
+        "I den installerte skrivebordsappen spør Desk2D når du lukker vinduet med ulagrede endringer, en åpen blokkredigering eller et kjørende skript: Lagre, Lukk uten å lagre eller Bli (Esc blir i appen). Hvis ingenting er ulagret, lukkes vinduet med én gang.",
         "Hvis et vindu lukkes uventet med ulagrede endringer, viser startkortet de ulagrede tegningene først ved neste oppstart: klikk Gjenopprett alle eller Gjenopprett på én linje. Ingenting slettes med mindre du velger Forkast og bekrefter; knappen i linjen med tegningsfaner viser listen igjen.",
         "Store tegninger bruker en 2D romlig BVH-indeks, stilgruppert Canvas2D-gjengivelse, synsfeltbeskjæring og todelt tegneflateoppdatering slik at peking, fang, panorering og zooming forblir jevn."
       ],

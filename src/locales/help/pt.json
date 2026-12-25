@@ -766,7 +766,7 @@
       "steps": [
         "Cada janela aberta possui seu próprio espaço isolado de salvamento automático (seguro para múltiplas abas e servidores multiusuário Windows RDS).",
         "Desenhos pequenos e médios são salvos rapidamente no armazenamento do navegador; desenhos grandes (4.000+ objetos ou 12.000+ objetos de bloco) mudam automaticamente para salvamento assíncrono em IndexedDB para manter a fluidez. A cópia de recuperação também é gravada imediatamente quando a janela perde o foco, é ocultada ou ao solicitar o fechamento.",
-        "No aplicativo desktop instalado, fechar a janela (X, Alt+F4 ou Fechar todas as janelas) com alterações não salvas, um editor de blocos aberto ou um script em execução pergunta se você deseja Salvar, Fechar sem salvar ou Permanecer (Esc permanece). Se nada estiver sem salvar, a janela fecha imediatamente.",
+        "No aplicativo desktop instalado, fechar a janela com alterações não salvas, um editor de blocos aberto ou um script em execução pergunta se você deseja Salvar, Fechar sem salvar ou Permanecer (Esc permanece). Se nada estiver sem salvar, a janela fecha imediatamente.",
         "Se uma janela fechar inesperadamente com alterações não salvas, na próxima inicialização o cartão inicial mostra primeiro os desenhos não salvos: clique em Restaurar todos ou em Restaurar em uma linha. Nada é excluído a menos que você escolha Descartar e confirme; o botão na barra de abas de desenho mostra a lista de novo.",
         "Desenhos grandes usam índice espacial BVH 2D, renderização Canvas2D agrupada por estilo, descarte fora do campo de visão (frustum culling) e atualizações em tela de dupla camada para manter o cursor, os snaps, a panorâmica e o zoom sempre fluidos."
       ],
