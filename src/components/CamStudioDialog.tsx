@@ -70,7 +70,7 @@ import {
   camOffSheetText, camOriginNoteText, camPerFileText, camSavedAsText, camSheetName, camSimSheetLabel, camToolpathCountText,
   camCutPathWarningText, camNestAgainButtonText, camNestGapText, camShowTwoPartsText, camTabClashText, camUseBitButtonText,
   camAlsoCutOutlinesText, camHoleFileButtonText, camHoleFileReadyText, camLeftOutSizesText, camReferenceOutlinesText,
-  camConfirmToolDepthLabel, camConfirmToolDepthRequiredText, camDepthSummaryText, camSetThroughDepthButtonText,
+  camConfirmToolDepthLabel, camConfirmToolDepthRequiredText, camCutDirectionText, camDepthSummaryText, camSetThroughDepthButtonText,
 } from './camStudioText';
 
 /** One file of the cut job: the parts of one nest sheet zeroed at its corner, or (sheet null) the drawing's coordinates. */
@@ -1525,6 +1525,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   {camConfirmToolDepthLabel(tool.toolNumber, toolDiaOut, cutDepth, plannedPasses, camGcodeUnit, uiLang)}
                 </span>
               </label>
+              <p style={hint} data-testid="cam-cut-direction">
+                {camCutDirectionText(camComp === 'G42' && compSupported ? 'conventional' : 'climb', uiLang)}
+              </p>
               <p style={hint}>
                 {tr('To cut through, set the cut depth to the material thickness + about', 'Ved gennemskæring sættes dybden til materialetykkelsen plus ca.')} {camGcodeUnit === 'in' ? tr('0.01 in', '0,01 in') : tr('0.3 mm', '0,3 mm')}.
                 {' '}{tr("Feed and spindle start from the bit's recommended values. Holding tabs keep parts attached to the sheet (0 = off).",

@@ -2030,35 +2030,35 @@ export function exportDocumentToGcode(
   // Cut open scribe/engraving paths & deepest nested contours FIRST, working outward to outer profiles LAST
   paths.sort((a, b) => b.depth - a.depth || a.area - b.area);
 
-  // Normalize closed loop winding when cutter radius compensation (G41/G42) is active so the
-  // compensated tool center ALWAYS offsets onto the waste side (never gouging the part!):
-  // - G41 (tool LEFT of motion): Outer profile -> CW (waste on left/outside), Inner cutout -> CCW (waste on left/inside)
-  // - G42 (tool RIGHT of motion): Outer profile -> CCW (waste on right/outside), Inner cutout -> CW (waste on right/inside)
-  if (effectiveCutterComp !== 'none') {
-    for (const p of paths) {
-      if (!p.closed || p.pts.length < 3) continue;
-      const isCCW = signedPolygonArea(p.pts) >= 0;
-      const wantCCW = effectiveCutterComp === 'G41' ? !p.isOuter : p.isOuter;
-      if (isCCW !== wantCCW) {
-        p.pts = [p.pts[0], ...p.pts.slice(1).reverse()];
+  // Normalize closed loop winding so identical contours ALWAYS cut in one fixed direction regardless of how they were drawn:
+  // - Climb milling (default when cutterComp is 'none', and required for G41 — tool LEFT of motion, M3 CW spindle):
+  //   Outer profile -> CW (material on right, waste on left/outside), Inner cutout -> CCW (material on right, waste on left/inside)
+  // - Conventional milling (required for G42 — tool RIGHT of motion):
+  //   Outer profile -> CCW (waste on right/outside), Inner cutout -> CW (waste on right/inside)
+  for (const p of paths) {
+    if (!p.closed || p.pts.length < 3) continue;
+    const isCCW = signedPolygonArea(p.pts) >= 0;
+    const wantCCW = effectiveCutterComp === 'G42' ? p.isOuter : !p.isOuter;
+    if (isCCW !== wantCCW) {
+      p.pts = [p.pts[0], ...p.pts.slice(1).reverse()];
+    }
+    if (effectiveCutterComp === 'none') continue;
+    // Start in the middle of the longest edge: a straight (180°) waste side there, so the perpendicular comp
+    // lead-in never lies along a neighbouring edge (rectangular holes) and the G41 entry / G40 exit never cut
+    // into the corner next to the start (a vertex start would gouge an inside corner).
+    let best = -1;
+    let bestLen = 0;
+    for (let k = 0; k < p.pts.length; k++) {
+      const l = dist(p.pts[k], p.pts[(k + 1) % p.pts.length]);
+      if (l > bestLen) {
+        bestLen = l;
+        best = k;
       }
-      // Start in the middle of the longest edge: a straight (180°) waste side there, so the perpendicular comp
-      // lead-in never lies along a neighbouring edge (rectangular holes) and the G41 entry / G40 exit never cut
-      // into the corner next to the start (a vertex start would gouge an inside corner).
-      let best = -1;
-      let bestLen = 0;
-      for (let k = 0; k < p.pts.length; k++) {
-        const l = dist(p.pts[k], p.pts[(k + 1) % p.pts.length]);
-        if (l > bestLen) {
-          bestLen = l;
-          best = k;
-        }
-      }
-      if (best >= 0 && bestLen > 1e-6) {
-        const a = p.pts[best], b = p.pts[(best + 1) % p.pts.length];
-        const mid = pt((a.x + b.x) / 2, (a.y + b.y) / 2);
-        p.pts = [mid, ...p.pts.slice(best + 1), ...p.pts.slice(0, best + 1)];
-      }
+    }
+    if (best >= 0 && bestLen > 1e-6) {
+      const a = p.pts[best], b = p.pts[(best + 1) % p.pts.length];
+      const mid = pt((a.x + b.x) / 2, (a.y + b.y) / 2);
+      p.pts = [mid, ...p.pts.slice(best + 1), ...p.pts.slice(0, best + 1)];
     }
   }
 

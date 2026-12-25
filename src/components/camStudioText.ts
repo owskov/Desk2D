@@ -495,3 +495,9 @@ export const camConfirmToolDepthRequiredText = (
     v2: n4(cutDepth),
     v3: units,
   }, lang);
+
+// cnc-standardvaerktoej-01 (A3): fixed cut direction (climb vs conventional milling).
+export const camCutDirectionText = (mode: 'climb' | 'conventional', lang: AppLanguage) =>
+  mode === 'conventional'
+    ? f('Cut direction: conventional milling (outer outlines CCW, holes CW).', {}, lang)
+    : f('Cut direction: climb milling (outer outlines CW, holes CCW).', {}, lang);
