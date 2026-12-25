@@ -491,6 +491,9 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
 /** English words and phrases the engine puts into a prompt ({w0} …) → catalog key. */
 export const PROMPT_WORDS: ReadonlyArray<readonly [key: string, template: string]> = [
   ["prompt.word.object", "object"],
+  // PASTECLIP on the cursor (indsaet-med-punkt-01)
+  ["prompt.word.copiedObject", "copied object"],
+  ["prompt.word.copiedObjects", "{v0} copied objects"],
   ["prompt.word.gdtFrame", "GD&T frame"],
   ["prompt.word.table", "table ({v0}×{v1})"],
   ["prompt.word.linkedTable", "linked table ({v0}×{v1})"],
