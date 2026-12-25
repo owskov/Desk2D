@@ -77,6 +77,7 @@ const COMPILE_ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK
 
 export interface FileMenuDropdownProps extends FileMenuActions {
   open: boolean;
+  defaultTemplatesOpen?: boolean;
   anchorRect: DOMRect | null;
   onClose: () => void;
   uiLang?: AppLanguage;
@@ -106,6 +107,7 @@ function clampMenuPos(
 
 export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
   open,
+  defaultTemplatesOpen = false,
   anchorRect,
   onClose,
   uiLang = 'en',
@@ -117,13 +119,13 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
 }) => {
   const { tr } = useUiI18n();
   const menuRef = useRef<HTMLDivElement>(null);
-  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(defaultTemplatesOpen);
   const da = uiLang === 'da';
   const canPickFolder = useMemo(() => supportsSaveToDirectoryPicker(), []);
 
   useEffect(() => {
-    if (!open) setTemplatesOpen(false);
-  }, [open]);
+    if (!open) setTemplatesOpen(defaultTemplatesOpen);
+  }, [open, defaultTemplatesOpen]);
 
   useEffect(() => {
     if (!open) return;
@@ -155,7 +157,7 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
 
   if (!open) return null;
 
-  const pos = clampMenuPos(anchorRect, 276, 560, false);
+  const pos = clampMenuPos(anchorRect, 316, 560, false);
   const run = (fn: () => void) => () => {
     onClose();
     fn();
@@ -198,10 +200,12 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
                   key={tpl.id}
                   type="button"
                   role="menuitem"
+                  className="template-menu-item"
                   data-testid={`file-menu-template-${tpl.id}`}
                   onClick={run(() => actions.onNewFromTemplate?.(tpl.id))}
                 >
                   <span className="file-menu-item-label">{tr(tpl.label)}</span>
+                  <span className="template-menu-item-desc">{tr(tpl.description)}</span>
                 </button>
               ))}
               <div className="file-menu-section-label">{tr("Sample Drawings")}</div>
@@ -210,10 +214,12 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
                   key={tpl.id}
                   type="button"
                   role="menuitem"
+                  className="template-menu-item"
                   data-testid={`file-menu-template-${tpl.id}`}
                   onClick={run(() => actions.onNewFromTemplate?.(tpl.id))}
                 >
                   <span className="file-menu-item-label">{tr(tpl.label)}</span>
+                  <span className="template-menu-item-desc">{tr(tpl.description)}</span>
                 </button>
               ))}
               {actions.onOpenTemplateFile && (
@@ -443,13 +449,13 @@ export const NewTemplateMenu: React.FC<NewTemplateMenuProps> = ({
 
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-  const menuWidth = 276;
+  const menuWidth = Math.min(316, vw - 16);
   const pos = position
     ? {
         left: Math.max(8, Math.min(position.x, vw - menuWidth - 8)),
-        top: Math.max(8, Math.min(position.y, vh - 300)),
+        top: Math.max(8, Math.min(position.y, vh - 360)),
       }
-    : clampMenuPos(anchorRect, menuWidth, 320, false);
+    : clampMenuPos(anchorRect, menuWidth, 380, false);
 
   const run = (fn: () => void) => () => {
     onClose();
@@ -471,10 +477,12 @@ export const NewTemplateMenu: React.FC<NewTemplateMenuProps> = ({
           key={tpl.id}
           type="button"
           role="menuitem"
+          className="template-menu-item"
           data-testid={`new-template-${tpl.id}`}
           onClick={run(() => onSelectTemplate(tpl.id))}
         >
           <span className="file-menu-item-label">{tr(tpl.label)}</span>
+          <span className="template-menu-item-desc">{tr(tpl.description)}</span>
         </button>
       ))}
       <div className="ctx-sep" />
@@ -484,10 +492,12 @@ export const NewTemplateMenu: React.FC<NewTemplateMenuProps> = ({
           key={tpl.id}
           type="button"
           role="menuitem"
+          className="template-menu-item"
           data-testid={`new-template-${tpl.id}`}
           onClick={run(() => onSelectTemplate(tpl.id))}
         >
           <span className="file-menu-item-label">{tr(tpl.label)}</span>
+          <span className="template-menu-item-desc">{tr(tpl.description)}</span>
         </button>
       ))}
       <div className="ctx-sep" />

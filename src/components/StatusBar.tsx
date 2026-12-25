@@ -5,6 +5,7 @@ import {
   AppLanguage,
   CadDocument,
   DrawingSettings,
+  getActiveAnnotationScale,
   isCommandVisibleInUi,
   isFeatureEnabled,
   OsnapModes,
@@ -65,6 +66,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   const tabsRef = useRef<HTMLDivElement | null>(null);
   const tr = (text: string, ctx?: string) => trUi(text, uiLang, ctx);
   const s = doc.settings;
+  const activeScale = getActiveAnnotationScale(doc);
 
   // Only when the layout tab strip scrolls (more layouts than fit): show the tab in full, beside the pinned
   // Model tab and with room for its focus ring. Browsers leave an already partly visible tab cut off on focus.
@@ -540,15 +542,19 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         )}
         <button
           type="button"
-          className={`st-btn ${(s.annotativeScale ?? 1) !== 1 ? 'on' : ''}`}
+          data-testid="status-scale-btn"
+          className={`st-btn ${activeScale !== 1 ? 'on' : ''}`}
           onClick={() => {
-            const scales = [1, 10, 20, 50, 100];
-            const cur = s.annotativeScale ?? 1;
-            onUpdateSettings({ annotativeScale: scales[(scales.indexOf(cur) + 1) % scales.length] });
+            if (onRunCommand) {
+              onRunCommand('CANNOSCALE');
+            } else {
+              const scales = [1, 10, 20, 50, 100];
+              onUpdateSettings({ annotativeScale: scales[(scales.indexOf(activeScale) + 1) % scales.length] });
+            }
           }}
           data-help-cmd="CANNOSCALE" title={tr('Annotative Scale (CANNOSCALE)')}
         >
-          1:{s.annotativeScale ?? 1}
+          1:{activeScale}
         </button>
         <button
           type="button"

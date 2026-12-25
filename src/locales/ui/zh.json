@@ -10320,5 +10320,13 @@
   "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN：请先输入长度增量（正值或负值），然后单击对象。",
   "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN：请先输入大于 0 的百分比，然后单击对象。",
   "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN：请先输入大于 0 的总长度，然后单击对象。",
-  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}：附加参照中的图层“{layer}”保持不变。"
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}：附加参照中的图层“{layer}”保持不变。",
+  "Parts & Workshop (mm, 1:1)": "零件与车间 (mm, 1:1)",
+  "mm · 1:1 · Empty metric drawing": "mm · 1:1 · 空白公制图纸",
+  "in · 1:1 · Empty inch drawing": "in · 1:1 · 空白英制图纸",
+  "mm · 1:50 · Rooms, walls & doors on A3": "mm · 1:50 · A3 房间、墙体与门",
+  "mm · 1:1 · Plates, brackets & workshop parts": "mm · 1:1 · 板材、支架与车间零件",
+  "mm · 1:50 · Ready-made office floor plan": "mm · 1:50 · 成品办公室平面图",
+  "mm · 1:1 · Ready-made flange drawing": "mm · 1:1 · 成品法兰图纸",
+  "{template}: scale 1:{scale}, active layer {layer}.": "{template}：比例 1:{scale}，当前图层 {layer}。"
 }

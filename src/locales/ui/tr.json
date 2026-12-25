@@ -10319,5 +10319,13 @@
   "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Önce bir uzunluk farkı girin (pozitif veya negatif), ardından bir nesneye tıklayın.",
   "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Önce 0’dan büyük bir yüzde girin, ardından bir nesneye tıklayın.",
   "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Önce 0’dan büyük bir toplam uzunluk girin, ardından bir nesneye tıklayın.",
-  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Ekli referanslardaki \"{layer}\" katmanı değiştirilmeden bırakılır."
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Ekli referanslardaki \"{layer}\" katmanı değiştirilmeden bırakılır.",
+  "Parts & Workshop (mm, 1:1)": "Parçalar ve atölye (mm, 1:1)",
+  "mm · 1:1 · Empty metric drawing": "mm · 1:1 · Boş metrik çizim",
+  "in · 1:1 · Empty inch drawing": "in · 1:1 · Boş inç çizimi",
+  "mm · 1:50 · Rooms, walls & doors on A3": "mm · 1:50 · A3 üzerinde oda, duvar ve kapılar",
+  "mm · 1:1 · Plates, brackets & workshop parts": "mm · 1:1 · Plakalar, braketler ve atölye parçaları",
+  "mm · 1:50 · Ready-made office floor plan": "mm · 1:50 · Hazır ofis kat planı",
+  "mm · 1:1 · Ready-made flange drawing": "mm · 1:1 · Hazır flanş çizimi",
+  "{template}: scale 1:{scale}, active layer {layer}.": "{template}: ölçek 1:{scale}, etkin katman {layer}."
 }

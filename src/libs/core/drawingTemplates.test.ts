@@ -3,23 +3,38 @@ import {
   APP_LANGUAGES,
   BLANK_DRAWING_TEMPLATES,
   DRAWING_TEMPLATES,
+  METRIC_DIM_STYLE_DEFAULTS,
   SAMPLE_DRAWING_TEMPLATES,
+  applyAnnotationScale,
   createEmptyFloorPlanSheetMm,
+  createFloorPlanSample,
+  createMechanicalFlangeSample,
   createTemplateDocument,
+  createWorkshopPartMm,
+  formatTemplateSetupNotice,
+  getActiveAnnotationScale,
+  getAnnotativeScaleFactor,
   loadAppLanguage,
   makeBaseProps,
+  setCurrentDimStyle,
   trUi,
   type CadEntity,
 } from '@core/index';
 import { checkDimLegibility } from '@core/dimLegibility';
 import {
+  createStartupDocument,
   isStartupBlankDrawing,
   isStartupSampleDrawing,
   normalizeStartupDrawing,
   readStartupPreferences,
   saveStartupPreferences,
 } from '@core/startupPreferences';
-import { checkSheetFit, exportDocumentToPdf } from '@export/index';
+import { handleCommandInput, startCommand } from '../../engine/commandRunner';
+import { writeDwgR2000 } from '../dwg/r2000Writer';
+import { parseDwg } from '../dwg/reader';
+import { parseDxf } from '../dxf/parser';
+import { writeDxf } from '../dxf/writer';
+import { checkSheetFit, deserializeProject, exportDocumentToPdf, serializeProject } from '@export/index';
 
 const PT_PER_MM = 72 / 25.4;
 
@@ -29,24 +44,34 @@ describe('drawingTemplates catalog & Empty Floor Plan Sheet (mm, 1:50)', () => {
       'blank-mm',
       'blank-in',
       'floorplan-empty-mm',
+      'workshop-part-mm',
     ]);
     expect(SAMPLE_DRAWING_TEMPLATES.map((t) => t.id)).toEqual([
       'floorplan',
       'flange',
     ]);
-    expect(DRAWING_TEMPLATES.length).toBe(5);
+    expect(DRAWING_TEMPLATES.length).toBe(6);
     expect(BLANK_DRAWING_TEMPLATES.every((t) => t.group === 'blank')).toBe(true);
     expect(SAMPLE_DRAWING_TEMPLATES.every((t) => t.group === 'sample')).toBe(true);
+
+    // Every template carries a short description mentioning its unit, scale, and purpose
+    for (const tpl of DRAWING_TEMPLATES) {
+      expect(tpl.description.trim().length, tpl.id).toBeGreaterThan(8);
+      expect(tpl.description, tpl.id).toContain(tpl.units);
+      expect(tpl.description, tpl.id).toContain(`1:${tpl.scale}`);
+    }
 
     // Every blank template produces a genuinely empty drawing (0 entities)
     for (const tpl of BLANK_DRAWING_TEMPLATES) {
       const doc = createTemplateDocument(tpl.id, 'TestDoc');
       expect(doc.entities).toHaveLength(0);
+      expect(getActiveAnnotationScale(doc)).toBe(tpl.scale);
     }
-    // Every sample drawing contains demo geometry
+    // Every sample drawing contains demo geometry and reports its matching scale
     for (const tpl of SAMPLE_DRAWING_TEMPLATES) {
       const doc = createTemplateDocument(tpl.id);
       expect(doc.entities.length).toBeGreaterThan(0);
+      expect(getActiveAnnotationScale(doc)).toBe(tpl.scale);
     }
   });
 
@@ -66,8 +91,11 @@ describe('drawingTemplates catalog & Empty Floor Plan Sheet (mm, 1:50)', () => {
 
     expect(doc.dimStyle.name).toBe('ARCH-TICK');
     expect(doc.dimStyle.scale).toBe(50);
-    expect(doc.dimStyle.textHeight).toBe(3.2);
-    expect(doc.dimStyle.arrowSize).toBe(2.0);
+    expect(doc.dimStyle.textHeight).toBe(METRIC_DIM_STYLE_DEFAULTS.floorPlanPaper.textHeight);
+    expect(doc.dimStyle.arrowSize).toBe(METRIC_DIM_STYLE_DEFAULTS.floorPlanPaper.arrowSize);
+    expect(doc.dimStyle.textHeight * doc.dimStyle.scale).toBeCloseTo(160, 6);
+    expect(doc.settings.annotativeScale).toBe(50);
+    expect(getActiveAnnotationScale(doc)).toBe(50);
     expect(doc.dimStyle.precision).toBe(0);
     expect(doc.dimStyle.tickStyle).toBe('archtick');
     const archInList = doc.dimStyles?.find((s) => s.name === 'ARCH-TICK');
@@ -194,9 +222,12 @@ describe('drawingTemplates catalog & Empty Floor Plan Sheet (mm, 1:50)', () => {
       'Sample Drawings',
       'New from Template',
       'Empty Floor Plan Sheet (mm, 1:50)',
+      'Parts & Workshop (mm, 1:1)',
       'Open Template File (.dwt / .f2dt)…',
       'New drawing or choose template',
+      '{template}: scale 1:{scale}, active layer {layer}.',
       ...DRAWING_TEMPLATES.map((t) => t.label),
+      ...DRAWING_TEMPLATES.map((t) => t.description),
     ];
     for (const entry of APP_LANGUAGES) {
       await loadAppLanguage(entry.code);
@@ -252,8 +283,136 @@ describe('drawingTemplates catalog & Empty Floor Plan Sheet (mm, 1:50)', () => {
       const updated = readStartupPreferences();
       expect(updated.drawing).toBe('floorplan-empty-mm');
       expect(updated.units).toBe('mm');
+
+      saveStartupPreferences({ ...legacy, drawing: 'workshop-part-mm', units: 'mm' });
+      const workshopPref = readStartupPreferences();
+      expect(workshopPref.drawing).toBe('workshop-part-mm');
+      expect(workshopPref.units).toBe('mm');
+      expect(normalizeStartupDrawing('workshop-part-mm')).toBe('workshop-part-mm');
+      expect(isStartupBlankDrawing('workshop-part-mm')).toBe(true);
+      const startedWorkshop = createStartupDocument('workshop-part-mm', 'mm', 'Plate1');
+      expect(startedWorkshop.example).toBe(false);
+      expect(startedWorkshop.doc.entities).toHaveLength(0);
+      expect(getActiveAnnotationScale(startedWorkshop.doc)).toBe(1);
     } finally {
       Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: prevStorage });
     }
+  });
+
+  it('creates an empty 1:1 mm Parts & Workshop template sharing METRIC_DIM_STYLE_DEFAULTS', () => {
+    const doc = createWorkshopPartMm('Plate1');
+    expect(doc.entities).toHaveLength(0);
+    expect(doc.settings.units).toBe('mm');
+    expect(doc.currentLayer).toBe('0');
+    expect(doc.dimStyle.scale).toBe(1);
+    expect(doc.dimStyle.textHeight).toBe(METRIC_DIM_STYLE_DEFAULTS.standard1to1.textHeight);
+    expect(doc.dimStyle.arrowSize).toBe(METRIC_DIM_STYLE_DEFAULTS.standard1to1.arrowSize);
+    expect(doc.dimStyle.extOffset).toBe(METRIC_DIM_STYLE_DEFAULTS.standard1to1.extOffset);
+    expect(doc.dimStyle.extExtend).toBe(METRIC_DIM_STYLE_DEFAULTS.standard1to1.extExtend);
+    expect(getActiveAnnotationScale(doc)).toBe(1);
+    expect(doc.layouts[0].scale).toBe(1);
+    expect(doc.layouts[1].scale).toBe(1);
+
+    // 180 × 100 mm plate with linear dimensions fits cleanly on the 1:1 sheet with zero warnings
+    const base = makeBaseProps(doc);
+    doc.entities = [
+      {
+        ...base,
+        id: 'plate',
+        type: 'polyline',
+        vertices: [{ x: 0, y: 0 }, { x: 180, y: 0 }, { x: 180, y: 100 }, { x: 0, y: 100 }],
+        closed: true,
+      },
+      {
+        ...base,
+        id: 'dim-w',
+        layer: 'DIMENSIONS',
+        type: 'dimension',
+        dimType: 'linear',
+        p1: { x: 0, y: 100 },
+        p2: { x: 180, y: 100 },
+        textPos: { x: 90, y: 120 },
+        linearDir: 'horizontal',
+      },
+    ];
+    expect(checkDimLegibility(doc, doc.layouts[0])).toBeNull();
+    expect(checkSheetFit(doc, doc.layouts[0])).toBeNull();
+  });
+
+  it('keeps displayed scale, dimension scale, and text height synchronized across templates, scale changes, and saved files', async () => {
+    // 1. Floor plan sample and empty floor plan sheet both report 1:50 with 160 mm model dim text
+    const sample = createFloorPlanSample();
+    expect(getActiveAnnotationScale(sample)).toBe(50);
+    expect(sample.dimStyle.scale).toBe(50);
+    expect(sample.dimStyle.textHeight * sample.dimStyle.scale).toBeCloseTo(160, 6);
+    expect(getActiveAnnotationScale(createMechanicalFlangeSample())).toBe(1);
+
+    // 2. Switching scale via applyAnnotationScale updates annotativeScale, dimStyle.scale, and textHeight together
+    const floor = createEmptyFloorPlanSheetMm('Plan');
+    const to1 = applyAnnotationScale(floor, 1);
+    expect(getActiveAnnotationScale(to1)).toBe(1);
+    expect(to1.settings.annotativeScale).toBe(1);
+    expect(to1.dimStyle.scale).toBe(1);
+    expect(to1.dimStyles?.find((s) => s.name === to1.dimStyle.name)?.scale).toBe(1);
+    expect(to1.settings.textHeight).toBeCloseTo(3.6, 4);
+
+    const back50 = applyAnnotationScale(to1, 50);
+    expect(getActiveAnnotationScale(back50)).toBe(50);
+    expect(back50.dimStyle.scale).toBe(50);
+    expect(back50.settings.textHeight).toBeCloseTo(180, 4);
+
+    // 3. CANNOSCALE command starts at 1:50 on the 1:50 template and keeps dimStyle.scale & textHeight in sync
+    const st = startCommand('CANNOSCALE', floor, new Set()).nextState!;
+    expect(st.prompt).toContain('1:50');
+    const res = handleCommandInput(st, '1:10', floor, null, 1);
+    const scaled = res.docPatch!(floor);
+    expect(getActiveAnnotationScale(scaled)).toBe(10);
+    expect(scaled.settings.annotativeScale).toBe(10);
+    expect(scaled.dimStyle.scale).toBe(10);
+    expect(scaled.settings.textHeight).toBeCloseTo(36, 4);
+
+    // 4. Changing dimStyle.scale via setCurrentDimStyle keeps status scale in sync
+    const viaDimStyle = setCurrentDimStyle(floor, { ...floor.dimStyle, scale: 20 });
+    expect(getActiveAnnotationScale(viaDimStyle)).toBe(20);
+    expect(viaDimStyle.settings.annotativeScale).toBe(20);
+
+    // 5. Reopening saved .f2d (both current and legacy without annotativeScale), .dxf, and .dwg preserves 1:50
+    const reopenedF2d = deserializeProject(serializeProject(floor));
+    expect(getActiveAnnotationScale(reopenedF2d)).toBe(50);
+    expect(reopenedF2d.dimStyle.scale).toBe(50);
+
+    const legacyJson = JSON.parse(serializeProject(floor));
+    delete legacyJson.document.settings.annotativeScale;
+    const reopenedLegacy = deserializeProject(JSON.stringify(legacyJson));
+    expect(getActiveAnnotationScale(reopenedLegacy)).toBe(50);
+    const annoText: CadEntity = {
+      ...makeBaseProps(reopenedLegacy),
+      id: 't-anno',
+      type: 'text',
+      position: { x: 0, y: 0 },
+      text: 'NOTE',
+      height: 3.6,
+      rotation: 0,
+      align: 'left',
+      annotative: true,
+    };
+    expect(getAnnotativeScaleFactor(reopenedLegacy, annoText)).toBe(50);
+
+    const reopenedDxf = parseDxf(writeDxf(floor), 'Plan.dxf');
+    expect(getActiveAnnotationScale(reopenedDxf)).toBe(50);
+    expect(reopenedDxf.dimStyle.scale).toBe(50);
+
+    const reopenedDwg = (await parseDwg(writeDwgR2000(floor), 'Plan.dwg')).doc;
+    expect(getActiveAnnotationScale(reopenedDwg)).toBe(50);
+    expect(reopenedDwg.dimStyle.scale).toBe(50);
+
+    // 6. Post-selection notice states both scale and active layer in English and Danish
+    await loadAppLanguage('da');
+    expect(formatTemplateSetupNotice('Empty Floor Plan Sheet (mm, 1:50)', floor, 'en')).toBe(
+      'Empty Floor Plan Sheet (mm, 1:50): scale 1:50, active layer A-WALL.',
+    );
+    expect(formatTemplateSetupNotice('Empty Floor Plan Sheet (mm, 1:50)', floor, 'da')).toBe(
+      'Tomt plantegningsark (mm, 1:50): målestok 1:50, aktivt lag A-WALL.',
+    );
   });
 });

@@ -1460,6 +1460,28 @@ export function createDefaultSettings(units: CadUnit = 'mm'): DrawingSettings {
   };
 }
 
+/**
+ * Single source of truth for metric (mm) dimension text and arrow sizes across blank metric drawings,
+ * the 1:1 Parts & Workshop template, and the 1:50 floor plan templates (paper sizes × scale).
+ * Keep these values in this one place so future default-size updates apply everywhere consistently.
+ */
+export const METRIC_DIM_STYLE_DEFAULTS = {
+  /** 1:1 blank metric drawings and Parts & Workshop (mm, 1:1) template. */
+  standard1to1: {
+    textHeight: 10,
+    arrowSize: 6,
+    extOffset: 3,
+    extExtend: 4,
+  },
+  /** 1:50 floor plan sheets (paper sizes in mm; multiplied by dimStyle.scale = 50 -> 160 mm in model). */
+  floorPlanPaper: {
+    textHeight: 3.2,
+    arrowSize: 2.0,
+    extOffset: 1.2,
+    extExtend: 1.6,
+  },
+} as const;
+
 export function createDefaultDimStyle(units: CadUnit = 'mm'): DimStyle {
   if (units === 'in') {
     return {
@@ -1523,10 +1545,7 @@ export function createDefaultDimStyle(units: CadUnit = 'mm'): DimStyle {
   }
   return {
     name: 'ISO-25',
-    textHeight: 10,
-    arrowSize: 6,
-    extOffset: 3,
-    extExtend: 4,
+    ...METRIC_DIM_STYLE_DEFAULTS.standard1to1,
     precision: 2,
     unitSuffix: '',
     scale: 1,

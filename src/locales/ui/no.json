@@ -10252,5 +10252,13 @@
   "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Skriv først inn en lengdeendring (positiv eller negativ), og klikk deretter på et objekt.",
   "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Skriv først inn en prosent større enn 0, og klikk deretter på et objekt.",
   "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Skriv først inn en totallengde større enn 0, og klikk deretter på et objekt.",
-  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Laget \"{layer}\" i vedlagte referanser forblir uendret."
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Laget \"{layer}\" i vedlagte referanser forblir uendret.",
+  "Parts & Workshop (mm, 1:1)": "Deler og verksted (mm, 1:1)",
+  "mm · 1:1 · Empty metric drawing": "mm · 1:1 · Tom metrisk tegning",
+  "in · 1:1 · Empty inch drawing": "in · 1:1 · Tom tommetegning",
+  "mm · 1:50 · Rooms, walls & doors on A3": "mm · 1:50 · Rom, vegger og dører på A3",
+  "mm · 1:1 · Plates, brackets & workshop parts": "mm · 1:1 · Plater, braketter og verksteddeler",
+  "mm · 1:50 · Ready-made office floor plan": "mm · 1:50 · Ferdig kontorplantegning",
+  "mm · 1:1 · Ready-made flange drawing": "mm · 1:1 · Ferdig flenstegning",
+  "{template}: scale 1:{scale}, active layer {layer}.": "{template}: målestokk 1:{scale}, aktivt lag {layer}."
 }

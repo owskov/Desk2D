@@ -32,7 +32,7 @@ function startupDrawingToOptionValue(value: StartupPreferences): StartupDrawingO
 }
 
 function applyDrawingChoice(value: StartupPreferences, next: StartupDrawingOption): StartupPreferences {
-  if (next === 'blank-mm' || next === 'floorplan-empty-mm') {
+  if (next === 'blank-mm' || next === 'floorplan-empty-mm' || next === 'workshop-part-mm') {
     return { ...value, drawing: next, units: 'mm' };
   }
   if (next === 'blank-in') {
@@ -79,7 +79,8 @@ export function StartupFields({ value, onChange, compact }: Props & { compact?: 
                   aria-pressed={active}
                   onClick={() => onChange(applyDrawingChoice(value, opt))}
                 >
-                  {tr(tpl.label)}
+                  <span className="quick-template-chip-label">{tr(tpl.label)}</span>
+                  <span className="quick-template-chip-desc">{tr(tpl.description)}</span>
                 </button>
               );
             })}
@@ -111,7 +112,8 @@ export function StartupFields({ value, onChange, compact }: Props & { compact?: 
                   aria-pressed={active}
                   onClick={() => onChange(applyDrawingChoice(value, opt))}
                 >
-                  {tr(tpl.label)}
+                  <span className="quick-template-chip-label">{tr(tpl.label)}</span>
+                  <span className="quick-template-chip-desc">{tr(tpl.description)}</span>
                 </button>
               );
             })}
@@ -127,7 +129,7 @@ export function StartupFields({ value, onChange, compact }: Props & { compact?: 
         >
           <optgroup label={tr('Blank Templates')}>
             {BLANK_DRAWING_TEMPLATES.map((tpl) => (
-              <option key={tpl.id} value={templateToStartupDrawing(tpl.id)}>
+              <option key={tpl.id} value={templateToStartupDrawing(tpl.id)} title={tr(tpl.description)}>
                 {tr(tpl.label)}
               </option>
             ))}
@@ -137,7 +139,7 @@ export function StartupFields({ value, onChange, compact }: Props & { compact?: 
           </optgroup>
           <optgroup label={tr('Sample Drawings')}>
             {SAMPLE_DRAWING_TEMPLATES.map((tpl) => (
-              <option key={tpl.id} value={templateToStartupDrawing(tpl.id)}>
+              <option key={tpl.id} value={templateToStartupDrawing(tpl.id)} title={tr(tpl.description)}>
                 {tr(tpl.label)}
               </option>
             ))}

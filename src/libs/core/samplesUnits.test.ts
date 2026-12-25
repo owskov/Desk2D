@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import ribbonSource from '../../components/Ribbon.tsx?raw';
 import { handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
 import { computeDimensionGeometry, entityBBox, resolveDimStyle } from './entityOps';
-import { createEmptyFloorPlanSheetMm, DRAWING_TEMPLATES } from './drawingTemplates';
+import { createEmptyFloorPlanSheetMm, createWorkshopPartMm, DRAWING_TEMPLATES } from './drawingTemplates';
 import { createFloorPlanSample, createMechanicalFlangeSample } from './samples';
 import { CadDocument, CadUnit, createBlankDocument, LayoutConfig, PaperSizeName } from './types';
 
@@ -72,6 +72,7 @@ const FACIT: Facit[] = [
   { option: 'blank-mm', create: () => createBlankDocument('Blank', 'mm'), unit: 'mm', measures: [], areas: [], lengths: [], doors: [] },
   { option: 'blank-in', create: () => createBlankDocument('Blank', 'in'), unit: 'in', measures: [], areas: [], lengths: [], doors: [] },
   { option: 'floorplan-empty-mm', create: () => createEmptyFloorPlanSheetMm('Plan'), unit: 'mm', measures: [], areas: [], lengths: [], doors: [] },
+  { option: 'workshop-part-mm', create: () => createWorkshopPartMm('Part'), unit: 'mm', measures: [], areas: [], lengths: [], doors: [] },
 ];
 
 const num = (s: string) => Number(s.replace(',', '.'));
@@ -285,7 +286,11 @@ describe('built-in templates and examples have real-world sizes (K1 skabelon-kon
     expect(doc.settings.hatchScale).toBe(40);
     expect(doc.settings.textHeight).toBe(180);
     expect(doc.settings.gridSpacing).toBe(500);
+    expect(doc.settings.annotativeScale).toBe(50);
     expect(doc.dimStyles?.length).toBe(3);
-    for (const ds of doc.dimStyles ?? []) expect(ds.textHeight, ds.name).toBe(160);
+    for (const ds of doc.dimStyles ?? []) {
+      expect(ds.scale, ds.name).toBe(50);
+      expect(ds.textHeight * ds.scale, ds.name).toBeCloseTo(160, 6);
+    }
   });
 });

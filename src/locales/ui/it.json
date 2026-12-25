@@ -10252,5 +10252,13 @@
   "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Inserisci prima una lunghezza delta (positiva o negativa), poi fai clic su un oggetto.",
   "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Inserisci prima una percentuale maggiore di 0, poi fai clic su un oggetto.",
   "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Inserisci prima una lunghezza totale maggiore di 0, poi fai clic su un oggetto.",
-  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Il layer \"{layer}\" nei riferimenti allegati rimane invariato."
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Il layer \"{layer}\" nei riferimenti allegati rimane invariato.",
+  "Parts & Workshop (mm, 1:1)": "Pezzi e officina (mm, 1:1)",
+  "mm · 1:1 · Empty metric drawing": "mm · 1:1 · Disegno metrico vuoto",
+  "in · 1:1 · Empty inch drawing": "in · 1:1 · Disegno vuoto in pollici",
+  "mm · 1:50 · Rooms, walls & doors on A3": "mm · 1:50 · Stanze, muri e porte su A3",
+  "mm · 1:1 · Plates, brackets & workshop parts": "mm · 1:1 · Piastre, staffe e pezzi d'officina",
+  "mm · 1:50 · Ready-made office floor plan": "mm · 1:50 · Planimetria ufficio pronta",
+  "mm · 1:1 · Ready-made flange drawing": "mm · 1:1 · Disegno flangia pronto",
+  "{template}: scale 1:{scale}, active layer {layer}.": "{template}: scala 1:{scale}, layer attivo {layer}."
 }

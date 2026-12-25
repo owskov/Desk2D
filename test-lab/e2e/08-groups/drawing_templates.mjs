@@ -37,19 +37,39 @@ export default {
             'Blank Metric (mm)',
             'Blank Imperial (in)',
             'Empty Floor Plan Sheet (mm, 1:50)',
+            'Parts & Workshop (mm, 1:1)',
             'Architectural Floor Plan (mm)',
             'Mechanical Mounting Flange (mm)',
           ]) {
             assert(text.includes(label), `Welcome missing template "${label}"`);
+          }
+          for (const desc of [
+            'mm · 1:1 · Empty metric drawing',
+            'in · 1:1 · Empty inch drawing',
+            'mm · 1:50 · Rooms, walls & doors on A3',
+            'mm · 1:1 · Plates, brackets & workshop parts',
+            'mm · 1:50 · Ready-made office floor plan',
+            'mm · 1:1 · Ready-made flange drawing',
+          ]) {
+            assert(text.includes(desc), `Welcome missing template description "${desc}"`);
           }
           // Pick Empty Floor Plan Sheet (mm, 1:50) and click Start drawing
           await setup.getByTestId('welcome-template-floorplan-empty-mm').click();
           await setup.locator('.btn-primary').click();
           await setup.waitFor({ state: 'detached', timeout: 5000 });
 
+          // Status bar must show 1:50 (matching dimensions & text), and post-selection notice states scale + active layer
+          const statusScale = (await page.getByTestId('status-scale-btn').innerText()).trim();
+          assert(statusScale === '1:50', `Expected Status Bar scale 1:50 on Empty Floor Plan Sheet, got "${statusScale}"`);
+          const outcomeBar = page.getByTestId('command-outcome-bar');
+          await outcomeBar.waitFor({ state: 'visible', timeout: 4000 });
+          const outcomeText = (await outcomeBar.innerText()).replace(/\s+/g, ' ');
+          assert(outcomeText.includes('1:50') && outcomeText.includes('A-WALL'), `Post-selection notice missing scale/layer: "${outcomeText}"`);
+
           const doc = await getActiveDoc(page);
           assert(doc.entities.length === 0, `Empty floor plan sheet must start with 0 entities, got ${doc.entities.length}`);
           assert(doc.settings.units === 'mm', `Expected mm units, got ${doc.settings.units}`);
+          assert(doc.settings.annotativeScale === 50, `Expected annotativeScale 50, got ${doc.settings.annotativeScale}`);
           assert(doc.settings.mlineWidth === 150, `Expected 150 mm wall width, got ${doc.settings.mlineWidth}`);
           assert(doc.settings.textHeight === 180, `Expected 180 mm text height, got ${doc.settings.textHeight}`);
           assert(doc.currentLayer === 'A-WALL', `Expected active layer A-WALL, got ${doc.currentLayer}`);
@@ -110,18 +130,30 @@ export default {
           assert(await page.getByTestId('new-template-menu').count() === 0, '+ click must not open a template menu');
           assert((await getActiveDoc(page)).entities.length === 0, '+ must create an empty drawing');
 
-          // 2. Clicking the small arrow beside + shows Blank Templates, Sample Drawings & Open Template File
+          // 2. Clicking the small arrow beside + shows Blank Templates, Sample Drawings, descriptions & Open Template File
           await page.getByTestId('tabs-new-template-menu').click();
           const tplMenu = page.getByTestId('new-template-menu');
           await tplMenu.waitFor({ state: 'visible', timeout: 4000 });
           const tplMenuText = await tplMenu.textContent();
           assert(tplMenuText.includes('Blank Templates') && tplMenuText.includes('Sample Drawings'), `+ ▾ menu missing sections: ${tplMenuText}`);
+          assert(tplMenuText.includes('mm · 1:50 · Rooms, walls & doors on A3'), `+ ▾ menu missing floor plan description: ${tplMenuText}`);
+          assert(tplMenuText.includes('mm · 1:1 · Plates, brackets & workshop parts'), `+ ▾ menu missing workshop description: ${tplMenuText}`);
           assert(tplMenuText.includes('Open Template File (.dwt / .f2dt)…'), '+ ▾ menu missing Open Template File');
           await tplMenu.getByTestId('new-template-floorplan-empty-mm').click();
           await tplMenu.waitFor({ state: 'detached', timeout: 4000 });
           assert((await getActiveDoc(page)).currentLayer === 'A-WALL', '+ ▾ Empty Floor Plan Sheet did not activate A-WALL');
+          assert((await page.getByTestId('status-scale-btn').innerText()).trim() === '1:50', 'Status Bar did not show 1:50 after + ▾ floor plan');
 
-          // 3. File ▾ has "New from Template" directly under "New Blank Drawing"
+          // Clicking Status Bar scale 1:50 opens CANNOSCALE and switching to 1:10 syncs display, dimStyle.scale, and textHeight
+          await page.getByTestId('status-scale-btn').click();
+          await page.getByRole('button', { name: /^1:10$/ }).click();
+          await waitRaf(page);
+          assert((await page.getByTestId('status-scale-btn').innerText()).trim() === '1:10', 'Status Bar did not update to 1:10');
+          const afterScale = await getActiveDoc(page);
+          assert(afterScale.dimStyle.scale === 10 && afterScale.settings.annotativeScale === 10, `Scale switch did not sync dimStyle.scale: ${JSON.stringify(afterScale.dimStyle)}`);
+          assert(Math.abs(afterScale.settings.textHeight - 36) < 0.01, `Expected scaled textHeight 36, got ${afterScale.settings.textHeight}`);
+
+          // 3. File ▾ has "New from Template" directly under "New Blank Drawing" with descriptions and Parts & Workshop (mm, 1:1)
           await page.getByTestId('ribbon-file-menu').click();
           const fileMenu = page.getByTestId('file-menu-dropdown');
           await fileMenu.waitFor({ state: 'visible', timeout: 4000 });
@@ -132,16 +164,45 @@ export default {
           await fileMenu.getByTestId('file-menu-new-from-template').click();
           const sub = fileMenu.getByTestId('file-menu-templates-list');
           await sub.waitFor({ state: 'visible', timeout: 4000 });
-          await sub.getByTestId('file-menu-template-blank-in').click();
+          const subText = await sub.textContent();
+          assert(subText.includes('mm · 1:1 · Plates, brackets & workshop parts'), `File ▾ submenu missing workshop description: ${subText}`);
+          await sub.getByTestId('file-menu-template-workshop-part-mm').click();
           await fileMenu.waitFor({ state: 'detached', timeout: 4000 });
-          assert((await getActiveDoc(page)).settings.units === 'in', 'File ▾ -> New from Template -> Blank Imperial did not use inches');
+          const workshopDoc = await getActiveDoc(page);
+          assert(workshopDoc.entities.length === 0 && workshopDoc.settings.units === 'mm' && workshopDoc.dimStyle.scale === 1, 'Parts & Workshop (mm, 1:1) did not initialize empty 1:1 mm drawing');
+          assert((await page.getByTestId('status-scale-btn').innerText()).trim() === '1:1', 'Parts & Workshop Status Bar scale was not 1:1');
+          const wsNotice = (await page.getByTestId('command-outcome-bar').innerText()).replace(/\s+/g, ' ');
+          assert(wsNotice.includes('1:1') && /\b0\b/.test(wsNotice), `Parts & Workshop post-selection notice missing 1:1 or layer 0: "${wsNotice}"`);
 
-          // 4. Top-right Drawings… dropdown uses the exact same 2 groups and 5 names
+          // 4. Verify zero horizontal clipping of template descriptions at 1280x720 in a long language (German)
+          await page.getByTestId('lang-toggle-btn').click();
+          await page.getByTestId('lang-opt-de').click();
+          await waitRaf(page);
+          await page.getByTestId('tabs-new-template-menu').click();
+          const deMenu = page.getByTestId('new-template-menu');
+          await deMenu.waitFor({ state: 'visible', timeout: 4000 });
+          const clippedDe = await deMenu.evaluate((el) => {
+            const rect = el.getBoundingClientRect();
+            const items = [...el.querySelectorAll('.template-menu-item-desc, .file-menu-item-label')];
+            const bad = [];
+            if (rect.right > window.innerWidth + 1 || rect.left < -1) bad.push(`menu out of viewport: ${rect.left}..${rect.right}`);
+            for (const it of items) {
+              if (it.scrollWidth > it.clientWidth + 2) bad.push(`clipped: "${it.textContent}" (${it.scrollWidth}>${it.clientWidth})`);
+            }
+            return bad;
+          });
+          assert(clippedDe.length === 0, `German + ▾ template menu clipped at 1280px: ${clippedDe.join('; ')}`);
+          await page.keyboard.press('Escape');
+          await page.getByTestId('lang-toggle-btn').click();
+          await page.getByTestId('lang-opt-en').click();
+          await waitRaf(page);
+
+          // 5. Top-right Drawings… dropdown uses the exact same 2 groups and 6 names
           const groups = await page.locator('.sample-select optgroup').evaluateAll((gs) =>
             gs.map((g) => ({ label: g.label, options: [...g.querySelectorAll('option')].map((o) => o.textContent.trim()) })),
           );
           assert(JSON.stringify(groups) === JSON.stringify([
-            { label: 'Blank Templates', options: ['Blank Metric (mm)', 'Blank Imperial (in)', 'Empty Floor Plan Sheet (mm, 1:50)'] },
+            { label: 'Blank Templates', options: ['Blank Metric (mm)', 'Blank Imperial (in)', 'Empty Floor Plan Sheet (mm, 1:50)', 'Parts & Workshop (mm, 1:1)'] },
             { label: 'Sample Drawings', options: ['Architectural Floor Plan (mm)', 'Mechanical Mounting Flange (mm)'] },
           ]), `Top-right Drawings… mismatch: ${JSON.stringify(groups)}`);
 
