@@ -5,7 +5,7 @@ const near = (a, b, tol = 1e-3) => Math.abs(a - b) <= tol;
 export default {
   id: 'command_repeat_undo',
   title: 'Ctrl+Z, U, and Undo button undo the last step inside repeating commands and keep options; Ctrl+Y redoes cleanly',
-  commands: ['FILLET', 'TRIM', 'OFFSET', 'COPY', 'LINE', 'U', 'REDO'],
+  commands: ['FILLET', 'TRIM', 'EXTEND', 'OFFSET', 'COPY', 'LINE', 'MIRROR', 'ROTATE', 'MOVE', 'STRETCH', 'CHAMFER', 'ARRAY', 'BREAK', 'U', 'REDO'],
   async run(ctx) {
     const { assert, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf, submitCli, recordStep } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage({
@@ -191,6 +191,138 @@ export default {
           assert((await summary()).undoDepth === depthBeforeModal, 'Ctrl+Z with open dialog must not undo drawing');
           await key('Escape');
           return 'CLI text input kept native Ctrl+Z; open Settings modal unaffected by Ctrl+Z';
+        },
+      );
+
+      await recordStep(
+        'MIRROR, ROTATE, MOVE, STRETCH, CHAMFER, ARRAY, EXTEND, BREAK keep prior FILLET on Ctrl+Z/U; Esc after work says Done',
+        'FILLET R=8 > half-way into MIRROR/ROTATE/MOVE/STRETCH/CHAMFER/ARRAY/EXTEND/BREAK > Ctrl+Z & U > verify FILLET intact + Esc Done',
+        'Every multi-step command steps back inside itself without removing the prior FILLET; Esc after completed work reports Done instead of *Cancel*',
+        async () => {
+          // Ensure the L-corner has a committed FILLET arc before testing all commands
+          await submitCli(page, 'FILLET');
+          await submitCli(page, 'R');
+          await submitCli(page, '8');
+          await click(80, 0);
+          await click(100, 50);
+          // Esc after completed FILLET must report Done (1 corner rounded), NOT *Cancel*
+          await key('Escape');
+          const logsAfterFilletEsc = (await summary()).lastLogs || [];
+          assert(
+            logsAfterFilletEsc.some((l) => /FILLET: Done \(1 corner rounded\)\./.test(l)),
+            `Esc after FILLET must say Done, got ${JSON.stringify(logsAfterFilletEsc.slice(-3))}`,
+          );
+          const docBase = await getActiveDoc(page);
+          const filletArc = docBase.entities.find((e) => e.type === 'arc');
+          assert(Boolean(filletArc), 'Expected prerequisite FILLET arc before mid-command checks');
+          const depthBase = (await summary()).undoDepth;
+          const assertFilletIntact = async (label) => {
+            const d = await getActiveDoc(page);
+            assert(d.entities.some((e) => e.id === filletArc.id), `${label}: prior FILLET arc disappeared!`);
+            assert((await summary()).undoDepth === depthBase, `${label}: prior undoDepth changed (${(await summary()).undoDepth} vs ${depthBase})`);
+          };
+
+          // 1. MIRROR: verb-first pick -> Ctrl+Z -> 0-step Ctrl+Z -> pick -> Enter -> 1st pt -> 2nd pt -> U -> Ctrl+Z
+          await submitCli(page, 'MIRROR');
+          await click(50, 20);
+          await key('Control+z');
+          assert((await summary()).activeCommand?.name === 'MIRROR', 'Ctrl+Z in MIRROR SELECT must stay in MIRROR');
+          await assertFilletIntact('MIRROR SELECT Ctrl+Z');
+          await key('Control+z');
+          assert((await summary()).activeCommand?.name === 'MIRROR', '0-step Ctrl+Z in MIRROR must stay in MIRROR');
+          await assertFilletIntact('MIRROR 0-step Ctrl+Z');
+          await click(50, 20);
+          await submitCli(page, '');
+          await click(50, 0);
+          await click(50, 40);
+          await submitCli(page, 'U');
+          assert((await summary()).activeCommand?.name === 'MIRROR' && (await summary()).activeCommand?.step === 1, 'U in MIRROR Yes/No must step back to 2nd mirror point');
+          await page.getByTestId('ribbon-undo').click();
+          await waitRaf(page);
+          assert((await summary()).activeCommand?.name === 'MIRROR' && (await summary()).activeCommand?.step === 0, 'Undo button in MIRROR must clear 1st mirror point');
+          await assertFilletIntact('MIRROR step back');
+          await key('Escape');
+
+          // 2. ROTATE: pick -> Enter -> base -> R -> Ctrl+Z -> U -> 0-step Ctrl+Z
+          await submitCli(page, 'ROTATE');
+          await click(50, 20);
+          await submitCli(page, '');
+          await click(50, 0);
+          await submitCli(page, 'R');
+          await key('Control+z');
+          assert((await summary()).activeCommand?.name === 'ROTATE' && (await summary()).activeCommand?.step === 1, 'Ctrl+Z in ROTATE Reference must return to angle prompt');
+          await submitCli(page, 'U');
+          assert((await summary()).activeCommand?.name === 'ROTATE' && (await summary()).activeCommand?.step === 0, 'U in ROTATE must clear base point');
+          await assertFilletIntact('ROTATE');
+          await key('Escape');
+
+          // 3. MOVE: pick -> Enter -> base -> Ctrl+Z -> U
+          await submitCli(page, 'MOVE');
+          await click(50, 20);
+          await submitCli(page, '');
+          await click(50, 0);
+          await key('Control+z');
+          assert((await summary()).activeCommand?.name === 'MOVE' && (await summary()).activeCommand?.step === 0, 'Ctrl+Z in MOVE must clear base point');
+          await submitCli(page, 'U');
+          assert((await summary()).activeCommand?.name === 'MOVE', 'U in MOVE must return to SELECT');
+          await assertFilletIntact('MOVE');
+          await key('Escape');
+
+          // 4. STRETCH: 1st corner -> Ctrl+Z -> 0-step U
+          await submitCli(page, 'STRETCH');
+          await click(40, -10);
+          await key('Control+z');
+          assert((await summary()).activeCommand?.name === 'STRETCH' && (await summary()).activeCommand?.step === 0, 'Ctrl+Z in STRETCH must clear 1st corner');
+          await submitCli(page, 'U');
+          await assertFilletIntact('STRETCH');
+          await key('Escape');
+
+          // 5. CHAMFER: D -> 4 -> U -> Ctrl+Z
+          await submitCli(page, 'CHAMFER');
+          await submitCli(page, 'D');
+          await submitCli(page, '4');
+          await submitCli(page, 'U');
+          assert((await summary()).activeCommand?.name === 'CHAMFER', 'U in CHAMFER D2 must stay in CHAMFER');
+          await key('Control+z');
+          await assertFilletIntact('CHAMFER');
+          await key('Escape');
+
+          // 6. ARRAY (verb-first SELECT) & -ARRAY: Ctrl+Z and U keep FILLET
+          await submitCli(page, 'ARRAY');
+          await click(50, 20);
+          await key('Control+z');
+          assert((await summary()).activeCommand?.name === 'ARRAY', 'Ctrl+Z in ARRAY SELECT must stay in ARRAY');
+          await assertFilletIntact('ARRAY');
+          await key('Escape');
+
+          await submitCli(page, '-ARRAY');
+          await click(50, 20);
+          await submitCli(page, '');
+          await submitCli(page, 'R');
+          await submitCli(page, '3');
+          await submitCli(page, 'U');
+          assert((await summary()).activeCommand?.name === '-ARRAY', 'U in -ARRAY must step back');
+          await assertFilletIntact('-ARRAY');
+          await key('Escape');
+
+          // 7. EXTEND: 0-step Ctrl+Z & U keep FILLET
+          await submitCli(page, 'EXTEND');
+          await key('Control+z');
+          assert((await summary()).activeCommand?.name === 'EXTEND', 'Ctrl+Z in EXTEND must stay in EXTEND');
+          await submitCli(page, 'U');
+          await assertFilletIntact('EXTEND');
+          await key('Escape');
+
+          // 8. BREAK: pick object -> Ctrl+Z -> 0-step U keep FILLET
+          await submitCli(page, 'BREAK');
+          await click(50, 20);
+          await key('Control+z');
+          assert((await summary()).activeCommand?.name === 'BREAK' && (await summary()).activeCommand?.step === 0, 'Ctrl+Z in BREAK must clear 1st break point');
+          await submitCli(page, 'U');
+          await assertFilletIntact('BREAK');
+          await key('Escape');
+
+          return 'All 10 priority commands kept prior FILLET intact on Ctrl+Z, Undo button, and U; Esc after FILLET logged Done';
         },
       );
 

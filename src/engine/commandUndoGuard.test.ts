@@ -100,7 +100,6 @@ describe('classifyActiveCommandCtrlZ — open CLI prompts vs drawing commands (K
       ['UCS options', cmdState({ name: 'UCS', step: 0 })],
       ['RENAME kind', cmdState({ name: 'RENAME', step: 0, mode: 'RENAME_KIND' })],
       ['FINDBLOCKS name', cmdState({ name: 'FINDBLOCKS', step: 1, mode: 'NAME' })],
-      ['-ARRAY type', cmdState({ name: '-ARRAY', step: 0, mode: 'TYPE', entityIds: ['l1'] })],
       ['SELECTSIMILAR REFINE', cmdState({ name: 'SELECTSIMILAR', step: 0, mode: 'REFINE' })],
       ['SELLAYER', cmdState({ name: 'SELLAYER', step: 0 })],
       ['ATTDEF NEXT_TAG', cmdState({ name: 'ATTDEF', step: 0, mode: 'NEXT_TAG' })],
@@ -116,10 +115,10 @@ describe('classifyActiveCommandCtrlZ — open CLI prompts vs drawing commands (K
   it('mid-drawing and step-0 drawing/editing commands classify accurately', () => {
     const doc = docWithLine();
 
-    // Non-repeating step-0 drawing/editing commands -> cancel_and_undo
-    for (const cmd of ['CIRCLE', 'ARC', 'RECTANG', 'MOVE', 'DCHORIZ']) {
+    // Multi-step drawing/editing commands use step_undo even at step 0 (never silently undo prior drawing)
+    for (const cmd of ['CIRCLE', 'ARC', 'RECTANG', 'MOVE', 'DCHORIZ', 'MIRROR', 'ROTATE', 'STRETCH', 'BREAK', 'DIMLINEAR']) {
       const started = startCommand(cmd, doc, new Set()).nextState!;
-      expect(classifyActiveCommandCtrlZ(started), `step-0 ${cmd}`).toBe('cancel_and_undo');
+      expect(classifyActiveCommandCtrlZ(started), `step-0 ${cmd}`).toBe('step_undo');
     }
 
     // Repeating and point-by-point step-undo commands stay in command (step_undo) even at 0 steps
@@ -139,10 +138,10 @@ describe('classifyActiveCommandCtrlZ — open CLI prompts vs drawing commands (K
     const pl2 = handleCommandPoint(pl1, { x: 20, y: 0 }, doc, 5).nextState!;
     expect(classifyActiveCommandCtrlZ(pl2)).toBe('step_undo');
 
-    // Mid-command MOVE after placing base point -> cancel_only
+    // Mid-command MOVE after placing base point -> step_undo (clears base point without cancelling MOVE)
     const mvStart = startCommand('MOVE', doc, new Set(['l1'])).nextState!;
     const mvBase = handleCommandPoint(mvStart, { x: 0, y: 0 }, doc, 5).nextState!;
-    expect(classifyActiveCommandCtrlZ(mvBase)).toBe('cancel_only');
+    expect(classifyActiveCommandCtrlZ(mvBase)).toBe('step_undo');
 
     // Mid-command GCSMOOTH after clicking 1st object -> step_undo (clears first pick without leaving GCSMOOTH)
     const smStart = startCommand('GCSMOOTH', doc, new Set()).nextState!;
@@ -178,12 +177,12 @@ describe('classifyActiveCommandCtrlZ — open CLI prompts vs drawing commands (K
     const peditSt = startCommand('PEDIT', polyDoc, new Set(['p1'])).nextState!;
     expect(classifyActiveCommandCtrlZ(peditSt)).toBe('cancel_only');
 
-    // Real LEADER text mode after placing points -> step_undo? Wait: LEADER in TEXT mode has points placed
+    // Real LEADER text mode after placing points -> step_undo (returns to leader points without cancelling or undoing earlier work)
     const ldr = startCommand('LEADER', doc, new Set()).nextState!;
     const ldr1 = handleCommandPoint(ldr, { x: 0, y: 0 }, doc, 5).nextState!;
     const ldr2 = handleCommandPoint(ldr1, { x: 20, y: 20 }, doc, 5).nextState!;
     const ldrText = handleCommandInput(ldr2, '', doc, null, 5).nextState!;
     expect(ldrText.mode).toBe('TEXT');
-    expect(classifyActiveCommandCtrlZ(ldrText)).toBe('cancel_only');
+    expect(classifyActiveCommandCtrlZ(ldrText)).toBe('step_undo');
   });
 });
