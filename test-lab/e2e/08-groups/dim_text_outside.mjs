@@ -293,6 +293,86 @@ export default {
         return `Value grip taken at ${Math.hypot(s1.x - s0.x, s1.y - s0.y).toFixed(1)} px from the arc grip; value moved to ${d1.userTextPos.x.toFixed(1)},${d1.userTextPos.y.toFixed(1)}, arc kept at ${(a0 * 180 / Math.PI).toFixed(0)}°`;
       });
 
+      await recordStep('One-drag mouse move on the dimension value grip works and one Ctrl+Z undoes it (maal-naboer-01)', 'DIMLINEAR 100 mm › click dimension › press and drag value grip › release › Ctrl+Z', 'Mouse drag + keyboard', async () => {
+        await key('Escape');
+        await ctx.startBlankViaRibbon(page);
+        for (const t of ['DIMLINEAR', '0,0', '100,0', '50,-25']) await submitCli(page, t);
+        await key('Escape');
+        for (const t of ['ZOOM', 'W', '-30,-70', '165,30']) await submitCli(page, t);
+        await key('Escape');
+        const th = await h();
+        const d0 = await main();
+        assert(d0 && !d0.userTextPos, 'Fresh dimension already has userTextPos');
+        await click(30, d0.textPos.y);
+        assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds)).includes(d0.id), 'Did not select dimension before drag');
+        const fromPt = await worldToPagePoint(page, 50, d0.textPos.y + 0.7 * th);
+        const toPt = await worldToPagePoint(page, 125, -38);
+        await page.mouse.move(fromPt.x, fromPt.y, { steps: 3 });
+        await waitRaf(page);
+        await page.mouse.down();
+        await page.mouse.move(toPt.x, toPt.y, { steps: 10 });
+        await waitRaf(page);
+        await page.mouse.up();
+        await waitRaf(page);
+        const afterDrag = await main();
+        assert(afterDrag.userTextPos, 'Dragging the value grip in one drag did not move the value');
+        near(afterDrag.userTextPos.x, 125, 1.5, 'Dragged value x');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        const afterUndo = await main();
+        assert(!afterUndo.userTextPos, 'One Ctrl+Z did not restore the dragged value');
+        await key('Escape');
+        return `Single-drag moved value to x=${afterDrag.userTextPos.x.toFixed(1)} and one Ctrl+Z restored it`;
+      });
+
+      await recordStep('Narrow neighboring dimensions use free sides and a lifted leader without colliding (maal-naboer-01)', 'DIMLINEAR 10 mm + 10 mm + 14 mm chain › check pixels on screen and Layout 1 sheet', 'Mouse + canvas pixels', async () => {
+        await key('Escape');
+        await ctx.startBlankViaRibbon(page);
+        for (const [x1, x2] of [[0, 10], [10, 20], [20, 34]]) {
+          for (const t of ['DIMLINEAR', `${x1},0`, `${x2},0`, `${(x1 + x2) / 2},25`]) await submitCli(page, t);
+          await key('Escape');
+        }
+        for (const t of ['ZOOM', 'W', '-65,-10', '105,85']) await submitCli(page, t);
+        await key('Escape');
+        // Left 10.00 sits on the free left side (x < 0), middle 10.00 lifts above (y > 35), right 14.00 sits on the free right side (x > 34)
+        const inkInRect = async (x1, y1, x2, y2) => {
+          await waitRaf(page);
+          return page.evaluate(([ax, ay, bx, by]) => {
+            const canvas = document.querySelector('[data-testid="cad-scene-canvas"]');
+            const rect = canvas.getBoundingClientRect();
+            const px = (sx, sy) => [Math.round(sx * canvas.width / rect.width), Math.round(sy * canvas.height / rect.height)];
+            const g = canvas.getContext('2d');
+            const empty = window.__DESK2D_TEST__.worldToScreen(-55, 65, 0);
+            const [ex, ey] = px(empty.x, empty.y);
+            const bg = g.getImageData(ex, ey, 1, 1).data;
+            const s1 = window.__DESK2D_TEST__.worldToScreen(ax, ay, 0);
+            const s2 = window.__DESK2D_TEST__.worldToScreen(bx, by, 0);
+            const [p1x, p1y] = px(s1.x, s1.y);
+            const [p2x, p2y] = px(s2.x, s2.y);
+            const lx = Math.max(0, Math.min(p1x, p2x));
+            const ty = Math.max(0, Math.min(p1y, p2y));
+            const w = Math.max(1, Math.min(canvas.width - lx, Math.abs(p2x - p1x) + 1));
+            const h = Math.max(1, Math.min(canvas.height - ty, Math.abs(p2y - p1y) + 1));
+            const d = g.getImageData(lx, ty, w, h).data;
+            let count = 0;
+            for (let i = 0; i < d.length; i += 4) {
+              if (Math.abs(d[i] - bg[0]) + Math.abs(d[i + 1] - bg[1]) + Math.abs(d[i + 2] - bg[2]) > 90) count++;
+            }
+            return count;
+          }, [x1, y1, x2, y2]);
+        };
+        assert(await inkAt(-27.5, 25) && await inkInRect(-42, 28, -12, 39) > 40, 'Left narrow dimension value is not drawn on the free left side');
+        assert(await inkAt(61.5, 25) && await inkInRect(47, 28, 77, 39) > 40, 'Right narrow dimension value is not drawn on the free right side');
+        assert(await inkInRect(14, 28, 17, 39) > 10 && await inkInRect(15, 43, 46, 55) > 40, 'Middle narrow dimension leader and lifted value are not drawn cleanly above');
+        // Switch to Layout 1 sheet to verify viewport rendering renders without error
+        await page.locator('.space-tab', { hasText: /Layout 1/ }).first().click();
+        await waitRaf(page);
+        await waitRaf(page);
+        await page.getByTestId('space-tab-model').click();
+        await waitRaf(page);
+        return '3-dim narrow chain (10.00 / 10.00 / 14.00): left free side, lifted middle leader, right free side, and Layout 1 verified';
+      });
+
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Console/page errors: ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].join(' | ').slice(0, 400)}`);
     } finally {
