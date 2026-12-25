@@ -1308,7 +1308,8 @@
         "W wierszu można umieścić wyrażenie LISP, np. (setq r 10), a potem użyć !r jako wartości wejściowej."
       ],
       "tips": [
-        "W razie literówki w nazwie polecenia błąd podaje numer wiersza i sugeruje najbliższe polecenie (CIRCEL → CIRCLE). Skrypt działający dłużej niż 10 sekund zatrzymuje się na osiągniętym wierszu; to, co już zostało wykonane, zostaje zachowane, a jedno Ctrl+Z to cofa."
+        "W razie literówki w nazwie polecenia błąd podaje numer wiersza i sugeruje najbliższe polecenie (CIRCEL → CIRCLE).",
+        "Skrypt działa do końca, niezależnie od długości. Długi skrypt pokazuje postęp (Wiersz n z m); Esc lub Zatrzymaj kończy go między dwoma poleceniami. To, co już wykonano, zostaje zachowane, jedno Ctrl+Z to cofa, a komunikat podaje wiersz. LISP w skrypcie jest zatrzymywany po 10 sekundach na wyrażenie."
       ]
     },
     "scripts-lisp": {

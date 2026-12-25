@@ -1381,7 +1381,8 @@
         "Sie können einen LISP-Ausdruck in eine Zeile setzen, z. B. (setq r 10), und anschließend !r als Eingabe verwenden."
       ],
       "tips": [
-        "Ist ein Befehlsname falsch geschrieben, nennt die Fehlermeldung die Zeilennummer und schlägt den ähnlichsten Befehl vor (CIRCEL → CIRCLE). Ein Skript, das länger als 10 Sekunden läuft, stoppt an der erreichten Zeile; was bis dahin lief, bleibt erhalten, und ein Ctrl+Z macht es rückgängig."
+        "Ist ein Befehlsname falsch geschrieben, nennt die Fehlermeldung die Zeilennummer und schlägt den ähnlichsten Befehl vor (CIRCEL → CIRCLE).",
+        "Ein Skript läuft bis zum Ende, egal wie lang es ist. Ein langes Skript zeigt seinen Fortschritt (Zeile n von m); Esc oder Stopp beendet es zwischen zwei Befehlen. Was bereits lief, bleibt erhalten, ein Ctrl+Z macht es rückgängig, und die Meldung nennt die Zeile. LISP in einem Skript wird nach 10 Sekunden pro Ausdruck gestoppt."
       ]
     },
     "scripts-lisp": {

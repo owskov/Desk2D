@@ -401,7 +401,7 @@ import {
   type MinimalChangeAnchors,
   type InteractiveConstraintPickSpec,
 } from '@parametric/index';
-import { evaluateTableFormulas, HostHistoryState, loadStartupLisp, runAutoLisp, UndoControlMode } from '@scripting/index';
+import { evaluateTableFormulas, HostHistoryState, installScriptRunInputGuard, loadStartupLisp, runAutoLisp, UndoControlMode } from '@scripting/index';
 import { screenToWorld, type UxCanvasOverlay } from '@renderer/index';
 import {
   ActiveCommandState,
@@ -614,6 +614,9 @@ const ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_E
 const ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
 const LocalAgentPanel = ENABLE_MCP ? React.lazy(() => import('./components/LocalAgentPanel')) : null;
 const LOCAL_CHAT = ENABLE_MCP && Boolean(getTauriInvoke());
+// A long .scr runs in slices: while it runs, keys, paste and drops never reach the drawing (script-lang-koersel-01).
+// Installed at load, so it comes before every other key handler.
+if (typeof window !== 'undefined') installScriptRunInputGuard(window);
 /**
  * The engine of an AI-agent window (`desk2d --mcp-worker`) is started once per page; it reaches the
  * current React state through this bridge, which every render refreshes.
@@ -2656,9 +2659,11 @@ export const App: React.FC = () => {
     [],
   );
 
-  // Warn on browser unload when any drawing (or active BEDIT session) has unsaved edits
+  // Warn on browser unload when any drawing (or active BEDIT session) has unsaved edits, or a long script is running
+  // (its result is not in the drawing yet, so closing would lose it: same question as for unsaved work).
+  const [scriptRunActive, setScriptRunActive] = useState(false);
   useEffect(() => {
-    const anyDirty = tabs.some((t) => t.dirty || Boolean(t.beditSession?.dirty));
+    const anyDirty = tabs.some((t) => t.dirty || Boolean(t.beditSession?.dirty)) || scriptRunActive;
     const anyUserDrawingOpen = tabs.some(
       (t) => t.dirty || t.doc.entities.length > 0 || Boolean(t.sourceFileName) || Boolean(t.beditSession),
     );
@@ -2677,7 +2682,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [tabs, appUpdate.bundleKind]);
+  }, [tabs, appUpdate.bundleKind, scriptRunActive]);
 
   const mutateTab = useCallback(
     (updater: (tab: DocTabState) => DocTabState) => {
@@ -12020,6 +12025,7 @@ export const App: React.FC = () => {
               if (anyDirtyRef.current) writeAutosaveIfNewer(undefined, true);
             }}
             onRunSuccess={() => recordUsageWorkflowDone('scripting')}
+            onLongRunChange={setScriptRunActive}
             lispEnv={currentTab.lispEnv}
             hostHistory={
               currentTab.beditSession
@@ -12951,7 +12957,7 @@ export const App: React.FC = () => {
         appUpdate={appUpdate}
         updateTelemetryConsent={updateTelemetryConsent}
         usageCounterEnabled={usageCounterEnabled}
-        hasUnsavedWork={tabs.some(t => t.dirty || (appUpdate.bundleKind === 'msix' ? !!t.beditSession : !!t.beditSession?.dirty))}
+        hasUnsavedWork={scriptRunActive || tabs.some(t => t.dirty || (appUpdate.bundleKind === 'msix' ? !!t.beditSession : !!t.beditSession?.dirty))}
         hasActiveBedit={tabs.some(t => appUpdate.bundleKind === 'msix' ? !!t.beditSession : !!t.beditSession?.dirty)}
         onUpdateAppUpdateMode={handleUpdateAppUpdateMode}
         onUpdateTelemetryConsent={handleUpdateTelemetryConsent}

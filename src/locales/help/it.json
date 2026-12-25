@@ -1306,7 +1306,8 @@
         "Puoi inserire un'espressione LISP su una riga, es. (setq r 10) e poi usare !r come input."
       ],
       "tips": [
-        "Se un nome comando contiene un refuso, l'errore indica il numero di riga e suggerisce il comando più vicino (CIRCEL → CIRCLE). Uno script che dura più di 10 secondi si ferma alla riga raggiunta; ciò che è già stato eseguito resta, e un solo Ctrl+Z lo annulla."
+        "Se un nome comando contiene un refuso, l'errore indica il numero di riga e suggerisce il comando più vicino (CIRCEL → CIRCLE).",
+        "Uno script viene eseguito fino alla fine, qualunque sia la sua lunghezza. Uno script lungo mostra l'avanzamento (Riga n di m); Esc o Arresta lo termina tra due comandi. Ciò che è stato eseguito resta, un solo Ctrl+Z lo annulla e il messaggio indica la riga. Il LISP in uno script viene interrotto dopo 10 secondi per espressione."
       ]
     },
     "scripts-lisp": {
