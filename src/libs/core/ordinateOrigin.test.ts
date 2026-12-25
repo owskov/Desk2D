@@ -129,7 +129,8 @@ describe('ordinate dimensions measure from their own origin (facit A)', () => {
 
   it('A1/A2: the public R2018 sample opens with the AutoCAD values', async () => {
     const { doc } = await parseDwg(await readCorpus('dwg/r2018-ac1032-sample.dwg'), 'r2018-ac1032-sample.dwg');
-    expect(ordinatesOf(doc).map((d) => labelOf(d, doc))).toEqual(['Y=102.59', 'X=353.38']);
+    // The two ordinates use a style with DIMDSEP 44: AutoCAD LT 2027 shows 102,59 and 353,38 (Core Console check).
+    expect(ordinatesOf(doc).map((d) => labelOf(d, doc))).toEqual(['Y=102,59', 'X=353,38']);
   });
 
   it('A12: without Flags 2 the stored measurement picks the axis from the origin and the rotation', () => {
@@ -192,13 +193,13 @@ describe('ordinate origin survives saving (facit B)', () => {
     const bytes = writeDwgR2000(doc);
     const { doc: back } = await parseDwg(bytes, 'saved.dwg');
     const ords = ordinatesOf(back);
-    if (ords.length) expect(ords.map((d) => labelOf(d, back))).toEqual(['Y=102.59', 'X=353.38']);
+    if (ords.length) expect(ords.map((d) => labelOf(d, back))).toEqual(['Y=102,59', 'X=353,38']);
     else {
       // Written as plain geometry: the ordinate labels are text.
       const labels = [...back.entities, ...Object.values(back.blocks).flatMap((b) => b.entities)]
         .flatMap((e) => (e.type === 'text' || e.type === 'mtext' ? [e.text] : []))
         .filter((t) => /^[XY]=/.test(t));
-      expect(labels.sort()).toEqual(['X=353.38', 'Y=102.59']);
+      expect(labels.sort()).toEqual(['X=353,38', 'Y=102,59']);
     }
   });
 

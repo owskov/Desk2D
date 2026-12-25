@@ -248,6 +248,8 @@ export interface DimStyleFormValues {
   toleranceLower: number;
   altUnits: boolean;
   textMove?: 0 | 1 | 2;
+  /** The style's own decimal mark (DIMDSEP); undefined leaves it as it is. */
+  decimalSeparator?: DimStyle['decimalSeparator'];
 }
 
 export function findDimStyleByName(
@@ -274,6 +276,7 @@ export function dimStyleFormValues(ds: DimStyle): DimStyleFormValues {
     toleranceLower: ds.toleranceLower ?? 0.05,
     altUnits: Boolean(ds.altUnits),
     textMove: ds.textMove ?? 0,
+    decimalSeparator: ds.decimalSeparator ?? '.',
   };
 }
 
@@ -334,6 +337,11 @@ export function buildEditedDimStyle(
   }
   if (values.textMove !== undefined && values.textMove !== loaded.textMove) {
     next.textMove = values.textMove;
+  }
+  // '.' is the default: a style that never chose a comma keeps no value of its own.
+  if (values.decimalSeparator !== undefined && values.decimalSeparator !== loaded.decimalSeparator) {
+    if (values.decimalSeparator === ',') next.decimalSeparator = ',';
+    else delete next.decimalSeparator;
   }
   return next;
 }

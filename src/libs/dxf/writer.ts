@@ -69,6 +69,7 @@ import {
   DimensionEntity,
   DimStyle,
   DimStyleOverrides,
+  dimDecimalSeparatorCode,
   documentBBox,
   effectiveLinearRotation,
   effectiveDimLineIncrement,
@@ -1001,7 +1002,7 @@ const GRADIENT_DXF_NAMES: Record<string, string> = {
 };
 
 /** DimStyle override field → [DSTYLE dimvar code, XDATA value code]. */
-const DSTYLE_OVERRIDE_CODES: ReadonlyArray<[keyof DimStyleOverrides, number, number]> = [
+const DSTYLE_OVERRIDE_CODES: ReadonlyArray<[Exclude<keyof DimStyleOverrides, 'decimalSeparator'>, number, number]> = [
   ['textHeight', 140, 1040], // DIMTXT
   ['arrowSize', 41, 1040], // DIMASZ
   ['extOffset', 42, 1040], // DIMEXO
@@ -1032,6 +1033,7 @@ export function dimensionDstyleEntries(e: DimensionEntity): Array<[number, numbe
       const v = typeof raw === 'boolean' ? Number(raw) : raw;
       if (v !== undefined && Number.isFinite(v)) entries.push([dimvar, valueCode, valueCode === 1070 ? Math.round(v) : v]);
     }
+    if (ov.decimalSeparator) entries.push([278, 1070, dimDecimalSeparatorCode(ov.decimalSeparator)]); // DIMDSEP
   }
   for (const [dimvar, valueCode, raw] of e.dstyleUnmapped ?? []) {
     if (valueCode >= 1000 && valueCode !== 1001 && valueCode !== 1002 && valueCode !== 1005) entries.push([dimvar, valueCode, raw]);
@@ -3007,6 +3009,8 @@ function* buildDxfSteps(
   b.pair(70, doc.dimStyle.unitFormat ?? 2);
   b.pair(9, '$DIMZIN');
   b.pair(70, doc.dimStyle.zeroSuppression ?? 0);
+  b.pair(9, '$DIMDSEP');
+  b.pair(70, dimDecimalSeparatorCode(doc.dimStyle.decimalSeparator));
   b.pair(9, '$DIMTOFL');
   b.pair(70, doc.dimStyle.lineInside === false ? 0 : 1);
   if (doc.dimStyle.textInside !== undefined) { b.pair(9, '$DIMTIX'); b.pair(70, doc.dimStyle.textInside ? 1 : 0); }
@@ -3325,6 +3329,7 @@ function* buildDxfSteps(
     b.pair(170, ds.altUnits ? 1 : 0);
     b.pair(271, ds.precision);
     if (ds.unitFormat && ds.unitFormat !== 2) b.pair(277, ds.unitFormat);
+    if (ds.decimalSeparator === ',') b.pair(278, dimDecimalSeparatorCode(ds.decimalSeparator)); // DIMDSEP ('.' is the DXF default)
   }
   b.pair(0, 'ENDTAB');
 
