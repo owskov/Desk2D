@@ -211,10 +211,15 @@ export default {
         const inProps = await page.evaluate(() => Boolean(document.activeElement?.closest('[data-side-panel="props"]')));
         assert(inProps, 'F3: Ctrl+1 opening Properties must move focus inside [data-side-panel="props"]');
 
-        // Close Properties with Ctrl+1 again
+        // Close Properties immediately with a second Ctrl+1 (UT R2 regression: must close without Esc first and return focus to CLI)
         await page.keyboard.press('Control+1');
         await waitRaf(page);
-        return 'Ctrl+1 opens Properties and immediately places focus inside the panel';
+        await page.waitForTimeout(60);
+        const propsClosed = !(await page.locator('[data-side-panel="props"]').isVisible().catch(() => false));
+        const backOnCli = await page.evaluate(() => document.activeElement?.getAttribute('data-testid') === 'cli-input');
+        assert(propsClosed, 'F3/R2: Pressing Ctrl+1 a second time right after opening Properties must close it');
+        assert(backOnCli, 'F3/R2: Closing Properties via Ctrl+1 must return focus to cli-input');
+        return 'Ctrl+1 opens/focuses Properties and a second Ctrl+1 immediately closes it and restores CLI focus';
       });
 
       // ─── GROUP A: F8 Layer panel Enter + select Escape ──────────────────────

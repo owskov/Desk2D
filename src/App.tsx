@@ -1733,8 +1733,10 @@ export const App: React.FC = () => {
     requestAnimationFrame(() => {
       const panel = document.querySelector<HTMLElement>(`[data-side-panel="${id}"]`);
       if (!panel) return;
+      // Focus the first non-text control (e.g. Layer <select> when objects are selected) or the panel container
+      // itself when empty, so a second Ctrl+1 immediately toggles Properties closed instead of hitting a text input.
       const preferred = panel.querySelector<HTMLElement>(
-        '.dock-body select:not([disabled]), .dock-body button:not([disabled]), .dock-body input:not([type="hidden"]):not([disabled])',
+        '.dock-body select:not([disabled]), .dock-body button:not([disabled])',
       );
       (preferred ?? panel).focus({ preventScroll: true });
     });
@@ -12043,6 +12045,9 @@ export const App: React.FC = () => {
                     },
               );
             }}
+            aria-label={
+              trBi("Tab Actions: Save All, Export All as PDF, Close Others, Close All…", "Fanehandlinger: Gem alle, Eksportér alle som PDF, Luk andre, Luk alle…", uiLang)
+            }
             title={
               trBi("Tab Actions: Save All, Export All as PDF, Close Others, Close All…", "Fanehandlinger: Gem alle, Eksportér alle som PDF, Luk andre, Luk alle…", uiLang)
             }
