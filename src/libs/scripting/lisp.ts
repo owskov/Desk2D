@@ -42,6 +42,7 @@ import {
   sampleSplineEntity,
   STYLE_HANDLE_PREFIX,
   TextStyle,
+  upsertDimStyle,
   withScriptCommaReading,
 } from '@core/index';
 import {
@@ -3652,28 +3653,28 @@ function createBuiltins(): Map<string, LispBuiltin> {
         const n = requireNum(0, undefined, true);
         pushScriptUndoEntry(ctx, ctx.doc);
         ctx.mutationSeq++;
-        ctx.doc = { ...ctx.doc, dimStyle: { ...ctx.doc.dimStyle, scale: n } };
+        ctx.doc = upsertDimStyle(ctx.doc, { ...ctx.doc.dimStyle, scale: n }, true);
         return makeReal(ctx.doc.dimStyle.scale);
       }
       case 'DIMTXT': {
         const n = requireNum(0, undefined, true);
         pushScriptUndoEntry(ctx, ctx.doc);
         ctx.mutationSeq++;
-        ctx.doc = { ...ctx.doc, dimStyle: { ...ctx.doc.dimStyle, textHeight: n } };
+        ctx.doc = upsertDimStyle(ctx.doc, { ...ctx.doc.dimStyle, textHeight: n }, true);
         return makeReal(ctx.doc.dimStyle.textHeight);
       }
       case 'DIMASZ': {
         const n = requireNum(0, undefined, true);
         pushScriptUndoEntry(ctx, ctx.doc);
         ctx.mutationSeq++;
-        ctx.doc = { ...ctx.doc, dimStyle: { ...ctx.doc.dimStyle, arrowSize: n } };
+        ctx.doc = upsertDimStyle(ctx.doc, { ...ctx.doc.dimStyle, arrowSize: n }, true);
         return makeReal(ctx.doc.dimStyle.arrowSize);
       }
       case 'DIMDEC': {
         const n = requireInt(0, 8);
         pushScriptUndoEntry(ctx, ctx.doc);
         ctx.mutationSeq++;
-        ctx.doc = { ...ctx.doc, dimStyle: { ...ctx.doc.dimStyle, precision: n } };
+        ctx.doc = upsertDimStyle(ctx.doc, { ...ctx.doc.dimStyle, precision: n }, true);
         return ctx.doc.dimStyle.precision;
       }
       case 'CMDECHO': { const n = requireInt(0, 1); patchSettings({ cmdecho: n }); return n; }
