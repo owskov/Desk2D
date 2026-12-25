@@ -255,31 +255,30 @@ function trimArcToTangentPoint(arc: Arc2D, clickArc: Point2D, tanPt: Point2D): A
   const clickArcAngle = normalizeAngle(angleBetweenPoints(arc.center, clickArc));
   const tAng = normalizeAngle(angleBetweenPoints(arc.center, tanPt));
   const origSweep = arcSweepCCW(aStart, aEnd);
-  let clickOff = arcSweepCCW(aStart, clickArcAngle);
+  if (origSweep < 1e-5) return null;
+  let clickOff = normalizeAngle(clickArcAngle - aStart);
   if (clickOff > origSweep) {
     clickOff = clickOff - origSweep < TWO_PI - clickOff ? origSweep : 0;
   }
-  const tanOff = arcSweepCCW(aStart, tAng);
+  const tanOff = normalizeAngle(tAng - aStart);
+  const endOff = normalizeAngle(aEnd - tAng);
+  const atStart = tanOff < 1e-5 || tanOff > TWO_PI - 1e-5;
+  const atEnd = endOff < 1e-5 || endOff > TWO_PI - 1e-5;
+  if (atStart || atEnd) {
+    return { center: { ...arc.center }, radius: arc.radius, startAngle: aStart, endAngle: aEnd, clockwise: false };
+  }
   const tanOnArc = isAngleOnArc(tAng, aStart, aEnd, false, 1e-5);
   if (tanOnArc) {
-    if (tanOff < 1e-5) {
-      if (origSweep < 1e-5) return null;
-      return { center: { ...arc.center }, radius: arc.radius, startAngle: tAng, endAngle: aEnd, clockwise: false };
-    }
-    if (arcSweepCCW(tAng, aEnd) < 1e-5) {
-      if (origSweep < 1e-5) return null;
-      return { center: { ...arc.center }, radius: arc.radius, startAngle: aStart, endAngle: tAng, clockwise: false };
-    }
     if (clickOff <= tanOff) {
-      if (arcSweepCCW(aStart, tAng) < 1e-5) return null;
+      if (tanOff < 1e-5) return null;
       return { center: { ...arc.center }, radius: arc.radius, startAngle: aStart, endAngle: tAng, clockwise: false };
     }
-    if (arcSweepCCW(tAng, aEnd) < 1e-5) return null;
+    if (endOff < 1e-5) return null;
     return { center: { ...arc.center }, radius: arc.radius, startAngle: tAng, endAngle: aEnd, clockwise: false };
   }
   // Tangent lies outside current arc span — extend the closer arc endpoint to tAng
-  const extEnd = arcSweepCCW(aEnd, tAng);
-  const extStart = arcSweepCCW(tAng, aStart);
+  const extEnd = normalizeAngle(tAng - aEnd);
+  const extStart = normalizeAngle(aStart - tAng);
   if (extEnd <= extStart) {
     if (origSweep + extEnd > TWO_PI - 1e-5) return null;
     return { center: { ...arc.center }, radius: arc.radius, startAngle: aStart, endAngle: tAng, clockwise: false };

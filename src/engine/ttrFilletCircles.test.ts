@@ -403,6 +403,21 @@ describe('Point B — FILLET between line-circle, arc-arc, arc-circle, and circl
     expect(again.second?.docPatch).toBeUndefined();
     expect(again.second?.pushUndo).toBeFalsy();
     expect(again.second?.logs?.[0]).toMatch(/already meet/i);
+
+    // Exact endpoint tangency: two semicircle arcs separated by exactly 2*R (gap=30, R=15)
+    const grazeDoc = createBlankDocument();
+    const bg = () => makeBaseProps(grazeDoc);
+    grazeDoc.entities = [
+      { ...bg(), id: 'g1', type: 'arc', center: { x: 0, y: 80 }, radius: 20, startAngle: 0, endAngle: Math.PI, clockwise: false },
+      { ...bg(), id: 'g2', type: 'arc', center: { x: 70, y: 80 }, radius: 20, startAngle: 0, endAngle: Math.PI, clockwise: false },
+    ];
+    const graze = runFilletPair(grazeDoc, 15, { x: 0, y: 100 }, { x: 70, y: 100 });
+    expect(graze.second?.pushUndo).toBe(true);
+    expect(graze.doc.entities).toHaveLength(3);
+    const grazeFillet = graze.doc.entities[2] as ArcEntity;
+    expect(grazeFillet.radius).toBeCloseTo(15, 5);
+    expect(grazeFillet.center.x).toBeCloseTo(35, 5);
+    expect(grazeFillet.center.y).toBeCloseTo(80, 5);
   });
 
   it('refuses FILLET R=0 on a circle with a clear message and changes nothing', () => {

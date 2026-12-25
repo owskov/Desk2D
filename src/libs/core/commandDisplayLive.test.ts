@@ -86,8 +86,8 @@ describe('FILLET and TEXT instructions with live values in Turkish and Simplifie
   });
 
   it('shows the actual Turkish and Chinese wording', () => {
-    expect(commandPrompt({ prompt: 'FILLET (R=25) Select second line/arc/circle:' }, 'tr')).toBe('FILLET (R=25) İkinci çizgiyi, yayı veya daireyi seçin:');
-    expect(commandPrompt({ prompt: 'FILLET (R=25) Select second line/arc/circle:' }, 'zh')).toBe('FILLET (R=25) 选择第二条直线、圆弧或圆：');
+    expect(commandPrompt({ prompt: 'FILLET (R=25) Pick second line/arc/circle:' }, 'tr')).toBe('FILLET (R=25) İkinci çizgiyi, yayı veya daireyi seçin:');
+    expect(commandPrompt({ prompt: 'FILLET (R=25) Pick second line/arc/circle:' }, 'zh')).toBe('FILLET (R=25) 选择第二条直线、圆弧或圆：');
     expect(commandPrompt({ prompt: 'TEXT Specify start point (Height=11) or [Height/Center]:' }, 'zh')).toBe('TEXT 指定起点 (高度=11) 或 [Height/Center]：');
     expect(commandHistoryLine('FILLET: Applied radius 25.', 'tr')).toBe('FILLET: 25 yarıçapı uygulandı.');
     expect(trUi('R=0 (Sharp)', 'zh', 'option')).toBe('R=0（尖角）');
@@ -105,7 +105,7 @@ describe('FILLET and TEXT instructions with live values in Turkish and Simplifie
   });
 
   it('leaves English unchanged and the other languages on their catalog keys', () => {
-    const prompt = 'FILLET (R=25) Select second line/arc/circle:';
+    const prompt = 'FILLET (R=25) Pick second line/arc/circle:';
     expect(commandPrompt({ prompt }, 'en')).toBe(prompt);
     // F9 (bank-f-033-02): the other languages show the prompt from its prompt.* catalog key; only da/tr/zh fill live templates.
     expect(commandPrompt({ prompt }, 'de')).toBe('FILLET (R=25) Zweite Linie, zweiten Bogen oder Kreis wählen:');

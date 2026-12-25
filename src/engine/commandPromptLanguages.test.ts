@@ -155,8 +155,8 @@ describe('command prompts follow the UI language (UT bank-f-033-02 F9)', () => {
     expect(byPrompt('OFFSET (Dist=5) Click side to offset:', 'da')).toBe('OFFSET (5) Klik på den ønskede side:');
     expect(byPrompt('SCALE (Ref=2) Enter new length:', 'da')).toBe('SCALE (Ref=2) Angiv ny længde:');
     expect(byPrompt('DIMLINEAR Specify first extension line origin:', 'da')).toBe('DIMLINEAR Angiv første målepunkt:');
-    expect(byPrompt('FILLET (R=10) Select second line/arc/circle:', 'da')).toBe(commandPrompt({ prompt: 'FILLET (R=10) Select second line/arc/circle:' }, 'da'));
-    expect(byPrompt('FILLET (R=10) Select second line/arc/circle:', 'tr')).not.toContain('Select');
+    expect(byPrompt('FILLET (R=10) Pick second line/arc/circle:', 'da')).toBe(commandPrompt({ prompt: 'FILLET (R=10) Pick second line/arc/circle:' }, 'da'));
+    expect(byPrompt('FILLET (R=10) Pick second line/arc/circle:', 'tr')).not.toContain('Pick');
   });
 
   it('shows the Polish prompt from the user test in Polish', () => {
