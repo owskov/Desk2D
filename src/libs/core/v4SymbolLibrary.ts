@@ -570,10 +570,13 @@ export function searchSymbolLibrary(
   query: string,
   category?: ExpandedSymbolCategory | 'All',
   customFolders?: Array<{ id: string; name: string; blocks: Record<string, BlockDefinition> }>,
+  /** My Blocks kept on this computer (shown in every drawing), already as library items. */
+  extraItems?: readonly ExpandedSymbolItem[],
 ): ExpandedSymbolItem[] {
   const q = query.trim().toLowerCase();
   const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
   const all = getAllBuiltInSymbols();
+  if (extraItems) all.push(...extraItems);
   if (customFolders) {
     for (const folder of customFolders) {
       for (const [name, blk] of Object.entries(folder.blocks)) {

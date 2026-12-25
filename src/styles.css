@@ -9085,6 +9085,47 @@ body {
   font-size: 11px;
   color: var(--text-dim);
 }
+.symlib-save-body {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+}
+.symlib-save-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.symlib-save-hint {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+.symlib-my-error {
+  margin: 0;
+  font-size: 11px;
+  color: var(--amber);
+}
+.symlib-my-actions {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 4px 4px;
+}
+.symlib-my-actions .mini-btn {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0 6px;
+}
+.symlib-my-rename {
+  display: grid;
+  gap: 2px;
+  padding: 0 4px 4px;
+}
+.symlib-my-rename input {
+  width: 100%;
+  min-width: 0;
+}
 
 .symbol-palette-tools {
   display: flex;

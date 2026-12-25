@@ -1,6 +1,7 @@
 import { ProgressSettings } from './ProgressSettings';
 import { progress as trackActivity } from '@core/progressMetrics';
 import { useUiI18n } from './UiLanguageContext';
+import { useMyBlocks } from './useMyBlocks';
 import { entityTypeLabel } from './entityTypeLabel';
 import { StartupFields } from './QuickSetup';
 import type { StartupPreferences } from '@core/startupPreferences';
@@ -224,6 +225,8 @@ interface DialogsProps {
   onCreateBlock: (name: string, description: string, basePoint: Point2D, convertSelection: boolean, allowRedefine?: boolean) => void;
   onInsertBlock: (name: string, pos: Point2D, scaleX: number, scaleY: number, rotDeg: number) => void;
   onStartPlaceBlock?: (name: string, scaleX: number, scaleY: number, rotDeg: number) => void;
+  /** Insert Block › My Blocks: place a block kept on this computer (scale before the unit conversion). */
+  onStartPlaceMyBlock?: (entryId: string, scaleX: number, scaleY: number, rotDeg: number) => void;
   onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
   /** Canvas-first placement with ghost + OSNAP for annotation objects built in a dialog. */
   onStartPlaceEntities?: (req: PlaceEntitiesRequest) => void;
@@ -675,6 +678,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onClose={onClose}
             onInsert={props.onInsertBlock}
             onStartPlace={props.onStartPlaceBlock}
+            onStartPlaceMyBlock={props.onStartPlaceMyBlock}
             onOpenSymbolLibrary={props.onOpenSymbolLibrary}
           />
         )}
@@ -1876,14 +1880,20 @@ const BlockInsertModal: React.FC<{
   onClose: () => void;
   onInsert: (name: string, pos: Point2D, sx: number, sy: number, rotDeg: number) => void;
   onStartPlace?: (name: string, sx: number, sy: number, rotDeg: number) => void;
+  onStartPlaceMyBlock?: (entryId: string, sx: number, sy: number, rotDeg: number) => void;
   onOpenSymbolLibrary?: () => void;
-}> = ({ doc, defaultPos, activeBeditBlock, onClose, onInsert, onStartPlace, onOpenSymbolLibrary }) => {
+}> = ({ doc, defaultPos, activeBeditBlock, onClose, onInsert, onStartPlace, onStartPlaceMyBlock, onOpenSymbolLibrary }) => {
   const { tr, lang } = useUiI18n();
   // Exclude the active BEDIT block (and any block transitively referencing it) so self-referencing cycles cannot be created!
   const names = Object.keys(doc.blocks).filter(
     (n) => !activeBeditBlock || !blockReferencesTarget(doc.blocks, n, activeBeditBlock),
   );
-  const [selected, setSelected] = useState(names[0] ?? '');
+  // My Blocks (kept on this computer, in every drawing): placed on the canvas; values start with MY.
+  const allMyBlocks = useMyBlocks();
+  const myBlocks = onStartPlaceMyBlock ? allMyBlocks : [];
+  const MY = ':my:';
+  const [selected, setSelected] = useState(names[0] ?? (myBlocks[0] ? `${MY}${myBlocks[0].id}` : ''));
+  const myId = selected.startsWith(MY) ? selected.slice(MY.length) : null;
   const [px, setPx] = useState(Number(defaultPos.x.toFixed(2)));
   const [py, setPy] = useState(Number(defaultPos.y.toFixed(2)));
   const [sx, setSx] = useState(1);
@@ -1897,7 +1907,7 @@ const BlockInsertModal: React.FC<{
         <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-body grid-2">
-        {names.length === 0 ? (
+        {names.length === 0 && myBlocks.length === 0 ? (
           <p className="span-2 prop-hint">
             {lang === 'da' ? (activeBeditBlock
               ? `Ingen andre blokke kan indsættes i "${activeBeditBlock}". En blok må ikke indeholde sig selv.`
@@ -1916,6 +1926,15 @@ const BlockInsertModal: React.FC<{
                     {n} ({describeBlockContents(doc.blocks[n], lang)}){doc.blocks[n].description ? ` — ${doc.blocks[n].description}` : ''}
                   </option>
                 ))}
+                {myBlocks.length > 0 && (
+                  <optgroup label={tr('My Blocks', 'tekstfejl')}>
+                    {myBlocks.map((e) => (
+                      <option key={e.id} value={`${MY}${e.id}`}>
+                        {e.name} ({describeBlockContents(e.block, lang)} · {e.unit})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </label>
             <label>{tr("Insert X (for X,Y mode)")}<NumberInput value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
@@ -1928,7 +1947,7 @@ const BlockInsertModal: React.FC<{
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
-        {names.length === 0 && onOpenSymbolLibrary ? (
+        {names.length === 0 && myBlocks.length === 0 && onOpenSymbolLibrary ? (
           <button
             type="button"
             data-testid="insert-browse-symbols-btn"
@@ -1956,7 +1975,7 @@ const BlockInsertModal: React.FC<{
                 {tr("Symbol Library →")}
               </button>
             )}
-            {selected && onStartPlace && (
+            {selected && onStartPlace && !myId && (
               <button
                 type="button"
                 className="btn-secondary"
@@ -1974,7 +1993,9 @@ const BlockInsertModal: React.FC<{
               className="btn-primary"
               disabled={!selected}
               onClick={() => {
-                if (onStartPlace && selected) {
+                if (myId && onStartPlaceMyBlock) {
+                  onStartPlaceMyBlock(myId, sx || 1, sy || 1, rot);
+                } else if (onStartPlace && selected) {
                   onStartPlace(selected, sx || 1, sy || 1, rot);
                 } else {
                   onInsert(selected, { x: px, y: py }, sx || 1, sy || 1, rot);
@@ -1982,7 +2003,7 @@ const BlockInsertModal: React.FC<{
                 onClose();
               }}
             >
-              {onStartPlace ? tr("Place on Canvas →") : tr("Insert Block")}
+              {onStartPlace || myId ? tr("Place on Canvas →") : tr("Insert Block")}
             </button>
           </>
         )}
