@@ -12,9 +12,9 @@ export default {
     const setup = page.locator('.quick-setup');
     // Quick setup picks the start drawing with template buttons (b9f5cad68); the remaining lists are theme, language, units.
     const startWith = id => setup.getByTestId('welcome-template-' + id);
-    const theme = setup.locator('.startup-fields select').nth(0);
+    const theme = setup.locator('select:has(option[value="light"])');
     const language = setup.getByTestId('settings-language-select');
-    const units = setup.locator('.startup-fields select').nth(2);
+    const units = setup.locator('select:has(option[value="in"])');
     const capture = async name => {
       if (process.env.DESK2D_SETUP_SHOTS) await page.screenshot({path:process.env.DESK2D_SETUP_SHOTS + '/' + name + '.png'});
     };
@@ -223,7 +223,7 @@ export default {
       await cli('UNITS');
       assert(await page.locator('.modal-card select[data-autofocus]').evaluate(el => el === document.activeElement), 'UNITS did not focus drawing units');
       await page.locator('.startup-defaults summary').click();
-      await page.locator('.startup-defaults select').nth(3).selectOption('cm');
+      await page.locator('.startup-defaults select:has(option[value="cm"])').selectOption('cm');
       await page.locator('.modal-card').getByText('Gem indstillinger',{exact:true}).click();
       await waitRaf(page);
       assert((await getActiveDoc(page)).settings.units === 'in', 'Changed current units when changing defaults');
