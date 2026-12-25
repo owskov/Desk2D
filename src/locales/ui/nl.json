@@ -10138,11 +10138,17 @@
   "nest::SHEET {n} — {w}×{h} {units} · {count} parts · {pct}% used": "PLAAT {n} — {w}×{h} {units} · {count} delen · {pct}% benut",
   "nestLayers::Answer ↑": "Beantwoorden ↑",
   "nestLayers::Layer {layer}: cut as holes or keep as marking?": "Laag {layer}: snijden als gaten of behouden als markering?",
-  "nest::SHEET {n} — {w}×{h} {units} · 1 part · {pct}% used": "PLAAT {n} — {w}×{h} {units} · 1 onderdeel · {pct}% gebruikt",
+  "nest::SHEET {n} — {w}×{h} {units} · 1 part · {pct}% used": "PLAAT {n} — {w}×{h} {units} · 1 deel · {pct}% benut",
   "nest::REMNANT — 1 part · {pct}% of remnant used": "RESTPLAAT — 1 onderdeel · {pct}% van restplaat gebruikt",
   "nestLayers::Layer {layer} ({count}): cut as holes.": "Laag {layer} ({count}): gesneden als gaten.",
   "nestLayers::Layer {layer} ({count}): kept as marking (not cut).": "Laag {layer} ({count}): behouden als markering (niet gesneden).",
   "nestPart::1 hole": "1 gat",
   "nestPart::{count} holes": "{count} gaten",
-  "Show part labels in the preview. To include labels or the sheet edge in the DXF file, turn them on in Options.": "Toon onderdeellabels in het voorbeeld. Zet ze aan in Opties om labels of de plaatrand in het DXF-bestand op te nemen."
+  "Show part labels in the preview. To include labels or the sheet edge in the DXF file, turn them on in Options.": "Toon onderdeellabels in het voorbeeld. Zet ze aan in Opties om labels of de plaatrand in het DXF-bestand op te nemen.",
+  "Select one or more {ext} part files": "Kies een of meer {ext}-onderdeelbestanden",
+  "Set quantity of all parts to {qty}": "Zet het aantal van alle onderdelen op {qty}",
+  "Set quantity of {count} visible parts to {qty}": "Zet het aantal van {count} zichtbare onderdelen op {qty}",
+  "Converted automatically from {from} to {to}": "Automatisch omgerekend van {from} naar {to}",
+  "Remove file {name}": "Bestand {name} verwijderen",
+  "Remove {name} (Alt+Delete, or → from Rotation)": "{name} verwijderen (Alt+Delete, of → vanuit Rotatie)"
 }

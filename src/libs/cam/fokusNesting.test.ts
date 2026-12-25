@@ -535,5 +535,18 @@ describe('fokus-nesting-01 · Red-first regression suite for items 1-6', () => {
     expect(enTitle.text ?? '').toMatch(/1 part\b/);
     expect(enTitle.text ?? '').not.toMatch(/1 parts\b/);
     expect(enTitle.text ?? '').toContain('Equerre A');
+
+    // Every language uses the same sheet noun in singular and plural SHEET {n} titles, and localizes Nesting tooltips
+    const { SUPPORTED_APP_LANGUAGES, trUi } = await import('@core/i18n');
+    await Promise.all(SUPPORTED_APP_LANGUAGES.map((l) => loadAppLanguage(l)));
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      const s1 = trUi('SHEET {n} — {w}×{h} {units} · 1 part · {pct}% used', lang, 'nest');
+      const sN = trUi('SHEET {n} — {w}×{h} {units} · {count} parts · {pct}% used', lang, 'nest');
+      expect(s1.split(' ')[0], `${lang} singular/plural sheet noun mismatch: "${s1}" vs "${sN}"`).toBe(sN.split(' ')[0]);
+      if (lang !== 'en') {
+        expect(trUi('Select one or more {ext} part files', lang), lang).not.toBe('Select one or more {ext} part files');
+        expect(trUi('Set quantity of all parts to {qty}', lang), lang).not.toBe('Set quantity of all parts to {qty}');
+      }
+    }
   });
 });

@@ -10138,11 +10138,17 @@
   "nest::SHEET {n} — {w}×{h} {units} · {count} parts · {pct}% used": "PLATE {n} — {w}×{h} {units} · {count} deler · {pct}% brukt",
   "nestLayers::Answer ↑": "Svar nå ↑",
   "nestLayers::Layer {layer}: cut as holes or keep as marking?": "Lag {layer}: skjære som hull eller beholde som merking?",
-  "nest::SHEET {n} — {w}×{h} {units} · 1 part · {pct}% used": "PLATE {n} — {w}×{h} {units} · 1 del · {pct}% utnyttet",
+  "nest::SHEET {n} — {w}×{h} {units} · 1 part · {pct}% used": "PLATE {n} — {w}×{h} {units} · 1 del · {pct}% brukt",
   "nest::REMNANT — 1 part · {pct}% of remnant used": "RESTPLATE — 1 del · {pct}% av restplaten utnyttet",
   "nestLayers::Layer {layer} ({count}): cut as holes.": "Lag {layer} ({count}): skjæres som hull.",
   "nestLayers::Layer {layer} ({count}): kept as marking (not cut).": "Lag {layer} ({count}): beholdt som merking (skjæres ikke).",
   "nestPart::1 hole": "1 hull",
   "nestPart::{count} holes": "{count} hull",
-  "Show part labels in the preview. To include labels or the sheet edge in the DXF file, turn them on in Options.": "Vis delmerker i forhåndsvisningen. Slå dem på i Alternativer for å få merker eller platekant med i DXF-filen."
+  "Show part labels in the preview. To include labels or the sheet edge in the DXF file, turn them on in Options.": "Vis delmerker i forhåndsvisningen. Slå dem på i Alternativer for å få merker eller platekant med i DXF-filen.",
+  "Select one or more {ext} part files": "Velg én eller flere {ext}-delfiler",
+  "Set quantity of all parts to {qty}": "Sett antall for alle deler til {qty}",
+  "Set quantity of {count} visible parts to {qty}": "Sett antall for {count} synlige deler til {qty}",
+  "Converted automatically from {from} to {to}": "Konvertert automatisk fra {from} til {to}",
+  "Remove file {name}": "Fjern filen {name}",
+  "Remove {name} (Alt+Delete, or → from Rotation)": "Fjern {name} (Alt+Delete, eller → fra Rotasjon)"
 }

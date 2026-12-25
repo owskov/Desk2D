@@ -3171,7 +3171,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     className="mini-btn accent"
                     disabled={importingFiles}
                     onClick={() => fileInputRef.current?.click()}
-                    title={`Select one or more ${NESTING_SUPPORTED_EXT_LABEL} part files`}
+                    title={__trFmt('Select one or more {ext} part files', { ext: NESTING_SUPPORTED_EXT_LABEL })}
                   >
                     {importBtnLabel}
                   </button>
@@ -3320,7 +3320,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                           return next;
                         });
                       }}
-                      title={`Set quantity of ${isFiltered ? `${visibleParts.length} visible` : 'all'} parts to ${q}`}
+                      title={
+                        isFiltered
+                          ? __trFmt('Set quantity of {count} visible parts to {qty}', { count: visibleParts.length, qty: q })
+                          : __trFmt('Set quantity of all parts to {qty}', { qty: q })
+                      }
                     >
                       ×{q}
                     </button>
@@ -3542,7 +3546,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                     {meta?.unitConvertedFrom && (
                                       <span
                                         className="nest-tag unit"
-                                        title={`Converted automatically from ${meta.unitConvertedFrom} to ${doc.settings.units}`}
+                                        title={__trFmt('Converted automatically from {from} to {to}', { from: meta.unitConvertedFrom, to: doc.settings.units })}
                                       >
                                         {meta.unitConvertedFrom}→{doc.settings.units}
                                       </span>
@@ -3734,8 +3738,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                       focusCell(rowIdx - 1, 'rm');
                                     }
                                   }}
-                                  aria-label={`Remove file ${meta.sourceName}`}
-                                  title={`Remove ${meta.sourceName} (Alt+Delete, or → from Rotation)`}
+                                  aria-label={__trFmt('Remove file {name}', { name: meta.sourceName })}
+                                  title={__trFmt('Remove {name} (Alt+Delete, or → from Rotation)', { name: meta.sourceName })}
                                 >
                                   ×
                                 </button>

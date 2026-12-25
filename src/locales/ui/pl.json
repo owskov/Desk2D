@@ -10138,11 +10138,17 @@
   "nest::SHEET {n} — {w}×{h} {units} · {count} parts · {pct}% used": "ARKUSZ {n} — {w}×{h} {units} · {count} części · {pct}% wykorzyst.",
   "nestLayers::Answer ↑": "Odpowiedz ↑",
   "nestLayers::Layer {layer}: cut as holes or keep as marking?": "Warstwa {layer}: ciąć jako otwory czy zachować jako znakowanie?",
-  "nest::SHEET {n} — {w}×{h} {units} · 1 part · {pct}% used": "ARKUSZ {n} — {w}×{h} {units} · 1 element · {pct}% wykorzystano",
+  "nest::SHEET {n} — {w}×{h} {units} · 1 part · {pct}% used": "ARKUSZ {n} — {w}×{h} {units} · 1 część · {pct}% wykorzyst.",
   "nest::REMNANT — 1 part · {pct}% of remnant used": "ODPAD — 1 element · {pct}% odpadu wykorzystano",
   "nestLayers::Layer {layer} ({count}): cut as holes.": "Warstwa {layer} ({count}): cięta jako otwory.",
   "nestLayers::Layer {layer} ({count}): kept as marking (not cut).": "Warstwa {layer} ({count}): zachowana jako znakowanie (niecięta).",
   "nestPart::1 hole": "1 otwór",
   "nestPart::{count} holes": "{count} otworów",
-  "Show part labels in the preview. To include labels or the sheet edge in the DXF file, turn them on in Options.": "Pokaż etykiety elementów na podglądzie. Aby dodać etykiety lub obrys arkusza do pliku DXF, włącz je w Opcjach."
+  "Show part labels in the preview. To include labels or the sheet edge in the DXF file, turn them on in Options.": "Pokaż etykiety elementów na podglądzie. Aby dodać etykiety lub obrys arkusza do pliku DXF, włącz je w Opcjach.",
+  "Select one or more {ext} part files": "Wybierz jeden lub więcej plików elementów {ext}",
+  "Set quantity of all parts to {qty}": "Ustaw liczbę wszystkich elementów na {qty}",
+  "Set quantity of {count} visible parts to {qty}": "Ustaw liczbę {count} widocznych elementów na {qty}",
+  "Converted automatically from {from} to {to}": "Przeliczono automatycznie z {from} na {to}",
+  "Remove file {name}": "Usuń plik {name}",
+  "Remove {name} (Alt+Delete, or → from Rotation)": "Usuń {name} (Alt+Delete lub → z pola Obrót)"
 }

@@ -10205,11 +10205,17 @@
   "nest::SHEET {n} — {w}×{h} {units} · {count} parts · {pct}% used": "LEVHA {n} — {w}×{h} {units} · {count} parça · %{pct} kullanım",
   "nestLayers::Answer ↑": "Yanıtla ↑",
   "nestLayers::Layer {layer}: cut as holes or keep as marking?": "{layer} katmanı: delik olarak kesilsin mi, markalama olarak mı kalsın?",
-  "nest::SHEET {n} — {w}×{h} {units} · 1 part · {pct}% used": "LEVHA {n} — {w}×{h} {units} · 1 parça · %{pct} kullanıldı",
+  "nest::SHEET {n} — {w}×{h} {units} · 1 part · {pct}% used": "LEVHA {n} — {w}×{h} {units} · 1 parça · %{pct} kullanım",
   "nest::REMNANT — 1 part · {pct}% of remnant used": "ARTIK LEVHA — 1 parça · artık levhanın %{pct} kullanıldı",
   "nestLayers::Layer {layer} ({count}): cut as holes.": "{layer} katmanı ({count}): delik olarak kesilir.",
   "nestLayers::Layer {layer} ({count}): kept as marking (not cut).": "{layer} katmanı ({count}): işaretleme olarak tutulur (kesilmez).",
   "nestPart::1 hole": "1 delik",
   "nestPart::{count} holes": "{count} delik",
-  "Show part labels in the preview. To include labels or the sheet edge in the DXF file, turn them on in Options.": "Önizlemede parça etiketlerini göster. DXF dosyasına etiket veya levha kenarı eklemek için Seçenekler bölümünden açın."
+  "Show part labels in the preview. To include labels or the sheet edge in the DXF file, turn them on in Options.": "Önizlemede parça etiketlerini göster. DXF dosyasına etiket veya levha kenarı eklemek için Seçenekler bölümünden açın.",
+  "Select one or more {ext} part files": "Bir veya daha fazla {ext} parça dosyası seçin",
+  "Set quantity of all parts to {qty}": "Tüm parçaların adedini {qty} yap",
+  "Set quantity of {count} visible parts to {qty}": "Görünür {count} parçanın adedini {qty} yap",
+  "Converted automatically from {from} to {to}": "{from} biriminden {to} birimine otomatik dönüştürüldü",
+  "Remove file {name}": "{name} dosyasını kaldır",
+  "Remove {name} (Alt+Delete, or → from Rotation)": "{name} dosyasını kaldır (Alt+Delete veya Döndürme alanından →)"
 }

@@ -10144,5 +10144,11 @@
   "nestLayers::Layer {layer} ({count}): kept as marking (not cut).": "Capa {layer} ({count}): conservada como marcado (no se corta).",
   "nestPart::1 hole": "1 agujero",
   "nestPart::{count} holes": "{count} agujeros",
-  "Show part labels in the preview. To include labels or the sheet edge in the DXF file, turn them on in Options.": "Muestre las etiquetas de piezas en la vista previa. Para incluir etiquetas o el borde de la plancha en el archivo DXF, actívelos en Opciones."
+  "Show part labels in the preview. To include labels or the sheet edge in the DXF file, turn them on in Options.": "Muestre las etiquetas de piezas en la vista previa. Para incluir etiquetas o el borde de la plancha en el archivo DXF, actívelos en Opciones.",
+  "Select one or more {ext} part files": "Seleccione uno o más archivos de piezas {ext}",
+  "Set quantity of all parts to {qty}": "Establecer la cantidad de todas las piezas en {qty}",
+  "Set quantity of {count} visible parts to {qty}": "Establecer la cantidad de {count} piezas visibles en {qty}",
+  "Converted automatically from {from} to {to}": "Convertido automáticamente de {from} a {to}",
+  "Remove file {name}": "Quitar el archivo {name}",
+  "Remove {name} (Alt+Delete, or → from Rotation)": "Quitar {name} (Alt+Supr, o → desde Rotación)"
 }
