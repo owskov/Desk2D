@@ -95,8 +95,9 @@ function loadInitialProfile(custom: LaserCleanupProfile[]): LaserCleanupProfile 
   return getDefaultLaserProfile();
 }
 
-const CAT_COLORS: Record<LaserCategory | 'keep', string> = {
+const CAT_COLORS: Record<LaserCategory | 'keep' | 'engrave', string> = {
   keep: 'var(--text-main)',
+  engrave: '#34d399',
   titleblock: '#a78bfa',
   text: '#f472b6',
   dimension: '#38bdf8',
@@ -516,7 +517,11 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       columns,
       itemVerb: 'cleaned',
       // Only when the chosen DXF version can hold at least one kept object.
-      canSave: (item) => Boolean(item.result?.res?.kept.some((e) => laserWritable(e, profile.output.format))),
+      canSave: (item) =>
+        Boolean(
+          item.result?.res?.kept.some((e) => laserWritable(e, profile.output.format)) ||
+            item.result?.res?.engraveItems?.some((b) => laserWritable(b.entity, profile.output.format) || b.entity.type === 'mtext'),
+        ),
       // A line that may be a bend line or a cut is never saved until the user has said which (K1).
       saveBlocker: (item) => (bendChoicePending(item.result?.res) ? lcText(LC_STUDIO.uncertainBlocker, lang) : null),
       onRemoveItems: (ids) => {
@@ -546,6 +551,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         const undecided = new Set(r.uncertainChoice === null ? r.uncertainBends : []);
         const bends = r.bendLines.filter((b) => !undecided.has(b.entity));
         const bendLayers = [...new Set(bends.map((b) => b.layer))].join(', ');
+        const engraves = r.engraveItems ?? [];
+        const engraveLayers = [...new Set(engraves.map((b) => b.layer))].join(', ');
         const selectedLayer = activeLayer === null ? undefined : r.preview.layers.get(activeLayer);
         // The bend-note counts stand in their own choice below, not twice.
         const infoNotes = r.notes.filter((n) => !/^\d+ bend note\(s\) /.test(n));
@@ -560,6 +567,9 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
               {r.joinedSegments > 0 ? ` · ${lcCount(r.joinedSegments, ...LC_STUDIO.joined, lang)}` : ''}
               {bends.length > 0 && (
                 <span data-testid="laser-bend-count"> · {lcCount(bends.length, ...LC_STUDIO.bendLines, lang, { layers: bendLayers })}</span>
+              )}
+              {engraves.length > 0 && (
+                <span data-testid="laser-engrave-count"> · {lcCount(engraves.length, ...LC_STUDIO.engraveItems, lang, { layers: engraveLayers })}</span>
               )}{' '}
               · {lcText(LC_STUDIO.removed, lang, { count: r.removedTotal })}{' '}
               {laserCountsSummary(r.counts, LASER_RULES, lang)}
@@ -644,13 +654,19 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
                   {lcText(LC_STUDIO.legendBend, lang)}
                 </span>
               )}
+              {(r.engraveItems?.length ?? 0) > 0 && (
+                <span className="laser-legend-item" data-testid="laser-legend-engrave-kept">
+                  <span className="laser-swatch" style={{ background: CAT_COLORS.engrave }} />
+                  {lcText(LC_STUDIO.legendEngrave, lang)}
+                </span>
+              )}
             </div>
           </div>
         );
       },
       buildOutput: (item) => {
         if (!item.result?.res) return null;
-        if (item.result.res.kept.length === 0) return null;
+        if (item.result.res.kept.length === 0 && (item.result.res.engraveItems?.length ?? 0) === 0) return null;
         const { text } = writeLaserDxf(item.result.res, profile.output, batchItemOutputName(item).replace(/\.[^.]+$/, ''));
         return { fileName: item.fileName, bytes: new TextEncoder().encode(text), mimeType: 'application/dxf' };
       },
@@ -665,6 +681,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
           bendNotesKept: r.bendNotes.length,
           bendNotesRemoved: r.bendNotesRemoved,
           bendLayers: [...new Set(r.bendLines.map((b) => b.layer))].join(', '),
+          engraveObjectsKept: r.engraveItems?.length ?? 0,
+          engraveLayers: [...new Set((r.engraveItems ?? []).map((b) => b.layer))].join(', '),
           uncertainBendObjects: r.uncertainBends.length,
           uncertainBendChoice: r.uncertainChoice ?? (r.uncertainBends.length > 0 ? 'undecided' : ''),
           removedTotal: r.removedTotal,
@@ -679,7 +697,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         label: tr('Apply to Drawing'),
         canApply: (item) =>
           item.source.kind === 'custom' && Boolean(item.result?.res) && !bendChoicePending(item.result?.res) && ((item.result?.res?.removedTotal ?? 0) > 0 ||
-            Boolean([...(item.result?.res?.bendLines ?? []), ...(item.result?.res?.bendNotes ?? [])].some((b) => b.entity.layer !== b.layer)) ||
+            Boolean([...(item.result?.res?.bendLines ?? []), ...(item.result?.res?.bendNotes ?? []), ...(item.result?.res?.engraveItems ?? [])].some((b) => b.entity.layer !== b.layer)) ||
             (item.result?.res?.joinedSources.length ?? 0) > 0 ||
             (item.result?.res?.joinedCreated.length ?? 0) > 0 ||
             Boolean(item.overrides[CORRECT_UNITS] && doc.settings.unsupportedSourceUnits)),

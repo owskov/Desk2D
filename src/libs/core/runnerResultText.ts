@@ -1,4 +1,5 @@
-import { trFmt, trUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
+import { trFmt, trUi, hasUiKey, type AppLanguage } from './i18n';
+import { LENGTHEN_EXACT_LOG_LINES } from './lengthenText';
 
 // #297: the fixed English result lines the command runner writes ("<CMD>: …") are shown in the UI language in the
 // command history and the outcome bar. The engine keeps writing English, so scripts, MCP and tests read the same
@@ -93,12 +94,14 @@ const LINES: ReadonlySet<string> = new Set([
   'FILLET (Polyline): Click a Polyline to round all corners.',
   'FILLET (Polyline): Parametric FIX constraint prevents filleting anchored polyline.',
   'FILLET (Polyline): Rejected because retained parametric constraints could not be satisfied.',
-  'FILLET: Click a Line or Arc entity (or choose Polyline option).',
-  'FILLET: Already selected. Pick a different line or arc.',
+  'FILLET: Click a Line, Arc, or Circle entity (or choose Polyline option).',
+  'FILLET: Already selected. Pick a different line, arc, or circle.',
   'FILLET: Parametric FIX constraint prevents filleting anchored line.',
   'FILLET: Parametric FIX constraint prevents filleting anchored object.',
   'FILLET: Rejected because retained parametric constraints could not be satisfied.',
-  'FILLET: Select two lines, a line and an arc, or choose Polyline option.',
+  'FILLET: Select two lines, arcs, or circles, or choose Polyline option.',
+  'FILLET: Radius 0 cannot make a sharp corner on a circle — set a radius greater than 0.',
+  'FILLET: The arcs already meet — nothing changed.',
   'FILLET: Sharp corner created.',
   'FILLET (Polyline): No rounded corners to make sharp — polyline unchanged.',
   // FILLET / CHAMFER on two edges of one polyline, and Esc after the first pick (bank-f-049).
@@ -119,6 +122,8 @@ const LINES: ReadonlySet<string> = new Set([
   'STRETCH: No stretchable vertices inside crossing window. Drag a crossing window over vertices to stretch.',
   'BREAK: Object is on a locked layer.',
   'BREAK: Select a line, polyline, circle, or arc.',
+  'BREAK: Select a line, polyline, circle, arc, ellipse, or spline.',
+  'BREAK: A closed circle or ellipse needs two different break points.',
   'BREAK: Parametric FIX constraint prevents breaking anchored object.',
   'BREAK: Could not break entity.',
   'AREA: Click a closed circle, polyline, ellipse, region or hatch.',
@@ -127,10 +132,15 @@ const LINES: ReadonlySet<string> = new Set([
   'LENGTHEN: Object is on a locked layer.',
   'LENGTHEN: Parametric FIX constraint prevents lengthening anchored object.',
   'LENGTHEN: Click a Line or Arc.',
+  'LENGTHEN: Click an open line, arc, polyline, or spline.',
+  'LENGTHEN: Closed objects cannot be lengthened — use BREAK first to open it.',
+  'LENGTHEN: New length must be greater than zero.',
+  'LENGTHEN: Arc cannot be lengthened to a full circle.',
   'LENGTHEN: Rejected because retained parametric constraints could not be satisfied.',
+  ...LENGTHEN_EXACT_LOG_LINES,
   'CENTERMARK: Click a circle or arc, including one in a block.',
   'CENTERMARK: Added center cross lines.',
-  'CENTERLINE: Click a Line entity.',
+  'CENTERLINE: Click a line or straight polyline segment, including one in a block.',
   'CENTERLINE: Added centerline bisector.',
   'DIMARC: Click an Arc entity.',
   'DIMARC: That polyline segment is straight. Click an arc or a curved segment.',
@@ -211,9 +221,25 @@ const TEMPLATES: readonly Template[] = [
   [re(`FILLET: Cannot apply radius ${NUM} \\(radius too large for segments or lines are parallel\\)\\.`),
     'FILLET: Cannot apply radius {radius} (radius too large for segments or lines are parallel).', ['radius']],
   [re(`FILLET: Cannot apply radius ${NUM} between selected line and arc\\.`), 'FILLET: Cannot apply radius {radius} between selected line and arc.', ['radius']],
+  [re(`FILLET: Cannot apply radius ${NUM} between selected line and circle\\.`), 'FILLET: Cannot apply radius {radius} between selected line and circle.', ['radius']],
+  [re(`FILLET: Cannot apply radius ${NUM} between selected arc and circle\\.`), 'FILLET: Cannot apply radius {radius} between selected arc and circle.', ['radius']],
+  [re(`FILLET: Cannot apply radius ${NUM} between selected circles\\.`), 'FILLET: Cannot apply radius {radius} between selected circles.', ['radius']],
+  [re(`FILLET: Cannot apply radius ${NUM} between selected arcs\\.`), 'FILLET: Cannot apply radius {radius} between selected arcs.', ['radius']],
   [re(`FILLET: Cannot apply radius ${NUM} — it is too large for these edges\\.`), 'FILLET: Cannot apply radius {radius} — it is too large for these edges.', ['radius']],
   [re(`FILLET: Applied radius ${NUM} between line and arc(?:${REMOVED})?\\.`),
     (m) => (m[2] ? 'FILLET: Applied radius {radius} between line and arc ({removed}).' : 'FILLET: Applied radius {radius} between line and arc.'),
+    ['radius', 'removed'], { removed: removedFragment('invalidated') }],
+  [re(`FILLET: Applied radius ${NUM} between line and circle(?:${REMOVED})?\\.`),
+    (m) => (m[2] ? 'FILLET: Applied radius {radius} between line and circle ({removed}).' : 'FILLET: Applied radius {radius} between line and circle.'),
+    ['radius', 'removed'], { removed: removedFragment('invalidated') }],
+  [re(`FILLET: Applied radius ${NUM} between arc and circle(?:${REMOVED})?\\.`),
+    (m) => (m[2] ? 'FILLET: Applied radius {radius} between arc and circle ({removed}).' : 'FILLET: Applied radius {radius} between arc and circle.'),
+    ['radius', 'removed'], { removed: removedFragment('invalidated') }],
+  [re(`FILLET: Applied radius ${NUM} between circles(?:${REMOVED})?\\.`),
+    (m) => (m[2] ? 'FILLET: Applied radius {radius} between circles ({removed}).' : 'FILLET: Applied radius {radius} between circles.'),
+    ['radius', 'removed'], { removed: removedFragment('invalidated') }],
+  [re(`FILLET: Applied radius ${NUM} between arcs(?:${REMOVED})?\\.`),
+    (m) => (m[2] ? 'FILLET: Applied radius {radius} between arcs ({removed}).' : 'FILLET: Applied radius {radius} between arcs.'),
     ['radius', 'removed'], { removed: removedFragment('invalidated') }],
   [re(`FILLET: Applied radius ${NUM}(?:${REMOVED})?\\.`),
     (m) => (m[2] ? 'FILLET: Applied radius {radius} ({removed}).' : 'FILLET: Applied radius {radius}.'), ['radius', 'removed'],
@@ -235,7 +261,7 @@ const TEMPLATES: readonly Template[] = [
     'DIST: Distance = {distance} {unit} | Angle = {angle}° | dX = {dx} | dY = {dy}', ['distance', 'unit', 'angle', 'dx', 'dy']],
   [re(`AREA( \\(Object\\))?: Area = ${NUM} (\\S*)² \\| Perimeter = ${NUM} (\\S*)`),
     (m) => `AREA${m[1] ? ' (Object)' : ''}: Area = {area} {unit}² | Perimeter = {perimeter} {unit}`, ['', 'area', 'unit', 'perimeter']],
-  [/^LENGTHEN \((\w+)=([^)]*)\): Updated (line|arc)( \(removed (\d+) invalidated constraint\(s\)\))?\.$/,
+  [/^LENGTHEN \((\w+)=([^)]*)\): Updated (line|arc|polyline|spline)( \(removed (\d+) invalidated constraint\(s\)\))?\.$/,
     (m) => `LENGTHEN ({mode}={value}): Updated ${m[3]}${m[4] ? ' ({removed})' : ''}.`, ['mode', 'value', '', '', 'removed'],
     { removed: removedFragment('invalidated') }],
   [/^AUDIT: Deleted (\d+) broken objects?\. Ctrl\+Z restores (?:it|them)\.$/,
@@ -287,8 +313,8 @@ const OVERKILL_SUMMARY: readonly Template[] = [
   [/^Merged (\d+) overlapping lines?\.$/, (m) => one(m[1], 'Merged 1 overlapping line.', 'Merged {merged} overlapping lines.'), ['merged']],
 ];
 
-function inCatalog(key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key);
+function inCatalog(key: string, lang: AppLanguage): boolean {
+  return hasUiKey(key, lang);
 }
 
 export function fill(line: string, templates: readonly Template[], lang: AppLanguage): string | null {
@@ -296,7 +322,7 @@ export function fill(line: string, templates: readonly Template[], lang: AppLang
     const m = pattern.exec(line);
     if (!m) continue;
     const key = typeof template === 'string' ? template : template(m);
-    if (!inCatalog(key)) return null;
+    if (!inCatalog(key, lang)) return null;
     const values: Record<string, string> = {};
     names.forEach((name, i) => {
       if (name && m[i + 1] !== undefined) values[name] = fills?.[name] ? fills[name](m[i + 1], lang) : m[i + 1];
@@ -310,7 +336,7 @@ function hatchCreated(line: string, lang: AppLanguage): string | null {
   const m = /^HATCH: Created (.+) hatch \((\d+) loops?(, gap-bridged)?(, associative)?\)\.$/s.exec(line);
   if (!m) return null;
   const key = `HATCH: Created {pattern} hatch (${one(m[2], '1 loop', '{count} loops')}{details}).`;
-  if (!inCatalog(key)) return null;
+  if (!inCatalog(key, lang)) return null;
   const details = [m[3] && hatchDetail('gap', lang), m[4] && hatchDetail('assoc', lang)].filter(Boolean).map((d) => `, ${d}`).join('');
   return trFmt(key, { pattern: m[1], count: m[2], details }, lang, 'log');
 }
@@ -336,7 +362,7 @@ function overkillLine(line: string, lang: AppLanguage): string | null {
   if (summary === null) return null;
   const key = m[2] === undefined ? 'OVERKILL (whole drawing): {summary}'
     : one(m[2], 'OVERKILL (selection, 1 object): {summary}', 'OVERKILL (selection, {count} objects): {summary}');
-  return inCatalog(key) ? trFmt(key, { count: m[2] ?? '', summary }, lang, 'log') : null;
+  return inCatalog(key, lang) ? trFmt(key, { count: m[2] ?? '', summary }, lang, 'log') : null;
 }
 
 const RESTORECORNER = ' Use RESTORECORNER to restore the sharp corner.';

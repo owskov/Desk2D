@@ -197,6 +197,11 @@ export interface NestOptions {
    */
   fillTimeBudgetMs?: number;
   /**
+   * Clock for both soft budgets, in milliseconds. Default `Date.now`. Tests pass a clock that counts the engine's own
+   * budget checks, so a result never depends on how busy the PC is.
+   */
+  clock?: () => number;
+  /**
    * Remnant nesting (Preview): nest on ONE sheet shaped like this closed contour instead of a W × H rectangle.
    * Parts keep `sheetMargin` clearance to the outline and to every hole, are placed at the contour's own
    * world position, and never spill onto extra sheets. `sheetWidth` / `sheetHeight` / `origin` are ignored.
@@ -231,6 +236,8 @@ export interface ExtractedNestPart {
   id: string;
   /** Human-friendly label shown in the Nesting Studio part table. */
   label: string;
+  /** Own part name discovered from marking text inside the part, block name, or inner label text (absent if unnamed). */
+  partName?: string;
   /** Original entity IDs from `doc.entities` that belong to this part (outer + holes). */
   sourceEntityIds: string[];
   /** Primary entity type / origin tag (`polyline`, `circle`, `ellipse`, `spline`, `chained`, `block`). */
@@ -279,6 +286,8 @@ export interface PartExtractionResult {
   skipped: SkippedNestEntity[];
   /** With `attachMarkings`: the layers Nesting Studio asks about, in drawing order. */
   doubtfulLayers?: NestDoubtfulLayer[];
+  /** When `groupHoles` is false: number of interior contours that would be holes of another part. */
+  detachedHoleCount: number;
 }
 
 export interface NestedPartPlacement {
@@ -311,6 +320,14 @@ export interface NestedPartPlacement {
   previewMarks?: Point2D[][];
 }
 
+export interface NestSheetPartCount {
+  partId: string;
+  label: string;
+  width: number;
+  height: number;
+  count: number;
+}
+
 export interface NestSheetSummary {
   sheetIndex: number;
   originX: number;
@@ -318,6 +335,8 @@ export interface NestSheetSummary {
   width: number;
   height: number;
   placedCount: number;
+  /** Per-part counts placed on this sheet, in the parts' original drawing/file order. */
+  parts: NestSheetPartCount[];
   usedArea: number;
   utilizationPct: number;
   wastePct: number;
@@ -429,6 +448,8 @@ interface PolyMeta {
   pts: Point2D[];
   bbox: Box2D;
   edgeBoxes: Float64Array; // [minX, minY, maxX, maxY] per edge
+  /** Lazily computed strictly-interior point for zero-clearance overlap & hole-fit tests. */
+  interior?: { x: number; y: number; clearance: number } | null;
 }
 
 function buildPolyMeta(pts: Point2D[]): PolyMeta {
@@ -1755,6 +1776,466 @@ function sampleClosedPolylineWithPad(vertices: readonly PolylineVertex[]): { pts
   return { pts: dedupeRing(pts), curvePad: maxSagitta };
 }
 
+const ZERO_GAP_TOL = 1e-6;
+const ZERO_GAP_TOL_SQ = ZERO_GAP_TOL * ZERO_GAP_TOL;
+const zeroGapSplitTs: number[] = [];
+
+function segmentsCrossProperlyXY(
+  ax1: number,
+  ay1: number,
+  ax2: number,
+  ay2: number,
+  bx1: number,
+  by1: number,
+  bx2: number,
+  by2: number,
+  eps = ZERO_GAP_TOL,
+): boolean {
+  const adx = ax2 - ax1;
+  const ady = ay2 - ay1;
+  const bdx = bx2 - bx1;
+  const bdy = by2 - by1;
+  const o1 = adx * (by1 - ay1) - ady * (bx1 - ax1);
+  const o2 = adx * (by2 - ay1) - ady * (bx2 - ax1);
+  const o3 = bdx * (ay1 - by1) - bdy * (ax1 - bx1);
+  const o4 = bdx * (ay2 - by1) - bdy * (ax2 - bx1);
+  const epsSq = eps * eps;
+  const tolASq = epsSq * (adx * adx + ady * ady);
+  const tolBSq = epsSq * (bdx * bdx + bdy * bdy);
+  const s1 = o1 * o1 <= tolASq ? 0 : o1 > 0 ? 1 : -1;
+  const s2 = o2 * o2 <= tolASq ? 0 : o2 > 0 ? 1 : -1;
+  const s3 = o3 * o3 <= tolBSq ? 0 : o3 > 0 ? 1 : -1;
+  const s4 = o4 * o4 <= tolBSq ? 0 : o4 > 0 ? 1 : -1;
+  return s1 * s2 < 0 && s3 * s4 < 0;
+}
+
+function pointOnPolyBoundaryXY(px: number, py: number, poly: PolyMeta, tol: number, tolSq: number): boolean {
+  const bb = poly.bbox;
+  if (px < bb.minX - tol || px > bb.maxX + tol || py < bb.minY - tol || py > bb.maxY + tol) return false;
+  const pts = poly.pts;
+  const n = pts.length;
+  const eb = poly.edgeBoxes;
+  for (let i = 0; i < n; i++) {
+    const o = i * 4;
+    if (px < eb[o] - tol || px > eb[o + 2] + tol || py < eb[o + 1] - tol || py > eb[o + 3] + tol) continue;
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    if (distSqPointToSegment(px, py, a.x, a.y, b.x, b.y) <= tolSq) return true;
+  }
+  return false;
+}
+
+function pointStrictlyInsidePolyXY(px: number, py: number, poly: PolyMeta, tol: number): boolean {
+  const bb = poly.bbox;
+  if (px <= bb.minX + tol || px >= bb.maxX - tol || py <= bb.minY + tol || py >= bb.maxY - tol) return false;
+  if (pointOnPolyBoundaryXY(px, py, poly, tol, tol * tol)) return false;
+  return pointInRingXY(px, py, poly.pts);
+}
+
+function pointInsideOrOnPolyXY(px: number, py: number, poly: PolyMeta, tol: number): boolean {
+  const bb = poly.bbox;
+  if (px < bb.minX - tol || px > bb.maxX + tol || py < bb.minY - tol || py > bb.maxY + tol) return false;
+  if (pointOnPolyBoundaryXY(px, py, poly, tol, tol * tol)) return true;
+  return pointInRingXY(px, py, poly.pts);
+}
+
+/** Lazily computes and caches a guaranteed strictly-interior point of any simple closed polygon. */
+function getPolyInteriorPoint(poly: PolyMeta): { x: number; y: number; clearance: number } | null {
+  if (poly.interior !== undefined) return poly.interior;
+  const pts = poly.pts;
+  const n = pts.length;
+  const h = poly.bbox.maxY - poly.bbox.minY;
+  if (n < 3 || h <= 1e-12) {
+    poly.interior = null;
+    return null;
+  }
+
+  const tryScanY = (scanY: number): { x: number; y: number } | null => {
+    const xs: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % n];
+      if ((a.y < scanY) !== (b.y < scanY)) {
+        xs.push(a.x + ((scanY - a.y) * (b.x - a.x)) / (b.y - a.y));
+      }
+    }
+    if (xs.length < 2) return null;
+    xs.sort((u, v) => u - v);
+    let bestSpan = 0;
+    let bestX = 0;
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      const span = xs[k + 1] - xs[k];
+      if (span > bestSpan) {
+        bestSpan = span;
+        bestX = (xs[k] + xs[k + 1]) * 0.5;
+      }
+    }
+    return bestSpan > 1e-12 ? { x: bestX, y: scanY } : null;
+  };
+
+  // Fast O(n) open y-slab straddling the bbox midpoint (guaranteed vertex-free inside (maxLow, minHigh))
+  const midY = (poly.bbox.minY + poly.bbox.maxY) * 0.5;
+  let maxLow = -Infinity;
+  let minHigh = Infinity;
+  for (let i = 0; i < n; i++) {
+    const y = pts[i].y;
+    if (y <= midY) {
+      if (y > maxLow) maxLow = y;
+    } else if (y < minHigh) {
+      minHigh = y;
+    }
+  }
+  let hit: { x: number; y: number } | null = null;
+  if (Number.isFinite(maxLow) && Number.isFinite(minHigh) && minHigh - maxLow > h * 1e-7) {
+    hit = tryScanY((maxLow + minHigh) * 0.5);
+  }
+
+  if (!hit) {
+    const ys = new Float64Array(n);
+    for (let i = 0; i < n; i++) ys[i] = pts[i].y;
+    ys.sort();
+    let bestGap = 0;
+    let bestY = midY;
+    for (let i = 0; i + 1 < n; i++) {
+      const g = ys[i + 1] - ys[i];
+      if (g > bestGap) {
+        bestGap = g;
+        bestY = (ys[i] + ys[i + 1]) * 0.5;
+      }
+    }
+    if (bestGap > 1e-12) hit = tryScanY(bestY);
+  }
+
+  if (!hit) {
+    poly.interior = null;
+    return null;
+  }
+
+  let minDistSq = Infinity;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    const dSq = distSqPointToSegment(hit.x, hit.y, a.x, a.y, b.x, b.y);
+    if (dSq < minDistSq) minDistSq = dSq;
+  }
+  const clearance = Math.sqrt(minDistSq);
+  poly.interior = clearance > 0 ? { x: hit.x, y: hit.y, clearance } : null;
+  return poly.interior;
+}
+
+/** True when any open sub-segment of (ax1,ay1)-(ax2,ay2), split at vertices of `target`, lies strictly inside `target`. */
+function edgeSubsegmentEntersPolyXY(
+  ax1: number,
+  ay1: number,
+  ax2: number,
+  ay2: number,
+  target: PolyMeta,
+  tol: number,
+  tolSq: number,
+): boolean {
+  const dx = ax2 - ax1;
+  const dy = ay2 - ay1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-18) return false;
+  const eMinX = ax1 < ax2 ? ax1 : ax2;
+  const eMaxX = ax1 > ax2 ? ax1 : ax2;
+  const eMinY = ay1 < ay2 ? ay1 : ay2;
+  const eMaxY = ay1 > ay2 ? ay1 : ay2;
+
+  const bPts = target.pts;
+  const nb = bPts.length;
+  zeroGapSplitTs.length = 0;
+  for (let j = 0; j < nb; j++) {
+    const bx = bPts[j].x;
+    const by = bPts[j].y;
+    if (bx < eMinX - tol || bx > eMaxX + tol || by < eMinY - tol || by > eMaxY + tol) continue;
+    if (distSqPointToSegment(bx, by, ax1, ay1, ax2, ay2) <= tolSq) {
+      const t = ((bx - ax1) * dx + (by - ay1) * dy) / lenSq;
+      if (t > 1e-9 && t < 1 - 1e-9) zeroGapSplitTs.push(t);
+    }
+  }
+
+  if (zeroGapSplitTs.length === 0) {
+    return pointStrictlyInsidePolyXY((ax1 + ax2) * 0.5, (ay1 + ay2) * 0.5, target, tol);
+  }
+
+  zeroGapSplitTs.sort((u, v) => u - v);
+  let prevT = 0;
+  for (let k = 0; k <= zeroGapSplitTs.length; k++) {
+    const nextT = k < zeroGapSplitTs.length ? zeroGapSplitTs[k] : 1;
+    if (nextT - prevT > 1e-9) {
+      const midT = (prevT + nextT) * 0.5;
+      if (pointStrictlyInsidePolyXY(ax1 + dx * midT, ay1 + dy * midT, target, tol)) return true;
+    }
+    prevT = nextT;
+  }
+  return false;
+}
+
+/** True when any open sub-segment of (ax1,ay1)-(ax2,ay2), split at vertices of `container`, lies strictly outside `container`. */
+function edgeSubsegmentExitsPolyXY(
+  ax1: number,
+  ay1: number,
+  ax2: number,
+  ay2: number,
+  container: PolyMeta,
+  tol: number,
+  tolSq: number,
+): boolean {
+  const dx = ax2 - ax1;
+  const dy = ay2 - ay1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-18) return false;
+  const eMinX = ax1 < ax2 ? ax1 : ax2;
+  const eMaxX = ax1 > ax2 ? ax1 : ax2;
+  const eMinY = ay1 < ay2 ? ay1 : ay2;
+  const eMaxY = ay1 > ay2 ? ay1 : ay2;
+
+  const bPts = container.pts;
+  const nb = bPts.length;
+  zeroGapSplitTs.length = 0;
+  for (let j = 0; j < nb; j++) {
+    const bx = bPts[j].x;
+    const by = bPts[j].y;
+    if (bx < eMinX - tol || bx > eMaxX + tol || by < eMinY - tol || by > eMaxY + tol) continue;
+    if (distSqPointToSegment(bx, by, ax1, ay1, ax2, ay2) <= tolSq) {
+      const t = ((bx - ax1) * dx + (by - ay1) * dy) / lenSq;
+      if (t > 1e-9 && t < 1 - 1e-9) zeroGapSplitTs.push(t);
+    }
+  }
+
+  if (zeroGapSplitTs.length === 0) {
+    return !pointInsideOrOnPolyXY((ax1 + ax2) * 0.5, (ay1 + ay2) * 0.5, container, tol);
+  }
+
+  zeroGapSplitTs.sort((u, v) => u - v);
+  let prevT = 0;
+  for (let k = 0; k <= zeroGapSplitTs.length; k++) {
+    const nextT = k < zeroGapSplitTs.length ? zeroGapSplitTs[k] : 1;
+    if (nextT - prevT > 1e-9) {
+      const midT = (prevT + nextT) * 0.5;
+      if (!pointInsideOrOnPolyXY(ax1 + dx * midT, ay1 + dy * midT, container, tol)) return true;
+    }
+    prevT = nextT;
+  }
+  return false;
+}
+
+/**
+ * Exact zero-clearance polygon interior overlap test: allows shared edges and touching vertices
+ * (common-line cutting), while catching every positive-area overlap (identical stacked shapes,
+ * partial overlaps, concave interlocking violations, and vertex-grazing cuts).
+ */
+function shiftedPolyCollidesZeroGap(a: PolyMeta, ox: number, oy: number, b: PolyMeta): boolean {
+  const baMinX = a.bbox.minX + ox;
+  const baMinY = a.bbox.minY + oy;
+  const baMaxX = a.bbox.maxX + ox;
+  const baMaxY = a.bbox.maxY + oy;
+  const bb = b.bbox;
+
+  if (
+    baMaxX <= bb.minX + ZERO_GAP_TOL ||
+    bb.maxX <= baMinX + ZERO_GAP_TOL ||
+    baMaxY <= bb.minY + ZERO_GAP_TOL ||
+    bb.maxY <= baMinY + ZERO_GAP_TOL
+  ) {
+    return false;
+  }
+
+  // O(n) early-out for identical/stacked or contained polygons before any O(N*M) edge pass
+  const intA = getPolyInteriorPoint(a);
+  if (intA) {
+    const tolA = Math.min(ZERO_GAP_TOL, intA.clearance * 0.25);
+    if (pointStrictlyInsidePolyXY(intA.x + ox, intA.y + oy, b, tolA)) return true;
+  }
+  const intB = getPolyInteriorPoint(b);
+  if (intB) {
+    const tolB = Math.min(ZERO_GAP_TOL, intB.clearance * 0.25);
+    if (pointStrictlyInsidePolyXY(intB.x - ox, intB.y - oy, a, tolB)) return true;
+  }
+
+  const aPts = a.pts;
+  const bPts = b.pts;
+  const na = aPts.length;
+  const nb = bPts.length;
+  for (let i = 0; i < na; i++) {
+    if (pointStrictlyInsidePolyXY(aPts[i].x + ox, aPts[i].y + oy, b, ZERO_GAP_TOL)) return true;
+  }
+  for (let j = 0; j < nb; j++) {
+    if (pointStrictlyInsidePolyXY(bPts[j].x - ox, bPts[j].y - oy, a, ZERO_GAP_TOL)) return true;
+  }
+
+  const aEB = a.edgeBoxes;
+  const bEB = b.edgeBoxes;
+  for (let i = 0; i < na; i++) {
+    const ao = i * 4;
+    const eMinX = aEB[ao] + ox;
+    const eMinY = aEB[ao + 1] + oy;
+    const eMaxX = aEB[ao + 2] + ox;
+    const eMaxY = aEB[ao + 3] + oy;
+    if (
+      eMaxX < bb.minX - ZERO_GAP_TOL ||
+      bb.maxX < eMinX - ZERO_GAP_TOL ||
+      eMaxY < bb.minY - ZERO_GAP_TOL ||
+      bb.maxY < eMinY - ZERO_GAP_TOL
+    ) {
+      continue;
+    }
+    const a1 = aPts[i];
+    const a2 = aPts[(i + 1) % na];
+    const ax1 = a1.x + ox;
+    const ay1 = a1.y + oy;
+    const ax2 = a2.x + ox;
+    const ay2 = a2.y + oy;
+    for (let j = 0; j < nb; j++) {
+      const bo = j * 4;
+      if (
+        eMaxX < bEB[bo] - ZERO_GAP_TOL ||
+        bEB[bo + 2] < eMinX - ZERO_GAP_TOL ||
+        eMaxY < bEB[bo + 1] - ZERO_GAP_TOL ||
+        bEB[bo + 3] < eMinY - ZERO_GAP_TOL
+      ) {
+        continue;
+      }
+      const b1 = bPts[j];
+      const b2 = bPts[(j + 1) % nb];
+      if (segmentsCrossProperlyXY(ax1, ay1, ax2, ay2, b1.x, b1.y, b2.x, b2.y, ZERO_GAP_TOL)) {
+        return true;
+      }
+    }
+  }
+
+  for (let i = 0; i < na; i++) {
+    const ao = i * 4;
+    if (
+      aEB[ao + 2] + ox < bb.minX - ZERO_GAP_TOL ||
+      bb.maxX < aEB[ao] + ox - ZERO_GAP_TOL ||
+      aEB[ao + 3] + oy < bb.minY - ZERO_GAP_TOL ||
+      bb.maxY < aEB[ao + 1] + oy - ZERO_GAP_TOL
+    ) {
+      continue;
+    }
+    const a1 = aPts[i];
+    const a2 = aPts[(i + 1) % na];
+    if (edgeSubsegmentEntersPolyXY(a1.x + ox, a1.y + oy, a2.x + ox, a2.y + oy, b, ZERO_GAP_TOL, ZERO_GAP_TOL_SQ)) {
+      return true;
+    }
+  }
+  for (let j = 0; j < nb; j++) {
+    const bo = j * 4;
+    if (
+      bEB[bo + 2] < baMinX - ZERO_GAP_TOL ||
+      baMaxX < bEB[bo] - ZERO_GAP_TOL ||
+      bEB[bo + 3] < baMinY - ZERO_GAP_TOL ||
+      baMaxY < bEB[bo + 1] - ZERO_GAP_TOL
+    ) {
+      continue;
+    }
+    const b1 = bPts[j];
+    const b2 = bPts[(j + 1) % nb];
+    if (edgeSubsegmentEntersPolyXY(b1.x - ox, b1.y - oy, b2.x - ox, b2.y - oy, a, ZERO_GAP_TOL, ZERO_GAP_TOL_SQ)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Exact zero-clearance polygon containment test: allows `cand + (ox, oy)` to touch or match `hole`
+ * along shared edges/vertices while rejecting any protrusion outside `hole`.
+ */
+function shiftedPolyFitsInsideHoleZeroGap(cand: PolyMeta, ox: number, oy: number, hole: PolyMeta): boolean {
+  const cMinX = cand.bbox.minX + ox;
+  const cMinY = cand.bbox.minY + oy;
+  const cMaxX = cand.bbox.maxX + ox;
+  const cMaxY = cand.bbox.maxY + oy;
+  const hb = hole.bbox;
+
+  if (
+    cMinX < hb.minX - ZERO_GAP_TOL ||
+    cMaxX > hb.maxX + ZERO_GAP_TOL ||
+    cMinY < hb.minY - ZERO_GAP_TOL ||
+    cMaxY > hb.maxY + ZERO_GAP_TOL
+  ) {
+    return false;
+  }
+
+  const intC = getPolyInteriorPoint(cand);
+  if (!intC) return false;
+  const tolC = Math.min(ZERO_GAP_TOL, intC.clearance * 0.25);
+  if (!pointStrictlyInsidePolyXY(intC.x + ox, intC.y + oy, hole, tolC)) return false;
+
+  const aPts = cand.pts;
+  const bPts = hole.pts;
+  const na = aPts.length;
+  const nb = bPts.length;
+  for (let i = 0; i < na; i++) {
+    if (!pointInsideOrOnPolyXY(aPts[i].x + ox, aPts[i].y + oy, hole, ZERO_GAP_TOL)) return false;
+  }
+  for (let j = 0; j < nb; j++) {
+    if (pointStrictlyInsidePolyXY(bPts[j].x - ox, bPts[j].y - oy, cand, ZERO_GAP_TOL)) return false;
+  }
+
+  const aEB = cand.edgeBoxes;
+  const bEB = hole.edgeBoxes;
+  for (let i = 0; i < na; i++) {
+    const ao = i * 4;
+    const eMinX = aEB[ao] + ox;
+    const eMinY = aEB[ao + 1] + oy;
+    const eMaxX = aEB[ao + 2] + ox;
+    const eMaxY = aEB[ao + 3] + oy;
+    const a1 = aPts[i];
+    const a2 = aPts[(i + 1) % na];
+    const ax1 = a1.x + ox;
+    const ay1 = a1.y + oy;
+    const ax2 = a2.x + ox;
+    const ay2 = a2.y + oy;
+    for (let j = 0; j < nb; j++) {
+      const bo = j * 4;
+      if (
+        eMaxX < bEB[bo] - ZERO_GAP_TOL ||
+        bEB[bo + 2] < eMinX - ZERO_GAP_TOL ||
+        eMaxY < bEB[bo + 1] - ZERO_GAP_TOL ||
+        bEB[bo + 3] < eMinY - ZERO_GAP_TOL
+      ) {
+        continue;
+      }
+      const b1 = bPts[j];
+      const b2 = bPts[(j + 1) % nb];
+      if (segmentsCrossProperlyXY(ax1, ay1, ax2, ay2, b1.x, b1.y, b2.x, b2.y, ZERO_GAP_TOL)) {
+        return false;
+      }
+    }
+  }
+
+  for (let i = 0; i < na; i++) {
+    const a1 = aPts[i];
+    const a2 = aPts[(i + 1) % na];
+    if (edgeSubsegmentExitsPolyXY(a1.x + ox, a1.y + oy, a2.x + ox, a2.y + oy, hole, ZERO_GAP_TOL, ZERO_GAP_TOL_SQ)) {
+      return false;
+    }
+  }
+  for (let j = 0; j < nb; j++) {
+    const bo = j * 4;
+    if (
+      bEB[bo + 2] < cMinX - ZERO_GAP_TOL ||
+      cMaxX < bEB[bo] - ZERO_GAP_TOL ||
+      bEB[bo + 3] < cMinY - ZERO_GAP_TOL ||
+      cMaxY < bEB[bo + 1] - ZERO_GAP_TOL
+    ) {
+      continue;
+    }
+    const b1 = bPts[j];
+    const b2 = bPts[(j + 1) % nb];
+    if (edgeSubsegmentEntersPolyXY(b1.x - ox, b1.y - oy, b2.x - ox, b2.y - oy, cand, ZERO_GAP_TOL, ZERO_GAP_TOL_SQ)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 /**
  * Exact O(N*M) with fast AABB + edge-AABB culling polygon overlap & minimum clearance test.
  * Tests shifted polygon A `(a.pts + (ox, oy))` against stationary placed polygon B `b` with zero allocations.
@@ -1766,6 +2247,9 @@ function shiftedPolyCollides(
   b: PolyMeta,
   minClearance: number,
 ): boolean {
+  if (minClearance <= ZERO_GAP_TOL) {
+    return shiftedPolyCollidesZeroGap(a, ox, oy, b);
+  }
   const pad = Math.max(0, minClearance) - 1e-6;
   const baMinX = a.bbox.minX + ox;
   const baMinY = a.bbox.minY + oy;
@@ -1846,6 +2330,9 @@ function shiftedPolyFitsInsideHole(
   hole: PolyMeta,
   minClearance: number,
 ): boolean {
+  if (minClearance <= ZERO_GAP_TOL) {
+    return shiftedPolyFitsInsideHoleZeroGap(cand, ox, oy, hole);
+  }
   const pad = Math.max(0, minClearance) - 1e-6;
   const cMinX = cand.bbox.minX + ox;
   const cMinY = cand.bbox.minY + oy;
@@ -2276,6 +2763,8 @@ interface RawExtractedLoop {
   /** Source LINE / open POLYLINE ids whose overshoot was cut off, with the kept points. */
   trimmedSourceGeometry?: Record<string, Point2D[]>;
   blockNames?: readonly string[];
+  /** Extraction order prior to area-descending hole-grouping sort (tie-breaker for preserving file order). */
+  extractOrder?: number;
 }
 
 /**
@@ -2336,11 +2825,30 @@ interface TJunctionRepair {
 function splitDanglingTJunctions(
   edges: readonly OpenChainEdge[],
   tol: number,
+  tightTol: number,
+  maxCrossStub: number,
 ): TJunctionRepair {
   // Non-cutting edges neither join, block nor validate a repair; they pass through unchanged.
   const cutting = edges.filter((e) => !NON_CUTTING_LAYER_RE.test(e.layer));
-  if (cutting.length === edges.length) return splitDanglingTJunctionsOnCuttingEdges(edges, tol);
-  const repaired = splitDanglingTJunctionsOnCuttingEdges(cutting, tol);
+  const repairCutting = (list: readonly OpenChainEdge[]): TJunctionRepair => {
+    const crossRep = trimCrossingCornerOverhangsOnCuttingEdges(list, tightTol, maxCrossStub);
+    const tRep = splitDanglingTJunctionsOnCuttingEdges(crossRep.edges, tol);
+    if (crossRep.parentOf.size === 0) return tRep;
+    if (tRep.parentOf.size === 0) return crossRep;
+    const parentOf = new Map<OpenChainEdge, OpenChainEdge>();
+    for (const piece of tRep.edges) {
+      const mid = tRep.parentOf.get(piece) ?? piece;
+      const root = crossRep.parentOf.get(mid) ?? mid;
+      if (root !== piece) parentOf.set(piece, root);
+    }
+    const trimmed = new Map<OpenChainEdge, Point2D[]>(crossRep.trimmed);
+    for (const [k, pts] of tRep.trimmed ?? []) {
+      trimmed.set(crossRep.parentOf.get(k) ?? k, pts);
+    }
+    return { edges: tRep.edges, parentOf, trimmed };
+  };
+  if (cutting.length === edges.length) return repairCutting(edges);
+  const repaired = repairCutting(cutting);
   if (repaired.parentOf.size === 0) return { edges: [...edges], parentOf: repaired.parentOf };
   const piecesOf = new Map<OpenChainEdge, OpenChainEdge[]>();
   for (const piece of repaired.edges) {
@@ -2352,6 +2860,288 @@ function splitDanglingTJunctions(
   const out: OpenChainEdge[] = [];
   for (const e of edges) out.push(...(piecesOf.get(e) ?? [e]));
   return { edges: out, parentOf: repaired.parentOf, trimmed: repaired.trimmed };
+}
+
+/**
+ * Trim small crossing corner overhangs where two straight cutting edges both run slightly past their
+ * corner intersection (up to `maxCrossStub` and < 25% of each edge's length). Uses tight endpoint clustering
+ * so large chaining tolerances never pull two crossed tips into a skewed oversized corner, and verifies via
+ * Tarjan bridges that both trimmed edges close a real loop rather than being a loose X.
+ */
+function trimCrossingCornerOverhangsOnCuttingEdges(
+  edges: readonly OpenChainEdge[],
+  tightTol: number,
+  maxCrossStub: number,
+): TJunctionRepair {
+  const parentOf = new Map<OpenChainEdge, OpenChainEdge>();
+  if (edges.length < 2 || !(tightTol > 0) || !(maxCrossStub > tightTol)) {
+    return { edges: [...edges], parentOf };
+  }
+
+  // 1. Cluster endpoints at tightTol to find genuinely dangling tips.
+  const cell = Math.max(tightTol, 1e-9);
+  const ends: Point2D[] = [];
+  for (const e of edges) ends.push(e.start, e.end);
+  const nodePoints: Point2D[] = [];
+  const nodeGrid = new Map<string, number[]>();
+  const nodeOfEnd = new Int32Array(ends.length);
+  ends.forEach((p, i) => {
+    const cx = Math.floor(p.x / cell);
+    const cy = Math.floor(p.y / cell);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (const n of nodeGrid.get(`${cx + dx},${cy + dy}`) ?? []) {
+          if (dist(nodePoints[n], p) <= tightTol) {
+            nodeOfEnd[i] = n;
+            return;
+          }
+        }
+      }
+    }
+    nodeOfEnd[i] = nodePoints.length;
+    const k = `${cx},${cy}`;
+    const list = nodeGrid.get(k);
+    if (list) list.push(nodePoints.length);
+    else nodeGrid.set(k, [nodePoints.length]);
+    nodePoints.push(p);
+  });
+  const clusterSize = new Int32Array(nodePoints.length);
+  for (let i = 0; i < ends.length; i++) clusterSize[nodeOfEnd[i]]++;
+
+  interface StubTip {
+    edgeIdx: number;
+    isEnd: boolean; // false = start (pts[0]), true = end (pts[n-1])
+    endIdx: number;
+    tip: Point2D;
+    next: Point2D;
+    segLen: number;
+    limit: number;
+    stubEnd: Point2D;
+  }
+
+  const stubs: StubTip[] = [];
+  for (let ei = 0; ei < edges.length; ei++) {
+    const e = edges[ei];
+    if (!isStraightOpenEdge(e)) continue;
+    if (dist(e.start, e.end) <= tightTol) continue;
+    const pts = e.sampled;
+    let totalLen = 0;
+    for (let k = 1; k < pts.length; k++) totalLen += dist(pts[k - 1], pts[k]);
+    if (!Number.isFinite(totalLen) || totalLen <= tightTol * 4) continue;
+    const maxEdgeStub = Math.min(maxCrossStub, totalLen * 0.25);
+    if (maxEdgeStub <= tightTol) continue;
+
+    for (const isEnd of [false, true]) {
+      const endIdx = isEnd ? ei * 2 + 1 : ei * 2;
+      if (clusterSize[nodeOfEnd[endIdx]] !== 1) continue;
+      const tip = isEnd ? pts[pts.length - 1] : pts[0];
+      const next = isEnd ? pts[pts.length - 2] : pts[1];
+      if (!Number.isFinite(tip.x) || !Number.isFinite(tip.y) || !Number.isFinite(next.x) || !Number.isFinite(next.y)) continue;
+      const segLen = dist(tip, next);
+      const limit = Math.min(maxEdgeStub, segLen - tightTol);
+      if (!(limit > tightTol)) continue;
+      const frac = limit / segLen;
+      stubs.push({
+        edgeIdx: ei,
+        isEnd,
+        endIdx,
+        tip,
+        next,
+        segLen,
+        limit,
+        stubEnd: { x: tip.x + (next.x - tip.x) * frac, y: tip.y + (next.y - tip.y) * frac },
+      });
+    }
+  }
+  if (stubs.length < 2) return { edges: [...edges], parentOf };
+
+  // 2. Spatial hash grid over only the short stub sub-segments (bounded 3x3 cells per stub).
+  const gridCell = Math.max(maxCrossStub, 1e-6);
+  const cellKeyOf = (cx: number, cy: number) => cx * 1_000_003 + cy;
+  const stubGrid = new Map<number, number[]>();
+  const stubCells = (s: StubTip): number[] => {
+    const minX = Math.min(s.tip.x, s.stubEnd.x) - tightTol;
+    const maxX = Math.max(s.tip.x, s.stubEnd.x) + tightTol;
+    const minY = Math.min(s.tip.y, s.stubEnd.y) - tightTol;
+    const maxY = Math.max(s.tip.y, s.stubEnd.y) + tightTol;
+    const x0 = Math.floor(minX / gridCell);
+    const y0 = Math.floor(minY / gridCell);
+    const nx = Math.min(Math.floor(maxX / gridCell) - x0, 2);
+    const ny = Math.min(Math.floor(maxY / gridCell) - y0, 2);
+    const keys: number[] = [];
+    for (let i = 0; i <= nx; i++) for (let j = 0; j <= ny; j++) keys.push(cellKeyOf(x0 + i, y0 + j));
+    return keys;
+  };
+  stubs.forEach((s, si) => {
+    for (const k of stubCells(s)) {
+      const list = stubGrid.get(k);
+      if (list) list.push(si);
+      else stubGrid.set(k, [si]);
+    }
+  });
+
+  // 3. Find the best crossing partner for each stub (strictly interior crossing on both stubs).
+  interface CrossCandidate {
+    other: number;
+    point: Point2D;
+    cost: number;
+  }
+  const bestFor = new Array<CrossCandidate | null>(stubs.length).fill(null);
+  const tested = new Set<number>();
+  for (let i = 0; i < stubs.length; i++) {
+    const a = stubs[i];
+    const adx = a.next.x - a.tip.x;
+    const ady = a.next.y - a.tip.y;
+    for (const k of stubCells(a)) {
+      const bucket = stubGrid.get(k);
+      if (!bucket) continue;
+      for (const j of bucket) {
+        if (j <= i) continue;
+        const b = stubs[j];
+        if (a.edgeIdx === b.edgeIdx) continue;
+        const pairCode = i * stubs.length + j;
+        if (tested.has(pairCode)) continue;
+        tested.add(pairCode);
+        const bdx = b.next.x - b.tip.x;
+        const bdy = b.next.y - b.tip.y;
+        const denom = adx * bdy - ady * bdx;
+        if (Math.abs(denom) <= 1e-6 * a.segLen * b.segLen) continue;
+        const dx = b.tip.x - a.tip.x;
+        const dy = b.tip.y - a.tip.y;
+        const ta = (dx * bdy - dy * bdx) / denom;
+        const tb = (dx * ady - dy * adx) / denom;
+        const da = ta * a.segLen;
+        const db = tb * b.segLen;
+        if (!(da > tightTol && da <= a.limit && db > tightTol && db <= b.limit)) continue;
+        const point: Point2D = { x: a.tip.x + ta * adx, y: a.tip.y + ta * ady };
+        const cost = da + db;
+        if (!bestFor[i] || cost < bestFor[i]!.cost) bestFor[i] = { other: j, point, cost };
+        if (!bestFor[j] || cost < bestFor[j]!.cost) bestFor[j] = { other: i, point, cost };
+      }
+    }
+  }
+
+  // Mutual best pairs only (clean 1-to-1 corner intersections).
+  const pairs: Array<{ a: number; b: number; point: Point2D; nodeId: number }> = [];
+  const nextNodeBase = nodePoints.length;
+  for (let i = 0; i < stubs.length; i++) {
+    const cand = bestFor[i];
+    if (!cand || cand.other <= i) continue;
+    if (bestFor[cand.other]?.other !== i) continue;
+    pairs.push({ a: i, b: cand.other, point: cand.point, nodeId: nextNodeBase + pairs.length });
+  }
+  if (pairs.length === 0) return { edges: [...edges], parentOf };
+
+  // 4. Tarjan bridge check: accept a crossing corner only when both edges lie on a closed cycle through it.
+  const endNode = new Int32Array(nodeOfEnd);
+  const pairOfEnd = new Map<number, number>();
+  pairs.forEach((p, pi) => {
+    const sa = stubs[p.a];
+    const sb = stubs[p.b];
+    endNode[sa.endIdx] = p.nodeId;
+    endNode[sb.endIdx] = p.nodeId;
+    pairOfEnd.set(sa.endIdx, pi);
+    pairOfEnd.set(sb.endIdx, pi);
+  });
+
+  const totalNodes = nextNodeBase + pairs.length;
+  const adj: number[][] = Array.from({ length: totalNodes }, () => []);
+  const subU: number[] = [];
+  const subV: number[] = [];
+  const edgeToSub = new Int32Array(edges.length).fill(-1);
+  for (let ei = 0; ei < edges.length; ei++) {
+    const u = endNode[ei * 2];
+    const v = endNode[ei * 2 + 1];
+    if (u === v) continue;
+    const si = subU.length;
+    edgeToSub[ei] = si;
+    subU.push(u);
+    subV.push(v);
+    adj[u].push(si);
+    adj[v].push(si);
+  }
+
+  const isBridge = new Uint8Array(subU.length);
+  const disc = new Int32Array(totalNodes).fill(-1);
+  const low = new Int32Array(totalNodes);
+  let time = 0;
+  const stackNode: number[] = [];
+  const stackParentSub: number[] = [];
+  const stackIter: number[] = [];
+  for (let root = 0; root < totalNodes; root++) {
+    if (disc[root] >= 0 || adj[root].length === 0) continue;
+    disc[root] = low[root] = time++;
+    stackNode.push(root);
+    stackParentSub.push(-1);
+    stackIter.push(0);
+    while (stackNode.length > 0) {
+      const top = stackNode.length - 1;
+      const n = stackNode[top];
+      const list = adj[n];
+      if (stackIter[top] < list.length) {
+        const si = list[stackIter[top]++];
+        if (si === stackParentSub[top]) continue;
+        const other = subU[si] === n ? subV[si] : subU[si];
+        if (disc[other] < 0) {
+          disc[other] = low[other] = time++;
+          stackNode.push(other);
+          stackParentSub.push(si);
+          stackIter.push(0);
+        } else if (disc[other] < low[n]) {
+          low[n] = disc[other];
+        }
+      } else {
+        stackNode.pop();
+        stackIter.pop();
+        const parentSub = stackParentSub.pop()!;
+        if (stackNode.length > 0) {
+          const parent = stackNode[stackNode.length - 1];
+          if (low[n] < low[parent]) low[parent] = low[n];
+          if (low[n] > disc[parent]) isBridge[parentSub] = 1;
+        }
+      }
+    }
+  }
+
+  // 5. Trim accepted crossing ends to the exact corner point.
+  const trimStart = new Map<number, Point2D>();
+  const trimEnd = new Map<number, Point2D>();
+  for (const p of pairs) {
+    const sa = stubs[p.a];
+    const sb = stubs[p.b];
+    const subA = edgeToSub[sa.edgeIdx];
+    const subB = edgeToSub[sb.edgeIdx];
+    if (subA < 0 || subB < 0 || isBridge[subA] === 1 || isBridge[subB] === 1) continue;
+    if (sa.isEnd) trimEnd.set(sa.edgeIdx, p.point);
+    else trimStart.set(sa.edgeIdx, p.point);
+    if (sb.isEnd) trimEnd.set(sb.edgeIdx, p.point);
+    else trimStart.set(sb.edgeIdx, p.point);
+  }
+  if (trimStart.size === 0 && trimEnd.size === 0) return { edges: [...edges], parentOf };
+
+  const out: OpenChainEdge[] = [];
+  const trimmed = new Map<OpenChainEdge, Point2D[]>();
+  for (let ei = 0; ei < edges.length; ei++) {
+    const e = edges[ei];
+    const sPt = trimStart.get(ei);
+    const ePt = trimEnd.get(ei);
+    if (!sPt && !ePt) {
+      out.push(e);
+      continue;
+    }
+    const kept = e.sampled.map((q) => ({ x: q.x, y: q.y }));
+    if (sPt) kept[0] = sPt;
+    if (ePt) kept[kept.length - 1] = ePt;
+    const piece = straightEdgePiece(e, kept, 0);
+    if (piece.sampled.length < 2) {
+      out.push(e);
+      continue;
+    }
+    parentOf.set(piece, e);
+    out.push(piece);
+    trimmed.set(e, piece.sampled);
+  }
+  return { edges: out, parentOf, trimmed };
 }
 
 function splitDanglingTJunctionsOnCuttingEdges(
@@ -2720,7 +3510,10 @@ function chainOpenEdgesIntoLoops(
 ): { loops: RawExtractedLoop[]; unusedEdges: OpenChainEdge[]; invalidSelfCrossing: OpenChainEdge[] } {
   if (inputEdges.length === 0) return { loops: [], unusedEdges: [], invalidSelfCrossing: [] };
 
-  const repaired = splitDanglingTJunctions(inputEdges, tol);
+  const mmToDocLocal = (mm: number) => mm / (UNIT_TO_MM[doc.settings.units] ?? 1);
+  const tightTol = Math.min(tol, mmToDocLocal(0.05));
+  const maxCrossStub = mmToDocLocal(5);
+  const repaired = splitDanglingTJunctions(inputEdges, tol, tightTol, maxCrossStub);
   const edges = repaired.edges;
   const toSource = (e: OpenChainEdge): OpenChainEdge => repaired.parentOf.get(e) ?? e;
 
@@ -3124,6 +3917,55 @@ function makePartLabel(
   return `${kindMap[kind]} #${index + 1} (${dims}${holeCount > 0 ? `, ${holeCount}H` : ''})`;
 }
 
+const BEND_LAYER_NAME_RE = /\b(buk|bukke|bend|fold|crease|kante|bieg|pli|plie|dobr|pieg|vouw|bock|buig)\b/i;
+const BEND_OR_DIM_TEXT_RE = /^(?:(?:buk|bend|fold|up|down|op|ned)\s*)?\d+(?:[.,]\d+)?\s*(?:°|deg|mm|cm|m|in|ft)?$|^[røØ∅]\s*\d+(?:[.,]\d+)?$/i;
+const ANON_BLOCK_NAME_RE = /^(?:\*|a\$c|_)/i;
+const MAX_PART_NAME_LEN = 48;
+
+function cleanPartNameText(raw: string): string | undefined {
+  if (!raw) return undefined;
+  let s = raw
+    .replace(/\\P/gi, ' ')
+    .replace(/\\~/g, ' ')
+    .replace(/\\[fFHWCQAaT][^;]*;/g, '')
+    .replace(/\\[LlOoKk]/g, '')
+    .replace(/[{}]/g, '')
+    .replace(/\\\\/g, '\\')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!s || s.length > MAX_PART_NAME_LEN) return undefined;
+  // Strip wrapping quotes if any
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    s = s.slice(1, -1).trim();
+  }
+  return s || undefined;
+}
+
+function textStringOfEntity(ent: CadEntity): string | undefined {
+  if (ent.type === 'text' || ent.type === 'mtext' || ent.type === 'arctext') {
+    return cleanPartNameText(ent.text);
+  }
+  return undefined;
+}
+
+function resolveBlockPartName(blockNames?: readonly string[]): string | undefined {
+  if (!blockNames || blockNames.length === 0) return undefined;
+  // `blockNames` stores [blockName0, insertLayer0, blockName1, insertLayer1, ...] outermost first.
+  const lastEven = (blockNames.length - 1) & ~1;
+  for (let i = lastEven; i >= 0; i -= 2) {
+    const raw = blockNames[i];
+    if (!raw) continue;
+    const stripped = raw.replace(/^__nfb:[^:]+:/, '').trim();
+    if (!stripped || ANON_BLOCK_NAME_RE.test(stripped)) continue;
+    const clean = cleanPartNameText(stripped);
+    if (clean) return clean;
+  }
+  return undefined;
+}
+
+const SKIP_NAME_TEXT_LAYER_RE = /(?:^|[\s_\-.])(dim|dims|dimension|dimensions|title|titleblock|border|frame|defpoints|viewport|hatch)(?:$|[\s_\-.])/i;
+
 /**
  * Extract all nestable 2D parts (with O(E) half-edge LINE/ARC loop chaining, resolved INSERT blocks,
  * topology validation, exact curve sagitta padding, and parent-hole grouping) from a CAD document.
@@ -3450,6 +4292,9 @@ function extractPartsOnce(
     return colon > 5 ? entityId.slice(0, colon) : '__base__';
   };
 
+  const docOrderById = new Map<string, number>();
+  for (let i = 0; i < doc.entities.length; i++) docOrderById.set(doc.entities[i].id, i);
+
   for (const ent of doc.entities) {
     if (idSet && !idSet.has(ent.id)) continue;
     collectEntity(ent, ent.id, false);
@@ -3501,6 +4346,9 @@ function extractPartsOnce(
     }
   }
 
+  // Record extraction order before area-descending sort (which is only needed for parent-hole containment)
+  for (let i = 0; i < rawLoops.length; i++) rawLoops[i].extractOrder = i;
+
   // Build parent-hole containment hierarchy (sorted by area desc so parents always precede potential children)
   rawLoops.sort((a, b) => b.area - a.area);
   const parentIdx = new Int32Array(rawLoops.length).fill(-1);
@@ -3515,7 +4363,8 @@ function extractPartsOnce(
     }
   }
   const attached = new Set<number>();
-  if ((groupHoles || markIndices.size) && rawLoops.length > 1) {
+  let detachedHoleCount = 0;
+  if (rawLoops.length > 1) {
     const isLoopStrictlyInside = (inner: RawExtractedLoop, outer: RawExtractedLoop): boolean => {
       const innerTopo = inner.topoMeta ?? inner.meta;
       const outerTopo = outer.topoMeta ?? outer.meta;
@@ -3579,7 +4428,6 @@ function extractPartsOnce(
 
     for (let i = 0; i < rawLoops.length; i++) {
       const marking = markIndices.has(i);
-      if (!groupHoles && !marking) continue;
       const srcI = sourceBoundaryKey(rawLoops[i].sourceEntityIds[0] ?? rawLoops[i].id);
       let bestParent = -1;
       let bestArea = Infinity;
@@ -3601,6 +4449,9 @@ function extractPartsOnce(
       }
       parentIdx[i] = bestParent;
       depth[i] = bestParent >= 0 ? depth[bestParent] + 1 : 0;
+      if (!groupHoles && !marking && bestParent >= 0 && depth[i] % 2 === 1) {
+        detachedHoleCount++;
+      }
     }
   }
 
@@ -3633,6 +4484,7 @@ function extractPartsOnce(
   }
 
   const parts: ExtractedNestPart[] = [];
+  const partOrderMeta = new Map<string, { docOrder: number; extractOrder: number }>();
   for (let i = 0; i < rawLoops.length; i++) {
     if (attached.has(i) || (groupHoles && depth[i] % 2 === 1)) continue;
     const loop = rawLoops[i];
@@ -3676,9 +4528,16 @@ function extractPartsOnce(
       if (h.trimmedSourceGeometry) trimmedSourceGeometry = { ...trimmedSourceGeometry, ...h.trimmedSourceGeometry };
     }
 
+    let minDocOrder = Number.MAX_SAFE_INTEGER;
+    for (const sid of loop.sourceEntityIds) {
+      const ord = docOrderById.get(sid);
+      if (ord !== undefined && ord < minDocOrder) minDocOrder = ord;
+    }
+    partOrderMeta.set(loop.id, { docOrder: minDocOrder, extractOrder: loop.extractOrder ?? i });
+
     parts.push({
       id: loop.id,
-      label: makePartLabel(loop.sourceKind, parts.length, sz.width, sz.height, holes.length, doc.settings.units),
+      label: '',
       sourceEntityIds: [...srcIds],
       sourceKind: loop.sourceKind,
       layer: loop.layer,
@@ -3716,7 +4575,77 @@ function extractPartsOnce(
     }
   }
 
-  return { result: { parts, skipped }, holeLayers, outlineLayers };
+  // Restore original drawing/file order (rather than size-sorted order used internally for hole containment)
+  parts.sort((a, b) => {
+    const oa = partOrderMeta.get(a.id);
+    const ob = partOrderMeta.get(b.id);
+    const da = oa?.docOrder ?? Number.MAX_SAFE_INTEGER;
+    const db = ob?.docOrder ?? Number.MAX_SAFE_INTEGER;
+    if (da !== db) return da - db;
+    return (oa?.extractOrder ?? 0) - (ob?.extractOrder ?? 0);
+  });
+
+  // Discover own part names (read-only: never converts text or bend lines into cutting geometry!).
+  // Priority: 1. text on a marking layer inside the part, 2. block name, 3. visible inner text on non-dim layers.
+  const innerFallbackTextByPartId = new Map<string, string>();
+  if (parts.length > 0) {
+    const locate = partLocator(parts);
+    for (const ent of doc.entities) {
+      if (idSet && !idSet.has(ent.id)) continue;
+      if (ent.nestCopy) continue;
+      if (!NEST_TEXT_TYPES.has(ent.type)) continue;
+      if (!isEntityVisible(ent, doc)) continue;
+      const cleanLayer = nestLayerName(ent.layer);
+      if (SKIP_NAME_TEXT_LAYER_RE.test(cleanLayer)) continue;
+      const text = textStringOfEntity(ent);
+      if (!text || BEND_OR_DIM_TEXT_RE.test(text)) continue;
+      const c = entityCentre(ent, doc);
+      const part = c ? locate(c) : null;
+      if (!part || innerFallbackTextByPartId.has(part.id)) continue;
+      innerFallbackTextByPartId.set(part.id, text);
+    }
+  }
+
+  for (let idx = 0; idx < parts.length; idx++) {
+    const part = parts[idx];
+    let discoveredName: string | undefined;
+
+    // 1. Marking texts inside this part (prefer non-bend marking layer and non-bend-angle text)
+    if (part.markingEntities && part.markingEntities.length > 0) {
+      let bestPriority = 99;
+      for (const me of part.markingEntities) {
+        const text = textStringOfEntity(me);
+        if (!text) continue;
+        const isBendLayer = BEND_LAYER_NAME_RE.test(nestLayerName(me.layer));
+        const isBendNote = BEND_OR_DIM_TEXT_RE.test(text);
+        const prio = !isBendLayer && !isBendNote ? 0 : !isBendNote ? 1 : !isBendLayer ? 2 : 3;
+        if (prio < bestPriority) {
+          bestPriority = prio;
+          discoveredName = text;
+          if (prio === 0) break;
+        }
+      }
+    }
+
+    // 2. Block name (innermost non-anonymous block)
+    if (!discoveredName) {
+      discoveredName = resolveBlockPartName(part.blockNames);
+    }
+
+    // 3. Visible inner text strictly inside the part (read-only; never cut or added to markingEntities)
+    if (!discoveredName) {
+      discoveredName = innerFallbackTextByPartId.get(part.id);
+    }
+
+    if (discoveredName) {
+      part.partName = discoveredName;
+      part.label = discoveredName;
+    } else {
+      part.label = makePartLabel(part.sourceKind, idx, part.width, part.height, part.holes.length, doc.settings.units);
+    }
+  }
+
+  return { result: { parts, skipped, detachedHoleCount }, holeLayers, outlineLayers };
 }
 
 // ============================================================================
@@ -4265,6 +5194,14 @@ function violatesSheetShape(shape: SheetShape, variant: RotVariant, x: number, y
   const cand = variant.outerMeta;
   const outer = shape.outer;
   const clearance = shape.clearance + variant.curvePad;
+  if (clearance <= ZERO_GAP_TOL) {
+    if (!shiftedPolyFitsInsideHoleZeroGap(cand, x, y, outer)) return true;
+    const holes = shape.holes;
+    for (let h = 0; h < holes.length; h++) {
+      if (shiftedPolyCollidesZeroGap(cand, x, y, holes[h])) return true;
+    }
+    return false;
+  }
   const pad = clearance - 1e-6;
   const ob = outer.bbox;
   const cMinX = cand.bbox.minX + x;
@@ -4324,6 +5261,9 @@ function violatesSheetShape(shape: SheetShape, variant: RotVariant, x: number, y
 
 /** `shiftedPolyCollides` without the two point objects it allocates for the containment test. */
 function shiftedPolyCollidesXY(a: PolyMeta, ox: number, oy: number, b: PolyMeta, minClearance: number): boolean {
+  if (minClearance <= ZERO_GAP_TOL) {
+    return shiftedPolyCollidesZeroGap(a, ox, oy, b);
+  }
   const pad = Math.max(0, minClearance) - 1e-6;
   const bb = b.bbox;
   if (
@@ -4628,7 +5568,7 @@ function tryPlaceInHoleOnSheet(
   let best: { x: number; y: number; variant: RotVariant; hostIdx: number; score: number } | null = null;
 
   for (let hostIdx = 0; hostIdx < sheet.items.length; hostIdx++) {
-    if (Date.now() > deadlineMs) break;
+    if (nestNow() > deadlineMs) break;
     const host = sheet.items[hostIdx];
     if (host.holeMetas.length === 0) continue;
 
@@ -4893,7 +5833,7 @@ function tryPlaceOnSheet(
   const coordMergeTol = Math.max(1e-5, Math.min(sheetW, sheetH) * 0.0008);
 
   // 1. Try nesting inside a hole of an already-placed part (reclaims scrap at 0 sheet area cost!)
-  if (allowPartInHole && sheet.items.length > 0 && Date.now() <= deadlineMs) {
+  if (allowPartInHole && sheet.items.length > 0 && nestNow() <= deadlineMs) {
     const holePlaced = tryPlaceInHoleOnSheet(prepared, sheet, effSpacing, gravity, slideSteps, tol, deadlineMs);
     if (holePlaced) return holePlaced;
   }
@@ -4948,7 +5888,7 @@ function tryPlaceOnSheet(
   };
 
   for (let vi = 0; vi < prepared.variants.length; vi++) {
-    if (vi > 0 && Date.now() > deadlineMs) break;
+    if (vi > 0 && nestNow() > deadlineMs) break;
     const v = prepared.variants[vi];
     const minX = effMargin + v.edgePad;
     const maxX = sheetW - effMargin - v.edgePad - v.w;
@@ -5031,7 +5971,7 @@ function tryPlaceOnSheet(
       i < seeds.length && distinctCompactions < maxDistinctCompactions && totalCompactions < maxTotalCompactions;
       i++
     ) {
-      if ((i & 31) === 31 && Date.now() > deadlineMs) break;
+      if ((i & 31) === 31 && nestNow() > deadlineMs) break;
       const s = seeds[i];
       if (collidesOnSheet(v, s.x, s.y, sheet, effSpacing)) continue;
 
@@ -5064,10 +6004,10 @@ function tryPlaceOnSheet(
     }
 
     // Uncapped primary-edge rescue sweep: if capped grid found nothing on a crowded sheet, check exact edges of placed items within deadline!
-    if (!best && placedItems.length > maxAxisCoords / 2 && Date.now() <= deadlineMs) {
+    if (!best && placedItems.length > maxAxisCoords / 2 && nestNow() <= deadlineMs) {
       let rescueHits = 0;
       for (let k = 0; k < placedItems.length && rescueHits < 3; k++) {
-        if ((k & 7) === 7 && Date.now() > deadlineMs) break;
+        if ((k & 7) === 7 && nestNow() > deadlineMs) break;
         const it = placedItems[k];
         const b = it.outerMeta.bbox;
         const gap = effSpacing + v.curvePad + it.variant.curvePad;
@@ -5098,7 +6038,7 @@ function tryPlaceOnSheet(
   if (!best) {
     // If we broke out of the multi-angle loop due to deadline before reaching cardinal 180°/90°/270°,
     // give the fast cardinal fallback one quick shot on this sheet before spilling to a new sheet!
-    if (Date.now() > deadlineMs) {
+    if (nestNow() > deadlineMs) {
       return tryPlaceFastFallback(prepared, sheet, sheetW, sheetH, effSpacing, effMargin, gravity);
     }
     return null;
@@ -5130,7 +6070,7 @@ function runSingleOrderingStrategy(
       continue;
     }
 
-    const overBudget = Date.now() > deadlineMs;
+    const overBudget = nestNow() > deadlineMs;
     if (overBudget) timedOut = true;
 
     let placedItem: PlacedItem | null = null;
@@ -5168,7 +6108,7 @@ function runSingleOrderingStrategy(
           placedSheetIdx = sIdx;
           break;
         }
-        if (Date.now() > deadlineMs) {
+        if (nestNow() > deadlineMs) {
           timedOut = true;
           // Still check the last open sheet with fast fallback before opening a fresh sheet!
           if (sIdx < sheets.length - 1) {
@@ -5237,6 +6177,9 @@ function runSingleOrderingStrategy(
 }
 
 function isBetterStrategy(cand: StrategyResult, best: StrategyResult): boolean {
+  const candOver100 = !Number.isFinite(cand.utilizationPct) || cand.utilizationPct > 100;
+  const bestOver100 = !Number.isFinite(best.utilizationPct) || best.utilizationPct > 100;
+  if (candOver100 !== bestOver100) return !candOver100;
   if (cand.unplaced.length !== best.unplaced.length) return cand.unplaced.length < best.unplaced.length;
   if (cand.sheets.length !== best.sheets.length) return cand.sheets.length < best.sheets.length;
   if (Math.abs(cand.lastSheetBoundArea - best.lastSheetBoundArea) > 1e-4) {
@@ -5246,14 +6189,54 @@ function isBetterStrategy(cand: StrategyResult, best: StrategyResult): boolean {
 }
 
 /**
+ * Guard against impossible >100% utilization (e.g., overlapping placements or double-counted area).
+ * Exact 100.00% is valid (e.g., exact grid fill with zero gap/margin); anything above 100% throws.
+ */
+export function assertValidNestUtilization(
+  sheets: ReadonlyArray<{ sheetIndex: number; utilizationPct: number }>,
+  utilizationPct: number,
+): void {
+  for (const s of sheets) {
+    if (!Number.isFinite(s.utilizationPct) || s.utilizationPct > 100) {
+      throw new Error(
+        `Nesting stopped: sheet ${s.sheetIndex + 1} utilization is ${Number.isFinite(s.utilizationPct) ? `${s.utilizationPct.toFixed(2)}%` : String(s.utilizationPct)} (exceeds 100%).`,
+      );
+    }
+  }
+  if (!Number.isFinite(utilizationPct) || utilizationPct > 100) {
+    throw new Error(
+      `Nesting stopped: utilization is ${Number.isFinite(utilizationPct) ? `${utilizationPct.toFixed(2)}%` : String(utilizationPct)} (exceeds 100%).`,
+    );
+  }
+}
+
+/**
  * Main True-Shape 2D Multi-Sheet Nesting Engine (FR-038).
  */
+/** The clock of the nesting run in progress (see `NestOptions.clock`). Runs are synchronous, so one at a time. */
+let nestNow: () => number = Date.now;
+
 export function nestParts2D(
   doc: CadDocument,
   entityIds: readonly string[],
   options: NestOptions,
 ): NestResult {
-  const startMs = Date.now();
+  const outerClock = nestNow;
+  nestNow = options.clock ?? Date.now;
+  try {
+    return nestParts2DOnClock(doc, entityIds, options);
+  } finally {
+    nestNow = outerClock;
+  }
+}
+
+function nestParts2DOnClock(
+  doc: CadDocument,
+  entityIds: readonly string[],
+  options: NestOptions,
+): NestResult {
+  const wallStartMs = Date.now();
+  const startMs = nestNow();
   const mmToDoc = (mm: number) => mm / (UNIT_TO_MM[doc.settings.units] ?? 1);
   const minSheet = mmToDoc(1);
 
@@ -5350,7 +6333,7 @@ export function nestParts2D(
   let anyTimedOut = false;
 
   for (let si = 0; si < strategies.length; si++) {
-    if (si > 0 && Date.now() > deadlineMs) {
+    if (si > 0 && nestNow() > deadlineMs) {
       anyTimedOut = true;
       break;
     }
@@ -5424,7 +6407,7 @@ export function nestParts2D(
       const copyLimit = explicitLimit ?? NEST_FILL_DEFAULT_LIMIT;
       const maxFillCopies = Math.min(copyLimit, areaBound);
       fillLimit = copyLimit;
-      const fillStartMs = Date.now();
+      const fillStartMs = nestNow();
       fillBudgetMs = Math.max(200, options.fillTimeBudgetMs ?? timeBudgetMs);
       const fillDeadlineMs = Math.max(deadlineMs, fillStartMs + fillBudgetMs);
       let added = 0;
@@ -5460,7 +6443,7 @@ export function nestParts2D(
         let rrIdx = 0;
         let consecutiveMisses = 0;
         while (passAdded < limit && consecutiveMisses < fillCandidates.length) {
-          if (Date.now() > fillDeadlineMs) return { added: passAdded, timedOut: true };
+          if (nestNow() > fillDeadlineMs) return { added: passAdded, timedOut: true };
           const cand = fillCandidates[rrIdx % fillCandidates.length];
           rrIdx++;
           const hit = place(cand, sheet, passAdded);
@@ -5476,7 +6459,7 @@ export function nestParts2D(
               if (sheet.items.length < rival * FILL_PASS_BEHIND_RATIO) return { added: passAdded, timedOut: false };
             }
           } else {
-            if (Date.now() > fillDeadlineMs) return { added: passAdded, timedOut: true };
+            if (nestNow() > fillDeadlineMs) return { added: passAdded, timedOut: true };
             consecutiveMisses++;
           }
         }
@@ -5709,6 +6692,9 @@ export function nestParts2D(
   const sheetArea = Math.max(1e-12, sheetShape ? sheetShape.netArea : sheetW * sheetH);
   const dimPrec = doc.settings.units === 'm' || doc.settings.units === 'ft' ? 3 : doc.settings.units === 'in' ? 2 : 1;
 
+  const partOrderById = new Map<string, number>();
+  extraction.parts.forEach((p, idx) => partOrderById.set(p.id, idx));
+
   for (let sIdx = 0; sIdx < finalPlan.sheets.length; sIdx++) {
     const sh = finalPlan.sheets[sIdx];
     const ox = origin.x + sIdx * (sheetW + sheetGap);
@@ -5717,6 +6703,27 @@ export function nestParts2D(
     // Frames and labels name their sheet, so an export finds the sheet's corner where the frame is now.
     const frameTag: NestCopyTag = { ...sheetTag, sheet: sIdx };
 
+    const shPartCounts = new Map<string, NestSheetPartCount>();
+    for (const item of sh.items) {
+      const p = item.prepared.part;
+      const existing = shPartCounts.get(p.id);
+      if (existing) {
+        existing.count++;
+      } else {
+        shPartCounts.set(p.id, {
+          partId: p.id,
+          label: p.partName ?? p.label,
+          width: p.width,
+          height: p.height,
+          count: 1,
+        });
+      }
+    }
+    const shParts = [...shPartCounts.values()].sort(
+      (a, b) => (partOrderById.get(a.partId) ?? 999999) - (partOrderById.get(b.partId) ?? 999999),
+    );
+    const shPartsBrief = shParts.map((p) => `${p.label} ×${p.count}`).join(', ');
+
     sheetSummaries.push({
       sheetIndex: sIdx,
       originX: ox,
@@ -5724,6 +6731,7 @@ export function nestParts2D(
       width: sheetW,
       height: sheetH,
       placedCount: sh.items.length,
+      parts: shParts,
       usedArea: sh.usedArea,
       utilizationPct: shUtil,
       wastePct: Number(Math.max(0, 100 - shUtil).toFixed(2)),
@@ -5755,6 +6763,7 @@ export function nestParts2D(
 
     if (options.drawSheetLabels) {
       const textH = Math.max(mmToDoc(8), Math.min(sheetH * 0.035, mmToDoc(32)));
+      const partsSuffix = shPartsBrief ? ` · ${shPartsBrief}` : '';
       const labelEnt: TextEntity = {
         ...base,
         id: createId(),
@@ -5764,8 +6773,8 @@ export function nestParts2D(
         type: 'text',
         position: { x: ox, y: oy + sheetH + textH * 0.6 },
         text: sheetShape
-          ? `REMNANT — ${sh.items.length} parts · ${shUtil.toFixed(1)}% of remnant used`
-          : `SHEET ${sIdx + 1} — ${sheetW.toFixed(dimPrec)}×${sheetH.toFixed(dimPrec)} ${doc.settings.units} · ${sh.items.length} parts · ${shUtil.toFixed(1)}% used`,
+          ? `REMNANT — ${sh.items.length} parts · ${shUtil.toFixed(1)}% of remnant used${partsSuffix}`
+          : `SHEET ${sIdx + 1} — ${sheetW.toFixed(dimPrec)}×${sheetH.toFixed(dimPrec)} ${doc.settings.units} · ${sh.items.length} parts · ${shUtil.toFixed(1)}% used${partsSuffix}`,
         height: textH,
         rotation: 0,
         align: 'left',
@@ -5783,6 +6792,7 @@ export function nestParts2D(
         sourceIds: item.prepared.part.sourceEntityIds,
         place: placements.length,
         sheet: sIdx,
+        partName: item.prepared.part.partName ?? item.prepared.part.label,
         // The sheet's corner and size: CNC / CAM Studio zeroes each sheet's file there (cam-plader-nulpunkt-01).
         sheetBox: { x: ox, y: oy, w: sheetW, h: sheetH },
       };
@@ -5882,6 +6892,7 @@ export function nestParts2D(
   const sheetsUsed = finalPlan.sheets.length;
   const totalSheetArea = Math.max(1e-12, sheetsUsed * sheetArea);
   const utilizationPct = sheetsUsed === 0 ? 0 : Number(((finalPlan.totalUsedArea / totalSheetArea) * 100).toFixed(2));
+  assertValidNestUtilization(sheetSummaries, utilizationPct);
   const wastePct = sheetsUsed === 0 ? 0 : Number(Math.max(0, 100 - utilizationPct).toFixed(2));
   const addedEntities = [...frames, ...labels, ...placedEntities];
 
@@ -5940,7 +6951,7 @@ export function nestParts2D(
     fillAdded,
     fillLimit,
     fillTimeBudgetMs: fillBudgetMs,
-    durationMs: Date.now() - startMs,
+    durationMs: Date.now() - wallStartMs,
     remnant: remnantFrame && sheetShape
       ? { outerLocal: remnantFrame.outerLocal, holesLocal: remnantFrame.holesLocal, netArea: sheetShape.netArea }
       : undefined,

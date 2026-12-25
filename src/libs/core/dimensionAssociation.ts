@@ -104,7 +104,7 @@ function refToFile(ref: Ref, e: CadEntity): FileDimAssocRef | null {
 }
 
 const sameRef = (a: Ref | undefined, b: Ref | undefined) =>
-  !!a && !!b && a.entityId === b.entityId && a.pointRole === b.pointRole && a.vertexIndex === b.vertexIndex;
+  !!a && !!b && a.entityId === b.entityId && a.pointRole === b.pointRole && a.loopIndex === b.loopIndex && a.vertexIndex === b.vertexIndex;
 
 /**
  * The DIMASSOC of an associative dimension, with its geometry as entity ids, or null when it has none or the file

@@ -3,6 +3,7 @@ import { createId, explodeEntity, transformEntityByMatrix } from './entityOps';
 import { auditAndRecoverDocument } from './analysisOps';
 import { hasRichMTextCodes, parseRichMText } from './richMtext';
 import type { ArcTextEntity, CadDocument, CadEntity, InsertEntity, MTextEntity, PolylineEntity, TextEntity, XrefEntity } from './types';
+import { TEXT_DISPLAY_FONT_SCALE, mtextLinePitch } from './textMetrics';
 
 // TXTEXP single-line engraving font (Desk2D's own design, GPL-3.0-or-later).
 // Grid: x 0..6 is 0.6 x text height wide, y 0 is the capital height, 6 the baseline, 2 the x-height of small
@@ -100,9 +101,6 @@ export function missingStrokeGlyphs(text: string): string[] {
   return [...new Set(letters(text).filter((ch) => !/^\s+$/u.test(ch) && !strokeGlyph(ch)))];
 }
 
-/** On-screen font size of TEXT and MTEXT as a multiple of the text height (canvas renderer and TXTEXP). */
-export const TEXT_DISPLAY_FONT_SCALE = 1.15;
-
 // Advance widths in em of the sans-serif font TEXT is shown in on Windows, rounded to 0.01 em. Accented letters
 // take the width of their base letter. TXTEXP puts each engraved letter in the cell the shown letter takes.
 const SHOWN_EM_GROUPS: Record<string, string> = {
@@ -118,8 +116,6 @@ function shownEm(letter: string): number {
   const nfc = letter.normalize('NFC');
   return SHOWN_EM.get(aliases[nfc] ?? nfc) ?? SHOWN_EM.get([...letter.normalize('NFD')][0]) ?? 0.55;
 }
-/** Top of a shown MTEXT line to its baseline, in em (the normalised ascent the canvas uses for a top baseline). */
-const SHOWN_ASCENT_EM = 0.776;
 /** Smallest space kept between engraved letters, in text heights. */
 const MIN_GAP = 0.12;
 
@@ -174,7 +170,7 @@ export function explodeTextToPolylines(entity: TextEntity | MTextEntity, doc?: P
   const oblique = isText ? Math.max(-85, Math.min(85, entity.obliqueDeg ?? style?.obliqueDeg ?? 0)) : 0;
   const shear = Math.tan((oblique * Math.PI) / 180);
   const em = TEXT_DISPLAY_FONT_SCALE * height;
-  const pitch = isText ? 1.2 * height : em * (entity.lineSpacing || 1.35);
+  const pitch = isText ? 1.2 * height : mtextLinePitch(height, entity.lineSpacing);
   const align = isText ? entity.align : undefined;
   const cs = Math.cos(rotation);
   const sn = Math.sin(rotation);
@@ -193,8 +189,8 @@ export function explodeTextToPolylines(entity: TextEntity | MTextEntity, doc?: P
     const lineTop = -row * pitch;
     for (const { span, chars, cells } of runs) {
       const h = height * span.scale;
-      // On the shown baseline. MTEXT runs of another height are centred on the line like on screen.
-      const baseline = isText ? lineTop : lineTop - (em - em * span.scale) / 2 - SHOWN_ASCENT_EM * em * span.scale;
+      // On the shown baseline. MTEXT lines hang from the insertion corner by their capital height; runs of another height share the line's baseline.
+      const baseline = isText ? lineTop : lineTop - height;
       const start = cursor;
       chars.forEach((ch, i) => {
         const glyph = /^\s+$/u.test(ch) ? undefined : strokeGlyph(ch);

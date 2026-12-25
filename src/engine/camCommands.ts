@@ -8,7 +8,7 @@
  * - open outlines are always explained with a 1-click Geometry Doctor remediation.
  */
 import { Point2D, sampleArc, samplePolyline } from '@geom/index';
-import { CadDocument, entityBBox, isEntityLocked, isEntityVisible, readAppLanguage, runGeometryDoctor, type GeometryDoctorOptions, type GeometryDoctorReport } from '@core/index';
+import { CadDocument, entityBBox, isEntityLocked, isEntityVisible, parseCommandNumber, readAppLanguage, runGeometryDoctor, type GeometryDoctorOptions, type GeometryDoctorReport } from '@core/index';
 import {
   applyDogBoneFillets,
   applyKerfToolpathPlan,
@@ -315,12 +315,13 @@ function startCutList(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
     holes: report.holeCount > 0 ? historyCount(report.holeCount, ' (+1 hole counted inside panels)', ' (+{count} holes counted inside panels)') : '',
   });
   const openPart = openIds.length > 0 ? historyPart(' · {note}', { note: openOutlineNote(openIds.length) }) : '';
+  const exampleThickness = u === 'in' ? '0.5' : u === 'ft' ? '0.05' : u === 'cm' ? '0.9' : u === 'm' ? '0.009' : '9';
   return {
     nextState: {
       name: 'CUTLIST',
       step: 0,
       mode: 'MATERIAL',
-      prompt: `CUTLIST: ${found}${openPart}.${borderNote} Material and thickness (${u}) <${stock.material} ${stock.thickness}>, e.g. "Birch 9":`,
+      prompt: `CUTLIST: ${found}${openPart}.${borderNote} Material and thickness (${u}) <${stock.material} ${stock.thickness}>, e.g. "Birch ${exampleThickness}":`,
       options: [
         ...cutListStockOptions(u),
         ...(openIds.length > 0 ? [{ label: `Fix ${plural(openIds.length, 'open outline')} first`, keyword: 'FIX' }] : []),
@@ -574,7 +575,7 @@ function handleDogboneInput(state: ActiveCommandState, raw: string, up: string, 
   if (up === 'POCKET' || up === 'CONVEX') return withMode(curStyle, 'convex');
   if (up === 'CONCAVE') return withMode(curStyle, 'concave');
   if (up === 'ALL') return withMode(curStyle, 'all');
-  const dia = Number(raw.trim().replace(',', '.'));
+  const dia = parseCommandNumber(raw.trim()) ?? NaN;
   if (!Number.isFinite(dia) || !(dia > 0)) return { nextState: state, logs: [historyLine('DOGBONE: Enter a positive router bit diameter ({units}).', { units: u })] };
   const idSet = new Set(ids);
   const holeIds = new Set(curCorner === 'auto' ? ids.filter((id) => {
@@ -658,7 +659,7 @@ function startKerfComp(doc: CadDocument, rawSelectedIds: ReadonlySet<string>): C
 }
 
 function handleKerfCompInput(state: ActiveCommandState, raw: string, doc: CadDocument): CommandActionResult {
-  const val = Number(raw.trim().replace(',', '.'));
+  const val = parseCommandNumber(raw.trim()) ?? NaN;
   if (!Number.isFinite(val) || !(val > 0)) return { nextState: state, logs: ['KERFCOMP: Enter a positive kerf width (or pick a preset).'] };
   const scopeIds = scopeOf(state);
   // Compute ONCE and commit those exact created entities so `selection` matches committed IDs 100%!

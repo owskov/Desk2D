@@ -43,6 +43,7 @@ export const SCRIPTING_HELP_ARTICLES: readonly HelpArticle[] = [
       'Lines starting with ; are comments.',
       'Example: LINE 0,0 200,0 200,100 0,100 C   draws a closed rectangle with LINE.',
       'You can put a LISP expression on a line, e.g. (setq r 10) and then use !r as input.',
+      '-ARRAY (or -AR) asks its values one by one, as on the command line: -ARRAY L  R 2 6 1280 456 copies the last object into 2 rows and 6 columns, 1280 and 456 apart. A command that only opens a dialog in Desk2D, such as -PLOT, -INSERT or -VIEW, stops the script on that line and says why.',
     ],
     tips: [
       'If a command name is mistyped, the error says the line number and suggests the closest command (CIRCEL → CIRCLE).',

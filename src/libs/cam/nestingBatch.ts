@@ -103,6 +103,8 @@ export interface CompositeNestBuildResult {
   skippedCountBySourceId: Map<string, number>;
   /** Layers whose role nesting cannot tell from the name (see `extractNestableParts`). */
   doubtfulLayers: NestDoubtfulLayer[];
+  /** Interior contours treated as separate parts because `groupHoles` is false. */
+  detachedHoleCount: number;
 }
 
 const EXT_ENTITY_PREFIX = '__nf:';
@@ -229,6 +231,21 @@ export function prepareAppliedNestEntitiesAndLayers(
   return { entities: mappedEntities, layers: outLayers };
 }
 
+export type NestSourceScope = 'all' | 'selection' | 'files-only';
+
+/**
+ * Resolve the Nesting Studio source scope after adding external files or open tabs.
+ * Never silently drop the active drawing when it already contains entities; only
+ * switch to `'files-only'` when the active drawing is empty.
+ */
+export function resolveScopeAfterExternalAdd(
+  currentScope: NestSourceScope,
+  activeDocEntityCount: number,
+): NestSourceScope {
+  if (activeDocEntityCount <= 0) return 'files-only';
+  return currentScope;
+}
+
 /**
  * Disambiguate duplicate filenames cleanly: `plate.dxf` -> `plate (2).dxf`, `plate (3).dxf`, etc.
  */
@@ -286,7 +303,7 @@ export function buildCompositeNestDocument(
     const entityIds = includeBaseDoc ? [...baseEntityIds] : [];
     const extraction = includeBaseDoc
       ? extractNestableParts(baseDoc, entityIds, extractOpts)
-      : { parts: [], skipped: [], doubtfulLayers: [] };
+      : { parts: [], skipped: [], doubtfulLayers: [], detachedHoleCount: 0 };
     const partMetaById = new Map<string, NestPartSourceMeta>();
     for (const p of extraction.parts) {
       partMetaById.set(p.id, {
@@ -309,6 +326,7 @@ export function buildCompositeNestDocument(
       partCountBySourceId,
       skippedCountBySourceId,
       doubtfulLayers: extraction.doubtfulLayers ?? [],
+      detachedHoleCount: extraction.detachedHoleCount ?? 0,
     };
   }
 
@@ -639,7 +657,12 @@ export function buildCompositeNestDocument(
     const idx = (seenIdxBySource.get(sid) ?? 0) + 1;
     seenIdxBySource.set(sid, idx);
     const totalFromFile = partCountBySourceId.get(sid) ?? 1;
-    const displayLabel = totalFromFile > 1 ? `${ext.fileName} #${idx}` : ext.fileName;
+    const displayLabel =
+      totalFromFile > 1
+        ? p.partName
+          ? `${ext.fileName} · ${p.partName}`
+          : `${ext.fileName} #${idx}`
+        : ext.fileName;
     const unitConvertedFrom = ext.originalUnits !== targetUnits ? ext.originalUnits : undefined;
     partMetaById.set(p.id, {
       partId: p.id,
@@ -662,6 +685,7 @@ export function buildCompositeNestDocument(
     partCountBySourceId,
     skippedCountBySourceId,
     doubtfulLayers: extraction.doubtfulLayers ?? [],
+    detachedHoleCount: extraction.detachedHoleCount ?? 0,
   };
 }
 
