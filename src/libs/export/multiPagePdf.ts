@@ -108,11 +108,15 @@ import type { AppLanguage } from '@core/i18n';
 import {
   classifyCjkPdfFont,
   classifyUax9CodePoint,
+  CONSOLAS_PER_CAP,
+  COURIER_PER_CAP,
   decodeImageDataUrlForPdf,
   decomposeAccentedGreek,
   decomposeLatinDiacritic,
   describeUnsupportedPdfScript,
   encodePdfUtf16BeHex,
+  GEORGIA_CAP_EM,
+  georgiaAdvanceEm,
   getArabicStrokeGlyph,
   getNonSpacingMarkStrokes,
   getRtlPunctStrokeGlyph,
@@ -126,7 +130,11 @@ import {
   isRtlChar,
   isZeroWidthFormatChar,
   PDF_SYMBOL_MAP,
+  pdfBaseFontName,
+  pdfFontAdvanceEm,
+  pdfFontCapEm,
   PdfDecodedImage,
+  timesAdvanceEm,
   Uax9BidiClass,
 } from './pdfUnicodeAndImages';
 
@@ -895,6 +903,9 @@ function textOp(
   widthFactor = 1,
   obliqueDeg = 0,
   frame?: { widthPt: number; align: 'left' | 'center' | 'right' },
+  fontFamily: 'sans' | 'serif' | 'mono' = 'sans',
+  italic = false,
+  fontResource?: string,
 ): string {
   if (!rawText) return '';
   const text = rawText.replace(/\t/g, '    ');
@@ -906,8 +917,8 @@ function textOp(
   // [a b c d e f] = [c, s, c*sh - s, s*sh + c, x, y]
   const mC = c * sh - s;
   const mD = s * sh + c;
-  const baseFont = bold ? 'F2' : 'F1';
-  const advFn = (ch: string) => helveticaAdvanceEm(ch, bold);
+  const baseFont = fontResource ?? (bold ? 'F2' : 'F1');
+  const advFn = (ch: string) => pdfFontAdvanceEm(ch, fontFamily, bold, italic);
   const fitToFrame = (advanceEm: number) => {
     if (!frame || frame.widthPt <= 0 || advanceEm <= 0) return;
     const advancePt = advanceEm * fontPt;
@@ -917,7 +928,7 @@ function textOp(
     y += offset * s;
   };
 
-  // Fast path: pure WinAnsi string (no combining marks, no non-WinAnsi chars) -> single clean Helvetica BT..ET block
+  // Fast path: pure WinAnsi string (no combining marks, no non-WinAnsi chars) -> single clean Type1 BT..ET block
   let allWinAnsi = true;
   for (const ch of text) {
     if (winAnsiCodeOf(ch) === null) {
@@ -926,7 +937,7 @@ function textOp(
     }
   }
   if (allWinAnsi) {
-    if (frame) fitToFrame(winAnsiAdvanceEm(text, bold));
+    if (frame) fitToFrame(pdfFontAdvanceEm(text, fontFamily, bold, italic));
     const squeeze = Math.abs(wf - 1) > 1e-3;
     return (
       `BT /${baseFont} ${n(fontPt)} Tf ${squeeze ? `${n(wf * 100)} Tz ` : ''}` +
@@ -1750,6 +1761,8 @@ interface PdfImageRegistry {
   register: (dataUrl: string) => { name: string; decoded: PdfDecodedImage } | null;
   extGStates: Array<{ name: string; alpha: number }>;
   registerAlpha: (alpha: number) => string;
+  extraFonts: Array<{ name: string; baseFont: string }>;
+  registerFont: (baseFont: string) => string;
 }
 
 function createPdfImageRegistry(): PdfImageRegistry {
@@ -1758,10 +1771,16 @@ function createPdfImageRegistry(): PdfImageRegistry {
   const byName = new Map<string, PdfDecodedImage>();
   const extGStates: Array<{ name: string; alpha: number }> = [];
   const byAlpha = new Map<string, string>();
+  const extraFonts: Array<{ name: string; baseFont: string }> = [];
+  const byFont = new Map<string, string>([
+    ['Helvetica', 'F1'],
+    ['Helvetica-Bold', 'F2'],
+  ]);
   return {
     images,
     byDataUrl,
     extGStates,
+    extraFonts,
     register(dataUrl: string): { name: string; decoded: PdfDecodedImage } | null {
       if (!dataUrl) return null;
       const existing = byDataUrl.get(dataUrl);
@@ -1785,6 +1804,15 @@ function createPdfImageRegistry(): PdfImageRegistry {
       const name = `GS${extGStates.length + 1}`;
       extGStates.push({ name, alpha: Number(key) });
       byAlpha.set(key, name);
+      return name;
+    },
+    registerFont(baseFont: string): string {
+      const existing = byFont.get(baseFont);
+      if (existing) return existing;
+      // F1..F7 are fixed/CJK font slots; extra Core-14 fonts start at F8 and are only added when used.
+      const name = `F${8 + extraFonts.length}`;
+      extraFonts.push({ name, baseFont });
+      byFont.set(baseFont, name);
       return name;
     },
   };
@@ -1989,11 +2017,31 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
     widthFactor = 1,
     obliqueDeg = 0,
     frameWidth?: number,
+    fontFamily: 'sans' | 'serif' | 'mono' = 'sans',
+    italic = false,
   ) => {
-    // The text height is the height of the capitals (Helvetica: 0.718 em).
-    const fontPt = Math.max(0.25, (height * ptPerUnit) / HELVETICA_CAP_EM);
+    const capEm = pdfFontCapEm(fontFamily, bold, italic);
+    const fontPt = Math.max(0.25, (height * ptPerUnit) / capEm);
+    // Match Desk2D's drawn font width (Consolas for mono, Georgia for serif) to the PDF Core-14 face (Courier / Times).
+    let pdfWf = widthFactor;
+    if (fontFamily === 'mono') {
+      pdfWf = widthFactor * (CONSOLAS_PER_CAP / COURIER_PER_CAP);
+    } else if (fontFamily === 'serif' && value.length > 0) {
+      const timesW = timesAdvanceEm(value, bold, italic) / capEm;
+      const georgiaW = georgiaAdvanceEm(value, bold, italic) / GEORGIA_CAP_EM;
+      if (timesW > 0 && georgiaW > 0) pdfWf = widthFactor * (georgiaW / timesW);
+    }
+    const fontRes = fontFamily === 'sans' && !italic
+      ? (bold ? 'F2' : 'F1')
+      : (t.imageRegistry
+        ? t.imageRegistry.registerFont(pdfBaseFontName(fontFamily, bold, italic))
+        : (bold ? 'F2' : 'F1'));
     const frame = frameWidth === undefined ? undefined : { widthPt: frameWidth * ptPerUnit, align };
-    const estWidth = frame || align === 'left' ? 0 : measurePdfTextEm(value, bold) * fontPt * widthFactor;
+    const estWidth = frame || align === 'left'
+      ? 0
+      : (fontFamily === 'sans'
+        ? measurePdfTextEm(value, bold) * fontPt * pdfWf
+        : pdfFontAdvanceEm(value, fontFamily, bold, italic) * fontPt * pdfWf);
     const dx = align === 'center' ? -estWidth * 0.5 : align === 'right' ? -estWidth : 0;
     const p = tx(pos);
     ops.push(
@@ -2004,9 +2052,12 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         fontPt,
         bold,
         rotation,
-        widthFactor,
+        pdfWf,
         obliqueDeg,
         frame,
+        fontFamily,
+        italic,
+        fontRes,
       ),
     );
   };
@@ -2093,6 +2144,8 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         for (const s of strokes) stroke(s);
         break;
       }
+      const effFam = entity.fontFamily ?? tStyle?.fontFamily ?? 'sans';
+      const effItalic = Boolean(entity.italic ?? tStyle?.italic);
       text(
         textStr,
         entity.position,
@@ -2102,6 +2155,9 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         entity.bold ?? tStyle?.bold,
         entity.widthFactor ?? tStyle?.widthFactor ?? 1,
         entity.obliqueDeg ?? tStyle?.obliqueDeg ?? 0,
+        undefined,
+        effFam,
+        effItalic,
       );
       break;
     }
@@ -3226,10 +3282,17 @@ function assemblePdfBinary(
     for (const o of cjkObjects) pdfObjects.push(o.stream ? makeStreamObj(o.dict, o.stream) : asciiBytes(o.dict));
   }
 
+  let extraFontRes = '';
+  for (const ef of imageRegistry.extraFonts) {
+    const fObjNum = pdfObjects.length + 1;
+    pdfObjects.push(asciiBytes(`<< /Type /Font /Subtype /Type1 /BaseFont /${ef.baseFont} /Encoding /WinAnsiEncoding >>`));
+    extraFontRes += ` /${ef.name} ${fObjNum} 0 R`;
+  }
+
   const xObjRes = xObjectEntries.length > 0 ? ` /XObject << ${xObjectEntries.join(' ')} >>` : '';
   const extGsRes = extGsEntries.length > 0 ? ` /ExtGState << ${extGsEntries.join(' ')} >>` : '';
   const propRes = ocgPropEntries.length > 0 ? ` /Properties << ${ocgPropEntries.join(' ')} >>` : '';
-  const fontRes = `/Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R /F5 9 0 R /F6 12 0 R${cjkFontRes} >>`;
+  const fontRes = `/Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R /F5 9 0 R /F6 12 0 R${cjkFontRes}${extraFontRes} >>`;
   const pageObjNums: number[] = [];
 
   for (const page of renderedPages) {
