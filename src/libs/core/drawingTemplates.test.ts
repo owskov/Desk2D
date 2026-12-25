@@ -21,6 +21,7 @@ import {
   type CadEntity,
 } from '@core/index';
 import { checkDimLegibility } from '@core/dimLegibility';
+import { commandOptionLabel } from '@core/commandDisplay';
 import {
   createStartupDocument,
   isStartupBlankDrawing,
@@ -237,6 +238,14 @@ describe('drawingTemplates catalog & Empty Floor Plan Sheet (mm, 1:50)', () => {
         if (entry.code !== 'en') {
           expect(translated, `${entry.code}:${key} should not stay English`).not.toBe(key);
         }
+      }
+      const pickAnno = commandOptionLabel('Select Text to Make Annotative', 'CANNOSCALE', entry.code);
+      const makeAnno = commandOptionLabel('Make 2 selected annotative', 'CANNOSCALE', entry.code);
+      expect(pickAnno.trim().length, `${entry.code}:MAKEANNO-pick`).toBeGreaterThan(0);
+      expect(makeAnno, `${entry.code}:MAKEANNO-count`).toContain('2');
+      if (entry.code !== 'en') {
+        expect(pickAnno, `${entry.code}:MAKEANNO-pick should not stay English`).not.toBe('Select Text to Make Annotative');
+        expect(makeAnno, `${entry.code}:MAKEANNO-count should not stay English`).not.toBe('Make 2 selected annotative');
       }
     }
   });

@@ -10307,5 +10307,7 @@
   "mm · 1:1 · Plates, brackets & workshop parts": "mm · 1:1 · Plater, braketter og verksteddeler",
   "mm · 1:50 · Ready-made office floor plan": "mm · 1:50 · Ferdig kontorplantegning",
   "mm · 1:1 · Ready-made flange drawing": "mm · 1:1 · Ferdig flenstegning",
-  "{template}: scale 1:{scale}, active layer {layer}.": "{template}: målestokk 1:{scale}, aktivt lag {layer}."
+  "{template}: scale 1:{scale}, active layer {layer}.": "{template}: målestokk 1:{scale}, aktivt lag {layer}.",
+  "option::Select Text to Make Annotative": "Velg tekst som skal følge målestokk",
+  "option::Make {v0} selected annotative": "La {v0} valgte følge målestokk"
 }

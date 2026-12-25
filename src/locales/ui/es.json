@@ -10307,5 +10307,7 @@
   "mm · 1:1 · Plates, brackets & workshop parts": "mm · 1:1 · Placas, soportes y piezas de taller",
   "mm · 1:50 · Ready-made office floor plan": "mm · 1:50 · Plano de oficina listo",
   "mm · 1:1 · Ready-made flange drawing": "mm · 1:1 · Dibujo de brida listo",
-  "{template}: scale 1:{scale}, active layer {layer}.": "{template}: escala 1:{scale}, capa activa {layer}."
+  "{template}: scale 1:{scale}, active layer {layer}.": "{template}: escala 1:{scale}, capa activa {layer}.",
+  "option::Select Text to Make Annotative": "Seleccionar texto anotativo",
+  "option::Make {v0} selected annotative": "Hacer anotativos {v0} seleccionados"
 }

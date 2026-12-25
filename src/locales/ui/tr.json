@@ -10374,5 +10374,7 @@
   "mm · 1:1 · Plates, brackets & workshop parts": "mm · 1:1 · Plakalar, braketler ve atölye parçaları",
   "mm · 1:50 · Ready-made office floor plan": "mm · 1:50 · Hazır ofis kat planı",
   "mm · 1:1 · Ready-made flange drawing": "mm · 1:1 · Hazır flanş çizimi",
-  "{template}: scale 1:{scale}, active layer {layer}.": "{template}: ölçek 1:{scale}, etkin katman {layer}."
+  "{template}: scale 1:{scale}, active layer {layer}.": "{template}: ölçek 1:{scale}, etkin katman {layer}.",
+  "option::Select Text to Make Annotative": "Açıklayıcı yapılacak metni seç",
+  "option::Make {v0} selected annotative": "Seçili {v0} nesneyi açıklayıcı yap"
 }

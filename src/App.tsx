@@ -93,6 +93,7 @@ import {
   createTemplateDocument,
   type DrawingTemplateId,
   formatTemplateSetupNotice,
+  getActiveAnnotationScale,
   getDrawingTemplate,
   isDrawingTemplateId,
   isSampleTemplateId,
@@ -11181,6 +11182,9 @@ export const App: React.FC = () => {
   // Settings & Layer updaters
   const updateSettings = useCallback(
     (patch: Partial<DrawingSettings>) => {
+      const scaleChanged =
+        patch.annotativeScale !== undefined &&
+        Math.abs(patch.annotativeScale - getActiveAnnotationScale(doc)) > 1e-9;
       commitDocChange((d) => {
         const { annotativeScale: nextAnnoScale, ...restPatch } = patch;
         let nextDoc: CadDocument;
@@ -11192,10 +11196,12 @@ export const App: React.FC = () => {
           const { unsupportedSourceUnits: _pu, unsupportedSourceUnitsCode: _pc, importUnitsNote: _pn, ...cleanPatch } = restPatch;
           nextDoc = { ...d, settings: { ...rest, ...cleanPatch } };
         }
-        return nextAnnoScale !== undefined ? applyAnnotationScale(nextDoc, nextAnnoScale) : nextDoc;
-      }, patch.annotativeScale !== undefined);
+        return nextAnnoScale !== undefined && Math.abs(nextAnnoScale - getActiveAnnotationScale(d)) > 1e-9
+          ? applyAnnotationScale(nextDoc, nextAnnoScale)
+          : nextDoc;
+      }, scaleChanged);
     },
-    [commitDocChange],
+    [commitDocChange, doc],
   );
 
   const updateOsnap = useCallback(
@@ -11685,7 +11691,7 @@ export const App: React.FC = () => {
   ]);
 
   // Tab management
-  const addNewTab = (newDoc: CadDocument, sourceFileName?: string): string => {
+  const addNewTab = (newDoc: CadDocument, sourceFileName?: string, quietLog = false): string => {
     const cw = canvasRef.current?.clientWidth || 900;
     const ch = canvasRef.current?.clientHeight || 600;
     const fittedDoc =
@@ -11700,7 +11706,7 @@ export const App: React.FC = () => {
       return next;
     });
     clearAllCommands();
-    appendLogs([`Opened drawing "${resolvedFileName}".`]);
+    if (!quietLog) appendLogs([`Opened drawing "${resolvedFileName}".`]);
     return createdTab.tabId;
   };
 
@@ -11709,7 +11715,7 @@ export const App: React.FC = () => {
     if (isSampleTemplateId(id)) {
       recordUsageFileOpen('sample', { isSample: true });
       const sampleDoc = createTemplateDocument(id);
-      const createdTabId = addNewTab(sampleDoc);
+      const createdTabId = addNewTab(sampleDoc, undefined, true);
       const notice = formatTemplateSetupNotice(tpl.label, sampleDoc, uiLang);
       publishOutcome({ cmd: 'NEW', summary: notice, tone: 'info', tabId: createdTabId }, sampleDoc);
       appendLogs([notice]);
@@ -11726,10 +11732,7 @@ export const App: React.FC = () => {
     clearAllCommands();
     const notice = formatTemplateSetupNotice(tpl.label, tplDoc, uiLang);
     publishOutcome({ cmd: 'NEW', summary: notice, tone: 'info', tabId: newTab.tabId }, tplDoc);
-    appendLogs([
-      `NEW: Opened ${tpl.label} "${fileName}" (${tpl.units}).`,
-      notice,
-    ]);
+    appendLogs([notice]);
   };
 
   const executeCloseTab = (idx: number) => {

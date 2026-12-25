@@ -10307,5 +10307,7 @@
   "mm · 1:1 · Plates, brackets & workshop parts": "mm · 1:1 · Platen, beugels & werkplaatsdelen",
   "mm · 1:50 · Ready-made office floor plan": "mm · 1:50 · Kant-en-klare kantoorplattegrond",
   "mm · 1:1 · Ready-made flange drawing": "mm · 1:1 · Kant-en-klare flenstekening",
-  "{template}: scale 1:{scale}, active layer {layer}.": "{template}: schaal 1:{scale}, actieve laag {layer}."
+  "{template}: scale 1:{scale}, active layer {layer}.": "{template}: schaal 1:{scale}, actieve laag {layer}.",
+  "option::Select Text to Make Annotative": "Selecteer annotatieve tekst",
+  "option::Make {v0} selected annotative": "Maak {v0} geselecteerde annotatief"
 }
