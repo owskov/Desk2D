@@ -290,6 +290,7 @@ import {
   type AcademyPointer,
   type AcademyView,
   type HelpVideoOpenResult,
+  attributeDefaultValues,
 } from '@core/index';
 import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '@core/previewGate';
 import { prepareImportedScene } from './libs/core/entityOps';
@@ -12489,10 +12490,7 @@ export const App: React.FC = () => {
             return;
           }
           const blockDef = doc.blocks[name];
-          const attributes =
-            blockDef?.attDefs && blockDef.attDefs.length > 0
-              ? Object.fromEntries(blockDef.attDefs.map((a) => [a.tag, a.defaultValue]))
-              : undefined;
+          const attributes = attributeDefaultValues(blockDef?.attDefs);
           const ins: CadEntity = {
             ...makeBaseProps(doc),
             type: 'insert',
