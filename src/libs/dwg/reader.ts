@@ -2344,6 +2344,7 @@ function convertDwgDatabase(
     if (rawDs.DIMSCALE > 0) ds.scale = rawDs.DIMSCALE;
     if (Number.isFinite(rawDs.DIMEXO) && rawDs.DIMEXO >= 0) ds.extOffset = rawDs.DIMEXO;
     if (Number.isFinite(rawDs.DIMEXE) && rawDs.DIMEXE >= 0) ds.extExtend = rawDs.DIMEXE;
+    if (Number.isFinite(rawDs.DIMDLI) && rawDs.DIMDLI >= 0) ds.lineIncrement = rawDs.DIMDLI;
     if (Number.isFinite(rawDs.DIMDEC) && rawDs.DIMDEC >= 0 && rawDs.DIMDEC <= 8) ds.precision = rawDs.DIMDEC;
     if (Number.isFinite(rawDs.DIMLFAC) && Math.abs(rawDs.DIMLFAC) > 1e-9) ds.linearFactor = rawDs.DIMLFAC;
     if (Number.isFinite(rawDs.DIMRND) && rawDs.DIMRND >= 0) ds.roundOff = rawDs.DIMRND;
@@ -2383,6 +2384,7 @@ function convertDwgDatabase(
     if (hdr?.DIMSCALE && hdr.DIMSCALE > 0) doc.dimStyle.scale = hdr.DIMSCALE;
     if (hdr?.DIMEXO !== undefined && Number.isFinite(hdr.DIMEXO) && hdr.DIMEXO >= 0) doc.dimStyle.extOffset = hdr.DIMEXO;
     if (hdr?.DIMEXE !== undefined && Number.isFinite(hdr.DIMEXE) && hdr.DIMEXE >= 0) doc.dimStyle.extExtend = hdr.DIMEXE;
+    if (hdr?.DIMDLI !== undefined && Number.isFinite(hdr.DIMDLI) && hdr.DIMDLI >= 0) doc.dimStyle.lineIncrement = hdr.DIMDLI;
     if (hdr?.DIMDEC !== undefined && Number.isFinite(hdr.DIMDEC) && hdr.DIMDEC >= 0 && hdr.DIMDEC <= 8) {
       doc.dimStyle.precision = hdr.DIMDEC;
     } else if (hdr?.LUPREC !== undefined && Number.isFinite(hdr.LUPREC) && hdr.LUPREC >= 0 && hdr.LUPREC <= 8) {

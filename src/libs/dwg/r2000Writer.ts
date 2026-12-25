@@ -53,6 +53,7 @@ import {
   DimStyle,
   documentBBox,
   effectiveLinearRotation,
+  effectiveDimLineIncrement,
   explodeEntity,
   getPdfUnderlayWorldEntities,
   getToleranceDisplayRows,
@@ -2527,7 +2528,9 @@ class R2000Builder {
     w.BD(ds.scale > 0 ? ds.scale : 1); // DIMSCALE
     w.BD(asz); // DIMASZ
     w.BD(ds.extOffset >= 0 ? ds.extOffset : 0.625); // DIMEXO
-    w.BD(txt * 1.5); // DIMDLI
+    // DIMDLI: the value read from the file, unchanged, or the spacing Desk2D stacks baseline dimensions with
+    const dli = ds.lineIncrement;
+    w.BD(dli !== undefined && Number.isFinite(dli) && dli >= 0 ? dli : effectiveDimLineIncrement({ ...ds, textHeight: txt, arrowSize: asz }));
     w.BD(ds.extExtend >= 0 ? ds.extExtend : 1.25); // DIMEXE
     w.BD(ds.roundOff ?? 0); // DIMRND
     w.BD(0); // DIMDLE

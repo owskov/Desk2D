@@ -3361,6 +3361,10 @@ function* parseDxfCore(
           } else if (varName === '$DIMEXE') {
             const v = parseFloat(valStr);
             if (Number.isFinite(v) && v >= 0) headerDimPatch.extExtend = v;
+          } else if (varName === '$DIMDLI') {
+            // Baseline spacing, kept as written so a save gives it back unchanged (maal-ucs-og-stabling-01)
+            const v = parseFloat(valStr);
+            if (Number.isFinite(v) && v >= 0) headerDimPatch.lineIncrement = v;
           } else if (varName === '$DIMLFAC') {
             const v = parseFloat(valStr);
             if (Number.isFinite(v) && Math.abs(v) > 1e-9) headerDimPatch.linearFactor = v;
@@ -3523,6 +3527,9 @@ function* parseDxfCore(
               } else if (p.code === 44) {
                 const v = parseFloat(p.value);
                 if (Number.isFinite(v) && v >= 0) ds.extExtend = v;
+              } else if (p.code === 43) {
+                const v = parseFloat(p.value);
+                if (Number.isFinite(v) && v >= 0) ds.lineIncrement = v; // DIMDLI
               } else if (p.code === 45) {
                 const v = parseFloat(p.value);
                 if (Number.isFinite(v) && v >= 0) ds.roundOff = v;
