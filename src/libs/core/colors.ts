@@ -260,10 +260,9 @@ export function withLayerTableSpelling(doc: CadDocument): CadDocument {
         } else overrides[tag] = ov;
       }
       if (changed) next = { ...next, attributeOverrides: overrides };
-    } else if (next.type === 'xref') {
-      const children = fixList(next.entities);
-      if (children !== next.entities) next = { ...next, entities: children };
     }
+    // An XREF's own objects keep their spelling: their layers are the referenced file's, not this table's, and its
+    // layer settings are keyed by them ("Wall" and "WALL" in one XREF stay two layers, lag-navne-store-smaa-03).
     return next;
   };
   const fixList = (list: CadEntity[]): CadEntity[] => {

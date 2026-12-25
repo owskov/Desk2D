@@ -188,6 +188,7 @@
         "Direct Distance Entry: point the cursor along an Ortho or Polar guide and type a single number (for example 250) then press Enter.",
         "Comma on the command line: by default a comma separates x and y, so 12,5 is the point x=12, y=5 (type 12.5 for a number). In Settings you can choose Decimal mark (12,5) instead: then 12,5 is a number and a point is typed 10,5;20. The first time you type 12,5 where one number is expected, Desk2D asks. @ and < work with both choices; scripts, LISP and AI commands always read a comma as x,y.",
         "Fractions in inch and foot drawings: 6-3/4 and 6 3/4 are 6.75 and 3/4 is 0.75, also in @6-3/4<0, @1-1/2,2-1/4 and in the number fields of Properties and dialogs. In millimetre drawings 100-3/4 is 100 minus 3/4 (type 100+3/4 for 100.75). The command history says which number was used. On the command line Space ends the input like Enter, so type 6-3/4 without a space.",
+        "Angles are degrees and read the same way in every drawing unit: 45-1/2 is 45 minus 1/2 = 44.5 (type 45+1/2 for 45.5) on the command line, at the cursor, in @10<45-1/2 and in scripts, and the command history says so. The angle fields of Properties and dialogs do not take 45-1/2; type 44.5. There is no angle lock with <45: type the length and the angle together (@10<45).",
         "Use UCS to move or rotate the working coordinate origin for angled wings or rotated sub-assemblies; click the UCS button in the Status Bar to reset to WCS."
       ],
       "tips": [
@@ -1315,7 +1316,8 @@
         "You can put a LISP expression on a line, e.g. (setq r 10) and then use !r as input."
       ],
       "tips": [
-        "If a command name is mistyped, the error says the line number and suggests the closest command (CIRCEL → CIRCLE). A script that runs longer than 10 seconds stops at the line it reached; what ran before is kept, and one Ctrl+Z undoes it."
+        "If a command name is mistyped, the error says the line number and suggests the closest command (CIRCEL → CIRCLE).",
+        "A script runs to its end, however long. A long script shows its progress (Line n of m); Esc or Stop ends it between two commands. What ran is kept, one Ctrl+Z undoes it, and the message names the line. LISP in a script is stopped after 10 seconds per expression."
       ]
     },
     "scripts-lisp": {
