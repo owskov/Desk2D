@@ -604,7 +604,7 @@
       ],
       "steps": [
         "Use a aba Paramétrico para aplicar restrições 2D em tempo real (Coincidente, Paralelo, Perpendicular, Horizontal, Vertical, Igual, Concêntrico, Tangente, Fixo) e gerenciar variáveis em PARAMETERS.",
-        "Ative Medição rápida (MEASUREGEOM) na aba Vista para inspecionar folgas e ângulos em tempo real simplesmente passando o cursor dentro de ambientes ou vãos.",
+        "Inicie Medir (MEASUREGEOM) na guia Exibir para alternar entre Distância (D), Raio (R), Ângulo (A), Área (AR) e folgas rápidas ao vivo (Q) — também em UCS rotacionado, objetos dentro de blocos e viewports de layout na escala real do modelo — até você pressionar Esc ou escolher Sair (X).",
         "Execute DIST (DI) para distância/ângulo ponto a ponto, AREA (AA) para perímetro e área, ID para coordenadas de pontos e CAL para a calculadora integrada QuickCalc.",
         "Use COUNT para contabilizar blocos e geometrias no desenho, ou DATAEXTRACTION (DX) para exportar uma tabela estruturada em CSV / lista de materiais (BOM)."
       ]

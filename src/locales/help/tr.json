@@ -583,7 +583,7 @@
       ],
       "steps": [
         "Parametrik sekmesini kullanarak canlı 2B kısıtlamalar (Çakışık, Paralel, Dik, Yatay, Dikey, Eşit, Eş merkezli, Teğet, Sabitle) uygulayın ve PARAMETERS içinde değişkenleri yönetin.",
-        "Odaların veya boşlukların içinde imleci gezdirerek canlı açıklıkları ve açıları incelemek için Görünüm sekmesinde Hızlı ölçüm'ü (MEASUREGEOM) açıp kapatın.",
+        "Görünüm sekmesinden Ölç (MEASUREGEOM) komutunu başlatarak Mesafe (D), Yarıçap (R), Açı (A), Alan (AR) ve canlı Hızlı boşluklar (Q) arasında geçiş yapın — döndürülmüş UCS, blok içindeki nesneler ve gerçek model ölçeğindeki pafta görünüm pencereleri dâhil — Esc tuşuna basana veya Çıkış (X) seçeneğini seçen dek etkin kalır.",
         "Noktadan noktaya mesafe/açı için DIST (DI), çevre ve alan için AREA (AA), nokta koordinatları için ID ve yerleşik QuickCalc ifade hesap makinesi için CAL komutunu çalıştırın.",
         "Çizim genelinde blokları ve geometriyi saymak için COUNT'u, yapılandırılmış bir CSV / BOM tablosu dışa aktarmak için DATAEXTRACTION'ı (DX) kullanın."
       ]

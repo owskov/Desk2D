@@ -1897,6 +1897,20 @@ body {
   border-color: var(--text-main);
   font-weight: 700;
 }
+.cli-measure-geom .cli-opt-chip[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--text-on-accent);
+  border-color: var(--accent);
+}
+.cli-measure-geom .cli-opt-quick[aria-pressed='true'] {
+  background: #ea580c;
+  color: #ffffff;
+  border-color: #fb923c;
+}
+.cmd-badge.cmd-badge-quick {
+  background: #ea580c;
+  color: #ffffff;
+}
 .cli-color-swatch {
   display: inline-block;
   width: 10px;

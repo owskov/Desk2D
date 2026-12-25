@@ -21,6 +21,7 @@ import {
 import {
   buildSheetPlotColorContext,
   CadDocument,
+  trUi,
   CadEntity,
   CameraState,
   hideBlockPartsOnLayers,
@@ -242,6 +243,8 @@ export interface RenderOverlayState {
   /** Skip canvas-drawn DYN HUD when the interactive DOM DYN input overlay is rendered. */
   suppressCanvasDynHud?: boolean;
   quickMeasure?: QuickMeasureOverlay | null;
+  /** Active Paper Space viewport projection used when measuring model geometry through a sheet viewport. */
+  paperMeasureVp?: PaperViewportScreenTransform | null;
   compareOverlay?: {
     onlyInA: CadEntity[];
     onlyInB: CadEntity[];
@@ -1570,7 +1573,10 @@ function renderCadPass(
     const hasSelection = overlay.selectedIds.size > 0 && (activeLayout.paperEntities?.length ?? 0) > 0;
     // Marks set for this sheet (e.g. the copy ATTEDIT is editing on a title block).
     const sheetUx = overlay.uxOverlay?.space === activeLayout.id ? overlay.uxOverlay : null;
-    if (pass !== 'scene' && (overlay.previewEntities.length > 0 || hasSelection || sheetUx)) {
+    if (
+      pass !== 'scene' &&
+      (overlay.previewEntities.length > 0 || hasSelection || sheetUx || overlay.paperMeasureVp)
+    ) {
       const pl = paperSheetPlacement(width, height, activeLayout, overlay.paperView);
       const paperToScreen = (p: Point2D) => ({ x: pl.sx + p.x * pl.pxPerMm, y: pl.sy + pl.sheetH - p.y * pl.pxPerMm });
       // Selected objects on the sheet (e.g. a title block clicked before ATTEDIT / WBLOCK) are highlighted.
@@ -1589,18 +1595,71 @@ function renderCadPass(
           });
         }
       }
-      // Ghost of a command that places on the sheet (e.g. a block field on a title block), in paper millimetres.
-      for (const ghost of overlay.previewEntities) {
-        drawEntity(ctx, ghost, doc, {
-          toScreen: paperToScreen,
-          zoom: pl.pxPerMm,
-          theme: 'light',
-          selected: false,
-          hovered: false,
-          ghost: true,
-          paperSpaceEntity: true,
-          viewDiagWorld: Math.hypot(pl.pw, pl.ph) * 2,
-        });
+      if (overlay.paperMeasureVp) {
+        const vp = overlay.paperMeasureVp;
+        ctx.save();
+        ctx.beginPath();
+        if (vp.clipScreen && vp.clipScreen.length >= 3) {
+          ctx.moveTo(vp.clipScreen[0].x, vp.clipScreen[0].y);
+          for (let i = 1; i < vp.clipScreen.length; i++) ctx.lineTo(vp.clipScreen[i].x, vp.clipScreen[i].y);
+          ctx.closePath();
+        } else {
+          ctx.rect(vp.rect.x, vp.rect.y, vp.rect.w, vp.rect.h);
+        }
+        ctx.clip();
+        for (const ghost of overlay.previewEntities) {
+          drawEntity(ctx, ghost, doc, {
+            toScreen: vp.toScreen,
+            zoom: vp.zoom,
+            theme: 'light',
+            selected: false,
+            hovered: false,
+            ghost: true,
+            viewDiagWorld: Math.hypot(vp.rect.w, vp.rect.h) / Math.max(vp.zoom, 1e-6),
+          });
+        }
+        for (const rb of overlay.rubberBands) {
+          const a = vp.toScreen(rb.p1);
+          const b = vp.toScreen(rb.p2);
+          ctx.save();
+          ctx.strokeStyle = rb.color ?? '#facc15';
+          ctx.lineWidth = 1.5;
+          if (rb.dashed) ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+          ctx.restore();
+        }
+        if (overlay.quickMeasure) {
+          drawQuickMeasureOverlay(
+            ctx,
+            overlay.quickMeasure,
+            vp.toScreen,
+            doc.settings.precision,
+            doc.settings.units,
+            trUi('Area', overlay.uiLang ?? 'en', 'option'),
+          );
+        }
+        if (overlay.snap && overlay.snap.kind && overlay.snap.kind !== 'grid') {
+          const sp = vp.toScreen(overlay.snap.point);
+          drawOsnapMarker(ctx, sp, overlay.snap.kind, overlay.snapLabel ?? overlay.snap.label, width, height);
+        }
+        ctx.restore();
+      } else {
+        // Ghost of a command that places on the sheet (e.g. a block field on a title block), in paper millimetres.
+        for (const ghost of overlay.previewEntities) {
+          drawEntity(ctx, ghost, doc, {
+            toScreen: paperToScreen,
+            zoom: pl.pxPerMm,
+            theme: 'light',
+            selected: false,
+            hovered: false,
+            ghost: true,
+            paperSpaceEntity: true,
+            viewDiagWorld: Math.hypot(pl.pw, pl.ph) * 2,
+          });
+        }
       }
       if (sheetUx) {
         const sheetDoc = { ...doc, entities: activeLayout.paperEntities ?? [] };
@@ -2154,7 +2213,14 @@ function renderModelPaneOverlay(
   }
 
   if (isActivePane && overlay.quickMeasure) {
-    drawQuickMeasureOverlay(ctx, overlay.quickMeasure, toScreen, doc.settings.precision);
+    drawQuickMeasureOverlay(
+      ctx,
+      overlay.quickMeasure,
+      toScreen,
+      doc.settings.precision,
+      doc.settings.units,
+      trUi('Area', overlay.uiLang ?? 'en', 'option'),
+    );
   }
 
   if (isActivePane && overlay.lassoOrFence && overlay.lassoOrFence.points.length >= 2) {
@@ -3877,6 +3943,146 @@ export function viewportFitBox(doc: CadDocument, frozenLayers: readonly string[]
  * Screen placement of a layout's paper sheet (the same math `renderPaperSpaceLayout` draws with),
  * so the canvas can map a click on the sheet to paper millimetres.
  */
+export interface PaperViewportScreenTransform {
+  id: string;
+  rect: { x: number; y: number; w: number; h: number };
+  clipScreen?: Point2D[];
+  toScreen: (modelPt: Point2D) => Point2D;
+  toModel: (screenPt: Point2D) => Point2D;
+  zoom: number;
+  frozenLayers: readonly string[];
+}
+
+function pointInPolygon2D(pt: Point2D, poly: readonly Point2D[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i];
+    const b = poly[j];
+    const intersect =
+      a.y > pt.y !== b.y > pt.y &&
+      pt.x < ((b.x - a.x) * (pt.y - a.y)) / (b.y - a.y) + a.x;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * Resolve all Paper Space viewports on screen with their exact model<->screen transforms
+ * (identical to `renderPaperSpaceLayout`), so MEASUREGEOM / DIST / AREA / ID measure true model scale.
+ */
+export function listPaperViewportTransforms(
+  width: number,
+  height: number,
+  doc: CadDocument,
+  layout: LayoutConfig,
+  paperView?: PaperViewTransform,
+): PaperViewportScreenTransform[] {
+  const { pw, ph, pxPerMm, sx, sy } = computePaperSheetTransform(width, height, layout, paperView);
+  const sheetW = pw * pxPerMm;
+  const sheetH = ph * pxPerMm;
+  const unitToMm =
+    doc.settings.units === 'in'
+      ? 25.4
+      : doc.settings.units === 'ft'
+        ? 304.8
+        : doc.settings.units === 'cm'
+          ? 10
+          : doc.settings.units === 'm'
+            ? 1000
+            : 1;
+
+  if (layout.viewports && layout.viewports.length > 0) {
+    const out: PaperViewportScreenTransform[] = [];
+    for (const vp of layout.viewports) {
+      const fit = vp.scale > 0 ? null : viewportFitBox(doc, vp.frozenLayers);
+      const vx = sx + vp.x * pxPerMm;
+      const vy = sy + sheetH - (vp.y + vp.height) * pxPerMm;
+      const vw = vp.width * pxPerMm;
+      const vh = vp.height * pxPerMm;
+      const vpZoom =
+        vp.scale > 0
+          ? (unitToMm * pxPerMm) / vp.scale
+          : Math.min(vw / Math.max(1e-3, fit!.size.width), vh / Math.max(1e-3, fit!.size.height)) * 0.9;
+      const vpCenter = vp.scale > 0 ? { x: vp.camera.x, y: vp.camera.y } : fit!.center;
+      const cx = vx + vw * 0.5;
+      const cy = vy + vh * 0.5;
+      const safeZoom = Math.max(vpZoom, 1e-9);
+      const clipScreen =
+        vp.clipPolygon && vp.clipPolygon.length >= 3
+          ? vp.clipPolygon.map((p) => ({ x: sx + p.x * pxPerMm, y: sy + sheetH - p.y * pxPerMm }))
+          : undefined;
+      out.push({
+        id: vp.id,
+        rect: { x: vx, y: vy, w: vw, h: vh },
+        clipScreen,
+        zoom: safeZoom,
+        frozenLayers: vp.frozenLayers,
+        toScreen: (p) => ({ x: cx + (p.x - vpCenter.x) * safeZoom, y: cy - (p.y - vpCenter.y) * safeZoom }),
+        toModel: (s) => ({ x: vpCenter.x + (s.x - cx) / safeZoom, y: vpCenter.y - (s.y - cy) / safeZoom }),
+      });
+    }
+    return out;
+  }
+
+  // Default single full-sheet viewport
+  const margin = 10 * pxPerMm;
+  const tbH = layout.showTitleBlock ? 22 * pxPerMm : 0;
+  const inset = (4 / 72) * 25.4 * pxPerMm;
+  const drawX = sx + margin + inset;
+  const drawY = sy + margin + inset;
+  const drawW = sheetW - margin * 2 - 2 * inset;
+  const drawH = sheetH - margin * 2 - tbH - 2 * inset;
+  const bb = plotExtents(doc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+  const sz = bboxSize(bb);
+  const ctr = bboxCenter(bb);
+  const zoom =
+    layout.scale > 0
+      ? (unitToMm * pxPerMm) / layout.scale
+      : Math.min(drawW / Math.max(1e-3, sz.width), drawH / Math.max(1e-3, sz.height)) * 0.9;
+  const safeZoom = Math.max(zoom, 1e-9);
+  const drawCx = drawX + drawW * 0.5;
+  const drawCy = drawY + drawH * 0.5;
+  return [
+    {
+      id: '__default__',
+      rect: { x: drawX, y: drawY, w: drawW, h: drawH },
+      zoom: safeZoom,
+      frozenLayers: [],
+      toScreen: (p) => ({ x: drawCx + (p.x - ctr.x) * safeZoom, y: drawCy - (p.y - ctr.y) * safeZoom }),
+      toModel: (s) => ({ x: ctr.x + (s.x - drawCx) / safeZoom, y: ctr.y - (s.y - drawCy) / safeZoom }),
+    },
+  ];
+}
+
+export function resolvePaperViewportAtScreen(
+  screenPt: Point2D,
+  width: number,
+  height: number,
+  doc: CadDocument,
+  layout: LayoutConfig,
+  paperView?: PaperViewTransform,
+  preferredId?: string | null,
+): PaperViewportScreenTransform | null {
+  const list = listPaperViewportTransforms(width, height, doc, layout, paperView);
+  const hit = (vp: PaperViewportScreenTransform) => {
+    if (vp.clipScreen && vp.clipScreen.length >= 3) return pointInPolygon2D(screenPt, vp.clipScreen);
+    return (
+      screenPt.x >= vp.rect.x &&
+      screenPt.x <= vp.rect.x + vp.rect.w &&
+      screenPt.y >= vp.rect.y &&
+      screenPt.y <= vp.rect.y + vp.rect.h
+    );
+  };
+  if (preferredId) {
+    const pref = list.find((vp) => vp.id === preferredId);
+    if (pref && hit(pref)) return pref;
+  }
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (hit(list[i])) return list[i];
+  }
+  return null;
+}
+
 export function paperSheetPlacement(
   width: number,
   height: number,

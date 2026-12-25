@@ -938,4 +938,35 @@ export function auditAndRecoverDocument(doc: CadDocument, fixErrors = false, opt
   } if(fixErrors) result.entities=kept; return {doc:fixErrors?result:doc,errorsFound:issues.length,errorsFixed:fixed,issues};
 }
 export interface QuickMeasureResult { cursor:Point2D; left?:{point:Point2D;dist:number}; right?:{point:Point2D;dist:number}; up?:{point:Point2D;dist:number}; down?:{point:Point2D;dist:number}; nearestSegmentAngleDeg?:number; enclosedArea?:number }
-export function computeQuickMeasure(cursor: Point2D, doc: CadDocument): QuickMeasureResult { const result:QuickMeasureResult={cursor:{...cursor}}; let nearest=Infinity; for(const e of doc.entities) { if(!isEntityVisible(e,doc)) continue; for(const prim of entityToPrimitives(e,doc)) for(const [key,dir] of [['left',{x:-1,y:0}],['right',{x:1,y:0}],['up',{x:0,y:1}],['down',{x:0,y:-1}]] as const) { for(const p of intersectPrimitives({kind:'ray',origin:cursor,dir},prim)) { const d=Math.hypot(p.x-cursor.x,p.y-cursor.y); if(!result[key]||d<result[key]!.dist) result[key]={point:p,dist:d}; if(prim.kind==='segment' && d<nearest) {nearest=d; result.nearestSegmentAngleDeg=Math.atan2(prim.p2.y-prim.p1.y,prim.p2.x-prim.p1.x)*180/Math.PI;} } } } const sources:(CadEntity|null)[]=[]; const loops=detectEnclosedLoops(doc,cursor,sources); if(loops?.length) result.enclosedArea=exactLoopsNetArea(doc,loops,sources); return result; }
+export function computeQuickMeasure(cursor: Point2D, doc: CadDocument): QuickMeasureResult {
+  const result: QuickMeasureResult = { cursor: { ...cursor } };
+  const rot = doc.ucs?.rotation ?? 0;
+  const cosR = Math.cos(rot);
+  const sinR = Math.sin(rot);
+  const dirs = [
+    ['left', { x: -cosR, y: -sinR }],
+    ['right', { x: cosR, y: sinR }],
+    ['up', { x: -sinR, y: cosR }],
+    ['down', { x: sinR, y: -cosR }],
+  ] as const;
+  let nearest = Infinity;
+  for (const e of doc.entities) {
+    if (!isEntityVisible(e, doc)) continue;
+    for (const prim of entityToPrimitives(e, doc)) {
+      for (const [key, dir] of dirs) {
+        for (const p of intersectPrimitives({ kind: 'ray', origin: cursor, dir }, prim)) {
+          const d = Math.hypot(p.x - cursor.x, p.y - cursor.y);
+          if (!result[key] || d < result[key]!.dist) result[key] = { point: p, dist: d };
+          if (prim.kind === 'segment' && d < nearest) {
+            nearest = d;
+            result.nearestSegmentAngleDeg = Math.atan2(prim.p2.y - prim.p1.y, prim.p2.x - prim.p1.x) * 180 / Math.PI;
+          }
+        }
+      }
+    }
+  }
+  const sources: (CadEntity | null)[] = [];
+  const loops = detectEnclosedLoops(doc, cursor, sources);
+  if (loops?.length) result.enclosedArea = exactLoopsNetArea(doc, loops, sources);
+  return result;
+}

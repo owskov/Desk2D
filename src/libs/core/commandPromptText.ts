@@ -138,6 +138,20 @@ export const PROMPT_KEYS: ReadonlyArray<readonly [key: string, template: string]
   ['prompt.dim.qdimPlace', '({v0} objects · {v1} distinct X / {v2} distinct Y positions): Click where the dimension line goes {o0}:'],
   ['prompt.dim.breakPick', 'Automatically break crossings on all visible dimensions, or click a dimension line for a manual gap:'],
   ['prompt.dim.spaceSelect', 'Select {v0} or more parallel dimensions (the first one stays put) on the canvas (click, or W/C window), then press Enter:'],
+  // MEASUREGEOM
+  ['prompt.measuregeom.quick', '(Quick) Hover over geometry or click inside area {o0}:'],
+  ['prompt.measuregeom.distFirst', '(Distance) Specify first point or {o0}:'],
+  ['prompt.measuregeom.distSecond', '(Distance) Specify second point:'],
+  ['prompt.measuregeom.radius', '(Radius) Select circle, arc or curved segment or {o0}:'],
+  ['prompt.measuregeom.angle', '(Angle) Select line or arc or {o0}:'],
+  ['prompt.measuregeom.angleSecondLine', '(Angle) Select second line:'],
+  ['prompt.measuregeom.angleVertex', '(Angle) Specify angle vertex or {o0}:'],
+  ['prompt.measuregeom.angleFirstRay', '(Angle) Specify first angle endpoint:'],
+  ['prompt.measuregeom.angleSecondRay', '(Angle) Specify second angle endpoint:'],
+  ['prompt.measuregeom.areaFirst', '(Area) Specify first corner point or {o0}:'],
+  ['prompt.measuregeom.areaObject', '(Area) Select closed object or {o0}:'],
+  ['prompt.measuregeom.areaNeedThree', '(Area {v0}/{v1}) Pick at least three corners:'],
+  ['prompt.measuregeom.areaNext', '(Area {v0} pts) Specify next corner point (Enter to calculate):'],
 ];
 
 /** The English templates of all prompts, the 95 of F9 first. */
@@ -150,7 +164,7 @@ const HEAD = /^(-?[A-Z][A-Z0-9_-]*)(: | )(.+)$/s;
 // A mode the user chose, kept as typed: (SER), (2P), (TTR), (Continue), (Center-Start-End) … but not the
 // parts that are translated words or carry a value: (Copy), (Reference), (Window), (Crossing), (Dist=5), (3 selected).
 const MODE = /^\(([A-Za-z0-9]+(?:-[A-Za-z]+)*)\) (.+)$/s;
-const WORD_QUALIFIERS: ReadonlySet<string> = new Set(['Copy', 'Reference', 'Window', 'Crossing', 'Horizontal', 'Vertical', 'Cylinder', 'Object']);
+const WORD_QUALIFIERS: ReadonlySet<string> = new Set(['Copy', 'Reference', 'Window', 'Crossing', 'Horizontal', 'Vertical', 'Cylinder', 'Object', 'Quick', 'Distance', 'Radius', 'Angle', 'Area']);
 const NUMBER = /-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/g;
 const SLOT = /\{([vowtd])(\d+)\}/g;
 const DEFAULT = /<([A-Za-z][^<>]*)>/g;

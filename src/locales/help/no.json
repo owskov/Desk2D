@@ -609,7 +609,7 @@
       ],
       "steps": [
         "Bruk Parametrisk-fanen for å legge til 2D-betingelser (Sammenfallende, Parallell, Vinkelrett, Horisontal, Vertikal, Lik, Konsentrisk, Tangent, Fast) og administrere variabler i PARAMETERS.",
-        "Slå på Hurtigmåling (MEASUREGEOM) på Visning-fanen for å sjekke klaringer og vinkler i sanntid bare ved å holde pekeren inne i rom eller mellomrom.",
+        "Start Måling (MEASUREGEOM) på fanen Visning for å bytte mellom Avstand (D), Radius (R), Vinkel (A), Areal (AR) og hurtige live-klaringer (Q) — også i rotert UCS, på objekter i blokker og gjennom visningsfelt på ark i riktig målestokk — til du trykker Esc eller velger Avslutt (X).",
         "Kjør DIST (DI) for avstand og vinkel mellom punkter, AREA (AA) for omkrets og areal, ID for punktkoordinater og CAL for den innebygde uttrykkskalkulatoren QuickCalc.",
         "Bruk COUNT for å telle blokker og geometri i hele tegningen, eller DATAEXTRACTION (DX) for å eksportere en strukturert CSV-/BOM-tabell."
       ]
