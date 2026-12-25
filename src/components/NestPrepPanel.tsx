@@ -70,7 +70,7 @@ const OutlineThumb: React.FC<{ doc: CadDocument; outline: NestOpenOutline }> = (
   const pad = size * 0.08;
   const ids = new Set(outline.entityIds);
   const ents = doc.entities.filter((e) => ids.has(e.id));
-  const marks = [outline.gap?.at, outline.overlapAt].filter((p): p is NonNullable<typeof p> => Boolean(p));
+  const marks = [outline.gap?.at, outline.crossing?.at, outline.overlapAt].filter((p): p is NonNullable<typeof p> => Boolean(p));
   return (
     <svg
       className="nest-prep-thumb"
@@ -218,6 +218,13 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
         if (o.linkedDuplicates > 0) {
           why.push(n(o.linkedDuplicates, '1 copy is linked to a dimension, hatch or group, so Remove duplicates keeps it.', '{count} copies are linked to a dimension, hatch or group, so Remove duplicates keeps them.'));
         }
+        if (o.crossing) {
+          why.push(
+            o.crossing.count === 1
+              ? __trFmt('2 lines cross and extend {length} {units} past the corner.', { length: fmt(o.crossing.overshoot, dimPrec), units: u }, 'nestPrep')
+              : __trFmt('{count} corners have lines that cross past each other (up to {length} {units}).', { count: o.crossing.count, length: fmt(o.crossing.overshoot, dimPrec), units: u }, 'nestPrep'),
+          );
+        }
         if (o.gap) {
           why.push(__trFmt('2 ends are {gap} {units} apart.', { gap: fmt(o.gap.distance, 3), units: u }, 'nestPrep'));
           why.push(__trFmt('Auto-chain closes gaps up to {tol} {units}.', { tol: fmt(bridgeTolerance ?? defaultTolerance, 3), units: u }, 'nestPrep'));
@@ -253,9 +260,11 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
               )}
               {o.fix === 'none' && (
                 <span className="nest-prep-manual">
-                  {o.gap
-                    ? __tr('Too wide to close here: show it on the drawing, then draw the missing piece or drag the end onto the other.', 'nestPrep')
-                    : __tr('Show it on the drawing and remove the line that crosses or branches off.', 'nestPrep')}
+                  {o.crossing && !o.gap
+                    ? __tr('Show it on the drawing and trim the crossing ends to the corner (TRIM).', 'nestPrep')
+                    : o.gap
+                      ? __tr('Too wide to close here: show it on the drawing, then draw the missing piece or drag the end onto the other.', 'nestPrep')
+                      : __tr('Show it on the drawing and remove the line that crosses or branches off.', 'nestPrep')}
                 </span>
               )}
               <div className="nest-prep-actions">
