@@ -504,7 +504,7 @@ import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQ
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } from './libs/ui/mouseFocus';
 import { historyJoin, historyLine, historyLineCount } from '@core/historyMessage';
-import { DIM_LAYER_MOVED, DIM_LAYER_MOVED_ONE, DIM_LAYER_MOVE_REFUSED, moveToLayer, newDimensionIdsOnLayer } from '@core/annotationLayer';
+import { DIM_LAYER_MOVED, DIM_LAYER_MOVED_ONE, DIM_LAYER_MOVE_REFUSED, moveToLayer, newDimensionIdsOnLayer, shouldShowDimLayerOutcome } from '@core/annotationLayer';
 import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
 import { openReplacementsLine, pastedReplacementsLine, pasteNameCaseParts, type OpenReplacements } from '@core/openReplacements';
 import { addPastedTables } from '@core/pasteTables';
@@ -7149,6 +7149,8 @@ export const App: React.FC = () => {
 
   // maal-paa-valgt-lag-01: new dimensions that did not go on the current layer. The banner shows where they went, and
   // one click moves exactly those dimensions to the layer that is current at the click (one Ctrl+Z puts them back).
+  // Pairs (current layer → dimension layer) whose note the result bar already showed, per drawing tab.
+  const dimLayerOutcomesShownRef = useRef(new Map<string, Set<string>>());
   const dimLayerMoveAction = useCallback(
     (cmd: string, ids: readonly string[]): CommandOutcomeAction | undefined => {
       if (ids.length === 0) return undefined;
@@ -7314,7 +7316,14 @@ export const App: React.FC = () => {
             }
             if (pendingSelection) setSelectedIds(pendingSelection);
             if (pendingLogs) appendLogs(pendingLogs);
-            if (applied && !rejected && res.outcome) {
+            const dimLayerShown = (() => {
+              const o = res.outcome;
+              if (!applied || rejected || !o?.dimLayerMove) return true;
+              const tabSet = dimLayerOutcomesShownRef.current.get(currentTab.tabId) ?? new Set<string>();
+              dimLayerOutcomesShownRef.current.set(currentTab.tabId, tabSet);
+              return shouldShowDimLayerOutcome(tabSet, doc.currentLayer, { cmd: o.cmd, summary: o.summary, tone: o.tone === 'warn' ? 'warn' : 'info', dimLayerMove: o.dimLayerMove });
+            })();
+            if (applied && !rejected && res.outcome && dimLayerShown) {
               const activeTabNow = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
               const depthNow = activeTabNow
                 ? (activeTabNow.beditSession ? activeTabNow.beditSession.undoStack.length : activeTabNow.undoStack.length)

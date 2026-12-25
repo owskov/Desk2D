@@ -141,6 +141,20 @@ export function dimLayerOutcome(doc: CadDocument, cmd: string, layer: string): D
   };
 }
 
+/**
+ * True when the result bar should show this dimension layer outcome. A warning always shows. The plain note shows the
+ * first time a drawing puts new dimensions on a layer other than the current one, and again when the current layer or
+ * the target layer changes, so drawing dimension after dimension does not cover the canvas each time. The history keeps
+ * the note every time. `shown` holds the pairs already shown for this drawing and is updated.
+ */
+export function shouldShowDimLayerOutcome(shown: Set<string>, currentLayer: string, outcome: DimLayerOutcome): boolean {
+  if (outcome.tone === 'warn' || !outcome.dimLayerMove) return true;
+  const key = `${currentLayer.toLowerCase()}\u0000${outcome.dimLayerMove.layer.toLowerCase()}`;
+  if (shown.has(key)) return false;
+  shown.add(key);
+  return true;
+}
+
 /** History lines of the one-click move in the banner. */
 export const DIM_LAYER_MOVED_ONE = '{cmd}: Moved 1 dimension to the current layer "{layer}".';
 export const DIM_LAYER_MOVED = '{cmd}: Moved {count} dimensions to the current layer "{layer}".';

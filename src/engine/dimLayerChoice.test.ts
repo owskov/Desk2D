@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument, makeBaseProps, type CadDocument, type CadEntity, type Layer } from '@core/index';
 import { autoDimensionDocument } from '@core/partDimensions';
-import { moveToLayer, newDimensionIdsOnLayer, pickDimLayer } from '@core/annotationLayer';
+import { moveToLayer, newDimensionIdsOnLayer, pickDimLayer, shouldShowDimLayerOutcome } from '@core/annotationLayer';
 import { parseDxf } from '@dxf/parser';
 import { writeDxf } from '@dxf/writer';
 import { parseDwg } from '@dwg/reader';
@@ -192,5 +192,20 @@ describe('a new dimension goes on the layer the user chose (maal-paa-valgt-lag-0
       entities: [{ type: 'dimension', dimType: 'linear', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, textPos: { x: 50, y: -30 } }],
     });
     expect(onGeo.summary).toContain('Dimensions on layer "MAAL2" (current layer: "GEO").');
+  });
+});
+
+describe('result bar for a dimension on another layer', () => {
+  it('shows once per current → dimension layer pair and always for a warning', () => {
+    const shown = new Set<string>();
+    const note = (layerName: string) => ({ cmd: 'DIMLINEAR', summary: 'x', tone: 'info' as const, dimLayerMove: { layer: layerName } });
+    expect(shouldShowDimLayerOutcome(shown, '0', note('DIMENSIONS'))).toBe(true);
+    expect(shouldShowDimLayerOutcome(shown, '0', note('DIMENSIONS'))).toBe(false);
+    expect(shouldShowDimLayerOutcome(shown, '0', note('dimensions'))).toBe(false);
+    expect(shouldShowDimLayerOutcome(shown, 'GEO', note('DIMENSIONS'))).toBe(true);
+    expect(shouldShowDimLayerOutcome(shown, 'GEO', note('MAAL2'))).toBe(true);
+    const warn = { cmd: 'DIMLINEAR', summary: 'x', tone: 'warn' as const, dimLayerMove: { layer: 'MAAL2' } };
+    expect(shouldShowDimLayerOutcome(shown, 'GEO', warn)).toBe(true);
+    expect(shouldShowDimLayerOutcome(shown, 'GEO', warn)).toBe(true);
   });
 });
