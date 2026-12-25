@@ -51,7 +51,7 @@ import {
   TEXT_LINE_PITCH,
 } from '@core/index';
 import { exportDocumentToSvg } from '@export/index';
-import { getContourTree, isCamPartCandidate } from '@cam/index';
+import { getSingleEntityContourTree, isCamPartCandidate } from '@cam/index';
 import { findWallOpenings, type OpeningSearch, type RoomOpeningBridge } from './roomOpenings';
 
 function csvSafeCell(v: unknown): string {
@@ -175,7 +175,7 @@ export function generateWoodworkingCutList(
 
   // Part / hole classification is the CAM contour tree itself (same eligibility, containment and depth as the
   // kerf step and the G-code), always against the WHOLE drawing, so selecting just a cut-out never lists it as a panel.
-  const tree = getContourTree(doc);
+  const tree = getSingleEntityContourTree(doc);
   const contours: CutContour[] = [];
   const metaOnly: CadEntity[] = [];
   const skippedOpenIds: string[] = [];

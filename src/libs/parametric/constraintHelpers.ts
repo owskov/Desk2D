@@ -10,6 +10,8 @@ import {
   UserParameter,
 } from '@core/index';
 import { dimensionValueMustBePositive, evalParamExpr, exactValueText, exprUsesVariable, resolveParameters } from './expressions';
+import { planCornerSolveForRules } from './sketchCorners';
+import { syncAssociativeDimensions, syncAssociativeHatches } from './associative';
 import { solveConstraintsSafe, type SafeSolveResult } from './dofAnalyzer';
 import { anchorsForConstraints } from './minimalSolver';
 import { extractConstraintComponent, resolveSingleConstraintPointPair } from './solver';
@@ -614,9 +616,33 @@ export function tryApplyConstraintSafely(
       }
     }
   }
-  const solved = solveConstraintsSafe(candidateDoc, {
-    scopeEntityIds: new Set(anchorCons.flatMap((c) => c.entityIds)),
-    minimalChange: anchorsForConstraints(anchorCons, candidateDoc.entities),
+  const scopeEntityIds = new Set(anchorCons.flatMap((c) => c.entityIds));
+  const minimalChange = anchorsForConstraints(anchorCons, candidateDoc.entities);
+  let solved: SafeSolveResult | null = null;
+  if (spec.category === 'dimensional' && anchorCons.every((c) => c.category === 'dimensional')) {
+    const plan = planCornerSolveForRules(candidateDoc, anchorCons);
+    if (plan.temporary.length > 0) {
+      const joinedCons = plan.joins.length ? [...upsertedConstraints, ...plan.joins] : upsertedConstraints;
+      const guided = solveConstraintsSafe(
+        { ...candidateDoc, constraints: [...joinedCons, ...plan.temporary] },
+        {
+          scopeEntityIds: new Set([...scopeEntityIds, ...plan.scope]),
+          minimalChange: plan.anchors?.freeLengths
+            ? { ...minimalChange, freeLengths: [...plan.anchors.freeLengths] }
+            : minimalChange,
+        },
+      );
+      if (!guided.rolledBack && Number.isFinite(guided.maxError) && !(guided.totalCount > 0 && !guided.converged && guided.maxError > 0.5)) {
+        solved = {
+          ...guided,
+          doc: syncAssociativeDimensions(syncAssociativeHatches({ ...guided.doc, constraints: joinedCons })),
+        };
+      }
+    }
+  }
+  solved ??= solveConstraintsSafe(candidateDoc, {
+    scopeEntityIds,
+    minimalChange,
   });
   if (solved.rolledBack || !Number.isFinite(solved.maxError) || (solved.totalCount > 0 && !solved.converged && solved.maxError > 0.5)) {
     // Search for the blocking rule around EVERY dimension the value drives (an overwritten variable can fail elsewhere).

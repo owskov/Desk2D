@@ -20,7 +20,7 @@ import {
   sampleEllipse,
   sampleEllipticalArc,
 } from '@geom/index';
-import { evaluateFieldText } from '@scripting/index';
+import { evaluateFieldText, type FieldEvalContext } from '@scripting/index';
 import {
   arctextGlyphs,
   buildSheetPlotColorContext,
@@ -1846,6 +1846,8 @@ interface RenderTarget {
   windowHeightPt: number;
   /** True only when rendering `layout.paperEntities` directly on a sheet (never scaled by model `annotativeScale`). */
   inPaperSpace?: boolean;
+  /** Space where the entity (or its containing INSERT) stands for dynamic FIELD evaluation (`'model'` when omitted). */
+  fieldSpace?: FieldEvalContext['space'];
 }
 
 const GDT_LABELS: Record<GdtSymbol, string> = {
@@ -2096,7 +2098,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
       const effH = effectiveTextHeight(doc, entity, t.inPaperSpace);
-      const textStr = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
+      const textStr = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity, { space: t.fieldSpace ?? 'model' });
       if (tStyle?.strokeFont && tStyle.strokeFont !== 'none') {
         solid();
         const strokes = layoutStrokeTextSegments(
@@ -2134,7 +2136,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
       const effH = effectiveTextHeight(doc, entity, t.inPaperSpace);
-      const resolvedRaw = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
+      const resolvedRaw = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity, { space: t.fieldSpace ?? 'model' });
       const richLines = parseRichMText(resolvedRaw, {
         bold: Boolean(entity.bold ?? mStyle?.bold),
         italic: Boolean(entity.italic ?? mStyle?.italic),
@@ -2390,7 +2392,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
     }
 
     case 'arctext': {
-      for (const glyph of arctextGlyphs(entity, evaluateFieldText(entity.text, doc, entity))) {
+      for (const glyph of arctextGlyphs(entity, evaluateFieldText(entity.text, doc, entity, { space: t.fieldSpace ?? 'model' }))) {
         text(glyph.char, glyph.pos, entity.height, glyph.rotation, 'center');
       }
       break;
@@ -2405,7 +2407,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       }
       if (entity.text && entity.points.length > 0) {
         const leaderText = leaderTextPlacement(entity);
-        if (leaderText) text(evaluateFieldText(entity.text, doc, entity), leaderText.position, entity.textHeight, leaderText.rotation);
+        if (leaderText) text(evaluateFieldText(entity.text, doc, entity, { space: t.fieldSpace ?? 'model' }), leaderText.position, entity.textHeight, leaderText.rotation);
       }
       break;
     }
@@ -2476,7 +2478,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       let cy = top;
       stroke([entity.position, { x: left + totalW, y: cy }]);
       if (entity.title) {
-        const title = evaluateFieldText(entity.title, doc, entity);
+        const title = evaluateFieldText(entity.title, doc, entity, { space: t.fieldSpace ?? 'model' });
         const height = entity.textHeight * TABLE_TITLE_SCALE;
         const inset = tableCellInset(height, totalW);
         text(title, { x: left + totalW * 0.5, y: tableTextBaseline(cy, titleH, height) }, height, 0, 'center', false, 1, 0, totalW - 2 * inset);
@@ -2490,7 +2492,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
           const cw = entity.colWidths[c] ?? 60;
           const val = entity.cells[r]?.[c] ?? '';
           if (val) {
-            const value = evaluateFieldText(val, doc, entity);
+            const value = evaluateFieldText(val, doc, entity, { space: t.fieldSpace ?? 'model' });
             const inset = tableCellInset(entity.textHeight, cw);
             text(value, { x: cx + inset, y: tableTextBaseline(cy, rh, entity.textHeight) }, entity.textHeight, 0, 'left', false, 1, 0, cw - 2 * inset);
           }
@@ -2813,6 +2815,7 @@ function renderModelWindow(
     imageRegistry,
     ocgByLayer,
     windowHeightPt: rect.height,
+    fieldSpace: 'model',
   };
   const cull = viewportModelCullBounds(
     rectMm,
@@ -2995,6 +2998,7 @@ function renderLayoutPage(
       ocgByLayer,
       windowHeightPt: pageH,
       inPaperSpace: true,
+      fieldSpace: layout,
     };
     ops.push('q');
     for (const e of layout.paperEntities) renderEntity(target, e);
@@ -3781,17 +3785,21 @@ function exportTiledPdfPages(doc: CadDocument, options: TiledPdfOptions): Uint8A
 export function summarizePdfExportSimplifications(doc: CadDocument): string[] {
   const texts: string[] = [];
   const visitedBlocks = new Set<string>();
-  const collectEntities = (ents: readonly CadEntity[]) => {
+  const collectEntities = (ents: readonly CadEntity[], fieldSpace: FieldEvalContext['space']) => {
+    const fCtx: FieldEvalContext = { space: fieldSpace };
+    const spaceKey = typeof fieldSpace === 'object' ? fieldSpace.id : String(fieldSpace ?? 'model');
     for (const e of ents) {
-      if (e.type === 'text' || e.type === 'mtext' || e.type === 'arctext') {
-        texts.push(evaluateFieldText(e.text, doc, e));
+      if (e.type === 'text' || e.type === 'mtext') {
+        texts.push(evaluateFieldText(e.fieldExpr || e.text, doc, e, fCtx));
+      } else if (e.type === 'arctext') {
+        texts.push(evaluateFieldText(e.text, doc, e, fCtx));
       } else if (e.type === 'leader' && e.text) {
-        texts.push(evaluateFieldText(e.text, doc, e));
+        texts.push(evaluateFieldText(e.text, doc, e, fCtx));
       } else if (e.type === 'dimension' && e.textOverride) {
-        texts.push(evaluateFieldText(e.textOverride, doc, e));
+        texts.push(evaluateFieldText(e.textOverride, doc, e, fCtx));
       } else if (e.type === 'table') {
-        if (e.title) texts.push(e.title);
-        for (const row of e.cells) for (const cell of row) texts.push(cell);
+        if (e.title) texts.push(evaluateFieldText(e.title, doc, e, fCtx));
+        for (const row of e.cells) for (const cell of row) texts.push(evaluateFieldText(cell, doc, e, fCtx));
       } else if (e.type === 'tolerance') {
         for (const row of getToleranceDisplayRows(e)) {
           for (const cell of row) {
@@ -3801,25 +3809,33 @@ export function summarizePdfExportSimplifications(doc: CadDocument): string[] {
           }
         }
       } else if (e.type === 'insert') {
-        if (e.attributes) {
-          for (const val of Object.values(e.attributes)) texts.push(val);
-        }
         const blk = doc.blocks[e.blockName];
-        if (blk && !visitedBlocks.has(blk.name)) {
-          visitedBlocks.add(blk.name);
-          collectEntities(blk.entities);
+        if (e.attributes) {
+          for (const val of Object.values(e.attributes)) texts.push(evaluateFieldText(val, doc, e, fCtx));
+        }
+        if (blk?.attDefs) {
+          for (const ad of blk.attDefs) {
+            if (ad.constant || !e.attributes || !Object.prototype.hasOwnProperty.call(e.attributes, ad.tag)) {
+              texts.push(evaluateFieldText(ad.defaultValue, doc, e, fCtx));
+            }
+          }
+        }
+        const visitKey = `${spaceKey}\0${blk?.name ?? e.blockName}`;
+        if (blk && !visitedBlocks.has(visitKey)) {
+          visitedBlocks.add(visitKey);
+          collectEntities(blk.entities, fieldSpace);
         }
       } else if (e.type === 'xref' && e.loaded && e.entities.length > 0) {
-        collectEntities(e.entities);
+        collectEntities(e.entities, fieldSpace);
       }
     }
   };
-  collectEntities(doc.entities);
+  collectEntities(doc.entities, 'model');
   for (const lay of doc.layouts) {
     if (lay.showTitleBlock) {
       texts.push(lay.title, lay.author, lay.drawingNumber, lay.revision);
     }
-    if (lay.paperEntities) collectEntities(lay.paperEntities);
+    if (lay.paperEntities) collectEntities(lay.paperEntities, lay);
   }
 
   const unsupportedScripts = new Set<string>();

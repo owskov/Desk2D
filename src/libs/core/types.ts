@@ -473,6 +473,8 @@ export interface BaseEntity {
   /** Kerf toolpath bookkeeping (KERFCOMP): which outline it was generated from, for which cutter width, and that outline's geometry signature. */
   camKerf?: {
     sourceId: string;
+    /** For chained contours assembled from multiple loose entities: all original entity IDs in the contour. */
+    sourceIds?: string[];
     width: number;
     sourceSig: string;
     /** Geometry signature of the toolpath itself when it was made (a moved, copied or edited path is out of date). */

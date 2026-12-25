@@ -4,6 +4,7 @@
 
 import type { Point2D } from '@geom/index';
 import { entityBBox, translateEntity, type CadDocument, type CadEntity, type NestCopyTag } from '@core/index';
+import { analyzeCamContours } from './camOps';
 
 /** One sheet of the cut job. */
 export interface NestCutSheet {
@@ -41,7 +42,9 @@ export function nestSheetNumbers(doc: Pick<CadDocument, 'entities'>): Map<string
 function partTagOf(e: CadEntity, byId: ReadonlyMap<string, CadEntity>): NestCopyTag | undefined {
   const own = e.nestCopy;
   if (own?.role === 'part') return own;
-  const src = e.camKerf ? byId.get(e.camKerf.sourceId)?.nestCopy : undefined;
+  if (!e.camKerf) return undefined;
+  const srcId = e.camKerf.sourceIds?.[0] ?? e.camKerf.sourceId;
+  const src = byId.get(srcId)?.nestCopy;
   return src?.role === 'part' ? src : undefined;
 }
 
@@ -58,12 +61,14 @@ function polylineBox(e: CadEntity) {
  * that run around the parts. The drawing is only read.
  */
 export function splitCutByNestSheet(doc: CadDocument, cutIds: readonly string[]): NestCutSplit {
+  const analysis = analyzeCamContours(doc);
   const byId = new Map(doc.entities.map((e) => [e.id, e]));
   const numbers = nestSheetNumbers(doc);
   const groups = new Map<number, { tag: NestCopyTag; ids: string[] }>();
   const rest: string[] = [];
   for (const id of cutIds) {
-    const e = byId.get(id);
+    const c = analysis.contourById.get(id);
+    const e = byId.get(id) ?? (c ? byId.get(c.sourceEntityIds[0]) : undefined);
     const tag = e ? partTagOf(e, byId) : undefined;
     const n = tag && typeof tag.sheet === 'number' ? numbers.get(sheetKey(tag)) : undefined;
     if (n === undefined || !tag) {
@@ -121,7 +126,16 @@ export function splitCutByNestSheet(doc: CadDocument, cutIds: readonly string[])
  * part / hole classification keyed by id still applies. Layers and settings are kept; the drawing itself is unchanged.
  */
 export function sheetLocalCutDoc(doc: CadDocument, ids: readonly string[], origin: Point2D | null): CadDocument {
-  const keep = new Set(ids);
+  const analysis = analyzeCamContours(doc);
+  const keep = new Set<string>();
+  for (const id of ids) {
+    const c = analysis.contourById.get(id);
+    if (c) {
+      for (const sid of c.sourceEntityIds) keep.add(sid);
+    } else {
+      keep.add(id);
+    }
+  }
   const dx = origin ? -origin.x : 0;
   const dy = origin ? -origin.y : 0;
   const moved = (e: CadEntity) => (dx === 0 && dy === 0 ? e : { ...translateEntity(e, dx, dy), id: e.id });
