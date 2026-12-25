@@ -293,6 +293,7 @@ import {
   type HelpVideoOpenResult,
   attributeDefaultValues,
 } from '@core/index';
+import { pdfUnderlaysInDrawing } from '@core/pdfUnderlayExchange';
 import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '@core/previewGate';
 import { doubleClickEditFor, type DoubleClickEdit } from '@core/doubleClickEdit';
 import { prepareImportedScene } from './libs/core/entityOps';
@@ -5171,8 +5172,18 @@ export const App: React.FC = () => {
       const cutFile = hasNestedParts(targetDoc);
       const svg = exportDocumentToSvg(targetDoc, { theme: 'light', background: background ?? !cutFile, constructionLines: !cutFile });
       void downloadBlobWithUsage(new Blob([svg], { type: 'image/svg+xml' }), `${targetDoc.name}.svg`, 'svg');
+      // An SVG goes to cutters as it is, so PDF underlays are left out (underlag-i-dxf-01): say so, next to the
+      // construction-line notice.
+      const underlays = pdfUnderlaysInDrawing(targetDoc);
+      const underlayLine = underlays.count ? formatUi(tUi(underlays.count === 1 ? 'pdfUnderlayLoss.svg.one' : 'pdfUnderlayLoss.svg.many', uiLang),
+        { n: underlays.count, names: underlays.names.join(', ') }) : '';
+      if (underlayLine) setFileNotice(underlayLine);
       const construction = svgConstructionLinesNotice(targetDoc, cutFile, uiLang);
-      appendLogs([`Exported Vector SVG "${targetDoc.name}.svg".`, ...(construction ? [`SVGOUT: ${construction}`] : [])]);
+      appendLogs([
+        `Exported Vector SVG "${targetDoc.name}.svg".`,
+        ...(construction ? [`SVGOUT: ${construction}`] : []),
+        ...(underlayLine ? [underlayLine] : []),
+      ]);
     },
     [exportableDoc, currentTab.beditSession, appendLogs, uiLang],
   );

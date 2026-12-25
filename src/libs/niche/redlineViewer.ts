@@ -88,7 +88,7 @@ export function exportShareableRedlineHtml(doc: CadDocument, title?: string): st
   const safeTitle = (title ?? doc.name).replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const safeDrawingId = doc.id.replace(/[^a-zA-Z0-9_-]/g, '');
   // Strip XML prolog for valid HTML5 inline SVG
-  const rawSvg = exportDocumentToSvg(docWithVisibleTraces(doc), { theme: 'dark', background: true, monochrome: false });
+  const rawSvg = exportDocumentToSvg(docWithVisibleTraces(doc), { theme: 'dark', background: true, monochrome: false, underlays: true });
   const svg = rawSvg.replace(/^\s*<\?xml[\s\S]*?\?>\s*/i, '');
   const cfg = {
     texts: VIEWER_TEXTS,
