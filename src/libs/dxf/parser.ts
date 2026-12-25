@@ -1,3 +1,4 @@
+import { DESK2D_TEXT_CAP_APPID, dxfFactorToLineSpacing, estimateTextWidth, mtextLinePitch, restoreLegacyDesk2dMTextSpacing, TEXT_CHAR_WIDTH } from '@core/textMetrics';
 import { importedFont } from '@core/cadExchange';
 import { applyOwnTitleBlockDefault } from '@core/titleBlockDetect';
 import { parseBlockPinsXdata, parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
@@ -904,10 +905,9 @@ export function adjustMTextAnchorToTopLeft(
   const col = (att - 1) % 3; // 0=left, 1=center, 2=right
   const row = Math.floor((att - 1) / 3); // 0=top, 1=middle, 2=bottom
   const lines = text.split('\n');
-  const maxChars = Math.max(1, ...lines.map((l) => l.length));
-  const estTextW = maxChars * height * 0.62;
+  const estTextW = Math.max(height * TEXT_CHAR_WIDTH, ...lines.map((l) => estimateTextWidth(l, height)));
   const w = boxWidth > 0 ? Math.min(boxWidth, estTextW) : estTextW;
-  const h = height + Math.max(0, lines.length - 1) * height * (lineSpacing || 1.35);
+  const h = height + Math.max(0, lines.length - 1) * mtextLinePitch(height, lineSpacing);
   const dx = col === 1 ? -w * 0.5 : col === 2 ? -w : 0;
   const dy = row === 1 ? h * 0.5 : row === 2 ? h : 0;
   const c = Math.cos(rotation);
@@ -1694,7 +1694,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         const span = dist(p10, p11);
         if (span > 1e-6) {
           rotation = angleBetweenPoints(p10, p11);
-          const natW = Math.max(1, decodedText.length) * height * 0.62 * widthFactor;
+          const natW = Math.max(height * TEXT_CHAR_WIDTH, estimateTextWidth(decodedText, height)) * widthFactor;
           if (natW > 1e-6) {
             if (hAlign === 3) {
               height = Math.max(1e-4, height * (span / natW));
@@ -1740,7 +1740,8 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       const mHeight = Math.max(1e-4, num(40, 10));
       const rawWidth = num(41, 0);
       const boxWidth = rawWidth > 0 ? rawWidth : Math.max(mHeight * 12, 1e-3);
-      const lineSpacing = num(44, 1.35);
+      // Group 44 is the AutoCAD line spacing factor (missing = 1.0 = single spacing).
+      const lineSpacing = dxfFactorToLineSpacing(num(44, 1));
       // DXF MTEXT rotation can be encoded either as code 50 (degrees) or x-axis direction vector (11, 21)!
       let rotation = num(50, 0) * DEG2RAD;
       if (hasCode(11) && (!hasCode(50) || Math.abs(rotation) < 1e-6)) {
@@ -3186,6 +3187,8 @@ function* parseDxfCore(
   let pendingCustomPropTag: string | null = null;
   let storedLayoutMeta: StoredLayoutMeta | null = null;
   const blocks: Record<string, BlockDefinition> = {};
+  // Registered application names (APPID table): tells files of older Desk2D from today's (MTEXT spacing).
+  const registeredApps = new Set<string>();
   let entities: CadEntity[] = [];
   const auxiliaryHandles = new Set<string>();
   const primaryPaperEntities: CadEntity[] = [];
@@ -3512,6 +3515,14 @@ function* parseDxfCore(
           (headerLunits === 3 || headerLunits === 4 ? 'in' : 'mm');
         let k = 0;
         while (k < secPairs.length) {
+          if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'APPID') {
+            k++;
+            while (k < secPairs.length && secPairs[k].code !== 0) {
+              const p = secPairs[k++];
+              if (p.code === 2) registeredApps.add(p.value.trim().toUpperCase());
+            }
+            continue;
+          }
           if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'LAYER') {
             k++;
             let handle = '';
@@ -4200,6 +4211,9 @@ function* parseDxfCore(
   }
   doc.blocks = blocks;
   doc.entities = entities;
+  if (registeredApps.has('DESK2D') && !registeredApps.has(DESK2D_TEXT_CAP_APPID)) {
+    restoreLegacyDesk2dMTextSpacing([entities, ...Object.values(blocks).map((b) => b.entities)]);
+  }
   applyDxfGroupsAndLayerStates(doc, objectDicts, objectGroups, objectXrecords, layerHandleToName, ltypeHandleToName, replaced);
   const dimLayer = fileDimLayer(objectDicts, objectDictVars, decodeDxfSymbolName);
   if (dimLayer) doc.settings = { ...doc.settings, dimLayer };

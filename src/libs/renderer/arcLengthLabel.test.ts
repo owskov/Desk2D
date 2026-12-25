@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeDimensionGeometry, createBlankDocument, type DimensionEntity } from '@core/index';
+import { computeDimensionGeometry, createBlankDocument, SEGOE_UI_CAP_EM, TEXT_LINE_PITCH, type DimensionEntity } from '@core/index';
 import { polarPoint } from '@geom/index';
 import { renderCadScene, worldToScreen } from './canvasRenderer';
 
@@ -33,7 +33,8 @@ function render(
   let dimensionArc = false;
   const strokes: Rect[][] = [];
   const drawn: { x: number; y: number; s: string }[] = [];
-  const fontSize = 10 * zoom * 1.05;
+  // Capitals are the 10 mm text height; this mock font has no measurable capitals, so Segoe UI's are used.
+  const fontSize = (10 * zoom) / SEGOE_UI_CAP_EM;
   let glyphStart: number[] | null = null;
   const arrowTips: number[][] = [];
   let segments: number[][] = [];
@@ -110,7 +111,7 @@ describe('DIMARC label clearance', () => {
         textOverride: 'TYP\n<>',
       });
       expect(g.label).toBe('TYP\n⌒94.25');
-      expect(offsets[0]).toBeCloseTo(-10 * zoom * 1.05 * 1.2);
+      expect(offsets[0]).toBeCloseTo(-10 * zoom * TEXT_LINE_PITCH);
       expect(offsets[1]).toBe(0);
       expect(rectangles).toHaveLength(2);
       const [x, y, w, h] = rectangles[1];
@@ -180,7 +181,7 @@ describe('TEXT entity with the arc-length symbol', () => {
     }];
     doc.camera = { x: 0, y: 0, zoom: 2 };
     doc.settings.gridVisible = false;
-    const fontSize = 10 * 2 * 1.15;
+    const fontSize = (10 * 2) / SEGOE_UI_CAP_EM;
     const width = 40;
     const texts: { s: string; x: number }[] = [];
     const glyphs: number[] = [];

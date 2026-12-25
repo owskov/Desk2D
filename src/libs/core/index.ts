@@ -18,6 +18,7 @@ export * from './blockTally';
 export * from './compareDataQa';
 export * from './viewLimits';
 export * from './expressTools';
+export * from './textMetrics';
 export * from './blockOps';
 export * from './doubleClickEdit';
 export * from './findBlocks';
