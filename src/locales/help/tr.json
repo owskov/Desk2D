@@ -348,7 +348,7 @@
         "Seçili nesneleri MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) ve STRETCH (S) ile dönüştürün.",
         "TRIM'de bir sonraki kesimi tek bir konturla sınırlamak için Kesme sınırını seç seçeneğini kullanın. Bu, orijinal ve ötelenmiş kopya aynı daireyi kestiğinde işe yarar.",
         "Kesişimleri TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) ve JOIN (J) ile düzenleyin.",
-        "TRIM ve BREAK elipslerde, elips yaylarında ve açık veya kapalı spline eğrilerinde de çalışır; JOIN doğrusal çizgileri tek çizgide ve aynı dairedeki yayları tek yayda birleştirir; LENGTHEN açık çoklu çizgilerde (uç yayının merkez ve yarıçapını koruyarak) ve açık spline eğrilerinde çalışır.",
+        "TRIM ve BREAK elipslerde, elips yaylarında ve açık veya kapalı spline eğrilerinde de çalışır; JOIN doğrusal çizgileri tek çizgide ve aynı dairedeki yayları tek yayda birleştirir; LENGTHEN açık çoklu çizgilerde (uç yayının merkez ve yarıçapını koruyarak) çalışır.",
         "Bir nesneyi seçilen tek bir noktadan bölmek için BREAKATPOINT komutunu kullanın.",
         "OFFSET (O) ile paralel geometri veya ARRAY (Dikdörtgen, Kutupsal ya da Yol) ile desenli kopyalar oluşturun.",
         "Mavi tutamaçları göstermek için boştayken herhangi bir nesneyi seçin; uç noktaları, merkezleri veya yarıçapları doğrudan esnetmek için bir tutamaca tıklayın.",

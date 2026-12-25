@@ -345,7 +345,7 @@
         "Trasforma gli oggetti selezionati con MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) e STRETCH (S).",
         "In TRIM, usa Scegli bordo di taglio per limitare il taglio successivo a un solo contorno. È utile quando l'originale e una copia sfalsata attraversano lo stesso cerchio.",
         "Ripulisci le intersezioni con TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) e JOIN (J).",
-        "TRIM e BREAK funzionano anche su ellissi, archi ellittici e spline aperte o chiuse; JOIN unisce linee collineari in una sola linea e archi sullo stesso cerchio in un solo arco; LENGTHEN funziona su polilinee aperte (mantenendo centro e raggio degli archi terminali) e spline aperte.",
+        "TRIM e BREAK funzionano anche su ellissi, archi ellittici e spline aperte o chiuse; JOIN unisce linee collineari in una sola linea e archi sullo stesso cerchio in un solo arco; LENGTHEN funziona su polilinee aperte (mantenendo centro e raggio degli archi terminali).",
         "Usa BREAKATPOINT per spezzare un oggetto in un singolo punto indicato.",
         "Crea geometrie parallele con OFFSET (O) o copie in serie con ARRAY (Rettangolare, Polare o Traiettoria).",
         "Seleziona qualsiasi entità a comando inattivo per mostrare i grip blu; fai clic su un grip per stirare direttamente estremità, centri o raggi.",

@@ -363,7 +363,7 @@
         "Transforme objetos selecionados com MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) e STRETCH (S).",
         "No TRIM, use Escolher aresta de corte para limitar o próximo corte a um só contorno. Isso ajuda quando o original e uma cópia deslocada cruzam o mesmo círculo.",
         "Limpe interseções com TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) e JOIN (J).",
-        "TRIM e BREAK também funcionam em elipses, arcos elípticos e splines abertas ou fechadas; JOIN une linhas colineares em uma única linha e arcos no mesmo círculo em um único arco; e LENGTHEN funciona em polilinhas abertas (mantendo centro e raio de arcos nas pontas) e splines abertas.",
+        "TRIM e BREAK também funcionam em elipses, arcos elípticos e splines abertas ou fechadas; JOIN une linhas colineares em uma única linha e arcos no mesmo círculo em um único arco; e LENGTHEN funciona em polilinhas abertas (mantendo centro e raio de arcos nas pontas).",
         "Use BREAKATPOINT para dividir um objeto em um único ponto clicado.",
         "Crie geometria paralela com OFFSET (O) ou cópias padronizadas com ARRAY (Retangular, Polar ou por Caminho).",
         "Selecione qualquer entidade sem comando ativo para exibir as Alças (Grips) azuis; clique em uma alça para esticar extremidades, centros ou raios diretamente.",

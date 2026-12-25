@@ -386,7 +386,7 @@
         "Transformieren Sie ausgewählte Objekte mit MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) und STRETCH (S).",
         "Begrenzen Sie in TRIM mit Schnittkante wählen den nächsten Schnitt auf eine Kontur. Das hilft, wenn das Original und eine versetzte Kopie denselben Kreis schneiden.",
         "Bereinigen Sie Schnittpunkte und Ecken mit TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) und JOIN (J).",
-        "TRIM und BREAK funktionieren auch bei Ellipsen, Ellipsenbögen sowie offenen und geschlossenen Splines; JOIN vereint kollineare Linien zu einer Linie und Bögen auf demselben Kreis zu einem Bogen; LENGTHEN funktioniert bei offenen Polylinien (Mittelpunkt und Radius von Endbögen bleiben erhalten) und offenen Splines.",
+        "TRIM und BREAK funktionieren auch bei Ellipsen, Ellipsenbögen sowie offenen und geschlossenen Splines; JOIN vereint kollineare Linien zu einer Linie und Bögen auf demselben Kreis zu einem Bogen; LENGTHEN funktioniert bei offenen Polylinien (Mittelpunkt und Radius von Endbögen bleiben erhalten).",
         "Verwenden Sie BREAKATPOINT, um ein Objekt an einem einzelnen gewählten Punkt aufzutrennen.",
         "Erstellen Sie parallele Geometrie mit OFFSET (O) oder gemusterte Kopien mit ARRAY (Rechteckig, Polar oder Pfad).",
         "Wählen Sie im Leerlauf ein beliebiges Objekt aus, um blaue Griffe einzublenden; klicken Sie auf einen Griff, um Endpunkte, Zentren oder Radien direkt zu strecken.",

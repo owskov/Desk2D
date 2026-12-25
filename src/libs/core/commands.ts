@@ -61,7 +61,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'CHAMFER', aliases: ['CHA'], label: 'Chamfer', category: 'modify', description: 'Bevel corner between two lines with distances D1 & D2' },
   { name: 'STRETCH', aliases: ['S'], label: 'Stretch', category: 'modify', description: 'Stretch vertices inside crossing window by displacement' },
   { name: 'ARRAY', aliases: ['AR', 'ARRAYRECT', 'ARRAYPOLAR', 'ARRAYPATH'], label: 'Array', category: 'modify', description: 'Create Rectangular, Polar, or Path pattern array of selected objects' },
-  { name: 'LENGTHEN', aliases: ['LEN'], label: 'Lengthen', category: 'modify', description: 'Change length of lines & arcs by Delta, Percent, or Total' },
+  { name: 'LENGTHEN', aliases: ['LEN'], label: 'Lengthen', category: 'modify', description: 'Change length of lines, arcs & open polylines by Delta, Percent, or Total' },
   { name: 'OVERKILL', aliases: ['OV'], label: 'Overkill', category: 'modify', description: 'Remove duplicate overlapping geometry and merge collinear lines' },
   { name: 'GROUP', aliases: ['G'], label: 'Group', category: 'modify', description: 'Group selected objects so they select together' },
   { name: 'UNGROUP', aliases: ['UG'], label: 'Ungroup', category: 'modify', description: 'Ungroup selected grouped objects' },

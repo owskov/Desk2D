@@ -129,7 +129,7 @@ const LINES: ReadonlySet<string> = new Set([
   'LENGTHEN: Object is on a locked layer.',
   'LENGTHEN: Parametric FIX constraint prevents lengthening anchored object.',
   'LENGTHEN: Click a Line or Arc.',
-  'LENGTHEN: Click an open line, arc, polyline, or spline.',
+  'LENGTHEN: Click an open line, arc, or polyline.',
   'LENGTHEN: Closed objects cannot be lengthened — use BREAK first to open it.',
   'LENGTHEN: New length must be greater than zero.',
   'LENGTHEN: Arc cannot be lengthened to a full circle.',

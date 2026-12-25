@@ -10,10 +10,9 @@ import {
 import {
   createBlankDocument,
   lengthenEntity,
+  lengthenEntityDetailed,
   makeBaseProps,
-  mirrorEntity,
   rotateEntity,
-  sampleSplineEntity,
   type CadDocument,
   type CadEntity,
   type CadUnit,
@@ -93,17 +92,7 @@ function polylineTotalLength(pl: PolylineEntity): number {
   );
 }
 
-function splineApproxLength(sp: SplineEntity): number {
-  const pts = sampleSplineEntity(sp, 24);
-  let total = 0;
-  const count = sp.closed ? pts.length : pts.length - 1;
-  for (let i = 0; i < count; i++) {
-    total += dist(pts[i], pts[(i + 1) % pts.length]);
-  }
-  return total;
-}
-
-describe('Point 5: LENGTHEN on open polylines and splines', () => {
+describe('Point 5: LENGTHEN on open polylines (splines refused safely)', () => {
   it('lengthens and shortens open straight polylines (Delta, Percent, Total) preserving style', () => {
     const doc = makeDoc([]);
     // (0,0) -> (50,0) -> (50,40), total length = 90
@@ -189,40 +178,78 @@ describe('Point 5: LENGTHEN on open polylines and splines', () => {
     expect(lengthenEntity(plArcEnd, 'delta', 100, { x: 40, y: 0 })).toBeNull();
   });
 
-  it('lengthens and shortens open splines (fit and CV) smoothly along end tangents', () => {
+  it('refuses open splines (fit and CV with knots/weights) unchanged across Delta, negative Delta, Percent, Total, and preselection', () => {
     const doc = makeDoc([]);
-    const sp = styledSpline(doc, 'sp1', [{ x: 0, y: 0 }, { x: 50, y: 30 }, { x: 100, y: 0 }], false);
-    const origLen = splineApproxLength(sp);
+    const fitSp = styledSpline(
+      doc,
+      'sp-fit',
+      [{ x: 0, y: 0 }, { x: 150, y: 120 }, { x: 350, y: -40 }, { x: 520, y: 80 }],
+      false,
+    );
+    const cvSp: SplineEntity = {
+      ...styledSpline(
+        doc,
+        'sp-cv',
+        [{ x: 0, y: 200 }, { x: 120, y: 340 }, { x: 260, y: 160 }, { x: 420, y: 260 }],
+        false,
+      ),
+      mode: 'cv',
+      degree: 3,
+      knots: [0, 0, 0, 0, 1, 1, 1, 1],
+      weights: [1, 1.5, 0.8, 1],
+    };
+    const closedSp = styledSpline(
+      doc,
+      'sp-closed',
+      [{ x: 600, y: 0 }, { x: 630, y: 30 }, { x: 660, y: 0 }, { x: 630, y: -30 }],
+      true,
+    );
+    doc.entities = [fitSp, cvSp, closedSp];
+    const fitSnap = JSON.stringify(fitSp);
+    const cvSnap = JSON.stringify(cvSp);
 
-    // Delta +20 at end
-    const extEnd = lengthenEntity(sp, 'delta', 20, { x: 95, y: 3 }) as SplineEntity;
-    expect(extEnd).not.toBeNull();
-    expect(extEnd.type).toBe('spline');
-    expect(extEnd.closed).toBe(false);
-    expect(splineApproxLength(extEnd)).toBeCloseTo(origLen + 20, 0);
-    // Original start untouched
-    expect(dist(extEnd.points[0], { x: 0, y: 0 })).toBeLessThan(1e-3);
-    // Extended end advances further past x=100, y<0 along downward-right end tangent
-    const endPt = extEnd.points[extEnd.points.length - 1];
-    expect(endPt.x).toBeGreaterThan(105);
-    expect(endPt.y).toBeLessThan(-5);
-    expect(extEnd.layer).toBe('CURVE_LAYER');
-    expect(extEnd.colorAci).toBe(140);
+    // Direct engine API: every mode leaves fit, CV, and closed splines unsupported & unchanged
+    for (const sp of [fitSp, cvSp, closedSp]) {
+      const pt = sp.points[sp.points.length - 1];
+      for (const [mode, val] of [
+        ['delta', 10],
+        ['delta', -10],
+        ['percent', 150],
+        ['total', 300],
+      ] as const) {
+        expect(lengthenEntityDetailed(sp, mode, val, pt)).toEqual({ entity: null, reason: 'unsupported' });
+        expect(lengthenEntity(sp, mode, val, pt)).toBeNull();
+      }
+    }
 
-    // Delta -20 at end
-    const shEnd = lengthenEntity(sp, 'delta', -20, { x: 95, y: 3 }) as SplineEntity;
-    expect(shEnd).not.toBeNull();
-    expect(splineApproxLength(shEnd)).toBeCloseTo(origLen - 20, 0);
+    // CLI flow: Delta (+10, -10), Percent (150), Total (300), both verb-first and with spline preselected
+    for (const preselected of [new Set<string>(), new Set<string>(['sp-fit', 'sp-cv'])]) {
+      for (const [kw, valText] of [
+        ['DE', '10'],
+        ['DE', '-10'],
+        ['P', '150'],
+        ['T', '300'],
+      ] as const) {
+        let st = startCommand('LENGTHEN', doc, preselected).nextState!;
+        expect(st.prompt).not.toMatch(/spline/i);
+        st = handleCommandInput(st, kw, doc, null, 2).nextState!;
+        st = handleCommandInput(st, valText, doc, null, 2).nextState!;
+        expect(st.prompt).not.toMatch(/spline/i);
 
-    // Delta +15 at start
-    const extStart = lengthenEntity(sp, 'delta', 15, { x: 5, y: 3 }) as SplineEntity;
-    expect(extStart).not.toBeNull();
-    expect(splineApproxLength(extStart)).toBeCloseTo(origLen + 15, 0);
-    expect(extStart.points[0].x).toBeLessThan(-4);
-    expect(dist(extStart.points[extStart.points.length - 1], { x: 100, y: 0 })).toBeLessThan(1e-3);
+        for (const [sp, clickPt] of [
+          [fitSp, { x: 515, y: 78 }],
+          [cvSp, { x: 418, y: 259 }],
+        ] as const) {
+          const res = handleCommandPoint(st, clickPt, doc, 10);
+          expect(res.docPatch).toBeUndefined();
+          expect(res.logs).toEqual(['LENGTHEN: Click an open line, arc, or polyline.']);
+          expect(JSON.stringify(doc.entities.find((e) => e.id === sp.id))).toBe(sp.id === 'sp-fit' ? fitSnap : cvSnap);
+        }
+      }
+    }
   });
 
-  it('gives honest command error messages for closed objects, over-shortening, and full-circle arcs, and runs via LENGTHEN CLI', () => {
+  it('gives honest command error messages for closed objects, over-shortening, full-circle arcs, and splines via LENGTHEN CLI', () => {
     const doc = makeDoc([]);
     const openPl = styledPolyline(doc, 'opl', [{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 40 }], false);
     const closedPl = styledPolyline(
@@ -240,7 +267,7 @@ describe('Point 5: LENGTHEN on open polylines and splines', () => {
     const openSp = styledSpline(doc, 'osp', [{ x: 0, y: 80 }, { x: 50, y: 110 }, { x: 100, y: 80 }], false);
     doc.entities = [openPl, closedPl, closedSp, openSp];
 
-    // Command flow: LENGTHEN -> DE -> 20 -> click openPl & openSp
+    // Command flow: LENGTHEN -> DE -> 20 -> click openPl (updates) & openSp (refused unchanged)
     let st = startCommand('LENGTHEN', doc, new Set()).nextState!;
     st = handleCommandInput(st, 'DE', doc, null, 2).nextState!;
     st = handleCommandInput(st, '20', doc, null, 2).nextState!;
@@ -254,17 +281,17 @@ describe('Point 5: LENGTHEN on open polylines and splines', () => {
     expect(dist(plAfter.vertices[2], { x: 50, y: 60 })).toBeLessThan(1e-5);
 
     const rSp = handleCommandPoint(st, { x: 95, y: 83 }, afterPl, 6);
-    expect(rSp.docPatch).toBeDefined();
-    expect(rSp.logs).toEqual(['LENGTHEN (delta=20): Updated spline.']);
+    expect(rSp.docPatch).toBeUndefined();
+    expect(rSp.logs).toEqual(['LENGTHEN: Click an open line, arc, or polyline.']);
 
-    // Closed polyline & closed spline give honest closed error
+    // Closed polyline gives honest closed error; closed spline is refused as unsupported
     const rClosedPl = handleCommandPoint(st, { x: 120, y: 0 }, doc, 5);
     expect(rClosedPl.docPatch).toBeUndefined();
     expect(rClosedPl.logs).toEqual(['LENGTHEN: Closed objects cannot be lengthened — use BREAK first to open it.']);
 
     const rClosedSp = handleCommandPoint(st, { x: 230, y: 30 }, doc, 6);
     expect(rClosedSp.docPatch).toBeUndefined();
-    expect(rClosedSp.logs).toEqual(['LENGTHEN: Closed objects cannot be lengthened — use BREAK first to open it.']);
+    expect(rClosedSp.logs).toEqual(['LENGTHEN: Click an open line, arc, or polyline.']);
 
     // Over-shortening gives honest length > 0 error
     let stNeg = handleCommandInput(st, 'DE', doc, null, 2).nextState!;
@@ -274,7 +301,7 @@ describe('Point 5: LENGTHEN on open polylines and splines', () => {
     expect(rShort.logs).toEqual(['LENGTHEN: New length must be greater than zero.']);
   });
 
-  it('works across mm, cm, in, negative/large coords, rotated/mirrored curves, DXF/DWG round-trip, and translates all 13 UI languages', async () => {
+  it('works across mm, cm, in, negative/large coords, rotated polylines, DXF/DWG round-trip, and translates all 13 UI languages', async () => {
     const cases: Array<{ units: CadUnit; ox: number; oy: number; s: number }> = [
       { units: 'mm', ox: -400, oy: -250, s: 1 },
       { units: 'cm', ox: 15, oy: -8, s: 0.4 },
@@ -294,46 +321,27 @@ describe('Point 5: LENGTHEN on open polylines and splines', () => {
         false,
       );
       const rotPl = rotateEntity(basePl, { x: tc.ox, y: tc.oy }, Math.PI / 5) as PolylineEntity;
-      const mirSp = mirrorEntity(
-        styledSpline(
-          doc,
-          'sp',
-          [
-            { x: tc.ox, y: tc.oy + 50 * tc.s },
-            { x: tc.ox + 30 * tc.s, y: tc.oy + 70 * tc.s },
-            { x: tc.ox + 60 * tc.s, y: tc.oy + 50 * tc.s },
-          ],
-          false,
-        ),
-        { x: tc.ox, y: tc.oy },
-        { x: tc.ox, y: tc.oy + 10 },
-      ) as SplineEntity;
 
       const origArc = bulgeToArc(rotPl.vertices[1], rotPl.vertices[2], rotPl.vertices[1].bulge!)!;
       const origPlLen = polylineTotalLength(rotPl);
-      const origSpLen = splineApproxLength(mirSp);
       const delta = 5 * tc.s;
 
       const nextPl = lengthenEntity(rotPl, 'delta', delta, rotPl.vertices[2]) as PolylineEntity;
-      const nextSp = lengthenEntity(mirSp, 'delta', delta, mirSp.points[2]) as SplineEntity;
       expect(polylineTotalLength(nextPl)).toBeCloseTo(origPlLen + delta, 3);
       const nextArc = bulgeToArc(nextPl.vertices[1], nextPl.vertices[2], nextPl.vertices[1].bulge!)!;
       expect(dist(nextArc.center, origArc.center)).toBeLessThan(1e-3);
       expect(nextArc.radius).toBeCloseTo(origArc.radius, 3);
-      expect(splineApproxLength(nextSp)).toBeCloseTo(origSpLen + delta, 0);
 
-      const savedDoc = makeDoc([nextPl, nextSp], tc.units);
+      const savedDoc = makeDoc([nextPl], tc.units);
       const dxfBack = parseDxf(writeDxf(savedDoc), `len-${tc.units}.dxf`);
       const dxfPl = dxfBack.entities.find((e): e is PolylineEntity => e.type === 'polyline')!;
-      const dxfSp = dxfBack.entities.find((e): e is SplineEntity => e.type === 'spline')!;
       expect(polylineTotalLength(dxfPl)).toBeCloseTo(origPlLen + delta, 2);
       expect(dxfPl.layer).toBe('CURVE_LAYER');
-      expect(dxfSp).toBeDefined();
 
       if (tc.units === 'mm' || tc.units === 'in') {
         const dwgBack = (await parseDwg(writeDwgR2000(savedDoc), `len-${tc.units}.dwg`)).doc;
         const dwgPls = dwgBack.entities.filter((e): e is PolylineEntity => e.type === 'polyline');
-        expect(dwgPls.length).toBeGreaterThanOrEqual(2);
+        expect(dwgPls.length).toBeGreaterThanOrEqual(1);
         const matchPl = dwgPls.find((p) => Math.abs(polylineTotalLength(p) - (origPlLen + delta)) < 0.05);
         expect(matchPl).toBeDefined();
       }
@@ -342,14 +350,12 @@ describe('Point 5: LENGTHEN on open polylines and splines', () => {
     const langs = SUPPORTED_APP_LANGUAGES.filter((l): l is Exclude<AppLanguage, 'en'> => l !== 'en');
     await Promise.all(langs.map((l) => loadAppLanguage(l)));
     for (const msg of [
-      'LENGTHEN: Click an open line, arc, polyline, or spline.',
+      'LENGTHEN: Click an open line, arc, or polyline.',
       'LENGTHEN: Closed objects cannot be lengthened — use BREAK first to open it.',
       'LENGTHEN: New length must be greater than zero.',
       'LENGTHEN: Arc cannot be lengthened to a full circle.',
       'LENGTHEN (delta=20): Updated polyline.',
-      'LENGTHEN (delta=20): Updated spline.',
       'LENGTHEN (delta=20): Updated polyline (removed 1 invalidated constraint(s)).',
-      'LENGTHEN (delta=20): Updated spline (removed 1 invalidated constraint(s)).',
     ]) {
       for (const lang of langs) {
         expect(commandHistoryLine(msg, lang), `${lang}: ${msg}`).not.toBe(msg);

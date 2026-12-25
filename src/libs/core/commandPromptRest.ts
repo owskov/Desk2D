@@ -94,7 +94,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   // WIPEOUT
   ["prompt.wipeout.specifyFirstCorner", "Specify first corner point of masking polygon (or {o0}):"],
   // LENGTHEN
-  ["prompt.lengthen.modeDeltaClick", "Mode=Delta (+{v0}). Click open line, arc, polyline, or spline near end or {o0}:"],
+  ["prompt.lengthen.modeDeltaClick", "Mode=Delta (+{v0}). Click open line, arc, or polyline near end or {o0}:"],
   // CENTERMARK
   ["prompt.centermark.selectCircleArc", "Select circle or arc to add center mark (Esc to finish):"],
   // CENTERLINE
@@ -244,9 +244,9 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.lengthen.enterDeltaLength", "Enter delta length (positive or negative):"],
   ["prompt.lengthen.enterPercentage", "Enter percentage (e.g. {v0} or {v1}):"],
   ["prompt.lengthen.enterDesiredTotal", "Enter desired total length:"],
-  ["prompt.lengthen.modeDeltaClick2", "Mode=delta ({v0}). Click open line, arc, polyline, or spline near end to lengthen:"],
-  ["prompt.lengthen.modePercentClick", "Mode=percent ({v0}). Click open line, arc, polyline, or spline near end to lengthen:"],
-  ["prompt.lengthen.modeTotalClick", "Mode=total ({v0}). Click open line, arc, polyline, or spline near end to lengthen:"],
+  ["prompt.lengthen.modeDeltaClick2", "Mode=delta ({v0}). Click open line, arc, or polyline near end to lengthen:"],
+  ["prompt.lengthen.modePercentClick", "Mode=percent ({v0}). Click open line, arc, or polyline near end to lengthen:"],
+  ["prompt.lengthen.modeTotalClick", "Mode=total ({v0}). Click open line, arc, or polyline near end to lengthen:"],
   // POLYGON
   ["prompt.polygon.sidesEdgeSpecify2", "({v0} sides, Edge) Specify first endpoint of edge:"],
   ["prompt.polygon.sidesCircumscribedSpecify2", "({v0} sides, Circumscribed) Specify radius:"],

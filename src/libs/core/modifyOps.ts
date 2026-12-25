@@ -2143,7 +2143,7 @@ export function refilletPolylineEntity(pl: PolylineEntity, radius: number): { po
 
 export type LengthenRejectReason = 'unsupported' | 'closed' | 'too_short' | 'arc_full';
 
-/** AutoCAD LENGTHEN (Delta / Percent / Total) on open Lines, Arcs, Polylines, and Splines, with rejection reason. */
+/** AutoCAD LENGTHEN (Delta / Percent / Total) on open Lines, Arcs, and Polylines, with rejection reason. */
 export function lengthenEntityDetailed(
   entity: CadEntity,
   mode: 'delta' | 'percent' | 'total',
@@ -2286,69 +2286,10 @@ export function lengthenEntityDetailed(
     return { entity: copy };
   }
 
-  if (entity.type === 'spline') {
-    if (entity.closed) return { entity: null, reason: 'closed' };
-    const built = buildSplinePieces(entity);
-    if (!built) return { entity: null, reason: 'too_short' };
-    const { segs, starts, lens, totalLen } = built;
-    const newLen = computeTargetLen(totalLen);
-    if (!Number.isFinite(newLen) || newLen <= 1e-4) return { entity: null, reason: 'too_short' };
-    const deltaLen = newLen - totalLen;
-    if (Math.abs(deltaLen) <= 1e-9) return { entity: cloneEntity(entity) };
-
-    let bestS = 0;
-    let bestD = Infinity;
-    for (let i = 0; i < segs.length; i++) {
-      const cp = closestPointOnSegment(clickPoint, segs[i].p1, segs[i].p2);
-      if (cp.dist < bestD) {
-        bestD = cp.dist;
-        bestS = starts[i] + Math.max(0, Math.min(1, cp.t)) * lens[i];
-      }
-    }
-    const extendStart = bestS < totalLen * 0.5;
-
-    const copy = cloneEntity(entity);
-    delete copy.knots;
-    delete copy.weights;
-    copy.closed = false;
-    copy.mode = 'fit';
-    copy.degree = 3;
-
-    if (deltaLen < 0) {
-      const cut = -deltaLen;
-      const keepRange: [number, number] = extendStart ? [cut, totalLen] : [0, totalLen - cut];
-      const nextPts = sampleSplineRangesToFitPoints(segs, starts, lens, [keepRange]);
-      if (nextPts.length < 2) return { entity: null, reason: 'too_short' };
-      copy.points = nextPts;
-      return { entity: copy };
-    }
-
-    // Smooth tangent extension preserving original curve shape and exact added length
-    const basePts = sampleSplineRangesToFitPoints(segs, starts, lens, [[0, totalLen]]);
-    if (basePts.length < 2) return { entity: null, reason: 'too_short' };
-    const tanDir = extendStart
-      ? unitDir(segs[0].p2, segs[0].p1)
-      : unitDir(segs[segs.length - 1].p1, segs[segs.length - 1].p2);
-    const anchor = extendStart ? basePts[0] : basePts[basePts.length - 1];
-    const stepHint = Math.max(EPS, totalLen / 20);
-    const nExt = Math.max(2, Math.min(20, Math.ceil(deltaLen / stepHint)));
-    const dists: number[] = [];
-    if (deltaLen / nExt > stepHint * 2) {
-      dists.push(Math.min(stepHint, deltaLen * 0.1));
-    }
-    for (let k = 1; k <= nExt; k++) {
-      const d = (deltaLen * k) / nExt;
-      if (dists.length === 0 || d - dists[dists.length - 1] > 1e-6) dists.push(d);
-    }
-    const extPts = dists.map((d) => ({ x: anchor.x + tanDir.x * d, y: anchor.y + tanDir.y * d }));
-    copy.points = extendStart ? [...extPts.reverse(), ...basePts] : [...basePts, ...extPts];
-    return { entity: copy };
-  }
-
   return { entity: null, reason: 'unsupported' };
 }
 
-/** AutoCAD LENGTHEN (Delta / Percent / Total) on open Lines, Arcs, Polylines, and Splines */
+/** AutoCAD LENGTHEN (Delta / Percent / Total) on open Lines, Arcs, and Polylines */
 export function lengthenEntity(
   entity: CadEntity,
   mode: 'delta' | 'percent' | 'total',

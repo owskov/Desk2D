@@ -2203,7 +2203,7 @@ function startCommandInner(
           step: 0,
           mode: 'delta',
           numbers: [defDelta],
-          prompt: `LENGTHEN Mode=Delta (+${defDelta}). Click open line, arc, polyline, or spline near end or [Delta/Percent/Total]:`,
+          prompt: `LENGTHEN Mode=Delta (+${defDelta}). Click open line, arc, or polyline near end or [Delta/Percent/Total]:`,
           options: [
             { label: 'Delta', keyword: 'DE' },
             { label: 'Percent', keyword: 'P' },
@@ -6242,7 +6242,7 @@ function handleCommandPointInner(
               ? 'LENGTHEN: New length must be greater than zero.'
               : reason === 'arc_full'
                 ? 'LENGTHEN: Arc cannot be lengthened to a full circle.'
-                : 'LENGTHEN: Click an open line, arc, polyline, or spline.';
+                : 'LENGTHEN: Click an open line, arc, or polyline.';
         return { nextState: state, logs: [msg] };
       }
       const rawLengthenDoc: CadDocument = {
@@ -8325,7 +8325,7 @@ function handleCommandInputInner(
           ...state,
           mode: m,
           numbers: [parsed.value],
-          prompt: `LENGTHEN Mode=${m} (${parsed.value}). Click open line, arc, polyline, or spline near end to lengthen:`,
+          prompt: `LENGTHEN Mode=${m} (${parsed.value}). Click open line, arc, or polyline near end to lengthen:`,
           options: [{ label: 'Delta', keyword: 'DE' }, { label: 'Percent', keyword: 'P' }, { label: 'Total', keyword: 'T' }],
         },
       };
