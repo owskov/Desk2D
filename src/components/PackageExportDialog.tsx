@@ -13,9 +13,9 @@ import {
 import { describeDwgVersion, exportDwgExchange } from '@export/dwgExchange';
 import { exportTemplateDwt } from '@export/templateIO';
 import { serializeDrawingDwg } from '@export/drawingDwg';
-import { dwgLossQuestion } from '@export/saveNotice';
+import { dwgLossQuestion, dxfLossQuestion } from '@export/saveNotice';
 import { tUi } from '@core/i18n';
-import { inspectDxfExport } from '@dxf/index';
+import { dxfLosses, inspectDxfExport } from '@dxf/index';
 import { inspectNestExport, nestExportQuestionText, nestExportWarning, nestExportWarningLine, nestSheetsExportedLog, nestSheetsOnlyDoc } from '@cam/index';
 import { NestExportChoice } from './NestExportChoice';
 import type { DwgR2000WriteReport } from '@dwg/r2000Writer';
@@ -40,6 +40,25 @@ export function packageDxfArrayNotice(
   uiLang: AppLanguage = 'en',
 ): string | undefined {
   return mode === 'dwg' && includeDxf ? inspectDxfExport(doc, uiLang).arrayNotice : undefined;
+}
+
+/**
+ * What the files in the package cannot keep, said before it is saved (dwg-xref-tab-01): the DWG question's text, and
+ * for the DXF in the package what it does not keep (dxf-xref-tab-01). The XREF sentence is said once: both files keep
+ * the XREFs as blocks. Empty when nothing is lost.
+ */
+export function packageLossNotice(doc: CadDocument, mode: PackageMode, includeDxf: boolean, uiLang: AppLanguage = 'en'): string {
+  if (mode !== 'etransmit' && mode !== 'dwg') return '';
+  const withDxf = mode === 'etransmit' || includeDxf;
+  try {
+    const dwg = dwgLossQuestion(serializeDrawingDwg(doc).notices, uiLang);
+    const losses = withDxf ? dxfLosses(doc) : undefined;
+    const dxf = losses && (dwg ? dxfLossQuestion({ ...losses, xrefs: 0 }, uiLang) : dxfLossQuestion(losses, uiLang));
+    const text = [dwg?.message, dxf?.message].filter(Boolean).join(' ');
+    return text ? text + ' ' + tUi(mode === 'etransmit' ? 'dwgAsk.inZip' : 'dwgAsk.detailFiles', uiLang) : '';
+  } catch {
+    return '';
+  }
 }
 
 interface ResultRow {
@@ -141,15 +160,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
   const dxfArrayNotice = packageDxfArrayNotice(doc, mode, includeDxf, uiLang);
   // What the DWG in the package cannot keep is named before it is saved (dwg-xref-tab-01), as the DWG question does.
   const wantsDwg = mode === 'etransmit' || mode === 'dwg';
-  const dwgLossText = useMemo(() => {
-    if (!wantsDwg) return '';
-    try {
-      const q = dwgLossQuestion(serializeDrawingDwg(doc).notices, uiLang);
-      return q ? q.message + ' ' + tUi(mode === 'etransmit' ? 'dwgAsk.inZip' : 'dwgAsk.detailFiles', uiLang) : '';
-    } catch {
-      return '';
-    }
-  }, [doc, mode, uiLang, wantsDwg]);
+  const dwgLossText = useMemo(() => (wantsDwg ? packageLossNotice(doc, mode, includeDxf, uiLang) : ''), [doc, mode, uiLang, wantsDwg, includeDxf]);
 
   // Every written file can be downloaded again from the result card (e.g. if the browser blocked file 2).
   const savedBlobs = useRef(new Map<string, Blob>());
