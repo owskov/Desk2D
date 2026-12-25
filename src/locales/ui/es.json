@@ -9846,5 +9846,20 @@
   "Copy {v0} removed object from “{v1}” back into “{v2}” (this drawing)…": "Copiar {v0} objeto eliminado de «{v1}» de vuelta a «{v2}» (este dibujo)…",
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "Copiar {v0} objetos eliminados de «{v1}» de vuelta a «{v2}» (este dibujo)…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "Copiar {v0} objeto añadido de «{v1}» a «{v2}» (este dibujo)…",
-  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Copiar {v0} objetos añadidos de «{v1}» a «{v2}» (este dibujo)…"
+  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Copiar {v0} objetos añadidos de «{v1}» a «{v2}» (este dibujo)…",
+  "Layer for new dimensions": "Capa para cotas nuevas",
+  "Current layer": "Capa actual",
+  "(missing)": "(falta)",
+  "Automatic: the current layer, unless it is layer 0 or holds drawing geometry. Then the layer this drawing keeps its dimensions on.": "Automático: la capa actual, salvo que sea la capa 0 o contenga geometría del dibujo. En ese caso, la capa donde este dibujo tiene sus cotas.",
+  "New dimensions always go on the current layer.": "Las cotas nuevas siempre van a la capa actual.",
+  "New dimensions go on this layer, whichever layer is current.": "Las cotas nuevas van a esta capa, sea cual sea la capa actual.",
+  "Move to current layer": "Mover a la capa actual",
+  "cmd.history::{cmd}: Placed on layer \"{layer}\", chosen for new dimensions in Dim Styles (current layer: \"{current}\").": "{cmd}: Colocado en la capa \"{layer}\", elegida para cotas nuevas en Estilos de cota (capa actual: \"{current}\").",
+  "cmd.history::{cmd}: The layer \"{chosen}\" chosen for new dimensions is missing, hidden, frozen or locked. Placed on layer \"{layer}\" (current layer: \"{current}\").": "{cmd}: La capa \"{chosen}\" elegida para cotas nuevas no existe o está oculta, congelada o bloqueada. Colocado en la capa \"{layer}\" (capa actual: \"{current}\").",
+  "cmd.history::{cmd}: Moved 1 dimension to the current layer \"{layer}\".": "{cmd}: Se movió 1 cota a la capa actual \"{layer}\".",
+  "cmd.history::{cmd}: Moved {count} dimensions to the current layer \"{layer}\".": "{cmd}: Se movieron {count} cotas a la capa actual \"{layer}\".",
+  "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}: La capa actual \"{layer}\" está oculta, congelada o bloqueada. No se movió nada.",
+  "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Las cotas nuevas van a la capa elegida automáticamente.",
+  "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Las cotas nuevas van a la capa actual.",
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Las cotas nuevas van a la capa \"{layer}\"."
 }

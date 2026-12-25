@@ -9895,5 +9895,20 @@
   "Copy {v0} removed object from “{v1}” back into “{v2}” (this drawing)…": "将 {v0} 个已删除的对象从“{v1}”复制回“{v2}”（此图纸）…",
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "将 {v0} 个已删除的对象从“{v1}”复制回“{v2}”（此图纸）…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "将 {v0} 个新增的对象从“{v1}”复制到“{v2}”（此图纸）…",
-  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "将 {v0} 个新增的对象从“{v1}”复制到“{v2}”（此图纸）…"
+  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "将 {v0} 个新增的对象从“{v1}”复制到“{v2}”（此图纸）…",
+  "Layer for new dimensions": "新标注所在图层",
+  "Current layer": "当前图层",
+  "(missing)": "（缺失）",
+  "Automatic: the current layer, unless it is layer 0 or holds drawing geometry. Then the layer this drawing keeps its dimensions on.": "自动：使用当前图层；若当前图层是 0 图层或含有图形几何，则使用此图纸存放标注的图层。",
+  "New dimensions always go on the current layer.": "新标注始终放在当前图层上。",
+  "New dimensions go on this layer, whichever layer is current.": "无论当前图层是哪个，新标注都放在此图层上。",
+  "Move to current layer": "移到当前图层",
+  "cmd.history::{cmd}: Placed on layer \"{layer}\", chosen for new dimensions in Dim Styles (current layer: \"{current}\").": "{cmd}：已放置在图层“{layer}”上，即标注样式中为新标注选择的图层（当前图层：“{current}”）。",
+  "cmd.history::{cmd}: The layer \"{chosen}\" chosen for new dimensions is missing, hidden, frozen or locked. Placed on layer \"{layer}\" (current layer: \"{current}\").": "{cmd}：为新标注选择的图层“{chosen}”不存在，或已隐藏、冻结或锁定。已放置在图层“{layer}”上（当前图层：“{current}”）。",
+  "cmd.history::{cmd}: Moved 1 dimension to the current layer \"{layer}\".": "{cmd}：已将 1 个标注移到当前图层“{layer}”。",
+  "cmd.history::{cmd}: Moved {count} dimensions to the current layer \"{layer}\".": "{cmd}：已将 {count} 个标注移到当前图层“{layer}”。",
+  "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}：当前图层“{layer}”已隐藏、冻结或锁定。未移动任何对象。",
+  "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE：新标注放在自动选择的图层上。",
+  "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE：新标注放在当前图层上。",
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE：新标注放在图层“{layer}”上。"
 }

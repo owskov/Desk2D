@@ -40,6 +40,7 @@ import { ToolDock, type ToolPanelId } from './ToolDock';
 import { CountDialog, PreflightDialog, TraceDialog } from './CompareDataDialogs';
 import type { CommandOutcomeBanner } from './CommandOutcomeBar';
 import { SectionStylesPanel } from './SectionStylesPanel';
+import { DimLayerChoice } from './DimLayerChoice';
 import { createVerbFirstPickState, placementBlockedReason } from '../engine/annotatePlacement';
 import type { ActiveCommandState } from '../engine/commandRunner';
 import { useUiI18n } from './UiLanguageContext';
@@ -1724,6 +1725,7 @@ const StylesPanel: React.FC<{
             >
               {__tr("Select Dimensions on Canvas →")}
             </button>
+            <DimLayerChoice doc={doc} onCommitDoc={onCommitDoc} onLog={onLog} />
             <label>
               {__tr("Style Name")}
               <input type="text" data-autofocus="true" value={dsName} onChange={(e) => setDsName(e.target.value)} />

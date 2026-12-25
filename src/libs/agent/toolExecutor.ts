@@ -1,4 +1,5 @@
 import { planExportCleanup } from '@core/exportCleanup';
+import { annotationLayerFor } from '@core/annotationLayer';
 import { lockedRefusalLine, lockedSkippedLine, splitLocked } from '@core/lockedLayers';
 import { BBox, DEG2RAD, HatchPatternName, isBBoxValid, Point2D, polygonArea, PolylineVertex } from '@geom/index';
 import {
@@ -463,6 +464,9 @@ function buildEntityFromSpec(
         `entities[${idx}]: layer "${requestedName}" does not exist. Create it first or pass autoCreateLayers=true.`,
       );
     }
+  } else if (type === 'dimension' || type === 'leader') {
+    // maal-paa-valgt-lag-01: the same layer as the dimension commands (Dimension Styles choice, else Automatic).
+    layerName = annotationLayerFor(doc, 'dim');
   } else {
     const curLayerObj = doc.layers.find((l) => l.name.toLowerCase() === layerName.toLowerCase());
     if (curLayerObj?.locked) {
@@ -1728,14 +1732,20 @@ export async function executeAgentTool(
           entities,
         };
         sessionMgr.setSessionDocument(sessionId, nextDoc, { recordUndo: true });
+        // maal-paa-valgt-lag-01: say where dimensions and leaders went, as the commands' history does.
+        const dimLayers = [...new Set(built.filter((e) => e.type === 'dimension' || e.type === 'leader').map((e) => e.layer))];
+        const dimLayerText = dimLayers.length
+          ? ` Dimensions on layer ${dimLayers.map((l) => `"${l}"`).join(', ')} (current layer: "${baseDoc.currentLayer}").`
+          : '';
 
         return await notifyIfMutated({
           ok: true,
           mutated: true,
-          summary: `Added ${built.length} 2D entit${built.length === 1 ? 'y' : 'ies'}${pendingLayers.size > 0 ? ` (auto-created ${pendingLayers.size} layer(s))` : ''}. Total: ${nextDoc.entities.length}.`,
+          summary: `Added ${built.length} 2D entit${built.length === 1 ? 'y' : 'ies'}${pendingLayers.size > 0 ? ` (auto-created ${pendingLayers.size} layer(s))` : ''}. Total: ${nextDoc.entities.length}.${dimLayerText}`,
           data: {
             addedCount: built.length,
             addedIds: built.map((e) => e.id),
+            ...(dimLayers.length ? { dimensionLayers: dimLayers, currentLayer: baseDoc.currentLayer } : {}),
             ...(pendingLayers.size > 0 ? { createdLayers: Array.from(pendingLayers.keys()) } : {}),
             totalEntities: nextDoc.entities.length,
           },

@@ -9846,5 +9846,20 @@
   "Copy {v0} removed object from “{v1}” back into “{v2}” (this drawing)…": "Recopier {v0} objet supprimé de « {v1} » dans « {v2} » (ce dessin)…",
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "Recopier {v0} objets supprimés de « {v1} » dans « {v2} » (ce dessin)…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "Copier {v0} objet ajouté de « {v1} » dans « {v2} » (ce dessin)…",
-  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Copier {v0} objets ajoutés de « {v1} » dans « {v2} » (ce dessin)…"
+  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Copier {v0} objets ajoutés de « {v1} » dans « {v2} » (ce dessin)…",
+  "Layer for new dimensions": "Calque des nouvelles cotes",
+  "Current layer": "Calque courant",
+  "(missing)": "(manquant)",
+  "Automatic: the current layer, unless it is layer 0 or holds drawing geometry. Then the layer this drawing keeps its dimensions on.": "Automatique : le calque courant, sauf s’il s’agit du calque 0 ou d’un calque avec de la géométrie du dessin. Dans ce cas, le calque où ce dessin range ses cotes.",
+  "New dimensions always go on the current layer.": "Les nouvelles cotes vont toujours sur le calque courant.",
+  "New dimensions go on this layer, whichever layer is current.": "Les nouvelles cotes vont sur ce calque, quel que soit le calque courant.",
+  "Move to current layer": "Déplacer sur le calque courant",
+  "cmd.history::{cmd}: Placed on layer \"{layer}\", chosen for new dimensions in Dim Styles (current layer: \"{current}\").": "{cmd} : Placé sur le calque « {layer} », choisi pour les nouvelles cotes dans Styles de cote (calque courant : « {current} »).",
+  "cmd.history::{cmd}: The layer \"{chosen}\" chosen for new dimensions is missing, hidden, frozen or locked. Placed on layer \"{layer}\" (current layer: \"{current}\").": "{cmd} : Le calque « {chosen} » choisi pour les nouvelles cotes est absent, masqué, gelé ou verrouillé. Placé sur le calque « {layer} » (calque courant : « {current} »).",
+  "cmd.history::{cmd}: Moved 1 dimension to the current layer \"{layer}\".": "{cmd} : 1 cote déplacée sur le calque courant « {layer} ».",
+  "cmd.history::{cmd}: Moved {count} dimensions to the current layer \"{layer}\".": "{cmd} : {count} cotes déplacées sur le calque courant « {layer} ».",
+  "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd} : Le calque courant « {layer} » est masqué, gelé ou verrouillé. Rien n’a été déplacé.",
+  "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE : Les nouvelles cotes vont sur le calque choisi automatiquement.",
+  "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE : Les nouvelles cotes vont sur le calque courant.",
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE : Les nouvelles cotes vont sur le calque « {layer} »."
 }

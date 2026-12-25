@@ -9846,5 +9846,20 @@
   "Copy {v0} removed object from “{v1}” back into “{v2}” (this drawing)…": "{v0} entferntes Objekt aus „{v1}“ zurück in „{v2}“ (diese Zeichnung) kopieren…",
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "{v0} entfernte Objekte aus „{v1}“ zurück in „{v2}“ (diese Zeichnung) kopieren…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "{v0} hinzugefügtes Objekt aus „{v1}“ in „{v2}“ (diese Zeichnung) kopieren…",
-  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "{v0} hinzugefügte Objekte aus „{v1}“ in „{v2}“ (diese Zeichnung) kopieren…"
+  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "{v0} hinzugefügte Objekte aus „{v1}“ in „{v2}“ (diese Zeichnung) kopieren…",
+  "Layer for new dimensions": "Layer für neue Bemaßungen",
+  "Current layer": "Aktueller Layer",
+  "(missing)": "(fehlt)",
+  "Automatic: the current layer, unless it is layer 0 or holds drawing geometry. Then the layer this drawing keeps its dimensions on.": "Automatisch: der aktuelle Layer, außer er ist Layer 0 oder enthält Zeichnungsgeometrie. Dann der Layer, auf dem diese Zeichnung ihre Bemaßungen hat.",
+  "New dimensions always go on the current layer.": "Neue Bemaßungen kommen immer auf den aktuellen Layer.",
+  "New dimensions go on this layer, whichever layer is current.": "Neue Bemaßungen kommen auf diesen Layer, egal welcher Layer aktuell ist.",
+  "Move to current layer": "Auf aktuellen Layer verschieben",
+  "cmd.history::{cmd}: Placed on layer \"{layer}\", chosen for new dimensions in Dim Styles (current layer: \"{current}\").": "{cmd}: Auf Layer \"{layer}\" platziert, der in Bemaßungsstile für neue Bemaßungen gewählt ist (aktueller Layer: \"{current}\").",
+  "cmd.history::{cmd}: The layer \"{chosen}\" chosen for new dimensions is missing, hidden, frozen or locked. Placed on layer \"{layer}\" (current layer: \"{current}\").": "{cmd}: Der für neue Bemaßungen gewählte Layer \"{chosen}\" fehlt oder ist ausgeblendet, gefroren oder gesperrt. Auf Layer \"{layer}\" platziert (aktueller Layer: \"{current}\").",
+  "cmd.history::{cmd}: Moved 1 dimension to the current layer \"{layer}\".": "{cmd}: 1 Bemaßung auf den aktuellen Layer \"{layer}\" verschoben.",
+  "cmd.history::{cmd}: Moved {count} dimensions to the current layer \"{layer}\".": "{cmd}: {count} Bemaßungen auf den aktuellen Layer \"{layer}\" verschoben.",
+  "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}: Der aktuelle Layer \"{layer}\" ist ausgeblendet, gefroren oder gesperrt. Es wurde nichts verschoben.",
+  "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Neue Bemaßungen kommen auf den automatisch gewählten Layer.",
+  "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Neue Bemaßungen kommen auf den aktuellen Layer.",
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Neue Bemaßungen kommen auf Layer \"{layer}\"."
 }

@@ -9894,5 +9894,20 @@
   "Copy {v0} removed object from “{v1}” back into “{v2}” (this drawing)…": "Kaldırılan {v0} nesneyi “{v1}” çiziminden “{v2}” çizimine (bu çizim) geri kopyala…",
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "Kaldırılan {v0} nesneyi “{v1}” çiziminden “{v2}” çizimine (bu çizim) geri kopyala…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "Eklenen {v0} nesneyi “{v1}” çiziminden “{v2}” çizimine (bu çizim) kopyala…",
-  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Eklenen {v0} nesneyi “{v1}” çiziminden “{v2}” çizimine (bu çizim) kopyala…"
+  "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Eklenen {v0} nesneyi “{v1}” çiziminden “{v2}” çizimine (bu çizim) kopyala…",
+  "Layer for new dimensions": "Yeni ölçülerin katmanı",
+  "Current layer": "Geçerli katman",
+  "(missing)": "(eksik)",
+  "Automatic: the current layer, unless it is layer 0 or holds drawing geometry. Then the layer this drawing keeps its dimensions on.": "Otomatik: geçerli katman. Katman 0 ise veya çizim geometrisi içeriyorsa, bu çizimin ölçülerini tuttuğu katman.",
+  "New dimensions always go on the current layer.": "Yeni ölçüler her zaman geçerli katmana yerleştirilir.",
+  "New dimensions go on this layer, whichever layer is current.": "Yeni ölçüler, geçerli katman hangisi olursa olsun bu katmana yerleştirilir.",
+  "Move to current layer": "Geçerli katmana taşı",
+  "cmd.history::{cmd}: Placed on layer \"{layer}\", chosen for new dimensions in Dim Styles (current layer: \"{current}\").": "{cmd}: Ölçü stillerinde yeni ölçüler için seçilen \"{layer}\" katmanına yerleştirildi (geçerli katman: \"{current}\").",
+  "cmd.history::{cmd}: The layer \"{chosen}\" chosen for new dimensions is missing, hidden, frozen or locked. Placed on layer \"{layer}\" (current layer: \"{current}\").": "{cmd}: Yeni ölçüler için seçilen \"{chosen}\" katmanı yok ya da gizli, dondurulmuş veya kilitli. \"{layer}\" katmanına yerleştirildi (geçerli katman: \"{current}\").",
+  "cmd.history::{cmd}: Moved 1 dimension to the current layer \"{layer}\".": "{cmd}: 1 ölçü geçerli katman \"{layer}\" üzerine taşındı.",
+  "cmd.history::{cmd}: Moved {count} dimensions to the current layer \"{layer}\".": "{cmd}: {count} ölçü geçerli katman \"{layer}\" üzerine taşındı.",
+  "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}: Geçerli katman \"{layer}\" gizli, dondurulmuş veya kilitli. Hiçbir şey taşınmadı.",
+  "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Yeni ölçüler otomatik seçilen katmana yerleştirilir.",
+  "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Yeni ölçüler geçerli katmana yerleştirilir.",
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Yeni ölçüler \"{layer}\" katmanına yerleştirilir."
 }
