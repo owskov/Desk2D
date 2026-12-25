@@ -756,7 +756,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
 
     // Preserve exact formatted label when reopening under AC1004 header defaults would otherwise alter it
     const simWithOverride = computeDimensionGeometry(
-      { ...e, styleName: undefined, textOverride: e.textOverride },
+      { ...e, styleName: undefined, ...(e.dimType === 'ordinate' ? { ordinatePlain: true } : {}), textOverride: e.textOverride },
       ac1004HeaderSimDoc,
     ).label;
     let rawTxt = '';

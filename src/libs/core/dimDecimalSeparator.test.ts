@@ -47,8 +47,7 @@ const CASES: Array<[string, Partial<DimStyle>, DimInput, string, string, ('mm' |
   ['J2 diameter', {}, { dimType: 'diameter', p1: { x: 0, y: 0 }, p2: { x: 7.5, y: 0 }, textPos: { x: 12, y: 4 } }, 'Ø15,00', 'Ø15.00'],
   ['K engineering', { unitFormat: 3 }, lin(12.5), `1'-0.50"`, `1'-0.50"`, 'in'],
   ['K2 engineering below a foot', { unitFormat: 3 }, lin(0.5), `0.50"`, `0.50"`, 'in'],
-  // Desk2D writes 1'-1/2" where AutoCAD writes 1'-0 1/2" (older difference, not about the separator).
-  ['L architectural', { unitFormat: 4, precision: 3 }, lin(12.5), `1'-1/2"`, `1'-1/2"`, 'in'],
+  ['L architectural', { unitFormat: 4, precision: 3 }, lin(12.5), `1'-0 1/2"`, `1'-0 1/2"`, 'in'],
   ['M fractional', { unitFormat: 5, precision: 3 }, lin(12.5), '12 1/2', '12 1/2', 'in'],
   ['N scientific', { unitFormat: 1 }, lin(1250.75), '1.25E+03', '1.25E+03'],
   // AutoCAD's Windows Desktop follows the Windows number format; the drawing's DIMDSEP is Desk2D's closest match.
