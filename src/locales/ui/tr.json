@@ -9497,5 +9497,13 @@
   "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.": "{raw}, {whole} ve {frac} = {value} olarak okundu. {whole} eksi {frac} için ({whole})-{frac} yazın.",
   "{raw} was read as {whole} and {frac} = {value}.": "{raw}, {whole} ve {frac} = {value} olarak okundu.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw}, {whole} eksi {frac} = {value} olarak hesaplandı. {whole} ve {frac} için {whole}+{frac} yazın.",
-  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "\"{whole}\" sonrasında geçersiz giriş \"{input}\": boşluk girişi Enter gibi bitirir. {suggestion} değerini boşluksuz yazın."
+  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "\"{whole}\" sonrasında geçersiz giriş \"{input}\": boşluk girişi Enter gibi bitirir. {suggestion} değerini boşluksuz yazın.",
+  "cmd.history::names that differ only in letter case, kept apart with their own properties: {list}": "yalnızca büyük/küçük harfle ayrılan adlar, kendi özellikleriyle ayrı tutuldu: {list}",
+  "cmd.history::names that differ only in letter case and have the same properties, joined: {list}": "yalnızca büyük/küçük harfle ayrılan ve aynı özelliklere sahip adlar birleştirildi: {list}",
+  "cmd.history::{kind} {from} → {to}": "{kind} {from} → {to}",
+  "cmd.history::block": "blok",
+  "cmd.history::text style": "metin stili",
+  "cmd.history::dimension style": "ölçü stili",
+  "cmd.history::PASTE: {list}.": "PASTE: {list}.",
+  "-LAYER: Layer {name} already exists. No layer created.": "-LAYER: {name} katmanı zaten var. Katman oluşturulmadı."
 }

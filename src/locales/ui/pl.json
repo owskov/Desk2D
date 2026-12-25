@@ -9449,5 +9449,13 @@
   "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.": "{raw} odczytano jako {whole} i {frac} = {value}. Aby odjąć {frac} od {whole}, wpisz ({whole})-{frac}.",
   "{raw} was read as {whole} and {frac} = {value}.": "{raw} odczytano jako {whole} i {frac} = {value}.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} obliczono jako {whole} minus {frac} = {value}. Aby uzyskać {whole} i {frac}, wpisz {whole}+{frac}.",
-  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Nieprawidłowe dane \"{input}\" po \"{whole}\": spacja kończy wpisywanie jak Enter. Wpisz {suggestion} bez spacji."
+  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Nieprawidłowe dane \"{input}\" po \"{whole}\": spacja kończy wpisywanie jak Enter. Wpisz {suggestion} bez spacji.",
+  "cmd.history::names that differ only in letter case, kept apart with their own properties: {list}": "nazwy różniące się tylko wielkością liter, zachowane osobno z własnymi właściwościami: {list}",
+  "cmd.history::names that differ only in letter case and have the same properties, joined: {list}": "nazwy różniące się tylko wielkością liter i mające te same właściwości, połączone: {list}",
+  "cmd.history::{kind} {from} → {to}": "{kind} {from} → {to}",
+  "cmd.history::block": "blok",
+  "cmd.history::text style": "styl tekstu",
+  "cmd.history::dimension style": "styl wymiarowania",
+  "cmd.history::PASTE: {list}.": "PASTE: {list}.",
+  "-LAYER: Layer {name} already exists. No layer created.": "-LAYER: Warstwa {name} już istnieje. Nie utworzono warstwy."
 }

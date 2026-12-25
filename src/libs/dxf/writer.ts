@@ -1,3 +1,4 @@
+import { resolveTableNameCase } from '@core/tableNames';
 import { formatUi, tUi, type AppLanguage } from '@core/i18n';
 import { describeTitleFieldIssue, titleFieldIssues, withFileTitleBlocks } from '@core/titleBlockFile';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
@@ -2214,7 +2215,8 @@ function* buildDxfSteps(
   spill?: HandleSeq['spill'],
 ): Generator<void, DxfBuilder> {
   // Sheets showing Desk2D's title block get it as a block with attributes, so other programs show the fields.
-  doc = withFileTitleBlocks(doc);
+  // A name twice in another letter case would be dropped by other programs: write the second under a free name.
+  doc = withFileTitleBlocks(resolveTableNameCase(doc).doc);
   // Check the time once per batch in the async consumer. Synchronous callers drain immediately.
   let processed = 0;
   const cleanCustomProps = sanitizeCustomProperties(doc.customProperties);

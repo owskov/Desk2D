@@ -9489,5 +9489,13 @@
   "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.": "{raw} blev læst som {whole} og {frac} = {value}. Skriv ({whole})-{frac} for {whole} minus {frac}.",
   "{raw} was read as {whole} and {frac} = {value}.": "{raw} blev læst som {whole} og {frac} = {value}.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} blev regnet som {whole} minus {frac} = {value}. Skriv {whole}+{frac} for {whole} og {frac}.",
-  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Ugyldig indtastning \"{input}\" efter \"{whole}\": et mellemrum afslutter indtastningen ligesom Enter. Skriv {suggestion} uden mellemrum."
+  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Ugyldig indtastning \"{input}\" efter \"{whole}\": et mellemrum afslutter indtastningen ligesom Enter. Skriv {suggestion} uden mellemrum.",
+  "cmd.history::names that differ only in letter case, kept apart with their own properties: {list}": "navne, der kun adskiller sig ved store og små bogstaver, holdt adskilt med deres egne egenskaber: {list}",
+  "cmd.history::names that differ only in letter case and have the same properties, joined: {list}": "navne, der kun adskiller sig ved store og små bogstaver og har samme egenskaber, lagt sammen: {list}",
+  "cmd.history::{kind} {from} → {to}": "{kind} {from} → {to}",
+  "cmd.history::block": "blok",
+  "cmd.history::text style": "tekststil",
+  "cmd.history::dimension style": "målsætningsstil",
+  "cmd.history::PASTE: {list}.": "PASTE: {list}.",
+  "-LAYER: Layer {name} already exists. No layer created.": "-LAYER: Laget {name} findes allerede. Intet lag oprettet."
 }

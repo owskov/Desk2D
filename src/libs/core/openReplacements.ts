@@ -1,5 +1,6 @@
 import { historyCount, historyJoin, historyLine, historyPart, type HistoryValue } from './historyMessage';
 import { hasGroupReadLoss, type GroupReadLoss } from './drawingGroups';
+import type { NamedTableKind, TableNameCaseChange } from './tableNames';
 
 // dxf-besked-erstattet-01: what reading a DXF or DWG replaced with something Desk2D has, counted while reading, so
 // opening the file can say it in one line (and Insert, XATTACH and the batch studios with it). Linetypes and hatch
@@ -25,6 +26,11 @@ export interface OpenReplacements {
    * the drawing is saved as DXF or .f2d (gns-lag-blokke-01).
    */
   xrefs?: string[];
+  /**
+   * Layers, blocks, text styles and dimension styles whose names differed only in letter case ("Wall" and "WALL"):
+   * joined when they were the same, otherwise renamed so both keep their properties (lag-navne-store-smaa-01).
+   */
+  names?: TableNameCaseChange[];
 }
 
 export const emptyOpenReplacements = (): OpenReplacements => ({ linetypes: {}, hatchPatterns: {}, solidFills: {}, meshes: 0 });
@@ -56,7 +62,8 @@ export function noteSolidFill(r: OpenReplacements | undefined, type: string): vo
 
 export function hasOpenReplacements(r: OpenReplacements | undefined | null): r is OpenReplacements {
   return !!r && (r.meshes > 0 || Object.keys(r.linetypes).length > 0 || Object.keys(r.hatchPatterns).length > 0
-    || Object.keys(r.solidFills).length > 0 || hasGroupReadLoss(r.groups) || (r.xrefs?.length ?? 0) > 0);
+    || Object.keys(r.solidFills).length > 0 || hasGroupReadLoss(r.groups) || (r.xrefs?.length ?? 0) > 0
+    || (r.names?.length ?? 0) > 0);
 }
 
 /** At most this many source names per target; the rest is "+N more" (never "+1 more": one more name is as short). */
@@ -103,9 +110,26 @@ function hatchParts(r: OpenReplacements): HistoryValue | null {
   return historyPart(Object.keys(r.hatchPatterns).length === 1 ? 'hatch pattern {list}' : 'hatch patterns {list}', { list: historyJoin(parts, '; ') });
 }
 
-/** The parts of the line, in a fixed order: linetypes, solid fills, meshes, hatch patterns, groups. */
-function replacementParts(r: OpenReplacements): HistoryValue[] {
+const TABLE_KIND: Record<NamedTableKind, string> = { layer: 'layer', block: 'block', textstyle: 'text style', dimstyle: 'dimension style' };
+
+/** "layer WALL → WALL (2), block PIN → PIN (2)" */
+function nameCaseList(changes: readonly TableNameCaseChange[]): HistoryValue {
+  return historyJoin(changes.map((c) => historyPart('{kind} {from} → {to}', { kind: historyPart(TABLE_KIND[c.kind]), from: c.from, to: c.to })), '; ');
+}
+
+/** The names that differed only in letter case: the renamed ones first (they change what the user sees), then the joined. */
+export function tableNameCaseParts(changes: readonly TableNameCaseChange[] | undefined): HistoryValue[] {
   const parts: HistoryValue[] = [];
+  const renamed = (changes ?? []).filter((c) => !c.merged);
+  const joined = (changes ?? []).filter((c) => c.merged);
+  if (renamed.length) parts.push(historyPart('names that differ only in letter case, kept apart with their own properties: {list}', { list: nameCaseList(renamed) }));
+  if (joined.length) parts.push(historyPart('names that differ only in letter case and have the same properties, joined: {list}', { list: nameCaseList(joined) }));
+  return parts;
+}
+
+/** The parts of the line, in a fixed order: names, linetypes, solid fills, meshes, hatch patterns, groups. */
+function replacementParts(r: OpenReplacements): HistoryValue[] {
+  const parts: HistoryValue[] = [...tableNameCaseParts(r.names)];
   const lt = linetypeParts(r);
   if (lt) parts.push(lt);
   const solidTypes = ['SOLID', 'TRACE', '3DFACE'].filter((t) => r.solidFills[t]);

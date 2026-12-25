@@ -1,3 +1,4 @@
+import { resolveTableNameCase } from '@core/tableNames';
 import { isMutantActive } from '@core/testHooks';
 import { filledTitleFields, isDesk2dTitleBlock, sheetFieldsForFile, titleFieldIssues, withFileTitleBlocks, type TitleFieldIssue } from '@core/titleBlockFile';
 import { originalFont } from '@core/cadExchange';
@@ -893,7 +894,8 @@ export function describeBlockMetaDropped(names: readonly string[]): string {
  */
 export function writeDwgR2000WithReport(doc: CadDocument, opts: WriteDwgR2000Options = {}): DwgR2000WriteReport {
   // Sheets showing Desk2D's title block get it as a block with attributes, so other programs show the fields.
-  const fileDoc = withFileTitleBlocks(doc);
+  // A name twice in another letter case would be dropped (one layer, one block): write the second under a free name.
+  const fileDoc = withFileTitleBlocks(resolveTableNameCase(doc).doc);
   const builder = new R2000Builder(fileDoc, opts);
   const bytes = builder.build();
   return {

@@ -9449,5 +9449,13 @@
   "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.": "{raw} foi lido como {whole} e {frac} = {value}. Para {whole} menos {frac}, digite ({whole})-{frac}.",
   "{raw} was read as {whole} and {frac} = {value}.": "{raw} foi lido como {whole} e {frac} = {value}.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} foi calculado como {whole} menos {frac} = {value}. Para {whole} e {frac}, digite {whole}+{frac}.",
-  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Entrada inválida \"{input}\" depois de \"{whole}\": um espaço encerra a entrada como Enter. Digite {suggestion} sem espaço."
+  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Entrada inválida \"{input}\" depois de \"{whole}\": um espaço encerra a entrada como Enter. Digite {suggestion} sem espaço.",
+  "cmd.history::names that differ only in letter case, kept apart with their own properties: {list}": "nomes que diferem apenas em maiúsculas e minúsculas, mantidos separados com as próprias propriedades: {list}",
+  "cmd.history::names that differ only in letter case and have the same properties, joined: {list}": "nomes que diferem apenas em maiúsculas e minúsculas e têm as mesmas propriedades, unidos: {list}",
+  "cmd.history::{kind} {from} → {to}": "{kind} {from} → {to}",
+  "cmd.history::block": "bloco",
+  "cmd.history::text style": "estilo de texto",
+  "cmd.history::dimension style": "estilo de cota",
+  "cmd.history::PASTE: {list}.": "PASTE: {list}.",
+  "-LAYER: Layer {name} already exists. No layer created.": "-LAYER: A camada {name} já existe. Nenhuma camada foi criada."
 }

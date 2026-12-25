@@ -267,6 +267,7 @@ import {
   writeAcademyMode,
   writeAcademyPanelCollapsed,
   findTableName,
+  fitIncomingTableNames,
   sameTableName,
   type HelpVideoTutorial,
   nothingToPrintLine,
@@ -486,9 +487,9 @@ import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceL
 import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, dwgLossQuestionFiles, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } from './libs/ui/mouseFocus';
-import { historyLine } from '@core/historyMessage';
+import { historyJoin, historyLine } from '@core/historyMessage';
 import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
-import { openReplacementsLine, pastedReplacementsLine, type OpenReplacements } from '@core/openReplacements';
+import { openReplacementsLine, pastedReplacementsLine, tableNameCaseParts, type OpenReplacements } from '@core/openReplacements';
 import { dwgLossQuestionWithLinks } from './libs/export/saveNotice';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
@@ -6492,7 +6493,12 @@ export const App: React.FC = () => {
   const pasteClipboardPayload = useCallback((copied: ClipboardPayload, external = false): CadEntity[] | null => {
     // Objects from a drawing with other units keep their real size (kopi-enheder-01). Same units: untouched.
     const unitPlan = planPasteUnits(copied.units, doc.settings, currentTab.tabId);
-    const clipboard = scalePayloadForUnits(copied, unitPlan.factor);
+    // "WALL" from the other drawing next to this drawing's "Wall": the same rule as Open (lag-navne-store-smaa-01).
+    const fittedNames = fitIncomingTableNames(doc, scalePayloadForUnits(copied, unitPlan.factor));
+    const clipboard = fittedNames.incoming;
+    const namesLine = fittedNames.changes.length
+      ? historyLine('PASTE: {list}.', { list: historyJoin(tableNameCaseParts(fittedNames.changes), '; ') })
+      : null;
     let fieldIds: Set<string> | undefined;
     const cutFromBedit = clipboard.cutFromBedit;
     if (cutFromBedit) {
@@ -6571,7 +6577,7 @@ export const App: React.FC = () => {
         entities: [...d.entities, ...pasted],
       };
     }, true);
-    const unitLine = unitPlan.kind === 'same' ? [] : [unitPlan.line];
+    const unitLine = [...(unitPlan.kind === 'same' ? [] : [unitPlan.line]), ...(namesLine ? [namesLine] : [])];
     if (!doc.activeTraceId) {
       setSelectedIds(new Set(pasted.map((e) => e.id)));
       appendLogs([`Pasted ${pasted.length} ${pasted.length === 1 ? 'object' : 'objects'}.`, ...unitLine]);

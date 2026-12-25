@@ -9449,5 +9449,13 @@
   "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.": "{raw} ble lest som {whole} og {frac} = {value}. Skriv ({whole})-{frac} for {whole} minus {frac}.",
   "{raw} was read as {whole} and {frac} = {value}.": "{raw} ble lest som {whole} og {frac} = {value}.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} ble regnet som {whole} minus {frac} = {value}. Skriv {whole}+{frac} for {whole} og {frac}.",
-  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Ugyldig inntasting \"{input}\" etter \"{whole}\": et mellomrom avslutter inntastingen som Enter. Skriv {suggestion} uten mellomrom."
+  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Ugyldig inntasting \"{input}\" etter \"{whole}\": et mellomrom avslutter inntastingen som Enter. Skriv {suggestion} uten mellomrom.",
+  "cmd.history::names that differ only in letter case, kept apart with their own properties: {list}": "navn som bare skiller seg i store og små bokstaver, holdt atskilt med egne egenskaper: {list}",
+  "cmd.history::names that differ only in letter case and have the same properties, joined: {list}": "navn som bare skiller seg i store og små bokstaver og har samme egenskaper, slått sammen: {list}",
+  "cmd.history::{kind} {from} → {to}": "{kind} {from} → {to}",
+  "cmd.history::block": "blokk",
+  "cmd.history::text style": "tekststil",
+  "cmd.history::dimension style": "målstil",
+  "cmd.history::PASTE: {list}.": "PASTE: {list}.",
+  "-LAYER: Layer {name} already exists. No layer created.": "-LAYER: Laget {name} finnes allerede. Ingen lag opprettet."
 }

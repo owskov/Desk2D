@@ -139,6 +139,7 @@ import {
 } from '@core/index';
 import { auditAndRecoverDocument, auditDrawing, boundsOfEntities, resolveCommandName, type TableEntity } from '@core/index';
 import { lengthReadingLine, withInputUnits } from '@core/index';
+import { sameTableName, tableNameKey } from '@core/tableNames';
 import { UNAVAILABLE_TEXT } from '@core/commandWords';
 import { overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
 import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
@@ -6247,7 +6248,7 @@ function handleCommandInputInner(
     const isValidLayerName = (nm: string): boolean => nm.length > 0 && nm.length <= 255 && !DXF_INVALID_LAYER_NAME_RE.test(nm);
     if (state.mode === 'MAKE') {
       const lName = trimmed || doc.currentLayer;
-      const exists = doc.layers.find((l) => l.name.toLowerCase() === lName.toLowerCase());
+      const exists = doc.layers.find((l) => sameTableName(l.name, lName));
       if (!exists && !isValidLayerName(lName)) {
         return { nextState: menuState, logs: [`Invalid input: layer name "${lName}" contains forbidden DXF characters.`] };
       }
@@ -6285,15 +6286,33 @@ function handleCommandInputInner(
       if (badName) {
         return { nextState: menuState, logs: [`Invalid input: layer name "${badName}" contains forbidden DXF characters.`] };
       }
+      // A name the drawing has in any letter case ("DØR" after "dør") is that layer: nothing is created, and the
+      // history says so instead of "Created" (lag-navne-store-smaa-01).
+      const taken = new Map(doc.layers.map((l) => [tableNameKey(l.name), l.name] as const));
+      const created: string[] = [];
+      const already: string[] = [];
+      for (const nm of names) {
+        const had = taken.get(tableNameKey(nm));
+        if (had !== undefined) {
+          if (!already.includes(had)) already.push(had);
+          continue;
+        }
+        taken.set(tableNameKey(nm), nm);
+        created.push(nm);
+      }
+      const newLogs = [
+        ...(created.length ? [`-LAYER: Created layer(s) ${created.join(', ')}.`] : []),
+        ...already.map((nm) => `-LAYER: Layer "${nm}" already exists. No layer created.`),
+      ];
       return {
         nextState: menuState,
         docPatch: (d) => {
-          const existing = new Set(d.layers.map((l) => l.name.toLowerCase()));
+          const existing = new Set(d.layers.map((l) => tableNameKey(l.name)));
           const nextLayers = [...d.layers];
           let addedCount = 0;
-          for (const nm of names) {
-            if (existing.has(nm.toLowerCase())) continue;
-            existing.add(nm.toLowerCase());
+          for (const nm of created) {
+            if (existing.has(tableNameKey(nm))) continue;
+            existing.add(tableNameKey(nm));
             nextLayers.push({
               name: nm,
               handle: allocateUniqueTableHandle(LAYER_HANDLE_PREFIX, { name: nm }, nextLayers),
@@ -6309,8 +6328,8 @@ function handleCommandInputInner(
           }
           return addedCount > 0 ? { ...d, layers: nextLayers } : d;
         },
-        pushUndo: true,
-        logs: [`-LAYER: Created layer(s) ${names.join(', ')}.`],
+        pushUndo: created.length > 0,
+        logs: newLogs,
       };
     }
     if (state.mode === 'SET') {

@@ -42,6 +42,7 @@ import {
   translateEntity,
 } from './entityOps';
 import { syncBlockAttrParamLinks } from './v4BlockAndDataOps';
+import { tableNameKey } from './tableNames';
 export { resolveBlockAttributeTexts } from './entityOps';
 
 // ============================================================================
@@ -1201,7 +1202,9 @@ export function bindXrefIntoDocument(
   const rawBlockName = xref.name || 'XREF';
   let blockName = rawBlockName;
   let idx = 1;
-  while (doc.blocks[blockName]) {
+  // A block name in another letter case is the same name ("Plan" and "PLAN"): never a twin (lag-navne-store-smaa-01).
+  const blockKeys = new Set(Object.keys(doc.blocks).map(tableNameKey));
+  while (blockKeys.has(tableNameKey(blockName))) {
     blockName = `${rawBlockName}_${idx++}`;
   }
 
@@ -1211,13 +1214,16 @@ export function bindXrefIntoDocument(
     return mode === 'bind' ? `${xref.name}$0$${clean}` : clean;
   };
 
-  const knownLayers = new Set(doc.layers.map((l) => l.name));
+  // A layer the drawing has in another letter case is that layer, spelled as the drawing spells it ("WALL" lands on
+  // "Wall", as "Wall" does), so no second spelling is ever added (lag-navne-store-smaa-01).
+  const knownLayers = new Map(doc.layers.map((l) => [tableNameKey(l.name), l.name] as const));
   const mergedLayers: Layer[] = [...doc.layers];
 
   const boundEntities = xref.entities.map((child) => {
-    const mappedLayer = mapLayerName(child.layer);
-    if (!knownLayers.has(mappedLayer)) {
-      knownLayers.add(mappedLayer);
+    const wanted = mapLayerName(child.layer);
+    const mappedLayer = knownLayers.get(tableNameKey(wanted)) ?? wanted;
+    if (!knownLayers.has(tableNameKey(mappedLayer))) {
+      knownLayers.set(tableNameKey(mappedLayer), mappedLayer);
       mergedLayers.push({
         name: mappedLayer,
         color: '#94a3b8',
