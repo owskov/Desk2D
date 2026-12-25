@@ -1565,7 +1565,7 @@
   "cmdDesc::Copy selected objects to clipboard": "Seçili nesneleri panoya kopyala",
   "cmdDesc::Count blocks and objects (whole drawing or selection), find stacked copies, place a count table": "Blokları ve nesneleri say (tüm çizim veya seçim), üst üste binen kopyaları bul, sayım tablosu yerleştir",
   "cmdDesc::Create aligned distance dimension between any two points": "Herhangi iki nokta arasında hizalı mesafe ölçüsü oluştur",
-  "cmdDesc::Create angular dimension from vertex and two ray points": "Tepe noktası ve iki ışın noktasından açı ölçüsü oluştur",
+  "cmdDesc::Create angular dimension from two lines, an arc, or a vertex and two points": "İki çizgiden, bir yaydan veya tepe noktası ve iki noktadan açı ölçüsü oluştur",
   "cmdDesc::Create arc length dimension on an arc": "Bir yay üzerinde yay uzunluğu ölçüsü oluştur",
   "cmdDesc::Create arrowed callout leader with text note": "Metin notlu oklu açıklama kılavuz çizgisi oluştur",
   "cmdDesc::Create diameter dimension on circle or arc": "Daire veya yay üzerinde çap ölçüsü oluştur",
@@ -10180,5 +10180,10 @@
   "log::FILLET: Applied radius {v0} between circles.": "FILLET: Daireler arasına {v0} yarıçapı uygulandı.",
   "log::FILLET: Applied radius {v0} between circles (removed {v1} invalidated constraint(s)).": "FILLET: Daireler arasına {v0} yarıçapı uygulandı (geçersiz hale gelen {v1} kısıtlama kaldırıldı).",
   "log::FILLET: Applied radius {v0} between arcs.": "FILLET: Yaylar arasına {v0} yarıçapı uygulandı.",
-  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: Yaylar arasına {v0} yarıçapı uygulandı (geçersiz hale gelen {v1} kısıtlama kaldırıldı)."
+  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: Yaylar arasına {v0} yarıçapı uygulandı (geçersiz hale gelen {v1} kısıtlama kaldırıldı).",
+  "prompt.dim.angularPick": "Yay, çizgi seçin veya tepe noktasını belirtin {o0}:",
+  "option:DIMANGULAR::Specify vertex": "Tepe noktasını belirtin",
+  "DIMANGULAR: Select a second straight line.": "DIMANGULAR: İkinci bir düz çizgi seçin.",
+  "DIMANGULAR: Select a different second line.": "DIMANGULAR: Farklı bir ikinci çizgi seçin.",
+  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: Seçilen çizgiler paraleldir ve açı oluşturmaz."
 }

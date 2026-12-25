@@ -176,10 +176,22 @@ import { layerNameMatches } from '@core/layerFilter';
 import { LOCK_CHECKED_COMMANDS, lockedRefusalLine, lockedSkippedLine, splitLocked, type LockedSplit } from '@core/lockedLayers';
 import { healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
 import {
+  angularArcHoverBands,
+  angularEdgeGeometry,
+  angularEdgesMakeAngle,
+  angularEdgeSigns,
   AutoDimHint,
   bindDimensionAssociations,
+  clampArcAngularTextPos,
+  isAngularVertexSnap,
+  isHeadlessAngularCorner,
+  pickAngularEdge,
+  pickAngularTarget,
   pickCurveTarget,
   polylineSegmentRefs,
+  sameAngularEdge,
+  type AngularArc,
+  type AngularEdge,
   createInferredConstraintsForNewEntity,
   curveEditPreflightFails,
   findCoincidentTarget,
@@ -306,6 +318,8 @@ export interface ActiveCommandState {
   polyVerts?: PolylineVertex[];
   /** SKETCHDIM: picked edge, orientation, dimension-line point and the last value error (sketchDimCommands.ts). */
   sketchDim?: SketchDimPayload;
+  /** DIMANGULAR: picked line edge(s) or arc when measuring between two lines or on an arc. */
+  dimAngular?: { edge1?: AngularEdge; edge2?: AngularEdge; arc?: AngularArc };
   /** Sub-mode (e.g., circle: 'CR'|'CD'|'2P'|'3P', pline: 'line'|'arc', arc: '3P'|'CSE', xline: '2P'|'H'|'V'|'A') */
   mode?: string;
   /** Entity IDs captured during command (e.g., first line for fillet, source entity for offset/matchprop) */
@@ -715,6 +729,8 @@ export interface CommandPointMeta {
   startSnap?: SnapResult | null;
   endSnap?: SnapResult | null;
   centerSnap?: SnapResult | null;
+  /** Raw unsnapped world click coordinate from canvas (used by hybrid pick/point steps like DIMANGULAR). */
+  rawWorldPt?: Point2D;
   inferredPreviews?: readonly InferredConstraintPreview[];
   suppressedSegmentIndices?: ReadonlySet<number>;
   suppressedVertexIndices?: ReadonlySet<number>;
@@ -1156,6 +1172,8 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
     case 'DIMARC':
     case 'DIMJOGGED':
       return state.step === 0;
+    case 'DIMANGULAR':
+      return state.mode === 'SECOND_LINE';
     case 'CIRCLE':
       return state.mode === 'TTR' && state.step < 2;
     case 'AREA':
@@ -3056,16 +3074,77 @@ function startCommandInner(
         },
       };
 
-    case 'DIMANGULAR':
+    case 'DIMANGULAR': {
+      const visibleSel = doc.entities.filter((e) => selectedIds.has(e.id) && isEntityVisible(e, doc));
+      if (visibleSel.length === 1 && visibleSel[0].type === 'arc' && visibleSel[0].radius > 1e-9) {
+        const a = visibleSel[0];
+        const ends = arcEndpoints(a);
+        const [start, end] = a.clockwise ? [ends.end, ends.start] : [ends.start, ends.end];
+        const arc: AngularArc = {
+          center: { x: a.center.x, y: a.center.y },
+          radius: a.radius,
+          start: { x: start.x, y: start.y },
+          end: { x: end.x, y: end.y },
+          ...(a.clockwise ? { clockwise: true } : {}),
+          entityId: a.id,
+        };
+        return {
+          nextState: {
+            name: 'DIMANGULAR',
+            step: 1,
+            mode: 'PLACE_ARC',
+            basePoint: arc.center,
+            dimAngular: { arc },
+            prompt: 'DIMANGULAR Specify dimension arc location:',
+            options: [],
+            points: [],
+          },
+          selection: new Set(),
+        };
+      }
+      if (visibleSel.length === 2 && visibleSel.every((e) => e.type === 'line')) {
+        const [l1, l2] = visibleSel as [LineEntity, LineEntity];
+        const edge1: AngularEdge = { p: { x: l1.p1.x, y: l1.p1.y }, q: { x: l1.p2.x, y: l1.p2.y }, entityId: l1.id, i: 0, j: 1, polyline: false };
+        const edge2: AngularEdge = { p: { x: l2.p1.x, y: l2.p1.y }, q: { x: l2.p2.x, y: l2.p2.y }, entityId: l2.id, i: 0, j: 1, polyline: false };
+        if (angularEdgesMakeAngle(edge1, edge2)) {
+          const g = angularEdgeGeometry(edge1, edge2, [1, 1]);
+          return {
+            nextState: {
+              name: 'DIMANGULAR',
+              step: 2,
+              mode: 'PLACE_LINES',
+              basePoint: g?.vertex,
+              dimAngular: { edge1, edge2 },
+              prompt: 'DIMANGULAR Specify dimension arc location:',
+              options: [],
+              points: [],
+            },
+            selection: new Set(),
+          };
+        }
+        return {
+          nextState: {
+            name: 'DIMANGULAR',
+            step: 0,
+            mode: 'PICK',
+            prompt: 'DIMANGULAR Select arc, line, or specify vertex [Vertex]:',
+            options: [{ label: 'Specify vertex', labelDa: 'Angiv toppunkt', keyword: 'V' }],
+            points: [],
+          },
+          logs: ['DIMANGULAR: The selected lines are parallel and do not form an angle.'],
+        };
+      }
       return {
         nextState: {
           name: 'DIMANGULAR',
           step: 0,
-          prompt: 'DIMANGULAR Specify angle vertex point:',
-          options: [],
+          mode: 'PICK',
+          prompt: 'DIMANGULAR Select arc, line, or specify vertex [Vertex]:',
+          options: [{ label: 'Specify vertex', labelDa: 'Angiv toppunkt', keyword: 'V' }],
           points: [],
         },
       };
+    }
 
     case 'DIMRADIUS':
     case 'DIMDIAMETER':
@@ -6167,10 +6246,160 @@ function handleCommandPointInner(
     }
 
     case 'DIMANGULAR': {
+      const makeTwoLineDim = (
+        edge1: AngularEdge,
+        edge2: AngularEdge,
+        placePt: Point2D,
+        layer: string,
+      ): DimensionEntity | null => {
+        const signs = angularEdgeSigns(edge1, edge2, placePt);
+        if (!signs) return null;
+        const g = angularEdgeGeometry(edge1, edge2, signs);
+        if (!g) return null;
+        const r = Math.max(dist(g.vertex, placePt), 10);
+        const assoc =
+          edge1.entityId && edge2.entityId
+            ? {
+                assocRef2: {
+                  entityId: edge1.entityId,
+                  pointRole: 'edge' as const,
+                  ...(edge1.polyline && edge1.i !== undefined ? { vertexIndex: edge1.i } : {}),
+                  edgeSign: signs[0],
+                },
+                assocRef3: {
+                  entityId: edge2.entityId,
+                  pointRole: 'edge' as const,
+                  ...(edge2.polyline && edge2.i !== undefined ? { vertexIndex: edge2.i } : {}),
+                  edgeSign: signs[1],
+                },
+              }
+            : {};
+        return {
+          ...base(),
+          layer,
+          type: 'dimension',
+          dimType: 'angular',
+          p1: { x: g.vertex.x, y: g.vertex.y },
+          p2: { x: g.vertex.x + g.ray1.x * r, y: g.vertex.y + g.ray1.y * r },
+          p3: { x: g.vertex.x + g.ray2.x * r, y: g.vertex.y + g.ray2.y * r },
+          textPos: { x: placePt.x, y: placePt.y },
+          ...assoc,
+          ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
+        };
+      };
+
+      const makeArcDim = (arc: AngularArc, placePt: Point2D, layer: string): DimensionEntity => {
+        const textPos = clampArcAngularTextPos(arc, placePt);
+        const assoc =
+          arc.entityId && arc.segment !== undefined
+            ? polylineSegmentRefs(arc.entityId, arc.segment, 'arcLength')
+            : arc.entityId
+              ? {
+                  assocRef1: { entityId: arc.entityId, pointRole: 'center' as const },
+                  assocRef2: { entityId: arc.entityId, pointRole: (arc.clockwise ? 'end' : 'start') as 'start' | 'end' },
+                  assocRef3: { entityId: arc.entityId, pointRole: (arc.clockwise ? 'start' : 'end') as 'start' | 'end' },
+                }
+              : {};
+        return {
+          ...base(),
+          layer,
+          type: 'dimension',
+          dimType: 'angular',
+          p1: { x: arc.center.x, y: arc.center.y },
+          p2: { x: arc.start.x, y: arc.start.y },
+          p3: { x: arc.end.x, y: arc.end.y },
+          textPos,
+          ...assoc,
+          ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
+        };
+      };
+
+      if (state.mode === 'SECOND_LINE' && state.dimAngular?.edge1) {
+        const edge1 = state.dimAngular.edge1;
+        const edge2 = pickAngularEdge(doc, worldPt, pickTol);
+        if (!edge2) return { nextState: state, logs: ['DIMANGULAR: Select a second straight line.'] };
+        if (sameAngularEdge(edge1, edge2)) return { nextState: state, logs: ['DIMANGULAR: Select a different second line.'] };
+        if (!angularEdgesMakeAngle(edge1, edge2)) {
+          return { nextState: state, logs: ['DIMANGULAR: The selected lines are parallel and do not form an angle.'] };
+        }
+        const g = angularEdgeGeometry(edge1, edge2, [1, 1]);
+        return {
+          nextState: {
+            ...state,
+            step: 2,
+            mode: 'PLACE_LINES',
+            basePoint: g?.vertex,
+            options: [],
+            dimAngular: { edge1, edge2 },
+            prompt: 'DIMANGULAR Specify dimension arc location:',
+          },
+        };
+      }
+
+      if (state.mode === 'PLACE_LINES' && state.dimAngular?.edge1 && state.dimAngular?.edge2) {
+        const dimLayer = newDimLayer(doc, state.name);
+        const ent = makeTwoLineDim(state.dimAngular.edge1, state.dimAngular.edge2, worldPt, dimLayer.layer);
+        if (!ent) {
+          return { nextState: null, logs: ['DIMANGULAR: The selected lines are parallel and do not form an angle.'] };
+        }
+        return {
+          nextState: null,
+          docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
+          pushUndo: true,
+          logs: ['DIMANGULAR created.', ...dimLayer.note],
+          ...(dimLayer.outcome ? { outcome: dimLayer.outcome } : {}),
+        };
+      }
+
+      if (state.mode === 'PLACE_ARC' && state.dimAngular?.arc) {
+        const dimLayer = newDimLayer(doc, state.name);
+        const ent = makeArcDim(state.dimAngular.arc, worldPt, dimLayer.layer);
+        return {
+          nextState: null,
+          docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
+          pushUndo: true,
+          logs: ['DIMANGULAR created.', ...dimLayer.note],
+          ...(dimLayer.outcome ? { outcome: dimLayer.outcome } : {}),
+        };
+      }
+
+      if (state.step === 0 && state.mode !== 'VERTEX' && !pointMeta?.typedPoint) {
+        const rawPt = pointMeta?.rawWorldPt ?? worldPt;
+        const hasCanvasSnap = pointMeta?.endSnap !== undefined;
+        if (!isAngularVertexSnap(pointMeta?.endSnap, rawPt, doc, pickTol)) {
+          const pick = pickAngularTarget(doc, rawPt, pickTol);
+          if (pick.kind !== 'none' && (hasCanvasSnap || !isHeadlessAngularCorner(doc, rawPt, pickTol, pick))) {
+            if (pick.kind === 'arc') {
+              return {
+                nextState: {
+                  ...state,
+                  step: 1,
+                  mode: 'PLACE_ARC',
+                  basePoint: pick.arc.center,
+                  options: [],
+                  dimAngular: { arc: pick.arc },
+                  prompt: 'DIMANGULAR Specify dimension arc location:',
+                },
+              };
+            }
+            return {
+              nextState: {
+                ...state,
+                step: 1,
+                mode: 'SECOND_LINE',
+                options: [],
+                dimAngular: { edge1: pick.edge },
+                prompt: 'DIMANGULAR Select second line:',
+              },
+            };
+          }
+        }
+      }
+
       const pts = [...state.points, worldPt];
-      if (pts.length === 1) return { nextState: { ...state, step: 1, points: pts, basePoint: worldPt, prompt: 'DIMANGULAR Specify point on first ray:' } };
-      if (pts.length === 2) return { nextState: { ...state, step: 2, points: pts, basePoint: pts[0], prompt: 'DIMANGULAR Specify point on second ray:' } };
-      if (pts.length === 3) return { nextState: { ...state, step: 3, points: pts, basePoint: pts[0], prompt: 'DIMANGULAR Specify dimension arc location:' } };
+      if (pts.length === 1) return { nextState: { ...state, step: 1, mode: 'VERTEX', options: [], dimAngular: undefined, points: pts, basePoint: worldPt, prompt: 'DIMANGULAR Specify point on first ray:' } };
+      if (pts.length === 2) return { nextState: { ...state, step: 2, mode: 'VERTEX', options: [], points: pts, basePoint: pts[0], prompt: 'DIMANGULAR Specify point on second ray:' } };
+      if (pts.length === 3) return { nextState: { ...state, step: 3, mode: 'VERTEX', options: [], points: pts, basePoint: pts[0], prompt: 'DIMANGULAR Specify dimension arc location:' } };
       const dimLayer = newDimLayer(doc, state.name);
       const rawDim: DimensionEntity = {
         ...base(),
@@ -7622,6 +7851,18 @@ function handleCommandInputInner(
 
   // Empty Enter finishes multi-point commands or accepts defaults
   if (!trimmed) {
+    if (state.name === 'DIMANGULAR' && state.step === 0 && state.mode !== 'VERTEX') {
+      return {
+        nextState: {
+          ...state,
+          step: 0,
+          mode: 'VERTEX',
+          options: [],
+          dimAngular: undefined,
+          prompt: 'DIMANGULAR Specify angle vertex point:',
+        },
+      };
+    }
     // SELECT and numeric reference entry already handle Enter above.
     if (state.name === 'ROTATE' && (state.step === 0 || state.step === 1)) {
       const hint = state.step === 0
@@ -7815,6 +8056,22 @@ function handleCommandInputInner(
 
   // Command-specific keyword / number handling (honors active 2D UCS!)
   const parsed = parseCadInput(trimmed, state.basePoint, cursorWorld, doc.ucs);
+
+  // DIMANGULAR step 0: Enter or V/VERTEX switches directly to 3-point vertex mode (allows reflex angles > 180°).
+  if (state.name === 'DIMANGULAR' && state.step === 0 && state.mode !== 'VERTEX') {
+    if (trimmed === '' || upper === 'V' || upper === 'VERTEX') {
+      return {
+        nextState: {
+          ...state,
+          step: 0,
+          mode: 'VERTEX',
+          options: [],
+          dimAngular: undefined,
+          prompt: 'DIMANGULAR Specify angle vertex point:',
+        },
+      };
+    }
+  }
 
   // DIMLINEAR at the dimension line step: H and V fix the axis, Rotated asks for the angle from the UCS X axis.
   if (state.name === 'DIMLINEAR' && state.points.length === 2) {
@@ -9633,9 +9890,56 @@ export function computeCommandPreview(
       }
       break;
 
-    case 'DIMANGULAR':
-      if (state.points.length === 1) rubberBands.push({ p1: state.points[0], p2: cursor });
-      else if (state.points.length === 2) {
+    case 'DIMANGULAR': {
+      const angZoom = viewZoom && viewZoom > 0 ? viewZoom : doc.camera.zoom;
+      const angTol = 10 / Math.max(angZoom, 1e-12);
+      if (state.mode === 'PLACE_LINES' && state.dimAngular?.edge1 && state.dimAngular?.edge2) {
+        const { edge1, edge2 } = state.dimAngular;
+        rubberBands.push({ p1: edge1.p, p2: edge1.q, color: '#38bdf8' }, { p1: edge2.p, p2: edge2.q, color: '#38bdf8' });
+        const signs = angularEdgeSigns(edge1, edge2, cursor);
+        const g = signs ? angularEdgeGeometry(edge1, edge2, signs) : null;
+        if (g) {
+          const r = Math.max(dist(g.vertex, cursor), 10);
+          entities.push({
+            ...base(),
+            type: 'dimension',
+            dimType: 'angular',
+            p1: g.vertex,
+            p2: { x: g.vertex.x + g.ray1.x * r, y: g.vertex.y + g.ray1.y * r },
+            p3: { x: g.vertex.x + g.ray2.x * r, y: g.vertex.y + g.ray2.y * r },
+            textPos: cursor,
+          });
+        }
+      } else if (state.mode === 'PLACE_ARC' && state.dimAngular?.arc) {
+        const arc = state.dimAngular.arc;
+        entities.push({
+          ...base(),
+          type: 'dimension',
+          dimType: 'angular',
+          p1: arc.center,
+          p2: arc.start,
+          p3: arc.end,
+          textPos: clampArcAngularTextPos(arc, cursor),
+        });
+      } else if (state.mode === 'SECOND_LINE' && state.dimAngular?.edge1) {
+        const edge1 = state.dimAngular.edge1;
+        rubberBands.push({ p1: edge1.p, p2: edge1.q, color: '#38bdf8' });
+        const hover2 = pickAngularEdge(doc, cursor, angTol);
+        if (hover2 && angularEdgesMakeAngle(edge1, hover2)) {
+          rubberBands.push({ p1: hover2.p, p2: hover2.q, color: '#f59e0b' });
+        }
+      } else if (state.step === 0 && state.mode !== 'VERTEX') {
+        const pick = pickAngularTarget(doc, cursor, angTol);
+        if (pick.kind !== 'none' && !isHeadlessAngularCorner(doc, cursor, angTol, pick)) {
+          if (pick.kind === 'edge') {
+            rubberBands.push({ p1: pick.edge.p, p2: pick.edge.q, color: '#38bdf8' });
+          } else {
+            for (const b of angularArcHoverBands(pick.arc, '#38bdf8')) rubberBands.push(b);
+          }
+        }
+      } else if (state.points.length === 1) {
+        rubberBands.push({ p1: state.points[0], p2: cursor });
+      } else if (state.points.length === 2) {
         rubberBands.push({ p1: state.points[0], p2: state.points[1] }, { p1: state.points[0], p2: cursor });
       } else if (state.points.length === 3) {
         entities.push({
@@ -9649,6 +9953,7 @@ export function computeCommandPreview(
         });
       }
       break;
+    }
 
     case 'DIMRADIUS':
     case 'DIMDIAMETER':

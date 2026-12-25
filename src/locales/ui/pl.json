@@ -1602,7 +1602,7 @@
   "cmdDesc::Copy selected objects to clipboard": "Kopiuj zaznaczone obiekty do schowka",
   "cmdDesc::Count blocks and objects (whole drawing or selection), find stacked copies, place a count table": "Policz bloki i obiekty (cały rysunek lub zaznaczenie), znajdź nałożone kopie i wstaw tabelę zliczeń",
   "cmdDesc::Create aligned distance dimension between any two points": "Utwórz wymiar normalny (wyrównany) między dowolnymi dwoma punktami",
-  "cmdDesc::Create angular dimension from vertex and two ray points": "Utwórz wymiar kątowy na podstawie wierzchołka i dwóch punktów ramion",
+  "cmdDesc::Create angular dimension from two lines, an arc, or a vertex and two points": "Utwórz wymiar kątowy na podstawie dwóch linii, łuku lub wierzchołka i dwóch punktów",
   "cmdDesc::Create arc length dimension on an arc": "Utwórz wymiar długości łuku na wybranym łuku",
   "cmdDesc::Create arrowed callout leader with text note": "Utwórz linię odniesienia ze strzałką i notatką tekstową",
   "cmdDesc::Create diameter dimension on circle or arc": "Utwórz wymiar średnicy na okręgu lub łuku",
@@ -10113,5 +10113,10 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Zastosowano promień {radius} między okręgami.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Zastosowano promień {radius} między okręgami ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Zastosowano promień {radius} między łukami.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Zastosowano promień {radius} między łukami ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Zastosowano promień {radius} między łukami ({removed}).",
+  "prompt.dim.angularPick": "Wybierz łuk, linię lub wskaż wierzchołek {o0}:",
+  "option:DIMANGULAR::Specify vertex": "Wskaż wierzchołek",
+  "DIMANGULAR: Select a second straight line.": "DIMANGULAR: Wybierz drugą prostą linię.",
+  "DIMANGULAR: Select a different second line.": "DIMANGULAR: Wybierz inną drugą linię.",
+  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: Wybrane linie są równoległe i nie tworzą kąta."
 }

@@ -717,6 +717,8 @@ export interface DimensionAssocRef {
   loopIndex?: number;
   vertexIndex?: number;
   angle?: number;
+  /** Direction along a straight edge (`+1` along p->q, `-1` along q->p) so 2-line angular dims keep their quadrant under ROTATE/STRETCH. */
+  edgeSign?: 1 | -1;
 }
 
 export interface DimensionEntity extends BaseEntity {

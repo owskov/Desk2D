@@ -1602,7 +1602,7 @@
   "cmdDesc::Copy selected objects to clipboard": "Copia gli oggetti selezionati negli appunti",
   "cmdDesc::Count blocks and objects (whole drawing or selection), find stacked copies, place a count table": "Conta blocchi e oggetti (intero disegno o selezione), trova copie sovrapposte e posiziona una tabella conteggio",
   "cmdDesc::Create aligned distance dimension between any two points": "Crea una quota di distanza allineata tra due punti qualsiasi",
-  "cmdDesc::Create angular dimension from vertex and two ray points": "Crea una quota angolare da un vertice e due punti sui lati",
+  "cmdDesc::Create angular dimension from two lines, an arc, or a vertex and two points": "Crea una quota angolare da due linee, un arco o un vertice e due punti",
   "cmdDesc::Create arc length dimension on an arc": "Crea una quota di lunghezza arco su un arco",
   "cmdDesc::Create arrowed callout leader with text note": "Crea una direttrice con freccia e nota di testo",
   "cmdDesc::Create diameter dimension on circle or arc": "Crea una quota diametro su un cerchio o arco",
@@ -10113,5 +10113,10 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Raggio {radius} applicato tra cerchi.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Raggio {radius} applicato tra cerchi ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Raggio {radius} applicato tra archi.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Raggio {radius} applicato tra archi ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Raggio {radius} applicato tra archi ({removed}).",
+  "prompt.dim.angularPick": "Seleziona un arco o una linea, oppure specifica il vertice {o0}:",
+  "option:DIMANGULAR::Specify vertex": "Specifica vertice",
+  "DIMANGULAR: Select a second straight line.": "DIMANGULAR: seleziona una seconda linea retta.",
+  "DIMANGULAR: Select a different second line.": "DIMANGULAR: seleziona una seconda linea diversa.",
+  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: le linee selezionate sono parallele e non formano un angolo."
 }

@@ -1602,7 +1602,7 @@
   "cmdDesc::Copy selected objects to clipboard": "Kopieer geselecteerde objecten naar het klembord",
   "cmdDesc::Count blocks and objects (whole drawing or selection), find stacked copies, place a count table": "Tel blokken en objecten (hele tekening of selectie), vind gestapelde kopieën, plaats een tellingstabel",
   "cmdDesc::Create aligned distance dimension between any two points": "Plaats een uitgelijnde afstandsmaatvoering tussen twee willekeurige punten",
-  "cmdDesc::Create angular dimension from vertex and two ray points": "Plaats een hoekmaatvoering vanuit een hoekpunt en twee beenpunten",
+  "cmdDesc::Create angular dimension from two lines, an arc, or a vertex and two points": "Plaats een hoekmaatvoering op basis van twee lijnen, een boog of een hoekpunt en twee punten",
   "cmdDesc::Create arc length dimension on an arc": "Plaats een booglengtemaatvoering op een boog",
   "cmdDesc::Create arrowed callout leader with text note": "Plaats een verwijslijn met pijl en tekstnotitie",
   "cmdDesc::Create diameter dimension on circle or arc": "Plaats een diametermaatvoering op een cirkel of boog",
@@ -10113,5 +10113,10 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Straal {radius} toegepast tussen cirkels.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Straal {radius} toegepast tussen cirkels ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Straal {radius} toegepast tussen bogen.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Straal {radius} toegepast tussen bogen ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Straal {radius} toegepast tussen bogen ({removed}).",
+  "prompt.dim.angularPick": "Selecteer een boog of lijn, of geef een hoekpunt op {o0}:",
+  "option:DIMANGULAR::Specify vertex": "Hoekpunt opgeven",
+  "DIMANGULAR: Select a second straight line.": "DIMANGULAR: selecteer een tweede rechte lijn.",
+  "DIMANGULAR: Select a different second line.": "DIMANGULAR: selecteer een andere tweede lijn.",
+  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: de geselecteerde lijnen zijn evenwijdig en vormen geen hoek."
 }

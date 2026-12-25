@@ -117,6 +117,67 @@ export default {
         return 'Legs select the lines, the arc selects the dimension';
       });
 
+      await recordStep('DIMANGULAR two lines, parallel refusal, arc, and corner 3-point', 'Chamfer plate + arc: mouse DIMANGULAR on two edges (45° & 135°), parallel edges, arc (90°), and snapped corner (225°)', 'Two lines always give <180° in the cursor quadrant, parallel refuses cleanly, arc takes 2 clicks, corner snap keeps 3-point', async () => {
+        await newDrawing('mm', ['-20,-40', '160,110']);
+        await submitCli(page, 'PLINE');
+        for (const pt of ['0,0', '80,0', '100,20', '100,80', '0,80', 'C']) await typeCli(pt);
+        await submitCli(page, 'ARC');
+        for (const pt of ['C', '130,30', '150,30', '130,50']) await typeCli(pt);
+
+        const dimValues = async () => {
+          const doc = await getActiveDoc(page);
+          return doc.entities
+            .filter((e) => e.type === 'dimension' && e.dimType === 'angular')
+            .map((e) => {
+              const a1 = Math.atan2(e.p2.y - e.p1.y, e.p2.x - e.p1.x);
+              const a2 = Math.atan2(e.p3.y - e.p1.y, e.p3.x - e.p1.x);
+              const aT = Math.atan2(e.textPos.y - e.p1.y, e.textPos.x - e.p1.x);
+              const norm = (v) => ((v % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+              const s1 = norm(a2 - a1);
+              const rel = norm(aT - a1);
+              const sweep = rel <= s1 ? s1 : Math.PI * 2 - s1;
+              return Number(((sweep * 180) / Math.PI).toFixed(2));
+            });
+        };
+
+        // 1. Two polyline edges -> 45° outside chamfer
+        await submitCli(page, 'DIMANGULAR');
+        await clickAt(40, 0);
+        await clickAt(90, 10);
+        await clickAt(100, 8);
+        assert(JSON.stringify(await dimValues()) === JSON.stringify([45]), `Expected [45], got ${JSON.stringify(await dimValues())}`);
+
+        // 2. Same two edges -> 135° inside plate
+        await submitCli(page, 'DIMANGULAR');
+        await clickAt(40, 0);
+        await clickAt(90, 10);
+        await clickAt(75, 18);
+        assert(JSON.stringify(await dimValues()) === JSON.stringify([45, 135]), `Expected [45,135], got ${JSON.stringify(await dimValues())}`);
+
+        // 3. Parallel edges (bottom & top) -> clear message, no dimension added
+        await submitCli(page, 'DIMANGULAR');
+        await clickAt(40, 0);
+        await clickAt(40, 80);
+        assert(await logsHave('parallel'), 'Parallel lines must log a clear parallel message');
+        assert((await dimValues()).length === 2, 'Parallel lines must not add a dimension');
+        await key('Escape');
+
+        // 4. Click arc -> 90° in 2 clicks
+        await submitCli(page, 'DIMANGULAR');
+        await clickAt(130 + 20 * Math.cos(Math.PI / 4), 30 + 20 * Math.sin(Math.PI / 4));
+        await clickAt(155, 55);
+        assert(JSON.stringify(await dimValues()) === JSON.stringify([45, 135, 90]), `Expected [45,135,90], got ${JSON.stringify(await dimValues())}`);
+
+        // 5. Snapped corner (80, 0) -> 3-point flow (4 clicks) still allows reflex 225°
+        await submitCli(page, 'DIMANGULAR');
+        await clickAt(80, 0);
+        await clickAt(0, 0);
+        await clickAt(100, 20);
+        await clickAt(110, -10);
+        assert(JSON.stringify(await dimValues()) === JSON.stringify([45, 135, 90, 225]), `Expected [45,135,90,225], got ${JSON.stringify(await dimValues())}`);
+        return '45°, 135°, parallel refusal, 90° arc, and 225° corner-snap 3-point all verified';
+      });
+
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors: ' + JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400));
     } finally {
       await context.close();

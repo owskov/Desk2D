@@ -1602,7 +1602,7 @@
   "cmdDesc::Copy selected objects to clipboard": "Copy selected objects to clipboard",
   "cmdDesc::Count blocks and objects (whole drawing or selection), find stacked copies, place a count table": "Count blocks and objects (whole drawing or selection), find stacked copies, place a count table",
   "cmdDesc::Create aligned distance dimension between any two points": "Create aligned distance dimension between any two points",
-  "cmdDesc::Create angular dimension from vertex and two ray points": "Create angular dimension from vertex and two ray points",
+  "cmdDesc::Create angular dimension from two lines, an arc, or a vertex and two points": "Create angular dimension from two lines, an arc, or a vertex and two points",
   "cmdDesc::Create arc length dimension on an arc": "Create arc length dimension on an arc",
   "cmdDesc::Create arrowed callout leader with text note": "Create arrowed callout leader with text note",
   "cmdDesc::Create diameter dimension on circle or arc": "Create diameter dimension on circle or arc",
@@ -10113,5 +10113,10 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Applied radius {radius} between circles.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Applied radius {radius} between circles ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Applied radius {radius} between arcs.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Applied radius {radius} between arcs ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Applied radius {radius} between arcs ({removed}).",
+  "prompt.dim.angularPick": "Select arc, line, or specify vertex {o0}:",
+  "option:DIMANGULAR::Specify vertex": "Specify vertex",
+  "DIMANGULAR: Select a second straight line.": "DIMANGULAR: Select a second straight line.",
+  "DIMANGULAR: Select a different second line.": "DIMANGULAR: Select a different second line.",
+  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR: The selected lines are parallel and do not form an angle."
 }

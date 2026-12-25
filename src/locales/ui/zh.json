@@ -1565,7 +1565,7 @@
   "cmdDesc::Copy selected objects to clipboard": "将选定对象复制到剪贴板",
   "cmdDesc::Count blocks and objects (whole drawing or selection), find stacked copies, place a count table": "统计块和对象（整个图纸或选择集），查找重叠副本，放置统计表",
   "cmdDesc::Create aligned distance dimension between any two points": "在任意两点之间创建对齐距离标注",
-  "cmdDesc::Create angular dimension from vertex and two ray points": "根据顶点和两条射线上的点创建角度标注",
+  "cmdDesc::Create angular dimension from two lines, an arc, or a vertex and two points": "根据两条直线、一段圆弧或一个顶点和两个点创建角度标注",
   "cmdDesc::Create arc length dimension on an arc": "在圆弧上创建弧长标注",
   "cmdDesc::Create arrowed callout leader with text note": "创建带箭头和文字注释的引线标注",
   "cmdDesc::Create diameter dimension on circle or arc": "为圆或圆弧创建直径标注",
@@ -10181,5 +10181,10 @@
   "log::FILLET: Applied radius {v0} between circles.": "FILLET: 已在两圆之间应用半径 {v0}。",
   "log::FILLET: Applied radius {v0} between circles (removed {v1} invalidated constraint(s)).": "FILLET: 已在两圆之间应用半径 {v0}（已删除 {v1} 个失效约束）。",
   "log::FILLET: Applied radius {v0} between arcs.": "FILLET: 已在两段圆弧之间应用半径 {v0}。",
-  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: 已在两段圆弧之间应用半径 {v0}（已删除 {v1} 个失效约束）。"
+  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: 已在两段圆弧之间应用半径 {v0}（已删除 {v1} 个失效约束）。",
+  "prompt.dim.angularPick": "选择圆弧、直线或指定顶点 {o0}：",
+  "option:DIMANGULAR::Specify vertex": "指定顶点",
+  "DIMANGULAR: Select a second straight line.": "DIMANGULAR：请选择第二条直线。",
+  "DIMANGULAR: Select a different second line.": "DIMANGULAR：请选择另一条直线。",
+  "DIMANGULAR: The selected lines are parallel and do not form an angle.": "DIMANGULAR：所选直线平行，无法形成角度。"
 }
