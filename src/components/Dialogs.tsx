@@ -1011,7 +1011,10 @@ const PlotModal: React.FC<{
   const openPublish = () => {
     if (!onOpenPublish) return;
     // Choices changed here go along (as a PDF download would save them); an untouched sheet is not rewritten.
-    if (doc.layouts.length && JSON.stringify(cfg) !== JSON.stringify(startCfg)) onSaveLayout(cfg);
+    // Tiling is a one-file choice: never flip the sheet's saved `tiledPrint` flag when switching to Publish PDF.
+    if (doc.layouts.length && JSON.stringify(cfg) !== JSON.stringify(startCfg)) {
+      onSaveLayout({ ...cfg, tiledPrint: initial.tiledPrint });
+    }
     onClose();
     onOpenPublish();
   };
@@ -1504,7 +1507,9 @@ const PlotModal: React.FC<{
           {doc.layouts.length ? tr('Update Layout Sheet') : tr('Add Layout Sheet')}
         </button>
         <PdfExportButton source={doc} lang={uiLang} disabled={scaleInvalid || printsNothing} onExport={() => {
-          if (doc.layouts.length) onSaveLayout(cfg);
+          // Tiling is a one-file choice: Download keeps the sheet's own `tiledPrint` setting untouched
+          // (explicitly clicking Update/Add Layout Sheet saves `cfg.tiledPrint`).
+          if (doc.layouts.length) onSaveLayout({ ...cfg, tiledPrint: initial.tiledPrint });
           onExportPdf(cfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined);
           onClose();
         }}>

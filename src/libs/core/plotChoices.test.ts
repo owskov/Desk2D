@@ -80,4 +80,38 @@ describe('PDF dialog choices per drawing', () => {
     m.forget(c, s);
     expect(m.recall(c, s)).toBeNull();
   });
+
+  it('never keeps tiledPrint across openings, keeps paper/orientation/scale separate from tileScale, and lets sheet tiledPrint changes win', () => {
+    const m = new PlotChoiceMemory();
+    const tab = { tabId: 'A', fileName: 'Plan.dxf' };
+    const s = sheet({ tiledPrint: undefined, scale: 0 });
+    const fields = pickPlotChoiceFields({
+      ...s,
+      paperSize: 'A4',
+      orientation: 'portrait',
+      scale: 50,
+      tiledPrint: true,
+      tileScale: 2,
+      tileOverlapMm: 15,
+    });
+    expect(fields).not.toHaveProperty('tiledPrint');
+    expect(fields.scale).toBe(50);
+
+    m.remember(tab, s, { fields, scaleText: '1:50' });
+    const recalled = m.recall(tab, s);
+    expect(recalled).not.toBeNull();
+    expect(recalled?.choices.fields).not.toHaveProperty('tiledPrint');
+    expect(recalled?.choices.fields.paperSize).toBe('A4');
+    expect(recalled?.choices.fields.orientation).toBe('portrait');
+    expect(recalled?.choices.fields.scale).toBe(50);
+    expect(recalled?.choices.scaleText).toBe('1:50');
+
+    // Download saved the non-tiled choices onto the sheet (setting tiledPrint: false where it was undefined):
+    // recall still matches and keeps the typed scaleText.
+    expect(m.recall(tab, { ...s, ...fields, tiledPrint: false })?.choices.scaleText).toBe('1:50');
+
+    // Sheet's own tiledPrint changed elsewhere (e.g. Update Layout Sheet / Page Setup): the sheet wins.
+    expect(m.recall(tab, { ...s, tiledPrint: true })).toBeNull();
+    expect(m.recall(tab, { ...s, ...fields, tiledPrint: true })).toBeNull();
+  });
 });

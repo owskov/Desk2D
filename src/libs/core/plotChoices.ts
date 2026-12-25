@@ -11,16 +11,20 @@
  * - never in another drawing.
  * Only the page choices are kept (paper, orientation, scale, colour, title block and its fields, PDF options), never
  * the sheet's viewports or objects: those may have changed meanwhile and must not be written back. Nor the 2D Nesting
- * answer: Whole drawing cuts every part twice and is for one file only, so the dialog always starts on Sheets only.
- * When the sheet's settings were changed elsewhere (Page Setup, Publish PDF, Undo), the sheet wins.
+ * answer (Whole drawing cuts every part twice and is for one file only, so the dialog always starts on Sheets only) nor
+ * 1:1 Tiled / Poster Print (`tiledPrint`: tiling is a one-file choice, so PLOT always starts untiled unless the sheet
+ * itself has `tiledPrint` saved or the user opened `TILEDPLOT`).
+ * When the sheet's settings were changed elsewhere (Page Setup, Update Layout Sheet, Publish PDF, Undo), the sheet wins.
  */
 import type { LayoutConfig } from './types';
 
-/** The page choices the PDF dialog shows. */
+/** The page choices the PDF dialog keeps across openings (excludes `tiledPrint`, which is one-file only). */
 export const PLOT_CHOICE_FIELDS = [
   'name', 'paperSize', 'orientation', 'scale', 'monochrome', 'autoDarkenLightColors', 'showTitleBlock', 'title', 'autoTitle',
-  'drawingNumber', 'author', 'revision', 'includeLayers', 'pdfA', 'tiledPrint', 'tileOverlapMm', 'tileCropMarks', 'tileScale',
+  'drawingNumber', 'author', 'revision', 'includeLayers', 'pdfA', 'tileOverlapMm', 'tileCropMarks', 'tileScale',
 ] as const satisfies readonly (keyof LayoutConfig)[];
+/** Fields compared on the sheet itself to detect external changes (includes `tiledPrint` so the sheet wins). */
+const SHEET_COMPARE_FIELDS = [...PLOT_CHOICE_FIELDS, 'tiledPrint'] as const satisfies readonly (keyof LayoutConfig)[];
 type ChoiceField = (typeof PLOT_CHOICE_FIELDS)[number];
 export type PlotChoiceFields = Partial<Pick<LayoutConfig, ChoiceField>>;
 
@@ -48,6 +52,8 @@ interface SheetMemo {
   choices: PlotChoices;
   /** The sheet's page choices when the dialog opened (JSON); another value means the sheet was changed elsewhere. */
   base: string;
+  /** The sheet's page choices as Download would save them (sheet's original `tiledPrint` + remembered fields). */
+  saved: string;
   sheetName: string;
 }
 
@@ -66,7 +72,8 @@ export function pickPlotChoiceFields(layout: Partial<LayoutConfig>): PlotChoiceF
   return out;
 }
 
-const fieldsKey = (layout: Partial<LayoutConfig>) => JSON.stringify(PLOT_CHOICE_FIELDS.map((k) => layout[k] ?? null));
+const fieldsKey = (layout: Partial<LayoutConfig>) =>
+  JSON.stringify(SHEET_COMPARE_FIELDS.map((k) => (k === 'tiledPrint' ? Boolean(layout.tiledPrint) : (layout[k] ?? null))));
 const sameFile = (a?: string, b?: string) => Boolean(a && b && a.toLowerCase() === b.toLowerCase());
 /** Drawings remembered at most (closed ones go first). */
 const MAX_ENTRIES = 40;
@@ -108,7 +115,12 @@ export class PlotChoiceMemory {
 
   /** The dialog closes: `sheet` is the sheet as it was when the dialog opened. */
   remember(tab: PlotTabRef, sheet: LayoutConfig, choices: PlotChoices): void {
-    this.entry(tab).sheets.set(sheet.id, { choices, base: fieldsKey(sheet), sheetName: sheet.name });
+    this.entry(tab).sheets.set(sheet.id, {
+      choices,
+      base: fieldsKey(sheet),
+      saved: fieldsKey({ ...sheet, ...choices.fields }),
+      sheetName: sheet.name,
+    });
   }
 
   /** The choices to show when the dialog opens on `sheet` (as it is now), or null for the sheet's own. */
@@ -118,7 +130,7 @@ export class PlotChoiceMemory {
       if (!m) return false;
       const now = fieldsKey(sheet);
       // Changed elsewhere since: the sheet wins, unless it now holds exactly these choices (saved by Download).
-      return now === m.base || now === fieldsKey({ ...sheet, ...m.choices.fields });
+      return now === m.base || now === m.saved;
     };
     const own = this.entries.get(tab.tabId);
     if (own) {
