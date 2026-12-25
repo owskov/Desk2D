@@ -1,4 +1,5 @@
-import { formatUi, tUi, type AppLanguage } from '@core/i18n';
+import { resolveTableNameCase } from '@core/tableNames';
+import { formatUi, trBi, tUi, type AppLanguage } from '@core/i18n';
 import { describeTitleFieldIssue, titleFieldIssues, withFileTitleBlocks } from '@core/titleBlockFile';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import { emitPaperSpaceViewports } from './paperSpaceWriter';
@@ -86,7 +87,6 @@ import { evaluateFieldText } from '@scripting/index';
 import { isFullEllipseSweep } from './declaredUnits';
 import { SaveTooLargeError } from '@core/memoryGuard';
 import { dimensionAssociationsLostOnSave, planDimensionAssociations, writtenAsFileDimension, type FileDimAssoc } from '@core/dimensionAssociation';
-import { trBi } from '@core/i18n';
 import { groupsToWrite, orderGroupHandles, type GroupToWrite } from '@core/drawingGroups';
 import { layerStateToRecord, layerStateXrecordPairs } from '@core/layerStateRecords';
 
@@ -2265,8 +2265,10 @@ function* buildDxfSteps(
   spill?: HandleSeq['spill'],
 ): Generator<void, DxfBuilder> {
   // Sheets showing Desk2D's title block get it as a block with attributes, so other programs show the fields.
-  doc = withFileTitleBlocks(doc);
-  // XREFs as blocks with Desk2D data (dxf-xref-tab-01), the same as in DWG.
+  // A name twice in another letter case would be dropped by other programs: write the second under a free name.
+  doc = withFileTitleBlocks(resolveTableNameCase(doc).doc);
+  // XREFs as blocks with Desk2D data (dxf-xref-tab-01), the same as in DWG. Their layers are made unique in any letter
+  // case there, with the source name kept in the data, so the guard above stays true.
   if (options?.xrefsAsBlocks) doc = xrefsToBlocks(doc).doc;
   // Check the time once per batch in the async consumer. Synchronous callers drain immediately.
   let processed = 0;

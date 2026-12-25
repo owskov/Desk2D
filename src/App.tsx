@@ -120,7 +120,8 @@ import {
   downloadBlob,
   downloadBlobFile,
   refreshSaveBinding,
-  fileSaveOrigin, bindOpenedDrawing,
+  fileSaveOrigin,
+  bindOpenedDrawing,
   type SaveOrigin,
   DrawingSettings,
   DwgCompareResult,
@@ -268,14 +269,13 @@ import {
   writeAcademyMode,
   writeAcademyPanelCollapsed,
   findTableName,
+  fitIncomingTableNames,
   sameTableName,
   type HelpVideoTutorial,
   nothingToPrintLine,
   nothingToPrintText,
   openLayersLabel,
   sheetPrintsNothing,
-} from '@core/index';
-import {
   ACADEMY_PANEL_WIDTH_STORAGE_KEY,
   ACADEMY_VIEW_STORAGE_KEY,
   academyCollapsedAfterCommand,
@@ -399,6 +399,7 @@ import {
   sketchDimensionGripTarget,
   sketchGripAnchor,
   type MinimalChangeAnchors,
+  type InteractiveConstraintPickSpec,
 } from '@parametric/index';
 import { evaluateTableFormulas, HostHistoryState, loadStartupLisp, runAutoLisp, UndoControlMode } from '@scripting/index';
 import { screenToWorld, type UxCanvasOverlay } from '@renderer/index';
@@ -459,7 +460,6 @@ import { gapMarksStale, withoutGapMarks } from './engine/hatchGapMarks';
 import { clearDialogDraft } from './components/dialogDrafts';
 import { createXrefPlaceState, type WBlockRequest } from './engine/blockXrefCommands';
 import { createPlaceEntitiesState, sheetCommandCancelResult, SHEET_PAPER_SPACE_SAFE_COMMANDS } from './engine/sheetCommands';
-import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { Ribbon } from './components/Ribbon';
 import { batchSelectionIsCurrent, batchSource, drawingTabLabels, type BatchSource } from './components/batchSelection';
 import {
@@ -491,13 +491,13 @@ import { AcademyPanel } from './components/AcademyPanel';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
 import { CommaChoiceDialog } from './components/CommaChoiceDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
-import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, dwgLossQuestionFiles, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail } from './libs/export/saveNotice';
+import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, dwgLossQuestionFiles, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail, dwgLossQuestionWithLinks, dxfLossQuestion, dxfLossQuestionFiles, withDxfLossText, type DxfLosses } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } from './libs/ui/mouseFocus';
-import { historyLine } from '@core/historyMessage';
+import { historyJoin, historyLine } from '@core/historyMessage';
 import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
-import { openReplacementsLine, pastedReplacementsLine, type OpenReplacements } from '@core/openReplacements';
-import { dwgLossQuestionWithLinks, dxfLossQuestion, dxfLossQuestionFiles, withDxfLossText, type DxfLosses } from './libs/export/saveNotice';
+import { openReplacementsLine, pastedReplacementsLine, pasteNameCaseParts, type OpenReplacements } from '@core/openReplacements';
+import { addPastedTables } from '@core/pasteTables';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
@@ -6621,7 +6621,11 @@ export const App: React.FC = () => {
   const pasteClipboardPayload = useCallback((copied: ClipboardPayload, external = false): CadEntity[] | null => {
     // Objects from a drawing with other units keep their real size (kopi-enheder-01). Same units: untouched.
     const unitPlan = planPasteUnits(copied.units, doc.settings, currentTab.tabId);
-    const clipboard = scalePayloadForUnits(copied, unitPlan.factor);
+    // "Wall" from the other drawing uses this drawing's "WALL", as a name spelled the same does (lag-navne-store-smaa-02).
+    const fittedNames = fitIncomingTableNames(doc, scalePayloadForUnits(copied, unitPlan.factor));
+    const clipboard = fittedNames.incoming;
+    const nameParts = pasteNameCaseParts(fittedNames.fromHost, fittedNames.changes);
+    const namesLine = nameParts.length ? historyLine('PASTE: {list}.', { list: historyJoin(nameParts, '; ') }) : null;
     let fieldIds: Set<string> | undefined;
     const cutFromBedit = clipboard.cutFromBedit;
     if (cutFromBedit) {
@@ -6669,54 +6673,29 @@ export const App: React.FC = () => {
 
     if (!external) setClipboard((prev) => (prev ? { ...prev, pasteCount: nextPasteIdx } : null));
     commitDocChange((d) => {
-      const existingLayerNames = new Set(d.layers.map((l) => l.name.toLowerCase()));
-      const nextLayers = [...d.layers];
-      let addedAnyLayer = false;
-      if (!d.activeTraceId) {
-        for (const l of clipboard.layers) {
-          if (existingLayerNames.has(l.name.toLowerCase())) continue;
-          existingLayerNames.add(l.name.toLowerCase());
-          // Re-allocate a fresh target-local table handle so cross-tab paste never duplicates an explicit handle!
-          const freshHandle = allocateUniqueTableHandle(LAYER_HANDLE_PREFIX, { name: l.name }, nextLayers);
-          nextLayers.push({ ...l, handle: freshHandle });
-          addedAnyLayer = true;
+      if (d.activeTraceId) return { ...d, entities: [...d.entities, ...pasted] };
+      // A name the drawing has, in any letter case, is the drawing's (lag-navne-store-smaa-02); new blocks get the
+      // linetype scale of the pasted objects (linjetype-skala-03).
+      const tables = addPastedTables(d, clipboard);
+      let blocks = tables.blocks;
+      if (ltFactor !== 1 && blocks !== d.blocks) {
+        blocks = { ...blocks };
+        for (const [bName, bDef] of Object.entries(blocks)) {
+          if (!d.blocks[bName]) blocks[bName] = { ...bDef, entities: bDef.entities.map(withLtscale) };
         }
       }
-      let nextBlocks = d.blocks;
-      if (!d.activeTraceId && missingBlocks.length > 0) {
-        nextBlocks = { ...d.blocks };
-        for (const [bName, bDef] of missingBlocks) {
-          if (!nextBlocks[bName]) {
-            const copy = JSON.parse(JSON.stringify(bDef)) as BlockDefinition;
-            nextBlocks[bName] = ltFactor === 1 ? copy : { ...copy, entities: copy.entities.map(withLtscale) };
-          }
-        }
-      }
-      const existingStyleNames = new Set((d.textStyles ?? []).map((s) => s.name.toLowerCase()));
-      const extraStyles = d.activeTraceId
-        ? []
-        : (clipboard.textStyles ?? [])
-            .filter((s) => !existingStyleNames.has(s.name.toLowerCase()))
-            .map(({ handle: _dropHandle, ...rest }) => rest);
-      const existingDimNames = new Set((d.dimStyles ?? []).map((s) => s.name.toLowerCase()));
-      const extraDimStyles = d.activeTraceId
-        ? []
-        : (clipboard.dimStyles ?? []).filter((s) => !existingDimNames.has(s.name.toLowerCase()));
       return {
         ...d,
-        layers: addedAnyLayer ? nextLayers : d.layers,
-        textStyles: extraStyles.length > 0 ? [...(d.textStyles ?? []), ...extraStyles] : d.textStyles,
-        dimStyles: extraDimStyles.length > 0 ? [...(d.dimStyles ?? []), ...extraDimStyles] : d.dimStyles,
-        blocks: nextBlocks,
-        ...(ltPlan.patterns && !d.activeTraceId
-          ? { settings: { ...d.settings, linetypePatterns: { ...ltPlan.patterns, ...d.settings.linetypePatterns } } }
-          : {}),
+        ...tables,
+        blocks,
+        ...(ltPlan.patterns ? { settings: { ...d.settings, linetypePatterns: { ...ltPlan.patterns, ...d.settings.linetypePatterns } } } : {}),
         entities: [...d.entities, ...pasted],
       };
     }, true);
     const unitLine = [
       ...(unitPlan.kind === 'same' ? [] : [unitPlan.line]),
       ...(ltPlan.note ? [PASTE_LINETYPE_NOTE] : []),
+      ...(namesLine ? [namesLine] : []),
     ];
     if (!doc.activeTraceId) {
       setSelectedIds(new Set(pasted.map((e) => e.id)));

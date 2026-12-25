@@ -74,6 +74,7 @@ import {
 import { isFullEllipseSweep, unsupportedInsunitsReason } from './declaredUnits';
 import { DxfPairReader, type DxfPair } from './pairReader';
 import { paperEntitiesToMm, paperUnitMm } from './paperUnits';
+import { getTableRecord, putTableRecord, resolveTableNameCase } from '@core/tableNames';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
 import { applyFileObjects } from '@core/fileObjects';
 import { cleanLinetypePattern, mapDxfLinetype } from '@core/linetypePatterns';
@@ -2180,8 +2181,8 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
     case 'TOLERANCE': {
       const parsed = parseGdtControlFrameText(str(1, ''));
       const dstyleOv = parseDxfXdataDstyle(pairs);
-      const styleRef = decodeDxfSymbolName(str(3, '').trim()).toUpperCase();
-      const refDs = (styleRef && ctx?.dimStyles?.get(styleRef)) || ctx?.defaultDimStyle;
+      const styleRef = decodeDxfSymbolName(str(3, '').trim());
+      const refDs = (styleRef && ctx?.dimStyles && getTableRecord(ctx.dimStyles, styleRef)) || ctx?.defaultDimStyle;
       let height: number;
       if (dstyleOv.dimTxt !== undefined) {
         height = dstyleOv.dimTxt * (dstyleOv.dimScale ?? refDs?.scale ?? 1);
@@ -3120,12 +3121,15 @@ function* parseDxfCore(
   const layersMap = new Map<string, Layer>();
   const sourceLayerNames = new Set<string>();
   for (const l of doc.layers) layersMap.set(l.name.toUpperCase(), l);
+  // The blank drawing's layers and text styles give way to the file's own; a second spelling of a file's name does not.
+  const starterLayerKeys = new Set(layersMap.keys());
   const layerHandleToName = new Map<string, string>();
   const dimStylesMap = new Map<string, DimStyle>();
   const textStylesMap = new Map<string, TextStyle>();
   for (const ts of doc.textStyles ?? []) {
     if (ts.name) textStylesMap.set(ts.name.toUpperCase(), { ...ts });
   }
+  const starterStyleKeys = new Set(textStylesMap.keys());
   const headerDimPatch: Partial<DimStyle> = {};
   const headerSettingsPatch: Partial<DrawingSettings> = {};
   let detectedUnits: CadUnit | null = null;
@@ -3501,7 +3505,7 @@ function* parseDxfCore(
               sourceLayerNames.add(name.toUpperCase());
               const layerHex = trueColor !== undefined ? dxfTrueColorToHex(trueColor) : aciToHex(Math.abs(aci));
               const absAci = Math.abs(aci);
-              layersMap.set(name.toUpperCase(), {
+              putTableRecord(layersMap, {
                 name,
                 color: layerHex,
                 ...(absAci >= 1 && absAci <= 255 ? { colorAci: absAci } : {}),
@@ -3513,7 +3517,7 @@ function* parseDxfCore(
                 frozen: (flags & 1) === 1,
                 locked: (flags & 4) === 4,
                 printable: plotFlag !== 0 && name.toUpperCase() !== 'DEFPOINTS',
-              });
+              }, starterLayerKeys);
             }
           } else if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'LTYPE') {
             k++;
@@ -3614,7 +3618,7 @@ function* parseDxfCore(
               }
               if (dsTp !== undefined) ds.toleranceUpper = dsTp;
               if (dsTm !== undefined) ds.toleranceLower = dsTm;
-              dimStylesMap.set(dsName.toUpperCase(), ds);
+              putTableRecord(dimStylesMap, ds);
             }
           } else if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'STYLE') {
             k++;
@@ -3645,7 +3649,7 @@ function* parseDxfCore(
             if (sName && (sFlags & 1) === 0) {
               const fontMeta = inferTextStyleFontMeta(sFont, sTtFamily, sTtFlags);
               const strokeFont = /^ENGRAVE_/i.test(sName) ? shxFileToStrokeFont(sFont) : undefined;
-              textStylesMap.set(sName.toUpperCase(), {
+              putTableRecord(textStylesMap, {
                 name: sName,
                 ...importedFont(sFont, sTtFamily, { ...fontMeta, strokeFont }),
                 ...(strokeFont ? { strokeFont } : {}),
@@ -3655,7 +3659,7 @@ function* parseDxfCore(
                 obliqueDeg: sObl,
                 bold: fontMeta.bold,
                 italic: fontMeta.italic,
-              });
+              }, starterStyleKeys);
             }
           } else if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'BLOCK_RECORD') {
             k++;
@@ -4095,13 +4099,13 @@ function* parseDxfCore(
   }
   const hasDimStyles = dimStylesMap.size > 0;
   const defaultUnitDim = createDefaultDimStyle(finalUnits);
-  const activeKey = (headerDimStyleName || defaultUnitDim.name || 'ISO-25').toUpperCase();
   const baseActive =
-    dimStylesMap.get(activeKey) ??
+    getTableRecord(dimStylesMap, headerDimStyleName || defaultUnitDim.name || 'ISO-25') ??
     (dimStylesMap.size > 0 && !headerDimStyleName ? Array.from(dimStylesMap.values())[0] : undefined) ??
     defaultUnitDim;
   doc.dimStyle = { ...baseActive, ...headerDimPatch };
-  dimStylesMap.set((doc.dimStyle.name || defaultUnitDim.name).toUpperCase(), doc.dimStyle);
+  putTableRecord(dimStylesMap, { ...doc.dimStyle, name: doc.dimStyle.name || defaultUnitDim.name });
+  doc.dimStyle = getTableRecord(dimStylesMap, doc.dimStyle.name || defaultUnitDim.name) ?? doc.dimStyle;
   doc.dimStyles = Array.from(dimStylesMap.values());
   for (const [sheet, f] of paperToMm) sheet.paperEntities = paperEntitiesToMm(sheet.paperEntities ?? [], f, doc);
   if (textStylesMap.size > 0) {
@@ -4110,7 +4114,7 @@ function* parseDxfCore(
 
   doc.layers = Array.from(layersMap.values());
   if (headerClayer) {
-    const matchedLayer = layersMap.get(headerClayer.toUpperCase());
+    const matchedLayer = getTableRecord(layersMap, headerClayer);
     if (matchedLayer) doc.currentLayer = matchedLayer.name;
   }
   const hasExplicitUnits = Boolean(
@@ -4172,9 +4176,12 @@ function* parseDxfCore(
     doc.customProperties = headerCustomProperties;
   }
   doc.layers = withoutUnusedStarterLayers(doc, sourceLayerNames);
+  // "Wall" and "WALL" are one name elsewhere: keep both records' properties (lag-navne-store-smaa-01).
+  const caseNames = resolveTableNameCase(doc);
+  if (caseNames.changes.length) replaced.names = [...caseNames.changes];
   // Group 8 is free text: other programs write "Walls" for the layer WALLS. Use the table's spelling (laymrg-retning-01).
   return {
-    doc: withLayerTableSpelling(doc),
+    doc: withLayerTableSpelling(caseNames.doc),
     skippedCount: skipped.count,
     skippedTypes: Array.from(skipped.types),
     replaced,

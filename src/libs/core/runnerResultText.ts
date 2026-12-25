@@ -246,6 +246,7 @@ const TEMPLATES: readonly Template[] = [
   [/^-LAYER: Active layer set to (".*")\.$/s, '-LAYER: Active layer set to {name}.', ['name']],
   [/^-LAYER: Created layer\(s\) (.+)\.$/s, '-LAYER: Created layer(s) {names}.', ['names']],
   [/^-LAYER: Layer (".*") not found\.$/s, '-LAYER: Layer {name} not found.', ['name']],
+  [/^-LAYER: Layer (".*") already exists\. No layer created\.$/s, '-LAYER: Layer {name} already exists. No layer created.', ['name']],
   [/^-LAYER: Current layer set to (".*")\.$/s, '-LAYER: Current layer set to {name}.', ['name']],
   [/^-LAYER: Set color (\S+) on (.+)\.$/s, '-LAYER: Set color {color} on {layer}.', ['color', 'layer']],
   [/^-LAYER: Set plot=(ON|OFF) on (.+)\.$/s, (m) => `-LAYER: Set plot=${m[1]} on {layer}.`, ['', 'layer']],

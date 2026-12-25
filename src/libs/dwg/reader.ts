@@ -81,6 +81,7 @@ import { parseXrefFileMeta, restoreXrefsFromBlocks, type XrefFileMeta } from '@c
 import { parseArrayXdata, restoreArraysFromFile, type ArrayFileTag } from '@core/arrayExchange';
 import { paperEntitiesToMm, paperUnitMm } from '../dxf/paperUnits';
 import { parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
+import { getTableRecord, putTableRecord, resolveTableNameCase } from '@core/tableNames';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
 import { applyFileObjects } from '@core/fileObjects';
 import { applyFileDimensionAssociations, type FileDimAssoc, type FileDimAssocRef } from '@core/dimensionAssociation';
@@ -1546,8 +1547,8 @@ function convertDwgEntity(
       const parsed = parseGdtControlFrameText(String(e.text ?? ''));
       const dstyleOv = parseDwgXdataDstyle(e.xdata);
       const rawStyleName = typeof e.styleName === 'string' && e.styleName.trim() ? e.styleName : e.dimStyleName;
-      const sRef = typeof rawStyleName === 'string' ? decodeDxfSymbolName(rawStyleName.trim()).toUpperCase() : '';
-      const refDs = (sRef && dimCtx?.dimStyles?.get(sRef)) || dimCtx?.defaultDimStyle;
+      const sRef = typeof rawStyleName === 'string' ? decodeDxfSymbolName(rawStyleName.trim()) : '';
+      const refDs = (sRef && dimCtx?.dimStyles && getTableRecord(dimCtx.dimStyles, sRef)) || dimCtx?.defaultDimStyle;
       let height = 3.5;
       if (dstyleOv.dimTxt !== undefined) {
         height = dstyleOv.dimTxt * (dstyleOv.dimScale ?? refDs?.scale ?? 1);
@@ -2170,6 +2171,18 @@ function applyDesk2dBlockMetadata(doc: CadDocument, metaMap: Map<string, Record<
   }
 }
 
+/** A layer of `doc` by its name as the file spells it, else by the first spelling of the name (lag-navne-store-smaa-01). */
+function layerLookup(doc: CadDocument): (name: string) => Layer | undefined {
+  const exact = new Map<string, Layer>();
+  const upper = new Map<string, Layer>();
+  for (const l of doc.layers) {
+    if (!exact.has(l.name)) exact.set(l.name, l);
+    const key = l.name.toUpperCase();
+    if (!upper.has(key)) upper.set(key, l);
+  }
+  return (name) => exact.get(name) ?? upper.get(name.toUpperCase());
+}
+
 /**
  * Layer colors beyond the palette. A layer's own true color (R2004+) is kept and marked as the file's
  * (`sourceTrueColor`), so a DWG save says that other programs see its nearest index. Otherwise the exact color
@@ -2216,9 +2229,9 @@ function applyLayerExactColors(doc: CadDocument, libredwg: LibreDwg, dwgPtr: num
         }
       }
     }
-    const byName = new Map(doc.layers.map((l) => [l.name.toUpperCase(), l]));
+    const byName = layerLookup(doc);
     for (const { name, index, native } of layers) {
-      const layer = byName.get(name.toUpperCase());
+      const layer = byName(name);
       if (!layer) continue;
       if (native) {
         layer.color = native;
@@ -2244,7 +2257,7 @@ function applyLayerExactColors(doc: CadDocument, libredwg: LibreDwg, dwgPtr: num
 function applyOffLayerColors(doc: CadDocument, libredwg: LibreDwg, dwgPtr: number): void {
   try {
     const ld = libredwg as any;
-    const byName = new Map(doc.layers.map((l) => [l.name.toUpperCase(), l]));
+    const byName = layerLookup(doc);
     const numObjs = Number(ld.dwg_get_num_objects?.(dwgPtr) ?? 0);
     for (let i = 0; i < numObjs; i++) {
       const obj = ld.dwg_get_object(dwgPtr, i);
@@ -2254,7 +2267,7 @@ function applyOffLayerColors(doc: CadDocument, libredwg: LibreDwg, dwgPtr: numbe
       const idx = Number(ld.dwg_dynapi_entity_data?.(tio, 'color')?.index);
       if (!Number.isFinite(idx) || idx >= 0 || idx < -255) continue;
       const name = decodeDxfSymbolName(String(ld.dwg_dynapi_entity_data?.(tio, 'name') ?? '').trim());
-      const layer = byName.get(name.toUpperCase());
+      const layer = byName(name);
       if (!layer) continue;
       layer.visible = false;
       layer.color = aciToHex(-idx);
@@ -2277,6 +2290,21 @@ function unitFromDwgCode(uCode: unknown): CadUnit | null {
 
 /** Convert a LibreDWG database, counting what the conversion replaced (`replaced`, for the note on opening). */
 export function dwgDatabaseToCadDocument(...args: Parameters<typeof convertDwgDatabase>): ReturnType<typeof convertDwgDatabase> & { replaced: OpenReplacements } {
+  const read = convertCountingReplacements(...args);
+  return { ...read, doc: resolveCaseNames(read.doc, read.replaced) };
+}
+
+/**
+ * "Wall" and "WALL" are one name elsewhere: keep both records' properties and note what changed (lag-navne-store-smaa-01).
+ * Runs after everything that finds a layer by the file's spelling.
+ */
+function resolveCaseNames(doc: CadDocument, replaced: OpenReplacements): CadDocument {
+  const res = resolveTableNameCase(doc);
+  if (res.changes.length) replaced.names = [...(replaced.names ?? []), ...res.changes];
+  return res.doc;
+}
+
+function convertCountingReplacements(...args: Parameters<typeof convertDwgDatabase>): ReturnType<typeof convertDwgDatabase> & { replaced: OpenReplacements } {
   const previous = dwgReplaced;
   const replaced = emptyOpenReplacements();
   dwgReplaced = replaced;
@@ -2394,12 +2422,12 @@ function convertDwgDatabase(
     if (Number.isFinite(rawDs.DIMTM)) ds.toleranceLower = rawDs.DIMTM;
     if (rawDs.DIMALT === 1) ds.altUnits = true;
     if (rawDs.DIMALTF > 0) ds.altScale = rawDs.DIMALTF;
-    dimStylesMap.set(dsName.toUpperCase(), ds);
+    putTableRecord(dimStylesMap, ds);
   }
 
   // Reconcile active DIMSTYLE from table (if matched) or header fallback
   const activeStyleName = typeof hdr?.DIMSTYLE === 'string' ? decodeDxfSymbolName(hdr.DIMSTYLE.trim()) : '';
-  const matchedTableStyle = activeStyleName ? dimStylesMap.get(activeStyleName.toUpperCase()) : undefined;
+  const matchedTableStyle = activeStyleName ? getTableRecord(dimStylesMap, activeStyleName) : undefined;
   if (matchedTableStyle) {
     doc.dimStyle = { ...matchedTableStyle };
   } else {
@@ -2447,7 +2475,8 @@ function convertDwgDatabase(
     if (hdr?.DIMALT === 1) doc.dimStyle.altUnits = true;
     if (hdr?.DIMALTF > 0) doc.dimStyle.altScale = hdr.DIMALTF;
   }
-  dimStylesMap.set((doc.dimStyle.name || 'ISO-25').toUpperCase(), doc.dimStyle);
+  if (!doc.dimStyle.name) doc.dimStyle.name = 'ISO-25';
+  putTableRecord(dimStylesMap, doc.dimStyle);
   doc.dimStyles = Array.from(dimStylesMap.values());
 
   // Parse STYLE table entries (preserving fixedTextHeight via dynapi `text_size`, fontFamily, bold, italic, widthFactor, obliqueDeg)
@@ -2455,6 +2484,8 @@ function convertDwgDatabase(
   for (const ts of doc.textStyles ?? []) {
     if (ts.name) textStylesMap.set(ts.name.toUpperCase(), { ...ts });
   }
+  // The blank drawing's styles and layers give way to the file's own; a second spelling of a file's name does not.
+  const starterStyleKeys = new Set(textStylesMap.keys());
   for (const rawTs of ((db.tables as any)?.STYLE?.entries ?? []) as any[]) {
     const sName = typeof rawTs?.name === 'string' ? decodeDxfSymbolName(rawTs.name.trim()) : '';
     if (!sName || (Number(rawTs.standardFlag ?? 0) & 1) !== 0) continue;
@@ -2487,7 +2518,7 @@ function convertDwgDatabase(
       }
     }
     const fontMeta = inferTextStyleFontMeta(fontFile, ttFamily, ttFlags);
-    textStylesMap.set(sName.toUpperCase(), {
+    putTableRecord(textStylesMap, {
       name: sName,
       ...importedFont(fontFile, ttFamily, fontMeta),
       fontFamily: fontMeta.fontFamily,
@@ -2496,13 +2527,14 @@ function convertDwgDatabase(
       obliqueDeg: oblDeg,
       bold: fontMeta.bold,
       italic: fontMeta.italic,
-    });
+    }, starterStyleKeys);
   }
 
   // Layers
   const layerMap = new Map<string, Layer>();
   const layerHandleToName = new Map<string, string>();
   for (const l of doc.layers) layerMap.set(l.name.toUpperCase(), l);
+  const starterLayerKeys = new Set(layerMap.keys());
   const sourceLayers = new Set<string>();
   for (const entry of db.tables?.LAYER?.entries ?? []) {
     if (!entry.name) continue;
@@ -2521,7 +2553,7 @@ function convertDwgDatabase(
       layerHasTrueColor && !indexed && entry.color && entry.color > 0
         ? dxfTrueColorToHex(entry.color)
         : aciToHex(Math.abs(entry.colorIndex || 7));
-    layerMap.set(layerName.toUpperCase(), {
+    putTableRecord(layerMap, {
       name: layerName,
       color: col,
       colorAci: Math.abs(entry.colorIndex || 7),
@@ -2533,7 +2565,7 @@ function convertDwgDatabase(
       frozen: !!entry.frozen,
       locked: !!entry.locked,
       printable: entry.plotFlag !== 0 && layerName.toUpperCase() !== 'DEFPOINTS',
-    });
+    }, starterLayerKeys);
   }
 
   // Blocks & Space separation (`*Model_Space` vs `*Paper_Space*` so Paper Space entities NEVER merge into Model Space!)
@@ -3221,7 +3253,7 @@ export function convertLibreDwgPtrToCadDocument(
   const styleExtrasMap = extractStyleExtrasMap(libredwg, dwgPtr);
   const ordinateHorizDirMap = new Map<string, number>();
   const ordinateAxisMap = extractOrdinateAxisMap(libredwg, dwgPtr, ordinateHorizDirMap);
-  const { doc, droppedCount, droppedTypes, tablesLowered, replaced } = dwgDatabaseToCadDocument(
+  const { doc: converted, droppedCount, droppedTypes, tablesLowered, replaced } = convertCountingReplacements(
     database,
     name,
     ang2lnMap,
@@ -3234,14 +3266,16 @@ export function convertLibreDwgPtrToCadDocument(
     ordinateHorizDirMap,
     extractDimAssocs(libredwg, dwgPtr),
   );
-  applyDesk2dBlockMetadata(doc, extractDesk2dBlockMetaMap(libredwg, dwgPtr));
+  applyDesk2dBlockMetadata(converted, extractDesk2dBlockMetaMap(libredwg, dwgPtr));
   // Desk2D's title block written for other programs: back into the sheet's fields, off the sheet.
-  restoreFileTitleBlocks(doc);
-  restoreDwgWireNets(doc);
-  applyOffLayerColors(doc, libredwg, dwgPtr);
-  applyLayerExactColors(doc, libredwg, dwgPtr);
-  // Associative arrays whose members are all still where the array puts them (dwg-moenster-advarsel-01).
-  restoreArraysFromFile(doc, (e) => dwgArrayTags.get(e));
+  restoreFileTitleBlocks(converted);
+  restoreDwgWireNets(converted);
+  applyOffLayerColors(converted, libredwg, dwgPtr);
+  applyLayerExactColors(converted, libredwg, dwgPtr);
+  // Associative arrays whose members are all still where the array puts them (dwg-moenster-advarsel-01). Before the
+  // names are resolved: the tags are keyed by the objects as read.
+  restoreArraysFromFile(converted, (e) => dwgArrayTags.get(e));
+  const doc = resolveCaseNames(converted, replaced);
   // Count 3D/ACIS/proxy entities (such as HELIX, 3DSOLID, REGION, BODY, SURFACE, MESH, OLE2FRAME) owned directly
   // by *Model_Space or *Paper_Space* that LibreDWG's convertEx omits from both database.entities and stats.unknownEntityCount.
   // Note: LibreDWG's raw POLYLINE_3D converts to POLYLINE3D and IS imported by Desk2D, so it is intentionally excluded here.
