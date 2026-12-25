@@ -91,7 +91,7 @@
       "tips": [
         "DWG saves use R2000. In the Windows desktop app, Save As can make a verified 2018 copy using an installed CAD Core Console (accoreconsole.exe). Keep the .f2d for editable Desk2D data.",
         "AIIMPORT preserves Adobe Illustrator layers (Cut, Engrave, Score…), recognizes smooth circular arcs/circles for laser cutting, and supports both PDF-compatible CS+ and legacy PostScript .ai files. In Illustrator, keep \"Create PDF Compatible File\" enabled when saving.",
-        "Use AI → Laser Studio (Tools → AI → Laser or AILASER) to automatically turn complex .ai files into 100% laser-cut-ready DXF/SVG files (auto-close gaps, route internal open details to SCORE, merge overlapping cuts, add stencil bridges to floating islands, and fit smooth arcs).",
+        "Use Illustrator → Laser Studio (Tools → Illustrator → Laser or AILASER) to automatically turn complex .ai files into 100% laser-cut-ready DXF/SVG files (auto-close gaps, route internal open details to SCORE, merge overlapping cuts, add stencil bridges to floating islands, and fit smooth arcs).",
         "Use TEMPLATE (DWT) to save your company layers, text styles, dim styles, and title blocks as a reusable template."
       ]
     },
@@ -428,7 +428,7 @@
       "steps": [
         "Select objects and run BLOCK (B) to store a reusable block definition with a base point, then place instances with INSERT (I).",
         "Insert › Block Editor (BEDIT) › Edit Geometry in Canvas opens the block. You can draw, erase or move a field label on the canvas. Save Block (BSAVE) updates every copy. Add Grips (DYNBLOCKEDITOR) adds stretch, flip or rotate grips. Click the block where the grip should go. The preview shows what moves.",
-        "Insert › Add Field (ATTDEF) places a shared field on the block using its text height. Edit Values (ATTEDIT) or Properties changes the value on one copy and adds a missing value automatically. Sync Fields (ATTSYNC) previews which copies will gain or lose fields before you apply the update.",
+        "Insert › Add Field (ATTDEF) places a shared field on the block using its text height. Without a block, the field is placed on the drawing and shows its name; select it with the drawing and use BLOCK to make it a field of the block. INSERT asks for the values before you place the copy, and in a small box at each further copy (Enter keeps the last values). Edit Values (ATTEDIT) or Properties changes the value on one copy and adds a missing value automatically. Sync Fields (ATTSYNC) previews which copies will gain or lose fields before you apply the update.",
         "WBlock saves a block (with its fields and grips), selected objects or the whole drawing as a .DWG file (R2000 format, opens in other CAD programs); without a selection it asks what to save, the base point and the file name.",
         "Insert › Attach Xref (XATTACH) lets you click where the file goes or press Enter for 0,0. Clip Xref (XCLIP) and Bind Xref (XBIND) prompt you to pick a reference when nothing is selected. In Bind Xref, choose Insert to merge its layers into yours or Bind to keep its layers separate. Name Blocks (RENAMEANONBLOCKS) lets you name *U… blocks from other CAD programs.",
         "EXPLODE opens a block one level at a time: its own objects become loose objects, and each block inside it stays a block that you can explode next."
@@ -659,7 +659,7 @@
       "steps": [
         "Switch from Model to a Layout tab (e.g. Layout1 / Layout2) in the bottom Status Bar to preview your sheet with borders and title block.",
         "Use LAYOUT and MVIEW to configure paper size (A4–A0, ANSI/Arch), orientation, scale (1:1, 1:50, 1:100, Fit), monochrome plot style, and multiple scaled viewports.",
-        "Press Ctrl+P or run PLOT to export a crisp, searchable vector PDF directly from the browser or desktop app. Auto-darken light colors only darkens pale lines, text and line hatch patterns (solid fills and gradients keep their lightness, except Color 7 which stays dark on paper), and Monochrome prints area fills as grayscale so room labels stay legible; your own CTB and STB rules always win. At a fixed scale the dialog warns when the drawing would fall off the sheet or under the title block and fixes it in one click: turn the sheet, a larger sheet or a smaller scale. Each pre-export item it names opens the Pre-Export Check on that item; ‹ Back to PDF dialog returns with your choices kept.",
+        "Press Ctrl+P or run PLOT to export a crisp, searchable vector PDF directly from the browser or desktop app. Choose Plot area (Whole drawing, Selection, or Pick window on canvas — Esc cancels only the window pick and returns with your choices kept) and Margins (Standard 10 mm or Full page 0 mm for true 1:1 edge-to-edge sheets without Desk2D’s outer border). Live Page Preview follows your active CTB/STB pen table, Monochrome, and Grayscale settings. Auto-darken light colors only darkens pale lines, text and line hatch patterns (solid fills and gradients keep their lightness, except Color 7 which stays dark on paper), and Monochrome prints area fills as grayscale so room labels stay legible; your own CTB and STB rules always win. At a fixed scale the dialog warns when the drawing would fall off the sheet or under the title block and fixes it in one click: Full page (0 mm margin), turn the sheet, a larger sheet or a smaller scale. Each pre-export item it names opens the Pre-Export Check on that item; ‹ Back to PDF dialog returns with your choices kept.",
         "Use PUBLISH to export multiple layouts together, or ETRANSMIT to bundle DWG, DXF, F2D, raster underlays, and a manifest into one ZIP archive.",
         "File › Export All as PDF… (EXPORTALLPDF) exports all open drawings: every sheet you have set up becomes its own page, in its own paper size and orientation. Untouched default sheets are left out, and the dialog says how many pages the PDF gets."
       ]
@@ -694,7 +694,7 @@
         "Output › Sheets & Publish › Sheets (LAYOUT) lists your sheets. Desk2D starts every drawing with two automatic sheets; rename one or add a viewport and it becomes your own.",
         "MVIEW places a viewport with the mouse: click two corners on the sheet. Corners snap to the sheet edge, margin, title block and other viewports. Type 50 for 1:50 or FIT for automatic scale; ARRANGE fills the sheet with even viewports. Enter or Esc ends.",
         "VPLAYER hides or shows a layer in one viewport only: type the layer name (e.g. FURNITURE). Type it again to show it. Works from Model Space too — Desk2D switches to the sheet.",
-        "PAGESETUP sets paper size, orientation, scale, title block, sheet title and drawing number. PLOTSTYLE sets the pen table: screen colour → paper colour and pen thickness.",
+        "PAGESETUP sets paper size, orientation, scale, margins (Standard 10 mm or Full page 0 mm), title block, sheet title and drawing number. PLOTSTYLE sets the pen table: screen colour → paper colour and pen thickness.",
         "PUBLISH saves the sheets you tick as one PDF (with PDF layers). SHEETSET does the same across several drawings, numbers the sheets and can place an index table on the canvas.",
         "Package & Exchange: ETRANSMIT makes a ZIP with the drawing, DXF, pen tables and a file list; TEMPLATE saves a .dwt (DWG template) and optionally a .f2dt; SAVEGIT saves a text format for version control (never commits); DWGOUTMODERN saves DWG + DXF and shows the DWG version written."
       ],
@@ -1003,11 +1003,12 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "AI → Laser Studio — Illustrator (.ai) to Laser-Ready Files (AILASER)",
+      "title": "Illustrator → Laser Studio — Illustrator Files (.ai) to Laser-Ready Files (AILASER)",
       "summary": "Automatically prepare complex Adobe Illustrator (.ai), SVG, PDF, or open CAD drawings for laser cutting with zero detail loss: layer/operation mapping (CUT / SCORE / ENGRAVE), micro-gap closing, overlap union, automatic stencil bridges on floating islands, smooth tangent arc fitting, and 1-click DXF/SVG export.",
       "keywords": [
         "ai",
         "illustrator",
+        "ai → laser",
         "ailaser",
         "laser",
         "cut",
@@ -1031,7 +1032,7 @@
         "compare"
       ],
       "steps": [
-        "Open Tools → AI → Laser (or type AILASER / AILASERSTUDIO). With a drawing open or objects selected it loads immediately; on an empty drawing click + Add files or drop one or more .ai/.svg/.pdf files.",
+        "Open Tools → Illustrator → Laser (or type AILASER / AILASERSTUDIO). With a drawing open or objects selected it loads immediately; on an empty drawing click + Add files or drop one or more .ai/.svg/.pdf files.",
         "Compare Before and After side by side or with the swipe slider. Show changes (on by default) greys out everything that stayed the same in After and highlights only what changed — removed double cuts (dashed, ✕), closed gaps and joined segments (○), paths moved to SCORE/ENGRAVE (◇), repaired or merged contours (□), added bridge tabs (■) and spots that still need attention (▲) — each with its own colour, line style and symbol. Smoothed paths (curves refitted as arcs, dotted) are a category too. Click a legend chip to hide or show a category; turn Show changes off for the normal CUT/SCORE/ENGRAVE colours. In Before, the legend also explains the problem marks found in the original: floating islands (dashed purple), open ends (red dots) and crossings (orange rings).",
         "Click any line in the change summary (for example \"Removed 1 duplicate…\") to zoom Before and After to exactly where it happened; click it again to jump to the next spot (1/3, 2/3 …). Press Esc or Fit full to clear the highlighted spot and zoom out.",
         "Inspect the scoreboard (Open cuts, Crossings, Islands, Fitted arcs, Nodes, Size in mm) and override any Illustrator layer role directly (Auto / CUT / SCORE / ENGRAVE / Ignore).",

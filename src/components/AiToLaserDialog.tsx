@@ -1047,7 +1047,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const operation = useMemo<BatchOperation<AiLaserItemResult>>(
     () => ({
       id: 'ai-to-laser',
-      title: tr("AI → Laser Studio (Illustrator to Laser Cut)"),
+      title: tr("Illustrator → Laser Studio (.ai files to laser cut)"),
       subtitle: tr("Convert complex .ai, .svg, or .pdf files into 100% laser-ready CUT / SCORE / ENGRAVE files without losing detail."),
       emptyHint: (
         <>
