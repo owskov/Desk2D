@@ -9,7 +9,7 @@ import { commandHistoryLine, commandPrompt } from '../libs/core/commandDisplay';
 import { loadAppLanguage, trUi } from '../libs/core/i18n';
 import { handleCommandInput, handleCommandPoint, startCommand, type ActiveCommandState } from './commandRunner';
 
-const FIRST = (r: number | string) => `FILLET (R=${r}) Select first line, arc, or circle [Radius/Polyline/R=0]:`;
+const FIRST = (r: number | string) => `FILLET (R=${r}) Select first line/arc/circle [Radius/Polyline/R=0]:`;
 const OPTIONS = ['R', 'P', 'ZERO'];
 const HINT = 'FILLET: Enter a radius of 0 or more, e.g. 25.';
 
@@ -48,7 +48,7 @@ describe('FILLET asks for the first pick in the same words every time', () => {
     expectFirstPick(handleCommandInput(start, 'ZERO', doc, null, 0.1).nextState, 0);
 
     const first = handleCommandPoint(start, { x: 50, y: 0 }, doc, 0.5).nextState!;
-    expect(first.prompt).toBe('FILLET (R=25) Select second line, arc, or circle:');
+    expect(first.prompt).toBe('FILLET (R=25) Select second line/arc/circle:');
     const done = handleCommandPoint(first, { x: 120, y: 70 }, doc, 0.5);
     expect(done.pushUndo).toBe(true);
     expectFirstPick(done.nextState, 25);
@@ -172,7 +172,7 @@ describe('RESTORECORNER speaks of the same sharp corner as FILLET', () => {
 
   it('has a translation for every new FILLET and RESTORECORNER text in Danish, Turkish and Chinese', () => {
     const keys = [
-      'prompt::FILLET (R={v0}) Select first line, arc, or circle [Radius/Polyline/R=0]:',
+      'prompt::FILLET (R={v0}) Select first line/arc/circle [Radius/Polyline/R=0]:',
       'prompt::FILLET Enter fillet radius ({v0} or more) <{v1}>:',
       'log::FILLET: Applied radius {v0}. Use RESTORECORNER to restore the sharp corner.',
       'log::FILLET: Applied radius {v0} (removed {v1} invalidated constraint(s)). Use RESTORECORNER to restore the sharp corner.',

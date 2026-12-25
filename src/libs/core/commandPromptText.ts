@@ -101,8 +101,8 @@ export const PROMPT_KEYS: ReadonlyArray<readonly [key: string, template: string]
   ['prompt.offset.next', '(Dist={v0}) Select next object to offset or type new distance · Layer: Current:'],
   ['prompt.offset.nextSource', '(Dist={v0}) Select next object to offset or type new distance · Layer: Source:'],
   // FILLET
-  ['prompt.fillet.first', '(R={v0}) Select first line, arc, or circle {o0}:'],
-  ['prompt.fillet.second', '(R={v0}) Select second line, arc, or circle:'],
+  ['prompt.fillet.first', '(R={v0}) Select first line/arc/circle {o0}:'],
+  ['prompt.fillet.second', '(R={v0}) Select second line/arc/circle:'],
   ['prompt.fillet.radius', 'Enter fillet radius ({v0} or more) <{v1}>:'],
   ['prompt.fillet.polyline', '(Polyline R={v0}) Select polyline to round all corners:'],
   // FILLET / CHAMFER after a polyline edge as first pick (bank-f-049). "D1"/"D2" hold numbers, so they are {v0}/{v2}.

@@ -49,7 +49,7 @@ export default {
         const depth = (await state()).undoDepth;
         await clickRibbonTab(page, 'Home');
         await clickRibbonTool(page, /^Circle$/i);
-        await chip(/TTR/i);
+        await chip(/Tan-Tan-Rad/i);
         await click(0, 20);
         await click(120, 42);
         await page.keyboard.type('60');

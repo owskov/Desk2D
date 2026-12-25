@@ -1383,7 +1383,7 @@ function filletFirstPick(state: ActiveCommandState, radius: number): ActiveComma
     mode: undefined,
     entityIds: [],
     clickPoints: [],
-    prompt: `FILLET (R=${radius}) Select first line, arc, or circle [Radius/Polyline/R=0]:`,
+    prompt: `FILLET (R=${radius}) Select first line/arc/circle [Radius/Polyline/R=0]:`,
     options: [
       { label: 'Radius', keyword: 'R' },
       { label: 'Polyline', keyword: 'P' },
@@ -5376,7 +5376,7 @@ function handleCommandPointInner(
             step: 1,
             entityIds: [hit.id],
             clickPoints: [worldPt],
-            prompt: `FILLET (R=${radius}) Select second line, arc, or circle:`,
+            prompt: `FILLET (R=${radius}) Select second line/arc/circle:`,
           },
         };
       }
