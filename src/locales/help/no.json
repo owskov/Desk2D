@@ -39,7 +39,7 @@
         "Bruk hurtigtilgangslinjen øverst for å opprette en ny tom tegning (+ Ny), åpne en DWG-/DXF-/F2D-fil, lagre, eksportere DWG/PDF, eller angre / gjøre om.",
         "Bytt mellom fanene på båndet (Hjem, Sett inn, Merknad, Parametrisk, Visning, Verktøy, Avansert redigering, Utdata) for å få tilgang til alle 2D-tegneverktøy, eller skriv inn en kommando eller et alias direkte på kommandolinjen nederst.",
         "Åpne flere tegninger samtidig i linjen med tegningsfaner over visningsvinduet.",
-        "Inspiser eller rediger valgt geometri i Egenskaper-panelet til venstre, og administrer lag i Lagegenskaper-panelet til høyre.",
+        "Inspiser eller rediger valgt geometri i Egenskaper-panelet til venstre, og administrer lag i Lagegenskaper-panelet til høyre. Når flere objekter av samme slag er valgt (seks hull, alle tekster), viser Egenskaper de felles målene: én endring setter alle i ett angre-trinn, og Filter begrenser et blandet utvalg til én type.",
         "Lukket du et sidepanel? Det etterlater en smal Egenskaper- eller Lag-fane langs skjermkanten – klikk på den for å hente panelet tilbake. I toppteksten på panelet bytter nålknappen mellom festet (forankret) og autoskjul (glir ut når du peker på kantfanen), og pilknappen flytter panelet til den andre siden.",
         "Slå av og på tegnehjelpemidler (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) og bytt mellom Modellrom og Papirrom-layouter langs statuslinjen nederst."
       ],
@@ -121,6 +121,7 @@
         "Hold inne midtre museknapp og dra for å panorere visningen (eller kjør kommandoen PAN og dra med venstre museknapp).",
         "Dobbeltklikk på midtre museknapp – eller skriv ZE / klikk på zoom %-knappen på statuslinjen – for å kjøre Zoom alt og tilpasse hele tegningen.",
         "Skriv ZW (Zoom Window) og klikk på to hjørner for å zoome tett inn på en bestemt detalj.",
+        "Skriv Z og deretter O og velg objekter for å zoome til dem, eller P for å gå tilbake til forrige visning. Selv en del på 0,001 mm kan fylle skjermen; svært langt fra 0,0 sier kommandolinjen fra når koordinatene setter grensen.",
         "Bruk VPORTS på Visning-fanen for å dele Modellrom i 2 eller 4 uavhengige visningsvinduer (f.eks. full oversikt ved siden av en detaljvisning)."
       ],
       "tips": [
@@ -761,7 +762,7 @@
       "steps": [
         "Hvert åpent vindu har sin egen isolerte autolagringsplass (trygt for flere faner og Windows RDS flerbrukerservere).",
         "Små og mellomstore tegninger autolagres raskt til nettleserlagring; store tegninger (4 000+ toppnivåobjekter eller 12 000+ blokkobjekter) bytter automatisk til asynkron IndexedDB-autolagring slik at skriving og panorering aldri stopper opp.",
-        "Hvis et vindu lukkes uventet med ulagrede endringer, klikker du på Gjenopprett autolagring i linjen med tegningsfaner ved neste oppstart.",
+        "Hvis et vindu lukkes uventet med ulagrede endringer, viser startkortet de ulagrede tegningene først ved neste oppstart: klikk Gjenopprett alle eller Gjenopprett på én linje. Ingenting slettes med mindre du velger Forkast og bekrefter; knappen i linjen med tegningsfaner viser listen igjen.",
         "Store tegninger bruker en 2D romlig BVH-indeks, stilgruppert Canvas2D-gjengivelse, synsfeltbeskjæring og todelt tegneflateoppdatering slik at peking, fang, panorering og zooming forblir jevn."
       ],
       "tips": [

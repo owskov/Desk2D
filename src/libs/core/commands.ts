@@ -432,6 +432,7 @@ export function resolveCommandName(input: string, customAliases?: Record<string,
         if (parts[1] === 'A' || parts[1] === 'ALL') return 'ZA';
         if (parts[1] === 'W' || parts[1] === 'WINDOW') return 'ZW';
         if (/^\d*\.?\d+(?:XP|X)?$/i.test(parts[1])) return 'ZOOM';
+        if (/^(P|PREVIOUS|O|OBJECT)$/.test(parts[1])) return 'ZOOM';
       }
       if (
         first &&

@@ -33,10 +33,40 @@ export interface StorageLike {
   key?: (index: number) => string | null;
 }
 
+/** One drawing inside a recovery copy, so the start card can list it without reading the copy (gendan-besked-01). */
+export interface AutosaveDrawingInfo {
+  name: string;
+  fileName?: string;
+  objects: number;
+}
+
+/** What a recovery copy is called: a plain name, or the name plus the drawings it holds. */
+export type AutosaveLabel = string | { name: string; drawings: AutosaveDrawingInfo[] };
+
 export interface AutosaveIndexEntry {
   id: string;
   name: string;
   updatedAt: number;
+  drawings?: AutosaveDrawingInfo[];
+}
+
+/** Valid drawing infos from stored (untrusted) data, or undefined. */
+export function sanitizeDrawingInfos(value: unknown): AutosaveDrawingInfo[] | undefined {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 500) return undefined;
+  const out: AutosaveDrawingInfo[] = [];
+  for (const v of value) {
+    if (!v || typeof v !== 'object') return undefined;
+    const { name, fileName, objects } = v as Record<string, unknown>;
+    if (typeof name !== 'string' || typeof objects !== 'number' || !Number.isFinite(objects) || objects < 0) return undefined;
+    out.push({ name: name.slice(0, 255), objects: Math.floor(objects), ...(typeof fileName === 'string' && fileName ? { fileName: fileName.slice(0, 255) } : {}) });
+  }
+  return out;
+}
+
+function labelParts(label: AutosaveLabel): { name: string; drawings?: AutosaveDrawingInfo[] } {
+  if (typeof label === 'string') return { name: label };
+  const drawings = sanitizeDrawingInfos(label.drawings);
+  return drawings ? { name: label.name, drawings } : { name: label.name };
 }
 
 export interface RecoverableAutosave {
@@ -46,6 +76,7 @@ export interface RecoverableAutosave {
   updatedAt: number;
   isLegacy?: boolean;
   isIdb?: boolean;
+  drawings?: AutosaveDrawingInfo[];
 }
 
 /** A heavy-drawing autosave in IndexedDB: its JSON stays in a Blob until the user restores it. */
@@ -398,7 +429,12 @@ export function detachOwnAutosaveForRecovery(
     }
     if (!moved) return null;
     const nextIndex: AutosaveIndexEntry[] = [
-      { id: recId, name: ownEntry?.name ?? 'Autosave_Restored', updatedAt: ownEntry?.updatedAt ?? nowMs },
+      {
+        id: recId,
+        name: ownEntry?.name ?? 'Autosave_Restored',
+        updatedAt: ownEntry?.updatedAt ?? nowMs,
+        ...(ownEntry?.drawings ? { drawings: ownEntry.drawings } : {}),
+      },
       ...index.filter((e) => e.id !== instanceId),
     ];
     safeWriteIndex(store, nextIndex);
@@ -421,6 +457,10 @@ export function readAutosaveIndex(localStore?: StorageLike | null): AutosaveInde
         (e): e is AutosaveIndexEntry =>
           Boolean(e && typeof e.id === 'string' && typeof e.name === 'string' && typeof e.updatedAt === 'number'),
       )
+      .map((e) => {
+        const drawings = sanitizeDrawingInfos(e.drawings);
+        return drawings ? { id: e.id, name: e.name, updatedAt: e.updatedAt, drawings } : { id: e.id, name: e.name, updatedAt: e.updatedAt };
+      })
       .sort((a, b) => b.updatedAt - a.updatedAt);
   } catch {
     return [];
@@ -463,7 +503,7 @@ function safeWriteIndex(store: StorageLike, entries: AutosaveIndexEntry[]): bool
  */
 export function writeInstanceAutosave(
   instanceId: string,
-  docName: string,
+  docName: AutosaveLabel,
   serialized: string,
   localStore?: StorageLike | null,
   nowMs = Date.now(),
@@ -631,7 +671,7 @@ export function writeInstanceAutosave(
     }
   }
 
-  let nextIndex: AutosaveIndexEntry[] = [{ id: instanceId, name: docName, updatedAt: nowMs }, ...others];
+  let nextIndex: AutosaveIndexEntry[] = [{ id: instanceId, ...labelParts(docName), updatedAt: nowMs }, ...others];
   while (!safeWriteIndex(store, nextIndex)) {
     const tailOthers = nextIndex.slice(1);
     // Also prefer evicting `safeReplaceId` FIRST when only the index write exceeds quota!
@@ -718,6 +758,41 @@ export function releaseInstanceAutosave(
   }
 }
 
+/**
+ * Replace the content of a non-live recovery slot, keeping its time: after the user restored or discarded some of
+ * its drawings, the rest stay recoverable. Never marks the slot live. On failure the slot is left as it was.
+ */
+export function rewriteRecoverySlot(
+  slotId: string,
+  label: AutosaveLabel,
+  raw: string,
+  updatedAt: number,
+  localStore?: StorageLike | null,
+): boolean {
+  const store = localStore === undefined ? safeLocalStorage() : localStore;
+  if (!store) return false;
+  const key = slotId === LEGACY_AUTOSAVE_KEY ? LEGACY_AUTOSAVE_KEY : instanceAutosaveKey(slotId);
+  let prev: string | null = null;
+  try {
+    prev = store.getItem(key);
+    store.setItem(key, raw);
+  } catch {
+    return false;
+  }
+  bumpAutosaveGeneration(slotId);
+  if (slotId === LEGACY_AUTOSAVE_KEY) return true;
+  const next = [...readAutosaveIndex(store).filter((e) => e.id !== slotId), { id: slotId, ...labelParts(label), updatedAt }].sort(
+    (a, b) => b.updatedAt - a.updatedAt,
+  );
+  if (safeWriteIndex(store, next)) return true;
+  try {
+    if (prev !== null) store.setItem(key, prev);
+  } catch {
+    // keep the new content rather than nothing
+  }
+  return prev === null;
+}
+
 /** Remove a consumed recovery slot (either an instance slot or the legacy single-key slot). */
 export function deleteAutosaveSlot(
   slotId: string,
@@ -771,7 +846,7 @@ export function listRecoverableAutosaves(
     try {
       const raw = store.getItem(instanceAutosaveKey(entry.id));
       if (raw) {
-        out.push({ id: entry.id, name: entry.name, raw, updatedAt: entry.updatedAt });
+        out.push({ id: entry.id, name: entry.name, raw, updatedAt: entry.updatedAt, ...(entry.drawings ? { drawings: entry.drawings } : {}) });
         seen.add(entry.id);
       }
     } catch {
@@ -857,6 +932,7 @@ interface IdBAutosaveRecord {
   /** Blob since large-drawing autosaves stream to disk; older slots may still hold a string. */
   raw: string | Blob;
   updatedAt: number;
+  drawings?: AutosaveDrawingInfo[];
 }
 
 /**
@@ -948,7 +1024,7 @@ export function enqueueAutosaveIdbOp<T>(instanceId: string, op: (txCreated: () =
 
 export function writeLargeAutosaveIdb(
   instanceId: string,
-  docName: string,
+  docName: AutosaveLabel,
   raw: string | Blob,
   nowMs = Date.now(),
 ): Promise<boolean> {
@@ -958,7 +1034,7 @@ export function writeLargeAutosaveIdb(
 
 async function writeLargeAutosaveIdbNow(
   instanceId: string,
-  docName: string,
+  docName: AutosaveLabel,
   raw: string | Blob,
   nowMs: number,
   txCreated: () => void,
@@ -971,7 +1047,7 @@ async function writeLargeAutosaveIdbNow(
     return await new Promise<boolean>((resolve) => {
       const tx = db.transaction(IDB_STORE, 'readwrite');
       const store = tx.objectStore(IDB_STORE);
-      store.put({ id: instanceId, name: docName, raw: payload, updatedAt: nowMs } satisfies IdBAutosaveRecord);
+      store.put({ id: instanceId, ...labelParts(docName), raw: payload, updatedAt: nowMs } satisfies IdBAutosaveRecord);
       txCreated();
 
       // Prune oldest inactive IDB recovery slots beyond MAX_INACTIVE_AUTOSAVE_SLOTS
@@ -1028,9 +1104,9 @@ export type LargeAutosaveWriteOutcome = 'written' | 'abandoned' | 'superseded' |
  */
 export async function runLargeAutosaveIdbWrite(
   instanceId: string,
-  docName: string,
+  docName: AutosaveLabel,
   prepare: (isStale: () => boolean) => Promise<Blob | string | null>,
-  write: (instanceId: string, docName: string, raw: string | Blob) => Promise<boolean> = writeLargeAutosaveIdb,
+  write: (instanceId: string, docName: AutosaveLabel, raw: string | Blob) => Promise<boolean> = writeLargeAutosaveIdb,
 ): Promise<LargeAutosaveWriteOutcome> {
   const startGen = autosaveGeneration(instanceId);
   const isStale = () => autosaveGeneration(instanceId) !== startGen;
@@ -1064,10 +1140,10 @@ export async function runLargeAutosaveIdbWrite(
  */
 export function scheduleLargeAutosaveIdbWrite(
   instanceId: string,
-  docName: string,
+  docName: AutosaveLabel,
   prepare: (isStale: () => boolean) => Promise<Blob | string | null>,
   onWritten?: () => void,
-  write: (instanceId: string, docName: string, raw: string | Blob) => Promise<boolean> = writeLargeAutosaveIdb,
+  write: (instanceId: string, docName: AutosaveLabel, raw: string | Blob) => Promise<boolean> = writeLargeAutosaveIdb,
 ): Promise<LargeAutosaveWriteOutcome | 'skipped'> {
   bumpAutosaveGeneration(instanceId);
   const scheduledGen = autosaveGeneration(instanceId);
@@ -1144,6 +1220,7 @@ export async function detachOwnLargeAutosaveIdb(instanceId: string, nowMs = Date
             name: rec.name,
             raw: rec.raw,
             updatedAt: rec.updatedAt || nowMs,
+            ...(rec.drawings ? { drawings: rec.drawings } : {}),
           } satisfies IdBAutosaveRecord);
           store.delete(instanceId);
           detached = true;
@@ -1196,6 +1273,7 @@ export async function listLargeAutosavesIdb(
             raw: r.raw,
             updatedAt: r.updatedAt || 0,
             isIdb: true,
+            ...(sanitizeDrawingInfos(r.drawings) ? { drawings: sanitizeDrawingInfos(r.drawings) } : {}),
           });
         }
         out.sort((a, b) => b.updatedAt - a.updatedAt);

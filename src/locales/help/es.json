@@ -39,7 +39,7 @@
         "Usa la barra superior de acceso rápido para crear un nuevo dibujo en blanco (+ Nuevo), abrir un archivo DWG/DXF/F2D, guardar, exportar DWG/PDF o deshacer/rehacer.",
         "Cambia entre las pestañas de la cinta (Inicio, Insertar, Anotar, Paramétrico, Vista, Herramientas, Edición Pro, Salida) para acceder a todas las herramientas de dibujo técnico 2D, o escribe cualquier comando o alias directamente en la Línea de comandos inferior.",
         "Abre varios dibujos a la vez en la barra de pestañas de dibujo situada sobre la ventana gráfica.",
-        "Inspecciona o edita la geometría seleccionada en el panel izquierdo Propiedades y gestiona las capas en el Administrador de propiedades de capas de la derecha.",
+        "Inspecciona o edita la geometría seleccionada en el panel izquierdo Propiedades y gestiona las capas en el Administrador de propiedades de capas de la derecha. Si selecciona varios objetos del mismo tipo (seis agujeros, todos los textos), Propiedades muestra sus medidas comunes: un solo cambio los modifica todos en un único paso de Deshacer, y Filtro limita una selección mixta a un tipo.",
         "¿Cerraste un panel lateral? Deja una pestaña estrecha de Propiedades o Capas en el borde de la pantalla; haz clic en ella para volver a abrirlo. En la cabecera del panel, el botón de chincheta alterna entre anclado (fijo) y ocultación automática (se despliega al señalar la pestaña del borde), y el botón de flechas mueve el panel al otro lado.",
         "Alterna las ayudas de dibujo (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) y cambia entre Espacio modelo y presentaciones de Espacio papel desde la Barra de estado inferior."
       ],
@@ -120,6 +120,7 @@
         "Mantén pulsado el botón central del ratón y arrastra para encuadrar la vista (o ejecuta el comando PAN y arrastra con el botón izquierdo).",
         "Haz doble clic en el botón central del ratón —o escribe ZE / haz clic en el botón de porcentaje de zoom en la Barra de estado— para ejecutar Zoom extensión y encajar todo el dibujo.",
         "Escribe ZW (Zoom ventana) y haz clic en dos esquinas para acercar con precisión un detalle concreto.",
+        "Escriba Z, luego O y seleccione objetos para hacer zoom en ellos, o P para volver a la vista anterior. Incluso una pieza de 0,001 mm puede llenar la pantalla; muy lejos de 0,0, la línea de comandos indica cuándo las coordenadas limitan el zoom.",
         "Usa VPORTS en la pestaña Vista para dividir el Espacio modelo en 2 o 4 ventanas gráficas independientes (por ejemplo, vista general junto a una vista de detalle)."
       ],
       "tips": [
@@ -742,7 +743,7 @@
       "steps": [
         "Cada ventana abierta tiene su propia ranura de autoguardado aislada (segura para varias pestañas y servidores Windows RDS multiusuario).",
         "Los dibujos pequeños y medianos se autoguardan rápidamente en el almacenamiento del navegador; los dibujos grandes (más de 4000 entidades de nivel superior o más de 12 000 entidades de bloque) cambian automáticamente al autoguardado asíncrono en IndexedDB para que escribir y encuadrar nunca se bloqueen.",
-        "Si una ventana se cierra de forma inesperada con cambios sin guardar, haz clic en Restaurar autoguardado en la barra de pestañas de dibujo al volver a iniciar.",
+        "Si una ventana se cierra de forma inesperada con cambios sin guardar, la tarjeta de inicio muestra primero los dibujos sin guardar al volver a iniciar: haga clic en Restaurar todo o en Restaurar en una línea. No se elimina nada a menos que elija Descartar y lo confirme; el botón de la barra de pestañas de dibujo vuelve a mostrar la lista.",
         "Los dibujos grandes emplean un índice espacial BVH 2D, renderizado Canvas2D agrupado por estilos, recorte por frustum y actualizaciones en doble capa de lienzo para mantener fluidos el puntero, las referencias, el encuadre y el zoom."
       ],
       "tips": [

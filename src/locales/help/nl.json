@@ -44,7 +44,7 @@
         "Gebruik de werkbalk Snelle toegang bovenaan om een nieuwe lege tekening te maken (+ Nieuw), een DWG/DXF/F2D-bestand te openen, op te slaan, naar DWG/PDF te exporteren of Ongedaan maken / Opnieuw uit te voeren.",
         "Wissel tussen de Lint-tabbladen (Start, Invoegen, Annoteren, Parametrisch, Beeld, Extra, Power Edit, Uitvoer) voor alle 2D-tekengereedschappen, of typ een opdracht of alias rechtstreeks in de Opdrachtregel onderaan.",
         "Open meerdere tekeningen tegelijk in de balk met tekeningtabbladen boven de viewport.",
-        "Inspecteer of bewerk geselecteerde geometrie in het paneel Eigenschappen links en beheer lagen in Laageigenschappen beheren rechts.",
+        "Inspecteer of bewerk geselecteerde geometrie in het paneel Eigenschappen links en beheer lagen in Laageigenschappen beheren rechts. Als je meerdere objecten van hetzelfde soort selecteert (zes gaten, alle teksten), toont Eigenschappen hun gedeelde maten: één wijziging past ze allemaal aan in één stap Ongedaan maken, en Filter beperkt een gemengde selectie tot één type.",
         "Een zijpaneel gesloten? Er blijft een smal tabblad Eigenschappen of Lagen aan de schermrand staan — klik erop om het paneel terug te halen. Met de punaise in de paneelkop schakel je tussen vastgezet (gedockt) en automatisch verbergen (schuift uit wanneer je het randtabblad aanwijst), en met de pijlknop verplaats je het paneel naar de andere kant.",
         "Schakel tekenhulpmiddelen (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) in of uit en wissel tussen Modelruimte en Papierruimte-lay-outs op de Statusbalk onderaan."
       ],
@@ -127,6 +127,7 @@
         "Houd de middelste muisknop ingedrukt en sleep om het beeld te pannen (of start de opdracht PAN en sleep met de linkermuisknop).",
         "Dubbelklik op de middelste muisknop — of typ ZE / klik op de zoom-%-knop op de Statusbalk — voor Zoom alles om de volledige tekening in beeld te brengen.",
         "Typ ZW (Zoom venster) en klik op twee hoekpunten om precies op een detail in te zoomen.",
+        "Typ Z en daarna O en selecteer objecten om erop in te zoomen, of P om terug te gaan naar de vorige weergave. Zelfs een onderdeel van 0,001 mm kan het scherm vullen; ver van 0,0 meldt de opdrachtregel wanneer de coördinaten het zoomen begrenzen.",
         "Gebruik VPORTS op het tabblad Beeld om de Modelruimte te splitsen in 2 of 4 onafhankelijke viewports (bijv. het totaaloverzicht naast een detailweergave)."
       ],
       "tips": [
@@ -796,7 +797,7 @@
       "steps": [
         "Elk geopend venster heeft een eigen geïsoleerde autosave-slot (veilig bij meerdere tabbladen en Windows RDS-servers met meerdere gebruikers).",
         "Kleine en middelgrote tekeningen worden snel automatisch opgeslagen in de browseropslag; grote tekeningen (4.000+ hoofdniveau-objecten of 12.000+ blokobjecten) schakelen automatisch over op asynchroon opslaan in IndexedDB zodat typen en pannen nooit blokkeren.",
-        "Sluit een venster onverwacht met niet-opgeslagen wijzigingen, klik dan bij de volgende start op Autosave herstellen in de balk met tekeningtabbladen.",
+        "Sluit een venster onverwacht met niet-opgeslagen wijzigingen, dan toont de startkaart bij de volgende start eerst de niet-opgeslagen tekeningen: klik op Alles herstellen of op Herstellen in één regel. Er wordt niets verwijderd tenzij je Weggooien kiest en bevestigt; de knop in de balk met tekeningtabbladen toont de lijst opnieuw.",
         "Grote tekeningen gebruiken een ruimtelijke 2D BVH-index, per stijl gegroepeerde Canvas2D-rendering, frustum culling en tweelaags canvas-updates zodat aanwijzen, snappen, pannen en zoomen vloeiend blijven."
       ],
       "tips": [

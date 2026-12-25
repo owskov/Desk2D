@@ -146,7 +146,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Use the top Quick Access bar to create a new blank drawing (+ New), open a DWG/DXF/F2D file, save, export DWG/PDF, or undo/redo.',
       'Switch Ribbon tabs (Home, Insert, Annotate, Parametric, View, Tools, Power Edit, Output) to access all 2D drafting tools, or type any command or alias directly in the bottom Command Line.',
       'Open multiple drawings simultaneously in the Drawing Tabs bar above the viewport.',
-      'Inspect or edit selected geometry on the left Properties panel and manage layers on the right Layer Properties Manager.',
+      'Inspect or edit selected geometry on the left Properties panel and manage layers on the right Layer Properties Manager. With several objects of the same kind selected (six holes, all texts), Properties shows their shared sizes: one change sets them all as one Undo step, and Filter narrows a mixed selection to one type.',
       'Closed a side panel? It leaves a slim Properties or Layers tab on the screen edge — click it to bring the panel back. In the panel header, the pin button switches between pinned (docked) and auto-hide (slides out when you point at the edge tab), and the arrows button moves the panel to the other side.',
       'Toggle drafting aids (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) and switch between Model Space and Paper Space layouts along the bottom Status Bar.',
     ],
@@ -198,6 +198,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Hold the middle mouse button and drag to pan the view (or run the PAN command and drag with the left mouse button).',
       'Double-click the middle mouse button — or type ZE / click the zoom % button on the Status Bar — to run Zoom Extents and fit the entire drawing.',
       'Type ZW (Zoom Window) and click two corners to zoom tightly into a specific detail.',
+      'Type Z, then O and pick objects to zoom to them, or P to return to the previous view. Even a part 0.001 mm wide can fill the screen; very far from 0,0 the Command Line says when the coordinates stop the zoom.',
       'Use VPORTS on the View tab to split Model Space into 2 or 4 independent viewports (e.g. full extents alongside a detail view).',
     ],
     tips: [
@@ -542,7 +543,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     steps: [
       'Every open window has its own isolated autosave slot (safe for multiple tabs and Windows RDS multi-user servers).',
       'Small and medium drawings autosave rapidly to browser storage; large drawings (4,000+ top-level entities or 12,000+ block entities) automatically switch to asynchronous IndexedDB autosave so typing and panning never stall.',
-      'If a window closes unexpectedly with unsaved changes, click Restore Autosave in the Drawing Tabs bar on your next launch.',
+      'If a window closes unexpectedly with unsaved changes, your next launch shows the unsaved drawings first on the start card: click Restore all, or Restore on one line. Nothing is deleted unless you choose Discard and confirm; the button in the Drawing Tabs bar shows the list again.',
       'Large drawings use a 2D spatial BVH index, style-batched Canvas2D rendering, frustum culling, and dual-layer canvas updates so hovering, snapping, panning, and zooming stay smooth.',
     ],
     tips: [
