@@ -187,10 +187,9 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
     const m = measureBuilderDimensionValue(doc, dKind, compatibleEntities);
     return m !== null && Number.isFinite(m) ? String(Number(m.toFixed(6))) : null;
   }, [cat, dKind, doc, compatibleEntities, bounds.min]);
-  useEffect(() => {
-    // Untouched: always show what the current selection measures (empty = "the size you pick"), never a stale number.
-    if (!exprTouched) setExpr(measuredText ?? '');
-  }, [measuredText, exprTouched]);
+  // Derived synchronously during render (never in a post-paint useEffect) so switching constraint kind
+  // or selection never overwrites input.value asynchronously under a fast user's cursor or selection.
+  const shownExpr = exprTouched ? expr : (measuredText ?? '');
 
   // Objects, rule, value and the drawing's rules the current result refers to. When any of them changes (another
   // selection, kind or value, or a rule edited elsewhere), an earlier conflict message and its fix no longer apply.
@@ -198,7 +197,7 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
     cat,
     activeKind,
     compatibleIds,
-    cat === 'dimensional' ? [expr, exprTouched, paramName, overwriteExistingParam] : null,
+    cat === 'dimensional' ? [shownExpr, exprTouched, paramName, overwriteExistingParam] : null,
     (doc.constraints ?? []).map((c) => `${c.id}:${c.expression ?? ''}:${c.targetValue ?? ''}`),
   ]);
   useEffect(() => {
@@ -367,7 +366,7 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
               {t(uiLang, 'Value', 'Værdi')}
               <input
                 type="text"
-                value={expr}
+                value={shownExpr}
                 data-testid="constraint-value-input"
                 list="param-name-suggestions"
                 onChange={(e) => {
