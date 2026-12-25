@@ -1,5 +1,21 @@
-import { DEG2RAD, dist, Point2D, polarPoint, sub } from '@geom/index';
+import { DEG2RAD, dist, Point2D, polarPoint, RAD2DEG, sub } from '@geom/index';
 import type { CadUnit, UcsState } from './types';
+
+/**
+ * Angle of the current UCS X axis in radians CCW, 0 without a UCS (tekst-i-drejet-ucs-01). Angles typed in a command
+ * and the default direction of new objects (text, blocks, rectangles, polygons, hatch patterns, arrays, construction
+ * lines, leader text) are measured from it, as in AutoCAD LT. Without a rotated UCS it is exactly 0, so nothing changes.
+ */
+export function ucsRotation(ucs?: UcsState | null): number {
+  const r = ucs?.rotation;
+  return typeof r === 'number' && Number.isFinite(r) ? r : 0;
+}
+
+/** {@link ucsRotation} in degrees. */
+export function ucsRotationDeg(ucs?: UcsState | null): number {
+  const r = ucsRotation(ucs);
+  return r === 0 ? 0 : r * RAD2DEG;
+}
 
 function ucsLocalToWorld(p: Point2D, ucs?: UcsState | null): Point2D {
   if (!ucs) return p;

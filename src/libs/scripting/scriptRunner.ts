@@ -1,5 +1,6 @@
 import {
   CadDocument,
+  dashCommandName,
   layersStructurallyEqual,
   preserveViewLayerFlags,
   resolveCommandName,
@@ -23,6 +24,8 @@ import {
   syncCommandStateWithDoc,
 } from '../../engine/commandRunner';
 import { isAngleInputStep, readTypedAngle } from '../../engine/angleInput';
+import { ARRAY_CLI_CMD, scriptArrayPreset, startArrayPrompts } from '../../engine/arrayCommandLine';
+import { isDashWord, scriptDashNoOptionsText, scriptDialogStopText } from '@core/scriptDialogStop';
 import {
   finalizeScriptDocMutation,
   HostActionSnapshot,
@@ -705,6 +708,17 @@ function* runCadScriptSteps(
 
   let errTokIdx = -1;
   const totalLines = lines.length;
+  /** What follows token `at` on the same script line, as written (for a dash word that takes no options). */
+  const restOfLine = (at: number): string => {
+    const parts: string[] = [];
+    for (let j = at + 1; j < tokens.length && tokens[j].lineIdx === tokens[at].lineIdx; j++) {
+      if (tokens[j].value.trim() !== '') parts.push(tokens[j].value);
+    }
+    return parts.join(' ');
+  };
+  /** The command and input that opened a dialog in the middle of a command: "HATCH S", or "BLOCK" after Enter. */
+  const midCommandWord = (state: ActiveCommandState, input: string): string =>
+    `${state.name.replace(/_PICK$/, '')} ${input.trim()}`.trim();
   for (let i = 0; i < tokens.length; i++) {
     errTokIdx = i;
     // A .scr cannot loop, so there is no step or time limit: it runs to its end (script-lang-koersel-01).
@@ -785,6 +799,10 @@ function* runCadScriptSteps(
         if (feed !== null) {
           const cur: ActiveCommandState = activeState;
           const cmdRes = handleCommandInput(cur, feed, currentDoc, null, 5, prevSelection);
+          if (cmdRes.openDialog) {
+            error = scriptDialogStopText(midCommandWord(cur, feed), cmdRes.openDialog);
+            break;
+          }
           const inv = cmdRes.logs?.some((l) => l.startsWith('Invalid input'));
           applyResult(cmdRes, cur.name);
           if (inv) {
@@ -866,12 +884,15 @@ function* runCadScriptSteps(
         commandsExecuted++;
         continue;
       }
-      const isDashLayer = /^'?[_.]*-(LAYER|LA)$/i.test(rawUp);
-      const cmdName = isDashLayer ? '-LAYER' : resolveCommandName(token);
+      let cmdName = dashCommandName(rawUp) ?? resolveCommandName(token);
       if (!cmdName) {
         error = unknownCommandMessage(token, registeredCommands);
         break;
       }
+      // A script cannot fill in the Array panel: ARRAY, ARRAYRECT, ARRAYPOLAR and ARRAYPATH answer the -ARRAY
+      // prompts on the next lines instead (array-fra-script-01).
+      const arrayPreset = cmdName === 'ARRAY' ? scriptArrayPreset(token) : undefined;
+      if (cmdName === 'ARRAY') cmdName = ARRAY_CLI_CMD;
       if (currentDoc.activeSpace !== 'model' && !PAPER_SPACE_SAFE_SCRIPT_COMMANDS.has(cmdName)) {
         const layoutName = currentDoc.layouts.find((l) => l.id === currentDoc.activeSpace)?.name ?? 'Paper Space';
         error = `Paper Space is active ("${layoutName}"): "${cmdName}" targets Model Space geometry. Switch to Model Space (MSPACE) first.`;
@@ -1045,12 +1066,21 @@ function* runCadScriptSteps(
         if (i + 1 < tokens.length && !tokens[i + 1].quoted && TOGGLE_ARG_RE.test(tokens[i + 1].value.trim())) {
           arg = tokens[++i].value.trim();
         }
+        // "-OSNAP END": the mode list after the dash word would run as commands.
+        const toggleRest = arg === undefined && isDashWord(token) ? restOfLine(i) : '';
+        if (toggleRest) {
+          error = scriptDashNoOptionsText(token, toggleRest);
+          break;
+        }
         const res = applyDraftingToggle(cmdName, arg, currentDoc);
         applyResult(res);
         commandsExecuted++;
         continue;
       }
-      let res = startCommand(cmdName, currentDoc, selection);
+      const startName = cmdName;
+      const begin = (sel: ReadonlySet<string>) =>
+        startName === ARRAY_CLI_CMD ? startArrayPrompts(currentDoc, sel, arrayPreset) : startCommand(startName, currentDoc, sel);
+      let res = begin(selection);
       // Objects selected before the run act as PICKFIRST and skip "Select objects:". When the script names its
       // own selection right after the command (`MOVE P`, `ERASE L`, `COPY ALL`), ask for it instead.
       const nextSel = i + 1 < tokens.length ? tokens[i + 1] : undefined;
@@ -1063,7 +1093,17 @@ function* runCadScriptSteps(
         !nextSel.isLisp &&
         /^(P|PREVIOUS|L|LAST|ALL)$/i.test(nextSel.value.trim())
       ) {
-        res = startCommand(cmdName, currentDoc, new Set<string>());
+        res = begin(new Set<string>());
+      }
+      // A dialog cannot be answered from a script: stop here, so its answers on the next lines never run as commands.
+      if (res.openDialog) {
+        error = scriptDialogStopText(token, res.openDialog);
+        break;
+      }
+      const dashRest = res.nextState === null && isDashWord(token) ? restOfLine(i) : '';
+      if (dashRest) {
+        error = scriptDashNoOptionsText(token, dashRest);
+        break;
       }
       const unknown = res.logs?.some((l) => l.startsWith('Unknown command'));
       applyResult(res, cmdName);
@@ -1171,6 +1211,10 @@ function* runCadScriptSteps(
     }
 
     const res = handleCommandInput(curState, resolvedToken, currentDoc, null, 5, prevSelection);
+    if (res.openDialog) {
+      error = scriptDialogStopText(midCommandWord(curState, resolvedToken), res.openDialog);
+      break;
+    }
     const invalid = res.logs?.some((l) => l.startsWith('Invalid input'));
     applyResult(res, curState.name);
 
@@ -1189,7 +1233,8 @@ function* runCadScriptSteps(
   if (!error && activeState !== null) {
     const finalState: ActiveCommandState = activeState;
     const res = handleCommandInput(finalState, '', currentDoc, null, 5, prevSelection);
-    applyResult(res, finalState.name);
+    if (res.openDialog) error = scriptDialogStopText(midCommandWord(finalState, ''), res.openDialog);
+    else applyResult(res, finalState.name);
   }
 
   const requestedHostActions: HostActionSnapshot[] = requestedHostActionsRaw.map((h) => ({

@@ -11,8 +11,10 @@ import {
   type PaperSizeName,
   type PaperViewport,
   nothingToPrintLine,
+  mixedMonochromeText,
   nothingToPrintText,
   openLayersLabel,
+  untouchedSheetsLeftOutText,
   sheetPrintsNothing,
 } from '@core/index';
 import {
@@ -410,6 +412,9 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     return chosen.length > 0 && chosen.every((l) => sheetPrintsNothing(d, l));
   }, [sourceDoc, modelOnly, publishIds, publishSheetsOnly]); // eslint-disable-line react-hooks/exhaustive-deps
   const titleBlockCount = selectedSheets.filter(titleBlockOn).length;
+  // Said before the export, the same as Export All as PDF: untouched default sheets not ticked, and mixed colour.
+  const publishUntouchedLeftOut = modelOnly ? 0 : publishDoc.layouts.filter((l) => isPristineDefaultLayout(l) && !publishIds.has(l.id)).length;
+  const publishBwSheets = selectedSheets.filter((l) => l.monochrome).length;
   const ownTitleSheets = selectedSheets.filter((l) => ownTitleOf(l).status === 'found');
   const setPublishTitleBlock = (on: boolean) => {
     if (modelOnly) {
@@ -949,6 +954,16 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                 {ownTitleSheets.some(titleBlockOn)
                   ? tr("Desk2D's title block will be printed over the sheet's own content.")
                   : tr("Sheets that already have their own title block are printed without Desk2D's.")}
+              </span>
+            )}
+            {publishUntouchedLeftOut > 0 && (
+              <span className="prop-hint" role="status" data-testid="sheets-publish-untouched">
+                {untouchedSheetsLeftOutText(publishUntouchedLeftOut, uiLang)}
+              </span>
+            )}
+            {publishBwSheets > 0 && publishBwSheets < selectedSheets.length && (
+              <span className="prop-hint" role="status" data-testid="sheets-publish-mixed-colour">
+                {mixedMonochromeText(publishBwSheets, selectedSheets.length, 'publish', uiLang)}
               </span>
             )}
             <NestExportChoice info={nestInfo} uiLang={uiLang} sheetsOnly={nestSheetsOnly} onChange={setNestSheetsOnly} name="publish-nest" />

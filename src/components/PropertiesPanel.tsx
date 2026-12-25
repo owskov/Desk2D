@@ -1647,6 +1647,21 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     {numField('Rotation °', single.rotation * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'image') c.rotation = v * DEG2RAD; }))}
                     {numField('Opacity', single.opacity, (v) => updateSingle((c) => { if (c.type === 'image') c.opacity = Math.max(0.05, Math.min(1, v)); }), 0.1,
                       tr('On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.'))}
+                    {/* sort-paa-moerkt-01: a scan to draw on stays dimmed (default); a photo or logo can be shown at full strength. */}
+                    <div className="prop-row" data-testid="prop-image-underlay" title={tr('On: the image is dimmed on screen so the lines you draw on top stay visible (good for a scan). Off: the image is shown at full strength, as it prints (good for photos and logos).')}>
+                      <label htmlFor={`${checkUid}-13`}>{tr('Show as underlay')}</label>
+                      <input
+                        id={`${checkUid}-13`}
+                        type="checkbox"
+                        data-testid="prop-image-underlay-toggle"
+                        disabled={singleLocked}
+                        checked={single.underlay !== false}
+                        onChange={(e) => {
+                          const on = e.target.checked;
+                          updateSingle((c) => { if (c.type === 'image') { if (on) delete c.underlay; else c.underlay = false; } });
+                        }}
+                      />
+                    </div>
                   </>
                 )}
 

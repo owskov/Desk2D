@@ -85,7 +85,9 @@ import { parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDAT
 import { getTableRecord, putTableRecord, resolveTableNameCase } from '@core/tableNames';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
 import { applyFileObjects } from '@core/fileObjects';
+import { imageFromFileRecord, PENDING_IMAGE_DEF, resolveImageFiles } from '@core/imageExchange';
 import { applyFileDimensionAssociations, type FileDimAssoc, type FileDimAssocRef } from '@core/dimensionAssociation';
+import { fileDimLayer } from '@core/dimLayerFile';
 import {
   adjustMTextAnchorToTopLeft,
   cleanAutoCadMText,
@@ -1610,6 +1612,28 @@ function convertDwgEntity(
       ];
     }
 
+    case 'IMAGE': {
+      // billede-i-dxf-01: a raster picture that links to its picture file (IMAGEDEF, resolved after the objects are
+      // read). It opens as a placeholder until the picture file is given: never a cut line.
+      const e = ent as unknown as { position?: Point2D; uPixel?: Point2D; vPixel?: Point2D; imageSize?: Point2D; imageDefHandle?: string;
+        clipping?: number; flags?: number; fade?: number; countBoundaryPoints?: number; clippingBoundaryPath?: Array<{ x: number; y: number; z?: number }> };
+      if (!e.position || !e.uPixel || !e.vPixel || !e.imageSize) return [];
+      // LibreDWG reads the 2D clip vertices into 3D points: read the numbers back in pairs, and only when they fit.
+      let clip: Point2D[] | undefined;
+      const count = Number(e.countBoundaryPoints) || 0;
+      if (e.clipping && count >= 2 && Array.isArray(e.clippingBoundaryPath)) {
+        const nums = e.clippingBoundaryPath.flatMap((p) => [p.x, p.y, p.z ?? 0]).slice(0, count * 2);
+        const pts = Array.from({ length: count }, (_, i) => ({ x: nums[i * 2], y: nums[i * 2 + 1] }));
+        const fits = (v: number, max: number) => Number.isFinite(v) && v >= -1 && v <= max + 1;
+        if (pts.every((p) => fits(p.x, e.imageSize!.x) && fits(p.y, e.imageSize!.y))) clip = pts;
+      }
+      const image = imageFromFileRecord({ position: e.position, u: e.uPixel, v: e.vPixel, pixels: { w: e.imageSize.x, h: e.imageSize.y },
+        ...(clip ? { clip } : {}), file: '' });
+      if (!image) return [];
+      return [{ ...base, type: 'image', ...image, opacity: Math.max(0.05, Math.min(1, 1 - (Number(e.fade) || 0) / 100)),
+        file: PENDING_IMAGE_DEF + String(e.imageDefHandle ?? '').trim().toUpperCase().replace(/^0+(?=[0-9A-F])/, '') } as CadEntity];
+    }
+
     case 'WIPEOUT': {
       const e = ent as DwgWipeoutEntity;
       if (!e.clippingBoundaryPath || !e.position) return [];
@@ -2002,6 +2026,40 @@ function extractRawTextMap(
     // Graceful fallback if LibreDWG version lacks raw wasm dynapi iteration
   }
   return map;
+}
+
+/** maal-paa-valgt-lag-01: DICTIONARYVAR objects (fixed type 625) by handle, read with dynapi like DIMASSOC. */
+function extractDictionaryVars(libredwg: LibreDwg, dwgPtr: number): Map<string, string> {
+  const map = new Map<string, string>();
+  try {
+    const ld = libredwg as any;
+    const wasm = ld.wasmInstance;
+    const numObjs = Number(ld.dwg_get_num_objects?.(dwgPtr) ?? 0);
+    for (let i = 0; i < numObjs; i++) {
+      const obj = ld.dwg_get_object(dwgPtr, i);
+      if (!obj || ld.dwg_object_get_fixedtype(obj) !== 625) continue;
+      const hObj = ld.dwg_object_get_handle_object(obj);
+      const handleKey = hObj && hObj.value !== undefined ? BigInt(hObj.value).toString(16).toUpperCase() : '';
+      const tio = handleKey ? ld.dwg_object_to_object_tio?.(obj) : null;
+      const res = tio ? wasm?.dwg_dynapi_entity_value?.(tio, 'strvalue') : null;
+      const str = res?.success ? (res.bin && ld.decoder ? ld.decoder.decode(res.bin) : res.data) : undefined;
+      if (typeof str === 'string') map.set(handleKey, str);
+    }
+  } catch {
+    // Older libredwg-web without dynapi: DIMLAYER stays Automatic.
+  }
+  return map;
+}
+
+/** DIMLAYER of a DWG (AcDbVariableDictionary → DICTIONARYVAR), if the drawing sets it. */
+function dwgDimLayer(db: DwgDatabase, vars: ReadonlyMap<string, string>): string | undefined {
+  if (!vars.size) return undefined;
+  const objects = ((db as { objects?: Record<string, unknown> }).objects ?? {}) as Record<string, unknown[] | undefined>;
+  const dicts = new Map<string, Array<[string, string]>>();
+  for (const d of (objects.DICTIONARY ?? []) as Array<{ handle?: unknown; entries?: Record<string, unknown> }>) {
+    dicts.set(dwgHandleText(d.handle), Object.entries(d.entries ?? {}).map(([k, v]) => [k, dwgHandleText(v)]));
+  }
+  return fileDimLayer(dicts, new Map([...vars].map(([h, v]) => [dwgHandleText(h), v])), decodeDxfSymbolName);
 }
 
 interface StyleExtraData {
@@ -2975,6 +3033,10 @@ function convertDwgDatabase(
   doc.blocks = blocks;
   doc.entities = entities;
   doc.layers = withoutUnusedStarterLayers(doc, sourceLayers);
+  // maal-paa-valgt-lag-01: the file's current layer (CLAYER), as for DXF, so new objects go where the drawing left off.
+  const clayer = typeof hdr?.CLAYER === 'string' ? decodeDxfSymbolName(hdr.CLAYER.trim()) : '';
+  const currentHit = clayer ? doc.layers.find((l) => l.name.toLowerCase() === clayer.toLowerCase()) : undefined;
+  if (currentHit) doc.currentLayer = currentHit.name;
   restoreDesk2dDynamicInserts(doc);
   applyDwgGroupsAndLayerStates(doc, db, sourceHandle, layerHandleToName);
   // After the groups: an XREF keeps the group of the INSERT it was written as.
@@ -2983,6 +3045,13 @@ function convertDwgDatabase(
   applyOwnTitleBlockDefault(doc, doc.layouts);
   // maal-kobling-dxf-dwg-01: after the groups, which find their objects by the objects read.
   if (dimAssocs?.length) applyFileDimensionAssociations(doc, dimAssocs, dwgObjectsByHandle(doc, sourceHandle));
+  // billede-i-dxf-01: each picture gets the file its IMAGEDEF names (relative, or only the name).
+  const imageDefs = new Map<string, { file: string }>();
+  for (const d of ((db.objects as { IMAGEDEF?: Array<{ handle?: unknown; fileName?: unknown }> } | undefined)?.IMAGEDEF ?? [])) {
+    const handle = String(d?.handle ?? '').trim().toUpperCase().replace(/^0+(?=[0-9A-F])/, '');
+    if (handle) imageDefs.set(handle, { file: typeof d.fileName === 'string' ? d.fileName : '' });
+  }
+  resolveImageFiles(doc, imageDefs);
   return { doc, droppedCount, droppedTypes, tablesLowered };
 }
 
@@ -3280,6 +3349,8 @@ export function convertLibreDwgPtrToCadDocument(
   // names are resolved: the tags are keyed by the objects as read.
   restoreArraysFromFile(converted, (e) => dwgArrayTags.get(e));
   const doc = resolveCaseNames(converted, replaced);
+  const dimLayer = dwgDimLayer(database, extractDictionaryVars(libredwg, dwgPtr));
+  if (dimLayer) doc.settings = { ...doc.settings, dimLayer };
   // Count 3D/ACIS/proxy entities (such as HELIX, 3DSOLID, REGION, BODY, SURFACE, MESH, OLE2FRAME) owned directly
   // by *Model_Space or *Paper_Space* that LibreDWG's convertEx omits from both database.entities and stats.unknownEntityCount.
   // Note: LibreDWG's raw POLYLINE_3D converts to POLYLINE3D and IS imported by Desk2D, so it is intentionally excluded here.

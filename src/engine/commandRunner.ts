@@ -227,8 +227,9 @@ import {
   type SketchDimPayload,
 } from './sketchDimCommands';
 import { annotationLayerFor, createVerbFirstPickState } from './annotatePlacement';
-import { dimLayerNote } from '@core/annotationLayer';
+import { dimLayerNote, dimLayerOutcome } from '@core/annotationLayer';
 import { BOLTHOLES_CMD, boltHolesPicked, startBoltHoles } from './boltHoles';
+import { ARRAY_CLI_CMD, arrayObjectsPicked, handleArrayPromptInput, handleArrayPromptPoint, isArrayPromptPickStep, startArrayPrompts } from './arrayCommandLine';
 import { findBlocksNothingPicked, tryHandleFindBlocksInput, tryStartFindBlocksCommand } from './findBlocksCommand';
 import { isLayerMergePickStep, isLayerMergeTextStep, tryHandleLayerMergeInput, tryHandleLayerMergePoint, tryStartLayerMergeCommand } from './layerMergeCommand';
 import { isRenameTextStep, tryHandleRenameInput, tryStartRenameCommand } from './renameCommand';
@@ -1044,6 +1045,7 @@ const SELECT_STEP_OWNERS: ReadonlySet<string> = new Set(['REGION', 'UNION', 'SUB
 export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (!state || state.pointModifier) return false;
   if (state.name === 'UX_PICK' && state.mode === 'array-path') return true;
+  if (isArrayPromptPickStep(state)) return true;
   if (state.mode === 'SELECT' || state.mode === 'PICKOBJ') return true;
   if (isLayerMergePickStep(state)) return true;
   const powerPick = powerEditObjectPick(state);
@@ -1143,6 +1145,8 @@ export interface CommandActionOutcome {
   gapPoints?: Point2D[];
   details?: string[];
   hatchGapRepair?: HatchGapRepairOffer;
+  /** New dimensions went on this layer, not the current one: the banner offers to move them (maal-paa-valgt-lag-01). */
+  dimLayerMove?: { layer: string };
   /** Everything chosen is on these locked layers: the app offers one button that unlocks them (laast-lag-besked-01). */
   lockedLayers?: string[];
 }
@@ -1792,6 +1796,7 @@ function startCommandInner(
   const v3Start = tryStartV3Command(name, doc, selectedIds);
   if (v3Start) return v3Start;
   if (name === BOLTHOLES_CMD) return startBoltHoles(doc, selectedIds);
+  if (name === ARRAY_CLI_CMD) return startArrayPrompts(doc, selectedIds);
   const v4Start = tryStartV4Command(name, doc, selectedIds);
   if (v4Start) return v4Start;
   const v5Start = tryStartV5Command(name, doc, selectedIds);
@@ -3367,9 +3372,10 @@ export { DIM_LAYER_NOTE } from '@core/annotationLayer';
  * New dimensions and leaders go where the drawing already keeps its dimensions (a received drawing's own dimension
  * layer, else a dimension layer by name, else the current layer), and the history says so (gns-lag-blokke-01).
  */
-function newDimLayer(doc: CadDocument, cmd: string): { layer: string; note: string[] } {
+function newDimLayer(doc: CadDocument, cmd: string): { layer: string; note: string[]; outcome?: CommandActionOutcome } {
   const layer = annotationLayerFor(doc, 'dim');
-  return { layer, note: dimLayerNote(doc, cmd, layer) };
+  // maal-paa-valgt-lag-01: shown above the command line too, with a one-click move to the current layer.
+  return { layer, note: dimLayerNote(doc, cmd, layer), outcome: dimLayerOutcome(doc, cmd, layer) };
 }
 
 export function handleCommandPoint(
@@ -3391,6 +3397,8 @@ function handleCommandPointInner(
 ): CommandActionResult {
   const layerMergePt = tryHandleLayerMergePoint(state, worldPt, doc, pickTol);
   if (layerMergePt) return layerMergePt;
+  const arrayPt = handleArrayPromptPoint(state, worldPt, doc, pickTol);
+  if (arrayPt) return arrayPt;
   if (state.name === 'ROTATE') {
     if (state.mode === 'REF_BASE') {
       return {
@@ -5674,6 +5682,7 @@ function handleCommandPointInner(
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
         logs: [`${state.name} created${ent.assocRef1 || ent.assocRef2 ? ' (associative)' : ''}.`, ...dimLayer.note],
+        ...(dimLayer.outcome ? { outcome: dimLayer.outcome } : {}),
       };
     }
 
@@ -5700,6 +5709,7 @@ function handleCommandPointInner(
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
         logs: ['DIMANGULAR created.', ...dimLayer.note],
+        ...(dimLayer.outcome ? { outcome: dimLayer.outcome } : {}),
       };
     }
 
@@ -5748,6 +5758,7 @@ function handleCommandPointInner(
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
         logs: [`${state.name} created.`, ...dimLayer.note],
+        ...(dimLayer.outcome ? { outcome: dimLayer.outcome } : {}),
       };
     }
 
@@ -6081,6 +6092,7 @@ function handleCommandPointInner(
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
         logs: ['DIMARC created.', ...dimLayer.note],
+        ...(dimLayer.outcome ? { outcome: dimLayer.outcome } : {}),
       };
     }
 
@@ -6106,6 +6118,7 @@ function handleCommandPointInner(
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
         logs: ['DIMORDINATE created.', ...dimLayer.note],
+        ...(dimLayer.outcome ? { outcome: dimLayer.outcome } : {}),
       };
     }
 
@@ -6181,6 +6194,7 @@ function handleCommandPointInner(
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
         logs: dimLayer.note,
+        ...(dimLayer.outcome ? { outcome: dimLayer.outcome } : {}),
       };
     }
 
@@ -6242,6 +6256,8 @@ function handleCommandInputInner(
 ): CommandActionResult {
   const uxPointIn = tryHandleUxPointPickInput(state, rawInput, doc, cursorWorld);
   if (uxPointIn) return uxPointIn;
+  const arrayIn = handleArrayPromptInput(state, rawInput, doc, cursorWorld, pickTol);
+  if (arrayIn) return arrayIn;
   const sketchDimIn = tryHandleSketchDimInput(state, rawInput, doc);
   if (sketchDimIn) return sketchDimIn;
   // ELLIPSE has no isocircle: answer the I option users know with the half-axes, and keep waiting for the center.
@@ -6402,6 +6418,7 @@ function handleCommandInputInner(
       docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
       pushUndo: true,
       logs: [`LEADER created: "${ent.text}".`, ...dimLayer.note],
+      ...(dimLayer.outcome ? { outcome: dimLayer.outcome } : {}),
     };
   }
 
@@ -6822,6 +6839,7 @@ function handleCommandInputInner(
           logs: [`${state.name}: Cancelled (select at least ${minNeeded} object${minNeeded > 1 ? 's' : ''}).`],
         };
       }
+      if (state.name === ARRAY_CLI_CMD) return arrayObjectsPicked(state, doc, chosen);
       return startCommand(state.name, doc, chosen);
     }
     const pickCoord = parseCadInput(trimmed, state.basePoint, cursorWorld, doc.ucs);
