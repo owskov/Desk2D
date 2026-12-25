@@ -297,7 +297,7 @@ import {
   attributeDefaultValues,
 } from '@core/index';
 import { pdfUnderlaysInDrawing } from '@core/pdfUnderlayExchange';
-import { fillLinkedImages, isPictureFileName, linkedImageNames, missingImageFiles, pictureFileKey, pictureMimeType, planOpenTogether } from '@core/imageExchange';
+import { fillLinkedImages, isPictureFileName, linkedImageNames, missingImageFiles, pictureFileKey, pictureMimeType, planOpenTogether, unmatchedBatchPictures } from '@core/imageExchange';
 import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '@core/previewGate';
 import { doubleClickEditFor, type DoubleClickEdit } from '@core/doubleClickEdit';
 import { prepareImportedScene } from './libs/core/entityOps';
@@ -939,23 +939,51 @@ async function captureOpenedSourceFileBytes(file: File | DesktopDxf): Promise<Ca
  * Picture files chosen with drawings in one Open, drop or desktop open (billede-i-dxf-01, billednavn-dxf-01): by
  * `pictureFileKey`; names chosen twice as different files, which are never guessed; and the names a drawing used.
  */
-interface BatchPictures { files: Map<string, File>; ambiguous: Set<string>; used: Set<string> }
+interface BatchPictures { files: Map<string, File>; ambiguous: Set<string>; used: Set<string>; notices: string[] }
+
+/** Read a picture file as a data URL, inferring its image MIME type from its name when the OS/browser omits it. */
+async function readPictureDataUrl(picture: File): Promise<string> {
+  const mime = picture.type && /^image\//i.test(picture.type) ? picture.type : pictureMimeType(picture.name);
+  const source: Blob = mime && picture.type !== mime ? new Blob([picture], { type: mime }) : picture;
+  const dataUrl = await new Promise<string>((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => resolve('');
+    reader.readAsDataURL(source);
+  });
+  return /^data:image\//i.test(dataUrl) ? dataUrl : '';
+}
+
+/** Read every batch picture that one or more drawings link to and still miss; marks all linked batch files as taken. */
+async function readBatchPicturesForDocs(
+  docs: readonly CadDocument[],
+  batch: BatchPictures | undefined,
+): Promise<Array<{ name: string; fileName: string; dataUrl: string }>> {
+  if (!batch) return [];
+  const missingByKey = new Map<string, string>();
+  for (const d of docs) {
+    for (const key of linkedImageNames(d)) {
+      if (batch.files.has(key) || batch.ambiguous.has(key)) batch.used.add(key);
+    }
+    for (const name of missingImageFiles(d)) {
+      const key = pictureFileKey(name);
+      if (!missingByKey.has(key)) missingByKey.set(key, name);
+    }
+  }
+  const loaded: Array<{ name: string; fileName: string; dataUrl: string }> = [];
+  for (const [key, name] of missingByKey) {
+    const picture = batch.files.get(key);
+    if (!picture) continue;
+    const dataUrl = await readPictureDataUrl(picture);
+    if (dataUrl) loaded.push({ name, fileName: picture.name, dataUrl });
+  }
+  return loaded;
+}
 
 /** Show each picture file that came with the drawing in the images that link to it; marks those files as taken. */
 async function fillFromBatchPictures(doc: CadDocument, batch: BatchPictures | undefined): Promise<CadDocument> {
-  if (!batch) return doc;
-  for (const key of linkedImageNames(doc)) if (batch.files.has(key) || batch.ambiguous.has(key)) batch.used.add(key);
-  for (const name of missingImageFiles(doc)) {
-    const picture = batch.files.get(pictureFileKey(name));
-    if (!picture) continue;
-    const dataUrl = await new Promise<string>((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || ''));
-      reader.onerror = () => resolve('');
-      reader.readAsDataURL(picture);
-    });
-    if (/^data:image\//i.test(dataUrl)) doc = fillLinkedImages(doc, name, dataUrl).doc;
-  }
+  const loaded = await readBatchPicturesForDocs([doc], batch);
+  for (const item of loaded) doc = fillLinkedImages(doc, item.name, item.dataUrl).doc;
   return doc;
 }
 
@@ -5322,20 +5350,17 @@ export const App: React.FC = () => {
   // billede-i-dxf-01: a picture file whose name a placeholder links to (a file's IMAGE) shows it in every such
   // placeholder of the drawing instead of being placed as a new picture. True when it was used that way.
   const fillLinkedPicture = useCallback((file: File): boolean => {
-    const wanted = file.name.toLowerCase();
-    if (!missingImageFiles(doc).some((n) => n.toLowerCase() === wanted)) return false;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result || '');
-      if (!/^data:image\//i.test(dataUrl)) return;
+    const wanted = pictureFileKey(file.name);
+    if (!missingImageFiles(doc).some((n) => pictureFileKey(n) === wanted)) return false;
+    void readPictureDataUrl(file).then((dataUrl) => {
+      if (!dataUrl) return;
       const n = fillLinkedImages(doc, file.name, dataUrl).filled;
       if (!n) return;
       commitDocChange((d) => fillLinkedImages(d, file.name, dataUrl).doc, true);
       const note = formatUi(tUi(n === 1 ? 'imageLink.found.one' : 'imageLink.found.many', uiLang), { n, file: file.name });
       setFileNotice(note);
       appendLogs([note]);
-    };
-    reader.readAsDataURL(file);
+    });
     return true;
   }, [doc, commitDocChange, appendLogs, uiLang]);
 
@@ -9515,15 +9540,55 @@ export const App: React.FC = () => {
         if (duplicate?.kind === 'same' && !nativeDxf) {
           const open = tabsRef.current[duplicate.index];
           const unsaved = Boolean(open.dirty || open.beditSession?.dirty);
-          const notice = formatUi(tUi(unsaved ? 'openDuplicate.switchedUnsaved' : 'openDuplicate.switched', uiLang), { file: file.name });
-          duplicateOpenRef.current = { notice, tabId: open.tabId, file, origin };
+          const baseNotice = formatUi(tUi(unsaved ? 'openDuplicate.switchedUnsaved' : 'openDuplicate.switched', uiLang), { file: file.name });
+          duplicateOpenRef.current = { notice: baseNotice, tabId: open.tabId, file, origin };
           setActiveTabIdx(duplicate.index);
           clearAllCommands();
-          setFileNotice(notice);
+          setFileNotice(baseNotice);
           appendLogs([`Already open: "${file.name}". Switched to its tab.`]);
-          // Its pictures dropped with it are its own, never placed again; a placeholder shows its picture.
-          const shown = await fillFromBatchPictures(open.doc, pictures);
-          if (shown !== open.doc) setTabs((prev) => prev.map((t) => (t.tabId === open.tabId ? { ...t, doc: shown } : t)));
+          // Its pictures chosen with it are its own, never placed again; attach any missing picture to the live open
+          // tab (including savedDoc while in Block Editor) without touching any other edits on the drawing.
+          const candidateDocs = open.beditSession ? [open.doc, open.beditSession.savedDoc] : [open.doc];
+          const loadedPictures = await readBatchPicturesForDocs(candidateDocs, pictures);
+          let dupNotice = baseNotice;
+          if (loadedPictures.length > 0) {
+            const linkedSummaries: Array<{ file: string; count: number }> = [];
+            for (const item of loadedPictures) {
+              let count = 0;
+              for (const d of candidateDocs) count += fillLinkedImages(d, item.name, item.dataUrl).filled;
+              if (count > 0) linkedSummaries.push({ file: item.fileName, count });
+            }
+            setTabs((prev) =>
+              prev.map((t) => {
+                if (t.tabId !== open.tabId) return t;
+                let nextDoc = t.doc;
+                let nextSavedDoc = t.beditSession?.savedDoc;
+                for (const item of loadedPictures) {
+                  nextDoc = fillLinkedImages(nextDoc, item.name, item.dataUrl).doc;
+                  if (nextSavedDoc) nextSavedDoc = fillLinkedImages(nextSavedDoc, item.name, item.dataUrl).doc;
+                }
+                if (nextDoc === t.doc && nextSavedDoc === t.beditSession?.savedDoc) return t;
+                return {
+                  ...t,
+                  doc: nextDoc,
+                  ...(t.beditSession && nextSavedDoc && nextSavedDoc !== t.beditSession.savedDoc
+                    ? { beditSession: { ...t.beditSession, savedDoc: nextSavedDoc } }
+                    : {}),
+                };
+              }),
+            );
+            if (linkedSummaries.length > 0) {
+              const linkedNotes = linkedSummaries.map(({ file: fName, count }) =>
+                formatUi(tUi(count === 1 ? 'imageLink.found.one' : 'imageLink.found.many', uiLang), { n: count, file: fName }),
+              );
+              const combinedNotice = `${baseNotice} ${linkedNotes.join(' ')}`;
+              dupNotice = combinedNotice;
+              duplicateOpenRef.current = { notice: combinedNotice, tabId: open.tabId, file, origin };
+              setFileNotice(combinedNotice);
+              appendLogs(linkedNotes);
+            }
+          }
+          pictures?.notices.push(dupNotice);
           return;
         }
         // A DXF saved with a .dwg name is read as DXF from its contents (gns-importfejl-01), just as a DWG saved
@@ -9791,7 +9856,11 @@ export const App: React.FC = () => {
           ...(releasedNote ? [releasedNote] : []),
           ...(picturesNote ? [picturesNote] : []),
         ], true);
-        if (releasedNote || picturesNote) setFileNotice([releasedNote, picturesNote].filter(Boolean).join(' '));
+        if (releasedNote || picturesNote) {
+          const notice = [releasedNote, picturesNote].filter(Boolean).join(' ');
+          setFileNotice(notice);
+          pictures?.notices.push(notice);
+        }
       } catch (err) {
         if (err instanceof DxfImportCancelledError) {
           appendLogs([trFmt("Opening \"{v0}\" cancelled — nothing was changed.", { v0: file.name }, uiLang)]);
@@ -9841,9 +9910,11 @@ export const App: React.FC = () => {
     [appendLogs, writeLogs, checkDxf, askSvgSize, clearAllCommands, handleAttachImageFile, handleImportPdfFile, handleImportAiFile, placeImportedTab, uiLang],
   );
 
-  // billednavn-dxf-01: File > Open, a drop and the desktop app open drawings and picture files chosen together alike.
-  // Drawings first, in any order chosen: each shows the pictures it links to (by name, without case) in its own tab,
-  // and a picture a drawing used is never placed again. A picture no drawing uses opens as on its own.
+  // billednavn-dxf-01 & billede-til-kollega D2: File > Open, a drop and the desktop app open drawings and picture files
+  // chosen together alike. Drawings first, in any order chosen: each shows the pictures it links to (by name, without
+  // case) in its own tab. When opened alongside a drawing, an unmatched picture is NEVER placed on another open tab —
+  // instead a clear notice explains that it matched no image frame in the opened drawing. Standalone pictures still open
+  // on the active drawing as before.
   const openFilesTogether = useCallback(
     async <T,>(items: readonly T[], nameOf: (item: T) => string, pictureOf: (item: T) => File | null,
       open: (item: T, pictures: BatchPictures) => Promise<void>, same?: (a: T, b: T) => boolean) => {
@@ -9853,19 +9924,34 @@ export const App: React.FC = () => {
         const picture = pictureOf(item);
         if (picture) files.set(key, picture);
       }
-      const batch: BatchPictures = { files, ambiguous: plan.ambiguous, used: new Set() };
+      const batch: BatchPictures = { files, ambiguous: plan.ambiguous, used: new Set(), notices: [] };
       for (const item of plan.ordered) {
         const name = nameOf(item);
-        if (isPictureFileName(name) && batch.used.has(pictureFileKey(name))) continue;
+        if (isPictureFileName(name)) {
+          if (plan.hasDrawings || batch.used.has(pictureFileKey(name))) continue;
+        }
         await open(item, batch);
       }
+      const extraNotes: string[] = [];
       // Two different files of one name: neither is guessed; say which, and how to show the right one.
       const unclear = [...plan.ambiguous].filter((key) => batch.used.has(key));
       if (unclear.length) {
         const names = unclear.map((key) => nameOf(items.find((item) => pictureFileKey(nameOf(item)) === key)!).split(/[\\/]/).pop());
-        const note = formatUi(tUi('imageLink.openTwice', uiLang), { names: names.join(', ') });
-        setFileNotice(note);
-        appendLogs([note]);
+        extraNotes.push(formatUi(tUi('imageLink.openTwice', uiLang), { names: names.join(', ') }));
+      }
+      // Pictures chosen alongside a drawing that matched no image frame in the opened drawing(s): never touch other tabs.
+      const unmatched = unmatchedBatchPictures(plan, batch.used, nameOf);
+      if (unmatched.length) {
+        extraNotes.push(
+          formatUi(tUi(unmatched.length === 1 ? 'imageLink.unmatched.one' : 'imageLink.unmatched.many', uiLang), {
+            n: unmatched.length,
+            names: unmatched.join(', '),
+          }),
+        );
+      }
+      if (extraNotes.length) {
+        setFileNotice([...batch.notices, ...extraNotes].join(' '));
+        appendLogs(extraNotes);
       }
     },
     [appendLogs, uiLang],
@@ -10936,8 +11022,10 @@ export const App: React.FC = () => {
       if ((inAiDock || (inSideDock && isTextInput && !inCli && !inArrayToolDock && !inQuickCalcDock && !inFindDock) || inDockedPanelWithText) && e.key === 'Escape') {
         if (target instanceof HTMLElement && (isTextInput || isSelectInput)) {
           e.preventDefault();
-          // Leave the field but stay in the panel, so the next Esc closes the panel like its ✕ (Esc) says.
-          const toolDockHost = target.closest<HTMLElement>('.tool-dock, [data-side-panel="layers"], [data-side-panel="props"]');
+          // Tool docks (QuickCalc/Find/etc.) keep focus on the dock shell so the next Esc closes the temporary dock.
+          // Docked Layers & Properties fields blur back to the drawing (matching DraftTextField & DraftNumberInput)
+          // so the next Esc clears the canvas selection while leaving the docked panel open.
+          const toolDockHost = target.closest<HTMLElement>('.tool-dock');
           if (toolDockHost) {
             toolDockHost.focus({ preventScroll: true });
           } else {

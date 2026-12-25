@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument, type CadDocument, type ImageEntity, type LineEntity } from '@core/index';
 import { formatImageLength, imageHeightForWidth, isImageStretched } from '@core/imageSize';
-import { renderCadOverlay, renderCadScene, renderPlotPreview, SCREEN_IMAGE_DIM } from './canvasRenderer';
+import {
+  getRasterImageReadyRev,
+  renderCadOverlay,
+  renderCadScene,
+  renderPlotPreview,
+  SCREEN_IMAGE_DIM,
+  subscribeRasterImageReady,
+} from './canvasRenderer';
 
 // billede-underlag-01: a raster image keeps its pixel ratio, and lines drawn over it stay visible on screen.
 
@@ -117,5 +124,52 @@ describe('lines stay visible over an image on screen', () => {
       .filter((c) => c.name !== 'fillText' || c.args[0] === 'plan.png').map((c) => c.alpha);
     expect(alphas).toContain(0.85);
     expect(alphas).not.toContain(0.85 * SCREEN_IMAGE_DIM);
+  });
+});
+
+describe('async raster image decode triggers a canvas redraw', () => {
+  it.each([
+    ['PNG', 'data:image/png;base64,AAAAasyncRedrawPngTest1234='],
+    ['JPEG', 'data:image/jpeg;base64,AAAAasyncRedrawJpgTest1234='],
+  ])('notifies subscribers when a newly cached %s finishes loading so the next render draws it', (_label, dataUrl) => {
+    const prevImage = (globalThis as { Image?: unknown }).Image;
+    const created: Array<{ src: string; complete: boolean; naturalWidth: number; onload: (() => void) | null }> = [];
+    class FakeImage {
+      src = '';
+      complete = false;
+      naturalWidth = 0;
+      onload: (() => void) | null = null;
+      constructor() {
+        created.push(this);
+      }
+    }
+    (globalThis as { Image?: unknown }).Image = FakeImage;
+    const revBefore = getRasterImageReadyRev();
+    let notifications = 0;
+    const unsub = subscribeRasterImageReady(() => { notifications += 1; });
+    try {
+      const { doc, image } = drawingWithImage();
+      image.dataUrl = dataUrl;
+      const first = recorder();
+      renderCadScene(first.ctx, 800, 600, doc, overlayState(null));
+      expect(first.calls.some((c) => c.name === 'drawImage')).toBe(false);
+      expect(created.length).toBe(1);
+      expect(typeof created[0].onload).toBe('function');
+
+      // Simulate async image decode completing: subscribers must be notified immediately.
+      created[0].complete = true;
+      created[0].naturalWidth = 40;
+      created[0].onload?.();
+      expect(notifications).toBe(1);
+      expect(getRasterImageReadyRev()).toBeGreaterThan(revBefore);
+
+      const second = recorder();
+      renderCadScene(second.ctx, 800, 600, doc, overlayState(null));
+      expect(second.calls.some((c) => c.name === 'drawImage')).toBe(true);
+    } finally {
+      unsub();
+      if (prevImage === undefined) delete (globalThis as { Image?: unknown }).Image;
+      else (globalThis as { Image?: unknown }).Image = prevImage;
+    }
   });
 });
