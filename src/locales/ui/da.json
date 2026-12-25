@@ -9997,5 +9997,12 @@
   "1 hole is smaller than the Ø{v2} {v3} router bit and is left out of the G-code (a laser / plasma file still includes it) — use a smaller bit, or widen it in the drawing.": "1 hul er mindre end fræseren Ø{v2} {v3} og udelades fra G-koden (en laser- eller plasmafil medtager det stadig). Brug et mindre værktøj, eller gør det bredere på tegningen.",
   "{v0} holes are smaller than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.": "{v0} huller er mindre end fræseren Ø{v2} {v3} og udelades fra G-koden (en laser- eller plasmafil medtager dem stadig). Brug et mindre værktøj, eller gør dem bredere på tegningen.",
   "1 hole is smaller than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.": "1 hul er mindre end værktøjet og skæres IKKE. Brug et mindre værktøj, eller gør det bredere på tegningen.",
-  "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} huller er mindre end værktøjet og skæres IKKE. Brug et mindre værktøj, eller gør dem bredere på tegningen."
+  "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} huller er mindre end værktøjet og skæres IKKE. Brug et mindre værktøj, eller gør dem bredere på tegningen.",
+  "Switch to {tab}": "Skift til {tab}",
+  "{cmd}: Nothing changed — {rule} holds this edge.": "{cmd}: Intet er ændret — {rule} holder denne kant.",
+  "{cmd}: Nothing changed — {rule} is controlled by a formula ({expr}), so it cannot be stretched directly.": "{cmd}: Intet er ændret — {rule} styres af en formel ({expr}) og kan derfor ikke strækkes direkte.",
+  "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.": "{cmd}: Intet er ændret — variablen \"{name}\" i {rule} deles med andre regler og er derfor ikke ændret.",
+  "{cmd}: Updated {updates} and solved.": "{cmd}: Opdaterede {updates} og regnede om.",
+  "STRETCH: Crossing window — specify first corner.": "STRETCH: Krydsende vindue — angiv første hjørne.",
+  "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Angiv basispunkt (klik eller skriv x,y · Esc annullerer)."
 }
