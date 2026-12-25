@@ -1,6 +1,7 @@
 import { historyCount, historyJoin, historyLine, historyPart, type HistoryValue } from './historyMessage';
 import { hasGroupReadLoss, type GroupReadLoss } from './drawingGroups';
 import type { NamedTableKind, TableNameCaseChange } from './tableNames';
+import type { BlockClipReadNote } from './blockClip';
 
 // dxf-besked-erstattet-01: what reading a DXF or DWG replaced with something Desk2D has, counted while reading, so
 // opening the file can say it in one line (and Insert, XATTACH and the batch studios with it). Linetypes and hatch
@@ -31,6 +32,8 @@ export interface OpenReplacements {
    * joined when they were the same, otherwise renamed so both keep their properties (lag-navne-store-smaa-01).
    */
   names?: TableNameCaseChange[];
+  /** blok-beskaering-01: block clips that are kept but not shown as the file has them, or could not be read. */
+  blockClips?: BlockClipReadNote;
 }
 
 export const emptyOpenReplacements = (): OpenReplacements => ({ linetypes: {}, hatchPatterns: {}, solidFills: {}, meshes: 0 });

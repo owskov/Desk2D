@@ -3574,7 +3574,7 @@ function collectXrefs(e: CadEntity, doc: CadDocument, out: XrefEntity[], seenBlo
   }
 }
 
-/** True when an XREF's own layer table or its layer overrides turn a layer off or freeze it. */
+/** True when an XREF's own layer table or its layer overrides (the host's x|A settings) turn a layer off or freeze it. */
 function xrefHasHiddenLayer(x: XrefEntity): boolean {
   const own = x.layers;
   if (own) {
@@ -3582,7 +3582,7 @@ function xrefHasHiddenLayer(x: XrefEntity): boolean {
   }
   const ov = x.layerOverrides;
   if (ov) {
-    for (const k in ov) if (Object.prototype.hasOwnProperty.call(ov, k) && ov[k]?.visible === false) return true;
+    for (const k in ov) if (Object.prototype.hasOwnProperty.call(ov, k) && (ov[k]?.visible === false || ov[k]?.frozen === true)) return true;
   }
   return false;
 }
@@ -3609,7 +3609,9 @@ function hiddenXrefLayerSignature(xrefs: readonly XrefEntity[]): string {
     const ov = x.layerOverrides;
     if (ov) {
       for (const k in ov) {
-        if (Object.prototype.hasOwnProperty.call(ov, k) && ov[k]?.visible === false) sig += `${k.length}:${k}:v;`;
+        if (Object.prototype.hasOwnProperty.call(ov, k) && (ov[k]?.visible === false || ov[k]?.frozen === true)) {
+          sig += `${k.length}:${k}:${ov[k]?.frozen === true ? 'F' : 'v'};`;
+        }
       }
     }
     sig += ']';
