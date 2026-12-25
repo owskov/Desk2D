@@ -161,7 +161,7 @@ export default {
         }
         assert(!(await page.getByTestId('nest-layer-pending').isVisible().catch(() => false)), 'the pending note is gone');
         const marksDrawn = await page.getByTestId('nest-svg-mark').count();
-        assert(marksDrawn >= 4, `the preview draws the marking dashed on the parts, got ${marksDrawn}`);
+        assert(marksDrawn === 3, `the preview draws the marking dashed on the 3 marked parts (two signs, the bend part), got ${marksDrawn}`);
         return `${keptText} | ${leftText}; ${marksDrawn} marked parts in the preview`;
       });
 

@@ -7,6 +7,8 @@ import type { CadDocument, CadEntity } from '@core/index';
 import { buildSheetLocalExportDocument, extractNestableParts, nestParts2D, type NestOptions, type NestResult } from './nestingEngine';
 import { exportDocumentToGcode, getContourDepths, isCamPartCandidate } from './camOps';
 import { nestSheetsOnlyDoc } from './nestExport';
+import { exportDocumentToSvg } from '../export/svgExporter';
+import { runWorkshopTool } from '../agent/workshopTools';
 import { prepareAppliedNestEntitiesAndLayers } from './nestingBatch';
 import { nestLeftOutList, nestMarkingList } from './nestSheetFiles';
 import { checkCutPaths } from '../laser/cutPathCheck';
@@ -165,6 +167,24 @@ describe('nesting keeps marking apart from cutting (nesting-bukkelinjer-02)', ()
       // Never a text on a cutting layer.
       expect(texts.some((t) => t.layer === 'NESTED' || t.layer === '0')).toBe(false);
     }
+  });
+
+  it('SVG of the sheets: marking in its own layer group, never in the cutting layer group', () => {
+    const r = nest(load(), { layerChoices: { GRAVYR: 'mark' } });
+    const svg = exportDocumentToSvg(nestSheetsOnlyDoc({ ...r.doc }));
+    const group = (layer: string) => new RegExp(`<g id="layer-${layer}">([\\s\\S]*?)</g>`).exec(svg)?.[1] ?? '';
+    expect(group('GRAVYR')).toContain('DESK2D');
+    expect(group('ENGRAVE')).toContain('SK-450');
+    expect(group('BEND')).toContain('BUK OP 90');
+    expect(group('NESTED')).not.toMatch(/<text/);
+    for (const left of ['RAA KANT', 'P4']) expect(svg).not.toContain(left);
+  });
+
+  it('the AI nesting tool (nobody to ask) names the layer it cuts as holes', async () => {
+    const doc = load();
+    const out = await runWorkshopTool('cad_nest', { sheetWidth: 1500, sheetHeight: 1000 }, doc, undefined, (a, b) => `${a}/${b}`);
+    expect(out.reply.summary).toContain('Closed shapes on layer GRAVYR are cut as holes');
+    expect((out.reply.data as { doubtfulLayers: unknown[] }).doubtfulLayers).toHaveLength(1);
   });
 
   it('G-code, the cut-path check and CAM parts never use a marking', () => {
