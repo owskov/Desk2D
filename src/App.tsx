@@ -120,7 +120,8 @@ import {
   downloadBlob,
   downloadBlobFile,
   refreshSaveBinding,
-  fileSaveOrigin, bindOpenedDrawing,
+  fileSaveOrigin,
+  bindOpenedDrawing,
   type SaveOrigin,
   DrawingSettings,
   DwgCompareResult,
@@ -268,14 +269,13 @@ import {
   writeAcademyMode,
   writeAcademyPanelCollapsed,
   findTableName,
+  fitIncomingTableNames,
   sameTableName,
   type HelpVideoTutorial,
   nothingToPrintLine,
   nothingToPrintText,
   openLayersLabel,
   sheetPrintsNothing,
-} from '@core/index';
-import {
   ACADEMY_PANEL_WIDTH_STORAGE_KEY,
   ACADEMY_VIEW_STORAGE_KEY,
   academyCollapsedAfterCommand,
@@ -399,6 +399,7 @@ import {
   sketchDimensionGripTarget,
   sketchGripAnchor,
   type MinimalChangeAnchors,
+  type InteractiveConstraintPickSpec,
 } from '@parametric/index';
 import { evaluateTableFormulas, HostHistoryState, installScriptRunInputGuard, loadStartupLisp, runAutoLisp, UndoControlMode } from '@scripting/index';
 import { screenToWorld, type UxCanvasOverlay } from '@renderer/index';
@@ -426,6 +427,7 @@ import {
   switchPlaceBlockSymbol,
   syncCommandStateWithDoc,
 } from './engine/commandRunner';
+import { isAngleInputStep } from './engine/angleInput';
 import { createWireTablePlacementState, resolveInterruptingCommand } from './engine/symbolDomainCommands';
 import { createNestRemnantPickState, NEST_REMNANT_CMD, NEST_REMNANT_FROM_DIALOG } from './engine/nestRemnantCommand';
 import {
@@ -458,7 +460,6 @@ import { gapMarksStale, withoutGapMarks } from './engine/hatchGapMarks';
 import { clearDialogDraft } from './components/dialogDrafts';
 import { createXrefPlaceState, type WBlockRequest } from './engine/blockXrefCommands';
 import { createPlaceEntitiesState, sheetCommandCancelResult, SHEET_PAPER_SPACE_SAFE_COMMANDS } from './engine/sheetCommands';
-import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { Ribbon } from './components/Ribbon';
 import { batchSelectionIsCurrent, batchSource, drawingTabLabels, type BatchSource } from './components/batchSelection';
 import {
@@ -490,13 +491,13 @@ import { AcademyPanel } from './components/AcademyPanel';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
 import { CommaChoiceDialog } from './components/CommaChoiceDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
-import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, dwgLossQuestionFiles, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail } from './libs/export/saveNotice';
+import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, dwgLossQuestionFiles, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail, dwgLossQuestionWithLinks, dxfLossQuestion, dxfLossQuestionFiles, withDxfLossText, type DxfLosses } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } from './libs/ui/mouseFocus';
-import { historyLine } from '@core/historyMessage';
+import { historyJoin, historyLine } from '@core/historyMessage';
 import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
-import { openReplacementsLine, pastedReplacementsLine, type OpenReplacements } from '@core/openReplacements';
-import { dwgLossQuestionWithLinks, dxfLossQuestion, dxfLossQuestionFiles, withDxfLossText, type DxfLosses } from './libs/export/saveNotice';
+import { openReplacementsLine, pastedReplacementsLine, pasteNameCaseParts, type OpenReplacements } from '@core/openReplacements';
+import { addPastedTables } from '@core/pasteTables';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
@@ -544,6 +545,14 @@ import {
   type ExternalPasteText,
 } from '@core/externalPaste';
 import { clipboardUnitsOf, planPasteUnits, scalePayloadForUnits, type ClipboardUnits } from '@core/pasteUnits';
+import {
+  clipboardLinetypesOf,
+  collectLinetypeKeys,
+  PASTE_LINETYPE_NOTE,
+  planPasteLinetypes,
+  XATTACH_LINETYPE_NOTE,
+  type ClipboardLinetypes,
+} from '@core/linetypePatterns';
 import { dxfTooLargeText, errorReportOfferText } from '@core/openErrorText';
 import { trBi } from '@core/i18n';
 
@@ -838,6 +847,8 @@ interface ClipboardPayload {
   cutFromBedit?: BeditTabSession['fields'];
   /** Units of the drawing the objects came from (kopi-enheder-01): Paste converts them to the target's units. */
   units?: ClipboardUnits;
+  /** Linetype lengths of the drawing the objects came from (linjetype-skala-03). */
+  linetypes?: ClipboardLinetypes;
   pasteCount: number;
 }
 
@@ -1345,7 +1356,8 @@ export const App: React.FC = () => {
   const [commaQuestion, setCommaQuestion] = useState<{ raw: string; meta?: CommandPointMeta; fromCursorField: boolean } | null>(null);
   // broek-indtastning-01: a whole number just ended with Space ("6" of "6 3/4"), so a fraction typed next is not
   // used as a second point.
-  const spaceWholeRef = useRef<{ text: string; command: string } | null>(null);
+  // An angle step suggests 45+1/2, because 45-1/2 there is 44.5 (vinkel-broek-og-valg-01).
+  const spaceWholeRef = useRef<{ text: string; command: string; angle: boolean } | null>(null);
   // Academy Mode (Preview, off by default): the short guide video for the command just started.
   const [academyMode, setAcademyMode] = useState<boolean>(() => readAcademyMode());
   const academyActive = isAcademyModeActive(showPreviewFeatures, academyMode);
@@ -6477,13 +6489,19 @@ export const App: React.FC = () => {
         // Mouse-first placement with ghost + OSNAP; Enter puts it at 0,0 so drawings sharing coordinates line up.
         // A drawing in other units is attached at its real size (kopi-enheder-01), about 0,0 like the paste.
         const unitPlan = planPasteUnits(clipboardUnitsOf(refDoc.settings), liveDoc.settings, undefined, 'XATTACH');
-        const xr = createXrefFromDocument(liveDoc, refDoc, file.name, { x: 0, y: 0 }, unitPlan.factor);
-        const placeState = createXrefPlaceState(xr, file.name);
+        const attached = createXrefFromDocument(liveDoc, refDoc, file.name, { x: 0, y: 0 }, unitPlan.factor);
+        // linjetype-skala-03: the attached drawing's linetype lengths, as far as this drawing's rule allows.
+        const ltPlan = planPasteLinetypes(clipboardLinetypesOf(refDoc.settings), liveDoc.settings, unitPlan.factor, collectLinetypeKeys(attached.entities, refDoc.layers));
+        const xr = ltPlan.ltscaleFactor !== 1 && Number.isFinite(ltPlan.ltscaleFactor) && ltPlan.ltscaleFactor > 0
+          ? { ...attached, entities: attached.entities.map((e) => ({ ...e, ltscale: (e.ltscale > 0 ? e.ltscale : 1) * ltPlan.ltscaleFactor })) }
+          : attached;
+        const placeState = createXrefPlaceState(xr, file.name, ltPlan.patterns);
         setActiveCommand(placeState);
         // Move focus off the Ribbon/file picker so a plain Enter means "0,0" and never re-opens the picker.
         setTimeout(() => cliInputRef.current?.focus(), 0);
         appendLogs([
           ...(unitPlan.kind === 'same' ? [] : [unitPlan.line]),
+          ...(ltPlan.note ? [XATTACH_LINETYPE_NOTE] : []),
           ...(replacedLine ? [replacedLine] : []),
           `XATTACH: Loaded "${file.name}" (${xr.entities.length} objects). ${placeState.prompt}`,
         ]);
@@ -6555,6 +6573,7 @@ export const App: React.FC = () => {
       dimStyles: neededDimStyles,
       cutFromBedit: includesField ? fields : undefined,
       units: clipboardUnitsOf(doc.settings, currentTab.tabId),
+      linetypes: clipboardLinetypesOf(doc.settings),
       pasteCount: 0,
     });
     if (!cutSelection) appendLogs([`Copied ${ents.length} ${ents.length === 1 ? 'object' : 'objects'} to clipboard.`]);
@@ -6607,7 +6626,11 @@ export const App: React.FC = () => {
   const pasteClipboardPayload = useCallback((copied: ClipboardPayload, external = false): CadEntity[] | null => {
     // Objects from a drawing with other units keep their real size (kopi-enheder-01). Same units: untouched.
     const unitPlan = planPasteUnits(copied.units, doc.settings, currentTab.tabId);
-    const clipboard = scalePayloadForUnits(copied, unitPlan.factor);
+    // "Wall" from the other drawing uses this drawing's "WALL", as a name spelled the same does (lag-navne-store-smaa-02).
+    const fittedNames = fitIncomingTableNames(doc, scalePayloadForUnits(copied, unitPlan.factor));
+    const clipboard = fittedNames.incoming;
+    const nameParts = pasteNameCaseParts(fittedNames.fromHost, fittedNames.changes);
+    const namesLine = nameParts.length ? historyLine('PASTE: {list}.', { list: historyJoin(nameParts, '; ') }) : null;
     let fieldIds: Set<string> | undefined;
     const cutFromBedit = clipboard.cutFromBedit;
     if (cutFromBedit) {
@@ -6642,51 +6665,43 @@ export const App: React.FC = () => {
     const step = doc.settings.gridSpacing || 20;
     const offset = external ? 0 : step * nextPasteIdx;
 
+    // linjetype-skala-03: dashes keep their length as far as this drawing's linetype rule allows (else one line says so).
+    const samePasteTab = copied.units?.sourceKey !== undefined && copied.units.sourceKey === currentTab.tabId;
+    const ltPlan = samePasteTab
+      ? { ltscaleFactor: 1 }
+      : planPasteLinetypes(copied.linetypes, doc.settings, unitPlan.factor, collectLinetypeKeys(clipboard.entities, clipboard.layers, clipboard.blocks));
+    const ltFactor = Number.isFinite(ltPlan.ltscaleFactor) && ltPlan.ltscaleFactor > 0 ? ltPlan.ltscaleFactor : 1;
+    const withLtscale = <E extends CadEntity>(e: E): E => (ltFactor === 1 ? e : { ...e, ltscale: (e.ltscale > 0 ? e.ltscale : 1) * ltFactor });
+
     // Shared clone+remap: remaps associative refs within pasted set, drops refs to unpasted originals, and assigns fresh groupIds!
-    const pasted = cloneEntitySetWithRemap(clipboard.entities, (e) => translateEntity(cloneEntity(e, false), offset, offset), fieldIds);
+    const pasted = cloneEntitySetWithRemap(clipboard.entities, (e) => withLtscale(translateEntity(cloneEntity(e, false), offset, offset)), fieldIds);
 
     if (!external) setClipboard((prev) => (prev ? { ...prev, pasteCount: nextPasteIdx } : null));
     commitDocChange((d) => {
-      const existingLayerNames = new Set(d.layers.map((l) => l.name.toLowerCase()));
-      const nextLayers = [...d.layers];
-      let addedAnyLayer = false;
-      if (!d.activeTraceId) {
-        for (const l of clipboard.layers) {
-          if (existingLayerNames.has(l.name.toLowerCase())) continue;
-          existingLayerNames.add(l.name.toLowerCase());
-          // Re-allocate a fresh target-local table handle so cross-tab paste never duplicates an explicit handle!
-          const freshHandle = allocateUniqueTableHandle(LAYER_HANDLE_PREFIX, { name: l.name }, nextLayers);
-          nextLayers.push({ ...l, handle: freshHandle });
-          addedAnyLayer = true;
+      if (d.activeTraceId) return { ...d, entities: [...d.entities, ...pasted] };
+      // A name the drawing has, in any letter case, is the drawing's (lag-navne-store-smaa-02); new blocks get the
+      // linetype scale of the pasted objects (linjetype-skala-03).
+      const tables = addPastedTables(d, clipboard);
+      let blocks = tables.blocks;
+      if (ltFactor !== 1 && blocks !== d.blocks) {
+        blocks = { ...blocks };
+        for (const [bName, bDef] of Object.entries(blocks)) {
+          if (!d.blocks[bName]) blocks[bName] = { ...bDef, entities: bDef.entities.map(withLtscale) };
         }
       }
-      let nextBlocks = d.blocks;
-      if (!d.activeTraceId && missingBlocks.length > 0) {
-        nextBlocks = { ...d.blocks };
-        for (const [bName, bDef] of missingBlocks) {
-          if (!nextBlocks[bName]) nextBlocks[bName] = JSON.parse(JSON.stringify(bDef));
-        }
-      }
-      const existingStyleNames = new Set((d.textStyles ?? []).map((s) => s.name.toLowerCase()));
-      const extraStyles = d.activeTraceId
-        ? []
-        : (clipboard.textStyles ?? [])
-            .filter((s) => !existingStyleNames.has(s.name.toLowerCase()))
-            .map(({ handle: _dropHandle, ...rest }) => rest);
-      const existingDimNames = new Set((d.dimStyles ?? []).map((s) => s.name.toLowerCase()));
-      const extraDimStyles = d.activeTraceId
-        ? []
-        : (clipboard.dimStyles ?? []).filter((s) => !existingDimNames.has(s.name.toLowerCase()));
       return {
         ...d,
-        layers: addedAnyLayer ? nextLayers : d.layers,
-        textStyles: extraStyles.length > 0 ? [...(d.textStyles ?? []), ...extraStyles] : d.textStyles,
-        dimStyles: extraDimStyles.length > 0 ? [...(d.dimStyles ?? []), ...extraDimStyles] : d.dimStyles,
-        blocks: nextBlocks,
+        ...tables,
+        blocks,
+        ...(ltPlan.patterns ? { settings: { ...d.settings, linetypePatterns: { ...ltPlan.patterns, ...d.settings.linetypePatterns } } } : {}),
         entities: [...d.entities, ...pasted],
       };
     }, true);
-    const unitLine = unitPlan.kind === 'same' ? [] : [unitPlan.line];
+    const unitLine = [
+      ...(unitPlan.kind === 'same' ? [] : [unitPlan.line]),
+      ...(ltPlan.note ? [PASTE_LINETYPE_NOTE] : []),
+      ...(namesLine ? [namesLine] : []),
+    ];
     if (!doc.activeTraceId) {
       setSelectedIds(new Set(pasted.map((e) => e.id)));
       appendLogs([`Pasted ${pasted.length} ${pasted.length === 1 ? 'object' : 'objects'}.`, ...unitLine]);
@@ -6754,7 +6769,9 @@ export const App: React.FC = () => {
     } catch {
       source = null;
     }
-    const payload = source ? { ...payloadFromDocument(source), units: clipboardUnitsOf(source.settings) } : null;
+    const payload = source
+      ? { ...payloadFromDocument(source), units: clipboardUnitsOf(source.settings), linetypes: clipboardLinetypesOf(source.settings) }
+      : null;
     if (!source || !payload || payload.entities.length === 0) {
       showPasteNotice(externalPasteFailedMessage(kind, uiLang), externalPasteFailedMessage(kind, 'en'), true);
       return;
@@ -8270,7 +8287,7 @@ export const App: React.FC = () => {
       const spaceWhole = spaceWholeRef.current;
       spaceWholeRef.current = null;
       if (spaceWhole && activeCommand && activeCommand.name === spaceWhole.command && !origin?.pasted && !isCommandTextStep(activeCommand)) {
-        const split = spaceSplitFraction(spaceWhole.text, rawInput, doc.settings.units);
+        const split = spaceSplitFraction(spaceWhole.text, rawInput, spaceWhole.angle ? null : doc.settings.units);
         if (split) {
           appendLogs([trFmt('{v0} was not used: a space ends the input like Enter, so {v1} was entered on its own. Type {v2} without a space. Ctrl+Z undoes a point that was placed.',
             { v0: split.rest, v1: split.whole, v2: split.suggestion }, uiLang)]);
@@ -8278,7 +8295,7 @@ export const App: React.FC = () => {
         }
       }
       if (origin?.space && activeCommand && !isCommandTextStep(activeCommand)) {
-        spaceWholeRef.current = { text: rawInput.trim(), command: activeCommand.name };
+        spaceWholeRef.current = { text: rawInput.trim(), command: activeCommand.name, angle: isAngleInputStep(activeCommand) };
       }
       // Typed text, and a pasted single value such as 12,5 (also with a line break from a spreadsheet cell), use the choice.
       if (!origin?.pasted || isSinglePastedValue(rawInput)) { submitTypedInput(origin?.pasted ? rawInput.trim() : rawInput, inputMeta, false); return; }

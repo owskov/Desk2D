@@ -53,7 +53,10 @@ import {
   LayoutConfig,
   lowerLayerSet,
   layoutStrokeTextSegments,
-  LINETYPE_DASHES,
+  entityLinetypeDashes,
+  entityLinetypeFactor,
+  linetypeUnitLength,
+  linetypesFollowPrintScale,
   mtextLineBaselines,
   NamedPlotStyleEntry,
   PAPER_SIZES_MM,
@@ -1768,6 +1771,8 @@ interface RenderTarget {
   /** World units -> page points */
   tx: (p: Point2D) => Point2D;
   ptPerUnit: number;
+  /** One linetype pattern unit (LTSCALE applied) in this target's world units (`linetypeUnitLength`). */
+  linetypeUnit: number;
   /** Lower-cased layer names hidden in this viewport */
   frozen: Set<string>;
   /** Length (world units) long enough for XLINE / RAY to cross the clip window */
@@ -1893,10 +1898,15 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
   }
   const lwPt = Math.max(0.3, style.lineweight * MM_TO_PT);
   const ltKey = resolveEntityLinetype(entity, doc);
-  const dashes = Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, ltKey) ? LINETYPE_DASHES[ltKey] : [];
+  // linjetype-skala-03: a DXF/DWG drawing's own pattern for the linetype (file name through ByLayer).
+  const dashes = entityLinetypeDashes(entity, doc, ltKey);
+  // linjetype-skala-02: pattern × LTSCALE × object (and block) scale in world units, then onto the page.
+  const dashPt = dashes.length > 0 ? t.linetypeUnit * entityLinetypeFactor(entity, doc.settings) * ptPerUnit : 0;
+  // A Desk2D pattern keeps its old 0.8 pt floor so short dots print as before; a DXF/DWG pattern keeps its proportions.
+  const dashMinPt = linetypesFollowPrintScale(doc.settings) ? 0.8 : 0.001;
   const dashOp =
-    dashes.length > 0
-      ? `[${dashes.map((d) => n(Math.max(0.8, d * 0.45 * doc.settings.ltscale * entity.ltscale))).join(' ')}] 0 d`
+    dashes.length > 0 && Number.isFinite(dashPt) && dashPt * dashes.reduce((a, d) => a + d, 0) >= 0.3
+      ? `[${dashes.map((d) => n(Math.max(dashMinPt, d * dashPt))).join(' ')}] 0 d`
       : '[] 0 d';
 
   /** (Re)apply this entity's pen — needed after recursing into child entities */
@@ -2614,6 +2624,8 @@ function renderModelWindow(
   clipPolygonPt?: Point2D[],
   imageRegistry?: PdfImageRegistry,
   ocgByLayer?: Map<string, string>,
+  /** A sheet viewport sizes DXF/DWG linetypes by PSLTSCALE; a plotted model window as model space. */
+  linetypeKind: 'plot' | 'viewport' = 'plot',
 ): void {
   const { doc } = ctx;
   const frozen = lowerLayerSet(frozenLayers);
@@ -2678,6 +2690,7 @@ function renderModelWindow(
     ctx,
     ops,
     ptPerUnit,
+    linetypeUnit: linetypeUnitLength(doc, { kind: linetypeKind, paperMmPerUnit: ptPerUnit / MM_TO_PT }),
     frozen,
     tx: (p) => ({ x: cx + (p.x - viewCenter.x) * ptPerUnit, y: cy + (p.y - viewCenter.y) * ptPerUnit }),
     reach: (rect.width + rect.height) / ptPerUnit + Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY) + Math.hypot(viewCenter.x, viewCenter.y),
@@ -2804,7 +2817,7 @@ function renderLayoutPage(
               doc: { ...doc, layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, vp.layerOverrides)) },
             }
           : ctx;
-      renderModelWindow(vpCtx, ops, rect, vp.scale, vp.camera, vp.frozenLayers ?? [], clip, imageRegistry, ocgByLayer);
+      renderModelWindow(vpCtx, ops, rect, vp.scale, vp.camera, vp.frozenLayers ?? [], clip, imageRegistry, ocgByLayer, 'viewport');
 
       ops.push('0.55 0.58 0.62 RG [] 0 d 0.35 w');
       ops.push(
@@ -2831,6 +2844,7 @@ function renderLayoutPage(
       ctx,
       ops,
       ptPerUnit: MM_TO_PT,
+      linetypeUnit: linetypeUnitLength(doc, { kind: 'paper' }),
       frozen: new Set(),
       tx: (p) => ({ x: p.x * MM_TO_PT, y: p.y * MM_TO_PT }),
       reach: long * 4,

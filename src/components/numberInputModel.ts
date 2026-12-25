@@ -80,9 +80,13 @@ export function normalizeNumberDraft(raw: string): string {
   return s;
 }
 
-/** Parse a complete number from a draft, or return null while the draft is empty or unfinished ("-", "0.", "1e"). */
-export function parseNumberDraft(raw: string): number | null {
-  const fraction = parseFractionDraft(raw);
+/**
+ * Parse a complete number from a draft, or return null while the draft is empty or unfinished ("-", "0.", "1e").
+ * `angle`: the field holds degrees, which never read 45-1/2 as a fraction (vinkel-broek-og-valg-01): such text is not
+ * a number there, as in beta.38 and in millimetre length fields, so the field keeps its value.
+ */
+export function parseNumberDraft(raw: string, angle = false): number | null {
+  const fraction = angle ? undefined : parseFractionDraft(raw);
   if (fraction !== undefined) return fraction !== null && Number.isFinite(fraction) ? fraction : null;
   const s = normalizeNumberDraft(raw);
   if (!/^[-+]?(\d+(\.\d+)?|\.\d+)([eE][-+]?\d+)?$/.test(s)) return null;
@@ -95,15 +99,15 @@ export function parseNumberDraft(raw: string): number | null {
  * Value of a draft when the user leaves the field or presses Enter: like `parseNumberDraft`, but a trailing
  * decimal mark is finished as typed ("12." / "12," → 12). Still null for "-", "1e" or malformed text.
  */
-export function commitNumberDraft(raw: string): number | null {
-  const direct = parseNumberDraft(raw);
+export function commitNumberDraft(raw: string, angle = false): number | null {
+  const direct = parseNumberDraft(raw, angle);
   if (direct !== null) return direct;
   const t = raw.trim();
-  return /\d[.,]$/.test(t) ? parseNumberDraft(t.slice(0, -1)) : null;
+  return /\d[.,]$/.test(t) ? parseNumberDraft(t.slice(0, -1), angle) : null;
 }
 
-export function isPartialNumberDraft(raw: string): boolean {
-  if (isPartialFractionDraft(raw)) return true;
+export function isPartialNumberDraft(raw: string, angle = false): boolean {
+  if (!angle && isPartialFractionDraft(raw)) return true;
   const s = normalizeNumberDraft(raw);
   // A complete number that overflows ("1e309") can never become valid by typing more: it is invalid, not unfinished.
   if (/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(s) && !Number.isFinite(Number(s))) return false;
@@ -136,19 +140,19 @@ export function stepNumber(current: number, step: number, dir: 1 | -1, min?: num
  * Decide what one keystroke does in `NumberInput`: keep the new draft (`accept`) and, when it is a complete
  * number, report it to the parent (`emit`). Unfinished drafts ("-", "0.", "0,") are kept but not reported.
  */
-export function acceptNumberKeystroke(nextDraft: string): { accept: boolean; emit: number | null } {
-  const parsed = parseNumberDraft(nextDraft);
+export function acceptNumberKeystroke(nextDraft: string, angle = false): { accept: boolean; emit: number | null } {
+  const parsed = parseNumberDraft(nextDraft, angle);
   if (parsed !== null) return { accept: true, emit: parsed };
-  return { accept: isPartialNumberDraft(nextDraft), emit: null };
+  return { accept: isPartialNumberDraft(nextDraft, angle), emit: null };
 }
 
 /** Test helper: type `text` character by character and return the final draft and the last value reported. */
-export function simulateNumberTyping(text: string, initial = ''): { draft: string; value: number | null } {
+export function simulateNumberTyping(text: string, initial = '', angle = false): { draft: string; value: number | null } {
   let draft = initial;
-  let value: number | null = parseNumberDraft(initial);
+  let value: number | null = parseNumberDraft(initial, angle);
   for (const ch of Array.from(text)) {
     const next = draft + ch;
-    const r = acceptNumberKeystroke(next);
+    const r = acceptNumberKeystroke(next, angle);
     if (!r.accept) continue;
     draft = next;
     if (r.emit !== null) value = r.emit;
