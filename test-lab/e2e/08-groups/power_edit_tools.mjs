@@ -738,10 +738,14 @@ export default {
         const t = await ents();
         const engraving = t.filter((e) => e.type === 'polyline' && e.vertices.every((p) => p.y >= -64 - supported.height && p.y <= -64 + 1.3 * supported.height));
         const xs = engraving.flatMap((e) => e.vertices.map((p) => p.x));
-        // Width of the text as the canvas shows it: the renderer's font at 1.15 x height, measured in this browser.
+        // Width of the text as the canvas shows it: the renderer's font sized so its capitals are the text height,
+        // measured in this browser.
         const shownWidth = await page.evaluate(({ text, height }) => {
           const ctx = document.createElement('canvas').getContext('2d');
-          ctx.font = `500 ${height * 1.15 * 100}px "Inter", "Segoe UI", Arial, sans-serif`;
+          const family = '"Inter", "Segoe UI", Arial, sans-serif';
+          ctx.font = `500 256px ${family}`;
+          const cap = ctx.measureText('H').actualBoundingBoxAscent / 256;
+          ctx.font = `500 ${(height / cap) * 100}px ${family}`;
           return ctx.measureText(text).width / 100;
         }, { text: supported.text, height: supported.height });
         assert(Math.min(...xs) >= -1e-6 && Math.max(...xs) <= shownWidth * 1.03 && Math.max(...xs) - Math.min(...xs) >= shownWidth * 0.85,
