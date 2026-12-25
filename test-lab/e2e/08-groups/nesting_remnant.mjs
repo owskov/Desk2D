@@ -5,6 +5,8 @@
 //   an open outline is explained with a 1-click "Close Outline" fix, Esc during a pick returns to the Studio,
 //   and with Preview OFF the Core NEST Studio shows no remnant switch at all.
 
+import { readFile } from 'node:fs/promises';
+
 const PROMPT = '[data-testid="cli-prompt"]';
 
 // Synthetic fixture (mm): L-shaped remnant 300 × 200 with a 160 × 80 notch top-right and a Ø40 hole at (60, 60).
@@ -174,7 +176,16 @@ export default {
         const rows = await page.getByTestId('nest-part-row').count();
         assert(rows === 2, `the 2 selected rectangles are the parts, got ${rows}`);
         await waitRemnantStatus();
-        return 'largest selected outline = remnant, the 2 selected rectangles = parts';
+        // The remnant's cutting file holds the parts the Studio shows, and the message says so (nesting-alle-plader-01).
+        assert((await page.getByTestId('nest-export-scope').count()) === 0, 'a remnant is one sheet: no choice of sheets');
+        const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.getByTestId('nest-export-dxf-btn').click()]);
+        const dxf = (await readFile(await download.path(), 'utf8')).split(/\r?\n/).map((l) => l.trim());
+        let outlines = 0;
+        for (let i = 0; i + 1 < dxf.length; i += 2) if (dxf[i] === '0' && dxf[i + 1] === 'LWPOLYLINE') outlines++;
+        assert(outlines === 2, `${download.suggestedFilename()} holds ${outlines} outlines, the Studio shows 2 parts`);
+        const msg = await page.getByTestId('nest-status').innerText();
+        assert(/^Exported the remnant as DXF file/.test(msg) && /Parts in the file: 2\./.test(msg), `the message names the remnant and its 2 parts: "${msg}"`);
+        return `largest selected outline = remnant, the 2 selected rectangles = parts; ${download.suggestedFilename()}: ${outlines} outlines — "${msg}"`;
       });
 
       // 5. Pick another remnant from the Studio, then Esc returns to the Studio with the settings kept.

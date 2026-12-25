@@ -81,6 +81,7 @@ import {
   ARC_SYMBOL_CURVE_EM,
   ARC_SYMBOL_STROKE_EM,
   splitArcSymbolRuns,
+  TEXT_DISPLAY_FONT_SCALE,
 } from '@core/index';
 import { getCachedParametricDof, type InferredConstraintPreview, type ParametricDofAnalysis } from '@parametric/index';
 import { evaluateFieldText } from '@scripting/index';
@@ -161,6 +162,11 @@ export interface UxCanvasOverlay {
    * layout sheet. Unset: Model Space only, as before.
    */
   space?: string;
+  /**
+   * Set when the marks show the open gap of a failed HATCH / GRADIENT click: they belong to that command in that
+   * drawing tab, and go away when the command ends (Esc) or another drawing is shown.
+   */
+  gapFor?: { command: string; tabId: string };
   markers?: readonly UxInspectMarker[];
   activeIndex?: number;
   highlightIds?: ReadonlySet<string>;
@@ -2406,7 +2412,7 @@ function drawEntity(
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
       const annoScale = getAnnotativeScaleFactor(doc, entity);
-      const fontSize = entity.height * annoScale * zoom * 1.15;
+      const fontSize = entity.height * annoScale * zoom * TEXT_DISPLAY_FONT_SCALE;
       if (fontSize < 2) break;
       const effFam = entity.fontFamily ?? tStyle?.fontFamily ?? 'sans';
       const fam =
@@ -2467,7 +2473,7 @@ function drawEntity(
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
       const annoScale = getAnnotativeScaleFactor(doc, entity);
-      const fontSize = entity.height * annoScale * zoom * 1.15;
+      const fontSize = entity.height * annoScale * zoom * TEXT_DISPLAY_FONT_SCALE;
       if (fontSize < 2) break;
       const effFam = entity.fontFamily ?? tStyle?.fontFamily ?? 'sans';
       const fam =
