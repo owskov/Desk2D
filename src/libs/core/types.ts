@@ -256,6 +256,12 @@ export interface DrawingSettings {
   chamferDist2: number;
   offsetDist: number;
   hatchPattern: HatchPatternName;
+  /**
+   * maal-paa-valgt-lag-01: the layer for new dimensions and leaders, DIMLAYER in DXF/DWG. Missing: Automatic (the
+   * current layer unless it is 0 or holds drawing geometry, see annotationLayer.ts). '.': always the current layer.
+   * Any other value: that layer.
+   */
+  dimLayer?: string;
   hatchScale: number;
   hatchAngle: number;
   textHeight: number;

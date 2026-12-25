@@ -9698,5 +9698,20 @@
   "Original aspect ratio": "Oorspronkelijke beeldverhouding",
   "As in the image": "Zoals in de afbeelding",
   "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "De afbeelding is uitgerekt. De breedte blijft en de hoogte wordt {v0} ({v1}×{v2} px).",
-  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "Op het scherm wordt de afbeelding gedimd, zodat je lijnen zichtbaar blijven. Afdrukken, pdf en bestanden gebruiken deze waarde."
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "Op het scherm wordt de afbeelding gedimd, zodat je lijnen zichtbaar blijven. Afdrukken, pdf en bestanden gebruiken deze waarde.",
+  "Layer for new dimensions": "Laag voor nieuwe maten",
+  "Current layer": "Huidige laag",
+  "(missing)": "(ontbreekt)",
+  "Automatic: the current layer, unless it is layer 0 or holds drawing geometry. Then the layer this drawing keeps its dimensions on.": "Automatisch: de huidige laag, tenzij het laag 0 is of tekengeometrie bevat. Dan de laag waar deze tekening haar maten heeft.",
+  "New dimensions always go on the current layer.": "Nieuwe maten komen altijd op de huidige laag.",
+  "New dimensions go on this layer, whichever layer is current.": "Nieuwe maten komen op deze laag, welke laag ook huidig is.",
+  "Move to current layer": "Naar huidige laag verplaatsen",
+  "cmd.history::{cmd}: Placed on layer \"{layer}\", chosen for new dimensions in Dim Styles (current layer: \"{current}\").": "{cmd}: Op laag \"{layer}\" geplaatst, gekozen voor nieuwe maten in Maatstijlen (huidige laag: \"{current}\").",
+  "cmd.history::{cmd}: The layer \"{chosen}\" chosen for new dimensions is missing, hidden, frozen or locked. Placed on layer \"{layer}\" (current layer: \"{current}\").": "{cmd}: De laag \"{chosen}\" die voor nieuwe maten is gekozen, ontbreekt of is verborgen, bevroren of vergrendeld. Op laag \"{layer}\" geplaatst (huidige laag: \"{current}\").",
+  "cmd.history::{cmd}: Moved 1 dimension to the current layer \"{layer}\".": "{cmd}: 1 maat naar de huidige laag \"{layer}\" verplaatst.",
+  "cmd.history::{cmd}: Moved {count} dimensions to the current layer \"{layer}\".": "{cmd}: {count} maten naar de huidige laag \"{layer}\" verplaatst.",
+  "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}: De huidige laag \"{layer}\" is verborgen, bevroren of vergrendeld. Er is niets verplaatst.",
+  "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Nieuwe maten komen op de automatisch gekozen laag.",
+  "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Nieuwe maten komen op de huidige laag.",
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Nieuwe maten komen op laag \"{layer}\"."
 }

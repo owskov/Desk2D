@@ -138,6 +138,7 @@ import {
   polylineSegmentArc,
 } from '@parametric/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
+import { dimLayerNote, dimLayerOutcome } from '@core/annotationLayer';
 import { annotationLayerFor, createDimInspectOptionsState, createQdimPlaceState, createVerbFirstPickState, qdimHasChain, unusableLayerMessage } from './annotatePlacement';
 import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
 import { evaluateFieldText } from '@scripting/index';
@@ -3108,7 +3109,8 @@ export function tryHandleV3CommandPoint(
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, dim] }),
         pushUndo: true,
-        logs: ['DIMJOGGED: Created associative jogged radius dimension.'],
+        logs: ['DIMJOGGED: Created associative jogged radius dimension.', ...dimLayerNote(doc, state.name, dim.layer)],
+        ...((o) => (o ? { outcome: o } : {}))(dimLayerOutcome(doc, state.name, dim.layer)),
       };
     }
 

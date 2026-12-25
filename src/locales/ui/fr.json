@@ -9698,5 +9698,20 @@
   "Original aspect ratio": "Proportions d'origine",
   "As in the image": "Comme dans l'image",
   "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "L'image est étirée. La largeur reste, et la hauteur devient {v0} ({v1}×{v2} px).",
-  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "À l'écran, l'image est atténuée pour que vos lignes restent visibles. L'impression, le PDF et les fichiers utilisent cette valeur."
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "À l'écran, l'image est atténuée pour que vos lignes restent visibles. L'impression, le PDF et les fichiers utilisent cette valeur.",
+  "Layer for new dimensions": "Calque des nouvelles cotes",
+  "Current layer": "Calque courant",
+  "(missing)": "(manquant)",
+  "Automatic: the current layer, unless it is layer 0 or holds drawing geometry. Then the layer this drawing keeps its dimensions on.": "Automatique : le calque courant, sauf s’il s’agit du calque 0 ou d’un calque avec de la géométrie du dessin. Dans ce cas, le calque où ce dessin range ses cotes.",
+  "New dimensions always go on the current layer.": "Les nouvelles cotes vont toujours sur le calque courant.",
+  "New dimensions go on this layer, whichever layer is current.": "Les nouvelles cotes vont sur ce calque, quel que soit le calque courant.",
+  "Move to current layer": "Déplacer sur le calque courant",
+  "cmd.history::{cmd}: Placed on layer \"{layer}\", chosen for new dimensions in Dim Styles (current layer: \"{current}\").": "{cmd} : Placé sur le calque « {layer} », choisi pour les nouvelles cotes dans Styles de cote (calque courant : « {current} »).",
+  "cmd.history::{cmd}: The layer \"{chosen}\" chosen for new dimensions is missing, hidden, frozen or locked. Placed on layer \"{layer}\" (current layer: \"{current}\").": "{cmd} : Le calque « {chosen} » choisi pour les nouvelles cotes est absent, masqué, gelé ou verrouillé. Placé sur le calque « {layer} » (calque courant : « {current} »).",
+  "cmd.history::{cmd}: Moved 1 dimension to the current layer \"{layer}\".": "{cmd} : 1 cote déplacée sur le calque courant « {layer} ».",
+  "cmd.history::{cmd}: Moved {count} dimensions to the current layer \"{layer}\".": "{cmd} : {count} cotes déplacées sur le calque courant « {layer} ».",
+  "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd} : Le calque courant « {layer} » est masqué, gelé ou verrouillé. Rien n’a été déplacé.",
+  "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE : Les nouvelles cotes vont sur le calque choisi automatiquement.",
+  "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE : Les nouvelles cotes vont sur le calque courant.",
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE : Les nouvelles cotes vont sur le calque « {layer} »."
 }

@@ -9698,5 +9698,20 @@
   "Original aspect ratio": "Original aspect ratio",
   "As in the image": "As in the image",
   "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).",
-  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value."
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.",
+  "Layer for new dimensions": "Layer for new dimensions",
+  "Current layer": "Current layer",
+  "(missing)": "(missing)",
+  "Automatic: the current layer, unless it is layer 0 or holds drawing geometry. Then the layer this drawing keeps its dimensions on.": "Automatic: the current layer, unless it is layer 0 or holds drawing geometry. Then the layer this drawing keeps its dimensions on.",
+  "New dimensions always go on the current layer.": "New dimensions always go on the current layer.",
+  "New dimensions go on this layer, whichever layer is current.": "New dimensions go on this layer, whichever layer is current.",
+  "Move to current layer": "Move to current layer",
+  "cmd.history::{cmd}: Placed on layer \"{layer}\", chosen for new dimensions in Dim Styles (current layer: \"{current}\").": "{cmd}: Placed on layer \"{layer}\", chosen for new dimensions in Dim Styles (current layer: \"{current}\").",
+  "cmd.history::{cmd}: The layer \"{chosen}\" chosen for new dimensions is missing, hidden, frozen or locked. Placed on layer \"{layer}\" (current layer: \"{current}\").": "{cmd}: The layer \"{chosen}\" chosen for new dimensions is missing, hidden, frozen or locked. Placed on layer \"{layer}\" (current layer: \"{current}\").",
+  "cmd.history::{cmd}: Moved 1 dimension to the current layer \"{layer}\".": "{cmd}: Moved 1 dimension to the current layer \"{layer}\".",
+  "cmd.history::{cmd}: Moved {count} dimensions to the current layer \"{layer}\".": "{cmd}: Moved {count} dimensions to the current layer \"{layer}\".",
+  "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.",
+  "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: New dimensions go on the layer chosen automatically.",
+  "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: New dimensions go on the current layer.",
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: New dimensions go on layer \"{layer}\"."
 }

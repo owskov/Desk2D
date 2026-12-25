@@ -9698,5 +9698,20 @@
   "Original aspect ratio": "Proporção original",
   "As in the image": "Como na imagem",
   "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "A imagem está esticada. A largura fica, e a altura passa a ser {v0} ({v1}×{v2} px).",
-  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "Na tela, a imagem fica atenuada para que suas linhas continuem visíveis. Impressão, PDF e arquivos usam este valor."
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "Na tela, a imagem fica atenuada para que suas linhas continuem visíveis. Impressão, PDF e arquivos usam este valor.",
+  "Layer for new dimensions": "Camada para novas cotas",
+  "Current layer": "Camada atual",
+  "(missing)": "(ausente)",
+  "Automatic: the current layer, unless it is layer 0 or holds drawing geometry. Then the layer this drawing keeps its dimensions on.": "Automático: a camada atual, a menos que seja a camada 0 ou tenha geometria do desenho. Nesse caso, a camada onde este desenho mantém suas cotas.",
+  "New dimensions always go on the current layer.": "Novas cotas sempre vão para a camada atual.",
+  "New dimensions go on this layer, whichever layer is current.": "Novas cotas vão para esta camada, qualquer que seja a camada atual.",
+  "Move to current layer": "Mover para a camada atual",
+  "cmd.history::{cmd}: Placed on layer \"{layer}\", chosen for new dimensions in Dim Styles (current layer: \"{current}\").": "{cmd}: Colocado na camada \"{layer}\", escolhida para novas cotas em Estilos cota (camada atual: \"{current}\").",
+  "cmd.history::{cmd}: The layer \"{chosen}\" chosen for new dimensions is missing, hidden, frozen or locked. Placed on layer \"{layer}\" (current layer: \"{current}\").": "{cmd}: A camada \"{chosen}\" escolhida para novas cotas não existe ou está oculta, congelada ou bloqueada. Colocado na camada \"{layer}\" (camada atual: \"{current}\").",
+  "cmd.history::{cmd}: Moved 1 dimension to the current layer \"{layer}\".": "{cmd}: 1 cota movida para a camada atual \"{layer}\".",
+  "cmd.history::{cmd}: Moved {count} dimensions to the current layer \"{layer}\".": "{cmd}: {count} cotas movidas para a camada atual \"{layer}\".",
+  "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}: A camada atual \"{layer}\" está oculta, congelada ou bloqueada. Nada foi movido.",
+  "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Novas cotas vão para a camada escolhida automaticamente.",
+  "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Novas cotas vão para a camada atual.",
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Novas cotas vão para a camada \"{layer}\"."
 }

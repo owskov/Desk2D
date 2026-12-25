@@ -785,6 +785,8 @@ const UNDO_LABEL_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExp
   [/^Import redlines \((.*)\)$/s, 'Import redlines ({name})', ['name']],
   [/^(Hatch|Gradient) \(bridged (\S+) (\S+) gap\)$/, (m) => `${m[1]} (bridged {gap} {unit} gap)`, ['', 'gap', 'unit']],
   [/^Clean & prepare$/, 'Clean & prepare', []],
+  // maal-paa-valgt-lag-01: the layer for new dimensions (Dim Styles) and the one-click move in the result banner.
+  [/^(Layer for new dimensions|Move to current layer)$/, (m) => m[1], ['']],
   [/^(Section Style|Text Style|Apply Text Style|Dim Style|Active Dim Style|Apply Dim Style): (.*)$/s, (m) => `${m[1]}: {name}`, ['', 'name']],
   [/^Spell: (".*") → (".*")$/s, 'Spell: {from} → {to}', ['from', 'to']],
   [/^Overkill \((\d+)\)$/, 'Overkill ({count})', ['count']],

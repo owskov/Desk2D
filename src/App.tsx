@@ -493,7 +493,7 @@ import {
 import { SymbolPalettePanel } from './components/SymbolLibraryPanel';
 import { isToolPanelId, type ToolPanelId } from './components/ToolDock';
 import { QuickCalcPanel, ToolDockHost } from './components/Wave1ToolPanels';
-import { CommandOutcomeBar, type CommandOutcomeBanner } from './components/CommandOutcomeBar';
+import { CommandOutcomeBar, type CommandOutcomeAction, type CommandOutcomeBanner } from './components/CommandOutcomeBar';
 import { AcademyPanel } from './components/AcademyPanel';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
 import { CommaChoiceDialog } from './components/CommaChoiceDialog';
@@ -501,7 +501,8 @@ import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceL
 import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, dwgLossQuestionFiles, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail, dwgLossQuestionWithLinks, dxfLossQuestion, dxfLossQuestionFiles, withDxfLossText, type DxfLosses } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } from './libs/ui/mouseFocus';
-import { historyJoin, historyLine } from '@core/historyMessage';
+import { historyJoin, historyLine, historyLineCount } from '@core/historyMessage';
+import { DIM_LAYER_MOVED, DIM_LAYER_MOVED_ONE, DIM_LAYER_MOVE_REFUSED, moveToLayer, newDimensionIdsOnLayer } from '@core/annotationLayer';
 import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
 import { openReplacementsLine, pastedReplacementsLine, pasteNameCaseParts, type OpenReplacements } from '@core/openReplacements';
 import { addPastedTables } from '@core/pasteTables';
@@ -7100,6 +7101,45 @@ export const App: React.FC = () => {
     [doc, currentTab.tabId],
   );
 
+  // maal-paa-valgt-lag-01: new dimensions that did not go on the current layer. The banner shows where they went, and
+  // one click moves exactly those dimensions to the layer that is current at the click (one Ctrl+Z puts them back).
+  const dimLayerMoveAction = useCallback(
+    (cmd: string, ids: readonly string[]): CommandOutcomeAction | undefined => {
+      if (ids.length === 0) return undefined;
+      return {
+        label: trUi('Move to current layer', uiLang),
+        tone: 'primary',
+        testId: 'outcome-dim-layer-move-btn',
+        onClick: () => {
+          const idSet = new Set(ids);
+          let target = '';
+          let moved = 0;
+          commitDocChange(
+            (d) => {
+              target = d.currentLayer;
+              const r = moveToLayer(d, idSet, target);
+              moved = r?.moved ?? 0;
+              return r && r.moved > 0 ? r.doc : d;
+            },
+            true,
+            {
+              undoLabel: 'Move to current layer',
+              onOutcome: (applied, rejected, finalDoc) => {
+                if (!applied || rejected) return;
+                const line = moved > 0
+                  ? historyLineCount(moved, DIM_LAYER_MOVED_ONE, DIM_LAYER_MOVED, { cmd, layer: target })
+                  : historyLine(DIM_LAYER_MOVE_REFUSED, { cmd, layer: target });
+                appendLogs([line]);
+                publishOutcome({ cmd, summary: line, tone: moved > 0 ? 'success' : 'warn', changedIds: moved > 0 ? [...ids] : undefined }, finalDoc ?? doc);
+              },
+            },
+          );
+        },
+      };
+    },
+    [uiLang, commitDocChange, appendLogs, publishOutcome, doc],
+  );
+
   // The Preview notice belongs to the command that was typed: the next command step replaces it, so it never stays
   // on screen under a running tool (User Test R1, finding 3).
   useEffect(() => {
@@ -7245,6 +7285,10 @@ export const App: React.FC = () => {
                   gapPoints: res.outcome.gapPoints,
                   details: res.outcome.details,
                   undoDepth: res.pushUndo ? depthNow : undefined,
+                  ...(res.outcome.dimLayerMove && finalDoc
+                    ? ((ids) => ({ changedIds: res.outcome!.changedIds ?? ids, extraAction: dimLayerMoveAction(res.outcome!.cmd, ids) }))(
+                        newDimensionIdsOnLayer(doc, finalDoc, res.outcome.dimLayerMove.layer))
+                    : {}),
                 },
                 finalDoc ?? doc,
               );

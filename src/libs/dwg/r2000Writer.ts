@@ -85,6 +85,7 @@ import { dimensionDstyleEntries } from '@dxf/writer';
 import { WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetRoles, wireNetXdataStrings } from '@core/wireNetExchange';
 import { XREF_LAYER_SEPARATOR, XREF_UNSAFE_NAME, xrefCopyKey, xrefFileForFile, xrefFileMeta, xrefHelperLayer, xrefXdataChunks } from '@core/xrefExchange';
 import { planArrayExchange } from '@core/arrayExchange';
+import { DIM_LAYER_VARIABLE, dimLayerToWrite, VARIABLE_DICTIONARY } from '@core/dimLayerFile';
 import { withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
 
 export interface WriteDwgR2000Options {
@@ -441,6 +442,8 @@ const CLASS_PLACEHOLDER = 501;
 const CLASS_LAYOUT = 502;
 /** Only listed when the drawing has a dimension link (DIMASSOC). */
 const CLASS_DIMASSOC = 503;
+/** Only listed when the drawing sets DIMLAYER (maal-paa-valgt-lag-01). */
+const CLASS_DICTIONARYVAR = 504;
 
 const R2000_CLASSES: ReadonlyArray<{ num: number; cpp: string; dxf: string }> = [
   { num: CLASS_DICTIONARYWDFLT, cpp: 'AcDbDictionaryWithDefault', dxf: 'ACDBDICTIONARYWDFLT' },
@@ -1042,6 +1045,7 @@ class R2000Builder {
   private readonly dimAssocLinks = new Map<number, { reactors: number[]; xdic: number }>();
   private pendingDimAssoc: { reactors: number[]; xdic: number } | undefined;
   private dimAssocUsed = false;
+  private dictVarUsed = false;
   dimensionLinksLost = 0;
   /** Associative arrays kept as Desk2D XDATA on their objects, and those written as separate objects (dwg-moenster-advarsel-01). */
   arraysKept = 0;
@@ -2683,6 +2687,9 @@ class R2000Builder {
   }
 
   private writeDictionariesAndLayouts(): void {
+    // maal-paa-valgt-lag-01: the layer chosen for new dimensions, as DIMLAYER in AcDbVariableDictionary.
+    const dimLayer = dimLayerToWrite(this.doc);
+    const varDict = dimLayer ? this.alloc() : 0;
     // Named object dictionary (entries sorted like AutoCAD)
     this.writeDictionary(this.H_NOD, 0, [
       ['ACAD_GROUP', this.H_GROUP_DICT],
@@ -2690,7 +2697,21 @@ class R2000Builder {
       ['ACAD_MLINESTYLE', this.H_MLSTYLE_DICT],
       ['ACAD_PLOTSETTINGS', this.H_PLOTSETTINGS_DICT],
       ['ACAD_PLOTSTYLENAME', this.H_PLOTSTYLE_DICT],
+      ...(varDict ? [[VARIABLE_DICTIONARY, varDict] as [string, number]] : []),
     ]);
+    if (dimLayer && varDict) {
+      const variable = this.alloc();
+      this.writeDictionary(varDict, this.H_NOD, [[DIM_LAYER_VARIABLE, variable]]);
+      const layerKey = dimLayer.toLowerCase();
+      const written = dimLayer === '.' ? '.' : this.layers.find((l) => l.handle === this.layerByKey.get(layerKey))?.name
+        ?? sanitizeSymbolName(dimLayer, 'LAYER');
+      const { w, sizePos } = this.beginObject(CLASS_DICTIONARYVAR, variable, [varDict]);
+      w.RC(0); // schema
+      w.TV(written);
+      this.objectHandles(w, sizePos, varDict, [varDict]);
+      this.finish(variable, w);
+      this.dictVarUsed = true;
+    }
     this.writeDictionary(this.H_PLOTSETTINGS_DICT, this.H_NOD, []);
     this.writeDictionary(
       this.H_LAYOUT_DICT,
@@ -3338,7 +3359,12 @@ class R2000Builder {
 
   private classesData(): Uint8Array {
     const w = new BitWriter(512);
-    const classes = this.dimAssocUsed ? [...R2000_CLASSES, { num: CLASS_DIMASSOC, cpp: 'AcDbDimAssoc', dxf: 'DIMASSOC' }] : R2000_CLASSES;
+    const classes = [
+      ...R2000_CLASSES,
+      // Class numbers stay consecutive: DICTIONARYVAR (504) also lists the DIMASSOC class (503), used or not.
+      ...(this.dimAssocUsed || this.dictVarUsed ? [{ num: CLASS_DIMASSOC, cpp: 'AcDbDimAssoc', dxf: 'DIMASSOC' }] : []),
+      ...(this.dictVarUsed ? [{ num: CLASS_DICTIONARYVAR, cpp: 'AcDbDictionaryVar', dxf: 'DICTIONARYVAR' }] : []),
+    ];
     for (const c of classes) {
       w.BS(c.num);
       w.BS(0); // proxy flags

@@ -9698,5 +9698,20 @@
   "Original aspect ratio": "Opprinnelig sideforhold",
   "As in the image": "Som i bildet",
   "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "Bildet er strukket. Bredden blir stående, og høyden blir {v0} ({v1}×{v2} px).",
-  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "På skjermen er bildet dempet, slik at linjene dine synes. Utskrift, PDF og filer bruker denne verdien."
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "På skjermen er bildet dempet, slik at linjene dine synes. Utskrift, PDF og filer bruker denne verdien.",
+  "Layer for new dimensions": "Lag for nye mål",
+  "Current layer": "Gjeldende lag",
+  "(missing)": "(mangler)",
+  "Automatic: the current layer, unless it is layer 0 or holds drawing geometry. Then the layer this drawing keeps its dimensions on.": "Automatisk: det gjeldende laget, med mindre det er lag 0 eller har tegningsgeometri. Da laget der tegningen har målene sine.",
+  "New dimensions always go on the current layer.": "Nye mål kommer alltid på det gjeldende laget.",
+  "New dimensions go on this layer, whichever layer is current.": "Nye mål kommer på dette laget, uansett hvilket lag som er gjeldende.",
+  "Move to current layer": "Flytt til gjeldende lag",
+  "cmd.history::{cmd}: Placed on layer \"{layer}\", chosen for new dimensions in Dim Styles (current layer: \"{current}\").": "{cmd}: Plassert på laget \"{layer}\", som er valgt for nye mål i Målstiler (gjeldende lag: \"{current}\").",
+  "cmd.history::{cmd}: The layer \"{chosen}\" chosen for new dimensions is missing, hidden, frozen or locked. Placed on layer \"{layer}\" (current layer: \"{current}\").": "{cmd}: Laget \"{chosen}\" som er valgt for nye mål, mangler eller er skjult, frosset eller låst. Plassert på laget \"{layer}\" (gjeldende lag: \"{current}\").",
+  "cmd.history::{cmd}: Moved 1 dimension to the current layer \"{layer}\".": "{cmd}: 1 mål flyttet til det gjeldende laget \"{layer}\".",
+  "cmd.history::{cmd}: Moved {count} dimensions to the current layer \"{layer}\".": "{cmd}: {count} mål flyttet til det gjeldende laget \"{layer}\".",
+  "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}: Det gjeldende laget \"{layer}\" er skjult, frosset eller låst. Ingenting er flyttet.",
+  "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Nye mål kommer på laget som velges automatisk.",
+  "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Nye mål kommer på det gjeldende laget.",
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Nye mål kommer på laget \"{layer}\"."
 }

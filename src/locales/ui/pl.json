@@ -9698,5 +9698,20 @@
   "Original aspect ratio": "Oryginalne proporcje",
   "As in the image": "Jak na obrazie",
   "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "Obraz jest rozciągnięty. Szerokość zostaje, a wysokość zmieni się na {v0} ({v1}×{v2} px).",
-  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "Na ekranie obraz jest przyciemniony, aby linie były widoczne. Wydruk, PDF i pliki używają tej wartości."
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "Na ekranie obraz jest przyciemniony, aby linie były widoczne. Wydruk, PDF i pliki używają tej wartości.",
+  "Layer for new dimensions": "Warstwa nowych wymiarów",
+  "Current layer": "Bieżąca warstwa",
+  "(missing)": "(brak)",
+  "Automatic: the current layer, unless it is layer 0 or holds drawing geometry. Then the layer this drawing keeps its dimensions on.": "Automatycznie: bieżąca warstwa, chyba że jest to warstwa 0 lub zawiera geometrię rysunku. Wtedy warstwa, na której ten rysunek ma swoje wymiary.",
+  "New dimensions always go on the current layer.": "Nowe wymiary zawsze trafiają na bieżącą warstwę.",
+  "New dimensions go on this layer, whichever layer is current.": "Nowe wymiary trafiają na tę warstwę, niezależnie od bieżącej warstwy.",
+  "Move to current layer": "Przenieś na bieżącą warstwę",
+  "cmd.history::{cmd}: Placed on layer \"{layer}\", chosen for new dimensions in Dim Styles (current layer: \"{current}\").": "{cmd}: Umieszczono na warstwie „{layer}”, wybranej dla nowych wymiarów w Stylach wymiarów (bieżąca warstwa: „{current}”).",
+  "cmd.history::{cmd}: The layer \"{chosen}\" chosen for new dimensions is missing, hidden, frozen or locked. Placed on layer \"{layer}\" (current layer: \"{current}\").": "{cmd}: Warstwa „{chosen}” wybrana dla nowych wymiarów nie istnieje albo jest ukryta, zamrożona lub zablokowana. Umieszczono na warstwie „{layer}” (bieżąca warstwa: „{current}”).",
+  "cmd.history::{cmd}: Moved 1 dimension to the current layer \"{layer}\".": "{cmd}: Przeniesiono 1 wymiar na bieżącą warstwę „{layer}”.",
+  "cmd.history::{cmd}: Moved {count} dimensions to the current layer \"{layer}\".": "{cmd}: Przeniesiono wymiary ({count}) na bieżącą warstwę „{layer}”.",
+  "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}: Bieżąca warstwa „{layer}” jest ukryta, zamrożona lub zablokowana. Nic nie przeniesiono.",
+  "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Nowe wymiary trafiają na warstwę wybraną automatycznie.",
+  "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Nowe wymiary trafiają na bieżącą warstwę.",
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Nowe wymiary trafiają na warstwę „{layer}”."
 }

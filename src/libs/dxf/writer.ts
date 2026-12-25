@@ -88,6 +88,7 @@ import { isFullEllipseSweep } from './declaredUnits';
 import { SaveTooLargeError } from '@core/memoryGuard';
 import { dimensionAssociationsLostOnSave, planDimensionAssociations, writtenAsFileDimension, type FileDimAssoc } from '@core/dimensionAssociation';
 import { groupsToWrite, orderGroupHandles, type GroupToWrite } from '@core/drawingGroups';
+import { DIM_LAYER_VARIABLE, dimLayerToWrite, VARIABLE_DICTIONARY } from '@core/dimLayerFile';
 import { layerStateToRecord, layerStateXrecordPairs } from '@core/layerStateRecords';
 
 /** Per-file writer state shared by every builder of one DXF. */
@@ -2305,6 +2306,9 @@ function* buildDxfSteps(
   const groupDictHandle = b.nextHandle();
   const layoutDictHandle = b.nextHandle();
   const modelLayoutHandle = b.nextHandle();
+  // maal-paa-valgt-lag-01: the layer chosen for new dimensions, as DIMLAYER in AcDbVariableDictionary.
+  const dimLayerVar = dimLayerToWrite(doc);
+  const varDict = dimLayerVar ? { dict: b.nextHandle(), dimLayer: b.nextHandle() } : null;
   const layerHandleMap = new Map<string, string>();
   const layerHandles = doc.layers.map((l) => {
     const h = b.nextHandle();
@@ -3063,6 +3067,31 @@ function* buildDxfSteps(
   b.pair(350, groupDictHandle);
   b.pair(3, 'ACAD_LAYOUT');
   b.pair(350, layoutDictHandle);
+  if (varDict) {
+    b.pair(3, VARIABLE_DICTIONARY);
+    b.pair(350, varDict.dict);
+  }
+  if (varDict && dimLayerVar) {
+    b.pair(0, 'DICTIONARY');
+    b.pair(5, varDict.dict);
+    b.pair(102, '{ACAD_REACTORS');
+    b.pair(330, rootDictHandle);
+    b.pair(102, '}');
+    b.pair(330, rootDictHandle);
+    b.pair(100, 'AcDbDictionary');
+    b.pair(281, 1);
+    b.pair(3, DIM_LAYER_VARIABLE);
+    b.pair(350, varDict.dimLayer);
+    b.pair(0, 'DICTIONARYVAR');
+    b.pair(5, varDict.dimLayer);
+    b.pair(102, '{ACAD_REACTORS');
+    b.pair(330, varDict.dict);
+    b.pair(102, '}');
+    b.pair(330, varDict.dict);
+    b.pair(100, 'DictionaryVariables');
+    b.pair(280, 0);
+    b.pair(1, dimLayerVar === '.' ? '.' : names.layer(dimLayerVar));
+  }
 
   b.pair(0, 'DICTIONARY');
   b.pair(5, groupDictHandle);

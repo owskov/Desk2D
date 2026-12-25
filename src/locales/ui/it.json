@@ -9698,5 +9698,20 @@
   "Original aspect ratio": "Proporzioni originali",
   "As in the image": "Come nell'immagine",
   "The image is stretched. The width stays, and the height becomes {v0} ({v1}×{v2} px).": "L'immagine è stirata. La larghezza resta e l'altezza diventa {v0} ({v1}×{v2} px).",
-  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "Sullo schermo l'immagine è attenuata, così le tue linee restano visibili. Stampa, PDF e file usano questo valore."
+  "On screen the image is dimmed so your lines stay visible. Print, PDF and files use this value.": "Sullo schermo l'immagine è attenuata, così le tue linee restano visibili. Stampa, PDF e file usano questo valore.",
+  "Layer for new dimensions": "Layer per le nuove quote",
+  "Current layer": "Layer corrente",
+  "(missing)": "(mancante)",
+  "Automatic: the current layer, unless it is layer 0 or holds drawing geometry. Then the layer this drawing keeps its dimensions on.": "Automatico: il layer corrente, a meno che sia il layer 0 o contenga geometria del disegno. In quel caso, il layer dove questo disegno tiene le sue quote.",
+  "New dimensions always go on the current layer.": "Le nuove quote vanno sempre sul layer corrente.",
+  "New dimensions go on this layer, whichever layer is current.": "Le nuove quote vanno su questo layer, qualunque sia il layer corrente.",
+  "Move to current layer": "Sposta sul layer corrente",
+  "cmd.history::{cmd}: Placed on layer \"{layer}\", chosen for new dimensions in Dim Styles (current layer: \"{current}\").": "{cmd}: Posizionato sul layer \"{layer}\", scelto per le nuove quote in Stili quota (layer corrente: \"{current}\").",
+  "cmd.history::{cmd}: The layer \"{chosen}\" chosen for new dimensions is missing, hidden, frozen or locked. Placed on layer \"{layer}\" (current layer: \"{current}\").": "{cmd}: Il layer \"{chosen}\" scelto per le nuove quote manca o è nascosto, congelato o bloccato. Posizionato sul layer \"{layer}\" (layer corrente: \"{current}\").",
+  "cmd.history::{cmd}: Moved 1 dimension to the current layer \"{layer}\".": "{cmd}: 1 quota spostata sul layer corrente \"{layer}\".",
+  "cmd.history::{cmd}: Moved {count} dimensions to the current layer \"{layer}\".": "{cmd}: {count} quote spostate sul layer corrente \"{layer}\".",
+  "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}: Il layer corrente \"{layer}\" è nascosto, congelato o bloccato. Non è stato spostato nulla.",
+  "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Le nuove quote vanno sul layer scelto automaticamente.",
+  "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Le nuove quote vanno sul layer corrente.",
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Le nuove quote vanno sul layer \"{layer}\"."
 }
