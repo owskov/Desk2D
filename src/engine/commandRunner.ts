@@ -106,7 +106,7 @@ import {
   getLayer,
   isEntityLocked,
   isEntityVisible,
-  joinEntities,
+  joinEntitiesForCommand,
   lengthenEntity,
   LineEntity,
   makeBaseProps,
@@ -2416,7 +2416,7 @@ function startCommandInner(
           },
         };
       }
-      const { joined, consumedIds } = joinEntities(selEntities);
+      const { joined, consumedIds } = joinEntitiesForCommand(selEntities);
       const collectOpenEnds = (ents: readonly CadEntity[]): Point2D[] => {
         const pts: Point2D[] = [];
         for (const e of ents) {
@@ -2450,6 +2450,9 @@ function startCommandInner(
       }
       const unjoined = selEntities.filter((e) => !consumedIds.has(e.id));
       const gapPoints = unjoined.length > 0 ? collectOpenEnds(unjoined) : undefined;
+      const allLines = joined.every((e) => e.type === 'line');
+      const allArcs = joined.every((e) => e.type === 'arc');
+      const allPolylines = joined.every((e) => e.type === 'polyline');
       return {
         nextState: null,
         docPatch: (d) =>
@@ -2461,17 +2464,36 @@ function startCommandInner(
         undoLabel: `Join (${consumedIds.size} → ${joined.length})`,
         outcome: {
           cmd: 'JOIN',
-          summary:
-            unjoined.length > 0
-              ? `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'} (${unjoined.length} had a gap).`
-              : `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'}.`,
+          summary: allLines
+            ? unjoined.length > 0
+              ? `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'line' : 'lines'} (${unjoined.length} had a gap).`
+              : `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'line' : 'lines'}.`
+            : allArcs
+              ? unjoined.length > 0
+                ? `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'arc' : 'arcs'} (${unjoined.length} had a gap).`
+                : `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'arc' : 'arcs'}.`
+              : allPolylines
+                ? unjoined.length > 0
+                  ? `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'} (${unjoined.length} had a gap).`
+                  : `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'}.`
+                : unjoined.length > 0
+                  ? `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'object' : 'objects'} (${unjoined.length} had a gap).`
+                  : `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'object' : 'objects'}.`,
           tone: 'success',
           scope: 'selection',
           changedIds: joined.map((e) => e.id),
           gapPoints,
         },
         selection: new Set(joined.map((e) => e.id)),
-        logs: [`JOIN: Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'}.`],
+        logs: [
+          allLines
+            ? `JOIN: Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'line' : 'lines'}.`
+            : allArcs
+              ? `JOIN: Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'arc' : 'arcs'}.`
+              : allPolylines
+                ? `JOIN: Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'}.`
+                : `JOIN: Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'object' : 'objects'}.`,
+        ],
       };
     }
 

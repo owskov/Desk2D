@@ -15,6 +15,7 @@ import {
   collectStretchPointsInBoxes,
   createBlankDocument,
   findStretchAffectedIds,
+  joinEntities,
   makeBaseProps,
   mirrorEntity,
   powerTrimAlongStroke,
@@ -27,6 +28,7 @@ import {
   type CadUnit,
   type EllipseEntity,
   type LineEntity,
+  type PolylineEntity,
   type SplineEntity,
 } from '@core/index';
 import { commandHistoryLine } from './commandDisplay';
@@ -681,6 +683,224 @@ describe('Point 3: STRETCH on an arc with one endpoint in the window', () => {
         expect(dwgArc).toBeDefined();
         expect(arcSagitta(dwgArc)).toBeCloseTo(tc.r, 3);
         expect(dwgArc.layer).toBe('CUT_ELLIPSE');
+      }
+    }
+  });
+});
+
+function styledLine(doc: CadDocument, id: string, p1: Point2D, p2: Point2D): LineEntity {
+  return {
+    ...makeBaseProps(doc),
+    id,
+    type: 'line',
+    layer: 'CUT_ELLIPSE',
+    color: '#ff5500',
+    colorAci: 30,
+    colorTrueColor: true,
+    linetype: 'DASHED',
+    linetypeName: 'DASHED_CUSTOM',
+    lineweight: 0.5,
+    ltscale: 2,
+    transparency: 0.25,
+    plotStyleName: 'StyleA',
+    p1,
+    p2,
+  };
+}
+
+describe('Point 4: JOIN collinear lines into one Line and cocircular arcs into one Arc', () => {
+  it('joins collinear lines (2, 3, diagonal, overlapping) into a single LineEntity preserving style', () => {
+    const doc = makeStyledDoc([]);
+    const l1 = styledLine(doc, 'l1', { x: 0, y: 0 }, { x: 50, y: 0 });
+    const l2 = styledLine(doc, 'l2', { x: 50, y: 0 }, { x: 100, y: 0 });
+    doc.entities = [l1, l2];
+
+    const res = startCommand('JOIN', doc, new Set(['l1', 'l2']));
+    expect(res.docPatch).toBeDefined();
+    expect(res.pushUndo).toBe(true);
+    expect(res.logs).toEqual(['JOIN: Merged 2 objects into 1 line.']);
+    expect(res.outcome?.summary).toBe('Merged 2 objects into 1 line.');
+    const next = res.docPatch!(doc);
+    expect(next.entities).toHaveLength(1);
+    const out = next.entities[0] as LineEntity;
+    expect(out.type).toBe('line');
+    expect(dist(out.p1, { x: 0, y: 0 })).toBeLessThan(1e-6);
+    expect(dist(out.p2, { x: 100, y: 0 })).toBeLessThan(1e-6);
+    expect(out.layer).toBe('CUT_ELLIPSE');
+    expect(out.color).toBe('#ff5500');
+    expect(out.colorAci).toBe(30);
+    expect(out.colorTrueColor).toBe(true);
+    expect(out.linetypeName).toBe('DASHED_CUSTOM');
+    expect(out.plotStyleName).toBe('StyleA');
+
+    // 3 diagonal collinear lines
+    const dDoc = makeStyledDoc([
+      styledLine(doc, 'd1', { x: -10, y: -20 }, { x: 0, y: 0 }),
+      styledLine(doc, 'd2', { x: 0, y: 0 }, { x: 15, y: 30 }),
+      styledLine(doc, 'd3', { x: 15, y: 30 }, { x: 25, y: 50 }),
+    ]);
+    const dRes = startCommand('JOIN', dDoc, new Set(['d1', 'd2', 'd3']));
+    const dNext = dRes.docPatch!(dDoc);
+    expect(dNext.entities).toHaveLength(1);
+    expect(dNext.entities[0].type).toBe('line');
+    const dl = dNext.entities[0] as LineEntity;
+    expect(dist(dl.p1, { x: -10, y: -20 })).toBeLessThan(1e-6);
+    expect(dist(dl.p2, { x: 25, y: 50 })).toBeLessThan(1e-6);
+
+    // 2 overlapping collinear lines
+    const ovDoc = makeStyledDoc([
+      styledLine(doc, 'ov1', { x: 0, y: 0 }, { x: 60, y: 0 }),
+      styledLine(doc, 'ov2', { x: 40, y: 0 }, { x: 100, y: 0 }),
+    ]);
+    const ovRes = startCommand('JOIN', ovDoc, new Set(['ov1', 'ov2']));
+    expect(ovRes.docPatch).toBeDefined();
+    const ovNext = ovRes.docPatch!(ovDoc);
+    expect(ovNext.entities).toHaveLength(1);
+    expect(ovNext.entities[0].type).toBe('line');
+    expect(dist((ovNext.entities[0] as LineEntity).p1, { x: 0, y: 0 })).toBeLessThan(1e-6);
+    expect(dist((ovNext.entities[0] as LineEntity).p2, { x: 100, y: 0 })).toBeLessThan(1e-6);
+
+    // Non-collinear L-shape still becomes a PolylineEntity
+    const lDoc = makeStyledDoc([
+      styledLine(doc, 'a', { x: 0, y: 0 }, { x: 50, y: 0 }),
+      styledLine(doc, 'b', { x: 50, y: 0 }, { x: 50, y: 40 }),
+    ]);
+    const lNext = startCommand('JOIN', lDoc, new Set(['a', 'b'])).docPatch!(lDoc);
+    expect(lNext.entities).toHaveLength(1);
+    expect(lNext.entities[0].type).toBe('polyline');
+    expect((lNext.entities[0] as PolylineEntity).vertices).toHaveLength(3);
+  });
+
+  it('joins cocircular arcs (including 0/2pi crossing and CW/mirrored) into a single ArcEntity, while keeping non-cocircular or 360deg loops as polylines', () => {
+    const doc = makeStyledDoc([]);
+    const a1 = styledArc(doc, 'a1', { x: 5, y: -5 }, 20, 0, Math.PI / 2, false);
+    const a2 = styledArc(doc, 'a2', { x: 5, y: -5 }, 20, Math.PI / 2, Math.PI, false);
+    doc.entities = [a1, a2];
+
+    const res = startCommand('JOIN', doc, new Set(['a1', 'a2']));
+    expect(res.docPatch).toBeDefined();
+    expect(res.logs).toEqual(['JOIN: Merged 2 objects into 1 arc.']);
+    expect(res.outcome?.summary).toBe('Merged 2 objects into 1 arc.');
+    const next = res.docPatch!(doc);
+    expect(next.entities).toHaveLength(1);
+    const out = next.entities[0] as ArcEntity;
+    expect(out.type).toBe('arc');
+    expect(dist(out.center, { x: 5, y: -5 })).toBeLessThan(1e-5);
+    expect(out.radius).toBeCloseTo(20, 5);
+    expectAngleClose(out.startAngle, 0);
+    expectAngleClose(out.endAngle, Math.PI);
+    expect(out.layer).toBe('CUT_ELLIPSE');
+    expect(out.colorAci).toBe(30);
+
+    // Crossing 0 / 2pi: 300deg..360deg + 0deg..60deg -> 300deg..60deg (120deg sweep)
+    const w1 = styledArc(doc, 'w1', { x: 0, y: 0 }, 15, (5 * Math.PI) / 3, TWO_PI, false);
+    const w2 = styledArc(doc, 'w2', { x: 0, y: 0 }, 15, 0, Math.PI / 3, false);
+    const wDoc = makeStyledDoc([w1, w2]);
+    const wOut = startCommand('JOIN', wDoc, new Set(['w1', 'w2'])).docPatch!(wDoc).entities[0] as ArcEntity;
+    expect(wOut.type).toBe('arc');
+    expect(arcSweepCCW(wOut.startAngle, wOut.endAngle)).toBeCloseTo((2 * Math.PI) / 3, 4);
+    expectAngleClose(wOut.startAngle, (5 * Math.PI) / 3);
+    expectAngleClose(wOut.endAngle, Math.PI / 3);
+
+    // Mirrored / CW arcs on same circle -> 1 ArcEntity
+    const m1 = mirrorEntity(a1, { x: 0, y: 0 }, { x: 0, y: 10 }) as ArcEntity;
+    const m2 = mirrorEntity(a2, { x: 0, y: 0 }, { x: 0, y: 10 }) as ArcEntity;
+    m1.id = 'm1';
+    m2.id = 'm2';
+    const mDoc = makeStyledDoc([m1, m2]);
+    const mOut = startCommand('JOIN', mDoc, new Set(['m1', 'm2'])).docPatch!(mDoc).entities[0] as ArcEntity;
+    expect(mOut.type).toBe('arc');
+    expect(mOut.radius).toBeCloseTo(20, 5);
+    expect(arcSweepCCW(mOut.startAngle, mOut.endAngle)).toBeCloseTo(Math.PI, 4);
+
+    // Two arcs with different radii touching at (20,0) -> PolylineEntity
+    const d1 = styledArc(doc, 'dr1', { x: 0, y: 0 }, 20, 0, Math.PI / 2, false);
+    const d2 = styledArc(doc, 'dr2', { x: 10, y: 0 }, 10, Math.PI, TWO_PI, false); // starts at (0,0)? Wait: at angle 0 is (20,0)!
+    const d2Touch = styledArc(doc, 'dr2', { x: 10, y: 0 }, 10, 0, Math.PI / 2, false); // starts at (20,0)
+    const diffDoc = makeStyledDoc([d1, d2Touch]);
+    const diffOut = startCommand('JOIN', diffDoc, new Set(['dr1', 'dr2'])).docPatch!(diffDoc).entities[0];
+    expect(diffOut.type).toBe('polyline');
+    void d2;
+
+    // Two semicircles forming full 360deg loop -> stays closed PolylineEntity
+    const full1 = styledArc(doc, 'f1', { x: 0, y: 0 }, 10, 0, Math.PI, false);
+    const full2 = styledArc(doc, 'f2', { x: 0, y: 0 }, 10, Math.PI, TWO_PI, false);
+    const fullDoc = makeStyledDoc([full1, full2]);
+    const fullOut = startCommand('JOIN', fullDoc, new Set(['f1', 'f2'])).docPatch!(fullDoc).entities[0] as PolylineEntity;
+    expect(fullOut.type).toBe('polyline');
+    expect(fullOut.closed).toBe(true);
+  });
+
+  it('leaves joinEntities() unchanged for Laser Clean, Nesting, Hatch, and BOUNDARY', () => {
+    const doc = makeStyledDoc([]);
+    const l1 = styledLine(doc, 'l1', { x: 0, y: 0 }, { x: 50, y: 0 });
+    const l2 = styledLine(doc, 'l2', { x: 50, y: 0 }, { x: 100, y: 0 });
+    const directLines = joinEntities([l1, l2]);
+    expect(directLines.joined).toHaveLength(1);
+    expect(directLines.joined[0].type).toBe('polyline');
+    expect(directLines.joined[0].vertices).toHaveLength(3);
+
+    const a1 = styledArc(doc, 'a1', { x: 0, y: 0 }, 10, 0, Math.PI / 2, false);
+    const a2 = styledArc(doc, 'a2', { x: 0, y: 0 }, 10, Math.PI / 2, Math.PI, false);
+    const directArcs = joinEntities([a1, a2]);
+    expect(directArcs.joined).toHaveLength(1);
+    expect(directArcs.joined[0].type).toBe('polyline');
+  });
+
+  it('works across mm, cm, in, negative/large coords, DXF/DWG round-trip, and translates all 13 UI languages', async () => {
+    const cases: Array<{ units: CadUnit; ox: number; oy: number; s: number }> = [
+      { units: 'mm', ox: -500, oy: -250, s: 1 },
+      { units: 'cm', ox: 12, oy: -6, s: 0.5 },
+      { units: 'in', ox: -2.5, oy: 1.5, s: 0.1 },
+      { units: 'mm', ox: 1_000_000, oy: -500_000, s: 2 },
+    ];
+    for (const tc of cases) {
+      const doc = makeStyledDoc([], tc.units);
+      const l1 = styledLine(doc, 'l1', { x: tc.ox, y: tc.oy }, { x: tc.ox + 20 * tc.s, y: tc.oy + 10 * tc.s });
+      const l2 = styledLine(doc, 'l2', { x: tc.ox + 20 * tc.s, y: tc.oy + 10 * tc.s }, { x: tc.ox + 40 * tc.s, y: tc.oy + 20 * tc.s });
+      const a1 = styledArc(doc, 'a1', { x: tc.ox, y: tc.oy + 100 * tc.s }, 10 * tc.s, 0, Math.PI / 2, false);
+      const a2 = styledArc(doc, 'a2', { x: tc.ox, y: tc.oy + 100 * tc.s }, 10 * tc.s, Math.PI / 2, Math.PI, false);
+      doc.entities = [l1, l2, a1, a2];
+
+      const res = startCommand('JOIN', doc, new Set(['l1', 'l2', 'a1', 'a2']));
+      expect(res.logs).toEqual(['JOIN: Merged 4 objects into 2 objects.']);
+      const next = res.docPatch!(doc);
+      expect(next.entities).toHaveLength(2);
+      const outLine = next.entities.find((e): e is LineEntity => e.type === 'line')!;
+      const outArc = next.entities.find((e): e is ArcEntity => e.type === 'arc')!;
+      expect(outLine).toBeDefined();
+      expect(outArc).toBeDefined();
+      expect(dist(outLine.p1, { x: tc.ox, y: tc.oy })).toBeLessThan(1e-3);
+      expect(dist(outLine.p2, { x: tc.ox + 40 * tc.s, y: tc.oy + 20 * tc.s })).toBeLessThan(1e-3);
+      expect(outArc.radius).toBeCloseTo(10 * tc.s, 3);
+
+      const dxfBack = parseDxf(writeDxf(next), `join-${tc.units}.dxf`);
+      expect(dxfBack.entities.filter((e) => e.type === 'line')).toHaveLength(1);
+      expect(dxfBack.entities.filter((e) => e.type === 'arc')).toHaveLength(1);
+
+      if (tc.units === 'mm' || tc.units === 'in') {
+        const dwgBack = (await parseDwg(writeDwgR2000(next), `join-${tc.units}.dwg`)).doc;
+        expect(dwgBack.entities.filter((e) => e.type === 'line')).toHaveLength(1);
+        expect(dwgBack.entities.filter((e) => e.type === 'arc')).toHaveLength(1);
+      }
+    }
+
+    const langs = SUPPORTED_APP_LANGUAGES.filter((l): l is Exclude<AppLanguage, 'en'> => l !== 'en');
+    await Promise.all(langs.map((l) => loadAppLanguage(l)));
+    for (const msg of [
+      'JOIN: Merged 2 objects into 1 line.',
+      'JOIN: Merged 4 objects into 2 lines.',
+      'JOIN: Merged 2 objects into 1 arc.',
+      'JOIN: Merged 4 objects into 2 arcs.',
+      'JOIN: Merged 4 objects into 2 objects.',
+      'Merged 2 objects into 1 line.',
+      'Merged 3 objects into 1 line (1 had a gap).',
+      'Merged 2 objects into 1 arc.',
+      'Merged 3 objects into 1 arc (1 had a gap).',
+      'Merged 4 objects into 2 objects (1 had a gap).',
+    ]) {
+      for (const lang of langs) {
+        expect(commandHistoryLine(msg, lang), `${lang}: ${msg}`).not.toBe(msg);
       }
     }
   });

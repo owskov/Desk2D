@@ -7772,6 +7772,173 @@ export function joinEntities(
 }
 
 /**
+ * JOIN command wrapper: delegates chain assembly to `joinEntities`, then simplifies open chains
+ * made purely of collinear lines into one `LineEntity` and open chains made purely of cocircular
+ * arcs (< 360°) into one `ArcEntity`. Keeps `joinEntities` untouched for Laser Clean, Nesting,
+ * Hatch, and BOUNDARY.
+ */
+export function joinEntitiesForCommand(
+  entities: readonly CadEntity[],
+  tol = 1e-3,
+): { joined: (PolylineEntity | LineEntity | ArcEntity)[]; consumedIds: Set<string> } {
+  const copyStyle = (tmpl: CadEntity) => ({
+    layer: tmpl.layer,
+    color: tmpl.color,
+    ...(tmpl.colorAci !== undefined ? { colorAci: tmpl.colorAci } : {}),
+    ...(tmpl.colorTrueColor !== undefined ? { colorTrueColor: tmpl.colorTrueColor } : {}),
+    linetype: tmpl.linetype,
+    ...(tmpl.linetypeName !== undefined ? { linetypeName: tmpl.linetypeName } : {}),
+    lineweight: tmpl.lineweight,
+    ltscale: tmpl.ltscale,
+    ...(tmpl.visible !== undefined ? { visible: tmpl.visible } : {}),
+    ...(tmpl.transparency !== undefined ? { transparency: tmpl.transparency } : {}),
+    ...(tmpl.groupId !== undefined ? { groupId: tmpl.groupId } : {}),
+    ...(tmpl.url !== undefined ? { url: tmpl.url } : {}),
+    ...(tmpl.annotative !== undefined ? { annotative: tmpl.annotative } : {}),
+    ...(tmpl.plotStyleName !== undefined ? { plotStyleName: tmpl.plotStyleName } : {}),
+  });
+
+  const { joined: rawJoined, consumedIds: rawConsumed, consumedIdsByChain } = joinEntities(entities, tol, false);
+  const byId = new Map<string, CadEntity>();
+  for (const e of entities) byId.set(e.id, e);
+
+  const consumedIds = new Set<string>(rawConsumed);
+  const out: (PolylineEntity | LineEntity | ArcEntity)[] = [];
+
+  for (let i = 0; i < rawJoined.length; i++) {
+    const poly = rawJoined[i];
+    const chainIds = consumedIdsByChain[i];
+    const sources: CadEntity[] = [];
+    if (chainIds) {
+      for (const id of chainIds) {
+        const s = byId.get(id);
+        if (s) sources.push(s);
+      }
+    }
+    const tmpl = sources[0] ?? poly;
+    const style = copyStyle(tmpl);
+
+    // 1. Open chain made solely of collinear LineEntity pieces -> single LineEntity
+    if (!poly.closed && sources.length >= 2 && sources.every((s) => s.type === 'line') && poly.vertices.length >= 2) {
+      const hasBulge = poly.vertices.some((v) => Math.abs(v.bulge ?? 0) > 1e-7);
+      if (!hasBulge) {
+        const pStart = poly.vertices[0];
+        const pEnd = poly.vertices[poly.vertices.length - 1];
+        const span = dist(pStart, pEnd);
+        if (span > tol) {
+          const ux = (pEnd.x - pStart.x) / span;
+          const uy = (pEnd.y - pStart.y) / span;
+          const perpTol = Math.max(tol, span * 1e-6);
+          let collinear = true;
+          let prevProj = 0;
+          for (let k = 1; k < poly.vertices.length - 1; k++) {
+            const v = poly.vertices[k];
+            const dx = v.x - pStart.x;
+            const dy = v.y - pStart.y;
+            const perp = Math.abs(dx * uy - dy * ux);
+            const proj = dx * ux + dy * uy;
+            if (perp > perpTol || proj < prevProj - tol || proj > span + tol) {
+              collinear = false;
+              break;
+            }
+            prevProj = proj;
+          }
+          if (collinear) {
+            out.push({
+              ...style,
+              id: poly.id,
+              type: 'line',
+              p1: { x: pStart.x, y: pStart.y },
+              p2: { x: pEnd.x, y: pEnd.y },
+            });
+            continue;
+          }
+        }
+      }
+    }
+
+    // 2. Open chain made solely of cocircular ArcEntity pieces (< 360°) -> single ArcEntity
+    if (!poly.closed && sources.length >= 2 && sources.every((s): s is ArcEntity => s.type === 'arc') && poly.vertices.length >= 2) {
+      const ref = sources[0];
+      const sameCircle = sources.every(
+        (a) => dist(a.center, ref.center) <= tol && Math.abs(a.radius - ref.radius) <= tol,
+      );
+      if (sameCircle && ref.radius > EPS) {
+        let sign = 0;
+        let totalSweep = 0;
+        let consistentArcs = true;
+        for (let k = 0; k < poly.vertices.length - 1; k++) {
+          const b = poly.vertices[k].bulge ?? 0;
+          if (Math.abs(b) <= 1e-7) {
+            consistentArcs = false;
+            break;
+          }
+          const s = Math.sign(b);
+          if (sign === 0) sign = s;
+          else if (s !== sign) {
+            consistentArcs = false;
+            break;
+          }
+          totalSweep += 4 * Math.atan(Math.abs(b));
+        }
+        if (consistentArcs && totalSweep > 1e-4 && totalSweep < Math.PI * 2 - 1e-4) {
+          const pStart = poly.vertices[0];
+          const pEnd = poly.vertices[poly.vertices.length - 1];
+          const aStart = normalizeAngle(angleBetweenPoints(ref.center, pStart));
+          const aEnd = normalizeAngle(angleBetweenPoints(ref.center, pEnd));
+          const outStart = sign > 0 ? aStart : aEnd;
+          const outEnd = sign > 0 ? aEnd : aStart;
+          const outSweep = arcSweepCCW(outStart, outEnd);
+          const sweepTol = Math.max(1e-2, (tol / ref.radius) * 4);
+          if (Math.abs(outSweep - totalSweep) <= sweepTol) {
+            out.push({
+              ...style,
+              id: poly.id,
+              type: 'arc',
+              center: { ...ref.center },
+              radius: ref.radius,
+              startAngle: outStart,
+              endAngle: outEnd,
+              clockwise: false,
+            });
+            continue;
+          }
+        }
+      }
+    }
+
+    // 3. Otherwise keep as PolylineEntity (preserving full style metadata from template)
+    out.push({
+      ...style,
+      id: poly.id,
+      type: 'polyline',
+      vertices: poly.vertices,
+      closed: poly.closed,
+    });
+  }
+
+  // 4. Standalone overlapping collinear line groups not chained to any third object
+  const overlapMerged = mergeOverlappingJoinLines(entities, tol);
+  for (const [keepId, merged] of overlapMerged) {
+    if (!merged || consumedIds.has(keepId)) continue;
+    const keepEnt = byId.get(keepId);
+    if (!keepEnt || keepEnt.type !== 'line') continue;
+    if (merged.alsoConsumes.some((id) => consumedIds.has(id))) continue;
+    consumedIds.add(keepId);
+    for (const id of merged.alsoConsumes) consumedIds.add(id);
+    out.push({
+      ...copyStyle(keepEnt),
+      id: createId(),
+      type: 'line',
+      p1: { x: merged.p1.x, y: merged.p1.y },
+      p2: { x: merged.p2.x, y: merged.p2.y },
+    });
+  }
+
+  return { joined: out, consumedIds };
+}
+
+/**
  * JOIN helper: lines that lie on top of a collinear line (overlapping by more than `tol`, or identical) become one
  * line. The map gives, per line id, the merged line (on the first line of a group, with the ids it absorbs) or
  * null for a line absorbed by another. Lines that only touch end to end are not in the map.
