@@ -1,4 +1,5 @@
 import { fitDockedCamera, keepWholeOnShrink } from '../libs/ui/fitAroundPanels';
+import { clampModelZoom, extentsCamera, fitViewToBox } from '@core/viewLimits';
 import { filletBannerSlot, type BannerSlot } from '../libs/ui/commandBannerSlot';
 import { flushSync } from 'react-dom';
 import { commandHistoryLine, commandPrompt } from '@core/commandDisplay';
@@ -16,6 +17,7 @@ import {
   applyDynamicGripAction,
   applyEntityGripMove,
   BlockAttributeDef,
+  boxSelectionCandidates,
   CadDocument,
   type CadEntity,
   CameraState,
@@ -27,7 +29,6 @@ import {
   entityDistanceToPoint,
   entityMatchesBox,
   findStretchAffectedIds,
-  getDocumentSceneIndex,
   getDynamicBlockGrips,
   getEntityGrips,
   isEntityLocked,
@@ -164,6 +165,8 @@ interface CadCanvasProps {
     sheetMm?: boolean;
   } | null;
   onActiveZoomChange?: (zoom: number) => void;
+  /** A zoom stopped short because the coordinates allow no closer steady view here (viewLimits.ts). */
+  onViewLimit?: () => void;
   onSaveBedit?: () => void;
   blockEditorFields?: ReadonlyMap<string, BlockAttributeDef>;
   onCloseBedit?: () => void;
@@ -251,6 +254,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   gripCancelToken,
   zoomSignal,
   onActiveZoomChange,
+  onViewLimit,
   onSaveBedit,
   blockEditorFields,
   onCloseBedit,
@@ -436,6 +440,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   camRef.current = doc.camera;
   const onCamChangeRef = useRef(onCameraChange);
   onCamChangeRef.current = onCameraChange;
+  const onViewLimitRef = useRef(onViewLimit);
+  onViewLimitRef.current = onViewLimit;
   const tiledVportsRef = useRef(doc.tiledVports);
   tiledVportsRef.current = doc.tiledVports;
   const docRef = useRef(doc);
@@ -541,19 +547,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const pane = zoomSignal.onFrame ? panes[0] : panes[Math.min(activePaneIdx, panes.length - 1)] ?? panes[0];
     if (zoomSignal.kind === 'window' && zoomSignal.p1 && zoomSignal.p2) {
       const bb = bboxFromRect(zoomSignal.p1, zoomSignal.p2);
-      const sz = bboxSize(bb);
-      const c = bboxCenter(bb);
-      if (!(sz.width > 0 && sz.height > 0) || !isBBoxValid(bb)) return;
+      // One rule for every window (ZOOM W, ZOOM O, framed results): fit it, at most as close as the coordinates allow.
+      const fitted = isBBoxValid(bb) ? fitViewToBox(bb, pane.w, pane.h, 0.92) : null;
+      if (!fitted) return;
       if (zoomSignal.onlyIfClipped) {
         const cam = pane.index === 0 ? doc.camera : (paneCameras[pane.index] ?? pane.defaultCamera);
         const topLeft = worldToScreen({ x: bb.minX, y: bb.maxY }, cam, pane.w, pane.h);
         const bottomRight = worldToScreen({ x: bb.maxX, y: bb.minY }, cam, pane.w, pane.h);
         if (topLeft.x >= 2 && topLeft.y >= 2 && bottomRight.x <= pane.w - 2 && bottomRight.y <= pane.h - 2) return;
       }
-      const zoom = Math.max(
-        MIN_CAMERA_ZOOM,
-        Math.min(MAX_CAMERA_ZOOM, Math.min(pane.w / sz.width, pane.h / sz.height) * 0.92),
-      );
+      const { zoom } = fitted;
+      const c = { x: fitted.x, y: fitted.y };
+      if (fitted.limited) onViewLimitRef.current?.();
       if (pane.index === 0) {
         const camera = { x: c.x, y: c.y, zoom };
         if (zoomSignal.onFrame) {
@@ -568,14 +573,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const bb = documentBBox(doc);
     let nextCam: CameraState = { x: 0, y: 0, zoom: 2 };
     if (isBBoxValid(bb)) {
-      const sz = bboxSize(bb);
-      const c = bboxCenter(bb);
-      const zoom = Math.max(
-        MIN_CAMERA_ZOOM,
-        Math.min(MAX_CAMERA_ZOOM, Math.min(pane.w / Math.max(sz.width, 10), pane.h / Math.max(sz.height, 10)) * 0.85),
-      );
       // beta.33 fitDockedCamera reframes between overlapping docks (also covers the candidate's flyout case).
-      nextCam = { x: c.x, y: c.y, zoom };
+      const fit = extentsCamera(bb, pane.w, pane.h);
+      if (fit.limited) onViewLimitRef.current?.();
+      nextCam = { x: fit.x, y: fit.y, zoom: fit.zoom };
       if (panes.length === 1) nextCam = fitDockedCamera(nextCam, canvasRefExternal.current);
     }
     if (pane.index === 0) onCamChangeRef.current(nextCam);
@@ -996,7 +997,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           resizeBase = { width: windowWidth, height: windowHeight, zoom: cur.zoom, applied: cur.zoom };
         }
         const scale = Math.min(window.innerWidth / resizeBase.width, window.innerHeight / resizeBase.height);
-        const zoom = Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, resizeBase.zoom * scale));
+        const zoom = clampModelZoom(resizeBase.zoom * scale, cur);
         if (Number.isFinite(zoom) && zoom !== cur.zoom) {
           resizeBase.applied = zoom;
           camRef.current = { ...cur, zoom };
@@ -1804,14 +1805,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         else directIds.add(ent.id);
       }
     };
-    if (isLargeDocumentForIndex(doc)) {
-      const idx = getDocumentSceneIndex(doc);
-      idx.topBvh.forEachIntersecting(box.minX, box.minY, box.maxX, box.maxY, (entIdx) => {
-        visitEnt(doc.entities[entIdx]);
-      });
-    } else {
-      for (const ent of doc.entities) visitEnt(ent);
-    }
+    // Large drawings: the index hits, plus every XLINE/RAY and block or XREF that draws one (reaching outside its box).
+    boxSelectionCandidates(doc, box, visitEnt);
     for (const id of directIds) {
       if (shiftKey && selectedIds.has(id)) matched.delete(id);
       else matched.add(id);
@@ -2627,7 +2622,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const pane = getPaneAtScreen(sp);
     const paneCam = getPaneCamera(pane);
     const beforeWorld = paneScreenToWorld(sp, pane);
-    const nextZoom = Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, paneCam.zoom * factor));
+    const nextZoom = clampModelZoom(paneCam.zoom * factor, beforeWorld);
+    if (factor > 1 && nextZoom < paneCam.zoom * factor && nextZoom > MIN_CAMERA_ZOOM) onViewLimitRef.current?.();
     const localX = sp.x - pane.x;
     const localY = sp.y - pane.y;
     const nextX = beforeWorld.x - (localX - pane.w * 0.5) / nextZoom;
@@ -2682,7 +2678,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const sz = sizeRef.current;
         // Keep the world point under the previous pinch midpoint anchored at the new pinch midpoint!
         const worldUnderPrev = screenToWorld({ x: prevLocalX, y: prevLocalY }, cam, sz.width, sz.height);
-        const nextZoom = Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, cam.zoom * ratio));
+        const nextZoom = clampModelZoom(cam.zoom * ratio, worldUnderPrev);
+        if (ratio > 1 && nextZoom < cam.zoom * ratio) onViewLimitRef.current?.();
         const nextCam: CameraState = {
           x: worldUnderPrev.x - (curLocalX - sz.width * 0.5) / nextZoom,
           y: worldUnderPrev.y + (curLocalY - sz.height * 0.5) / nextZoom,

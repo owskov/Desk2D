@@ -42,6 +42,7 @@ import { SectionStylesPanel } from './SectionStylesPanel';
 import { createVerbFirstPickState, placementBlockedReason } from '../engine/annotatePlacement';
 import type { ActiveCommandState } from '../engine/commandRunner';
 import { useUiI18n } from './UiLanguageContext';
+import { entityTypeLabel } from './entityTypeLabel';
 import { trFmt } from '@core/i18n';
 import { purgeRemovedText } from '@core/commandDisplay';
 import { evaluateQuickCalc, MM_PER_UNIT } from '@core/quickCalcExpr';
@@ -1419,7 +1420,7 @@ export const QSelectPanel: React.FC<QSelectPanelProps> = ({
           <select data-testid="qselect-type" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
             <option value="ALL">{tr("All Object Types")}</option>
             {QSELECT_ENTITY_TYPES.map((t) => (
-              <option key={t} value={t}>{t.toUpperCase()}</option>
+              <option key={t} value={t}>{entityTypeLabel(t, uiLang)}</option>
             ))}
           </select>
         </label>

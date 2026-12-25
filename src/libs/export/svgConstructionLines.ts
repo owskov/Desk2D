@@ -1,15 +1,13 @@
 // XLINE and RAY (construction lines) have no ends. The SVG export draws them trimmed to its frame, like the screen and
 // the PDF do to their window. A file meant for a cutter leaves them out: a construction line must never become a cut.
 
-import { bboxUnion, emptyBBox, isBBoxValid, matBlockTransform, type BBox, type Point2D } from '@geom/index';
+import { bboxUnion, emptyBBox, isBBoxValid, type BBox, type Point2D } from '@geom/index';
 import {
+  constructionLineStarts,
   documentBBox,
-  entityBBox,
-  entityHasUnboundedDescendant,
   isEntityVisible,
   resolveDynamicInsertEntities,
   resolveEffectiveLayerStyle,
-  transformEntityByMatrix,
   type CadDocument,
   type CadEntity,
 } from '@core/index';
@@ -68,58 +66,23 @@ export function countConstructionLines(doc: CadDocument): number {
   return walk(doc.entities, doc, 0);
 }
 
-/** Bounds of an object without its construction lines (an XLINE in a block would otherwise count by its start point). */
-function finiteBBox(e: CadEntity, doc: CadDocument, depth: number): BBox {
-  if (depth > 8 || e.type === 'xline' || e.type === 'ray') return emptyBBox();
-  if (!entityHasUnboundedDescendant(e, doc)) return entityBBox(e, doc, depth, true);
-  let children: readonly CadEntity[] = [];
-  let scope = doc;
-  if (e.type === 'insert') children = resolveDynamicInsertEntities(e, doc);
-  else if (e.type === 'xref') {
-    const m = matBlockTransform(e.position, e.rotation, e.scaleX, e.scaleY, { x: 0, y: 0 });
-    children = e.entities.map((c) => transformEntityByMatrix(c, m));
-    if (e.layerOverrides && Object.keys(e.layerOverrides).length > 0) {
-      scope = { ...doc, layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, e.layerOverrides)) };
-    }
-  }
-  let bb = emptyBBox();
-  for (const c of children) {
-    if (!isEntityVisible(c, scope)) continue;
-    const cb = finiteBBox(c, scope, depth + 1);
-    if (isBBoxValid(cb)) bb = bboxUnion(bb, cb);
-  }
-  return bb;
-}
-
 /**
- * The drawing's extents for the SVG frame. Like `documentBBox`, which already leaves out the drawing's own XLINE and
- * RAY objects, but also the ones inside blocks and XREFs: those never make the frame larger.
+ * The drawing's extents for the SVG frame: `documentBBox`, which leaves out every XLINE and RAY, also the ones inside
+ * blocks and XREFs (xline-i-blok-udstraekning-01), so they never make the frame larger.
  */
 export function svgDrawingBBox(doc: CadDocument): BBox {
-  if (!doc.entities.some((e) => (e.type === 'insert' || e.type === 'xref') && entityHasUnboundedDescendant(e, doc))) {
-    return documentBBox(doc);
-  }
+  return documentBBox(doc);
+}
+
+/** Bounds of the start points of the drawing's construction lines, also in blocks and XREFs (for a drawing that has nothing else). */
+export function constructionLineOrigins(doc: CadDocument): BBox | null {
   let bb = emptyBBox();
   for (const e of doc.entities) {
     if (!isEntityVisible(e, doc)) continue;
-    const eb = finiteBBox(e, doc, 0);
-    if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
+    const s = constructionLineStarts(e, doc);
+    if (isBBoxValid(s) && [s.minX, s.minY, s.maxX, s.maxY].every(Number.isFinite)) bb = bboxUnion(bb, s);
   }
-  return bb;
-}
-
-/** Bounds of the start points of the drawing's own construction lines (for a drawing that has nothing else). */
-export function constructionLineOrigins(doc: CadDocument): BBox | null {
-  let bb: BBox | null = null;
-  for (const e of doc.entities) {
-    if ((e.type !== 'xline' && e.type !== 'ray') || !isEntityVisible(e, doc)) continue;
-    const { x, y } = e.origin;
-    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-    bb = bb
-      ? { minX: Math.min(bb.minX, x), minY: Math.min(bb.minY, y), maxX: Math.max(bb.maxX, x), maxY: Math.max(bb.maxY, y) }
-      : { minX: x, minY: y, maxX: x, maxY: y };
-  }
-  return bb;
+  return isBBoxValid(bb) ? bb : null;
 }
 
 /** Export notice: the SVG draws its construction lines trimmed to the frame. */
