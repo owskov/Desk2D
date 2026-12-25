@@ -3928,5 +3928,5 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en', ver
   const arrayNotice = losses.filter(Boolean).join(' ') || undefined;
   // The log wraps each list in a sentence. Keep the dialog's final period out of that list.
   for (const text of losses) if (text) notes.push(text.replace(/[.。]$/, ''));
-  return { notes, info, arrayNotice };
+  return { notes, info, arrayNotice, version: effectiveVersion };
 }
