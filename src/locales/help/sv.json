@@ -79,8 +79,8 @@
         "ctrl+o"
       ],
       "steps": [
-        "Skapa en tom ritning med + Ny, Ctrl+N (appläge), Alt+N (webbläge) eller kommandot NEW / QNEW.",
-        "I snabbinställningen väljer du exempelritning eller tom ritning, tema, språk och enheter. Den visas vid start tills du markerar ”Visa inte välkomstskärmen vid start” och bekräftar. Hoppa över och Esc behåller bara språket du valde och förkastar de andra valen. Använd Start → Välkommen för att öppna den igen (där avbryter Esc utan att spara), eller Inställningar → Start och standardvärden. Avmarkera kryssrutan och spara för att visa den vid start igen. Standardenheten påverkar bara nya ritningar. Använd UNITS för den aktuella ritningen.",
+        "Skapa en tom ritning med +, + Ny, Ctrl+N (appläge), Alt+N (webbläge) eller kommandot NEW / QNEW. Använd pilen bredvid + eller Arkiv › Ny från mall för att välja en tom mall (t.ex. Tomt planritningsark (mm, 1:50)), öppna en .dwt/.f2dt-mallfil eller öppna en exempelritning. En ritning som skapas från en mall öppnas som en ny namnlös ritning och frågar efter filnamn vid första sparningen så att mallen aldrig skrivs över.",
+        "Snabbinställningar låter dig välja en tom mall (inklusive Tomt planritningsark (mm, 1:50)) eller en exempelritning, tema, språk och enheter. Den visas vid start tills du markerar ”Visa inte välkomstskärmen vid start” och bekräftar. Hoppa över och Esc behåller bara språket du valde och förkastar de andra valen. Använd Start → Välkommen för att öppna den igen (där avbryter Esc utan att spara), eller Inställningar → Start och standardvärden. Avmarkera kryssrutan och spara för att visa den vid start igen. Standardenheten påverkar bara nya ritningar. Använd UNITS för den aktuella ritningen.",
         "Nya ritningar sparas som förlustfria Desk2D-filer (.f2d), som behåller mått och skrafferingar. Öppnade DWG- och DXF-filer behåller sitt eget format. Vill du starta nya ritningar som .dwg eller .dxf, välj Inställningar (⚙ Inställningar eller OPTIONS) → Standardfiltyp för ny ritning.",
         "Öppna befintliga filer med Ctrl+O, Öppna filer…, Infoga → Importera PDF / SVG-import, eller genom att dra och släppa .dwg-, .dxf-, .f2d-, .dwt-, .pdf-, .svg- eller rasterbilder direkt på ritytan.",
         "Importera Adobe Illustrator-filer (.ai) via Infoga → AI-import (AIIMPORT) eller dra-och-släpp.",
@@ -91,7 +91,7 @@
       "tips": [
         "DWG sparas som R2000. I skrivbordsappen för Windows kan Spara som skapa en verifierad 2018-kopia med en installerad CAD Core Console (accoreconsole.exe). Behåll .f2d-filen för redigerbara Desk2D-data.",
         "AIIMPORT bevarar Adobe Illustrator-lager (Cut, Engrave, Score…), känner igen jämna cirkelbågar/cirklar för laserskärning och stöder både PDF-kompatibla CS+-filer och äldre PostScript-.ai-filer. Låt ”Create PDF Compatible File” vara aktiverat när du sparar i Illustrator.",
-        "Använd AI → Laser Studio (Verktyg → AI → Laser eller AILASER) för att automatiskt förvandla komplexa .ai-filer till 100 % laserfärdiga DXF-/SVG-filer (stänger glipor automatiskt, styr öppna inre detaljer till SCORE, slår ihop överlappande snitt, lägger till schablonbryggor på flytande öar och anpassar mjuka bågar).",
+        "Använd Illustrator → Laser Studio (Verktyg → Illustrator → Laser eller AILASER) för att automatiskt förvandla komplexa .ai-filer till 100 % laserfärdiga DXF-/SVG-filer (stänger glipor automatiskt, styr öppna inre detaljer till SCORE, slår ihop överlappande snitt, lägger till schablonbryggor på flytande öar och anpassar mjuka bågar).",
         "Använd TEMPLATE (DWT) för att spara företagets lager, textstilar, måttstilar och ritningshuvuden som en återanvändbar mall."
       ]
     },
@@ -689,7 +689,7 @@
       "steps": [
         "Växla från Modell till en layoutflik (t.ex. Layout1 / Layout2) i statusfältet längst ned för att förhandsgranska bladet med ramar och ritningshuvud.",
         "Använd LAYOUT och MVIEW för att ställa in pappersformat (A4–A0, ANSI/Arch), orientering, skala (1:1, 1:50, 1:100, Anpassa), monokrom plottstil och flera skalade vyfönster.",
-        "Tryck på Ctrl+P eller kör PLOT för att exportera en skarp, sökbar vektor-PDF direkt från webbläsaren eller skrivbordsappen. ”Gör ljusa färger mörkare” mörkar bara ljusa linjer, texter och linjeskraveringar (heldragna fyllningar och toningar behåller sin ljushet, utom färg 7 som förblir mörk på papper), och Monokrom skriver ut ytfyllningar i gråskala så att rumsnamn förblir läsbara; dina egna CTB- och STB-regler gäller alltid först. Vid fast skala varnar dialogen när ritningen skulle hamna utanför arket eller under namnrutan och rättar det med ett klick: vänd arket, större ark eller mindre skala. Varje punkt från kontroll före export som den nämner öppnar kontrollen på just den punkten; ‹ Tillbaka till PDF-dialogen går tillbaka med dina val kvar.",
+        "Tryck Ctrl+P eller kör PLOT för att exportera en skarp, sökbar vektor-PDF. Välj Utskriftsområde (Hela ritningen, Markering eller Välj fönster på ritningen — Esc avbryter bara fönstervalet och återgår med dina val bevarade) och Marginaler (Standard 10 mm eller Hel sida 0 mm för äkta 1:1-ark ända ut till kanten utan Desk2D:s ytterram). Förhandsgranskningen följer din aktiva CTB/STB-penntabell, Monokrom och Gråskala. Mörka ned ljusa färger gäller bara linjer, text och linjeskraffering (fyllningar och övertoningar behåller sin ljushet utom Färg 7), och Monokrom skriver ut fyllningar i gråskala; egna CTB- och STB-regler gäller alltid först. Vid fast skala varnar dialogen om ritningen klipps och åtgärdar med ett klick: Hel sida (0 mm marginal), vänd arket, större papper eller mindre skala.",
         "Använd PUBLISH för att exportera flera layouter samtidigt, eller ETRANSMIT för att paketera DWG, DXF, F2D, rasterunderlag och innehållsförteckning i ett ZIP-arkiv.",
         "Arkiv › Exportera alla som PDF… (EXPORTALLPDF) exporterar alla öppna ritningar: varje blad du har ställt in blir en egen sida i sin egen pappersstorlek och orientering. Orörda standardblad utelämnas, och dialogen säger hur många sidor PDF:en får."
       ]
@@ -725,7 +725,7 @@
         "Utdata › Blad och publicering › Blad (LAYOUT) listar dina blad. Desk2D startar varje ritning med två automatiska blad; byt namn på ett eller lägg till ett vyfönster så blir det ditt eget.",
         "MVIEW placerar ett vyfönster med musen: klicka två hörn på bladet. Hörnen snäpper mot bladkant, marginal, ritningshuvud och andra vyfönster. Skriv 50 för 1:50 eller FIT för automatisk skala; ARRANGE fyller bladet med jämna vyfönster. Enter eller Esc avslutar.",
         "VPLAYER döljer eller visar ett lager i endast ett vyfönster: skriv lagernamnet (t.ex. FURNITURE). Skriv det igen för att visa det. Fungerar även från Modellrymd — Desk2D växlar automatiskt till bladet.",
-        "PAGESETUP ställer in pappersformat, orientering, skala, ritningshuvud, bladtitel och ritningsnummer. PLOTSTYLE ställer in penntabellen: skärmfärg → pappersfärg och pennbredd.",
+        "PAGESETUP anger pappersformat, riktning, skala, marginaler (Standard 10 mm eller Hel sida 0 mm), ritningshuvud, titel och ritningsnummer. PLOTSTYLE anger penntabellen: skärmfärg → pappersfärg och linjetjocklek.",
         "PUBLISH sparar markerade blad som en samlad PDF (med PDF-lager). SHEETSET gör samma sak över flera ritningar, numrerar bladen och kan placera en innehållstabell på ritytan.",
         "Paketera & utbyt: ETRANSMIT skapar en ZIP med ritningen, DXF, penntabeller och en fillista; TEMPLATE sparar en .dwt (DWG-mall) och valfritt en .f2dt; SAVEGIT sparar ett textformat för versionshantering (gör aldrig commit); DWGOUTMODERN sparar DWG + DXF och visar vilken DWG-version som skrevs."
       ],
@@ -1040,11 +1040,12 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "AI → Laser Studio — Illustrator (.ai) till laserfärdiga filer (AILASER)",
+      "title": "Illustrator → Laser Studio — Illustrator-filer (.ai) till laserfärdiga filer (AILASER)",
       "summary": "Förbered automatiskt komplexa Adobe Illustrator- (.ai), SVG-, PDF- eller öppna CAD-ritningar för laserskärning utan detaljförlust: lager-/operationsmappning (CUT / SCORE / ENGRAVE), stängning av mikroglipor, sammanslagning av överlappningar, automatiska schablonbryggor på flytande öar, mjuk tangentbåganpassning och DXF-/SVG-export med 1 klick.",
       "keywords": [
         "ai",
         "illustrator",
+        "ai → laser",
         "ailaser",
         "laser",
         "cut",
@@ -1069,7 +1070,7 @@
         "jämför"
       ],
       "steps": [
-        "Öppna Verktyg → AI → Laser (eller skriv AILASER / AILASERSTUDIO). Med en öppen ritning eller markerade objekt laddas den direkt; på en tom ritning klickar du på + Lägg till filer eller släpper en eller flera .ai-/.svg-/.pdf-filer.",
+        "Öppna Verktyg → Illustrator → Laser (eller skriv AILASER / AILASERSTUDIO). Med en öppen ritning eller markerade objekt laddas den direkt; på en tom ritning klickar du på + Lägg till filer eller släpper en eller flera .ai-/.svg-/.pdf-filer.",
         "Jämför Före och Efter sida vid sida eller med svepreglaget. Visa ändringar (på som standard) gråtonar allt oförändrat i Efter och framhäver endast det som ändrats — borttagna dubbelskär (streckat, ✕), stängda glipor och sammanfogade segment (○), banor flyttade till SCORE/ENGRAVE (◇), reparerade eller sammanslagna konturer (□), tillagda schablonbryggor (■) samt punkter som fortfarande kräver uppmärksamhet (▲) — var och en med egen färg, linjestil och symbol. Utjämnade banor (kurvor omanpassade som bågar, prickat) är också en kategori. Klicka på en teckenförklaringsbricka för att dölja eller visa en kategori; stäng av Visa ändringar för normala CUT/SCORE/ENGRAVE-färger. I Före förklarar teckenförklaringen även problemmarkeringarna i originalet: flytande öar (streckat lila), öppna ändar (röda punkter) och korsningar (orange ringar).",
         "Klicka på valfri rad i ändringssammanfattningen (t.ex. ”Tog bort 1 dubblett…”) för att zooma Före och Efter exakt dit det hände; klicka igen för att hoppa till nästa ställe (1/3, 2/3 …). Tryck på Esc eller Anpassa allt för att rensa markeringen och zooma ut.",
         "Granska statuspanelen (Öppna snitt, Korsningar, Öar, Anpassade bågar, Noder, Storlek i mm) och åsidosätt valfri Illustrator-lagerroll direkt (Auto / CUT / SCORE / ENGRAVE / Ignorera).",

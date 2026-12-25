@@ -9464,7 +9464,10 @@ export function computeCommandPreview(
   const rubberBands: { p1: Point2D; p2: Point2D; color?: string; dashed?: boolean }[] = [];
 
   // Window / Crossing picked with two clicks: show the box from the first corner to the cursor.
-  if ((state.mode === 'SELECT_W' || state.mode === 'SELECT_C') && state.points.length === 1) {
+  if (
+    ((state.mode === 'SELECT_W' || state.mode === 'SELECT_C') || (state.name === 'UX_PICK' && state.mode === 'plot-window')) &&
+    state.points.length === 1
+  ) {
     const a = state.points[0];
     const crossing = state.mode === 'SELECT_C';
     const color = crossing ? '#22c55e' : '#3b82f6';

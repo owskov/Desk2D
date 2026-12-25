@@ -79,8 +79,8 @@
         "ctrl+o"
       ],
       "steps": [
-        "Crie um desenho em branco com + Novo, Ctrl+N (Modo Aplicativo), Alt+N (Modo Web) ou o comando NEW / QNEW.",
-        "A configuração rápida permite escolher um desenho de exemplo ou em branco, tema, idioma e unidades. Ela volta a aparecer na inicialização até você marcar “Não mostrar a tela de boas-vindas ao iniciar” e confirmar. Ignorar e Esc mantêm apenas o idioma escolhido e descartam as demais opções. Use Início → Boas-vindas para reabri-la (ali, Esc cancela sem salvar), ou Configurações → Inicialização e padrões. Desmarque a opção e salve para exibi-la novamente ao iniciar. O padrão de unidades afeta apenas novos desenhos. Use UNITS para o desenho atual.",
+        "Crie um desenho em branco com +, + Novo, Ctrl+N (modo aplicativo), Alt+N (modo web) ou o comando NEW / QNEW. Use a seta ao lado de + ou Arquivo › Novo a partir de modelo para escolher um modelo em branco (como Folha de planta baixa vazia (mm, 1:50)), abrir um arquivo de modelo .dwt/.f2dt ou abrir um desenho de exemplo. Um desenho criado a partir de um modelo abre sem título e pede um nome de arquivo no primeiro salvamento, garantindo que o modelo nunca seja sobrescrito.",
+        "A configuração rápida permite que você escolha um modelo em branco (incluindo Folha de planta baixa vazia (mm, 1:50)) ou um desenho de exemplo, tema, idioma e unidades. Ela volta a aparecer na inicialização até você marcar “Não mostrar a tela de boas-vindas ao iniciar” e confirmar. Ignorar e Esc mantêm apenas o idioma escolhido e descartam as demais opções. Use Início → Boas-vindas para reabri-la (ali, Esc cancela sem salvar), ou Configurações → Inicialização e padrões. Desmarque a opção e salve para exibi-la novamente ao iniciar. O padrão de unidades afeta apenas novos desenhos. Use UNITS para o desenho atual.",
         "Novos desenhos são salvos como arquivos Desk2D sem perdas (.f2d), que mantêm cotas e hachuras. Arquivos DWG e DXF abertos mantêm seu próprio formato. Para começar novos desenhos como .dwg ou .dxf, escolha Configurações (⚙ Configurações ou OPTIONS) -> Tipo de arquivo padrão para novo desenho.",
         "Abra arquivos existentes com Ctrl+O, Abrir arquivos…, Inserir → Importar PDF / Importar SVG, ou arrastando e soltando arquivos .dwg, .dxf, .f2d, .dwt, .pdf, .svg ou imagens raster diretamente na tela de desenho.",
         "Importe artes do Adobe Illustrator (.ai) via Inserir → Importar AI (AIIMPORT) ou arrastar e soltar.",
@@ -91,7 +91,7 @@
       "tips": [
         "O salvamento em DWG usa R2000. No aplicativo desktop do Windows, Salvar como pode criar uma cópia 2018 verificada usando um CAD Core Console instalado (accoreconsole.exe). Mantenha o .f2d para dados editáveis do Desk2D.",
         "AIIMPORT preserva camadas do Adobe Illustrator (Cut, Engrave, Score…), reconhece arcos circulares e círculos suaves para corte a laser e oferece suporte a arquivos .ai CS+ compatíveis com PDF e arquivos PostScript legados. No Illustrator, mantenha \"Create PDF Compatible File\" ativado ao salvar.",
-        "Use AI → Laser Studio (Ferramentas → AI → Laser ou AILASER) para transformar automaticamente arquivos .ai complexos em arquivos DXF/SVG 100% prontos para corte a laser (fechar lacunas automaticamente, direcionar detalhes internos abertos para SCORE, unir cortes sobrepostos, adicionar pontes de estêncil em ilhas soltas e ajustar arcos suaves).",
+        "Use Illustrator → Laser Studio (Ferramentas → Illustrator → Laser ou AILASER) para transformar automaticamente arquivos .ai complexos em arquivos DXF/SVG 100% prontos para corte a laser (fechar lacunas automaticamente, direcionar detalhes internos abertos para SCORE, unir cortes sobrepostos, adicionar pontes de estêncil em ilhas soltas e ajustar arcos suaves).",
         "Use TEMPLATE (DWT) para salvar camadas, estilos de texto, estilos de cota e carimbos da sua empresa como um modelo reutilizável."
       ]
     },
@@ -675,7 +675,7 @@
       "steps": [
         "Alterne de Modelo para uma aba de Layout (por exemplo, Layout1 / Layout2) na Barra de status inferior para visualizar sua folha com margens e carimbo.",
         "Use LAYOUT e MVIEW para configurar o tamanho do papel (A4–A0, ANSI/Arch), orientação, escala (1:1, 1:50, 1:100, Ajustar), estilo de plotagem monocromático e vários viewports em escala.",
-        "Pressione Ctrl+P ou execute PLOT para exportar um PDF vetorial nítido e pesquisável diretamente pelo navegador ou pelo aplicativo desktop. “Escurecer cores claras” escurece apenas linhas, textos e hachuras de linhas claras (preenchimentos sólidos e gradientes mantêm a claridade, exceto a cor 7, que permanece escura no papel), e Monocromático imprime preenchimentos em tons de cinza para que os nomes dos ambientes continuem legíveis; suas próprias regras CTB e STB sempre prevalecem. Com uma escala fixa, a caixa avisa quando o desenho sairia da folha ou ficaria sob a legenda e corrige com um clique: rodar a folha, folha maior ou escala menor. Cada item da verificação pré-exportação que indica abre a verificação nesse item; ‹ Voltar à caixa PDF regressa com as suas escolhas mantidas.",
+        "Pressione Ctrl+P ou execute PLOT para exportar um PDF vetorial nítido e pesquisável. Escolha Área de impressão (Desenho inteiro, Seleção ou Escolher janela no desenho — Esc cancela apenas a janela e volta mantendo suas opções) e Margens (Padrão 10 mm ou Página inteira 0 mm para folhas 1:1 até a borda sem a moldura externa do Desk2D). A pré-visualização segue sua tabela de penas CTB/STB ativa, Monocromático e Tons de cinza. Escurecer cores claras afeta apenas linhas, textos e hachuras de linha (preenchimentos sólidos e gradientes mantêm a claridade, exceto a Cor 7), e Monocromático imprime preenchimentos em tons de cinza; suas regras CTB/STB sempre prevalecem. Em escala fixa, o diálogo avisa se o desenho cortar e corrige em um clique: Página inteira (margem 0 mm), girar folha, papel maior ou escala menor.",
         "Use PUBLISH para exportar vários layouts juntos, ou ETRANSMIT para empacotar DWG, DXF, F2D, imagens raster subjacentes e um manifesto em um único arquivo ZIP.",
         "Arquivo › Exportar tudo como PDF… (EXPORTALLPDF) exporta todos os desenhos abertos: cada folha que você configurou vira uma página própria, no seu tamanho de papel e orientação. Folhas padrão não alteradas ficam de fora, e a caixa de diálogo informa quantas páginas o PDF terá."
       ]
@@ -710,7 +710,7 @@
         "Saída › Folhas e publicação › Folhas (LAYOUT) lista suas folhas. O Desk2D inicia todo desenho com duas folhas automáticas; renomeie uma ou adicione um viewport e ela passa a ser sua.",
         "MVIEW posiciona um viewport com o mouse: clique em dois cantos na folha. Os cantos se ajustam à borda da folha, margem, carimbo e outros viewports. Digite 50 para 1:50 ou FIT para escala automática; ARRANGE preenche a folha com viewports distribuídos por igual. Enter ou Esc encerra.",
         "VPLAYER oculta ou exibe uma camada em apenas um viewport: digite o nome da camada (por exemplo, FURNITURE). Digite novamente para exibi-la. Funciona também a partir do Espaço do modelo — o Desk2D alterna automaticamente para a folha.",
-        "PAGESETUP define tamanho do papel, orientação, escala, carimbo, título da folha e número do desenho. PLOTSTYLE define a tabela de penas: cor na tela → cor no papel e espessura da pena.",
+        "PAGESETUP define tamanho do papel, orientação, escala, margens (Padrão 10 mm ou Página inteira 0 mm), legenda, título e número do desenho. PLOTSTYLE define a tabela de penas: cor na tela → cor e espessura no papel.",
         "PUBLISH salva as folhas marcadas em um único PDF (com camadas PDF). SHEETSET faz o mesmo com vários desenhos, numera as folhas e pode inserir uma tabela de índice na tela.",
         "Empacotamento e troca: ETRANSMIT cria um ZIP com o desenho, DXF, tabelas de penas e lista de arquivos; TEMPLATE salva um .dwt (modelo DWG) e opcionalmente um .f2dt; SAVEGIT salva um formato em texto para controle de versão (nunca faz commit); DWGOUTMODERN salva DWG + DXF e mostra a versão de DWG gravada."
       ],
@@ -1024,11 +1024,12 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "AI → Laser Studio — Illustrator (.ai) para arquivos prontos para laser (AILASER)",
+      "title": "Illustrator → Laser Studio — De arquivos Illustrator (.ai) para arquivos prontos para laser (AILASER)",
       "summary": "Prepare automaticamente arquivos complexos do Adobe Illustrator (.ai), SVG, PDF ou desenhos CAD abertos para corte a laser sem perda de detalhes: mapeamento de camadas/operações (CUT / SCORE / ENGRAVE), fechamento de microlacunas, união de sobreposições, pontes automáticas de estêncil em ilhas soltas, ajuste suave de arcos tangentes e exportação DXF/SVG em 1 clique.",
       "keywords": [
         "ai",
         "illustrator",
+        "ai → laser",
         "ailaser",
         "laser",
         "corte",
@@ -1054,7 +1055,7 @@
         "comparar"
       ],
       "steps": [
-        "Abra Ferramentas → AI → Laser (ou digite AILASER / AILASERSTUDIO). Com um desenho aberto ou objetos selecionados, ele carrega imediatamente; em um desenho vazio, clique em + Adicionar arquivos ou solte um ou mais arquivos .ai/.svg/.pdf.",
+        "Abra Ferramentas → Illustrator → Laser (ou digite AILASER / AILASERSTUDIO). Com um desenho aberto ou objetos selecionados, ele carrega imediatamente; em um desenho vazio, clique em + Adicionar arquivos ou solte um ou mais arquivos .ai/.svg/.pdf.",
         "Compare Antes e Depois lado a lado ou com o controle deslizante. Mostrar alterações (ativado por padrão) deixa em cinza tudo o que permaneceu igual em Depois e destaca apenas o que mudou — cortes duplos removidos (tracejado, ✕), lacunas fechadas e segmentos unidos (○), caminhos movidos para SCORE/ENGRAVE (◇), contornos reparados ou mesclados (□), abas de ponte adicionadas (■) e pontos que ainda exigem atenção (▲) — cada um com sua própria cor, estilo de linha e símbolo. Caminhos suavizados (curvas reajustadas como arcos, pontilhado) também são uma categoria. Clique em um marcador da legenda para ocultar ou exibir uma categoria; desative Mostrar alterações para ver as cores normais CUT/SCORE/ENGRAVE. Em Antes, a legenda também explica as marcas de problemas encontradas no original: ilhas soltas (roxo tracejado), extremidades abertas (pontos vermelhos) e cruzamentos (anéis laranja).",
         "Clique em qualquer linha do resumo de alterações (por exemplo, \"1 duplicado removido…\") para aproximar Antes e Depois exatamente no local onde aconteceu; clique novamente para saltar para o próximo ponto (1/3, 2/3 …). Pressione Esc ou Enquadrar tudo para limpar o destaque e afastar o zoom.",
         "Inspecione o painel de indicadores (Cortes abertos, Cruzamentos, Ilhas, Arcos ajustados, Nós, Tamanho em mm) e substitua diretamente a função de qualquer camada do Illustrator (Auto / CUT / SCORE / ENGRAVE / Ignorar).",

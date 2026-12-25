@@ -79,8 +79,8 @@
         "ctrl+o"
       ],
       "steps": [
-        "Utwórz pusty rysunek za pomocą + Nowy, Ctrl+N (tryb aplikacji), Alt+N (tryb przeglądarkowy) lub polecenia NEW / QNEW.",
-        "Szybka konfiguracja pozwala wybrać przykładowy lub pusty rysunek, motyw, język i jednostki. Pojawia się przy starcie, dopóki nie zaznaczysz „Nie pokazuj ekranu powitalnego przy uruchamianiu” i nie zatwierdzisz. Pomiń i Esc zachowują tylko wybrany język i odrzucają pozostałe ustawienia. Użyj Start → Ekran powitalny, aby otworzyć ją ponownie (tam Esc anuluje bez zapisywania), lub Ustawienia → Uruchamianie i wartości domyślne. Odznacz pole i zapisz, aby znowu pokazywać ją przy starcie. Domyślne jednostki dotyczą tylko nowych rysunków. Dla bieżącego rysunku użyj UNITS.",
+        "Utwórz pusty rysunek przyciskiem +, + Nowy, skrótem Ctrl+N (tryb aplikacji), Alt+N (tryb przeglądarki) lub poleceniem NEW / QNEW. Użyj strzałki obok + lub Plik › Nowy z szablonu, aby wybrać pusty szablon (np. Pusty arkusz rzutu (mm, 1:50)), otworzyć plik szablonu .dwt/.f2dt lub otworzyć przykładowy rysunek. Rysunek utworzony z szablonu otwiera się jako nowy nienazwany rysunek i przy pierwszym zapisie pyta o nazwę pliku, dzięki czemu szablon nigdy nie zostanie nadpisany.",
+        "Szybka konfiguracja pozwala wybrać pusty szablon (w tym Pusty arkusz rzutu (mm, 1:50)) lub przykładowy rysunek, motyw, język i jednostki. Pojawia się przy starcie, dopóki nie zaznaczysz „Nie pokazuj ekranu powitalnego przy uruchamianiu” i nie zatwierdzisz. Pomiń i Esc zachowują tylko wybrany język i odrzucają pozostałe ustawienia. Użyj Start → Ekran powitalny, aby otworzyć ją ponownie (tam Esc anuluje bez zapisywania), lub Ustawienia → Uruchamianie i wartości domyślne. Odznacz pole i zapisz, aby znowu pokazywać ją przy starcie. Domyślne jednostki dotyczą tylko nowych rysunków. Dla bieżącego rysunku użyj UNITS.",
         "Nowe rysunki są zapisywane jako bezstratne pliki Desk2D (.f2d), które zachowują wymiary i kreskowania. Otwarte pliki DWG i DXF zachowują swój format. Aby zaczynać nowe rysunki jako .dwg lub .dxf, wybierz Ustawienia (⚙ Ustawienia lub OPTIONS) -> Domyślny typ pliku nowego rysunku.",
         "Otwieraj istniejące pliki przez Ctrl+O, Otwórz pliki…, Wstaw → Import PDF / Import SVG lub przeciągając i upuszczając pliki .dwg, .dxf, .f2d, .dwt, .pdf, .svg albo obrazy rastrowe bezpośrednio na obszar rysowania.",
         "Importuj grafikę Adobe Illustrator (.ai) przez Wstaw → Import AI (AIIMPORT) lub przeciągnij i upuść.",
@@ -91,7 +91,7 @@
       "tips": [
         "Zapis DWG korzysta z formatu R2000. W aplikacji desktopowej Windows polecenie Zapisz jako może utworzyć zweryfikowaną kopię 2018 przy użyciu zainstalowanej konsoli CAD Core Console (accoreconsole.exe). Zachowuj plik .f2d dla pełnych edytowalnych danych Desk2D.",
         "AIIMPORT zachowuje warstwy Adobe Illustrator (Cut, Engrave, Score…), rozpoznaje gładkie łuki kołowe i okręgi pod cięcie laserowe oraz obsługuje zarówno pliki CS+ zgodne z PDF, jak i starsze PostScript .ai. W Illustratorze zachowaj zaznaczoną opcję „Create PDF Compatible File” podczas zapisu.",
-        "Użyj Studio AI → Laser (Narzędzia → AI → Laser lub AILASER), aby automatycznie przekształcić złożone pliki .ai w pliki DXF/SVG w 100% gotowe na laser (automatyczne zamykanie szczelin, kierowanie otwartych detali wewnętrznych na SCORE, scalanie nakładających się cięć, dodawanie mostków szablonowych dla wysp i dopasowywanie gładkich łuków).",
+        "Użyj Studio Illustrator → Laser (Narzędzia → Illustrator → Laser lub AILASER), aby automatycznie przekształcić złożone pliki .ai w pliki DXF/SVG w 100% gotowe na laser (automatyczne zamykanie szczelin, kierowanie otwartych detali wewnętrznych na SCORE, scalanie nakładających się cięć, dodawanie mostków szablonowych dla wysp i dopasowywanie gładkich łuków).",
         "Użyj TEMPLATE (DWT), aby zapisać firmowe warstwy, style tekstu, style wymiarowania i tabelki rysunkowe jako wielokrotnie używany szablon."
       ]
     },
@@ -657,7 +657,7 @@
       "steps": [
         "Przełącz się z Modelu na kartę Układu (np. Układ1 / Układ2) na dolnym Pasku stanu, aby wyświetlić podgląd arkusza z ramką i tabelką rysunkową.",
         "Użyj LAYOUT i MVIEW, aby skonfigurować format papieru (A4–A0, ANSI/Arch), orientację, skalę (1:1, 1:50, 1:100, Dopasuj), monochromatyczny styl wydruku i wiele przeskalowanych rzutni.",
-        "Naciśnij Ctrl+P lub uruchom PLOT, aby wyeksportować ostry, przeszukiwalny wektorowy plik PDF bezpośrednio z przeglądarki lub aplikacji desktopowej. Opcja przyciemniania jasnych kolorów przyciemnia tylko jasne linie, teksty i kreskowania liniowe (pełne wypełnienia i gradienty zachowują jasność, z wyjątkiem koloru 7, który pozostaje ciemny na papierze), a tryb Monochromatyczny drukuje wypełnienia w odcieniach szarości, aby nazwy pomieszczeń pozostały czytelne; własne reguły CTB i STB mają zawsze pierwszeństwo. Przy stałej skali okno ostrzega, gdy rysunek wyszedłby poza arkusz lub pod tabliczkę rysunkową, i naprawia to jednym kliknięciem: obróć arkusz, większy arkusz lub mniejsza skala. Każdy wymieniony punkt kontroli przed eksportem otwiera kontrolę na tym punkcie; ‹ Wróć do okna PDF przywraca wybrane ustawienia.",
+        "Naciśnij Ctrl+P lub uruchom PLOT, aby wyeksportować ostry, przeszukiwalny plik PDF. Wybierz Obszar wydruku (Cały rysunek, Zaznaczenie lub Wskaż okno na rysunku — Esc anuluje tylko wybór okna i wraca z zachowanymi ustawieniami) oraz Marginesy (Standardowe 10 mm lub Pełna strona 0 mm dla arkuszy 1:1 do samej krawędzi bez zewnętrznej ramki Desk2D). Podgląd odwzorowuje aktywną tabelę pisaków CTB/STB, tryb Monochromatyczny i Skalę szarości. Przyciemnianie jasnych kolorów dotyczy tylko linii, tekstu i kreskowania liniowego (wypełnienia pełne i gradienty zachowują jasność poza Kolorem 7), a tryb Monochromatyczny drukuje wypełnienia w skali szarości; własne reguły CTB/STB zawsze mają pierwszeństwo. Przy stałej skali okno ostrzega przed przycięciem i naprawia jednym kliknięciem: Pełna strona (margines 0 mm), obrót arkusza, większy format lub mniejsza skala.",
         "Użyj PUBLISH, aby wyeksportować wiele układów naraz, lub ETRANSMIT, aby spakować DWG, DXF, F2D, podkłady rastrowe i manifest do jednego archiwum ZIP.",
         "Plik › Eksportuj wszystko jako PDF… (EXPORTALLPDF) eksportuje wszystkie otwarte rysunki: każdy przygotowany arkusz staje się osobną stroną we własnym formacie papieru i orientacji. Nieruszane arkusze domyślne są pomijane, a okno podaje, ile stron będzie miał PDF."
       ]
@@ -692,7 +692,7 @@
         "Wyjście › Arkusze i publikacja › Arkusze (LAYOUT) wyświetla listę arkuszy. Desk2D zaczyna każdy rysunek od dwóch automatycznych arkuszy; zmień nazwę jednego z nich lub dodaj rzutnię, aby przejąć go jako własny.",
         "MVIEW wstawia rzutnię myszą: kliknij dwa narożniki na arkuszu. Narożniki przyciągają się do krawędzi arkusza, marginesu, tabelki rysunkowej i innych rzutni. Wpisz 50 dla 1:50 lub FIT dla skali automatycznej; ARRANGE wypełnia arkusz równymi rzutniami. Enter lub Esc kończy.",
         "VPLAYER ukrywa lub pokazuje warstwę tylko w jednej rzutni: wpisz nazwę warstwy (np. MEBLE). Wpisz ją ponownie, aby ją pokazać. Działa również z obszaru modelu — Desk2D przełączy się na arkusz.",
-        "PAGESETUP ustawia format papieru, orientację, skalę, tabelkę rysunkową, tytuł arkusza i numer rysunku. PLOTSTYLE ustawia tabelę pisaków: kolor na ekranie → kolor na papierze i grubość pisaka.",
+        "PAGESETUP ustawia format papieru, orientację, skalę, marginesy (Standardowe 10 mm lub Pełna strona 0 mm), tabelkę rysunkową, tytuł i numer rysunku. PLOTSTYLE definiuje tabelę pisaków: kolor na ekranie → kolor i grubość na papierze.",
         "PUBLISH zapisuje zaznaczone arkusze jako jeden plik PDF (z warstwami PDF). SHEETSET robi to samo dla wielu rysunków, numeruje arkusze i może wstawić tabelę spisu na obszar rysowania.",
         "Pakowanie i wymiana: ETRANSMIT tworzy plik ZIP z rysunkiem, DXF, tabelami pisaków i listą plików; TEMPLATE zapisuje .dwt (szablon DWG) oraz opcjonalnie .f2dt; SAVEGIT zapisuje format tekstowy dla kontroli wersji (nigdy sam nie zatwierdza commitów); DWGOUTMODERN zapisuje DWG + DXF i pokazuje zapisaną wersję DWG."
       ],
@@ -999,11 +999,12 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "Studio AI → Laser — pliki Illustrator (.ai) gotowe na laser (AILASER)",
+      "title": "Studio Illustrator → Laser — pliki Illustrator (.ai) gotowe na laser (AILASER)",
       "summary": "Automatycznie przygotowuj złożone pliki Adobe Illustrator (.ai), SVG, PDF lub otwarte rysunki CAD pod cięcie laserowe bez utraty detali: mapowanie warstw/operacji (CUT / SCORE / ENGRAVE), zamykanie mikroszczelin, łączenie nakładających się linii, automatyczne mostki szablonowe dla wysp, dopasowywanie stycznych łuków i eksport DXF/SVG jednym kliknięciem.",
       "keywords": [
         "ai",
         "illustrator",
+        "ai → laser",
         "ailaser",
         "laser",
         "cut",
@@ -1025,7 +1026,7 @@
         "porównaj"
       ],
       "steps": [
-        "Otwórz Narzędzia → AI → Laser (lub wpisz AILASER / AILASERSTUDIO). Gdy rysunek jest otwarty lub obiekty są zaznaczone, wczytują się od razu; na pustym rysunku kliknij + Dodaj pliki lub upuść jeden albo więcej plików .ai/.svg/.pdf.",
+        "Otwórz Narzędzia → Illustrator → Laser (lub wpisz AILASER / AILASERSTUDIO). Gdy rysunek jest otwarty lub obiekty są zaznaczone, wczytują się od razu; na pustym rysunku kliknij + Dodaj pliki lub upuść jeden albo więcej plików .ai/.svg/.pdf.",
         "Porównuj Przed i Po obok siebie lub suwakiem. Pokaż zmiany (domyślnie włączone) wyszarza niezmienione elementy w Po i podświetla tylko to, co się zmieniło — usunięte podwójne cięcia (przerywane, ✕), zamknięte szczeliny i połączone segmenty (○), ścieżki przeniesione na SCORE/ENGRAVE (◇), naprawione lub scalone kontury (□), dodane mostki (■) oraz miejsca nadal wymagające uwagi (▲) — każda kategoria ma własny kolor, styl linii i symbol. Wygładzone ścieżki (krzywe dopasowane jako łuki, kropkowane) to osobna kategoria. Kliknij etykietę w legendzie, aby ukryć lub pokazać kategorię; wyłącz Pokaż zmiany, aby widzieć normalne kolory CUT/SCORE/ENGRAVE. W Przed legenda wyjaśnia też oznaczenia problemów w oryginale: pływające wyspy (przerywany fiolet), otwarte końce (czerwone kropki) i przecięcia (pomarańczowe okręgi).",
         "Kliknij dowolny wiersz w podsumowaniu zmian (np. „Usunięto 1 duplikat…”), aby zbliżyć Przed i Po dokładnie w miejsce zmiany; kliknij ponownie, aby przeskoczyć do kolejnego miejsca (1/3, 2/3 …). Naciśnij Esc lub Dopasuj całość, aby wyczyścić podświetlenie i oddalić widok.",
         "Sprawdź tablicę wyników (Otwarte cięcia, Przecięcia, Wyspy, Dopasowane łuki, Węzły, Rozmiar w mm) i w razie potrzeby nadpisz rolę dowolnej warstwy Illustratora (Auto / CUT / SCORE / ENGRAVE / Ignoruj).",

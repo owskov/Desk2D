@@ -1023,6 +1023,12 @@ body {
 .doc-tab-close:hover {
   color: var(--red);
 }
+.doc-tab-new-split {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-left: 4px;
+}
 .doc-tab-add {
   height: 20px;
   width: 22px;
@@ -1033,6 +1039,36 @@ body {
   color: var(--text-dim);
   cursor: pointer;
   margin-left: 4px;
+}
+.doc-tab-new-split .doc-tab-add {
+  margin-left: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.doc-tab-template-btn {
+  height: 20px;
+  width: 16px;
+  padding: 0;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-left: none;
+  border-radius: 0 4px 4px 0;
+  background: var(--bg-panel);
+  color: var(--text-dim);
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.doc-tab-template-btn:hover,
+.doc-tab-template-btn:focus-visible,
+.doc-tab-template-btn.active {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--bg-active);
+  outline: none;
 }
 .doc-tab-add:hover {
   color: var(--accent);
@@ -6647,6 +6683,10 @@ body {
 .cad-app[data-theme='light'] .feedback-error-banner {
   color: var(--red-strong);
 }
+.feedback-error-banner--pinned {
+  flex: none;
+  margin: 8px 14px 0;
+}
 .feedback-fallback-card {
   padding: 10px 12px;
   border-radius: 6px;
@@ -7732,6 +7772,28 @@ body {
   filter: brightness(1.08);
 }
 
+/* ---------- ONE SHARED PLACE FOR FLOATING CARDS (toast-over-gembanner-01) ----------
+   FloatingCardSlot measures what the card must not cover and sets `bottom` and the card's max height, so the
+   card sits above the command line and its notices instead of at a fixed distance over their buttons. */
+.floating-card-slot {
+  position: fixed;
+  right: 16px;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.floating-card-slot:not([data-state='shown']) {
+  visibility: hidden;
+  pointer-events: none;
+}
+.floating-card-slot > .desktop-nudge-toast,
+.floating-card-slot > .result-feedback-toast {
+  position: static;
+  max-height: var(--floating-card-max-h, calc(100vh - 120px));
+  overflow-y: auto;
+}
+
 /* ---------- DISCREET WEB-ONLY DESKTOP APP NUDGE TOAST ---------- */
 .desktop-nudge-toast {
   position: fixed;
@@ -8738,9 +8800,41 @@ body {
   text-align: left;
 }
 .cad-file-menu > button:hover:not(:disabled),
-.cad-file-menu > button:focus-visible:not(:disabled) {
+.cad-file-menu > button:focus-visible:not(:disabled),
+.file-menu-submenu > button:hover:not(:disabled),
+.file-menu-submenu > button:focus-visible:not(:disabled) {
   background: var(--bg-hover);
   outline: none;
+}
+.file-menu-submenu {
+  margin: 2px 0 4px 10px;
+  padding: 3px 0 3px 6px;
+  border-left: 2px solid var(--border-bright);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.file-menu-submenu > button {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 7px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-main);
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+.file-menu-submenu-action {
+  margin-top: 3px;
+  border-top: 1px solid var(--border) !important;
+  border-radius: 0 0 4px 4px !important;
+  padding-top: 6px !important;
+  color: var(--accent) !important;
 }
 .cad-file-menu > button:disabled {
   opacity: 0.38;
@@ -12257,6 +12351,20 @@ div.ribbon-smart-wide {
   background: rgba(34, 197, 94, 0.08);
 }
 
+.plot-precheck-chip .mini-btn {
+  flex: 0 0 auto;
+  height: auto;
+  min-height: 24px;
+  line-height: 1.25;
+  padding: 3px 9px;
+  white-space: normal;
+  text-align: center;
+}
+
+.plot-precheck-chip.plot-dim-legibility {
+  flex-wrap: wrap;
+}
+
 .plot-precheck-chip.plot-dim-legibility > span {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -12642,6 +12750,34 @@ div.ribbon-smart-wide {
 .startup-fields .startup-visibility { display:flex; margin-top:6px; cursor:pointer; }
 .startup-fields .startup-visibility input { width:16px; height:16px; margin:0; accent-color:var(--accent); cursor:pointer; }
 .startup-fields select, .progress-questions select { width:100%; min-width:0; color:var(--text-main); background:var(--bg-panel-alt); border:1px solid var(--border); padding:7px; border-radius:5px; }
+.quick-template-picker { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-panel-alt); }
+.quick-template-title { font-size: 12px; font-weight: 600; color: var(--text-main); }
+.quick-template-group { display: grid; gap: 4px; }
+.quick-template-group-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }
+.quick-template-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.quick-template-chip {
+  padding: 4px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-main);
+  font-size: 11.5px;
+  line-height: 1.25;
+  cursor: pointer;
+  text-align: left;
+}
+.quick-template-chip:hover,
+.quick-template-chip:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+  outline: none;
+}
+.quick-template-chip.active {
+  border-color: var(--accent);
+  background: var(--bg-active);
+  color: var(--accent);
+  font-weight: 600;
+}
 .welcome-progress, .quick-setup .progress-status { margin-top: 12px; }
 .progress-settings { min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; }
 .progress-settings .prop-hint { margin: 4px 0; }
