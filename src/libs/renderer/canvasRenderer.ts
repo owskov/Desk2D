@@ -716,7 +716,7 @@ class StrokeBatcher {
     }
     const lt = resolveEntityLinetype(entity, this.doc);
     const baseWidth = this.plotCtx
-      ? Math.max(0.65, lwMm * Math.max(this.paperPxPerMm ?? 0, 3.6))
+      ? Math.max(0.7, lwMm * Math.max(this.paperPxPerMm ?? 0, 5.4))
       : this.doc.settings.showLineweights
         ? Math.max(1, lwMm * 4.5)
         : 1.35;
@@ -2622,7 +2622,7 @@ function drawEntity(
   const lt = resolveEntityLinetype(entity, doc);
   const lwMm = plotResolved ? plotResolved.lineweight : rawLwMm;
   const baseWidth = dc.plotCtx
-    ? Math.max(0.65, lwMm * Math.max(dc.paperPxPerMm ?? 0, 3.6))
+    ? Math.max(0.7, lwMm * Math.max(dc.paperPxPerMm ?? 0, 5.4))
     : doc.settings.showLineweights
       ? Math.max(1, lwMm * 4.5)
       : 1.35;
