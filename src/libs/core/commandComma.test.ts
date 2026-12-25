@@ -116,10 +116,14 @@ describe('comma on the command line (#252)', () => {
     expect(decideTypedComma([{ raw: '12,5,3', as: 'point', point: { x: 12, y: 5 }, ambiguous: false }], null, true))
       .toEqual({ kind: 'submit', mode: 'separator' });
     expect(decideTypedComma([{ raw: '12,5', as: 'number', value: 12.5 }], 'decimal', true)).toEqual({ kind: 'submit', mode: 'decimal' });
-    // A value that can only be a coordinate (12,5,0 / 1.5,2.5 / @10,5) is the point where a point is asked (#172 svar),
-    // and refused with a hint where one number is asked.
-    for (const raw of ['@10,5', '12,5,0', '1.5,2.5']) {
+    // Single-comma coordinate-only forms (1.5,2.5 / @10,5) stay points where a point is asked (#172 svar);
+    // multi-comma forms (12,5,0 / @12,5,0) are always refused in decimal mode so they never become 3D points (K1).
+    for (const raw of ['@10,5', '1.5,2.5']) {
       expect(decideTypedComma([{ raw, as: 'rejected' }], 'decimal', false)).toEqual({ kind: 'submit', mode: 'separator', asPoint: true });
+      expect(decideTypedComma([{ raw, as: 'rejected' }], 'decimal', true)).toEqual({ kind: 'refuse' });
+    }
+    for (const raw of ['12,5,0', '@12,5,0', '12,5,3']) {
+      expect(decideTypedComma([{ raw, as: 'rejected' }], 'decimal', false)).toEqual({ kind: 'refuse' });
       expect(decideTypedComma([{ raw, as: 'rejected' }], 'decimal', true)).toEqual({ kind: 'refuse' });
     }
     // 100,100 at "Specify center point": the number 100.1 is refused by the step, so the text is kept with a hint.

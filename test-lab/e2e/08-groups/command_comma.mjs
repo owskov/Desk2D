@@ -122,25 +122,45 @@ export default {
         return 'Radius 12.5, choice saved, history line shown';
       });
 
-      await recordStep('Decimal mark', 'LINE with 10,5;20, @10,5;-2, @10,5<90, 12,5,3, @10,5 and 1.5,2.5', 'Points with ; and <; coordinate-only values are points', async () => {
+      await recordStep('Decimal mark', 'LINE with 10,5;20, @10,5;-2, @10,5<90, @10,5 and 1.5,2.5; @12,5,0 refused', 'Points with ; and <; multi-comma refused; refused text selected', async () => {
         await fresh();
         const ph = await (async () => { await submitCli(page, 'LINE'); return cli.getAttribute('placeholder'); })();
         assert(/10,5;20/.test(ph ?? ''), `Prompt must show the point notation 10,5;20, got "${ph}"`);
-        await typeCli('0;0');
+        // 10,20 at start point is refused AND selected so immediately typing 0;0 replaces it instead of appending.
+        await typeCli('10,20');
+        assert((await cli.inputValue()) === '10,20', `Refused 10,20 must stay on the line, got "${await cli.inputValue()}"`);
+        const selRange = await cli.evaluate((el) => [el.selectionStart, el.selectionEnd]);
+        assert(selRange[0] === 0 && selRange[1] === 5, `Refused 10,20 must be selected for immediate replacement, got ${JSON.stringify(selRange)}`);
+        await page.keyboard.type('0;0');
+        await page.keyboard.press('Enter');
+        await waitRaf(page);
         await typeCli('10,5;20');
         await typeCli('@10,5;-2');
         await typeCli('@10,5<90');
-        // Only a coordinate makes sense for these at a point step: they are that point, and the history says so.
-        for (const only of ['12,5,3', '@10,5', '1.5,2.5']) {
+        // Multi-comma values like @12,5,0 / 12,5,3 must NEVER be read as 3D points in decimal mode.
+        for (const bad3d of ['@12,5,0', '12,5,3']) {
+          await typeCli(bad3d);
+          assert(!(await dialog.isVisible()), 'No dialog once a choice is made');
+          assert((await cli.inputValue()) === bad3d, `${bad3d} must be refused and kept on the line, got "${await cli.inputValue()}"`);
+          await cli.fill('');
+        }
+        // Single-comma coordinate-only forms (@10,5, 1.5,2.5) stay points at a point step.
+        for (const only of ['@10,5', '1.5,2.5']) {
           await typeCli(only);
           assert(!(await dialog.isVisible()), 'No dialog once a choice is made');
           assert(await logsHave(new RegExp(`^${only.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} was read as the point \\(`)), `History must say ${only} was read as a point`);
         }
+        // Direct distance entry with decimal comma (10,20) clearly says it was read as distance 10,20 in cursor direction.
+        const cursorPt = await worldToPagePoint(page, 100, 2.5);
+        await page.mouse.move(cursorPt.x, cursorPt.y);
+        await waitRaf(page);
+        await typeCli('10,20');
+        assert(await logsHave(/10,20 was read as the distance 10,20 in the cursor direction \(for a point, type 10;20\)\./), 'History must say 10,20 was read as distance 10,20');
         await submitCli(page, '');
         const ends = (await lines()).map((l) => [l.p2.x, l.p2.y]);
-        const want = [[10.5, 20], [21, 18], [21, 28.5], [12, 5], [22, 10], [1.5, 2.5]];
-        assert(ends.length === want.length && want.every((w, i) => near(ends[i][0], w[0]) && near(ends[i][1], w[1])), `Segments must end at ${JSON.stringify(want)}, got ${JSON.stringify(ends)}`);
-        return '10,5;20 / @10,5;-2 / @10,5<90 drawn; 12,5,3, @10,5 and 1.5,2.5 drawn as points with a history line';
+        const want = [[10.5, 20], [21, 18], [21, 28.5], [31, 33.5], [1.5, 2.5], [11.7, 2.5]];
+        assert(ends.length === want.length && want.every((w, i) => near(ends[i][0], w[0], 1e-2) && near(ends[i][1], w[1], 1e-2)), `Segments must end at ${JSON.stringify(want)}, got ${JSON.stringify(ends)}`);
+        return '10,5;20 / @10,5;-2 / @10,5<90 drawn; @12,5,0 & 12,5,3 refused; refused 10,20 selected & replaced';
       });
 
       await recordStep('Decimal mark', 'CIRCLE center 100,100, radius 12,5,3 / @10,5, then 1,250 and ,5', 'Kept with a hint; read as 1.25 and 0.5', async () => {
@@ -155,7 +175,7 @@ export default {
         for (const bad of ['12,5,3', '@10,5']) {
           await typeCli(bad);
           assert((await cli.inputValue()) === bad, `Refused ${bad} must stay on the line, got "${await cli.inputValue()}"`);
-          assert(await logsHave(new RegExp(`${bad.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} is not used\\. For a point, type ${bad === '@10,5' ? '@10;5' : '10,5;20'} with a semicolon`)), `A hint must explain how to write a point after ${bad}`);
+          assert(await logsHave(new RegExp(`${bad.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} is not used\\. For a point, type ${bad === '@10,5' ? '@10;5' : '12,5;3'} with a semicolon`)), `A hint must explain how to write a point after ${bad}`);
           await cli.fill('');
         }
         assert((await circles()).length === 0, 'Nothing is drawn from a refused value');

@@ -112,8 +112,11 @@ export function decideTypedComma(
     // A comma number the step cannot use (100,100 at "Specify center point") is most likely a point typed out of habit:
     // keep the text and show how to type a point instead of turning it into "Invalid input".
     if (readings.some((r) => r.as === 'rejected')) {
-      // 12,5,0 / 1.5,2.5 / @10,5 can only be a coordinate: where a point is asked, it is that point (#172 svar).
-      // Invalid 4-part lists like "95,5, 52,25" are refused with a semicolon hint instead of falling through.
+      // Multi-comma values like @12,5,0 or 12,5,3 must NEVER be read as 3D points in decimal mode:
+      // refuse them with a semicolon hint (finde-ux-20261225-1320 K1).
+      const hasMultiComma = readings.some((r) => r.as === 'rejected' && (r.raw.match(/,/g)?.length ?? 0) >= 2);
+      if (hasMultiComma) return { kind: 'refuse' };
+      // Single-comma coordinate-only forms like 1.5,2.5 or @10,5 where a point is asked stay points (#172 svar).
       return !expectsNumber && separatorValidPoint
         ? { kind: 'submit', mode: 'separator', asPoint: true }
         : { kind: 'refuse' };
@@ -143,6 +146,16 @@ export function suggestCommaHintExamples(typed: string): { number: string; semic
       number: a.replace(',', '.'),
       semicolon: `${prefix}${a};${b}`,
       dotCoord: `${prefix}${a.replace(',', '.')},${b.replace(',', '.')}`,
+    };
+  }
+  // 3-part comma input like "@12,5,0" or "12,5,0" -> semicolon "@12,5;0" / "12,5;0"
+  const triple = /^([@#]?)([-+]?\d+,\d+)\s*,\s*([-+]?\d+)$/.exec(s);
+  if (triple) {
+    const [, prefix, a, b] = triple;
+    return {
+      number: a.replace(',', '.'),
+      semicolon: `${prefix}${a};${b}`,
+      dotCoord: `${prefix}${a.replace(',', '.')},${b}`,
     };
   }
   // Single ambiguous number like "80,5" or "-12,5"
@@ -182,4 +195,33 @@ export function isSinglePastedValue(text: string): boolean {
 export function formatCommaPoint(p: { x: number; y: number }): string {
   const f = (n: number) => String(Number(n.toPrecision(12)));
   return `(${f(p.x)}, ${f(p.y)})`;
+}
+
+/**
+ * Languages whose users normally write decimal commas (true) vs decimal points (false: English, Chinese).
+ * Determines which option is pre-selected and focused in the first-time "point or number?" dialog (K2).
+ */
+export function prefersDecimalCommaLanguage(lang: string): boolean {
+  const code = String(lang || 'en').toLowerCase().split('-')[0];
+  return code !== 'en' && code !== 'zh';
+}
+
+/**
+ * Clear history note when a comma number like "10,20" is read as a direct distance at a point step in decimal mode,
+ * showing the exact distance and reminding the user how to type a point with a semicolon (K1).
+ */
+export function formatDecimalDistanceNote(
+  raw: string,
+  value: number,
+  _lang: string,
+  fmt: (key: string, vars: Record<string, string>) => string,
+): string {
+  const trimmed = raw.trim();
+  const distText = /^[-+]?\d+,\d+$/.test(trimmed) ? trimmed : String(Number(value.toPrecision(12)));
+  const pointHint = suggestCommaHintExamples(trimmed).semicolon;
+  return fmt('{v0} was read as the distance {v1} in the cursor direction (for a point, type {v2}).', {
+    v0: trimmed,
+    v1: distText,
+    v2: pointHint,
+  });
 }

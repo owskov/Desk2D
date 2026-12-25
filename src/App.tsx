@@ -185,6 +185,7 @@ import {
   decideTypedComma,
   isSinglePastedValue,
   formatCommaPoint,
+  formatDecimalDistanceNote,
   readCommandCommaMode,
   suggestCommaHintExamples,
   withTypedCommaMode,
@@ -8736,11 +8737,15 @@ export const App: React.FC = () => {
    */
   /** History lines saying how each comma was read, so a number never changes value unseen (#252). */
   const noteCommaReadings = useCallback(
-    (readings: readonly CommaReading[], pointNoteWanted: boolean) => {
+    (readings: readonly CommaReading[], pointNoteWanted: boolean, isDirectDistance = false) => {
       const notes: string[] = [];
       for (const r of readings) {
         if (r.as === 'number') {
-          notes.push(trFmt('{v0} was read as the number {v1}.', { v0: r.raw, v1: String(Number(r.value.toPrecision(12))) }, uiLang));
+          if (isDirectDistance) {
+            notes.push(formatDecimalDistanceNote(r.raw, r.value, uiLang, (k, v) => trFmt(k, v, uiLang)));
+          } else {
+            notes.push(trFmt('{v0} was read as the number {v1}.', { v0: r.raw, v1: String(Number(r.value.toPrecision(12))) }, uiLang));
+          }
         } else if (r.as === 'point' && r.ambiguous && pointNoteWanted) {
           notes.push(trFmt('{v0} was read as the point {v1}. Type {v2} for the number.', { v0: r.raw, v1: formatCommaPoint(r.point), v2: r.raw.replace(',', '.') }, uiLang));
         }
@@ -8810,18 +8815,18 @@ export const App: React.FC = () => {
             ),
           ]);
         }
-        cliActions.current?.restore(typed);
+        cliActions.current?.restore(typed, true);
         return;
       }
       if (decision.asPoint) {
-        // 12,5,0 / 1.5,2.5 / @10,5 where a point is asked: only a coordinate makes sense, so it is that point.
+        // 1.5,2.5 / @10,5 where a point is asked: only a coordinate makes sense, so it is that point.
         const points = dryRun('separator').readings.filter((r): r is Extract<CommaReading, { as: 'point' }> => r.as === 'point');
         if (points.length) appendLogs(points.map((r) => trFmt('{v0} was read as the point {v1}.', { v0: r.raw, v1: formatCommaPoint(r.point) }, uiLang)));
         withTypedCommaMode('separator', () => handleCliSubmit(rawInput, inputMeta));
         return;
       }
       // Say how the comma was read before the command answers (the dry run read it the same way).
-      noteCommaReadings(dry, expectsNumber || fromCursorField);
+      noteCommaReadings(dry, expectsNumber || fromCursorField, !expectsNumber);
       withTypedCommaMode(decision.mode, () => handleCliSubmit(rawInput, inputMeta));
     },
     [activeCommand, commandComma, handleCliSubmit, doc, currentTab.tabId, noteCommaReadings, uiLang],

@@ -10025,5 +10025,6 @@
   "video::Learn the INSERT (I) command in Desk2D in 57 seconds. Place saved VALVE and SENSOR blocks interactively on canvas with live ghost preview, OSNAP stamping, and instant 90° rotation using the R key.": "Découvrez la commande INSERT (I) dans Desk2D en 57 secondes. Placez les blocs VALVE et SENSOR enregistrés directement sur la zone de dessin avec aperçu en direct, accrochage OSNAP et rotation rapide de 90° avec la touche R.",
   "video::Learn DIMANGULAR (DAN) in Desk2D in 54 seconds. Dimension a 45° bevel via Annotate -> Angular, measure a 60° V-notch with CLI DAN, and dimension an obtuse 120° bend accurately with OSNAP.": "Découvrez DIMANGULAR (DAN) dans Desk2D en 54 secondes. Cotez un chanfrein à 45° via Annoter -> Angulaire, mesurez une encoche en V de 60° avec DAN et cotez précisément un pli obtus de 120° avec OSNAP.",
   "1 object was skipped because of height (Z) — run FLATTEN first.": "1 objet a été ignoré en raison de sa hauteur (Z) — exécutez d’abord FLATTEN.",
-  "{count} objects were skipped because of height (Z) — run FLATTEN first.": "{count} objets ont été ignorés en raison de leur hauteur (Z) — exécutez d’abord FLATTEN."
+  "{count} objects were skipped because of height (Z) — run FLATTEN first.": "{count} objets ont été ignorés en raison de leur hauteur (Z) — exécutez d’abord FLATTEN.",
+  "{v0} was read as the distance {v1} in the cursor direction (for a point, type {v2}).": "{v0} a été lu comme la distance {v1} dans la direction du curseur (pour un point, saisissez {v2})."
 }

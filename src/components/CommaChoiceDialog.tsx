@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { formatUi, type TypedCommaMode } from '@core/index';
-import { DECIMAL_POINT_EXAMPLE } from '../libs/core/commandComma';
+import { DECIMAL_POINT_EXAMPLE, prefersDecimalCommaLanguage } from '../libs/core/commandComma';
 import { useUiI18n } from './UiLanguageContext';
 
 export interface CommaChoiceRequest {
@@ -22,9 +22,10 @@ interface CommaChoiceDialogProps {
  * is 12,5 the point x=12, y=5 or the number 12.5? The choice is remembered and can be changed in Settings.
  */
 export const CommaChoiceDialog: React.FC<CommaChoiceDialogProps> = ({ request, onChoose, onCancel }) => {
-  const { tr } = useUiI18n();
+  const { lang, tr } = useUiI18n();
   const firstRef = useRef<HTMLButtonElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  const decimalFirst = prefersDecimalCommaLanguage(lang);
 
   useEffect(() => {
     if (request) firstRef.current?.focus();
@@ -82,29 +83,39 @@ export const CommaChoiceDialog: React.FC<CommaChoiceDialogProps> = ({ request, o
             {tr('Desk2D is waiting for one number here. A comma can separate x and y, or be the decimal mark.')}
           </p>
           <div className="comma-choice-options">
-            <button
-              ref={firstRef}
-              type="button"
-              className="comma-choice-option comma-choice-option-default"
-              data-testid="comma-choice-decimal"
-              onClick={() => onChoose('decimal')}
-            >
-              <strong>{tr('Decimal mark (12,5)')}</strong>
-              <span>{f('{raw} becomes the number {dot}. Type a point as {example}, with a semicolon between x and y.')}</span>
-            </button>
-            <button
-              type="button"
-              className="comma-choice-option"
-              data-testid="comma-choice-separator"
-              onClick={() => onChoose('separator')}
-            >
-              <strong>{tr('Separates x and y (as in most CAD programs)')}</strong>
-              <span>
-                {request.acceptsPoint
-                  ? f('{raw} becomes the point x={x}, y={y}. Type {dot} for the number.')
-                  : f('A comma is used for coordinates (x,y). Here one number is needed — type {dot}.')}
-              </span>
-            </button>
+            {(() => {
+              const decimalBtn = (
+                <button
+                  key="decimal"
+                  ref={decimalFirst ? firstRef : undefined}
+                  type="button"
+                  className={`comma-choice-option${decimalFirst ? ' comma-choice-option-default' : ''}`}
+                  data-testid="comma-choice-decimal"
+                  onClick={() => onChoose('decimal')}
+                >
+                  <strong>{tr('Decimal mark (12,5)')}</strong>
+                  <span>{f('{raw} becomes the number {dot}. Type a point as {example}, with a semicolon between x and y.')}</span>
+                </button>
+              );
+              const separatorBtn = (
+                <button
+                  key="separator"
+                  ref={!decimalFirst ? firstRef : undefined}
+                  type="button"
+                  className={`comma-choice-option${!decimalFirst ? ' comma-choice-option-default' : ''}`}
+                  data-testid="comma-choice-separator"
+                  onClick={() => onChoose('separator')}
+                >
+                  <strong>{tr('Separates x and y (as in most CAD programs)')}</strong>
+                  <span>
+                    {request.acceptsPoint
+                      ? f('{raw} becomes the point x={x}, y={y}. Type {dot} for the number.')
+                      : f('A comma is used for coordinates (x,y). Here one number is needed — type {dot}.')}
+                  </span>
+                </button>
+              );
+              return decimalFirst ? [decimalBtn, separatorBtn] : [separatorBtn, decimalBtn];
+            })()}
           </div>
           <p className="prop-hint comma-choice-note">
             {tr('Your choice is remembered. You can change it in Settings under Comma on the command line. Esc goes back to the command line.')}

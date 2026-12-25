@@ -10074,5 +10074,6 @@
   "video::Learn the INSERT (I) command in Desk2D in 57 seconds. Place saved VALVE and SENSOR blocks interactively on canvas with live ghost preview, OSNAP stamping, and instant 90° rotation using the R key.": "57 秒学会 Desk2D 中的 INSERT (I) 命令。在画布上交互式放置已保存的 VALVE 和 SENSOR 块，支持实时预览、OSNAP 连续放置以及按 R 键快速旋转 90°。",
   "video::Learn DIMANGULAR (DAN) in Desk2D in 54 seconds. Dimension a 45° bevel via Annotate -> Angular, measure a 60° V-notch with CLI DAN, and dimension an obtuse 120° bend accurately with OSNAP.": "54 秒学会 Desk2D 中的 DIMANGULAR (DAN) 命令。通过注释 -> 角度标注 45° 倒角，用命令行 DAN 测量 60° V 形槽，并配合 OSNAP 精确标注 120° 钝角折弯。",
   "1 object was skipped because of height (Z) — run FLATTEN first.": "因高度 (Z) 不同跳过了 1 个对象 — 请先运行 FLATTEN。",
-  "{count} objects were skipped because of height (Z) — run FLATTEN first.": "因高度 (Z) 不同跳过了 {count} 个对象 — 请先运行 FLATTEN。"
+  "{count} objects were skipped because of height (Z) — run FLATTEN first.": "因高度 (Z) 不同跳过了 {count} 个对象 — 请先运行 FLATTEN。",
+  "{v0} was read as the distance {v1} in the cursor direction (for a point, type {v2}).": "{v0} 已按光标方向上的距离 {v1} 读取（要输入点，请输入 {v2}）。"
 }

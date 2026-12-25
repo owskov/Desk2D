@@ -1,7 +1,7 @@
 import { useFieldHistory } from './useFieldHistory';
 import { commandChoiceLabel, commandPrompt, commandHistoryLine, LIST_PEEK_ROWS, LIST_REPORT_HEADER } from '@core/commandDisplay';
 import { localizeCommandMeta, resolveCommandName } from '@core/commands';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AppLanguage,
   filterCommandAutocompleteSuggestions,
@@ -40,8 +40,8 @@ export interface CommandBarActions {
   /** `viaSpace`: the line was ended with Space (a space ends the input like Enter). */
   submit(viaSpace?: boolean): void;
   leaveReferenceAngle(value: string, backwards: boolean): void;
-  /** Put text back on the line and focus it (Esc in the comma dialog, a refused comma point). */
-  restore(value: string): void;
+  /** Put text back on the line and focus it (Esc in the comma dialog, or select-all on a refused comma input). */
+  restore(value: string, selectAll?: boolean): void;
 }
 
 /** Where submitted text came from: pasted text is read like a script (comma = x,y, never a dialog, #252). */
@@ -446,12 +446,29 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     onSubmit(val, suppressConstraints ? { suppressConstraints: true } : undefined, origin);
   };
 
+  const pendingSelectAllRef = useRef(false);
+  useLayoutEffect(() => {
+    if (!pendingSelectAllRef.current) return;
+    pendingSelectAllRef.current = false;
+    const el = inputRef.current;
+    if (el) {
+      el.focus({ preventScroll: true });
+      el.select();
+    }
+  }, [text]);
+
   React.useImperativeHandle(actionsRef, () => ({
     clear: clearText,
     submit: (viaSpace?: boolean) => submitValue(text, false, Boolean(viaSpace)),
-    restore(value: string) {
+    restore(value: string, selectAll = false) {
+      if (selectAll) pendingSelectAllRef.current = true;
       editor.edit(value);
-      inputRef.current?.focus({ preventScroll: true });
+      const el = inputRef.current;
+      el?.focus({ preventScroll: true });
+      if (selectAll && el && el.value === value) {
+        pendingSelectAllRef.current = false;
+        el.select();
+      }
     },
     leaveReferenceAngle(value: string, backwards: boolean) {
       editor.edit(value);
@@ -745,7 +762,9 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                       ? tr("Point as 10,5;20 · number as 12,5 · or an option...")
                       : tr("Enter coordinate, M2P, FROM, distance, or option...")
               : uiLang !== 'en'
-                ? tUi('cli.placeholder', uiLang)
+                ? (commaMode === 'decimal'
+                  ? tUi('cli.placeholder', uiLang).replace('@100,0', '@100;0')
+                  : tUi('cli.placeholder', uiLang))
                 : scriptingVisible
                   ? 'Type a command, alias, or (CAD LISP)...'
                   : 'Type a drawing command or alias...'
