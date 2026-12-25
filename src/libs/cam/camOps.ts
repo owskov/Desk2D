@@ -1667,6 +1667,8 @@ export interface GcodeExportOptions {
   postProcessor?: CamPostProcessor;
   /** Tool number for T<n> M6 tool-change header (default 1) (GAP-13) */
   toolNumber?: number;
+  /** Human-readable tool name for the top-of-file header comment (sanitized to controller-safe ASCII). */
+  toolName?: string;
   /** Tool diameter in output units (used for drill recognition & header comment) (GAP-13) */
   toolDiameter?: number;
   /** Controller-side cutter radius compensation G41 (left) / G42 (right) with G40 cancel (GAP-13) */
@@ -2160,6 +2162,22 @@ export function exportDocumentToGcode(
   lines.push(
     comment(
       `Desk2D 2D CAM G-Code [${postProcessor.toUpperCase()}] (${paths.length} paths, ${drillHoles.length} drill(s), ${passes.length} pass(es), skipped=${skippedCount + leftOutCount})`,
+    ),
+  );
+  const sanitizeHeaderText = (txt: string): string =>
+    txt
+      .replace(/"/g, 'in')
+      .replace(/[();%]/g, '')
+      .replace(/[^\x20-\x7E]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const fmtHeaderNum = (n: number): string => String(Number(n.toFixed(3)));
+  const cleanToolName = options.toolName ? sanitizeHeaderText(options.toolName) : '';
+  const toolLabel = cleanToolName ? `T${toolNumber} ${cleanToolName}` : `T${toolNumber}`;
+  const diaLabel = toolDia !== undefined ? `${fmtHeaderNum(toolDia)} ${outUnits}` : 'not specified';
+  lines.push(
+    comment(
+      `Tool: ${toolLabel}, diameter ${diaLabel}, depth ${fmtHeaderNum(cutDepth)} ${outUnits}, passes ${passes.length}, units ${outUnits}`,
     ),
   );
   if (leftOutCount > 0) {

@@ -686,6 +686,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     units: camGcodeUnit,
     postProcessor: camPost,
     toolNumber: tool.toolNumber,
+    toolName: tool.name,
     toolDiameter: camGcodeUnit === 'in' ? tool.diameterMm / 25.4 : tool.diameterMm,
     plungeRate: Math.round(tool.plungeRateMmMin * toolUnitK),
     cutterComp: camComp,
