@@ -48,6 +48,7 @@ import {
   getDynamicBlockGrips,
   getEntityById,
   getEntityGrips,
+  getLayerExactMap,
   getLayerMap,
   HatchEntity,
   isAdaptiveColor7,
@@ -621,6 +622,8 @@ export function splineScreenSegmentsPerSpan(
 
 class StrokeBatcher {
   private buckets = new Map<string, StrokeBucket>();
+  private byLayerDefault = new Map<string, StrokeBucket>();
+  private byLayerSelected = new Map<string, StrokeBucket>();
   // Camera-relative transform `(x - camX) * zoom + screenCx` avoids catastrophic float cancellation
   // at large geodetic / UTM coordinates (e.g. X ~ 600,000, Y ~ 6,200,000 at high zoom).
   private readonly camX: number;
@@ -633,6 +636,7 @@ class StrokeBatcher {
   private readonly monochrome: boolean;
   private readonly plotCtx?: SheetPlotColorContext;
   private readonly layerMap: Map<string, CadDocument['layers'][number]>;
+  private readonly layerExactMap: Map<string, CadDocument['layers'][number]>;
   /** Screen pixels per linetype pattern unit (LTSCALE applied), before the object's own scale. */
   private readonly dashUnitPx: number;
   /** The drawing's linetype patterns, bound once per frame (linjetype-skala-03). */
@@ -660,11 +664,29 @@ class StrokeBatcher {
     this.monochrome = monochrome;
     this.plotCtx = plotCtx;
     this.layerMap = getLayerMap(doc);
+    this.layerExactMap = getLayerExactMap(doc);
     this.dashUnitPx = linetypeUnitLength(doc, linetypeSpace) * zoom;
     this.dashesFor = linetypeDashesLookup(doc);
   }
 
   private getBucket(entity: CadEntity, parentColor?: string, overrideColor?: string, widthBoost = 0): StrokeBucket {
+    const isSimpleByLayer =
+      !this.plotCtx &&
+      !parentColor &&
+      entity.color === 'BYLAYER' &&
+      entity.linetype === 'BYLAYER' &&
+      !entity.linetypeName &&
+      entity.lineweight < 0 &&
+      entity.transparency === undefined &&
+      (entity.ltscale === 1 || entity.ltscale === undefined);
+    if (isSimpleByLayer && !overrideColor && widthBoost === 0) {
+      const fast = this.byLayerDefault.get(entity.layer);
+      if (fast) return fast;
+    } else if (isSimpleByLayer && overrideColor === SELECTED_STROKE_COLOR && widthBoost === SELECTED_WIDTH_BOOST) {
+      const fast = this.byLayerSelected.get(entity.layer);
+      if (fast) return fast;
+    }
+
     const rawLw = resolveEntityLineweight(entity, this.doc);
     let color: string;
     let lwMm = rawLw;
@@ -682,7 +704,8 @@ class StrokeBatcher {
     const lt = resolveEntityLinetype(entity, this.doc);
     const baseWidth = this.doc.settings.showLineweights ? Math.max(1, lwMm * 4.5) : 1.35;
     const lineWidth = baseWidth + widthBoost;
-    const layerObj = this.layerMap.get(entity.layer.toLowerCase());
+    const exactLayer = this.layerExactMap.get(entity.layer);
+    const layerObj = exactLayer && exactLayer.name === entity.layer ? exactLayer : this.layerMap.get(entity.layer.toLowerCase());
     const effTransparency = entity.transparency ?? layerObj?.transparency ?? 0;
     let alpha = effTransparency > 0 ? Math.max(0.08, 1 - effTransparency) : 1;
     if (layerObj?.locked) alpha *= 0.52;
@@ -709,6 +732,11 @@ class StrokeBatcher {
       const dashes = Number.isFinite(unitQ) ? screenDashes(rawDashes, 2 ** (unitQ / 4096)) : [];
       bucket = { color, lineWidth, alpha, dashes, segs: [], arcs: [], paths: [], ops: 0 };
       this.buckets.set(key, bucket);
+    }
+    if (isSimpleByLayer && !overrideColor && widthBoost === 0) {
+      this.byLayerDefault.set(entity.layer, bucket);
+    } else if (isSimpleByLayer && overrideColor === SELECTED_STROKE_COLOR && widthBoost === SELECTED_WIDTH_BOOST) {
+      this.byLayerSelected.set(entity.layer, bucket);
     }
     return bucket;
   }

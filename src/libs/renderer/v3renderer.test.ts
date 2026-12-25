@@ -11,6 +11,8 @@ import {
   CadDocument,
   CadEntity,
   createBlankDocument,
+  getLayer,
+  makeBaseProps,
   computeDimensionGeometry,
   computeDimensionTicks,
   dimensionStrokeSegments,
@@ -1237,5 +1239,178 @@ describe('drawIsometricGrid', () => {
     run(() => drawIsometricGrid(ctx, 800, 600, { x: 0, y: 0, zoom: 0 }, 10, 'dark'));
     run(() => drawIsometricGrid(ctx, 0, 0, { x: NaN, y: 0, zoom: 2 }, 10, 'dark'));
     expect(rec.calls).toHaveLength(0);
+  });
+});
+
+// ---------- 15. STROKEBATCHER & LAYER LOOKUP FAST PATH ----------
+
+describe('StrokeBatcher per-layer bucket cache and exact getLayer lookup', () => {
+  const emptyOverlay = {
+    selectedIds: new Set<string>(),
+    hoveredId: null,
+    hoveredGrip: null,
+    activeGrip: null,
+    previewEntities: [],
+    rubberBands: [],
+    selectionBox: null,
+    snap: null,
+    cursorScreen: null,
+    cursorWorld: null,
+    basePoint: null,
+    activeCommand: null,
+    theme: 'dark' as const,
+    showCrosshair: false,
+  };
+
+  it('avoids repeated toLowerCase() calls during batched BYLAYER scene rendering and exact getLayer lookups', () => {
+    const doc = createBlankDocument('FastLayerBucketTest', 'mm');
+    for (let k = 0; k < 5; k++) {
+      doc.layers.push({
+        name: `L${k}`,
+        color: '#38bdf8',
+        linetype: 'CONTINUOUS',
+        lineweight: 0.25,
+        visible: true,
+        locked: false,
+        frozen: false,
+        printable: true,
+      });
+    }
+    for (let i = 0; i < 600; i++) {
+      doc.entities.push({
+        ...makeBaseProps(doc),
+        id: `ln_${i}`,
+        type: 'line',
+        layer: `L${i % 5}`,
+        p1: { x: (i % 30) * 10, y: Math.floor(i / 30) * 10 },
+        p2: { x: (i % 30) * 10 + 8, y: Math.floor(i / 30) * 10 },
+      });
+    }
+    doc.camera = { x: 150, y: 100, zoom: 2 };
+    // Warm scene index before counting render-time layer/bucket lookups.
+    renderCadScene(ctx, 800, 600, doc, emptyOverlay);
+    resetCtx();
+
+    const lowerSpy = vi.spyOn(String.prototype, 'toLowerCase');
+    try {
+      renderCadScene(ctx, 800, 600, doc, emptyOverlay);
+      expect(lowerSpy.mock.calls.length).toBeLessThan(120);
+
+      lowerSpy.mockClear();
+      for (let i = 0; i < 200; i++) {
+        expect(getLayer(doc, `L${i % 5}`)?.name).toBe(`L${i % 5}`);
+      }
+      expect(lowerSpy.mock.calls.length).toBe(0);
+    } finally {
+      lowerSpy.mockRestore();
+    }
+  });
+
+  it('preserves exact strokeStyle, lineWidth, alpha, and dashes for dashed+ltscale, locked, transparent, BYBLOCK, and mixed-case layers', () => {
+    const doc = createBlankDocument('BucketStyleParity', 'mm');
+    doc.settings.showLineweights = true;
+    doc.layers.push(
+      {
+        name: 'DASH_LAYER',
+        color: '#f97316',
+        linetype: 'DASHED',
+        lineweight: 0.35,
+        visible: true,
+        locked: false,
+        frozen: false,
+        printable: true,
+      },
+      {
+        name: 'LOCKED_TRANS',
+        color: '#14b8a6',
+        linetype: 'CONTINUOUS',
+        lineweight: 0.25,
+        visible: true,
+        locked: true,
+        frozen: false,
+        printable: true,
+        transparency: 0.3,
+      },
+      {
+        name: 'WALLS',
+        color: '#a855f7',
+        linetype: 'CONTINUOUS',
+        lineweight: 0.5,
+        visible: true,
+        locked: false,
+        frozen: false,
+        printable: true,
+      },
+    );
+    doc.blocks.BYBLK = {
+      name: 'BYBLK',
+      basePoint: { x: 0, y: 0 },
+      entities: [
+        {
+          ...makeBaseProps(doc),
+          id: 'blk_line',
+          type: 'line',
+          layer: '0',
+          color: 'BYBLOCK',
+          p1: { x: 0, y: 0 },
+          p2: { x: 40, y: 0 },
+        },
+      ],
+    };
+    // Dashed layer: default ltscale=1, custom ltscale=0.5, and custom ltscale=2.0 MUST produce distinct dash patterns!
+    doc.entities.push(
+      { ...makeBaseProps(doc), id: 'd_def1', type: 'line', layer: 'DASH_LAYER', ltscale: 1, p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } },
+      { ...makeBaseProps(doc), id: 'd_def2', type: 'line', layer: 'DASH_LAYER', ltscale: 1, p1: { x: 0, y: 5 }, p2: { x: 100, y: 5 } },
+      { ...makeBaseProps(doc), id: 'd_half', type: 'line', layer: 'DASH_LAYER', ltscale: 0.5, p1: { x: 0, y: 10 }, p2: { x: 100, y: 10 } },
+      { ...makeBaseProps(doc), id: 'd_dbl', type: 'line', layer: 'DASH_LAYER', ltscale: 2.0, p1: { x: 0, y: 15 }, p2: { x: 100, y: 15 } },
+      // Locked + layer transparency vs entity transparency override
+      { ...makeBaseProps(doc), id: 'lk_1', type: 'line', layer: 'LOCKED_TRANS', p1: { x: 0, y: 25 }, p2: { x: 100, y: 25 } },
+      { ...makeBaseProps(doc), id: 'lk_tr', type: 'line', layer: 'LOCKED_TRANS', transparency: 0.6, p1: { x: 0, y: 30 }, p2: { x: 100, y: 30 } },
+      // Mixed-case layer reference ("walls" vs "WALLS")
+      { ...makeBaseProps(doc), id: 'mc_1', type: 'line', layer: 'walls', p1: { x: 0, y: 40 }, p2: { x: 100, y: 40 } },
+      { ...makeBaseProps(doc), id: 'mc_2', type: 'line', layer: 'WALLS', p1: { x: 0, y: 45 }, p2: { x: 100, y: 45 } },
+      // Block with BYBLOCK child inheriting insert's explicit color
+      {
+        ...makeBaseProps(doc),
+        id: 'ins_byblk',
+        type: 'insert',
+        layer: '0',
+        color: '#ef4444',
+        blockName: 'BYBLK',
+        position: { x: 0, y: 60 },
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+      },
+    );
+    doc.camera = { x: 50, y: 30, zoom: 5 };
+    doc.settings.gridVisible = false;
+
+    resetCtx();
+    renderCadScene(ctx, 800, 600, doc, emptyOverlay);
+    const strokes = rec.named('stroke');
+
+    // Orange dashed strokes must have 3 distinct dash arrays (ltscale 1, 0.5, 2.0)
+    const orangeDashes = new Set(
+      strokes
+        .filter((s) => s.state.strokeStyle === '#f97316')
+        .map((s) => JSON.stringify(s.state.dash)),
+    );
+    expect(orangeDashes.size).toBe(3);
+
+    // Locked+transparent teal strokes: layer transparency 0.3 * 0.52 = 0.364, entity transparency 0.6 * 0.52 = 0.208
+    const tealAlphas = strokes
+      .filter((s) => s.state.strokeStyle === '#14b8a6')
+      .map((s) => Number(s.state.globalAlpha.toFixed(3)))
+      .sort((a, b) => a - b);
+    expect(tealAlphas).toEqual([0.208, 0.364]);
+
+    // Mixed-case "walls" and "WALLS" both resolve to WALLS purple (#a855f7) with 0.5mm weight
+    const wallStrokes = strokes.filter((s) => s.state.strokeStyle === '#a855f7');
+    expect(wallStrokes.length).toBeGreaterThanOrEqual(1);
+    expect(wallStrokes[0].state.lineWidth).toBeCloseTo(0.5 * 4.5, 2);
+
+    // BYBLOCK insert child inherits #ef4444 from parent insert
+    expect(strokes.some((s) => s.state.strokeStyle === '#ef4444')).toBe(true);
   });
 });
