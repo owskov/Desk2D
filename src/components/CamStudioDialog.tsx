@@ -46,6 +46,11 @@ import {
   routerGapNeed,
   routerPartSpacing,
   type NestAgainRequest,
+  fitBitForOutlines,
+  leftOutHeaderText,
+  leftOutSizes,
+  narrowKerfLeftOut,
+  referenceOutlinesOf,
 } from '@cam/index';
 import { checkCutPaths } from '../libs/laser/cutPathCheck';
 import { createZipArchive } from '@export/zipPackager';
@@ -61,6 +66,7 @@ import {
   camSameDepthText, camSimulatedText, camSkippedNarrowText, camStaleKerfText, camTooNarrowNote, camTooSmallText,
   camOffSheetText, camOriginNoteText, camPerFileText, camSavedAsText, camSheetName, camSimSheetLabel, camToolpathCountText,
   camCutPathWarningText, camNestAgainButtonText, camNestGapText, camShowTwoPartsText, camTabClashText, camUseBitButtonText,
+  camAlsoCutOutlinesText, camHoleFileButtonText, camHoleFileReadyText, camLeftOutSizesText, camReferenceOutlinesText,
 } from './camStudioText';
 
 /** One file of the cut job: the parts of one nest sheet zeroed at its corner, or (sheet null) the drawing's coordinates. */
@@ -333,6 +339,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   // ---------------------------------------------------------------------------------------------
   // Cut scope: the SAME explicit entity list drives the status line, kerf, simulation and export.
   // ---------------------------------------------------------------------------------------------
+  /** Holes selected without their part: also cut the part outline around them (off until the user ticks it). */
+  const [cutRefOutlines, setCutRefOutlines] = useState(false);
   const scopeData = useMemo(() => {
     // Parts come from the contour tree (same set the kerf step and G-code use) — this includes outlines on a
     // LOCKED layer: locking protects a drawing from edits, it does not mean "do not cut".
@@ -358,6 +366,10 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     }
     // A selected part always brings its holes along
     const withHoles = new Set(expandPartsWithHoles(doc, [...selParts]));
+    // cnc-kun-huller-01: holes selected without their part. The part outline only tells inside from outside (the hole
+    // is cut as a hole); it is cut only when the user says so.
+    const refOutlines = referenceOutlinesOf(doc, [...withHoles]);
+    if (cutRefOutlines) for (const id of refOutlines) withHoles.add(id);
     // bank-f-054: after NEST the packed copies lie next to their originals; "All parts" would cut every part twice.
     const nest = inspectNestExport(doc);
     const packed = new Set(doc.entities.filter((e) => e.nestCopy?.role === 'part').map((e) => e.id));
@@ -367,12 +379,13 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       kerfInfo,
       selParts: allParts.filter((id) => withHoles.has(id)),
       selOpen,
-      addedHoles: withHoles.size - selParts.size,
+      addedHoles: withHoles.size - selParts.size - (cutRefOutlines ? refOutlines.length : 0),
+      refOutlines,
       nest,
       sheetParts: allParts.filter((id) => packed.has(id)),
       sheetOpen: allOpen.filter((id) => packed.has(id)),
     };
-  }, [doc, selectedIds]);
+  }, [doc, selectedIds, cutRefOutlines]);
 
   // An explicit selection is the scope until the user deliberately switches to "All parts". A drawing with both the
   // nested originals and their packed copies starts on "Sheets only" (the copies), so nothing is cut twice.
@@ -439,11 +452,23 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     if (candidates.length === 0 || !(widest > 0)) return [] as string[];
     return planKerfToolpaths(doc, candidates, widest).result.collapsedIds;
   }, [kerfMode, partIds, scopeData, doc, toolDiaDoc]);
+  // cnc-kun-huller-01: outlines whose kerf toolpath was made for a narrower bit that this bit does not fit belong to the
+  // separate file of that bit, so the G-code of this bit leaves them out (counted and named like any outline too narrow).
+  const narrowKerf = useMemo(
+    () => narrowKerfLeftOut(doc, partIds, toolDiaDoc, scopeData.kerfInfo),
+    [doc, partIds, toolDiaDoc, scopeData],
+  );
   const tooSmall = useMemo(() => {
     const drillSet = new Set(drillIds);
-    const skip = collapsedNoKerf.filter((id) => !drillSet.has(id));
+    const skip = [...collapsedNoKerf, ...narrowKerf].filter((id) => !drillSet.has(id));
     return { drill: drillIds, skip, parts: skip.filter((id) => (depths.get(id) ?? 0) % 2 === 0).length, routerOnly: !kerfMode };
-  }, [drillIds, collapsedNoKerf, depths, kerfMode]);
+  }, [drillIds, collapsedNoKerf, narrowKerf, depths, kerfMode]);
+  /** The left-out outlines by size ("8 × Ø4 mm"), said before the export, and the bit for a separate file of them. */
+  const leftOutSizesMsg = tooSmall.skip.length > 0 ? camLeftOutSizesText(leftOutSizes(doc, tooSmall.skip), units, uiLang) : '';
+  const holeFileBit = useMemo(
+    () => (tooSmall.skip.length > 0 ? fitBitForOutlines(doc, tooSmall.skip, tool.diameterMm) : null),
+    [doc, tooSmall.skip.join(','), tool.diameterMm], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   /** Laser / plasma: in kerf mode, outlines too narrow for the step 3 cutter are left out of the file (a laser cannot drill). */
   const fileSkip = useMemo(() => (kerfMode ? collapsedNoKerf : []), [kerfMode, collapsedNoKerf]);
   const collapsedSet = new Set(collapsedNoKerf);
@@ -498,7 +523,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   /** Router without kerf toolpaths and without G41/G42: the bit runs ON the outline, so parts come out undersized. */
   const onTheLine = kerfCount === 0 && !kerfMode && (camComp === 'none' || !compSupported) && onLineCount > 0;
   const onTheLineMsg = camOnTheLineText(toolDiaDoc, units, uiLang);
-  const kerfWidthsInScope = freshKerf.map((id) => scopeData.kerfInfo.get(id)!.width);
+  const narrowKerfSet = new Set(narrowKerf);
+  // Toolpaths of the outlines this bit leaves out are never cut by it, so their (narrower) width is no error here
+  const kerfWidthsInScope = freshKerf.filter((id) => !narrowKerfSet.has(id)).map((id) => scopeData.kerfInfo.get(id)!.width);
   const fmtW = (ws: number[]) => [...new Set(ws.map((w) => Number(w.toPrecision(4))))].join(' / ');
   /** Router G-code: kerf toolpaths must be made for exactly the bit that cuts them, and never offset twice by G41/G42. */
   const kerfWidthWrong = kerfWidthsInScope.some((w) => Math.abs(w - toolDiaDoc) > Math.max(toolDiaDoc * 0.01, 1e-6));
@@ -509,8 +536,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
         ? camDoubleCompText(camComp, uiLang)
         : null;
   /** Laser / plasma file: every toolpath must be made for the step 3 cutter. */
-  const fileBlocker = kerfWidthsInScope.some((w) => Math.abs(w - kerfW) > Math.max(kerfW * 0.01, 1e-9))
-    ? camFileKerfWidthText(fmtW(kerfWidthsInScope), kerfW, units, uiLang)
+  const fileKerfWidths = freshKerf.map((id) => scopeData.kerfInfo.get(id)!.width);
+  const fileBlocker = fileKerfWidths.some((w) => Math.abs(w - kerfW) > Math.max(kerfW * 0.01, 1e-9))
+    ? camFileKerfWidthText(fmtW(fileKerfWidths), kerfW, units, uiLang)
     : null;
   const pointIds = useMemo(
     () =>
@@ -577,6 +605,40 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     zoomTo(ids);
   };
 
+  /**
+   * cnc-kun-huller-01: "Make a separate file for the 8 holes with a narrower bit". Selects exactly the outlines this bit
+   * leaves out and the widest bit that fits them; with kerf toolpaths it also makes theirs for that bit. The first
+   * file keeps leaving them out (they now have the narrower bit's toolpaths), so the two files cut everything once.
+   */
+  const makeHoleFile = () => {
+    if (!holeFileBit || !onSelectEntities) return;
+    const ids = [...tooSmall.skip];
+    const bit = toDocUnits(holeFileBit.diameterMm);
+    const otherBit = toolDiaDoc;
+    // True-size holes: kerf toolpaths for the new bit, unless the controller compensates (G41/G42) itself
+    const withKerf = !(camComp !== 'none' && compSupported);
+    setCamToolId(holeFileBit.id);
+    resetToolDefaults(holeFileBit.id);
+    setCutter('tool');
+    setCutRefOutlines(false);
+    setScopeMode('selection');
+    const ready = () => setCamMsg(camHoleFileReadyText(ids.length, bit, otherBit, units, withKerf ? CAM_KERF_LAYER : null, uiLang));
+    if (!withKerf) {
+      onSelectEntities(ids);
+      ready();
+      return;
+    }
+    const plan = planKerfToolpaths(doc, ids, bit);
+    onApplyDoc(
+      (d) => ({ ...applyKerfToolpathPlan(d, plan), modifiedAt: new Date().toISOString() }),
+      camKerfCompLog(plan.result.outerCompensated, plan.result.innerCompensated, bit, units, CAM_KERF_LAYER),
+      new Set(ids),
+      (applied) => {
+        if (mountedRef.current && applied) ready();
+      },
+    );
+  };
+
   const runCanvasCommand = (cmd: string) => {
     onClose();
     // Same scope as the Studio: the selection, or the whole drawing when "All parts" is chosen
@@ -630,8 +692,20 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const docToOut = UNIT_TO_MM[units] / (camGcodeUnit === 'in' ? 25.4 : 1);
   const num = (v: number) => Number(v.toFixed(3));
   /** One job as G-code: a sheet's parts moved so that its lower-left corner is X0 Y0. */
-  const jobGcode = (job: CutJob) =>
-    exportDocumentToGcode(job.origin ? sheetLocalCutDoc(doc, job.ids, job.origin) : doc, job.ids, gcodeOptions());
+  // cnc-kun-huller-01: the outlines this bit leaves out, per file (after nesting: per sheet), for the file's header
+  const skipSplit = useMemo(() => splitCutByNestSheet(doc, tooSmall.skip), [doc, tooSmall.skip]);
+  const leftOutOf = (job: CutJob): readonly string[] => {
+    if (!hasSheetJobs(gcodeJobs)) return tooSmall.skip;
+    if (job.sheet === null) return skipSplit.rest;
+    return skipSplit.sheets.find((x) => x.sheet === job.sheet! - 1)?.ids ?? [];
+  };
+  const jobGcode = (job: CutJob) => {
+    const left = leftOutOf(job);
+    return exportDocumentToGcode(job.origin ? sheetLocalCutDoc(doc, job.ids, job.origin) : doc, job.ids, {
+      ...gcodeOptions(),
+      leftOut: { count: left.length, sizes: leftOutHeaderText(leftOutSizes(doc, left), docToOut, camGcodeUnit) },
+    });
+  };
   /**
    * The export's reason in the user's language when a cut would remove a neighbour's holding tabs (K2): which sheet,
    * how far apart the two parts are and what the bit needs; the two parts can then be shown on the canvas.
@@ -764,6 +838,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       })), uiLang));
     }
     parts.push(...skippedNarrowParts(gcodeJobs, tooSmall.skip, (n) => camSkippedNarrowText(n, uiLang)));
+    if (leftOutSizesMsg) parts.push(leftOutSizesMsg);
     if (tooSmall.drill.length > 0) parts.push(camDrilledText(tooSmall.drill.length, camDrill, uiLang));
     if (onTheLine) parts.push(camPartsOnTheLineText(onTheLineMsg, uiLang));
     if (duplicateMsg) parts.push(`⚠ ${duplicateMsg}`);
@@ -1049,13 +1124,28 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               {camScopeCountText(partIds.length - holeCount, holeCount, uiLang).split(/(\d+)/).map((part, i) => (i % 2 === 1 ? <strong key={i}>{part}</strong> : part))}
               {kerfCount > 0 ? (
                 <>
-                  {' '}· <strong>{kerfCount}</strong> {tr('cut on their kerf toolpath (layer', 'skæres langs kompenserede baner (lag')} {CAM_KERF_LAYER})
+                  {' '}· <strong>{kerfCount - narrowKerf.length}</strong> {tr('cut on their kerf toolpath (layer', 'skæres langs kompenserede baner (lag')} {CAM_KERF_LAYER})
                   {onLineCount > 0 ? <>, {onLineCount} {tr('on the line', 'på linjen')}</> : null}
                 </>
               ) : staleKerf.length === 0 && !kerfMode ? (
                 <> · {tr('cut on the line (no kerf toolpaths yet — step 3)', 'skæres på linjen (lav kompenserede baner i trin 3)')}</>
               ) : null}
               .
+              {effectiveMode === 'selection' && scopeData.refOutlines.length > 0 && (
+                <span data-testid="cam-reference-outlines">
+                  {' '}
+                  {!cutRefOutlines && <>{camReferenceOutlinesText(scopeData.refOutlines.length, uiLang)} </>}
+                  <label className="check-inline" style={{ display: 'inline-flex', flexDirection: 'row', gap: 4, fontSize: 12, color: 'var(--text-main)' }}>
+                    <input
+                      type="checkbox"
+                      data-testid="cam-cut-reference-outlines"
+                      checked={cutRefOutlines}
+                      onChange={(e) => setCutRefOutlines(e.target.checked)}
+                    />
+                    {camAlsoCutOutlinesText(scopeData.refOutlines.length, uiLang)}
+                  </label>{' '}
+                </span>
+              )}
               {borders.length > 0 && (
                 <span data-testid="cam-border-warning" style={{ color: 'var(--amber)' }}>
                   {' '}
@@ -1106,10 +1196,29 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               )}
               {tooSmall.drill.length > 0 && <> {camScopeDrilledText(tooSmall.drill.length, camDrill, uiLang)}</>}
               {tooSmall.skip.length > 0 && (
-                <strong data-testid="cam-small-holes" style={{ color: 'var(--amber)' }}>
-                  {' '}
-                  {camTooSmallText(tooSmall.skip.length - tooSmall.parts, tooSmall.parts, tooSmall.routerOnly, toolDiaDoc, units, uiLang)}
-                </strong>
+                <>
+                  <strong data-testid="cam-small-holes" style={{ color: 'var(--amber)' }}>
+                    {' '}
+                    {camTooSmallText(tooSmall.skip.length - tooSmall.parts, tooSmall.parts, tooSmall.routerOnly, toolDiaDoc, units, uiLang)}
+                    {' '}<span data-testid="cam-left-out-sizes">{leftOutSizesMsg}</span>
+                  </strong>
+                  {onSelectEntities && (
+                    <>
+                      {' '}
+                      <button type="button" className="mini-btn" data-testid="cam-show-left-out" onClick={() => showOnCanvas(tooSmall.skip)}>
+                        {tr('Show them on the canvas', 'Vis dem på tegningen')}
+                      </button>
+                    </>
+                  )}
+                  {holeFileBit && onSelectEntities && (
+                    <>
+                      {' '}
+                      <button type="button" className="mini-btn" data-testid="cam-hole-file" onClick={makeHoleFile}>
+                        {camHoleFileButtonText(tooSmall.skip.length, tooSmall.parts === 0, toDocUnits(holeFileBit.diameterMm), units, uiLang)}
+                      </button>
+                    </>
+                  )}
+                </>
               )}
               {hiddenKerf > 0 && <> {camHiddenKerfText(hiddenKerf, CAM_KERF_LAYER, uiLang)}</>}
               {openIds.length > 0 && (
@@ -1144,8 +1253,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               3 · {tr('Kerf', 'Snitkomp.')} {kerfCount > 0 ? `(${kerfCount} ✓)` : ''}
             </span>
             <span className="cam-step-arrow" aria-hidden="true">→</span>
-            <span className={`cam-step-pill ${partIds.length > 0 ? 'ready' : ''}`}>
-              4 · {tr('G-code', 'G-kode')} ({partIds.length - holeCount})
+            <span className={`cam-step-pill ${partIds.length > 0 ? 'ready' : ''}`} data-testid="cam-step-gcode">
+              4 · {tr('G-code', 'G-kode')} ({partIds.length - tooSmall.skip.length})
             </span>
           </div>
 

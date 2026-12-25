@@ -26,6 +26,7 @@ import { syncAssociativeDimensions, syncAssociativeHatches } from './associative
 import { solveMinimalChangeVerified, type MinimalChangeAnchors } from './minimalSolver';
 import { bulgeRadiusPerChord, polylineSegmentBulge, polylineSegmentEnd, polylineSegmentStart } from './bulgeSegment';
 import { describeConstraint, paramMsg } from './parametricText';
+import { gripHoldRules } from './figureOrigin';
 
 /** Plain-language conflict warning (no internal ids) — "Conflicting constraints: …; geometry rolled back." */
 function conflictWarning(doc: CadDocument, ids: readonly string[]): string {
@@ -2882,17 +2883,20 @@ export function solveGripPreviewComponent(
 
   const comp = extractConstraintComponent(doc, [target.id]);
   if (comp.constraints.length === 0) return [moved];
+  // A bound figure keeps its origin while its grip is dragged, as in the commit (greb-paa-bundet-01).
+  const holds = gripHoldRules(doc, target, moved);
+  const compConstraints = holds.length ? [...comp.constraints, ...holds] : comp.constraints;
 
   const compOrig = doc.entities.filter((e) => comp.entityIds.has(e.id));
   const compEntities = compOrig.map((e) => (e.id === target.id ? moved : e));
   const origMap = new Map(compOrig.map((e) => [e.id, e]));
 
-  const compacted = compactPolylinesForSolve(compEntities, comp.constraints, { prevEntitiesById: origMap });
+  const compacted = compactPolylinesForSolve(compEntities, compConstraints, { prevEntitiesById: origMap });
   const usedCompaction = compacted.originalPolys.size > 0;
   const effectiveCompDoc: CadDocument = {
     ...doc,
     entities: usedCompaction ? compacted.entities : compEntities,
-    constraints: usedCompaction ? compacted.constraints : comp.constraints,
+    constraints: usedCompaction ? compacted.constraints : compConstraints,
   };
 
   const { result: solved, collapsedDuringSolve: collapsed } = solveWithPriorityFallback(
@@ -2912,7 +2916,8 @@ export function solveGripPreviewComponent(
 
   let valid =
     !collapsed &&
-    solved.converged &&
+    // With the origin held a grip may stop short of the mouse: every rule met is enough to show where it lands.
+    (solved.converged || (holds.length > 0 && solved.satisfiedCount === solved.totalCount)) &&
     Number.isFinite(solved.maxError) &&
     !hasExceededMaxDisplacement(effectiveCompDoc.entities, solved.doc.entities);
 

@@ -4,7 +4,8 @@
 // files: other sheets, parts that did not fit, engraving text and bend lines (nesting-alle-plader-01).
 
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
-import type { NestLeftOut } from './nestLeftOut';
+import type { CadEntity } from '@core/index';
+import { addLeftOutLayers, nestLayerName, type NestLeftOut } from './nestLeftOut';
 
 /** `each`: every sheet, one file per sheet. `combined`: every sheet in one file. A number: that sheet only (0-based). */
 export type NestExportScope = 'each' | 'combined' | number;
@@ -41,6 +42,8 @@ export interface NestSheetCount {
   textsLeft?: number;
   /** Open lines on those parts that the file does not hold. */
   linesLeft?: number;
+  /** The same per layer (with dimensions and other notes), when known. */
+  leftByLayer?: NestLeftOut['byLayer'];
 }
 
 const ctx = 'nestFiles';
@@ -52,13 +55,43 @@ export function nestSheetList(counts: readonly { sheet: number; parts: number }[
   return counts.map((c) => f('sheet {n}: {count}', { n: c.sheet + 1, count: c.parts }, lang)).join(', ');
 }
 
-/** "unplaced parts: 1, engraving texts: 4, open lines (bend lines): 4" — empty when nothing is left out. */
+/**
+ * "unplaced parts: 1, texts on layer NOTES: 4, lines on layer CENTER: 2" — empty when nothing is left out. Marking
+ * that travels with the parts (engraving, bend lines) is in the files and never named here. A nest saved before the
+ * layers were counted keeps its old words.
+ */
 export function nestLeftOutList(left: NestLeftOut, lang: AppLanguage): string {
   const items: string[] = [];
   if (left.unplaced > 0) items.push(f('unplaced parts: {count}', { count: left.unplaced }, lang));
+  if (left.byLayer) {
+    for (const l of left.byLayer) {
+      if (l.texts > 0) items.push(f('texts on layer {layer}: {count}', { layer: l.layer, count: l.texts }, lang));
+      if (l.lines > 0) items.push(f('lines on layer {layer}: {count}', { layer: l.layer, count: l.lines }, lang));
+      if (l.other > 0) items.push(f('dimensions and other notes on layer {layer}: {count}', { layer: l.layer, count: l.other }, lang));
+    }
+    return items.join(', ');
+  }
   if (left.texts > 0) items.push(f('engraving texts: {count}', { count: left.texts }, lang));
   if (left.lines > 0) items.push(f('open lines (bend lines): {count}', { count: left.lines }, lang));
   return items.join(', ');
+}
+
+/** Marking copies of a nest (engraving, bend lines, markings), counted per layer as they go into the files. */
+export function nestMarkingByLayer(entities: readonly CadEntity[]): Array<{ layer: string; count: number }> {
+  const by = new Map<string, number>();
+  for (const e of entities) {
+    if (!e.nestCopy?.mark) continue;
+    const layer = nestLayerName(e.layer);
+    by.set(layer, (by.get(layer) ?? 0) + 1);
+  }
+  return [...by].sort(([a], [b]) => a.localeCompare(b)).map(([layer, count]) => ({ layer, count }));
+}
+
+/** "marking on layer BEND: 4, marking on layer GRAVYR: 3": what follows the parts without being cut. */
+export function nestMarkingList(entities: readonly CadEntity[], lang: AppLanguage): string {
+  return nestMarkingByLayer(entities)
+    .map((m) => f('marking on layer {layer}: {count}', { layer: m.layer, count: m.count }, lang))
+    .join(', ');
 }
 
 /** The short note beside the export buttons when the nest has more than one sheet (empty for one sheet). */
@@ -135,6 +168,7 @@ export function nestSheetFilesMessage(args: {
   for (const i of inFiles) {
     left.texts += sheets[i].textsLeft ?? 0;
     left.lines += sheets[i].linesLeft ?? 0;
+    if (sheets[i].leftByLayer) left.byLayer = addLeftOutLayers(left.byLayer ?? [], sheets[i].leftByLayer);
   }
   const others = sheets.map((sh, i) => ({ sheet: i, parts: sh.parts })).filter((c) => !inFiles.has(c.sheet));
   const items = [

@@ -365,3 +365,47 @@ export const camCutPathWarningText = (openEnds: number, doubles: number, lang: A
 /** Nesting Studio opened by "Nest again" from CNC / CAM Studio. */
 export const camNestAgainNoteText = (gap: number, units: string, parts: number, lang: AppLanguage) =>
   f('Nesting again for the router: {v0} {v1} between the parts. Apply to Drawing replaces the earlier nest ({v2} parts) and its kerf toolpaths.', { v0: n4(gap), v1: units, v2: parts }, lang);
+
+// cnc-kun-huller-01: holes selected without their part, the outlines a bit leaves out, and their separate file.
+
+/** Holes selected without their part: the part outline only tells inside from outside. */
+export const camReferenceOutlinesText = (n: number, lang: AppLanguage) => n === 1
+  ? f('The part outline around these holes only tells inside from outside: it is not cut.', {}, lang)
+  : f('The {v0} part outlines around these holes only tell inside from outside: they are not cut.', { v0: n }, lang);
+
+/** The tick box that adds those part outlines to the cut. */
+export const camAlsoCutOutlinesText = (n: number, lang: AppLanguage) => n === 1
+  ? f('Also cut the part outline', {}, lang)
+  : f('Also cut the {v0} part outlines', { v0: n }, lang);
+
+/** "Left out: 8 × Ø4 mm, 1 other shape." — the sizes of the outlines the bit does not fit (drawing units). */
+export const camLeftOutSizesText = (sizes: readonly { dia: number | null; count: number }[], units: string, lang: AppLanguage) =>
+  f('Left out: {v0}.', {
+    v0: sizes
+      .map((s) => (s.dia === null
+        ? (s.count === 1 ? f('1 other shape', {}, lang) : f('{v0} other shapes', { v0: s.count }, lang))
+        : `${s.count} × Ø${n4(s.dia)} ${units}`))
+      .join(', '),
+  }, lang);
+
+/** The button that sets up the separate file of the left-out outlines (`holes`: all of them are holes). */
+export const camHoleFileButtonText = (n: number, holes: boolean, bit: number, units: string, lang: AppLanguage) => {
+  const vars = { v0: n, v1: n4(bit), v2: units };
+  if (holes) {
+    return n === 1
+      ? f('Make a separate file for the hole with the Ø{v1} {v2} bit', vars, lang)
+      : f('Make a separate file for the {v0} holes with the Ø{v1} {v2} bit', vars, lang);
+  }
+  return n === 1
+    ? f('Make a separate file for the outline with the Ø{v1} {v2} bit', vars, lang)
+    : f('Make a separate file for the {v0} outlines with the Ø{v1} {v2} bit', vars, lang);
+};
+
+/** After that button: what is selected and chosen, and that the file of the other bit leaves them out. */
+export const camHoleFileReadyText = (n: number, bit: number, otherBit: number, units: string, kerfLayer: string | null, lang: AppLanguage) => {
+  const vars = { v0: n, v1: n4(bit), v2: units, v3: n4(otherBit) };
+  const ready = n === 1
+    ? f('Separate file: only the left-out outline is selected, and the Ø{v1} {v2} bit is chosen. Export G-code to save it. The Ø{v3} {v2} file leaves it out, so everything is cut once.', vars, lang)
+    : f('Separate file: only the {v0} left-out outlines are selected, and the Ø{v1} {v2} bit is chosen. Export G-code to save it. The Ø{v3} {v2} file leaves them out, so everything is cut once.', vars, lang);
+  return kerfLayer === null ? ready : `${ready} ${f('Kerf toolpaths for this bit are made on layer {v0}.', { v0: kerfLayer }, lang)}`;
+};
