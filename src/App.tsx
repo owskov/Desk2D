@@ -206,11 +206,12 @@ import {
   readCommandLearningHints,
   COMMAND_COMMA_STORAGE_KEY,
   decideTypedComma,
+  imperialSpaceSplitHint,
+  isImperialUnits,
   isRestoreOnRefusalLine,
   isSinglePastedValue,
   formatCommaPoint,
   readCommandCommaMode,
-  shouldKeepImperialFractionSpace,
   suggestCommaHintExamples,
   withTypedCommaMode,
   writeCommandCommaMode,
@@ -456,7 +457,6 @@ import {
   createPlaceTableCommandState,
   rescalePlaceBlockState,
   createPlaceEntitiesCommandState,
-  isCommandCountStep,
   isCommandTextStep,
   type PlaceEntitiesRequest,
   DRAFTING_TOGGLE_COMMANDS,
@@ -1538,6 +1538,7 @@ export const App: React.FC = () => {
   const pendingWorkflowDoneRef = useRef<{ cmdName: string; workflowId: UsageWorkflowId } | null>(null);
   const clearAllCommands = useCallback(() => {
     pendingWorkflowDoneRef.current = null;
+    spaceWholeRef.current = null;
     setActiveCommand(null);
     setSuspendedStack([]);
   }, []);
@@ -1575,7 +1576,7 @@ export const App: React.FC = () => {
   // broek-indtastning-01: a whole number just ended with Space ("6" of "6 3/4"), so a fraction typed next is not
   // used as a second point.
   // An angle step suggests 45+1/2, because 45-1/2 there is 44.5 (vinkel-broek-og-valg-01).
-  const spaceWholeRef = useRef<{ text: string; command: string; angle: boolean } | null>(null);
+  const spaceWholeRef = useRef<{ text: string; command: string; angle: boolean; tabId: string } | null>(null);
   // Academy Mode (Preview, off by default): the short guide video for the command just started.
   const [academyMode, setAcademyMode] = useState<boolean>(() => readAcademyMode());
   const academyActive = isAcademyModeActive(showPreviewFeatures, academyMode);
@@ -3615,6 +3616,7 @@ export const App: React.FC = () => {
 
   const handleUndo = useCallback(
     (skipActiveCheck?: unknown, onOutcome?: (outcome: 'ok' | 'empty' | 'blocked_trace') => void) => {
+      spaceWholeRef.current = null;
       const skipActive = skipActiveCheck === true;
     // Mid-command Ctrl+Z / Undo button:
     // - Repeating commands (FILLET, CHAMFER, TRIM, EXTEND, OFFSET, COPY, LENGTHEN, DIMCONTINUE, ...) and
@@ -9165,20 +9167,45 @@ export const App: React.FC = () => {
   );
   const handleTypedCliSubmit = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta, origin?: CommandBarSubmitOrigin) => {
-      // "6 3/4" typed with a space: Space ended the input after 6, so 3/4 would be a second point. Refuse it and
-      // show how to write it (broek-indtastning-01).
+      // "14 1/2,-1" / "6 3/4" typed with a space: Space ended the whole number immediately like Enter.
+      // When the next typed input is a proper fraction, catch it before drawing, keep the text on the line
+      // (Enter again uses it as typed), and show the short U / Ctrl+Z hint (broek-mellemrum-02).
       const spaceWhole = spaceWholeRef.current;
       spaceWholeRef.current = null;
-      if (spaceWhole && activeCommand && activeCommand.name === spaceWhole.command && !origin?.pasted && !isCommandTextStep(activeCommand)) {
-        const split = spaceSplitFraction(spaceWhole.text, rawInput, spaceWhole.angle ? null : doc.settings.units);
-        if (split) {
-          appendLogs([trFmt('{v0} was not used: a space ends the input like Enter, so {v1} was entered on its own. Type {v2} without a space. Ctrl+Z undoes a point that was placed.',
-            { v0: split.rest, v1: split.whole, v2: split.suggestion }, uiLang)]);
-          return;
+      if (spaceWhole && spaceWhole.tabId === currentTab.tabId && !origin?.pasted) {
+        const trimmedNext = rawInput.trim();
+        const sameActiveCmd = Boolean(
+          activeCommand && activeCommand.name === spaceWhole.command && !isCommandTextStep(activeCommand),
+        );
+        const commandEnded =
+          !activeCommand &&
+          Boolean(trimmedNext) &&
+          !resolveCommandName(trimmedNext, effectiveAliases) &&
+          !currentTab.lispCommands[trimmedNext.toUpperCase()];
+        if (!spaceWhole.angle && isImperialUnits(doc.settings.units) && (sameActiveCmd || commandEnded)) {
+          const useInCmdUndo = Boolean(sameActiveCmd && activeCommand?.options?.some((o) => o.keyword === 'U'));
+          const hint = imperialSpaceSplitHint(spaceWhole.text, rawInput, doc.settings.units, useInCmdUndo);
+          if (hint) {
+            appendLogs([trFmt(hint.key, hint.params, uiLang)]);
+            cliActions.current?.restore(trimmedNext);
+            return;
+          }
+        } else if (sameActiveCmd) {
+          const split = spaceSplitFraction(spaceWhole.text, rawInput, spaceWhole.angle ? null : doc.settings.units);
+          if (split) {
+            appendLogs([trFmt('{v0} was not used: a space ends the input like Enter, so {v1} was entered on its own. Type {v2} without a space. Ctrl+Z undoes a point that was placed.',
+              { v0: split.rest, v1: split.whole, v2: split.suggestion }, uiLang)]);
+            return;
+          }
         }
       }
-      if (origin?.space && activeCommand && !isCommandTextStep(activeCommand)) {
-        spaceWholeRef.current = { text: rawInput.trim(), command: activeCommand.name, angle: isAngleInputStep(activeCommand) };
+      if (origin?.space && !origin?.pasted && activeCommand && !isCommandTextStep(activeCommand)) {
+        spaceWholeRef.current = {
+          text: rawInput.trim(),
+          command: activeCommand.name,
+          angle: isAngleInputStep(activeCommand),
+          tabId: currentTab.tabId,
+        };
       }
       // Typed text, and a pasted single value such as 12,5 (also with a line break from a spreadsheet cell), use the choice.
       if (!origin?.pasted || isSinglePastedValue(rawInput)) { submitTypedInput(origin?.pasted ? rawInput.trim() : rawInput, inputMeta, false); return; }
@@ -9187,7 +9214,7 @@ export const App: React.FC = () => {
       const { readings } = withTypedCommaMode('separator', () => handleCliSubmit(rawInput, inputMeta));
       noteCommaReadings(readings, expectsNumber);
     },
-    [activeCommand, handleCliSubmit, submitTypedInput, noteCommaReadings, doc.settings.units, appendLogs, uiLang],
+    [activeCommand, currentTab.tabId, currentTab.lispCommands, effectiveAliases, handleCliSubmit, submitTypedInput, noteCommaReadings, doc.settings.units, appendLogs, uiLang],
   );
   const handleTypedCanvasInput = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta) => {
@@ -9484,6 +9511,7 @@ export const App: React.FC = () => {
   // Esc (key, also from the command line): after the first FILLET/CHAMFER pick it only undoes that pick, and the
   // next Esc leaves the tool (bank-f-049 #5). The ✕ on the instruction still ends the command at once.
   const handleEscapeKey = useCallback(() => {
+    spaceWholeRef.current = null;
     const dialogFirst = closeConfirmState || (dialog && !((dialog === 'parameters' || dialog === 'constraints') && activeCommand));
     const back = !dialogFirst && suspendedStack.length === 0 ? escapeFirstPick(activeCommand, doc) : null;
     if (!back) {
@@ -11640,19 +11668,7 @@ export const App: React.FC = () => {
         // Skip Enter/Space when inside CLI since CommandBar's own onKeyDown submits them directly.
         // While a command waits for typed text (TEXT / ARCTEXT / GOTOURL, a field value after NAME=), a space belongs to the text:
         // move focus to the command line and let the space be typed there instead of acting as Enter.
-        if (
-          e.key === ' ' &&
-          !onInteractiveControl &&
-          !inCli &&
-          (isCommandTextStep(activeCommandRef.current, cliInputRef.current?.value ?? '') ||
-            shouldKeepImperialFractionSpace(cliInputRef.current?.value ?? '', doc.settings.units, {
-              hasActiveCommand: Boolean(activeCommandRef.current),
-              isTextStep: isCommandTextStep(activeCommandRef.current, cliInputRef.current?.value ?? ''),
-              isAngleStep: isAngleInputStep(activeCommandRef.current),
-              isCountStep: isCommandCountStep(activeCommandRef.current),
-              commaMode: commandComma,
-            }))
-        ) {
+        if (e.key === ' ' && !onInteractiveControl && !inCli && isCommandTextStep(activeCommandRef.current, cliInputRef.current?.value ?? '')) {
           cliInputRef.current?.focus();
           return;
         }
@@ -13669,8 +13685,7 @@ export const App: React.FC = () => {
         onClearLogs={clearLogs}
         onSubmit={handleTypedCliSubmit}
         commaMode={commandComma}
-        drawingUnits={doc.settings.units}
-        onOptionClick={(kw) => handleCliSubmit(kw)}
+        onOptionClick={(kw) => { spaceWholeRef.current = null; handleCliSubmit(kw); }}
         onCancel={handleEscapeKey}
       />
 

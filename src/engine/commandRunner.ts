@@ -1219,12 +1219,6 @@ export function isCommandTextStep(state: ActiveCommandState | null, typed = ''):
   return state.name === 'ARCTEXT' && state.step === 0 && (state.entityIds?.length ?? 0) > 0;
 }
 
-/** True on steps asking for an integer count (never a length fraction in inches/feet). */
-export function isCommandCountStep(state: ActiveCommandState | null | undefined): boolean {
-  if (!state || state.pointModifier) return false;
-  return cursorValueKind(state) === 'count' || (state.name === 'POLYGON' && state.step === 0 && !state.mode);
-}
-
 /** Name-entry steps (layer/layout/view/style/block names) where feet/inch mark refusal should not run. */
 function isCommandNameStep(state: ActiveCommandState | null | undefined): boolean {
   if (!state) return false;

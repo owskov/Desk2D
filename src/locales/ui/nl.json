@@ -10451,5 +10451,7 @@
   "Invalid input {input}: feet and inch marks (' and \") are not supported. Type inches as a number or fraction without marks, e.g. 16 or 14-1/2 (1 ft = 12 in).": "Ongeldige invoer {input}: voet- en inchtekens (' en \") worden niet ondersteund. Typ inches als getal of breuk zonder tekens, bijv. 16 of 14-1/2 (1 ft = 12 in).",
   "Invalid input {input}: feet and inch marks (' and \") are not supported. Type feet as a number or fraction without marks, e.g. 1.5, 1-1/2, or 1+4/12.": "Ongeldige invoer {input}: voet- en inchtekens (' en \") worden niet ondersteund. Typ voet als getal of breuk zonder tekens, bijv. 1.5, 1-1/2 of 1+4/12.",
   "Invalid input {input}: a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type {sum} for a sum.": "Ongeldige invoer {input}: een spatie verbindt alleen een geheel getal en een echte breuk (bijv. 14-1/2). Typ {sum} voor een som.",
-  "Invalid input {input}: for a fraction type 14-1/2 (or 14 1/2), or press Enter after each number.": "Ongeldige invoer {input}: typ voor een breuk 14-1/2 (of 14 1/2), of druk op Enter na elk getal."
+  "Invalid input {input}: for a fraction type 14-1/2 with a hyphen, or press Enter after each number.": "Ongeldige invoer {input}: typ voor een breuk 14-1/2 met een koppelteken, of druk op Enter na elk getal.",
+  "Did you mean {whole} {fraction}? Press U, and type {suggestion}.": "Bedoelde je {whole} {fraction}? Druk op U en typ {suggestion}.",
+  "Did you mean {whole} {fraction}? Press Ctrl+Z, and type {suggestion}.": "Bedoelde je {whole} {fraction}? Druk op Ctrl+Z en typ {suggestion}."
 }

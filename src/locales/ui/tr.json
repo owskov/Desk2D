@@ -10518,5 +10518,7 @@
   "Invalid input {input}: feet and inch marks (' and \") are not supported. Type inches as a number or fraction without marks, e.g. 16 or 14-1/2 (1 ft = 12 in).": "Geçersiz giriş {input}: fit ve inç işaretleri (' ve \") desteklenmez. İnç değerini işaret olmadan sayı veya kesir olarak yazın, ör. 16 veya 14-1/2 (1 ft = 12 in).",
   "Invalid input {input}: feet and inch marks (' and \") are not supported. Type feet as a number or fraction without marks, e.g. 1.5, 1-1/2, or 1+4/12.": "Geçersiz giriş {input}: fit ve inç işaretleri (' ve \") desteklenmez. Fit değerini işaret olmadan sayı veya kesir olarak yazın, ör. 1.5, 1-1/2 veya 1+4/12.",
   "Invalid input {input}: a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type {sum} for a sum.": "Geçersiz giriş {input}: boşluk yalnızca bir tam sayı ile basit bir kesri birleştirir (ör. 14-1/2). Toplam için {sum} yazın.",
-  "Invalid input {input}: for a fraction type 14-1/2 (or 14 1/2), or press Enter after each number.": "Geçersiz giriş {input}: kesir için 14-1/2 (veya 14 1/2) yazın ya da her sayıdan sonra Enter tuşuna basın."
+  "Invalid input {input}: for a fraction type 14-1/2 with a hyphen, or press Enter after each number.": "Geçersiz giriş {input}: kesir için tire ile 14-1/2 yazın ya da her sayıdan sonra Enter tuşuna basın.",
+  "Did you mean {whole} {fraction}? Press U, and type {suggestion}.": "{whole} {fraction} mi demek istediniz? U tuşuna basın ve {suggestion} yazın.",
+  "Did you mean {whole} {fraction}? Press Ctrl+Z, and type {suggestion}.": "{whole} {fraction} mi demek istediniz? Ctrl+Z tuşlarına basın ve {suggestion} yazın."
 }

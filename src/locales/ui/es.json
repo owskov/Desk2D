@@ -10451,5 +10451,7 @@
   "Invalid input {input}: feet and inch marks (' and \") are not supported. Type inches as a number or fraction without marks, e.g. 16 or 14-1/2 (1 ft = 12 in).": "Entrada no válida {input}: no se admiten los signos de pies y pulgadas (' y \"). Escriba las pulgadas como número o fracción sin signos, p. ej. 16 o 14-1/2 (1 ft = 12 in).",
   "Invalid input {input}: feet and inch marks (' and \") are not supported. Type feet as a number or fraction without marks, e.g. 1.5, 1-1/2, or 1+4/12.": "Entrada no válida {input}: no se admiten los signos de pies y pulgadas (' y \"). Escriba los pies como número o fracción sin signos, p. ej. 1.5, 1-1/2 o 1+4/12.",
   "Invalid input {input}: a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type {sum} for a sum.": "Entrada no válida {input}: un espacio solo une un número entero y una fracción propia (p. ej. 14-1/2). Escriba {sum} para una suma.",
-  "Invalid input {input}: for a fraction type 14-1/2 (or 14 1/2), or press Enter after each number.": "Entrada no válida {input}: para una fracción escriba 14-1/2 (o 14 1/2), o pulse Enter después de cada número."
+  "Invalid input {input}: for a fraction type 14-1/2 with a hyphen, or press Enter after each number.": "Entrada no válida {input}: para una fracción escriba 14-1/2 con guion, o pulse Enter después de cada número.",
+  "Did you mean {whole} {fraction}? Press U, and type {suggestion}.": "¿Quiso decir {whole} {fraction}? Pulse U y escriba {suggestion}.",
+  "Did you mean {whole} {fraction}? Press Ctrl+Z, and type {suggestion}.": "¿Quiso decir {whole} {fraction}? Pulse Ctrl+Z y escriba {suggestion}."
 }

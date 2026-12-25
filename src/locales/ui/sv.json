@@ -10451,5 +10451,7 @@
   "Invalid input {input}: feet and inch marks (' and \") are not supported. Type inches as a number or fraction without marks, e.g. 16 or 14-1/2 (1 ft = 12 in).": "Ogiltig inmatning {input}: fot- och tumtecken (' och \") stöds inte. Skriv tum som tal eller bråk utan tecken, t.ex. 16 eller 14-1/2 (1 fot = 12 tum).",
   "Invalid input {input}: feet and inch marks (' and \") are not supported. Type feet as a number or fraction without marks, e.g. 1.5, 1-1/2, or 1+4/12.": "Ogiltig inmatning {input}: fot- och tumtecken (' och \") stöds inte. Skriv fot som tal eller bråk utan tecken, t.ex. 1.5, 1-1/2 eller 1+4/12.",
   "Invalid input {input}: a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type {sum} for a sum.": "Ogiltig inmatning {input}: ett mellanslag binder bara ett heltal och ett äkta bråk (t.ex. 14-1/2). Skriv {sum} för en summa.",
-  "Invalid input {input}: for a fraction type 14-1/2 (or 14 1/2), or press Enter after each number.": "Ogiltig inmatning {input}: skriv 14-1/2 (eller 14 1/2) för ett bråk, eller tryck Enter efter varje tal."
+  "Invalid input {input}: for a fraction type 14-1/2 with a hyphen, or press Enter after each number.": "Ogiltig inmatning {input}: skriv 14-1/2 med bindestreck för ett bråk, eller tryck Enter efter varje tal.",
+  "Did you mean {whole} {fraction}? Press U, and type {suggestion}.": "Menade du {whole} {fraction}? Tryck U och skriv {suggestion}.",
+  "Did you mean {whole} {fraction}? Press Ctrl+Z, and type {suggestion}.": "Menade du {whole} {fraction}? Tryck Ctrl+Z och skriv {suggestion}."
 }

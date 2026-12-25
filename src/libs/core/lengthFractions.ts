@@ -1,62 +1,40 @@
-import { isImperialUnits, type LengthReading, type TypedCommaMode } from './coords';
+import { isImperialUnits, type LengthReading } from './coords';
 import type { CadUnit } from './types';
 
 /** "3/4", "3/4<0", "1/2,2-1/4": text that starts with a proper fraction. */
 const FRACTION_START = /^(\d+)\/(\d+)(?=$|[<,;])/;
 /** "6", "@6", "#6", "-6": a whole number alone, the part a space cut off "6 3/4". */
 const WHOLE_ONLY = /^[@#]?[-+]?\d+$/;
-/** A non-zero integer token at the end of a coordinate or length ("14", "-14", "+14"). */
-const NONZERO_WHOLE_TOKEN = /^\s*[-+]?0*[1-9]\d*$/;
 /** Characters allowed in a numeric/coordinate input that uses feet/inch marks (1'-4", 16", 1', @1'-4"<0). */
 const FEET_INCHES_CHARS = /^[@#0-9.,;<>+\-*/()\s'"′″]+$/;
 const FEET_INCHES_MARK = /\d\s*['"′″]/;
 const IMPROPER_SPACED_FRAC = /(?:^|[@#,;\s])([-+]?\d+) +(\d+)\/(\d+)(?=$|[<,;\s])/;
 const TWO_NUMBERS_SPACED = /^[@#]?[-+]?\d+ +\d+(?:$|[<,;])/;
 
-export interface ImperialFractionSpaceOptions {
-  hasActiveCommand?: boolean;
-  isTextStep?: boolean;
-  isAngleStep?: boolean;
-  isCountStep?: boolean;
-  commaMode?: TypedCommaMode | null;
-}
-
 /**
- * broek-mellemrum-01 (K1): in inch and foot drawings, a Space typed right after a non-zero whole number on a
- * length/point step ("14", "@14", "10,14", "10;14") is kept inside the input field instead of acting as Enter,
- * so "14 1/2,-1" or "6 3/4" never draws a wrong 14" segment before the fraction arrives.
- * In mm, cm and m drawings, on angle/text/count steps, after 0/0,0, after decimals/fractions, after `<`,
- * or on a second Space ("14 "), this returns false so Space acts as Enter immediately.
+ * broek-mellemrum-02: Space ends a whole number immediately in every unit (including inches and feet).
+ * When the next typed input in an inch or foot drawing is a proper fraction ("1/2", "3/4", "1/2,-1"),
+ * catch it before drawing, keep the text on the command line (Enter again uses it as typed), and show
+ * a short hint with U (while the command still runs with in-command undo) or Ctrl+Z (when the command
+ * already ended, such as CIRCLE or OFFSET).
  */
-export function shouldKeepImperialFractionSpace(
-  text: string,
+export function imperialSpaceSplitHint(
+  prev: string,
+  next: string,
   units: CadUnit | null | undefined,
-  opts?: ImperialFractionSpaceOptions,
-): boolean {
-  if (!isImperialUnits(units)) return false;
-  if (!opts?.hasActiveCommand) return false;
-  if (opts.isTextStep || opts.isAngleStep || opts.isCountStep) return false;
-  if (!text || /\s$/.test(text)) return false;
-  const trimmedStart = text.trimStart();
-  if (!trimmedStart || trimmedStart.startsWith('(')) return false;
-  // Anything after `<` is an angle in degrees, never a mixed fraction length.
-  if (trimmedStart.includes('<')) return false;
-
-  let tail: string;
-  const semi = trimmedStart.lastIndexOf(';');
-  const comma = trimmedStart.lastIndexOf(',');
-  if (semi > comma) {
-    tail = trimmedStart.slice(semi + 1);
-  } else if (comma >= 0) {
-    const afterComma = trimmedStart.slice(comma + 1);
-    // In decimal comma mode, "12,5" (comma directly followed by digits) is a decimal number, not x,y.
-    // "14 1/2,-1" or "14 1/2, 6" has a sign or space after the comma, so it is a y coordinate.
-    if (opts.commaMode === 'decimal' && /^\d+$/.test(afterComma)) return false;
-    tail = afterComma;
-  } else {
-    tail = trimmedStart.replace(/^[@#]/, '');
-  }
-  return NONZERO_WHOLE_TOKEN.test(tail);
+  useInCommandUndo: boolean,
+): { key: string; params: { whole: string; fraction: string; suggestion: string } } | null {
+  if (!isImperialUnits(units)) return null;
+  const split = spaceSplitFraction(prev, next, units ?? null);
+  if (!split) return null;
+  const fm = FRACTION_START.exec(split.rest);
+  if (!fm) return null;
+  const whole = split.whole.replace(/^[@#]/, '');
+  const fraction = `${fm[1]}/${fm[2]}`;
+  const key = useInCommandUndo
+    ? 'Did you mean {whole} {fraction}? Press U, and type {suggestion}.'
+    : 'Did you mean {whole} {fraction}? Press Ctrl+Z, and type {suggestion}.';
+  return { key, params: { whole, fraction, suggestion: split.suggestion } };
 }
 
 /**
@@ -74,9 +52,9 @@ export function feetInchesRefusal(rawInput: string, units: CadUnit | null | unde
 }
 
 /**
- * broek-mellemrum-01: when an imperial command step rejects an input with a space after a whole number
- * (such as an improper fraction "14 5/4" or two separated numbers "14 20"), show a short hint instead of
- * a bare "Invalid input" and let the UI keep the typed text on the line.
+ * broek-mellemrum-01 / 02: when an imperial command step rejects an input with a space after a whole number
+ * (such as an improper fraction "14 5/4" or two separated numbers "14 20"), show a short hyphenated hint
+ * instead of a bare "Invalid input" and let the UI keep the typed text on the line.
  */
 export function spacedFractionRefusal(
   rawInput: string,
@@ -95,11 +73,11 @@ export function spacedFractionRefusal(
       return `Invalid input "${typed}": a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type ${whole}+${numText}/${denText} for a sum.`;
     }
     if (denVal === 0) {
-      return `Invalid input "${typed}": for a fraction type 14-1/2 (or 14 1/2), or press Enter after each number.`;
+      return `Invalid input "${typed}": for a fraction type 14-1/2 with a hyphen, or press Enter after each number.`;
     }
   }
   if (TWO_NUMBERS_SPACED.test(typed)) {
-    return `Invalid input "${typed}": for a fraction type 14-1/2 (or 14 1/2), or press Enter after each number.`;
+    return `Invalid input "${typed}": for a fraction type 14-1/2 with a hyphen, or press Enter after each number.`;
   }
   return null;
 }

@@ -136,8 +136,8 @@ const TEMPLATES: readonly Template[] = [
     'Invalid input {input}: feet and inch marks (\' and ") are not supported. Type feet as a number or fraction without marks, e.g. 1.5, 1-1/2, or 1+4/12.', ['input']],
   [/^Invalid input (".*"): a space only joins a whole number and a proper fraction \(e\.g\. 14-1\/2\)\. Type (.+) for a sum\.$/s,
     'Invalid input {input}: a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type {sum} for a sum.', ['input', 'sum']],
-  [/^Invalid input (".*"): for a fraction type 14-1\/2 \(or 14 1\/2\), or press Enter after each number\.$/s,
-    'Invalid input {input}: for a fraction type 14-1/2 (or 14 1/2), or press Enter after each number.', ['input']],
+  [/^Invalid input (".*"): for a fraction type 14-1\/2 with a hyphen, or press Enter after each number\.$/s,
+    'Invalid input {input}: for a fraction type 14-1/2 with a hyphen, or press Enter after each number.', ['input']],
   // bank-f-033-02: the drawing results. The command, its mode in parentheses (2P, TTR, SER …) and the sizes
   // (R=…, Ø=…, rx=…) stay as written.
   [/^(CIRCLE|ARC)( \([A-Za-z0-9]+\)|) created \(((?:R|Ø)=[^()]*)\)\.$/, (m) => `${m[1]}{mode} created ({size}).`, ['', 'mode', 'size']],
