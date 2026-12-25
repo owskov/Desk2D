@@ -273,7 +273,8 @@
         "SPLINECV rysuje splajny poprzez wskazywanie wierzchołków kontrolnych.",
         "HATCH (H, BH) wypełnia zamknięte obwiednie standardowymi wzorami CAD (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX itd.) i zachowuje asocjatywność po przesunięciu obwiedni.",
         "GRADIENT wypełnia kliknięty obszar płynnym dwukolorowym gradientem (z tym samym wykrywaniem obszaru co HATCH).",
-        "Użyj MLINE do równoległych podwójnych ścian, WIPEOUT do przysłaniania geometrii pod spodem oraz REVCLOUD do chmurek rewizji."
+        "Użyj MLINE do równoległych podwójnych ścian, WIPEOUT do przysłaniania geometrii pod spodem oraz REVCLOUD do chmurek rewizji.",
+        "Otwórz Start › Rysuj · Więcej krzywych, aby użyć Pierścień (DONUT — podaj średnicę wewnętrzną i zewnętrzną, a następnie umieszczaj wypełnione pierścienie z OSNAP do Enter lub Esc), Prosta konstr. (XLINE — nieskończone linie konstrukcyjne) i Półprosta (RAY — jednokierunkowe półproste konstrukcyjne)."
       ]
     },
     "regions-fills-curves": {
@@ -309,7 +310,7 @@
         "Wybierz Spoina (odstęp między elementami) lub rozstaw osiowy w jednostkach rysunku, Siatka / Wiązanie wozówkowe / Wiązanie ⅓, obrót i zachowanie na krawędzi: docinane elementy (płytki), tylko całe elementy lub elementy ze środkiem wewnątrz (rośliny). Przytrzymaj Ctrl i kliknij kilka elementów, aby je mieszać.",
         "Kliknij wewnątrz obszarów na rysunku: otwory i wyspy pozostają puste, podgląd pokazuje najpierw wynik, a wiersz poleceń podaje liczbę (całe + docięte) oraz pole powierzchni — użyj „Kopiuj listę materiałów” w oknie, aby wkleić ją do arkusza kalkulacyjnego.",
         "GRADIENT używa tego samego wykrywania obszarów co HATCH: przerywany kontur pokazuje obszar do wypełnienia, otwory są zachowywane, a wypełnienie podąża za obwiednią po edycji kształtu. Kolory i kąt ustawia się na karcie Gradient w ustawieniach Kreskowanie i gradient.",
-        "Start › Rysuj · Więcej krzywych: Odręcznie (SKETCH — przytrzymaj przycisk myszy i przeciągnij), Splajn CV (splajn punktów kontrolnych), Łuk elipsy (fragment elipsy), Przejście (BLEND — gładkie połączenie końców otwartych krzywych) oraz Spirala (płaska spirala 2D ze zwojami i kierunkiem).",
+        "Start › Rysuj · Więcej krzywych: Pierścień (wypełniony pierścień), Prosta konstr. (nieskończona linia konstrukcyjna), Półprosta (jednokierunkowa półprosta), Odręcznie (SKETCH — przytrzymaj przycisk myszy i przeciągnij), Splajn CV (splajn punktów kontrolnych), Łuk elipsy (fragment elipsy), Przejście (płynne połączenie otwartych końców krzywych) i Spirala (płaska spirala 2D z liczbą zwojów i kierunkiem).",
         "Przejście (BLEND) domyślnie dodaje styczny splajn. Wybierz „Wynik: Połączona polilinia”, aby zastąpić dwie krzywe o równej szerokości jedną edytowalną ścieżką o tej samej szerokości. Połączona ścieżka przejmuje właściwości wyświetlania z pierwszej krzywej. Odcinki splajnowe są aproksymowane segmentami polilinii."
       ],
       "tips": [
@@ -350,7 +351,7 @@
       "steps": [
         "Przekształcaj zaznaczone obiekty poleceniami MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) i STRETCH (S).",
         "W TRIM użyj Wybierz krawędź tnącą, aby ograniczyć następne cięcie do jednego konturu. Pomaga to, gdy oryginał i kopia odsunięta przecinają ten sam okrąg.",
-        "Porządkuj przecięcia poleceniami TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) i JOIN (J).",
+        "Porządkuj przecięcia poleceniami TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), Przerwij / BREAK (BR — w Start › Modyfikuj obok Utnij) oraz JOIN (J). Podziałka / DIVIDE (DIV) nie przecina obiektów — rozmieszcza równomiernie punkty lub bloki wzdłuż krzywej.",
         "TRIM i BREAK działają także na elipsach, łukach eliptycznych oraz otwartych i zamkniętych splajnach; STRETCH przesuwa jeden koniec łuku przy zachowaniu drugiego końca i wysokości łuku; JOIN łączy współliniowe linie w jedną linię, a łuki na tym samym okręgu w jeden łuk; LENGTHEN działa na otwartych poliliniach (z zachowaniem środka i promienia końcowych łuków) i otwartych splajnach.",
         "Użyj BREAKATPOINT, aby rozdzielić obiekt w jednym wskazanym punkcie.",
         "Twórz równoległą geometrię poleceniem OFFSET (O) lub powtarzalne kopie poleceniem ARRAY (Prostokątny, Biegunowy lub Ścieżkowy).",

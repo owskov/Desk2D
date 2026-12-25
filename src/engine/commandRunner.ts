@@ -161,6 +161,7 @@ import {
   resolveCommandName,
   type TableEntity,
   attributeDefaultValues,
+  isScriptCommaReadingActive,
   isTypedCommaModeActive,
   lengthReadingLine,
   parseAngleExpr,
@@ -2770,9 +2771,10 @@ function startCommandInner(
         nextState: {
           name: 'DONUT',
           step: 0,
+          mode: 'IN',
           numbers: [doc.settings.donutInner, doc.settings.donutOuter],
-          prompt: `DONUT Specify center point (Inner Ø=${doc.settings.donutInner}, Outer Ø=${doc.settings.donutOuter}) or [Diameters]:`,
-          options: [{ label: 'Diameters', keyword: 'D' }],
+          prompt: `DONUT Specify inside diameter <${doc.settings.donutInner}>:`,
+          options: [],
           points: [],
         },
       };
@@ -4798,6 +4800,38 @@ function handleCommandPointInner(
     case 'DONUT': {
       const innerD = state.numbers?.[0] ?? doc.settings.donutInner;
       const outerD = state.numbers?.[1] ?? doc.settings.donutOuter;
+      if (state.mode === 'IN' || state.mode === 'OUT') {
+        // Legacy point-first scripts / LISP: a point at the initial inside-diameter prompt places immediately with the remembered diameters.
+        if (state.mode === 'IN' && (isScriptCommaReadingActive() || pointMeta?.typedPoint)) {
+          const ent: CadEntity = {
+            ...base(),
+            type: 'donut',
+            center: worldPt,
+            innerRadius: Math.min(innerD, outerD) * 0.5,
+            outerRadius: Math.max(innerD, outerD) * 0.5,
+          };
+          return {
+            nextState: {
+              ...state,
+              step: 1,
+              mode: undefined,
+              numbers: [innerD, outerD],
+              prompt: `DONUT Specify center point (Inner Ø=${innerD}, Outer Ø=${outerD}) or [Diameters]:`,
+              options: [{ label: 'Diameters', keyword: 'D' }],
+            },
+            docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
+            pushUndo: true,
+          };
+        }
+        return {
+          nextState: state,
+          logs: [
+            state.mode === 'IN'
+              ? historyLine('DONUT: Enter inside diameter or press Enter for {value}.', { value: innerD })
+              : historyLine('DONUT: Enter outside diameter or press Enter for {value}.', { value: outerD }),
+          ],
+        };
+      }
       const ent: CadEntity = {
         ...base(),
         type: 'donut',
@@ -7644,6 +7678,36 @@ function handleCommandInputInner(
         docPatch: (d) => ({ ...d, settings: { ...d.settings, offsetDist: defDist } }),
       };
     }
+    if (state.name === 'DONUT' && state.mode === 'IN') {
+      const curIn = state.numbers?.[0] ?? doc.settings.donutInner;
+      const rawOut = state.numbers?.[1] ?? doc.settings.donutOuter;
+      const defaultOut = rawOut >= curIn && rawOut > 0 ? rawOut : curIn + (doc.settings.units === 'in' ? 0.25 : 10);
+      return {
+        nextState: {
+          ...state,
+          mode: 'OUT',
+          numbers: [curIn, defaultOut],
+          prompt: `DONUT Specify outside diameter <${defaultOut}>:`,
+          options: [],
+        },
+      };
+    }
+    if (state.name === 'DONUT' && state.mode === 'OUT') {
+      const dIn = state.numbers?.[0] ?? doc.settings.donutInner;
+      const rawOut = state.numbers?.[1] ?? doc.settings.donutOuter;
+      const dOut = rawOut >= dIn && rawOut > 0 ? rawOut : dIn + (doc.settings.units === 'in' ? 0.25 : 10);
+      return {
+        nextState: {
+          ...state,
+          step: 1,
+          mode: undefined,
+          numbers: [dIn, dOut],
+          prompt: `DONUT Specify center point (Inner Ø=${dIn}, Outer Ø=${dOut}) or [Diameters]:`,
+          options: [{ label: 'Diameters', keyword: 'D' }],
+        },
+        docPatch: (d) => ({ ...d, settings: { ...d.settings, donutInner: dIn, donutOuter: dOut } }),
+      };
+    }
     if (state.name === 'POLYGON' && state.step === 0 && state.mode === 'I') {
       const defSides = state.numbers?.[0] ?? doc.settings.polygonSides ?? 6;
       return { nextState: polygonCenter(state, defSides) };
@@ -8572,37 +8636,69 @@ function handleCommandInputInner(
     }
   }
 
-  // DONUT diameters (supports both [D] keyword and AutoCAD-style direct inside/outside diameter numbers at step 0!)
+  // DONUT diameters (asks inside -> outside before placement; keeps [D] for mid-placement edits & legacy scripts)
   if (state.name === 'DONUT') {
+    const curIn = state.numbers?.[0] ?? doc.settings.donutInner;
+    const curOut = state.numbers?.[1] ?? doc.settings.donutOuter;
+    const stepBump = doc.settings.units === 'in' ? 0.25 : 10;
     if (upper === 'D') {
-      return { nextState: { ...state, mode: 'IN', prompt: 'DONUT Enter inside diameter:', options: [] } };
-    }
-    if (!state.mode && parsed.kind === 'number' && parsed.value >= 0) {
-      const curOut = state.numbers?.[1] ?? doc.settings.donutOuter;
       return {
         nextState: {
           ...state,
-          mode: 'OUT',
-          numbers: [parsed.value, curOut],
-          prompt: `DONUT Enter outside diameter (current ${curOut}):`,
+          mode: 'IN',
+          numbers: [curIn, curOut],
+          prompt: `DONUT Specify inside diameter <${curIn}>:`,
           options: [],
         },
       };
     }
-    if (state.mode === 'IN' && parsed.kind === 'number' && parsed.value >= 0) {
-      return { nextState: { ...state, mode: 'OUT', numbers: [parsed.value, state.numbers?.[1] ?? doc.settings.donutOuter], prompt: 'DONUT Enter outside diameter:' } };
-    }
-    if (state.mode === 'OUT' && parsed.kind === 'number' && parsed.value > 0) {
-      const dIn = state.numbers?.[0] ?? doc.settings.donutInner;
+    if (state.mode === 'IN' && parsed.kind === 'number') {
+      if (parsed.value < 0) {
+        return { nextState: state, logs: [historyLine('DONUT: Inside diameter must be 0 or greater.')] };
+      }
+      const nextOut = curOut >= parsed.value && curOut > 0 ? curOut : parsed.value + stepBump;
       return {
         nextState: {
           ...state,
+          mode: 'OUT',
+          numbers: [parsed.value, nextOut],
+          prompt: `DONUT Specify outside diameter <${nextOut}>:`,
+          options: [],
+        },
+      };
+    }
+    if (state.mode === 'OUT' && parsed.kind === 'number') {
+      if (parsed.value <= 0) {
+        return { nextState: state, logs: [historyLine('DONUT: Outside diameter must be greater than 0.')] };
+      }
+      if (parsed.value < curIn) {
+        return {
+          nextState: state,
+          logs: [historyLine('DONUT: Outside diameter must be at least the inside diameter ({value}).', { value: curIn })],
+        };
+      }
+      return {
+        nextState: {
+          ...state,
+          step: 1,
           mode: undefined,
-          numbers: [dIn, parsed.value],
-          prompt: `DONUT Specify center point (Inner Ø=${dIn}, Outer Ø=${parsed.value}):`,
+          numbers: [curIn, parsed.value],
+          prompt: `DONUT Specify center point (Inner Ø=${curIn}, Outer Ø=${parsed.value}) or [Diameters]:`,
           options: [{ label: 'Diameters', keyword: 'D' }],
         },
-        docPatch: (d) => ({ ...d, settings: { ...d.settings, donutInner: dIn, donutOuter: parsed.value } }),
+        docPatch: (d) => ({ ...d, settings: { ...d.settings, donutInner: curIn, donutOuter: parsed.value } }),
+      };
+    }
+    if (!state.mode && parsed.kind === 'number' && parsed.value >= 0) {
+      const nextOut = curOut >= parsed.value && curOut > 0 ? curOut : parsed.value + stepBump;
+      return {
+        nextState: {
+          ...state,
+          mode: 'OUT',
+          numbers: [parsed.value, nextOut],
+          prompt: `DONUT Specify outside diameter <${nextOut}>:`,
+          options: [],
+        },
       };
     }
   }
@@ -9169,7 +9265,9 @@ function handleCommandInputInner(
   // Single-number steps must never fall through to handleCommandPoint (which would turn "80,5" or "12,5" into a
   // wrong rectangle corner, donut center, object click, etc. — komma-forvalg-tal-01).
   if (parsed.kind === 'point' && commandStepCommaRole(state) === 'number-only') {
-    const scriptPickAllowed = !isTypedCommaModeActive() && (state.name === 'OFFSET' || state.name === 'POLYGON');
+    const scriptPickAllowed = !isTypedCommaModeActive() && (
+      state.name === 'OFFSET' || state.name === 'POLYGON' || (state.name === 'DONUT' && state.mode === 'IN')
+    );
     if (!scriptPickAllowed) {
       return { nextState: state, logs: [`Invalid input "${trimmed}" for ${state.name}.`] };
     }
@@ -9531,6 +9629,22 @@ export function computeCommandPreview(
     case 'RAY':
       if (state.points.length === 1) {
         entities.push({ ...base(), type: 'ray', origin: state.points[0], dir: unitDir(state.points[0], cursor) });
+      }
+      break;
+
+    case 'DONUT':
+      if (!state.mode) {
+        const innerD = state.numbers?.[0] ?? doc.settings.donutInner;
+        const outerD = state.numbers?.[1] ?? doc.settings.donutOuter;
+        if (outerD > 0) {
+          entities.push({
+            ...base(),
+            type: 'donut',
+            center: cursor,
+            innerRadius: Math.min(innerD, outerD) * 0.5,
+            outerRadius: Math.max(innerD, outerD) * 0.5,
+          });
+        }
       }
       break;
 

@@ -10113,5 +10113,17 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Applied radius {radius} between circles.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Applied radius {radius} between circles ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Applied radius {radius} between arcs.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Applied radius {radius} between arcs ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Applied radius {radius} between arcs ({removed}).",
+  "Break": "Break",
+  "Break a line, polyline, circle, arc, ellipse, or spline between two picked points": "Break a line, polyline, circle, arc, ellipse, or spline between two picked points",
+  "Place evenly spaced points along a curve without cutting it": "Place evenly spaced points along a curve without cutting it",
+  "More curves: Donut, XLine, Ray, Freehand, CV Spline, Ellip Arc, Blend, Spiral": "More curves: Donut, XLine, Ray, Freehand, CV Spline, Ellip Arc, Blend, Spiral",
+  "More curves: Donut, XLine, Ray": "More curves: Donut, XLine, Ray",
+  "prompt.donut.specifyInsideDiameter": "Specify inside diameter <{v0}>:",
+  "prompt.donut.specifyOutsideDiameter": "Specify outside diameter <{v0}>:",
+  "DONUT: Enter inside diameter or press Enter for {value}.": "DONUT: Enter inside diameter or press Enter for {value}.",
+  "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT: Enter outside diameter or press Enter for {value}.",
+  "DONUT: Inside diameter must be 0 or greater.": "DONUT: Inside diameter must be 0 or greater.",
+  "DONUT: Outside diameter must be greater than 0.": "DONUT: Outside diameter must be greater than 0.",
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Outside diameter must be at least the inside diameter ({value})."
 }

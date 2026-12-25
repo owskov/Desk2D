@@ -293,7 +293,8 @@
         "SPLINECV tekent splines door controlepunten (CV's) te plaatsen.",
         "HATCH (H, BH) vult gesloten begrenzingen met standaard CAD-arceringspatronen (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX enz.) en blijft associatief wanneer begrenzingen verschuiven.",
         "GRADIENT vult het gebied waarin je klikt met een vloeiend kleurverloop van twee kleuren (met dezelfde gebiedsdetectie als HATCH).",
-        "Gebruik MLINE voor evenwijdige dubbele wanden, WIPEOUT om onderliggende geometrie te maskeren en REVCLOUD voor revisiewolken."
+        "Gebruik MLINE voor evenwijdige dubbele wanden, WIPEOUT om onderliggende geometrie te maskeren en REVCLOUD voor revisiewolken.",
+        "Open Start › Tekenen · Meer curven voor Donut (DONUT — geef de binnen- en buitendiameter op en plaats gevulde ringen met OSNAP tot Enter of Esc), Constr.lijn (XLINE — oneindige constructielijnen) en Straal (RAY — eenzijdige constructiestralen)."
       ]
     },
     "regions-fills-curves": {
@@ -331,7 +332,7 @@
         "Kies Voeg (tussenruimte) of Hart-op-hart-afstand in tekeningeenheden, Raster / Halfsteensverband / ⅓-verband, rotatie en randafwerking: gesneden objecten (tegels), alleen hele objecten, of elk object waarvan het middelpunt binnen ligt (planten). Ctrl+klik op meerdere objecten om ze te mengen.",
         "Klik binnen gebieden in de tekening: gaten en eilanden blijven vrij, het voorbeeld toont eerst het resultaat en de opdrachtregel geeft de telling (heel + gesneden) en oppervlakte — gebruik \"Materiaallijst kopiëren\" in het dialoogvenster voor een spreadsheet.",
         "GRADIENT gebruikt dezelfde gebiedsdetectie als HATCH: de stippellijn toont wat gevuld wordt, gaten blijven open en de vulling volgt de begrenzing wanneer de vorm wordt aangepast. Kleuren en hoek stel je in op het tabblad Kleurverloop van de instellingen voor Arcering & Kleurverloop.",
-        "Start › Tekenen · Meer curven: Vrije hand (SKETCH — muisknop ingedrukt houden en slepen), CV-spline (controlepunt-spline), Ellipsboog (deel van een ellips), Overgang / Blend (vloeiende overgang tussen open curve-uiteinden) en Spiraal (vlakke 2D-spiraal met windingen en draairichting).",
+        "Start › Tekenen · Meer curven: Donut (gevulde ring), Constr.lijn (oneindige constructielijn), Straal (eenzijdige constructiestraal), Vrije hand (SKETCH — houd de muisknop ingedrukt en sleep), CV-spline (controlepunt-spline), Ellipsboog (deel van een ellips), Overgang (vloeiende overgang tussen open curve-uiteinden) en Spiraal (vlakke 2D-spiraal met windingen en richting).",
         "Blend voegt standaard een rakende spline toe. Kies \"Resultaat: Samengevoegde polylijn\" om twee curven met gelijke breedte te vervangen door één bewerkbaar pad met die breedte. Het samengevoegde pad neemt de weergave-eigenschappen van de eerste curve over. Splinedelen worden benaderd met polylijnsegmenten."
       ],
       "tips": [
@@ -387,7 +388,7 @@
       "steps": [
         "Transformeer geselecteerde objecten met MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) en STRETCH (S).",
         "Gebruik in TRIM Snijrand kiezen om de volgende snede tot één contour te beperken. Dat helpt als het origineel en een verschoven kopie dezelfde cirkel kruisen.",
-        "Werk kruisingen en hoeken netjes af met TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) en JOIN (J).",
+        "Werk snijpunten bij met TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), Breken / BREAK (BR — onder Start › Bewerken naast Trimmen) en JOIN (J). Deelpunt / DIVIDE (DIV) knipt objecten niet door, maar plaatst gelijkmatig verdeelde punten of blokken langs een curve.",
         "TRIM en BREAK werken ook op ellipsen, ellipsbogen en open of gesloten splines; STRETCH verplaatst één eindpunt van een boog met behoud van het andere uiteinde en de booghoogte; JOIN voegt collineaire lijnen samen tot één lijn en bogen op dezelfde cirkel tot één boog; LENGTHEN werkt op open polylijnen (met behoud van middelpunt en straal bij eindbogen) en open splines.",
         "Gebruik BREAKATPOINT om een object op één aangeklikt punt te splitsen.",
         "Maak evenwijdige geometrie met OFFSET (O) of herhaalde patronen met ARRAY (Rechthoekig, Polair of langs Pad).",

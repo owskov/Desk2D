@@ -991,17 +991,26 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="WIPEOUT" label="Wipeout" icon="RECTANG" />
                 </div>
               </div>
-              {feat('regions_boolean_curves') ? (
-                <RibbonSlideOut title={tr("Draw · More curves")} testId="ribbon-draw-more" hint={da ? 'Flere kurver · Frihånd, CV-spline, ellipsebue, overgangskurve og spiral' : 'More curves: Freehand, CV Spline, Ellip Arc, Blend, Spiral'}>
-                  <ToolBtn cmd="SKETCH" label="Freehand" icon="SPLINE" title="Freehand sketch: hold the mouse button and drag; the stroke is smoothed into a polyline (SKETCH)" />
-                  <ToolBtn cmd="SPLINECV" label="CV Spline" icon="SPLINE" title="Control-point spline: the curve is pulled towards the points but does not pass through them — unlike Spline, which passes through every point (SPLINECV)" />
-                  <ToolBtn cmd="ELLIPSEARC" label="Ellip Arc" icon="ELLIPSE" title="Elliptical arc: part of an ellipse — centre, axes, then start and end (ELLIPSEARC)" />
-                  <ToolBtn cmd="BLEND" label="Blend" icon="SPLINE" title="Blend: smooth transition between open curve ends, with the option to join them into one polyline (BLEND)" />
-                  <ToolBtn cmd="SPIRAL" label="Spiral" icon="ARC" title="Flat 2D spiral: centre, inner and outer radius; choose turns and direction (SPIRAL)" />
-                </RibbonSlideOut>
-              ) : (
-                <div className="ribbon-group-title">{tr("Draw")}</div>
-              )}
+              <RibbonSlideOut
+                title={tr("Draw · More curves")}
+                testId="ribbon-draw-more"
+                hint={tr(feat('regions_boolean_curves')
+                  ? 'More curves: Donut, XLine, Ray, Freehand, CV Spline, Ellip Arc, Blend, Spiral'
+                  : 'More curves: Donut, XLine, Ray')}
+              >
+                <ToolBtn cmd="DONUT" label="Donut" />
+                <ToolBtn cmd="XLINE" label="XLine" />
+                <ToolBtn cmd="RAY" label="Ray" />
+                {feat('regions_boolean_curves') && (
+                  <>
+                    <ToolBtn cmd="SKETCH" label="Freehand" icon="SPLINE" title="Freehand sketch: hold the mouse button and drag; the stroke is smoothed into a polyline (SKETCH)" />
+                    <ToolBtn cmd="SPLINECV" label="CV Spline" icon="SPLINE" title="Control-point spline: the curve is pulled towards the points but does not pass through them — unlike Spline, which passes through every point (SPLINECV)" />
+                    <ToolBtn cmd="ELLIPSEARC" label="Ellip Arc" icon="ELLIPSE" title="Elliptical arc: part of an ellipse — centre, axes, then start and end (ELLIPSEARC)" />
+                    <ToolBtn cmd="BLEND" label="Blend" icon="SPLINE" title="Blend: smooth transition between open curve ends, with the option to join them into one polyline (BLEND)" />
+                    <ToolBtn cmd="SPIRAL" label="Spiral" icon="ARC" title="Flat 2D spiral: centre, inner and outer radius; choose turns and direction (SPIRAL)" />
+                  </>
+                )}
+              </RibbonSlideOut>
             </div>
 
             <div className="ribbon-group">
@@ -1017,8 +1026,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="SCALE" label="Scale" />
                 </div>
                 <div className="ribbon-col">
-                  <ToolBtn cmd="ALIGN" label="Align" icon="ROTATE" title={trBi('Align objects using two pairs of points', 'Juster objekter med to punktpar', props.uiLang)} />
-                  <ToolBtn cmd="DIVIDE" label={trBi('Divide', 'Opdel', props.uiLang)} icon="POINT" title={trBi('Divide a curve into equal intervals', 'Opdel en kurve i lige store intervaller', props.uiLang)} />
+                  <ToolBtn cmd="BREAK" label="Break" title="Break a line, polyline, circle, arc, ellipse, or spline between two picked points" />
+                  <ToolBtn cmd="ALIGN" label="Align" icon="ROTATE" title="Align objects using two pairs of points" />
+                  <ToolBtn cmd="DIVIDE" label="Divide" icon="POINT" title="Place evenly spaced points along a curve without cutting it" />
                 </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="TRIM" label="Trim" />
@@ -1260,12 +1270,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-col">
                   <ToolBtn cmd="STDPART" label="ISO Parts" icon="INSERT" />
                   <ToolBtn cmd="GEAR" label="Spur Gear" icon="CIRCLE" />
-                  <ToolBtn cmd="XLINE" label="XLine" />
-                </div>
-                <div className="ribbon-col">
                   <ToolBtn cmd="IMAGECLIP" label="Img Clip" icon="TRIM" />
-                  <ToolBtn cmd="RAY" label="Ray" />
-                  <ToolBtn cmd="DONUT" label="Donut" />
                 </div>
               </div>
               <div className="ribbon-group-title">

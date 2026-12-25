@@ -274,7 +274,8 @@
         "SPLINECV desenha splines posicionando vértices de controle.",
         "HATCH (H, BH) preenche contornos fechados com padrões CAD padrão (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX etc.) e permanece associativa quando os contornos são movidos.",
         "GRADIENT preenche a área clicada com um gradiente suave de duas cores (mesma detecção de área do comando HATCH).",
-        "Use MLINE para paredes duplas paralelas, WIPEOUT para criar uma máscara sobre a geometria subjacente e REVCLOUD para nuvens de revisão."
+        "Use MLINE para paredes duplas paralelas, WIPEOUT para criar uma máscara sobre a geometria subjacente e REVCLOUD para nuvens de revisão.",
+        "Abra Início › Desenhar · Mais curvas para Anel (DONUT — informe o diâmetro interno e externo e posicione anéis preenchidos com OSNAP até pressionar Enter ou Esc), Linha de construção (XLINE — linhas de construção infinitas) e Raio (RAY — semirretas de construção)."
       ]
     },
     "regions-fills-curves": {
@@ -314,7 +315,7 @@
         "Escolha Junta (espaço entre itens) ou espaçamento de centro a centro em unidades do desenho, Grade / Amarração / Amarração ⅓, rotação e o comportamento na borda: cortar itens (revestimentos), apenas itens inteiros ou todos os itens cujo centro esteja dentro (plantas). Use Ctrl+clique em vários itens para misturá-los.",
         "Clique dentro das áreas no desenho: furos e ilhas ficam vazios, a prévia mostra o resultado antes e a linha de comando lista a contagem (inteiros + cortados) e a área — use \"Copiar lista de materiais\" na caixa de diálogo para colar em uma planilha.",
         "GRADIENT usa a mesma detecção de área que HATCH: o contorno tracejado mostra o que será preenchido, os furos são preservados e o preenchimento acompanha seu contorno quando a forma é editada. Cores e ângulo ficam na aba Gradiente das configurações de Hachura e Gradiente.",
-        "Início › Desenhar · Mais curvas: Mão livre (SKETCH — mantenha o botão do mouse pressionado e arraste), Spline CV (spline por pontos de controle), Arco elíptico (parte de uma elipse), Concordância de curvas / Blend (transição suave entre extremidades abertas de curvas) e Espiral (espiral 2D plana com voltas e direção).",
+        "Início › Desenhar · Mais curvas: Anel (anel preenchido), Linha de construção (linha infinita), Raio (semirreta de construção), Mão livre (SKETCH — segure o botão do mouse e arraste), Spline CV (spline por pontos de controle), Arco elíptico (parte de uma elipse), Mesclar (transição suave entre extremidades abertas) e Espiral (espiral 2D plana com voltas e sentido).",
         "Blend adiciona uma spline tangente por padrão. Escolha \"Resultado: Polilinha unida\" para substituir duas curvas de mesma largura por um único caminho editável com essa largura. O caminho unido herda as propriedades de exibição da primeira curva. Trechos de spline são aproximados por segmentos de polilinha."
       ],
       "tips": [
@@ -362,7 +363,7 @@
       "steps": [
         "Transforme objetos selecionados com MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) e STRETCH (S).",
         "No TRIM, use Escolher aresta de corte para limitar o próximo corte a um só contorno. Isso ajuda quando o original e uma cópia deslocada cruzam o mesmo círculo.",
-        "Limpe interseções com TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) e JOIN (J).",
+        "Limpe interseções com TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), Quebrar / BREAK (BR — em Início › Modificar ao lado de Aparar) e JOIN (J). Graduar / DIVIDE (DIV) não corta objetos — ele posiciona pontos ou blocos igualmente espaçados ao longo de uma curva.",
         "TRIM e BREAK também funcionam em elipses, arcos elípticos e splines abertas ou fechadas; STRETCH move uma extremidade de um arco mantendo a outra extremidade e a altura do arco; JOIN une linhas colineares em uma única linha e arcos no mesmo círculo em um único arco; e LENGTHEN funciona em polilinhas abertas (mantendo centro e raio de arcos nas pontas) e splines abertas.",
         "Use BREAKATPOINT para dividir um objeto em um único ponto clicado.",
         "Crie geometria paralela com OFFSET (O) ou cópias padronizadas com ARRAY (Retangular, Polar ou por Caminho).",

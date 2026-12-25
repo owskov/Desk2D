@@ -65,14 +65,18 @@ export default {
       await ctx.startBlankViaRibbon(page);
       await openFixture('Sign plate', [plate]);
 
-      await recordStep('Draw an XLINE and a RAY with the mouse', 'Ribbon › Insert › XLine / Ray › click, click', 'Verb-First (0 selection)', async () => {
-        await clickRibbonTab(page, 'Insert');
-        await page.locator('.cad-ribbon-strip [data-ribbon-cmd="XLINE"]').first().click();
+      await recordStep('Draw an XLINE and a RAY with the mouse', 'Ribbon › Home › Draw · More curves › XLine / Ray › click, click', 'Verb-First (0 selection)', async () => {
+        await clickRibbonTab(page, 'Home');
+        await page.getByTestId('ribbon-draw-more').click();
+        await waitRaf(page);
+        await page.locator('[data-testid="ribbon-draw-more-panel"] [data-ribbon-cmd="XLINE"]').first().click();
         await clickAt(20, 50);
         await clickAt(180, 50);
         await page.keyboard.press('Escape');
-        await clickRibbonTab(page, 'Insert');
-        await page.locator('.cad-ribbon-strip [data-ribbon-cmd="RAY"]').first().click();
+        await clickRibbonTab(page, 'Home');
+        await page.getByTestId('ribbon-draw-more').click();
+        await waitRaf(page);
+        await page.locator('[data-testid="ribbon-draw-more-panel"] [data-ribbon-cmd="RAY"]').first().click();
         await clickAt(0, 0);
         await clickAt(100, 100);
         await page.keyboard.press('Escape');

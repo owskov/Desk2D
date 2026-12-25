@@ -147,11 +147,14 @@ export default {
           return 'message shown; 2 vertices; 1 undo step';
         });
 
-      await recordStep('XLINE: the same point twice draws nothing and says so', 'Ribbon Insert > XLine, click A, click A, Esc',
+      await recordStep('XLINE: the same point twice draws nothing and says so', 'Ribbon Home > Draw · More curves > XLine, click A, click A, Esc',
         'No construction line; the history names the problem', async () => {
           const at = await fresh();
-          await ctx.clickRibbonTab(page, 'Insert');
-          await ribbon('XLINE');
+          await ctx.clickRibbonTab(page, 'Home');
+          await page.getByTestId('ribbon-draw-more').click();
+          await waitRaf(page);
+          await page.locator('[data-testid="ribbon-draw-more-panel"] [data-ribbon-cmd="XLINE"]').first().click();
+          await waitRaf(page);
           await click(at(0, 0));
           await click(at(0, 0));
           assert(await historyHas('XLINE: Pick a through point away from the first point.'), 'The repeated click must be reported');

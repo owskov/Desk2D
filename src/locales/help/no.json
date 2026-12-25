@@ -278,7 +278,8 @@
         "SPLINECV tegner splines ved å plassere kontrollpunkter (CV).",
         "HATCH (H, BH) fyller lukkede avgrensninger med standard CAD-mønstre (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX osv.) og forblir assosiativ når avgrensningen flyttes.",
         "GRADIENT fyller området du klikker inne i med en jevn tofarget fargeovergang (samme områdegjenkjenning som HATCH).",
-        "Bruk MLINE for parallelle dobbeltvegger, WIPEOUT (dekkflate) for å skjule underliggende geometri, og REVCLOUD for revisjonsskyer."
+        "Bruk MLINE for parallelle dobbeltvegger, WIPEOUT (dekkflate) for å skjule underliggende geometri, og REVCLOUD for revisjonsskyer.",
+        "Åpne Hjem › Tegn · Flere kurver for Ring (DONUT — angi innvendig og utvendig diameter, og plasser fylte ringer med OSNAP til Enter eller Esc), Konstruksjonslinje (XLINE — uendelige konstruksjonslinjer) og Stråle (RAY — enveis konstruksjonsstråler)."
       ]
     },
     "regions-fills-curves": {
@@ -317,7 +318,7 @@
         "Velg fuge (avstand mellom objekter) eller senter-til-senter-avstand i tegningsenheter, rutenett / halvstensforband / ⅓-forband, rotasjon og hva som skjer langs kanten: kuttede objekter (fliser), bare hele objekter, eller alle objekter med sentrum inne i området (planter). Ctrl+klikk på flere objekter for å blande dem.",
         "Klikk inne i områder på tegningen: hull og øyer holdes åpne, forhåndsvisningen viser resultatet først, og kommandolinjen oppgir antallet (hele + kuttede) og arealet – bruk «Kopier materialliste» i dialogen for regneark.",
         "GRADIENT bruker samme områdegjenkjenning som HATCH: den stiplede konturen viser hva som blir fylt, hull bevares, og fyllet følger avgrensningen når formen redigeres. Farger og vinkel stilles inn på Gradient-fanen i innstillingene for Skravering og gradient.",
-        "Hjem › Tegn · Flere kurver: Frihånd (SKETCH – hold museknappen inne og dra), CV-spline (kontrollpunkt-spline), Ellipsebue (del av en ellipse), Overgang / Blend (jevn overgang mellom åpne kurveender) og Spiral (flat 2D-spiral med antall omdreininger og retning).",
+        "Hjem › Tegn · Flere kurver: Ring (fylt ring), Konstruksjonslinje (uendelig konstruksjonslinje), Stråle (enveis konstruksjonsstråle), Frihånd (SKETCH — hold museknappen inne og dra), CV-spline (kontrollpunkt-spline), Ellipsebue (del av en ellipse), Overgang (jevn overgang mellom åpne kurveender) og Spiral (flat 2D-spiral med vindinger og retning).",
         "Blend legger til en tangentiell spline som standard. Velg «Resultat: Sammenslått polylinje» for å erstatte to kurver med lik bredde med én redigerbar bane med samme bredde. Den sammenslåtte banen arver visningsegenskapene fra den første kurven. Spline-deler tilnærmes med polylinjesegmenter."
       ],
       "tips": [
@@ -363,7 +364,7 @@
       "steps": [
         "Transformer valgte objekter med MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) og STRETCH (S).",
         "I TRIM kan du bruke Velg skjærekant for å begrense neste kutt til én kontur. Det hjelper når originalen og en parallell kopi begge krysser den samme sirkelen.",
-        "Rydd opp i skjæringspunkter med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) og JOIN (J).",
+        "Rydd opp i skjæringer med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), Bryt / BREAK (BR — på Hjem › Rediger ved siden av Trim) og JOIN (J). Inndel / DIVIDE (DIV) kutter ikke objekter — den plasserer jevnt fordelte punkter eller blokker langs en kurve.",
         "TRIM og BREAK virker også på ellipser, ellipsebuer og åpne eller lukkede splines; STRETCH flytter ett endepunkt på en bue mens den andre enden og buehøyden beholdes; JOIN slår sammen kollineære linjer til én linje og buer på samme sirkel til én bue; og LENGTHEN virker på åpne polylinjer (med bevart sentrum og radius på endebuer) og åpne splines.",
         "Bruk BREAKATPOINT for å dele et objekt i ett enkelt valgt punkt.",
         "Lag parallell geometri med OFFSET (O) eller mønsterkopier med ARRAY (rektangulær, polar eller langs bane).",

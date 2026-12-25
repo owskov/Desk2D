@@ -327,13 +327,22 @@ export function parseCommandNumber(raw: string, isAngle = false): number | null 
   return isAngle ? parseAngleExpr(s) : parseNumberExpr(s);
 }
 
+let scriptReadingDepth = 0;
+
+/** True while `withScriptCommaReading` is active (.scr, AutoLISP, or AI tool execution). */
+export function isScriptCommaReadingActive(): boolean {
+  return scriptReadingDepth > 0;
+}
+
 /** Run scripts, LISP and AI tool calls with the AutoCAD x,y reading, even when started from typed input. */
 export function withScriptCommaReading<T>(fn: () => T): T {
   const prevMode = typedCommaMode;
   typedCommaMode = null;
+  scriptReadingDepth++;
   try {
     return fn();
   } finally {
+    scriptReadingDepth--;
     typedCommaMode = prevMode;
   }
 }

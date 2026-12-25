@@ -254,6 +254,9 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   MLINE: [{ location: 'home' }],
   BOUNDARY: [{ location: 'home' }, { location: 'insert' }],
   WIPEOUT: [{ location: 'home' }],
+  DONUT: [{ location: 'home' }],
+  XLINE: [{ location: 'home' }],
+  RAY: [{ location: 'home' }],
 
   // Home — Modify
   MOVE: [{ location: 'home' }],
@@ -262,6 +265,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   ROTATE: [{ location: 'home' }],
   MIRROR: [{ location: 'home' }],
   SCALE: [{ location: 'home' }],
+  BREAK: [{ location: 'home' }],
   ALIGN: [{ location: 'home' }],
   DIVIDE: [{ location: 'home' }],
   TRIM: [{ location: 'home' }],
@@ -331,9 +335,6 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   IMPORTPOINTS: [{ location: 'insert' }],
   STDPART: [{ location: 'insert' }],
   GEAR: [{ location: 'insert' }],
-  XLINE: [{ location: 'insert' }],
-  RAY: [{ location: 'insert' }],
-  DONUT: [{ location: 'insert' }],
 
   // Annotate
   // Home › Floor Plan (with Wall = MLINE and Door / Window = TOOLPALETTES on Doors & Windows)

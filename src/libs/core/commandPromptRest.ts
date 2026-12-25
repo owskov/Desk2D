@@ -257,6 +257,8 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.xline.enterAngleDegrees", "Enter angle in degrees:"],
   ["prompt.xline.angleSpecifyThrough", "(Angle={v0}°) Specify through point:"],
   // DONUT
+  ["prompt.donut.specifyInsideDiameter", "Specify inside diameter <{v0}>:"],
+  ["prompt.donut.specifyOutsideDiameter", "Specify outside diameter <{v0}>:"],
   ["prompt.donut.enterInsideDiameter", "Enter inside diameter:"],
   ["prompt.donut.enterOutsideDiameter", "Enter outside diameter (current {v0}):"],
   ["prompt.donut.enterOutsideDiameter2", "Enter outside diameter:"],

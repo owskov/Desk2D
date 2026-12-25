@@ -284,7 +284,8 @@
         "SPLINECV zeichnet Splines durch Platzieren von Kontrollpunkten.",
         "HATCH (H, BH) füllt geschlossene Umgrenzungen mit Standard-CAD-Mustern (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX usw.) und bleibt assoziativ, wenn sich Umgrenzungen verschieben.",
         "GRADIENT füllt den angeklickten Bereich mit einem weichen Zweifarben-Farbverlauf (gleiche Bereichserkennung wie HATCH).",
-        "Verwenden Sie MLINE für parallele Doppelwände, WIPEOUT zum Abdecken darunterliegender Geometrie und REVCLOUD für Revisionswolken."
+        "Verwenden Sie MLINE für parallele Doppelwände, WIPEOUT zum Abdecken darunterliegender Geometrie und REVCLOUD für Revisionswolken.",
+        "Öffnen Sie Start › Zeichnen · Weitere Kurven für Ring (DONUT — geben Sie Innen- und Außendurchmesser an und setzen Sie gefüllte Ringe mit OSNAP bis Eingabe oder Esc), KLinie (XLINE — unendliche Konstruktionslinien) und Strahl (RAY — einseitige Konstruktionsstrahlen)."
       ]
     },
     "regions-fills-curves": {
@@ -326,7 +327,7 @@
         "Wählen Sie Fuge (Abstand zwischen Elementen) oder Achsabstand in Zeichnungseinheiten, Raster / Halbverband / ⅓-Verband, Drehung und Randverhalten: geschnittene Elemente (Fliesen), nur ganze Elemente oder jedes Element, dessen Mittelpunkt innen liegt (Pflanzen). Mit Ctrl+Klick auf mehrere Elemente mischen Sie diese.",
         "Klicken Sie in Bereiche der Zeichnung: Löcher und Inseln bleiben ausgespart, die Vorschau zeigt das Ergebnis zuerst und die Befehlszeile listet Stückzahl (ganz + geschnitten) und Fläche auf — nutzen Sie „Materialliste kopieren“ im Dialog für eine Tabellenkalkulation.",
         "GRADIENT nutzt dieselbe Bereichserkennung wie HATCH: Der gestrichelte Umriss zeigt die Füllfläche, Inseln bleiben ausgespart und die Füllung folgt ihrer Umgrenzung bei Geometrieänderungen. Farben und Winkel stellen Sie auf der Registerkarte „Farbverlauf“ der Schraffur- & Farbverlauf-Einstellungen ein.",
-        "Start › Zeichnen · Weitere Kurven: Freihand (SKETCH — Maustaste gedrückt halten und ziehen), CV-Spline (Kontrollpunkt-Spline), Ellipsenbogen (Teil einer Ellipse), Übergang / Blend (glatter Übergang zwischen offenen Kurvenenden) und Spirale (flache 2D-Spirale mit Windungen und Richtung).",
+        "Start › Zeichnen · Weitere Kurven: Ring (gefüllter Ring), KLinie (unendliche Konstruktionslinie), Strahl (einseitiger Konstruktionsstrahl), Freihand (SKETCH — Maustaste gedrückt halten und ziehen), CV-Spline (Kontrollpunkt-Spline), Ellipsenbogen (Teil einer Ellipse), Übergang / Blend (glatter Übergang zwischen offenen Kurvenenden) und Spirale (flache 2D-Spirale mit Windungen und Richtung).",
         "Übergang (Blend) fügt standardmäßig einen tangentialen Spline hinzu. Wählen Sie „Ergebnis: Verbundene Polylinie“, um zwei Kurven gleicher Breite durch einen einzigen bearbeitbaren Pfad derselben Breite zu ersetzen. Der verbundene Pfad übernimmt seine Darstellungseigenschaften von der ersten Kurve; Spline-Abschnitte werden durch Polyliniensegmente angenähert."
       ],
       "tips": [
@@ -385,7 +386,7 @@
       "steps": [
         "Transformieren Sie ausgewählte Objekte mit MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) und STRETCH (S).",
         "Begrenzen Sie in TRIM mit Schnittkante wählen den nächsten Schnitt auf eine Kontur. Das hilft, wenn das Original und eine versetzte Kopie denselben Kreis schneiden.",
-        "Bereinigen Sie Schnittpunkte und Ecken mit TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) und JOIN (J).",
+        "Bereinigen Sie Schnittpunkte und Ecken mit TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), Brechen / BREAK (BR — unter Start › Ändern neben Stutzen) und JOIN (J). Teilpunkte / DIVIDE (DIV) trennt Objekte nicht, sondern setzt gleichmäßig verteilte Punkte oder Blöcke entlang einer Kurve.",
         "TRIM und BREAK funktionieren auch bei Ellipsen, Ellipsenbögen sowie offenen und geschlossenen Splines; STRETCH verschiebt ein Bogenende unter Beibehaltung des anderen Endes und der Bogenhöhe; JOIN vereint kollineare Linien zu einer Linie und Bögen auf demselben Kreis zu einem Bogen; LENGTHEN funktioniert bei offenen Polylinien (Mittelpunkt und Radius von Endbögen bleiben erhalten) und offenen Splines.",
         "Verwenden Sie BREAKATPOINT, um ein Objekt an einem einzelnen gewählten Punkt aufzutrennen.",
         "Erstellen Sie parallele Geometrie mit OFFSET (O) oder gemusterte Kopien mit ARRAY (Rechteckig, Polar oder Pfad).",

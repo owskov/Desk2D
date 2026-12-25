@@ -284,7 +284,8 @@
         "SPLINECV tegner splines ved at placere kontrolpunkter.",
         "HATCH (H, BH) fylder lukkede afgrænsninger med standard CAD-skraveringsmønstre (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX osv.) og forbliver associativ, når konturer flyttes.",
         "GRADIENT fylder det område, du klikker indeni, med en glat tofarvet farveovergang (samme områdedetektion som HATCH).",
-        "Brug MLINE til parallelle dobbeltvægge, WIPEOUT til dækflader over bagvedliggende geometri og REVCLOUD til revisionsskyer."
+        "Brug MLINE til parallelle dobbeltvægge, WIPEOUT til dækflader over bagvedliggende geometri og REVCLOUD til revisionsskyer.",
+        "Åbn Start › Tegn · Flere kurver for Ring (DONUT — angiv indvendig og udvendig diameter, og sæt fyldte ringe med OSNAP indtil Enter eller Esc), Konstr.linje (XLINE — uendelige konstruktionslinjer) og Stråle (RAY — ensrettede konstruktionsstråler)."
       ]
     },
     "regions-fills-curves": {
@@ -325,7 +326,7 @@
         "Vælg Fuge (mellemrum mellem elementer) eller Center-til-center-afstand i tegningsenheder, Gitter / Halvstensforbandt / ⅓ forbandt, rotation og kantbehandling: skær ved kant (fliser), kun hele elementer, eller hvert element hvis centrum er indeni (planter). Ctrl+klik flere elementer for at blande dem.",
         "Klik inde i områder på tegningen: huller og øer holdes fri, forhåndsvisningen viser resultatet først, og kommandolinjen oplyser optællingen (hele + skårne) og arealet — brug \"Kopiér materialeliste\" i dialogen til et regneark.",
         "GRADIENT bruger samme områdedetektion som HATCH: den stiplede kontur viser hvad der fyldes, huller bevares, og fyldet følger sin kontur, når formen redigeres. Farver og vinkel indstilles på fanen Farveovergang i Skravering & farveovergang.",
-        "Start › Tegn · Flere kurver: Frihånd (SKETCH — hold museknappen nede og træk), CV-spline (kontrolpunkt-spline), Ellipsebue (del af en ellipse), Overgang (glat overgang mellem åbne kurveender) og Spiral (plan 2D-spiral med vindinger og retning).",
+        "Start › Tegn · Flere kurver: Ring (fyldt ring), Konstr.linje (uendelig konstruktionslinje), Stråle (ensrettet konstruktionsstråle), Frihånd (SKETCH — hold museknappen nede og træk), CV-spline (kontrolpunkt-spline), Ellipsebue (del af en ellipse), Overgang (glat overgang mellem åbne kurveender) og Spiral (plan 2D-spiral med vindinger og retning).",
         "Overgang (BLEND) tilføjer som standard en tangentspline. Vælg \"Resultat: Samlet polylinje\" for at erstatte to kurver med samme bredde med én redigerbar kurve med den bredde. Den samlede polylinje overtager visningsegenskaber fra den første kurve. Splinedele tilnærmes med polylinjesegmenter."
       ],
       "tips": [
@@ -379,7 +380,7 @@
       "steps": [
         "Transformér valgte objekter med MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) og STRETCH (S).",
         "I TRIM kan du bruge Vælg skærekant til at begrænse næste snit til én kontur. Det hjælper, når originalen og en parallel kopi begge krydser den samme cirkel.",
-        "Ryd op i skæringer med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) og JOIN (J).",
+        "Ryd op i skæringer med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), Bryd / BREAK (BR — på Start › Redigér ved siden af Trim) og JOIN (J). Inddel / DIVIDE (DIV) skærer ikke objekter — den placerer jævnt fordelte punkter eller blokke langs en kurve.",
         "TRIM og BREAK virker også på ellipser, ellipsebuer samt åbne og lukkede splines; STRETCH flytter ét endepunkt på en bue, mens den anden ende og buehøjden bevares; JOIN samler kollineære linjer til én linje og buer på samme cirkel til én bue; og LENGTHEN virker på åbne polylinjer (med bevaret centrum og radius på endebuer) samt åbne splines.",
         "Brug BREAKATPOINT til at opdele et objekt i ét valgt punkt.",
         "Opret parallel geometri med OFFSET (O) eller mønsterkopier med ARRAY (Rektangulær, Polar eller Sti).",
