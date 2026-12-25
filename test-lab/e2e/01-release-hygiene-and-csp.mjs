@@ -14,6 +14,7 @@ import {
   SecretRedactor,
   waitForDesk2dReady,
 } from '../harness/browser.mjs';
+import { formatProductNameFindings, scanProductNames } from '../harness/productNames.mjs';
 import { LabSuiteRunner, LAB_ROOT, REPO_ROOT, assert } from '../harness/runner.mjs';
 import {
   parseCloudflareHeaders,
@@ -348,46 +349,10 @@ export async function runSuite01({ releaseCandidate = false } = {}) {
     const mutJs = readJsBundle(path.join(BUILDS, 'dist-mutants'));
     assert(mutJs.includes('__DESK2D_MUTANT_ACTIVE__'), 'dist-mutants MUST emit un-minified __DESK2D_MUTANT_ACTIVE__ sentinel');
 
-    // Full src/**/*.{ts,tsx} third-party CAD trademark scan
-    const srcDir = path.join(REPO_ROOT, 'src');
-    const walkSrc = (d, list = []) => {
-      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-        const f = path.join(d, e.name);
-        if (e.isDirectory()) walkSrc(f, list);
-        else if (/\.(ts|tsx)$/.test(e.name) && !e.name.endsWith('.test.ts')) list.push(f);
-      }
-      return list;
-    };
-    for (const file of walkSrc(srcDir)) {
-      const rel = path.relative(REPO_ROOT, file).replace(/\\/g, '/');
-      let content = fs.readFileSync(file, 'utf8');
-      // Exempt ONLY the built-in English spellcheck dictionary list (ENGLISH_WORDS) in annotationOps.ts
-      if (rel === 'src/libs/core/annotationOps.ts') {
-        content = content.replace(/const ENGLISH_WORDS = `[\s\S]*?`;/, 'const ENGLISH_WORDS = ``;');
-      }
-      // These two ProgID labels identify the user's existing Windows file handler.
-      // Keep every other line, including the rest of the table, subject to the branding check.
-      if (rel === 'src/libs/core/appPreferences.ts') {
-        content = content.replace(
-          /const KNOWN_HANDLER_NAMES: Record<string, string> = \{[^}]*\};/,
-          (table) => table.replace(/^  acad: 'AutoCAD',\r?\n  acadlt: 'AutoCAD LT',\r?$/m, ''),
-        );
-      }
-      const filtered = content
-        .split(/\r?\n/)
-        .filter(
-          (line) =>
-            !/^\s*(import\s|\/\/|\*|\/\*|\{\/\*)/.test(line) &&
-            !/runAutoLisp\(/.test(line) &&
-            !/AutoCAD Binary DXF/.test(line),
-        )
-        .map((line) => line.replace(/\/\/.*$/, '').replace(/\/\*[\s\S]*?\*\//g, ''))
-        .join('\n');
-      assert(
-        !/\b(AutoCAD|AutoLISP|Express Tools)\b/i.test(filtered),
-        `Third-party CAD branding found in ${rel}`,
-      );
-    }
+    // Third-party CAD product names: the same scan npm test runs (harness/productNames.mjs), over app code,
+    // all UI and Help locales, CHANGELOG (Unreleased and the current version) and RELEASE_NOTES. Lists every finding.
+    const productNameFindings = scanProductNames({ repoRoot: REPO_ROOT });
+    assert(productNameFindings.length === 0, formatProductNameFindings(productNameFindings));
 
     // Dual license check (root + test-lab)
     for (const args of [['scripts/check-licenses.mjs'], ['scripts/check-licenses.mjs', '--dir', 'test-lab/node_modules']]) {
