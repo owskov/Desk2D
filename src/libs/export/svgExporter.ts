@@ -68,6 +68,7 @@ import {
 import { helveticaAdvanceEm } from './pdfUnicodeAndImages';
 import { clipConstructionLine, constructionLineOrigins, svgDrawingBBox } from './svgConstructionLines';
 import { withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
+import { isMarkLayerName } from '../laser/layerRoles';
 
 export { countConstructionLines, svgConstructionLinesNotice } from './svgConstructionLines';
 
@@ -89,6 +90,11 @@ export interface SvgExportOptions {
   underlays?: boolean;
   /** Draw XLINE and RAY trimmed to the frame (default true). False for a cutting file: they must never become cuts. */
   constructionLines?: boolean;
+  /**
+   * A file for a cutter (default: when construction lines are left out). Everything in it is cut, so nothing is
+   * dashed: a cutter would cut the dashes as dashes. Only bend, score and engrave layers keep their pattern.
+   */
+  cutFile?: boolean;
 }
 
 const SAFE_SVG_COLOR_RE =
@@ -160,6 +166,7 @@ function fmt(n: number, minDecimals = activeMinDecimals): string {
 
 type RenderOptions = Required<Pick<SvgExportOptions, 'theme' | 'monochrome' | 'padding' | 'background'>> & {
   underlays?: boolean;
+  cutFile?: boolean;
   autoFrame?: BBox;
   /** Height of the exported frame (drawing units): the window that relative point sizes refer to. */
   frameHeight?: number;
@@ -269,7 +276,8 @@ function renderEntitySvg(
   const lt = resolveEntityLinetype(entity, doc);
   const lw = Math.max(0.15, secStyle?.lineweight ?? resolveEntityLineweight(entity, doc)) * strokeScale;
   // linjetype-skala-03: a DXF/DWG drawing's own pattern for the linetype (file name through ByLayer).
-  const dashes = entityLinetypeDashes(entity, doc, lt);
+  // A cutting file draws every cut solid (laser-keep-felt-01); a bend or engrave layer may stay dashed.
+  const dashes = opts.cutFile && !isMarkLayerName(entity.layer) ? [] : entityLinetypeDashes(entity, doc, lt);
   // linjetype-skala-02: the pattern in drawing units, the same length as on screen.
   const dashUnit = dashes.length > 0 ? linetypeUnitLength(doc, MODEL_LINETYPE_SPACE) * entityLinetypeFactor(entity, doc.settings) : 0;
   const dashAttr =
@@ -993,6 +1001,7 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
     padding: options.padding ?? 20,
     background: options.background ?? true,
     underlays: options.underlays ?? false,
+    cutFile: options.cutFile ?? options.constructionLines === false,
   };
   const usePhysicalUnits = options.physicalUnits ?? true;
 
