@@ -3276,15 +3276,6 @@ function* parseDxfCore(
         for (let k = 0; k < pEnts.length; k++) prev.push(pEnts[k]);
         ac1004PaperByIdx.set(lIdx, prev);
       }
-    } else if (b.upper.startsWith('*D')) {
-      // Dimension graphics are not read: Desk2D draws each dimension again, with solid-fill arrowheads. Their filled
-      // SOLID/TRACE/3DFACE objects are counted as replaced, so the note matches what the file holds.
-      for (let k = 0; k < blkSlice.length; k++) {
-        const pair = blkSlice[k];
-        if (pair.code !== 0) continue;
-        const type = pair.value.trim().toUpperCase();
-        if (type === 'SOLID' || type === 'TRACE' || type === '3DFACE') noteSolidFill(replaced, type);
-      }
     } else if (isRegularDxfBlock(b) && !RESERVED_OBJECT_KEYS.has(b.name)) {
       // Extract ATTDEF records inside the block definition into `attDefs`
       collectDxfBlockAttDefs(blkSlice, b.bx, b.by, b.attDefs);

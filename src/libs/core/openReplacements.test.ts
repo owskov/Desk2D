@@ -2,7 +2,9 @@
 // meshes) in one history line, in every UI language, and says nothing when nothing was replaced.
 import { describe, expect, it } from 'vitest';
 import { parseDxfBytesWithStats, parseDxfWithStats, writeDxf } from '@dxf/index';
-import { parseDwg } from '@dwg/index';
+import { parseDwg, writeDwgR2000 } from '@dwg/index';
+import { createBlankDocument, type DimensionEntity } from './types';
+import { makeBaseProps } from './entityOps';
 import { commandHistoryLine } from './commandDisplay';
 import { APP_LANGUAGES, loadAppLanguage } from './i18n';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, openReplacementsLine, openReplacementsWarning } from './openReplacements';
@@ -146,26 +148,26 @@ describe('what reading a DWG replaced (dxf-besked-erstattet-01)', () => {
 
   it('counts the replacements of a pre-R13 DWG, which is read through DXF', async () => {
     const dwg = await parseDwg(corpus('dwg/r09-ac1004-entities.dwg'), 'r09.dwg');
-    expect(dwg.replaced?.solidFills).toEqual({ SOLID: 3, TRACE: 1, '3DFACE': 1 });
+    expect(dwg.replaced?.solidFills).toEqual({ SOLID: 1, TRACE: 1, '3DFACE': 1 });
   });
 });
 
-/** The answers in FACIT.md: what opening each public file replaces (solid fills in dimension blocks counted too). */
+/** The answers in FACIT.md: what opening each public file replaces (real SOLID/TRACE/3DFACE only, never *D dimension arrowheads). */
 const FACIT: Record<string, string | null> = {
-  'dxf/r09-ac1004-entities.dxf': '5 SOLID/TRACE/3DFACE objects → solid-fill hatches',
-  'dxf/r10-ac1006-entities.dxf': '5 SOLID/TRACE/3DFACE objects → solid-fill hatches',
-  'dxf/r12-ac1009-sample.dxf': 'linetypes ACAD_ISO02W100 → DASHED (1 layer, 8 objects); GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 346 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline',
-  'dxf-binary/r12-ac1009-binary.dxf': 'linetypes ACAD_ISO02W100 → DASHED (1 layer, 8 objects); GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 346 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline',
-  'dxf/r2004-ac1018-example.dxf': '17 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline; hatch pattern ANGLE → ANSI31 (1 hatch)',
-  'dxf/r2018-ac1032-uncommon.dxf': '35 SOLID objects → solid-fill hatches; 2 3D meshes → polylines',
+  'dxf/r09-ac1004-entities.dxf': '3 SOLID/TRACE/3DFACE objects → solid-fill hatches',
+  'dxf/r10-ac1006-entities.dxf': '3 SOLID/TRACE/3DFACE objects → solid-fill hatches',
+  'dxf/r12-ac1009-sample.dxf': 'linetypes ACAD_ISO02W100 → DASHED (1 layer, 8 objects); GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 334 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline',
+  'dxf-binary/r12-ac1009-binary.dxf': 'linetypes ACAD_ISO02W100 → DASHED (1 layer, 8 objects); GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 334 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline',
+  'dxf/r2004-ac1018-example.dxf': '3 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline; hatch pattern ANGLE → ANSI31 (1 hatch)',
+  'dxf/r2018-ac1032-uncommon.dxf': '1 SOLID object → solid-fill hatch; 2 3D meshes → polylines',
   'dxf/r2018-ac1032-wipeout-door.dxf': 'linetype 1mm DASH → DASHED (3 objects)',
-  'dxf-binary/r2018-ac1032-binary.dxf': 'linetypes ACAD_ISO02W100 → DASHED (1 layer, 8 objects); GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 15 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline; hatch patterns AR-PARQ1, HSBDR3E0, HSHP21E0, HSHP31E0, HVEGE100 → ANSI31 (5 hatches)',
-  'dxf/r2013-ac1027-nested-block-dims.dxf': '6 SOLID objects → solid-fill hatches',
+  'dxf-binary/r2018-ac1032-binary.dxf': 'linetypes ACAD_ISO02W100 → DASHED (1 layer, 8 objects); GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 3 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline; hatch patterns AR-PARQ1, HSBDR3E0, HSHP21E0, HSHP31E0, HVEGE100 → ANSI31 (5 hatches)',
+  'dxf/r2013-ac1027-nested-block-dims.dxf': null,
   'regressions/ai-plan-ezdxf-dstyle-mm.dxf': '1 SOLID object → solid-fill hatch',
-  'dwg/r11-ac1009-entities-2d.dwg': '4 SOLID/TRACE objects → solid-fill hatches',
-  'dwg/r13-ac1012-example.dwg': '18 SOLID/3DFACE objects → solid-fill hatches',
-  'dwg/r2000-ac1015-example.dwg': '17 SOLID/3DFACE objects → solid-fill hatches; hatch pattern ANGLE → ANSI31 (1 hatch)',
-  'dwg/r2018-ac1032-sample.dwg': 'linetypes ACAD_ISO02W100 → DASHED (1 layer, 8 objects); GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 15 SOLID/3DFACE objects → solid-fill hatches; hatch patterns AR-PARQ1, HSBDR3E0, HSHP21E0, HSHP31E0, HVEGE100 → ANSI31 (5 hatches)',
+  'dwg/r11-ac1009-entities-2d.dwg': '2 SOLID/TRACE objects → solid-fill hatches',
+  'dwg/r13-ac1012-example.dwg': '4 SOLID/3DFACE objects → solid-fill hatches',
+  'dwg/r2000-ac1015-example.dwg': '3 SOLID/3DFACE objects → solid-fill hatches; hatch pattern ANGLE → ANSI31 (1 hatch)',
+  'dwg/r2018-ac1032-sample.dwg': 'linetypes ACAD_ISO02W100 → DASHED (1 layer, 8 objects); GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 3 SOLID/3DFACE objects → solid-fill hatches; hatch patterns AR-PARQ1, HSBDR3E0, HSHP21E0, HSHP31E0, HVEGE100 → ANSI31 (5 hatches)',
   'dxf/r2000-ac1015-apartment.dxf': null,
   'dxf/r2013-ac1027-flange.dxf': null,
   'dxf/r2018-ac1032-curved-hatches.dxf': null,
@@ -185,14 +187,68 @@ describe('the public corpus matches the facit (dxf-besked-erstattet-01)', () => 
   }
 });
 
-describe('dimension graphics (dxf-besked-erstattet-01)', () => {
-  it('counts the solid fills of dimension blocks, and says nothing once Desk2D has saved the drawing with its own dimensions', () => {
-    const read = parseDxfBytesWithStats(corpus('dxf/r2013-ac1027-nested-block-dims.dxf'), 'dims.dxf');
-    expect(read.replaced.solidFills).toEqual({ SOLID: 6 });
-    for (const path of ['dxf/r2013-ac1027-nested-block-dims.dxf', 'dxf/r12-ac1009-sample.dxf']) {
-      const saved = writeDxf(parseDxfBytesWithStats(corpus(path), 'x.dxf').doc);
-      expect(parseDxfWithStats(saved, 'x-2.dxf').replaced.solidFills).toEqual({});
-    }
+describe('dimension graphics (*D blocks) are never reported as replaced SOLID objects', () => {
+  const makeDocWithFiveDims = () => {
+    const doc = createBlankDocument('FiveDims', 'mm');
+    const base = makeBaseProps(doc);
+    const dims: DimensionEntity[] = [
+      { ...base, id: 'd1', type: 'dimension', dimType: 'linear', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, textPos: { x: 50, y: -15 } },
+      { ...base, id: 'd2', type: 'dimension', dimType: 'linear', p1: { x: 0, y: 0 }, p2: { x: 0, y: 60 }, textPos: { x: -15, y: 30 } },
+      { ...base, id: 'd3', type: 'dimension', dimType: 'aligned', p1: { x: 0, y: 60 }, p2: { x: 100, y: 0 }, textPos: { x: 60, y: 45 } },
+      { ...base, id: 'd4', type: 'dimension', dimType: 'radius', p1: { x: 150, y: 30 }, p2: { x: 170, y: 30 }, textPos: { x: 170, y: 30 } },
+      { ...base, id: 'd5', type: 'dimension', dimType: 'diameter', p1: { x: 150, y: 80 }, p2: { x: 170, y: 80 }, textPos: { x: 170, y: 80 } },
+    ];
+    doc.entities = dims;
+    return doc;
+  };
+
+  it('saving five dimensions as DWG and DXF by Desk2D gives no replacement message on reopen', async () => {
+    const doc = makeDocWithFiveDims();
+    const dxfText = writeDxf(doc);
+    const dxfRead = parseDxfWithStats(dxfText, 'five-dims.dxf');
+    expect(dxfRead.replaced.solidFills).toEqual({});
+    expect(openReplacementsLine('five-dims.dxf', dxfRead.replaced)).toBeNull();
+
+    const dwgBytes = writeDwgR2000(doc);
+    const dwgRead = await parseDwg(dwgBytes, 'five-dims.dwg');
+    expect(dwgRead.replaced?.solidFills).toEqual({});
+    expect(openReplacementsLine('five-dims.dwg', dwgRead.replaced)).toBeNull();
+  });
+
+  it('one loose SOLID beside five dimensions reports only "1 SOLID object" in DXF, and real SOLID/TRACE/3DFACE in model, paper and regular blocks still count', () => {
+    const doc = makeDocWithFiveDims();
+    const dxfBase = writeDxf(doc);
+    const entitiesIdx = dxfBase.indexOf('\nENTITIES\n');
+    expect(entitiesIdx).toBeGreaterThan(-1);
+    const endEntitiesMatch = /\n\s*0\r?\nENDSEC\b/.exec(dxfBase.slice(entitiesIdx));
+    expect(endEntitiesMatch).not.toBeNull();
+    const endEntitiesIdx = entitiesIdx + endEntitiesMatch!.index;
+    const solidRecord = pairs(0, 'SOLID', 8, '0', 10, 0, 20, 100, 11, 10, 21, 100, 12, 0, 22, 110, 13, 10, 23, 110);
+    const dxfWithDimsAndSolid = `${dxfBase.slice(0, endEntitiesIdx + 1)}${solidRecord}${dxfBase.slice(endEntitiesIdx + 1)}`;
+    const read = parseDxfWithStats(dxfWithDimsAndSolid, 'five-dims-plus-solid.dxf');
+    expect(read.replaced.solidFills).toEqual({ SOLID: 1 });
+    expect(openReplacementsLine('five-dims-plus-solid.dxf', read.replaced)).toBe(
+      'Replaced when reading "five-dims-plus-solid.dxf": 1 SOLID object → solid-fill hatch. Save writes them this way.',
+    );
+
+    // Real SOLID/TRACE/3DFACE in a regular block, *PAPER_SPACE, and model space are still counted, while *D1 is ignored.
+    const mixed = pairs(
+      0, 'SECTION', 2, 'BLOCKS',
+      0, 'BLOCK', 8, '0', 2, '*D1', 70, 1, 10, 0, 20, 0, 30, 0,
+      0, 'SOLID', 8, '0', 10, 0, 20, 0, 11, 2, 21, 0, 12, 1, 22, 1, 13, 1, 23, 1,
+      0, 'ENDBLK', 8, '0',
+      0, 'BLOCK', 8, '0', 2, 'USER_BLK', 70, 0, 10, 0, 20, 0, 30, 0,
+      0, 'TRACE', 8, '0', 10, 0, 20, 0, 11, 2, 21, 0, 12, 0, 22, 2, 13, 2, 23, 2,
+      0, 'ENDBLK', 8, '0',
+      0, 'BLOCK', 8, '0', 2, '*Paper_Space', 70, 0, 10, 0, 20, 0, 30, 0,
+      0, '3DFACE', 8, '0', 10, 0, 20, 0, 11, 2, 21, 0, 12, 2, 22, 2, 13, 0, 23, 2,
+      0, 'ENDBLK', 8, '0',
+      0, 'ENDSEC',
+      0, 'SECTION', 2, 'ENTITIES',
+      0, 'SOLID', 8, '0', 10, 0, 20, 0, 11, 5, 21, 0, 12, 0, 22, 5, 13, 5, 23, 5,
+      0, 'ENDSEC', 0, 'EOF',
+    );
+    expect(parseDxfWithStats(mixed, 'mixed.dxf').replaced.solidFills).toEqual({ SOLID: 1, TRACE: 1, '3DFACE': 1 });
   });
 });
 
@@ -215,6 +271,6 @@ describe('the batch studios say it too (dxf-besked-erstattet-01)', () => {
     const bytes = corpus('dwg/r2000-ac1015-example.dwg');
     const file = { name: 'r2000.dwg', arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) } as unknown as File;
     const res = await parseExternalCadFileForNesting(file, 'mm');
-    expect(res.ok && res.warnings).toContain('Replaced when reading: 17 SOLID/3DFACE objects → solid-fill hatches; hatch pattern ANGLE → ANSI31 (1 hatch)');
+    expect(res.ok && res.warnings).toContain('Replaced when reading: 3 SOLID/3DFACE objects → solid-fill hatches; hatch pattern ANGLE → ANSI31 (1 hatch)');
   });
 });
