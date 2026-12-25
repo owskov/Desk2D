@@ -2857,7 +2857,7 @@ export function tryStartV3Command(
       for (const t of targets) {
         if (t.type !== 'text' && t.type !== 'mtext') continue;
         // Engrave what the drawing shows: field values and MTEXT formatting resolved.
-        const shownText = t.fieldExpr ? { ...t, text: evaluateFieldText(t.fieldExpr, doc, t) } : t;
+        const shownText = t.fieldExpr ? { ...t, text: evaluateFieldText(t.fieldExpr, doc, t, { space: 'model' }) } : t;
         const { lines, stackedFractions } = shownEngravingLines(shownText);
         if (stackedFractions) {
           stacked++;
