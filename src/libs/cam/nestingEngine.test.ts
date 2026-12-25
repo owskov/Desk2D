@@ -24,12 +24,12 @@ import {
 import { exportDocumentToGcode } from './camOps';
 import { writeDxf } from '@dxf/index';
 import { startCommand } from '../../engine/commandRunner';
-import { expectGrowth } from '../../test-support/growth';
+import { expectWorkGrowth } from '../../test-support/workCount';
 
 /**
- * Growth check for one extraction (#203): the same fixture built at two sizes 4x apart, interleaved, fastest run of
- * each. Fails only when extraction grows faster than about n^1.5, never because the PC is busy. Each run gets its own
- * freshly built document (built untimed), so no cache can remember the input.
+ * Deterministic work-count growth check for one extraction (`proeve-nesting-last`): counts exact input reads and
+ * geometry math operations at two sizes 4x apart, 100% independent of CPU load. Fails only when extraction grows
+ * faster than `maxRatio` (default n^1.5), never because the PC is busy.
  */
 function expectExtractGrowth(
   label: string,
@@ -39,7 +39,7 @@ function expectExtractGrowth(
   options?: Parameters<typeof extractNestableParts>[2],
   maxRatio?: number,
 ): void {
-  expectGrowth({
+  expectWorkGrowth({
     label,
     sizes,
     prepare: build,

@@ -1096,7 +1096,7 @@ function* runCadScriptSteps(
       }
       const startName = cmdName;
       const begin = (sel: ReadonlySet<string>) =>
-        startName === ARRAY_CLI_CMD ? startArrayPrompts(currentDoc, sel, arrayPreset) : startCommand(startName, currentDoc, sel);
+        startName === ARRAY_CLI_CMD ? startArrayPrompts(currentDoc, sel, arrayPreset) : startCommand(startName, currentDoc, sel, { fromScript: true });
       let res = begin(selection);
       // Objects selected before the run act as PICKFIRST and skip "Select objects:". When the script names its
       // own selection right after the command (`MOVE P`, `ERASE L`, `COPY ALL`), ask for it instead.
@@ -1156,7 +1156,7 @@ function* runCadScriptSteps(
           continue;
         }
         suspendedStack.push(curState);
-        const res = startCommand(tCmd, currentDoc, selection);
+        const res = startCommand(tCmd, currentDoc, selection, { fromScript: true });
         applyResult(res);
         continue;
       }

@@ -204,7 +204,7 @@ describe('LENGTHEN keywords, validation, safe state and geometry (lengthen-noegl
     doc.entities = [lineEnt(doc, 'l1', 0, 5, 100, 5)]; // passes right through (12, 5)
     const start = startCommand('LENGTHEN', doc, new Set()).nextState!;
 
-    expect(commandStepCommaRole(start)).toBe('number-only');
+    expect(commandStepCommaRole(start)).toBe('point');
 
     // Direct entry in decimal mode: -12,5 -> delta -12.5
     const decDirect = withTypedCommaMode('decimal', () => handleCommandInput(start, '-12,5', doc, null, 2));
@@ -212,14 +212,19 @@ describe('LENGTHEN keywords, validation, safe state and geometry (lengthen-noegl
     expect(decDirect.result.nextState?.numbers?.[0]).toBeCloseTo(-12.5, 9);
     expect(decDirect.result.nextState?.prompt).toContain('-12.5');
 
-    // Direct entry in separator mode: 12,5 must NOT click the line at (12, 5) and must drop old +25
-    const sepDirect = withTypedCommaMode('separator', () => handleCommandInput(start, '12,5', doc, null, 2));
-    expect(sepDirect.result.docPatch).toBeUndefined();
-    expect(sepDirect.result.nextState?.mode).toBe('WAIT_DELTA');
-    expect(handleCommandPoint(sepDirect.result.nextState!, { x: 95, y: 5 }, doc, 5).docPatch).toBeUndefined();
+    // Ready state accepts typed coordinates to pick objects (separator 12,5 and decimal 12;5)
+    const sepPick = withTypedCommaMode('separator', () => handleCommandInput(start, '12,5', doc, null, 2));
+    expect(sepPick.result.docPatch).toBeDefined();
+    const decSemiPick = withTypedCommaMode('decimal', () => handleCommandInput(start, '12;5', doc, null, 2));
+    expect(decSemiPick.result.docPatch).toBeDefined();
 
-    // WAIT_DELTA with decimal comma -10,5 and dot -10.5
+    // WAIT_DELTA stays number-only: 12,5 in separator mode must NOT click the line at (12, 5)
     const waitD = handleCommandInput(start, 'D', doc, null, 2).nextState!;
+    expect(commandStepCommaRole(waitD)).toBe('number-only');
+    const sepWaitD = withTypedCommaMode('separator', () => handleCommandInput(waitD, '12,5', doc, null, 2));
+    expect(sepWaitD.result.docPatch).toBeUndefined();
+    expect(sepWaitD.result.nextState?.mode).toBe('WAIT_DELTA');
+    expect(handleCommandPoint(sepWaitD.result.nextState!, { x: 95, y: 5 }, doc, 5).docPatch).toBeUndefined();
     expect(withTypedCommaMode('decimal', () => handleCommandInput(waitD, '-10,5', doc, null, 2)).result.nextState?.numbers?.[0]).toBeCloseTo(-10.5, 9);
     expect(withTypedCommaMode('separator', () => handleCommandInput(waitD, '-10.5', doc, null, 2)).result.nextState?.numbers?.[0]).toBeCloseTo(-10.5, 9);
 

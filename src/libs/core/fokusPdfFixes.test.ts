@@ -317,3 +317,117 @@ describe('fokus-pdf-02 · 2) Publish PDF opened from Plot counts as completed pl
     expect(resolveDialogDownloadWorkflow('batchExport', 'All.pdf', true)).toBe('batchExport');
   });
 });
+
+describe('fokus-pdf-03 · XREF frozen/non-plotting layers in dimLegibility & comma dimensions in PDF', () => {
+  it('ignores XREF layers frozen in the layer list, frozen in the viewport, or Plot-off when estimating FIT dim scale', () => {
+    const base = createBlankDocument('XrefFrozenFit', 'mm');
+    const xrefBase: CadEntity = {
+      ...makeBaseProps(base),
+      id: 'x1',
+      type: 'xref',
+      layer: '0',
+      name: 'Ref',
+      fileName: 'Ref.dxf',
+      position: { x: 0, y: 0 },
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      loaded: true,
+      layers: [
+        { name: 'SMALL', color: '#ffffff', visible: true, frozen: false, locked: false, printable: true, lineweight: 0.25, linetype: 'CONTINUOUS' },
+        { name: 'BIG_FROZEN', color: '#888888', visible: true, frozen: false, locked: false, printable: true, lineweight: 0.25, linetype: 'CONTINUOUS' },
+        { name: 'BIG_NOPLOT', color: '#888888', visible: true, frozen: false, locked: false, printable: false, lineweight: 0.25, linetype: 'CONTINUOUS' },
+      ],
+      layerOverrides: {
+        BIG_FROZEN: { frozen: true },
+      },
+      entities: [
+        { ...makeBaseProps(base), id: 'xs', type: 'line', layer: 'SMALL', p1: { x: 0, y: 0 }, p2: { x: 100, y: 60 } } as CadEntity,
+        { ...makeBaseProps(base), id: 'xb1', type: 'line', layer: 'BIG_FROZEN', p1: { x: 0, y: 0 }, p2: { x: 5000, y: 5000 } } as CadEntity,
+        { ...makeBaseProps(base), id: 'xb2', type: 'line', layer: 'BIG_NOPLOT', p1: { x: 0, y: 0 }, p2: { x: 5000, y: 5000 } } as CadEntity,
+      ],
+    } as CadEntity;
+    const doc: CadDocument = {
+      ...base,
+      entities: [
+        xrefBase,
+        { ...makeBaseProps(base), id: 'd1', type: 'dimension', dimType: 'linear', layer: '0', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, textPos: { x: 50, y: -15 } } as CadEntity,
+      ],
+    };
+    const a4Fit: LayoutConfig = { ...doc.layouts[0], paperSize: 'A4', orientation: 'landscape', scale: 0, viewports: [] };
+    expect(plotScalesForLayout(doc, a4Fit)[0].scale).toBeLessThan(2);
+    expect(checkDimLegibility(doc, a4Fit)).toBeNull();
+
+    // Also test layer-list-frozen XREF layer WITHOUT any Plot-off layer in the document
+    const xrefFrozenOnly = {
+      ...(xrefBase as Extract<CadEntity, { type: 'xref' }>),
+      layers: [
+        { name: 'SMALL', color: '#ffffff', visible: true, frozen: false, locked: false, printable: true, lineweight: 0.25, linetype: 'CONTINUOUS' },
+        { name: 'BIG_FROZEN', color: '#888888', visible: true, frozen: false, locked: false, printable: true, lineweight: 0.25, linetype: 'CONTINUOUS' },
+      ],
+      layerOverrides: { BIG_FROZEN: { frozen: true } },
+      entities: [
+        { ...makeBaseProps(base), id: 'xs', type: 'line', layer: 'SMALL', p1: { x: 0, y: 0 }, p2: { x: 100, y: 60 } } as CadEntity,
+        { ...makeBaseProps(base), id: 'xb1', type: 'line', layer: 'BIG_FROZEN', p1: { x: 0, y: 0 }, p2: { x: 5000, y: 5000 } } as CadEntity,
+      ],
+    } as CadEntity;
+    const docFrozenOnly: CadDocument = { ...doc, entities: [xrefFrozenOnly, doc.entities[1]] };
+    expect(plotScalesForLayout(docFrozenOnly, a4Fit)[0].scale).toBeLessThan(2);
+    expect(checkDimLegibility(docFrozenOnly, a4Fit)).toBeNull();
+
+    // Also test viewport-frozen XREF layer (Ref|BIG_VP) when not frozen globally in layerOverrides
+    const xrefVp = {
+      ...(xrefBase as Extract<CadEntity, { type: 'xref' }>),
+      layerOverrides: {},
+      layers: [
+        { name: 'SMALL', color: '#ffffff', visible: true, frozen: false, locked: false, printable: true, lineweight: 0.25, linetype: 'CONTINUOUS' },
+        { name: 'BIG_VP', color: '#888888', visible: true, frozen: false, locked: false, printable: true, lineweight: 0.25, linetype: 'CONTINUOUS' },
+      ],
+      entities: [
+        { ...makeBaseProps(base), id: 'xs', type: 'line', layer: 'SMALL', p1: { x: 0, y: 0 }, p2: { x: 100, y: 60 } } as CadEntity,
+        { ...makeBaseProps(base), id: 'xbv', type: 'line', layer: 'BIG_VP', p1: { x: 0, y: 0 }, p2: { x: 5000, y: 5000 } } as CadEntity,
+      ],
+    } as CadEntity;
+    const docVp: CadDocument = { ...doc, entities: [xrefVp, doc.entities[1]] };
+    const vpLayout: LayoutConfig = {
+      ...a4Fit,
+      viewports: [
+        {
+          id: 'vp1',
+          x: 20,
+          y: 35,
+          width: 240,
+          height: 150,
+          camera: { x: 50, y: 30, zoom: 1 },
+          scale: 0,
+          frozenLayers: ['Ref|BIG_VP'],
+          locked: false,
+        },
+      ],
+    };
+    expect(plotScalesForLayout(docVp, vpLayout)[0].scale).toBeLessThan(2);
+    expect(checkDimLegibility(docVp, vpLayout)).toBeNull();
+  });
+
+  it('preserves comma decimal separator in PDF output alongside legible dim scale fix', async () => {
+    const { exportDocumentToPdf } = await import('@export/pdfExporter');
+    const base = createBlankDocument('CommaDimPdf', 'mm');
+    const doc: CadDocument = {
+      ...base,
+      dimStyle: { ...base.dimStyle, decimalSeparator: ',', precision: 2, scale: 1 },
+      dimStyles: (base.dimStyles ?? []).map((s) =>
+        s.name === base.dimStyle.name ? { ...s, decimalSeparator: ',', precision: 2, scale: 1 } : s,
+      ),
+      entities: [
+        { ...makeBaseProps(base), id: 'l1', type: 'line', layer: '0', p1: { x: 0, y: 0 }, p2: { x: 12.5, y: 0 } } as CadEntity,
+        { ...makeBaseProps(base), id: 'd1', type: 'dimension', dimType: 'linear', layer: '0', p1: { x: 0, y: 0 }, p2: { x: 12.5, y: 0 }, textPos: { x: 6.25, y: -15 } } as CadEntity,
+      ],
+    };
+    const a4: LayoutConfig = { ...doc.layouts[0], paperSize: 'A4', orientation: 'landscape', scale: 1, viewports: [] };
+    const bytes = exportDocumentToPdf(doc, a4);
+    const pdfText = new TextDecoder('latin1').decode(bytes);
+    expect(pdfText).toContain('12,50');
+    expect(pdfText).not.toContain('(12.50)');
+  });
+});

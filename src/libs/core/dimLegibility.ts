@@ -18,10 +18,11 @@
  * Pure functions only (no DOM, no React).
  */
 import { entityBBox, resolveDimStyle } from './entityOps';
-import { isEntityPlotted } from './plotExtents';
+import { isEntityPlotted, plotExtents } from './plotExtents';
+import { viewportDocument } from './xrefLayerTable';
 import { resolvePlotArea } from './plotArea';
 import { normalizeViewportTwistRad } from './paperSheet';
-import { bboxUnion, emptyBBox, isBBoxValid, type BBox } from '@geom/index';
+import { emptyBBox, isBBoxValid, type BBox } from '@geom/index';
 import { type CadDocument, type DimStyle, type DimensionEntity, type LayoutConfig, PAPER_SIZES_MM, type PlotAreaChoice } from './types';
 import { isViewportUnusableForDimScale } from './viewportSheetCheck';
 
@@ -107,11 +108,11 @@ export function plotScalesForLayout(
     // Never derive dimension scale suggestions from tiny, empty or off-paper viewports.
     const usable = layout.viewports.filter((vp) => !isViewportUnusableForDimScale(doc, layout, vp));
     if (!usable.length) return [];
-    return usable.map((vp) =>
-      vp.scale > 0
-        ? { scale: vp.scale, estimated: false }
-        : estimateFit(doc, vp.width, vp.height, vp.viewTwistAngle, undefined, vp.frozenLayers),
-    ).filter((s): s is { scale: number; estimated: boolean } => s !== null);
+    return usable.map((vp) => {
+      if (vp.scale > 0) return { scale: vp.scale, estimated: false };
+      const vpDoc = viewportDocument(doc, vp);
+      return estimateFit(vpDoc, vp.width, vp.height, vp.viewTwistAngle, undefined, vp.frozenLayers);
+    }).filter((s): s is { scale: number; estimated: boolean } => s !== null);
   }
   if (layout.scale > 0) return [{ scale: layout.scale, estimated: false }];
   const { doc: areaDoc, windowBox } = resolvePlotArea(doc, plotArea);
@@ -140,15 +141,7 @@ function estimateFit(
   windowBox?: BBox,
   frozenLayers?: readonly string[],
 ): { scale: number; estimated: boolean } | null {
-  let bb = windowBox ?? emptyBBox();
-  if (!windowBox) {
-    const frozen = lowerFrozenSet(frozenLayers);
-    for (const e of doc.entities) {
-      if (!isEntityPlotted(e, doc, frozen) || e.type === 'xline' || e.type === 'ray') continue;
-      const eb = entityBBox(e, doc);
-      if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
-    }
-  }
+  const bb = windowBox ?? plotExtents(doc, doc.entities, { frozenLayers }) ?? emptyBBox();
   if (!isBBoxValid(bb) || widthMm <= 0 || heightMm <= 0) return null;
   const rawW = Math.max(1e-3, bb.maxX - bb.minX);
   const rawH = Math.max(1e-3, bb.maxY - bb.minY);
@@ -265,15 +258,16 @@ export function checkDimLegibility(doc: CadDocument, layout: LayoutConfig, plotA
     if (!usable.length) return null;
     const entries: Array<{ scale: number; estimated: boolean; sized: DimSizing[] }> = [];
     for (const vp of usable) {
+      const vpDoc = viewportDocument(doc, vp);
       const vpScale =
         vp.scale > 0
           ? { scale: vp.scale, estimated: false }
-          : estimateFit(doc, vp.width, vp.height, vp.viewTwistAngle, undefined, vp.frozenLayers);
+          : estimateFit(vpDoc, vp.width, vp.height, vp.viewTwistAngle, undefined, vp.frozenLayers);
       if (!vpScale) continue;
       entries.push({
         scale: vpScale.scale,
         estimated: vpScale.estimated,
-        sized: sizeDims(doc, vpScale.scale, lowerFrozenSet(vp.frozenLayers)),
+        sized: sizeDims(vpDoc, vpScale.scale, lowerFrozenSet(vp.frozenLayers)),
       });
     }
     return entries.length ? summarizeDimLegibility(doc, entries) : null;

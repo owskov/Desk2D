@@ -58,9 +58,9 @@ describe('Drafting workflows', () => {
     f.doc.layers.push({ ...f.doc.layers[0], name: 'Fold' });
     f.doc.currentLayer = 'Fold';
     f.run('OFFSET', '5', [50, 0], [50, 10]);
-    expect(f.doc.entities[1].layer).toBe('Fold');
-    f.run('OFFSET', 'Source', '3', [50, 0], [50, -10]);
-    expect(f.doc.entities[2].layer).toBe('0');
+    expect(f.doc.entities[1].layer).toBe('0');
+    f.run('OFFSET', 'Current', '3', [50, 0], [50, -10]);
+    expect(f.doc.entities[2].layer).toBe('Fold');
   });
 
   it('picks the block interior and marks a transformed bore without exploding the block', () => {

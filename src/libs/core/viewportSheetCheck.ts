@@ -7,12 +7,12 @@
  *
  * Pure functions only (no DOM, no React).
  */
-import { bboxUnion, emptyBBox, isBBoxValid, type BBox } from '@geom/index';
+import { emptyBBox, isBBoxValid, type BBox } from '@geom/index';
 import { isEntityVisible } from './colors';
-import { entityBBox } from './entityOps';
+import { plotExtents } from './plotExtents';
+import { viewportDocument } from './xrefLayerTable';
 import {
   arrangeViewports,
-  isLayerHiddenInViewport,
   paperDrawingArea,
   paperSheetSizeMm,
 } from './paperSheet';
@@ -52,17 +52,8 @@ function mmPerDocUnit(doc: Pick<CadDocument, 'settings'>): number {
 }
 
 function printableModelBBoxForViewport(doc: CadDocument, vp: PaperViewport): BBox {
-  const nonPrinting = new Set(doc.layers.filter((l) => l.printable === false).map((l) => l.name.toLowerCase()));
-  let bb = emptyBBox();
-  for (const e of doc.entities) {
-    if (!isEntityVisible(e, doc)) continue;
-    if (nonPrinting.has(e.layer.toLowerCase())) continue;
-    if (isLayerHiddenInViewport(vp, e.layer)) continue;
-    if (e.type === 'xline' || e.type === 'ray') continue;
-    const eb = entityBBox(e, doc);
-    if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
-  }
-  return bb;
+  const vpDoc = viewportDocument(doc, vp);
+  return plotExtents(vpDoc, vpDoc.entities, { frozenLayers: vp.frozenLayers }) ?? emptyBBox();
 }
 
 function docHasPrintableModelGeometry(doc: CadDocument): boolean {

@@ -153,6 +153,7 @@ import {
   trimEntityAtPoint,
   UserParameter,
   FREEZE_CURRENT_REFUSED,
+  setAllXrefLayers,
   layerMakeCurrent,
   auditAndRecoverDocument,
   auditDrawing,
@@ -161,6 +162,8 @@ import {
   resolveCommandName,
   type TableEntity,
   attributeDefaultValues,
+  newCopyValues,
+  perCopyBlockFields,
   isTypedCommaModeActive,
   lengthReadingLine,
   parseAngleExpr,
@@ -174,6 +177,19 @@ import {
   validateLengthenValue,
   type LengthenMode,
 } from '@core/lengthenText';
+import {
+  applyOffsetLayer,
+  hiddenOffsetLayerName,
+  isOffsetLayerOptionKeyword,
+  OFFSET_HIDDEN_LAYER_WARNING,
+  OFFSET_LAYER_INVALID_INPUT,
+  offsetLayerKeyword,
+  resolveInitialOffsetLayer,
+  resolveOffsetLayerMode,
+  resolveOffsetTargetLayerName,
+  writeOffsetLayerMode,
+  type OffsetLayerMode,
+} from '@core/offsetLayer';
 import { sameTableName, tableNameKey } from '@core/tableNames';
 import { isAngleInputStep, tryHandleAngleLockInput } from './angleInput';
 import { UNAVAILABLE_TEXT } from '@core/commandWords';
@@ -253,6 +269,7 @@ import { BOLTHOLES_CMD, boltHolesPicked, startBoltHoles } from './boltHoles';
 import { ARRAY_CLI_CMD, arrayObjectsPicked, handleArrayPromptInput, handleArrayPromptPoint, isArrayPromptPickStep, startArrayPrompts } from './arrayCommandLine';
 import { findBlocksNothingPicked, tryHandleFindBlocksInput, tryStartFindBlocksCommand } from './findBlocksCommand';
 import { isLayerMergePickStep, isLayerMergeTextStep, tryHandleLayerMergeInput, tryHandleLayerMergePoint, tryStartLayerMergeCommand } from './layerMergeCommand';
+import { isXrefLayerPickStep, tryHandleXrefLayerPickInput, tryHandleXrefLayerPickPoint, tryStartXrefLayerPick } from './xrefLayerCommands';
 import { isRenameTextStep, tryHandleRenameInput, tryStartRenameCommand } from './renameCommand';
 import {
   tryHandleV5CommandInput,
@@ -333,7 +350,9 @@ export interface ActiveCommandState {
   layerMerge?: { sources: string[]; target?: string };
   /** Pending text content for TEXT/LEADER */
   textCentered?: boolean;
-  offsetLayer?: 'Source' | 'Current';
+  offsetLayer?: OffsetLayerMode;
+  /** True when OFFSET layer toggles should persist to localStorage (false for scripts/LISP). */
+  offsetLayerPersist?: boolean;
   /** ERASE: objects this command has erased so far, so OOPS restores all of them (see `withEraseSession`). */
   erasedInCommand?: number;
   pendingText?: string;
@@ -351,6 +370,11 @@ export interface ActiveCommandState {
   pendingEntity?: CadEntity;
   /** PLACEBLOCK started from the Symbol Library palette: when it ends nothing stays selected (the next smart tool starts verb-first). */
   fromSymbolLibrary?: boolean;
+  /**
+   * PLACEBLOCK from the INSERT dialog (insert-feltvaerdier-01): the field values the next copy gets (the dialog's, then
+   * the last ones typed), and whether the value box asks for them at each further copy.
+   */
+  blockValues?: { values: Record<string, string>; ask: boolean };
   /** Payload for Block Editor / Attributes / XREF canvas flows (blockXrefCommands.ts). */
   blockXref?: BlockXrefPayload;
   /** PLACEENTITIES: prepared annotation entities that follow the cursor as a ghost until clicked.
@@ -522,6 +546,7 @@ export function createPlaceBlockCommandState(
   scaleY = 1,
   rotDeg = 0,
   pendingBlockDef?: BlockDefinition,
+  blockValues?: { values: Record<string, string>; ask: boolean },
 ): ActiveCommandState {
   const sx = Number.isFinite(scaleX) && scaleX !== 0 ? scaleX : 1;
   const sy = Number.isFinite(scaleY) && scaleY !== 0 ? scaleY : 1;
@@ -532,10 +557,65 @@ export function createPlaceBlockCommandState(
     mode: 'PLACE',
     pendingText: blockName,
     ...(pendingBlockDef ? { pendingBlockDef } : {}),
+    ...(blockValues ? { blockValues: { values: { ...blockValues.values }, ask: blockValues.ask } } : {}),
     numbers: [sx, sy, rot],
     points: [],
     prompt: placeBlockPrompt(blockName, sx, sy, rot, 0),
     options: PLACEBLOCK_OPTIONS,
+  };
+}
+
+/** PLACEBLOCK mode while the value box of the copy just placed is open (insert-feltvaerdier-01). */
+export const PLACEBLOCK_FIELD_VALUES = 'FIELD_VALUES';
+
+/**
+ * The value box at the copy just placed: Enter writes the typed values to that copy (part of the same undo step, so one
+ * Ctrl+Z removes the copy with its values) and the next copies get them too. `stopAsking` turns the box off.
+ */
+export function applyPlaceBlockFieldValues(
+  state: ActiveCommandState,
+  values: Readonly<Record<string, string>>,
+  stopAsking = false,
+): CommandActionResult {
+  if (state.name !== 'PLACEBLOCK' || !state.blockValues) return { nextState: state };
+  const insertId = state.mode === PLACEBLOCK_FIELD_VALUES ? state.entityIds?.[0] : undefined;
+  const merged = { ...state.blockValues.values, ...values };
+  const nextState: ActiveCommandState = {
+    ...state,
+    mode: 'PLACE',
+    entityIds: undefined,
+    blockValues: { values: merged, ask: state.blockValues.ask && !stopAsking },
+  };
+  const blockName = state.pendingText ?? '';
+  const logs = stopAsking ? ['PLACEBLOCK: Field values are no longer asked for: new copies get the last values.'] : [];
+  if (!insertId) return { nextState, logs };
+  const changes = Object.entries(values);
+  const summary = changes.map(([k, v]) => `${k} = "${v}"`).join(', ');
+  return {
+    nextState,
+    docPatch: (d) => {
+      const at = d.entities.findIndex((e) => e.id === insertId && e.type === 'insert');
+      if (at < 0 || changes.length === 0) return d;
+      const ins = d.entities[at] as InsertEntity;
+      const asked = new Set(perCopyBlockFields(d.blocks[ins.blockName]).map((f) => f.key));
+      const next = { ...(ins.attributes ?? {}) };
+      let changed = false;
+      for (const [k, v] of changes) {
+        if (!asked.has(k) || next[k] === v) continue;
+        next[k] = v;
+        changed = true;
+      }
+      if (!changed) return d;
+      const entities = d.entities.slice();
+      entities[at] = { ...ins, attributes: next };
+      return { ...d, entities };
+    },
+    pushUndo: false,
+    amendsLastStep: true,
+    logs: [
+      ...(summary ? [historyLine('PLACEBLOCK: Copy {n} of "{name}": {values}.', { n: state.step ?? 0, name: blockName, values: summary })] : []),
+      ...logs,
+    ],
   };
 }
 
@@ -1116,7 +1196,7 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (state.name === 'UX_PICK' && state.mode === 'array-path') return true;
   if (isArrayPromptPickStep(state)) return true;
   if (state.mode === 'SELECT' || state.mode === 'PICKOBJ') return true;
-  if (isLayerMergePickStep(state)) return true;
+  if (isLayerMergePickStep(state) || isXrefLayerPickStep(state)) return true;
   const powerPick = powerEditObjectPick(state);
   if (powerPick !== undefined) return powerPick;
   // Window / Crossing corners are raw canvas points: no OSNAP, no ORTHO squashing the box into a line.
@@ -1230,6 +1310,11 @@ export interface CommandActionResult {
    */
   preSolved?: boolean;
   pushUndo?: boolean;
+  /**
+   * With pushUndo false: the patch completes the last undo step (the values typed for the copy just placed), so one
+   * Ctrl+Z still removes the copy with its values, and the drawing counts as changed.
+   */
+  amendsLastStep?: boolean;
   /** Descriptive label recorded on the Undo stack so Ctrl+Z / UNDO reports what was undone. */
   undoLabel?: string;
   /** Structured post-action feedback for the Outcome Strip and PASS 2 canvas flash. */
@@ -1452,10 +1537,48 @@ export function invalidateLengthenState(state: ActiveCommandState): ActiveComman
   return state.name === 'LENGTHEN' ? lengthenWaitState(state, lengthenCurrentMode(state)) : state;
 }
 
-const offsetLayerOptions = [
-  { label: 'Source layer', labelDa: 'Kildelag', keyword: 'Source' },
-  { label: 'Current layer', labelDa: 'Aktivt lag', keyword: 'Current' },
-];
+function offsetLayerOptions(active: OffsetLayerMode) {
+  return [
+    { label: 'Source layer', labelDa: 'Kildelag', keyword: 'Source', ...(active === 'Source' ? { pressed: true } : {}) },
+    { label: 'Current layer', labelDa: 'Aktivt lag', keyword: 'Current', ...(active === 'Current' ? { pressed: true } : {}) },
+  ];
+}
+
+function offsetStep0State(
+  base: ActiveCommandState,
+  distVal: number,
+  mode: OffsetLayerMode,
+  kind: 'start' | 'selectOrDistance' | 'select' | 'next',
+): ActiveCommandState {
+  const layerText = mode === 'Source' ? 'Source' : 'Current';
+  const prompt =
+    kind === 'start'
+      ? `OFFSET Specify distance <${distVal}> or click object · Layer: ${layerText} [Source/Current]:`
+      : kind === 'selectOrDistance'
+        ? `OFFSET (Dist=${distVal}) Select object or enter distance · Layer: ${layerText} [Source/Current]:`
+        : kind === 'select'
+          ? `OFFSET (Dist=${distVal}) Select object to offset · Layer: ${layerText}:`
+          : `OFFSET (Dist=${distVal}) Select next object to offset or type new distance · Layer: ${layerText}:`;
+  return {
+    ...base,
+    step: 0,
+    mode: kind === 'select' || kind === 'next' ? 'PICK' : undefined,
+    entityIds: [],
+    numbers: [distVal],
+    offsetLayer: mode,
+    prompt,
+    options:
+      kind === 'start'
+        ? [
+            { label: '5', keyword: '5' },
+            { label: '10', keyword: '10' },
+            { label: '25', keyword: '25' },
+            { label: '50', keyword: '50' },
+            ...offsetLayerOptions(mode),
+          ]
+        : offsetLayerOptions(mode),
+  };
+}
 
 /** FILLET waits for its first pick with the same instruction and options at the start, after a radius change and after every corner. */
 function filletFirstPick(state: ActiveCommandState, radius: number): ActiveCommandState {
@@ -1848,6 +1971,110 @@ function scaleSelection(d: CadDocument, ids: ReadonlySet<string>, center: Point2
   };
 }
 
+/**
+ * MIRROR reverses every arc's CCW winding (`startAngle` ↔ `endAngle`), so non-arcLength dimension refs
+ * attached to a mirrored arc's `start` or `end` swap roles to keep tracking the mirrored geometric point.
+ * `arcLength` keeps `start`/`end` in CCW order so its sweep stays on the mirrored arc itself.
+ */
+function swapMirroredArcDimRefs(dim: DimensionEntity, mirroredArcIds: ReadonlySet<string>): DimensionEntity {
+  if (mirroredArcIds.size === 0 || dim.dimType === 'arcLength') return dim;
+  const swap = (ref: DimensionEntity['assocRef1']): DimensionEntity['assocRef1'] => {
+    if (!ref || !mirroredArcIds.has(ref.entityId)) return ref;
+    if (ref.pointRole === 'start') return { ...ref, pointRole: 'end' };
+    if (ref.pointRole === 'end') return { ...ref, pointRole: 'start' };
+    return ref;
+  };
+  const r1 = swap(dim.assocRef1);
+  const r2 = swap(dim.assocRef2);
+  const r3 = swap(dim.assocRef3);
+  if (r1 === dim.assocRef1 && r2 === dim.assocRef2 && r3 === dim.assocRef3) return dim;
+  return { ...dim, assocRef1: r1, assocRef2: r2, assocRef3: r3 };
+}
+
+/**
+ * True when an unlocked, unselected associative dimension's entire definition belongs to `ids`, so mirroring
+ * its text/frame/sector along with the geometry keeps angular sectors, radius rim angles, linear orientation
+ * (e.g. across a 45° axis), and arc-length winding exact. Ordinate dimensions stay on their drawing origin.
+ */
+function shouldMirrorAssociatedDim(e: DimensionEntity, d: CadDocument, ids: ReadonlySet<string>): boolean {
+  if (ids.has(e.id) || isEntityLocked(e, d)) return false;
+  if (e.dimType === 'ordinate') return false;
+  const inSet = (ref: DimensionEntity['assocRef1']) => Boolean(ref && ids.has(ref.entityId));
+  switch (e.dimType) {
+    case 'linear':
+    case 'aligned':
+      return inSet(e.assocRef1) && inSet(e.assocRef2);
+    case 'angular':
+      if (e.assocRef2?.pointRole === 'edge' && e.assocRef3?.pointRole === 'edge') {
+        return inSet(e.assocRef2) && inSet(e.assocRef3);
+      }
+      return Boolean(e.p3) && inSet(e.assocRef1) && inSet(e.assocRef2) && inSet(e.assocRef3);
+    case 'radius':
+    case 'diameter':
+    case 'jogged':
+      return inSet(e.assocRef1) && (!e.assocRef2 || inSet(e.assocRef2));
+    case 'arcLength':
+      return Boolean(e.p3) && inSet(e.assocRef1) && inSet(e.assocRef2) && inSet(e.assocRef3);
+    default:
+      return false;
+  }
+}
+
+/** MIRROR with "erase source": transforms in place keeping entity IDs, groups, handles, and live links. */
+function mirrorSelection(
+  d: CadDocument,
+  ids: ReadonlySet<string>,
+  p1: Point2D,
+  p2: Point2D,
+): { doc: CadDocument; logs: string[] } {
+  const mirroredArcIds = new Set<string>();
+  for (const e of d.entities) {
+    if (e.type === 'arc' && ids.has(e.id)) mirroredArcIds.add(e.id);
+  }
+  const entities = d.entities.map((e) => {
+    if (ids.has(e.id)) {
+      const m = mirrorEntity(e, p1, p2);
+      return m.type === 'dimension' ? swapMirroredArcDimRefs(m, mirroredArcIds) : m;
+    }
+    if (e.type === 'dimension') {
+      if (shouldMirrorAssociatedDim(e, d, ids)) {
+        return swapMirroredArcDimRefs(mirrorEntity(e, p1, p2), mirroredArcIds);
+      }
+      if (mirroredArcIds.size > 0) {
+        return swapMirroredArcDimRefs(e, mirroredArcIds);
+      }
+    }
+    return e;
+  });
+  let layouts = d.layouts;
+  if (mirroredArcIds.size > 0) {
+    let layoutsChanged = false;
+    const nextLayouts = d.layouts.map((l) => {
+      if (!l.paperEntities?.length) return l;
+      let paperChanged = false;
+      const paperEntities = l.paperEntities.map((pe) => {
+        if (pe.type !== 'dimension') return pe;
+        const swapped = swapMirroredArcDimRefs(pe, mirroredArcIds);
+        if (swapped !== pe) paperChanged = true;
+        return swapped;
+      });
+      if (!paperChanged) return l;
+      layoutsChanged = true;
+      return { ...l, paperEntities };
+    });
+    if (layoutsChanged) layouts = nextLayouts;
+  }
+  const nextDoc: CadDocument = { ...d, entities, layouts };
+  const moved = rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc, ids).doc;
+  const identity = new Map<string, string>();
+  for (const id of ids) identity.set(id, id);
+  const adapted = adaptRulesToMirror(moved, identity);
+  return {
+    doc: adapted.doc,
+    logs: adapted.removed > 0 ? [paramMsg('mirrorRulesRemoved', { cmd: 'MIRROR', n: adapted.removed })] : [],
+  };
+}
+
 /** ALIGN turns (and with Scale resizes) the objects in place: their axis and size rules follow as for ROTATE / SCALE. */
 function alignSelection(
   d: CadDocument, byId: ReadonlyMap<string, CadEntity>, ids: ReadonlySet<string>, factor: number,
@@ -1879,10 +2106,16 @@ function rotateResultLogs(doc: CadDocument, ids: ReadonlySet<string>, isCopy: bo
   return logs;
 }
 
+export interface StartCommandOptions {
+  /** True when started from a `.scr` script or AutoLISP so interactive UI preferences do not override script defaults. */
+  fromScript?: boolean;
+}
+
 export function startCommand(
   cmdName: string,
   doc: CadDocument,
   selectedIds: ReadonlySet<string>,
+  opts?: StartCommandOptions,
 ): CommandActionResult {
   const name = cmdName.toUpperCase();
   // laast-lag-besked-01: an edit command never asks to select again what is already selected but locked. All locked:
@@ -1893,17 +2126,18 @@ export function startCommand(
     const split = splitLocked(doc, selectedIds);
     if (split.locked.length > 0) {
       if (split.editable.length === 0) return lockedRefusal(null, name, split);
-      const res = startCommandInner(name, doc, new Set(split.editable.map((e) => e.id)));
+      const res = startCommandInner(name, doc, new Set(split.editable.map((e) => e.id)), opts);
       return { ...res, logs: [lockedSkippedLine(name, split.locked.length), ...(res.logs ?? [])] };
     }
   }
-  return startCommandInner(cmdName, doc, selectedIds);
+  return startCommandInner(cmdName, doc, selectedIds, opts);
 }
 
 function startCommandInner(
   cmdName: string,
   doc: CadDocument,
   selectedIds: ReadonlySet<string>,
+  opts?: StartCommandOptions,
 ): CommandActionResult {
   const name = cmdName.toUpperCase();
   const bxStart = tryStartBlockXrefCommand(name, doc, selectedIds);
@@ -1912,6 +2146,8 @@ function startCommandInner(
   if (findBlocksStart) return findBlocksStart;
   const layerMergeStart = tryStartLayerMergeCommand(name, doc, selectedIds);
   if (layerMergeStart) return layerMergeStart;
+  const xrefLayerPick = tryStartXrefLayerPick(name, doc, selectedIds);
+  if (xrefLayerPick) return xrefLayerPick;
   const renameStart = tryStartRenameCommand(name, doc, selectedIds);
   if (renameStart) return renameStart;
   const sheetStart = tryStartSheetCommand(name, doc, selectedIds);
@@ -2200,7 +2436,8 @@ function startCommandInner(
     case 'LAYON':
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })) }),
+        // The Xref layers (`x|A`) too, as the layer list shows them (xref-lag-i-laglisten-01).
+        docPatch: (d) => setAllXrefLayers({ ...d, layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })) }, { visible: true, frozen: false }),
         pushUndo: !doc.activeTraceId,
         logs: ['LAYON: All layers turned On and Thawed.'],
       };
@@ -2218,7 +2455,8 @@ function startCommandInner(
       if (name === 'LAYISO') {
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, currentLayer: targetLayer, layers: d.layers.map((l) => ({ ...l, visible: l.name === targetLayer })) }),
+          // Facit: LAYISO turns the Xref layers (`x|A`) off as well (xref-lag-i-laglisten-01).
+          docPatch: (d) => setAllXrefLayers({ ...d, currentLayer: targetLayer, layers: d.layers.map((l) => ({ ...l, visible: l.name === targetLayer })) }, { visible: false }),
           pushUndo: !doc.activeTraceId,
           logs: [`LAYISO: Isolated layer "${targetLayer}".`],
         };
@@ -2978,23 +3216,28 @@ function startCommandInner(
       };
     }
 
-    case 'OFFSET':
+    case 'OFFSET': {
+      const distVal = doc.settings.offsetDist || 10;
+      const fromScript = Boolean(opts?.fromScript);
+      const layerMode = resolveInitialOffsetLayer(fromScript ? 'script' : 'interactive');
       return {
-        nextState: {
-          name: 'OFFSET',
-          step: 0,
-          numbers: [doc.settings.offsetDist || 10],
-          prompt: `OFFSET Specify distance <${doc.settings.offsetDist || 10}> or click object · Layer: Current [Source/Current]:`,
-          options: [
-            { label: '5', keyword: '5' },
-            { label: '10', keyword: '10' },
-            { label: '25', keyword: '25' },
-            { label: '50', keyword: '50' },
-            ...offsetLayerOptions,
-          ],
-          points: [],
-        },
+        nextState: offsetStep0State(
+          {
+            name: 'OFFSET',
+            step: 0,
+            numbers: [distVal],
+            offsetLayer: layerMode,
+            offsetLayerPersist: !fromScript,
+            prompt: '',
+            options: [],
+            points: [],
+          },
+          distVal,
+          layerMode,
+          'start',
+        ),
       };
+    }
 
     case 'TRIM':
       return { nextState: trimPickState() };
@@ -3719,6 +3962,8 @@ function handleCommandPointInner(
 ): CommandActionResult {
   const layerMergePt = tryHandleLayerMergePoint(state, worldPt, doc, pickTol);
   if (layerMergePt) return layerMergePt;
+  const xrefLayerPt = tryHandleXrefLayerPickPoint(state, worldPt, doc, pickTol);
+  if (xrefLayerPt) return xrefLayerPt;
   const arrayPt = handleArrayPromptPoint(state, worldPt, doc, pickTol);
   if (arrayPt) return arrayPt;
   if (state.name === 'ROTATE') {
@@ -3799,7 +4044,8 @@ function handleCommandPointInner(
         };
       }
     }
-    const attributes = attributeDefaultValues(blockDef.attDefs);
+    // From the INSERT dialog the copy gets the values typed there (then the last ones typed in the value box).
+    const attributes = state.blockValues ? newCopyValues(blockDef, state.blockValues.values) : attributeDefaultValues(blockDef.attDefs);
     // Electrical symbols get the next free reference designator (F1, S1, H1, H2 …) instead of "H?"
     const designatorPrefix = attributes && attributes.TAG?.endsWith('?') ? getDesignatorPrefix(blockDef) : null;
     const designator = designatorPrefix ? nextFreeDesignator(doc, designatorPrefix) : null;
@@ -3816,13 +4062,16 @@ function handleCommandPointInner(
     };
     const placedCount = (state.step ?? 0) + 1;
     const pendingDef = state.pendingBlockDef;
+    // insert-feltvaerdier-01: the first copy has the dialog's values; each further copy gets a value box at it.
+    const askNow = Boolean(state.blockValues?.ask) && placedCount > 1 && perCopyBlockFields(blockDef).length > 0;
     const extraDefs = state.pendingBlockDefs;
     const extraLayers = state.pendingLayers;
     return {
       nextState: {
         ...state,
         step: placedCount,
-        mode: 'PLACE',
+        mode: askNow ? PLACEBLOCK_FIELD_VALUES : 'PLACE',
+        entityIds: askNow ? [ins.id] : undefined,
         basePoint: worldPt,
         prompt: placeBlockPrompt(blockName, sx, sy, rotDeg, placedCount),
       },
@@ -5159,15 +5408,17 @@ function handleCommandPointInner(
 
     case 'OFFSET': {
       const distance = state.numbers?.[0] ?? doc.settings.offsetDist ?? (doc.settings.units === 'in' ? 0.5 : 10);
+      const layerMode = resolveOffsetLayerMode(state.offsetLayer);
       if (!state.entityIds || state.entityIds.length === 0) {
         const hit = pickEntityAt(doc, worldPt, pickTol);
         if (!hit) return { nextState: state, logs: ['OFFSET: No object at click point.'] };
-        // AutoCAD LT 2027 refuses it too: "The object is on a locked layer."
+        // Refuses objects on locked layers, matching COPY/MOVE/TRIM/EXTEND/FILLET/LENGTHEN.
         if (isEntityLocked(hit, doc)) return lockedPick(state, 'OFFSET', hit, doc);
         return {
           nextState: {
             ...state,
             step: 1,
+            mode: undefined,
             entityIds: [hit.id],
             prompt: `OFFSET (Dist=${distance}) Click side to offset:`,
             options: [],
@@ -5175,23 +5426,30 @@ function handleCommandPointInner(
         };
       }
       const target = doc.entities.find((e) => e.id === state.entityIds![0]);
-      if (!target) return { nextState: { ...state, entityIds: [], step: 0 } };
+      if (!target) return { nextState: offsetStep0State(state, distance, layerMode, 'next') };
+      if (isEntityLocked(target, doc)) {
+        return lockedPick(offsetStep0State(state, distance, layerMode, 'next'), 'OFFSET', target, doc);
+      }
       const res = offsetEntity(target, distance, worldPt);
       if (!res) {
-        return { nextState: { ...state, entityIds: [], step: 0 }, logs: ['OFFSET: Cannot offset this entity or distance too large.'] };
+        return {
+          nextState: offsetStep0State(state, distance, layerMode, 'next'),
+          logs: ['OFFSET: Cannot offset this entity or distance too large.'],
+        };
       }
+      const destLayer = resolveOffsetTargetLayerName(target, layerMode, doc);
+      const hiddenLayer = hiddenOffsetLayerName(doc, destLayer);
+      const hiddenWarning = hiddenLayer ? historyLine(OFFSET_HIDDEN_LAYER_WARNING, { layer: hiddenLayer }) : null;
       return {
-        nextState: {
-          ...state,
-          step: 0,
-          mode: 'PICK',
-          entityIds: [],
-          prompt: `OFFSET (Dist=${distance}) Select next object to offset or type new distance · Layer: ${state.offsetLayer ?? 'Current'}:`,
-          options: offsetLayerOptions,
-        },
-        docPatch: (d) => ({ ...d, entities: [...d.entities, state.offsetLayer === 'Source' ? res : { ...res, layer: d.currentLayer }], settings: { ...d.settings, offsetDist: distance } }),
+        nextState: offsetStep0State(state, distance, layerMode, 'next'),
+        docPatch: (d) => ({
+          ...d,
+          entities: [...d.entities, applyOffsetLayer(res, layerMode, d)],
+          settings: { ...d.settings, offsetDist: distance },
+        }),
         pushUndo: true,
-        logs: [`OFFSET: Created offset copy at distance ${distance}.`],
+        logs: [`OFFSET: Created offset copy at distance ${distance}.`, ...(hiddenWarning ? [hiddenWarning] : [])],
+        ...(hiddenWarning ? { outcome: { cmd: 'OFFSET', summary: hiddenWarning, tone: 'warn' as const } } : {}),
       };
     }
 
@@ -6524,7 +6782,9 @@ function handleCommandPointInner(
               ? 'LENGTHEN: New length must be greater than zero.'
               : reason === 'arc_full'
                 ? 'LENGTHEN: Arc cannot be lengthened to a full circle.'
-                : 'LENGTHEN: Click an open line, arc, polyline, or spline.';
+                : reason === 'spline_invalid'
+                  ? 'LENGTHEN: This spline cannot be lengthened accurately and was left unchanged.'
+                  : 'LENGTHEN: Click an open line, arc, polyline, or spline.';
         return { nextState: state, logs: [msg] };
       }
       const rawLengthenDoc: CadDocument = {
@@ -6941,10 +7201,31 @@ function handleCommandInputInner(
     return { nextState: { ...trimPickState(), mode: 'BOUNDARY', options: [],
       prompt: 'TRIM Click the cutting boundary to use for the next cut:' } };
   }
-  if (state.name === 'OFFSET' && state.step === 0 && /^(s|source|c|current)$/i.test(rawInput.trim())) {
-    const offsetLayer = /^s/i.test(rawInput.trim()) ? 'Source' : 'Current';
-    return { nextState: { ...state, offsetLayer, options: offsetLayerOptions,
-      prompt: `OFFSET (Dist=${state.numbers?.[0]}) Select object or enter distance · Layer: ${offsetLayer} [Source/Current]:` } };
+  if (state.name === 'OFFSET' && state.step === 0) {
+    const curDist = state.numbers?.[0] ?? doc.settings.offsetDist ?? (doc.settings.units === 'in' ? 0.5 : 10);
+    const curLayer = resolveOffsetLayerMode(state.offsetLayer);
+    const chosenLayer = offsetLayerKeyword(rawInput);
+    if (chosenLayer) {
+      if (state.offsetLayerPersist !== false) writeOffsetLayerMode(chosenLayer);
+      return { nextState: offsetStep0State(state, curDist, chosenLayer, 'selectOrDistance') };
+    }
+    if (state.mode === 'LAYER') {
+      if (!rawInput.trim()) {
+        return { nextState: offsetStep0State(state, curDist, curLayer, 'selectOrDistance') };
+      }
+      return { nextState: state, logs: [historyLine(OFFSET_LAYER_INVALID_INPUT)] };
+    }
+    if (isOffsetLayerOptionKeyword(rawInput)) {
+      const layerText = curLayer === 'Source' ? 'Source' : 'Current';
+      return {
+        nextState: {
+          ...state,
+          mode: 'LAYER',
+          prompt: `OFFSET Enter layer option for offset objects [Source/Current] <${layerText}>:`,
+          options: offsetLayerOptions(curLayer),
+        },
+      };
+    }
   }
   if (state.name === 'PLACETABLE') {
     const t = rawInput.trim();
@@ -6997,6 +7278,8 @@ function handleCommandInputInner(
   if (findBlocksIn) return findBlocksIn;
   const layerMergeIn = tryHandleLayerMergeInput(state, rawInput, doc);
   if (layerMergeIn) return layerMergeIn;
+  const xrefLayerIn = tryHandleXrefLayerPickInput(state, rawInput);
+  if (xrefLayerIn) return xrefLayerIn;
   const renameIn = tryHandleRenameInput(state, rawInput, doc);
   if (renameIn) return renameIn;
   const sheetIn = tryHandleSheetCommandInput(state, rawInput, doc);
@@ -7530,6 +7813,20 @@ function handleCommandInputInner(
     const sy = state.numbers?.[1] ?? sx;
     const rotDeg = state.numbers?.[2] ?? 0;
     const makePrompt = (nsx: number, nsy: number, nrot: number, count: number) => placeBlockPrompt(blockName, nsx, nsy, nrot, count);
+    // ASK turns the value box at each new copy on or off (insert-feltvaerdier-01).
+    if (state.blockValues && (upper === 'ASK' || upper === 'ASKOFF' || upper === 'ASKON')) {
+      const ask = upper === 'ASK' ? !state.blockValues.ask : upper === 'ASKON';
+      return {
+        nextState: { ...state, mode: 'PLACE', entityIds: undefined, blockValues: { ...state.blockValues, ask } },
+        logs: [ask ? 'PLACEBLOCK: Field values are asked for at each new copy.' : 'PLACEBLOCK: Field values are no longer asked for: new copies get the last values.'],
+      };
+    }
+    // The value box of the last copy is open: an empty Enter keeps its values; anything else works as while placing.
+    if (state.mode === PLACEBLOCK_FIELD_VALUES) {
+      const placing: ActiveCommandState = { ...state, mode: 'PLACE', entityIds: undefined };
+      if (!trimmed) return { nextState: placing, logs: [] };
+      return handleCommandInputInner(placing, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta);
+    }
 
     // Palette ⟲ 90° / ⇋ Flip pressed while the Angle…/Scale… prompt is open: leave the prompt and apply them.
     if ((state.mode === 'ROTATE_INPUT' || state.mode === 'SCALE_INPUT') && /^(R|R90|R-90|R270|F|FLIP)$/.test(upper)) {
@@ -7730,14 +8027,9 @@ function handleCommandInputInner(
     }
     if (state.name === 'OFFSET' && state.step === 0 && state.mode !== 'PICK') {
       const defDist = state.numbers?.[0] ?? doc.settings.offsetDist ?? (doc.settings.units === 'in' ? 0.5 : 10);
+      const layerMode = resolveOffsetLayerMode(state.offsetLayer);
       return {
-        nextState: {
-          ...state,
-          mode: 'PICK',
-          numbers: [defDist],
-          prompt: `OFFSET (Dist=${defDist}) Select object to offset · Layer: ${state.offsetLayer ?? 'Current'}:`,
-          options: offsetLayerOptions,
-        },
+        nextState: offsetStep0State(state, defDist, layerMode, 'select'),
         docPatch: (d) => ({ ...d, settings: { ...d.settings, offsetDist: defDist } }),
       };
     }
@@ -8601,8 +8893,8 @@ function handleCommandInputInner(
       }
       return { nextState: lengthenReadyState(state, curMode, parsed.value) };
     }
-    if (parsed.kind === 'point' && !isTypedCommaModeActive() && !state.mode?.startsWith('WAIT_')) {
-      // Scripts and LISP pass x,y coordinates to pick an object after setting Delta/Percent/Total.
+    if (parsed.kind === 'point' && !state.mode?.startsWith('WAIT_')) {
+      // Typed coordinates (e.g. 9.5,0 or 9,5;0) and scripts/LISP pick an object after setting Delta/Percent/Total.
     } else {
       return { nextState: lengthenWaitState(state, curMode), logs: [LENGTHEN_MESSAGES.invalidInput[curMode]] };
     }
@@ -8742,14 +9034,9 @@ function handleCommandInputInner(
 
   // OFFSET distance
   if (state.name === 'OFFSET' && parsed.kind === 'number' && parsed.value > 0) {
+    const layerMode = resolveOffsetLayerMode(state.offsetLayer);
     return {
-      nextState: {
-        ...state,
-        mode: 'PICK',
-        numbers: [parsed.value],
-        prompt: `OFFSET (Dist=${parsed.value}) Select object to offset · Layer: ${state.offsetLayer ?? 'Current'}:`,
-        options: offsetLayerOptions,
-      },
+      nextState: offsetStep0State(state, parsed.value, layerMode, 'select'),
       docPatch: (d) => ({ ...d, settings: { ...d.settings, offsetDist: parsed.value } }),
     };
   }
@@ -9350,43 +9637,31 @@ function handleCommandInputInner(
 function executeMirror(state: ActiveCommandState, doc: CadDocument, eraseSource: boolean): CommandActionResult {
   const [p1, p2] = state.points;
   const ids = new Set(state.entityIds ?? []);
+  if (eraseSource) {
+    const count = doc.entities.reduce((n, e) => n + (ids.has(e.id) ? 1 : 0), 0);
+    return {
+      nextState: null,
+      docPatch: (d) => mirrorSelection(d, ids, p1, p2).doc,
+      pushUndo: true,
+      selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
+      logs: [`MIRROR: Mirrored ${count} object(s) (source erased).`, ...mirrorSelection(doc, ids, p1, p2).logs],
+    };
+  }
   const srcEntities = doc.entities.filter((e) => ids.has(e.id));
-  const mirrored = cloneEntitySetWithRemap(srcEntities, (e) => mirrorEntity(e, p1, p2));
-  // Erase source: a wire stays connected to the mirrored symbol (and is rerouted) instead of going with the erased
-  // original. The copies come back in source order.
-  const moved = new Map(eraseSource ? srcEntities.map((e, i) => [e.id, mirrored[i].id] as const) : []);
-  const to = (id: string) => moved.get(id) ?? id;
-  const lostRules = eraseSource
-    ? adaptRulesToMirror({ ...doc, entities: [...doc.entities.filter((e) => !ids.has(e.id)), ...mirrored] }, moved).removed
-    : 0;
+  const rawMirrored = cloneEntitySetWithRemap(srcEntities, (e) => mirrorEntity(e, p1, p2));
+  const copiedArcIds = new Set(rawMirrored.filter((e) => e.type === 'arc').map((e) => e.id));
+  const mirrored = copiedArcIds.size > 0
+    ? rawMirrored.map((e) => (e.type === 'dimension' ? swapMirroredArcDimRefs(e, copiedArcIds) : e))
+    : rawMirrored;
   return {
     nextState: null,
     docPatch: (d) => {
-      const nextDoc: CadDocument = {
-        ...d,
-        entities: [...(eraseSource ? d.entities.filter((e) => !ids.has(e.id)) : d.entities), ...mirrored],
-        ...(moved.size && d.wireNets?.length ? {
-          wireNets: d.wireNets.map((n) => ({
-            ...n,
-            entityId: to(n.entityId),
-            labelEntityId: n.labelEntityId && to(n.labelEntityId),
-            from: { ...n.from, insertId: to(n.from.insertId) },
-            to: { ...n.to, insertId: to(n.to.insertId) },
-          })),
-        } : {}),
-      };
-      const done = rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc).doc;
-      // The originals' rules move to their mirrored copies where they still hold (gns-parametrisk-01).
-      return eraseSource ? adaptRulesToMirror(done, moved).doc : done;
+      const nextDoc: CadDocument = { ...d, entities: [...d.entities, ...mirrored] };
+      return rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc).doc;
     },
     pushUndo: true,
-    selection: doc.settings.persistentSelection
-      ? new Set(eraseSource ? mirrored.map((e) => e.id) : ids)
-      : new Set(),
-    logs: [
-      `MIRROR: Mirrored ${mirrored.length} object(s)${eraseSource ? ' (source erased)' : ''}.`,
-      ...(lostRules > 0 ? [paramMsg('mirrorRulesRemoved', { cmd: 'MIRROR', n: lostRules })] : []),
-    ],
+    selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
+    logs: [`MIRROR: Mirrored ${mirrored.length} object(s).`],
   };
 }
 
@@ -9693,9 +9968,9 @@ export function computeCommandPreview(
     case 'OFFSET':
       if (state.entityIds && state.entityIds.length === 1) {
         const target = doc.entities.find((e) => e.id === state.entityIds![0]);
-        if (target) {
+        if (target && !isEntityLocked(target, doc)) {
           const preview = offsetEntity(target, state.numbers?.[0] ?? doc.settings.offsetDist, cursor);
-          if (preview) entities.push(state.offsetLayer === 'Source' ? preview : { ...preview, layer: doc.currentLayer });
+          if (preview) entities.push(applyOffsetLayer(preview, state.offsetLayer, doc));
         }
       }
       break;
@@ -9907,6 +10182,9 @@ export function computeCommandPreview(
         const sx = state.numbers?.[0] ?? 1;
         const sy = state.numbers?.[1] ?? sx;
         const rotDeg = state.numbers?.[2] ?? 0;
+        // The ghost shows the values the next copy gets (the last ones typed), not the block's defaults.
+        const blockDef = doc.blocks[blockName] ?? state.pendingBlockDef;
+        const attributes = state.blockValues && blockDef ? newCopyValues(blockDef, state.blockValues.values) : undefined;
         entities.push({
           ...base(),
           type: 'insert',
@@ -9915,6 +10193,7 @@ export function computeCommandPreview(
           scaleX: sx,
           scaleY: sy,
           rotation: rotDeg * DEG2RAD,
+          ...(attributes ? { attributes } : {}),
         });
       }
       break;

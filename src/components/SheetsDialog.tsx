@@ -17,6 +17,8 @@ import {
   untouchedSheetsLeftOutText,
   sheetPrintsNothing,
   formatSheetLabelWithPaper,
+  viewportDocument,
+  xrefLayerGroups,
 } from '@core/index';
 import {
   arrangeViewports,
@@ -116,7 +118,8 @@ function ViewCentre({ doc, vp, da, onPick }: {
   const ref = React.useRef<HTMLCanvasElement>(null);
   const rasterImageRev = useSyncExternalStore(subscribeRasterImageReady, getRasterImageReadyRev);
   const width = 560, height = 220;
-  const fit = viewportFitBox(doc, vp.frozenLayers);
+  const shown = viewportDocument(doc, vp);
+  const fit = viewportFitBox(shown, vp.frozenLayers);
   const camera = {
     ...fit.center,
     zoom: 0.9 * Math.min(width / Math.max(0.001, fit.size.width), height / Math.max(0.001, fit.size.height)),
@@ -126,8 +129,8 @@ function ViewCentre({ doc, vp, da, onPick }: {
     if (!ctx) return;
     const frozen = new Set(vp.frozenLayers.map(name => name.toLowerCase()));
     renderCadScene(ctx, width, height, {
-      ...doc, activeSpace: 'model', tiledVports: 'single', camera,
-      entities: frozen.size ? doc.entities.filter(e => !frozen.has(e.layer.toLowerCase())) : doc.entities,
+      ...shown, activeSpace: 'model', tiledVports: 'single', camera,
+      entities: frozen.size ? shown.entities.filter(e => !frozen.has(e.layer.toLowerCase())) : shown.entities,
       settings: { ...doc.settings, gridVisible: false },
     }, {
       selectedIds: new Set(), hoveredId: null, hoveredGrip: null, activeGrip: null,
@@ -797,6 +800,32 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                               </button>
                             );
                           })}
+                          {/* xref-lag-i-laglisten-01: an Xref's layers are `x|A`, apart from this drawing's A. */}
+                          {xrefLayerGroups(doc).map((g) => (
+                            <details key={g.name} className="vp-xref-layers" data-testid="vp-xref-layers" style={{ flex: '1 0 100%' }}>
+                              <summary style={{ fontSize: 10, color: 'var(--text-dim)', cursor: 'pointer' }}>
+                                {trFmt('Xref {name}: {count} layers', { name: g.name, count: g.layers.length }, uiLang)}
+                              </summary>
+                              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
+                                {g.layers.map((r) => {
+                                  const frozen = isLayerHiddenInViewport(vp, r.qualified);
+                                  return (
+                                    <button
+                                      key={r.qualified}
+                                      type="button"
+                                      aria-pressed={frozen}
+                                      data-layer={r.qualified}
+                                      className={`mini-btn ${frozen ? 'accent' : ''}`}
+                                      style={{ flex: '0 0 auto', fontSize: 9.5, height: 18, padding: '0 5px' }}
+                                      onClick={() => updateViewport(vp.id, (v) => setLayerHiddenInViewport(v, r.qualified, !frozen))}
+                                    >
+                                      {frozen ? '⊘ ' : ''}{r.qualified}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </details>
+                          ))}
                         </div>
                       </div>
                     );
