@@ -9614,6 +9614,7 @@
   "recovery::Could not restore: {error}": "Restauration impossible : {error}",
   "recovery::Storage is full: the restored drawings have no new recovery copy yet. Save them (Ctrl+S).": "Le stockage est plein : les dessins restaurés n’ont pas encore de nouvelle copie de récupération. Enregistrez-les (Ctrl+S).",
   "recovery::Storage is full, so your latest changes have no recovery copy. Save the drawing (Ctrl+S).": "Le stockage est plein : vos dernières modifications n’ont pas de copie de récupération. Enregistrez le dessin (Ctrl+S).",
+  "recovery::This window cannot keep a crash-safe recovery copy (private window, or storage blocked or full). If the browser or PC crashes, up to a minute of work can be lost: save often (Ctrl+S).": "Cette fenêtre ne peut pas conserver de copie de récupération à l’abri d’un plantage (fenêtre privée, ou stockage bloqué ou plein). Si le navigateur ou le PC plante, jusqu’à une minute de travail peut être perdue : enregistrez souvent (Ctrl+S).",
   "recovery::Show the unsaved drawings Desk2D kept": "Afficher les dessins non enregistrés conservés par Desk2D",
   "app.history::Restored autosaved drawing {name} (1 object).": "Dessin enregistré automatiquement {name} restauré (1 objet).",
   "app.history::Restored autosaved drawing {name} ({count} objects).": "Dessin enregistré automatiquement {name} restauré ({count} objets).",

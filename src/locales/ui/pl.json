@@ -9614,6 +9614,7 @@
   "recovery::Could not restore: {error}": "Nie udało się przywrócić: {error}",
   "recovery::Storage is full: the restored drawings have no new recovery copy yet. Save them (Ctrl+S).": "Pamięć jest pełna: przywrócone rysunki nie mają jeszcze nowej kopii odzyskiwania. Zapisz je (Ctrl+S).",
   "recovery::Storage is full, so your latest changes have no recovery copy. Save the drawing (Ctrl+S).": "Pamięć jest pełna, więc ostatnie zmiany nie mają kopii odzyskiwania. Zapisz rysunek (Ctrl+S).",
+  "recovery::This window cannot keep a crash-safe recovery copy (private window, or storage blocked or full). If the browser or PC crashes, up to a minute of work can be lost: save often (Ctrl+S).": "To okno nie może przechować kopii odzyskiwania odpornej na awarię (okno prywatne albo pamięć zablokowana lub pełna). Jeśli przeglądarka lub komputer ulegnie awarii, możesz stracić do minuty pracy: zapisuj często (Ctrl+S).",
   "recovery::Show the unsaved drawings Desk2D kept": "Pokaż niezapisane rysunki zachowane przez Desk2D",
   "app.history::Restored autosaved drawing {name} (1 object).": "Przywrócono automatycznie zapisany rysunek {name} (1 obiekt).",
   "app.history::Restored autosaved drawing {name} ({count} objects).": "Przywrócono automatycznie zapisany rysunek {name} (obiekty: {count}).",

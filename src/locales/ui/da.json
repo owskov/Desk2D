@@ -9654,6 +9654,7 @@
   "recovery::Could not restore: {error}": "Kunne ikke gendanne: {error}",
   "recovery::Storage is full: the restored drawings have no new recovery copy yet. Save them (Ctrl+S).": "Lageret er fuldt: de gendannede tegninger har endnu ingen ny gendannelseskopi. Gem dem (Ctrl+S).",
   "recovery::Storage is full, so your latest changes have no recovery copy. Save the drawing (Ctrl+S).": "Lageret er fuldt, så dine seneste ændringer har ingen gendannelseskopi. Gem tegningen (Ctrl+S).",
+  "recovery::This window cannot keep a crash-safe recovery copy (private window, or storage blocked or full). If the browser or PC crashes, up to a minute of work can be lost: save often (Ctrl+S).": "Dette vindue kan ikke gemme en gendannelseskopi, der tåler et nedbrud (privat vindue, eller lageret er blokeret eller fuldt). Går browseren eller pc'en ned, kan op til et minuts arbejde gå tabt: gem ofte (Ctrl+S).",
   "recovery::Show the unsaved drawings Desk2D kept": "Vis de ugemte tegninger, som Desk2D har bevaret",
   "app.history::Restored autosaved drawing {name} (1 object).": "Gendannede autogemt tegning {name} (1 objekt).",
   "app.history::Restored autosaved drawing {name} ({count} objects).": "Gendannede autogemt tegning {name} ({count} objekter).",
