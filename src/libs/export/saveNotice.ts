@@ -44,6 +44,20 @@ export function arraysKeptNote(count: number): string {
 }
 const arraysKeptCount = (note: string) => Number(/^Arrays kept for Desk2D \((\d+)\)$/.exec(note)?.[1] ?? 0);
 
+/**
+ * e.g. `External references saved as empty blocks (2: grund.dwg, el.dwg)` (gns-lag-blokke-01): references read from a
+ * DXF (BLOCK 70 bit 4) are written to DWG as empty ordinary blocks, so the DWG loses the link. DXF and .f2d keep it.
+ */
+export function xrefLinksLostNote(names: readonly string[]): string {
+  return 'External references saved as empty blocks (' + names.length + ': ' + names.join(', ') + ')';
+}
+const xrefLinksLost = (note: string): { n: number; names: string } | null => {
+  const m = /^External references saved as empty blocks \((\d+): (.*)\)$/s.exec(note);
+  return m ? { n: Number(m[1]), names: m[2] } : null;
+};
+const xrefLinksSentence = (l: { n: number; names: string }, lang: AppLanguage) =>
+  say(l.n === 1 ? 'dwgAsk.xrefLinks.one' : 'dwgAsk.xrefLinks.many', lang, { n: l.n, names: l.names });
+
 /** e.g. `Parametric data omitted (constraints × 10, variables × 2)`: a DWG file keeps only the solved geometry. */
 export function parametricLossNote(constraints: number, variables: number): string {
   const parts = [...(constraints ? ['constraints × ' + constraints] : []), ...(variables ? ['variables × ' + variables] : [])];
@@ -325,6 +339,8 @@ function writerNote(note: string, lang: AppLanguage): string {
   if (xrefs) return say(xrefs === 1 ? 'dwgAsk.xrefs.one' : 'dwgAsk.xrefs.many', lang, { n: xrefs });
   const arrays = arrayLossCount(note);
   if (arrays) return say(arrays === 1 ? 'arrayExchange.log.one' : 'arrayExchange.log.many', lang, { n: arrays });
+  const links = xrefLinksLost(note);
+  if (links) return xrefLinksSentence(links, lang);
   const parametric = parametricParts(note);
   if (parametric) return say('dwgAsk.notKept', lang, { list: joinAnd(parametricItems(parametric, lang), lang) });
   const titleNote = translateTitleFieldNote(note, lang);
@@ -460,14 +476,15 @@ function dwgLosses(notices: readonly string[]) {
   const custom = notices.includes('Custom properties omitted');
   const metadata = notices.includes('Drawing metadata omitted');
   const named = (n: string) => isPalette(n) || !!loweredParts(n) || !!viewportParts(n) || !!wireLossCount(n) || !!annotativeLossCount(n) ||
-    !!layerStatesParts(n) || !!xrefBlocksCount(n) || !!parametricParts(n) || !!arrayLossCount(n) || !!dimensionLinkLossCount(n) ||
-    n === 'Custom properties omitted' || n === 'Drawing metadata omitted';
+    !!layerStatesParts(n) || !!xrefBlocksCount(n) || !!xrefLinksLost(n) || !!parametricParts(n) || !!arrayLossCount(n) ||
+    !!dimensionLinkLossCount(n) || n === 'Custom properties omitted' || n === 'Drawing metadata omitted';
   return {
     lowered: notices.map(loweredParts).find(Boolean) ?? null,
     // Arrays and dimensions without a link are named with their count, never as "other Desk2D data" (dwg-moenster-advarsel-01).
     arrays: notices.map(arrayLossCount).find(Boolean) ?? 0,
     links: notices.map(dimensionLinkLossCount).find(Boolean) ?? 0,
     xrefs: notices.map(xrefBlocksCount).find(Boolean) ?? 0,
+    xrefLinks: notices.map(xrefLinksLost).find(Boolean) ?? null,
     viewports: notices.map(viewportParts).find(Boolean) ?? null,
     states: notices.map(layerStatesParts).find(Boolean) ?? null,
     wires: notices.map(wireLossCount).find(Boolean) ?? 0,
@@ -477,7 +494,7 @@ function dwgLosses(notices: readonly string[]) {
   };
 }
 type DwgLosses = ReturnType<typeof dwgLosses>;
-const anyLoss = (l: DwgLosses) => !!(l.lowered || l.arrays || l.xrefs || l.viewports || l.states || l.wires || l.annotative ||
+const anyLoss = (l: DwgLosses) => !!(l.lowered || l.arrays || l.xrefs || l.xrefLinks || l.viewports || l.states || l.wires || l.annotative ||
   l.parametric || l.links || l.custom || l.metadata || l.other);
 
 /** Constraints, variables, custom properties and drawing metadata: named in one list, so the question stays short. */
@@ -495,6 +512,7 @@ function dwgLossParts(notices: readonly string[], lang: AppLanguage): string[] {
   const viewports = (l.viewports?.kept ?? 0) + (l.viewports?.dropped ?? 0);
   return [
     ...(l.xrefs ? [say(l.xrefs === 1 ? 'dwgAsk.part.xrefs.one' : 'dwgAsk.part.xrefs.many', lang, { n: l.xrefs })] : []),
+    ...(l.xrefLinks ? [say(l.xrefLinks.n === 1 ? 'dwgAsk.part.xrefLinks.one' : 'dwgAsk.part.xrefLinks.many', lang, { n: l.xrefLinks.n })] : []),
     ...(l.lowered ? [say('dwgAsk.part.lowered', lang, { list: loweredList(l.lowered, lang) })] : []),
     ...(l.arrays ? [say(l.arrays === 1 ? 'arrayExchange.part.one' : 'arrayExchange.part.many', lang, { n: l.arrays })] : []),
     ...(l.links ? [say(l.links === 1 ? 'dimLinkLoss.part.one' : 'dimLinkLoss.part.many', lang, { n: l.links })] : []),
@@ -522,6 +540,7 @@ export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): 
   if (losses.arrays) sentences.push(say(losses.arrays === 1 ? 'arrayExchange.dwgAsk.one' : 'arrayExchange.dwgAsk.many', lang, { n: losses.arrays }));
   // XREFs (dwg-xref-tab-01): Desk2D keeps them, other programs get blocks without the link to the source file.
   if (losses.xrefs) sentences.push(say(losses.xrefs === 1 ? 'dwgAsk.xrefs.one' : 'dwgAsk.xrefs.many', lang, { n: losses.xrefs }));
+  if (losses.xrefLinks) sentences.push(xrefLinksSentence(losses.xrefLinks, lang));
   const notKept = notKeptItems(losses, lang);
   if (notKept.length) sentences.push(say('dwgAsk.notKept', lang, { list: joinAnd(notKept, lang) }));
   // Viewports on the sheets are named on their own (director, 24/12): other CAD programs show the sheets without them.

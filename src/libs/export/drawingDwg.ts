@@ -1,4 +1,4 @@
-import { annotativeLossNote, exactPaletteNote, hasLoweredObjects, layerStatesNote, loweredNote, paletteNote, parametricLossNote, standardPaletteNote, wireLossNote, xrefBlocksNote } from './saveNotice';
+import { annotativeLossNote, exactPaletteNote, hasLoweredObjects, layerStatesNote, loweredNote, paletteNote, parametricLossNote, standardPaletteNote, wireLossNote, xrefBlocksNote, xrefLinksLostNote } from './saveNotice';
 import { annotativeObjectCount, inspectDxfExport } from '@dxf/writer';
 import { aciToHex, createDefaultLayers, hasMultilineAttributeValue, hexToClosestAci, type CadDocument, type CadEntity, type Layer } from '@core/index';
 import type { TauriInvokeFn } from '@core/appPreferences';
@@ -44,6 +44,10 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
   for (const issue of report.titleFields) notices.push(describeTitleFieldIssue(issue));
   // XREFs are blocks on FILE$0$LAYER layers: Desk2D opens them again as XREFs, other programs show blocks.
   if (report.xrefs) notices.push(xrefBlocksNote(report.xrefs));
+  // External references read from a DXF become empty blocks in DWG: the link to the file is lost (gns-lag-blokke-01).
+  const xrefLinks = Object.values(doc.blocks).filter(b => b.xref?.path && !b.name.startsWith('*'))
+    .map(b => b.xref!.path.split(/[\\/]/).pop() || b.xref!.path);
+  if (xrefLinks.length) notices.push(xrefLinksLostNote(xrefLinks));
   // Constraints and variables are named with their count (dwg-xref-tab-01): the DWG has only the solved geometry.
   if (doc.constraints?.length || doc.parameters?.length) notices.push(parametricLossNote(doc.constraints?.length ?? 0, doc.parameters?.length ?? 0));
   if (Object.keys(doc.customProperties ?? {}).length) notices.push('Custom properties omitted');

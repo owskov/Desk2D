@@ -20,6 +20,11 @@ export interface OpenReplacements {
   meshes: number;
   /** Groups that could not be kept as they were: an object is in one group only in Desk2D (grupper-lagtilstande-gem-01). */
   groups?: GroupReadLoss;
+  /**
+   * External references (DXF BLOCK 70 bit 4) Desk2D does not show, by file name without the folder. They are kept when
+   * the drawing is saved as DXF or .f2d (gns-lag-blokke-01).
+   */
+  xrefs?: string[];
 }
 
 export const emptyOpenReplacements = (): OpenReplacements => ({ linetypes: {}, hatchPatterns: {}, solidFills: {}, meshes: 0 });
@@ -51,7 +56,7 @@ export function noteSolidFill(r: OpenReplacements | undefined, type: string): vo
 
 export function hasOpenReplacements(r: OpenReplacements | undefined | null): r is OpenReplacements {
   return !!r && (r.meshes > 0 || Object.keys(r.linetypes).length > 0 || Object.keys(r.hatchPatterns).length > 0
-    || Object.keys(r.solidFills).length > 0 || hasGroupReadLoss(r.groups));
+    || Object.keys(r.solidFills).length > 0 || hasGroupReadLoss(r.groups) || (r.xrefs?.length ?? 0) > 0);
 }
 
 /** At most this many source names per target; the rest is "+N more" (never "+1 more": one more name is as short). */
@@ -123,6 +128,10 @@ function replacementParts(r: OpenReplacements): HistoryValue[] {
   }
   if (g?.empty.length) {
     parts.push(historyCount(g.empty.length, 'empty group {names} left out', 'empty groups {names} left out', { names: g.empty.join(', ') }));
+  }
+  if (r.xrefs?.length) {
+    parts.push(historyCount(r.xrefs.length, '1 external reference not shown ({names}), kept when saved as DXF or .f2d',
+      '{count} external references not shown ({names}), kept when saved as DXF or .f2d', { names: names(r.xrefs) }));
   }
   return parts;
 }

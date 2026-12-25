@@ -4,6 +4,8 @@
 import type { CadDocument, CadEntity } from '@core/index';
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
 import { historyLine, historyPart } from '@core/historyMessage';
+import { NO_LEFT_OUT, addLeftOut, type NestLeftOut } from './nestLeftOut';
+import { nestSheetsSummary } from './nestSheetFiles';
 
 export interface NestExportInfo {
   /** Packed parts (placements) in the drawing. */
@@ -18,9 +20,15 @@ export interface NestExportInfo {
   ask: boolean;
   /** The NEST runs involved. An answer is remembered for exactly this key. */
   key: string;
+  /** Packed parts per sheet, sheets of all runs in drawing order (empty for nests made before sheets were tagged). */
+  sheetParts: { sheet: number; parts: number }[];
+  /** What the runs left off their sheets: parts that did not fit, text and open lines on the parts. */
+  left: NestLeftOut;
 }
 
-export const NO_NEST_EXPORT: NestExportInfo = { packedParts: 0, originals: 0, doubled: false, sheetMarks: 0, ask: false, key: '' };
+export const NO_NEST_EXPORT: NestExportInfo = {
+  packedParts: 0, originals: 0, doubled: false, sheetMarks: 0, ask: false, key: '', sheetParts: [], left: NO_LEFT_OUT,
+};
 
 /** Reads the drawing only: it is never changed. Undo, Save and reopening .f2d give the same answer for the same drawing. */
 export function inspectNestExport(doc: Pick<CadDocument, 'entities'>): NestExportInfo {
@@ -37,12 +45,26 @@ export function inspectNestExport(doc: Pick<CadDocument, 'entities'>): NestExpor
   const originals = new Set<string>();
   const runs = new Set<string>();
   let sheetMarks = 0;
+  // Places per sheet ("run:sheet"), in the order the sheets first appear; every part of a run must carry its sheet.
+  const perSheet = new Map<string, Set<string>>();
+  let untagged = false;
+  const leftByRun = new Map<string, NestLeftOut>();
   for (const e of doc.entities) {
     const tag = e.nestCopy;
-    if (tag?.role === 'sheet') sheetMarks++;
+    if (tag?.role === 'sheet') {
+      sheetMarks++;
+      if (tag.left && !leftByRun.has(tag.run)) leftByRun.set(tag.run, tag.left);
+    }
     if (tag?.role !== 'part') continue;
-    places.add(`${tag.run}:${tag.place ?? e.id}`);
+    const place = `${tag.run}:${tag.place ?? e.id}`;
+    places.add(place);
     runs.add(tag.run);
+    if (typeof tag.sheet === 'number') {
+      const key = `${tag.run}:${tag.sheet}`;
+      const set = perSheet.get(key) ?? new Set<string>();
+      set.add(place);
+      perSheet.set(key, set);
+    } else untagged = true;
     const live = (tag.sourceIds ?? []).filter((id) => ids.has(id));
     if (live.length === 0) continue;
     originals.add(live.join(','));
@@ -55,6 +77,8 @@ export function inspectNestExport(doc: Pick<CadDocument, 'entities'>): NestExpor
     sheetMarks,
     ask: doubled || sheetMarks > 0,
     key: [...runs].sort().join('|'),
+    sheetParts: untagged ? [] : [...perSheet.values()].map((set, sheet) => ({ sheet, parts: set.size })),
+    left: [...leftByRun.values()].reduce(addLeftOut, NO_LEFT_OUT),
   };
 }
 
@@ -139,11 +163,18 @@ export function nestExportSheetsLabel(lang: AppLanguage): string {
 }
 
 export function nestSheetsExportedLog(fileName: string, info: NestExportInfo, lang: AppLanguage): string {
-  return trFmt(
+  const head = trFmt(
     'Sheets only: “{file}” holds the packed parts ({count}) without the originals and sheet frames.',
     { file: fileName, count: info.packedParts },
     lang,
   );
+  const sheets = nestSheetsSummary(info.sheetParts, info.left, lang, 'file');
+  return sheets ? `${head} ${sheets}` : head;
+}
+
+/** After Apply: the sheets and their parts, and what is not on them (empty for a nest without tagged sheets). */
+export function nestAppliedSummary(info: NestExportInfo, lang: AppLanguage): string {
+  return nestSheetsSummary(info.sheetParts, info.left, lang, 'sheets');
 }
 
 /** CLI and AI agents (English, never a question): the file is written as before, with this warning. */
