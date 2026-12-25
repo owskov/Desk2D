@@ -324,7 +324,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           className={`st-btn ${s.gridVisible ? 'on' : ''}`}
           aria-pressed={Boolean(s.gridVisible)}
           data-help-cmd="GRID" onClick={() => onUpdateSettings({ gridVisible: !s.gridVisible })}
-          title={tr('Display Drawing Grid (F7)')}
+          title={tr('Grid — show or hide the drawing grid (F7)')}
         >
           {tUi('status.grid', uiLang)}
         </button>
@@ -333,7 +333,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           className={`st-btn ${s.snapEnabled ? 'on' : ''}`}
           aria-pressed={Boolean(s.snapEnabled)}
           data-help-cmd="SNAP" onClick={() => onUpdateSettings({ snapEnabled: !s.snapEnabled })}
-          title={tr('Snap to Grid (F9)')}
+          title={tr('Grid Snap — snap the cursor to grid points (F9)')}
         >
           {tUi('status.snap', uiLang)}
         </button>
@@ -342,7 +342,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           className={`st-btn ${s.ortho ? 'on' : ''}`}
           aria-pressed={Boolean(s.ortho)}
           data-help-cmd="ORTHO" onClick={() => onUpdateSettings({ ortho: !s.ortho, polar: s.ortho ? s.polar : false })}
-          title={tr('Restrict Cursor Orthogonally (F8)')}
+          title={tr('Ortho — lock lines to 0° and 90° horizontal/vertical directions (F8)')}
         >
           {tUi('status.ortho', uiLang)}
         </button>
@@ -354,7 +354,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             className={`st-btn ${s.polar ? 'on' : ''}`}
             aria-pressed={Boolean(s.polar)}
             data-help-cmd="POLAR" onClick={() => onUpdateSettings({ polar: !s.polar, ortho: s.polar ? s.ortho : false })}
-            title={tr('Polar Tracking (F10)')}
+            title={tr('Polar Tracking — snap the cursor along angle guides (F10)')}
           >
             {tUi('status.polar', uiLang)} {s.polarAngleDeg}°
           </button>
@@ -398,7 +398,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             className={`st-btn ${s.osnapEnabled ? 'on' : ''}`}
             aria-pressed={Boolean(s.osnapEnabled)}
             data-help-cmd="OSNAP" onClick={() => onUpdateSettings({ osnapEnabled: !s.osnapEnabled })}
-            title={tr('2D Object Snap (F3)')}
+            title={tr('Object Snap — snap to endpoints, midpoints, centers and intersections (F3)')}
           >
             {tUi('status.osnap', uiLang)}
           </button>
@@ -439,7 +439,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           className={`st-btn ${s.otrack ? 'on' : ''}`}
           aria-pressed={Boolean(s.otrack)}
           data-help-cmd="OTRACK" onClick={() => onUpdateSettings({ otrack: !s.otrack })}
-          title={tr('Object Snap Tracking Alignment Guides (F11)')}
+          title={tr('Object Snap Tracking — show alignment guides from hovered snap points (F11)')}
         >
           {tUi('status.otrack', uiLang)}
         </button>
@@ -448,7 +448,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           className={`st-btn ${s.dynInput ? 'on' : ''}`}
           aria-pressed={Boolean(s.dynInput)}
           data-help-cmd="DYNMODE" onClick={() => onUpdateSettings({ dynInput: !s.dynInput })}
-          title={tr('Dynamic Input HUD near Crosshair (F12)')}
+          title={tr('Dynamic Input — show distance and angle fields at the cursor (F12)')}
         >
           {tUi('status.dyn', uiLang)}
         </button>
@@ -572,7 +572,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           className={`st-btn ${s.showLineweights ? 'on' : ''}`}
           aria-pressed={Boolean(s.showLineweights)}
           data-help-cmd="LWT" onClick={() => onUpdateSettings({ showLineweights: !s.showLineweights })}
-          title={tr('Show/Hide Lineweights')}
+          title={tr('Lineweight — show or hide line thickness on screen (LWT)')}
         >
           {tUi('status.lwt', uiLang)}
         </button>
@@ -591,7 +591,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
               onUpdateSettings({ isometricSnap: !(s.isometricSnap && cur === 'left'), isoplane: next });
             }
           }}
-          data-help-cmd="ISOPLANE" title={tr('Isometric Grid & Isoplane (ISOPLANE)')}
+          data-help-cmd="ISOPLANE" title={tr('Isometric Snap — draw on Top, Right or Left 30°/90°/150° planes (F5)')}
         >
           {s.isometricSnap ? `ISO:${(s.isoplane ?? 'top')[0].toUpperCase()}` : 'ISO'}
         </button>
@@ -604,7 +604,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             const cur = s.annotativeScale ?? 1;
             onUpdateSettings({ annotativeScale: scales[(scales.indexOf(cur) + 1) % scales.length] });
           }}
-          data-help-cmd="CANNOSCALE" title={tr('Annotative Scale (CANNOSCALE)')}
+          data-help-cmd="CANNOSCALE" title={tr('Annotative Scale — scale for text, dimensions and hatches; click to cycle (CANNOSCALE)')}
         >
           1:{s.annotativeScale ?? 1}
         </button>
@@ -673,7 +673,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             )}
           </div>
         )}
-        <button type="button" className="st-btn" onClick={onZoomExtents} title={tr('Click for Zoom Extents')}>
+        <button type="button" className="st-btn" onClick={onZoomExtents} title={tr('Zoom level — click for Zoom Extents (ZE)')}>
           {Math.round((activeZoom ?? doc.camera.zoom) * 100)}%
         </button>
       </div>

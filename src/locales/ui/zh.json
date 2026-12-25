@@ -10073,5 +10073,16 @@
   "{cmd}: ON ({other} OFF).": "{cmd}：开（{other} 关）。",
   "POLAR: ON ({deg}°, ORTHO OFF).": "POLAR：开（{deg}°，ORTHO 关）。",
   "POLAR: ON ({deg}°).": "POLAR：开（{deg}°）。",
-  "POLAR: {deg}°.": "POLAR：{deg}°。"
+  "POLAR: {deg}°.": "POLAR：{deg}°。",
+  "Grid — show or hide the drawing grid (F7)": "栅格 — 显示或隐藏绘图栅格 (F7)",
+  "Grid Snap — snap the cursor to grid points (F9)": "栅格捕捉 — 将光标捕捉到栅格点 (F9)",
+  "Ortho — lock lines to 0° and 90° horizontal/vertical directions (F8)": "正交 — 将直线锁定到 0° 和 90° 水平/竖直方向 (F8)",
+  "Polar Tracking — snap the cursor along angle guides (F10)": "极轴追踪 — 沿设定角度辅助线引导光标 (F10)",
+  "Object Snap — snap to endpoints, midpoints, centers and intersections (F3)": "对象捕捉 — 捕捉端点、中点、圆心和交点 (F3)",
+  "Object Snap Tracking — show alignment guides from hovered snap points (F11)": "对象捕捉追踪 — 从悬停的捕捉点显示对齐追踪线 (F11)",
+  "Dynamic Input — show distance and angle fields at the cursor (F12)": "动态输入 — 在光标旁显示距离和角度输入框 (F12)",
+  "Lineweight — show or hide line thickness on screen (LWT)": "线宽 — 在屏幕上显示或隐藏线宽 (LWT)",
+  "Isometric Snap — draw on Top, Right or Left 30°/90°/150° planes (F5)": "等轴测捕捉 — 在上、右或左 30°/90°/150° 平面上绘图 (F5)",
+  "Annotative Scale — scale for text, dimensions and hatches; click to cycle (CANNOSCALE)": "注释比例 — 用于文字、标注和图案填充的比例；点击切换 (CANNOSCALE)",
+  "Zoom level — click for Zoom Extents (ZE)": "缩放比例 — 点击执行范围缩放 (ZE)"
 }

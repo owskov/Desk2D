@@ -195,7 +195,7 @@
         "Absolute coördinaten: typ X,Y (bijvoorbeeld 100,50) om een punt ten opzichte van de oorsprong (0,0) te plaatsen.",
         "Relatieve coördinaten: zet @ voor de waarden (bijvoorbeeld @50,25) om vanaf het vorige punt te meten.",
         "Polaire coördinaten: typ @afstand<hoek in graden tegen de klok in (bijvoorbeeld @120<45).",
-        "Directe afstandsinvoer: wijs met de cursor langs een Ortho- of Polaire hulplijn, typ één getal (bijvoorbeeld 250) en druk op Enter.",
+        "Directe afstandsinvoer: richt de cursor langs een Ortho-, Polair- of OTrack-hulplijn, typ één getal (bijvoorbeeld 60 of 250) en druk op Enter — ook voor het middelpunt van CIRCLE en het eerste punt van tekenopdrachten.",
         "Komma op de opdrachtregel: standaard scheidt een komma x en y, zodat 12,5 het punt x=12, y=5 is (typ 12.5 voor een getal). In Instellingen kun je Decimaalteken (12,5) kiezen: dan is 12,5 een getal en typ je een punt als 10,5;20. De eerste keer dat je 12,5 typt waar één getal wordt verwacht, vraagt Desk2D het na met Decimaalteken voorgeselecteerd (Enter gebruikt 12,5; Esc bewaart de tekst). Wanneer Scheidt x en y is gekozen, wordt een komma-paar met een tip geweigerd bij stappen die maar één getal aannemen. @ en < werken met beide keuzes; scripts, LISP en AI-opdrachten lezen een komma altijd als x,y.",
         "Breuken in tekeningen in inch en voet: 6-3/4 en 6 3/4 zijn 6,75 en 3/4 is 0,75, ook in @6-3/4<0, @1-1/2,2-1/4 en in de getalvelden van Eigenschappen en dialoogvensters. In tekeningen in millimeters is 100-3/4 gelijk aan 100 min 3/4 (typ 100+3/4 voor 100,75). De opdrachtgeschiedenis laat zien welk getal is gebruikt. Op de opdrachtregel beëindigt een spatie de invoer net als Enter, dus typ 6-3/4 zonder spatie.",
         "Hoeken zijn graden en worden in elke tekeningeenheid hetzelfde gelezen: 45-1/2 is 45 min 1/2 = 44,5 (typ 45+1/2 voor 45,5) op de opdrachtregel, bij de cursor, in @10<45-1/2 en in scripts, en de opdrachtgeschiedenis laat dat zien. De hoekvelden van Eigenschappen en dialoogvensters nemen 45-1/2 niet aan; typ 44,5. Er is geen hoekvergrendeling met <45: typ de lengte en de hoek samen (@10<45).",
@@ -239,8 +239,8 @@
       ],
       "steps": [
         "Druk op F3 (of klik op OSNAP op de Statusbalk) om 2D Objectsnaps aan of uit te zetten. Klik op het pijltje (▾) naast OSNAP om afzonderlijke snapmodi te kiezen (END Eindpunt, MID Midden, CEN Middelpunt, QUA Kwadrant, INT Snijpunt, PER Loodrecht, TAN Raaklijn, EXT Verlenging, PAR Evenwijdig, INS Invoegpunt, NOD Knooppunt, NEA Dichtstbij).",
-        "Druk op F8 voor ORTHO (vergrendelt beweging op 0°/90°/180°/270°) of F10 voor POLAR-tracking op instelbare hoekstappen (15°, 30°, 45°, 90°).",
-        "Druk op F11 voor OTRACK om over bestaande snappunten te zweven en tijdelijke uitlijnprojecties op te pikken.",
+        "Druk op F8 voor ORTHO (vergrendelt op 0°/90°/180°/270°) of F10 voor POLAR-volgen in instelbare stappen (15°, 30°, 45°, 90°). Ingeschakelde statusbalkknoppen hebben een volle vulling, elke schakeling zet één korte regel in de geschiedenis (ook wanneer ORTHO POLAR uitschakelt of andersom) en menu’s sluiten met Esc, een klik erbuiten of bij het starten van een opdracht.",
+        "Druk op F11 voor OTRACK om over snappunten te bewegen en tijdelijke uitlijningslijnen te tonen; beweeg langs de lijn, typ een afstand en druk op Enter om het punt exact te plaatsen (zoals een CIRCLE-middelpunt of LINE-beginpunt).",
         "Druk op F7 om het zichtbare raster te schakelen en F9 voor Rastersnap.",
         "Druk op F5 (of Ctrl+E / ISOPLANE) om Isometrische snap in te schakelen en te wisselen tussen Boven-, Rechts- en Links-isoplane."
       ],

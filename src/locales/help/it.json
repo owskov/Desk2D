@@ -185,7 +185,7 @@
         "Coordinate assolute: digita X,Y (ad esempio 100,50) per posizionare un punto rispetto all'origine (0,0).",
         "Coordinate relative: anteponi @ (ad esempio @50,25) per misurare dal punto precedente.",
         "Coordinate polari: digita @distanza<angolo in gradi in senso antiorario (ad esempio @120<45).",
-        "Immissione diretta della distanza: orienta il cursore lungo una guida Orto o Polare, digita un singolo valore (ad esempio 250) e premi Invio.",
+        "Inserimento diretto della distanza: posiziona il cursore lungo una guida Orto, Polare o OTrack, digita un numero (per esempio 60 o 250) e premi Invio — anche per il centro di CIRCLE e il primo punto dei comandi di disegno.",
         "Virgola nella riga di comando: per impostazione predefinita una virgola separa x e y, quindi 12,5 è il punto x=12, y=5 (digita 12.5 per un numero). Nelle Impostazioni puoi scegliere Separatore decimale (12,5): 12,5 è un numero e un punto si scrive 10,5;20. La prima volta che digiti 12,5 dove è atteso un numero, Desk2D chiede conferma con Separatore decimale preselezionato (Invio usa 12,5; Esc mantiene il testo). Quando è scelto Separa x e y, una coppia con virgola viene rifiutata con un suggerimento nei passaggi che accettano solo un numero. @ e < funzionano con entrambe le scelte; script, LISP e comandi IA leggono sempre la virgola come x,y.",
         "Frazioni nei disegni in pollici e piedi: 6-3/4 e 6 3/4 valgono 6,75 e 3/4 vale 0,75, anche in @6-3/4<0, @1-1/2,2-1/4 e nei campi numerici di Proprietà e delle finestre di dialogo. Nei disegni in millimetri 100-3/4 vale 100 meno 3/4 (scrivi 100+3/4 per 100,75). La cronologia dei comandi mostra quale numero è stato usato. Nella riga di comando uno spazio termina l’immissione come Enter, quindi scrivi 6-3/4 senza spazio.",
         "Gli angoli sono in gradi e si leggono allo stesso modo in tutte le unità di disegno: 45-1/2 vale 45 meno 1/2 = 44,5 (scrivi 45+1/2 per 45,5) nella riga di comando, accanto al cursore, in @10<45-1/2 e negli script, e la cronologia dei comandi lo indica. I campi angolo di Proprietà e delle finestre di dialogo non accettano 45-1/2; scrivi 44,5. Non esiste un blocco dell’angolo con <45: scrivi la lunghezza e l’angolo insieme (@10<45).",
@@ -228,8 +228,8 @@
       ],
       "steps": [
         "Premi F3 (o fai clic su OSNAP nella Barra di stato) per attivare/disattivare gli snap ad oggetto 2D. Fai clic sulla freccia (▾) accanto a OSNAP per attivare o disattivare i singoli modi snap (END, MID, CEN, QUA, INT, PER, TAN, EXT, PAR, INS, NOD, NEA).",
-        "Premi F8 per ORTHO (vincola il movimento a 0°/90°/180°/270°) o F10 per il puntamento POLAR con incrementi configurabili (15°, 30°, 45°, 90°).",
-        "Premi F11 per OTRACK per soffermarti sui punti di snap esistenti e acquisire linee di proiezione di allineamento temporanee.",
+        "Premi F8 per ORTHO (blocca il movimento a 0°/90°/180°/270°) o F10 per il puntamento POLAR con incrementi configurabili (15°, 30°, 45°, 90°). I pulsanti attivi nella barra di stato hanno un riempimento pieno, ogni attivazione registra una breve riga nella cronologia (anche quando ORTHO disattiva POLAR o viceversa) e i menu si chiudono con Esc, clic esterno o avvio di un comando.",
+        "Premi F11 per OTRACK, passa sui punti di snap per ottenere guide di allineamento temporanee, muovi il cursore lungo la guida, digita una distanza e premi Invio per posizionare il punto esatto (come il centro di CIRCLE o l’inizio di LINE).",
         "Premi F7 per attivare/disattivare la griglia visiva e F9 per lo snap alla griglia.",
         "Premi F5 (oppure Ctrl+E / ISOPLANE) per attivare lo snap isometrico e passare tra i piani isometrici Alto, Destra e Sinistra."
       ],

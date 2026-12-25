@@ -10024,5 +10024,16 @@
   "{cmd}: ON ({other} OFF).": "{cmd}: WŁĄCZONE ({other} WYŁĄCZONE).",
   "POLAR: ON ({deg}°, ORTHO OFF).": "POLAR: WŁĄCZONE ({deg}°, ORTHO WYŁĄCZONE).",
   "POLAR: ON ({deg}°).": "POLAR: WŁĄCZONE ({deg}°).",
-  "POLAR: {deg}°.": "POLAR: {deg}°."
+  "POLAR: {deg}°.": "POLAR: {deg}°.",
+  "Grid — show or hide the drawing grid (F7)": "Siatka — pokaż lub ukryj siatkę rysunku (F7)",
+  "Grid Snap — snap the cursor to grid points (F9)": "Przyciąganie do siatki — przyciągaj kursor do punktów siatki (F9)",
+  "Ortho — lock lines to 0° and 90° horizontal/vertical directions (F8)": "Orto — blokuj linie do kierunków poziomych i pionowych 0° i 90° (F8)",
+  "Polar Tracking — snap the cursor along angle guides (F10)": "Śledzenie biegunowe — prowadź kursor wzdłuż linii kątowych (F10)",
+  "Object Snap — snap to endpoints, midpoints, centers and intersections (F3)": "Lokalizacja względem obiektu — przyciągaj do końców, środków, centrów i przecięć (F3)",
+  "Object Snap Tracking — show alignment guides from hovered snap points (F11)": "Śledzenie lokalizacji — wyświetlaj linie wyrównania od wskazanych punktów (F11)",
+  "Dynamic Input — show distance and angle fields at the cursor (F12)": "Wprowadzanie dynamiczne — pokazuj pola odległości i kąta przy kursorze (F12)",
+  "Lineweight — show or hide line thickness on screen (LWT)": "Szerokość linii — pokaż lub ukryj szerokość linii na ekranie (LWT)",
+  "Isometric Snap — draw on Top, Right or Left 30°/90°/150° planes (F5)": "Przyciąganie izometryczne — rysuj na płaszczyznach Góra, Prawa lub Lewa 30°/90°/150° (F5)",
+  "Annotative Scale — scale for text, dimensions and hatches; click to cycle (CANNOSCALE)": "Skala opisowa — skala dla tekstu, wymiarów i kreskowań; kliknij, aby zmienić (CANNOSCALE)",
+  "Zoom level — click for Zoom Extents (ZE)": "Poziom powiększenia — kliknij, aby wykonać Zoom wszystko (ZE)"
 }

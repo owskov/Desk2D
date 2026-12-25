@@ -10024,5 +10024,16 @@
   "{cmd}: ON ({other} OFF).": "{cmd} : ACTIVÉ ({other} DÉSACTIVÉ).",
   "POLAR: ON ({deg}°, ORTHO OFF).": "POLAR : ACTIVÉ ({deg}°, ORTHO DÉSACTIVÉ).",
   "POLAR: ON ({deg}°).": "POLAR : ACTIVÉ ({deg}°).",
-  "POLAR: {deg}°.": "POLAR : {deg}°."
+  "POLAR: {deg}°.": "POLAR : {deg}°.",
+  "Grid — show or hide the drawing grid (F7)": "Grille — afficher ou masquer la grille de dessin (F7)",
+  "Grid Snap — snap the cursor to grid points (F9)": "Accrochage grille — aimanter le curseur aux points de la grille (F9)",
+  "Ortho — lock lines to 0° and 90° horizontal/vertical directions (F8)": "Ortho — verrouiller les lignes sur les directions horizontales et verticales à 0° et 90° (F8)",
+  "Polar Tracking — snap the cursor along angle guides (F10)": "Repérage polaire — guider le curseur le long de lignes d’angle (F10)",
+  "Object Snap — snap to endpoints, midpoints, centers and intersections (F3)": "Accrochage aux objets — accrocher extrémités, milieux, centres et intersections (F3)",
+  "Object Snap Tracking — show alignment guides from hovered snap points (F11)": "Repérage d’accrochage — afficher des guides d’alignement depuis les points survolés (F11)",
+  "Dynamic Input — show distance and angle fields at the cursor (F12)": "Saisie dynamique — afficher les champs de distance et d’angle près du curseur (F12)",
+  "Lineweight — show or hide line thickness on screen (LWT)": "Épaisseur de ligne — afficher ou masquer l’épaisseur des lignes à l’écran (LWT)",
+  "Isometric Snap — draw on Top, Right or Left 30°/90°/150° planes (F5)": "Accrochage isométrique — dessiner sur les plans Dessus, Droite ou Gauche à 30°/90°/150° (F5)",
+  "Annotative Scale — scale for text, dimensions and hatches; click to cycle (CANNOSCALE)": "Échelle annotative — échelle pour texte, cotes et hachures ; cliquez pour changer (CANNOSCALE)",
+  "Zoom level — click for Zoom Extents (ZE)": "Niveau de zoom — cliquez pour Zoom étendu (ZE)"
 }

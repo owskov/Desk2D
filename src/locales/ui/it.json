@@ -10024,5 +10024,16 @@
   "{cmd}: ON ({other} OFF).": "{cmd}: ATTIVO ({other} DISATTIVO).",
   "POLAR: ON ({deg}°, ORTHO OFF).": "POLAR: ATTIVO ({deg}°, ORTHO DISATTIVO).",
   "POLAR: ON ({deg}°).": "POLAR: ATTIVO ({deg}°).",
-  "POLAR: {deg}°.": "POLAR: {deg}°."
+  "POLAR: {deg}°.": "POLAR: {deg}°.",
+  "Grid — show or hide the drawing grid (F7)": "Griglia — mostra o nascondi la griglia di disegno (F7)",
+  "Grid Snap — snap the cursor to grid points (F9)": "Snap alla griglia — aggancia il cursore ai punti della griglia (F9)",
+  "Ortho — lock lines to 0° and 90° horizontal/vertical directions (F8)": "Orto — blocca le linee su direzioni orizzontali e verticali a 0° e 90° (F8)",
+  "Polar Tracking — snap the cursor along angle guides (F10)": "Puntamento polare — guida il cursore lungo linee angolari predefinite (F10)",
+  "Object Snap — snap to endpoints, midpoints, centers and intersections (F3)": "Snap ad oggetto — aggancia estremi, punti medi, centri e intersezioni (F3)",
+  "Object Snap Tracking — show alignment guides from hovered snap points (F11)": "Puntamento snap ad oggetto — mostra guide di allineamento dai punti sfiorati (F11)",
+  "Dynamic Input — show distance and angle fields at the cursor (F12)": "Input dinamico — mostra i campi di distanza e angolo vicino al cursore (F12)",
+  "Lineweight — show or hide line thickness on screen (LWT)": "Spessore linea — mostra o nascondi lo spessore delle linee sullo schermo (LWT)",
+  "Isometric Snap — draw on Top, Right or Left 30°/90°/150° planes (F5)": "Snap isometrico — disegna sui piani Superiore, Destro o Sinistro a 30°/90°/150° (F5)",
+  "Annotative Scale — scale for text, dimensions and hatches; click to cycle (CANNOSCALE)": "Scala annotativa — scala per testo, quote e tratteggi; fai clic per cambiare (CANNOSCALE)",
+  "Zoom level — click for Zoom Extents (ZE)": "Livello di zoom — fai clic per Zoom estensioni (ZE)"
 }

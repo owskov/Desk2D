@@ -10024,5 +10024,16 @@
   "{cmd}: ON ({other} OFF).": "{cmd}: AAN ({other} UIT).",
   "POLAR: ON ({deg}°, ORTHO OFF).": "POLAR: AAN ({deg}°, ORTHO UIT).",
   "POLAR: ON ({deg}°).": "POLAR: AAN ({deg}°).",
-  "POLAR: {deg}°.": "POLAR: {deg}°."
+  "POLAR: {deg}°.": "POLAR: {deg}°.",
+  "Grid — show or hide the drawing grid (F7)": "Raster — toon of verberg het tekenraster (F7)",
+  "Grid Snap — snap the cursor to grid points (F9)": "Raster-snap — klik de cursor vast op rasterpunten (F9)",
+  "Ortho — lock lines to 0° and 90° horizontal/vertical directions (F8)": "Ortho — vergrendel lijnen op horizontale en verticale richtingen van 0° en 90° (F8)",
+  "Polar Tracking — snap the cursor along angle guides (F10)": "Polair volgen — leid de cursor langs vaste hoeklijnen (F10)",
+  "Object Snap — snap to endpoints, midpoints, centers and intersections (F3)": "Object-snap — klik vast op eindpunten, middens, middelpunten en snijpunten (F3)",
+  "Object Snap Tracking — show alignment guides from hovered snap points (F11)": "Object-snap volgen — toon uitlijningslijnen vanaf aangewezen snappunten (F11)",
+  "Dynamic Input — show distance and angle fields at the cursor (F12)": "Dynamische invoer — toon afstands- en hoekvelden bij de cursor (F12)",
+  "Lineweight — show or hide line thickness on screen (LWT)": "Lijndikte — toon of verberg lijndiktes op het scherm (LWT)",
+  "Isometric Snap — draw on Top, Right or Left 30°/90°/150° planes (F5)": "Isometrische snap — teken op vlakken Boven, Rechts of Links op 30°/90°/150° (F5)",
+  "Annotative Scale — scale for text, dimensions and hatches; click to cycle (CANNOSCALE)": "Annotatieve schaal — schaal voor tekst, maatvoering en arceringen; klik om te wisselen (CANNOSCALE)",
+  "Zoom level — click for Zoom Extents (ZE)": "Zoomniveau — klik voor Zoom alles (ZE)"
 }

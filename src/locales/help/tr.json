@@ -186,7 +186,7 @@
         "Mutlak koordinatlar: bir noktayı orijine (0,0) göre yerleştirmek için X,Y yazın (örneğin 100,50).",
         "Göreli koordinatlar: önceki noktadan ölçmek için başına @ ekleyin (örneğin @50,25).",
         "Kutupsal koordinatlar: @mesafe<açı yazın; açı, saat yönünün tersine derece cinsindendir (örneğin @120<45).",
-        "Doğrudan mesafe girişi: imleci bir Ortho veya Kutupsal kılavuz boyunca yönlendirin, tek bir sayı yazın (örneğin 250) ve Enter'a basın.",
+        "Doğrudan mesafe girişi: imleci bir Ortho, Polar veya OTrack hizalama kılavuzu boyunca yöneltip tek bir sayı yazın (örneğin 60 veya 250) ve Enter tuşuna basın — CIRCLE merkezi ve çizim komutlarının ilk noktası için de geçerlidir.",
         "Komut satırında virgül: varsayılan olarak virgül x ve y değerlerini ayırır, bu nedenle 12,5 ifadesi x=12, y=5 noktasıdır (sayı için 12.5 yazın). Ayarlar'da bunun yerine Ondalık işareti (12,5) seçeneğini seçebilirsiniz: o zaman 12,5 bir sayı olur ve nokta 10,5;20 şeklinde yazılır. Tek bir sayı beklenen bir adımda ilk kez 12,5 yazdığınızda Desk2D, Ondalık işareti önceden seçili olarak sorar (Enter 12,5 değerini kullanır; Esc metni korur). x ve y'yi ayırır seçiliyken yalnızca tek sayı kabul eden adımlarda virgüllü çift bir ipucuyla reddedilir. @ ve < her iki seçenekte de çalışır; betikler, LISP ve yapay zeka komutları virgülü her zaman x,y olarak okur.",
         "İnç ve fit çizimlerinde kesirler: 6-3/4 ve 6 3/4 değeri 6,75, 3/4 değeri 0,75'tir; @6-3/4<0, @1-1/2,2-1/4 ile Özellikler ve iletişim kutularındaki sayı alanlarında da. Milimetre çizimlerinde 100-3/4, 100 eksi 3/4'tür (100,75 için 100+3/4 yazın). Komut geçmişi hangi sayının kullanıldığını gösterir. Komut satırında boşluk girişi Enter gibi bitirir, bu yüzden 6-3/4 değerini boşluksuz yazın.",
         "Açılar derecedir ve her çizim biriminde aynı okunur: komut satırında, imleçte, @10<45-1/2 içinde ve betiklerde 45-1/2, 45 eksi 1/2 = 44,5'tir (45,5 için 45+1/2 yazın) ve komut geçmişi bunu gösterir. Özellikler ve iletişim kutularındaki açı alanları 45-1/2 kabul etmez; 44,5 yazın. <45 ile açı kilidi yoktur: uzunluğu ve açıyı birlikte yazın (@10<45).",
@@ -229,8 +229,8 @@
       ],
       "steps": [
         "2B nesne yakalamayı açıp kapatmak için F3'e basın (veya Durum çubuğunda OSNAP'a tıklayın). Tek tek yakalama modlarını (END, MID, CEN, QUA, INT, PER, TAN, EXT, PAR, INS, NOD, NEA) etkinleştirmek veya devre dışı bırakmak için OSNAP'ın yanındaki açılır oka (▾) tıklayın.",
-        "ORTHO için F8'e (hareketi 0°/90°/180°/270° ile sınırlar) veya ayarlanabilir artışlarla (15°, 30°, 45°, 90°) POLAR izleme için F10'a basın.",
-        "OTRACK için F11'e basın; mevcut yakalama noktalarının üzerine gelerek geçici hizalama izdüşüm çizgileri elde edin.",
+        "ORTHO (hareketi 0°/90°/180°/270° ile kilitler) için F8’e veya seçilebilir adımlarla POLAR izleme (15°, 30°, 45°, 90°) için F10’a basın. Durum çubuğundaki açık düğmeler belirgin dolguyla gösterilir, her geçiş geçmişe kısa bir satır yazar (ORTHO’nun POLAR’ı veya tersini kapatması dahil) ve menüler Esc, dışarı tıklama veya komut başlatıldığında kapanır.",
+        "OTRACK için F11’e basın, geçici hizalama kılavuzları almak için yakalama noktalarının üzerine gelin, kılavuz boyunca ilerleyip bir mesafe yazın ve Enter’a basarak noktayı tam mesafeye yerleştirin (ör. CIRCLE merkezi veya LINE başlangıcı).",
         "Görsel ızgarayı açıp kapatmak için F7'ye, Izgara yakalama için F9'a basın.",
         "İzometrik yakalamayı açıp kapatmak ve Üst, Sağ ve Sol izometrik düzlemler arasında geçiş yapmak için F5'e (veya Ctrl+E / ISOPLANE) basın."
       ],
