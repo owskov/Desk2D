@@ -5069,8 +5069,8 @@ export const App: React.FC = () => {
         } else if (saveFormat === 'dxf') {
           const opened = !forceFormat && !overrideDoc && !keepDirty && !snapshotBedit?.dirty ? target.saveOrigin : undefined;
           const preserved = opened && hasComplexDxf(opened) ? await preserveComplexDxf(opened, targetDoc) : undefined;
-          const { notes: simplifications, arrayNotice } = preserved
-            ? { notes: [], arrayNotice: undefined } : inspectDxfExport(targetDoc, uiLang);
+          const { notes: simplifications, info: dxfInfo, arrayNotice } = preserved
+            ? { notes: [], info: [], arrayNotice: undefined } : inspectDxfExport(targetDoc, uiLang, target.saveOrigin?.dxfVersion);
           // A normal Save must never replace a bound file or settle an editable array as static geometry.
           if (arrayNotice) {
             setFileNotice(null);
@@ -5092,6 +5092,7 @@ export const App: React.FC = () => {
             return false;
           }
           notes = simplifications;
+          info = dxfInfo;
           dxfWritten = !preserved;
           blobToSave = preserved ?? await writeDxfBlobAsync(targetDoc, { version: target.saveOrigin?.dxfVersion, isMemoryExhausted: () => isJsHeapNearLimit(), xrefsAsBlocks: true });
           saveLogs = [trBi('Saved DXF', 'Gemt DXF', uiLang) + ' "' + savedName + '".'];
@@ -5327,7 +5328,7 @@ export const App: React.FC = () => {
         : isCadDoc(overrideDoc)
           ? overrideDoc
           : exportableDoc;
-      const { notes: simplifications, arrayNotice } = inspectDxfExport(targetDoc, uiLang);
+      const { notes: simplifications, info: dxfInfo, arrayNotice } = inspectDxfExport(targetDoc, uiLang);
       if (arrayNotice && !await confirmArrayCopy(withDxfLossText(arrayNotice, dxfLossQuestion(dxfLosses(targetDoc), uiLang)))) return false;
       let alsoF2d = false;
       if (interactive && !arrayNotice) {
@@ -5351,6 +5352,7 @@ export const App: React.FC = () => {
         ...(simplifications.length > 0
           ? [trFmt("DXF export notice (AC1015 compatibility): {v0}. Save as .f2d to keep full Desk2D metadata.", { v0: dxfExportNotes(simplifications, uiLang) }, uiLang)]
           : []),
+        ...dxfInfo.map((n) => saveDetail(n, uiLang)),
       ]);
       if (alsoF2d) saveF2dAfter(snapshotTab.tabId);
       return true;
