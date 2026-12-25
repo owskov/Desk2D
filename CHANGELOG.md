@@ -279,6 +279,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The DWG save notice says when sheet viewports are kept only for Desk2D.** Before, the notice only said "See the command history"; now it names the viewports, as the DWG question does.
 - A block with fields saved as DXF now marks that it has fields, so inserting it in other CAD programs asks for the values. Before, they placed the copy with the default values without asking. DWG files already did this.
 - Esc on a list (such as Decimal Mark) in a side tool panel closes the panel, as Esc elsewhere in the panel does; before, it did nothing.
+- Set Current on a style card in Dim Styles now says which dimension style is current, instead of repeating the last save.
 
 ## [1.0.0-beta.38] - 2026-12-25
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  computeDimensionGeometry, createBlankDocument, formatEntityListReport, makeBaseProps, withoutOwnDecimalMark,
+  buildEditedDimStyle, computeDimensionGeometry, createBlankDocument, dimStyleFormValues, formatEntityListReport,
+  makeBaseProps, withoutOwnDecimalMark,
   type CadDocument, type DimensionEntity, type DimStyle,
 } from '@core/index';
 
@@ -105,5 +106,24 @@ describe('DIMDSEP: dimension text keeps the drawing\'s decimal separator (facit 
     const report = formatEntityListReport(e, doc).join('\n');
     expect(report).toContain('Text="12,50"');
     expect(report).toMatch(/Measured=12\.5/);
+  });
+
+  it('editing a dim style keeps the chosen decimal mark, and changing another field keeps the one it had', () => {
+    const doc = docWith();
+    const iso = doc.dimStyle;
+    const comma = buildEditedDimStyle(doc, iso, iso.name, { ...dimStyleFormValues(iso), decimalSeparator: ',' });
+    expect(comma.decimalSeparator).toBe(',');
+    doc.dimStyle = comma;
+    doc.dimStyles = [comma];
+    const taller = buildEditedDimStyle(doc, comma, comma.name, { ...dimStyleFormValues(comma), textHeight: 5 });
+    expect(taller).toMatchObject({ textHeight: 5, decimalSeparator: ',' });
+    // A form that does not show the mark (values without it) leaves the style's own mark alone.
+    const { decimalSeparator: _hidden, ...withoutMark } = dimStyleFormValues(comma);
+    expect(buildEditedDimStyle(doc, comma, comma.name, { ...withoutMark, precision: 3 }).decimalSeparator).toBe(',');
+    // Back to a period: '.' is the default, so the style keeps no value of its own, as a file without DIMDSEP.
+    const period = buildEditedDimStyle(doc, comma, 'MECH', { ...dimStyleFormValues(comma), decimalSeparator: '.' });
+    expect(period.name).toBe('MECH');
+    expect('decimalSeparator' in period).toBe(false);
+    expect(computeDimensionGeometry(dim(doc, lin(12.5, { styleName: 'MECH' })), { ...doc, dimStyles: [comma, period] }).label).toBe('12.50');
   });
 });

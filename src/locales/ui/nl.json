@@ -2284,6 +2284,7 @@
   "CtrLine": "Hartlijn",
   "CtrMark": "Middelpunt",
   "Current": "Actief",
+  "Current dimension style is now \"{v0}\".": "Huidige maatstijl is nu \"{v0}\".",
   "Current drawing — {v0}": "Huidige tekening — {v0}",
   "Current Layer": "Actieve laag",
   "Curves": "Curven",

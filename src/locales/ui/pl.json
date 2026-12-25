@@ -2284,6 +2284,7 @@
   "CtrLine": "Oś",
   "CtrMark": "Zn. środka",
   "Current": "Bieżący",
+  "Current dimension style is now \"{v0}\".": "Bieżący styl wymiarowania to teraz „{v0}”.",
   "Current drawing — {v0}": "Bieżący rysunek — {v0}",
   "Current Layer": "Bieżąca warstwa",
   "Curves": "Krzywe",

@@ -2248,6 +2248,7 @@
   "CtrLine": "中心线",
   "CtrMark": "圆心标记",
   "Current": "当前",
+  "Current dimension style is now \"{v0}\".": "当前标注样式已设为“{v0}”。",
   "Current drawing — {v0}": "当前图纸 — {v0}",
   "Current Layer": "当前图层",
   "Curves": "曲线",

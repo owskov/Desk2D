@@ -2284,6 +2284,7 @@
   "CtrLine": "Senterlinje",
   "CtrMark": "Sentermerke",
   "Current": "Gjeldende",
+  "Current dimension style is now \"{v0}\".": "Gjeldende målstil er nå «{v0}».",
   "Current drawing — {v0}": "Gjeldende tegning — {v0}",
   "Current Layer": "Gjeldende lag",
   "Curves": "Kurver",

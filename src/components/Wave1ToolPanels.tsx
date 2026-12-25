@@ -1857,6 +1857,7 @@ const StylesPanel: React.FC<{
                   toleranceLower: dsTolLo,
                   altUnits: dsAlt,
                   textMove: dsTextMove,
+                  decimalSeparator: dsSep,
                 };
                 const nextStyle = buildEditedDimStyle(doc, dsBase, dsName, dsDraft);
                 loadDimStyleIntoForm(nextStyle);
@@ -1891,6 +1892,7 @@ const StylesPanel: React.FC<{
                         loadDimStyleIntoForm(ds);
                         onCommitDoc((d) => setCurrentDimStyle(d, findDimStyleByName(d, ds.name) ?? ds), true, { undoLabel: `Active Dim Style: ${ds.name}` });
                         onLog([`DIMSTYLE: Active dimension style set to "${ds.name}".`]);
+                        setApplyMsg(trFmt("Current dimension style is now \"{v0}\".", { v0: ds.name }, uiLang));
                       }}
                     >
                       {doc.dimStyle.name === ds.name ? tr('Active', 'Aktiv') : tr('Set Current', 'Gør aktuel')}

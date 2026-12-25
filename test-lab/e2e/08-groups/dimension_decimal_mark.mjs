@@ -213,6 +213,28 @@ export default {
         await closePanel(back);
         await expectDrawn(['12,50', '22.50'], ['12.50'], 'Comma again');
 
+        // A second style saved with a period keeps the period (the form's choice is part of the edited style), and
+        // Set Current on ISO-25 afterwards says so in the result line instead of repeating the last save.
+        const second = await openDimStyles();
+        await second.locator('label', { hasText: /^Style Name/ }).locator('input').fill('MECH');
+        await decimalMark(second).selectOption('.');
+        await second.locator('button.btn-primary', { hasText: /Save & Set Current DimStyle/i }).click();
+        await waitRaf(page);
+        const saved = await second.getByTestId('styles-apply-msg').innerText();
+        assert(/Saved & activated "MECH"/.test(saved), `Save must report the new style, got "${saved}"`);
+        let styles = await getActiveDoc(page);
+        const mech = (styles.dimStyles ?? []).find((s) => s.name === 'MECH');
+        assert(mech && mech.decimalSeparator !== ',' && styles.dimStyle.name === 'MECH', `MECH must be current and keep the chosen period, got ${JSON.stringify(mech?.decimalSeparator)}`);
+        await second.locator('.layer-card', { hasText: 'ISO-25' }).getByRole('button', { name: 'Set Current' }).click();
+        await waitRaf(page);
+        const current = await second.getByTestId('styles-apply-msg').innerText();
+        assert(/Current dimension style is now "ISO-25"/.test(current) && !/Saved & activated/.test(current),
+          `Set Current must name the style now current, got "${current}"`);
+        styles = await getActiveDoc(page);
+        assert(styles.dimStyle.name === 'ISO-25' && styles.dimStyle.decimalSeparator === ',', `ISO-25 must be current with its comma, got ${styles.dimStyle.name} ${JSON.stringify(styles.dimStyle.decimalSeparator)}`);
+        await closePanel(second);
+        await expectDrawn(['12,50', '22.50'], ['12.50'], 'Set Current ISO-25');
+
         // Apply the style to the dimension with its own period: it takes the style's comma; Undo gives the period back.
         await page.keyboard.press('Escape');
         const pt = await worldToPagePoint(page, 22.5 * 0.2, 25);
@@ -229,7 +251,7 @@ export default {
         await page.keyboard.press('Control+z');
         await waitRaf(page);
         await expectDrawn(['12,50', '22.50'], ['22,50'], 'Undo apply');
-        return 'Decimal Mark showed Comma; Esc on it closed the panel; Period gave 12.50, Comma again 12,50; the own period stayed 22.50 until Apply gave it 22,50, and Undo gave 22.50 back';
+        return 'Decimal Mark showed Comma; Esc on it closed the panel; Period gave 12.50, Comma again 12,50; MECH kept its period and Set Current named ISO-25; the own period stayed 22.50 until Apply gave it 22,50, and Undo gave 22.50 back';
       });
 
       await recordStep('Save as DXF and reopen', 'Ctrl+Shift+S > DXF', '$DIMDSEP 44, style 278 44, own DSTYLE 278 46', async () => {

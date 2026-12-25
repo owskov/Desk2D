@@ -2284,6 +2284,7 @@
   "CtrLine": "Linea asse",
   "CtrMark": "Segno centro",
   "Current": "Corrente",
+  "Current dimension style is now \"{v0}\".": "Lo stile di quota corrente è ora «{v0}».",
   "Current drawing — {v0}": "Disegno corrente — {v0}",
   "Current Layer": "Layer corrente",
   "Curves": "Curve",

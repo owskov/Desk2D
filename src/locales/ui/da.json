@@ -1699,6 +1699,7 @@
   "CtrLine": "Centerlinje",
   "CtrMark": "Centerm.",
   "Current": "Aktuel",
+  "Current dimension style is now \"{v0}\".": "Aktuel målstil er nu »{v0}«.",
   "Current drawing — {v0}": "Aktuel tegning — {v0}",
   "Current Layer": "Aktuelt lag",
   "Curves": "Kurver",

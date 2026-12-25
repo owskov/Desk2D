@@ -2284,6 +2284,7 @@
   "CtrLine": "CtrLine",
   "CtrMark": "CtrMark",
   "Current": "Current",
+  "Current dimension style is now \"{v0}\".": "Current dimension style is now \"{v0}\".",
   "Current drawing — {v0}": "Current drawing — {v0}",
   "Current Layer": "Current Layer",
   "Curves": "Curves",

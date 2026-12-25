@@ -2248,6 +2248,7 @@
   "CtrLine": "Eksen ç.",
   "CtrMark": "Merkez iş.",
   "Current": "Etkin",
+  "Current dimension style is now \"{v0}\".": "Geçerli ölçü stili artık \"{v0}\".",
   "Current drawing — {v0}": "Mevcut çizim — {v0}",
   "Current Layer": "Etkin katman",
   "Curves": "Eğriler",

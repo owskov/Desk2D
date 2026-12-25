@@ -2284,6 +2284,7 @@
   "CtrLine": "Trait d'axe",
   "CtrMark": "Marq. ctr.",
   "Current": "Courant",
+  "Current dimension style is now \"{v0}\".": "Le style de cote courant est maintenant « {v0} ».",
   "Current drawing — {v0}": "Dessin courant — {v0}",
   "Current Layer": "Calque courant",
   "Curves": "Courbes",

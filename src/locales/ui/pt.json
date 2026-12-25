@@ -2284,6 +2284,7 @@
   "CtrLine": "L. centro",
   "CtrMark": "M. centro",
   "Current": "Atual",
+  "Current dimension style is now \"{v0}\".": "O estilo de cota atual é agora \"{v0}\".",
   "Current drawing — {v0}": "Desenho atual — {v0}",
   "Current Layer": "Camada atual",
   "Curves": "Curvas",

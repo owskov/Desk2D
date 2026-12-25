@@ -2284,6 +2284,7 @@
   "CtrLine": "Eje sim.",
   "CtrMark": "Marca c.",
   "Current": "Actual",
+  "Current dimension style is now \"{v0}\".": "El estilo de cota actual es ahora «{v0}».",
   "Current drawing — {v0}": "Dibujo actual — {v0}",
   "Current Layer": "Capa actual",
   "Curves": "Curvas",
