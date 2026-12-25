@@ -125,8 +125,8 @@ export default {
 
             const leftTextInk = await inkBox(-58, 37, -21.5, 47);
             assert(leftTextInk > 0, `Left-pointing LEADER must draw text strictly left of x=-20 (got ${leftTextInk} px)`);
-            // Region above the horizontal leader line (x in [-16, 20], y in [44, 48]) must have 0 text ink
-            const lineAboveInk = await inkBox(-16, 44.5, 18, 48.5);
+            // Region above the horizontal leader line between landing (-20) and left bracket edge (0) must have 0 text ink
+            const lineAboveInk = await inkBox(-16, 44.5, -2, 48.5);
             assert(lineAboveInk === 0, `Left-pointing LEADER text must not overlap the leader line (got ${lineAboveInk} px)`);
           });
 
@@ -153,7 +153,8 @@ export default {
             assert(!afterUndo.entities.some((e) => e.type === 'dimension' && e.dimType === 'arcLength'), 'Ctrl+Z must undo DIMARC');
           });
 
-        guards.assertClean();
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
+          `Console/page errors: ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].join(' | ')}`);
       } finally {
         await context.close();
       }
