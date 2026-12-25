@@ -1,6 +1,7 @@
 import { trFmt, type AppLanguage } from '@core/i18n';
 import type { CutDepthComparison } from '@cam/camDepthCheck';
 import type { LeftOutDetail } from '@cam/camHoleJob';
+import type { CamContourIssue } from '@cam/camOps';
 
 // CNC / CAM Studio messages with a count, size or name. The English phrase with {v0} placeholders is the
 // catalog key (src/locales/ui/*.json), so every UI language can translate it; English and Danish read exactly
@@ -623,3 +624,57 @@ export const camThroughDepthHintText = (margin: string, lang: AppLanguage) =>
   f('To cut through, set the cut depth to the material thickness + about {v0}.', { v0: margin }, lang);
 
 export const camSimMoveLabel = (lang: AppLanguage) => trFmt('move', {}, lang, 'camSim');
+
+function fmtCamIssueCoords(issues: readonly CamContourIssue[]): string {
+  const uniq: Array<{ x: number; y: number }> = [];
+  for (const iss of issues) {
+    for (const p of iss.points) {
+      if (!uniq.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 1e-3)) uniq.push(p);
+    }
+  }
+  const fmt = (v: number) => String(Number(v.toFixed(2)));
+  const shown = uniq.slice(0, 3).map((p) => `(${fmt(p.x)}, ${fmt(p.y)})`);
+  if (uniq.length > 3) shown.push(`+${uniq.length - 3}`);
+  return shown.join(', ');
+}
+
+/** Warning for unclosed, branched, duplicate, or self-intersecting loose contours (with coordinates and held-back holes). */
+export const camContourIssuesText = (issues: readonly CamContourIssue[], lang: AppLanguage): string => {
+  if (issues.length === 0) return '';
+  const open = issues.filter((i) => i.kind === 'open');
+  const branched = issues.filter((i) => i.kind === 'branched');
+  const dup = issues.filter((i) => i.kind === 'duplicate');
+  const selfX = issues.filter((i) => i.kind === 'self-intersecting');
+  const parts: string[] = [];
+  if (open.length > 0) {
+    const at = fmtCamIssueCoords(open);
+    parts.push(open.length === 1
+      ? f('1 unclosed contour at {v0}', { v0: at }, lang)
+      : f('{v0} unclosed contours at {v1}', { v0: open.length, v1: at }, lang));
+  }
+  if (branched.length > 0) {
+    const at = fmtCamIssueCoords(branched);
+    parts.push(branched.length === 1
+      ? f('1 branched contour at {v0} (not guessed)', { v0: at }, lang)
+      : f('{v0} branched contours at {v1} (not guessed)', { v0: branched.length, v1: at }, lang));
+  }
+  if (dup.length > 0) {
+    const at = fmtCamIssueCoords(dup);
+    parts.push(dup.length === 1
+      ? f('1 contour with duplicate lines at {v0} (not guessed)', { v0: at }, lang)
+      : f('{v0} contours with duplicate lines at {v1} (not guessed)', { v0: dup.length, v1: at }, lang));
+  }
+  if (selfX.length > 0) {
+    const at = fmtCamIssueCoords(selfX);
+    parts.push(selfX.length === 1
+      ? f('1 self-intersecting contour at {v0}', { v0: at }, lang)
+      : f('{v0} self-intersecting contours at {v1}', { v0: selfX.length, v1: at }, lang));
+  }
+  const blocked = new Set(issues.flatMap((i) => i.blockedContourIds)).size;
+  const main = f('Not cut: {v0}. Close or clean them in step 1 (Geometry Doctor).', { v0: parts.join(', ') }, lang);
+  if (blocked === 0) return main;
+  const held = blocked === 1
+    ? f('Held back 1 enclosed contour so it is not cut as an outer outline.', {}, lang)
+    : f('Held back {v0} enclosed contours so they are not cut as outer outlines.', { v0: blocked }, lang);
+  return `${main} ${held}`;
+};

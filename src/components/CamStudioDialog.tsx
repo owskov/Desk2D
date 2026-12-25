@@ -4,6 +4,7 @@ import { CadDocument, CadEntity, entityBBox, isEntityVisible, trBi, type AppLang
 import { writeDxf } from '@dxf/index';
 import { exportDocumentToSvg, svgConstructionLinesLeftOutText } from '@export/index';
 import {
+  analyzeCamContours,
   applyKerfToolpathPlan,
   CAM_KERF_LAYER,
   CAM_TOOL_LIBRARY,
@@ -35,6 +36,7 @@ import {
   densifyCurvesForCutFile,
   referenceLayerOutlines,
   rememberCamBitMm,
+  resolveCamContourIds,
   resolveSelectionAfterKerfReplace,
   isDrillableDiameter,
   planKerfToolpaths,
@@ -81,6 +83,7 @@ import {
   camUseKerfBitText, camUseKerfBitAppliedText, camReapplyConfirmText, camReapplyConfirmBtnText, camKerfReplacedText,
   camSwitchFittingBitText, camSwitchedFittingBitText, camLeftOutDetailsText, camConfirmLeftOutLabel,
   camLeftOutExportBlockedText, camGcodePartialExportedText, camZ0NoteText, camThroughDepthHintText, camSimMoveLabel,
+  camContourIssuesText,
 } from './camStudioText';
 
 /** One file of the cut job: the parts of one nest sheet zeroed at its corner, or (sheet null) the drawing's coordinates. */
@@ -448,26 +451,27 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   /** Holes selected without their part: also cut the part outline around them (off until the user ticks it). */
   const [cutRefOutlines, setCutRefOutlines] = useState(false);
   const scopeData = useMemo(() => {
-    // Parts come from the contour tree (same set the kerf step and G-code use) — this includes outlines on a
-    // LOCKED layer: locking protects a drawing from edits, it does not mean "do not cut".
+    // Parts come from the unified contour analysis (single closed entities + chained loose pieces; same rule as Nesting
+    // and KERFCOMP) — includes outlines on a LOCKED layer: locking protects from edits, not from cutting.
+    const analysis = analyzeCamContours(doc);
     const depthMap = getContourDepths(doc);
-    // An open polyline whose ends meet IS a closed part (it is in the contour tree) — never cut it a second time as an open path
+    // An open piece that already formed a closed chained contour is a part (not an open path!)
     const isOpenPath = (e: CadEntity) =>
       isCamPartCandidate(doc, e) &&
+      !analysis.contourByEntityId.has(e.id) &&
       !depthMap.has(e.id) &&
       (e.type === 'line' || e.type === 'arc' || e.type === 'ellipse' || (e.type === 'polyline' && !e.closed) || (e.type === 'spline' && !e.closed));
-    const allParts = doc.entities.filter((e) => depthMap.has(e.id)).map((e) => e.id);
+    const allParts = analysis.contours.map((c) => c.id);
     const allOpen = doc.entities.filter(isOpenPath).map((e) => e.id);
-    // Selecting a kerf toolpath counts as selecting the outline it was made from
+    // Selecting a kerf toolpath or any piece of a chained contour counts as selecting that contour
     const kerfInfo = getKerfPaths(doc);
     const partOfKerf = new Map<string, string>();
     for (const [part, k] of kerfInfo) partOfKerf.set(k.kerfId, part);
-    const selParts = new Set<string>();
+    const selParts = new Set<string>(resolveCamContourIds(doc, [...selectedIds]));
     const selOpen: string[] = [];
     for (const e of doc.entities) {
       if (!selectedIds.has(e.id)) continue;
-      if (depthMap.has(e.id)) selParts.add(e.id);
-      else if (partOfKerf.has(e.id)) selParts.add(partOfKerf.get(e.id)!);
+      if (partOfKerf.has(e.id)) selParts.add(partOfKerf.get(e.id)!);
       else if (isOpenPath(e)) selOpen.push(e.id);
     }
     // A selected part always brings its holes along
@@ -479,7 +483,16 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     // bank-f-054: after NEST the packed copies lie next to their originals; "All parts" would cut every part twice.
     const nest = inspectNestExport(doc);
     const packed = new Set(doc.entities.filter((e) => e.nestCopy?.role === 'part').map((e) => e.id));
+    const isContourPacked = (cid: string) => {
+      const c = analysis.contourById.get(cid);
+      return c ? c.sourceEntityIds.some((sid) => packed.has(sid)) : packed.has(cid);
+    };
+    const selIssues = analysis.issues.filter(
+      (iss) => iss.entityIds.some((eid) => selectedIds.has(eid)) || iss.blockedContourIds.some((cid) => selectedIds.has(cid)),
+    );
+    const sheetIssues = analysis.issues.filter((iss) => iss.entityIds.some((eid) => packed.has(eid)));
     return {
+      analysis,
       allParts,
       allOpen,
       kerfInfo,
@@ -488,8 +501,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       addedHoles: withHoles.size - selParts.size - (cutRefOutlines ? refOutlines.length : 0),
       refOutlines,
       nest,
-      sheetParts: allParts.filter((id) => packed.has(id)),
+      sheetParts: allParts.filter(isContourPacked),
       sheetOpen: allOpen.filter((id) => packed.has(id)),
+      allIssues: analysis.issues,
+      selIssues,
+      sheetIssues,
     };
   }, [doc, selectedIds, cutRefOutlines]);
 
@@ -504,6 +520,13 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     effectiveMode === 'selection' ? scopeData.selParts : effectiveMode === 'sheets' ? scopeData.sheetParts : scopeData.allParts;
   const openIds =
     effectiveMode === 'selection' ? scopeData.selOpen : effectiveMode === 'sheets' ? scopeData.sheetOpen : scopeData.allOpen;
+  const contourIssues =
+    effectiveMode === 'selection' ? scopeData.selIssues : effectiveMode === 'sheets' ? scopeData.sheetIssues : scopeData.allIssues;
+  const contourIssuesMsg = useMemo(() => camContourIssuesText(contourIssues, uiLang), [contourIssues, uiLang]);
+  const contourIssueHighlightIds = useMemo(
+    () => [...new Set(contourIssues.flatMap((iss) => [...iss.entityIds, ...iss.blockedContourIds]))],
+    [contourIssues],
+  );
   // Selected open paths are cut on purpose; in "All parts" open paths need the explicit opt-in
   const cutOpen = effectiveMode === 'selection' || includeOpen;
   const depths = getContourDepths(doc);
@@ -514,10 +537,12 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     [doc, effectiveMode, partIds],
   );
   const borderInfo = borders.map((id) => {
-    const e = doc.entities.find((x) => x.id === id);
-    const bb = e ? entityBBox(e, doc) : null;
+    const c = scopeData.analysis.contourById.get(id);
+    const e = c?.entity ?? doc.entities.find((x) => x.id === id);
+    const bb = c ? c.bbox : e ? entityBBox(e, doc) : null;
     const size = bb && isBBoxValid(bb) ? `${Number((bb.maxX - bb.minX).toPrecision(5))} × ${Number((bb.maxY - bb.minY).toPrecision(5))} ${units}` : '';
-    const locked = !!e && !!doc.layers.find((l) => l.name === e.layer)?.locked;
+    const srcEnts = c ? c.sourceEntityIds.map((sid) => doc.entities.find((x) => x.id === sid)).filter(Boolean) as CadEntity[] : e ? [e] : [];
+    const locked = srcEnts.some((ent) => !!doc.layers.find((l) => l.name === ent.layer)?.locked);
     const at = bb && isBBoxValid(bb) ? `${tr('at', 'ved')} ${Number(bb.minX.toPrecision(6))}, ${Number(bb.minY.toPrecision(6))}` : '';
     return { id, size, at, locked, layer: e?.layer ?? '' };
   });
@@ -768,10 +793,26 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     return m;
   }, [partIds, depths, scopeData]);
 
+  const expandContourToEntityIds = (ids: readonly string[]): string[] => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const id of ids) {
+      const c = scopeData.analysis.contourById.get(id);
+      const members = c ? c.sourceEntityIds : [id];
+      for (const sid of members) {
+        if (!seen.has(sid)) {
+          seen.add(sid);
+          out.push(sid);
+        }
+      }
+    }
+    return out;
+  };
+
   const zoomTo = (ids: readonly string[]) => {
     if (!onZoomWindow) return;
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const id of ids) {
+    for (const id of expandContourToEntityIds(ids)) {
       const ent = doc.entities.find((e) => e.id === id);
       if (!ent) continue;
       const bb = entityBBox(ent, doc);
@@ -787,9 +828,10 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   };
   /** Close the Studio, select these outlines and zoom to them (e.g. parts the cutter would cut into). */
   const showOnCanvas = (ids: readonly string[]) => {
+    const entIds = expandContourToEntityIds(ids);
     onClose();
-    onSelectEntities?.(ids);
-    zoomTo(ids);
+    onSelectEntities?.(entIds);
+    zoomTo(entIds);
   };
 
   /**
@@ -834,12 +876,12 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       cmd,
       effectiveMode === 'selection'
         ? cmd === 'DOGBONE'
-          ? [...partIds, ...scopeData.selOpen]
-          : [...new Set([...selectedIds, ...partIds])]
+          ? expandContourToEntityIds([...partIds, ...scopeData.selOpen])
+          : [...new Set([...selectedIds, ...expandContourToEntityIds(partIds)])]
         : cmd === 'DOGBONE'
-          ? [...partIds]
+          ? expandContourToEntityIds([...partIds])
           : effectiveMode === 'sheets'
-            ? [...partIds, ...openIds]
+            ? [...expandContourToEntityIds(partIds), ...openIds]
             : [],
     );
   };
@@ -1094,11 +1136,22 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     // After nesting: one file per sheet, zeroed at the sheet's lower-left corner (as Nesting Studio's own export)
     const built = fileJobs.map((job) => {
       const local = job.origin ? sheetLocalCutDoc(doc, job.ids, job.origin) : doc;
-      const keep = new Set(job.ids);
+      const localAnalysis = analyzeCamContours(local);
+      const localById = new Map(local.entities.map((e) => [e.id, e]));
+      const exportEnts: CadEntity[] = [];
+      for (const id of job.ids) {
+        const ch = localAnalysis.contourById.get(id);
+        if (ch && ch.chained) {
+          exportEnts.push(ch.entity);
+        } else {
+          const e = localById.get(id);
+          if (e) exportEnts.push(e);
+        }
+      }
       // Only the cut paths: no paper-space layouts (title blocks, viewports) in a laser / plasma file
       const cutDoc: CadDocument = {
         ...local,
-        entities: local.entities.filter((e) => keep.has(e.id)),
+        entities: exportEnts,
         layouts: doc.layouts.map((l) => ({ ...l, paperEntities: [], viewports: [] })),
         activeSpace: 'model',
       };
@@ -1144,7 +1197,10 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       return;
     }
     if (partIds.length === 0) {
-      setStatusMsg(tr('No closed part outlines to offset — run step 1 first.', 'Ingen lukkede emneomrids at kompensere. Kør trin 1 først.'), 'warn');
+      setStatusMsg(
+        contourIssuesMsg || tr('No closed part outlines to offset — run step 1 first.', 'Ingen lukkede emneomrids at kompensere. Kør trin 1 først.'),
+        'warn',
+      );
       return;
     }
     const plan = planKerfToolpaths(doc, partIds, width);
@@ -1336,6 +1392,16 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 <button type="button" className="mini-btn" data-testid="cam-show-duplicates" onClick={() => showOnCanvas(duplicates)}>
                   {tr('Show them on the canvas', 'Vis dem på tegningen')}
                 </button>
+              </div>
+            )}
+            {contourIssuesMsg && (
+              <div data-testid="cam-contour-issues" style={{ color: 'var(--amber)' }}>
+                <strong>⚠ {contourIssuesMsg}</strong>{' '}
+                {onSelectEntities && contourIssueHighlightIds.length > 0 && (
+                  <button type="button" className="mini-btn" data-testid="cam-show-contour-issues" onClick={() => showOnCanvas(contourIssueHighlightIds)}>
+                    {tr('Show them on the canvas', 'Vis dem på tegningen')}
+                  </button>
+                )}
               </div>
             )}
             <div>

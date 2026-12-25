@@ -319,6 +319,11 @@ import {
   type AcademyView,
   type HelpVideoOpenResult,
   attributeDefaultValues,
+  blockEntitiesInUcs,
+  dialogPointFromWorld,
+  dialogPointToWorld,
+  dialogRotationToWorld,
+  ucsRotation,
   newCopyValues,
   splitBlockSource,
   writeAskEachCopy,
@@ -469,6 +474,7 @@ import {
   syncCommandStateWithDoc,
   undoActiveCommand,
 } from './engine/commandRunner';
+import { pointStyleAfterHistoryStep } from './engine/pointStyleCommand';
 import { isAngleInputStep } from './engine/angleInput';
 import { createWireTablePlacementState, resolveInterruptingCommand } from './engine/symbolDomainCommands';
 import { createNestRemnantPickState, NEST_REMNANT_CMD, NEST_REMNANT_FROM_DIALOG } from './engine/nestRemnantCommand';
@@ -1415,7 +1421,7 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
           hatchGapTolerance: previous.settings.hatchGapTolerance,
           dimDefaultOffset: previous.settings.dimDefaultOffset,
         }
-      : tab.doc.settings;
+      : pointStyleAfterHistoryStep(tab.doc, previous, tab.doc.settings);
   const redoSnapshot = historySnapshot(tab.doc, placementView, placementView?.camera);
   const label = moveUndoNameToRedo(previous, redoSnapshot);
   // Always preserve the user's CURRENT activeTraceId (including null!) and view-only layer visibility flags (except when undoing an explicit AI layer-flag edit)!
@@ -3794,7 +3800,7 @@ export const App: React.FC = () => {
               hatchGapTolerance: next.settings.hatchGapTolerance,
               dimDefaultOffset: next.settings.dimDefaultOffset,
             }
-          : tab.doc.settings;
+          : pointStyleAfterHistoryStep(tab.doc, next, tab.doc.settings);
       const undoSnapshot = historySnapshot(tab.doc, placementView);
       moveRedoNameToUndo(next, undoSnapshot);
       const redone: DocTabState = {
@@ -9322,11 +9328,12 @@ export const App: React.FC = () => {
           return;
         }
         if (activeCommand.mode === 'block-base') {
+          const blockBaseAt = dialogPointFromWorld(worldPt, doc.ucs);
           setBlockCreateDraft((prev) => ({
             name: prev?.name ?? '',
             desc: prev?.desc ?? '',
-            bx: worldPt.x,
-            by: worldPt.y,
+            bx: blockBaseAt.x,
+            by: blockBaseAt.y,
             explicitBase: true,
             convert: prev?.convert ?? true,
           }));
@@ -9341,10 +9348,11 @@ export const App: React.FC = () => {
             rejectModelCommandInPaperSpace('MTEXT');
             return;
           }
+          const mtextAt = dialogPointFromWorld(worldPt, doc.ucs);
           setMtextDraft((prev) => ({
             text: prev?.text ?? 'NOTE:',
-            px: Number(worldPt.x.toFixed(3)),
-            py: Number(worldPt.y.toFixed(3)),
+            px: Number(mtextAt.x.toFixed(3)),
+            py: Number(mtextAt.y.toFixed(3)),
             height: prev?.height ?? (doc.settings.textHeight || 12),
             width: prev?.width ?? 180,
             rot: prev?.rot ?? 0,
@@ -13987,7 +13995,10 @@ export const App: React.FC = () => {
           appendLogs(arrayEditLogs(check));
         }}
         onApplyPathArray={(pathEntityId, mode, value, align) => commitArrayCreation({ kind: 'path', pathEntityId, mode, value, align })}
-        onCreateBlock={(typedName, description, basePoint, convertSelection, allowRedefine = false) => {
+        onCreateBlock={(typedName, description, dialogBase, convertSelection, allowRedefine = false) => {
+          // The dialog's base point is in the current UCS; the definition holds the objects in the UCS axes and the
+          // copy that replaces them turns with the UCS, as in AutoCAD LT (tekst-i-drejet-ucs-01).
+          const basePoint = dialogPointToWorld(dialogBase, doc.ucs);
           // Keep the name as typed; a name that exists in another letter case is that block (redefine, never a twin).
           const name = findTableName(Object.keys(doc.blocks), typedName) ?? typedName.trim();
           if (doc.activeTraceId) {
@@ -14010,8 +14021,9 @@ export const App: React.FC = () => {
             return;
           }
           const finishCreateBlock = () => {
-            // Fields placed before the block (free ATTDEF) become the block's fields (insert-feltvaerdier-01).
-            const { geometry, attDefs } = splitBlockSource(src, basePoint);
+            // Fields placed before the block (free ATTDEF) become the block's fields (insert-feltvaerdier-01). In a
+            // rotated UCS the objects and fields are first turned into the UCS axes (tekst-i-drejet-ucs-01).
+            const { geometry, attDefs } = splitBlockSource(blockEntitiesInUcs(src, basePoint, doc.ucs), basePoint);
             const blockEnts = cloneEntitySetWithRemap(geometry, (e) => cloneEntity(e, false));
             const blockDef = {
               name,
@@ -14031,7 +14043,7 @@ export const App: React.FC = () => {
               position: basePoint,
               scaleX: 1,
               scaleY: 1,
-              rotation: 0,
+              rotation: ucsRotation(doc.ucs),
               ...(values ? { attributes: values } : {}),
             };
             commitDocChange(
@@ -14097,10 +14109,11 @@ export const App: React.FC = () => {
             ...makeBaseProps(doc),
             type: 'insert',
             blockName: name,
-            position: pos,
+            // The dialog's position and rotation are in the current UCS (tekst-i-drejet-ucs-01).
+            position: dialogPointToWorld(pos, doc.ucs),
             scaleX,
             scaleY,
-            rotation: rotDeg * DEG2RAD,
+            rotation: dialogRotationToWorld(rotDeg, doc.ucs),
             ...(attributes ? { attributes } : {}),
           };
           commitDocChange((d) => ({ ...d, entities: [...d.entities, ins] }), true, {
@@ -14429,11 +14442,12 @@ export const App: React.FC = () => {
             ...makeBaseProps(doc),
             layer: doc.layers.some((l) => l.name === 'TEXT') ? 'TEXT' : doc.currentLayer,
             type: 'mtext',
-            position: pos,
+            // The dialog's position and rotation are in the current UCS (tekst-i-drejet-ucs-01).
+            position: dialogPointToWorld(pos, doc.ucs),
             text,
             height,
             width,
-            rotation: rotDeg * DEG2RAD,
+            rotation: dialogRotationToWorld(rotDeg, doc.ucs),
             lineSpacing: 1.35,
             ...(styleName ? { styleName } : {}),
             ...(activeStyle?.fontFamily ? { fontFamily: activeStyle.fontFamily } : {}),

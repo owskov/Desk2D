@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "0cd680c020f37ad70b318c9f68f6f979e5784d12fc9b681c2ee1f818ee1ff8c8",
-    "featureRegistry.ts": "680625f2fee1e923d8e0980bfdfd78ab583760a979015a0af0eba06e91fa6f17"
+    "commands.ts": "9877860bb6949425a955e72b1f8ef4a40082d9da9d5aff6a38a9a0bc9214a592",
+    "featureRegistry.ts": "6742012ce5e54f1af2172dc1a5e1ad35b1b1ea9d30eb62adb67217d9e0deea64"
   },
   "cleanGroups": [
     {
@@ -163,11 +163,11 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-25T20:11:43.327Z",
+  "generatedAt": "2026-12-25T20:51:54.847Z",
   "totals": {
-    "declared": 304,
-    "v1Active": 301,
-    "v2Active": 304,
+    "declared": 306,
+    "v1Active": 303,
+    "v2Active": 306,
     "families": 11,
     "byFamily": {
       "draw": 29,
@@ -176,7 +176,7 @@
       "blocks": 24,
       "inquiry": 15,
       "view": 23,
-      "settings": 31,
+      "settings": 33,
       "layers": 16,
       "file": 34,
       "parametric": 25,
@@ -184,7 +184,7 @@
     },
     "byMaturity": {
       "L0": 3,
-      "L1": 244,
+      "L1": 246,
       "L2": 33,
       "L3": 24
     }
@@ -2978,6 +2978,56 @@
       "spacePolicy": {
         "model": "supported",
         "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "PDMODE",
+      "aliases": [],
+      "label": "Point Style Number",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "PDSIZE",
+      "aliases": [],
+      "label": "Point Size",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
       },
       "inputPaths": [
         "cli_coords"

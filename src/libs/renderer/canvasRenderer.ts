@@ -113,12 +113,13 @@ import {
   tableCellInset,
   tableTextBaseline,
   leaderTextOrigin,
+  leaderTextPlacement,
 } from '@core/index';
 import { CAD_MONO, CAD_SANS, CAD_SERIF, cadFontMetrics, cadFontPx, fillCadText, hasCjk, measureCadText, setCadFont } from './cadText';
 /** Desk2D's title block is printed in Helvetica; on screen the same metrics family. */
 const TITLE_BLOCK_FONT = 'Arial, Helvetica, sans-serif';
 import { getCachedParametricDof, type InferredConstraintPreview, type ParametricDofAnalysis } from '@parametric/index';
-import { evaluateFieldText } from '@scripting/index';
+import { evaluateFieldText, type FieldEvalContext } from '@scripting/index';
 import {
   applyClipPolygon,
   drawPdfClipBoundary,
@@ -1603,6 +1604,7 @@ function renderCadPass(
             hovered: false,
             ghost: false,
             paperSpaceEntity: true,
+            fieldSpace: activeLayout,
             viewDiagWorld: Math.hypot(pl.pw, pl.ph) * 2,
           });
         }
@@ -1617,12 +1619,13 @@ function renderCadPass(
           hovered: false,
           ghost: true,
           paperSpaceEntity: true,
+          fieldSpace: activeLayout,
           viewDiagWorld: Math.hypot(pl.pw, pl.ph) * 2,
         });
       }
       if (sheetUx) {
         const sheetDoc = { ...doc, entities: activeLayout.paperEntities ?? [] };
-        drawUxCanvasOverlay(ctx, sheetDoc, sheetUx, paperToScreen, pl.pxPerMm, 'light', Math.hypot(pl.pw, pl.ph) * 2, width, height);
+        drawUxCanvasOverlay(ctx, sheetDoc, sheetUx, paperToScreen, pl.pxPerMm, 'light', Math.hypot(pl.pw, pl.ph) * 2, width, height, activeLayout);
       }
     }
     return;
@@ -2430,6 +2433,8 @@ interface DrawCtx {
   isPaperSpace?: boolean;
   /** True only for entities placed directly on a paper layout (`layout.paperEntities`), never enlarged by model `annotativeScale`. */
   paperSpaceEntity?: boolean;
+  /** Space where the entity (or its containing INSERT) stands for dynamic FIELD evaluation (`'model'` when omitted). */
+  fieldSpace?: FieldEvalContext['space'];
   /** Where linetypes are drawn (sheet viewport, plotted sheet, sheet objects); model space when missing. */
   linetypeSpace?: LinetypeSpace;
   /**
@@ -2898,7 +2903,7 @@ function drawEntity(
       const italic = (entity.italic ?? tStyle?.italic) ? 'italic ' : '';
       const wf = entity.widthFactor ?? tStyle?.widthFactor ?? 1;
       const obl = ((entity.obliqueDeg ?? tStyle?.obliqueDeg ?? 0) * Math.PI) / 180;
-      const textStr = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
+      const textStr = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity, { space: dc.fieldSpace ?? 'model' });
       if (tStyle?.strokeFont && tStyle.strokeFont !== 'none') {
         const strokes = layoutStrokeTextSegments(
           textStr,
@@ -2974,7 +2979,7 @@ function drawEntity(
       const fam = effFam === 'mono' ? CAD_MONO : effFam === 'serif' ? CAD_SERIF : CAD_SANS;
       const weight = (entity.bold ?? tStyle?.bold) ? '700' : '500';
       const italic = (entity.italic ?? tStyle?.italic) ? 'italic ' : '';
-      const textStr = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
+      const textStr = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity, { space: dc.fieldSpace ?? 'model' });
       const isRich = hasRichMTextCodes(textStr);
       const lines = textStr.split('\n');
       const lh = mtextLinePitch(capPx, entity.lineSpacing);
@@ -3327,11 +3332,23 @@ function drawEntity(
       }
       if (entity.text && entity.points.length > 0) {
         // Capitals of the text height, centred on the last point, 0.4 × height after it (as PDF, SVG and DXF).
-        const at = toScreen(leaderTextOrigin(entity.points[entity.points.length - 1], entity.textHeight));
+        // In a rotated UCS the text turns about the last point (tekst-i-drejet-ucs-01); the screen's Y axis points down.
+        const placed = leaderTextPlacement(entity);
+        const at = toScreen(placed?.position ?? leaderTextOrigin(entity.points[entity.points.length - 1], entity.textHeight));
+        const rot = placed?.rotation ?? 0;
         const capPx = entity.textHeight * zoom;
         const minCap = (dc.isPaperSpace ? 2.5 : 7) * cadFontMetrics(ctx, CAD_SANS, '500').cap;
         ctx.textBaseline = 'alphabetic';
-        fillCadText(ctx, evaluateFieldText(entity.text, doc, entity), at.x, at.y, Math.max(minCap, capPx), CAD_SANS, '500', '', 'left');
+        const leaderText = evaluateFieldText(entity.text, doc, entity, { space: dc.fieldSpace ?? 'model' });
+        if (rot === 0) {
+          fillCadText(ctx, leaderText, at.x, at.y, Math.max(minCap, capPx), CAD_SANS, '500', '', 'left');
+        } else {
+          ctx.save();
+          ctx.translate(at.x, at.y);
+          ctx.rotate(-rot);
+          fillCadText(ctx, leaderText, 0, 0, Math.max(minCap, capPx), CAD_SANS, '500', '', 'left');
+          ctx.restore();
+        }
       }
       break;
     }
@@ -3385,7 +3402,7 @@ function drawEntity(
     }
 
     case 'arctext': {
-      drawArcTextEntity(ctx, { ...entity, text: evaluateFieldText(entity.text, doc, entity) }, toScreen, zoom, color);
+      drawArcTextEntity(ctx, { ...entity, text: evaluateFieldText(entity.text, doc, entity, { space: dc.fieldSpace ?? 'model' }) }, toScreen, zoom, color);
       break;
     }
 
@@ -3496,7 +3513,7 @@ function drawEntity(
           ctx.textAlign = 'center';
           ctx.textBaseline = 'alphabetic';
           const titleBase = toScreen({ x: entity.position.x, y: tableTextBaseline(cy, titleH, titleCap) }).y;
-          ctx.fillText(evaluateFieldText(entity.title, doc, entity), (tl.x + br.x) * 0.5, titleBase, Math.max(8, br.x - tl.x - 10));
+          ctx.fillText(evaluateFieldText(entity.title, doc, entity, { space: dc.fieldSpace ?? 'model' }), (tl.x + br.x) * 0.5, titleBase, Math.max(8, br.x - tl.x - 10));
         }
         cy -= titleH;
       }
@@ -3526,7 +3543,7 @@ function drawEntity(
             const maxCellW = Math.max(4, xR - xL);
             const val = entity.cells[r]?.[c] ?? '';
             if (val) {
-              ctx.fillText(evaluateFieldText(val, doc, entity), xL, cellBase, maxCellW);
+              ctx.fillText(evaluateFieldText(val, doc, entity, { space: dc.fieldSpace ?? 'model' }), xL, cellBase, maxCellW);
             }
             cx += cw;
           }
@@ -4217,6 +4234,7 @@ export function renderPaperSpaceLayout(
         plotCtx: sheetPlotCtx,
         paperPxPerMm: pxPerMm,
         paperSpaceEntity: true,
+        fieldSpace: layout,
         linetypeSpace: { kind: 'paper' },
         pointPlot: { pxPerMm, windowHeightMm: ph },
       });
@@ -4282,6 +4300,7 @@ function drawUxCanvasOverlay(
   viewDiagWorld: number,
   width: number,
   height: number,
+  fieldSpace: FieldEvalContext['space'] = 'model',
 ): void {
   const isDark = theme === 'dark';
   const accentCyan = isDark ? '#38bdf8' : '#0284c7';
@@ -4336,6 +4355,7 @@ function drawUxCanvasOverlay(
         hovered: isActive,
         ghost: false,
         viewDiagWorld,
+        fieldSpace,
         parentColor: isActive ? accentAmber : accentCyan,
         forceColor: isActive ? accentAmber : accentCyan,
       });
@@ -4363,6 +4383,7 @@ function drawUxCanvasOverlay(
         hovered: false,
         ghost: true,
         viewDiagWorld,
+        fieldSpace,
         parentColor: accentCyan,
         forceColor: accentCyan,
       });

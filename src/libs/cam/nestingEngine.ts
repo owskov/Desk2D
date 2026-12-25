@@ -55,6 +55,13 @@ const UNIT_TO_MM: Record<CadUnit, number> = {
   ft: 304.8,
 };
 
+/** Default endpoint chaining tolerance (0.05 mm in document units), shared by 2D Nesting and CNC/CAM contours. */
+export const DEFAULT_CHAIN_TOLERANCE_MM = 0.05;
+
+export function defaultChainTolerance(units: CadUnit): number {
+  return DEFAULT_CHAIN_TOLERANCE_MM / (UNIT_TO_MM[units] ?? 1);
+}
+
 /** Layers that never hold parts (dimensions, centre lines, text, title block …): the same list as CNC / CAM Studio. */
 const NON_CUTTING_LAYER_RE = NON_PART_LAYER_RE;
 
@@ -1105,8 +1112,8 @@ function hasSelfIntersection(pts: readonly Point2D[]): boolean {
   return false;
 }
 
-/** 2D Monotone-Chain Convex Hull for small control-point spans (p+1 <= 8 points). */
-function smallConvexHull(points: readonly Point2D[]): Point2D[] {
+/** 2D Monotone-Chain Convex Hull (O(n log n)). */
+export function smallConvexHull(points: readonly Point2D[]): Point2D[] {
   if (points.length <= 2) return points.map((p) => ({ x: p.x, y: p.y }));
   const sorted = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
   const cross = (o: Point2D, a: Point2D, b: Point2D) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
@@ -2721,7 +2728,30 @@ function reversePolylineVertsOpen(verts: readonly PolylineVertex[]): PolylineVer
   return out;
 }
 
-function entityToOpenEdge(ent: CadEntity, originId: string): OpenChainEdge | null {
+function sampleArcForChordTol(
+  center: Point2D,
+  radius: number,
+  startAngle: number,
+  endAngle: number,
+  clockwise: boolean,
+  chordTol: number,
+): { pts: Point2D[]; curvePad: number } {
+  let sweep = clockwise ? normalizeAngle(startAngle - endAngle) : normalizeAngle(endAngle - startAngle);
+  if (sweep <= 1e-9) sweep = Math.PI * 2;
+  const step = radius > chordTol ? 2 * Math.acos(Math.max(-1, 1 - chordTol / radius)) : Math.PI / 4;
+  const segs = Math.min(20000, Math.max(8, Math.ceil(sweep / Math.max(1e-6, step))));
+  const dir = clockwise ? -1 : 1;
+  const pts: Point2D[] = [];
+  for (let i = 0; i <= segs; i++) {
+    const a = startAngle + dir * ((sweep * i) / segs);
+    pts.push({ x: center.x + Math.cos(a) * radius, y: center.y + Math.sin(a) * radius });
+  }
+  const dTheta = sweep / segs;
+  const curvePad = radius * (1 - Math.cos(dTheta * 0.5));
+  return { pts, curvePad };
+}
+
+function entityToOpenEdge(ent: CadEntity, originId: string, curveChordTol?: number): OpenChainEdge | null {
   if (ent.type === 'line') {
     if (dist(ent.p1, ent.p2) <= 1e-7) return null;
     return {
@@ -2740,14 +2770,9 @@ function entityToOpenEdge(ent: CadEntity, originId: string): OpenChainEdge | nul
   }
   if (ent.type === 'arc' && ent.radius > 1e-6) {
     const { start, end, forwardVerts, backwardVerts } = arcToPolylineVerts(ent);
-    const { pts: sampled, curvePad } = sampleArcFixed(
-      ent.center,
-      ent.radius,
-      ent.startAngle,
-      ent.endAngle,
-      Boolean(ent.clockwise),
-      48,
-    );
+    const { pts: sampled, curvePad } = curveChordTol
+      ? sampleArcForChordTol(ent.center, ent.radius, ent.startAngle, ent.endAngle, Boolean(ent.clockwise), curveChordTol)
+      : sampleArcFixed(ent.center, ent.radius, ent.startAngle, ent.endAngle, Boolean(ent.clockwise), 48);
     if (sampled.length < 2) return null;
     return {
       id: ent.id,
@@ -2772,14 +2797,9 @@ function entityToOpenEdge(ent: CadEntity, originId: string): OpenChainEdge | nul
         if (sampled.length === 0) sampled.push(pc.p1);
         sampled.push(pc.p2);
       } else {
-        const aRes = sampleArcFixed(
-          pc.arc.center,
-          pc.arc.radius,
-          pc.arc.startAngle,
-          pc.arc.endAngle,
-          Boolean(pc.arc.clockwise),
-          48,
-        );
+        const aRes = curveChordTol
+          ? sampleArcForChordTol(pc.arc.center, pc.arc.radius, pc.arc.startAngle, pc.arc.endAngle, Boolean(pc.arc.clockwise), curveChordTol)
+          : sampleArcFixed(pc.arc.center, pc.arc.radius, pc.arc.startAngle, pc.arc.endAngle, Boolean(pc.arc.clockwise), 48);
         if (aRes.curvePad > maxPad) maxPad = aRes.curvePad;
         for (let k = sampled.length === 0 ? 0 : 1; k < aRes.pts.length; k++) sampled.push(aRes.pts[k]);
       }
@@ -2801,12 +2821,28 @@ function entityToOpenEdge(ent: CadEntity, originId: string): OpenChainEdge | nul
     };
   }
   if (ent.type === 'spline' && !ent.closed && ent.points.length >= 2) {
-    const spans = Math.max(1, ent.points.length - 1);
-    const segsPerSpan = Math.max(4, Math.min(12, Math.ceil(48 / spans)));
-    const sampled = sampleSplineEntity(ent, segsPerSpan);
+    let sampled: Point2D[];
+    let curvePad = 0;
+    if (curveChordTol) {
+      sampled = [];
+      for (let segs = 32; segs <= 1024; segs *= 2) {
+        sampled = sampleSplineEntity(ent, segs);
+        let deviation = 0;
+        for (let k = 1; k < sampled.length - 1; k += 2) {
+          deviation = Math.max(deviation, distPointToSegment(sampled[k], sampled[k - 1], sampled[k + 1]));
+        }
+        curvePad = deviation;
+        if (deviation <= curveChordTol) break;
+      }
+    } else {
+      const spans = Math.max(1, ent.points.length - 1);
+      const segsPerSpan = Math.max(4, Math.min(12, Math.ceil(48 / spans)));
+      sampled = sampleSplineEntity(ent, segsPerSpan);
+      if (sampled.length < 2) return null;
+      curvePad = analyzeSplineSafety(ent, sampled, false, segsPerSpan).curvePad;
+    }
     if (sampled.length < 2) return null;
     const revSampled = [...sampled].reverse();
-    const { curvePad } = analyzeSplineSafety(ent, sampled, false, segsPerSpan);
     return {
       id: ent.id,
       sourceEntityId: originId,
@@ -2821,11 +2857,19 @@ function entityToOpenEdge(ent: CadEntity, originId: string): OpenChainEdge | nul
       backwardVerts: revSampled.slice(0, -1).map((p) => ({ x: p.x, y: p.y })),
     };
   }
-  if (ent.type === 'ellipse' && ent.startAngle !== undefined && ent.endAngle !== undefined) {
-    const sampled = sampleEllipticalArc(ent, 32);
+  if (ent.type === 'ellipse' && ent.startAngle !== undefined && ent.endAngle !== undefined && !ellipseHasClosedContour(ent)) {
+    let segs = 32;
+    if (curveChordTol) {
+      const radius = Math.max(ent.rx, ent.ry);
+      let sweep = normalizeAngle(ent.endAngle - ent.startAngle);
+      if (sweep <= 1e-9) sweep = Math.PI * 2;
+      const step = radius > curveChordTol ? 4 * Math.asin(Math.sqrt(curveChordTol / (2 * radius))) : Math.PI / 4;
+      segs = Math.min(20000, Math.max(8, Math.ceil(sweep / Math.max(1e-6, step))));
+    }
+    const sampled = sampleEllipticalArc(ent, segs);
     if (sampled.length < 2) return null;
     const revSampled = [...sampled].reverse();
-    const curvePad = Math.max(ent.rx, ent.ry) * (1 - Math.cos(Math.PI / 32));
+    const curvePad = Math.max(ent.rx, ent.ry) * (1 - Math.cos(Math.PI / segs));
     return {
       id: ent.id,
       sourceEntityId: originId,
@@ -3593,6 +3637,469 @@ function splitDanglingTJunctionsOnCuttingEdges(
   return { edges: out, parentOf, trimmed };
 }
 
+/** O(E) spatial-hash endpoint clusterer within `tol` — shared by Nesting and strict CAM contour chaining. */
+function createEndpointClusterer(tol: number): { nodes: Point2D[]; findOrCreateNode: (p: Point2D) => number } {
+  const cellSize = Math.max(tol, 1e-6);
+  const grid = new Map<string, number[]>();
+  const nodes: Point2D[] = [];
+  const cellKey = (cx: number, cy: number) => `${cx},${cy}`;
+  const findOrCreateNode = (p: Point2D): number => {
+    const cx = Math.floor(p.x / cellSize);
+    const cy = Math.floor(p.y / cellSize);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const bucket = grid.get(cellKey(cx + dx, cy + dy));
+        if (!bucket) continue;
+        for (const nIdx of bucket) {
+          if (dist(nodes[nIdx], p) <= tol) return nIdx;
+        }
+      }
+    }
+    const idx = nodes.length;
+    nodes.push({ x: p.x, y: p.y });
+    const k = cellKey(cx, cy);
+    const list = grid.get(k);
+    if (list) list.push(idx);
+    else grid.set(k, [idx]);
+    return idx;
+  };
+  return { nodes, findOrCreateNode };
+}
+
+/** Exact O(|A|+|B|) bidirectional arc-length equivalence check within `tol` — shared by Nesting and CAM chaining. */
+function polylineMatchesWithinTolShared(aRaw: readonly Point2D[], bRaw: readonly Point2D[], tol: number): boolean {
+  if (aRaw.length < 2 || bRaw.length < 2) return false;
+  const tolSq = tol * tol;
+  const dSame = dist(aRaw[0], bRaw[0]) + dist(aRaw[aRaw.length - 1], bRaw[bRaw.length - 1]);
+  const dFlip = dist(aRaw[0], bRaw[bRaw.length - 1]) + dist(aRaw[aRaw.length - 1], bRaw[0]);
+  const b = dFlip < dSame ? [...bRaw].reverse() : bRaw;
+
+  const arcLens = (poly: readonly Point2D[]): { cum: number[]; total: number } => {
+    const cum: number[] = new Array(poly.length);
+    cum[0] = 0;
+    let acc = 0;
+    for (let i = 1; i < poly.length; i++) {
+      acc += dist(poly[i - 1], poly[i]);
+      cum[i] = acc;
+    }
+    return { cum, total: acc };
+  };
+  const interp = (poly: readonly Point2D[], cum: readonly number[], segIdx: number, targetLen: number): Point2D => {
+    const lo = segIdx;
+    const hi = Math.min(poly.length - 1, segIdx + 1);
+    const segLen = cum[hi] - cum[lo];
+    if (segLen <= 1e-12) return poly[lo];
+    const t = Math.max(0, Math.min(1, (targetLen - cum[lo]) / segLen));
+    return { x: poly[lo].x + (poly[hi].x - poly[lo].x) * t, y: poly[lo].y + (poly[hi].y - poly[lo].y) * t };
+  };
+
+  const la = arcLens(aRaw);
+  const lb = arcLens(b);
+  if (Math.abs(la.total - lb.total) > Math.max(tol * 2, Math.min(la.total, lb.total) * 0.01) + tol) {
+    return false;
+  }
+  const invA = la.total > 1e-12 ? 1 / la.total : 0;
+  const invB = lb.total > 1e-12 ? 1 / lb.total : 0;
+  let ia = 0;
+  let ib = 0;
+  const na = la.cum.length;
+  const nb = lb.cum.length;
+  while (ia < na || ib < nb) {
+    const fa = ia < na ? la.cum[ia] * invA : 2;
+    const fb = ib < nb ? lb.cum[ib] * invB : 2;
+    const f = fa <= fb ? fa : fb;
+    if (fa <= fb) ia++;
+    if (fb <= fa) ib++;
+    const segA = Math.max(0, Math.min(na - 2, ia - 1));
+    const segB = Math.max(0, Math.min(nb - 2, ib - 1));
+    const pa = interp(aRaw, la.cum, segA, f * la.total);
+    const pb = interp(b, lb.cum, segB, f * lb.total);
+    const dx = pa.x - pb.x;
+    const dy = pa.y - pb.y;
+    if (dx * dx + dy * dy > tolSq) return false;
+  }
+  return true;
+}
+
+export type ChainedOpenIssueKind = 'open' | 'branched' | 'duplicate' | 'self-intersecting';
+
+export interface ChainedOpenIssue {
+  kind: ChainedOpenIssueKind;
+  entityIds: string[];
+  /** Representative locations in document units (open endpoints, branch junctions, duplicate midpoint, or crossing center). */
+  points: Point2D[];
+  /** Sampled polylines of all edges in this component (used to protect enclosed holes from being classified as outer). */
+  edgePolylines: Point2D[][];
+  /** For single open chains (2 degree-1 endpoints), the ordered chain points from one open end to the other. */
+  openChainPts?: Point2D[];
+  bbox: Box2D;
+}
+
+export interface ChainedOpenLoop {
+  /** Deterministic ID: `sourceEntityIds[0]` for a single near-closed entity, or `chain:${sourceEntityIds[0]}` for 2+ pieces. */
+  id: string;
+  sourceEntityIds: string[];
+  layer: string;
+  color: string;
+  /** High-precision closed ring. */
+  ring: Point2D[];
+  area: number;
+  /** Virtual closed PolylineEntity preserving true circular arcs via bulge. */
+  polyline: PolylineEntity;
+}
+
+export interface StrictOpenChainResult {
+  loops: ChainedOpenLoop[];
+  issues: ChainedOpenIssue[];
+}
+
+/**
+ * Strict, no-guess loose-contour chaining for CNC / CAM / Laser-Kerf, reusing Nesting's exact edge conversion,
+ * spatial endpoint clustering, polyline equivalence and default 0.05 mm tolerance:
+ * - Only unambiguous simple degree-2 cycles become closed contours (each piece used at most once).
+ * - Never guesses at branches (degree >= 3, T-junctions, crossings) or duplicate overlapping edges.
+ * - Reports every unclosed, branched, duplicate, or self-intersecting component with entity IDs and coordinates.
+ */
+export function chainLooseEntitiesStrict(
+  entities: readonly CadEntity[],
+  doc: CadDocument,
+  options?: { tolerance?: number; curveChordTol?: number },
+): StrictOpenChainResult {
+  const tol = options?.tolerance ?? defaultChainTolerance(doc.settings.units);
+  const mmToDocLocal = (mm: number) => mm / (UNIT_TO_MM[doc.settings.units] ?? 1);
+  const minArea = Math.pow(mmToDocLocal(0.01), 2);
+  const openEdges: OpenChainEdge[] = [];
+  for (const ent of entities) {
+    const edge = entityToOpenEdge(ent, ent.id, options?.curveChordTol);
+    if (edge) openEdges.push(edge);
+  }
+  if (openEdges.length === 0) return { loops: [], issues: [] };
+
+  const { nodes, findOrCreateNode } = createEndpointClusterer(tol);
+  const uOf = new Int32Array(openEdges.length);
+  const vOf = new Int32Array(openEdges.length);
+  for (let i = 0; i < openEdges.length; i++) {
+    uOf[i] = findOrCreateNode(openEdges[i].start);
+    vOf[i] = findOrCreateNode(openEdges[i].end);
+  }
+
+  const adj: number[][] = Array.from({ length: nodes.length }, () => []);
+  const deg = new Int32Array(nodes.length);
+  for (let i = 0; i < openEdges.length; i++) {
+    const u = uOf[i];
+    const v = vOf[i];
+    adj[u].push(i);
+    deg[u]++;
+    if (v !== u) {
+      adj[v].push(i);
+      deg[v]++;
+    } else {
+      // Self-loop contributes 2 to its vertex degree
+      deg[u]++;
+    }
+  }
+
+  const visitedEdge = new Uint8Array(openEdges.length);
+  const base = makeBaseProps(doc);
+
+  const bboxOfEdges = (edgeIdxs: readonly number[]): Box2D => {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const ei of edgeIdxs) {
+      for (const p of openEdges[ei].sampled) {
+        if (p.x < minX) minX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y > maxY) maxY = p.y;
+      }
+    }
+    return { minX, minY, maxX, maxY };
+  };
+
+  const midpointOf = (pts: readonly Point2D[]): Point2D => {
+    if (pts.length === 0) return { x: 0, y: 0 };
+    if (pts.length === 1) return pts[0];
+    const midIdx = Math.floor(pts.length / 2);
+    if (pts.length === 2) return { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
+    return pts[midIdx];
+  };
+
+  interface CandLoop {
+    loop: ChainedOpenLoop;
+    edgeIdxs: number[];
+    bbox: Box2D;
+    demoted: boolean;
+  }
+
+  const candidates: CandLoop[] = [];
+  const issues: ChainedOpenIssue[] = [];
+  const nonLoopEdgeIdxs: number[] = [];
+
+  for (let seed = 0; seed < openEdges.length; seed++) {
+    if (visitedEdge[seed]) continue;
+    // BFS connected component of edges & nodes
+    const compEdges: number[] = [];
+    const compNodeSet = new Set<number>();
+    const nodeQ: number[] = [uOf[seed]];
+    compNodeSet.add(uOf[seed]);
+    if (vOf[seed] !== uOf[seed]) {
+      compNodeSet.add(vOf[seed]);
+      nodeQ.push(vOf[seed]);
+    }
+    for (let qi = 0; qi < nodeQ.length; qi++) {
+      const n = nodeQ[qi];
+      for (const ei of adj[n]) {
+        if (visitedEdge[ei]) continue;
+        visitedEdge[ei] = 1;
+        compEdges.push(ei);
+        const a = uOf[ei];
+        const b = vOf[ei];
+        if (!compNodeSet.has(a)) {
+          compNodeSet.add(a);
+          nodeQ.push(a);
+        }
+        if (!compNodeSet.has(b)) {
+          compNodeSet.add(b);
+          nodeQ.push(b);
+        }
+      }
+    }
+
+    // 1. Detect duplicate overlapping edges sharing the same endpoint pair within `tol`
+    const pairMap = new Map<string, number[]>();
+    const dupPoints: Point2D[] = [];
+    let hasDuplicate = false;
+    for (const ei of compEdges) {
+      const u = uOf[ei];
+      const v = vOf[ei];
+      const key = u < v ? `${u}:${v}` : `${v}:${u}`;
+      const list = pairMap.get(key);
+      if (list) {
+        if (list.some((prev) => polylineMatchesWithinTolShared(openEdges[ei].sampled, openEdges[prev].sampled, tol))) {
+          hasDuplicate = true;
+          dupPoints.push(midpointOf(openEdges[ei].sampled));
+        }
+        list.push(ei);
+      } else {
+        pairMap.set(key, [ei]);
+      }
+    }
+
+    let maxDeg = 0;
+    let minDeg = Infinity;
+    const branchPts: Point2D[] = [];
+    const openPts: Point2D[] = [];
+    for (const n of compNodeSet) {
+      const d = deg[n];
+      if (d > maxDeg) maxDeg = d;
+      if (d < minDeg) minDeg = d;
+      if (d > 2) branchPts.push(nodes[n]);
+      else if (d === 1) openPts.push(nodes[n]);
+    }
+
+    const compIds = [...new Set(compEdges.map((ei) => openEdges[ei].sourceEntityId))];
+    const compPolys = compEdges.map((ei) => openEdges[ei].sampled);
+    const compBox = bboxOfEdges(compEdges);
+
+    if (hasDuplicate) {
+      issues.push({ kind: 'duplicate', entityIds: compIds, points: dupPoints, edgePolylines: compPolys, bbox: compBox });
+      nonLoopEdgeIdxs.push(...compEdges);
+      continue;
+    }
+
+    if (maxDeg > 2) {
+      issues.push({ kind: 'branched', entityIds: compIds, points: branchPts, edgePolylines: compPolys, bbox: compBox });
+      nonLoopEdgeIdxs.push(...compEdges);
+      continue;
+    }
+
+    if (minDeg < 2) {
+      // Single open chain (2 degree-1 ends, all internal nodes degree 2): trace ordered points for enclosed-hole check
+      let openChainPts: Point2D[] | undefined;
+      if (openPts.length === 2) {
+        const startNode = [...compNodeSet].find((n) => deg[n] === 1)!;
+        const usedInWalk = new Set<number>();
+        const ordered: Point2D[] = [];
+        let curr = startNode;
+        while (true) {
+          const nextEi = adj[curr].find((ei) => !usedInWalk.has(ei));
+          if (nextEi === undefined) break;
+          usedInWalk.add(nextEi);
+          const forward = uOf[nextEi] === curr;
+          const pts = forward ? openEdges[nextEi].sampled : [...openEdges[nextEi].sampled].reverse();
+          for (let k = ordered.length === 0 ? 0 : 1; k < pts.length; k++) ordered.push(pts[k]);
+          curr = forward ? vOf[nextEi] : uOf[nextEi];
+        }
+        if (ordered.length >= 2) openChainPts = ordered;
+      }
+      issues.push({
+        kind: 'open',
+        entityIds: compIds,
+        points: openPts,
+        edgePolylines: compPolys,
+        openChainPts,
+        bbox: compBox,
+      });
+      nonLoopEdgeIdxs.push(...compEdges);
+      continue;
+    }
+
+    // Every vertex has degree EXACTLY 2: mathematically one simple cycle using every edge exactly once!
+    const orderedEdges: Array<{ ei: number; forward: boolean }> = [];
+    if (compEdges.length === 1) {
+      orderedEdges.push({ ei: compEdges[0], forward: true });
+    } else {
+      const usedInCycle = new Set<number>();
+      let currEi = compEdges[0];
+      let currNode = uOf[currEi];
+      for (let step = 0; step < compEdges.length; step++) {
+        usedInCycle.add(currEi);
+        const forward = uOf[currEi] === currNode;
+        orderedEdges.push({ ei: currEi, forward });
+        const nextNode = forward ? vOf[currEi] : uOf[currEi];
+        const nextEi = adj[nextNode].find((ei) => !usedInCycle.has(ei));
+        if (nextEi === undefined) break;
+        currEi = nextEi;
+        currNode = nextNode;
+      }
+    }
+
+    if (orderedEdges.length !== compEdges.length) {
+      issues.push({ kind: 'open', entityIds: compIds, points: [nodes[uOf[compEdges[0]]]], edgePolylines: compPolys, bbox: compBox });
+      nonLoopEdgeIdxs.push(...compEdges);
+      continue;
+    }
+
+    const rawPts: Point2D[] = [];
+    const polyVerts: PolylineVertex[] = [];
+    for (const { ei, forward } of orderedEdges) {
+      const edge = openEdges[ei];
+      const segPts = forward ? edge.sampled : [...edge.sampled].reverse();
+      for (let k = 0; k < segPts.length - 1; k++) rawPts.push(segPts[k]);
+      const segVerts = forward ? edge.forwardVerts : edge.backwardVerts;
+      for (const v of segVerts) polyVerts.push(v);
+    }
+
+    const ring = dedupeRing(rawPts);
+    const area = ring.length >= 3 ? Math.abs(signedPolygonArea(ring)) : 0;
+    if (ring.length < 3 || area <= minArea) {
+      issues.push({
+        kind: compEdges.length === 2 ? 'duplicate' : 'open',
+        entityIds: compIds,
+        points: [midpointOf(openEdges[compEdges[0]].sampled)],
+        edgePolylines: compPolys,
+        bbox: compBox,
+      });
+      nonLoopEdgeIdxs.push(...compEdges);
+      continue;
+    }
+
+    if (hasSelfIntersection(ring)) {
+      const center = { x: (compBox.minX + compBox.maxX) * 0.5, y: (compBox.minY + compBox.maxY) * 0.5 };
+      issues.push({ kind: 'self-intersecting', entityIds: compIds, points: [center], edgePolylines: compPolys, bbox: compBox });
+      nonLoopEdgeIdxs.push(...compEdges);
+      continue;
+    }
+
+    const sortedIds = [...compIds].sort();
+    const firstEdge = openEdges[orderedEdges[0].ei];
+    const loopId = sortedIds.length === 1 ? sortedIds[0] : `chain:${sortedIds[0]}`;
+    const polyline: PolylineEntity = {
+      ...base,
+      id: loopId,
+      layer: firstEdge.layer,
+      color: firstEdge.color,
+      type: 'polyline',
+      closed: true,
+      vertices: polyVerts.length >= 2 ? polyVerts : ring.map((p) => ({ x: p.x, y: p.y })),
+    };
+
+    candidates.push({
+      loop: {
+        id: loopId,
+        sourceEntityIds: sortedIds,
+        layer: firstEdge.layer,
+        color: firstEdge.color,
+        ring,
+        area,
+        polyline,
+      },
+      edgeIdxs: compEdges,
+      bbox: compBox,
+      demoted: false,
+    });
+  }
+
+  // 2. Cross-component T-junction / crossing / partial-duplicate check against non-loop loose edges:
+  //    if a loose divider ends on or crosses a candidate loop's boundary, or duplicates part of an edge, do NOT guess!
+  if (nonLoopEdgeIdxs.length > 0 && candidates.length > 0) {
+    const pointOnRing = (p: Point2D, ring: readonly Point2D[]): boolean => {
+      for (let i = 0; i < ring.length; i++) {
+        if (distPointToSegment(p, ring[i], ring[(i + 1) % ring.length]) <= tol) return true;
+      }
+      return false;
+    };
+    const polyCrossesRing = (poly: readonly Point2D[], ring: readonly Point2D[]): Point2D | null => {
+      for (let i = 0; i + 1 < poly.length; i++) {
+        const a1 = poly[i], a2 = poly[i + 1];
+        const aMinX = Math.min(a1.x, a2.x) - tol, aMaxX = Math.max(a1.x, a2.x) + tol;
+        const aMinY = Math.min(a1.y, a2.y) - tol, aMaxY = Math.max(a1.y, a2.y) + tol;
+        for (let j = 0; j < ring.length; j++) {
+          const b1 = ring[j], b2 = ring[(j + 1) % ring.length];
+          if (Math.max(b1.x, b2.x) < aMinX || Math.min(b1.x, b2.x) > aMaxX || Math.max(b1.y, b2.y) < aMinY || Math.min(b1.y, b2.y) > aMaxY) continue;
+          if (segmentsIntersectInclusiveXY(a1.x, a1.y, a2.x, a2.y, b1.x, b1.y, b2.x, b2.y, tol)) {
+            return { x: (a1.x + a2.x) * 0.5, y: (a1.y + a2.y) * 0.5 };
+          }
+        }
+      }
+      return null;
+    };
+
+    for (const cand of candidates) {
+      if (cand.demoted) continue;
+      const cb = cand.bbox;
+      let hitKind: 'duplicate' | 'branched' | null = null;
+      const hitPoints: Point2D[] = [];
+      for (const ei of nonLoopEdgeIdxs) {
+        const e = openEdges[ei];
+        const eb = bboxOfEdges([ei]);
+        if (eb.maxX + tol < cb.minX || eb.minX - tol > cb.maxX || eb.maxY + tol < cb.minY || eb.minY - tol > cb.maxY) continue;
+        const startOn = pointOnRing(e.start, cand.loop.ring);
+        const endOn = pointOnRing(e.end, cand.loop.ring);
+        const midOn = pointOnRing(midpointOf(e.sampled), cand.loop.ring);
+        if (startOn && endOn && midOn) {
+          hitKind = 'duplicate';
+          hitPoints.push(midpointOf(e.sampled));
+        } else if (startOn || endOn) {
+          if (hitKind !== 'duplicate') hitKind = 'branched';
+          if (startOn) hitPoints.push(e.start);
+          if (endOn) hitPoints.push(e.end);
+        } else {
+          const crossPt = polyCrossesRing(e.sampled, cand.loop.ring);
+          if (crossPt) {
+            if (hitKind !== 'duplicate') hitKind = 'branched';
+            hitPoints.push(crossPt);
+          }
+        }
+      }
+      if (hitKind) {
+        cand.demoted = true;
+        issues.push({
+          kind: hitKind,
+          entityIds: cand.loop.sourceEntityIds,
+          points: hitPoints,
+          edgePolylines: cand.edgeIdxs.map((ei) => openEdges[ei].sampled),
+          bbox: cand.bbox,
+        });
+      }
+    }
+  }
+
+  return {
+    loops: candidates.filter((c) => !c.demoted).map((c) => c.loop),
+    issues,
+  };
+}
+
 /**
  * Deterministic, orientation-independent half-edge planar face extraction with O(E) spatial hashing:
  * - Reversing any input edge NEVER changes the extracted parts.
@@ -3617,31 +4124,7 @@ function chainOpenEdgesIntoLoops(
   const toSource = (e: OpenChainEdge): OpenChainEdge => repaired.parentOf.get(e) ?? e;
 
   // O(E) Spatial Hash Grid for endpoint clustering within `tol`
-  const cellSize = Math.max(tol, 1e-6);
-  const grid = new Map<string, number[]>();
-  const nodes: Point2D[] = [];
-
-  const cellKey = (cx: number, cy: number) => `${cx},${cy}`;
-  const findOrCreateNode = (p: Point2D): number => {
-    const cx = Math.floor(p.x / cellSize);
-    const cy = Math.floor(p.y / cellSize);
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dy = -1; dy <= 1; dy++) {
-        const bucket = grid.get(cellKey(cx + dx, cy + dy));
-        if (!bucket) continue;
-        for (const nIdx of bucket) {
-          if (dist(nodes[nIdx], p) <= tol) return nIdx;
-        }
-      }
-    }
-    const idx = nodes.length;
-    nodes.push({ x: p.x, y: p.y });
-    const k = cellKey(cx, cy);
-    const list = grid.get(k);
-    if (list) list.push(idx);
-    else grid.set(k, [idx]);
-    return idx;
-  };
+  const { nodes, findOrCreateNode } = createEndpointClusterer(tol);
 
   interface UndirectedEdge {
     idx: number;
@@ -3668,71 +4151,9 @@ function chainOpenEdgesIntoLoops(
   const invalidSelfCrossing: OpenChainEdge[] = [];
   const base = makeBaseProps(doc);
   const uEdges: UndirectedEdge[] = [];
-  // Exact O(|A|+|B|) synchronized arc-length equivalence check via linear 2-pointer merge:
-  // Orient both open polylines in the same endpoint direction, merge their already-sorted normalized
-  // arc-length breakpoints linearly, and verify ||A(s) - B(s)|| <= tol at EVERY merged breakpoint
-  // (by linearity/convexity, this is mathematically exact over ALL s in [0, 1]!).
   const edgesByEndpointPair = new Map<string, Point2D[][]>();
-  const tolSq = tol * tol;
-
-  const polylineArcLengths = (poly: readonly Point2D[]): { cum: number[]; total: number } => {
-    const cum: number[] = new Array(poly.length);
-    cum[0] = 0;
-    let acc = 0;
-    for (let i = 1; i < poly.length; i++) {
-      acc += dist(poly[i - 1], poly[i]);
-      cum[i] = acc;
-    }
-    return { cum, total: acc };
-  };
-
-  const interpSeg = (poly: readonly Point2D[], cum: readonly number[], segIdx: number, targetLen: number): Point2D => {
-    const lo = segIdx;
-    const hi = Math.min(poly.length - 1, segIdx + 1);
-    const segLen = cum[hi] - cum[lo];
-    if (segLen <= 1e-12) return poly[lo];
-    const t = Math.max(0, Math.min(1, (targetLen - cum[lo]) / segLen));
-    return {
-      x: poly[lo].x + (poly[hi].x - poly[lo].x) * t,
-      y: poly[lo].y + (poly[hi].y - poly[lo].y) * t,
-    };
-  };
-
-  const polylineMatchesWithinTol = (aRaw: readonly Point2D[], bRaw: readonly Point2D[]): boolean => {
-    if (aRaw.length < 2 || bRaw.length < 2) return false;
-    // Align orientation so both start at the same endpoint
-    const dSame = dist(aRaw[0], bRaw[0]) + dist(aRaw[aRaw.length - 1], bRaw[bRaw.length - 1]);
-    const dFlip = dist(aRaw[0], bRaw[bRaw.length - 1]) + dist(aRaw[aRaw.length - 1], bRaw[0]);
-    const b = dFlip < dSame ? [...bRaw].reverse() : bRaw;
-
-    const la = polylineArcLengths(aRaw);
-    const lb = polylineArcLengths(b);
-    // If arc lengths differ significantly, curves cannot be coincident (handles bridging across bends immediately!)
-    if (Math.abs(la.total - lb.total) > Math.max(tol * 2, Math.min(la.total, lb.total) * 0.01) + tol) {
-      return false;
-    }
-    const invA = la.total > 1e-12 ? 1 / la.total : 0;
-    const invB = lb.total > 1e-12 ? 1 / lb.total : 0;
-    let ia = 0;
-    let ib = 0;
-    const na = la.cum.length;
-    const nb = lb.cum.length;
-    while (ia < na || ib < nb) {
-      const fa = ia < na ? la.cum[ia] * invA : 2;
-      const fb = ib < nb ? lb.cum[ib] * invB : 2;
-      const f = fa <= fb ? fa : fb;
-      if (fa <= fb) ia++;
-      if (fb <= fa) ib++;
-      const segA = Math.max(0, Math.min(na - 2, ia - 1));
-      const segB = Math.max(0, Math.min(nb - 2, ib - 1));
-      const pa = interpSeg(aRaw, la.cum, segA, f * la.total);
-      const pb = interpSeg(b, lb.cum, segB, f * lb.total);
-      const dx = pa.x - pb.x;
-      const dy = pa.y - pb.y;
-      if (dx * dx + dy * dy > tolSq) return false;
-    }
-    return true;
-  };
+  const polylineMatchesWithinTol = (aRaw: readonly Point2D[], bRaw: readonly Point2D[]): boolean =>
+    polylineMatchesWithinTolShared(aRaw, bRaw, tol);
 
   for (const e of edges) {
     const u = findOrCreateNode(e.start);
@@ -4200,7 +4621,7 @@ function extractPartsOnce(
   const mmToDoc = (mm: number) => mm / (UNIT_TO_MM[doc.settings.units] ?? 1);
   const groupHoles = options?.groupHoles ?? true;
   const autoChain = options?.autoChainOpenContours ?? true;
-  const chainTol = options?.chainTolerance ?? mmToDoc(0.05);
+  const chainTol = options?.chainTolerance ?? defaultChainTolerance(doc.settings.units);
   const resolveBlocks = options?.resolveBlocks ?? true;
   const excludeNonCutting = options?.excludeNonCuttingLayers ?? false;
   const minArea = Math.pow(mmToDoc(0.01), 2);

@@ -602,21 +602,37 @@ function lengthKeepingRows(
 
 /**
  * Anchor policy for constraints the user just added or changed:
- * - pair constraints keep their first (reference) object in place;
+ * - pair constraints keep their first (reference) object in place, EXCEPT when positioning a hole (circle/arc) against
+ *   a plate/outline (polyline/line) that was created earlier: the plate stays put and the hole moves (K1);
  * - single-object dimensions keep the first point of the measured edge (or a circle's centre) in place.
  */
 export function anchorsForConstraints(
   constraints: readonly ParametricConstraint[],
   entities: readonly CadEntity[],
 ): MinimalChangeAnchors {
-  const entitiesById = new Map(entities.map((entity) => [entity.id, entity]));
+  const entitiesById = new Map<string, CadEntity>();
+  const entityOrder = new Map<string, number>();
+  entities.forEach((entity, idx) => {
+    entitiesById.set(entity.id, entity);
+    entityOrder.set(entity.id, idx);
+  });
   const entityIds: string[] = [];
   const points: Array<{ entityId: string; index: number }> = [];
+  const isRound = (e: CadEntity | undefined) => e?.type === 'circle' || e?.type === 'arc';
+  const isPlateEdge = (e: CadEntity | undefined) => e?.type === 'polyline' || e?.type === 'line';
   for (const c of constraints) {
     const [first, second] = c.entityIds;
     if (!first) continue;
     if (second && second !== first) {
-      entityIds.push(first);
+      const eFirst = entitiesById.get(first);
+      const eSecond = entitiesById.get(second);
+      const isPositionalDist = c.kind === 'distance' || c.kind === 'horizontalDist' || c.kind === 'verticalDist';
+      const plateCameFirst =
+        isPositionalDist &&
+        isRound(eFirst) &&
+        isPlateEdge(eSecond) &&
+        (entityOrder.get(second) ?? Infinity) < (entityOrder.get(first) ?? -1);
+      entityIds.push(plateCameFirst ? second : first);
       // Symmetric: the axis stays too — only the second object is mirrored into place (same as the classic solver).
       if (c.kind === 'symmetric' && c.entityIds[2]) entityIds.push(c.entityIds[2]);
     } else {
