@@ -141,19 +141,21 @@ export default {
           assert(ls.length === 2 && close(ls[1].p2.x, 0.5) && close(ls[1].p2.y, -1), `Second Enter must use 1/2,-1 as typed, got ${JSON.stringify(ls[1]?.p2)}`);
           await key('Escape');
 
-          // 2) PLINE: 14 + one Space draws a 14" segment immediately; 3/4 next is caught with U hint.
+          // 2) PLINE: 14 + one Space commits the 14" segment immediately; 3/4 next is caught with U hint.
           await submitCli(page, 'PLINE');
           await typeCli('100,100');
           await moveTo(120, 100);
           await typeCli('14', 'Space');
-          let pl = (await entities()).find((e) => e.type === 'polyline' || e.type === 'lwpolyline');
-          assert(pl && pl.vertices?.length === 2 && close(Math.hypot(pl.vertices[1].x - 100, pl.vertices[1].y - 100), 14),
-            `PLINE 14 + one Space must draw 14 immediately, got ${JSON.stringify(pl?.vertices)}`);
+          assert((await cli.inputValue()) === '', `PLINE 14 + one Space must commit immediately, got "${await cli.inputValue()}"`);
           await typeCli('3/4');
           assert((await cli.inputValue()) === '3/4', `PLINE must keep 3/4 on the line, got "${await cli.inputValue()}"`);
           assert(await logsHave('Did you mean 14 3/4? Press U, and type 14-3/4.'), 'PLINE must show U hint');
           await cli.fill('');
-          await key('Escape');
+          await page.keyboard.press('Enter');
+          await waitRaf(page);
+          const pl = (await entities()).find((e) => e.type === 'polyline');
+          assert(pl && pl.vertices?.length === 2 && close(Math.hypot(pl.vertices[1].x - 100, pl.vertices[1].y - 100), 14),
+            `PLINE 14 + one Space must draw a 14" segment (without 3/4), got ${JSON.stringify(pl?.vertices)}`);
 
           // 3) CIRCLE: 14 + one Space draws radius 14 and ends CIRCLE; 1/2 next gives Ctrl+Z hint (not Unknown command).
           await submitCli(page, 'CIRCLE');
