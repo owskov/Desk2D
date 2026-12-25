@@ -50,13 +50,22 @@ export default {
           await fs.mkdir(shotDir, { recursive: true });
           await page.screenshot({ path: path.join(shotDir, `${viewport.width}-${name}.png`) });
         };
-        const recordStep = (label, entry, mode, action) => record(label, entry, mode, async () => {
+        // With DIM_UCS_REVIEW_DIR set (before/after evidence) a failed step is kept and the next steps still run.
+        const failures = [];
+        const recordStep = async (label, entry, mode, action) => {
           try {
-            return await action();
-          } finally {
-            await shot(label.replace(/[^\w-]+/g, '-'));
+            await record(label, entry, mode, async () => {
+              try {
+                return await action();
+              } finally {
+                await shot(label.replace(/[^\w-]+/g, '-'));
+              }
+            });
+          } catch (err) {
+            if (!shotDir) throw err;
+            failures.push(`${label}: ${String(err?.message ?? err).split('\n')[0]}`);
           }
-        });
+        };
         const state = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
         const key = async (k) => { await page.keyboard.press(k); await waitRaf(page); };
         const click = async (p) => {
@@ -86,12 +95,12 @@ export default {
           await click(w(0, 0));
           await click(w(100, 0));
           const chips = await page.locator('.cli-opt-chip').allInnerTexts();
-          assert(['Horizontal', 'Vertical', 'Rotated'].every((c) => chips.some((t) => t.includes(c))), `Expected Horizontal/Vertical/Rotated chips, got ${chips.join(', ')}`);
           await click(w(50, -12));
           const [d] = await dims();
           const m = linearOf(d);
           near(m.value, 100, 1e-6, 'DIMLINEAR in UCS 30');
           near(m.angle, 30, 1e-6, 'Dimension line angle');
+          assert(['Horizontal', 'Vertical', 'Rotated'].every((c) => chips.some((t) => t.includes(c))), `Expected Horizontal/Vertical/Rotated chips, got ${chips.join(', ')}`);
           assert(d.assocRef1 && d.assocRef2, 'The dimension must be bound to the line ends');
           return `100 along UCS X (angle ${m.angle.toFixed(2)}°), bound to the line`;
         });
@@ -156,6 +165,7 @@ export default {
             return `Dimension lines at ${ys.map((y) => y.toFixed(2)).join(' / ')} (3.75 apart, was 1.2)`;
           });
 
+        assert(failures.length === 0, failures.join(' | '));
         assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
           `Console/page errors: ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].join(' | ').slice(0, 400)}`);
       } finally {
