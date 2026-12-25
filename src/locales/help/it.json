@@ -389,7 +389,7 @@
         "Esegui PURGE per rimuovere layer, blocchi e stili inutilizzati dai disegni importati più pesanti.",
         "Inserisci › Rinomina (RENAME) dà un nuovo nome a un blocco, un layer, uno stile di testo o uno stile di quota, e tutto ciò che lo usa lo segue in un solo passo di annullamento. I nomi mantengono le lettere che scrivi: Muri resta Muri, e Muri e MURI sono lo stesso nome.",
         "Il layer corrente non può essere congelato; rendere corrente un layer congelato lo scongela. Il filtro nel pannello Layer trova i layer il cui nome inizia con il testo che digiti; * sta per qualsiasi carattere e ? per uno solo (E-* trova tutti i layer che iniziano con E-).",
-        "I comandi dei layer (LAYMCUR, LAYFRZ, LAYOFF, LAYLCK, LAYULK, LAYISO) funzionano in entrambi i modi: seleziona prima un oggetto oppure avvia il comando e fai clic sugli oggetti nel disegno (anche dentro blocchi e Xref). LAYFRZ e LAYOFF accettano più clic fino a Invio o Esc in un unico passaggio di Annulla. Il layer corrente non viene mai spento silenziosamente (LAYOFF chiede Sì/No) né congelato. LAYON accende solo i layer spenti senza scongelare quelli congelati; LAYTHW scongela solo i layer congelati."
+        "I comandi dei layer (LAYMCUR, LAYFRZ, LAYOFF, LAYLCK, LAYULK, LAYISO) funzionano in entrambi i modi: seleziona prima un oggetto oppure avvia il comando e fai clic sugli oggetti nel disegno (anche dentro blocchi e Xref). LAYFRZ e LAYOFF accettano più clic fino a Enter o Esc in un unico passaggio di Annulla. Il layer corrente non viene mai spento silenziosamente (LAYOFF chiede Sì/No) né congelato. LAYON accende solo i layer spenti senza scongelare quelli congelati; LAYTHW scongela solo i layer congelati."
       ]
     },
     "blocks-xrefs": {
