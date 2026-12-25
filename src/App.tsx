@@ -519,7 +519,8 @@ import { StatusBar } from './components/StatusBar';
 import { UiLanguageProvider } from './components/UiLanguageContext';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
 import { ResultFeedbackPrompt, type ResultFeedbackCloseReason } from './components/ResultFeedbackPrompt';
-import { ActiveDialog, type BlockCreateDraft, Dialogs, type ModalDialog, type MTextDraft, type PlotDraft } from './components/Dialogs';
+import { ActiveDialog, type BlockCreateDraft, Dialogs, type ModalDialog, type MTextDraft } from './components/Dialogs';
+import { bindPlotMemory, PlotChoiceMemory } from '@core/plotChoices';
 import { ContextFeedbackHost } from './components/ContextFeedback';
 import { interceptFeedbackDismiss } from './components/feedbackDismissGuard';
 import {
@@ -1487,9 +1488,9 @@ export const App: React.FC = () => {
   const symbolPaletteOpenRef = useRef(false);
   const showLayersPanelRef = useRef(showLayersPanel);
   showLayersPanelRef.current = showLayersPanel;
-  // PDF dialog choices kept while the Pre-Export Check is open from it ("Back to PDF dialog" restores them).
-  // Bound to the drawing's tab id: back on another drawing opens a fresh PDF dialog, never this drawing's choices.
-  const [plotReturnDraft, setPlotReturnDraft] = useState<{ tabId: string; draft: PlotDraft } | null>(null);
+  // The PDF dialog's choices per drawing while the app runs (plotChoices.ts): every way back to the dialog shows them
+  // again on the same drawing, and another drawing never gets them without being told.
+  const [plotMemory] = useState(() => new PlotChoiceMemory());
   const [uxOverlay, setUxOverlay] = useState<UxCanvasOverlay | null>(null);
   const [commandOutcome, setCommandOutcome] = useState<CommandOutcomeBanner | null>(null);
   const outcomeSeqRef = useRef(0);
@@ -1978,6 +1979,13 @@ export const App: React.FC = () => {
 
   const safeIdx = Math.min(activeTabIdx, tabs.length - 1);
   const currentTab = tabs[safeIdx];
+  useEffect(() => {
+    plotMemory.syncTabs(tabs.map((t) => ({ tabId: t.tabId, fileName: t.sourceFileName })));
+  }, [plotMemory, tabs]);
+  const plotMemoryHandle = useMemo(
+    () => bindPlotMemory(plotMemory, { tabId: currentTab.tabId, fileName: currentTab.sourceFileName }),
+    [plotMemory, currentTab.tabId, currentTab.sourceFileName],
+  );
   useEffect(() => { if(currentTab.editRevision>0 && !currentTab.example) progress('edit'); },[currentTab.tabId, currentTab.editRevision>0]);
 
   // File name shown on the active tab (also named in the feedback dialog, bank-f-039).
@@ -12196,7 +12204,7 @@ export const App: React.FC = () => {
               if (action === 'dxf') handleExportDxf();
               if (action === 'plot') {
                 closeToolPanel();
-                openModal('plot', plotReturnDraft?.tabId === activeTabIdRef.current ? 'return' : undefined);
+                openModal('plot');
               }
               // The Pre-Export Check hands its laser findings on to Laser Studio (AILASER), which applies the same rules.
               if (action.startsWith('command:')) {
@@ -12963,10 +12971,9 @@ export const App: React.FC = () => {
             prompt: trBi("MTEXT: Click placement point on canvas (OSNAP active · Esc to cancel):", "MTEXT: Klik placeringspunkt på tegningen (OSNAP aktiv · Esc fortryd):", uiLang),
           });
         }}
-        plotDraft={plotReturnDraft?.tabId === currentTab.tabId ? plotReturnDraft.draft : null}
-        onOpenPreExportCheck={(focusKey, draft) => {
-          setPlotReturnDraft(draft ? { tabId: currentTab.tabId, draft } : null);
-          openToolPanel('preflight', draft ? `plot:${focusKey ?? ''}` : undefined);
+        plotMemory={plotMemoryHandle}
+        onOpenPreExportCheck={(focusKey, fromPlot) => {
+          openToolPanel('preflight', fromPlot ? `plot:${focusKey ?? ''}` : undefined);
         }}
         onOpenSymbolLibrary={() => runCommandByName('TOOLPALETTES')}
         onOpenStandardParts={(kind) => openModal('v5Studio', kind ? `stdpart:${kind}` : 'stdpart')}
