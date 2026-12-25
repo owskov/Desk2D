@@ -215,6 +215,61 @@ export default {
         assert.deepEqual(guards.telemetry.consoleErrors, []);
         return 'Alert names the selected drawings, Export disabled; Open Layers → the drawing\'s Layers with PARTS';
       });
+
+      await recordStep('XREF with Plot-off layer (no host Plot-off layer) does not shrink PDF Fit; unloaded-only XREF warns instead of empty PDF', 'Open XREF drawing › Plot PDF Fit › Open unloaded XREF › Plot PDF alert', 'Dialog → file & alert', async () => {
+        const makeXrefFixture = async (name, entities) => {
+          const fixture = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()));
+          fixture.document.name = name;
+          fixture.document.activeSpace = 'model';
+          fixture.document.settings.units = 'mm';
+          // Host has ONLY printable layer 0 (no DEFPOINTS).
+          fixture.document.layers = [layer('0', { printable: true })];
+          fixture.document.layouts = [{ id: 'layout-1', name: 'Layout 1 (A3)', paperSize: 'A3', orientation: 'landscape', scale: 0, monochrome: false,
+            showTitleBlock: false, title: name.toUpperCase(), author: '', drawingNumber: '', revision: '' }];
+          fixture.document.entities = entities;
+          await page.getByTestId('file-open-input').setInputFiles({
+            name: `${name}.f2d`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)),
+          });
+          await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().activeTabName === n, name);
+          await waitRaf(page);
+        };
+
+        await makeXrefFixture('XREF Plot Off Only', [
+          part('plate', '0', 200, 100),
+          {
+            ...base, id: 'xr_np', type: 'xref', layer: '0', name: 'XR_NP', fileName: 'xr_np.dxf',
+            position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0, loaded: true, opacity: 0.7,
+            layers: [layer('XR_VIS', { printable: true }), layer('XR_NP', { printable: false })],
+            entities: [
+              { ...base, id: 'xv', type: 'line', layer: 'XR_VIS', p1: { x: 0, y: 0 }, p2: { x: 200, y: 0 } },
+              { ...base, id: 'xnp', type: 'line', layer: 'XR_NP', p1: { x: 9000, y: 9000 }, p2: { x: 9100, y: 9000 } },
+            ],
+          },
+        ]);
+        await clickCmd('PLOT');
+        await scaleBox().fill('0');
+        await waitRaf(page);
+        const pdf = await download(() => pdfButton().click());
+        const ink = modelInk(pdf.text);
+        assert.ok(ink.width > ink.window.w * 0.6, `XREF Plot-off layer shrank plate to ${ink.width.toFixed(1)} pt of ${ink.window.w.toFixed(1)} pt`);
+
+        await makeXrefFixture('Unloaded XREF Only', [
+          {
+            ...base, id: 'xr_unl', type: 'xref', layer: '0', name: 'XR_UNL', fileName: 'xr_unl.dxf',
+            position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0, loaded: false, opacity: 0.7,
+            entities: [{ ...base, id: 'ul', type: 'line', layer: '0', p1: { x: 0, y: 0 }, p2: { x: 200, y: 0 } }],
+          },
+        ]);
+        await clickCmd('PLOT');
+        const alert = page.getByTestId('plot-nothing-to-print');
+        await alert.waitFor({ state: 'visible', timeout: 3000 });
+        assert.equal(await pdfButton().isDisabled(), true, 'Unloaded-only XREF still allowed downloading an empty PDF');
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        assert.deepEqual(guards.telemetry.pageErrors, []);
+        assert.deepEqual(guards.telemetry.consoleErrors, []);
+        return `XREF Plot-off Fit width=${ink.width.toFixed(0)} pt; unloaded-only XREF warned and blocked empty PDF`;
+      });
     } finally {
       await context.close();
     }

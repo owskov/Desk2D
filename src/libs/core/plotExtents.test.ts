@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  clearDocumentSceneIndexCache,
   createBlankDocument,
   documentBBox,
   isEntityPlotted,
@@ -8,9 +9,11 @@ import {
   type CadDocument,
   type CadEntity,
   type LayoutConfig,
+  type XrefEntity,
 } from '@core/index';
 import { checkSheetFit, computeTiledPdfGrid, exportDocumentToPdf, exportMultiLayoutPdf, modelPlotExtents } from '@export/index';
 import { batchPdfPrintsNothing, buildBatchPdfExport } from '@export/batchFileOps';
+import { viewportFitBox } from '../renderer/canvasRenderer';
 import { nestParts2D } from '@cam/nestingEngine';
 import { nestSheetsOnlyDoc } from '@cam/nestExport';
 
@@ -150,6 +153,104 @@ describe('plotExtents: what prints decides where the drawing sits on the sheet',
     const doc = bracket();
     doc.layers = doc.layers.map((l) => ({ ...l, printable: true }));
     expect(plotExtents(doc)).toEqual(documentBBox(doc));
+  });
+
+  it('without any host Plot-off layer, Plot-off layers inside an XREF (or in a block) do not shrink PDF Fit or FIT viewports', () => {
+    clearDocumentSceneIndexCache();
+    const doc = createBlankDocument('mm');
+    // Host has NO Plot-off layers (as in an opened DXF/DWG without DEFPOINTS or after PURGE).
+    doc.layers = [{ ...doc.layers[0], name: '0', printable: true }];
+    const plate = { ...base, id: 'plate', type: 'polyline', layer: '0', closed: true, vertices: [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 100 }, { x: 0, y: 100 }] } as CadEntity;
+    const xr: XrefEntity = {
+      ...base,
+      id: 'xr_np',
+      type: 'xref',
+      layer: '0',
+      name: 'XR_NP',
+      fileName: 'xr_np.dxf',
+      position: { x: 0, y: 0 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      loaded: true,
+      opacity: 0.7,
+      layers: [
+        { ...doc.layers[0], name: 'XR_DRAW', printable: true },
+        { ...doc.layers[0], name: 'XR_HELP', printable: false },
+      ],
+      entities: [
+        { ...base, id: 'xr_vis', type: 'line', layer: 'XR_DRAW', p1: { x: 0, y: 0 }, p2: { x: 200, y: 0 } } as CadEntity,
+        { ...base, id: 'xr_noplot', type: 'line', layer: 'XR_HELP', p1: { x: 9000, y: 9000 }, p2: { x: 9100, y: 9000 } } as CadEntity,
+      ],
+    } as XrefEntity;
+    doc.entities = [plate, xr];
+
+    expect(plotExtents(doc)).toEqual({ minX: 0, minY: 0, maxX: 200, maxY: 100 });
+    expect(modelPlotExtents(doc)).toEqual({ minX: 0, minY: 0, maxX: 200, maxY: 100 });
+    expect(viewportFitBox(doc, []).size.width).toBeCloseTo(200, 5);
+
+    const layout = sheet(doc, { scale: 0, showTitleBlock: false });
+    const ink = modelInk(exportDocumentToPdf(doc, layout));
+    // Plate is 200 × 100 on A3 landscape: should fill ~90% of the window, NOT shrink to ~15 pt!
+    expect(ink.width).toBeGreaterThan(ink.window.w * 0.6);
+
+    // Same when the XREF lives inside a host block (both small and >128 drawings).
+    const blkDoc = createBlankDocument('mm');
+    blkDoc.layers = [{ ...blkDoc.layers[0], name: '0', printable: true }];
+    blkDoc.blocks.WITH_NP_XR = { name: 'WITH_NP_XR', basePoint: { x: 0, y: 0 }, entities: [xr] };
+    blkDoc.entities = [
+      plate,
+      ...Array.from({ length: 140 }, (_, i) => ({ ...base, id: `m${i}`, type: 'line', layer: '0', p1: { x: i, y: 10 }, p2: { x: i + 1, y: 10 } } as CadEntity)),
+      { ...base, id: 'ins_xr', type: 'insert', layer: '0', blockName: 'WITH_NP_XR', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 } as CadEntity,
+    ];
+    expect(plotExtents(blkDoc)).toEqual({ minX: 0, minY: 0, maxX: 200, maxY: 100 });
+  });
+
+  it('without any host Plot-off layer, an unloaded XREF is ignored by plotExtents and triggers sheetPrintsNothing', () => {
+    const doc = createBlankDocument('mm');
+    doc.layers = [{ ...doc.layers[0], name: '0', printable: true }];
+    const unloaded: XrefEntity = {
+      ...base,
+      id: 'xr_unloaded',
+      type: 'xref',
+      layer: '0',
+      name: 'XR_UNL',
+      fileName: 'xr_unl.dxf',
+      position: { x: 0, y: 0 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      loaded: false,
+      opacity: 0.7,
+      entities: [
+        { ...base, id: 'u_line', type: 'line', layer: '0', p1: { x: 9000, y: 9000 }, p2: { x: 9100, y: 9000 } } as CadEntity,
+      ],
+    } as XrefEntity;
+    // Drawing with ONLY an unloaded XREF prints nothing -> warns instead of writing an empty PDF!
+    doc.entities = [unloaded];
+    expect(plotExtents(doc)).toBeNull();
+    expect(sheetPrintsNothing(doc)).toBe(true);
+
+    // Drawing with a plate + far unloaded XREF frames only the plate.
+    const plate = { ...base, id: 'plate', type: 'polyline', layer: '0', closed: true, vertices: [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 100 }, { x: 0, y: 100 }] } as CadEntity;
+    const withPlate: CadDocument = { ...doc, entities: [plate, unloaded] };
+    expect(plotExtents(withPlate)).toEqual({ minX: 0, minY: 0, maxX: 200, maxY: 100 });
+    expect(viewportFitBox(withPlate, []).size.width).toBeCloseTo(200, 5);
+    expect(sheetPrintsNothing(withPlate)).toBe(false);
+
+    // Drawing with ONLY an XREF whose entities are all on Plot-off layers also triggers sheetPrintsNothing.
+    const onlyNoPlotXref: CadDocument = {
+      ...doc,
+      entities: [{
+        ...unloaded,
+        id: 'xr_only_np',
+        loaded: true,
+        layers: [{ ...doc.layers[0], name: 'XR_NP', printable: false }],
+        entities: [{ ...base, id: 'np_l', type: 'line', layer: 'XR_NP', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } } as CadEntity],
+      } as XrefEntity],
+    };
+    expect(plotExtents(onlyNoPlotXref)).toBeNull();
+    expect(sheetPrintsNothing(onlyNoPlotXref)).toBe(true);
   });
 });
 

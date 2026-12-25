@@ -346,6 +346,48 @@ export function buildEditedDimStyle(
   return next;
 }
 
+/**
+ * Update or clear a single numeric override (`textHeight` or `precision`) on a dimension from the Properties panel.
+ * Setting the value back to the dimension's base style value removes the per-dimension override so it inherits again.
+ */
+export function setDimPropertyOverride(
+  dim: DimensionEntity,
+  doc: Pick<CadDocument, 'dimStyle' | 'dimStyles'>,
+  key: 'textHeight' | 'precision',
+  value: number,
+): DimensionEntity {
+  const base = (dim.styleName ? doc.dimStyles?.find((s) => s.name === dim.styleName) : undefined) || doc.dimStyle;
+  const current = dim.styleOverrides?.[key] ?? base[key];
+  if (Math.abs(current - value) <= 1e-9) return dim;
+  if (Math.abs(base[key] - value) <= 1e-9) {
+    if (!dim.styleOverrides || dim.styleOverrides[key] === undefined) return dim;
+    const { [key]: _removed, ...rest } = dim.styleOverrides;
+    const next: DimensionEntity = { ...dim };
+    if (Object.keys(rest).length > 0) next.styleOverrides = rest;
+    else delete next.styleOverrides;
+    return next;
+  }
+  return { ...dim, styleOverrides: { ...(dim.styleOverrides ?? {}), [key]: value } };
+}
+
+/**
+ * Update or clear a dimension's own `dimScale` override from the Properties panel.
+ * Setting it back to the base style's scale removes `dimScale`.
+ */
+export function setDimScaleOverride(
+  dim: DimensionEntity,
+  doc: Pick<CadDocument, 'dimStyle' | 'dimStyles'>,
+  value: number,
+): DimensionEntity {
+  const base = (dim.styleName ? doc.dimStyles?.find((s) => s.name === dim.styleName) : undefined) || doc.dimStyle;
+  const current = dim.dimScale ?? base.scale;
+  if (Math.abs(current - value) <= 1e-9) return dim;
+  const next: DimensionEntity = { ...dim };
+  if (Math.abs(base.scale - value) <= 1e-9) delete next.dimScale;
+  else next.dimScale = value;
+  return next;
+}
+
 export interface TextStyleFormValues {
   fontFamily: TextStyle['fontFamily'];
   widthFactor: number;

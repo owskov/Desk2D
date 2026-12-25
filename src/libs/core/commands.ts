@@ -138,6 +138,8 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'LAYULK', aliases: ['LUK'], label: 'Layer Unlock', category: 'layers', description: 'Unlock layer of selected object' },
   { name: 'PROPERTIES', aliases: ['PR', 'MO', 'CH', 'CHPROP', 'PROPS'], label: 'Properties', category: 'settings', description: 'Toggle Properties Inspector panel', shortcut: 'Ctrl+1' },
   { name: 'UNITS', aliases: ['UN', 'DDPTYPE', 'PTYPE'], label: 'Units & Styles', category: 'settings', description: 'Configure default drawing format, units, precision, grid & DimStyle' },
+  { name: 'PDMODE', aliases: [], label: 'Point Style Number', category: 'settings', description: 'Type the point style number (0 dot, 2 +, 3 X, 34 circle with +), the same number as in Units & Styles' },
+  { name: 'PDSIZE', aliases: [], label: 'Point Size', category: 'settings', description: 'Type the point size: 0 = 5% of the view, negative = percent of the view, positive = drawing units' },
   { name: 'OPTIONS', aliases: ['OP', 'SETTINGS', 'PREFERENCES'], label: 'Settings / Options', category: 'settings', description: 'Configure default new drawing format (DWG/DXF/F2D), file associations, units, grid & DimStyle' },
   { name: 'DEFAULTAPPS', aliases: ['FILEASSOC', 'ASSOCIATE'], label: 'Default App & File Types', category: 'settings', description: 'Register Desk2D as default Windows app for .dwg, .dxf, .f2d, and .dwt files' },
   { name: 'CAL', aliases: ['QC', 'QUICKCALC'], label: 'QuickCalc', category: 'inquiry', description: 'Open QuickCalc: sums with units and a unit converter' },

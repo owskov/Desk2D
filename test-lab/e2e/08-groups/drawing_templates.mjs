@@ -268,6 +268,536 @@ export default {
           await context.close();
         }
       });
+
+      // Helper synthetic template (.f2dt & .dwt) and reference DXF files for skabelon-faner-gem-01
+      const refDxf = (r) => `0\nSECTION\n2\nENTITIES\n0\nCIRCLE\n8\n0\n10\n0\n20\n0\n40\n${r}\n0\nENDSEC\n0\nEOF\n`;
+      const makeSyntheticF2dt = (filePath, layerName = 'COMPANY_WALLS') => {
+        const doc = {
+          name: 'CompanyA2',
+          entities: [],
+          layers: [
+            { name: '0', color: '#f8fafc', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true },
+            { name: layerName, color: '#38bdf8', linetype: 'CONTINUOUS', lineweight: 0.5, visible: true, frozen: false, locked: false, printable: true },
+          ],
+          currentLayer: layerName,
+          blocks: {},
+          dimStyle: { name: 'ISO-25', textHeight: 2.5, arrowSize: 2.5, extOffset: 1.25, extExtend: 1.25, precision: 2, unitSuffix: '', scale: 1, tickStyle: 'arrow', textColor: 'BYLAYER', lineColor: 'BYLAYER' },
+          settings: { units: 'mm', precision: 2, gridSpacing: 100, snapSpacing: 50, textHeight: 150, mlineWidth: 150, hatchScale: 20 },
+          layouts: [{ id: 'layout-1', name: 'Layout1', paperSize: 'A2', orientation: 'landscape', scale: 50, paperEntities: [] }],
+          activeSpace: 'model',
+          camera: { x: 0, y: 0, zoom: 1 },
+        };
+        fs.writeFileSync(filePath, JSON.stringify({ format: 'Desk2D-Template', schemaVersion: 1, templateName: 'CompanyA2', document: doc }), 'utf8');
+        return filePath;
+      };
+      const companyF2dtPath = makeSyntheticF2dt(path.join(tmp, 'CompanyA2.f2dt'));
+      const companyDwtPath = path.join(tmp, 'CompanyA2.dwt');
+      fs.writeFileSync(companyDwtPath, fs.readFileSync(companyF2dtPath, 'utf8'), 'utf8');
+      const refDxfPath = path.join(tmp, 'SecondDrawing.dxf');
+      fs.writeFileSync(refDxfPath, refDxf(25), 'utf8');
+      const dropDxfPath = path.join(tmp, 'DroppedRef.dxf');
+      fs.writeFileSync(dropDxfPath, refDxf(40), 'utf8');
+
+      const tabNames = (page) => page.locator('.cad-doc-tabs-scroll .doc-tab > span:first-child').allTextContents().then((ns) => ns.map((n) => n.trim()));
+      const dismissWelcome = async (page) => {
+        const setup = page.locator('#quick-setup');
+        if (await setup.waitFor({ timeout: 3000 }).then(() => true, () => false)) {
+          await setup.locator('.btn-secondary').click();
+          await setup.waitFor({ state: 'detached', timeout: 4000 });
+        }
+      };
+      const dropFilesOnCanvas = async (page, filePaths) => {
+        const payload = filePaths.map((p) => ({ name: path.basename(p), text: fs.readFileSync(p, 'utf8') }));
+        const transfer = await page.evaluateHandle((list) => {
+          const d = new DataTransfer();
+          for (const f of list) d.items.add(new File([f.text], f.name));
+          return d;
+        }, payload);
+        const canvas = page.locator('canvas').first();
+        const box = await canvas.boundingBox();
+        const at = { clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 };
+        await page.mouse.move(at.clientX, at.clientY);
+        for (const type of ['dragenter', 'dragover', 'drop']) await canvas.dispatchEvent(type, { dataTransfer: transfer, ...at });
+        await waitRaf(page);
+      };
+      const drawLine = async (page, x1 = 0, y1 = 0, x2 = 1000, y2 = 0) => {
+        for (const inp of ['LINE', `${x1},${y1}`, `${x2},${y2}`, '']) await submitCli(page, inp);
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+      };
+
+      await recordStep('Template tabs survive opening another file across all entry points; empty Drawing1 still yields', 'Open, drop, multi-file, chosen A3 template, desktop open, blank Drawing1', 'skabelon-faner-gem-01 #1', async () => {
+        // 1a. Open .f2dt as only tab, then open another file via File -> Open
+        {
+          const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: false });
+          try {
+            await dismissWelcome(page);
+            await page.setInputFiles('[data-testid="file-open-input"]', companyF2dtPath);
+            await page.waitForFunction(() => document.querySelectorAll('.doc-tab .doc-tab-template').length === 1, null, { timeout: 8000 });
+            assert((await tabNames(page)).length === 1, 'Expected .f2dt to replace untouched start sample');
+            assert((await getActiveDoc(page)).currentLayer === 'COMPANY_WALLS', 'Expected COMPANY_WALLS active layer');
+
+            await page.setInputFiles('[data-testid="file-open-input"]', refDxfPath);
+            await page.waitForFunction(() => document.querySelectorAll('.cad-doc-tabs-scroll .doc-tab').length === 2, null, { timeout: 8000 });
+            const names = await tabNames(page);
+            assert(names.length === 2 && names[1] === 'SecondDrawing.dxf', `Expected 2 tabs keeping .f2dt template, got ${JSON.stringify(names)}`);
+            await page.locator('.cad-doc-tabs-scroll .doc-tab').first().click();
+            await waitRaf(page);
+            assert((await getActiveDoc(page)).currentLayer === 'COMPANY_WALLS', 'Template tab lost COMPANY_WALLS layer');
+            assert(await page.locator('.doc-tab.active .doc-tab-template').isVisible(), 'Template badge disappeared on first tab');
+            assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Unexpected browser errors');
+          } finally { await context.close(); }
+        }
+
+        // 1b. Open .dwt then drop another file on canvas; also multi-file open (.f2dt + .dxf together)
+        {
+          const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: false });
+          try {
+            await dismissWelcome(page);
+            await page.setInputFiles('[data-testid="file-open-input"]', companyDwtPath);
+            await page.waitForFunction(() => document.querySelectorAll('.doc-tab .doc-tab-template').length === 1, null, { timeout: 8000 });
+            await dropFilesOnCanvas(page, [dropDxfPath]);
+            await page.waitForFunction(() => document.querySelectorAll('.cad-doc-tabs-scroll .doc-tab').length === 2, null, { timeout: 8000 });
+            const afterDrop = await tabNames(page);
+            assert(afterDrop.length === 2 && afterDrop[1] === 'DroppedRef.dxf', `Drop replaced .dwt tab: ${JSON.stringify(afterDrop)}`);
+            assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Unexpected browser errors');
+          } finally { await context.close(); }
+        }
+
+        {
+          const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: false });
+          try {
+            await dismissWelcome(page);
+            await page.setInputFiles('[data-testid="file-open-input"]', [companyF2dtPath, refDxfPath]);
+            await page.waitForFunction(() => document.querySelectorAll('.cad-doc-tabs-scroll .doc-tab').length === 2, null, { timeout: 8000 });
+            const multiNames = await tabNames(page);
+            assert(multiNames.length === 2 && multiNames.includes('SecondDrawing.dxf'), `Multi-file open lost template tab: ${JSON.stringify(multiNames)}`);
+            assert(await page.locator('.doc-tab .doc-tab-template').count() === 1, 'Multi-file template badge missing');
+            assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Unexpected browser errors');
+          } finally { await context.close(); }
+        }
+
+        // 1c. Chosen built-in A3 floor plan template in Quick Setup survives Open; plain blank Drawing1 still yields
+        {
+          const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: false });
+          try {
+            const setup = page.locator('#quick-setup');
+            await setup.waitFor({ state: 'visible', timeout: 8000 });
+            await setup.getByTestId('welcome-template-floorplan-empty-mm').click();
+            await setup.locator('.btn-primary').click();
+            await setup.waitFor({ state: 'detached', timeout: 5000 });
+            await page.setInputFiles('[data-testid="file-open-input"]', refDxfPath);
+            await page.waitForFunction(() => document.querySelectorAll('.cad-doc-tabs-scroll .doc-tab').length === 2, null, { timeout: 8000 });
+            const chosenNames = await tabNames(page);
+            assert(chosenNames.length === 2 && chosenNames[1] === 'SecondDrawing.dxf', `Chosen A3 template was replaced: ${JSON.stringify(chosenNames)}`);
+            assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Unexpected browser errors');
+          } finally { await context.close(); }
+        }
+
+        {
+          const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: false });
+          try {
+            const setup = page.locator('#quick-setup');
+            await setup.waitFor({ state: 'visible', timeout: 8000 });
+            await setup.getByTestId('welcome-template-blank-mm').click();
+            await setup.locator('.btn-primary').click();
+            await setup.waitFor({ state: 'detached', timeout: 5000 });
+            await page.setInputFiles('[data-testid="file-open-input"]', refDxfPath);
+            await page.waitForFunction(() => (document.querySelector('.cad-doc-tabs-scroll .doc-tab > span:first-child')?.textContent ?? '').trim() === 'SecondDrawing.dxf', null, { timeout: 8000 });
+            const blankAfter = await tabNames(page);
+            assert(JSON.stringify(blankAfter) === JSON.stringify(['SecondDrawing.dxf']), `Untouched blank Drawing1 should still be replaced, got ${JSON.stringify(blankAfter)}`);
+            assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Unexpected browser errors');
+          } finally { await context.close(); }
+        }
+
+        // 1d. Desktop OS handoff (Explorer / recent list) after opening a .f2dt template keeps both tabs
+        {
+          const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: false });
+          try {
+            await page.addInitScript(() => {
+              window.__deskPending = [];
+              window.__TAURI_INTERNALS__ = {
+                invoke: async (cmd) => (cmd === 'take_pending_open_files' ? window.__deskPending.splice(0) : null),
+              };
+            });
+            await page.reload({ waitUntil: 'load' });
+            await page.waitForFunction(() => !!window.__DESK2D_TEST__?.getStateSummary, null, { timeout: 15000 });
+            await dismissWelcome(page);
+            await page.setInputFiles('[data-testid="file-open-input"]', companyF2dtPath);
+            await page.waitForFunction(() => document.querySelectorAll('.doc-tab .doc-tab-template').length === 1, null, { timeout: 8000 });
+            const dxfBytes = [...fs.readFileSync(refDxfPath)];
+            await page.evaluate(({ name, bytes }) => {
+              window.__deskPending.push({ name, bytes, origin_id: 'origin-tpl-check' });
+              window.dispatchEvent(new Event('desk2d:pending-open-files'));
+            }, { name: 'SecondDrawing.dxf', bytes: dxfBytes });
+            await page.waitForFunction(() => document.querySelectorAll('.cad-doc-tabs-scroll .doc-tab').length === 2, null, { timeout: 8000 });
+            const deskNames = await tabNames(page);
+            assert(deskNames.length === 2 && deskNames[1] === 'SecondDrawing.dxf', `Desktop handoff replaced .f2dt tab: ${JSON.stringify(deskNames)}`);
+            assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Unexpected browser errors');
+          } finally { await context.close(); }
+        }
+
+        return 'Preserved .f2dt, .dwt, multi-file, drop, and chosen A3 template tabs; untouched blank Drawing1 still replaced';
+      });
+
+      await recordStep('Template Save & Close, Close All, SAVEALL, and Ctrl+S in browser download, file picker, and desktop modes', '× -> Save & Close, CLOSEALL, SAVEALL, Ctrl+S, desk2d-store-close', 'skabelon-faner-gem-01 #2, #3, #5', async () => {
+        // 2a. Plain browser download mode (showSaveFilePicker = undefined)
+        {
+          const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: false });
+          try {
+            await page.evaluate(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true }));
+            await dismissWelcome(page);
+            await page.setInputFiles('[data-testid="file-open-input"]', companyF2dtPath);
+            await page.waitForFunction(() => document.querySelectorAll('.doc-tab .doc-tab-template').length === 1, null, { timeout: 8000 });
+            await page.getByTestId('tabs-new-template-menu').click();
+            await page.getByTestId('new-template-floorplan-empty-mm').click();
+            await page.waitForFunction(() => document.querySelectorAll('.cad-doc-tabs-scroll .doc-tab').length === 2, null, { timeout: 5000 });
+            await drawLine(page, 0, 0, 500, 0);
+
+            // × -> Save & Close -> Cancel Save As -> tab stays open with work and badge
+            await page.locator('.doc-tab.active .doc-tab-close').click();
+            await page.getByTestId('confirm-dialog-secondary').click();
+            await page.getByTestId('save-as-dialog').waitFor({ state: 'visible', timeout: 5000 });
+            await page.keyboard.press('Escape');
+            await page.getByTestId('save-as-dialog').waitFor({ state: 'hidden', timeout: 5000 });
+            assert(await page.locator('.cad-doc-tabs-scroll .doc-tab').count() === 2, 'Cancelling Save As must keep template tab open');
+            assert((await getActiveDoc(page)).entities.length === 1, 'Cancelling Save As lost geometry');
+            assert(await page.locator('.doc-tab.active .doc-tab-template').isVisible(), 'Cancelling Save As cleared template badge');
+
+            // × -> Save & Close -> Save As -> "Not yet" keeps tab open; "Download verified – close" closes tab
+            await page.locator('.doc-tab.active .doc-tab-close').click();
+            await page.getByTestId('confirm-dialog-secondary').click();
+            await page.getByTestId('save-as-filename-input').fill('BrowserClosed');
+            const [dl1] = await Promise.all([
+              page.waitForEvent('download', { timeout: 10000 }),
+              page.getByTestId('save-as-confirm-btn').click(),
+            ]);
+            assert(dl1.suggestedFilename() === 'BrowserClosed.f2d', `Expected BrowserClosed.f2d, got ${dl1.suggestedFilename()}`);
+            await page.getByTestId('confirm-dialog-cancel').click();
+            await page.getByTestId('confirm-dialog').waitFor({ state: 'hidden', timeout: 5000 });
+            assert(await page.locator('.cad-doc-tabs-scroll .doc-tab').count() === 2, 'Declining download confirm must keep tab open');
+            assert(await page.locator('.doc-tab.active .doc-tab-template').isVisible(), 'Unconfirmed download cleared template badge');
+
+            await page.locator('.doc-tab.active .doc-tab-close').click();
+            await page.getByTestId('confirm-dialog-secondary').click();
+            await page.getByTestId('save-as-filename-input').fill('BrowserClosed');
+            const [dl2] = await Promise.all([
+              page.waitForEvent('download', { timeout: 10000 }),
+              page.getByTestId('save-as-confirm-btn').click(),
+            ]);
+            assert(dl2.suggestedFilename() === 'BrowserClosed.f2d', `Expected BrowserClosed.f2d, got ${dl2.suggestedFilename()}`);
+            await page.getByTestId('confirm-dialog-confirm').click();
+            await page.waitForFunction(() => document.querySelectorAll('.cad-doc-tabs-scroll .doc-tab').length === 1, null, { timeout: 6000 });
+
+            // Remaining tab is .f2dt template: edit -> SAVEALL -> confirm download -> badge gone -> Ctrl+S saves directly without Save As
+            await drawLine(page, 0, 0, 200, 0);
+            const [saveAllDl] = await Promise.all([
+              page.waitForEvent('download', { timeout: 10000 }),
+              submitCli(page, 'SAVEALL'),
+            ]);
+            assert(!saveAllDl.suggestedFilename().includes('CompanyA2'), `SAVEALL must never overwrite template name, got ${saveAllDl.suggestedFilename()}`);
+            const verifyBtn = page.getByRole('button', { name: /Download verified|Filen er hentet/i });
+            await verifyBtn.waitFor({ state: 'visible', timeout: 6000 });
+            await verifyBtn.click();
+            await page.waitForFunction(() => document.querySelectorAll('.doc-tab.active .doc-tab-template').length === 0, null, { timeout: 5000 });
+
+            await drawLine(page, 0, 100, 200, 100);
+            const [ctrlSDl] = await Promise.all([
+              page.waitForEvent('download', { timeout: 10000 }),
+              page.getByTestId('cli-input').press('Control+s'),
+            ]);
+            assert(ctrlSDl.suggestedFilename() === saveAllDl.suggestedFilename(), `Ctrl+S after SAVEALL expected ${saveAllDl.suggestedFilename()}, got ${ctrlSDl.suggestedFilename()}`);
+            assert(await page.getByTestId('save-as-dialog').count() === 0, 'Ctrl+S after SAVEALL must not force Save As dialog');
+            assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Unexpected browser errors');
+          } finally { await context.close(); }
+        }
+
+        // 2b. Browser with direct file access (showSaveFilePicker -> real OPFS files)
+        {
+          const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: false });
+          try {
+            await dismissWelcome(page);
+            await page.evaluate(() => {
+              window.__pickerCalls = [];
+              window.__pickerAbortNext = false;
+              Object.defineProperty(window, 'showSaveFilePicker', {
+                configurable: true,
+                value: async ({ suggestedName }) => {
+                  window.__pickerCalls.push(suggestedName);
+                  if (window.__pickerAbortNext) {
+                    window.__pickerAbortNext = false;
+                    throw new DOMException('User cancelled', 'AbortError');
+                  }
+                  const root = await navigator.storage.getDirectory();
+                  return root.getFileHandle(suggestedName, { create: true });
+                },
+              });
+            });
+
+            await page.setInputFiles('[data-testid="file-open-input"]', companyF2dtPath);
+            await page.waitForFunction(() => document.querySelectorAll('.doc-tab .doc-tab-template').length === 1, null, { timeout: 8000 });
+            await page.getByTestId('tabs-new-template-menu').click();
+            await page.getByTestId('new-template-floorplan-empty-mm').click();
+            await page.waitForFunction(() => document.querySelectorAll('.cad-doc-tabs-scroll .doc-tab').length === 2, null, { timeout: 5000 });
+            await drawLine(page, 0, 0, 800, 0);
+
+            // Abort inside native picker -> tab stays open
+            await page.evaluate(() => { window.__pickerAbortNext = true; });
+            await page.locator('.doc-tab.active .doc-tab-close').click();
+            await page.getByTestId('confirm-dialog-secondary').click();
+            await page.getByTestId('save-as-filename-input').fill('PickerClosed');
+            await page.getByTestId('save-as-confirm-btn').click();
+            await page.waitForFunction(() => window.__pickerCalls.length === 1, null, { timeout: 6000 });
+            await waitRaf(page);
+            assert(await page.locator('.cad-doc-tabs-scroll .doc-tab').count() === 2, 'Aborting picker must keep tab open');
+            assert(await page.locator('.doc-tab.active .doc-tab-template').isVisible(), 'Aborting picker cleared template badge');
+
+            // Complete picker save -> tab closes and OPFS file holds the drawing
+            await page.locator('.doc-tab.active .doc-tab-close').click();
+            await page.getByTestId('confirm-dialog-secondary').click();
+            await page.getByTestId('save-as-filename-input').fill('PickerClosed');
+            await page.getByTestId('save-as-confirm-btn').click();
+            await page.waitForFunction(() => document.querySelectorAll('.cad-doc-tabs-scroll .doc-tab').length === 1, null, { timeout: 8000 });
+            const savedPickerOk = await page.evaluate(async () => {
+              const root = await navigator.storage.getDirectory();
+              const txt = await (await (await root.getFileHandle('PickerClosed.f2d')).getFile()).text();
+              const parsed = JSON.parse(txt);
+              return (parsed.document?.entities?.length ?? 0) === 1;
+            });
+            assert(savedPickerOk, 'PickerClosed.f2d in OPFS did not contain saved geometry');
+
+            // Remaining .f2dt tab: edit -> SAVEALL binds file -> badge gone -> edit -> Ctrl+S writes directly to same file (no new picker!)
+            await drawLine(page, 0, 0, 300, 0);
+            const callsBeforeSaveAll = await page.evaluate(() => window.__pickerCalls.length);
+            await submitCli(page, 'SAVEALL');
+            await page.waitForFunction(() => document.querySelectorAll('.doc-tab.active .doc-tab-template').length === 0, null, { timeout: 8000 });
+            const callsAfterSaveAll = await page.evaluate(() => window.__pickerCalls.length);
+            assert(callsAfterSaveAll === callsBeforeSaveAll + 1, `SAVEALL on single template tab should pick destination once, got ${callsAfterSaveAll - callsBeforeSaveAll}`);
+            const pickedName = await page.evaluate(() => window.__pickerCalls[window.__pickerCalls.length - 1]);
+            assert(!pickedName.includes('CompanyA2'), `Picker must never overwrite template, got ${pickedName}`);
+
+            await drawLine(page, 0, 50, 300, 50);
+            await page.getByTestId('cli-input').press('Control+s');
+            await page.waitForFunction(() => !(document.querySelector('.doc-tab.active')?.getAttribute('title') ?? '').includes('*'), null, { timeout: 8000 });
+            const callsAfterCtrlS = await page.evaluate(() => window.__pickerCalls.length);
+            assert(callsAfterCtrlS === callsAfterSaveAll, `Ctrl+S after SAVEALL must save directly into same handle without reopening picker (${callsAfterCtrlS} vs ${callsAfterSaveAll})`);
+            const savedCount = await page.evaluate(async (n) => {
+              const root = await navigator.storage.getDirectory();
+              const parsed = JSON.parse(await (await (await root.getFileHandle(n)).getFile()).text());
+              return parsed.document?.entities?.length ?? 0;
+            }, pickedName);
+            assert(savedCount === 2, `Expected 2 lines written to ${pickedName} by Ctrl+S, got ${savedCount}`);
+
+            // Close All on TWO dirty template tabs: Save All & Close prompts Save As for each; Cancel keeps open; saving both closes all
+            await page.getByTestId('tabs-new-template-menu').click();
+            await page.getByTestId('new-template-floorplan-empty-mm').click();
+            await page.waitForFunction(() => document.querySelectorAll('.cad-doc-tabs-scroll .doc-tab').length === 2, null, { timeout: 5000 });
+            await drawLine(page, 0, 0, 400, 0);
+            await page.getByTestId('tabs-new-template-menu').click();
+            await page.getByTestId('new-template-blank-in').click();
+            await page.waitForFunction(() => document.querySelectorAll('.cad-doc-tabs-scroll .doc-tab').length === 3, null, { timeout: 5000 });
+            await drawLine(page, 0, 0, 10, 0);
+            await submitCli(page, 'CLOSEALL');
+            await page.getByTestId('close-all-save-btn').click();
+            await page.getByTestId('save-as-dialog').waitFor({ state: 'visible', timeout: 5000 });
+            await page.keyboard.press('Escape');
+            await page.getByTestId('save-as-dialog').waitFor({ state: 'hidden', timeout: 5000 });
+            assert(await page.locator('.cad-doc-tabs-scroll .doc-tab').count() === 3, 'Cancelling Save As during CLOSEALL must keep all tabs');
+
+            await submitCli(page, 'CLOSEALL');
+            await page.getByTestId('close-all-save-btn').click();
+            await page.getByTestId('save-as-filename-input').fill('CloseAllSaved1');
+            await page.getByTestId('save-as-confirm-btn').click();
+            await page.getByTestId('save-as-dialog').waitFor({ state: 'visible', timeout: 6000 });
+            await page.getByTestId('save-as-filename-input').fill('CloseAllSaved2');
+            await page.getByTestId('save-as-confirm-btn').click();
+            await page.waitForFunction(() => document.querySelectorAll('.cad-doc-tabs-scroll .doc-tab').length === 1 && document.querySelectorAll('.doc-tab .doc-tab-template').length === 0, null, { timeout: 8000 });
+            assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Unexpected browser errors');
+          } finally { await context.close(); }
+        }
+
+        // 2c. Desktop mode (Tauri native save + directKey repeat save + Close All + window close on Store update)
+        {
+          const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: false });
+          try {
+            await page.addInitScript(() => {
+              window.__tauriSaves = [];
+              window.__tauriCancelNext = false;
+              window.__tauriStoreCalls = [];
+              window.__TAURI_INTERNALS__ = {
+                invoke: async (cmd, args) => {
+                  if (cmd === 'take_pending_open_files') return [];
+                  if (cmd === 'save_exported_file') {
+                    window.__tauriSaves.push({
+                      filename: args.filename,
+                      directKey: args.directKey ?? null,
+                      rememberKey: args.rememberKey ?? null,
+                      saveCopy: Boolean(args.saveCopy),
+                    });
+                    if (window.__tauriCancelNext) {
+                      window.__tauriCancelNext = false;
+                      return { saved: false, cancelled: true };
+                    }
+                    return { saved: true, cancelled: false, path: `C:\\Desk2DTest\\${args.filename}` };
+                  }
+                  if (cmd === 'get_updater_capabilities') return {
+                    bundleKind: 'msix', currentVersion: '1.0.0-beta.38', platform: 'windows',
+                    windowsBuild: 26100, runningInstanceCount: 1, telemetryDisabledByEnv: true,
+                  };
+                  if (cmd === 'get_running_instance_count') return { totalCount: 1, sameSessionCount: 1 };
+                  if (cmd === 'store_install_on_close') return null;
+                  if (cmd === 'store_update') {
+                    window.__tauriStoreCalls.push(args.action);
+                    return args.action === 'check' ? 'available' : args.action === 'prefetch' ? 'ready' : 'submitted';
+                  }
+                  return null;
+                },
+              };
+            });
+            await page.reload({ waitUntil: 'load' });
+            await page.waitForFunction(() => !!window.__DESK2D_TEST__?.getStateSummary, null, { timeout: 15000 });
+            await dismissWelcome(page);
+
+            await page.setInputFiles('[data-testid="file-open-input"]', companyF2dtPath);
+            await page.waitForFunction(() => document.querySelectorAll('.doc-tab .doc-tab-template').length === 1, null, { timeout: 8000 });
+            await page.getByTestId('tabs-new-template-menu').click();
+            await page.getByTestId('new-template-floorplan-empty-mm').click();
+            await page.waitForFunction(() => document.querySelectorAll('.cad-doc-tabs-scroll .doc-tab').length === 2, null, { timeout: 5000 });
+            await drawLine(page, 0, 0, 500, 0);
+
+            // Desktop × -> Save & Close -> native Cancel keeps tab open
+            await page.evaluate(() => { window.__tauriCancelNext = true; });
+            await page.locator('.doc-tab.active .doc-tab-close').click();
+            await page.getByTestId('confirm-dialog-secondary').click();
+            await page.getByTestId('save-as-filename-input').fill('DesktopClosed');
+            await page.getByTestId('save-as-confirm-btn').click();
+            await page.waitForFunction(() => window.__tauriSaves.length === 1, null, { timeout: 6000 });
+            await waitRaf(page);
+            assert(await page.locator('.cad-doc-tabs-scroll .doc-tab').count() === 2, 'Desktop Cancel must keep tab open');
+
+            // Desktop × -> Save & Close -> native Save closes tab
+            await page.locator('.doc-tab.active .doc-tab-close').click();
+            await page.getByTestId('confirm-dialog-secondary').click();
+            await page.getByTestId('save-as-filename-input').fill('DesktopClosed');
+            await page.getByTestId('save-as-confirm-btn').click();
+            await page.waitForFunction(() => document.querySelectorAll('.cad-doc-tabs-scroll .doc-tab').length === 1, null, { timeout: 8000 });
+
+            // Desktop SAVEALL -> removes badge and binds directKey -> Ctrl+S reuses directKey without Save As
+            await drawLine(page, 0, 0, 250, 0);
+            await submitCli(page, 'SAVEALL');
+            await page.waitForFunction(() => document.querySelectorAll('.doc-tab.active .doc-tab-template').length === 0, null, { timeout: 8000 });
+            const saveAllRec = await page.evaluate(() => window.__tauriSaves[window.__tauriSaves.length - 1]);
+            assert(saveAllRec && saveAllRec.rememberKey && !saveAllRec.filename.includes('CompanyA2'), `Desktop SAVEALL record invalid: ${JSON.stringify(saveAllRec)}`);
+            await drawLine(page, 0, 50, 250, 50);
+            await page.getByTestId('cli-input').press('Control+s');
+            await page.waitForFunction((n) => window.__tauriSaves.length === n + 1, await page.evaluate(() => window.__tauriSaves.length), { timeout: 8000 });
+            const ctrlSRec = await page.evaluate(() => window.__tauriSaves[window.__tauriSaves.length - 1]);
+            assert(ctrlSRec.directKey === saveAllRec.rememberKey, `Desktop Ctrl+S must reuse directKey (${ctrlSRec.directKey} vs ${saveAllRec.rememberKey})`);
+            assert(await page.getByTestId('save-as-dialog').count() === 0, 'Desktop Ctrl+S after SAVEALL must not open Save As');
+
+            // Desktop window close during Store auto-update (desk2d-store-close) with dirty template tab
+            await page.getByTestId('tabs-new-template-menu').click();
+            await page.getByTestId('new-template-floorplan-empty-mm').click();
+            await page.waitForFunction(() => document.querySelectorAll('.cad-doc-tabs-scroll .doc-tab').length === 2, null, { timeout: 5000 });
+            await drawLine(page, 0, 0, 400, 0);
+            await page.getByTestId('ribbon-settings').click();
+            await page.getByTestId('settings-update-mode').selectOption('auto');
+            await page.getByTestId('settings-check-updates-btn').click();
+            await page.getByTestId('update-close-btn').waitFor({ state: 'visible', timeout: 6000 });
+            await page.getByTestId('update-close-btn').click();
+            await page.evaluate(() => window.dispatchEvent(new Event('desk2d-store-close')));
+            await page.getByTestId('update-unsaved-warning').waitFor({ state: 'visible', timeout: 6000 });
+            assert(await page.getByTestId('store-install').isDisabled(), 'Store close must stay blocked while template tab is unsaved');
+            await page.evaluate(() => { window.__tauriCancelNext = true; });
+            await page.getByTestId('update-save-all-btn').click();
+            await page.waitForTimeout(300);
+            assert(await page.getByTestId('store-install').isDisabled(), 'Cancelling save on window close must keep unsaved block');
+            await page.getByTestId('update-save-all-btn').click();
+            await page.waitForFunction(() => !document.querySelector('[data-testid="store-install"]')?.hasAttribute('disabled'), null, { timeout: 8000 });
+            assert(await page.locator('.doc-tab .doc-tab-template').count() === 0, 'Saving on desktop window close must clear template badge');
+            assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Unexpected browser errors');
+          } finally { await context.close(); }
+        }
+
+        return 'Verified Save & Close, Close All, SAVEALL, Ctrl+S, and desktop window close across browser download, OPFS picker, and Tauri modes';
+      });
+
+      await recordStep('Reload recovery preserves multiple dirty template tabs and never restores template badge on saved tabs', '2 dirty template tabs + 1 saved template tab -> reload -> Restore All', 'skabelon-faner-gem-01 #4', async () => {
+        const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: false });
+        try {
+          await dismissWelcome(page);
+          await page.evaluate(() => {
+            Object.defineProperty(window, 'showSaveFilePicker', {
+              configurable: true,
+              value: async ({ suggestedName }) => {
+                const root = await navigator.storage.getDirectory();
+                return root.getFileHandle(suggestedName, { create: true });
+              },
+            });
+          });
+
+          // Tab 1: .f2dt template with edit (unsaved)
+          await page.setInputFiles('[data-testid="file-open-input"]', companyF2dtPath);
+          await page.waitForFunction(() => document.querySelectorAll('.doc-tab .doc-tab-template').length === 1, null, { timeout: 8000 });
+          await drawLine(page, 0, 0, 1200, 0);
+
+          // Tab 2: Empty Floor Plan Sheet with edit (unsaved)
+          await page.getByTestId('tabs-new-template-menu').click();
+          await page.getByTestId('new-template-floorplan-empty-mm').click();
+          await page.waitForFunction(() => document.querySelectorAll('.cad-doc-tabs-scroll .doc-tab').length === 2, null, { timeout: 5000 });
+          await drawLine(page, 0, 0, 2400, 0);
+
+          // Tab 3: Blank Imperial template with edit -> SAVED as SavedImperial.f2d
+          await page.getByTestId('tabs-new-template-menu').click();
+          await page.getByTestId('new-template-blank-in').click();
+          await page.waitForFunction(() => document.querySelectorAll('.cad-doc-tabs-scroll .doc-tab').length === 3, null, { timeout: 5000 });
+          await drawLine(page, 0, 0, 12, 0);
+          await page.getByTestId('cli-input').press('Control+s');
+          await page.getByTestId('save-as-filename-input').fill('SavedImperial');
+          await page.getByTestId('save-as-confirm-btn').click();
+          await page.waitForFunction(() => (document.querySelector('.doc-tab.active > span:first-child')?.textContent ?? '').includes('SavedImperial.f2d') && document.querySelectorAll('.doc-tab.active .doc-tab-template').length === 0, null, { timeout: 8000 });
+
+          // Wait for debounced autosave to commit the 2 dirty template tabs
+          await page.waitForTimeout(2200);
+          guards.setNextNativeDialogDecision('accept');
+          await page.reload({ waitUntil: 'load' });
+          await page.waitForFunction(() => !!window.__DESK2D_TEST__?.getStateSummary, null, { timeout: 15000 });
+
+          const restoreBtn = page.getByRole('button', { name: /Restore all \(2\)|Gendan alle \(2\)/i });
+          await restoreBtn.waitFor({ state: 'visible', timeout: 8000 });
+          await restoreBtn.click();
+          await page.waitForFunction(() => document.querySelectorAll('.cad-doc-tabs-scroll .doc-tab').length >= 2, null, { timeout: 8000 });
+          const restoredTabs = await tabNames(page);
+          assert(!restoredTabs.some((n) => n.includes('SavedImperial')), `Saved tab must not reappear in recovery: ${JSON.stringify(restoredTabs)}`);
+          assert(restoredTabs.length === 2, `Expected 2 restored dirty template tabs, got ${JSON.stringify(restoredTabs)}`);
+
+          // Check both restored tabs preserved their template settings & geometry
+          const layersFound = [];
+          for (let i = 0; i < 2; i++) {
+            await page.locator('.cad-doc-tabs-scroll .doc-tab').nth(i).locator('span').first().click();
+            await waitRaf(page);
+            const d = await getActiveDoc(page);
+            assert(d.entities.length === 1, `Restored template tab ${i} lost its line (${d.entities.length})`);
+            layersFound.push(d.currentLayer);
+          }
+          assert(layersFound.includes('COMPANY_WALLS') && layersFound.includes('A-WALL'), `Restored layers mismatch: ${JSON.stringify(layersFound)}`);
+
+          // Reopen SavedImperial.f2d from OPFS: must have NO "From template" badge
+          const savedBytes = await page.evaluate(async () => {
+            const root = await navigator.storage.getDirectory();
+            const txt = await (await (await root.getFileHandle('SavedImperial.f2d')).getFile()).text();
+            return txt;
+          });
+          const savedReopenPath = path.join(tmp, 'SavedImperial.f2d');
+          fs.writeFileSync(savedReopenPath, savedBytes, 'utf8');
+          await page.setInputFiles('[data-testid="file-open-input"]', savedReopenPath);
+          await page.waitForFunction(() => (document.querySelector('.doc-tab.active > span:first-child')?.textContent ?? '').includes('SavedImperial.f2d'), null, { timeout: 8000 });
+          assert(await page.locator('.doc-tab.active .doc-tab-template').count() === 0, 'Saved template drawing must never come back with From template badge');
+
+          assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Unexpected browser errors');
+          return 'Restored both dirty template tabs (COMPANY_WALLS + A-WALL) without saved tab or stale template badge';
+        } finally { await context.close(); }
+      });
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
