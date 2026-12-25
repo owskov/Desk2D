@@ -53,9 +53,8 @@ export default {
           ]) {
             assert(text.includes(desc), `Welcome missing template description "${desc}"`);
           }
-          // Pick Empty Floor Plan Sheet (mm, 1:50) and click Start drawing
+          // Pick Empty Floor Plan Sheet (mm, 1:50) — one click opens the template and closes Quick setup
           await setup.getByTestId('welcome-template-floorplan-empty-mm').click();
-          await setup.locator('.btn-primary').click();
           await setup.waitFor({ state: 'detached', timeout: 5000 });
 
           // Status bar must show 1:50 (matching dimensions & text), and post-selection notice states scale + active layer
@@ -301,6 +300,124 @@ export default {
 
           assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Unexpected browser errors');
           return 'Both .f2dt and binary .dwt opened as untitled drawings and opened Save As… on first Save';
+        } finally {
+          await context.close();
+        }
+      });
+
+      await recordStep('Quick setup fits without scrolling at 1366x768, 1280x720 and 125% scaling on long languages', 'Check overflow across EN/DA/DE/FR', 'Turn off statistics & Save answers fully visible without scroll', async () => {
+        const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1366, height: 768 }, enablePreview: false });
+        try {
+          const setup = page.locator('#quick-setup');
+          await setup.waitFor({ state: 'visible', timeout: 8000 });
+          const viewports = [
+            { width: 1366, height: 768, label: '1366x768' },
+            { width: 1280, height: 720, label: '1280x720' },
+            { width: 1093, height: 614, label: '1366x768@125%' },
+            { width: 1024, height: 576, label: '1280x720@125%' },
+          ];
+          for (const lang of ['en', 'da', 'de', 'fr']) {
+            await setup.getByTestId('settings-language-select').selectOption(lang);
+            await waitRaf(page);
+            for (const vp of viewports) {
+              await page.setViewportSize({ width: vp.width, height: vp.height });
+              await waitRaf(page);
+              const metrics = await setup.evaluate((el) => {
+                const body = el.querySelector('.quick-setup-body');
+                const box = el.getBoundingClientRect();
+                const bodyBox = body ? body.getBoundingClientRect() : box;
+                const usageBtns = [...el.querySelectorAll('.usage-choice')].map((b) => {
+                  const r = b.getBoundingClientRect();
+                  return { text: b.textContent?.trim() ?? '', top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+                });
+                const actionBtns = [...el.querySelectorAll('.quick-actions button')].map((b) => {
+                  const r = b.getBoundingClientRect();
+                  return { text: b.textContent?.trim() ?? '', top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+                });
+                return {
+                  vw: window.innerWidth,
+                  vh: window.innerHeight,
+                  box: { top: box.top, bottom: box.bottom, left: box.left, right: box.right, height: box.height },
+                  bodyScrollHeight: body ? body.scrollHeight : 0,
+                  bodyClientHeight: body ? body.clientHeight : 0,
+                  bodyBottom: bodyBox.bottom,
+                  usageBtns,
+                  actionBtns,
+                };
+              });
+              assert(
+                metrics.bodyScrollHeight <= metrics.bodyClientHeight + 1,
+                `Quick setup overflows vertically (${lang} @ ${vp.label}): scrollHeight=${metrics.bodyScrollHeight} > clientHeight=${metrics.bodyClientHeight}`,
+              );
+              assert(
+                metrics.box.top >= -1 && metrics.box.bottom <= metrics.vh + 1 && metrics.box.left >= -1 && metrics.box.right <= metrics.vw + 1,
+                `Quick setup exceeds viewport (${lang} @ ${vp.label}): ${JSON.stringify(metrics.box)} in ${metrics.vw}x${metrics.vh}`,
+              );
+              assert(metrics.usageBtns.length === 2, `Expected 2 usage action buttons (${lang} @ ${vp.label}), got ${metrics.usageBtns.length}`);
+              for (const b of metrics.usageBtns) {
+                assert(
+                  b.top >= metrics.box.top - 1 && b.bottom <= metrics.bodyBottom + 1 && b.bottom <= metrics.vh + 1,
+                  `Usage button "${b.text}" clipped (${lang} @ ${vp.label}): bottom=${b.bottom}, bodyBottom=${metrics.bodyBottom}`,
+                );
+              }
+              for (const b of metrics.actionBtns) {
+                assert(
+                  b.bottom <= metrics.vh + 1 && b.top >= metrics.box.top - 1,
+                  `Footer button "${b.text}" clipped (${lang} @ ${vp.label}): bottom=${b.bottom}, vh=${metrics.vh}`,
+                );
+              }
+            }
+          }
+          assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Unexpected browser errors');
+          return 'Quick setup fit without scrolling in EN, DA, DE and FR across 1366x768, 1280x720 and 125% scaling';
+        } finally {
+          await context.close();
+        }
+      });
+
+      await recordStep('Clicking a Quick setup template tile opens that template in 1 click and preserves answers', 'Select Light + DA + hideWelcome -> click Blank Metric (mm)', 'Dialog closes, empty mm drawing opens (not Studio_FloorPlan.f2d), answers kept', async () => {
+        const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: false });
+        try {
+          const setup = page.locator('#quick-setup');
+          await setup.waitFor({ state: 'visible', timeout: 8000 });
+          const selects = setup.locator('.startup-fields select');
+          await selects.nth(0).selectOption('light');
+          await setup.getByTestId('settings-language-select').selectOption('da');
+          await setup.getByRole('heading', { name: 'Hurtigopsætning', exact: true }).waitFor({ timeout: 4000 });
+          await setup.locator('.startup-visibility input[type="checkbox"]').check();
+
+          // Single click on Blank Metric (mm) must immediately open it, close Quick setup, and keep Light + DA + hideWelcome
+          await setup.getByTestId('welcome-template-blank-mm').click();
+          await setup.waitFor({ state: 'detached', timeout: 5000 });
+
+          const doc = await getActiveDoc(page);
+          assert(doc.entities.length === 0, `Clicking Blank Metric (mm) left sample entities open (${doc.entities.length})`);
+          assert(doc.settings.units === 'mm', `Expected mm units, got ${doc.settings.units}`);
+          const tabLabel = (await page.locator('.doc-tab.active > span:first-child').innerText()).trim();
+          assert(!/Studio_FloorPlan/i.test(tabLabel), `Clicking Blank Metric (mm) stayed on Studio_FloorPlan: "${tabLabel}"`);
+          assert((await page.locator('.cad-app').getAttribute('data-theme')) === 'light', 'Light theme answer was lost on template tile click');
+          const stored = await page.evaluate(() => ({
+            startup: JSON.parse(localStorage.getItem('desk2d_startup_v1') || '{}'),
+            lang: localStorage.getItem('desk2d_ui_language_v1'),
+          }));
+          assert(
+            stored.startup.drawing === 'blank-mm' &&
+              stored.startup.units === 'mm' &&
+              stored.startup.theme === 'light' &&
+              stored.lang === 'da' &&
+              stored.startup.hideWelcome === true &&
+              stored.startup.welcomeConfirmed === true,
+            `Quick setup answers were not persisted on tile click: ${JSON.stringify(stored)}`,
+          );
+
+          await page.reload({ waitUntil: 'load' });
+          await page.waitForFunction(() => !!window.__DESK2D_TEST__?.getStateSummary, null, { timeout: 20000 });
+          assert((await getActiveDoc(page)).entities.length === 0, 'Reload did not reopen blank mm drawing');
+          assert((await page.locator('.cad-app').getAttribute('data-theme')) === 'light', 'Reload lost Light theme');
+          assert((await page.getByTestId('lang-toggle-btn').innerText()).includes('DA'), 'Reload lost Danish language answer');
+          assert(await page.locator('#quick-setup').count() === 0, 'Reload lost hideWelcome answer');
+          assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Unexpected browser errors');
+          return '1-click Blank Metric (mm) closed Quick setup, opened empty mm drawing, and preserved Light + DA + hideWelcome across reload';
         } finally {
           await context.close();
         }

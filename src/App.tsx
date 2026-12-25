@@ -12114,8 +12114,9 @@ export const App: React.FC = () => {
             if (defaults.configured) setWelcome(null);
             else saveDefaults(defaults);
           }}
-          onAccept={() => {
-            const {draft, manual} = welcome;
+          onAccept={(acceptedDraft) => {
+            const { manual } = welcome;
+            const draft = acceptedDraft ?? welcome.draft;
             laterRecovery();
             progress('setup_done');
             progress(isStartupSampleDrawing(draft.drawing) ? 'sample' : 'blank');
@@ -12127,7 +12128,12 @@ export const App: React.FC = () => {
               : draft.drawing === 'sample'
                 ? getDrawingTemplate('floorplan')
                 : null;
-            if (draft.drawing !== defaults.drawing || draft.units !== defaults.units || draft.language !== defaults.language) {
+            if (
+              draft.drawing !== defaults.drawing ||
+              draft.units !== defaults.units ||
+              draft.language !== defaults.language ||
+              (isStartupBlankDrawing(draft.drawing) && currentTab.example)
+            ) {
               const start = createStartupDocument(
                 draft.drawing,
                 draft.units,
