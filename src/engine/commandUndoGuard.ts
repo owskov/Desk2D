@@ -18,6 +18,75 @@ export const STEP_UNDO_CMDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Repeating interactive commands that stay active after committing an edit (`pushUndo: true`).
+ * Pressing Ctrl+Z, clicking Undo, or typing U undoes the last step made inside the command and stays in it
+ * with the same options (radius, distance, mode, base point, layer). When nothing inside the command can be
+ * undone, the command stays active with a short message without touching earlier drawing history.
+ */
+export const REPEATING_UNDO_CMDS: ReadonlySet<string> = new Set([
+  'FILLET',
+  'CHAMFER',
+  'TRIM',
+  'EXTEND',
+  'OFFSET',
+  'COPY',
+  'LENGTHEN',
+  'MATCHPROP',
+  'SYMOFFSET',
+  'XLINE',
+  'RAY',
+  'POINT',
+  'DONUT',
+  'HATCH',
+  'GRADIENT',
+  'SUPERHATCH',
+  'BOUNDARY',
+  'DIMCONTINUE',
+  'DIMBASELINE',
+  'CENTERMARK',
+  'SKETCHDIM',
+  'PLACEBLOCK',
+  'PLACEENTITIES',
+  'WALLOPENING',
+  'ROOMTAG',
+  'WIRECONNECT',
+  'SKETCH',
+  'MVIEW',
+  'GCHORIZONTAL',
+  'GCVERTICAL',
+  'GCPARALLEL',
+  'GCPERPENDICULAR',
+  'GCEQUAL',
+  'GCTANGENT',
+  'GCCONCENTRIC',
+  'GCCOINCIDENT',
+  'GCCOLLINEAR',
+  'GCFIX',
+  'GCSMOOTH',
+  'GCSYMMETRIC',
+]);
+
+/** True when `cmd` is currently in a repeating loop that supports in-command undo while staying active. */
+export function isRepeatingUndoCommand(cmd: ActiveCommandState): boolean {
+  if (!REPEATING_UNDO_CMDS.has(cmd.name)) return false;
+  if (cmd.name === 'PLACEENTITIES') return Boolean(cmd.placeStamp);
+  if (cmd.name === 'SUPERHATCH') return cmd.mode === 'FILL';
+  if (cmd.name === 'SKETCHDIM') return cmd.step === 0 && cmd.mode !== 'PLACE' && cmd.mode !== 'VALUE';
+  if (cmd.name === 'ROOMTAG') return cmd.mode !== 'NAME' && cmd.mode !== 'WIDTH';
+  return true;
+}
+
+/** True when `cmd` has an in-command step (placed vertex or committed repeat edit) that Undo can revert. */
+export function hasInCommandUndoWork(cmd: ActiveCommandState): boolean {
+  if ((cmd.commandUndoHistory?.length ?? 0) > 0) return true;
+  if (cmd.name === 'SCALE' && cmd.step === 1) return true;
+  if (STEP_UNDO_CMDS.has(cmd.name)) {
+    return cmd.points.length > 0 || (cmd.polyVerts?.length ?? 0) > 1;
+  }
+  return false;
+}
+
+/**
  * Commands that always open a question, confirmation, option menu, preview decision,
  * or value entry on the command line (never a step-0 free-drawing tool).
  */
@@ -154,12 +223,13 @@ export function isOpenCliQuestionPrompt(cmd: ActiveCommandState): boolean {
 export function classifyActiveCommandCtrlZ(cmd: ActiveCommandState): ActiveCommandCtrlZAction {
   // Literal text-entry mode (e.g. LEADER TEXT) or sub-option prompt (e.g. SKETCH TOL) must cancel rather than submit "U".
   if (cmd.mode === 'TEXT' || cmd.mode === 'TOL' || cmd.mode === 'TURNS') return 'cancel_only';
+  if (STEP_UNDO_CMDS.has(cmd.name)) return 'step_undo';
+  if (isRepeatingUndoCommand(cmd)) return 'step_undo';
   if (cmd.name === 'SCALE' && cmd.step === 1) return 'step_undo';
   const hasPlacedSteps =
     cmd.points.length > 0 ||
     (cmd.polyVerts?.length ?? 0) > 1 ||
     (cmd.clickPoints?.length ?? 0) > 0;
-  if (hasPlacedSteps && STEP_UNDO_CMDS.has(cmd.name)) return 'step_undo';
   if (hasPlacedSteps) return 'cancel_only';
   if (isOpenCliQuestionPrompt(cmd)) return 'cancel_only';
   return 'cancel_and_undo';

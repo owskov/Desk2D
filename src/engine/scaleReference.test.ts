@@ -16,10 +16,11 @@ import {
   handleCommandInput,
   handleCommandPoint,
   startCommand,
+  undoActiveCommand,
   type ActiveCommandState,
   type CommandActionResult,
 } from './commandRunner';
-import { classifyActiveCommandCtrlZ } from './commandUndoGuard';
+import { classifyActiveCommandCtrlZ, hasInCommandUndoWork } from './commandUndoGuard';
 import { commandStepCommaRole } from './commandStepComma';
 import { resolveCursorEntry } from './cursorEntry';
 
@@ -233,7 +234,12 @@ describe('SCALE Reference (2-point reference, Points, preview, undo, commas/frac
 
     for (const st of [base, refBase, refSecond, refNew, refNewFirst, refNewSecond]) {
       expect(classifyActiveCommandCtrlZ(st), `Ctrl+Z in mode=${st.mode}`).toBe('step_undo');
+      expect(hasInCommandUndoWork(st), `hasInCommandUndoWork in mode=${st.mode}`).toBe(true);
     }
+
+    // undoActiveCommand (Ctrl+Z / Undo button path from team/713) steps back cleanly
+    expect(undoActiveCommand(refNewSecond, doc, null, 0).nextState?.mode).toBe('REF_NEW_FIRST');
+    expect(undoActiveCommand(refSecond, doc, null, 0).nextState?.mode).toBe('REF_BASE');
 
     // Walk backwards step by step with U
     const u1 = handleCommandInput(refNewSecond, 'U', doc, null, 0);

@@ -2749,7 +2749,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // Attach a non-passive native wheel listener so Ctrl+wheel / trackpad pinch can reliably call preventDefault()!
   const wheelHandlerRef = useRef<(e: WheelEvent) => void>(() => {});
   wheelHandlerRef.current = (e: WheelEvent) => {
-    if (e.target instanceof Element && e.target.closest('.compare-results-panel')) return;
+    if (e.target instanceof Element && e.target.closest('.compare-results-panel, .command-outcome-details')) return;
     e.preventDefault();
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -2797,6 +2797,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     // FR-018: Native 2-finger touch pan & midpoint-anchored pinch-zoom + palm rejection support
     const onTouchStart = (e: TouchEvent) => {
+      if (e.target instanceof Element && e.target.closest('.compare-results-panel, .command-outcome-details')) return;
       if (e.touches.length === 2) {
         e.preventDefault();
         const t0 = e.touches[0], t1 = e.touches[1];

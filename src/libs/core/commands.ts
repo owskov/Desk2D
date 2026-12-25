@@ -249,7 +249,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'COUNT', aliases: ['CNT'], label: 'Count', category: 'inquiry', description: 'Count blocks and objects (whole drawing or selection), find stacked copies, place a count table' },
   { name: 'XREF', aliases: ['XR'], label: 'Xref Manager', category: 'blocks', description: 'Manage external DWG/DXF references (Attach, Reload, Clip, Bind)' },
   { name: 'XATTACH', aliases: ['XA'], label: 'Attach Xref', category: 'blocks', description: 'Attach an external .dwg/.dxf drawing as an Xref and place it with the mouse (Enter = 0,0)' },
-  { name: 'XCLIP', aliases: ['XC'], label: 'Clip Xref / Image', category: 'blocks', description: 'Clip an Xref or image to a rectangle (click it if nothing is selected)' },
+  { name: 'XCLIP', aliases: ['XC', 'CLIP'], label: 'Clip Block / Xref / Image', category: 'blocks', description: 'Clip a block, Xref or image to a rectangle or polygon, or delete, turn off or frame its clip (click it if nothing is selected)' },
   { name: 'XBIND', aliases: ['XB'], label: 'Bind Xref', category: 'blocks', description: 'Turn an Xref into a block in this drawing: Insert merges its layers (default), Bind keeps them apart' },
   { name: 'IMAGECLIP', aliases: ['ICL'], label: 'Clip Image', category: 'blocks', description: 'Clip a raster image to a rectangle (click it if nothing is selected)' },
   { name: 'PDFIMPORT', aliases: ['PDFIN'], label: 'Import Vector PDF', category: 'file', description: 'Import vector PDF geometry & text into editable 2D CAD entities' },
