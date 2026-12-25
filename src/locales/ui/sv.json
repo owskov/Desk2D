@@ -9975,5 +9975,13 @@
   "Delete layer {v0}": "Ta bort lager {v0}",
   "Linetype for layer {v0}": "Linjetyp för lager {v0}",
   "Lineweight for layer {v0}": "Linjebredd för lager {v0}",
-  "Plot layer {v0}": "Plotta lager {v0}"
+  "Plot layer {v0}": "Plotta lager {v0}",
+  "Move to the left side": "Flytta till vänster sida",
+  "Move to the right side": "Flytta till höger sida",
+  "New Blank {v0} Drawing (Ctrl+N in App · Alt+N in Web)": "Ny tom {v0}-ritning (Ctrl+N i appen · Alt+N på webben)",
+  "Save .{v0} drawing (Ctrl+S)": "Spara .{v0}-ritning (Ctrl+S)",
+  "New Blank {v0} Tab (Ctrl+N in App · Alt+N in Web)": "Ny tom {v0}-flik (Ctrl+N i appen · Alt+N på webben)",
+  "Scroll ribbon left": "Rulla menyfliksområdet åt vänster",
+  "Scroll ribbon right": "Rulla menyfliksområdet åt höger",
+  "… {count} more lines. F2 shows the full report.": "… {count} rader till. F2 visar hela rapporten."
 }

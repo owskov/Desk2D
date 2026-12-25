@@ -40,9 +40,7 @@ export const DockHeaderControls: React.FC<DockHeaderControlsProps> = ({ id, side
     ? tr("Auto-hide: collapse to an edge tab that slides the panel out when you point at it")
     : tr("Pin the panel next to the drawing");
   const otherSide = side === 'left' ? 'right' : 'left';
-  const swapTitle = da
-    ? `Flyt til ${otherSide === 'left' ? 'venstre' : 'højre'} side`
-    : `Move to the ${otherSide} side`;
+  const swapTitle = otherSide === 'left' ? tr('Move to the left side') : tr('Move to the right side');
   return (
     <>
       <button

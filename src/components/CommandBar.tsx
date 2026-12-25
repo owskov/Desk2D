@@ -218,7 +218,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   onOptionClick,
   onCancel,
 }) => {
-  const { tr, localeRev } = useUiI18n();
+  const { tr, trFmt, localeRev } = useUiI18n();
   const logs = useMemo(() => uiLang === 'en' ? rawLogs : rawLogs.map(line => commandHistoryLine(line, uiLang)), [rawLogs, uiLang, localeRev]);
   const compact = useMemo(() => ({ lines: logs.slice(-40), ids: logIds.slice(-40) }), [logs, logIds]);
   // The compact history shows three rows. Show the newest LIST report whole above the command
@@ -644,9 +644,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           ))}
           {peekLines.length > LIST_PEEK_ROWS && (
             <div className="cli-log-line cli-list-peek-more">
-              {uiLang === 'da'
-                ? `… ${peekLines.length - LIST_PEEK_ROWS} linjer mere. F2 viser hele rapporten.`
-                : `… ${peekLines.length - LIST_PEEK_ROWS} more lines. F2 shows the full report.`}
+              {trFmt('… {count} more lines. F2 shows the full report.', { count: peekLines.length - LIST_PEEK_ROWS })}
             </div>
           )}
         </div>

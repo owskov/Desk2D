@@ -9975,5 +9975,13 @@
   "Delete layer {v0}": "Delete layer {v0}",
   "Linetype for layer {v0}": "Linetype for layer {v0}",
   "Lineweight for layer {v0}": "Lineweight for layer {v0}",
-  "Plot layer {v0}": "Plot layer {v0}"
+  "Plot layer {v0}": "Plot layer {v0}",
+  "Move to the left side": "Move to the left side",
+  "Move to the right side": "Move to the right side",
+  "New Blank {v0} Drawing (Ctrl+N in App · Alt+N in Web)": "New Blank {v0} Drawing (Ctrl+N in App · Alt+N in Web)",
+  "Save .{v0} drawing (Ctrl+S)": "Save .{v0} drawing (Ctrl+S)",
+  "New Blank {v0} Tab (Ctrl+N in App · Alt+N in Web)": "New Blank {v0} Tab (Ctrl+N in App · Alt+N in Web)",
+  "Scroll ribbon left": "Scroll ribbon left",
+  "Scroll ribbon right": "Scroll ribbon right",
+  "… {count} more lines. F2 shows the full report.": "… {count} more lines. F2 shows the full report."
 }

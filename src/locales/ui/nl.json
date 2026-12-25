@@ -9975,5 +9975,13 @@
   "Delete layer {v0}": "Laag {v0} verwijderen",
   "Linetype for layer {v0}": "Lijntype voor laag {v0}",
   "Lineweight for layer {v0}": "Lijndikte voor laag {v0}",
-  "Plot layer {v0}": "Laag {v0} plotten"
+  "Plot layer {v0}": "Laag {v0} plotten",
+  "Move to the left side": "Naar de linkerkant verplaatsen",
+  "Move to the right side": "Naar de rechterkant verplaatsen",
+  "New Blank {v0} Drawing (Ctrl+N in App · Alt+N in Web)": "Nieuwe lege {v0}-tekening (Ctrl+N in app · Alt+N op web)",
+  "Save .{v0} drawing (Ctrl+S)": ".{v0}-tekening opslaan (Ctrl+S)",
+  "New Blank {v0} Tab (Ctrl+N in App · Alt+N in Web)": "Nieuw leeg {v0}-tabblad (Ctrl+N in app · Alt+N op web)",
+  "Scroll ribbon left": "Lint naar links schuiven",
+  "Scroll ribbon right": "Lint naar rechts schuiven",
+  "… {count} more lines. F2 shows the full report.": "… {count} regels meer. F2 toont het volledige rapport."
 }

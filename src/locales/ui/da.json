@@ -10015,5 +10015,13 @@
   "Delete layer {v0}": "Slet lag {v0}",
   "Linetype for layer {v0}": "Linjetype for lag {v0}",
   "Lineweight for layer {v0}": "Linjetykkelse for lag {v0}",
-  "Plot layer {v0}": "Udskriv lag {v0}"
+  "Plot layer {v0}": "Udskriv lag {v0}",
+  "Move to the left side": "Flyt til venstre side",
+  "Move to the right side": "Flyt til højre side",
+  "New Blank {v0} Drawing (Ctrl+N in App · Alt+N in Web)": "Ny tom {v0}-tegning (Ctrl+N i appen · Alt+N i browseren)",
+  "Save .{v0} drawing (Ctrl+S)": "Gem .{v0}-tegning (Ctrl+S)",
+  "New Blank {v0} Tab (Ctrl+N in App · Alt+N in Web)": "Ny tom {v0}-fane (Ctrl+N i appen · Alt+N i browseren)",
+  "Scroll ribbon left": "Rul båndet til venstre",
+  "Scroll ribbon right": "Rul båndet til højre",
+  "… {count} more lines. F2 shows the full report.": "… {count} linjer mere. F2 viser hele rapporten."
 }

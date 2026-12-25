@@ -10024,5 +10024,13 @@
   "Delete layer {v0}": "删除图层 {v0}",
   "Linetype for layer {v0}": "图层 {v0} 的线型",
   "Lineweight for layer {v0}": "图层 {v0} 的线宽",
-  "Plot layer {v0}": "打印图层 {v0}"
+  "Plot layer {v0}": "打印图层 {v0}",
+  "Move to the left side": "移至左侧",
+  "Move to the right side": "移至右侧",
+  "New Blank {v0} Drawing (Ctrl+N in App · Alt+N in Web)": "新建空白 {v0} 图纸（应用内 Ctrl+N · 网页端 Alt+N）",
+  "Save .{v0} drawing (Ctrl+S)": "保存 .{v0} 图纸 (Ctrl+S)",
+  "New Blank {v0} Tab (Ctrl+N in App · Alt+N in Web)": "新建空白 {v0} 标签页（应用内 Ctrl+N · 网页端 Alt+N）",
+  "Scroll ribbon left": "向左滚动功能区",
+  "Scroll ribbon right": "向右滚动功能区",
+  "… {count} more lines. F2 shows the full report.": "… 还有 {count} 行。按 F2 查看完整报告。"
 }

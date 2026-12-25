@@ -10023,5 +10023,13 @@
   "Delete layer {v0}": "{v0} katmanını sil",
   "Linetype for layer {v0}": "{v0} katmanı çizgi tipi",
   "Lineweight for layer {v0}": "{v0} katmanı çizgi kalınlığı",
-  "Plot layer {v0}": "{v0} katmanını yazdır"
+  "Plot layer {v0}": "{v0} katmanını yazdır",
+  "Move to the left side": "Sol tarafa taşı",
+  "Move to the right side": "Sağ tarafa taşı",
+  "New Blank {v0} Drawing (Ctrl+N in App · Alt+N in Web)": "Yeni Boş {v0} Çizim (Uygulamada Ctrl+N · Webde Alt+N)",
+  "Save .{v0} drawing (Ctrl+S)": ".{v0} çizimini kaydet (Ctrl+S)",
+  "New Blank {v0} Tab (Ctrl+N in App · Alt+N in Web)": "Yeni Boş {v0} Sekmesi (Uygulamada Ctrl+N · Webde Alt+N)",
+  "Scroll ribbon left": "Şeridi sola kaydır",
+  "Scroll ribbon right": "Şeridi sağa kaydır",
+  "… {count} more lines. F2 shows the full report.": "… {count} satır daha. F2 tam raporu gösterir."
 }

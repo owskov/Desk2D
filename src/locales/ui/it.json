@@ -9975,5 +9975,13 @@
   "Delete layer {v0}": "Elimina il layer {v0}",
   "Linetype for layer {v0}": "Tipo di linea del layer {v0}",
   "Lineweight for layer {v0}": "Spessore linea del layer {v0}",
-  "Plot layer {v0}": "Stampa il layer {v0}"
+  "Plot layer {v0}": "Stampa il layer {v0}",
+  "Move to the left side": "Sposta sul lato sinistro",
+  "Move to the right side": "Sposta sul lato destro",
+  "New Blank {v0} Drawing (Ctrl+N in App · Alt+N in Web)": "Nuovo disegno {v0} vuoto (Ctrl+N nell’app · Alt+N sul web)",
+  "Save .{v0} drawing (Ctrl+S)": "Salva disegno .{v0} (Ctrl+S)",
+  "New Blank {v0} Tab (Ctrl+N in App · Alt+N in Web)": "Nuova scheda {v0} vuota (Ctrl+N nell’app · Alt+N sul web)",
+  "Scroll ribbon left": "Scorri la barra multifunzione a sinistra",
+  "Scroll ribbon right": "Scorri la barra multifunzione a destra",
+  "… {count} more lines. F2 shows the full report.": "… altre {count} righe. F2 mostra il rapporto completo."
 }

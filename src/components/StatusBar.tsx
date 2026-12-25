@@ -233,7 +233,15 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   ];
 
   const footer = (
-    <footer className="cad-statusbar" data-testid="statusbar">
+    <footer
+      className="cad-statusbar"
+      data-testid="statusbar"
+      onFocus={(e) => {
+        if (e.target instanceof HTMLElement && !tabsRef.current?.contains(e.target) && !e.target.closest('.st-popover')) {
+          e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+      }}
+    >
       {/* Live World / UCS Coordinates */}
       <div
         className="status-coords"

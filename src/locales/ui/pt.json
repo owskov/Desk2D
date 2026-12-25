@@ -9975,5 +9975,13 @@
   "Delete layer {v0}": "Excluir camada {v0}",
   "Linetype for layer {v0}": "Tipo de linha da camada {v0}",
   "Lineweight for layer {v0}": "Espessura de linha da camada {v0}",
-  "Plot layer {v0}": "Plotar camada {v0}"
+  "Plot layer {v0}": "Plotar camada {v0}",
+  "Move to the left side": "Mover para o lado esquerdo",
+  "Move to the right side": "Mover para o lado direito",
+  "New Blank {v0} Drawing (Ctrl+N in App · Alt+N in Web)": "Novo desenho {v0} em branco (Ctrl+N no app · Alt+N na web)",
+  "Save .{v0} drawing (Ctrl+S)": "Salvar desenho .{v0} (Ctrl+S)",
+  "New Blank {v0} Tab (Ctrl+N in App · Alt+N in Web)": "Nova aba {v0} em branco (Ctrl+N no app · Alt+N na web)",
+  "Scroll ribbon left": "Rolar faixa de opções para a esquerda",
+  "Scroll ribbon right": "Rolar faixa de opções para a direita",
+  "… {count} more lines. F2 shows the full report.": "… mais {count} linhas. F2 mostra o relatório completo."
 }

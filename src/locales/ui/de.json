@@ -9975,5 +9975,13 @@
   "Delete layer {v0}": "Layer {v0} löschen",
   "Linetype for layer {v0}": "Linientyp für Layer {v0}",
   "Lineweight for layer {v0}": "Linienstärke für Layer {v0}",
-  "Plot layer {v0}": "Layer {v0} plotten"
+  "Plot layer {v0}": "Layer {v0} plotten",
+  "Move to the left side": "Auf die linke Seite verschieben",
+  "Move to the right side": "Auf die rechte Seite verschieben",
+  "New Blank {v0} Drawing (Ctrl+N in App · Alt+N in Web)": "Neue leere {v0}-Zeichnung (Strg+N in der App · Alt+N im Web)",
+  "Save .{v0} drawing (Ctrl+S)": ".{v0}-Zeichnung speichern (Strg+S)",
+  "New Blank {v0} Tab (Ctrl+N in App · Alt+N in Web)": "Neuer leerer {v0}-Tab (Strg+N in der App · Alt+N im Web)",
+  "Scroll ribbon left": "Menüband nach links scrollen",
+  "Scroll ribbon right": "Menüband nach rechts scrollen",
+  "… {count} more lines. F2 shows the full report.": "… {count} weitere Zeilen. F2 zeigt den vollständigen Bericht."
 }

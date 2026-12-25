@@ -9975,5 +9975,13 @@
   "Delete layer {v0}": "Eliminar capa {v0}",
   "Linetype for layer {v0}": "Tipo de línea de la capa {v0}",
   "Lineweight for layer {v0}": "Grosor de línea de la capa {v0}",
-  "Plot layer {v0}": "Trazar capa {v0}"
+  "Plot layer {v0}": "Trazar capa {v0}",
+  "Move to the left side": "Mover al lado izquierdo",
+  "Move to the right side": "Mover al lado derecho",
+  "New Blank {v0} Drawing (Ctrl+N in App · Alt+N in Web)": "Nuevo dibujo {v0} en blanco (Ctrl+N en la app · Alt+N en la web)",
+  "Save .{v0} drawing (Ctrl+S)": "Guardar dibujo .{v0} (Ctrl+S)",
+  "New Blank {v0} Tab (Ctrl+N in App · Alt+N in Web)": "Nueva pestaña {v0} en blanco (Ctrl+N en la app · Alt+N en la web)",
+  "Scroll ribbon left": "Desplazar la cinta hacia la izquierda",
+  "Scroll ribbon right": "Desplazar la cinta hacia la derecha",
+  "… {count} more lines. F2 shows the full report.": "… {count} líneas más. F2 muestra el informe completo."
 }

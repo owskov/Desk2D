@@ -9975,5 +9975,13 @@
   "Delete layer {v0}": "Supprimer le calque {v0}",
   "Linetype for layer {v0}": "Type de ligne du calque {v0}",
   "Lineweight for layer {v0}": "Épaisseur de ligne du calque {v0}",
-  "Plot layer {v0}": "Tracer le calque {v0}"
+  "Plot layer {v0}": "Tracer le calque {v0}",
+  "Move to the left side": "Déplacer vers le côté gauche",
+  "Move to the right side": "Déplacer vers le côté droit",
+  "New Blank {v0} Drawing (Ctrl+N in App · Alt+N in Web)": "Nouveau dessin {v0} vierge (Ctrl+N dans l’app · Alt+N sur le web)",
+  "Save .{v0} drawing (Ctrl+S)": "Enregistrer le dessin .{v0} (Ctrl+S)",
+  "New Blank {v0} Tab (Ctrl+N in App · Alt+N in Web)": "Nouvel onglet {v0} vierge (Ctrl+N dans l’app · Alt+N sur le web)",
+  "Scroll ribbon left": "Faire défiler le ruban vers la gauche",
+  "Scroll ribbon right": "Faire défiler le ruban vers la droite",
+  "… {count} more lines. F2 shows the full report.": "… {count} lignes supplémentaires. F2 affiche le rapport complet."
 }

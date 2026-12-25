@@ -9975,5 +9975,13 @@
   "Delete layer {v0}": "Usuń warstwę {v0}",
   "Linetype for layer {v0}": "Rodzaj linii dla warstwy {v0}",
   "Lineweight for layer {v0}": "Szerokość linii dla warstwy {v0}",
-  "Plot layer {v0}": "Drukuj warstwę {v0}"
+  "Plot layer {v0}": "Drukuj warstwę {v0}",
+  "Move to the left side": "Przenieś na lewą stronę",
+  "Move to the right side": "Przenieś na prawą stronę",
+  "New Blank {v0} Drawing (Ctrl+N in App · Alt+N in Web)": "Nowy pusty rysunek {v0} (Ctrl+N w aplikacji · Alt+N w przeglądarce)",
+  "Save .{v0} drawing (Ctrl+S)": "Zapisz rysunek .{v0} (Ctrl+S)",
+  "New Blank {v0} Tab (Ctrl+N in App · Alt+N in Web)": "Nowa pusta karta {v0} (Ctrl+N w aplikacji · Alt+N w przeglądarce)",
+  "Scroll ribbon left": "Przewiń wstążkę w lewo",
+  "Scroll ribbon right": "Przewiń wstążkę w prawo",
+  "… {count} more lines. F2 shows the full report.": "… jeszcze {count} wierszy. F2 pokazuje pełny raport."
 }

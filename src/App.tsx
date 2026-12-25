@@ -12019,7 +12019,7 @@ export const App: React.FC = () => {
             type="button"
             className="doc-tab-add"
             onClick={() => handleNewBlankDrawing()}
-            title={uiLang === 'da' ? `Ny tom ${defaultDrawingFormat.toUpperCase()}-fane (Ctrl+N i appen · Alt+N i browseren)` : `New Blank ${defaultDrawingFormat.toUpperCase()} Tab (Ctrl+N in App · Alt+N in Web)`}
+            title={trFmt('New Blank {v0} Tab (Ctrl+N in App · Alt+N in Web)', { v0: defaultDrawingFormat.toUpperCase() }, uiLang)}
           >
             +
           </button>

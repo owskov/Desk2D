@@ -441,7 +441,7 @@ const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FRE
 const COMPILE_ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
 
 export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
-  const { tr, localeRev } = useUiI18n();
+  const { tr, trFmt, localeRev } = useUiI18n();
   const da = props.uiLang === 'da';
   const [tab, setTab] = useState<RibbonTab>(() => getRibbonReveal()?.tab ?? 'home');
   const [fileMenuOpen, setFileMenuOpen] = useState(false);
@@ -679,8 +679,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
 
   const scrollButton = (side: 'left' | 'right') => {
     const left = side === 'left';
-    const label = left ? (da ? 'Rul båndet til venstre' : 'Scroll ribbon left')
-      : (da ? 'Rul båndet til højre' : 'Scroll ribbon right');
+    const label = left ? tr('Scroll ribbon left') : tr('Scroll ribbon right');
     return (
       <button type="button" className="home-scroll" data-testid={'home-scroll-' + side}
         aria-label={label} title={label} aria-disabled={!scrollEdges[side]}
@@ -726,7 +725,12 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
     <RibbonToolContext.Provider value={toolCtx}>
     <header className="cad-header">
       {/* Top Title & Quick Access Bar */}
-      <div className="cad-topbar">
+      <div
+        className="cad-topbar"
+        onFocus={(e) => {
+          if (e.target instanceof HTMLElement) e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }}
+      >
         <div className="cad-brand">
           <span className="cad-logo-badge" aria-hidden="true">
             <svg viewBox="0 0 48 48" focusable="false">
@@ -762,7 +766,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             data-testid="ribbon-new"
             className="qat-btn"
             onClick={() => props.onNewBlank()}
-            title={da ? `Ny tom ${props.defaultDrawingFormat.toUpperCase()}-tegning (Ctrl+N i appen · Alt+N i browseren)` : `New Blank ${props.defaultDrawingFormat.toUpperCase()} Drawing (Ctrl+N in App · Alt+N in Web)`}
+            title={trFmt('New Blank {v0} Drawing (Ctrl+N in App · Alt+N in Web)', { v0: props.defaultDrawingFormat.toUpperCase() })}
           >
             <TopbarLabel>{tr("+ New")}</TopbarLabel>
           </RibbonHintButton>
@@ -783,7 +787,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             data-testid="ribbon-save"
             className="qat-btn"
             onClick={props.onSaveProject}
-            title={da ? `Gem .${props.activeSaveFormat}-tegning (Ctrl+S)` : `Save .${props.activeSaveFormat} drawing (Ctrl+S)`}
+            title={trFmt('Save .{v0} drawing (Ctrl+S)', { v0: props.activeSaveFormat })}
           >
             <CadIcon name="SAVE" size={14} /> <TopbarLabel>{tr("Save")}</TopbarLabel>
           </RibbonHintButton>
@@ -792,7 +796,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             data-testid="ribbon-dwg"
             className="qat-btn"
             onClick={props.onExportDwg}
-            title={da ? "Hent en DWG-kopi (DWGOUT)" : "Export binary .dwg drawing (DWGOUT)"}
+            title={tr("Export binary .dwg drawing (DWGOUT)")}
           >
             <TopbarLabel>DWG</TopbarLabel>
           </RibbonHintButton>
