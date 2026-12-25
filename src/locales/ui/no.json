@@ -3343,6 +3343,8 @@
   "dimLinkLoss.part.many": "{n} mål som faste mål",
   "wires.removedWithSymbol.one": "1 ledning er fjernet fordi symbolet i enden av den ble slettet eller erstattet (f.eks. med Opprett blokk eller Oppløs). Angre henter den tilbake.",
   "wires.removedWithSymbol.many": "{n} ledninger er fjernet fordi symbolet i enden av dem ble slettet eller erstattet (f.eks. med Opprett blokk eller Oppløs). Angre henter dem tilbake.",
+  "dims.regionLinkDetached.one": "1 mål beholdt sin verdi og plassering og er ikke lenger koblet fordi kurven eller hullet endret form.",
+  "dims.regionLinkDetached.many": "{n} mål beholdt sin verdi og plassering og er ikke lenger koblet fordi kurven eller hullet endret form.",
   "dwgForeign.intro": "Den nye DWG-filen har det du ser i Desk2D. Noen DWG-spesifikke data kommer ikke med, for eksempel navngitte visninger og stiler.",
   "dwgForeign.leftOut": "Utelatt da originalen ble åpnet: {list}.",
   "dwgForeign.image.one": "1 bilde",
@@ -10147,5 +10149,17 @@
   "EXTEND: Nothing along the drag could be extended.": "EXTEND: Ingenting langs draget kunne forlenges.",
   "LAYER opens the Layer Manager without a name. Type -LAYER, then Set or Make, to switch or create a layer.": "LAYER åpner lagoversikten uten navn etterpå. Skriv -LAYER, og deretter Set eller Make, for å bytte eller opprette et lag.",
   "TRIM: All objects are already cutting edges — click the segment to trim (Esc cancels).": "TRIM: Alle objekter brukes allerede som skjærekanter — klikk på segmentet som skal trimmes (Esc avbryter).",
-  "EXTEND: All objects are already boundaries — click near an open end to extend (Esc cancels).": "EXTEND: Alle objekter brukes allerede som grenser — klikk nær en åpen ende for å forlenge (Esc avbryter)."
+  "EXTEND: All objects are already boundaries — click near an open end to extend (Esc cancels).": "EXTEND: Alle objekter brukes allerede som grenser — klikk nær en åpen ende for å forlenge (Esc avbryter).",
+  "option:LENGTHEN::Delta": "Delta",
+  "option:LENGTHEN::Percent": "Prosent",
+  "option:LENGTHEN::Total": "Total",
+  "LENGTHEN: Delta length cannot be 0 — enter a positive number to lengthen or a negative number to shorten.": "LENGTHEN: Lengdeendring kan ikke være 0 — skriv inn et positivt tall for å forlenge eller et negativt tall for å korte ned.",
+  "LENGTHEN: Percentage must be greater than 0 (for example 150 to lengthen or 50 to shorten).": "LENGTHEN: Prosent må være større enn 0 (for eksempel 150 for å forlenge eller 50 for å korte ned).",
+  "LENGTHEN: Total length must be greater than 0.": "LENGTHEN: Totallengde må være større enn 0.",
+  "LENGTHEN: Enter a delta length (positive to lengthen, negative to shorten), or choose Delta, Percent, or Total.": "LENGTHEN: Skriv inn en lengdeendring (positiv for å forlenge, negativ for å korte ned), eller velg Delta, Prosent eller Total.",
+  "LENGTHEN: Enter a percentage greater than 0 (for example 150 or 50), or choose Delta, Percent, or Total.": "LENGTHEN: Skriv inn en prosent større enn 0 (for eksempel 150 eller 50), eller velg Delta, Prosent eller Total.",
+  "LENGTHEN: Enter a total length greater than 0, or choose Delta, Percent, or Total.": "LENGTHEN: Skriv inn en totallengde større enn 0, eller velg Delta, Prosent eller Total.",
+  "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Skriv først inn en lengdeendring (positiv eller negativ), og klikk deretter på et objekt.",
+  "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Skriv først inn en prosent større enn 0, og klikk deretter på et objekt.",
+  "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Skriv først inn en totallengde større enn 0, og klikk deretter på et objekt."
 }

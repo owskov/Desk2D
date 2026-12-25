@@ -3306,6 +3306,8 @@
   "dimLinkLoss.part.many": "sabit ölçü olarak {n} ölçü",
   "wires.removedWithSymbol.one": "Ucundaki sembol silindiği veya değiştirildiği için 1 kablo kaldırıldı (örneğin Blok oluştur veya Parçala ile). Geri al onu geri getirir.",
   "wires.removedWithSymbol.many": "Ucundaki sembol silindiği veya değiştirildiği için {n} kablo kaldırıldı (örneğin Blok oluştur veya Parçala ile). Geri al onları geri getirir.",
+  "dims.regionLinkDetached.one": "Eğri veya delik şekil değiştirdiği için 1 ölçü değerini ve yerini korudu ve artık bağlı değil.",
+  "dims.regionLinkDetached.many": "Eğri veya delik şekil değiştirdiği için {n} ölçü değerini ve yerini korudu ve artık bağlı değil.",
   "dwgForeign.intro": "Yeni DWG, Desk2D'de gördüklerinizi içerir. Adlandırılmış görünümler ve stiller gibi bazı DWG'ye özgü veriler dahil değildir.",
   "dwgForeign.leftOut": "Orijinal açılırken atlananlar: {list}.",
   "dwgForeign.image.one": "1 resim",
@@ -10214,5 +10216,17 @@
   "EXTEND: Nothing along the drag could be extended.": "EXTEND: Sürükleme boyunca uzatılacak bir şey bulunamadı.",
   "LAYER opens the Layer Manager without a name. Type -LAYER, then Set or Make, to switch or create a layer.": "LAYER arkasına ad yazmadan Katman Yöneticisini açar. Katman değiştirmek veya oluşturmak için -LAYER yazıp ardından Set veya Make girin.",
   "TRIM: All objects are already cutting edges — click the segment to trim (Esc cancels).": "TRIM: Tüm nesneler zaten kesme kenarıdır — kırpmak için parçaya tıklayın (Esc iptal eder).",
-  "EXTEND: All objects are already boundaries — click near an open end to extend (Esc cancels).": "EXTEND: Tüm nesneler zaten sınırdır — uzatmak için açık bir ucun yakınına tıklayın (Esc iptal eder)."
+  "EXTEND: All objects are already boundaries — click near an open end to extend (Esc cancels).": "EXTEND: Tüm nesneler zaten sınırdır — uzatmak için açık bir ucun yakınına tıklayın (Esc iptal eder).",
+  "option:LENGTHEN::Delta": "Delta",
+  "option:LENGTHEN::Percent": "Yüzde",
+  "option:LENGTHEN::Total": "Toplam",
+  "LENGTHEN: Delta length cannot be 0 — enter a positive number to lengthen or a negative number to shorten.": "LENGTHEN: Uzunluk farkı 0 olamaz — uzatmak için pozitif veya kısaltmak için negatif bir sayı girin.",
+  "LENGTHEN: Percentage must be greater than 0 (for example 150 to lengthen or 50 to shorten).": "LENGTHEN: Yüzde 0’dan büyük olmalıdır (örneğin uzatmak için 150 veya kısaltmak için 50).",
+  "LENGTHEN: Total length must be greater than 0.": "LENGTHEN: Toplam uzunluk 0’dan büyük olmalıdır.",
+  "LENGTHEN: Enter a delta length (positive to lengthen, negative to shorten), or choose Delta, Percent, or Total.": "LENGTHEN: Uzunluk farkı girin (uzatmak için pozitif, kısaltmak için negatif) veya Delta, Yüzde ya da Toplam seçin.",
+  "LENGTHEN: Enter a percentage greater than 0 (for example 150 or 50), or choose Delta, Percent, or Total.": "LENGTHEN: 0’dan büyük bir yüzde girin (örneğin 150 veya 50) veya Delta, Yüzde ya da Toplam seçin.",
+  "LENGTHEN: Enter a total length greater than 0, or choose Delta, Percent, or Total.": "LENGTHEN: 0’dan büyük bir toplam uzunluk girin veya Delta, Yüzde ya da Toplam seçin.",
+  "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Önce bir uzunluk farkı girin (pozitif veya negatif), ardından bir nesneye tıklayın.",
+  "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Önce 0’dan büyük bir yüzde girin, ardından bir nesneye tıklayın.",
+  "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Önce 0’dan büyük bir toplam uzunluk girin, ardından bir nesneye tıklayın."
 }

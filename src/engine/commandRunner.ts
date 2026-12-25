@@ -171,6 +171,12 @@ import {
   withInputUnits,
 } from '@core/index';
 import { commandStepCommaRole } from './commandStepComma';
+import {
+  LENGTHEN_MESSAGES,
+  lengthenModeKeyword,
+  validateLengthenValue,
+  type LengthenMode,
+} from '@core/lengthenText';
 import { sameTableName, tableNameKey } from '@core/tableNames';
 import { isAngleInputStep, tryHandleAngleLockInput } from './angleInput';
 import { UNAVAILABLE_TEXT } from '@core/commandWords';
@@ -1422,6 +1428,58 @@ function extendPickState(step = 0): ActiveCommandState {
   };
 }
 
+function lengthenOptions(active?: LengthenMode): CommandOptionChip[] {
+  return [
+    { label: 'Delta', labelDa: 'Delta', keyword: 'D', ...(active === 'delta' ? { pressed: true } : {}) },
+    { label: 'Percent', labelDa: 'Procent', keyword: 'P', ...(active === 'percent' ? { pressed: true } : {}) },
+    { label: 'Total', labelDa: 'Total', keyword: 'T', ...(active === 'total' ? { pressed: true } : {}) },
+  ];
+}
+
+function lengthenCurrentMode(state: ActiveCommandState): LengthenMode {
+  if (state.mode === 'WAIT_PERCENT' || state.mode === 'percent') return 'percent';
+  if (state.mode === 'WAIT_TOTAL' || state.mode === 'total') return 'total';
+  return 'delta';
+}
+
+function lengthenWaitState(state: ActiveCommandState, mode: LengthenMode): ActiveCommandState {
+  const waitMode = mode === 'percent' ? 'WAIT_PERCENT' : mode === 'total' ? 'WAIT_TOTAL' : 'WAIT_DELTA';
+  const prompt =
+    mode === 'percent'
+      ? 'LENGTHEN Enter percentage (e.g. 150 or 50):'
+      : mode === 'total'
+        ? 'LENGTHEN Enter desired total length:'
+        : 'LENGTHEN Enter delta length (positive or negative):';
+  return {
+    ...state,
+    mode: waitMode,
+    numbers: [],
+    prompt,
+    options: lengthenOptions(mode),
+  };
+}
+
+function lengthenReadyState(state: ActiveCommandState, mode: LengthenMode, value: number): ActiveCommandState {
+  const prompt =
+    mode === 'percent'
+      ? `LENGTHEN Mode=percent (${value}). Click open line, arc, polyline, or spline near end to lengthen:`
+      : mode === 'total'
+        ? `LENGTHEN Mode=total (${value}). Click open line, arc, polyline, or spline near end to lengthen:`
+        : `LENGTHEN Mode=delta (${value}). Click open line, arc, polyline, or spline near end to lengthen:`;
+  return {
+    ...state,
+    mode,
+    numbers: [value],
+    prompt,
+    options: lengthenOptions(mode),
+  };
+}
+
+/** Clear any active LENGTHEN value after a refused CLI input so the next canvas click cannot apply an old value. */
+export function invalidateLengthenState(state: ActiveCommandState): ActiveCommandState {
+  return state.name === 'LENGTHEN' ? lengthenWaitState(state, lengthenCurrentMode(state)) : state;
+}
+
 const offsetLayerOptions = [
   { label: 'Source layer', labelDa: 'Kildelag', keyword: 'Source' },
   { label: 'Current layer', labelDa: 'Aktivt lag', keyword: 'Current' },
@@ -2276,11 +2334,7 @@ function startCommandInner(
           mode: 'delta',
           numbers: [defDelta],
           prompt: `LENGTHEN Mode=Delta (+${defDelta}). Click open line, arc, polyline, or spline near end or [Delta/Percent/Total]:`,
-          options: [
-            { label: 'Delta', keyword: 'DE' },
-            { label: 'Percent', keyword: 'P' },
-            { label: 'Total', keyword: 'T' },
-          ],
+          options: lengthenOptions('delta'),
           points: [],
         },
       };
@@ -6549,14 +6603,22 @@ function handleCommandPointInner(
     }
 
     case 'LENGTHEN': {
+      const curMode = lengthenCurrentMode(state);
+      if (state.mode?.startsWith('WAIT_') || state.numbers?.[0] === undefined) {
+        return { nextState: state, logs: [LENGTHEN_MESSAGES.enterFirst[curMode]] };
+      }
+      const val = state.numbers[0];
+      const valErr = validateLengthenValue(curMode, val);
+      if (valErr) {
+        return { nextState: lengthenWaitState(state, curMode), logs: [valErr] };
+      }
       const hit = pickEntityAt(doc, worldPt, pickTol);
       if (!hit) return { nextState: state };
       if (isEntityLocked(hit, doc)) return lockedPick(state, 'LENGTHEN', hit, doc);
       if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
         return { nextState: state, logs: ['LENGTHEN: Parametric FIX constraint prevents lengthening anchored object.'] };
       }
-      const mode = (state.mode as 'delta' | 'percent' | 'total') ?? 'delta';
-      const val = state.numbers?.[0] ?? 25;
+      const mode = curMode;
       const { entity: updated, reason } = lengthenEntityDetailed(hit, mode, val, worldPt);
       if (!updated) {
         const msg =
@@ -8641,28 +8703,24 @@ function handleCommandInputInner(
     };
   }
 
-  // LENGTHEN options
+  // LENGTHEN options & numeric values (English, legacy DE, and every UI language's displayed option words/initials)
   if (state.name === 'LENGTHEN') {
-    if (upper === 'DE' || upper === 'DELTA') {
-      return { nextState: { ...state, mode: 'WAIT_DELTA', prompt: 'LENGTHEN Enter delta length (positive or negative):', options: [] } };
+    const kwMode = lengthenModeKeyword(trimmed);
+    if (kwMode) {
+      return { nextState: lengthenWaitState(state, kwMode) };
     }
-    if (upper === 'P' || upper === 'PERCENT') {
-      return { nextState: { ...state, mode: 'WAIT_PERCENT', prompt: 'LENGTHEN Enter percentage (e.g. 150 or 50):', options: [] } };
+    const curMode = lengthenCurrentMode(state);
+    if (parsed.kind === 'number') {
+      const err = validateLengthenValue(curMode, parsed.value);
+      if (err) {
+        return { nextState: lengthenWaitState(state, curMode), logs: [err] };
+      }
+      return { nextState: lengthenReadyState(state, curMode, parsed.value) };
     }
-    if (upper === 'T' || upper === 'TOTAL') {
-      return { nextState: { ...state, mode: 'WAIT_TOTAL', prompt: 'LENGTHEN Enter desired total length:', options: [] } };
-    }
-    if (state.mode?.startsWith('WAIT_') && parsed.kind === 'number') {
-      const m = state.mode === 'WAIT_DELTA' ? 'delta' : state.mode === 'WAIT_PERCENT' ? 'percent' : 'total';
-      return {
-        nextState: {
-          ...state,
-          mode: m,
-          numbers: [parsed.value],
-          prompt: `LENGTHEN Mode=${m} (${parsed.value}). Click open line, arc, polyline, or spline near end to lengthen:`,
-          options: [{ label: 'Delta', keyword: 'DE' }, { label: 'Percent', keyword: 'P' }, { label: 'Total', keyword: 'T' }],
-        },
-      };
+    if (parsed.kind === 'point' && !isTypedCommaModeActive() && !state.mode?.startsWith('WAIT_')) {
+      // Scripts and LISP pass x,y coordinates to pick an object after setting Delta/Percent/Total.
+    } else {
+      return { nextState: lengthenWaitState(state, curMode), logs: [LENGTHEN_MESSAGES.invalidInput[curMode]] };
     }
   }
 
@@ -9320,7 +9378,11 @@ function handleCommandInputInner(
   // Single-number steps must never fall through to handleCommandPoint (which would turn "80,5" or "12,5" into a
   // wrong rectangle corner, donut center, object click, etc. — komma-forvalg-tal-01).
   if (parsed.kind === 'point' && commandStepCommaRole(state) === 'number-only') {
-    const scriptPickAllowed = !isTypedCommaModeActive() && (state.name === 'OFFSET' || state.name === 'POLYGON');
+    const scriptPickAllowed =
+      !isTypedCommaModeActive() &&
+      (state.name === 'OFFSET' ||
+        state.name === 'POLYGON' ||
+        (state.name === 'LENGTHEN' && !state.mode?.startsWith('WAIT_')));
     if (!scriptPickAllowed) {
       return { nextState: state, logs: [`Invalid input "${trimmed}" for ${state.name}.`] };
     }

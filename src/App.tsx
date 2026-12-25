@@ -434,6 +434,7 @@ import {
   DRAFTING_TOGGLE_COMMANDS,
   handleCommandInput,
   handleCommandPoint,
+  invalidateLengthenState,
   escapeFirstPick,
   handleCommandStroke,
   startCommand,
@@ -3159,6 +3160,19 @@ export const App: React.FC = () => {
           detachedLine = `HATCH: ${++detachedFills} hatch(es) kept their new shape and are no longer associative: a boundary stayed in place (locked, frozen, off or not selected).`;
           warningSet.add(detachedLine);
         };
+        let detachedRegionDims = 0;
+        const countDetachedRegionDim = () => {
+          detachedRegionDims++;
+        };
+        const emitDetachedRegionDimNotice = () => {
+          if (detachedRegionDims <= 0) return;
+          const text = formatUi(
+            tUi(detachedRegionDims === 1 ? 'dims.regionLinkDetached.one' : 'dims.regionLinkDetached.many', editLangRef.current),
+            { n: detachedRegionDims },
+          );
+          screenWarningsRef.current.add(text);
+          warningSet.add(text);
+        };
 
         // Isolated BEDIT undo/redo stack — runs full associative repair & live sync inside block geometry!
         if (tab.beditSession) {
@@ -3175,7 +3189,8 @@ export const App: React.FC = () => {
               recordOutcome(false, [fieldWarning], true);
               return prev;
             }
-            nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc);
+            nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc, countDetachedRegionDim);
+            emitDetachedRegionDimNotice();
             nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached);
             nextDoc = syncDocumentTableFormulas(nextDoc);
           }
@@ -3362,7 +3377,8 @@ export const App: React.FC = () => {
           // (Skipped while active TRACE mode is enabled so markup commits NEVER alter base-drawing entities or dimensions!)
           if (!isTraceActive) {
             if (!isPreFinalized) {
-              nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc);
+              nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc, countDetachedRegionDim);
+              emitDetachedRegionDimNotice();
             }
             if (nextDoc.entities !== tab.doc.entities) {
               if (nextDoc.entities.some((e) => e.type === 'mline' && (e.openings?.length ?? 0) > 0)) {
@@ -8934,6 +8950,9 @@ export const App: React.FC = () => {
         return;
       }
       if (decision.kind === 'refuse') {
+        if (activeCommand.name === 'LENGTHEN') {
+          setActiveCommand((cur) => (cur ? invalidateLengthenState(cur) : cur));
+        }
         const hints = suggestCommaHintExamples(typed);
         if (decision.reason === 'separator-number-only') {
           appendLogs([

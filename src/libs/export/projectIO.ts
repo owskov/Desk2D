@@ -332,6 +332,7 @@ function isValidViewportRecord(vp: unknown): boolean {
     return false;
   }
   if (vp.clipPolygon !== undefined && !isValidClipPolygon(vp.clipPolygon)) return false;
+  if (vp.viewTwistAngle !== undefined && !isFiniteNum(vp.viewTwistAngle)) return false;
   return true;
 }
 

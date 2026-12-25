@@ -3306,6 +3306,8 @@
   "dimLinkLoss.part.many": "{n} 个标注（固定标注）",
   "wires.removedWithSymbol.one": "已删除 1 条导线，因为其端点处的符号已被删除或替换（例如通过“创建块”或“分解”）。撤销可将其恢复。",
   "wires.removedWithSymbol.many": "已删除 {n} 条导线，因为其端点处的符号已被删除或替换（例如通过“创建块”或“分解”）。撤销可将其恢复。",
+  "dims.regionLinkDetached.one": "由于曲线或孔的形状已改变，1 个标注保留了原有数值和位置，不再保持关联。",
+  "dims.regionLinkDetached.many": "由于曲线或孔的形状已改变，{n} 个标注保留了原有数值和位置，不再保持关联。",
   "dwgForeign.intro": "新的 DWG 包含您在 Desk2D 中看到的内容。部分 DWG 特有数据不包括在内，例如命名视图和样式。",
   "dwgForeign.leftOut": "打开原始文件时省略：{list}。",
   "dwgForeign.image.one": "1 个图像",
@@ -10215,5 +10217,17 @@
   "EXTEND: Nothing along the drag could be extended.": "EXTEND：拖动路径上没有可延伸的对象。",
   "LAYER opens the Layer Manager without a name. Type -LAYER, then Set or Make, to switch or create a layer.": "LAYER 后不跟名称时会打开图层管理器。要在命令行切换或新建图层，请输入 -LAYER，然后输入 Set 或 Make。",
   "TRIM: All objects are already cutting edges — click the segment to trim (Esc cancels).": "TRIM：所有对象均已作为剪切边 — 请直接点击要修剪的线段（Esc 取消）。",
-  "EXTEND: All objects are already boundaries — click near an open end to extend (Esc cancels).": "EXTEND：所有对象均已作为边界 — 请直接点击靠近开放端点处进行延伸（Esc 取消）。"
+  "EXTEND: All objects are already boundaries — click near an open end to extend (Esc cancels).": "EXTEND：所有对象均已作为边界 — 请直接点击靠近开放端点处进行延伸（Esc 取消）。",
+  "option:LENGTHEN::Delta": "增量",
+  "option:LENGTHEN::Percent": "百分比",
+  "option:LENGTHEN::Total": "全部",
+  "LENGTHEN: Delta length cannot be 0 — enter a positive number to lengthen or a negative number to shorten.": "LENGTHEN：长度增量不能为 0 — 输入正数可拉长，输入负数可缩短。",
+  "LENGTHEN: Percentage must be greater than 0 (for example 150 to lengthen or 50 to shorten).": "LENGTHEN：百分比必须大于 0（例如输入 150 拉长，或输入 50 缩短）。",
+  "LENGTHEN: Total length must be greater than 0.": "LENGTHEN：总长度必须大于 0。",
+  "LENGTHEN: Enter a delta length (positive to lengthen, negative to shorten), or choose Delta, Percent, or Total.": "LENGTHEN：请输入长度增量（正数拉长，负数缩短），或选择增量、百分比或全部。",
+  "LENGTHEN: Enter a percentage greater than 0 (for example 150 or 50), or choose Delta, Percent, or Total.": "LENGTHEN：请输入大于 0 的百分比（例如 150 或 50），或选择增量、百分比或全部。",
+  "LENGTHEN: Enter a total length greater than 0, or choose Delta, Percent, or Total.": "LENGTHEN：请输入大于 0 的总长度，或选择增量、百分比或全部。",
+  "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN：请先输入长度增量（正值或负值），然后单击对象。",
+  "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN：请先输入大于 0 的百分比，然后单击对象。",
+  "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN：请先输入大于 0 的总长度，然后单击对象。"
 }

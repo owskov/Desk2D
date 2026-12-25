@@ -3343,6 +3343,8 @@
   "dimLinkLoss.part.many": "{n} quote come quote fisse",
   "wires.removedWithSymbol.one": "1 filo è stato rimosso perché il simbolo alla sua estremità è stato eliminato o sostituito (ad esempio con Crea blocco o Esplodi). Annulla lo ripristina.",
   "wires.removedWithSymbol.many": "{n} fili sono stati rimossi perché il simbolo alla loro estremità è stato eliminato o sostituito (ad esempio con Crea blocco o Esplodi). Annulla li ripristina.",
+  "dims.regionLinkDetached.one": "1 quota ha mantenuto valore e posizione e non è più collegata perché la curva o il foro ha cambiato forma.",
+  "dims.regionLinkDetached.many": "{n} quote hanno mantenuto valore e posizione e non sono più collegate perché la curva o il foro ha cambiato forma.",
   "dwgForeign.intro": "Il nuovo DWG contiene ciò che vedi in Desk2D. Alcuni dati specifici di DWG non sono inclusi, come viste con nome e stili.",
   "dwgForeign.leftOut": "Esclusi all'apertura dell'originale: {list}.",
   "dwgForeign.image.one": "1 immagine",
@@ -10147,5 +10149,17 @@
   "EXTEND: Nothing along the drag could be extended.": "EXTEND: Nessun elemento lungo il trascinamento può essere esteso.",
   "LAYER opens the Layer Manager without a name. Type -LAYER, then Set or Make, to switch or create a layer.": "LAYER apre Gestione layer senza un nome dopo. Digita -LAYER, poi Set o Make, per cambiare o creare un layer.",
   "TRIM: All objects are already cutting edges — click the segment to trim (Esc cancels).": "TRIM: Tutti gli oggetti sono già bordi di taglio — fai clic sul segmento da tagliare (Esc annulla).",
-  "EXTEND: All objects are already boundaries — click near an open end to extend (Esc cancels).": "EXTEND: Tutti gli oggetti sono già limiti — fai clic vicino a un’estremità aperta per estendere (Esc annulla)."
+  "EXTEND: All objects are already boundaries — click near an open end to extend (Esc cancels).": "EXTEND: Tutti gli oggetti sono già limiti — fai clic vicino a un’estremità aperta per estendere (Esc annulla).",
+  "option:LENGTHEN::Delta": "Delta",
+  "option:LENGTHEN::Percent": "Percentuale",
+  "option:LENGTHEN::Total": "Totale",
+  "LENGTHEN: Delta length cannot be 0 — enter a positive number to lengthen or a negative number to shorten.": "LENGTHEN: La lunghezza delta non può essere 0 — inserisci un numero positivo per allungare o negativo per accorciare.",
+  "LENGTHEN: Percentage must be greater than 0 (for example 150 to lengthen or 50 to shorten).": "LENGTHEN: La percentuale deve essere maggiore di 0 (ad esempio 150 per allungare o 50 per accorciare).",
+  "LENGTHEN: Total length must be greater than 0.": "LENGTHEN: La lunghezza totale deve essere maggiore di 0.",
+  "LENGTHEN: Enter a delta length (positive to lengthen, negative to shorten), or choose Delta, Percent, or Total.": "LENGTHEN: Inserisci una lunghezza delta (positiva per allungare, negativa per accorciare), oppure scegli Delta, Percentuale o Totale.",
+  "LENGTHEN: Enter a percentage greater than 0 (for example 150 or 50), or choose Delta, Percent, or Total.": "LENGTHEN: Inserisci una percentuale maggiore di 0 (ad esempio 150 o 50), oppure scegli Delta, Percentuale o Totale.",
+  "LENGTHEN: Enter a total length greater than 0, or choose Delta, Percent, or Total.": "LENGTHEN: Inserisci una lunghezza totale maggiore di 0, oppure scegli Delta, Percentuale o Totale.",
+  "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Inserisci prima una lunghezza delta (positiva o negativa), poi fai clic su un oggetto.",
+  "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Inserisci prima una percentuale maggiore di 0, poi fai clic su un oggetto.",
+  "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Inserisci prima una lunghezza totale maggiore di 0, poi fai clic su un oggetto."
 }

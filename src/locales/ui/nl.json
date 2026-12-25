@@ -3343,6 +3343,8 @@
   "dimLinkLoss.part.many": "{n} maten als vaste maten",
   "wires.removedWithSymbol.one": "1 draad is verwijderd, omdat het symbool aan het uiteinde is verwijderd of vervangen (bijvoorbeeld met Blok maken of Exploderen). Ongedaan maken zet hem terug.",
   "wires.removedWithSymbol.many": "{n} draden zijn verwijderd, omdat het symbool aan het uiteinde is verwijderd of vervangen (bijvoorbeeld met Blok maken of Exploderen). Ongedaan maken zet ze terug.",
+  "dims.regionLinkDetached.one": "1 maatlijn heeft zijn waarde en positie behouden en is niet meer gekoppeld omdat de boog of het gat van vorm is veranderd.",
+  "dims.regionLinkDetached.many": "{n} maatlijnen hebben hun waarde en positie behouden en zijn niet meer gekoppeld omdat de boog of het gat van vorm is veranderd.",
   "dwgForeign.intro": "De nieuwe DWG bevat wat je in Desk2D ziet. Sommige CAD-gegevens zijn niet opgenomen, zoals benoemde aanzichten en stijlen.",
   "dwgForeign.leftOut": "Weggelaten bij het openen van het origineel: {list}.",
   "dwgForeign.image.one": "1 afbeelding",
@@ -10147,5 +10149,17 @@
   "EXTEND: Nothing along the drag could be extended.": "EXTEND: Niets langs de sleepbeweging kon worden verlengd.",
   "LAYER opens the Layer Manager without a name. Type -LAYER, then Set or Make, to switch or create a layer.": "LAYER opent Laagbeheer zonder naam erachter. Typ -LAYER, daarna Set of Make, om een laag te wisselen of aan te maken.",
   "TRIM: All objects are already cutting edges — click the segment to trim (Esc cancels).": "TRIM: Alle objecten zijn al snijlijnen — klik op het segment om te trimmen (Esc annuleert).",
-  "EXTEND: All objects are already boundaries — click near an open end to extend (Esc cancels).": "EXTEND: Alle objecten zijn al grenzen — klik nabij een open uiteinde om te verlengen (Esc annuleert)."
+  "EXTEND: All objects are already boundaries — click near an open end to extend (Esc cancels).": "EXTEND: Alle objecten zijn al grenzen — klik nabij een open uiteinde om te verlengen (Esc annuleert).",
+  "option:LENGTHEN::Delta": "Delta",
+  "option:LENGTHEN::Percent": "Procent",
+  "option:LENGTHEN::Total": "Totaal",
+  "LENGTHEN: Delta length cannot be 0 — enter a positive number to lengthen or a negative number to shorten.": "LENGTHEN: Lengteverandering kan niet 0 zijn — voer een positief getal in om te verlengen of een negatief getal om in te korten.",
+  "LENGTHEN: Percentage must be greater than 0 (for example 150 to lengthen or 50 to shorten).": "LENGTHEN: Percentage moet groter dan 0 zijn (bijvoorbeeld 150 om te verlengen of 50 om in te korten).",
+  "LENGTHEN: Total length must be greater than 0.": "LENGTHEN: Totale lengte moet groter dan 0 zijn.",
+  "LENGTHEN: Enter a delta length (positive to lengthen, negative to shorten), or choose Delta, Percent, or Total.": "LENGTHEN: Voer een lengteverandering in (positief om te verlengen, negatief om in te korten), of kies Delta, Procent of Totaal.",
+  "LENGTHEN: Enter a percentage greater than 0 (for example 150 or 50), or choose Delta, Percent, or Total.": "LENGTHEN: Voer een percentage groter dan 0 in (bijvoorbeeld 150 of 50), of kies Delta, Procent of Totaal.",
+  "LENGTHEN: Enter a total length greater than 0, or choose Delta, Percent, or Total.": "LENGTHEN: Voer een totale lengte groter dan 0 in, of kies Delta, Procent of Totaal.",
+  "LENGTHEN: Enter a delta length first (positive or negative), then click an object.": "LENGTHEN: Voer eerst een lengteverandering in (positief of negatief) en klik daarna op een object.",
+  "LENGTHEN: Enter a percentage greater than 0 first, then click an object.": "LENGTHEN: Voer eerst een percentage groter dan 0 in en klik daarna op een object.",
+  "LENGTHEN: Enter a total length greater than 0 first, then click an object.": "LENGTHEN: Voer eerst een totale lengte groter dan 0 in en klik daarna op een object."
 }
