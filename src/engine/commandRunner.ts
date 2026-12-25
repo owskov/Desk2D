@@ -5639,12 +5639,8 @@ function handleCommandPointInner(
         };
       }
       if ((first.type === 'arc' || first.type === 'circle') && (hit.type === 'arc' || hit.type === 'circle')) {
-        const pairLabel =
-          first.type === 'circle' && hit.type === 'circle'
-            ? 'circles'
-            : first.type === 'arc' && hit.type === 'arc'
-              ? 'arcs'
-              : 'arc and circle';
+        const isCircles = first.type === 'circle' && hit.type === 'circle';
+        const isArcs = first.type === 'arc' && hit.type === 'arc';
         if (radius <= 1e-7 && (first.type === 'circle' || hit.type === 'circle')) {
           return {
             nextState: filletFirstPick(state, radius),
@@ -5682,7 +5678,13 @@ function handleCommandPointInner(
         if (!res || [res.updated1, res.updated2, res.filletArc].some((a) => a && degenerateFilletSweep(a))) {
           return {
             nextState: filletFirstPick(state, radius),
-            logs: [`FILLET: Cannot apply radius ${radius} between selected ${pairLabel}.`],
+            logs: [
+              isCircles
+                ? `FILLET: Cannot apply radius ${radius} between selected circles.`
+                : isArcs
+                  ? `FILLET: Cannot apply radius ${radius} between selected arcs.`
+                  : `FILLET: Cannot apply radius ${radius} between selected arc and circle.`,
+            ],
           };
         }
         const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
@@ -5736,9 +5738,17 @@ function handleCommandPointInner(
           pushUndo: true,
           logs: [
             res.filletArc
-              ? removedCons > 0
-                ? `FILLET: Applied radius ${radius} between ${pairLabel} (removed ${removedCons} invalidated constraint(s)).`
-                : `FILLET: Applied radius ${radius} between ${pairLabel}.`
+              ? isCircles
+                ? removedCons > 0
+                  ? `FILLET: Applied radius ${radius} between circles (removed ${removedCons} invalidated constraint(s)).`
+                  : `FILLET: Applied radius ${radius} between circles.`
+                : isArcs
+                  ? removedCons > 0
+                    ? `FILLET: Applied radius ${radius} between arcs (removed ${removedCons} invalidated constraint(s)).`
+                    : `FILLET: Applied radius ${radius} between arcs.`
+                  : removedCons > 0
+                    ? `FILLET: Applied radius ${radius} between arc and circle (removed ${removedCons} invalidated constraint(s)).`
+                    : `FILLET: Applied radius ${radius} between arc and circle.`
               : removedCons > 0
                 ? `FILLET: Sharp corner created (removed ${removedCons} invalidated constraint(s)).`
                 : 'FILLET: Sharp corner created.',

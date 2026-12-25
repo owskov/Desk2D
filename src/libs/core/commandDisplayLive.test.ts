@@ -86,8 +86,8 @@ describe('FILLET and TEXT instructions with live values in Turkish and Simplifie
   });
 
   it('shows the actual Turkish and Chinese wording', () => {
-    expect(commandPrompt({ prompt: 'FILLET (R=25) Select second line or arc:' }, 'tr')).toBe('FILLET (R=25) İkinci çizgiyi veya yayı seçin:');
-    expect(commandPrompt({ prompt: 'FILLET (R=25) Select second line or arc:' }, 'zh')).toBe('FILLET (R=25) 选择第二条直线或圆弧：');
+    expect(commandPrompt({ prompt: 'FILLET (R=25) Select second line, arc, or circle:' }, 'tr')).toBe('FILLET (R=25) İkinci çizgiyi, yayı veya daireyi seçin:');
+    expect(commandPrompt({ prompt: 'FILLET (R=25) Select second line, arc, or circle:' }, 'zh')).toBe('FILLET (R=25) 选择第二条直线、圆弧或圆：');
     expect(commandPrompt({ prompt: 'TEXT Specify start point (Height=11) or [Height/Center]:' }, 'zh')).toBe('TEXT 指定起点 (高度=11) 或 [Height/Center]：');
     expect(commandHistoryLine('FILLET: Applied radius 25.', 'tr')).toBe('FILLET: 25 yarıçapı uygulandı.');
     expect(trUi('R=0 (Sharp)', 'zh', 'option')).toBe('R=0（尖角）');
@@ -105,10 +105,10 @@ describe('FILLET and TEXT instructions with live values in Turkish and Simplifie
   });
 
   it('leaves English unchanged and the other languages on their catalog keys', () => {
-    const prompt = 'FILLET (R=25) Select second line or arc:';
+    const prompt = 'FILLET (R=25) Select second line, arc, or circle:';
     expect(commandPrompt({ prompt }, 'en')).toBe(prompt);
     // F9 (bank-f-033-02): the other languages show the prompt from its prompt.* catalog key; only da/tr/zh fill live templates.
-    expect(commandPrompt({ prompt }, 'de')).toBe('FILLET (R=25) Zweite Linie oder zweiten Bogen wählen:');
+    expect(commandPrompt({ prompt }, 'de')).toBe('FILLET (R=25) Zweite Linie, zweiten Bogen oder Kreis wählen:');
     // Since #297 the result line itself comes from the catalog in every language; only the live texts stay da/tr/zh.
     expect(commandHistoryLine('FILLET: Applied radius 25.', 'de')).toBe('FILLET: Radius 25 angewendet.');
     expect(liveCommandText(prompt, 'de', 'prompt')).toBeNull();
