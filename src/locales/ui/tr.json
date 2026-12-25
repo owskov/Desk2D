@@ -9498,6 +9498,7 @@
   "{raw} was read as {whole} and {frac} = {value}.": "{raw}, {whole} ve {frac} = {value} olarak okundu.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw}, {whole} eksi {frac} = {value} olarak hesaplandı. {whole} ve {frac} için {whole}+{frac} yazın.",
   "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "\"{whole}\" sonrasında geçersiz giriş \"{input}\": boşluk girişi Enter gibi bitirir. {suggestion} değerini boşluksuz yazın.",
+  "cmd.history::names in another letter case use this drawing's: {list}": "farklı büyük/küçük harfli adlar çizimdekileri kullanır: {list}",
   "cmd.history::names that differ only in letter case, kept apart with their own properties: {list}": "yalnızca büyük/küçük harfle ayrılan adlar, kendi özellikleriyle ayrı tutuldu: {list}",
   "cmd.history::names that differ only in letter case and have the same properties, joined: {list}": "yalnızca büyük/küçük harfle ayrılan ve aynı özelliklere sahip adlar birleştirildi: {list}",
   "cmd.history::{kind} {from} → {to}": "{kind} {from} → {to}",

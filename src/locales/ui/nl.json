@@ -9450,6 +9450,7 @@
   "{raw} was read as {whole} and {frac} = {value}.": "{raw} is gelezen als {whole} en {frac} = {value}.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} is berekend als {whole} min {frac} = {value}. Typ {whole}+{frac} voor {whole} en {frac}.",
   "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Ongeldige invoer \"{input}\" na \"{whole}\": een spatie beëindigt de invoer net als Enter. Typ {suggestion} zonder spatie.",
+  "cmd.history::names in another letter case use this drawing's: {list}": "namen met andere hoofdletters/kleine letters gebruiken die van de tekening: {list}",
   "cmd.history::names that differ only in letter case, kept apart with their own properties: {list}": "namen die alleen in hoofdletters en kleine letters verschillen, apart gehouden met hun eigen eigenschappen: {list}",
   "cmd.history::names that differ only in letter case and have the same properties, joined: {list}": "namen die alleen in hoofdletters en kleine letters verschillen en dezelfde eigenschappen hebben, samengevoegd: {list}",
   "cmd.history::{kind} {from} → {to}": "{kind} {from} → {to}",

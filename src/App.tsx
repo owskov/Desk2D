@@ -490,7 +490,8 @@ import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from 
 import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } from './libs/ui/mouseFocus';
 import { historyJoin, historyLine } from '@core/historyMessage';
 import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
-import { openReplacementsLine, pastedReplacementsLine, tableNameCaseParts, type OpenReplacements } from '@core/openReplacements';
+import { openReplacementsLine, pastedReplacementsLine, pasteNameCaseParts, type OpenReplacements } from '@core/openReplacements';
+import { addPastedTables } from '@core/pasteTables';
 import { dwgLossQuestionWithLinks } from './libs/export/saveNotice';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
@@ -6494,12 +6495,11 @@ export const App: React.FC = () => {
   const pasteClipboardPayload = useCallback((copied: ClipboardPayload, external = false): CadEntity[] | null => {
     // Objects from a drawing with other units keep their real size (kopi-enheder-01). Same units: untouched.
     const unitPlan = planPasteUnits(copied.units, doc.settings, currentTab.tabId);
-    // "WALL" from the other drawing next to this drawing's "Wall": the same rule as Open (lag-navne-store-smaa-01).
+    // "Wall" from the other drawing uses this drawing's "WALL", as a name spelled the same does (lag-navne-store-smaa-02).
     const fittedNames = fitIncomingTableNames(doc, scalePayloadForUnits(copied, unitPlan.factor));
     const clipboard = fittedNames.incoming;
-    const namesLine = fittedNames.changes.length
-      ? historyLine('PASTE: {list}.', { list: historyJoin(tableNameCaseParts(fittedNames.changes), '; ') })
-      : null;
+    const nameParts = pasteNameCaseParts(fittedNames.fromHost, fittedNames.changes);
+    const namesLine = nameParts.length ? historyLine('PASTE: {list}.', { list: historyJoin(nameParts, '; ') }) : null;
     let fieldIds: Set<string> | undefined;
     const cutFromBedit = clipboard.cutFromBedit;
     if (cutFromBedit) {
@@ -6538,46 +6538,11 @@ export const App: React.FC = () => {
     const pasted = cloneEntitySetWithRemap(clipboard.entities, (e) => translateEntity(cloneEntity(e, false), offset, offset), fieldIds);
 
     if (!external) setClipboard((prev) => (prev ? { ...prev, pasteCount: nextPasteIdx } : null));
-    commitDocChange((d) => {
-      const existingLayerNames = new Set(d.layers.map((l) => l.name.toLowerCase()));
-      const nextLayers = [...d.layers];
-      let addedAnyLayer = false;
-      if (!d.activeTraceId) {
-        for (const l of clipboard.layers) {
-          if (existingLayerNames.has(l.name.toLowerCase())) continue;
-          existingLayerNames.add(l.name.toLowerCase());
-          // Re-allocate a fresh target-local table handle so cross-tab paste never duplicates an explicit handle!
-          const freshHandle = allocateUniqueTableHandle(LAYER_HANDLE_PREFIX, { name: l.name }, nextLayers);
-          nextLayers.push({ ...l, handle: freshHandle });
-          addedAnyLayer = true;
-        }
-      }
-      let nextBlocks = d.blocks;
-      if (!d.activeTraceId && missingBlocks.length > 0) {
-        nextBlocks = { ...d.blocks };
-        for (const [bName, bDef] of missingBlocks) {
-          if (!nextBlocks[bName]) nextBlocks[bName] = JSON.parse(JSON.stringify(bDef));
-        }
-      }
-      const existingStyleNames = new Set((d.textStyles ?? []).map((s) => s.name.toLowerCase()));
-      const extraStyles = d.activeTraceId
-        ? []
-        : (clipboard.textStyles ?? [])
-            .filter((s) => !existingStyleNames.has(s.name.toLowerCase()))
-            .map(({ handle: _dropHandle, ...rest }) => rest);
-      const existingDimNames = new Set((d.dimStyles ?? []).map((s) => s.name.toLowerCase()));
-      const extraDimStyles = d.activeTraceId
-        ? []
-        : (clipboard.dimStyles ?? []).filter((s) => !existingDimNames.has(s.name.toLowerCase()));
-      return {
-        ...d,
-        layers: addedAnyLayer ? nextLayers : d.layers,
-        textStyles: extraStyles.length > 0 ? [...(d.textStyles ?? []), ...extraStyles] : d.textStyles,
-        dimStyles: extraDimStyles.length > 0 ? [...(d.dimStyles ?? []), ...extraDimStyles] : d.dimStyles,
-        blocks: nextBlocks,
-        entities: [...d.entities, ...pasted],
-      };
-    }, true);
+    commitDocChange((d) => ({
+      ...d,
+      ...(d.activeTraceId ? {} : addPastedTables(d, clipboard)),
+      entities: [...d.entities, ...pasted],
+    }), true);
     const unitLine = [...(unitPlan.kind === 'same' ? [] : [unitPlan.line]), ...(namesLine ? [namesLine] : [])];
     if (!doc.activeTraceId) {
       setSelectedIds(new Set(pasted.map((e) => e.id)));

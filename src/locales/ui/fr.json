@@ -9450,6 +9450,7 @@
   "{raw} was read as {whole} and {frac} = {value}.": "{raw} a été lu comme {whole} et {frac} = {value}.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} a été calculé comme {whole} moins {frac} = {value}. Pour {whole} et {frac}, saisissez {whole}+{frac}.",
   "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Saisie non valide \"{input}\" après \"{whole}\" : un espace termine la saisie comme Enter. Saisissez {suggestion} sans espace.",
+  "cmd.history::names in another letter case use this drawing's: {list}": "les noms dans une autre casse utilisent ceux du dessin : {list}",
   "cmd.history::names that differ only in letter case, kept apart with their own properties: {list}": "noms qui ne diffèrent que par la casse, conservés séparément avec leurs propres propriétés : {list}",
   "cmd.history::names that differ only in letter case and have the same properties, joined: {list}": "noms qui ne diffèrent que par la casse et ont les mêmes propriétés, réunis : {list}",
   "cmd.history::{kind} {from} → {to}": "{kind} {from} → {to}",

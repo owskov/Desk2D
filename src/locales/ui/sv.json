@@ -9450,6 +9450,7 @@
   "{raw} was read as {whole} and {frac} = {value}.": "{raw} lästes som {whole} och {frac} = {value}.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} räknades som {whole} minus {frac} = {value}. Skriv {whole}+{frac} för {whole} och {frac}.",
   "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Ogiltig inmatning \"{input}\" efter \"{whole}\": ett mellanslag avslutar inmatningen som Enter. Skriv {suggestion} utan mellanslag.",
+  "cmd.history::names in another letter case use this drawing's: {list}": "namn med andra stora/små bokstäver använder ritningens: {list}",
   "cmd.history::names that differ only in letter case, kept apart with their own properties: {list}": "namn som bara skiljer sig i stora och små bokstäver, hålls isär med sina egna egenskaper: {list}",
   "cmd.history::names that differ only in letter case and have the same properties, joined: {list}": "namn som bara skiljer sig i stora och små bokstäver och har samma egenskaper, sammanslagna: {list}",
   "cmd.history::{kind} {from} → {to}": "{kind} {from} → {to}",

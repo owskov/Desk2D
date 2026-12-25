@@ -42,7 +42,7 @@ import {
   translateEntity,
 } from './entityOps';
 import { syncBlockAttrParamLinks } from './v4BlockAndDataOps';
-import { tableNameKey } from './tableNames';
+import { sameBlockContent, tableNameKey } from './tableNames';
 export { resolveBlockAttributeTexts } from './entityOps';
 
 // ============================================================================
@@ -1199,15 +1199,6 @@ export function bindXrefIntoDocument(
   );
   if (!xref) return doc;
 
-  const rawBlockName = xref.name || 'XREF';
-  let blockName = rawBlockName;
-  let idx = 1;
-  // A block name in another letter case is the same name ("Plan" and "PLAN"): never a twin (lag-navne-store-smaa-01).
-  const blockKeys = new Set(Object.keys(doc.blocks).map(tableNameKey));
-  while (blockKeys.has(tableNameKey(blockName))) {
-    blockName = `${rawBlockName}_${idx++}`;
-  }
-
   const mapLayerName = (layerName: string): string => {
     const clean = layerName || '0';
     if (clean === '0') return '0';
@@ -1242,12 +1233,29 @@ export function bindXrefIntoDocument(
     };
   });
 
-  const blockDef: BlockDefinition = {
-    name: blockName,
+  const rawBlockName = xref.name || 'XREF';
+  const content: BlockDefinition = {
+    name: rawBlockName,
     basePoint: { x: 0, y: 0 },
     description: `Bound from external reference ${xref.fileName}`,
     entities: boundEntities,
   };
+  // A block name in another letter case is the same name ("Plan" and "PLAN"): never a twin (lag-navne-store-smaa-01).
+  // The block an earlier bind of the same content made is used again, so binding again never adds a copy (-02).
+  const blockByKey = new Map(Object.entries(doc.blocks).map(([n, b]) => [tableNameKey(n), { name: n, def: b }] as const));
+  let blockName = rawBlockName;
+  let reused = false;
+  for (let idx = 1; ; idx++) {
+    const taken = blockByKey.get(tableNameKey(blockName));
+    if (!taken) break;
+    if (sameBlockContent(taken.def, content)) {
+      blockName = taken.name;
+      reused = true;
+      break;
+    }
+    blockName = `${rawBlockName}_${idx}`;
+  }
+  const blockDef: BlockDefinition = { ...content, name: blockName };
 
   const replacementInsert: InsertEntity = {
     id: createId('ins'),
@@ -1274,10 +1282,7 @@ export function bindXrefIntoDocument(
     ...doc,
     entities: nextEntities,
     layers: mergedLayers,
-    blocks: {
-      ...doc.blocks,
-      [blockName]: blockDef,
-    },
+    blocks: reused ? doc.blocks : { ...doc.blocks, [blockName]: blockDef },
     modifiedAt: new Date().toISOString(),
   };
 }

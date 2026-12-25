@@ -334,6 +334,11 @@ function canonical(value: unknown, skip: ReadonlySet<string>, top = true): strin
 const RECORD_SKIP = new Set<string>();
 const BLOCK_SKIP = new Set(['id', 'handle', 'sourceHandle', 'groupId']);
 
+/** True when two block definitions draw the same, whatever their names, ids and handles. */
+export function sameBlockContent(a: unknown, b: unknown): boolean {
+  return canonical(a, BLOCK_SKIP) === canonical(b, BLOCK_SKIP);
+}
+
 /** The records of one table, in drawing order. */
 interface TableRecords {
   readonly kind: NamedTableKind;
@@ -416,30 +421,23 @@ function joinSpelling(doc: CadDocument, kind: NamedTableKind, from: string, to: 
 /**
  * Makes every name of `doc`'s layers, blocks, text styles and dimension styles unique regardless of letter case,
  * without losing a property: a second spelling joins the first when both records are the same and other programs see
- * one name, and gets a free name of its own otherwise. With `host`, `doc` is what is about to be added to `host`
- * (Paste): a name `host` already has in another spelling is resolved against `host`'s record, and `host` itself never
- * changes. A name spelled exactly as in `host` is left to the caller (Paste keeps the host's record, as always).
+ * one name, and gets a free name of its own otherwise.
  * Returns `doc` itself and no changes when every name is already unique, which is the case for almost every file.
  */
-export function resolveTableNameCase(doc: CadDocument, host?: CadDocument): TableNameCaseResult {
+export function resolveTableNameCase(doc: CadDocument): TableNameCaseResult {
   const ownTables = tablesOf(doc);
-  const hostTables = host ? tablesOf(host) : undefined;
-  const needed = ownTables.some((t, i) =>
-    hasCaseTwin(hostTables ? [...hostTables[i].records.map((r) => r.name), ...t.records.map((r) => r.name)] : t.records.map((r) => r.name)),
-  );
-  if (!needed) return { doc, changes: [] };
+  if (!ownTables.some((t) => hasCaseTwin(t.records.map((r) => r.name)))) return { doc, changes: [] };
 
   let next = doc;
   const changes: TableNameCaseChange[] = [];
-  ownTables.forEach(({ kind, records }, i) => {
-    const first = new Map<string, { name: string; record: unknown; host: boolean }>();
-    for (const r of hostTables?.[i].records ?? []) if (!first.has(tableNameKey(r.name))) first.set(tableNameKey(r.name), { ...r, host: true });
-    const taken = new Set<string>([...(hostTables?.[i].records ?? []), ...records].map((r) => tableNameKey(r.name)));
+  ownTables.forEach(({ kind, records }) => {
+    const first = new Map<string, { name: string; record: unknown }>();
+    const taken = new Set<string>(records.map((r) => tableNameKey(r.name)));
     for (const r of records) {
       const key = tableNameKey(r.name);
       const kept = first.get(key);
       if (!kept) {
-        first.set(key, { ...r, host: false });
+        first.set(key, r);
         continue;
       }
       if (kept.name === r.name) continue;
@@ -490,13 +488,23 @@ export interface IncomingTables {
   dimStyles: DimStyle[];
 }
 
+/** What Paste does with the names: the drawing's own spelling used for a name it has (`fromHost`), twins inside the pasted set. */
+export interface FittedIncomingTables<T extends IncomingTables> {
+  readonly incoming: T;
+  /** Twins inside what is pasted, resolved as Open does (joined or kept apart under a free name). */
+  readonly changes: readonly TableNameCaseChange[];
+  /** Names the drawing already has in another letter case: the drawing's record is used, spelled as the drawing spells it. */
+  readonly fromHost: readonly TableNameCaseChange[];
+}
+
 /**
- * Paste from another drawing (or DXF text): a layer, block or style the drawing has in another letter case takes the
- * same rule as opening. The pasted record joins the drawing's when they are the same, and otherwise comes in under a
- * free name with its own properties, its objects with it. A name spelled exactly as in the drawing is the drawing's,
- * as before. The drawing itself never changes here.
+ * Paste from another drawing (or DXF text) (lag-navne-store-smaa-02). A layer, block or style the drawing already has
+ * in another letter case ("Wall" pasted into a drawing with "WALL") is the drawing's: the pasted objects use the
+ * drawing's record and spelling, exactly as for a name spelled the same, so pasting again never adds "Wall (2)",
+ * "Wall (3)" … The drawing's records never change (a block keeps its own content, as for the same spelling). Twins
+ * inside the pasted set itself follow the rule of Open first. The drawing itself never changes here.
  */
-export function fitIncomingTableNames<T extends IncomingTables>(host: CadDocument, incoming: T): { readonly incoming: T; readonly changes: readonly TableNameCaseChange[] } {
+export function fitIncomingTableNames<T extends IncomingTables>(host: CadDocument, incoming: T): FittedIncomingTables<T> {
   // Only what the rename helpers read: the incoming objects and tables, no sheets, states or current names.
   const asDoc = {
     entities: incoming.entities,
@@ -508,11 +516,25 @@ export function fitIncomingTableNames<T extends IncomingTables>(host: CadDocumen
     currentLayer: '',
     dimStyle: { name: '' },
   } as unknown as CadDocument;
-  const res = resolveTableNameCase(asDoc, host);
-  if (!res.changes.length) return { incoming, changes: [] };
-  const d = res.doc;
+  const own = resolveTableNameCase(asDoc);
+  let next = own.doc;
+  const fromHost: TableNameCaseChange[] = [];
+  const hostTables = tablesOf(host);
+  tablesOf(next).forEach(({ kind, records }, i) => {
+    if (!records.length) return;
+    const hostNames = new Map<string, string>();
+    for (const r of hostTables[i].records) if (!hostNames.has(tableNameKey(r.name))) hostNames.set(tableNameKey(r.name), r.name);
+    for (const r of records) {
+      const to = hostNames.get(tableNameKey(r.name));
+      if (to === undefined || to === r.name) continue;
+      next = joinSpelling(next, kind, r.name, to);
+      fromHost.push({ kind, from: r.name, to, merged: true });
+    }
+  });
+  if (next === asDoc) return { incoming, changes: [], fromHost: [] };
   return {
-    incoming: { ...incoming, entities: d.entities, blocks: d.blocks, layers: d.layers, textStyles: d.textStyles ?? [], dimStyles: d.dimStyles ?? [] },
-    changes: res.changes,
+    incoming: { ...incoming, entities: next.entities, blocks: next.blocks, layers: next.layers, textStyles: next.textStyles ?? [], dimStyles: next.dimStyles ?? [] },
+    changes: own.changes,
+    fromHost,
   };
 }

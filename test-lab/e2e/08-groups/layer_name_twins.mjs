@@ -6,8 +6,9 @@ import path from 'node:path';
  * 8.G[layer_name_twins] — lag-navne-store-smaa-01: a DXF with the layers "Wall" (red) and "WALL" (green) opened as
  * one green layer, without a word. Opened with the mouse now, both layers are in the Layers panel ("WALL (2)" keeps
  * its green and its line) and the history says so. -LAYER New "DØR" after "dør" says the layer exists instead of
- * "Created"; Paste of DXF text puts "WALL" on the drawing's "Wall" when they are the same and brings a different "DØR"
- * in as "DØR (2)"; Save As DXF writes every name once, and opening the saved file gives the same layers and colors.
+ * "Created"; Paste of DXF text puts "WALL" on the drawing's "Wall" and "DØR" on its "dør", three times without adding
+ * a layer (lag-navne-store-smaa-02); Save As DXF writes every name once, and opening the saved file gives the same
+ * layers and colors.
  *
  * Synthetic DXF only, written to a temporary folder; downloads go there too.
  */
@@ -112,23 +113,30 @@ export default {
         return 'Said that "dør" exists; no layer added';
       });
 
-      await recordStep('Paste from another program', 'Ctrl+V with DXF text (WALL red, DØR blue)', 'Keyboard', async () => {
+      await recordStep('Paste from another program three times', 'Ctrl+V with DXF text (WALL red, DØR blue), three times', 'Keyboard', async () => {
         await page.evaluate((t) => navigator.clipboard.writeText(t), PASTE_DXF);
         const viewport = page.locator('[data-testid="cad-viewport"]');
         const box = await viewport.boundingBox();
-        await page.mouse.click(box.x + box.width - 40, box.y + box.height / 2);
-        await page.keyboard.press('Escape');
-        await page.keyboard.press('Control+V');
-        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount >= 5, null, { timeout: 8000 });
-        const notice = page.getByTestId('file-notice');
-        if (await notice.isVisible().catch(() => false)) await notice.getByRole('button', { name: 'OK' }).click();
+        const before = (await layers()).map((l) => l.name);
+        const counts = [];
+        for (let n = 1; n <= 3; n++) {
+          await page.mouse.click(box.x + box.width - 40, box.y + box.height / 2);
+          await page.keyboard.press('Escape');
+          await page.keyboard.press('Control+V');
+          await page.waitForFunction((want) => window.__DESK2D_TEST__.getStateSummary().entityCount >= want, 3 + 2 * n, { timeout: 8000 });
+          const notice = page.getByTestId('file-notice');
+          if (await notice.isVisible().catch(() => false)) await notice.getByRole('button', { name: 'OK' }).click();
+          counts.push((await layers()).length);
+        }
         const ls = await layers();
-        assert(await lineLayer(40) === 'Wall', `The pasted WALL line must land on Wall: ${await lineLayer(40)}`);
-        assert(await lineLayer(50) === 'DØR (2)' && ls.find((l) => l.name === 'DØR (2)')?.colorAci === 5, 'The blue DØR must come in as DØR (2)');
-        assert(!ls.some((l) => l.name === 'WALL' || l.name === 'DØR'), `No second spelling may be added: ${ls.map((l) => l.name).join(', ')}`);
+        // lag-navne-store-smaa-02: a name the drawing has in another letter case is the drawing's, as the same spelling is.
+        assert(counts.every((c) => c === before.length), `Pasting three times must not add layers: ${before.length} → ${counts.join(', ')} (${ls.map((l) => l.name).join(', ')})`);
+        const pastedOn = (await getActiveDoc(page)).entities.filter((e) => e.type === 'line' && e.p1.y >= 39).map((e) => `${e.p1.y}:${e.layer}`);
+        assert(pastedOn.length === 6 && pastedOn.every((t) => t === '40:Wall' || t === '50:dør'), `The pasted lines must land on Wall and dør: ${pastedOn.join(', ')}`);
+        assert(ls.find((l) => l.name === 'dør')?.colorAci === 1, 'The drawing\'s dør keeps its own red');
         const text = await historyText();
-        assert(text.includes('PASTE: names that differ only in letter case'), 'Paste must say what it did with the names');
-        return 'WALL joined Wall; DØR came in as DØR (2), blue; the history says so';
+        assert(text.includes("PASTE: names in another letter case use this drawing's: layer WALL → Wall; layer DØR → dør."), 'Paste must say in one line which names it used');
+        return `Layers stayed at ${before.length} after three pastes; WALL → Wall, DØR → dør; one line in the history`;
       });
 
       let saved = '';
@@ -148,7 +156,7 @@ export default {
         saved = path.join(tmp, 'tvillinger gemt.dxf');
         await downloads[from].saveAs(saved);
         const names = dxfLayerNames(fs.readFileSync(saved, 'utf8'));
-        for (const n of ['Wall', 'WALL (2)', 'dør', 'DØR (2)']) assert(names.includes(n), `Saved DXF must have ${n}: ${names.join(', ')}`);
+        for (const n of ['Wall', 'WALL (2)', 'dør']) assert(names.includes(n), `Saved DXF must have ${n}: ${names.join(', ')}`);
         const keys = names.map((n) => n.toUpperCase());
         assert(new Set(keys).size === keys.length, `Every name once in any letter case: ${names.join(', ')}`);
         const colorsBefore = JSON.stringify((await layers()).map((l) => [l.name, l.colorAci]).sort());

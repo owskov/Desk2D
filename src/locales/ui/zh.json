@@ -9499,6 +9499,7 @@
   "{raw} was read as {whole} and {frac} = {value}.": "{raw} 被读作 {whole} 又 {frac} = {value}。",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} 被计算为 {whole} 减 {frac} = {value}。如需 {whole} 又 {frac}，请输入 {whole}+{frac}。",
   "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "无效输入 \"{input}\"（在 \"{whole}\" 之后）：空格会像 Enter 一样结束输入。请不带空格输入 {suggestion}。",
+  "cmd.history::names in another letter case use this drawing's: {list}": "仅大小写不同的名称使用图纸中已有的名称：{list}",
   "cmd.history::names that differ only in letter case, kept apart with their own properties: {list}": "仅大小写不同的名称已分开保留，各自保持其属性：{list}",
   "cmd.history::names that differ only in letter case and have the same properties, joined: {list}": "仅大小写不同且属性相同的名称已合并：{list}",
   "cmd.history::{kind} {from} → {to}": "{kind} {from} → {to}",

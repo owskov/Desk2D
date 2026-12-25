@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument, type CadDocument, type CadEntity, type DimStyle, type InsertEntity, type Layer, type TextStyle } from './types';
 import { makeBaseProps } from './entityOps';
-import { fitIncomingTableNames, renameNamedObject, resolveTableNameCase, tableNameKey } from './tableNames';
-import { openReplacementsLine, emptyOpenReplacements } from './openReplacements';
-import { renderHistoryText, HistoryText } from './historyMessage';
+import { fitIncomingTableNames, renameNamedObject, type IncomingTables, resolveTableNameCase, tableNameKey } from './tableNames';
+import { openReplacementsLine, emptyOpenReplacements, pasteNameCaseParts } from './openReplacements';
+import { addPastedTables } from './pasteTables';
+import { renderHistoryText, HistoryText, historyJoin, historyLine } from './historyMessage';
 
 /**
  * lag-navne-store-smaa-01 (facit F1–F4, F6, F7, F10, F15). Names that differ only in letter case ("Wall" and "WALL")
@@ -204,50 +205,101 @@ describe('the message (F1, F2)', () => {
   });
 });
 
-describe('Paste from another drawing (F10)', () => {
+describe('Paste from another drawing (lag-navne-store-smaa-02)', () => {
   const host = (): CadDocument => {
     const doc = createBlankDocument('Host', 'mm');
-    doc.layers = [layer('0'), layer('Wall', { color: '#ff0000' })];
+    doc.layers = [layer('0'), layer('WALL', { color: '#ff0000' }), layer('STRASSE', { color: '#0000ff' })];
     doc.blocks.Pin = { name: 'Pin', basePoint: { x: 0, y: 0 }, entities: [line(doc, 'h', '0')] };
+    doc.textStyles = [style('NOTAT', { height: 2.5 })];
+    doc.dimStyles = [{ ...doc.dimStyle, name: 'MÅL', textHeight: 3.5 } as DimStyle];
     return doc;
   };
-  const incoming = (l: Layer, blockLen = 1) => {
+  /** Copied from another drawing: the same names in another letter case, all with other properties. */
+  const incoming = () => {
     const doc = createBlankDocument('Src', 'mm');
     return {
-      entities: [line(doc, 'x', l.name), insert(doc, 'y', 'PIN', l.name)],
-      layers: [l],
-      blocks: { PIN: { name: 'PIN', basePoint: { x: 0, y: 0 }, entities: Array.from({ length: blockLen }, (_, i) => line(doc, `s${i}`, '0')) } },
-      textStyles: [],
-      dimStyles: [],
+      entities: [
+        line(doc, 'x', 'Wall'),
+        line(doc, 'z', 'Straße'),
+        insert(doc, 'y', 'PIN', 'Wall'),
+        { ...makeBaseProps(doc), id: 't', type: 'text', layer: 'Wall', styleName: 'Notat', text: 'A', position: { x: 0, y: 0 }, height: 5, rotation: 0 } as unknown as CadEntity,
+        { ...makeBaseProps(doc), id: 'd', type: 'dimension', layer: 'Wall', styleName: 'mål' } as unknown as CadEntity,
+      ],
+      layers: [layer('Wall', { color: '#00ff00' }), layer('Straße', { color: '#00ff00' })],
+      blocks: { PIN: { name: 'PIN', basePoint: { x: 0, y: 0 }, entities: [line(doc, 's0', '0'), line(doc, 's1', '0')] } },
+      textStyles: [style('Notat', { height: 7 })],
+      dimStyles: [{ ...doc.dimStyle, name: 'mål', textHeight: 9 } as DimStyle],
     };
   };
+  /** What Paste does with the tables (App.pasteClipboardPayload), without the objects' offset. */
+  const paste = (d: CadDocument, src: IncomingTables = incoming()) => {
+    const fitted = fitIncomingTableNames(d, src);
+    return { doc: { ...d, ...addPastedTables(d, fitted.incoming), entities: [...d.entities, ...fitted.incoming.entities] }, fitted };
+  };
+  const counts = (d: CadDocument) => [d.layers.length, Object.keys(d.blocks).length, d.textStyles?.length ?? 0, d.dimStyles?.length ?? 0];
 
-  it('a different layer in another letter case comes in under a free name, the drawing is unchanged', () => {
+  it('pasting the same three times adds no layer, block or style: the drawing\'s own are used', () => {
     const h = host();
-    const res = fitIncomingTableNames(h, incoming(layer('WALL', { color: '#00ff00' }), 2));
-    expect(res.incoming.layers.map((l) => [l.name, l.color])).toEqual([['WALL (2)', '#00ff00']]);
-    expect(res.incoming.entities.map((e) => e.layer)).toEqual(['WALL (2)', 'WALL (2)']);
-    expect(Object.keys(res.incoming.blocks)).toEqual(['PIN (2)']);
-    expect((res.incoming.entities[1] as InsertEntity).blockName).toBe('PIN (2)');
-    expect(res.changes.map((c) => `${c.kind}:${c.from}>${c.to}:${c.merged}`)).toEqual(['layer:WALL>WALL (2):false', 'block:PIN>PIN (2):false']);
-    expect(h.layers.map((l) => l.name)).toEqual(['0', 'Wall']);
+    let d = h;
+    const after: number[][] = [];
+    for (let i = 0; i < 3; i++) {
+      d = paste(d).doc;
+      after.push(counts(d));
+    }
+    expect(after).toEqual([counts(h), counts(h), counts(h)]);
+    expect(d.layers.map((l) => [l.name, l.color])).toEqual([['0', '#e6edf3'], ['WALL', '#ff0000'], ['STRASSE', '#0000ff']]);
+    expect(d.blocks.Pin.entities).toHaveLength(1);
+    expect(d.textStyles).toEqual(h.textStyles);
+    expect(d.dimStyles).toEqual(h.dimStyles);
+    const pasted = d.entities;
+    expect(pasted.filter((e) => e.type === 'line').map((e) => e.layer)).toEqual(Array(3).fill(['WALL', 'STRASSE']).flat());
+    expect(pasted.filter((e): e is InsertEntity => e.type === 'insert').map((e) => e.blockName)).toEqual(['Pin', 'Pin', 'Pin']);
+    expect(pasted.filter((e) => e.type === 'text').map((e) => (e as { styleName?: string }).styleName)).toEqual(['NOTAT', 'NOTAT', 'NOTAT']);
+    expect(pasted.filter((e) => e.type === 'dimension').map((e) => (e as { styleName?: string }).styleName)).toEqual(['MÅL', 'MÅL', 'MÅL']);
   });
 
-  it('the same layer and block in another letter case land on the drawing\'s own', () => {
-    const res = fitIncomingTableNames(host(), incoming(layer('WALL', { color: '#ff0000' })));
-    expect(res.incoming.layers).toEqual([]);
-    expect(res.incoming.entities.map((e) => e.layer)).toEqual(['Wall', 'Wall']);
-    expect(res.incoming.blocks).toEqual({});
-    expect((res.incoming.entities[1] as InsertEntity).blockName).toBe('Pin');
-    expect(res.changes.every((c) => c.merged)).toBe(true);
+  it('tells it in one short line, naming at most three', async () => {
+    const { fitted } = paste(host());
+    expect(fitted.fromHost.map((c) => `${c.kind}:${c.from}>${c.to}`)).toEqual(['layer:Wall>WALL', 'layer:Straße>STRASSE', 'block:PIN>Pin', 'textstyle:Notat>NOTAT', 'dimstyle:mål>MÅL']);
+    expect(fitted.changes).toEqual([]);
+    const text = historyLine('PASTE: {list}.', { list: historyJoin(pasteNameCaseParts(fitted.fromHost, fitted.changes), '; ') });
+    expect(text).toBe("PASTE: names in another letter case use this drawing's: layer Wall → WALL; layer Straße → STRASSE; block PIN → Pin ….");
+    expect(text.split('\n')).toHaveLength(1);
+    const { loadAppLanguage } = await import('./i18n');
+    await loadAppLanguage('da');
+    expect(renderHistoryText(new HistoryText("names in another letter case use this drawing's: {list}", { list: 'x' }), 'da')).not.toMatch(/this drawing/);
+  });
+
+  it('twins inside what is pasted follow the rule of Open, and do not grow either', () => {
+    const doc = createBlankDocument('Src', 'mm');
+    const src = () => ({
+      entities: [line(doc, 'a', 'Rør'), line(doc, 'b', 'RØR')],
+      layers: [layer('Rør', { color: '#ff0000' }), layer('RØR', { color: '#00ff00' })],
+      blocks: {},
+      textStyles: [],
+      dimStyles: [],
+    });
+    let d = createBlankDocument('Host', 'mm');
+    const first = paste(d, src());
+    expect(first.fitted.changes).toEqual([{ kind: 'layer', from: 'RØR', to: 'RØR (2)', merged: false }]);
+    d = first.doc;
+    d = paste(paste(d, src()).doc, src()).doc;
+    expect(d.layers.filter((l) => tableNameKey(l.name).startsWith('RØR')).map((l) => [l.name, l.color])).toEqual([['Rør', '#ff0000'], ['RØR (2)', '#00ff00']]);
   });
 
   it('names spelled as in the drawing are left to Paste as before, and nothing changes without twins', () => {
-    const src = incoming(layer('Wall', { color: '#00ff00' }));
+    const src = incoming();
+    src.entities = [line(createBlankDocument('S', 'mm'), 'x', 'Other')];
+    src.layers = [layer('Other')];
     src.blocks = { Pin: { ...src.blocks.PIN, name: 'Pin' } } as never;
-    src.entities = [src.entities[0]];
+    src.textStyles = [style('NOTAT')];
+    src.dimStyles = [];
     const res = fitIncomingTableNames(host(), src);
     expect(res.incoming).toBe(src);
     expect(res.changes).toEqual([]);
+    expect(res.fromHost).toEqual([]);
+    const d = paste(host(), src).doc;
+    expect(d.blocks.Pin.entities).toHaveLength(1);
+    expect(d.layers.map((l) => l.name)).toEqual(['0', 'WALL', 'STRASSE', 'Other']);
   });
 });

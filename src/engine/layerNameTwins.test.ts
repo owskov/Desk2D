@@ -132,4 +132,23 @@ describe('XBIND (F11)', () => {
     const out = bindXrefIntoDocument(withXref(), 'x', 'bind');
     expect(Object.keys(out.blocks).sort()).toEqual(['PLAN_1', 'plan']);
   });
+
+  it.each(['bind', 'insert'] as const)('%s three times adds no layer and no block after the first (lag-navne-store-smaa-02)', (mode) => {
+    const xrefLike = (doc: CadDocument, id: string, wall: string) => ({
+      ...makeBaseProps(doc), id, type: 'xref', name: 'PLAN', fileName: 'plan.dxf', position: { x: 0, y: 0 },
+      scaleX: 1, scaleY: 1, rotation: 0, loaded: true, entities: [line(doc, `${id}c1`, wall), line(doc, `${id}c2`, 'Dør')],
+    }) as unknown as XrefEntity;
+    let doc = withXref();
+    doc = { ...doc, entities: [...doc.entities, xrefLike(doc, 'x2', 'wall'), xrefLike(doc, 'x3', 'Wall')] };
+    const sizes: number[][] = [];
+    for (const id of ['x', 'x2', 'x3']) {
+      doc = bindXrefIntoDocument(doc, id, mode);
+      sizes.push([doc.layers.length, Object.keys(doc.blocks).length]);
+    }
+    expect(sizes[1]).toEqual(sizes[0]);
+    expect(sizes[2]).toEqual(sizes[0]);
+    const inserts = doc.entities.filter((e) => e.type === 'insert').map((e) => (e as { blockName: string }).blockName);
+    expect(inserts).toEqual(['PLAN_1', 'PLAN_1', 'PLAN_1']);
+    expect(doc.layers.find((l) => l.name === 'Wall')?.color).toBe('#ff0000');
+  });
 });

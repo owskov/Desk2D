@@ -127,6 +127,20 @@ export function tableNameCaseParts(changes: readonly TableNameCaseChange[] | und
   return parts;
 }
 
+/**
+ * Paste (lag-navne-store-smaa-02): one short part for the names that used the drawing's own spelling ("layer Wall →
+ * WALL", at most three named), then the twins inside the pasted set as for Open.
+ */
+export function pasteNameCaseParts(fromHost: readonly TableNameCaseChange[], own: readonly TableNameCaseChange[]): HistoryValue[] {
+  const parts: HistoryValue[] = [];
+  if (fromHost.length) {
+    const shown = nameCaseList(fromHost.slice(0, 3));
+    const list = fromHost.length > 3 ? historyJoin([shown, '…'], ' ') : shown;
+    parts.push(historyPart("names in another letter case use this drawing's: {list}", { list }));
+  }
+  return [...parts, ...tableNameCaseParts(own)];
+}
+
 /** The parts of the line, in a fixed order: names, linetypes, solid fills, meshes, hatch patterns, groups. */
 function replacementParts(r: OpenReplacements): HistoryValue[] {
   const parts: HistoryValue[] = [...tableNameCaseParts(r.names)];
