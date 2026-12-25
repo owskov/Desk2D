@@ -2464,7 +2464,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         const title = evaluateFieldText(entity.title, doc, entity);
         const height = entity.textHeight * TABLE_TITLE_SCALE;
         const inset = tableCellInset(height, totalW);
-        text(title, { x: left + totalW * 0.5, y: tableTextBaseline(cy, titleH, height) }, height, 0, 'center', false, 1, 0, totalW - 2 * inset);
+        text(title, { x: left + totalW * 0.5, y: tableTextBaseline(cy, titleH, height) }, height, 0, 'center', true, 1, 0, totalW - 2 * inset);
         cy -= titleH;
         stroke([{ x: left, y: cy }, { x: left + totalW, y: cy }]);
       }

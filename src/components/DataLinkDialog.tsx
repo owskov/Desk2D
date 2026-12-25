@@ -75,7 +75,6 @@ export function DataLinkDialog({ doc, selectedIds, onClose, onCommitDoc, onStart
     setSheet(name);
     setTargetId(linked.some((table) => table.id === preferredId)
       ? preferredId : linked.length === 1 ? linked[0].id : '');
-    setHeight(undefined);
   };
 
   const loadFile = async (file: File, fileHandle?: SourceHandle, refreshTarget?: TableEntity) => {
@@ -233,7 +232,6 @@ export function DataLinkDialog({ doc, selectedIds, onClose, onCommitDoc, onStart
               setSource({ name: parsed.format === 'tsv' ? 'Pasted table.tsv' : 'Pasted table.csv', data: pastedRows, sheets: [] });
               setSheet('');
               setTargetId('');
-              setHeight(undefined);
               setPasting(false);
               setStatus('Loaded pasted rows.');
             }}>{tr("Use Pasted Rows")}</button>

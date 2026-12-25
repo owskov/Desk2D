@@ -17,6 +17,7 @@ import {
 } from './types';
 import { tableNameKey } from './tableNames';
 import { estimateTextWidth, leaderTextOrigin, TEXT_ASCENT, TEXT_DESCENT } from './textMetrics';
+import { computeTableLayout } from './tableLayout';
 import { applyLayerSymbologyOverride } from './xrefLayers';
 import { computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, makeBaseProps, resolveDimStyle, resolveInsertEntities, scaleEntity, transformAttributeOverrides } from './entityOps';
 
@@ -337,6 +338,7 @@ export function createLiveWorksheet(
     filterLayer?: string;
     columns?: string[];
     omitEmptyLabel?: boolean;
+    textHeight?: number;
   },
 ): TableEntity {
   const requestedColumns = options?.columns ?? ['ID', 'Type', 'Layer', 'Label', 'Length', 'Area'];
@@ -362,16 +364,21 @@ export function createLiveWorksheet(
   }
   const columns = rows[0];
 
-  const h = doc.settings.textHeight || 10;
+  const h =
+    options?.textHeight !== undefined && Number.isFinite(options.textHeight) && options.textHeight > 0
+      ? Math.max(0.001, options.textHeight)
+      : (doc.settings.textHeight || 10);
+  const title = options?.title ?? 'LIVE WORKSHEET';
+  const layout = computeTableLayout(rows, h, { title });
   return {
     ...makeBaseProps(doc),
     type: 'table',
     position: { ...position },
-    title: options?.title ?? 'LIVE WORKSHEET',
+    title,
     rows: rows.length,
     cols: columns.length,
-    colWidths: columns.map((c) => (c === 'ID' || c === 'Label' ? h * 12 : h * 8)),
-    rowHeights: rows.map(() => h * 2),
+    colWidths: layout.colWidths,
+    rowHeights: layout.rowHeights,
     cells: rows,
     textHeight: h,
     worksheetBinding: {
@@ -431,10 +438,18 @@ export function refreshLiveWorksheet(doc: CadDocument, tableId: string): CadDocu
     // Append the label column when it becomes meaningful so existing column indices stay valid.
     columns: deferredLabel ? [...binding.columns, 'Label'] : binding.columns,
     omitEmptyLabel: deferredLabel,
+    textHeight: tbl.textHeight,
   });
-  // Preserve custom styling, sizing, merges, and formulas on the existing worksheet table
+  // Preserve custom styling, sizing, scale, merges, and formulas on the existing worksheet table.
+  // Newly added rows inherit the scaled height of existing data rows; newly revealed columns use tbl.textHeight.
+  const existingDataRowH =
+    tbl.rowHeights.length > 1
+      ? tbl.rowHeights[tbl.rowHeights.length - 1]
+      : tbl.rowHeights[0];
   const preservedColWidths = rebuilt.colWidths.map((width, idx) => tbl.colWidths[idx] ?? width);
-  const preservedRowHeights = rebuilt.rowHeights.map((rh, idx) => tbl.rowHeights[idx] ?? rh);
+  const preservedRowHeights = rebuilt.rowHeights.map((rh, idx) =>
+    tbl.rowHeights[idx] !== undefined ? tbl.rowHeights[idx] : (existingDataRowH ?? rh),
+  );
   const refreshed: TableEntity = {
     ...rebuilt,
     id: tbl.id,

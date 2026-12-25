@@ -88,6 +88,7 @@ import {
   sanitizeCustomProperties,
   scaleRichMTextAbsHeights,
   tableCellInset,
+  tableTextWidthFactor,
   testWidePolylineInsidePolygons,
   TextStyle,
   transformEntityByMatrix,
@@ -2117,7 +2118,10 @@ function* writeEntity(
       };
       dxfLine(e.position.x, cy, e.position.x + totalW, cy);
       if (e.title) {
-        emitDxfText(b, e, { x: e.position.x + tableCellInset(e.textHeight, totalW), y: tableTextBaseline(cy, titleH, e.textHeight * TABLE_TITLE_SCALE) }, e.textHeight * TABLE_TITLE_SCALE, evaluateFieldText(e.title, doc, e), 0, activeClips, ownerHandle, 'left', inPaperSpace);
+        const titleText = evaluateFieldText(e.title, doc, e);
+        const titleCap = e.textHeight * TABLE_TITLE_SCALE;
+        const titleWf = tableTextWidthFactor(titleText, titleCap, totalW, true);
+        emitDxfText(b, e, { x: e.position.x + totalW * 0.5, y: tableTextBaseline(cy, titleH, titleCap) }, titleCap, titleText, 0, activeClips, ownerHandle, 'center', inPaperSpace, titleWf);
         cy -= titleH;
         dxfLine(e.position.x, cy, e.position.x + totalW, cy);
       }
@@ -2128,7 +2132,9 @@ function* writeEntity(
           const cw = e.colWidths[c] ?? 60;
           const val = e.cells[r]?.[c] ?? '';
           if (val) {
-            emitDxfText(b, e, { x: cx + tableCellInset(e.textHeight, cw), y: tableTextBaseline(cy, rh, e.textHeight) }, e.textHeight, evaluateFieldText(val, doc, e), 0, activeClips, ownerHandle, 'left', inPaperSpace);
+            const cellText = evaluateFieldText(val, doc, e);
+            const cellWf = tableTextWidthFactor(cellText, e.textHeight, cw, r === 0);
+            emitDxfText(b, e, { x: cx + tableCellInset(e.textHeight, cw), y: tableTextBaseline(cy, rh, e.textHeight) }, e.textHeight, cellText, 0, activeClips, ownerHandle, 'left', inPaperSpace, cellWf);
           }
           cx += cw;
         }

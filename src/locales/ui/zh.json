@@ -10181,5 +10181,10 @@
   "log::FILLET: Applied radius {v0} between circles.": "FILLET: 已在两圆之间应用半径 {v0}。",
   "log::FILLET: Applied radius {v0} between circles (removed {v1} invalidated constraint(s)).": "FILLET: 已在两圆之间应用半径 {v0}（已删除 {v1} 个失效约束）。",
   "log::FILLET: Applied radius {v0} between arcs.": "FILLET: 已在两段圆弧之间应用半径 {v0}。",
-  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: 已在两段圆弧之间应用半径 {v0}（已删除 {v1} 个失效约束）。"
+  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: 已在两段圆弧之间应用半径 {v0}（已删除 {v1} 个失效约束）。",
+  "prompt.worksheet.specifyTextHeight": "指定文字高度 <{d0}>：",
+  "cmd.history::WORKSHEET: Text height must be greater than 0.": "WORKSHEET：文字高度必须大于 0。",
+  "Column Widths": "列宽",
+  "Column {v0} width": "第 {v0} 列宽度",
+  "Showing the first {v0} rows": "显示前 {v0} 行"
 }

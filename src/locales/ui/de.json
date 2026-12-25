@@ -10113,5 +10113,10 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Radius {radius} zwischen Kreisen angewendet.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Radius {radius} zwischen Kreisen angewendet ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Radius {radius} zwischen Bögen angewendet.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Radius {radius} zwischen Bögen angewendet ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Radius {radius} zwischen Bögen angewendet ({removed}).",
+  "prompt.worksheet.specifyTextHeight": "Texthöhe angeben <{d0}>:",
+  "cmd.history::WORKSHEET: Text height must be greater than 0.": "WORKSHEET: Die Texthöhe muss größer als 0 sein.",
+  "Column Widths": "Spaltenbreiten",
+  "Column {v0} width": "Breite Spalte {v0}",
+  "Showing the first {v0} rows": "Erste {v0} Zeilen werden angezeigt"
 }

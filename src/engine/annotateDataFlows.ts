@@ -13,6 +13,7 @@ import {
   explodeStrokeTextToPolylines,
   missingStrokeFontGlyphs,
   Layer,
+  parseNumberExpr,
   resolveDimensionCollisions,
   StrokeFontFamily,
 } from '@core/index';
@@ -222,9 +223,15 @@ const GEOMETRY_TYPES: EntityType[] = ['line', 'polyline', 'circle', 'arc', 'elli
 
 type WorksheetFilter = 'geometry' | 'all' | 'layer';
 
+function worksheetTextHeight(state: ActiveCommandState, doc: CadDocument): number {
+  const n = state.numbers?.[0];
+  return n !== undefined && Number.isFinite(n) && n > 0 ? n : (doc.settings.textHeight || 10);
+}
+
 function worksheetOptions(state: ActiveCommandState, doc: CadDocument) {
   const filter = (state.mode as WorksheetFilter) || 'geometry';
-  const columns = { columns: WORKSHEET_COLUMNS, omitEmptyLabel: true };
+  const textHeight = worksheetTextHeight(state, doc);
+  const columns = { columns: WORKSHEET_COLUMNS, omitEmptyLabel: true, textHeight };
   if (filter === 'all') return { ...columns, title: 'LIVE WORKSHEET' };
   if (filter === 'layer') return { ...columns, title: `LIVE WORKSHEET — ${doc.currentLayer}`, filterLayer: doc.currentLayer };
   return { ...columns, title: 'LIVE WORKSHEET — GEOMETRY', filterTypes: GEOMETRY_TYPES };
@@ -245,6 +252,7 @@ export function startWorksheet(doc: CadDocument, selectedIds: ReadonlySet<string
     const e = doc.entities.find((x) => x.id === id);
     return e?.type === 'table' && Boolean(e.worksheetBinding);
   });
+  const initH = doc.settings.textHeight || 10;
   const base: ActiveCommandState = {
     name: 'WORKSHEET',
     step: 0,
@@ -252,6 +260,7 @@ export function startWorksheet(doc: CadDocument, selectedIds: ReadonlySet<string
     prompt: '',
     options: worksheetChips('geometry', Boolean(selWs)),
     points: [],
+    numbers: [initH],
     entityIds: selWs ? [selWs] : undefined,
   };
   const rows = buildWorksheetAt(base, doc, { x: 0, y: 0 }).rows - 1;
@@ -263,15 +272,47 @@ function worksheetChips(filter: WorksheetFilter, hasSel: boolean) {
     { label: `${filter === 'geometry' ? '● ' : ''}Geometry only`, keyword: 'GEOMETRY' },
     { label: `${filter === 'all' ? '● ' : ''}All objects`, keyword: 'ALLOBJECTS' },
     { label: `${filter === 'layer' ? '● ' : ''}Current layer`, keyword: 'LAYERONLY' },
+    { label: 'Text Height', keyword: 'HEIGHT' },
     { label: 'Refresh all worksheets', keyword: 'REFRESH' },
     ...(hasSel ? [{ label: 'Edit cell (row,col,value)', keyword: 'EDIT' }] : []),
   ];
 }
 
-/** Filter chips for WORKSHEET step 0; returns null for other input (handled by the existing v4 handler). */
+/** Filter and text-height input for WORKSHEET; returns null for other input (handled by the existing v4 handler). */
 export function handleWorksheetFilterInput(state: ActiveCommandState, rawInput: string, doc: CadDocument): CommandActionResult | null {
-  if (state.name !== 'WORKSHEET' || state.step !== 0 || (state.mode && !['geometry', 'all', 'layer'].includes(state.mode))) return null;
+  if (state.name !== 'WORKSHEET') return null;
+  if (state.step === 1) {
+    const trimmed = rawInput.trim();
+    const curH = worksheetTextHeight(state, doc);
+    const hasSel = Boolean(state.entityIds?.[0]);
+    const filter = (state.mode as WorksheetFilter) || 'geometry';
+    if (!trimmed) {
+      const next: ActiveCommandState = { ...state, step: 0, options: worksheetChips(filter, hasSel) };
+      const rows = buildWorksheetAt(next, doc, { x: 0, y: 0 }).rows - 1;
+      return { nextState: { ...next, prompt: worksheetPrompt(filter, rows, hasSel) } };
+    }
+    const parsed = parseNumberExpr(trimmed);
+    if (parsed === null || !Number.isFinite(parsed) || parsed <= 0) {
+      return { nextState: state, logs: ['WORKSHEET: Text height must be greater than 0.'] };
+    }
+    const nextH = Math.max(0.001, parsed);
+    const next: ActiveCommandState = { ...state, step: 0, numbers: [nextH], options: worksheetChips(filter, hasSel) };
+    const rows = buildWorksheetAt(next, doc, { x: 0, y: 0 }).rows - 1;
+    return { nextState: { ...next, prompt: worksheetPrompt(filter, rows, hasSel) } };
+  }
+  if (state.step !== 0 || (state.mode && !['geometry', 'all', 'layer'].includes(state.mode))) return null;
   const up = rawInput.trim().toUpperCase();
+  if (up === 'HEIGHT' || up === 'H') {
+    const curH = Number(worksheetTextHeight(state, doc).toFixed(4));
+    return {
+      nextState: {
+        ...state,
+        step: 1,
+        options: [],
+        prompt: `WORKSHEET: Specify text height <${curH}>:`,
+      },
+    };
+  }
   const map: Record<string, WorksheetFilter> = { GEOMETRY: 'geometry', ALLOBJECTS: 'all', LAYERONLY: 'layer' };
   const filter = map[up];
   if (!filter) return null;
@@ -282,6 +323,7 @@ export function handleWorksheetFilterInput(state: ActiveCommandState, rawInput: 
 }
 
 export function handleWorksheetPoint(state: ActiveCommandState, worldPt: Point2D, doc: CadDocument): CommandActionResult {
+  if (state.step !== 0 || state.mode === 'EDIT_CELL') return { nextState: state };
   const tbl = buildWorksheetAt(state, doc, worldPt);
   const blocked = unusableLayerMessage(doc, [tbl.layer], 'WORKSHEET');
   if (blocked) return { nextState: state, logs: [blocked] };

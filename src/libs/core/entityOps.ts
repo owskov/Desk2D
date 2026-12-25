@@ -4168,7 +4168,13 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
       }
       return best;
     }
-    case 'table':
+    case 'table': {
+      const bb = entityBBox(entity, doc);
+      if (bboxContainsPoint(bb, p)) return 0;
+      const cx = Math.max(bb.minX, Math.min(p.x, bb.maxX));
+      const cy = Math.max(bb.minY, Math.min(p.y, bb.maxY));
+      return Math.hypot(p.x - cx, p.y - cy);
+    }
     case 'image':
     case 'pdfunderlay': {
       const bb = entityBBox(entity, doc);
@@ -8606,8 +8612,13 @@ export function getEntityGrips(entity: CadEntity, doc?: CadDocument): EntityGrip
     case 'wipeout':
     case 'mline':
       return entity.points.map((p, idx) => ({ entityId: entity.id, gripId: `p${idx}`, point: p, kind: 'vertex' as const }));
-    case 'table':
-      return [{ entityId: entity.id, gripId: 'pos', point: entity.position, kind: 'center' }];
+    case 'table': {
+      const { w, h } = tableSize(entity);
+      return [
+        { entityId: entity.id, gripId: 'pos', point: entity.position, kind: 'center' },
+        { entityId: entity.id, gripId: 'scale', point: { x: entity.position.x + w, y: entity.position.y - h }, kind: 'vertex' },
+      ];
+    }
     case 'image':
       return [
         { entityId: entity.id, gripId: 'pos', point: entity.position, kind: 'center' },
@@ -8724,7 +8735,20 @@ export function applyEntityGripMove(entity: CadEntity, gripId: string, newPos: P
       break;
     }
     case 'table':
-      e.position = { ...newPos };
+      if (gripId === 'scale') {
+        const { w, h } = tableSize(e);
+        const denom = w * w + h * h;
+        if (denom > 1e-12) {
+          const dx = newPos.x - e.position.x;
+          const dy = e.position.y - newPos.y;
+          const f = Math.max(0.05, (dx * w + dy * h) / denom);
+          e.colWidths = e.colWidths.map((cw) => cw * f);
+          e.rowHeights = e.rowHeights.map((rh) => rh * f);
+          e.textHeight = Math.max(0.001, e.textHeight * f);
+        }
+      } else {
+        e.position = { ...newPos };
+      }
       break;
     case 'image':
       if (gripId === 'pos') {

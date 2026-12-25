@@ -10172,5 +10172,10 @@
   "log::FILLET: Applied radius {v0} between circles.": "FILLET: Afrunding med radius {v0} oprettet mellem cirkler.",
   "log::FILLET: Applied radius {v0} between circles (removed {v1} invalidated constraint(s)).": "FILLET: Afrunding med radius {v0} oprettet mellem cirkler. Fjernede bindinger: {v1}.",
   "log::FILLET: Applied radius {v0} between arcs.": "FILLET: Afrunding med radius {v0} oprettet mellem buer.",
-  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: Afrunding med radius {v0} oprettet mellem buer. Fjernede bindinger: {v1}."
+  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: Afrunding med radius {v0} oprettet mellem buer. Fjernede bindinger: {v1}.",
+  "prompt.worksheet.specifyTextHeight": "Angiv teksthøjde <{d0}>:",
+  "cmd.history::WORKSHEET: Text height must be greater than 0.": "WORKSHEET: Teksthøjden skal være større end 0.",
+  "Column Widths": "Kolonnebredder",
+  "Column {v0} width": "Kolonne {v0} bredde",
+  "Showing the first {v0} rows": "Viser de første {v0} rækker"
 }

@@ -15,32 +15,39 @@ export type DoubleClickEdit =
   | { kind: 'attribute'; key: string }
   | { kind: 'locked'; layer: string };
 
-/** Properties shows the first rows of a table only (see PropertiesPanel). */
-export const PROPERTIES_TABLE_ROWS = 8;
+/** Maximum table rows rendered directly in Properties (see PropertiesPanel). */
+export const PROPERTIES_TABLE_ROWS = 100;
 
-/** The table cell (or title row) under `at`, or null outside the table. */
-function tableTarget(table: TableEntity, at: Point2D): DoubleClickEdit | null {
+/** The table cell (or title row) under `at` (within `tol` of the outer border), or null outside the table. */
+function tableTarget(table: TableEntity, at: Point2D, tol: number): DoubleClickEdit | null {
   const x0 = table.position.x;
-  let y = table.position.y;
-  if (at.x < x0 || at.y > y) return null;
+  const y0 = table.position.y;
+  const totalW = table.colWidths.reduce((a, b) => a + b, 0);
+  const titleH = table.title ? table.textHeight * TABLE_TITLE_ROW : 0;
+  const totalH = titleH + table.rowHeights.reduce((a, b) => a + b, 0);
+  const pad = Math.max(0, tol);
+  if (at.x < x0 - pad || at.x > x0 + totalW + pad || at.y > y0 + pad || at.y < y0 - totalH - pad) return null;
+  const px = Math.max(x0, Math.min(at.x, x0 + totalW));
+  const py = Math.min(y0, Math.max(at.y, y0 - totalH));
+  let y = y0;
   if (table.title) {
-    y -= table.textHeight * TABLE_TITLE_ROW;
-    if (at.y >= y) return { kind: 'field', field: 'title' };
+    y -= titleH;
+    if (py >= y) return { kind: 'field', field: 'title' };
   }
   let row = -1;
   for (let r = 0; r < table.rows; r++) {
     const next = y - (table.rowHeights[r] ?? table.textHeight * 2);
-    if (at.y >= next) { row = r; break; }
+    if (py >= next || r === table.rows - 1) { row = r; break; }
     y = next;
   }
   let col = -1;
   let x = x0;
   for (let c = 0; c < table.cols; c++) {
     const next = x + (table.colWidths[c] ?? 60);
-    if (at.x <= next) { col = c; break; }
+    if (px <= next || c === table.cols - 1) { col = c; break; }
     x = next;
   }
-  if (row < 0 || col < 0 || row >= PROPERTIES_TABLE_ROWS) return null;
+  if (row < 0 || col < 0) return null;
   return { kind: 'cell', row, col };
 }
 
@@ -83,7 +90,7 @@ export function doubleClickEditFor(entity: CadEntity, doc: CadDocument, at: Poin
       edit = { kind: 'field', field: 'callout' };
       break;
     case 'table':
-      edit = tableTarget(entity, at);
+      edit = tableTarget(entity, at, tol);
       break;
     case 'insert':
       edit = attributeTarget(entity, doc, at, tol);

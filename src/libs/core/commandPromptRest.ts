@@ -475,6 +475,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.mstretch.windowsObjectS", "({v0} windows, {v1} object(s)): Specify base point:"],
   // WORKSHEET
   ["prompt.worksheet.editEnterRow", "EDIT: Enter row,column,new value — column {v0} = Type, {v1} = Layer (e.g. \"{v2},{v3},WALLS\"):"],
+  ["prompt.worksheet.specifyTextHeight", "Specify text height <{d0}>:"],
   // VPLAYER
   ["prompt.vplayer.layoutVpEnter2", "(Layout {t0}, VP {v0}): Enter layerName,color{o0}:"],
   // SLOT
