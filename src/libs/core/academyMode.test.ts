@@ -110,10 +110,19 @@ describe('Academy Mode (Preview)', () => {
   });
 
   it('never shows a task film that only uses the command (User Test r1 B4)', () => {
-    // CIRCLE used to show "Bolt Circle Flange with Polar Array", DIST an inch-to-mm conversion, AREA a survey import
-    // and ZOOM the three-minute tour: films about something else. Without a guide the panel shows its empty state.
-    for (const cmd of ['CIRCLE', 'DIST', 'AREA', 'ZOOM', 'ORTHO', 'TRIM', 'POLYGON']) {
+    // Commands without a one-command guide of their own must show the empty state, never a task film that merely
+    // uses the command (such as an inch-to-mm conversion for DIST, a survey import for AREA, or the tour for ZOOM).
+    for (const cmd of ['ARC', 'ROTATE', 'DIST', 'AREA', 'ZOOM', 'ORTHO', 'TRIM', 'POLYGON']) {
       expect(pickAcademyFilm(cmd, true), cmd).toBeNull();
+    }
+    // Commands that now have their own command guide open that guide directly.
+    for (const [cmd, slug] of [
+      ['CIRCLE', 'cmd-circle'],
+      ['JOIN', 'cmd-join'],
+      ['EXPLODE', 'cmd-explode'],
+      ['FILLET', 'cmd-fillet'],
+    ] as const) {
+      expect(pickAcademyFilm(cmd, true)?.slug, cmd).toBe(slug);
     }
     const commands = new Set(HELP_VIDEO_TUTORIALS.flatMap((v) => v.relatedCommands));
     for (const cmd of commands) {
