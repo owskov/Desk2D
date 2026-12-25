@@ -16,7 +16,7 @@ import {
   extractNestableParts,
   nestParts2D,
 } from './nestingEngine';
-import { nestSheetsOnlyDoc } from './nestExport';
+import { inspectNestExport, nestSheetsOnlyDoc } from './nestExport';
 import { buildNestOverviewPdf } from './nestOverviewPdf';
 import {
   allocateUniqueNestFileName,
@@ -396,5 +396,62 @@ describe('nesting-materialer-01 · Red-first test suite (items 1-5)', () => {
       'nestMat',
     );
     expect(esQuestion).toMatch(/desea/i);
+  });
+
+  it('UT R1 regressions: NOTAS is not doubtful, multi-sheet titles fit within sheet width, inspectNestExport.left matches totalLeftOut, and skipped/tab strings translate in all 13 langs', async () => {
+    const { SUPPORTED_APP_LANGUAGES, loadAppLanguage, trUi, trFmt } = await import('@core/i18n');
+    await Promise.all(SUPPORTED_APP_LANGUAGES.map((l) => loadAppLanguage(l)));
+
+    const doc = createBlankDocument('es_reg', 'mm');
+    doc.layers.push(
+      { name: 'ACERO_3MM', color: '#ef4444', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
+      { name: 'ALUMINIO_5MM', color: '#3b82f6', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
+      { name: 'NOTAS', color: '#e2e8f0', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
+    );
+    const p1 = addRect(doc, 0, 0, 200, 120, 'ACERO_3MM');
+    addText(doc, 20, 50, 'ST-01 x2', 'NOTAS', 10);
+    const p2 = addRect(doc, 300, 0, 180, 110, 'ALUMINIO_5MM');
+    addText(doc, 320, 45, 'AL-01 x3', 'NOTAS', 10);
+
+    const ext = extractNestableParts(doc, doc.entities.map((e) => e.id), {
+      groupHoles: true,
+      attachMarkings: true,
+      excludeNonCuttingLayers: true,
+    });
+    // Spanish NOTAS layer must NOT appear as a doubtful layer
+    expect(ext.doubtfulLayers?.some((d) => d.layer === 'NOTAS')).toBe(false);
+
+    const det = detectNestMaterialGroups(ext.parts);
+    const res = nestParts2D(doc, doc.entities.map((e) => e.id), {
+      sheetWidth: 600,
+      sheetHeight: 400,
+      spacing: 5,
+      sheetMargin: 5,
+      quantities: { [p1.id]: 2, [p2.id]: 3 },
+      materialGroups: det.groups.map((g) => ({ name: g.name, partIds: g.partIds })),
+      drawSheetFrames: true,
+      drawSheetLabels: true,
+      quality: 'fast',
+      lang: 'es',
+    });
+
+    // Sheet titles must fit cleanly within their own 600mm sheet width (estimated max glyph width ~0.92 * height)
+    const titles = res.addedEntities.filter((e) => res.labelEntityIds.includes(e.id) && e.type === 'text') as TextEntity[];
+    expect(titles).toHaveLength(2);
+    for (const t of titles) {
+      expect(t.text.length * t.height * 0.92).toBeLessThanOrEqual(600);
+    }
+
+    // inspectNestExport.left must equal combined res.leftOut across BOTH materials (2 + 3 = 5, not just 2!)
+    const info = inspectNestExport(res.doc);
+    expect(info.left.texts).toBe(res.leftOut.texts);
+    expect(info.left.texts).toBe(5);
+
+    // Skipped reasons and + tab tooltip translated in all 13 languages
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      if (lang === 'en') continue;
+      expect(trUi('Annotation text', lang, 'nestSkip'), lang).not.toBe('Annotation text');
+      expect(trFmt('New Blank {fmt} Tab (Ctrl+N in App · Alt+N in Web)', { fmt: 'F2D' }, lang), lang).not.toContain('New Blank');
+    }
   });
 });

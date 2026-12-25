@@ -495,6 +495,8 @@ export default {
           const names = (await page.locator('[data-testid="nest-part-row"] .nest-part-name').allInnerTexts()).map((t) =>
             t.replace(/^#\d+\s*/, '').trim(),
           );
+          const gridScrollH = await page.locator('.nest-grid-scroll').evaluate((el) => el.getBoundingClientRect().height);
+          assert(gridScrollH >= 160, `Parts table must remain comfortably visible with stacked banners, got ${gridScrollH.toFixed(1)}px`);
           const qtys = await page.locator('[data-testid="nest-part-qty"]').evaluateAll((els) => els.map((e) => e.value));
           assert(JSON.stringify(names) === JSON.stringify(['ST-01', 'ST-04', 'AL-01', 'AL-02']), `Expected names [ST-01, ST-04, AL-01, AL-02], got ${JSON.stringify(names)}`);
           assert(JSON.stringify(qtys) === JSON.stringify(['2', '3', '2', '1']), `Expected suggested qtys [2,3,2,1], got ${JSON.stringify(qtys)}`);

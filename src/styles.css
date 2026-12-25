@@ -5091,7 +5091,8 @@ body {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 /* File Intake Dropzone */
@@ -5358,7 +5359,7 @@ body {
   white-space: nowrap;
 }
 .nest-filter-input {
-  width: 118px;
+  width: 158px;
   height: 24px;
   padding: 2px 7px;
   border-radius: 4px;
@@ -5425,8 +5426,8 @@ body {
 
 /* Excel-Style Spreadsheet Table */
 .nest-grid-scroll {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 220px;
+  min-height: 220px;
   overflow: auto;
   background: var(--bg-canvas);
 }
@@ -5463,8 +5464,8 @@ body {
   width: auto;
 }
 .nest-grid-table .col-material {
-  width: 108px;
-  max-width: 120px;
+  width: 120px;
+  max-width: 132px;
 }
 .nest-grid-table .col-qty {
   width: 68px;
@@ -5822,6 +5823,7 @@ body {
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 .nest-kpi-val {
   font-size: 14.5px;
@@ -6185,8 +6187,8 @@ body {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  padding: 7px 9px;
-  margin: 0 0 6px;
+  padding: 5px 8px;
+  margin: 0 0 4px;
   border: 1px solid var(--border);
   border-radius: 6px;
   font-size: 12px;

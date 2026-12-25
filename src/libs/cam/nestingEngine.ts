@@ -5179,7 +5179,7 @@ export function buildSheetLocalExportDocument(
     for (const sh of selectedSheets) {
       const ox = sh.originX + shiftX;
       const oy = sh.originY + shiftY;
-      const textH = Math.max(mmToExportDoc(8), Math.min(sh.height * 0.035, mmToExportDoc(32)));
+      const textH = Math.max(mmToExportDoc(6), Math.min(sh.height * 0.022, mmToExportDoc(22)));
       const sheetPlacements = pickedPlacements.filter((pl) => pl.sheetIndex === sh.sheetIndex);
       const countByName = new Map<string, number>();
       for (const pl of sheetPlacements) {
@@ -5187,7 +5187,7 @@ export function buildSheetLocalExportDocument(
         countByName.set(nm, (countByName.get(nm) ?? 0) + 1);
       }
       const partsBrief = [...countByName.entries()].map(([nm, cnt]) => `${nm} ×${cnt}`).join(', ');
-      const maxChars = Math.max(32, Math.floor((sh.width * 0.96) / Math.max(1e-6, textH * 0.6)));
+      const maxChars = Math.max(18, Math.floor((sh.width * 0.96) / Math.max(1e-6, textH * 0.92)));
       const title = formatNestSheetTitle(sh, sourceDoc.settings.units, dimPrec, Boolean(nestResult.remnant), partsBrief, lang, maxChars);
       extraEntities.push({
         ...baseProps,
@@ -6877,13 +6877,19 @@ function nestPartsByMaterialGroups(
   }
 
   const sheetsUsed = allSheets.length;
+  // Stamp the combined totalLeftOut onto every sheet frame/label of this shared run so inspectNestExport matches dialog leftOut.
+  const allAddedSynced = allAdded.map((ent) =>
+    ent.nestCopy?.role === 'sheet'
+      ? { ...ent, nestCopy: { ...ent.nestCopy, left: totalLeftOut } }
+      : ent,
+  );
   const totalSheetArea = Math.max(1e-12, sheetsUsed * sheetW * sheetH);
   const utilizationPct = sheetsUsed === 0 ? 0 : Number(((totalUsedArea / totalSheetArea) * 100).toFixed(2));
   assertValidNestUtilization(allSheets, utilizationPct);
   const wastePct = sheetsUsed === 0 ? 0 : Number(Math.max(0, 100 - utilizationPct).toFixed(2));
 
   return {
-    doc: { ...doc, layers: nextLayers, entities: [...doc.entities, ...allAdded] },
+    doc: { ...doc, layers: nextLayers, entities: [...doc.entities, ...allAddedSynced] },
     sheetsUsed,
     utilizationPct,
     wastePct,
@@ -6893,7 +6899,7 @@ function nestPartsByMaterialGroups(
     leftOut: totalLeftOut,
     placements: allPlacements,
     sheets: allSheets,
-    addedEntities: allAdded,
+    addedEntities: allAddedSynced,
     frameEntityIds: allFrameIds,
     labelEntityIds: allLabelIds,
     effectiveSheetWidth: sheetW,
@@ -7458,8 +7464,8 @@ function nestParts2DOnClock(
     }
 
     if (options.drawSheetLabels) {
-      const textH = Math.max(mmToDoc(8), Math.min(sheetH * 0.035, mmToDoc(32)));
-      const maxChars = Math.max(32, Math.floor((sheetW * 0.96) / Math.max(1e-6, textH * 0.6)));
+      const textH = Math.max(mmToDoc(6), Math.min(sheetH * 0.022, mmToDoc(22)));
+      const maxChars = Math.max(18, Math.floor((sheetW * 0.96) / Math.max(1e-6, textH * 0.92)));
       const titleText = formatNestSheetTitle(
         {
           sheetIndex: sIdx,

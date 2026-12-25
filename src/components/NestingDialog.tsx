@@ -2277,7 +2277,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             if (e.type === 'text' && labelIdSet.has(e.id) && typeof e.nestCopy?.sheet === 'number') {
               const sh = sheetByIdx.get(e.nestCopy.sheet);
               if (sh) {
-                const maxChars = Math.max(32, Math.floor((sh.width * 0.96) / Math.max(1e-6, e.height * 0.6)));
+                const maxChars = Math.max(18, Math.floor((sh.width * 0.96) / Math.max(1e-6, e.height * 0.92)));
                 const title = formatNestSheetTitle(
                   sh,
                   snap.docUnits,
@@ -4148,13 +4148,19 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
             {showSkipped && composite.skipped.length > 0 && (
               <div className="nest-skipped-list">
-                {composite.skipped.slice(0, 60).map((sk, i) => (
-                  <div key={`${sk.entityId}-${i}`} className="nest-skipped-item">
-                    <span className="nest-skipped-type">{sk.entityType}</span>
-                    <span className="nest-skipped-layer">[{sk.layer}]</span>
-                    <span className="nest-skipped-reason">{sk.reason}</span>
-                  </div>
-                ))}
+                {composite.skipped.slice(0, 60).map((sk, i) => {
+                  const nonCutM = /^Non-cutting layer \((.+)\)$/.exec(sk.reason);
+                  const reasonLabel = nonCutM
+                    ? __trFmt('Non-cutting layer ({layer})', { layer: nonCutM[1] }, 'nestSkip')
+                    : __tr(sk.reason, 'nestSkip');
+                  return (
+                    <div key={`${sk.entityId}-${i}`} className="nest-skipped-item">
+                      <span className="nest-skipped-type">{__tr(sk.entityType, 'nestSkip')}</span>
+                      <span className="nest-skipped-layer">[{sk.layer}]</span>
+                      <span className="nest-skipped-reason">{reasonLabel}</span>
+                    </div>
+                  );
+                })}
                 {composite.skipped.length > 60 && (
                   <div className="nest-skipped-more">{__tr("… and")} {composite.skipped.length - 60} {__tr("more")}</div>
                 )}
