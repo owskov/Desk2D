@@ -10475,5 +10475,6 @@
   "{cmd}: Returned to object selection.": "{cmd}: Returned to object selection.",
   "OFFSET: Source shape crosses itself — offset skipped.": "OFFSET: Source shape crosses itself — offset skipped.",
   "OFFSET: No room left at this distance.": "OFFSET: No room left at this distance.",
-  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET: Created {count} offset parts at distance {distance}."
+  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET: Created {count} offset parts at distance {distance}.",
+  "cmd.history::HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.": "HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area."
 }

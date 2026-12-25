@@ -2022,7 +2022,7 @@ function* writeEntity(
       b.pair(75, 0);
       b.pair(76, 1);
       if (e.pattern !== 'SOLID') {
-        const patScale = Math.max(0.05, Number.isFinite(e.scale) && e.scale > 0 ? e.scale : 1);
+        const patScale = Math.max(1e-4, Number.isFinite(e.scale) && e.scale > 0 ? e.scale : 1);
         const userAng = Number.isFinite(e.angle) ? e.angle : 0;
         const defs = Object.prototype.hasOwnProperty.call(HATCH_DEFINITIONS, e.pattern)
           ? HATCH_DEFINITIONS[e.pattern]

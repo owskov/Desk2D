@@ -10475,5 +10475,6 @@
   "{cmd}: Returned to object selection.": "{cmd}: Terug naar objectselectie.",
   "OFFSET: Source shape crosses itself — offset skipped.": "OFFSET: De bronvorm kruist zichzelf — verschuiving overgeslagen.",
   "OFFSET: No room left at this distance.": "OFFSET: Geen ruimte over op deze afstand.",
-  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET: {count} verschoven delen gemaakt op afstand {distance}."
+  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET: {count} verschoven delen gemaakt op afstand {distance}.",
+  "cmd.history::HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.": "HATCH: Schaal {scale} is te dicht voor dit gebied — uitgedund weergegeven. Schaal {suggested} past bij dit gebied."
 }

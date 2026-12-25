@@ -284,7 +284,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'CIRCLE (C) supports Center-Radius, Diameter, 2P, 3P, and TTR; ARC (A) draws 3-point or center-based circular arcs.',
       'RECTANG (REC), POLYGON (POL), ELLIPSE (EL), and SPLINE create closed profiles and smooth NURBS curves.',
       'SPLINECV draws splines by placing control vertices.',
-      'HATCH (H, BH) fills closed boundaries with standard CAD patterns (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) and stays associative when boundaries move.',
+      'HATCH (H, BH) fills closed boundaries with standard CAD patterns (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) and stays associative when boundaries move. If a chosen scale is too dense for a large area, the pattern is shown uniformly thinned across the full area while keeping your chosen scale, and HATCH suggests a fitting scale.',
       'GRADIENT fills the area you click inside with a smooth two-colour gradient (same area detection as HATCH).',
       'Use MLINE for parallel double walls, WIPEOUT to mask underlying geometry, and REVCLOUD for revision markup clouds.',
     ],

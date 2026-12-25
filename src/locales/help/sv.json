@@ -281,7 +281,7 @@
         "CIRCLE (C) stöder Centrum-Radie, Diameter, 2P, 3P och TTR; ARC (A) ritar trepunkts- eller centrumbaserade cirkelbågar.",
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) och SPLINE skapar slutna profiler och mjuka NURBS-kurvor.",
         "SPLINECV ritar splines genom att placera styrpunkter (kontrollpunkter).",
-        "HATCH (H, BH) fyller slutna konturer med standardiserade CAD-mönster (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX m.fl.) och förblir associativ när konturen flyttas.",
+        "HATCH (H, BH) fyller slutna konturer med standardiserade CAD-mönster (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX m.fl.) och förblir associativ när konturen flyttas. Om en vald skala är för tät för en stor yta visas mönstret jämnt uttunnat över hela ytan medan den valda skalan behålls, och HATCH föreslår en passande skala.",
         "GRADIENT fyller ytan du klickar i med en mjuk tvåfärgad övertoning (samma ytdetektering som HATCH).",
         "Använd MLINE för parallella dubbelväggar, WIPEOUT (täckyta) för att dölja underliggande geometri och REVCLOUD för revisionsmoln."
       ]

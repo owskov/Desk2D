@@ -10475,5 +10475,6 @@
   "{cmd}: Returned to object selection.": "{cmd}: Tillbaka till objektval.",
   "OFFSET: Source shape crosses itself — offset skipped.": "OFFSET: Källformen korsar sig själv — förskjutning hoppades över.",
   "OFFSET: No room left at this distance.": "OFFSET: Inget utrymme kvar vid detta avstånd.",
-  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET: {count} parallella delar skapade på avståndet {distance}."
+  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET: {count} parallella delar skapade på avståndet {distance}.",
+  "cmd.history::HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.": "HATCH: Skala {scale} är för tät för den här ytan — visas uttunnad. Skala {suggested} passar för ytan."
 }

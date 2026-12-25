@@ -48,7 +48,7 @@ import {
   subscribeSwUpdate,
   SwUpdateState,
 } from '@core/swUpdate';
-import { bboxCenter, bboxFromRect, bboxSize, DEG2RAD, isBBoxValid, Point2D } from '@geom/index';
+import { analyzeHatchDensity, bboxCenter, bboxFromRect, bboxSize, DEG2RAD, formatHatchScale, isBBoxValid, Point2D } from '@geom/index';
 import {
   acquireInstanceWebLock,
   allocateUniqueTableHandle,
@@ -8073,15 +8073,29 @@ export const App: React.FC = () => {
                           onOutcome: (applied, rejected, finalDoc) => {
                             if (!applied || rejected) return;
                             setUxOverlay(null);
+                            const denseGapNote =
+                              ent.type === 'hatch' && !ent.customPatternName
+                                ? (() => {
+                                    const d = analyzeHatchDensity(ent.loops, ent.pattern, ent.angle, ent.scale);
+                                    return d.isThinned
+                                      ? historyLine(
+                                          'HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.',
+                                          { scale: formatHatchScale(ent.scale), suggested: formatHatchScale(d.suggestedScale) },
+                                        )
+                                      : null;
+                                  })()
+                                : null;
                             appendLogs([
                               `${hatchOffer.command}: Filled area using one-shot ${tolStr} ${unit} gap tolerance (permanent HPGAPTOL unchanged).`,
+                              ...(denseGapNote ? [denseGapNote] : []),
                             ]);
                             publishOutcome(
                               {
                                 cmd: hatchOffer.command,
-                                summary:
-                                  trFmt("Filled with one-shot {v0} {v1} gap bridge (default tolerance unchanged).", { v0: tolStr, v1: unit }, uiLang),
-                                tone: 'success',
+                                summary: denseGapNote
+                                  ? denseGapNote.replace(/^HATCH:\s*/, '')
+                                  : trFmt("Filled with one-shot {v0} {v1} gap bridge (default tolerance unchanged).", { v0: tolStr, v1: unit }, uiLang),
+                                tone: denseGapNote ? 'info' : 'success',
                                 changedIds: [ent.id],
                               },
                               finalDoc ?? doc,

@@ -10475,5 +10475,6 @@
   "{cmd}: Returned to object selection.": "{cmd}: Retour à la sélection d'objets.",
   "OFFSET: Source shape crosses itself — offset skipped.": "OFFSET : la forme source se croise elle-même — décalage ignoré.",
   "OFFSET: No room left at this distance.": "OFFSET : plus de place disponible à cette distance.",
-  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET : {count} parties décalées créées à la distance {distance}."
+  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET : {count} parties décalées créées à la distance {distance}.",
+  "cmd.history::HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.": "HATCH: L'échelle {scale} est trop dense pour cette zone — affichée allégée. L'échelle {suggested} convient à cette zone."
 }

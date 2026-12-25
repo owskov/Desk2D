@@ -10542,5 +10542,6 @@
   "{cmd}: Returned to object selection.": "{cmd}: Nesne seçimine dönüldü.",
   "OFFSET: Source shape crosses itself — offset skipped.": "OFFSET: Kaynak şekil kendiyle kesişiyor — öteleme atlandı.",
   "OFFSET: No room left at this distance.": "OFFSET: Bu mesafede yer kalmadı.",
-  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET: {distance} mesafede {count} ötelenmiş parça oluşturuldu."
+  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET: {distance} mesafede {count} ötelenmiş parça oluşturuldu.",
+  "cmd.history::HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.": "HATCH: {scale} ölçeği bu alan için çok sık — seyreltilmiş olarak gösteriliyor. {suggested} ölçeği bu alana uygundur."
 }

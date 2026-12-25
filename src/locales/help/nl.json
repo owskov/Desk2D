@@ -291,7 +291,7 @@
         "CIRCLE (C) ondersteunt Middelpunt-Straal, Diameter, 2P, 3P en TTR; ARC (A) tekent 3-punts of op middelpunt gebaseerde cirkelbogen.",
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) en SPLINE maken gesloten profielen en vloeiende NURBS-curven.",
         "SPLINECV tekent splines door controlepunten (CV's) te plaatsen.",
-        "HATCH (H, BH) vult gesloten begrenzingen met standaard CAD-arceringspatronen (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX enz.) en blijft associatief wanneer begrenzingen verschuiven.",
+        "HATCH (H, BH) vult gesloten begrenzingen met standaard CAD-arceringspatronen (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX enz.) en blijft associatief wanneer begrenzingen verschuiven. Als een gekozen schaal te dicht is voor een groot gebied, wordt het patroon gelijkmatig uitgedund over het hele gebied weergegeven met behoud van uw gekozen schaal, en HATCH stelt een passende schaal voor.",
         "GRADIENT vult het gebied waarin je klikt met een vloeiend kleurverloop van twee kleuren (met dezelfde gebiedsdetectie als HATCH).",
         "Gebruik MLINE voor evenwijdige dubbele wanden, WIPEOUT om onderliggende geometrie te maskeren en REVCLOUD voor revisiewolken."
       ]

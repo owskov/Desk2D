@@ -287,7 +287,7 @@
         "CIRCLE (C) prend en charge Centre-Rayon, Diamètre, 2P, 3P et TTR ; ARC (A) trace des arcs circulaires par 3 points ou par centre.",
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) et SPLINE créent des profils fermés et des courbes NURBS lisses.",
         "SPLINECV trace des splines en plaçant des sommets de contrôle.",
-        "HATCH (H, BH) remplit des contours fermés avec des motifs CAO standard (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) et reste associatif lorsque les contours sont déplacés.",
+        "HATCH (H, BH) remplit des contours fermés avec des motifs CAO standard (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) et reste associatif lorsque les contours sont déplacés. Si l'échelle choisie est trop dense pour une grande zone, le motif est affiché allégé de manière uniforme sur toute la zone tout en conservant votre échelle choisie, et HATCH suggère une échelle adaptée.",
         "GRADIENT remplit la zone dans laquelle vous cliquez avec un dégradé bicolore lisse (même détection de zone que HATCH).",
         "Utilisez MLINE pour des doubles murs parallèles, WIPEOUT (Nettoyer / Masque) pour masquer la géométrie sous-jacente et REVCLOUD pour des nuages de révision."
       ]

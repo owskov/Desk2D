@@ -1,4 +1,5 @@
 import {
+  analyzeHatchDensity,
   angleBetweenPoints,
   bboxCenter,
   bboxSize,
@@ -495,9 +496,10 @@ function getCachedImage(dataUrl: string): HTMLImageElement | null {
 }
 
 // WeakMap-backed hatch segment cache (no cliff eviction at 400 entries, auto-GC'd when entities change)
-const hatchCache = new WeakMap<HatchEntity, { key: string; segs: Segment2D[] }>();
+const hatchCache = new WeakMap<HatchEntity, { key: string; effectiveScale: number; segs: Segment2D[] | null }>();
+const customHatchCache = new WeakMap<HatchEntity, { key: string; segs: Array<[Point2D, Point2D]> }>();
 
-function getCachedHatchSegments(entity: HatchEntity): Segment2D[] {
+function hatchGeomKey(entity: HatchEntity): string {
   let geomHash = entity.loops.length * 1315423911;
   let totalPts = 0;
   for (let li = 0; li < entity.loops.length; li++) {
@@ -512,12 +514,24 @@ function getCachedHatchSegments(entity: HatchEntity): Segment2D[] {
       geomHash = Math.imul(geomHash ^ qy, 3266489917);
     }
   }
-  const key = `${entity.pattern}:${entity.scale}:${entity.angle}:${entity.loops.length}:${totalPts}:${geomHash >>> 0}`;
+  return `${entity.pattern}:${entity.customPatternName ?? ''}:${entity.scale}:${entity.angle}:${entity.loops.length}:${totalPts}:${geomHash >>> 0}`;
+}
+
+function getCachedHatchEntry(entity: HatchEntity): { key: string; effectiveScale: number; segs: Segment2D[] | null } {
+  const key = hatchGeomKey(entity);
   const cached = hatchCache.get(entity);
-  if (cached && cached.key === key) return cached.segs;
-  const segs = generateHatchSegments(entity.loops, entity.pattern, entity.angle, entity.scale);
-  hatchCache.set(entity, { key, segs });
-  return segs;
+  if (cached && cached.key === key) return cached;
+  const effectiveScale = analyzeHatchDensity(entity.loops, entity.pattern, entity.angle, entity.scale).effectiveScale;
+  const entry = { key, effectiveScale, segs: null };
+  hatchCache.set(entity, entry);
+  return entry;
+}
+
+function getCachedHatchSegments(entity: HatchEntity, entry?: { key: string; effectiveScale: number; segs: Segment2D[] | null }): Segment2D[] {
+  const target = entry ?? getCachedHatchEntry(entity);
+  if (target.segs) return target.segs;
+  target.segs = generateHatchSegments(entity.loops, entity.pattern, entity.angle, entity.scale);
+  return target.segs;
 }
 
 // ---------- HIGH-SPEED STYLE-BATCHED CANVAS2D STROKE PIPELINE ----------
@@ -3097,7 +3111,9 @@ function drawEntity(
     }
     case 'hatch': {
       ctx.setLineDash([]);
-      const densePatternFallback = entity.pattern !== 'SOLID' && entity.scale * zoom * 6 < 1.2;
+      const hatchEntry = entity.pattern !== 'SOLID' && !entity.customPatternName ? getCachedHatchEntry(entity) : null;
+      const effectiveScale = hatchEntry ? hatchEntry.effectiveScale : entity.scale;
+      const densePatternFallback = entity.pattern !== 'SOLID' && effectiveScale * zoom * 6 < 1.2;
       if (entity.pattern === 'SOLID' || densePatternFallback) {
         ctx.save();
         ctx.globalAlpha = dc.ghost ? 0.25 : densePatternFallback ? 0.22 : entity.solidOpacity ?? 0.3;
@@ -3119,12 +3135,21 @@ function drawEntity(
           (p) => p.name.toLowerCase() === entity.customPatternName!.toLowerCase(),
         );
         if (customDef) {
-          const patSegs = generateCustomPatSegments(
-            entity.loops,
-            { name: customDef.name, description: customDef.description ?? '', lines: customDef.lines },
-            entity.scale,
-            entity.angle,
-          );
+          const cKey = `${hatchGeomKey(entity)}:${customDef.lines.length}`;
+          let cachedCustom = customHatchCache.get(entity);
+          if (!cachedCustom || cachedCustom.key !== cKey) {
+            cachedCustom = {
+              key: cKey,
+              segs: generateCustomPatSegments(
+                entity.loops,
+                { name: customDef.name, description: customDef.description ?? '', lines: customDef.lines },
+                entity.scale,
+                entity.angle,
+              ),
+            };
+            customHatchCache.set(entity, cachedCustom);
+          }
+          const patSegs = cachedCustom.segs;
           ctx.lineWidth = Math.max(0.8, strokeWidth * 0.72);
           ctx.beginPath();
           for (const [p1, p2] of patSegs) {
@@ -3136,7 +3161,7 @@ function drawEntity(
           ctx.stroke();
         }
       } else {
-        const segs = getCachedHatchSegments(entity);
+        const segs = getCachedHatchSegments(entity, hatchEntry ?? undefined);
         ctx.lineWidth = Math.max(0.8, strokeWidth * 0.72);
         ctx.beginPath();
         for (const s of segs) {

@@ -10543,5 +10543,6 @@
   "{cmd}: Returned to object selection.": "{cmd}: 已返回对象选择。",
   "OFFSET: Source shape crosses itself — offset skipped.": "OFFSET：源图形自相交——已跳过偏移。",
   "OFFSET: No room left at this distance.": "OFFSET：此距离下没有剩余空间。",
-  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET：已在距离 {distance} 处创建 {count} 个偏移部分。"
+  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET：已在距离 {distance} 处创建 {count} 个偏移部分。",
+  "cmd.history::HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.": "HATCH: 比例 {scale} 对此区域过密 — 已按稀疏方式显示。比例 {suggested} 适合此区域。"
 }

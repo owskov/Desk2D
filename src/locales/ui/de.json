@@ -10475,5 +10475,6 @@
   "{cmd}: Returned to object selection.": "{cmd}: Zurück zur Objektauswahl.",
   "OFFSET: Source shape crosses itself — offset skipped.": "OFFSET: Die Ausgangsform schneidet sich selbst — Versatz übersprungen.",
   "OFFSET: No room left at this distance.": "OFFSET: Bei diesem Abstand bleibt kein Platz übrig.",
-  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET: {count} versetzte Teile im Abstand {distance} erstellt."
+  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET: {count} versetzte Teile im Abstand {distance} erstellt.",
+  "cmd.history::HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.": "HATCH: Maßstab {scale} ist für diese Fläche zu dicht — wird ausgedünnt angezeigt. Maßstab {suggested} passt zu dieser Fläche."
 }
