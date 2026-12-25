@@ -10113,5 +10113,6 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Brukte radius {radius} mellom sirkler.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Brukte radius {radius} mellom sirkler ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Brukte radius {radius} mellom buer.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Brukte radius {radius} mellom buer ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Brukte radius {radius} mellom buer ({removed}).",
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Laget \"{layer}\" i vedlagte referanser forblir uendret."
 }

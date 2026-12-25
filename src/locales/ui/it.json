@@ -10113,5 +10113,6 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Raggio {radius} applicato tra cerchi.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Raggio {radius} applicato tra cerchi ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Raggio {radius} applicato tra archi.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Raggio {radius} applicato tra archi ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Raggio {radius} applicato tra archi ({removed}).",
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Il layer \"{layer}\" nei riferimenti allegati rimane invariato."
 }

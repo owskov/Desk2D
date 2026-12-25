@@ -10113,5 +10113,6 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Straal {radius} toegepast tussen cirkels.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Straal {radius} toegepast tussen cirkels ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Straal {radius} toegepast tussen bogen.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Straal {radius} toegepast tussen bogen ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Straal {radius} toegepast tussen bogen ({removed}).",
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Laag \"{layer}\" in gekoppelde referenties blijft ongewijzigd."
 }

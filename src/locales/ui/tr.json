@@ -10180,5 +10180,6 @@
   "log::FILLET: Applied radius {v0} between circles.": "FILLET: Daireler arasına {v0} yarıçapı uygulandı.",
   "log::FILLET: Applied radius {v0} between circles (removed {v1} invalidated constraint(s)).": "FILLET: Daireler arasına {v0} yarıçapı uygulandı (geçersiz hale gelen {v1} kısıtlama kaldırıldı).",
   "log::FILLET: Applied radius {v0} between arcs.": "FILLET: Yaylar arasına {v0} yarıçapı uygulandı.",
-  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: Yaylar arasına {v0} yarıçapı uygulandı (geçersiz hale gelen {v1} kısıtlama kaldırıldı)."
+  "log::FILLET: Applied radius {v0} between arcs (removed {v1} invalidated constraint(s)).": "FILLET: Yaylar arasına {v0} yarıçapı uygulandı (geçersiz hale gelen {v1} kısıtlama kaldırıldı).",
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Ekli referanslardaki \"{layer}\" katmanı değiştirilmeden bırakılır."
 }

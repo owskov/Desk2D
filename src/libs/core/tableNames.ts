@@ -207,12 +207,18 @@ function renameLayer(doc: CadDocument, isFrom: NameMatch, to: string): CadDocume
   const layerStates = doc.layerStates?.map((s) =>
     s.layers.some((l) => isFrom(l.name)) ? { ...s, layers: s.layers.map((l) => (isFrom(l.name) ? { ...l, name: to } : l)) } : s,
   );
+  const dimLayer = doc.settings.dimLayer?.trim();
+  const settings =
+    dimLayer && dimLayer !== '.' && isFrom(dimLayer)
+      ? { ...doc.settings, dimLayer: to }
+      : doc.settings;
   return mapAllEntities(
     {
       ...doc,
       layers,
       blocks,
       layouts,
+      settings,
       currentLayer: isFrom(doc.currentLayer) ? to : doc.currentLayer,
       ...(layerStates ? { layerStates } : {}),
     },
@@ -249,7 +255,8 @@ function renameTextStyle(doc: CadDocument, isFrom: NameMatch, to: string): CadDo
 }
 
 function renameDimStyle(doc: CadDocument, isFrom: NameMatch, to: string): CadDocument {
-  const remap = (e: CadEntity): CadEntity => (e.type === 'dimension' && isFrom(e.styleName) ? { ...e, styleName: to } : e);
+  const remap = (e: CadEntity): CadEntity =>
+    (e.type === 'dimension' || e.type === 'tolerance') && isFrom(e.styleName) ? { ...e, styleName: to } : e;
   return mapAllEntities(
     {
       ...doc,

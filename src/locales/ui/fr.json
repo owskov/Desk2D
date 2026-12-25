@@ -10113,5 +10113,6 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET : Rayon {radius} appliqué entre les cercles.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET : Rayon {radius} appliqué entre les cercles ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET : Rayon {radius} appliqué entre les arcs.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET : Rayon {radius} appliqué entre les arcs ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET : Rayon {radius} appliqué entre les arcs ({removed}).",
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd} : Le calque « {layer} » dans les références attachées reste inchangé."
 }

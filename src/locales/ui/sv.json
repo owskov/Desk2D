@@ -10113,5 +10113,6 @@
   "FILLET: Applied radius {radius} between circles.": "FILLET: Tillämpade radie {radius} mellan cirklar.",
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Tillämpade radie {radius} mellan cirklar ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Tillämpade radie {radius} mellan bågar.",
-  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Tillämpade radie {radius} mellan bågar ({removed})."
+  "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Tillämpade radie {radius} mellan bågar ({removed}).",
+  "cmd.history::{cmd}: Layer \"{layer}\" inside attached references is left unchanged.": "{cmd}: Lagret \"{layer}\" i bifogade referenser lämnas oförändrat."
 }

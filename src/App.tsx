@@ -162,6 +162,8 @@ import {
   Layer,
   LAYER_HANDLE_PREFIX,
   layerMerge,
+  XREF_LAYER_UNCHANGED_NOTE,
+  xrefHasLayer,
   layerMakeCurrent,
   FREEZE_CURRENT_REFUSED,
   hiddenCurrentLayerNote,
@@ -1265,15 +1267,19 @@ function layersViewFlagsDiffer(prevLayers: readonly Layer[], nextLayers: readonl
   return false;
 }
 
-/** Source-unit declarations describe drawing data even when Undo preserves current drafting settings. */
+/** Source-unit declarations and drawing-data settings (`dimLayer`) belong to the drawing even when Undo preserves current drafting settings. */
 function restoreSourceUnitDeclaration(settings: DrawingSettings, historical: DrawingSettings): DrawingSettings {
-  const { unsupportedSourceUnits, unsupportedSourceUnitsCode, importUnitsNote } = historical;
+  const { unsupportedSourceUnits, unsupportedSourceUnitsCode, importUnitsNote, dimLayer } = historical;
   if (
     settings.unsupportedSourceUnits === unsupportedSourceUnits &&
     settings.unsupportedSourceUnitsCode === unsupportedSourceUnitsCode &&
-    settings.importUnitsNote === importUnitsNote
+    settings.importUnitsNote === importUnitsNote &&
+    settings.dimLayer === dimLayer
   ) return settings;
-  return { ...settings, unsupportedSourceUnits, unsupportedSourceUnitsCode, importUnitsNote };
+  const next: DrawingSettings = { ...settings, unsupportedSourceUnits, unsupportedSourceUnitsCode, importUnitsNote };
+  if (dimLayer === undefined) delete next.dimLayer;
+  else next.dimLayer = dimLayer;
+  return next;
 }
 
 /**
@@ -12760,7 +12766,10 @@ export const App: React.FC = () => {
                 return;
               }
               commitDocChange((d) => layerMerge(d, name, '0'), true);
-              appendLogs([`Deleted layer "${name}" (all entities moved to layer 0).`]);
+              appendLogs([
+                `Deleted layer "${name}" (all entities moved to layer 0).`,
+                ...(xrefHasLayer(doc, name) ? [historyLine(XREF_LAYER_UNCHANGED_NOTE, { cmd: 'LAYER', layer: name })] : []),
+              ]);
             }}
             onIsolateLayer={(name) => {
               if (!currentTab.preIsolateLayers) {
