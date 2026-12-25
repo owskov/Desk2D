@@ -30,6 +30,7 @@ import {
   pointInPolygon,
   polarPoint,
   polygonArea,
+  polylineSignedArea,
   PolylineVertex,
   pt,
   sampleArc,
@@ -79,50 +80,74 @@ import { isEntityLocked, isEntityVisible } from './colors';
 import { flattenDocument2D } from './expressTools';
 import { withLostDimensionValue } from './dimensionLostValue';
 
+export type SymmetricOffsetStatus = 'ok' | 'partial' | 'self-intersecting' | 'no-room' | 'unsupported';
+
+export interface SymmetricOffsetResult {
+  status: SymmetricOffsetStatus;
+  entities: CadEntity[];
+  /** When `status === 'partial'`, indicates which side could not be offset at this distance. */
+  omittedSide?: 'inward' | 'one';
+}
+
 /**
- * FR-001: Symmetric two-sided offset of a line or polyline with optional closed end caps ('none' | 'line' | 'arc').
+ * FR-001: Detailed symmetric two-sided offset of a line, polyline, or circle with optional closed end caps
+ * (`'none' | 'line' | 'arc'`). Never silently drops a side: reports `status: 'partial'` and `omittedSide`
+ * whenever only one side has room.
  */
-export function offsetEntitySymmetric(
+export function offsetEntitySymmetricDetailed(
   ent: CadEntity,
   distance: number,
   closeEnds: 'none' | 'line' | 'arc',
   doc: CadDocument,
-): CadEntity[] {
-  if (!(distance > 1e-9)) return [];
+): SymmetricOffsetResult {
+  if (!(distance > 1e-9)) return { status: 'unsupported', entities: [] };
   const base = makeBaseProps(doc);
 
   if (ent.type === 'line') {
     const geom = offsetLineSymmetricGeom(ent.p1, ent.p2, distance, closeEnds);
-    if (!geom) return [];
+    if (!geom) return { status: 'unsupported', entities: [] };
     if (closeEnds !== 'none' && geom.closedPolyline) {
-      return [
-        {
-          ...base,
-          layer: ent.layer,
-          color: ent.color,
-          linetype: ent.linetype,
-          lineweight: ent.lineweight,
-          ltscale: ent.ltscale,
-          id: createId(),
-          type: 'polyline',
-          vertices: geom.closedPolyline,
-          closed: true,
-        },
-      ];
+      return {
+        status: 'ok',
+        entities: [
+          {
+            ...base,
+            layer: ent.layer,
+            color: ent.color,
+            linetype: ent.linetype,
+            lineweight: ent.lineweight,
+            ltscale: ent.ltscale,
+            id: createId(),
+            type: 'polyline',
+            vertices: geom.closedPolyline,
+            closed: true,
+          },
+        ],
+      };
     }
-    return [
-      { ...ent, id: createId(), p1: geom.sideA[0], p2: geom.sideA[1] },
-      { ...ent, id: createId(), p1: geom.sideB[0], p2: geom.sideB[1] },
-    ];
+    return {
+      status: 'ok',
+      entities: [
+        { ...ent, id: createId(), p1: geom.sideA[0], p2: geom.sideA[1] },
+        { ...ent, id: createId(), p1: geom.sideB[0], p2: geom.sideB[1] },
+      ],
+    };
   }
 
   if (ent.type === 'polyline' && ent.vertices.length >= 2) {
     const leftRes = offsetPolylineSigned(ent.vertices, ent.closed, distance);
-    if (leftRes.status === 'self-intersecting') return [];
+    if (leftRes.status === 'self-intersecting') return { status: 'self-intersecting', entities: [] };
     const rightRes = offsetPolylineSigned(ent.vertices, ent.closed, -distance);
-    if (rightRes.status === 'self-intersecting') return [];
+    if (rightRes.status === 'self-intersecting') return { status: 'self-intersecting', entities: [] };
 
-    if (!ent.closed && closeEnds !== 'none') {
+    const leftOk = leftRes.status === 'ok' && leftRes.polylines.length > 0;
+    const rightOk = rightRes.status === 'ok' && rightRes.polylines.length > 0;
+    if (!leftOk && !rightOk) {
+      const noRoom = leftRes.status === 'no-room' || rightRes.status === 'no-room';
+      return { status: noRoom ? 'no-room' : 'unsupported', entities: [] };
+    }
+
+    if (!ent.closed && closeEnds !== 'none' && leftOk && rightOk) {
       const capBulge = closeEnds === 'arc' ? -1 : 0;
       const leftOpen = leftRes.polylines.length === 1 && !leftRes.polylines[0].closed ? leftRes.polylines[0].vertices : null;
       const rightOpen = rightRes.polylines.length === 1 && !rightRes.polylines[0].closed ? rightRes.polylines[0].vertices : null;
@@ -139,20 +164,23 @@ export function offsetEntitySymmetric(
             bulge: i === 0 ? capBulge : -(rightOpen[i - 1].bulge ?? 0),
           });
         }
-        return [
-          {
-            ...base,
-            layer: ent.layer,
-            color: ent.color,
-            linetype: ent.linetype,
-            lineweight: ent.lineweight,
-            ltscale: ent.ltscale,
-            id: createId(),
-            type: 'polyline',
-            vertices: verts,
-            closed: true,
-          },
-        ];
+        return {
+          status: 'ok',
+          entities: [
+            {
+              ...base,
+              layer: ent.layer,
+              color: ent.color,
+              linetype: ent.linetype,
+              lineweight: ent.lineweight,
+              ltscale: ent.ltscale,
+              id: createId(),
+              type: 'polyline',
+              vertices: verts,
+              closed: true,
+            },
+          ],
+        };
       }
     }
 
@@ -165,7 +193,16 @@ export function offsetEntitySymmetric(
         closed: part.closed,
       });
     }
-    return out;
+    if (leftOk && rightOk) {
+      return { status: 'ok', entities: out };
+    }
+    let omittedSide: 'inward' | 'one' = 'one';
+    if (ent.closed) {
+      const origArea = polylineSignedArea(ent.vertices, true);
+      const inwardOk = origArea >= 0 ? leftOk : rightOk;
+      if (!inwardOk) omittedSide = 'inward';
+    }
+    return { status: 'partial', entities: out, omittedSide };
   }
 
   if (ent.type === 'circle') {
@@ -174,11 +211,24 @@ export function offsetEntitySymmetric(
     ];
     if (ent.radius - distance > 1e-6) {
       out.push({ ...ent, id: createId(), radius: ent.radius - distance });
+      return { status: 'ok', entities: out };
     }
-    return out;
+    return { status: 'partial', entities: out, omittedSide: 'inward' };
   }
 
-  return [];
+  return { status: 'unsupported', entities: [] };
+}
+
+/**
+ * FR-001: Symmetric two-sided offset of a line or polyline with optional closed end caps ('none' | 'line' | 'arc').
+ */
+export function offsetEntitySymmetric(
+  ent: CadEntity,
+  distance: number,
+  closeEnds: 'none' | 'line' | 'arc',
+  doc: CadDocument,
+): CadEntity[] {
+  return offsetEntitySymmetricDetailed(ent, distance, closeEnds, doc).entities;
 }
 
 /**

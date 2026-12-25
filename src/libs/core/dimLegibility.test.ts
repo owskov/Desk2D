@@ -179,6 +179,86 @@ describe('dimension legibility on paper (plot pre-check)', () => {
     expect(vps.map((s) => s.scale)).toEqual([20, 100]);
     expect(checkDimLegibility(doc, a4(doc, 0, { viewports: [{ id: 'v', x: 10, y: 10, width: 100, height: 80, camera: { x: 0, y: 0, zoom: 1 }, scale: 100, locked: false, frozenLayers: [] }] }))!.scale).toBe(100);
   });
+
+  it('uses viewport transform and docUnitToMm for too-large warnings on rotated 1:50 and inch viewports', () => {
+    // 1) Rotated viewport at 1:50 in mm: legible at scale 50 (2.5 mm on paper), tooLarge at scale 200 (10 mm on paper).
+    const mmDoc = roomDoc();
+    const rot50Vp = {
+      id: 'vp-rot-50',
+      x: 20,
+      y: 20,
+      width: 240,
+      height: 150,
+      camera: { x: 2335, y: 1500, zoom: 1 },
+      scale: 50,
+      viewTwistAngle: 30,
+      locked: false,
+      frozenLayers: [],
+    };
+    const mmOk = { ...mmDoc, dimStyle: { ...mmDoc.dimStyle, textHeight: 2.5, arrowSize: 2.5, scale: 50 } };
+    expect(checkDimLegibility(mmOk, a4(mmOk, 0, { viewports: [rot50Vp] }))).toBeNull();
+
+    const mmHuge = { ...mmDoc, dimStyle: { ...mmDoc.dimStyle, textHeight: 2.5, arrowSize: 2.5, scale: 200 } };
+    const hugeRes = checkDimLegibility(mmHuge, a4(mmHuge, 0, { viewports: [rot50Vp] }));
+    expect(hugeRes).not.toBeNull();
+    expect(hugeRes!.status).toBe('tooLarge');
+    expect(hugeRes!.textMm).toBeCloseTo(10, 4);
+    expect(hugeRes!.fixFactor).toBe(50);
+    const mmFixed = applyLegibleDimScale(mmHuge, hugeRes!.scale);
+    expect(checkDimLegibility(mmFixed, a4(mmFixed, 0, { viewports: [rot50Vp] }))).toBeNull();
+
+    // 2) Rotated Fit viewport in inches (exercises computeViewportModelTransform + fitPlotViewport + docUnitToMm):
+    //    4 x 3 in plate in a 150 x 120 mm rotated viewport -> ~1:1.1 fit scale.
+    const baseIn = createBlankDocument('InchPlate', 'in');
+    const inEntities = [
+      { ...makeBaseProps(baseIn), id: 'w1', type: 'line' as const, layer: '0', p1: { x: 0, y: 0 }, p2: { x: 4, y: 0 } },
+      { ...makeBaseProps(baseIn), id: 'w2', type: 'line' as const, layer: '0', p1: { x: 4, y: 0 }, p2: { x: 4, y: 3 } },
+      { ...makeBaseProps(baseIn), id: 'w3', type: 'line' as const, layer: '0', p1: { x: 4, y: 3 }, p2: { x: 0, y: 3 } },
+      { ...makeBaseProps(baseIn), id: 'w4', type: 'line' as const, layer: '0', p1: { x: 0, y: 3 }, p2: { x: 0, y: 0 } },
+      {
+        ...makeBaseProps(baseIn),
+        id: 'd1',
+        type: 'dimension' as const,
+        layer: 'DIMENSIONS',
+        dimType: 'linear' as const,
+        p1: { x: 0, y: 0 },
+        p2: { x: 4, y: 0 },
+        textPos: { x: 2, y: -0.5 },
+        linearDir: 'horizontal' as const,
+      },
+    ];
+    const rotInVp = {
+      id: 'vp-rot-in',
+      x: 20,
+      y: 20,
+      width: 150,
+      height: 120,
+      camera: { x: 2, y: 1.5, zoom: 1 },
+      scale: 0,
+      viewTwistAngle: 35,
+      locked: false,
+      frozenLayers: [],
+    };
+    // Default ANSI-IN (0.125 in = 3.175 mm) at ~1:1.3 fit -> ~2.4 mm on paper -> NO warning
+    const inOk: CadDocument = { ...baseIn, entities: inEntities };
+    expect(checkDimLegibility(inOk, a4(inOk, 0, { viewports: [rotInVp] }))).toBeNull();
+
+    // Oversized inch dim scale (scale 5 -> 0.625 in = 15.875 mm -> >10 mm on paper) -> warns tooLarge and fixes cleanly
+    const inHuge: CadDocument = {
+      ...baseIn,
+      dimStyle: { ...baseIn.dimStyle, scale: 5 },
+      dimStyles: [{ ...baseIn.dimStyle, scale: 5 }],
+      entities: inEntities,
+    };
+    const inHugeRes = checkDimLegibility(inHuge, a4(inHuge, 0, { viewports: [rotInVp] }));
+    expect(inHugeRes).not.toBeNull();
+    expect(inHugeRes!.status).toBe('tooLarge');
+    expect(inHugeRes!.estimated).toBe(true);
+    expect(inHugeRes!.textMm).toBeGreaterThan(8);
+    expect(inHugeRes!.fixFactor).not.toBeNull();
+    const inFixed = applyLegibleDimScale(inHuge, inHugeRes!.scale);
+    expect(checkDimLegibility(inFixed, a4(inFixed, 0, { viewports: [rotInVp] }))).toBeNull();
+  });
 });
 
 describe('plot title block and sheet name', () => {

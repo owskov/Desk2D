@@ -146,6 +146,75 @@ export default {
         return `${pdf.name}: verified 45°, 90°, and -30° cm rotation matrices`;
       });
 
+      await recordStep('90° rotated rectangular viewport (200x80) is not flagged empty in Plot/PREEXPORTAUDIT; truly empty rotated viewport keeps twist on Fit view to sheet', 'Plot from Model + PREEXPORTAUDIT + Fit view to sheet', 'Dialog + Document', async () => {
+        // Exact repro of drejet-visningsfelt-tomt: 200x80 mm viewport rotated 90° centered at (0,0), scale 1:1.
+        // Line (0, 80)-(10, 80) is outside unrotated half-height (40), but INSIDE rotated half-width (100)!
+        const buildSingleRot90Dxf = (lineX1, lineY1, lineX2, lineY2) => [
+          '0', 'SECTION', '2', 'HEADER',
+          '9', '$ACADVER', '1', 'AC1015',
+          '9', '$INSUNITS', '70', '4',
+          '0', 'ENDSEC',
+          '0', 'SECTION', '2', 'ENTITIES',
+          '0', 'LINE', '8', '0', '62', '6', '10', String(lineX1), '20', String(lineY1), '11', String(lineX2), '21', String(lineY2),
+          '0', 'VIEWPORT', '67', '1', '8', '0', '10', '210', '20', '148.5', '40', '420', '41', '297', '68', '1', '69', '1',
+          '12', '210', '22', '148.5', '17', '0', '27', '0', '45', '297', '51', '0', '90', '32800',
+          '0', 'VIEWPORT', '67', '1', '8', '0', '10', '210', '20', '148.5', '40', '200', '41', '80', '68', '2', '69', '2',
+          '12', '0', '22', '0', '17', '0', '27', '0', '45', '80', '51', '90', '90', '32800',
+          '0', 'ENDSEC',
+          '0', 'EOF',
+        ].join('\n');
+
+        // 1) Valid 90° rotated viewport: Plot from Model must NOT show plot-viewport-issue and must keep viewport!
+        await page.getByTestId('file-open-input').setInputFiles({
+          name: 'rot90_valid.dxf',
+          mimeType: 'application/dxf',
+          buffer: Buffer.from(buildSingleRot90Dxf(0, 80, 10, 80), 'utf8'),
+        });
+        await page.waitForFunction(() => document.querySelector('.doc-tab.active')?.textContent?.includes('rot90_valid'), null, { timeout: 8000 });
+        await waitRaf(page);
+
+        await clickRibbonTab(page, 'Output');
+        await page.locator('.cad-ribbon-strip [data-ribbon-cmd="PLOT"]').first().click();
+        await page.locator('.modal-plot').waitFor({ state: 'visible', timeout: 5000 });
+        assert.equal(await page.getByTestId('plot-viewport-issue').count(), 0, 'Valid 90° rotated viewport must NOT be flagged as empty');
+        // Must keep the sheet viewport (showing viewport scale 1:1), not fall back to Whole drawing
+        assert.match(await page.getByTestId('plot-preview-meta').innerText(), /1:1/);
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+
+        // Pre-Export Check must also report 0 sheetViewports issues (checkmark, no has-issue class)
+        await clickRibbonTab(page, 'Tools');
+        await page.locator('.cad-ribbon-strip [data-ribbon-cmd="PREEXPORTAUDIT"]').first().click();
+        await page.getByTestId('preflight-summary').waitFor({ state: 'visible', timeout: 5000 });
+        const vpRow = page.getByTestId('preflight-sheetViewports');
+        assert.equal(await vpRow.evaluate((el) => el.classList.contains('has-issue')), false, 'PREEXPORTAUDIT must not flag valid 90° rotated viewport');
+        assert.match(await vpRow.locator('.preflight-badge').innerText(), /✓/, 'Expected checkmark badge for valid 90° rotated viewport');
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+
+        // 2) Truly empty 90° rotated viewport: line (80, 0)-(90, 0) lies outside rotated height (40)!
+        await page.getByTestId('file-open-input').setInputFiles({
+          name: 'rot90_empty.dxf',
+          mimeType: 'application/dxf',
+          buffer: Buffer.from(buildSingleRot90Dxf(80, 0, 90, 0), 'utf8'),
+        });
+        await page.waitForFunction(() => document.querySelector('.doc-tab.active')?.textContent?.includes('rot90_empty'), null, { timeout: 8000 });
+        await waitRaf(page);
+
+        await clickRibbonTab(page, 'Output');
+        await page.locator('.cad-ribbon-strip [data-ribbon-cmd="PLOT"]').first().click();
+        await page.getByTestId('plot-viewport-issue').waitFor({ state: 'visible', timeout: 5000 });
+        await page.getByTestId('plot-fit-viewport-btn').click();
+        await page.getByTestId('plot-viewport-fixed').waitFor({ state: 'visible', timeout: 5000 });
+        const fittedDoc = await getActiveDoc(page);
+        const fittedVp = fittedDoc.layouts.find((l) => (l.viewports?.length ?? 0) === 1)?.viewports?.[0];
+        assert.ok(fittedVp, 'Expected fitted viewport');
+        assert.ok(Math.abs((fittedVp.viewTwistAngle ?? 0) - 90 * DEG) < 1e-4, `Fit view to sheet must preserve 90° twist, got ${fittedVp.viewTwistAngle}`);
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        return 'Valid 90° viewport accepted in Plot & PREEXPORTAUDIT; truly empty 90° viewport flagged and Fit view to sheet preserved 90° twist';
+      });
+
       assert.deepEqual(guards.telemetry.pageErrors, []);
       assert.deepEqual(guards.telemetry.consoleErrors, []);
     } finally {
