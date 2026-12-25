@@ -82,8 +82,8 @@ function buildFullFeatureDocument(): CadDocument {
   };
   doc.dimStyles = [{ ...doc.dimStyle, name: 'ISO-25' }];
   doc.textStyles = [
-    { name: 'Standard', fontFamily: 'sans-serif', height: 2.5, widthFactor: 1, obliqueDeg: 0, bold: false, italic: false },
-    { name: 'Title', fontFamily: 'monospace', height: 5, widthFactor: 0.9, obliqueDeg: 10, bold: true, italic: true },
+    { name: 'Standard', fontFamily: 'sans', height: 2.5, widthFactor: 1, obliqueDeg: 0, bold: false, italic: false },
+    { name: 'Title', fontFamily: 'mono', height: 5, widthFactor: 0.9, obliqueDeg: 10, bold: true, italic: true },
   ];
   doc.currentTextStyle = 'Title';
   doc.settings = {
@@ -159,7 +159,7 @@ function buildFullFeatureDocument(): CadDocument {
       connectionPins: [{ id: 'P1', name: 'In', position: { x: 0, y: 0 }, direction: 'left' }],
       autoWipeout: true,
       visibilityStates: ['Open', 'Closed'],
-    },
+    } as CadDocument['blocks'][string],
   };
 
   doc.entities = [
@@ -387,6 +387,7 @@ function buildFullFeatureDocument(): CadDocument {
           width: 200,
           height: 150,
           scale: 0.5,
+          locked: false,
           camera: { x: 0, y: 0, zoom: 1 },
           frozenLayers: ['WALLS'],
           clipPolygon: [{ x: 10, y: 10 }, { x: 210, y: 10 }, { x: 210, y: 160 }],
@@ -406,7 +407,7 @@ function buildFullFeatureDocument(): CadDocument {
     },
   ] as CadDocument['traces'];
   doc.activeTraceId = 'tr1';
-  doc.layerStates = [{ id: 'ls1', name: 'Print', layers: createDefaultLayers() }];
+  doc.layerStates = [{ id: 'ls1', name: 'Print', layers: createDefaultLayers(), createdAt: '2026-12-25T00:00:00Z' }];
   doc.constraints = [
     { id: 'c1', category: 'dimensional', kind: 'distance', entityIds: ['e_line'], expression: 'W', parameterName: 'W', targetValue: 100 },
   ] as CadDocument['constraints'];
@@ -415,9 +416,9 @@ function buildFullFeatureDocument(): CadDocument {
   doc.stbTable = [{ name: 'Normal', outputColor: 'OBJECT', lineweightMm: 0.18, screening: 80, description: 'Default' }];
   doc.plotStyleMode = 'stb';
   doc.activePlotStyleTableName = 'Normal.stb';
-  doc.dataLinks = {
+  (doc as CadDocument & { dataLinks?: unknown }).dataLinks = {
     dl1: { id: 'dl1', name: 'BOM', sourceName: 'bom.csv', sheetName: 'Sheet1', headers: ['Part', 'Qty'], rows: [['A', '2']] },
-  } as CadDocument['dataLinks'];
+  };
   doc.sectionStyles = [
     { id: 'ss1', name: 'Steel', strokeColor: '#000000', lineweight: 0.5, fillColor: '#cccccc', fillOpacity: 0.4 },
   ] as CadDocument['sectionStyles'];
@@ -484,7 +485,7 @@ describe('P1 · Save and reopen (.f2d) preserves every entity, table, layer, sty
       expect(reopened.stbTable).toEqual(doc.stbTable);
       expect(reopened.plotStyleMode).toBe('stb');
       expect(reopened.activePlotStyleTableName).toBe('Normal.stb');
-      expect(reopened.dataLinks?.dl1.rows).toEqual([['A', '2']]);
+      expect((reopened as CadDocument & { dataLinks?: Record<string, { rows: string[][] }> }).dataLinks?.dl1.rows).toEqual([['A', '2']]);
       expect(reopened.tiledVports).toBe('2v');
       expect(reopened.sectionStyles).toHaveLength(1);
       expect(reopened.customHatchPatterns).toHaveLength(1);
