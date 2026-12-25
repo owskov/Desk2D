@@ -35,7 +35,9 @@ import {
   computeDimensionTextPos,
   computeDimensionTicks,
   computeMLineOutlineSegments,
+  effectiveLeaderTextHeight,
   effectiveTextHeight,
+  resolveLeaderTextStyle,
   gdtSymbolPrimitives,
   getToleranceDisplayRows,
   hasRichMTextCodes,
@@ -806,11 +808,39 @@ function renderEntitySvg(
       }
       if (entity.text && entity.points.length > 0) {
         const last = entity.points[entity.points.length - 1];
+        const rs = resolveLeaderTextStyle(doc, entity);
+        const effH = effectiveLeaderTextHeight(doc, entity);
         const lText = evaluateFieldText(entity.text, doc, entity);
-        const at = leaderTextOrigin(last, entity.textHeight);
-        out.push(
-          `<text x="${fmt(at.x)}" y="${Y(at.y)}" fill="${color}" font-family="${SVG_SANS}" font-size="${fmt(entity.textHeight / ARIAL_CAP_EM)}">${svgTextBody(lText, entity.textHeight)}</text>`,
-        );
+        const at = leaderTextOrigin(last, effH);
+        if (rs.strokeFont) {
+          const strokes = layoutStrokeTextSegments(lText, at, effH, 0, rs.strokeFont, rs.widthFactor, 'left');
+          if (strokes.length > 0) {
+            const d = strokes
+              .filter((s) => s.length >= 2)
+              .map((s) => `M ${fmt(s[0].x)} ${Y(s[0].y)} ` + s.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' '))
+              .join(' ');
+            if (d) out.push(`<path d="${d}" stroke="${color}" stroke-width="${fmt(lw)}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`);
+          }
+          break;
+        }
+        const { family: svgFont, capEm } = svgFontOf(rs.fontFamily);
+        const fontSize = effH / capEm;
+        const weightAttr = rs.bold ? ' font-weight="700"' : '';
+        const italicAttr = rs.italic ? ' font-style="italic"' : '';
+        const hasWf = Math.abs(rs.widthFactor - 1) > 1e-4;
+        const hasObl = Math.abs(rs.obliqueDeg) > 1e-3;
+        if (hasWf || hasObl) {
+          const tfParts = [`translate(${fmt(at.x)} ${Y(at.y)})`];
+          if (hasObl) tfParts.push(`skewX(${fmt(-rs.obliqueDeg)})`);
+          if (hasWf) tfParts.push(`scale(${fmt(rs.widthFactor)} 1)`);
+          out.push(
+            `<text x="0" y="0" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(fontSize)}" transform="${tfParts.join(' ')}">${svgTextBody(lText, effH)}</text>`,
+          );
+        } else {
+          out.push(
+            `<text x="${fmt(at.x)}" y="${Y(at.y)}" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(fontSize)}">${svgTextBody(lText, effH)}</text>`,
+          );
+        }
       }
       break;
     }

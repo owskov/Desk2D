@@ -36,8 +36,10 @@ import {
   computeMLineOutlineSegments,
   documentBBox,
   DocumentSceneIndex,
+  effectiveLeaderTextHeight,
   effectiveMTextWidth,
   effectiveTextHeight,
+  resolveLeaderTextStyle,
   entityBBox,
   EntityGrip,
   getCachedEllipsePoints,
@@ -3269,12 +3271,43 @@ function drawEntity(
         for (const branch of entity.extraLeaders) drawBranch(branch);
       }
       if (entity.text && entity.points.length > 0) {
+        const rs = resolveLeaderTextStyle(doc, entity);
+        const effH = effectiveLeaderTextHeight(doc, entity, dc.paperSpaceEntity);
+        const origin = leaderTextOrigin(entity.points[entity.points.length - 1], effH);
+        const textStr = evaluateFieldText(entity.text, doc, entity);
+        if (rs.strokeFont) {
+          const strokes = layoutStrokeTextSegments(textStr, origin, effH, 0, rs.strokeFont, rs.widthFactor, 'left');
+          ctx.save();
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          for (const stroke of strokes) {
+            if (stroke.length < 2) continue;
+            const s0 = toScreen(stroke[0]);
+            ctx.moveTo(s0.x, s0.y);
+            for (let i = 1; i < stroke.length; i++) {
+              const si = toScreen(stroke[i]);
+              ctx.lineTo(si.x, si.y);
+            }
+          }
+          ctx.stroke();
+          ctx.restore();
+          break;
+        }
         // Capitals of the text height, centred on the last point, 0.4 × height after it (as PDF, SVG and DXF).
-        const at = toScreen(leaderTextOrigin(entity.points[entity.points.length - 1], entity.textHeight));
-        const capPx = entity.textHeight * zoom;
-        const minCap = (dc.isPaperSpace ? 2.5 : 7) * cadFontMetrics(ctx, CAD_SANS, '500').cap;
+        const at = toScreen(origin);
+        const fam = rs.fontFamily === 'mono' ? CAD_MONO : rs.fontFamily === 'serif' ? CAD_SERIF : CAD_SANS;
+        const weight = rs.bold ? '700' : '500';
+        const italic = rs.italic ? 'italic ' : '';
+        const capPx = effH * zoom;
+        const minCap = (dc.isPaperSpace ? 2.5 : 7) * cadFontMetrics(ctx, fam, weight).cap;
+        const obl = (rs.obliqueDeg * Math.PI) / 180;
+        const hasTx = Math.abs(rs.widthFactor - 1) > 1e-3 || Math.abs(obl) > 1e-3;
+        ctx.save();
+        ctx.translate(at.x, at.y);
+        if (hasTx) ctx.transform(rs.widthFactor, 0, -Math.tan(obl), 1, 0, 0);
         ctx.textBaseline = 'alphabetic';
-        fillCadText(ctx, evaluateFieldText(entity.text, doc, entity), at.x, at.y, Math.max(minCap, capPx), CAD_SANS, '500', '', 'left');
+        fillCadText(ctx, textStr, 0, 0, Math.max(minCap, capPx), fam, weight, italic, 'left');
+        ctx.restore();
       }
       break;
     }

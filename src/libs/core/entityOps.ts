@@ -110,6 +110,7 @@ import {
   HatchEntity,
   InsertEntity,
   Layer,
+  LeaderEntity,
   LineEntity,
   MLineEntity,
   MTextEntity,
@@ -349,6 +350,57 @@ export function effectiveTextHeight(
   if (inPaperSpace || !entity.annotative) return entity.height;
   const factor = doc.settings.annotativeScale ?? 1;
   return Number.isFinite(factor) && factor > 0 ? entity.height * factor : entity.height;
+}
+
+/**
+ * Effective callout text height of a `leader` entity in drawing units: multiplied by `doc.settings.annotativeScale`
+ * when `entity.annotative` is true in model space, and kept raw (`entity.textHeight`) in paper space.
+ */
+export function effectiveLeaderTextHeight(
+  doc: Pick<CadDocument, 'settings'> | undefined,
+  entity: Pick<LeaderEntity, 'textHeight' | 'annotative'>,
+  inPaperSpace = false,
+): number {
+  if (inPaperSpace || !entity.annotative) return entity.textHeight;
+  const factor = doc?.settings?.annotativeScale ?? 1;
+  return Number.isFinite(factor) && factor > 0 ? entity.textHeight * factor : entity.textHeight;
+}
+
+export interface ResolvedLeaderTextStyle {
+  tStyle?: TextStyle;
+  fontFamily: 'sans' | 'mono' | 'serif';
+  widthFactor: number;
+  obliqueDeg: number;
+  bold: boolean;
+  italic: boolean;
+  strokeFont?: Exclude<TextStyle['strokeFont'], 'none' | undefined>;
+}
+
+/**
+ * Resolve effective text style properties for a `leader` entity. Legacy leaders without style fields
+ * resolve to plain `'sans'`, widthFactor `1`, obliqueDeg `0`, non-bold, non-italic.
+ */
+export function resolveLeaderTextStyle(
+  doc: Pick<CadDocument, 'textStyles'> | undefined,
+  entity: Pick<LeaderEntity, 'styleName' | 'fontFamily' | 'widthFactor' | 'obliqueDeg' | 'bold' | 'italic'>,
+): ResolvedLeaderTextStyle {
+  const tStyle = entity.styleName
+    ? doc?.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
+    : undefined;
+  const rawWf = entity.widthFactor ?? tStyle?.widthFactor ?? 1;
+  const widthFactor = Number.isFinite(rawWf) && rawWf > 0 ? rawWf : 1;
+  const rawObl = entity.obliqueDeg ?? tStyle?.obliqueDeg ?? 0;
+  const obliqueDeg = Number.isFinite(rawObl) ? rawObl : 0;
+  const strokeFont = tStyle?.strokeFont && tStyle.strokeFont !== 'none' ? tStyle.strokeFont : undefined;
+  return {
+    tStyle,
+    fontFamily: entity.fontFamily ?? tStyle?.fontFamily ?? 'sans',
+    widthFactor,
+    obliqueDeg,
+    bold: Boolean(entity.bold ?? tStyle?.bold),
+    italic: Boolean(entity.italic ?? tStyle?.italic),
+    strokeFont,
+  };
 }
 
 /**
@@ -1090,8 +1142,10 @@ export function clipEntitiesToPolygon(
         }
         if (e.text && e.points.length > 0) {
           const last = e.points[e.points.length - 1];
-          const textPos = leaderTextOrigin(last, e.textHeight);
-          const clipped = clipTextToPolygons(textPos, e.text, e.textHeight, 0, polys, 'left');
+          const rs = resolveLeaderTextStyle(doc, e);
+          const effH = effectiveLeaderTextHeight(doc, e);
+          const textPos = leaderTextOrigin(last, effH);
+          const clipped = clipTextToPolygons(textPos, e.text, effH, 0, polys, 'left', rs.widthFactor, rs.obliqueDeg);
           if (clipped) {
             out.push({
               ...baseStyle,
@@ -1102,6 +1156,13 @@ export function clipEntitiesToPolygon(
               height: e.textHeight,
               rotation: 0,
               align: 'left',
+              ...(e.styleName ? { styleName: e.styleName } : {}),
+              ...(e.fontFamily ? { fontFamily: e.fontFamily } : {}),
+              ...(e.widthFactor !== undefined ? { widthFactor: e.widthFactor } : {}),
+              ...(e.obliqueDeg !== undefined ? { obliqueDeg: e.obliqueDeg } : {}),
+              ...(e.bold !== undefined ? { bold: e.bold } : {}),
+              ...(e.italic !== undefined ? { italic: e.italic } : {}),
+              ...(e.annotative ? { annotative: true } : {}),
             });
           }
         }
@@ -3683,9 +3744,10 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       }
       if (entity.text && entity.points.length > 0) {
         const last = entity.points[entity.points.length - 1];
-        const th = Math.max(0.1, entity.textHeight || 2.5);
+        const rs = resolveLeaderTextStyle(doc, entity);
+        const th = Math.max(0.1, effectiveLeaderTextHeight(doc, entity, inPaperSpace) || 2.5);
         const at = leaderTextOrigin(last, th);
-        const w = Math.max(th, estimateTextWidth(entity.text, th));
+        const w = Math.max(th, estimateTextWidth(entity.text, th) * rs.widthFactor);
         pts.push(
           { x: at.x + w, y: at.y + th * TEXT_ASCENT },
           { x: last.x, y: at.y - th * TEXT_DESCENT },
@@ -4780,9 +4842,10 @@ export function entityMatchesBox(
       }
       if (entity.text && entity.points.length > 0) {
         const tip = entity.points[entity.points.length - 1];
-        const th = Math.max(0.1, entity.textHeight || 2.5);
+        const rs = resolveLeaderTextStyle(doc, entity);
+        const th = Math.max(0.1, effectiveLeaderTextHeight(doc, entity) || 2.5);
         const at = leaderTextOrigin(tip, th);
-        const tw = Math.max(th, estimateTextWidth(entity.text, th));
+        const tw = Math.max(th, estimateTextWidth(entity.text, th) * rs.widthFactor);
         const tb: BBox = { minX: tip.x, minY: at.y - th * TEXT_DESCENT, maxX: at.x + tw, maxY: at.y + th * TEXT_ASCENT };
         if (bboxIntersects(box, tb)) return true;
       }
@@ -7138,15 +7201,23 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
     }
     if (entity.text && entity.points.length > 0) {
       const last = entity.points[entity.points.length - 1];
+      const effH = effectiveLeaderTextHeight(doc, entity);
       out.push({
         ...style,
         id: createId(),
         type: 'text',
-        position: leaderTextOrigin(last, entity.textHeight),
+        position: leaderTextOrigin(last, effH),
         text: entity.text,
         height: entity.textHeight,
         rotation: 0,
         align: 'left',
+        ...(entity.styleName ? { styleName: entity.styleName } : {}),
+        ...(entity.fontFamily ? { fontFamily: entity.fontFamily } : {}),
+        ...(entity.widthFactor !== undefined ? { widthFactor: entity.widthFactor } : {}),
+        ...(entity.obliqueDeg !== undefined ? { obliqueDeg: entity.obliqueDeg } : {}),
+        ...(entity.bold !== undefined ? { bold: entity.bold } : {}),
+        ...(entity.italic !== undefined ? { italic: entity.italic } : {}),
+        ...(entity.annotative ? { annotative: true } : {}),
       });
     }
     return out;

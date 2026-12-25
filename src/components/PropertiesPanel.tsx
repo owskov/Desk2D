@@ -514,6 +514,28 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   );
   const textStyleOptions = (doc.textStyles ?? []).map((s) => ({ value: s.name, label: s.name }));
   const defaultTextStyle = doc.textStyles?.[0]?.name ?? 'Standard';
+  const applyLeaderTextStyle = (e: CadEntity, v: string): CadEntity => {
+    if (e.type !== 'leader' || (e.styleName ?? defaultTextStyle) === v) return e;
+    const st = doc.textStyles?.find((s) => s.name.toLowerCase() === v.toLowerCase());
+    return {
+      ...e,
+      styleName: v,
+      fontFamily: st?.fontFamily ?? 'sans',
+      widthFactor: st?.widthFactor && st.widthFactor > 0 ? st.widthFactor : 1,
+      obliqueDeg: st?.obliqueDeg && Math.abs(st.obliqueDeg) > 1e-4 ? st.obliqueDeg : 0,
+      bold: Boolean(st?.bold),
+      italic: Boolean(st?.italic),
+      annotative: st?.annotative ? true : undefined,
+    };
+  };
+  const leaderSharedFields = () => (
+    <>
+      {sharedNum('Text Height', (e) => (e.type === 'leader' ? e.textHeight : 0), (e, v) => numSet(['leader'], 'textHeight', v)(e), 'positive')}
+      {sharedSelect('Text Style', (e) => (e.type === 'leader' ? e.styleName ?? defaultTextStyle : ''), textStyleOptions, applyLeaderTextStyle)}
+      {sharedNum('Width Factor', (e) => (e.type === 'leader' ? e.widthFactor ?? 1 : 1),
+        (e, v) => e.type === 'leader' && !unchangedNumber(e.widthFactor ?? 1, v) ? { ...e, widthFactor: v } : e, 'positive', 0.1)}
+    </>
+  );
   const textStyleFields = (withTextOnly: boolean) => (
     <>
       {sharedSelect('Text Style', (e) => (e.type === 'text' || e.type === 'mtext' ? e.styleName ?? defaultTextStyle : ''), textStyleOptions,
@@ -1350,7 +1372,11 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   </>
                 )}
 
-                {single.type === 'leader' && (
+                {single.type === 'leader' && (() => {
+                  const lStyle = single.styleName
+                    ? doc.textStyles?.find((s) => s.name.toLowerCase() === single.styleName!.toLowerCase())
+                    : undefined;
+                  return (
                   <>
                     <div className="prop-row col">
                       <label>{tr("Callout Text")}</label>
@@ -1363,9 +1389,32 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         onCommit={(v) => updateSingle((c) => { if (c.type === 'leader') c.text = v; })}
                       />
                     </div>
-                    {numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'leader' && v > 0.5) c.textHeight = v; }))}
+                    {numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'leader' && v > 0) c.textHeight = v; }))}
+                    {sharedSelect('Text Style', (e) => (e.type === 'leader' ? e.styleName ?? defaultTextStyle : ''), textStyleOptions, applyLeaderTextStyle)}
+                    <div className="prop-row">
+                      <label>{tr("Font")}</label>
+                      <select
+                        value={single.fontFamily ?? lStyle?.fontFamily ?? 'sans'}
+                        onChange={(e) => updateSingle((c) => { if (c.type === 'leader') c.fontFamily = e.target.value as 'sans' | 'mono' | 'serif'; })}
+                      >
+                        <option value="sans">{tr("Sans (Inter/Arial)")}</option>
+                        <option value="mono">{tr("Monospace (ISO)")}</option>
+                        <option value="serif">{tr("Serif (Roman)")}</option>
+                      </select>
+                    </div>
+                    <div className="prop-row">
+                      <label htmlFor={`${checkUid}-lbold`}>{tr("Bold")}</label>
+                      <input id={`${checkUid}-lbold`} type="checkbox" checked={Boolean(single.bold ?? lStyle?.bold)} onChange={(e) => updateSingle((c) => { if (c.type === 'leader') c.bold = e.target.checked; })} />
+                    </div>
+                    <div className="prop-row">
+                      <label htmlFor={`${checkUid}-litalic`}>{tr("Italic")}</label>
+                      <input id={`${checkUid}-litalic`} type="checkbox" checked={Boolean(single.italic ?? lStyle?.italic)} onChange={(e) => updateSingle((c) => { if (c.type === 'leader') c.italic = e.target.checked; })} />
+                    </div>
+                    {numField('Width Factor', single.widthFactor ?? lStyle?.widthFactor ?? 1, (v) => updateSingle((c) => { if (c.type === 'leader' && v > 0) c.widthFactor = v; }), 0.1)}
+                    {numField('Oblique (°)', single.obliqueDeg ?? lStyle?.obliqueDeg ?? 0, (v) => updateSingle((c) => { if (c.type === 'leader') c.obliqueDeg = v; }), 1)}
                   </>
-                )}
+                  );
+                })()}
 
                 {single.type === 'insert' && (
                   <>
@@ -1804,6 +1853,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   {sharedKind === 'insert' && insertFields()}
                   {sharedKind === 'polyline' && polylineWidthField()}
                   {sharedKind === 'hatch' && hatchFields()}
+                  {sharedKind === 'leader' && leaderSharedFields()}
                 </fieldset>
                 {sharedNotice}
               </div>

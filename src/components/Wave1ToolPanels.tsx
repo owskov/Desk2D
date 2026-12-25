@@ -1488,6 +1488,8 @@ const StylesPanel: React.FC<{
   const [tsStroke, setTsStroke] = useState<NonNullable<TextStyle['strokeFont']>>('none');
   const [tsWf, setTsWf] = useState(1);
   const [tsObl, setTsObl] = useState(0);
+  const [tsBold, setTsBold] = useState(false);
+  const [tsItalic, setTsItalic] = useState(false);
   const [applyMsg, setApplyMsg] = useState('');
 
   // Dim Style state
@@ -1523,7 +1525,7 @@ const StylesPanel: React.FC<{
   };
   const selectedEnts = doc.entities.filter((e) => selectedIds.has(e.id));
   const scopeEnts = (selectedEnts.length ? selectedEnts : doc.entities).filter((e) => editableLayer(e.layer));
-  const textTargets = scopeEnts.filter((e) => e.type === 'text' || e.type === 'mtext');
+  const textTargets = scopeEnts.filter((e) => e.type === 'text' || e.type === 'mtext' || e.type === 'leader');
   const dimTargets = selectedEnts.filter((e) => e.type === 'dimension' && editableLayer(e.layer));
   const scopeLabel = (n: number) => (selectedEnts.length
     ? trFmt('Apply to {count} selected', { count: n }, uiLang)
@@ -1616,6 +1618,16 @@ const StylesPanel: React.FC<{
               {__tr("Oblique (°)")}
               <NumberInput angle value={tsObl} onChange={(e) => setTsObl(Number(e.target.value) || 0)} />
             </label>
+            <div className="span-2 mini-row" style={{ gap: 12 }}>
+              <label className="check-label">
+                <input type="checkbox" checked={tsBold} onChange={(e) => setTsBold(e.target.checked)} />
+                {__tr("Bold")}
+              </label>
+              <label className="check-label">
+                <input type="checkbox" checked={tsItalic} onChange={(e) => setTsItalic(e.target.checked)} />
+                {__tr("Italic")}
+              </label>
+            </div>
             <label className="span-2">
               {__tr("Single-line stroke font (for engraving / STROKEFONT)")}
               <select value={tsStroke} onChange={(e) => setTsStroke(e.target.value as NonNullable<TextStyle['strokeFont']>)}>
@@ -1637,8 +1649,8 @@ const StylesPanel: React.FC<{
                   height: 0,
                   widthFactor: tsWf,
                   obliqueDeg: tsObl,
-                  bold: false,
-                  italic: false,
+                  bold: tsBold,
+                  italic: tsItalic,
                   ...(tsStroke !== 'none' ? { strokeFont: tsStroke } : {}),
                 };
                 onCommitDoc((d) => applyTextStyleToDoc(d, st, true), true, { undoLabel: `Text Style: ${st.name}` });
@@ -1653,7 +1665,7 @@ const StylesPanel: React.FC<{
                 <div key={s.name} className="layer-card" style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 6 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                     <span style={{ fontSize: 12 }}>
-                      <strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}{__tr(", Obl=")}{s.obliqueDeg}°{s.strokeFont && s.strokeFont !== 'none' ? `, ${trFmt('stroke {font}', { font: s.strokeFont }, uiLang)}` : ''})
+                      <strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}{__tr(", Obl=")}{s.obliqueDeg}°{s.bold ? ', B' : ''}{s.italic ? ', I' : ''}{s.strokeFont && s.strokeFont !== 'none' ? `, ${trFmt('stroke {font}', { font: s.strokeFont }, uiLang)}` : ''})
                     </span>
                     <button
                       type="button"
@@ -1676,8 +1688,16 @@ const StylesPanel: React.FC<{
                           (d) => ({
                             ...d,
                             entities: d.entities.map((e) =>
-                              ids.has(e.id) && (e.type === 'text' || e.type === 'mtext')
-                                ? { ...e, styleName: s.name, fontFamily: s.fontFamily, ...(e.type === 'text' ? { widthFactor: s.widthFactor, obliqueDeg: s.obliqueDeg } : {}) }
+                              ids.has(e.id) && (e.type === 'text' || e.type === 'mtext' || e.type === 'leader')
+                                ? {
+                                    ...e,
+                                    styleName: s.name,
+                                    fontFamily: s.fontFamily,
+                                    bold: Boolean(s.bold),
+                                    italic: Boolean(s.italic),
+                                    annotative: s.annotative ? true : undefined,
+                                    ...(e.type === 'text' || e.type === 'leader' ? { widthFactor: s.widthFactor, obliqueDeg: s.obliqueDeg } : {}),
+                                  }
                                 : e,
                             ),
                           }),

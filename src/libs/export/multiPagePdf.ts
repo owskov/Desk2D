@@ -39,7 +39,9 @@ import {
   createDefaultLayouts,
   constructionLinesOf,
   constructionLineStarts,
+  effectiveLeaderTextHeight,
   effectiveTextHeight,
+  resolveLeaderTextStyle,
   entityBBox,
   GdtSymbol,
   gdtSymbolPrimitives,
@@ -2391,7 +2393,29 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       }
       if (entity.text && entity.points.length > 0) {
         const last = entity.points[entity.points.length - 1];
-        text(evaluateFieldText(entity.text, doc, entity), leaderTextOrigin(last, entity.textHeight), entity.textHeight, 0);
+        const rs = resolveLeaderTextStyle(doc, entity);
+        const effH = effectiveLeaderTextHeight(doc, entity, t.inPaperSpace);
+        const origin = leaderTextOrigin(last, effH);
+        const textStr = evaluateFieldText(entity.text, doc, entity);
+        if (rs.strokeFont) {
+          solid();
+          const strokes = layoutStrokeTextSegments(textStr, origin, effH, 0, rs.strokeFont, rs.widthFactor, 'left');
+          for (const s of strokes) stroke(s);
+          break;
+        }
+        text(
+          textStr,
+          origin,
+          effH,
+          0,
+          'left',
+          rs.bold,
+          rs.widthFactor,
+          rs.obliqueDeg,
+          undefined,
+          rs.fontFamily,
+          rs.italic,
+        );
       }
       break;
     }

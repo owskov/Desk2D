@@ -206,13 +206,15 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
   };
   const selectedEnts = doc.entities.filter((e) => selectedIds.has(e.id));
   const scopeEnts = (selectedEnts.length ? selectedEnts : doc.entities).filter((e) => editableLayer(e.layer));
-  const textTargets = scopeEnts.filter((e) => e.type === 'text' || e.type === 'mtext');
+  const textTargets = scopeEnts.filter((e) => e.type === 'text' || e.type === 'mtext' || e.type === 'leader');
   const dimTargets = selectedEnts.filter((e) => e.type === 'dimension' && editableLayer(e.layer));
   const scopeWord = selectedEnts.length ? 'selected' : 'all';
   const scopeLabel = (n: number) => (selectedEnts.length ? `Apply to ${n} selected` : `Apply to all ${n} in drawing`);
   const [applyMsg, setApplyMsg] = useState('');
   const [tsWf, setTsWf] = useState(1);
   const [tsObl, setTsObl] = useState(0);
+  const [tsBold, setTsBold] = useState(false);
+  const [tsItalic, setTsItalic] = useState(false);
 
   // DimStyle creator / editor state
   const [dsName, setDsName] = useState('CustomDim');
@@ -295,6 +297,10 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
             </label>
             <label>{__tr("Width Factor")}<NumberInput step={0.05} value={tsWf} onChange={(e) => setTsWf(Number(e.target.value) || 1)} /></label>
             <label>{__tr("Oblique (°)")}<NumberInput angle value={tsObl} onChange={(e) => setTsObl(Number(e.target.value) || 0)} /></label>
+            <div className="span-2 mini-row" style={{ gap: 12 }}>
+              <label className="check-label"><input type="checkbox" checked={tsBold} onChange={(e) => setTsBold(e.target.checked)} />{__tr("Bold")}</label>
+              <label className="check-label"><input type="checkbox" checked={tsItalic} onChange={(e) => setTsItalic(e.target.checked)} />{__tr("Italic")}</label>
+            </div>
             <label className="span-2">{__tr("Single-line stroke font (for engraving / STROKEFONT)")}
               <select value={tsStroke} onChange={(e) => setTsStroke(e.target.value as NonNullable<TextStyle['strokeFont']>)}>
                 <option value="none">{__tr("None (normal font)")}</option>
@@ -308,7 +314,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
               type="button"
               className="btn-primary span-2"
               onClick={() => {
-                const st: TextStyle = { name: tsName.trim() || 'Style1', fontFamily: tsFont, height: 0, widthFactor: tsWf, obliqueDeg: tsObl, bold: false, italic: false, ...(tsStroke !== 'none' ? { strokeFont: tsStroke } : {}) };
+                const st: TextStyle = { name: tsName.trim() || 'Style1', fontFamily: tsFont, height: 0, widthFactor: tsWf, obliqueDeg: tsObl, bold: tsBold, italic: tsItalic, ...(tsStroke !== 'none' ? { strokeFont: tsStroke } : {}) };
                 onCommitDoc((d) => applyTextStyleToDoc(d, st, true), true);
                 onLog([historyLine('STYLE: Saved & activated Text Style "{style}".', { style: st.name })]);
               }}
@@ -318,7 +324,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
             <div className="span-2">
               {textStyles.map((s) => (
                 <div key={s.name} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span><strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}{__tr(", Obl=")}{s.obliqueDeg}°{s.strokeFont && s.strokeFont !== 'none' ? `, stroke ${s.strokeFont}` : ''})</span>
+                  <span><strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}{__tr(", Obl=")}{s.obliqueDeg}°{s.bold ? ', B' : ''}{s.italic ? ', I' : ''}{s.strokeFont && s.strokeFont !== 'none' ? `, stroke ${s.strokeFont}` : ''})</span>
                   <button
                     type="button"
                     className="mini-btn"
@@ -330,8 +336,16 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                       onCommitDoc((d) => ({
                         ...d,
                         entities: d.entities.map((e) =>
-                          ids.has(e.id) && (e.type === 'text' || e.type === 'mtext')
-                            ? { ...e, styleName: s.name, fontFamily: s.fontFamily, ...(e.type === 'text' ? { widthFactor: s.widthFactor, obliqueDeg: s.obliqueDeg } : {}) }
+                          ids.has(e.id) && (e.type === 'text' || e.type === 'mtext' || e.type === 'leader')
+                            ? {
+                                ...e,
+                                styleName: s.name,
+                                fontFamily: s.fontFamily,
+                                bold: Boolean(s.bold),
+                                italic: Boolean(s.italic),
+                                annotative: s.annotative ? true : undefined,
+                                ...(e.type === 'text' || e.type === 'leader' ? { widthFactor: s.widthFactor, obliqueDeg: s.obliqueDeg } : {}),
+                              }
                             : e,
                         ),
                       }), true);

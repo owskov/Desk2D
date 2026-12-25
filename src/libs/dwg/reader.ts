@@ -1535,6 +1535,15 @@ function convertDwgEntity(
       const rawH = Number(e.textHeight ?? e.contextData?.textHeight);
       const textHeight = Number.isFinite(rawH) && rawH > 0 ? rawH : 10;
       const rawArr = Number(e.arrowheadSize);
+      const rawStyleName =
+        typeof e.textStyleName === 'string' && e.textStyleName.trim()
+          ? e.textStyleName
+          : typeof e.styleName === 'string' && e.styleName.trim()
+            ? e.styleName
+            : typeof e.contextData?.textStyle === 'string' && e.contextData.textStyle.trim()
+              ? e.contextData.textStyle
+              : '';
+      const styleName = rawStyleName ? decodeDxfSymbolName(rawStyleName.trim()) : undefined;
       return [
         {
           ...base,
@@ -1544,6 +1553,7 @@ function convertDwgEntity(
           text: cleanMTextContent(rawTxt),
           textHeight,
           ...(Number.isFinite(rawArr) && rawArr > 0 ? { arrowSize: rawArr } : {}),
+          ...(styleName ? { styleName } : {}),
         },
       ];
     }

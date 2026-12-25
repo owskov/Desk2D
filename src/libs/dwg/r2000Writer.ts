@@ -1015,6 +1015,7 @@ class R2000Builder {
   private readonly ltypeByKey = new Map<string, number>();
   private styles: Array<{ handle: number; name: string; style: TextStyle }> = [];
   private readonly styleByKey = new Map<string, number>();
+  private readonly inlineStyleByKey = new Map<string, number>();
   private styleDefsByKey = new Map<string, TextStyle>();
   private dimstyles: Array<{ handle: number; name: string; ds: DimStyle }> = [];
 
@@ -1162,6 +1163,32 @@ class R2000Builder {
       this.styleByKey.set(key, h);
       this.styleDefsByKey.set(key, ts);
     }
+    const scanInlineStyles = (list: readonly CadEntity[]) => {
+      for (const ent of list) {
+        if (ent.type !== 'text' && ent.type !== 'mtext' && ent.type !== 'leader') continue;
+        if (ent.fontFamily === undefined && ent.bold === undefined && ent.italic === undefined) continue;
+        const baseKey = ent.styleName?.trim().toLowerCase();
+        const base = (baseKey && this.styleDefsByKey.get(baseKey)) || std;
+        const baseHandle = (baseKey && this.styleByKey.get(baseKey)) || this.H_STYLE_STANDARD;
+        const effFam = ent.fontFamily ?? base.fontFamily ?? 'sans';
+        const effBold = Boolean(ent.bold ?? base.bold);
+        const effItalic = Boolean(ent.italic ?? base.italic);
+        if (effFam === (base.fontFamily ?? 'sans') && effBold === Boolean(base.bold) && effItalic === Boolean(base.italic)) continue;
+        const inlineKey = `${baseHandle}|${effFam}|${effBold ? 1 : 0}|${effItalic ? 1 : 0}`;
+        if (this.inlineStyleByKey.has(inlineKey)) continue;
+        const famTag = effFam === 'mono' ? 'Mono' : effFam === 'serif' ? 'Serif' : 'Sans';
+        const weightTag = effBold && effItalic ? '_BI' : effBold ? '_B' : effItalic ? '_I' : '';
+        const basePrefix = baseHandle === this.H_STYLE_STANDARD ? 'Desk2D' : sanitizeSymbolName(base.name, 'STYLE');
+        const name = uniqueName(sanitizeSymbolName(`${basePrefix}_${famTag}${weightTag}`, 'STYLE'), usedStyle);
+        const h = this.alloc();
+        const synth: TextStyle = { ...base, name, fontFamily: effFam, bold: effBold, italic: effItalic, sourceFont: undefined };
+        this.styles.push({ handle: h, name, style: synth });
+        this.inlineStyleByKey.set(inlineKey, h);
+      }
+    };
+    scanInlineStyles(doc.entities);
+    for (const lay of doc.layouts ?? []) if (lay.paperEntities?.length) scanInlineStyles(lay.paperEntities);
+    for (const blk of Object.values(doc.blocks ?? {})) if (blk.entities?.length) scanInlineStyles(blk.entities);
 
     // Layers: '0' first
     const usedLayer = new Set<string>();
@@ -1576,6 +1603,21 @@ class R2000Builder {
     };
   }
 
+  private styleHandleForEntity(
+    e: { styleName?: string; fontFamily?: TextStyle['fontFamily']; bold?: boolean; italic?: boolean },
+  ): number {
+    const baseHandle = this.styleHandle(e.styleName);
+    if (e.fontFamily !== undefined || e.bold !== undefined || e.italic !== undefined) {
+      const base = this.styleDef(e.styleName) ?? this.styleDefsByKey.get('standard');
+      const effFam = e.fontFamily ?? base?.fontFamily ?? 'sans';
+      const effBold = Boolean(e.bold ?? base?.bold);
+      const effItalic = Boolean(e.italic ?? base?.italic);
+      const synth = this.inlineStyleByKey.get(`${baseHandle}|${effFam}|${effBold ? 1 : 0}|${effItalic ? 1 : 0}`);
+      if (synth) return synth;
+    }
+    return baseHandle;
+  }
+
   private pushText(
     out: Prim[],
     sty: Sty,
@@ -1587,6 +1629,7 @@ class R2000Builder {
     styleName?: string,
     widthFactor?: number,
     obliqueDeg?: number,
+    styleHandleOverride?: number,
   ): void {
     const text = encodeText(raw ?? '');
     if (!text.trim()) return;
@@ -1601,7 +1644,7 @@ class R2000Builder {
         align: align === 'center' ? 1 : align === 'right' ? 2 : 0,
         wf: widthFactor && widthFactor > 0 ? widthFactor : st?.widthFactor && st.widthFactor > 0 ? st.widthFactor : 1,
         obl: (((obliqueDeg ?? st?.obliqueDeg ?? 0) || 0) * Math.PI) / 180,
-        style: this.styleHandle(styleName),
+        style: styleHandleOverride ?? this.styleHandle(styleName),
         text,
       },
     });
@@ -1805,6 +1848,7 @@ class R2000Builder {
           e.styleName,
           e.widthFactor,
           e.obliqueDeg,
+          this.styleHandleForEntity(e),
         );
         return;
       case 'mtext': {

@@ -554,7 +554,13 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         isFiniteNum(e.textHeight) &&
         (e.arrowSize === undefined || isFiniteNum(e.arrowSize)) &&
         (e.blockName === undefined || typeof e.blockName === 'string') &&
-        (e.extraLeaders === undefined || (Array.isArray(e.extraLeaders) && e.extraLeaders.every(isValidPointArray)))
+        (e.extraLeaders === undefined || (Array.isArray(e.extraLeaders) && e.extraLeaders.every(isValidPointArray))) &&
+        (e.styleName === undefined || typeof e.styleName === 'string') &&
+        (e.fontFamily === undefined || e.fontFamily === 'sans' || e.fontFamily === 'mono' || e.fontFamily === 'serif') &&
+        (e.widthFactor === undefined || (isFiniteNum(e.widthFactor) && e.widthFactor > 0)) &&
+        (e.obliqueDeg === undefined || isFiniteNum(e.obliqueDeg)) &&
+        (e.bold === undefined || typeof e.bold === 'boolean') &&
+        (e.italic === undefined || typeof e.italic === 'boolean')
       );
     case 'insert':
       return (

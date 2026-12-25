@@ -6759,14 +6759,27 @@ function handleCommandInputInner(
 
   if (state.name === 'LEADER' && state.mode === 'TEXT') {
     const dimLayer = newDimLayer(doc, state.name);
+    const styleName = doc.currentTextStyle;
+    const activeStyle = styleName
+      ? doc.textStyles?.find((s) => s.name.toLowerCase() === styleName.toLowerCase())
+      : undefined;
     const ent: CadEntity = {
       ...base(),
       layer: dimLayer.layer,
       type: 'leader',
       points: state.points,
       text: trimmed || 'NOTE',
-      textHeight: doc.dimStyle.textHeight,
+      textHeight: activeStyle?.height && activeStyle.height > 0 ? activeStyle.height : doc.dimStyle.textHeight,
       arrowSize: doc.dimStyle.arrowSize,
+      ...(styleName ? { styleName } : {}),
+      ...(activeStyle?.fontFamily ? { fontFamily: activeStyle.fontFamily } : {}),
+      ...(activeStyle?.widthFactor ? { widthFactor: activeStyle.widthFactor } : {}),
+      ...(activeStyle?.obliqueDeg && Math.abs(activeStyle.obliqueDeg) > 1e-4
+        ? { obliqueDeg: activeStyle.obliqueDeg }
+        : {}),
+      ...(activeStyle?.bold ? { bold: true } : {}),
+      ...(activeStyle?.italic ? { italic: true } : {}),
+      ...(activeStyle?.annotative ? { annotative: true } : {}),
     };
     return {
       nextState: null,
