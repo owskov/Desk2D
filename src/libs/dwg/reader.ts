@@ -2418,6 +2418,8 @@ function convertDwgDatabase(
     hdrSettings.chamferDist2 = hdr.CHAMFERB;
   }
   if (hdr?.PDSIZE && hdr.PDSIZE > 0) hdrSettings.pdsize = hdr.PDSIZE;
+  // PDMODE as in a DXF ($PDMODE): the point style typed with PDMODE or set in Units & Styles comes back on opening.
+  if (Number.isInteger(hdr?.PDMODE) && hdr.PDMODE >= 0 && hdr.PDMODE <= 100) hdrSettings.pdmode = hdr.PDMODE;
   if (hdr?.LUPREC !== undefined && Number.isFinite(hdr.LUPREC) && hdr.LUPREC >= 0 && hdr.LUPREC <= 8) {
     hdrSettings.precision = hdr.LUPREC;
   }

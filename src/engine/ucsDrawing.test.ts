@@ -9,6 +9,7 @@ import {
   dialogPointToWorld,
   dialogRotationToWorld,
   leaderTextPlacement,
+  makeBaseProps,
   type CadDocument,
   type CadEntity,
   type HatchEntity,
@@ -458,5 +459,61 @@ describe('World (0°) does not change', () => {
     const l = run(doc, 'LINE', ['200,0', '@50<45', '']).doc.entities.at(-1) as CadEntity & { p2: Point2D };
     near(l.p2, { x: 235.3553, y: 35.3553 });
     expect(added(doc, run(doc, 'POLYGON', ['4', '0,0', 'I', '50']).doc)).toHaveLength(1);
+  });
+});
+
+describe('UCS together with what came from udvikling (tekst-i-drejet-ucs-02)', () => {
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAL0lEQVR42mO4syWKbCRHAWIYtXjU4lGLRy0m32KbKLKRHAVo1OJRi0ctHrWYbAQAu1EXHQF3KLYAAAAASUVORK5CYII=';
+  /** A drawing in UCS mr30 with PDMODE 3, PDSIZE 5, DIMLAYER, a point, a dimension drawn in the UCS and a turned picture. */
+  function mixed(): CadDocument {
+    const doc = docIn(MR30);
+    doc.settings = { ...doc.settings, pdmode: 3, pdsize: 5, dimLayer: 'MAAL10' };
+    doc.layers = [...doc.layers, { ...doc.layers[0], name: 'MAAL10' }];
+    let d = run(doc, 'POINT', ['10,10']).doc;
+    d = run(d, 'DIMLINEAR', ['0,0', '100,0', '50,-20']).doc;
+    d.entities.push({ ...makeBaseProps(d), id: 'img', type: 'image', layer: '0', name: 'scan.png', position: { x: 300, y: 0 },
+      width: 100, height: 50, rotation: 30 * DEG, opacity: 1, dataUrl: PNG } as unknown as CadEntity);
+    return d;
+  }
+
+  it('-ARRAY on the command line makes rows and columns along the UCS axes', () => {
+    let doc = run(docIn(MR30), 'CIRCLE', ['0,0', '5']).doc;
+    const before = doc.entities.length;
+    doc = run(doc, '-ARRAY', ['L', '', 'R', '2', '3', '40', '60']).doc;
+    const centers = doc.entities.slice(before - 1).filter((e) => e.type === 'circle').map((e) => (e as CadEntity & { center: Point2D }).center);
+    expect(centers).toHaveLength(6);
+    // Column 2, row 1 lies 120 along the UCS X axis from the first circle, which was typed at the UCS origin.
+    expect(centers.some((c) => Math.abs(c.x - (100 + 120 * Math.cos(30 * DEG))) < 1e-6 && Math.abs(c.y - (50 + 120 * Math.sin(30 * DEG))) < 1e-6)).toBe(true);
+    expect(centers.some((c) => Math.abs(c.x - (100 - 40 * Math.sin(30 * DEG))) < 1e-6 && Math.abs(c.y - (50 + 40 * Math.cos(30 * DEG))) < 1e-6)).toBe(true);
+  });
+
+  it('a dimension drawn in the UCS goes on the DIMLAYER layer and keeps the UCS measurement', () => {
+    const d = mixed();
+    const dim = d.entities.find((e) => e.type === 'dimension') as DimensionEntity;
+    expect(dim.layer).toBe('MAAL10');
+    expect(computeDimensionGeometry(dim, d).value).toBeCloseTo(100, 9);
+  });
+
+  it('DXF keeps UCS, PDMODE, PDSIZE, DIMLAYER and the turned picture; DWG keeps all but the picture', async () => {
+    const doc = mixed();
+    const dxfText = writeDxf(doc);
+    const dxf = parseDxf(dxfText, 'mixed.dxf');
+    expect(dxf.ucs?.rotation).toBeCloseTo(30 * DEG, 9);
+    near(dxf.ucs!.origin, MR30.origin);
+    expect([dxf.settings.pdmode, dxf.settings.pdsize, dxf.settings.dimLayer]).toEqual([3, 5, 'MAAL10']);
+    const img = dxf.entities.find((e) => e.type === 'image') as CadEntity & { position: Point2D; rotation: number };
+    near(img.position, { x: 300, y: 0 });
+    expect(img.rotation).toBeCloseTo(30 * DEG, 9);
+    // Unique handles, read as code/value pairs; the root dictionary holds both the variables and the pictures.
+    const lines = dxfText.split(/\r?\n/).map((l) => l.trim());
+    const handles: string[] = [];
+    for (let i = 0; i + 1 < lines.length; i += 2) if (lines[i] === '5' && lines[i + 1]) handles.push(lines[i + 1]);
+    expect(lines).toEqual(expect.arrayContaining(['AcDbVariableDictionary', 'ACAD_IMAGE_DICT', 'DICTIONARYVAR', 'IMAGEDEF']));
+    expect(new Set(handles).size).toBe(handles.length);
+    const dwg = (await parseDwg(writeDwgR2000(doc), 'mixed.dwg')).doc;
+    expect(dwg.ucs?.rotation).toBeCloseTo(30 * DEG, 9);
+    near(dwg.ucs!.origin, MR30.origin);
+    expect([dwg.settings.pdmode, dwg.settings.pdsize, dwg.settings.dimLayer]).toEqual([3, 5, 'MAAL10']);
+    expect(dwg.entities.some((e) => e.type === 'dimension' && e.layer === 'MAAL10')).toBe(true);
   });
 });
