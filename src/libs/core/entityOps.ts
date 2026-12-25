@@ -6333,6 +6333,10 @@ export function entityHasStretchPointInBoxes(entity: CadEntity, boxes: readonly 
   switch (entity.type) {
     case 'line':
       return pointInAnyBox(entity.p1, boxes) || pointInAnyBox(entity.p2, boxes);
+    case 'arc': {
+      const { start, end } = arcEndpoints(entity);
+      return pointInAnyBox(start, boxes) || pointInAnyBox(end, boxes) || pointInAnyBox(entity.center, boxes);
+    }
     case 'polyline':
       return entity.vertices.some((v) => pointInAnyBox(v, boxes));
     case 'spline':
@@ -6390,6 +6394,13 @@ export function collectStretchPointsInBoxes(
       pushIf(entity.p1);
       pushIf(entity.p2);
       break;
+    case 'arc': {
+      const { start, end } = arcEndpoints(entity);
+      pushIf(start);
+      pushIf(end);
+      pushIf(entity.center);
+      break;
+    }
     case 'polyline':
       for (const v of entity.vertices) {
         if (out.length >= cap) break;
@@ -6475,6 +6486,34 @@ export function stretchEntityMulti<T extends CadEntity>(
       e.p1 = mvIf(e.p1);
       e.p2 = mvIf(e.p2);
       break;
+    case 'arc': {
+      const { start, end } = arcEndpoints(e);
+      const startIn = pointInAnyBox(start, boxes);
+      const endIn = pointInAnyBox(end, boxes);
+      const centerIn = pointInAnyBox(e.center, boxes);
+      if ((startIn && endIn) || centerIn) {
+        return translateEntity(e, delta.x, delta.y);
+      }
+      if (startIn || endIn) {
+        const oldChord = dist(start, end);
+        const newStart = startIn ? { x: start.x + delta.x, y: start.y + delta.y } : start;
+        const newEnd = endIn ? { x: end.x + delta.x, y: end.y + delta.y } : end;
+        const newChord = dist(newStart, newEnd);
+        if (oldChord > EPS && newChord > EPS) {
+          const oldBulge = arcToBulge(e.startAngle, e.endAngle, !!e.clockwise);
+          const signedSagitta = oldBulge * (oldChord * 0.5);
+          const nextArc = bulgeToArc(newStart, newEnd, (2 * signedSagitta) / newChord);
+          if (nextArc && Number.isFinite(nextArc.radius) && nextArc.radius > EPS) {
+            e.center = nextArc.center;
+            e.radius = nextArc.radius;
+            e.startAngle = nextArc.startAngle;
+            e.endAngle = nextArc.endAngle;
+            e.clockwise = nextArc.clockwise;
+          }
+        }
+      }
+      break;
+    }
     case 'polyline':
       e.vertices = e.vertices.map((v) => {
         const np = mvIf(v);
