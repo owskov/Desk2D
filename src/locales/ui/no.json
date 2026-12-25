@@ -10349,5 +10349,8 @@
   "option:OFFSET::Source layer": "Kildelag",
   "option:OFFSET::Current layer": "Gjeldende lag",
   "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: Laget \"{layer}\" er slått av eller frosset — den nye forskyvningskopien vises ikke før du slår på eller tiner laget.",
-  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Skriv Source (Kildelag) eller Current (Gjeldende lag) for forskyvningslaget."
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Skriv Source (Kildelag) eller Current (Gjeldende lag) for forskyvningslaget.",
+  "OFFSET: Source shape crosses itself — offset skipped.": "OFFSET: Kildeformen krysser seg selv — forskyvning hoppet over.",
+  "OFFSET: No room left at this distance.": "OFFSET: Ingen plass igjen ved denne avstanden.",
+  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET: {count} parallelle deler opprettet med avstanden {distance}."
 }

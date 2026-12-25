@@ -10349,5 +10349,8 @@
   "option:OFFSET::Source layer": "Camada de origem",
   "option:OFFSET::Current layer": "Camada atual",
   "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: A camada \"{layer}\" está desligada ou congelada — a nova cópia deslocada não ficará visível até que você ligue ou descongele essa camada.",
-  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Digite Source (Camada de origem) ou Current (Camada atual) para a camada de deslocamento."
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Digite Source (Camada de origem) ou Current (Camada atual) para a camada de deslocamento.",
+  "OFFSET: Source shape crosses itself — offset skipped.": "OFFSET: A forma de origem cruza-se a si mesma — deslocamento ignorado.",
+  "OFFSET: No room left at this distance.": "OFFSET: Não resta espaço a esta distância.",
+  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET: Criadas {count} partes deslocadas à distância {distance}."
 }

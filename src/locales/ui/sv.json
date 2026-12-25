@@ -10349,5 +10349,8 @@
   "option:OFFSET::Source layer": "Källager",
   "option:OFFSET::Current layer": "Aktuellt lager",
   "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: Lagret \"{layer}\" är avstängt eller fruset — den nya förskjutningskopian syns inte förrän du slår på eller tinar lagret.",
-  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Ange Source (Källager) eller Current (Aktuellt lager) för förskjutningslagret."
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Ange Source (Källager) eller Current (Aktuellt lager) för förskjutningslagret.",
+  "OFFSET: Source shape crosses itself — offset skipped.": "OFFSET: Källformen korsar sig själv — förskjutning hoppades över.",
+  "OFFSET: No room left at this distance.": "OFFSET: Inget utrymme kvar vid detta avstånd.",
+  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET: {count} parallella delar skapade på avståndet {distance}."
 }

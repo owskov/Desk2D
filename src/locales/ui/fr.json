@@ -10349,5 +10349,8 @@
   "option:OFFSET::Source layer": "Calque source",
   "option:OFFSET::Current layer": "Calque courant",
   "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET : Le calque « {layer} » est désactivé ou gelé — la nouvelle copie décalée ne sera pas visible tant que vous n'aurez pas activé ou libéré ce calque.",
-  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET : Saisissez Source (Calque source) ou Current (Calque courant) pour le calque de décalage."
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET : Saisissez Source (Calque source) ou Current (Calque courant) pour le calque de décalage.",
+  "OFFSET: Source shape crosses itself — offset skipped.": "OFFSET : la forme source se croise elle-même — décalage ignoré.",
+  "OFFSET: No room left at this distance.": "OFFSET : plus de place disponible à cette distance.",
+  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET : {count} parties décalées créées à la distance {distance}."
 }

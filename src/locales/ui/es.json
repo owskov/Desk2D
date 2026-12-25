@@ -10349,5 +10349,8 @@
   "option:OFFSET::Source layer": "Capa de origen",
   "option:OFFSET::Current layer": "Capa actual",
   "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: La capa \"{layer}\" está desactivada o inutilizada — la nueva copia desfasada no será visible hasta que usted active o reutilice esa capa.",
-  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Escriba Source (Capa de origen) o Current (Capa actual) para la capa de desfase."
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Escriba Source (Capa de origen) o Current (Capa actual) para la capa de desfase.",
+  "OFFSET: Source shape crosses itself — offset skipped.": "OFFSET: La forma de origen se cruza a sí misma — desfase omitido.",
+  "OFFSET: No room left at this distance.": "OFFSET: No queda espacio a esta distancia.",
+  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET: Se crearon {count} partes desfasadas a la distancia {distance}."
 }

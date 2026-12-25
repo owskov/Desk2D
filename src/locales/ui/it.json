@@ -10349,5 +10349,8 @@
   "option:OFFSET::Source layer": "Layer origine",
   "option:OFFSET::Current layer": "Layer corrente",
   "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: Il layer \"{layer}\" è spento o congelato — la nuova copia di offset non è visibile finché non accendi o scongeli quel layer.",
-  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Inserisci Source (Layer origine) o Current (Layer corrente) per il layer di offset."
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Inserisci Source (Layer origine) o Current (Layer corrente) per il layer di offset.",
+  "OFFSET: Source shape crosses itself — offset skipped.": "OFFSET: la forma di origine si interseca — offset saltato.",
+  "OFFSET: No room left at this distance.": "OFFSET: nessuno spazio rimasto a questa distanza.",
+  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET: create {count} parti in offset alla distanza {distance}."
 }

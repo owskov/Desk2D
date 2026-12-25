@@ -10349,5 +10349,8 @@
   "option:OFFSET::Source layer": "Warstwa źródłowa",
   "option:OFFSET::Current layer": "Bieżąca warstwa",
   "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: Warstwa „{layer}” jest wyłączona lub zamrożona — nowa odsunięta kopia nie będzie widoczna, dopóki nie włączysz lub nie odmrozisz tej warstwy.",
-  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Wpisz Source (Warstwa źródłowa) lub Current (Bieżąca warstwa) dla warstwy odsunięcia."
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Wpisz Source (Warstwa źródłowa) lub Current (Bieżąca warstwa) dla warstwy odsunięcia.",
+  "OFFSET: Source shape crosses itself — offset skipped.": "OFFSET: Kształt źródłowy przecina sam siebie — pominięto odsunięcie.",
+  "OFFSET: No room left at this distance.": "OFFSET: Brak miejsca przy tej odległości.",
+  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET: Utworzono {count} odsunięte części w odległości {distance}."
 }

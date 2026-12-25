@@ -10416,5 +10416,8 @@
   "option:OFFSET::Source layer": "Kaynak katman",
   "option:OFFSET::Current layer": "Geçerli katman",
   "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: \"{layer}\" katmanı kapalı veya dondurulmuş — yeni öteleme kopyası bu katmanı açana veya çözene kadar görünmez.",
-  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Öteleme katmanı için Source (Kaynak katman) veya Current (Geçerli katman) girin."
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Öteleme katmanı için Source (Kaynak katman) veya Current (Geçerli katman) girin.",
+  "OFFSET: Source shape crosses itself — offset skipped.": "OFFSET: Kaynak şekil kendiyle kesişiyor — öteleme atlandı.",
+  "OFFSET: No room left at this distance.": "OFFSET: Bu mesafede yer kalmadı.",
+  "OFFSET: Created {count} offset parts at distance {distance}.": "OFFSET: {distance} mesafede {count} ötelenmiş parça oluşturuldu."
 }
