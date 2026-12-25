@@ -285,7 +285,7 @@
         "HATCH (H, BH) füllt geschlossene Umgrenzungen mit Standard-CAD-Mustern (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX usw.) und bleibt assoziativ, wenn sich Umgrenzungen verschieben.",
         "GRADIENT füllt den angeklickten Bereich mit einem weichen Zweifarben-Farbverlauf (gleiche Bereichserkennung wie HATCH).",
         "Verwenden Sie MLINE für parallele Doppelwände, WIPEOUT zum Abdecken darunterliegender Geometrie und REVCLOUD für Revisionswolken.",
-        "Öffnen Sie Start › Zeichnen · Weitere Kurven für Ring (DONUT — geben Sie Innen- und Außendurchmesser an und setzen Sie gefüllte Ringe mit OSNAP bis Eingabe oder Esc), KLinie (XLINE — unendliche Konstruktionslinien) und Strahl (RAY — einseitige Konstruktionsstrahlen)."
+        "Öffnen Sie Start › Zeichnen · Weitere Kurven für Ring (DONUT — geben Sie Innen- und Außendurchmesser an und setzen Sie gefüllte Ringe mit OSNAP bis Enter oder Esc), KLinie (XLINE — unendliche Konstruktionslinien) und Strahl (RAY — einseitige Konstruktionsstrahlen)."
       ]
     },
     "regions-fills-curves": {

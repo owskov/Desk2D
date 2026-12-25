@@ -10121,8 +10121,8 @@
   "More curves: Donut, XLine, Ray": "Altre curve: Anello, Linea cost., Raggio",
   "prompt.donut.specifyInsideDiameter": "Specifica il diametro interno <{v0}>:",
   "prompt.donut.specifyOutsideDiameter": "Specifica il diametro esterno <{v0}>:",
-  "DONUT: Enter inside diameter or press Enter for {value}.": "DONUT: Inserisci il diametro interno o premi Invio per {value}.",
-  "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT: Inserisci il diametro esterno o premi Invio per {value}.",
+  "DONUT: Enter inside diameter or press Enter for {value}.": "DONUT: Inserisci il diametro interno o premi Enter per {value}.",
+  "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT: Inserisci il diametro esterno o premi Enter per {value}.",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: Il diametro interno deve essere 0 o maggiore.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Il diametro esterno deve essere maggiore di 0.",
   "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Il diametro esterno deve essere almeno pari al diametro interno ({value})."

@@ -290,7 +290,7 @@
         "HATCH (H, BH) remplit des contours fermés avec des motifs CAO standard (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) et reste associatif lorsque les contours sont déplacés.",
         "GRADIENT remplit la zone dans laquelle vous cliquez avec un dégradé bicolore lisse (même détection de zone que HATCH).",
         "Utilisez MLINE pour des doubles murs parallèles, WIPEOUT (Nettoyer / Masque) pour masquer la géométrie sous-jacente et REVCLOUD pour des nuages de révision.",
-        "Ouvrez Accueil › Dessiner · Plus de courbes pour Anneau (DONUT — indiquez les diamètres intérieur et extérieur puis placez des anneaux pleins avec OSNAP jusqu’à Entrée ou Échap), Droite (XLINE — droites de construction infinies) et Demi-droite (RAY — demi-droites de construction)."
+        "Ouvrez Début › Dessiner · Plus de courbes pour Anneau (DONUT — indiquez les diamètres intérieur et extérieur puis placez des anneaux pleins avec OSNAP jusqu’à Enter ou Esc), Droite (XLINE — droites de construction infinies) et Demi-droite (RAY — demi-droites de construction)."
       ]
     },
     "regions-fills-curves": {
@@ -333,7 +333,7 @@
         "Choisissez Joint (jeu entre éléments) ou Entraxe en unités de dessin, Grille / Joints décalés / Appareillage au tiers, la rotation et le comportement en bordure : éléments découpés (carrelage), éléments entiers uniquement, ou tout élément dont le centre est à l'intérieur (plantes). Utilisez Ctrl+clic sur plusieurs éléments pour les mélanger.",
         "Cliquez à l'intérieur des zones sur le dessin : les trous et îlots restent vides, l'aperçu affiche d'abord le résultat et la Ligne de commande indique le décompte (entiers + découpés) ainsi que l'aire — utilisez « Copier la liste de matériaux » dans la boîte de dialogue pour un tableur.",
         "GRADIENT utilise la même détection de zone que HATCH : le contour en pointillés montre ce qui sera rempli, les trous sont préservés et le remplissage suit son contour lorsque la forme est modifiée. Les couleurs et l'angle se règlent dans l'onglet Dégradé des paramètres Hachures et dégradé.",
-        "Accueil › Dessiner · Plus de courbes : Anneau (anneau plein), Droite (droite de construction infinie), Demi-droite (demi-droite de construction), Main levée (SKETCH — maintenez le bouton de la souris enfoncé et glissez), Spline CV (spline à points de contrôle), Arc elliptique (portion d’ellipse), Raccord lisse (transition douce entre extrémités ouvertes) et Spirale (spirale 2D plane avec tours et sens).",
+        "Début › Dessiner · Plus de courbes : Anneau (anneau plein), Droite (droite de construction infinie), Demi-droite (demi-droite de construction), Main levée (SKETCH — maintenez le bouton de la souris enfoncé et glissez), Spline CV (spline à points de contrôle), Arc elliptique (portion d’ellipse), Raccord lisse (transition douce entre extrémités ouvertes) et Spirale (spirale 2D plane avec tours et sens).",
         "Par défaut, Blend ajoute une spline tangente. Choisissez « Résultat : Polyligne jointe » pour remplacer deux courbes de même largeur par un seul tracé modifiable de cette largeur. Le tracé joint hérite des propriétés d'affichage de la première courbe. Les portions de spline sont approchées par des segments de polyligne."
       ],
       "tips": [
@@ -392,7 +392,7 @@
       "steps": [
         "Transformez les objets sélectionnés avec MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) et STRETCH (S).",
         "Dans TRIM, utilisez Choisir l'arête de coupe pour limiter la coupe suivante à un seul contour. C'est utile lorsque l'original et une copie décalée coupent le même cercle.",
-        "Nettoyez les intersections avec TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), Coupure / BREAK (BR — dans Accueil › Modifier à côté d’Ajuster) et JOIN (J). Graduer / DIVIDE (DIV) ne coupe pas les objets : la commande place des points ou des blocs régulièrement espacés le long d’une courbe.",
+        "Nettoyez les intersections avec TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), Coupure / BREAK (BR — dans Début › Modifier à côté d’Ajuster) et JOIN (J). Graduer / DIVIDE (DIV) ne coupe pas les objets : la commande place des points ou des blocs régulièrement espacés le long d’une courbe.",
         "TRIM et BREAK fonctionnent aussi sur les ellipses, arcs d’ellipse et splines ouvertes ou fermées ; STRETCH déplace une extrémité d’un arc en conservant l’autre extrémité et la flèche ; JOIN fusionne les lignes colinéaires en une seule ligne et les arcs d’un même cercle en un seul arc ; LENGTHEN agit sur les polylignes ouvertes (en conservant centre et rayon des arcs d’extrémité) et les splines ouvertes.",
         "Utilisez BREAKATPOINT pour couper un objet en un seul point désigné.",
         "Créez des géométries parallèles avec OFFSET (O) ou des répétitions avec ARRAY (Réseau rectangulaire, polaire ou le long d'une trajectoire).",

@@ -1027,7 +1027,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="BREAK" label="Break" title="Break a line, polyline, circle, arc, ellipse, or spline between two picked points" />
-                  <ToolBtn cmd="ALIGN" label="Align" icon="ROTATE" title="Align objects using two pairs of points" />
+                  <ToolBtn cmd="ALIGN" label="Align" icon="ROTATE" title={trBi('Align objects using two pairs of points', 'Juster objekter med to punktpar', props.uiLang)} />
                   <ToolBtn cmd="DIVIDE" label="Divide" icon="POINT" title="Place evenly spaced points along a curve without cutting it" />
                 </div>
                 <div className="ribbon-col">

@@ -274,7 +274,7 @@
         "HATCH (H, BH) rellena contornos cerrados con patrones CAD estándar (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) y se mantiene asociativo cuando se mueven los contornos.",
         "GRADIENT rellena el área en la que haces clic con un degradado suave de dos colores (con la misma detección de áreas que HATCH).",
         "Usa MLINE para muros dobles paralelos, WIPEOUT para ocultar geometría subyacente y REVCLOUD para nubes de revisión.",
-        "Abra Inicio › Dibujo · Más curvas para Arandela (DONUT — indique el diámetro interior y exterior y coloque anillos rellenos con OSNAP hasta pulsar Intro o Esc), Línea aux. (XLINE — líneas de construcción infinitas) y Rayo (RAY — semirrectas de construcción)."
+        "Abra Inicio › Dibujo · Más curvas para Arandela (DONUT — indique el diámetro interior y exterior y coloque anillos rellenos con OSNAP hasta pulsar Enter o Esc), Línea aux. (XLINE — líneas de construcción infinitas) y Rayo (RAY — semirrectas de construcción)."
       ]
     },
     "regions-fills-curves": {

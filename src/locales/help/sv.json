@@ -284,7 +284,7 @@
         "HATCH (H, BH) fyller slutna konturer med standardiserade CAD-mönster (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX m.fl.) och förblir associativ när konturen flyttas.",
         "GRADIENT fyller ytan du klickar i med en mjuk tvåfärgad övertoning (samma ytdetektering som HATCH).",
         "Använd MLINE för parallella dubbelväggar, WIPEOUT (täckyta) för att dölja underliggande geometri och REVCLOUD för revisionsmoln.",
-        "Öppna Hem › Rita · Fler kurvor för Ring (DONUT — ange inner- och ytterdiameter och placera fyllda ringar med OSNAP tills Enter eller Esc), Konstr.linje (XLINE — oändliga konstruktionslinjer) och Stråle (RAY — enkelriktade konstruktionsstrålar)."
+        "Öppna Start › Rita · Fler kurvor för Ring (DONUT — ange inner- och ytterdiameter och placera fyllda ringar med OSNAP tills Enter eller Esc), Konstr.linje (XLINE — oändliga konstruktionslinjer) och Stråle (RAY — enkelriktade konstruktionsstrålar)."
       ]
     },
     "regions-fills-curves": {
@@ -320,7 +320,7 @@
         "Välj Fog (mellanrum mellan objekt) eller Centrum-till-centrum-avstånd i ritningsenheter, Rutnät / Halvförband / ⅓-förband, rotation och hur kanterna ska hanteras: kapade objekt (plattor), bara hela objekt eller varje objekt vars centrum ligger innanför (växter). Ctrl+klicka på flera objekt för att blanda dem.",
         "Klicka inne i ytor i ritningen: hål och öar lämnas tomma, förhandsvisningen visar resultatet först och kommandoraden listar antalet (hela + kapade) samt arean — använd ”Kopiera materiallista” i dialogen för kalkylblad.",
         "GRADIENT använder samma ytdetektering som HATCH: den streckade konturen visar vad som fylls, hål bevaras och fyllningen följer sin kontur när formen redigeras. Färger och vinkel finns på fliken Gradient i inställningarna för Skraffering och gradient.",
-        "Hem › Rita · Fler kurvor: Ring (fylld ring), Konstr.linje (oändlig konstruktionslinje), Stråle (enkelriktad konstruktionsstråle), Frihand (SKETCH — håll ned musknappen och dra), CV-spline (kontrollpunktsspline), Ellipsbåge (del av en ellips), Övergång (mjuk övergång mellan öppna kurvändar) och Spiral (plan 2D-spiral med varv och riktning).",
+        "Start › Rita · Fler kurvor: Ring (fylld ring), Konstr.linje (oändlig konstruktionslinje), Stråle (enkelriktad konstruktionsstråle), Frihand (SKETCH — håll ned musknappen och dra), CV-spline (kontrollpunktsspline), Ellipsbåge (del av en ellips), Övergång (mjuk övergång mellan öppna kurvändar) och Spiral (plan 2D-spiral med varv och riktning).",
         "Blend lägger som standard till en tangerande spline. Välj ”Resultat: Sammanfogad polylinje” för att ersätta två kurvor med samma bredd med en enda redigerbar bana med den bredden. Den sammanfogade banan ärver visningsegenskaper från den första kurvan. Splinedelar approximeras med polylinjesegment."
       ],
       "tips": [
@@ -378,7 +378,7 @@
       "steps": [
         "Transformera markerade objekt med MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) och STRETCH (S).",
         "I TRIM kan du använda Välj skärkant för att begränsa nästa snitt till en kontur. Det hjälper när originalet och en förskjuten kopia korsar samma cirkel.",
-        "Rensa korsningar med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), Bryt / BREAK (BR — på Hem › Ändra intill Trimma) och JOIN (J). Indela / DIVIDE (DIV) kapar inte objekt — den placerar jämnt fördelade punkter eller block längs en kurva.",
+        "Rensa korsningar med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), Bryt / BREAK (BR — på Start › Ändra intill Trimma) och JOIN (J). Indela / DIVIDE (DIV) kapar inte objekt — den placerar jämnt fördelade punkter eller block längs en kurva.",
         "TRIM och BREAK fungerar även på ellipser, ellipsbågar samt öppna och slutna splines; STRETCH flyttar en ändpunkt på en båge medan den andra änden och båghöjden bevaras; JOIN slår samman kollineära linjer till en linje och bågar på samma cirkel till en båge; och LENGTHEN fungerar på öppna polylinjer (med bevarat centrum och radie på ändbågar) och öppna splines.",
         "Använd BREAKATPOINT för att dela ett objekt vid en enskild vald punkt.",
         "Skapa parallell geometri med OFFSET (O) eller mönsterkopior med ARRAY (rektangulär, polär eller längs bana).",

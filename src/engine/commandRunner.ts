@@ -4827,8 +4827,8 @@ function handleCommandPointInner(
           nextState: state,
           logs: [
             state.mode === 'IN'
-              ? historyLine('DONUT: Enter inside diameter or press Enter for {value}.', { value: innerD })
-              : historyLine('DONUT: Enter outside diameter or press Enter for {value}.', { value: outerD }),
+              ? `DONUT: Enter inside diameter or press Enter for ${innerD}.`
+              : `DONUT: Enter outside diameter or press Enter for ${outerD}.`,
           ],
         };
       }
@@ -7693,19 +7693,19 @@ function handleCommandInputInner(
       };
     }
     if (state.name === 'DONUT' && state.mode === 'OUT') {
-      const dIn = state.numbers?.[0] ?? doc.settings.donutInner;
+      const curInner = state.numbers?.[0] ?? doc.settings.donutInner;
       const rawOut = state.numbers?.[1] ?? doc.settings.donutOuter;
-      const dOut = rawOut >= dIn && rawOut > 0 ? rawOut : dIn + (doc.settings.units === 'in' ? 0.25 : 10);
+      const curOuter = rawOut >= curInner && rawOut > 0 ? rawOut : curInner + (doc.settings.units === 'in' ? 0.25 : 10);
       return {
         nextState: {
           ...state,
           step: 1,
           mode: undefined,
-          numbers: [dIn, dOut],
-          prompt: `DONUT Specify center point (Inner Ø=${dIn}, Outer Ø=${dOut}) or [Diameters]:`,
+          numbers: [curInner, curOuter],
+          prompt: `DONUT Specify center point (Inner Ø=${curInner}, Outer Ø=${curOuter}) or [Diameters]:`,
           options: [{ label: 'Diameters', keyword: 'D' }],
         },
-        docPatch: (d) => ({ ...d, settings: { ...d.settings, donutInner: dIn, donutOuter: dOut } }),
+        docPatch: (d) => ({ ...d, settings: { ...d.settings, donutInner: curInner, donutOuter: curOuter } }),
       };
     }
     if (state.name === 'POLYGON' && state.step === 0 && state.mode === 'I') {
@@ -8654,7 +8654,7 @@ function handleCommandInputInner(
     }
     if (state.mode === 'IN' && parsed.kind === 'number') {
       if (parsed.value < 0) {
-        return { nextState: state, logs: [historyLine('DONUT: Inside diameter must be 0 or greater.')] };
+        return { nextState: state, logs: ['DONUT: Inside diameter must be 0 or greater.'] };
       }
       const nextOut = curOut >= parsed.value && curOut > 0 ? curOut : parsed.value + stepBump;
       return {
@@ -8669,12 +8669,12 @@ function handleCommandInputInner(
     }
     if (state.mode === 'OUT' && parsed.kind === 'number') {
       if (parsed.value <= 0) {
-        return { nextState: state, logs: [historyLine('DONUT: Outside diameter must be greater than 0.')] };
+        return { nextState: state, logs: ['DONUT: Outside diameter must be greater than 0.'] };
       }
       if (parsed.value < curIn) {
         return {
           nextState: state,
-          logs: [historyLine('DONUT: Outside diameter must be at least the inside diameter ({value}).', { value: curIn })],
+          logs: [`DONUT: Outside diameter must be at least the inside diameter (${curIn}).`],
         };
       }
       return {
