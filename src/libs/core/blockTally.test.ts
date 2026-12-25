@@ -8,6 +8,7 @@ import {
   countDrawingObjects,
   createBlankDocument,
   createCountTableEntity,
+  explodeEntity,
   type InsertEntity,
   makeBaseProps,
 } from '@core/index';
@@ -269,5 +270,194 @@ describe('Large drawing: the count per block definition is worked out once and r
     expect(chair.count).toBe(20_000 * 60);
     expect(bom.rows.find((r) => r.values.name === 'TABLE')?.values.qty).toBe(200_000);
     expect(ms).toBeLessThan(4000);
+  });
+
+  it('reuses memoized clipped-nested block counts across many copies (sub-linear scaling)', () => {
+    const makeDoc = (copies: number) => {
+      const d = createBlankDocument('large-clipped', 'mm');
+      def(d, 'LEAF', [
+        { ...base(d), id: 'lf', type: 'line', layer: '0', p1: { x: -5, y: 0 }, p2: { x: 5, y: 0 } } as CadEntity,
+      ]);
+      def(d, 'MID', [ins(d, 'm-l1', 'LEAF', 20, 20), ins(d, 'm-l2', 'LEAF', 200, 20)]);
+      def(d, 'TOP', [
+        ins(d, 't-m', 'MID', 0, 0, {
+          clipPolygon: [{ x: 0, y: 0 }, { x: 60, y: 0 }, { x: 60, y: 60 }, { x: 0, y: 60 }],
+        }),
+      ]);
+      for (let i = 0; i < copies; i++) d.entities.push(ins(d, `top${i}`, 'TOP', i * 500));
+      return d;
+    };
+    const small = makeDoc(50);
+    const large = makeDoc(10_000);
+    // Warm up JIT on small first
+    expect(item(small, 'LEAF')?.count).toBe(50);
+    const t0 = performance.now();
+    const sCount = item(small, 'LEAF')!;
+    const sBom = bomQty(small, 'LEAF');
+    const dtSmall = Math.max(0.5, performance.now() - t0);
+    const t1 = performance.now();
+    const lCount = item(large, 'LEAF')!;
+    const lBom = bomQty(large, 'LEAF');
+    const dtLarge = performance.now() - t1;
+    expect(sCount.count).toBe(50);
+    expect(sBom).toBe(50);
+    expect(lCount.count).toBe(10_000);
+    expect(lBom).toBe(10_000);
+    // 200x more copies should not scale by 200x because TOP's clipped MID is evaluated once and reused.
+    expect(dtLarge).toBeLessThan(Math.max(dtSmall * 80, 1500));
+  });
+});
+
+describe('Clipped blocks: COUNT and BOM match canvas and EXPLODE at every nesting level', () => {
+  const rect = (x0: number, y0: number, x1: number, y1: number) => [
+    { x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 },
+  ];
+  const line = (doc: CadDocument, id: string, x1: number, y1: number, x2: number, y2: number, lyr = '0'): CadEntity =>
+    ({ ...base(doc), id, layer: lyr, type: 'line', p1: { x: x1, y: y1 }, p2: { x: x2, y: y2 } }) as CadEntity;
+
+  it('clipped MID inside unclipped TOP counts only the LEAF kept by the clip (COUNT and BOM)', () => {
+    const d = createBlankDocument('nested-clip', 'mm');
+    def(d, 'LEAF', [line(d, 'lf', -10, 0, 10, 0)]);
+    def(d, 'MID', [ins(d, 'm-l1', 'LEAF', 25, 25), ins(d, 'm-l2', 'LEAF', 200, 25)]);
+    def(d, 'TOP', [ins(d, 't-m', 'MID', 0, 0, { clipPolygon: rect(0, 0, 60, 60) })]);
+    const top = ins(d, 'top', 'TOP', 100, 100);
+    d.entities.push(top);
+
+    const explodedLines = (explodeEntity(top, d) ?? []).filter((e) => e.type === 'line');
+    expect(explodedLines).toHaveLength(1);
+    expect(item(d, 'TOP')).toMatchObject({ count: 1, looseCount: 1, nestedCount: 0 });
+    expect(item(d, 'MID')).toMatchObject({ count: 1, looseCount: 0, nestedCount: 1 });
+    expect(item(d, 'LEAF')).toMatchObject({ count: 1, looseCount: 0, nestedCount: 1 });
+    expect(bomQty(d, 'TOP')).toBe(1);
+    expect(bomQty(d, 'MID')).toBe(1);
+    expect(bomQty(d, 'LEAF')).toBe(1);
+  });
+
+  it('top-level clipped and unclipped copies of the same block on the same layer are counted independently', () => {
+    const d = createBlankDocument('mixed-top-clip', 'mm');
+    def(d, 'STOOL', [line(d, 's', -10, 0, 10, 0)]);
+    def(d, 'ISLAND', [ins(d, 's1', 'STOOL', 20, 0), ins(d, 's2', 'STOOL', 100, 0), ins(d, 's3', 'STOOL', 200, 0)]);
+    d.entities.push(
+      ins(d, 'i-full', 'ISLAND', 0, 0),
+      ins(d, 'i-clip', 'ISLAND', 0, 500, { clipPolygon: rect(-5, 480, 50, 520) }),
+    );
+    expect(item(d, 'ISLAND')).toMatchObject({ count: 2, looseCount: 2, nestedCount: 0 });
+    expect(item(d, 'STOOL')).toMatchObject({ count: 4, looseCount: 0, nestedCount: 4 });
+    expect(bomQty(d, 'STOOL')).toBe(4);
+  });
+
+  it('multi-level clipped inside clipped (3 levels) counts only leaves surviving all clips', () => {
+    const d = createBlankDocument('clip-in-clip', 'mm');
+    def(d, 'LEAF', [line(d, 'lf', -4, 0, 4, 0)]);
+    def(d, 'SUB', [
+      ins(d, 'l-in', 'LEAF', 20, 20),       // inside SUB, MID, TOP
+      ins(d, 'l-out-sub', 'LEAF', 80, 20),  // outside SUB clip (0..50)
+      ins(d, 'l-out-mid', 'LEAF', 40, 20),  // inside SUB clip (0..50), outside MID clip (0..30)
+      ins(d, 'l-out-top', 'LEAF', 20, 40),  // inside SUB (y<=50) & MID (y<=50), outside TOP clip (y<=30)
+    ]);
+    def(d, 'MID', [ins(d, 'm-s', 'SUB', 0, 0, { clipPolygon: rect(0, 0, 50, 50) })]);
+    def(d, 'TOP', [ins(d, 't-m', 'MID', 0, 0, { clipPolygon: rect(0, 0, 30, 50) })]);
+    const top = ins(d, 'top', 'TOP', 0, 0, { clipPolygon: rect(0, 0, 100, 30) });
+    d.entities.push(top);
+
+    const explodedLines = (explodeEntity(top, d) ?? []).filter((e) => e.type === 'line');
+    expect(explodedLines).toHaveLength(1);
+    expect(item(d, 'LEAF')).toMatchObject({ count: 1, nestedCount: 1 });
+    expect(item(d, 'SUB')).toMatchObject({ count: 1, nestedCount: 1 });
+    expect(item(d, 'MID')).toMatchObject({ count: 1, nestedCount: 1 });
+    expect(bomQty(d, 'LEAF')).toBe(1);
+
+    // If TOP's clip only covers the area MID already clipped out, neither MID nor SUB nor LEAF survives.
+    const topEmpty = ins(d, 'top-empty', 'TOP', 0, 0, { clipPolygon: rect(35, 0, 90, 50) });
+    d.entities = [topEmpty];
+    expect(explodeEntity(topEmpty, d)).toHaveLength(0);
+    expect(item(d, 'MID')).toBeUndefined();
+    expect(item(d, 'SUB')).toBeUndefined();
+    expect(item(d, 'LEAF')).toBeUndefined();
+    expect(bomQty(d, 'LEAF')).toBeUndefined();
+  });
+
+  it('mirrored and rotated clipped blocks match EXPLODE at top level and when nested', () => {
+    const d = createBlankDocument('mirror-rot-clip', 'mm');
+    def(d, 'LEAF', [line(d, 'lf', -5, 0, 5, 0)]);
+    // In MID local space: l1 at (20, 0), l2 at (80, 0).
+    // MID is placed in TOP mirrored (scaleX=-1) at (100, 0): l1 -> (80, 0), l2 -> (20, 0).
+    // MID's clip in TOP space is x in [0..50] -> keeps ONLY l2 (at x=20), cuts l1 (at x=80)!
+    def(d, 'MID', [ins(d, 'm-l1', 'LEAF', 20, 0), ins(d, 'm-l2', 'LEAF', 80, 0)]);
+    def(d, 'TOP', [
+      ins(d, 't-m', 'MID', 100, 0, { scaleX: -1, clipPolygon: rect(0, -20, 50, 20) }),
+    ]);
+    // Place TOP rotated 90 deg and mirrored in Y, plus an outer world clip that keeps (0, -20..0) -> TOP(20,0) rotated 90° is (0, 20), scaleY=-1 -> (0, -20)... let's check directly with explodeEntity!
+    const topUnclipped = ins(d, 'top-u', 'TOP', 10, 10, { scaleX: -1, scaleY: 1, rotation: Math.PI / 3 });
+    d.entities = [topUnclipped];
+    expect((explodeEntity(topUnclipped, d) ?? []).filter((e) => e.type === 'line')).toHaveLength(1);
+    expect(item(d, 'LEAF')?.count).toBe(1);
+    expect(bomQty(d, 'LEAF')).toBe(1);
+
+    // Now rotate TOP 90 deg around origin: in TOP space l2 is at (20, 0) -> world (0, 20).
+    // World clip around (0, 20) keeps it; world clip around (0, 80) cuts it out.
+    const topKept = ins(d, 'top-k', 'TOP', 0, 0, { rotation: Math.PI / 2, clipPolygon: rect(-15, 5, 15, 35) });
+    d.entities = [topKept];
+    expect((explodeEntity(topKept, d) ?? []).filter((e) => e.type === 'line')).toHaveLength(1);
+    expect(item(d, 'LEAF')?.count).toBe(1);
+    expect(bomQty(d, 'LEAF')).toBe(1);
+
+    const topCut = ins(d, 'top-c', 'TOP', 0, 0, { rotation: Math.PI / 2, clipPolygon: rect(-15, 65, 15, 95) });
+    d.entities = [topCut];
+    expect((explodeEntity(topCut, d) ?? []).filter((e) => e.type === 'line')).toHaveLength(0);
+    expect(item(d, 'LEAF')).toBeUndefined();
+    expect(bomQty(d, 'LEAF')).toBeUndefined();
+  });
+
+  it('off, frozen and hidden layers inside clipped blocks are excluded unless includeHidden is set', () => {
+    const d = createBlankDocument('clip-layers', 'mm');
+    layer(d, 'OFF', { visible: false });
+    layer(d, 'FROZEN', { frozen: true });
+    def(d, 'LEAF', [line(d, 'lf', -5, 0, 5, 0)]);
+    // LEAF_MIXED has visible geometry OUTSIDE the clip and off-layer geometry INSIDE the clip.
+    def(d, 'LEAF_MIXED', [line(d, 'vis-out', 150, 0, 170, 0, '0'), line(d, 'off-in', -5, 0, 5, 0, 'OFF')]);
+    def(d, 'MID', [
+      ins(d, 'l-vis', 'LEAF', 20, 20),
+      { ...ins(d, 'l-off', 'LEAF', 25, 20), layer: 'OFF' } as InsertEntity,
+      { ...ins(d, 'l-frz', 'LEAF', 30, 20), layer: 'FROZEN' } as InsertEntity,
+      ins(d, 'l-hid', 'LEAF', 35, 20, { visible: false }),
+      ins(d, 'l-out', 'LEAF', 200, 20),
+      ins(d, 'l-mix', 'LEAF_MIXED', 20, 20),
+    ]);
+    def(d, 'TOP', [ins(d, 't-m', 'MID', 0, 0, { clipPolygon: rect(0, 0, 60, 60) })]);
+    d.entities = [ins(d, 'top', 'TOP')];
+
+    expect(item(d, 'LEAF')).toMatchObject({ count: 1, nestedCount: 1 });
+    expect(item(d, 'LEAF_MIXED')).toBeUndefined();
+    expect(bomQty(d, 'LEAF')).toBe(1);
+    expect(bomQty(d, 'LEAF_MIXED')).toBeUndefined();
+    // With includeHidden, the 3 hidden LEAFs inside the clip + the visible one = 4 (the clipped-out l-out still stays excluded!),
+    // and LEAF_MIXED's off-layer line inside the clip makes it count as 1.
+    expect(bomQty(d, 'LEAF', { includeHidden: true })).toBe(4);
+    expect(bomQty(d, 'LEAF_MIXED', { includeHidden: true })).toBe(1);
+  });
+
+  it('self-referencing rings inside clipped blocks do not hang and are reported', () => {
+    const d = createBlankDocument('clip-rings', 'mm');
+    def(d, 'LEAF', [line(d, 'lf', -4, 0, 4, 0)]);
+    def(d, 'B', [line(d, 'bl', -5, 0, 5, 0), ins(d, 'b-a', 'A', 10, 0), ins(d, 'b-l', 'LEAF', 200, 0)]);
+    def(d, 'A', [ins(d, 'a-b', 'B', 20, 20), ins(d, 'a-self', 'A', 25, 20)]);
+    def(d, 'TOP', [ins(d, 't-a', 'A', 0, 0, { clipPolygon: rect(0, 0, 60, 60) })]);
+    d.entities = [ins(d, 'top', 'TOP')];
+
+    const r = countDrawingObjects(d);
+    const get = (n: string) => r.items.find((i) => i.key === n);
+    expect(get('TOP')).toMatchObject({ count: 1, looseCount: 1, nestedCount: 0 });
+    expect(get('A')).toMatchObject({ count: 1, looseCount: 0, nestedCount: 1 });
+    expect(get('B')).toMatchObject({ count: 1, looseCount: 0, nestedCount: 1 });
+    expect(get('LEAF')).toBeUndefined();
+    expect(r.rings).toContain('A');
+    expect(r.warnings.join(' ')).toMatch(/contains itself/);
+
+    // Top-level clipped ring also reports ring and terminates.
+    d.entities = [ins(d, 'a-top', 'A', 0, 0, { clipPolygon: rect(0, 0, 60, 60) })];
+    const r2 = countDrawingObjects(d);
+    expect(r2.items.find((i) => i.key === 'B')?.count).toBe(1);
+    expect(r2.rings).toContain('A');
   });
 });

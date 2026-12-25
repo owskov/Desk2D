@@ -1,6 +1,12 @@
-import type { CadDocument, InsertEntity } from './types';
+import { matApply, matBlockTransform, matMultiply, type Matrix2D, type Point2D } from '@geom/index';
+import type { CadDocument, CadEntity, InsertEntity } from './types';
 import { getLayer } from './colors';
-import { getVisibleBlockEntities } from './entityOps';
+import {
+  clipEntitiesToPolygon,
+  getVisibleBlockEntities,
+  MAX_BLOCK_RECURSION_DEPTH,
+  resolveInsertEntities,
+} from './entityOps';
 
 // count-blokke-i-blokke-01: the one count of blocks inside other blocks that COUNT, the parts list (BOM), their tables
 // and the CSV all use, so they always give the same numbers.
@@ -39,6 +45,11 @@ interface Contents {
 
 const EMPTY: Contents = { copies: [], names: new Set() };
 
+const hasClip = (e: InsertEntity): boolean => Boolean(e.clipPolygon && e.clipPolygon.length >= 3);
+
+const hasVisibleGeometry = (entities: readonly CadEntity[]): boolean =>
+  entities.some((e) => e.type !== 'xref' || (e.loaded && e.entities.length > 0));
+
 export interface BlockTally {
   /** All block copies inside one copy of `insert` drawn on `layer` (all levels, multiplied). */
   contentsOf(insert: InsertEntity, layer?: string): readonly NestedBlockCopy[];
@@ -65,6 +76,81 @@ export function createBlockTally(doc: CadDocument, opts: BlockTallyOptions = {})
   const rings = new Set<string>();
   // The lowest stack position a ring was cut at while working out the current definition.
   let cutAt = Infinity;
+
+  const survivesClips = (
+    child: InsertEntity,
+    childLayer: string,
+    parentMatrix: Matrix2D,
+    clips: readonly (readonly Point2D[])[],
+  ): boolean => {
+    let resolved = resolveInsertEntities(
+      child,
+      doc,
+      stack.length,
+      new Set(stack),
+      parentMatrix,
+      childLayer,
+      { applyLayerVisibility: !includeHidden },
+    );
+    if (!includeHidden) {
+      resolved = resolved.filter((e) => e.visible !== false && shown(e.layer));
+    }
+    let visible: CadEntity[] = resolved;
+    for (const poly of clips) {
+      if (visible.length === 0) return false;
+      visible = clipEntitiesToPolygon(visible, poly, doc);
+    }
+    return hasVisibleGeometry(visible);
+  };
+
+  const collectClipped = (
+    ins: InsertEntity,
+    insLayer: string,
+    parentMatrix: Matrix2D | undefined,
+    clips: readonly (readonly Point2D[])[],
+    add: (insert: InsertEntity, onLayer: string, n: number) => void,
+  ): void => {
+    if (stack.length > MAX_BLOCK_RECURSION_DEPTH) return;
+    if (!Object.prototype.hasOwnProperty.call(doc.blocks, ins.blockName)) return;
+    const block = doc.blocks[ins.blockName];
+    if (!block || !Array.isArray(block.entities)) return;
+
+    const depth = stack.length;
+    stack.push(ins.blockName);
+    onStack.set(ins.blockName, depth);
+
+    const dyn = ins.dynamicValues ?? {};
+    const totalRotation = (ins.rotation || 0) + (dyn.extraRotation ?? 0);
+    const mLocal = matBlockTransform(
+      ins.position,
+      totalRotation,
+      ins.scaleX * (dyn.flipX ? -1 : 1),
+      ins.scaleY * (dyn.flipY ? -1 : 1),
+      block.basePoint,
+    );
+    const m = parentMatrix ? matMultiply(parentMatrix, mLocal) : mLocal;
+
+    for (const child of getVisibleBlockEntities(block, ins)) {
+      if (child.type !== 'insert') continue;
+      const childLayer = child.layer === '0' ? insLayer : child.layer;
+      if (!includeHidden && (child.visible === false || !shown(childLayer))) continue;
+      const ringAt = onStack.get(child.blockName);
+      if (ringAt !== undefined) {
+        rings.add(child.blockName);
+        cutAt = Math.min(cutAt, ringAt);
+        continue;
+      }
+      const childClips = hasClip(child)
+        ? [child.clipPolygon!.map((p) => matApply(m, p)), ...clips]
+        : clips;
+      if (!survivesClips(child, childLayer, m, childClips)) continue;
+      add(child, childLayer, 1);
+      collectClipped(child, childLayer, m, childClips, add);
+    }
+
+    stack.pop();
+    onStack.delete(ins.blockName);
+  };
 
   const contents = (name: string, layer: string, state: string | undefined): Contents => {
     if (!Object.prototype.hasOwnProperty.call(doc.blocks, name)) return EMPTY;
@@ -100,7 +186,11 @@ export function createBlockTally(doc: CadDocument, opts: BlockTallyOptions = {})
         continue;
       }
       add(child, childLayer, 1);
-      for (const sub of contents(child.blockName, childLayer, child.dynamicValues?.visibilityState).copies) add(sub.insert, sub.layer, sub.count);
+      if (hasClip(child)) {
+        collectClipped(child, childLayer, undefined, [child.clipPolygon!], add);
+      } else {
+        for (const sub of contents(child.blockName, childLayer, child.dynamicValues?.visibilityState).copies) add(sub.insert, sub.layer, sub.count);
+      }
     }
     stack.pop();
     onStack.delete(name);
@@ -116,6 +206,18 @@ export function createBlockTally(doc: CadDocument, opts: BlockTallyOptions = {})
   return {
     contentsOf: (insert, layer = insert.layer) => {
       cutAt = Infinity;
+      if (hasClip(insert)) {
+        const acc = new Map<InsertEntity, Map<string, number>>();
+        const add = (child: InsertEntity, onLayer: string, n: number) => {
+          let byLayer = acc.get(child);
+          if (!byLayer) { byLayer = new Map(); acc.set(child, byLayer); }
+          byLayer.set(onLayer, (byLayer.get(onLayer) ?? 0) + n);
+        };
+        collectClipped(insert, layer, undefined, [insert.clipPolygon!], add);
+        const copies: NestedBlockCopy[] = [];
+        for (const [child, byLayer] of acc) for (const [onLayer, count] of byLayer) copies.push({ insert: child, layer: onLayer, count });
+        return copies;
+      }
       const copies = contents(insert.blockName, layer, insert.dynamicValues?.visibilityState).copies;
       return copies;
     },
@@ -154,11 +256,14 @@ export function countBlocksWithNested(
     return r;
   };
   const groups = new Map<string, InsertEntity[]>();
+  let clippedIdx = 0;
   for (const e of inserts) {
     const r = row(e.blockName);
     r.loose++;
     r.looseIds.push(e.id);
-    const key = `${e.blockName}\u0000${e.layer}\u0000${e.dynamicValues?.visibilityState ?? ''}`;
+    const key = hasClip(e)
+      ? `\u0001${clippedIdx++}`
+      : `${e.blockName}\u0000${e.layer}\u0000${e.dynamicValues?.visibilityState ?? ''}`;
     const list = groups.get(key);
     if (list) list.push(e); else groups.set(key, [e]);
   }
