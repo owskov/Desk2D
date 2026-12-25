@@ -6524,7 +6524,9 @@ function handleCommandPointInner(
               ? 'LENGTHEN: New length must be greater than zero.'
               : reason === 'arc_full'
                 ? 'LENGTHEN: Arc cannot be lengthened to a full circle.'
-                : 'LENGTHEN: Click an open line, arc, polyline, or spline.';
+                : reason === 'spline_invalid'
+                  ? 'LENGTHEN: This spline cannot be lengthened accurately and was left unchanged.'
+                  : 'LENGTHEN: Click an open line, arc, polyline, or spline.';
         return { nextState: state, logs: [msg] };
       }
       const rawLengthenDoc: CadDocument = {
@@ -8601,8 +8603,8 @@ function handleCommandInputInner(
       }
       return { nextState: lengthenReadyState(state, curMode, parsed.value) };
     }
-    if (parsed.kind === 'point' && !isTypedCommaModeActive() && !state.mode?.startsWith('WAIT_')) {
-      // Scripts and LISP pass x,y coordinates to pick an object after setting Delta/Percent/Total.
+    if (parsed.kind === 'point' && !state.mode?.startsWith('WAIT_')) {
+      // Typed coordinates (e.g. 9.5,0 or 9,5;0) and scripts/LISP pick an object after setting Delta/Percent/Total.
     } else {
       return { nextState: lengthenWaitState(state, curMode), logs: [LENGTHEN_MESSAGES.invalidInput[curMode]] };
     }

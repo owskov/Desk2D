@@ -10115,6 +10115,7 @@
   "LENGTHEN: Closed objects cannot be lengthened — use BREAK first to open it.": "LENGTHEN: Objetos fechados não podem ser alongados — use BREAK primeiro para abrir.",
   "LENGTHEN: New length must be greater than zero.": "LENGTHEN: O novo comprimento deve ser maior que zero.",
   "LENGTHEN: Arc cannot be lengthened to a full circle.": "LENGTHEN: Um arco não pode ser alongado até virar um círculo completo.",
+  "LENGTHEN: This spline cannot be lengthened accurately and was left unchanged.": "LENGTHEN: Esta spline não pode ser alongada com precisão e permaneceu inalterada.",
   "LENGTHEN ({mode}={value}): Updated polyline.": "LENGTHEN ({mode}={value}): A polilinha foi atualizada.",
   "LENGTHEN ({mode}={value}): Updated spline.": "LENGTHEN ({mode}={value}): A spline foi atualizada.",
   "LENGTHEN ({mode}={value}): Updated polyline ({removed}).": "LENGTHEN ({mode}={value}): A polilinha foi atualizada ({removed}).",

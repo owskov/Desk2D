@@ -10,6 +10,7 @@ import {
   bboxFromCircle,
   bboxFromPoints,
   bboxUnion,
+  buildExactSplineArcLocator,
   bulgeToArc,
   closestPointOnArc,
   closestPointOnCircle,
@@ -28,11 +29,14 @@ import {
   eqPt,
   extendArcByAngles,
   extendSegmentByParams,
+  extendSplineGeomByLength,
+  extractSplineByArcRanges,
   filletPolylineVertices,
   sharpenPolylineFilletVertices,
   refilletPolylineVertices,
   intersectPrimitives,
   isBBoxValid,
+  lengthenSplineGeom,
   mergeCollinearSegments,
   midpoint,
   normalizeAngle,
@@ -52,6 +56,8 @@ import {
   sampleAlongPrimitives,
   type SampleAlongOptions,
   sampleEllipse,
+  splineEndTangentRay,
+  type SplineGeomResult,
   trimArcByAngles,
   trimCircleByAngles,
   trimSegmentByParams,
@@ -251,84 +257,36 @@ function intersectEllipseWithPrimitives(
   return dedup;
 }
 
-function buildSplinePieces(spline: SplineEntity): {
-  pts: Point2D[];
-  segs: Array<{ p1: Point2D; p2: Point2D }>;
-  starts: number[];
-  lens: number[];
-  totalLen: number;
-} | null {
-  const rawPts = sampleSplineEntity(spline, 24);
-  if (rawPts.length < 2) return null;
+function applySplineGeomToStyle(
+  style: Omit<SplineEntity, 'id' | 'type' | 'points' | 'closed' | 'mode' | 'degree' | 'knots' | 'weights'>,
+  id: string,
+  geom: SplineGeomResult,
+): SplineEntity {
+  const ent: SplineEntity = {
+    ...style,
+    id,
+    type: 'spline',
+    points: geom.points,
+    closed: geom.closed,
+    mode: geom.mode,
+    degree: geom.degree,
+  };
+  if (geom.knots) ent.knots = geom.knots;
+  if (geom.weights) ent.weights = geom.weights;
+  return ent;
+}
+
+function buildSplineCoarseSegments(spline: SplineEntity, segsPerSpan = 64): Array<{ p1: Point2D; p2: Point2D }> {
+  const rawPts = sampleSplineEntity(spline, segsPerSpan);
+  if (rawPts.length < 2) return [];
   const segs: Array<{ p1: Point2D; p2: Point2D }> = [];
-  const starts: number[] = [];
-  const lens: number[] = [];
-  let totalLen = 0;
   const count = spline.closed ? rawPts.length : rawPts.length - 1;
   for (let i = 0; i < count; i++) {
     const p1 = rawPts[i];
     const p2 = rawPts[(i + 1) % rawPts.length];
-    const len = dist(p1, p2);
-    if (len <= EPS) continue;
-    starts.push(totalLen);
-    lens.push(len);
-    segs.push({ p1, p2 });
-    totalLen += len;
+    if (dist(p1, p2) > EPS) segs.push({ p1, p2 });
   }
-  if (segs.length === 0 || totalLen <= EPS) return null;
-  return { pts: rawPts, segs, starts, lens, totalLen };
-}
-
-function sampleSplineRangesToFitPoints(
-  segs: ReadonlyArray<{ p1: Point2D; p2: Point2D }>,
-  starts: readonly number[],
-  lens: readonly number[],
-  ranges: ReadonlyArray<[number, number]>,
-): Point2D[] {
-  const pointAtS = (s: number): Point2D => {
-    for (let i = 0; i < segs.length; i++) {
-      const segStart = starts[i];
-      const segEnd = segStart + lens[i];
-      if (s <= segEnd + 1e-9 || i === segs.length - 1) {
-        const u = Math.max(0, Math.min(1, (s - segStart) / Math.max(EPS, lens[i])));
-        return {
-          x: segs[i].p1.x + (segs[i].p2.x - segs[i].p1.x) * u,
-          y: segs[i].p1.y + (segs[i].p2.y - segs[i].p1.y) * u,
-        };
-      }
-    }
-    return { ...segs[segs.length - 1].p2 };
-  };
-
-  let spanTotal = 0;
-  for (const [lo, hi] of ranges) {
-    if (hi - lo > 1e-5) spanTotal += hi - lo;
-  }
-  if (spanTotal <= 1e-5) return [];
-
-  const targetSteps = 20;
-  const out: Point2D[] = [];
-  for (let k = 0; k <= targetSteps; k++) {
-    let rem = (spanTotal * k) / targetSteps;
-    let chosen: Point2D | null = null;
-    for (const [lo, hi] of ranges) {
-      const len = hi - lo;
-      if (len <= 1e-5) continue;
-      if (rem <= len + 1e-9) {
-        chosen = pointAtS(lo + Math.max(0, Math.min(len, rem)));
-        break;
-      }
-      rem -= len;
-    }
-    if (!chosen) {
-      const last = ranges[ranges.length - 1];
-      chosen = pointAtS(last[1]);
-    }
-    if (out.length === 0 || dist(out[out.length - 1], chosen) > 1e-6) {
-      out.push(chosen);
-    }
-  }
-  return out.length >= 2 ? out : [];
+  return segs;
 }
 
 /**
@@ -736,28 +694,36 @@ export function trimEntityAtPoint(
   }
 
   if (target.type === 'spline') {
-    const built = buildSplinePieces(target);
-    if (!built) return null;
-    const { segs, starts, lens, totalLen } = built;
+    const locator = buildExactSplineArcLocator(target);
+    if (!locator) return null;
+    const { totalLen, arcLengthOfPoint, arcLengthOfCut } = locator;
+    const segs = buildSplineCoarseSegments(target, 64);
+    if (segs.length === 0) return null;
 
-    let bestIdx = 0;
-    let bestDist = Infinity;
-    for (let i = 0; i < segs.length; i++) {
-      const d = closestPointOnSegment(clickPoint, segs[i].p1, segs[i].p2).dist;
-      if (d < bestDist) {
-        bestDist = d;
-        bestIdx = i;
-      }
-    }
-    let clickS = starts[bestIdx] + closestPointOnSegment(clickPoint, segs[bestIdx].p1, segs[bestIdx].p2).t * lens[bestIdx];
-    if (target.closed && clickS >= totalLen - 1e-6) clickS = 0;
-
+    const clickS = arcLengthOfPoint(clickPoint);
     const rawCuts: number[] = [];
     for (let i = 0; i < segs.length; i++) {
       const segPrim = { kind: 'segment' as const, p1: segs[i].p1, p2: segs[i].p2 };
       for (const cp of cutterPrims) {
-        for (const h of intersectPrimitives(segPrim, cp, false)) {
-          let s = starts[i] + Math.max(0, Math.min(1, closestPointOnSegment(h, segs[i].p1, segs[i].p2).t)) * lens[i];
+        const hits = intersectPrimitives(segPrim, cp, false);
+        if (hits.length === 0) continue;
+        let signedDist: ((p: Point2D) => number) | undefined;
+        if (cp.kind === 'segment') {
+          const dx = cp.p2.x - cp.p1.x;
+          const dy = cp.p2.y - cp.p1.y;
+          const len = Math.hypot(dx, dy);
+          if (len > EPS) {
+            const nx = -dy / len;
+            const ny = dx / len;
+            signedDist = (p) => (p.x - cp.p1.x) * nx + (p.y - cp.p1.y) * ny;
+          }
+        } else if (cp.kind === 'circle' || cp.kind === 'arc') {
+          const c = cp.center;
+          const r = cp.radius;
+          signedDist = (p) => dist(p, c) - r;
+        }
+        for (const h of hits) {
+          let s = arcLengthOfCut(h, signedDist);
           if (target.closed && s >= totalLen - 1e-4) s = 0;
           rawCuts.push(s);
         }
@@ -773,13 +739,13 @@ export function trimEntityAtPoint(
       cuts.pop();
     }
 
-    const survivingSpans: Point2D[][] = [];
+    const survivingPieces: SplineGeomResult[] = [];
     if (target.closed) {
       if (cuts.length < 2) return null;
       const m = cuts.length;
       if (clickS < cuts[0] || clickS > cuts[m - 1]) {
-        const pts = sampleSplineRangesToFitPoints(segs, starts, lens, [[cuts[0], cuts[m - 1]]]);
-        if (pts.length >= 2) survivingSpans.push(pts);
+        const geom = extractSplineByArcRanges(target, [[cuts[0], cuts[m - 1]]]);
+        if (geom) survivingPieces.push(geom);
       } else {
         let k = 0;
         for (let i = 0; i < m - 1; i++) {
@@ -788,11 +754,11 @@ export function trimEntityAtPoint(
             break;
           }
         }
-        const pts = sampleSplineRangesToFitPoints(segs, starts, lens, [
+        const geom = extractSplineByArcRanges(target, [
           [cuts[k + 1], totalLen],
           [0, cuts[k]],
         ]);
-        if (pts.length >= 2) survivingSpans.push(pts);
+        if (geom) survivingPieces.push(geom);
       }
     } else {
       const interior = cuts.filter((s) => s > 1e-4 && s < totalLen - 1e-4);
@@ -807,25 +773,19 @@ export function trimEntityAtPoint(
         }
       }
       if (bounds[k] > 1e-4) {
-        const leftPts = sampleSplineRangesToFitPoints(segs, starts, lens, [[0, bounds[k]]]);
-        if (leftPts.length >= 2) survivingSpans.push(leftPts);
+        const leftGeom = extractSplineByArcRanges(target, [[0, bounds[k]]]);
+        if (leftGeom) survivingPieces.push(leftGeom);
       }
       if (totalLen - bounds[k + 1] > 1e-4) {
-        const rightPts = sampleSplineRangesToFitPoints(segs, starts, lens, [[bounds[k + 1], totalLen]]);
-        if (rightPts.length >= 2) survivingSpans.push(rightPts);
+        const rightGeom = extractSplineByArcRanges(target, [[bounds[k + 1], totalLen]]);
+        if (rightGeom) survivingPieces.push(rightGeom);
       }
     }
 
-    if (survivingSpans.length === 0) return null;
-    const addEntities: SplineEntity[] = survivingSpans.map((points, idx) => ({
-      ...style,
-      id: idx === 0 ? target.id : createId(),
-      type: 'spline',
-      points,
-      closed: false,
-      mode: 'fit',
-      degree: 3,
-    }));
+    if (survivingPieces.length === 0) return null;
+    const addEntities: SplineEntity[] = survivingPieces.map((geom, idx) =>
+      applySplineGeomToStyle(style, idx === 0 ? target.id : createId(), geom),
+    );
     return { removeIds: [target.id], addEntities };
   }
 
@@ -980,36 +940,33 @@ export function extendEntityAtPoint(
   }
 
   if (target.type === 'spline' && !target.closed) {
-    const sampled = sampleSplineEntity(target, 24);
-    if (sampled.length < 2) return null;
-    const first = sampled[0];
-    const last = sampled[sampled.length - 1];
-    const extendStart = dist(clickPoint, first) < dist(clickPoint, last);
-    const segP1 = extendStart ? sampled[1] : sampled[sampled.length - 2];
-    const segP2 = extendStart ? first : last;
-    if (dist(segP1, segP2) <= EPS) return null;
-    const prim = { kind: 'segment' as const, p1: segP1, p2: segP2 };
-    const params: number[] = [];
+    const startRay = splineEndTangentRay(target, true);
+    const endRay = splineEndTangentRay(target, false);
+    if (!startRay || !endRay) return null;
+    const extendStart = dist(clickPoint, startRay.point) < dist(clickPoint, endRay.point);
+    const ray = extendStart ? startRay : endRay;
+    // Ray segment of unit length from endpoint along exact outward end tangent
+    const rayEnd = { x: ray.point.x + ray.dir.x, y: ray.point.y + ray.dir.y };
+    const prim = { kind: 'segment' as const, p1: ray.point, p2: rayEnd };
+    let bestDelta = Infinity;
     for (const bp of boundaryPrims) {
       for (const h of intersectPrimitives(prim, bp, true)) {
-        params.push(projectPointOnLine(h, segP1, segP2).t);
+        const t = projectPointOnLine(h, ray.point, rayEnd).t;
+        if (t > 1e-4 && t < bestDelta) bestDelta = t;
       }
     }
-    const ext = extendSegmentByParams({ p1: segP1, p2: segP2 }, 2, params);
-    if (!ext) return null;
+    if (!Number.isFinite(bestDelta) || bestDelta <= 1e-4) return null;
+    const geom = extendSplineGeomByLength(target, extendStart, bestDelta);
+    if (!geom) return null;
     const updated = cloneEntity(target);
-    if (updated.mode === 'cv' || updated.knots || updated.weights) {
-      // Convert NURBS/CV spline safely to fit-point spline with exact extended endpoint (never corrupts knot length!)
-      const built = buildSplinePieces(target);
-      const basePts = built ? sampleSplineRangesToFitPoints(built.segs, built.starts, built.lens, [[0, built.totalLen]]) : sampled;
-      updated.points = extendStart ? [ext.p2, ...basePts] : [...basePts, ext.p2];
-      updated.mode = 'fit';
-      updated.degree = 3;
-      delete updated.knots;
-      delete updated.weights;
-    } else {
-      updated.points = extendStart ? [ext.p2, ...updated.points] : [...updated.points, ext.p2];
-    }
+    updated.points = geom.points;
+    updated.closed = false;
+    updated.mode = geom.mode;
+    updated.degree = geom.degree;
+    if (geom.knots) updated.knots = geom.knots;
+    else delete updated.knots;
+    if (geom.weights) updated.weights = geom.weights;
+    else delete updated.weights;
     return updated;
   }
 
@@ -1711,23 +1668,11 @@ export function breakEntityAtPoints(
   }
 
   if (entity.type === 'spline') {
-    const built = buildSplinePieces(entity);
-    if (!built) return null;
-    const { segs, starts, lens, totalLen } = built;
-    const paramOfPoint = (pt: Point2D): number => {
-      let bestS = 0;
-      let bestD = Infinity;
-      for (let i = 0; i < segs.length; i++) {
-        const cp = closestPointOnSegment(pt, segs[i].p1, segs[i].p2);
-        if (cp.dist < bestD) {
-          bestD = cp.dist;
-          bestS = starts[i] + Math.max(0, Math.min(1, cp.t)) * lens[i];
-        }
-      }
-      return entity.closed && bestS >= totalLen - 1e-6 ? 0 : bestS;
-    };
-    const s1 = paramOfPoint(p1);
-    const s2 = paramOfPoint(p2);
+    const locator = buildExactSplineArcLocator(entity);
+    if (!locator) return null;
+    const { totalLen, arcLengthOfPoint } = locator;
+    const s1 = arcLengthOfPoint(p1);
+    const s2 = arcLengthOfPoint(p2);
     const lo = Math.min(s1, s2);
     const hi = Math.max(s1, s2);
     const out: SplineEntity[] = [];
@@ -1741,24 +1686,18 @@ export function breakEntityAtPoints(
           : hi - lo <= totalLen - (hi - lo)
             ? [[hi, totalLen], [0, lo]]
             : [[lo, hi]];
-      const pts = sampleSplineRangesToFitPoints(segs, starts, lens, keepRanges);
-      if (pts.length >= 2) {
-        out.push({ ...style, id: createId(), type: 'spline', points: pts, closed: false, mode: 'fit', degree: 3 });
-      }
+      const geom = extractSplineByArcRanges(entity, keepRanges);
+      if (geom) out.push(applySplineGeomToStyle(style, createId(), geom));
       return out;
     }
 
     if (lo > 1e-4) {
-      const leftPts = sampleSplineRangesToFitPoints(segs, starts, lens, [[0, lo]]);
-      if (leftPts.length >= 2) {
-        out.push({ ...style, id: createId(), type: 'spline', points: leftPts, closed: false, mode: 'fit', degree: 3 });
-      }
+      const leftGeom = extractSplineByArcRanges(entity, [[0, lo]]);
+      if (leftGeom) out.push(applySplineGeomToStyle(style, createId(), leftGeom));
     }
     if (totalLen - hi > 1e-4) {
-      const rightPts = sampleSplineRangesToFitPoints(segs, starts, lens, [[hi, totalLen]]);
-      if (rightPts.length >= 2) {
-        out.push({ ...style, id: createId(), type: 'spline', points: rightPts, closed: false, mode: 'fit', degree: 3 });
-      }
+      const rightGeom = extractSplineByArcRanges(entity, [[hi, totalLen]]);
+      if (rightGeom) out.push(applySplineGeomToStyle(style, createId(), rightGeom));
     }
     return out;
   }
@@ -2258,7 +2197,7 @@ export function refilletPolylineEntity(pl: PolylineEntity, radius: number): { po
   return { polyline: copy, replaced: res.replaced };
 }
 
-export type LengthenRejectReason = 'unsupported' | 'closed' | 'too_short' | 'arc_full';
+export type LengthenRejectReason = 'unsupported' | 'closed' | 'too_short' | 'arc_full' | 'spline_invalid';
 
 /** AutoCAD LENGTHEN (Delta / Percent / Total) on open Lines, Arcs, Polylines, and Splines, with rejection reason. */
 export function lengthenEntityDetailed(
@@ -2404,61 +2343,17 @@ export function lengthenEntityDetailed(
   }
 
   if (entity.type === 'spline') {
-    if (entity.closed) return { entity: null, reason: 'closed' };
-    const built = buildSplinePieces(entity);
-    if (!built) return { entity: null, reason: 'too_short' };
-    const { segs, starts, lens, totalLen } = built;
-    const newLen = computeTargetLen(totalLen);
-    if (!Number.isFinite(newLen) || newLen <= 1e-4) return { entity: null, reason: 'too_short' };
-    const deltaLen = newLen - totalLen;
-    if (Math.abs(deltaLen) <= 1e-9) return { entity: cloneEntity(entity) };
-
-    let bestS = 0;
-    let bestD = Infinity;
-    for (let i = 0; i < segs.length; i++) {
-      const cp = closestPointOnSegment(clickPoint, segs[i].p1, segs[i].p2);
-      if (cp.dist < bestD) {
-        bestD = cp.dist;
-        bestS = starts[i] + Math.max(0, Math.min(1, cp.t)) * lens[i];
-      }
-    }
-    const extendStart = bestS < totalLen * 0.5;
-
+    const res = lengthenSplineGeom(entity, mode, value, clickPoint);
+    if (!res.spline) return { entity: null, reason: res.reason ?? 'spline_invalid' };
     const copy = cloneEntity(entity);
-    delete copy.knots;
-    delete copy.weights;
+    copy.points = res.spline.points;
     copy.closed = false;
-    copy.mode = 'fit';
-    copy.degree = 3;
-
-    if (deltaLen < 0) {
-      const cut = -deltaLen;
-      const keepRange: [number, number] = extendStart ? [cut, totalLen] : [0, totalLen - cut];
-      const nextPts = sampleSplineRangesToFitPoints(segs, starts, lens, [keepRange]);
-      if (nextPts.length < 2) return { entity: null, reason: 'too_short' };
-      copy.points = nextPts;
-      return { entity: copy };
-    }
-
-    // Smooth tangent extension preserving original curve shape and exact added length
-    const basePts = sampleSplineRangesToFitPoints(segs, starts, lens, [[0, totalLen]]);
-    if (basePts.length < 2) return { entity: null, reason: 'too_short' };
-    const tanDir = extendStart
-      ? unitDir(segs[0].p2, segs[0].p1)
-      : unitDir(segs[segs.length - 1].p1, segs[segs.length - 1].p2);
-    const anchor = extendStart ? basePts[0] : basePts[basePts.length - 1];
-    const stepHint = Math.max(EPS, totalLen / 20);
-    const nExt = Math.max(2, Math.min(20, Math.ceil(deltaLen / stepHint)));
-    const dists: number[] = [];
-    if (deltaLen / nExt > stepHint * 2) {
-      dists.push(Math.min(stepHint, deltaLen * 0.1));
-    }
-    for (let k = 1; k <= nExt; k++) {
-      const d = (deltaLen * k) / nExt;
-      if (dists.length === 0 || d - dists[dists.length - 1] > 1e-6) dists.push(d);
-    }
-    const extPts = dists.map((d) => ({ x: anchor.x + tanDir.x * d, y: anchor.y + tanDir.y * d }));
-    copy.points = extendStart ? [...extPts.reverse(), ...basePts] : [...basePts, ...extPts];
+    copy.mode = res.spline.mode;
+    copy.degree = res.spline.degree;
+    if (res.spline.knots) copy.knots = res.spline.knots;
+    else delete copy.knots;
+    if (res.spline.weights) copy.weights = res.spline.weights;
+    else delete copy.weights;
     return { entity: copy };
   }
 
