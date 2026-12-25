@@ -9,6 +9,7 @@ import { parseDxf, writeDxf } from '@dxf/index';
 import { exportDocumentToPdf } from '@export/pdfExporter';
 import { renderPaperSpaceLayout } from '../renderer/canvasRenderer';
 import type { Point2D } from '@geom/index';
+import { handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
 
 /**
  * blok-beskaering-03: a clipped block after `udvikling` brought rotated paper viewports, the PURGE/ATTSYNC changes and
@@ -193,5 +194,25 @@ describe('a clipped block in a chosen PDF area and on a full page (blok-beskaeri
     ];
     const clips = pdfClipPaths(exportDocumentToPdf(doc, sheet({ scale: 1, pageMargin: 'full' })));
     expect(clips.some((c) => sameCorners(c, rect(99, 99, 150, 121))), `PDF clips: ${JSON.stringify(clips)}`).toBe(true);
+  });
+});
+
+describe('MIRROR keeps a block clip (blok-beskaering-05)', () => {
+  it.each([['Yes', true], ['No', false]])('Erase source = %s: the mirrored copy is clipped to the mirrored boundary', (_n, erase) => {
+    const { doc, a } = plateDoc();
+    const s0 = startCommand('MIRROR', doc, new Set([a.id]));
+    const s1 = handleCommandPoint(s0.nextState!, { x: 0, y: 0 }, doc, 2);
+    const s2 = handleCommandPoint(s1.nextState!, { x: 0, y: 10 }, doc, 2);
+    const out = handleCommandInput(s2.nextState!, erase ? 'Y' : 'N', doc, null, 2).docPatch!(doc);
+    const inserts = out.entities.filter((e): e is InsertEntity => e.type === 'insert');
+    expect(inserts.length).toBe(erase ? 1 : 2);
+    const m = erase ? inserts[0] : inserts.find((e) => e.id !== a.id)!;
+    if (erase) expect(m.id).toBe(a.id);
+    const xs = (m.clipPolygon ?? []).map((q) => q.x);
+    expect(m.clipPolygon?.length).toBe(4);
+    expect([Math.min(...xs), Math.max(...xs)].map((v) => +v.toFixed(6))).toEqual([-50, 1]);
+    // The drawing shows the mirrored, clipped part only: x −50..0.
+    const bb = documentBBox({ ...out, entities: [m] });
+    expect([bb.minX, bb.maxX].map((v) => +v.toFixed(6))).toEqual([-50, 0]);
   });
 });
