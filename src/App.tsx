@@ -58,6 +58,7 @@ import {
   blockReferencesTarget,
   boundsOfEntities,
   buildOneShotGapFill,
+  insertFillInDrawOrder,
   CadAssociationExt,
   CadDocument,
   CadEntity,
@@ -7581,7 +7582,7 @@ export const App: React.FC = () => {
                       }
                       const ent = built.entity;
                       commitDocChange(
-                        (d) => ({ ...d, entities: [ent, ...d.entities] }),
+                        (d) => ({ ...d, entities: insertFillInDrawOrder(d, ent) }),
                         true,
                         {
                           undoLabel: `${hatchOffer.command === 'GRADIENT' ? 'Gradient' : 'Hatch'} (bridged ${tolStr} ${unit} gap)`,

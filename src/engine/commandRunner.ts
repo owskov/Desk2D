@@ -52,6 +52,7 @@ import {
   getDesignatorPrefix,
   nextFreeDesignator,
   detectFillArea,
+  insertFillInDrawOrder,
   groupSelectedFillAreas,
   matchLoopsToSources,
   normalizeFillLoops,
@@ -2754,7 +2755,7 @@ function startCommandInner(
         };
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, entities: [hEntity, ...d.entities] }),
+          docPatch: (d) => ({ ...d, entities: insertFillInDrawOrder(d, hEntity, assocIds) }),
           pushUndo: true,
           logs: [historyLineCount(selLoops.length, 'HATCH: Filled 1 selected boundary loop with {pattern}{assoc}.',
             'HATCH: Filled {count} selected boundary loops with {pattern}{assoc}.',
@@ -4611,7 +4612,7 @@ function handleCommandPointInner(
       };
       return {
         nextState: state,
-        docPatch: (d) => ({ ...d, entities: [ent, ...d.entities] }),
+        docPatch: (d) => ({ ...d, entities: insertFillInDrawOrder(d, ent, assocIds) }),
         pushUndo: true,
         logs: [
           `HATCH: Created ${customPatName ?? doc.settings.hatchPattern} hatch (${loops.length} loop${loops.length > 1 ? 's' : ''}${
