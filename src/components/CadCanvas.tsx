@@ -3,7 +3,7 @@ import { clampModelZoom, extentsCamera, fitViewToBox } from '@core/viewLimits';
 import { filletBannerSlot, type BannerSlot } from '../libs/ui/commandBannerSlot';
 import { flushSync } from 'react-dom';
 import { commandHistoryLine, commandPrompt } from '@core/commandDisplay';
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   bumpTestOverlayPaintRevision,
   bumpTestPaintRevision,
@@ -86,6 +86,8 @@ import {
   paperSheetPlacement,
   renderCadOverlay,
   renderCadScene,
+  subscribeRasterImageReady,
+  getRasterImageReadyRev,
   screenToWorld,
   SelectionBoxState,
   TiledPaneRect,
@@ -1500,6 +1502,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   };
 
   const previewBaseCount = activeCommand?.previewBaseCount;
+  const rasterImageRev = useSyncExternalStore(subscribeRasterImageReady, getRasterImageReadyRev);
   // PASS 1: Scene Layer Render Effect — ONLY runs when geometry, camera, selection, theme, or viewport layout changes!
   // Moving the cursor, hovering, snapping, or drawing rubberbands NEVER triggers this pass!
   useEffect(() => {
@@ -1580,6 +1583,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     isHeavySingleModel,
     uiLang,
     localeRev, // a lazily loaded language redraws the PDF underlay labels once its texts arrive
+    rasterImageRev, // newly decoded raster image data URLs redraw immediately without waiting for user input
   ]);
 
   // PASS 2: Lightweight Overlay Render Effect (RAF-coalesced) — crosshair, hover, grips, snap, rubberband, box select

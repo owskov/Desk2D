@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   type AppLanguage,
   trBi,
@@ -33,7 +33,7 @@ import {
   VIEWPORT_SCALE_PRESETS,
 } from '@core/paperSheet';
 import { mmPerUnit } from '@core/v4SymbolLibrary';
-import { renderCadScene, screenToWorld, viewportFitBox, worldToScreen } from '@renderer/canvasRenderer';
+import { getRasterImageReadyRev, renderCadScene, screenToWorld, subscribeRasterImageReady, viewportFitBox, worldToScreen } from '@renderer/canvasRenderer';
 import { exportMultiLayoutPdf, summarizePdfExportSimplifications } from '@export/index';
 import { notePdfExportOutcome } from '@core/resultFeedback';
 import { DecimalInput } from './DecimalInput';
@@ -112,6 +112,7 @@ function ViewCentre({ doc, vp, da, onPick }: {
   onPick: (point: { x: number; y: number }) => void;
 }) {
   const ref = React.useRef<HTMLCanvasElement>(null);
+  const rasterImageRev = useSyncExternalStore(subscribeRasterImageReady, getRasterImageReadyRev);
   const width = 560, height = 220;
   const fit = viewportFitBox(doc, vp.frozenLayers);
   const camera = {
@@ -145,7 +146,7 @@ function ViewCentre({ doc, vp, da, onPick }: {
     ctx.arc(centre.x, centre.y, 5, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
-  }, [doc, vp]);
+  }, [doc, vp, rasterImageRev]);
 
   const hint = da ? 'Klik i modellen for at vælge centrum, eller angiv X og Y nedenfor.'
     : 'Click the model to centre this view, or enter X and Y below.';

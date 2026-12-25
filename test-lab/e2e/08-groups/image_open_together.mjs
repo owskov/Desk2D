@@ -38,6 +38,38 @@ function png(w = 40, h = 20, shade = 60) {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
+/** A realistic patterned RGB PNG (w x h) so async decode and real canvas pixel sampling are both exercised. */
+function pngRgb(w = 640, h = 480, r = 230, g = 35, b = 35) {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (buf) => { let c = 0xffffffff; for (const x of buf) c = crcTable[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc(body), body.length + 4);
+    return out;
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2; // 8-bit RGB
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) {
+    const row = y * (w * 3 + 1);
+    raw[row] = 0;
+    for (let x = 0; x < w; x++) {
+      const jitter = ((x * 7 + y * 13) & 7) - 3;
+      raw[row + 1 + x * 3] = Math.max(0, Math.min(255, r + jitter));
+      raw[row + 2 + x * 3] = Math.max(0, Math.min(255, g + jitter));
+      raw[row + 3 + x * 3] = Math.max(0, Math.min(255, b + jitter));
+    }
+  }
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
 /** An R2007 (UTF-8) DXF: a circle and one IMAGE per picture path, each 40 x 20 px (1 unit a pixel) at x = 100 * n. */
 function dxfWithPictures(paths) {
   const rows = [
@@ -117,6 +149,61 @@ export default {
           source.remove();
           document.querySelector('.cad-app').dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }));
         });
+      };
+      /** Read the actual RGBA pixel on the scene canvas at the center of `img` without touching mouse or keyboard. */
+      const sampleImageCenterPixel = async (img, p = page) => {
+        const doc = await getActiveDoc(p);
+        return p.evaluate(({ target, cam }) => {
+          const canvas = document.querySelector('[data-testid="cad-scene-canvas"]');
+          if (!canvas || !cam) return null;
+          const dpr = window.devicePixelRatio || 1;
+          const cssW = canvas.clientWidth || (canvas.width / dpr);
+          const cssH = canvas.clientHeight || (canvas.height / dpr);
+          const wx = target.position.x + target.width * 0.5;
+          const wy = target.position.y + target.height * 0.5;
+          const sx = cssW * 0.5 + (wx - cam.x) * cam.zoom;
+          const sy = cssH * 0.5 - (wy - cam.y) * cam.zoom;
+          const px = Math.round(sx * dpr);
+          const py = Math.round(sy * dpr);
+          if (px < 0 || py < 0 || px >= canvas.width || py >= canvas.height) return { outOfBounds: true, px, py, w: canvas.width, h: canvas.height };
+          const ctx2d = canvas.getContext('2d');
+          const d = ctx2d.getImageData(px, py, 1, 1).data;
+          return { r: d[0], g: d[1], b: d[2], a: d[3], px, py };
+        }, { target: img, cam: doc?.camera });
+      };
+      const waitForImagePixel = async (img, predicate, ms = 4000, p = page) => {
+        const t0 = Date.now();
+        let px = await sampleImageCenterPixel(img, p);
+        while ((!px || px.outOfBounds || !predicate(px)) && Date.now() - t0 < ms) {
+          await p.waitForTimeout(100);
+          px = await sampleImageCenterPixel(img, p);
+        }
+        return px;
+      };
+      /** Build a valid baseline JPEG buffer in the browser canvas so JPG underlays + PDF DCTDecode are tested for real. */
+      const makeJpgBuffer = async (r = 25, g = 220, b = 45) => {
+        const b64 = await page.evaluate(({ r, g, b }) => {
+          const c = document.createElement('canvas');
+          c.width = 640;
+          c.height = 480;
+          const g2 = c.getContext('2d');
+          g2.fillStyle = `rgb(${r}, ${g}, ${b})`;
+          g2.fillRect(0, 0, 640, 480);
+          return c.toDataURL('image/jpeg', 0.92).split(',')[1];
+        }, { r, g, b });
+        return Buffer.from(b64, 'base64');
+      };
+      const exportPdfNow = async () => {
+        await clickRibbonTab(page, 'Output');
+        await ctx.clickRibbonTool(page, /^Plot PDF$/i);
+        const dlBtn = page.locator('.modal-card').getByRole('button', { name: /^Download Vector PDF$/ });
+        await dlBtn.waitFor({ state: 'visible', timeout: 5000 });
+        const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), dlBtn.click()]);
+        const pdfBytes = fs.readFileSync(await download.path());
+        await page.keyboard.press('Escape');
+        await page.locator('.modal-card').waitFor({ state: 'detached', timeout: 3000 }).catch(() => {});
+        await clickRibbonTab(page, 'Home');
+        return pdfBytes;
       };
       /** Every tab's drawing, by clicking each tab, then back to the one that was active. */
       const allTabs = async () => {
@@ -235,6 +322,89 @@ export default {
           const doc = await getActiveDoc(page);
           assert(pictures(doc).length === 2 && shown(doc).length === 0, `No logo is guessed and none placed loose, got ${JSON.stringify(pictures(doc).map((e) => [e.file, e.dataUrl.slice(0, 12)]))}`);
           return `2 tabs, both logo.png placeholders kept; "${text.split('\n').find((l) => /Two different/.test(l))}"`;
+        });
+
+      await recordStep('Image paints immediately without clicking, re-opening already-open DXF + image attaches it without losing work, and immediate PDF export embeds PNG & JPG',
+        'Open DXF+PNG (check pixels without click, export PDF), open DXF alone + draw line + re-open DXF+PNG from another tab, drop DXF+JPG (check pixels without click, export PDF)',
+        'Pixels paint without any canvas click; re-open attaches picture and preserves edits; PDF embeds PNG & JPG immediately', async () => {
+          // 1. Fresh File > Open of DXF + bright-red PNG: canvas must paint red pixels WITHOUT clicking the canvas.
+          const dxfRed = write('paint/red-scan.dxf', dxfWithPictures(['red-underlay.png']));
+          const picRed = write('paint/red-underlay.png', pngRgb(640, 480, 235, 30, 30));
+          await openWithDialog([dxfRed, picRed]);
+          const redDoc = await waitFor((d) => d.name === 'red-scan' && shown(d).length === 1);
+          const redImg = pictures(redDoc)[0];
+          const redPx = await waitForImagePixel(redImg, (px) => px.r - px.b >= 40, 3000);
+          assert(redPx && !redPx.outOfBounds && redPx.r - redPx.b >= 40,
+            `PNG underlay must paint immediately without clicking the canvas (got pixel ${JSON.stringify(redPx)})`);
+          // Immediate PDF export right after opening must include the PNG image.
+          const redPdf = await exportPdfNow();
+          const redPdfStr = redPdf.toString('latin1');
+          assert(redPdfStr.includes('/Subtype /Image'), 'Immediate PDF export after opening DXF + PNG must embed /Subtype /Image');
+
+          // 2. Open a DXF alone (missing image), draw a line (unsaved work), switch to another tab, then re-open
+          //    the SAME DXF + its PNG via File > Open: must switch tab, keep the drawn line, attach the picture,
+          //    and paint it immediately without clicking.
+          const dxfReopen = write('reopen/site-plan.dxf', dxfWithPictures(['site-red.png']));
+          const picReopen = write('reopen/site-red.png', pngRgb(640, 480, 235, 30, 30));
+          await openWithDialog([dxfReopen]);
+          const aloneDoc = await waitFor((d) => d.name === 'site-plan' && pictures(d).length === 1 && shown(d).length === 0);
+          const beforeLineCount = aloneDoc.entities.filter((e) => e.type === 'line').length;
+          // Draw a real line via CLI (unsaved user work on the open tab).
+          await ctx.submitCli(page, 'LINE');
+          await ctx.submitCli(page, '0,30');
+          await ctx.submitCli(page, '40,30');
+          await page.keyboard.press('Escape');
+          await waitFor((d) => d.name === 'site-plan' && d.entities.filter((e) => e.type === 'line').length === beforeLineCount + 1);
+          // Switch to a new blank tab so re-open also exercises switching back to the already-open tab.
+          await page.getByTestId('ribbon-new').click();
+          await waitFor((d) => d.name !== 'site-plan');
+          const tabsBeforeReopen = (await summary()).tabCount;
+          await openWithDialog([dxfReopen, picReopen]);
+          const linkedDoc = await waitFor((d) => d.name === 'site-plan' && shown(d).length === 1, 8000);
+          assert(shown(linkedDoc).length === 1, 'Re-opening already-open DXF + PNG must attach the picture');
+          assert(linkedDoc.entities.filter((e) => e.type === 'line').length === beforeLineCount + 1,
+            'Re-opening already-open DXF + PNG must keep existing user edits untouched');
+          assert((await summary()).tabCount === tabsBeforeReopen, 'Re-opening already-open DXF must not create a duplicate tab');
+          const reopenPx = await waitForImagePixel(pictures(linkedDoc)[0], (px) => px.r - px.b >= 40, 3000);
+          assert(reopenPx && !reopenPx.outOfBounds && reopenPx.r - reopenPx.b >= 40,
+            `Re-opened DXF + PNG must paint immediately without clicking (got pixel ${JSON.stringify(reopenPx)})`);
+          const reopenNotice = await page.getByTestId('file-notice').innerText({ timeout: 3000 }).catch(() => '');
+          assert(/site-red\.png/i.test(reopenNotice), `File notice must acknowledge the linked picture, got "${reopenNotice}"`);
+
+          // 3. Drag-and-drop DXF + real bright-green JPG: paints immediately without click, and immediate PDF export embeds /DCTDecode.
+          const jpgBuf = await makeJpgBuffer(25, 225, 45);
+          const dxfJpg = write('jpg/green-plan.dxf', dxfWithPictures(['green-photo.jpg']));
+          const picJpg = write('jpg/green-photo.jpg', jpgBuf);
+          await drop([picJpg, dxfJpg]);
+          const jpgDoc = await waitFor((d) => d.name === 'green-plan' && shown(d).length === 1);
+          const jpgPx = await waitForImagePixel(pictures(jpgDoc)[0], (px) => px.g - px.r >= 35, 3000);
+          assert(jpgPx && !jpgPx.outOfBounds && jpgPx.g - jpgPx.r >= 35,
+            `Dropped JPG underlay must paint immediately without clicking the canvas (got pixel ${JSON.stringify(jpgPx)})`);
+          const jpgPdf = await exportPdfNow();
+          const jpgPdfStr = jpgPdf.toString('latin1');
+          assert(jpgPdfStr.includes('/Subtype /Image') && jpgPdfStr.includes('/DCTDecode'),
+            'Immediate PDF export after dropping DXF + JPG must embed /Subtype /Image with /DCTDecode');
+
+          // 4. Drag-and-drop already-open DXF (opened alone) + JPG: attaches JPG, preserves edits, paints immediately.
+          const dxfJpgReopen = write('jpg-reopen/site-jpg.dxf', dxfWithPictures(['site-green.jpg']));
+          const picJpgReopen = write('jpg-reopen/site-green.jpg', jpgBuf);
+          await drop([dxfJpgReopen]);
+          await waitFor((d) => d.name === 'site-jpg' && pictures(d).length === 1 && shown(d).length === 0);
+          await ctx.submitCli(page, 'LINE');
+          await ctx.submitCli(page, '0,35');
+          await ctx.submitCli(page, '40,35');
+          await page.keyboard.press('Escape');
+          await waitFor((d) => d.name === 'site-jpg' && d.entities.some((e) => e.type === 'line'));
+          const tabsBeforeJpgDrop = (await summary()).tabCount;
+          await drop([dxfJpgReopen, picJpgReopen]);
+          const linkedJpgDoc = await waitFor((d) => d.name === 'site-jpg' && shown(d).length === 1, 8000);
+          assert(linkedJpgDoc.entities.some((e) => e.type === 'line'), 'Re-dropping already-open DXF + JPG must preserve edits');
+          assert((await summary()).tabCount === tabsBeforeJpgDrop, 'Re-dropping already-open DXF must not create a duplicate tab');
+          const jpgReopenPx = await waitForImagePixel(pictures(linkedJpgDoc)[0], (px) => px.g - px.r >= 35, 3000);
+          assert(jpgReopenPx && !jpgReopenPx.outOfBounds && jpgReopenPx.g - jpgReopenPx.r >= 35,
+            `Re-dropped DXF + JPG must paint immediately without clicking (got pixel ${JSON.stringify(jpgReopenPx)})`);
+
+          return `PNG px=${JSON.stringify(redPx)}, reopen PNG px=${JSON.stringify(reopenPx)}, JPG px=${JSON.stringify(jpgPx)}, PDF PNG+JPG embedded`;
         });
 
       assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.slice(0, 2).join(' | ')}`);
