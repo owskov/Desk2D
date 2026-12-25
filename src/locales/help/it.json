@@ -343,7 +343,6 @@
       ],
       "steps": [
         "Trasforma gli oggetti selezionati con MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) e STRETCH (S).",
-        "In SCALE scegli Riferimento (R) per inserire la lunghezza precedente o cliccare due punti per misurarla (incluso il punto base), quindi inserisci la nuova lunghezza, clicca dal punto base o scegli Punti (P) per misurare la nuova lunghezza tra due punti. Annulla (U o Ctrl+Z) torna indietro di un passaggio nel comando.",
         "In TRIM, usa Scegli bordo di taglio per limitare il taglio successivo a un solo contorno. È utile quando l'originale e una copia sfalsata attraversano lo stesso cerchio.",
         "Ripulisci le intersezioni con TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) e JOIN (J).",
         "TRIM e BREAK funzionano anche su ellissi, archi ellittici e spline aperte o chiuse; STRETCH sposta un’estremità di un arco mantenendo l’altra estremità e la freccia; JOIN unisce linee collineari in una sola linea e archi sullo stesso cerchio in un solo arco; LENGTHEN funziona su polilinee aperte (mantenendo centro e raggio degli archi terminali) e spline aperte.",
@@ -355,7 +354,8 @@
         "Ctrl+V e Incolla nel menu del tasto destro mettono gli oggetti copiati sul cursore con lo snap ad oggetto: fai clic o digita x,y per l'angolo in basso a sinistra della copia, oppure premi Esc per non incollare nulla. PASTEORIG incolla gli oggetti copiati in un altro disegno alle coordinate da cui sono stati copiati.",
         "FILLET e CHAMFER funzionano anche su un rettangolo o una polilinea chiusa: scegli due dei suoi lati per raccordare o smussare l'angolo tra di essi (raggio 0 lo rende di nuovo vivo).",
         "FILLET raccorda anche tra una linea e un cerchio, due archi, un arco e un cerchio o due cerchi (i cerchi non vengono tagliati; linee e archi vengono tagliati o estesi fino al punto di tangenza).",
-        "Gli oggetti su layer bloccati non vengono modificati. Se tutto ciò che hai scelto è su un layer bloccato, il comando nomina il layer e propone di sbloccarlo; se sono bloccati solo alcuni oggetti, lavora sugli altri e dice quanti ne ha saltati."
+        "Gli oggetti su layer bloccati non vengono modificati. Se tutto ciò che hai scelto è su un layer bloccato, il comando nomina il layer e propone di sbloccarlo; se sono bloccati solo alcuni oggetti, lavora sugli altri e dice quanti ne ha saltati.",
+        "In SCALE scegli Riferimento (R) per inserire la lunghezza precedente o cliccare due punti per misurarla (incluso il punto base), quindi inserisci la nuova lunghezza, clicca dal punto base o scegli Punti (P) per misurare la nuova lunghezza tra due punti. Annulla (U o Ctrl+Z) torna indietro di un passaggio nel comando."
       ]
     },
     "layers-properties": {

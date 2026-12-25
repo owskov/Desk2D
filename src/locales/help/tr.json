@@ -346,7 +346,6 @@
       ],
       "steps": [
         "Seçili nesneleri MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) ve STRETCH (S) ile dönüştürün.",
-        "SCALE komutunda Referans (R) seçeneğiyle eski uzunluğu yazabilir veya iki nokta tıklayarak ölçebilirsiniz (taban noktası dâhil); ardından yeni uzunluğu yazın, taban noktasından tıklayın veya yeni uzunluğu iki nokta arasında ölçmek için Noktalar (P) seçeneğini kullanın. Geri Al (U veya Ctrl+Z) komut içinde bir adım geri gider.",
         "TRIM'de bir sonraki kesimi tek bir konturla sınırlamak için Kesme sınırını seç seçeneğini kullanın. Bu, orijinal ve ötelenmiş kopya aynı daireyi kestiğinde işe yarar.",
         "Kesişimleri TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) ve JOIN (J) ile düzenleyin.",
         "TRIM ve BREAK elipslerde, elips yaylarında ve açık veya kapalı spline eğrilerinde de çalışır; STRETCH bir yayın tek ucunu diğer ucu ve yay yüksekliğini koruyarak taşır; JOIN doğrusal çizgileri tek çizgide ve aynı dairedeki yayları tek yayda birleştirir; LENGTHEN açık çoklu çizgilerde (uç yayının merkez ve yarıçapını koruyarak) ve açık spline eğrilerinde çalışır.",
@@ -358,7 +357,8 @@
         "Ctrl+V ve sağ tık menüsündeki Yapıştır, kopyalanan nesneleri nesne yakalamayla imlece getirir: kopyanın sol alt köşesi için tıklayın veya x,y yazın; hiçbir şey yapıştırmamak için Esc tuşuna basın. PASTEORIG, başka bir çizimde kopyalanan nesneleri kopyalandıkları koordinatlara yapıştırır.",
         "FILLET ve CHAMFER bir dikdörtgende veya kapalı bir çoklu çizgide de çalışır: aradaki köşeyi yuvarlatmak veya pahlamak için iki kenarını seçin (yarıçap 0 köşeyi yeniden keskinleştirir).",
         "FILLET ayrıca bir çizgi ile daire, iki yay, bir yay ile daire veya iki daire arasında da yuvarlatma yapar (daireler kırpılmaz; çizgiler ve yaylar teğet noktasına kadar kırpılır veya uzatılır).",
-        "Kilitli katmanlardaki nesneler değiştirilmez. Seçtiğiniz her şey kilitli bir katmandaysa komut katmanın adını verir ve kilidini açmayı önerir; yalnızca bazı nesneler kilitliyse kalanlar üzerinde çalışır ve kaç tanesini atladığını söyler."
+        "Kilitli katmanlardaki nesneler değiştirilmez. Seçtiğiniz her şey kilitli bir katmandaysa komut katmanın adını verir ve kilidini açmayı önerir; yalnızca bazı nesneler kilitliyse kalanlar üzerinde çalışır ve kaç tanesini atladığını söyler.",
+        "SCALE komutunda Referans (R) seçeneğiyle eski uzunluğu yazabilir veya iki nokta tıklayarak ölçebilirsiniz (taban noktası dâhil); ardından yeni uzunluğu yazın, taban noktasından tıklayın veya yeni uzunluğu iki nokta arasında ölçmek için Noktalar (P) seçeneğini kullanın. Geri Al (U veya Ctrl+Z) komut içinde bir adım geri gider."
       ]
     },
     "layers-properties": {

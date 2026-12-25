@@ -361,7 +361,6 @@
       ],
       "steps": [
         "Transforme objetos selecionados com MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) e STRETCH (S).",
-        "Em SCALE, escolha Referência (R) para digitar o comprimento anterior ou clicar dois pontos para medi-lo (incluindo o ponto base) e, em seguida, digite o novo comprimento, clique a partir do ponto base ou escolha Pontos (P) para medir o novo comprimento entre dois pontos. Desfazer (U ou Ctrl+Z) volta um passo dentro do comando.",
         "No TRIM, use Escolher aresta de corte para limitar o próximo corte a um só contorno. Isso ajuda quando o original e uma cópia deslocada cruzam o mesmo círculo.",
         "Limpe interseções com TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) e JOIN (J).",
         "TRIM e BREAK também funcionam em elipses, arcos elípticos e splines abertas ou fechadas; STRETCH move uma extremidade de um arco mantendo a outra extremidade e a altura do arco; JOIN une linhas colineares em uma única linha e arcos no mesmo círculo em um único arco; e LENGTHEN funciona em polilinhas abertas (mantendo centro e raio de arcos nas pontas) e splines abertas.",
@@ -373,7 +372,8 @@
         "Ctrl+V e Colar no menu do botão direito colocam os objetos copiados no cursor com snap de objeto: clique ou digite x,y para o canto inferior esquerdo da cópia, ou pressione Esc para não colar nada. PASTEORIG cola objetos copiados em outro desenho nas coordenadas de onde foram copiados.",
         "FILLET e CHAMFER também funcionam em um retângulo ou polilinha fechada: escolha duas das arestas para arredondar ou chanfrar o canto entre elas (raio 0 deixa o canto vivo de novo).",
         "FILLET também arredonda entre uma linha e um círculo, dois arcos, um arco e um círculo ou dois círculos (círculos não são aparados; linhas e arcos são aparados ou estendidos até o ponto de tangência).",
-        "Objetos em camadas bloqueadas não são alterados. Se tudo o que você escolheu estiver em uma camada bloqueada, o comando informa a camada e oferece desbloqueá-la; se só alguns objetos estiverem bloqueados, ele atua no restante e informa quantos ignorou."
+        "Objetos em camadas bloqueadas não são alterados. Se tudo o que você escolheu estiver em uma camada bloqueada, o comando informa a camada e oferece desbloqueá-la; se só alguns objetos estiverem bloqueados, ele atua no restante e informa quantos ignorou.",
+        "Em SCALE, escolha Referência (R) para digitar o comprimento anterior ou clicar dois pontos para medi-lo (incluindo o ponto base) e, em seguida, digite o novo comprimento, clique a partir do ponto base ou escolha Pontos (P) para medir o novo comprimento entre dois pontos. Desfazer (U ou Ctrl+Z) volta um passo dentro do comando."
       ]
     },
     "layers-properties": {

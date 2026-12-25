@@ -384,7 +384,6 @@
       ],
       "steps": [
         "Transformieren Sie ausgewählte Objekte mit MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) und STRETCH (S).",
-        "In SCALE können Sie Referenz (R) wählen, um die alte Länge einzugeben oder sie zwischen zwei Punkten zu messen (auch am Basispunkt), und anschließend die neue Länge eingeben, ab dem Basispunkt klicken oder Punkte (P) wählen, um die neue Länge zwischen zwei Punkten zu messen. Rückgängig (U oder Strg+Z) geht innerhalb des Befehls einen Schritt zurück.",
         "Begrenzen Sie in TRIM mit Schnittkante wählen den nächsten Schnitt auf eine Kontur. Das hilft, wenn das Original und eine versetzte Kopie denselben Kreis schneiden.",
         "Bereinigen Sie Schnittpunkte und Ecken mit TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) und JOIN (J).",
         "TRIM und BREAK funktionieren auch bei Ellipsen, Ellipsenbögen sowie offenen und geschlossenen Splines; STRETCH verschiebt ein Bogenende unter Beibehaltung des anderen Endes und der Bogenhöhe; JOIN vereint kollineare Linien zu einer Linie und Bögen auf demselben Kreis zu einem Bogen; LENGTHEN funktioniert bei offenen Polylinien (Mittelpunkt und Radius von Endbögen bleiben erhalten) und offenen Splines.",
@@ -396,7 +395,8 @@
         "Ctrl+V und Einfügen im Kontextmenü setzen die kopierten Objekte mit Objektfang an den Cursor: Klicken Sie oder geben Sie x,y für die linke untere Ecke der Kopie ein, oder drücken Sie Esc, um nichts einzufügen. PASTEORIG fügt Objekte, die in einer anderen Zeichnung kopiert wurden, an den Koordinaten ein, von denen sie kopiert wurden.",
         "FILLET und CHAMFER funktionieren auch an einem Rechteck oder einer geschlossenen Polylinie: Wählen Sie zwei ihrer Kanten, um die Ecke dazwischen abzurunden oder zu fasen (Radius 0 macht sie wieder scharf).",
         "FILLET rundet auch zwischen Linie und Kreis, zwei Bögen, Bogen und Kreis sowie zwei Kreisen ab (Kreise werden nicht gestutzt; Linien und Bögen werden bis zum Tangentenpunkt gestutzt oder gedehnt).",
-        "Objekte auf gesperrten Layern werden nicht geändert. Liegt alles Gewählte auf einem gesperrten Layer, nennt der Befehl den Layer und bietet an, ihn zu entsperren; sind nur einige Objekte gesperrt, arbeitet er mit den übrigen und meldet, wie viele er übersprungen hat."
+        "Objekte auf gesperrten Layern werden nicht geändert. Liegt alles Gewählte auf einem gesperrten Layer, nennt der Befehl den Layer und bietet an, ihn zu entsperren; sind nur einige Objekte gesperrt, arbeitet er mit den übrigen und meldet, wie viele er übersprungen hat.",
+        "In SCALE können Sie Referenz (R) wählen, um die alte Länge einzugeben oder sie zwischen zwei Punkten zu messen (auch am Basispunkt), und anschließend die neue Länge eingeben, ab dem Basispunkt klicken oder Punkte (P) wählen, um die neue Länge zwischen zwei Punkten zu messen. Rückgängig (U oder Ctrl+Z) geht innerhalb des Befehls einen Schritt zurück."
       ]
     },
     "layers-properties": {

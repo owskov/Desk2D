@@ -326,7 +326,6 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['edit', 'modify', 'move', 'copy', 'rotate', 'mirror', 'scale', 'stretch', 'trim', 'extend', 'fillet', 'chamfer', 'offset', 'break', 'join', 'explode', 'array', 'grip', 'grips', 'erase', 'oops', 'matchprop', 'overkill', 'pedit'],
     steps: [
       'Transform selected objects with MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL), and STRETCH (S).',
-      'In SCALE, choose Reference (R) to type the old length or click two points to measure it (including the base point), then type the new length, click from the base point, or choose Points (P) to measure the new length between two points. Undo (U or Ctrl+Z) steps back inside the command.',
       'In TRIM, use Pick boundary to limit the next cut to one contour. This helps when the original and an offset both cross the same circle.',
       'Clean up intersections with TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR), and JOIN (J).',
       'TRIM and BREAK also work on ellipses, ellipse arcs, and open or closed splines; STRETCH moves one endpoint of an arc while keeping the other end and the arc height; JOIN merges collinear lines into one line and cocircular arcs into one arc; and LENGTHEN works on open polylines (keeping an end arc’s center and radius) and open splines.',
@@ -339,6 +338,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'FILLET and CHAMFER also work on a rectangle or closed polyline: pick two of its edges to round or bevel the corner between them (radius 0 makes it sharp again).',
       'FILLET also rounds between a line and a circle, two arcs, an arc and a circle, or two circles (circles are not trimmed; lines and arcs are trimmed or extended to the tangent point).',
       'Objects on locked layers are not changed. If everything you chose is on a locked layer, the command names the layer and offers to unlock it; if only some objects are locked, it works on the rest and says how many it skipped.',
+      'In SCALE, choose Reference (R) to type the old length or click two points to measure it (including the base point), then type the new length, click from the base point, or choose Points (P) to measure the new length between two points. Undo (U or Ctrl+Z) steps back inside the command.',
     ],
     relatedCommands: ['MOVE', 'COPY', 'TRIM', 'EXTEND', 'FILLET', 'OFFSET', 'ARRAY', 'OVERKILL', 'MATCHPROP', 'PASTEORIG'],
   },

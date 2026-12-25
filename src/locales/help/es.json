@@ -350,7 +350,6 @@
       ],
       "steps": [
         "Transforma los objetos seleccionados con MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) y STRETCH (S).",
-        "En SCALE puede elegir Referencia (R) para escribir la longitud anterior o hacer clic en dos puntos para medirla (incluido el punto base), y luego escribir la nueva longitud, hacer clic desde el punto base o elegir Puntos (P) para medir la nueva longitud entre dos puntos. Deshacer (U o Ctrl+Z) retrocede un paso dentro del comando.",
         "En TRIM, use Elegir borde de corte para limitar el siguiente corte a un solo contorno. Esto ayuda cuando el original y una copia desfasada cruzan el mismo círculo.",
         "Limpia intersecciones con TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) y JOIN (J).",
         "TRIM y BREAK también funcionan en elipses, arcos elípticos y splines abiertos o cerrados; STRETCH mueve un extremo de un arco conservando el otro extremo y la altura del arco; JOIN une líneas colineales en una sola línea y arcos sobre el mismo círculo en un solo arco; y LENGTHEN funciona en polilíneas abiertas (conservando centro y radio en arcos extremos) y splines abiertos.",
@@ -362,7 +361,8 @@
         "Ctrl+V y Pegar en el menú contextual colocan los objetos copiados en el cursor con referencia a objetos: haga clic o escriba x,y para la esquina inferior izquierda de la copia, o pulse Esc para no pegar nada. PASTEORIG pega los objetos copiados en otro dibujo en las coordenadas desde las que se copiaron.",
         "FILLET y CHAMFER también funcionan en un rectángulo o una polilínea cerrada: designe dos de sus lados para redondear o achaflanar la esquina entre ellos (el radio 0 la vuelve a dejar en arista viva).",
         "FILLET también empalma entre una línea y un círculo, dos arcos, un arco y un círculo o dos círculos (los círculos no se recortan; las líneas y los arcos se recortan o alargan hasta el punto de tangencia).",
-        "Los objetos en capas bloqueadas no se modifican. Si todo lo que eligió está en una capa bloqueada, el comando nombra la capa y ofrece desbloquearla; si solo algunos objetos están bloqueados, trabaja con el resto e indica cuántos omitió."
+        "Los objetos en capas bloqueadas no se modifican. Si todo lo que eligió está en una capa bloqueada, el comando nombra la capa y ofrece desbloquearla; si solo algunos objetos están bloqueados, trabaja con el resto e indica cuántos omitió.",
+        "En SCALE puede elegir Referencia (R) para escribir la longitud anterior o hacer clic en dos puntos para medirla (incluido el punto base), y luego escribir la nueva longitud, hacer clic desde el punto base o elegir Puntos (P) para medir la nueva longitud entre dos puntos. Deshacer (U o Ctrl+Z) retrocede un paso dentro del comando."
       ]
     },
     "layers-properties": {

@@ -390,7 +390,6 @@
       ],
       "steps": [
         "Transformez les objets sélectionnés avec MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) et STRETCH (S).",
-        "Dans SCALE, choisissez Référence (R) pour saisir l’ancienne longueur ou cliquer deux points pour la mesurer (y compris le point de base), puis saisissez la nouvelle longueur, cliquez depuis le point de base ou choisissez Points (P) pour mesurer la nouvelle longueur entre deux points. Annuler (U ou Ctrl+Z) revient d’une étape dans la commande.",
         "Dans TRIM, utilisez Choisir l'arête de coupe pour limiter la coupe suivante à un seul contour. C'est utile lorsque l'original et une copie décalée coupent le même cercle.",
         "Nettoyez les intersections avec TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) et JOIN (J).",
         "TRIM et BREAK fonctionnent aussi sur les ellipses, arcs d’ellipse et splines ouvertes ou fermées ; STRETCH déplace une extrémité d’un arc en conservant l’autre extrémité et la flèche ; JOIN fusionne les lignes colinéaires en une seule ligne et les arcs d’un même cercle en un seul arc ; LENGTHEN agit sur les polylignes ouvertes (en conservant centre et rayon des arcs d’extrémité) et les splines ouvertes.",
@@ -402,7 +401,8 @@
         "Ctrl+V et Coller dans le menu contextuel placent les objets copiés sur le curseur avec l'accrochage aux objets : cliquez ou tapez x,y pour le coin inférieur gauche de la copie, ou appuyez sur Esc pour ne rien coller. PASTEORIG colle les objets copiés dans un autre dessin aux coordonnées d'où ils ont été copiés.",
         "FILLET et CHAMFER fonctionnent aussi sur un rectangle ou une polyligne fermée : choisissez deux de ses côtés pour arrondir ou chanfreiner le coin entre eux (un rayon de 0 le rend de nouveau vif).",
         "FILLET crée aussi un raccord entre une ligne et un cercle, deux arcs, un arc et un cercle ou deux cercles (les cercles ne sont pas ajustés ; les lignes et les arcs sont ajustés ou prolongés jusqu’au point de tangence).",
-        "Les objets sur des calques verrouillés ne sont pas modifiés. Si tout ce que vous avez choisi est sur un calque verrouillé, la commande nomme le calque et propose de le déverrouiller ; si seuls certains objets sont verrouillés, elle traite les autres et indique combien elle en a ignoré."
+        "Les objets sur des calques verrouillés ne sont pas modifiés. Si tout ce que vous avez choisi est sur un calque verrouillé, la commande nomme le calque et propose de le déverrouiller ; si seuls certains objets sont verrouillés, elle traite les autres et indique combien elle en a ignoré.",
+        "Dans SCALE, choisissez Référence (R) pour saisir l’ancienne longueur ou cliquer deux points pour la mesurer (y compris le point de base), puis saisissez la nouvelle longueur, cliquez depuis le point de base ou choisissez Points (P) pour mesurer la nouvelle longueur entre deux points. Annuler (U ou Ctrl+Z) revient d’une étape dans la commande."
       ]
     },
     "layers-properties": {

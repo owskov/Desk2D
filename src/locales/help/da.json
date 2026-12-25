@@ -378,7 +378,6 @@
       ],
       "steps": [
         "Transformér valgte objekter med MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) og STRETCH (S).",
-        "I SCALE kan du vælge Reference (R) for at skrive den gamle længde eller klikke to punkter for at måle den (også selve basispunktet), og derefter skrive den nye længde, klikke fra basispunktet eller vælge Punkter (P) for at måle den nye længde mellem to punkter. Fortryd (U eller Ctrl+Z) går et trin tilbage inde i kommandoen.",
         "I TRIM kan du bruge Vælg skærekant til at begrænse næste snit til én kontur. Det hjælper, når originalen og en parallel kopi begge krydser den samme cirkel.",
         "Ryd op i skæringer med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) og JOIN (J).",
         "TRIM og BREAK virker også på ellipser, ellipsebuer samt åbne og lukkede splines; STRETCH flytter ét endepunkt på en bue, mens den anden ende og buehøjden bevares; JOIN samler kollineære linjer til én linje og buer på samme cirkel til én bue; og LENGTHEN virker på åbne polylinjer (med bevaret centrum og radius på endebuer) samt åbne splines.",
@@ -390,7 +389,8 @@
         "Ctrl+V og Indsæt i højreklikmenuen sætter de kopierede objekter på markøren med objektsnap: klik eller skriv x,y for kopiens nederste venstre hjørne, eller tryk Esc for ikke at indsætte noget. PASTEORIG indsætter objekter, der er kopieret i en anden tegning, på de koordinater, de blev kopieret fra.",
         "FILLET og CHAMFER virker også på et rektangel eller en lukket polylinje: vælg to af dens kanter for at afrunde eller affase hjørnet mellem dem (radius 0 gør det skarpt igen).",
         "FILLET afrunder også mellem en linje og en cirkel, to buer, en bue og en cirkel eller to cirkler (cirkler klippes ikke; linjer og buer klippes eller forlænges til berøringspunktet).",
-        "Objekter på låste lag ændres ikke. Ligger alt det valgte på et låst lag, nævner kommandoen laget og tilbyder at låse det op; er kun nogle objekter låst, virker den på resten og siger, hvor mange den sprang over."
+        "Objekter på låste lag ændres ikke. Ligger alt det valgte på et låst lag, nævner kommandoen laget og tilbyder at låse det op; er kun nogle objekter låst, virker den på resten og siger, hvor mange den sprang over.",
+        "I SCALE kan du vælge Reference (R) for at skrive den gamle længde eller klikke to punkter for at måle den (også selve basispunktet), og derefter skrive den nye længde, klikke fra basispunktet eller vælge Punkter (P) for at måle den nye længde mellem to punkter. Fortryd (U eller Ctrl+Z) går et trin tilbage inde i kommandoen."
       ]
     },
     "layers-properties": {

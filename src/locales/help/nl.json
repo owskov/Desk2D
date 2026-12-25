@@ -386,7 +386,6 @@
       ],
       "steps": [
         "Transformeer geselecteerde objecten met MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) en STRETCH (S).",
-        "Kies in SCALE voor Referentie (R) om de oude lengte in te typen of twee punten aan te klikken om deze te meten (ook het basispunt), en typ daarna de nieuwe lengte, klik vanaf het basispunt of kies Punten (P) om de nieuwe lengte tussen twee punten te meten. Ongedaan maken (U of Ctrl+Z) gaat één stap terug binnen het commando.",
         "Gebruik in TRIM Snijrand kiezen om de volgende snede tot één contour te beperken. Dat helpt als het origineel en een verschoven kopie dezelfde cirkel kruisen.",
         "Werk kruisingen en hoeken netjes af met TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) en JOIN (J).",
         "TRIM en BREAK werken ook op ellipsen, ellipsbogen en open of gesloten splines; STRETCH verplaatst één eindpunt van een boog met behoud van het andere uiteinde en de booghoogte; JOIN voegt collineaire lijnen samen tot één lijn en bogen op dezelfde cirkel tot één boog; LENGTHEN werkt op open polylijnen (met behoud van middelpunt en straal bij eindbogen) en open splines.",
@@ -398,7 +397,8 @@
         "Ctrl+V en Plakken in het rechtermuismenu zetten de gekopieerde objecten aan de cursor met objectsnap: klik of typ x,y voor de linkeronderhoek van de kopie, of druk op Esc om niets te plakken. PASTEORIG plakt objecten die in een andere tekening zijn gekopieerd op de coördinaten waarvandaan ze zijn gekopieerd.",
         "FILLET en CHAMFER werken ook op een rechthoek of gesloten polylijn: kies twee van de zijden om de hoek ertussen af te ronden of af te schuinen (straal 0 maakt hem weer scherp).",
         "FILLET rondt ook af tussen een lijn en een cirkel, twee bogen, een boog en een cirkel of twee cirkels (cirkels worden niet getrimd; lijnen en bogen worden tot het raakpunt getrimd of verlengd).",
-        "Objecten op vergrendelde lagen worden niet gewijzigd. Staat alles wat je koos op een vergrendelde laag, dan noemt de opdracht die laag en biedt aan hem te ontgrendelen; zijn maar enkele objecten vergrendeld, dan werkt hij op de rest en zegt hoeveel hij heeft overgeslagen."
+        "Objecten op vergrendelde lagen worden niet gewijzigd. Staat alles wat je koos op een vergrendelde laag, dan noemt de opdracht die laag en biedt aan hem te ontgrendelen; zijn maar enkele objecten vergrendeld, dan werkt hij op de rest en zegt hoeveel hij heeft overgeslagen.",
+        "Kies in SCALE voor Referentie (R) om de oude lengte in te typen of twee punten aan te klikken om deze te meten (ook het basispunt), en typ daarna de nieuwe lengte, klik vanaf het basispunt of kies Punten (P) om de nieuwe lengte tussen twee punten te meten. Ongedaan maken (U of Ctrl+Z) gaat één stap terug binnen het commando."
       ]
     },
     "layers-properties": {
