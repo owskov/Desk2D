@@ -11469,7 +11469,8 @@ export const App: React.FC = () => {
           cliInputRef.current?.focus({ preventScroll: true });
           return;
         }
-        if (!activeCommand && target?.closest('.tool-dock') && ((!isTextInput && !isSelectInput) || inArrayToolDock || inFindDock)) {
+        // A focused list (select) holds nothing typed, so Esc closes the panel there too.
+        if (!activeCommand && target?.closest('.tool-dock') && (!isTextInput || inArrayToolDock || inFindDock)) {
           e.preventDefault();
           closeToolPanel();
           return;

@@ -126,6 +126,7 @@ import {
   XLineEntity,
   XrefEntity,
 } from './types';
+import { withDimDecimalSeparator, type DimDecimalSeparator } from './dimDecimalSeparator';
 import { getLayer, getLayerExactMap, isEntityLocked, isEntityVisible, layerColorAci, resolveEntityLinetype } from './colors';
 import { layoutToleranceCell, parseToleranceCellTokens } from './gdtFrameText';
 import { xrefChildDoc } from './xrefLayers';
@@ -2378,7 +2379,10 @@ function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'], prec
   if ((zin & 4) !== 0) {
     s = s.replace(/^(-?)0\./, '$1.');
   }
-  return s;
+  // DIMDSEP applies to decimal units only (AutoCAD keeps a period in Scientific and Engineering units).
+  // Windows Desktop (6) follows the Windows number format in AutoCAD, which Desk2D cannot see; the drawing's DIMDSEP
+  // is the closest match (a comma drawing comes from a comma Windows).
+  return unitFmt === 2 || unitFmt === 6 ? withDimDecimalSeparator(s, ds.decimalSeparator) : s;
 }
 
 function preservesTolerance(value: number, precision: number): boolean {
@@ -2395,10 +2399,10 @@ function dimensionTolerancePrecision(precision: number, values: readonly number[
   return precision;
 }
 
-function formatDimensionTolerances(precision: number, values: readonly number[]): string[] {
+function formatDimensionTolerances(precision: number, values: readonly number[], sep?: DimDecimalSeparator): string[] {
   const digits = dimensionTolerancePrecision(precision, values);
   return values.map((value) =>
-    preservesTolerance(value, digits) ? value.toFixed(digits) : value.toExponential());
+    withDimDecimalSeparator(preservesTolerance(value, digits) ? value.toFixed(digits) : value.toExponential(), sep));
 }
 
 function formatDimMeasurement(val: number, ds: CadDocument['dimStyle'], prefix = ''): string {
@@ -2409,14 +2413,16 @@ function formatDimMeasurement(val: number, ds: CadDocument['dimStyle'], prefix =
     scaled = Math.round(scaled / ds.roundOff) * ds.roundOff;
   }
   const suffix = ds.unitSuffix ? ` ${ds.unitSuffix}` : '';
+  // Tolerances follow the value's unit format; alternate units are always decimal.
+  const sep = (ds.unitFormat ?? 2) === 2 || ds.unitFormat === 6 ? ds.decimalSeparator : undefined;
   let main = `${prefix}${formatNumberWithDimStyle(scaled, ds, prec)}${suffix}`;
   const upper = Math.abs(ds.toleranceUpper ?? 0);
   const lower = Math.abs(ds.toleranceLower ?? 0);
   if (ds.toleranceMode === 'symmetrical' && ds.toleranceUpper != null) {
-    const [bound] = formatDimensionTolerances(prec, [upper]);
+    const [bound] = formatDimensionTolerances(prec, [upper], sep);
     main += ` ±${bound}`;
   } else if (ds.toleranceMode === 'deviation' && (ds.toleranceUpper != null || ds.toleranceLower != null)) {
-    const [u, l] = formatDimensionTolerances(prec, [upper, lower]);
+    const [u, l] = formatDimensionTolerances(prec, [upper, lower], sep);
     main += ` +${u}/-${l}`;
   } else if (ds.toleranceMode === 'limits' && (ds.toleranceUpper != null || ds.toleranceLower != null)) {
     const toleranceDigits = dimensionTolerancePrecision(prec, [upper, lower]);
@@ -2424,14 +2430,14 @@ function formatDimMeasurement(val: number, ds: CadDocument['dimStyle'], prefix =
     // Both limits use the same rounded measurement to preserve the width of the tolerance interval.
     const nominal = Number(scaled.toFixed(nominalDigits));
     const digits = preservesTolerance(nominal, toleranceDigits) ? toleranceDigits : nominalDigits;
-    const hi = (nominal + upper).toFixed(digits);
-    const lo = (nominal - lower).toFixed(digits);
+    const hi = withDimDecimalSeparator((nominal + upper).toFixed(digits), sep);
+    const lo = withDimDecimalSeparator((nominal - lower).toFixed(digits), sep);
     main = `${prefix}${hi}/${lo}${suffix}`;
   }
   if (ds.altUnits) {
     const factor = ds.altScale || (1 / 25.4);
     const altSuffix = ds.altSuffix ? ` ${ds.altSuffix}` : ' in';
-    main += ` [${(scaled * factor).toFixed(Math.max(prec, 2))}${altSuffix}]`;
+    main += ` [${withDimDecimalSeparator((scaled * factor).toFixed(Math.max(prec, 2)), ds.decimalSeparator)}${altSuffix}]`;
   }
   return main;
 }
@@ -2719,7 +2725,8 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
     const radius = Math.max(1e-3, rawR);
     const midA = startAngle + sweep * 0.5;
     const deg = sweep * RAD2DEG;
-    const label = resolveDimLabel(dim.textOverride, `${deg.toFixed(Math.min(ds.precision, 2))}°`);
+    // Decimal degrees (Desk2D writes DIMAUNIT 0), so DIMDSEP applies as in AutoCAD.
+    const label = resolveDimLabel(dim.textOverride, `${withDimDecimalSeparator(deg.toFixed(Math.min(ds.precision, 2)), ds.decimalSeparator)}°`);
     const moved = movedArcDimensionText(dim, ds, sc, label, polarPoint(dim.p1, radius, midA), 0.7);
     return {
       value: deg,
@@ -9582,7 +9589,7 @@ export function formatEntityListReport(entity: CadEntity, doc: CadDocument): str
     lines.push(`    Block="${entity.blockName}"  At (${entity.position.x.toFixed(p)}, ${entity.position.y.toFixed(p)})  Scale=(${entity.scaleX}, ${entity.scaleY})  Rot=${(entity.rotation * RAD2DEG).toFixed(1)}°`);
   } else if (entity.type === 'dimension') {
     lines.push(
-      `    DimType=${entity.dimType}  Measured=${m.length?.toFixed(p)}${entity.textOverride ? `  Override="${entity.textOverride}"` : ''}`,
+      `    DimType=${entity.dimType}  Measured=${m.length?.toFixed(p)}  Text="${computeDimensionGeometry(entity, doc).label}"${entity.textOverride ? `  Override="${entity.textOverride}"` : ''}`,
     );
   } else if (m.area !== undefined) {
     lines.push(`    Area=${m.area.toFixed(p)}`);
