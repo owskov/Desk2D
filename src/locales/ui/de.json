@@ -10075,5 +10075,11 @@
   "cmd.history::{count} boundary gaps found ({size}).": "{count} Umgrenzungslücken gefunden ({size}).",
   "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "{count} Umgrenzungslücken gefunden ({min}–{max} {unit}).",
   "cmd.history::Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "Umgrenzung ist offen ({count} Lücken, max. {gap}) — Lücken in der Zeichnung markiert.",
-  "cmd.history::GRADIENT: Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "GRADIENT: Umgrenzung ist offen ({count} Lücken, max. {gap}) — Lücken in der Zeichnung markiert."
+  "cmd.history::GRADIENT: Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "GRADIENT: Umgrenzung ist offen ({count} Lücken, max. {gap}) — Lücken in der Zeichnung markiert.",
+  "cmd.history::HATCHLEAKS: No boundary gaps found in the selection.": "HATCHLEAKS: Keine Umgrenzungslücken in der Auswahl gefunden.",
+  "cmd.history::HATCHLEAKS: No boundary gaps found — all contours are closed.": "HATCHLEAKS: Keine Umgrenzungslücken gefunden — alle Konturen sind geschlossen.",
+  "cmd.history::HATCHLEAKS: 1 boundary gap found ({size}).": "HATCHLEAKS: 1 Umgrenzungslücke gefunden ({size}).",
+  "cmd.history::HATCHLEAKS: {count} boundary gaps found ({size}).": "HATCHLEAKS: {count} Umgrenzungslücken gefunden ({size}).",
+  "cmd.history::HATCHLEAKS: {count} boundary gaps found ({min}–{max} {unit}).": "HATCHLEAKS: {count} Umgrenzungslücken gefunden ({min}–{max} {unit}).",
+  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "Umgrenzung ist offen ({count} Lücken, max. {gap} {unit}) — Lücken in der Zeichnung markiert."
 }

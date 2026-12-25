@@ -3152,7 +3152,7 @@ export function tryHandleV3CommandPoint(
             : historyLine('Open gap{gap} is too wide to bridge automatically — close the opening first.', {
                 gap: gapText,
               })
-          : 'No closed area around that point.';
+          : 'GRADIENT: No closed area around that point.';
         const logLine = hasGaps
           ? area.canAutoBridge
             ? roomGaps.length > 1 && gapStr

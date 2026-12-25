@@ -10075,5 +10075,11 @@
   "cmd.history::{count} boundary gaps found ({size}).": "{count} konturglapp hittade ({size}).",
   "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "{count} konturglapp hittade ({min}–{max} {unit}).",
   "cmd.history::Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "Konturen är öppen ({count} glapp, max {gap}) — glapp markerade på ritningen.",
-  "cmd.history::GRADIENT: Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "GRADIENT: Konturen är öppen ({count} glapp, max {gap}) — glapp markerade på ritningen."
+  "cmd.history::GRADIENT: Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "GRADIENT: Konturen är öppen ({count} glapp, max {gap}) — glapp markerade på ritningen.",
+  "cmd.history::HATCHLEAKS: No boundary gaps found in the selection.": "HATCHLEAKS: Inga konturglapp hittades i markeringen.",
+  "cmd.history::HATCHLEAKS: No boundary gaps found — all contours are closed.": "HATCHLEAKS: Inga konturglapp hittades — alla konturer är slutna.",
+  "cmd.history::HATCHLEAKS: 1 boundary gap found ({size}).": "HATCHLEAKS: 1 konturglapp hittat ({size}).",
+  "cmd.history::HATCHLEAKS: {count} boundary gaps found ({size}).": "HATCHLEAKS: {count} konturglapp hittade ({size}).",
+  "cmd.history::HATCHLEAKS: {count} boundary gaps found ({min}–{max} {unit}).": "HATCHLEAKS: {count} konturglapp hittade ({min}–{max} {unit}).",
+  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "Konturen är öppen ({count} glapp, max {gap} {unit}) — glapp markerade på ritningen."
 }

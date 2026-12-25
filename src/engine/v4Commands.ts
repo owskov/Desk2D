@@ -383,10 +383,13 @@ export function tryStartV4Command(
         const msg = hasSel
           ? historyLine('No boundary gaps found in the selection.')
           : historyLine('No boundary gaps found — all contours are closed.');
+        const logLine = hasSel
+          ? historyLine('HATCHLEAKS: No boundary gaps found in the selection.')
+          : historyLine('HATCHLEAKS: No boundary gaps found — all contours are closed.');
         return {
           nextState: null,
           executed: true,
-          logs: [`HATCHLEAKS: ${msg}`],
+          logs: [logLine],
           outcome: {
             cmd: 'HATCHLEAKS',
             summary: msg,
@@ -412,10 +415,21 @@ export function tryStartV4Command(
                 max: maxNum,
                 unit,
               });
+      const logLine =
+        gaps.length === 1
+          ? historyLine('HATCHLEAKS: 1 boundary gap found ({size}).', { size: maxText })
+          : minNum === maxNum
+            ? historyLine('HATCHLEAKS: {count} boundary gaps found ({size}).', { count: gaps.length, size: maxText })
+            : historyLine('HATCHLEAKS: {count} boundary gaps found ({min}–{max} {unit}).', {
+                count: gaps.length,
+                min: minNum,
+                max: maxNum,
+                unit,
+              });
       return {
         nextState: null,
         executed: true,
-        logs: [`HATCHLEAKS: ${summary}`],
+        logs: [logLine],
         outcome: {
           cmd: 'HATCHLEAKS',
           summary,

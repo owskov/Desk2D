@@ -10143,5 +10143,11 @@
   "cmd.history::{count} boundary gaps found ({size}).": "发现 {count} 处边界缺口（{size}）。",
   "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "发现 {count} 处边界缺口（{min}–{max} {unit}）。",
   "cmd.history::Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "边界未闭合（{count} 处缺口，最大 {gap}）——已在画布上标出缺口。",
-  "cmd.history::GRADIENT: Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "GRADIENT：边界未闭合（{count} 处缺口，最大 {gap}）——已在画布上标出缺口。"
+  "cmd.history::GRADIENT: Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "GRADIENT：边界未闭合（{count} 处缺口，最大 {gap}）——已在画布上标出缺口。",
+  "cmd.history::HATCHLEAKS: No boundary gaps found in the selection.": "HATCHLEAKS：所选内容中未发现边界缺口。",
+  "cmd.history::HATCHLEAKS: No boundary gaps found — all contours are closed.": "HATCHLEAKS：未发现边界缺口——所有轮廓均已闭合。",
+  "cmd.history::HATCHLEAKS: 1 boundary gap found ({size}).": "HATCHLEAKS：发现 1 处边界缺口（{size}）。",
+  "cmd.history::HATCHLEAKS: {count} boundary gaps found ({size}).": "HATCHLEAKS：发现 {count} 处边界缺口（{size}）。",
+  "cmd.history::HATCHLEAKS: {count} boundary gaps found ({min}–{max} {unit}).": "HATCHLEAKS：发现 {count} 处边界缺口（{min}–{max} {unit}）。",
+  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "边界未闭合（{count} 处缺口，最大 {gap} {unit}）——已在画布上标出缺口。"
 }

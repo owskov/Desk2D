@@ -10142,5 +10142,11 @@
   "cmd.history::{count} boundary gaps found ({size}).": "{count} sınır boşluğu bulundu ({size}).",
   "cmd.history::{count} boundary gaps found ({min}–{max} {unit}).": "{count} sınır boşluğu bulundu ({min}–{max} {unit}).",
   "cmd.history::Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "Sınır açık ({count} boşluk, en fazla {gap}) — boşluklar çizimde işaretlendi.",
-  "cmd.history::GRADIENT: Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "GRADIENT: Sınır açık ({count} boşluk, en fazla {gap}) — boşluklar çizimde işaretlendi."
+  "cmd.history::GRADIENT: Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.": "GRADIENT: Sınır açık ({count} boşluk, en fazla {gap}) — boşluklar çizimde işaretlendi.",
+  "cmd.history::HATCHLEAKS: No boundary gaps found in the selection.": "HATCHLEAKS: Seçimde sınır boşluğu bulunamadı.",
+  "cmd.history::HATCHLEAKS: No boundary gaps found — all contours are closed.": "HATCHLEAKS: Sınır boşluğu bulunamadı — tüm konturlar kapalı.",
+  "cmd.history::HATCHLEAKS: 1 boundary gap found ({size}).": "HATCHLEAKS: 1 sınır boşluğu bulundu ({size}).",
+  "cmd.history::HATCHLEAKS: {count} boundary gaps found ({size}).": "HATCHLEAKS: {count} sınır boşluğu bulundu ({size}).",
+  "cmd.history::HATCHLEAKS: {count} boundary gaps found ({min}–{max} {unit}).": "HATCHLEAKS: {count} sınır boşluğu bulundu ({min}–{max} {unit}).",
+  "Boundary is open ({count} gaps, max {gap} {unit}) — gaps marked on canvas.": "Sınır açık ({count} boşluk, en fazla {gap} {unit}) — boşluklar çizimde işaretlendi."
 }
