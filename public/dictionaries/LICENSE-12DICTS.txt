@@ -1,0 +1,26 @@
+Desk2D English Spell-Check Dictionary — Provenance & License Notice
+===================================================================
+
+File: en-12dicts-2of4brif.txt (front-coded sorted lowercase word list)
+Words: 60388
+Source: 12Dicts 2of4brif (International English inflected word list)
+Upstream URL: https://raw.githubusercontent.com/en-wl/wordlist/5ef55f9c42730ebe4394a78b77855468a6f15dd2/alt12dicts/2of4brif.txt
+Upstream Tag / Commit: rel-2020.12.07 (5ef55f9c42730ebe4394a78b77855468a6f15dd2)
+Upstream SHA-256: c59db93135728363e3d2fd7b58eda0af08ab0eff7ffcef950c98250543c261fc
+License: Public Domain (compatible with GNU GPL v3.0 or later)
+
+Verbatim Public Domain statement from upstream alt12dicts/README-orig
+(https://raw.githubusercontent.com/en-wl/wordlist/5ef55f9c42730ebe4394a78b77855468a6f15dd2/alt12dicts/README-orig):
+
+  The 12dicts lists were compiled by Alan Beale. I explicitly release them to the
+  public domain, but request acknowledgment of their use. (Actually, the
+  dependency of the 2of12inf list and the 2+2+3 lists on AGID prevents their
+  release into the public domain. However, I do not impose any additional
+  requirements on their use beyond those imposed by AGID and its sources, as
+  described in agid.txt.)
+
+  - Alan Beale -
+
+Note: 2of4brif.txt is an independent international (British/American) inflected
+list compiled by Alan Beale without AGID dependency, and is explicitly in the
+Public Domain. Packaged by Kevin Atkinson in github.com/en-wl/wordlist.
