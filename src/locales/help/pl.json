@@ -121,6 +121,7 @@
         "Przytrzymaj środkowy przycisk myszy i przeciągnij, aby przesuwać widok (lub uruchom polecenie PAN i przeciągnij lewym przyciskiem myszy).",
         "Kliknij dwukrotnie środkowy przycisk myszy — albo wpisz ZE / kliknij przycisk skali % na Pasku stanu — aby wykonać Zoom wszystko i dopasować cały rysunek.",
         "Wpisz ZW (Zoom okno) i wskaż dwa narożniki, aby dokładnie zbliżyć wybrany detal.",
+        "Wpisz Z, a potem O i wybierz obiekty, aby je przybliżyć, albo P, aby wrócić do poprzedniego widoku. Nawet część o wielkości 0,001 mm może wypełnić ekran; bardzo daleko od 0,0 wiersz poleceń informuje, kiedy współrzędne ograniczają przybliżenie.",
         "Użyj VPORTS na karcie Widok, aby podzielić obszar modelu na 2 lub 4 niezależne rzutnie (np. pełny widok obok zbliżenia detalu)."
       ],
       "tips": [

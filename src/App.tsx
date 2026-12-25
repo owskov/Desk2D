@@ -66,6 +66,8 @@ import {
   triggerRibbonAppUpdateAction,
   MAX_CAMERA_ZOOM,
   MIN_CAMERA_ZOOM,
+  clampModelZoom,
+  extentsCamera,
   CapturedSourceFile,
   enforceCapturedSourceBudget,
   checkForAppUpdates,
@@ -1251,14 +1253,13 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
 function fitCameraForDoc(targetDoc: CadDocument, w: number, h: number): CameraState {
   const bb = documentBBox(targetDoc);
   if (!isBBoxValid(bb)) return { x: 0, y: 0, zoom: 2 };
-  const sz = bboxSize(bb);
-  const c = bboxCenter(bb);
-  const zoom = Math.max(
-    MIN_CAMERA_ZOOM,
-    Math.min(MAX_CAMERA_ZOOM, Math.min(w / Math.max(sz.width, 10), h / Math.max(sz.height, 10)) * 0.85),
-  );
-  return { x: c.x, y: c.y, zoom };
+  return extentsCamera(bb, w, h);
 }
+
+const sameCamera = (a: CameraState, b: CameraState) => a.x === b.x && a.y === b.y && a.zoom === b.zoom;
+/** Camera changes closer together than this are one gesture (wheel notches, a pan): ZOOM P skips them as one step. */
+const VIEW_GESTURE_MS = 700;
+const VIEW_HISTORY_MAX = 30;
 
 export const App: React.FC = () => {
   const [defaults, setDefaults] = useState(readStartupPreferences);
@@ -3616,7 +3617,44 @@ export const App: React.FC = () => {
     appendLogs([next.prompt]);
   }, [appendLogs]);
 
+  // ZOOM P (zoom-meget-smaa-dele-01): the earlier model views of each tab. Every camera change is recorded; changes
+  // in one quick gesture (wheel notches, a pan) count as one step, and each zoom command starts a new step.
+  const viewHistoryRef = useRef(new Map<string, { stack: CameraState[]; last: CameraState | null; at: number }>());
+  const viewStepRef = useRef(false);
+  const restoringViewRef = useRef<CameraState | null>(null);
+  useEffect(() => {
+    const cam = doc.camera;
+    const history = viewHistoryRef.current.get(currentTab.tabId) ?? { stack: [], last: null, at: 0 };
+    viewHistoryRef.current.set(currentTab.tabId, history);
+    const prev = history.last;
+    history.last = cam;
+    if (!prev || sameCamera(prev, cam)) return;
+    const now = Date.now();
+    if (restoringViewRef.current && sameCamera(restoringViewRef.current, cam)) {
+      restoringViewRef.current = null;
+      history.at = 0;
+      return;
+    }
+    if (viewStepRef.current || now - history.at > VIEW_GESTURE_MS) {
+      history.stack.push(prev);
+      if (history.stack.length > VIEW_HISTORY_MAX) history.stack.shift();
+    }
+    viewStepRef.current = false;
+    history.at = now;
+  }, [currentTab.tabId, doc.camera]);
+
+  // Far from 0,0 the numbers set how close the view can come (viewLimits.ts): say so when a zoom stops there.
+  // One line per gesture: wheel notches against the limit do not repeat it.
+  const lastViewLimitLineRef = useRef(0);
+  const handleViewLimit = useCallback(() => {
+    const now = Date.now();
+    if (now - lastViewLimitLineRef.current < 3000) return;
+    lastViewLimitLineRef.current = now;
+    appendLogs(['ZOOM: Zoomed as close as the coordinates allow this far from 0,0. To zoom further, move the drawing nearer to 0,0.']);
+  }, [appendLogs]);
+
   const handleZoomExtents = useCallback(() => {
+    viewStepRef.current = true;
     setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'extents' }));
   }, []);
   const handleZoomWindow = useCallback((
@@ -3624,8 +3662,22 @@ export const App: React.FC = () => {
     p2: Point2D,
     options?: { onlyIfClipped?: boolean; onFrame?: (camera: CameraState) => void; sheetMm?: boolean },
   ) => {
+    viewStepRef.current = true;
     setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'window', p1, p2, ...options }));
   }, []);
+  const handleZoomPrevious = useCallback(() => {
+    const history = viewHistoryRef.current.get(currentTab.tabId);
+    let prev = history?.stack.pop();
+    while (prev && sameCamera(prev, doc.camera)) prev = history?.stack.pop();
+    if (!prev || doc.activeSpace !== 'model') {
+      appendLogs(['ZOOM: No previous view.']);
+      return;
+    }
+    restoringViewRef.current = prev;
+    const target = prev;
+    commitDocChange((d) => ({ ...d, camera: target }), false);
+    appendLogs(['Zoomed to the previous view.']);
+  }, [currentTab.tabId, doc.camera, doc.activeSpace, appendLogs, commitDocChange]);
 
   /** After a script/macro run: if new objects lie outside the current view, zoom out to show them too. */
   const handleRevealEntities = useCallback(
@@ -3660,12 +3712,14 @@ export const App: React.FC = () => {
 
   const handleZoomFactor = useCallback(
     (factor: number) => {
+      viewStepRef.current = true;
+      if (doc.activeSpace === 'model' && factor > 1 && clampModelZoom(doc.camera.zoom * factor, doc.camera) < doc.camera.zoom * factor) handleViewLimit();
       commitDocChange(
-        (d) => ({ ...d, camera: { ...d.camera, zoom: Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, d.camera.zoom * factor)) } }),
+        (d) => ({ ...d, camera: { ...d.camera, zoom: clampModelZoom(d.camera.zoom * factor, d.camera) } }),
         false,
       );
     },
-    [commitDocChange],
+    [commitDocChange, doc.activeSpace, doc.camera, handleViewLimit],
   );
 
   // Exporters (during BEDIT, always serialize savedDoc so the main drawing is never corrupted —
@@ -7322,6 +7376,8 @@ export const App: React.FC = () => {
       }
       if (res.zoomAction === 'extents' || res.zoomAction === 'all') {
         handleZoomExtents();
+      } else if (res.zoomAction === 'previous') {
+        handleZoomPrevious();
       } else if (windowZoom) {
         if (!blockedByTrace && !windowZoom.restoreViewOnUndo) {
           // Pinned panels already occupy their own layout column. Floating
@@ -7467,6 +7523,7 @@ export const App: React.FC = () => {
       appendLogs,
       handleZoomExtents,
       handleZoomWindow,
+      handleZoomPrevious,
       handleZoomFactor,
       handleNewBlankDrawing,
       handleExportDwg,
@@ -7944,7 +8001,12 @@ export const App: React.FC = () => {
       if (!isTransparent && toolPanel?.id === 'array' && (resolved === 'ARRAY' || resolved === 'ARRAYEDIT')) {
         closeToolPanel();
       }
-      const res = startCommand(resolved, doc, replacesPlacement ? new Set<string>() : (selectionOverride ?? selectedIds));
+      let res = startCommand(resolved, doc, replacesPlacement ? new Set<string>() : (selectionOverride ?? selectedIds));
+      // One-line `ZOOM P` / `ZOOM O` (also transparent inside another command) answer the ZOOM prompt at once.
+      const zoomOption = resolved === 'ZOOM' && strippedTokens.length === 2 && /^(P|PREVIOUS|O|OBJECT)$/i.test(strippedTokens[1]) ? strippedTokens[1] : null;
+      if (zoomOption && res.nextState) {
+        res = handleCommandInput(res.nextState, zoomOption, doc, null, 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM));
+      }
       // LIST finishes synchronously. There is no active command for the
       // canvas to observe, and the reported objects must stay selected.
       if (resolved === 'LIST' && res.executed) setGripCancelToken(n => n + 1);
@@ -11725,6 +11787,7 @@ export const App: React.FC = () => {
           gripCancelToken={gripCancelToken}
           zoomSignal={zoomSignal}
           onActiveZoomChange={setActivePaneZoom}
+          onViewLimit={handleViewLimit}
           onSaveBedit={handleSaveBedit}
           blockEditorFields={currentTab.beditSession?.fields}
           onCloseBedit={() => handleCloseBedit()}

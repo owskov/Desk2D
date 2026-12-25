@@ -14,7 +14,6 @@ import {
   Point2D,
   polarPoint,
   RAD2DEG,
-  sampleArc,
   sampleEllipse,
   sampleEllipticalArc,
   Segment2D,
@@ -120,6 +119,7 @@ import {
 import { clearDemoTitleFields, computePaperSheetTransform, fitPlotViewport, resolveSheetTitle, sheetHasOwnTitleArea, sheetScaleLabel, titleBlockLabels } from '@core/paperSheet';
 import type { AppLanguage } from '@core/i18n';
 import { pdfUnderlayLabel } from '@core/pdfClipText';
+import { SCREEN_GUARD_PX, ScreenPath, type PathSink } from './screenPath';
 
 export interface SelectionBoxState {
   startWorld: Point2D;
@@ -511,8 +511,6 @@ const BATCH_FLUSH_THRESHOLD = 4096;
  * looks jagged once zoomed in.
  */
 const CURVE_TOLERANCE_PX = 0.25;
-/** Bulge arcs larger than this on screen keep the sampled path (canvas arcs with huge radii are not reliable). */
-const NATIVE_ARC_MAX_RADIUS_PX = 1e7;
 
 /** Straight segments per full turn that keep a curve of on-screen radius `rPx` within CURVE_TOLERANCE_PX. */
 export function curveSegmentsPerTurn(rPx: number): number {
@@ -659,9 +657,19 @@ class StrokeBatcher {
     if (b.segs.length > 0) {
       ctx.beginPath();
       const s = b.segs;
+      // Segments far off screen are clipped in 64-bit numbers first (screenPath.ts); others draw as before.
+      let path: ScreenPath | null = null;
       for (let i = 0; i < s.length; i += 4) {
-        ctx.moveTo(s[i], s[i + 1]);
-        ctx.lineTo(s[i + 2], s[i + 3]);
+        const x1 = s[i], y1 = s[i + 1], x2 = s[i + 2], y2 = s[i + 3];
+        if (x1 >= -SCREEN_GUARD_PX && x1 <= SCREEN_GUARD_PX && y1 >= -SCREEN_GUARD_PX && y1 <= SCREEN_GUARD_PX &&
+          x2 >= -SCREEN_GUARD_PX && x2 <= SCREEN_GUARD_PX && y2 >= -SCREEN_GUARD_PX && y2 <= SCREEN_GUARD_PX) {
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          continue;
+        }
+        path ??= new ScreenPath(ctx);
+        path.moveTo(x1, y1);
+        path.lineTo(x2, y2);
       }
       ctx.stroke();
       s.length = 0;
@@ -677,8 +685,13 @@ class StrokeBatcher {
         const sa = a[i + 3];
         const ea = a[i + 4];
         const ccw = a[i + 5] === 1;
-        ctx.moveTo(cx + r * Math.cos(sa), cy + r * Math.sin(sa));
-        ctx.arc(cx, cy, r, sa, ea, ccw);
+        if (Math.abs(cx) <= SCREEN_GUARD_PX && Math.abs(cy) <= SCREEN_GUARD_PX && r <= SCREEN_GUARD_PX) {
+          ctx.moveTo(cx + r * Math.cos(sa), cy + r * Math.sin(sa));
+          ctx.arc(cx, cy, r, sa, ea, ccw);
+        } else {
+          // A huge arc is drawn only where it crosses the screen guard, sampled within the curve tolerance.
+          new ScreenPath(ctx).arc(cx, cy, r, sa, ea, ccw);
+        }
       }
       ctx.stroke();
       a.length = 0;
@@ -687,15 +700,27 @@ class StrokeBatcher {
     if (b.paths.length > 0) {
       ctx.beginPath();
       const p = b.paths;
+      // Any point or arc beyond the screen guard sends the whole path through ScreenPath (clipped in 64-bit numbers).
+      let far = false;
+      for (let i = 0; i < p.length && !far;) {
+        if (p[i] === PATH_ARC) {
+          far = !(Math.abs(p[i + 1]) <= SCREEN_GUARD_PX && Math.abs(p[i + 2]) <= SCREEN_GUARD_PX && p[i + 3] <= SCREEN_GUARD_PX);
+          i += 7;
+        } else {
+          far = !(Math.abs(p[i + 1]) <= SCREEN_GUARD_PX && Math.abs(p[i + 2]) <= SCREEN_GUARD_PX);
+          i += 3;
+        }
+      }
+      const sink: PathSink = far ? new ScreenPath(ctx) : ctx;
       let i = 0;
       while (i < p.length) {
         const op = p[i];
         if (op === PATH_ARC) {
-          ctx.arc(p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5], p[i + 6] === 1);
+          sink.arc(p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5], p[i + 6] === 1);
           i += 7;
         } else {
-          if (op === PATH_MOVE) ctx.moveTo(p[i + 1], p[i + 2]);
-          else ctx.lineTo(p[i + 1], p[i + 2]);
+          if (op === PATH_MOVE) sink.moveTo(p[i + 1], p[i + 2]);
+          else sink.lineTo(p[i + 1], p[i + 2]);
           i += 3;
         }
       }
@@ -833,13 +858,8 @@ class StrokeBatcher {
               if (pi === 0) {
                 p.push(PATH_MOVE, scx + (a.center.x + a.radius * Math.cos(a.startAngle) - cx) * z, scy - (a.center.y + a.radius * Math.sin(a.startAngle) - cy) * z);
               }
-              const rPx = a.radius * z;
-              if (rPx < NATIVE_ARC_MAX_RADIUS_PX) {
-                p.push(PATH_ARC, scx + (a.center.x - cx) * z, scy - (a.center.y - cy) * z, rPx, -a.startAngle, -a.endAngle, a.clockwise ? 0 : 1);
-              } else {
-                const pts = sampleArc(a, undefined, 14);
-                for (let i = 1; i < pts.length; i++) p.push(PATH_LINE, scx + (pts[i].x - cx) * z, scy - (pts[i].y - cy) * z);
-              }
+              // Exact at any zoom; a huge arc is sampled where it shows when the bucket is drawn (screenPath.ts).
+              p.push(PATH_ARC, scx + (a.center.x - cx) * z, scy - (a.center.y - cy) * z, a.radius * z, -a.startAngle, -a.endAngle, a.clockwise ? 0 : 1);
             }
           }
           b.ops += pieces.length;
@@ -857,31 +877,17 @@ class StrokeBatcher {
             );
             b.ops++;
           } else {
-            const rPx = pc.arc.radius * z;
-            if (rPx < NATIVE_ARC_MAX_RADIUS_PX) {
-              // Exact at any zoom, like CIRCLE and ARC (screen Y is inverted: negate angles, invert the direction).
-              b.arcs.push(
-                scx + (pc.arc.center.x - cx) * z,
-                scy - (pc.arc.center.y - cy) * z,
-                rPx,
-                -pc.arc.startAngle,
-                -pc.arc.endAngle,
-                pc.arc.clockwise ? 0 : 1,
-              );
-              b.ops++;
-              continue;
-            }
-            const segCount = rPx < 6 ? 4 : rPx < 24 ? 8 : 14;
-            const pts = sampleArc(pc.arc, undefined, segCount);
-            for (let i = 0; i < pts.length - 1; i++) {
-              b.segs.push(
-                scx + (pts[i].x - cx) * z,
-                scy - (pts[i].y - cy) * z,
-                scx + (pts[i + 1].x - cx) * z,
-                scy - (pts[i + 1].y - cy) * z,
-              );
-              b.ops++;
-            }
+            // Exact at any zoom, like CIRCLE and ARC (screen Y is inverted: negate angles, invert the direction).
+            // An arc too large for a canvas arc is sampled where it shows when the bucket is drawn (screenPath.ts).
+            b.arcs.push(
+              scx + (pc.arc.center.x - cx) * z,
+              scy - (pc.arc.center.y - cy) * z,
+              pc.arc.radius * z,
+              -pc.arc.startAngle,
+              -pc.arc.endAngle,
+              pc.arc.clockwise ? 0 : 1,
+            );
+            b.ops++;
           }
         }
         if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
@@ -2294,6 +2300,22 @@ function clipArcLengthLabel(
   ctx.clip('evenodd');
 }
 
+/**
+ * Stroke a path traced in screen px. A configured fill uses the path as traced (unchanged); the stroke goes through
+ * ScreenPath, so a part far off screen at a high zoom is clipped in 64-bit numbers instead of moving or vanishing.
+ * Inside the guard both are the same calls as before.
+ */
+function strokeWithFill(ctx: CanvasRenderingContext2D, fill: (() => void) | null, trace: (sink: PathSink) => void): void {
+  if (fill) {
+    ctx.beginPath();
+    trace(ctx);
+    fill();
+  }
+  ctx.beginPath();
+  trace(new ScreenPath(ctx));
+  ctx.stroke();
+}
+
 function drawEntity(
   ctx: CanvasRenderingContext2D,
   entity: CadEntity,
@@ -2376,6 +2398,7 @@ function drawEntity(
     ctx.setLineDash([]);
   }
 
+  const sectionFill = secStyle?.fillColor && !dc.ghost && !dc.monochrome ? () => fillSectionPathIfConfigured() : null;
   const fillSectionPathIfConfigured = () => {
     if (!secStyle?.fillColor || dc.ghost || dc.monochrome) return;
     const op = secStyle.fillOpacity ?? 1;
@@ -2392,8 +2415,9 @@ function drawEntity(
       const a = toScreen(entity.p1);
       const b = toScreen(entity.p2);
       ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
+      const path = new ScreenPath(ctx);
+      path.moveTo(a.x, a.y);
+      path.lineTo(b.x, b.y);
       ctx.stroke();
       break;
     }
@@ -2404,30 +2428,22 @@ function drawEntity(
       if (entity.width && entity.width > 0) {
         ctx.lineWidth = Math.max(strokeWidth, entity.width * zoom);
       }
-      ctx.beginPath();
-      const first = toScreen(pieces[0].p1);
-      ctx.moveTo(first.x, first.y);
-      for (const pc of pieces) {
-        if (pc.kind === 'line') {
-          const p2 = toScreen(pc.p2);
-          ctx.lineTo(p2.x, p2.y);
-        } else if (pc.arc.radius * zoom < NATIVE_ARC_MAX_RADIUS_PX) {
-          // Exact at any zoom; the arc starts where the previous piece ended, so the path stays continuous.
-          const c = toScreen(pc.arc.center);
-          ctx.arc(c.x, c.y, pc.arc.radius * zoom, -pc.arc.startAngle, -pc.arc.endAngle, !pc.arc.clockwise);
-        } else {
-          const pts = sampleArc(pc.arc, undefined, 14);
-          for (let i = 1; i < pts.length; i++) {
-            const sp = toScreen(pts[i]);
-            ctx.lineTo(sp.x, sp.y);
+      const trace = (sink: PathSink) => {
+        const first = toScreen(pieces[0].p1);
+        sink.moveTo(first.x, first.y);
+        for (const pc of pieces) {
+          if (pc.kind === 'line') {
+            const p2 = toScreen(pc.p2);
+            sink.lineTo(p2.x, p2.y);
+          } else {
+            // Exact at any zoom; the arc starts where the previous piece ended, so the path stays continuous.
+            const c = toScreen(pc.arc.center);
+            sink.arc(c.x, c.y, pc.arc.radius * zoom, -pc.arc.startAngle, -pc.arc.endAngle, !pc.arc.clockwise);
           }
         }
-      }
-      if (entity.closed) {
-        ctx.closePath();
-        fillSectionPathIfConfigured();
-      }
-      ctx.stroke();
+        if (entity.closed) sink.closePath();
+      };
+      strokeWithFill(ctx, entity.closed ? sectionFill : null, trace);
       break;
     }
 
@@ -2435,10 +2451,7 @@ function drawEntity(
       const c = toScreen(entity.center);
       const r = entity.radius * zoom;
       if (r < 0.3) break;
-      ctx.beginPath();
-      ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
-      fillSectionPathIfConfigured();
-      ctx.stroke();
+      strokeWithFill(ctx, sectionFill, (sink) => sink.arc(c.x, c.y, r, 0, Math.PI * 2));
       break;
     }
 
@@ -2451,7 +2464,7 @@ function drawEntity(
       const eAngle = -entity.endAngle;
       const ccwScreen = !entity.clockwise; // CAD CCW = canvas anticlockwise=true!
       ctx.beginPath();
-      ctx.arc(c.x, c.y, r, sAngle, eAngle, ccwScreen);
+      new ScreenPath(ctx).arc(c.x, c.y, r, sAngle, eAngle, ccwScreen);
       ctx.stroke();
       break;
     }
@@ -2459,18 +2472,16 @@ function drawEntity(
     case 'ellipse': {
       const pts = getCachedEllipsePoints(entity, ellipseScreenSteps(Math.max(entity.rx, entity.ry) * 2 * zoom));
       if (pts.length < 2) break;
-      ctx.beginPath();
-      const p0 = toScreen(pts[0]);
-      ctx.moveTo(p0.x, p0.y);
-      for (let i = 1; i < pts.length; i++) {
-        const sp = toScreen(pts[i]);
-        ctx.lineTo(sp.x, sp.y);
-      }
-      if (entity.startAngle === undefined || entity.endAngle === undefined) {
-        ctx.closePath();
-        fillSectionPathIfConfigured();
-      }
-      ctx.stroke();
+      const closed = entity.startAngle === undefined || entity.endAngle === undefined;
+      strokeWithFill(ctx, closed ? sectionFill : null, (sink) => {
+        const p0 = toScreen(pts[0]);
+        sink.moveTo(p0.x, p0.y);
+        for (let i = 1; i < pts.length; i++) {
+          const sp = toScreen(pts[i]);
+          sink.lineTo(sp.x, sp.y);
+        }
+        if (closed) sink.closePath();
+      });
       break;
     }
 
@@ -2478,18 +2489,15 @@ function drawEntity(
       const bb = getCachedSplineBBox(entity);
       const pts = getCachedSplinePoints(entity, splineScreenSegmentsPerSpan(Math.max(bb.maxX - bb.minX, bb.maxY - bb.minY) * zoom, entity));
       if (pts.length < 2) break;
-      ctx.beginPath();
-      const p0 = toScreen(pts[0]);
-      ctx.moveTo(p0.x, p0.y);
-      for (let i = 1; i < pts.length; i++) {
-        const sp = toScreen(pts[i]);
-        ctx.lineTo(sp.x, sp.y);
-      }
-      if (entity.closed) {
-        ctx.closePath();
-        fillSectionPathIfConfigured();
-      }
-      ctx.stroke();
+      strokeWithFill(ctx, entity.closed ? sectionFill : null, (sink) => {
+        const p0 = toScreen(pts[0]);
+        sink.moveTo(p0.x, p0.y);
+        for (let i = 1; i < pts.length; i++) {
+          const sp = toScreen(pts[i]);
+          sink.lineTo(sp.x, sp.y);
+        }
+        if (entity.closed) sink.closePath();
+      });
       if (entity.mode === 'cv' && ((dc.selected && !dc.bulkSelection) || dc.hovered)) {
         drawSplineControlPolygon(ctx, entity, toScreen);
       }
@@ -2501,8 +2509,9 @@ function drawEntity(
       const a = toScreen({ x: entity.origin.x - entity.dir.x * far, y: entity.origin.y - entity.dir.y * far });
       const b = toScreen({ x: entity.origin.x + entity.dir.x * far, y: entity.origin.y + entity.dir.y * far });
       ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
+      const path = new ScreenPath(ctx);
+      path.moveTo(a.x, a.y);
+      path.lineTo(b.x, b.y);
       ctx.stroke();
       break;
     }
@@ -2512,8 +2521,9 @@ function drawEntity(
       const a = toScreen(entity.origin);
       const b = toScreen({ x: entity.origin.x + entity.dir.x * far, y: entity.origin.y + entity.dir.y * far });
       ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
+      const path = new ScreenPath(ctx);
+      path.moveTo(a.x, a.y);
+      path.lineTo(b.x, b.y);
       ctx.stroke();
       break;
     }

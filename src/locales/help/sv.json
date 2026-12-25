@@ -123,6 +123,7 @@
         "Håll ned mittenknappen och dra för att panorera vyn (eller kör kommandot PAN och dra med vänster musknapp).",
         "Dubbelklicka på mittenknappen — eller skriv ZE / klicka på zoom %-knappen i statusfältet — för att köra Zooma allt så att hela ritningen ryms.",
         "Skriv ZW (Zoom Window) och klicka i två hörn för att zooma in tätt på en specifik detalj.",
+        "Skriv Z och sedan O och välj objekt för att zooma till dem, eller P för att gå tillbaka till föregående vy. Även en del på 0,001 mm kan fylla skärmen; mycket långt från 0,0 talar kommandoraden om när koordinaterna sätter gränsen.",
         "Använd VPORTS på fliken Visa för att dela upp Modellrymd i 2 eller 4 oberoende vyfönster (t.ex. full översikt sida vid sida med en detaljvy)."
       ],
       "tips": [
