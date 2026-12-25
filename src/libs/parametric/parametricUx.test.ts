@@ -3,6 +3,7 @@
  * regression tests for the solver / AUTOCONSTRAINT / DELCONSTRAINT / error-message fixes.
  */
 import { describe, expect, it } from 'vitest';
+import { expectGrowth } from '../../test-support/growth';
 import panelSource from '../../components/ParametricPanels.tsx?raw';
 import { createBlankDocument, type CadDocument, type CadEntity, type LineEntity } from '../core/types';
 import { deserializeProject, serializeProject } from '../export/projectIO';
@@ -1411,34 +1412,48 @@ describe('Council round 6 (Neon): signed dx / dy match the solver', () => {
 });
 
 describe('Council round 7 (Opus): one variable over many separate sketches stays fast', () => {
-  it('300 rectangles driven by one width: each grows to the right only, solved in well under a second', async () => {
+  it('300 rectangles driven by one width: each grows to the right only, and the solve grows linearly with them', async () => {
     const { resolveParameters } = await import('./expressions');
     const { solveConstraintsSafe } = await import('./dofAnalyzer');
     const { anchorsForConstraints } = await import('./minimalSolver');
-    const N = 300;
-    const entities: CadEntity[] = [];
-    for (let i = 0; i < N; i++) {
-      const x = (i % 20) * 200, y = Math.floor(i / 20) * 100;
-      entities.push(L(`b${i}`, [x, y], [x + 120, y]), L(`r${i}`, [x + 120, y], [x + 120, y + 60]), L(`t${i}`, [x + 120, y + 60], [x, y + 60]), L(`l${i}`, [x, y + 60], [x, y]));
-    }
-    let doc: CadDocument = { ...createBlankDocument(), entities, parameters: resolveParameters([{ name: 'w', expression: '120', value: 0 }]).resolved };
-    doc = run(doc, 'AUTOCONSTRAINT', entities.map((e) => e.id)).doc;
-    const driven: ParametricConstraint[] = Array.from({ length: N }, (_, i) => ({ id: `w${i}`, category: 'dimensional', kind: 'distance', entityIds: [`b${i}`], expression: 'w', targetValue: 120 }));
-    doc = { ...doc, constraints: [...(doc.constraints ?? []), ...driven] };
+    // n separate rectangles, auto-constrained, each bottom edge driven by the one variable w (120 -> 150).
+    const build = (n: number) => {
+      const entities: CadEntity[] = [];
+      for (let i = 0; i < n; i++) {
+        const x = (i % 20) * 200, y = Math.floor(i / 20) * 100;
+        entities.push(L(`b${i}`, [x, y], [x + 120, y]), L(`r${i}`, [x + 120, y], [x + 120, y + 60]), L(`t${i}`, [x + 120, y + 60], [x, y + 60]), L(`l${i}`, [x, y + 60], [x, y]));
+      }
+      let doc: CadDocument = { ...createBlankDocument(), entities, parameters: resolveParameters([{ name: 'w', expression: '120', value: 0 }]).resolved };
+      doc = run(doc, 'AUTOCONSTRAINT', entities.map((e) => e.id)).doc;
+      const driven: ParametricConstraint[] = Array.from({ length: n }, (_, i) => ({ id: `w${i}`, category: 'dimensional', kind: 'distance', entityIds: [`b${i}`], expression: 'w', targetValue: 120 }));
+      doc = { ...doc, constraints: [...(doc.constraints ?? []), ...driven] };
+      return { doc, driven };
+    };
     const params = resolveParameters([{ name: 'w', expression: '150', value: 0 }]).resolved;
-    const t0 = performance.now();
-    const sol = solveConstraintsSafe(
-      { ...doc, parameters: params },
-      { minimalChange: anchorsForConstraints(driven, doc.entities), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) },
-    );
-    const ms = performance.now() - t0;
+    const solve = ({ doc, driven }: ReturnType<typeof build>) =>
+      solveConstraintsSafe(
+        { ...doc, parameters: params },
+        { minimalChange: anchorsForConstraints(driven, doc.entities), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) },
+      );
+    // Built once per size: the solve returns a new document and never changes its input.
+    const inputs = new Map([75, 300].map((n) => [n, build(n)] as const));
+    const N = 300;
+    const sol = solve(inputs.get(N)!);
     expect(sol.rolledBack).toBe(false);
     for (const i of [0, 137, N - 1]) {
       const b = line(sol.doc, `b${i}`);
       expect(len(b)).toBeCloseTo(150, 4);
       expect(Math.min(b.p1.x, b.p2.x)).toBeCloseTo((i % 20) * 200, 4);
     }
-    expect(ms).toBeLessThan(1500); // b979c17 took ~7.5 s here (whole-drawing DOF analysis per sketch)
+    // b979c17 ran the whole-drawing DOF analysis once per sketch: about n^2, 7.5 s at n = 300. Measured as growth
+    // (75 -> 300 rectangles, same load on both), not as a time limit, so a busy PC cannot fail it.
+    expectGrowth({
+      label: 'one variable over n separate rectangles',
+      sizes: [75, 300],
+      prepare: (n) => inputs.get(n)!,
+      measure: (input) => solve(input),
+      check: (r) => expect(r.rolledBack).toBe(false),
+    });
   });
 });
 

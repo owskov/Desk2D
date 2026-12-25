@@ -338,6 +338,10 @@ export default defineConfig({
     include: ['src/**/*.test.ts', 'mcp-server/**/*.test.ts', 'test-lab/**/*.test.mjs'],
     // test-lab/.builds holds extracted source trees from the client ID acceptance test; their tests are not ours.
     exclude: ['**/node_modules/**', '**/dist/**', 'test-lab/.builds/**'],
-    testTimeout: process.env.CI ? 30000 : 15000,
+    // Hang guards only, never speed checks: a busy PC (other teams' builds, coverage, a full test lab) can make an
+    // ordinary test take many times its usual time. Speed is checked with growth checks that compare two input
+    // sizes under the same load (src/test-support/growth.ts), so these limits only stop a test that never ends.
+    testTimeout: 600_000,
+    hookTimeout: 600_000,
   },
 });

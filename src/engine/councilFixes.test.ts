@@ -2277,14 +2277,15 @@ describe('Council R8 Regression Suite — Non-Uniform Bulge/Donut, Small-Scale S
     expect(startCommand('CUTCLIP', doc, new Set()).exportAction).toBe('cutClip');
     expect(startCommand('PASTECLIP', doc, new Set()).exportAction).toBe('pasteClip');
 
-    // 3. Horizontal mirror (y=0) of 2-line MTEXT at (20,50) height=10 lineSpacing=1.5 (y in 20..50) moves anchor to (20,-20)
+    // 3. Horizontal mirror (y=0) of 2-line MTEXT at (20,50) height=10 lineSpacing=1.5: the shown frame runs from 50 down to the
+    //    descenders of line 2 (one pitch of 5/3 × 10 × 1.5/1.35 plus 1.3 × height), so the anchor moves to minus that bottom.
     const mt = {
       ...base, id: 'mt1', type: 'mtext' as const,
       position: { x: 20, y: 50 }, text: 'Line 1\nLine 2', height: 10, width: 80, rotation: 0, lineSpacing: 1.5,
     };
     const mMt = mirrorEntity(mt, { x: 0, y: 0 }, { x: 100, y: 0 });
     expect(mMt.position.x).toBeCloseTo(20, 3);
-    expect(mMt.position.y).toBeCloseTo(-20, 3);
+    expect(mMt.position.y).toBeCloseTo(-(50 - ((10 * 5) / 3) * (1.5 / 1.35) - 13), 3);
     expect(mMt.rotation).toBeCloseTo(0, 4);
   });
 });
@@ -2303,17 +2304,17 @@ describe('Council R9 Regression Suite — MTEXT Baselines, DWG SOLID Triangulati
       mt,
     );
 
-    // 1. Helper computes exact baselines (-10, -23.5)
+    // 1. Helper computes exact baselines (-10, -10 - 5/3 × 10: single spacing as AutoCAD)
     const lines = mtextLineBaselines(mt);
     expect(lines[0].pos.y).toBeCloseTo(-10, 4);
-    expect(lines[1].pos.y).toBeCloseTo(-23.5, 4);
+    expect(lines[1].pos.y).toBeCloseTo(-10 - 50 / 3, 4);
 
-    // 2. DWG round-trip places AAAA at y=-10 and BBBB at y=-23.5 (below line y=0!)
+    // 2. DWG round-trip places AAAA at y=-10 and BBBB at y=-26.67 (below line y=0!)
     const dwgDoc = (await parseDwg(writeDwg(doc), 'mt.dwg')).doc;
     const tA = dwgDoc.entities.find((e) => e.type === 'text' && e.text === 'AAAA');
     const tB = dwgDoc.entities.find((e) => e.type === 'text' && e.text === 'BBBB');
     expect(tA?.type === 'text' && tA.position.y).toBeCloseTo(-10, 2);
-    expect(tB?.type === 'text' && tB.position.y).toBeCloseTo(-23.5, 2);
+    expect(tB?.type === 'text' && tB.position.y).toBeCloseTo(-10 - 50 / 3, 2);
 
     // 3. PDF plots AAAA strictly below the y=0 line (lower PDF Y value!)
     const pdfStr = new TextDecoder('latin1').decode(exportDocumentToPdf(doc, doc.layouts[0]));
@@ -5123,7 +5124,8 @@ describe('Council R18 Regression Suite — DWG ATTDEF Geometry/Defaults, AC1004 
       scaleX: 1,
       scaleY: 1,
       rotation: 0,
-      clipPolygon: [{ x: -1, y: -1 }, { x: 13, y: -1 }, { x: 13, y: 20 }, { x: -1, y: 20 }],
+      // Wide enough for "45°" in 5 mm capitals (about 4.5 mm per character), not for the rest.
+      clipPolygon: [{ x: -1, y: -1 }, { x: 15, y: -1 }, { x: 15, y: 20 }, { x: -1, y: 20 }],
     });
     const rtClipDwg = (await parseDwg(writeDwg(clipDoc), 'clip.dwg')).doc;
     const rtClipDxf = parseDxf(writeDxf(clipDoc), 'clip.dxf');

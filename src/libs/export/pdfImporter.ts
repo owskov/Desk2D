@@ -1,3 +1,4 @@
+import { CJK_PDF_FACE_EM, CJK_TEXT_RE, HELVETICA_CAP_EM, SYMBOL_CAP_EM } from '@core/textMetrics';
 import {
   bboxCenter,
   bboxSize,
@@ -724,6 +725,8 @@ interface PdfFont {
   bold: boolean;
   italic: boolean;
   family: 'sans' | 'mono' | 'serif';
+  /** Capital height in em: an imported text's height is the height of its capitals. */
+  capEm: number;
   /** The standard Helvetica or Helvetica-Bold without /Widths or ToUnicode, as Desk2D's PDF writer refers to it. */
   standardHelvetica?: boolean;
   /** BaseFont without a subset prefix. */
@@ -739,7 +742,18 @@ const DEFAULT_FONT: PdfFont = {
   bold: false,
   italic: false,
   family: 'sans',
+  capEm: HELVETICA_CAP_EM,
 };
+
+/** Capital height of a PDF font in em: its FontDescriptor's /CapHeight, else that of the standard font it names. */
+function fontCapEm(file: PdfFile, dict: PdfDict, symbolFont: boolean, family: PdfFont['family']): number {
+  if (symbolFont) return SYMBOL_CAP_EM;
+  const descendant = file.dictOf(file.arrayOf(dict.get('DescendantFonts'))?.[0]);
+  const descriptor = file.dictOf(dict.get('FontDescriptor')) ?? file.dictOf(descendant?.get('FontDescriptor'));
+  const cap = (file.numberOf(descriptor?.get('CapHeight')) ?? 0) / 1000;
+  if (cap >= 0.5 && cap <= 0.85) return cap;
+  return family === 'mono' ? 0.562 : family === 'serif' ? 0.662 : HELVETICA_CAP_EM;
+}
 
 /** WinAnsi codes 0x80..0x9F that differ from Latin-1 */
 const WIN_ANSI_HIGH: Record<number, string> = {
@@ -944,6 +958,7 @@ async function loadFont(file: PdfFile, dict: PdfDict | undefined): Promise<PdfFo
     bold: /bold|black|heavy/i.test(baseName),
     italic: /italic|oblique/i.test(baseName),
     family,
+    capEm: fontCapEm(file, dict, symbolFont, family),
     standardHelvetica: !composite && !cmapObj && dict.get('Widths') === undefined && /^Helvetica(?:-Bold)?$/.test(baseName),
     name: baseName.replace(/^[A-Z]{6}\+/, ''),
     widthsKnown: composite
@@ -2452,7 +2467,7 @@ function skipInlineImage(lexer: PdfLexer): void {
  * standard Helvetica that continue exactly where the previous one ended, and that include such a letter, are joined.
  */
 interface WriterTextTail {
-  entity: { text: string; widthFactor?: number; bold?: boolean };
+  entity: { text: string; height: number; widthFactor?: number; bold?: boolean };
   raw: string;
   /** Holds a letter Desk2D drew with strokes (an accent or a whole letter). */
   span: boolean;
@@ -2573,6 +2588,7 @@ class ContentInterpreter {
       ...(glyphEnd ? {} : { blocker: true }),
       end: glyphEnd ? matApply(matMultiply(gs.ctm, glyphEnd), { x: 0, y: gs.rise }) : entity.position,
       size,
+      capEm: gs.font.capEm,
       rotation,
       widthFactor,
       font: gs.font.name ?? '',
@@ -2600,7 +2616,8 @@ class ContentInterpreter {
       type: 'text' as const,
       position: matApply(origin, { x: 0, y: gs.rise }),
       text: clean,
-      height: size / 1.15,
+      // The height of the capitals; Chinese, Japanese and Korean: of the characters (as Desk2D draws them).
+      height: size * (CJK_TEXT_RE.test(clean) ? CJK_PDF_FACE_EM : gs.font.capEm),
       rotation,
       align: 'left' as const,
       fontFamily: gs.font.family,
@@ -3285,6 +3302,8 @@ class ContentInterpreter {
         if (joins) {
           tail.raw += raw;
           tail.entity.text = tail.raw.replace(/[\x00-\x1f]/g, ' ').trimEnd();
+          // A Chinese, Japanese or Korean piece makes it a CJK text, drawn at the height of its characters.
+          if (CJK_TEXT_RE.test(tail.entity.text)) tail.entity.height = tail.size * CJK_PDF_FACE_EM;
           tail.span = tail.span || spanLetters;
           if (!tail.widthKnown && widthKnown) {
             tail.widthKnown = true;
@@ -3312,8 +3331,8 @@ class ContentInterpreter {
         type: 'text' as const,
         position,
         text: clean,
-        // Matches the cap-height ratio used by exportDocumentToPdf
-        height: size / 1.15,
+        // The height of the capitals; Chinese, Japanese and Korean: of the characters (as Desk2D draws them).
+        height: size * (CJK_TEXT_RE.test(clean) ? CJK_PDF_FACE_EM : gs.font.capEm),
         rotation,
         align: 'left' as const,
         fontFamily: gs.font.family,

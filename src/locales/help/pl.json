@@ -355,7 +355,10 @@
         "Twórz równoległą geometrię poleceniem OFFSET (O) lub powtarzalne kopie poleceniem ARRAY (Prostokątny, Biegunowy lub Ścieżkowy).",
         "Zaznacz dowolny obiekt w stanie bezczynności, aby wyświetlić niebieskie uchwyty; kliknij uchwyt, aby bezpośrednio rozciągnąć końce, środki lub promienie.",
         "Użyj MATCHPROP (MA), aby skopiować warstwę/kolor/rodzaj linii między obiektami, oraz OVERKILL, aby usunąć nakładające się duplikaty linii.",
-        "Użyj OOPS, aby przywrócić ostatnio usunięte obiekty."
+        "Użyj OOPS, aby przywrócić ostatnio usunięte obiekty.",
+        "Ctrl+V i Wklej w menu prawego przycisku umieszczają skopiowane obiekty przy kursorze z przyciąganiem do obiektów: kliknij lub wpisz x,y dla lewego dolnego narożnika kopii albo naciśnij Esc, aby niczego nie wklejać. PASTEORIG wkleja obiekty skopiowane w innym rysunku we współrzędnych, z których zostały skopiowane.",
+        "FILLET i CHAMFER działają też na prostokącie lub zamkniętej polilinii: wskaż dwie jej krawędzie, aby zaokrąglić lub sfazować narożnik między nimi (promień 0 przywraca ostry narożnik).",
+        "Obiekty na zablokowanych warstwach nie są zmieniane. Jeśli wszystko, co wybrano, leży na zablokowanej warstwie, polecenie podaje nazwę warstwy i proponuje jej odblokowanie; jeśli zablokowane są tylko niektóre obiekty, działa na pozostałych i podaje, ile pominęło."
       ]
     },
     "layers-properties": {
@@ -388,7 +391,8 @@
         "Pozostawiaj kolor, rodzaj linii i szerokość linii obiektów ustawione na BYLAYER, aby zmiana warstwy spójnie aktualizowała wszystkie jej obiekty.",
         "Przełącz LWT na Pasku stanu, aby podglądać rzeczywiste milimetrowe szerokości linii na ekranie.",
         "Uruchom PURGE, aby usunąć nieużywane warstwy, bloki i style z ciężkich zaimportowanych rysunków.",
-        "Wstaw › Zmień nazwę (RENAME) nadaje nową nazwę blokowi, warstwie, stylowi tekstu lub stylowi wymiarowania, a wszystko, co go używa, podąża za nim w jednym kroku cofania. Nazwy zachowują litery, które wpisujesz: Ściany pozostają Ściany, a Ściany i ŚCIANY to ta sama nazwa."
+        "Wstaw › Zmień nazwę (RENAME) nadaje nową nazwę blokowi, warstwie, stylowi tekstu lub stylowi wymiarowania, a wszystko, co go używa, podąża za nim w jednym kroku cofania. Nazwy zachowują litery, które wpisujesz: Ściany pozostają Ściany, a Ściany i ŚCIANY to ta sama nazwa.",
+        "Bieżącej warstwy nie można zamrozić; ustawienie zamrożonej warstwy jako bieżącej odmraża ją. Filtr w panelu Warstwy znajduje warstwy, których nazwa zaczyna się od wpisanego tekstu; * oznacza dowolne znaki, a ? jeden znak (E-* znajduje każdą warstwę zaczynającą się od E-)."
       ]
     },
     "blocks-xrefs": {
@@ -425,7 +429,8 @@
         "Wstaw › Edytor bloków (BEDIT) › Edytuj geometrię na obszarze otwiera blok. Możesz rysować, usuwać lub przesuwać etykiety pól na obszarze. Zapisz blok (BSAVE) aktualizuje każdą kopię. Dodaj uchwyty (DYNBLOCKEDITOR) dodaje uchwyty rozciągania, odbicia lub obrotu. Kliknij na bloku miejsce uchwytu. Podgląd pokazuje, co będzie się poruszać.",
         "Wstaw › Dodaj pole (ATTDEF) wstawia wspólne pole do bloku z jego wysokością tekstu. Edytuj wartości (ATTEDIT) lub Właściwości zmienia wartość jednej kopii i automatycznie dodaje brakującą wartość. Synchronizuj pola (ATTSYNC) pokazuje podgląd, które kopie zyskają lub stracą pola przed zastosowaniem aktualizacji.",
         "WBlock zapisuje blok (z jego polami i uchwytami), zaznaczone obiekty lub cały rysunek jako plik .DWG (format R2000, otwierany w innych programach CAD); bez zaznaczenia pyta o zakres zapisu, punkt bazowy i nazwę pliku.",
-        "Wstaw › Dołącz XREF (XATTACH) pozwala kliknąć miejsce wstawienia pliku lub nacisnąć Enter dla 0,0. Przytnij XREF (XCLIP) i Wbuduj XREF (XBIND) proszą o wskazanie odnośnika, gdy nic nie jest zaznaczone. W oknie Wbuduj XREF wybierz Wstaw, aby scalić jego warstwy z Twoimi, lub Wbuduj, aby zachować je osobno. Nazwij bloki (RENAMEANONBLOCKS) pozwala nazwać bloki *U… z innych programów CAD."
+        "Wstaw › Dołącz XREF (XATTACH) pozwala kliknąć miejsce wstawienia pliku lub nacisnąć Enter dla 0,0. Przytnij XREF (XCLIP) i Wbuduj XREF (XBIND) proszą o wskazanie odnośnika, gdy nic nie jest zaznaczone. W oknie Wbuduj XREF wybierz Wstaw, aby scalić jego warstwy z Twoimi, lub Wbuduj, aby zachować je osobno. Nazwij bloki (RENAMEANONBLOCKS) pozwala nazwać bloki *U… z innych programów CAD.",
+        "EXPLODE rozbija blok po jednym poziomie: jego własne obiekty stają się luźnymi obiektami, a każdy blok w jego wnętrzu pozostaje blokiem, który można rozbić w następnej kolejności."
       ]
     },
     "find-blocks": {
@@ -547,7 +552,9 @@
         "Wstawiaj zestawienia BOM poleceniem TABLE (obsługuje formuły na żywo, np. =SUM(C2:C4), oraz import CSV przez DATALINK). TOLERANCE otwiera kreator ramek GD&T: wybierz symbol cechy, średnicę, tolerancję, warunek materiału i bazy odniesienia z menu. Dodawaj wiersze kontrolne dla ramek wielopiętrowych; podgląd pokazuje każdą komórkę przed wstawieniem.",
         "TABLE, FIELD, TOLERANCE i DATALINK wstawia się bezpośrednio na obszarze: po oknie dialogowym obiekt podąża za kursorem jako podgląd z OSNAP — kliknij, aby wstawić (lub wpisz x,y), Esc anuluje. Ramka GD&T może mieć strzałkę odniesienia — kliknij najpierw otwór lub krawędź, a potem miejsce ramki.",
         "QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT i STROKEFONT działają z zaznaczeniem lub bez: bez zaznaczenia proszą o wskazanie obiektów na obszarze i naciśnięcie Enter. QDIM wyświetla wówczas łańcuch wymiarów jako podgląd aż do kliknięcia linii wymiarowej. ARCTEXT, DIMJOGGED i DIMBREAK wymagają jednego obiektu: kliknij go (bez Enter) lub zaznacz wcześniej.",
-        "Opis › Wymiary, linie odniesienia i dane: Przerwij wymiar (DIMBREAK — kliknij wymiar, aby zrobić ręczną przerwę, lub wybierz Automatycznie, aby przerwać przecięcia w zaznaczonych albo wszystkich widocznych wymiarach). Równe odstępy (DIMAUTOSPACE) utrzymuje krótsze wymiary wewnątrz dłuższych i odsuwa na zewnątrz ciasny tekst lub przecinające się pomocnicze linie wymiarowe; pokazuje podgląd przed zastosowaniem do całego rysunku. Inspekcja wymiaru (DIMINSPECT) wybiera etykietę, stopień kontroli i kształt; Wyrównaj linie odniesienia (MLEADERALIGN) wyrównuje do klikniętej linii; Numeruj elementy (TCOUNT) i Arkusz roboczy (WORKSHEET) korzystają z geometrii rysunku. Graweruj tekst (STROKEFONT) zachowuje edytowalną kopię na ukrytej warstwie."
+        "Opis › Wymiary, linie odniesienia i dane: Przerwij wymiar (DIMBREAK — kliknij wymiar, aby zrobić ręczną przerwę, lub wybierz Automatycznie, aby przerwać przecięcia w zaznaczonych albo wszystkich widocznych wymiarach). Równe odstępy (DIMAUTOSPACE) utrzymuje krótsze wymiary wewnątrz dłuższych i odsuwa na zewnątrz ciasny tekst lub przecinające się pomocnicze linie wymiarowe; pokazuje podgląd przed zastosowaniem do całego rysunku. Inspekcja wymiaru (DIMINSPECT) wybiera etykietę, stopień kontroli i kształt; Wyrównaj linie odniesienia (MLEADERALIGN) wyrównuje do klikniętej linii; Numeruj elementy (TCOUNT) i Arkusz roboczy (WORKSHEET) korzystają z geometrii rysunku. Graweruj tekst (STROKEFONT) zachowuje edytowalną kopię na ukrytej warstwie.",
+        "Nowe wymiary trafiają na warstwę, na której rysunek trzyma swoje wymiary, albo na bieżącą warstwę, jeśli ustawiono ją jako bieżącą dla nich (pustą warstwę lub warstwę tylko z wymiarami lub tekstem). W Style wym. pole Warstwa nowych wymiarów wybiera Automatycznie, Bieżąca warstwa lub warstwę o podanej nazwie. Gdy wymiar nie trafia na bieżącą warstwę, pasek pod wierszem poleceń podaje warstwę i proponuje Przenieś na bieżącą warstwę.",
+        "Kliknij dwukrotnie tekst, tekst wielowierszowy, wymiar, odnośnik lub tabelę, aby wpisać nowy tekst we Właściwościach. Enter lub opuszczenie pola zapisuje go jako jeden krok cofania; Esc zachowuje dawny tekst."
       ]
     },
     "parametric-constraints": {
@@ -611,7 +618,8 @@
         "Przełącz się z Modelu na kartę Układu (np. Układ1 / Układ2) na dolnym Pasku stanu, aby wyświetlić podgląd arkusza z ramką i tabelką rysunkową.",
         "Użyj LAYOUT i MVIEW, aby skonfigurować format papieru (A4–A0, ANSI/Arch), orientację, skalę (1:1, 1:50, 1:100, Dopasuj), monochromatyczny styl wydruku i wiele przeskalowanych rzutni.",
         "Naciśnij Ctrl+P lub uruchom PLOT, aby wyeksportować ostry, przeszukiwalny wektorowy plik PDF bezpośrednio z przeglądarki lub aplikacji desktopowej. Przy stałej skali okno ostrzega, gdy rysunek wyszedłby poza arkusz lub pod tabliczkę rysunkową, i naprawia to jednym kliknięciem: obróć arkusz, większy arkusz lub mniejsza skala. Każdy wymieniony punkt kontroli przed eksportem otwiera kontrolę na tym punkcie; ‹ Wróć do okna PDF przywraca wybrane ustawienia.",
-        "Użyj PUBLISH, aby wyeksportować wiele układów naraz, lub ETRANSMIT, aby spakować DWG, DXF, F2D, podkłady rastrowe i manifest do jednego archiwum ZIP."
+        "Użyj PUBLISH, aby wyeksportować wiele układów naraz, lub ETRANSMIT, aby spakować DWG, DXF, F2D, podkłady rastrowe i manifest do jednego archiwum ZIP.",
+        "Plik › Eksportuj wszystko jako PDF… (EXPORTALLPDF) eksportuje wszystkie otwarte rysunki: każdy przygotowany arkusz staje się osobną stroną we własnym formacie papieru i orientacji. Nieruszane arkusze domyślne są pomijane, a okno podaje, ile stron będzie miał PDF."
       ]
     },
     "sheets-publish-package": {
@@ -884,7 +892,8 @@
         "Użyj geometrii z bieżącego rysunku lub zaimportuj wiele plików części .dxf, .dwg, .svg bądź .f2d w jednej partii bezpośrednio w Studio Nestingu.",
         "Edytuj ilości, dozwolone obroty, blokadę kierunku słojów, priorytet oraz wymiary/marginesy arkusza w tabeli części w stylu Excela.",
         "Uruchom w tle prawdziwy nesting kształtów (wewnętrzne otwory montażowe pozostają zablokowane względem swojej części), a następnie wybierz Eksportuj arkusz DXF dla każdego arkusza lub kliknij Apply to Drawing (Zastosuj do rysunku).",
-        "Po Apply to Drawing (Zastosuj do rysunku) oryginały zostają na miejscu, więc plik całego rysunku sprawiłby, że każda część zostałaby wycięta dwa razy. Do lasera wybierz Tylko arkusze: oferują to przycisk po zastosowaniu, Eksportuj DXF/DWG/SVG (także poleceniami DXFOUT, DWGOUT i SVGOUT), DWG + DXF, Wyślij jako ZIP, Eksport wsadowy, WBLOCK, Drukuj (Plot) i Publikuj PDF. Tylko arkusze jest zapamiętywane dla tego nestingu; Cały rysunek dotyczy tylko tego jednego pliku. Podziel części dzieli części z arkuszy. Zapisz i Zapisz jako nadal zapisują cały rysunek."
+        "Po Apply to Drawing (Zastosuj do rysunku) oryginały zostają na miejscu, więc plik całego rysunku sprawiłby, że każda część zostałaby wycięta dwa razy. Do lasera wybierz Tylko arkusze: oferują to przycisk po zastosowaniu, Eksportuj DXF/DWG/SVG (także poleceniami DXFOUT, DWGOUT i SVGOUT), DWG + DXF, Wyślij jako ZIP, Eksport wsadowy, WBLOCK, Drukuj (Plot) i Publikuj PDF. Tylko arkusze jest zapamiętywane dla tego nestingu; Cały rysunek dotyczy tylko tego jednego pliku. Podziel części dzieli części z arkuszy. Zapisz i Zapisz jako nadal zapisują cały rysunek.",
+        "Sprawdź przed cięciem w oknie nestingu liczy linie i łuki narysowane dwukrotnie (zostałyby wycięte dwa razy) i usuwa je jednym kliknięciem (Usuń duplikaty). Pokazuje każdy niezamknięty kontur z przyczyną i pomija w nestingu tabliczkę rysunkową lub ramkę (Zagnieźdź jako część przywraca ją). Eksportuj arkusz DXF zapisuje jeden DXF na arkusz, wyzerowany w 0,0, w jednym ZIP."
       ]
     },
     "nesting-remnant": {
@@ -1130,7 +1139,8 @@
       "tips": [
         "Zawsze najpierw wykonaj próbny przejazd nowego G-code nad materiałem (uniesiona oś Z) przed pierwszym cięciem i sprawdź punkt zerowy, posuw oraz obroty wrzeciona dla swojego materiału.",
         "G-code jest zapisywany w milimetrach (G21) dla rysunków metrycznych i w calach (G20) dla rysunków calowych.",
-        "Kolejność ma znaczenie: czyszczenie → podcięcia narożników → szerokość cięcia → G-code. Podcięcia dodane po kompensacji szerokości cięcia dezaktualizują ścieżki (Studio blokuje eksport do ponownego wyliczenia kompensacji); G-code wygenerowany przed kompensacją wytnie części mniejsze o połowę szerokości cięcia."
+        "Kolejność ma znaczenie: czyszczenie → podcięcia narożników → szerokość cięcia → G-code. Podcięcia dodane po kompensacji szerokości cięcia dezaktualizują ścieżki (Studio blokuje eksport do ponownego wyliczenia kompensacji); G-code wygenerowany przed kompensacją wytnie części mniejsze o połowę szerokości cięcia.",
+        "Po Nesting 2D każdy arkusz dostaje własny plik z X0 Y0 w lewym dolnym narożniku arkusza; kilka plików trafia do jednego ZIP. Eksport ostrzega przed otwartymi końcami ścieżek i ścieżkami, które frez przeciąłby dwa razy."
       ]
     },
     "v5-studio-production-tools": {
@@ -1182,7 +1192,8 @@
         "SHEETSET łączy wiele plików .f2d/.dxf w jeden automatycznie numerowany pakiet ze spisem treści i scalonym eksportem PDF.",
         "ISOPROJECT rzutuje geometrię 2D do widoków Izometrycznego, Dimetrycznego, Gabinetowego, Kawalierskiego lub Walcowego z dokładną konwersją okręgów na elipsy.",
         "STDPART / GEAR wstawia parametryczne śruby, nakrętki, podkładki, otwory ISO/DIN oraz ewolwentowe koła zębate walcowe.",
-        "LANGUAGE przełącza interfejs użytkownika między dostępnymi językami, zachowując aktywność wszystkich międzynarodowych poleceń CAD."
+        "LANGUAGE przełącza interfejs użytkownika między dostępnymi językami, zachowując aktywność wszystkich międzynarodowych poleceń CAD.",
+        "Obraz wstawiony przez IMAGEATTACH jest na ekranie przyciemniony, aby linie rysowane na nim pozostały widoczne. Aby zobaczyć zdjęcie lub logo w pełnej intensywności, tak jak zostanie wydrukowane, zaznacz je i wyłącz Pokaż jako podkład we Właściwościach."
       ]
     },
     "split-parts-to-files": {
@@ -1306,7 +1317,8 @@
         "Współrzędne mają postać x,y bez spacji. Pusty wiersz lub spacja oznacza Enter.",
         "Wiersze zaczynające się od ; to komentarze.",
         "Przykład: LINE 0,0 200,0 200,100 0,100 C   rysuje zamknięty prostokąt poleceniem LINE.",
-        "W wierszu można umieścić wyrażenie LISP, np. (setq r 10), a potem użyć !r jako wartości wejściowej."
+        "W wierszu można umieścić wyrażenie LISP, np. (setq r 10), a potem użyć !r jako wartości wejściowej.",
+        "-ARRAY (lub -AR) pyta o wartości po kolei, jak w wierszu poleceń: -ARRAY L  R 2 6 1280 456 kopiuje ostatni obiekt w 2 rzędach i 6 kolumnach, w odstępach 1280 i 456. Polecenie, które w Desk2D otwiera tylko okno dialogowe, np. -PLOT, -INSERT lub -VIEW, zatrzymuje skrypt w tym wierszu i podaje powód."
       ],
       "tips": [
         "W razie literówki w nazwie polecenia błąd podaje numer wiersza i sugeruje najbliższe polecenie (CIRCEL → CIRCLE).",

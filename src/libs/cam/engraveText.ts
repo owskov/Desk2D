@@ -30,6 +30,7 @@ import {
   type TextStyle,
 } from '@core/index';
 import { getBuiltInStrokeFont, layoutStrokeTextSegments, type StrokeFontFamily } from '@core/v4StrokeFonts';
+import { mtextLinePitch } from '@core/textMetrics';
 import { ellipseHasClosedContour, extractNestableParts } from './nestingEngine';
 
 // ───────────────────────────────────────────── Profile ─────────────────────────────────────────────
@@ -1721,10 +1722,12 @@ export function textEntityStrokes(e: CadEntity, doc: CadDocument): Point2D[][] {
           .split('\n')
       : [e.text];
   const out: Point2D[][] = [];
-  const spacing = e.type === 'mtext' ? e.height * 1.6 * (e.lineSpacing || 1) : 0;
+  // As shown: MTEXT capitals hang from its top corner (first baseline one height down), lines 5/3 × height apart.
+  const spacing = e.type === 'mtext' ? mtextLinePitch(e.height, e.lineSpacing) : 0;
+  const first = e.type === 'mtext' ? e.height : 0;
   lines.forEach((line, i) => {
     if (!line) return;
-    const off = i * spacing;
+    const off = first + i * spacing;
     const pos = pt(e.position.x + Math.sin(e.rotation) * off, e.position.y - Math.cos(e.rotation) * off);
     const align = e.type === 'text' && (e.align === 'center' || e.align === 'right') ? e.align : 'left';
     const wf = e.type === 'text' && e.widthFactor ? e.widthFactor : 1;

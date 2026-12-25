@@ -1,6 +1,6 @@
 import { arcSweepCCW, clipArcToPolygons, normalizeAngle, type Point2D } from '@geom/index';
 import {
-  dimensionStrokeBreaks, resolveDimStyle, wrapDimLabel,
+  dimensionStrokeBreaks, resolveDimStyle, wrapDimLabel, estimateTextWidth, TEXT_ASCENT, TEXT_DESCENT, TEXT_LINE_PITCH,
   type CadDocument, type ComputedDimension, type DimensionEntity,
 } from '@core/index';
 
@@ -14,7 +14,7 @@ export function arcLengthPrimitives(e: DimensionEntity, g: ComputedDimension, do
   const labels = rows.map((text, i) => ({
     // Measure the legacy writer's actual ASCII prefix, not a single glyph.
     text: format === 'AC1004' ? text.replace(/⌒/g, 'ARC ') : text,
-    position: { x: g.textPoint.x, y: g.textPoint.y + (rows.length - 1 - i) * height * 1.2 },
+    position: { x: g.textPoint.x, y: g.textPoint.y + (rows.length - 1 - i) * height * TEXT_LINE_PITCH },
   }));
   const arcs: NonNullable<ComputedDimension['arc']>[] = [];
   const lines: [Point2D, Point2D][] = [];
@@ -25,17 +25,19 @@ export function arcLengthPrimitives(e: DimensionEntity, g: ComputedDimension, do
     if (stroke.kind === 'arc') {
       // DIMARC text is horizontal. Use the same nominal TEXT advance as the
       // drawing bounds, with room for bearings and descenders in receiving CAD.
-      for (const { position: p, text } of labels) {
-        if (!text.trim()) continue;
-        const w = height * (Array.from(text).length * 0.62 / 2 + 0.15);
-        const bottom = p.y - height * 0.4, top = p.y + height * 1.15;
+      labels.forEach(({ position: p, text }, i) => {
+        if (!text.trim()) return;
+        const w = estimateTextWidth(text, height) / 2 + height * 0.15;
+        // A row under another reaches up to that row's box, so no sliver of the arc shows between the rows.
+        const bottom = p.y - height * (TEXT_DESCENT + 0.1);
+        const top = p.y + height * (i > 0 ? TEXT_LINE_PITCH - TEXT_DESCENT - 0.1 : TEXT_ASCENT + 0.1);
         const box = [{ x: p.x - w, y: bottom }, { x: p.x + w, y: bottom },
           { x: p.x + w, y: top }, { x: p.x - w, y: top }];
         for (const part of clipArcToPolygons(stroke, [box])) {
           const start = normalizeAngle(part.startAngle - stroke.startAngle) / sweep;
           cuts.push([start, start + arcSweepCCW(part.startAngle, part.endAngle) / sweep]);
         }
-      }
+      });
     }
     const emit = (a: number, b: number) => {
       if (b - a < 1e-9) return;

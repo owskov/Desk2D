@@ -929,7 +929,11 @@ fn is_supported_cad_file(path: &std::path::Path) -> bool {
         Some(s) => s.to_ascii_lowercase(),
         None => return false,
     };
-    matches!(ext.as_str(), "f2d" | "dwt" | "dxf" | "dwg" | "pdf" | "svg")
+    // Picture files too (billednavn-dxf-01): a DXF and its picture opened together show the picture in the drawing.
+    matches!(
+        ext.as_str(),
+        "f2d" | "dwt" | "dxf" | "dwg" | "pdf" | "svg" | "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp"
+    )
 }
 
 /// Returns true if a Windows NTFS ACCESS_MASK grants any write, create, append, delete,
@@ -5335,7 +5339,7 @@ mod tests {
 
     #[test]
     fn supported_cad_extensions_match_allowlist() {
-        for ok in ["plan.f2d", "tpl.DWT", "floor.dxf", "site.DWG", "sheet.pdf", "cut.svg"] {
+        for ok in ["plan.f2d", "tpl.DWT", "floor.dxf", "site.DWG", "sheet.pdf", "cut.svg", "scan.png", "Foto.JPG", "kort.jpeg"] {
             assert!(is_supported_cad_file(Path::new(ok)), "expected allowed: {ok}");
         }
         for bad in ["script.ps1", "app.exe", "notes.txt", "noext", ".hidden"] {
