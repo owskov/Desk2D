@@ -46,8 +46,8 @@ import { encodeDxfSpecialChars, parseDxfWithStats, unsupportedDxfUnitsReason, wr
 import { polylineIsClosedLoop, type Point2D, type PolylineVertex } from '@geom/index';
 
 export { hasCutWord, tokenizeCadName };
-import { classifyCadName, isBendNoteText, isEngraveLayerName, WORD_SETS, type NameCategory } from './layerRoles';
-export { classifyCadName };
+import { classifyCadName, isBendNoteText, isEngraveLayerName, isStrongTitleBlockName, WORD_SETS, type NameCategory } from './layerRoles';
+export { classifyCadName, isStrongTitleBlockName };
 
 // ---------------------------------------------------------------------------------------------
 // Rules, categories & profiles
@@ -851,17 +851,6 @@ function isItemKeep(ctx: ClassifyCtx, item: FlatItem): boolean {
   return (item.insLayers ?? []).some((l) => isKeepLayer(ctx, l));
 }
 
-/** Compound title-block words that never name a part (TITLE_BLOCK, ISO_TITLEBLOCK, DIN_SCHRIFTFELD…). */
-const STRONG_TITLE_COMPOUNDS = ['titleblock', 'titelblock', 'titelblok', 'schriftfeld', 'tegningshoved', 'zeichnungsrahmen', 'formatramme', 'drawingframe'];
-
-/** A block name that is unmistakably a title block (TITLEBLOCK, TITLE_BLOCK, SCHRIFTFELD…, not the ambiguous FRAME/RAMME/TITLE_PLATE). */
-function isStrongTitleBlockName(name: string): boolean {
-  if (hasCutWord(name)) return false;
-  if (classifyCadName(name, true) === 'titleblock' && tokenizeCadName(name).some((t) => WORD_SETS.titleblock.has(t))) return true;
-  const squashed = name.toLowerCase().replace(/[^a-z0-9æøåäöüß]/g, '');
-  return STRONG_TITLE_COMPOUNDS.some((w) => squashed.includes(w));
-}
-
 
 /**
  * The layers that decide an item's fate: its own layer, then the layers of the block references
@@ -1288,11 +1277,17 @@ function detectFrame(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx): Flat
   const titleTexts = texts.filter((t) => gridBoxes.some((b) => inside((t.e as { position: Point2D }).position, b)));
   if (titleTexts.length < 2) return [];
   // …and they must read like a title block: at least one title-block word (scale, material, drawn,
-  // dato…). Panel labels such as START / STOP / RESET / STATUS never qualify, however many.
-  const titleWord = /\b(scale|skala|ma[aå]lestok|massstab|maßstab|skal|material|materiale|werkstoff|dwg|drawing|tegning|tegn|zeichnung|drawn|tegnet|gezeichnet|checked|kontrol\w*|godkendt|approved|date|dato|datum|sheet|ark|blatt|title|titel|rev|revision|weight|v[æa]gt|gewicht|format|projection|projektion|tolerance|tolerancer?|toleranz|part\s*no|varenr|item|pos|qty|antal)\b/i;
+  // dato, kunde…). Panel labels such as START / STOP / RESET / STATUS never qualify, however many.
+  const titleWord = /\b(scale|skala|ma[aå]lestok|massstab|maßstab|skal|material|materiale|werkstoff|dwg|drawing|tegning|tegn|zeichnung|drawn|tegnet|gezeichnet|checked|kontrol\w*|godkendt|approved|date|dato|datum|sheet|ark|blatt|title|titel|rev|revision|weight|v[æa]gt|gewicht|format|projection|projektion|tolerance|tolerancer?|toleranz|part\s*no|varenr|item|pos|qty|antal|kunde|customer|client|projekt|project)\b/i;
   const textOf = (t: FlatItem) => String((t.e as { text?: string }).text ?? '');
-  if (!titleTexts.some((t) => titleWord.test(textOf(t)))) return [];
+  const matchedTitleWords = new Set<string>();
+  for (const t of titleTexts) {
+    const m = titleWord.exec(textOf(t));
+    if (m) matchedTitleWords.add(m[1].toLowerCase());
+  }
+  if (matchedTitleWords.size === 0) return [];
   score += 2;
+  if (matchedTitleWords.size >= 2) score += 1;
   const ratio = Math.max(W, H) / Math.min(W, H);
   if ([Math.SQRT2, 11 / 8.5, 17 / 11, 22 / 17, 34 / 22, 36 / 24].some((r) => Math.abs(ratio - r) / r < 0.02)) score += 1;
   if (score < 5) return [];
@@ -3543,6 +3538,127 @@ export function planLaserCleanupApply(result: LaserCleanupResult): { childIds: M
   };
   const ids = (list: CadEntity[]) => [...new Set(list.map(idOf))];
   return { childIds, openIds: ids(result.leftovers.open), overlapIds: ids(result.leftovers.overlapping) };
+}
+
+export type SplitLaserEntityCategory =
+  | 'titleblock'
+  | 'dimension'
+  | 'bend'
+  | 'centerline'
+  | 'hatch'
+  | 'construction'
+  | 'hidden';
+
+/**
+ * Shared Laser Clean entity classification for Split Parts (opdel-emner-ramme-03):
+ * reuses the exact same layer-name dictionary (`classifyCadName`) and linetype checks
+ * (`isDashedLinetype`, `isCenterLinetype`) as `cleanDocumentForLaser`.
+ */
+export function classifyEntityForSplit(
+  ent: CadEntity,
+  doc: CadDocument,
+): SplitLaserEntityCategory | null {
+  if (ent.type === 'hatch' || ent.type === 'gradient') return 'hatch';
+  const cat = classifyCadName(ent.layer, false);
+  if (
+    cat === 'titleblock' ||
+    cat === 'dimension' ||
+    cat === 'bend' ||
+    cat === 'centerline' ||
+    cat === 'hatch' ||
+    cat === 'construction' ||
+    cat === 'hidden'
+  ) {
+    return cat;
+  }
+  if (ent.type === 'line' || (ent.type === 'polyline' && !ent.closed)) {
+    const lt = resolveEntityLinetype(ent, doc);
+    if (isCenterLinetype(lt)) return 'centerline';
+    if (isDashedLinetype(lt)) return 'bend';
+  }
+  return null;
+}
+
+/**
+ * Shared Laser Clean geometric drawing-frame & title-block detector for Split Parts (opdel-emner-ramme-03):
+ * runs Laser Clean's own `detectFrame` on the supplied geometry and text entities without duplicating heuristics.
+ */
+export function detectLaserDrawingFrame(
+  doc: CadDocument,
+  geoEntities: readonly CadEntity[],
+  textEntities: readonly CadEntity[],
+): {
+  outerIds: Set<string>;
+  titleIds: Set<string>;
+  allIds: Set<string>;
+  outerBBox: BBox | null;
+  titleBBox: BBox | null;
+} {
+  const empty = {
+    outerIds: new Set<string>(),
+    titleIds: new Set<string>(),
+    allIds: new Set<string>(),
+    outerBBox: null,
+    titleBBox: null,
+  };
+  if (geoEntities.length === 0) return empty;
+  const profile = getDefaultLaserProfile();
+  const units = doc.settings?.units ?? 'mm';
+  const tol = Math.max(0, profile.joinToleranceMm) / mmPerUnit(units);
+  const ctx: ClassifyCtx = {
+    doc,
+    profile,
+    rules: effectiveLaserRules(profile),
+    tol: Math.max(tol, 1e-9),
+    units,
+  };
+  const geoItems: FlatItem[] = geoEntities
+    .filter((e) => CUT_TYPES.has(e.type))
+    .map((e) => ({ e, sourceId: e.id, blocks: [], cat: null }));
+  const textItems: FlatItem[] = textEntities.map((e) => ({ e, sourceId: e.id, blocks: [], cat: 'text' }));
+  const all: FlatItem[] = [...geoItems, ...textItems];
+  const detected = detectFrame(geoItems, all, ctx);
+  if (detected.length === 0) return empty;
+
+  const rects = findRectangles(geoItems, tol).sort(
+    (a, b) => (b.maxX - b.minX) * (b.maxY - b.minY) - (a.maxX - a.minX) * (a.maxY - a.minY),
+  );
+  const outerRect = rects[0];
+  const outerItemSet = new Set<FlatItem>(outerRect ? outerRect.items : []);
+  if (outerRect) {
+    const W = outerRect.maxX - outerRect.minX;
+    const H = outerRect.maxY - outerRect.minY;
+    const innerRect = rects.find((r) => {
+      if (r === outerRect) return false;
+      const m = [r.minX - outerRect.minX, outerRect.maxX - r.maxX, r.minY - outerRect.minY, outerRect.maxY - r.maxY];
+      if (m.some((v) => v < tol)) return false;
+      const maxM = Math.max(...m);
+      return maxM < 0.12 * Math.min(W, H) && Math.min(...m) > 0.15 * maxM;
+    });
+    if (innerRect) for (const it of innerRect.items) outerItemSet.add(it);
+  }
+  const outerIds = new Set<string>();
+  const titleIds = new Set<string>();
+  const allIds = new Set<string>();
+  const outerPts: Point2D[] = [];
+  const titlePts: Point2D[] = [];
+  for (const it of detected) {
+    allIds.add(it.e.id);
+    if (outerItemSet.has(it)) {
+      outerIds.add(it.e.id);
+      outerPts.push(...entityPoints(it.e));
+    } else {
+      titleIds.add(it.e.id);
+      titlePts.push(...entityPoints(it.e));
+    }
+  }
+  return {
+    outerIds,
+    titleIds,
+    allIds,
+    outerBBox: bboxOfPoints(outerPts),
+    titleBBox: bboxOfPoints(titlePts),
+  };
 }
 
 export type { ArcEntity, EllipseEntity, SplineEntity };

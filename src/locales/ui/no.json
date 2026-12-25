@@ -9971,5 +9971,14 @@
   "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.": "{cmd}: Ingenting er endret — variabelen \"{name}\" i {rule} deles med andre regler og ble ikke endret.",
   "{cmd}: Updated {updates} and solved.": "{cmd}: Oppdaterte {updates} og regnet om.",
   "STRETCH: Crossing window — specify first corner.": "STRETCH: Kryssende vindu — angi første hjørne.",
-  "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Angi basispunkt (klikk eller skriv x,y · Esc avbryter)."
+  "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Angi basispunkt (klikk eller skriv x,y · Esc avbryter).",
+  "split.filteredOut.summary": "Sortert bort (eksporteres ikke som deler): {items}.",
+  "split.filteredOut.cat.frame": "tegningsramme",
+  "split.filteredOut.cat.titleblock": "tittelfelt",
+  "split.filteredOut.cat.dimension": "mål",
+  "split.filteredOut.cat.bend": "bøyelinja",
+  "split.filteredOut.cat.centerline": "senterlinje",
+  "split.filteredOut.cat.hatch": "skravering",
+  "split.filteredOut.cat.construction": "hjelpelinje",
+  "split.filteredOut.cat.hidden": "skjult linje"
 }

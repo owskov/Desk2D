@@ -9971,5 +9971,14 @@
   "{cmd}: Nothing changed — variable \"{name}\" in {rule} is shared with other rules, so it was left unchanged.": "{cmd}: Niets gewijzigd — variabele \"{name}\" in {rule} wordt gedeeld met andere regels en is daarom niet aangepast.",
   "{cmd}: Updated {updates} and solved.": "{cmd}: {updates} bijgewerkt en opgelost.",
   "STRETCH: Crossing window — specify first corner.": "STRETCH: Kruisend venster — geef eerste hoek op.",
-  "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Geef basispunt op (klik of typ x,y · Esc om te annuleren)."
+  "STRETCH: Specify base point (click or type x,y · Esc to cancel).": "STRETCH: Geef basispunt op (klik of typ x,y · Esc om te annuleren).",
+  "split.filteredOut.summary": "Uitgesloten (niet als onderdelen geëxporteerd): {items}.",
+  "split.filteredOut.cat.frame": "tekenkader",
+  "split.filteredOut.cat.titleblock": "titelblok",
+  "split.filteredOut.cat.dimension": "maatvoering",
+  "split.filteredOut.cat.bend": "buiglijn",
+  "split.filteredOut.cat.centerline": "hartlijn",
+  "split.filteredOut.cat.hatch": "arcering",
+  "split.filteredOut.cat.construction": "hulplijn",
+  "split.filteredOut.cat.hidden": "verborgen lijn"
 }
