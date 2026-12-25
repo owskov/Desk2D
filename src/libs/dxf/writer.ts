@@ -509,6 +509,8 @@ interface DxfStyleExportTable {
   customEntries: StyleExportEntry[];
   /** Lookup by lowercased original style name -> exported unique sanitized DXF table key + TextStyle */
   byLowerName: Map<string, StyleExportEntry>;
+  /** Synthesized STYLE entries for TEXT/MTEXT entities whose inline fontFamily/bold/italic overrides their style. */
+  byInlineFont: Map<string, StyleExportEntry>;
 }
 
 /** Build a collision-free STYLE table mapping so sanitized names like `A/B` and `A_B` never silently merge! */
@@ -535,7 +537,49 @@ function buildDxfStyleExportTable(doc: CadDocument): DxfStyleExportTable {
     customEntries.push(entry);
     byLowerName.set(rawKey, entry);
   }
-  return { standard, customEntries, byLowerName };
+  const byInlineFont = new Map<string, StyleExportEntry>();
+  const scanInline = (list: readonly CadEntity[]) => {
+    for (const ent of list) {
+      if (ent.type !== 'text' && ent.type !== 'mtext') continue;
+      if (ent.fontFamily === undefined && ent.bold === undefined && ent.italic === undefined) continue;
+      const baseEntry = ent.styleName?.trim()
+        ? byLowerName.get(ent.styleName.trim().toLowerCase()) ?? { exportedName: 'Standard', style: standard }
+        : { exportedName: 'Standard', style: standard };
+      const base = baseEntry.style;
+      const effFam = ent.fontFamily ?? base.fontFamily ?? 'sans';
+      const effBold = Boolean(ent.bold ?? base.bold);
+      const effItalic = Boolean(ent.italic ?? base.italic);
+      if (effFam === (base.fontFamily ?? 'sans') && effBold === Boolean(base.bold) && effItalic === Boolean(base.italic)) continue;
+      const inlineKey = `${baseEntry.exportedName}|${effFam}|${effBold ? 1 : 0}|${effItalic ? 1 : 0}`;
+      if (byInlineFont.has(inlineKey)) continue;
+      const famTag = effFam === 'mono' ? 'Mono' : effFam === 'serif' ? 'Serif' : 'Sans';
+      const weightTag = effBold && effItalic ? '_BI' : effBold ? '_B' : effItalic ? '_I' : '';
+      const baseSafe = sanitizeDxfTableName(
+        baseEntry.exportedName === 'Standard' ? `Desk2D_${famTag}${weightTag}` : `${baseEntry.exportedName}_${famTag}${weightTag}`,
+      ) || `Desk2D_${famTag}${weightTag}`;
+      let candidate = baseSafe;
+      let suffix = 2;
+      while (usedKeys.has(candidate.toUpperCase())) {
+        candidate = `${baseSafe}_${suffix++}`;
+      }
+      usedKeys.add(candidate.toUpperCase());
+      const synth: TextStyle = {
+        ...base,
+        name: candidate,
+        fontFamily: effFam,
+        bold: effBold,
+        italic: effItalic,
+        sourceFont: undefined,
+      };
+      const entry: StyleExportEntry = { exportedName: candidate, style: synth };
+      customEntries.push(entry);
+      byInlineFont.set(inlineKey, entry);
+    }
+  };
+  scanInline(doc.entities);
+  for (const lay of doc.layouts ?? []) if (lay.paperEntities?.length) scanInline(lay.paperEntities);
+  for (const blk of Object.values(doc.blocks ?? {})) if (blk.entities?.length) scanInline(blk.entities);
+  return { standard, customEntries, byLowerName, byInlineFont };
 }
 
 /** Single-line stroke font → standard SHX file so CAD/CAM software engraves centre-line text (FR-023). */
@@ -567,8 +611,8 @@ function textStyleToDxfFont(ts: TextStyle): { file: string; family: string; ttFl
   }
   if (ts.fontFamily === 'serif') {
     return {
-      file: b && it ? 'timesbi.ttf' : b ? 'timesbd.ttf' : it ? 'timesi.ttf' : 'times.ttf',
-      family: 'Times New Roman',
+      file: b && it ? 'georgiaz.ttf' : b ? 'georgiab.ttf' : it ? 'georgiai.ttf' : 'georgia.ttf',
+      family: 'Georgia',
       ttFlags,
     };
   }
@@ -598,6 +642,24 @@ function resolveExportedDxfStyle(
   if (!matched) return null;
   const safe = sanitizeDxfTableName(matched.name);
   return safe ? { exportedName: safe, style: matched } : null;
+}
+
+function resolveEntityDxfStyle(
+  styleTable: DxfStyleExportTable | undefined,
+  doc: CadDocument,
+  e: { styleName?: string; fontFamily?: TextStyle['fontFamily']; bold?: boolean; italic?: boolean },
+): StyleExportEntry | null {
+  const baseEntry = resolveExportedDxfStyle(styleTable, doc, e.styleName);
+  if (styleTable && (e.fontFamily !== undefined || e.bold !== undefined || e.italic !== undefined)) {
+    const base = baseEntry?.style ?? styleTable.standard;
+    const baseName = baseEntry?.exportedName ?? 'Standard';
+    const effFam = e.fontFamily ?? base.fontFamily ?? 'sans';
+    const effBold = Boolean(e.bold ?? base.bold);
+    const effItalic = Boolean(e.italic ?? base.italic);
+    const synth = styleTable.byInlineFont.get(`${baseName}|${effFam}|${effBold ? 1 : 0}|${effItalic ? 1 : 0}`);
+    if (synth) return synth;
+  }
+  return baseEntry;
 }
 
 /** Encode TEXT strings as pure 7-bit ASCII (`\U+XXXX`) while preserving literal `%%`, `%%%`, `\U+XXXX`, `\M+nXXXX`, `^I`/`^J`/`^M`, and `%`-adjacent symbols. */
@@ -1434,7 +1496,7 @@ function* writeEntity(
 
     case 'text': {
       const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e);
-      const styleEntry = resolveExportedDxfStyle(styleTable, doc, e.styleName);
+      const styleEntry = resolveEntityDxfStyle(styleTable, doc, e);
       const tStyle = styleEntry?.style;
       const effStyle = tStyle ?? styleTable?.standard;
       const forceWf = Boolean(effStyle && Math.abs(effStyle.widthFactor - 1) > 1e-9);
@@ -1464,7 +1526,7 @@ function* writeEntity(
 
     case 'mtext': {
       const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e);
-      const styleEntry = resolveExportedDxfStyle(styleTable, doc, e.styleName);
+      const styleEntry = resolveEntityDxfStyle(styleTable, doc, e);
       if (isClipped) {
         for (const line of mtextLineBaselines(e, resolved)) {
           emitDxfText(

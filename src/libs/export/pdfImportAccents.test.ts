@@ -246,8 +246,8 @@ describe('PDF import · foreign PDFs are unchanged (pdf-import-accenter-01)', ()
     expect(shapes(doc)).toHaveLength(1);
   });
 
-  it('two Tj without accents in one BT: two texts', async () => {
-    expect(texts(await importPage('BT /F1 12 Tf 60 70 Td (AB) Tj (CD) Tj ET')).map((t) => t.text)).toEqual(['AB', 'CD']);
+  it('two Tj without accents separated by a column gap in one BT: two texts', async () => {
+    expect(texts(await importPage('BT /F1 12 Tf 60 70 Td (AB) Tj 40 0 Td (CD) Tj ET')).map((t) => t.text)).toEqual(['AB', 'CD']);
   });
 });
 

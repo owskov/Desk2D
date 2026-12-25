@@ -1677,19 +1677,6 @@
    ]
   },
   {
-   "cmd": "RENAME",
-   "at": "ribbon",
-   "label": "Rename",
-   "tab": "insert",
-   "group": "Blocks & Symbols",
-   "icon": "BLOCK",
-   "mode": "both",
-   "order": [
-    73,
-    74
-   ]
-  },
-  {
    "cmd": "ATTDEF",
    "at": "ribbon",
    "label": "Add Field",
@@ -1698,8 +1685,8 @@
    "icon": "TEXT",
    "mode": "both",
    "order": [
-    74,
-    75
+    73,
+    74
    ]
   },
   {
@@ -1711,8 +1698,8 @@
    "icon": "TEXT",
    "mode": "both",
    "order": [
-    75,
-    76
+    74,
+    75
    ]
   },
   {
@@ -1722,6 +1709,19 @@
    "tab": "insert",
    "group": "Blocks & Symbols",
    "icon": "TEXT",
+   "mode": "both",
+   "order": [
+    75,
+    76
+   ]
+  },
+  {
+   "cmd": "RENAME",
+   "at": "ribbon",
+   "label": "Rename",
+   "tab": "insert",
+   "group": "Blocks & Symbols",
+   "icon": "BLOCK",
    "mode": "both",
    "order": [
     76,

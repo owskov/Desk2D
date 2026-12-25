@@ -9911,5 +9911,9 @@
   "cmd.history::{cmd}: The current layer \"{layer}\" is hidden, frozen or locked. Nothing was moved.": "{cmd}: Il layer corrente \"{layer}\" è nascosto, congelato o bloccato. Non è stato spostato nulla.",
   "cmd.history::DIMSTYLE: New dimensions go on the layer chosen automatically.": "DIMSTYLE: Le nuove quote vanno sul layer scelto automaticamente.",
   "cmd.history::DIMSTYLE: New dimensions go on the current layer.": "DIMSTYLE: Le nuove quote vanno sul layer corrente.",
-  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Le nuove quote vanno sul layer \"{layer}\"."
+  "cmd.history::DIMSTYLE: New dimensions go on layer \"{layer}\".": "DIMSTYLE: Le nuove quote vanno sul layer \"{layer}\".",
+  "1 hole is smaller than the Ø{v2} {v3} router bit and is left out of the G-code (a laser / plasma file still includes it) — use a smaller bit, or widen it in the drawing.": "1 foro è più piccolo della fresa Ø{v2} {v3} e resta fuori dal G-code (un file laser / plasma lo include comunque): usa una fresa più piccola oppure allargalo nel disegno.",
+  "{v0} holes are smaller than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.": "{v0} fori sono più piccoli della fresa Ø{v2} {v3} e restano fuori dal G-code (un file laser / plasma li include comunque): usa una fresa più piccola oppure allargali nel disegno.",
+  "1 hole is smaller than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.": "1 foro è più piccolo dell'utensile e NON viene tagliato: usa una fresa più piccola oppure allargalo nel disegno.",
+  "{v0} holes are smaller than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.": "{v0} fori sono più piccoli dell'utensile e NON vengono tagliati: usa una fresa più piccola oppure allargali nel disegno."
 }

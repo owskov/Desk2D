@@ -1,5 +1,5 @@
 import React from 'react';
-import type { CadDocument, CadEntity } from '@core/index';
+import { appLanguageTag, type AppLanguage, type CadDocument, type CadEntity } from '@core/index';
 import type { NestDuplicateCount, NestNonPartSuspect, NestOpenOutline } from '@cam/index';
 import { useUiI18n } from './UiLanguageContext';
 
@@ -28,10 +28,26 @@ export interface NestPrepPanelProps {
   onSuspect: (suspect: NestNonPartSuspect, next: NestSuspectState) => void;
 }
 
-const fmt = (n: number, prec: number) => {
-  const s = n.toFixed(Math.max(prec, 2));
-  return s.includes('.') ? s.replace(/0+$/, '').replace(/\.$/, '') : s;
+const decimalMarkCache = new Map<AppLanguage, string>();
+const decimalMarkFor = (lang: AppLanguage): string => {
+  const hit = decimalMarkCache.get(lang);
+  if (hit !== undefined) return hit;
+  const mark = new Intl.NumberFormat(appLanguageTag(lang)).formatToParts(1.5).find((p) => p.type === 'decimal')?.value ?? '.';
+  decimalMarkCache.set(lang, mark);
+  return mark;
 };
+
+/** Format a Check-before-cutting number with the UI language's decimal mark (comma in da/de/…, dot in en/zh). */
+export const formatPrepNumber = (n: number, prec: number, lang: AppLanguage): string => {
+  const s = n.toFixed(Math.max(prec, 2));
+  const trimmed = s.includes('.') ? s.replace(/0+$/, '').replace(/\.$/, '') : s;
+  const mark = decimalMarkFor(lang);
+  return mark === '.' ? trimmed : trimmed.replace('.', mark);
+};
+
+/** Engine labels include trailing `(w×h)` dimensions; strip them before rendering `{label} ({w} × {h} {units})` so dimensions appear once. */
+export const stripTrailingDims = (label: string): string =>
+  label.replace(/\s*\(\d+(?:[.,]\d+)?\s*[×x]\s*\d+(?:[.,]\d+)?\)$/, '');
 
 function entityPath(e: CadEntity): string {
   if (e.type === 'line') return `M${e.p1.x} ${e.p1.y}L${e.p2.x} ${e.p2.y}`;
@@ -89,7 +105,8 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
   onShowOnDrawing,
   onSuspect,
 }) => {
-  const { tr: __tr, trFmt: __trFmt } = useUiI18n();
+  const { lang, tr: __tr, trFmt: __trFmt } = useUiI18n();
+  const fmt = (val: number, prec: number) => formatPrepNumber(val, prec, lang);
   const u = doc.settings.units;
   const n = (count: number, one: string, many: string) => __trFmt(count === 1 ? one : many, { count }, 'nestPrep');
   const dupParts = [
@@ -135,7 +152,8 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
         </div>
       )}
 
-      {suspects.map(({ suspect: s, state, label }) => {
+      {suspects.map(({ suspect: s, state, label: rawLabel }) => {
+        const label = stripTrailingDims(rawLabel);
         const w = fmt(s.width, dimPrec);
         const h = fmt(s.height, dimPrec);
         const looks = s.kind === 'marking'

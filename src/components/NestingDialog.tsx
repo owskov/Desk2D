@@ -69,7 +69,7 @@ import {
   parseNestExportScope,
   type NestExportScope,
 } from '@cam/index';
-import { NestPrepPanel, type NestSuspectState } from './NestPrepPanel';
+import { formatPrepNumber, NestPrepPanel, type NestSuspectState } from './NestPrepPanel';
 import { historyCount, historyJoin, historyLine } from '@core/historyMessage';
 import { writeDxf } from '@dxf/index';
 import { createZipArchive } from '@export/zipPackager';
@@ -375,9 +375,14 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const again: NestAgainRequest | null =
     routerStartRef.current && 'run' in routerStartRef.current ? (routerStartRef.current as NestAgainRequest) : null;
   const routerGapStart = routerStartRef.current?.gap;
-  // The engine names unnamed parts "Part #3", "Disc #4" …; show the kind word in the user's language.
-  const showPartLabel = (label: string) =>
-    label.replace(/^(Part|Disc|Ellipse|Spline|Contour|Block) #/, (_m, kind: string) => `${__tr(kind, 'nestPart')} #`);
+  // The engine names unnamed parts "Part #3", "Disc #4" …; show the kind word and decimal mark in the user's language.
+  const showPartLabel = (label: string) => {
+    const localized = label.replace(/^(Part|Disc|Ellipse|Spline|Contour|Block) #/, (_m, kind: string) => `${__tr(kind, 'nestPart')} #`);
+    const commaMark = formatPrepNumber(1.5, 1, lang).includes(',');
+    return commaMark
+      ? localized.replace(/\((\d+\.\d+)×(\d+\.\d+)\)$/, (_m, a: string, b: string) => `(${a.replace('.', ',')}×${b.replace('.', ',')})`)
+      : localized;
+  };
   // Settings kept for a remnant pick on the canvas come back once, for the same drawing only.
   const restoredRef = useRef<NestDialogDraft | null | undefined>(undefined);
   if (restoredRef.current === undefined) {
@@ -2103,10 +2108,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
   // --- Check before cutting -------------------------------------------------------------------------------------
   const prepCount = (count: number, one: string, many: string) => __trFmt(count === 1 ? one : many, { count }, 'nestPrep');
-  const prepFmt = (v: number) => {
-    const t = v.toFixed(Math.max(dimPrec, 2));
-    return t.includes('.') ? t.replace(/0+$/, '').replace(/\.$/, '') : t;
-  };
+  const prepFmt = (v: number) => formatPrepNumber(v, dimPrec, lang);
   const removeDuplicatesFromParts = () => {
     if (!onRepairDoc || duplicateCount.total === 0) return;
     const ids = prepScopeIds;
