@@ -132,6 +132,9 @@ function SvgImportDialog({ question, finish }: { question: Question; finish: (c:
         <div className="modal-body confirm-dialog-body" id="svg-import-description">
           <strong><bdi>{question.name}</bdi></strong>
           <p className="confirm-dialog-message" data-testid="svg-import-source">{source}</p>
+          {mode === 'empty' && base.skipped.invalidLengths > 0 && (
+            <p className="confirm-dialog-detail">{tr('Objects with unreadable lengths')}: {base.skipped.invalidLengths}</p>
+          )}
           {mode === 'fixed' && (
             <p className="confirm-dialog-message">{tr('The objects have no size to scale (only points or text), so they come in as they are.')}</p>
           )}

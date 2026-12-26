@@ -88,6 +88,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Properties shows the full selection count and custom colors. The dimension layer notice follows the latest dimension. New and Save tooltips and paper space instructions use the selected language.
 - SVG import reports one object correctly and skips an unused default layer. DGN files get a short conversion tip. `DWGUNITS` opens the same settings as `UNITS`.
+- When AI copies objects or creates a block, copied dimensions and hatches now follow the copied shapes. The copies also get their own groups.
 
 - **Ordinate dimensions (`DIMORDINATE`) now keep their X or Y axis after stretching, dragging grips, or other edits.** Previously, stretching a feature point without its text could flip an X ordinate to Y (and save the wrong axis to `.f2d`, DXF, DWG, and PDF), and dragging the feature grip could miss the feature point. The axis is now stored when the dimension is created, locked in when older `.f2d` files are opened, and kept across edits and file round-trips.
 - Rename a sheet from its tab or the Sheets dialog. One Undo restores its name and automatic title. A title you typed stays the same. PDF bookmarks follow sheet names, and FIELD offers Sheet name in all supported languages.
@@ -349,6 +350,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Layers hidden or styled in a paper viewport stay that way when their name changes.** Binding or inserting an external reference (`XBIND`), renaming a layer (`RENAME` or scripts), or reloading an external reference now updates viewport freeze lists, per-viewport colour, linetype, lineweight and transparency overrides, layer states, dimension layer settings, worksheet layer filters and isolated-layer snapshots across all sheets. When `XBIND` Insert merges a hidden reference layer with a visible layer in the drawing, the layer stays hidden in that viewport and Desk2D explains why. Merging layers (`LAYMRG`) keeps the target layer's own viewport and state settings, removes the source layer's entries, and moves objects, blocks, attributes, active layer, dimension layer and worksheet filters to the target. Deleting, purging or detaching a layer clears its old viewport and state entries so a new layer with the same name starts visible, and one `Ctrl+Z` restores everything across screen, PDF, `.f2d`, DXF and DWG.
 - **Sheets only after nesting.** PDFs keep the selected area and paper views. Reopening a sheets-only drawing keeps CNC cuts at the correct position on each sheet.
 - **Cutting nested parts.** CAM and the cut list distinguish holes from parts on overlapping sheets and remnants. Moving or copying a complete sheet keeps its cutting origin with it.
+- OOPS now restores erased blocks and their layers after PURGE. If a name has been reused, both blocks keep their geometry.
+- Undo and Redo in a command panel leave earlier work alone. Other drawing tabs keep their own history. Typing U in a list now searches the list.
+- SVG import now measures lines and shapes correctly when coordinates use percentages or units. It reports objects skipped because a length could not be read.
 
 ## [1.0.0-beta.38] - 2026-12-25
 

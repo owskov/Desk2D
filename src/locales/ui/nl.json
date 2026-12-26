@@ -29,6 +29,7 @@
   "Import SVG": "SVG importeren",
   "In this drawing: {width} × {height} {unit}": "In deze tekening: {width} × {height} {unit}",
   "Links to other files (not loaded)": "Koppelingen naar andere bestanden (niet geladen)",
+  "Objects with unreadable lengths": "Objecten met onleesbare maten",
   "Masks": "Maskers",
   "Not imported: {list}.": "Niet geïmporteerd: {list}.",
   "param::{cmd}: {label} cannot be used on {type}, so nothing changed. Click a line, polyline edge, circle edge, arc or point (Esc cancels).": "{cmd}: {label} kan niet worden gebruikt op {type}, dus er is niets gewijzigd. Klik op een lijn, polylijnrand, cirkelrand, boog of punt (Esc annuleert).",
