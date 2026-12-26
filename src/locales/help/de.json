@@ -1469,7 +1469,9 @@
         "Zeilen, die mit ; beginnen, sind Kommentare.",
         "Beispiel: LINE 0,0 200,0 200,100 0,100 C   zeichnet ein geschlossenes Rechteck mit LINE.",
         "Sie können einen LISP-Ausdruck in eine Zeile setzen, z. B. (setq r 10), und anschließend !r als Eingabe verwenden.",
-        "-ARRAY (oder -AR) fragt seine Werte nacheinander ab, wie in der Befehlszeile: -ARRAY L  R 2 6 1280 456 kopiert das letzte Objekt in 2 Zeilen und 6 Spalten mit 1280 und 456 Abstand. Ein Befehl, der in Desk2D nur einen Dialog öffnet, etwa -PLOT, -INSERT oder -VIEW, hält das Skript in dieser Zeile an und nennt den Grund."
+        "-ARRAY (oder -AR) fragt seine Werte nacheinander ab, wie in der Befehlszeile: -ARRAY L  R 2 6 1280 456 kopiert das letzte Objekt in 2 Zeilen und 6 Spalten mit 1280 und 456 Abstand.",
+        "Die Befehle mit Bindestrich -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE und -GROUP nehmen ihre Antworten in der Reihenfolge, in der die Befehlszeile fragt, in derselben Zeile oder eine pro Zeile: -INSERT TITLE 0,0 1 1 0 fügt den Block TITLE bei 0,0 ein. -PLOT schreibt ein PDF von Model: im Browser landet es in Downloads, auf dem Desktop fragt der Speichern-Dialog nach dem Ort. Fehlt eine Antwort, hält das Skript mit der Zeile, dem Befehl und seiner Frage an. Ein Befehl, der nur einen Dialog öffnet, etwa -TABLE, hält das Skript in dieser Zeile an und nennt den Grund.",
+        "-HATCH P nimmt das Muster, seinen Maßstab und seinen Winkel, dann den Punkt in der Fläche: -HATCH P ANSI31 2 45 50,50. -MTEXT nimmt zwei Ecken, danach ist jede Zeile eine Zeile des Textes bis zu einer leeren Zeile. IMAGEATTACH und andere Befehle, die eine Dateiauswahl öffnen, werden mit einem Hinweis übersprungen; hängen Sie die Datei danach in der Befehlszeile an."
       ],
       "tips": [
         "Ist ein Befehlsname falsch geschrieben, nennt die Fehlermeldung die Zeilennummer und schlägt den ähnlichsten Befehl vor (CIRCEL → CIRCLE).",

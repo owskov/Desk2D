@@ -1446,7 +1446,9 @@
         "Rader som börjar med ; är kommentarer.",
         "Exempel: LINE 0,0 200,0 200,100 0,100 C   ritar en sluten rektangel med LINE.",
         "Du kan lägga ett LISP-uttryck på en rad, t.ex. (setq r 10), och sedan använda !r som indata.",
-        "-ARRAY (eller -AR) frågar efter värdena ett i taget, som på kommandoraden: -ARRAY L  R 2 6 1280 456 kopierar det senaste objektet i 2 rader och 6 kolumner med 1280 och 456 emellan. Ett kommando som bara öppnar en dialog i Desk2D, till exempel -PLOT, -INSERT eller -VIEW, stoppar skriptet på den raden och säger varför."
+        "-ARRAY (eller -AR) frågar efter värdena ett i taget, som på kommandoraden: -ARRAY L  R 2 6 1280 456 kopierar det senaste objektet i 2 rader och 6 kolumner med 1280 och 456 emellan.",
+        "Kommandona med streck -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE och -GROUP tar sina svar i den ordning kommandoraden frågar, på samma rad eller ett per rad: -INSERT TITLE 0,0 1 1 0 infogar blocket TITLE vid 0,0. -PLOT skriver en PDF av Model: i webbläsaren hamnar den i Hämtade filer, på skrivbordet frågar spara-dialogen var. Saknas ett svar stoppar skriptet med raden, kommandot och dess fråga. Ett kommando som bara öppnar en dialog, till exempel -TABLE, stoppar skriptet på den raden och säger varför.",
+        "-HATCH P tar mönstret, dess skala och dess vinkel och sedan punkten inne i området: -HATCH P ANSI31 2 45 50,50. -MTEXT tar två hörn, och sedan är varje rad en rad i texten fram till en tom rad. IMAGEATTACH och andra kommandon som öppnar en filväljare hoppas över med ett meddelande; bifoga filen efteråt på kommandoraden."
       ],
       "tips": [
         "Om ett kommandonamn är felstavat visar felet radnumret och föreslår närmaste kommando (CIRCEL → CIRCLE).",

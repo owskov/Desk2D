@@ -1458,7 +1458,9 @@
         "Linjer der starter med ; er kommentarer.",
         "Eksempel: LINE 0,0 200,0 200,100 0,100 C   tegner et lukket rektangel med LINE.",
         "Du kan indsætte et LISP-udtryk på en linje, fx (setq r 10), og derefter bruge !r som input.",
-        "-ARRAY (eller -AR) spørger om sine værdier én ad gangen, som på kommandolinjen: -ARRAY L  R 2 6 1280 456 kopierer det sidste objekt i 2 rækker og 6 kolonner med 1280 og 456 imellem. En kommando, der kun åbner en dialog i Desk2D, fx -PLOT, -INSERT eller -VIEW, stopper scriptet på den linje og siger hvorfor."
+        "-ARRAY (eller -AR) spørger om sine værdier én ad gangen, som på kommandolinjen: -ARRAY L  R 2 6 1280 456 kopierer det sidste objekt i 2 rækker og 6 kolonner med 1280 og 456 imellem.",
+        "Kommandoerne med streg -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE og -GROUP tager deres svar i den rækkefølge, kommandolinjen spørger, på samme linje eller ét pr. linje: -INSERT TITLE 0,0 1 1 0 sætter blokken TITLE ind ved 0,0. -PLOT skriver en PDF af Model: i browseren havner den i Overførsler, på skrivebordet spørger gem-dialogen hvor. Mangler et svar, stopper scriptet med linjen, kommandoen og dens spørgsmål. En kommando, der kun åbner en dialog, fx -TABLE, stopper scriptet på den linje og siger hvorfor.",
+        "-HATCH P tager mønsteret, dets skala og dets vinkel og derefter punktet inde i området: -HATCH P ANSI31 2 45 50,50. -MTEXT tager to hjørner, og derefter er hver linje en linje i teksten, indtil der kommer en tom linje. IMAGEATTACH og andre kommandoer, der åbner et filvalg, springes over med en besked; vedhæft filen bagefter på kommandolinjen."
       ],
       "tips": [
         "Hvis et kommandonavn er stavet forkert, oplyser fejlen linjenummeret og foreslår den nærmeste kommando (CIRCEL → CIRCLE).",

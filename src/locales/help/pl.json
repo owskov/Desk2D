@@ -1397,7 +1397,9 @@
         "Wiersze zaczynające się od ; to komentarze.",
         "Przykład: LINE 0,0 200,0 200,100 0,100 C   rysuje zamknięty prostokąt poleceniem LINE.",
         "W wierszu można umieścić wyrażenie LISP, np. (setq r 10), a potem użyć !r jako wartości wejściowej.",
-        "-ARRAY (lub -AR) pyta o wartości po kolei, jak w wierszu poleceń: -ARRAY L  R 2 6 1280 456 kopiuje ostatni obiekt w 2 rzędach i 6 kolumnach, w odstępach 1280 i 456. Polecenie, które w Desk2D otwiera tylko okno dialogowe, np. -PLOT, -INSERT lub -VIEW, zatrzymuje skrypt w tym wierszu i podaje powód."
+        "-ARRAY (lub -AR) pyta o wartości po kolei, jak w wierszu poleceń: -ARRAY L  R 2 6 1280 456 kopiuje ostatni obiekt w 2 rzędach i 6 kolumnach, w odstępach 1280 i 456. Polecenie, które w Desk2D otwiera tylko okno dialogowe, np.",
+        "Polecenia z myślnikiem -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE i -GROUP przyjmują odpowiedzi w kolejności, w jakiej pyta wiersz poleceń, w tym samym wierszu lub po jednej w wierszu: -INSERT TITLE 0,0 1 1 0 wstawia blok TITLE w 0,0. -PLOT zapisuje PDF z Model: w przeglądarce trafia do Pobranych, na komputerze okno zapisu pyta o miejsce. Gdy brakuje odpowiedzi, skrypt zatrzymuje się z wierszem, poleceniem i jego pytaniem. Polecenie, które tylko otwiera okno, np. -TABLE, zatrzymuje skrypt w tym wierszu i podaje powód.",
+        "-HATCH P przyjmuje wzór, jego skalę i kąt, a potem punkt wewnątrz obszaru: -HATCH P ANSI31 2 45 50,50. -MTEXT przyjmuje dwa narożniki, a potem każdy wiersz jest wierszem tekstu aż do pustego wiersza. IMAGEATTACH i inne polecenia, które otwierają wybór pliku, są pomijane z komunikatem; dołącz plik później w wierszu poleceń."
       ],
       "tips": [
         "W razie literówki w nazwie polecenia błąd podaje numer wiersza i sugeruje najbliższe polecenie (CIRCEL → CIRCLE).",

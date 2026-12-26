@@ -43,7 +43,9 @@ export const SCRIPTING_HELP_ARTICLES: readonly HelpArticle[] = [
       'Lines starting with ; are comments.',
       'Example: LINE 0,0 200,0 200,100 0,100 C   draws a closed rectangle with LINE.',
       'You can put a LISP expression on a line, e.g. (setq r 10) and then use !r as input.',
-      '-ARRAY (or -AR) asks its values one by one, as on the command line: -ARRAY L  R 2 6 1280 456 copies the last object into 2 rows and 6 columns, 1280 and 456 apart. A command that only opens a dialog in Desk2D, such as -PLOT, -INSERT or -VIEW, stops the script on that line and says why.',
+      '-ARRAY (or -AR) asks its values one by one, as on the command line: -ARRAY L  R 2 6 1280 456 copies the last object into 2 rows and 6 columns, 1280 and 456 apart.',
+      'The dash commands -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE and -GROUP take their answers in the order the command line asks, on the same line or one per line: -INSERT TITLE 0,0 1 1 0 places the block TITLE at 0,0. -PLOT writes a PDF of Model: in the browser it goes to Downloads, on the desktop the save dialog asks where. If an answer is missing, the script stops with the line, the command and its question. A command that only opens a dialog, such as -TABLE, stops the script on that line and says why.',
+      '-HATCH P takes the pattern, its scale and its angle, then the point inside the area: -HATCH P ANSI31 2 45 50,50. -MTEXT takes two corners, then each following line is a line of the text until an empty line. IMAGEATTACH and other commands that open a file picker are skipped with a note; attach the file afterwards on the command line.',
     ],
     tips: [
       'If a command name is mistyped, the error says the line number and suggests the closest command (CIRCEL → CIRCLE).',

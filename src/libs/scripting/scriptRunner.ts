@@ -41,6 +41,7 @@ import {
 import { nextEraseBuffer, restoreErased, type EraseBuffer } from '../../engine/eraseBuffer';
 import { SCRIPT_OOPS_NOTHING } from './scriptOops';
 import { questionOf, scriptDashCommand, startScriptDashCommand } from '../../engine/scriptDashCommands';
+import { keyword } from '../../engine/scriptDashPrompts';
 import { scriptFilePickerNotice, scriptWaitingEndText, scriptWaitingText, SCRIPT_FILE_PICKER_ACTIONS } from '@core/scriptAnswerText';
 
 export interface CadScriptResult {
@@ -1376,5 +1377,10 @@ function answerIsMissing(state: ActiveCommandState, token: string): boolean {
   const t = token.trim();
   if (!t || !/^[A-Za-z_.'-]/.test(t)) return false;
   if (state.options?.some((o) => o.keyword.toUpperCase() === t.toUpperCase())) return false;
+  // One of the choices in the question ("A" for Add in "[?/Order/Add/…]") is an answer, even when it is a command too.
+  if (state.scriptDash) {
+    const choices = /\[([^\]]*)\]/.exec(questionOf(state))?.[1].split('/') ?? [];
+    if (keyword(t, choices)) return false;
+  }
   return Boolean(resolveCommandName(t) || scriptDashCommand(t));
 }

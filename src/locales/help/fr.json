@@ -1505,7 +1505,9 @@
         "Les lignes commençant par ; sont des commentaires.",
         "Exemple : LINE 0,0 200,0 200,100 0,100 C   trace un rectangle fermé avec LINE.",
         "Vous pouvez placer une expression LISP sur une ligne, ex. (setq r 10), puis utiliser !r comme valeur d'entrée.",
-        "-ARRAY (ou -AR) demande ses valeurs une par une, comme dans la ligne de commande : -ARRAY L  R 2 6 1280 456 copie le dernier objet en 2 rangées et 6 colonnes, espacées de 1280 et 456. Une commande qui n'ouvre qu'une boîte de dialogue dans Desk2D, comme -PLOT, -INSERT ou -VIEW, arrête le script sur cette ligne et en donne la raison."
+        "-ARRAY (ou -AR) demande ses valeurs une par une, comme dans la ligne de commande : -ARRAY L  R 2 6 1280 456 copie le dernier objet en 2 rangées et 6 colonnes, espacées de 1280 et 456.",
+        "Les commandes avec tiret -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE et -GROUP prennent leurs réponses dans l'ordre où la ligne de commande les demande, sur la même ligne ou une par ligne : -INSERT TITLE 0,0 1 1 0 insère le bloc TITLE en 0,0. -PLOT écrit un PDF de Model : dans le navigateur il va dans Téléchargements, sur le bureau la boîte d'enregistrement demande où. S'il manque une réponse, le script s'arrête avec la ligne, la commande et sa question. Une commande qui ouvre seulement une boîte de dialogue, comme -TABLE, arrête le script sur cette ligne et en donne la raison.",
+        "-HATCH P prend le motif, son échelle et son angle, puis le point dans la zone : -HATCH P ANSI31 2 45 50,50. -MTEXT prend deux coins, puis chaque ligne suivante est une ligne du texte jusqu'à une ligne vide. IMAGEATTACH et les autres commandes qui ouvrent un sélecteur de fichier sont ignorées avec une note ; joignez le fichier ensuite sur la ligne de commande."
       ],
       "tips": [
         "Si un nom de commande contient une faute de frappe, l'erreur indique le numéro de ligne et suggère la commande la plus proche (CIRCEL → CIRCLE).",

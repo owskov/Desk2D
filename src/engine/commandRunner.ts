@@ -457,6 +457,8 @@ export interface ActiveCommandState {
   refusedAngleLock?: { angle: string; at: Point2D };
   /** A dash command's typed prompt in a script (-PURGE, -INSERT …, scriptDashCommands.ts): the answer it waits for. */
   scriptDash?: ScriptDashPayload;
+  /** HATCH: the pick prompt to go back to after -HATCH P has asked for the pattern's scale and angle. */
+  hatchPickPrompt?: string;
   /** The selection step of -BLOCK, -WBLOCK or -GROUP in a script: where the answers go on after Enter. */
   scriptDashAfterSelect?: { key: string; data: Record<string, unknown> };
   /** Snap metadata captured at command start (for >400 entity coincident/concentric parity) */
@@ -5016,6 +5018,8 @@ export function handleCommandPoint(
   pickTol: number,
   pointMeta?: CommandPointMeta,
 ): CommandActionResult {
+  // A click while HATCH asks for the pattern's scale or angle keeps the values and picks the area.
+  if (state.name === 'HATCH' && isHatchPatternSizeMode(state.mode)) state = { ...state, mode: undefined, prompt: hatchPickPrompt(state) };
   return withCommandUndoTracking(
     state,
     withEraseSession(state, withCornerNotice(state, handleCommandPointInner(state, worldPt, doc, pickTol, pointMeta))),
@@ -8397,6 +8401,38 @@ export function handleCommandInput(
   return { ...out, logs: [...readings.map(lengthReadingLine), ...(out.logs ?? [])] };
 }
 
+// script-svar-01: after the pattern name, -HATCH P asks for the pattern's scale and angle (Enter keeps them), then
+// goes back to the internal point. The pick prompt waits in hatchPick while the two questions are asked.
+const HATCH_PAT_SCALE = 'WAIT_PAT_SCALE';
+const HATCH_PAT_ANGLE = 'WAIT_PAT_ANGLE';
+const isHatchPatternSizeMode = (mode: string | undefined): boolean => mode === HATCH_PAT_SCALE || mode === HATCH_PAT_ANGLE;
+const hatchPickPrompt = (state: ActiveCommandState): string => state.hatchPickPrompt ?? state.prompt;
+const fmtHatch = (n: number): string => String(Number(n.toFixed(4)));
+
+function hatchScaleState(state: ActiveCommandState, doc: CadDocument): ActiveCommandState {
+  return { ...state, mode: HATCH_PAT_SCALE, hatchPickPrompt: state.prompt, prompt: `HATCH Specify a scale for the pattern <${fmtHatch(doc.settings.hatchScale)}>:` };
+}
+
+/** The scale or angle typed after -HATCH P <pattern>; null when the input is not a number (a point, an option). */
+function hatchPatternSizeInput(state: ActiveCommandState, rawInput: string, doc: CadDocument, cursorWorld: Point2D | null): CommandActionResult | null {
+  const raw = rawInput.trim();
+  const pick: ActiveCommandState = { ...state, mode: undefined, hatchPickPrompt: undefined, prompt: hatchPickPrompt(state) };
+  if (state.mode === HATCH_PAT_SCALE) {
+    const toAngle: ActiveCommandState = { ...state, mode: HATCH_PAT_ANGLE, prompt: `HATCH Specify an angle for the pattern <${fmtHatch(doc.settings.hatchAngle)}>:` };
+    if (!raw) return { nextState: toAngle };
+    const parsed = parseCadInput(raw, null, cursorWorld, doc.ucs);
+    if (parsed.kind !== 'number') return null;
+    if (!(parsed.value > 0)) return { nextState: state, logs: [`Invalid input "${raw}" for HATCH: the scale must be greater than 0.`] };
+    const scale = parsed.value;
+    return { nextState: toAngle, docPatch: (d) => ({ ...d, settings: { ...d.settings, hatchScale: scale } }), logs: [`HATCH: Pattern scale set to ${fmtHatch(scale)}.`] };
+  }
+  if (!raw) return { nextState: pick };
+  const parsed = parseCadInput(raw, null, cursorWorld, doc.ucs);
+  if (parsed.kind !== 'number') return null;
+  const angle = parsed.value;
+  return { nextState: pick, docPatch: (d) => ({ ...d, settings: { ...d.settings, hatchAngle: angle } }), logs: [`HATCH: Pattern angle set to ${fmtHatch(angle)}°.`] };
+}
+
 function handleCommandInputInner(
   state: ActiveCommandState,
   rawInput: string,
@@ -8417,6 +8453,12 @@ function handleCommandInputInner(
   if (arrayIn) return arrayIn;
   const dashIn = handleScriptDashInput(state, rawInput, doc);
   if (dashIn) return dashIn;
+  if (state.name === 'HATCH' && isHatchPatternSizeMode(state.mode)) {
+    const sized = hatchPatternSizeInput(state, rawInput, doc, cursorWorld);
+    if (sized) return sized;
+    // A point (or an option) here: the scale and angle stay, and the input picks the area as before.
+    return handleCommandInputInner({ ...state, mode: undefined, prompt: hatchPickPrompt(state) }, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta);
+  }
   const sketchDimIn = tryHandleSketchDimInput(state, rawInput, doc);
   if (sketchDimIn) return sketchDimIn;
   // ELLIPSE has no isocircle: answer the I option users know with the half-axes, and keep waiting for the center.
@@ -10274,13 +10316,13 @@ function handleCommandInputInner(
       const builtIn = resolveBuiltInHatchPattern(trimmed);
       if (builtIn) {
         return {
-          nextState: { ...state, mode: undefined, pendingText: undefined, prompt: `HATCH (Pattern=${builtIn}) Pick internal point:` },
+          nextState: hatchScaleState({ ...state, pendingText: undefined, prompt: `HATCH (Pattern=${builtIn}) Pick internal point:` }, doc),
           docPatch: (d) => ({ ...d, settings: { ...d.settings, hatchPattern: builtIn } }),
           logs: [`HATCH: Active pattern set to "${builtIn}".`],
         };
       }
       return {
-        nextState: { ...state, mode: undefined, pendingText: trimmed, prompt: `HATCH (Pattern=${trimmed}) Pick internal point:` },
+        nextState: hatchScaleState({ ...state, pendingText: trimmed, prompt: `HATCH (Pattern=${trimmed}) Pick internal point:` }, doc),
         logs: [`HATCH: Active custom .PAT pattern set to "${trimmed}".`],
       };
     }

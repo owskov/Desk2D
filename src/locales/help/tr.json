@@ -1401,7 +1401,9 @@
         "; ile başlayan satırlar açıklamadır.",
         "Örnek: LINE 0,0 200,0 200,100 0,100 C   LINE ile kapalı bir dikdörtgen çizer.",
         "Bir satıra LISP ifadesi koyabilirsiniz, örn. (setq r 10), ardından girdi olarak !r kullanabilirsiniz.",
-        "-ARRAY (veya -AR) değerlerini komut satırında olduğu gibi tek tek sorar: -ARRAY L  R 2 6 1280 456 son nesneyi 1280 ve 456 aralıklı 2 satır ve 6 sütuna kopyalar. Desk2D’de yalnızca bir iletişim kutusu açan bir komut, örneğin -PLOT, -INSERT veya -VIEW, betiği o satırda durdurur ve nedenini söyler."
+        "-ARRAY (veya -AR) değerlerini komut satırında olduğu gibi tek tek sorar: -ARRAY L  R 2 6 1280 456 son nesneyi 1280 ve 456 aralıklı 2 satır ve 6 sütuna kopyalar.",
+        "Tireli -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE ve -GROUP komutları yanıtlarını komut satırının sorduğu sırayla, aynı satırda ya da her satırda bir tane olarak alır: -INSERT TITLE 0,0 1 1 0, TITLE bloğunu 0,0 noktasına ekler. -PLOT, Model'in PDF'sini yazar: tarayıcıda İndirilenler'e gider, masaüstünde kaydetme iletişim kutusu yerini sorar. Bir yanıt eksikse betik satırı, komutu ve sorusunu belirterek durur. Yalnızca iletişim kutusu açan bir komut, örneğin -TABLE, betiği o satırda durdurur ve nedenini söyler.",
+        "-HATCH P deseni, ölçeğini ve açısını, ardından alanın içindeki noktayı alır: -HATCH P ANSI31 2 45 50,50. -MTEXT iki köşe alır, sonra boş bir satıra kadar her satır metnin bir satırıdır. IMAGEATTACH ve dosya seçici açan diğer komutlar bir notla atlanır; dosyayı sonra komut satırında ekleyin."
       ],
       "tips": [
         "Bir komut adı yanlış yazılırsa hata iletisi satır numarasını belirtir ve en yakın komutu önerir (CIRCEL → CIRCLE).",
