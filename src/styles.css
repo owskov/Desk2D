@@ -10075,7 +10075,8 @@ body {
   display: grid;
   gap: 2px;
 }
-.block-checklist-row {
+/* Inside a dialog `.modal-body label` stacks label content; a row keeps box, picture and name side by side. */
+.block-checklist .block-checklist-row {
   display: grid;
   grid-template-columns: auto 32px minmax(0, 1fr);
   align-items: center;

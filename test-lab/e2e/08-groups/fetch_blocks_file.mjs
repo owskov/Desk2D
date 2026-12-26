@@ -103,6 +103,15 @@ export default {
         await list.waitFor({ timeout: 10000 });
         const rows = await list.locator('[data-testid="insert-fetch-list-check"]').evaluateAll((els) => els.map((e) => e.dataset.block));
         assert(rows.join(',') === 'FRAME,LEAF', `Only the named blocks must be listed, got ${rows.join(',')}`);
+        // User Test r1 (F3): in the dialog each row keeps its tick box, picture and name on one line.
+        const layout = await list.locator('[data-testid="insert-fetch-list-check"]').first().evaluate((box) => {
+          const row = box.closest('label');
+          const name = row.querySelector('strong');
+          const b = box.getBoundingClientRect();
+          const n = name.getBoundingClientRect();
+          return { sameLine: b.top < n.bottom && n.top < b.bottom, boxLeftOfName: b.right <= n.left, rowHeight: row.getBoundingClientRect().height };
+        });
+        assert(layout.sameLine && layout.boxLeftOfName && layout.rowHeight < 60, `Each row must show the tick box left of the name on one line, got ${JSON.stringify(layout)}`);
         const unitNote = await page.getByTestId('insert-fetch-units').innerText();
         assert(/inches/.test(unitNote) && /millimeters/.test(unitNote) && !/\bin in\b|\bin\b(?= and)/.test(unitNote), `The unit change must name the units in words, got: ${unitNote}`);
         assert(await page.getByTestId('insert-fetch-confirm').isDisabled(), 'Fetch must wait for a tick');
