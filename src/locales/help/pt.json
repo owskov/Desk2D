@@ -524,7 +524,8 @@
         "Digitar outro comando enquanto Abertura de parede ou Conectar fio está aguardando simplesmente finaliza a ferramenta e inicia o novo comando. Em Etiqueta de ambiente, o texto digitado é o nome do ambiente: pressione Enter ou Esc primeiro.",
         "Selecione dois símbolos elétricos primeiro e execute Conectar fio: clique nos pinos desejados ou pressione Enter para unir os pinos livres mais próximos.",
         "Meus blocos guarda seus próprios blocos neste computador para todos os desenhos. Na Biblioteca de símbolos, abra Salvar blocos deste desenho em Meus blocos, marque os blocos que quer e escolha Salvar. Só os blocos marcados são salvos, cada um com os blocos dentro dele, seus campos, camadas e unidade. Se Meus blocos já tiver outro bloco com esse nome, o Desk2D pergunta se deve substituí-lo ou manter os dois.",
-        "Logo depois de Criar bloco, a barra sob a linha de comando oferece Salvar em Meus blocos. Um clique salva ali o novo bloco, sem caixa de diálogo. O Desk2D só pergunta se Meus blocos já tiver outro bloco com o mesmo nome."
+        "Logo depois de Criar bloco, a barra sob a linha de comando oferece Salvar em Meus blocos. Um clique salva ali o novo bloco, sem caixa de diálogo. O Desk2D só pergunta se Meus blocos já tiver outro bloco com o mesmo nome.",
+        "Para usar um bloco de outro desenho, abra Inserir bloco e escolha Buscar blocos de um arquivo…. Escolha um arquivo DWG, DXF ou .f2d, marque os blocos que quiser e busque-os. Os blocos dentro deles, seus campos e camadas vêm junto, no tamanho certo para a unidade deste desenho. Seu desenho continua aberto, nada é posicionado ainda e um único Desfazer remove os blocos buscados. Depois escolha Posicionar na tela →."
       ]
     },
     "dimensions-annotation": {

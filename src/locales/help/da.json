@@ -542,7 +542,8 @@
         "Skriver du en anden kommando, mens Vægåbning eller Forbind ledning venter, afsluttes værktøjet blot, og den nye kommando starter. I Rummærke tolkes tastet tekst som rumnavn: tryk Enter eller Esc først.",
         "Markér to el-symboler først og kør Forbind ledning: klik de ønskede ben, eller tryk Enter for at forbinde de nærmeste ledige ben.",
         "Mine blokke gemmer dine egne blokke på denne computer til alle tegninger. Åbn Gem blokke fra denne tegning i Mine blokke i Symbolbiblioteket, markér de blokke, du vil have, og vælg Gem. Kun de markerede blokke gemmes, hver med blokkene i den, dens felter, lag og enhed. Har Mine blokke allerede en anden blok med samme navn, spørger Desk2D, om den skal erstattes, eller om begge skal beholdes.",
-        "Lige efter Opret blok viser linjen under kommandolinjen Gem i Mine blokke. Ét klik gemmer den nye blok dér uden en dialog. Desk2D spørger kun, hvis Mine blokke allerede har en anden blok med samme navn."
+        "Lige efter Opret blok viser linjen under kommandolinjen Gem i Mine blokke. Ét klik gemmer den nye blok dér uden en dialog. Desk2D spørger kun, hvis Mine blokke allerede har en anden blok med samme navn.",
+        "Vil du bruge en blok fra en anden tegning, så åbn Indsæt blok og vælg Hent blokke fra en fil…. Vælg en DWG-, DXF- eller .f2d-fil, sæt flueben ved de blokke, du vil have, og hent dem. Blokkene inden i dem, deres felter og lag følger med, i den rigtige størrelse til tegningens enhed. Din tegning bliver åben, intet placeres endnu, og ét Fortryd fjerner de hentede blokke. Vælg så Placér på lærredet →."
       ]
     },
     "dimensions-annotation": {

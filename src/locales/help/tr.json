@@ -505,7 +505,8 @@
         "Duvar açıklığı veya Kablo bağla beklerken başka bir komut yazmak aracı sonlandırır ve yeni komutu başlatır. Oda etiketi aracında yazılan metin oda adıdır: önce Enter'a veya Esc'ye basın.",
         "Önce iki elektrik sembolü seçin ve Kablo bağla'yı çalıştırın: istediğiniz pimlere tıklayın veya en yakın boş pimleri birleştirmek için Enter'a basın.",
         "Bloklarım kendi bloklarınızı bu bilgisayarda tüm çizimler için saklar. Sembol kitaplığı’nda Bu çizimdeki blokları Bloklarım’a kaydet bölümünü açın, istediğiniz blokları işaretleyin ve Kaydet’i seçin. Yalnızca işaretli bloklar kaydedilir; her biri içindeki bloklar, alanları, katmanları ve birimiyle birlikte. Bloklarım’da bu adda başka bir blok varsa Desk2D onu değiştirmeyi mi yoksa ikisini de tutmayı mı istediğinizi sorar.",
-        "Blok oluştur’dan hemen sonra komut satırının altındaki çubuk Bloklarım’a kaydet seçeneğini sunar. Tek tık yeni bloğu iletişim kutusu olmadan oraya kaydeder. Desk2D yalnızca Bloklarım’da aynı adda başka bir blok varsa sorar."
+        "Blok oluştur’dan hemen sonra komut satırının altındaki çubuk Bloklarım’a kaydet seçeneğini sunar. Tek tık yeni bloğu iletişim kutusu olmadan oraya kaydeder. Desk2D yalnızca Bloklarım’da aynı adda başka bir blok varsa sorar.",
+        "Başka bir çizimdeki bir bloğu kullanmak için Blok ekle’yi açın ve Dosyadan blok al…’ı seçin. Bir DWG, DXF veya .f2d dosyası seçin, istediğiniz blokları işaretleyin ve alın. İçlerindeki bloklar, alanları ve katmanları da bu çizimin birimine uygun boyutta gelir. Çiziminiz açık kalır, henüz hiçbir şey yerleştirilmez ve tek bir Geri al alınan blokları kaldırır. Ardından Çizim alanına yerleştir →’i seçin."
       ]
     },
     "dimensions-annotation": {

@@ -12,6 +12,7 @@
 import type { BlockDefinition, CadDocument, CadEntity, CadUnit, InsertEntity, Layer } from '../core/types';
 import { createBlankDocument, resolveInsertEntities } from '@core/index';
 import { isValidBlockLibraryParts } from './projectIO';
+import { clipboardUnitsOf, planPasteUnits, scaleBlockForUnits } from '../core/pasteUnits';
 
 export const MY_BLOCKS_STORAGE_KEY = 'desk2d_my_blocks_v1';
 export const MY_BLOCKS_CHANGED_EVENT = 'desk2d:my-blocks-changed';
@@ -490,4 +491,86 @@ export function prepareInsert(doc: Pick<CadDocument, 'blocks' | 'layers'>, entry
   const present = new Set(doc.layers.map((l) => layerKey(l.name)));
   const layers = entry.layers.filter((l) => !present.has(layerKey(l.name))).map((l) => ({ ...l }));
   return { rootName: rename[entry.name] ?? entry.name, defs, layers };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Fetching blocks from another file into the drawing (INSERT › Fetch blocks from a file, mine-blokke-valg-01)
+
+/** The named blocks of another drawing that INSERT offers to fetch (no anonymous, layout or external-reference blocks). */
+export function blocksToFetch(source: Pick<CadDocument, 'blocks'>): string[] {
+  return savableBlockNames(source).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+}
+
+/**
+ * How the blocks of another file are sized in this drawing, with the rules of Paste: converted when both declare
+ * their unit (`scaled`), kept as drawn when either does not (`undeclared`), untouched when the units are the same.
+ */
+export function fetchUnits(
+  doc: Pick<CadDocument, 'settings'>,
+  source: Pick<CadDocument, 'settings'>,
+): { factor: number; kind: 'same' | 'scaled' | 'undeclared'; from: CadUnit; to: CadUnit } {
+  const plan = planPasteUnits(clipboardUnitsOf(source.settings), doc.settings as CadDocument['settings']);
+  return { factor: plan.factor, kind: plan.kind, from: source.settings.units, to: doc.settings.units };
+}
+
+/** One fetched block as an entry in the drawing's unit (`factor` converts the file's unit, 1 when they are the same). */
+function fetchedEntry(doc: Pick<CadDocument, 'settings'>, source: Pick<CadDocument, 'blocks' | 'layers' | 'settings'>, name: string, factor: number): MyBlockEntry {
+  const e = entryFromDrawing(source, name, `fetch:${name}`, '');
+  if (factor === 1 || !Number.isFinite(factor) || factor <= 0) return { ...e, unit: doc.settings.units };
+  return {
+    ...e,
+    unit: doc.settings.units,
+    block: scaleBlockForUnits(e.block, factor),
+    nested: Object.fromEntries(Object.entries(e.nested).map(([n, def]) => [n, scaleBlockForUnits(def, factor)])),
+  };
+}
+
+/** For each named block of the file: not in the drawing yet, there with the same content, or a different block of that name. */
+export function importStatusOf(
+  doc: Pick<CadDocument, 'blocks' | 'settings'>,
+  source: Pick<CadDocument, 'blocks' | 'layers' | 'settings'>,
+  names: readonly string[],
+  factor: number,
+): Record<string, MyBlockSaveStatus> {
+  const out: Record<string, MyBlockSaveStatus> = {};
+  for (const n of names) {
+    if (!Object.prototype.hasOwnProperty.call(doc.blocks, n)) out[n] = 'new';
+    else out[n] = insertConflicts(doc, fetchedEntry(doc, source, n, factor)).length === 0 ? 'same' : 'different';
+  }
+  return out;
+}
+
+export interface BlockImportPlan {
+  /** Block definitions to add to (or, with `replace`, change in) the drawing. */
+  defs: Record<string, BlockDefinition>;
+  /** Layers the drawing does not have yet. */
+  layers: Layer[];
+  /** Name in the drawing of each fetched block, in the order asked for (FRAME_2 when the user keeps both). */
+  roots: string[];
+}
+
+/**
+ * What fetching the ticked blocks of `source` writes into the drawing, with the same rules as placing from My Blocks:
+ * nested blocks, fields and layers come along, the same block already in the drawing is reused, and a different block
+ * of the same name is replaced or kept beside under a free name. Nothing is placed.
+ */
+export function planBlockImport(
+  doc: Pick<CadDocument, 'blocks' | 'layers' | 'settings'>,
+  source: Pick<CadDocument, 'blocks' | 'layers' | 'settings'>,
+  names: readonly string[],
+  choice: 'replace' | 'keep',
+  factor: number,
+): BlockImportPlan {
+  const acc = { blocks: { ...doc.blocks }, layers: [...doc.layers] };
+  const plan: BlockImportPlan = { defs: {}, layers: [], roots: [] };
+  for (const n of names) {
+    if (!Object.prototype.hasOwnProperty.call(source.blocks, n)) continue;
+    const prep = prepareInsert(acc, fetchedEntry(doc, source, n, factor), choice);
+    Object.assign(acc.blocks, prep.defs);
+    Object.assign(plan.defs, prep.defs);
+    acc.layers.push(...prep.layers);
+    plan.layers.push(...prep.layers);
+    plan.roots.push(prep.rootName);
+  }
+  return plan;
 }

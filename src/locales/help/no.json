@@ -525,7 +525,8 @@
         "Hvis du skriver inn en annen kommando mens Veggåpning eller Koble ledning venter, avsluttes verktøyet automatisk og den nye kommandoen starter. I Rommerke tolkes skrevet tekst som romnavnet: trykk Enter eller Esc først.",
         "Velg to elektrosymboler først og kjør Koble ledning: klikk på tilkoblingspunktene du ønsker, eller trykk Enter for å koble sammen de nærmeste ledige punktene.",
         "Mine blokker lagrer dine egne blokker på denne datamaskinen for alle tegninger. Åpne Lagre blokker fra denne tegningen i Mine blokker i Symbolbiblioteket, merk blokkene du vil ha, og velg Lagre. Bare merkede blokker lagres, hver med blokkene i den, feltene, lagene og enheten. Har Mine blokker allerede en annen blokk med samme navn, spør Desk2D om den skal erstattes eller om begge skal beholdes.",
-        "Rett etter Opprett blokk viser linjen under kommandolinjen Lagre i Mine blokker. Ett klikk lagrer den nye blokken der, uten dialog. Desk2D spør bare hvis Mine blokker allerede har en annen blokk med samme navn."
+        "Rett etter Opprett blokk viser linjen under kommandolinjen Lagre i Mine blokker. Ett klikk lagrer den nye blokken der, uten dialog. Desk2D spør bare hvis Mine blokker allerede har en annen blokk med samme navn.",
+        "Vil du bruke en blokk fra en annen tegning, åpner du Sett inn blokk og velger Hent blokker fra en fil…. Velg en DWG-, DXF- eller .f2d-fil, kryss av blokkene du vil ha, og hent dem. Blokkene inni dem, feltene og lagene deres følger med, i riktig størrelse for tegningens enhet. Tegningen din blir værende åpen, ingenting plasseres ennå, og én Angre fjerner de hentede blokkene. Velg så Plasser på tegneflaten →."
       ]
     },
     "dimensions-annotation": {

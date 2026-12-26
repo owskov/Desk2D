@@ -10031,6 +10031,20 @@ body {
   line-height: 1.2;
   color: var(--amber);
 }
+.insert-fetch {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.insert-fetch-choice {
+  margin: 0;
+  padding: 4px 8px 6px;
+  border: 1px solid var(--amber);
+  border-radius: 6px;
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
 .block-checklist {
   margin: 0;
   padding: 4px 6px 6px;

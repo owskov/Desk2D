@@ -572,7 +572,7 @@ import {
 } from '@core/sidePanelLayout';
 import { MY_BLOCK_ID_PREFIX, SymbolPalettePanel } from './components/SymbolLibraryPanel';
 import { currentMyBlocks } from './components/useMyBlocks';
-import { applySave, entryFromDrawing, insertConflicts, planSave, prepareInsert, readMyBlocks, writeMyBlocks, type MyBlockEntry } from '@export/myBlocks';
+import { applySave, entryFromDrawing, fetchUnits, insertConflicts, planBlockImport, planSave, prepareInsert, readMyBlocks, writeMyBlocks, type MyBlockEntry } from '@export/myBlocks';
 import { isToolPanelId, type ToolPanelId } from './components/ToolDock';
 import { QuickCalcPanel, ToolDockHost } from './components/Wave1ToolPanels';
 import { CommandOutcomeBar, type CommandOutcomeAction, type CommandOutcomeBanner } from './components/CommandOutcomeBar';
@@ -8306,6 +8306,44 @@ export const App: React.FC = () => {
     [appendLogs, publishOutcome, uiLang],
   );
 
+  // mine-blokke-valg-01: INSERT › Fetch blocks from a file. The file is read here, with the readers OPEN uses, but it
+  // is not opened as a drawing: no tab, no recent file, no usage count, and nothing changes until blocks are fetched.
+  const readBlockSourceFile = useCallback(async (file: File): Promise<CadDocument> => {
+    const lower = file.name.toLowerCase();
+    if (!/\.(dwg|dxf|f2d)$/.test(lower)) throw new Error('not-a-drawing');
+    const buf = await file.arrayBuffer();
+    if (lower.endsWith('.dwg')) return (await parseDwg(buf, file.name)).doc;
+    if (lower.endsWith('.dxf')) {
+      // A DXF saved as UTF-16 is read as UTF-8; a binary DWG saved as .dxf is read as DWG (as OPEN does).
+      const bytes = utf16ToUtf8(new Uint8Array(buf)) ?? new Uint8Array(buf);
+      return looksLikeBinaryDwg(bytes) ? (await parseDwg(buf, file.name)).doc : parseDxfBytesWithStats(bytes, file.name).doc;
+    }
+    return deserializeProject(decodeDrawingText(buf), file.name.replace(/\.f2d$/i, ''));
+  }, []);
+
+  /** Fetch the ticked blocks of another file into the drawing: one Undo step; nothing is placed. Returns their names here. */
+  const fetchBlocksFromFile = useCallback(
+    (source: CadDocument, names: readonly string[], choice: 'replace' | 'keep', fileName: string): string[] | null => {
+      const d = liveDocRef.current;
+      const units = fetchUnits(d, source);
+      const plan = planBlockImport(d, source, names, choice, units.factor);
+      if (plan.roots.length === 0) return null;
+      if (Object.keys(plan.defs).length > 0 || plan.layers.length > 0) {
+        commitDocChange(
+          (doc) => ({ ...doc, blocks: { ...doc.blocks, ...plan.defs }, layers: plan.layers.length ? [...doc.layers, ...plan.layers] : doc.layers }),
+          true,
+          { undoLabel: 'Fetch blocks from a file' },
+        );
+      }
+      appendLogs([
+        historyLineCount(plan.roots.length, 'INSERT: Fetched 1 block from "{file}": {names}.', 'INSERT: Fetched {count} blocks from "{file}": {names}.', { file: fileName, names: plan.roots.join(', ') }),
+        ...(units.kind === 'scaled' ? [historyLine('INSERT: Converted the blocks from {from} to {to}.', { from: units.from, to: units.to })] : []),
+      ]);
+      return plan.roots;
+    },
+    [commitDocChange, appendLogs],
+  );
+
   // laast-lag-besked-01: everything chosen is on locked layers. One button unlocks those layers in one Undo step; the
   // selection stays, so the same command can run again right away.
   const unlockLayersAction = useCallback(
@@ -14961,6 +14999,8 @@ export const App: React.FC = () => {
         onStartPlaceSymbol={(block, displayName, scale, rotDeg) => {
           handleStartPlaceSymbol(block, displayName, scale, rotDeg, 'palettes');
         }}
+        onReadBlockFile={readBlockSourceFile}
+        onFetchBlocks={fetchBlocksFromFile}
         onStartPlaceMyBlock={(entryId, scaleX, scaleY, rotDeg) => {
           const entry = currentMyBlocks().find((e) => e.id === entryId);
           const unit = entry ? symbolUnitScale(entry.unit, doc.settings.units) : 1;

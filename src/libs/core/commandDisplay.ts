@@ -824,6 +824,8 @@ const UNDO_LABEL_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExp
   [/^Purge \((\d+) unused\)$/, 'Purge ({count} unused)', ['count']],
   [/^Join \((\d+) → (\d+)\)$/, 'Join ({from} → {to})', ['from', 'to']],
   [/^Flatten \((\d+)\)$/, 'Flatten ({count})', ['count']],
+  // mine-blokke-valg-01: INSERT › Fetch blocks from a file.
+  [/^Fetch blocks from a file$/, 'Fetch blocks from a file', []],
   [/^Burst \((\d+) blocks?\)$/, (m) => (m[1] === '1' ? 'Burst (1 block)' : 'Burst ({count} blocks)'), ['count']],
   [/^Find Blocks "(.*)" \((\d+)\)$/s, 'Find Blocks "{name}" ({count})', ['name', 'count']],
   [/^Find & Replace \((".*") → (".*")\)$/s, 'Find & Replace ({from} → {to})', ['from', 'to']],

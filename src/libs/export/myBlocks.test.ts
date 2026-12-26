@@ -4,7 +4,10 @@ import {
   applySave,
   deleteEntry,
   entryFromDrawing,
+  importStatusOf,
   insertConflicts,
+  planBlockImport,
+  blocksToFetch,
   legacyFolderEntry,
   MY_BLOCKS_STORAGE_KEY,
   myBlocksFileText,
@@ -227,5 +230,50 @@ describe('My Blocks library (mine-blokke-vaek-01)', () => {
     // deleting a readable entry still deletes it
     writeMyBlocks(readMyBlocks(store).filter((e) => e.name !== 'KNOB'), store);
     expect(JSON.parse(store.data.get(MY_BLOCKS_STORAGE_KEY)!).blocks.map((e: { name: string }) => e.name)).toEqual(['LEAF', 'FUTURE']);
+  });
+
+  it('lists the named blocks of another file to fetch: no anonymous, layout or external-reference blocks (mine-blokke-valg-01)', () => {
+    const src = drawing('mm');
+    src.blocks['*Paper_Space'] = { name: '*Paper_Space', basePoint: { x: 0, y: 0 }, entities: [line('p', '0', 1)] };
+    src.blocks.XR = { name: 'XR', basePoint: { x: 0, y: 0 }, entities: [line('x', '0', 1)], xref: { path: 'other.dwg' } };
+    expect(blocksToFetch(src)).toEqual(['FRAME', 'KNOB', 'LEAF']);
+  });
+
+  it('fetches the ticked blocks of another file into the drawing with their nested blocks, fields and layers', () => {
+    const src = drawing('mm');
+    const doc = createBlankDocument('Target');
+    expect(importStatusOf(doc, src, ['FRAME', 'KNOB'], 1)).toEqual({ FRAME: 'new', KNOB: 'new' });
+    const plan = planBlockImport(doc, src, ['FRAME'], 'keep', 1);
+    expect(plan.roots).toEqual(['FRAME']);
+    expect(Object.keys(plan.defs).sort()).toEqual(['FRAME', 'KNOB', 'LEAF']);
+    expect(plan.defs.FRAME.attDefs?.[0].defaultValue).toBe('D1');
+    expect(plan.layers.map((l) => l.name)).toEqual(['DOORS', 'HW']);
+    // two ticked blocks that share a nested block bring it once
+    const both = planBlockImport(doc, src, ['FRAME', 'LEAF'], 'keep', 1);
+    expect(both.roots).toEqual(['FRAME', 'LEAF']);
+    expect(Object.keys(both.defs).sort()).toEqual(['FRAME', 'KNOB', 'LEAF']);
+  });
+
+  it('gives a block from an inch file the right size in a mm drawing', () => {
+    const src = drawing('in', 2); // FRAME line 2 in long
+    const doc = createBlankDocument('Target'); // mm
+    const plan = planBlockImport(doc, src, ['FRAME'], 'keep', 25.4);
+    const frameLine = plan.defs.FRAME.entities.find((e) => e.type === 'line') as unknown as { p2: { x: number } };
+    expect(frameLine.p2.x).toBeCloseTo(50.8, 9);
+    expect(plan.defs.FRAME.attDefs?.[0].height).toBeCloseTo(2.5 * 25.4, 9);
+    const leafLine = plan.defs.LEAF.entities.find((e) => e.type === 'line') as unknown as { p2: { x: number } };
+    expect(leafLine.p2.x).toBeCloseTo(20 * 25.4, 9);
+  });
+
+  it('asks before a fetched block replaces a different one of the same name, and skips an identical one', () => {
+    const src = drawing('mm');
+    const doc = { ...createBlankDocument('Target'), blocks: { FRAME: { name: 'FRAME', basePoint: { x: 0, y: 0 }, entities: [line('o', '0', 99)] }, KNOB: structuredClone(src.blocks.KNOB) } };
+    expect(importStatusOf(doc, src, ['FRAME', 'KNOB', 'LEAF'], 1)).toEqual({ FRAME: 'different', KNOB: 'same', LEAF: 'new' });
+    const keep = planBlockImport(doc, src, ['FRAME'], 'keep', 1);
+    expect(keep.roots).toEqual(['FRAME_2']);
+    expect(Object.keys(keep.defs).sort()).toEqual(['FRAME_2', 'LEAF']); // KNOB is the same: reused
+    const replace = planBlockImport(doc, src, ['FRAME'], 'replace', 1);
+    expect(replace.roots).toEqual(['FRAME']);
+    expect(replace.defs.FRAME.entities).toHaveLength(2);
   });
 });
