@@ -21,6 +21,7 @@ import { removePolylineSpikes } from './nestPrep';
 import { addLeftOutLayers, entityCentre, marksOnParts, nestLayerName, partLocator, type NestLeftOut } from './nestLeftOut';
 import { classifyCadName, isMarkLayerName, layerRoleByName } from '../laser/layerRoles';
 import { nestSheetSuffix } from './nestSheetFiles';
+import { nestSheetKey, nestSheetNumbers } from './nestSheetCut';
 import {
   ArcEntity,
   CadDocument,
@@ -4244,7 +4245,9 @@ export function buildSheetLocalExportDocument(
   for (const e of nestResult.addedEntities) entityById.set(e.id, e);
 
   const refSheet =
-    sheetFilter === 'all' ? nestResult.sheets[0] : (nestResult.sheets[sheetFilter] ?? nestResult.sheets[0]);
+    sheetFilter === 'all'
+      ? nestResult.sheets[0]
+      : (nestResult.sheets.find((s) => s.sheetIndex === sheetFilter) ?? nestResult.sheets[sheetFilter] ?? nestResult.sheets[0]);
   if (!refSheet) return null;
 
   const shiftX = -refSheet.originX;
@@ -4320,7 +4323,14 @@ export function buildSheetLocalExportDocument(
 
   // Create a completely clean sheet-only CadDocument (zero leaked blocks, zero internal __nfl: layers,
   // and EVERY cutting part layer guaranteed visible, thawed, unlocked & printable for DXF/G-code parity!)
-  const suffix = nestSheetSuffix(sheetFilter);
+  // Resolve sheet number through the shared `nestSheetNumbers` helper so Nesting Studio, CNC / CAM and inspectNestExport agree.
+  const sheetNumbers = nestSheetNumbers({ entities: nestResult.addedEntities });
+  const runId = nestResult.addedEntities.find((e) => e.nestCopy?.role === 'part')?.nestCopy?.run;
+  const resolvedSheet =
+    sheetFilter === 'all'
+      ? 'all'
+      : (runId !== undefined ? (sheetNumbers.get(nestSheetKey({ run: runId, sheet: refSheet.sheetIndex })) ?? refSheet.sheetIndex) : refSheet.sheetIndex);
+  const suffix = nestSheetSuffix(resolvedSheet);
   const cleanDoc = createBlankDocument(`${sourceDoc.name}_${suffix}`, sourceDoc.settings.units);
   cleanDoc.blocks = {};
   cleanDoc.layouts = [];

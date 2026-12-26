@@ -7,7 +7,7 @@ import { entityBBox, translateEntity, type CadDocument, type CadEntity, type Nes
 
 /** One sheet of the cut job. */
 export interface NestCutSheet {
-  /** 0-based sheet number, counted over every NEST run in drawing order (as Nesting Studio and inspectNestExport count). */
+  /** 0-based sheet number, ordered by NEST run and `nestCopy.sheet` (shared by CNC / CAM, Nesting Studio and inspectNestExport). */
   sheet: number;
   /** Lower-left corner of the sheet in the drawing; null when an older nest did not record it and it has no frame. */
   origin: Point2D | null;
@@ -23,17 +23,80 @@ export interface NestCutSplit {
   rest: string[];
 }
 
-const sheetKey = (tag: NestCopyTag) => `${tag.run}:${tag.sheet}`;
+export const nestSheetKey = (tag: Pick<NestCopyTag, 'run' | 'sheet'>) => `${tag.run}:${tag.sheet}`;
 
-/** "run:sheet" → sheet number over all runs, in the order the sheets first appear in the drawing. */
+/**
+ * Parse `createId()` strings (`<prefix>_<base36Ms>_<base36Seq>`) so NEST runs always sort in
+ * chronological creation order — even within the same millisecond or across base-36 digit rollover.
+ */
+function parseCreateIdRun(run: string): { prefix: string; time: number; seq: number } | null {
+  const m = /^([^_]+)_([0-9a-z]+)_([0-9a-z]+)$/.exec(run);
+  if (!m) return null;
+  const time = parseInt(m[2], 36);
+  const seq = parseInt(m[3], 36);
+  if (!Number.isFinite(time) || !Number.isFinite(seq)) return null;
+  return { prefix: m[1], time, seq };
+}
+
+/** Deterministic, locale-independent fallback for custom run ids (e.g. "run-2" before "run-10"). */
+function compareNaturalCodeUnits(a: string, b: string): number {
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    const ca = a.charCodeAt(i);
+    const cb = b.charCodeAt(j);
+    const da = ca >= 48 && ca <= 57;
+    const db = cb >= 48 && cb <= 57;
+    if (da && db) {
+      let iEnd = i;
+      while (iEnd < a.length && a.charCodeAt(iEnd) >= 48 && a.charCodeAt(iEnd) <= 57) iEnd++;
+      let jEnd = j;
+      while (jEnd < b.length && b.charCodeAt(jEnd) >= 48 && b.charCodeAt(jEnd) <= 57) jEnd++;
+      const na = parseInt(a.slice(i, iEnd), 10);
+      const nb = parseInt(b.slice(j, jEnd), 10);
+      if (na !== nb) return na - nb;
+      if (iEnd - i !== jEnd - j) return (iEnd - i) - (jEnd - j);
+      i = iEnd;
+      j = jEnd;
+    } else {
+      if (ca !== cb) return ca - cb;
+      i++;
+      j++;
+    }
+  }
+  return a.length - b.length;
+}
+
+/** Stable ordering between NEST runs saved in the drawing (independent of DRAWORDER, copy, move, undo, or save/reopen). */
+export function compareNestRuns(a: string, b: string): number {
+  if (a === b) return 0;
+  const pa = parseCreateIdRun(a);
+  const pb = parseCreateIdRun(b);
+  if (pa && pb && pa.prefix === pb.prefix) {
+    if (pa.time !== pb.time) return pa.time - pb.time;
+    if (pa.seq !== pb.seq) return pa.seq - pb.seq;
+  }
+  return compareNaturalCodeUnits(a, b);
+}
+
+/**
+ * "run:sheet" → 0-based sheet number over all NEST runs in the drawing.
+ * Within a run, sheets always follow `nestCopy.sheet` ascending; across runs, runs follow `compareNestRuns`.
+ * Independent of entity draw order (`DRAWORDER`), moving sheets, copying, Undo, or save/reopen.
+ */
 export function nestSheetNumbers(doc: Pick<CadDocument, 'entities'>): Map<string, number> {
-  const out = new Map<string, number>();
+  const sheets = new Map<string, { run: string; sheet: number }>();
   for (const e of doc.entities) {
     const tag = e.nestCopy;
     if (tag?.role !== 'part' || typeof tag.sheet !== 'number') continue;
-    const key = sheetKey(tag);
-    if (!out.has(key)) out.set(key, out.size);
+    const key = nestSheetKey(tag);
+    if (!sheets.has(key)) sheets.set(key, { run: tag.run, sheet: tag.sheet });
   }
+  const ordered = [...sheets.entries()].sort(([, a], [, b]) =>
+    compareNestRuns(a.run, b.run) || (a.sheet - b.sheet),
+  );
+  const out = new Map<string, number>();
+  for (let i = 0; i < ordered.length; i++) out.set(ordered[i][0], i);
   return out;
 }
 
@@ -65,7 +128,7 @@ export function splitCutByNestSheet(doc: CadDocument, cutIds: readonly string[])
   for (const id of cutIds) {
     const e = byId.get(id);
     const tag = e ? partTagOf(e, byId) : undefined;
-    const n = tag && typeof tag.sheet === 'number' ? numbers.get(sheetKey(tag)) : undefined;
+    const n = tag && typeof tag.sheet === 'number' ? numbers.get(nestSheetKey(tag)) : undefined;
     if (n === undefined || !tag) {
       rest.push(id);
       continue;

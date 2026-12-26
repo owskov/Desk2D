@@ -35,6 +35,7 @@ import {
   sampleSplineEntity,
   translateEntity,
 } from '@core/index';
+import { nestSheetKey, nestSheetNumbers } from './nestSheetCut';
 
 const UNIT_TO_MM: Record<CadUnit, number> = {
   mm: 1,
@@ -1606,7 +1607,7 @@ export function checkNestGap(doc: CadDocument, ids: readonly string[], need: num
   const none: NestGapCheck = { tooClose: false, gap: null, need, ids: [], sheets: [] };
   if (!(need > 0)) return none;
   const inScope = new Set(ids);
-  const sheetNo = new Map<string, number>();
+  const sheetNo = nestSheetNumbers(doc);
   type Item = { id: string; sheet: string; place: string; ring: Point2D[]; minX: number; minY: number; maxX: number; maxY: number };
   const items: Item[] = [];
   for (const e of doc.entities) {
@@ -1614,8 +1615,7 @@ export function checkNestGap(doc: CadDocument, ids: readonly string[], need: num
     if (!inScope.has(e.id) || tag?.role !== 'part' || typeof tag.sheet !== 'number') continue;
     const ring = camClosedRing(e, doc);
     if (!ring) continue;
-    const sheet = `${tag.run}:${tag.sheet}`;
-    if (!sheetNo.has(sheet)) sheetNo.set(sheet, sheetNo.size + 1);
+    const sheet = nestSheetKey(tag);
     const bb = bboxFromPoints(ring);
     items.push({ id: e.id, sheet, place: `${tag.run}:${tag.place ?? e.id}`, ring, minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY });
   }
@@ -1637,7 +1637,8 @@ export function checkNestGap(doc: CadDocument, ids: readonly string[], need: num
       gap = Math.min(gap, g);
       close.add(a.id);
       close.add(b.id);
-      sheets.add(sheetNo.get(a.sheet)!);
+      const n = sheetNo.get(a.sheet);
+      if (n !== undefined) sheets.add(n + 1);
     }
   }
   if (close.size === 0) return none;

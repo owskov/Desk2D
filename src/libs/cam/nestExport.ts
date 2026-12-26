@@ -5,6 +5,7 @@ import type { CadDocument, CadEntity } from '@core/index';
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
 import { historyLine, historyPart } from '@core/historyMessage';
 import { NO_LEFT_OUT, addLeftOut, type NestLeftOut } from './nestLeftOut';
+import { nestSheetKey, nestSheetNumbers } from './nestSheetCut';
 import { nestSheetsSummary } from './nestSheetFiles';
 
 export interface NestExportInfo {
@@ -20,7 +21,7 @@ export interface NestExportInfo {
   ask: boolean;
   /** The NEST runs involved. An answer is remembered for exactly this key. */
   key: string;
-  /** Packed parts per sheet, sheets of all runs in drawing order (empty for nests made before sheets were tagged). */
+  /** Packed parts per sheet, ordered by NEST run and `nestCopy.sheet` (empty for nests made before sheets were tagged). */
   sheetParts: { sheet: number; parts: number }[];
   /** What the runs left off their sheets: parts that did not fit, text and open lines on the parts. */
   left: NestLeftOut;
@@ -45,7 +46,7 @@ export function inspectNestExport(doc: Pick<CadDocument, 'entities'>): NestExpor
   const originals = new Set<string>();
   const runs = new Set<string>();
   let sheetMarks = 0;
-  // Places per sheet ("run:sheet"), in the order the sheets first appear; every part of a run must carry its sheet.
+  // Places per sheet ("run:sheet"), ordered via the shared `nestSheetNumbers` helper; every part of a run must carry its sheet.
   const perSheet = new Map<string, Set<string>>();
   let untagged = false;
   const leftByRun = new Map<string, NestLeftOut>();
@@ -60,7 +61,7 @@ export function inspectNestExport(doc: Pick<CadDocument, 'entities'>): NestExpor
     places.add(place);
     runs.add(tag.run);
     if (typeof tag.sheet === 'number') {
-      const key = `${tag.run}:${tag.sheet}`;
+      const key = nestSheetKey(tag);
       const set = perSheet.get(key) ?? new Set<string>();
       set.add(place);
       perSheet.set(key, set);
@@ -70,6 +71,12 @@ export function inspectNestExport(doc: Pick<CadDocument, 'entities'>): NestExpor
     originals.add(live.join(','));
   }
   const doubled = originals.size > 0;
+  const sheetNumbers = untagged ? null : nestSheetNumbers(doc);
+  const sheetParts = sheetNumbers
+    ? [...sheetNumbers.entries()]
+        .sort((a, b) => a[1] - b[1])
+        .map(([key, sheet]) => ({ sheet, parts: perSheet.get(key)?.size ?? 0 }))
+    : [];
   return {
     packedParts: places.size,
     originals: originals.size,
@@ -77,7 +84,7 @@ export function inspectNestExport(doc: Pick<CadDocument, 'entities'>): NestExpor
     sheetMarks,
     ask: doubled || sheetMarks > 0,
     key: [...runs].sort().join('|'),
-    sheetParts: untagged ? [] : [...perSheet.values()].map((set, sheet) => ({ sheet, parts: set.size })),
+    sheetParts,
     left: [...leftByRun.values()].reduce(addLeftOut, NO_LEFT_OUT),
   };
 }
