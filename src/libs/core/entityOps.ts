@@ -380,12 +380,15 @@ export function effectiveTextHeight(
   inPaperSpace = false,
 ): number {
   if (inPaperSpace || !entity.annotative) return entity.height;
-  const factor = doc.settings.annotativeScale ?? 1;
+  const anno = doc.settings.annotativeScale;
+  const factor = anno !== undefined && Number.isFinite(anno) && anno > 0
+    ? anno
+    : (doc.dimStyle?.scale !== undefined && Number.isFinite(doc.dimStyle.scale) && doc.dimStyle.scale > 0 ? doc.dimStyle.scale : 1);
   return Number.isFinite(factor) && factor > 0 ? entity.height * factor : entity.height;
 }
 
 /**
- * Effective frame width of an `mtext` entity in drawing units: multiplied by `doc.settings.annotativeScale`
+ * Effective frame width of an `mtext` entity in drawing units: multiplied by the active annotation scale
  * when `entity.annotative` is true in model space, and kept raw (`entity.width`) in paper space.
  */
 export function effectiveMTextWidth(
@@ -394,7 +397,10 @@ export function effectiveMTextWidth(
   inPaperSpace = false,
 ): number {
   if (inPaperSpace || !entity.annotative) return entity.width;
-  const factor = doc.settings.annotativeScale ?? 1;
+  const anno = doc.settings.annotativeScale;
+  const factor = anno !== undefined && Number.isFinite(anno) && anno > 0
+    ? anno
+    : (doc.dimStyle?.scale !== undefined && Number.isFinite(doc.dimStyle.scale) && doc.dimStyle.scale > 0 ? doc.dimStyle.scale : 1);
   return Number.isFinite(factor) && factor > 0 ? entity.width * factor : entity.width;
 }
 
