@@ -227,6 +227,7 @@ import {
   constraintKindName,
   entityTypeName,
   isWholeEntityFix,
+  extractConstraintComponent,
   movesPinnedPoint,
   measureBuilderDimensionValue,
   paramMsg,
@@ -2084,6 +2085,7 @@ function shouldMirrorAssociatedDim(e: DimensionEntity, d: CadDocument, ids: Read
  */
 function movableSelection(
   doc: CadDocument, selected: Set<string>, transform: (e: CadEntity) => CadEntity,
+  partialEdit = false,
 ): { ids: Set<string>; logs: string[] } {
   const fixes = doc.constraints?.filter(c => c.kind === 'fix');
   if (!fixes?.length) return { ids: selected, logs: [] };
@@ -2099,11 +2101,16 @@ function movableSelection(
       }
     }
   }
+  // A fixed edge holds its connected outline. Moving or stretching a free edge on its own
+  // is a local edit: the solver can still adjust the figure around the unselected anchor.
+  const seeds = [...stationary].filter(id => !partialEdit || selected.has(id));
+  const held = extractConstraintComponent(doc, seeds).entityIds;
+  for (const id of stationary) held.add(id);
   const ids = new Set(selected);
-  for (const id of stationary) ids.delete(id);
+  for (const id of held) ids.delete(id);
   for (const e of doc.entities) {
     if (e.type !== 'dimension' || !ids.has(e.id)) continue;
-    if ([e.assocRef1, e.assocRef2, e.assocRef3].some(ref => ref && stationary.has(ref.entityId))) ids.delete(e.id);
+    if ([e.assocRef1, e.assocRef2, e.assocRef3].some(ref => ref && held.has(ref.entityId))) ids.delete(e.id);
   }
   const n = selected.size - ids.size;
   return { ids, logs: n ? [paramMsg('fixedCount', { n })] : [] };
@@ -6184,7 +6191,7 @@ function handleCommandPointInner(
       const dx = worldPt.x - state.points[0].x;
       const dy = worldPt.y - state.points[0].y;
       const ids = new Set(state.entityIds ?? []);
-      const move = movableSelection(doc, ids, e => translateEntity(e, dx, dy));
+      const move = movableSelection(doc, ids, e => translateEntity(e, dx, dy), true);
       if (!move.ids.size && move.logs.length) return { nextState: null, logs: move.logs };
       return {
         nextState: null,
@@ -7213,7 +7220,7 @@ function handleCommandPointInner(
       const delta = sub(worldPt, state.points[2]);
       const affectedIds =
         state.entityIds && state.entityIds.length > 0 ? state.entityIds : findStretchAffectedIds(doc, [box]);
-      const move = movableSelection(doc, new Set(affectedIds), e => stretchEntity(e, box, delta));
+      const move = movableSelection(doc, new Set(affectedIds), e => stretchEntity(e, box, delta), true);
       if (!move.ids.size && move.logs.length) return { nextState: null, logs: move.logs };
       const stretchDoc = (d: CadDocument): CadDocument => {
         const stretched: CadDocument = {
