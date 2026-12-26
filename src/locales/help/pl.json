@@ -1048,7 +1048,8 @@
         "Pływające wewnętrzne wyspy (głębokość ≥ 2 wewnątrz wycięcia) są automatycznie kotwiczone symetrycznymi mostkami szablonowymi, aby żaden element nie wypadł podczas cięcia. Wyspy, które nie sięgają krawędzi otworu, dostają mostek do sąsiedniej wyspy, która jest już utrzymana (Utrzymuj wewnętrzne wyspy przez sąsiednie, domyślnie włączone).",
         "Dopasowanie gładkich stycznych łuków zastępuje ciężkie splajny i gęste mikrosegmenty prawdziwymi łukami kołowymi (błąd cięciwy <= 0,03 mm), zapewniając szybkie cięcie laserowe G02/G03 bez przypaleń zarówno w DXF R12, jak i SVG.",
         "Wygładzone ścieżki (krzywe dopasowane jako łuki) dotyczą zwykle prawie każdej ścieżki, więc ta kategoria jest domyślnie ukryta w Pokaż zmiany — chyba że wygładzenie jest jedyną zmianą geometrii tego pliku. Kliknij jej etykietę, aby zobaczyć dopasowane krzywe.",
-        "Plakietka pokazuje ✓ Gotowe na laser tylko wtedy, gdy nic nie wymaga sprawdzenia (brak ostrzeżeń importu i czyszczenia); w przeciwnym razie wyświetla ⚠ Gotowe na laser — sprawdź ostrzeżenia, zgodnie ze statusem Sprawdź na liście plików."
+        "Plakietka pokazuje ✓ Gotowe na laser tylko wtedy, gdy nic nie wymaga sprawdzenia (brak ostrzeżeń importu i czyszczenia); w przeciwnym razie wyświetla ⚠ Gotowe na laser — sprawdź ostrzeżenia, zgodnie ze statusem Sprawdź na liście plików.",
+        "Ścieżki kerf utworzone w CNC / CAM są cięte zamiast ich obrysu, nigdy oba, a ustawiona tu szerokość cięcia nie jest dodawana ponownie; szczegóły pokazują, jaka szerokość jest używana. Jeśli obrys zmienił się po utworzeniu ścieżki, plik powstanie dopiero po kliknięciu Utwórz ścieżki ponownie."
       ]
     },
     "academy-mode": {
@@ -1218,7 +1219,9 @@
         "Zawsze najpierw wykonaj próbny przejazd nowego G-code nad materiałem (uniesiona oś Z) przed pierwszym cięciem i sprawdź punkt zerowy, posuw oraz obroty wrzeciona dla swojego materiału.",
         "G-code zapisywany jest w mm (G21) dla rysunków metrycznych i w calach (G20) dla rysunków calowych, z bezpiecznym dla sterownika komentarzem na początku pliku zawierającym narzędzie, średnicę, głębokość cięcia, liczbę przejść i jednostkę. Bez kompensacji promienia w sterowniku zamknięte kontury zawsze frezowane są w stałym kierunku współbieżnym (kontur zewnętrzny zgodnie z ruchem wskazówek zegara, otwór przeciwnie; przeciwbieżnie po wybraniu kompensacji prawostronnej) bez zmiany rysunku.",
         "Kolejność ma znaczenie: czyszczenie → podcięcia narożników → szerokość cięcia → G-code. Podcięcia dodane po kompensacji szerokości cięcia dezaktualizują ścieżki (Studio blokuje eksport do ponownego wyliczenia kompensacji); G-code wygenerowany przed kompensacją wytnie części mniejsze o połowę szerokości cięcia.",
-        "Po Nesting 2D każdy arkusz dostaje własny plik z X0 Y0 w lewym dolnym narożniku arkusza; kilka plików trafia do jednego ZIP. Eksport ostrzega przed otwartymi końcami ścieżek i ścieżkami, które frez przeciąłby dwa razy."
+        "Po Nesting 2D każdy arkusz dostaje własny plik z X0 Y0 w lewym dolnym narożniku arkusza; kilka plików trafia do jednego ZIP. Eksport ostrzega przed otwartymi końcami ścieżek i ścieżkami, które frez przeciąłby dwa razy.",
+        "Pliki cięcia DXF i SVG oraz pliki arkuszy po nestingu 2D podlegają tej samej zasadzie co G-code: jeśli kontur lub narzędzie zmieniło się po kroku szerokości cięcia, nawet o 0,01 mm, plik nie zostanie zapisany, a komunikat oferuje jedno kliknięcie, które ponownie tworzy ścieżki.",
+        "Tekst na warstwie znakowania lub grawerowania nie jest wycinany: CNC / CAM tnie tylko linie. Gdy zaznaczysz taki tekst, studio i komunikat eksportu to pokażą. Zamień go na linie poleceniem TXTEXP albo zapisz jako tekst do grawerowania (ENGRAVETEXT)."
       ]
     },
     "v5-studio-production-tools": {
