@@ -360,6 +360,8 @@ export interface CommandUndoProgress {
 export interface CommandUndoEntry {
   before: CommandUndoProgress;
   after: CommandUndoProgress;
+  /** How many items this step made for the done line (FILLET Polyline rounds several corners in one step). Default 1. */
+  count?: number;
 }
 
 export interface CommandStepUndoEntry<T = ActiveCommandState> {
@@ -1377,6 +1379,8 @@ export interface CommandActionResult {
   amendsLastStep?: boolean;
   /** Descriptive label recorded on the Undo stack so Ctrl+Z / UNDO reports what was undone. */
   undoLabel?: string;
+  /** How many items this committed step counts as on the done line (e.g. corners rounded by FILLET Polyline). Default 1. */
+  stepCount?: number;
   /** Structured post-action feedback for the Outcome Strip and PASS 2 canvas flash. */
   outcome?: CommandActionOutcome;
   /** True when the result came from in-command step undo so undo tracking never pushes it back onto stepUndoStack. */
@@ -4569,7 +4573,10 @@ export function commandEscapeSummary(state: ActiveCommandState | null): string |
   const n = state.commandUndoHistory?.length ?? 0;
   if (n <= 0) return null;
   switch (state.name) {
-    case 'FILLET': return `FILLET: Done (${n} ${n === 1 ? 'corner' : 'corners'} rounded).`;
+    case 'FILLET': {
+      const corners = state.commandUndoHistory!.reduce((sum, e) => sum + (e.count ?? 1), 0);
+      return `FILLET: Done (${corners} ${corners === 1 ? 'corner' : 'corners'} rounded).`;
+    }
     case 'CHAMFER': return `CHAMFER: Done (${n} ${n === 1 ? 'corner' : 'corners'} chamfered).`;
     case 'OFFSET':
     case 'SYMOFFSET': return `${state.name}: Done (${n} ${n === 1 ? 'offset' : 'offsets'} created).`;
@@ -4627,6 +4634,7 @@ function withCommandUndoTracking(prevState: ActiveCommandState, res: CommandActi
     const entry: CommandUndoEntry = {
       before: captureCommandProgress(prevState),
       after: captureCommandProgress(next),
+      ...(res.stepCount !== undefined && res.stepCount !== 1 ? { count: res.stepCount } : {}),
     };
     const nextHistory = prevUndo ? [...prevUndo, entry] : [entry];
     // Repeating tools that stay anchored at step > 0 (COPY base point, RAY start, MATCHPROP source)
@@ -6793,6 +6801,7 @@ function handleCommandPointInner(
           nextState: filletFirstPick(state, radius),
           docPatch: applyFilletPoly,
           pushUndo: true,
+          stepCount: sharpZero ? sharpZero.sharpened : refillet!.rounded,
           logs: [
             sharpZero
               ? `FILLET (Polyline): Made ${sharpZero.sharpened} rounded corner(s) sharp` +
