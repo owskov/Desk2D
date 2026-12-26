@@ -195,6 +195,9 @@ const TEMPLATES: readonly Template[] = [
     'IMPORTREDLINES: Could not read {file}. Choose the .json file saved from the review page.', ['file']],
   [/^PREEXPORTAUDIT: (.+) Ctrl\+Z to undo\.$/s, 'PREEXPORTAUDIT: {summary} Ctrl+Z to undo.', ['summary']],
   // F6.
+  [/^Smart Dimension: (\d+) dimensions?\. Check references and other features\. Ctrl\+Z undoes\.$/,
+    (m) => `Smart Dimension: ${one(m[1], '1 dimension', '{count} dimensions')}. Check references and other features. Ctrl+Z undoes.`,
+    ['count']],
   [/^Smart Dimension: (\d+) dimensions?, (\d+) centre lines?\. Check references and other features\. Ctrl\+Z undoes\.$/,
     (m) => `Smart Dimension: ${one(m[1], '1 dimension', '{count} dimensions')}, ${one(m[2], '1 centre line', '{lines} centre lines')}. Check references and other features. Ctrl+Z undoes.`,
     ['count', 'lines']],

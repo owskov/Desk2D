@@ -69,6 +69,7 @@ const LINES: ReadonlySet<string> = new Set([
   'MTEXT: No text was typed, so nothing was placed.',
   'UNITS: Desk2D shows lengths as decimals.',
   'UNITS: Desk2D measures angles in decimal degrees from east, counterclockwise.',
+  'MSPACE: Switched to Model Space.',
   // Words for things Desk2D does not have: the closest thing that does the same (commandWords.ts).
   ...Object.entries(UNAVAILABLE_TEXT).filter(([k]) => k !== 'notAvailable').map(([, line]) => line),
 ]);
@@ -175,6 +176,8 @@ const TEMPLATES: readonly Template[] = [
   [/^(['_.-]*[A-Z][A-Z0-9_]*) is not available in Desk2D\.$/, UNAVAILABLE_TEXT.notAvailable, ['name']],
   [/^Unknown command (".*")\. Type HELP for all commands\.$/s, 'Unknown command {name}. Type HELP for all commands.', ['name']],
   [/^Unknown command (".*")\. Type HELP for all 155\+ commands\.$/s, 'Unknown command {name}. Type HELP for all 155+ commands.', ['name']],
+  [/^Unknown command (".*")\. Did you mean:$/s, 'Unknown command {name}. Did you mean:', ['name']],
+  [/^Unknown command (".*")\. Did you mean: (.+)\?$/s, 'Unknown command {name}. Did you mean: {suggestions}?', ['name', 'suggestions']],
   [re(`(.+) placed at \\(${NUM}, ${NUM}\\) — Ctrl\\+Z to undo\\.`, 's'), '{name} placed at ({x}, {y}) — Ctrl+Z to undo.', ['name', 'x', 'y']],
   [re(`M2P first point: \\(${NUM}, ${NUM}\\)`), 'M2P first point: ({x}, {y})', ['x', 'y']],
   [re(`FROM base point: \\(${NUM}, ${NUM}\\)`), 'FROM base point: ({x}, {y})', ['x', 'y']],

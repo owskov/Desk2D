@@ -8963,6 +8963,201 @@ export function joinEntities(
   return { joined, consumedIds, consumedIdsByChain };
 }
 
+/** Maximum physical gap in millimetres that JOIN offers to bridge in one click (all drawing units). */
+export const JOIN_GAP_AUTO_MAX_MM = 5;
+
+export interface NearestOpenGap {
+  minGap: number;
+  points: [Point2D, Point2D];
+  entityIds: [string, string];
+}
+
+export interface SelfCloseGap {
+  entityId: string;
+  minGap: number;
+  points: [Point2D, Point2D];
+}
+
+/** True for open curve types that JOIN can connect (lines, arcs, open polylines with >= 2 vertices). */
+export function isJoinableEntity(e: CadEntity): boolean {
+  if (e.type === 'line' || e.type === 'arc') return true;
+  if (e.type === 'polyline' && !e.closed && e.vertices.length >= 2) return true;
+  return false;
+}
+
+/**
+ * Find the smallest self-closing gap (> `baseTol`) on an open polyline that already forms a near-closed contour
+ * (>= 3 segments, or >= 2 segments with at least one arc bulge) where the end-to-end opening is small relative
+ * to its perimeter (<= 25%). Keeps open L-shapes and straight segments from being misreported as gaps.
+ */
+export function measureSelfCloseGap(
+  entities: readonly CadEntity[],
+  baseTol = 1e-3,
+): SelfCloseGap | null {
+  let best: SelfCloseGap | null = null;
+  for (const e of entities) {
+    if (e.type !== 'polyline' || e.closed) continue;
+    const verts = e.vertices;
+    const hasArc = verts.length >= 3 && verts.slice(0, -1).some((v) => Math.abs(v.bulge ?? 0) > 1e-6);
+    if (verts.length < 4 && !hasArc) continue;
+    const start = verts[0];
+    const end = verts[verts.length - 1];
+    const gap = dist(start, end);
+    if (!(gap > baseTol)) continue;
+    let perimeter = 0;
+    for (let i = 0; i < verts.length - 1; i++) {
+      perimeter += dist(verts[i], verts[i + 1]);
+    }
+    if (!(perimeter > baseTol) || gap > perimeter * 0.25) continue;
+    if (!best || gap < best.minGap) {
+      best = {
+        entityId: e.id,
+        minGap: gap,
+        points: [
+          { x: start.x, y: start.y },
+          { x: end.x, y: end.y },
+        ],
+      };
+    }
+  }
+  return best;
+}
+
+/**
+ * Close an open polyline whose start and end points lie within `tol`. Drops the duplicate closing vertex
+ * when the remaining vertices still form a valid closed contour (matching `joinEntities` closure semantics).
+ */
+export function closePolylineGap(poly: PolylineEntity, tol: number): PolylineEntity | null {
+  if (poly.closed || poly.vertices.length < 3) return null;
+  const start = poly.vertices[0];
+  const end = poly.vertices[poly.vertices.length - 1];
+  const gap = dist(start, end);
+  if (gap > tol * (1 + 1e-6)) return null;
+  const trimmed = poly.vertices.slice(0, -1);
+  const canDropLast =
+    trimmed.length >= 3 ||
+    (trimmed.length === 2 && trimmed.some((v) => Math.abs(v.bulge ?? 0) > 1e-6));
+  const vertices = (canDropLast ? trimmed : poly.vertices).map((v) =>
+    v.bulge ? { x: v.x, y: v.y, bulge: v.bulge } : { x: v.x, y: v.y },
+  );
+  return {
+    ...poly,
+    vertices,
+    closed: true,
+  };
+}
+
+function unitMmFactor(units: CadDocument['settings']['units'] | undefined): number {
+  switch (units) {
+    case 'in':
+      return 25.4;
+    case 'ft':
+      return 304.8;
+    case 'cm':
+      return 10;
+    case 'm':
+      return 1000;
+    default:
+      return 1;
+  }
+}
+
+/**
+ * Find the smallest open-endpoint gap > `baseTol` between two DIFFERENT joinable entities
+ * (lines, arcs, open polylines). Capped at 200 endpoints so large selections stay O(1) instant.
+ */
+export function measureNearestOpenGap(
+  entities: readonly CadEntity[],
+  baseTol = 1e-3,
+): NearestOpenGap | null {
+  const MAX_ENDPOINTS = 200;
+  const ends: Array<{ entityId: string; point: Point2D }> = [];
+  for (const e of entities) {
+    if (ends.length >= MAX_ENDPOINTS) break;
+    if (e.type === 'line') {
+      ends.push({ entityId: e.id, point: e.p1 }, { entityId: e.id, point: e.p2 });
+    } else if (e.type === 'arc') {
+      const { start, end } = arcEndpoints(e);
+      ends.push({ entityId: e.id, point: start }, { entityId: e.id, point: end });
+    } else if (e.type === 'polyline' && !e.closed && e.vertices.length >= 2) {
+      ends.push(
+        { entityId: e.id, point: e.vertices[0] },
+        { entityId: e.id, point: e.vertices[e.vertices.length - 1] },
+      );
+    }
+  }
+  if (ends.length < 2) return null;
+
+  const baseTolSq = baseTol * baseTol;
+  let bestDistSq = Infinity;
+  let bestPair: [number, number] | null = null;
+  for (let i = 0; i < ends.length; i++) {
+    const a = ends[i];
+    for (let j = i + 1; j < ends.length; j++) {
+      const b = ends[j];
+      if (a.entityId === b.entityId) continue;
+      const dx = a.point.x - b.point.x;
+      const dy = a.point.y - b.point.y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq <= baseTolSq) continue;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestPair = [i, j];
+      }
+    }
+  }
+  if (!bestPair) return null;
+  const first = ends[bestPair[0]];
+  const second = ends[bestPair[1]];
+  return {
+    minGap: Math.sqrt(bestDistSq),
+    points: [
+      { x: first.point.x, y: first.point.y },
+      { x: second.point.x, y: second.point.y },
+    ],
+    entityIds: [first.entityId, second.entityId],
+  };
+}
+
+/**
+ * Clean one-shot join tolerance in drawing units for `measuredGap`, enforcing the 5 mm physical
+ * maximum across mm, cm, m, in, and ft. Returns `null` when the gap exceeds 5 mm.
+ */
+export function suggestJoinGapTolerance(
+  measuredGap: number,
+  units: CadDocument['settings']['units'] | undefined,
+): number | null {
+  if (!(measuredGap > 0) || !Number.isFinite(measuredGap)) return null;
+  const mmPer = unitMmFactor(units);
+  if (measuredGap * mmPer > JOIN_GAP_AUTO_MAX_MM + 1e-9) return null;
+  const maxUnits = JOIN_GAP_AUTO_MAX_MM / mmPer;
+  const ladders: Record<CadDocument['settings']['units'], readonly number[]> = {
+    mm: [0.05, 0.1, 0.2, 0.5, 1, 2, 5],
+    cm: [0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5],
+    m: [0.00005, 0.0001, 0.0002, 0.0005, 0.001, 0.002, 0.005],
+    in: [0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.15, 0.1968],
+    ft: [0.0005, 0.001, 0.002, 0.005, 0.01, 0.0164],
+  };
+  const steps = ladders[units ?? 'mm'] ?? ladders.mm;
+  for (const step of steps) {
+    if (step + 1e-12 >= measuredGap && step * mmPer <= JOIN_GAP_AUTO_MAX_MM + 1e-9) {
+      return step;
+    }
+  }
+  return maxUnits;
+}
+
+/** Format a gap or tolerance measurement cleanly in the drawing's unit without trailing zeros. */
+export function formatJoinGapValue(
+  value: number,
+  units: CadDocument['settings']['units'] | undefined,
+): string {
+  if (!Number.isFinite(value)) return '0';
+  const decimals = units === 'm' || units === 'in' || units === 'ft' ? 4 : units === 'cm' ? 3 : value < 0.05 ? 3 : 2;
+  const rounded = Number(value.toFixed(decimals));
+  return String(rounded);
+}
+
 export const joinedEntityStyle = (tmpl: CadEntity) => ({
   layer: tmpl.layer,
   color: tmpl.color,
@@ -9016,13 +9211,18 @@ function joinPolygonAreaAbs(pts: readonly Point2D[]): number {
 export function joinEntitiesForCommand(
   entities: readonly CadEntity[],
   tol = 1e-3,
-): { joined: (PolylineEntity | LineEntity | ArcEntity)[]; consumedIds: Set<string> } {
+): {
+  joined: (PolylineEntity | LineEntity | ArcEntity)[];
+  consumedIds: Set<string>;
+  consumedIdsByChain: Set<string>[];
+} {
   const { joined: rawJoined, consumedIds: rawConsumed, consumedIdsByChain } = joinEntities(entities, tol, false);
   const byId = new Map<string, CadEntity>();
   for (const e of entities) byId.set(e.id, e);
 
   const consumedIds = new Set<string>(rawConsumed);
   const out: (PolylineEntity | LineEntity | ArcEntity)[] = [];
+  const outConsumedByChain: Set<string>[] = [];
 
   for (let i = 0; i < rawJoined.length; i++) {
     const poly = rawJoined[i];
@@ -9071,6 +9271,7 @@ export function joinEntitiesForCommand(
               p1: { x: pStart.x, y: pStart.y },
               p2: { x: pEnd.x, y: pEnd.y },
             });
+            outConsumedByChain.push(chainIds ?? new Set<string>());
             continue;
           }
         }
@@ -9122,6 +9323,7 @@ export function joinEntitiesForCommand(
               endAngle: outEnd,
               clockwise: false,
             });
+            outConsumedByChain.push(chainIds ?? new Set<string>());
             continue;
           }
         }
@@ -9136,6 +9338,7 @@ export function joinEntitiesForCommand(
       vertices: poly.vertices,
       closed: poly.closed,
     });
+    outConsumedByChain.push(chainIds ?? new Set<string>());
   }
 
   // 4. Standalone overlapping collinear line groups not chained to any third object
@@ -9154,9 +9357,10 @@ export function joinEntitiesForCommand(
       p1: { x: merged.p1.x, y: merged.p1.y },
       p2: { x: merged.p2.x, y: merged.p2.y },
     });
+    outConsumedByChain.push(new Set<string>([keepId, ...merged.alsoConsumes]));
   }
 
-  return { joined: out, consumedIds };
+  return { joined: out, consumedIds, consumedIdsByChain: outConsumedByChain };
 }
 
 /**

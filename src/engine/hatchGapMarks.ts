@@ -1,8 +1,9 @@
 import type { UxCanvasOverlay } from '../libs/renderer/canvasRenderer';
 
 /**
- * The open-gap marks of a failed HATCH / GRADIENT click belong to the command that made them, in the drawing it ran
- * in. They no longer apply once that command has ended (Esc, Enter or another command) or another drawing is shown.
+ * The open-gap marks of a failed HATCH / GRADIENT click belong to the active command in the drawing it ran in;
+ * when `whenIdle` is true (e.g. finished JOIN showing a gap repair offer), they stay while idle in that tab and
+ * go away as soon as another command starts or another drawing is shown.
  */
 export function gapMarksStale(
   gapFor: UxCanvasOverlay['gapFor'],
@@ -10,7 +11,9 @@ export function gapMarksStale(
   tabId: string,
 ): boolean {
   if (!gapFor) return false;
-  return gapFor.tabId !== tabId || gapFor.command !== activeCommandName;
+  if (gapFor.tabId !== tabId) return true;
+  if (gapFor.whenIdle) return Boolean(activeCommandName);
+  return gapFor.command !== activeCommandName;
 }
 
 /** The overlay without its open-gap marks (a running outcome flash stays). */

@@ -122,14 +122,21 @@ import {
   filletTwoCurves,
   filletTwoLines,
   formatEntityListReport,
+  formatJoinGapValue,
   fromOffsetPoint,
   GeometricConstraintKind,
   type GradientStyle,
   InsertEntity,
   getLayer,
+  closePolylineGap,
   isEntityLocked,
   isEntityVisible,
+  isJoinableEntity,
+  joinEntities,
   joinEntitiesForCommand,
+  measureNearestOpenGap,
+  measureSelfCloseGap,
+  suggestJoinGapTolerance,
   lengthenEntityDetailed,
   LineEntity,
   makeBaseProps,
@@ -226,6 +233,7 @@ import {
   InferredConstraintPreview,
   type InteractiveConstraintPickSpec,
   pruneOrphanedConstraints,
+  rebindAssociativeRefsAfterJoin,
   countRulesUsing,
   rulesRemovedLogs,
   resolveCoincidentPointIndices,
@@ -1355,6 +1363,20 @@ export interface HatchGapRepairOffer {
   gradientStyle?: GradientStyle;
 }
 
+export interface JoinGapRepairOffer {
+  /** 'join': bridge open endpoints with tolerance; 'closePolyline': close one open polyline's self-gap; 'pickMore': re-enter JOIN selection. */
+  kind?: 'join' | 'closePolyline' | 'pickMore';
+  entityIds: string[];
+  /** Target polyline id when kind === 'closePolyline'. */
+  polylineId?: string;
+  /** Non-joinable entities from the user's selection (never counted as gaps). */
+  nonJoinableCount?: number;
+  nonJoinableAllCircles?: boolean;
+  measuredGap: number;
+  suggestedTol: number | null;
+  unit: CadDocument['settings']['units'];
+}
+
 export interface CommandActionOutcome {
   cmd: string;
   summary: string;
@@ -1367,6 +1389,10 @@ export interface CommandActionOutcome {
   gapPoints?: Point2D[];
   details?: string[];
   hatchGapRepair?: HatchGapRepairOffer;
+  /** One-shot gap-tolerance join offer when JOIN finds no touching endpoints (friktion-smartdim-join-01). */
+  joinGapRepair?: JoinGapRepairOffer;
+  /** Follow-up action when SMARTDIM adds 0 new dimensions (friktion-smartdim-join-01). */
+  smartDimAction?: 'alreadyDimensioned' | 'switchToModel' | 'pickPart';
   /** New dimensions went on this layer, not the current one: the banner offers to move them (maal-paa-valgt-lag-01). */
   dimLayerMove?: { layer: string };
   /** Everything chosen is on these locked layers: the app offers one button that unlocks them (laast-lag-besked-01). */
@@ -2922,6 +2948,78 @@ function startCommandInner(
     }
 
     case 'JOIN': {
+      const unit = doc.settings.units || 'mm';
+      const nonJoinableNote = (count: number, allCircles: boolean): string | null => {
+        if (count <= 0) return null;
+        if (allCircles) return count === 1 ? '1 circle cannot be joined' : `${count} circles cannot be joined`;
+        return count === 1 ? '1 object cannot be joined' : `${count} objects cannot be joined`;
+      };
+      const describeMerged = (
+        consumedCount: number,
+        joinedList: readonly CadEntity[],
+      ): string => {
+        const allLines = joinedList.every((e) => e.type === 'line');
+        const allArcs = joinedList.every((e) => e.type === 'arc');
+        const allPolylines = joinedList.every((e) => e.type === 'polyline');
+        if (allLines) {
+          return `Merged ${consumedCount} objects into ${joinedList.length} ${joinedList.length === 1 ? 'line' : 'lines'}`;
+        }
+        if (allArcs) {
+          return `Merged ${consumedCount} objects into ${joinedList.length} ${joinedList.length === 1 ? 'arc' : 'arcs'}`;
+        }
+        if (allPolylines) {
+          const closedCount = joinedList.filter((e) => e.type === 'polyline' && e.closed).length;
+          const openCount = joinedList.length - closedCount;
+          if (openCount === 0) {
+            return `Merged ${consumedCount} objects into ${joinedList.length} ${joinedList.length === 1 ? 'closed polyline' : 'closed polylines'}`;
+          }
+          if (closedCount === 0) {
+            return `Merged ${consumedCount} objects into ${joinedList.length} ${joinedList.length === 1 ? 'open polyline' : 'open polylines'}`;
+          }
+          return `Merged ${consumedCount} objects into ${joinedList.length} polylines (${closedCount} closed, ${openCount} open)`;
+        }
+        return `Merged ${consumedCount} objects into ${joinedList.length} ${joinedList.length === 1 ? 'object' : 'objects'}`;
+      };
+
+      // Only treat an open polyline's end-to-end opening as a gap when it is small enough to close in 1 click.
+      // Larger intentional openings (e.g. a 100x40x100 U-shape or wide arc) are open contours awaiting more picks.
+      const closableSelfGap = (ents: readonly CadEntity[]) => {
+        const g = measureSelfCloseGap(ents);
+        if (!g) return null;
+        const suggestedTol = suggestJoinGapTolerance(g.minGap, unit);
+        return suggestedTol != null ? { ...g, suggestedTol } : null;
+      };
+
+      // Single nearly-closed open polyline selected directly: report its gap and offer 1-click closing (or picking more).
+      if (selEntities.length === 1) {
+        const selfGap = closableSelfGap(selEntities);
+        if (selfGap) {
+          const gapStr = formatJoinGapValue(selfGap.minGap, unit);
+          const summary = `Open contour has a ${gapStr} ${unit} gap.`;
+          return {
+            nextState: null,
+            outcome: {
+              cmd: 'JOIN',
+              summary,
+              tone: 'info',
+              scope: 'selection',
+              zero: true,
+              persistent: true,
+              gapPoints: selfGap.points,
+              joinGapRepair: {
+                kind: 'closePolyline',
+                entityIds: [selfGap.entityId],
+                polylineId: selfGap.entityId,
+                measuredGap: selfGap.minGap,
+                suggestedTol: selfGap.suggestedTol,
+                unit,
+              },
+            },
+            logs: [`JOIN: ${summary}`],
+          };
+        }
+      }
+
       if (selEntities.length < 2) {
         return {
           nextState: {
@@ -2935,84 +3033,242 @@ function startCommandInner(
           },
         };
       }
-      const { joined, consumedIds } = joinEntitiesForCommand(selEntities);
-      const collectOpenEnds = (ents: readonly CadEntity[]): Point2D[] => {
-        const pts: Point2D[] = [];
-        for (const e of ents) {
-          if (e.type === 'line') pts.push(e.p1, e.p2);
-          else if (e.type === 'arc') {
-            pts.push(
-              { x: e.center.x + Math.cos(e.startAngle) * e.radius, y: e.center.y + Math.sin(e.startAngle) * e.radius },
-              { x: e.center.x + Math.cos(e.endAngle) * e.radius, y: e.center.y + Math.sin(e.endAngle) * e.radius },
-            );
-          } else if (e.type === 'polyline' && !e.closed && e.vertices.length >= 2) {
-            pts.push(e.vertices[0], e.vertices[e.vertices.length - 1]);
-          }
-          if (pts.length >= 24) break;
-        }
-        return pts;
-      };
-      if (joined.length === 0) {
-        const gapPoints = collectOpenEnds(selEntities);
+
+      const joinable = selEntities.filter(isJoinableEntity);
+      const nonJoinable = selEntities.filter((e) => !isJoinableEntity(e));
+      const nonJoinableAllCircles = nonJoinable.length > 0 && nonJoinable.every((e) => e.type === 'circle');
+      const nonJoinNote = nonJoinableNote(nonJoinable.length, nonJoinableAllCircles);
+
+      // Nothing in the selection can be joined (e.g. only circles, closed contours, or text): never say "gap".
+      if (joinable.length === 0) {
+        const summary = nonJoinableAllCircles
+          ? 'Circles cannot be joined — select open lines, arcs, or open polylines.'
+          : 'Selected objects cannot be joined — select open lines, arcs, or open polylines.';
         return {
           nextState: null,
           outcome: {
             cmd: 'JOIN',
-            summary: 'No touching endpoints found among selected objects.',
+            summary,
             tone: 'info',
             scope: 'selection',
             zero: true,
-            gapPoints,
+            persistent: true,
+            joinGapRepair: {
+              kind: 'pickMore',
+              entityIds: [],
+              nonJoinableCount: nonJoinable.length,
+              nonJoinableAllCircles,
+              measuredGap: 0,
+              suggestedTol: null,
+              unit,
+            },
           },
-          logs: ['JOIN: No touching endpoints found among selected objects.'],
+          logs: [`JOIN: ${summary}`],
         };
       }
-      const unjoined = selEntities.filter((e) => !consumedIds.has(e.id));
-      const gapPoints = unjoined.length > 0 ? collectOpenEnds(unjoined) : undefined;
-      const allLines = joined.every((e) => e.type === 'line');
-      const allArcs = joined.every((e) => e.type === 'arc');
-      const allPolylines = joined.every((e) => e.type === 'polyline');
+
+      // Only 1 joinable entity alongside non-joinable ones: offer 1-click close only if its self-gap is closable;
+      // otherwise keep that 1 joinable entity selected in JOIN SELECT so the user can pick more without starting over.
+      if (joinable.length === 1) {
+        const selfGap = closableSelfGap(joinable);
+        if (selfGap) {
+          const gapStr = formatJoinGapValue(selfGap.minGap, unit);
+          const summary = nonJoinNote
+            ? `Open contour has a ${gapStr} ${unit} gap (${nonJoinNote}).`
+            : `Open contour has a ${gapStr} ${unit} gap.`;
+          return {
+            nextState: null,
+            outcome: {
+              cmd: 'JOIN',
+              summary,
+              tone: 'info',
+              scope: 'selection',
+              zero: true,
+              persistent: true,
+              gapPoints: selfGap.points,
+              joinGapRepair: {
+                kind: 'closePolyline',
+                entityIds: [selfGap.entityId],
+                polylineId: selfGap.entityId,
+                nonJoinableCount: nonJoinable.length,
+                nonJoinableAllCircles,
+                measuredGap: selfGap.minGap,
+                suggestedTol: selfGap.suggestedTol,
+                unit,
+              },
+            },
+            logs: [`JOIN: ${summary}`],
+          };
+        }
+        const summary = nonJoinNote
+          ? `Only 1 open object selected (${nonJoinNote}) — select at least 2 open objects.`
+          : 'Only 1 open object selected — select at least 2 open objects.';
+        return {
+          nextState: {
+            name: 'JOIN',
+            step: -1,
+            mode: 'SELECT',
+            prompt: 'JOIN Select at least 2 connected lines, arcs, or open polylines (Enter when done):',
+            options: [{ label: 'Done', keyword: 'DONE' }],
+            points: [],
+            entityIds: [joinable[0].id],
+          },
+          selection: new Set([joinable[0].id]),
+          logs: [`JOIN: ${summary}`],
+        };
+      }
+
+      const { joined, consumedIds, consumedIdsByChain } = joinEntitiesForCommand(joinable);
+      if (joined.length === 0) {
+        const nearestGap = measureNearestOpenGap(joinable);
+        if (nearestGap) {
+          const suggestedTol = suggestJoinGapTolerance(nearestGap.minGap, unit);
+          const gapStr = formatJoinGapValue(nearestGap.minGap, unit);
+          const detailParts = [`nearest gap: ${gapStr} ${unit}`];
+          if (nonJoinNote) detailParts.push(nonJoinNote);
+          const summary = `No touching endpoints found (${detailParts.join('; ')}).`;
+          return {
+            nextState: null,
+            outcome: {
+              cmd: 'JOIN',
+              summary,
+              tone: 'info',
+              scope: 'selection',
+              zero: true,
+              persistent: true,
+              gapPoints: nearestGap.points,
+              joinGapRepair: {
+                kind: 'join',
+                entityIds: joinable.map((e) => e.id),
+                nonJoinableCount: nonJoinable.length,
+                nonJoinableAllCircles,
+                measuredGap: nearestGap.minGap,
+                suggestedTol,
+                unit,
+              },
+            },
+            logs: [`JOIN: ${summary}`],
+          };
+        }
+        const selfGap = closableSelfGap(joinable);
+        if (selfGap) {
+          const gapStr = formatJoinGapValue(selfGap.minGap, unit);
+          const summary = nonJoinNote
+            ? `Open contour has a ${gapStr} ${unit} gap (${nonJoinNote}).`
+            : `Open contour has a ${gapStr} ${unit} gap.`;
+          return {
+            nextState: null,
+            outcome: {
+              cmd: 'JOIN',
+              summary,
+              tone: 'info',
+              scope: 'selection',
+              zero: true,
+              persistent: true,
+              gapPoints: selfGap.points,
+              joinGapRepair: {
+                kind: 'closePolyline',
+                entityIds: [selfGap.entityId],
+                polylineId: selfGap.entityId,
+                nonJoinableCount: nonJoinable.length,
+                nonJoinableAllCircles,
+                measuredGap: selfGap.minGap,
+                suggestedTol: selfGap.suggestedTol,
+                unit,
+              },
+            },
+            logs: [`JOIN: ${summary}`],
+          };
+        }
+        const summary = nonJoinNote
+          ? `No touching endpoints found among selected objects (${nonJoinNote}).`
+          : 'No touching endpoints found among selected objects.';
+        return {
+          nextState: null,
+          outcome: {
+            cmd: 'JOIN',
+            summary,
+            tone: 'info',
+            scope: 'selection',
+            zero: true,
+          },
+          logs: [`JOIN: ${summary}`],
+        };
+      }
+
+      // Only open joinable entities that were not consumed count as unjoined; circles/closed objects are reported separately.
+      const unjoinedJoinable = joinable.filter((e) => !consumedIds.has(e.id));
+      const remainingPool = [...joined, ...unjoinedJoinable];
+      const interGap = unjoinedJoinable.length > 0 ? measureNearestOpenGap(remainingPool) : null;
+      const selfGap = closableSelfGap(joined);
+
+      const useSelfGap = Boolean(selfGap && (!interGap || selfGap.minGap < interGap.minGap));
+      const detailParts: string[] = [];
+      let gapPoints: Point2D[] | undefined;
+      let joinGapRepair: JoinGapRepairOffer | undefined;
+
+      if (useSelfGap && selfGap) {
+        const gapStr = formatJoinGapValue(selfGap.minGap, unit);
+        detailParts.push(`${gapStr} ${unit} gap prevents closing`);
+        if (unjoinedJoinable.length > 0) {
+          detailParts.push(`${unjoinedJoinable.length} not joined`);
+        }
+        gapPoints = selfGap.points;
+        joinGapRepair = {
+          kind: 'closePolyline',
+          entityIds: [selfGap.entityId],
+          polylineId: selfGap.entityId,
+          nonJoinableCount: nonJoinable.length,
+          nonJoinableAllCircles,
+          measuredGap: selfGap.minGap,
+          suggestedTol: selfGap.suggestedTol,
+          unit,
+        };
+      } else if (interGap) {
+        const gapStr = formatJoinGapValue(interGap.minGap, unit);
+        const suggestedTol = suggestJoinGapTolerance(interGap.minGap, unit);
+        detailParts.push(`${unjoinedJoinable.length} not joined (${gapStr} ${unit} gap)`);
+        gapPoints = interGap.points;
+        joinGapRepair = {
+          kind: 'join',
+          entityIds: remainingPool.map((e) => e.id),
+          nonJoinableCount: nonJoinable.length,
+          nonJoinableAllCircles,
+          measuredGap: interGap.minGap,
+          suggestedTol,
+          unit,
+        };
+      } else if (unjoinedJoinable.length > 0) {
+        detailParts.push(`${unjoinedJoinable.length} not joined`);
+      }
+
+      if (nonJoinNote) detailParts.push(nonJoinNote);
+
+      const baseText = describeMerged(consumedIds.size, joined);
+      const summary = detailParts.length > 0 ? `${baseText} (${detailParts.join('; ')}).` : `${baseText}.`;
       return {
         nextState: null,
-        docPatch: (d) =>
-          pruneOrphanedConstraints({
+        docPatch: (d) => {
+          const pruned = pruneOrphanedConstraints({
             ...d,
             entities: [...d.entities.filter((e) => !consumedIds.has(e.id)), ...joined],
-          }),
+          });
+          return rebindAssociativeRefsAfterJoin(d, pruned, joined, consumedIdsByChain);
+        },
         pushUndo: true,
         undoLabel: `Join (${consumedIds.size} → ${joined.length})`,
         outcome: {
           cmd: 'JOIN',
-          summary: allLines
-            ? unjoined.length > 0
-              ? `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'line' : 'lines'} (${unjoined.length} had a gap).`
-              : `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'line' : 'lines'}.`
-            : allArcs
-              ? unjoined.length > 0
-                ? `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'arc' : 'arcs'} (${unjoined.length} had a gap).`
-                : `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'arc' : 'arcs'}.`
-              : allPolylines
-                ? unjoined.length > 0
-                  ? `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'} (${unjoined.length} had a gap).`
-                  : `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'}.`
-                : unjoined.length > 0
-                  ? `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'object' : 'objects'} (${unjoined.length} had a gap).`
-                  : `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'object' : 'objects'}.`,
+          summary,
           tone: 'success',
           scope: 'selection',
+          persistent: Boolean(joinGapRepair && joinGapRepair.suggestedTol !== null),
           changedIds: joined.map((e) => e.id),
           gapPoints,
+          joinGapRepair,
         },
         selection: new Set(joined.map((e) => e.id)),
-        logs: [
-          allLines
-            ? `JOIN: Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'line' : 'lines'}.`
-            : allArcs
-              ? `JOIN: Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'arc' : 'arcs'}.`
-              : allPolylines
-                ? `JOIN: Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'}.`
-                : `JOIN: Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'object' : 'objects'}.`,
-        ],
+        logs: [`JOIN: ${summary}`],
       };
     }
 
@@ -9088,6 +9344,28 @@ function handleCommandInputInner(
       }
       if (state.scriptDashAfterSelect) return scriptDashObjectsPicked(state, doc, chosen);
       const minNeeded = state.name === 'JOIN' ? 2 : 1;
+      if (state.name === 'JOIN' && chosen.size === 1) {
+        const pickedEnt = doc.entities.filter((e) => chosen.has(e.id));
+        const unit = doc.settings.units || 'mm';
+        const selfGap = measureSelfCloseGap(pickedEnt);
+        if (selfGap && suggestJoinGapTolerance(selfGap.minGap, unit) != null) {
+          return startCommand('JOIN', doc, chosen);
+        }
+        const only = pickedEnt[0];
+        const joinableSingle = Boolean(only && isJoinableEntity(only));
+        const prompt = 'JOIN Select at least 2 connected lines, arcs, or open polylines (Enter when done):';
+        const log = joinableSingle
+          ? 'JOIN: Only 1 open object selected — select at least 2 open objects.'
+          : only?.type === 'circle'
+            ? 'JOIN: Circles cannot be joined — select open lines, arcs, or open polylines.'
+            : 'JOIN: Selected objects cannot be joined — select open lines, arcs, or open polylines.';
+        const keepIds = joinableSingle ? [...chosen] : [];
+        return {
+          nextState: { ...state, prompt, entityIds: keepIds },
+          selection: new Set(keepIds),
+          logs: [log],
+        };
+      }
       if (chosen.size < minNeeded) {
         if (state.name === 'SMARTDIM') {
           const prompt = 'Select the part outline and holes, or choose All. Then choose Done.';

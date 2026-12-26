@@ -199,6 +199,14 @@ import {
   isFeatureEnabled,
   isReservedDashLayerToken,
   dashCommandName,
+  closePolylineGap,
+  formatJoinGapValue,
+  isJoinableEntity,
+  joinEntities,
+  measureNearestOpenGap,
+  measureSelfCloseGap,
+  suggestClosestCommands,
+  suggestJoinGapTolerance,
   Layer,
   LAYER_HANDLE_PREFIX,
   layerDeleteToZero,
@@ -368,7 +376,7 @@ import { fillLinkedImages, imageFileName, isPictureFileName, linkedImageNames, m
 import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '@core/previewGate';
 import { doubleClickEditFor, type DoubleClickEdit } from '@core/doubleClickEdit';
 import { prepareImportedScene } from './libs/core/entityOps';
-import { moveRedoNameToUndo, moveUndoNameToRedo, nameUndoStep } from './libs/core/undoStepLabels';
+import { moveRedoNameToUndo, moveUndoNameToRedo, nameUndoStep, undoStepName } from './libs/core/undoStepLabels';
 import { dwg2018Copy, editableCopyFormats, serializeDrawingDwg } from './libs/export/drawingDwg';
 import { productionDataDropped } from './libs/cam/productionExchange';
 import { releasedWireConnections } from './libs/core/wireNetExchange';
@@ -464,6 +472,8 @@ import {
   paramMsg,
   syncAssociativeDimensions,
   syncAssociativeHatches,
+  rebindAssociativeRefsAfterJoin,
+  rebindAssociativeRefsAfterClosePolyline,
   dimensionValueMustBePositive,
   makeDimensionDriven,
   makeDimensionDriving,
@@ -502,6 +512,7 @@ import {
   commandEscapeSummary,
   escapeFirstPick,
   handleCommandStroke,
+  type JoinGapRepairOffer,
   startCommand,
   recordRepeatingCommandStep,
   redoInActiveCommand,
@@ -511,6 +522,7 @@ import {
 } from './engine/commandRunner';
 import { handleCommandInputInSpace, handleCommandPointInSpace, resultInSpace, runsOnSheet, sheetGripMove, startCommandInSpace } from './engine/paperCommands';
 import { activePaperLayout, PAPER_TEXT_HEIGHT_MM, paperPatch, paperSpaceView } from '@core/paperSpaceView';
+import { startSmartDimPick } from './engine/smartDim';
 import { nextEraseBuffer, restoreErased, type EraseBuffer } from './engine/eraseBuffer';
 import { pointStyleAfterHistoryStep } from './engine/pointStyleCommand';
 import { isAngleInputStep } from './engine/angleInput';
@@ -4203,6 +4215,7 @@ export const App: React.FC = () => {
     }
 
     setCommandOutcome(null);
+    setUxOverlay((prev) => (prev?.gapFor?.whenIdle ? withoutGapMarks(prev) : prev));
     let undoOutcome: 'ok' | 'empty' | 'blocked_trace' = 'empty';
     let poppedUndoLabel: string | undefined;
     mutateTab((tab) => {
@@ -4235,6 +4248,7 @@ export const App: React.FC = () => {
   const handleRedo = useCallback(
     (onOutcome?: (outcome: 'ok' | 'empty' | 'blocked_trace') => void) => {
       setCommandOutcome(null);
+      setUxOverlay((prev) => (prev?.gapFor?.whenIdle ? withoutGapMarks(prev) : prev));
       if (panelUndo?.redoDraft(redoStack, ids => setSelectedIds(new Set(ids)))) {
         appendLogs(['REDO']);
         onOutcome?.('ok');
@@ -8723,13 +8737,19 @@ export const App: React.FC = () => {
 
   // Refused-command notices belong to the refused attempt: starting another command or ending the active command
   // clears them so they never linger over the drawing (besked-sluger-01), while committed results with Undo/Move stay.
+  // Starting a fresh SMARTDIM or JOIN also clears an earlier banner from the same command so it never lingers over the new run.
   const prevActiveCmdNameRef = useRef<string | undefined>(activeCommand?.name);
   useEffect(() => {
     const prevName = prevActiveCmdNameRef.current;
     const nextName = activeCommand?.name;
     prevActiveCmdNameRef.current = nextName;
     if (prevName === nextName) return;
-    setCommandOutcome((prev) => outcomeAfterActiveCommandChange(prev, prevName, nextName));
+    setCommandOutcome((prev) => {
+      if (!prev) return null;
+      if (nextName === 'SMARTDIM' && prev.cmd === 'SMARTDIM') return null;
+      if (prevName === undefined && nextName === 'JOIN' && prev.cmd === 'JOIN' && prev.zero) return null;
+      return outcomeAfterActiveCommandChange(prev, prevName, nextName);
+    });
   }, [activeCommand?.name]);
 
   useEffect(() => {
@@ -8838,6 +8858,273 @@ export const App: React.FC = () => {
         mutateTab((tab) => withEraseBuffer(tab, nextEraseBuffer(doc, (tab.beditSession ?? tab).lastErased, res)));
       }
 
+      const buildJoinGapActions = (
+        offer: JoinGapRepairOffer,
+        gapPoints: readonly Point2D[] | undefined,
+        activeDoc: CadDocument = doc,
+      ): CommandOutcomeAction[] => {
+        const unit = offer.unit || activeDoc.settings.units || 'mm';
+        if (offer.kind === 'pickMore') {
+          return [
+            {
+              label: trUi('Select objects', uiLang),
+              tone: 'primary' as const,
+              testId: 'outcome-join-pick-btn',
+              onClick: () => {
+                setCommandOutcome(null);
+                setUxOverlay(withoutGapMarks);
+                setSelectedIds(new Set());
+                setActiveCommand(startCommand('JOIN', activeDoc, new Set()).nextState);
+              },
+            },
+          ];
+        }
+        if (gapPoints && gapPoints.length > 0) {
+          const gapStr = formatJoinGapValue(offer.measuredGap, unit);
+          const gapLabel = `${trUi('Gap', uiLang)} ${gapStr} ${unit}`;
+          setUxOverlay({
+            gapFor: { command: 'JOIN', tabId: currentTab.tabId, whenIdle: true },
+            markers: gapPoints.slice(0, 2).map((p, idx) => ({
+              point: p,
+              kind: 'gap' as const,
+              label: idx === 0 ? gapLabel : undefined,
+            })),
+            activeIndex: 0,
+          });
+        }
+        if (offer.kind === 'closePolyline' && offer.suggestedTol != null && offer.polylineId) {
+          const tol = offer.suggestedTol;
+          const gapStr = formatJoinGapValue(offer.measuredGap, unit);
+          const targetId = offer.polylineId;
+          return [
+            {
+              label: trFmt('Close {v0} {v1} gap', { v0: gapStr, v1: unit }, uiLang),
+              tone: 'primary' as const,
+              testId: 'outcome-join-gap-btn',
+              onClick: () => {
+                let closedPolyId: string | null = null;
+                commitDocChange(
+                  (d) => {
+                    const idx = d.entities.findIndex((e) => e.id === targetId);
+                    if (idx < 0) return d;
+                    const target = d.entities[idx];
+                    if (target.type !== 'polyline' || target.closed) return d;
+                    const updated = closePolylineGap(target, tol);
+                    if (!updated) return d;
+                    closedPolyId = updated.id;
+                    const nextEntities = d.entities.slice();
+                    nextEntities[idx] = updated;
+                    const pruned = pruneOrphanedConstraints({ ...d, entities: nextEntities });
+                    return rebindAssociativeRefsAfterClosePolyline(pruned, target, updated);
+                  },
+                  true,
+                  {
+                    undoLabel: `Close gap (${gapStr} ${unit})`,
+                    onOutcome: (applied, rejected, finalDoc) => {
+                      if (!applied || rejected) return;
+                      setUxOverlay(withoutGapMarks);
+                      if (!closedPolyId) return;
+                      setSelectedIds(new Set([closedPolyId]));
+                      const summary = `Closed 1 polyline (${gapStr} ${unit} gap).`;
+                      appendLogs([`JOIN: ${summary}`]);
+                      const latestTab = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
+                      const depthNow = latestTab
+                        ? latestTab.beditSession
+                          ? latestTab.beditSession.undoStack.length
+                          : latestTab.undoStack.length
+                        : undefined;
+                      publishOutcome(
+                        {
+                          cmd: 'JOIN',
+                          summary,
+                          tone: 'success',
+                          scopeLabel: 'Selection',
+                          changedIds: [closedPolyId],
+                          undoDepth: depthNow,
+                        },
+                        finalDoc ?? activeDoc,
+                      );
+                    },
+                  },
+                );
+              },
+            },
+            {
+              label: trUi('Select more objects', uiLang),
+              tone: 'default' as const,
+              testId: 'outcome-join-pick-btn',
+              onClick: () => {
+                setCommandOutcome(null);
+                setUxOverlay(withoutGapMarks);
+                const keepIds = offer.entityIds.length > 0 ? offer.entityIds : [targetId];
+                setSelectedIds(new Set(keepIds));
+                setActiveCommand({
+                  name: 'JOIN',
+                  step: -1,
+                  mode: 'SELECT',
+                  prompt: 'JOIN Select at least 2 connected lines, arcs, or open polylines (Enter when done):',
+                  options: [{ label: 'Done', keyword: 'DONE' }],
+                  points: [],
+                  entityIds: keepIds,
+                });
+              },
+            },
+          ];
+        }
+        if (offer.suggestedTol != null) {
+          const tol = offer.suggestedTol;
+          const tolStr = formatJoinGapValue(tol, unit);
+          return [
+            {
+              label: trFmt('Join with {v0} {v1} gap', { v0: tolStr, v1: unit }, uiLang),
+              tone: 'primary' as const,
+              testId: 'outcome-join-gap-btn',
+              onClick: () => {
+                const idSet = new Set(offer.entityIds);
+                let joinedCount = 0;
+                let closedCount = 0;
+                let openCount = 0;
+                let consumedCount = 0;
+                let unjoinedCount = 0;
+                let joinedIds: string[] = [];
+                let remainingGap: ReturnType<typeof measureNearestOpenGap> = null;
+                let remainingSelfGap: ReturnType<typeof measureSelfCloseGap> = null;
+                let remainingIds: string[] = [];
+                commitDocChange(
+                  (d) => {
+                    const live = d.entities.filter((e) => idSet.has(e.id) && isJoinableEntity(e));
+                    const { joined, consumedIds, consumedIdsByChain } = joinEntities(live, tol * (1 + 1e-6));
+                    if (joined.length === 0) return d;
+                    joinedCount = joined.length;
+                    closedCount = joined.filter((e) => e.closed).length;
+                    openCount = joinedCount - closedCount;
+                    consumedCount = consumedIds.size;
+                    joinedIds = joined.map((e) => e.id);
+                    const unjoined = live.filter((e) => !consumedIds.has(e.id));
+                    unjoinedCount = unjoined.length;
+                    if (unjoined.length > 0) {
+                      const pool = [...joined, ...unjoined];
+                      remainingGap = measureNearestOpenGap(pool, tol);
+                      remainingIds = pool.map((e) => e.id);
+                    }
+                    remainingSelfGap = measureSelfCloseGap(joined, 1e-3);
+                    const pruned = pruneOrphanedConstraints({
+                      ...d,
+                      entities: [...d.entities.filter((e) => !consumedIds.has(e.id)), ...joined],
+                    });
+                    return rebindAssociativeRefsAfterJoin(d, pruned, joined, consumedIdsByChain, tol);
+                  },
+                  true,
+                  {
+                    undoLabel: `Join (tol. ${tolStr} ${unit})`,
+                    onOutcome: (applied, rejected, finalDoc) => {
+                      if (!applied || rejected) return;
+                      if (joinedCount === 0) {
+                        setUxOverlay(withoutGapMarks);
+                        appendLogs(['JOIN: No touching endpoints found among selected objects.']);
+                        return;
+                      }
+                      setSelectedIds(new Set(joinedIds));
+                      const shapeDesc =
+                        openCount === 0
+                          ? `${joinedCount} ${joinedCount === 1 ? 'closed polyline' : 'closed polylines'}`
+                          : closedCount === 0
+                            ? `${joinedCount} ${joinedCount === 1 ? 'open polyline' : 'open polylines'}`
+                            : `${joinedCount} polylines (${closedCount} closed, ${openCount} open)`;
+                      const baseJoined = `Joined ${consumedCount} objects into ${shapeDesc} using ${tolStr} ${unit} gap tolerance`;
+                      let summary: string;
+                      let nextActions: CommandOutcomeAction[] | undefined;
+                      let nextGapPoints: Point2D[] | undefined;
+                      const remainingSelfTol = remainingSelfGap
+                        ? suggestJoinGapTolerance(remainingSelfGap.minGap, unit)
+                        : null;
+                      const useSelf = Boolean(
+                        remainingSelfGap &&
+                          remainingSelfTol != null &&
+                          (!remainingGap || remainingSelfGap.minGap < remainingGap.minGap),
+                      );
+                      if (useSelf && remainingSelfGap && remainingSelfTol != null) {
+                        const selfGapStr = formatJoinGapValue(remainingSelfGap.minGap, unit);
+                        const parts = [`${selfGapStr} ${unit} gap prevents closing`];
+                        if (unjoinedCount > 0) parts.push(`${unjoinedCount} not joined`);
+                        summary = `${baseJoined} (${parts.join('; ')}).`;
+                        appendLogs([`JOIN: ${summary}`]);
+                        nextGapPoints = remainingSelfGap.points;
+                        const nextOffer: JoinGapRepairOffer = {
+                          kind: 'closePolyline',
+                          entityIds: [remainingSelfGap.entityId],
+                          polylineId: remainingSelfGap.entityId,
+                          measuredGap: remainingSelfGap.minGap,
+                          suggestedTol: remainingSelfTol,
+                          unit,
+                        };
+                        nextActions = buildJoinGapActions(nextOffer, remainingSelfGap.points, finalDoc ?? activeDoc);
+                      } else if (unjoinedCount > 0 && remainingGap) {
+                        const remGapStr = formatJoinGapValue(remainingGap.minGap, unit);
+                        summary = `${baseJoined} (${unjoinedCount} not joined; next gap: ${remGapStr} ${unit}).`;
+                        appendLogs([`JOIN: ${summary}`]);
+                        nextGapPoints = remainingGap.points;
+                        const nextOffer: JoinGapRepairOffer = {
+                          kind: 'join',
+                          entityIds: remainingIds,
+                          measuredGap: remainingGap.minGap,
+                          suggestedTol: suggestJoinGapTolerance(remainingGap.minGap, unit),
+                          unit,
+                        };
+                        nextActions = buildJoinGapActions(nextOffer, remainingGap.points, finalDoc ?? activeDoc);
+                      } else if (unjoinedCount > 0) {
+                        setUxOverlay(withoutGapMarks);
+                        summary = `${baseJoined} (${unjoinedCount} not joined).`;
+                        appendLogs([`JOIN: ${summary}`]);
+                      } else {
+                        setUxOverlay(withoutGapMarks);
+                        summary = `${baseJoined}.`;
+                        appendLogs([`JOIN: ${summary}`]);
+                      }
+                      const latestTab = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
+                      const depthNow = latestTab
+                        ? latestTab.beditSession
+                          ? latestTab.beditSession.undoStack.length
+                          : latestTab.undoStack.length
+                        : undefined;
+                      publishOutcome(
+                        {
+                          cmd: 'JOIN',
+                          summary,
+                          tone: 'success',
+                          scopeLabel: 'Selection',
+                          changedIds: joinedIds,
+                          gapPoints: nextGapPoints,
+                          undoDepth: depthNow,
+                          persistent: Boolean(nextActions && nextActions.length > 0),
+                          extraActions: nextActions,
+                        },
+                        finalDoc ?? activeDoc,
+                      );
+                    },
+                  },
+                );
+              },
+            },
+          ];
+        }
+        if (isFeatureEnabled('dxf_laser_cleanup', showPreviewFeatures)) {
+          return [
+            {
+              label: trUi('Open Laser Clean', uiLang),
+              tone: 'default' as const,
+              testId: 'outcome-open-laserclean-btn',
+              onClick: () => {
+                setCommandOutcome(null);
+                setUxOverlay(withoutGapMarks);
+                runCommandByNameRef.current?.('LASERCLEAN', false);
+              },
+            },
+          ];
+        }
+        return [];
+      };
+
       const windowZoom = typeof res.zoomAction === 'object' && 'window' in res.zoomAction ? res.zoomAction : undefined;
       if (!blockedByTrace && res.docPatch) {
         const placementView: PlacementView | undefined = windowZoom?.restoreViewOnUndo ? {} : undefined;
@@ -8910,6 +9197,9 @@ export const App: React.FC = () => {
               const depthNow = activeTabNow
                 ? (activeTabNow.beditSession ? activeTabNow.beditSession.undoStack.length : activeTabNow.undoStack.length)
                 : undefined;
+              const joinExtraActions = res.outcome.joinGapRepair
+                ? buildJoinGapActions(res.outcome.joinGapRepair, res.outcome.gapPoints, finalDoc ?? doc)
+                : undefined;
               publishOutcome(
                 {
                   cmd: res.outcome.cmd,
@@ -8917,6 +9207,7 @@ export const App: React.FC = () => {
                   tone: res.outcome.tone ?? 'success',
                   scopeLabel: res.outcome.scope === 'selection' ? 'Selection' : res.outcome.scope === 'drawing' ? 'Whole drawing' : undefined,
                   zero: res.outcome.zero,
+                  persistent: res.outcome.persistent || Boolean(joinExtraActions && joinExtraActions.length > 0),
                   removedEntities: res.outcome.removedEntities,
                   changedIds: res.outcome.changedIds,
                   gapPoints: res.outcome.gapPoints,
@@ -8926,6 +9217,7 @@ export const App: React.FC = () => {
                     ? ((ids) => ({ dimLayerNotice: true, changedIds: res.outcome!.changedIds ?? ids, extraAction: dimLayerMoveAction(res.outcome!.cmd, ids) }))(
                         newDimensionIdsOnLayer(doc, finalDoc, res.outcome.dimLayerMove.layer))
                     : {}),
+                  ...(joinExtraActions && joinExtraActions.length > 0 ? { extraActions: joinExtraActions } : {}),
                 },
                 finalDoc ?? doc,
               );
@@ -9028,6 +9320,60 @@ export const App: React.FC = () => {
                 })()
               : undefined;
 
+          const joinOffer = res.outcome.joinGapRepair;
+          const joinExtraActions = joinOffer ? buildJoinGapActions(joinOffer, res.outcome.gapPoints) : undefined;
+
+          const smartDimExtraActions: CommandOutcomeAction[] | undefined = (() => {
+            const act = res.outcome?.smartDimAction;
+            if (!act) return undefined;
+            if (act === 'switchToModel') {
+              return [
+                {
+                  label: trUi('Switch to Model', uiLang),
+                  tone: 'primary' as const,
+                  testId: 'outcome-smartdim-model-btn',
+                  onClick: () => {
+                    setCommandOutcome(null);
+                    setSelectedIds(new Set());
+                    commitDocChange((d) => ({ ...d, activeSpace: 'model' }), false);
+                    appendLogs(['MSPACE: Switched to Model Space.']);
+                  },
+                },
+              ];
+            }
+            const pickBtn: CommandOutcomeAction = {
+              label: trUi('Pick another part', uiLang),
+              tone: 'primary' as const,
+              testId: 'outcome-smartdim-pick-btn',
+              onClick: () => {
+                setCommandOutcome(null);
+                setSelectedIds(new Set());
+                setActiveCommand(startSmartDimPick().nextState);
+              },
+            };
+            if (act === 'alreadyDimensioned') {
+              const stack = currentTab.beditSession ? currentTab.beditSession.undoStack : currentTab.undoStack;
+              const topUndo = stack.length > 0 ? stack[stack.length - 1] : undefined;
+              const topIsSmartDim = undoStepName(topUndo) === 'Smart Dimension';
+              if (topIsSmartDim) {
+                return [
+                  {
+                    label: trUi('Undo Smart Dimension', uiLang),
+                    tone: 'primary' as const,
+                    testId: 'outcome-smartdim-undo-btn',
+                    onClick: () => {
+                      handleUndo(false);
+                      setCommandOutcome(null);
+                    },
+                  },
+                  { ...pickBtn, tone: 'default' as const },
+                ];
+              }
+              return [pickBtn];
+            }
+            return [pickBtn];
+          })();
+
           publishOutcome(
             {
               cmd: res.outcome.cmd,
@@ -9052,6 +9398,7 @@ export const App: React.FC = () => {
                       },
                     }
                   : undefined),
+              extraActions: smartDimExtraActions ?? (joinExtraActions && joinExtraActions.length > 0 ? joinExtraActions : undefined),
             },
             doc,
           );
@@ -9060,18 +9407,18 @@ export const App: React.FC = () => {
           onAccepted?.();
         }
       }
+      // A floating inspector can cover the outer rows even though Smart Dimension keeps the user's zoom.
+      if (!blockedByTrace && ((res.nextState?.name === 'SMARTDIM' && res.nextState.pendingEntities?.length) ||
+          (activeCommandRef.current?.name === 'SMARTDIM' && res.docPatch))) {
+        if (!panelPinnedRef.current.props) setShowPropsPanel(false);
+        if (!panelPinnedRef.current.layers) setShowLayersPanel(false);
+      }
       if (res.zoomAction === 'extents' || res.zoomAction === 'all') {
         handleZoomExtents();
       } else if (res.zoomAction === 'previous') {
         handleZoomPrevious();
       } else if (windowZoom) {
         if (!blockedByTrace && !windowZoom.restoreViewOnUndo) {
-          // Pinned panels already occupy their own layout column. Floating
-          // inspectors can cover the outer rows even after fitting the part.
-          if (res.nextState?.name === 'SMARTDIM' || activeCommandRef.current?.name === 'SMARTDIM') {
-            if (!panelPinnedRef.current.props) setShowPropsPanel(false);
-            if (!panelPinnedRef.current.layers) setShowLayersPanel(false);
-          }
           handleZoomWindow(...windowZoom.window, { onlyIfClipped: windowZoom.onlyIfClipped });
         }
       } else if (res.zoomAction && 'factor' in res.zoomAction) {
@@ -9254,6 +9601,9 @@ export const App: React.FC = () => {
       commandOutcome?.dimLayerNotice,
       unlockLayersAction,
       offerWholePart,
+      currentTab.undoStack,
+      currentTab.beditSession,
+      showPreviewFeatures,
     ],
   );
 
@@ -9445,6 +9795,12 @@ export const App: React.FC = () => {
             if (undoMeta) updateUndoMeta(undoMeta);
           }
           mutateTab((tab) => ({ ...tab, lispEnv: res.env }));
+          setCommandOutcome((prev) =>
+            prev && (prev.cmd === 'UNKNOWN_CMD' || (prev.zero && (prev.cmd === 'SMARTDIM' || prev.cmd === 'JOIN')))
+              ? null
+              : prev,
+          );
+          setUxOverlay((prev) => (prev?.gapFor?.whenIdle ? withoutGapMarks(prev) : prev));
           appendLogs([`> ${upper}`, ...res.output, `CAD LISP c:${registeredLisp.replace(/^c:/i, '')} finished.`]);
           // Bring new AND changed objects into view (a moved object may have left the screen).
           const lispDiff = diffDrawing(doc, res.doc);
@@ -9466,18 +9822,61 @@ export const App: React.FC = () => {
         if (fromCli) recordUsageFriction('cli_unknown_cmd');
         clearCliHint();
         clearRibbonHighlight();
+        setUxOverlay((prev) => (prev?.gapFor?.whenIdle ? withoutGapMarks(prev) : prev));
         // A shortcut that points at a LISP command which is not loaded (e.g. NR → NUMMERER in a new session).
         const shortcutTarget = fromCli ? effectiveAliases?.[rawCmd.trim().toUpperCase()] : undefined;
         // A word for something Desk2D does not have: say so and name the closest thing that does the same.
         // Never for the user's own word followed by more text ("DIMOBLIQUE 30" with a shortcut or c:DIMOBLIQUE).
         const ownWord = fromCli && isOwnCommandWord(rawCmd, effectiveAliases, (k) => !!lookupLisp(k));
         const unavailable = shortcutTarget || ownWord ? null : unavailableCommandLines(rawCmd);
+        const trimmedRaw = rawCmd.trim();
+        const suggestions =
+          shortcutTarget || unavailable
+            ? []
+            : suggestClosestCommands(trimmedRaw, {
+                showPreviewFeatures,
+                customAliases: fromCli ? effectiveAliases : undefined,
+                lispCommands: fromCli ? currentTab.lispCommands : undefined,
+                aiEnabled,
+              });
         appendLogs([
           `> ${upper}`,
           ...(shortcutTarget
-            ? [`${rawCmd.trim().toUpperCase()} runs ${shortcutTarget.toUpperCase().replace(/^C:/, '')}, a LISP command that is not loaded in this drawing. Load it in Tools → LISP (or tick "Load in every drawing" there).`]
-            : unavailable ?? [`Unknown command "${rawCmd.trim()}". Type HELP for all 155+ commands.`]),
+            ? [`${trimmedRaw.toUpperCase()} runs ${shortcutTarget.toUpperCase().replace(/^C:/, '')}, a LISP command that is not loaded in this drawing. Load it in Tools → LISP (or tick "Load in every drawing" there).`]
+            : unavailable ??
+              (suggestions.length > 0
+                ? [`Unknown command "${trimmedRaw}". Did you mean: ${suggestions.map((s) => s.label).join(', ')}?`]
+                : [`Unknown command "${trimmedRaw}". Type HELP for all 155+ commands.`])),
         ]);
+        if (fromCli && !shortcutTarget && !unavailable) {
+          if (suggestions.length > 0) {
+            publishOutcome({
+              cmd: 'UNKNOWN_CMD',
+              hideCmdBadge: true,
+              summary: `Unknown command "${trimmedRaw}". Did you mean:`,
+              tone: 'info',
+              zero: true,
+              persistent: true,
+              extraActions: suggestions.map((s, idx) => ({
+                label: s.label,
+                tone: idx === 0 ? 'primary' : 'default',
+                testId: `outcome-suggest-btn-${idx}`,
+                onClick: () => {
+                  setCommandOutcome(null);
+                  runCommandByNameRef.current?.(s.submitToken, true);
+                },
+              })),
+            });
+          } else {
+            publishOutcome({
+              cmd: 'UNKNOWN_CMD',
+              hideCmdBadge: true,
+              summary: `Unknown command "${trimmedRaw}". Type HELP for all 155+ commands.`,
+              tone: 'info',
+              zero: true,
+            });
+          }
+        }
         return;
       }
 
@@ -9594,6 +9993,8 @@ export const App: React.FC = () => {
         // Opening the Script Console is safe; the LISP/.scr engines guard Paper Space per command when they run,
         // and JavaScript refuses at Run with a 1-step remedy (the code can still be read, loaded and edited).
         'APPLOAD', 'SCRIPT', 'JSRUN',
+        // SMARTDIM checks activeSpace itself and offers a 1-click "Switch to Model" guidance bar without editing Model.
+        'SMARTDIM',
       ].includes(resolved);
       recordDiagnosticCommand(resolved);
       if (resolved === 'FEEDBACK') {
@@ -9802,6 +10203,7 @@ export const App: React.FC = () => {
       closeToolPanel,
       showPreviewFeatures,
       showPreviewGateNotice,
+      publishOutcome,
       aiEnabled,
       uiLang,
       hiddenRibbonTabs,
@@ -12856,6 +13258,17 @@ export const App: React.FC = () => {
         return;
       }
 
+      if (e.key === 'Escape' && target?.closest('.command-outcome-bar')) {
+        e.preventDefault();
+        setCommandOutcome((prev) => outcomeAfterEscape(prev));
+        setUxOverlay((prev) => {
+          const next = prev?.gapFor?.whenIdle ? withoutGapMarks(prev) : prev;
+          return next?.flash ? { ...next, flash: null } : next;
+        });
+        cliInputRef.current?.focus({ preventScroll: true });
+        return;
+      }
+
       // Function keys (AutoCAD standards!)
       if (e.key === 'F1') { e.preventDefault(); openModal('help'); return; }
       if (e.key === 'F2') { e.preventDefault(); setCliHistoryExpanded((v) => !v); return; }
@@ -14355,11 +14768,17 @@ export const App: React.FC = () => {
                 onUndo={() => {
                   handleUndo(false);
                   setCommandOutcome(null);
-                  setUxOverlay((prev) => (prev?.flash ? { ...prev, flash: null } : prev));
+                  setUxOverlay((prev) => {
+                    const next = prev?.gapFor?.whenIdle ? withoutGapMarks(prev) : prev;
+                    return next?.flash ? { ...next, flash: null } : next;
+                  });
                 }}
                 onDismiss={() => {
                   setCommandOutcome(null);
-                  setUxOverlay((prev) => (prev?.flash ? { ...prev, flash: null } : prev));
+                  setUxOverlay((prev) => {
+                    const next = prev?.gapFor?.whenIdle ? withoutGapMarks(prev) : prev;
+                    return next?.flash ? { ...next, flash: null } : next;
+                  });
                 }}
               />
             </>

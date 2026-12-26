@@ -822,9 +822,12 @@ async function runWorkflow(ctx, page) {
       await watchRenderedText();
       await cli('RECTANG', '0,0', '160,80');
       for (const center of ['20,20','140,20','20,60','140,60']) await cli('CIRCLE', center, '5');
-      // Start as with a freshly opened DXF, before there is room for dimension rows.
-      await cli('ZOOM', 'E');
+      // Smart Dimension keeps the chosen view. Leave room for dimension rows on all sides.
+      const framePart = () => cli('ZOOM', 'W', '-55,-50', '215,135');
+      const currentZoom = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().camera.zoom);
+      await framePart();
       await annotate();
+      const chosenZoom = await currentZoom();
       const props = page.locator('[data-side-panel="props"]');
       const showInspector = async () => {
         if (!await props.isVisible()) await page.locator('[data-dock-tab="props"]').click();
@@ -862,6 +865,7 @@ async function runWorkflow(ctx, page) {
         return { leftLabel, bottomLabel, topLabel, dimLineBelowPx, committedLeft, labelCount: labels.length };
       };
       const checkInspector = async () => {
+        assert(await currentZoom() === chosenZoom, 'Smart Dimension changed the user zoom');
         if (viewport.width === 1920) assert(await props.isVisible(), 'Smart Dimension hid a pinned inspector');
         const panel = await props.isVisible() ? await props.boundingBox() : null;
         const { leftLabel, committedLeft } = await outerDimBounds();
@@ -908,7 +912,7 @@ async function runWorkflow(ctx, page) {
       await checkInspector();
       const made = await ents('dimension');
       assert(made.length === 7 && made.filter(d => d.dimType === 'diameter').length === 1, 'Expected 2 overall, 4 positions and 1 grouped diameter');
-      assert((await ents('line')).filter(l => l.layer === 'CENTER').length === 10, 'Expected four centre crosses and two symmetry axes');
+      assert((await ents('line')).filter(l => l.layer === 'CENTER').length === 0, 'Smart Dimension added unwanted centre lines');
       assert((await renderedText()).some(t => t.label.includes('4x')), 'Grouped diameter not drawn');
       await screenshot('SmartDim-applied');
       await clickRibbonTool(page, /^Smart Dimension$/i);
@@ -919,7 +923,7 @@ async function runWorkflow(ctx, page) {
       await waitRaf(page);
       assert(!(await ents('dimension')).length, 'Smart Dimension did not undo in one step');
       assert(!(await ents('line')).some(l => l.layer === 'CENTER'), 'Undo left centre lines behind');
-      await cli('ZOOM', 'E');
+      await framePart();
       await clickRibbonTool(page, /^Smart Dimension$/i);
       await clickChip(page, /^Pick part$/i);
       await clickWorld(80, 0);
@@ -950,7 +954,7 @@ async function runWorkflow(ctx, page) {
       assert(await diameterText() === '4x <>', 'The updated set must contain one four-hole callout');
       const rows = (await ents('dimension')).filter(d => d.linearDir === 'horizontal').sort((a,b) => b.textPos.y-a.textPos.y);
       assert(rows.map(d=>d.p2.x-d.p1.x).join(',') === '20,140,160', 'Position dimensions must be inside the overall size');
-      assert((await ents('line')).filter(l=>l.layer==='CENTER').length === 10, 'Expected exactly four crosses and two axes');
+      assert((await ents('line')).filter(l=>l.layer==='CENTER').length === 0, 'Updating the partial set added unwanted centre lines');
       await page.keyboard.press('Control+Z');
       await waitRaf(page);
       assert(await diameterText() === '2x <>', 'Undo should restore the partial set');
@@ -1049,8 +1053,8 @@ async function runWorkflow(ctx, page) {
         await clickChip(page, /^Apply$/i);
         await waitForNoCommand(page);
         const centers = (await ents('line')).filter(l => l.layer === 'CENTER');
-        assert((await ents('dimension')).length === 7 && centers.length === 10,
-          'An unpicked duplicate must not suppress the two axes or four crosses');
+        assert((await ents('dimension')).length === 7 && centers.length === 0,
+          'An unpicked duplicate must not change dimensions or add centre lines');
         await clickRibbonTool(page, /^Smart Dimension$/i);
         await waitForNoCommand(page);
         assert((await lastLogs()).toLowerCase().includes('nothing added'), 'Repeat should explain that nothing was added');

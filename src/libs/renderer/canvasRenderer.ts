@@ -211,10 +211,11 @@ export interface UxCanvasOverlay {
    */
   space?: string;
   /**
-   * Set when the marks show the open gap of a failed HATCH / GRADIENT click: they belong to that command in that
-   * drawing tab, and go away when the command ends (Esc) or another drawing is shown.
+   * Set when the marks show the open gap of a failed HATCH / GRADIENT click (or a finished JOIN with a gap):
+   * they belong to that command in that drawing tab, and go away when the command ends / next command starts or
+   * another drawing is shown.
    */
-  gapFor?: { command: string; tabId: string };
+  gapFor?: { command: string; tabId: string; whenIdle?: boolean };
   markers?: readonly UxInspectMarker[];
   activeIndex?: number;
   highlightIds?: ReadonlySet<string>;

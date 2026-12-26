@@ -12941,6 +12941,7 @@ div.ribbon-smart-wide {
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
   pointer-events: none;
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
 .command-outcome-bar button {
   pointer-events: auto;
@@ -12995,6 +12996,7 @@ div.ribbon-smart-wide {
 .command-outcome-summary {
   flex: 1 1 180px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .command-outcome-actions {
@@ -13003,11 +13005,15 @@ div.ribbon-smart-wide {
   align-items: center;
   gap: 5px;
   margin-left: auto;
+  max-width: 100%;
 }
 
 .command-outcome-actions .outcome-btn {
-  flex: 0 0 auto;
-  white-space: nowrap;
+  flex: 0 1 auto;
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.25;
 }
 
 .command-outcome-stale-undo {
