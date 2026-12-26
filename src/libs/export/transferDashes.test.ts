@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   bindXrefGroup, clipboardLinetypesOf, createBlankDocument, createWBlockDocument, createXrefWithLinetypes, makeBaseProps, planPasteLinetypes,
-  purgeDocument, switchDocumentUnits, symbolUnitScale, type CadDocument, type InsertEntity, type LineEntity,
+  purgeDocument, reloadXrefEntity, switchDocumentUnits, symbolUnitScale, type CadDocument, type InsertEntity, type LineEntity,
 } from '@core/index';
 import { scalePayloadForUnits } from '@core/pasteUnits';
 import { collectCopyTables } from '@core/pasteTables';
@@ -108,6 +108,28 @@ describe.each([['in', 'mm'], ['mm', 'in'], ['in', 'in'], ['mm', 'mm']] as const)
       const switched = switchDocumentUnits(attached, from).doc;
       expect(printed(bindXrefGroup(switched, xref.id, mode))).toEqual(printed(src));
     });
+  }
+});
+
+it.each([false, true])('XRELOAD preserves converted dashes through repeat reload, save and bind (name conflict: %s)', (conflict) => {
+  const src = drawing('in', true);
+  src.settings.linetypePatterns = { DASHED: [0.5, -0.25] };
+  src.blocks.B.entities = src.blocks.B.entities.slice(0, 1);
+  src.entities = [insert(src, 'B', 2)];
+  const host = createBlankDocument('Target', 'mm');
+  host.settings.linetypeUnits = 'drawing';
+  host.settings.ltscale = 2;
+  if (conflict) host.settings.linetypePatterns = { DASHED: [4, -2] };
+  const { xref, patterns } = createXrefWithLinetypes(host, src, 'part.f2d', zero, 25.4);
+  host.entities = [xref];
+  host.settings.linetypePatterns = { ...host.settings.linetypePatterns, ...patterns };
+  const expected = [[25.4, 12.7]];
+  expect(printed(host)).toEqual(expected);
+  let doc = host;
+  for (let i = 0; i < 2; i++) {
+    doc = reloadXrefEntity(deserializeProject(serializeProject(doc)), xref.id, src);
+    expect(printed(doc)).toEqual(expected);
+    expect(printed(bindXrefGroup(doc, xref.id))).toEqual(expected);
   }
 });
 

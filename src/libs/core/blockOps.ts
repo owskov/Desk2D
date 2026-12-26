@@ -58,6 +58,7 @@ import {
 } from './xrefLayers';
 import { clipboardLinetypesOf, collectLinetypeKeys, planPasteLinetypes } from './linetypePatterns';
 import { entityLinetypeFactor } from './linetypeScale';
+import { clipboardUnitsOf, planPasteUnits } from './pasteUnits';
 export { resolveBlockAttributeTexts } from './entityOps';
 
 // ============================================================================
@@ -1479,6 +1480,10 @@ export function createXrefWithLinetypes(
   const attached = createXrefFromDocument(hostDoc, refDoc, fileName, position, scale);
   // Another insertion of an attached file keeps the definition and linetypes it already has in the host.
   if (attached.name === existingXrefForFile(hostDoc, fileName)?.name) return { xref: attached, note: false };
+  return fitXrefLinetypes(hostDoc, refDoc, attached, scale);
+}
+
+function fitXrefLinetypes(hostDoc: CadDocument, refDoc: CadDocument, attached: XrefEntity, scale: number) {
   const plan = planPasteLinetypes(
     clipboardLinetypesOf(refDoc.settings), hostDoc.settings, scale, collectLinetypeKeys(attached.entities, attached.layers ?? refDoc.layers),
   );
@@ -1686,17 +1691,28 @@ export function reloadXrefEntity(
   const ids = new Set(xrefInsertionIds(doc, xrefId));
   if (ids.size === 0) return doc;
   const fresh = snapshotRefDocument(freshRefDoc, doc);
+  // Reload replaces the raw snapshot. Apply the same unit and global dash conversion as
+  // attach, independently of any extra scale the user gave an individual insertion.
+  const factor = planPasteUnits(clipboardUnitsOf(freshRefDoc.settings), doc.settings, undefined, 'XATTACH').factor;
+  let definition: ReturnType<typeof fitXrefLinetypes> | undefined;
   const next = mapXrefs(doc, (e) => {
     if (!ids.has(e.id)) return e;
-    const { layerOverrides: _ov, ...rest } = cloneEntity(e);
+    const { layerOverrides, linetypeUnitFactor: _oldFactor, ...rest } = e;
+    definition ??= fitXrefLinetypes(doc, freshRefDoc, { ...rest, ...fresh }, factor);
+    const { entities, layers, linetypeUnitFactor } = definition.xref;
     return {
-      ...(e.visRetain === false ? rest : cloneEntity(e)),
+      ...rest,
+      ...(e.visRetain !== false && layerOverrides ? { layerOverrides } : {}),
+      ...(linetypeUnitFactor !== undefined ? { linetypeUnitFactor } : {}),
       loaded: true,
-      ...fresh,
-    } as XrefEntity;
+      entities,
+      layers,
+    };
   });
+  const patterns = definition?.patterns;
   return {
     ...next,
+    ...(patterns ? { settings: { ...next.settings, linetypePatterns: { ...next.settings.linetypePatterns, ...patterns } } } : {}),
     modifiedAt: new Date().toISOString(),
   };
 }
