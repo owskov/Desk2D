@@ -1014,3 +1014,300 @@ export function syncAssociativeHatches(
     return (exactLoops ? { ...next, exactLoops } : next) as CadEntity;
   }, prev);
 }
+
+function resolveOldRefAnchor(source: CadEntity | undefined, ref: Ref, fallback?: Point2D): Point2D | undefined {
+  if (!source) return fallback;
+  switch (source.type) {
+    case 'line':
+      if (ref.pointRole === 'p1') return source.p1;
+      if (ref.pointRole === 'p2') return source.p2;
+      if (ref.pointRole === 'midpoint') return scale(add(source.p1, source.p2), 0.5);
+      return fallback;
+    case 'arc': {
+      if (ref.pointRole === 'center') return source.center;
+      const ends = arcEndpoints(source);
+      if (ref.pointRole === 'start') return ends.start;
+      if (ref.pointRole === 'end') return ends.end;
+      if (ref.pointRole === 'midpoint') return arcMidpoint(source);
+      if (ref.pointRole === 'rim') return source.center;
+      return fallback;
+    }
+    case 'polyline': {
+      if (ref.pointRole === 'vertex' && ref.vertexIndex !== undefined) {
+        return source.vertices[ref.vertexIndex] ?? fallback;
+      }
+      if (ref.vertexIndex !== undefined && (ref.pointRole === 'center' || ref.pointRole === 'rim')) {
+        const segArc = polylineSegmentArc(source, ref.vertexIndex);
+        return segArc?.center ?? fallback;
+      }
+      return fallback;
+    }
+    default:
+      return fallback;
+  }
+}
+
+function rebindSingleDimRefAfterJoin(
+  ref: Ref | undefined,
+  currentPt: Point2D | undefined,
+  prevById: ReadonlyMap<string, CadEntity>,
+  consumedToJoined: ReadonlyMap<string, CadEntity>,
+  matchTol: number,
+): Ref | undefined {
+  if (!ref) return ref;
+  const target = consumedToJoined.get(ref.entityId);
+  if (!target) return ref;
+  const oldEnt = prevById.get(ref.entityId);
+  const anchorPt = resolveOldRefAnchor(oldEnt, ref, currentPt);
+
+  if (target.type === 'polyline') {
+    if (ref.pointRole === 'center' || ref.pointRole === 'rim') {
+      const centerPt = anchorPt ?? currentPt;
+      if (!centerPt) return undefined;
+      const segCount = target.closed ? target.vertices.length : target.vertices.length - 1;
+      let bestSeg = -1;
+      let bestD = matchTol;
+      for (let s = 0; s < segCount; s++) {
+        const segArc = polylineSegmentArc(target, s);
+        if (!segArc) continue;
+        const d = dist(centerPt, segArc.center);
+        if (d <= bestD) {
+          bestD = d;
+          bestSeg = s;
+        }
+      }
+      if (bestSeg < 0) return undefined;
+      return { ...ref, entityId: target.id, vertexIndex: bestSeg };
+    }
+    if (ref.pointRole === 'edge') {
+      if (!oldEnt) return undefined;
+      const oldEdge = oldEnt.type === 'line'
+        ? { p: oldEnt.p1, q: oldEnt.p2 }
+        : edgeOfRef(oldEnt, ref);
+      if (!oldEdge) return undefined;
+      const segCount = target.closed ? target.vertices.length : target.vertices.length - 1;
+      for (let s = 0; s < segCount; s++) {
+        if (polylineSegmentBulge(target, s)) continue;
+        const a = target.vertices[s];
+        const b = target.vertices[polylineSegmentEnd(target, s)];
+        if (
+          (dist(oldEdge.p, a) <= matchTol && dist(oldEdge.q, b) <= matchTol) ||
+          (dist(oldEdge.p, b) <= matchTol && dist(oldEdge.q, a) <= matchTol)
+        ) {
+          return { entityId: target.id, pointRole: 'edge', vertexIndex: s };
+        }
+      }
+      return undefined;
+    }
+    if (!anchorPt || ref.pointRole === 'midpoint') return undefined;
+    let bestIdx = -1;
+    let bestD = matchTol;
+    for (let i = 0; i < target.vertices.length; i++) {
+      const d = dist(anchorPt, target.vertices[i]);
+      if (d <= bestD) {
+        bestD = d;
+        bestIdx = i;
+      }
+    }
+    return bestIdx >= 0 ? { entityId: target.id, pointRole: 'vertex', vertexIndex: bestIdx } : undefined;
+  }
+
+  if (target.type === 'line') {
+    if (ref.pointRole === 'edge') return { entityId: target.id, pointRole: 'edge' };
+    if (!anchorPt) return undefined;
+    if (dist(anchorPt, target.p1) <= matchTol) return { entityId: target.id, pointRole: 'p1' };
+    if (dist(anchorPt, target.p2) <= matchTol) return { entityId: target.id, pointRole: 'p2' };
+    if (dist(anchorPt, scale(add(target.p1, target.p2), 0.5)) <= matchTol) {
+      return { entityId: target.id, pointRole: 'midpoint' };
+    }
+    return undefined;
+  }
+
+  if (target.type === 'arc') {
+    if (ref.pointRole === 'center') return { entityId: target.id, pointRole: 'center' };
+    if (ref.pointRole === 'rim') return { ...ref, entityId: target.id, vertexIndex: undefined };
+    if (!anchorPt) return undefined;
+    const ends = arcEndpoints(target);
+    if (dist(anchorPt, ends.start) <= matchTol) return { entityId: target.id, pointRole: 'start' };
+    if (dist(anchorPt, ends.end) <= matchTol) return { entityId: target.id, pointRole: 'end' };
+    return undefined;
+  }
+
+  return undefined;
+}
+
+/**
+ * Rebind associative dimensions and composite associative hatches whose source entities were merged by JOIN
+ * (or 1-click gap-tolerance JOIN) onto the newly created polyline / line / arc entity.
+ */
+export function rebindAssociativeRefsAfterJoin(
+  prevDoc: CadDocument,
+  nextDoc: CadDocument,
+  joined: readonly CadEntity[],
+  consumedIdsByChain: readonly ReadonlySet<string>[],
+  gapTol = 1e-2,
+): CadDocument {
+  if (joined.length === 0 || consumedIdsByChain.length === 0) return nextDoc;
+  const hasAnyModel = nextDoc.entities.some((e) => isAssociativeDimension(e) || isAssociativeHatch(e));
+  const hasAnyLayout = nextDoc.layouts.some((l) => Boolean(l.paperEntities?.some(isAssociativeDimension)));
+  if (!hasAnyModel && !hasAnyLayout) return nextDoc;
+
+  const consumedToJoined = new Map<string, CadEntity>();
+  for (let i = 0; i < joined.length; i++) {
+    const chain = consumedIdsByChain[i];
+    if (!chain) continue;
+    for (const id of chain) consumedToJoined.set(id, joined[i]);
+  }
+  if (consumedToJoined.size === 0) return nextDoc;
+
+  const prevById = new Map(prevDoc.entities.map((e) => [e.id, e]));
+  const matchTol = Math.max(1e-2, gapTol * 1.5);
+
+  const rebindEntity = (ent: CadEntity): CadEntity => {
+    if (ent.type === 'dimension' && (ent.assocRef1 || ent.assocRef2 || ent.assocRef3)) {
+      const r1 = rebindSingleDimRefAfterJoin(ent.assocRef1, ent.p1, prevById, consumedToJoined, matchTol);
+      const r2 = rebindSingleDimRefAfterJoin(ent.assocRef2, ent.p2, prevById, consumedToJoined, matchTol);
+      const r3 = rebindSingleDimRefAfterJoin(ent.assocRef3, ent.p3, prevById, consumedToJoined, matchTol);
+      if (r1 !== ent.assocRef1 || r2 !== ent.assocRef2 || r3 !== ent.assocRef3) {
+        return { ...ent, assocRef1: r1, assocRef2: r2, assocRef3: r3 };
+      }
+      return ent;
+    }
+
+    if ((ent.type === 'hatch' || ent.type === 'gradient') && (ent.associativeIds?.length || ent.associativeLoopGroups?.length)) {
+      let changed = false;
+      const loopSlots = Math.max(ent.associativeIds?.length ?? 0, ent.associativeLoopGroups?.length ?? 0);
+      const nextIds: (string | null)[] = Array.from({ length: loopSlots }, (_, i) => ent.associativeIds?.[i] ?? null);
+      const nextGroups: (string[] | null)[] = Array.from(
+        { length: loopSlots },
+        (_, i) => (ent.associativeLoopGroups?.[i] ? ent.associativeLoopGroups[i]!.slice() : null),
+      );
+
+      for (let i = 0; i < loopSlots; i++) {
+        const single = nextIds[i];
+        if (single && consumedToJoined.has(single)) {
+          const repl = consumedToJoined.get(single)!;
+          nextIds[i] = extractClosedLoop(repl) ? repl.id : null;
+          changed = true;
+        }
+        const group = nextGroups[i];
+        if (group && group.some((sid) => consumedToJoined.has(sid))) {
+          const mapped: string[] = [];
+          const seen = new Set<string>();
+          for (const sid of group) {
+            const nextId = consumedToJoined.get(sid)?.id ?? sid;
+            if (!seen.has(nextId)) {
+              seen.add(nextId);
+              mapped.push(nextId);
+            }
+          }
+          if (mapped.length === 1) {
+            const sole = joined.find((j) => j.id === mapped[0]);
+            if (sole && extractClosedLoop(sole)) {
+              nextIds[i] = sole.id;
+              nextGroups[i] = null;
+              changed = true;
+              continue;
+            }
+          }
+          nextGroups[i] = mapped;
+          changed = true;
+        }
+      }
+      if (!changed) return ent;
+      const keepIds = nextIds.some((id) => id !== null) ? nextIds : undefined;
+      const keepGroups = nextGroups.some((g) => g !== null && g.length > 0) ? nextGroups : undefined;
+      const { associativeIds: _a, associativeLoopGroups: _g, ...rest } = ent;
+      void _a;
+      void _g;
+      return {
+        ...rest,
+        ...(keepIds ? { associativeIds: keepIds } : {}),
+        ...(keepGroups ? { associativeLoopGroups: keepGroups } : {}),
+      } as CadEntity;
+    }
+
+    return ent;
+  };
+
+  let modelChanged = false;
+  const entities = nextDoc.entities.map((e) => {
+    const u = rebindEntity(e);
+    if (u !== e) modelChanged = true;
+    return u;
+  });
+
+  let layoutsChanged = false;
+  const layouts = nextDoc.layouts.map((l) => {
+    if (!l.paperEntities?.some(isAssociativeDimension)) return l;
+    let lc = false;
+    const paperEntities = l.paperEntities.map((e) => {
+      const u = rebindEntity(e);
+      if (u !== e) lc = true;
+      return u;
+    });
+    if (!lc) return l;
+    layoutsChanged = true;
+    return { ...l, paperEntities };
+  });
+
+  return modelChanged || layoutsChanged ? { ...nextDoc, entities, layouts } : nextDoc;
+}
+
+/**
+ * When 1-click closePolylineGap closes an open contour by merging its duplicate closing endpoint onto vertex 0,
+ * remap any associative dimension attached to that dropped last vertex onto vertex 0 so it stays bound.
+ */
+export function rebindAssociativeRefsAfterClosePolyline(
+  doc: CadDocument,
+  oldPoly: Extract<CadEntity, { type: 'polyline' }>,
+  closedPoly: Extract<CadEntity, { type: 'polyline' }>,
+): CadDocument {
+  if (closedPoly.vertices.length >= oldPoly.vertices.length || closedPoly.vertices.length === 0) return doc;
+  const droppedIdx = oldPoly.vertices.length - 1;
+  const v0 = closedPoly.vertices[0];
+  const remapRef = (ref: Ref | undefined): { ref: Ref | undefined; remapped: boolean } => {
+    if (!ref || ref.entityId !== oldPoly.id || ref.pointRole !== 'vertex') return { ref, remapped: false };
+    if (ref.vertexIndex === droppedIdx) return { ref: { ...ref, vertexIndex: 0 }, remapped: true };
+    return { ref, remapped: false };
+  };
+  const remapDim = (ent: CadEntity): CadEntity => {
+    if (ent.type !== 'dimension' || !(ent.assocRef1 || ent.assocRef2 || ent.assocRef3)) return ent;
+    const m1 = remapRef(ent.assocRef1);
+    const m2 = remapRef(ent.assocRef2);
+    const m3 = remapRef(ent.assocRef3);
+    if (m1.remapped || m2.remapped || m3.remapped) {
+      return {
+        ...ent,
+        assocRef1: m1.ref,
+        assocRef2: m2.ref,
+        assocRef3: m3.ref,
+        ...(m1.remapped ? { p1: { x: v0.x, y: v0.y } } : {}),
+        ...(m2.remapped ? { p2: { x: v0.x, y: v0.y } } : {}),
+        ...(m3.remapped ? { p3: { x: v0.x, y: v0.y } } : {}),
+      };
+    }
+    return ent;
+  };
+
+  let modelChanged = false;
+  const entities = doc.entities.map((e) => {
+    const u = remapDim(e);
+    if (u !== e) modelChanged = true;
+    return u;
+  });
+  let layoutsChanged = false;
+  const layouts = doc.layouts.map((l) => {
+    if (!l.paperEntities?.some(isAssociativeDimension)) return l;
+    let lc = false;
+    const paperEntities = l.paperEntities.map((e) => {
+      const u = remapDim(e);
+      if (u !== e) lc = true;
+      return u;
+    });
+    if (!lc) return l;
+    layoutsChanged = true;
+    return { ...l, paperEntities };
+  });
+  return modelChanged || layoutsChanged ? { ...doc, entities, layouts } : doc;
+}

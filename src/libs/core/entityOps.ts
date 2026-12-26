@@ -8946,13 +8946,18 @@ export const joinedEntityStyle = (tmpl: CadEntity) => ({
 export function joinEntitiesForCommand(
   entities: readonly CadEntity[],
   tol = 1e-3,
-): { joined: (PolylineEntity | LineEntity | ArcEntity)[]; consumedIds: Set<string> } {
+): {
+  joined: (PolylineEntity | LineEntity | ArcEntity)[];
+  consumedIds: Set<string>;
+  consumedIdsByChain: Set<string>[];
+} {
   const { joined: rawJoined, consumedIds: rawConsumed, consumedIdsByChain } = joinEntities(entities, tol, false);
   const byId = new Map<string, CadEntity>();
   for (const e of entities) byId.set(e.id, e);
 
   const consumedIds = new Set<string>(rawConsumed);
   const out: (PolylineEntity | LineEntity | ArcEntity)[] = [];
+  const outConsumedByChain: Set<string>[] = [];
 
   for (let i = 0; i < rawJoined.length; i++) {
     const poly = rawJoined[i];
@@ -9000,6 +9005,7 @@ export function joinEntitiesForCommand(
               p1: { x: pStart.x, y: pStart.y },
               p2: { x: pEnd.x, y: pEnd.y },
             });
+            outConsumedByChain.push(chainIds ?? new Set<string>());
             continue;
           }
         }
@@ -9050,6 +9056,7 @@ export function joinEntitiesForCommand(
               endAngle: outEnd,
               clockwise: false,
             });
+            outConsumedByChain.push(chainIds ?? new Set<string>());
             continue;
           }
         }
@@ -9064,6 +9071,7 @@ export function joinEntitiesForCommand(
       vertices: poly.vertices,
       closed: poly.closed,
     });
+    outConsumedByChain.push(chainIds ?? new Set<string>());
   }
 
   // 4. Standalone overlapping collinear line groups not chained to any third object
@@ -9082,9 +9090,10 @@ export function joinEntitiesForCommand(
       p1: { x: merged.p1.x, y: merged.p1.y },
       p2: { x: merged.p2.x, y: merged.p2.y },
     });
+    outConsumedByChain.push(new Set<string>([keepId, ...merged.alsoConsumes]));
   }
 
-  return { joined: out, consumedIds };
+  return { joined: out, consumedIds, consumedIdsByChain: outConsumedByChain };
 }
 
 /**

@@ -439,6 +439,8 @@ import {
   paramMsg,
   syncAssociativeDimensions,
   syncAssociativeHatches,
+  rebindAssociativeRefsAfterJoin,
+  rebindAssociativeRefsAfterClosePolyline,
   dimensionValueMustBePositive,
   makeDimensionDriven,
   makeDimensionDriving,
@@ -8033,7 +8035,8 @@ export const App: React.FC = () => {
                     closedPolyId = updated.id;
                     const nextEntities = d.entities.slice();
                     nextEntities[idx] = updated;
-                    return pruneOrphanedConstraints({ ...d, entities: nextEntities });
+                    const pruned = pruneOrphanedConstraints({ ...d, entities: nextEntities });
+                    return rebindAssociativeRefsAfterClosePolyline(pruned, target, updated);
                   },
                   true,
                   {
@@ -8111,7 +8114,7 @@ export const App: React.FC = () => {
                 commitDocChange(
                   (d) => {
                     const live = d.entities.filter((e) => idSet.has(e.id) && isJoinableEntity(e));
-                    const { joined, consumedIds } = joinEntities(live, tol * (1 + 1e-6));
+                    const { joined, consumedIds, consumedIdsByChain } = joinEntities(live, tol * (1 + 1e-6));
                     if (joined.length === 0) return d;
                     joinedCount = joined.length;
                     closedCount = joined.filter((e) => e.closed).length;
@@ -8126,10 +8129,11 @@ export const App: React.FC = () => {
                       remainingIds = pool.map((e) => e.id);
                     }
                     remainingSelfGap = measureSelfCloseGap(joined, 1e-3);
-                    return pruneOrphanedConstraints({
+                    const pruned = pruneOrphanedConstraints({
                       ...d,
                       entities: [...d.entities.filter((e) => !consumedIds.has(e.id)), ...joined],
                     });
+                    return rebindAssociativeRefsAfterJoin(d, pruned, joined, consumedIdsByChain, tol);
                   },
                   true,
                   {

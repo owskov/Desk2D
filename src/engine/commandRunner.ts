@@ -227,6 +227,7 @@ import {
   InferredConstraintPreview,
   type InteractiveConstraintPickSpec,
   pruneOrphanedConstraints,
+  rebindAssociativeRefsAfterJoin,
   countRulesUsing,
   rulesRemovedLogs,
   resolveCoincidentPointIndices,
@@ -3011,7 +3012,7 @@ function startCommandInner(
         };
       }
 
-      const { joined, consumedIds } = joinEntitiesForCommand(joinable);
+      const { joined, consumedIds, consumedIdsByChain } = joinEntitiesForCommand(joinable);
       if (joined.length === 0) {
         const nearestGap = measureNearestOpenGap(joinable);
         if (nearestGap) {
@@ -3141,11 +3142,13 @@ function startCommandInner(
       const summary = detailParts.length > 0 ? `${baseText} (${detailParts.join('; ')}).` : `${baseText}.`;
       return {
         nextState: null,
-        docPatch: (d) =>
-          pruneOrphanedConstraints({
+        docPatch: (d) => {
+          const pruned = pruneOrphanedConstraints({
             ...d,
             entities: [...d.entities.filter((e) => !consumedIds.has(e.id)), ...joined],
-          }),
+          });
+          return rebindAssociativeRefsAfterJoin(d, pruned, joined, consumedIdsByChain);
+        },
         pushUndo: true,
         undoLabel: `Join (${consumedIds.size} → ${joined.length})`,
         outcome: {
