@@ -211,22 +211,20 @@ function parseInlineStyle(styleStr: string | undefined): Record<string, string> 
   return out;
 }
 
-function parsePhysicalMm(val: string | undefined, dpi = 96): { mm: number; hasPhysicalUnit: boolean } | null {
-  if (!val) return null;
-  const m = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*(mm|cm|m|in|pt|pc|px)?\s*$/i.exec(val);
-  if (!m) return null;
-  const n = Number(m[1]);
-  if (!Number.isFinite(n)) return null;
-  const u = (m[2] ?? 'px').toLowerCase();
-  switch (u) {
-    case 'mm': return { mm: n, hasPhysicalUnit: true };
-    case 'cm': return { mm: n * 10, hasPhysicalUnit: true };
-    case 'm': return { mm: n * 1000, hasPhysicalUnit: true };
-    case 'in': return { mm: n * 25.4, hasPhysicalUnit: true };
-    case 'pt': return { mm: (n * 25.4) / 72, hasPhysicalUnit: true };
-    case 'pc': return { mm: (n * 25.4) / 6, hasPhysicalUnit: true };
-    default: return { mm: (n * 25.4) / dpi, hasPhysicalUnit: false };
+/** The outer page has no containing viewport in a standalone file. A percentage there
+ * provides no absolute page size, but a viewBox can still supply the user space. */
+function pageLength(raw: string | undefined, dpi: number, em: number) {
+  if (raw === undefined || raw.trim() === 'auto') return null;
+  if (raw.trim().endsWith('%')) {
+    lengthInUserUnits(raw, 100, em); // Validate it even when the containing size is unknown.
+    return null;
   }
+  // Keep the importer's existing metre extension for page sizes only.
+  const metres = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*m$/i.exec(raw.trim());
+  const units = metres ? Number(metres[1]) * (96 / 0.0254) : lengthInUserUnits(raw, NaN, em);
+  if (!Number.isFinite(units)) throw INVALID_LENGTH;
+  const hasPhysicalUnit = !!metres || /(?:mm|cm|in|pt|pc)\s*$/i.test(raw);
+  return { units, mm: units * 25.4 / (hasPhysicalUnit ? 96 : dpi), hasPhysicalUnit };
 }
 
 // Resolve in the current SVG user space. Only toCad applies the document dpi and page transform.
@@ -626,6 +624,8 @@ function arcCenter(x1: number, y1: number, s: Extract<PathSeg, { k: 'A' }>) {
 // ---------------------------------------------------------------- viewport
 
 interface Viewport {
+  invalid?: boolean;
+  fontSize?: number;
   vbMinX: number;
   vbMinY: number;
   vbW: number;
@@ -649,8 +649,18 @@ function svgViewport(svgAttrs: Record<string, string> | null, dpi: number): View
     pageWidthMm: 0, pageHeightMm: 0, physical: false,
   };
   if (!svgAttrs) return v;
-  const physW = parsePhysicalMm(svgAttrs.width, dpi);
-  const physH = parsePhysicalMm(svgAttrs.height, dpi);
+  let physW, physH;
+  try {
+    const style = parseInlineStyle(svgAttrs.style);
+    v.fontSize = computedFontSize(style['font-size'] ?? svgAttrs['font-size']);
+    const em = v.fontSize ?? INITIAL_EM;
+    physW = pageLength(svgAttrs.width, dpi, em);
+    physH = pageLength(svgAttrs.height, dpi, em);
+  } catch (error) {
+    if (error !== INVALID_LENGTH) throw error;
+    v.invalid = true;
+    return v;
+  }
   const parRaw = (svgAttrs.preserveAspectRatio ?? 'xMidYMid meet').trim().split(/\s+/);
   const parAlign = parRaw[0] || 'xMidYMid';
   const parMeetSlice = parRaw[1] || 'meet';
@@ -695,10 +705,9 @@ function svgViewport(svgAttrs: Record<string, string> | null, dpi: number): View
     }
   } else {
     // Without a viewBox one user unit is one px; width/height only set the page.
-    if (physH && physH.mm > 0) {
-      v.vbH = physH.mm * dpi / 25.4;
-      v.viewportHeightMm = physH.mm;
-    }
+    v.vbW = physW?.units ?? 0;
+    v.vbH = physH?.units ?? 0;
+    v.viewportHeightMm = v.vbH * v.userToMmY;
     v.pageWidthMm = physW?.mm ?? 0;
     v.pageHeightMm = physH?.mm ?? 0;
   }
@@ -706,9 +715,7 @@ function svgViewport(svgAttrs: Record<string, string> | null, dpi: number): View
 }
 
 /** Matrix that maps a viewBox into a box of w × h user units (nested <svg>, <symbol> via <use>). */
-function viewBoxMatrix(attrs: Record<string, string>, w: number, h: number): Matrix2D | null {
-  const vb = viewBox(attrs);
-  if (!vb || !(w > 0) || !(h > 0)) return null;
+function viewBoxMatrix(attrs: Record<string, string>, vb: number[], w: number, h: number): Matrix2D {
   const [minX, minY, vw, vh] = vb;
   const par = (attrs.preserveAspectRatio ?? 'xMidYMid meet').trim().split(/\s+/);
   const align = par[0] || 'xMidYMid';
@@ -770,29 +777,44 @@ function svgTextLines(
   x0: number,
   y0: number,
   ctx: WalkCtx,
+  skipped: SvgSkippedCounts,
 ): Array<{ x: number; y: number; text: string; fontSize?: number; fontFamily?: string }> {
   const lines: Array<{ x: number; y: number; text: string; fontSize?: number; fontFamily?: string }> = [{ x: x0, y: y0, text: '' }];
-  const re = /<tspan\b([^>]*?)(\/?)>|<\/tspan\s*>|<[^>]*>|([^<]+)/gi;
+  const re = /<(?:svg:)?tspan\b([^>]*?)(\/?)>|<\/(?:svg:)?tspan\s*>|<[^>]*>|([^<]+)/gi;
+  const fonts = [ctx.fontSize];
+  let skipDepth = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(inner))) {
     const cur = lines[lines.length - 1];
-    if (m[3] !== undefined) {
+    if (m[0].startsWith('</') && /^<\/(?:svg:)?tspan\b/i.test(m[0])) {
+      if (skipDepth) skipDepth--;
+      else if (fonts.length > 1) fonts.pop();
+    } else if (skipDepth) {
+      if (m[1] !== undefined && !m[2]) skipDepth++;
+    } else if (m[3] !== undefined) {
       cur.text += decodeXmlEntities(m[3]);
-    } else if (m[1] !== undefined) {
+    } else if (m[1] !== undefined && !m[2]) {
       const a = parseAttrs(m[1]);
       const st = parseInlineStyle(a.style);
-      const lineFs = computedFontSize(st['font-size'] ?? a['font-size'], ctx.fontSize);
-      const em = lineFs ?? INITIAL_EM;
-      const lineFf = st['font-family'] ?? a['font-family'];
-      if (a.x === undefined && a.y === undefined && a.dx === undefined && a.dy === undefined) continue;
-      const x = (a.x === undefined ? cur.x : firstCoord(a.x, ctx.width, em)) + firstCoord(a.dx, ctx.width, em);
-      const y = (a.y === undefined ? cur.y : firstCoord(a.y, ctx.height, em)) + firstCoord(a.dy, ctx.height, em);
-      if (cur.text.trim()) lines.push({ x, y, text: '', fontSize: lineFs, fontFamily: lineFf });
-      else {
-        cur.x = x;
-        cur.y = y;
-        if (lineFs !== undefined) cur.fontSize = lineFs;
-        if (lineFf !== undefined) cur.fontFamily = lineFf;
+      try {
+        const fontSize = computedFontSize(st['font-size'] ?? a['font-size'], fonts[fonts.length - 1]);
+        const em = fontSize ?? INITIAL_EM;
+        const x = (a.x === undefined ? cur.x : firstCoord(a.x, ctx.width, em)) + firstCoord(a.dx, ctx.width, em);
+        const y = (a.y === undefined ? cur.y : firstCoord(a.y, ctx.height, em)) + firstCoord(a.dy, ctx.height, em);
+        fonts.push(fontSize);
+        if (a.x === undefined && a.y === undefined && a.dx === undefined && a.dy === undefined) continue;
+        const fontFamily = st['font-family'] ?? a['font-family'];
+        if (cur.text.trim()) lines.push({ x, y, text: '', fontSize, fontFamily });
+        else {
+          cur.x = x;
+          cur.y = y;
+          if (fontSize !== undefined) cur.fontSize = fontSize;
+          if (fontFamily !== undefined) cur.fontFamily = fontFamily;
+        }
+      } catch (error) {
+        if (error !== INVALID_LENGTH) throw error;
+        skipped.invalidLengths++;
+        skipDepth = 1;
       }
     }
   }
@@ -1181,10 +1203,11 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       color: resolvedColor,
       fill,
       fontSize: computedFontSize(style['font-size'] ?? attrs['font-size'], parent.fontSize),
-      strokeWidth: resolveStrokeWidth(style['stroke-width'] ?? attrs['stroke-width'], parent),
       fontFamily: style['font-family'] ?? attrs['font-family'] ?? parent.fontFamily,
       textAnchor: style['text-anchor'] ?? attrs['text-anchor'] ?? parent.textAnchor,
     };
+    const strokeWidth = style['stroke-width'] ?? attrs['stroke-width'];
+    if (tag !== 'svg') ctx.strokeWidth = resolveStrokeWidth(strokeWidth, ctx);
     const em = ctx.fontSize ?? INITIAL_EM;
     const xLength = (v?: string) => lengthInUserUnits(v, ctx.width, em);
     const yLength = (v?: string) => lengthInUserUnits(v, ctx.height, em);
@@ -1214,10 +1237,13 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
         const h = attrs.height === undefined || attrs.height === 'auto' ? ctx.height : yLength(attrs.height);
         if (w <= 0 || h <= 0) return;
         mat = matMultiply(mat, matTranslate(x, y));
-        const vbm = viewBoxMatrix(attrs, w, h);
-        if (vbm) mat = matMultiply(mat, vbm);
         const box = viewBox(attrs);
-        walk(node, { ...ctx, matrix: mat, width: box?.[2] ?? w, height: box?.[3] ?? h });
+        if (box && w > 0 && h > 0) mat = matMultiply(mat, viewBoxMatrix(attrs, box, w, h));
+        ctx.matrix = mat;
+        ctx.width = box?.[2] ?? w;
+        ctx.height = box?.[3] ?? h;
+        ctx.strokeWidth = resolveStrokeWidth(strokeWidth, ctx);
+        walk(node, ctx);
         return;
       }
       case 'use': {
@@ -1276,7 +1302,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
         const h = yLength(attrs.height === 'auto' ? undefined : attrs.height);
         if (!(w > 0 && h > 0)) return;
         // Desk2D's page background is not part of the drawing.
-        if (ownSvg && node === svgNode?.children.find((ch) => ch.tag === 'rect') && !attrs.stroke && vp.vbW > 0 &&
+        if (ownSvg && svgAttrs?.viewBox && node === svgNode?.children.find((ch) => ch.tag === 'rect') && !attrs.stroke && vp.vbW > 0 &&
           Math.abs(x - vp.vbMinX) <= 1e-6 * vp.vbW && Math.abs(y - vp.vbMinY) <= 1e-6 * vp.vbH &&
           Math.abs(w - vp.vbW) <= 1e-6 * vp.vbW && Math.abs(h - vp.vbH) <= 1e-6 * vp.vbH) {
           skipped.fills--;
@@ -1393,7 +1419,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
         const anchor = ctx.textAnchor;
         const x = firstCoord(attrs.x, ctx.width, em) + firstCoord(attrs.dx, ctx.width, em);
         const y = firstCoord(attrs.y, ctx.height, em) + firstCoord(attrs.dy, ctx.height, em);
-        const lines = svgTextLines(inner, x, y, ctx);
+        const lines = svgTextLines(inner, x, y, ctx, skipped);
         const ma = mat.a * scaleX * k;
         const mb = -mat.b * scaleY * k;
         const mc = mat.c * scaleX * k;
@@ -1444,13 +1470,8 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
   if (svgNode) {
     const rootStyle = parseInlineStyle(svgAttrs?.style);
     try {
-      rootCtx.fontSize = computedFontSize(rootStyle['font-size'] ?? svgAttrs?.['font-size']);
-      const em = rootCtx.fontSize ?? INITIAL_EM;
-      if (!viewBox(svgNode.attrs)) {
-        const pageLength = (raw?: string) => !raw || raw === 'auto' || raw.endsWith('%') ? NaN : lengthInUserUnits(raw, NaN, em);
-        rootCtx.width = pageLength(svgAttrs?.width);
-        rootCtx.height = pageLength(svgAttrs?.height);
-      }
+      if (vp.invalid) throw INVALID_LENGTH;
+      rootCtx.fontSize = vp.fontSize;
       walk(svgNode, {
         ...rootCtx,
         matrix: parseSvgTransform(svgAttrs?.transform),

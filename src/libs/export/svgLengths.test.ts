@@ -62,4 +62,19 @@ describe('SVG local units', () => {
     expect(r.entityCount).toBe(2);
     expect(read('<line x2="50%"/>', '').entityCount).toBe(0);
   });
+
+  it('keeps valid spans around an invalid position and uses the font of the current element', () => {
+    const r = read(`<text x="1em">A<tspan x="oops">B</tspan><tspan x="20%">C</tspan></text>
+      <line font-size="8" stroke="black" stroke-width=".25em" x2="50%"/>`, 'width="10em" height="4em" font-size="20"');
+    expect(r.skipped.invalidLengths).toBe(1);
+    expect(r.doc.entities).toMatchObject([
+      { text: 'A', position: { x: 20 } }, { text: 'C', position: { x: 40 } }, { lineweight: 2, p2: { x: 100 } },
+    ]);
+  });
+
+  it('does not silently invent a scale for an unreadable page size', () => {
+    const r = read('<line x2="50%"/>', 'width="calc(10px + 3px)" viewBox="0 0 200 100"');
+    expect(r.entityCount).toBe(0);
+    expect(r.skipped.invalidLengths).toBe(1);
+  });
 });
