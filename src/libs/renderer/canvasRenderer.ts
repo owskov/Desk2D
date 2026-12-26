@@ -54,8 +54,10 @@ import {
   HatchEntity,
   isAdaptiveColor7,
   resolvePlotEntityColorAndWeight,
+  resolvePlotInlineTextColor,
   resolvePlotGradientColor,
   SheetPlotColorContext,
+  type InlineTextColor,
   SplineEntity,
   isEntityLocked,
   hasRichMTextCodes,
@@ -149,6 +151,7 @@ import {
   fitPlotViewport,
   sheetHasOwnTitleArea,
   titleBlockTexts,
+  titleBlockColumns,
   viewportModelCullBounds,
 } from '@core/paperSheet';
 import type { AppLanguage } from '@core/i18n';
@@ -3031,7 +3034,11 @@ function drawEntity(
             const spItalic = sp.italic ? 'italic ' : '';
             const inlineColor = dc.selected || dc.monochrome || dc.forceColor ? undefined : sp.color;
             let spColor = inlineColor ?? color;
-            if (inlineColor && screenInk) spColor = screenInkColor(inlineColor, dc.theme);
+            // On a sheet (Paper Space, the PDF dialog's preview) a coloured run shows as the PDF prints it
+            // (mtext-farver-udskrift-01); Model Space on screen is unchanged.
+            if (sp.color && dc.plotCtx && !dc.selected && !dc.forceColor && !dc.ghost) {
+              spColor = resolvePlotInlineTextColor(entity, doc, dc.plotCtx, sp as InlineTextColor);
+            } else if (inlineColor && screenInk) spColor = screenInkColor(inlineColor, dc.theme);
             else if (inlineColor && dc.theme === 'light' && (spColor.toLowerCase() === '#e6edf3' || spColor.toLowerCase() === '#ffffff')) {
               spColor = '#111827';
             }
@@ -4256,14 +4263,16 @@ export function renderPaperSpaceLayout(
     ctx.lineWidth = 1;
     ctx.strokeRect(sx + margin, tbY, tbW, tbH);
 
-    const c1 = sx + margin + tbW * 0.48;
-    const c2 = sx + margin + tbW * 0.72;
-    const c3 = sx + margin + tbW * 0.88;
+    const cols = titleBlockColumns(layout);
+    const at = (f: number) => sx + margin + tbW * f;
     ctx.beginPath();
-    ctx.moveTo(c1, tbY); ctx.lineTo(c1, tbY + tbH);
-    ctx.moveTo(c2, tbY); ctx.lineTo(c2, tbY + tbH);
-    ctx.moveTo(c3, tbY); ctx.lineTo(c3, tbY + tbH);
-    ctx.moveTo(c1, tbY + tbH * 0.5); ctx.lineTo(sx + margin + tbW, tbY + tbH * 0.5);
+    for (const f of [cols.number, cols.material, cols.scale, cols.sheet]) {
+      if (f === undefined) continue;
+      ctx.moveTo(at(f), tbY); ctx.lineTo(at(f), tbY + tbH);
+    }
+    for (const [a, b] of cols.middle) {
+      ctx.moveTo(at(a), tbY + tbH * 0.5); ctx.lineTo(at(b), tbY + tbH * 0.5);
+    }
     ctx.stroke();
 
     // The same texts as the PDF, at the same place on the paper, with capitals as tall as the PDF's (pdf-alle-ark-01,

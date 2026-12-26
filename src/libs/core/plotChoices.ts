@@ -21,7 +21,7 @@ import type { LayoutConfig, PlotAreaChoice } from './types';
 /** The page choices the PDF dialog keeps across openings (excludes `tiledPrint`, which is one-file only). */
 export const PLOT_CHOICE_FIELDS = [
   'name', 'paperSize', 'orientation', 'scale', 'monochrome', 'plotStyleName', 'autoDarkenLightColors', 'pageMargin', 'showTitleBlock', 'title', 'autoTitle',
-  'drawingNumber', 'author', 'revision', 'includeLayers', 'pdfA', 'tileOverlapMm', 'tileCropMarks', 'tileScale',
+  'drawingNumber', 'author', 'revision', 'material', 'includeLayers', 'pdfA', 'tileOverlapMm', 'tileCropMarks', 'tileScale',
 ] as const satisfies readonly (keyof LayoutConfig)[];
 /** Fields compared on the sheet itself to detect external changes (includes `tiledPrint` so the sheet wins). */
 const SHEET_COMPARE_FIELDS = [...PLOT_CHOICE_FIELDS, 'tiledPrint'] as const satisfies readonly (keyof LayoutConfig)[];

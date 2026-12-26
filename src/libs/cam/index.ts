@@ -8,6 +8,7 @@ export * from './nestingBatch';
 export * from './engraveText';
 export * from './nestRemnant';
 export * from './nestExport';
+export * from './kerfCutFile';
 export * from './nestLeftOut';
 export * from './nestSheetFiles';
 export * from './nestPrep';

@@ -1,5 +1,5 @@
 /**
- * FINDBLOCKS (Insert › Find Blocks, Preview): select one copy of repeated geometry, Desk2D finds every exact copy
+ * FINDBLOCKS (Insert › Find Blocks): select one copy of repeated geometry, Desk2D finds every exact copy
  * (moved and/or rotated, never mirrored or scaled) and turns them all into insertions of one new block.
  *
  * Steps: pick objects (verb-first) → search → "Block name <Block_n> or [Tolerance]" with the copies highlighted → one

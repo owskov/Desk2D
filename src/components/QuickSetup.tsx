@@ -94,7 +94,15 @@ export function StartupFields({
   compact,
   languageChoice,
   onQuickPickTemplate,
-}: Props & { compact?: boolean; onQuickPickTemplate?: (p: StartupPreferences) => void }) {
+  myTemplates,
+  templatesOnly,
+}: Props & {
+  compact?: boolean; onQuickPickTemplate?: (p: StartupPreferences) => void;
+  /** The user's own templates (browser edition), shown as one more group under Start with. */
+  myTemplates?: React.ReactNode;
+  /** Day 2 and later: only the drawings to start with, not the settings asked on the first start. */
+  templatesOnly?: boolean;
+}) {
   // Texts stay in the loaded language; every change carries the language picked in the list.
   const lang = shown.language;
   const value = languageChoice ? { ...shown, language: languageChoice } : shown;
@@ -196,6 +204,7 @@ export function StartupFields({
             })}
           </div>
         </div>
+        {myTemplates}
       </div>
     ) : (
       <label>{tr('Start with')}
@@ -224,7 +233,7 @@ export function StartupFields({
         </select>
       </label>
     )}
-    {compact ? <div className="startup-compact-row">{optionControls}</div> : optionControls}
+    {templatesOnly ? null : compact ? <div className="startup-compact-row">{optionControls}</div> : optionControls}
     <label className="startup-visibility">
       <input type="checkbox" checked={value.hideWelcome} onChange={e => onChange({ ...value, hideWelcome: e.target.checked })} />
       {tr("Don't show the welcome screen at startup")}
@@ -251,10 +260,18 @@ function getQuickSetupFocusables(container: HTMLElement | null): HTMLElement[] {
   );
 }
 
-export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSkip, usageCounterEnabled, onDisableUsage, recovery, languageChoice }: Props & {
+export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSkip, usageCounterEnabled, onDisableUsage, recovery, languageChoice,
+  returning, recent, myTemplates, onShowSetup }: Props & {
   usageCounterEnabled: boolean;
   /** gendan-besked-01: unsaved work found at start, shown first. */
   recovery?: React.ReactNode;
+  /** seneste-filer-web: a later start (Quick setup was answered before) shows Welcome back, not the settings again. */
+  returning?: boolean;
+  /** Recent Drawings (browser edition), after unsaved work. */
+  recent?: React.ReactNode;
+  myTemplates?: React.ReactNode;
+  /** Opens the full Quick setup from Welcome back. */
+  onShowSetup?: () => void;
   onDisableUsage: () => void;
   manual: boolean; onSkip: () => void; onAccept: (draft?: StartupPreferences) => void; onDismiss: (reason: 'outside' | 'cancel') => void }) {
   const box = useRef<HTMLDivElement>(null);
@@ -304,27 +321,39 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
   return <div id="quick-setup" className="quick-setup" role="dialog" aria-labelledby="quick-title" ref={box} onKeyDown={e => e.stopPropagation()}>
     <div className="quick-setup-body">
       {recovery}
-      <div className="quick-setup-header">
-        <h3 id="quick-title">{tr('Quick setup')}</h3>
-        <p>{manual
-          ? tr('Your open drawings will stay unchanged.')
-          : tr('Use Welcome on the Home tab to reopen these settings anytime.')}</p>
-      </div>
-      {__DESK2D_ENABLE_MCP__ && <p className="quick-ai-hint">{tr('To use AI Chat, go to Settings → Show Preview / Experimental Features.')}</p>}
-      {/* Recent drawings will slot cleanly above StartupFields in a follow-up task. */}
+      {returning && !manual ? (
+        <div className="quick-setup-header">
+          <h3 id="quick-title">{tr('Welcome back')}</h3>
+          <p>{tr('Continue where you left off, or start a new drawing.')}</p>
+        </div>
+      ) : (
+        <div className="quick-setup-header">
+          <h3 id="quick-title">{tr('Quick setup')}</h3>
+          <p>{manual
+            ? tr('Your open drawings will stay unchanged.')
+            : tr('Use Welcome on the Home tab to reopen these settings anytime.')}</p>
+        </div>
+      )}
+      {recent}
+      {__DESK2D_ENABLE_MCP__ && !(returning && !manual) && <p className="quick-ai-hint">{tr('To use AI Chat, go to Settings → Show Preview / Experimental Features.')}</p>}
       <StartupFields
         compact
         value={value}
         onChange={onChange}
         languageChoice={languageChoice}
         onQuickPickTemplate={manual ? undefined : (next) => onAccept(next)}
+        myTemplates={myTemplates}
+        templatesOnly={returning && !manual}
       />
-      {usageCounterEnabled
+      {returning && !manual ? null : usageCounterEnabled
         ? <ProgressSettings lang={lang} onDisableUsage={onDisableUsage} />
         : <p className="progress-status" role="status">{trUi('Usage statistics are off. You can turn them on in Settings.', lang, 'usage')}</p>}
     </div>
     <div className="quick-actions">
-      <button className="btn-secondary" onClick={manual ? () => onDismiss('cancel') : onSkip}>{manual ? tr('Cancel') : tr('Skip')}</button>
+      {returning && !manual && onShowSetup && (
+        <button type="button" className="quick-setup-link" data-testid="welcome-show-setup" onClick={onShowSetup}>{tr('Quick setup…')}</button>
+      )}
+      <button className="btn-secondary" onClick={manual ? () => onDismiss('cancel') : onSkip}>{manual ? tr('Cancel') : returning ? tr('Close') : tr('Skip')}</button>
       <button className="btn-primary" onClick={() => onAccept()}>{manual ? tr('Save settings') : tr('Start drawing')}</button>
     </div>
   </div>;

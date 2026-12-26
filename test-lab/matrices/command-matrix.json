@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "4f28bf4d4d77100489e46dfa31e3bdd1ebb6bffd09a2e330d0d120233bede933",
-    "featureRegistry.ts": "de486d0f5c9d4d018955f9869fdea7304bf3e11ce0f5d4a8bfddd16c273eec1b"
+    "commands.ts": "1de10ebfc84a3d060e449249de2988b265d0e02bf4d678ff8eba3ca29cf265b0",
+    "featureRegistry.ts": "8c807a77ab260a5bf88401eab80a7742c15ef78998832e246da2ae8ca0175e70"
   },
   "cleanGroups": [
     {
@@ -87,13 +87,8 @@
     },
     {
       "id": "automation_scripting",
-      "graduated": false,
-      "previewCommands": [
-        "APPLOAD",
-        "SCRIPT",
-        "JSRUN",
-        "ALIASEDIT"
-      ]
+      "graduated": true,
+      "previewCommands": []
     },
     {
       "id": "compare_data_qa",
@@ -148,10 +143,8 @@
     },
     {
       "id": "find_blocks",
-      "graduated": false,
-      "previewCommands": [
-        "FINDBLOCKS"
-      ]
+      "graduated": true,
+      "previewCommands": []
     },
     {
       "id": "laser_box_maker",
@@ -168,7 +161,7 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T14:28:52.284Z",
+  "generatedAt": "2026-12-26T19:23:29.400Z",
   "totals": {
     "declared": 308,
     "v1Active": 305,
@@ -6381,7 +6374,7 @@
       "aliases": [
         "SCR"
       ],
-      "label": "Run .scr Script",
+      "label": "Run Script",
       "category": "express",
       "v1Active": true,
       "v2Active": true,

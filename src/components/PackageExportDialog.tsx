@@ -16,7 +16,7 @@ import { serializeDrawingDwg } from '@export/drawingDwg';
 import { dwgLossQuestion, dxfLossQuestion } from '@export/saveNotice';
 import { tUi } from '@core/i18n';
 import { dxfLosses, inspectDxfExport } from '@dxf/index';
-import { inspectNestExport, nestExportQuestionText, nestExportWarning, nestExportWarningLine, nestSheetsExportedLog, nestSheetsOnlyDoc } from '@cam/index';
+import { inspectNestExport, nestExportQuestionText, nestExportWarning, nestExportWarningLine, nestSheetsExportedLog, nestSheetsOnlyDoc, nestSheetsStaleKerf, staleKerfFileText, staleKerfRefreshLabel } from '@cam/index';
 import { NestExportChoice } from './NestExportChoice';
 import type { DwgR2000WriteReport } from '@dwg/r2000Writer';
 import { PdfExportButton } from './PdfExportButton';
@@ -94,6 +94,8 @@ export interface PackageExportDialogProps {
   onDownloadBlob: (blob: Blob, filename: string) => void;
   onLog: (lines: string[]) => void;
   onConfirmArrayCopy?: (message: string) => Promise<boolean>;
+  /** The one click when the sheets-only files would carry out-of-date kerf toolpaths: make them again in the drawing. */
+  onRefreshKerf?: () => void;
 }
 
 function sanitizeBase(name: string): string {
@@ -144,7 +146,7 @@ type SaveFilePicker = (options: {
   createWritable(): Promise<{ write(blob: Blob): Promise<void>; close(): Promise<void>; abort(): Promise<void> }>;
 }>;
 
-export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, initialTab, uiLang = 'en', onClose, onDownloadBlob, onLog, onConfirmArrayCopy }) => {
+export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, initialTab, uiLang = 'en', onClose, onDownloadBlob, onLog, onConfirmArrayCopy, onRefreshKerf }) => {
   const da = uiLang === 'da';
   const t = (en: string, dk: string) => trBi(en, dk, uiLang);
   const [mode, setMode] = useState<PackageMode>(resolvePackageMode(initialTab));
@@ -163,6 +165,9 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
   const [result, setResult] = useState<{ mode: PackageMode; rows: ResultRow[]; notes: string[]; savedToFile?: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  /** kerf-foraeldet-skaerefil-01: the sheets-only files were not written because of out-of-date kerf toolpaths. */
+  const [staleKerf, setStaleKerf] = useState(false);
+  useEffect(() => setStaleKerf(false), [doc]);
   const saveFilePicker = (window as Window & { showSaveFilePicker?: SaveFilePicker }).showSaveFilePicker;
 
   useEffect(() => {
@@ -191,6 +196,16 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
 
   const run = async (chooseFile = false) => {
     setError(null);
+    setStaleKerf(false);
+    // A sheet file never carries an out-of-date kerf toolpath: nothing is written (the same rule as the G-code).
+    const staleSheets = (mode === 'etransmit' || mode === 'dwg') && nestInfo.ask && nestSheetsOnly ? nestSheetsStaleKerf(doc).length : 0;
+    if (staleSheets > 0) {
+      const text = staleKerfFileText(staleSheets, uiLang);
+      setError(text);
+      setStaleKerf(true);
+      onLog([text]);
+      return;
+    }
     setRunning(true);
     try {
       if (mode === 'etransmit') {
@@ -468,6 +483,14 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           </div>
         )}
         {error && <p className="prop-hint" role="alert" style={{ color: 'var(--red)' }}>{error}</p>}
+        {error && staleKerf && onRefreshKerf && (
+          <button type="button" className="mini-btn accent" data-testid="package-refresh-kerf"
+            onClick={() => {
+              setError(null);
+              setStaleKerf(false);
+              onRefreshKerf();
+            }}>{staleKerfRefreshLabel(uiLang)}</button>
+        )}
         {result && result.mode === mode && (
           <div role="status" data-testid="package-result" className="layer-card" style={{ marginTop: 8, fontSize: 12 }}>
             <strong style={{ color: 'var(--green)' }}>✓ {result.savedToFile ? t('Saved file', 'Fil gemt') : t('Files ready to download', 'Filer klar til download')}</strong>

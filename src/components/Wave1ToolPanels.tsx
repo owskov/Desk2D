@@ -81,7 +81,8 @@ const lastFindInput: {
   matchCase: boolean;
   wholeWord: boolean;
   includeHidden: boolean;
-} = { query: '', replacement: '', matchCase: false, ...FIND_DEFAULTS };
+  includeBlocks: boolean;
+} = { query: '', replacement: '', matchCase: false, ...FIND_DEFAULTS, includeBlocks: false };
 
 interface FindReplacePanelProps {
   doc: CadDocument;
@@ -108,7 +109,7 @@ interface FindReplacePanelProps {
 }
 
 const sameSlot = (a: FindMatchItem, b: FindMatchItem) =>
-  a.entityId === b.entityId && a.space === b.space && a.field === b.field && a.rowIdx === b.rowIdx && a.colIdx === b.colIdx && a.attrTag === b.attrTag;
+  a.entityId === b.entityId && a.blockEntityId === b.blockEntityId && a.space === b.space && a.field === b.field && a.rowIdx === b.rowIdx && a.colIdx === b.colIdx && a.attrTag === b.attrTag;
 
 export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
   doc,
@@ -132,6 +133,8 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
   // On from the start: a match too few is named in the panel, a match too many changes the drawing unseen (K5).
   const [wholeWord, setWholeWord] = usePanelState(() => lastFindInput.wholeWord);
   const [includeHidden, setIncludeHidden] = usePanelState(() => lastFindInput.includeHidden);
+  // Text inside blocks (a customer's title block) changes every copy of the block: only when asked for.
+  const [includeBlocks, setIncludeBlocks] = usePanelState(() => lastFindInput.includeBlocks);
   const [useSelection, setUseSelection] = usePanelState(false);
   /** Said after Replace stepped past a match it does not change. Cleared by the next input. */
   const [stepNote, setStepNote] = useState<string | null>(null);
@@ -141,15 +144,16 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
     lastFindInput.matchCase = matchCase;
     lastFindInput.wholeWord = wholeWord;
     lastFindInput.includeHidden = includeHidden;
+    lastFindInput.includeBlocks = includeBlocks;
     setStepNote(null);
-  }, [query, replacement, matchCase, wholeWord, includeHidden]);
+  }, [query, replacement, matchCase, wholeWord, includeHidden, includeBlocks]);
   const [activeIdx, setActiveIdx] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
 
   const scopeIds = useSelection && selectedIds.size > 0 ? selectedIds : undefined;
   const findOpts = useMemo(
-    () => ({ modelOnly: blockEditor, wholeWord, includeHidden, replacement }),
-    [blockEditor, wholeWord, includeHidden, replacement],
+    () => ({ modelOnly: blockEditor, wholeWord, includeHidden, replacement, includeBlocks }),
+    [blockEditor, wholeWord, includeHidden, replacement, includeBlocks],
   );
   const search = useMemo(
     () => searchText(doc, query, matchCase, scopeIds, findOpts),
@@ -413,8 +417,29 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
           <p className="prop-hint" data-testid="find-scope-hint">
             {blockEditor
               ? tr("Searches the block you are editing: text, MText, leaders, tables, dimension text and attributes of blocks in it.")
-              : tr("Searches Model and every layout: text, MText, leaders, tables, dimension text and block attributes. Not included: text inside block definitions, field expressions and the engineering title block that Print adds.")}
+              : includeBlocks
+                ? tr("Searches Model and every layout: text, MText, leaders, tables, dimension text, block attributes and text inside blocks. Not included: field expressions and the engineering title block that Print adds.")
+                : tr("Searches Model and every layout: text, MText, leaders, tables, dimension text and block attributes. Not included: text inside block definitions, field expressions and the engineering title block that Print adds.")}
           </p>
+        )}
+        {query && !blockEditor && (search.inBlocks > 0 || includeBlocks) && (
+          <div className="prop-hint" role="status" data-testid="find-blocks-note">
+            {includeBlocks
+              ? trFmt("{v0} of these are inside blocks. Replacing one changes the block, so every copy of it.", { v0: search.inBlocks }, uiLang)
+              : trFmt("{v0} more inside blocks (for example a title block from another program).", { v0: search.inBlocks }, uiLang)}
+            <label className="check-inline">
+              <input
+                type="checkbox"
+                data-testid="find-include-blocks"
+                checked={includeBlocks}
+                onChange={(e) => {
+                  setIncludeBlocks(e.target.checked);
+                  setActiveIdx(0);
+                }}
+              />
+              {tr("Include text in blocks")}
+            </label>
+          </div>
         )}
         {query && search.partial > 0 && (
           <p className="prop-hint" role="status" data-testid="find-partial-note">
@@ -522,6 +547,7 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
               >
                 <span className="tool-dock-match-layer">
                   {m.space !== 'model' ? `${m.spaceName} · ` : ''}
+                  {m.blockName ? `${trFmt("Block {v0}", { v0: m.blockName }, uiLang)} · ` : ''}
                   {m.layer}
                   {m.locked ? ' 🔒' : ''}
                   {m.hidden ? ` · ${tr("not visible")}` : ''}

@@ -1,5 +1,5 @@
 /**
- * 8.G[find_blocks] — Insert › Find Blocks (FINDBLOCKS, Preview), mouse-first (AGENTS.md §7, see ./README.md):
+ * 8.G[find_blocks] — Insert › Find Blocks (FINDBLOCKS, standard since core-find-scripts-01), mouse-first (AGENTS.md §7, see ./README.md):
  * Ribbon reachable · verb-first (empty Enter stays in the pick step, picks by click) · noun-first (window
  * selection, then the Ribbon) · visible outcome (copies highlighted, outcome bar, inserts selected, no modal) ·
  * Tolerance chip round trip · actionable 0-found message · Esc leaves the drawing untouched · one Undo / Redo.
@@ -36,7 +36,8 @@ export default {
     const { assert, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf, submitCli, recordStep } = ctx;
     const verified = [];
     for (const viewport of [{ width: 1280, height: 800 }, { width: 1920, height: 1080 }]) {
-      const { page, context, guards } = await ctx.openWorkflowPage({ viewport, enablePreview: true });
+      // Standard tool: the whole workflow runs with Preview off, as a new user has it.
+      const { page, context, guards } = await ctx.openWorkflowPage({ viewport, enablePreview: false });
       const state = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
       const key = async (k) => { await page.keyboard.press(k); await waitRaf(page); };
       const at = (x, y) => worldToPagePoint(page, x, y);
