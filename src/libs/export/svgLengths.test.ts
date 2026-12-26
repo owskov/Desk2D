@@ -17,6 +17,16 @@ const read = (content: string, page = 'viewBox="0 0 200 100"') =>
   importSvgToCadDocument(`<svg ${page}>${content}</svg>`, 'lengths', { scale: 1 });
 
 describe('SVG local units', () => {
+  it('keeps the previous placement of unitless files, including unscaled nested viewBoxes and text offsets', () => {
+    const r = read(`<svg viewBox="0 0 40 20"><line x2="30" y2="10"/></svg>
+      <text x="12" y="13" dx="2" dy="4">A<tspan dx="5">B</tspan><tspan x="12" dx="4" dy="10">C</tspan></text>`);
+    expect(r.doc.entities).toMatchObject([
+      { p2: { x: 30, y: 90 } },
+      { text: 'AB', position: { x: 12, y: 87 } },
+      { text: 'C', position: { x: 12, y: 77 } },
+    ]);
+  });
+
   it.each(['25.4mm', '2.54cm', '1in', '72pt', '6pc', '96px', '6em', '12ex'])('converts %s before the page scale, independently of dpi', (value) => {
     const svg = `<svg width="100mm" viewBox="0 0 200 100"><line x2="${value}"/></svg>`;
     expect(importSvgToCadDocument(svg, 'units', { dpi: 72 }).sizeMm.width).toBeCloseTo(48, 9);

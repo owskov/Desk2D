@@ -302,7 +302,12 @@ function tagEnd(text: string, from: number): number {
  * Read the markup into a small element tree. Only text is read: entities other than the five XML ones and
  * character references are dropped, a DOCTYPE's internal subset is skipped, so nothing is ever fetched.
  */
-function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[]): { root: SvgNode; ids: Map<string, SvgNode> } {
+// Detect explicit length units while tokenizing, ignoring comments, path data and metadata text.
+const LENGTH_WITH_UNIT = /\s(?:x[12]?|y[12]?|c[xy]|d[xy]|r[xy]?|width|height|font-size|stroke-width)\s*=\s*["']\s*[+.\deE-]+\s*(?:%|(?:mm|cm|in|pt|pc|px|em|ex)\b)/i;
+const STYLE_LENGTH_WITH_UNIT = /(?:font-size|stroke-width)\s*:\s*[+.\deE-]+\s*(?:%|(?:mm|cm|in|pt|pc|px|em|ex)\b)/i;
+
+function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[]) {
+  let unitless = true;
   const root: SvgNode = { tag: '#root', attrs: Object.create(null) as Record<string, string>, children: [] };
   const stack: SvgNode[] = [root];
   const ids = new Map<string, SvgNode>();
@@ -357,6 +362,7 @@ function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[
       break;
     }
     const node: SvgNode = { tag, attrs: parseAttrs(spaceIdx < 0 ? '' : body.slice(spaceIdx + 1)), children: [] };
+    if (unitless && (LENGTH_WITH_UNIT.test(body) || STYLE_LENGTH_WITH_UNIT.test(node.attrs.style ?? ''))) unitless = false;
     stack[stack.length - 1].children.push(node);
     const id = node.attrs.id;
     if (id && !ids.has(id)) ids.set(id, node);
@@ -372,12 +378,13 @@ function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[
       re.lastIndex = cursor;
       const m = re.exec(text);
       node.inner = text.slice(cursor, m ? m.index : n);
+      if (unitless && (LENGTH_WITH_UNIT.test(node.inner) || STYLE_LENGTH_WITH_UNIT.test(node.inner))) unitless = false;
       cursor = m ? m.index + m[0].length : n;
     } else {
       stack.push(node);
     }
   }
-  return { root, ids };
+  return { root, ids, unitless };
 }
 
 // ---------------------------------------------------------------- path data
@@ -690,7 +697,7 @@ function svgViewport(svgAttrs: Record<string, string> | null, dpi: number): View
       v.pageHeightMm = physH.mm;
     } else if (physW && physW.mm > 0) {
       v.userToMmX = v.userToMmY = physW.mm / v.vbW;
-      v.viewportHeightMm = v.vbH * v.userToMmY;
+      v.viewportHeightMm = physH?.hasPhysicalUnit ? v.vbH * v.userToMmY : physH?.mm ?? 0;
       v.pageWidthMm = physW.mm;
       v.pageHeightMm = v.viewportHeightMm;
     } else if (physH && physH.mm > 0) {
@@ -799,10 +806,11 @@ function svgTextLines(
       try {
         const fontSize = computedFontSize(st['font-size'] ?? a['font-size'], fonts[fonts.length - 1]);
         const em = fontSize ?? INITIAL_EM;
-        const x = (a.x === undefined ? cur.x : firstCoord(a.x, ctx.width, em)) + firstCoord(a.dx, ctx.width, em);
+        const dx = firstCoord(a.dx, ctx.width, em);
+        const x = (a.x === undefined ? cur.x : firstCoord(a.x, ctx.width, em)) + (ctx.unitless ? 0 : dx);
         const y = (a.y === undefined ? cur.y : firstCoord(a.y, ctx.height, em)) + firstCoord(a.dy, ctx.height, em);
         fonts.push(fontSize);
-        if (a.x === undefined && a.y === undefined && a.dx === undefined && a.dy === undefined) continue;
+        if (a.x === undefined && a.y === undefined && (ctx.unitless || (a.dx === undefined && a.dy === undefined))) continue;
         const fontFamily = st['font-family'] ?? a['font-family'];
         if (cur.text.trim()) lines.push({ x, y, text: '', fontSize, fontFamily });
         else {
@@ -877,6 +885,8 @@ class Bounds {
 }
 
 interface WalkCtx {
+  /** Keep the placement conventions of older unitless drawings. */
+  unitless: boolean;
   matrix: Matrix2D;
   layer: string;
   color: string;
@@ -961,7 +971,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
   };
   ensureLayer(defaultLayer);
 
-  const { root, ids } = parseSvgTree(svgText, skipped, warnings);
+  const { root, ids, unitless } = parseSvgTree(svgText, skipped, warnings);
   const svgNode = findRootSvg(root);
   const svgAttrs = svgNode?.attrs ?? null;
   const vp = svgViewport(svgAttrs, dpi);
@@ -1235,10 +1245,11 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
         const x = xLength(attrs.x), y = yLength(attrs.y);
         const w = attrs.width === undefined || attrs.width === 'auto' ? ctx.width : xLength(attrs.width);
         const h = attrs.height === undefined || attrs.height === 'auto' ? ctx.height : yLength(attrs.height);
-        if (w <= 0 || h <= 0) return;
+        if (!ctx.unitless && (w <= 0 || h <= 0)) return;
         mat = matMultiply(mat, matTranslate(x, y));
         const box = viewBox(attrs);
-        if (box && w > 0 && h > 0) mat = matMultiply(mat, viewBoxMatrix(attrs, box, w, h));
+        const sized = !ctx.unitless || (attrs.width !== undefined && attrs.height !== undefined);
+        if (box && sized && w > 0 && h > 0) mat = matMultiply(mat, viewBoxMatrix(attrs, box, w, h));
         ctx.matrix = mat;
         ctx.width = box?.[2] ?? w;
         ctx.height = box?.[3] ?? h;
@@ -1267,7 +1278,20 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
           const instance = { ...target.attrs };
           if (attrs.width !== undefined && attrs.width !== 'auto') instance.width = String(xLength(attrs.width));
           if (attrs.height !== undefined && attrs.height !== 'auto') instance.height = String(yLength(attrs.height));
-          visitNode({ ...target, tag: 'svg', attrs: instance }, inner);
+          if (ctx.unitless) {
+            // Unitless instances historically applied the referenced transform inside the viewBox.
+            const box = viewBox(instance);
+            const w = xLength(instance.width), h = yLength(instance.height);
+            const viewport = box && w > 0 && h > 0 ? matMultiply(m, viewBoxMatrix(instance, box, w, h)) : m;
+            const paint = parseInlineStyle(instance.style);
+            walk(target, {
+              ...inner, matrix: matMultiply(viewport, parseSvgTransform(instance.transform)),
+              color: sanitizeColor(paint.stroke) ?? sanitizeColor(instance.stroke) ?? inner.color,
+              fill: paint.fill ?? instance.fill ?? inner.fill,
+            });
+          } else {
+            visitNode({ ...target, tag: 'svg', attrs: instance }, inner);
+          }
         } else {
           visitNode(target, inner);
         }
@@ -1312,7 +1336,10 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
         const givenY = attrs.ry === undefined || attrs.ry === 'auto' ? undefined : yLength(attrs.ry);
         let rx = givenX ?? givenY ?? 0;
         let ry = givenY ?? givenX ?? 0;
-        if (!(rx > 0 && ry > 0)) rx = ry = 0;
+        if (ctx.unitless) {
+          if (!(rx > 0)) rx = ry > 0 ? ry : 0;
+          if (!(ry > 0)) ry = rx;
+        } else if (!(rx > 0 && ry > 0)) rx = ry = 0;
         rx = Math.min(rx, w / 2);
         ry = Math.min(ry, h / 2);
         const segs: PathSeg[] = rx > 0 && ry > 0
@@ -1336,7 +1363,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
         const radius = tag === 'circle' ? lengthInUserUnits(attrs.r, diagonal(ctx), em) : undefined;
         const rx = radius ?? (attrs.rx === undefined || attrs.rx === 'auto' ? undefined : xLength(attrs.rx));
         const ry = radius ?? (attrs.ry === undefined || attrs.ry === 'auto' ? undefined : yLength(attrs.ry));
-        const rx0 = rx ?? ry ?? 0, ry0 = ry ?? rx ?? 0;
+        const rx0 = rx ?? (ctx.unitless ? 0 : ry ?? 0), ry0 = ry ?? (ctx.unitless ? 0 : rx ?? 0);
         if (!(rx0 > 0 && ry0 > 0)) return;
         if (!reserveBudget(1)) return;
         const c = toCad(pt(cx, cy), mat);
@@ -1417,8 +1444,9 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
         }
         const rawFs = ctx.fontSize || 12;
         const anchor = ctx.textAnchor;
-        const x = firstCoord(attrs.x, ctx.width, em) + firstCoord(attrs.dx, ctx.width, em);
-        const y = firstCoord(attrs.y, ctx.height, em) + firstCoord(attrs.dy, ctx.height, em);
+        const dx = firstCoord(attrs.dx, ctx.width, em), dy = firstCoord(attrs.dy, ctx.height, em);
+        const x = firstCoord(attrs.x, ctx.width, em) + (ctx.unitless ? 0 : dx);
+        const y = firstCoord(attrs.y, ctx.height, em) + (ctx.unitless ? 0 : dy);
         const lines = svgTextLines(inner, x, y, ctx, skipped);
         const ma = mat.a * scaleX * k;
         const mb = -mat.b * scaleY * k;
@@ -1457,6 +1485,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
   };
 
   const rootCtx: WalkCtx = {
+    unitless,
     matrix: matIdentity(),
     width: vp.vbW || NaN,
     height: vp.vbH || NaN,
