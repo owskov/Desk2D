@@ -10918,5 +10918,9 @@
   "nestTabs::{count} parts lie on a sheet of an earlier nesting and start unticked, so they are not cut twice. Tick a part to nest it anyway.": "{count} parts lie on a sheet of an earlier nesting and start unticked, so they are not cut twice. Tick a part to nest it anyway.",
   "nestTabs::From a sheet file of an earlier nesting: it starts unticked, so it is not cut twice.": "From a sheet file of an earlier nesting: it starts unticked, so it is not cut twice.",
   "nestTabs::On a sheet of an earlier nesting: it starts unticked, so it is not cut twice.": "On a sheet of an earlier nesting: it starts unticked, so it is not cut twice.",
-  "nestTabs::earlier nesting": "earlier nesting"
+  "nestTabs::earlier nesting": "earlier nesting",
+  "nestFiles::The remnant outline is in the file on layer NEST_SHEET, which is not cut.": "The remnant outline is in the file on layer NEST_SHEET, which is not cut.",
+  "nestFiles::The remnant outline is not in the file.": "The remnant outline is not in the file.",
+  "nestFiles::Remnant outline in DXF (NEST_SHEET, not cut)": "Remnant outline in DXF (NEST_SHEET, not cut)",
+  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too."
 }

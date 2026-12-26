@@ -815,6 +815,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     restored?.useDedicatedLayer ?? recalled?.useDedicatedLayer ?? DEFAULT_NEST_USE_DEDICATED_LAYER,
   );
   const [zoomOnApply, setZoomOnApply] = usePanelState(true);
+  // The remnant outline in the sheet DXF (on NEST_SHEET, never cut): off each time the Studio opens, so nobody gets it
+  // in a cutting file without seeing the tick.
+  const [remnantOutlineInDxf, setRemnantOutlineInDxf] = useState(false);
   const [includeFramesInDxf, setIncludeFramesInDxf] = usePanelState(
     restored?.includeFramesInDxf ?? recalled?.includeFramesInDxf ?? false,
   );
@@ -2537,9 +2540,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       const sn = getEffectiveShortName(p);
       if (sn) partLabelById.set(p.id, sn);
     }
+    const withRemnantOutline = Boolean(previewResult.remnant) && remnantOutlineInDxf;
     const opts = {
       includeFrames: includeFramesInDxf,
       includeLabels: includeLabelsInDxf,
+      includeRemnantOutline: withRemnantOutline,
       lang,
       partLabelById,
     };
@@ -2608,6 +2613,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         file: fileName,
         format: 'DXF',
         remnant: Boolean(previewResult.remnant),
+        ...(previewResult.remnant ? { remnantOutline: withRemnantOutline } : {}),
         lang,
       }),
     );
@@ -5204,6 +5210,20 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             >
               {__tr('Export CSV', 'nestOverview')}
             </button>
+            {previewResult?.remnant && (
+              <label
+                className="nest-check nest-remnant-outline-check"
+                title={__tr('Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.', 'nestFiles')}
+              >
+                <input
+                  type="checkbox"
+                  data-testid="nest-opt-dxf-remnant-outline"
+                  checked={remnantOutlineInDxf}
+                  onChange={(e) => setRemnantOutlineInDxf(e.target.checked)}
+                />
+                <span>{__tr('Remnant outline in DXF (NEST_SHEET, not cut)', 'nestFiles')}</span>
+              </label>
+            )}
             <button
               type="button"
               data-testid="nest-export-dxf-btn"

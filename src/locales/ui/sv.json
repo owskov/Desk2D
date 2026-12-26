@@ -10918,5 +10918,9 @@
   "nestTabs::{count} parts lie on a sheet of an earlier nesting and start unticked, so they are not cut twice. Tick a part to nest it anyway.": "{count} detaljer ligger på en plåt från en tidigare nästling och är avmarkerade från början så att de inte skärs två gånger. Markera en detalj för att nästla den ändå.",
   "nestTabs::From a sheet file of an earlier nesting: it starts unticked, so it is not cut twice.": "Från en plåtfil från en tidigare nästling: avmarkerad från början så att den inte skärs två gånger.",
   "nestTabs::On a sheet of an earlier nesting: it starts unticked, so it is not cut twice.": "På en plåt från en tidigare nästling: avmarkerad från början så att den inte skärs två gånger.",
-  "nestTabs::earlier nesting": "tidigare nästling"
+  "nestTabs::earlier nesting": "tidigare nästling",
+  "nestFiles::The remnant outline is in the file on layer NEST_SHEET, which is not cut.": "Plåtrestens kontur finns i filen på lagret NEST_SHEET, som inte skärs.",
+  "nestFiles::The remnant outline is not in the file.": "Plåtrestens kontur finns inte i filen.",
+  "nestFiles::Remnant outline in DXF (NEST_SHEET, not cut)": "Plåtrestens kontur i DXF (NEST_SHEET, skärs inte)",
+  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "Lägg plåtrestens kontur och hål i DXF-filen på lagret NEST_SHEET, streckade, så att plåten kan riktas in. Desk2D skär eller skriver aldrig ut detta lager; kontrollera att ditt laserprogram också utelämnar det."
 }

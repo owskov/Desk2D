@@ -10918,5 +10918,9 @@
   "nestTabs::{count} parts lie on a sheet of an earlier nesting and start unticked, so they are not cut twice. Tick a part to nest it anyway.": "Części na arkuszu z wcześniejszego rozkroju: {count}. Są na początku odznaczone, aby nie zostały wycięte dwa razy. Zaznacz część, aby mimo to ją rozmieścić.",
   "nestTabs::From a sheet file of an earlier nesting: it starts unticked, so it is not cut twice.": "Z pliku arkusza z wcześniejszego rozkroju: na początku odznaczona, aby nie została wycięta dwa razy.",
   "nestTabs::On a sheet of an earlier nesting: it starts unticked, so it is not cut twice.": "Na arkuszu z wcześniejszego rozkroju: na początku odznaczona, aby nie została wycięta dwa razy.",
-  "nestTabs::earlier nesting": "wcześniejszy rozkrój"
+  "nestTabs::earlier nesting": "wcześniejszy rozkrój",
+  "nestFiles::The remnant outline is in the file on layer NEST_SHEET, which is not cut.": "Kontur resztki jest w pliku na warstwie NEST_SHEET, która nie jest cięta.",
+  "nestFiles::The remnant outline is not in the file.": "Konturu resztki nie ma w pliku.",
+  "nestFiles::Remnant outline in DXF (NEST_SHEET, not cut)": "Kontur resztki w DXF (NEST_SHEET, bez cięcia)",
+  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "Umieść kontur resztki i jej otwory w DXF na warstwie NEST_SHEET, linią przerywaną, aby ustawić arkusz. Desk2D nigdy nie tnie ani nie drukuje tej warstwy; sprawdź, czy program lasera też ją pomija."
 }

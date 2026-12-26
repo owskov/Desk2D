@@ -10985,5 +10985,9 @@
   "nestTabs::{count} parts lie on a sheet of an earlier nesting and start unticked, so they are not cut twice. Tick a part to nest it anyway.": "{count} parça önceki bir yerleştirmenin levhası üzerinde ve iki kez kesilmesin diye işaretsiz başlar. Yine de yerleştirmek için bir parçayı işaretleyin.",
   "nestTabs::From a sheet file of an earlier nesting: it starts unticked, so it is not cut twice.": "Önceki bir yerleştirmenin levha dosyasından: iki kez kesilmesin diye işaretsiz başlar.",
   "nestTabs::On a sheet of an earlier nesting: it starts unticked, so it is not cut twice.": "Önceki bir yerleştirmenin levhası üzerinde: iki kez kesilmesin diye işaretsiz başlar.",
-  "nestTabs::earlier nesting": "önceki yerleştirme"
+  "nestTabs::earlier nesting": "önceki yerleştirme",
+  "nestFiles::The remnant outline is in the file on layer NEST_SHEET, which is not cut.": "Artık parçanın konturu dosyada, kesilmeyen NEST_SHEET katmanında.",
+  "nestFiles::The remnant outline is not in the file.": "Artık parçanın konturu dosyada yok.",
+  "nestFiles::Remnant outline in DXF (NEST_SHEET, not cut)": "DXF içinde artık parça konturu (NEST_SHEET, kesilmez)",
+  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "Levhayı hizalamak için artık parçanın konturunu ve deliklerini DXF içinde NEST_SHEET katmanına kesik çizgiyle koyun. Desk2D bu katmanı asla kesmez veya yazdırmaz; lazer programınızın da onu dışarıda bıraktığını kontrol edin."
 }

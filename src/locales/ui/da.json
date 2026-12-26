@@ -10977,5 +10977,9 @@
   "nestTabs::{count} parts lie on a sheet of an earlier nesting and start unticked, so they are not cut twice. Tick a part to nest it anyway.": "{count} emner ligger på en plade fra en tidligere nesting og starter fravalgt, så de ikke skæres to gange. Sæt flueben ved et emne for at neste det alligevel.",
   "nestTabs::From a sheet file of an earlier nesting: it starts unticked, so it is not cut twice.": "Fra en pladefil fra en tidligere nesting: det starter fravalgt, så det ikke skæres to gange.",
   "nestTabs::On a sheet of an earlier nesting: it starts unticked, so it is not cut twice.": "På en plade fra en tidligere nesting: det starter fravalgt, så det ikke skæres to gange.",
-  "nestTabs::earlier nesting": "tidligere nesting"
+  "nestTabs::earlier nesting": "tidligere nesting",
+  "nestFiles::The remnant outline is in the file on layer NEST_SHEET, which is not cut.": "Pladerestens kontur er med i filen på laget NEST_SHEET, som ikke skæres.",
+  "nestFiles::The remnant outline is not in the file.": "Pladerestens kontur er ikke med i filen.",
+  "nestFiles::Remnant outline in DXF (NEST_SHEET, not cut)": "Pladerestens kontur i DXF (NEST_SHEET, skæres ikke)",
+  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "Læg pladerestens kontur og huller i DXF'en på laget NEST_SHEET, stiplet, så pladen kan rettes ind. Desk2D skærer og udskriver aldrig dette lag; kontrollér, at dit laserprogram også udelader det."
 }

@@ -10918,5 +10918,9 @@
   "nestTabs::{count} parts lie on a sheet of an earlier nesting and start unticked, so they are not cut twice. Tick a part to nest it anyway.": "{count} onderdelen liggen op een plaat van een eerdere nesting en staan eerst uitgevinkt, zodat ze niet twee keer worden gesneden. Vink een onderdeel aan om het toch te nesten.",
   "nestTabs::From a sheet file of an earlier nesting: it starts unticked, so it is not cut twice.": "Uit een plaatbestand van een eerdere nesting: staat eerst uitgevinkt, zodat het niet twee keer wordt gesneden.",
   "nestTabs::On a sheet of an earlier nesting: it starts unticked, so it is not cut twice.": "Op een plaat van een eerdere nesting: staat eerst uitgevinkt, zodat het niet twee keer wordt gesneden.",
-  "nestTabs::earlier nesting": "eerdere nesting"
+  "nestTabs::earlier nesting": "eerdere nesting",
+  "nestFiles::The remnant outline is in the file on layer NEST_SHEET, which is not cut.": "De contour van de restplaat staat in het bestand op laag NEST_SHEET, die niet wordt gesneden.",
+  "nestFiles::The remnant outline is not in the file.": "De contour van de restplaat staat niet in het bestand.",
+  "nestFiles::Remnant outline in DXF (NEST_SHEET, not cut)": "Contour restplaat in DXF (NEST_SHEET, niet gesneden)",
+  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "Zet de contour en de gaten van de restplaat gestreept in de DXF op laag NEST_SHEET, om de plaat uit te lijnen. Desk2D snijdt of print deze laag nooit; controleer dat je laserprogramma hem ook weglaat."
 }

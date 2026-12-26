@@ -10986,5 +10986,9 @@
   "nestTabs::{count} parts lie on a sheet of an earlier nesting and start unticked, so they are not cut twice. Tick a part to nest it anyway.": "{count} 个零件位于之前排样的板材上，默认未勾选，以免被切割两次。如仍要排样，请勾选相应零件。",
   "nestTabs::From a sheet file of an earlier nesting: it starts unticked, so it is not cut twice.": "来自之前排样导出的板材文件：默认未勾选，以免被切割两次。",
   "nestTabs::On a sheet of an earlier nesting: it starts unticked, so it is not cut twice.": "位于之前排样的板材上：默认未勾选，以免被切割两次。",
-  "nestTabs::earlier nesting": "之前的排样"
+  "nestTabs::earlier nesting": "之前的排样",
+  "nestFiles::The remnant outline is in the file on layer NEST_SHEET, which is not cut.": "余料轮廓已包含在文件的 NEST_SHEET 图层上，该图层不切割。",
+  "nestFiles::The remnant outline is not in the file.": "文件中不包含余料轮廓。",
+  "nestFiles::Remnant outline in DXF (NEST_SHEET, not cut)": "DXF 中包含余料轮廓（NEST_SHEET，不切割）",
+  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "将余料轮廓及其孔以虚线放入 DXF 的 NEST_SHEET 图层，便于对齐板材。Desk2D 从不切割或打印此图层；请确认您的激光软件也会忽略它。"
 }

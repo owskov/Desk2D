@@ -10918,5 +10918,9 @@
   "nestTabs::{count} parts lie on a sheet of an earlier nesting and start unticked, so they are not cut twice. Tick a part to nest it anyway.": "{count} Teile liegen auf einer Platte einer früheren Verschachtelung und sind zunächst abgewählt, damit sie nicht doppelt geschnitten werden. Haken Sie ein Teil an, um es trotzdem zu verschachteln.",
   "nestTabs::From a sheet file of an earlier nesting: it starts unticked, so it is not cut twice.": "Aus einer Plattendatei einer früheren Verschachtelung: Es ist zunächst abgewählt, damit es nicht doppelt geschnitten wird.",
   "nestTabs::On a sheet of an earlier nesting: it starts unticked, so it is not cut twice.": "Auf einer Platte einer früheren Verschachtelung: Es ist zunächst abgewählt, damit es nicht doppelt geschnitten wird.",
-  "nestTabs::earlier nesting": "frühere Verschachtelung"
+  "nestTabs::earlier nesting": "frühere Verschachtelung",
+  "nestFiles::The remnant outline is in the file on layer NEST_SHEET, which is not cut.": "Die Kontur des Reststücks ist in der Datei auf dem Layer NEST_SHEET, der nicht geschnitten wird.",
+  "nestFiles::The remnant outline is not in the file.": "Die Kontur des Reststücks ist nicht in der Datei.",
+  "nestFiles::Remnant outline in DXF (NEST_SHEET, not cut)": "Reststück-Kontur in DXF (NEST_SHEET, nicht geschnitten)",
+  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "Kontur und Löcher des Reststücks gestrichelt auf dem Layer NEST_SHEET in die DXF legen, um die Platte auszurichten. Desk2D schneidet und druckt diesen Layer nie; prüfen Sie, ob Ihr Laserprogramm ihn ebenfalls auslässt."
 }

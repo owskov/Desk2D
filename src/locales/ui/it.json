@@ -10918,5 +10918,9 @@
   "nestTabs::{count} parts lie on a sheet of an earlier nesting and start unticked, so they are not cut twice. Tick a part to nest it anyway.": "{count} pezzi si trovano su una lastra di un nesting precedente e partono deselezionati, così non vengono tagliati due volte. Seleziona un pezzo per inserirlo comunque nel nesting.",
   "nestTabs::From a sheet file of an earlier nesting: it starts unticked, so it is not cut twice.": "Da un file lastra di un nesting precedente: parte deselezionato, così non viene tagliato due volte.",
   "nestTabs::On a sheet of an earlier nesting: it starts unticked, so it is not cut twice.": "Su una lastra di un nesting precedente: parte deselezionato, così non viene tagliato due volte.",
-  "nestTabs::earlier nesting": "nesting precedente"
+  "nestTabs::earlier nesting": "nesting precedente",
+  "nestFiles::The remnant outline is in the file on layer NEST_SHEET, which is not cut.": "Il contorno del ritaglio è nel file sul layer NEST_SHEET, che non viene tagliato.",
+  "nestFiles::The remnant outline is not in the file.": "Il contorno del ritaglio non è nel file.",
+  "nestFiles::Remnant outline in DXF (NEST_SHEET, not cut)": "Contorno del ritaglio nel DXF (NEST_SHEET, non tagliato)",
+  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "Inserisci il contorno del ritaglio e i suoi fori nel DXF sul layer NEST_SHEET, tratteggiati, per allineare la lastra. Desk2D non taglia né stampa mai questo layer; verifica che anche il tuo programma laser lo escluda."
 }

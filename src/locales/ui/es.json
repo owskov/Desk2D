@@ -10918,5 +10918,9 @@
   "nestTabs::{count} parts lie on a sheet of an earlier nesting and start unticked, so they are not cut twice. Tick a part to nest it anyway.": "{count} piezas están en una chapa de un anidado anterior y empiezan desmarcadas para que no se corten dos veces. Marque una pieza para anidarla de todos modos.",
   "nestTabs::From a sheet file of an earlier nesting: it starts unticked, so it is not cut twice.": "De un archivo de chapa de un anidado anterior: empieza desmarcada para que no se corte dos veces.",
   "nestTabs::On a sheet of an earlier nesting: it starts unticked, so it is not cut twice.": "En una chapa de un anidado anterior: empieza desmarcada para que no se corte dos veces.",
-  "nestTabs::earlier nesting": "anidado anterior"
+  "nestTabs::earlier nesting": "anidado anterior",
+  "nestFiles::The remnant outline is in the file on layer NEST_SHEET, which is not cut.": "El contorno del retal está en el archivo en la capa NEST_SHEET, que no se corta.",
+  "nestFiles::The remnant outline is not in the file.": "El contorno del retal no está en el archivo.",
+  "nestFiles::Remnant outline in DXF (NEST_SHEET, not cut)": "Contorno del retal en DXF (NEST_SHEET, no se corta)",
+  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "Incluir el contorno del retal y sus agujeros en el DXF en la capa NEST_SHEET, discontinuos, para alinear la chapa. Desk2D nunca corta ni imprime esta capa; compruebe que su programa láser también la omite."
 }

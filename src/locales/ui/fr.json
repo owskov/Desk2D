@@ -10918,5 +10918,9 @@
   "nestTabs::{count} parts lie on a sheet of an earlier nesting and start unticked, so they are not cut twice. Tick a part to nest it anyway.": "{count} pièces se trouvent sur une feuille d’une imbrication précédente et sont décochées au départ pour ne pas être découpées deux fois. Cochez une pièce pour l’imbriquer quand même.",
   "nestTabs::From a sheet file of an earlier nesting: it starts unticked, so it is not cut twice.": "Issue d’un fichier de feuille d’une imbrication précédente : décochée au départ pour ne pas être découpée deux fois.",
   "nestTabs::On a sheet of an earlier nesting: it starts unticked, so it is not cut twice.": "Sur une feuille d’une imbrication précédente : décochée au départ pour ne pas être découpée deux fois.",
-  "nestTabs::earlier nesting": "imbrication précédente"
+  "nestTabs::earlier nesting": "imbrication précédente",
+  "nestFiles::The remnant outline is in the file on layer NEST_SHEET, which is not cut.": "Le contour de la chute est dans le fichier sur le calque NEST_SHEET, qui n’est pas découpé.",
+  "nestFiles::The remnant outline is not in the file.": "Le contour de la chute n’est pas dans le fichier.",
+  "nestFiles::Remnant outline in DXF (NEST_SHEET, not cut)": "Contour de la chute en DXF (NEST_SHEET, non découpé)",
+  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "Mettre le contour de la chute et ses trous dans le DXF sur le calque NEST_SHEET, en tirets, pour aligner la tôle. Desk2D ne découpe ni n’imprime jamais ce calque ; vérifiez que votre logiciel laser l’ignore aussi."
 }
