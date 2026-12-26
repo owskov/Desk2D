@@ -349,6 +349,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Sheets only after nesting.** PDFs keep the selected area and paper views. Reopening a sheets-only drawing keeps CNC cuts at the correct position on each sheet.
 - **Cutting nested parts.** CAM and the cut list distinguish holes from parts on overlapping sheets and remnants. Moving or copying a complete sheet keeps its cutting origin with it.
 - OOPS now restores erased blocks and their layers after PURGE. If a name has been reused, both blocks keep their geometry.
+- Undo and Redo in a command panel leave earlier work alone. Other drawing tabs keep their own history. Typing U in a list now searches the list.
 
 ## [1.0.0-beta.38] - 2026-12-25
 
