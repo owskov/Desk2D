@@ -93,7 +93,8 @@
         "Zapis DWG korzysta z formatu R2000. W aplikacji desktopowej Windows polecenie Zapisz jako może utworzyć zweryfikowaną kopię 2018 przy użyciu zainstalowanej konsoli CAD Core Console (accoreconsole.exe). Zachowuj plik .f2d dla pełnych edytowalnych danych Desk2D.",
         "AIIMPORT zachowuje warstwy Adobe Illustrator (Cut, Engrave, Score…), rozpoznaje gładkie łuki kołowe i okręgi pod cięcie laserowe oraz obsługuje zarówno pliki CS+ zgodne z PDF, jak i starsze PostScript .ai. W Illustratorze zachowaj zaznaczoną opcję „Create PDF Compatible File” podczas zapisu.",
         "Użyj Studio Illustrator → Laser (Narzędzia → Illustrator → Laser lub AILASER), aby automatycznie przekształcić złożone pliki .ai w pliki DXF/SVG w 100% gotowe na laser (automatyczne zamykanie szczelin, kierowanie otwartych detali wewnętrznych na SCORE, scalanie nakładających się cięć, dodawanie mostków szablonowych dla wysp i dopasowywanie gładkich łuków).",
-        "Użyj TEMPLATE (DWT), aby zapisać firmowe warstwy, style tekstu, style wymiarowania i tabelki rysunkowe jako wielokrotnie używany szablon."
+        "Użyj TEMPLATE (DWT), aby zapisać firmowe warstwy, style tekstu, style wymiarowania i tabelki rysunkowe jako wielokrotnie używany szablon.",
+        "Gdy wybierzesz inny rysunek startowy w Start → Ekran powitalny i klikniesz Zapisz ustawienia, pasek wyników zaproponuje Nowy rysunek teraz. Otworzy się on w nowej karcie; otwarty rysunek zostaje bez zmian, także z niezapisaną pracą."
       ]
     },
     "navigation-zoom-pan": {

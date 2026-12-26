@@ -10909,5 +10909,7 @@
   "cmdDesc::Preview: open Illustrator → Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)": "Preview: open Illustrator → Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)",
   "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.",
   "Show whole object": "Show whole object",
-  "Only part of the new object is in view.": "Only part of the new object is in view."
+  "Only part of the new object is in view.": "Only part of the new object is in view.",
+  "Saved. New drawings start with “{v0}”. Make a new drawing with it now?": "Saved. New drawings start with “{v0}”. Make a new drawing with it now?",
+  "New drawing now": "New drawing now"
 }

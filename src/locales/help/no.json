@@ -93,7 +93,8 @@
         "DWG-lagring bruker R2000. I Windows-skrivebordsappen kan Lagre som lage en verifisert 2018-kopi ved hjelp av en installert CAD Core Console (accoreconsole.exe). Behold .f2d-filen for redigerbare Desk2D-data.",
         "AIIMPORT bevarer Adobe Illustrator-lag (Cut, Engrave, Score…), gjenkjenner jevne sirkelbuer og sirkler for laserskjæring, og støtter både PDF-kompatible CS+-filer og eldre PostScript .ai-filer. Hold «Create PDF Compatible File» aktivert når du lagrer i Illustrator.",
         "Bruk Illustrator → Laser Studio (Verktøy → Illustrator → Laser eller AILASER) for å gjøre komplekse .ai-filer om til 100 % laserskjæringsklare DXF-/SVG-filer automatisk (lukker åpninger, sender åpne innvendige detaljer til SCORE, slår sammen overlappende kutt, legger til sjablongbroer på frittstående øyer og tilpasser jevne buer).",
-        "Bruk TEMPLATE (DWT) for å lagre bedriftens lag, tekststiler, målsettingsstiler og tittelfelt som en gjenbrukbar mal."
+        "Bruk TEMPLATE (DWT) for å lagre bedriftens lag, tekststiler, målsettingsstiler og tittelfelt som en gjenbrukbar mal.",
+        "Velger du en annen starttegning i Hjem → Velkommen og klikker Lagre innstillinger, tilbyr resultatlinjen Ny tegning nå. Den åpnes i en ny fane; tegningen du har åpen, blir som den er, også med ulagret arbeid."
       ]
     },
     "navigation-zoom-pan": {

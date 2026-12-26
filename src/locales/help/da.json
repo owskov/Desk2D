@@ -92,7 +92,8 @@
         "DWG gemmes som R2000. I Windows-desktopappen kan Gem som lave en verificeret 2018-kopi ved hjælp af en installeret CAD Core Console (accoreconsole.exe). Gem også .f2d-filen til redigerbare Desk2D-data.",
         "AIIMPORT bevarer Adobe Illustrator-lag (Cut, Engrave, Score…), genkender glatte cirkelbuer/cirkler til laserskæring og understøtter både PDF-kompatible CS+- og ældre PostScript .ai-filer. Behold \"Create PDF Compatible File\" slået til ved gemning i Illustrator.",
         "Brug Illustrator → Laser-studie (Værktøjer → Illustrator → Laser eller AILASER) til automatisk at omdanne komplekse .ai-filer til 100 % laserklare DXF/SVG-filer (auto-lukning af gab, indvendige åbne detaljer til SCORE, forening af overlappende snit, stencilbroer til løse øer og glat buetilpasning).",
-        "Brug TEMPLATE (DWT) til at gemme firmaets lag, tekststile, målsætningsstile og tegnehoveder som en genanvendelig skabelon."
+        "Brug TEMPLATE (DWT) til at gemme firmaets lag, tekststile, målsætningsstile og tegnehoveder som en genanvendelig skabelon.",
+        "Vælger du en anden starttegning i Start → Velkomst og klikker på Gem indstillinger, tilbyder resultatlinjen Ny tegning nu. Den åbner en ny fane; den tegning, du har åben, bliver, som den er, også med ikke-gemt arbejde."
       ]
     },
     "navigation-zoom-pan": {

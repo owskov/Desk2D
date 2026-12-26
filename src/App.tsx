@@ -12615,6 +12615,31 @@ export const App: React.FC = () => {
     appendLogs([notice]);
   };
 
+  /** nybegynder-emne-01: after Save settings in Welcome, ask in the result bar whether to start a drawing with the choice now. */
+  const offerNewFromStartupChoice = (prefs: StartupPreferences) => {
+    const choice = prefs.drawing;
+    const templateId: DrawingTemplateId | null = isDrawingTemplateId(choice) ? choice : choice === 'sample' ? 'floorplan' : null;
+    const lang = prefs.language;
+    const name = templateId ? trUi(getDrawingTemplate(templateId).label, lang) : `${trUi('Blank drawing', lang)} (${prefs.units})`;
+    publishOutcome({
+      cmd: 'NEW',
+      summary: trFmt('Saved. New drawings start with “{v0}”. Make a new drawing with it now?', { v0: name }, lang),
+      tone: 'info',
+      persistent: true,
+      extraAction: {
+        label: trUi('New drawing now', lang),
+        labelForLang: (l) => trUi('New drawing now', l),
+        tone: 'primary',
+        testId: 'outcome-new-from-startup-btn',
+        onClick: () => {
+          setCommandOutcome(null);
+          if (templateId) handleNewFromTemplate(templateId);
+          else handleNewBlankDrawing(prefs.units);
+        },
+      },
+    });
+  };
+
   const executeCloseTab = (idx: number) => {
     const targetTab = tabsRef.current[idx];
     clearAllCommands();
@@ -13038,7 +13063,13 @@ export const App: React.FC = () => {
             progress(isStartupSampleDrawing(draft.drawing) ? 'sample' : 'blank');
             confirmWelcome(draft);
             if (manual || currentTab.editRevision || currentTab.beditSession || currentTab.sourceFileName ||
-                currentTab.openedSourceFile || currentTab.undoStack.length) return;
+                currentTab.openedSourceFile || currentTab.undoStack.length) {
+              // nybegynder-emne-01: Save settings (or Start drawing over work already open) only stored the choice, so
+              // nothing visible happened. The result bar now asks whether to make a new drawing with it at once, in a
+              // new tab: the drawing that is open, saved or not, is never replaced.
+              if (draft.drawing !== defaults.drawing) offerNewFromStartupChoice(draft);
+              return;
+            }
             const chosenTpl = isDrawingTemplateId(draft.drawing)
               ? getDrawingTemplate(draft.drawing)
               : draft.drawing === 'sample'

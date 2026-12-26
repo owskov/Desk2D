@@ -10976,5 +10976,7 @@
   "cmdDesc::Preview: open Illustrator → Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)": "Preview: kesim genişliğine (kerf) dayalı Laser-Heal eylem planıyla Illustrator → Lazer Studio’yu açar — toz, boşluklar, mikro delikler, çift kesimler, keskin köşeler, eğriler, ince yarıklar ve şablon köprüleri — ardından Planı çizime uygula (tek Geri al adımı)",
   "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "Analiz bitmeden sizin tarafınızdan durduruldu — hiçbir şey değiştirilmedi. Dosyayı yeniden analiz etmek için “{v0}” düğmesine tıklayın.",
   "Show whole object": "Nesnenin tamamını göster",
-  "Only part of the new object is in view.": "Yeni nesnenin yalnızca bir kısmı görünüyor."
+  "Only part of the new object is in view.": "Yeni nesnenin yalnızca bir kısmı görünüyor.",
+  "Saved. New drawings start with “{v0}”. Make a new drawing with it now?": "Kaydedildi. Yeni çizimler “{v0}” ile başlar. Şimdi bununla yeni bir çizim oluşturulsun mu?",
+  "New drawing now": "Şimdi yeni çizim"
 }

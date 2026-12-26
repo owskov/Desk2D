@@ -94,7 +94,8 @@
         "Les enregistrements DWG utilisent le format R2000. Dans l'application de bureau Windows, Enregistrer sous peut générer une copie 2018 vérifiée à l'aide d'une console CAD Core installée (accoreconsole.exe). Conservez le fichier .f2d pour garder toutes les données Desk2D modifiables.",
         "AIIMPORT conserve les calques Adobe Illustrator (Cut, Engrave, Score…), reconnaît les arcs circulaires et cercles lisses pour la découpe laser et prend en charge les fichiers .ai CS+ compatibles PDF ainsi que les anciens fichiers .ai PostScript. Dans Illustrator, gardez l'option « Créer un fichier compatible PDF » activée lors de l'enregistrement.",
         "Utilisez Illustrator → Laser Studio (Outils → Illustrator → Laser ou AILASER) pour transformer automatiquement des fichiers .ai complexes en fichiers DXF/SVG 100 % prêts pour la découpe laser (fermeture automatique des jeux, redirection des détails internes ouverts vers SCORE, fusion des découpes superposées, ajout de ponts de pochoir sur les îlots flottants et ajustement d'arcs lisses).",
-        "Utilisez TEMPLATE (DWT) pour enregistrer les calques, styles de texte, styles de cote et cartouches de votre entreprise dans un gabarit réutilisable."
+        "Utilisez TEMPLATE (DWT) pour enregistrer les calques, styles de texte, styles de cote et cartouches de votre entreprise dans un gabarit réutilisable.",
+        "Si vous choisissez un autre dessin de départ dans Début → Bienvenue et cliquez sur Enregistrer les paramètres, la barre de résultat propose Nouveau dessin maintenant. Il s’ouvre dans un nouvel onglet ; le dessin ouvert reste tel quel, même avec un travail non enregistré."
       ]
     },
     "navigation-zoom-pan": {

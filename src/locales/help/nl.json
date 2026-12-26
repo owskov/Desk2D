@@ -98,7 +98,8 @@
         "DWG-bestanden worden opgeslagen als R2000. In de Windows desktop-app kan Opslaan als een geverifieerde 2018-kopie maken via een geïnstalleerde CAD Core Console (accoreconsole.exe). Bewaar het .f2d-bestand voor bewerkbare Desk2D-gegevens.",
         "AIIMPORT behoudt Adobe Illustrator-lagen (Cut, Engrave, Score…), herkent vloeiende cirkelbogen/cirkels voor lasersnijden en ondersteunt zowel PDF-compatibele CS+-bestanden als oudere PostScript .ai-bestanden. Laat in Illustrator \"PDF-compatibel bestand maken\" ingeschakeld bij het opslaan.",
         "Gebruik Illustrator → Laser Studio (Extra → Illustrator → Laser of AILASER) om complexe .ai-bestanden automatisch om te zetten in 100% lasersnijklaar DXF/SVG (openingen automatisch sluiten, open binnendetails naar SCORE sturen, overlappende snijlijnen samenvoegen, bruggen toevoegen aan losse eilanden en vloeiende bogen fitten).",
-        "Gebruik TEMPLATE (DWT) om je bedrijfslagen, tekststijlen, maatvoeringsstijlen en onderhoeken op te slaan als herbruikbaar sjabloon."
+        "Gebruik TEMPLATE (DWT) om je bedrijfslagen, tekststijlen, maatvoeringsstijlen en onderhoeken op te slaan als herbruikbaar sjabloon.",
+        "Kies je in Start → Welkom een andere starttekening en klik je op Instellingen opslaan, dan biedt de resultaatbalk Nu nieuwe tekening aan. Die opent in een nieuw tabblad; de open tekening blijft zoals ze is, ook met niet-opgeslagen werk."
       ]
     },
     "navigation-zoom-pan": {

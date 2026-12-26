@@ -10909,5 +10909,7 @@
   "cmdDesc::Preview: open Illustrator → Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)": "Preview: Illustrator → Laser-Studio mit dem Laser-Heal-Maßnahmenplan auf Basis des Schnittspalts (Kerf) öffnen — Staub, Lücken, Mikrolöcher, doppelte Schnitte, spitze Ecken, Kurven, schmale Schlitze und Schablonenstege —, dann Plan auf Zeichnung anwenden (ein Rückgängig-Schritt)",
   "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "Von Ihnen gestoppt, bevor die Analyse fertig war — nichts wurde geändert. Klicken Sie auf “{v0}”, um die Datei erneut zu analysieren.",
   "Show whole object": "Ganzes Objekt anzeigen",
-  "Only part of the new object is in view.": "Nur ein Teil des neuen Objekts ist sichtbar."
+  "Only part of the new object is in view.": "Nur ein Teil des neuen Objekts ist sichtbar.",
+  "Saved. New drawings start with “{v0}”. Make a new drawing with it now?": "Gespeichert. Neue Zeichnungen beginnen mit „{v0}“. Möchten Sie jetzt eine neue Zeichnung damit erstellen?",
+  "New drawing now": "Jetzt neue Zeichnung"
 }

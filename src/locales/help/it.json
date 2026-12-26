@@ -93,7 +93,8 @@
         "I salvataggi DWG usano il formato R2000. Nell'app desktop Windows, Salva con nome può creare una copia 2018 verificata utilizzando una CAD Core Console installata (accoreconsole.exe). Conserva il file .f2d per i dati modificabili di Desk2D.",
         "AIIMPORT conserva i layer Adobe Illustrator (Cut, Engrave, Score…), riconosce archi circolari e cerchi fluidi per il taglio laser e supporta sia i file CS+ compatibili PDF sia i file .ai PostScript legacy. In Illustrator, mantieni attiva l'opzione \"Crea file compatibile PDF\" al salvataggio.",
         "Usa Illustrator → Laser Studio (Strumenti → Illustrator → Laser o AILASER) per trasformare automaticamente file .ai complessi in file DXF/SVG pronti al 100% per il taglio laser (chiusura automatica delle aperture, instradamento dei dettagli interni aperti su SCORE, fusione dei tagli sovrapposti, aggiunta di ponticelli stencil alle isole interne e adattamento di archi fluidi).",
-        "Usa TEMPLATE (DWT) per salvare i layer aziendali, gli stili di testo, gli stili di quota e i cartigli come modello riutilizzabile."
+        "Usa TEMPLATE (DWT) per salvare i layer aziendali, gli stili di testo, gli stili di quota e i cartigli come modello riutilizzabile.",
+        "Se scegli un altro disegno iniziale in Inizio → Benvenuto e fai clic su Salva impostazioni, la barra dei risultati offre Nuovo disegno ora. Si apre in una nuova scheda; il disegno aperto resta com’è, anche con lavoro non salvato."
       ]
     },
     "navigation-zoom-pan": {
