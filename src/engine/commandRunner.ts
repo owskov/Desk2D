@@ -196,6 +196,7 @@ import {
   constraintKindName,
   entityTypeName,
   isWholeEntityFix,
+  extractConstraintComponent,
   measureBuilderDimensionValue,
   paramMsg,
   exactValueText,
@@ -1744,6 +1745,22 @@ function framedSheetsInDoc(d: CadDocument): Set<string> {
     }
   }
   return out;
+}
+
+// Transformed axis and size rules cannot be applied to only part of a fixed figure.
+// Keep independent selections editable. Copies have no rules and never move the source.
+function holdFixedFigures(doc: CadDocument, ids: Set<string>, copy = false): string[] {
+  if (copy || !doc.constraints?.length) return [];
+  const anchors = doc.constraints.filter(isWholeEntityFix).flatMap(c => c.entityIds);
+  if (!anchors.length) return [];
+  const held = extractConstraintComponent(doc, anchors).entityIds;
+  const before = ids.size;
+  for (const id of held) ids.delete(id);
+  for (const e of doc.entities) {
+    if (e.type !== 'dimension' || !ids.has(e.id)) continue;
+    if ([e.assocRef1, e.assocRef2, e.assocRef3].some(ref => ref && held.has(ref.entityId))) ids.delete(e.id);
+  }
+  return before === ids.size ? [] : [paramMsg('fixKept') + ' (' + (before - ids.size) + ')'];
 }
 
 /**
@@ -5035,6 +5052,8 @@ function handleCommandPointInner(
       const ang = rotationFromDirection(state, worldPt);
       const ids = new Set(state.entityIds ?? []);
       const isCopy = state.pendingText === 'COPY';
+      const held = holdFixedFigures(doc, ids, isCopy);
+      if (held.length && !ids.size) return { nextState: null, logs: held };
       return {
         nextState: null,
         docPatch: (d) => {
@@ -5047,7 +5066,7 @@ function handleCommandPointInner(
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [...rotateResultLogs(doc, ids, isCopy, (ang * RAD2DEG).toFixed(2)), ...(isCopy ? [] : rotateSelection(doc, ids, center, ang).logs)],
+        logs: [...rotateResultLogs(doc, ids, isCopy, (ang * RAD2DEG).toFixed(2)), ...(isCopy ? [] : rotateSelection(doc, ids, center, ang).logs), ...held],
       };
     }
 
@@ -5083,6 +5102,8 @@ function handleCommandPointInner(
           : scaleFactorFromDrag(center, worldPt);
       const ids = new Set(state.entityIds ?? []);
       const isCopy = state.pendingText === 'COPY';
+      const held = holdFixedFigures(doc, ids, isCopy);
+      if (held.length && !ids.size) return { nextState: null, logs: held };
       return {
         nextState: null,
         docPatch: (d) => {
@@ -5095,7 +5116,7 @@ function handleCommandPointInner(
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${ids.size} object(s) by ${factor.toFixed(3)}x.`, ...(isCopy ? [] : scaleSelection(doc, ids, center, factor).logs)],
+        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${ids.size} object(s) by ${factor.toFixed(3)}x.`, ...(isCopy ? [] : scaleSelection(doc, ids, center, factor).logs), ...held],
       };
     }
 
@@ -8634,6 +8655,8 @@ function handleCommandInputInner(
       const angRad = deltaDeg * DEG2RAD;
       const ids = new Set(state.entityIds ?? []);
       const isCopy = state.pendingText === 'COPY';
+      const held = holdFixedFigures(doc, ids, isCopy);
+      if (held.length && !ids.size) return { nextState: null, logs: held };
       return {
         nextState: null,
         docPatch: (d) => {
@@ -8646,7 +8669,7 @@ function handleCommandInputInner(
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [...rotateResultLogs(doc, ids, isCopy, deltaDeg.toFixed(2)), ...(isCopy ? [] : rotateSelection(doc, ids, center, angRad).logs)],
+        logs: [...rotateResultLogs(doc, ids, isCopy, deltaDeg.toFixed(2)), ...(isCopy ? [] : rotateSelection(doc, ids, center, angRad).logs), ...held],
       };
     }
   }
@@ -8677,6 +8700,8 @@ function handleCommandInputInner(
       const factor = state.mode === 'REF_NEW' && (state.numbers?.[0] ?? 0) > 1e-6 ? parsed.value / state.numbers![0] : parsed.value;
       const ids = new Set(state.entityIds ?? []);
       const isCopy = state.pendingText === 'COPY';
+      const held = holdFixedFigures(doc, ids, isCopy);
+      if (held.length && !ids.size) return { nextState: null, logs: held };
       return {
         nextState: null,
         docPatch: (d) => {
@@ -8689,7 +8714,7 @@ function handleCommandInputInner(
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${ids.size} object(s) by ${factor.toFixed(4)}x.`, ...(isCopy ? [] : scaleSelection(doc, ids, center, factor).logs)],
+        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${ids.size} object(s) by ${factor.toFixed(4)}x.`, ...(isCopy ? [] : scaleSelection(doc, ids, center, factor).logs), ...held],
       };
     }
   }
@@ -9194,6 +9219,8 @@ function executeMirror(state: ActiveCommandState, doc: CadDocument, eraseSource:
 function executeAlign(state: ActiveCommandState, doc: CadDocument, doScale: boolean): CommandActionResult {
   const [s1, d1, s2, d2] = state.points;
   const ids = new Set(state.entityIds ?? []);
+  const held = holdFixedFigures(doc, ids);
+  if (held.length && !ids.size) return { nextState: null, logs: held };
   const srcList = doc.entities.filter((e) => ids.has(e.id));
   const aligned = alignEntities2Point(srcList, s1, d1, s2, d2, doScale);
   const byId = new Map(aligned.map((e) => [e.id, e]));
@@ -9204,7 +9231,7 @@ function executeAlign(state: ActiveCommandState, doc: CadDocument, doScale: bool
     docPatch: (d) => alignSelection(d, byId, ids, alignFactor).doc,
     pushUndo: true,
     selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-    logs: [`ALIGN: Aligned ${aligned.length} object(s)${doScale ? ' with scaling' : ''}.`, ...alignSelection(doc, byId, ids, alignFactor).logs],
+    logs: [`ALIGN: Aligned ${aligned.length} object(s)${doScale ? ' with scaling' : ''}.`, ...alignSelection(doc, byId, ids, alignFactor).logs, ...held],
   };
 }
 

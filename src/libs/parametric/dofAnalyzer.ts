@@ -2704,7 +2704,13 @@ export function resolveGeometryEditRollback(
 ): { reject: boolean; doc: CadDocument; merged: boolean } {
   if (!priorityEntityIds || priorityEntityIds.size === 0) return { reject: false, doc: nextDoc, merged: false };
   if (prevDoc.settings.units !== nextDoc.settings.units) return { reject: false, doc: nextDoc, merged: false };
-  if (nextDoc.constraints !== prevDoc.constraints || nextDoc.parameters !== prevDoc.parameters) {
+  if (nextDoc.parameters !== prevDoc.parameters) return { reject: false, doc: nextDoc, merged: false };
+  if (nextDoc.constraints !== prevDoc.constraints) {
+    // A transform can change axis or size rules as well as geometry. After a failed solve
+    // neither half can be committed. A direct rule edit has no moved points to roll back.
+    if (computeSolveScope(prevDoc, nextDoc, priorityEntityIds).pins?.length) {
+      return { reject: true, doc: prevDoc, merged: false };
+    }
     return { reject: false, doc: nextDoc, merged: false };
   }
   const allConstraints = prevDoc.constraints ?? [];
