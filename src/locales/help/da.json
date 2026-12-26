@@ -387,7 +387,10 @@
         "bagerst",
         "bagved",
         "over",
-        "under"
+        "under",
+        "skravering bag tekst",
+        "fyld bag tekst",
+        "dækker tekst"
       ],
       "steps": [
         "Transformér valgte objekter med MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) og STRETCH (S). MIRROR, COPY og ROTATE med kopi viser, hvor mange kopier der ligger præcis oven på eksisterende objekter på samme lag. Kopierne bliver i tegningen, indtil du fortryder med Ctrl+Z.",

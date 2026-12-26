@@ -358,7 +358,10 @@
         "back",
         "behind",
         "above",
-        "under"
+        "under",
+        "fill behind text",
+        "hatch behind text",
+        "covers text"
       ],
       "steps": [
         "Transform selected objects with MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL), and STRETCH (S). MIRROR, COPY and ROTATE with Copy report how many copies lie exactly on top of existing objects on the same layer. The copies stay in the drawing until you undo the operation with Ctrl+Z.",

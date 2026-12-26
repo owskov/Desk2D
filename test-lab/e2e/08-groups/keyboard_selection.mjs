@@ -215,6 +215,8 @@ export default {
           assert(s.activeCommand?.name === 'DRAWORDER' && s.activeCommand?.mode === 'SELECT', `Draw Order must ask for objects first: ${JSON.stringify(s.activeCommand)}`);
           await at(36, 34);
           await key('Enter');
+          const ph = await cli.getAttribute('placeholder');
+          assert(!ph || !/coordinate/i.test(ph), `The Front/Back choice must not ask for a coordinate, placeholder "${ph}"`);
           await page.locator('.cli-opt-chip', { hasText: /^Back$/ }).first().click();
           await waitRaf(page);
           o = await order();

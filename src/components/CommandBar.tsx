@@ -798,7 +798,8 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           placeholder={
             activeCommand
               ? isObjectPickStep(activeCommand) || activeCommand.name === 'SMARTDIM' ||
-                isPickingRotationReference(activeCommand) || (activeCommand.name === 'ROTATE' && activeCommand.mode === 'REF_NEW')
+                isPickingRotationReference(activeCommand) || (activeCommand.name === 'ROTATE' && activeCommand.mode === 'REF_NEW') ||
+                (activeCommand.name === 'DRAWORDER' && activeCommand.step === 0 && !activeCommand.mode)
                 ? undefined
                 : isCommandTextStep(activeCommand)
                   ? tr("Type text and press Enter...")
