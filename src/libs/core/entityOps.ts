@@ -2318,6 +2318,16 @@ export function resolveDimStyle(dim: DimensionEntity, doc: CadDocument): DimStyl
       else if (style.toleranceMode === 'deviation' && overrides.toleranceMode === undefined && equal) style.toleranceMode = 'symmetrical';
     }
   }
+  // Native angular dimensions use DIMADEC for both the angle and its deviations.
+  // Keep the user's precision local to this dimension, including when a tolerance needs extra digits.
+  if (dim.dimType === 'angular' && style.toleranceMode && style.toleranceMode !== 'none' &&
+      (overrides.tolerancePrecision !== undefined || overrides.toleranceMode !== undefined ||
+       overrides.toleranceUpper !== undefined || overrides.toleranceLower !== undefined)) {
+    const digits = style.angularPrecision ?? Math.min(style.precision, 2);
+    style.angularPrecision = style.tolerancePrecision ?? Math.min(8, dimensionTolerancePrecision(
+      digits < 0 ? style.precision : digits, [style.toleranceUpper ?? 0, style.toleranceLower ?? 0],
+    ));
+  }
   overriddenDimStyles.set(dim, { base, overrides, style });
   return style;
 }
@@ -2462,7 +2472,7 @@ function preservesTolerance(value: number, precision: number): boolean {
 }
 
 /** Match the dimension precision unless rounding would change an entered tolerance. */
-function dimensionTolerancePrecision(precision: number, values: readonly number[]): number {
+export function dimensionTolerancePrecision(precision: number, values: readonly number[]): number {
   for (const value of values) {
     if (preservesTolerance(value, precision) || !preservesTolerance(value, 15)) continue;
     while (!preservesTolerance(value, precision)) precision++;

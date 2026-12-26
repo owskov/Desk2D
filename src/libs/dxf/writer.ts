@@ -63,6 +63,7 @@ import {
   computeDimensionGeometry,
   computeDimensionTextPos,
   dimensionLinePieces,
+  dimensionTolerancePrecision,
   computeDimensionTicks,
   computeMLineOutlineSegments,
   ordinateMeasurement,
@@ -1139,14 +1140,26 @@ const DSTYLE_OVERRIDE_CODES: ReadonlyArray<
  * The per-dimension `ACAD`/`DSTYLE` override entries (`[dimvar code, XDATA value code, value]`): DIMSCALE, style
  * overrides and kept unknown entries. Shared by the DXF and DWG writers.
  */
-export function dimensionDstyleEntries(e: DimensionEntity): Array<[number, number, string | number]> {
+export function dimensionDstyleEntries(e: DimensionEntity, doc: CadDocument): Array<[number, number, string | number]> {
   const entries: Array<[number, number, string | number]> = [];
   if (e.dimScale !== undefined && Number.isFinite(e.dimScale) && e.dimScale > 0) entries.push([40, 1040, e.dimScale]);
   const ov = e.styleOverrides;
   if (ov) {
     if (ov.dimPost !== undefined) entries.push([3, 1000, ov.dimPost]); // DIMPOST
     if (ov.altPost !== undefined) entries.push([4, 1000, ov.altPost]); // DIMAPOST
+    // Regeneration uses the native precisions, even if the cached text already shows the right digits.
+    const ds = resolveDimStyle(e, doc);
+    const toleranced = ds.toleranceMode && ds.toleranceMode !== 'none';
+    const ownTolerance = ov.toleranceMode !== undefined || ov.toleranceUpper !== undefined ||
+      ov.toleranceLower !== undefined || ov.tolerancePrecision !== undefined;
+    const angular = e.dimType === 'angular' && toleranced && ownTolerance;
+    if (angular && ds.angularPrecision !== undefined) entries.push([179, 1070, ds.angularPrecision]);
+    if (toleranced && ownTolerance && ds.tolerancePrecision === undefined && !angular) {
+      const digits = Math.min(8, dimensionTolerancePrecision(ds.precision, [ds.toleranceUpper ?? 0, ds.toleranceLower ?? 0]));
+      if (digits !== ds.precision || ov.precision !== undefined) entries.push([272, 1070, digits]);
+    }
     for (const [field, dimvar, valueCode] of DSTYLE_OVERRIDE_CODES) {
+      if (angular && field === 'angularPrecision') continue;
       const raw = ov[field];
       const v = typeof raw === 'boolean' ? Number(raw) : raw;
       if (v !== undefined && Number.isFinite(v)) entries.push([dimvar, valueCode, valueCode === 1070 ? Math.round(v) : v]);
@@ -1167,8 +1180,8 @@ export function dimensionDstyleEntries(e: DimensionEntity): Array<[number, numbe
   return entries;
 }
 
-function writeDimensionDstyleXdata(b: DxfBuilder, e: DimensionEntity): void {
-  const entries = dimensionDstyleEntries(e);
+function writeDimensionDstyleXdata(b: DxfBuilder, e: DimensionEntity, doc: CadDocument): void {
+  const entries = dimensionDstyleEntries(e, doc);
   const mappedCount = entries.length - (e.dstyleUnmapped?.length ?? 0);
   if (entries.length > 0) {
     b.pair(1001, 'ACAD');
@@ -2314,7 +2327,7 @@ function* writeEntity(
           b.pair(100, 'AcDbRotatedDimension');
         }
       }
-      writeDimensionDstyleXdata(b, e);
+      writeDimensionDstyleXdata(b, e, doc);
       break;
     }
 
@@ -3638,7 +3651,7 @@ function* buildDxfSteps(
     // and DIMATFIT when set (maal-tekst-udenfor-01).
     b.pair(172, ds.lineInside === false ? 0 : 1);
     if (ds.textInside !== undefined) b.pair(174, ds.textInside ? 1 : 0);
-    if (ds.angularPrecision !== undefined) b.pair(179, ds.angularPrecision);
+    b.pair(179, ds.angularPrecision ?? Math.min(ds.precision, 2));
     if (ds.textMove !== undefined) b.pair(279, ds.textMove);
     if (ds.fit !== undefined) b.pair(289, ds.fit);
     b.pair(142, ds.tickStyle === 'archtick' ? ds.arrowSize * 0.5 : 0);

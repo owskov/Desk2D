@@ -2041,7 +2041,7 @@ class R2000Builder {
     block.prims = geometry;
     this.anonBlocks.push(block);
     const eeds: EedBlock[] = [];
-    const dstyle = dstyleEed(this.H_APPID_ACAD, dimensionDstyleEntries(e));
+    const dstyle = dstyleEed(this.H_APPID_ACAD, dimensionDstyleEntries(e, doc));
     if (dstyle) eeds.push(dstyle);
     if (e.dimType === 'ordinate' && !e.ordinatePlain) eeds.push(eedStrings(this.H_APPID_DESK2D, ['ORD_PREFIX']));
     // A moved value keeps its place (maal-tekst-udenfor-01).

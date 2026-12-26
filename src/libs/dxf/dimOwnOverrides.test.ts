@@ -516,6 +516,25 @@ describe('Tolerance in Properties', () => {
     expect(editDimTolerance(dim, saved, 'tolerancePrecision', 9)).toBe(dim);
   });
 
+  it('exports the precision actually used on angles and small automatic tolerances for native regeneration', async () => {
+    const doc = parseDxf(suiteDxf([angDim(1, 45, 0), linDim(2, 20, 40)]), 'degrees.dxf');
+    const [angle, linear] = dimEntities(doc);
+    let a = editDimTolerance(angle, doc, 'toleranceMode', 'deviation');
+    a = editDimTolerance(a, doc, 'toleranceUpper', 0.1);
+    a = editDimTolerance(a, doc, 'tolerancePrecision', 1);
+    const l = editDimTolerance(linear, doc, 'toleranceMode', 'symmetrical');
+    doc.entities = [a, editDimTolerance(l, doc, 'toleranceUpper', 0.003)];
+    const expected = ['45,0° +0,1°/0,0°', '20,00 ±0,003'];
+    for (const reopened of [parseDxf(writeDxf(doc), 'degrees.dxf'), (await parseDwg(writeDwgR2000(doc), 'degrees.dwg')).doc]) {
+      const [ang, lin] = dimEntities(reopened);
+      expect(ang.styleOverrides?.angularPrecision).toBe(1);
+      expect(lin.styleOverrides?.tolerancePrecision).toBe(3);
+      expect(dimLabels(reopened)).toEqual(expected);
+    }
+    expect(dimLabels(doc)).toEqual(expected);
+    expect(editDimTolerance(a, doc, 'tolerancePrecision', undefined).styleOverrides?.angularPrecision).toBeUndefined();
+  });
+
   it('preserves fixed text and unrelated values when mixing dimensions', () => {
     const { doc, hole } = pair();
     const fixed = { ...hole, textOverride: 'SEE NOTE' };
