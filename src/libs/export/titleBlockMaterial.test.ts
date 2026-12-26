@@ -7,6 +7,7 @@ import { parseDxf, writeDxf } from '@dxf/index';
 import { cleanDocumentForLaser, getDefaultLaserProfile, writeLaserDxf } from '../laser/laserCleanup';
 import { serializeDrawingDwg } from './drawingDwg';
 import { exportDocumentToPdf } from './pdfExporter';
+import { helveticaAdvanceEm } from './pdfUnicodeAndImages';
 import { deserializeProject, serializeProject } from './projectIO';
 
 // titelblok-oplysninger-01: a workshop drawing's material in Desk2D's title block, on the sheet only.
@@ -87,13 +88,40 @@ describe('Material in the title block', () => {
     expect(pdf).toContain(`(${MATERIAL})`);
   });
 
-  it('a long material gets smaller letters and stays in its cell', () => {
-    const doc = workshop({ paperSize: 'A4', orientation: 'portrait', material: 'AlMg3 H22, 2,5 mm, anodiseret sort' });
+  // User Test R1 #3: a long material ran into Scale and Units on A4 portrait.
+  it.each([
+    ['AlMg3 H22, 2,5 mm, anodiseret sort', false],
+    ['S235JR, 3 mm, laserskåret + bukket, EN 10025-2', false],
+    ['S355J2+N, 12 mm, laserskåret, kanter afrundet R1, varmforzinket efter EN ISO 1461, pakket på palle', false],
+    ['S355J2+N, 12 mm, laserskåret, kanter afrundet R1, varmforzinket efter EN ISO 1461, pakket på palle med folie, mærket med ordrenummer og position, leveres samlet med bolte M12 og skiver efter tegning', true],
+  ])('a long material on A4 portrait stays inside its cell: %s', (material, cut) => {
+    const doc = workshop({ paperSize: 'A4', orientation: 'portrait', material });
     const l = doc.layouts[0];
     const W = pageWidthPt(l);
-    const v = titleBlockTexts(doc, l, W, 'f').find((t) => t.role === 'value' && t.text.startsWith('AlMg3'))!;
-    expect(v.sizePt).toBeLessThan(9);
-    expect(v.sizePt).toBeGreaterThanOrEqual(5.5);
+    const m = 10 * PT;
+    const cols = titleBlockColumns(l);
+    const left = m + (W - 2 * m) * cols.material!, right = m + (W - 2 * m) * cols.scale;
+    const texts = titleBlockTexts(doc, l, W, 'f');
+    const label = texts.find((t) => t.text === 'MATERIAL')!;
+    const lines = texts.filter((t) => t.role === 'value' && t.x > left && t.x < right);
+    expect(lines.length).toBeGreaterThan(1);
+    for (const v of lines) {
+      expect(v.sizePt).toBeGreaterThanOrEqual(5.5);
+      expect(v.x + helveticaAdvanceEm(v.text, true) * v.sizePt).toBeLessThanOrEqual(right - 3);
+      expect(v.y).toBeGreaterThan(m + 1);
+      expect(v.y + v.sizePt * 0.72).toBeLessThan(label.y - 1);
+    }
+    const shown = lines.map((v) => v.text).join(' ');
+    if (cut) expect(shown.endsWith('…') && material.startsWith(shown.slice(0, -1).trimEnd())).toBe(true);
+    else expect(shown).toBe(material);
+  });
+
+  it('a short material stays one line at 9 pt', () => {
+    const doc = workshop({ paperSize: 'A4', orientation: 'portrait' });
+    const l = doc.layouts[0];
+    const v = titleBlockTexts(doc, l, pageWidthPt(l), 'f').filter((t) => t.text === MATERIAL);
+    expect(v).toHaveLength(1);
+    expect(v[0].sizePt).toBe(9);
   });
 });
 

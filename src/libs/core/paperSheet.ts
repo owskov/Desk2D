@@ -473,6 +473,65 @@ export function revisionValue(raw: string | undefined, revLabel = 'REV'): string
   return m && value.length > m[0].length ? value.slice(m[0].length).trim() : value;
 }
 
+/** Width of bold Helvetica text in em, rounded up per letter, so a fitted text never runs out of its cell. */
+function boldWidthEm(text: string): number {
+  let em = 0;
+  for (const ch of text) {
+    em += /[ÆŒæœ]/.test(ch) ? 1 : /[MWmw@%]/.test(ch) ? 0.95 : /[A-ZÀ-Ý&]/.test(ch) ? 0.78
+      : /[\s.,:;'!|ijlft()[\]\-/]/.test(ch) ? 0.34 : 0.62;
+  }
+  return em;
+}
+
+/** Splits text into lines no wider than `room` pt at `sizePt`; a word longer than a line is split. */
+function wrapBold(text: string, room: number, sizePt: number): string[] {
+  const fits = (s: string) => boldWidthEm(s) * sizePt <= room;
+  const lines: string[] = [];
+  let line = '';
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const next = line ? `${line} ${word}` : word;
+    if (fits(next)) { line = next; continue; }
+    if (line) lines.push(line);
+    let rest = word;
+    while (!fits(rest) && rest.length > 1) {
+      let n = rest.length - 1;
+      while (n > 1 && !fits(rest.slice(0, n))) n--;
+      lines.push(rest.slice(0, n));
+      rest = rest.slice(n);
+    }
+    line = rest;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+/**
+ * A material in its cell: one line at 9 pt when it fits, otherwise two lines and smaller letters, then more lines (not
+ * below 5.5 pt), and as a last resort the end is cut with »…«. It never runs into the cells next to it (User Test R1 #3).
+ */
+function fitMaterial(text: string, room: number, bottom: number, top: number, centre: number) {
+  const tries: Array<[number, number]> = [[9, 1], [9, 2], [8, 2], [7, 2], [6.5, 2], [7, 9], [6.5, 9], [6, 9], [5.5, 9]];
+  for (const [sizePt, most] of tries) {
+    const lineHeight = sizePt * 1.15;
+    const cap = sizePt * 0.72;
+    const maxLines = Math.min(most, Math.max(1, Math.floor((top - bottom - cap) / lineHeight) + 1));
+    let lines = wrapBold(text, room, sizePt);
+    if (lines.length > maxLines) {
+      if (sizePt > 5.5) continue;
+      // Only the last try (5.5 pt, as many lines as the cell holds) gets here.
+      lines = lines.slice(0, maxLines);
+      let last = lines[maxLines - 1];
+      while (last && boldWidthEm(`${last}…`) * sizePt > room) last = last.slice(0, -1);
+      lines[maxLines - 1] = `${last.trimEnd()}…`;
+    }
+    let firstBaseline = centre - cap / 2 + ((lines.length - 1) * lineHeight) / 2;
+    firstBaseline = Math.min(firstBaseline, top - cap);
+    firstBaseline = Math.max(firstBaseline, bottom + (lines.length - 1) * lineHeight);
+    return { lines, sizePt, lineHeight, firstBaseline };
+  }
+  return { lines: [text], sizePt: 5.5, lineHeight: 0, firstBaseline: centre };
+}
+
 /** One text of Desk2D's title block: position of its baseline start in pt from the page's lower left corner, size in pt. */
 export interface TitleBlockText {
   x: number;
@@ -521,12 +580,10 @@ export function titleBlockTexts(
   const materialTexts: TitleBlockText[] = [];
   if (material && cols.material !== undefined) {
     const colM = margin + w * cols.material;
-    // A long material gets smaller letters (not below 5.5 pt), so it stays inside its cell.
-    const room = col2 - colM - 12;
-    const est = material.length * 9 * 0.6;
+    const fit = fitMaterial(material, col2 - colM - 12, y + 3, y + h - 12, y + h * 0.5 - 0.76);
     materialTexts.push(
       t(colM + 6, y + h - 10, L.material, 5.5, 'label'),
-      t(colM + 6, y + h * 0.5 - 4, material, est > room ? Math.max(5.5, 9 * (room / est)) : 9, 'value', true),
+      ...fit.lines.map((line, i) => t(colM + 6, fit.firstBaseline - i * fit.lineHeight, line, fit.sizePt, 'value', true)),
     );
   }
   return [
