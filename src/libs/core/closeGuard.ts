@@ -44,7 +44,7 @@ export interface WindowCloseControllerDeps {
   readonly invoke: WindowCloseInvokeFn | null;
   readonly getState: () => UnsavedCloseState;
   readonly flushRecoveryCopy: () => void;
-  readonly clearRecoveryCopy: () => void;
+  readonly clearRecoveryCopy: () => void | Promise<void>;
   readonly openPrompt: (prompt: WindowClosePromptState) => void;
   readonly closePrompt: () => void;
   readonly focusPrompt: () => void;
@@ -166,7 +166,11 @@ export function createWindowCloseController(deps: WindowCloseControllerDeps): Wi
     }
     activePrompt = null;
     deps.closePrompt();
-    deps.clearRecoveryCopy();
+    try {
+      await deps.clearRecoveryCopy();
+    } catch {
+      // Never block an explicitly confirmed discard-and-close on storage errors.
+    }
     await confirmClose(prompt.seq);
   };
 

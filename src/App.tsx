@@ -7,7 +7,7 @@ import { hasComplexDxf, preserveComplexDxf, rememberComplexDxf } from '@dxf/pres
 import { QuickSetup } from './components/QuickSetup';
 import { RecoveryCard, RecoveryPanel, type RecoveryStatus } from './components/RecoveryPanel';
 import { bundleWithout, drawingInfo, drawingsOfRaw, drawingsWithout, labelFor, recoveryRows, recoverySlotVersion, restoredDrawingNames, type RecoveryRow, type RecoveryRowCache } from '@core/recoveryDrawings';
-import { deleteRecoveryCopy, listRecoveryCopies, rewriteRecoveryCopy, writeRecoveryCopy, type AutosaveLabel } from '@core/instanceAutosave';
+import { deleteRecoveryCopy, listRecoveryCopies, markInstanceAutosaveCleared, rewriteRecoveryCopy, writeRecoveryCopy, type AutosaveLabel } from '@core/instanceAutosave';
 import { StartupDrawingChoice } from './components/StartupDrawingChoice';
 import { ImportProgress, type DrawingImport } from './components/ImportProgress';
 import { drawingFailure, failureToReport, technicalDetail } from './components/DrawingOpenNotice';
@@ -1413,6 +1413,7 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
           dirty: true,
         },
         selectedIds: new Set(),
+        editRevision: tab.editRevision + 1,
       },
     };
   }
@@ -1555,7 +1556,12 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (startupReady) return;
     // Allow native file activation to arrive first, without interrupting an early command.
-    const started = () => setWelcome(cur => cur?.manual ? cur : null);
+    const started = (e: Event) => {
+      if (e instanceof KeyboardEvent && (e.key === 'Tab' || e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta')) {
+        return;
+      }
+      setWelcome(cur => cur?.manual ? cur : null);
+    };
     const timer = window.setTimeout(() => setStartupReady(true), 350);
     window.addEventListener('keydown', started, true);
     window.addEventListener('pointerdown', started, true);
@@ -2141,6 +2147,13 @@ export const App: React.FC = () => {
   const tooLargeWarnedRef = useRef<boolean>(false);
   /** The recovery copy a save scheduled for the drawings still unsaved, until it settles. */
   const scheduledAutosaveRef = useRef<Promise<unknown> | null>(null);
+  /** True once this window's boot-time detach of any prior own-window IDB crash copy has finished. */
+  const ownBootDetachDoneRef = useRef<boolean>(false);
+  /** True while this window has written a recovery copy under its own instanceId since boot/last clear. */
+  const ownAutosaveWrittenRef = useRef<boolean>(false);
+  /** True after the user confirmed "Close without saving" in the desktop close dialog, so pagehide never rewrites it. */
+  const discardedOnWindowCloseRef = useRef<boolean>(false);
+  const clearOwnRecoveryCopyRef = useRef<(alsoUnmarkLive?: boolean) => Promise<void>>(() => Promise.resolve());
   // gendan-besked-01: one start-card line per unsaved drawing, newest copy first.
   const recoveryCacheRef = useRef<RecoveryRowCache>(new Map());
   const dismissedRowKeysRef = useRef<Set<string>>(new Set());
@@ -3323,8 +3336,8 @@ export const App: React.FC = () => {
         writeAutosaveIfNewerRef.current(undefined, true);
       },
       clearRecoveryCopy: () => {
-        releaseInstanceAutosave(instanceIdRef.current);
-        void deleteLargeAutosaveIdb(instanceIdRef.current);
+        discardedOnWindowCloseRef.current = true;
+        return clearOwnRecoveryCopyRef.current(true);
       },
       openPrompt: (prompt) => {
         setWindowClosePrompt(prompt);
@@ -4078,6 +4091,7 @@ export const App: React.FC = () => {
             dirty: true,
           },
           selectedIds: new Set(),
+          editRevision: tab.editRevision + 1,
         };
       }
 
@@ -5324,8 +5338,7 @@ export const App: React.FC = () => {
       }
     }
     if (!remainingDirtyDocs.length) {
-      releaseInstanceAutosave(instanceIdRef.current);
-      void deleteLargeAutosaveIdb(instanceIdRef.current);
+      void clearOwnRecoveryCopyRef.current();
       return;
     }
     if (remainingDirtyDocs.length > 0) {
@@ -5341,9 +5354,19 @@ export const App: React.FC = () => {
                 docs: docsCopy.map((d) => serializeAutosaveProject(d)),
               }),
             };
+      const revs = autosaveRevisionsOf(nextTabs);
+      const syncRevsAfterWrite = () => {
+        ownAutosaveWrittenRef.current = true;
+        for (const id of Array.from(savedRevisionsRef.current.keys())) {
+          if (!revs.has(id)) {
+            const snap = tabSnapshotsRef.current.get(id);
+            if (!snap || !snap.dirty) savedRevisionsRef.current.delete(id);
+          }
+        }
+        recordAutosavedRevisions(savedRevisionsRef.current, revs);
+      };
       if (heavyRemaining) {
         // Skipped if a newer autosave lands before it runs (its content would be older).
-        const revs = autosaveRevisionsOf(nextTabs);
         trackSettling(
           scheduledAutosaveRef,
           scheduleLargeAutosaveIdbWrite(
@@ -5352,13 +5375,19 @@ export const App: React.FC = () => {
             prepareAutosaveBlob(remainingDirtyDocs),
             () => {
               releaseInstanceAutosave(instanceIdRef.current);
-              recordAutosavedRevisions(savedRevisionsRef.current, revs);
+              syncRevsAfterWrite();
             },
           ),
         );
       } else {
         const shrunk = buildPayload(remainingDirtyDocs);
-        void writeRecoveryCopy(instanceIdRef.current, shrunk.docName, shrunk.serialized).durable;
+        const written = writeRecoveryCopy(instanceIdRef.current, shrunk.docName, shrunk.serialized);
+        if (written.local) {
+          syncRevsAfterWrite();
+        }
+        void written.durable.then((ok) => {
+          if (ok) syncRevsAfterWrite();
+        });
       }
     }
   }, []);
@@ -11048,20 +11077,80 @@ export const App: React.FC = () => {
   const heavyAutosaveBusyRef = useRef(false);
   const heavyAutosavePendingRef = useRef(false);
 
+  /** Record revisions actually written and drop any tab that is now clean or closed. */
+  const syncSavedRevisions = useCallback((writtenRevs: ReadonlyMap<string, number>) => {
+    ownAutosaveWrittenRef.current = true;
+    for (const id of Array.from(savedRevisionsRef.current.keys())) {
+      if (!writtenRevs.has(id)) {
+        const snap = tabSnapshotsRef.current.get(id);
+        if (!snap || !snap.dirty) savedRevisionsRef.current.delete(id);
+      }
+    }
+    recordAutosavedRevisions(savedRevisionsRef.current, writtenRevs);
+  }, []);
+
+  /**
+   * Clear this window's own recovery copy (localStorage + durable IndexedDB + synchronous clean-clear marker)
+   * once no tab has unsaved changes (e.g. Undo/Redo back to saved file, Save, or Discard & Close).
+   * Never touches detached `rec_...` recovery copies or an un-detached boot crash copy.
+   */
+  const clearOwnRecoveryCopy = useCallback((alsoUnmarkLive = false): Promise<void> => {
+    if (idbAutosaveTimerRef.current !== null) {
+      window.clearTimeout(idbAutosaveTimerRef.current);
+      idbAutosaveTimerRef.current = null;
+    }
+    heavyAutosavePendingRef.current = false;
+    savedRevisionsRef.current.clear();
+    if (!ownBootDetachDoneRef.current && !ownAutosaveWrittenRef.current) {
+      if (alsoUnmarkLive) unmarkLiveInstance(instanceIdRef.current);
+      return Promise.resolve();
+    }
+    ownAutosaveWrittenRef.current = false;
+    releaseInstanceAutosave(instanceIdRef.current, undefined, alsoUnmarkLive);
+    markInstanceAutosaveCleared(instanceIdRef.current);
+    return deleteLargeAutosaveIdb(instanceIdRef.current);
+  }, []);
+  clearOwnRecoveryCopyRef.current = clearOwnRecoveryCopy;
+
   const writeAutosaveIfNewer = useCallback(
     (tabId?: string, immediate = false): boolean => {
-      let needsFlush = false;
-      let hasHeavy = false;
-      if (tabId) {
-        const snap = tabSnapshotsRef.current.get(tabId);
-        if (snap && snap.dirty && snap.editRevision > (savedRevisionsRef.current.get(tabId) ?? 0)) {
-          needsFlush = true;
+      let hasStaleSavedTab = false;
+      for (const savedId of savedRevisionsRef.current.keys()) {
+        const snap = tabSnapshotsRef.current.get(savedId);
+        if (!snap || !snap.dirty) {
+          hasStaleSavedTab = true;
+          break;
         }
-      } else {
-        for (const [id, snap] of tabSnapshotsRef.current.entries()) {
-          if (snap.dirty && snap.editRevision > (savedRevisionsRef.current.get(id) ?? 0)) {
+      }
+      let hasAnyDirty = false;
+      for (const snap of tabSnapshotsRef.current.values()) {
+        if (snap.dirty) {
+          hasAnyDirty = true;
+          break;
+        }
+      }
+      if (!hasAnyDirty) {
+        if (hasStaleSavedTab || ownAutosaveWrittenRef.current) {
+          void clearOwnRecoveryCopy();
+          return true;
+        }
+        return false;
+      }
+
+      let needsFlush = hasStaleSavedTab;
+      let hasHeavy = false;
+      if (!needsFlush) {
+        if (tabId) {
+          const snap = tabSnapshotsRef.current.get(tabId);
+          if (snap && snap.dirty && snap.editRevision > (savedRevisionsRef.current.get(tabId) ?? 0)) {
             needsFlush = true;
-            break;
+          }
+        } else {
+          for (const [id, snap] of tabSnapshotsRef.current.entries()) {
+            if (snap.dirty && snap.editRevision > (savedRevisionsRef.current.get(id) ?? 0)) {
+              needsFlush = true;
+              break;
+            }
           }
         }
       }
@@ -11128,7 +11217,7 @@ export const App: React.FC = () => {
               if (outcome === 'written') {
                 // Only clear any previous localStorage slot AFTER IndexedDB confirms the newer copy
                 releaseInstanceAutosave(instanceId);
-                recordAutosavedRevisions(savedRevisionsRef.current, snapshotRevs);
+                syncSavedRevisions(snapshotRevs);
                 quotaWarnedRef.current = false;
                 tooLargeWarnedRef.current = false;
                 if (TEST_HOOKS_ENABLED) {
@@ -11167,7 +11256,7 @@ export const App: React.FC = () => {
         }
         const written = writeRecoveryCopy(instanceIdRef.current, built.docName, payloadToStore);
         if (written.local) {
-          recordAutosavedRevisions(savedRevisionsRef.current, revs);
+          syncSavedRevisions(revs);
           quotaWarnedRef.current = false;
           setRecoveryNotice((n) => (n === NO_DURABLE_COPY_NOTICE ? n : null));
           if (TEST_HOOKS_ENABLED) {
@@ -11195,7 +11284,7 @@ export const App: React.FC = () => {
         // localStorage is full: the durable copy alone still keeps the work safe.
         void written.durable.then((ok) => {
           if (ok) {
-            recordAutosavedRevisions(savedRevisionsRef.current, revs);
+            syncSavedRevisions(revs);
             quotaWarnedRef.current = false;
             setRecoveryNotice((n) => (n === NO_DURABLE_COPY_NOTICE ? n : null));
           } else if (!quotaWarnedRef.current) {
@@ -11216,13 +11305,17 @@ export const App: React.FC = () => {
       }
       return false;
     },
-    [appendLogs, buildWindowAutosavePayload],
+    [appendLogs, buildWindowAutosavePayload, clearOwnRecoveryCopy, syncSavedRevisions],
   );
   writeAutosaveIfNewerRef.current = writeAutosaveIfNewer;
 
   // Flush any pending autosave (including awaiting IndexedDB for heavy drawings) right before an update install/restart.
   flushAutosaveBeforeUpdateRef.current = async () => {
     try {
+      if (!anyDirtyRef.current) {
+        await clearOwnRecoveryCopy();
+        return;
+      }
       let hasHeavyDirty = false;
       for (const snap of tabSnapshotsRef.current.values()) {
         if (snap.dirty && isHeavyAutosaveDoc(snap.doc)) {
@@ -11240,7 +11333,7 @@ export const App: React.FC = () => {
           }
           if ((await runLargeAutosaveIdbWrite(instanceId, built.docName, async () => built.serialized)) === 'written') {
             releaseInstanceAutosave(instanceId);
-            recordAutosavedRevisions(savedRevisionsRef.current, writtenRevs);
+            syncSavedRevisions(writtenRevs);
           }
         }
         return;
@@ -11278,6 +11371,7 @@ export const App: React.FC = () => {
     let releaseWebLock = acquireInstanceWebLock(instanceIdRef.current);
     heartbeatInstance(instanceIdRef.current);
     void detachOwnLargeAutosaveIdb(instanceIdRef.current, undefined, initialInstanceState.detachedId).finally(() => {
+      ownBootDetachDoneRef.current = true;
       void refreshRecoveryQueue();
     });
     const postGraceTimer = window.setTimeout(() => {
@@ -11292,7 +11386,7 @@ export const App: React.FC = () => {
     const onVisChange = () => {
       heartbeatInstance(instanceIdRef.current);
       if (document.visibilityState === 'hidden') {
-        if (anyDirtyRef.current) {
+        if (anyDirtyRef.current && !discardedOnWindowCloseRef.current) {
           writeAutosaveIfNewer(undefined, true);
         }
       } else if (document.visibilityState === 'visible') {
@@ -11300,12 +11394,12 @@ export const App: React.FC = () => {
       }
     };
     const onBlurFlush = () => {
-      if (anyDirtyRef.current) {
+      if (anyDirtyRef.current && !discardedOnWindowCloseRef.current) {
         writeAutosaveIfNewer(undefined, true);
       }
     };
     const onNativeFlushAutosave = () => {
-      if (anyDirtyRef.current) {
+      if (anyDirtyRef.current && !discardedOnWindowCloseRef.current) {
         writeAutosaveIfNewer(undefined, true);
       }
     };
@@ -11360,13 +11454,14 @@ export const App: React.FC = () => {
     }
 
     const onPageHide = () => {
-      if (anyDirtyRef.current) {
+      if (discardedOnWindowCloseRef.current) {
+        unmarkLiveInstance(instanceIdRef.current);
+      } else if (anyDirtyRef.current) {
         writeAutosaveIfNewer(undefined, true);
         unmarkLiveInstance(instanceIdRef.current);
       } else {
         // Only releases THIS window's own live slot; any detached `rec_...` boot recovery snapshot stays safe!
-        releaseInstanceAutosave(instanceIdRef.current, undefined, true);
-        void deleteLargeAutosaveIdb(instanceIdRef.current);
+        void clearOwnRecoveryCopy(true);
       }
       releaseWebLock();
     };
@@ -11396,19 +11491,37 @@ export const App: React.FC = () => {
         // ignore
       }
     };
-  }, [writeAutosaveIfNewer, refreshRecoveryQueue, initialInstanceState.detachedId]);
+  }, [writeAutosaveIfNewer, clearOwnRecoveryCopy, refreshRecoveryQueue, initialInstanceState.detachedId]);
+
+  const dirtyTabsKey = tabs
+    .map((t) => `${t.tabId}:${t.dirty || t.beditSession?.dirty ? 1 : 0}:${t.editRevision}`)
+    .join('|');
 
   useEffect(() => {
-    const isTabDirty = Boolean(currentTab.dirty || currentTab.beditSession?.dirty);
-    if (!isTabDirty) return;
-    const activeId = currentTab.tabId;
-    const savedRev = savedRevisionsRef.current.get(activeId) ?? 0;
-    if (currentTab.editRevision <= savedRev) return;
+    discardedOnWindowCloseRef.current = false;
+    const anyDirty = tabsRef.current.some((t) => t.dirty || Boolean(t.beditSession?.dirty));
+    const hasStaleSavedTab = Array.from(savedRevisionsRef.current.keys()).some((id) => {
+      const snap = tabSnapshotsRef.current.get(id);
+      return !snap || !snap.dirty;
+    });
+    if (!anyDirty) {
+      // All tabs returned to their saved state (e.g. Undo/Redo back to the file): clear this window's own
+      // recovery copy immediately (O(1) localStorage + async strict IDB delete) without blocking Undo.
+      if (hasStaleSavedTab || ownAutosaveWrittenRef.current) {
+        void clearOwnRecoveryCopy();
+      }
+      return;
+    }
+    const activeSnap = tabSnapshotsRef.current.get(currentTab.tabId);
+    const activeNeedsSave = Boolean(
+      activeSnap && activeSnap.dirty && activeSnap.editRevision > (savedRevisionsRef.current.get(currentTab.tabId) ?? 0),
+    );
+    if (!activeNeedsSave && !hasStaleSavedTab) return;
     const timer = window.setTimeout(() => {
-      writeAutosaveIfNewer(activeId);
+      writeAutosaveIfNewer(hasStaleSavedTab ? undefined : currentTab.tabId);
     }, 1500);
     return () => window.clearTimeout(timer);
-  }, [currentTab.tabId, currentTab.dirty, currentTab.beditSession?.dirty, currentTab.editRevision, writeAutosaveIfNewer]);
+  }, [dirtyTabsKey, currentTab.tabId, writeAutosaveIfNewer, clearOwnRecoveryCopy]);
 
   useEffect(() => {
     const leavingTabId = currentTab.tabId;
@@ -11606,6 +11719,7 @@ export const App: React.FC = () => {
         }
       }
       if (persistedOwn) {
+        ownAutosaveWrittenRef.current = true;
         for (const [id, snap] of tabSnapshotsRef.current.entries()) {
           if (snap.dirty) savedRevisionsRef.current.set(id, snap.editRevision);
         }
