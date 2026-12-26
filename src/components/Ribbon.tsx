@@ -1919,7 +1919,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       label="Laser-Heal"
                       icon="TRIM"
                       onClick={() => props.onOpenDialog('aiToLaser')}
-                      title={tr("Laser-Heal: kerf-based action plan in Illustrator → Laser Studio — finds dust, gaps, micro-holes, double cuts, sharp corners and loose islands, then applies the fixes in one Undo step (LASERHEAL)")}
+                      title={tr("Laser-Heal: kerf-based action plan in Laser Studio — finds dust, gaps, micro-holes, double cuts, sharp corners and loose islands, then applies the fixes in one Undo step (LASERHEAL)")}
                     />
                   )}
                 </div>

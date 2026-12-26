@@ -1358,7 +1358,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         status = tr("This file could not be analysed — see the error in the list.");
       } else if (drawingChanged) {
         statusKind = 'err';
-        status = tr("The drawing has changed since the studio read it (another file was applied, or it was edited). Close the studio and open Illustrator → Laser again to prepare the drawing as it is now.");
+        status = tr("The drawing has changed since the studio read it (another file was applied, or it was edited). Close the studio and open Laser Studio again to prepare the drawing as it is now.");
       } else if (res && res.allEntities.length === 0) {
         statusKind = 'err';
         status = tr("Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.");

@@ -581,7 +581,7 @@ export function tryStartV4Command(
       return {
         nextState: null,
         openDialog: 'aiToLaser',
-        logs: ['LASERHEAL: Opened Illustrator → Laser Studio with the Laser-Heal action plan — review the plan, then Apply plan to drawing.'],
+        logs: ['LASERHEAL: Opened Laser Studio with the Laser-Heal action plan — review the plan, then Apply plan to drawing.'],
       };
     case 'SAVEGIT':
       return { nextState: null, exportAction: 'saveCanonicalGit', logs: ['SAVEGIT: Saving deterministic Git-friendly canonical .f2d file...'] };
