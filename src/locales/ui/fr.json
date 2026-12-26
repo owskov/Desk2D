@@ -10749,6 +10749,8 @@
   "Stay": "Rester",
   "Close without saving": "Fermer sans enregistrer",
   "Save All": "Tout enregistrer",
+  "cmd.history::FILLETRAD: The remembered lines no longer meet this arc at that corner — nothing changed. Delete the arc and use FILLET to round the corner again.": "FILLETRAD: Les lignes mémorisées ne rejoignent plus cet arc dans cet angle — rien n'a été modifié. Supprimez l'arc et utilisez FILLET pour arrondir l'angle à nouveau.",
+  "cmd.history::RESTORECORNER: The remembered lines no longer meet this corner — nothing changed. Delete the arc or chamfer and use FILLET with radius 0.": "RESTORECORNER: Les lignes mémorisées ne rejoignent plus cet angle — rien n'a été modifié. Supprimez l'arc ou le chanfrein et utilisez FILLET avec un rayon de 0.",
   "Print source": "Source d’impression",
   "Pen table (CTB/STB)": "Table de plumes (CTB/STB)",
   "None (drawing colors)": "Aucune (couleurs du dessin)",

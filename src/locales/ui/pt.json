@@ -10749,6 +10749,8 @@
   "Stay": "Permanecer",
   "Close without saving": "Fechar sem salvar",
   "Save All": "Salvar tudo",
+  "cmd.history::FILLETRAD: The remembered lines no longer meet this arc at that corner — nothing changed. Delete the arc and use FILLET to round the corner again.": "FILLETRAD: As linhas memorizadas já não se encontram com este arco nesse canto — nada foi alterado. Apague o arco e use FILLET para arredondar o canto novamente.",
+  "cmd.history::RESTORECORNER: The remembered lines no longer meet this corner — nothing changed. Delete the arc or chamfer and use FILLET with radius 0.": "RESTORECORNER: As linhas memorizadas já não se encontram neste canto — nada foi alterado. Apague o arco ou o chanfro e use FILLET com raio 0.",
   "Print source": "Origem da impressão",
   "Pen table (CTB/STB)": "Tabela de penas (CTB/STB)",
   "None (drawing colors)": "Nenhuma (cores do desenho)",
