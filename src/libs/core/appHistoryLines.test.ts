@@ -1,6 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { svgImportSummary } from '../../components/SvgImportDialog';
+import { importSvgToCadDocument } from '../export/svgImporter';
 import { commandHistoryLine } from './commandDisplay';
-import { SUPPORTED_APP_LANGUAGES, loadAppLanguage, trBi, type AppLanguage } from './i18n';
+import { SUPPORTED_APP_LANGUAGES, loadAppLanguage, trBi, trFmt, type AppLanguage } from './i18n';
 import { batchNotice, copyWarning, interruptedSave, saveAllError, saveDetail } from '../export/saveNotice';
 
 // oversaet-rest-app-01: the history lines the app writes itself (App.tsx), the save notices (saveNotice.ts,
@@ -425,4 +427,23 @@ describe('paste and attach between drawings with other units (kopi-enheder-01)',
       .toBe('PASTE: Ikke skaleret: den kopierede tegning angiver ingen enhed.');
     expect(commandHistoryLine('PASTE: Scaled 1/25.4: millimeters to inches.', 'en')).toBe('PASTE: Scaled 1/25.4: millimeters to inches.');
   });
+});
+
+it('uses the right object count in both SVG summary surfaces in every language', () => {
+  const words: Record<AppLanguage, string[]> = {
+    en: ['1 object,', '2 objects,'], da: ['1 objekt,', '2 objekter,'], de: ['1 Objekt,', '2 Objekte,'],
+    es: ['1 objeto,', '2 objetos,'], fr: ['1 objet,', '2 objets,'], it: ['1 oggetto,', '2 oggetti,'],
+    nl: ['1 object,', '2 objecten,'], no: ['1 objekt,', '2 objekter,'], pl: ['1 obiekt,', 'obiekty: 2,'],
+    pt: ['1 objeto,', '2 objetos,'], sv: ['1 objekt,', '2 objekt,'], tr: ['1 nesne,', '2 nesne,'],
+    zh: ['1 个对象', '2 个对象'],
+  };
+  for (const count of [1, 2]) {
+    const result = importSvgToCadDocument('<svg>' + '<circle r="5"/>'.repeat(count) + '</svg>');
+    const summary = (lang: AppLanguage) => svgImportSummary(result, s => s, (key, vars) => trFmt(key, vars, lang), 'en-US')[0];
+    const raw = summary('en');
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      expect.soft(summary(lang), lang).toContain(words[lang][count - 1]);
+      expect.soft(commandHistoryLine(raw, lang), lang).toContain(words[lang][count - 1]);
+    }
+  }
 });

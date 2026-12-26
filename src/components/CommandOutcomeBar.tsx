@@ -45,6 +45,8 @@ export interface CommandOutcomeBanner {
   extraActions?: readonly CommandOutcomeAction[];
   /** Hide the monospace command-name pill when the summary already speaks for itself (e.g. unknown CLI command). */
   hideCmdBadge?: boolean;
+  /** A still-visible dimension layer notice is refreshed when the next dimension is placed. */
+  dimLayerNotice?: boolean;
   /** Persistent warnings stay visible until dismissed; normal results auto-hide after 8 s. */
   persistent?: boolean;
 }

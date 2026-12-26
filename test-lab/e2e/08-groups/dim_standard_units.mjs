@@ -18,7 +18,6 @@ export default {
         assert(unitOpts.includes('m') && unitOpts.includes('cm'), `Quick setup must offer m and cm, got ${unitOpts.join(',')}`);
 
         await setup.getByTestId('welcome-template-blank-mm').click();
-        await setup.locator('.btn-primary').click();
         await setup.waitFor({ state: 'detached', timeout: 5000 });
 
         let doc = await getActiveDoc(page);

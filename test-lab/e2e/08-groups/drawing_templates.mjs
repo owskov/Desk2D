@@ -37,19 +37,38 @@ export default {
             'Blank Metric (mm)',
             'Blank Imperial (in)',
             'Empty Floor Plan Sheet (mm, 1:50)',
+            'Parts & Workshop (mm, 1:1)',
             'Architectural Floor Plan (mm)',
             'Mechanical Mounting Flange (mm)',
           ]) {
             assert(text.includes(label), `Welcome missing template "${label}"`);
           }
-          // Pick Empty Floor Plan Sheet (mm, 1:50) and click Start drawing
+          for (const desc of [
+            'mm · 1:1 · Empty metric drawing',
+            'in · 1:1 · Empty inch drawing',
+            'mm · 1:50 · Rooms, walls & doors on A3',
+            'mm · 1:1 · Plates, brackets & workshop parts',
+            'mm · 1:50 · Ready-made office floor plan',
+            'mm · 1:1 · Ready-made flange drawing',
+          ]) {
+            assert(text.includes(desc), `Welcome missing template description "${desc}"`);
+          }
+          // Pick Empty Floor Plan Sheet (mm, 1:50) — one click opens the template and closes Quick setup
           await setup.getByTestId('welcome-template-floorplan-empty-mm').click();
-          await setup.locator('.btn-primary').click();
           await setup.waitFor({ state: 'detached', timeout: 5000 });
+
+          // Status bar must show 1:50 (matching dimensions & text), and post-selection notice states scale + active layer
+          const statusScale = (await page.getByTestId('status-scale-btn').innerText()).trim();
+          assert(statusScale === '1:50', `Expected Status Bar scale 1:50 on Empty Floor Plan Sheet, got "${statusScale}"`);
+          const outcomeBar = page.getByTestId('command-outcome-bar');
+          await outcomeBar.waitFor({ state: 'visible', timeout: 4000 });
+          const outcomeText = (await outcomeBar.innerText()).replace(/\s+/g, ' ');
+          assert(outcomeText.includes('1:50') && outcomeText.includes('A-WALL'), `Post-selection notice missing scale/layer: "${outcomeText}"`);
 
           const doc = await getActiveDoc(page);
           assert(doc.entities.length === 0, `Empty floor plan sheet must start with 0 entities, got ${doc.entities.length}`);
           assert(doc.settings.units === 'mm', `Expected mm units, got ${doc.settings.units}`);
+          assert(doc.settings.annotativeScale === 50, `Expected annotativeScale 50, got ${doc.settings.annotativeScale}`);
           assert(doc.settings.mlineWidth === 150, `Expected 150 mm wall width, got ${doc.settings.mlineWidth}`);
           assert(doc.settings.textHeight === 180, `Expected 180 mm text height, got ${doc.settings.textHeight}`);
           assert(doc.currentLayer === 'A-WALL', `Expected active layer A-WALL, got ${doc.currentLayer}`);
@@ -110,18 +129,30 @@ export default {
           assert(await page.getByTestId('new-template-menu').count() === 0, '+ click must not open a template menu');
           assert((await getActiveDoc(page)).entities.length === 0, '+ must create an empty drawing');
 
-          // 2. Clicking the small arrow beside + shows Blank Templates, Sample Drawings & Open Template File
+          // 2. Clicking the small arrow beside + shows Blank Templates, Sample Drawings, descriptions & Open Template File
           await page.getByTestId('tabs-new-template-menu').click();
           const tplMenu = page.getByTestId('new-template-menu');
           await tplMenu.waitFor({ state: 'visible', timeout: 4000 });
           const tplMenuText = await tplMenu.textContent();
           assert(tplMenuText.includes('Blank Templates') && tplMenuText.includes('Sample Drawings'), `+ ▾ menu missing sections: ${tplMenuText}`);
+          assert(tplMenuText.includes('mm · 1:50 · Rooms, walls & doors on A3'), `+ ▾ menu missing floor plan description: ${tplMenuText}`);
+          assert(tplMenuText.includes('mm · 1:1 · Plates, brackets & workshop parts'), `+ ▾ menu missing workshop description: ${tplMenuText}`);
           assert(tplMenuText.includes('Open Template File (.dwt / .f2dt)…'), '+ ▾ menu missing Open Template File');
           await tplMenu.getByTestId('new-template-floorplan-empty-mm').click();
           await tplMenu.waitFor({ state: 'detached', timeout: 4000 });
           assert((await getActiveDoc(page)).currentLayer === 'A-WALL', '+ ▾ Empty Floor Plan Sheet did not activate A-WALL');
+          assert((await page.getByTestId('status-scale-btn').innerText()).trim() === '1:50', 'Status Bar did not show 1:50 after + ▾ floor plan');
 
-          // 3. File ▾ has "New from Template" directly under "New Blank Drawing"
+          // Clicking Status Bar scale 1:50 opens CANNOSCALE and switching to 1:10 syncs display, dimStyle.scale, and textHeight
+          await page.getByTestId('status-scale-btn').click();
+          await page.getByRole('button', { name: /^1:10$/ }).click();
+          await waitRaf(page);
+          assert((await page.getByTestId('status-scale-btn').innerText()).trim() === '1:10', 'Status Bar did not update to 1:10');
+          const afterScale = await getActiveDoc(page);
+          assert(afterScale.dimStyle.scale === 10 && afterScale.settings.annotativeScale === 10, `Scale switch did not sync dimStyle.scale: ${JSON.stringify(afterScale.dimStyle)}`);
+          assert(Math.abs(afterScale.settings.textHeight - 36) < 0.01, `Expected scaled textHeight 36, got ${afterScale.settings.textHeight}`);
+
+          // 3. File ▾ has "New from Template" directly under "New Blank Drawing" with descriptions and Parts & Workshop (mm, 1:1)
           await page.getByTestId('ribbon-file-menu').click();
           const fileMenu = page.getByTestId('file-menu-dropdown');
           await fileMenu.waitFor({ state: 'visible', timeout: 4000 });
@@ -132,16 +163,45 @@ export default {
           await fileMenu.getByTestId('file-menu-new-from-template').click();
           const sub = fileMenu.getByTestId('file-menu-templates-list');
           await sub.waitFor({ state: 'visible', timeout: 4000 });
-          await sub.getByTestId('file-menu-template-blank-in').click();
+          const subText = await sub.textContent();
+          assert(subText.includes('mm · 1:1 · Plates, brackets & workshop parts'), `File ▾ submenu missing workshop description: ${subText}`);
+          await sub.getByTestId('file-menu-template-workshop-part-mm').click();
           await fileMenu.waitFor({ state: 'detached', timeout: 4000 });
-          assert((await getActiveDoc(page)).settings.units === 'in', 'File ▾ -> New from Template -> Blank Imperial did not use inches');
+          const workshopDoc = await getActiveDoc(page);
+          assert(workshopDoc.entities.length === 0 && workshopDoc.settings.units === 'mm' && workshopDoc.dimStyle.scale === 1, 'Parts & Workshop (mm, 1:1) did not initialize empty 1:1 mm drawing');
+          assert((await page.getByTestId('status-scale-btn').innerText()).trim() === '1:1', 'Parts & Workshop Status Bar scale was not 1:1');
+          const wsNotice = (await page.getByTestId('command-outcome-bar').innerText()).replace(/\s+/g, ' ');
+          assert(wsNotice.includes('1:1') && /\b0\b/.test(wsNotice), `Parts & Workshop post-selection notice missing 1:1 or layer 0: "${wsNotice}"`);
 
-          // 4. Top-right Drawings… dropdown uses the exact same 2 groups and 5 names
+          // 4. Verify zero horizontal clipping of template descriptions at 1280x720 in a long language (German)
+          await page.getByTestId('lang-toggle-btn').click();
+          await page.getByTestId('lang-opt-de').click();
+          await waitRaf(page);
+          await page.getByTestId('tabs-new-template-menu').click();
+          const deMenu = page.getByTestId('new-template-menu');
+          await deMenu.waitFor({ state: 'visible', timeout: 4000 });
+          const clippedDe = await deMenu.evaluate((el) => {
+            const rect = el.getBoundingClientRect();
+            const items = [...el.querySelectorAll('.template-menu-item-desc, .file-menu-item-label')];
+            const bad = [];
+            if (rect.right > window.innerWidth + 1 || rect.left < -1) bad.push(`menu out of viewport: ${rect.left}..${rect.right}`);
+            for (const it of items) {
+              if (it.scrollWidth > it.clientWidth + 2) bad.push(`clipped: "${it.textContent}" (${it.scrollWidth}>${it.clientWidth})`);
+            }
+            return bad;
+          });
+          assert(clippedDe.length === 0, `German + ▾ template menu clipped at 1280px: ${clippedDe.join('; ')}`);
+          await page.keyboard.press('Escape');
+          await page.getByTestId('lang-toggle-btn').click();
+          await page.getByTestId('lang-opt-en').click();
+          await waitRaf(page);
+
+          // 5. Top-right Drawings… dropdown uses the exact same 2 groups and 6 names
           const groups = await page.locator('.sample-select optgroup').evaluateAll((gs) =>
             gs.map((g) => ({ label: g.label, options: [...g.querySelectorAll('option')].map((o) => o.textContent.trim()) })),
           );
           assert(JSON.stringify(groups) === JSON.stringify([
-            { label: 'Blank Templates', options: ['Blank Metric (mm)', 'Blank Imperial (in)', 'Empty Floor Plan Sheet (mm, 1:50)'] },
+            { label: 'Blank Templates', options: ['Blank Metric (mm)', 'Blank Imperial (in)', 'Empty Floor Plan Sheet (mm, 1:50)', 'Parts & Workshop (mm, 1:1)'] },
             { label: 'Sample Drawings', options: ['Architectural Floor Plan (mm)', 'Mechanical Mounting Flange (mm)'] },
           ]), `Top-right Drawings… mismatch: ${JSON.stringify(groups)}`);
 
@@ -240,6 +300,124 @@ export default {
 
           assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Unexpected browser errors');
           return 'Both .f2dt and binary .dwt opened as untitled drawings and opened Save As… on first Save';
+        } finally {
+          await context.close();
+        }
+      });
+
+      await recordStep('Quick setup fits without scrolling at 1366x768, 1280x720 and 125% scaling on long languages', 'Check overflow across EN/DA/DE/FR', 'Turn off statistics & Save answers fully visible without scroll', async () => {
+        const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1366, height: 768 }, enablePreview: false });
+        try {
+          const setup = page.locator('#quick-setup');
+          await setup.waitFor({ state: 'visible', timeout: 8000 });
+          const viewports = [
+            { width: 1366, height: 768, label: '1366x768' },
+            { width: 1280, height: 720, label: '1280x720' },
+            { width: 1093, height: 614, label: '1366x768@125%' },
+            { width: 1024, height: 576, label: '1280x720@125%' },
+          ];
+          for (const lang of ['en', 'da', 'de', 'fr', 'zh']) {
+            await setup.getByTestId('settings-language-select').selectOption(lang);
+            await waitRaf(page);
+            for (const vp of viewports) {
+              await page.setViewportSize({ width: vp.width, height: vp.height });
+              await waitRaf(page);
+              const metrics = await setup.evaluate((el) => {
+                const body = el.querySelector('.quick-setup-body');
+                const box = el.getBoundingClientRect();
+                const bodyBox = body ? body.getBoundingClientRect() : box;
+                const usageBtns = [...el.querySelectorAll('.usage-choice')].map((b) => {
+                  const r = b.getBoundingClientRect();
+                  return { text: b.textContent?.trim() ?? '', top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+                });
+                const actionBtns = [...el.querySelectorAll('.quick-actions button')].map((b) => {
+                  const r = b.getBoundingClientRect();
+                  return { text: b.textContent?.trim() ?? '', top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+                });
+                return {
+                  vw: window.innerWidth,
+                  vh: window.innerHeight,
+                  box: { top: box.top, bottom: box.bottom, left: box.left, right: box.right, height: box.height },
+                  bodyScrollHeight: body ? body.scrollHeight : 0,
+                  bodyClientHeight: body ? body.clientHeight : 0,
+                  bodyBottom: bodyBox.bottom,
+                  usageBtns,
+                  actionBtns,
+                };
+              });
+              assert(
+                metrics.bodyScrollHeight <= metrics.bodyClientHeight + 1,
+                `Quick setup overflows vertically (${lang} @ ${vp.label}): scrollHeight=${metrics.bodyScrollHeight} > clientHeight=${metrics.bodyClientHeight}`,
+              );
+              assert(
+                metrics.box.top >= -1 && metrics.box.bottom <= metrics.vh + 1 && metrics.box.left >= -1 && metrics.box.right <= metrics.vw + 1,
+                `Quick setup exceeds viewport (${lang} @ ${vp.label}): ${JSON.stringify(metrics.box)} in ${metrics.vw}x${metrics.vh}`,
+              );
+              assert(metrics.usageBtns.length === 2, `Expected 2 usage action buttons (${lang} @ ${vp.label}), got ${metrics.usageBtns.length}`);
+              for (const b of metrics.usageBtns) {
+                assert(
+                  b.top >= metrics.box.top - 1 && b.bottom <= metrics.bodyBottom + 1 && b.bottom <= metrics.vh + 1,
+                  `Usage button "${b.text}" clipped (${lang} @ ${vp.label}): bottom=${b.bottom}, bodyBottom=${metrics.bodyBottom}`,
+                );
+              }
+              for (const b of metrics.actionBtns) {
+                assert(
+                  b.bottom <= metrics.vh + 1 && b.top >= metrics.box.top - 1,
+                  `Footer button "${b.text}" clipped (${lang} @ ${vp.label}): bottom=${b.bottom}, vh=${metrics.vh}`,
+                );
+              }
+            }
+          }
+          assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Unexpected browser errors');
+          return 'Quick setup fit without scrolling in EN, DA, DE, FR and ZH across 1366x768, 1280x720 and 125% scaling';
+        } finally {
+          await context.close();
+        }
+      });
+
+      await recordStep('Clicking a Quick setup template tile opens that template in 1 click and preserves answers', 'Select Light + DA + hideWelcome -> click Blank Metric (mm)', 'Dialog closes, empty mm drawing opens (not Studio_FloorPlan.f2d), answers kept', async () => {
+        const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: false });
+        try {
+          const setup = page.locator('#quick-setup');
+          await setup.waitFor({ state: 'visible', timeout: 8000 });
+          const selects = setup.locator('.startup-fields select');
+          await selects.nth(0).selectOption('light');
+          await setup.getByTestId('settings-language-select').selectOption('da');
+          await setup.getByRole('heading', { name: 'Hurtigopsætning', exact: true }).waitFor({ timeout: 4000 });
+          await setup.locator('.startup-visibility input[type="checkbox"]').check();
+
+          // Single click on Blank Metric (mm) must immediately open it, close Quick setup, and keep Light + DA + hideWelcome
+          await setup.getByTestId('welcome-template-blank-mm').click();
+          await setup.waitFor({ state: 'detached', timeout: 5000 });
+
+          const doc = await getActiveDoc(page);
+          assert(doc.entities.length === 0, `Clicking Blank Metric (mm) left sample entities open (${doc.entities.length})`);
+          assert(doc.settings.units === 'mm', `Expected mm units, got ${doc.settings.units}`);
+          const tabLabel = (await page.locator('.doc-tab.active > span:first-child').innerText()).trim();
+          assert(!/Studio_FloorPlan/i.test(tabLabel), `Clicking Blank Metric (mm) stayed on Studio_FloorPlan: "${tabLabel}"`);
+          assert((await page.locator('.cad-app').getAttribute('data-theme')) === 'light', 'Light theme answer was lost on template tile click');
+          const stored = await page.evaluate(() => ({
+            startup: JSON.parse(localStorage.getItem('desk2d_startup_v1') || '{}'),
+            lang: localStorage.getItem('desk2d_ui_language_v1'),
+          }));
+          assert(
+            stored.startup.drawing === 'blank-mm' &&
+              stored.startup.units === 'mm' &&
+              stored.startup.theme === 'light' &&
+              stored.lang === 'da' &&
+              stored.startup.hideWelcome === true &&
+              stored.startup.welcomeConfirmed === true,
+            `Quick setup answers were not persisted on tile click: ${JSON.stringify(stored)}`,
+          );
+
+          await page.reload({ waitUntil: 'load' });
+          await page.waitForFunction(() => !!window.__DESK2D_TEST__?.getStateSummary, null, { timeout: 20000 });
+          assert((await getActiveDoc(page)).entities.length === 0, 'Reload did not reopen blank mm drawing');
+          assert((await page.locator('.cad-app').getAttribute('data-theme')) === 'light', 'Reload lost Light theme');
+          assert((await page.getByTestId('lang-toggle-btn').innerText()).includes('DA'), 'Reload lost Danish language answer');
+          assert(await page.locator('#quick-setup').count() === 0, 'Reload lost hideWelcome answer');
+          assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Unexpected browser errors');
+          return '1-click Blank Metric (mm) closed Quick setup, opened empty mm drawing, and preserved Light + DA + hideWelcome across reload';
         } finally {
           await context.close();
         }
@@ -384,7 +562,6 @@ export default {
             const setup = page.locator('#quick-setup');
             await setup.waitFor({ state: 'visible', timeout: 8000 });
             await setup.getByTestId('welcome-template-floorplan-empty-mm').click();
-            await setup.locator('.btn-primary').click();
             await setup.waitFor({ state: 'detached', timeout: 5000 });
             await page.setInputFiles('[data-testid="file-open-input"]', refDxfPath);
             await page.waitForFunction(() => document.querySelectorAll('.cad-doc-tabs-scroll .doc-tab').length === 2, null, { timeout: 8000 });
@@ -400,7 +577,6 @@ export default {
             const setup = page.locator('#quick-setup');
             await setup.waitFor({ state: 'visible', timeout: 8000 });
             await setup.getByTestId('welcome-template-blank-mm').click();
-            await setup.locator('.btn-primary').click();
             await setup.waitFor({ state: 'detached', timeout: 5000 });
             await page.setInputFiles('[data-testid="file-open-input"]', refDxfPath);
             await page.waitForFunction(() => (document.querySelector('.cad-doc-tabs-scroll .doc-tab > span:first-child')?.textContent ?? '').trim() === 'SecondDrawing.dxf', null, { timeout: 8000 });
@@ -689,8 +865,9 @@ export default {
             const saveAllRec = await page.evaluate(() => window.__tauriSaves[window.__tauriSaves.length - 1]);
             assert(saveAllRec && saveAllRec.rememberKey && !saveAllRec.filename.includes('CompanyA2'), `Desktop SAVEALL record invalid: ${JSON.stringify(saveAllRec)}`);
             await drawLine(page, 0, 50, 250, 50);
+            const savesBeforeCtrlS = await page.evaluate(() => window.__tauriSaves.length);
             await page.getByTestId('cli-input').press('Control+s');
-            await page.waitForFunction((n) => window.__tauriSaves.length === n + 1, await page.evaluate(() => window.__tauriSaves.length), { timeout: 8000 });
+            await page.waitForFunction((n) => window.__tauriSaves.length === n + 1, savesBeforeCtrlS, { timeout: 8000 });
             const ctrlSRec = await page.evaluate(() => window.__tauriSaves[window.__tauriSaves.length - 1]);
             assert(ctrlSRec.directKey === saveAllRec.rememberKey, `Desktop Ctrl+S must reuse directKey (${ctrlSRec.directKey} vs ${saveAllRec.rememberKey})`);
             assert(await page.getByTestId('save-as-dialog').count() === 0, 'Desktop Ctrl+S after SAVEALL must not open Save As');
