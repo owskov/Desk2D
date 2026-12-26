@@ -4325,7 +4325,7 @@
   "MTEXT: Click placement point on canvas (OSNAP active · Esc to cancel):": "MTEXT: Klik invoegpunt op canvas (OSNAP actief · Esc om te annuleren):",
   "Multiline Text (MTEXT)": "Meerregelige tekst (MTEXT)",
   "myblocks::“{file}” has no named blocks to fetch. Choose another file, or open the Symbol Library.": "‘{file}’ heeft geen blokken met een naam om op te halen. Kies een ander bestand, of open de Symboolbibliotheek.",
-  "myblocks::“{name}” cannot be placed: the blocks inside it ({blocks}) were not saved with it by an older Desk2D version. Open the drawing it came from and save it to My Blocks again.": "‘{name}’ kan niet worden geplaatst: een oudere Desk2D-versie heeft de blokken erin ({blocks}) niet mee opgeslagen. Open de tekening waar het vandaan komt en sla het opnieuw op in Mijn blokken.",
+  "myblocks::“{name}” cannot be placed: the blocks inside it ({blocks}) were not saved with it by an older Desk2D version. If you still have the drawing it came from, open it and save the block to My Blocks again. If not, draw the block again.": "‘{name}’ kan niet worden geplaatst: een oudere Desk2D-versie heeft de blokken erin ({blocks}) niet mee opgeslagen. Heb je de tekening waar het vandaan komt nog, open die dan en sla het blok opnieuw op in Mijn blokken. Zo niet, teken het blok dan opnieuw.",
   "myblocks::A ticked block has the same name as a different block in this drawing:": "Een aangevinkt blok heeft dezelfde naam als een ander blok in deze tekening:",
   "myblocks::Already in My Blocks": "Staat al in Mijn blokken",
   "myblocks::Already in this drawing": "Staat al in deze tekening",

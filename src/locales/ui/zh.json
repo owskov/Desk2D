@@ -4316,7 +4316,7 @@
   "MTEXT: Click placement point on canvas (OSNAP active · Esc to cancel):": "MTEXT：在画布上单击放置点（OSNAP 已激活 · 按 Esc 取消）：",
   "Multiline Text (MTEXT)": "多行文字 (MTEXT)",
   "myblocks::“{file}” has no named blocks to fetch. Choose another file, or open the Symbol Library.": "“{file}”中没有可获取的命名块。请选择其他文件，或打开符号库。",
-  "myblocks::“{name}” cannot be placed: the blocks inside it ({blocks}) were not saved with it by an older Desk2D version. Open the drawing it came from and save it to My Blocks again.": "无法放置“{name}”：旧版 Desk2D 没有把其中包含的块（{blocks}）一起保存。请打开它所在的原图纸，再次将它保存到我的块。",
+  "myblocks::“{name}” cannot be placed: the blocks inside it ({blocks}) were not saved with it by an older Desk2D version. If you still have the drawing it came from, open it and save the block to My Blocks again. If not, draw the block again.": "无法放置“{name}”：旧版 Desk2D 没有把其中包含的块（{blocks}）一起保存。如果你还有它原来的图纸，请打开该图纸，再次将这个块保存到我的块。否则请重新绘制这个块。",
   "myblocks::A ticked block has the same name as a different block in this drawing:": "某个勾选的块与此图纸中另一个块同名：",
   "myblocks::Already in My Blocks": "已在我的块中",
   "myblocks::Already in this drawing": "已在此图纸中",

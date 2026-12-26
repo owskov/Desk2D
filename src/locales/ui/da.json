@@ -3740,7 +3740,7 @@
   "MTEXT: Click placement point on canvas (OSNAP active · Esc to cancel):": "MTEXT: Klik placeringspunkt på tegningen (OSNAP aktiv · Esc fortryd):",
   "Multiline Text (MTEXT)": "Flerlinjetekst (MTEXT)",
   "myblocks::“{file}” has no named blocks to fetch. Choose another file, or open the Symbol Library.": "»{file}« har ingen navngivne blokke at hente. Vælg en anden fil, eller åbn Symbolbiblioteket.",
-  "myblocks::“{name}” cannot be placed: the blocks inside it ({blocks}) were not saved with it by an older Desk2D version. Open the drawing it came from and save it to My Blocks again.": "»{name}« kan ikke placeres: Blokkene i den ({blocks}) blev ikke gemt sammen med den af en ældre Desk2D-version. Åbn den tegning, den kom fra, og gem den i Mine blokke igen.",
+  "myblocks::“{name}” cannot be placed: the blocks inside it ({blocks}) were not saved with it by an older Desk2D version. If you still have the drawing it came from, open it and save the block to My Blocks again. If not, draw the block again.": "»{name}« kan ikke placeres: Blokkene i den ({blocks}) blev ikke gemt sammen med den af en ældre Desk2D-version. Har du stadig den tegning, den kom fra, så åbn den og gem blokken i Mine blokke igen. Ellers må du tegne blokken igen.",
   "myblocks::A ticked block has the same name as a different block in this drawing:": "En markeret blok har samme navn som en anden blok i denne tegning:",
   "myblocks::Already in My Blocks": "Findes allerede i Mine blokke",
   "myblocks::Already in this drawing": "Findes allerede i denne tegning",

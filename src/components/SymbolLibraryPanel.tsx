@@ -242,7 +242,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     return out;
   }, [doc.paletteFolders, doc.blocks, doc.settings.units]); // eslint-disable-line react-hooks/exhaustive-deps
   const legacyMissingText = (name: string, missing: readonly string[]) =>
-    formatUi(tr('“{name}” cannot be placed: the blocks inside it ({blocks}) were not saved with it by an older Desk2D version. Open the drawing it came from and save it to My Blocks again.', MB),
+    formatUi(tr('“{name}” cannot be placed: the blocks inside it ({blocks}) were not saved with it by an older Desk2D version. If you still have the drawing it came from, open it and save the block to My Blocks again. If not, draw the block again.', MB),
       { name, blocks: missing.join(', ') });
   const [question, setQuestion] = useState<ConfirmDialogRequest | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; value: string; error?: string } | null>(null);

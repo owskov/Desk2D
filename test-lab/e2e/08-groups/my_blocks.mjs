@@ -395,7 +395,7 @@ export default {
         await brokenTile.click();
         await waitRaf(page);
         const warning = await page.getByTestId('symbol-place-warning').innerText();
-        assert(/BROKEN/.test(warning) && /GONE/.test(warning), `Clicking the broken block must say why, got: ${warning}`);
+        assert(/BROKEN/.test(warning) && /GONE/.test(warning) && /draw the block again/.test(warning), `Clicking the broken block must say why and what to do when the old drawing is gone, got: ${warning}`);
         const state = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
         assert(state.activeCommand?.name !== 'PLACEBLOCK', 'A broken old block must not be put on the cursor');
         doc = await getActiveDoc(page);

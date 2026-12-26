@@ -4316,7 +4316,7 @@
   "MTEXT: Click placement point on canvas (OSNAP active · Esc to cancel):": "MTEXT: Çizim alanında yerleştirme noktasına tıklayın (OSNAP etkin · iptal için Esc):",
   "Multiline Text (MTEXT)": "Çok satırlı metin (MTEXT)",
   "myblocks::“{file}” has no named blocks to fetch. Choose another file, or open the Symbol Library.": "“{file}” içinde alınacak adlı blok yok. Başka bir dosya seçin veya Sembol kitaplığını açın.",
-  "myblocks::“{name}” cannot be placed: the blocks inside it ({blocks}) were not saved with it by an older Desk2D version. Open the drawing it came from and save it to My Blocks again.": "“{name}” yerleştirilemiyor: eski bir Desk2D sürümü içindeki blokları ({blocks}) onunla birlikte kaydetmedi. Geldiği çizimi açın ve onu yeniden Bloklarım’a kaydedin.",
+  "myblocks::“{name}” cannot be placed: the blocks inside it ({blocks}) were not saved with it by an older Desk2D version. If you still have the drawing it came from, open it and save the block to My Blocks again. If not, draw the block again.": "“{name}” yerleştirilemiyor: eski bir Desk2D sürümü içindeki blokları ({blocks}) onunla birlikte kaydetmedi. Geldiği çizim hâlâ sizdeyse onu açın ve bloğu yeniden Bloklarım’a kaydedin. Yoksa bloğu yeniden çizin.",
   "myblocks::A ticked block has the same name as a different block in this drawing:": "İşaretli bir blok, bu çizimdeki başka bir blokla aynı ada sahip:",
   "myblocks::Already in My Blocks": "Zaten Bloklarım’da",
   "myblocks::Already in this drawing": "Zaten bu çizimde",

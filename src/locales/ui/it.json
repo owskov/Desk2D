@@ -4325,7 +4325,7 @@
   "MTEXT: Click placement point on canvas (OSNAP active · Esc to cancel):": "MTEXT: fai clic sul punto di posizionamento nell'area di disegno (OSNAP attivo · Esc per annullare):",
   "Multiline Text (MTEXT)": "Testo multilinea (MTEXT)",
   "myblocks::“{file}” has no named blocks to fetch. Choose another file, or open the Symbol Library.": "«{file}» non ha blocchi con nome da recuperare. Scegli un altro file o apri la Libreria simboli.",
-  "myblocks::“{name}” cannot be placed: the blocks inside it ({blocks}) were not saved with it by an older Desk2D version. Open the drawing it came from and save it to My Blocks again.": "«{name}» non può essere posizionato: una versione precedente di Desk2D non ha salvato con esso i blocchi che contiene ({blocks}). Apri il disegno da cui proviene e salvalo di nuovo in I miei blocchi.",
+  "myblocks::“{name}” cannot be placed: the blocks inside it ({blocks}) were not saved with it by an older Desk2D version. If you still have the drawing it came from, open it and save the block to My Blocks again. If not, draw the block again.": "«{name}» non può essere posizionato: una versione precedente di Desk2D non ha salvato con esso i blocchi che contiene ({blocks}). Se hai ancora il disegno da cui proviene, aprilo e salva di nuovo il blocco in I miei blocchi. Altrimenti disegna di nuovo il blocco.",
   "myblocks::A ticked block has the same name as a different block in this drawing:": "Un blocco selezionato ha lo stesso nome di un altro blocco in questo disegno:",
   "myblocks::Already in My Blocks": "Già in I miei blocchi",
   "myblocks::Already in this drawing": "Già in questo disegno",
