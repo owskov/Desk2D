@@ -3397,6 +3397,8 @@
   "wires.removedWithSymbol.many": "{n} fili sono stati rimossi perché il simbolo alla loro estremità è stato eliminato o sostituito (ad esempio con Crea blocco o Esplodi). Annulla li ripristina.",
   "dims.regionLinkDetached.one": "1 quota ha mantenuto valore e posizione e non è più collegata perché la curva o il foro ha cambiato forma.",
   "dims.regionLinkDetached.many": "{n} quote hanno mantenuto valore e posizione e non sono più collegate perché la curva o il foro ha cambiato forma.",
+  "hatch.arcStretchKept.one": "1 tratteggio ha mantenuto la sua forma: il contorno lungo l’arco modificato non chiude più un’unica area.",
+  "hatch.arcStretchKept.many": "{n} tratteggi hanno mantenuto la loro forma: il contorno lungo l’arco modificato non chiude più un’unica area.",
   "dwgForeign.intro": "Il nuovo DWG contiene ciò che vedi in Desk2D. Alcuni dati specifici di DWG non sono inclusi, come viste con nome e stili.",
   "dwgForeign.leftOut": "Esclusi all'apertura dell'originale: {list}.",
   "dwgForeign.image.one": "1 immagine",

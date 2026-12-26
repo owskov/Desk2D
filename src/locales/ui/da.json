@@ -2812,6 +2812,8 @@
   "wires.removedWithSymbol.many": "{n} ledninger er fjernet, fordi symbolet i deres ende blev slettet eller erstattet (fx med Opret blok eller Opløs). Fortryd henter dem tilbage.",
   "dims.regionLinkDetached.one": "1 mål beholdt sin værdi og sit sted og er ikke længere koblet, fordi kurven eller hullet ændrede form.",
   "dims.regionLinkDetached.many": "{n} mål beholdt deres værdi og sted og er ikke længere koblet, fordi kurven eller hullet ændrede form.",
+  "hatch.arcStretchKept.one": "1 skravering beholdt sin form: dens kant langs den ændrede bue lukker ikke længere som ét område.",
+  "hatch.arcStretchKept.many": "{n} skraveringer beholdt deres form: deres kant langs den ændrede bue lukker ikke længere som ét område.",
   "dwgForeign.intro": "Den nye DWG har det, du ser i Desk2D. Nogle DWG-specifikke data kommer ikke med, fx navngivne visninger og stilarter.",
   "dwgForeign.leftOut": "Udeladt, da originalen blev åbnet: {list}.",
   "dwgForeign.image.one": "1 billede",

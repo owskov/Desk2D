@@ -220,6 +220,117 @@ export default {
         },
       );
 
+      // 3b. STRETCH quarter-circle corner with coincident DIMLINEAR + composite HATCH (real mouse)
+      await recordStep(
+        'STRETCH quarter-circle arc corner keeps DIMLINEAR=60.00 and composite HATCH tear-free (mouse)',
+        'Open quarter-circle (arc before lines), create DIMLINEAR (0,0)-(40,0) and HATCH (15,15) by mouse, STRETCH (40,0) by (+20,0)',
+        'Bottom line & DIMLINEAR measure 60.00 (not 57.53), arc ends at (60,0) and (0,40), HATCH follows stretched arc with no tear, Undo/Redo exact',
+        async () => {
+          await open(
+            'stretch-quarter-dim-hatch.f2d',
+            [
+              { id: 'a-ccw', type: 'arc', layer: 'CURVES', color: '#ff6600', center: { x: 0, y: 0 }, radius: 40, startAngle: 0, endAngle: Math.PI / 2, clockwise: false },
+              { id: 'l-bot', type: 'line', layer: 'CURVES', color: '#ff6600', p1: { x: 0, y: 0 }, p2: { x: 40, y: 0 } },
+              { id: 'l-left', type: 'line', layer: 'CURVES', color: '#ff6600', p1: { x: 0, y: 0 }, p2: { x: 0, y: 40 } },
+            ],
+            ['-15,-25', '80,55'],
+            [styleLayer],
+          );
+          // Create DIMLINEAR with real mouse clicks (OSNAP picks endpoint at (0,0) and (40,0))
+          await submitCli(page, 'DIMLINEAR');
+          await click(0, 0);
+          await click(40, 0);
+          await click(20, -15);
+          // Create HATCH inside the quarter circle with a real mouse click
+          await submitCli(page, 'HATCH');
+          await click(15, 15);
+          await key('Escape');
+
+          const before = (await getActiveDoc(page)).entities;
+          const depth = (await summary()).undoDepth;
+          // STRETCH crossing window around corner (40,0), move (+20,0)
+          await submitCli(page, 'STRETCH');
+          await click(35, -5);
+          await click(45, 5);
+          await click(0, 0);
+          await click(20, 0);
+
+          const after = (await getActiveDoc(page)).entities;
+          const dim = after.find((e) => e.type === 'dimension');
+          const bot = after.find((e) => e.id === 'l-bot');
+          const arc = after.find((e) => e.id === 'a-ccw');
+          const hatch = after.find((e) => e.type === 'hatch');
+          assert(bot && dist(bot.p2, { x: 60, y: 0 }) < 1e-2, `Bottom line must reach (60,0), got ${JSON.stringify(bot?.p2)}`);
+          assert(dim && dist(dim.p1, { x: 0, y: 0 }) < 1e-2 && dist(dim.p2, { x: 60, y: 0 }) < 1e-2,
+            `DIMLINEAR must measure (0,0)-(60,0), got p1=${JSON.stringify(dim?.p1)} p2=${JSON.stringify(dim?.p2)}`);
+          assert(arc && Math.hypot(arc.center.x + arc.radius * Math.cos(arc.startAngle) - 60, arc.center.y + arc.radius * Math.sin(arc.startAngle)) < 1e-2,
+            `Arc start must follow the line end to (60,0), got center=${JSON.stringify(arc?.center)} r=${arc?.radius}`);
+          assert(arc && Math.hypot(arc.center.x + arc.radius * Math.cos(arc.endAngle), arc.center.y + arc.radius * Math.sin(arc.endAngle) - 40) < 1e-2,
+            'Arc end must stay at (0,40)');
+          assert(hatch && hatch.loops?.[0]?.length >= 10, 'Hatch loop must remain valid');
+          assert(hatch.associativeLoopGroups?.[0]?.includes('a-ccw'), 'Hatch must stay linked to the arc and lines');
+          const maxX = Math.max(...hatch.loops[0].map((p) => p.x));
+          assert(Math.abs(maxX - 60) < 0.25, `Hatch maxX must reach 60, got ${maxX}`);
+          // Verify every hatch loop point sits close to the stretched boundary (no 20 mm tear)
+          let maxErr = 0;
+          for (const p of hatch.loops[0]) {
+            const dBot = p.x >= -1e-3 && p.x <= 60.01 ? Math.abs(p.y) : Math.min(dist(p, { x: 0, y: 0 }), dist(p, { x: 60, y: 0 }));
+            const dLeft = p.y >= -1e-3 && p.y <= 40.01 ? Math.abs(p.x) : Math.min(dist(p, { x: 0, y: 0 }), dist(p, { x: 0, y: 40 }));
+            const dArc = Math.abs(Math.hypot(p.x - arc.center.x, p.y - arc.center.y) - arc.radius);
+            const err = Math.min(dBot, dLeft, dArc);
+            if (err > maxErr) maxErr = err;
+          }
+          assert(maxErr < 0.25, `Hatch loop must hug stretched arc/lines without a tear (maxErr=${maxErr.toFixed(3)})`);
+          await undoRedoCheck(before, after, depth);
+          return `DIMLINEAR=${Math.abs(dim.p2.x - dim.p1.x).toFixed(2)}, hatch maxErr=${maxErr.toFixed(3)} mm + Undo/Redo`;
+        },
+      );
+
+      // 3c. STRETCH an arc end whose next wall is locked: the hatch cannot follow, keeps its shape and says so
+      await recordStep(
+        'STRETCH rounded-corner arc end next to a locked wall keeps the HATCH and reports it (mouse)',
+        'Open plate with rounded corner (right wall on a locked layer), HATCH (50,30) by mouse, STRETCH window around arc end (100,50), move (+10,0)',
+        'Arc end moves to (110,50), locked wall and HATCH stay exactly as before, history says the hatch kept its shape, Undo/Redo exact',
+        async () => {
+          const lockedLayer = { name: 'LOCKED_WALL', color: '#888888', colorAci: 8, linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, locked: true, frozen: false, printable: true };
+          await open(
+            'stretch-arc-locked-wall.f2d',
+            [
+              { id: 'pb', type: 'line', layer: 'CURVES', color: '#ff6600', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } },
+              { id: 'pr', type: 'line', layer: 'LOCKED_WALL', p1: { x: 100, y: 0 }, p2: { x: 100, y: 50 } },
+              { id: 'pa', type: 'arc', layer: 'CURVES', color: '#ff6600', center: { x: 90, y: 50 }, radius: 10, startAngle: 0, endAngle: Math.PI / 2, clockwise: false },
+              { id: 'pt', type: 'line', layer: 'CURVES', color: '#ff6600', p1: { x: 90, y: 60 }, p2: { x: 0, y: 60 } },
+              { id: 'pl', type: 'line', layer: 'CURVES', color: '#ff6600', p1: { x: 0, y: 60 }, p2: { x: 0, y: 0 } },
+            ],
+            ['-15,-15', '130,75'],
+            [styleLayer, lockedLayer],
+          );
+          await submitCli(page, 'HATCH');
+          await click(50, 30);
+          await key('Escape');
+          const before = (await getActiveDoc(page)).entities;
+          const hatchBefore = before.find((e) => e.type === 'hatch');
+          assert(hatchBefore?.associativeLoopGroups?.[0]?.includes('pa'), 'Hatch must be linked to the arc');
+          const depth = (await summary()).undoDepth;
+          await submitCli(page, 'STRETCH');
+          await click(95, 45);
+          await click(105, 55);
+          await click(100, 50);
+          await click(110, 50);
+          const after = (await getActiveDoc(page)).entities;
+          const a = after.find((e) => e.id === 'pa');
+          assert(dist(arcEnds(a).start, { x: 110, y: 50 }) < 1e-2, `Arc end must move to (110,50), got ${JSON.stringify(arcEnds(a).start)}`);
+          const wall = after.find((e) => e.id === 'pr');
+          assert(JSON.stringify(wall) === JSON.stringify(before.find((e) => e.id === 'pr')), 'Locked wall must not change');
+          const hatchAfter = after.find((e) => e.type === 'hatch');
+          assert(JSON.stringify(hatchAfter) === JSON.stringify(hatchBefore), 'Hatch must keep its exact shape and links');
+          const logs = (await summary()).lastLogs || [];
+          assert(logs.some((l) => /1 hatch kept its shape/.test(l)), `History must say the hatch kept its shape, got ${JSON.stringify(logs.slice(-4))}`);
+          await undoRedoCheck(before, after, depth);
+          return 'Arc end moved, locked wall and hatch unchanged, kept-shape notice shown + Undo/Redo';
+        },
+      );
+
       // 4. JOIN collinear lines -> 1 line, cocircular arcs -> 1 arc
       await recordStep(
         'JOIN collinear lines into 1 Line and cocircular arcs into 1 Arc',

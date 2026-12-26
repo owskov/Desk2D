@@ -3360,6 +3360,8 @@
   "wires.removedWithSymbol.many": "已删除 {n} 条导线，因为其端点处的符号已被删除或替换（例如通过“创建块”或“分解”）。撤销可将其恢复。",
   "dims.regionLinkDetached.one": "由于曲线或孔的形状已改变，1 个标注保留了原有数值和位置，不再保持关联。",
   "dims.regionLinkDetached.many": "由于曲线或孔的形状已改变，{n} 个标注保留了原有数值和位置，不再保持关联。",
+  "hatch.arcStretchKept.one": "1 个图案填充保持了原有形状：沿已更改圆弧的边界不再闭合为单一区域。",
+  "hatch.arcStretchKept.many": "{n} 个图案填充保持了原有形状：沿已更改圆弧的边界不再闭合为单一区域。",
   "dwgForeign.intro": "新的 DWG 包含您在 Desk2D 中看到的内容。部分 DWG 特有数据不包括在内，例如命名视图和样式。",
   "dwgForeign.leftOut": "打开原始文件时省略：{list}。",
   "dwgForeign.image.one": "1 个图像",
