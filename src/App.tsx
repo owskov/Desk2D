@@ -636,7 +636,7 @@ import { DesktopAppNudge } from './components/DesktopAppNudge';
 import { ResultFeedbackPrompt, type ResultFeedbackCloseReason } from './components/ResultFeedbackPrompt';
 import { FloatingCardSlot } from './components/FloatingCardSlot';
 import { guessedSheetPapers } from '@dxf/sheetPaper';
-import { hasLaserFileExtras, laserFileExtras, withoutLaserFileExtras, type LaserFileExtras } from '@dxf/laserFile';
+import { hasLaserFileExtras, laserFileExtras, laserFileDocument, type LaserFileExtras } from '@dxf/laserFile';
 import { ActiveDialog, type BlockCreateDraft, Dialogs, type ModalDialog, type MTextDraft } from './components/Dialogs';
 import { bindPlotMemory, PlotChoiceMemory } from '@core/plotChoices';
 import { ContextFeedbackHost } from './components/ContextFeedback';
@@ -6220,7 +6220,7 @@ export const App: React.FC = () => {
         }
         leftOut = answer === 'leave';
       }
-      if (leftOut) targetDoc = withoutLaserFileExtras(targetDoc);
+      if (extras !== 'keep') targetDoc = laserFileDocument(targetDoc, !leftOut);
       const { notes: simplifications, info: dxfInfo, arrayNotice } = inspectDxfExport(targetDoc, uiLang);
       if (arrayNotice && !await confirmArrayCopy(withDxfLossText(arrayNotice, dxfLossQuestion(dxfLosses(targetDoc), uiLang)))) return false;
       let alsoF2d = false;

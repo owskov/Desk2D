@@ -103,6 +103,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Laser file (DXF) skips saved comparison clouds even when you keep dimensions and sheets. A regular DXF still saves the clouds.
 - Laser Clean leaves saved comparison clouds out of the file even when a profile keeps all layers or a layer is marked for cutting or engraving.
 - Nest on Remnant: nesting the same box or parts again on a remnant replaces the earlier nest on it, with the message and one Undo, as on a stock sheet. Before, the window asked first, because the remnant counted as drawn on the sheet, and the earlier copies were kept free as cut-outs, so the new parts went around them. The remnant stays, and nests of other parts on it, also of parts you untick in the list, are still kept free. A sheet of an earlier nest that a later nest used as its remnant stays when the earlier nest is replaced.
 - 2D Nesting: with Box Maker plates the parts list is a little wider, so at 1366 × 768 the finished size and the cut size are each on one line.

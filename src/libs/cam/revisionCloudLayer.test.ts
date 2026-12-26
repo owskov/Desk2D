@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { REVISION_CLOUD_LAYER, addRevisionClouds, createBlankDocument, createId, makeBaseProps, type CadDocument, type PolylineEntity } from '@core/index';
 import { generateRevCloudVertices } from '@geom/index';
 import { parseDxf, writeDxf } from '@dxf/index';
+import { laserFileDocument } from '@dxf/laserFile';
 import { exportDocumentToSvg } from '@export/index';
 import { isNonCuttingLayer, nestParts2D } from './nestingEngine';
 import { exportDocumentToGcode, isCamPartCandidate } from './camOps';
@@ -37,6 +38,24 @@ function drawingWithClouds(): CadDocument {
 const onClouds = (layer: string) => layer.toUpperCase() === REVISION_CLOUD_LAYER;
 
 describe('REVISION_CLOUDS is never cut (sammenlign-panel-01)', () => {
+  it.each([false, true])('laser DXF omits clouds in model, blocks and paper space (keep extras: %s)', (keepExtras) => {
+    const doc = drawingWithClouds();
+    const [plate, secondPlate, modelCloud, cloud] = doc.entities;
+    doc.entities = [plate, modelCloud];
+    doc.blocks.PLATE = { name: 'PLATE', basePoint: { x: 0, y: 0 }, entities: [cloud, secondPlate] };
+    doc.entities.push({ ...makeBaseProps(doc), type: 'insert', blockName: 'PLATE', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 });
+    doc.layouts[0].paperEntities = [{ ...cloud, id: createId() }];
+    doc.currentLayer = REVISION_CLOUD_LAYER;
+    const original = structuredClone(doc);
+    const dxf = writeDxf(laserFileDocument(doc, keepExtras), { xrefsAsBlocks: true });
+    expect(dxf).not.toContain(REVISION_CLOUD_LAYER);
+    const back = parseDxf(dxf);
+    expect(back.entities.map(e => e.type)).toEqual(['polyline', 'insert']);
+    expect(back.blocks.PLATE.entities.map(e => e.layer)).toEqual(['CUT']);
+    expect(back.layouts.flatMap(l => l.paperEntities ?? []).some(e => onClouds(e.layer))).toBe(false);
+    expect(doc).toEqual(original);
+  });
+
   it.each(['default', 'keep', 'cut', 'engrave'] as const)('Laser Clean writes just the two plates (%s)', (choice) => {
     const keepLayers = choice === 'keep' ? '*' : '';
     const layerChoices = choice === 'cut' || choice === 'engrave' ? new Map([[REVISION_CLOUD_LAYER.toLowerCase(), choice]]) : undefined;
