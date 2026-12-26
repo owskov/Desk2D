@@ -504,7 +504,77 @@ describe('Clipped blocks: COUNT and BOM match canvas and EXPLODE at every nestin
     expect(runScenario('emptyChildOuter')).toEqual({ shownBolt: false, countBolt: 0, bomBolt: 0, csvHasBolt: false });
   });
 
-  it('seeded random multi-level clipped dynamic blocks (stretch, flip, mirror, visibility, multiple copies) match EXPLODE', () => {
+  it('grouped BOM, ungrouped BOM, tables and CSV match COUNT and EXPLODE for stretched/flipped copies with inner clips in any order', () => {
+    const clipAround = (cx: number) => rect(cx - 10, -5, cx + 10, 5);
+    const makePairDoc = (firstStretch: number, secondStretch: number) => {
+      const d = createBlankDocument('pair', 'mm');
+      layer(d, 'BOLT_L');
+      def(d, 'BOLT', [line(d, 'bolt-l', -3, 0, 3, 0, 'BOLT_L')]);
+      d.blocks.RAIL = {
+        name: 'RAIL',
+        basePoint: { x: 0, y: 0 },
+        entities: [
+          line(d, 'rail-l', -3, 0, 3, 0),
+          ins(d, 'bolt-ins', 'BOLT', 100, 0, { clipPolygon: clipAround(100) }),
+        ],
+        dynamicParams: [{ id: 'dp-stretch', name: 'L', kind: 'stretch', axis: 'x', position: { x: 50, y: 0 } }],
+      };
+      d.entities = [
+        ins(d, 'r0', 'RAIL', 0, 0, { dynamicValues: { stretchX: firstStretch } }),
+        ins(d, 'r1', 'RAIL', 300, 0, { dynamicValues: { stretchX: secondStretch } }),
+      ];
+      return d;
+    };
+
+    const sumBom = (bom: ReturnType<typeof buildBom>, name: string) =>
+      bom.rows.filter((r) => r.values.name === name).reduce((sum, r) => sum + Number(r.values.qty), 0);
+    const tableQty = (tbl: ReturnType<typeof bomToTable>, name: string) =>
+      tbl.cells.slice(1).filter((row) => row[0] === name).reduce((sum, row) => sum + Number(row[1]), 0);
+    const csvQty = (csv: string, name: string) =>
+      csv.replace(/^\uFEFF/, '').split('\r\n').slice(1)
+        .map((r) => r.split(','))
+        .filter((cols) => cols[0] === name)
+        .reduce((sum, cols) => sum + Number(cols[1]), 0);
+
+    for (const [s0, s1] of [[0, 50], [50, 0]] as const) {
+      const d = makePairDoc(s0, s1);
+      const explodedBolts = d.entities
+        .flatMap((e) => explodeEntity(e, d) ?? [])
+        .filter((e) => e.type === 'line' && e.layer === 'BOLT_L').length;
+      expect(explodedBolts, `order [${s0},${s1}] EXPLODE`).toBe(1);
+      expect(item(d, 'BOLT')?.count ?? 0, `order [${s0},${s1}] COUNT`).toBe(1);
+
+      const bomGrouped = buildBom(d, { groupBy: 'block' });
+      const bomDefault = buildBom(d, { groupBy: 'blockAndAttributes' });
+      const bomNone = buildBom(d, { groupBy: 'none' });
+      expect(sumBom(bomGrouped, 'BOLT'), `order [${s0},${s1}] BOM grouped`).toBe(1);
+      expect(sumBom(bomDefault, 'BOLT'), `order [${s0},${s1}] BOM blockAndAttributes`).toBe(1);
+      expect(sumBom(bomNone, 'BOLT'), `order [${s0},${s1}] BOM none`).toBe(1);
+      expect(tableQty(bomToTable(bomGrouped, ['name', 'qty'], d, { x: 0, y: 0 }), 'BOLT'), `order [${s0},${s1}] BOM table`).toBe(1);
+      expect(csvQty(bomToCsv(bomGrouped, ['name', 'qty'], ','), 'BOLT'), `order [${s0},${s1}] BOM grouped CSV`).toBe(1);
+      expect(csvQty(bomToCsv(bomNone, ['name', 'qty'], ','), 'BOLT'), `order [${s0},${s1}] BOM none CSV`).toBe(1);
+    }
+
+    // Same invariance when one copy is dynamically flipped (flipX) and the other is not, in both orders.
+    for (const [f0, f1] of [[false, true], [true, false]] as const) {
+      const d = makePairDoc(0, 0);
+      d.entities = [
+        ins(d, 'r0', 'RAIL', 0, 0, { dynamicValues: { flipX: f0 } }),
+        ins(d, 'r1', 'RAIL', 300, 0, { dynamicValues: { flipX: f1 } }),
+      ];
+      const explodedBolts = d.entities
+        .flatMap((e) => explodeEntity(e, d) ?? [])
+        .filter((e) => e.type === 'line' && e.layer === 'BOLT_L').length;
+      const bomGrouped = buildBom(d, { groupBy: 'block' });
+      const bomNone = buildBom(d, { groupBy: 'none' });
+      expect(item(d, 'BOLT')?.count ?? 0, `flip [${f0},${f1}] COUNT`).toBe(explodedBolts);
+      expect(sumBom(bomGrouped, 'BOLT'), `flip [${f0},${f1}] BOM grouped`).toBe(explodedBolts);
+      expect(sumBom(bomNone, 'BOLT'), `flip [${f0},${f1}] BOM none`).toBe(explodedBolts);
+      expect(csvQty(bomToCsv(bomGrouped, ['name', 'qty'], ','), 'BOLT'), `flip [${f0},${f1}] CSV`).toBe(explodedBolts);
+    }
+  });
+
+  it('seeded random multi-level clipped dynamic blocks (stretch, flip, mirror, visibility, multiple copies) match EXPLODE in COUNT, BOM, tables and CSV in any order', () => {
     // Fixed deterministic LCG PRNG so every run tests the exact same 30 tricky drawings.
     let seed = 20261225;
     const rand = () => {
@@ -512,10 +582,21 @@ describe('Clipped blocks: COUNT and BOM match canvas and EXPLODE at every nestin
       return seed / 0x100000000;
     };
     const pick = <T,>(arr: readonly T[]): T => arr[Math.floor(rand() * arr.length)];
+    const sumBom = (bom: ReturnType<typeof buildBom>, name: string) =>
+      bom.rows.filter((r) => r.values.name === name).reduce((sum, r) => sum + Number(r.values.qty), 0);
+    const tableQty = (tbl: ReturnType<typeof bomToTable>, name: string) =>
+      tbl.cells.slice(1).filter((row) => row[0] === name).reduce((sum, row) => sum + Number(row[1]), 0);
+    const csvQty = (csv: string, name: string) =>
+      csv.replace(/^\uFEFF/, '').split('\r\n').slice(1)
+        .map((r) => r.split(','))
+        .filter((cols) => cols[0] === name)
+        .reduce((sum, cols) => sum + Number(cols[1]), 0);
+    const countTableQty = (tbl: ReturnType<typeof createCountTableEntity>, name: string) =>
+      tbl.cells.slice(1).filter((row) => row[0] === name && row[1] === 'Block').reduce((sum, row) => sum + Number(row[2]), 0);
 
     for (let trial = 0; trial < 30; trial++) {
       const d = createBlankDocument(`fuzz-${trial}`, 'mm');
-      // Leaf block TAG_A and TAG_B each have one distinctive layer ('LEAF_A' / 'LEAF_B') so EXPLODE proves exact survival.
+      // Leaf block LEAF_A and LEAF_B each have one distinctive layer ('LEAF_A' / 'LEAF_B') so EXPLODE proves exact survival.
       layer(d, 'LEAF_A');
       layer(d, 'LEAF_B');
       def(d, 'LEAF_A', [line(d, 'la', -2, 0, 2, 0, 'LEAF_A')]);
@@ -571,13 +652,16 @@ describe('Clipped blocks: COUNT and BOM match canvas and EXPLODE at every nestin
         name: 'ASSY',
         basePoint: { x: 0, y: 0 },
         entities: assyEnts,
-        dynamicParams: [{ id: 'ap', name: 'AL', kind: 'stretch', axis: 'x', position: { x: 100, y: 0 } }],
+        dynamicParams: [
+          { id: 'ap', name: 'AL', kind: 'stretch', axis: 'x', position: { x: 100, y: 0 } },
+          { id: 'av', name: 'AV', kind: 'visibility', states: { Full: [0, 1, 2, 3], Half: [0, 1, 3] }, position: { x: 0, y: 0 } },
+        ],
       };
 
-      // Place 2 copies of ASSY at model space with different stretch, flip, mirror, rotation and optional top-level clip.
-      const mkTop = (id: string, x0: number) => {
+      // Place 3 copies of ASSY at model space: mix of clipped and unclipped, stretched and unstretched, flipped, mirrored, visibility states.
+      const mkTop = (id: string, x0: number, forceUnclipped = false) => {
         const cx = x0 + pick([20, 80, 150, 260]);
-        const clip = rand() < 0.65 ? rect(cx - 75, -80, cx + 75, 80) : undefined;
+        const clip = !forceUnclipped && rand() < 0.5 ? rect(cx - 75, -80, cx + 75, 80) : undefined;
         return ins(d, id, 'ASSY', x0, 0, {
           scaleX: pick([1, -1]),
           scaleY: pick([1, -1]),
@@ -585,14 +669,13 @@ describe('Clipped blocks: COUNT and BOM match canvas and EXPLODE at every nestin
           dynamicValues: {
             stretchX: pick([0, 50]),
             flipX: rand() < 0.35,
+            visibilityState: pick(['Full', 'Half']),
           },
           ...(clip ? { clipPolygon: clip } : {}),
         });
       };
-      d.entities = [mkTop('top-1', 0), mkTop('top-2', 600)];
+      const baseEntities = [mkTop('top-1', 0, true), mkTop('top-2', 600, true), mkTop('top-3', 1200, false)];
 
-      // Ground truth from EXPLODE: every surviving LEAF_A/LEAF_B line in full recursive explode corresponds to exactly 1 leaf copy
-      // (each leaf has a single 4 mm line, and clip boundaries are axis-aligned rectangles that never split a single segment into 2 pieces).
       const explodeAll = (ents: readonly CadEntity[]): CadEntity[] => {
         const out: CadEntity[] = [];
         for (const e of ents) {
@@ -605,14 +688,34 @@ describe('Clipped blocks: COUNT and BOM match canvas and EXPLODE at every nestin
         }
         return out;
       };
-      const exploded = explodeAll(d.entities);
-      const wantA = exploded.filter((e) => e.type === 'line' && e.layer === 'LEAF_A').length;
-      const wantB = exploded.filter((e) => e.type === 'line' && e.layer === 'LEAF_B').length;
 
-      expect(item(d, 'LEAF_A')?.count ?? 0, `trial ${trial} COUNT LEAF_A`).toBe(wantA);
-      expect(item(d, 'LEAF_B')?.count ?? 0, `trial ${trial} COUNT LEAF_B`).toBe(wantB);
-      expect(bomQty(d, 'LEAF_A') ?? 0, `trial ${trial} BOM LEAF_A`).toBe(wantA);
-      expect(bomQty(d, 'LEAF_B') ?? 0, `trial ${trial} BOM LEAF_B`).toBe(wantB);
+      // Check both forward and reversed entity order so host-grouping can never depend on which copy comes first.
+      for (const [ordName, ordered] of [['fwd', baseEntities], ['rev', [...baseEntities].reverse()]] as const) {
+        d.entities = ordered;
+        const exploded = explodeAll(d.entities);
+        const wantA = exploded.filter((e) => e.type === 'line' && e.layer === 'LEAF_A').length;
+        const wantB = exploded.filter((e) => e.type === 'line' && e.layer === 'LEAF_B').length;
+
+        const bomBlock = buildBom(d, { groupBy: 'block' });
+        const bomAttr = buildBom(d, { groupBy: 'blockAndAttributes' });
+        const bomNone = buildBom(d, { groupBy: 'none' });
+        const bomTbl = bomToTable(bomBlock, ['name', 'qty'], d, { x: 0, y: 0 });
+        const bomCsvStr = bomToCsv(bomBlock, ['name', 'qty'], ',');
+        const bomNoneCsvStr = bomToCsv(bomNone, ['name', 'qty'], ',');
+        const cntTbl = createCountTableEntity(d, { x: 0, y: 0 });
+
+        for (const [leaf, want] of [['LEAF_A', wantA], ['LEAF_B', wantB]] as const) {
+          const tag = `trial ${trial} (${ordName}) ${leaf}`;
+          expect(item(d, leaf)?.count ?? 0, `${tag} COUNT`).toBe(want);
+          expect(countTableQty(cntTbl, leaf), `${tag} COUNT table`).toBe(want);
+          expect(sumBom(bomBlock, leaf), `${tag} BOM block`).toBe(want);
+          expect(sumBom(bomAttr, leaf), `${tag} BOM blockAndAttributes`).toBe(want);
+          expect(sumBom(bomNone, leaf), `${tag} BOM none`).toBe(want);
+          expect(tableQty(bomTbl, leaf), `${tag} BOM table`).toBe(want);
+          expect(csvQty(bomCsvStr, leaf), `${tag} BOM block CSV`).toBe(want);
+          expect(csvQty(bomNoneCsvStr, leaf), `${tag} BOM none CSV`).toBe(want);
+        }
+      }
     }
   });
 });
