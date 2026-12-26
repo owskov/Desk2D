@@ -1114,7 +1114,8 @@
         "Losse binneneilanden (diepte ≥ 2 binnen een uitgesneden gat) worden automatisch verankerd met strakke tegenoverliggende bruggen (tabs) zodat er niets uitvalt tijdens het snijden. Eilanden die de rand van het gat niet kunnen bereiken, krijgen een brug naar een naburig eiland dat al vastzit (Binnenste eilanden via buren vasthouden, standaard aan).",
         "Vloeiend rakend boogfitten vervangt zware splines en dichte microsegmenten door echte cirkelbogen (<= 0,03 mm koordefout), voor snel en schroeivrij G02/G03-lasersnijden in zowel DXF R12 als SVG.",
         "Gladgemaakte paden (curven opnieuw gefit als bogen) raken meestal bijna elk pad; daarom start die categorie verborgen in Wijzigingen tonen — behalve wanneer gladmaken de enige geometrische wijziging in dat bestand is. Klik op de chip om te zien welke curven zijn omgezet.",
-        "De badge toont alleen ✓ Lasersnijklaar wanneer niets controle vereist (import- of opschoningswaarschuwingen); anders staat er ⚠ Lasersnijklaar — controleer waarschuwingen, overeenkomstig de status Controleren in de bestandenlijst."
+        "De badge toont alleen ✓ Lasersnijklaar wanneer niets controle vereist (import- of opschoningswaarschuwingen); anders staat er ⚠ Lasersnijklaar — controleer waarschuwingen, overeenkomstig de status Controleren in de bestandenlijst.",
+        "Kerf-banen die in CNC / CAM zijn gemaakt, worden gesneden in plaats van hun omtrek, nooit allebei, en de snedebreedte die hier staat wordt er niet nog eens bij opgeteld; de details zeggen welke snedebreedte wordt gebruikt. Is een omtrek gewijzigd nadat de baan is gemaakt, dan wordt het bestand pas gemaakt als u op Gereedschapspaden opnieuw maken klikt."
       ]
     },
     "academy-mode": {

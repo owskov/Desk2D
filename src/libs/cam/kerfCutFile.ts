@@ -90,6 +90,67 @@ export function refreshStaleKerfToolpaths(doc: CadDocument, stale: readonly Stal
   return { doc: next, updated: remade.size, removed };
 }
 
+/** How a file uses the kerf toolpaths of the drawing (Laser Studio and other cut files that take the drawing as is). */
+export interface KerfCutSubstitution {
+  /** The drawing with every outline that has an up-to-date toolpath left out (the toolpath is cut instead). */
+  doc: CadDocument;
+  /** The scope with each outline replaced by its toolpath (null = the whole drawing). */
+  scopeIds: readonly string[] | null;
+  /** Outlines left out and toolpaths used: Apply removes both, as both went into the file. */
+  consumedIds: string[];
+  /** Up-to-date toolpaths cut instead of their outline. */
+  used: number;
+  /** Distinct cutter widths of those toolpaths (drawing units). */
+  widths: number[];
+  /** Out-of-date toolpaths in the scope: the file must not be made until they are made again. */
+  stale: StaleKerfToolpath[];
+}
+
+/**
+ * The shared map from outline to its current kerf toolpath ({@link getKerfPaths}), applied to a cut file: where an
+ * outline (part or hole) has an up-to-date toolpath the toolpath is cut and the outline is left out, never both.
+ * Selecting only the outline or only the toolpath gives the same file. Without kerf toolpaths the drawing and the
+ * scope are returned as they are (same objects), so the file is byte for byte as before.
+ */
+export function substituteKerfToolpaths(doc: CadDocument, scopeIds: readonly string[] | null): KerfCutSubstitution {
+  const scope = scopeIds && scopeIds.length > 0 ? new Set(scopeIds) : null;
+  const none: KerfCutSubstitution = { doc, scopeIds, consumedIds: [], used: 0, widths: [], stale: [] };
+  if (!doc.entities.some((e) => isLiveKerf(e, doc))) return none;
+  const analysis = analyzeCamContours(doc);
+  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  /** A toolpath belongs to the scope when it, or any piece of its outline, is selected. */
+  const inScope = (kerf: CadEntity) => !scope || scope.has(kerf.id) || kerfSourceEntityIds(kerf).some((id) => scope.has(id));
+  const stale = staleKerfToolpaths(doc, inScope);
+  const info = getKerfPaths(doc);
+  const dropOutline = new Set<string>();
+  const useKerf = new Set<string>();
+  const widths = new Set<number>();
+  for (const [key, k] of info) {
+    if (!k.fresh) continue;
+    const kerf = byId.get(k.kerfId);
+    if (!kerf || !inScope(kerf)) continue;
+    useKerf.add(k.kerfId);
+    widths.add(k.width);
+    for (const id of analysis.contourById.get(key)?.sourceEntityIds ?? kerfSourceEntityIds(kerf)) dropOutline.add(id);
+  }
+  // A toolpath without a current outline in the scope (out of date, or its outline was deleted) is never cut as
+  // a shape of its own: it is left out, and the stale list blocks the file.
+  const dropKerf = new Set(doc.entities.filter((e) => isLiveKerf(e, doc) && !useKerf.has(e.id)).map((e) => e.id));
+  if (useKerf.size === 0 && stale.length === 0) return none;
+  const entities = doc.entities.filter((e) => !dropOutline.has(e.id) && !dropKerf.has(e.id));
+  const nextScope = scope
+    ? [...new Set([...[...scope].filter((id) => !dropOutline.has(id) && !dropKerf.has(id)), ...useKerf])]
+    : null;
+  return {
+    doc: { ...doc, entities },
+    scopeIds: nextScope,
+    consumedIds: [...dropOutline, ...useKerf],
+    used: useKerf.size,
+    widths: [...widths],
+    stale,
+  };
+}
+
 /** Out-of-date toolpaths that a sheet file after NEST would carry (both its outlines are packed parts). */
 export function nestSheetsStaleKerf(doc: CadDocument): StaleKerfToolpath[] {
   const packed = new Set(doc.entities.filter((e) => !e.camKerf && e.nestCopy?.role === 'part').map((e) => e.id));
@@ -113,4 +174,12 @@ export function staleKerfRefreshedLog(r: Pick<KerfRefreshResult, 'updated' | 're
   const removed = historyCount(r.removed, 'Removed 1 toolpath whose outline is gone or too narrow for the cutter.', 'Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.');
   if (r.updated > 0 && r.removed > 0) return historyLine('KERFCOMP: {made} {removed}', { made, removed });
   return historyLine('KERFCOMP: {made}', { made: r.updated > 0 ? made : removed });
+}
+
+/** Laser Studio: what it cuts instead of the outlines, and that its own kerf is not added to these toolpaths. */
+export function laserKerfUsedText(n: number, widths: readonly number[], units: string, lang: AppLanguage): string {
+  const w = [...new Set(widths.map((x) => Number(x.toPrecision(6))))].join(' / ');
+  return n === 1
+    ? trFmt('Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.', { v0: w, v1: units }, lang)
+    : trFmt('Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.', { v0: w, v1: units, v2: n }, lang);
 }

@@ -1078,7 +1078,8 @@
         "Frittstående indre øyer (dybde ≥ 2 inne i en utskjæring) forankres automatisk med skarpe, motstående sjablongbroer slik at ingenting faller ut under skjæring. Øyer som ikke når kanten av hullet, får en bro til en naboøy som allerede holdes (Hold indre øyer via naboøyer, på som standard).",
         "Jevn tangentiell buetilpasning erstatter tunge splines og tette mikrosegmenter med ekte sirkelbuer (<= 0,03 mm kordefeil), som gir rask og svisporfri G02/G03-laserskjæring i både DXF R12 og SVG.",
         "Utjevnede baner (kurver omgjort til buer) berører som regel nesten hver bane, så denne kategorien starter skjult i Vis endringer – med mindre utjevning er den eneste geometriendringen i filen. Klikk på brikken for å se hvilke kurver som ble tilpasset.",
-        "Merket viser ✓ Laser-klar bare når ingenting krever kontroll (import- eller oppryddingsadvarsler); ellers står det ⚠ Laser-klar – sjekk advarsler, i samsvar med Kontroller-statusen i fillisten."
+        "Merket viser ✓ Laser-klar bare når ingenting krever kontroll (import- eller oppryddingsadvarsler); ellers står det ⚠ Laser-klar – sjekk advarsler, i samsvar med Kontroller-statusen i fillisten.",
+        "Kerf-baner laget i CNC/CAM skjæres i stedet for omrisset, aldri begge, og snittbredden her legges ikke til en gang til; detaljene sier hvilken snittbredde som brukes. Er et omriss endret etter at banen ble laget, lages filen først når du klikker Beregn banene på nytt."
       ]
     },
     "academy-mode": {

@@ -1138,7 +1138,8 @@
         "Les îlots internes flottants (profondeur ≥ 2 dans une découpe) sont automatiquement ancrés par des ponts de pochoir (attaches) opposés et nets afin que rien ne tombe pendant la découpe. Les îlots qui ne peuvent pas atteindre le bord de l’ouverture reçoivent un pont vers un îlot voisin déjà tenu (Tenir les îlots intérieurs par leurs voisins, activé par défaut).",
         "Le lissage en arcs tangents remplace les splines lourdes et les micro-segments denses par de vrais arcs circulaires (erreur de corde <= 0,03 mm), garantissant une découpe laser G02/G03 rapide et sans brûlure en DXF R12 comme en SVG.",
         "Les tracés lissés (courbes converties en arcs) concernent généralement presque tous les tracés ; cette catégorie est donc masquée au départ dans Afficher les modifications — sauf si le lissage est la seule modification géométrique de ce fichier. Cliquez sur sa pastille pour voir quelles courbes ont été réajustées.",
-        "Le badge affiche ✓ Prêt pour le laser uniquement lorsque rien ne requiert de vérification (avertissements d'import ou de nettoyage) ; sinon il indique ⚠ Prêt pour le laser — vérifier les avertissements, conformément à l'état Vérifier dans la liste de fichiers."
+        "Le badge affiche ✓ Prêt pour le laser uniquement lorsque rien ne requiert de vérification (avertissements d'import ou de nettoyage) ; sinon il indique ⚠ Prêt pour le laser — vérifier les avertissements, conformément à l'état Vérifier dans la liste de fichiers.",
+        "Les trajectoires de saignée créées dans CNC / CAM sont découpées au lieu de leur contour, jamais les deux, et la saignée réglée ici ne leur est pas ajoutée une seconde fois ; les détails indiquent la saignée utilisée. Si un contour a changé après la création de sa trajectoire, le fichier n'est créé qu'après un clic sur Recalculer les trajectoires."
       ]
     },
     "academy-mode": {

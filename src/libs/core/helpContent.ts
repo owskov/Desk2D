@@ -749,6 +749,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Smooth tangent arc fitting replaces heavy splines and dense micro-segments with true circular arcs (<= 0.03 mm chord error), ensuring fast, scorch-free G02/G03 laser cutting in both DXF R12 and SVG.',
       'Smoothed paths (curves refitted as arcs) usually touch almost every path, so that category starts hidden in Show changes — unless smoothing is the only change to the geometry of that file. Click its chip to see which curves were refitted.',
       'The badge shows ✓ Laser-ready only when nothing needs checking (import or cleanup warnings); otherwise it reads ⚠ Laser-ready — check warnings, matching the Check status in the file list.',
+      'Kerf toolpaths made in CNC / CAM are cut instead of their outline, never both, and the kerf set here is not added to them again; the details say which kerf is used. If an outline changed after its toolpath was made, the file is not made until you click Make the toolpaths again.',
     ],
     relatedCommands: ['AILASER', 'AIIMPORT', 'LASERCLEAN', 'NEST', 'DXFOUT', 'SVGOUT'],
   },
