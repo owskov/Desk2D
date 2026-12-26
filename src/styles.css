@@ -10371,7 +10371,8 @@ body {
 .bfs-canvas { position: relative; height: clamp(150px, 32vh, 420px); background: var(--bg-canvas); border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
 .bfs-canvas svg { width: 100%; height: 100%; display: block; }
 .bfs-compare-slider { display: flex; flex-direction: column; gap: 4px; }
-.bfs-slider-stack { height: clamp(190px, 44vh, 560px); }
+/* Keep the divider and zoom hint below the sticky controls when the preview scrolls. */
+.bfs-slider-stack { isolation: isolate; height: clamp(190px, 44vh, 560px); }
 .bfs-layer { position: absolute; inset: 0; }
 .bfs-layer-after { background: var(--bg-canvas); }
 .bfs-slider-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); pointer-events: none; }
