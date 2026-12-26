@@ -94,11 +94,15 @@ export function setBlockLinetypeScale(entity: CadEntity, scale: number): void {
   if (Number.isFinite(scale) && scale > 0 && Math.abs(scale - 1) > 1e-9) blockScales.set(entity, scale);
 }
 
+export function blockInsertionScale(entity: CadEntity): number {
+  return blockScales.get(entity) ?? 1;
+}
+
 /** The object's own linetype scale (CELTSCALE) times its block's scale for a 'drawing' linetype. */
 export function entityLinetypeFactor(entity: CadEntity, settings: Pick<DrawingSettings, 'linetypeUnits'>): number {
   const own = Number.isFinite(entity.ltscale) && entity.ltscale > 0 ? entity.ltscale : 1;
   if (linetypesFollowPrintScale(settings)) return own;
-  return own * (blockScales.get(entity) ?? 1);
+  return own * blockInsertionScale(entity);
 }
 
 /**

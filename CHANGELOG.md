@@ -354,6 +354,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Table formulas show `#VALUE!` when multiplying or dividing different units of the same kind, such as mm and cm. They also distinguish MPa from mPa and MW from mW. No units are converted.
 - **2D Nesting** keeps holes with their parts when the drawing already has cutter paths. Run `KERFCOMP` again on the packed parts before exporting G-code.
 - MIRROR, COPY and ROTATE with Copy now tell you how many copies landed exactly on existing objects on the same layer. Press Ctrl+Z to undo the placement.
+- Dimensions in blocks now keep their original values when a measurement factor applies only to sheets.
 
 ## [1.0.0-beta.38] - 2026-12-25
 
