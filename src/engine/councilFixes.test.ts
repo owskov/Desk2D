@@ -5919,7 +5919,9 @@ describe('Council R21 Regression Suite — DWG/DXF Fidelity, Tagged AutoLISP Rea
     expect(res.droppedCount).toBe(1);
     const lines = res.doc.entities.filter((e): e is Extract<typeof e, { type: 'line' }> => e.type === 'line');
     expect(lines[0].lineweight).toBe(-1); // 29 -> ByLayer (-1), NEVER 0.29!
-    expect(lines[1].lineweight).toBeCloseTo(0.25, 4); // 31 -> Default (0.25), NEVER 0.31!
+    // 31 -> Default, kept as Default (-3) and drawn 0.25 mm, NEVER 0.31! (stregtykkelse-byblock-01)
+    expect(lines[1].lineweight).toBe(-3);
+    expect(resolveEntityLineweight(lines[1], res.doc)).toBeCloseTo(0.25, 4);
     expect(lines[2].lineweight).toBeCloseTo(0.6, 4); // 13 -> 0.60mm!
     expect(res.doc.layers.find((l) => l.name === 'HEAVY')?.lineweight).toBeCloseTo(0.6, 4);
 
