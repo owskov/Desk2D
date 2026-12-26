@@ -981,6 +981,9 @@ body {
 .quick-band-recent {
   flex: 0 1 auto;
 }
+.quick-band-last {
+  border-right: none;
+}
 .quick-band-next {
   padding: 0 6px 0 8px;
   border: 1px dashed rgba(var(--accent-rgb), 0.7);
@@ -1000,12 +1003,22 @@ body {
   align-items: center;
   gap: var(--quick-band-gap);
 }
-/* As wide as the buttons it has had (set inline, never narrower until the history is cleared); on a narrow screen
-   it shrinks and shows fewer buttons (never smaller ones), and the groups stay together on a wide one (User Test r2). */
+/* Always as wide as the slots that fit (set inline, at most ten), whatever it holds, so the groups after it never
+   move (User Test r3); on a narrow screen it shows fewer buttons, never smaller ones. */
 .quick-band-recent .quick-band-buttons {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
+}
+/* An unused Recently used slot: a faint empty frame, so the room reads as places to fill, not as a gap (User Test r2). */
+.quick-band-slot {
+  flex: none;
+  width: var(--quick-band-btn);
+  height: var(--quick-band-btn);
+  box-sizing: border-box;
+  border: 1px dashed var(--border);
+  border-radius: 5px;
+  opacity: 0.6;
 }
 .quick-band-empty {
   font-size: 12px;

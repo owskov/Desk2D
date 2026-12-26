@@ -169,11 +169,10 @@ const QuickBandRow: React.FC<QuickBandProps> = ({
   useLayoutEffect(measure);
 
   const recent = shown.recent.slice(0, recentSlots);
-  // Recently used grows as it fills and keeps its widest width until the history is cleared, so the groups sit
-  // together on a wide screen and Most used does not move back and forth (User Test r2).
-  const recentCols = useRef(0);
-  recentCols.current = history.recent.length === 0 ? 0 : Math.max(recentCols.current, recent.length);
-  const cols = Math.min(recentCols.current, recentSlots);
+  // Recently used keeps the same width (as many slots as fit, at most ten) whatever it holds, so the other groups
+  // never move when it fills up or its text changes (User Test r3). Unused slots show as faint empty frames, so the
+  // room reads as places for the next commands, not as a gap (User Test r2).
+  const emptySlots = recent.length > 0 ? Math.max(0, recentSlots - recent.length) : 0;
 
   const groups: { id: Group; heading: string; cmds: readonly string[] }[] = [
     { id: 'recent', heading: trBi('Recently used', 'Senest brugte', uiLang), cmds: recent },
@@ -278,10 +277,10 @@ const QuickBandRow: React.FC<QuickBandProps> = ({
         release();
       }}
     >
-      {groups.map((g) => (
+      {groups.map((g, gi) => (
         <div
           key={g.id}
-          className={`quick-band-group quick-band-${g.id}`}
+          className={`quick-band-group quick-band-${g.id}${gi === groups.length - 1 ? ' quick-band-last' : ''}`}
           role="group"
           aria-labelledby={`${baseId}-${g.id}`}
           data-quick-band-group={g.id}
@@ -290,7 +289,7 @@ const QuickBandRow: React.FC<QuickBandProps> = ({
           <div
             className="quick-band-buttons"
             ref={g.id === 'recent' ? recentRef : undefined}
-            style={g.id === 'recent' && cols > 0 ? { width: `calc(var(--quick-band-slot) * ${cols})` } : undefined}
+            style={g.id === 'recent' ? { width: `calc(var(--quick-band-slot) * ${recentSlots})` } : undefined}
           >
             {g.id === 'recent' && g.cmds.length === 0 && (
               <span className="quick-band-empty" data-testid="quick-band-recent-empty">
@@ -338,6 +337,8 @@ const QuickBandRow: React.FC<QuickBandProps> = ({
                 </button>
               );
             })}
+            {g.id === 'recent' &&
+              Array.from({ length: emptySlots }, (_, k) => <span key={`empty-${k}`} className="quick-band-slot" aria-hidden="true" />)}
           </div>
         </div>
       ))}

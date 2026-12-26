@@ -48,6 +48,7 @@ export default {
       const { page, context, guards } = await ctx.openWorkflowPage({ viewport, enablePreview: true });
       try {
         await ctx.startBlankViaRibbon(page);
+        let mostLeftAtStart = null;
 
         await ctx.recordStep('Quick Bar', `Below the Ribbon @${viewport.width}`, 'Visible when Preview is on', async () => {
           await band(page).waitFor({ state: 'visible', timeout: 4000 });
@@ -68,6 +69,7 @@ export default {
             return Math.round(m.left - r.right);
           });
           assert(gap <= 12, `Most used must follow Recently used directly: gap ${gap} px`);
+          mostLeftAtStart = await page.evaluate(() => Math.round(document.querySelector('[data-quick-band-group="most"]').getBoundingClientRect().left));
           return `Band ${Math.round(layout.b.bottom - layout.b.top)} px high, headings ${HEADINGS.join(' · ')}`;
         });
 
@@ -194,13 +196,14 @@ export default {
             `Erase must be shown once: ${recent}`);
           const sizes = await page.evaluate(() => [...document.querySelectorAll('[data-quick-band-cmd]')].map((b) => Math.round(b.getBoundingClientRect().width)));
           assert(new Set(sizes).size === 1, `All buttons the same size: ${sizes}`);
-          // User Test r2: with only a few recent commands there is still no wide gap before Most used.
-          const gap = await page.evaluate(() => {
-            const r = document.querySelector('[data-quick-band-group="recent"]').getBoundingClientRect();
-            const m = document.querySelector('[data-quick-band-group="most"]').getBoundingClientRect();
-            return Math.round(m.left - r.right);
-          });
-          assert(gap <= 12, `Most used must follow Recently used directly: gap ${gap} px`);
+          // User Test r3: Most used stays where it was when the band was empty, whatever Recently used holds now;
+          // its unused slots show as empty frames instead of a gap (User Test r2).
+          const pos = await page.evaluate(() => ({
+            most: Math.round(document.querySelector('[data-quick-band-group="most"]').getBoundingClientRect().left),
+            slots: document.querySelectorAll('[data-quick-band-group="recent"] .quick-band-slot').length,
+          }));
+          assert(pos.most === mostLeftAtStart, `Most used moved from x=${mostLeftAtStart} to x=${pos.most}`);
+          assert(recent.length === 0 || pos.slots > 0 || recent.length >= 9, `Unused Recently used slots must show: ${JSON.stringify(pos)}`);
           return `recent ${recent.join(',') || '—'}`;
         });
 
