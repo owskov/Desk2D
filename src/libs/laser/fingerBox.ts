@@ -182,8 +182,8 @@ export function validateFingerBox(p: FingerBoxParams, units: CadUnit = 'mm'): Fi
     if (issues.length) return issues;
   }
   const bands: Array<[FingerBoxField, number]> = [['width', s.bandX], ['depth', s.bandY], ['height', s.bandZ]];
-  // Smallest edge that still gives three fingers each at least as wide as twice the kerf (or 1 mm).
-  const minFinger = Math.max(2 * p.kerf, mmToUnits(1, units));
+  // Check the physical edge length separately. A kerf that closes the slots needs a different remedy.
+  const minFinger = mmToUnits(1, units);
   for (const [field, len] of bands) {
     if (len < 3 * minFinger) {
       const extra = field === 'height' ? (p.lid ? 2 * t : t) : 2 * t;
@@ -194,18 +194,19 @@ export function validateFingerBox(p: FingerBoxParams, units: CadUnit = 'mm'): Fi
     const n = fingerCount(len, p.fingerWidth);
     if (n > FINGER_BOX_MAX_FINGERS_PER_EDGE) {
       err('fingerWidth', 'too-many-fingers', { count: n, max: FINGER_BOX_MAX_FINGERS_PER_EDGE, min: len / FINGER_BOX_MAX_FINGERS_PER_EDGE });
-      continue;
     }
-    const w = len / n;
-    if (p.kerf >= w / 2) err('kerf', 'kerf-too-wide', { finger: w, max: w / 2 });
   }
   if (issues.some((i) => i.severity === 'error')) return issues;
   const shortest = Math.min(s.bandX, s.bandY, s.bandZ);
+  const narrowest = Math.min(...bands.map(([, len]) => len / fingerCount(len, p.fingerWidth)));
+  if (p.kerf >= narrowest / 2) {
+    err('kerf', 'kerf-too-wide', { finger: narrowest, max: narrowest / 2 });
+    return issues;
+  }
   if (p.fingerWidth > shortest) {
     err('fingerWidth', 'finger-too-wide', { max: shortest / 3 });
     return issues;
   }
-  const narrowest = Math.min(...bands.map(([, len]) => len / fingerCount(len, p.fingerWidth)));
   if (t <= p.kerf) warn('thickness', 'thin-material');
   if (narrowest < t) warn('fingerWidth', 'fingers-narrow', { finger: narrowest, thickness: t });
   if (p.kerf > mmToUnits(0.5, units)) warn('kerf', 'kerf-large', { kerf: p.kerf, typicalMin: mmToUnits(0.05, units), typicalMax: mmToUnits(0.3, units) });

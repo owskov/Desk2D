@@ -407,6 +407,12 @@ describe('FINGERBOX engine — validation', () => {
     expect(issues[0].values.min).toBeCloseTo(3, 9);
   });
 
+  it('points to the kerf when a large cut makes the joints impossible', () => {
+    const issues = validateFingerBox({ ...BASE, kerf: 50 });
+    expect(issues[0]).toMatchObject({ field: 'kerf', code: 'kerf-too-wide' });
+    expect(buildFingerBox({ ...BASE, kerf: issues[0].values.max! * 0.9 }).ok).toBe(true);
+  });
+
   it('rejects a kerf as wide as half a finger and an absurd finger count', () => {
     expect(codes({ kerf: 6 })).toContain('kerf:kerf-too-wide:error');
     expect(codes({ width: 5000, fingerWidth: 1 })).toContain('fingerWidth:too-many-fingers:error');
