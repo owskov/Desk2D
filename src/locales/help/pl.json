@@ -1018,7 +1018,7 @@
     },
     "ai-to-laser-studio": {
       "title": "Studio Illustrator → Laser — pliki Illustrator (.ai) gotowe na laser (AILASER)",
-      "summary": "Automatycznie przygotowuj złożone pliki Adobe Illustrator (.ai), SVG, PDF lub otwarte rysunki CAD pod cięcie laserowe bez utraty detali: mapowanie warstw/operacji (CUT / SCORE / ENGRAVE), zamykanie mikroszczelin, łączenie nakładających się linii, automatyczne mostki szablonowe dla wysp, dopasowywanie stycznych łuków i eksport DXF/SVG jednym kliknięciem.",
+      "summary": "Przygotuj rysunki .ai, SVG, PDF lub CAD do cięcia laserem. Czyszczenie może usunąć powielone ścieżki, zamknąć szczeliny i uprościć krzywe w granicach wybranej tolerancji. Przed zastosowaniem lub eksportem porównaj widoki Przed i Po.",
       "keywords": [
         "ai",
         "illustrator",
@@ -1052,7 +1052,8 @@
         "Kliknij Zastosuj do rysunku, aby zastąpić aktywny obszar czystymi warstwami CUT/SCORE/ENGRAVE w jednym kroku Cofnij (Ctrl+Z), lub kliknij Zapisz, aby wyeksportować gotowy na laser DXF R12, DXF R2000 albo SVG 1:1 w mm (pojedynczy plik lub paczka ZIP + raport CSV/JSON)."
       ],
       "tips": [
-        "Wewnętrzne otwarte kreski wewnątrz zamkniętych kształtów (detale dekoracyjne, żyłki, linie zgięcia) są automatycznie kierowane na SCORE, dzięki czemu żaden drobny detal nie ginie, a CUT pozostaje w 100% zamknięte.",
+        "Otwarte ścieżki wewnątrz zamkniętego konturu można przenieść do SCORE, aby je znakować zamiast wycinać.",
+        "Laser-Heal może usunąć drobne kreski i mikrootwory poniżej ustawionych progów oraz zastąpić wąskie proste szczeliny linią SCORE. Jeśli są tylko drobne kreski, polecenie Zastosuj usuwa je z rysunku lub zaznaczenia. Ctrl+Z je przywraca. Pustego wyniku nie można zapisać.",
         "Pływające wewnętrzne wyspy (głębokość ≥ 2 wewnątrz wycięcia) są automatycznie kotwiczone symetrycznymi mostkami szablonowymi, aby żaden element nie wypadł podczas cięcia. Wyspy, które nie sięgają krawędzi otworu, dostają mostek do sąsiedniej wyspy, która jest już utrzymana (Utrzymuj wewnętrzne wyspy przez sąsiednie, domyślnie włączone).",
         "Dopasowanie gładkich stycznych łuków zastępuje ciężkie splajny i gęste mikrosegmenty prawdziwymi łukami kołowymi (błąd cięciwy <= 0,03 mm), zapewniając szybkie cięcie laserowe G02/G03 bez przypaleń zarówno w DXF R12, jak i SVG.",
         "Wygładzone ścieżki (krzywe dopasowane jako łuki) dotyczą zwykle prawie każdej ścieżki, więc ta kategoria jest domyślnie ukryta w Pokaż zmiany — chyba że wygładzenie jest jedyną zmianą geometrii tego pliku. Kliknij jej etykietę, aby zobaczyć dopasowane krzywe.",

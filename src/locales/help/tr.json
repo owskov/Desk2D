@@ -1015,7 +1015,7 @@
     },
     "ai-to-laser-studio": {
       "title": "Illustrator → Lazer stüdyosu — Illustrator (.ai) dosyalarından lazere hazır dosyalar (AILASER)",
-      "summary": "Karmaşık Adobe Illustrator (.ai), SVG, PDF veya açık CAD çizimlerini hiçbir ayrıntı kaybı olmadan lazer kesime otomatik olarak hazırlayın: katman/işlem eşleme (CUT / SCORE / ENGRAVE), mikro boşluk kapatma, çakışma birleştirme, serbest adalarda otomatik şablon köprüleri, düzgün teğet yay uydurma ve tek tıkla DXF/SVG dışa aktarma.",
+      "summary": ".ai, SVG, PDF veya CAD çizimlerini lazer kesime hazırlayın. Temizleme işlemi yinelenen yolları kaldırabilir, boşlukları kapatabilir ve eğrileri seçilen tolerans içinde sadeleştirebilir. Uygulamadan veya dışa aktarmadan önce Önce ve Sonra görünümlerini karşılaştırın.",
       "keywords": [
         "ai",
         "illustrator",
@@ -1051,7 +1051,8 @@
         "Etkin çizim alanını tek Geri al adımında (Ctrl+Z) temiz CUT/SCORE/ENGRAVE katmanlarıyla değiştirmek için Çizime uygula'ya tıklayın veya lazere hazır DXF R12, DXF R2000 ya da 1:1 mm SVG (tek dosya veya toplu ZIP + CSV/JSON raporu) dışa aktarmak için Kaydet'e tıklayın."
       ],
       "tips": [
-        "Kapalı şekillerin içindeki açık iç çizgiler (dekoratif ayrıntılar, damarlar, katlama çizgileri) otomatik olarak SCORE'a yönlendirilir; böylece hiçbir ince ayrıntı kaybolmaz ve CUT %100 kapalı kalır.",
+        "Kapalı bir konturun içindeki açık yollar kesim yerine işaretleme için SCORE katmanına taşınabilir.",
+        "Laser-Heal, seçtiğiniz sınırların altındaki toz çizgilerini ve mikro delikleri kaldırabilir, dar ve düz yarıkları bir SCORE çizgisiyle değiştirebilir. Yalnızca toz varsa Uygula bunu çizimden veya seçimden kaldırır. Ctrl+Z ile geri alabilirsiniz. Boş sonuç kaydedilemez.",
         "Serbest iç adalar (bir kesim deliği içinde derinlik ≥ 2), kesim sırasında hiçbir şeyin düşmemesi için karşılıklı net şablon köprüleriyle (tutucular) otomatik olarak sabitlenir. Deliğin kenarına ulaşamayan adalar, zaten tutulan komşu bir adaya köprü alır (İç adaları komşular üzerinden tut, varsayılan olarak açık).",
         "Düzgün teğet yay uydurma, ağır spline eğrilerini ve yoğun mikro parçaları gerçek dairesel yaylarla (<= 0.03 mm kiriş hatası) değiştirir; böylece hem DXF R12 hem SVG'de hızlı, yanık izi bırakmayan G02/G03 lazer kesimi sağlanır.",
         "Yumuşatılmış yollar (yay olarak yeniden uydurulan eğriler) genellikle neredeyse her yola dokunur; bu nedenle bu kategori, yumuşatma o dosyanın geometrisindeki tek değişiklik olmadığı sürece Değişiklikleri göster'de gizli başlar. Hangi eğrilerin yeniden uydurulduğunu görmek için etiketine tıklayın.",

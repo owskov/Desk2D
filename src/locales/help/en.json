@@ -1025,7 +1025,7 @@
     },
     "ai-to-laser-studio": {
       "title": "Illustrator → Laser Studio — Illustrator Files (.ai) to Laser-Ready Files (AILASER)",
-      "summary": "Automatically prepare complex Adobe Illustrator (.ai), SVG, PDF, or open CAD drawings for laser cutting with zero detail loss: layer/operation mapping (CUT / SCORE / ENGRAVE), micro-gap closing, overlap union, automatic stencil bridges on floating islands, smooth tangent arc fitting, and 1-click DXF/SVG export.",
+      "summary": "Prepare .ai, SVG, PDF or CAD drawings for laser cutting. Cleanup can remove duplicate paths, close gaps and simplify curves within the selected tolerance. Compare Before and After before applying or exporting.",
       "keywords": [
         "ai",
         "illustrator",
@@ -1061,7 +1061,8 @@
         "Click Apply to Drawing to replace the active canvas with clean CUT/SCORE/ENGRAVE layers in one Undo step (Ctrl+Z), or click Save to export laser-ready DXF R12, DXF R2000, or 1:1 mm SVG (single file or batch ZIP + CSV/JSON report)."
       ],
       "tips": [
-        "Internal open strokes inside closed shapes (decorative details, veins, fold lines) are automatically routed to SCORE so zero fine detail is lost while CUT stays 100% closed.",
+        "Open paths inside a closed outline can go to SCORE for marking instead of cutting.",
+        "Laser-Heal can remove dust strokes and micro-holes below the limits you set and replace thin straight slits with a SCORE line. If only dust remains to remove, Apply deletes it from the drawing or selection. Ctrl+Z restores it. Empty results cannot be saved.",
         "Floating inner islands (depth ≥ 2 inside a cutout hole) are automatically anchored with crisp opposing stencil bridges (tabs) so nothing falls out during cutting. Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held (Hold inner islands via neighbours, on by default).",
         "Smooth tangent arc fitting replaces heavy splines and dense micro-segments with true circular arcs (<= 0.03 mm chord error), ensuring fast, scorch-free G02/G03 laser cutting in both DXF R12 and SVG.",
         "Smoothed paths (curves refitted as arcs) usually touch almost every path, so that category starts hidden in Show changes — unless smoothing is the only change to the geometry of that file. Click its chip to see which curves were refitted.",

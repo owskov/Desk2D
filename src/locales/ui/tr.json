@@ -11084,6 +11084,8 @@
   "Width of the laser cut (kerf). Typical 0.1–0.3 mm. The recommended values follow it.": "Lazer kesiminin genişliği (kerf). Genellikle 0,1–0,3 mm. Önerilen değerler onu izler.",
   "Your value": "Sizin değeriniz",
   "skipped": "atlandı",
+  "Dust strokes to remove: {v0}. Nothing will remain to cut or save.": "Kaldırılacak toz çizgileri: {v0}. Kesilecek veya kaydedilecek bir şey kalmayacak.",
+  "Dust strokes filtered out: {v0}. There is nothing to insert or save. The original file is unchanged.": "Ayıklanan toz çizgileri: {v0}. Eklenecek veya kaydedilecek bir şey yok. Özgün dosya değişmedi.",
   "Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.": "Burada kesilecek bir şey yok: dosyada veya seçimde çizgi, eğri ya da şekil yok (metin kesilmez). Çizimde geometri seçin veya başka bir dosya ekleyin.",
   "Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.": "Uygulandı — sonuç çizimde gösteriliyor (Ctrl+Z geri alır). Diğer dosyalarınız hâlâ stüdyoda.",
   "Back to {v0}": "{v0} ekranına dön",

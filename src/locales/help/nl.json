@@ -1083,7 +1083,7 @@
     },
     "ai-to-laser-studio": {
       "title": "Illustrator → Laser Studio — Illustrator-bestanden (.ai) naar lasersnijklare bestanden (AILASER)",
-      "summary": "Bereid complexe Adobe Illustrator (.ai)-, SVG-, PDF- of open CAD-tekeningen automatisch voor op lasersnijden zonder detailverlies: laag-/bewerkingskoppeling (CUT / SCORE / ENGRAVE), micro-openingen sluiten, overlappen samenvoegen, automatische bruggen op losse eilanden, vloeiende rakende bogen fitten en DXF/SVG-export met één klik.",
+      "summary": "Maak .ai-, SVG-, PDF- of CAD-tekeningen klaar voor lasersnijden. Opschonen kan dubbele paden verwijderen, openingen sluiten en krommen binnen de gekozen tolerantie vereenvoudigen. Vergelijk Voor en Na voordat u het resultaat toepast of exporteert.",
       "keywords": [
         "ai",
         "illustrator",
@@ -1120,7 +1120,8 @@
         "Klik op Toepassen op tekening om het actieve tekenveld in één stap Ongedaan maken (Ctrl+Z) te vervangen door schone CUT/SCORE/ENGRAVE-lagen, of klik op Opslaan voor lasersnijklare DXF R12, DXF R2000 of 1:1 mm SVG (los bestand of batch-ZIP + CSV/JSON-rapport)."
       ],
       "tips": [
-        "Open binnendetails binnen gesloten vormen (decoratieve lijnen, nerven, vouwlijnen) worden automatisch naar SCORE gestuurd, zodat geen enkel fijn detail verloren gaat terwijl CUT 100% gesloten blijft.",
+        "Open paden binnen een gesloten contour kunnen naar SCORE om te markeren in plaats van te snijden.",
+        "Laser-Heal kan stoflijntjes en microgaatjes onder de ingestelde grenzen verwijderen en smalle rechte sleuven vervangen door een SCORE-lijn. Bij alleen stof verwijdert Toepassen het uit de tekening of selectie. Ctrl+Z herstelt het. Een leeg resultaat kan niet worden opgeslagen.",
         "Losse binneneilanden (diepte ≥ 2 binnen een uitgesneden gat) worden automatisch verankerd met strakke tegenoverliggende bruggen (tabs) zodat er niets uitvalt tijdens het snijden. Eilanden die de rand van het gat niet kunnen bereiken, krijgen een brug naar een naburig eiland dat al vastzit (Binnenste eilanden via buren vasthouden, standaard aan).",
         "Vloeiend rakend boogfitten vervangt zware splines en dichte microsegmenten door echte cirkelbogen (<= 0,03 mm koordefout), voor snel en schroeivrij G02/G03-lasersnijden in zowel DXF R12 als SVG.",
         "Gladgemaakte paden (curven opnieuw gefit als bogen) raken meestal bijna elk pad; daarom start die categorie verborgen in Wijzigingen tonen — behalve wanneer gladmaken de enige geometrische wijziging in dat bestand is. Klik op de chip om te zien welke curven zijn omgezet.",

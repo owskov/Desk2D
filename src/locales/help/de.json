@@ -1074,7 +1074,7 @@
     },
     "ai-to-laser-studio": {
       "title": "Illustrator → Laser Studio — Illustrator-Dateien (.ai) zu laserfertigen Dateien (AILASER)",
-      "summary": "Bereiten Sie komplexe Adobe-Illustrator- (.ai), SVG-, PDF- oder geöffnete CAD-Zeichnungen ohne Detailverlust automatisch fürs Laserschneiden auf: Layer-/Bearbeitungszuordnung (CUT / SCORE / ENGRAVE), Schließen von Mikrolücken, Vereinigen überlappender Schnitte, automatische Schablonenstege für schwebende Inseln, tangentiale Bogenanpassung und 1-Klick-DXF/SVG-Export.",
+      "summary": "Bereiten Sie .ai-, SVG-, PDF- oder CAD-Zeichnungen für den Laserschnitt vor. Die Bereinigung kann doppelte Pfade entfernen, Lücken schließen und Kurven innerhalb der gewählten Toleranz vereinfachen. Vergleichen Sie vor dem Anwenden oder Exportieren die Ansichten Vorher und Nachher.",
       "keywords": [
         "ai",
         "illustrator",
@@ -1110,7 +1110,8 @@
         "Klicken Sie auf „Auf Zeichnung anwenden“, um die aktive Zeichenfläche in einem Rückgängig-Schritt (Ctrl+Z) durch saubere CUT-/SCORE-/ENGRAVE-Layer zu ersetzen, oder klicken Sie auf „Speichern“, um laserfertige DXF R12, DXF R2000 oder 1:1-mm-SVG zu exportieren (Einzeldatei oder Stapel-ZIP + CSV-/JSON-Bericht)."
       ],
       "tips": [
-        "Offene Innenlinien innerhalb geschlossener Formen (Zierdetails, Adern, Falzlinien) werden automatisch auf SCORE geleitet, sodass kein feines Detail verloren geht, während CUT zu 100 % geschlossen bleibt.",
+        "Offene Pfade innerhalb einer geschlossenen Kontur lassen sich zum Markieren statt zum Schneiden auf SCORE legen.",
+        "Laser-Heal kann Staubstriche und Mikrolöcher unterhalb der gewählten Grenzwerte entfernen und schmale gerade Schlitze durch eine SCORE-Linie ersetzen. Bei reinem Staub entfernt Anwenden diesen aus der Zeichnung oder Auswahl. Mit Ctrl+Z stellen Sie ihn wieder her. Leere Ergebnisse lassen sich nicht speichern.",
         "Schwebende Inneninseln (Verschachtelungstiefe ≥ 2 in einem Ausschnitt) werden automatisch mit sauberen gegenüberliegenden Schablonenstegen verankert, damit beim Schneiden nichts herausfällt. Inseln, die den Rand des Ausschnitts nicht erreichen, erhalten einen Steg zu einer benachbarten Insel, die bereits gehalten wird (Innere Inseln über Nachbarn halten, standardmäßig an).",
         "Die tangentiale Bogenanpassung ersetzt schwere Splines und dichte Mikrosegmente durch echte Kreisbögen (≤ 0,03 mm Sehnenfehler) und sorgt für schnelles, brandmarkenfreies G02/G03-Laserschneiden sowohl in DXF R12 als auch in SVG.",
         "Geglättete Pfade (als Bögen eingepasste Kurven) betreffen meist fast jeden Pfad; daher startet diese Kategorie in „Änderungen anzeigen“ ausgeblendet — außer Glättung ist die einzige Geometrieänderung der Datei. Klicken Sie auf den Chip, um alle eingepassten Kurven sichtbar zu machen.",
