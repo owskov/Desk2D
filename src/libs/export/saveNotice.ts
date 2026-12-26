@@ -99,6 +99,20 @@ const xrefLinksLost = (note: string): { n: number; names: string } | null => {
 const xrefLinksSentence = (l: { n: number; names: string }, lang: AppLanguage) =>
   say(l.n === 1 ? 'dwgAsk.xrefLinks.one' : 'dwgAsk.xrefLinks.many', lang, { n: l.n, names: l.names });
 
+/**
+ * e.g. `Linetypes saved without their text or shapes (2: GAS_LINE, ZIGZAG)` (linjetyper-bevares-01): a DXF the drawing
+ * came from keeps them, a DWG save writes them as before, as lines without the text or shapes. DXF and .f2d keep them.
+ */
+export function complexLinetypeLossNote(names: readonly string[]): string {
+  return 'Linetypes saved without their text or shapes (' + names.length + ': ' + names.join(', ') + ')';
+}
+const complexLinetypeLoss = (note: string): { n: number; names: string } | null => {
+  const m = /^Linetypes saved without their text or shapes \((\d+): (.*)\)$/s.exec(note);
+  return m ? { n: Number(m[1]), names: m[2] } : null;
+};
+const complexLinetypeSentence = (l: { n: number; names: string }, lang: AppLanguage) =>
+  say(l.n === 1 ? 'complexLinetypes.dwgAsk.one' : 'complexLinetypes.dwgAsk.many', lang, { n: l.n, names: l.names });
+
 /** e.g. `Parametric data omitted (constraints × 10, variables × 2)`: a DWG file keeps only the solved geometry. */
 export function parametricLossNote(constraints: number, variables: number): string {
   const parts = [...(constraints ? ['constraints × ' + constraints] : []), ...(variables ? ['variables × ' + variables] : [])];
@@ -382,6 +396,8 @@ function writerNote(note: string, lang: AppLanguage): string {
   if (arrays) return say(arrays === 1 ? 'arrayExchange.log.one' : 'arrayExchange.log.many', lang, { n: arrays });
   const links = xrefLinksLost(note);
   if (links) return xrefLinksSentence(links, lang);
+  const linetypes = complexLinetypeLoss(note);
+  if (linetypes) return complexLinetypeSentence(linetypes, lang);
   const underlays = pdfUnderlayLoss(note);
   if (underlays) return say(underlays.n === 1 ? 'pdfUnderlayLoss.log.one' : 'pdfUnderlayLoss.log.many', lang, underlays);
   const clips = blockClipLoss(note);
@@ -542,7 +558,7 @@ function dwgLosses(notices: readonly string[]) {
   const metadata = notices.includes('Drawing metadata omitted');
   const named = (n: string) => isPalette(n) || !!loweredParts(n) || !!viewportParts(n) || !!wireLossCount(n) || !!annotativeLossCount(n) ||
     !!layerStatesParts(n) || !!xrefBlocksCount(n) || !!xrefLinksLost(n) || !!parametricParts(n) || !!arrayLossCount(n) || !!pdfUnderlayLoss(n) || !!imageLoss(n) ||
-    !!dimensionLinkLossCount(n) || !!blockClipLoss(n) || n === 'Custom properties omitted' || n === 'Drawing metadata omitted';
+    !!dimensionLinkLossCount(n) || !!blockClipLoss(n) || !!complexLinetypeLoss(n) || n === 'Custom properties omitted' || n === 'Drawing metadata omitted';
   return {
     lowered: notices.map(loweredParts).find(Boolean) ?? null,
     clips: notices.map(blockClipLoss).find(Boolean) ?? null,
@@ -553,6 +569,7 @@ function dwgLosses(notices: readonly string[]) {
     links: notices.map(dimensionLinkLossCount).find(Boolean) ?? 0,
     xrefs: notices.map(xrefBlocksCount).find(Boolean) ?? 0,
     xrefLinks: notices.map(xrefLinksLost).find(Boolean) ?? null,
+    linetypes: notices.map(complexLinetypeLoss).find(Boolean) ?? null,
     viewports: notices.map(viewportParts).find(Boolean) ?? null,
     states: notices.map(layerStatesParts).find(Boolean) ?? null,
     wires: notices.map(wireLossCount).find(Boolean) ?? 0,
@@ -562,7 +579,7 @@ function dwgLosses(notices: readonly string[]) {
   };
 }
 type DwgLosses = ReturnType<typeof dwgLosses>;
-const anyLoss = (l: DwgLosses) => !!(l.lowered || l.clips || l.underlays || l.images || l.arrays || l.xrefs || l.xrefLinks || l.viewports || l.states || l.wires || l.annotative ||
+const anyLoss = (l: DwgLosses) => !!(l.lowered || l.clips || l.underlays || l.images || l.arrays || l.xrefs || l.xrefLinks || l.linetypes || l.viewports || l.states || l.wires || l.annotative ||
   l.parametric || l.links || l.custom || l.metadata || l.other);
 
 /** Constraints, variables, custom properties and drawing metadata: named in one list, so the question stays short. */
@@ -585,6 +602,7 @@ function dwgLossParts(notices: readonly string[], lang: AppLanguage): string[] {
     ...(l.xrefs ? [say(l.xrefs === 1 ? 'dwgAsk.part.xrefs.one' : 'dwgAsk.part.xrefs.many', lang, { n: l.xrefs })] : []),
     ...(l.xrefLinks ? [say(l.xrefLinks.n === 1 ? 'dwgAsk.part.xrefLinks.one' : 'dwgAsk.part.xrefLinks.many', lang, { n: l.xrefLinks.n })] : []),
     ...(l.lowered ? [say('dwgAsk.part.lowered', lang, { list: loweredList(l.lowered, lang) })] : []),
+    ...(l.linetypes ? [say(l.linetypes.n === 1 ? 'complexLinetypes.part.one' : 'complexLinetypes.part.many', lang, { n: l.linetypes.n })] : []),
     ...(l.arrays ? [say(l.arrays === 1 ? 'arrayExchange.part.one' : 'arrayExchange.part.many', lang, { n: l.arrays })] : []),
     ...(l.links ? [say(l.links === 1 ? 'dimLinkLoss.part.one' : 'dimLinkLoss.part.many', lang, { n: l.links })] : []),
     ...notKeptItems(l, lang),
@@ -633,6 +651,8 @@ export function dwgLossQuestion(
   // XREFs (dwg-xref-tab-01): Desk2D keeps them, other programs get blocks without the link to the source file.
   if (losses.xrefs) sentences.push(say(losses.xrefs === 1 ? 'dwgAsk.xrefs.one' : 'dwgAsk.xrefs.many', lang, { n: losses.xrefs }));
   if (losses.xrefLinks) sentences.push(xrefLinksSentence(losses.xrefLinks, lang));
+  // Linetypes with text or shapes from a DXF (linjetyper-bevares-01): the DWG gets lines without them.
+  if (losses.linetypes) sentences.push(complexLinetypeSentence(losses.linetypes, lang));
   const notKept = notKeptItems(losses, lang);
   if (notKept.length) sentences.push(say('dwgAsk.notKept', lang, { list: joinAnd(notKept, lang) }));
   // Viewports on the sheets are named on their own (director, 24/12): other CAD programs show the sheets without them.

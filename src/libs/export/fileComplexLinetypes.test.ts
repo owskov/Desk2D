@@ -15,7 +15,9 @@ import { openReplacementsLine, openReplacementsWarning } from '@core/openReplace
 import { parseDwg, writeDwgR2000 } from '@dwg/index';
 import { parseDxfBytesWithStats, parseDxfWithStats, withRoundtripLinetypeFlags } from '../dxf/parser';
 import { writeDxf } from '../dxf/writer';
+import { serializeDrawingDwg } from './drawingDwg';
 import { deserializeProject, serializeProject } from './projectIO';
+import { dwgLossQuestion } from './saveNotice';
 
 // linjetyper-bevares-01 (3): a DXF linetype with text or shapes keeps its name and its definition as the file wrote
 // it, with the STYLE it points to, and a DXF save writes it back word for word. On screen it is drawn as before
@@ -255,6 +257,27 @@ describe('file linetypes with text or shapes (DXF)', () => {
     const text = writeDxf(after);
     expect(lineLinetypes(text)).toContain('ZIGZAG');
     expect(linetypeDefinition(text, 'ZIGZAG')).toEqual(linetypeDefinition(dxfText(), 'ZIGZAG'));
+  });
+
+  it('a DWG save says which of them it writes without their text or shapes (point 4)', () => {
+    const { doc } = read(dxfText());
+    const { notices } = serializeDrawingDwg(doc);
+    expect(notices).toContain('Linetypes saved without their text or shapes (2: GAS_LINE, ZIGZAG)');
+    expect(dwgLossQuestion(notices, 'en')?.message).toContain(
+      '2 linetypes with text or shapes (GAS_LINE, ZIGZAG) are saved as lines without them. DXF and .f2d keep them.',
+    );
+    expect(dwgLossQuestion(notices, 'da')?.message).toContain('2 stregtyper med tekst eller figurer (GAS_LINE, ZIGZAG) gemmes som streger uden dem.');
+    // Only what is used: ZIGZAG on its own line once the GAS_LINE line and layer use another linetype.
+    const plain = {
+      ...doc,
+      layers: doc.layers.map((l) => (l.linetypeName === 'GAS_LINE' ? { ...l, linetypeName: undefined } : l)),
+      entities: doc.entities.filter((e) => e.linetypeName !== 'GAS_LINE'),
+    };
+    expect(serializeDrawingDwg(plain).notices).toContain('Linetypes saved without their text or shapes (1: ZIGZAG)');
+    expect(dwgLossQuestion(serializeDrawingDwg(plain).notices, 'en')?.message).toContain('1 linetype with text or shapes (ZIGZAG) is saved as a line without them.');
+    // A drawing whose linetypes are all simple asks nothing about linetypes.
+    const simple = { ...plain, entities: plain.entities.filter((e) => e.linetypeName !== 'ZIGZAG') };
+    expect(serializeDrawingDwg(simple).notices.some((n) => n.startsWith('Linetypes saved'))).toBe(false);
   });
 
   it('an R2000 DXF keeps upright text in a round-trip record: a save keeps it upright', () => {

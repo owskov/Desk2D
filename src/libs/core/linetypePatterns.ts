@@ -359,6 +359,27 @@ export function exchangeLinetypeName(settings: DrawingSettings, lt: string, name
   return linetypeBaseIn(settings, name) === lt && writesOwnLinetype(settings, name, opts) ? name : lt;
 }
 
+/**
+ * The kept linetypes with text or shapes that layers or objects use, as the file spelled them (linjetyper-bevares-01):
+ * what a DWG save writes without the text or shapes.
+ */
+export function complexLinetypesInUse(doc: Pick<CadDocument, 'layers' | 'entities' | 'blocks' | 'layouts' | 'settings'>): string[] {
+  const s = doc.settings;
+  if (s.linetypeUnits !== 'drawing' || !s.linetypeDefinitions) return [];
+  const used = new Set<string>();
+  const note = (name: string | undefined) => {
+    if (name && isKeptComplexLinetype(s, name)) used.add(name);
+  };
+  const walk = (list: readonly CadEntity[] | undefined) => {
+    for (const e of list ?? []) note(e.linetypeName);
+  };
+  for (const l of doc.layers) note(l.linetypeName);
+  walk(doc.entities);
+  for (const b of Object.values(doc.blocks ?? {})) walk(b.entities);
+  for (const layout of doc.layouts ?? []) walk(layout.paperEntities);
+  return [...used].map((n) => s.linetypeDefinitions![n].name ?? n);
+}
+
 /** The file's definition of linetype `name` (spelling, description, complex elements), when it has one. */
 export function linetypeDefinitionOf(settings: Pick<DrawingSettings, 'linetypeUnits' | 'linetypeDefinitions'>, name: string): LinetypeDefinition | undefined {
   const defs = settings.linetypeUnits === 'drawing' ? settings.linetypeDefinitions : undefined;
