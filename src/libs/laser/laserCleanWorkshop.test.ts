@@ -71,6 +71,7 @@ async function readAsCustomerFile(d: Drawing, kind: 'dxf' | 'dwg'): Promise<CadD
   const name = d.name.replace(/\.dxf$/, '.dwg');
   const res = await parseExternalCadFileForNesting(new File([new Uint8Array(dwg)], name), 'mm', { keepUnsupportedUnitDeclaration: true });
   if (!res.ok) throw new Error(`${name}: ${res.error}`);
+  expect(res.warnings.filter(w => w.includes('SOLID'))).toEqual([]);
   return res.doc;
 }
 

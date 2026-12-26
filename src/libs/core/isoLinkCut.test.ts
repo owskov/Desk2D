@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { commitIsoLink, createBlankDocument, makeBaseProps, previewIsoLink } from '@core/index';
-import { withoutLaserFileExtras } from '@dxf/laserFile';
+import { laserFileDocument, withoutLaserFileExtras } from '@dxf/laserFile';
 import { writeDxf } from '@dxf/index';
 import { exportDocumentToSvg } from '@export/svgExporter';
 import { cleanDocumentForLaser, getDefaultLaserProfile } from '../laser/laserCleanup';
@@ -25,6 +25,8 @@ describe('Linked iso illustrations are not parts', () => {
   it('keeps the drawing DXF complete but cuts only the plate in the laser DXF', () => {
     const { part, doc } = bracket();
     const geometry = (text: string) => text.split('ENTITIES').pop()!.split('ENDSEC')[0];
+    expect(laserFileDocument(doc, true).entities).toEqual(part.entities);
+    expect(laserFileDocument(doc, true).layouts).toEqual(part.layouts);
     expect(geometry(writeDxf(doc))).not.toEqual(geometry(writeDxf(part)));
     expect(geometry(writeDxf(withoutLaserFileExtras(doc)))).toEqual(geometry(writeDxf(withoutLaserFileExtras(part))));
   });
