@@ -10496,6 +10496,7 @@ body {
 }
 .laser-settings input[type="text"] { width: 150px; }
 .laser-settings input.laser-short { width: 64px; }
+.laser-tolerance-limit { margin-left: 6px; color: var(--amber-strong); font-weight: 600; }
 .laser-rules { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
 .laser-list-tools { flex: 0 1 auto; min-height: 0; max-height: 45%; overflow-y: auto; }
 .laser-layer-plan { display: flex; flex-direction: column; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--border); font-size: 11.5px; }
