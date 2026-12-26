@@ -17,6 +17,7 @@ import { dist, polygonSignedArea } from '@geom/index';
 import { parseDxf, writeDxf } from '@dxf/index';
 import { parseDwg, writeDwgR2000 } from '@dwg/index';
 import { handleCommandInput, handleCommandPoint, startCommand } from './commandRunner';
+import { cpuNow } from '../test-support/cpuTime';
 
 function makeDoc(units: CadDocument['settings']['units'] = 'mm'): CadDocument {
   const doc = createBlankDocument('Test', units);
@@ -494,9 +495,9 @@ describe('K3: UNION, SUBTRACT, and INTERSECT arc polyline tessellation precision
     const doc = makeDoc('mm');
     twoCrossingStadiums(doc, 1);
 
-    const t0 = performance.now();
+    const t0 = cpuNow();
     const { region: uReg } = runBool('UNION', doc, ['stH', 'stV']);
-    const elapsedMs = performance.now() - t0;
+    const elapsedMs = cpuNow() - t0;
 
     const exactUnionArea = 2 * (1000 * 400 + Math.PI * 200 * 200) - 400 * 400; // 891327.4123 mm²
     const polyUnionArea = Math.abs(polygonSignedArea(uReg.loops[0]));
@@ -595,9 +596,9 @@ describe('K3: UNION, SUBTRACT, and INTERSECT arc polyline tessellation precision
     // Huge radius R = 5000 mm: capped so vertex count stays bounded and fast
     const docHuge = makeDoc('mm');
     twoCrossingStadiums(docHuge, 25);
-    const t0 = performance.now();
+    const t0 = cpuNow();
     const { region: hugeReg } = runBool('UNION', docHuge, ['stH', 'stV']);
-    expect(performance.now() - t0).toBeLessThan(1500);
+    expect(cpuNow() - t0).toBeLessThan(1500);
     expect(hugeReg.loops[0].length).toBeLessThanOrEqual(2200);
   });
 });

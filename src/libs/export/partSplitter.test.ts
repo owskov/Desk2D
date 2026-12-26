@@ -50,6 +50,7 @@ import {
   validateSplitProfile,
   writeCustomSplitProfiles,
 } from './index';
+import { cpuNow } from '../../test-support/cpuTime';
 
 function addRect(
   doc: CadDocument,
@@ -1856,9 +1857,9 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     }
     const perfProf = createDefaultSplitProfile();
     perfProf.detectionMode = 'proximity-clusters';
-    const t0 = performance.now();
+    const t0 = cpuNow();
     const perfRes = analyzeSplitParts(perfDoc, perfProf);
-    const elapsedMs = performance.now() - t0;
+    const elapsedMs = cpuNow() - t0;
     expect(perfRes.parts.length).toBe(2000);
     expect(elapsedMs).toBeLessThan(1500);
   });
