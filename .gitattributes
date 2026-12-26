@@ -1,7 +1,10 @@
-# Preserve exact byte-for-byte SHA-256 on pinned test fixtures and CAD corpus samples across all OSes
+# Preserve exact byte-for-byte SHA-256 on pinned test fixtures, CAD corpus samples and spell dictionary across all OSes
 test-lab/fixtures/packs/** -text
 test-lab/corpus/public/** -text
+public/dictionaries/en-12dicts-2of4brif.txt -text
 # Keep POSIX shell launcher & Git hooks LF-only so macOS/Linux /bin/sh never fails on CRLF
 desktop/launch-desk2d.sh text eol=lf
 .githooks/* text eol=lf
 .github/scripts/*.sh text eol=lf
+# Keep Vitest snapshots LF-only so test runs leave Windows checkouts clean.
+*.snap text eol=lf

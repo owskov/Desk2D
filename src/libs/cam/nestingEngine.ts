@@ -5,6 +5,7 @@ import {
   bulgeToArc,
   decomposePolyline,
   dist,
+  distPointToSegment,
   isFullEllipseSweep,
   normalizeAngle,
   Point2D,
@@ -21,6 +22,7 @@ import { removePolylineSpikes } from './nestPrep';
 import { addLeftOutLayers, entityCentre, marksOnParts, nestLayerName, partLocator, type NestLeftOut } from './nestLeftOut';
 import { classifyCadName, isMarkLayerName, layerRoleByName } from '../laser/layerRoles';
 import { nestSheetSuffix } from './nestSheetFiles';
+import { trFmt, trUi, type AppLanguage } from '@core/i18n';
 import {
   ArcEntity,
   CadDocument,
@@ -51,6 +53,13 @@ const UNIT_TO_MM: Record<CadUnit, number> = {
   in: 25.4,
   ft: 304.8,
 };
+
+/** Default endpoint chaining tolerance (0.05 mm in document units), shared by 2D Nesting and CNC/CAM contours. */
+export const DEFAULT_CHAIN_TOLERANCE_MM = 0.05;
+
+export function defaultChainTolerance(units: CadUnit): number {
+  return DEFAULT_CHAIN_TOLERANCE_MM / (UNIT_TO_MM[units] ?? 1);
+}
 
 /** Layers that never hold parts (dimensions, centre lines, text, title block …): the same list as CNC / CAM Studio. */
 const NON_CUTTING_LAYER_RE = NON_PART_LAYER_RE;
@@ -207,10 +216,81 @@ export interface NestOptions {
    * world position, and never spill onto extra sheets. `sheetWidth` / `sheetHeight` / `origin` are ignored.
    */
   sheetContour?: NestSheetContour;
+  /** UI language for generated sheet title labels (defaults to `'en'`). */
+  lang?: AppLanguage;
+  /** Optional user-edited part names keyed by `partId` (reflected in sheet titles, labels, and `nestCopy.partName`). */
+  partNameOverrides?: Record<string, string>;
+}
+
+/** Dedicated non-cutting DXF layer for sheet boundary frames in Sheet DXF exports. */
+export const NEST_SHEET_FRAME_LAYER = 'NEST_SHEET';
+/** Dedicated non-cutting DXF layer for sheet titles and part labels in Sheet DXF exports. */
+export const NEST_SHEET_LABEL_LAYER = 'NEST_LABELS';
+
+function minDistToRing(p: Point2D, ring: readonly Point2D[]): number {
+  let best = Infinity;
+  const n = ring.length;
+  for (let i = 0; i < n; i++) {
+    const d = distPointToSegment(p, ring[i], ring[(i + 1) % n]);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+/**
+ * Returns a clean interior label anchor point inside `outer` and outside every hole in `holes`.
+ * Prevents part labels on L-shapes, U-shapes, and rings from landing outside the part or colliding
+ * with a neighboring part tucked into a concave notch.
+ */
+export function computePartLabelPoint(
+  outer: readonly Point2D[],
+  holes: readonly (readonly Point2D[])[] = [],
+): Point2D {
+  const b = bboxFromPoints(outer);
+  const center: Point2D = { x: (b.minX + b.maxX) * 0.5, y: (b.minY + b.maxY) * 0.5 };
+  const w = b.maxX - b.minX;
+  const h = b.maxY - b.minY;
+  if (outer.length < 3 || w <= 1e-9 || h <= 1e-9) return center;
+
+  const clearance = (p: Point2D): number => {
+    if (!pointInPolygon(p, outer)) return -1;
+    for (const hole of holes) {
+      if (hole.length >= 3 && pointInPolygon(p, hole)) return -1;
+    }
+    let d = minDistToRing(p, outer);
+    for (const hole of holes) {
+      if (hole.length >= 3) {
+        const hd = minDistToRing(p, hole);
+        if (hd < d) d = hd;
+      }
+    }
+    return d;
+  };
+
+  const centerClear = clearance(center);
+  if (centerClear >= Math.min(w, h) * 0.2) return center;
+
+  let bestPt = center;
+  let bestClear = centerClear;
+  const steps = 9;
+  for (let ix = 1; ix < steps; ix++) {
+    const x = b.minX + (w * ix) / steps;
+    for (let iy = 1; iy < steps; iy++) {
+      const y = b.minY + (h * iy) / steps;
+      const cand = { x, y };
+      const c = clearance(cand);
+      if (c > bestClear) {
+        bestClear = c;
+        bestPt = cand;
+      }
+    }
+  }
+  return bestClear > 0 ? bestPt : center;
 }
 
 /** A closed remnant outline (world coordinates) with forbidden cut-out zones inside it. */
 export interface NestSheetContour {
+  sourceEntityIds?: readonly string[];
   outer: Point2D[];
   holes: Point2D[][];
   /** Chordal sagitta of curved remnant edges (sampled arcs/circles), added to the edge clearance. */
@@ -236,6 +316,8 @@ export interface ExtractedNestPart {
   id: string;
   /** Human-friendly label shown in the Nesting Studio part table. */
   label: string;
+  /** Own part name discovered from marking text inside the part, block name, or inner label text (absent if unnamed). */
+  partName?: string;
   /** Original entity IDs from `doc.entities` that belong to this part (outer + holes). */
   sourceEntityIds: string[];
   /** Primary entity type / origin tag (`polyline`, `circle`, `ellipse`, `spline`, `chained`, `block`). */
@@ -284,6 +366,8 @@ export interface PartExtractionResult {
   skipped: SkippedNestEntity[];
   /** With `attachMarkings`: the layers Nesting Studio asks about, in drawing order. */
   doubtfulLayers?: NestDoubtfulLayer[];
+  /** When `groupHoles` is false: number of interior contours that would be holes of another part. */
+  detachedHoleCount: number;
 }
 
 export interface NestedPartPlacement {
@@ -316,6 +400,14 @@ export interface NestedPartPlacement {
   previewMarks?: Point2D[][];
 }
 
+export interface NestSheetPartCount {
+  partId: string;
+  label: string;
+  width: number;
+  height: number;
+  count: number;
+}
+
 export interface NestSheetSummary {
   sheetIndex: number;
   originX: number;
@@ -323,6 +415,8 @@ export interface NestSheetSummary {
   width: number;
   height: number;
   placedCount: number;
+  /** Per-part counts placed on this sheet, in the parts' original drawing/file order. */
+  parts: NestSheetPartCount[];
   usedArea: number;
   utilizationPct: number;
   wastePct: number;
@@ -992,8 +1086,8 @@ function hasSelfIntersection(pts: readonly Point2D[]): boolean {
   return false;
 }
 
-/** 2D Monotone-Chain Convex Hull for small control-point spans (p+1 <= 8 points). */
-function smallConvexHull(points: readonly Point2D[]): Point2D[] {
+/** 2D Monotone-Chain Convex Hull (O(n log n)). */
+export function smallConvexHull(points: readonly Point2D[]): Point2D[] {
   if (points.length <= 2) return points.map((p) => ({ x: p.x, y: p.y }));
   const sorted = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
   const cross = (o: Point2D, a: Point2D, b: Point2D) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
@@ -2608,7 +2702,30 @@ function reversePolylineVertsOpen(verts: readonly PolylineVertex[]): PolylineVer
   return out;
 }
 
-function entityToOpenEdge(ent: CadEntity, originId: string): OpenChainEdge | null {
+function sampleArcForChordTol(
+  center: Point2D,
+  radius: number,
+  startAngle: number,
+  endAngle: number,
+  clockwise: boolean,
+  chordTol: number,
+): { pts: Point2D[]; curvePad: number } {
+  let sweep = clockwise ? normalizeAngle(startAngle - endAngle) : normalizeAngle(endAngle - startAngle);
+  if (sweep <= 1e-9) sweep = Math.PI * 2;
+  const step = radius > chordTol ? 2 * Math.acos(Math.max(-1, 1 - chordTol / radius)) : Math.PI / 4;
+  const segs = Math.min(20000, Math.max(8, Math.ceil(sweep / Math.max(1e-6, step))));
+  const dir = clockwise ? -1 : 1;
+  const pts: Point2D[] = [];
+  for (let i = 0; i <= segs; i++) {
+    const a = startAngle + dir * ((sweep * i) / segs);
+    pts.push({ x: center.x + Math.cos(a) * radius, y: center.y + Math.sin(a) * radius });
+  }
+  const dTheta = sweep / segs;
+  const curvePad = radius * (1 - Math.cos(dTheta * 0.5));
+  return { pts, curvePad };
+}
+
+function entityToOpenEdge(ent: CadEntity, originId: string, curveChordTol?: number): OpenChainEdge | null {
   if (ent.type === 'line') {
     if (dist(ent.p1, ent.p2) <= 1e-7) return null;
     return {
@@ -2627,14 +2744,9 @@ function entityToOpenEdge(ent: CadEntity, originId: string): OpenChainEdge | nul
   }
   if (ent.type === 'arc' && ent.radius > 1e-6) {
     const { start, end, forwardVerts, backwardVerts } = arcToPolylineVerts(ent);
-    const { pts: sampled, curvePad } = sampleArcFixed(
-      ent.center,
-      ent.radius,
-      ent.startAngle,
-      ent.endAngle,
-      Boolean(ent.clockwise),
-      48,
-    );
+    const { pts: sampled, curvePad } = curveChordTol
+      ? sampleArcForChordTol(ent.center, ent.radius, ent.startAngle, ent.endAngle, Boolean(ent.clockwise), curveChordTol)
+      : sampleArcFixed(ent.center, ent.radius, ent.startAngle, ent.endAngle, Boolean(ent.clockwise), 48);
     if (sampled.length < 2) return null;
     return {
       id: ent.id,
@@ -2659,14 +2771,9 @@ function entityToOpenEdge(ent: CadEntity, originId: string): OpenChainEdge | nul
         if (sampled.length === 0) sampled.push(pc.p1);
         sampled.push(pc.p2);
       } else {
-        const aRes = sampleArcFixed(
-          pc.arc.center,
-          pc.arc.radius,
-          pc.arc.startAngle,
-          pc.arc.endAngle,
-          Boolean(pc.arc.clockwise),
-          48,
-        );
+        const aRes = curveChordTol
+          ? sampleArcForChordTol(pc.arc.center, pc.arc.radius, pc.arc.startAngle, pc.arc.endAngle, Boolean(pc.arc.clockwise), curveChordTol)
+          : sampleArcFixed(pc.arc.center, pc.arc.radius, pc.arc.startAngle, pc.arc.endAngle, Boolean(pc.arc.clockwise), 48);
         if (aRes.curvePad > maxPad) maxPad = aRes.curvePad;
         for (let k = sampled.length === 0 ? 0 : 1; k < aRes.pts.length; k++) sampled.push(aRes.pts[k]);
       }
@@ -2688,12 +2795,28 @@ function entityToOpenEdge(ent: CadEntity, originId: string): OpenChainEdge | nul
     };
   }
   if (ent.type === 'spline' && !ent.closed && ent.points.length >= 2) {
-    const spans = Math.max(1, ent.points.length - 1);
-    const segsPerSpan = Math.max(4, Math.min(12, Math.ceil(48 / spans)));
-    const sampled = sampleSplineEntity(ent, segsPerSpan);
+    let sampled: Point2D[];
+    let curvePad = 0;
+    if (curveChordTol) {
+      sampled = [];
+      for (let segs = 32; segs <= 1024; segs *= 2) {
+        sampled = sampleSplineEntity(ent, segs);
+        let deviation = 0;
+        for (let k = 1; k < sampled.length - 1; k += 2) {
+          deviation = Math.max(deviation, distPointToSegment(sampled[k], sampled[k - 1], sampled[k + 1]));
+        }
+        curvePad = deviation;
+        if (deviation <= curveChordTol) break;
+      }
+    } else {
+      const spans = Math.max(1, ent.points.length - 1);
+      const segsPerSpan = Math.max(4, Math.min(12, Math.ceil(48 / spans)));
+      sampled = sampleSplineEntity(ent, segsPerSpan);
+      if (sampled.length < 2) return null;
+      curvePad = analyzeSplineSafety(ent, sampled, false, segsPerSpan).curvePad;
+    }
     if (sampled.length < 2) return null;
     const revSampled = [...sampled].reverse();
-    const { curvePad } = analyzeSplineSafety(ent, sampled, false, segsPerSpan);
     return {
       id: ent.id,
       sourceEntityId: originId,
@@ -2708,11 +2831,19 @@ function entityToOpenEdge(ent: CadEntity, originId: string): OpenChainEdge | nul
       backwardVerts: revSampled.slice(0, -1).map((p) => ({ x: p.x, y: p.y })),
     };
   }
-  if (ent.type === 'ellipse' && ent.startAngle !== undefined && ent.endAngle !== undefined) {
-    const sampled = sampleEllipticalArc(ent, 32);
+  if (ent.type === 'ellipse' && ent.startAngle !== undefined && ent.endAngle !== undefined && !ellipseHasClosedContour(ent)) {
+    let segs = 32;
+    if (curveChordTol) {
+      const radius = Math.max(ent.rx, ent.ry);
+      let sweep = normalizeAngle(ent.endAngle - ent.startAngle);
+      if (sweep <= 1e-9) sweep = Math.PI * 2;
+      const step = radius > curveChordTol ? 4 * Math.asin(Math.sqrt(curveChordTol / (2 * radius))) : Math.PI / 4;
+      segs = Math.min(20000, Math.max(8, Math.ceil(sweep / Math.max(1e-6, step))));
+    }
+    const sampled = sampleEllipticalArc(ent, segs);
     if (sampled.length < 2) return null;
     const revSampled = [...sampled].reverse();
-    const curvePad = Math.max(ent.rx, ent.ry) * (1 - Math.cos(Math.PI / 32));
+    const curvePad = Math.max(ent.rx, ent.ry) * (1 - Math.cos(Math.PI / segs));
     return {
       id: ent.id,
       sourceEntityId: originId,
@@ -2749,6 +2880,8 @@ interface RawExtractedLoop {
   /** Source LINE / open POLYLINE ids whose overshoot was cut off, with the kept points. */
   trimmedSourceGeometry?: Record<string, Point2D[]>;
   blockNames?: readonly string[];
+  /** Extraction order prior to area-descending hole-grouping sort (tie-breaker for preserving file order). */
+  extractOrder?: number;
 }
 
 /**
@@ -2809,11 +2942,30 @@ interface TJunctionRepair {
 function splitDanglingTJunctions(
   edges: readonly OpenChainEdge[],
   tol: number,
+  tightTol: number,
+  maxCrossStub: number,
 ): TJunctionRepair {
   // Non-cutting edges neither join, block nor validate a repair; they pass through unchanged.
   const cutting = edges.filter((e) => !NON_CUTTING_LAYER_RE.test(e.layer));
-  if (cutting.length === edges.length) return splitDanglingTJunctionsOnCuttingEdges(edges, tol);
-  const repaired = splitDanglingTJunctionsOnCuttingEdges(cutting, tol);
+  const repairCutting = (list: readonly OpenChainEdge[]): TJunctionRepair => {
+    const crossRep = trimCrossingCornerOverhangsOnCuttingEdges(list, tightTol, maxCrossStub);
+    const tRep = splitDanglingTJunctionsOnCuttingEdges(crossRep.edges, tol);
+    if (crossRep.parentOf.size === 0) return tRep;
+    if (tRep.parentOf.size === 0) return crossRep;
+    const parentOf = new Map<OpenChainEdge, OpenChainEdge>();
+    for (const piece of tRep.edges) {
+      const mid = tRep.parentOf.get(piece) ?? piece;
+      const root = crossRep.parentOf.get(mid) ?? mid;
+      if (root !== piece) parentOf.set(piece, root);
+    }
+    const trimmed = new Map<OpenChainEdge, Point2D[]>(crossRep.trimmed);
+    for (const [k, pts] of tRep.trimmed ?? []) {
+      trimmed.set(crossRep.parentOf.get(k) ?? k, pts);
+    }
+    return { edges: tRep.edges, parentOf, trimmed };
+  };
+  if (cutting.length === edges.length) return repairCutting(edges);
+  const repaired = repairCutting(cutting);
   if (repaired.parentOf.size === 0) return { edges: [...edges], parentOf: repaired.parentOf };
   const piecesOf = new Map<OpenChainEdge, OpenChainEdge[]>();
   for (const piece of repaired.edges) {
@@ -2825,6 +2977,288 @@ function splitDanglingTJunctions(
   const out: OpenChainEdge[] = [];
   for (const e of edges) out.push(...(piecesOf.get(e) ?? [e]));
   return { edges: out, parentOf: repaired.parentOf, trimmed: repaired.trimmed };
+}
+
+/**
+ * Trim small crossing corner overhangs where two straight cutting edges both run slightly past their
+ * corner intersection (up to `maxCrossStub` and < 25% of each edge's length). Uses tight endpoint clustering
+ * so large chaining tolerances never pull two crossed tips into a skewed oversized corner, and verifies via
+ * Tarjan bridges that both trimmed edges close a real loop rather than being a loose X.
+ */
+function trimCrossingCornerOverhangsOnCuttingEdges(
+  edges: readonly OpenChainEdge[],
+  tightTol: number,
+  maxCrossStub: number,
+): TJunctionRepair {
+  const parentOf = new Map<OpenChainEdge, OpenChainEdge>();
+  if (edges.length < 2 || !(tightTol > 0) || !(maxCrossStub > tightTol)) {
+    return { edges: [...edges], parentOf };
+  }
+
+  // 1. Cluster endpoints at tightTol to find genuinely dangling tips.
+  const cell = Math.max(tightTol, 1e-9);
+  const ends: Point2D[] = [];
+  for (const e of edges) ends.push(e.start, e.end);
+  const nodePoints: Point2D[] = [];
+  const nodeGrid = new Map<string, number[]>();
+  const nodeOfEnd = new Int32Array(ends.length);
+  ends.forEach((p, i) => {
+    const cx = Math.floor(p.x / cell);
+    const cy = Math.floor(p.y / cell);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (const n of nodeGrid.get(`${cx + dx},${cy + dy}`) ?? []) {
+          if (dist(nodePoints[n], p) <= tightTol) {
+            nodeOfEnd[i] = n;
+            return;
+          }
+        }
+      }
+    }
+    nodeOfEnd[i] = nodePoints.length;
+    const k = `${cx},${cy}`;
+    const list = nodeGrid.get(k);
+    if (list) list.push(nodePoints.length);
+    else nodeGrid.set(k, [nodePoints.length]);
+    nodePoints.push(p);
+  });
+  const clusterSize = new Int32Array(nodePoints.length);
+  for (let i = 0; i < ends.length; i++) clusterSize[nodeOfEnd[i]]++;
+
+  interface StubTip {
+    edgeIdx: number;
+    isEnd: boolean; // false = start (pts[0]), true = end (pts[n-1])
+    endIdx: number;
+    tip: Point2D;
+    next: Point2D;
+    segLen: number;
+    limit: number;
+    stubEnd: Point2D;
+  }
+
+  const stubs: StubTip[] = [];
+  for (let ei = 0; ei < edges.length; ei++) {
+    const e = edges[ei];
+    if (!isStraightOpenEdge(e)) continue;
+    if (dist(e.start, e.end) <= tightTol) continue;
+    const pts = e.sampled;
+    let totalLen = 0;
+    for (let k = 1; k < pts.length; k++) totalLen += dist(pts[k - 1], pts[k]);
+    if (!Number.isFinite(totalLen) || totalLen <= tightTol * 4) continue;
+    const maxEdgeStub = Math.min(maxCrossStub, totalLen * 0.25);
+    if (maxEdgeStub <= tightTol) continue;
+
+    for (const isEnd of [false, true]) {
+      const endIdx = isEnd ? ei * 2 + 1 : ei * 2;
+      if (clusterSize[nodeOfEnd[endIdx]] !== 1) continue;
+      const tip = isEnd ? pts[pts.length - 1] : pts[0];
+      const next = isEnd ? pts[pts.length - 2] : pts[1];
+      if (!Number.isFinite(tip.x) || !Number.isFinite(tip.y) || !Number.isFinite(next.x) || !Number.isFinite(next.y)) continue;
+      const segLen = dist(tip, next);
+      const limit = Math.min(maxEdgeStub, segLen - tightTol);
+      if (!(limit > tightTol)) continue;
+      const frac = limit / segLen;
+      stubs.push({
+        edgeIdx: ei,
+        isEnd,
+        endIdx,
+        tip,
+        next,
+        segLen,
+        limit,
+        stubEnd: { x: tip.x + (next.x - tip.x) * frac, y: tip.y + (next.y - tip.y) * frac },
+      });
+    }
+  }
+  if (stubs.length < 2) return { edges: [...edges], parentOf };
+
+  // 2. Spatial hash grid over only the short stub sub-segments (bounded 3x3 cells per stub).
+  const gridCell = Math.max(maxCrossStub, 1e-6);
+  const cellKeyOf = (cx: number, cy: number) => cx * 1_000_003 + cy;
+  const stubGrid = new Map<number, number[]>();
+  const stubCells = (s: StubTip): number[] => {
+    const minX = Math.min(s.tip.x, s.stubEnd.x) - tightTol;
+    const maxX = Math.max(s.tip.x, s.stubEnd.x) + tightTol;
+    const minY = Math.min(s.tip.y, s.stubEnd.y) - tightTol;
+    const maxY = Math.max(s.tip.y, s.stubEnd.y) + tightTol;
+    const x0 = Math.floor(minX / gridCell);
+    const y0 = Math.floor(minY / gridCell);
+    const nx = Math.min(Math.floor(maxX / gridCell) - x0, 2);
+    const ny = Math.min(Math.floor(maxY / gridCell) - y0, 2);
+    const keys: number[] = [];
+    for (let i = 0; i <= nx; i++) for (let j = 0; j <= ny; j++) keys.push(cellKeyOf(x0 + i, y0 + j));
+    return keys;
+  };
+  stubs.forEach((s, si) => {
+    for (const k of stubCells(s)) {
+      const list = stubGrid.get(k);
+      if (list) list.push(si);
+      else stubGrid.set(k, [si]);
+    }
+  });
+
+  // 3. Find the best crossing partner for each stub (strictly interior crossing on both stubs).
+  interface CrossCandidate {
+    other: number;
+    point: Point2D;
+    cost: number;
+  }
+  const bestFor = new Array<CrossCandidate | null>(stubs.length).fill(null);
+  const tested = new Set<number>();
+  for (let i = 0; i < stubs.length; i++) {
+    const a = stubs[i];
+    const adx = a.next.x - a.tip.x;
+    const ady = a.next.y - a.tip.y;
+    for (const k of stubCells(a)) {
+      const bucket = stubGrid.get(k);
+      if (!bucket) continue;
+      for (const j of bucket) {
+        if (j <= i) continue;
+        const b = stubs[j];
+        if (a.edgeIdx === b.edgeIdx) continue;
+        const pairCode = i * stubs.length + j;
+        if (tested.has(pairCode)) continue;
+        tested.add(pairCode);
+        const bdx = b.next.x - b.tip.x;
+        const bdy = b.next.y - b.tip.y;
+        const denom = adx * bdy - ady * bdx;
+        if (Math.abs(denom) <= 1e-6 * a.segLen * b.segLen) continue;
+        const dx = b.tip.x - a.tip.x;
+        const dy = b.tip.y - a.tip.y;
+        const ta = (dx * bdy - dy * bdx) / denom;
+        const tb = (dx * ady - dy * adx) / denom;
+        const da = ta * a.segLen;
+        const db = tb * b.segLen;
+        if (!(da > tightTol && da <= a.limit && db > tightTol && db <= b.limit)) continue;
+        const point: Point2D = { x: a.tip.x + ta * adx, y: a.tip.y + ta * ady };
+        const cost = da + db;
+        if (!bestFor[i] || cost < bestFor[i]!.cost) bestFor[i] = { other: j, point, cost };
+        if (!bestFor[j] || cost < bestFor[j]!.cost) bestFor[j] = { other: i, point, cost };
+      }
+    }
+  }
+
+  // Mutual best pairs only (clean 1-to-1 corner intersections).
+  const pairs: Array<{ a: number; b: number; point: Point2D; nodeId: number }> = [];
+  const nextNodeBase = nodePoints.length;
+  for (let i = 0; i < stubs.length; i++) {
+    const cand = bestFor[i];
+    if (!cand || cand.other <= i) continue;
+    if (bestFor[cand.other]?.other !== i) continue;
+    pairs.push({ a: i, b: cand.other, point: cand.point, nodeId: nextNodeBase + pairs.length });
+  }
+  if (pairs.length === 0) return { edges: [...edges], parentOf };
+
+  // 4. Tarjan bridge check: accept a crossing corner only when both edges lie on a closed cycle through it.
+  const endNode = new Int32Array(nodeOfEnd);
+  const pairOfEnd = new Map<number, number>();
+  pairs.forEach((p, pi) => {
+    const sa = stubs[p.a];
+    const sb = stubs[p.b];
+    endNode[sa.endIdx] = p.nodeId;
+    endNode[sb.endIdx] = p.nodeId;
+    pairOfEnd.set(sa.endIdx, pi);
+    pairOfEnd.set(sb.endIdx, pi);
+  });
+
+  const totalNodes = nextNodeBase + pairs.length;
+  const adj: number[][] = Array.from({ length: totalNodes }, () => []);
+  const subU: number[] = [];
+  const subV: number[] = [];
+  const edgeToSub = new Int32Array(edges.length).fill(-1);
+  for (let ei = 0; ei < edges.length; ei++) {
+    const u = endNode[ei * 2];
+    const v = endNode[ei * 2 + 1];
+    if (u === v) continue;
+    const si = subU.length;
+    edgeToSub[ei] = si;
+    subU.push(u);
+    subV.push(v);
+    adj[u].push(si);
+    adj[v].push(si);
+  }
+
+  const isBridge = new Uint8Array(subU.length);
+  const disc = new Int32Array(totalNodes).fill(-1);
+  const low = new Int32Array(totalNodes);
+  let time = 0;
+  const stackNode: number[] = [];
+  const stackParentSub: number[] = [];
+  const stackIter: number[] = [];
+  for (let root = 0; root < totalNodes; root++) {
+    if (disc[root] >= 0 || adj[root].length === 0) continue;
+    disc[root] = low[root] = time++;
+    stackNode.push(root);
+    stackParentSub.push(-1);
+    stackIter.push(0);
+    while (stackNode.length > 0) {
+      const top = stackNode.length - 1;
+      const n = stackNode[top];
+      const list = adj[n];
+      if (stackIter[top] < list.length) {
+        const si = list[stackIter[top]++];
+        if (si === stackParentSub[top]) continue;
+        const other = subU[si] === n ? subV[si] : subU[si];
+        if (disc[other] < 0) {
+          disc[other] = low[other] = time++;
+          stackNode.push(other);
+          stackParentSub.push(si);
+          stackIter.push(0);
+        } else if (disc[other] < low[n]) {
+          low[n] = disc[other];
+        }
+      } else {
+        stackNode.pop();
+        stackIter.pop();
+        const parentSub = stackParentSub.pop()!;
+        if (stackNode.length > 0) {
+          const parent = stackNode[stackNode.length - 1];
+          if (low[n] < low[parent]) low[parent] = low[n];
+          if (low[n] > disc[parent]) isBridge[parentSub] = 1;
+        }
+      }
+    }
+  }
+
+  // 5. Trim accepted crossing ends to the exact corner point.
+  const trimStart = new Map<number, Point2D>();
+  const trimEnd = new Map<number, Point2D>();
+  for (const p of pairs) {
+    const sa = stubs[p.a];
+    const sb = stubs[p.b];
+    const subA = edgeToSub[sa.edgeIdx];
+    const subB = edgeToSub[sb.edgeIdx];
+    if (subA < 0 || subB < 0 || isBridge[subA] === 1 || isBridge[subB] === 1) continue;
+    if (sa.isEnd) trimEnd.set(sa.edgeIdx, p.point);
+    else trimStart.set(sa.edgeIdx, p.point);
+    if (sb.isEnd) trimEnd.set(sb.edgeIdx, p.point);
+    else trimStart.set(sb.edgeIdx, p.point);
+  }
+  if (trimStart.size === 0 && trimEnd.size === 0) return { edges: [...edges], parentOf };
+
+  const out: OpenChainEdge[] = [];
+  const trimmed = new Map<OpenChainEdge, Point2D[]>();
+  for (let ei = 0; ei < edges.length; ei++) {
+    const e = edges[ei];
+    const sPt = trimStart.get(ei);
+    const ePt = trimEnd.get(ei);
+    if (!sPt && !ePt) {
+      out.push(e);
+      continue;
+    }
+    const kept = e.sampled.map((q) => ({ x: q.x, y: q.y }));
+    if (sPt) kept[0] = sPt;
+    if (ePt) kept[kept.length - 1] = ePt;
+    const piece = straightEdgePiece(e, kept, 0);
+    if (piece.sampled.length < 2) {
+      out.push(e);
+      continue;
+    }
+    parentOf.set(piece, e);
+    out.push(piece);
+    trimmed.set(e, piece.sampled);
+  }
+  return { edges: out, parentOf, trimmed };
 }
 
 function splitDanglingTJunctionsOnCuttingEdges(
@@ -3177,31 +3611,11 @@ function splitDanglingTJunctionsOnCuttingEdges(
   return { edges: out, parentOf, trimmed };
 }
 
-/**
- * Deterministic, orientation-independent half-edge planar face extraction with O(E) spatial hashing:
- * - Reversing any input edge NEVER changes the extracted parts.
- * - Duplicate overlapping open edges are cleanly deduplicated instead of destroying valid loops.
- * - Shared divider lines between adjacent parts extract BOTH faces cleanly!
- * - Single near-closed open arcs/polylines/splines are handled directly.
- */
-function chainOpenEdgesIntoLoops(
-  inputEdges: OpenChainEdge[],
-  doc: CadDocument,
-  tol: number,
-  minArea: number,
-  makeUniqueId: (baseId: string) => string,
-): { loops: RawExtractedLoop[]; unusedEdges: OpenChainEdge[]; invalidSelfCrossing: OpenChainEdge[] } {
-  if (inputEdges.length === 0) return { loops: [], unusedEdges: [], invalidSelfCrossing: [] };
-
-  const repaired = splitDanglingTJunctions(inputEdges, tol);
-  const edges = repaired.edges;
-  const toSource = (e: OpenChainEdge): OpenChainEdge => repaired.parentOf.get(e) ?? e;
-
-  // O(E) Spatial Hash Grid for endpoint clustering within `tol`
+/** O(E) spatial-hash endpoint clusterer within `tol` — shared by Nesting and strict CAM contour chaining. */
+function createEndpointClusterer(tol: number): { nodes: Point2D[]; findOrCreateNode: (p: Point2D) => number } {
   const cellSize = Math.max(tol, 1e-6);
   const grid = new Map<string, number[]>();
   const nodes: Point2D[] = [];
-
   const cellKey = (cx: number, cy: number) => `${cx},${cy}`;
   const findOrCreateNode = (p: Point2D): number => {
     const cx = Math.floor(p.x / cellSize);
@@ -3223,6 +3637,468 @@ function chainOpenEdgesIntoLoops(
     else grid.set(k, [idx]);
     return idx;
   };
+  return { nodes, findOrCreateNode };
+}
+
+/** Exact O(|A|+|B|) bidirectional arc-length equivalence check within `tol` — shared by Nesting and CAM chaining. */
+function polylineMatchesWithinTolShared(aRaw: readonly Point2D[], bRaw: readonly Point2D[], tol: number): boolean {
+  if (aRaw.length < 2 || bRaw.length < 2) return false;
+  const tolSq = tol * tol;
+  const dSame = dist(aRaw[0], bRaw[0]) + dist(aRaw[aRaw.length - 1], bRaw[bRaw.length - 1]);
+  const dFlip = dist(aRaw[0], bRaw[bRaw.length - 1]) + dist(aRaw[aRaw.length - 1], bRaw[0]);
+  const b = dFlip < dSame ? [...bRaw].reverse() : bRaw;
+
+  const arcLens = (poly: readonly Point2D[]): { cum: number[]; total: number } => {
+    const cum: number[] = new Array(poly.length);
+    cum[0] = 0;
+    let acc = 0;
+    for (let i = 1; i < poly.length; i++) {
+      acc += dist(poly[i - 1], poly[i]);
+      cum[i] = acc;
+    }
+    return { cum, total: acc };
+  };
+  const interp = (poly: readonly Point2D[], cum: readonly number[], segIdx: number, targetLen: number): Point2D => {
+    const lo = segIdx;
+    const hi = Math.min(poly.length - 1, segIdx + 1);
+    const segLen = cum[hi] - cum[lo];
+    if (segLen <= 1e-12) return poly[lo];
+    const t = Math.max(0, Math.min(1, (targetLen - cum[lo]) / segLen));
+    return { x: poly[lo].x + (poly[hi].x - poly[lo].x) * t, y: poly[lo].y + (poly[hi].y - poly[lo].y) * t };
+  };
+
+  const la = arcLens(aRaw);
+  const lb = arcLens(b);
+  if (Math.abs(la.total - lb.total) > Math.max(tol * 2, Math.min(la.total, lb.total) * 0.01) + tol) {
+    return false;
+  }
+  const invA = la.total > 1e-12 ? 1 / la.total : 0;
+  const invB = lb.total > 1e-12 ? 1 / lb.total : 0;
+  let ia = 0;
+  let ib = 0;
+  const na = la.cum.length;
+  const nb = lb.cum.length;
+  while (ia < na || ib < nb) {
+    const fa = ia < na ? la.cum[ia] * invA : 2;
+    const fb = ib < nb ? lb.cum[ib] * invB : 2;
+    const f = fa <= fb ? fa : fb;
+    if (fa <= fb) ia++;
+    if (fb <= fa) ib++;
+    const segA = Math.max(0, Math.min(na - 2, ia - 1));
+    const segB = Math.max(0, Math.min(nb - 2, ib - 1));
+    const pa = interp(aRaw, la.cum, segA, f * la.total);
+    const pb = interp(b, lb.cum, segB, f * lb.total);
+    const dx = pa.x - pb.x;
+    const dy = pa.y - pb.y;
+    if (dx * dx + dy * dy > tolSq) return false;
+  }
+  return true;
+}
+
+export type ChainedOpenIssueKind = 'open' | 'branched' | 'duplicate' | 'self-intersecting';
+
+export interface ChainedOpenIssue {
+  kind: ChainedOpenIssueKind;
+  entityIds: string[];
+  /** Representative locations in document units (open endpoints, branch junctions, duplicate midpoint, or crossing center). */
+  points: Point2D[];
+  /** Sampled polylines of all edges in this component (used to protect enclosed holes from being classified as outer). */
+  edgePolylines: Point2D[][];
+  /** For single open chains (2 degree-1 endpoints), the ordered chain points from one open end to the other. */
+  openChainPts?: Point2D[];
+  bbox: Box2D;
+}
+
+export interface ChainedOpenLoop {
+  /** Deterministic ID: `sourceEntityIds[0]` for a single near-closed entity, or `chain:${sourceEntityIds[0]}` for 2+ pieces. */
+  id: string;
+  sourceEntityIds: string[];
+  layer: string;
+  color: string;
+  /** High-precision closed ring. */
+  ring: Point2D[];
+  area: number;
+  /** Virtual closed PolylineEntity preserving true circular arcs via bulge. */
+  polyline: PolylineEntity;
+}
+
+export interface StrictOpenChainResult {
+  loops: ChainedOpenLoop[];
+  issues: ChainedOpenIssue[];
+}
+
+/**
+ * Strict, no-guess loose-contour chaining for CNC / CAM / Laser-Kerf, reusing Nesting's exact edge conversion,
+ * spatial endpoint clustering, polyline equivalence and default 0.05 mm tolerance:
+ * - Only unambiguous simple degree-2 cycles become closed contours (each piece used at most once).
+ * - Never guesses at branches (degree >= 3, T-junctions, crossings) or duplicate overlapping edges.
+ * - Reports every unclosed, branched, duplicate, or self-intersecting component with entity IDs and coordinates.
+ */
+export function chainLooseEntitiesStrict(
+  entities: readonly CadEntity[],
+  doc: CadDocument,
+  options?: { tolerance?: number; curveChordTol?: number },
+): StrictOpenChainResult {
+  const tol = options?.tolerance ?? defaultChainTolerance(doc.settings.units);
+  const mmToDocLocal = (mm: number) => mm / (UNIT_TO_MM[doc.settings.units] ?? 1);
+  const minArea = Math.pow(mmToDocLocal(0.01), 2);
+  const openEdges: OpenChainEdge[] = [];
+  for (const ent of entities) {
+    const edge = entityToOpenEdge(ent, ent.id, options?.curveChordTol);
+    if (edge) openEdges.push(edge);
+  }
+  if (openEdges.length === 0) return { loops: [], issues: [] };
+
+  const { nodes, findOrCreateNode } = createEndpointClusterer(tol);
+  const uOf = new Int32Array(openEdges.length);
+  const vOf = new Int32Array(openEdges.length);
+  for (let i = 0; i < openEdges.length; i++) {
+    uOf[i] = findOrCreateNode(openEdges[i].start);
+    vOf[i] = findOrCreateNode(openEdges[i].end);
+  }
+
+  const adj: number[][] = Array.from({ length: nodes.length }, () => []);
+  const deg = new Int32Array(nodes.length);
+  for (let i = 0; i < openEdges.length; i++) {
+    const u = uOf[i];
+    const v = vOf[i];
+    adj[u].push(i);
+    deg[u]++;
+    if (v !== u) {
+      adj[v].push(i);
+      deg[v]++;
+    } else {
+      // Self-loop contributes 2 to its vertex degree
+      deg[u]++;
+    }
+  }
+
+  const visitedEdge = new Uint8Array(openEdges.length);
+  const base = makeBaseProps(doc);
+
+  const bboxOfEdges = (edgeIdxs: readonly number[]): Box2D => {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const ei of edgeIdxs) {
+      for (const p of openEdges[ei].sampled) {
+        if (p.x < minX) minX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y > maxY) maxY = p.y;
+      }
+    }
+    return { minX, minY, maxX, maxY };
+  };
+
+  const midpointOf = (pts: readonly Point2D[]): Point2D => {
+    if (pts.length === 0) return { x: 0, y: 0 };
+    if (pts.length === 1) return pts[0];
+    const midIdx = Math.floor(pts.length / 2);
+    if (pts.length === 2) return { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
+    return pts[midIdx];
+  };
+
+  interface CandLoop {
+    loop: ChainedOpenLoop;
+    edgeIdxs: number[];
+    bbox: Box2D;
+    demoted: boolean;
+  }
+
+  const candidates: CandLoop[] = [];
+  const issues: ChainedOpenIssue[] = [];
+  const nonLoopEdgeIdxs: number[] = [];
+
+  for (let seed = 0; seed < openEdges.length; seed++) {
+    if (visitedEdge[seed]) continue;
+    // BFS connected component of edges & nodes
+    const compEdges: number[] = [];
+    const compNodeSet = new Set<number>();
+    const nodeQ: number[] = [uOf[seed]];
+    compNodeSet.add(uOf[seed]);
+    if (vOf[seed] !== uOf[seed]) {
+      compNodeSet.add(vOf[seed]);
+      nodeQ.push(vOf[seed]);
+    }
+    for (let qi = 0; qi < nodeQ.length; qi++) {
+      const n = nodeQ[qi];
+      for (const ei of adj[n]) {
+        if (visitedEdge[ei]) continue;
+        visitedEdge[ei] = 1;
+        compEdges.push(ei);
+        const a = uOf[ei];
+        const b = vOf[ei];
+        if (!compNodeSet.has(a)) {
+          compNodeSet.add(a);
+          nodeQ.push(a);
+        }
+        if (!compNodeSet.has(b)) {
+          compNodeSet.add(b);
+          nodeQ.push(b);
+        }
+      }
+    }
+
+    // 1. Detect duplicate overlapping edges sharing the same endpoint pair within `tol`
+    const pairMap = new Map<string, number[]>();
+    const dupPoints: Point2D[] = [];
+    let hasDuplicate = false;
+    for (const ei of compEdges) {
+      const u = uOf[ei];
+      const v = vOf[ei];
+      const key = u < v ? `${u}:${v}` : `${v}:${u}`;
+      const list = pairMap.get(key);
+      if (list) {
+        if (list.some((prev) => polylineMatchesWithinTolShared(openEdges[ei].sampled, openEdges[prev].sampled, tol))) {
+          hasDuplicate = true;
+          dupPoints.push(midpointOf(openEdges[ei].sampled));
+        }
+        list.push(ei);
+      } else {
+        pairMap.set(key, [ei]);
+      }
+    }
+
+    let maxDeg = 0;
+    let minDeg = Infinity;
+    const branchPts: Point2D[] = [];
+    const openPts: Point2D[] = [];
+    for (const n of compNodeSet) {
+      const d = deg[n];
+      if (d > maxDeg) maxDeg = d;
+      if (d < minDeg) minDeg = d;
+      if (d > 2) branchPts.push(nodes[n]);
+      else if (d === 1) openPts.push(nodes[n]);
+    }
+
+    const compIds = [...new Set(compEdges.map((ei) => openEdges[ei].sourceEntityId))];
+    const compPolys = compEdges.map((ei) => openEdges[ei].sampled);
+    const compBox = bboxOfEdges(compEdges);
+
+    if (hasDuplicate) {
+      issues.push({ kind: 'duplicate', entityIds: compIds, points: dupPoints, edgePolylines: compPolys, bbox: compBox });
+      nonLoopEdgeIdxs.push(...compEdges);
+      continue;
+    }
+
+    if (maxDeg > 2) {
+      issues.push({ kind: 'branched', entityIds: compIds, points: branchPts, edgePolylines: compPolys, bbox: compBox });
+      nonLoopEdgeIdxs.push(...compEdges);
+      continue;
+    }
+
+    if (minDeg < 2) {
+      // Single open chain (2 degree-1 ends, all internal nodes degree 2): trace ordered points for enclosed-hole check
+      let openChainPts: Point2D[] | undefined;
+      if (openPts.length === 2) {
+        const startNode = [...compNodeSet].find((n) => deg[n] === 1)!;
+        const usedInWalk = new Set<number>();
+        const ordered: Point2D[] = [];
+        let curr = startNode;
+        while (true) {
+          const nextEi = adj[curr].find((ei) => !usedInWalk.has(ei));
+          if (nextEi === undefined) break;
+          usedInWalk.add(nextEi);
+          const forward = uOf[nextEi] === curr;
+          const pts = forward ? openEdges[nextEi].sampled : [...openEdges[nextEi].sampled].reverse();
+          for (let k = ordered.length === 0 ? 0 : 1; k < pts.length; k++) ordered.push(pts[k]);
+          curr = forward ? vOf[nextEi] : uOf[nextEi];
+        }
+        if (ordered.length >= 2) openChainPts = ordered;
+      }
+      issues.push({
+        kind: 'open',
+        entityIds: compIds,
+        points: openPts,
+        edgePolylines: compPolys,
+        openChainPts,
+        bbox: compBox,
+      });
+      nonLoopEdgeIdxs.push(...compEdges);
+      continue;
+    }
+
+    // Every vertex has degree EXACTLY 2: mathematically one simple cycle using every edge exactly once!
+    const orderedEdges: Array<{ ei: number; forward: boolean }> = [];
+    if (compEdges.length === 1) {
+      orderedEdges.push({ ei: compEdges[0], forward: true });
+    } else {
+      const usedInCycle = new Set<number>();
+      let currEi = compEdges[0];
+      let currNode = uOf[currEi];
+      for (let step = 0; step < compEdges.length; step++) {
+        usedInCycle.add(currEi);
+        const forward = uOf[currEi] === currNode;
+        orderedEdges.push({ ei: currEi, forward });
+        const nextNode = forward ? vOf[currEi] : uOf[currEi];
+        const nextEi = adj[nextNode].find((ei) => !usedInCycle.has(ei));
+        if (nextEi === undefined) break;
+        currEi = nextEi;
+        currNode = nextNode;
+      }
+    }
+
+    if (orderedEdges.length !== compEdges.length) {
+      issues.push({ kind: 'open', entityIds: compIds, points: [nodes[uOf[compEdges[0]]]], edgePolylines: compPolys, bbox: compBox });
+      nonLoopEdgeIdxs.push(...compEdges);
+      continue;
+    }
+
+    const rawPts: Point2D[] = [];
+    const polyVerts: PolylineVertex[] = [];
+    for (const { ei, forward } of orderedEdges) {
+      const edge = openEdges[ei];
+      const segPts = forward ? edge.sampled : [...edge.sampled].reverse();
+      for (let k = 0; k < segPts.length - 1; k++) rawPts.push(segPts[k]);
+      const segVerts = forward ? edge.forwardVerts : edge.backwardVerts;
+      for (const v of segVerts) polyVerts.push(v);
+    }
+
+    const ring = dedupeRing(rawPts);
+    const area = ring.length >= 3 ? Math.abs(signedPolygonArea(ring)) : 0;
+    if (ring.length < 3 || area <= minArea) {
+      issues.push({
+        kind: compEdges.length === 2 ? 'duplicate' : 'open',
+        entityIds: compIds,
+        points: [midpointOf(openEdges[compEdges[0]].sampled)],
+        edgePolylines: compPolys,
+        bbox: compBox,
+      });
+      nonLoopEdgeIdxs.push(...compEdges);
+      continue;
+    }
+
+    if (hasSelfIntersection(ring)) {
+      const center = { x: (compBox.minX + compBox.maxX) * 0.5, y: (compBox.minY + compBox.maxY) * 0.5 };
+      issues.push({ kind: 'self-intersecting', entityIds: compIds, points: [center], edgePolylines: compPolys, bbox: compBox });
+      nonLoopEdgeIdxs.push(...compEdges);
+      continue;
+    }
+
+    const sortedIds = [...compIds].sort();
+    const firstEdge = openEdges[orderedEdges[0].ei];
+    const loopId = sortedIds.length === 1 ? sortedIds[0] : `chain:${sortedIds[0]}`;
+    const polyline: PolylineEntity = {
+      ...base,
+      id: loopId,
+      layer: firstEdge.layer,
+      color: firstEdge.color,
+      type: 'polyline',
+      closed: true,
+      vertices: polyVerts.length >= 2 ? polyVerts : ring.map((p) => ({ x: p.x, y: p.y })),
+    };
+
+    candidates.push({
+      loop: {
+        id: loopId,
+        sourceEntityIds: sortedIds,
+        layer: firstEdge.layer,
+        color: firstEdge.color,
+        ring,
+        area,
+        polyline,
+      },
+      edgeIdxs: compEdges,
+      bbox: compBox,
+      demoted: false,
+    });
+  }
+
+  // 2. Cross-component T-junction / crossing / partial-duplicate check against non-loop loose edges:
+  //    if a loose divider ends on or crosses a candidate loop's boundary, or duplicates part of an edge, do NOT guess!
+  if (nonLoopEdgeIdxs.length > 0 && candidates.length > 0) {
+    const pointOnRing = (p: Point2D, ring: readonly Point2D[]): boolean => {
+      for (let i = 0; i < ring.length; i++) {
+        if (distPointToSegment(p, ring[i], ring[(i + 1) % ring.length]) <= tol) return true;
+      }
+      return false;
+    };
+    const polyCrossesRing = (poly: readonly Point2D[], ring: readonly Point2D[]): Point2D | null => {
+      for (let i = 0; i + 1 < poly.length; i++) {
+        const a1 = poly[i], a2 = poly[i + 1];
+        const aMinX = Math.min(a1.x, a2.x) - tol, aMaxX = Math.max(a1.x, a2.x) + tol;
+        const aMinY = Math.min(a1.y, a2.y) - tol, aMaxY = Math.max(a1.y, a2.y) + tol;
+        for (let j = 0; j < ring.length; j++) {
+          const b1 = ring[j], b2 = ring[(j + 1) % ring.length];
+          if (Math.max(b1.x, b2.x) < aMinX || Math.min(b1.x, b2.x) > aMaxX || Math.max(b1.y, b2.y) < aMinY || Math.min(b1.y, b2.y) > aMaxY) continue;
+          if (segmentsIntersectInclusiveXY(a1.x, a1.y, a2.x, a2.y, b1.x, b1.y, b2.x, b2.y, tol)) {
+            return { x: (a1.x + a2.x) * 0.5, y: (a1.y + a2.y) * 0.5 };
+          }
+        }
+      }
+      return null;
+    };
+
+    for (const cand of candidates) {
+      if (cand.demoted) continue;
+      const cb = cand.bbox;
+      let hitKind: 'duplicate' | 'branched' | null = null;
+      const hitPoints: Point2D[] = [];
+      for (const ei of nonLoopEdgeIdxs) {
+        const e = openEdges[ei];
+        const eb = bboxOfEdges([ei]);
+        if (eb.maxX + tol < cb.minX || eb.minX - tol > cb.maxX || eb.maxY + tol < cb.minY || eb.minY - tol > cb.maxY) continue;
+        const startOn = pointOnRing(e.start, cand.loop.ring);
+        const endOn = pointOnRing(e.end, cand.loop.ring);
+        const midOn = pointOnRing(midpointOf(e.sampled), cand.loop.ring);
+        if (startOn && endOn && midOn) {
+          hitKind = 'duplicate';
+          hitPoints.push(midpointOf(e.sampled));
+        } else if (startOn || endOn) {
+          if (hitKind !== 'duplicate') hitKind = 'branched';
+          if (startOn) hitPoints.push(e.start);
+          if (endOn) hitPoints.push(e.end);
+        } else {
+          const crossPt = polyCrossesRing(e.sampled, cand.loop.ring);
+          if (crossPt) {
+            if (hitKind !== 'duplicate') hitKind = 'branched';
+            hitPoints.push(crossPt);
+          }
+        }
+      }
+      if (hitKind) {
+        cand.demoted = true;
+        issues.push({
+          kind: hitKind,
+          entityIds: cand.loop.sourceEntityIds,
+          points: hitPoints,
+          edgePolylines: cand.edgeIdxs.map((ei) => openEdges[ei].sampled),
+          bbox: cand.bbox,
+        });
+      }
+    }
+  }
+
+  return {
+    loops: candidates.filter((c) => !c.demoted).map((c) => c.loop),
+    issues,
+  };
+}
+
+/**
+ * Deterministic, orientation-independent half-edge planar face extraction with O(E) spatial hashing:
+ * - Reversing any input edge NEVER changes the extracted parts.
+ * - Duplicate overlapping open edges are cleanly deduplicated instead of destroying valid loops.
+ * - Shared divider lines between adjacent parts extract BOTH faces cleanly!
+ * - Single near-closed open arcs/polylines/splines are handled directly.
+ */
+function chainOpenEdgesIntoLoops(
+  inputEdges: OpenChainEdge[],
+  doc: CadDocument,
+  tol: number,
+  minArea: number,
+  makeUniqueId: (baseId: string) => string,
+): { loops: RawExtractedLoop[]; unusedEdges: OpenChainEdge[]; invalidSelfCrossing: OpenChainEdge[] } {
+  if (inputEdges.length === 0) return { loops: [], unusedEdges: [], invalidSelfCrossing: [] };
+
+  const mmToDocLocal = (mm: number) => mm / (UNIT_TO_MM[doc.settings.units] ?? 1);
+  const tightTol = Math.min(tol, mmToDocLocal(0.05));
+  const maxCrossStub = mmToDocLocal(5);
+  const repaired = splitDanglingTJunctions(inputEdges, tol, tightTol, maxCrossStub);
+  const edges = repaired.edges;
+  const toSource = (e: OpenChainEdge): OpenChainEdge => repaired.parentOf.get(e) ?? e;
+
+  // O(E) Spatial Hash Grid for endpoint clustering within `tol`
+  const { nodes, findOrCreateNode } = createEndpointClusterer(tol);
 
   interface UndirectedEdge {
     idx: number;
@@ -3249,71 +4125,9 @@ function chainOpenEdgesIntoLoops(
   const invalidSelfCrossing: OpenChainEdge[] = [];
   const base = makeBaseProps(doc);
   const uEdges: UndirectedEdge[] = [];
-  // Exact O(|A|+|B|) synchronized arc-length equivalence check via linear 2-pointer merge:
-  // Orient both open polylines in the same endpoint direction, merge their already-sorted normalized
-  // arc-length breakpoints linearly, and verify ||A(s) - B(s)|| <= tol at EVERY merged breakpoint
-  // (by linearity/convexity, this is mathematically exact over ALL s in [0, 1]!).
   const edgesByEndpointPair = new Map<string, Point2D[][]>();
-  const tolSq = tol * tol;
-
-  const polylineArcLengths = (poly: readonly Point2D[]): { cum: number[]; total: number } => {
-    const cum: number[] = new Array(poly.length);
-    cum[0] = 0;
-    let acc = 0;
-    for (let i = 1; i < poly.length; i++) {
-      acc += dist(poly[i - 1], poly[i]);
-      cum[i] = acc;
-    }
-    return { cum, total: acc };
-  };
-
-  const interpSeg = (poly: readonly Point2D[], cum: readonly number[], segIdx: number, targetLen: number): Point2D => {
-    const lo = segIdx;
-    const hi = Math.min(poly.length - 1, segIdx + 1);
-    const segLen = cum[hi] - cum[lo];
-    if (segLen <= 1e-12) return poly[lo];
-    const t = Math.max(0, Math.min(1, (targetLen - cum[lo]) / segLen));
-    return {
-      x: poly[lo].x + (poly[hi].x - poly[lo].x) * t,
-      y: poly[lo].y + (poly[hi].y - poly[lo].y) * t,
-    };
-  };
-
-  const polylineMatchesWithinTol = (aRaw: readonly Point2D[], bRaw: readonly Point2D[]): boolean => {
-    if (aRaw.length < 2 || bRaw.length < 2) return false;
-    // Align orientation so both start at the same endpoint
-    const dSame = dist(aRaw[0], bRaw[0]) + dist(aRaw[aRaw.length - 1], bRaw[bRaw.length - 1]);
-    const dFlip = dist(aRaw[0], bRaw[bRaw.length - 1]) + dist(aRaw[aRaw.length - 1], bRaw[0]);
-    const b = dFlip < dSame ? [...bRaw].reverse() : bRaw;
-
-    const la = polylineArcLengths(aRaw);
-    const lb = polylineArcLengths(b);
-    // If arc lengths differ significantly, curves cannot be coincident (handles bridging across bends immediately!)
-    if (Math.abs(la.total - lb.total) > Math.max(tol * 2, Math.min(la.total, lb.total) * 0.01) + tol) {
-      return false;
-    }
-    const invA = la.total > 1e-12 ? 1 / la.total : 0;
-    const invB = lb.total > 1e-12 ? 1 / lb.total : 0;
-    let ia = 0;
-    let ib = 0;
-    const na = la.cum.length;
-    const nb = lb.cum.length;
-    while (ia < na || ib < nb) {
-      const fa = ia < na ? la.cum[ia] * invA : 2;
-      const fb = ib < nb ? lb.cum[ib] * invB : 2;
-      const f = fa <= fb ? fa : fb;
-      if (fa <= fb) ia++;
-      if (fb <= fa) ib++;
-      const segA = Math.max(0, Math.min(na - 2, ia - 1));
-      const segB = Math.max(0, Math.min(nb - 2, ib - 1));
-      const pa = interpSeg(aRaw, la.cum, segA, f * la.total);
-      const pb = interpSeg(b, lb.cum, segB, f * lb.total);
-      const dx = pa.x - pb.x;
-      const dy = pa.y - pb.y;
-      if (dx * dx + dy * dy > tolSq) return false;
-    }
-    return true;
-  };
+  const polylineMatchesWithinTol = (aRaw: readonly Point2D[], bRaw: readonly Point2D[]): boolean =>
+    polylineMatchesWithinTolShared(aRaw, bRaw, tol);
 
   for (const e of edges) {
     const u = findOrCreateNode(e.start);
@@ -3597,6 +4411,55 @@ function makePartLabel(
   return `${kindMap[kind]} #${index + 1} (${dims}${holeCount > 0 ? `, ${holeCount}H` : ''})`;
 }
 
+const BEND_LAYER_NAME_RE = /\b(buk|bukke|bend|fold|crease|kante|bieg|pli|plie|dobr|pieg|vouw|bock|buig)\b/i;
+const BEND_OR_DIM_TEXT_RE = /^(?:(?:buk|bend|fold|up|down|op|ned)\s*)?\d+(?:[.,]\d+)?\s*(?:°|deg|mm|cm|m|in|ft)?$|^[røØ∅]\s*\d+(?:[.,]\d+)?$/i;
+const ANON_BLOCK_NAME_RE = /^(?:\*|a\$c|_)/i;
+const MAX_PART_NAME_LEN = 48;
+
+function cleanPartNameText(raw: string): string | undefined {
+  if (!raw) return undefined;
+  let s = raw
+    .replace(/\\P/gi, ' ')
+    .replace(/\\~/g, ' ')
+    .replace(/\\[fFHWCQAaT][^;]*;/g, '')
+    .replace(/\\[LlOoKk]/g, '')
+    .replace(/[{}]/g, '')
+    .replace(/\\\\/g, '\\')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!s || s.length > MAX_PART_NAME_LEN) return undefined;
+  // Strip wrapping quotes if any
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    s = s.slice(1, -1).trim();
+  }
+  return s || undefined;
+}
+
+function textStringOfEntity(ent: CadEntity): string | undefined {
+  if (ent.type === 'text' || ent.type === 'mtext' || ent.type === 'arctext') {
+    return cleanPartNameText(ent.text);
+  }
+  return undefined;
+}
+
+function resolveBlockPartName(blockNames?: readonly string[]): string | undefined {
+  if (!blockNames || blockNames.length === 0) return undefined;
+  // `blockNames` stores [blockName0, insertLayer0, blockName1, insertLayer1, ...] outermost first.
+  const lastEven = (blockNames.length - 1) & ~1;
+  for (let i = lastEven; i >= 0; i -= 2) {
+    const raw = blockNames[i];
+    if (!raw) continue;
+    const stripped = raw.replace(/^__nfb:[^:]+:/, '').trim();
+    if (!stripped || ANON_BLOCK_NAME_RE.test(stripped)) continue;
+    const clean = cleanPartNameText(stripped);
+    if (clean) return clean;
+  }
+  return undefined;
+}
+
+const SKIP_NAME_TEXT_LAYER_RE = /(?:^|[\s_\-.])(dim|dims|dimension|dimensions|title|titleblock|border|frame|defpoints|viewport|hatch)(?:$|[\s_\-.])/i;
+
 /**
  * Extract all nestable 2D parts (with O(E) half-edge LINE/ARC loop chaining, resolved INSERT blocks,
  * topology validation, exact curve sagitta padding, and parent-hole grouping) from a CAD document.
@@ -3704,7 +4567,7 @@ function extractPartsOnce(
   const mmToDoc = (mm: number) => mm / (UNIT_TO_MM[doc.settings.units] ?? 1);
   const groupHoles = options?.groupHoles ?? true;
   const autoChain = options?.autoChainOpenContours ?? true;
-  const chainTol = options?.chainTolerance ?? mmToDoc(0.05);
+  const chainTol = options?.chainTolerance ?? defaultChainTolerance(doc.settings.units);
   const resolveBlocks = options?.resolveBlocks ?? true;
   const excludeNonCutting = options?.excludeNonCuttingLayers ?? false;
   const minArea = Math.pow(mmToDoc(0.01), 2);
@@ -3923,6 +4786,9 @@ function extractPartsOnce(
     return colon > 5 ? entityId.slice(0, colon) : '__base__';
   };
 
+  const docOrderById = new Map<string, number>();
+  for (let i = 0; i < doc.entities.length; i++) docOrderById.set(doc.entities[i].id, i);
+
   for (const ent of doc.entities) {
     if (idSet && !idSet.has(ent.id)) continue;
     collectEntity(ent, ent.id, false);
@@ -3974,6 +4840,9 @@ function extractPartsOnce(
     }
   }
 
+  // Record extraction order before area-descending sort (which is only needed for parent-hole containment)
+  for (let i = 0; i < rawLoops.length; i++) rawLoops[i].extractOrder = i;
+
   // Build parent-hole containment hierarchy (sorted by area desc so parents always precede potential children)
   rawLoops.sort((a, b) => b.area - a.area);
   const parentIdx = new Int32Array(rawLoops.length).fill(-1);
@@ -3988,7 +4857,8 @@ function extractPartsOnce(
     }
   }
   const attached = new Set<number>();
-  if ((groupHoles || markIndices.size) && rawLoops.length > 1) {
+  let detachedHoleCount = 0;
+  if (rawLoops.length > 1) {
     const isLoopStrictlyInside = (inner: RawExtractedLoop, outer: RawExtractedLoop): boolean => {
       const innerTopo = inner.topoMeta ?? inner.meta;
       const outerTopo = outer.topoMeta ?? outer.meta;
@@ -4052,7 +4922,6 @@ function extractPartsOnce(
 
     for (let i = 0; i < rawLoops.length; i++) {
       const marking = markIndices.has(i);
-      if (!groupHoles && !marking) continue;
       const srcI = sourceBoundaryKey(rawLoops[i].sourceEntityIds[0] ?? rawLoops[i].id);
       let bestParent = -1;
       let bestArea = Infinity;
@@ -4074,6 +4943,9 @@ function extractPartsOnce(
       }
       parentIdx[i] = bestParent;
       depth[i] = bestParent >= 0 ? depth[bestParent] + 1 : 0;
+      if (!groupHoles && !marking && bestParent >= 0 && depth[i] % 2 === 1) {
+        detachedHoleCount++;
+      }
     }
   }
 
@@ -4106,6 +4978,7 @@ function extractPartsOnce(
   }
 
   const parts: ExtractedNestPart[] = [];
+  const partOrderMeta = new Map<string, { docOrder: number; extractOrder: number }>();
   for (let i = 0; i < rawLoops.length; i++) {
     if (attached.has(i) || (groupHoles && depth[i] % 2 === 1)) continue;
     const loop = rawLoops[i];
@@ -4149,9 +5022,16 @@ function extractPartsOnce(
       if (h.trimmedSourceGeometry) trimmedSourceGeometry = { ...trimmedSourceGeometry, ...h.trimmedSourceGeometry };
     }
 
+    let minDocOrder = Number.MAX_SAFE_INTEGER;
+    for (const sid of loop.sourceEntityIds) {
+      const ord = docOrderById.get(sid);
+      if (ord !== undefined && ord < minDocOrder) minDocOrder = ord;
+    }
+    partOrderMeta.set(loop.id, { docOrder: minDocOrder, extractOrder: loop.extractOrder ?? i });
+
     parts.push({
       id: loop.id,
-      label: makePartLabel(loop.sourceKind, parts.length, sz.width, sz.height, holes.length, doc.settings.units),
+      label: '',
       sourceEntityIds: [...srcIds],
       sourceKind: loop.sourceKind,
       layer: loop.layer,
@@ -4189,7 +5069,188 @@ function extractPartsOnce(
     }
   }
 
-  return { result: { parts, skipped }, holeLayers, outlineLayers };
+  // Restore original drawing/file order (rather than size-sorted order used internally for hole containment)
+  parts.sort((a, b) => {
+    const oa = partOrderMeta.get(a.id);
+    const ob = partOrderMeta.get(b.id);
+    const da = oa?.docOrder ?? Number.MAX_SAFE_INTEGER;
+    const db = ob?.docOrder ?? Number.MAX_SAFE_INTEGER;
+    if (da !== db) return da - db;
+    return (oa?.extractOrder ?? 0) - (ob?.extractOrder ?? 0);
+  });
+
+  // Discover own part names (read-only: never converts text or bend lines into cutting geometry!).
+  // Priority:
+  //   1. text on a marking layer inside the part,
+  //   2. block name,
+  //   3. unambiguous visible inner text on non-dim layers (multiple distinct texts inside = ambiguous -> keep number),
+  //   4. unambiguous nearby text beside/above/below the part in the same source boundary (ambiguous -> keep number).
+  const DIM_PAIR_TEXT_RE = /^\d+(?:[.,]\d+)?\s*[×x]\s*\d+(?:[.,]\d+)?(?:\s*(?:mm|cm|m|in|ft))?$/i;
+  const innerTextsByPartId = new Map<string, Set<string>>();
+  const textInsideAnyPart = new Set<string>();
+  const nearbyTextCandidates: Array<{
+    ent: CadEntity;
+    text: string;
+    boundary: string;
+    box: { minX: number; minY: number; maxX: number; maxY: number };
+    textH: number;
+  }> = [];
+
+  if (parts.length > 0) {
+    const locate = partLocator(parts);
+    const partBoundaries = new Set<string>(parts.map((p) => sourceBoundaryKey(p.sourceEntityIds[0] ?? p.id)));
+    for (const ent of doc.entities) {
+      if (ent.nestCopy) continue;
+      if (!NEST_TEXT_TYPES.has(ent.type)) continue;
+      if (!isEntityVisible(ent, doc)) continue;
+      const boundary = sourceBoundaryKey(ent.id);
+      if (!partBoundaries.has(boundary)) continue;
+      const cleanLayer = nestLayerName(ent.layer);
+      if (SKIP_NAME_TEXT_LAYER_RE.test(cleanLayer)) continue;
+      const text = textStringOfEntity(ent);
+      if (!text || BEND_OR_DIM_TEXT_RE.test(text) || DIM_PAIR_TEXT_RE.test(text)) continue;
+      const c = entityCentre(ent, doc);
+      const anchorPt = 'position' in ent && ent.position ? ent.position : c;
+      const insideCenter = c ? locate(c) : null;
+      const insideAnchor = anchorPt ? locate(anchorPt) : null;
+      const insidePart = insideCenter && insideAnchor && insideCenter.id === insideAnchor.id ? insideCenter : null;
+      if (insidePart && sourceBoundaryKey(insidePart.sourceEntityIds[0] ?? insidePart.id) === boundary) {
+        textInsideAnyPart.add(ent.id);
+        if (!idSet || idSet.has(ent.id)) {
+          let set = innerTextsByPartId.get(insidePart.id);
+          if (!set) {
+            set = new Set<string>();
+            innerTextsByPartId.set(insidePart.id, set);
+          }
+          set.add(text);
+        }
+        continue;
+      }
+      // Candidate nearby text outside every part (allowed even on NOTES/TEXT layers or outside selection idSet)
+      try {
+        const bb = entityBBox(ent, doc);
+        if (!Number.isFinite(bb.minX) || !Number.isFinite(bb.maxX)) continue;
+        const rawH = 'height' in ent && typeof ent.height === 'number' && Number.isFinite(ent.height) ? ent.height : 0;
+        const textH = Math.max(rawH, bb.maxY - bb.minY, mmToDoc(4));
+        nearbyTextCandidates.push({ ent, text, boundary, box: bb, textH });
+      } catch {
+        // Ignore unmeasurable text
+      }
+    }
+  }
+
+  // First pass: assign Priorities 1–3 (marking text, block name, unambiguous inner text)
+  const resolvedNames = new Map<string, string>();
+  const ambiguousInnerParts = new Set<string>();
+  for (let idx = 0; idx < parts.length; idx++) {
+    const part = parts[idx];
+    let discoveredName: string | undefined;
+
+    // 1. Marking texts inside this part (prefer non-bend marking layer and non-bend-angle text)
+    if (part.markingEntities && part.markingEntities.length > 0) {
+      let bestPriority = 99;
+      for (const me of part.markingEntities) {
+        const text = textStringOfEntity(me);
+        if (!text) continue;
+        const isBendLayer = BEND_LAYER_NAME_RE.test(nestLayerName(me.layer));
+        const isBendNote = BEND_OR_DIM_TEXT_RE.test(text);
+        const prio = !isBendLayer && !isBendNote ? 0 : !isBendNote ? 1 : !isBendLayer ? 2 : 3;
+        if (prio < bestPriority) {
+          bestPriority = prio;
+          discoveredName = text;
+          if (prio === 0) break;
+        }
+      }
+    }
+
+    // 2. Block name (innermost non-anonymous block)
+    if (!discoveredName) {
+      discoveredName = resolveBlockPartName(part.blockNames);
+    }
+
+    // 3. Unambiguous visible inner text strictly inside the part (read-only; never cut or added to markingEntities)
+    if (!discoveredName) {
+      const innerSet = innerTextsByPartId.get(part.id);
+      if (innerSet && innerSet.size === 1) {
+        discoveredName = [...innerSet][0];
+      } else if (innerSet && innerSet.size > 1) {
+        ambiguousInnerParts.add(part.id);
+      }
+    }
+
+    if (discoveredName) resolvedNames.set(part.id, discoveredName);
+  }
+
+  // Second pass (Priority 4): unambiguous nearby text beside/above/below parts without a name yet
+  if (nearbyTextCandidates.length > 0 && parts.length > 0) {
+    const partBoxes = parts.map((p) => ({
+      part: p,
+      boundary: sourceBoundaryKey(p.sourceEntityIds[0] ?? p.id),
+      box: bboxFromPoints(p.outerPolygon),
+      maxDim: Math.max(p.width, p.height),
+    }));
+    const boxDist = (
+      a: { minX: number; minY: number; maxX: number; maxY: number },
+      b: { minX: number; minY: number; maxX: number; maxY: number },
+    ): number => {
+      const dx = a.maxX < b.minX ? b.minX - a.maxX : b.maxX < a.minX ? a.minX - b.maxX : 0;
+      const dy = a.maxY < b.minY ? b.minY - a.maxY : b.maxY < a.minY ? a.minY - b.maxY : 0;
+      return Math.hypot(dx, dy);
+    };
+
+    const nearbyByPartId = new Map<string, Set<string>>();
+    for (const cand of nearbyTextCandidates) {
+      if (textInsideAnyPart.has(cand.ent.id)) continue;
+      const hits: Array<{ partId: string; dist: number; maxReach: number }> = [];
+      for (const pb of partBoxes) {
+        if (pb.boundary !== cand.boundary) continue;
+        const maxReach = Math.max(
+          cand.textH * 4,
+          Math.min(pb.maxDim * 0.45, Math.max(cand.textH * 8, mmToDoc(120))),
+        );
+        const d = boxDist(cand.box, pb.box);
+        if (d <= maxReach) {
+          hits.push({ partId: pb.part.id, dist: d, maxReach });
+        }
+      }
+      if (hits.length === 0) continue;
+      hits.sort((a, b) => a.dist - b.dist);
+      // Ambiguous if a second part is nearly as close to this text as the closest part
+      if (hits.length >= 2) {
+        const best = hits[0].dist;
+        const second = hits[1].dist;
+        if (second <= Math.max(best * 1.5, best + cand.textH * 1.5)) continue;
+      }
+      const winnerId = hits[0].partId;
+      let set = nearbyByPartId.get(winnerId);
+      if (!set) {
+        set = new Set<string>();
+        nearbyByPartId.set(winnerId, set);
+      }
+      set.add(cand.text);
+    }
+
+    for (const part of parts) {
+      if (resolvedNames.has(part.id) || ambiguousInnerParts.has(part.id)) continue;
+      const cands = nearbyByPartId.get(part.id);
+      if (cands && cands.size === 1) {
+        resolvedNames.set(part.id, [...cands][0]);
+      }
+    }
+  }
+
+  for (let idx = 0; idx < parts.length; idx++) {
+    const part = parts[idx];
+    const discoveredName = resolvedNames.get(part.id);
+    if (discoveredName) {
+      part.partName = discoveredName;
+      part.label = discoveredName;
+    } else {
+      part.label = makePartLabel(part.sourceKind, idx, part.width, part.height, part.holes.length, doc.settings.units);
+    }
+  }
+
+  return { result: { parts, skipped, detachedHoleCount }, holeLayers, outlineLayers };
 }
 
 // ============================================================================
@@ -4229,16 +5290,57 @@ export interface SheetExportDocumentResult {
  * Builds an isolated, bed-zeroed `(0, 0)` CadDocument containing ONLY the requested sheet's
  * nested entities (no leaked original `blocks`, `paperSpaceEntities`, or world-coordinate offsets!).
  */
+/** Format a localized sheet header title with singular/plural and width-safe truncation. */
+export function formatNestSheetTitle(
+  sheet: Pick<NestSheetSummary, 'sheetIndex' | 'width' | 'height' | 'placedCount' | 'utilizationPct'>,
+  units: string,
+  dimPrec: number,
+  remnant: boolean,
+  partsBrief: string,
+  lang: AppLanguage = 'en',
+  maxChars?: number,
+): string {
+  const pct = sheet.utilizationPct.toFixed(1);
+  const head = remnant
+    ? sheet.placedCount === 1
+      ? trFmt('REMNANT — 1 part · {pct}% of remnant used', { pct }, lang, 'nest')
+      : trFmt('REMNANT — {count} parts · {pct}% of remnant used', { count: sheet.placedCount, pct }, lang, 'nest')
+    : sheet.placedCount === 1
+      ? trFmt(
+          'SHEET {n} — {w}×{h} {units} · 1 part · {pct}% used',
+          { n: sheet.sheetIndex + 1, w: sheet.width.toFixed(dimPrec), h: sheet.height.toFixed(dimPrec), units, pct },
+          lang,
+          'nest',
+        )
+      : trFmt(
+          'SHEET {n} — {w}×{h} {units} · {count} parts · {pct}% used',
+          { n: sheet.sheetIndex + 1, w: sheet.width.toFixed(dimPrec), h: sheet.height.toFixed(dimPrec), units, count: sheet.placedCount, pct },
+          lang,
+          'nest',
+        );
+  const full = partsBrief ? `${head} · ${partsBrief}` : head;
+  if (maxChars && maxChars > 8 && full.length > maxChars) {
+    return `${full.slice(0, Math.max(8, maxChars - 1)).trimEnd()}…`;
+  }
+  return full;
+}
+
 export function buildSheetLocalExportDocument(
   sourceDoc: CadDocument,
   nestResult: NestResult,
   sheetFilter: number | 'all',
-  options?: { includeFrames?: boolean; includeLabels?: boolean },
+  options?: {
+    includeFrames?: boolean;
+    includeLabels?: boolean;
+    lang?: AppLanguage;
+    partLabelById?: ReadonlyMap<string, string>;
+  },
 ): SheetExportDocumentResult | null {
   if (nestResult.placedCount === 0 || nestResult.sheets.length === 0) return null;
 
   const includeFrames = options?.includeFrames ?? false;
   const includeLabels = options?.includeLabels ?? false;
+  const lang: AppLanguage = options?.lang ?? 'en';
 
   const entityById = new Map<string, CadEntity>();
   for (const e of nestResult.addedEntities) entityById.set(e.id, e);
@@ -4249,6 +5351,11 @@ export function buildSheetLocalExportDocument(
 
   const shiftX = -refSheet.originX;
   const shiftY = -refSheet.originY;
+
+  const selectedSheets =
+    sheetFilter === 'all'
+      ? nestResult.sheets
+      : nestResult.sheets.filter((s) => s.sheetIndex === sheetFilter);
 
   const pickedPlacements =
     sheetFilter === 'all'
@@ -4283,6 +5390,9 @@ export function buildSheetLocalExportDocument(
   const extraEntities: CadEntity[] = [];
   const frameSet = new Set(nestResult.frameEntityIds);
   const labelSet = new Set(nestResult.labelEntityIds);
+  const baseProps = makeBaseProps(sourceDoc);
+  const mmToExportDoc = (mm: number) => mm / (UNIT_TO_MM[sourceDoc.settings.units] ?? 1);
+  const dimPrec = sourceDoc.settings.units === 'm' || sourceDoc.settings.units === 'ft' ? 3 : sourceDoc.settings.units === 'in' ? 2 : 1;
 
   const keepFrameOrLabel = (e: CadEntity): boolean => {
     if (sheetFilter === 'all') return true;
@@ -4298,23 +5408,100 @@ export function buildSheetLocalExportDocument(
   };
 
   if (includeFrames) {
+    let emittedFrames = 0;
     for (const fid of frameSet) {
       const fe = entityById.get(fid);
       if (fe && keepFrameOrLabel(fe)) {
-        const zeroed = translateEntity(fe, shiftX, shiftY);
+        const zeroed = { ...translateEntity(fe, shiftX, shiftY), layer: NEST_SHEET_FRAME_LAYER };
         extraEntities.push(zeroed);
-        usedExtraLayers.add(zeroed.layer);
+        usedExtraLayers.add(NEST_SHEET_FRAME_LAYER);
+        emittedFrames++;
+      }
+    }
+    // Synthesize sheet boundary frame on NEST_SHEET if drawSheetFrames was off during preview
+    if (emittedFrames === 0 && !nestResult.remnant) {
+      for (const sh of selectedSheets) {
+        const ox = sh.originX + shiftX;
+        const oy = sh.originY + shiftY;
+        extraEntities.push({
+          ...baseProps,
+          id: createId(),
+          layer: NEST_SHEET_FRAME_LAYER,
+          color: '#64748b',
+          linetype: 'DASHED',
+          type: 'polyline',
+          closed: true,
+          vertices: [
+            { x: ox, y: oy },
+            { x: ox + sh.width, y: oy },
+            { x: ox + sh.width, y: oy + sh.height },
+            { x: ox, y: oy + sh.height },
+          ],
+        });
+        usedExtraLayers.add(NEST_SHEET_FRAME_LAYER);
       }
     }
   }
   if (includeLabels) {
-    for (const lid of labelSet) {
-      const le = entityById.get(lid);
-      if (le && keepFrameOrLabel(le)) {
-        const zeroed = translateEntity(le, shiftX, shiftY);
-        extraEntities.push(zeroed);
-        usedExtraLayers.add(zeroed.layer);
+    const partIndexById = new Map<string, number>();
+    const partNameById = new Map<string, string>();
+    nestResult.extractedParts.forEach((p, idx) => {
+      partIndexById.set(p.id, idx);
+      if (p.partName) partNameById.set(p.id, p.partName);
+    });
+    const partDisplayName = (partId: string): string => {
+      const custom = options?.partLabelById?.get(partId)?.trim();
+      return custom || partNameById.get(partId) || `#${(partIndexById.get(partId) ?? 0) + 1}`;
+    };
+    // Always generate fresh localized sheet titles on NEST_LABELS (reflecting active UI language and live part renames)
+    for (const sh of selectedSheets) {
+      const ox = sh.originX + shiftX;
+      const oy = sh.originY + shiftY;
+      const textH = Math.max(mmToExportDoc(8), Math.min(sh.height * 0.035, mmToExportDoc(32)));
+      const sheetPlacements = pickedPlacements.filter((pl) => pl.sheetIndex === sh.sheetIndex);
+      const countByName = new Map<string, number>();
+      for (const pl of sheetPlacements) {
+        const nm = partDisplayName(pl.partId);
+        countByName.set(nm, (countByName.get(nm) ?? 0) + 1);
       }
+      const partsBrief = [...countByName.entries()].map(([nm, cnt]) => `${nm} ×${cnt}`).join(', ');
+      const maxChars = Math.max(32, Math.floor((sh.width * 0.96) / Math.max(1e-6, textH * 0.6)));
+      const title = formatNestSheetTitle(sh, sourceDoc.settings.units, dimPrec, Boolean(nestResult.remnant), partsBrief, lang, maxChars);
+      extraEntities.push({
+        ...baseProps,
+        id: createId(),
+        layer: NEST_SHEET_LABEL_LAYER,
+        color: '#94a3b8',
+        type: 'text',
+        position: { x: ox, y: oy + sh.height + textH * 0.6 },
+        text: title,
+        height: textH,
+        rotation: 0,
+        align: 'left',
+      });
+      usedExtraLayers.add(NEST_SHEET_LABEL_LAYER);
+    }
+    // Also place per-part name labels cleanly inside each part on NEST_LABELS
+    const sheetByIdx = new Map(nestResult.sheets.map((s) => [s.sheetIndex, s]));
+    for (const pl of pickedPlacements) {
+      const sh = sheetByIdx.get(pl.sheetIndex);
+      if (!sh || pl.previewOuter.length < 3) continue;
+      const anchor = computePartLabelPoint(pl.previewOuter, pl.previewHoles);
+      const labelTxt = partDisplayName(pl.partId);
+      const textH = Math.max(mmToExportDoc(3), Math.min(Math.min(pl.width, pl.height) * 0.16, mmToExportDoc(16)));
+      extraEntities.push({
+        ...baseProps,
+        id: createId(),
+        layer: NEST_SHEET_LABEL_LAYER,
+        color: '#94a3b8',
+        type: 'text',
+        position: { x: anchor.x + sh.originX + shiftX, y: anchor.y + sh.originY + shiftY },
+        text: labelTxt,
+        height: textH,
+        rotation: 0,
+        align: 'center',
+      });
+      usedExtraLayers.add(NEST_SHEET_LABEL_LAYER);
     }
   }
 
@@ -4335,6 +5522,11 @@ export function buildSheetLocalExportDocument(
     const srcMeta = srcLayerByLower.get(rawSrcLayer.toLowerCase()) ?? srcLayerByLower.get(cleanLower);
     const existing = layerMap.get(cleanLower);
     if (existing) {
+      if (srcMeta) {
+        existing.color = srcMeta.color;
+        existing.linetype = srcMeta.linetype;
+        existing.lineweight = srcMeta.lineweight;
+      }
       existing.visible = true;
       existing.frozen = false;
       existing.locked = false;
@@ -4358,15 +5550,16 @@ export function buildSheetLocalExportDocument(
     const lk = extraName.toLowerCase();
     if (!layerMap.has(lk)) {
       const srcMeta = srcLayerByLower.get(lk);
+      const isFrameLayer = extraName === NEST_SHEET_FRAME_LAYER;
       const added = srcMeta
-        ? { ...srcMeta, visible: true, frozen: false }
+        ? { ...srcMeta, visible: true, frozen: false, printable: false }
         : {
             name: extraName,
-            color: '#94a3b8',
+            color: isFrameLayer ? '#64748b' : '#94a3b8',
             visible: true,
             locked: false,
             frozen: false,
-            linetype: 'CONTINUOUS' as const,
+            linetype: (isFrameLayer ? 'DASHED' : 'CONTINUOUS') as 'DASHED' | 'CONTINUOUS',
             lineweight: 0.25,
             printable: false,
           };
@@ -5721,12 +6914,37 @@ function runSingleOrderingStrategy(
 }
 
 function isBetterStrategy(cand: StrategyResult, best: StrategyResult): boolean {
+  const candOver100 = !Number.isFinite(cand.utilizationPct) || cand.utilizationPct > 100;
+  const bestOver100 = !Number.isFinite(best.utilizationPct) || best.utilizationPct > 100;
+  if (candOver100 !== bestOver100) return !candOver100;
   if (cand.unplaced.length !== best.unplaced.length) return cand.unplaced.length < best.unplaced.length;
   if (cand.sheets.length !== best.sheets.length) return cand.sheets.length < best.sheets.length;
   if (Math.abs(cand.lastSheetBoundArea - best.lastSheetBoundArea) > 1e-4) {
     return cand.lastSheetBoundArea < best.lastSheetBoundArea;
   }
   return cand.utilizationPct > best.utilizationPct;
+}
+
+/**
+ * Guard against impossible >100% utilization (e.g., overlapping placements or double-counted area).
+ * Exact 100.00% is valid (e.g., exact grid fill with zero gap/margin); anything above 100% throws.
+ */
+export function assertValidNestUtilization(
+  sheets: ReadonlyArray<{ sheetIndex: number; utilizationPct: number }>,
+  utilizationPct: number,
+): void {
+  for (const s of sheets) {
+    if (!Number.isFinite(s.utilizationPct) || s.utilizationPct > 100) {
+      throw new Error(
+        `Nesting stopped: sheet ${s.sheetIndex + 1} utilization is ${Number.isFinite(s.utilizationPct) ? `${s.utilizationPct.toFixed(2)}%` : String(s.utilizationPct)} (exceeds 100%).`,
+      );
+    }
+  }
+  if (!Number.isFinite(utilizationPct) || utilizationPct > 100) {
+    throw new Error(
+      `Nesting stopped: utilization is ${Number.isFinite(utilizationPct) ? `${utilizationPct.toFixed(2)}%` : String(utilizationPct)} (exceeds 100%).`,
+    );
+  }
 }
 
 /**
@@ -6211,6 +7429,19 @@ function nestParts2DOnClock(
   const sheetArea = Math.max(1e-12, sheetShape ? sheetShape.netArea : sheetW * sheetH);
   const dimPrec = doc.settings.units === 'm' || doc.settings.units === 'ft' ? 3 : doc.settings.units === 'in' ? 2 : 1;
 
+  const partOrderById = new Map<string, number>();
+  extraction.parts.forEach((p, idx) => partOrderById.set(p.id, idx));
+
+  const sheetLang: AppLanguage = options.lang ?? 'en';
+  const nameOverrides = options.partNameOverrides;
+  const effectiveLabel = (p: ExtractedNestPart): string => {
+    const ov = nameOverrides?.[p.id]?.trim();
+    if (ov) return ov;
+    if (p.partName) return p.partName;
+    if (sheetLang === 'en') return p.label;
+    return p.label.replace(/^(Part|Disc|Ellipse|Spline|Contour|Block) #/, (_m, kind: string) => `${trUi(kind, sheetLang, 'nestPart')} #`);
+  };
+
   for (let sIdx = 0; sIdx < finalPlan.sheets.length; sIdx++) {
     const sh = finalPlan.sheets[sIdx];
     const ox = origin.x + sIdx * (sheetW + sheetGap);
@@ -6219,6 +7450,27 @@ function nestParts2DOnClock(
     // Frames and labels name their sheet, so an export finds the sheet's corner where the frame is now.
     const frameTag: NestCopyTag = { ...sheetTag, sheet: sIdx };
 
+    const shPartCounts = new Map<string, NestSheetPartCount>();
+    for (const item of sh.items) {
+      const p = item.prepared.part;
+      const existing = shPartCounts.get(p.id);
+      if (existing) {
+        existing.count++;
+      } else {
+        shPartCounts.set(p.id, {
+          partId: p.id,
+          label: effectiveLabel(p),
+          width: p.width,
+          height: p.height,
+          count: 1,
+        });
+      }
+    }
+    const shParts = [...shPartCounts.values()].sort(
+      (a, b) => (partOrderById.get(a.partId) ?? 999999) - (partOrderById.get(b.partId) ?? 999999),
+    );
+    const shPartsBrief = shParts.map((p) => `${p.label} ×${p.count}`).join(', ');
+
     sheetSummaries.push({
       sheetIndex: sIdx,
       originX: ox,
@@ -6226,6 +7478,7 @@ function nestParts2DOnClock(
       width: sheetW,
       height: sheetH,
       placedCount: sh.items.length,
+      parts: shParts,
       usedArea: sh.usedArea,
       utilizationPct: shUtil,
       wastePct: Number(Math.max(0, 100 - shUtil).toFixed(2)),
@@ -6257,6 +7510,16 @@ function nestParts2DOnClock(
 
     if (options.drawSheetLabels) {
       const textH = Math.max(mmToDoc(8), Math.min(sheetH * 0.035, mmToDoc(32)));
+      const maxChars = Math.max(32, Math.floor((sheetW * 0.96) / Math.max(1e-6, textH * 0.6)));
+      const titleText = formatNestSheetTitle(
+        { sheetIndex: sIdx, width: sheetW, height: sheetH, placedCount: sh.items.length, utilizationPct: shUtil },
+        doc.settings.units,
+        dimPrec,
+        Boolean(sheetShape),
+        shPartsBrief,
+        sheetLang,
+        maxChars,
+      );
       const labelEnt: TextEntity = {
         ...base,
         id: createId(),
@@ -6265,9 +7528,7 @@ function nestParts2DOnClock(
         color: '#94a3b8',
         type: 'text',
         position: { x: ox, y: oy + sheetH + textH * 0.6 },
-        text: sheetShape
-          ? `REMNANT — ${sh.items.length} parts · ${shUtil.toFixed(1)}% of remnant used`
-          : `SHEET ${sIdx + 1} — ${sheetW.toFixed(dimPrec)}×${sheetH.toFixed(dimPrec)} ${doc.settings.units} · ${sh.items.length} parts · ${shUtil.toFixed(1)}% used`,
+        text: titleText,
         height: textH,
         rotation: 0,
         align: 'left',
@@ -6285,8 +7546,10 @@ function nestParts2DOnClock(
         sourceIds: item.prepared.part.sourceEntityIds,
         place: placements.length,
         sheet: sIdx,
+        partName: effectiveLabel(item.prepared.part),
         // The sheet's corner and size: CNC / CAM Studio zeroes each sheet's file there (cam-plader-nulpunkt-01).
         sheetBox: { x: ox, y: oy, w: sheetW, h: sheetH },
+        ...(options.sheetContour?.sourceEntityIds && { remnantIds: options.sheetContour.sourceEntityIds }),
       };
 
       for (const ent of item.prepared.part.outerEntities) {
@@ -6384,6 +7647,7 @@ function nestParts2DOnClock(
   const sheetsUsed = finalPlan.sheets.length;
   const totalSheetArea = Math.max(1e-12, sheetsUsed * sheetArea);
   const utilizationPct = sheetsUsed === 0 ? 0 : Number(((finalPlan.totalUsedArea / totalSheetArea) * 100).toFixed(2));
+  assertValidNestUtilization(sheetSummaries, utilizationPct);
   const wastePct = sheetsUsed === 0 ? 0 : Number(Math.max(0, 100 - utilizationPct).toFixed(2));
   const addedEntities = [...frames, ...labels, ...placedEntities];
 

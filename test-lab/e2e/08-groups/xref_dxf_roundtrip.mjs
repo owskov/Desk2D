@@ -5,7 +5,8 @@ import path from 'node:path';
 // dxf-xref-tab-01: the same XREF attached twice, one copy moved, saved as DXF. The DXF question (the DWG question's
 // words and choices) names the XREFs before anything is saved. The file has the XREFs as blocks on FILE$0$LAYER layers,
 // every layer in its layer table, and only the file name of the source. Opened again, both copies are XREFs in the same
-// places on their own layer, listed in the Xref Manager. A block changed in another program opens with that change. A
+// places on their own layer, listed in the Xref Manager as one Xref with two insertions (the same file is one Xref, one
+// block). A block changed in another program opens with that change in both insertions. A
 // drawing without loss is saved without a question. Only synthetic drawings; downloads go to a temporary folder.
 const sourceDxf = () => [
   '0', 'SECTION', '2', 'TABLES', '0', 'TABLE', '2', 'LAYER', '70', '2',
@@ -173,9 +174,10 @@ export default {
         assert(!doc.layers.some((l) => l.name.includes('$0$')), `No helper layers expected, got ${doc.layers.map((l) => l.name).join(', ')}`);
         const rows = await openManager();
         const n = await rows.count();
-        assert(n === 2 && /slup-S1\.dxf/.test(await rows.first().innerText()), `The Xref Manager must list 2 XREFs, got ${n}`);
+        const first = await rows.first().innerText();
+        assert(n === 1 && /slup-S1\.dxf/.test(first) && /2 insertions/.test(first), `The Xref Manager must list the same file once with 2 insertions, got ${n}: "${first.slice(0, 160)}"`);
         await page.keyboard.press('Escape');
-        return `XREFs at ${now.join(' and ')}, 4 lines on SLUP each; Xref Manager lists ${n}`;
+        return `XREFs at ${now.join(' and ')}, 4 lines on SLUP each; Xref Manager lists ${n} row with 2 insertions`;
       });
 
       await recordStep('A block changed in another program opens with the change', 'Add a circle to the block in the file; Open', 'Never older Desk2D data', async () => {
@@ -188,15 +190,12 @@ export default {
         fs.mkdirSync(path.dirname(edited), { recursive: true });
         fs.writeFileSync(edited, pairs.flat().join('\n') + '\n');
         await openFile(edited);
-        // Each attach has its own XREF name (slup-S1, slup-S1_1), so each is its own block, as in DWG.
+        // The same file attached twice is one XREF (one block slup-S1, two inserts), so the change shows in both.
         const xs = await xrefs();
-        const changed = xs.find((x) => x.name === 'slup-S1');
-        const other = xs.find((x) => x.name === 'slup-S1_1');
-        assert(xs.length === 2 && changed && other, `Expected the XREFs slup-S1 and slup-S1_1, got ${xs.map((x) => x.name)}`);
-        assert(changed.entities.length === 5 && changed.entities.some((c) => c.type === 'circle' && c.layer === 'SLUP'),
-          `The XREF of the changed block must show the circle added elsewhere, got ${changed.entities.map((c) => c.type)}`);
-        assert(other.entities.length === 4, `The other XREF keeps its own block, got ${other.entities.length}`);
-        return `slup-S1 shows ${changed.entities.length} objects (the added circle on SLUP); slup-S1_1 keeps ${other.entities.length}`;
+        assert(xs.length === 2 && xs.every((x) => x.name === 'slup-S1'), `Expected two insertions of the XREF slup-S1, got ${xs.map((x) => x.name)}`);
+        assert(xs.every((x) => x.entities.length === 5 && x.entities.some((c) => c.type === 'circle' && c.layer === 'SLUP')),
+          `Both insertions must show the circle added elsewhere, got ${xs.map((x) => x.entities.map((c) => c.type).join('+'))}`);
+        return `Both insertions of slup-S1 show ${xs[0].entities.length} objects (the added circle on SLUP)`;
       });
 
       await recordStep('A drawing without loss saves as DXF without a question', 'New; LINE 0,0 100,0; Ctrl+Shift+S > DXF > Save', 'No question without loss', async () => {

@@ -14,6 +14,7 @@ import { LabSuiteRunner, assert } from '../harness/runner.mjs';
 import { verifyBuildManifestArtifacts } from '../scripts/build-profiles.mjs';
 import { appendHistoryEntry, readAppVersionInfo } from '../harness/historyLedger.mjs';
 import { pointDistance } from '../oracle/geomInvariants.mjs';
+import { checkSuite08Sections, parseSuite08Args, Suite08ArgError } from './suite08Args.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -346,14 +347,7 @@ export async function runCadWorkflowsSuite({
   only = process.env.SUITE08_ONLY || null,
 } = {}) {
   const groups = await loadGroupSections();
-  const wantedSections = only ? String(only).split(',').map((section) => section.trim()).filter(Boolean) : [];
-  if (only) {
-    if (wantedSections.length === 0) throw new Error('No Suite 08 sections selected');
-    if (wantedSections.includes('groups') && groups.length === 0) throw new Error('No Suite 08 groups found');
-    const validSections = new Set(['core', 'groups', ...groups.map((group) => group.id)]);
-    const unknown = wantedSections.find((section) => !validSections.has(section));
-    if (unknown) throw new Error(`Unknown Suite 08 section: ${unknown}`);
-  }
+  const wantedSections = only ? checkSuite08Sections(only, groups.map((group) => group.id)) : [];
   const verifiedBuild = verifyBuildManifestArtifacts(['v1-test'], {
     requireLiveWorktreeMatch: releaseCandidate,
   });
@@ -460,11 +454,11 @@ export async function runCadWorkflowsSuite({
         await clickRibbonTab(page, 'Tools');
         assert(
           (await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').count()) >= 1,
-          'Graduated AI → Laser missing on Tools in Core mode',
+          'Graduated Illustrator → Laser missing on Tools in Core mode',
         );
         await clickRibbonTab(page, 'Home');
         assert(await page.locator('[data-testid="ribbon-draw-more"]').count() >= 1, 'Graduated Draw · More curves slide-out missing on Home in Core mode');
-        return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: graduated groups active (incl. AI Import / AI → Laser) & Preview-only groups (CAM, Split Parts, Scripting, Laser Cleanup, GD&T) gated off`;
+        return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: graduated groups active (incl. AI Import / Illustrator → Laser) & Preview-only groups (CAM, Split Parts, Scripting, Laser Cleanup, GD&T) gated off`;
       });
 
       await ensurePreviewFeaturesEnabled(page);
@@ -1299,6 +1293,14 @@ export async function runCadWorkflowsSuite({
         await page.waitForSelector('[data-testid="nest-sheet-w"]', { timeout: 4000 });
         const selMeta = await page.locator('.nest-header-meta').innerText();
         assert(/2 part\(s\) detected/i.test(selMeta), `Expected 2 selected parts, got: "${selMeta}"`);
+        // Unchanged 100x60 part remembers Qty=3 from earlier in this drawing; reset all to 1 for the 1/2 oversized check.
+        const bulk1 = page.locator('.nest-bulk-qty-btn', { hasText: /^×1$/ }).first();
+        if (await bulk1.isVisible().catch(() => false)) {
+          await bulk1.click();
+        } else {
+          const qtys = page.locator('[data-testid="nest-part-qty"]');
+          for (let i = 0; i < (await qtys.count()); i++) await qtys.nth(i).fill('1');
+        }
         await page.locator('[data-testid="nest-sheet-w"]').fill('250');
         await page.locator('[data-testid="nest-sheet-h"]').fill('250');
         await page.waitForFunction(
@@ -2505,10 +2507,13 @@ export async function runCadWorkflowsSuite({
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const recordHistory = process.argv.includes('--record-history');
-  const releaseCandidate = process.argv.includes('--release-candidate');
-  const onlyIdx = process.argv.indexOf('--only');
-  const only = onlyIdx > 0 ? process.argv[onlyIdx + 1] : undefined;
-  const res = await runCadWorkflowsSuite({ recordHistory, releaseCandidate, ...(only ? { only } : {}) });
-  process.exit(res.ok ? 0 : 1);
+  try {
+    const { recordHistory, releaseCandidate, only } = parseSuite08Args(process.argv.slice(2));
+    const res = await runCadWorkflowsSuite({ recordHistory, releaseCandidate, ...(only ? { only } : {}) });
+    process.exit(res.ok ? 0 : 1);
+  } catch (err) {
+    if (!(err instanceof Suite08ArgError)) throw err;
+    console.error(`[Suite 08] ${err.message}`);
+    process.exit(2);
+  }
 }

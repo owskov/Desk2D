@@ -5,7 +5,9 @@ import {
   withInputUnits,
   type CadUnit,
   type CommaReading,
+  type CommaRefuseReason,
   type TypedCommaMode,
+  type UcsState,
 } from '@core/index';
 import {
   cursorValueKind,
@@ -47,6 +49,8 @@ export interface CursorEntryContext {
   units?: CadUnit | null;
   /** User's saved "Comma on the command line" choice (null = unset). */
   commaMode?: TypedCommaMode | null;
+  /** Active 2D UCS (RECTANG aligns with UCS rotation + RECTANG Rotation option). */
+  ucs?: UcsState | null;
 }
 
 /** Local signed (width, height) delta from `base` to `target` in a box rotated by `rotRad`. */
@@ -154,20 +158,23 @@ function isExplicitCoordText(s: string): boolean {
 function parseRectLength(raw: string, units: CadUnit | null | undefined, allowDecimalComma: boolean): number | null {
   const s = raw.trim();
   if (!s || isExplicitCoordText(s)) return null;
-  if (s.includes(',') && !allowDecimalComma) return null;
+  if (s.includes(',')) {
+    // Match coords.ts decimal-comma rule: a comma is a decimal mark ONLY when followed by a digit (never "50,-90").
+    if (!allowDecimalComma || /,(?!\d)/.test(s)) return null;
+  }
   const parsed = withInputUnits(units ?? null, () => parseNumberExpr(s)).result;
   return parsed !== null && Number.isFinite(parsed) ? parsed : null;
 }
 
 export type RectCommaCheck =
   | { action: 'none'; readings: CommaReading[] }
-  | { action: 'ask'; sampleRaw: string }
+  | { action: 'ask'; sampleRaw: string; acceptsPoint: boolean }
   | { action: 'cli'; raw: string }
-  | { action: 'refuse'; raw: string; reason: 'decimal' | 'separator' };
+  | { action: 'refuse'; raw: string; reason?: CommaRefuseReason };
 
 /**
  * Check how commas typed into RECTANG / 2-corner box Width & Height fields interact with the user's
- * "Comma on the command line" preference (#252).
+ * "Comma on the command line" preference (#252 / komma-forvalg-tal-01 / 0d15c072c).
  */
 export function inspectRectCursorComma(
   state: ActiveCommandState,
@@ -186,11 +193,16 @@ export function inspectRectCursorComma(
   if (!wHasComma && !hHasComma) return { action: 'none', readings: [] };
 
   if (commaMode === 'decimal') {
+    // Single-field coordinate-only input like "50,-90", "12,5,3", "1.5,2.5" or "95,5, 52,25" follows the exact
+    // command-line rule (valid x,y -> point with history log; invalid list -> semicolon hint).
+    if (wHasComma && !h && parseRectLength(w, units, true) === null) {
+      return { action: 'cli', raw: w };
+    }
     const readings: CommaReading[] = [];
     for (const part of [w, h]) {
       if (!part || !part.includes(',')) continue;
       const val = parseRectLength(part, units, true);
-      if (val === null) return { action: 'refuse', raw: part, reason: 'decimal' };
+      if (val === null) return { action: 'refuse', raw: part };
       readings.push({ raw: part, as: 'number', value: val });
     }
     return { action: 'none', readings };
@@ -198,18 +210,20 @@ export function inspectRectCursorComma(
 
   if (commaMode === null) {
     const sample = wHasComma ? w : h;
-    if (isAmbiguousCommaNumber(sample) || parseRectLength(sample, units, true) !== null) {
-      return { action: 'ask', sampleRaw: sample };
+    const acceptsPoint = Boolean(wHasComma && !h);
+    if (isAmbiguousCommaNumber(sample)) {
+      return { action: 'ask', sampleRaw: sample, acceptsPoint };
     }
-    return { action: 'refuse', raw: sample, reason: 'separator' };
+    if (acceptsPoint) return { action: 'cli', raw: w };
+    return { action: 'refuse', raw: sample, reason: 'separator-number-only' };
   }
 
   // commaMode === 'separator'
   if (wHasComma && !h) {
-    // Classic CAD x,y opposite corner typed directly with DYN on (e.g. "100,200" in first field, second empty).
+    // Classic CAD x,y opposite corner typed directly with DYN on (e.g. "500,200" in first field, second empty).
     return { action: 'cli', raw: w };
   }
-  return { action: 'refuse', raw: wHasComma ? w : h, reason: 'separator' };
+  return { action: 'refuse', raw: wHasComma ? w : h, reason: 'separator-number-only' };
 }
 
 /**
@@ -224,6 +238,7 @@ export function resolveTypedRectPreviewCorner(
   heightText: string,
   units: CadUnit | null | undefined,
   commaMode: TypedCommaMode | null,
+  ucs?: UcsState | null,
 ): Point2D | null {
   if (!state || !base || !livePoint || !isRectSizeStep(state)) return null;
   const rawW = widthText.trim();
@@ -234,7 +249,7 @@ export function resolveTypedRectPreviewCorner(
   const wParsed = rawW ? parseRectLength(rawW, units, allowComma) : null;
   const hParsed = rawH ? parseRectLength(rawH, units, allowComma) : null;
   if ((rawW && wParsed === null) || (rawH && hParsed === null)) return null;
-  const rotRad = rectSizeRotationRad(state);
+  const rotRad = rectSizeRotationRad(state, ucs);
   const { dx: liveDx, dy: liveDy } = rectLocalDelta(base, livePoint, rotRad);
   const wVal = wParsed !== null ? applyRectAxisDirection(rawW, wParsed, liveDx) : liveDx;
   const hVal = hParsed !== null ? applyRectAxisDirection(rawH, hParsed, liveDy) : liveDy;
@@ -285,7 +300,7 @@ export function resolveCursorEntry(
     }
     const base = state.basePoint;
     if (!base) return { kind: 'none' };
-    const rotRad = rectSizeRotationRad(state);
+    const rotRad = rectSizeRotationRad(state, ctx.ucs);
     const liveDx = ctx.liveDx ?? (ctx.liveDist * Math.cos((ctx.liveAngleUcs * Math.PI) / 180));
     const liveDy = ctx.liveDy ?? (ctx.liveDist * Math.sin((ctx.liveAngleUcs * Math.PI) / 180));
     const wVal = wParsed !== null ? applyRectAxisDirection(rawDistOrig, wParsed, liveDx) : liveDx;

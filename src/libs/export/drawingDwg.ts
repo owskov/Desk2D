@@ -7,7 +7,8 @@ import { describeTitleFieldIssue } from '@core/titleBlockFile';
 import { describeBlockMetaDropped, describeLayoutViewportReport, writeDwgR2000WithReport } from '@dwg/r2000Writer';
 import { exportDocumentToDwgModern } from '@dwg/v4Writer';
 import { wireConnectionsLostOnSave } from '@core/wireNetExchange';
-import { arrayLossNote, arraysKeptNote, dimensionLinkLossNote, imageLossNote, pdfUnderlayLossNote } from './saveNotice';
+import { arrayLossNote, arraysKeptNote, blockClipLossNote, dimensionLinkLossNote, imageLossNote, pdfUnderlayLossNote } from './saveNotice';
+import { unreadableClipBlocks } from '@core/blockClip';
 import { pdfUnderlaysInDrawing } from '@core/pdfUnderlayExchange';
 import { imagesInDrawing } from '@core/imageExchange';
 
@@ -42,6 +43,9 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
   // Pictures are left out, never written as a frame (billede-i-dxf-01): named, with DXF and eTransmit to keep them.
   const images = imagesInDrawing(doc);
   if (images.count) notices.push(imageLossNote(images.names, images.count));
+  // Clips the opened file had but whose data could not be read (blok-beskaering-01): named, so the save asks first.
+  const lostClips = unreadableClipBlocks(doc);
+  if (lostClips.length) notices.push(blockClipLossNote(lostClips));
   if (report.skipped) notices.push('Objects omitted (' + Object.keys(report.skippedByType).join(', ') + ')');
   if (Object.keys(report.simplified).length) notices.push(loweredNote(report.simplified));
   for (const note of [describeLayoutViewportReport(report.layoutViewports), describeBlockMetaDropped(report.blockMetaDropped)]) {

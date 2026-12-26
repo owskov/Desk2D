@@ -357,6 +357,33 @@ export function withTypedCommaMode<T>(mode: TypedCommaMode, fn: () => T): { resu
   }
 }
 
+/** True while `withTypedCommaMode` is active (human-typed input on the command line or cursor field). */
+export function isTypedCommaModeActive(): boolean {
+  return typedCommaMode !== null;
+}
+
+/**
+ * Parse one numeric value (radius, height, distance, angle, factor, tolerance…) on a step that only takes a number.
+ * While a person's typed comma mode is active (`withTypedCommaMode`), delegates to `parseCadInput` so the comma
+ * choice (`separator` vs `decimal`) and its `CommaReading` tracking apply uniformly. Outside typed input (scripts,
+ * LISP, direct calls) falls back to `parseAngleExpr` / `parseNumberExpr` as before.
+ */
+export function parseCommandNumber(raw: string, isAngle = false): number | null {
+  const s = raw.trim();
+  if (!s) return null;
+  if (typedCommaMode !== null) {
+    const prevAngle = scopedAngleStep;
+    if (isAngle) scopedAngleStep = true;
+    try {
+      const parsed = parseCadInput(s);
+      return parsed.kind === 'number' ? parsed.value : null;
+    } finally {
+      scopedAngleStep = prevAngle;
+    }
+  }
+  return isAngle ? parseAngleExpr(s) : parseNumberExpr(s);
+}
+
 /** Run scripts, LISP and AI tool calls with the AutoCAD x,y reading, even when started from typed input. */
 export function withScriptCommaReading<T>(fn: () => T): T {
   const prevMode = typedCommaMode;
@@ -392,7 +419,8 @@ export function parseCadInput(
   if (!s) return { kind: 'empty' };
 
   const isRelative = s.startsWith('@');
-  const isAbsoluteForced = s.startsWith('#');
+  // '#' and AutoCAD's '*' (before a number) give world coordinates in a UCS: *400,0 is the world point (400, 0).
+  const isAbsoluteForced = s.startsWith('#') || /^\*\s*[-+.\d(]/.test(s);
   const body = isRelative || isAbsoluteForced ? s.slice(1).trim() : s;
   const origin = isRelative && basePoint ? basePoint : { x: 0, y: 0 };
   const ucsRot = !isAbsoluteForced && ucs ? ucs.rotation || 0 : 0;
@@ -449,12 +477,17 @@ export function parseCadInput(
   // Typed with the decimal comma choice: "12,5" and "-(2,5+1)" are numbers. Comma lists that could only be points
   // ("12,5,3", "@10,5") are refused instead of guessing which comma splits x and y; x;y and dist<angle work above.
   if (typedCommaMode === 'decimal' && body.includes(',') && !body.includes('<') && !body.includes(';')) {
-    const n = !isRelative && !isAbsoluteForced ? (scopedAngleStep ? parseAngleExpr(s) : parseNumberExpr(s)) : null;
+    // A decimal mark is followed by a digit. "50,-90", "50, -90" and "50,(-90)" can only be meant as x,y, never as
+    // the sum 50.-90 = -40, so they are treated like "12,5,3" (startup-cleanup-sprog-01).
+    const decimalCommas = !/,(?!\d)/.test(body);
+    const n = decimalCommas && !isRelative && !isAbsoluteForced ? (scopedAngleStep ? parseAngleExpr(s) : parseNumberExpr(s)) : null;
     if (n !== null) {
       noteCommaReading({ raw: s, as: 'number', value: n });
       return { kind: 'number', value: n };
     }
-    if (/^[-+\d.,\s]+$/.test(body)) {
+    const parts = body.split(',');
+    const onlyPoint = !decimalCommas && (parts.length === 2 || parts.length === 3) && parts.every((p) => parseArithmetic(p) !== null);
+    if (onlyPoint || /^[-+\d.,\s]+$/.test(body)) {
       noteCommaReading({ raw: s, as: 'rejected' });
       return { kind: 'keyword', keyword: s.toUpperCase() };
     }
@@ -463,12 +496,14 @@ export function parseCadInput(
   // Cartesian: x,y (UCS when plain, WCS when prefixed with '#', rotated delta when '@')
   if (body.includes(',')) {
     const parts = body.split(',');
-    // x,y or x,y,z (z ignored in 2D). Four or more parts are no coordinate: "20,5,3,25" typed with decimal commas
-    // must not quietly become the point (20, 5) (gns-tegn-01).
+    // x,y or x,y,z (z ignored in 2D, but z must be a real number so "95,5," is never read as (95, 5)).
+    // Four or more parts are no coordinate: "20,5,3,25" / "95,5, 52,25" typed with decimal commas must not quietly
+    // become (20, 5) or (95, 5) (gns-tegn-01, komma-forvalg-tal-01).
     if (parts.length === 2 || parts.length === 3) {
       const x = parseNumberExpr(parts[0]);
       const y = parseNumberExpr(parts[1]);
-      if (x !== null && y !== null) {
+      const zOk = parts.length === 2 || parseNumberExpr(parts[2]) !== null;
+      if (x !== null && y !== null && zOk) {
         let point: Point2D;
         if (isRelative && basePoint) {
           const c = Math.cos(ucsRot);
@@ -480,6 +515,10 @@ export function parseCadInput(
         if (typedCommaMode) noteCommaReading({ raw: s, as: 'point', point, ambiguous: isAmbiguousCommaNumber(s) });
         return { kind: 'point', point };
       }
+    }
+    if (typedCommaMode === 'separator' && /^[-+\d.,\s]+$/.test(body)) {
+      noteCommaReading({ raw: s, as: 'rejected' });
+      return { kind: 'keyword', keyword: s.toUpperCase() };
     }
   }
 
@@ -510,4 +549,12 @@ export function directDistancePoint(
     x: basePoint.x + (v.x / d) * distance,
     y: basePoint.y + (v.y / d) * distance,
   };
+}
+
+/**
+ * A comma is a decimal mark only when a digit follows it (same rule as command-line decimal input).
+ * Text like "50,", "50,-90", or "12, 5" has a comma not followed by a digit and is not a decimal number.
+ */
+export function hasOnlyDecimalCommas(raw: string): boolean {
+  return !/,(?!\d)/.test(raw);
 }

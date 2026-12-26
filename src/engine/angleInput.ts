@@ -21,11 +21,18 @@ export function isAngleInputStep(state: ActiveCommandState | null | undefined): 
     case 'RECTANG':
       return state.mode === 'WAIT_R';
     case 'UCS':
-      return state.mode === 'ANG';
+      return state.mode === 'ANG' || state.mode === 'ZROT';
+    case 'TEXT':
+      // The rotation question after the height (tekst-i-drejet-ucs-01); TEXT_ROTATION_STEP in commandRunner.ts.
+      return state.step === 3;
     case 'XLINE':
       return state.mode === 'A_WAIT';
     case 'PLACEBLOCK':
       return state.mode === 'ROTATE_INPUT';
+    case 'LENGTHEN':
+      // Percentage is a plain number (not an imperial length): 100-1/2 is 99.5 in inches/feet too.
+      // Delta and Total remain length steps.
+      return state.mode === 'WAIT_PERCENT' || state.mode === 'percent';
     case ENGRAVE_PLACE_COMMAND:
       return true;
     default:

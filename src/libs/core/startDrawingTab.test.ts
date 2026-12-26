@@ -78,3 +78,43 @@ describe('opening a file while the only tab is a new, empty drawing (faner-samme
     expect(placeOpenedTab([fresh, other], opened, 'start')).toEqual([fresh, other, opened]);
   });
 });
+
+describe('opening a file next to a template tab (skabelon-faner-gem-01)', () => {
+  const fromFileTemplate = tab('tpl-file', {
+    newDrawing: true,
+    sourceFileName: 'Drawing1.f2d',
+    fromTemplate: 'CompanyA2.f2dt',
+  });
+  const fromDwtTemplate = tab('tpl-dwt', {
+    newDrawing: true,
+    sourceFileName: 'Drawing1.f2d',
+    fromTemplate: 'CompanySheet.dwt',
+  });
+  const fromChosenTemplate = tab('tpl-chosen', {
+    newDrawing: true,
+    sourceFileName: 'Drawing1.f2d',
+    fromTemplate: 'Empty Floor Plan Sheet (mm, 1:50)',
+  });
+  const fromStartupTemplate = tab('start', {
+    fromTemplate: 'Empty Floor Plan Sheet (mm, 1:50)',
+  });
+
+  it.each([
+    ['.f2dt template', fromFileTemplate],
+    ['.dwt template', fromDwtTemplate],
+    ['chosen built-in template (A3 floor plan)', fromChosenTemplate],
+    ['startup chosen built-in template', fromStartupTemplate],
+  ] as const)('never replaces an untouched tab from a %s when opening another drawing', (_label, tplTab) => {
+    const opened = tab('opened', { sourceFileName: 'SecondDrawing.dxf' });
+    expect(isReplaceableOnlyTab([tplTab], 'start')).toBe(false);
+    expect(placeOpenedTab([tplTab], opened, 'start')).toEqual([tplTab, opened]);
+  });
+
+  it('keeps both tabs when opening a template file and a drawing together from an untouched blank start', () => {
+    const blank = tab('fresh', { newDrawing: true, sourceFileName: 'Drawing1.f2d' });
+    const second = tab('second', { sourceFileName: 'SecondDrawing.dxf' });
+    const afterTemplate = placeOpenedTab([blank], fromFileTemplate, 'start');
+    expect(afterTemplate).toEqual([fromFileTemplate]);
+    expect(placeOpenedTab(afterTemplate, second, 'start')).toEqual([fromFileTemplate, second]);
+  });
+});

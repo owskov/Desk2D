@@ -60,13 +60,13 @@ const DONE_CHIP = { label: 'Done (Enter)', labelDa: 'Afslut (Enter)', keyword: '
 
 /** Keywords each interactive state understands (anything else that is a command name interrupts it). */
 const STATE_KEYWORDS: Record<string, ReadonlySet<string>> = {
-  WALLOPENING: new Set(['DONE', 'D']),
-  ROOMTAG: new Set(['DONE', 'D', 'N', 'NAME', 'W']),
-  WIRECONNECT: new Set(['DONE', 'D', 'AUTO', 'A']),
+  WALLOPENING: new Set(['DONE', 'D', 'U']),
+  ROOMTAG: new Set(['DONE', 'D', 'N', 'NAME', 'W', 'U']),
+  WIRECONNECT: new Set(['DONE', 'D', 'AUTO', 'A', 'U']),
   WIREREPORT: new Set(['DONE', 'D']),
-  PLACEBLOCK: new Set(['DONE', 'D', 'R', 'R90', 'R-90', 'R270', 'A', 'ANGLE', 'ROTATE', 'S', 'SCALE', 'F', 'FLIP']),
+  PLACEBLOCK: new Set(['DONE', 'D', 'R', 'R90', 'R-90', 'R270', 'A', 'ANGLE', 'ROTATE', 'S', 'SCALE', 'F', 'FLIP', 'U']),
   // FILLET repeats after each corner and its result points to RESTORECORNER: typing that (or another command) starts it
-  FILLET: new Set(['R', 'RADIUS', 'P', 'POLYLINE', 'ZERO']),
+  FILLET: new Set(['R', 'RADIUS', 'P', 'POLYLINE', 'ZERO', 'U']),
 };
 
 /**
@@ -80,9 +80,11 @@ export function resolveInterruptingCommand(
   customAliases?: Record<string, string>,
 ): string | null {
   if (!state) return null;
+  const up = rawInput.trim().toUpperCase();
+  // U inside an active command belongs to in-command step undo (or free text), never top-level UNDO.
+  if (up === 'U') return null;
   // PDFCLIP stays open after a page change: a typed command name ends it, its own keywords (any language) do not.
   if (state.name === 'PDFCLIP') {
-    const up = rawInput.trim().toUpperCase();
     return !up || isPdfClipInput(up) || /^[-+@\d.(]/.test(up) ? null : resolveCommandName(up, customAliases);
   }
   const keywords = STATE_KEYWORDS[state.name];
@@ -91,7 +93,6 @@ export function resolveInterruptingCommand(
   if (state.name === 'ROOMTAG') return null;
   if (state.name === 'PLACEBLOCK' && (state.mode === 'ROTATE_INPUT' || state.mode === 'SCALE_INPUT')) return null;
   if (state.name === 'FILLET' && state.mode === 'R') return null; // typed text answers the radius prompt
-  const up = rawInput.trim().toUpperCase();
   if (!up || keywords.has(up) || /^[-+@\d.(]/.test(up)) return null;
   return resolveCommandName(up, customAliases);
 }

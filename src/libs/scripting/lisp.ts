@@ -18,6 +18,7 @@ import {
   allocateUniqueTableHandle,
   CadDocument,
   CadEntity,
+  defaultOffsetDistance,
   dxfTrueColorToHex,
   entityBBox,
   entityDistanceToPoint,
@@ -34,6 +35,7 @@ import {
   makeBaseProps,
   preserveViewLayerFlags,
   pruneStalePolylineTopologyConstraints,
+  remapLayerReferences,
   remapPolylineConstraintsByGeometryMatch,
   resolveAllTableHandles,
   resolveCommandName,
@@ -41,7 +43,9 @@ import {
   routeAndProtectActiveTrace,
   sampleSplineEntity,
   STYLE_HANDLE_PREFIX,
+  tableNameKey,
   TextStyle,
+  upsertDimStyle,
   withScriptCommaReading,
 } from '@core/index';
 import {
@@ -68,11 +72,13 @@ import {
   isObjectPickStep,
   startCommand,
   syncCommandStateWithDoc,
+  TEXT_HEIGHT_STEP,
 } from '../../engine/commandRunner';
 import { readTypedAngle } from '../../engine/angleInput';
 import { ARRAY_CLI_CMD, scriptArrayPreset, startArrayPrompts } from '../../engine/arrayCommandLine';
 import { isDashWord, scriptDashNoOptionsText, scriptDialogStopText } from '@core/scriptDialogStop';
-import { nextScriptEraseBuffer, restoreScriptErased, SCRIPT_OOPS_NOTHING, type ScriptEraseBuffer } from './scriptOops';
+import { nextEraseBuffer, restoreErased, type EraseBuffer } from '../../engine/eraseBuffer';
+import { SCRIPT_OOPS_NOTHING } from './scriptOops';
 
 export interface LispSymbol {
   __sym: string;
@@ -208,7 +214,7 @@ interface RuntimeCtx {
   prevSelection: Set<string>;
   activeCmd: ActiveCommandState | null;
   /** What the latest ERASE of this LISP run took away, for (command "OOPS") (erase-oops-alt). */
-  eraseBuffer?: ScriptEraseBuffer | null;
+  eraseBuffer?: EraseBuffer | null;
   output: string[];
   outputChars?: number;
   registeredCommands: Set<string>;
@@ -858,14 +864,48 @@ function restoreScriptFixedEntityGeometry(prev: CadEntity, next: CadEntity): Cad
 }
 
 function syncScriptTableFormulas(doc: CadDocument): CadDocument {
-  let changed = false;
-  const nextEntities = doc.entities.map((e) => {
-    if (e.type !== 'table' || !e.formulas || Object.keys(e.formulas).length === 0) return e;
-    const evaled = evaluateTableFormulas(e);
-    if (evaled !== e) changed = true;
-    return evaled;
+  const evalOpts = doc.dimStyle?.decimalSeparator ? { decimalSeparator: doc.dimStyle.decimalSeparator } : undefined;
+  const syncList = (list: CadEntity[]): { list: CadEntity[]; changed: boolean } => {
+    let changed = false;
+    const next = list.map((e) => {
+      if (e.type !== 'table') return e;
+      const hasFormula =
+        (e.formulas && Object.keys(e.formulas).length > 0) ||
+        e.cells.some((row) => row.some((cell) => cell.trim().startsWith('=')));
+      if (!hasFormula) return e;
+      const evaled = evaluateTableFormulas(e, evalOpts);
+      if (evaled !== e) changed = true;
+      return evaled;
+    });
+    return { list: changed ? next : list, changed };
+  };
+
+  const modelRes = syncList(doc.entities);
+  let layoutsChanged = false;
+  const nextLayouts = doc.layouts.map((l) => {
+    if (!l.paperEntities?.length) return l;
+    const res = syncList(l.paperEntities);
+    if (!res.changed) return l;
+    layoutsChanged = true;
+    return { ...l, paperEntities: res.list };
   });
-  return changed ? { ...doc, entities: nextEntities } : doc;
+  let blocksChanged = false;
+  let nextBlocks = doc.blocks;
+  for (const [k, blk] of Object.entries(doc.blocks)) {
+    const res = syncList(blk.entities);
+    if (res.changed) {
+      if (!blocksChanged) nextBlocks = { ...doc.blocks };
+      blocksChanged = true;
+      nextBlocks[k] = { ...blk, entities: res.list };
+    }
+  }
+  if (!modelRes.changed && !layoutsChanged && !blocksChanged) return doc;
+  return {
+    ...doc,
+    entities: modelRes.list,
+    layouts: layoutsChanged ? nextLayouts : doc.layouts,
+    blocks: blocksChanged ? nextBlocks : doc.blocks,
+  };
 }
 
 /**
@@ -1127,11 +1167,12 @@ function applyCmdResult(result: CommandActionResult, ctx: RuntimeCtx, sourceCmdN
       appendLispOutput(ctx, SCRIPT_OOPS_NOTHING);
       res = rest;
     } else {
-      const restored = restoreScriptErased(ctx.doc, buffer);
+      const restored = restoreErased(ctx.doc, buffer);
       ctx.eraseBuffer = null;
       res = { ...rest, docPatch: () => restored.doc, pushUndo: true };
     }
   }
+  const before = ctx.doc;
   let rejected = false;
   if (res.undoRedo === 'undo') {
     applyUndoOrRedoStep(ctx, 'undo');
@@ -1145,13 +1186,16 @@ function applyCmdResult(result: CommandActionResult, ctx: RuntimeCtx, sourceCmdN
       if (!applied) rejected = true;
     }
   }
-  if (!rejected) ctx.eraseBuffer = nextScriptEraseBuffer(ctx.eraseBuffer ?? null, res);
+  if (!rejected) ctx.eraseBuffer = nextEraseBuffer(before, ctx.eraseBuffer ?? null, res);
   if (!rejected && res.selection) {
     if (res.selection.size > 0) ctx.prevSelection = new Set(res.selection);
     ctx.selection = res.selection;
   }
   if (res.nextState === null && sourceCmdName !== 'SELECTALL') {
     ctx.selection = new Set();
+  }
+  if (!rejected && res.outcome?.tone === 'warn' && res.outcome.summary) {
+    appendLispOutput(ctx, res.outcome.summary);
   }
   if (res.exportAction) {
     ctx.requestedActions.push(res.exportAction);
@@ -1379,7 +1423,7 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
       }
       const startName = resolvedCmd;
       const begin = (sel: ReadonlySet<string>) =>
-        startName === ARRAY_CLI_CMD ? startArrayPrompts(ctx.doc, sel, arrayPreset) : startCommand(startName, ctx.doc, sel);
+        startName === ARRAY_CLI_CMD ? startArrayPrompts(ctx.doc, sel, arrayPreset) : startCommand(startName, ctx.doc, sel, { fromScript: true });
       let res = begin(ctx.selection);
       // Objects selected before the run act as PICKFIRST and skip "Select objects:". When the code passes its
       // own selection right after the command name (`(command "MOVE" ss "" p1 p2)`), ask for it instead.
@@ -1464,7 +1508,7 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
         if (firstEnt) {
           // For OFFSET object selection (empty entityIds), bind directly to the exact requested ename (never misses hollow shapes or overlapping geometry!)
           if (ctx.activeCmd.name === 'OFFSET' && (!ctx.activeCmd.entityIds || ctx.activeCmd.entityIds.length === 0)) {
-            const distance = ctx.activeCmd.numbers?.[0] ?? ctx.doc.settings.offsetDist ?? (ctx.doc.settings.units === 'in' ? 0.5 : 10);
+            const distance = ctx.activeCmd.numbers?.[0] ?? ctx.doc.settings.offsetDist ?? defaultOffsetDistance(ctx.doc.settings.units);
             ctx.activeCmd = {
               ...ctx.activeCmd,
               step: 1,
@@ -1530,14 +1574,23 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
       }
       return null;
     };
-    if (ctx.activeCmd.name === 'TEXT' && ctx.activeCmd.step === 1 && ai + 2 < args.length) {
+    // TEXT asks for the height after the point (tekst-i-drejet-ucs-01): a lone last argument there is the text, as
+    // before, and a quoted word is always the text.
+    if (ctx.activeCmd.name === 'TEXT' && ctx.activeCmd.step === TEXT_HEIGHT_STEP && ai + 1 >= args.length && (typeof arg === 'string' || isNumeric(arg))) {
+      const textArg = typeof arg === 'string' ? arg : String(asNumber(arg, 'command'));
+      const res = handleCommandInput({ ...ctx.activeCmd, step: 1, mode: undefined }, textArg, ctx.doc, null, 5, ctx.prevSelection);
+      const rejected = applyCmdResult(res, ctx, 'TEXT');
+      advanceActiveCmd(ctx, res, rejected);
+      continue;
+    }
+    if (ctx.activeCmd.name === 'TEXT' && (ctx.activeCmd.step === 1 || ctx.activeCmd.step === TEXT_HEIGHT_STEP) && ai + 2 < args.length) {
       const hVal = parseArgNum(arg);
       // The rotation is degrees as on the command line, also as text: "45-1/2" is 44.5 (vinkel-broek-og-valg-01).
       const rotArg = args[ai + 1];
       const rotText = typeof rotArg === 'string' && /^[+-]?[\d.(]/.test(rotArg.trim()) ? readTypedAngle(rotArg, ctx.doc.settings?.units ?? null) : null;
       const rotVal = rotText ? rotText.value : parseArgNum(rotArg);
       if (hVal !== null && hVal > 0 && rotVal !== null && typeof args[ai + 2] === 'string') {
-        const tweaked: ActiveCommandState = { ...ctx.activeCmd, numbers: [hVal, rotVal] };
+        const tweaked: ActiveCommandState = { ...ctx.activeCmd, step: 1, mode: undefined, numbers: [hVal, rotVal] };
         const ran = handleCommandInput(tweaked, args[ai + 2] as string, ctx.doc, null, 5, ctx.prevSelection);
         const res = rotText?.logs.length ? { ...ran, logs: [...rotText.logs, ...(ran.logs ?? [])] } : ran;
         const rejected = applyCmdResult(res, ctx, 'TEXT');
@@ -3013,77 +3066,8 @@ function createBuiltins(): Map<string, LispBuiltin> {
       const nextLayers = ctx.doc.layers.map((l, i) => (i === lIdx ? updatedLayer : l));
       let nextDoc: CadDocument = { ...ctx.doc, layers: nextLayers };
       if (nextName !== origLayer.name) {
-        const oldLower = origLayer.name.toLowerCase();
-        const remapLayerName = (nm: string): string => (nm.toLowerCase() === oldLower ? nextName : nm);
-        const remapEntity = <T extends CadEntity>(e: T): T => {
-          let next: CadEntity = e.layer.toLowerCase() === oldLower ? { ...e, layer: nextName } : e;
-          if (next.type === 'insert' && next.attributeOverrides) {
-            let changed = false;
-            const nextOverrides: NonNullable<typeof next.attributeOverrides> = {};
-            for (const [tag, ov] of Object.entries(next.attributeOverrides)) {
-              if (ov.layer && ov.layer.toLowerCase() === oldLower) {
-                nextOverrides[tag] = { ...ov, layer: nextName };
-                changed = true;
-              } else {
-                nextOverrides[tag] = ov;
-              }
-            }
-            if (changed) next = { ...next, attributeOverrides: nextOverrides };
-          }
-          return next as T;
-        };
-        const nextBlocks: CadDocument['blocks'] = {};
-        for (const [k, blk] of Object.entries(ctx.doc.blocks)) {
-          nextBlocks[k] = {
-            ...blk,
-            entities: blk.entities.map(remapEntity),
-            ...(blk.attDefs
-              ? {
-                  attDefs: blk.attDefs.map((ad) =>
-                    ad.layer && ad.layer.toLowerCase() === oldLower ? { ...ad, layer: nextName } : ad,
-                  ),
-                }
-              : {}),
-          };
-        }
-        nextDoc = {
-          ...nextDoc,
-          currentLayer: remapLayerName(ctx.doc.currentLayer),
-          entities: ctx.doc.entities.map(remapEntity),
-          blocks: nextBlocks,
-          ...(ctx.doc.layouts
-            ? {
-                layouts: ctx.doc.layouts.map((lay) => ({
-                  ...lay,
-                  ...(lay.paperEntities ? { paperEntities: lay.paperEntities.map(remapEntity) } : {}),
-                  ...(lay.viewports
-                    ? {
-                        viewports: lay.viewports.map((vp) => ({
-                          ...vp,
-                          frozenLayers: vp.frozenLayers.map(remapLayerName),
-                        })),
-                      }
-                    : {}),
-                })),
-              }
-            : {}),
-          ...(ctx.doc.layerStates
-            ? {
-                layerStates: ctx.doc.layerStates.map((ls) => ({
-                  ...ls,
-                  layers: ls.layers.map((sl) => (sl.name.toLowerCase() === oldLower ? { ...sl, name: nextName } : sl)),
-                })),
-              }
-            : {}),
-          ...(ctx.doc.traces
-            ? {
-                traces: ctx.doc.traces.map((tr) => ({
-                  ...tr,
-                  entities: tr.entities.map(remapEntity),
-                })),
-              }
-            : {}),
-        };
+        const oldKey = tableNameKey(origLayer.name);
+        nextDoc = remapLayerReferences(nextDoc, (nm) => (tableNameKey(nm) === oldKey ? nextName : undefined));
       }
       return applyProtectedDocMutation(ctx, nextDoc, true) ? alist : null;
     }
@@ -3652,28 +3636,28 @@ function createBuiltins(): Map<string, LispBuiltin> {
         const n = requireNum(0, undefined, true);
         pushScriptUndoEntry(ctx, ctx.doc);
         ctx.mutationSeq++;
-        ctx.doc = { ...ctx.doc, dimStyle: { ...ctx.doc.dimStyle, scale: n } };
+        ctx.doc = upsertDimStyle(ctx.doc, { ...ctx.doc.dimStyle, scale: n }, true);
         return makeReal(ctx.doc.dimStyle.scale);
       }
       case 'DIMTXT': {
         const n = requireNum(0, undefined, true);
         pushScriptUndoEntry(ctx, ctx.doc);
         ctx.mutationSeq++;
-        ctx.doc = { ...ctx.doc, dimStyle: { ...ctx.doc.dimStyle, textHeight: n } };
+        ctx.doc = upsertDimStyle(ctx.doc, { ...ctx.doc.dimStyle, textHeight: n }, true);
         return makeReal(ctx.doc.dimStyle.textHeight);
       }
       case 'DIMASZ': {
         const n = requireNum(0, undefined, true);
         pushScriptUndoEntry(ctx, ctx.doc);
         ctx.mutationSeq++;
-        ctx.doc = { ...ctx.doc, dimStyle: { ...ctx.doc.dimStyle, arrowSize: n } };
+        ctx.doc = upsertDimStyle(ctx.doc, { ...ctx.doc.dimStyle, arrowSize: n }, true);
         return makeReal(ctx.doc.dimStyle.arrowSize);
       }
       case 'DIMDEC': {
         const n = requireInt(0, 8);
         pushScriptUndoEntry(ctx, ctx.doc);
         ctx.mutationSeq++;
-        ctx.doc = { ...ctx.doc, dimStyle: { ...ctx.doc.dimStyle, precision: n } };
+        ctx.doc = upsertDimStyle(ctx.doc, { ...ctx.doc.dimStyle, precision: n }, true);
         return ctx.doc.dimStyle.precision;
       }
       case 'CMDECHO': { const n = requireInt(0, 1); patchSettings({ cmdecho: n }); return n; }

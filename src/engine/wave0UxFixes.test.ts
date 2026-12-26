@@ -18,7 +18,13 @@ describe('UX Wave 0 regression invariants', () => {
     expect(isCommandTextStep(s0.nextState!)).toBe(false);
     const s1 = handleCommandPoint(s0.nextState!, { x: 10, y: 20 }, doc, 1);
     expect(s1.nextState).toBeTruthy();
-    expect(isCommandTextStep(s1.nextState!)).toBe(true);
+    // tekst-i-drejet-ucs-01: height, then rotation (Enter keeps each); a word typed there is the text, spaces included.
+    expect(isCommandTextStep(s1.nextState!)).toBe(false);
+    expect(isCommandTextStep(s1.nextState!, 'Hello')).toBe(true);
+    expect(isCommandTextStep(s1.nextState!, '5')).toBe(false);
+    const s2 = handleCommandInput(s1.nextState!, '', doc, null, 1);
+    const s3 = handleCommandInput(s2.nextState!, '', doc, null, 1);
+    expect(isCommandTextStep(s3.nextState!)).toBe(true);
   });
 
   it('PLINE commits all drawn segments cleanly when finished with >= 2 vertices (matching Esc keep-segments)', () => {

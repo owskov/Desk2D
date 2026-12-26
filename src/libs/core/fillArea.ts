@@ -1,7 +1,8 @@
 import { booleanLoops2D, dist, filterHatchLoopsByIslandMode, isBBoxValid, Point2D, pointInPolygon, polarPoint, polygonArea, polygonBooleanArea, type ExactLoopArea } from '@geom/index';
 import type { AssociativeFillBoundary, CadDocument, CadEntity, CircleEntity, GradientStyle, Layer, RegionEntity } from './types';
-import { createId, detectEnclosedLoops, entityBBox, entityDistanceToPoint, exactFillLoopTags, extractClosedLoop, makeBaseProps } from './entityOps';
+import { createId, detectEnclosedLoops, entityBBox, entityDistanceToPoint, exactFillLoopTags, extractClosedLoop, extractLooseClosedLoops, getTracedLoopSourceIds, makeBaseProps } from './entityOps';
 import { isEntityVisible } from './colors';
+import { ucsRotationDeg } from './coords';
 import { detectEnclosedLoopsWithGapTol } from './v4ModifyOps';
 
 /**
@@ -16,6 +17,8 @@ export interface FillAreaResult {
   loops: Point2D[][];
   /** Closed source entity per loop (null when the loop was traced from loose segments). */
   associativeIds: (string | null)[];
+  /** Composite boundary source entity ID groups per loop (when a loop was traced from loose entities). */
+  associativeLoopGroups?: (string[] | null)[];
   usedGapBridge: boolean;
   /** The area is (a piece of) a region, which is never a live boundary source. */
   fromRegion?: boolean;
@@ -53,6 +56,17 @@ export function maxSafeAutoHatchGap(units: CadDocument['settings']['units']): nu
   }
 }
 
+let fillAreaWorkSteps = 0;
+
+/** Reset/read deterministic inner-loop work counter for fill-area geometry algorithms. */
+export function resetFillAreaWorkSteps(): void {
+  fillAreaWorkSteps = 0;
+}
+
+export function getFillAreaWorkSteps(): number {
+  return fillAreaWorkSteps;
+}
+
 const refinedFillBoundaries = new WeakSet<Point2D[]>();
 
 /** Even-odd point-in-region test over outer + hole loops. */
@@ -87,6 +101,7 @@ export function matchLoopsToSources(doc: CadDocument, loops: readonly Point2D[][
     const tol = Math.min(0.25, Math.max(1e-9, Math.hypot(lb.x1 - lb.x0, lb.y1 - lb.y0) * 1e-4));
     let best: { id: string; diff: number } | null = null;
     for (const src of closedSources) {
+      fillAreaWorkSteps++;
       if (used.has(src.id)) continue;
       const circleMatch = matchSampledCircles(l, src.loop);
       if (circleMatch !== null) {
@@ -407,11 +422,16 @@ export function detectFillArea(
   const traced = picked === detected.loops;
   const fromCircle = picked !== region;
   const associativeIds = traced || fromCircle ? matchLoopsToSources(view, loops) : loops.map(() => null);
+  const rawGroups = traced || fromCircle
+    ? loops.map((l, i) => (associativeIds[i] ? null : (getTracedLoopSourceIds(l) ?? null)))
+    : loops.map(() => null);
+  const associativeLoopGroups = rawGroups.some((g) => g !== null && g.length > 0) ? rawGroups : undefined;
   const byId = new Map(view.entities.map((e) => [e.id, e] as const));
   const exactLoops = exactFillLoopTags(view, loops, associativeIds.map((id) => (id ? byId.get(id) ?? null : null)));
   return {
     loops,
     associativeIds,
+    ...(associativeLoopGroups ? { associativeLoopGroups } : {}),
     usedGapBridge: traced && detected.usedGapBridge,
     fromRegion: !traced && !fromCircle,
     ...(exactLoops ? { exactLoops } : {}),
@@ -443,6 +463,11 @@ export function insertFillInDrawOrder(
   for (const id of boundaryIds ?? []) if (id) explicitIds.add(id);
   if ((fill.type === 'hatch' || fill.type === 'gradient') && fill.associativeIds) {
     for (const id of fill.associativeIds) if (id) explicitIds.add(id);
+  }
+  if ((fill.type === 'hatch' || fill.type === 'gradient') && fill.associativeLoopGroups) {
+    for (const group of fill.associativeLoopGroups) {
+      if (group) for (const id of group) if (id) explicitIds.add(id);
+    }
   }
 
   let boundaryIdx = entities.length;
@@ -520,6 +545,7 @@ export function buildOneShotGapFill(
   if (!detected.loops || detected.loops.length === 0) return null;
   const base = makeBaseProps(doc);
   const assocIds = detected.associativeIds;
+  const assocGroups = detected.associativeLoopGroups;
   const hasAnyAssoc = assocIds.some((id) => id !== null);
   if (opts.command === 'GRADIENT') {
     const entity: CadEntity = {
@@ -533,6 +559,7 @@ export function buildOneShotGapFill(
       angle: doc.settings.gradientAngle ?? 0,
       opacity: doc.settings.gradientOpacity ?? 0.85,
       ...(hasAnyAssoc ? { associativeIds: assocIds } : {}),
+      ...(assocGroups ? { associativeLoopGroups: assocGroups } : {}),
       ...(detected.exactLoops ? { exactLoops: detected.exactLoops } : {}),
     };
     return { entity, loopCount: detected.loops.length };
@@ -544,10 +571,12 @@ export function buildOneShotGapFill(
     loops: detected.loops,
     pattern: doc.settings.hatchPattern,
     scale: doc.settings.hatchScale,
-    angle: doc.settings.hatchAngle,
+    // The pattern angle is from the UCS X axis, as in AutoCAD LT (tekst-i-drejet-ucs-01).
+    angle: doc.settings.hatchAngle + ucsRotationDeg(doc.ucs),
     islandMode: doc.settings.hatchIslandMode ?? 'normal',
     ...(opts.customPatternName ? { customPatternName: opts.customPatternName } : {}),
     ...(hasAnyAssoc ? { associativeIds: assocIds } : {}),
+    ...(assocGroups ? { associativeLoopGroups: assocGroups } : {}),
     ...(detected.exactLoops ? { exactLoops: detected.exactLoops } : {}),
   };
   return { entity, loopCount: detected.loops.length };
@@ -853,6 +882,7 @@ function distToSegment(p: Point2D, a: Point2D, b: Point2D): number {
 
 function distToLoop(p: Point2D, loop: readonly Point2D[]): number {
   let best = Infinity;
+  fillAreaWorkSteps += loop.length;
   for (let i = 0; i < loop.length; i++) {
     const d = distToSegment(p, loop[i], loop[(i + 1) % loop.length]);
     if (d < best) best = d;
@@ -886,6 +916,7 @@ function loopBoundaryTolerance(a: readonly Point2D[], b: readonly Point2D[]): nu
 }
 
 function loopInside(inner: readonly Point2D[], outer: readonly Point2D[]): boolean {
+  fillAreaWorkSteps += inner.length + outer.length;
   const tolerance = loopBoundaryTolerance(inner, outer);
   if (!inner.every((p) => pointInPolygon(p, outer) || distToLoop(p, outer) <= tolerance)) return false;
   // Vertices inside are not enough for a concave outer (a rectangle laid across the opening of a U has
@@ -912,6 +943,7 @@ function loopsCross(a: readonly Point2D[], b: readonly Point2D[], tolerance = lo
     const q = a[(i + 1) % na];
     const ax0 = Math.min(p.x, q.x), ax1 = Math.max(p.x, q.x), ay0 = Math.min(p.y, q.y), ay1 = Math.max(p.y, q.y);
     for (let j = 0; j < nb; j++) {
+      fillAreaWorkSteps++;
       const r = b[j];
       const t = b[(j + 1) % nb];
       if (Math.max(r.x, t.x) < ax0 || Math.min(r.x, t.x) > ax1 || Math.max(r.y, t.y) < ay0 || Math.min(r.y, t.y) > ay1) continue;
@@ -947,7 +979,10 @@ function componentsOf(loops: readonly Point2D[][]): FillComponent[] {
     .sort((a, b) => b.area - a.area);
   const comps: FillComponent[] = [];
   // Box prefilter before every point-in-polygon walk (a region with hundreds of holes stays fast).
-  const depthOf = (i: number) => items.slice(0, i).filter((o) => boxContains(o.box, items[i].box) && loopInside(items[i].l, o.l)).length;
+  const depthOf = (i: number) => items.slice(0, i).filter((o) => {
+    fillAreaWorkSteps++;
+    return boxContains(o.box, items[i].box) && loopInside(items[i].l, o.l);
+  }).length;
   items.forEach((it, i) => {
     if (depthOf(i) % 2 === 0) {
       comps.push({ outer: it.l, holes: [], area: it.area, box: it.box });
@@ -972,10 +1007,8 @@ function componentsOf(loops: readonly Point2D[][]): FillComponent[] {
 export function groupSelectedFillAreas(ents: readonly CadEntity[]): Point2D[][][] {
   // 1. Pieces (outer + own holes) of every selected shape; duplicate outlines count once.
   let comps: FillComponent[] = [];
-  for (const e of ents) {
-    if (e.type === 'hatch' || e.type === 'gradient') continue;
-    const loops = entityFillLoops(e);
-    if (!loops) continue;
+  const openEntities: CadEntity[] = [];
+  const addLoops = (loops: Point2D[][]) => {
     for (const c of componentsOf(loops)) {
       const dup = comps.findIndex((o) => matchSampledCircles(o.outer, c.outer) ?? (sameBoxAndArea(o, c) && sameLoop(o.outer, c.outer)));
       const prior = comps[dup];
@@ -984,6 +1017,21 @@ export function groupSelectedFillAreas(ents: readonly CadEntity[]): Point2D[][][
         ? preferCoincidentCirclePiece(c, prior)
         : c.holes.length > prior.holes.length) comps[dup] = c;
     }
+  };
+  for (const e of ents) {
+    if (e.type === 'hatch' || e.type === 'gradient') continue;
+    const loops = entityFillLoops(e);
+    if (!loops) {
+      if (e.type === 'line' || e.type === 'arc' || e.type === 'polyline' || e.type === 'spline' || e.type === 'ellipse') {
+        openEntities.push(e);
+      }
+      continue;
+    }
+    addLoops(loops);
+  }
+  if (openEntities.length >= 2) {
+    const { loops: looseLoops } = extractLooseClosedLoops(openEntities);
+    for (const loop of looseLoops) addLoops([loop]);
   }
   const circles = ents.filter((e) => e.type === 'circle');
   comps = refineSampledFillBoundaries(comps.map((c) => c.holes.length > 0
@@ -1247,9 +1295,15 @@ export function countSelectedHoles(ents: readonly CadEntity[], areas: readonly P
       if (outers.some((o) => matchSampledCircles(o.l, c.outer)
         || (boxContains(o.box, c.box, tol) && boxContains(c.box, o.box, tol) && sameLoop(o.l, c.outer)))) return false;
       if (holes.some((x) => matchSampledCircles(x.h, c.outer))) return true;
-      const around = holes.filter((x) => boxContains(x.box, c.box, tol));
+      const around = holes.filter((x) => {
+        fillAreaWorkSteps++;
+        return boxContains(x.box, c.box, tol);
+      });
       if (around.some((x) => sameLoop(x.h, c.outer))) return true;
-      return around.some((x) => polygonBooleanArea(booleanLoops2D([c.outer], [x.h], 'intersect')) >= 0.99 * c.area);
+      return around.some((x) => {
+        fillAreaWorkSteps += c.outer.length + x.h.length;
+        return polygonBooleanArea(booleanLoops2D([c.outer], [x.h], 'intersect')) >= 0.99 * c.area;
+      });
     });
     if (hit) n++;
   }

@@ -5,7 +5,7 @@ type Snapshot = { text: string; caret: number };
 
 // Chromium shares native undo history across the whole document. Keep these
 // editors independent, including when returning to an empty, deleted draft.
-export function useFieldHistory(value: string, apply: (text: string) => void, idleIsDrawing = false) {
+export function useFieldHistory(value: string, apply: (text: string) => void, idleIsDrawing = false, separateLetters = false) {
   const history = useRef({
     text: value, undo: [] as Snapshot[], redo: [] as Snapshot[],
     group: '', last: 0, caret: 0,
@@ -27,7 +27,9 @@ export function useFieldHistory(value: string, apply: (text: string) => void, id
     if (old === text) return;
     const now = performance.now();
     const before = type === 'deleteContentForward' ? caret : Math.max(0, caret + old.length - text.length);
-    const group = /^(insertText|insertCompositionText|deleteContentBackward|deleteContentForward)$/.test(type) ? type : '';
+    // A continuous run of typing can be an entire CAD label. Keep each insertion reversible,
+    // but preserve a single paste or composition as a unit.
+    const group = separateLetters && type === 'insertText' ? '' : /^(insertText|insertCompositionText|deleteContentBackward|deleteContentForward)$/.test(type) ? type : '';
     if (!group || state.group !== group || now - state.last > 1000 || state.caret !== before) {
       state.undo.push({ text: old, caret: Math.min(old.length, before) });
       if (state.undo.length > 100) state.undo.shift();

@@ -38,6 +38,14 @@ function rectBounds(ent: PolylineEntity) {
   return { minX, maxX, minY, maxY, w: maxX - minX, h: maxY - minY };
 }
 
+function rectEdges(ent: PolylineEntity) {
+  const [v0, v1, v2] = ent.vertices;
+  const e1 = Math.hypot(v1.x - v0.x, v1.y - v0.y);
+  const e2 = Math.hypot(v2.x - v1.x, v2.y - v1.y);
+  const angleDeg = ((Math.atan2(v1.y - v0.y, v1.x - v0.x) * 180) / Math.PI + 360) % 360;
+  return { e1, e2, angleDeg, v0 };
+}
+
 function commitRectDyn(
   state: ActiveCommandState,
   doc: CadDocument,
@@ -47,7 +55,7 @@ function commitRectDyn(
   opts: Partial<CursorEntryContext> = {},
 ) {
   const base = state.basePoint!;
-  const rotRad = rectSizeRotationRad(state);
+  const rotRad = rectSizeRotationRad(state, doc.ucs);
   const { dx, dy } = rectLocalDelta(base, cursor, rotRad);
   const entry = resolveCursorEntry(state, wText, hText, {
     liveDist: Math.hypot(cursor.x - base.x, cursor.y - base.y),
@@ -57,6 +65,7 @@ function commitRectDyn(
     liveDy: dy,
     units: doc.settings.units,
     commaMode: opts.commaMode ?? 'separator',
+    ucs: doc.ucs,
     ...opts,
   });
   if (entry.kind === 'click') {
@@ -207,13 +216,18 @@ describe('RECTANG dynamic Width/Height entry (K2)', () => {
       minX: 10, maxX: 510, minY: 20, maxY: 220, w: 500, h: 200,
     });
 
-    // Rotated UCS (30 deg, shifted origin): 500 Tab 200 still yields exact 500 x 200!
+    // Rotated UCS (30 deg, shifted origin): RECTANG aligns with the 30° UCS axes and 500 Tab 200 yields exact 500 x 200!
     const ucsDoc = createBlankDocument('Ucs', 'mm');
     ucsDoc.ucs = { origin: { x: 50, y: 25 }, rotation: Math.PI / 6 };
     const ucsState = startRectAfterFirstCorner(ucsDoc, { x: 10, y: 20 });
     const ucsRes = commitRectDyn(ucsState, ucsDoc, { x: 200, y: 150 }, '500', '200').res!;
     const ucsRect = ucsRes.docPatch!(ucsDoc).entities[0] as PolylineEntity;
-    expect(rectBounds(ucsRect)).toMatchObject({ minX: 10, maxX: 510, minY: 20, maxY: 220, w: 500, h: 200 });
+    const ucsE = rectEdges(ucsRect);
+    expect(ucsE.v0.x).toBeCloseTo(10, 6);
+    expect(ucsE.v0.y).toBeCloseTo(20, 6);
+    expect(ucsE.e1).toBeCloseTo(500, 6);
+    expect(ucsE.e2).toBeCloseTo(200, 6);
+    expect(ucsE.angleDeg).toBeCloseTo(30, 6);
 
     // Dimensions (D) option still works as before
     const dStep1 = handleCommandInput(plainState, 'D', doc, null, 0.5).nextState!;
@@ -269,32 +283,74 @@ describe('RECTANG dynamic Width/Height entry (K2)', () => {
     expect(pt).toEqual({ kind: 'point', point: { x: 74, y: 40 } });
   });
 
-  it('respects user comma choice (decimal, separator, unset)', () => {
+  it('respects user comma choice and shared decimal-comma rule (500,5 / 200,25 / 500,200 / 50,-90)', () => {
     const doc = createBlankDocument('Comma', 'mm');
     const state = startRectAfterFirstCorner(doc, { x: 0, y: 0 });
 
     // Decimal mode: 500,5 Tab 200,25 -> 500.5 x 200.25
-    expect(inspectRectCursorComma(state, '500,5', '200,25', 'decimal', 'mm').action).toBe('none');
+    expect(inspectRectCursorComma(state, '500,5', '200,25', 'decimal', 'mm')).toEqual({
+      action: 'none',
+      readings: [
+        { raw: '500,5', as: 'number', value: 500.5 },
+        { raw: '200,25', as: 'number', value: 200.25 },
+      ],
+    });
     const decRect = commitRectDyn(state, doc, { x: 100, y: 100 }, '500,5', '200,25', { commaMode: 'decimal' })
       .res!.docPatch!(doc).entities[0] as PolylineEntity;
     expect(rectBounds(decRect).w).toBeCloseTo(500.5, 9);
     expect(rectBounds(decRect).h).toBeCloseTo(200.25, 9);
 
-    // Decimal mode with only Width: 500,5 -> Width 500.5 x live Height 80
-    const decOne = commitRectDyn(state, doc, { x: 100, y: 80 }, '500,5', '', { commaMode: 'decimal' })
+    // Decimal mode with only Width "500,200": decimal number 500.2 x live Height 80
+    expect(inspectRectCursorComma(state, '500,200', '', 'decimal', 'mm')).toEqual({
+      action: 'none',
+      readings: [{ raw: '500,200', as: 'number', value: 500.2 }],
+    });
+    const decOne = commitRectDyn(state, doc, { x: 100, y: 80 }, '500,200', '', { commaMode: 'decimal' })
       .res!.docPatch!(doc).entities[0] as PolylineEntity;
-    expect(rectBounds(decOne).w).toBeCloseTo(500.5, 9);
+    expect(rectBounds(decOne).w).toBeCloseTo(500.2, 9);
     expect(rectBounds(decOne).h).toBeCloseTo(80, 9);
 
-    // Unset (null): asks the one-time comma dialog
-    expect(inspectRectCursorComma(state, '500,5', '200,25', null, 'mm')).toMatchObject({ action: 'ask', sampleRaw: '500,5' });
-    expect(inspectRectCursorComma(state, '500,5', '', null, 'mm')).toMatchObject({ action: 'ask', sampleRaw: '500,5' });
-    expect(inspectRectCursorComma(state, '', '200,5', null, 'mm')).toMatchObject({ action: 'ask', sampleRaw: '200,5' });
+    // Decimal mode with comma NOT followed by a digit (0d15c072c): "50,-90" is never read as 50.-90 = -40.
+    expect(inspectRectCursorComma(state, '50,-90', '', 'decimal', 'mm')).toEqual({ action: 'cli', raw: '50,-90' });
+    expect(inspectRectCursorComma(state, '50,-90', '200', 'decimal', 'mm')).toEqual({ action: 'refuse', raw: '50,-90' });
+    expect(inspectRectCursorComma(state, '500', '50,-90', 'decimal', 'mm')).toEqual({ action: 'refuse', raw: '50,-90' });
 
-    // Separator mode: single Width "100,200" is classic x,y point via CLI; two-field comma is refused cleanly
-    expect(inspectRectCursorComma(state, '100,200', '', 'separator', 'mm')).toEqual({ action: 'cli', raw: '100,200' });
-    expect(inspectRectCursorComma(state, '500,5', '200', 'separator', 'mm')).toMatchObject({ action: 'refuse', raw: '500,5' });
-    expect(inspectRectCursorComma(state, '500', '200,5', 'separator', 'mm')).toMatchObject({ action: 'refuse', raw: '200,5' });
+    // Unset (null): asks the one-time comma dialog for ambiguous comma numbers; acceptsPoint reflects single vs two-field
+    expect(inspectRectCursorComma(state, '500,5', '200,25', null, 'mm')).toEqual({
+      action: 'ask',
+      sampleRaw: '500,5',
+      acceptsPoint: false,
+    });
+    expect(inspectRectCursorComma(state, '500,200', '', null, 'mm')).toEqual({
+      action: 'ask',
+      sampleRaw: '500,200',
+      acceptsPoint: true,
+    });
+    expect(inspectRectCursorComma(state, '', '200,25', null, 'mm')).toEqual({
+      action: 'ask',
+      sampleRaw: '200,25',
+      acceptsPoint: false,
+    });
+    // Non-ambiguous comma inputs when unset never open the dialog with NaN
+    expect(inspectRectCursorComma(state, '50,-90', '', null, 'mm')).toEqual({ action: 'cli', raw: '50,-90' });
+    expect(inspectRectCursorComma(state, '12,5+3', '200', null, 'mm')).toEqual({
+      action: 'refuse',
+      raw: '12,5+3',
+      reason: 'separator-number-only',
+    });
+
+    // Separator mode: single Width "500,200" is classic x,y point via CLI; two-field or Height comma uses shared refusal reason
+    expect(inspectRectCursorComma(state, '500,200', '', 'separator', 'mm')).toEqual({ action: 'cli', raw: '500,200' });
+    expect(inspectRectCursorComma(state, '500,5', '200,25', 'separator', 'mm')).toEqual({
+      action: 'refuse',
+      raw: '500,5',
+      reason: 'separator-number-only',
+    });
+    expect(inspectRectCursorComma(state, '500', '200,25', 'separator', 'mm')).toEqual({
+      action: 'refuse',
+      raw: '200,25',
+      reason: 'separator-number-only',
+    });
   });
 
   it('applies the same Width/Height behavior to ZOOM window while keeping LINE/PLINE polar', () => {

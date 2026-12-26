@@ -233,6 +233,98 @@ export default {
         return 'Saved as .f2d and reopened with the rule on the left edge';
       });
 
+      await recordStep('K1: Parametric rectangle + centered hole stays rectangular after .f2d reopen, rejected 2nd click changes nothing',
+        'RECTANG 120×80 + CIRCLE R15 > Bredde/Hoejde/HulR > 160×100 > rejected DCVERT 2nd click > center hole (circle first) > .f2d reopen > Bredde=140 > Re-solve all',
+        'Rejected 2nd click changes nothing; centering moves hole not plate; reopened 140×100 stays exact rectangle with 5/5 satisfied', async () => {
+          await figure(['RECTANG', '0,0', '120,80', 'CIRCLE', '60,40', '15'], ['-40,-30', '220,130']);
+          // Open Parameters and add Bredde, Hoejde, HulR
+          await clickRibbonTab(page, 'Parametric');
+          await page.locator('.cad-ribbon-strip [data-ribbon-cmd="PARAMETERS"]').first().click();
+          await page.getByTestId('param-new-name').waitFor({ state: 'visible', timeout: 4000 });
+          for (const [n, v] of [['Bredde', '120'], ['Hoejde', '80'], ['HulR', '15']]) {
+            await page.getByTestId('param-new-name').fill(n);
+            await page.getByTestId('param-new-expr').fill(v);
+            await page.getByTestId('param-set-btn').click();
+            await waitRaf(page);
+          }
+          await escapeAll();
+
+          // Bind top edge = Bredde, right edge = Hoejde, circle radius = HulR
+          await ribbon('DCDISTANCE');
+          await clickWorld(60, 80);
+          await typeValue('Bredde');
+          await ribbon('DCVERT');
+          await clickWorld(120, 40);
+          await typeValue('Hoejde');
+          await ribbon('DCRADIUS');
+          await clickWorld(75, 40);
+          await typeValue('HulR');
+
+          // Resize to 160x100 via Parameters
+          await clickRibbonTab(page, 'Parametric');
+          await page.locator('.cad-ribbon-strip [data-ribbon-cmd="PARAMETERS"]').first().click();
+          await page.getByTestId('param-var-expr-Bredde').fill('160');
+          await page.getByTestId('param-var-expr-Bredde').press('Enter');
+          await waitRaf(page);
+          await page.getByTestId('param-var-expr-Hoejde').fill('100');
+          await page.getByTestId('param-var-expr-Hoejde').press('Enter');
+          await waitRaf(page);
+          await escapeAll();
+          assert(same(corners(await poly()), [[0, 0], [160, 0], [160, 100], [0, 100]]), `Expected 160x100, got ${JSON.stringify(corners(await poly()))}`);
+
+          // Rejected 2nd click in DCVERT (click left edge, then inside circle, then type Hoejde/2) -> must NOT bend plate!
+          await ribbon('DCVERT');
+          await clickWorld(0, 50);
+          await clickWorld(60, 40);
+          await typeValue('Hoejde/2');
+          await escapeAll();
+          assert((await cons()).length === 3, `Rejected 2nd click must add 0 rules, got ${(await cons()).length}`);
+          assert(same(corners(await poly()), [[0, 0], [160, 0], [160, 100], [0, 100]]), `Rejected 2nd click moved plate: ${JSON.stringify(corners(await poly()))}`);
+
+          // Center hole clicking CIRCLE RIM FIRST, PLATE SECOND -> hole moves to (80,50), plate stays at (0,0)
+          await ribbon('DCHORIZ');
+          await clickWorld(75, 40);
+          await clickWorld(0, 50);
+          await typeValue('Bredde/2');
+          await ribbon('DCVERT');
+          await clickWorld(80, 55);
+          await clickWorld(80, 0);
+          await typeValue('Hoejde/2');
+          assert(same(corners(await poly()), [[0, 0], [160, 0], [160, 100], [0, 100]]), `Hole centering moved plate: ${JSON.stringify(corners(await poly()))}`);
+          const cirCentered = (await getActiveDoc(page)).entities.find((e) => e.type === 'circle');
+          assert(near(cirCentered.center.x, 80, 1e-3) && near(cirCentered.center.y, 50, 1e-3), `Hole must be at (80,50), got ${JSON.stringify(cirCentered.center)}`);
+
+          // Save as .f2d and reopen
+          await cli.press('Control+Shift+s');
+          await page.getByTestId('save-as-filename-input').fill('k1-param-rect');
+          await page.getByTestId('save-as-fmt-f2d').click();
+          await page.getByTestId('save-as-confirm-btn').click();
+          await page.waitForFunction(() => /^k1-param-rect\.f2d(?! \*)/.test(document.querySelector('.doc-tab.active')?.getAttribute('title') ?? ''), null, { timeout: 8000 });
+          const bytes = await page.evaluate(async () => Array.from(new Uint8Array(await (await (await (await navigator.storage.getDirectory()).getFileHandle('k1-param-rect.f2d')).getFile()).arrayBuffer())));
+          const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByTestId('ribbon-open').click()]);
+          await chooser.setFiles([{ name: 'k1-reopened.f2d', mimeType: 'application/octet-stream', buffer: Buffer.from(bytes) }]);
+          await page.waitForFunction(() => (document.querySelector('.doc-tab.active')?.getAttribute('title') ?? '').startsWith('k1-reopened'), null, { timeout: 15000 });
+          await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCount ?? 0) === 2, null, { timeout: 8000 });
+
+          // Change Bredde 160 -> 140 after reopen and click Re-solve all
+          await clickRibbonTab(page, 'Parametric');
+          await page.locator('.cad-ribbon-strip [data-ribbon-cmd="PARAMETERS"]').first().click();
+          await page.getByTestId('param-var-expr-Bredde').waitFor({ state: 'visible', timeout: 4000 });
+          await page.getByTestId('param-var-expr-Bredde').fill('140');
+          await page.getByTestId('param-var-expr-Bredde').press('Enter');
+          await waitRaf(page);
+          await page.getByRole('button', { name: 'Re-solve all' }).click();
+          await waitRaf(page);
+          await escapeAll();
+
+          const reopenedPoly = await poly();
+          const reopenedCir = (await getActiveDoc(page)).entities.find((e) => e.type === 'circle');
+          assert(same(corners(reopenedPoly), [[0, 0], [140, 0], [140, 100], [0, 100]]), `Reopened 140x100 skewed: ${JSON.stringify(corners(reopenedPoly))}`);
+          assert(near(reopenedCir.center.x, 70, 1e-3) && near(reopenedCir.center.y, 50, 1e-3), `Reopened hole must be (70,50), got ${JSON.stringify(reopenedCir.center)}`);
+          assert((await logText()).includes('SOLVER: Re-solved: 5/5 constraints satisfied.'), 'Re-solve all must confirm 5/5 satisfied');
+          return 'K1 end-to-end: 140×100 exact rectangle at (0,0), hole (70,50), rejected 2nd click safe, 5/5 satisfied';
+        });
+
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`);
     } finally {

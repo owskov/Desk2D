@@ -522,14 +522,14 @@ describe('CNC / CAM council round 3 regressions', () => {
 
   it('DOGBONE on loose lines offers a 1-click Geometry Doctor repair of exactly those lines', () => {
     const doc = createBlankDocument('d', 'mm');
-    const ls = [line(doc, 0, 0, 100, 0), line(doc, 100, 0, 100, 50), line(doc, 100, 50, 0, 50), line(doc, 0, 50, 0, 0)];
+    const ls = [line(doc, 0, 0, 100, 0), line(doc, 100, 0, 100, 50), line(doc, 100, 50, 0, 50), line(doc, 0, 50, 0, 0), line(doc, 0, 0, 100, 0)];
     const other = rect(doc, 300, 0, 50, 50);
     const d = { ...doc, entities: [...ls, other] };
     const s0 = startCommand('DOGBONE', d, new Set(ls.map((l) => l.id)));
     expect(s0.nextState?.options.some((o) => o.keyword === 'GEOMDOCTOR')).toBe(true);
     const s1 = handleCommandInput(s0.nextState!, 'GEOMDOCTOR', d, null, 2);
     expect(s1.nextState?.name).toBe('GEOMDOCTOR');
-    expect(s1.nextState?.prompt).toContain('4 selected objects');
+    expect(s1.nextState?.prompt).toContain('5 selected objects');
     expect(s1.nextState?.prompt).toContain('join loose lines into 1 closed outline');
   });
 });
@@ -616,7 +616,7 @@ describe('CNC / CAM council round 4 regressions', () => {
 
   it('DOGBONE → repair loose lines → continues straight into DOGBONE on the joined outline', () => {
     const doc = createBlankDocument('d', 'mm');
-    const ls = [line(doc, 0, 0, 100, 0), line(doc, 100, 0, 100, 50), line(doc, 100, 50, 0, 50), line(doc, 0, 50, 0, 0)];
+    const ls = [line(doc, 0, 0, 100, 0), line(doc, 100, 0, 100, 50), line(doc, 100, 50, 0, 50), line(doc, 0, 50, 0, 0), line(doc, 0, 0, 100, 0)];
     const d = { ...doc, entities: ls };
     const s0 = startCommand('DOGBONE', d, new Set(ls.map((l) => l.id)));
     const s1 = handleCommandInput(s0.nextState!, 'GEOMDOCTOR', d, null, 2);

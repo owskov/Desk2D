@@ -179,7 +179,7 @@ export default {
         }, name);
         await waitRaf(page);
         await clickCmd('PLOT', 'Output');
-        await page.getByRole('textbox', { name: /Plot Scale/ }).waitFor({ state: 'visible' });
+        await page.getByRole('button', { name: /Download Vector PDF/ }).waitFor({ state: 'visible' });
         return download(() => page.getByRole('button', { name: /Download Vector PDF/ }).click());
       };
 

@@ -1,5 +1,5 @@
 import type { Point2D } from '@geom/index';
-import { withLayerTableSpelling, type CadDocument, type CadEntity } from '@core/index';
+import { ordinateMeasurement, withLayerTableSpelling, type CadDocument, type CadEntity } from '@core/index';
 import { hasHeapRoomToApplyImport, isJsHeapNearLimit } from '@core/memoryGuard';
 import { parseDwg } from '@dwg/reader';
 import { parseDxfBytesAsync } from '@dxf/parser';
@@ -32,10 +32,14 @@ function matches(a: CadEntity, b: CadEntity) {
       a.points.every((p,i) => same(p, b.points[i]));
     case 'table': return b.type === 'table' && same(a.position, b.position) && a.rows === b.rows && a.cols === b.cols &&
       a.cells.every((row,r) => row.every((value,c) => value === b.cells[r]?.[c]));
-    case 'dimension': return b.type === 'dimension' && a.dimType === b.dimType && same(a.p1,b.p1) && same(a.p2,b.p2) &&
-      (a.dimType !== 'ordinate' || (same(a.ordinateOrigin ?? ORIGIN, b.ordinateOrigin ?? ORIGIN) &&
-        near(Math.cos(a.ordinateRotation ?? 0), Math.cos(b.ordinateRotation ?? 0)) &&
-        near(Math.sin(a.ordinateRotation ?? 0), Math.sin(b.ordinateRotation ?? 0))));
+    case 'dimension': return b.type === 'dimension' && a.dimType === b.dimType && same(a.p1, b.p1) &&
+      (a.dimType === 'ordinate'
+        ? same(a.textPos, b.textPos) &&
+          ordinateMeasurement(a).isY === ordinateMeasurement(b).isY &&
+          same(a.ordinateOrigin ?? ORIGIN, b.ordinateOrigin ?? ORIGIN) &&
+          near(Math.cos(a.ordinateRotation ?? 0), Math.cos(b.ordinateRotation ?? 0)) &&
+          near(Math.sin(a.ordinateRotation ?? 0), Math.sin(b.ordinateRotation ?? 0))
+        : same(a.p2, b.p2));
     case 'polyline': return b.type === 'polyline' && a.closed === b.closed && a.vertices.length === b.vertices.length &&
       a.vertices.every((p,i) => same(p,b.vertices[i]) && near(p.bulge ?? 0,b.vertices[i].bulge ?? 0));
     default: return true;
