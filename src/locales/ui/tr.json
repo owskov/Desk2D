@@ -10372,6 +10372,7 @@
   "cmd.history::Exported \"{file}\".": "\"{file}\" dışa aktarıldı.",
   "cmd.history::NEST (remnant): Packed {count} part(s) on the remnant — {pct}% used, {unplaced} did not fit. Ctrl+Z undoes.": "NEST (artık): {count} parça artık levhaya yerleştirildi — %{pct} kullanım, {unplaced} sığmadı. Ctrl+Z geri alır.",
   "cmd.history::NEST (remnant): Packed {count} part(s) on the remnant — {pct}% used. Ctrl+Z undoes.": "NEST (artık): {count} parça artık levhaya yerleştirildi — %{pct} kullanım. Ctrl+Z geri alır.",
+  "cmd.history::Run KERFCOMP on the packed parts before GCODEOUT.": "GCODEOUT öncesinde yerleştirilen parçalara KERFCOMP uygulayın.",
   "cmd.history::NEST: Packed {count} part(s) on {sheets} sheet(s) ({pct}% used).": "NEST: {count} parça {sheets} levhaya yerleştirildi (%{pct} kullanım).",
   "cmd.history::NEST: Packed {count} part(s) on {sheets} sheet(s) ({pct}% used, {unplaced} unplaced).": "NEST: {count} parça {sheets} levhaya yerleştirildi (%{pct} kullanım, {unplaced} yerleştirilemedi).",
   "nest::REMNANT — {count} parts · {pct}% of remnant used": "ARTIK PARÇA — {count} parça · artık levhanın %{pct} kullanıldı",

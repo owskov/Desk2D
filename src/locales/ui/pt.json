@@ -10305,6 +10305,7 @@
   "cmd.history::Exported \"{file}\".": "\"{file}\" exportado.",
   "cmd.history::NEST (remnant): Packed {count} part(s) on the remnant — {pct}% used, {unplaced} did not fit. Ctrl+Z undoes.": "NEST (retalho): {count} peça(s) alocada(s) no retalho — {pct}% usado, {unplaced} não coube(ram). Ctrl+Z desfaz.",
   "cmd.history::NEST (remnant): Packed {count} part(s) on the remnant — {pct}% used. Ctrl+Z undoes.": "NEST (retalho): {count} peça(s) alocada(s) no retalho — {pct}% usado. Ctrl+Z desfaz.",
+  "cmd.history::Run KERFCOMP on the packed parts before GCODEOUT.": "Execute KERFCOMP nas peças distribuídas na chapa antes de usar GCODEOUT.",
   "cmd.history::NEST: Packed {count} part(s) on {sheets} sheet(s) ({pct}% used).": "NEST: {count} peça(s) alocada(s) em {sheets} chapa(s) ({pct}% usado).",
   "cmd.history::NEST: Packed {count} part(s) on {sheets} sheet(s) ({pct}% used, {unplaced} unplaced).": "NEST: {count} peça(s) alocada(s) em {sheets} chapa(s) ({pct}% usado, {unplaced} não alocada(s)).",
   "nest::REMNANT — {count} parts · {pct}% of remnant used": "RETALHO — {count} peças · {pct}% do retalho usado",

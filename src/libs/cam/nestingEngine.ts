@@ -1,3 +1,4 @@
+import { isKerfToolpath, nestSourceIds } from './kerfSources';
 import {
   bboxFromPoints,
   bboxSize,
@@ -4592,6 +4593,7 @@ function extractPartsOnce(
   };
 
   const collectEntity = (ent: CadEntity, originId: string, fromBlock: boolean, blockNames?: readonly string[]): void => {
+    if (isKerfToolpath(ent)) return;
     if (excludeNonCutting) {
       if (!isEntityVisible(ent, doc)) {
         skipped.push({ entityId: originId, entityType: ent.type, layer: ent.layer, reason: 'Hidden or frozen layer' });
@@ -6961,7 +6963,9 @@ export function nestParts2D(
   const outerClock = nestNow;
   nestNow = options.clock ?? Date.now;
   try {
-    return nestParts2DOnClock(doc, entityIds, options);
+    const stock = options.sheetContour?.sourceEntityIds;
+    const sources = nestSourceIds(doc, entityIds, stock?.length ? new Set(stock) : undefined);
+    return nestParts2DOnClock(doc, sources, options);
   } finally {
     nestNow = outerClock;
   }

@@ -10305,6 +10305,7 @@
   "cmd.history::Exported \"{file}\".": "\"{file}\" geëxporteerd.",
   "cmd.history::NEST (remnant): Packed {count} part(s) on the remnant — {pct}% used, {unplaced} did not fit. Ctrl+Z undoes.": "NEST (restplaat): {count} onderdeel/delen op de restplaat geplaatst — {pct}% benut, {unplaced} pasten niet. Ctrl+Z maakt ongedaan.",
   "cmd.history::NEST (remnant): Packed {count} part(s) on the remnant — {pct}% used. Ctrl+Z undoes.": "NEST (restplaat): {count} onderdeel/delen op de restplaat geplaatst — {pct}% benut. Ctrl+Z maakt ongedaan.",
+  "cmd.history::Run KERFCOMP on the packed parts before GCODEOUT.": "Voer KERFCOMP uit op de geneste onderdelen vóór GCODEOUT.",
   "cmd.history::NEST: Packed {count} part(s) on {sheets} sheet(s) ({pct}% used).": "NEST: {count} onderdeel/delen op {sheets} plaat/platen geplaatst ({pct}% benut).",
   "cmd.history::NEST: Packed {count} part(s) on {sheets} sheet(s) ({pct}% used, {unplaced} unplaced).": "NEST: {count} onderdeel/delen op {sheets} plaat/platen geplaatst ({pct}% benut, {unplaced} niet geplaatst).",
   "nest::REMNANT — {count} parts · {pct}% of remnant used": "RESTPLAAT — {count} delen · {pct}% van restplaat benut",

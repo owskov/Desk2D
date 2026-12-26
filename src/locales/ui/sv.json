@@ -10305,6 +10305,7 @@
   "cmd.history::Exported \"{file}\".": "Exporterade \"{file}\".",
   "cmd.history::NEST (remnant): Packed {count} part(s) on the remnant — {pct}% used, {unplaced} did not fit. Ctrl+Z undoes.": "NEST (restplåt): Placerade {count} del(ar) på restplåten — {pct}% använt, {unplaced} fick inte plats. Ctrl+Z ångrar.",
   "cmd.history::NEST (remnant): Packed {count} part(s) on the remnant — {pct}% used. Ctrl+Z undoes.": "NEST (restplåt): Placerade {count} del(ar) på restplåten — {pct}% använt. Ctrl+Z ångrar.",
+  "cmd.history::Run KERFCOMP on the packed parts before GCODEOUT.": "Kör KERFCOMP på de utplacerade delarna före GCODEOUT.",
   "cmd.history::NEST: Packed {count} part(s) on {sheets} sheet(s) ({pct}% used).": "NEST: Placerade {count} del(ar) på {sheets} plåt(ar) ({pct}% använt).",
   "cmd.history::NEST: Packed {count} part(s) on {sheets} sheet(s) ({pct}% used, {unplaced} unplaced).": "NEST: Placerade {count} del(ar) på {sheets} plåt(ar) ({pct}% använt, {unplaced} ej placerade).",
   "nest::REMNANT — {count} parts · {pct}% of remnant used": "RESTPLÅT — {count} delar · {pct}% av restplåten använt",

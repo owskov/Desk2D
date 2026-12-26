@@ -10305,6 +10305,7 @@
   "cmd.history::Exported \"{file}\".": "Exported \"{file}\".",
   "cmd.history::NEST (remnant): Packed {count} part(s) on the remnant — {pct}% used, {unplaced} did not fit. Ctrl+Z undoes.": "NEST (remnant): Packed {count} part(s) on the remnant — {pct}% used, {unplaced} did not fit. Ctrl+Z undoes.",
   "cmd.history::NEST (remnant): Packed {count} part(s) on the remnant — {pct}% used. Ctrl+Z undoes.": "NEST (remnant): Packed {count} part(s) on the remnant — {pct}% used. Ctrl+Z undoes.",
+  "cmd.history::Run KERFCOMP on the packed parts before GCODEOUT.": "Run KERFCOMP on the packed parts before GCODEOUT.",
   "cmd.history::NEST: Packed {count} part(s) on {sheets} sheet(s) ({pct}% used).": "NEST: Packed {count} part(s) on {sheets} sheet(s) ({pct}% used).",
   "cmd.history::NEST: Packed {count} part(s) on {sheets} sheet(s) ({pct}% used, {unplaced} unplaced).": "NEST: Packed {count} part(s) on {sheets} sheet(s) ({pct}% used, {unplaced} unplaced).",
   "nest::REMNANT — {count} parts · {pct}% of remnant used": "REMNANT — {count} parts · {pct}% of remnant used",

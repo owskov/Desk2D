@@ -14704,7 +14704,7 @@ export const App: React.FC = () => {
             appendLogs([st.prompt]);
           }}
           openTabs={tabs.map((t) => ({ id: t.tabId, title: t.sourceFileName ?? t.doc.name, doc: t.doc }))}
-          onApplyDoc={(updater, logMsg, nextSel, onOutcome, zoomExtents) => {
+          onApplyDoc={(updater, logs, nextSel, onOutcome, zoomExtents) => {
             const nestTabId = currentTab.tabId;
             commitDocChange(updater, true, {
               onOutcome: (applied, _rejected, nestedDoc) => {
@@ -14712,7 +14712,7 @@ export const App: React.FC = () => {
                   recordUsageWorkflowDone('nesting');
                   progress(currentTab.example?'exercise':'result');
                   if (nextSel) setSelectedIds(nextSel);
-                  appendLogs([logMsg]);
+                  appendLogs(logs);
                   if (zoomExtents) handleZoomExtents();
                   // The originals stay where they are: offer the cutting file of the sheets in one click.
                   const nestInfo = nestedDoc ? inspectNestExport(nestedDoc) : undefined;

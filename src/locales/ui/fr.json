@@ -10305,6 +10305,7 @@
   "cmd.history::Exported \"{file}\".": "« {file} » exporté.",
   "cmd.history::NEST (remnant): Packed {count} part(s) on the remnant — {pct}% used, {unplaced} did not fit. Ctrl+Z undoes.": "NEST (chute) : {count} pièce(s) placée(s) sur la chute — {pct}% utilisé, {unplaced} n’ont pas tenu. Ctrl+Z annule.",
   "cmd.history::NEST (remnant): Packed {count} part(s) on the remnant — {pct}% used. Ctrl+Z undoes.": "NEST (chute) : {count} pièce(s) placée(s) sur la chute — {pct}% utilisé. Ctrl+Z annule.",
+  "cmd.history::Run KERFCOMP on the packed parts before GCODEOUT.": "Appliquez KERFCOMP aux pièces imbriquées avant de lancer GCODEOUT.",
   "cmd.history::NEST: Packed {count} part(s) on {sheets} sheet(s) ({pct}% used).": "NEST : {count} pièce(s) placée(s) sur {sheets} plaque(s) ({pct}% utilisé).",
   "cmd.history::NEST: Packed {count} part(s) on {sheets} sheet(s) ({pct}% used, {unplaced} unplaced).": "NEST : {count} pièce(s) placée(s) sur {sheets} plaque(s) ({pct}% utilisé, {unplaced} non placée(s)).",
   "nest::REMNANT — {count} parts · {pct}% of remnant used": "CHUTE — {count} pièces · {pct}% de la chute utilisé",
