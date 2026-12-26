@@ -1738,6 +1738,13 @@ const DXF_GRADIENT_STYLES: Record<string, 'linear' | 'radial' | 'cylindrical'> =
   INVCURVED: 'radial',
 };
 
+/** An object's group 370: mm, or ByBlock (-2) and Default (-3) kept; -1 and anything else is ByLayer (stregtykkelse-byblock-01). */
+function dxfEntityLineweight(raw: string | undefined): number {
+  const lw = raw === undefined ? NaN : parseInt(raw, 10);
+  if (lw >= 0) return lw / 100;
+  return lw === -2 || lw === -3 ? lw : -1;
+}
+
 function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: ParseEntityCtx): CadEntity | null {
   const { type, pairs } = rec;
   let dxfHandle: string | undefined;
@@ -1768,8 +1775,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
     else if (p.code === 6) linetypeRaw = p.value;
     else if (p.code === 60) visible = parseInt(p.value, 10) !== 1;
     else if (p.code === 370) {
-      const lw = parseInt(p.value, 10);
-      if (lw >= 0) lineweight = lw / 100;
+      lineweight = dxfEntityLineweight(p.value);
     } else if (p.code === 48) {
       const sc = parseFloat(p.value);
       if (sc > 0) ltscale = sc;
@@ -3028,7 +3034,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
           color: parseColor(aci),
           linetype: parseLinetype(polyPairs.find((p) => p.code === 6)?.value, opts.replaced),
           ...linetypeNameOf(polyPairs.find((p) => p.code === 6)?.value, mapDxfLinetype(polyPairs.find((p) => p.code === 6)?.value)),
-          lineweight: -1,
+          lineweight: dxfEntityLineweight(polyPairs.find((p) => p.code === 370)?.value),
           ltscale: 1,
           visible: visFlag !== 1,
           vertices,

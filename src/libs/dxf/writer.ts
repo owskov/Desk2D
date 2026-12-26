@@ -1057,6 +1057,8 @@ function writeCommonProps(b: DxfBuilder, e: CadEntity, ownerHandle: string, inPa
   }
   if (e.lineweight >= 0) {
     b.pair(370, snapDxfLineweight370(e.lineweight));
+  } else if (e.lineweight === -2 || e.lineweight === -3) {
+    b.pair(370, e.lineweight); // ByBlock / Default (stregtykkelse-byblock-01)
   }
   if (e.ltscale !== 1) {
     b.pair(48, e.ltscale);

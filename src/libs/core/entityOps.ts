@@ -135,7 +135,7 @@ import {
   XrefEntity,
 } from './types';
 import { withDimDecimalSeparator, type DimDecimalSeparator } from './dimDecimalSeparator';
-import { getLayer, getLayerExactMap, isEntityLocked, isEntityVisible, layerColorAci, resolveEntityLinetype } from './colors';
+import { getLayer, getLayerExactMap, isEntityLocked, isEntityVisible, layerColorAci, LINEWEIGHT_BYBLOCK, resolveEntityLinetype, resolveEntityLineweight } from './colors';
 import { layoutToleranceCell, parseToleranceCellTokens } from './gdtFrameText';
 import { xrefChildDoc } from './xrefLayers';
 import { blockInsertionScale, setBlockLinetypeScale } from './linetypeScale';
@@ -1970,7 +1970,7 @@ function stripAncestorBlockRefs(entities: readonly CadEntity[], ancestors: Reado
 export const MAX_BLOCK_RECURSION_DEPTH = 32;
 
 function inheritInsertStyle<E extends CadEntity>(child: E, insert: InsertEntity, layer: string, doc: CadDocument): E {
-  if (child.color !== 'BYBLOCK' && (child.linetype as string) !== 'BYBLOCK') return child;
+  if (child.color !== 'BYBLOCK' && (child.linetype as string) !== 'BYBLOCK' && child.lineweight !== LINEWEIGHT_BYBLOCK) return child;
   const styled = { ...child };
   if (child.color === 'BYBLOCK') {
     if (insert.color === 'BYLAYER' || insert.color === 'BYBLOCK') {
@@ -1991,6 +1991,10 @@ function inheritInsertStyle<E extends CadEntity>(child: E, insert: InsertEntity,
     const name = doc.settings.linetypeUnits === 'drawing' ? entityLinetypeName(from, doc) : undefined;
     if (name) styled.linetypeName = name;
     else delete styled.linetypeName;
+  }
+  // stregtykkelse-byblock-01: the copy's lineweight (its layer's when ByLayer; Default when the copy is ByBlock itself).
+  if (child.lineweight === LINEWEIGHT_BYBLOCK) {
+    styled.lineweight = resolveEntityLineweight({ lineweight: insert.lineweight, layer }, doc);
   }
   return styled;
 }
