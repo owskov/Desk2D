@@ -572,7 +572,7 @@ import {
 } from '@core/sidePanelLayout';
 import { MY_BLOCK_ID_PREFIX, SymbolPalettePanel } from './components/SymbolLibraryPanel';
 import { currentMyBlocks } from './components/useMyBlocks';
-import { insertConflicts, prepareInsert } from '@export/myBlocks';
+import { applySave, entryFromDrawing, insertConflicts, planSave, prepareInsert, readMyBlocks, writeMyBlocks } from '@export/myBlocks';
 import { isToolPanelId, type ToolPanelId } from './components/ToolDock';
 import { QuickCalcPanel, ToolDockHost } from './components/Wave1ToolPanels';
 import { CommandOutcomeBar, type CommandOutcomeAction, type CommandOutcomeBanner } from './components/CommandOutcomeBar';
@@ -8247,6 +8247,59 @@ export const App: React.FC = () => {
     [uiLang, commitDocChange, appendLogs, publishOutcome, doc],
   );
 
+  // mine-blokke-valg-01: right after BLOCK, one click in the result bar saves the new block to My Blocks (no dialog;
+  // only a name My Blocks already uses for a different block asks Replace / Keep both, as in the Symbol Library).
+  const saveBlockToMyBlocks = useCallback(
+    (name: string) => {
+      const d = liveDocRef.current;
+      const say = (line: string, tone: 'success' | 'info' | 'warn') => {
+        appendLogs([line]);
+        publishOutcome({ cmd: 'BLOCK', summary: line, tone, ...(tone === 'warn' ? { persistent: true } : {}) }, d);
+      };
+      if (!d.blocks[name]) {
+        say(historyLine('BLOCK: "{name}" is no longer in this drawing, so it was not saved to My Blocks.', { name }), 'warn');
+        return;
+      }
+      const entry = entryFromDrawing(d, name, createId('myblk'), new Date().toISOString());
+      const finish = (choice: 'replace' | 'keep') => {
+        const library = readMyBlocks();
+        const plan = planSave(library, [entry]);
+        if (plan.unchanged.length > 0) {
+          say(historyLine('BLOCK: "{name}" is already in My Blocks.', { name }), 'info');
+          return;
+        }
+        const next = applySave(library, plan, choice);
+        const result = writeMyBlocks(next);
+        if (!result.ok) {
+          say(result.reason === 'quota'
+            ? historyLine('BLOCK: "{name}" was not saved: there is no room left for My Blocks on this computer. Delete blocks you no longer use from My Blocks, or save them to a file.', { name })
+            : historyLine('BLOCK: "{name}" was not saved: this browser does not allow My Blocks to be stored on this computer.', { name }), 'warn');
+          return;
+        }
+        const saved = next.find((e) => e.id === entry.id)?.name ?? name;
+        say(saved === name
+          ? historyLine('BLOCK: Saved "{name}" to My Blocks. It is now in every drawing on this computer.', { name })
+          : historyLine('BLOCK: Saved "{name}" to My Blocks as "{saved}". It is now in every drawing on this computer.', { name, saved }), 'success');
+      };
+      const plan = planSave(readMyBlocks(), [entry]);
+      if (plan.conflicts.length === 0) {
+        finish('keep');
+        return;
+      }
+      setConfirmRequest({
+        title: trUi('Block name already in My Blocks', uiLang, 'tekstfejl'),
+        message: trFmt('My Blocks already has a different block called {names}.', { names: `“${name}”` }, uiLang, 'tekstfejl'),
+        detail: trUi('Replace puts the new block in its place. Keep both adds the new block under a new name.', uiLang, 'tekstfejl'),
+        confirmLabel: trUi('Keep both', uiLang, 'tekstfejl'),
+        secondaryLabel: trUi('Replace', uiLang),
+        cancelLabel: trUi('Cancel', uiLang),
+        onConfirm: () => finish('keep'),
+        onSecondary: () => finish('replace'),
+      });
+    },
+    [appendLogs, publishOutcome, uiLang],
+  );
+
   // laast-lag-besked-01: everything chosen is on locked layers. One button unlocks those layers in one Undo step; the
   // selection stays, so the same command can run again right away.
   const unlockLayersAction = useCallback(
@@ -14797,8 +14850,23 @@ export const App: React.FC = () => {
               true,
               {
                 undoLabel: `Create Block "${name}"`,
-                onOutcome: (applied, rejected) => {
-                  if (applied && !rejected) recordUsageWorkflowDone('block');
+                onOutcome: (applied, rejected, finalDoc) => {
+                  if (!applied || rejected) return;
+                  recordUsageWorkflowDone('block');
+                  // mine-blokke-valg-01: the new block can go to My Blocks with one click, without a dialog.
+                  publishOutcome({
+                    cmd: 'BLOCK',
+                    summary: historyLine('BLOCK: "{name}" is ready. Save it to My Blocks to use it in other drawings too.', { name }),
+                    tone: 'success',
+                    changedIds: convertSelection ? [ins.id] : undefined,
+                    extraAction: {
+                      label: trUi('Save to My Blocks', uiLang, 'myblocks'),
+                      labelForLang: (lang) => trUi('Save to My Blocks', lang, 'myblocks'),
+                      tone: 'primary',
+                      testId: 'outcome-save-my-blocks-btn',
+                      onClick: () => saveBlockToMyBlocks(name),
+                    },
+                  }, finalDoc ?? doc);
                 },
               },
             );

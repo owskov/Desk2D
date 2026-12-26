@@ -7,7 +7,8 @@
 // colour and the right size (cm → mm = ×10). After a reload (restart) and in a new browser tab the blocks are still
 // there. A name that already exists asks Replace / Keep both (on save and on insert), never a silent overwrite.
 // Rename and delete in My Blocks; deleting leaves drawings alone. A failing save says so (no success line).
-// My Blocks save to a file and load back. The drawings are synthetic (built here).
+// My Blocks save to a file and load back. Right after Create Block, the result bar saves the new block to My Blocks
+// with one click (mine-blokke-valg-01). The drawings are synthetic (built here).
 
 const LEAF_LINE = { from: [0, 0], to: [0, 20] };
 
@@ -335,6 +336,36 @@ export default {
         const tiles = await myTiles();
         assert(tiles.includes('FRAME') && tiles.includes('LEAF'), `Loading the file must bring FRAME and LEAF back, got [${tiles.join(', ')}]`);
         return `${download.suggestedFilename()}: ${data.blocks.length} blocks out and back`;
+      });
+
+      await recordStep('Save a new block right after Create Block', 'Insert › Create Block › result bar › Save to My Blocks', 'One click, no dialog; listed in My Blocks', async () => {
+        await closePalette();
+        await ctx.startBlankViaRibbon(page);
+        for (const input of ['LINE', '0,0', '100,0', '100,40', '']) await submitCli(page, input);
+        await esc();
+        await submitCli(page, 'ZOOM');
+        await submitCli(page, 'E');
+        await waitRaf(page);
+        await clickWorld(page, 50, 0);
+        await clickWorld(page, 100, 20);
+        assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary())).selectionIds.length === 2, 'Both lines must be selected before Create Block');
+        await clickRibbonTab(page, 'Insert');
+        await clickRibbonTool(page, /^Create Block$/i);
+        const dialog = page.locator('.modal-card');
+        await dialog.getByLabel('Block Name').fill('PLATE_A');
+        await dialog.getByRole('button', { name: /^Create Block \(/ }).click();
+        await dialog.waitFor({ state: 'detached', timeout: 4000 });
+        const bar = page.getByTestId('command-outcome-bar');
+        await bar.waitFor({ timeout: 4000 });
+        assert(/PLATE_A/.test(await bar.innerText()) && /My Blocks/.test(await bar.innerText()), `The result bar must offer My Blocks for PLATE_A, got: ${await bar.innerText()}`);
+        await page.getByTestId('outcome-save-my-blocks-btn').click();
+        await waitRaf(page);
+        assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary())).openModal === null, 'Saving a new name must not open a dialog');
+        await page.waitForFunction(() => /Saved "PLATE_A" to My Blocks/.test((window.__DESK2D_TEST__.getStateSummary().lastLogs || []).join('\n')), null, { timeout: 4000 });
+        await openPalette();
+        const tiles = await myTiles();
+        assert(tiles.includes('PLATE_A'), `PLATE_A must be in My Blocks, got [${tiles.join(', ')}]`);
+        return `Result bar: Save to My Blocks → My Blocks: ${tiles.join(', ')}`;
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

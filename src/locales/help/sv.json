@@ -533,7 +533,8 @@
       "tips": [
         "Om du skriver ett annat kommando medan Väggöppning eller Anslut ledning väntar avslutas verktyget automatiskt och det nya kommandot startas. I Rumsetikett tolkas skriven text som rumsnamn: tryck Enter eller Esc först.",
         "Markera två elsymboler först och kör Anslut ledning: klicka på önskade stift eller tryck Enter för att koppla ihop de närmaste lediga stiften.",
-        "Mina block sparar dina egna block på den här datorn för alla ritningar. Öppna Spara block från den här ritningen i Mina block i Symbolbiblioteket, markera de block du vill ha och välj Spara. Bara markerade block sparas, vart och ett med blocken i det, dess fält, lager och enhet. Om Mina block redan har ett annat block med samma namn frågar Desk2D om det ska ersättas eller om båda ska behållas."
+        "Mina block sparar dina egna block på den här datorn för alla ritningar. Öppna Spara block från den här ritningen i Mina block i Symbolbiblioteket, markera de block du vill ha och välj Spara. Bara markerade block sparas, vart och ett med blocken i det, dess fält, lager och enhet. Om Mina block redan har ett annat block med samma namn frågar Desk2D om det ska ersättas eller om båda ska behållas.",
+        "Direkt efter Skapa block visar raden under kommandoraden Spara i Mina block. Ett klick sparar det nya blocket där, utan dialog. Desk2D frågar bara om Mina block redan har ett annat block med samma namn."
       ]
     },
     "dimensions-annotation": {
