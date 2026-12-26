@@ -10953,5 +10953,8 @@
   "Type the hatch size as": "Indicar o tamanho da hachura como",
   "Size in the drawing": "Tamanho no desenho",
   "Size on paper": "Tamanho no papel",
-  "Sheet scale": "Escala da folha"
+  "Sheet scale": "Escala da folha",
+  "Suggested for the area you hatched ({area}): {result}": "Sugestão para a área hachurada ({area}): {result}",
+  "Use suggestion": "Usar a sugestão",
+  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "As configurações valem para as próximas hachuras. Para mudar uma hachura já feita, selecione-a e altere a escala em Propriedades."
 }

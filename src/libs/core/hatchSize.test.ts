@@ -10,6 +10,9 @@ import {
   hatchPatternSize,
   hatchScaleForSize,
   hatchSizeForScale,
+  hatchAreaOf,
+  hatchAreaReadable,
+  suggestHatchScale,
 } from './hatchSize';
 
 /** Perpendicular distances between neighbouring parallel lines of one direction, measured on generated geometry. */
@@ -121,5 +124,56 @@ describe('hatch size on paper (skravering-maal-i-mm-01)', () => {
   it('shows field values without float noise', () => {
     expect(hatchFieldNumber(hatchSizeForScale('CROSS', hatchScaleForSize('CROSS', 200)!)!)).toBe(200);
     expect(hatchFieldNumber(hatchDrawingToPaper(hatchPaperToDrawing(2.5, 200, 'm'), 200, 'm'))).toBe(2.5);
+  });
+});
+
+describe('suggestHatchScale (skravering-maal-i-mm-01)', () => {
+  it('suggests a readable clean scale when the default is a grey blur in a large mm room', () => {
+    // 4 × 3 m bathroom in mm: ANSI31 at scale 1 is 600 lines across 3 m.
+    const s = suggestHatchScale('ANSI31', { w: 4000, h: 3000 }, 1);
+    expect(s).toBe(25); // lines 125 mm apart, 24 across the room
+    expect(hatchAreaReadable('ANSI31', { w: 4000, h: 3000 }, s!)).toBe(true);
+  });
+
+  it('keeps a default that already reads well (metre plan with 0.25 m lines)', () => {
+    expect(suggestHatchScale('ANSI31', { w: 4, h: 3 }, 0.05)).toBeNull();
+    expect(suggestHatchScale('ANSI31', { w: 4, h: 3 }, 0.05)).toBeNull();
+  });
+
+  it('suggests a finer scale when the pattern is too coarse for a small area', () => {
+    // A 50 × 30 mm part with CROSS 200 mm tiles shows no line at all.
+    const s = suggestHatchScale('CROSS', { w: 50, h: 30 }, 33.33)!;
+    expect(s).toBeLessThan(1);
+    expect(hatchAreaReadable('CROSS', { w: 50, h: 30 }, s)).toBe(true);
+  });
+
+  it('never suggests a scale the drawing would thin out on a long narrow strip', () => {
+    const area = { w: 100000, h: 300 };
+    const s = suggestHatchScale('ANSI31', area, 1)!;
+    expect(Math.hypot(area.w, area.h) / (5 * s)).toBeLessThanOrEqual(200);
+    expect(hatchAreaReadable('ANSI31', area, s)).toBe(true);
+  });
+
+  it('works for patterns without one size and ignores solid fill and empty areas', () => {
+    expect(suggestHatchScale('AR-CONC', { w: 4000, h: 3000 }, 1)).not.toBeNull();
+    expect(suggestHatchScale('SOLID', { w: 4000, h: 3000 }, 1)).toBeNull();
+    expect(suggestHatchScale('ANSI31', { w: 0, h: 3000 }, 1)).toBeNull();
+    expect(suggestHatchScale('ANSI31', { w: Number.NaN, h: 3000 }, 1)).toBeNull();
+  });
+
+  it('suggests clean numbers only', () => {
+    for (const [w, h] of [[4000, 3000], [12000, 9000], [700, 450], [10, 8], [36, 24]]) {
+      const s = suggestHatchScale('ANSI31', { w, h }, 1e-3) ?? suggestHatchScale('ANSI31', { w, h }, 1e4);
+      expect(s).not.toBeNull();
+      const m = s! / 10 ** Math.floor(Math.log10(s!));
+      expect([1, 2, 2.5, 5].some((n) => Math.abs(m - n) < 1e-9)).toBe(true);
+    }
+  });
+});
+
+describe('hatchAreaOf', () => {
+  it('measures the outline of the hatches', () => {
+    expect(hatchAreaOf([{ loops: [[{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 3000 }, { x: 0, y: 3000 }]] }])).toEqual({ w: 4000, h: 3000 });
+    expect(hatchAreaOf([])).toBeNull();
   });
 });

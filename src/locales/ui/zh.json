@@ -11021,5 +11021,8 @@
   "Type the hatch size as": "填充尺寸输入方式",
   "Size in the drawing": "图形中的尺寸",
   "Size on paper": "纸上尺寸",
-  "Sheet scale": "图纸比例"
+  "Sheet scale": "图纸比例",
+  "Suggested for the area you hatched ({area}): {result}": "针对已填充区域（{area}）的建议：{result}",
+  "Use suggestion": "使用建议",
+  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "这些设置用于之后创建的填充。要修改已有的填充，请选中它并在“特性”中更改其比例。"
 }

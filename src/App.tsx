@@ -14845,6 +14845,7 @@ export const App: React.FC = () => {
         exportDoc={exportableDoc}
         theme={theme}
         activeCommandName={activeCommand?.name ?? null}
+        lastHatchId={activeCommand?.name === 'HATCH' ? activeCommand.lastHatchId ?? null : null}
         lastOpenedSourceFile={currentTab.openedSourceFile ?? null}
         activeTabFileName={activeTabFileName}
         failedOpenFile={failedOpenFile}

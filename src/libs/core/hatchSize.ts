@@ -1,4 +1,4 @@
-import type { HatchPatternName } from '@geom/index';
+import { HATCH_DEFINITIONS, type HatchPatternName, type Point2D } from '@geom/index';
 import type { CadUnit } from './types';
 import { MM_PER_UNIT } from './quickCalcExpr';
 
@@ -98,4 +98,74 @@ export function formatHatchPatternSize(pattern: HatchPatternName, scale: number,
   if (ps.kind === 'square') return `${formatHatchNumber(ps.size * scale)} × ${formatHatchNumber(ps.size * scale)}${unit}`;
   if (ps.kind === 'brick') return `${formatHatchNumber(ps.size * scale)} × ${formatHatchNumber(ps.height * scale)}${unit}`;
   return formatHatchLength(ps.size * scale, units);
+}
+
+/** Width and height of an area to hatch, in drawing units. */
+export interface HatchArea {
+  w: number;
+  h: number;
+}
+
+/** The bounding box of hatches' outlines (one pass over their loop points, no hatch lines are built). */
+export function hatchAreaOf(hatches: readonly { loops: readonly (readonly Point2D[])[] }[]): HatchArea | null {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const h of hatches) {
+    for (const loop of h.loops) {
+      for (const p of loop) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+    }
+  }
+  if (!(maxX > minX) || !(maxY > minY)) return null;
+  return { w: maxX - minX, h: maxY - minY };
+}
+
+/** The densest line distance of a pattern at scale 1 (its smallest family spacing). */
+function densestSpacing(pattern: HatchPatternName): number | null {
+  if (pattern === 'SOLID' || !Object.prototype.hasOwnProperty.call(HATCH_DEFINITIONS, pattern)) return null;
+  return Math.min(...HATCH_DEFINITIONS[pattern as Exclude<HatchPatternName, 'SOLID'>].map((f) => f.spacing));
+}
+
+/** Lines across the area's diagonal at most: the drawing never has to thin the pattern (its limit is 240 and more). */
+const MAX_LINES_ACROSS = 200;
+/** Fewer lines than this across the whole area and the pattern can hardly be recognised. */
+const MIN_LINES_ACROSS = 8;
+/** More lines than this across the short side and the hatch reads as a grey area. */
+const MAX_LINES_SHORT_SIDE = 60;
+/** A suggestion aims at this many lines across the short side. */
+const TARGET_LINES_SHORT_SIDE = 25;
+
+/** True when the pattern at `scale` can be read in the area: not a grey blur, not one or two stray lines. */
+export function hatchAreaReadable(pattern: HatchPatternName, area: HatchArea, scale: number): boolean {
+  const c = densestSpacing(pattern);
+  if (c === null || !positive(scale)) return true;
+  const step = c * scale;
+  const diag = Math.hypot(area.w, area.h);
+  const short = Math.min(area.w, area.h);
+  return diag / step >= MIN_LINES_ACROSS && diag / step <= MAX_LINES_ACROSS && short / step <= MAX_LINES_SHORT_SIDE;
+}
+
+/** Round up to a clean scale on the 1 – 2 – 2.5 – 5 – 10 ladder. */
+function ceilCleanScale(value: number): number {
+  const base = 10 ** Math.floor(Math.log10(value));
+  const step = [1, 2, 2.5, 5, 10].find((n) => value / base <= n * (1 + 1e-9)) ?? 10;
+  return Number((step * base).toPrecision(6));
+}
+
+/**
+ * skravering-maal-i-mm-01: a clean, readable scale for `pattern` in `area`, or null when `current` already reads well
+ * (or there is nothing to suggest). Only bounding-box arithmetic: cheap enough for any area.
+ */
+export function suggestHatchScale(pattern: HatchPatternName, area: HatchArea, current: number): number | null {
+  const c = densestSpacing(pattern);
+  if (c === null || !positive(area.w) || !positive(area.h)) return null;
+  if (positive(current) && hatchAreaReadable(pattern, area, current)) return null;
+  const short = Math.min(area.w, area.h);
+  const diag = Math.hypot(area.w, area.h);
+  const wanted = Math.max(short / (TARGET_LINES_SHORT_SIDE * c), diag / (MAX_LINES_ACROSS * c));
+  const s = ceilCleanScale(wanted);
+  return positive(current) && Math.abs(s - current) <= 1e-9 * s ? null : s;
 }

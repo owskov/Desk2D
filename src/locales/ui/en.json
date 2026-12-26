@@ -10953,5 +10953,8 @@
   "Type the hatch size as": "Type the hatch size as",
   "Size in the drawing": "Size in the drawing",
   "Size on paper": "Size on paper",
-  "Sheet scale": "Sheet scale"
+  "Sheet scale": "Sheet scale",
+  "Suggested for the area you hatched ({area}): {result}": "Suggested for the area you hatched ({area}): {result}",
+  "Use suggestion": "Use suggestion",
+  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties."
 }

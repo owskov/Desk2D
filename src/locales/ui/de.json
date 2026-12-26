@@ -10953,5 +10953,8 @@
   "Type the hatch size as": "Schraffurgröße eingeben als",
   "Size in the drawing": "Größe in der Zeichnung",
   "Size on paper": "Größe auf dem Papier",
-  "Sheet scale": "Blattmaßstab"
+  "Sheet scale": "Blattmaßstab",
+  "Suggested for the area you hatched ({area}): {result}": "Vorschlag für die schraffierte Fläche ({area}): {result}",
+  "Use suggestion": "Vorschlag übernehmen",
+  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "Die Einstellungen gelten für die nächsten Schraffuren. Um eine vorhandene Schraffur zu ändern, wählen Sie sie aus und ändern Sie ihren Maßstab in den Eigenschaften."
 }

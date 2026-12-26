@@ -1,7 +1,7 @@
 import { usePanelState } from './panelUndo';
 import { ProgressSettings } from './ProgressSettings';
 import { progress as trackActivity } from '@core/progressMetrics';
-import { useUiI18n } from './UiLanguageContext';
+import { useUiI18n, type UiI18nContextValue } from './UiLanguageContext';
 import { useMyBlocks } from './useMyBlocks';
 import { entityTypeLabel } from './entityTypeLabel';
 import { StartupFields } from './QuickSetup';
@@ -156,7 +156,10 @@ import {
   hatchPaperToDrawing,
   hatchPaperUnit,
   hatchPatternSize,
+  hatchAreaOf,
   hatchScaleForSize,
+  suggestHatchScale,
+  type HatchArea,
 } from '@core/hatchSize';
 import {
   getHelpFunctions,
@@ -407,6 +410,8 @@ interface DialogsProps {
   exportDoc?: CadDocument;
   theme?: 'dark' | 'light';
   activeCommandName?: string | null;
+  /** HATCH: the hatch the running HATCH command made last; the hatch settings suggest a scale for its area. */
+  lastHatchId?: string | null;
   lastOpenedSourceFile?: CapturedSourceFile | null;
   /** File name shown on the active drawing tab, for the feedback dialog's "your drawing" option. */
   activeTabFileName?: string | null;
@@ -791,6 +796,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             initialTab={props.dialogTab === 'gradient' ? 'gradient' : 'pattern'}
             showGradient={isFeatureEnabled('regions_boolean_curves', props.showPreviewFeatures)}
             sheetScale={getActiveAnnotationScale(doc)}
+            area={lastHatchArea(doc, props.lastHatchId)}
             onClose={onClose}
             onSave={props.onUpdateSettings}
           />
@@ -2788,33 +2794,49 @@ const HatchPatternSvg: React.FC<{
  * skravering-maal-i-mm-01: the real size of the pattern at this scale, in the drawing's unit, so the scale is no longer
  * a number without a unit. Patterns without one size say so instead of showing a wrong number.
  */
+function hatchSizeText(
+  { tr, trFmt }: Pick<UiI18nContextValue, 'tr' | 'trFmt'>,
+  pattern: HatchPatternName,
+  scale: number,
+  settings: DrawingSettings,
+  withScale: boolean,
+): string {
+  const ps = hatchPatternSize(pattern);
+  const size = formatHatchPatternSize(pattern, scale, settings.unsupportedSourceUnits ? null : settings.units);
+  if (!ps) return tr('This pattern has no single size. Use the scale.');
+  if (size === null) return '';
+  let text: string;
+  if (ps.kind === 'spacing') text = trFmt('Lines {size} apart', { size });
+  else if (ps.kind === 'repeat') text = trFmt('Line pairs every {size}', { size });
+  else if (ps.kind === 'square') text = trFmt('Squares {size}', { size });
+  else if (ps.kind === 'dots') text = trFmt('Dots {size} apart', { size });
+  else text = trFmt('Bricks {size}', { size });
+  // Typed as a size: the scale it gives (the value saved in the drawing and in DXF/DWG).
+  return withScale ? `${text} · ${trFmt('Pattern scale {scale}', { scale: formatHatchNumber(scale) })}` : text;
+}
+
 const HatchSizeReadout: React.FC<{ pattern: HatchPatternName; scale: number; settings: DrawingSettings; withScale?: boolean }> = ({
   pattern,
   scale,
   settings,
   withScale = false,
 }) => {
-  const { tr, trFmt } = useUiI18n();
+  const i18n = useUiI18n();
   if (pattern === 'SOLID') return null;
-  const ps = hatchPatternSize(pattern);
-  const size = formatHatchPatternSize(pattern, scale, settings.unsupportedSourceUnits ? null : settings.units);
-  let text = '';
-  if (!ps) text = tr('This pattern has no single size. Use the scale.');
-  else if (size !== null) {
-    if (ps.kind === 'spacing') text = trFmt('Lines {size} apart', { size });
-    else if (ps.kind === 'repeat') text = trFmt('Line pairs every {size}', { size });
-    else if (ps.kind === 'square') text = trFmt('Squares {size}', { size });
-    else if (ps.kind === 'dots') text = trFmt('Dots {size} apart', { size });
-    else text = trFmt('Bricks {size}', { size });
-    // Typed as a size: the scale it gives (the value saved in the drawing and in DXF/DWG).
-    if (withScale) text += ` · ${trFmt('Pattern scale {scale}', { scale: formatHatchNumber(scale) })}`;
-  }
+  const text = hatchSizeText(i18n, pattern, scale, settings, withScale);
   return (
     <span className="hatch-size-readout" data-testid="hatch-size-readout" aria-live="polite">
       {text}
     </span>
   );
 };
+
+/** The outline size of the hatch the running HATCH command made last, if it still exists. */
+function lastHatchArea(doc: CadDocument, id: string | null | undefined): HatchArea | null {
+  if (!id) return null;
+  const hatch = doc.entities.find((e) => e.id === id);
+  return hatch?.type === 'hatch' ? hatchAreaOf([hatch]) : null;
+}
 
 /** How the hatch size is typed: as the pattern scale, as a size in the drawing, or as a size on paper at 1:N. */
 export type HatchSizeMode = 'scale' | 'drawing' | 'paper';
@@ -2828,10 +2850,13 @@ export const HatchModal: React.FC<{
   /** The drawing's own sheet scale 1:N (annotation scale), first choice for "Size on paper". */
   sheetScale?: number;
   initialSizeMode?: HatchSizeMode;
+  /** The area just hatched in this HATCH run, or selected hatches: a readable scale is suggested for it. */
+  area?: HatchArea | null;
   onClose: () => void;
   onSave: (p: Partial<DrawingSettings>) => void;
-}> = ({ settings, initialTab = 'pattern', showGradient = false, sheetScale, initialSizeMode, onClose, onSave }) => {
-  const { tr } = useUiI18n();
+}> = ({ settings, initialTab = 'pattern', showGradient = false, sheetScale, initialSizeMode, area = null, onClose, onSave }) => {
+  const i18n = useUiI18n();
+  const { tr, trFmt } = i18n;
   const [tab, setTab] = usePanelState<'pattern' | 'gradient'>(showGradient ? initialTab : 'pattern');
   const [pattern, setPattern] = usePanelState<HatchPatternName>(settings.hatchPattern);
   const [scale, setScale] = usePanelState(settings.hatchScale);
@@ -2862,6 +2887,12 @@ export const HatchModal: React.FC<{
   };
   const modeLabel = mode === 'drawing' ? tr('Size in the drawing') : mode === 'paper' ? tr('Size on paper') : tr('Pattern Scale');
   const fieldUnit = mode === 'drawing' ? (unitsKnown ? settings.units : '') : mode === 'paper' ? paperUnit : '';
+  // A readable scale for the chosen area, only while the scale is still the drawing unit's default and nobody has
+  // typed one here. It is offered as a button: a number the user wrote is never changed by it.
+  const scaleIsDefault =
+    scale === settings.hatchScale && Math.abs(settings.hatchScale - createDefaultSettings(settings.units).hatchScale) < 1e-12;
+  const suggestion = area && scaleIsDefault ? suggestHatchScale(pattern, area, scale) : null;
+  const areaUnit = unitsKnown ? ` ${settings.units}` : '';
 
   return (
     <>
@@ -2946,6 +2977,22 @@ export const HatchModal: React.FC<{
             </div>
             <label>{tr("Pattern Angle (°)")}<NumberInput angle step={15} value={angle} onChange={(e) => setAngle(Number(e.target.value))} /></label>
           </div>
+          {suggestion !== null && area && (
+            <div className="hatch-scale-suggestion" data-testid="hatch-scale-suggestion">
+              <span>
+                {trFmt('Suggested for the area you hatched ({area}): {result}', {
+                  area: `${formatHatchNumber(area.w)} × ${formatHatchNumber(area.h)}${areaUnit}`,
+                  result: hatchPatternSize(pattern)
+                    ? hatchSizeText(i18n, pattern, suggestion, settings, true)
+                    : trFmt('Pattern scale {scale}', { scale: formatHatchNumber(suggestion) }),
+                })}
+              </span>
+              <button type="button" className="btn-secondary" data-testid="hatch-scale-suggestion-use" onClick={() => setScale(suggestion)}>
+                {tr('Use suggestion')}
+              </button>
+              <small>{tr('Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.')}</small>
+            </div>
+          )}
         </div>
       ) : (
         <div className="modal-body">

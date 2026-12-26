@@ -11012,5 +11012,8 @@
   "Type the hatch size as": "Angiv skraveringens størrelse som",
   "Size in the drawing": "Størrelse i tegningen",
   "Size on paper": "Størrelse på papiret",
-  "Sheet scale": "Målestok på arket"
+  "Sheet scale": "Målestok på arket",
+  "Suggested for the area you hatched ({area}): {result}": "Forslag til området, du har skraveret ({area}): {result}",
+  "Use suggestion": "Brug forslaget",
+  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "Indstillingerne gælder de næste skraveringer, du laver. Vil du ændre en skravering, du har lavet, så vælg den, og ret dens skala i Egenskaber."
 }

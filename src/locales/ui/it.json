@@ -10953,5 +10953,8 @@
   "Type the hatch size as": "Inserisci la dimensione del tratteggio come",
   "Size in the drawing": "Dimensione nel disegno",
   "Size on paper": "Dimensione sulla carta",
-  "Sheet scale": "Scala del foglio"
+  "Sheet scale": "Scala del foglio",
+  "Suggested for the area you hatched ({area}): {result}": "Suggerimento per l'area tratteggiata ({area}): {result}",
+  "Use suggestion": "Usa il suggerimento",
+  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "Le impostazioni valgono per i prossimi tratteggi. Per cambiare un tratteggio già fatto, selezionalo e modificane la scala in Proprietà."
 }

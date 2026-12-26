@@ -11020,5 +11020,8 @@
   "Type the hatch size as": "Tarama boyutunu şu şekilde girin",
   "Size in the drawing": "Çizimdeki boyut",
   "Size on paper": "Kâğıttaki boyut",
-  "Sheet scale": "Pafta ölçeği"
+  "Sheet scale": "Pafta ölçeği",
+  "Suggested for the area you hatched ({area}): {result}": "Taradığınız alan için öneri ({area}): {result}",
+  "Use suggestion": "Öneriyi kullan",
+  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "Ayarlar bundan sonra yapacağınız taramalar için geçerlidir. Yaptığınız bir taramayı değiştirmek için onu seçin ve ölçeğini Özellikler'de değiştirin."
 }

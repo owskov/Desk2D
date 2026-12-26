@@ -10953,5 +10953,8 @@
   "Type the hatch size as": "Ange skrafferingens storlek som",
   "Size in the drawing": "Storlek i ritningen",
   "Size on paper": "Storlek på papperet",
-  "Sheet scale": "Skala på arket"
+  "Sheet scale": "Skala på arket",
+  "Suggested for the area you hatched ({area}): {result}": "Förslag för området du har skrafferat ({area}): {result}",
+  "Use suggestion": "Använd förslaget",
+  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "Inställningarna gäller nästa skrafferingar du gör. Vill du ändra en skraffering du redan har gjort, markera den och ändra dess skala i Egenskaper."
 }

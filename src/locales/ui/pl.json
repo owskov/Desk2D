@@ -10953,5 +10953,8 @@
   "Type the hatch size as": "Podaj rozmiar kreskowania jako",
   "Size in the drawing": "Rozmiar na rysunku",
   "Size on paper": "Rozmiar na papierze",
-  "Sheet scale": "Skala arkusza"
+  "Sheet scale": "Skala arkusza",
+  "Suggested for the area you hatched ({area}): {result}": "Propozycja dla zakreskowanego obszaru ({area}): {result}",
+  "Use suggestion": "Użyj propozycji",
+  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "Ustawienia dotyczą kolejnych kreskowań. Aby zmienić istniejące kreskowanie, zaznacz je i zmień jego skalę we Właściwościach."
 }

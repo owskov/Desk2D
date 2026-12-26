@@ -103,3 +103,39 @@ describe('typing the hatch size in the drawing or on paper (skravering-maal-i-mm
     expect(readout(html)).toBe('Lines 200 mm apart');
   });
 });
+
+function renderArea(units: CadUnit, patch: Partial<DrawingSettings>, area: { w: number; h: number } | null): string {
+  const settings = { ...createDefaultSettings(units), ...patch };
+  const modal = createElement(HatchModal, { settings, area, initialSizeMode: 'scale', onClose: () => {}, onSave: () => {} });
+  return renderToStaticMarkup(createElement(UiLanguageProvider, { lang: 'en', children: modal }));
+}
+const suggestionText = (html: string): string | null =>
+  /data-testid="hatch-scale-suggestion"><span>([^<]*)</.exec(html)?.[1] ?? null;
+
+describe('a readable scale for the area just hatched (skravering-maal-i-mm-01)', () => {
+  it('suggests one when the default scale is unreadable in a 4 × 3 m room in mm, without changing the field', () => {
+    const html = renderArea('mm', {}, { w: 4000, h: 3000 });
+    expect(suggestionText(html)).toBe('Suggested for the area you hatched (4000 × 3000 mm): Lines 125 mm apart · Pattern scale 25');
+    expect(fieldValue(html)).toBe('1');
+    expect(html).toContain('data-testid="hatch-scale-suggestion-use"');
+  });
+
+  it('keeps the default as today when no area has been hatched yet, or when the default already reads well', () => {
+    expect(renderArea('mm', {}, null)).not.toContain('hatch-scale-suggestion');
+    expect(renderArea('m', {}, { w: 4, h: 3 })).not.toContain('hatch-scale-suggestion');
+  });
+
+  it('never offers one when the drawing already has a scale someone chose', () => {
+    expect(renderArea('mm', { hatchScale: 40 }, { w: 4000, h: 3000 })).not.toContain('hatch-scale-suggestion');
+    expect(renderArea('mm', { hatchScale: 2 }, { w: 400000, h: 300000 })).not.toContain('hatch-scale-suggestion');
+  });
+
+  it('works in inch drawings and for patterns without one size', () => {
+    // 20 × 12 ft room drawn in inches: default 0.25 gives 1.25" lines, 115 across 12 ft; 10" gives 14.
+    expect(suggestionText(renderArea('in', {}, { w: 240, h: 144 }))).toBe(
+      'Suggested for the area you hatched (240 × 144 in): Lines 10 in apart · Pattern scale 2',
+    );
+    expect(suggestionText(renderArea('mm', { hatchPattern: 'AR-CONC' }, { w: 4000, h: 3000 }))).toMatch(/: Pattern scale \d/);
+    expect(renderArea('mm', { hatchPattern: 'SOLID' }, { w: 4000, h: 3000 })).not.toContain('hatch-scale-suggestion');
+  });
+});
