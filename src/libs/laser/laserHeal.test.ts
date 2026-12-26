@@ -511,6 +511,39 @@ describe('Laser-Heal in prepareAiForLaser (deterministic, one rule at a time)', 
   });
 });
 
+describe('Laser-Heal plan counts what the studio repairs (user test bank-f-002-05 R1)', () => {
+  const plan = createLaserHealPlan();
+  const all = applyLaserHealPlan(getAiLaserPreset('auto'), plan, true);
+
+  it('smooth: a loose inner part drawn as many short straight lines is over-detailed, also after it gets bridges', () => {
+    const ring: Array<[number, number]> = [];
+    for (let i = 0; i < 120; i++) ring.push([50 + 12 * Math.cos((2 * Math.PI * i) / 120), 30 + 8 * Math.sin((2 * Math.PI * i) / 120)]);
+    // Plate with an opening; the dense loose part inside it needs bridges.
+    const res = prepareAiForLaser(docWith([plate(), rect(20, 10, 60, 40), poly(ring, true)]), all);
+    expect(res.stats.islandsBridged).toBe(1);
+    expect(res.stats.arcsFitted).toBeGreaterThan(0);
+    expect(laserHealFindings(res).smooth).toBeGreaterThanOrEqual(1);
+  });
+
+  it('gaps: a corner gap that joining loose lines closes is a finding, and unticking the rule leaves it open', () => {
+    // A 120 × 80 plate from four loose lines; the last line stops 0.05 mm short of the first corner.
+    const loose = () => docWith([line(0, 0, 120, 0), line(120, 0, 120, 80), line(120, 80, 0, 80), line(0, 80, 0, 0.05)]);
+    const found = prepareAiForLaser(loose(), all);
+    expect(laserHealFindings(found).gaps).toBe(1);
+    expect(found.stats.cutCount).toBe(1);
+    const off = prepareAiForLaser(loose(), applyLaserHealPlan(getAiLaserPreset('auto'), setLaserHealRuleOn(plan, 'gaps', false)));
+    // The gap stays open: no closed CUT outline (the open path goes to SCORE, as open paths do).
+    expect(off.stats.cutCount).toBe(0);
+    expect(off.allEntities.some((e) => e.type === 'polyline' && !e.closed)).toBe(true);
+    expect(laserHealRepaired(off).gaps).toBe(0);
+    // Exact corners still join with the rule off: only the gap stays open.
+    const exact = docWith([line(0, 0, 120, 0), line(120, 0, 120, 80), line(120, 80, 0, 80), line(0, 80, 0, 0)]);
+    expect(prepareAiForLaser(exact, applyLaserHealPlan(getAiLaserPreset('auto'), setLaserHealRuleOn(plan, 'gaps', false))).stats.cutCount).toBe(1);
+    // Core (no plan) joins the gap exactly as before.
+    expect(prepareAiForLaser(loose(), getAiLaserPreset('auto')).stats.cutCount).toBe(1);
+  });
+});
+
 describe('Illustrator → Laser apply of an added file (UX test R1)', () => {
   it('places an added file beside existing geometry instead of on top of it; an empty drawing keeps its position', () => {
     const added = prepareAiForLaser(docWith([rect(0, 0, 80, 80)]), getAiLaserPreset('auto'));

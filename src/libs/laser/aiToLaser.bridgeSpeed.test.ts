@@ -263,10 +263,10 @@ function asBeta35Holes(v: unknown): unknown {
 }
 /**
  * Laser-Heal (F-002, Preview) bookkeeping that beta.35 did not have: its six counters (0 unless a Laser-Heal rule
- * is on) and the "simplified" tag on a smoothed path whose arc fit reduced its nodes (beta.35 tagged it "arcs"; the
+ * is on), `gapsJoined` (a count only the plan shows) and the "simplified" tag on a smoothed path whose arc fit reduced its nodes (beta.35 tagged it "arcs"; the
  * smoothed note links both tags, so the same paths are shown). Left out, so the hash still compares the geometry.
  */
-const LASER_HEAL_STATS = new Set(['dustRemoved', 'microHolesRemoved', 'notchesRemoved', 'cornersBlunted', 'slitsToScore', 'curvesSimplified']);
+const LASER_HEAL_STATS = new Set(['dustRemoved', 'microHolesRemoved', 'notchesRemoved', 'cornersBlunted', 'slitsToScore', 'curvesSimplified', 'gapsJoined']);
 function canon(v: unknown): string {
   return JSON.stringify(asBeta35Holes(v), (k, x) =>
     k === 'sub' && x === 'small-hole'

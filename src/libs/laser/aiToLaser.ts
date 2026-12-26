@@ -150,6 +150,11 @@ export interface AiLaserOptions {
    * nesting depth is worked out (UX test R2); Core keeps the plain count, so it gives the same result as before.
    */
   laserHeal?: boolean;
+  /**
+   * Laser-Heal: how far apart the ends of loose paths may be and still be joined (mm). Default `joinToleranceMm`.
+   * The plan sets it to exact contact when its gap rule is off, so unticking the rule leaves a gap open.
+   */
+  joinGapMm?: number;
 }
 
 export const AI_LASER_LAYER_STYLES: Record<Exclude<AiLaserRole, 'ignore'>, { name: string; color: string; aci: number }> = {
@@ -325,6 +330,8 @@ export interface AiLaserStats {
   openCutsAfter: number;
   joinedSegments: number;
   microGapsClosed: number;
+  /** Places where the ends of loose paths were apart (more than exact contact) and were joined anyway. */
+  gapsJoined: number;
   openRoutedToScore: number;
   openRoutedToEngrave: number;
   openExpandedToSlots: number;
@@ -2460,15 +2467,18 @@ function joinOpenEntities(
   joinedSegKinds: Map<string, JoinSegKind[]>;
   /** Output ids that really join 2+ original entities (provenance for the "Show changes" join spots). */
   joinedOutIds: Set<string>;
+  /** Ends that were apart (Tier 2, beyond exact contact) and were snapped together. */
+  gapJoins: number;
 } {
   const curvedSourceIds = new Set<string>();
   const joinedSegKinds = new Map<string, JoinSegKind[]>();
   const joinedOutIds = new Set<string>();
   if (items.length < 2 || tolMm <= 0) {
-    return { joined: items, joinedCount: 0, curvedSourceIds, joinedSegKinds, joinedOutIds };
+    return { joined: items, joinedCount: 0, curvedSourceIds, joinedSegKinds, joinedOutIds, gapJoins: 0 };
   }
 
   let used = new Uint8Array(items.length);
+  let gapJoins = 0;
   const out: Array<{ entity: CadEntity; sourceLayer: string }> = [];
   const origIdByEntId = new Map<string, string>();
   const origGeoKey = new Map<string, string>();
@@ -4001,6 +4011,7 @@ function joinOpenEntities(
       }
       for (let c = 0; c < clusterPts.length; c++) {
         if (parent[c] === c && clusterMembers[c].length > 1) {
+          gapJoins++;
           if (exactAnchor[c]) {
             clusterSnapPt[c] = exactAnchor[c];
           } else {
@@ -4886,7 +4897,7 @@ function joinOpenEntities(
     }
   }
 
-  return { joined: out, joinedCount: joinedOrigIds.size, curvedSourceIds, joinedSegKinds, joinedOutIds };
+  return { joined: out, joinedCount: joinedOrigIds.size, curvedSourceIds, joinedSegKinds, joinedOutIds, gapJoins };
 }
 
 /** Expand an open stroke into a closed laser-cut slot of width `slotWidthMm` with rounded caps. */
@@ -6861,8 +6872,12 @@ function prepareAiForLaserPass(
   let joinedSegments = 0;
   const curvedSourceIds = new Set<string>();
   let joinedSegKinds = new Map<string, JoinSegKind[]>();
-  if (cutOpen.length > 1 && options.joinToleranceMm > 0) {
-    const jRes = joinOpenEntities(cutOpen, options.joinToleranceMm, curveSampleTol, options.closeMicroGapMm);
+  // Laser-Heal may narrow the join distance (its gap rule off = exact contact only); Core uses joinToleranceMm.
+  const joinTol = options.joinGapMm ?? options.joinToleranceMm;
+  let gapsJoined = 0;
+  if (cutOpen.length > 1 && joinTol > 0) {
+    const jRes = joinOpenEntities(cutOpen, joinTol, curveSampleTol, options.closeMicroGapMm);
+    gapsJoined = jRes.gapJoins;
     joinedSegments = jRes.joinedCount;
     for (const id of jRes.curvedSourceIds) curvedSourceIds.add(id);
     joinedSegKinds = jRes.joinedSegKinds;
@@ -6872,7 +6887,7 @@ function prepareAiForLaserPass(
       // standalone near-closed paths and re-assembled fragments of ONE original line are not join spots.
       // Input endpoints = where separate pieces met. A joined output's first vertex that sits on one of them (and is not
       // a free end of an open chain) is a real junction — the spot and a local zoom box go there.
-      const jTol = Math.max(options.joinToleranceMm, 1e-4);
+      const jTol = Math.max(joinTol, 1e-4);
       const cell = jTol * 2;
       const endGrid = new Map<string, Point2D[]>();
       const cellKey = (x: number, y: number) => `${Math.floor(x / cell)},${Math.floor(y / cell)}`;
@@ -8120,8 +8135,10 @@ function prepareAiForLaserPass(
   const markSmoothed = (src: CadEntity, r: { entity: CadEntity; arcsFitted: number }, out: CadEntity) => {
     if (r.arcsFitted <= 0) return;
     smoothedEntities.add(out);
-    // Converting an exact curve (circle, Bézier) or an engine-made bridge loop to arcs is format work, not a repair.
-    if (!engineMadeIds.has(src.id) && countEntityVertices(r.entity) < countEntityVertices(src)) simplifiedEntities.add(out);
+    // Converting an exact curve (circle, Bézier) to arcs is format work, not a repair — also when it became a bridge
+    // loop. A bridge loop made only from straight lines is over-detailed like its source (user test bank-f-002-05).
+    const exactCurveBridgeLoop = engineMadeIds.has(src.id) && curvedSourceIds.has(src.id);
+    if (!exactCurveBridgeLoop && countEntityVertices(r.entity) < countEntityVertices(src)) simplifiedEntities.add(out);
   };
   let microSegmentsRemoved = 0;
   let arcsFitted = 0;
@@ -8672,6 +8689,7 @@ function prepareAiForLaserPass(
     openCutsAfter: optCutOpen.length,
     joinedSegments,
     microGapsClosed,
+    gapsJoined,
     openRoutedToScore,
     openRoutedToEngrave,
     openExpandedToSlots,

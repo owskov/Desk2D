@@ -137,6 +137,8 @@ export function applyLaserHealPlan(base: AiLaserOptions, plan: LaserHealPlan, al
     laserHeal: true,
     healDustMm: on('dust') ? v.dust : 0,
     closeMicroGapMm: on('gaps') ? v.gaps : 0,
+    // Loose ends join within the usual distance, never beyond the rule's value; with the rule off only on contact.
+    joinGapMm: on('gaps') ? Math.min(base.joinToleranceMm, v.gaps) : 1e-4,
     healMicroHoleMm: on('microHoles') ? v.microHoles : 0,
     removeDuplicates: on('duplicates'),
     mergeOverlappingCuts: on('duplicates') ? (base.mergeOverlappingCuts === 'off' ? 'all-cut' : base.mergeOverlappingCuts) : 'off',
@@ -177,7 +179,8 @@ export function laserHealFindings(res: AiLaserResult): Record<LaserHealRuleId, n
   const s = res.stats;
   return {
     dust: s.dustRemoved,
-    gaps: s.microGapsClosed,
+    // Near-closed paths closed at their gap, plus loose ends joined across a gap (user test bank-f-002-05 R1).
+    gaps: s.microGapsClosed + s.gapsJoined,
     microHoles: s.microHolesRemoved,
     duplicates: s.duplicatesRemoved + s.mergedOverlapGroups,
     corners: s.notchesRemoved + s.cornersBlunted,
