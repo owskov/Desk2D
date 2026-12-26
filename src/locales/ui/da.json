@@ -6767,6 +6767,8 @@
   "cmd.history::, 1 hole": ", 1 hul",
   "cmd.history::, {count} holes": ", {count} huller",
   "cmd.history::DOGBONE: The selection has no closed outlines{open}. Select closed outlines.": "DOGBONE: Markeringen indeholder ingen lukkede omrids{open}. Markér lukkede omrids.",
+  "option::Close the selected outlines first": "Luk de valgte omrids først",
+  "option::Apply fixes": "Anvend rettelser",
   "cmd.history:: (1 open outline — click \"Close the selected outlines first\" to repair it)": " (1 åbent omrids — klik på \"Luk de valgte omrids først\" for at reparere det)",
   "cmd.history:: ({count} open outlines — click \"Close the selected outlines first\" to repair them)": " ({count} åbne omrids — klik på \"Luk de valgte omrids først\" for at reparere dem)",
   "cmd.history::DOGBONE: Enter a positive router bit diameter ({units}).": "DOGBONE: Angiv en positiv fræserdiameter ({units}).",

@@ -7352,6 +7352,8 @@
   "cmd.history::, 1 hole": ", 1 gat",
   "cmd.history::, {count} holes": ", {count} gaten",
   "cmd.history::DOGBONE: The selection has no closed outlines{open}. Select closed outlines.": "DOGBONE: De selectie bevat geen gesloten contouren{open}. Selecteer gesloten contouren.",
+  "option::Close the selected outlines first": "Eerst de geselecteerde contouren sluiten",
+  "option::Apply fixes": "Correcties toepassen",
   "cmd.history:: (1 open outline — click \"Close the selected outlines first\" to repair it)": " (1 open contour — klik op \"Eerst de geselecteerde contouren sluiten\" om deze te herstellen)",
   "cmd.history:: ({count} open outlines — click \"Close the selected outlines first\" to repair them)": " ({count} open contouren — klik op \"Eerst de geselecteerde contouren sluiten\" om ze te herstellen)",
   "cmd.history::DOGBONE: Enter a positive router bit diameter ({units}).": "DOGBONE: Voer een positieve freesdiameter in ({units}).",

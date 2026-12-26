@@ -7352,6 +7352,8 @@
   "cmd.history::, 1 hole": ", 1 agujero",
   "cmd.history::, {count} holes": ", {count} agujeros",
   "cmd.history::DOGBONE: The selection has no closed outlines{open}. Select closed outlines.": "DOGBONE: La selección no tiene contornos cerrados{open}. Seleccione contornos cerrados.",
+  "option::Close the selected outlines first": "Cerrar primero los contornos seleccionados",
+  "option::Apply fixes": "Aplicar correcciones",
   "cmd.history:: (1 open outline — click \"Close the selected outlines first\" to repair it)": " (1 contorno abierto — haga clic en \"Cerrar primero los contornos seleccionados\" para repararlo)",
   "cmd.history:: ({count} open outlines — click \"Close the selected outlines first\" to repair them)": " ({count} contornos abiertos — haga clic en \"Cerrar primero los contornos seleccionados\" para repararlos)",
   "cmd.history::DOGBONE: Enter a positive router bit diameter ({units}).": "DOGBONE: Introduzca un diámetro de fresa positivo ({units}).",

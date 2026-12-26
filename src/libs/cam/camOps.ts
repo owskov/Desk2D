@@ -300,6 +300,7 @@ export function ringStrictlyInside(inner: readonly Point2D[], outer: readonly Po
 
 /** Layer that receives kerf-compensated toolpaths, so the design outlines stay untouched and are never cut twice. */
 export const CAM_KERF_LAYER = 'CAM_KERF';
+export const CAM_DOGBONE_LAYER = 'CAM_DOGBONE';
 
 /**
  * Layers that never hold parts (title blocks, construction / centre lines, annotations…). Deliberately NOT
@@ -413,7 +414,7 @@ export function isCamPartCandidate(doc: CadDocument, ent: CadEntity): boolean {
   const layer = ent.layer.toUpperCase();
   if (layer === CAM_KERF_LAYER || CAM_NON_PART_LAYER_RE.test(layer)) return false;
   // A generated kerf toolpath stays a toolpath even when it is moved to another layer
-  if (ent.camKerf) return false;
+  if (ent.camKerf || ent.camDogbone?.source) return false;
   // Marking packed by 2D Nesting (engraving, bend lines) travels with its part and is never cut (nesting-bukkelinjer-02)
   if (ent.nestCopy?.mark) return false;
   if (!isEntityVisible(ent, doc)) return false;
@@ -471,6 +472,8 @@ export interface CamContour {
   sourceEntityIds: string[];
   /** True when assembled from loose pieces (or a single open piece closed within nesting's 0.05 mm tolerance). */
   chained: boolean;
+  /** Nominal geometry retained when a generated relief supplies the cut shape. */
+  nominal?: PolylineEntity;
   /** Entity used for offsetting and G-code: original entity for single closed objects, virtual closed polyline (with exact bulges) for chained contours. */
   entity: CadEntity;
   layer: string;
@@ -607,7 +610,13 @@ export function analyzeCamContours(doc: CadDocument): CamContourAnalysis {
 
   const rings: ClassifiedRing[] = [];
   const looseEntities: CadEntity[] = [];
+  const reliefs = new Map<string, PolylineEntity>();
   for (const e of doc.entities) {
+    if (e.type === 'polyline' && e.camDogbone?.source && isEntityVisible(e, doc)) {
+      const source = e.camDogbone.source;
+      if (e.closed && camGeometrySignature(e) === source.pathSignature) reliefs.set(source.id, e);
+      continue;
+    }
     if (!isCamPartCandidate(doc, e)) continue;
     const r = toClassifiedRing(e, doc);
     if (r && r.area > 0) {
@@ -811,6 +820,20 @@ export function analyzeCamContours(doc: CadDocument): CamContourAnalysis {
       depth: depthByIdx[i],
       parent: pIdx >= 0 ? rings[pIdx].id : null,
     };
+    // Resolve links only after chaining and containment: a relief must never
+    // become a second cut or turn a broken outer profile into a valid part.
+    const relief = reliefs.get(r.id);
+    if (relief && r.entity.type === 'polyline' && relief.camDogbone?.source?.signature === camGeometrySignature(r.entity)) {
+      const ring = camClosedRing(relief, doc);
+      if (ring) {
+        contour.nominal = r.entity;
+        contour.entity = relief;
+        contour.ring = ring;
+        contour.area = Math.abs(signedPolygonArea(ring));
+        contour.bbox = bboxFromPoints(ring);
+        contourByEntityId.set(relief.id, contour);
+      }
+    }
     contours.push(contour);
     contourById.set(contour.id, contour);
     for (const sid of contour.sourceEntityIds) contourByEntityId.set(sid, contour);
@@ -952,6 +975,7 @@ export function camGeometrySignature(ent: CadEntity): string {
 
 /** Geometry signature of a CAM contour (for single-entity contours identical to `camGeometrySignature`). */
 function camContourSignature(doc: CadDocument, contour: CamContour, byId?: ReadonlyMap<string, CadEntity>): string {
+  if (contour.nominal) return 'relief:' + camGeometrySignature(contour.entity);
   if (!contour.chained || contour.sourceEntityIds.length === 1) {
     const src = byId ? byId.get(contour.sourceEntityIds[0]) : doc.entities.find((e) => e.id === contour.sourceEntityIds[0]);
     if (src) return camGeometrySignature(src);
@@ -2138,7 +2162,9 @@ export function applyDogBoneFillets(
   toolDiameter: number,
   style: 'dogbone' | 'tbone' = 'dogbone',
   cornerMode: 'concave' | 'convex' | 'all' = 'concave',
-  clearanceTolerance = 0.01,
+  // A matching cutter contracts the relief to its centre. Oversizing by 1% left
+  // a reverse arc of radius 0.03 mm for a 6 mm bit after kerf compensation.
+  clearanceTolerance = 0,
 ): { entity: PolylineEntity; cornersModified: number } {
   const r = toolDiameter / 2;
   const rEff = r * (1 + Math.max(0, clearanceTolerance));
@@ -2169,6 +2195,7 @@ export function applyDogBoneFillets(
     outNeed: number;
     pStart: Point2D;
     pEnd: Point2D;
+    tangent?: { start: Point2D; end: Point2D };
     bulge: number;
   }
   const plans: CornerPlan[] = new Array(n);
@@ -2214,7 +2241,7 @@ export function applyDogBoneFillets(
       continue;
     }
     const airDir = scale(airBisectorRaw, 1 / bl);
-    const cosPhi = Math.max(0.15, Math.min(0.999, airDir.x * -uIn.x + airDir.y * -uIn.y));
+    const cosPhi = Math.max(0, Math.min(1, airDir.x * -uIn.x + airDir.y * -uIn.y));
 
     if (style === 'tbone') {
       const need = 2 * rEff;
@@ -2231,7 +2258,16 @@ export function applyDogBoneFillets(
       const bulge = computeArcBulgeThroughMid(center, pStart, pMid, pEnd);
       plans[i] = { active: true, inNeed: 0, outNeed: need, pStart, pEnd, bulge };
     } else {
-      const dLeg = 2 * rEff * cosPhi;
+      // In an acute corner the circle alone has a neck narrower than the bit.
+      // Flare its entrance with two tangents. In bisector coordinates the circle
+      // centre is (r,0) and the upper tangent has normal (-sin b, cos b).
+      // Intersect it with the original wall at distance dLeg from the corner.
+      const half = Math.acos(cosPhi);
+      const flare = Math.min(half / 3, (Math.PI / 4 - half) / 2);
+      const acute = flare > 1e-8;
+      const dLeg = acute
+        ? rEff * (1 - Math.sin(flare)) / Math.sin(half - flare)
+        : 2 * rEff * cosPhi;
       if (lIn < dLeg + 1e-4 || lOut < dLeg + 1e-4) {
         plans[i] = { active: false, inNeed: 0, outNeed: 0, pStart: curr, pEnd: curr, bulge: 0 };
         continue;
@@ -2239,8 +2275,14 @@ export function applyDogBoneFillets(
       const center = add(curr, scale(airDir, rEff));
       const pBefore = sub(curr, scale(uIn, dLeg));
       const pAfter = add(curr, scale(uOut, dLeg));
-      const bulge = computeArcBulgeThroughMid(center, pBefore, curr, pAfter);
-      plans[i] = { active: true, inNeed: dLeg, outNeed: dLeg, pStart: pBefore, pEnd: pAfter, bulge };
+      let tangent: CornerPlan['tangent'];
+      if (acute) {
+        const mid = sub(center, scale(airDir, rEff * Math.sin(flare)));
+        const side = scale(perp(airDir), Math.sign(cross) * rEff * Math.cos(flare));
+        tangent = { start: add(mid, side), end: sub(mid, side) };
+      }
+      const bulge = computeArcBulgeThroughMid(center, tangent?.start ?? pBefore, curr, tangent?.end ?? pAfter);
+      plans[i] = { active: true, inNeed: dLeg, outNeed: dLeg, pStart: pBefore, pEnd: pAfter, bulge, tangent };
     }
   }
 
@@ -2263,7 +2305,11 @@ export function applyDogBoneFillets(
     const p = plans[i];
     if (p.active) {
       cornersModified++;
-      outVerts.push({ x: p.pStart.x, y: p.pStart.y, bulge: p.bulge }, { x: p.pEnd.x, y: p.pEnd.y, bulge: 0 });
+      if (p.tangent) {
+        outVerts.push(p.pStart, { ...p.tangent.start, bulge: p.bulge }, p.tangent.end, p.pEnd);
+      } else {
+        outVerts.push({ ...p.pStart, bulge: p.bulge }, { ...p.pEnd, bulge: 0 });
+      }
     } else {
       outVerts.push({ x: verts[i].x, y: verts[i].y, ...(verts[i].bulge ? { bulge: verts[i].bulge } : {}) });
     }
@@ -3139,6 +3185,12 @@ export function exportDocumentToGcode(
       : leadIn;
 
   const analysis = analyzeCamContours(doc);
+  if (idSet) {
+    for (const id of idSet) {
+      const c = analysis.contourByEntityId.get(id);
+      if (c?.nominal && c.entity.id === id) for (const sid of c.sourceEntityIds) idSet.add(sid);
+    }
+  }
   const emittedContours = new Set<string>();
   const ptsToLineSegs = (pts: readonly Point2D[], closed: boolean): GcodeSeg[] => {
     const segs: GcodeSeg[] = [];
@@ -3197,7 +3249,7 @@ export function exportDocumentToGcode(
 
   for (const e of doc.entities) {
     if (idSet && !idSet.has(e.id)) continue;
-    if (!isEntityVisible(e, doc)) continue;
+    if (e.camDogbone?.source || !isEntityVisible(e, doc)) continue;
     if (!options.includeNonPrintableLayers && noPrintLayers.has(e.layer.toUpperCase())) continue;
     // Marking packed by 2D Nesting is never a toolpath, also when the whole drawing is exported.
     if (e.nestCopy?.mark) continue;
@@ -3230,7 +3282,7 @@ export function exportDocumentToGcode(
     const chainedContour = analysis.contourByEntityId.get(e.id);
     if (
       chainedContour &&
-      chainedContour.chained &&
+      (chainedContour.chained || chainedContour.nominal) &&
       (!idSet || chainedContour.sourceEntityIds.every((sid) => idSet.has(sid)))
     ) {
       if (!emittedContours.has(chainedContour.id)) {

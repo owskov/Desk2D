@@ -1,3 +1,5 @@
+import { writtenHistoryLine } from '@core/historyMessage';
+import { commandChoiceLabel, commandPrompt } from '@core/commandDisplay';
 import { describe, expect, it } from 'vitest';
 import {
   dist,
@@ -671,7 +673,7 @@ describe('Loose-piece contours in KERFCOMP, DOGBONE, GCODEOUT, simulation and la
     expect(updated.entities.slice(0, 4)).toEqual(outerPieces);
   });
 
-  it('DOGBONE protects a closed pocket inside an unclosed loose outer contour and offers 1-click repair for loose pockets', () => {
+  it('DOGBONE protects a closed pocket inside an unclosed loose outer contour and directly relieves loose pockets', () => {
     // 1) Closed pocket inside an unclosed loose outer contour (1 mm gap): held back (never misclassified as outer)
     const dOpen = createBlankDocument('dogbone_unclosed_outer', 'mm');
     const brokenOuter = looseStadium(dOpen, 100, 50, 200, 100, 1.0);
@@ -681,20 +683,15 @@ describe('Loose-piece contours in KERFCOMP, DOGBONE, GCODEOUT, simulation and la
     expect(sOpen.nextState?.mode).toBe('SELECT');
     expect((sOpen.logs ?? []).join(' ')).toMatch(/unclosed|held back/i);
 
-    // 2) Loose 4-line pocket inside a plate: 1-click Geometry Doctor repair joins it and continues into DOGBONE (auto -> 4 reliefs)
+    // 2) Loose 4-line pocket inside a plate: no manual Geometry Doctor pass (auto -> 4 reliefs)
     const d0 = createBlankDocument('dogbone_loose_pocket', 'mm');
     const plate = mkRect(d0, 0, 0, 200, 100);
     const loosePocket = looseRect(d0, 60, 30, 80, 40);
     const doc: CadDocument = { ...d0, entities: [plate, ...loosePocket] };
 
     const s0 = startCommand('DOGBONE', doc, new Set(loosePocket.map((l) => l.id)));
-    expect(s0.nextState?.options.some((o) => o.keyword === 'GEOMDOCTOR')).toBe(true);
-    const s1 = handleCommandInput(s0.nextState!, 'GEOMDOCTOR', doc, null, 2);
-    const s2 = handleCommandInput(s1.nextState!, '', doc, null, 2);
-    expect(s2.docPatch).toBeDefined();
-    expect(s2.nextState?.name).toBe('DOGBONE');
-    const repaired = s2.docPatch!(doc);
-    const s3 = handleCommandInput(s2.nextState!, '6', repaired, null, 2);
+    expect(s0.nextState?.mode).toBe('dogbone:auto');
+    const s3 = handleCommandInput(s0.nextState!, '6', doc, null, 2);
     expect(s3.docPatch).toBeDefined();
     expect(s3.logs?.join(' ')).toContain('4 dog-bone reliefs');
     expect(s3.logs?.join(' ')).toContain('1 hole/pocket');
@@ -803,6 +800,99 @@ describe('Loose-piece contours in KERFCOMP, DOGBONE, GCODEOUT, simulation and la
       if (lang !== 'en') expect(msg, `translated for ${lang}`).not.toBe(enMsg);
       if (lang === 'de') expect(msg).toContain('Sie');
       if (lang === 'es') expect(msg).toMatch(/Ciérrelos|límpielos/);
+    }
+  });
+});
+
+describe('relief regression', () => {
+  it('uses the kerf chain, keeps original pieces, resolves one picked piece, and cuts each outline once', () => {
+    const doc = createBlankDocument('chain', 'mm');
+    const plate = looseRect(doc, 0, 0, 200, 120);
+    const pocket = [mkLine(doc, 30, 30, 80, 30), mkArc(doc, 80, 50, 20, -Math.PI / 2, Math.PI / 2),
+      mkLine(doc, 80, 70, 30, 70), mkLine(doc, 30, 70, 30, 30.049)];
+    doc.entities.push(...plate, ...pocket);
+    const original = structuredClone(doc.entities);
+    const sel = new Set([pocket[1].id]);
+    const start = startCommand('DOGBONE', doc, sel);
+    expect(start.nextState?.mode).toBe('dogbone:auto');
+    const done = handleCommandInput(start.nextState!, '6', doc, null, 2);
+    expect(done.pushUndo).toBe(true);
+    expect(done.logs?.join(' ')).toContain('2 dog-bone reliefs');
+    const next = done.docPatch!(doc);
+    expect(next.entities.slice(0, original.length)).toEqual(original);
+    const analysis = analyzeCamContours(next);
+    expect(analysis.contours).toHaveLength(2);
+    const relieved = analysis.contourByEntityId.get(pocket[0].id)!;
+    expect(relieved.depth).toBe(1);
+    expect(relieved.entity.camDogbone?.bitDiameter).toBe(6);
+    const plan = planKerfToolpaths(next, undefined, 6);
+    expect(plan.result.createdEntities).toHaveLength(2);
+    expect(plan.result.createdEntities.find(e => !e.camKerf?.outer)?.camKerf?.sourceIds?.sort()).toEqual(pocket.map(e => e.id).sort());
+    expect(planKerfToolpaths(next, [...done.selection!], 6).sourceIds).toEqual([relieved.id]);
+  });
+
+  it('replaces reliefs, invalidates the previous kerf, and never uses moved reliefs or stale sources', () => {
+    const doc = createBlankDocument('linked relief', 'mm');
+    const pocket = mkRect(doc, 10, 10, 50, 50);
+    doc.entities.push(mkRect(doc, 0, 0, 100, 100), pocket);
+    const run = (d: CadDocument, id: string, bit: string) => {
+      const start = startCommand('DOGBONE', d, new Set([id]));
+      return handleCommandInput(start.nextState!, bit, d, null, 2).docPatch!(d);
+    };
+    const first = run(doc, pocket.id, '3');
+    const cut = applyKerfToolpathPlan(first, planKerfToolpaths(first, undefined, 3));
+    expect(getKerfPaths(cut).get(pocket.id)?.fresh).toBe(true);
+    const old = first.entities.find(e => e.camDogbone)!;
+    const second = run(cut, old.id, '1/4"');
+    expect(second.entities.filter(e => e.camDogbone)).toHaveLength(1);
+    expect(second.entities[1]).toEqual(pocket);
+    expect(analyzeCamContours(second).contourById.get(pocket.id)?.entity.camDogbone?.bitDiameter).toBeCloseTo(6.35);
+    expect(getKerfPaths(second).get(pocket.id)?.fresh).toBe(false);
+    for (const id of [old.id, pocket.id]) {
+      const moved = { ...first, entities: first.entities.map(e => e.id === id && e.type === 'polyline'
+        ? { ...e, vertices: e.vertices.map(v => ({ ...v, x: v.x + 1 })) } : e) };
+      expect(analyzeCamContours(moved).contourById.get(pocket.id)?.entity.camDogbone).toBeUndefined();
+    }
+  });
+
+  it('uses the same gap limit, issue count and coordinates as kerf, and respects a locked member', () => {
+    const doc = createBlankDocument('gap', 'mm');
+    const pieces = looseRect(doc, 10, 10, 40, 40);
+    pieces[3].p2.y += 0.051;
+    doc.entities.push(...pieces);
+    const ids = new Set(pieces.map(e => e.id));
+    const dog = startCommand('DOGBONE', doc, ids);
+    const kerf = handleCommandInput(startCommand('KERFCOMP', doc, ids).nextState!, '6', doc, null, 2);
+    expect(dog.nextState?.mode).toBe('SELECT');
+    const issue = dog.logs![0].match(/1 unclosed contour at .+?(?=\. Close)/)?.[0];
+    expect(issue).toBeTruthy();
+    expect(kerf.logs![0]).toContain(issue);
+    expect(dog.logs![1]).toContain('1 open outline');
+    const locked = { ...doc, layers: [...doc.layers, { ...doc.layers[0], name: 'fixed', locked: true }],
+      entities: looseRect(doc, 10, 10, 40, 40) };
+    locked.entities[2].layer = 'fixed';
+    expect(startCommand('DOGBONE', locked, new Set([locked.entities[0].id])).logs?.join(' ')).toContain('locked layer');
+  });
+
+  it('names the repair chip in the advice and translates the doctor actions', async () => {
+    const doc = createBlankDocument('repair', 'mm');
+    doc.entities.push(...looseRect(doc, 0, 0, 100, 50), mkLine(doc, 0, 0, 100, 0));
+    const repair = startCommand('DOGBONE', doc, new Set(doc.entities.map(e => e.id)));
+    const chip = repair.nextState!.options.find(o => o.keyword === 'GEOMDOCTOR')!;
+    const doctor = handleCommandInput(repair.nextState!, 'GEOMDOCTOR', doc, null, 2).nextState!;
+    const advice = repair.logs!.find(l => l.includes('Close the selected outlines first'))!;
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      await loadAppLanguage(lang);
+      for (const action of doctor.options) {
+        expect(commandPrompt(doctor, lang), lang).toContain(commandChoiceLabel(action, 'GEOMDOCTOR', lang));
+      }
+      expect(writtenHistoryLine(advice, lang) ?? advice).toContain(commandChoiceLabel(chip, 'DOGBONE', lang));
+      const label = (name: string, command: string) => commandChoiceLabel({ label: name, keyword: '' }, command, lang);
+      if (lang !== 'en') {
+        expect(label('Close the selected outlines first', 'DOGBONE'), lang).not.toBe('Close the selected outlines first');
+        expect(label('Apply fixes', 'GEOMDOCTOR'), lang).not.toBe('Apply fixes');
+        expect(label('Cancel', 'GEOMDOCTOR'), lang).not.toBe('Cancel');
+      }
     }
   });
 });

@@ -7352,6 +7352,8 @@
   "cmd.history::, 1 hole": ", 1 Loch",
   "cmd.history::, {count} holes": ", {count} Löcher",
   "cmd.history::DOGBONE: The selection has no closed outlines{open}. Select closed outlines.": "DOGBONE: Die Auswahl enthält keine geschlossenen Konturen{open}. Wählen Sie geschlossene Konturen.",
+  "option::Close the selected outlines first": "Gewählte Konturen zuerst schließen",
+  "option::Apply fixes": "Korrekturen anwenden",
   "cmd.history:: (1 open outline — click \"Close the selected outlines first\" to repair it)": " (1 offene Kontur — klicken Sie auf \"Gewählte Konturen zuerst schließen\", um sie zu reparieren)",
   "cmd.history:: ({count} open outlines — click \"Close the selected outlines first\" to repair them)": " ({count} offene Konturen — klicken Sie auf \"Gewählte Konturen zuerst schließen\", um sie zu reparieren)",
   "cmd.history::DOGBONE: Enter a positive router bit diameter ({units}).": "DOGBONE: Geben Sie einen positiven Fräserdurchmesser ein ({units}).",

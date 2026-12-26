@@ -7352,6 +7352,8 @@
   "cmd.history::, 1 hole": ", 1 hole",
   "cmd.history::, {count} holes": ", {count} holes",
   "cmd.history::DOGBONE: The selection has no closed outlines{open}. Select closed outlines.": "DOGBONE: The selection has no closed outlines{open}. Select closed outlines.",
+  "option::Close the selected outlines first": "Close the selected outlines first",
+  "option::Apply fixes": "Apply fixes",
   "cmd.history:: (1 open outline — click \"Close the selected outlines first\" to repair it)": " (1 open outline — click \"Close the selected outlines first\" to repair it)",
   "cmd.history:: ({count} open outlines — click \"Close the selected outlines first\" to repair them)": " ({count} open outlines — click \"Close the selected outlines first\" to repair them)",
   "cmd.history::DOGBONE: Enter a positive router bit diameter ({units}).": "DOGBONE: Enter a positive router bit diameter ({units}).",

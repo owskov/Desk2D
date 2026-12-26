@@ -7352,6 +7352,8 @@
   "cmd.history::, 1 hole": ", 1 hull",
   "cmd.history::, {count} holes": ", {count} hull",
   "cmd.history::DOGBONE: The selection has no closed outlines{open}. Select closed outlines.": "DOGBONE: Utvalget har ingen lukkede konturer{open}. Velg lukkede konturer.",
+  "option::Close the selected outlines first": "Lukk de valgte konturene først",
+  "option::Apply fixes": "Bruk rettelsene",
   "cmd.history:: (1 open outline — click \"Close the selected outlines first\" to repair it)": " (1 åpen kontur — klikk på \"Lukk de valgte konturene først\" for å reparere den)",
   "cmd.history:: ({count} open outlines — click \"Close the selected outlines first\" to repair them)": " ({count} åpne konturer — klikk på \"Lukk de valgte konturene først\" for å reparere dem)",
   "cmd.history::DOGBONE: Enter a positive router bit diameter ({units}).": "DOGBONE: Skriv inn en positiv fresdiameter ({units}).",

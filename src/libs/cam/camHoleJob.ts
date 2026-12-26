@@ -102,8 +102,7 @@ function detectGeometricDogboneBitDia(pl: PolylineEntity, width: number, height:
     }
   }
   if (tightReliefArcs === 0 || !Number.isFinite(minArcRadius)) return null;
-  // applyDogBoneFillets uses default 1 % clearance (rEff = r * 1.01), so divide by 1.01 to recover nominal bit size.
-  const nominal = (minArcRadius * 2) / 1.01;
+  const nominal = minArcRadius * 2;
   return Number(nominal.toPrecision(3));
 }
 
@@ -269,9 +268,10 @@ export function fitBitForOutlines(doc: CadDocument, ids: readonly string[], curr
 
   // Check dog-bone bit diameters on the skipped outlines (supports custom diameters such as Ø4 mm!)
   const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  const contours = analyzeCamContours(doc).contourById;
   const dbCandidatesMm = new Set<number>();
   for (const id of ids) {
-    const e = byId.get(id);
+    const e = contours.get(id)?.entity ?? byId.get(id);
     if (e?.camDogbone && e.camDogbone.bitDiameter > 0) {
       const mm = Number((e.camDogbone.bitDiameter * k).toPrecision(5));
       if (mm < currentMm - 1e-4 && (!libBest || mm > libBest.diameterMm + 1e-4)) {

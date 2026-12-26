@@ -486,6 +486,8 @@ export interface BaseEntity {
   camDogbone?: {
     bitDiameter: number;
     style: 'dogbone' | 'tbone';
+    /** A generated relief belongs to one CAM contour, never an additional part. */
+    source?: { id: string; signature: string; pathSignature: string };
   };
   /**
    * 2D Nesting output: the NEST run that made it, whether it is a packed part or the sheet frame/label, and for a
