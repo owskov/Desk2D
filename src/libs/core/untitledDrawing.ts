@@ -3,9 +3,28 @@ import { SUPPORTED_APP_LANGUAGES, tUi, UI_TRANSLATIONS, type AppLanguage } from 
 /** Catalog key for the base name of a new, unsaved drawing ("Drawing" → Drawing1, Drawing2 …). */
 export const UNTITLED_DRAWING_BASE_KEY = 'newDrawing.baseName';
 
+/** Fallback untitled base names used synchronously before a lazy UI locale chunk finishes loading. */
+const UNTITLED_BASE_BY_LANG: Record<AppLanguage, string> = {
+  en: 'Drawing',
+  da: 'Tegning',
+  de: 'Zeichnung',
+  es: 'Dibujo',
+  fr: 'Dessin',
+  it: 'Disegno',
+  nl: 'Tekening',
+  no: 'Tegning',
+  pl: 'Rysunek',
+  pt: 'Desenho',
+  sv: 'Ritning',
+  tr: 'Çizim',
+  zh: '图纸',
+};
+
 /** The base name in the user's language, e.g. "Tegning" in Danish. */
 export function untitledDrawingBase(lang: AppLanguage): string {
-  return tUi(UNTITLED_DRAWING_BASE_KEY, lang, 'Drawing').trim() || 'Drawing';
+  const fromCatalog = UI_TRANSLATIONS[lang]?.[UNTITLED_DRAWING_BASE_KEY]?.trim();
+  if (fromCatalog) return fromCatalog;
+  return UNTITLED_BASE_BY_LANG[lang] || tUi(UNTITLED_DRAWING_BASE_KEY, lang, 'Drawing').trim() || 'Drawing';
 }
 
 /** First free "<base><n>" name in the user's language; names already used by open tabs are skipped. */

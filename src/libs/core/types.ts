@@ -1726,7 +1726,6 @@ export function createLegacyImportDimStyle(units: CadUnit = 'mm'): DimStyle {
     lineColor: 'BYLAYER',
   };
 }
-
 export function createDefaultDimStyle(units: CadUnit = 'mm'): DimStyle {
   if (units === 'in') {
     return {
