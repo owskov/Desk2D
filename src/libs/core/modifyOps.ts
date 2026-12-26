@@ -1825,6 +1825,34 @@ export function cloneEntitySetWithRemap(
         associativeLoopGroups: hasAnyGroup ? mappedGroups : undefined,
       };
     }
+    if (e.camKerf) {
+      const k = e.camKerf;
+      if (k.sourceIds?.length) {
+        const mapped = k.sourceIds.map((sid) => idMap.get(sid)).filter((id): id is string => Boolean(id));
+        if (mapped.length === k.sourceIds.length) {
+          const sorted = [...mapped].sort();
+          return {
+            ...e,
+            camKerf: {
+              ...k,
+              sourceId: sorted.length === 1 ? sorted[0] : `chain:${sorted[0]}`,
+              sourceIds: mapped,
+            },
+          };
+        }
+      } else {
+        const mapped = idMap.get(k.sourceId);
+        if (mapped) {
+          return {
+            ...e,
+            camKerf: {
+              ...k,
+              sourceId: mapped,
+            },
+          };
+        }
+      }
+    }
     return e;
   });
 }
