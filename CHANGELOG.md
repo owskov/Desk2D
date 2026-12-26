@@ -103,6 +103,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Settings now says that Laser-Heal requires Preview.
+
 - Laser Clean shows the warning about selected originals and nested copies only on the drawing it belongs to.
 
 - Opening a damaged or unrecognised DWG, including in 2D Nesting and Laser Clean, now explains how to save a new copy.

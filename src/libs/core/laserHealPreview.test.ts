@@ -75,7 +75,7 @@ describe('Laser-Heal Preview placement (bank-f-002-03)', () => {
     expect(ribbonSource).toMatch(/cmd="LASERHEAL"\s+label="Laser-Heal"/);
     // The hint under the Preview switch shows only while Preview is ticked, so Core Settings is unchanged.
     expect(settingsSource).toMatch(
-      /\{previewEnabled && \(\s*<p className="prop-hint"[^>]*data-testid="settings-preview-laser-heal">\s*\{__tr\("Laser-Heal: click Output → Laser-Heal/,
+      /\{previewEnabled && \(\s*<p className="prop-hint"[^>]*data-testid="settings-preview-laser-heal">\s*\{__tr\("Laser-Heal requires Preview\. Click Output → Laser-Heal/,
     );
     const heal = getVisibleHelpArticles(true).find((a) => a.id === 'laser-heal');
     expect(heal?.steps[0]).toMatch(/Output → Laser-Heal \(under Export DXF\)/);
