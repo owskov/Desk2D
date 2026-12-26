@@ -86,6 +86,19 @@ export default {
         return '12 holes at the facit centers, one array; one Ctrl+Z takes the run back';
       });
 
+      await recordStep('Sliced .scr (>40 ms) started with Run Script still undoes on direct Ctrl+Z', 'Tools > Run Script (sliced), Ctrl+Z', 'Mouse + script', async () => {
+        const editor = await console_('scr');
+        // Force the sliced runner (> 40 ms) via a quick LISP delay before the array so this path is always verified,
+        // even on an idle machine: focus must return to Run Script (not the editor textarea) so Ctrl+Z undoes the drawing.
+        await editor.fill('(repeat 12000 (setq _k 1))\nCIRCLE 100,100 5\n-ARRAY L  R 2 6 1280 456\n');
+        await page.locator('[data-testid="script-run"]').click();
+        await waitOut(/Script finished:.*12 new objects/);
+        assert((await summary()).entityCount === 12, 'Sliced script must draw all 12 holes');
+        await undo();
+        await waitCount(0);
+        return 'sliced .scr returned focus to Run Script; direct Ctrl+Z undid all 12 objects';
+      });
+
       await recordStep('-INSERT in a script stops at its line and says why', 'Script Console, Run', 'Script', async () => {
         const editor = await console_('scr');
         await editor.fill('CIRCLE 0,0 5\n-INSERT FOO 0,0 1 1 0\nCIRCLE 50,0 5\n');

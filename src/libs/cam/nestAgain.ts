@@ -4,6 +4,7 @@
 import { polygonArea, type Point2D } from '@geom/index';
 import type { CadDocument, CadEntity } from '@core/index';
 import { camClosedRing, getContourTree, isCamMarkingEntity } from './camOps';
+import { withoutSourcesAndKerf } from './kerfSources';
 
 export interface NestAgainRequest {
   /** Gap between parts and sheet margin to start with (document units). */
@@ -118,5 +119,5 @@ export function withoutNestRun(doc: CadDocument, run: string): CadDocument {
   if (typeof run !== 'string' || !run) return doc;
   const gone = new Set(doc.entities.filter((e) => e.nestCopy?.run === run).map((e) => e.id));
   if (gone.size === 0) return doc;
-  return { ...doc, entities: doc.entities.filter((e) => !gone.has(e.id) && !(e.camKerf && gone.has(e.camKerf.sourceId))) };
+  return { ...doc, entities: withoutSourcesAndKerf(doc.entities, gone) };
 }

@@ -22,7 +22,7 @@ import { resolveCursorEntry } from './cursorEntry';
 // appears, so a new step cannot be forgotten: add a row with a flow that reaches it.
 
 type Act = ['p', number, number] | ['i', string];
-type Kind = 'factor' | 'angle' | 'width' | 'count' | 'length' | 'point' | 'none';
+type Kind = 'factor' | 'angle' | 'width' | 'count' | 'length' | 'point' | 'rect' | 'none';
 interface Row {
   /** The prompt as written in the source; `*` stands for a `${…}` part. */
   prompt: string;
@@ -63,12 +63,14 @@ const rows: Row[] = [
   { prompt: 'RECTANG Specify length (width X):', kind: 'length', start: 'RECTANG', flow: [P(0, 0), I('D')] },
   { prompt: 'RECTANG (Width=*) Specify height (Y):', kind: 'length', start: 'RECTANG', flow: [P(0, 0), I('D'), I('10')] },
   { prompt: 'ELLIPSE Specify distance to other axis:', kind: 'length', start: 'ELLIPSE', flow: [P(0, 0), P(10, 0)] },
+  // Rectangular box steps: the two fields are Width and Height (rektangel-dyn-felter-01).
+  { prompt: 'RECTANG Specify opposite corner or [Dimensions/Rotation]:', kind: 'rect', start: 'RECTANG', flow: [P(0, 0)] },
   // Point steps: a typed number is a distance along the cursor direction, as before.
-  { prompt: 'RECTANG Specify opposite corner or [Dimensions/Rotation]:', kind: 'point', start: 'RECTANG', flow: [P(0, 0)] },
   { prompt: 'POLYGON (* sides, Edge) Specify second endpoint of edge:', kind: 'point', start: 'POLYGON', flow: [I('6'), I('E'), P(0, 0)] },
   { prompt: 'CALIBRATE (measured *): Enter true target distance:', kind: 'none', untested: 'v4 CALIBRATE is shadowed: startCommand runs the power-edit CALIBRATE first.' },
   // Steps without a base point have no field at the cursor. The number is typed on the command line.
-  { prompt: 'UCS Specify new origin point or [World/Angle]:', kind: 'none', start: 'UCS' },
+  { prompt: 'UCS Specify new origin point or [World/Previous/Origin/Z/Angle]:', kind: 'none', start: 'UCS' },
+  { prompt: 'UCS Specify rotation angle about Z axis <*>:', kind: 'none', start: 'UCS', flow: [I('Z')] },
   { prompt: 'UCS Enter Z-axis rotation angle in degrees:', kind: 'none', start: 'UCS', flow: [I('A')] },
   { prompt: 'DIMLINEAR Specify angle of dimension line <0>:', kind: 'none', start: 'DIMLINEAR', flow: [P(0, 0), P(10, 0), I('R')] },
   { prompt: 'RECTANG Specify first corner point or [Chamfer/Fillet/Rotation]:', kind: 'none', start: 'RECTANG' },
@@ -79,12 +81,14 @@ const rows: Row[] = [
   { prompt: 'DONUT Enter inside diameter:', kind: 'none', start: 'DONUT', flow: [I('D')] },
   { prompt: 'DONUT Enter outside diameter (current *):', kind: 'none', start: 'DONUT', flow: [I('5')] },
   { prompt: 'DONUT Enter outside diameter:', kind: 'none', start: 'DONUT', flow: [I('D'), I('5')] },
-  { prompt: 'OFFSET Specify distance <*> or click object · Layer: Current [Source/Current]:', kind: 'none', start: 'OFFSET' },
+  { prompt: 'OFFSET Specify distance <*> or click object · Layer: Source [Source/Current]:', kind: 'none', start: 'OFFSET' },
   { prompt: 'OFFSET (Dist=*) Select object or enter distance · Layer: * [Source/Current]:', kind: 'none', start: 'OFFSET', flow: [I('S')] },
   { prompt: 'OFFSET (Dist=*) Select next object to offset or type new distance · Layer: *', kind: 'none', start: 'OFFSET', flow: [P(0, 25), P(0, 40)] },
   { prompt: 'TEXT Specify start point (Height=*) or [Height/Center]:', kind: 'none', start: 'TEXT' },
   { prompt: 'TEXT Specify center point or [Height]:', kind: 'none', start: 'TEXT', flow: [I('C')] },
   { prompt: 'TEXT Enter text height:', kind: 'none', start: 'TEXT', flow: [I('H')] },
+  { prompt: 'TEXT Specify height <*>:', kind: 'length', start: 'TEXT', flow: [P(0, 0)] },
+  { prompt: 'TEXT Specify rotation angle of text <*>:', kind: 'angle', start: 'TEXT', flow: [P(0, 0), I('')] },
   { prompt: 'DIMANGULAR Specify angle vertex point:', kind: 'none', start: 'DIMANGULAR' },
   { prompt: 'CIRCLE (TTR) Enter radius and press Enter:', kind: 'none', start: 'CIRCLE', flow: [I('TTR'), P(0, 25), P(0, 0)] },
   { prompt: 'DIMARC Specify arc length dimension location:', kind: 'point', start: 'DIMARC', flow: [P(70, 0)] },
@@ -103,6 +107,7 @@ const rows: Row[] = [
   { prompt: 'CALIBRATE (measured *', kind: 'none', start: 'CALIBRATE', select: 'line', flow: [P(0, 0), P(10, 0)] },
   { prompt: 'XATTACH: Enter scale factor <*>:', kind: 'none', untested: 'Needs an attached xref; XATTACH states never carry a base point (blockXrefCommands).' },
   { prompt: 'XATTACH: Enter rotation angle in degrees <*>:', kind: 'none', untested: 'Needs an attached xref; XATTACH states never carry a base point (blockXrefCommands).' },
+  { prompt: 'DIMSCALE: Enter overall dimension scale factor (current *):', kind: 'none', start: 'DIMSCALE' },
 ];
 
 function placeBlock(doc: CadDocument): ActiveCommandState {
@@ -170,6 +175,17 @@ describe('a number typed at the cursor gives what the command line gives', () =>
         ? row.kind : null;
       expect.soft(cursorValueKind(state)).toBe(expectedKind);
       expect.soft(isRotateAngleStep(state)).toBe(row.field === 'ang');
+      if (row.kind === 'rect') {
+        // RECTANG opposite corner: typing Width alone uses cursor Height; Width + Tab + Height gives exact W x H.
+        const cursor = { x: 77 * Math.cos(Math.PI / 6), y: 77 * Math.sin(Math.PI / 6) };
+        const entry = resolveCursorEntry(state!, '500', '200', {
+          liveDist: 77, liveAngleUcs: 30, liveDx: cursor.x, liveDy: cursor.y, inferConstraints: false, units: doc.settings.units,
+        });
+        expect(entry).toMatchObject({ kind: 'text', meta: 'rect' });
+        const viaCursor = handleCommandInput(state!, (entry as { input: string }).input, doc, cursor, 0.5);
+        expect(viaCursor.logs).toEqual(['RECTANG created (500.00 x 200.00).']);
+        return;
+      }
       for (const [typed, cli] of TYPED) {
         // The canvas shows the degree editor exactly when isRotateAngleStep holds, otherwise the single field.
         const viaCursor = atCursor(state!, doc, typed, isRotateAngleStep(state) ? 'ang' : 'dist');

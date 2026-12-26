@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { Point2D } from '@geom/index';
 import type { AppLanguage, CadEntity } from '@core/index';
 import { useUiI18n } from './UiLanguageContext';
@@ -6,9 +6,13 @@ import { trFmt } from '@core/i18n';
 import { commandOutcomeDetail } from '@core/commandDisplay';
 import { roomTagSummary } from '@core/roomTagMessages';
 import { commandOutcomeText } from '@core/commandOutcomeText';
+import { computeOutcomeBarBottom, outcomeAutoDismissDelayMs } from '@core/commandOutcomePolicy';
+import { MOUSE_FOCUS_ATTR } from '../libs/ui/mouseFocus';
 
 export interface CommandOutcomeAction {
   label: string;
+  /** Optional dynamic translator so an open outcome button follows live UI language switches. */
+  labelForLang?: (lang: AppLanguage) => string;
   onClick: () => void;
   tone?: 'primary' | 'default';
   testId?: string;
@@ -37,6 +41,8 @@ export interface CommandOutcomeBanner {
   details?: readonly string[];
   /** Optional extra action button (e.g. "Run on whole drawing"). */
   extraAction?: CommandOutcomeAction;
+  /** A still-visible dimension layer notice is refreshed when the next dimension is placed. */
+  dimLayerNotice?: boolean;
   /** Persistent warnings stay visible until dismissed; normal results auto-hide after 8 s. */
   persistent?: boolean;
 }
@@ -77,19 +83,99 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
   const { tr, lang: contextLang } = useUiI18n();
   // The summary comes from the command engine in English. Show it in the UI language.
   const lang = uiLang !== 'en' ? uiLang : contextLang;
-  const [paused, setPaused] = useState(false);
+  const detailsId = useId();
+  const barRef = useRef<HTMLDivElement>(null);
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+  const [hovered, setHovered] = useState(false);
+  const [keyboardFocused, setKeyboardFocused] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
+  const [placement, setPlacement] = useState<{ bottom: number; maxDetailsHeight: number }>({
+    bottom: 12,
+    maxDetailsHeight: 96,
+  });
 
   useEffect(() => {
     setShowDetails(false);
+    setHovered(false);
+    setKeyboardFocused(false);
   }, [outcome?.id]);
 
+  // If the details panel unmounts while the pointer was over it (not over a button), browsers may not fire mouseleave.
   useEffect(() => {
-    if (!outcome || outcome.persistent || paused) return;
-    const ms = outcome.zero ? 5500 : 8000;
-    const timer = window.setTimeout(onDismiss, ms);
+    if (!showDetails && hovered && !barRef.current?.matches(':hover')) {
+      setHovered(false);
+    }
+  }, [showDetails, hovered]);
+
+  const dismissDelayMs = outcomeAutoDismissDelayMs({
+    hasOutcome: Boolean(outcome),
+    persistent: outcome?.persistent,
+    zero: outcome?.zero,
+    showDetails,
+    hovered,
+    keyboardFocused,
+  });
+
+  useEffect(() => {
+    if (dismissDelayMs === null) return;
+    const timer = window.setTimeout(() => onDismissRef.current(), dismissDelayMs);
     return () => window.clearTimeout(timer);
-  }, [outcome, paused, onDismiss]);
+  }, [outcome?.id, dismissDelayMs]);
+
+  // Keep the outcome bar (and its open details list) clear of tall bottom notices such as the save banner.
+  useLayoutEffect(() => {
+    const barEl = barRef.current;
+    if (!barEl || !outcome || outcome.cmd === 'BOUNDARY') return;
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const vp = barEl.closest('.cad-viewport')?.getBoundingClientRect();
+      if (!vp) return;
+      const barRect = barEl.getBoundingClientRect();
+      const notices: DOMRect[] = [];
+      for (const el of document.querySelectorAll('.cad-cli .cli-notices > *')) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden') {
+          notices.push(r);
+        }
+      }
+      const next = computeOutcomeBarBottom({
+        viewport: vp,
+        barLeft: barRect.left,
+        barRight: barRect.right,
+        notices,
+      });
+      setPlacement((prev) =>
+        prev.bottom === next.bottom && prev.maxDetailsHeight === next.maxDetailsHeight ? prev : next,
+      );
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(measure);
+    };
+    measure();
+    const mutations = new MutationObserver(schedule);
+    const cli = document.querySelector('.cad-cli');
+    if (cli) {
+      mutations.observe(cli, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ['class', 'data-expanded', 'data-tools'],
+      });
+    }
+    const sizes = new ResizeObserver(schedule);
+    if (cli) sizes.observe(cli);
+    sizes.observe(barEl);
+    window.addEventListener('resize', schedule);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      mutations.disconnect();
+      sizes.disconnect();
+      window.removeEventListener('resize', schedule);
+    };
+  }, [outcome?.id, outcome?.cmd, showDetails]);
 
   if (!outcome) return null;
 
@@ -103,6 +189,8 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
         className={`command-outcome-bar tone-${outcome.tone}`}
         style={{ pointerEvents: 'none', width: 'max-content' }}
         role="status"
+        aria-live="polite"
+        aria-atomic="true"
         data-testid="command-outcome-bar"
         data-outcome-cmd={outcome.cmd}
       >
@@ -116,18 +204,35 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
 
   return (
     <div
-      className={`command-outcome-bar tone-${outcome.tone}${outcome.zero ? ' is-zero' : ''}`}
+      ref={barRef}
+      className={`command-outcome-bar tone-${outcome.tone}${outcome.zero ? ' is-zero' : ''}${placement.bottom > 12 ? ' has-bottom-clearance' : ''}`}
+      style={{
+        bottom: `${placement.bottom}px`,
+        ['--outcome-details-max-h' as string]: `${placement.maxDetailsHeight}px`,
+      }}
       role={outcome.tone === 'warn' ? 'alert' : 'status'}
       aria-live={outcome.tone === 'warn' ? 'assertive' : 'polite'}
+      aria-atomic="true"
       data-testid="command-outcome-bar"
       data-outcome-cmd={outcome.cmd}
       onMouseDown={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-      onFocus={() => setPaused(true)}
-      onBlur={() => setPaused(false)}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onContextMenu={(e) => e.stopPropagation()}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={(e) => {
+        const tgt = e.target instanceof HTMLElement ? e.target : null;
+        if (tgt && !tgt.hasAttribute(MOUSE_FOCUS_ATTR) && tgt.matches(':focus-visible')) {
+          setKeyboardFocused(true);
+        }
+      }}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setKeyboardFocused(false);
+        }
+      }}
     >
       <div className="command-outcome-main">
         <span className="command-outcome-icon" aria-hidden="true">
@@ -143,7 +248,15 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
             <button
               type="button"
               className="mini-btn outcome-btn"
-              onClick={() => setShowDetails((v) => !v)}
+              aria-expanded={showDetails}
+              aria-controls={detailsId}
+              onClick={() => {
+                setShowDetails((v) => {
+                  const next = !v;
+                  if (!next) setKeyboardFocused(false);
+                  return next;
+                });
+              }}
               data-testid="outcome-details-btn"
             >
               {showDetails
@@ -168,7 +281,7 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
               onClick={outcome.extraAction.onClick}
               data-testid={outcome.extraAction.testId ?? 'outcome-extra-btn'}
             >
-              {outcome.extraAction.label}
+              {outcome.extraAction.labelForLang ? outcome.extraAction.labelForLang(lang) : outcome.extraAction.label}
             </button>
           )}
           {!outcome.zero && outcome.undoDepth !== undefined && onUndo && (
@@ -199,7 +312,18 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
         </div>
       </div>
       {showDetails && outcome.details && outcome.details.length > 0 && (
-        <div className="command-outcome-details" data-testid="outcome-details-list">
+        <div
+          id={detailsId}
+          className="command-outcome-details"
+          data-testid="outcome-details-list"
+          tabIndex={0}
+          role="region"
+          aria-label={trFmt("Details ({v0})", { v0: outcome.details.length }, lang)}
+          onMouseMove={(e) => e.stopPropagation()}
+          onMouseUp={(e) => e.stopPropagation()}
+          onPointerMove={(e) => e.stopPropagation()}
+          onPointerUp={(e) => e.stopPropagation()}
+        >
           {outcome.details.map((d) => commandOutcomeDetail(outcome.cmd, d, lang)).join(' · ')}
         </div>
       )}

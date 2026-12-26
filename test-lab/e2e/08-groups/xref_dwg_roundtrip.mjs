@@ -4,9 +4,9 @@ import path from 'node:path';
 
 // dwg-xref-tab-01: the same XREF attached twice, one copy moved, saved as DWG. The DWG question names the XREFs before
 // anything is saved. Opened again, both copies are XREFs (not loose lines on layer 0), in the same places, with their own
-// layer, listed in the Xref Manager, and visible without the source file. The source is then changed on disk and
-// reloaded: the reloaded copy shows the new content and keeps its place. Only synthetic drawings; downloads go to a
-// temporary folder.
+// layer, listed in the Xref Manager as one Xref with two insertions, and visible without the source file. The source
+// is then changed on disk and reloaded once: both insertions show the new content and keep their places
+// (xref-lag-i-laglisten-01, facit: the same file is one Xref). Only synthetic drawings; downloads go to a temporary folder.
 const sourceDxf = (withCircle) => [
   '0', 'SECTION', '2', 'TABLES', '0', 'TABLE', '2', 'LAYER', '70', '2',
   '0', 'LAYER', '2', '0', '70', '0', '62', '7', '6', 'CONTINUOUS',
@@ -166,34 +166,31 @@ export default {
         const rows = await openManager();
         const n = await rows.count();
         const first = await rows.first().innerText();
-        assert(n === 2 && /slup-S1\.dxf/.test(first) && /4 objects/.test(first), `The Xref Manager must list 2 XREFs, got ${n}: "${first.slice(0, 120)}"`);
+        assert(n === 1 && /slup-S1\.dxf/.test(first) && /4 objects/.test(first) && /2 insertions/.test(first),
+          `The Xref Manager must list the same file once with 2 insertions, got ${n}: "${first.slice(0, 160)}"`);
         await page.keyboard.press('Escape');
-        return `XREFs at ${now.join(' and ')}, 4 lines on SLUP each; Xref Manager lists ${n}`;
+        return `XREFs at ${now.join(' and ')}, 4 lines on SLUP each; Xref Manager lists ${n} row with 2 insertions`;
       });
 
-      await recordStep('Change the source and reload', 'Insert > Xrefs > Reload File > slup-S1.dxf (changed) ×2; Ctrl+Z', 'Reload after reopening', async () => {
+      await recordStep('Change the source and reload both insertions at once', 'Insert > Xrefs > Reload File > slup-S1.dxf (changed); Ctrl+Z', 'Reload after reopening', async () => {
         fs.writeFileSync(changed, sourceDxf(true));
         const before = await xrefs();
-        const moved = before.findIndex((x) => Math.round(x.position.x) === 150);
-        await reloadRow(moved, changed);
+        await reloadRow(0, changed);
         let xs = await xrefs();
         const t0 = Date.now();
-        while (xs.find((x) => x.id === before[moved].id)?.entities.length !== 5 && Date.now() - t0 < 6000) { await page.waitForTimeout(100); xs = await xrefs(); }
-        const r = xs.find((x) => x.id === before[moved].id);
-        assert(r?.entities.length === 5 && r.entities.some((c) => c.type === 'circle' && c.layer === 'SLUP'), `The reloaded XREF must show the new circle, got ${r?.entities.length}`);
-        assert(Math.round(r.position.x) === 150 && Math.round(r.position.y) === 0, `Reload must keep the place, got ${JSON.stringify(r.position)}`);
-        assert(xs.find((x) => x.id !== r.id)?.entities.length === 4, 'The other copy changes only when it is reloaded');
-        const other = xs.findIndex((x) => x.id !== r.id);
-        await reloadRow(other, changed);
-        const t1 = Date.now();
-        while ((await xrefs()).some((x) => x.entities.length !== 5) && Date.now() - t1 < 6000) await page.waitForTimeout(100);
-        xs = await xrefs();
-        assert(xs.every((x) => x.entities.length === 5), `Both XREFs must show the new circle, got ${xs.map((x) => x.entities.length)}`);
+        while (xs.some((x) => x.entities.length !== 5) && Date.now() - t0 < 6000) { await page.waitForTimeout(100); xs = await xrefs(); }
+        assert(xs.length === 2 && xs.every((x) => x.entities.length === 5 && x.entities.some((c) => c.type === 'circle' && c.layer === 'SLUP')),
+          `One Reload File must show the new circle in both insertions, got ${xs.map((x) => x.entities.length)}`);
+        for (const b of before) {
+          const r = xs.find((x) => x.id === b.id);
+          assert(r && Math.round(r.position.x) === Math.round(b.position.x) && Math.round(r.position.y) === Math.round(b.position.y),
+            `Reload must keep each place, got ${JSON.stringify(r?.position)}`);
+        }
         await page.getByTestId('cli-input').press('Control+z');
         await waitRaf(page);
         xs = await xrefs();
-        assert(xs.map((x) => x.entities.length).sort().join() === '4,5', `One Ctrl+Z must undo the last reload, got ${xs.map((x) => x.entities.length)}`);
-        return 'Reload File: 4 → 5 objects at 150,0, then the other copy; Ctrl+Z undoes one reload';
+        assert(xs.every((x) => x.entities.length === 4), `One Ctrl+Z must undo the reload of both, got ${xs.map((x) => x.entities.length)}`);
+        return 'Reload File: 4 → 5 objects in both insertions (0,0 and 150,0); one Ctrl+Z undoes it';
       });
 
       assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.slice(0, 2).join(' | ')}`);

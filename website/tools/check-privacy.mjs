@@ -301,6 +301,27 @@ try {
     report(`${name}: no CSP violations`, !st.csp.length, st.csp.join('; '));
   }
 
+  // English-only /nesting/ landing page: same rules as the introduction pages.
+  {
+    const url = `${BASE}/nesting/`;
+    await open(url);
+    await expectPage('Nesting page', url, 200, 'Free 2D nesting in your browser');
+    await s('Page.bringToFront');
+    await evaluate(`(() => {
+      for (const img of document.images) img.loading = 'eager';
+      document.getElementById('video')?.scrollIntoView({ behavior: 'instant' });
+    })()`);
+    for (let i = 0; i < 100 && (await missingImages()).length; i++) await sleep(100);
+    const missing = await missingImages();
+    report('Nesting page: local images loaded', !missing.length, missing.join(', '));
+    st = await storageState();
+    const unexpected = [...foreign(), ...unlisted(url)];
+    report('Nesting page: only published same-origin files before consent', !unexpected.length, unexpected.join(', '));
+    report('Nesting page: no cookies or web storage before consent', (await cookies()) === 0 && !st.cookie &&
+      !st.local && !st.session && !st.idb && !st.caches && !st.opfs);
+    report('Nesting page: no CSP violations', !st.csp.length, st.csp.join('; '));
+  }
+
   // 2) 404 page
   await open(`${BASE}/this-page-does-not-exist`);
   await sleep(500);

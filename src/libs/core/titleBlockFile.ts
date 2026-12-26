@@ -201,9 +201,10 @@ export function withFileTitleBlocks(doc: CadDocument, date = new Date().toISOStr
 const PRINT_SETTINGS = {
   scale: 'number', monochrome: 'boolean', plotStyleName: 'string', includeLayers: 'boolean', pdfA: 'boolean',
   tiledPrint: 'boolean', tileOverlapMm: 'number', tileCropMarks: 'boolean', tileScale: 'number', autoDarkenLightColors: 'boolean',
+  pageMargin: 'string',
 } as const;
 type PrintSetting = keyof typeof PRINT_SETTINGS;
-const READER_DEFAULTS: Partial<Record<PrintSetting, unknown>> = { scale: 0, monochrome: false };
+const READER_DEFAULTS: Partial<Record<PrintSetting, unknown>> = { scale: 0, monochrome: false, pageMargin: 'standard' };
 type SheetFields = Pick<LayoutConfig, 'showTitleBlock' | TitleField> & Partial<Pick<LayoutConfig, PrintSetting | 'autoTitle'>>;
 
 /** The Page Setup fields Desk2D keeps for a sheet in a DWG (as Desk2D data), or null when the reader's defaults are right. */
@@ -246,6 +247,10 @@ export function applySheetFieldsFromFile(layout: LayoutConfig, raw: unknown): vo
   const target = layout as unknown as Record<string, unknown>;
   for (const [k, type] of Object.entries(PRINT_SETTINGS)) {
     const v = r[k];
+    if (k === 'pageMargin') {
+      if (v === 'standard' || v === 'full') target[k] = v;
+      continue;
+    }
     if (typeof v === type && (type !== 'number' || (Number.isFinite(v) && (v as number) >= 0))) target[k] = v;
   }
 }

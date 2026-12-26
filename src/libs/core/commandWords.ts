@@ -14,7 +14,7 @@ import { resolveCommandName } from './commands';
  */
 export const LATER_ALIASES: ReadonlySet<string> = new Set([
   'BH', 'SU', 'IN', 'QLEADER', 'MLD', 'CHPROP', 'PROPS', 'PAINTER', 'DIMCENTER', 'DCE', 'JOG', 'DST', 'DIMSTY',
-  'AP', 'IAT', 'REGENALL', 'REA', 'REDRAW', 'REDRAWALL', 'DDPTYPE', 'PTYPE', 'SNAP', 'SN', 'SNAPMODE', 'ISODRAFT', 'ISOMETRIC',
+  'AP', 'IAT', 'REGENALL', 'REA', 'REDRAW', 'REDRAWALL', 'DDPTYPE', 'PTYPE', 'DWGUNITS', 'SNAP', 'SN', 'SNAPMODE', 'ISODRAFT', 'ISOMETRIC',
   'RENAME', 'REN',
 ]);
 
@@ -41,7 +41,7 @@ export const UNAVAILABLE_TEXT = {
   massProp: 'AREA shows the area and perimeter of a closed object or region.',
   dimEdit: 'To change the text of a dimension, select it and type the text in Override in Properties. Oblique extension lines are not available.',
   dimOblique: 'Oblique extension lines are not available. DIMALIGNED measures along a sloped edge, with extension lines at right angles.',
-  dimTextEdit: 'Moving only the text of a dimension is not available. To move the dimension line together with its text, select the dimension and drag the grip on the dimension line.',
+  dimTextEdit: 'To move the value of a dimension, select the dimension, click the grip on the value, then click where it should go. Put value back in place, in Properties, puts it back.',
   tileMode: 'Click the Model tab or a layout tab, or type MSPACE (model) or PSPACE (layout).',
   dwgProps: 'With nothing selected, Properties (PROPERTIES or Ctrl+1) shows the drawing overview and its custom properties.',
   noReplacement: 'There is no command that does the same.',

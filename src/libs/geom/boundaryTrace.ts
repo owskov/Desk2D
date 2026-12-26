@@ -123,9 +123,123 @@ export function sampleBulgeLoopForFill(vertices: readonly PolylineVertex[]): Poi
   return pts;
 }
 
+export interface TracedFace {
+  vertices: PolylineVertex[];
+  /** Unsigned exact area (> 0). */
+  area: number;
+  /** Exact bounding box (including circular arc extrema). */
+  bbox: { minX: number; minY: number; maxX: number; maxY: number };
+  /** Distinct indices into the input `primitives` array that formed this face (including deduplicated overlapping copies). */
+  primIndices: number[];
+}
+
+export interface TracedArrangementResult {
+  /** Smallest CCW bounded face containing `seedPoint`, or null when `seedPoint` is null or outside all faces. */
+  outer: TracedFace | null;
+  /** All other CCW bounded faces in the arrangement (all bounded faces when `seedPoint` is null). */
+  faces: TracedFace[];
+}
+
+/**
+ * Guaranteed strictly-interior point of a simple non-degenerate polygon (convex or concave),
+ * computed via horizontal scanline midpoint away from vertices so tangent boundary vertices never
+ * cause false containment results.
+ */
+export function interiorPointOfPolygon(poly: readonly Point2D[]): Point2D | null {
+  const n = poly.length;
+  if (n < 3) return null;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const y = poly[i].y;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  const spanY = maxY - minY;
+  if (!(spanY > 1e-12)) return poly[0];
+
+  let scanY = (minY + maxY) * 0.5;
+  const vertEps = spanY * 1e-7;
+  let hitsVert = false;
+  for (let i = 0; i < n; i++) {
+    if (Math.abs(poly[i].y - scanY) <= vertEps) {
+      hitsVert = true;
+      break;
+    }
+  }
+  if (hitsVert) {
+    const ys = poly.map((p) => p.y).sort((a, b) => a - b);
+    let bestGap = -1;
+    for (let i = 0; i < ys.length - 1; i++) {
+      const gap = ys[i + 1] - ys[i];
+      if (gap > bestGap) {
+        bestGap = gap;
+        scanY = (ys[i] + ys[i + 1]) * 0.5;
+      }
+    }
+  }
+
+  const xs: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % n];
+    if ((a.y <= scanY && b.y > scanY) || (b.y <= scanY && a.y > scanY)) {
+      const t = (scanY - a.y) / (b.y - a.y);
+      xs.push(a.x + t * (b.x - a.x));
+    }
+  }
+  if (xs.length < 2) return poly[0];
+  xs.sort((a, b) => a - b);
+  let bestW = -1;
+  let bestX = (xs[0] + xs[1]) * 0.5;
+  for (let i = 0; i + 1 < xs.length; i += 2) {
+    const w = xs[i + 1] - xs[i];
+    if (w > bestW) {
+      bestW = w;
+      bestX = (xs[i] + xs[i + 1]) * 0.5;
+    }
+  }
+  return { x: bestX, y: scanY };
+}
+
+function bulgePolylineBBox(verts: readonly PolylineVertex[]): { minX: number; minY: number; maxX: number; maxY: number } {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const n = verts.length;
+  for (let i = 0; i < n; i++) {
+    const a = verts[i];
+    if (a.x < minX) minX = a.x;
+    if (a.x > maxX) maxX = a.x;
+    if (a.y < minY) minY = a.y;
+    if (a.y > maxY) maxY = a.y;
+    const bulge = a.bulge ?? 0;
+    if (Math.abs(bulge) < 1e-9) continue;
+    const b = verts[(i + 1) % n];
+    const arc = bulgeToArc(a, b, bulge);
+    if (!arc) continue;
+    const cw = !!arc.clockwise;
+    const sAng = cw ? arc.endAngle : arc.startAngle;
+    const eAng = cw ? arc.startAngle : arc.endAngle;
+    for (const ang of [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5]) {
+      if (isAngleOnArc(ang, sAng, eAng, false, 1e-7)) {
+        const px = arc.center.x + arc.radius * Math.cos(ang);
+        const py = arc.center.y + arc.radius * Math.sin(ang);
+        if (px < minX) minX = px;
+        if (px > maxX) maxX = px;
+        if (py < minY) minY = py;
+        if (py > maxY) maxY = py;
+      }
+    }
+  }
+  return { minX, minY, maxX, maxY };
+}
+
 type TracePrim =
   | {
       kind: 'segment';
+      sourceIdx: number;
       p1: Point2D;
       p2: Point2D;
       minX: number;
@@ -135,6 +249,7 @@ type TracePrim =
     }
   | {
       kind: 'arc';
+      sourceIdx: number;
       center: Point2D;
       radius: number;
       /** Always normalized CCW */
@@ -150,6 +265,7 @@ type TracePrim =
     }
   | {
       kind: 'circle';
+      sourceIdx: number;
       center: Point2D;
       radius: number;
       minX: number;
@@ -227,19 +343,22 @@ function addSplitPoint(tp: TracePrim, splits: number[], p: Point2D, tol: number)
  * Exact curved planar arrangement tracer for segments, circular arcs, and full circles.
  * Splits primitives at exact analytic intersections (spatial hash grid), preserves original endpoints
  * and true circular arc bulges, prunes dangling spurs, merges synthetic split vertices left behind by
- * pruned spurs, and traces the minimal CCW bounded face containing `seedPoint`.
+ * pruned spurs, and traces all minimal CCW bounded faces (identifying the smallest face containing
+ * `seedPoint` when provided, alongside all other bounded faces for island / selected-contour detection).
  */
-export function traceEnclosedPolyline(
+export function traceEnclosedFaces(
   primitives: readonly CurvePrimitive[],
-  seedPoint: Point2D,
+  seedPoint: Point2D | null,
   tol = 1e-3,
-): PolylineVertex[] | null {
+): TracedArrangementResult {
   const rawPrims: TracePrim[] = [];
-  for (const pr of primitives) {
+  for (let sourceIdx = 0; sourceIdx < primitives.length; sourceIdx++) {
+    const pr = primitives[sourceIdx];
     if (pr.kind === 'segment') {
       if (dist(pr.p1, pr.p2) > 1e-7) {
         rawPrims.push({
           kind: 'segment',
+          sourceIdx,
           p1: pr.p1,
           p2: pr.p2,
           minX: Math.min(pr.p1.x, pr.p2.x),
@@ -257,6 +376,7 @@ export function traceEnclosedPolyline(
       if (sweep >= TWO_PI - 1e-6) {
         rawPrims.push({
           kind: 'circle',
+          sourceIdx,
           center: pr.center,
           radius: pr.radius,
           minX: pr.center.x - pr.radius,
@@ -268,12 +388,13 @@ export function traceEnclosedPolyline(
         const p1 = polarPoint(pr.center, pr.radius, startAngle);
         const p2 = polarPoint(pr.center, pr.radius, endAngle);
         const bb = arcExactBBox(pr.center, pr.radius, startAngle, endAngle, p1, p2);
-        rawPrims.push({ kind: 'arc', center: pr.center, radius: pr.radius, startAngle, endAngle, sweep, p1, p2, ...bb });
+        rawPrims.push({ kind: 'arc', sourceIdx, center: pr.center, radius: pr.radius, startAngle, endAngle, sweep, p1, p2, ...bb });
       }
     } else if (pr.kind === 'circle') {
       if (!(pr.radius > 1e-7) || !Number.isFinite(pr.radius)) continue;
       rawPrims.push({
         kind: 'circle',
+        sourceIdx,
         center: pr.center,
         radius: pr.radius,
         minX: pr.center.x - pr.radius,
@@ -283,12 +404,12 @@ export function traceEnclosedPolyline(
       });
     }
   }
-  if (rawPrims.length === 0) return null;
+  if (rawPrims.length === 0) return { outer: null, faces: [] };
 
   // For massive drawings, focus on the 4,000 primitives nearest to seedPoint (arcs & circles count as 1 each!).
   const MAX_TRACE_PRIMS = 4000;
   let prims: TracePrim[] = rawPrims;
-  if (rawPrims.length > MAX_TRACE_PRIMS) {
+  if (seedPoint !== null && rawPrims.length > MAX_TRACE_PRIMS) {
     const ranked = rawPrims.map((p, idx) => {
       const dx = seedPoint.x < p.minX ? p.minX - seedPoint.x : seedPoint.x > p.maxX ? seedPoint.x - p.maxX : 0;
       const dy = seedPoint.y < p.minY ? p.minY - seedPoint.y : seedPoint.y > p.maxY ? seedPoint.y - p.maxY : 0;
@@ -464,6 +585,8 @@ export function traceEnclosedPolyline(
     mid: Point2D;
     /** Source primitive index (for merging synthetic split vertices after spur pruning) */
     primIdx: number;
+    /** Additional primitive indices deduplicated onto this same edge (e.g. duplicate overlapping arcs). */
+    dupPrimIndices?: number[];
   }
 
   const edges: CurvedEdge[] = [];
@@ -488,7 +611,14 @@ export function traceEnclosedPolyline(
     let bucket = edgeBuckets.get(key);
     if (bucket) {
       for (let bi = 0; bi < bucket.length; bi++) {
-        if (dist(edges[bucket[bi]].mid, mid) <= dedupMidTol) return;
+        const existing = edges[bucket[bi]];
+        if (dist(existing.mid, mid) <= dedupMidTol) {
+          if (primIdx !== existing.primIdx) {
+            if (!existing.dupPrimIndices) existing.dupPrimIndices = [primIdx];
+            else if (!existing.dupPrimIndices.includes(primIdx)) existing.dupPrimIndices.push(primIdx);
+          }
+          return;
+        }
       }
     } else {
       bucket = [];
@@ -589,7 +719,7 @@ export function traceEnclosedPolyline(
     }
   }
 
-  if (edges.length < 2) return null;
+  if (edges.length < 2) return { outer: null, faces: [] };
 
   // 3. Prune dangling degree-1 vertices in O(V + E) time via queue peeling
   const numVerts = vertices.length;
@@ -663,7 +793,19 @@ export function traceEnclosedPolyline(
 
     // Replace ei1 & ei2 with a single merged edge in edges[ei1]
     edgeAlive[ei2] = 0;
-    edges[ei1] = { u: a, v: b, bulge: mergedBulge, radius: e1.radius, center: e1.center, mid: mergedMid, primIdx: e1.primIdx };
+    const mergedDups = e1.dupPrimIndices || e2.dupPrimIndices
+      ? Array.from(new Set([...(e1.dupPrimIndices ?? []), ...(e2.dupPrimIndices ?? [])]))
+      : undefined;
+    edges[ei1] = {
+      u: a,
+      v: b,
+      bulge: mergedBulge,
+      radius: e1.radius,
+      center: e1.center,
+      mid: mergedMid,
+      primIdx: e1.primIdx,
+      ...(mergedDups ? { dupPrimIndices: mergedDups } : {}),
+    };
     // Update vertex incidence list of b so it points to ei1 instead of ei2
     const incB = vertEdges[b];
     const pos = incB.indexOf(ei2);
@@ -676,7 +818,7 @@ export function traceEnclosedPolyline(
   for (let ei = 0; ei < edges.length; ei++) {
     if (edgeAlive[ei]) activeEdges.push(edges[ei]);
   }
-  if (activeEdges.length < 2) return null;
+  if (activeEdges.length < 2) return { outer: null, faces: [] };
 
   // 5. Build directed curved half-edges with exact outgoing tangent & signed curvature tie-breaking
   interface HalfEdge {
@@ -687,6 +829,8 @@ export function traceEnclosedPolyline(
     tangent: number;
     kappa: number;
     twin: number;
+    primIdx: number;
+    dupPrimIndices?: number[];
     visited: boolean;
   }
 
@@ -696,7 +840,7 @@ export function traceEnclosedPolyline(
   const outgoingTangent = (from: Point2D, to: Point2D, bulge: number): number => {
     const chordAng = angleBetweenPoints(from, to);
     let t = normalizeAngle(Math.abs(bulge) < 1e-9 ? chordAng : chordAng - 2 * Math.atan(bulge));
-    if (t >= TWO_PI - 1e-7) t = 0;
+    if (t >= TWO_PI - 1e-6) t = 0;
     return t;
   };
 
@@ -712,6 +856,8 @@ export function traceEnclosedPolyline(
       tangent: outgoingTangent(vertices[e.u], vertices[e.v], e.bulge),
       kappa: k1,
       twin: id2,
+      primIdx: e.primIdx,
+      dupPrimIndices: e.dupPrimIndices,
       visited: false,
     });
     halfEdges.push({
@@ -722,6 +868,8 @@ export function traceEnclosedPolyline(
       tangent: outgoingTangent(vertices[e.v], vertices[e.u], -e.bulge),
       kappa: -k1,
       twin: id1,
+      primIdx: e.primIdx,
+      dupPrimIndices: e.dupPrimIndices,
       visited: false,
     });
     adj[e.u].push(id1);
@@ -745,12 +893,14 @@ export function traceEnclosedPolyline(
     return list[(idx - 1 + list.length) % list.length];
   };
 
-  let bestFace: PolylineVertex[] | null = null;
+  let bestOuter: TracedFace | null = null;
   let bestArea = Infinity;
+  const faces: TracedFace[] = [];
 
   for (const startHe of halfEdges) {
     if (startHe.visited) continue;
     const faceVerts: PolylineVertex[] = [];
+    const facePrims = new Set<number>();
     let cur: HalfEdge = startHe;
     let guard = 0;
     let closedOk = false;
@@ -760,6 +910,12 @@ export function traceEnclosedPolyline(
       cur.visited = true;
       const p = vertices[cur.from];
       faceVerts.push(Math.abs(cur.bulge) > 1e-9 ? { x: p.x, y: p.y, bulge: cur.bulge } : { x: p.x, y: p.y });
+      facePrims.add(prims[cur.primIdx].sourceIdx);
+      if (cur.dupPrimIndices) {
+        for (let di = 0; di < cur.dupPrimIndices.length; di++) {
+          facePrims.add(prims[cur.dupPrimIndices[di]].sourceIdx);
+        }
+      }
       const nxtId = nextHalfEdge(cur);
       if (nxtId === startHe.id) {
         closedOk = true;
@@ -772,13 +928,32 @@ export function traceEnclosedPolyline(
     if (faceVerts.length === 2 && !faceVerts.some((v) => v.bulge && Math.abs(v.bulge) > 1e-9)) continue;
     const signedA = polylineSignedArea(faceVerts, true);
     if (signedA <= 1e-6) continue;
-    if (pointInBulgePolyline(seedPoint, faceVerts)) {
+    const face: TracedFace = {
+      vertices: faceVerts,
+      area: signedA,
+      bbox: bulgePolylineBBox(faceVerts),
+      primIndices: Array.from(facePrims),
+    };
+    if (seedPoint !== null && pointInBulgePolyline(seedPoint, faceVerts)) {
       if (signedA < bestArea) {
         bestArea = signedA;
-        bestFace = faceVerts;
+        bestOuter = face;
       }
+    } else {
+      faces.push(face);
     }
   }
 
-  return bestFace;
+  return { outer: bestOuter, faces };
+}
+
+/**
+ * Exact curved planar arrangement tracer returning only the minimal CCW bounded face containing `seedPoint`.
+ */
+export function traceEnclosedPolyline(
+  primitives: readonly CurvePrimitive[],
+  seedPoint: Point2D,
+  tol = 1e-3,
+): PolylineVertex[] | null {
+  return traceEnclosedFaces(primitives, seedPoint, tol).outer?.vertices ?? null;
 }

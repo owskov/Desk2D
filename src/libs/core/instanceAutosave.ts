@@ -19,6 +19,7 @@ export const LEGACY_AUTOSAVE_KEY = 'free2dcad_autosave_v2';
 export const INSTANCE_ID_SESSION_KEY = 'free2dcad_instance_id_v1';
 export const AUTOSAVE_INDEX_KEY = 'free2dcad_autosave_index_v3';
 export const LIVE_INSTANCES_KEY = 'free2dcad_autosave_live_v3';
+export const CLEARED_AUTOSAVES_KEY = 'free2dcad_autosave_cleared_v1';
 export const INSTANCE_AUTOSAVE_PREFIX = 'free2dcad_autosave_inst_';
 export const WEB_LOCK_PREFIX = 'free2dcad_live_';
 export const MAX_INACTIVE_AUTOSAVE_SLOTS = 8;
@@ -130,6 +131,102 @@ function generateFreshInstanceId(): string {
 
 export function instanceAutosaveKey(instanceId: string): string {
   return `${INSTANCE_AUTOSAVE_PREFIX}${instanceId}`;
+}
+
+const CLEARED_AUTOSAVE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_CLEARED_AUTOSAVE_ENTRIES = 64;
+const lastWrittenAtByInstance = new Map<string, number>();
+
+function readClearedAutosavesMap(localStore?: StorageLike | null, pruneBeforeMs?: number): Record<string, number> {
+  const store = localStore === undefined ? safeLocalStorage() : localStore;
+  if (!store) return {};
+  try {
+    const raw = store.getItem(CLEARED_AUTOSAVES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v > 0 && (pruneBeforeMs === undefined || v >= pruneBeforeMs)) {
+        out[k] = v;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeClearedAutosavesMap(store: StorageLike, map: Record<string, number>): void {
+  try {
+    const entries = Object.entries(map)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, MAX_CLEARED_AUTOSAVE_ENTRIES);
+    if (entries.length === 0) store.removeItem(CLEARED_AUTOSAVES_KEY);
+    else store.setItem(CLEARED_AUTOSAVES_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    // Best-effort small map; never fail a clear when storage is blocked or full.
+  }
+}
+
+/**
+ * Synchronously records that `instanceId`'s recovery copy was cleanly cleared at `nowMs` (e.g. Undo/Redo back to
+ * the saved file, Save all clean, or Discard & Close). If the page reloads or closes before the async IndexedDB
+ * delete finishes, the next boot sees `record.updatedAt <= clearedAt` and deletes that stale record instead of
+ * offering undone work. Any later write for `instanceId` removes the marker and uses a timestamp strictly greater
+ * than `clearedAt`, so a crash after Redo can never lose work even if localStorage did not flush to disk.
+ */
+export function markInstanceAutosaveCleared(
+  instanceId: string,
+  localStore?: StorageLike | null,
+  nowMs = Date.now(),
+): void {
+  if (!instanceId || instanceId.startsWith('rec_') || instanceId === LEGACY_AUTOSAVE_KEY) return;
+  const store = localStore === undefined ? safeLocalStorage() : localStore;
+  if (!store) return;
+  const map = readClearedAutosavesMap(store, nowMs - CLEARED_AUTOSAVE_TTL_MS);
+  const floor = Math.max(nowMs, lastWrittenAtByInstance.get(instanceId) ?? 0, map[instanceId] ?? 0);
+  map[instanceId] = floor;
+  writeClearedAutosavesMap(store, map);
+}
+
+/** Removes any clean-clear marker for `instanceId` (called whenever a new unsaved copy is written). */
+export function clearInstanceAutosaveMarker(instanceId: string, localStore?: StorageLike | null): void {
+  const store = localStore === undefined ? safeLocalStorage() : localStore;
+  if (!store) return;
+  const map = readClearedAutosavesMap(store);
+  if (instanceId in map) {
+    delete map[instanceId];
+    writeClearedAutosavesMap(store, map);
+  }
+}
+
+/** Timestamp at which `instanceId` was cleanly cleared, or null if not cleared. */
+export function readClearedAutosaveAt(instanceId: string, localStore?: StorageLike | null): number | null {
+  if (!instanceId || instanceId.startsWith('rec_') || instanceId === LEGACY_AUTOSAVE_KEY) return null;
+  const map = readClearedAutosavesMap(localStore);
+  const ts = map[instanceId];
+  return typeof ts === 'number' && Number.isFinite(ts) ? ts : null;
+}
+
+/** True when a stored IndexedDB record for `slotId` at `updatedAt` was already cleanly cleared. */
+export function isAutosaveClearedForRecord(
+  slotId: string,
+  updatedAt: number,
+  localStore?: StorageLike | null,
+): boolean {
+  const clearedAt = readClearedAutosaveAt(slotId, localStore);
+  return clearedAt !== null && updatedAt <= clearedAt;
+}
+
+/** Computes a write timestamp strictly above any prior clean-clear marker for `instanceId`. */
+function monotonicAutosaveNow(instanceId: string, nowMs: number, localStore?: StorageLike | null): number {
+  const clearedAt = readClearedAutosaveAt(instanceId, localStore);
+  const effective = clearedAt !== null ? Math.max(nowMs, clearedAt + 1) : nowMs;
+  const prev = lastWrittenAtByInstance.get(instanceId) ?? 0;
+  const next = Math.max(effective, prev);
+  lastWrittenAtByInstance.set(instanceId, next);
+  return next;
 }
 
 export function readLiveInstances(
@@ -519,10 +616,11 @@ export function writeInstanceAutosave(
 ): boolean {
   const store = localStore === undefined ? safeLocalStorage() : localStore;
   if (!store) return false;
+  const effectiveNow = monotonicAutosaveNow(instanceId, nowMs, store);
   bumpAutosaveGeneration(instanceId);
 
-  const liveMap = readLiveInstances(store, nowMs);
-  liveMap[instanceId] = nowMs;
+  const liveMap = readLiveInstances(store, effectiveNow);
+  liveMap[instanceId] = effectiveNow;
 
   const origIndexRaw = (() => {
     try {
@@ -679,7 +777,7 @@ export function writeInstanceAutosave(
     }
   }
 
-  let nextIndex: AutosaveIndexEntry[] = [{ id: instanceId, ...labelParts(docName), updatedAt: nowMs, chars: serialized.length }, ...others];
+  let nextIndex: AutosaveIndexEntry[] = [{ id: instanceId, ...labelParts(docName), updatedAt: effectiveNow, chars: serialized.length }, ...others];
   while (!safeWriteIndex(store, nextIndex)) {
     const tailOthers = nextIndex.slice(1);
     // Also prefer evicting `safeReplaceId` FIRST when only the index write exceeds quota!
@@ -740,7 +838,8 @@ export function writeInstanceAutosave(
     }
   }
 
-  heartbeatInstance(instanceId, store, nowMs);
+  clearInstanceAutosaveMarker(instanceId, store);
+  heartbeatInstance(instanceId, store, effectiveNow);
   return true;
 }
 
@@ -1089,8 +1188,10 @@ export function writeLargeAutosaveIdb(
   nowMs = Date.now(),
   localStore?: StorageLike | null,
 ): Promise<boolean> {
+  const effectiveNow = monotonicAutosaveNow(instanceId, nowMs, localStore);
+  clearInstanceAutosaveMarker(instanceId, localStore);
   bumpAutosaveGeneration(instanceId);
-  return enqueueAutosaveIdbOp(instanceId, (txCreated) => writeLargeAutosaveIdbNow(instanceId, docName, raw, nowMs, txCreated, localStore));
+  return enqueueAutosaveIdbOp(instanceId, (txCreated) => writeLargeAutosaveIdbNow(instanceId, docName, raw, effectiveNow, txCreated, localStore));
 }
 
 async function writeLargeAutosaveIdbNow(
@@ -1315,6 +1416,12 @@ async function detachOwnLargeAutosaveIdbNow(instanceId: string, nowMs: number, t
       getReq.onsuccess = () => {
         const rec = getReq.result as IdBAutosaveRecord | undefined;
         if (rec && rec.raw) {
+          if (isAutosaveClearedForRecord(instanceId, rec.updatedAt || 0)) {
+            // This exact IDB copy was already cleanly cleared (e.g. Undo back to saved file right before reload);
+            // finish deleting it instead of resurrecting undone work.
+            store.delete(instanceId);
+            return;
+          }
           const recId = targetId && targetId !== instanceId
             ? targetId
             : `rec_idb_${nowMs.toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -1474,6 +1581,7 @@ async function readAutosaveIdbState(
           }
           if (!r.raw) continue;
           if (r.id === excludeInstanceId || r.id in liveMap) continue;
+          if (isAutosaveClearedForRecord(r.id, r.updatedAt || 0)) continue;
           const drawings = sanitizeDrawingInfos(r.drawings);
           copies.push({
             id: r.id,
@@ -1536,7 +1644,7 @@ export function writeRecoveryCopy(
   serialized: string,
   opts: { replaceSlotId?: string | null; nowMs?: number; localStore?: StorageLike | null } = {},
 ): RecoveryCopyWrite {
-  const nowMs = opts.nowMs ?? Date.now();
+  const nowMs = monotonicAutosaveNow(instanceId, opts.nowMs ?? Date.now(), opts.localStore);
   let local = false;
   try {
     local = writeInstanceAutosave(instanceId, docName, serialized, opts.localStore, nowMs, opts.replaceSlotId ?? null);

@@ -88,6 +88,7 @@ export type AppUpdateStatus =
 export type AppUpdateSource = 'none' | 'sw' | 'store' | 'tauri-native' | 'manifest-download';
 export type AppUpdateErrorPhase = 'check' | 'download' | 'install' | null;
 export type AppUpdateErrorCode =
+  | 'installation-type-unavailable'
   | 'offline'
   | 'busy'
   | 'unsaved-work'
@@ -715,6 +716,12 @@ export interface InitAppUpdaterOptions {
 
 const FLUSH_BEFORE_INSTALL_TIMEOUT_MS = 5_000;
 const listeners = new Set<UpdateListener>();
+/**
+ * Raw `messages` list from the latest valid update manifest (see `appMessages.ts`). It arrives with the
+ * existing update check, so update mode Off also means no messages.
+ */
+let appMessagesFeed: unknown[] = [];
+const appMessagesFeedListeners = new Set<(feed: unknown[]) => void>();
 
 let initialized = false;
 let storageRef: PreferenceStorageLike | null | undefined = undefined;
@@ -991,7 +998,9 @@ async function fetchManifestFromUrl(
       }
       if (!res.ok) return null;
       const raw = await res.json();
-      return parseVersionManifest(raw);
+      const manifest = parseVersionManifest(raw);
+      if (manifest && state.mode !== 'off' && state.bundleKind !== 'msix') setAppMessagesFeed((raw as { messages?: unknown }).messages);
+      return manifest;
     } catch {
       return null;
     } finally {
@@ -1265,6 +1274,21 @@ export function getAppUpdateState(): AppUpdateState {
   };
 }
 
+function setAppMessagesFeed(raw: unknown): void {
+  // A manifest without messages clears earlier ones, so a withdrawn message disappears at the next check.
+  appMessagesFeed = Array.isArray(raw) ? raw.slice(0, 50) : [];
+  for (const listener of appMessagesFeedListeners) listener(appMessagesFeed);
+}
+
+/** Subscribe to the raw message list from the update manifest. Parse it with `parseAppMessages`. */
+export function subscribeAppMessagesFeed(listener: (feed: unknown[]) => void): () => void {
+  appMessagesFeedListeners.add(listener);
+  listener(appMessagesFeed);
+  return () => {
+    appMessagesFeedListeners.delete(listener);
+  };
+}
+
 export function subscribeAppUpdate(listener: UpdateListener): () => void {
   listeners.add(listener);
   listener(getAppUpdateState());
@@ -1343,6 +1367,7 @@ export function setAppUpdateMode(mode: AppUpdateMode): AppUpdateMode {
   const saved = writeAppUpdateMode(effective, storageRef);
   setSwUpdateTelemetryConsent(consent);
   setSwUpdateMode(saved);
+  if (saved === 'off') setAppMessagesFeed([]);
   const nextDeferred =
     state.status === 'ready-to-restart'
       ? computeDeferredReason(currentInstanceProbeFromState(), saved)
@@ -1570,6 +1595,7 @@ async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateStat
 
   // 1) Native Tauri Desktop path
   if (state.runtime === 'tauri' && invoke) {
+    let receivedBundle = false;
     let caps: TauriUpdaterCapabilities = {
       configured: state.nativeUpdaterConfigured,
       inAppSupported: state.nativeInstallSupported,
@@ -1586,7 +1612,12 @@ async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateStat
     try {
       const rawCaps = await invoke('get_updater_capabilities');
       const parsedCaps = normalizeCapabilities(rawCaps, state.currentVersion);
-      if (parsedCaps) {
+      // A Windows Store installation must never fall back to the public manifest.
+      // An explicit 'unknown' from a dev build differs from a missing host reply.
+      if (parsedCaps && rawCaps && typeof rawCaps === 'object' && 'bundleKind' in rawCaps &&
+          typeof rawCaps.bundleKind === 'string' && rawCaps.bundleKind.trim() &&
+          (state.bundleKind !== 'msix' || parsedCaps.bundleKind === 'msix')) {
+        receivedBundle = true;
         caps = parsedCaps;
         applyTauriCapabilitiesTelemetry(parsedCaps);
         const capArch = normalizeTelemetryArch(parsedCaps.arch);
@@ -1608,9 +1639,21 @@ async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateStat
         });
       }
     } catch {
-      // Older or custom Tauri host without updater commands -> fall back to manifest check
+      // Keep the installation type already established at startup, if any.
     }
 
+    // The startup query may have completed while this request was in flight.
+    if (!receivedBundle) caps.bundleKind = state.bundleKind;
+    if (!receivedBundle && caps.bundleKind === 'unknown' && (state.platform === 'windows' || state.platform === 'unknown')) {
+      patchState({
+        status: manual ? 'error' : prevStatus === 'available' ? 'available' : 'idle',
+        lastCheckedAt: now,
+        error: manual ? 'INSTALLATION_TYPE_UNAVAILABLE' : null,
+        errorPhase: manual ? 'check' : null,
+        errorCode: manual ? 'installation-type-unavailable' : null,
+      });
+      return getAppUpdateState();
+    }
     if (caps.bundleKind === 'msix') {
       try {
         const result = await invoke('store_update', { action: 'check' });
@@ -1621,7 +1664,10 @@ async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateStat
           if (result === 'available' && state.mode === 'auto') await downloadStoreUpdate(invoke, true);
           return getAppUpdateState();
         }
-        // Old hosts do not implement store_update. Retain the Store product-page fallback.
+        // Never consult the website for a Store installation, even on an unexpected IPC reply.
+        // The user can still open the Store product page manually.
+        storeFailed('check', 'STORE_UNAVAILABLE');
+        return getAppUpdateState();
       } catch (e) {
         storeFailed('check', e);
         return getAppUpdateState();
@@ -1630,7 +1676,7 @@ async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateStat
 
     const manifestPromise = fetchManifestFromUrl(DESK2D_VERSION_MANIFEST_URL);
     // 1a) Native signed Tauri updater check (when configured & supported for this bundle)
-    if (caps.bundleKind !== 'msix' && caps.configured && caps.inAppSupported) {
+    if (caps.configured && caps.inAppSupported) {
       try {
         const rawCheck = await invoke('check_desktop_update');
         const result = normalizeCheckResult(rawCheck, caps.currentVersion);
@@ -2790,4 +2836,6 @@ export function _resetAppUpdaterForTest(): void {
   autoDownloadTriggeredVersion = null;
   state = createInitialState();
   listeners.clear();
+  appMessagesFeed = [];
+  appMessagesFeedListeners.clear();
 }

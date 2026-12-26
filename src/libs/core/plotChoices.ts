@@ -16,22 +16,25 @@
  * itself has `tiledPrint` saved or the user opened `TILEDPLOT`).
  * When the sheet's settings were changed elsewhere (Page Setup, Update Layout Sheet, Publish PDF, Undo), the sheet wins.
  */
-import type { LayoutConfig } from './types';
+import type { LayoutConfig, PlotAreaChoice } from './types';
 
 /** The page choices the PDF dialog keeps across openings (excludes `tiledPrint`, which is one-file only). */
 export const PLOT_CHOICE_FIELDS = [
-  'name', 'paperSize', 'orientation', 'scale', 'monochrome', 'autoDarkenLightColors', 'showTitleBlock', 'title', 'autoTitle',
+  'name', 'paperSize', 'orientation', 'scale', 'monochrome', 'plotStyleName', 'autoDarkenLightColors', 'pageMargin', 'showTitleBlock', 'title', 'autoTitle',
   'drawingNumber', 'author', 'revision', 'includeLayers', 'pdfA', 'tileOverlapMm', 'tileCropMarks', 'tileScale',
 ] as const satisfies readonly (keyof LayoutConfig)[];
 /** Fields compared on the sheet itself to detect external changes (includes `tiledPrint` so the sheet wins). */
 const SHEET_COMPARE_FIELDS = [...PLOT_CHOICE_FIELDS, 'tiledPrint'] as const satisfies readonly (keyof LayoutConfig)[];
 type ChoiceField = (typeof PLOT_CHOICE_FIELDS)[number];
-export type PlotChoiceFields = Partial<Pick<LayoutConfig, ChoiceField>>;
+/** `tiledPrint` is never remembered; the optional key only lets callers strip it defensively. */
+export type PlotChoiceFields = Partial<Pick<LayoutConfig, ChoiceField | 'tiledPrint'>>;
 
 export interface PlotChoices {
   fields: PlotChoiceFields;
   /** The scale as typed ("1:50"). */
   scaleText: string;
+  /** Transient plot area choice within the open tab (never carried across closed/reopened files). */
+  plotArea?: PlotAreaChoice;
 }
 
 /** The tab the dialog belongs to. */
@@ -70,6 +73,11 @@ export function pickPlotChoiceFields(layout: Partial<LayoutConfig>): PlotChoiceF
   const out: PlotChoiceFields = {};
   for (const k of PLOT_CHOICE_FIELDS) if (layout[k] !== undefined) (out as Record<string, unknown>)[k] = layout[k];
   return out;
+}
+
+// Compare the values shown for a fresh sheet, so automatic titles and populated defaults do not prompt.
+export function sheetUpdateForPlot(cfg: LayoutConfig, defaults: LayoutConfig): LayoutConfig | undefined {
+  return PLOT_CHOICE_FIELDS.some(k => cfg[k] !== defaults[k]) ? cfg : undefined;
 }
 
 const fieldsKey = (layout: Partial<LayoutConfig>) =>
@@ -149,7 +157,11 @@ export class PlotChoiceMemory {
       .sort((a, b) => b.at - a.at);
     for (const e of closed) {
       const m = find(e);
-      if (m) return usable(m) ? { choices: m.choices, from: 'file', fileName: e.tab.fileName } : null;
+      if (m) {
+        if (!usable(m)) return null;
+        const { plotArea: _dropArea, ...rest } = m.choices;
+        return { choices: rest, from: 'file', fileName: e.tab.fileName };
+      }
     }
     return null;
   }

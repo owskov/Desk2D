@@ -46,7 +46,7 @@ import { encodeDxfSpecialChars, parseDxfWithStats, unsupportedDxfUnitsReason, wr
 import { polylineIsClosedLoop, type Point2D, type PolylineVertex } from '@geom/index';
 
 export { hasCutWord, tokenizeCadName };
-import { classifyCadName, isBendNoteText, isEngraveLayerName, isStrongTitleBlockName, WORD_SETS, type NameCategory } from './layerRoles';
+import { classifyCadName, isBendNoteText, isEngraveLayerName, isStrongTitleBlockName, layerRoleByName, WORD_SETS, type NameCategory } from './layerRoles';
 export { classifyCadName, isStrongTitleBlockName };
 
 // ---------------------------------------------------------------------------------------------
@@ -319,6 +319,61 @@ export type LaserUncertainBendChoice = 'bend' | 'cut';
 
 /** Default layer for kept bend lines that are not on a bend layer of their own (e.g. a dashed line on 0). */
 export const LASER_BEND_LAYER = 'BEND';
+/** The file layer for kept engraving whose own name cannot be written (R12 and a name with no plain letter). */
+export const LASER_ENGRAVE_LAYER = 'ENGRAVE';
+
+/** The user's role for a source layer in the studio (»Leave out« is a batch layer removal). */
+export type LaserLayerChoice = 'cut' | 'engrave';
+
+/** One source layer and what the cleanup does with its objects. */
+export interface LaserLayerPlanRow {
+  /** Lowercase name (the key of batch layer removals and choices). */
+  key: string;
+  name: string;
+  /** Objects cut (on the cut layer in the file). */
+  cut: number;
+  /** Objects kept on their own engraving/marking layer. */
+  engrave: number;
+  /** Bend lines and bend notes kept on their own layer. */
+  bend: number;
+  /** Objects left out. */
+  removed: number;
+  /**
+   * The name decided it: a known word in any app language, layer 0, a Keep/Remove layer pattern or the user's choice.
+   * False: cut only because nothing said otherwise.
+   */
+  byName: boolean;
+  choice?: LaserLayerChoice;
+  /** The layer name engraving or bend lines get in the saved file, when it is not the same as `name`. */
+  fileLayer?: string;
+}
+
+function laserLayerPlan(
+  flat: readonly FlatItem[],
+  marks: { bendLines: readonly LaserBendLine[]; bendNotes: readonly LaserBendLine[]; engraveItems: readonly LaserBendLine[] },
+  knownByName: (name: string) => boolean,
+  choices: ReadonlyMap<string, LaserLayerChoice> | undefined,
+): LaserLayerPlanRow[] {
+  const bendOf = new Map<CadEntity, LaserBendLine>([...marks.bendLines, ...marks.bendNotes].map((b) => [b.entity, b]));
+  const engraveOf = new Map<CadEntity, LaserBendLine>(marks.engraveItems.map((b) => [b.entity, b]));
+  const rows = new Map<string, LaserLayerPlanRow>();
+  for (const it of flat) {
+    const name = it.e.layer;
+    const key = name.toLowerCase();
+    let row = rows.get(key);
+    if (!row) {
+      row = { key, name, cut: 0, engrave: 0, bend: 0, removed: 0, byName: knownByName(name), ...(choices?.get(key) ? { choice: choices.get(key) } : {}) };
+      rows.set(key, row);
+    }
+    const mark = bendOf.get(it.e) ?? engraveOf.get(it.e);
+    if (it.cat) row.removed += 1;
+    else if (bendOf.has(it.e)) row.bend += 1;
+    else if (engraveOf.has(it.e)) row.engrave += 1;
+    else row.cut += 1;
+    if (mark && mark.layer !== name && !row.fileLayer) row.fileLayer = mark.layer;
+  }
+  return [...rows.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+}
 
 export interface LaserCleanupResult {
   units: CadUnit;
@@ -373,6 +428,10 @@ export interface LaserCleanupResult {
    * kept via "Keep layers". Kept on their own layer in R12, R2000, batch ZIP and Apply to Drawing — never merged onto CUT.
    */
   engraveItems: LaserBendLine[];
+  /** What happens to each source layer: cut, engraved, kept as bend lines or left out (laser-lagnavne-01). */
+  layerPlan: LaserLayerPlanRow[];
+  /** Texts on an engraving layer (a part number on GRABADO): removed by the Texts rule, or kept and engraved. */
+  engraveText: { removed: number; kept: number };
   /** The source drawing's linetype settings (bend layers keep their pattern in the written file). */
   linetypes?: LaserLinetypeSource;
   rules: Record<LaserRuleId, boolean>;
@@ -640,6 +699,10 @@ interface FlatItem {
   scaled?: 'bulge' | 'wide' | 'curve';
   /** A dashed line the geometry pass recognised as a bend line (also when the bend rule keeps it). */
   bendGeo?: boolean;
+  /** The user's choice for this object's layer (`LaserCleanupOptions.layerChoices`): no name rule changes it. */
+  choice?: LaserLayerChoice;
+  /** The layer that choice was made for (its own layer or an enclosing reference layer). */
+  choiceLayer?: string;
 }
 
 const CUT_TYPES = new Set(['line', 'arc', 'circle', 'polyline', 'ellipse', 'spline']);
@@ -813,6 +876,8 @@ interface ClassifyCtx {
   profile: LaserCleanupProfile;
   tol: number; // drawing units
   units: CadUnit;
+  /** Texts on an engraving layer are kept and engraved instead of following the Texts rule (laser-lagnavne-01). */
+  keepEngraveText?: boolean;
 }
 
 function isKeepLayer(ctx: ClassifyCtx, layer: string): boolean {
@@ -846,6 +911,7 @@ export function collectLaserSourceLayers(doc: CadDocument, scopeIds: ReadonlySet
 
 /** Enclosing Keep patterns protect solid geometry; styled marks still follow the linetype rules. */
 function isItemKeep(ctx: ClassifyCtx, item: FlatItem): boolean {
+  if (item.choice) return true;
   if (!item.inheritedLayer && isKeepLayer(ctx, item.e.layer)) return true;
   if (item.centerLt || item.dashed) return false;
   return (item.insLayers ?? []).some((l) => isKeepLayer(ctx, l));
@@ -921,7 +987,10 @@ function classifyByTypeAndName(item: FlatItem, ctx: ClassifyCtx): LaserCategory 
     case 'arctext':
     case 'table':
       // Explicit "Keep layers" protects texts on that layer too (e.g. engraved part numbers on ENGRAVE/GRAVERING).
-      if (isItemKeep(ctx, item)) return null;
+      // A layer choice in the studio does not: its texts follow the Texts rule, as on a layer known by name.
+      if (!item.choice && isItemKeep(ctx, item)) return null;
+      // The user chose to keep engraved text (a part number on GRABADO): it goes with the engraving, never on CUT.
+      if (ctx.keepEngraveText && TEXT_TYPES.has(e.type) && engraveByName(item)) return null;
       return rules.text ? 'text' : (classifyByNameRules(item, ctx) ?? null);
     case 'dimension':
     case 'leader':
@@ -2675,7 +2744,16 @@ export interface LaserCleanupOptions {
   uncertainBends?: LaserUncertainBendChoice;
   /** Bend notes with kept bend lines: kept on the bend layer (default) or removed. */
   bendNotes?: LaserBendNotesChoice;
+  /**
+   * The user's role for a source layer (lowercase name → cut or engrave), whatever its name says. »Leave out« is
+   * `removedLayerKeys`. Texts still follow the Texts rule.
+   */
+  layerChoices?: ReadonlyMap<string, LaserLayerChoice>;
+  /** Texts on an engraving layer: kept and engraved (default) or removed by the Texts rule (laser-lagnavne-01). */
+  engraveText?: LaserEngraveTextChoice;
 }
+
+export type LaserEngraveTextChoice = 'keep' | 'remove';
 
 const TEXT_TYPES = new Set(['text', 'mtext']);
 
@@ -2701,6 +2779,7 @@ function drawnLinetype(e: CadEntity, doc: CadDocument): { linetype: string; line
  * BUKKELINJER… (`layer`), or a block named like one (`layer` null). A cut word on the own layer wins, as everywhere.
  */
 function bendByName(item: FlatItem): { layer: string | null } | null {
+  if (item.choice) return null;
   for (const name of decisionLayers(item)) if (classifyCadName(name, false) === 'bend') return { layer: name };
   if (!hasCutWord(item.e.layer) && item.blocks.some((b) => classifyCadName(b, true) === 'bend')) return { layer: null };
   return null;
@@ -2711,6 +2790,7 @@ function bendByName(item: FlatItem): { layer: string | null } | null {
  * MARKING, RASTER …), matching `layerRoles.ts`. A cut word on the own layer wins, as everywhere.
  */
 function engraveByName(item: FlatItem): { layer: string } | null {
+  if (item.choice) return item.choice === 'engrave' ? { layer: item.choiceLayer ?? item.e.layer } : null;
   for (const name of decisionLayers(item)) if (isEngraveLayerName(name)) return { layer: name };
   return null;
 }
@@ -2734,11 +2814,24 @@ export function cleanDocumentForLaser(
   const rules = effectiveLaserRules(profile, options.overrides);
   const units = doc.settings?.units ?? 'mm';
   const tol = Math.max(0, profile.joinToleranceMm) / mmPerUnit(units);
-  const ctx: ClassifyCtx = { doc, rules, profile, tol: Math.max(tol, 1e-9), units };
+  const ctx: ClassifyCtx = { doc, rules, profile, tol: Math.max(tol, 1e-9), units, keepEngraveText: options.engraveText !== 'remove' };
   const notes: string[] = [];
   const flat: FlatItem[] = [];
   const unresolved = new Set<string>();
   flattenEntities(doc, options.scopeIds ?? null, flat, unresolved);
+  const layerChoices = options.layerChoices;
+  if (layerChoices?.size) {
+    for (const it of flat) {
+      for (const name of batchLayerNames(it)) {
+        const choice = layerChoices.get(name.toLowerCase());
+        if (choice) {
+          it.choice = choice;
+          it.choiceLayer = name;
+          break;
+        }
+      }
+    }
+  }
 
   // Pass 1: block-name based title blocks (whole reference), types and names.
   const removedLayerKeys = options.removedLayerKeys;
@@ -2963,6 +3056,19 @@ export function cleanDocumentForLaser(
   if (geoThread + geoCentre > 0) notes.push(`Recognised by geometry: ${geoThread} thread arc(s), ${geoCentre} centre-mark line(s).`);
   if (!profile.useGeometry) notes.push('Geometry rules are off in this profile — only layer/block names, types and linetypes were used.');
 
+  const layerPlan = laserLayerPlan(flat, { bendLines, bendNotes, engraveItems }, (name) => {
+    const key = name.toLowerCase();
+    if (name === '0' || layerChoices?.has(key) || removedLayerKeys?.has(key) || isKeepLayer(ctx, name)) return true;
+    if (profile.removeLayers.trim() && matchesLayerPatterns(name, profile.removeLayers)) return true;
+    return layerRoleByName(name).byName || isStrongTitleBlockName(name);
+  }, layerChoices);
+  const engraveText = { removed: 0, kept: 0 };
+  for (const it of flat) {
+    if (!TEXT_TYPES.has(it.e.type) || noteSet.has(it) || !engraveByName(it)) continue;
+    if (it.cat === 'text') engraveText.removed += 1;
+    else if (!it.cat) engraveText.kept += 1;
+  }
+
   // Preview.
   const before: LaserPreviewPath[] = [];
   const byCat = new Map<LaserCategory | 'keep', string[]>();
@@ -3020,6 +3126,8 @@ export function cleanDocumentForLaser(
     bendNotesRemoved,
     bendNotesChoice,
     engraveItems,
+    layerPlan,
+    engraveText,
     linetypes: {
       units: doc.settings.units,
       ltscale: doc.settings.ltscale,
@@ -3103,6 +3211,19 @@ export interface LaserMarkLayer {
 }
 
 /**
+ * The name a kept engraving or bend layer gets in the saved file: never the cut layer's name (`_LINES` is added), and
+ * in R12 only the characters every R12 reader accepts (GRAVAÇÃO → GRAVA__O). A name with no plain letter or digit
+ * left (雕刻 → __) gets `fallbackName`, the role's own layer, so a Chinese engraving and bend layer never share one.
+ */
+export function laserFileLayerName(layer: string, out: LaserOutputOptions, fallbackName: string = LASER_BEND_LAYER): string {
+  const cut = (sanitizeLayerName(out.layerName) || 'CUT').toLowerCase();
+  const r12 = layer.replace(/[^A-Za-z0-9_$-]/g, '_').slice(0, 31);
+  let name = out.format === 'R12' ? (/[A-Za-z0-9]/.test(r12) ? r12 : fallbackName) : layer;
+  if (name.toLowerCase() === cut || name === '0') name = `${name === '0' ? fallbackName : name}_LINES`;
+  return name;
+}
+
+/**
  * The layers the kept bend lines are written on: never the cut layer (a bend layer with the cut layer's name gets
  * `_LINES`), and never in the cut colour. R12 layer names are kept to the characters every R12 reader accepts.
  */
@@ -3112,13 +3233,11 @@ export function laserBendLayers(
   notes: readonly LaserBendLine[] = [],
   engrave: readonly LaserBendLine[] = [],
 ): LaserMarkLayer[] {
-  const cut = (sanitizeLayerName(out.layerName) || 'CUT').toLowerCase();
   type Layer = { name: string; colorAci: number; entities: CadEntity[]; items: LaserBendLine[]; linetype: string; linetypeName?: string; entityLinetypes: LaserMarkLayer['entityLinetypes'] };
   const byName = new Map<string, Layer>();
   const addItems = (list: readonly LaserBendLine[], fallbackName: string, fallbackAci: number) => {
     for (const b of list) {
-      let name = out.format === 'R12' ? b.layer.replace(/[^A-Za-z0-9_$-]/g, '_').slice(0, 31) || fallbackName : b.layer;
-      if (name.toLowerCase() === cut || name === '0') name = `${name === '0' ? fallbackName : name}_LINES`;
+      const name = laserFileLayerName(b.layer, out, fallbackName);
       const key = name.toLowerCase();
       const layer: Layer = byName.get(key) ?? {
         name,
@@ -3142,7 +3261,7 @@ export function laserBendLayers(
   // Lines first: they give the layer its linetype; notes follow; engraving layers get a distinct fallback ACI.
   addItems(bends, LASER_BEND_LAYER, out.colorAci === 1 ? 3 : 1);
   addItems(notes, LASER_BEND_LAYER, out.colorAci === 1 ? 3 : 1);
-  addItems(engrave, 'ENGRAVE', out.colorAci === 3 ? 5 : 3);
+  addItems(engrave, LASER_ENGRAVE_LAYER, out.colorAci === 3 ? 5 : 3);
   return [...byName.values()].map(({ items, ...layer }) => ({
     ...layer,
     // Texts take no linetype; a line drawn with another linetype than its layer carries its own.
@@ -3465,8 +3584,17 @@ export function summarizeLaserCounts(counts: LaserCounts): string {
  * re-processes every file when it changes (a profile switch); output layer/colour only change the file
  * written, and saving the same settings under a new name changes nothing.
  */
-export function laserCleanupConfigKey(profile: LaserCleanupProfile, removedLayers: ReadonlySet<string> = new Set()): string {
-  return JSON.stringify({ ...profile, id: '', name: '', builtIn: false, output: { format: profile.output.format }, removedLayers: [...removedLayers].sort() });
+export function laserCleanupConfigKey(
+  profile: LaserCleanupProfile,
+  removedLayers: ReadonlySet<string> = new Set(),
+  layerChoices: ReadonlyMap<string, LaserLayerChoice> = new Map(),
+  engraveText: LaserEngraveTextChoice = 'keep',
+): string {
+  return JSON.stringify({
+    ...profile, id: '', name: '', builtIn: false, output: { format: profile.output.format }, removedLayers: [...removedLayers].sort(),
+    ...(layerChoices.size ? { layerChoices: [...layerChoices].sort(([a], [b]) => a.localeCompare(b)) } : {}),
+    ...(engraveText === 'remove' ? { engraveText } : {}),
+  });
 }
 
 /**

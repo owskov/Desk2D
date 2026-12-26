@@ -1,4 +1,7 @@
 import { trFmt, type AppLanguage } from '@core/i18n';
+import type { CutDepthComparison } from '@cam/camDepthCheck';
+import type { LeftOutDetail } from '@cam/camHoleJob';
+import type { CamContourIssue } from '@cam/camOps';
 
 // CNC / CAM Studio messages with a count, size or name. The English phrase with {v0} placeholders is the
 // catalog key (src/locales/ui/*.json), so every UI language can translate it; English and Danish read exactly
@@ -481,3 +484,256 @@ export const camSkippedMarkingNoteText = (layers: readonly { layer: string; coun
   f('{v0} (select only marking to cut it).', {
     v0: layers.map((r) => camSkippedMarkingLayerText(r.count, r.layer, lang)).join(', '),
   }, lang);
+// cnc-standardvaerktoej-01 (A1): visible bit, depth, sheet-thickness comparison and pre-export confirmation.
+
+const camPassLabel = (passes: number, lang: AppLanguage) =>
+  passes === 1 ? f('1 pass', {}, lang) : f('{v0} passes', { v0: passes }, lang);
+
+export function camDepthSummaryText(
+  info: {
+    toolNumber: number;
+    dia: number;
+    cutDepth: number;
+    passes: number;
+    sheetThickness: number | null;
+    units: 'mm' | 'in';
+    cmp: CutDepthComparison;
+  },
+  lang: AppLanguage,
+): string {
+  const vars = {
+    v0: info.toolNumber,
+    v1: n4(info.dia),
+    v2: n4(info.cutDepth),
+    v3: info.units,
+    v4: camPassLabel(info.passes, lang),
+    v5: info.sheetThickness !== null ? n4(info.sheetThickness) : 0,
+    v6: n4(info.cmp.diff),
+  };
+  if (info.cmp.status === 'shallower') {
+    return f('T{v0} Ø{v1} {v3} · cuts {v2} {v3} deep ({v4}) — {v6} {v3} less than the {v5} {v3} sheet (does not cut through).', vars, lang);
+  }
+  if (info.cmp.status === 'deeper') {
+    return info.cmp.excessive
+      ? f('T{v0} Ø{v1} {v3} · cuts {v2} {v3} deep ({v4}) — {v6} {v3} deeper than the {v5} {v3} sheet (cuts deeply into the spoilboard).', vars, lang)
+      : f('T{v0} Ø{v1} {v3} · cuts {v2} {v3} deep ({v4}) — {v6} {v3} deeper than the {v5} {v3} sheet (cuts through).', vars, lang);
+  }
+  if (info.cmp.status === 'equal') {
+    return f('T{v0} Ø{v1} {v3} · cuts {v2} {v3} deep ({v4}) — matches the {v5} {v3} sheet thickness (add a small margin to cut cleanly through).', vars, lang);
+  }
+  return f('T{v0} Ø{v1} {v3} · cuts {v2} {v3} deep ({v4}) — enter sheet thickness to check whether it cuts through.', vars, lang);
+}
+
+export const camSetThroughDepthButtonText = (depth: number, units: 'mm' | 'in', lang: AppLanguage) =>
+  f('Set depth to {v0} {v1} (cut through)', { v0: n4(depth), v1: units }, lang);
+
+export const camConfirmToolDepthLabel = (
+  toolNumber: number,
+  dia: number,
+  cutDepth: number,
+  passes: number,
+  units: 'mm' | 'in',
+  lang: AppLanguage,
+) =>
+  f('Confirm bit and depth before saving: T{v0} Ø{v1} {v3}, cut depth {v2} {v3} ({v4})', {
+    v0: toolNumber,
+    v1: n4(dia),
+    v2: n4(cutDepth),
+    v3: units,
+    v4: camPassLabel(passes, lang),
+  }, lang);
+
+export const camConfirmToolDepthRequiredText = (
+  toolNumber: number,
+  dia: number,
+  cutDepth: number,
+  units: 'mm' | 'in',
+  lang: AppLanguage,
+) =>
+  f('Check and confirm the bit (T{v0} Ø{v1} {v3}) and cut depth ({v2} {v3}) in step 4 before saving the G-code file.', {
+    v0: toolNumber,
+    v1: n4(dia),
+    v2: n4(cutDepth),
+    v3: units,
+  }, lang);
+
+// cnc-standardvaerktoej-01 (A3): fixed cut direction (climb vs conventional milling).
+export const camCutDirectionText = (mode: 'climb' | 'conventional', lang: AppLanguage) =>
+  mode === 'conventional'
+    ? f('Cut direction: conventional milling (outer outlines CCW, holes CW).', {}, lang)
+    : f('Cut direction: climb milling (outer outlines CW, holes CCW).', {}, lang);
+
+// fokus-cnc-01 (K1, K2, K3): custom bit, safe Re-apply step 3, real skipped-shape reasons, deliberate partial export, Z0 + spindle dwell.
+
+export const camUseKerfBitText = (dia: number, units: string, lang: AppLanguage) =>
+  f('Use Ø{v0} {v1} in step 4 (keep step 3 paths)', { v0: n4(dia), v1: units }, lang);
+
+export const camUseKerfBitAppliedText = (dia: number, units: string, lang: AppLanguage) =>
+  f('Step 4 bit set to Ø{v0} {v1} to match the step 3 kerf toolpaths (drawing unchanged).', { v0: n4(dia), v1: units }, lang);
+
+export const camReapplyConfirmText = (
+  count: number,
+  oldW: string,
+  newW: number,
+  units: string,
+  layer: string,
+  lang: AppLanguage,
+) => count === 1
+  ? f('This replaces 1 existing Ø{v1} {v3} toolpath on layer {v4} with Ø{v2} {v3}. Your original outlines and selection stay unchanged, and one Ctrl+Z undoes this.', {
+      v1: oldW, v2: n4(newW), v3: units, v4: layer,
+    }, lang)
+  : f('This replaces {v0} existing Ø{v1} {v3} toolpaths on layer {v4} with Ø{v2} {v3}. Your original outlines and selection stay unchanged, and one Ctrl+Z undoes this.', {
+      v0: count, v1: oldW, v2: n4(newW), v3: units, v4: layer,
+    }, lang);
+
+export const camReapplyConfirmBtnText = (dia: number, units: string, lang: AppLanguage) =>
+  f('Replace paths with Ø{v0} {v1}', { v0: n4(dia), v1: units }, lang);
+
+export const camKerfReplacedText = (
+  layer: string,
+  oldW: string,
+  newW: number,
+  units: string,
+  outer: number,
+  holes: number,
+  lang: AppLanguage,
+) => f('Replaced Ø{v1} {v3} toolpaths on layer {v0} with Ø{v2} {v3} ({v4} and {v5}). Selection kept — press Ctrl+Z to undo.', {
+  v0: layer,
+  v1: oldW,
+  v2: n4(newW),
+  v3: units,
+  v4: kerfCount(outer, '1 outer', '{v0} outer', lang),
+  v5: kerfCount(holes, '1 hole', '{v0} holes', lang),
+}, lang);
+
+export const camSwitchFittingBitText = (dia: number, units: string, lang: AppLanguage) =>
+  f('Switch to Ø{v0} {v1} bit (cuts all outlines)', { v0: n4(dia), v1: units }, lang);
+
+export const camSwitchedFittingBitText = (dia: number, units: string, kerfUpdated: boolean, lang: AppLanguage) =>
+  kerfUpdated
+    ? f('Switched to Ø{v0} {v1} bit and updated step 3 toolpaths so all outlines can be cut (one Ctrl+Z undoes).', { v0: n4(dia), v1: units }, lang)
+    : f('Switched to Ø{v0} {v1} bit so all outlines can be cut.', { v0: n4(dia), v1: units }, lang);
+
+/** Detailed human-readable list of skipped shapes with real sizes and true reasons (dog-bone bit mismatch, small hole, narrow cutout). */
+export function camLeftOutDetailsText(
+  details: readonly LeftOutDetail[],
+  bitDia: number,
+  units: string,
+  lang: AppLanguage,
+): string {
+  const items: string[] = [];
+  const round = new Map<string, { dia: number; count: number }>();
+  for (const d of details) {
+    if (d.reason === 'round_hole_smaller' && d.dia !== null) {
+      const k = String(n4(d.dia));
+      const cur = round.get(k) ?? { dia: n4(d.dia), count: 0 };
+      cur.count++;
+      round.set(k, cur);
+    } else if (d.reason === 'dogbone_bit_too_large' && d.dogboneBitDia !== null) {
+      const vars = { v0: n4(d.width), v1: n4(d.height), v2: units, v3: n4(d.dogboneBitDia), v4: n4(bitDia) };
+      items.push(
+        d.isHole
+          ? f('Cutout {v0} × {v1} {v2}: dog-bone corners were made for a Ø{v3} {v2} bit, but Ø{v4} {v2} is selected.', vars, lang)
+          : f('Part {v0} × {v1} {v2}: dog-bone corners were made for a Ø{v3} {v2} bit, but Ø{v4} {v2} is selected.', vars, lang),
+      );
+    } else {
+      const vars = { v0: n4(d.width), v1: n4(d.height), v2: units, v3: n4(bitDia) };
+      items.push(
+        d.isHole
+          ? f('Cutout {v0} × {v1} {v2} has a narrow section the Ø{v3} {v2} bit cannot fit.', vars, lang)
+          : f('Part {v0} × {v1} {v2} has a narrow notch the Ø{v3} {v2} bit cannot fit.', vars, lang),
+      );
+    }
+  }
+  const roundParts = [...round.values()]
+    .sort((a, b) => a.dia - b.dia)
+    .map((r) => f('{v0} × Ø{v1} {v2} hole (smaller than Ø{v3} {v2})', { v0: r.count, v1: r.dia, v2: units, v3: n4(bitDia) }, lang));
+  return [...items, ...roundParts].join(' ');
+}
+
+export const camConfirmLeftOutLabel = (count: number, lang: AppLanguage) => count === 1
+  ? f('Export partial G-code anyway without the 1 left-out outline (deliberate choice)', {}, lang)
+  : f('Export partial G-code anyway without the {v0} left-out outlines (deliberate choice)', { v0: count }, lang);
+
+export const camLeftOutExportBlockedText = (count: number, details: string, lang: AppLanguage) => count === 1
+  ? f('G-code export paused: 1 outline would be left out ({v1}). Switch bit or fix it above, or tick "Export partial G-code anyway" to continue on purpose.', { v1: details }, lang)
+  : f('G-code export paused: {v0} outlines would be left out ({v1}). Switch bit or fix them above, or tick "Export partial G-code anyway" to continue on purpose.', { v0: count, v1: details }, lang);
+
+export const camGcodePartialExportedText = (
+  post: string,
+  format: string,
+  paths: number,
+  passes: number,
+  skipped: number,
+  lang: AppLanguage,
+) => skipped === 1
+  ? f('⚠ Exported partial {v0} G-code ({v1}): {v2} — 1 outline was NOT included.', {
+      v0: post, v1: format, v2: camToolpathCountText(paths, passes, lang),
+    }, lang)
+  : f('⚠ Exported partial {v0} G-code ({v1}): {v2} — {v3} outlines were NOT included.', {
+      v0: post, v1: format, v2: camToolpathCountText(paths, passes, lang), v3: skipped,
+    }, lang);
+
+export const camZ0NoteText = (dia: number, units: 'mm' | 'in', spindleRpm: number, lang: AppLanguage) =>
+  spindleRpm > 0
+    ? f('Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit · Spindle waits 3 s after M3 to reach speed.', { v0: n4(dia), v1: units }, lang)
+    : f('Z0 is the top surface of the material (Z+ above, Z− cuts down) · File for Ø{v0} {v1} bit.', { v0: n4(dia), v1: units }, lang);
+
+export const camThroughDepthHintText = (margin: string, lang: AppLanguage) =>
+  f('To cut through, set the cut depth to the material thickness + about {v0}.', { v0: margin }, lang);
+
+export const camSimMoveLabel = (lang: AppLanguage) => trFmt('move', {}, lang, 'camSim');
+
+function fmtCamIssueCoords(issues: readonly CamContourIssue[]): string {
+  const uniq: Array<{ x: number; y: number }> = [];
+  for (const iss of issues) {
+    for (const p of iss.points) {
+      if (!uniq.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 1e-3)) uniq.push(p);
+    }
+  }
+  const fmt = (v: number) => String(Number(v.toFixed(2)));
+  const shown = uniq.slice(0, 3).map((p) => `(${fmt(p.x)}, ${fmt(p.y)})`);
+  if (uniq.length > 3) shown.push(`+${uniq.length - 3}`);
+  return shown.join(', ');
+}
+
+/** Warning for unclosed, branched, duplicate, or self-intersecting loose contours (with coordinates and held-back holes). */
+export const camContourIssuesText = (issues: readonly CamContourIssue[], lang: AppLanguage): string => {
+  if (issues.length === 0) return '';
+  const open = issues.filter((i) => i.kind === 'open');
+  const branched = issues.filter((i) => i.kind === 'branched');
+  const dup = issues.filter((i) => i.kind === 'duplicate');
+  const selfX = issues.filter((i) => i.kind === 'self-intersecting');
+  const parts: string[] = [];
+  if (open.length > 0) {
+    const at = fmtCamIssueCoords(open);
+    parts.push(open.length === 1
+      ? f('1 unclosed contour at {v0}', { v0: at }, lang)
+      : f('{v0} unclosed contours at {v1}', { v0: open.length, v1: at }, lang));
+  }
+  if (branched.length > 0) {
+    const at = fmtCamIssueCoords(branched);
+    parts.push(branched.length === 1
+      ? f('1 branched contour at {v0} (not guessed)', { v0: at }, lang)
+      : f('{v0} branched contours at {v1} (not guessed)', { v0: branched.length, v1: at }, lang));
+  }
+  if (dup.length > 0) {
+    const at = fmtCamIssueCoords(dup);
+    parts.push(dup.length === 1
+      ? f('1 contour with duplicate lines at {v0} (not guessed)', { v0: at }, lang)
+      : f('{v0} contours with duplicate lines at {v1} (not guessed)', { v0: dup.length, v1: at }, lang));
+  }
+  if (selfX.length > 0) {
+    const at = fmtCamIssueCoords(selfX);
+    parts.push(selfX.length === 1
+      ? f('1 self-intersecting contour at {v0}', { v0: at }, lang)
+      : f('{v0} self-intersecting contours at {v1}', { v0: selfX.length, v1: at }, lang));
+  }
+  const blocked = new Set(issues.flatMap((i) => i.blockedContourIds)).size;
+  const main = f('Not cut: {v0}. Close or clean them in step 1 (Geometry Doctor).', { v0: parts.join(', ') }, lang);
+  if (blocked === 0) return main;
+  const held = blocked === 1
+    ? f('Held back 1 enclosed contour so it is not cut as an outer outline.', {}, lang)
+    : f('Held back {v0} enclosed contours so they are not cut as outer outlines.', { v0: blocked }, lang);
+  return `${main} ${held}`;
+};

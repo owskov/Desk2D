@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeGrowth, expectGrowth, measureGrowth } from './growth';
+import { describeGrowth, expectGrowth, GROWTH_USUAL_PAIRS, measureGrowth } from './growth';
 
 // Self-test of the growth check: a linear operation passes and a quadratic one fails, on any load (#203).
 // Plain arithmetic over a Float64Array, so the cost per item is the same at both sizes.
@@ -44,5 +44,22 @@ describe('growth check (test helper)', () => {
 
   it('rejects sizes that are not increasing', () => {
     expect(() => measureGrowth({ label: 'bad', sizes: [10, 10], prepare: makeInput, measure: linear })).toThrow(/sizes/);
+  });
+
+  it.skipIf(MUTANT)('collects at least GROWTH_USUAL_PAIRS pairs for linear operations so the pair-ratio median activates', () => {
+    const r = expectGrowth({ label: 'self-test usual pairs', sizes: [50_000, 200_000], prepare: makeInput, measure: linear });
+    expect(r.small.times.length).toBeGreaterThanOrEqual(GROWTH_USUAL_PAIRS);
+    expect(r.big.times.length).toBeGreaterThanOrEqual(GROWTH_USUAL_PAIRS);
+  });
+
+  it.skipIf(MUTANT)('catches a quadratic operation even when each single run is faster than 0.05 ms', () => {
+    const fastQuadratic = (a: Float64Array): number => {
+      let s = 0;
+      for (let i = 0; i < a.length; i++) for (let j = 0; j < a.length; j += 16) s += a[i] - a[j];
+      return s;
+    };
+    const r = measureGrowth({ label: 'self-test fast quadratic', sizes: [200, 800], prepare: makeInput, measure: fastQuadratic });
+    expect(r.small.best).toBeLessThan(0.05);
+    expect(r.ratio, describeGrowth('self-test fast quadratic', [200, 800], r)).toBeGreaterThanOrEqual(r.maxRatio);
   });
 });

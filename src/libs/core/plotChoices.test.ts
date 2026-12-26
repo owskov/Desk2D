@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultLayouts, type LayoutConfig } from './types';
-import { bindPlotMemory, pickPlotChoiceFields, PlotChoiceMemory } from './plotChoices';
+import { sheetUpdateForPlot, bindPlotMemory, pickPlotChoiceFields, PlotChoiceMemory } from './plotChoices';
 
 // pdf-dialog-skriftfelt-02 (K3): the PDF dialog's choices per drawing, on every way back to the dialog.
 
@@ -11,6 +11,19 @@ const chosen = (base: LayoutConfig) => ({
 });
 
 describe('PDF dialog choices per drawing', () => {
+  it('offers only changed page settings, and never uses a sheet draft for model output', () => {
+    const m = new PlotChoiceMemory();
+    const a = bindPlotMemory(m, { tabId: 'A' });
+    const defaults = sheet({ title: 'Plate', scale: 1 });
+    a.remember(defaults, chosen(defaults));
+    expect(a.modelOutput()).toBeUndefined();
+    expect(sheetUpdateForPlot({ ...defaults, viewports: [], paperEntities: [] }, defaults)).toBeUndefined();
+    for (const change of [{ showTitleBlock: false }, { scale: 2 }, { paperSize: 'A4' as const }, { monochrome: true }]) {
+      const cfg = { ...defaults, ...change };
+      expect(sheetUpdateForPlot(cfg, defaults)).toBe(cfg);
+    }
+  });
+
   it('the same tab gets them back on every opening; another tab never does', () => {
     const m = new PlotChoiceMemory();
     const a = { tabId: 'A', fileName: 'Plate.dxf' };
@@ -47,7 +60,7 @@ describe('PDF dialog choices per drawing', () => {
     expect(m.recall(tab, s1)?.choices.fields.paperSize).toBe('A4');
     // Page Setup changed the sheet to A2 afterwards: the sheet's own A2 is shown.
     expect(m.recall(tab, { ...s1, paperSize: 'A2' })).toBeNull();
-    // Download saved exactly these choices on the sheet: they still come back (with the scale as typed).
+    // Update Layout Sheet saved exactly these choices: they still come back (with the scale as typed).
     expect(m.recall(tab, { ...s1, ...chosen(s1).fields })?.choices.scaleText).toBe('1:50');
   });
 

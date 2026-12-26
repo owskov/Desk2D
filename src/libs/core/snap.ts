@@ -38,6 +38,7 @@ import { CadDocument, CadEntity, EllipseEntity, LineEntity, MIN_CAMERA_ZOOM } fr
 import { isEntityVisible } from './colors';
 import { xrefChildDoc } from './xrefLayers';
 import {
+  wallSegments,
   clipEntitiesToPolygon,
   constructionLineDistance,
   entityBBox,
@@ -53,6 +54,8 @@ import {
   transformEntityByMatrix,
 } from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
+import { CompiledInsert, getCachedPolylinePieces } from './spatialIndex';
+import { getCachedRegionSnapData, isAngleOnRegionEllipse, regionToPrimitives } from './regionSnap';
 import { applyIsometricConstraint, resolveExtendedSnap } from './precisionOps';
 
 export type SnapKind =
@@ -130,12 +133,17 @@ const INTERSECTABLE_SNAP_TYPES = new Set<CadEntity['type']>([
   'ellipse',
   'spline',
   'mline',
+  'region',
   'insert',
   'xref',
 ]);
 
 function polylineHasArc(e: Extract<CadEntity, { type: 'polyline' }>): boolean {
   return e.vertices.some((v) => v.bulge !== undefined && Math.abs(v.bulge) > 1e-6);
+}
+
+function regionHasCurvedCenter(e: Extract<CadEntity, { type: 'region' }>): boolean {
+  return Boolean(e.curves && e.curves.length > 0 && getCachedRegionSnapData(e).hasCurvedCenter);
 }
 
 function blockHasCurvedCenter(
@@ -151,6 +159,7 @@ function blockHasCurvedCenter(
   for (const ch of blk.entities) {
     if (ch.type === 'circle' || ch.type === 'arc' || ch.type === 'ellipse') return true;
     if (ch.type === 'polyline' && polylineHasArc(ch)) return true;
+    if (ch.type === 'region' && regionHasCurvedCenter(ch)) return true;
     if (ch.type === 'insert' && blockHasCurvedCenter(ch.blockName, doc, visited)) return true;
     if (ch.type === 'xref' && ch.loaded && xrefHasCurvedCenter(ch, doc, visited)) return true;
   }
@@ -167,10 +176,57 @@ function xrefHasCurvedCenter(
   for (const ch of xref.entities) {
     if (ch.type === 'circle' || ch.type === 'arc' || ch.type === 'ellipse') return true;
     if (ch.type === 'polyline' && polylineHasArc(ch)) return true;
+    if (ch.type === 'region' && regionHasCurvedCenter(ch)) return true;
     if (ch.type === 'insert' && blockHasCurvedCenter(ch.blockName, doc, visited)) return true;
     if (ch.type === 'xref' && xrefHasCurvedCenter(ch, doc, visited, depth + 1)) return true;
   }
   return false;
+}
+
+/** Fast zero-clone Center OSNAP for regions whose exact curve center lies outside cursorBox. */
+function collectRegionCentersOnly(
+  entity: Extract<CadEntity, { type: 'region' }>,
+  cursor: Point2D,
+  modes: CadDocument['settings']['osnapModes'],
+  aperture: number,
+  out: SnapCandidate[],
+  entityId?: string,
+): void {
+  if (!entity.curves || entity.curves.length === 0) return;
+  const data = getCachedRegionSnapData(entity);
+  const curves = data.curves;
+  const cx = cursor.x;
+  const cy = cursor.y;
+  const ap2 = aperture * aperture;
+  const allowRim = centerOnly(modes);
+  for (let i = 0; i < curves.length; i++) {
+    const c = curves[i];
+    const ccx = c.center.x;
+    const ccy = c.center.y;
+    const dx = cx - ccx;
+    const dy = cy - ccy;
+    const d2 = dx * dx + dy * dy;
+    if (c.kind === 'ellipse') {
+      if (d2 <= ap2) {
+        out.push({ point: { x: ccx, y: ccy }, kind: 'center', priority: 3, dist: Math.sqrt(d2), entityId });
+      }
+      continue;
+    }
+    if (d2 > ap2 && !allowRim) continue;
+    const dCenter = Math.sqrt(d2);
+    const dRim = c.kind === 'arc' ? closestPointOnArc(cursor, c).dist : Math.abs(dCenter - c.radius);
+    const direct = dCenter <= aperture && (dCenter <= dRim || allowRim);
+    const indirect = allowRim && dRim <= aperture * 0.8;
+    if (direct || indirect) {
+      out.push({
+        point: { x: ccx, y: ccy },
+        kind: 'center',
+        priority: 3,
+        dist: indirect ? Math.min(dCenter, dRim) : dCenter,
+        entityId,
+      });
+    }
+  }
 }
 
 /** Fast zero-clone Center OSNAP for bulged polylines whose tight BBox lies outside cursorBox. */
@@ -236,11 +292,12 @@ function collectCompositeCentersFast(
     children = entity.entities;
   }
   const m = parentMat ? matMultiply(parentMat, localMat) : localMat;
+  const childDoc = entity.type === 'xref' ? xrefChildDoc(doc, entity) : doc;
 
   for (const ch of children) {
     if (ch.visible === false) continue;
-    if ((entity.type === 'xref' || ch.layer !== '0') && !isEntityVisible(ch, doc)) continue;
-    if (ch.type === 'circle' || ch.type === 'arc' || ch.type === 'ellipse') {
+    if ((entity.type === 'xref' || ch.layer !== '0') && !isEntityVisible(ch, childDoc)) continue;
+    if (ch.type === 'circle' || ch.type === 'arc' || ch.type === 'ellipse' || ch.type === 'donut') {
       const c = matApply(m, ch.center);
       const d = dist(cursor, c);
       if (d <= aperture) out.push({ point: c, kind: 'center', priority: 3, dist: d });
@@ -252,8 +309,46 @@ function collectCompositeCentersFast(
         const d = dist(cursor, c);
         if (d <= aperture) out.push({ point: c, kind: 'center', priority: 3, dist: d });
       }
+    } else if (ch.type === 'region' && ch.curves && ch.curves.length > 0) {
+      const curves = getCachedRegionSnapData(ch).curves;
+      for (let ci = 0; ci < curves.length; ci++) {
+        const c = matApply(m, curves[ci].center);
+        const d = dist(cursor, c);
+        if (d <= aperture) out.push({ point: c, kind: 'center', priority: 3, dist: d });
+      }
     } else if (ch.type === 'insert' || ch.type === 'xref') {
-      collectCompositeCentersFast(ch, doc, cursor, basePoint, aperture, out, m, depth + 1);
+      collectCompositeCentersFast(ch, childDoc, cursor, basePoint, aperture, out, m, depth + 1);
+    }
+  }
+}
+
+/** Collect Center OSNAP candidates from pre-compiled, clipped, depth-32 block leaves with zero cloning. */
+function collectCompiledInsertCenters(
+  compiled: CompiledInsert,
+  doc: CadDocument,
+  cursor: Point2D,
+  aperture: number,
+  out: SnapCandidate[],
+): void {
+  const modes = doc.settings.osnapModes;
+  for (let i = 0; i < compiled.leaves.length; i++) {
+    const lf = compiled.leaves[i];
+    if (!isEntityVisible(lf, doc)) continue;
+    if (lf.type === 'circle' || lf.type === 'arc' || lf.type === 'donut') {
+      collectCurveCenter(lf, cursor, modes, aperture, out);
+    } else if (lf.type === 'ellipse') {
+      const d = dist(cursor, lf.center);
+      if (d <= aperture) out.push({ point: lf.center, kind: 'center', priority: 3, dist: d });
+    } else if (lf.type === 'polyline') {
+      const pcs = getCachedPolylinePieces(lf);
+      for (let pi = 0; pi < pcs.length; pi++) {
+        const pc = pcs[pi];
+        if (pc.kind !== 'arc') continue;
+        const d = dist(cursor, pc.arc.center);
+        if (d <= aperture) out.push({ point: pc.arc.center, kind: 'center', priority: 3, dist: d });
+      }
+    } else if (lf.type === 'region' && lf.curves && lf.curves.length > 0) {
+      collectRegionCentersOnly(lf, cursor, modes, aperture, out);
     }
   }
 }
@@ -453,6 +548,324 @@ function collectCurveCenter(
     point: entity.center, kind: 'center', priority: 3, entityId, pointIndex: 2,
     dist: indirect ? Math.min(dCenter, dRim) : dCenter,
   });
+}
+
+function collectRegionSnapCandidates(
+  entity: Extract<CadEntity, { type: 'region' }>,
+  cursor: Point2D,
+  basePoint: Point2D | null,
+  m: CadDocument['settings']['osnapModes'],
+  aperture: number,
+  out: SnapCandidate[],
+  topId?: string,
+): void {
+  const data = getCachedRegionSnapData(entity);
+  const cx = cursor.x;
+  const cy = cursor.y;
+  const ap2 = aperture * aperture;
+
+  // 1. True corners (Endpoint) — zero allocation for non-matching corners
+  if (m.endpoint) {
+    const corners = data.corners;
+    for (let i = 0; i < corners.length; i++) {
+      const c = corners[i];
+      const dx = cx - c.x;
+      const dy = cy - c.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 <= ap2) {
+        out.push({ point: { x: c.x, y: c.y }, kind: 'endpoint', priority: 1, dist: Math.sqrt(d2), entityId: topId });
+      }
+    }
+  }
+
+  // 2. Straight edges (Midpoint, Perpendicular, Nearest) and smooth edges (Perpendicular, Nearest)
+  const needMid = m.midpoint;
+  const needPerp = m.perpendicular && basePoint !== null;
+  const needNear = m.nearest;
+  if (needMid || needPerp || needNear) {
+    const se = data.straightEdges;
+    const bx0 = basePoint ? basePoint.x : 0;
+    const by0 = basePoint ? basePoint.y : 0;
+    for (let i = 0; i < se.length; i += 8) {
+      if (cx < se[i + 4] - aperture || cx > se[i + 6] + aperture || cy < se[i + 5] - aperture || cy > se[i + 7] + aperture) {
+        continue;
+      }
+      const ax = se[i];
+      const ay = se[i + 1];
+      const bx = se[i + 2];
+      const by = se[i + 3];
+      if (needMid) {
+        const mx = (ax + bx) * 0.5;
+        const my = (ay + by) * 0.5;
+        const dx = cx - mx;
+        const dy = cy - my;
+        const d2 = dx * dx + dy * dy;
+        if (d2 <= ap2) {
+          out.push({ point: { x: mx, y: my }, kind: 'midpoint', priority: 2, dist: Math.sqrt(d2), entityId: topId });
+        }
+      }
+      const ex = bx - ax;
+      const ey = by - ay;
+      const l2 = ex * ex + ey * ey;
+      if (l2 > 1e-18) {
+        if (needPerp) {
+          const t = ((bx0 - ax) * ex + (by0 - ay) * ey) / l2;
+          if (t >= 0 && t <= 1) {
+            const px = ax + t * ex;
+            const py = ay + t * ey;
+            const dx = cx - px;
+            const dy = cy - py;
+            const d2 = dx * dx + dy * dy;
+            if (d2 <= ap2) {
+              out.push({ point: { x: px, y: py }, kind: 'perpendicular', priority: 4, dist: Math.sqrt(d2), entityId: topId });
+            }
+          }
+        }
+        if (needNear) {
+          let t = ((cx - ax) * ex + (cy - ay) * ey) / l2;
+          if (t < 0) t = 0;
+          else if (t > 1) t = 1;
+          const px = ax + t * ex;
+          const py = ay + t * ey;
+          const dx = cx - px;
+          const dy = cy - py;
+          const d2 = dx * dx + dy * dy;
+          if (d2 <= ap2) {
+            out.push({ point: { x: px, y: py }, kind: 'nearest', priority: 9, dist: Math.sqrt(d2), entityId: topId });
+          }
+        }
+      }
+    }
+
+    if (needPerp || needNear) {
+      const sm = data.smoothEdges;
+      for (let i = 0; i < sm.length; i += 8) {
+        if (cx < sm[i + 4] - aperture || cx > sm[i + 6] + aperture || cy < sm[i + 5] - aperture || cy > sm[i + 7] + aperture) {
+          continue;
+        }
+        const ax = sm[i];
+        const ay = sm[i + 1];
+        const bx = sm[i + 2];
+        const by = sm[i + 3];
+        const ex = bx - ax;
+        const ey = by - ay;
+        const l2 = ex * ex + ey * ey;
+        if (l2 <= 1e-18) continue;
+        if (needPerp) {
+          const t = ((bx0 - ax) * ex + (by0 - ay) * ey) / l2;
+          if (t >= 0 && t <= 1) {
+            const px = ax + t * ex;
+            const py = ay + t * ey;
+            const dx = cx - px;
+            const dy = cy - py;
+            const d2 = dx * dx + dy * dy;
+            if (d2 <= ap2) {
+              out.push({ point: { x: px, y: py }, kind: 'perpendicular', priority: 4, dist: Math.sqrt(d2), entityId: topId });
+            }
+          }
+        }
+        if (needNear) {
+          let t = ((cx - ax) * ex + (cy - ay) * ey) / l2;
+          if (t < 0) t = 0;
+          else if (t > 1) t = 1;
+          const px = ax + t * ex;
+          const py = ay + t * ey;
+          const dx = cx - px;
+          const dy = cy - py;
+          const d2 = dx * dx + dy * dy;
+          if (d2 <= ap2) {
+            out.push({ point: { x: px, y: py }, kind: 'nearest', priority: 9, dist: Math.sqrt(d2), entityId: topId });
+          }
+        }
+      }
+    }
+  }
+
+  // 3. Exact source curves (circle, arc, ellipse) — never guessed
+  const curves = data.curves;
+  if (curves.length === 0) return;
+  const allowRim = m.center && centerOnly(m);
+  for (let i = 0; i < curves.length; i++) {
+    const c = curves[i];
+    const ccx = c.center.x;
+    const ccy = c.center.y;
+    if (c.kind === 'circle') {
+      const r = c.radius;
+      if (m.center) {
+        const dx = cx - ccx;
+        const dy = cy - ccy;
+        const d2 = dx * dx + dy * dy;
+        if (d2 <= ap2 || allowRim) {
+          const dCenter = Math.sqrt(d2);
+          const dRim = Math.abs(dCenter - r);
+          const direct = dCenter <= aperture && (dCenter <= dRim || allowRim);
+          const indirect = allowRim && dRim <= aperture * 0.8;
+          if (direct || indirect) {
+            out.push({
+              point: { x: ccx, y: ccy },
+              kind: 'center',
+              priority: 3,
+              dist: indirect ? Math.min(dCenter, dRim) : dCenter,
+              entityId: topId,
+            });
+          }
+        }
+      }
+      if (cx < c.minX - aperture || cx > c.maxX + aperture || cy < c.minY - aperture || cy > c.maxY + aperture) {
+        continue;
+      }
+      if (m.quadrant) {
+        let dx = cx - (ccx + r), dy = cy - ccy, d2 = dx * dx + dy * dy;
+        if (d2 <= ap2) out.push({ point: { x: ccx + r, y: ccy }, kind: 'quadrant', priority: 3, dist: Math.sqrt(d2), entityId: topId });
+        dx = cx - (ccx - r); d2 = dx * dx + dy * dy;
+        if (d2 <= ap2) out.push({ point: { x: ccx - r, y: ccy }, kind: 'quadrant', priority: 3, dist: Math.sqrt(d2), entityId: topId });
+        dx = cx - ccx; dy = cy - (ccy + r); d2 = dx * dx + dy * dy;
+        if (d2 <= ap2) out.push({ point: { x: ccx, y: ccy + r }, kind: 'quadrant', priority: 3, dist: Math.sqrt(d2), entityId: topId });
+        dy = cy - (ccy - r); d2 = dx * dx + dy * dy;
+        if (d2 <= ap2) out.push({ point: { x: ccx, y: ccy - r }, kind: 'quadrant', priority: 3, dist: Math.sqrt(d2), entityId: topId });
+      }
+      if (m.tangent && basePoint) {
+        const tPts = tangentPointsFromPointToCircle(basePoint, c);
+        for (let t = 0; t < tPts.length; t++) {
+          const tp = tPts[t];
+          const dx = cx - tp.x;
+          const dy = cy - tp.y;
+          const d2 = dx * dx + dy * dy;
+          if (d2 <= ap2) {
+            out.push({ point: tp, kind: 'tangent', priority: 4, dist: Math.sqrt(d2), entityId: topId });
+          }
+        }
+      }
+      if (m.perpendicular && basePoint) {
+        const ang = angleBetweenPoints(c.center, basePoint);
+        const ca = Math.cos(ang);
+        const sa = Math.sin(ang);
+        let px = ccx + r * ca, py = ccy + r * sa, dx = cx - px, dy = cy - py, d2 = dx * dx + dy * dy;
+        if (d2 <= ap2) out.push({ point: { x: px, y: py }, kind: 'perpendicular', priority: 4, dist: Math.sqrt(d2), entityId: topId });
+        px = ccx - r * ca; py = ccy - r * sa; dx = cx - px; dy = cy - py; d2 = dx * dx + dy * dy;
+        if (d2 <= ap2) out.push({ point: { x: px, y: py }, kind: 'perpendicular', priority: 4, dist: Math.sqrt(d2), entityId: topId });
+      }
+      if (m.nearest) {
+        const dCenter = Math.hypot(cx - ccx, cy - ccy);
+        if (Math.abs(dCenter - r) <= aperture) {
+          const cp = closestPointOnCircle(cursor, c);
+          if (cp.dist <= aperture) {
+            out.push({ point: cp.point, kind: 'nearest', priority: 9, dist: cp.dist, entityId: topId });
+          }
+        }
+      }
+    } else if (c.kind === 'arc') {
+      const r = c.radius;
+      if (m.center) {
+        const dx = cx - ccx;
+        const dy = cy - ccy;
+        const d2 = dx * dx + dy * dy;
+        if (d2 <= ap2 || allowRim) {
+          const dCenter = Math.sqrt(d2);
+          const dRim = closestPointOnArc(cursor, c).dist;
+          const direct = dCenter <= aperture && (dCenter <= dRim || allowRim);
+          const indirect = allowRim && dRim <= aperture * 0.8;
+          if (direct || indirect) {
+            out.push({
+              point: { x: ccx, y: ccy },
+              kind: 'center',
+              priority: 3,
+              dist: indirect ? Math.min(dCenter, dRim) : dCenter,
+              entityId: topId,
+            });
+          }
+        }
+      }
+      if (cx < c.minX - aperture || cx > c.maxX + aperture || cy < c.minY - aperture || cy > c.maxY + aperture) {
+        continue;
+      }
+      if (m.midpoint) {
+        const dx = cx - c.mid.x;
+        const dy = cy - c.mid.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 <= ap2) {
+          out.push({ point: { x: c.mid.x, y: c.mid.y }, kind: 'midpoint', priority: 2, dist: Math.sqrt(d2), entityId: topId });
+        }
+      }
+      if (m.quadrant) {
+        for (let q = 0; q < 4; q++) {
+          const ang = q * (Math.PI * 0.5);
+          if (!isAngleOnArc(ang, c.startAngle, c.endAngle, c.clockwise)) continue;
+          const qx = ccx + r * Math.cos(ang);
+          const qy = ccy + r * Math.sin(ang);
+          const dx = cx - qx;
+          const dy = cy - qy;
+          const d2 = dx * dx + dy * dy;
+          if (d2 <= ap2) {
+            out.push({ point: { x: qx, y: qy }, kind: 'quadrant', priority: 3, dist: Math.sqrt(d2), entityId: topId });
+          }
+        }
+      }
+      if (m.tangent && basePoint) {
+        const tPts = tangentPointsFromPointToCircle(basePoint, c);
+        for (let t = 0; t < tPts.length; t++) {
+          const tp = tPts[t];
+          const ang = angleBetweenPoints(c.center, tp);
+          if (!isAngleOnArc(ang, c.startAngle, c.endAngle, c.clockwise)) continue;
+          const dx = cx - tp.x;
+          const dy = cy - tp.y;
+          const d2 = dx * dx + dy * dy;
+          if (d2 <= ap2) {
+            out.push({ point: tp, kind: 'tangent', priority: 4, dist: Math.sqrt(d2), entityId: topId });
+          }
+        }
+      }
+      if (m.perpendicular && basePoint && Math.hypot(basePoint.x - ccx, basePoint.y - ccy) > 0) {
+        const ang = angleBetweenPoints(c.center, basePoint);
+        for (let s = 0; s < 2; s++) {
+          const a = s === 0 ? ang : ang + Math.PI;
+          if (!isAngleOnArc(a, c.startAngle, c.endAngle, c.clockwise)) continue;
+          const px = ccx + r * Math.cos(a);
+          const py = ccy + r * Math.sin(a);
+          const dx = cx - px;
+          const dy = cy - py;
+          const d2 = dx * dx + dy * dy;
+          if (d2 <= ap2) {
+            out.push({ point: { x: px, y: py }, kind: 'perpendicular', priority: 4, dist: Math.sqrt(d2), entityId: topId });
+          }
+        }
+      }
+      if (m.nearest) {
+        const cp = closestPointOnArc(cursor, c);
+        if (cp.dist <= aperture) {
+          out.push({ point: cp.point, kind: 'nearest', priority: 9, dist: cp.dist, entityId: topId });
+        }
+      }
+    } else if (c.kind === 'ellipse') {
+      if (m.center) {
+        const dx = cx - ccx;
+        const dy = cy - ccy;
+        const d2 = dx * dx + dy * dy;
+        if (d2 <= ap2) {
+          out.push({ point: { x: ccx, y: ccy }, kind: 'center', priority: 3, dist: Math.sqrt(d2), entityId: topId });
+        }
+      }
+      if (m.quadrant && !(cx < c.minX - aperture || cx > c.maxX + aperture || cy < c.minY - aperture || cy > c.maxY + aperture)) {
+        const cosR = Math.cos(c.rotation);
+        const sinR = Math.sin(c.rotation);
+        const rx = c.rx;
+        const ry = c.ry;
+        const checkElQ = (t: number, qx: number, qy: number) => {
+          if (!isAngleOnRegionEllipse(c, t)) return;
+          const dx = cx - qx;
+          const dy = cy - qy;
+          const d2 = dx * dx + dy * dy;
+          if (d2 <= ap2) {
+            out.push({ point: { x: qx, y: qy }, kind: 'quadrant', priority: 3, dist: Math.sqrt(d2), entityId: topId });
+          }
+        };
+        checkElQ(0, ccx + rx * cosR, ccy + rx * sinR);
+        checkElQ(Math.PI, ccx - rx * cosR, ccy - rx * sinR);
+        checkElQ(Math.PI * 0.5, ccx - ry * sinR, ccy + ry * cosR);
+        checkElQ(Math.PI * 1.5, ccx + ry * sinR, ccy - ry * cosR);
+      }
+    }
+  }
 }
 
 function collectEntitySnapCandidates(
@@ -688,12 +1101,16 @@ function collectEntitySnapCandidates(
               cursor.x + pad,
               cursor.y + pad,
               (leafIdx) => {
-                collectEntitySnapCandidates(compiled.leaves[leafIdx], cursor, basePoint, doc, aperture, out, depth + 1);
+                const lf = compiled.leaves[leafIdx];
+                if (!isEntityVisible(lf, doc)) return;
+                collectEntitySnapCandidates(lf, cursor, basePoint, doc, aperture, out, depth + 1);
               },
             );
             for (let k = 0; k < compiled.infiniteLeafIndices.length; k++) {
+              const lf = compiled.leaves[compiled.infiniteLeafIndices[k]];
+              if (!isEntityVisible(lf, doc)) continue;
               collectEntitySnapCandidates(
-                compiled.leaves[compiled.infiniteLeafIndices[k]],
+                lf,
                 cursor,
                 basePoint,
                 doc,
@@ -702,12 +1119,11 @@ function collectEntitySnapCandidates(
                 depth + 1,
               );
             }
-            if (m.center) {
-              collectCompositeCentersFast(entity, doc, cursor, basePoint, aperture, out);
-            }
           } else {
             for (let k = 0; k < compiled.leaves.length; k++) {
-              collectEntitySnapCandidates(compiled.leaves[k], cursor, basePoint, doc, aperture, out, depth + 1);
+              const lf = compiled.leaves[k];
+              if (!isEntityVisible(lf, doc)) continue;
+              collectEntitySnapCandidates(lf, cursor, basePoint, doc, aperture, out, depth + 1);
             }
           }
           break;
@@ -740,7 +1156,14 @@ function collectEntitySnapCandidates(
     }
     case 'mline': {
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
-      for (const arr of [entity.points, left, right]) {
+      const split = entity.joints?.length || entity.openings?.length;
+      if (split) {
+        for (const [a,b] of wallSegments(entity,doc)) {
+          if (m.endpoint) { push(a, 'endpoint', 1); push(b, 'endpoint', 1); }
+          if (m.midpoint) push(midpoint(a,b), 'midpoint', 2);
+        }
+      }
+      for (const arr of split ? [entity.points] : [entity.points, left, right]) {
         const count = entity.closed ? arr.length : arr.length - 1;
         for (let i = 0; i < count; i++) {
           const a = arr[i];
@@ -758,6 +1181,10 @@ function collectEntitySnapCandidates(
         if (m.endpoint) push(a, 'endpoint', 1);
         if (m.midpoint) push(midpoint(a, b), 'midpoint', 2);
       }
+      break;
+    }
+    case 'region': {
+      collectRegionSnapCandidates(entity, cursor, basePoint, m, aperture, out, topId);
       break;
     }
     case 'table': {
@@ -852,14 +1279,17 @@ export function resolveSnap(
           if (e.type === 'insert' && compiledIns) {
             if (compiledIns.bvh) {
               compiledIns.bvh.forEachIntersecting(cursorBox.minX, cursorBox.minY, cursorBox.maxX, cursorBox.maxY, (li) => {
-                considerChild(compiledIns.leaves[li]);
+                const ch = compiledIns.leaves[li];
+                if (isEntityVisible(ch, doc)) considerChild(ch);
               });
               for (let k = 0; k < compiledIns.infiniteLeafIndices.length; k++) {
-                considerChild(compiledIns.leaves[compiledIns.infiniteLeafIndices[k]]);
+                const ch = compiledIns.leaves[compiledIns.infiniteLeafIndices[k]];
+                if (isEntityVisible(ch, doc)) considerChild(ch);
               }
             } else {
               for (let k = 0; k < compiledIns.leaves.length; k++) {
                 const ch = compiledIns.leaves[k];
+                if (!isEntityVisible(ch, doc)) continue;
                 const chInf = ch.type === 'xline' || ch.type === 'ray';
                 if (!chInf && !bboxIntersects(cursorBox, entityBBox(ch, doc))) continue;
                 considerChild(ch);
@@ -901,13 +1331,13 @@ export function resolveSnap(
       sceneIdx.topBvh.forEachIntersecting(cursorBox.minX, cursorBox.minY, cursorBox.maxX, cursorBox.maxY, (entIdx) => {
         visitedNearby.add(entIdx);
         const e = doc.entities[entIdx];
-        if (excludeEntityIds?.has(e.id)) return;
+        if (excludeEntityIds?.has(e.id) || !isEntityVisible(e, doc)) return;
         scoreNearbyEntity(e, e.type === 'insert' ? sceneIdx.compiledInserts.get(e.id) : undefined);
       });
       for (let k = 0; k < sceneIdx.infiniteIndices.length; k++) {
         const entIdx = sceneIdx.infiniteIndices[k];
         const e = doc.entities[entIdx];
-        if (excludeEntityIds?.has(e.id)) continue;
+        if (excludeEntityIds?.has(e.id) || !isEntityVisible(e, doc)) continue;
         // XLINE/RAY, or a block or XREF that draws one: near its finite part or one of its construction lines.
         if (nearUnboundedEntry(sceneIdx, entIdx, doc, rawCursor, nearbyRadius)) {
           visitedNearby.add(entIdx);
@@ -923,14 +1353,27 @@ export function resolveSnap(
             rawCursor.x + apertureWorld,
             rawCursor.y + apertureWorld,
             (entIdx) => {
-              if (visitedNearby.has(entIdx) || seenCenterOwners.has(entIdx)) return;
+              if (seenCenterOwners.has(entIdx)) return;
               seenCenterOwners.add(entIdx);
               const e = doc.entities[entIdx];
-              if (excludeEntityIds?.has(e.id)) return;
-              if (e.type === 'arc') {
-                collectEntitySnapCandidates(e, rawCursor, basePoint, doc, apertureWorld, candidates);
-              } else if (e.type === 'polyline') {
-                collectPolylineCentersOnly(e, rawCursor, apertureWorld, candidates);
+              if (excludeEntityIds?.has(e.id) || !isEntityVisible(e, doc)) return;
+              if (e.type === 'insert') {
+                const compiled = sceneIdx.compiledInserts.get(e.id);
+                if (compiled) {
+                  collectCompiledInsertCenters(compiled, doc, rawCursor, apertureWorld, candidates);
+                } else {
+                  collectCompositeCentersFast(e, doc, rawCursor, basePoint, apertureWorld, candidates);
+                }
+              } else if (e.type === 'xref') {
+                collectCompositeCentersFast(e, doc, rawCursor, basePoint, apertureWorld, candidates);
+              } else if (!visitedNearby.has(entIdx)) {
+                if (e.type === 'arc') {
+                  collectEntitySnapCandidates(e, rawCursor, basePoint, doc, apertureWorld, candidates);
+                } else if (e.type === 'polyline') {
+                  collectPolylineCentersOnly(e, rawCursor, apertureWorld, candidates);
+                } else if (e.type === 'region') {
+                  collectRegionCentersOnly(e, rawCursor, s.osnapModes, apertureWorld, candidates, e.id);
+                }
               }
             },
           );
@@ -939,7 +1382,7 @@ export function resolveSnap(
           const entIdx = sceneIdx.curvedCompositeIndices[k];
           if (visitedNearby.has(entIdx)) continue;
           const e = doc.entities[entIdx];
-          if (excludeEntityIds?.has(e.id)) continue;
+          if (excludeEntityIds?.has(e.id) || !isEntityVisible(e, doc)) continue;
           if (e.type === 'insert' || e.type === 'xref') {
             collectCompositeCentersFast(e, doc, rawCursor, basePoint, apertureWorld, candidates);
           }
@@ -962,6 +1405,8 @@ export function resolveSnap(
             collectEntitySnapCandidates(e, rawCursor, basePoint, doc, apertureWorld, candidates);
           } else if (e.type === 'polyline' && polylineHasArc(e)) {
             collectPolylineCentersOnly(e, rawCursor, apertureWorld, candidates);
+          } else if (e.type === 'region' && regionHasCurvedCenter(e)) {
+            collectRegionCentersOnly(e, rawCursor, s.osnapModes, apertureWorld, candidates, e.id);
           } else if (e.type === 'insert' && blockHasCurvedCenter(e.blockName, doc)) {
             collectCompositeCentersFast(e, doc, rawCursor, basePoint, apertureWorld, candidates);
           } else if (e.type === 'xref' && xrefHasCurvedCenter(e, doc)) {
@@ -1112,7 +1557,9 @@ export function resolveSnap(
       const extractNearPrims = (ent: CadEntity): EntryPrims => {
         const raw: CurvePrimitive[] = ent.type === 'donut'
           ? [{ kind: 'circle', center: ent.center, radius: ent.outerRadius }]
-          : entityToPrimitives(ent, doc);
+          : ent.type === 'region'
+            ? regionToPrimitives(ent, cursorBox, MAX_PRIMS_PER_ENTITY)
+            : entityToPrimitives(ent, doc);
         const bound: BoundPrim[] = [];
         for (const p of raw) {
           const bb = primBBox(p);

@@ -314,6 +314,47 @@ describe('Fill Sheet time budget', () => {
     SLOW_TEST_MS,
   );
 
+  it(
+    'Fill Sheet gets its own fresh deadline even after the main nesting phase exhausts timeBudgetMs (M22)',
+    () => {
+      // Two distinct L-shapes with multiple copies in balanced quality so the strategy phase exercises the clock
+      // and reaches the main deadlineMs before Fill Sheet begins. Fill Sheet must still receive its own
+      // fillTimeBudgetMs window from fillStartMs rather than stopping immediately on the expired strategy deadline.
+      const doc = createBlankDocument('FillOwnDeadline', 'mm');
+      const p1 = poly(doc, [
+        { x: 0, y: 0 }, { x: 60, y: 0 }, { x: 60, y: 20 }, { x: 20, y: 20 }, { x: 20, y: 60 }, { x: 0, y: 60 },
+      ]);
+      const p2 = rect(doc, 40, 30);
+      doc.entities.push(p1, p2);
+
+      // Advance 5 ms per clock check so the main phase (timeBudgetMs = 200) hits its deadline after 40 checks,
+      // while fillTimeBudgetMs = 2000 still grants 400 checks to the fill phase.
+      let checks = 0;
+      const clock = () => checks++ * 5;
+      const res = nestParts2D(doc, [p1.id, p2.id], {
+        sheetWidth: 1000,
+        sheetHeight: 600,
+        spacing: 5,
+        sheetMargin: 5,
+        quality: 'balanced',
+        quantities: { [p1.id]: 4, [p2.id]: 4 },
+        fillSheet: true,
+        timeBudgetMs: 200,
+        fillTimeBudgetMs: 2000,
+        maxFillCopies: 500,
+        clock,
+      });
+
+      // The main phase hit its 200 ms deadline (`timedOut: true` and clock past 200 ms),
+      // yet Fill Sheet got its own deadline and added many copies on top of the initial 8.
+      expect(res.timedOut).toBe(true);
+      expect(res.fillAdded).toBeGreaterThanOrEqual(20);
+      expect(res.placedCount).toBe(8 + (res.fillAdded ?? 0));
+      expect(auditSheet(res, 1000, 600, 5, 5)).toMatchObject({ outside: 0, overlaps: 0, tooClose: 0 });
+    },
+    SLOW_TEST_MS,
+  );
+
   it('the worker timeout leaves room for both budgets', () => {
     const options = studioFill('high', 1000, 1000);
     expect(nestWorkerTimeoutMs(options)).toBeGreaterThan((options.timeBudgetMs ?? 0) + (options.fillTimeBudgetMs ?? 0));

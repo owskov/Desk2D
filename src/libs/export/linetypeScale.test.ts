@@ -15,7 +15,7 @@ import { deserializeProject, serializeProject } from './projectIO';
 import { exportDocumentToSvg } from './svgExporter';
 
 // linjetype-skala-02 (facit in the task report). DASHED is [12, 6]. A DXF/DWG drawing measures its pattern in drawing
-// units (× LTSCALE × the object's scale × the block's scale), so the paper length follows the print scale. A Desk2D
+// units (× LTSCALE × the object's scale, not the block's), so the paper length follows the print scale. A Desk2D
 // drawing keeps the length it has always printed on paper: 0.45 pt per pattern unit (1.905 / 0.953 mm) at any scale.
 
 const PT_PER_MM = 72 / 25.4;
@@ -153,11 +153,12 @@ describe('linjetype-skala-02 · PDF (D = DXF/DWG drawing, N = Desk2D drawing)', 
     expectDash(pdfDashesMm(doc, sheet(doc, 1))[0], [6, 3]);
   });
 
-  it('D5: DXF, block inserted at scale 2 → 24 / 12 mm', () => {
+  // dxf-doerbue-stiplet-01: the block's scale does not grow the pattern (measured in the AutoCAD LT console).
+  it('D5: DXF, block inserted at scale 2 → 12 / 6 mm', () => {
     const doc = dxfDoc({ $LTSCALE: 1 });
     doc.blocks.B = { name: 'B', basePoint: { x: 0, y: 0 }, entities: [line('b1', 0, 50)] };
     doc.entities = [{ id: 'i', type: 'insert', layer: '0', color: BLUE, linetype: 'BYLAYER', lineweight: -1, ltscale: 1, blockName: 'B', position: { x: 0, y: 0 }, scaleX: 2, scaleY: 2, rotation: 0 } as CadEntity];
-    expectDash(pdfDashesMm(doc, sheet(doc, 1))[0], [24, 12]);
+    expectDash(pdfDashesMm(doc, sheet(doc, 1))[0], [12, 6]);
   });
 
   it('D6: DXF in metres, LTSCALE 1, printed 1:100 → 12 m in the drawing = 120 / 60 mm', () => {

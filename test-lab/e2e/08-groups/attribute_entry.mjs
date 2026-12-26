@@ -300,7 +300,14 @@ export default {
           const area = page.locator('.modal-card [data-testid="attr-value-AREA"]');
           assert(await nr.inputValue() === '' && /B1/.test(await page.getByTestId('attr-values-varies-NR').innerText()), `${w}: differing NR must show as varies with both values`);
           assert(await area.inputValue() === '12', `${w}: shared AREA shows its value`);
-          assert((await amberIn(...roomBox(0))) > 30 && (await amberIn(...roomBox(1))) > 30, `${w}: both copies are marked when all are edited`);
+          // The marks are drawn on the next frames after the scope change; a slower machine may need a few.
+          let marks = [0, 0];
+          for (let t = 0; t < 30 && !(marks[0] > 30 && marks[1] > 30); t++) {
+            await waitRaf(page);
+            marks = [await amberIn(...roomBox(0)), await amberIn(...roomBox(1))];
+            if (!(marks[0] > 30 && marks[1] > 30)) await page.waitForTimeout(100);
+          }
+          assert(marks[0] > 30 && marks[1] > 30, `${w}: both copies are marked when all are edited (amber px ${JSON.stringify(marks)})`);
           const u0 = (await summary()).undoDepth;
           await area.fill('15');
           await area.press('Enter');

@@ -19,6 +19,8 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.worksheet.rowSObjects2", "{v0} row(s) — objects on the current layer. Click where the table goes:"],
   ["prompt.worksheet.rowSGeometry", "{v0} row(s) — geometry only (no dimensions or text). Click where the table goes, or choose {o0}:"],
   ["prompt.worksheet.rowSGeometry2", "{v0} row(s) — geometry only (no dimensions or text). Click where the table goes:"],
+  // DIMSCALE
+  ["prompt.dimscale.enterOverall", "Enter overall dimension scale factor (current {v0}):"],
   // DIMAUTOSPACE
   ["prompt.dimautospace.dimensionSNeed", "{v0} dimension(s) need spacing or have crossing extension lines (ghost shows the result: shorter inside, longer outside). Move them all outward, or pick which ones:"],
   // place (any command)
@@ -36,6 +38,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.attedit.clickBlockWhose", "Click the block whose values you want to edit:"],
   // XCLIP
   ["prompt.xclip.clickXrefImage", "Click the Xref (or image) to clip:"],
+  ["prompt.xclip.clickBlockXrefImage", "Click the block, Xref or image to clip:"],
   // IMAGECLIP
   ["prompt.imageclip.clickImageXref", "Click the image (or Xref) to clip:"],
   // XBIND
@@ -46,12 +49,18 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.xbind.insertMergeLayers", "Insert to merge layers, or Bind to prefix them:"],
   // clip (any command)
   ["prompt.clip.pickFirstCorner", "Pick first corner of clip boundary (or {o0} to remove clip):"],
+  ["prompt.clip.pickFirstCornerBlock", "Pick first corner of a rectangular clip boundary, or {o0}:"],
+  ["prompt.clip.pickFirstCornerXref", "Pick first corner of clip boundary, or {o0} (or {o1} to remove clip):"],
+  ["prompt.clip.polygonFirst", "Click the first corner of the clip polygon:"],
+  ["prompt.clip.polygonNext", "Click the next corner of the clip polygon ({v0} so far), or {o0}:"],
   // WBLOCK
   ["prompt.wblock.objectPickBase", "({v0} object): Pick the base point the new file will use as {v1},{v2} (Enter = {v3},{v4}):"],
   ["prompt.wblock.objectsPickBase", "({v0} objects): Pick the base point the new file will use as {v1},{v2} (Enter = {v3},{v4}):"],
   ["prompt.wblock.clickObjectsSave", "Click the objects to save (click again to deselect), then press Enter:"],
   // ATTDEF
   ["prompt.attdef.clickWhereNew", "Click where the new field \"{t0}\" goes on the block (Esc = cancel):"],
+  ["prompt.attdef.clickWhereFree", "Click where the field \"{t0}\" goes on the drawing (Esc = cancel):"],
+  ["prompt.attdef.nextFreeField", "Next field: type NAME or NAME=default, or press Enter when done:"],
   // DYNBLOCKEDITOR
   ["prompt.dynblockeditor.clickBlockPlace", "Click the block to place the \"{t0}\" grip (above side moves):"],
   ["prompt.dynblockeditor.clickBlockPlace2", "Click the block to place the \"{t0}\" grip (right side moves):"],
@@ -71,7 +80,9 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.cutlist.clickWherePlace", "({t0}): Click where to place the table (top-left corner) {o0}:"],
   // DOGBONE
   ["prompt.dogbone.tBoneEnter", "({w0}, T-bone, {w1}): Enter your router bit diameter ({t0}) — a round relief this size is cut into each corner so square parts fit snugly:"],
+  ["prompt.dogbone.tBoneEnterDef", "({w0}, T-bone, {w1}): Enter your router bit diameter ({t0}) <{v0}> — a round relief this size is cut into each corner so square parts fit snugly:"],
   ["prompt.dogbone.dogBoneEnter", "({w0}, dog-bone, {w1}): Enter your router bit diameter ({t0}) — a round relief this size is cut into each corner so square parts fit snugly:"],
+  ["prompt.dogbone.dogBoneEnterDef", "({w0}, dog-bone, {w1}): Enter your router bit diameter ({t0}) <{v0}> — a round relief this size is cut into each corner so square parts fit snugly:"],
   ["prompt.dogbone.selectClosedPockets", "Select the closed pockets, slots or part outlines to relieve (click, W/C window, Enter when done):"],
   // PLACETABLE
   ["prompt.placetable.clickWhereTop", "Click where the top-left corner of the {w0} goes (or type x,y) — Esc cancels:"],
@@ -200,6 +211,13 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.measure.enterSegmentLength", "Enter segment length interval or {o0}:"],
   // TEXT
   ["prompt.text.typeTextString", "Type text string in command line and press Enter:"],
+  // tekst-i-drejet-ucs-01: TEXT asks height, then rotation; UCS Z and Origin; PDMODE and PDSIZE.
+  ["prompt.text.specifyHeightDefault", "Specify height <{v0}>:"],
+  ["prompt.text.specifyRotationOfText", "Specify rotation angle of text <{v0}>:"],
+  ["prompt.ucs.rotationAboutZ", "Specify rotation angle about Z axis <{v0}>:"],
+  ["prompt.ucs.newOriginDefault", "Specify new origin point <{v0},{v1}>:"],
+  ["prompt.pdmode.enterNewValue", "Enter new value for PDMODE <{v0}>:"],
+  ["prompt.pdsize.enterNewValue", "Enter new value for PDSIZE <{v0}>:"],
   // LEADER
   ["prompt.leader.specifyNextLanding", "Specify next landing point or press Enter to type callout text:"],
   ["prompt.leader.specifyLandingPoint", "Specify landing point:"],
@@ -498,6 +516,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.geomdoctor.willFixRed", "({w0}) will fix: {w1} Red dashed lines are removed; the preview shows the repaired outlines. Apply? {o0} <{d0}>:"],
   // KERFCOMP
   ["prompt.kerfcomp.enterKerfWidth", "({w0}): Enter the kerf ({t0}) — the width the laser/plasma burns away; for a router it is the bit diameter (e.g. {v0} = a {v1} mm bit). Toolpaths go on layer {t1} (outer outlines +½ kerf, holes −½ kerf); your outlines stay unchanged:"],
+  ["prompt.kerfcomp.enterKerfWidthDef", "({w0}): Enter the kerf ({t0}) <{v0}> — the width the laser/plasma burns away; for a router it is the bit diameter (e.g. {v1} = a {v2} mm bit). Toolpaths go on layer {t1} (outer outlines +½ kerf, holes −½ kerf); your outlines stay unchanged:"],
   // DIMJOGGED
   ["prompt.dimjogged.clickPointSelected", "Click a point on the selected circle's rim:"],
   ["prompt.dimjogged.clickPointSelected2", "Click a point on the selected arc's rim:"],

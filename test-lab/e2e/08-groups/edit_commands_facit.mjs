@@ -4,7 +4,7 @@
 export default {
   id: 'edit_commands_facit',
   title: 'Editing commands: mouse and keyboard give the expected geometry, one Undo per command, tables and dimension jogs',
-  commands: ['ROTATE', 'STRETCH', 'MOVE', 'TRIM'],
+  commands: ['ROTATE', 'STRETCH', 'MOVE', 'TRIM', 'MIRROR'],
   async run(ctx) {
     const { assert, submitCli, recordStep, waitRaf, getActiveDoc, worldToPagePoint } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 }, enablePreview: false });
@@ -179,6 +179,88 @@ export default {
           assert(!(await summary()).activeCommand, 'Enter must finish TRIM');
           await oneUndo(before, depth);
           return 'Line (0,0)-(5,0), one Undo';
+        });
+
+      await recordStep('MIRROR two holes onto each other', 'Click both circles, Ribbon > Mirror, vertical axis, keep originals',
+        'Both copies remain, the history warns once and one Undo restores all eight objects', async () => {
+          await open('mirror-holes.f2d', [-10, 10, 30, 40, 50, 60, 70, 80].map((x, i) =>
+            ({ id: `hole${i}`, type: 'circle', center: { x, y: 0 }, radius: 2 })), ['-20,-20', '90,20']);
+          const before = (await getActiveDoc(page)).entities;
+          const depth = (await summary()).undoDepth;
+          await click(-12, 0);
+          await click(12, 0);
+          assert((await summary()).selectionIds.length === 2, 'Both holes must be selected');
+          await ribbon('MIRROR');
+          for (const input of ['0,0', '0,10', 'N']) await submitCli(page, input);
+          const after = (await getActiveDoc(page)).entities;
+          assert(after.length === 10 && nearPt(after[8].center, 10, 0) && nearPt(after[9].center, -10, 0), 'Both copies must stay');
+          assert(await historyHas('MIRROR: 2 copies lie exactly on top of existing objects. Press Ctrl+Z to undo.'), 'Missing overlap warning');
+          await oneUndo(before, depth);
+          return '8 → 10, warning for two copies, Ctrl+Z → 8';
+        });
+
+      await recordStep('MIRROR (Erase source = Yes) keeps associative dimension, hatch, angular & radius dims, and single Undo/Redo',
+        'Select only geometry (not dims/hatch), Ribbon > Mirror, axis 0,0 to 0,100, Y (erase source); Ctrl+Z then Ctrl+Y',
+        'Geometry keeps IDs; unselected linear, angular, radius dims & hatch follow with exact values; single Undo/Redo restores all', async () => {
+          await open('edit-facit-mirror-assoc.f2d', [
+            { id: 'ln_m', type: 'line', p1: { x: 10, y: 0 }, p2: { x: 110, y: 0 }, groupId: 'grp_m' },
+            { id: 'ln_m2', type: 'line', p1: { x: 10, y: 0 }, p2: { x: 60, y: 50 * Math.sqrt(3) } },
+            {
+              id: 'pl_m', type: 'polyline', closed: true,
+              vertices: [{ x: 20, y: 20 }, { x: 70, y: 20 }, { x: 70, y: 50 }, { x: 20, y: 50 }],
+            },
+            { id: 'arc_m', type: 'arc', center: { x: 40, y: -40 }, radius: 20, startAngle: 0, endAngle: Math.PI / 2, clockwise: false },
+            {
+              id: 'd_lin_m', type: 'dimension', dimType: 'linear', linearDir: 'horizontal',
+              p1: { x: 10, y: 0 }, p2: { x: 110, y: 0 }, textPos: { x: 60, y: -12 },
+              assocRef1: { entityId: 'ln_m', pointRole: 'p1' }, assocRef2: { entityId: 'ln_m', pointRole: 'p2' },
+            },
+            {
+              id: 'd_ang_m', type: 'dimension', dimType: 'angular',
+              p1: { x: 10, y: 0 }, p2: { x: 110, y: 0 }, p3: { x: 60, y: 50 * Math.sqrt(3) }, textPos: { x: 50, y: 20 },
+              assocRef1: { entityId: 'ln_m', pointRole: 'p1' }, assocRef2: { entityId: 'ln_m', pointRole: 'p2' }, assocRef3: { entityId: 'ln_m2', pointRole: 'p2' },
+            },
+            {
+              id: 'd_rad_m', type: 'dimension', dimType: 'radius',
+              p1: { x: 40, y: -40 }, p2: { x: 40 + 20 * Math.SQRT1_2, y: -40 + 20 * Math.SQRT1_2 }, textPos: { x: 62, y: -18 },
+              assocRef1: { entityId: 'arc_m', pointRole: 'center' }, assocRef2: { entityId: 'arc_m', pointRole: 'rim', angle: Math.PI / 4 },
+            },
+            {
+              id: 'h_m', type: 'hatch', pattern: 'SOLID', scale: 1, angle: 0,
+              loops: [[{ x: 20, y: 20 }, { x: 70, y: 20 }, { x: 70, y: 50 }, { x: 20, y: 50 }]],
+              associativeIds: ['pl_m'],
+            },
+          ], ['-140,-90', '140,120']);
+          const before = (await getActiveDoc(page)).entities;
+          const depth = (await summary()).undoDepth;
+          // Click ONLY the 4 geometric objects by mouse (not the 3 dims and not the hatch)
+          await click(80, 0);
+          await click(35, 25 * Math.sqrt(3));
+          await click(45, 50);
+          await click(40 + 20 * Math.cos(Math.PI / 6), -40 + 20 * Math.sin(Math.PI / 6));
+          assert((await summary()).selectionIds.length === 4, `Expected 4 geometric objects selected, got ${JSON.stringify((await summary()).selectionIds)}`);
+          await ribbon('MIRROR');
+          await submitCli(page, '0,0');
+          await submitCli(page, '0,100');
+          await submitCli(page, 'Y');
+          await waitRaf(page);
+          const e = await byId();
+          assert(e.ln_m && e.ln_m.groupId === 'grp_m' && nearPt(e.ln_m.p1, -10, 0) && nearPt(e.ln_m.p2, -110, 0),
+            `Mirrored line must keep ID & groupId at (-10,0)-(-110,0), got ${JSON.stringify(e.ln_m)}`);
+          assert(e.d_lin_m && e.d_lin_m.assocRef1?.entityId === 'ln_m' && nearPt(e.d_lin_m.p1, -10, 0) && nearPt(e.d_lin_m.p2, -110, 0),
+            `Unselected DIMLINEAR must follow mirrored line, got ${JSON.stringify(e.d_lin_m)}`);
+          assert(e.d_ang_m && e.d_ang_m.assocRef3?.entityId === 'ln_m2' && e.d_ang_m.textPos.x < -10 && e.d_ang_m.textPos.y > 0,
+            `Unselected DIMANGULAR must stay in mirrored 60° sector, got ${JSON.stringify(e.d_ang_m)}`);
+          assert(e.d_rad_m && e.d_rad_m.assocRef1?.entityId === 'arc_m' && nearPt(e.d_rad_m.p1, -40, -40) && near(e.d_rad_m.assocRef2?.angle, (3 * Math.PI) / 4, 1e-3),
+            `Unselected DIMRADIUS must follow mirrored arc & rim angle, got ${JSON.stringify(e.d_rad_m)}`);
+          const hxs = (e.h_m?.loops?.[0] ?? []).map((p) => p.x);
+          assert(e.h_m?.associativeIds?.[0] === 'pl_m' && near(Math.min(...hxs), -70, 1e-4) && near(Math.max(...hxs), -20, 1e-4),
+            `Unselected associative HATCH must follow mirrored polyline, got ${JSON.stringify(e.h_m)}`);
+          const afterEntities = (await getActiveDoc(page)).entities;
+          await oneUndo(before, depth);
+          await key('Control+y');
+          assert(JSON.stringify((await getActiveDoc(page)).entities) === JSON.stringify(afterEntities), 'One Ctrl+Y must redo the mirrored geometry and links');
+          return 'MIRROR (Y) kept IDs & groupId; linear, 60° angular, radius dims & hatch followed; Undo/Redo exact';
         });
 
       assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length,

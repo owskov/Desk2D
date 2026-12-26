@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "a7f39ae765fd608ae662817b0db71c71fd529c635aef3420d21b70be73fb2e70",
-    "featureRegistry.ts": "64dfa95c7daf5cdd4ba29e7f7d632607537f5940d5fc29c8d15c3d451ca190c2"
+    "commands.ts": "8f34954ccc9f9fb82062b2b249f8f843980e56ce49325f37465c35339f70650b",
+    "featureRegistry.ts": "3f895e0fc642e8ec30231a91f111f90e2780d362123dec5d38684964b3028c3a"
   },
   "cleanGroups": [
     {
@@ -161,32 +161,39 @@
       "previewCommands": [
         "FINGERBOX"
       ]
+    },
+    {
+      "id": "laser_heal",
+      "graduated": false,
+      "previewCommands": [
+        "LASERHEAL"
+      ]
     }
   ],
-  "generatedAt": "2026-12-25T18:42:40.151Z",
+  "generatedAt": "2026-12-26T11:59:39.578Z",
   "totals": {
-    "declared": 304,
-    "v1Active": 301,
-    "v2Active": 304,
+    "declared": 308,
+    "v1Active": 305,
+    "v2Active": 308,
     "families": 11,
     "byFamily": {
       "draw": 29,
       "modify": 47,
-      "annotate": 36,
+      "annotate": 37,
       "blocks": 24,
       "inquiry": 15,
       "view": 23,
-      "settings": 31,
+      "settings": 33,
       "layers": 16,
       "file": 34,
       "parametric": 25,
-      "express": 24
+      "express": 25
     },
     "byMaturity": {
       "L0": 3,
-      "L1": 244,
+      "L1": 247,
       "L2": 33,
-      "L3": 24
+      "L3": 25
     }
   },
   "commands": [
@@ -2965,7 +2972,8 @@
       "aliases": [
         "UN",
         "DDPTYPE",
-        "PTYPE"
+        "PTYPE",
+        "DWGUNITS"
       ],
       "label": "Units & Styles",
       "category": "settings",
@@ -2978,6 +2986,56 @@
       "spacePolicy": {
         "model": "supported",
         "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "PDMODE",
+      "aliases": [],
+      "label": "Point Style Number",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "PDSIZE",
+      "aliases": [],
+      "label": "Point Size",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
       },
       "inputPaths": [
         "cli_coords"
@@ -4123,6 +4181,31 @@
         "level": "L2",
         "l1Engine": true,
         "l2UiChrome": true,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "DIMSCALE",
+      "aliases": [],
+      "label": "Dimension Scale",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
         "l3Workflow": false
       }
     },
@@ -5631,9 +5714,10 @@
     {
       "canonicalName": "XCLIP",
       "aliases": [
-        "XC"
+        "XC",
+        "CLIP"
       ],
-      "label": "Clip Xref / Image",
+      "label": "Clip Block / Xref / Image",
       "category": "blocks",
       "v1Active": true,
       "v2Active": true,
@@ -7802,7 +7886,32 @@
         "LASERAI",
         "AI2LASER"
       ],
-      "label": "AI → Laser Studio",
+      "label": "Illustrator → Laser Studio",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
+    },
+    {
+      "canonicalName": "LASERHEAL",
+      "aliases": [],
+      "label": "Laser-Heal",
       "category": "express",
       "v1Active": true,
       "v2Active": true,

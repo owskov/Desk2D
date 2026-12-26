@@ -287,7 +287,7 @@ describe('block attributes through open, show, edit, save and reopen', () => {
     const [a] = inserts(synced.entities, 'PART');
     expect(shown(synced)['model:PART#0'].map(r => r[1])).toEqual(['A', 'Desk2D A/S', 'std', 'B', 'Kontrol 24-12']);
     expect(a.attributes?.NOTE).toBe('Kontrol 24-12');
-    expect(attribCount(writeDxf(synced))).toBe(attribCount(writeDxf(opened)) + 2 /* TYPE on the empty and the first copy */ + 2 /* mirrored, rotated */ + 1 /* empty PART gets PART */);
+    expect(attribCount(writeDxf(synced))).toBe(attribCount(writeDxf(opened)) + 2 /* TYPE on the empty and the first copy */ + 2 /* mirrored, rotated */ + 1 /* empty PART gets PART */ + 1 /* TYPE on nested PART inside OUTER */);
   });
 
   it('S3: a save writes an opened copy\'s ATTRIBs in the order of the file', () => {

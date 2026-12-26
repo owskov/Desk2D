@@ -61,6 +61,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Smoke-test Windows desktop launchers (App & Web)
+        env:
+          DESK2D_NO_TELEMETRY: '1'
         shell: pwsh
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\Launch-Desk2D-App.ps1 -SmokeTest
@@ -83,6 +85,8 @@ jobs:
           workspaces: './src-tauri -> target'
 
       - name: Run Desk2D Test Lab Release-Candidate Hygiene & CSP Gate
+        env:
+          DESK2D_NO_TELEMETRY: '1'
         shell: pwsh
         run: |
           node test-lab/scripts/build-profiles.mjs --verify-mutant-guard
@@ -106,6 +110,7 @@ jobs:
       - name: Build Windows installers with experimental AI
         shell: pwsh
         env:
+          DESK2D_NO_TELEMETRY: '1'
           TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
         run: |
           $env:VITE_ENABLE_AI = 'false'
@@ -317,6 +322,7 @@ jobs:
       - name: Smoke-test MSIX manifest & optionally package Microsoft Store .msix
         shell: pwsh
         env:
+          DESK2D_NO_TELEMETRY: '1'
           MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
           MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
           MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
@@ -528,6 +534,8 @@ jobs:
           npm run build
           node scripts/verify-release-frontend.mjs agent dist
       - name: Smoke-test POSIX macOS/Linux launcher
+        env:
+          DESK2D_NO_TELEMETRY: '1'
         run: bash ./desktop/launch-desk2d.sh --smoke-test
       - name: Setup Rust stable toolchain (Apple Silicon + Intel Universal targets)
         uses: dtolnay/rust-toolchain@stable
@@ -561,6 +569,8 @@ jobs:
             npx --yes @tauri-apps/cli@2.13.0 build --target universal-apple-darwin --bundles dmg,app --config "$CFG_FILE"
           fi
       - name: Verify macOS Universal .dmg mount, lipo slices & Desk2D.app startup smoke
+        env:
+          DESK2D_NO_TELEMETRY: '1'
         run: |
           set -euo pipefail
           DMG="$(ls src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -n 1)"
@@ -651,6 +661,8 @@ jobs:
           npm run build
           node scripts/verify-release-frontend.mjs agent dist
       - name: Smoke-test POSIX Linux launcher
+        env:
+          DESK2D_NO_TELEMETRY: '1'
         run: bash ./desktop/launch-desk2d.sh --smoke-test
       - name: Setup Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -682,6 +694,8 @@ jobs:
             npx --yes @tauri-apps/cli@2.13.0 build --bundles deb,appimage --config "$CFG_FILE"
           fi
       - name: Verify Linux .deb install, Xvfb startup smoke & .AppImage launch
+        env:
+          DESK2D_NO_TELEMETRY: '1'
         run: |
           set -euo pipefail
           DEB="$(ls src-tauri/target/release/bundle/deb/*.deb | head -n 1)"

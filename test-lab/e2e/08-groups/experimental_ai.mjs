@@ -332,6 +332,8 @@ export default {
             assert(!/Free2dCad|&amp;/i.test(await id('ai-panel').innerText()), 'Stale product label or HTML entity');
             await id('lang-toggle-btn').click();
             await id('lang-opt-da').click();
+            // Danish is fetched before the switch (sprogfiler-efter-behov-01), so the new UI language comes a moment later.
+            await page.waitForFunction(() => document.documentElement.lang === 'da', null, { timeout: 10000 });
             assert(/Bed AI om/.test(await id('ai-prompt-input').getAttribute('placeholder')), 'Danish composer hint missing');
             assert(await id('ai-send-btn').getAttribute('title') === 'Send besked (Enter)', 'Danish Send title');
             // The language preference is applied after rendering the new UI language.

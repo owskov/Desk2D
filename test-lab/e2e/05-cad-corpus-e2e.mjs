@@ -542,7 +542,8 @@ const CLI_INFRA_CATEGORIES = new Set([
 /**
  * Pure fail-closed classifier for Suite 05 corpus files (exported for direct verification):
  * - Crashes / console errors / timeouts ALWAYS fail (never satisfy `expectReject` or `knownDefect`).
- * - `expectReject` requires clean parser rejection on EVERY enabled surface (and `expectedErrorRegex` match if set).
+ * - `expectReject` requires clean parser rejection on EVERY enabled surface (and `expectedErrorRegex` match if set;
+ *   the UI is matched against `expectedUiErrorRegex` when set, since the app shows a short reason, not the parser text).
  * - `knownDefect` requires BOTH enabled surfaces to reject cleanly AND match `knownDefectMatch` regex.
  */
 export function classifyCorpusFileOutcome(file, cliRes, uiRes) {
@@ -574,21 +575,23 @@ export function classifyCorpusFileOutcome(file, cliRes, uiRes) {
         error: `Negative file did not reject cleanly on all enabled surfaces (cliOk=${cliRes?.ok}, cliCat=${cliRes?.category}, uiOk=${uiRes?.ok}, uiCat=${uiRes?.category}, uiEnts=${uiRes?.entities})`,
       };
     }
-    if (file.expectedErrorRegex) {
-      const rx = new RegExp(file.expectedErrorRegex, 'i');
-      const cliMatch = !cliEnabled || rx.test(String(cliRes.error || ''));
+    const uiRegex = file.expectedUiErrorRegex ?? file.expectedErrorRegex;
+    if (file.expectedErrorRegex || uiRegex) {
+      const cliMatch = !cliEnabled || !file.expectedErrorRegex || new RegExp(file.expectedErrorRegex, 'i').test(String(cliRes.error || ''));
       // The localized UI file-open notice intentionally omits raw parser text / LibreDWG codes (DrawingOpenNotice.dwg.test.ts),
-      // showing the filename + plain reason instead; CLI still strictly enforces file.expectedErrorRegex.
-      const uiMatch = !uiEnabled || (
+      // showing the filename + plain reason instead; CLI still strictly enforces file.expectedErrorRegex. A file with its
+      // own expectedUiErrorRegex must match it as well.
+      const uiMatch = !uiEnabled || !uiRegex || (
         uiRes.uiNoticeStructured
           ? Boolean(uiRes.uiNoticeFileName) && Boolean(uiRes.uiNoticeReason) && /\s—\s+[A-Z0-9 /]+\s·\s+\S+/.test(String(uiRes.error || ''))
-          : rx.test(String(uiRes.error || ''))
+            && (!file.expectedUiErrorRegex || new RegExp(file.expectedUiErrorRegex, 'i').test(String(uiRes.error || '')))
+          : new RegExp(uiRegex, 'i').test(String(uiRes.error || ''))
       );
       if (!cliMatch || !uiMatch) {
         return {
           status: 'FAIL',
           category: 'expected_reject_error_mismatch',
-          error: `Rejection message did not match /${file.expectedErrorRegex}/i (CLI="${String(cliRes?.error || '').slice(0, 120)}", UI="${String(uiRes?.error || '').slice(0, 120)}")`,
+          error: `Rejection message did not match (CLI /${file.expectedErrorRegex ?? ''}/i: "${String(cliRes?.error || '').slice(0, 120)}", UI /${uiRegex ?? ''}/i: "${String(uiRes?.error || '').slice(0, 120)}")`,
         };
       }
     }

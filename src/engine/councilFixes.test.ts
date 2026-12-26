@@ -2788,7 +2788,7 @@ describe('Council R11 Regression Suite — Canonical DXF/DWG Dims, DIMSTYLE, Rib
     const acLabels = acDoc.entities
       .filter((e) => e.type === 'dimension')
       .map((d) => computeDimensionGeometry(d, acDoc).label);
-    expect(acLabels).toEqual(['Ø60.00', '100.00', '90.00°', '90.00°', 'X=25.00']);
+    expect(acLabels).toEqual(['Ø60.00', '100.00', '90.00°', '90.00°', '25.00']);
   });
 
   it('prevents wide-polyline diagonal leaks, preserves half-outside wide strokes, closed rect corners, narrow arc notches & arrowhead clips', async () => {
@@ -3501,9 +3501,9 @@ describe('Council R13 Regression Suite — Anon *D Blocks, Miter/Xref XCLIP, DWG
       { ...base, id: 'lb', type: 'line', layer: 'VERY_LONG_SHARED_PREFIX_LAYER_NAME_BETA', p1: { x: 0, y: 5 }, p2: { x: 10, y: 5 } },
     );
     const customRe = (await parseDwg(writeDwg(customDoc), 'custom.dwg')).doc;
-    // Scaled dim exploded cleanly with 2.5x text height & filled dot ticks
+    // Scaled dim exploded cleanly with 2.5x text height (2.5 * 2.5 = 6.25) & filled dot ticks
     const scaledTxt = customRe.entities.find((e) => e.type === 'text' && e.text === '100.00');
-    expect(scaledTxt?.type === 'text' && scaledTxt.height).toBeCloseTo(25, 1);
+    expect(scaledTxt?.type === 'text' && scaledTxt.height).toBeCloseTo(6.25, 1);
     expect(customRe.entities.filter((e) => e.type === 'hatch' && e.pattern === 'SOLID').length).toBeGreaterThanOrEqual(2);
     // Both long layers survived distinctly with their own colors (not merged!)
     const longLayers = customRe.layers.filter((l) => l.name.startsWith('VERY_LONG_SHARED_PREFIX'));
@@ -3602,7 +3602,7 @@ describe('Council R13 Regression Suite — Anon *D Blocks, Miter/Xref XCLIP, DWG
       p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, textPos: { x: 50, y: 20 },
     };
     const hbb = entityBBox(hDim, doc);
-    expect(hbb.maxY).toBeGreaterThan(30);
+    expect(hbb.maxY).toBeGreaterThan(22);
 
     // 6. transformEntityByMatrix swaps explicit ordinateAxis at 90° (matching rotateEntity!)
     const ord = {
@@ -3923,9 +3923,9 @@ describe('Council R14 Regression Suite — 330 Owners, Non-Uniform XREF, Rationa
     const imp = createBlankDocument('ImperialPart', 'in');
     expect(imp.dimStyle.textHeight).toBeCloseTo(0.125, 4);
     expect(imp.dimStyle.arrowSize).toBeCloseTo(0.125, 4);
-    expect(imp.settings.mlineWidth).toBeCloseTo(0.5, 4);
+    expect(imp.settings.mlineWidth).toBeCloseTo(6, 4);
     expect(imp.settings.offsetDist).toBeCloseTo(0.5, 4);
-    expect(startCommand('MLINE', imp, new Set()).nextState?.numbers?.[0]).toBeCloseTo(0.5, 4);
+    expect(startCommand('MLINE', imp, new Set()).nextState?.numbers?.[0]).toBeCloseTo(6, 4);
 
     // 2. ERASE -> ALL and EXPLODE -> ALL (Opus P2-1)
     const cmdDoc = createBlankDocument();
@@ -3940,7 +3940,9 @@ describe('Council R14 Regression Suite — 330 Owners, Non-Uniform XREF, Rationa
     expect(afterExplode.entities.filter((e) => e.type === 'line').length).toBe(3);
 
     const erStart = startCommand('ERASE', afterExplode, new Set()).nextState!;
-    const erAll = handleCommandInput(erStart, 'ALL', afterExplode, null, 5);
+    const erSelectAll = handleCommandInput(erStart, 'ALL', afterExplode, null, 5);
+    expect(erSelectAll.nextState?.entityIds).toHaveLength(afterExplode.entities.length);
+    const erAll = handleCommandInput(erSelectAll.nextState!, '', afterExplode, null, 5);
     expect(erAll.docPatch).toBeTruthy();
     expect(erAll.docPatch!(afterExplode).entities).toHaveLength(0);
 
@@ -4249,7 +4251,7 @@ describe('Council R15 Regression Suite — NURBS/Fit Priority, Closed CV Splines
     expect(parsedInch.settings.precision).toBe(4);
     expect(parsedInch.settings.offsetDist).toBeCloseTo(0.5, 4);
     expect(parsedInch.settings.filletRadius).toBeCloseTo(0.25, 4);
-    expect(parsedInch.settings.mlineWidth).toBeCloseTo(0.5, 4);
+    expect(parsedInch.settings.mlineWidth).toBeCloseTo(6, 4);
     expect(parsedInch.settings.gridSpacing).toBeCloseTo(1, 4);
     expect(parsedInch.dimStyle.textHeight).toBeCloseTo(0.125, 4);
 
@@ -8587,7 +8589,8 @@ describe('Council R31 Regression Suite — Transactional Durable Autosave, Annot
       textOverride: 'VERY LONG VERTICAL LABEL 123456',
       dimScale: 1,
     };
-    doc.dimStyle = { ...doc.dimStyle, textHeight: 10, arrowSize: 20, tickStyle: 'arrow' };
+    // Text kept inside (DIMTIX): a label this long would otherwise go outside the extension lines (maal-tekst-udenfor-01).
+    doc.dimStyle = { ...doc.dimStyle, textHeight: 10, arrowSize: 20, tickStyle: 'arrow', textInside: true };
     const dimBb = entityBBox(vertDim, doc);
     expect(dimBb.maxY).toBeGreaterThan(100);
     expect(dimBb.minY).toBeLessThan(-40);
@@ -9802,7 +9805,7 @@ describe('Council R36 Regression Suite — Huge-Radius Analytic Arc Clipping, Na
     const expRes = startCommand('EXPLODE', expDoc, new Set(['ins_mix']));
     expect(expRes.selection?.size).toBe(1);
 
-    // 4. Opus P3-4 / Fable P3-5: LAYDEL & LAYMRG rewrite embedded XREF entities and block attDefs[].layer!
+    // 4. LAYDEL & LAYMRG update host block attDefs[].layer while leaving embedded XREF entities untouched (oprydning-xref-01)!
     const layDoc = createBlankDocument('LayDelXrefAttR36', 'mm');
     layDoc.layers.push(
       { name: 'OLDL', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true },
@@ -9833,12 +9836,12 @@ describe('Council R36 Regression Suite — Huge-Radius Analytic Arc Clipping, Na
     });
     const afterDel = layerDeleteForce(layDoc, 'OLDL');
     const delXr = afterDel.entities.find((e) => e.type === 'xref');
-    expect(delXr?.type === 'xref' && delXr.entities.map((c) => c.id)).toEqual(['xc_keep']);
+    expect(delXr?.type === 'xref' && delXr.entities.map((c) => c.id)).toEqual(['xc_old', 'xc_keep']);
     expect(afterDel.blocks['ATTB'].attDefs?.[0].layer).toBe('0');
 
     const afterMrg = layerMerge(layDoc, 'OLDL', 'NEWL');
     const mrgXr = afterMrg.entities.find((e) => e.type === 'xref');
-    expect(mrgXr?.type === 'xref' && mrgXr.entities.every((c) => c.layer === 'NEWL')).toBe(true);
+    expect(mrgXr?.type === 'xref' && mrgXr.entities.map((c) => c.layer)).toEqual(['OLDL', 'NEWL']);
     expect(afterMrg.blocks['ATTB'].attDefs?.[0].layer).toBe('NEWL');
   });
 

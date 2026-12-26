@@ -27,6 +27,7 @@ export function exportDocumentToPdf(
       includeLayers,
       pdfA,
       title: options?.title ?? layout.title ?? doc.name,
+      plotArea: options?.plotArea,
     });
   }
   // The page itself darkens light colours like every other PDF of a sheet (exportMultiLayoutPdf).
@@ -39,5 +40,6 @@ export function exportDocumentToPdf(
     pdfA,
     title: options?.title ?? layout.title ?? doc.name,
     lang: options?.lang,
+    plotArea: options?.plotArea,
   });
 }

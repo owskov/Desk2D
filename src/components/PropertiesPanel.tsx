@@ -14,6 +14,7 @@ import {
   CadDocument,
   CadEntity,
   cloneEntity,
+  computeDimensionGeometry,
   CUSTOM_PROPERTY_MAX_COUNT,
   CUSTOM_PROPERTY_MAX_KEY_LEN,
   CUSTOM_PROPERTY_MAX_VALUE_LEN,
@@ -30,14 +31,17 @@ import {
   STANDARD_LINEWEIGHTS,
   normalizeHyperlinkUrl,
   resolveDimStyle,
+  setDimPropertyOverride,
+  setDimScaleOverride,
   stretchParamAxis,
   type DoubleClickEdit,
 } from '@core/index';
-import { evaluateTableFormulas, exportTableToCsv } from '@scripting/index';
+import { evaluateTableFormulas, exportTableToCsv, tableCellRefKey, tableDefaultDecimalSeparator } from '@scripting/index';
 import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
 import { isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } from '@niche/index';
 import { AttributeValuesEditor } from './BlockXrefPanels';
 import { useUiI18n } from './UiLanguageContext';
+import { dimensionTextMovable } from '@core/entityOps';
 import { trFmt } from '@core/i18n';
 import { formatImageLength, imageHeightForWidth, isImageStretched } from '@core/imageSize';
 import { useImagePixelSize } from './useImagePixelSize';
@@ -310,6 +314,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
 
   // The layer as the layer table spells it: a file may name it "Walls" for the layer WALLS (laymrg-retning-01).
   const layerShown = commonVal((e) => getLayer(doc, e.layer).name);
+  const colorShown = commonVal((e) => e.color);
 
   const updateUnlockedSelected = (updater: (e: CadEntity) => CadEntity) => {
     if (allLocked) return;
@@ -526,10 +531,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     </>
   );
   const dimStyleOptions = (doc.dimStyles?.length ? doc.dimStyles : [doc.dimStyle]).map((s) => ({ value: s.name, label: s.name }));
-  const dimOverride = (key: 'textHeight' | 'precision', v: number) => (e: CadEntity): CadEntity => {
-    if (e.type !== 'dimension' || unchangedNumber(resolveDimStyle(e, doc)[key], v)) return e;
-    return { ...e, styleOverrides: { ...(e.styleOverrides ?? {}), [key]: v } };
-  };
+  const dimOverride = (key: 'textHeight' | 'precision', v: number) => (e: CadEntity): CadEntity =>
+    e.type === 'dimension' ? setDimPropertyOverride(e, doc, key, v) : e;
   const dimensionFields = () => (
     <>
       {sharedSelect('Dim Style', (e) => (e.type === 'dimension' ? e.styleName ?? doc.dimStyle.name : ''), dimStyleOptions,
@@ -558,7 +561,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const hatchFields = () => (
     <>
       {sharedSelect('Pattern', (e) => (e.type === 'hatch' ? e.pattern : ''), HATCH_PATTERNS.map((p) => ({ value: p, label: p })),
-        (e, v) => e.type === 'hatch' && e.pattern !== v ? { ...e, pattern: v as HatchPatternName } : e)}
+        (e, v) => e.type === 'hatch' && (e.pattern !== v || e.customPatternName) ? { ...e, pattern: v as HatchPatternName, customPatternName: undefined } : e)}
       {sharedNum('Scale', (e) => (e.type === 'hatch' ? e.scale : 0), (e, v) => numSet(['hatch'], 'scale', v)(e), 'positive', 0.25)}
       {sharedNum('Angle °', (e) => (e.type === 'hatch' ? e.angle : 0), (e, v) => numSet(['hatch'], 'angle', v)(e), 'any', 15)}
     </>
@@ -879,16 +882,20 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 <label>{tr("Color")}</label>
                 <select
                   disabled={allLocked}
-                  value={String(commonVal((e) => e.color))}
+                  value={colorShown}
                   onChange={(e) => {
                     const color = e.target.value;
                     if (color === '*VARIES*') return;
                     updateUnlockedSelected((ent) => ({ ...ent, color, colorAci: undefined, colorTrueColor: undefined }));
                   }}
                 >
-                  {commonVal((e) => e.color) === '*VARIES*' && <option value="*VARIES*">{tr("Varies")}</option>}
+                  {colorShown === '*VARIES*' && <option value="*VARIES*">{tr("Varies")}</option>}
                   <option value="BYLAYER">{tr("ByLayer")}</option>
                   <option value="BYBLOCK">{tr("ByBlock")}</option>
+                  {colorShown !== '*VARIES*' && colorShown !== 'BYLAYER' && colorShown !== 'BYBLOCK' &&
+                    !CAD_SWATCH_PALETTE.some(sw => sw.hex === colorShown) && (
+                      <option value={colorShown}>{colorShown}</option>
+                    )}
                   {CAD_SWATCH_PALETTE.map((sw) => (
                     <option key={sw.hex} value={sw.hex}>{tr(sw.name, 'color')}</option>
                   ))}
@@ -1333,6 +1340,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 {single.type === 'dimension' && (
                   <>
                     <div className="prop-kv"><span>{tr("Dim Type")}</span><strong>{single.dimType.toUpperCase()}</strong></div>
+                    <div className="prop-kv" data-testid="prop-dim-text"><span>{tr("Dimension Text")}</span><strong>{computeDimensionGeometry(single, doc).label}</strong></div>
                     <div className="prop-row">
                       <label>{tr("Override")}</label>
                       <DraftTextField
@@ -1345,8 +1353,31 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         onCommit={(v) => updateSingle((c) => { if (c.type === 'dimension') c.textOverride = v || undefined; })}
                       />
                     </div>
-                    {numField('Dim Scale', single.dimScale ?? doc.dimStyle.scale, (v) => updateSingle((c) => { if (c.type === 'dimension' && v > 0.05) c.dimScale = v; }), 0.1)}
+                    {numField('Dim Scale', single.dimScale ?? resolveDimStyle(single, doc).scale, (v) => updateSingle((c) => {
+                      if (c.type !== 'dimension' || !(v >= 0.001)) return;
+                      const updated = setDimScaleOverride(c, doc, v);
+                      if (updated.dimScale === undefined) delete c.dimScale;
+                      else c.dimScale = updated.dimScale;
+                    }), 0.1)}
                     {dimensionFields()}
+                    {dimensionTextMovable(single) && (
+                      <div className="prop-row col" data-testid="props-dim-text-place">
+                        <p className="prop-hint" style={{ margin: '2px 0 4px' }}>
+                          {single.userTextPos ? tr("The value has been moved. Click its grip, then click where it should go.") : tr("Click the grip on the value, then click where it should go, for example outside the dimension line.")}
+                        </p>
+                        {single.userTextPos && (
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            data-testid="props-dim-text-reset-btn"
+                            disabled={singleLocked}
+                            onClick={() => updateSingle((c) => { if (c.type === 'dimension') delete c.userTextPos; })}
+                          >
+                            {tr("Put value back in place")}
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </>
                 )}
 
@@ -1444,9 +1475,18 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                                       rIdx === ri ? r.map((cell, cIdx) => (cIdx === ci ? nextVal : cell)) : r,
                                     );
                                     const nextFormulas = { ...(ent.formulas ?? {}) };
-                                    if (nextVal.trim().startsWith('=')) nextFormulas[fKey] = nextVal.trim();
-                                    else delete nextFormulas[fKey];
-                                    return evaluateTableFormulas({ ...ent, cells: nextCells, formulas: nextFormulas });
+                                    const a1Key = tableCellRefKey(ri, ci);
+                                    if (nextVal.trim().startsWith('=')) {
+                                      nextFormulas[fKey] = nextVal.trim();
+                                      delete nextFormulas[a1Key];
+                                    } else {
+                                      delete nextFormulas[fKey];
+                                      delete nextFormulas[a1Key];
+                                    }
+                                    return evaluateTableFormulas(
+                                      { ...ent, cells: nextCells, formulas: nextFormulas },
+                                      { decimalSeparator: tableDefaultDecimalSeparator(doc.dimStyle?.decimalSeparator, uiLang) },
+                                    );
                                   });
                                 }}
                               />

@@ -4,7 +4,9 @@ import { compareDrawings } from './analysisOps';
 import { runGeometryDoctor, type GeometryDoctorOptions } from './v4ModifyOps';
 import { nestParts2D, type NestOptions } from '@cam/index';
 import { installUiCatalogs, type AppLanguage, type UiCatalogs } from './i18n';
-import { prepareAiForLaser, type AiLaserOptions, type AiLaserProgress } from '../laser/aiToLaser';
+import type { AiLaserOptions, AiLaserProgress } from '../laser/aiToLaser';
+import { prepareAiForLaserWithText } from '../laser/aiLaserText';
+import { checkCutPaths } from '../laser/cutPathCheck';
 
 export type CadWorkerRequest =
   | { id: number; kind: 'geomDoctor'; doc: CadDocument; options?: GeometryDoctorOptions }
@@ -19,7 +21,8 @@ export type CadWorkerRequest =
       lang: AppLanguage;
       /** UI strings for `lang` (the worker bundle has none of its own). */
       catalogs?: UiCatalogs;
-    };
+    }
+  | { id: number; kind: 'cutPathCheck'; doc: CadDocument; scopeIds: string[] | null };
 
 export type CadWorkerResponse =
   | { id: number; ok: true; result: unknown }
@@ -51,7 +54,9 @@ self.onmessage = (ev: MessageEvent<CadWorkerRequest>) => {
         lastStep = p.step;
         self.postMessage({ id: msg.id, progress: p } satisfies CadWorkerResponse);
       };
-      result = prepareAiForLaser(msg.doc, msg.options, msg.scopeIds ? new Set(msg.scopeIds) : null, msg.lang, onProgress);
+      result = prepareAiForLaserWithText(msg.doc, msg.options, msg.scopeIds ? new Set(msg.scopeIds) : null, msg.lang, onProgress);
+    } else if (msg.kind === 'cutPathCheck') {
+      result = checkCutPaths(msg.doc, msg.scopeIds ? new Set(msg.scopeIds) : null);
     } else {
       throw new Error('Unknown CAD worker task kind');
     }

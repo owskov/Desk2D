@@ -91,7 +91,7 @@ export default {
         return `"${pill}", "${untouched}"; ${pdf.name}: ${pages.map((p) => p.join('×')).join(', ')} mm`;
       });
 
-      await recordStep('With each drawing\'s own settings: the dialog says that 1 of the pages prints in black and white', 'All to PDF › Use each drawing\'s own layout & paper settings', 'Dialog → file', async () => {
+      await recordStep('With each drawing\'s own settings: the dialog says that 1 of the pages prints in black and white', 'All to PDF › Also use each sheet\'s own colour and title block', 'Dialog → file', async () => {
         // Bracket's "Detail" sheet saved in black and white.
         await page.keyboard.press('Escape');
         await open('Bracket BW.f2d', { ...twoSheets, name: 'Bracket BW', layouts: [twoSheets.layouts[0], { ...twoSheets.layouts[1], monochrome: true }] });
@@ -104,7 +104,7 @@ export default {
           const want = /Bracket BW/.test(await row.innerText());
           if ((await row.locator('input').isChecked()) !== want) await row.locator('input').click();
         }
-        await page.getByText("Use each drawing's own layout & paper settings").click();
+        await page.getByText("Also use each sheet's own colour and title block").click();
         const mixed = await page.getByTestId('batch-pdf-mixed-colour').innerText();
         assert.match(mixed, /1 of 2 pages print in black and white/, `The dialog says "${mixed}"`);
         const pdf = await download(() => page.getByTestId('batch-export-confirm-btn').click());
@@ -133,12 +133,34 @@ export default {
         assert.match(said, /1 untouched default sheet is left out/, `Publish says "${said}"`);
         const btn = await page.getByTestId('sheets-publish-btn').innerText();
         assert.match(btn, /Publish 2 sheets/);
+        assert.equal(await page.getByTestId('sheets-publish-name').inputValue(), 'Bracket');
         const pdf = await download(() => page.getByTestId('sheets-publish-btn').click());
+        assert.equal(pdf.name, 'Bracket.pdf');
         assert.deepEqual(pagesMm(pdf.text), [[420, 297], [210, 297]]);
         await page.keyboard.press('Escape');
         assert.deepEqual(guards.telemetry.pageErrors, []);
         assert.deepEqual(guards.telemetry.consoleErrors, []);
         return `"${said}"; "${btn}"; ${pdf.name}: 420×297, 210×297 mm`;
+      });
+      await recordStep('Publish suggests a safe filename for a single sheet', 'Open drawing › Publish PDF › Download', 'Dialog → file', async () => {
+        const files = [];
+        for (const [drawing, name, expected] of [
+          ['Unnamed', '', 'Unnamed'],
+          ['Beslag', 'Forside', 'Beslag_Forside'],
+          ['Panel', 'A/B:C?D*E', 'Panel_A_B_C_D_E'],
+        ]) {
+          await open(drawing + '.f2d', { ...twoSheets, name: drawing, layouts: [{ ...twoSheets.layouts[0], name }] });
+          await clickCmd('PUBLISH');
+          assert.equal(await page.getByTestId('sheets-publish-name').inputValue(), expected);
+          const pdf = await download(() => page.getByTestId('sheets-publish-btn').click());
+          assert.equal(pdf.name, expected + '.pdf');
+          assert.deepEqual(pagesMm(pdf.text), [[420, 297]]);
+          files.push(pdf.name);
+          await page.keyboard.press('Escape');
+          await waitRaf(page);
+        }
+        assert.deepEqual(guards.telemetry.pageErrors, []);
+        return files.join(', ');
       });
     } finally {
       await context.close();

@@ -297,10 +297,18 @@ export default {
         // One drawing in the list: the main button restores it (the line has no second Restore).
         assert(await rows(page).first().getByTestId('recovery-restore-one').count() === 0, 'One drawing shows two Restore buttons');
         await page.getByTestId('recovery-restore-all').click();
-        const status = page.locator('[data-testid="recovery-status"][role="alert"]');
-        await status.waitFor({ timeout: 4000 }).catch(() => { throw new Error('No message about the damaged copy'); });
-        const msg = (await status.innerText()).trim();
-        assert(msg.length > 10, `Message too short: "${msg}"`);
+        // The card first says "Restoring…" (exactly 10 characters, so reading it then failed the old length check)
+        // while the copy is read; the answer replaces it. Wait for the answer itself, an alert naming the copy.
+        const status = page.getByTestId('recovery-status');
+        const alert = page.locator('[data-testid="recovery-status"][role="alert"]');
+        await alert.waitFor({ timeout: 4000 }).catch(async () => {
+          throw new Error(`No message about the damaged copy (status: "${await status.innerText().catch(() => 'none')}")`);
+        });
+        const msg = (await alert.innerText()).trim();
+        assert(/Broken/.test(msg) && /damaged/i.test(msg) && /kept/i.test(msg) && /discard/i.test(msg),
+          `The message must name the damaged copy, say it is kept and that it can be discarded: "${msg}"`);
+        assert(await page.getByTestId('recovery-restore-all').isEnabled() && await rows(page).first().getByTestId('recovery-discard').isVisible(),
+          'After the message the card must be usable again, with Discard on the damaged copy');
         await noBlank(page);
         assert(await page.evaluate(() => localStorage.getItem('free2dcad_autosave_inst_rec_corrupt1') !== null),
           'The damaged copy was deleted without the user choosing it');

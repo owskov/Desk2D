@@ -1,7 +1,10 @@
-import { booleanLoops2D, dist, filterHatchLoopsByIslandMode, isBBoxValid, Point2D, pointInPolygon, polarPoint, polygonArea, polygonBooleanArea, type ExactLoopArea } from '@geom/index';
-import type { AssociativeFillBoundary, CadDocument, CadEntity, CircleEntity, GradientStyle, Layer, RegionEntity } from './types';
-import { createId, detectEnclosedLoops, entityBBox, entityDistanceToPoint, exactFillLoopTags, extractClosedLoop, makeBaseProps } from './entityOps';
+import { booleanLoops2D, dist, filterHatchLoopsByIslandMode, HATCH_DEFINITIONS, isBBoxValid, matBlockTransform, Point2D, pointInPolygon, polarPoint, polygonArea, polygonBooleanArea, type ExactLoopArea, type HatchPatternName } from '@geom/index';
+import type { AssociativeFillBoundary, BlockDefinition, CadDocument, CadEntity, CircleEntity, GradientStyle, InsertEntity, Layer, RegionEntity, XrefEntity } from './types';
+import { createId, detectEnclosedLoops, entityBBox, entityDistanceToPoint, entityToPrimitives, exactFillLoopTags, extractClosedLoop, extractLooseClosedLoops, getTracedLoopSourceIds, makeBaseProps, transformEntityByMatrix } from './entityOps';
 import { isEntityVisible } from './colors';
+import { ucsRotationDeg } from './coords';
+import { resolveDynamicInsertEntities } from './blockOps';
+import { xrefChildDoc } from './xrefLayers';
 import { detectEnclosedLoopsWithGapTol } from './v4ModifyOps';
 
 /**
@@ -16,6 +19,8 @@ export interface FillAreaResult {
   loops: Point2D[][];
   /** Closed source entity per loop (null when the loop was traced from loose segments). */
   associativeIds: (string | null)[];
+  /** Composite boundary source entity ID groups per loop (when a loop was traced from loose entities). */
+  associativeLoopGroups?: (string[] | null)[];
   usedGapBridge: boolean;
   /** The area is (a piece of) a region, which is never a live boundary source. */
   fromRegion?: boolean;
@@ -53,6 +58,17 @@ export function maxSafeAutoHatchGap(units: CadDocument['settings']['units']): nu
   }
 }
 
+let fillAreaWorkSteps = 0;
+
+/** Reset/read deterministic inner-loop work counter for fill-area geometry algorithms. */
+export function resetFillAreaWorkSteps(): void {
+  fillAreaWorkSteps = 0;
+}
+
+export function getFillAreaWorkSteps(): number {
+  return fillAreaWorkSteps;
+}
+
 const refinedFillBoundaries = new WeakSet<Point2D[]>();
 
 /** Even-odd point-in-region test over outer + hole loops. */
@@ -87,6 +103,7 @@ export function matchLoopsToSources(doc: CadDocument, loops: readonly Point2D[][
     const tol = Math.min(0.25, Math.max(1e-9, Math.hypot(lb.x1 - lb.x0, lb.y1 - lb.y0) * 1e-4));
     let best: { id: string; diff: number } | null = null;
     for (const src of closedSources) {
+      fillAreaWorkSteps++;
       if (used.has(src.id)) continue;
       const circleMatch = matchSampledCircles(l, src.loop);
       if (circleMatch !== null) {
@@ -407,15 +424,29 @@ export function detectFillArea(
   const traced = picked === detected.loops;
   const fromCircle = picked !== region;
   const associativeIds = traced || fromCircle ? matchLoopsToSources(view, loops) : loops.map(() => null);
+  const rawGroups = traced || fromCircle
+    ? loops.map((l, i) => (associativeIds[i] ? null : (getTracedLoopSourceIds(l) ?? null)))
+    : loops.map(() => null);
+  const associativeLoopGroups = rawGroups.some((g) => g !== null && g.length > 0) ? rawGroups : undefined;
   const byId = new Map(view.entities.map((e) => [e.id, e] as const));
   const exactLoops = exactFillLoopTags(view, loops, associativeIds.map((id) => (id ? byId.get(id) ?? null : null)));
   return {
     loops,
     associativeIds,
+    ...(associativeLoopGroups ? { associativeLoopGroups } : {}),
     usedGapBridge: traced && detected.usedGapBridge,
     fromRegion: !traced && !fromCircle,
     ...(exactLoops ? { exactLoops } : {}),
   };
+}
+
+const BUILT_IN_HATCH_PATTERNS = new Set<string>(['SOLID', ...Object.keys(HATCH_DEFINITIONS)]);
+
+/** Resolve a typed pattern name to a built-in CAD hatch pattern (`SOLID`, `ANSI31`, …), or null for a custom `.PAT` name. */
+export function resolveBuiltInHatchPattern(name: string | undefined | null): HatchPatternName | null {
+  if (!name) return null;
+  const upper = name.trim().toUpperCase();
+  return BUILT_IN_HATCH_PATTERNS.has(upper) ? (upper as HatchPatternName) : null;
 }
 
 const FILL_BOUNDARY_TYPES = new Set<CadEntity['type']>([
@@ -431,6 +462,31 @@ const FILL_BOUNDARY_TYPES = new Set<CadEntity['type']>([
   'region',
   'insert',
   'xref',
+]);
+
+const FOREGROUND_ANNOTATION_TYPES = new Set<CadEntity['type']>([
+  'text',
+  'mtext',
+  'dimension',
+  'leader',
+  'table',
+  'tolerance',
+  'arctext',
+  'point',
+]);
+
+const FOREGROUND_CURVE_TYPES = new Set<CadEntity['type']>([
+  'line',
+  'polyline',
+  'arc',
+  'circle',
+  'ellipse',
+  'spline',
+  'xline',
+  'ray',
+  'mline',
+  'region',
+  'donut',
 ]);
 
 function fillEntityLoops(e: CadEntity): readonly Point2D[][] | null {
@@ -486,11 +542,357 @@ function loopsActuallyOverlap(
   return Math.abs(interArea) > Math.max(eps * eps, minArea * 1e-6);
 }
 
+function boxesStrictOverlap(
+  a: { minX: number; minY: number; maxX: number; maxY: number },
+  b: { minX: number; minY: number; maxX: number; maxY: number },
+  eps: number,
+): boolean {
+  return a.maxX > b.minX + eps && a.minX < b.maxX - eps && a.maxY > b.minY + eps && a.minY < b.maxY - eps;
+}
+
+const blockHasFillCache = new WeakMap<Record<string, BlockDefinition>, Map<string, boolean>>();
+const entityListHasFillCache = new WeakMap<readonly CadEntity[], WeakMap<Record<string, BlockDefinition>, boolean>>();
+
+function blockContainsFill(
+  blockName: string,
+  blocks: Record<string, BlockDefinition>,
+  visiting?: Set<string>,
+): boolean {
+  let map = blockHasFillCache.get(blocks);
+  if (!map) {
+    map = new Map<string, boolean>();
+    blockHasFillCache.set(blocks, map);
+  }
+  const cached = map.get(blockName);
+  if (cached !== undefined) return cached;
+  const def = Object.prototype.hasOwnProperty.call(blocks, blockName) ? blocks[blockName] : undefined;
+  if (!def || def.entities.length === 0) {
+    map.set(blockName, false);
+    return false;
+  }
+  const seen = visiting ?? new Set<string>();
+  if (seen.has(blockName)) return false;
+  seen.add(blockName);
+  let found = false;
+  for (const ch of def.entities) {
+    if (ch.type === 'hatch' || ch.type === 'gradient') {
+      found = true;
+      break;
+    }
+    if (ch.type === 'insert' && blockContainsFill(ch.blockName, blocks, seen)) {
+      found = true;
+      break;
+    }
+    if (ch.type === 'xref' && ch.loaded && entityListContainsFill(ch.entities, blocks, seen)) {
+      found = true;
+      break;
+    }
+  }
+  seen.delete(blockName);
+  if (!visiting) map.set(blockName, found);
+  return found;
+}
+
+function entityListContainsFill(
+  entities: readonly CadEntity[],
+  blocks: Record<string, BlockDefinition>,
+  visiting?: Set<string>,
+): boolean {
+  let byBlocks = entityListHasFillCache.get(entities);
+  const cached = byBlocks?.get(blocks);
+  if (cached !== undefined) return cached;
+  let found = false;
+  for (const ch of entities) {
+    if (ch.type === 'hatch' || ch.type === 'gradient') {
+      found = true;
+      break;
+    }
+    if (ch.type === 'insert' && blockContainsFill(ch.blockName, blocks, visiting)) {
+      found = true;
+      break;
+    }
+    if (ch.type === 'xref' && ch.loaded && entityListContainsFill(ch.entities, blocks, visiting)) {
+      found = true;
+      break;
+    }
+  }
+  if (!visiting) {
+    if (!byBlocks) {
+      byBlocks = new WeakMap();
+      entityListHasFillCache.set(entities, byBlocks);
+    }
+    byBlocks.set(blocks, found);
+  }
+  return found;
+}
+
+function loopsBBox(loops: readonly Point2D[][]): { minX: number; minY: number; maxX: number; maxY: number } | null {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const l of loops) {
+    for (const p of l) {
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y > maxY) maxY = p.y;
+    }
+  }
+  return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
+}
+
+/**
+ * True when an `insert` or `xref` contains at least one visible `hatch` or `gradient` (including inside nested
+ * blocks or XREFs) whose rendered area overlaps `fillBox` / `fillLoops`. Respects XREF visibility/layers and XCLIP.
+ */
+function containerHasOverlappingFill(
+  container: InsertEntity | XrefEntity,
+  doc: CadDocument,
+  fillLoops: readonly Point2D[][] | null,
+  fillBox: { minX: number; minY: number; maxX: number; maxY: number },
+  eps: number,
+  depth = 0,
+): boolean {
+  if (depth > 12) return false;
+  if (container.type === 'xref') {
+    if (!container.loaded) return false;
+    if (!entityListContainsFill(container.entities, doc.blocks)) return false;
+  } else {
+    if (isSuperHatchItem(container, doc)) return false;
+    if (!blockContainsFill(container.blockName, doc.blocks)) return false;
+  }
+
+  // If clipped, narrow the target region to the intersection with the container's clip polygon.
+  let targetLoops = fillLoops;
+  let targetBox = fillBox;
+  if (container.clipPolygon && container.clipPolygon.length >= 3) {
+    const cb = loopsBBox([container.clipPolygon]);
+    if (!cb || !boxesStrictOverlap(cb, fillBox, eps)) return false;
+    if (fillLoops) {
+      const clipped = booleanLoops2D(fillLoops as Point2D[][], [container.clipPolygon], 'intersect');
+      if (clipped.length === 0) return false;
+      const clippedBox = loopsBBox(clipped);
+      if (!clippedBox) return false;
+      targetLoops = clipped;
+      targetBox = clippedBox;
+    }
+  }
+
+  let childDoc = doc;
+  let children: CadEntity[];
+  if (container.type === 'xref') {
+    childDoc = xrefChildDoc(doc, container);
+    const m = matBlockTransform(container.position, container.rotation, container.scaleX, container.scaleY, { x: 0, y: 0 });
+    children = [];
+    for (const raw of container.entities) {
+      if (raw.type !== 'hatch' && raw.type !== 'gradient' && raw.type !== 'insert' && raw.type !== 'xref') continue;
+      if (!isEntityVisible(raw, childDoc)) continue;
+      children.push(transformEntityByMatrix(raw, m, childDoc));
+    }
+  } else {
+    children = resolveDynamicInsertEntities(container, doc);
+  }
+
+  for (const ch of children) {
+    if (ch.type !== 'hatch' && ch.type !== 'gradient' && ch.type !== 'insert' && ch.type !== 'xref') continue;
+    if (!isEntityVisible(ch, childDoc)) continue;
+    const eb = entityBBox(ch, childDoc);
+    if (!isBBoxValid(eb) || !boxesStrictOverlap(eb, targetBox, eps)) continue;
+    if (ch.type === 'hatch' || ch.type === 'gradient') {
+      if (!targetLoops || loopsActuallyOverlap(targetLoops, targetBox, ch.loops, eb, eps)) return true;
+    } else if (containerHasOverlappingFill(ch, childDoc, targetLoops, targetBox, eps, depth + 1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function segmentIntersectsBox(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+): boolean {
+  if (Math.max(x0, x1) < minX || Math.min(x0, x1) > maxX || Math.max(y0, y1) < minY || Math.min(y0, y1) > maxY) {
+    return false;
+  }
+  let t0 = 0;
+  let t1 = 1;
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const clip = (p: number, q: number): boolean => {
+    if (Math.abs(p) < 1e-12) return q >= 0;
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return false;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return false;
+      if (r < t1) t1 = r;
+    }
+    return true;
+  };
+  return clip(-dx, x0 - minX) && clip(dx, maxX - x0) && clip(-dy, y0 - minY) && clip(dy, maxY - y0);
+}
+
+/**
+ * True when a foreground drafting entity's actual geometry (not merely its hollow outer bounding box)
+ * enters or touches `fillBox`, so a new fill should sit underneath it rather than covering it.
+ */
+function foregroundOverlapsFillBox(
+  e: CadEntity,
+  fillBox: { minX: number; minY: number; maxX: number; maxY: number },
+  tol: number,
+  doc: CadDocument,
+): boolean {
+  const minX = fillBox.minX - tol;
+  const minY = fillBox.minY - tol;
+  const maxX = fillBox.maxX + tol;
+  const maxY = fillBox.maxY + tol;
+  switch (e.type) {
+    case 'text':
+    case 'mtext':
+    case 'dimension':
+    case 'leader':
+    case 'table':
+    case 'tolerance':
+    case 'arctext':
+    case 'point':
+      return true;
+    case 'line':
+      return segmentIntersectsBox(e.p1.x, e.p1.y, e.p2.x, e.p2.y, minX, minY, maxX, maxY);
+    case 'polyline': {
+      const verts = e.vertices;
+      if (verts.length === 0) return false;
+      if (verts.length === 1) {
+        return verts[0].x >= minX && verts[0].x <= maxX && verts[0].y >= minY && verts[0].y <= maxY;
+      }
+      const hasBulge = verts.some((v) => v.bulge && Math.abs(v.bulge) > 1e-6);
+      if (!hasBulge) {
+        const count = e.closed ? verts.length : verts.length - 1;
+        for (let k = 0; k < count; k++) {
+          const a = verts[k];
+          const b = verts[(k + 1) % verts.length];
+          if (segmentIntersectsBox(a.x, a.y, b.x, b.y, minX, minY, maxX, maxY)) return true;
+        }
+        return false;
+      }
+      break;
+    }
+    case 'circle': {
+      const cx = Math.max(minX, Math.min(maxX, e.center.x));
+      const cy = Math.max(minY, Math.min(maxY, e.center.y));
+      const dMin = Math.hypot(cx - e.center.x, cy - e.center.y);
+      const dxMax = Math.max(Math.abs(minX - e.center.x), Math.abs(maxX - e.center.x));
+      const dyMax = Math.max(Math.abs(minY - e.center.y), Math.abs(maxY - e.center.y));
+      const dMax = Math.hypot(dxMax, dyMax);
+      return dMin <= e.radius + tol && dMax >= e.radius - tol;
+    }
+    case 'donut': {
+      const outerR = Math.max(e.outerRadius, e.innerRadius);
+      const innerR = Math.min(e.outerRadius, e.innerRadius);
+      const cx = Math.max(minX, Math.min(maxX, e.center.x));
+      const cy = Math.max(minY, Math.min(maxY, e.center.y));
+      const dMin = Math.hypot(cx - e.center.x, cy - e.center.y);
+      const dxMax = Math.max(Math.abs(minX - e.center.x), Math.abs(maxX - e.center.x));
+      const dyMax = Math.max(Math.abs(minY - e.center.y), Math.abs(maxY - e.center.y));
+      const dMax = Math.hypot(dxMax, dyMax);
+      return dMin <= outerR + tol && dMax >= innerR - tol;
+    }
+    case 'region': {
+      for (const loop of e.loops) {
+        for (let k = 0; k < loop.length; k++) {
+          const a = loop[k];
+          const b = loop[(k + 1) % loop.length];
+          if (segmentIntersectsBox(a.x, a.y, b.x, b.y, minX, minY, maxX, maxY)) return true;
+        }
+      }
+      return false;
+    }
+    case 'xline':
+    case 'ray': {
+      const mid = { x: (fillBox.minX + fillBox.maxX) * 0.5, y: (fillBox.minY + fillBox.maxY) * 0.5 };
+      const halfDiag = Math.hypot(fillBox.maxX - fillBox.minX, fillBox.maxY - fillBox.minY) * 0.5 + tol;
+      if (entityDistanceToPoint(e, mid, doc) > halfDiag) return false;
+      const corners = [
+        { x: minX, y: minY },
+        { x: maxX, y: minY },
+        { x: maxX, y: maxY },
+        { x: minX, y: maxY },
+      ];
+      const dx = e.dir.x;
+      const dy = e.dir.y;
+      let hasPos = false;
+      let hasNeg = false;
+      for (const c of corners) {
+        const cross = (c.x - e.origin.x) * dy - (c.y - e.origin.y) * dx;
+        if (cross >= -tol) hasPos = true;
+        if (cross <= tol) hasNeg = true;
+      }
+      if (!hasPos || !hasNeg) return false;
+      if (e.type === 'ray') {
+        return corners.some((c) => (c.x - e.origin.x) * dx + (c.y - e.origin.y) * dy >= -tol);
+      }
+      return true;
+    }
+    default:
+      break;
+  }
+
+  // Fallback for bulged polylines, arcs, ellipses, splines, and mlines (only reached when BBox already overlaps).
+  const prims = entityToPrimitives(e, doc);
+  for (const prim of prims) {
+    if (prim.kind === 'segment') {
+      if (segmentIntersectsBox(prim.p1.x, prim.p1.y, prim.p2.x, prim.p2.y, minX, minY, maxX, maxY)) return true;
+    } else if (prim.kind === 'arc' || prim.kind === 'circle') {
+      const cx = Math.max(minX, Math.min(maxX, prim.center.x));
+      const cy = Math.max(minY, Math.min(maxY, prim.center.y));
+      const dMin = Math.hypot(cx - prim.center.x, cy - prim.center.y);
+      const dxMax = Math.max(Math.abs(minX - prim.center.x), Math.abs(maxX - prim.center.x));
+      const dyMax = Math.max(Math.abs(minY - prim.center.y), Math.abs(maxY - prim.center.y));
+      const dMax = Math.hypot(dxMax, dyMax);
+      if (dMin <= prim.radius + tol && dMax >= prim.radius - tol) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * True when `fill` overlaps any existing visible fill (`hatch` or `gradient`) inside a visible `xref` or block
+ * `insert` in `doc`.
+ */
+export function hasOverlappingContainerFillInDocument(doc: CadDocument, fill: CadEntity): boolean {
+  const entities = doc.entities;
+  if (entities.length === 0) return false;
+  const fillBox = entityBBox(fill, doc);
+  if (!isBBoxValid(fillBox)) return false;
+  const diag = Math.hypot(fillBox.maxX - fillBox.minX, fillBox.maxY - fillBox.minY);
+  const eps = Math.max(1e-6, diag * 1e-6);
+  const fillLoops = fillEntityLoops(fill);
+  for (let i = entities.length - 1; i >= 0; i--) {
+    const e = entities[i];
+    if (e.type !== 'xref' && e.type !== 'insert') continue;
+    if (!isEntityVisible(e, doc)) continue;
+    if (e.type === 'xref' && !e.loaded) continue;
+    if (e.type === 'insert' && isSuperHatchItem(e, doc)) continue;
+    const eb = entityBBox(e, doc);
+    if (!isBBoxValid(eb) || !boxesStrictOverlap(eb, fillBox, eps)) continue;
+    if (containerHasOverlappingFill(e, doc, fillLoops, fillBox, eps)) return true;
+  }
+  return false;
+}
+
 /**
  * Insert a newly created hatch or gradient fill into `doc.entities` in CAD draw order:
- * - Right behind its own boundary (matching AutoCAD LT `HPDRAWORDER=3`), so boundary lines stay crisp on top.
- * - Never below an older overlapping fill (`hatch` or `gradient`), so a new hatch in a received
- *   drawing with existing room fills is immediately visible instead of hidden underneath them.
+ * - Above any older overlapping fill (`hatch` or `gradient`), including fills inside visible `xref`s and block
+ *   `insert`s, so a new hatch over an XREF/block floor plan with filled rooms is always immediately visible.
+ * - Behind its own boundary (matching AutoCAD LT `HPDRAWORDER=3`) and behind current-drawing lines, text,
+ *   dimensions, and other foreground entities that overlap the fill, so annotations and linework stay crisp on top.
  * - Existing `wipeout` masks are NOT treated as older fills: they remain above new hatches/gradients as masks.
  * Existing drawings are never reordered when opened; this only chooses the insertion index of a new fill.
  */
@@ -508,86 +910,118 @@ export function insertFillInDrawOrder(
   const eps = Math.max(1e-6, diag * 1e-6);
   const fillLoops = fillEntityLoops(fill);
 
-  // 1. Lowest index among the fill's own boundary entities (both explicit associative IDs and geometric edges).
+  // 1. Highest index among existing visible overlapping fills (top-level hatch/gradient, or fills inside an XREF/block).
+  // Scanning backwards breaks on the first hit and establishes the hard floor `minInsertIdx`.
+  let lastOverlappingFillIdx = -1;
+  if (hasBox) {
+    for (let i = entities.length - 1; i >= 0; i--) {
+      const e = entities[i];
+      if (e.type !== 'hatch' && e.type !== 'gradient' && e.type !== 'xref' && e.type !== 'insert') continue;
+      if (!isEntityVisible(e, doc)) continue;
+      if (e.type === 'xref' && !e.loaded) continue;
+      if (e.type === 'insert' && isSuperHatchItem(e, doc)) continue;
+      const eb = entityBBox(e, doc);
+      if (!isBBoxValid(eb) || !boxesStrictOverlap(eb, fillBox, eps)) continue;
+      if (e.type === 'hatch' || e.type === 'gradient') {
+        const existingLoops = fillEntityLoops(e);
+        if (!fillLoops || !existingLoops || loopsActuallyOverlap(fillLoops, fillBox, existingLoops, eb, eps)) {
+          lastOverlappingFillIdx = i;
+          break;
+        }
+      } else if (containerHasOverlappingFill(e, doc, fillLoops, fillBox, eps)) {
+        lastOverlappingFillIdx = i;
+        break;
+      }
+    }
+  }
+  const minInsertIdx = lastOverlappingFillIdx + 1;
+
+  // 2. Lowest index >= minInsertIdx among the fill's own boundaries and overlapping foreground entities
+  // (lines, curves, text, dimensions, fill-free blocks/XREFs).
   const assocList = boundaryIds ?? ((fill.type === 'hatch' || fill.type === 'gradient') ? fill.associativeIds : undefined);
   const explicitIds = new Set<string>();
   for (const id of boundaryIds ?? []) if (id) explicitIds.add(id);
   if ((fill.type === 'hatch' || fill.type === 'gradient') && fill.associativeIds) {
     for (const id of fill.associativeIds) if (id) explicitIds.add(id);
   }
+  if ((fill.type === 'hatch' || fill.type === 'gradient') && fill.associativeLoopGroups) {
+    for (const group of fill.associativeLoopGroups) {
+      if (group) for (const id of group) if (id) explicitIds.add(id);
+    }
+  }
 
-  let boundaryIdx = entities.length;
+  let upperIdx = entities.length;
   if (explicitIds.size > 0) {
     for (let i = 0; i < entities.length; i++) {
       if (explicitIds.has(entities[i].id)) {
-        boundaryIdx = i;
-        break;
-      }
-    }
-  }
-  if (boundaryIdx > 0 && hasBox && fillLoops && fillLoops.length > 0) {
-    // Always check earlier geometric boundaries (loose wall lines, blocks, xrefs, mlines, etc.) even when
-    // another loop (such as an island circle) already had an explicit associative ID.
-    const outer = outerOf(fillLoops);
-    const samplePts: Point2D[] = [];
-    const pushSamples = (loop: readonly Point2D[], cap: number) => {
-      const step = loop.length <= cap ? 1 : Math.ceil(loop.length / cap);
-      for (let k = 0; k < loop.length && samplePts.length < 64; k += step) samplePts.push(loop[k]);
-    };
-    pushSamples(outer, 16);
-    for (let li = 0; li < fillLoops.length && samplePts.length < 64; li++) {
-      const loop = fillLoops[li];
-      if (loop === outer) continue;
-      if (!assocList || !assocList[li]) pushSamples(loop, 8);
-    }
-    const touchTol = Math.min(0.25, Math.max(1e-6, diag * 1e-4));
-    for (let i = 0; i < boundaryIdx; i++) {
-      const e = entities[i];
-      if (!FILL_BOUNDARY_TYPES.has(e.type) || !isEntityVisible(e, doc)) continue;
-      if (e.type === 'insert' && isSuperHatchItem(e, doc)) continue;
-      if (e.type === 'xref' && !e.loaded) continue;
-      const eb = entityBBox(e, doc);
-      if (!isBBoxValid(eb)) continue;
-      if (eb.maxX < fillBox.minX - touchTol || eb.minX > fillBox.maxX + touchTol || eb.maxY < fillBox.minY - touchTol || eb.minY > fillBox.maxY + touchTol) {
-        continue;
-      }
-      const touches =
-        e.type === 'region'
-          ? samplePts.some((p) => e.loops.some((l) => distToLoop(p, l) <= touchTol))
-          : samplePts.some((p) => entityDistanceToPoint(e, p, doc) <= touchTol);
-      if (touches) {
-        boundaryIdx = i;
+        upperIdx = i;
         break;
       }
     }
   }
 
-  // 2. Highest index among existing visible fills whose actual filled area overlaps `fill`.
-  // Scan backwards down to `boundaryIdx` (earlier fills cannot raise `insertIdx` above `boundaryIdx`).
-  let lastOverlappingFillIdx = -1;
-  if (hasBox) {
-    for (let i = entities.length - 1; i >= boundaryIdx; i--) {
+  if (upperIdx > minInsertIdx && hasBox) {
+    const touchTol = Math.min(0.25, Math.max(1e-6, diag * 1e-4));
+    let samplePts: Point2D[] | null = null;
+    if (fillLoops && fillLoops.length > 0) {
+      const outer = outerOf(fillLoops);
+      const pts: Point2D[] = [];
+      const pushSamples = (loop: readonly Point2D[], cap: number) => {
+        const step = loop.length <= cap ? 1 : Math.ceil(loop.length / cap);
+        for (let k = 0; k < loop.length && pts.length < 64; k += step) pts.push(loop[k]);
+      };
+      pushSamples(outer, 16);
+      for (let li = 0; li < fillLoops.length && pts.length < 64; li++) {
+        const loop = fillLoops[li];
+        if (loop === outer) continue;
+        if (!assocList || !assocList[li]) pushSamples(loop, 8);
+      }
+      samplePts = pts;
+    }
+
+    for (let i = minInsertIdx; i < upperIdx; i++) {
       const e = entities[i];
-      if (e.type !== 'hatch' && e.type !== 'gradient') continue;
       if (!isEntityVisible(e, doc)) continue;
+      const isBoundaryType = FILL_BOUNDARY_TYPES.has(e.type);
+      const isAnnot = FOREGROUND_ANNOTATION_TYPES.has(e.type);
+      const isCurve = FOREGROUND_CURVE_TYPES.has(e.type);
+      if (!isBoundaryType && !isAnnot && !isCurve) continue;
+      if (e.type === 'insert' && isSuperHatchItem(e, doc)) continue;
+      if (e.type === 'xref' && !e.loaded) continue;
+
       const eb = entityBBox(e, doc);
       if (!isBBoxValid(eb)) continue;
       if (
-        eb.maxX > fillBox.minX + eps &&
-        eb.minX < fillBox.maxX - eps &&
-        eb.maxY > fillBox.minY + eps &&
-        eb.minY < fillBox.maxY - eps
+        eb.maxX < fillBox.minX - touchTol ||
+        eb.minX > fillBox.maxX + touchTol ||
+        eb.maxY < fillBox.minY - touchTol ||
+        eb.minY > fillBox.maxY + touchTol
       ) {
-        const existingLoops = fillEntityLoops(e);
-        if (!fillLoops || !existingLoops || loopsActuallyOverlap(fillLoops, fillBox, existingLoops, eb, eps)) {
-          lastOverlappingFillIdx = i;
+        continue;
+      }
+
+      if (isAnnot) {
+        upperIdx = i;
+        break;
+      }
+      if (isCurve && foregroundOverlapsFillBox(e, fillBox, touchTol, doc)) {
+        upperIdx = i;
+        break;
+      }
+      if (isBoundaryType && samplePts) {
+        const touches =
+          e.type === 'region'
+            ? samplePts.some((p) => e.loops.some((l) => distToLoop(p, l) <= touchTol))
+            : samplePts.some((p) => entityDistanceToPoint(e, p, doc) <= touchTol);
+        if (touches) {
+          upperIdx = i;
           break;
         }
       }
     }
   }
 
-  const insertIdx = Math.max(0, Math.min(entities.length, Math.max(boundaryIdx, lastOverlappingFillIdx + 1)));
+  const insertIdx = Math.max(0, Math.min(entities.length, Math.max(upperIdx, minInsertIdx)));
   return [...entities.slice(0, insertIdx), fill, ...entities.slice(insertIdx)];
 }
 
@@ -609,6 +1043,7 @@ export function buildOneShotGapFill(
   if (!detected.loops || detected.loops.length === 0) return null;
   const base = makeBaseProps(doc);
   const assocIds = detected.associativeIds;
+  const assocGroups = detected.associativeLoopGroups;
   const hasAnyAssoc = assocIds.some((id) => id !== null);
   if (opts.command === 'GRADIENT') {
     const entity: CadEntity = {
@@ -622,21 +1057,26 @@ export function buildOneShotGapFill(
       angle: doc.settings.gradientAngle ?? 0,
       opacity: doc.settings.gradientOpacity ?? 0.85,
       ...(hasAnyAssoc ? { associativeIds: assocIds } : {}),
+      ...(assocGroups ? { associativeLoopGroups: assocGroups } : {}),
       ...(detected.exactLoops ? { exactLoops: detected.exactLoops } : {}),
     };
     return { entity, loopCount: detected.loops.length };
   }
+  const builtInPat = resolveBuiltInHatchPattern(opts.customPatternName);
+  const customPatName = builtInPat ? undefined : opts.customPatternName;
   const entity: CadEntity = {
     ...base,
     id: createId(),
     type: 'hatch',
     loops: detected.loops,
-    pattern: doc.settings.hatchPattern,
+    pattern: builtInPat ?? doc.settings.hatchPattern,
     scale: doc.settings.hatchScale,
-    angle: doc.settings.hatchAngle,
+    // The pattern angle is from the UCS X axis, as in AutoCAD LT (tekst-i-drejet-ucs-01).
+    angle: doc.settings.hatchAngle + ucsRotationDeg(doc.ucs),
     islandMode: doc.settings.hatchIslandMode ?? 'normal',
-    ...(opts.customPatternName ? { customPatternName: opts.customPatternName } : {}),
+    ...(customPatName ? { customPatternName: customPatName } : {}),
     ...(hasAnyAssoc ? { associativeIds: assocIds } : {}),
+    ...(assocGroups ? { associativeLoopGroups: assocGroups } : {}),
     ...(detected.exactLoops ? { exactLoops: detected.exactLoops } : {}),
   };
   return { entity, loopCount: detected.loops.length };
@@ -942,6 +1382,7 @@ function distToSegment(p: Point2D, a: Point2D, b: Point2D): number {
 
 function distToLoop(p: Point2D, loop: readonly Point2D[]): number {
   let best = Infinity;
+  fillAreaWorkSteps += loop.length;
   for (let i = 0; i < loop.length; i++) {
     const d = distToSegment(p, loop[i], loop[(i + 1) % loop.length]);
     if (d < best) best = d;
@@ -975,6 +1416,7 @@ function loopBoundaryTolerance(a: readonly Point2D[], b: readonly Point2D[]): nu
 }
 
 function loopInside(inner: readonly Point2D[], outer: readonly Point2D[]): boolean {
+  fillAreaWorkSteps += inner.length + outer.length;
   const tolerance = loopBoundaryTolerance(inner, outer);
   if (!inner.every((p) => pointInPolygon(p, outer) || distToLoop(p, outer) <= tolerance)) return false;
   // Vertices inside are not enough for a concave outer (a rectangle laid across the opening of a U has
@@ -1001,6 +1443,7 @@ function loopsCross(a: readonly Point2D[], b: readonly Point2D[], tolerance = lo
     const q = a[(i + 1) % na];
     const ax0 = Math.min(p.x, q.x), ax1 = Math.max(p.x, q.x), ay0 = Math.min(p.y, q.y), ay1 = Math.max(p.y, q.y);
     for (let j = 0; j < nb; j++) {
+      fillAreaWorkSteps++;
       const r = b[j];
       const t = b[(j + 1) % nb];
       if (Math.max(r.x, t.x) < ax0 || Math.min(r.x, t.x) > ax1 || Math.max(r.y, t.y) < ay0 || Math.min(r.y, t.y) > ay1) continue;
@@ -1036,7 +1479,10 @@ function componentsOf(loops: readonly Point2D[][]): FillComponent[] {
     .sort((a, b) => b.area - a.area);
   const comps: FillComponent[] = [];
   // Box prefilter before every point-in-polygon walk (a region with hundreds of holes stays fast).
-  const depthOf = (i: number) => items.slice(0, i).filter((o) => boxContains(o.box, items[i].box) && loopInside(items[i].l, o.l)).length;
+  const depthOf = (i: number) => items.slice(0, i).filter((o) => {
+    fillAreaWorkSteps++;
+    return boxContains(o.box, items[i].box) && loopInside(items[i].l, o.l);
+  }).length;
   items.forEach((it, i) => {
     if (depthOf(i) % 2 === 0) {
       comps.push({ outer: it.l, holes: [], area: it.area, box: it.box });
@@ -1061,10 +1507,8 @@ function componentsOf(loops: readonly Point2D[][]): FillComponent[] {
 export function groupSelectedFillAreas(ents: readonly CadEntity[]): Point2D[][][] {
   // 1. Pieces (outer + own holes) of every selected shape; duplicate outlines count once.
   let comps: FillComponent[] = [];
-  for (const e of ents) {
-    if (e.type === 'hatch' || e.type === 'gradient') continue;
-    const loops = entityFillLoops(e);
-    if (!loops) continue;
+  const openEntities: CadEntity[] = [];
+  const addLoops = (loops: Point2D[][]) => {
     for (const c of componentsOf(loops)) {
       const dup = comps.findIndex((o) => matchSampledCircles(o.outer, c.outer) ?? (sameBoxAndArea(o, c) && sameLoop(o.outer, c.outer)));
       const prior = comps[dup];
@@ -1073,6 +1517,21 @@ export function groupSelectedFillAreas(ents: readonly CadEntity[]): Point2D[][][
         ? preferCoincidentCirclePiece(c, prior)
         : c.holes.length > prior.holes.length) comps[dup] = c;
     }
+  };
+  for (const e of ents) {
+    if (e.type === 'hatch' || e.type === 'gradient') continue;
+    const loops = entityFillLoops(e);
+    if (!loops) {
+      if (e.type === 'line' || e.type === 'arc' || e.type === 'polyline' || e.type === 'spline' || e.type === 'ellipse') {
+        openEntities.push(e);
+      }
+      continue;
+    }
+    addLoops(loops);
+  }
+  if (openEntities.length >= 2) {
+    const { loops: looseLoops } = extractLooseClosedLoops(openEntities);
+    for (const loop of looseLoops) addLoops([loop]);
   }
   const circles = ents.filter((e) => e.type === 'circle');
   comps = refineSampledFillBoundaries(comps.map((c) => c.holes.length > 0
@@ -1336,9 +1795,15 @@ export function countSelectedHoles(ents: readonly CadEntity[], areas: readonly P
       if (outers.some((o) => matchSampledCircles(o.l, c.outer)
         || (boxContains(o.box, c.box, tol) && boxContains(c.box, o.box, tol) && sameLoop(o.l, c.outer)))) return false;
       if (holes.some((x) => matchSampledCircles(x.h, c.outer))) return true;
-      const around = holes.filter((x) => boxContains(x.box, c.box, tol));
+      const around = holes.filter((x) => {
+        fillAreaWorkSteps++;
+        return boxContains(x.box, c.box, tol);
+      });
       if (around.some((x) => sameLoop(x.h, c.outer))) return true;
-      return around.some((x) => polygonBooleanArea(booleanLoops2D([c.outer], [x.h], 'intersect')) >= 0.99 * c.area);
+      return around.some((x) => {
+        fillAreaWorkSteps += c.outer.length + x.h.length;
+        return polygonBooleanArea(booleanLoops2D([c.outer], [x.h], 'intersect')) >= 0.99 * c.area;
+      });
     });
     if (hit) n++;
   }

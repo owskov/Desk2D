@@ -37,6 +37,7 @@ import {
   localizeParamErrors,
   planVariableDelete,
   solveVariableChange,
+  verifyAndSolveAll,
 } from '@parametric/index';
 
 /**
@@ -1014,17 +1015,21 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
             title={t(uiLang, 'Re-solve every constraint in the drawing', 'Regn alle bindinger i tegningen om')}
             onClick={() => {
               if (guard()) return;
-              // Safe solve: on a conflict nothing changes and the message says why (here and in the log).
-              const res = solveConstraintsSafe(doc);
+              // Verified solve: refuses to claim satisfied if any parameter, geometry or displayed dimension disagrees.
+              const res = verifyAndSolveAll(doc, uiLang);
               if (res.rolledBack) {
-                const msg = res.warning ?? paramMsg('unstable', undefined, uiLang);
-                setFormError(msg);
-                onLog([`SOLVER: ${msg}`]);
+                setFormError(res.message);
+                onLog([`SOLVER: ${res.message}`]);
+                return;
+              }
+              onCommitDoc(() => res.doc, true, { skipConstraintSolve: true });
+              if (!res.ok) {
+                setFormError(res.message);
+                onLog([`SOLVER: ${res.message}`]);
                 return;
               }
               setFormError(null);
-              onCommitDoc(() => res.doc, true, { skipConstraintSolve: true });
-              onLog([`SOLVER: ${paramMsg('resolveAll', { ok: res.satisfiedCount, total: res.totalCount }, uiLang)}`]);
+              onLog([`SOLVER: ${res.message}`]);
             }}
           >
             {t(uiLang, 'Re-solve all', 'Regn alt om')}

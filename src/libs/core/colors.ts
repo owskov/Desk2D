@@ -202,28 +202,53 @@ export const ALL_LINETYPES: Exclude<LinetypeName, 'BYLAYER'>[] = [
 
 export const STANDARD_LINEWEIGHTS = [0.09, 0.13, 0.18, 0.25, 0.35, 0.5, 0.7, 1.0, 1.4, 2.0];
 
-const layerMapCache = new WeakMap<CadDocument['layers'], { len: number; map: Map<string, CadDocument['layers'][number]> }>();
+const layerMapCache = new WeakMap<
+  CadDocument['layers'],
+  {
+    len: number;
+    map: Map<string, CadDocument['layers'][number]>;
+    exact: Map<string, CadDocument['layers'][number]>;
+  }
+>();
 
-/** O(1) case-insensitive Layer lookup map cached per `doc.layers` array (safe under in-place layer mutations). */
-export function getLayerMap(doc: CadDocument): Map<string, CadDocument['layers'][number]> {
+function getLayerMaps(doc: CadDocument): {
+  map: Map<string, CadDocument['layers'][number]>;
+  exact: Map<string, CadDocument['layers'][number]>;
+} {
   const layers = doc.layers;
   const cached = layerMapCache.get(layers);
   if (cached && cached.len === layers.length) {
-    return cached.map;
+    return cached;
   }
   const map = new Map<string, CadDocument['layers'][number]>();
+  const exact = new Map<string, CadDocument['layers'][number]>();
   for (let i = 0; i < layers.length; i++) {
     const l = layers[i];
+    if (!exact.has(l.name)) exact.set(l.name, l);
     const k = l.name.toLowerCase();
     if (!map.has(k)) map.set(k, l);
   }
-  layerMapCache.set(layers, { len: layers.length, map });
-  return map;
+  const entry = { len: layers.length, map, exact };
+  layerMapCache.set(layers, entry);
+  return entry;
+}
+
+/** O(1) case-insensitive Layer lookup map cached per `doc.layers` array (safe under in-place layer mutations). */
+export function getLayerMap(doc: CadDocument): Map<string, CadDocument['layers'][number]> {
+  return getLayerMaps(doc).map;
+}
+
+/** O(1) exact-spelling Layer lookup map cached per `doc.layers` array (avoids `toLowerCase()` on hot paths). */
+export function getLayerExactMap(doc: CadDocument): Map<string, CadDocument['layers'][number]> {
+  return getLayerMaps(doc).exact;
 }
 
 export function getLayer(doc: CadDocument, name: string) {
+  const { exact, map } = getLayerMaps(doc);
+  const exactHit = exact.get(name);
+  if (exactHit && exactHit.name === name) return exactHit;
   const lower = name.toLowerCase();
-  const hit = getLayerMap(doc).get(lower);
+  const hit = map.get(lower);
   if (hit && hit.name.toLowerCase() === lower) return hit;
   for (let i = 0; i < doc.layers.length; i++) {
     if (doc.layers[i].name.toLowerCase() === lower) {

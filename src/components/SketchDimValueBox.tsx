@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { focusNewField } from './focusNewField';
 
 /**
  * Value box that sits in a sketch dimension's text (SKETCHDIM): type a number, variable or formula, Enter applies,
@@ -57,13 +58,7 @@ export const SketchDimValueBox: React.FC<SketchDimValueBoxProps> = ({
     const h = boxRef.current?.offsetHeight;
     if (h && h !== boxH) setBoxH(h);
   });
-  useEffect(() => {
-    const id = window.setTimeout(() => {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    }, 0);
-    return () => window.clearTimeout(id);
-  }, []);
+  useLayoutEffect(() => focusNewField(() => inputRef.current), []);
   const left = Math.min(Math.max(4, x - BOX_W / 2), Math.max(4, width - BOX_W - 4));
   // The input row sits on the dimension text; the rest of the box opens on the side away from the edge.
   // Prefer opening away from the edge; flip when that side has no room, and clamp so nothing is cut off.

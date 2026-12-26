@@ -1,10 +1,13 @@
+import { usePanelState } from './panelUndo';
 import { ProgressSettings } from './ProgressSettings';
 import { progress as trackActivity } from '@core/progressMetrics';
 import { useUiI18n } from './UiLanguageContext';
+import { useMyBlocks } from './useMyBlocks';
 import { entityTypeLabel } from './entityTypeLabel';
 import { StartupFields } from './QuickSetup';
 import type { StartupPreferences } from '@core/startupPreferences';
-import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useFieldHistory } from './useFieldHistory';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { NumberInput } from './NumberInput';
 import { DataLinkDialog } from './DataLinkDialog';
 import { WorkingDrawingDialog } from './WorkingDrawingDialog';
@@ -38,6 +41,8 @@ import {
   DESK2D_MS_STORE_APP_URL,
   DefaultDrawingFormat,
   describeBlockContents,
+  askedBlockFields,
+  readAskEachCopy,
   DimStyle,
   DrawingSettings,
   DwgCompareResult,
@@ -49,6 +54,7 @@ import {
   getFeatureGroupLabel,
   getPreExportCheck,
   isPlotPrecheckIssue,
+  plotPrecheckQuietLaser,
   getRibbonTabLabel,
   getTauriInvoke,
   getLocalizedHelpCategoryLabels,
@@ -72,6 +78,7 @@ import {
   trFmt,
   PAPER_SIZES_MM,
   PaperSizeName,
+  PlotAreaChoice,
   parseNumberExpr,
   recordUsageHelpArticle,
   RibbonTabId,
@@ -90,15 +97,33 @@ import {
   nothingToPrintText,
   openLayersLabel,
   sheetPrintsNothing,
+  createDefaultSettings,
+  defaultTextHeightForUnits,
+  hasExistingDimensions,
+  isDrawingEmpty,
+  dialogPointFromWorld,
+  fitSheetViewportsToPaper,
+  inspectLayoutViewports,
+  PLOT_SCALE_PRESETS,
+  resolveModelPlotLayout,
+  assessTiledSheetGrid,
+  buildModelPlotBaseLayout,
+  formatPlotScaleLabel,
+  isPureModelLayout,
+  isViewportSheet,
+  MODEL_PLOT_SOURCE_ID,
+  resolveInitialPlotSource,
+  resolveModelSelectionArea,
+  type PlotSourceId,
 } from '@core/index';
-import { autoLayoutNameForPaper, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
+import { autoLayoutNameForPaper, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle, viewportScalesSummary } from '@core/paperSheet';
 import { isStoredUserSheetTitle } from '@core/titleBlockFile';
 import { findOwnTitleBlock, titleBlockIsDefault } from '@core/titleBlockDetect';
-import { pickPlotChoiceFields, type PlotMemoryHandle } from '@core/plotChoices';
+import { sheetUpdateForPlot, pickPlotChoiceFields, type PlotMemoryHandle, type PlotRecall } from '@core/plotChoices';
 import { OwnTitleBlockHint } from './OwnTitleBlockHint';
-import { applyLegibleDimScale, checkDimLegibility, MIN_PRINTED_DIM_TEXT_MM, parsePlotScaleText, TARGET_PRINTED_DIM_TEXT_MM } from '@core/dimLegibility';
+import { applyLegibleDimScale, checkDimLegibility, MAX_PRINTED_DIM_TEXT_MM, MIN_PRINTED_DIM_TEXT_MM, parsePlotScaleText, TARGET_PRINTED_DIM_TEXT_MM } from '@core/dimLegibility';
 import type { AssociativeArrayMeta } from '@core/index';
-import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
+import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, tableDefaultDecimalSeparator, UndoControlMode } from '@scripting/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { checkSheetFit, computeTiledPdfGrid, modelPlotExtents } from '@export/index';
 import { inspectNestExport, nestSheetsOnlyDoc } from '@cam/index';
@@ -127,7 +152,7 @@ import {
   type HelpPlace,
   type HelpPlaceContext,
   placeSteps,
-  searchHelpFunctions,
+  searchHelpFunctionsWithPreview,
   withoutEndStop,
 } from '@core/helpButtons';
 import { HelpButtonFace, HelpFunctionCard, HelpFunctionRow, HelpPlacePath } from './HelpButtonsView';
@@ -214,16 +239,30 @@ interface DialogsProps {
   cursorWorld: Point2D;
   onClose: () => void;
   /** `nestChoice`: the Sheets only / Whole drawing answer given in the PDF dialog after 2D Nesting. */
-  onExportPdf: (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole') => void;
+  onExportPdf: (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig) => void;
+  /** Start interactive 2-corner window pick on Model Space, returning to the PDF dialog on completion or Esc. */
+  onStartPlotWindowPick?: (returnDialogTab?: string) => void;
+  /** Consumed once when returning to the PDF dialog after picking a window on the canvas. */
+  pendingPlotWindow?: { minX: number; minY: number; maxX: number; maxY: number } | null;
+  onConsumePendingPlotWindow?: () => void;
   onSaveLayout: (layout: LayoutConfig) => void;
+  onUndo?: () => void;
   onApplyRectArray: (rows: number, cols: number, rowSp: number, colSp: number) => void;
   onApplyPolarArray: (center: Point2D, count: number, fillDeg: number, rotateItems: boolean) => void;
   onApplyPathArray: (pathEntityId: string, mode: 'count' | 'distance', value: number, align: boolean) => void;
   /** ARRAYEDIT: update an existing associative array from the same Array dialog (dialogTab `edit:<arrayId>`). */
   onUpdateArray?: (arrayId: string, patch: Partial<AssociativeArrayMeta>) => void;
   onCreateBlock: (name: string, description: string, basePoint: Point2D, convertSelection: boolean, allowRedefine?: boolean) => void;
-  onInsertBlock: (name: string, pos: Point2D, scaleX: number, scaleY: number, rotDeg: number) => void;
-  onStartPlaceBlock?: (name: string, scaleX: number, scaleY: number, rotDeg: number) => void;
+  onInsertBlock: (name: string, pos: Point2D, scaleX: number, scaleY: number, rotDeg: number, fieldValues?: Record<string, string>) => void;
+  onStartPlaceBlock?: (
+    name: string,
+    scaleX: number,
+    scaleY: number,
+    rotDeg: number,
+    fieldEntry?: { values: Record<string, string>; ask: boolean },
+  ) => void;
+  /** Insert Block › My Blocks: place a block kept on this computer (scale before the unit conversion). */
+  onStartPlaceMyBlock?: (entryId: string, scaleX: number, scaleY: number, rotDeg: number) => void;
   onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
   /** Canvas-first placement with ghost + OSNAP for annotation objects built in a dialog. */
   onStartPlaceEntities?: (req: PlaceEntitiesRequest) => void;
@@ -240,7 +279,11 @@ interface DialogsProps {
   onStartMTextPickPoint?: (draft: MTextDraft) => void;
   /** From the PDF dialog: the item to check and the dialog choices to restore (dialogTab `return`). */
   /** Open the Pre-Export Check; `fromPlot` shows its way back to the PDF dialog. */
-  onOpenPreExportCheck?: (focusKey?: string, fromPlot?: boolean) => void;
+  onOpenPreExportCheck?: (focusKey?: string, fromPlot?: boolean, returnSourceId?: PlotSourceId) => void;
+  /** Open Plot Styles (CTB/STB) from inside PlotModal and return with choices intact. */
+  onOpenPlotStylesFromPlot?: (sourceId: PlotSourceId) => void;
+  /** Return from Plot Styles (PLOTSTYLE) back to PlotModal on the same source. */
+  onReturnToPlot?: (sourceId: string) => void;
   /** The PDF dialog's choices for the active drawing (kept per drawing while the app runs). */
   plotMemory?: PlotMemoryHandle;
   onOpenSymbolLibrary?: () => void;
@@ -298,7 +341,7 @@ interface DialogsProps {
   ) => Promise<FileAssociationStatusResponse | null>;
   onOpenWindowsDefaultApps: (keptExts?: readonly string[], pendingExts?: readonly string[]) => void;
   onUpdateSuppressDefaultAppPrompt: (suppressed: boolean) => void;
-  onUpdateSettings: (patch: Partial<DrawingSettings>) => void;
+  onUpdateSettings: (patch: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean }) => void;
   onUpdateDimStyle: (patch: Partial<DimStyle>) => void;
   onOpenDimStyles?: () => void;
   onUxOverlayChange?: (overlay: UxCanvasOverlay | null) => void;
@@ -321,6 +364,7 @@ interface DialogsProps {
   onSuperHatchFillSelected?: (opts: SuperHatchOptions, pending: Record<string, BlockDefinition>, areas: Point2D[][][]) => void;
   onAttachXrefFile: () => void;
   onReloadXrefFile: (xrefId: string) => void;
+  onReloadAllXrefs?: () => void;
   lispEnv?: Map<string, unknown>;
   /** ALIASEDIT: user-wide shortcuts + loaded LISP commands. */
   userAliases?: Record<string, string>;
@@ -621,13 +665,26 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
           <PlotModal
             doc={props.exportDoc ?? doc}
             uiLang={props.uiLang ?? 'en'}
-            initialTiled={props.dialogTab === 'tiled'}
+            initialTiled={props.dialogTab === 'tiled' || Boolean(props.dialogTab?.startsWith('tiled:'))}
+            initialSource={
+              props.dialogTab?.startsWith('source:')
+                ? props.dialogTab.slice('source:'.length)
+                : props.dialogTab?.startsWith('tiled:')
+                  ? props.dialogTab.slice('tiled:'.length)
+                  : null
+            }
+            selectedIds={selectedIds}
+            pendingPlotWindow={props.pendingPlotWindow ?? null}
+            onConsumePendingPlotWindow={props.onConsumePendingPlotWindow}
+            onStartPlotWindowPick={props.onStartPlotWindowPick}
             memory={props.plotMemory}
             onClose={onClose}
             onSaveLayout={props.onSaveLayout}
             onExportPdf={props.onExportPdf}
             onOpenPreExportCheck={props.onOpenPreExportCheck}
+            onOpenPlotStyles={props.onOpenPlotStylesFromPlot}
             onOpenPublish={props.onRunCommand ? () => props.onRunCommand?.('PUBLISH') : undefined}
+            onOpenViewports={props.onRunCommand ? () => props.onRunCommand?.('LAYOUT') : undefined}
             onOpenLayers={props.onRunCommand ? () => props.onRunCommand?.('LAYER') : undefined}
             // Block editing plots the saved drawing; the fix only applies to the drawing being edited.
             onFixDimScale={
@@ -639,6 +696,21 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
                     props.onLog([log]);
                   }
             }
+            onFitSheetViewports={
+              props.exportDoc && props.exportDoc !== doc
+                ? undefined
+                : (fixed, log) => {
+                    props.onCommitDoc(
+                      (d) => ({
+                        ...d,
+                        layouts: d.layouts.length ? d.layouts.map((l) => (l.id === fixed.id ? fixed : l)) : [fixed],
+                      }),
+                      true,
+                    );
+                    props.onLog([log]);
+                  }
+            }
+            onUndo={props.exportDoc && props.exportDoc !== doc ? undefined : props.onUndo}
           />
         )}
         {dialog === 'fingerBox' && <FingerBoxDialog doc={doc} onClose={onClose} onStartPlaceEntities={props.onStartPlaceEntities} />}
@@ -659,7 +731,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         {dialog === 'block' && (
           <BlockCreateModal
             selectedCount={selectedIds.size}
-            defaultBase={() => selectionBase(doc, selectedIds)}
+            defaultBase={() => dialogPointFromWorld(selectionBase(doc, selectedIds), doc.ucs)}
             existingBlockNames={Object.keys(doc.blocks)}
             initialDraft={props.blockCreateDraft ?? null}
             onClose={onClose}
@@ -671,11 +743,12 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         {dialog === 'insert' && (
           <BlockInsertModal
             doc={doc}
-            defaultPos={cursorWorld}
+            defaultPos={dialogPointFromWorld(cursorWorld, doc.ucs)}
             activeBeditBlock={props.activeBeditBlock ?? null}
             onClose={onClose}
             onInsert={props.onInsertBlock}
             onStartPlace={props.onStartPlaceBlock}
+            onStartPlaceMyBlock={props.onStartPlaceMyBlock}
             onOpenSymbolLibrary={props.onOpenSymbolLibrary}
           />
         )}
@@ -729,6 +802,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             focusUnits={props.dialogTab === 'drawingUnits'}
             settings={doc.settings}
             dimStyle={doc.dimStyle}
+            isEmptyDrawing={isDrawingEmpty(doc)}
+            hasExistingDims={hasExistingDimensions(doc)}
             defaultDrawingFormat={props.defaultDrawingFormat}
             showPreviewFeatures={props.showPreviewFeatures}
             hiddenRibbonTabs={props.hiddenRibbonTabs}
@@ -787,7 +862,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         {dialog === 'mtext' && (
           <MTextModal
             doc={doc}
-            defaultPos={cursorWorld}
+            defaultPos={dialogPointFromWorld(cursorWorld, doc.ucs)}
             defaultHeight={doc.settings.textHeight}
             units={doc.settings.units}
             initialDraft={props.mtextDraft ?? null}
@@ -828,6 +903,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onClose={onClose}
             onRunCommand={props.onRunCommand}
             onOpenFeedback={props.onOpenFeedback}
+            onEnablePreview={() => props.onUpdateShowPreviewFeatures(true)}
             initialArticleId={props.dialogTab}
           />
         )}
@@ -900,6 +976,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onSelectIds={props.onSelectIds}
             onAttachXrefFile={props.onAttachXrefFile}
             onReloadXrefFile={props.onReloadXrefFile}
+            onReloadAllXrefs={props.onReloadAllXrefs}
             lispEnv={props.lispEnv}
             undoStack={props.undoStack}
             redoStack={props.redoStack}
@@ -914,6 +991,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onStartDialogPick={props.onStartDialogPick}
             onDownloadBlob={props.onDownloadBlob}
             onRunHostAction={props.onRunHostAction}
+            onReturnToPlot={props.onReturnToPlot}
             onEnterBedit={props.onEnterBedit}
             onStartCommandState={props.onStartCommandState}
             onWBlockExport={props.onWBlockExport}
@@ -947,149 +1025,313 @@ const PlotModal: React.FC<{
   doc: CadDocument;
   uiLang?: AppLanguage;
   initialTiled?: boolean;
+  initialSource?: string | null;
+  selectedIds?: Set<string>;
+  pendingPlotWindow?: { minX: number; minY: number; maxX: number; maxY: number } | null;
+  onConsumePendingPlotWindow?: () => void;
+  onStartPlotWindowPick?: (returnDialogTab?: string) => void;
   /** The choices of the last PDF dialog on this drawing, and where to keep these. */
   memory?: PlotMemoryHandle;
   onClose: () => void;
   onSaveLayout: (l: LayoutConfig) => void;
-  onExportPdf: (l: LayoutConfig, nestChoice?: 'sheets' | 'whole') => void;
-  onOpenPreExportCheck?: (focusKey?: string, fromPlot?: boolean) => void;
+  onExportPdf: (l: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig) => void;
+  onOpenPreExportCheck?: (focusKey?: string, fromPlot?: boolean, returnSourceId?: PlotSourceId) => void;
+  /** Open Plot Styles (CTB/STB) from inside PlotModal and return with choices kept. */
+  onOpenPlotStyles?: (sourceId: PlotSourceId) => void;
   /** Open Publish PDF (all sheets in one PDF). */
   onOpenPublish?: () => void;
+  /** Open Sheets & Viewports to edit viewport scales on a viewport sheet. */
+  onOpenViewports?: () => void;
   /** Raise the dimension overall scale so dimensions print legibly at 1:scale (one undo step). */
   onFixDimScale?: (scale: number, log: string) => void;
+  /** Fit broken (tiny, empty or off-paper) viewports on the active sheet in one undo step. */
+  onFitSheetViewports?: (fixed: LayoutConfig, log: string) => void;
+  /** Undo the last single-step fix applied from inside the Plot dialog. */
+  onUndo?: () => void;
   /** Open Layers (the way out when nothing on the sheet prints). */
   onOpenLayers?: () => void;
-}> = ({ doc, uiLang = 'en', initialTiled = false, memory, onClose, onSaveLayout, onExportPdf, onOpenPreExportCheck, onOpenPublish, onFixDimScale, onOpenLayers }) => {
+}> = ({
+  doc,
+  uiLang = 'en',
+  initialTiled = false,
+  initialSource = null,
+  selectedIds,
+  pendingPlotWindow,
+  onConsumePendingPlotWindow,
+  onStartPlotWindowPick,
+  memory,
+  onClose,
+  onSaveLayout,
+  onExportPdf,
+  onOpenPreExportCheck,
+  onOpenPlotStyles,
+  onOpenPublish,
+  onOpenViewports,
+  onFixDimScale,
+  onFitSheetViewports,
+  onUndo,
+  onOpenLayers,
+}) => {
   const { tr, trFmt } = useUiI18n();
-  const initial =
-    doc.layouts.find((l) => l.id === doc.activeSpace) ?? paperLayoutsForPublishing(doc)[0];
-  // No sheets, or an auto sheet nobody set up: Desk2D's title block is only a default there, not the user's choice.
-  const tbDefault = titleBlockIsDefault(doc, initial);
-  // The other sheets a PDF of all sheets prints (Publish PDF, Export All as PDF), by colour (ark-sorthvid-standard).
-  const otherPrintedSheets = useMemo(() => defaultPublishLayouts(doc.layouts).filter((l) => l.id !== initial.id), [doc.layouts, initial.id]);
-  // The drawing's own title block (Desk2D's, a block with attributes, lines and text, or the sheet's own band).
-  const ownTitle = useMemo(() => findOwnTitleBlock(doc, initial), [doc, initial]);
-  const freshCfg = (): LayoutConfig => {
-    const c: LayoutConfig = {
-      // No demo author/number/revision in the title block; an auto sheet name follows its paper.
-      ...clearDemoTitleFields(initial),
-      name: autoLayoutNameForPaper(initial.name, initial.paperSize),
-      title: resolveSheetTitle(initial, doc.name),
-      // The title filled in here is not the user's until they change it (no title block in a DWG/DXF for it).
-      autoTitle: isStoredUserSheetTitle(initial.title, initial.autoTitle) ? undefined : resolveSheetTitle(initial, doc.name),
-      includeLayers: initial.includeLayers ?? false,
-      pdfA: initial.pdfA ?? false,
-      tiledPrint: initialTiled ? true : Boolean(initial.tiledPrint),
-      tileOverlapMm: initial.tileOverlapMm ?? 10,
-      tileCropMarks: initial.tileCropMarks ?? true,
-      tileScale: initial.tileScale ?? 1,
-      autoDarkenLightColors: initial.autoDarkenLightColors ?? true,
-    };
-    // There, the drawing's own title block turns Desk2D's off (imported sheets got the same rule when read).
-    if (tbDefault) {
-      const chosen = doc.layouts.length ? undefined : memory?.modelOutput()?.showTitleBlock;
-      if (chosen !== undefined) c.showTitleBlock = chosen;
-      else if (ownTitle.status === 'found') c.showTitleBlock = false;
-    }
-    return c;
-  };
-  // Every way out (Download, Cancel, Esc, the check, Layers, Publish PDF, another tab or sheet) keeps the choices; the
-  // way back shows them again on this sheet of this drawing. The sheet's viewports and objects always come from now.
-  const [recall, setRecall] = useState(() => memory?.recall(initial) ?? null);
-  const [cfg, setCfg] = useState<LayoutConfig>(() => {
-    const c = freshCfg();
-    if (!recall) return c;
-    const restored = { ...c, ...recall.choices.fields };
-    if (initialTiled) restored.tiledPrint = true;
-    return restored;
-  });
-  const startCfg = useRef(cfg).current;
-  // After a write the choices belong to the saved sheet, never to its pre-Undo settings.
-  const choiceBase = useRef(initial);
+  const baseLayoutForSource = useCallback(
+    (src: PlotSourceId): LayoutConfig => {
+      if (src === MODEL_PLOT_SOURCE_ID) return buildModelPlotBaseLayout(doc);
+      return doc.layouts.find((l) => l.id === src) ?? buildModelPlotBaseLayout(doc);
+    },
+    [doc],
+  );
+  const buildFreshCfg = useCallback(
+    (base: LayoutConfig, forceTiled = false): LayoutConfig => {
+      const tbDef = isPureModelLayout(base) || titleBlockIsDefault(doc, base);
+      const own = findOwnTitleBlock(doc, isPureModelLayout(base) ? null : base);
+      const c: LayoutConfig = {
+        ...clearDemoTitleFields(base),
+        name: isPureModelLayout(base) ? base.name : autoLayoutNameForPaper(base.name, base.paperSize),
+        title: resolveSheetTitle(base, doc.name),
+        autoTitle: isStoredUserSheetTitle(base.title, base.autoTitle) ? undefined : resolveSheetTitle(base, doc.name),
+        includeLayers: base.includeLayers ?? false,
+        pdfA: base.pdfA ?? false,
+        tiledPrint: forceTiled ? true : Boolean(base.tiledPrint),
+        tileOverlapMm: base.tileOverlapMm ?? 10,
+        tileCropMarks: base.tileCropMarks ?? true,
+        tileScale: base.tileScale ?? 1,
+        autoDarkenLightColors: base.autoDarkenLightColors ?? true,
+      };
+      if (tbDef) {
+        const chosen = doc.layouts.length ? undefined : memory?.modelOutput()?.showTitleBlock;
+        if (chosen !== undefined) c.showTitleBlock = chosen;
+        else if (own.status === 'found') c.showTitleBlock = false;
+      }
+      return c;
+    },
+    [doc, memory],
+  );
+  const initSourceState = useCallback(
+    (src: PlotSourceId, forceTiled = false, carryOutput?: Partial<LayoutConfig>) => {
+      const base = baseLayoutForSource(src);
+      const rec = memory?.recall(base) ?? null;
+      const fresh = buildFreshCfg(base, forceTiled);
+      let nextCfg = fresh;
+      if (rec) {
+        // Tiling is a one-file choice: never restore `tiledPrint` from memory across openings.
+        const { tiledPrint: _dropTiled, ...restFields } = rec.choices.fields;
+        nextCfg = { ...fresh, ...restFields };
+      }
+      if (carryOutput) {
+        nextCfg = { ...nextCfg, ...carryOutput };
+      }
+      if (forceTiled) nextCfg = { ...nextCfg, tiledPrint: true };
+      const nextScaleText = rec?.choices.scaleText ?? String(nextCfg.scale);
+      return { baseSheet: base, cfg: nextCfg, scaleText: nextScaleText, recall: rec };
+    },
+    [baseLayoutForSource, buildFreshCfg, memory],
+  );
+
+  const [sourceId, setSourceId] = usePanelState<PlotSourceId>(() => resolveInitialPlotSource(doc, initialSource));
+  const initialBundle = useMemo(() => initSourceState(sourceId, initialTiled), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const baseSheet = useMemo(() => baseLayoutForSource(sourceId), [baseLayoutForSource, sourceId]);
+  const [recall, setRecall] = usePanelState<PlotRecall | null>(initialBundle.recall);
+  const [cfg, setCfg] = usePanelState<LayoutConfig>(initialBundle.cfg);
+  const [scaleText, setScaleText] = usePanelState<string>(initialBundle.scaleText);
+  const [sessionOutputPatch, setSessionOutputPatch] = usePanelState<Partial<LayoutConfig>>({});
+  const startCfgRef = useRef<LayoutConfig>(initialBundle.cfg);
+  // After an explicit sheet write the remembered choices belong to the saved sheet, never to its pre-Undo settings.
+  const choiceBaseBySourceRef = useRef<Map<PlotSourceId, LayoutConfig>>(new Map());
+  const choiceBaseFor = (src: PlotSourceId, fallback: LayoutConfig) => choiceBaseBySourceRef.current.get(src) ?? fallback;
   const saveSheet = (sheet: LayoutConfig) => {
-    choiceBase.current = sheet;
+    choiceBaseBySourceRef.current.set(sourceId, sheet);
     onSaveLayout(sheet);
   };
+  const draftsRef = useRef<Map<PlotSourceId, { cfg: LayoutConfig; scaleText: string; recall: PlotRecall | null }>>(
+    new Map(),
+  );
+  // Output style choices explicitly changed in this open dialog carry across when switching Model <-> sheets.
+  const updateOutputChoice = (patch: Partial<LayoutConfig>) => {
+    setSessionOutputPatch((prev) => ({ ...prev, ...patch }));
+    setCfg((prev) => ({ ...prev, ...patch }));
+  };
+
+  const otherPrintedSheets = useMemo(
+    () => defaultPublishLayouts(doc.layouts).filter((l) => l.id !== baseSheet.id),
+    [doc.layouts, baseSheet.id],
+  );
+  const ownTitle = useMemo(
+    () => findOwnTitleBlock(doc, isPureModelLayout(baseSheet) ? null : baseSheet),
+    [doc, baseSheet],
+  );
   // Plot makes one sheet; with several sheets, Publish PDF makes them all in one file.
   const publishSheetCount = defaultPublishLayouts(doc.layouts).length;
   const openPublish = () => {
     if (!onOpenPublish) return;
-    // Choices changed here go along (as a PDF download would save them); an untouched sheet is not rewritten.
+    // Choices changed here go along; an untouched sheet or pure Model is not rewritten.
     // Tiling is a one-file choice: never flip the sheet's saved `tiledPrint` flag when switching to Publish PDF.
-    if (doc.layouts.length && JSON.stringify(cfg) !== JSON.stringify(startCfg)) {
-      saveSheet({ ...cfg, tiledPrint: initial.tiledPrint });
+    if (doc.layouts.length && !isPureModelLayout(baseSheet) && JSON.stringify(cfg) !== JSON.stringify(startCfgRef.current)) {
+      saveSheet({ ...cfg, tiledPrint: baseSheet.tiledPrint });
     }
     onClose();
     onOpenPublish();
   };
 
+  const validSelectedIds = useMemo(() => {
+    if (!selectedIds || selectedIds.size === 0) return [] as string[];
+    const docIds = new Set(doc.entities.map((e) => e.id));
+    const out: string[] = [];
+    for (const id of selectedIds) if (docIds.has(id)) out.push(id);
+    return out;
+  }, [doc.entities, selectedIds]);
+  const priorPlotArea = useMemo<PlotAreaChoice>(() => {
+    const prev = initialBundle.recall?.from === 'tab' ? initialBundle.recall.choices.plotArea : undefined;
+    return resolveModelSelectionArea(doc, validSelectedIds, prev);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [plotArea, setPlotArea] = usePanelState<PlotAreaChoice>(priorPlotArea);
+  useLayoutEffect(() => {
+    if (!pendingPlotWindow) return;
+    setPlotArea({ kind: 'window', box: pendingPlotWindow });
+    onConsumePendingPlotWindow?.();
+    // Apply the picked window as a dialog step so Ctrl+Z returns to the prior area without touching the drawing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const paleColorCount = useMemo(() => countPalePlotColors(doc), [doc]);
   const precheckAll = useMemo(() => getPreExportCheck(doc), [doc]);
   const precheckIssues = useMemo(() => precheckAll.filter((c) => isPlotPrecheckIssue(c, doc)), [precheckAll, doc]);
-  // Printed size of dimension text/arrows at the chosen scale (ISO 3098-1 floor 1.8 mm).
-  // Only the fields that change the printed scale (typing a title must not rescan a large drawing).
-  const { scale: cfgScale, paperSize: cfgPaper, orientation: cfgOrient, tiledPrint: cfgTiled, tileScale: cfgTileScale, viewports: cfgVps, showTitleBlock: cfgTb } = cfg;
-  const dimCheck = useMemo(
-    () => checkDimLegibility(doc, { ...initial, scale: cfgScale, paperSize: cfgPaper, orientation: cfgOrient, tiledPrint: cfgTiled, tileScale: cfgTileScale, viewports: cfgVps, showTitleBlock: cfgTb }),
-    [doc, initial, cfgScale, cfgPaper, cfgOrient, cfgTiled, cfgTileScale, cfgVps, cfgTb],
-  );
-  const [dimFixedTo, setDimFixedTo] = useState<number | null>(null);
+  // Loose ends or double paths in a drawing that is not plain cut work: one neutral line, never the green tick (K4).
+  const precheckQuiet = useMemo(() => plotPrecheckQuietLaser(precheckAll, doc), [precheckAll, doc]);
+  const fromModelSpace = sourceId === MODEL_PLOT_SOURCE_ID;
+  const [dimFixed, setDimFixed] = usePanelState<{ kind: 'scale'; factor: number } | { kind: 'arrows' } | null>(null);
+  const [viewportFixedPrev, setViewportFixedPrev] = usePanelState<LayoutConfig | null>(null);
   const fmtMm = (mm: number) =>
     new Intl.NumberFormat(uiLang, { maximumFractionDigits: mm < 1 ? 2 : 1 }).format(mm);
-  // Larger text can collide on a dense plan: say so before the click, using the Pre-Export Check's own count.
+  const fmtInt = (n: number) => new Intl.NumberFormat(uiLang).format(n);
   const overlapCount = (d: CadDocument) => getPreExportCheck(d).find((c) => c.key === 'dimOverlap')?.count ?? 0;
   const overlapsNow = precheckAll.find((c) => c.key === 'dimOverlap')?.count ?? 0;
-  const dimFixScale = dimCheck?.fixFactor != null ? dimCheck.scale : null;
-  const overlapsAfterFix = useMemo(
-    () => (dimFixScale === null ? 0 : overlapCount(applyLegibleDimScale(doc, dimFixScale))),
-    [doc, dimFixScale],
-  );
-  // The scale field takes "50" or "1:50" as the label says; anything else is flagged, never silently changed.
-  const [scaleText, setScaleText] = useState(() => recall?.choices.scaleText ?? String(cfg.scale));
-  // Would a fixed scale push part of the drawing off the sheet or under the title block? Same extents and
-  // model window as the PDF writer. The extents are scanned once per drawing, not per keystroke.
   // After 2D Nesting the dialog shows the Sheets only / Whole drawing choice (Sheets only first, as in Publish PDF and
   // Send as ZIP), and the warning, the preview and the empty-sheet check measure what that choice writes, not the
   // originals beside the sheets (User Test R1 F1, R2 N1). Download writes it without asking again.
   const nestInfo = useMemo(() => inspectNestExport(doc), [doc]);
   // Always starts on Sheets only: Whole drawing cuts every part twice and is for one file only (User Test R1 B4).
-  const [nestSheetsOnly, setNestSheetsOnly] = useState(true);
-  const latest = useRef({ cfg, scaleText });
-  latest.current = { cfg, scaleText };
-  useEffect(() => () => {
-    const l = latest.current;
-    memory?.remember(choiceBase.current, { fields: pickPlotChoiceFields(l.cfg), scaleText: l.scaleText });
-    // Mounted once per opening; the memory and sheet of that opening.
+  const [nestSheetsOnly, setNestSheetsOnly] = usePanelState(true);
+  const rememberSnapshot = useCallback(
+    (sheetBase: LayoutConfig, currentCfg: LayoutConfig, currentScaleText: string, currentArea: PlotAreaChoice) => {
+      const fields = pickPlotChoiceFields(currentCfg);
+      // Tiling is a one-file choice and must never stick to the next Plot opening.
+      delete fields.tiledPrint;
+      memory?.remember(sheetBase, {
+        fields,
+        scaleText: currentScaleText,
+        plotArea: currentArea.kind === 'extents' ? undefined : currentArea,
+      });
+    },
+    [memory],
+  );
+
+  const latest = useRef({ sourceId, baseSheet, cfg, scaleText, plotArea });
+  latest.current = { sourceId, baseSheet, cfg, scaleText, plotArea };
+  useEffect(
+    () => () => {
+      const l = latest.current;
+      rememberSnapshot(choiceBaseFor(l.sourceId, l.baseSheet), l.cfg, l.scaleText, l.plotArea);
+      // Mounted once per opening; saves the active source's choices on close.
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    [],
+  );
+
+  const switchSource = (nextId: PlotSourceId) => {
+    if (nextId === sourceId) return;
+    // Preserve current source's choices in local drafts and PlotChoiceMemory without closing the dialog.
+    draftsRef.current.set(sourceId, { cfg, scaleText, recall });
+    rememberSnapshot(choiceBaseFor(sourceId, baseSheet), cfg, scaleText, plotArea);
+
+    const cached = draftsRef.current.get(nextId);
+    if (cached) {
+      const mergedCfg = { ...cached.cfg, ...sessionOutputPatch };
+      setSourceId(nextId);
+      setCfg(mergedCfg);
+      setScaleText(cached.scaleText);
+      setRecall(cached.recall);
+      startCfgRef.current = cached.cfg;
+    } else {
+      const next = initSourceState(nextId, false, sessionOutputPatch);
+      setSourceId(nextId);
+      setCfg(next.cfg);
+      setScaleText(next.scaleText);
+      setRecall(next.recall);
+      startCfgRef.current = next.cfg;
+    }
+    setViewportFixedPrev(null);
+  };
+
   const resetToDefaults = () => {
-    memory?.forget(choiceBase.current);
-    const c = freshCfg();
+    memory?.forget(choiceBaseFor(sourceId, baseSheet));
+    const c = buildFreshCfg(baseSheet, false);
     setCfg(c);
     setScaleText(String(c.scale));
+    setPlotArea({ kind: 'extents' });
     setNestSheetsOnly(true);
     setRecall(null);
+    setSessionOutputPatch({});
   };
+
   const plotSheetsOnly = nestInfo.ask && nestSheetsOnly;
-  const plotDoc = useMemo(() => (plotSheetsOnly ? nestSheetsOnlyDoc(doc) : doc), [doc, plotSheetsOnly]);
-  const plotExtents = useMemo(() => modelPlotExtents(plotDoc), [plotDoc]);
-  const sheetFit = useMemo(
-    () => checkSheetFit(plotDoc, { paperSize: cfgPaper, orientation: cfgOrient, showTitleBlock: cfgTb, scale: cfgScale, tiledPrint: cfgTiled, viewports: cfgVps }, plotExtents),
-    [plotDoc, plotExtents, cfgPaper, cfgOrient, cfgTb, cfgScale, cfgTiled, cfgVps],
+  const plotDoc = useMemo(() => (plotSheetsOnly ? nestSheetsOnlyDoc(doc, '_sheets', { forPlot: true }) : doc), [doc, plotSheetsOnly]);
+  // When in Model mode, still flag genuinely broken (tiny/empty/off-paper) viewports on the drawing's sheet
+  // so 1-click "Fit view to sheet" + Undo works without ever blocking healthy viewport sheets.
+  const brokenSheetTarget = useMemo(() => {
+    if (sourceId !== MODEL_PLOT_SOURCE_ID) return cfg;
+    return doc.layouts.find((l) => inspectLayoutViewports(plotDoc, l).hasIssue) ?? null;
+  }, [sourceId, cfg, doc.layouts, plotDoc]);
+  const viewportCheck = useMemo(
+    () => (brokenSheetTarget ? inspectLayoutViewports(plotDoc, brokenSheetTarget) : { hasIssue: false, allBad: false, reasons: [], badViewportIds: [], badCount: 0 }),
+    [plotDoc, brokenSheetTarget],
   );
-  // Every object is on a Plot-off (DEFPOINTS), hidden or frozen layer: the PDF would be an empty sheet.
-  const { paperEntities: cfgPaperEntities } = cfg;
+  const effectiveCfg = useMemo(() => {
+    if (sourceId === MODEL_PLOT_SOURCE_ID) {
+      const base = isPureModelLayout(cfg) ? { ...cfg, viewports: undefined, paperEntities: undefined } : resolveModelPlotLayout(plotDoc, cfg, true);
+      // When plotting a Selection or Window from Model, never overlay sheet paper entities.
+      if (plotArea.kind !== 'extents' && base.paperEntities?.length) {
+        return { ...base, paperEntities: undefined };
+      }
+      return base;
+    }
+    return resolveModelPlotLayout(plotDoc, cfg, false);
+  }, [plotDoc, cfg, sourceId, plotArea.kind]);
+  const hasViewports = !effectiveCfg.tiledPrint && (effectiveCfg.viewports?.length ?? 0) > 0;
+  const effectivePlotArea: PlotAreaChoice | undefined = hasViewports || plotArea.kind === 'extents' ? undefined : plotArea;
+  const viewportScalesText = useMemo(() => viewportScalesSummary(effectiveCfg, uiLang), [effectiveCfg, uiLang]);
+  // Printed size of dimension text/arrows at the chosen scale (ISO 3098-1 floor 1.8 mm).
+  const { scale: cfgScale, paperSize: cfgPaper, orientation: cfgOrient, tiledPrint: cfgTiled, tileScale: cfgTileScale, viewports: cfgVps, showTitleBlock: cfgTb, pageMargin: cfgMargin } = effectiveCfg;
+  const dimCheck = useMemo(
+    () =>
+      checkDimLegibility(
+        plotDoc,
+        { ...baseSheet, scale: cfgScale, paperSize: cfgPaper, orientation: cfgOrient, tiledPrint: cfgTiled, tileScale: cfgTileScale, viewports: cfgVps, showTitleBlock: cfgTb, pageMargin: cfgMargin },
+        effectivePlotArea,
+      ),
+    [plotDoc, baseSheet, cfgScale, cfgPaper, cfgOrient, cfgTiled, cfgTileScale, cfgVps, cfgTb, cfgMargin, effectivePlotArea],
+  );
+  const dimFixScale = dimCheck?.fixKind === 'scale' && dimCheck.fixFactor !== null ? dimCheck.scale : null;
+  const overlapsAfterFix = useMemo(
+    () => (dimFixScale === null ? 0 : overlapCount(applyLegibleDimScale(doc, dimFixScale))),
+    [doc, dimFixScale],
+  );
+  const plotExtents = useMemo(() => (effectivePlotArea ? undefined : modelPlotExtents(plotDoc)), [plotDoc, effectivePlotArea]);
+  const sheetFit = useMemo(
+    () => checkSheetFit(plotDoc, { paperSize: cfgPaper, orientation: cfgOrient, showTitleBlock: cfgTb, scale: cfgScale, tiledPrint: cfgTiled, viewports: cfgVps, pageMargin: cfgMargin }, plotExtents, effectivePlotArea),
+    [plotDoc, plotExtents, cfgPaper, cfgOrient, cfgTb, cfgScale, cfgTiled, cfgVps, cfgMargin, effectivePlotArea],
+  );
+  const { paperEntities: cfgPaperEntities } = effectiveCfg;
   const printsNothing = useMemo(
-    () => sheetPrintsNothing(plotDoc, { viewports: cfgVps, paperEntities: cfgPaperEntities, tiledPrint: cfgTiled }),
-    [plotDoc, cfgVps, cfgPaperEntities, cfgTiled],
+    () => sheetPrintsNothing(plotDoc, { viewports: cfgVps, paperEntities: cfgPaperEntities, tiledPrint: cfgTiled }, effectivePlotArea),
+    [plotDoc, cfgVps, cfgPaperEntities, cfgTiled, effectivePlotArea],
   );
   const openPreExportCheck = (focusKey?: string) => {
     if (!onOpenPreExportCheck) return;
     onClose();
-    onOpenPreExportCheck(focusKey, true);
+    onOpenPreExportCheck(focusKey, true, sourceId);
   };
-  const scaleInvalid = parsePlotScaleText(scaleText) === null;
+  const scaleInvalid = !hasViewports && !cfg.tiledPrint && parsePlotScaleText(scaleText) === null;
 
   const tileGrid = useMemo(
     () =>
@@ -1099,9 +1341,14 @@ const PlotModal: React.FC<{
             orientation: cfg.orientation,
             scale: cfg.tileScale && cfg.tileScale > 0 ? cfg.tileScale : 1,
             overlapMm: cfg.tileOverlapMm ?? 10,
+            plotArea: effectivePlotArea,
           })
         : null,
-    [plotDoc, cfg.tiledPrint, cfg.paperSize, cfg.orientation, cfg.tileScale, cfg.tileOverlapMm],
+    [plotDoc, cfg.tiledPrint, cfg.paperSize, cfg.orientation, cfg.tileScale, cfg.tileOverlapMm, effectivePlotArea],
+  );
+  const tiledWarning = useMemo(
+    () => assessTiledSheetGrid(plotDoc, effectiveCfg, tileGrid),
+    [plotDoc, effectiveCfg, tileGrid],
   );
 
   const rasterImageRev = useSyncExternalStore(subscribeRasterImageReady, getRasterImageReadyRev);
@@ -1122,7 +1369,7 @@ const PlotModal: React.FC<{
       cssW,
       cssH,
       plotDoc,
-      cfg,
+      effectiveCfg,
       tileGrid
         ? {
             cols: tileGrid.cols,
@@ -1134,14 +1381,41 @@ const PlotModal: React.FC<{
             scale: tileGrid.scale,
           }
         : null,
+      effectivePlotArea,
     );
-  }, [plotDoc, cfg, tileGrid, rasterImageRev]);
+  }, [plotDoc, effectiveCfg, tileGrid, effectivePlotArea, rasterImageRev]);
 
   const paperDim = PAPER_SIZES_MM[cfg.paperSize];
   const sheetDimText =
     cfg.orientation === 'landscape'
       ? `${Math.max(paperDim.width, paperDim.height)} × ${Math.min(paperDim.width, paperDim.height)} mm`
       : `${Math.min(paperDim.width, paperDim.height)} × ${Math.max(paperDim.width, paperDim.height)} mm`;
+
+  const stbCount = doc.plotStyleMode === 'stb' ? (doc.stbTable?.length ?? 0) : 0;
+  const ctbCount = doc.plotStyleMode !== 'stb' ? (doc.ctbTable?.length ?? 0) : 0;
+  const hasPenRules = stbCount > 0 || ctbCount > 0;
+  const penTableDisabled = (cfg.plotStyleName ?? '').toLowerCase().startsWith('none');
+  const penTableSelectValue = !hasPenRules || penTableDisabled ? 'none' : 'active';
+  const activePenTableLabel = (() => {
+    if (stbCount > 0) {
+      return doc.activePlotStyleTableName
+        ? `${doc.activePlotStyleTableName} (${stbCount})`
+        : trFmt('Drawing STB ({count})', { count: stbCount });
+    }
+    if (ctbCount > 0) {
+      return doc.activePlotStyleTableName
+        ? `${doc.activePlotStyleTableName} (${ctbCount})`
+        : trFmt('Drawing CTB ({count})', { count: ctbCount });
+    }
+    return tr('None (no CTB/STB rules)');
+  })();
+
+  const areaPreviewBadge =
+    !hasViewports && plotArea.kind === 'selection'
+      ? ` · ${trFmt('Selection ({count})', { count: plotArea.ids.length })}`
+      : !hasViewports && plotArea.kind === 'window'
+        ? ` · ${tr('Window')}`
+        : '';
 
   return (
     <>
@@ -1151,6 +1425,36 @@ const PlotModal: React.FC<{
       </div>
       <div className="modal-body plot-modal-split">
         <div className="plot-modal-controls grid-2">
+          {doc.layouts.length > 0 && (
+            <div className="span-2 plot-source-bar" data-testid="plot-source-group" role="radiogroup" aria-label={tr('Print source')}>
+              <span className="plot-source-label">{tr('Print source')}</span>
+              <div className="plot-source-pills">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={sourceId === MODEL_PLOT_SOURCE_ID}
+                  className={`mini-btn ${sourceId === MODEL_PLOT_SOURCE_ID ? 'accent' : ''}`}
+                  data-testid="plot-source-model"
+                  onClick={() => switchSource(MODEL_PLOT_SOURCE_ID)}
+                >
+                  {tr('Model')}
+                </button>
+                {doc.layouts.map((l) => (
+                  <button
+                    key={l.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={sourceId === l.id}
+                    className={`mini-btn ${sourceId === l.id ? 'accent' : ''}`}
+                    data-testid={`plot-source-${l.id}`}
+                    onClick={() => switchSource(l.id)}
+                  >
+                    {l.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {nestInfo.ask && (
             <div className="span-2">
               <NestExportChoice info={nestInfo} uiLang={uiLang} sheetsOnly={nestSheetsOnly} onChange={setNestSheetsOnly} name="plot-nest" />
@@ -1165,6 +1469,50 @@ const PlotModal: React.FC<{
               </button>
             </div>
           )}
+          {viewportCheck.hasIssue && brokenSheetTarget && (
+            <div className="plot-precheck-chip plot-viewport-issue span-2 has-issues" data-testid="plot-viewport-issue" role="alert">
+              <span>
+                {'⚠ ' +
+                  (fromModelSpace && viewportCheck.allBad
+                    ? tr("The sheet's viewport is too small, empty or outside the paper. Preview shows Model space.")
+                    : tr("The sheet's viewport is too small, empty or outside the paper."))}
+              </span>
+              {onFitSheetViewports && (
+                <button
+                  type="button"
+                  className="mini-btn accent"
+                  data-testid="plot-fit-viewport-btn"
+                  onClick={() => {
+                    const fixed = fitSheetViewportsToPaper(plotDoc, brokenSheetTarget);
+                    if (fixed === brokenSheetTarget) return;
+                    setViewportFixedPrev(brokenSheetTarget);
+                    if (brokenSheetTarget.id === cfg.id) setCfg(fixed);
+                    onFitSheetViewports(
+                      fixed,
+                      trFmt('PLOT: Fitted viewport to sheet "{name}". Undo (Ctrl+Z) restores it.', { name: fixed.name }),
+                    );
+                  }}
+                >
+                  {tr('Fit view to sheet')}
+                </button>
+              )}
+            </div>
+          )}
+          {viewportFixedPrev && !viewportCheck.hasIssue && (
+            <div className="plot-precheck-chip is-clean plot-dim-fixed span-2" data-testid="plot-viewport-fixed" role="status">
+              <span>{tr('View fitted to sheet.')}</span>
+              {onUndo && (
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="plot-viewport-undo-btn"
+                  onClick={onUndo}
+                >
+                  {tr('Undo')}
+                </button>
+              )}
+            </div>
+          )}
           {printsNothing && (
             <div className="plot-precheck-chip plot-nothing-to-print span-2 has-issues" data-testid="plot-nothing-to-print" role="alert">
               <span>{'⚠ ' + nothingToPrintText(uiLang)}</span>
@@ -1177,16 +1525,69 @@ const PlotModal: React.FC<{
               )}
             </div>
           )}
-          {(precheckIssues.length > 0 || (!dimCheck && !sheetFit && !printsNothing)) && (
+          {tiledWarning && (
+            <div className="plot-precheck-chip plot-tiled-warning span-2 has-issues" data-testid="plot-tiled-warning" role="alert">
+              <span>
+                {'⚠ ' +
+                  (tiledWarning.exceedsHardLimit
+                    ? trFmt(
+                        '1:1 tiled print would need {cols} × {rows} = {total} {paper} sheets (maximum is {max}). Choose a scale that fits on 1 sheet.',
+                        {
+                          cols: tiledWarning.cols,
+                          rows: tiledWarning.rows,
+                          total: fmtInt(tiledWarning.totalSheets),
+                          paper: cfg.paperSize,
+                          max: tiledWarning.hardLimit,
+                        },
+                      )
+                    : trFmt(
+                        '1:1 tiled print needs {cols} × {rows} = {total} {paper} sheets. Did you mean to fit this on 1 sheet instead?',
+                        {
+                          cols: tiledWarning.cols,
+                          rows: tiledWarning.rows,
+                          total: fmtInt(tiledWarning.totalSheets),
+                          paper: cfg.paperSize,
+                        },
+                      ))}
+              </span>
+              <span className="plot-sheet-fit-fixes">
+                <button
+                  type="button"
+                  className="mini-btn accent"
+                  data-testid="plot-tiled-fit-one-sheet"
+                  onClick={() => {
+                    if (isViewportSheet(cfg)) {
+                      setCfg({ ...cfg, tiledPrint: false });
+                    } else {
+                      setCfg({ ...cfg, tiledPrint: false, scale: tiledWarning.singleSheetScale });
+                      setScaleText(`1:${tiledWarning.singleSheetScale}`);
+                    }
+                  }}
+                >
+                  {isViewportSheet(cfg)
+                    ? tr('Return to 1 sheet')
+                    : trFmt('Fit on 1 sheet (1:{scale})', { scale: tiledWarning.singleSheetScale })}
+                </button>
+              </span>
+            </div>
+          )}
+          {(precheckIssues.length > 0 || (!dimCheck && !sheetFit && !printsNothing && !viewportCheck.hasIssue && !tiledWarning)) && (
           <div
-            className={`plot-precheck-chip span-2 ${precheckIssues.length > 0 ? 'has-issues' : 'is-clean'}`}
+            className={`plot-precheck-chip span-2 ${precheckIssues.length > 0 ? 'has-issues' : precheckQuiet.length > 0 ? 'is-neutral' : 'is-clean'}`}
             data-testid="plot-precheck-chip"
           >
             <span>
               {precheckIssues.length > 0
                 ? '⚠ ' + trFmt(precheckIssues.length === 1 ? '{count} item to check before export' : '{count} items to check before export', { count: precheckIssues.length })
-                : tr("✓ Drawing passed pre-export check")}
+                : precheckQuiet.length > 0
+                  ? tr("Loose line ends or double paths found. This only matters if the drawing is to be cut.")
+                  : tr("✓ Drawing passed pre-export check")}
             </span>
+            {precheckIssues.length === 0 && precheckQuiet.length > 0 && onOpenPreExportCheck && (
+              <button type="button" className="mini-btn" data-testid="plot-precheck-quiet-open" onClick={() => openPreExportCheck(precheckQuiet[0].key)}>
+                {tr("Pre-Export Check →")}
+              </button>
+            )}
             {precheckIssues.length > 0 && (
               // Name every item. Each opens the check on that item; the way back keeps these choices.
               <span className="plot-precheck-items" data-testid="plot-precheck-items">
@@ -1226,6 +1627,16 @@ const PlotModal: React.FC<{
                   })}
               </span>
               <span className="plot-sheet-fit-fixes">
+                {sheetFit.fullPage && (
+                  <button
+                    type="button"
+                    className="mini-btn accent"
+                    data-testid="plot-fit-full-page"
+                    onClick={() => setCfg({ ...cfg, pageMargin: 'full' })}
+                  >
+                    {tr('Full page (0 mm margin)')}
+                  </button>
+                )}
                 {sheetFit.turn && (
                   <button type="button" className="mini-btn accent" data-testid="plot-fit-turn" onClick={() => setCfg({ ...cfg, orientation: sheetFit.turn! })}>
                     {tr(sheetFit.turn === 'portrait' ? 'Portrait sheet' : 'Landscape sheet')}
@@ -1238,7 +1649,7 @@ const PlotModal: React.FC<{
                     data-testid="plot-fit-larger"
                     onClick={() => {
                       const { paperSize, orientation } = sheetFit.larger!;
-                      setCfg({ ...cfg, paperSize, orientation, name: autoLayoutNameForPaper(cfg.name, paperSize) });
+                      setCfg({ ...cfg, paperSize, orientation, name: isPureModelLayout(baseSheet) ? cfg.name : autoLayoutNameForPaper(cfg.name, paperSize) });
                     }}
                   >
                     {trFmt('Larger sheet: {paper}', {
@@ -1262,65 +1673,175 @@ const PlotModal: React.FC<{
               </span>
             </div>
           )}
-          {dimFixedTo !== null && !dimCheck && (
-            <div className="plot-dim-fixed span-2" data-testid="plot-dim-fixed" role="status">
-              {trFmt('Dimension scale set to {factor}. Undo (Ctrl+Z) restores it.', { factor: dimFixedTo })}
-              {overlapsNow > 0 &&
-                ' ' + trFmt('Overlapping dimension texts now: {count}. The Pre-Export Check can space them out.', { count: overlapsNow })}
+          {dimFixed !== null && !dimCheck && (
+            <div className="plot-precheck-chip is-clean plot-dim-fixed span-2" data-testid="plot-dim-fixed" role="status">
+              <span>
+                {dimFixed.kind === 'arrows'
+                  ? tr('Dimension arrows enlarged.')
+                  : trFmt('Dimension scale set to {factor}.', {
+                      factor: new Intl.NumberFormat(uiLang, { maximumFractionDigits: 3 }).format(dimFixed.factor),
+                    })}
+                {dimFixed.kind === 'scale' && overlapsNow > 0 &&
+                  ' ' + trFmt('Overlapping dimension texts now: {count}. The Pre-Export Check can space them out.', { count: overlapsNow })}
+              </span>
+              {onUndo && (
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="plot-dim-undo-btn"
+                  onClick={onUndo}
+                >
+                  {tr('Undo')}
+                </button>
+              )}
             </div>
           )}
           {dimCheck && (
             <div
               className="plot-precheck-chip plot-dim-legibility span-2 has-issues"
               data-testid="plot-dim-legibility"
+              data-dim-status={dimCheck.status}
               role="alert"
-              title={trFmt('ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.', {
-                min: fmtMm(MIN_PRINTED_DIM_TEXT_MM),
-                target: fmtMm(TARGET_PRINTED_DIM_TEXT_MM),
-              })}
+              title={
+                dimCheck.status === 'tooLarge'
+                  ? trFmt('Dimension text prints larger than {max} mm on paper. The fix sets the overall dimension scale so text prints about {target} mm high.', {
+                      max: fmtMm(MAX_PRINTED_DIM_TEXT_MM),
+                      target: fmtMm(TARGET_PRINTED_DIM_TEXT_MM),
+                    })
+                  : trFmt('ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.', {
+                      min: fmtMm(MIN_PRINTED_DIM_TEXT_MM),
+                      target: fmtMm(TARGET_PRINTED_DIM_TEXT_MM),
+                    })
+              }
             >
               <span>
                 {'⚠ ' +
-                  trFmt('Dimensions print too small at {scale}: text {text} mm, arrows {arrow} mm (minimum {min} mm).', {
-                    scale: `${dimCheck.estimated ? '≈' : ''}1:${Number(dimCheck.scale.toFixed(dimCheck.estimated ? 0 : 2))}`,
-                    text: fmtMm(dimCheck.textMm),
-                    arrow: fmtMm(dimCheck.arrowMm),
-                    min: fmtMm(MIN_PRINTED_DIM_TEXT_MM),
-                  })}
-                {onFixDimScale && dimCheck.fixFactor !== null && overlapsAfterFix > overlapsNow && (
+                  (dimCheck.status === 'tooLarge'
+                    ? trFmt('Dimensions print too large at {scale}: text {text} mm, arrows {arrow} mm (maximum {max} mm).', {
+                        scale: `${dimCheck.estimated ? '≈' : ''}1:${Number(dimCheck.scale.toFixed(dimCheck.estimated ? 0 : 2))}`,
+                        text: fmtMm(dimCheck.textMm),
+                        arrow: fmtMm(dimCheck.arrowMm),
+                        max: fmtMm(MAX_PRINTED_DIM_TEXT_MM),
+                      })
+                    : dimCheck.fixKind === 'arrows'
+                      ? trFmt('Dimension arrows print too small at {scale}: {arrow} mm (minimum {min} mm).', {
+                          scale: `${dimCheck.estimated ? '≈' : ''}1:${Number(dimCheck.scale.toFixed(dimCheck.estimated ? 0 : 2))}`,
+                          arrow: fmtMm(dimCheck.arrowMm),
+                          min: fmtMm(MIN_PRINTED_DIM_TEXT_MM),
+                        })
+                      : trFmt('Dimensions print too small at {scale}: text {text} mm, arrows {arrow} mm (minimum {min} mm).', {
+                          scale: `${dimCheck.estimated ? '≈' : ''}1:${Number(dimCheck.scale.toFixed(dimCheck.estimated ? 0 : 2))}`,
+                          text: fmtMm(dimCheck.textMm),
+                          arrow: fmtMm(dimCheck.arrowMm),
+                          min: fmtMm(MIN_PRINTED_DIM_TEXT_MM),
+                        }))}
+                {onFixDimScale && dimCheck.fixKind === 'scale' && dimCheck.fixFactor !== null && overlapsAfterFix > overlapsNow && (
                   <span className="plot-dim-overlap-note" data-testid="plot-dim-overlap-note">
                     {' ' + trFmt('Overlapping dimension texts after the fix: {count}. The Pre-Export Check can space them out afterwards.', { count: overlapsAfterFix })}
                   </span>
                 )}
               </span>
-              {onFixDimScale && dimCheck.fixFactor !== null && (
-                <button
-                  type="button"
-                  className="mini-btn accent"
-                  data-testid="plot-dim-fix-btn"
-                  onClick={() => {
-                    const factor = dimCheck.fixFactor!;
-                    onFixDimScale(
-                      dimCheck.scale,
-                      trFmt('PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.', {
-                        factor,
-                        scale: `1:${Number(dimCheck.scale.toFixed(dimCheck.estimated ? 0 : 2))}`,
-                      }),
-                    );
-                    setDimFixedTo(factor);
-                  }}
-                >
-                  {trFmt('Set dimension scale to {factor}', { factor: dimCheck.fixFactor })}
-                </button>
+              {onFixDimScale && dimCheck.fixKind !== null && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="mini-btn accent"
+                    data-testid="plot-dim-fix-btn"
+                    onClick={() => {
+                      const scaleStr = `1:${Number(dimCheck.scale.toFixed(dimCheck.estimated ? 0 : 2))}`;
+                      if (dimCheck.fixKind === 'arrows') {
+                        onFixDimScale(
+                          dimCheck.scale,
+                          trFmt('PLOT: Dimension arrows enlarged for {scale}. Undo restores them.', { scale: scaleStr }),
+                        );
+                        setDimFixed({ kind: 'arrows' });
+                      } else if (dimCheck.fixFactor !== null) {
+                        const factor = dimCheck.fixFactor;
+                        onFixDimScale(
+                          dimCheck.scale,
+                          trFmt('PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.', {
+                            factor,
+                            scale: scaleStr,
+                          }),
+                        );
+                        setDimFixed({ kind: 'scale', factor });
+                      }
+                    }}
+                  >
+                    {dimCheck.fixKind === 'arrows'
+                      ? tr('Enlarge arrows')
+                      : trFmt('Set drawing dimension scale to {factor}', {
+                          factor: new Intl.NumberFormat(uiLang, { maximumFractionDigits: 3 }).format(dimCheck.fixFactor ?? 1),
+                        })}
+                  </button>
+                  <span style={{ fontSize: 11, opacity: 0.85 }}>{tr('Updates the drawing (Ctrl+Z undoes).')}</span>
+                </span>
               )}
             </div>
           )}
           {publishSheetCount > 1 && onOpenPublish && (
             <div className="plot-precheck-chip span-2" data-testid="plot-publish-all">
               <span>{trFmt('This drawing has {count} sheets. Plot makes a PDF of this sheet only.', { count: publishSheetCount })}</span>
-              <button type="button" className="mini-btn accent" data-testid="plot-publish-all-btn" style={{ whiteSpace: 'nowrap' }} disabled={scaleInvalid} onClick={openPublish}>
+              <button type="button" className="mini-btn accent" data-testid="plot-publish-all-btn" disabled={scaleInvalid} onClick={openPublish}>
                 {tr('All sheets in one PDF →')}
               </button>
+            </div>
+          )}
+          {!hasViewports && (
+            <div className="span-2" data-testid="plot-area-group" role="radiogroup" aria-label={tr('Plot area')} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>{tr('Plot area')}</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={plotArea.kind === 'extents'}
+                  className={`mini-btn ${plotArea.kind === 'extents' ? 'accent' : ''}`}
+                  data-testid="plot-area-extents"
+                  style={{ flex: '0 0 auto' }}
+                  onClick={() => setPlotArea({ kind: 'extents' })}
+                >
+                  {tr('Whole drawing')}
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={plotArea.kind === 'selection'}
+                  disabled={validSelectedIds.length === 0 && plotArea.kind !== 'selection'}
+                  className={`mini-btn ${plotArea.kind === 'selection' ? 'accent' : ''}`}
+                  data-testid="plot-area-selection"
+                  style={{ flex: '0 0 auto' }}
+                  onClick={() => {
+                    if (validSelectedIds.length > 0) setPlotArea({ kind: 'selection', ids: validSelectedIds });
+                  }}
+                >
+                  {plotArea.kind === 'selection'
+                    ? trFmt('Selection ({count})', { count: plotArea.ids.length })
+                    : validSelectedIds.length > 0
+                      ? trFmt('Selection ({count})', { count: validSelectedIds.length })
+                      : tr('Selection (none selected)')}
+                </button>
+                {onStartPlotWindowPick && (
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={plotArea.kind === 'window'}
+                    className={`mini-btn ${plotArea.kind === 'window' ? 'accent' : ''}`}
+                    data-testid="plot-area-pick-window"
+                    style={{ flex: '0 0 auto' }}
+                    onClick={() => {
+                      onClose();
+                      onStartPlotWindowPick(cfg.tiledPrint ? `tiled:${sourceId}` : `source:${sourceId}`);
+                    }}
+                  >
+                    {plotArea.kind === 'window' ? tr('Repick window →') : tr('Pick window on canvas →')}
+                  </button>
+                )}
+                {plotArea.kind === 'window' && (
+                  <span className="prop-hint" data-testid="plot-area-window-size" style={{ margin: 0 }}>
+                    {`${fmtMm(plotArea.box.maxX - plotArea.box.minX)} × ${fmtMm(plotArea.box.maxY - plotArea.box.minY)} ${doc.settings.units}`}
+                  </span>
+                )}
+              </div>
             </div>
           )}
           <label>
@@ -1329,7 +1850,7 @@ const PlotModal: React.FC<{
               value={cfg.paperSize}
               onChange={(e) => {
                 const paperSize = e.target.value as PaperSizeName;
-                setCfg({ ...cfg, paperSize, name: autoLayoutNameForPaper(cfg.name, paperSize) });
+                setCfg({ ...cfg, paperSize, name: isPureModelLayout(baseSheet) ? cfg.name : autoLayoutNameForPaper(cfg.name, paperSize) });
               }}
             >
               {(Object.keys(PAPER_SIZES_MM) as PaperSizeName[]).map((sz) => (
@@ -1346,27 +1867,121 @@ const PlotModal: React.FC<{
               <option value="portrait">{tr("Portrait")}</option>
             </select>
           </label>
-          <label>
-            {tr("Plot Scale (0 = Fit to Paper, or 1:N)")}
-            <input
-              type="text"
-              inputMode="decimal"
-              value={scaleText}
-              aria-invalid={scaleInvalid || undefined}
-              data-number-invalid={scaleInvalid ? '' : undefined}
-              title={scaleInvalid ? tr('Type the scale as 50 or 1:50 (0 = Fit to paper).') : undefined}
-              onChange={(e) => {
-                setScaleText(e.target.value);
-                const n = parsePlotScaleText(e.target.value);
-                if (n !== null) setCfg({ ...cfg, scale: n });
-              }}
-            />
-            {scaleInvalid && (
-              <span className="field-error" data-testid="plot-scale-invalid">
-                {tr('Type the scale as 50 or 1:50 (0 = Fit to paper).')}
-              </span>
+          {hasViewports ? (
+            <div className="span-2" data-testid="plot-viewport-scales" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
+              <span>{trFmt('Scale is set per viewport ({scales}).', { scales: viewportScalesText })}</span>
+              {onOpenViewports && (
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="plot-edit-viewports"
+                  style={{ flex: '0 0 auto' }}
+                  onClick={() => {
+                    onClose();
+                    onOpenViewports();
+                  }}
+                >
+                  {tr('Edit viewports…')}
+                </button>
+              )}
+            </div>
+          ) : !cfg.tiledPrint ? (
+            <>
+              <label>
+                {tr("Plot Scale (0 = Fit to Paper, or 1:N)")}
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={scaleText}
+                  aria-invalid={scaleInvalid || undefined}
+                  data-number-invalid={scaleInvalid ? '' : undefined}
+                  title={scaleInvalid ? tr('Type the scale as 50 or 1:50 (0 = Fit to paper).') : undefined}
+                  onChange={(e) => {
+                    setScaleText(e.target.value);
+                    const n = parsePlotScaleText(e.target.value);
+                    if (n !== null) setCfg({ ...cfg, scale: n });
+                  }}
+                />
+                {scaleInvalid && (
+                  <span className="field-error" data-testid="plot-scale-invalid">
+                    {tr('Type the scale as 50 or 1:50 (0 = Fit to paper).')}
+                  </span>
+                )}
+              </label>
+              <label>
+                {tr('Margins')}
+                <select
+                  data-testid="plot-page-margin"
+                  value={cfg.pageMargin ?? 'standard'}
+                  onChange={(e) => setCfg({ ...cfg, pageMargin: e.target.value as 'standard' | 'full' })}
+                >
+                  <option value="standard">{tr('Standard (10 mm)')}</option>
+                  <option value="full">{tr('Full page (0 mm)')}</option>
+                </select>
+              </label>
+              <div className="span-2 plot-scale-presets" data-testid="plot-scale-presets" role="group" aria-label={tr("Plot scale presets")}>
+                {PLOT_SCALE_PRESETS.map((preset) => {
+                  const active = !scaleInvalid && cfg.scale === preset;
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      className={`mini-btn${active ? ' accent' : ''}`}
+                      data-testid={`plot-scale-preset-${preset}`}
+                      aria-pressed={active}
+                      onClick={() => {
+                        setCfg({ ...cfg, scale: preset });
+                        setScaleText(preset === 0 ? '0' : `1:${preset}`);
+                      }}
+                    >
+                      {preset === 0 ? tr('Fit') : `1:${preset}`}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          ) : null}
+          <div className="span-2 plot-pen-table-row" data-testid="plot-pen-table-row">
+            <label className="plot-pen-table-label">
+              {tr('Pen table (CTB/STB)')}
+              <select
+                data-testid="plot-pen-table-select"
+                value={penTableSelectValue}
+                disabled={!hasPenRules}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  if (next === 'none') {
+                    updateOutputChoice({ plotStyleName: 'none' });
+                  } else {
+                    const keepGray = (cfg.plotStyleName ?? '').toLowerCase().startsWith('grayscale');
+                    updateOutputChoice({ plotStyleName: keepGray ? 'grayscale.ctb' : undefined });
+                  }
+                }}
+              >
+                {hasPenRules ? (
+                  <>
+                    <option value="active">{activePenTableLabel}</option>
+                    <option value="none">{tr('None (drawing colors)')}</option>
+                  </>
+                ) : (
+                  <option value="none">{tr('None (no CTB/STB rules)')}</option>
+                )}
+              </select>
+            </label>
+            {onOpenPlotStyles && (
+              <button
+                type="button"
+                className="mini-btn"
+                data-testid="plot-open-plotstyle"
+                onClick={() => {
+                  onClose();
+                  onOpenPlotStyles(sourceId);
+                }}
+              >
+                {tr('Plot Styles (pen table) →')}
+              </button>
             )}
-          </label>
+          </div>
           <label>
             {tr("Drawing Title")}
             <input type="text" value={cfg.title} onChange={(e) => setCfg({ ...cfg, title: e.target.value, autoTitle: undefined })} />
@@ -1379,14 +1994,37 @@ const PlotModal: React.FC<{
             {tr("Author / Designer")}
             <input type="text" value={cfg.author} onChange={(e) => setCfg({ ...cfg, author: e.target.value })} />
           </label>
-          <label className="span-2">
+          <label>
             {tr("Revision")}
             <input type="text" value={cfg.revision} onChange={(e) => setCfg({ ...cfg, revision: e.target.value })} />
           </label>
           <div className="modal-checks span-2">
             <label className="check-inline">
-              <input type="checkbox" checked={cfg.monochrome} onChange={(e) => setCfg({ ...cfg, monochrome: e.target.checked })} />
+              <input
+                type="checkbox"
+                checked={cfg.monochrome}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  const wasGray = (cfg.plotStyleName ?? '').toLowerCase().startsWith('grayscale');
+                  updateOutputChoice({ monochrome: checked, ...(checked && wasGray ? { plotStyleName: undefined } : {}) });
+                }}
+              />
               {tr("Monochrome (Black & White CTB)")}
+            </label>
+            <label className="check-inline">
+              <input
+                type="checkbox"
+                data-testid="plot-grayscale"
+                checked={!cfg.monochrome && (cfg.plotStyleName ?? '').toLowerCase().startsWith('grayscale')}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  updateOutputChoice({
+                    monochrome: checked ? false : cfg.monochrome,
+                    plotStyleName: checked ? 'grayscale.ctb' : (cfg.plotStyleName ?? '').toLowerCase().startsWith('grayscale') ? undefined : cfg.plotStyleName,
+                  });
+                }}
+              />
+              {tr('Grayscale')}
             </label>
             {(() => {
               // Said before the export: the drawing's other sheets print the other way, so a PDF of all would mix.
@@ -1407,7 +2045,7 @@ const PlotModal: React.FC<{
                 data-testid="plot-auto-darken"
                 disabled={cfg.monochrome}
                 checked={cfg.autoDarkenLightColors !== false}
-                onChange={(e) => setCfg({ ...cfg, autoDarkenLightColors: e.target.checked })}
+                onChange={(e) => updateOutputChoice({ autoDarkenLightColors: e.target.checked })}
               />
               {tr("Auto-darken light colors on white paper")}
               {paleColorCount > 0 && !cfg.monochrome && (
@@ -1425,11 +2063,11 @@ const PlotModal: React.FC<{
             </label>
             <OwnTitleBlockHint finding={ownTitle} on={cfg.showTitleBlock} testId="plot-own-title-block" />
             <label className="check-inline">
-              <input type="checkbox" checked={Boolean(cfg.includeLayers)} onChange={(e) => setCfg({ ...cfg, includeLayers: e.target.checked })} />
+              <input type="checkbox" checked={Boolean(cfg.includeLayers)} onChange={(e) => updateOutputChoice({ includeLayers: e.target.checked })} />
               {tr("Include Toggleable CAD Layers (PDF OCG)")}
             </label>
             <label className="check-inline">
-              <input type="checkbox" checked={Boolean(cfg.pdfA)} onChange={(e) => setCfg({ ...cfg, pdfA: e.target.checked })} />
+              <input type="checkbox" checked={Boolean(cfg.pdfA)} onChange={(e) => updateOutputChoice({ pdfA: e.target.checked })} />
               {tr("Archival XMP + Embedded sRGB ICC Metadata (unembedded Base14 fonts)")}
             </label>
             <label className="check-inline">
@@ -1463,8 +2101,8 @@ const PlotModal: React.FC<{
                 {tr("Print Registration Crosshairs, Cut Marks & Tile Labels")}
               </label>
               {tileGrid && (
-                <div className="span-2" style={{ fontSize: 12 }}>
-                  {tr("Tiled Poster Grid:")} <strong>{tileGrid.cols} × {tileGrid.rows} = {tileGrid.totalSheets} {cfg.paperSize} {tr("sheet(s)")}</strong> (1:{tileGrid.scale}{tr(", overlap")} {tileGrid.overlapMm} {tr("mm).")}
+                <div className="span-2" data-testid="plot-tiled-grid-summary" style={{ fontSize: 12 }}>
+                  {tr("Tiled Poster Grid:")} <strong>{tileGrid.cols} × {tileGrid.rows} = {fmtInt(tileGrid.totalSheets)} {cfg.paperSize} {tileGrid.totalSheets === 1 ? tr('paper sheet') : tr('paper sheets')}</strong> (1:{tileGrid.scale}{tr(", overlap")} {tileGrid.overlapMm} {tr("mm).")}
                 </div>
               )}
             </>
@@ -1476,8 +2114,8 @@ const PlotModal: React.FC<{
             <strong>{tr("Live Page Preview")}</strong>
             <span data-testid="plot-preview-meta">
               {cfg.tiledPrint && tileGrid
-                ? `${tileGrid.cols}×${tileGrid.rows} ${cfg.paperSize} (1:${tileGrid.scale})`
-                : `${cfg.paperSize} ${cfg.orientation === 'landscape' ? tr('Landscape') : tr('Portrait')} · ${cfg.scale > 0 ? `1:${cfg.scale}` : tr('Fit')}`}
+                ? `${tileGrid.cols}×${tileGrid.rows} = ${fmtInt(tileGrid.totalSheets)} ${cfg.paperSize} (1:${tileGrid.scale})${areaPreviewBadge}`
+                : `${cfg.paperSize} ${cfg.orientation === 'landscape' ? tr('Landscape') : tr('Portrait')} · ${formatPlotScaleLabel(effectiveCfg, uiLang)}${areaPreviewBadge}`}
             </span>
           </div>
           <canvas
@@ -1489,12 +2127,29 @@ const PlotModal: React.FC<{
           />
           <div className="plot-preview-caption">
             <span>{sheetDimText}</span>
-            <span>
-              {cfg.monochrome
-                ? tr('Monochrome')
-                : cfg.autoDarkenLightColors !== false
-                  ? tr("Color (auto-darkened)")
-                  : tr("Color (raw)")}
+            <span data-testid="plot-preview-style">
+              {(() => {
+                const styleName = (cfg.plotStyleName ?? '').toLowerCase();
+                const isMono = cfg.monochrome || styleName.startsWith('monochrome');
+                const isGray = !isMono && styleName.startsWith('grayscale');
+                const modeLabel = isMono
+                  ? tr('Monochrome')
+                  : isGray
+                    ? tr('Grayscale')
+                    : cfg.autoDarkenLightColors !== false
+                      ? tr("Color (auto-darkened)")
+                      : tr("Color (raw)");
+                if (styleName.startsWith('none')) return modeLabel;
+                const stbActive = doc.plotStyleMode === 'stb' && (doc.stbTable?.length ?? 0) > 0;
+                const ctbActive = !stbActive && (doc.ctbTable?.length ?? 0) > 0;
+                if (stbActive) {
+                  return `${modeLabel} · ${trFmt('STB ({count})', { count: doc.stbTable!.length })}`;
+                }
+                if (ctbActive) {
+                  return `${modeLabel} · ${trFmt('CTB ({count})', { count: doc.ctbTable!.length })}`;
+                }
+                return modeLabel;
+              })()}
             </span>
           </div>
         </div>
@@ -1503,14 +2158,19 @@ const PlotModal: React.FC<{
         <button type="button" className="btn-secondary" onClick={onClose}>
           {tr("Cancel")}
         </button>
-        <button type="button" className="btn-secondary" data-commit="" disabled={scaleInvalid} onClick={() => { saveSheet(cfg); onClose(); }}>
-          {doc.layouts.length ? tr('Update Layout Sheet') : tr('Add Layout Sheet')}
-        </button>
-        <PdfExportButton source={doc} lang={uiLang} disabled={scaleInvalid || printsNothing} onExport={() => {
-          // Tiling is a one-file choice: Download keeps the sheet's own `tiledPrint` setting untouched
-          // (explicitly clicking Update/Add Layout Sheet saves `cfg.tiledPrint`).
-          if (doc.layouts.length) saveSheet({ ...cfg, tiledPrint: initial.tiledPrint });
-          onExportPdf(cfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined);
+        {!isPureModelLayout(baseSheet) && (
+          <button type="button" className="btn-secondary" data-commit="" disabled={scaleInvalid} onClick={() => { saveSheet(cfg); onClose(); }}>
+            {doc.layouts.length ? tr('Update Layout Sheet') : tr('Add Layout Sheet')}
+          </button>
+        )}
+        <PdfExportButton source={doc} lang={uiLang} disabled={scaleInvalid || printsNothing || Boolean(tiledWarning?.exceedsHardLimit)} onExport={() => {
+          // Downloading remembers choices without silently rewriting the sheet; for a real sheet with changed settings,
+          // pass `update` so App offers the one-click "Update sheet" receipt. Pure Model never prompts to overwrite a sheet.
+          const update =
+            doc.layouts.length && !isPureModelLayout(baseSheet) && effectiveCfg === cfg
+              ? sheetUpdateForPlot({ ...cfg, tiledPrint: baseSheet.tiledPrint }, buildFreshCfg(baseSheet, false))
+              : undefined;
+          onExportPdf(effectiveCfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined, effectivePlotArea, update);
           onClose();
         }}>
           {cfg.tiledPrint ? tr('Download Tiled PDF') : tr('Download Vector PDF')}
@@ -1756,12 +2416,12 @@ const BlockCreateModal: React.FC<{
   const action = useRef<HTMLButtonElement>(null);
   const [name, setName] = useState(() => initialDraft?.name || defaultBlockName(existingBlockNames, da));
   const [desc, setDesc] = useState(initialDraft?.desc ?? '');
-  const [base, setBase] = useState(() => initialDraft?.explicitBase
+  const [base, setBase] = usePanelState(() => initialDraft?.explicitBase
     ? { x: initialDraft.bx, y: initialDraft.by, explicit: true }
     : { ...defaultBase(), explicit: false });
   const { x: bx, y: by } = base;
-  const [convert, setConvert] = useState(initialDraft?.convert ?? true);
-  const [confirmRedefine, setConfirmRedefine] = useState(false);
+  const [convert, setConvert] = usePanelState(initialDraft?.convert ?? true);
+  const [confirmRedefine, setConfirmRedefine] = usePanelState(false);
 
   // The name is kept as typed ("Manometr"). A name that already exists in another letter case is that block.
   const { name: normalizedName, existing: alreadyExists } = resolveNewTableName(existingBlockNames, name);
@@ -1884,21 +2544,37 @@ const BlockInsertModal: React.FC<{
   defaultPos: Point2D;
   activeBeditBlock: string | null;
   onClose: () => void;
-  onInsert: (name: string, pos: Point2D, sx: number, sy: number, rotDeg: number) => void;
-  onStartPlace?: (name: string, sx: number, sy: number, rotDeg: number) => void;
+  onInsert: (name: string, pos: Point2D, sx: number, sy: number, rotDeg: number, fieldValues?: Record<string, string>) => void;
+  onStartPlace?: (name: string, sx: number, sy: number, rotDeg: number, fieldEntry?: { values: Record<string, string>; ask: boolean }) => void;
+  onStartPlaceMyBlock?: (entryId: string, sx: number, sy: number, rotDeg: number) => void;
   onOpenSymbolLibrary?: () => void;
-}> = ({ doc, defaultPos, activeBeditBlock, onClose, onInsert, onStartPlace, onOpenSymbolLibrary }) => {
+}> = ({ doc, defaultPos, activeBeditBlock, onClose, onInsert, onStartPlace, onStartPlaceMyBlock, onOpenSymbolLibrary }) => {
   const { tr, lang } = useUiI18n();
   // Exclude the active BEDIT block (and any block transitively referencing it) so self-referencing cycles cannot be created!
   const names = Object.keys(doc.blocks).filter(
     (n) => !activeBeditBlock || !blockReferencesTarget(doc.blocks, n, activeBeditBlock),
   );
-  const [selected, setSelected] = useState(names[0] ?? '');
-  const [px, setPx] = useState(Number(defaultPos.x.toFixed(2)));
-  const [py, setPy] = useState(Number(defaultPos.y.toFixed(2)));
-  const [sx, setSx] = useState(1);
-  const [sy, setSy] = useState(1);
-  const [rot, setRot] = useState(0);
+  // My Blocks (kept on this computer, in every drawing): placed on the canvas; values start with MY.
+  const allMyBlocks = useMyBlocks();
+  const myBlocks = onStartPlaceMyBlock ? allMyBlocks : [];
+  const MY = ':my:';
+  const [selected, setSelected] = usePanelState(names[0] ?? (myBlocks[0] ? `${MY}${myBlocks[0].id}` : ''));
+  const myId = selected.startsWith(MY) ? selected.slice(MY.length) : null;
+  const [px, setPx] = usePanelState(Number(defaultPos.x.toFixed(2)));
+  const [py, setPy] = usePanelState(Number(defaultPos.y.toFixed(2)));
+  const [sx, setSx] = usePanelState(1);
+  const [sy, setSy] = usePanelState(1);
+  const [rot, setRot] = usePanelState(0);
+  // insert-feltvaerdier-01: the block's fields, filled in before placing (constant ones are shown, not asked).
+  const blk = selected ? doc.blocks[selected] : undefined;
+  const fields = askedBlockFields(blk);
+  const constantFields = (blk?.attDefs ?? []).filter((a) => a.constant);
+  const [typed, setTyped] = usePanelState<Record<string, Record<string, string>>>({});
+  const [askEachCopy, setAskEachCopy] = usePanelState(readAskEachCopy);
+  const valuesFor = (name: string) => {
+    const own = typed[name] ?? {};
+    return Object.fromEntries(askedBlockFields(doc.blocks[name]).map((f) => [f.key, own[f.key] ?? f.defaultValue]));
+  };
 
   return (
     <>
@@ -1907,7 +2583,7 @@ const BlockInsertModal: React.FC<{
         <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-body grid-2">
-        {names.length === 0 ? (
+        {names.length === 0 && myBlocks.length === 0 ? (
           <p className="span-2 prop-hint">
             {lang === 'da' ? (activeBeditBlock
               ? `Ingen andre blokke kan indsættes i "${activeBeditBlock}". En blok må ikke indeholde sig selv.`
@@ -1926,6 +2602,15 @@ const BlockInsertModal: React.FC<{
                     {n} ({describeBlockContents(doc.blocks[n], lang)}){doc.blocks[n].description ? ` — ${doc.blocks[n].description}` : ''}
                   </option>
                 ))}
+                {myBlocks.length > 0 && (
+                  <optgroup label={tr('My Blocks', 'tekstfejl')}>
+                    {myBlocks.map((e) => (
+                      <option key={e.id} value={`${MY}${e.id}`}>
+                        {e.name} ({describeBlockContents(e.block, lang)} · {e.unit})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </label>
             <label>{tr("Insert X (for X,Y mode)")}<NumberInput value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
@@ -1933,12 +2618,45 @@ const BlockInsertModal: React.FC<{
             <label>{tr("Scale X")}<NumberInput step={0.1} value={sx} onChange={(e) => setSx(Number(e.target.value))} /></label>
             <label>{tr("Scale Y")}<NumberInput step={0.1} value={sy} onChange={(e) => setSy(Number(e.target.value))} /></label>
             <label className="span-2">{tr("Rotation (degrees)")}<NumberInput angle step={15} value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
+            {(fields.length > 0 || constantFields.length > 0) && (
+              <fieldset className="span-2 insert-fields" data-testid="insert-fields">
+                <legend>{tr("Field values of the new copy")}</legend>
+                {fields.map((f) => (
+                  <label key={f.key} className="insert-field-row">
+                    <span>
+                      {f.prompt}
+                      {f.prompt !== f.tag && <code className="insert-field-tag"> {f.tag}</code>}
+                      {f.invisible && <em className="insert-field-note"> · {tr("hidden on the drawing", "insert-field")}</em>}
+                    </span>
+                    <input
+                      type="text"
+                      data-testid={`insert-field-${f.key}`}
+                      value={valuesFor(selected)[f.key] ?? ''}
+                      placeholder={f.defaultValue}
+                      onChange={(e) => setTyped((t) => ({ ...t, [selected]: { ...(t[selected] ?? {}), [f.key]: e.target.value } }))}
+                    />
+                  </label>
+                ))}
+                {constantFields.map((a) => (
+                  <div key={`c:${a.tag}`} className="insert-field-row insert-field-fixed">
+                    <span>{a.tag}</span>
+                    <span>{a.defaultValue} <em className="insert-field-note">· {tr("fixed value", "insert-field")}</em></span>
+                  </div>
+                ))}
+                {fields.length > 0 && onStartPlace && (
+                  <label className="check-inline">
+                    <input type="checkbox" data-testid="insert-ask-each-copy" checked={askEachCopy} onChange={(e) => setAskEachCopy(e.target.checked)} />
+                    {tr("Ask for the values at each further copy (Enter keeps the last values)")}
+                  </label>
+                )}
+              </fieldset>
+            )}
           </>
         )}
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
-        {names.length === 0 && onOpenSymbolLibrary ? (
+        {names.length === 0 && myBlocks.length === 0 && onOpenSymbolLibrary ? (
           <button
             type="button"
             data-testid="insert-browse-symbols-btn"
@@ -1966,13 +2684,13 @@ const BlockInsertModal: React.FC<{
                 {tr("Symbol Library →")}
               </button>
             )}
-            {selected && onStartPlace && (
+            {selected && onStartPlace && !myId && (
               <button
                 type="button"
                 className="btn-secondary"
                 data-commit=""
                 onClick={() => {
-                  onInsert(selected, { x: px, y: py }, sx || 1, sy || 1, rot);
+                  onInsert(selected, { x: px, y: py }, sx || 1, sy || 1, rot, fields.length ? valuesFor(selected) : undefined);
                   onClose();
                 }}
               >
@@ -1984,15 +2702,18 @@ const BlockInsertModal: React.FC<{
               className="btn-primary"
               disabled={!selected}
               onClick={() => {
-                if (onStartPlace && selected) {
-                  onStartPlace(selected, sx || 1, sy || 1, rot);
+                const values = fields.length ? valuesFor(selected) : undefined;
+                if (myId && onStartPlaceMyBlock) {
+                  onStartPlaceMyBlock(myId, sx || 1, sy || 1, rot);
+                } else if (onStartPlace && selected) {
+                  onStartPlace(selected, sx || 1, sy || 1, rot, values ? { values, ask: askEachCopy } : undefined);
                 } else {
-                  onInsert(selected, { x: px, y: py }, sx || 1, sy || 1, rot);
+                  onInsert(selected, { x: px, y: py }, sx || 1, sy || 1, rot, values);
                 }
                 onClose();
               }}
             >
-              {onStartPlace ? tr("Place on Canvas →") : tr("Insert Block")}
+              {onStartPlace || myId ? tr("Place on Canvas →") : tr("Insert Block")}
             </button>
           </>
         )}
@@ -2046,15 +2767,15 @@ const HatchModal: React.FC<{
   onSave: (p: Partial<DrawingSettings>) => void;
 }> = ({ settings, initialTab = 'pattern', showGradient = false, onClose, onSave }) => {
   const { tr } = useUiI18n();
-  const [tab, setTab] = useState<'pattern' | 'gradient'>(showGradient ? initialTab : 'pattern');
-  const [pattern, setPattern] = useState<HatchPatternName>(settings.hatchPattern);
-  const [scale, setScale] = useState(settings.hatchScale);
-  const [angle, setAngle] = useState(settings.hatchAngle);
-  const [gStyle, setGStyle] = useState(settings.gradientStyle ?? 'linear');
-  const [gColor1, setGColor1] = useState(settings.gradientColor1 ?? '#0ea5e9');
-  const [gColor2, setGColor2] = useState(settings.gradientColor2 ?? '#1e3a8a');
-  const [gAngle, setGAngle] = useState(settings.gradientAngle ?? 45);
-  const [gOpacity, setGOpacity] = useState(Math.round((settings.gradientOpacity ?? 0.65) * 100));
+  const [tab, setTab] = usePanelState<'pattern' | 'gradient'>(showGradient ? initialTab : 'pattern');
+  const [pattern, setPattern] = usePanelState<HatchPatternName>(settings.hatchPattern);
+  const [scale, setScale] = usePanelState(settings.hatchScale);
+  const [angle, setAngle] = usePanelState(settings.hatchAngle);
+  const [gStyle, setGStyle] = usePanelState(settings.gradientStyle ?? 'linear');
+  const [gColor1, setGColor1] = usePanelState(settings.gradientColor1 ?? '#0ea5e9');
+  const [gColor2, setGColor2] = usePanelState(settings.gradientColor2 ?? '#1e3a8a');
+  const [gAngle, setGAngle] = usePanelState(settings.gradientAngle ?? 45);
+  const [gOpacity, setGOpacity] = usePanelState(Math.round((settings.gradientOpacity ?? 0.65) * 100));
 
   return (
     <>
@@ -2705,11 +3426,15 @@ const UnitsModal: React.FC<{
   ) => Promise<FileAssociationStatusResponse | null>;
   onOpenWindowsDefaultApps: (keptExts?: readonly string[], pendingExts?: readonly string[]) => void;
   onSaveSuppressDefaultAppPrompt: (suppressed: boolean) => void;
-  onSaveSettings: (p: Partial<DrawingSettings>) => void;
+  onSaveSettings: (p: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean }) => void;
   onOpenDimStyles?: () => void;
+  isEmptyDrawing?: boolean;
+  hasExistingDims?: boolean;
 }> = ({
   settings,
   dimStyle,
+  isEmptyDrawing = false,
+  hasExistingDims = false,
   defaultDrawingFormat, startup, onSaveStartup, focusUnits,
   showPreviewFeatures,
   hiddenRibbonTabs,
@@ -2746,6 +3471,7 @@ const UnitsModal: React.FC<{
   const { tr: __tr, lang } = useUiI18n();
   const da = lang === 'da';
   const [s, setS] = useState<DrawingSettings>({ ...settings });
+  const [adaptUnitSizes, setAdaptUnitSizes] = useState(false);
   const [startupDraft, setStartupDraft] = useState(startup);
   const unitsRef = useRef<HTMLSelectElement>(null);
   useEffect(() => {
@@ -2893,7 +3619,7 @@ const UnitsModal: React.FC<{
       onSaveSuppressDefaultAppPrompt(suppressPrompt);
     }
     if (startupDraft && startupDraft !== startup) onSaveStartup?.(startupDraft);
-    onSaveSettings(safeS);
+    onSaveSettings(safeS, adaptUnitSizes ? { adaptSizes: true } : undefined);
   };
 
   return (
@@ -2995,6 +3721,11 @@ const UnitsModal: React.FC<{
           <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
             {__tr("By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal CNC/CAM, Split Parts, Scripts &amp; Macros (LISP/.scr/JS), Tables/GD&amp;T &amp; DXF Laser Cleanup while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.")}
           </p>
+          {previewEnabled && (
+            <p className="prop-hint" style={{ margin: '0 0 6px' }} data-testid="settings-preview-laser-heal">
+              {__tr("Laser-Heal: click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.")}
+            </p>
+          )}
           {previewEnabled && onSaveAcademyMode && (
             <div className="settings-preview-sub" data-testid="settings-academy-mode">
               <label className="check-inline">
@@ -3413,7 +4144,28 @@ const UnitsModal: React.FC<{
         <div className="span-2 prop-section-title" style={{ marginTop: 6 }}>{__tr("Drawing Units & Drafting Aids")}</div>
         <label>
           {__tr("Units")}
-          <select data-autofocus={focusUnits ? 'true' : undefined} ref={unitsRef} value={s.units} onChange={(e) => setS({ ...s, units: e.target.value as CadUnit })}>
+          <select
+            data-autofocus={focusUnits ? 'true' : undefined}
+            data-testid="settings-units-select"
+            ref={unitsRef}
+            value={s.units}
+            onChange={(e) => {
+              const nextUnit = e.target.value as CadUnit;
+              if (isEmptyDrawing && nextUnit !== s.units) {
+                const defs = createDefaultSettings(nextUnit);
+                setS({
+                  ...s,
+                  units: nextUnit,
+                  precision: defs.precision,
+                  gridSpacing: defs.gridSpacing,
+                  snapSpacing: defs.snapSpacing,
+                });
+              } else {
+                setS({ ...s, units: nextUnit });
+              }
+              setAdaptUnitSizes(false);
+            }}
+          >
             <option value="mm">{__tr("Millimeters (mm)")}</option>
             <option value="cm">{__tr("Centimeters (cm)")}</option>
             <option value="m">{__tr("Meters (m)")}</option>
@@ -3424,16 +4176,10 @@ const UnitsModal: React.FC<{
         <label>{__tr("Display Precision (decimals)")}<NumberInput min={0} max={6} value={s.precision} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, precision: Number.isFinite(v) ? Math.max(0, Math.min(6, Math.round(v))) : 2 }); }} /></label>
         {s.units !== settings.units && (() => {
           const unitToMm: Record<CadUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
-          const typicalGrid: Record<CadUnit, { grid: number; snap: number }> = {
-            mm: { grid: 10, snap: 5 },
-            cm: { grid: 1, snap: 0.5 },
-            m: { grid: 0.1, snap: 0.05 },
-            in: { grid: 1, snap: 0.25 },
-            ft: { grid: 1, snap: 0.25 },
-          };
+          const unitDefs = createDefaultSettings(s.units);
+          const typical = { grid: unitDefs.gridSpacing, snap: unitDefs.snapSpacing };
           const factor = unitToMm[settings.units] / unitToMm[s.units];
           const factorText = Number(factor.toPrecision(6)).toString();
-          const typical = typicalGrid[s.units];
           const matchesTypical = s.gridSpacing === typical.grid && s.snapSpacing === typical.snap;
           return (
             <div
@@ -3453,21 +4199,45 @@ const UnitsModal: React.FC<{
               }}
             >
               <div>
-                <strong>{settings.units} → {s.units}</strong> · {__tr("Changing units does not scale geometry.")}
+                <strong>{settings.units} → {s.units}</strong> ·{' '}
+                {isEmptyDrawing
+                  ? __tr("Empty drawing: dimension style, text height, grid and default lengths will match the new unit.")
+                  : __tr("Changing units does not scale geometry.")}
               </div>
-              <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
-                {__tr("Existing coordinates and grid numbers keep their values. Use SCALE to resize geometry")} (×{factorText}).
-              </div>
-              {!matchesTypical && (
-                <div>
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    style={{ padding: '3px 8px', fontSize: 11 }}
-                    onClick={() => setS({ ...s, gridSpacing: typical.grid, snapSpacing: typical.snap })}
-                  >
-                    {__tr("Set typical grid")} ({typical.grid} / {typical.snap} {s.units})
-                  </button>
+              {!isEmptyDrawing && (
+                <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
+                  {__tr("Existing coordinates and grid numbers keep their values. Use SCALE to resize geometry")} (×{factorText}).
+                </div>
+              )}
+              {!isEmptyDrawing && (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                  {hasExistingDims && (
+                    <label className="check-inline" style={{ margin: 0, fontSize: 11 }}>
+                      <input
+                        type="checkbox"
+                        data-testid="settings-adapt-unit-sizes"
+                        checked={adaptUnitSizes}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setAdaptUnitSizes(checked);
+                          if (checked) {
+                            setS({ ...s, gridSpacing: typical.grid, snapSpacing: typical.snap, precision: unitDefs.precision });
+                          }
+                        }}
+                      />
+                      <span>{__tr("Match dimension style, text and grid to")} {s.units}</span>
+                    </label>
+                  )}
+                  {!matchesTypical && !adaptUnitSizes && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      style={{ padding: '3px 8px', fontSize: 11 }}
+                      onClick={() => setS({ ...s, gridSpacing: typical.grid, snapSpacing: typical.snap })}
+                    >
+                      {__tr("Set typical grid")} ({typical.grid} / {typical.snap} {s.units})
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -3612,14 +4382,15 @@ const MTextModal: React.FC<{
           : units === 'cm'
             ? 'CENTIMETERS'
             : 'MILLIMETERS';
-  const initH = defaultHeight > 0 ? defaultHeight : units === 'in' ? 0.125 : 12;
+  const initH = defaultHeight > 0 ? defaultHeight : defaultTextHeightForUnits(units);
   const [text, setText] = useState(initialDraft?.text ?? stashed.text ?? `NOTE:\nALL DIMENSIONS IN ${unitWord}`);
+  const textEditor = useFieldHistory(text, setText, false, true);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const [px, setPx] = useState(initialDraft?.px ?? stashed.px ?? Number(defaultPos.x.toFixed(3)));
-  const [py, setPy] = useState(initialDraft?.py ?? stashed.py ?? Number(defaultPos.y.toFixed(3)));
-  const [height, setHeight] = useState(initialDraft?.height ?? stashed.height ?? initH);
-  const [width, setWidth] = useState(initialDraft?.width ?? stashed.width ?? Number((initH * 15).toFixed(3)));
-  const [rot, setRot] = useState(initialDraft?.rot ?? stashed.rot ?? 0);
+  const [px, setPx] = usePanelState(initialDraft?.px ?? stashed.px ?? Number(defaultPos.x.toFixed(3)));
+  const [py, setPy] = usePanelState(initialDraft?.py ?? stashed.py ?? Number(defaultPos.y.toFixed(3)));
+  const [height, setHeight] = usePanelState(initialDraft?.height ?? stashed.height ?? initH);
+  const [width, setWidth] = usePanelState(initialDraft?.width ?? stashed.width ?? Number((initH * 15).toFixed(3)));
+  const [rot, setRot] = usePanelState(initialDraft?.rot ?? stashed.rot ?? 0);
   const [placeBlock, setPlaceBlock] = useState<string | null>(null);
   useEffect(() => {
     if (!placementBlockedReason(doc)) setPlaceBlock(null);
@@ -3638,7 +4409,7 @@ const MTextModal: React.FC<{
     const selected = text.slice(start, end);
     const inner = selected.length > 0 ? selected : fallbackInner;
     const next = `${text.slice(0, start)}${before}${inner}${after}${text.slice(end)}`;
-    setText(next);
+    textEditor.edit(next);
     requestAnimationFrame(() => {
       el.focus();
       const caret = start + before.length + inner.length + after.length;
@@ -3662,7 +4433,7 @@ const MTextModal: React.FC<{
         </div>
         <label className="span-2">
           {tr("Text Content (supports CAD \\L, \\f|b1|i1;, \\Snum/den; & bullets)")}
-          <textarea ref={textareaRef} rows={4} value={text} onChange={(e) => setText(e.target.value)} />
+          <textarea ref={textareaRef} rows={4} value={text} {...textEditor.handlers} />
         </label>
         <label>{tr("Position X")}<NumberInput step="any" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
         <label>{tr("Position Y")}<NumberInput step="any" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
@@ -3770,6 +4541,7 @@ const HelpModal: React.FC<{
   onClose: () => void;
   onRunCommand?: (cmd: string) => void;
   onOpenFeedback?: (mode?: 'bug' | 'feature') => void;
+  onEnablePreview?: () => void;
   /** Open with this guide expanded (e.g. from the Script Console's Help button). */
   initialArticleId?: string;
 }> = ({
@@ -3778,6 +4550,7 @@ const HelpModal: React.FC<{
   onClose,
   onRunCommand,
   onOpenFeedback,
+  onEnablePreview,
   initialArticleId,
 }) => {
   const { tr: __tr } = useUiI18n();
@@ -3830,17 +4603,17 @@ const HelpModal: React.FC<{
     [q, showPreviewFeatures, helpLang, helpLocaleRev],
   );
   const isSearching = q.trim().length > 0;
-  const fnSearch = useMemo(() => searchHelpFunctions(q, functions, placeCtx), [q, functions, placeCtx]);
-  // With Preview off, say so when the best match is a Preview tool instead of showing nothing.
-  const previewHits = useMemo(() => {
-    if (showPreviewFeatures || !isSearching) return [];
+  // Preview-only functions for checking exact Preview command/alias searches while Preview is off.
+  const previewExtraFunctions = useMemo(() => {
+    if (showPreviewFeatures) return [];
     const pctx = { ...placeCtx, showPreviewFeatures: true };
-    const extra = getHelpFunctions(pctx).filter((f) => !fnById.has(f.id));
-    const res = searchHelpFunctions(q, extra, pctx);
-    const top = [res.best, ...res.alternatives].filter((h): h is NonNullable<typeof h> => Boolean(h));
-    const bar = fnSearch.best ? fnSearch.best.score * 0.8 : 0;
-    return top.filter((h) => h.score >= bar).slice(0, 3);
-  }, [showPreviewFeatures, isSearching, placeCtx, fnById, q, fnSearch.best]);
+    return getHelpFunctions(pctx).filter((f) => !fnById.has(f.id));
+  }, [showPreviewFeatures, placeCtx, fnById, helpLocaleRev]);
+  const fnSearch = useMemo(
+    () => searchHelpFunctionsWithPreview(q, functions, placeCtx, previewExtraFunctions),
+    [q, functions, placeCtx, previewExtraFunctions],
+  );
+  const previewHits = fnSearch.previewHits;
   const allVideos = useMemo(() => getVisibleHelpVideos(showPreviewFeatures, helpLang), [showPreviewFeatures, helpLang, helpLocaleRev]);
   const videoFor = (id: string) => allVideos.find((v) => v.academyCommand === id) ?? allVideos.find((v) => v.relatedCommands[0] === id);
 
@@ -3872,9 +4645,9 @@ const HelpModal: React.FC<{
   }, []);
   const listedSections = fullList ? visibleSections : visibleSections.slice(0, 3);
 
-  // The function shown in the answer card: the user's pick, else the best search answer, else the first in the list.
+  // The function shown in the answer card: the user's pick, else the top search answer, else the first in the list.
   const fallback = isSearching
-    ? fnSearch.best?.fn ?? previewHits[0]?.fn
+    ? fnSearch.top?.fn
     : visibleSections[0]?.items[0]?.fn;
   const pickedFn = picked ? fnById.get(picked.id) ?? previewHits.find((h) => h.fn.id === picked.id)?.fn : undefined;
   const cardFnBase = pickedFn ?? fallback;
@@ -4223,6 +4996,13 @@ const HelpModal: React.FC<{
               ))}
               {isSearching && (
                 <>
+                  {fnSearch.previewPromoted && previewHits.length > 0 && (
+                    <section className="help-fn-section help-fn-best" aria-label={__tr("Only with Preview features (off now)")}>
+                      <h4 className="help-section-heading">{__tr("Only with Preview features (off now)")}</h4>
+                      <p className="help-card-note">{__tr("These tools are Preview features. Turn on Preview features in Settings to get their buttons.")}</p>
+                      <div className="help-fn-list single">{previewHits.map((h) => rowFor(h.fn))}</div>
+                    </section>
+                  )}
                   {fnSearch.best ? (
                     <section className="help-fn-section help-fn-best" aria-label={__tr("Best answer")}>
                       <h4 className="help-section-heading">{__tr("Best answer")}</h4>
@@ -4240,7 +5020,7 @@ const HelpModal: React.FC<{
                       <div className="help-fn-list single">{fnSearch.alternatives.map((h) => rowFor(h.fn))}</div>
                     </section>
                   )}
-                  {previewHits.length > 0 && (
+                  {!fnSearch.previewPromoted && previewHits.length > 0 && (
                     <section className="help-fn-section" aria-label={__tr("Only with Preview features (off now)")}>
                       <h4 className="help-section-heading">{__tr("Only with Preview features (off now)")}</h4>
                       <p className="help-card-note">{__tr("These tools are Preview features. Turn on Preview features in Settings to get their buttons.")}</p>
@@ -4302,6 +5082,7 @@ const HelpModal: React.FC<{
                   video={videoFor(cardFn.id)}
                   canRun={Boolean(onRunCommand) && !cardIsPreviewOnly}
                   previewOff={cardIsPreviewOnly}
+                  onEnablePreview={onEnablePreview}
                   onShow={showOnRibbon}
                   onRun={(fn) => fn.command && launchCmd(fn.command.name)}
                   onVideo={handleExternalLinkClick}
@@ -4569,19 +5350,33 @@ const TableModal: React.FC<{
   const draft = useDialogDraft<{ title: string; rows: number; cols: number; th: number; cells: string[][] }>('TABLE');
   const [title, setTitle] = useState(draft.title ?? '');
   const [placeBlock, setPlaceBlock] = useState('');
-  const [rows, setRows] = useState(draft.rows ?? 4);
-  const [cols, setCols] = useState(draft.cols ?? 3);
+  const [rows, setRows] = usePanelState(draft.rows ?? 4);
+  const [cols, setCols] = usePanelState(draft.cols ?? 3);
   const px = Number(defaultPos.x.toFixed(3));
   const py = Number(defaultPos.y.toFixed(3));
-  const initTh = defaultHeight > 0 ? Number((defaultHeight * 0.8).toFixed(4)) : 8;
-  const [th, setTh] = useState(draft.th ?? initTh);
-  const [cells, setCells] = useState<string[][]>(draft.cells ?? [
-    // tekstfejl-samlekort-2 item 12: the default headers in the UI language (Danish keeps POS., BESKRIVELSE, ANTAL).
-    ['ITEM', 'DESCRIPTION', 'QTY'].map((h) => trUi(h, uiLang, 'tableHeader')),
+  const initTh = defaultHeight > 0 ? Number((defaultHeight * 0.8).toFixed(4)) : Number((defaultTextHeightForUnits(doc.settings.units) * 0.8).toFixed(4));
+  const [th, setTh] = usePanelState(draft.th ?? initTh);
+  // tekstfejl-samlekort-2 item 12: the default headers in the UI language (Danish keeps POS., BESKRIVELSE, ANTAL).
+  const defaultHeaders = ['ITEM', 'DESCRIPTION', 'QTY'].map((h) => trUi(h, uiLang, 'tableHeader'));
+  const prevDefaultHeadersRef = useRef<string[] | null>(draft.cells ? null : defaultHeaders);
+  const [cells, setCells] = usePanelState<string[][]>(draft.cells ?? [
+    defaultHeaders,
     ['1', '', ''],
     ['2', '', ''],
     ['3', '', ''],
   ]);
+  useEffect(() => {
+    const prevHeaders = prevDefaultHeadersRef.current;
+    if (!prevHeaders) return;
+    if (defaultHeaders.every((h, idx) => h === prevHeaders[idx])) return;
+    prevDefaultHeadersRef.current = defaultHeaders;
+    setCells((prev) => {
+      if (!prev[0] || prev[0].length !== prevHeaders.length || !prev[0].every((v, idx) => v === prevHeaders[idx])) {
+        return prev;
+      }
+      return [defaultHeaders, ...prev.slice(1)];
+    });
+  }, [uiLang]);
   const csvInput = useRef<HTMLInputElement>(null);
 
   const resizeCells = (r: number, c: number) => {
@@ -4683,7 +5478,9 @@ const TableModal: React.FC<{
               textHeight: effTh,
               title: title.trim() || undefined,
             };
-            const evaluated = evaluateTableFormulas(rawTbl);
+            const evaluated = evaluateTableFormulas(rawTbl, {
+              decimalSeparator: tableDefaultDecimalSeparator(doc.dimStyle?.decimalSeparator, uiLang),
+            });
             const autoColWidths = Array.from({ length: cols }, (_, ci) => {
               const maxChars = Math.max(4, ...evaluated.cells.map((row) => (row[ci] ?? '').length));
               // Shown letters are about 0.77 × height wide (capitals of the text height); keep a quarter more room.

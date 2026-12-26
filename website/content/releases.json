@@ -78,8 +78,8 @@
           "tagEn": "Numbers",
           "tagDa": "Tal",
           "commands": ["SCALE", "ROTATE"],
-          "en": "Number fields in Properties, 2D Nesting, CAM Studio, AI → Laser and other dialogs read 12,5 as 12.5 in every UI language; before, they silently gave 125. A number typed in the field at the cursor is read like on the command line: SCALE 2 scales by 2 instead of 0.02, and ROTATE Copy turns by the typed degrees.",
-          "da": "Talfelter i Egenskaber, 2D Nesting, CAM Studio, AI → Laser og andre dialoger læser 12,5 som 12,5 på alle sprog; før gav de 125 uden besked. Et tal skrevet i feltet ved markøren læses som på kommandolinjen: SCALE 2 skalerer med 2 i stedet for 0,02, og ROTATE Copy drejer med de skrevne grader."
+          "en": "Number fields in Properties, 2D Nesting, CAM Studio, Illustrator → Laser and other dialogs read 12,5 as 12.5 in every UI language; before, they silently gave 125. A number typed in the field at the cursor is read like on the command line: SCALE 2 scales by 2 instead of 0.02, and ROTATE Copy turns by the typed degrees.",
+          "da": "Talfelter i Egenskaber, 2D Nesting, CAM Studio, Illustrator → Laser og andre dialoger læser 12,5 som 12,5 på alle sprog; før gav de 125 uden besked. Et tal skrevet i feltet ved markøren læses som på kommandolinjen: SCALE 2 skalerer med 2 i stedet for 0,02, og ROTATE Copy drejer med de skrevne grader."
         },
         {
           "tagEn": "DWG",
@@ -161,8 +161,8 @@
           "tagEn": "Laser",
           "tagDa": "Laser",
           "commands": ["AILASER", "LASERCLEAN"],
-          "en": "AI → Laser holds inner stencil islands through neighbouring islands (Hold inner islands via neighbours, on by default) and stays responsive on large stencils. Laser Clean says what it leaves after Apply to Drawing.",
-          "da": "AI → Laser holder indre øer i stencilen fast via nabo-øer (Hold indre øer via naboøer, slået til som standard) og svarer hurtigt på store stencils. Laser Clean fortæller, hvad den efterlader efter Anvend på tegning."
+          "en": "Illustrator → Laser holds inner stencil islands through neighbouring islands (Hold inner islands via neighbours, on by default) and stays responsive on large stencils. Laser Clean says what it leaves after Apply to Drawing.",
+          "da": "Illustrator → Laser holder indre øer i stencilen fast via nabo-øer (Hold indre øer via naboøer, slået til som standard) og svarer hurtigt på store stencils. Laser Clean fortæller, hvad den efterlader efter Anvend på tegning."
         },
         {
           "tagEn": "Interface",
@@ -907,8 +907,8 @@
           "commands": [
             "AILASER"
           ],
-          "en": "Use Show changes in AI → Laser Studio to highlight edits to an Illustrator drawing. Select a change in the list to zoom to it in both previews.",
-          "da": "Brug Vis ændringer i AI → Laser Studio til at fremhæve rettelser i en Illustrator-tegning. Vælg en ændring på listen for at se stedet før og efter rettelsen."
+          "en": "Use Show changes in Illustrator → Laser Studio to highlight edits to an Illustrator drawing. Select a change in the list to zoom to it in both previews.",
+          "da": "Brug Vis ændringer i Illustrator → Laser Studio til at fremhæve rettelser i en Illustrator-tegning. Vælg en ændring på listen for at se stedet før og efter rettelsen."
         },
         {
           "tagEn": "Feedback",
@@ -966,19 +966,19 @@
       "version": "1.0.0-beta.11",
       "date": "2026-12-09",
       "status": "released",
-      "headlineEn": "AI → Laser Studio (Core), Flexible DXF Engraving, Store-Managed Updates & 38-Video Catalog",
-      "headlineDa": "AI → Laser Studio (Core), fleksibel DXF-gravering, Microsoft Store-opdateringer & 38 videoguides",
-      "headlinePreEn": "AI → Laser Studio, Flexible DXF Engraving & Store-Managed Updates (in preparation)",
-      "headlinePreDa": "AI → Laser Studio, fleksibel DXF-gravering & Store-opdateringer (under klargøring)",
-      "summaryEn": "Graduates Adobe Illustrator (.ai) import and AI → Laser Studio into the default Core UI, upgrades DXF Engraving with click-to-place positioning, placement rules, filename trimming, extra batch text, and synchronized full-browser before/after & split-slider vector preview, adds native Microsoft Store MSIX detection so Store installs route updates cleanly through Microsoft Store, and launches a searchable /videos/ catalog with all 38 video guides.",
-      "summaryDa": "Gør Adobe Illustrator (.ai)-import og AI → Laser Studio aktive som standard i værktøjslinjen, opgraderer DXF-gravering med klik-for-at-placere, placeringsregler, filnavns-trimning, ekstra batch-tekst og fuldskærms synkroniseret før/efter- & slider-forhåndsvisning, tilføjer indbygget Microsoft Store MSIX-detektion så Store-installationer opdaterer direkte gennem Microsoft Store, og lancerer et søgbart /da/videos/-katalog med alle 38 videoguides.",
+      "headlineEn": "Illustrator → Laser Studio (Core), Flexible DXF Engraving, Store-Managed Updates & 38-Video Catalog",
+      "headlineDa": "Illustrator → Laser Studio (Core), fleksibel DXF-gravering, Microsoft Store-opdateringer & 38 videoguides",
+      "headlinePreEn": "Illustrator → Laser Studio, Flexible DXF Engraving & Store-Managed Updates (in preparation)",
+      "headlinePreDa": "Illustrator → Laser Studio, fleksibel DXF-gravering & Store-opdateringer (under klargøring)",
+      "summaryEn": "Graduates Adobe Illustrator (.ai) import and Illustrator → Laser Studio into the default Core UI, upgrades DXF Engraving with click-to-place positioning, placement rules, filename trimming, extra batch text, and synchronized full-browser before/after & split-slider vector preview, adds native Microsoft Store MSIX detection so Store installs route updates cleanly through Microsoft Store, and launches a searchable /videos/ catalog with all 38 video guides.",
+      "summaryDa": "Gør Adobe Illustrator (.ai)-import og Illustrator → Laser Studio aktive som standard i værktøjslinjen, opgraderer DXF-gravering med klik-for-at-placere, placeringsregler, filnavns-trimning, ekstra batch-tekst og fuldskærms synkroniseret før/efter- & slider-forhåndsvisning, tilføjer indbygget Microsoft Store MSIX-detektion så Store-installationer opdaterer direkte gennem Microsoft Store, og lancerer et søgbart /da/videos/-katalog med alle 38 videoguides.",
       "highlights": [
         {
-          "tagEn": "AI → Laser Studio (Core)",
-          "tagDa": "AI → Laser Studio (Core)",
+          "tagEn": "Illustrator → Laser Studio (Core)",
+          "tagDa": "Illustrator → Laser Studio (Core)",
           "commands": ["AIIMPORT", "AILASER"],
-          "en": "Adobe Illustrator (.ai) vector/layer import and AI → Laser Studio are now graduated into the default Core Ribbon and F1 Help — ready for laser cut-prep with automatic bridges, thin-web QA, and synchronized before/after preview.",
-          "da": "Adobe Illustrator (.ai)-import og AI → Laser Studio er nu gradueret til den aktive standard-værktøjslinje og F1 Hjælp — klar til laserskæring med automatiske broer, tyndvægs-QA og synkroniseret før/efter-forhåndsvisning."
+          "en": "Adobe Illustrator (.ai) vector/layer import and Illustrator → Laser Studio are now graduated into the default Core Ribbon and F1 Help — ready for laser cut-prep with automatic bridges, thin-web QA, and synchronized before/after preview.",
+          "da": "Adobe Illustrator (.ai)-import og Illustrator → Laser Studio er nu gradueret til den aktive standard-værktøjslinje og F1 Hjælp — klar til laserskæring med automatiske broer, tyndvægs-QA og synkroniseret før/efter-forhåndsvisning."
         },
         {
           "tagEn": "Flexible DXF Engraving",
@@ -1042,8 +1042,8 @@
           "da": "Regioner, 2D Boolean-operationer (UNION, SUBTRACT, INTERSECT), GRADIENT, SUPERHATCH, SKETCH, BLEND og SPLINECV er nu aktive som standard i værktøjslinjen og F1 Hjælp med DXF-sikre udfyldningstolerancer."
         },
         {
-          "tagEn": "AI → Laser Studio (Preview)",
-          "tagDa": "AI → Laser Studio (Preview)",
+          "tagEn": "Illustrator → Laser Studio (Preview)",
+          "tagDa": "Illustrator → Laser Studio (Preview)",
           "commands": ["OPTIONS", "HELP"],
           "en": "Added Adobe Illustrator (.ai) import and AI-to-Laser Studio under Settings → Preview — featuring automatic island/bridge generation, thin-web QA, and a full-browser synchronized before/after & split-slider vector preview.",
           "da": "Tilføjet Adobe Illustrator (.ai)-import og AI-til-Laser Studio under Indstillinger → Preview — med automatisk ø-/bro-generering, tyndvægs-QA samt fuldskærms synkroniseret før/efter- og slider-vektorforhåndsvisning."

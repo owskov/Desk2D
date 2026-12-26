@@ -80,11 +80,13 @@ interface PairResult {
 
 /**
  * Time limits for one check, so a test stays well inside its timeout on a saturated PC: pairs beyond GROWTH_MIN_PAIRS
- * are taken only while the check has run less than GROWTH_PAIRS_BUDGET_MS, and extra pairs while the ratio is over
- * the limit only while it has run less than GROWTH_BUDGET_MS.
+ * are taken only while the measured pairs have run less than GROWTH_PAIRS_BUDGET_MS, and extra pairs while the ratio
+ * is over the limit only while they have run less than GROWTH_BUDGET_MS. Heavy operations (50-400 ms/run) still need
+ * enough budget to reach GROWTH_USUAL_PAIRS so the pair-ratio median activates, and to take recovery pairs after a
+ * transient load burst.
  */
-const GROWTH_PAIRS_BUDGET_MS = 2000;
-const GROWTH_BUDGET_MS = 5000;
+const GROWTH_PAIRS_BUDGET_MS = 6000;
+const GROWTH_BUDGET_MS = 15000;
 
 /**
  * Times `top` and `bottom` in interleaved pairs under the same load and returns best(top) / best(bottom), taking
@@ -103,7 +105,6 @@ function timePair<A, B>(
   minSampleMs: number,
   equalize: boolean,
 ): PairResult {
-  const started = performance.now();
   const sample = <T>(op: TimedOp<T, unknown>, reps: number): number => {
     const runs = reps * op.factor;
     const inputs: T[] = [];
@@ -126,6 +127,8 @@ function timePair<A, B>(
   };
   const eTop = estimate(top);
   const eBottom = estimate(bottom);
+  // Start the pair time budget after calibration so heavy operations do not spend their budget before pair 0.
+  const started = performance.now();
   const small: GrowthSamples = { reps: eBottom.reps, times: [], best: eBottom.perRun };
   const big: GrowthSamples = { reps: eTop.reps, times: [], best: eTop.perRun };
   const fitReps = (): void => {
@@ -133,7 +136,11 @@ function timePair<A, B>(
     const windowMs = Math.max(minSampleMs, big.best, small.best);
     const fit = (perRun: number): number => Math.min(MAX_REPS, Math.max(1, Math.round(windowMs / perRun)));
     big.reps = fit(big.best);
-    small.reps = fit(small.best);
+    // Cap small.reps so a one-off spike in estimate(top) on a busy PC cannot blow up small's batch size and burn
+    // the pair budget, while still meeting minSampleMs and equalizing any ratio up to maxRatio.
+    const minSmallReps = Math.min(MAX_REPS, Math.max(1, Math.round(minSampleMs / small.best)));
+    const maxUsefulSmallReps = Math.max(minSmallReps, Math.ceil(maxRatio) * big.reps);
+    small.reps = Math.min(fit(small.best), maxUsefulSmallReps);
   };
   const take = <T>(into: GrowthSamples, op: TimedOp<T, unknown>): void => {
     const perRunMs = sample(op, into.reps) / into.reps;
@@ -147,12 +154,15 @@ function timePair<A, B>(
   // big size, so it raises both. The median of fewer pairs is too noisy to count (it hid a quadratic mutant once).
   // Cheaper-than checks use fastest against fastest only: there the costly side times the longer window, so load
   // already pushes the ratio down, and a noisy costly sample would pull the median down further and hide a regression.
-  // The 0.05 ms floor keeps timer jitter on a near-zero run from inflating the ratio.
+  // The 0.05 ms timer-jitter floor applies to the timed sample window (shared across `small.reps` runs), so per-run
+  // jitter scales down with `small.reps`. Keeping the floor unscaled clamped sub-0.05 ms operations up to 0.05 ms even
+  // when batched into a >= 15 ms window, hiding quadratic mutants on fast cache-resident inputs.
   const ratioOf = (): number => {
+    const floor = 0.05 / Math.max(1, small.reps);
     const fastest = (s: GrowthSamples): number => Math.min(...s.times);
-    const bestRatio = fastest(big) / Math.max(fastest(small), 0.05);
+    const bestRatio = fastest(big) / Math.max(fastest(small), floor);
     if (!equalize || big.times.length < GROWTH_USUAL_PAIRS) return bestRatio;
-    const pairRatios = big.times.map((t, i) => t / Math.max(small.times[i], 0.05)).sort((x, y) => x - y);
+    const pairRatios = big.times.map((t, i) => t / Math.max(small.times[i], floor)).sort((x, y) => x - y);
     const mid = pairRatios.length >> 1;
     const median = pairRatios.length % 2 ? pairRatios[mid] : (pairRatios[mid - 1] + pairRatios[mid]) / 2;
     return Math.min(bestRatio, median);
@@ -190,16 +200,30 @@ export function measureGrowth<T, R>(check: GrowthCheck<T, R>): GrowthResult<R> {
 
   // Untimed warm-up at both sizes, so JIT compilation and one-time setup are not charged to a measured run.
   const resultSmall = check.measure(check.prepare(nSmall), nSmall);
+  const warmBigStart = performance.now();
   const resultBig = check.measure(check.prepare(nBig), nBig);
+  const warmBigMs = performance.now() - warmBigStart;
   check.check?.(resultSmall, nSmall);
   check.check?.(resultBig, nBig);
+
+  const minSampleMs = check.minSampleMs ?? 15;
+  // Fast operations (< minSampleMs) can still sit in Ignition/Maglev (or mid-reopt after earlier tests in the same
+  // file deoptimized shared helpers) after a single warm-up call. Warm both sizes equally for a short untimed window
+  // so estimate() and pair 0 measure steady-state JIT code on both sides.
+  if (warmBigMs < minSampleMs) {
+    const warmUntil = performance.now() + Math.min(minSampleMs * 2, 30);
+    for (let w = 0; w < 16 && performance.now() < warmUntil; w++) {
+      check.measure(check.prepare(nSmall), nSmall);
+      check.measure(check.prepare(nBig), nBig);
+    }
+  }
 
   const op = (n: number): TimedOp<T, R> => ({
     prepare: () => check.prepare(n),
     measure: (input) => check.measure(input, n),
     factor: mutantFactor(n),
   });
-  const r = timePair(op(nBig), op(nSmall), maxRatio, check.minSampleMs ?? 15, true);
+  const r = timePair(op(nBig), op(nSmall), maxRatio, minSampleMs, true);
   return { ...r, maxRatio, resultSmall, resultBig };
 }
 

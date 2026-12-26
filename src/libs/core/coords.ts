@@ -126,13 +126,70 @@ function readMixedNumber(s: string): number | null | undefined {
 }
 
 /**
+ * Architectural feet-and-inches notation in inch or foot drawings: "6'2\"", "6'-2\"", "6'2-1/2\"", "6'", "2-1/2\"", "-6'2\"".
+ * Returns undefined for non-imperial drawings or text without ' / ", and null for malformed feet-inch text.
+ */
+function parseImperialInchPart(raw: string): number | null {
+  const s = raw.trim();
+  if (!s) return 0;
+  const mixed = /^(\d+)(?:\s*-\s*|\s+)(\d+)\/(\d+)$/.exec(s);
+  if (mixed) {
+    const whole = Number(mixed[1]);
+    const num = Number(mixed[2]);
+    const den = Number(mixed[3]);
+    if (den === 0 || num >= den) return null;
+    return whole + num / den;
+  }
+  const simpleFrac = /^(\d+)\/(\d+)$/.exec(s);
+  if (simpleFrac) {
+    const num = Number(simpleFrac[1]);
+    const den = Number(simpleFrac[2]);
+    return den === 0 ? null : num / den;
+  }
+  if (/^\d+(?:\.\d+)?$/.test(s)) {
+    const v = Number(s);
+    return Number.isFinite(v) ? v : null;
+  }
+  return null;
+}
+
+function readFeetInches(raw: string): number | null | undefined {
+  const units = currentInputUnits();
+  if (!isImperialUnits(units)) return undefined;
+  const s = raw.replace(/′/g, "'").replace(/″/g, '"').trim();
+  if (!s.includes("'") && !s.includes('"')) return undefined;
+  // Never intercept transparent commands like 'ORTHO or quoted strings without a leading digit.
+  const ftMatch = /^([-+]?)(\d+(?:\.\d+)?)'(?:(?:\s*-\s*|\s*)([^'"]+?)?"?)?$/.exec(s);
+  if (ftMatch) {
+    const sign = ftMatch[1] === '-' ? -1 : 1;
+    const feet = Number(ftMatch[2]);
+    if (!Number.isFinite(feet)) return null;
+    const inchText = (ftMatch[3] ?? '').trim();
+    const inches = inchText ? parseImperialInchPart(inchText) : 0;
+    if (inches === null) return null;
+    return units === 'ft' ? sign * (feet + inches / 12) : sign * (feet * 12 + inches);
+  }
+  const inMatch = /^([-+]?)([^'"]+)"$/.exec(s);
+  if (inMatch) {
+    const sign = inMatch[1] === '-' ? -1 : 1;
+    const inches = parseImperialInchPart(inMatch[2]);
+    if (inches === null) return null;
+    return units === 'ft' ? sign * (inches / 12) : sign * inches;
+  }
+  return null;
+}
+
+/**
  * Safely evaluate arithmetic expressions with parentheses, operator precedence, unary signs,
  * European decimal commas (e.g. "12,5", "-(25,4 + 12,7) / 2"), and scientific notation — zero eval().
- * A length written as a whole number and a fraction ("6-3/4", "6 3/4") follows the drawing's units, see
- * `readMixedNumber`.
+ * A length written as a whole number and a fraction ("6-3/4", "6 3/4") or feet-inches ("6'2\"") follows the
+ * drawing's units, see `readMixedNumber` and `readFeetInches`.
  */
 export function parseNumberExpr(raw: string): number | null {
-  const mixed = readMixedNumber(raw.trim());
+  const trimmed = raw.trim();
+  const feetInches = readFeetInches(trimmed);
+  if (feetInches !== undefined) return feetInches;
+  const mixed = readMixedNumber(trimmed);
   return mixed !== undefined ? mixed : parseArithmetic(raw);
 }
 
@@ -362,7 +419,8 @@ export function parseCadInput(
   if (!s) return { kind: 'empty' };
 
   const isRelative = s.startsWith('@');
-  const isAbsoluteForced = s.startsWith('#');
+  // '#' and AutoCAD's '*' (before a number) give world coordinates in a UCS: *400,0 is the world point (400, 0).
+  const isAbsoluteForced = s.startsWith('#') || /^\*\s*[-+.\d(]/.test(s);
   const body = isRelative || isAbsoluteForced ? s.slice(1).trim() : s;
   const origin = isRelative && basePoint ? basePoint : { x: 0, y: 0 };
   const ucsRot = !isAbsoluteForced && ucs ? ucs.rotation || 0 : 0;
@@ -491,4 +549,12 @@ export function directDistancePoint(
     x: basePoint.x + (v.x / d) * distance,
     y: basePoint.y + (v.y / d) * distance,
   };
+}
+
+/**
+ * A comma is a decimal mark only when a digit follows it (same rule as command-line decimal input).
+ * Text like "50,", "50,-90", or "12, 5" has a comma not followed by a digit and is not a decimal number.
+ */
+export function hasOnlyDecimalCommas(raw: string): boolean {
+  return !/,(?!\d)/.test(raw);
 }

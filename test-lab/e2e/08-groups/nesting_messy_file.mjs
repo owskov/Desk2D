@@ -51,11 +51,13 @@ export default {
       page.locator('[data-testid="nest-part-row"]').evaluateAll((rows) =>
         rows.map((r) => {
           const size = (r.querySelector('.nest-part-sub span')?.textContent ?? '').match(/([\d.]+)\s*×\s*([\d.]+)/);
-          const holeTag = [...r.querySelectorAll('.nest-tag')].map((t) => t.textContent ?? '').find((t) => /^\d+h$/.test(t));
+          const holeEl = r.querySelector('.nest-tag[data-holes]');
+          const holeTag = [...r.querySelectorAll('.nest-tag')].map((t) => t.textContent ?? '').find((t) => /^\d+\s*(?:h|holes?)$/i.test(t));
+          const holes = holeEl ? Number(holeEl.getAttribute('data-holes')) : holeTag ? Number(holeTag.match(/^\d+/)?.[0] ?? 0) : 0;
           return {
             w: size ? Math.round(Number(size[1])) : NaN,
             h: size ? Math.round(Number(size[2])) : NaN,
-            holes: holeTag ? Number(holeTag.slice(0, -1)) : 0,
+            holes,
             on: !!r.querySelector('.col-check input')?.checked,
             suspect: !!r.querySelector('[data-testid="nest-part-suspect-tag"]'),
             inOpen: !!r.querySelector('[data-testid="nest-part-in-open-tag"]'),
@@ -132,7 +134,17 @@ export default {
         assert(plate?.on && slot?.on, `plate 200 × 120 with 5 holes and the slot are parts: ${fmtRows(rows)}`);
         assert(!rows.some((r) => r.inOpen) && !findRow(rows, 10, 10) && !findRow(rows, 30, 30), `no loose discs left: ${fmtRows(rows)}`);
         assert(!(await page.getByTestId('nest-prep-chip').isVisible().catch(() => false)), 'the duplicate warning is gone');
-        assert(/Removed duplicates/.test(await lastLogs()), 'the history says what was removed');
+        // The repair outcome writes history in a separate render after the geometry changes.
+        const removed = 'NEST: Removed duplicates: 2 lines, 1 arc, 1 circle (Ctrl+Z undoes).';
+        try {
+          await page.waitForFunction(
+            (line) => window.__DESK2D_TEST__.getStateSummary().lastLogs.includes(line),
+            removed, { timeout: 5000 },
+          );
+        } catch (error) {
+          if (error.name !== 'TimeoutError') throw error;
+          throw new Error(`History missing after 5s: ${removed}\nLast 10 lines:\n${await lastLogs()}`);
+        }
         await noDeadEnd('after Remove duplicates');
         await closeNesting();
         await page.keyboard.press('Control+z');

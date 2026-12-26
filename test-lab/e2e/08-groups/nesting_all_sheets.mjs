@@ -346,6 +346,7 @@ export default {
         const shapes = (svgText.match(/<(?:path|polyline|polygon|rect)\b/g) ?? []).length;
         assert(circles + shapes === 16, `${svg.suggestedFilename()}: 16 contours (12 outlines + 4 holes), got ${circles} circles + ${shapes} paths`);
 
+        assert((await ctx.getActiveDoc(page)).activeSpace === 'model', 'First PDF must start in Model');
         await clickRibbonTab(page, 'Output');
         await clickRibbonTool(page, /^Plot PDF$/i);
         const download = page.locator('.modal-card').getByRole('button', { name: /^Download Vector PDF$/ });
@@ -357,6 +358,23 @@ export default {
         const subpaths = countPdfSubpaths(await bytesOf(pdf));
         // 16 contours of the parts and the 4 bend lines that travel with plate B as marking (nesting-bukkelinjer-02).
         assert(subpaths === 16 + 4, `${pdf.suggestedFilename()}: 16 contours + 4 bend lines, got ${subpaths}`);
+        // Plot the same nested job from an actual paper layout. Neither stock frames nor originals belong in it.
+        const project = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()));
+        project.document.name = 'Nested parts';
+        project.document.layouts = [{ id: 'layout-1', name: 'Parts', paperSize: 'A3', orientation: 'landscape',
+          scale: 0, monochrome: false, showTitleBlock: false, title: '', author: '', drawingNumber: '', revision: '' }];
+        await page.getByTestId('file-open-input').setInputFiles({
+          name: 'Nested parts.f2d', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)),
+        });
+        await page.getByTestId('space-tab-Parts').click();
+        await waitRaf(page);
+        assert((await ctx.getActiveDoc(page)).activeSpace === 'layout-1', 'Second PDF must start on the sheet');
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^Plot PDF$/i);
+        assert(await page.getByTestId('plot-nest-sheets').isChecked(), 'Sheets only must also be selected on the layout');
+        const [sheetPdf] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), download.click()]);
+        const sheetPaths = countPdfSubpaths(await bytesOf(sheetPdf));
+        assert(sheetPaths === subpaths, `Sheet PDF: expected the same 20 paths as Model, got ${sheetPaths}`);
         return `${dxf.suggestedFilename()} ${groups.map((g) => sheetFacts(g).parts).join(' + ')} parts; ${svg.suggestedFilename()} ${circles + shapes} contours; ${pdf.suggestedFilename()} ${subpaths} subpaths`;
       });
 

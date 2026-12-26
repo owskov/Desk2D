@@ -33,8 +33,9 @@ import {
   dimensionStrokeSegments,
   sampleDimensionStrokes,
   computeDimensionTextPos,
+  dimensionLinePieces,
   computeDimensionTicks,
-  computeMLineOutlineSegments,
+  wallSegments,
   effectiveTextHeight,
   gdtSymbolPrimitives,
   getToleranceDisplayRows,
@@ -70,6 +71,7 @@ import {
   ARC_SYMBOL_CURVE_EM,
   ARC_SYMBOL_STROKE_EM,
   splitArcSymbolRuns,
+  leaderTextPlacement,
 } from '@core/index';
 import {
   ARIAL_CAP_EM,
@@ -501,7 +503,7 @@ function renderEntitySvg(
       const hasWf = Math.abs(wf - 1) > 1e-4;
       const hasObl = Math.abs(oblDeg) > 1e-3;
       const hasRot = Math.abs(rotDeg) > 1e-3;
-      const resolvedText = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
+      const resolvedText = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity, { space: 'model' });
       if (tStyle?.strokeFont && tStyle.strokeFont !== 'none') {
         const strokes = layoutStrokeTextSegments(
           resolvedText,
@@ -548,7 +550,7 @@ function renderEntitySvg(
     }
 
     case 'mtext': {
-      const resolvedText = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
+      const resolvedText = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity, { space: 'model' });
       const mStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
@@ -728,8 +730,12 @@ function renderEntitySvg(
           }
         }
         if (commands.length) parts.push(`<path d="${commands.join(' ')}" ${strokeAttrs}/>`);
+        // The leader to a moved value (maal-tekst-udenfor-01).
+        for (const [start, end] of g.extraLines ?? []) {
+          parts.push(`<line x1="${fmt(start.x)}" y1="${Y(start.y)}" x2="${fmt(end.x)}" y2="${Y(end.y)}" ${strokeAttrs}/>`);
+        }
       } else {
-        for (const [start, end] of openJogGap([[g.dimLineStart, g.dimLineEnd]], jogLine)) {
+        for (const [start, end] of openJogGap(dimensionLinePieces(g), jogLine)) {
           parts.push(`<line x1="${fmt(start.x)}" y1="${Y(start.y)}" x2="${fmt(end.x)}" y2="${Y(end.y)}" ${strokeAttrs}/>`);
         }
       }
@@ -811,10 +817,14 @@ function renderEntitySvg(
       }
       if (entity.text && entity.points.length > 0) {
         const last = entity.points[entity.points.length - 1];
-        const lText = evaluateFieldText(entity.text, doc, entity);
-        const at = leaderTextOrigin(last, entity.textHeight);
+        const lText = evaluateFieldText(entity.text, doc, entity, { space: 'model' });
+        // Text along a rotated UCS (tekst-i-drejet-ucs-01) turns about the leader's last point; SVG turns clockwise.
+        const placed = leaderTextPlacement(entity);
+        const at = placed?.position ?? leaderTextOrigin(last, entity.textHeight);
+        const rot = placed?.rotation ?? 0;
+        const turn = rot === 0 ? '' : ` transform="rotate(${fmt(-rot * (180 / Math.PI))} ${fmt(at.x)} ${Y(at.y)})"`;
         out.push(
-          `<text x="${fmt(at.x)}" y="${Y(at.y)}" fill="${color}" font-family="${SVG_SANS}" font-size="${fmt(entity.textHeight / ARIAL_CAP_EM)}">${svgTextBody(lText, entity.textHeight)}</text>`,
+          `<text x="${fmt(at.x)}" y="${Y(at.y)}"${turn} fill="${color}" font-family="${SVG_SANS}" font-size="${fmt(entity.textHeight / ARIAL_CAP_EM)}">${svgTextBody(lText, entity.textHeight)}</text>`,
         );
       }
       break;
@@ -857,8 +867,8 @@ function renderEntitySvg(
 
     case 'mline': {
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
-      if (entity.openings && entity.openings.length > 0) {
-        for (const [p1, p2] of computeMLineOutlineSegments(entity)) {
+      if (entity.joints?.length || entity.openings?.length) {
+        for (const [p1, p2] of wallSegments(entity, doc)) {
           out.push(`<line x1="${fmt(p1.x)}" y1="${Y(p1.y)}" x2="${fmt(p2.x)}" y2="${Y(p2.y)}" ${strokeAttrs}/>`);
         }
       } else {
@@ -868,7 +878,7 @@ function renderEntitySvg(
           out.push(`<path d="${d}" ${strokeAttrs}/>`);
         }
       }
-      if (!entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
+      if (!entity.joints?.length && !entity.openings?.length && !entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
         out.push(`<line x1="${fmt(left[0].x)}" y1="${Y(left[0].y)}" x2="${fmt(right[0].x)}" y2="${Y(right[0].y)}" ${strokeAttrs}/>`);
         out.push(`<line x1="${fmt(left[left.length - 1].x)}" y1="${Y(left[left.length - 1].y)}" x2="${fmt(right[right.length - 1].x)}" y2="${Y(right[right.length - 1].y)}" ${strokeAttrs}/>`);
       }
@@ -882,7 +892,7 @@ function renderEntitySvg(
       let cy = entity.position.y;
       out.push(`<rect x="${fmt(entity.position.x)}" y="${Y(entity.position.y)}" width="${fmt(totalW)}" height="${fmt(totalH)}" ${strokeAttrs}/>`);
       if (entity.title) {
-        const titleText = evaluateFieldText(entity.title, doc, entity);
+        const titleText = evaluateFieldText(entity.title, doc, entity, { space: 'model' });
         const titleCap = entity.textHeight * TABLE_TITLE_SCALE;
         const titleFit = svgFitLength(titleText, titleCap / ARIAL_CAP_EM, totalW - 2 * tableCellInset(titleCap, totalW), true);
         out.push(`<text x="${fmt(entity.position.x + totalW * 0.5)}" y="${Y(tableTextBaseline(cy, titleH, titleCap))}" fill="${color}" font-family="${SVG_SANS}" font-weight="700" font-size="${fmt(titleCap / ARIAL_CAP_EM)}" text-anchor="middle"${titleFit}>${svgTextBody(titleText, titleCap)}</text>`);
@@ -895,7 +905,7 @@ function renderEntitySvg(
         for (let c = 0; c < entity.cols; c++) {
           const cw = entity.colWidths[c] ?? 60;
           const rawVal = entity.cells[r]?.[c] ?? '';
-          const val = rawVal ? evaluateFieldText(rawVal, doc, entity) : '';
+          const val = rawVal ? evaluateFieldText(rawVal, doc, entity, { space: 'model' }) : '';
           if (val) {
             const inset = tableCellInset(entity.textHeight, cw);
             const fit = svgFitLength(val, entity.textHeight / ARIAL_CAP_EM, cw - 2 * inset, false);
@@ -1027,7 +1037,7 @@ function renderEntitySvg(
     }
 
     case 'arctext': {
-      const aText = evaluateFieldText(entity.text, doc, entity);
+      const aText = evaluateFieldText(entity.text, doc, entity, { space: 'model' });
       for (const glyph of arctextGlyphs(entity, aText)) {
         const rotDeg = -(glyph.rotation * RAD2DEG);
         const tf = Math.abs(rotDeg) > 1e-3 ? ` transform="rotate(${fmt(rotDeg)} ${fmt(glyph.pos.x)} ${Y(glyph.pos.y)})"` : '';
@@ -1153,22 +1163,30 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
   activeMinDecimals = Math.max(precisionForSpan(Math.max(1e-9, Math.min(size.width, size.height))), options.minCoordinateDecimals ?? 0);
 
   try {
-    // Group visible entities by layer
-    const byLayer = new Map<string, CadEntity[]>();
+    // Preserve exact CAD draw order across interleaved layers by emitting contiguous layer runs.
+    const layerRuns: { layerName: string; ents: CadEntity[] }[] = [];
     for (const e of doc.entities) {
       if (!isEntityVisible(e, doc)) continue;
-      const arr = byLayer.get(e.layer) ?? [];
-      arr.push(e);
-      byLayer.set(e.layer, arr);
+      const prev = layerRuns[layerRuns.length - 1];
+      if (prev && prev.layerName === e.layer) {
+        prev.ents.push(e);
+      } else {
+        layerRuns.push({ layerName: e.layer, ents: [e] });
+      }
     }
 
     const bgFill = opts.theme === 'dark' ? '#14171f' : '#ffffff';
     const layerGroups: string[] = [];
     const clipDefs: string[] = [];
+    const seenLayerCount = new Map<string, number>();
 
-    for (const [layerName, ents] of byLayer.entries()) {
+    for (const { layerName, ents } of layerRuns) {
+      const runNum = (seenLayerCount.get(layerName) ?? 0) + 1;
+      seenLayerCount.set(layerName, runNum);
+      const idAttr = runNum === 1 ? `layer-${escXml(layerName)}` : `layer-${escXml(layerName)}-${runNum}`;
+      const dataLayerAttr = runNum === 1 ? '' : ` data-layer="${escXml(layerName)}"`;
       const items = ents.flatMap((e) => renderEntitySvg(e, doc, opts, strokeScale, undefined, clipDefs));
-      layerGroups.push(`  <g id="layer-${escXml(layerName)}">\n    ${items.join('\n    ')}\n  </g>`);
+      layerGroups.push(`  <g id="${idAttr}"${dataLayerAttr}>\n    ${items.join('\n    ')}\n  </g>`);
     }
 
     // Map CAD drawing units to standard SVG physical length units (1:1 true scale for Inkscape/LightBurn/Illustrator)

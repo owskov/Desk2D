@@ -163,9 +163,9 @@ export default {
       await page.locator('.modal-card .modal-footer .btn-primary').last().click();
       await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
     };
-    // Wall Opening and Room Tag sit in Home › Floor Plan; the wire tools stay in Annotate › Wiring.
+    // Wall Opening and Room Area Tag sit in Home › Floor Plan; the wire tools stay in Annotate › Wiring.
     const annotateTool = async (label) => {
-      if (/Wall Opening|Room Tag/.test(String(label))) {
+      if (/Wall Opening|Room Area Tag/.test(String(label))) {
         await clickRibbonTab(page, 'Home');
         const tool = page.getByTestId('ribbon-group-floor-plan').locator('.cad-tool-btn', { hasText: label }).first();
         await tool.waitFor({ state: 'visible', timeout: 4000 });
@@ -335,9 +335,7 @@ export default {
         await clickWorld(1500, 40);
         await esc();
         await closePalette();
-        await annotateTool(/^Wall Opening$/i);
-        await clickWorld(1950, 120);
-        await esc();
+        // The door has already cut its opening in the placement step.
         let doc = await getActiveDoc(page);
         const door = inserts(doc)[0];
         const wall = doc.entities.find((e) => e.type === 'mline');
@@ -404,8 +402,8 @@ export default {
         await esc();
         await openPalette();
         await pickTile('DOOR-SINGLE-90');
-        await clickWorld(1000, 30); // D1, slightly off the wall centre
-        await clickWorld(3500, -30); // D2
+        await clickWorld(1000, 155); // D1 outside the wall: the manual tool must still work
+        await clickWorld(3500, -155); // D2 outside for noun-first
         await clickWorld(2000, -2925); // D3 in the LINE wall
         await pickTile('SOFA-3SEAT');
         await clickWorld(3800, 450);
@@ -429,7 +427,7 @@ export default {
 
         // One click on D1: wall found, door centred in the wall, opening jamb to jamb
         const beforeCut = await sceneSnapshot();
-        await clickWorld(d1.position.x + 450, 400);
+        await clickWorld(d1.position.x + 450, d1.position.y + 400);
         doc = await getActiveDoc(page);
         assert(mline().openings?.length === 1, 'Door click did not cut an MLINE opening');
         const d1a = byId(doc, d1.id);
@@ -567,16 +565,16 @@ export default {
         doc = await getActiveDoc(page);
         const [dCav, dWork, dRect, wFace] = inserts(doc);
         assert(inserts(doc).length === 4, `Expected 3 doors + 1 window placed, got ${inserts(doc).length}`);
-        // OSNAP must put the window exactly on the face. A click merely near the line lands where the pixel grid
-        // happens to put it (8 mm off at 1920 px), and WALLOPENING then rightly treats the window as beside the wall.
-        assert(near(wFace.position.y, 3000, 1e-6), `WINDOW-120 was not snapped onto the wall face y=3000: y=${wFace.position.y}`);
+        // The two unambiguous walls now open at placement. The cavity must still wait for the user.
+        assert(doc.entities.filter(e => e.type === 'line' && e.wallJamb).length === 4, 'Expected automatic openings in both two-face walls');
+        assert(near(wFace.position.y, 2900, 1e-6), `WINDOW-120 was not centred from the snapped wall face: y=${wFace.position.y}`);
         // 1) Cavity wall: pick door -> pick y=0 -> pick y=300 -> middle y=150 is also cut cleanly
         await annotateTool(/^Wall Opening$/i);
         { const p = onArc(dCav); await clickWorld(p.x, p.y); }
         await clickWorld(500, 0);
         await clickWorld(500, 300);
         doc = await getActiveDoc(page);
-        const cavJambs = doc.entities.filter((e) => e.type === 'line' && e.wallJamb);
+        const cavJambs = doc.entities.filter((e) => e.type === 'line' && e.wallJamb && e.p1.x < 4500 && e.p1.y <= 300);
         assert(cavJambs.length === 2, `Expected 2 cavity jambs, got ${cavJambs.length}`);
         const [cavLeft, cavRight] = cavJambs.map((j) => j.p1.x).sort((a, b) => a - b);
         const midLines = doc.entities.filter((e) => e.type === 'line' && !e.wallJamb && near(e.p1.y, 150, 1e-6) && near(e.p2.y, 150, 1e-6));
@@ -596,7 +594,7 @@ export default {
         const worktopIntact = doc.entities.filter((e) => e.type === 'line' && !e.wallJamb && near(e.p1.y, 2000, 1e-6) && near(e.p2.y, 2000, 1e-6));
         assert(worktopIntact.length === 1 && near(Math.abs(worktopIntact[0].p2.x - worktopIntact[0].p1.x), 4500, 1e-6), 'Worktop 600 mm away should stay untouched');
         assert(
-          doc.entities.filter((e) => e.type === 'line' && e.wallJamb).length === 4,
+          doc.entities.filter((e) => e.type === 'line' && e.wallJamb).length === 6,
           `Worktop-nearby wall did not cut in 1 click (dWork=${JSON.stringify(dWork.position)}, jambs=${doc.entities.filter((e) => e.type === 'line' && e.wallJamb).length}, logs=${await lastLogs(4)})`,
         );
         // 3) Single-line RECTANG: clicking directly on the door hinge (overlapping y=0) cuts in 1 click
@@ -616,7 +614,7 @@ export default {
       // ------------------------------------------------------------------------------------------
       // 4. ROOMTAG: L-shaped room with a column, readable tag, errors, Undo, noun-first outline
       // ------------------------------------------------------------------------------------------
-      await recordStep('Room Tag (ROOMTAG)', 'Ribbon Home -> Floor Plan -> Room Tag', 'Verb-First + Noun-First', async () => {
+      await recordStep('Room Area Tag (ROOMTAG)', 'Ribbon Home -> Floor Plan -> Room Area Tag', 'Verb-First + Noun-First', async () => {
         await startBlankViaRibbon(page);
         await submitCli(page, 'PLINE');
         for (const p of ['0,0', '6000,0', '6000,3000', '3000,3000', '3000,5000', '0,5000']) await submitCli(page, p);
@@ -628,7 +626,7 @@ export default {
         await esc();
         const n0 = (await getActiveDoc(page)).entities.length;
 
-        await annotateTool(/^Room Tag$/i);
+        await annotateTool(/^Room Area Tag$/i);
         let st = (await summary()).activeCommand;
         assert(st?.name === 'ROOMTAG' && /Click inside a room/i.test(st.prompt), `Verb-first prompt wrong: ${st?.prompt}`);
         await submitCli(page, 'Kitchen');
@@ -660,10 +658,10 @@ export default {
         doc = await getActiveDoc(page);
         assert(doc.entities.length === n0, `One Undo did not remove the whole tag (${doc.entities.length - n0} left)`);
 
-        // Noun-first: select the room outline, run Room Tag, type the name -> tagged with its net area
+        // Noun-first: select the room outline, run Room Area Tag, type the name -> tagged with its net area
         await clickWorld(4500, 0);
         assert((await summary()).selectionIds.length === 1, 'Could not select the room outline');
-        await annotateTool(/^Room Tag$/i);
+        await annotateTool(/^Room Area Tag$/i);
         st = (await summary()).activeCommand;
         assert(st?.name === 'ROOMTAG' && /Type the room name/i.test(st.prompt), `Noun-first ROOMTAG should ask for the name: ${st?.prompt}`);
         await submitCli(page, 'Office');
@@ -679,7 +677,7 @@ export default {
         await submitCli(page, '1500,5000');
         await submitCli(page, '');
         await clickWorld(4500, 0);
-        await annotateTool(/^Room Tag$/i);
+        await annotateTool(/^Room Area Tag$/i);
         await page.getByRole('button', { name: 'Use outline area', exact: true }).click();
         const beforeOutline = await sceneSnapshot();
         await submitCli(page, 'Floor area');
@@ -785,12 +783,23 @@ export default {
         const [, from, fromPin, to, toPin] = await list.locator('tbody tr').nth(1).locator('td').allTextContents();
         const endpoints = `${from}:${fromPin} → ${to}:${toPin}`;
         const beforeHover = await ghostPixels();
+        const waitOverlayPixels = (minExclusive, exact, errMsg) =>
+          page.waitForFunction(({ minExclusive, exact }) => {
+            const ov = document.querySelector('[data-testid="cad-overlay-canvas"]');
+            if (!ov) return false;
+            const d = ov.getContext('2d').getImageData(0, 0, ov.width, ov.height).data;
+            let n = 0;
+            for (let i = 3; i < d.length; i += 16) if (d[i] > 20) n++;
+            return exact !== null ? n === exact : n > minExclusive;
+          }, { minExclusive, exact }, { timeout: 5000 }).catch(async () => {
+            const cur = await ghostPixels();
+            const rowClass = await secondWire.evaluate((el) => el.closest('tr')?.className ?? '');
+            throw new Error(`${errMsg} (overlay pixels=${cur}, before=${beforeHover}, rowClass="${rowClass}")`);
+          });
         await secondWire.hover();
-        await waitRaf(page);
-        assert(await ghostPixels() > beforeHover + 20, 'No visible wire highlight before click');
+        await waitOverlayPixels(beforeHover + 20, null, 'No visible wire highlight before click');
         await page.locator('.modal-header h3').hover();
-        await waitRaf(page);
-        assert(await ghostPixels() === beforeHover, 'Wire highlight remained after leaving row');
+        await waitOverlayPixels(null, beforeHover, 'Wire highlight remained after leaving row');
         await secondWire.click();
         await secondWire.click();
         const selectedWire = page.locator('.modal-header [role="status"]');

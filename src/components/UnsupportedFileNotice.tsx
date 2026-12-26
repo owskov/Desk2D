@@ -12,6 +12,7 @@ export interface UnsupportedOpen {
 export function refusedFileHint({ name, zip }: UnsupportedOpen, lang: AppLanguage): string {
   const kind = zip ? 'zip' : refusedFileKind(name);
   if (kind === 'zip') return trUi('This is a ZIP archive. Unzip it first, then open the drawings inside.', lang);
+  if (kind === 'dgn') return trUi('Save the drawing as DXF or DWG in the program that created the DGN file.', lang);
   if (kind === 'model3d') {
     return trUi('This is a 3D model. Export a 2D drawing as DXF or DWG from the program that made it, then open that file.', lang);
   }
