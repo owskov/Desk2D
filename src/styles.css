@@ -907,9 +907,9 @@ body {
 .linetype-picker-btn {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   height: 23px;
-  padding: 0 16px 0 5px;
+  padding: 0 12px 0 4px;
   position: relative;
   background: var(--bg-chrome);
   color: var(--text-main);
@@ -922,7 +922,7 @@ body {
 .linetype-picker-btn::after {
   content: '▾';
   position: absolute;
-  right: 4px;
+  right: 3px;
   color: var(--text-muted);
 }
 .linetype-picker-btn:hover { border-color: var(--accent); }

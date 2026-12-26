@@ -200,7 +200,7 @@ export const LinetypePicker: React.FC<LinetypePickerProps> = ({ state, layerLine
           <span>{tr('Linetype')}</span>
         ) : (
           <>
-            <LinetypeSample lt={shownLt} layerLt={layerLinetype} width={30} />
+            <LinetypeSample lt={shownLt} layerLt={layerLinetype} width={18} />
             <span className="linetype-picker-name">{valueName}</span>
           </>
         )}

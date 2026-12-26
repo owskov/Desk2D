@@ -133,7 +133,7 @@ export default {
         await submitCli(page, 'P');
         await waitRaf(page);
         const logs = (await page.locator('.cli-log-line').allTextContents()).join('\n');
-        assert(/MOVE: 2 objects? selected|2 object\(s\) selected/i.test(logs), 'Previous selection (P) did not give the two lines');
+        assert(/MOVE: 2 object\(s\) in previous selection|MOVE: 2 objects? selected/i.test(logs), 'Previous selection (P) did not give the two lines: ' + logs.split('\n').slice(-6).join(' | '));
         await clearSelection();
         await page.keyboard.press('Control+z');
         await waitRaf(page);
