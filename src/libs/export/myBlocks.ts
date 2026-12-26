@@ -12,7 +12,7 @@
 import type { BlockDefinition, CadDocument, CadEntity, CadUnit, InsertEntity, Layer } from '../core/types';
 import { createBlankDocument, resolveInsertEntities } from '@core/index';
 import { isValidBlockLibraryParts } from './projectIO';
-import { clipboardUnitsOf, planPasteUnits, scaleBlockForUnits } from '../core/pasteUnits';
+import { clipboardUnitsOf, planPasteUnits, scalePayloadForUnits } from '../core/pasteUnits';
 
 export const MY_BLOCKS_STORAGE_KEY = 'desk2d_my_blocks_v1';
 export const MY_BLOCKS_CHANGED_EVENT = 'desk2d:my-blocks-changed';
@@ -529,12 +529,11 @@ export function fetchUnits(
 function fetchedEntry(doc: Pick<CadDocument, 'settings'>, source: Pick<CadDocument, 'blocks' | 'layers' | 'settings'>, name: string, factor: number): MyBlockEntry {
   const e = entryFromDrawing(source, name, `fetch:${name}`, '');
   if (factor === 1 || !Number.isFinite(factor) || factor <= 0) return { ...e, unit: doc.settings.units };
-  return {
-    ...e,
-    unit: doc.settings.units,
-    block: scaleBlockForUnits(e.block, factor),
-    nested: Object.fromEntries(Object.entries(e.nested).map(([n, def]) => [n, scaleBlockForUnits(def, factor)])),
-  };
+  // Same rules as Paste: a block with its own unit keeps its numbers, copies of it change their scale instead
+  // (mine-blokke-valg-02: a gear drawn in mm was converted a second time, Ø40 became Ø1016 in a mm drawing).
+  const blocks = { [e.block.name]: e.block, ...e.nested };
+  const scaled = scalePayloadForUnits({ entities: [], blocks, textStyles: [], dimStyles: [], units: clipboardUnitsOf(source.settings) }, factor).blocks;
+  return { ...e, unit: doc.settings.units, block: scaled[e.block.name], nested: Object.fromEntries(Object.keys(e.nested).map((n) => [n, scaled[n]])) };
 }
 
 /** For each named block of the file: not in the drawing yet, there with the same content, or a different block of that name. */
