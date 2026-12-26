@@ -4,7 +4,7 @@
 //    the dimension line and value move with the wall and keep their distance; a dimension pulled at one end only keeps
 //    its dimension line. One Ctrl+Z undoes it.
 // 2. A door from Home › Floor Plan › Door / Window lands the same with a typed point as with the mouse: the point is
-//    the door's insertion point (its hinge), and the wall opening is cut around the door.
+//    the door's insertion point (its hinge), and the wall opening is cut around the door. FROM works while placing.
 const near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol;
 
 export default {
@@ -79,7 +79,7 @@ export default {
           return 'Dimension line at x = -1100 beside the moved wall; 4650 keeps y = -600; one Undo restores';
         });
 
-      await recordStep('Door by typed point and by mouse', 'Ribbon Home -> Floor Plan -> Door / Window -> Single door; type 1000,0; then click the wall at 2800,0',
+      await recordStep('Door by typed point and by mouse', 'Ribbon Home -> Floor Plan -> Door / Window -> Single door; type 1000,0; click the wall at 2800,0; type FROM 0,3000 @1000,0',
         'Typed: hinge at (1000,0), opening 960–1940 around the door. Mouse: hinge at the clicked point; both cut an opening', async () => {
           await tool('Door / Window').click();
           await page.waitForSelector('[data-testid="symbol-palette"]', { timeout: 3000 });
@@ -112,9 +112,14 @@ export default {
             `A click on the wall at 2800 must put the door's hinge there, as the preview shows: ${JSON.stringify(doors[1].position)}`);
           op = doc.entities.find((e) => e.type === 'mline').openings?.find((o) => o.insertId === doors[1].id);
           assert(op && near(op.offsetAlong, doors[1].position.x + 450, 1e-3), `The clicked door must cut its opening around itself: ${JSON.stringify(op)}`);
+          // Measured: FROM the top-left corner, 1000 along the top wall.
+          for (const inp of ['FROM', '0,3000', '@1000,0']) await submitCli(page, inp);
+          doors = (await getActiveDoc(page)).entities.filter((e) => e.type === 'insert');
+          assert(doors.length === 3 && near(doors[2].position.x, 1000) && near(doors[2].position.y, 3000),
+            `FROM 0,3000 @1000,0 must put the hinge at 1000,3000: ${JSON.stringify(doors[2]?.position)}`);
           await esc();
           await page.getByRole('button', { name: 'Close Symbol Library', exact: true }).click();
-          return 'Typed and clicked doors both have their hinge on the point, openings around them';
+          return 'Typed, clicked and FROM doors all have their hinge on the point, openings around them';
         });
 
       assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Console/page errors');
