@@ -1412,7 +1412,7 @@
         "L’origine de la projection est fixe : un trou ajouté ou déplacé ne fait jamais sauter le reste de la vue. Si vous déplacez tous les originaux ensemble, la vue reste en place.",
         "Les blocs peuvent être des originaux : enregistrer une modification dans l’éditeur de blocs met à jour les vues liées.",
         "Les exports DXF, DWG et PDF ne contiennent que de la géométrie 2D ordinaire ; le lien lui-même n’est enregistré que dans les dessins .f2d.",
-        "Les vues iso liées sont des illustrations exclues de la découpe. Pour en utiliser une comme géométrie, sélectionnez-la et rompez le lien.",
+        "Les vues iso liées sont des illustrations exclues de la découpe. Pour en utiliser une comme géométrie, sélectionnez-la et rompez le lien. Rompez le lien avant de placer une vue iso dans un bloc. Ses lignes pourront alors être découpées.",
         "Une cote sur la vue mesure la longueur dessinée (projetée), pas la longueur réelle de l’original. Elle suit la vue quand les originaux changent."
       ]
     },

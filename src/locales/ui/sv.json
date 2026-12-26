@@ -11337,6 +11337,7 @@
   "isolink::ISOLINK: Type a positive radius.": "ISOLINK: Skriv en positiv radie.",
   "isolink::ISOLINK: Choose one of the options (chips), or press Esc.": "ISOLINK: Välj en av knapparna, eller tryck Esc.",
   "isolink::ISOLINK: Choose Switch projection, Add originals, Remove originals, Select originals, Select view, Break link or Done.": "ISOLINK: Välj Byt projektion, Lägg till original, Ta bort original, Markera original, Markera vy, Bryt länk eller Klar.",
+  "isolink::ISOLINK: Break the link before putting an iso view in a block. Its lines can then be cut.": "ISOLINK: Bryt länken innan du lägger en iso-vy i ett block. Då kan linjerna skäras.",
   "isolink::ISOLINK: The view stays linked.": "ISOLINK: Vyn förblir länkad.",
   "isolink::ISOLINK: {n|original of the view is|originals of the view are} highlighted. Click the ones to remove.": "ISOLINK: Vyns {n|original|original} är framhävda. Klicka på dem som ska tas bort.",
   "isolink::ISOLINK: No original of this view there — click an original (highlighted after Select originals), or press Enter.": "ISOLINK: Inget original till den här vyn där — klicka på ett original (framhävt efter Markera original), eller tryck Enter.",

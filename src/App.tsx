@@ -359,6 +359,7 @@ import {
   newCopyValues,
   splitBlockSource,
   writeAskEachCopy,
+  asPlainIsoCopy,
   isoCutNotice,
   isoLinkDisplayText,
   isoLinkShowsOnDrawing,
@@ -8222,10 +8223,12 @@ export const App: React.FC = () => {
     );
     const pastedRunMap = new Map<string, string>();
     const pastedIdMap = new Map<string, string>();
+    let pastedIsoCount = 0;
     const pasted = cloneEntitySetWithRemap(
       clipboard.entities,
       (e) => {
-        const next = withLtscale(translateEntity(cloneEntity(e, false), dx, dy));
+        if (e.isoLinkId) pastedIsoCount++;
+        const next = asPlainIsoCopy(withLtscale(translateEntity(cloneEntity(e, false), dx, dy)));
         const tag = next.nestCopy;
         if (!tag) return next;
         const key = typeof tag.run === 'string' && tag.run && typeof tag.sheet === 'number' ? `${tag.run}:${tag.sheet}` : '';
@@ -8290,6 +8293,11 @@ export const App: React.FC = () => {
       appendLogs([`Pasted ${pasted.length} ${pasted.length === 1 ? 'object' : 'objects'}.`, ...unitLine]);
     } else {
       appendLogs([`Pasted ${pasted.length} ${pasted.length === 1 ? 'object' : 'objects'} into active Trace.`, ...unitLine]);
+    }
+    if (pastedIsoCount) {
+      const note = isoLinkText('copyPlain', { n: pastedIsoCount });
+      appendLogs([note]);
+      setFileNotice(commandHistoryLine(note, editLangRef.current));
     }
     // Desk2D's own objects land where they were placed; a typed point or PASTEORIG can be outside the view, which
     // looks like nothing happened: then move the view to them. A copy placed partly outside the view stays as the user
@@ -9466,7 +9474,7 @@ export const App: React.FC = () => {
         }
       }
 
-      if (doc.isoLinks?.length && (resolved === 'CUTLIST' || resolved === 'KERFCOMP' || resolved === 'GCODEOUT')) {
+      if (doc.isoLinks?.length && (resolved === 'CUTLIST' || resolved === 'KERFCOMP' || resolved === 'GCODEOUT' || resolved === 'GEOMDOCTOR' || resolved === 'OVERKILL')) {
         setFileNotice(isoCutNotice(uiLang));
       }
       if (resolved === 'BSAVE') {
@@ -15521,6 +15529,12 @@ export const App: React.FC = () => {
           }
           const src = doc.entities.filter((e) => selectedIds.has(e.id));
           if (src.length === 0) return;
+          if (src.some(e => e.isoLinkId)) {
+            const note = isoLinkText('blockNeedsBreak');
+            appendLogs([note]);
+            setFileNotice(commandHistoryLine(note, uiLang));
+            return;
+          }
           const fields = currentTab.beditSession?.fields;
           if (fields && src.some((entity) => fields.has(entity.id))) {
             appendLogs(['BLOCK: Select geometry without block fields. Use Add Field to define a field for the new block.']);

@@ -1359,7 +1359,7 @@
         "Projektionens origo ligger fast, så ett nytt eller flyttat hål får aldrig resten av vyn att hoppa. Flyttar du alla original tillsammans stannar vyn där den är.",
         "Block kan vara original: sparar du en ändring i blockredigeraren uppdateras de länkade vyerna.",
         "DXF-, DWG- och PDF-export innehåller bara vanlig 2D-geometri; själva länken sparas bara i .f2d-ritningar.",
-        "Länkade iso-vyer är illustrationer och utelämnas vid skärning. Om du vill använda en som geometri väljer du den och bryter länken.",
+        "Länkade iso-vyer är illustrationer och utelämnas vid skärning. Om du vill använda en som geometri väljer du den och bryter länken. Bryt länken innan du lägger en iso-vy i ett block. Då kan linjerna skäras.",
         "Ett mått på vyn mäter den ritade (projicerade) längden, inte originalets verkliga längd. Det följer vyn när originalen ändras."
       ]
     },

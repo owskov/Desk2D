@@ -1370,7 +1370,7 @@
         "Projektionens origo ligger fast, så et nyt eller flyttet hul får aldrig resten af visningen til at hoppe. Flytter du alle originaler samlet, bliver visningen, hvor den er.",
         "Blokke kan være originaler: gemmer du en ændring i Blok-editoren, opdateres de linkede visninger.",
         "DXF-, DWG- og PDF-eksport indeholder kun almindelig 2D-geometri; selve linket gemmes kun i .f2d-tegninger.",
-        "Linkede iso-visninger er illustrationer og udelades ved skæring. Vil du bruge en som geometri, så vælg den og klik på Bryd link.",
+        "Linkede iso-visninger er illustrationer og udelades ved skæring. Vil du bruge en som geometri, så vælg den og klik på Bryd link. Vælg Bryd link, før du lægger en iso-visning i en blok. Derefter kan stregerne blive skåret.",
         "Et mål på visningen måler den tegnede (projicerede) længde, ikke originalens sande længde. Det følger visningen, når originalerne ændres."
       ]
     },

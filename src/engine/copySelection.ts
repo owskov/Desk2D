@@ -7,6 +7,7 @@ import {
   type ParametricConstraint,
   type UserParameter,
   type WireNet,
+  asPlainIsoCopy,
   cloneEntity,
   cloneEntitySetWithRemap,
   createBlankDocument,
@@ -569,7 +570,7 @@ export function pasteCopiedLinks(
 ): { entities: CadEntity[]; constraints: ParametricConstraint[]; wireNets: WireNet[]; parameters: UserParameter[] } {
   const scaled = unitFactor === 1 ? copiedEntities : copiedEntities.map((e) => scaleEntityForUnits(e, unitFactor));
   const idMap = new Map<string, string>();
-  const entities = cloneEntitySetWithRemap(scaled, (e) => translateEntity(cloneEntity(e, false), dx, dy), undefined, idMap);
+  const entities = cloneEntitySetWithRemap(scaled, (e) => asPlainIsoCopy(translateEntity(cloneEntity(e, false), dx, dy)), undefined, idMap);
   const { constraints, wireNets, addedParameters } = remapClipboardAttachments(
     targetDoc,
     clip,

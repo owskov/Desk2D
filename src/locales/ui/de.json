@@ -11337,6 +11337,7 @@
   "isolink::ISOLINK: Type a positive radius.": "ISOLINK: Geben Sie einen positiven Radius ein.",
   "isolink::ISOLINK: Choose one of the options (chips), or press Esc.": "ISOLINK: Wählen Sie eine der Schaltflächen oder drücken Sie Esc.",
   "isolink::ISOLINK: Choose Switch projection, Add originals, Remove originals, Select originals, Select view, Break link or Done.": "ISOLINK: Wählen Sie Projektion wechseln, Originale hinzufügen, Originale entfernen, Originale auswählen, Ansicht auswählen, Verknüpfung lösen oder Fertig.",
+  "isolink::ISOLINK: Break the link before putting an iso view in a block. Its lines can then be cut.": "ISOLINK: Lösen Sie die Verknüpfung, bevor Sie eine Iso-Ansicht in einen Block aufnehmen. Die Linien können dann geschnitten werden.",
   "isolink::ISOLINK: The view stays linked.": "ISOLINK: Die Ansicht bleibt verknüpft.",
   "isolink::ISOLINK: {n|original of the view is|originals of the view are} highlighted. Click the ones to remove.": "ISOLINK: {n|Original der Ansicht ist|Originale der Ansicht sind} hervorgehoben. Klicken Sie die zu entfernenden an.",
   "isolink::ISOLINK: No original of this view there — click an original (highlighted after Select originals), or press Enter.": "ISOLINK: Dort ist kein Original dieser Ansicht — klicken Sie ein Original an (hervorgehoben nach Originale auswählen) oder drücken Sie Enter.",

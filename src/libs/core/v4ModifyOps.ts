@@ -1102,7 +1102,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
   // with, de-duplicated against, joined into or treated as a divider of part geometry.
   const noPrintLayers = new Set(doc.layers.filter((l) => l.printable === false).map((l) => l.name));
   // (generated CAM kerf toolpaths count as reference too: they are never healed, simplified or de-duplicated)
-  const isRef = (e: CadEntity): boolean => noPrintLayers.has(e.layer) || NON_PART_LAYER_RE.test(e.layer) || Boolean(e.camKerf);
+  const isRef = (e: CadEntity): boolean => !!e.isoLinkId || noPrintLayers.has(e.layer) || NON_PART_LAYER_RE.test(e.layer) || Boolean(e.camKerf);
   // Only what the user can see and edit is fixed. Hidden objects (HIDEOBJECTS, layer off or frozen) are never changed,
   // deleted or used as the reason to change a visible object, in any step (the shared rule of OVERKILL).
   const canFix = (e: CadEntity): boolean => canEdit(e) && !isRef(e) && isEntityVisible(e, doc);
@@ -1397,6 +1397,15 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
           const kept = working.entities.filter((e) => !consumed.has(e.id));
           const insertAt = Math.max(0, Math.min(firstIdx, kept.length));
           working.entities = [...kept.slice(0, insertAt), ...chains.map((c) => c.pl), ...kept.slice(insertAt)];
+          // A joined outline replaces several originals. Only follow the entire outline
+          // when every edge it consumed belonged to the view.
+          for (const link of working.isoLinks ?? []) {
+            const sources = new Set(link.sourceIds);
+            const joined = chains.filter(c => [...c.ids].every(id => sources.has(id)));
+            if (joined.length) link.sourceIds = [
+              ...link.sourceIds.filter(id => !consumed.has(id)), ...joined.map(c => c.pl.id),
+            ];
+          }
         }
       }
     }

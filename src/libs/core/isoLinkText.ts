@@ -58,6 +58,7 @@ export const ISOLINK_TEXT = {
   positiveRadius: 'ISOLINK: Type a positive radius.',
   chooseChip: 'ISOLINK: Choose one of the options (chips), or press Esc.',
   chooseManage: 'ISOLINK: Choose Switch projection, Add originals, Remove originals, Select originals, Select view, Break link or Done.',
+  blockNeedsBreak: 'ISOLINK: Break the link before putting an iso view in a block. Its lines can then be cut.',
   staysLinked: 'ISOLINK: The view stays linked.',
   removeHighlighted: 'ISOLINK: {n|original of the view is|originals of the view are} highlighted. Click the ones to remove.',
   noOriginalThere: 'ISOLINK: No original of this view there — click an original (highlighted after Select originals), or press Enter.',

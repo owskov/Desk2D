@@ -1320,7 +1320,7 @@
         "El origen de la proyección es fijo, así que un agujero nuevo o movido nunca hace saltar el resto de la vista. Si mueves todos los originales juntos, la vista se queda donde está.",
         "Los bloques pueden ser originales: guardar un cambio en el Editor de bloques actualiza las vistas vinculadas.",
         "Las exportaciones DXF, DWG y PDF solo contienen geometría 2D normal; el vínculo solo se guarda en dibujos .f2d.",
-        "Las vistas iso vinculadas son ilustraciones y se omiten en el corte. Para usar una como geometría, selecciónela y rompa el vínculo.",
+        "Las vistas iso vinculadas son ilustraciones y se omiten en el corte. Para usar una como geometría, selecciónela y rompa el vínculo. Rompa el vínculo antes de incluir una vista iso en un bloque. Sus líneas podrán cortarse.",
         "Una cota en la vista mide la longitud dibujada (proyectada), no la longitud real del original. Sigue a la vista cuando cambian los originales."
       ]
     },

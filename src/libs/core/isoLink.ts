@@ -15,7 +15,7 @@
  *
  * Nothing here runs in render, hit-test or snap loops.
  */
-import { type Point2D, type Projection2DMode, bboxCenter, bboxUnion, emptyBBox, isBBoxValid } from '@geom/index';
+import { type Point2D, type Projection2DMode, bboxCenter, bboxUnion, emptyBBox, isBBoxValid, sampleEllipse } from '@geom/index';
 import type { CadDocument, CadEntity, IsoLinkDef } from './types';
 import { createId, entityBBox, entityDistanceToPoint, resolveInsertEntities, translateEntity } from './entityOps';
 import { projectEntityToPieces2D } from './v5Ops';
@@ -212,7 +212,7 @@ function samplePoints(e: CadEntity): Point2D[] {
     case 'spline':
       return e.points.length ? [e.points[0], e.points[e.points.length - 1]] : [];
     case 'ellipse':
-      return [e.center];
+      return sampleEllipse(e, 16);
     default:
       return [];
   }
@@ -246,7 +246,7 @@ function adoptDerived(
   });
   const out: string[] = [];
   for (const cand of added) {
-    if (taken.has(cand.id)) continue;
+    // A replacement may belong to several projections of the same original.
     const onOld = olds.some((old) => liesOn(cand, old, prevDoc, tol));
     const ends = endPoints(cand);
     const joinsChanged =
@@ -327,6 +327,15 @@ export function syncIsoLinks(prev: CadDocument | null | undefined, next: CadDocu
   if (prev && prev.entities === next.entities && prev.blocks === next.blocks && prev.isoLinks === next.isoLinks) {
     return { doc: next, warnings: [] };
   }
+  // BLOCK can remove every member at once. Do not mistake moving them into a
+  // definition for an intentional erase, even if the command keeps the originals.
+  if (prev && prev.blocks !== next.blocks) {
+    for (const [name, block] of Object.entries(next.blocks)) {
+      if (prev.blocks[name] === block) continue;
+      const member = block.entities.find(e => e.isoLinkId && links.some(l => l.id === e.isoLinkId));
+      if (member) return { doc: prev, warnings: [ISOLINK_MSG.blocked], blockedLinkId: member.isoLinkId };
+    }
+  }
   const prevById = prev ? new Map(prev.entities.map((e) => [e.id, e])) : undefined;
   const byId = new Map(next.entities.map((e) => [e.id, e]));
   const prevLinks = new Map((prev?.isoLinks ?? []).map((l) => [l.id, l]));
@@ -347,7 +356,7 @@ export function syncIsoLinks(prev: CadDocument | null | undefined, next: CadDocu
     }
   }
   const added = prevById ? next.entities.filter((e) => !prevById.has(e.id) && !e.isoLinkId && ADOPTABLE.has(e.type)) : [];
-  const taken = new Set<string>();
+  const taken = new Set<string>(); // Only suppress the new-object notice, never another view.
   const warnings: string[] = [];
   const { ordered, cyclic } = sortLinks(links, byId);
   const replace = new Map<string, CadEntity[]>();
@@ -708,14 +717,20 @@ export function removeIsoLinkSources(doc: CadDocument, linkId: string, ids: read
   return { doc: withLink(doc, { ...link, sourceIds: keep }), changed, refused: [] };
 }
 
+/** Clipboard objects travel without link definitions, including across drawings. */
+export function asPlainIsoCopy(entity: CadEntity): CadEntity {
+  if (!entity.isoLinkId) return entity;
+  const copy = { ...entity };
+  delete copy.isoLinkId;
+  return copy;
+}
+
 /** Make the view plain geometry (same objects and ids, no link). */
 export function breakIsoLink(doc: CadDocument, linkId: string): CadDocument {
   if (!getIsoLink(doc, linkId)) return doc;
   const entities = doc.entities.map((e) => {
     if (e.isoLinkId !== linkId) return e;
-    const free = { ...e } as CadEntity;
-    delete free.isoLinkId;
-    return free;
+    return asPlainIsoCopy(e);
   });
   const rest = (doc.isoLinks ?? []).filter((l) => l.id !== linkId);
   return { ...doc, entities, isoLinks: rest.length ? rest : undefined };

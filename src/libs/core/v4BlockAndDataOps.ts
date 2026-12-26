@@ -1241,6 +1241,17 @@ export function switchDocumentUnits(
       ...doc,
       entities,
       blocks,
+      // Rescaling the whole drawing also changes the projection coordinate system.
+      // A new link record distinguishes that conversion from editing a view directly.
+      ...(rescaleGeometry && doc.isoLinks?.length ? {
+        isoLinks: doc.isoLinks.map(link => ({
+          ...link,
+          sourceOrigin: pt(link.sourceOrigin.x * factor, link.sourceOrigin.y * factor),
+          placementOffset: pt(link.placementOffset.x * factor, link.placementOffset.y * factor),
+          ...(link.cylinderRadius !== undefined || link.mode === 'cylinder'
+            ? { cylinderRadius: (link.cylinderRadius ?? 100) * factor } : {}),
+        })),
+      } : {}),
       dimStyle,
       ...(dimStyles ? { dimStyles } : {}),
       ...(constraints ? { constraints } : {}),

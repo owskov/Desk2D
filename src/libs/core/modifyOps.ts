@@ -2730,7 +2730,7 @@ export function linkedEntityIds(doc: CadDocument): Set<string> {
 
 /** Objects that belong to a group, carry a hyperlink, or were made by nesting, CAM, cut list, array, slot or engraving. */
 function hasOwnAssociation(e: CadEntity): boolean {
-  return Boolean(e.groupId || e.url || e.nestCopy || e.camKerf || e.cutListMeta || e.arrayMeta ||
+  return Boolean(e.isoLinkId || e.groupId || e.url || e.nestCopy || e.camKerf || e.cutListMeta || e.arrayMeta ||
     (e.type === 'polyline' && (e.slotMeta || e.nestedOutput || e.engravingStroke)));
 }
 

@@ -932,7 +932,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'The projection origin is fixed, so a new or moved hole never makes the rest of the view jump. Moving all originals together leaves the view where it is.',
       'Blocks can be originals: saving a change in the Block Editor updates the linked views.',
       'DXF, DWG and PDF exports contain plain 2D geometry only; the link itself is saved in .f2d drawings.',
-      'Linked iso views are illustrations and are left out of cutting. To use one as geometry, select it and choose Break link.',
+      'Linked iso views are illustrations and are left out of cutting. To use one as geometry, select it and choose Break link. Break the link before putting an iso view in a block. Its lines can then be cut.',
       'A dimension on the view measures the drawn (projected) length, not the true length of the original. It follows the view when the originals change.',
     ],
     relatedCommands: ['ISOLINK', 'ISOPROJECT', 'MOVE', 'STRETCH', 'FILLET', 'TRIM', 'BEDIT', 'DIMLINEAR'],

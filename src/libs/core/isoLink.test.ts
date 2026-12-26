@@ -6,6 +6,8 @@ import { deserializeProject, exportDocumentToPdf, serializeProject } from '@expo
 import { syncAssociativeDimensions } from '@parametric/index';
 import {
   addIsoLinkSources,
+  explodeEntity,
+  switchDocumentUnits,
   breakEntityAtPoints,
   breakIsoLink,
   buildIsoLinkMembers,
@@ -191,6 +193,64 @@ describe('ISOLINK — TRIM / BREAK / FILLET pieces and blocks', () => {
     for (const piece of res0!.addEntities) expect(l2.sourceIds).toContain(piece.id);
     expect(members(res.doc, link.id)).toEqual(expectedMembers(res.doc, l2));
     expect(l2.sourceIds).not.toContain('cut');
+  });
+
+  it.each([false, true])('BREAK shares both pieces across independent views (reverse=%s)', (reverse) => {
+    const first = linked(plate(), ['b']);
+    const second = linked(first.doc, ['b'], 'iso-left', pt(-200, 0));
+    const doc = { ...second.doc, isoLinks: [...second.doc.isoLinks!] };
+    if (reverse) doc.isoLinks.reverse();
+    const parts = breakEntityAtPoints(byId(doc, 'b'), pt(40, 0), pt(60, 0))!;
+    const after = commit(doc, d => ({ ...d, entities: [...d.entities.filter(e => e.id !== 'b'), ...parts] })).doc;
+    for (const l of doc.isoLinks) {
+      const current = getIsoLink(after, l.id)!;
+      expect(current?.sourceIds).toEqual(parts.map(e => e.id));
+      expect(members(after, l.id)).toEqual(expectedMembers(after, current));
+    }
+  });
+
+  it('adopts a shared fillet in every projection of its two lines', () => {
+    const first = linked(plate(), ['b', 'r']);
+    const { doc } = linked(first.doc, ['b', 'r'], 'iso-right');
+    const f = filletTwoLines(byId(doc, 'b') as LineEntity, byId(doc, 'r') as LineEntity, 10, pt(90, 0), pt(100, 10))!;
+    const arc = { ...makeBaseProps(doc), ...f.arc!, id: 'rounding' } as CadEntity;
+    const after = commit(doc, d => ({
+      ...d, entities: [...d.entities.map(e => e.id === 'b' ? f.updated1 : e.id === 'r' ? f.updated2 : e), arc],
+    })).doc;
+    for (const l of doc.isoLinks!) expect(getIsoLink(after, l.id)?.sourceIds).toContain(arc.id);
+  });
+
+  it('EXPLODE of a rotated ellipse block keeps the new ellipse linked', () => {
+    const base = createBlankDocument('Ellipse', 'mm');
+    base.blocks.OVAL = { name: 'OVAL', basePoint: pt(0, 0), description: '', entities: [
+      { ...makeBaseProps(base), id: 'e', type: 'ellipse', center: pt(30, 20), rx: 10, ry: 5, rotation: 0.3 },
+    ] };
+    add(base, { id: 'ins', type: 'insert', blockName: 'OVAL', position: pt(10, 4), rotation: 0.5, scaleX: 1, scaleY: 1 });
+    const { doc, link } = linked(base, ['ins']);
+    const parts = explodeEntity(byId(doc, 'ins'), doc)!;
+    expect(parts.map(e => e.type)).toEqual(['ellipse']);
+    const after = commit(doc, d => ({ ...d, entities: [...d.entities.filter(e => e.id !== 'ins'), ...parts] })).doc;
+    expect(getIsoLink(after, link.id)?.sourceIds).toEqual([parts[0].id]);
+    const moved = commit(after, d => mapEntities(d, e => e.id === parts[0].id ? translateEntity(e, 8, 0) : e)).doc;
+    expect(members(moved, link.id)).toEqual(expectedMembers(moved, getIsoLink(moved, link.id)!));
+  });
+
+  it.each(['cm', 'm', 'in'] as const)('scales the projection metadata with the drawing in %s', unit => {
+    const { doc, link } = linked(plate(), ['b'], 'cylinder', pt(200, 10));
+    const renamed = switchDocumentUnits(doc, unit, false).doc;
+    expect(syncIsoLinks(doc, renamed).doc.isoLinks).toEqual(doc.isoLinks);
+    const { doc: scaled, scaleFactor: k } = switchDocumentUnits(doc, unit);
+    const res = syncIsoLinks(doc, scaled);
+    expect(res.blockedLinkId).toBeUndefined();
+    expect(res.doc.settings.units).toBe(unit);
+    const l = getIsoLink(res.doc, link.id)!;
+    expect(l.sourceOrigin.x).toBeCloseTo(link.sourceOrigin.x * k);
+    expect(l.placementOffset.x).toBeCloseTo(200 * k);
+    expect(l.placementOffset.y).toBeCloseTo(10 * k);
+    expect(l.cylinderRadius).toBeCloseTo((link.cylinderRadius ?? 100) * k);
+    expect(members(res.doc, link.id)).toHaveLength(members(doc, link.id).length);
+    const roundtrip = syncIsoLinks(res.doc, switchDocumentUnits(res.doc, 'mm').doc).doc;
+    expect(getIsoLink(roundtrip, link.id)?.placementOffset.x).toBeCloseTo(200);
   });
 
   it('BREAK: both halves of a broken original are adopted', () => {

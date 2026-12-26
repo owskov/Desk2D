@@ -11337,6 +11337,7 @@
   "isolink::ISOLINK: Type a positive radius.": "ISOLINK: Wpisz dodatni promień.",
   "isolink::ISOLINK: Choose one of the options (chips), or press Esc.": "ISOLINK: Wybierz jeden z przycisków lub naciśnij Esc.",
   "isolink::ISOLINK: Choose Switch projection, Add originals, Remove originals, Select originals, Select view, Break link or Done.": "ISOLINK: Wybierz Zmień rzut, Dodaj oryginały, Usuń oryginały, Zaznacz oryginały, Zaznacz widok, Zerwij połączenie lub Gotowe.",
+  "isolink::ISOLINK: Break the link before putting an iso view in a block. Its lines can then be cut.": "ISOLINK: Zerwij połączenie przed umieszczeniem widoku izometrycznego w bloku. Jego linie będzie można wtedy wyciąć.",
   "isolink::ISOLINK: The view stays linked.": "ISOLINK: Widok pozostaje połączony.",
   "isolink::ISOLINK: {n|original of the view is|originals of the view are} highlighted. Click the ones to remove.": "ISOLINK: Oryginały widoku są podświetlone ({n|}). Kliknij te do usunięcia.",
   "isolink::ISOLINK: No original of this view there — click an original (highlighted after Select originals), or press Enter.": "ISOLINK: Nie ma tam oryginału tego widoku — kliknij oryginał (podświetlony po Zaznacz oryginały) lub naciśnij Enter.",

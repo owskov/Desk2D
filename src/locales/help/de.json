@@ -1377,7 +1377,7 @@
         "Der Projektionsursprung ist fest, daher lässt eine neue oder verschobene Bohrung den Rest der Ansicht nie springen. Werden alle Originale gemeinsam verschoben, bleibt die Ansicht, wo sie ist.",
         "Blöcke können Originale sein: Das Speichern einer Änderung im Blockeditor aktualisiert die verknüpften Ansichten.",
         "DXF-, DWG- und PDF-Exporte enthalten nur reine 2D-Geometrie; die Verknüpfung selbst wird nur in .f2d-Zeichnungen gespeichert.",
-        "Verknüpfte Iso-Ansichten sind Illustrationen und werden beim Schneiden ausgelassen. Um eine als Geometrie zu verwenden, wählen Sie sie aus und lösen Sie die Verknüpfung.",
+        "Verknüpfte Iso-Ansichten sind Illustrationen und werden beim Schneiden ausgelassen. Um eine als Geometrie zu verwenden, wählen Sie sie aus und lösen Sie die Verknüpfung. Lösen Sie die Verknüpfung, bevor Sie eine Iso-Ansicht in einen Block aufnehmen. Die Linien können dann geschnitten werden.",
         "Eine Bemaßung auf der Ansicht misst die gezeichnete (projizierte) Länge, nicht die wahre Länge des Originals. Sie folgt der Ansicht, wenn sich die Originale ändern."
       ]
     },
