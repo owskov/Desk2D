@@ -65,7 +65,7 @@ function finishGroup(data: Data, doc: CadDocument): Res {
       entities: d.entities.map((e) => (ids.has(e.id) ? { ...e, groupId: gid } : e)),
     }),
     pushUndo: true,
-    logs: [`GROUP: Grouped ${ids.size} objects${unnamed ? '' : ` as "${groupName}"`}.`],
+    logs: [unnamed ? `GROUP: Grouped ${ids.size} objects.` : ids.size === 1 ? `GROUP: Grouped 1 object as "${groupName}".` : `GROUP: Grouped ${ids.size} objects as "${groupName}".`],
   };
 }
 

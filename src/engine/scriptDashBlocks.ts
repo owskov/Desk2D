@@ -16,7 +16,7 @@ import {
 import { countRulesUsing, rulesRemovedLogs } from '@parametric/index';
 import type { ActiveCommandState } from './commandRunner';
 import { createPlaceBlockCommandState, handleCommandPoint } from './commandRunner';
-import { askRes, fmt, invalidAnswer, isEnter, notInDrawing, numberOf, pointOf, selectStep, validName, word, yesNo, type Data, type Res, type ScriptDashHandler, type ScriptDashPayload } from './scriptDashPrompts';
+import { askRes, invalidAnswer, isEnter, notInDrawing, numberOf, pointOf, selectStep, validName, word, yesNo, type Data, type Res, type ScriptDashHandler, type ScriptDashPayload } from './scriptDashPrompts';
 
 const INSERT_POINT_PROMPT = 'Specify insertion point or [Basepoint/Scale/X/Y/Z/Rotate]';
 
@@ -118,11 +118,8 @@ function placeInsert(d: Data, doc: CadDocument): Res {
   const def = doc.blocks[block];
   if (base && def) at = { x: at.x - (base.x - def.basePoint.x), y: at.y - (base.y - def.basePoint.y) };
   const placed = handleCommandPoint(createPlaceBlockCommandState(block, sx, sy, rot), at, doc, 0);
-  return {
-    ...placed,
-    nextState: null,
-    logs: [`INSERT: Placed block "${block}" at (${fmt(at.x)}, ${fmt(at.y)}), scale ${fmt(sx)}${sy !== sx ? ` × ${fmt(sy)}` : ''}, rotation ${fmt(rot)}°.`],
-  };
+  // PLACEBLOCK's own history line says where the copy went.
+  return { ...placed, nextState: null };
 }
 
 function blockInput(state: ActiveCommandState, sd: ScriptDashPayload, raw: string, doc: CadDocument): Res {

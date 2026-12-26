@@ -33,7 +33,7 @@ function purgeInput(state: ActiveCommandState, sd: ScriptDashPayload, raw: strin
     if (!t) return invalidAnswer(state, raw);
     // Zero-length geometry, empty texts and orphaned data are purged at once in AutoCAD, without more questions.
     if (t === 'Zero-length geometry' || t === 'Empty text objects' || t === 'Orphaned data') {
-      return { nextState: null, logs: [`-PURGE: Desk2D keeps no ${t.toLowerCase()} to purge.`] };
+      return { nextState: null, logs: ['-PURGE: Desk2D keeps no zero-length geometry, empty texts or orphaned data to purge.'] };
     }
     return askRes(name, 'names', 'Enter name(s) to purge', { type: t }, '*');
   }
@@ -53,7 +53,7 @@ function purgeInput(state: ActiveCommandState, sd: ScriptDashPayload, raw: strin
       return nextPurgeQuestion(name, { ...sd.data, queue, keep: [] as string[] });
     }
     if (type !== 'All' && type !== 'LAyers' && type !== 'Blocks') {
-      return { nextState: null, logs: [`-PURGE: Desk2D keeps no unused ${type.toLowerCase()} apart from layers and blocks.`] };
+      return { nextState: null, logs: ['-PURGE: Desk2D purges only unused layers and blocks. Nothing else was purged.'] };
     }
     return purgeNow(layers, blocks, doc);
   }

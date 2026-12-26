@@ -6431,7 +6431,8 @@ export const App: React.FC = () => {
         'pdf',
         'plot',
       ).then(({ saved }) => {
-        if (!saved) return;
+        // -PLOT in a script leaves the Plot dialog's remembered choices alone (Save changes to page setup = No).
+        if (!saved || scriptFileName) return;
         if (!targetDoc.layouts.length) return plotMemoryHandle.setModelOutput(layout);
         if (!update || currentTabIdRef.current !== currentTab.tabId) return;
         const before = exportableDoc.layouts.find(l => l.id === update.id);
@@ -6442,7 +6443,9 @@ export const App: React.FC = () => {
       });
       const scaleLabel = formatPlotScaleLabel(layout, uiLang);
       appendLogs([
-        `Plotted Vector PDF "${fileName}" (${layout.paperSize} ${layout.orientation}, ${scaleLabel}).`,
+        scriptFileName
+          ? `Plotted Vector PDF "${scriptFileName}" (${layout.paperSize} ${layout.orientation}, ${scaleLabel}).`
+          : `Plotted Vector PDF "${targetDoc.name}_${layout.paperSize}.pdf" (${layout.paperSize} ${layout.orientation}, ${scaleLabel}).`,
         ...(pdfNotices.length > 0 ? [`PDF export notice: ${pdfNotices.join('; ')}.`] : []),
       ]);
       return fileName;
