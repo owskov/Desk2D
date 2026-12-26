@@ -1,6 +1,6 @@
 /**
  * laser-lagnavne-01, part 4: every place that reads layer names follows the shared 13-language list — 2D Nesting,
- * CNC / CAM, AI → Laser, the cut-path check behind the Pre-Export Check and the SVG cutting file — and the English
+ * CNC / CAM, Illustrator → Laser, the cut-path check behind the Pre-Export Check and the SVG cutting file — and the English
  * names they knew before still give the same answer.
  */
 import { describe, expect, it } from 'vitest';
@@ -12,6 +12,8 @@ import { exportDocumentToSvg } from '../export/svgExporter';
 import { checkCutPaths } from './cutPathCheck';
 import { classifyLayerAutoRole as aiLaserLayerRole, getAiLaserPreset, prepareAiForLaser } from './aiToLaser';
 import { nestMarkingDrawing } from '../../../test-lab/fixtures/nest-marking-dxf.mjs';
+import { makeTextPlaqueDxf } from '../../../test-lab/fixtures/synthetic-laser-text-dxf.mjs';
+import { aiLaserLeftOutCount, prepareAiForLaserWithText, type AiLaserTextResult } from './aiLaserText';
 
 const line = (doc: CadDocument, layer: string, x1: number, y1: number, x2: number, y2: number, extra: Partial<CadEntity> = {}): CadEntity =>
   ({ ...makeBaseProps(doc), layer, type: 'line', p1: { x: x1, y: y1 }, p2: { x: x2, y: y2 }, ...extra }) as CadEntity;
@@ -71,6 +73,18 @@ describe('AI → Laser follows the shared list', () => {
     expect(res.layers.find((l) => l.name === 'GRABADO')?.effectiveRole).toBe('engrave');
     expect(res.engraveEntities.length).toBeGreaterThan(0);
     expect(res.cutEntities.every((e) => e.layer !== 'GRABADO')).toBe(true);
+  });
+
+  it('the text on a French GRAVURE plaque (K1) is engraved in Auto; on SKYLT it is named as left out', () => {
+    const engraved = prepareAiForLaserWithText(parseDxf(makeTextPlaqueDxf('GRAVURE'), 'pl07.dxf'), getAiLaserPreset('auto'), null, 'en') as AiLaserTextResult;
+    expect(engraved.stats.cutCount).toBe(3);
+    expect(engraved.stats.engraveCount).toBeGreaterThan(0);
+    expect(engraved.text?.engravedTexts).toBe(2);
+    expect(aiLaserLeftOutCount(engraved)).toBe(0);
+    expect(engraved.cutEntities.every((e) => e.layer === 'CUT')).toBe(true);
+    const unknown = prepareAiForLaserWithText(parseDxf(makeTextPlaqueDxf('SKYLT'), 'pl07.dxf'), getAiLaserPreset('auto'), null, 'en') as AiLaserTextResult;
+    expect(unknown.stats.engraveCount).toBe(0);
+    expect(aiLaserLeftOutCount(unknown)).toBe(2);
   });
 });
 

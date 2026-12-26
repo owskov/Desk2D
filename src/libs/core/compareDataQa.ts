@@ -18,6 +18,7 @@ import { resolveDimensionCollisions } from './v4BlockAndDataOps';
 import { cloneEntitySetWithRemap } from './modifyOps';
 import { hasCutWord } from './cutLayerNames';
 import { trFmt, trUi, type AppLanguage } from './i18n';
+import { fitSheetViewportsToPaper, inspectLayoutViewports } from './viewportSheetCheck';
 
 /** Excel CSV separator for this computer: ';' where decimals are written with a comma (da, de, nl, fr…). */
 export function localeCsvSeparator(): ',' | ';' {
@@ -191,8 +192,8 @@ export function auditDrawing(doc: CadDocument): AuditReport {
 // PREEXPORTAUDIT — categorised, locatable and fixable findings
 // ---------------------------------------------------------------------------------------------
 
-export type PreflightCategoryKey = 'database' | 'zeroLength' | 'zDrift' | 'openEnds' | 'doublePaths' | 'dimOverlap' | 'hidden' | 'stackedBlocks';
-export type PreflightFix = 'audit' | 'deleteZeroLength' | 'flattenZ' | 'spaceDims' | 'deleteStackedCopies';
+export type PreflightCategoryKey = 'database' | 'zeroLength' | 'zDrift' | 'openEnds' | 'doublePaths' | 'dimOverlap' | 'hidden' | 'stackedBlocks' | 'sheetViewports';
+export type PreflightFix = 'audit' | 'deleteZeroLength' | 'flattenZ' | 'spaceDims' | 'deleteStackedCopies' | 'fitSheetViewports';
 
 export interface PreflightCategory {
   key: PreflightCategoryKey;
@@ -443,6 +444,29 @@ export function runPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): P
       entityIds: hiddenIds,
       points: [],
     },
+    (() => {
+      const badSheets: string[] = [];
+      let badCount = 0;
+      for (const l of doc.layouts ?? []) {
+        const res = inspectLayoutViewports(doc, l);
+        if (res.hasIssue) {
+          badSheets.push(l.name);
+          badCount += res.badCount;
+        }
+      }
+      return {
+        key: 'sheetViewports' as const,
+        title: trUi('Sheet viewports need fitting', lang),
+        explanation: badCount
+          ? trFmt('{sheets}: a viewport is too small, empty or outside the paper, so the PDF may look blank.', { sheets: badSheets.join(', ') }, lang)
+          : trUi('All sheet viewports fit on their paper.', lang),
+        count: badCount,
+        entityIds: [],
+        points: [],
+        fix: badCount ? ('fitSheetViewports' as const) : undefined,
+        fixLabel: trUi('Fit view to sheet', lang),
+      };
+    })(),
   ];
   return cats;
 }
@@ -502,6 +526,21 @@ export function applyPreflightFix(doc: CadDocument, fix: PreflightFix, plan?: Au
     case 'deleteStackedCopies': {
       const extra = new Set(countDrawingObjects(doc).duplicates.flatMap((d) => d.extraIds).filter((id) => { const e = doc.entities.find((x) => x.id === id); return !e || !isEntityLocked(e, doc); }));
       return { doc: { ...doc, entities: doc.entities.filter((e) => !extra.has(e.id)) }, changed: extra.size, log: `Deleted ${extra.size} stacked block copy/copies.` };
+    }
+    case 'fitSheetViewports': {
+      let changed = 0;
+      const layouts = (doc.layouts ?? []).map((l) => {
+        const check = inspectLayoutViewports(doc, l);
+        if (!check.hasIssue) return l;
+        const fixed = fitSheetViewportsToPaper(doc, l);
+        if (fixed !== l) changed += check.badCount;
+        return fixed;
+      });
+      return {
+        doc: changed > 0 ? { ...doc, layouts } : doc,
+        changed,
+        log: `Fitted ${changed} sheet viewport(s) to the paper.`,
+      };
     }
   }
 }
@@ -596,8 +635,10 @@ export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
   if (withNested && hosts.length > 0) {
     const tally = createBlockTally(doc, { includeHidden: opts.includeHidden });
     const byKind = new Map<string, InsertEntity[]>();
+    let soloIdx = 0;
     for (const h of hosts) {
-      const key = groupBy === 'none' ? h.id : `${h.blockName}\u0000${h.layer}\u0000${h.dynamicValues?.visibilityState ?? ''}`;
+      const shared = groupBy === 'none' ? null : tally.groupKey(h);
+      const key = shared ?? `${h.id}\u0001${soloIdx++}`;
       const list = byKind.get(key);
       if (list) list.push(h); else byKind.set(key, [h]);
     }

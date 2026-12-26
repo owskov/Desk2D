@@ -221,12 +221,14 @@ describe('automatic dimension crossings and physical stroke gaps', () => {
     for (const entities of [[h, v], [v, h]]) {
       const result = breakDimensionsAtCrossings({ ...doc, entities });
       expect(result.addedCount).toBe(1);
-      expect(broken(result.doc, 'a').breaks).toEqual([{ x: 0, y: -5 }]);
+      expect(broken(result.doc, 'a').breaks).toHaveLength(1);
+      expect(dist(broken(result.doc, 'a').breaks![0], { x: 0, y: -5 })).toBeLessThan(1e-9);
       expect(broken(result.doc, 'z').breaks).toBeUndefined();
     }
     const selected = breakDimensionsAtCrossings({ ...doc, entities: [h, v] }, new Set(['z']));
     expect(selected.addedCount).toBe(1);
-    expect(broken(selected.doc, 'z').breaks).toEqual([{ x: 0, y: -5 }]);
+    expect(broken(selected.doc, 'z').breaks).toHaveLength(1);
+    expect(dist(broken(selected.doc, 'z').breaks![0], { x: 0, y: -5 })).toBeLessThan(1e-9);
     expect(broken(selected.doc, 'a')).toBe(v);
   });
 
@@ -261,6 +263,7 @@ describe('automatic dimension crossings and physical stroke gaps', () => {
 
   it('also recognizes its own projected manual gap and a dimension-style scale fallback', () => {
     const doc = createBlankDocument();
+    doc.dimStyle = { ...doc.dimStyle, textHeight: 10, arrowSize: 6, extOffset: 3, extExtend: 4 };
     const h = { ...horizontal(), breaks: [{ x: 25.5, y: -9.7 }] };
     doc.entities = [h, { ...base, id: 'crossing', type: 'line', p1: { x: 25, y: -20 }, p2: { x: 25, y: 0 } }];
     expect(breakDimensionsAtCrossings(doc).doc).toBe(doc);
@@ -272,6 +275,7 @@ describe('automatic dimension crossings and physical stroke gaps', () => {
 
   it('projects offset manual gaps on arcs and extension lines with the same intervals as rendering', () => {
     const doc = createBlankDocument();
+    doc.dimStyle = { ...doc.dimStyle, textHeight: 10, arrowSize: 6, extOffset: 3, extExtend: 4 };
     const radius = Math.sqrt(200), angle = Math.PI / 4 + 0.025;
     const angular: DimensionEntity = { ...base, id: 'arc', type: 'dimension', dimType: 'angular', p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 }, p3: { x: 0, y: 10 }, textPos: { x: 10, y: 10 },
       breaks: [{ x: (radius + 0.2) * Math.cos(angle), y: (radius + 0.2) * Math.sin(angle) }] };

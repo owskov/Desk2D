@@ -220,6 +220,141 @@ describe('DXF character encoding (pre-R2007 UTF-8 recovery without breaking lega
     const r12Decoded = decodeDxfBytes(r12Bytes);
     expect(r12Decoded).toContain('Ø45,6');
   });
+
+  it('keeps declared legacy codepage on accidental valid-UTF-8 collisions and handles bidirectional matrix across ANSI_1250/1251/1252/1253/1254/1257/932/936', async () => {
+    const entPrefix = (cp: string) =>
+      `0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1015\n9\n$DWGCODEPAGE\n3\n${cp}\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nTEXT\n8\n0\n10\n0\n20\n0\n40\n5\n1\n`;
+    const entSuffix = '\n0\nENDSEC\n0\nEOF\n';
+
+    const makeSingleByteEncoder = (enc: string): ((text: string) => number[]) => {
+      const dec = new TextDecoder(enc);
+      const map = new Map<string, number>();
+      for (let b = 0x80; b <= 0xff; b++) {
+        const ch = dec.decode(Uint8Array.of(b));
+        if (!map.has(ch)) map.set(ch, b);
+      }
+      return (text: string) =>
+        Array.from(text, (ch) => {
+          const code = ch.charCodeAt(0);
+          if (code < 0x80) return code;
+          const mapped = map.get(ch);
+          if (mapped === undefined) throw new Error(`Char "${ch}" not representable in ${enc}`);
+          return mapped;
+        });
+    };
+
+    const enc1250 = makeSingleByteEncoder('windows-1250');
+    const enc1251 = makeSingleByteEncoder('windows-1251');
+    const enc1252 = makeSingleByteEncoder('windows-1252');
+    const enc1253 = makeSingleByteEncoder('windows-1253');
+    const enc1254 = makeSingleByteEncoder('windows-1254');
+    const enc1257 = makeSingleByteEncoder('windows-1257');
+    const utf8 = (s: string) => Array.from(new TextEncoder().encode(s));
+
+    const expectAllReaders = async (label: string, cp: string, rawPayload: number[], expectedText: string) => {
+      const bytes = makeRawBytes(entPrefix(cp), rawPayload, entSuffix);
+      const syncText = (parseDxfBytesWithStats(bytes, `${label}.dxf`).doc.entities[0] as { text: string }).text;
+      const strText = (parseDxf(decodeDxfBytes(bytes), `${label}.dxf`).entities[0] as { text: string }).text;
+      const asyncText = ((await parseDxfBytesAsync(bytes, `${label}.dxf`)).doc.entities[0] as { text: string }).text;
+      expect(syncText, `${label} (sync)`).toBe(expectedText);
+      expect(strText, `${label} (decodeDxfBytes)`).toBe(expectedText);
+      expect(asyncText, `${label} (async)`).toBe(expectedText);
+    };
+
+    // Direction A: Genuine legacy codepage files (including accidental valid-UTF-8 byte traps) MUST stay in declared codepage!
+    const legacyMatrix: Array<[string, string, number[], string]> = [
+      // ANSI_1252 (exact regressions from finde-fejl + dashes, degrees, ², «», short & long)
+      ['1252-BLA-HVID', 'ANSI_1252', enc1252('BLÅ–HVID'), 'BLÅ–HVID'],
+      ['1252-MA2', 'ANSI_1252', enc1252('MÅ²'), 'MÅ²'],
+      ['1252-AA-deg-repeat', 'ANSI_1252', enc1252('Å° Å°'), 'Å° Å°'],
+      ['1252-all-traps-combo', 'ANSI_1252', enc1252('BLÅ–HVID MÅ² Å° Å° Ä–100 Ä² Å«10'), 'BLÅ–HVID MÅ² Å° Å° Ä–100 Ä² Å«10'],
+      ['1252-traps-plus-C3A9', 'ANSI_1252', enc1252('BLÅ–HVID MÅ² Å° Ã© Ã©'), 'BLÅ–HVID MÅ² Å° Ã© Ã©'],
+      ['1252-3byte-guillemets', 'ANSI_1252', enc1252('å«»'), 'å«»'],
+      ['1252-long', 'ANSI_1252', enc1252('København æøå ÆØÅ Größe äöüß BLÅ–HVID 90° ±0.5 12 m² «A»'), 'København æøå ÆØÅ Größe äöüß BLÅ–HVID 90° ±0.5 12 m² «A»'],
+      ['1252-undecidable-single-C2B2', 'ANSI_1252', [0xc2, 0xb2], 'Â²'],
+      // ANSI_1250
+      ['1250-As-caron', 'ANSI_1250', enc1250('Äš'), 'Äš'],
+      ['1250-traps-combo', 'ANSI_1250', enc1250('Äš Ä–100 Ä° Ĺ–200 Č°'), 'Äš Ä–100 Ä° Ĺ–200 Č°'],
+      ['1250-romanian-dash', 'ANSI_1250', enc1250('SCARĂ–1 SCARĂ–2'), 'SCARĂ–1 SCARĂ–2'],
+      ['1250-3byte-guillemets', 'ANSI_1250', enc1250('á«»'), 'á«»'],
+      ['1250-long', 'ANSI_1250', enc1250('Łódź ąćę ěščřž Äš – 90° «A»'), 'Łódź ąćę ěščřž Äš – 90° «A»'],
+      // ANSI_1251
+      ['1251-a-guillemets', 'ANSI_1251', enc1251('а«»'), 'а«»'],
+      ['1251-v-dash-guil', 'ANSI_1251', enc1251('в–»'), 'в–»'],
+      ['1251-traps-combo', 'ANSI_1251', enc1251('В° ВІ Р° Р– С«'), 'В° ВІ Р° Р– С«'],
+      ['1251-4byte-trap', 'ANSI_1251', enc1251('р–«»'), 'р–«»'],
+      ['1251-long', 'ANSI_1251', enc1251('Москва чертёж разрез – 90° «А»'), 'Москва чертёж разрез – 90° «А»'],
+      // ANSI_1253
+      ['1253-traps-combo', 'ANSI_1253', enc1253('Β° Β² Γ– Δ² Ξ–'), 'Β° Β² Γ– Δ² Ξ–'],
+      ['1253-omicron-guil', 'ANSI_1253', enc1253('Ο° Ο² α«» β–»'), 'Ο° Ο² α«» β–»'],
+      ['1253-long', 'ANSI_1253', enc1253('Αθήνα σχέδιο τομή – 90° 12 m² «Α»'), 'Αθήνα σχέδιο τομή – 90° 12 m² «Α»'],
+      // ANSI_1254
+      ['1254-traps-combo', 'ANSI_1254', enc1254('BLÅ–HVID MÅ² Ä° Ğ° Ğ–'), 'BLÅ–HVID MÅ² Ä° Ğ° Ğ–'],
+      ['1254-3byte-guil', 'ANSI_1254', enc1254('ç«»'), 'ç«»'],
+      ['1254-long', 'ANSI_1254', enc1254('İstanbul ölçü genişlik ğş – 90° 12 m² «A»'), 'İstanbul ölçü genişlik ğş – 90° 12 m² «A»'],
+      // ANSI_1257
+      ['1257-traps-combo', 'ANSI_1257', enc1257('Ā° Ā² Ć– Ä– Å² Š– Š°'), 'Ā° Ā² Ć– Ä– Å² Š– Š°'],
+      ['1257-3byte-guil', 'ANSI_1257', enc1257('ą«» ā–»'), 'ą«» ā–»'],
+      ['1257-long', 'ANSI_1257', enc1257('Rīga zīmējums garums – 90° 12 m² «A»'), 'Rīga zīmējums garums – 90° 12 m² «A»'],
+      // ANSI_932 (Shift-JIS)
+      ['932-short-sjis', 'ANSI_932', [0x95, 0xbd, 0x96, 0xca, 0x90, 0x7d], '平面図'],
+      ['932-valid-utf8-collision', 'ANSI_932', [0xe0, 0xa1, 0xb1], '爍ｱ'],
+      ['932-long-sjis-sym', 'ANSI_932', [0x95, 0xbd, 0x96, 0xca, 0x90, 0x7d, 0x20, 0x39, 0x30, 0x81, 0x8b, 0x20, 0x81, 0x5c, 0x20, 0x81, 0x75, 0x41, 0x81, 0x76], '平面図 90° ― 「A」'],
+      // ANSI_936 (GBK)
+      ['936-short-collision', 'ANSI_936', [0xc4, 0xa3], '模'],
+      ['936-long-gbk-sym', 'ANSI_936', [0xd6, 0xd0, 0xce, 0xc4, 0xc4, 0xa3, 0x20, 0x39, 0x30, 0xa1, 0xe3, 0x20, 0xa1, 0xaa, 0x20, 0xa1, 0xb6, 0x41, 0xa1, 0xb7], '中文模 90° — 《A》'],
+    ];
+
+    for (const [label, cp, raw, expected] of legacyMatrix) {
+      await expectAllReaders(label, cp, raw, expected);
+    }
+
+    // Direction B: Files written as UTF-8 under a legacy AC1015 + $DWGCODEPAGE header with clear whole-file evidence
+    const utf8Matrix: Array<[string, string, string]> = [
+      ['utf8-1252-short', 'ANSI_1252', 'København æøå'],
+      ['utf8-1252-short-sym', 'ANSI_1252', 'BLÅ–HVID 90° 12 m² «A»'],
+      ['utf8-1252-long', 'ANSI_1252', 'København æøå ÆØÅ Größe äöüß – 90° ±0.5 34.6 m² «A»'],
+      ['utf8-1250-short', 'ANSI_1250', 'Łódź część'],
+      ['utf8-1250-long', 'ANSI_1250', 'Łódź część żółć ěščřžýáíé – 90° 12 m² «A»'],
+      ['utf8-1251-short', 'ANSI_1251', 'дом'],
+      ['utf8-1251-short-sym', 'ANSI_1251', 'Ось – 90° 12 м² «А»'],
+      ['utf8-1251-long', 'ANSI_1251', 'Москва чертёж разрез – 90° 12 м² «А»'],
+      ['utf8-1253-short', 'ANSI_1253', 'τομή'],
+      ['utf8-1253-long', 'ANSI_1253', 'Αθήνα σχέδιο τομή – 90° 12 m² «Α»'],
+      ['utf8-1254-short', 'ANSI_1254', 'İstanbul ölçü'],
+      ['utf8-1254-long', 'ANSI_1254', 'İstanbul ölçü genişlik ğşçöü – 90° 12 m² «A»'],
+      ['utf8-1257-short-sym', 'ANSI_1257', 'Rīga – 90° 12 m² «A»'],
+      ['utf8-1257-long', 'ANSI_1257', 'Rīga zīmējums āēīūķļņ šž – 90° 12 m² «A»'],
+      ['utf8-932-sym', 'ANSI_932', '平面図 – 90° 12 m² «A»'],
+      ['utf8-932-long', 'ANSI_932', '建築平面図 1階 居室面積 34.6 m² 角度 90° 仕様 – «標準»'],
+      ['utf8-936-short-odd', 'ANSI_936', '平面图'],
+      ['utf8-936-short-even-pua', 'ANSI_936', '中文图纸'],
+      ['utf8-936-long', 'ANSI_936', '建筑平面图 客厅面积 34.6 m² 角度 90° 说明 – «标准»'],
+    ];
+
+    for (const [label, cp, text] of utf8Matrix) {
+      await expectAllReaders(label, cp, utf8(text), text);
+    }
+
+    // Whole-file decision (never per-text): a genuine ANSI_1252 file with both an accidental UTF-8 collision
+    // ("BLÅ–HVID") and another entity containing "Ã©" + "Væg" decides once for the whole file -> ANSI_1252.
+    const multiEntityHeader =
+      '0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1015\n9\n$DWGCODEPAGE\n3\nANSI_1252\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n';
+    const textRec = (y: number, payload: number[]) => [
+      ...Array.from(`0\nTEXT\n8\n0\n10\n0\n20\n${y}\n40\n5\n1\n`, (c) => c.charCodeAt(0)),
+      ...payload,
+      0x0a,
+    ];
+    const wholeFileBytes = new Uint8Array([
+      ...Array.from(multiEntityHeader, (c) => c.charCodeAt(0)),
+      ...textRec(0, enc1252('BLÅ–HVID')),
+      ...textRec(20, enc1252('MÅ²')),
+      ...textRec(40, enc1252('Væg 90°')),
+      ...Array.from('0\nENDSEC\n0\nEOF\n', (c) => c.charCodeAt(0)),
+    ]);
+    const wholeDoc = parseDxfBytesWithStats(wholeFileBytes, 'whole_file_1252.dxf').doc;
+    expect(wholeDoc.entities.map((e) => (e as { text: string }).text)).toEqual(['BLÅ–HVID', 'MÅ²', 'Væg 90°']);
+  });
 });
 
 describe('ACAD_TABLE text height and PDF / sheet / block parity', () => {
@@ -426,5 +561,45 @@ describe('Space them out (resolveDimensionCollisions) with angular dimensions', 
     expect(computeDimensionGeometry(moved, res.doc).arc!.radius).toBeGreaterThan(
       computeDimensionGeometry(doc.entities[0] as DimensionEntity, doc).arc!.radius,
     );
+  });
+
+  it('spaces two overlapping concentric 45° and 30° angular dimensions in a standard mm drawing (textHeight 10)', () => {
+    const doc = createBlankDocument('ConcentricAngularMM', 'mm');
+    doc.dimStyle = { ...doc.dimStyle, textHeight: 10 };
+    const b = makeBaseProps(doc);
+    const rad30 = (30 * Math.PI) / 180;
+    const rad45 = (45 * Math.PI) / 180;
+    doc.entities = [
+      {
+        ...b,
+        id: 'ang45',
+        type: 'dimension',
+        dimType: 'angular',
+        p1: { x: 0, y: 0 },
+        p2: { x: 80, y: 0 },
+        p3: { x: 80 * Math.cos(rad45), y: 80 * Math.sin(rad45) },
+        textPos: { x: 30, y: 12 },
+      },
+      {
+        ...b,
+        id: 'ang30',
+        type: 'dimension',
+        dimType: 'angular',
+        p1: { x: 0, y: 0 },
+        p2: { x: 80, y: 0 },
+        p3: { x: 80 * Math.cos(rad30), y: 80 * Math.sin(rad30) },
+        textPos: { x: 30, y: 12 },
+      },
+    ];
+
+    const res = resolveDimensionCollisions(doc);
+    expect(res.adjustedCount).toBe(1);
+    expect(res.unresolvedCount).toBe(0);
+    const ang30After = res.doc.entities.find((e) => e.id === 'ang30') as DimensionEntity;
+    const ang45After = res.doc.entities.find((e) => e.id === 'ang45') as DimensionEntity;
+    expect(computeDimensionGeometry(ang45After, res.doc).arc!.radius).toBeGreaterThan(
+      computeDimensionGeometry(ang30After, res.doc).arc!.radius + 20,
+    );
+    expect(resolveDimensionCollisions(res.doc).adjustedCount).toBe(0);
   });
 });

@@ -13,6 +13,9 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
   const accent = '#38bdf8';
   const hi = '#4ade80';
   const warn = '#fbbf24';
+  // The laser tools share an orange beam / laser-ready outline; red dashed marks what a tool removes (as in TRIM).
+  const laser = '#ea580c';
+  const removed = '#f87171';
 
   switch (name) {
     // Home › Floor Plan: a wall drawn as a double line, and a door with its swing
@@ -515,13 +518,43 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <path d="M8 17h2M14 17h2" stroke={hi} />
         </svg>
       );
+    // Output › Laser Clean: a batch of parts (sheet behind); the front part has a laser-ready outline and two red dashed
+    // bend lines, one of them being wiped off by an eraser
     case 'LASERCLEAN':
       return (
         <svg {...s}>
-          <rect x="3" y="9" width="14" height="11" rx="1" stroke={accent} />
-          <circle cx="10" cy="14.5" r="2" stroke={hi} />
-          <path d="M19 2v5M17 4.5h4" stroke={warn} />
-          <path d="M14 3l1 1M21 10l-1-1" stroke={warn} />
+          <path d="M5.5 3.5V3a1.3 1.3 0 0 1 1.3-1.3h14A1.3 1.3 0 0 1 22.3 3v13a1.3 1.3 0 0 1-1.3 1.3h-.5" opacity="0.55" strokeWidth={1.4} />
+          <rect x="1.7" y="5.5" width="17.3" height="16" rx="1.5" stroke={laser} />
+          <path d="M1.7 10h17.3M1.7 16.5h8" stroke={removed} strokeWidth={2.1} strokeDasharray="3 2" />
+          <g transform="rotate(-45 13.4 16.9)">
+            <rect x="10.3" y="14.95" width="6.2" height="3.9" rx="1" fill={accent} stroke={accent} strokeWidth={1.1} />
+            <path d="M12.7 14.95v3.9" stroke="#13181c" strokeWidth={1.1} />
+          </g>
+        </svg>
+      );
+    // Output › Engrave Name: a name tag with the number 12, and the laser writing the next character
+    case 'ENGRAVETEXT':
+      return (
+        <svg {...s}>
+          <path d="M6.5 8.5h13a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13L2.5 15z" stroke={accent} />
+          <circle cx="5.9" cy="15" r="1" stroke={accent} strokeWidth={1.3} />
+          <path d="M8.2 13.4l1.5-1.2v6.6M11.6 13.2a1.7 1.7 0 0 1 3.2.8c0 1.5-3.2 3-3.2 4.8h3.5" />
+          <path d="M15.8 2h5.2l-1.6 3.2h-2z" strokeWidth={1.5} />
+          <path d="M18.4 6.6V18.4" stroke={laser} />
+          <circle cx="18.4" cy="18.4" r="1.3" fill={laser} stroke={laser} strokeWidth={1} />
+        </svg>
+      );
+    // Tools › AI → Laser: an artwork file (.ai, SVG, PDF) whose curve the laser is cutting: cut part solid, rest dashed
+    case 'AILASER':
+      return (
+        <svg {...s}>
+          <path d="M3 7h10l4 4v11H3z" />
+          <path d="M13 7v4h4" strokeWidth={1.4} />
+          <path d="M5.5 19.5c1.5-2.5 2.5-4 4.5-4.5" stroke={accent} strokeWidth={1.9} />
+          <path d="M10 15c2-.5 3.5-1.5 4.5-3" stroke={accent} strokeWidth={1.3} strokeDasharray="1.4 1.5" />
+          <path d="M7.4 0.8h5.2l-1.6 3.2h-2z" strokeWidth={1.5} />
+          <path d="M10 5.4V15" stroke={laser} />
+          <circle cx="10" cy="15" r="1.3" fill={laser} stroke={laser} strokeWidth={1} />
         </svg>
       );
     case 'GEOMDOCTOR':

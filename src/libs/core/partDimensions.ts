@@ -405,7 +405,9 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
         (!xChainWanted || chainRows(xs, dimStyle.precision, h) === 1) && (!yChainWanted || chainRows(ys, dimStyle.precision, h) === 1);
       if (!chainsFit(nextHeight)) {
         const smaller = NICE_TEXT_HEIGHTS.filter((h) => h < nextHeight && h >= size / 100).reverse();
-        const fitting = smaller.find(chainsFit);
+        const chainsReadable = (h: number) =>
+          (!xChainWanted || chainRows(xs, dimStyle.precision, h) > 0) && (!yChainWanted || chainRows(ys, dimStyle.precision, h) > 0);
+        const fitting = smaller.find(chainsFit) ?? smaller.find(chainsReadable);
         if (fitting !== undefined) nextHeight = fitting;
       }
     }

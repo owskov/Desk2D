@@ -30,6 +30,7 @@ import { evalParamExpr, exactValueText, resolveParameters } from './expressions'
 import { closestPolylineEdgeIndices } from './inference';
 import { anchorsForConstraints, type MinimalChangeAnchors } from './minimalSolver';
 import { cornersHold, otherEdgesStretched, planCornerSolve, type CornerSolvePlan } from './sketchCorners';
+import { variableChangeAnchors } from './figureOrigin';
 import { constraintKindName, constraintValueText, entityTypeName, paramLang, paramMsg } from './parametricText';
 
 export type SketchDimOrientation = 'aligned' | 'horizontal' | 'vertical';
@@ -900,7 +901,7 @@ export function updateRuleKeepingCorners(
   const trial: CadDocument = { ...doc, constraints: (doc.constraints ?? []).map((c) => (c.id === link.id ? updated : c)) };
   const plan = planCornerSolve(trial, updated);
   const joined: CadDocument = plan.joins.length ? { ...trial, constraints: [...trial.constraints!, ...plan.joins] } : trial;
-  const solved = solveKeepingCorners(joined, updated, plan, false, anchors);
+  const solved = solveKeepingCorners(joined, updated, plan, false, anchors ?? variableChangeAnchors(doc, [updated]));
   if (solved === 'corner' || solved === 'tooBig') {
     return { ok: false, reason: solved, message: cornerMessage(solved, link.dimensionId ? 'sketch' : 'rule', lang) };
   }

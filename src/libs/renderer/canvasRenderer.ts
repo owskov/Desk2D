@@ -64,7 +64,9 @@ import {
   pointMarkerShape,
   POINT_DOT_MM,
   parseRichMText,
+  PlotAreaChoice,
   plotExtents,
+  resolvePlotArea,
   isLargeDocumentForIndex,
   LayoutConfig,
   layoutStrokeTextSegments,
@@ -80,8 +82,8 @@ import {
   PAPER_SIZES_MM,
   resolveDimStyle,
   resolveDynamicInsertEntities,
-  resolveEffectiveLayerStyle,
   xrefChildDoc,
+  viewportDocument,
   resolveEntityColor,
   screenInkColor,
   getPdfUnderlayFrameCorners,
@@ -111,12 +113,13 @@ import {
   tableCellInset,
   tableTextBaseline,
   leaderTextOrigin,
+  leaderTextPlacement,
 } from '@core/index';
 import { CAD_MONO, CAD_SANS, CAD_SERIF, cadFontMetrics, cadFontPx, fillCadText, hasCjk, measureCadText, setCadFont } from './cadText';
 /** Desk2D's title block is printed in Helvetica; on screen the same metrics family. */
 const TITLE_BLOCK_FONT = 'Arial, Helvetica, sans-serif';
 import { getCachedParametricDof, type InferredConstraintPreview, type ParametricDofAnalysis } from '@parametric/index';
-import { evaluateFieldText } from '@scripting/index';
+import { evaluateFieldText, type FieldEvalContext } from '@scripting/index';
 import {
   applyClipPolygon,
   drawPdfClipBoundary,
@@ -140,7 +143,14 @@ import {
   LassoMode,
   QuickMeasureOverlay,
 } from './advancedDraw';
-import { computePaperSheetTransform, fitPlotViewport, sheetHasOwnTitleArea, titleBlockTexts } from '@core/paperSheet';
+import {
+  computePaperSheetTransform,
+  computeViewportModelTransform,
+  fitPlotViewport,
+  sheetHasOwnTitleArea,
+  titleBlockTexts,
+  viewportModelCullBounds,
+} from '@core/paperSheet';
 import type { AppLanguage } from '@core/i18n';
 import { imagePlaceholderLabel } from '@core/imageExchange';
 import { pdfUnderlayLabel } from '@core/pdfClipText';
@@ -636,6 +646,7 @@ class StrokeBatcher {
   private readonly theme: 'dark' | 'light';
   private readonly monochrome: boolean;
   private readonly plotCtx?: SheetPlotColorContext;
+  private readonly paperPxPerMm?: number;
   private readonly layerMap: Map<string, CadDocument['layers'][number]>;
   private readonly layerExactMap: Map<string, CadDocument['layers'][number]>;
   /** Screen pixels per linetype pattern unit (LTSCALE applied), before the object's own scale. */
@@ -654,6 +665,7 @@ class StrokeBatcher {
     monochrome = false,
     linetypeSpace: LinetypeSpace = MODEL_LINETYPE_SPACE,
     plotCtx?: SheetPlotColorContext,
+    paperPxPerMm?: number,
   ) {
     this.camX = camX;
     this.camY = camY;
@@ -664,6 +676,7 @@ class StrokeBatcher {
     this.theme = theme;
     this.monochrome = monochrome;
     this.plotCtx = plotCtx;
+    this.paperPxPerMm = paperPxPerMm;
     this.layerMap = getLayerMap(doc);
     this.layerExactMap = getLayerExactMap(doc);
     this.dashUnitPx = linetypeUnitLength(doc, linetypeSpace) * zoom;
@@ -703,7 +716,11 @@ class StrokeBatcher {
       color = this.monochrome ? '#111827' : rawColor;
     }
     const lt = resolveEntityLinetype(entity, this.doc);
-    const baseWidth = this.doc.settings.showLineweights ? Math.max(1, lwMm * 4.5) : 1.35;
+    const baseWidth = this.plotCtx
+      ? Math.max(0.7, lwMm * Math.max(this.paperPxPerMm ?? 0, 5.4))
+      : this.doc.settings.showLineweights
+        ? Math.max(1, lwMm * 4.5)
+        : 1.35;
     const lineWidth = baseWidth + widthBoost;
     const exactLayer = this.layerExactMap.get(entity.layer);
     const layerObj = exactLayer && exactLayer.name === entity.layer ? exactLayer : this.layerMap.get(entity.layer.toLowerCase());
@@ -1282,6 +1299,7 @@ function drawDocumentEntitiesFast(
     Boolean(dcBase.monochrome),
     dcBase.linetypeSpace,
     dcBase.plotCtx,
+    dcBase.paperPxPerMm,
   );
   const layerMap = getLayerMap(doc);
   let hiddenLayers: Set<string> | null = null;
@@ -1586,6 +1604,7 @@ function renderCadPass(
             hovered: false,
             ghost: false,
             paperSpaceEntity: true,
+            fieldSpace: activeLayout,
             viewDiagWorld: Math.hypot(pl.pw, pl.ph) * 2,
           });
         }
@@ -1600,12 +1619,13 @@ function renderCadPass(
           hovered: false,
           ghost: true,
           paperSpaceEntity: true,
+          fieldSpace: activeLayout,
           viewDiagWorld: Math.hypot(pl.pw, pl.ph) * 2,
         });
       }
       if (sheetUx) {
         const sheetDoc = { ...doc, entities: activeLayout.paperEntities ?? [] };
-        drawUxCanvasOverlay(ctx, sheetDoc, sheetUx, paperToScreen, pl.pxPerMm, 'light', Math.hypot(pl.pw, pl.ph) * 2, width, height);
+        drawUxCanvasOverlay(ctx, sheetDoc, sheetUx, paperToScreen, pl.pxPerMm, 'light', Math.hypot(pl.pw, pl.ph) * 2, width, height, activeLayout);
       }
     }
     return;
@@ -1743,6 +1763,7 @@ function renderModelPaneScene(
     overlay.selectedIds,
     includeHoverInScene && isActivePane ? overlay.hoveredId : null,
   );
+  if (doc.settings.clipFrame) drawClipFrames(ctx, doc, toScreen, isDark);
 
   // Parametric Constraint Badges (conflict-aware, layout-cached), DWG Compare, Trace Overlays & UCS Icon
   if (doc.settings.showConstraints !== false && (doc.constraints?.length ?? 0) > 0) {
@@ -2363,6 +2384,29 @@ function drawUcsIcon(ctx: CanvasRenderingContext2D, x: number, y: number, isDark
   ctx.restore();
 }
 
+/**
+ * XCLIP › Frame (blok-beskaering-01): the clip boundary of each clipped block, Xref and image in model space, dashed,
+ * on screen only (plot, PDF and SVG never draw it).
+ */
+function drawClipFrames(ctx: CanvasRenderingContext2D, doc: CadDocument, toScreen: (p: Point2D) => Point2D, isDark: boolean): void {
+  ctx.save();
+  ctx.setLineDash([6, 4]);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = isDark ? 'rgba(125, 211, 252, 0.9)' : 'rgba(2, 132, 199, 0.9)';
+  for (const e of doc.entities) {
+    if ((e.type !== 'insert' && e.type !== 'xref' && e.type !== 'image') || !e.clipPolygon || e.clipPolygon.length < 3) continue;
+    if (!isEntityVisible(e, doc)) continue;
+    ctx.beginPath();
+    e.clipPolygon.forEach((p, i) => {
+      const q = toScreen(p);
+      if (i === 0) ctx.moveTo(q.x, q.y); else ctx.lineTo(q.x, q.y);
+    });
+    ctx.closePath();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 interface DrawCtx {
   toScreen: (p: Point2D) => Point2D;
   zoom: number;
@@ -2380,6 +2424,8 @@ interface DrawCtx {
   monochrome?: boolean;
   /** Sheet plot rules (auto-darken, monochrome/grayscale, CTB/STB) shared with vector PDF export. */
   plotCtx?: SheetPlotColorContext;
+  /** Screen pixels per paper millimetre in Paper Space / Plot Preview (scales CTB/STB pen widths). */
+  paperPxPerMm?: number;
   parentColor?: string;
   parentIsColor7?: boolean;
   /** Overlay colour forced onto the object and every nested block child (DWG Compare red/green/blue). */
@@ -2387,6 +2433,8 @@ interface DrawCtx {
   isPaperSpace?: boolean;
   /** True only for entities placed directly on a paper layout (`layout.paperEntities`), never enlarged by model `annotativeScale`. */
   paperSpaceEntity?: boolean;
+  /** Space where the entity (or its containing INSERT) stands for dynamic FIELD evaluation (`'model'` when omitted). */
+  fieldSpace?: FieldEvalContext['space'];
   /** Where linetypes are drawn (sheet viewport, plotted sheet, sheet objects); model space when missing. */
   linetypeSpace?: LinetypeSpace;
   /**
@@ -2602,9 +2650,11 @@ function drawEntity(
 
   const lt = resolveEntityLinetype(entity, doc);
   const lwMm = plotResolved ? plotResolved.lineweight : rawLwMm;
-  const baseWidth = doc.settings.showLineweights
-    ? Math.max(1, lwMm * 4.5)
-    : 1.35;
+  const baseWidth = dc.plotCtx
+    ? Math.max(0.7, lwMm * Math.max(dc.paperPxPerMm ?? 0, 5.4))
+    : doc.settings.showLineweights
+      ? Math.max(1, lwMm * 4.5)
+      : 1.35;
   const strokeWidth = dc.selected ? Math.max(baseWidth + 1.1, 2.3) : dc.hovered ? baseWidth + 0.9 : baseWidth;
 
   const dashes = entityLinetypeDashes(entity, doc, lt);
@@ -2853,7 +2903,7 @@ function drawEntity(
       const italic = (entity.italic ?? tStyle?.italic) ? 'italic ' : '';
       const wf = entity.widthFactor ?? tStyle?.widthFactor ?? 1;
       const obl = ((entity.obliqueDeg ?? tStyle?.obliqueDeg ?? 0) * Math.PI) / 180;
-      const textStr = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
+      const textStr = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity, { space: dc.fieldSpace ?? 'model' });
       if (tStyle?.strokeFont && tStyle.strokeFont !== 'none') {
         const strokes = layoutStrokeTextSegments(
           textStr,
@@ -2929,7 +2979,7 @@ function drawEntity(
       const fam = effFam === 'mono' ? CAD_MONO : effFam === 'serif' ? CAD_SERIF : CAD_SANS;
       const weight = (entity.bold ?? tStyle?.bold) ? '700' : '500';
       const italic = (entity.italic ?? tStyle?.italic) ? 'italic ' : '';
-      const textStr = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
+      const textStr = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity, { space: dc.fieldSpace ?? 'model' });
       const isRich = hasRichMTextCodes(textStr);
       const lines = textStr.split('\n');
       const lh = mtextLinePitch(capPx, entity.lineSpacing);
@@ -3129,7 +3179,7 @@ function drawEntity(
       const jogLine = dimensionJogLine(entity, g, doc);
 
       if (!dc.selected) ctx.setLineDash([]);
-      ctx.lineWidth = Math.max(1, strokeWidth * 0.9);
+      ctx.lineWidth = Math.max(dc.plotCtx ? 0.65 : 1, strokeWidth * 0.9);
 
       if (!hasBreaks && g.ext1Start && g.ext1End) {
         const a = toScreen(g.ext1Start);
@@ -3282,11 +3332,23 @@ function drawEntity(
       }
       if (entity.text && entity.points.length > 0) {
         // Capitals of the text height, centred on the last point, 0.4 × height after it (as PDF, SVG and DXF).
-        const at = toScreen(leaderTextOrigin(entity.points[entity.points.length - 1], entity.textHeight));
+        // In a rotated UCS the text turns about the last point (tekst-i-drejet-ucs-01); the screen's Y axis points down.
+        const placed = leaderTextPlacement(entity);
+        const at = toScreen(placed?.position ?? leaderTextOrigin(entity.points[entity.points.length - 1], entity.textHeight));
+        const rot = placed?.rotation ?? 0;
         const capPx = entity.textHeight * zoom;
         const minCap = (dc.isPaperSpace ? 2.5 : 7) * cadFontMetrics(ctx, CAD_SANS, '500').cap;
         ctx.textBaseline = 'alphabetic';
-        fillCadText(ctx, evaluateFieldText(entity.text, doc, entity), at.x, at.y, Math.max(minCap, capPx), CAD_SANS, '500', '', 'left');
+        const leaderText = evaluateFieldText(entity.text, doc, entity, { space: dc.fieldSpace ?? 'model' });
+        if (rot === 0) {
+          fillCadText(ctx, leaderText, at.x, at.y, Math.max(minCap, capPx), CAD_SANS, '500', '', 'left');
+        } else {
+          ctx.save();
+          ctx.translate(at.x, at.y);
+          ctx.rotate(-rot);
+          fillCadText(ctx, leaderText, 0, 0, Math.max(minCap, capPx), CAD_SANS, '500', '', 'left');
+          ctx.restore();
+        }
       }
       break;
     }
@@ -3340,7 +3402,7 @@ function drawEntity(
     }
 
     case 'arctext': {
-      drawArcTextEntity(ctx, { ...entity, text: evaluateFieldText(entity.text, doc, entity) }, toScreen, zoom, color);
+      drawArcTextEntity(ctx, { ...entity, text: evaluateFieldText(entity.text, doc, entity, { space: dc.fieldSpace ?? 'model' }) }, toScreen, zoom, color);
       break;
     }
 
@@ -3451,7 +3513,7 @@ function drawEntity(
           ctx.textAlign = 'center';
           ctx.textBaseline = 'alphabetic';
           const titleBase = toScreen({ x: entity.position.x, y: tableTextBaseline(cy, titleH, titleCap) }).y;
-          ctx.fillText(evaluateFieldText(entity.title, doc, entity), (tl.x + br.x) * 0.5, titleBase, Math.max(8, br.x - tl.x - 10));
+          ctx.fillText(evaluateFieldText(entity.title, doc, entity, { space: dc.fieldSpace ?? 'model' }), (tl.x + br.x) * 0.5, titleBase, Math.max(8, br.x - tl.x - 10));
         }
         cy -= titleH;
       }
@@ -3481,7 +3543,7 @@ function drawEntity(
             const maxCellW = Math.max(4, xR - xL);
             const val = entity.cells[r]?.[c] ?? '';
             if (val) {
-              ctx.fillText(evaluateFieldText(val, doc, entity), xL, cellBase, maxCellW);
+              ctx.fillText(evaluateFieldText(val, doc, entity, { space: dc.fieldSpace ?? 'model' }), xL, cellBase, maxCellW);
             }
             cx += cw;
           }
@@ -3866,38 +3928,59 @@ function drawDynamicInputHud(
 
 /**
  * Extents of the model geometry visible in one paper viewport (frozen layers excluded), matching the
- * PDF plot's FIT rule. Cached per entity list + frozen set + the drawing's layer state (on, frozen, plot), so the
- * render loop does not re-measure and turning a layer off or on refits at once (zoom-xref-skjult-02). The layers of
- * an XREF live in the XREF object itself: a change there gives a new entity list.
+ * PDF plot's FIT rule. Cached per entity list + block table + styles/scale + frozen set + live layer state (on,
+ * frozen, plot), so the render loop does not re-measure and editing a block (BSAVE) or toggling a layer refits at
+ * once. The layers of an XREF live in the XREF object itself: a change there gives a new entity list.
  */
-const viewportFitCache = new WeakMap<readonly CadEntity[], Map<string, { size: { width: number; height: number }; center: Point2D }>>();
-const viewportFitLayerKeys = new WeakMap<CadDocument['layers'], string>();
+interface ViewportFitCacheEntry {
+  textStyles: CadDocument['textStyles'];
+  dimStyle: CadDocument['dimStyle'];
+  dimStyles: CadDocument['dimStyles'];
+  annotativeScale: number;
+  byKey: Map<string, { size: { width: number; height: number }; center: Point2D }>;
+}
+const viewportFitCache = new WeakMap<readonly CadEntity[], WeakMap<CadDocument['blocks'], ViewportFitCacheEntry>>();
 function viewportFitLayerKey(layers: CadDocument['layers']): string {
-  let key = viewportFitLayerKeys.get(layers);
-  if (key === undefined) {
-    key = '';
-    for (const l of layers) {
-      if (!l.visible || l.frozen || l.printable === false) {
-        key += `${l.name.length}:${l.name}:${l.visible ? '' : 'o'}${l.frozen ? 'f' : ''}${l.printable === false ? 'p' : ''};`;
-      }
+  let key = '';
+  for (let i = 0; i < layers.length; i++) {
+    const l = layers[i];
+    if (!l.visible || l.frozen || l.printable === false) {
+      key += `${l.name.length}:${l.name}:${l.visible ? '' : 'o'}${l.frozen ? 'f' : ''}${l.printable === false ? 'p' : ''};`;
     }
-    viewportFitLayerKeys.set(layers, key);
   }
   return key;
 }
 export function viewportFitBox(doc: CadDocument, frozenLayers: readonly string[]): { size: { width: number; height: number }; center: Point2D } {
   const key = `${frozenLayers.map((n) => n.toLowerCase()).sort().join('|')}#${viewportFitLayerKey(doc.layers)}`;
-  let perDoc = viewportFitCache.get(doc.entities);
-  if (!perDoc) {
-    perDoc = new Map();
-    viewportFitCache.set(doc.entities, perDoc);
+  const annotativeScale = doc.settings.annotativeScale ?? 1;
+  let byBlocks = viewportFitCache.get(doc.entities);
+  if (!byBlocks) {
+    byBlocks = new WeakMap();
+    viewportFitCache.set(doc.entities, byBlocks);
   }
-  const hit = perDoc.get(key);
+  let entry = byBlocks.get(doc.blocks);
+  if (
+    !entry ||
+    entry.textStyles !== doc.textStyles ||
+    entry.dimStyle !== doc.dimStyle ||
+    entry.dimStyles !== doc.dimStyles ||
+    entry.annotativeScale !== annotativeScale
+  ) {
+    entry = {
+      textStyles: doc.textStyles,
+      dimStyle: doc.dimStyle,
+      dimStyles: doc.dimStyles,
+      annotativeScale,
+      byKey: new Map(),
+    };
+    byBlocks.set(doc.blocks, entry);
+  }
+  const hit = entry.byKey.get(key);
   if (hit) return hit;
   // What this viewport prints (the PDF's rule): no Plot-off or viewport-frozen layers.
   const bb = plotExtents(doc, doc.entities, { frozenLayers }) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
   const out = { size: bboxSize(bb), center: bboxCenter(bb) };
-  perDoc.set(key, out);
+  entry.byKey.set(key, out);
   return out;
 }
 
@@ -3926,6 +4009,7 @@ export function renderPaperSpaceLayout(
   doc: CadDocument,
   layout: LayoutConfig,
   paperView?: PaperViewTransform,
+  plotArea?: PlotAreaChoice,
 ): void {
   // Desk backdrop
   ctx.fillStyle = '#242933';
@@ -3945,18 +4029,32 @@ export function renderPaperSpaceLayout(
   ctx.fillRect(sx, sy, sheetW, sheetH);
   ctx.restore();
 
-  const margin = 10 * pxPerMm;
+  const isFullPage = layout.pageMargin === 'full';
+  const margin = isFullPage ? 0 : 10 * pxPerMm;
   // The sheet exactly as the PDF lays it out, on the canvas and in the PDF dialog's preview alike: a 22 mm title block
-  // and the model window 4 pt inside the border, also when zoomed out (pdf-alle-ark-01: no taller band on screen).
+  // and the model window 4 pt inside the border (or edge-to-edge in Full page mode), also when zoomed out.
   const tbH = layout.showTitleBlock ? 22 * pxPerMm : 0;
-  const inset = (4 / 72) * 25.4 * pxPerMm;
+  const inset = isFullPage ? 0 : (4 / 72) * 25.4 * pxPerMm;
   const drawX = sx + margin + inset;
   const drawY = sy + margin + inset;
   const drawW = sheetW - margin * 2 - 2 * inset;
   const drawH = sheetH - margin * 2 - tbH - 2 * inset;
 
   // The sheet frames what prints, exactly as the PDF does (a DEFPOINTS frame far away does not shrink the part).
-  const bb = plotExtents(doc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+  const hasViewports = Boolean(layout.viewports && layout.viewports.length > 0);
+  const resolvedArea = hasViewports ? { doc, windowBox: undefined } : resolvePlotArea(doc, plotArea);
+  const windowBox = resolvedArea.windowBox;
+  const areaDoc = windowBox
+    ? {
+        ...resolvedArea.doc,
+        entities: resolvedArea.doc.entities.filter((e) => {
+          if (e.type === 'xline' || e.type === 'ray' || e.type === 'point') return true;
+          const eb = entityBBox(e, resolvedArea.doc);
+          return !isBBoxValid(eb) || (eb.maxX >= windowBox.minX && eb.minX <= windowBox.maxX && eb.maxY >= windowBox.minY && eb.minY <= windowBox.maxY);
+        }),
+      }
+    : resolvedArea.doc;
+  const bb = windowBox ?? plotExtents(areaDoc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
   const sz = bboxSize(bb);
   const ctr = bboxCenter(bb);
 
@@ -3988,32 +4086,24 @@ export function renderPaperSpaceLayout(
 
   // Multi-Viewport Paper Space (`MVIEW`) or Default Full-Sheet Viewport
   if (layout.viewports && layout.viewports.length > 0) {
-    const unitToMm =
-      doc.settings.units === 'in'
-        ? 25.4
-        : doc.settings.units === 'ft'
-          ? 304.8
-          : doc.settings.units === 'cm'
-            ? 10
-            : doc.settings.units === 'm'
-              ? 1000
-              : 1;
     for (const source of layout.viewports) {
       const vp = paperView ? source : fitPlotViewport(layout, source, tbH / pxPerMm);
       // FIT viewports frame what is visible in THIS viewport (same rule and factor as the PDF plot).
-      const fit = vp.scale > 0 ? null : viewportFitBox(doc, vp.frozenLayers);
+      // The viewport's layer overrides, and its `x|A` freezes and colours on the Xrefs (xref-lag-i-laglisten-01).
+      const vpDoc = viewportDocument(doc, vp);
+      const fit = vp.scale > 0 ? null : viewportFitBox(vpDoc, vp.frozenLayers);
+      const vpt = computeViewportModelTransform(vp, doc.settings.units, fit);
       const vx = sx + vp.x * pxPerMm;
       const vy = sy + sheetH - (vp.y + vp.height) * pxPerMm;
       const vw = vp.width * pxPerMm;
       const vh = vp.height * pxPerMm;
-      const vpZoom =
-        vp.scale > 0
-          ? (unitToMm * pxPerMm) / vp.scale
-          : Math.min(vw / Math.max(1e-3, fit!.size.width), vh / Math.max(1e-3, fit!.size.height)) * 0.9;
-      const vpCenter = vp.scale > 0 ? { x: vp.camera.x, y: vp.camera.y } : fit!.center;
+      const vcx = sx + vpt.paperCx * pxPerMm;
+      const vcy = sy + sheetH - vpt.paperCy * pxPerMm;
+      const vpZoom = vpt.paperMmPerModelUnit * pxPerMm;
+      const vpCenter = { x: vpt.modelCx, y: vpt.modelCy };
       const vpToScreen = (p: Point2D) => ({
-        x: vx + vw * 0.5 + (p.x - vpCenter.x) * vpZoom,
-        y: vy + vh * 0.5 - (p.y - vpCenter.y) * vpZoom,
+        x: vcx + (p.x - vpCenter.x) * vpZoom,
+        y: vcy - (p.y - vpCenter.y) * vpZoom,
       });
       const frozenSet = new Set(vp.frozenLayers.map((n) => n.toLowerCase()));
       ctx.save();
@@ -4028,15 +4118,13 @@ export function renderPaperSpaceLayout(
         ctx.rect(vx, vy, vw, vh);
       }
       ctx.clip();
-      const vpMinW = { x: vpCenter.x - (vw * 0.5) / Math.max(vpZoom, 1e-9), y: vpCenter.y - (vh * 0.5) / Math.max(vpZoom, 1e-9) };
-      const vpMaxW = { x: vpCenter.x + (vw * 0.5) / Math.max(vpZoom, 1e-9), y: vpCenter.y + (vh * 0.5) / Math.max(vpZoom, 1e-9) };
-      const vpDoc =
-        vp.layerOverrides && Object.keys(vp.layerOverrides).length > 0
-          ? {
-              ...doc,
-              layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, vp.layerOverrides)),
-            }
-          : doc;
+      // View twist rotates the model CCW on the sheet (+Y up => -twistRad in Canvas2D +Y down) around the viewport centre.
+      if (vpt.twistRad !== 0) {
+        ctx.translate(vcx, vcy);
+        ctx.rotate(-vpt.twistRad);
+        ctx.translate(-vcx, -vcy);
+      }
+      const cull = viewportModelCullBounds(vp, vpt);
       drawDocumentEntitiesFast(
         ctx,
         vpDoc,
@@ -4047,18 +4135,19 @@ export function renderPaperSpaceLayout(
           viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
           monochrome: sheetPlotCtx.monochrome,
           plotCtx: sheetPlotCtx,
+          paperPxPerMm: pxPerMm,
           isPaperSpace: true,
-          linetypeSpace: { kind: 'viewport', paperMmPerUnit: vpZoom / pxPerMm },
+          linetypeSpace: { kind: 'viewport', paperMmPerUnit: vpt.paperMmPerModelUnit },
           pointPlot: { pxPerMm, windowHeightMm: vh / pxPerMm },
         },
         vpCenter.x,
         vpCenter.y,
-        vx + vw * 0.5,
-        vy + vh * 0.5,
-        vpMinW.x,
-        vpMinW.y,
-        vpMaxW.x,
-        vpMaxW.y,
+        vcx,
+        vcy,
+        cull.minX,
+        cull.minY,
+        cull.maxX,
+        cull.maxY,
         EMPTY_SELECTED_SET,
         null,
         frozenSet,
@@ -4082,12 +4171,25 @@ export function renderPaperSpaceLayout(
     ctx.beginPath();
     ctx.rect(drawX, drawY, drawW, drawH);
     ctx.clip();
+    if (windowBox) {
+      const w0 = toScreen({ x: windowBox.minX, y: windowBox.maxY });
+      const w1 = toScreen({ x: windowBox.maxX, y: windowBox.minY });
+      ctx.beginPath();
+      ctx.rect(Math.min(w0.x, w1.x), Math.min(w0.y, w1.y), Math.abs(w1.x - w0.x), Math.abs(w1.y - w0.y));
+      ctx.clip();
+    }
 
-    const pMinW = { x: ctr.x - (drawW * 0.5) / Math.max(zoom, 1e-9), y: ctr.y - (drawH * 0.5) / Math.max(zoom, 1e-9) };
-    const pMaxW = { x: ctr.x + (drawW * 0.5) / Math.max(zoom, 1e-9), y: ctr.y + (drawH * 0.5) / Math.max(zoom, 1e-9) };
+    const pMinW = {
+      x: windowBox ? Math.max(ctr.x - (drawW * 0.5) / Math.max(zoom, 1e-9), windowBox.minX) : ctr.x - (drawW * 0.5) / Math.max(zoom, 1e-9),
+      y: windowBox ? Math.max(ctr.y - (drawH * 0.5) / Math.max(zoom, 1e-9), windowBox.minY) : ctr.y - (drawH * 0.5) / Math.max(zoom, 1e-9),
+    };
+    const pMaxW = {
+      x: windowBox ? Math.min(ctr.x + (drawW * 0.5) / Math.max(zoom, 1e-9), windowBox.maxX) : ctr.x + (drawW * 0.5) / Math.max(zoom, 1e-9),
+      y: windowBox ? Math.min(ctr.y + (drawH * 0.5) / Math.max(zoom, 1e-9), windowBox.maxY) : ctr.y + (drawH * 0.5) / Math.max(zoom, 1e-9),
+    };
     drawDocumentEntitiesFast(
       ctx,
-      doc,
+      areaDoc,
       {
         toScreen,
         zoom,
@@ -4095,6 +4197,7 @@ export function renderPaperSpaceLayout(
         viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
         monochrome: sheetPlotCtx.monochrome,
         plotCtx: sheetPlotCtx,
+        paperPxPerMm: pxPerMm,
         isPaperSpace: true,
         linetypeSpace: { kind: 'plot', paperMmPerUnit: zoom / pxPerMm },
         pointPlot: { pxPerMm, windowHeightMm: drawH / pxPerMm },
@@ -4129,18 +4232,20 @@ export function renderPaperSpaceLayout(
         viewDiagWorld: Math.hypot(pw, ph) * 2,
         monochrome: sheetPlotCtx.monochrome,
         plotCtx: sheetPlotCtx,
+        paperPxPerMm: pxPerMm,
         paperSpaceEntity: true,
+        fieldSpace: layout,
         linetypeSpace: { kind: 'paper' },
         pointPlot: { pxPerMm, windowHeightMm: ph },
       });
     }
   }
 
-  // Outer engineering border (as on paper: none on a sheet with its own title block and frame)
+  // Outer engineering border (as on paper: none in Full page mode or on a sheet with its own title block and frame)
   ctx.save();
   ctx.strokeStyle = '#1e293b';
   ctx.lineWidth = 1.4;
-  if (layout.showTitleBlock || !sheetHasOwnTitleArea(doc, layout)) {
+  if (!isFullPage && (layout.showTitleBlock || !sheetHasOwnTitleArea(doc, layout))) {
     ctx.strokeRect(sx + margin, sy + margin, sheetW - margin * 2, sheetH - margin * 2);
   }
 
@@ -4170,7 +4275,7 @@ export function renderPaperSpaceLayout(
     ctx.clip();
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    for (const item of titleBlockTexts(doc, layout, pw * (72 / 25.4), 'Desk2D', canvasLabelLang)) {
+    for (const item of titleBlockTexts(doc, layout, pw * (72 / 25.4), 'Desk2D - ' + layout.name, canvasLabelLang)) {
       const capPx = item.sizePt * HELVETICA_CAP_EM * ptToPx;
       if (!item.text) continue;
       ctx.fillStyle = item.role === 'label' ? '#475569' : item.role === 'footer' ? '#64748b' : '#0f172a';
@@ -4195,6 +4300,7 @@ function drawUxCanvasOverlay(
   viewDiagWorld: number,
   width: number,
   height: number,
+  fieldSpace: FieldEvalContext['space'] = 'model',
 ): void {
   const isDark = theme === 'dark';
   const accentCyan = isDark ? '#38bdf8' : '#0284c7';
@@ -4249,6 +4355,7 @@ function drawUxCanvasOverlay(
         hovered: isActive,
         ghost: false,
         viewDiagWorld,
+        fieldSpace,
         parentColor: isActive ? accentAmber : accentCyan,
         forceColor: isActive ? accentAmber : accentCyan,
       });
@@ -4276,6 +4383,7 @@ function drawUxCanvasOverlay(
         hovered: false,
         ghost: true,
         viewDiagWorld,
+        fieldSpace,
         parentColor: accentCyan,
         forceColor: accentCyan,
       });
@@ -4439,12 +4547,25 @@ export function renderPlotPreview(
   doc: CadDocument,
   layout: LayoutConfig,
   tileGrid?: PlotPreviewTileGrid | null,
+  plotArea?: PlotAreaChoice,
 ): void {
   if (!layout.tiledPrint || !tileGrid) {
-    renderPaperSpaceLayout(ctx, width, height, doc, layout);
+    renderPaperSpaceLayout(ctx, width, height, doc, layout, undefined, plotArea);
     return;
   }
-  const sheetPlotCtx = buildSheetPlotColorContext(doc, layout);
+  const resolvedArea = resolvePlotArea(doc, plotArea);
+  const windowBox = resolvedArea.windowBox;
+  const areaDoc = windowBox
+    ? {
+        ...resolvedArea.doc,
+        entities: resolvedArea.doc.entities.filter((e) => {
+          if (e.type === 'xline' || e.type === 'ray' || e.type === 'point') return true;
+          const eb = entityBBox(e, resolvedArea.doc);
+          return !isBBoxValid(eb) || (eb.maxX >= windowBox.minX && eb.minX <= windowBox.maxX && eb.maxY >= windowBox.minY && eb.minY <= windowBox.maxY);
+        }),
+      }
+    : resolvedArea.doc;
+  const sheetPlotCtx = buildSheetPlotColorContext(areaDoc, layout);
 
   // Multi-sheet tiled poster preview
   ctx.fillStyle = '#1e2430';
@@ -4476,17 +4597,17 @@ export function renderPlotPreview(
 
   // Draw model geometry scaled at 1:tileGrid.scale centered on tiled poster
   // Same extents as computeTiledPdfGrid and the tiled PDF.
-  const bb = plotExtents(doc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+  const bb = windowBox ?? plotExtents(areaDoc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
   const sz = bboxSize(bb);
   const ctr = bboxCenter(bb);
   const unitToMm =
-    doc.settings.units === 'in'
+    areaDoc.settings.units === 'in'
       ? 25.4
-      : doc.settings.units === 'ft'
+      : areaDoc.settings.units === 'ft'
         ? 304.8
-        : doc.settings.units === 'cm'
+        : areaDoc.settings.units === 'cm'
           ? 10
-          : doc.settings.units === 'm'
+          : areaDoc.settings.units === 'm'
             ? 1000
             : 1;
   const zoom = (unitToMm * pxPerMm) / Math.max(1e-4, tileGrid.scale);
@@ -4501,11 +4622,24 @@ export function renderPlotPreview(
   ctx.beginPath();
   ctx.rect(ox, oy, gridPxW, gridPxH);
   ctx.clip();
-  const minW = { x: ctr.x - (gridPxW * 0.5) / Math.max(zoom, 1e-9), y: ctr.y - (gridPxH * 0.5) / Math.max(zoom, 1e-9) };
-  const maxW = { x: ctr.x + (gridPxW * 0.5) / Math.max(zoom, 1e-9), y: ctr.y + (gridPxH * 0.5) / Math.max(zoom, 1e-9) };
+  if (windowBox) {
+    const w0 = toScreen({ x: windowBox.minX, y: windowBox.maxY });
+    const w1 = toScreen({ x: windowBox.maxX, y: windowBox.minY });
+    ctx.beginPath();
+    ctx.rect(Math.min(w0.x, w1.x), Math.min(w0.y, w1.y), Math.abs(w1.x - w0.x), Math.abs(w1.y - w0.y));
+    ctx.clip();
+  }
+  const minW = {
+    x: windowBox ? Math.max(ctr.x - (gridPxW * 0.5) / Math.max(zoom, 1e-9), windowBox.minX) : ctr.x - (gridPxW * 0.5) / Math.max(zoom, 1e-9),
+    y: windowBox ? Math.max(ctr.y - (gridPxH * 0.5) / Math.max(zoom, 1e-9), windowBox.minY) : ctr.y - (gridPxH * 0.5) / Math.max(zoom, 1e-9),
+  };
+  const maxW = {
+    x: windowBox ? Math.min(ctr.x + (gridPxW * 0.5) / Math.max(zoom, 1e-9), windowBox.maxX) : ctr.x + (gridPxW * 0.5) / Math.max(zoom, 1e-9),
+    y: windowBox ? Math.min(ctr.y + (gridPxH * 0.5) / Math.max(zoom, 1e-9), windowBox.maxY) : ctr.y + (gridPxH * 0.5) / Math.max(zoom, 1e-9),
+  };
   drawDocumentEntitiesFast(
     ctx,
-    doc,
+    areaDoc,
     {
       toScreen,
       zoom,
@@ -4513,6 +4647,7 @@ export function renderPlotPreview(
       viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
       monochrome: sheetPlotCtx.monochrome,
       plotCtx: sheetPlotCtx,
+      paperPxPerMm: pxPerMm,
       isPaperSpace: true,
       linetypeSpace: { kind: 'plot', paperMmPerUnit: zoom / pxPerMm },
       // The printable height of one tile (10 mm margins, as computeTiledPdfGrid uses by default).
@@ -4556,7 +4691,7 @@ export function renderPlotPreview(
         ctx.fillRect(tx, ty, tw, tileGrid.overlapMm * pxPerMm);
       }
 
-      if (layout.tileCropMarks !== false) {
+      if (layout.tileCropMarks !== false && tw >= 36 && th >= 18) {
         ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
         ctx.font = '600 10px Inter, system-ui, sans-serif';
         ctx.fillText(`R${r + 1}·C${c + 1}`, tx + 5, ty + 13);

@@ -254,9 +254,9 @@ export const ALLOWED_USAGE_FEATURE_GROUPS: ReadonlySet<string> = new Set([
   'ai_laser',
 ]);
 
-// Commands that are never counted. SNAP is the F9 grid snap as a typed word; counting it would be a new data point,
-// so the server list stays as it is.
-const UNCOUNTED_COMMANDS: ReadonlySet<string> = new Set(['SNAP']);
+// Commands that are never counted. SNAP is the F9 grid snap as a typed word; DIMSCALE is a CLI-only scale variable.
+// Counting them would add new server allowlist keys, so the website allowlist stays unchanged.
+const UNCOUNTED_COMMANDS: ReadonlySet<string> = new Set(['SNAP', 'DIMSCALE']);
 
 export const ALLOWED_USAGE_COMMANDS: ReadonlySet<string> = new Set([
   ...COMMAND_CATALOG.map((cmd) => cmd.name.toUpperCase()).filter((name) => !UNCOUNTED_COMMANDS.has(name)),

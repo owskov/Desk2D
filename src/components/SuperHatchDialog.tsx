@@ -1,3 +1,4 @@
+import { usePanelState } from './panelUndo';
 import React, { useMemo, useState } from 'react';
 import {
   BlockDefinition,
@@ -99,28 +100,28 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
   const [pending, setPending] = useState<Record<string, BlockDefinition>>(() => initialTab === 'resume' ? { ...lastPending } : {});
   const allBlocks = useMemo(() => ({ ...pending, ...doc.blocks }), [pending, doc.blocks]);
 
-  const [items, setItems] = useState<string[]>(() => {
+  const [items, setItems] = usePanelState<string[]>(() => {
     if (madeItem) return [madeItem];
     if (initialTab === 'resume') return (last?.items ?? []).filter((name) => doc.blocks[name] || lastPending[name]);
     return [];
   });
-  const [source, setSource] = useState<Source>(() =>
+  const [source, setSource] = usePanelState<Source>(() =>
     initialTab === 'resume' && items.some((name) => !doc.blocks[name]) ? 'library'
       : madeItem || drawingBlocks.length > 0 ? 'drawing' : selectedOther > 0 ? 'selection' : 'library',
   );
   const [query, setQuery] = useState('');
 
   const base = last ?? { ...DEFAULT_SUPERHATCH_OPTIONS, items: [] };
-  const [spacingMode, setSpacingMode] = useState(base.spacingMode);
-  const [spacingX, setSpacingX] = useState(base.spacingX);
-  const [spacingY, setSpacingY] = useState(base.spacingY);
-  const [linked, setLinked] = useState(base.spacingX === base.spacingY);
-  const [pattern, setPattern] = useState(base.pattern);
-  const [angleDeg, setAngleDeg] = useState(base.angleDeg);
-  const [edge, setEdge] = useState(base.edge);
-  const [align, setAlign] = useState(base.align);
-  const [mix, setMix] = useState(base.mix);
-  const [randomRotation, setRandomRotation] = useState(Boolean(base.randomRotation));
+  const [spacingMode, setSpacingMode] = usePanelState(base.spacingMode);
+  const [spacingX, setSpacingX] = usePanelState(base.spacingX);
+  const [spacingY, setSpacingY] = usePanelState(base.spacingY);
+  const [linked, setLinked] = usePanelState(base.spacingX === base.spacingY);
+  const [pattern, setPattern] = usePanelState(base.pattern);
+  const [angleDeg, setAngleDeg] = usePanelState(base.angleDeg);
+  const [edge, setEdge] = usePanelState(base.edge);
+  const [align, setAlign] = usePanelState(base.align);
+  const [mix, setMix] = usePanelState(base.mix);
+  const [randomRotation, setRandomRotation] = usePanelState(Boolean(base.randomRotation));
   const [copied, setCopied] = useState(false);
 
   const opts: SuperHatchOptions = {

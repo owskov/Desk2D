@@ -1,3 +1,4 @@
+import { usePanelState } from './panelUndo';
 /**
  * LASERCLEAN — "DXF Laser Cleanup" studio: clean one drawing or a batch of 100+ DXF/DWG files so
  * they are ready for laser cutting. Built on the shared BatchFileStudio (src/components/batch/).
@@ -6,6 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CadDocument } from '@core/index';
 import { BatchFileStudio, type BatchColumn, type BatchOperation } from './batch/BatchFileStudio';
 import { batchItemOutputName, type BatchItem, type BatchSource } from '../libs/batch/batchModel';
+import { appendLaserCleanupToDocument } from '../libs/batch/batchApply';
 import { importUnitsNoteLine, parseExternalCadFileForNesting } from './nestingFileLoader';
 import {
   BUILTIN_LASER_PROFILES,
@@ -433,18 +435,18 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   const langRef = useRef(lang);
   langRef.current = lang;
   const [customProfiles, setCustomProfiles] = useState<LaserCleanupProfile[]>(loadCustomProfiles);
-  const [profile, setProfile] = useState<LaserCleanupProfile>(() => loadInitialProfile(customProfiles));
-  const [baseProfileId, setBaseProfileId] = useState(profile.id);
+  const [profile, setProfile] = usePanelState<LaserCleanupProfile>(() => loadInitialProfile(customProfiles));
+  const [baseProfileId, setBaseProfileId] = usePanelState(profile.id);
   const [newProfileName, setNewProfileName] = useState('');
   // Parsed source documents per item. Errors are never cached, so "Retry failed files" re-reads.
   const parsedCache = useRef(new Map<string, { doc: CadDocument; warnings: string[] }>());
   const [fit, setFit] = useState<PreviewFit>('sheet');
   const [activeLayer, setActiveLayer] = useState<string | null>(null);
-  const [removedLayers, setRemovedLayers] = useState<ReadonlySet<string>>(() => new Set());
+  const [removedLayers, setRemovedLayers] = usePanelState<ReadonlySet<string>>(() => new Set());
   // The user's role for a layer, for every file in the batch (Leave out is a removal above).
-  const [layerChoices, setLayerChoices] = useState<ReadonlyMap<string, LaserLayerChoice>>(() => new Map());
+  const [layerChoices, setLayerChoices] = usePanelState<ReadonlyMap<string, LaserLayerChoice>>(() => new Map());
   // Texts on engraving layers (a part number on GRABADO): engraved with their layer, or removed by the Texts rule.
-  const [engraveText, setEngraveText] = useState<LaserEngraveTextChoice>('keep');
+  const [engraveText, setEngraveText] = usePanelState<LaserEngraveTextChoice>('keep');
   const chooseLayerRole = useCallback((key: string, role: LaserLayerChoice | 'remove') => {
     setLayerChoices((cur) => {
       const next = new Map(cur);
@@ -841,17 +843,44 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       reportMeta: () => ({ profile, removedLayerKeys: [...removedLayers].sort(), layerChoices: Object.fromEntries([...layerChoices].sort(([a], [b]) => a.localeCompare(b))), engraveText }),
       applyToDrawing: {
         label: tr('Apply to Drawing'),
-        canApply: (item) =>
-          item.source.kind === 'custom' && Boolean(item.result?.res) && !bendChoicePending(item.result?.res) && ((item.result?.res?.removedTotal ?? 0) > 0 ||
-            Boolean([...(item.result?.res?.bendLines ?? []), ...(item.result?.res?.bendNotes ?? []), ...(item.result?.res?.engraveItems ?? [])].some((b) => b.entity.layer !== b.layer)) ||
-            (item.result?.res?.joinedSources.length ?? 0) > 0 ||
-            (item.result?.res?.joinedCreated.length ?? 0) > 0 ||
-            Boolean(item.overrides[CORRECT_UNITS] && doc.settings.unsupportedSourceUnits)),
+        allowUploadedFiles: true,
+        canApply: (item) => {
+          const r = item.result?.res;
+          if (!r || bendChoicePending(r)) return false;
+          if (item.source.kind !== 'custom') return r.kept.length > 0 || r.bendLines.length > 0 || (r.engraveItems?.length ?? 0) > 0;
+          return (
+            r.removedTotal > 0 ||
+            Boolean([...(r.bendLines ?? []), ...(r.bendNotes ?? []), ...(r.engraveItems ?? [])].some((b) => b.entity.layer !== b.layer)) ||
+            r.joinedSources.length > 0 ||
+            r.joinedCreated.length > 0 ||
+            Boolean(item.overrides[CORRECT_UNITS] && doc.settings.unsupportedSourceUnits)
+          );
+        },
         apply: (item) => {
           if (!item.result?.res) return;
           const r = item.result.res;
           const unitCorrection = item.overrides[CORRECT_UNITS] && doc.settings.unsupportedSourceUnits;
           const bridgeOnly = r.joinedCreated.filter((e) => e.type === 'line').length;
+          if (item.source.kind !== 'custom') {
+            const srcDoc = parsedCache.current.get(item.id)?.doc;
+            if (!srcDoc) return false;
+            const effectiveSrc = item.overrides[CORRECT_UNITS] && srcDoc.settings.unsupportedSourceUnits ? withCorrectedUnits(srcDoc) : srcDoc;
+            onApplyDoc(
+              (d) => appendLaserCleanupToDocument(d, effectiveSrc, r),
+              laserCleanApplySummary({
+                removed: r.removedTotal,
+                joined: r.joinedSources.length,
+                bridged: bridgeOnly,
+                unitsCorrected: Boolean(item.overrides[CORRECT_UNITS] && srcDoc.settings.unsupportedSourceUnits),
+                bends: r.bendLines.length,
+                open: r.openContours,
+                overlaps: r.overlaps,
+                selected: false,
+              }),
+              { ids: [], openEnds: [] },
+            );
+            return;
+          }
           // Ids fixed before the apply, so what is left (open contours, double cuts) can be selected after it.
           const plan = planLaserCleanupApply(r);
           const ids = [...new Set([...plan.openIds, ...plan.overlapIds])];

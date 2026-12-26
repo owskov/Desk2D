@@ -5,6 +5,9 @@ import {
   arcLength,
   arcSweepCCW,
   BBox,
+  bboxContainsBBox,
+  bboxExpand,
+  bboxFromPoints,
   buildArcSlotVertices,
   buildStraightSlotVertices,
   bulgeToArc,
@@ -18,25 +21,29 @@ import {
   filterHatchLoopsByIslandMode,
   findBoundaryLeakPoints,
   fitArcsToMicroSegments,
+  interiorPointOfPolygon,
   intersectInfiniteLines,
   intersectSegments,
   isAngleOnArc,
   midpointLineEndpoints,
   normalizeAngleSigned,
   offsetLineSymmetricGeom,
+  offsetPolylineSigned,
   offsetVertexChain,
   Point2D,
   pointInPolygon,
   polarPoint,
   polygonArea,
+  polylineSignedArea,
   PolylineVertex,
   pt,
   sampleArc,
+  sampleBulgeLoopForFill,
   sampleEllipse,
   samplePolyline,
   simplifyPolylineDP,
   sub,
-  traceEnclosedCycleWithGapTolerance,
+  traceEnclosedFacesWithGapTolerance,
   TWO_PI,
 } from '@geom/index';
 import {
@@ -54,6 +61,8 @@ import {
 import {
   boundaryCandidateEntities,
   cloneEntity,
+  collectBoundaryPrimitives,
+  collectTracedIslandLoops,
   createId,
   detectEnclosedLoops,
   entityBBox,
@@ -62,7 +71,9 @@ import {
   joinEntities,
   makeBaseProps,
   sampleSplineEntity,
+  sourceIdsForTracedFace,
   stretchEntityMulti,
+  tagTracedLoopSourceIds,
   translateEntity,
 } from './entityOps';
 import {
@@ -80,6 +91,145 @@ import { layerWordsOf } from './layerNameWords';
 import { flattenDocument2D } from './expressTools';
 import { withLostDimensionValue } from './dimensionLostValue';
 
+export type SymmetricOffsetStatus = 'ok' | 'partial' | 'self-intersecting' | 'no-room' | 'unsupported';
+
+export interface SymmetricOffsetResult {
+  status: SymmetricOffsetStatus;
+  entities: CadEntity[];
+  /** When `status === 'partial'`, indicates which side could not be offset at this distance. */
+  omittedSide?: 'inward' | 'one';
+}
+
+/**
+ * FR-001: Detailed symmetric two-sided offset of a line, polyline, or circle with optional closed end caps
+ * (`'none' | 'line' | 'arc'`). Never silently drops a side: reports `status: 'partial'` and `omittedSide`
+ * whenever only one side has room.
+ */
+export function offsetEntitySymmetricDetailed(
+  ent: CadEntity,
+  distance: number,
+  closeEnds: 'none' | 'line' | 'arc',
+  doc: CadDocument,
+): SymmetricOffsetResult {
+  if (!(distance > 1e-9)) return { status: 'unsupported', entities: [] };
+  const base = makeBaseProps(doc);
+
+  if (ent.type === 'line') {
+    const geom = offsetLineSymmetricGeom(ent.p1, ent.p2, distance, closeEnds);
+    if (!geom) return { status: 'unsupported', entities: [] };
+    if (closeEnds !== 'none' && geom.closedPolyline) {
+      return {
+        status: 'ok',
+        entities: [
+          {
+            ...base,
+            layer: ent.layer,
+            color: ent.color,
+            linetype: ent.linetype,
+            lineweight: ent.lineweight,
+            ltscale: ent.ltscale,
+            id: createId(),
+            type: 'polyline',
+            vertices: geom.closedPolyline,
+            closed: true,
+          },
+        ],
+      };
+    }
+    return {
+      status: 'ok',
+      entities: [
+        { ...ent, id: createId(), p1: geom.sideA[0], p2: geom.sideA[1] },
+        { ...ent, id: createId(), p1: geom.sideB[0], p2: geom.sideB[1] },
+      ],
+    };
+  }
+
+  if (ent.type === 'polyline' && ent.vertices.length >= 2) {
+    const leftRes = offsetPolylineSigned(ent.vertices, ent.closed, distance);
+    if (leftRes.status === 'self-intersecting') return { status: 'self-intersecting', entities: [] };
+    const rightRes = offsetPolylineSigned(ent.vertices, ent.closed, -distance);
+    if (rightRes.status === 'self-intersecting') return { status: 'self-intersecting', entities: [] };
+
+    const leftOk = leftRes.status === 'ok' && leftRes.polylines.length > 0;
+    const rightOk = rightRes.status === 'ok' && rightRes.polylines.length > 0;
+    if (!leftOk && !rightOk) {
+      const noRoom = leftRes.status === 'no-room' || rightRes.status === 'no-room';
+      return { status: noRoom ? 'no-room' : 'unsupported', entities: [] };
+    }
+
+    if (!ent.closed && closeEnds !== 'none' && leftOk && rightOk) {
+      const capBulge = closeEnds === 'arc' ? -1 : 0;
+      const leftOpen = leftRes.polylines.length === 1 && !leftRes.polylines[0].closed ? leftRes.polylines[0].vertices : null;
+      const rightOpen = rightRes.polylines.length === 1 && !rightRes.polylines[0].closed ? rightRes.polylines[0].vertices : null;
+      if (leftOpen && rightOpen) {
+        const verts: PolylineVertex[] = leftOpen.map((v, i) => ({
+          x: v.x,
+          y: v.y,
+          bulge: i === leftOpen.length - 1 ? capBulge : (v.bulge ?? 0),
+        }));
+        for (let i = rightOpen.length - 1; i >= 0; i--) {
+          verts.push({
+            x: rightOpen[i].x,
+            y: rightOpen[i].y,
+            bulge: i === 0 ? capBulge : -(rightOpen[i - 1].bulge ?? 0),
+          });
+        }
+        return {
+          status: 'ok',
+          entities: [
+            {
+              ...base,
+              layer: ent.layer,
+              color: ent.color,
+              linetype: ent.linetype,
+              lineweight: ent.lineweight,
+              ltscale: ent.ltscale,
+              id: createId(),
+              type: 'polyline',
+              vertices: verts,
+              closed: true,
+            },
+          ],
+        };
+      }
+    }
+
+    const out: CadEntity[] = [];
+    for (const part of [...leftRes.polylines, ...rightRes.polylines]) {
+      out.push({
+        ...ent,
+        id: createId(),
+        vertices: part.vertices,
+        closed: part.closed,
+      });
+    }
+    if (leftOk && rightOk) {
+      return { status: 'ok', entities: out };
+    }
+    let omittedSide: 'inward' | 'one' = 'one';
+    if (ent.closed) {
+      const origArea = polylineSignedArea(ent.vertices, true);
+      const inwardOk = origArea >= 0 ? leftOk : rightOk;
+      if (!inwardOk) omittedSide = 'inward';
+    }
+    return { status: 'partial', entities: out, omittedSide };
+  }
+
+  if (ent.type === 'circle') {
+    const out: CadEntity[] = [
+      { ...ent, id: createId(), radius: ent.radius + distance },
+    ];
+    if (ent.radius - distance > 1e-6) {
+      out.push({ ...ent, id: createId(), radius: ent.radius - distance });
+      return { status: 'ok', entities: out };
+    }
+    return { status: 'partial', entities: out, omittedSide: 'inward' };
+  }
+
+  return { status: 'unsupported', entities: [] };
+}
+
 /**
  * FR-001: Symmetric two-sided offset of a line or polyline with optional closed end caps ('none' | 'line' | 'arc').
  */
@@ -89,99 +239,7 @@ export function offsetEntitySymmetric(
   closeEnds: 'none' | 'line' | 'arc',
   doc: CadDocument,
 ): CadEntity[] {
-  if (!(distance > 1e-9)) return [];
-  const base = makeBaseProps(doc);
-
-  if (ent.type === 'line') {
-    const geom = offsetLineSymmetricGeom(ent.p1, ent.p2, distance, closeEnds);
-    if (!geom) return [];
-    if (closeEnds !== 'none' && geom.closedPolyline) {
-      return [
-        {
-          ...base,
-          layer: ent.layer,
-          color: ent.color,
-          linetype: ent.linetype,
-          lineweight: ent.lineweight,
-          ltscale: ent.ltscale,
-          id: createId(),
-          type: 'polyline',
-          vertices: geom.closedPolyline,
-          closed: true,
-        },
-      ];
-    }
-    return [
-      { ...ent, id: createId(), p1: geom.sideA[0], p2: geom.sideA[1] },
-      { ...ent, id: createId(), p1: geom.sideB[0], p2: geom.sideB[1] },
-    ];
-  }
-
-  if (ent.type === 'polyline' && ent.vertices.length >= 2) {
-    const rawPts = samplePolyline(ent.vertices, ent.closed);
-    // Strip duplicated closing seam point so closed offset chains don't get a zero-length closing segment
-    const pts =
-      ent.closed && rawPts.length > 2 && dist(rawPts[0], rawPts[rawPts.length - 1]) < 1e-6
-        ? rawPts.slice(0, -1)
-        : rawPts;
-    const leftPts = offsetVertexChain(pts, distance, ent.closed);
-    const rightPts = offsetVertexChain(pts, -distance, ent.closed);
-
-    if (!ent.closed && closeEnds !== 'none') {
-      const capBulge = closeEnds === 'arc' ? -1 : 0;
-      const verts: PolylineVertex[] = leftPts.map((p, i) => ({
-        x: p.x,
-        y: p.y,
-        bulge: i === leftPts.length - 1 ? capBulge : 0,
-      }));
-      for (let i = rightPts.length - 1; i >= 0; i--) {
-        verts.push({
-          x: rightPts[i].x,
-          y: rightPts[i].y,
-          bulge: i === 0 ? capBulge : 0,
-        });
-      }
-      return [
-        {
-          ...base,
-          layer: ent.layer,
-          color: ent.color,
-          linetype: ent.linetype,
-          lineweight: ent.lineweight,
-          ltscale: ent.ltscale,
-          id: createId(),
-          type: 'polyline',
-          vertices: verts,
-          closed: true,
-        },
-      ];
-    }
-
-    return [
-      {
-        ...ent,
-        id: createId(),
-        vertices: leftPts.map((p) => ({ x: p.x, y: p.y })),
-      },
-      {
-        ...ent,
-        id: createId(),
-        vertices: rightPts.map((p) => ({ x: p.x, y: p.y })),
-      },
-    ];
-  }
-
-  if (ent.type === 'circle') {
-    const out: CadEntity[] = [
-      { ...ent, id: createId(), radius: ent.radius + distance },
-    ];
-    if (ent.radius - distance > 1e-6) {
-      out.push({ ...ent, id: createId(), radius: ent.radius - distance });
-    }
-    return out;
-  }
-
-  return [];
+  return offsetEntitySymmetricDetailed(ent, distance, closeEnds, doc).entities;
 }
 
 /**
@@ -1655,7 +1713,15 @@ export function updateAssociativeArray(
       const r = (ref: typeof c.assocRef1) => (ref ? { ...ref, entityId: rename(ref.entityId) } : ref);
       return { ...c, assocRef1: r(c.assocRef1), assocRef2: r(c.assocRef2), assocRef3: r(c.assocRef3) };
     }
-    if (c.type === 'hatch' && c.associativeIds) return { ...c, associativeIds: c.associativeIds.map((id) => (id ? rename(id) : id)) };
+    if ((c.type === 'hatch' || c.type === 'gradient') && (c.associativeIds || c.associativeLoopGroups)) {
+      return {
+        ...c,
+        ...(c.associativeIds ? { associativeIds: c.associativeIds.map((id) => (id ? rename(id) : id)) } : {}),
+        ...(c.associativeLoopGroups
+          ? { associativeLoopGroups: c.associativeLoopGroups.map((g) => (g ? g.map(rename) : null)) }
+          : {}),
+      };
+    }
     return c;
   });
   const removed = new Set(members.filter((_, i) => !kept.has(i)).map((e) => e.id));
@@ -1668,10 +1734,19 @@ export function updateAssociativeArray(
       const r = (ref: typeof e.assocRef1) => (ref && removed.has(ref.entityId) ? undefined : ref);
       return withLostDimensionValue({ ...e, assocRef1: r(e.assocRef1), assocRef2: r(e.assocRef2), assocRef3: r(e.assocRef3) });
     }
-    if ((e.type === 'hatch' || e.type === 'gradient') && (e.associativeIds ?? []).some((id) => id && removed.has(id))) {
+    if (
+      (e.type === 'hatch' || e.type === 'gradient') &&
+      ((e.associativeIds ?? []).some((id) => id && removed.has(id)) ||
+        (e.associativeLoopGroups ?? []).some((g) => g?.some((id) => removed.has(id))))
+    ) {
       detached.hatches++;
       const ids2 = (e.associativeIds ?? []).map((id) => (id && removed.has(id) ? null : id));
-      return { ...e, associativeIds: ids2.some(Boolean) ? ids2 : undefined };
+      const groups2 = e.associativeLoopGroups?.map((g) => (g && g.some((id) => removed.has(id)) ? null : g));
+      return {
+        ...e,
+        associativeIds: ids2.some(Boolean) ? ids2 : undefined,
+        associativeLoopGroups: groups2?.some(Boolean) ? groups2 : undefined,
+      };
     }
     return e;
   };
@@ -4153,31 +4228,96 @@ export function detectEnclosedLoopsWithGapTol(
 ): { loops: Point2D[][] | null; leakPoints: Point2D[]; usedGapBridge: boolean } {
   const stdLoops = detectEnclosedLoops(doc, seedPt);
   if (stdLoops && stdLoops.length > 0) {
+    let combined = stdLoops;
+    let usedIslandBridge = false;
+    if (gapTolerance > 1e-6 && islandMode !== 'ignore') {
+      const outerLoop = stdLoops[0];
+      const outerArea = Math.abs(polygonArea(outerLoop));
+      const outerBB = bboxFromPoints(outerLoop);
+      const outerSpan = Math.max(outerBB.maxX - outerBB.minX, outerBB.maxY - outerBB.minY, 1);
+      const outerPadded = bboxExpand(outerBB, Math.max(1e-3, outerSpan * 1e-4) + gapTolerance);
+      // Collect only open boundary entities whose bbox falls inside the outer contour so closed drawings stay O(1).
+      const innerOpen: CadEntity[] = [];
+      for (const e of doc.entities) {
+        if (!isEntityVisible(e, doc)) continue;
+        if (e.type !== 'line' && e.type !== 'arc' && e.type !== 'polyline' && e.type !== 'spline' && e.type !== 'ellipse') continue;
+        if (extractClosedLoop(e)) continue;
+        const eb = entityBBox(e, doc);
+        if (eb.maxX >= outerPadded.minX && eb.minX <= outerPadded.maxX && eb.maxY >= outerPadded.minY && eb.minY <= outerPadded.maxY) {
+          innerOpen.push(e);
+        }
+      }
+      if (innerOpen.length >= 2) {
+        const { prims, primEntityIds } = collectBoundaryPrimitives(innerOpen, doc);
+        const bridged = traceEnclosedFacesWithGapTolerance(prims, null, gapTolerance);
+        const existingIslands = stdLoops.slice(1).map((loop) => ({
+          entityId: '',
+          loop,
+          area: Math.abs(polygonArea(loop)),
+          bbox: bboxFromPoints(loop),
+        }));
+        const extraIslands = collectTracedIslandLoops(
+          outerLoop,
+          outerArea,
+          outerBB,
+          existingIslands,
+          bridged.faces,
+          primEntityIds,
+        ).filter((loop) => {
+          const probe = interiorPointOfPolygon(loop) ?? loop[0];
+          // Do not bridge an island that swallows the user's pick point.
+          return !pointInPolygon(seedPt, loop) && probe && pointInPolygon(probe, outerLoop);
+        });
+        if (extraIslands.length > 0) {
+          combined = [...stdLoops, ...extraIslands];
+          usedIslandBridge = true;
+        }
+      }
+    }
     return {
-      loops: filterHatchLoopsByIslandMode(stdLoops, islandMode),
+      loops: filterHatchLoopsByIslandMode(combined, islandMode),
       leakPoints: [],
-      usedGapBridge: false,
+      usedGapBridge: usedIslandBridge,
     };
   }
 
-  const prims: CurvePrimitive[] = [];
-  for (const e of doc.entities) {
-    if (isEntityVisible(e, doc)) prims.push(...entityToPrimitives(e, doc));
-  }
-
-  const outerLoop = traceEnclosedCycleWithGapTolerance(prims, seedPt, Math.max(0, gapTolerance));
+  const { prims, primEntityIds } = collectBoundaryPrimitives(doc.entities, doc);
+  const bridged = traceEnclosedFacesWithGapTolerance(prims, seedPt, Math.max(0, gapTolerance));
+  const outerLoop = bridged.outer ? sampleBulgeLoopForFill(bridged.outer.vertices) : null;
   if (outerLoop && outerLoop.length >= 3) {
-    // Also detect any closed entity islands inside the bridged outer loop
+    if (bridged.outer) tagTracedLoopSourceIds(outerLoop, sourceIdsForTracedFace(bridged.outer, primEntityIds));
+    const outerArea = Math.abs(polygonArea(outerLoop));
+    const outerBB = bboxFromPoints(outerLoop);
+    const outerSpan = Math.max(outerBB.maxX - outerBB.minX, outerBB.maxY - outerBB.minY, 1);
+    const outerPadded = bboxExpand(outerBB, Math.max(1e-3, outerSpan * 1e-4));
+
+    // Also detect any closed entity islands AND loose-piece islands inside the bridged outer loop.
     const islands: Point2D[][] = [];
-    // The same closed objects as detectEnclosedLoops (circle of two half arcs, objects inside blocks;
-    // hatch-to-buer-01), sampled as extractClosedLoop so each island links back to its object.
+    const singleIslands: Array<{ entityId: string; loop: Point2D[]; area: number; bbox: BBox }> = [];
     for (const e of boundaryCandidateEntities(doc)) {
       if (!isEntityVisible(e, doc)) continue;
       const pts = extractClosedLoop(e);
-      if (pts && pts.length >= 3 && Math.abs(polygonArea(pts)) < Math.abs(polygonArea(outerLoop)) - 1e-4) {
-        if (pointInPolygon(pts[0], outerLoop)) islands.push(pts);
+      if (!pts || pts.length < 3) continue;
+      const area = Math.abs(polygonArea(pts));
+      if (area >= outerArea - 1e-4) continue;
+      const lb = bboxFromPoints(pts);
+      if (!bboxContainsBBox(outerPadded, lb)) continue;
+      const probe = interiorPointOfPolygon(pts) ?? pts[0];
+      if (probe && pointInPolygon(probe, outerLoop)) {
+        islands.push(pts);
+        singleIslands.push({ entityId: e.id, loop: pts, area, bbox: lb });
       }
     }
+    const tracedIslands = collectTracedIslandLoops(
+      outerLoop,
+      outerArea,
+      outerBB,
+      singleIslands,
+      bridged.faces,
+      primEntityIds,
+    );
+    for (const loop of tracedIslands) islands.push(loop);
+
     const allLoops = filterHatchLoopsByIslandMode([outerLoop, ...islands], islandMode);
     return { loops: allLoops, leakPoints: [], usedGapBridge: gapTolerance > 0 };
   }

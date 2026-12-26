@@ -111,8 +111,10 @@ export default {
         rows
           .map((r) => {
             const size = (r.querySelector('.nest-part-sub span')?.textContent ?? '').match(/([\d.]+)\s*×\s*([\d.]+)/);
-            const holeTag = [...r.querySelectorAll('.nest-tag')].map((t) => t.textContent ?? '').find((t) => /^\d+h$/.test(t));
-            return { w: size ? Math.round(Number(size[1])) : 0, h: size ? Math.round(Number(size[2])) : 0, holes: holeTag ? Number(holeTag.slice(0, -1)) : 0 };
+            const holeEl = r.querySelector('.nest-tag[data-holes]');
+            const holeTag = [...r.querySelectorAll('.nest-tag')].map((t) => t.textContent ?? '').find((t) => /^\d+\s*(?:h|holes?)$/i.test(t));
+            const holes = holeEl ? Number(holeEl.getAttribute('data-holes')) : holeTag ? Number(holeTag.match(/^\d+/)?.[0] ?? 0) : 0;
+            return { w: size ? Math.round(Number(size[1])) : 0, h: size ? Math.round(Number(size[2])) : 0, holes };
           })
           .filter((r) => r.w === 120 && r.h === 60)
           .map((r) => r.holes),
@@ -165,22 +167,25 @@ export default {
         return `${keptText} | ${leftText}; ${marksDrawn} marked parts in the preview`;
       });
 
-      await recordStep('Sheet DXF read independently', 'Export Sheet DXF', 'Cut on NESTED, marking on its own layers, no text on a cutting layer', async () => {
+      await recordStep('Sheet DXF read independently', 'Export Sheet DXF', 'Cut keeps original layers (0, CUT_OUTER, CUT_INNER), marking on its own layers, no text on a cutting layer', async () => {
         const { name, dxf } = await exportDxf();
         const by = perLayer(dxf.entities);
-        assert(by.NESTED === 16, `16 cut objects on NESTED (5 outlines … 11 holes), got ${by.NESTED} (${JSON.stringify(by)})`);
+        const cutCount = (by['0'] ?? 0) + (by.CUT_OUTER ?? 0) + (by.CUT_INNER ?? 0);
+        assert(cutCount === 16, `16 cut objects across original layers (0, CUT_OUTER, CUT_INNER), got ${cutCount} (${JSON.stringify(by)})`);
+        assert(by.CUT_OUTER === 1 && by.CUT_INNER === 2, `CUT_OUTER (1) and CUT_INNER (2) preserved: ${JSON.stringify(by)}`);
+        assert(!by.NESTED, `cuts keep original layers by default (no NESTED flattening): ${JSON.stringify(by)}`);
         assert(countBy(dxf.entities, (e) => e.layer === 'SKYLT' && isText(e)) === 2, `2 texts on SKYLT: ${JSON.stringify(by)}`);
         assert(countBy(dxf.entities, (e) => e.layer === 'SKYLT' && !isText(e)) === 1, `the frame on SKYLT: ${JSON.stringify(by)}`);
         assert(countBy(dxf.entities, (e) => e.layer === 'BEND' && e.type === 'LINE') === 2, `2 bend lines: ${JSON.stringify(by)}`);
         assert(countBy(dxf.entities, (e) => e.layer === 'ENGRAVE') === 3, `ENGRAVE frame and texts: ${JSON.stringify(by)}`);
-        assert(!dxf.entities.some((e) => isText(e) && (e.layer === 'NESTED' || e.layer === '0')), 'no text on a cutting layer');
+        assert(!dxf.entities.some((e) => isText(e) && (e.layer === 'NESTED' || e.layer === '0' || e.layer === 'CUT_OUTER' || e.layer === 'CUT_INNER')), 'no text on a cutting layer');
         for (const l of ['NOTES', 'CENTER', 'DIM']) assert(!by[l], `${l} is left out, not in the cutting file`);
-        const src = { SKYLT: 3, ENGRAVE: 5 };
+        const src = { SKYLT: 3, ENGRAVE: 5, CUT_OUTER: 7, CUT_INNER: 6 };
         for (const [l, c] of Object.entries(src)) assert(dxf.layers.get(l)?.color === c, `${l} keeps colour ${c}: ${JSON.stringify(dxf.layers.get(l))}`);
         assert(dxf.layers.get('BEND')?.linetype === 'DASHED', `BEND keeps DASHED: ${JSON.stringify(dxf.layers.get('BEND'))}`);
         const msg = await page.getByTestId('nest-status').innerText();
         assert(/NOTES/.test(msg) && /CENTER/.test(msg), `the export message names what is left out per layer: "${msg}"`);
-        return `${name}: ${JSON.stringify(by)}; SKYLT colour 3, BEND DASHED`;
+        return `${name}: ${JSON.stringify(by)}; CUT_OUTER/CUT_INNER/SKYLT colours kept, BEND DASHED`;
       });
 
       await recordStep('Marking text as lines', 'Marking text › as lines › Export Sheet DXF', 'No text in the file, strokes off the cutting layer', async () => {
@@ -189,7 +194,8 @@ export default {
         const { dxf } = await exportDxf();
         const by = perLayer(dxf.entities);
         assert(!dxf.entities.some(isText), `no text left: ${JSON.stringify(by)}`);
-        assert(by.NESTED === 16, `still 16 cut objects on NESTED: ${JSON.stringify(by)}`);
+        const cutCount = (by['0'] ?? 0) + (by.CUT_OUTER ?? 0) + (by.CUT_INNER ?? 0);
+        assert(cutCount === 16, `still 16 cut objects on original layers: ${JSON.stringify(by)}`);
         assert((by.SKYLT ?? 0) > 3 && (by.ENGRAVE ?? 0) > 3, `texts became strokes on their own layer: ${JSON.stringify(by)}`);
         return JSON.stringify(by);
       });
@@ -203,18 +209,20 @@ export default {
         return 'reopened: SKYLT = marking, Export and Apply ready';
       });
 
-      await recordStep('Apply to Drawing', 'Apply to Drawing', 'Marking on its own layers, parts on NESTED', async () => {
+      await recordStep('Apply to Drawing', 'Apply to Drawing', 'Marking on its own layers, cut copies keep original layers', async () => {
         await applyBtn.click();
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 15000 });
         await waitRaf(page);
         const doc = await getActiveDoc(page);
         const copies = doc.entities.filter((e) => e.nestCopy?.role === 'part');
         const marks = copies.filter((e) => e.nestCopy?.mark);
+        const cuts = copies.filter((e) => !e.nestCopy?.mark);
         const markLayers = [...new Set(marks.map((e) => e.layer))].sort();
+        const cutLayers = [...new Set(cuts.map((e) => e.layer))].sort();
         assert(JSON.stringify(markLayers) === JSON.stringify(['BEND', 'ENGRAVE', 'SKYLT']), `marking layers: ${markLayers.join(', ')}`);
-        assert(!copies.some((e) => !e.nestCopy?.mark && e.layer !== 'NESTED'), 'every cut copy is on NESTED');
-        assert(!marks.some((e) => e.layer === 'NESTED'), 'no marking on NESTED');
-        return `${copies.length - marks.length} cut objects on NESTED, ${marks.length} marking objects on ${markLayers.join(', ')}`;
+        assert(JSON.stringify(cutLayers) === JSON.stringify(['0', 'CUT_INNER', 'CUT_OUTER']), `cut layers preserved: ${cutLayers.join(', ')}`);
+        assert(!marks.some((e) => e.layer === 'NESTED' || e.layer === 'CUT_OUTER' || e.layer === 'CUT_INNER'), 'no marking on cutting layer');
+        return `${cuts.length} cut objects on ${cutLayers.join(', ')}, ${marks.length} marking objects on ${markLayers.join(', ')}`;
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors');

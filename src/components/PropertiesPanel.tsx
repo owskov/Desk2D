@@ -14,6 +14,7 @@ import {
   CadDocument,
   CadEntity,
   cloneEntity,
+  computeDimensionGeometry,
   CUSTOM_PROPERTY_MAX_COUNT,
   CUSTOM_PROPERTY_MAX_KEY_LEN,
   CUSTOM_PROPERTY_MAX_VALUE_LEN,
@@ -30,10 +31,12 @@ import {
   STANDARD_LINEWEIGHTS,
   normalizeHyperlinkUrl,
   resolveDimStyle,
+  setDimPropertyOverride,
+  setDimScaleOverride,
   stretchParamAxis,
   type DoubleClickEdit,
 } from '@core/index';
-import { evaluateTableFormulas, exportTableToCsv } from '@scripting/index';
+import { evaluateTableFormulas, exportTableToCsv, tableCellRefKey, tableDefaultDecimalSeparator } from '@scripting/index';
 import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
 import { isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } from '@niche/index';
 import { AttributeValuesEditor } from './BlockXrefPanels';
@@ -527,10 +530,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     </>
   );
   const dimStyleOptions = (doc.dimStyles?.length ? doc.dimStyles : [doc.dimStyle]).map((s) => ({ value: s.name, label: s.name }));
-  const dimOverride = (key: 'textHeight' | 'precision', v: number) => (e: CadEntity): CadEntity => {
-    if (e.type !== 'dimension' || unchangedNumber(resolveDimStyle(e, doc)[key], v)) return e;
-    return { ...e, styleOverrides: { ...(e.styleOverrides ?? {}), [key]: v } };
-  };
+  const dimOverride = (key: 'textHeight' | 'precision', v: number) => (e: CadEntity): CadEntity =>
+    e.type === 'dimension' ? setDimPropertyOverride(e, doc, key, v) : e;
   const dimensionFields = () => (
     <>
       {sharedSelect('Dim Style', (e) => (e.type === 'dimension' ? e.styleName ?? doc.dimStyle.name : ''), dimStyleOptions,
@@ -1334,6 +1335,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 {single.type === 'dimension' && (
                   <>
                     <div className="prop-kv"><span>{tr("Dim Type")}</span><strong>{single.dimType.toUpperCase()}</strong></div>
+                    <div className="prop-kv" data-testid="prop-dim-text"><span>{tr("Dimension Text")}</span><strong>{computeDimensionGeometry(single, doc).label}</strong></div>
                     <div className="prop-row">
                       <label>{tr("Override")}</label>
                       <DraftTextField
@@ -1346,7 +1348,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         onCommit={(v) => updateSingle((c) => { if (c.type === 'dimension') c.textOverride = v || undefined; })}
                       />
                     </div>
-                    {numField('Dim Scale', single.dimScale ?? doc.dimStyle.scale, (v) => updateSingle((c) => { if (c.type === 'dimension' && v > 0.05) c.dimScale = v; }), 0.1)}
+                    {numField('Dim Scale', single.dimScale ?? resolveDimStyle(single, doc).scale, (v) => updateSingle((c) => {
+                      if (c.type !== 'dimension' || !(v >= 0.001)) return;
+                      const updated = setDimScaleOverride(c, doc, v);
+                      if (updated.dimScale === undefined) delete c.dimScale;
+                      else c.dimScale = updated.dimScale;
+                    }), 0.1)}
                     {dimensionFields()}
                     {dimensionTextMovable(single) && (
                       <div className="prop-row col" data-testid="props-dim-text-place">
@@ -1463,9 +1470,18 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                                       rIdx === ri ? r.map((cell, cIdx) => (cIdx === ci ? nextVal : cell)) : r,
                                     );
                                     const nextFormulas = { ...(ent.formulas ?? {}) };
-                                    if (nextVal.trim().startsWith('=')) nextFormulas[fKey] = nextVal.trim();
-                                    else delete nextFormulas[fKey];
-                                    return evaluateTableFormulas({ ...ent, cells: nextCells, formulas: nextFormulas });
+                                    const a1Key = tableCellRefKey(ri, ci);
+                                    if (nextVal.trim().startsWith('=')) {
+                                      nextFormulas[fKey] = nextVal.trim();
+                                      delete nextFormulas[a1Key];
+                                    } else {
+                                      delete nextFormulas[fKey];
+                                      delete nextFormulas[a1Key];
+                                    }
+                                    return evaluateTableFormulas(
+                                      { ...ent, cells: nextCells, formulas: nextFormulas },
+                                      { decimalSeparator: tableDefaultDecimalSeparator(doc.dimStyle?.decimalSeparator, uiLang) },
+                                    );
                                   });
                                 }}
                               />

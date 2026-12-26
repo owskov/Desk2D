@@ -51,11 +51,13 @@ export default {
       page.locator('[data-testid="nest-part-row"]').evaluateAll((rows) =>
         rows.map((r) => {
           const size = (r.querySelector('.nest-part-sub span')?.textContent ?? '').match(/([\d.]+)\s*×\s*([\d.]+)/);
-          const holeTag = [...r.querySelectorAll('.nest-tag')].map((t) => t.textContent ?? '').find((t) => /^\d+h$/.test(t));
+          const holeEl = r.querySelector('.nest-tag[data-holes]');
+          const holeTag = [...r.querySelectorAll('.nest-tag')].map((t) => t.textContent ?? '').find((t) => /^\d+\s*(?:h|holes?)$/i.test(t));
+          const holes = holeEl ? Number(holeEl.getAttribute('data-holes')) : holeTag ? Number(holeTag.match(/^\d+/)?.[0] ?? 0) : 0;
           return {
             w: size ? Math.round(Number(size[1])) : NaN,
             h: size ? Math.round(Number(size[2])) : NaN,
-            holes: holeTag ? Number(holeTag.slice(0, -1)) : 0,
+            holes,
             on: !!r.querySelector('.col-check input')?.checked,
             suspect: !!r.querySelector('[data-testid="nest-part-suspect-tag"]'),
             inOpen: !!r.querySelector('[data-testid="nest-part-in-open-tag"]'),

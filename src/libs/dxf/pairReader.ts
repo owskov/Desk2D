@@ -11,7 +11,7 @@
  * - CRLF, lone CR and LF line breaks; a trailing break yields one final empty line.
  * - Non-integer code lines resynchronise by one line.
  * - Empty HEADER string values (`9 / $MENU / 1 / 9 / $NEXT`) are recovered as empty pairs.
- * - Text codes 1, 3 and 300–309 keep their surrounding whitespace; all other values are trimmed.
+ * - Text codes 1, 3, 4, 300–309 and XDATA string 1000 keep their surrounding whitespace; all other values are trimmed.
  *
  * Values that may be kept in the document (string-typed group codes) are copied into standalone
  * strings, so a retained layer name or text never pins the whole decoded file (V8 substrings of 13+
@@ -124,7 +124,12 @@ export class DxfPairReader {
         }
       }
 
-      const preserveSpaces = code === 1 || code === 3 || (code >= 300 && code <= 309);
+      const preserveSpaces =
+        code === 1 ||
+        code === 3 ||
+        code === 4 ||
+        (code >= 300 && code <= 309) ||
+        (code === 1000 && this.prevCode === 1070 && (this.prevValue === '3' || this.prevValue === '4'));
       let value: string;
       if (this.lookahead.length > 0) {
         const raw = this.lookahead.shift()!;

@@ -1,3 +1,4 @@
+import { usePanelState } from './panelUndo';
 /**
  * ENGRAVETEXT — "Engrave File Name" operation on top of the shared BatchFileStudio.
  * The open drawing is always the first row; files / folders can be added for a batch of 100+ DXF files.
@@ -27,7 +28,9 @@ import {
   engraveViewDoc,
 } from '@cam/engraveText';
 import { BatchFileStudio, type BatchItemApi, type BatchOperation, type BatchPreviewViewport } from './batch/BatchFileStudio';
-import type { BatchItem, BatchSource } from '../libs/batch/batchModel';
+import { batchItemOutputName, type BatchItem, type BatchSource } from '../libs/batch/batchModel';
+import { appendEngraveToDocument } from '../libs/batch/batchApply';
+import { trFmt } from '@core/i18n';
 import { parseExternalCadFileForNesting } from './nestingFileLoader';
 import type { EngravePlacePayload } from '../engine/engraveCommands';
 import { takeLastEngravePlacement } from '../engine/engraveCommands';
@@ -39,7 +42,7 @@ import {
   FRAME_SHAPE_USED, KEEPS_EXISTING, LOAD_PRESET, MAX_RULES, NO_PRESETS, OUTSIDE_PART, OVERLAPS_EDGE, PREVIEW_AFTER,
   PREVIEW_BEFORE, PREVIEW_CLICK, PREVIEW_CLICK_DRAG, REPLACES_IN_PART, REPLACES_ROW, RULE_COUNT, RULE_DELIMITER,
   RULE_DIRECTION, RULE_DOWN, RULE_FIND, RULE_OCCURRENCE, RULE_REMOVE, RULE_REPLACE, RULE_REPLACE_WITH, RULE_TRIM_LEFT,
-  RULE_TRIM_RIGHT, RULE_TYPE, RULE_UP, engraveAlreadyHasText, engraveFitLabel, engraveHolesAvoidedText, engravePlaceAtLabel,
+  RULE_TRIM_RIGHT, RULE_TYPE, RULE_UP, engraveAlreadyHasText, engraveBlockReasonText, engraveFitLabel, engraveHolesAvoidedText, engravePlaceAtLabel,
   engravePlacementLabel, engraveReadError, engraveTemplateError, engraveText, engraveWarning, unitsAssumedWarning,
 } from '../libs/cam/engraveStudioText';
 import { NumberInput } from './NumberInput';
@@ -576,13 +579,13 @@ const DraftInput = React.forwardRef<
 export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
   const { tr, lang } = useUiI18n();
   const et = (k: string, vars?: Record<string, string | number>) => engraveText(k, lang, vars);
-  const [profile, setProfileState] = useState<EngraveProfile>(() => sanitizeEngraveProfile(loadJson(PROFILE_KEY, DEFAULT_ENGRAVE_PROFILE)));
+  const [profile, setProfileState] = usePanelState<EngraveProfile>(() => sanitizeEngraveProfile(loadJson(PROFILE_KEY, DEFAULT_ENGRAVE_PROFILE)));
   const [presetRevision, setPresetRevision] = useState(0);
   const [presets, setPresets] = useState<EngraveProfile[]>(() => {
     const raw = loadJson<unknown[]>(PRESETS_KEY, []);
     return Array.isArray(raw) ? raw.map(sanitizeEngraveProfile) : [];
   });
-  const [rotationMode, setRotationMode] = useState<'auto' | 'fixed'>(profile.rotation === 'auto' ? 'auto' : 'fixed');
+  const [rotationMode, setRotationMode] = usePanelState<'auto' | 'fixed'>(profile.rotation === 'auto' ? 'auto' : 'fixed');
   const sessionDate = useRef(new Date()).current;
   /** Sequence numbers for `{n}`: files are numbered 1, 2, 3 … in the order added; the open drawing is always 1. */
   const seqRef = useRef(new Map<string, number>());
@@ -604,48 +607,55 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
     });
   };
 
-  const initialSources = useMemo<BatchSource[]>(
-    () => [
+  const initialSources = useMemo<BatchSource[]>(() => {
+    if (props.doc.entities.length === 0) return [];
+    const scope = props.selectionIds && props.selectionIds.length > 0 ? props.selectionIds : undefined;
+    const label = scope && scope.length > 0
+      ? trFmt('Selection ({v0}) — {v1}', { v0: scope.length, v1: props.drawingFileName }, lang)
+      : trFmt('Current drawing — {v0}', { v0: props.drawingFileName }, lang);
+    return [
       {
         kind: 'custom',
-        label: props.drawingFileName,
-        data: { doc: props.doc, entityIds: props.selectionIds && props.selectionIds.length > 0 ? props.selectionIds : undefined } as DrawingSourceData,
+        label,
+        outputName: props.drawingFileName,
+        data: { doc: props.doc, entityIds: scope } as DrawingSourceData,
       },
-    ],
+    ];
     // The open drawing is captured once when the studio opens; Apply re-plans against the live drawing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
+  }, []);
 
   /** Why a row is left out of Save (null = it saves). */
   const blockReason = (item: BatchItem<EngraveResult>): string | null => {
       const st = item.result?.plan.status;
       // Only the file reader's own warnings mean lost objects (never the placement warnings).
       const lossy = item.source.kind === 'custom' ? null : lossyWarning(docCache.get(item.id)?.warnings ?? []);
-      if (lossy && item.result && !item.fields?.[LOSSY_OK_KEY] && !confirmedLossyIds.has(item.id)) return 'objects could not be read and would be missing — confirm in the details';
+      if (lossy && item.result && !item.fields?.[LOSSY_OK_KEY] && !confirmedLossyIds.has(item.id)) {
+        return engraveBlockReasonText('lossy', lang);
+      }
       if (!st || item.result?.plan.fits) return null;
       switch (st) {
         case 'no-contour':
-          return item.result?.plan.onlyFrames
-            ? 'no part remains after excluding reference frames'
-            : 'no closed contour — place it manually';
+          return engraveBlockReasonText(item.result?.plan.onlyFrames ? 'only-frames' : 'no-contour', lang);
         case 'empty':
-          return 'no text';
+          return engraveBlockReasonText('empty', lang);
         case 'unsupported':
-          return 'characters the font cannot draw — edit the text';
+          return engraveBlockReasonText('unsupported', lang);
         case 'unsupported-units':
-          return 'unsupported source units — open a corrected file with verified drawing units';
+          return engraveBlockReasonText('unsupported-units', lang);
         case 'template-error':
-          return 'template error — fix the template or type the text';
+          return engraveBlockReasonText('template-error', lang);
         case 'layer-conflict':
-          return item.result?.plan.conflictConfirmable
-            ? `closed shapes on layer ${profile.layer} could be cuts — confirm they are marks in the details, or pick another engraving layer`
-            : `cut geometry is on layer ${profile.layer} — pick another engraving layer`;
+          return engraveBlockReasonText(
+            item.result?.plan.conflictConfirmable ? 'layer-conflict-confirmable' : 'layer-conflict',
+            lang,
+            { layer: profile.layer },
+          );
         default:
-          if (item.result?.plan.outerFrame) return 'confirm whether the outer contour is a drawing frame or the part';
+          if (item.result?.plan.outerFrame) return engraveBlockReasonText('outer-frame', lang);
           return item.result?.plan.frameLayer
-            ? `the text is inside a closed shape on layer ${item.result.plan.frameLayer} (a cut-out?) — confirm “Only a frame” in the details or move it`
-            : 'text does not fit — move or shorten it';
+            ? engraveBlockReasonText('frame-layer', lang, { layer: item.result.plan.frameLayer })
+            : engraveBlockReasonText('does-not-fit', lang);
       }
     };
 
@@ -653,7 +663,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
     const m = readManual(item);
     const data = item.source.kind === 'custom' ? (item.source.data as DrawingSourceData) : null;
     return {
-      fileName: item.fileName,
+      fileName: batchItemOutputName(item),
       index: seq,
       textOverride: item.fields?.text,
       subTextOverride: item.fields?.sub,
@@ -1359,8 +1369,6 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       const b = engravePreviewBounds(doc, profile, item.result.plan);
       return { width: b.baseW, height: b.baseH };
     },
-    // The open drawing is changed in place (Apply to Drawing / Place on Canvas), never written by batch Save.
-    saveCustomSources: false,
     onRemoveItems: (ids) => {
       for (const id of ids) {
         docCache.delete(id);
@@ -1389,7 +1397,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       if (!doc) return { error: engraveReadError(item.fileName, undefined, lang) };
       const cached = docCache.get(item.id);
       const plan = planEngraving(doc, inputFor(item, seq), profile, { date: sessionDate });
-      const ctx = { fileName: item.fileName, index: seq, date: sessionDate };
+      const ctx = { fileName: batchItemOutputName(item), index: seq, date: sessionDate };
       const resolved = resolveEngraveProfileTexts(profile, ctx);
       const warnings = [...(cached?.warnings ?? []), ...plan.warnings];
       return {
@@ -1582,7 +1590,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                     awaitingPlaceRef.current = { rotationDeg: p.rotationDeg };
                     props.onStartCanvasPlace(
                       {
-                        fileName: item.fileName,
+                        fileName: batchItemOutputName(item),
                         text: p.text,
                         subText: p.subText,
                         profile,
@@ -1712,7 +1720,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           )}
           {isDrawing && !unknownUnits && (
             <div className="bfs-dim" data-testid="eng-inplace-note">
-              {tr("Open drawing: changed in place with “Apply to Drawing” or “Place on Canvas” (one Undo step) — not part of the batch Save.")}
+              {tr("Open drawing: click “Apply to Drawing” or “Place on Canvas” to update in place (one Undo step), or tick “Save” to export a copy.")}
             </div>
           )}
           {isDrawing && !profile.replaceExisting && liveOwnIds().length > 0 && (
@@ -1795,15 +1803,25 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
     settingsPanel: <PresetRevision.Provider value={presetRevision}>{settingsPanel}</PresetRevision.Provider>,
     applyToDrawing: {
       label: et(APPLY_TO_DRAWING),
-      // With Replace off, a second Apply would add a duplicate engraving next to the one just made.
+      allowUploadedFiles: true,
+      // With Replace off, a second Apply on the open drawing would add a duplicate engraving next to the one just made.
       canApply: (item) =>
-        item.source.kind === 'custom' &&
         props.drawingActive !== false &&
         Boolean(item.result?.plan.fits) &&
-        (profile.replaceExisting || liveOwnIds().length === 0),
+        (item.source.kind !== 'custom' || profile.replaceExisting || liveOwnIds().length === 0),
       // The row re-checks the live drawing after Apply (Replace on replaces, Replace off disables a duplicate).
       oneShot: false,
       apply: (item) => {
+        if (item.source.kind !== 'custom') {
+          const srcDoc = docFor(item);
+          const plan = item.result?.plan;
+          if (!srcDoc || !plan || !plan.fits) return false;
+          props.onApplyDoc(
+            (live) => appendEngraveToDocument(live, srcDoc, plan, profile),
+            `ENGRAVETEXT: Added "${item.fileName}" with "${plan.text}" on layer ${profile.layer} (pen ${profile.aci}). Ctrl+Z undoes it.`,
+          );
+          return true;
+        }
         const seq = item.result?.seq ?? 1;
         const input = inputFor(item, seq);
         // Check against the live drawing and the current settings first: a row result can lag a just-typed setting.
@@ -1845,7 +1863,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           setSelectedSample((prev) => (prev === null ? prev : null));
           return;
         }
-        const nextFileName = sel.fileName;
+        const nextFileName = batchItemOutputName(sel);
         const nextIndex = sel.result?.seq ?? seqRef.current.get(sel.id) ?? 1;
         setSelectedSample((prev) =>
           prev && prev.fileName === nextFileName && prev.index === nextIndex
