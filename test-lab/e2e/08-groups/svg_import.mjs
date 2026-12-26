@@ -278,6 +278,40 @@ export default {
         return `Native getBBox ${ref}, imported ${actual} mm`;
       });
 
+      await recordStep('SVG physical units without viewBox', 'Insert > SVG Import a 60×30 mm SVG without viewBox and a mixed SVG', 'Physical SVG states its own size without dpi picker; mixed SVG updates size per dpi while keeping physical shapes fixed', async () => {
+        const physNoVb = path.join(tmp, 'Physical no viewBox.svg');
+        fs.writeFileSync(physNoVb, `<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="40mm"><rect x="10mm" y="5mm" width="60mm" height="30mm" fill="none" stroke="black"/></svg>`);
+        const before1 = await ids();
+        await startSvgImport(physNoVb);
+        const text1 = await dialog.innerText();
+        assert(/states its own size/i.test(text1), `Physical SVG without viewBox must state its own size, got "${text1}"`);
+        assert(await page.getByTestId('svg-import-dpi').count() === 0, 'Physical SVG without viewBox must not show dpi picker');
+        assert(Math.abs(Number((await width.inputValue()).replace(',', '.')) - 60) < 0.01, 'Width field must show 60 mm');
+        await page.keyboard.press('Enter');
+        await dialog.waitFor({ state: 'hidden', timeout: 5000 });
+        await waitRaf(page);
+        const ext1 = extents(await added(before1));
+        assert(Math.abs(ext1.width - 60) < 0.01 && Math.abs(ext1.height - 30) < 0.01, `Expected 60×30 mm, got ${ext1.width}×${ext1.height}`);
+
+        const mixedNoVb = path.join(tmp, 'Mixed physical and unitless.svg');
+        fs.writeFileSync(mixedNoVb, `<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm"><rect x="0" y="0" width="60mm" height="30mm" fill="none" stroke="black"/><line x1="0" y1="0" x2="300" y2="0" stroke="black"/></svg>`);
+        const before2 = await ids();
+        await startSvgImport(mixedNoVb);
+        assert(await page.getByTestId('svg-import-dpi').count() === 1, 'Mixed SVG with unitless geometry must show dpi picker');
+        await page.getByTestId('svg-import-dpi').selectOption('300');
+        const shown300 = Number((await width.inputValue()).replace(',', '.'));
+        assert(Math.abs(shown300 - 60) < 0.01, `At 300 dpi mixed width must stay 60 mm (from 60mm rect), got ${shown300}`);
+        await page.keyboard.press('Enter');
+        await dialog.waitFor({ state: 'hidden', timeout: 5000 });
+        await waitRaf(page);
+        const added2 = await added(before2);
+        const rectExt = extents([added2[0]]);
+        const lineExt = extents([added2[1]]);
+        assert(Math.abs(rectExt.width - 60) < 0.01 && Math.abs(rectExt.height - 30) < 0.01, `Physical rect must stay 60×30 mm at 300 dpi, got ${rectExt.width}×${rectExt.height}`);
+        assert(Math.abs(lineExt.width - (300 * 25.4) / 300) < 0.01, `Unitless 300 line must be 25.4 mm at 300 dpi, got ${lineExt.width}`);
+        return `physical no-viewBox ${ext1.width.toFixed(2)}×${ext1.height.toFixed(2)} mm; mixed @300 dpi rect ${rectExt.width.toFixed(2)}×${rectExt.height.toFixed(2)} mm + line ${lineExt.width.toFixed(2)} mm`;
+      });
+
       await recordStep('Unreadable SVG lengths', 'Insert > SVG Import', 'Count skipped objects even if none can be placed', async () => {
         const file = path.join(tmp, 'Unreadable lengths.svg');
         const bad = '<line x2="unknown"/><circle r="calc(5% + 2px)"/>';
