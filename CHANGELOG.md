@@ -350,6 +350,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Cutting nested parts.** CAM and the cut list distinguish holes from parts on overlapping sheets and remnants. Moving or copying a complete sheet keeps its cutting origin with it.
 - OOPS now restores erased blocks and their layers after PURGE. If a name has been reused, both blocks keep their geometry.
 - Undo and Redo in a command panel leave earlier work alone. Other drawing tabs keep their own history. Typing U in a list now searches the list.
+- SVG import now measures lines and shapes correctly when coordinates use percentages or units. It reports objects skipped because a length could not be read.
 
 ## [1.0.0-beta.38] - 2026-12-25
 
