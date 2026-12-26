@@ -290,7 +290,8 @@
         "SPLINECV trace des splines en plaçant des sommets de contrôle.",
         "HATCH (H, BH) remplit des contours fermés avec des motifs CAO standard (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) et reste associatif lorsque les contours sont déplacés. Si vous effacez une partie d’un contour composé ou en copiez seulement une partie avec les hachures, celles-ci conservent leur forme. Seul ce contour perd son lien. OOPS rétablit le lien en restaurant les parties effacées.",
         "GRADIENT remplit la zone dans laquelle vous cliquez avec un dégradé bicolore lisse (même détection de zone que HATCH).",
-        "Utilisez MLINE pour des doubles murs parallèles, WIPEOUT (Nettoyer / Masque) pour masquer la géométrie sous-jacente et REVCLOUD pour des nuages de révision."
+        "Utilisez MLINE pour des doubles murs parallèles, WIPEOUT (Nettoyer / Masque) pour masquer la géométrie sous-jacente et REVCLOUD pour des nuages de révision.",
+        "Taille de la hachure : dans les réglages de hachure (HATCH › Paramètres), la taille réelle du motif s'affiche sous Échelle du motif, dans l'unité du dessin, par exemple « Espacement des lignes 5 mm » ou « Carrés de 200 × 200 mm ». Elle suit le motif, l'échelle et l'unité pendant la saisie. Les motifs sans taille unique (AR-CONC, HEX, ZIGZAG, GRASS) n'affichent aucun nombre."
       ]
     },
     "regions-fills-curves": {

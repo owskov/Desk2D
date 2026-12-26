@@ -2693,6 +2693,11 @@ body {
   color: var(--text-main);
   font-family: var(--font-mono);
 }
+.hatch-size-readout {
+  font-size: 11.5px;
+  color: var(--text-main);
+  min-height: 1.3em;
+}
 
 /* Wave 2: Sheets overview cards */
 .sheets-overview-grid {

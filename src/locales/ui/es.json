@@ -10941,5 +10941,11 @@
   "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "1 texto en una capa de marcado no se corta: CNC / CAM solo corta líneas. Conviértalo en líneas con TXTEXP o escríbalo como texto de grabado (ENGRAVETEXT).",
   "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "{v0} textos en capas de marcado no se cortan: CNC / CAM solo corta líneas. Conviértalos en líneas con TXTEXP o escríbalos como texto de grabado (ENGRAVETEXT).",
   "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "Corta 1 trayectoria de kerf de CNC / CAM ({v0} {v1} de ancho de corte) en lugar de su contorno. El ancho de corte de aquí no se vuelve a sumar.",
-  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Corta {v2} trayectorias de kerf de CNC / CAM ({v0} {v1} de ancho de corte) en lugar de sus contornos. El ancho de corte de aquí no se vuelve a sumar."
+  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Corta {v2} trayectorias de kerf de CNC / CAM ({v0} {v1} de ancho de corte) en lugar de sus contornos. El ancho de corte de aquí no se vuelve a sumar.",
+  "This pattern has no single size. Use the scale.": "Este patrón no tiene un tamaño único. Use la escala.",
+  "Lines {size} apart": "Separación entre líneas {size}",
+  "Line pairs every {size}": "Pares de líneas cada {size}",
+  "Squares {size}": "Cuadrados de {size}",
+  "Dots {size} apart": "Separación entre puntos {size}",
+  "Bricks {size}": "Ladrillos de {size}"
 }

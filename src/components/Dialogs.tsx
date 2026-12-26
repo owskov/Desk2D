@@ -146,6 +146,7 @@ import { nestSheetsStaleKerf, refreshStaleKerfToolpaths, staleKerfRefreshedLog, 
 import { PdfExportButton } from './PdfExportButton';
 import { UpdateDialog } from './UpdateDialog';
 import { buildHatchThumbnailSegments } from '../libs/ui/hatchPreview';
+import { formatHatchPatternSize, hatchPatternSize } from '@core/hatchSize';
 import {
   getHelpFunctions,
   groupHelpFunctions,
@@ -2771,7 +2772,32 @@ const HatchPatternSvg: React.FC<{
   );
 });
 
-const HatchModal: React.FC<{
+/**
+ * skravering-maal-i-mm-01: the real size of the pattern at this scale, in the drawing's unit, so the scale is no longer
+ * a number without a unit. Patterns without one size say so instead of showing a wrong number.
+ */
+const HatchSizeReadout: React.FC<{ pattern: HatchPatternName; scale: number; settings: DrawingSettings }> = ({ pattern, scale, settings }) => {
+  const { tr, trFmt } = useUiI18n();
+  if (pattern === 'SOLID') return null;
+  const ps = hatchPatternSize(pattern);
+  const size = formatHatchPatternSize(pattern, scale, settings.unsupportedSourceUnits ? null : settings.units);
+  let text = '';
+  if (!ps) text = tr('This pattern has no single size. Use the scale.');
+  else if (size !== null) {
+    if (ps.kind === 'spacing') text = trFmt('Lines {size} apart', { size });
+    else if (ps.kind === 'repeat') text = trFmt('Line pairs every {size}', { size });
+    else if (ps.kind === 'square') text = trFmt('Squares {size}', { size });
+    else if (ps.kind === 'dots') text = trFmt('Dots {size} apart', { size });
+    else text = trFmt('Bricks {size}', { size });
+  }
+  return (
+    <span className="hatch-size-readout" data-testid="hatch-size-readout" aria-live="polite">
+      {text}
+    </span>
+  );
+};
+
+export const HatchModal: React.FC<{
   settings: DrawingSettings;
   initialTab?: 'pattern' | 'gradient';
   showGradient?: boolean;
@@ -2830,7 +2856,11 @@ const HatchModal: React.FC<{
             <HatchPatternSvg pattern={pattern} width={220} height={46} angleDeg={angle} scale={scale} />
           </div>
           <div className="grid-2" style={{ marginTop: 10 }}>
-            <label>{tr("Pattern Scale")}<NumberInput step="any" min={0.001} value={scale} onChange={(e) => setScale(Number(e.target.value))} /></label>
+            <label>
+              {tr("Pattern Scale")}
+              <NumberInput step="any" min={0.001} value={scale} onChange={(e) => setScale(Number(e.target.value))} data-testid="hatch-scale-input" />
+              <HatchSizeReadout pattern={pattern} scale={scale} settings={settings} />
+            </label>
             <label>{tr("Pattern Angle (°)")}<NumberInput angle step={15} value={angle} onChange={(e) => setAngle(Number(e.target.value))} /></label>
           </div>
         </div>

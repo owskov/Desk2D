@@ -288,6 +288,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'HATCH (H, BH) fills closed boundaries with standard CAD patterns (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) and stays associative when boundaries move. If you erase part of a multi-piece boundary or copy only part of it with the hatch, the hatch keeps its shape and only that boundary loses its link. OOPS restores the link with the erased pieces.',
       'GRADIENT fills the area you click inside with a smooth two-colour gradient (same area detection as HATCH).',
       'Use MLINE for parallel double walls, WIPEOUT to mask underlying geometry, and REVCLOUD for revision markup clouds.',
+      'Hatch size: in the hatch settings (HATCH › Settings) the real size of the pattern stands under Pattern Scale, in the drawing unit, for example "Lines 5 mm apart" or "Squares 200 × 200 mm". It follows the pattern, the scale and the unit as you type. Patterns without one size (AR-CONC, HEX, ZIGZAG, GRASS) show no number.',
     ],
     relatedCommands: ['LINE', 'PLINE', 'CIRCLE', 'ARC', 'RECTANG', 'SPLINE', 'HATCH', 'MLINE'],
   },
