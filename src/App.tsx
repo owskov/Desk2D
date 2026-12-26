@@ -14070,7 +14070,7 @@ export const App: React.FC = () => {
         onConfirmArrayCopy={confirmArrayCopy}
         onRunHostAction={handleRunHostAction}
         onSaveLayout={(cfg) => {
-          // A sheet change (also the one a PDF download saves) is its own undo step and is named in the
+          // An explicit sheet change is its own undo step and is named in the
           // history, so Ctrl+Z never folds it into an unrelated earlier edit. Unchanged sheets commit nothing.
           const prev = doc.layouts.find((l) => l.id === cfg.id);
           const keys = new Set([...Object.keys(prev ?? {}), ...Object.keys(cfg)]) as Set<keyof LayoutConfig>;

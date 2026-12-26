@@ -126,6 +126,87 @@ export default {
         assert.deepEqual(guards.telemetry.consoleErrors, []);
         return 'Check opened on Flange K3, new tab, back: the PDF dialog opens fresh for the new drawing (no REV C title, no 1:2)';
       });
+
+      const depth = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth);
+      const panel = page.locator('.export-cleanup');
+      const preview = async () => {
+        await clickRibbonTab(page, 'Tools');
+        await page.locator('.cad-ribbon-strip [data-ribbon-cmd="PREEXPORTAUDIT"]').first().click();
+        await panel.getByRole('button', { name: /Clean & prepare/ }).click();
+        assert.match(await panel.innerText(), /2 → 1/);
+      };
+      await recordStep('Printing keeps the original sheet and undo history', 'Sheet › Plot PDF › download › reopen › Update Layout Sheet', 'Sheet → PDF', async () => {
+        await page.locator('.doc-tab', { hasText: 'Flange K3' }).first().click();
+        await page.getByTestId('space-tab-Layout 1 (A4)').click();
+        await waitRaf(page);
+        const before = await getActiveDoc(page);
+        assert.equal(before.activeSpace, 'layout-1');
+        const undo = await depth();
+        await openPlot();
+        await paper().selectOption('A3');
+        const [pdf] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /Download Vector PDF/ }).click()]);
+        assert.match(pdf.suggestedFilename(), /[.]pdf$/i);
+        await waitRaf(page);
+        assert.equal(await depth(), undo);
+        assert.deepEqual((await getActiveDoc(page)).layouts, before.layouts);
+        assert.doesNotMatch(await page.locator('.doc-tab.active').innerText(), /[*]/);
+        await openPlot();
+        assert.equal(await paper().inputValue(), 'A3');
+        await page.getByRole('button', { name: 'Update Layout Sheet' }).click();
+        await waitRaf(page);
+        assert.equal((await getActiveDoc(page)).layouts[0].paperSize, 'A3');
+        assert.equal(await depth(), undo + 1);
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        assert.deepEqual((await getActiveDoc(page)).layouts, before.layouts);
+        return 'Download keeps A4, dialog recalls A3, explicit Update changes A4 to A3 in one undo step';
+      });
+      await recordStep('Sheet cleanup can be cancelled or undone', 'Tools › Pre-Export Check › Clean & prepare › Esc › apply › Undo', 'Sheet → model objects', async () => {
+        const before = await getActiveDoc(page);
+        const undo = await depth();
+        await preview();
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        assert.equal(await panel.locator('strong').count(), 0);
+        assert.deepEqual(await getActiveDoc(page), before);
+        assert.equal(await depth(), undo);
+        await panel.getByRole('button', { name: /Clean & prepare/ }).click();
+        await panel.getByRole('button', { name: 'Apply cleanup' }).click();
+        await waitRaf(page);
+        const after = await getActiveDoc(page);
+        assert.equal(after.entities.length, 1);
+        assert.equal(after.activeSpace, before.activeSpace);
+        assert.deepEqual(after.layouts, before.layouts);
+        assert.equal(await depth(), undo + 1);
+        await page.locator('[data-tool-panel="preflight"] .tool-dock-close').click();
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        assert.deepEqual((await getActiveDoc(page)).entities, before.entities);
+        return 'Esc keeps the drawing, apply cleans the model on the same sheet, one undo restores both objects';
+      });
+      await recordStep('Review stays active until confirmed', 'Trace › Pre-Export Check › cancel › exit and apply', 'Trace → model', async () => {
+        await page.getByTestId('space-tab-model').click();
+        await ctx.submitCli(page, 'TRACE');
+        await page.getByTestId('trace-new-btn').click();
+        await waitRaf(page);
+        const before = await getActiveDoc(page);
+        assert.ok(before.activeTraceId);
+        const undo = await depth();
+        await preview();
+        await panel.getByRole('button', { name: 'Cancel preview' }).click();
+        assert.equal((await getActiveDoc(page)).activeTraceId, before.activeTraceId);
+        assert.equal(await depth(), undo);
+        await panel.getByRole('button', { name: /Clean & prepare/ }).click();
+        await panel.getByRole('button', { name: 'Exit trace and apply cleanup' }).click();
+        await waitRaf(page);
+        const after = await getActiveDoc(page);
+        assert.ok(!after.activeTraceId);
+        assert.deepEqual(after.traces, before.traces);
+        assert.equal(after.entities.length, 1);
+        assert.equal(await depth(), undo + 1);
+        assert.deepEqual(guards.telemetry.pageErrors, []);
+        return 'Cancel keeps the trace active. Confirmation leaves it and cleans only model geometry';
+      });
     } finally {
       await context.close();
     }

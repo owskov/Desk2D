@@ -238,7 +238,10 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   // ---- Publish state ----
   const sourceDoc = exportDoc ?? doc;
   const modelOnly = sourceDoc.layouts.length === 0;
-  const publishDoc = modelOnly ? { ...sourceDoc, layouts: paperLayoutsForPublishing(sourceDoc) } : sourceDoc;
+  const publishDoc = useMemo(() => ({
+    ...sourceDoc,
+    layouts: modelOnly ? paperLayoutsForPublishing(sourceDoc) : sourceDoc.layouts.map(l => plotMemory?.forPublish(l) ?? l),
+  }), [sourceDoc, modelOnly, plotMemory]);
   const defaultSelection = useMemo(
     () => new Set(defaultPublishLayouts(publishDoc.layouts).map((l) => l.id)),
     // Recompute only when the sheet list itself changes.
@@ -426,13 +429,12 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     modelOnly || isPristineDefaultLayout(l) ? modelTitleBlock ?? (l.showTitleBlock !== false && ownTitleOf(l).status !== 'found') : l.showTitleBlock !== false;
   const selectedSheets = publishDoc.layouts.filter((l) => publishIds.has(l.id));
   // Every chosen sheet would be empty: its objects are all on Plot-off (DEFPOINTS), hidden or frozen layers.
-  // publishDoc is rebuilt from sourceDoc on each render, so the memo follows sourceDoc.
   const publishSheetsOnly = nestInfo.ask && nestSheetsOnly;
   const publishPrintsNothing = useMemo(() => {
     const d = publishSheetsOnly ? nestSheetsOnlyDoc(publishDoc, '') : publishDoc;
     const chosen = d.layouts.filter((l) => publishIds.has(l.id));
     return chosen.length > 0 && chosen.every((l) => sheetPrintsNothing(d, l));
-  }, [sourceDoc, modelOnly, publishIds, publishSheetsOnly]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [publishDoc, publishIds, publishSheetsOnly]);
   const titleBlockCount = selectedSheets.filter(titleBlockOn).length;
   // Said before the export, the same as Export All as PDF: untouched default sheets not ticked, and mixed colour.
   const publishUntouchedLeftOut = modelOnly ? 0 : publishDoc.layouts.filter((l) => isPristineDefaultLayout(l) && !publishIds.has(l.id)).length;

@@ -11,6 +11,26 @@ const chosen = (base: LayoutConfig) => ({
 });
 
 describe('PDF dialog choices per drawing', () => {
+  it('passes printed choices to Publish without replacing sheet geometry or publishing cancelled edits', () => {
+    const m = new PlotChoiceMemory();
+    const a = bindPlotMemory(m, { tabId: 'A' });
+    const s = sheet();
+    const original = structuredClone(s);
+    a.remember(s, chosen(s));
+    expect(a.forPublish(s)).toBe(s);
+    const defaults = { ...s, title: 'Plate' };
+    a.setOutput(s, defaults, defaults);
+    expect(a.forPublish(s)).toBe(s);
+    a.setOutput(s, chosen(s).fields, defaults);
+    a.remember(s, { ...chosen(s), fields: { paperSize: 'A2' } });
+    const updated = { ...s, paperEntities: [] };
+    expect(a.forPublish(updated)).toMatchObject({ paperSize: 'A4', scale: 50 });
+    expect(a.forPublish(updated).paperEntities).toBe(updated.paperEntities);
+    expect(a.forPublish({ ...s, paperSize: 'A1' }).paperSize).toBe('A1');
+    expect(bindPlotMemory(m, { tabId: 'B' }).forPublish(s)).toBe(s);
+    expect(s).toEqual(original);
+  });
+
   it('the same tab gets them back on every opening; another tab never does', () => {
     const m = new PlotChoiceMemory();
     const a = { tabId: 'A', fileName: 'Plate.dxf' };
@@ -47,7 +67,7 @@ describe('PDF dialog choices per drawing', () => {
     expect(m.recall(tab, s1)?.choices.fields.paperSize).toBe('A4');
     // Page Setup changed the sheet to A2 afterwards: the sheet's own A2 is shown.
     expect(m.recall(tab, { ...s1, paperSize: 'A2' })).toBeNull();
-    // Download saved exactly these choices on the sheet: they still come back (with the scale as typed).
+    // Update Layout Sheet saved exactly these choices: they still come back (with the scale as typed).
     expect(m.recall(tab, { ...s1, ...chosen(s1).fields })?.choices.scaleText).toBe('1:50');
   });
 

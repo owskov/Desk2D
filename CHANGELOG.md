@@ -86,6 +86,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **PDF and cleanup from a sheet.** Downloading a PDF remembers print choices without marking the drawing as edited. Use Update Layout Sheet to save them in the drawing. Clean & prepare now previews model changes from the current sheet or review trace. Esc cancels the preview.
+
 - **CNC export asks you to confirm the bit and depth again when the job changes or you reopen the studio.** It flags toolpaths made for another bit, takes you to the problem when export is blocked, and warns beside the sheet thickness if it is missing or the cut goes deeper.
 
 - **Table formulas now calculate numbers with a decimal comma, units, and thousands separators, and show `#VALUE!` on unreadable cells instead of `0`.** A table with values such as `12,5` and `4,5` and `=SUM(C2:C3)` previously returned `0` without a message. Formulas now read decimal commas using the same comma rule as the rest of Desk2D, accept unambiguous numbers with units or thousands separators (such as `12,5 mm`, `1.250,00`, and `1,250.00`), support both `;` and `,` between formula arguments, skip empty cells and table headers while showing `#VALUE!` for non-numeric, ambiguous, or unit-mismatched cells, and format results with the same decimal mark and sensible decimal places across screen, `.f2d`, DXF, DWG, PDF, and CSV exports. Existing drawings with decimal points give the same results as before.

@@ -1085,14 +1085,15 @@ const PlotModal: React.FC<{
     if (initialTiled) restored.tiledPrint = true;
     return restored;
   });
-  const startCfg = useRef(cfg).current;
   const openedSheet = useRef(initial).current;
+  const rememberOutput = () => {
+    if (doc.layouts.length) memory?.setOutput(initial, cfg, freshCfg());
+  };
   // Plot makes one sheet; with several sheets, Publish PDF makes them all in one file.
   const publishSheetCount = defaultPublishLayouts(doc.layouts).length;
   const openPublish = () => {
     if (!onOpenPublish) return;
-    // Choices changed here go along (as a PDF download would save them); an untouched sheet is not rewritten.
-    if (doc.layouts.length && JSON.stringify(cfg) !== JSON.stringify(startCfg)) onSaveLayout(cfg);
+    rememberOutput();
     onClose();
     onOpenPublish();
   };
@@ -1932,7 +1933,7 @@ const PlotModal: React.FC<{
           {doc.layouts.length ? tr('Update Layout Sheet') : tr('Add Layout Sheet')}
         </button>
         <PdfExportButton source={doc} lang={uiLang} disabled={scaleInvalid || printsNothing} onExport={() => {
-          if (doc.layouts.length && effectiveCfg === cfg) onSaveLayout(cfg);
+          rememberOutput();
           onExportPdf(effectiveCfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined, effectivePlotArea);
           onClose();
         }}>

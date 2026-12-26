@@ -124,12 +124,12 @@ export default {
         assert.deepEqual(await sheetChoices(), [false, false], 'Undo did not restore the sheets without Desk2D\'s title block');
         await clickCmd('PLOT');
         assert.equal(await plotBox().isChecked(), false, 'The PDF dialog still shows the undone choice');
-        // Ticked in the PDF dialog, the downloaded sheet has Desk2D's block and the sheet keeps the choice.
+        // Ticked in the PDF dialog, the downloaded sheet has Desk2D's block and Publish remembers it without editing either sheet.
         await plotBox().check();
         const plotPdf = await download(() => page.getByRole('button', { name: /Download Vector PDF/ }).click());
         assert.match(plotPdf.text, /\(DRAWING TITLE\)/, 'Plot with the box ticked has no Desk2D title block');
         assert.equal(plotPdf.text.split('(CARIMBO FOLHA 1/2)').length - 1, 1);
-        assert.deepEqual(await sheetChoices(), [true, false], 'The PDF dialog did not keep the choice on its sheet');
+        assert.deepEqual(await sheetChoices(), [false, false], 'Downloading a PDF changed the saved sheets');
         await clickCmd('PUBLISH');
         assert.equal(await publishBox().evaluate((el) => el.indeterminate), true, 'Publish does not show the mixed choice of the two sheets');
         await page.keyboard.press('Escape');
