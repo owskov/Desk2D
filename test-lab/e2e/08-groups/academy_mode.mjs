@@ -193,6 +193,10 @@ export default {
             window.open = (url) => { window.__academyOpened.push(String(url)); return null; };
           });
           await clickWorld(0, 0);
+          await page.getByTestId('academy-close').click();
+          await openFromRibbon();
+          assert((await panel.getAttribute('data-academy-slug')) === 'cmd-line', 'Reopening must restore the guide');
+          assert((await state()).activeCommand?.name === 'LINE', 'Reopening must preserve the first point');
           await clickWorld(100, 0);
           await page.mouse.click(canvas.x + canvas.width - 40, canvas.y + 60);
           await waitRaf(page);

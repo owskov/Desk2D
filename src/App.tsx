@@ -5110,8 +5110,11 @@ export const App: React.FC = () => {
     (enabled: boolean) => {
       const saved = writeAcademyMode(enabled);
       setAcademyMode(saved);
-      if (!saved) setAcademyPanel(null);
       if (saved) {
+        const cmd = activeCommandRef.current?.name;
+        if (cmd && !isAcademyIgnoredCommand(cmd)) {
+          setAcademyPanel({ cmd, film: pickAcademyFilm(cmd, showPreviewFeatures, uiLang) });
+        }
         // Turning Academy on shows the open panel once (except in "manually"), so the user sees what it does.
         academyPopOutPendingRef.current = false;
         setAcademyCollapsed(academyCollapsedAtStart(academyViewRef.current, readAcademyManualCollapsed(), true));
@@ -5127,7 +5130,7 @@ export const App: React.FC = () => {
           : trBi('Academy Mode OFF. Turn it on again in View → Academy.', 'Academy Mode FRA. Slå den til igen under Visning → Academy.', uiLang),
       ]);
     },
-    [appendLogs, uiLang],
+    [appendLogs, showPreviewFeatures, uiLang],
   );
   const toggleAcademyModeRef = useRef<() => void>(() => {});
   toggleAcademyModeRef.current = () => {
@@ -13885,6 +13888,7 @@ export const App: React.FC = () => {
         hiddenRibbonTabs={hiddenRibbonTabs}
         onUpdateHiddenRibbonTabs={handleUpdateHiddenRibbonTabs}
         academyMode={academyActive}
+        onToggleAcademy={() => toggleAcademyModeRef.current()}
         quickMeasureActive={quickMeasureActive}
         quickCalcOpen={toolPanel?.id === 'calc'}
         onToggleQuickCalc={toggleQuickCalc}

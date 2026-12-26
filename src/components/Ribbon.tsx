@@ -378,6 +378,7 @@ interface RibbonProps {
   quickMeasureActive: boolean;
   /** Academy Mode (Preview) is on: the View → Academy button shows as active. */
   academyMode?: boolean;
+  onToggleAcademy?: () => void;
   /** The QuickCalc tool panel is open. */
   quickCalcOpen?: boolean;
   /** Opens QuickCalc, or closes it when it is already open (same state as its ✕ and Esc). */
@@ -1698,6 +1699,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     icon="ACADEMY"
                     large
                     open={Boolean(props.academyMode)}
+                    onClick={props.onToggleAcademy}
                     desc={trBi(
                       props.academyMode
                         ? 'Academy Mode is on: each command you start shows its short video on the right. Click to turn it off.'
