@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "647a29b2f9a30529ae04714d3b70a5dc0cc675649fc63449c763ce418e62d40e",
-    "featureRegistry.ts": "3f895e0fc642e8ec30231a91f111f90e2780d362123dec5d38684964b3028c3a"
+    "commands.ts": "1bc01d3796bf38ba7622563b9421c0f3cc387228b61a124ae79251bf42b03b42",
+    "featureRegistry.ts": "9782bc938c2d9239890cca3db7673d5752e02ae9df270d48c3c2033a5f7d6773"
   },
   "cleanGroups": [
     {
@@ -170,7 +170,7 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T08:48:58.189Z",
+  "generatedAt": "2026-12-26T12:33:56.351Z",
   "totals": {
     "declared": 308,
     "v1Active": 305,
@@ -7886,7 +7886,7 @@
         "LASERAI",
         "AI2LASER"
       ],
-      "label": "Illustrator → Laser Studio",
+      "label": "Laser Studio",
       "category": "express",
       "v1Active": true,
       "v2Active": true,
