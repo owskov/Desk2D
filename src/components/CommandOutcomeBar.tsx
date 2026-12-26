@@ -22,6 +22,8 @@ export interface CommandOutcomeBanner {
   id: number;
   cmd: string;
   summary: string;
+  /** Optional dynamic translator so an open outcome summary follows live UI language switches. */
+  summaryForLang?: (lang: AppLanguage) => string;
   tone: 'success' | 'info' | 'warn';
   scopeLabel?: string;
   zero?: boolean;
@@ -239,7 +241,7 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
         <span className="command-outcome-cmd">{outcome.cmd}</span>
         {outcome.scopeLabel && <span className="command-outcome-scope">{tr(outcome.scopeLabel)}</span>}
         <span className="command-outcome-summary">
-          {withoutRepeatedWarnSign(withoutCmdPrefix(outcome.cmd === 'ROOMTAG' ? roomTagSummary(outcome.summary, lang) : commandOutcomeText(outcome.cmd, outcome.summary, lang), outcome.cmd), outcome.tone)}
+          {withoutRepeatedWarnSign(withoutCmdPrefix(outcome.summaryForLang ? outcome.summaryForLang(lang) : outcome.cmd === 'ROOMTAG' ? roomTagSummary(outcome.summary, lang) : commandOutcomeText(outcome.cmd, outcome.summary, lang), outcome.cmd), outcome.tone)}
         </span>
         <div className="command-outcome-actions">
           {outcome.details && outcome.details.length > 0 && (

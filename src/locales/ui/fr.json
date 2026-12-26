@@ -10609,5 +10609,19 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS : Style de cote, hauteur de texte et grille adaptés à {units}.",
   "Date": "Date",
   "Object Count": "Nombre d’objets",
-  "field::Sheet name": "Nom de la feuille"
+  "field::Sheet name": "Nom de la feuille",
+  "1 dimension did not follow.": "1 cote n’a pas suivi.",
+  "{count} dimensions did not follow.": "{count} cotes n’ont pas suivi.",
+  "Link dimensions": "Lier les cotes",
+  "Linked 1 dimension.": "1 cote liée.",
+  "Linked {count} dimensions.": "{count} cotes liées.",
+  "Linked {linked}, skipped {ambiguous} (more than one object matched).": "{linked} liée(s), {ambiguous} ignorée(s) (plusieurs objets correspondaient).",
+  "Could not link 1 dimension: more than one object matched the same point.": "Impossible de lier 1 cote : plusieurs objets correspondaient au même point.",
+  "Could not link {count} dimensions: more than one object matched the same point.": "Impossible de lier {count} cotes : plusieurs objets correspondaient au même point.",
+  "No dimensions needed linking.": "Aucune cote n’avait besoin d’être liée.",
+  "Dimensions left behind": "Cotes restées en place",
+  "These dimensions are not linked and their measurement points no longer touch geometry after an edit. Check or link them before exporting.": "Ces cotes ne sont pas liées et leurs points de mesure ne touchent plus de géométrie après une modification. Vérifiez-les ou liez-les avant d’exporter.",
+  "No unlinked dimensions were left behind after geometry edits.": "Aucune cote non liée n’est restée en place après la modification de la géométrie.",
+  "1 dimension left behind": "1 cote restée en place",
+  "{count} dimensions left behind": "{count} cotes restées en place"
 }

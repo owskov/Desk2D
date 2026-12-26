@@ -10609,5 +10609,19 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Bemaßungsstil, Texthöhe und Raster an {units} angepasst.",
   "Date": "Datum",
   "Object Count": "Objektanzahl",
-  "field::Sheet name": "Planname"
+  "field::Sheet name": "Planname",
+  "1 dimension did not follow.": "1 Bemaßung ist nicht mitgefolgt.",
+  "{count} dimensions did not follow.": "{count} Bemaßungen sind nicht mitgefolgt.",
+  "Link dimensions": "Bemaßungen verknüpfen",
+  "Linked 1 dimension.": "1 Bemaßung verknüpft.",
+  "Linked {count} dimensions.": "{count} Bemaßungen verknüpft.",
+  "Linked {linked}, skipped {ambiguous} (more than one object matched).": "{linked} verknüpft, {ambiguous} übersprungen (mehrere Objekte passten).",
+  "Could not link 1 dimension: more than one object matched the same point.": "1 Bemaßung konnte nicht verknüpft werden: Mehrere Objekte lagen am selben Punkt.",
+  "Could not link {count} dimensions: more than one object matched the same point.": "{count} Bemaßungen konnten nicht verknüpft werden: Mehrere Objekte lagen am selben Punkt.",
+  "No dimensions needed linking.": "Keine Bemaßung musste verknüpft werden.",
+  "Dimensions left behind": "Zurückgebliebene Bemaßungen",
+  "These dimensions are not linked and their measurement points no longer touch geometry after an edit. Check or link them before exporting.": "Diese Bemaßungen sind nicht verknüpft und ihre Messpunkte treffen nach einer Bearbeitung keine Geometrie mehr. Prüfen oder verknüpfen Sie sie vor dem Export.",
+  "No unlinked dimensions were left behind after geometry edits.": "Nach Geometriebearbeitungen blieben keine unverknüpften Bemaßungen zurück.",
+  "1 dimension left behind": "1 zurückgebliebene Bemaßung",
+  "{count} dimensions left behind": "{count} zurückgebliebene Bemaßungen"
 }

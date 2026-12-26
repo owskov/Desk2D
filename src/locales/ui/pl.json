@@ -10609,5 +10609,19 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Dopasowano styl wymiarów, wysokość tekstu i siatkę do {units}.",
   "Date": "Data",
   "Object Count": "Liczba obiektów",
-  "field::Sheet name": "Nazwa arkusza"
+  "field::Sheet name": "Nazwa arkusza",
+  "1 dimension did not follow.": "1 wymiar nie podążył za zmianą.",
+  "{count} dimensions did not follow.": "{count} wymiarów nie podążyło za zmianą.",
+  "Link dimensions": "Powiąż wymiary",
+  "Linked 1 dimension.": "Powiązano 1 wymiar.",
+  "Linked {count} dimensions.": "Powiązano {count} wymiarów.",
+  "Linked {linked}, skipped {ambiguous} (more than one object matched).": "Powiązano {linked}, pominięto {ambiguous} (pasowało więcej niż jeden obiekt).",
+  "Could not link 1 dimension: more than one object matched the same point.": "Nie można powiązać 1 wymiaru: więcej niż jeden obiekt pasował do tego samego punktu.",
+  "Could not link {count} dimensions: more than one object matched the same point.": "Nie można powiązać {count} wymiarów: więcej niż jeden obiekt pasował do tego samego punktu.",
+  "No dimensions needed linking.": "Żaden wymiar nie wymagał powiązania.",
+  "Dimensions left behind": "Pozostawione wymiary",
+  "These dimensions are not linked and their measurement points no longer touch geometry after an edit. Check or link them before exporting.": "Te wymiary nie są powiązane, a ich punkty pomiarowe po edycji nie dotykają już geometrii. Sprawdź je lub powiąż przed eksportem.",
+  "No unlinked dimensions were left behind after geometry edits.": "Po edycji geometrii nie pozostały żadne niepowiązane wymiary.",
+  "1 dimension left behind": "1 pozostawiony wymiar",
+  "{count} dimensions left behind": "{count} pozostawionych wymiarów"
 }

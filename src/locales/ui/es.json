@@ -10609,5 +10609,19 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Estilo de cota, altura de texto y rejilla adaptados a {units}.",
   "Date": "Fecha",
   "Object Count": "Número de objetos",
-  "field::Sheet name": "Nombre del plano"
+  "field::Sheet name": "Nombre del plano",
+  "1 dimension did not follow.": "1 cota no acompañó al cambio.",
+  "{count} dimensions did not follow.": "{count} cotas no acompañaron al cambio.",
+  "Link dimensions": "Vincular cotas",
+  "Linked 1 dimension.": "Se vinculó 1 cota.",
+  "Linked {count} dimensions.": "Se vincularon {count} cotas.",
+  "Linked {linked}, skipped {ambiguous} (more than one object matched).": "Se vincularon {linked} y se omitieron {ambiguous} (coincidió más de un objeto).",
+  "Could not link 1 dimension: more than one object matched the same point.": "No se pudo vincular 1 cota: más de un objeto coincidía en el mismo punto.",
+  "Could not link {count} dimensions: more than one object matched the same point.": "No se pudieron vincular {count} cotas: más de un objeto coincidía en el mismo punto.",
+  "No dimensions needed linking.": "Ninguna cota necesitaba vinculación.",
+  "Dimensions left behind": "Cotas sin actualizar",
+  "These dimensions are not linked and their measurement points no longer touch geometry after an edit. Check or link them before exporting.": "Estas cotas no están vinculadas y sus puntos de medición ya no tocan geometría tras una edición. Revíselas o vincúlelas antes de exportar.",
+  "No unlinked dimensions were left behind after geometry edits.": "No quedaron cotas sin vincular tras editar la geometría.",
+  "1 dimension left behind": "1 cota sin actualizar",
+  "{count} dimensions left behind": "{count} cotas sin actualizar"
 }

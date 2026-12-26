@@ -10676,5 +10676,19 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Ölçü stili, metin yüksekliği ve ızgara {units} birimine uyarlandı.",
   "Date": "Tarih",
   "Object Count": "Nesne sayısı",
-  "field::Sheet name": "Pafta adı"
+  "field::Sheet name": "Pafta adı",
+  "1 dimension did not follow.": "1 ölçü değişikliği takip etmedi.",
+  "{count} dimensions did not follow.": "{count} ölçü değişikliği takip etmedi.",
+  "Link dimensions": "Ölçüleri bağla",
+  "Linked 1 dimension.": "1 ölçü bağlandı.",
+  "Linked {count} dimensions.": "{count} ölçü bağlandı.",
+  "Linked {linked}, skipped {ambiguous} (more than one object matched).": "{linked} bağlandı, {ambiguous} atlandı (birden fazla nesne eşleşti).",
+  "Could not link 1 dimension: more than one object matched the same point.": "1 ölçü bağlanamadı: aynı noktada birden fazla nesne eşleşti.",
+  "Could not link {count} dimensions: more than one object matched the same point.": "{count} ölçü bağlanamadı: aynı noktada birden fazla nesne eşleşti.",
+  "No dimensions needed linking.": "Bağlanması gereken ölçü yok.",
+  "Dimensions left behind": "Geride kalan ölçüler",
+  "These dimensions are not linked and their measurement points no longer touch geometry after an edit. Check or link them before exporting.": "Bu ölçüler bağlı değil ve düzenlemeden sonra ölçüm noktaları artık geometriye değmiyor. Dışa aktarmadan önce kontrol edin veya bağlayın.",
+  "No unlinked dimensions were left behind after geometry edits.": "Geometri düzenlemelerinden sonra geride bağlı olmayan ölçü kalmadı.",
+  "1 dimension left behind": "1 geride kalan ölçü",
+  "{count} dimensions left behind": "{count} geride kalan ölçü"
 }

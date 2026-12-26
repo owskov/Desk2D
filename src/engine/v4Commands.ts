@@ -35,6 +35,7 @@ import {
   setViewportLayerOverride,
   stretchEntityMulti,
   switchDocumentUnits,
+  trackUnlinkedDimensionsInPatch,
   updateAssociativeArray,
   updateSmartFilletRadius,
 } from '@core/index';
@@ -629,6 +630,7 @@ export function tryStartV4Command(
               historyCount(n('openEnds'), '1 loose line end', '{count} loose line ends'),
               historyCount(n('doublePaths'), '1 double path', '{count} double paths'),
               historyCount(n('dimOverlap'), '1 overlapping dimension text', '{count} overlapping dimension texts'),
+              ...(n('unlinkedDims') > 0 ? [historyCount(n('unlinkedDims'), '1 dimension left behind', '{count} dimensions left behind')] : []),
               historyCount(n('stackedBlocks'), '1 stacked block copy', '{count} stacked block copies'),
               historyCount(n('hidden'), '1 hidden or non-printing object', '{count} hidden or non-printing objects'),
             ]),
@@ -863,7 +865,7 @@ export function tryHandleV4CommandPoint(
       const check = multiWindowStretch(doc, windows, delta);
       return {
         nextState: null,
-        docPatch: check.stretchedCount > 0 ? (d) => multiWindowStretch(d, windows, delta).doc : undefined,
+        docPatch: check.stretchedCount > 0 ? (d) => trackUnlinkedDimensionsInPatch(d, multiWindowStretch(d, windows, delta).doc, 'STRETCH') : undefined,
         pushUndo: check.stretchedCount > 0,
         selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
         logs: [historyLineCount(check.stretchedCount, 'MSTRETCH: Stretched 1 object across {windows}.', 'MSTRETCH: Stretched {count} objects across {windows}.', {

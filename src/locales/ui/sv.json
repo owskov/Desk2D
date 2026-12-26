@@ -10609,5 +10609,19 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Anpassade måttstil, texthöjd och rutnät till {units}.",
   "Date": "Datum",
   "Object Count": "Antal objekt",
-  "field::Sheet name": "Bladnamn"
+  "field::Sheet name": "Bladnamn",
+  "1 dimension did not follow.": "1 mått följde inte med.",
+  "{count} dimensions did not follow.": "{count} mått följde inte med.",
+  "Link dimensions": "Koppla måtten",
+  "Linked 1 dimension.": "Kopplade 1 mått.",
+  "Linked {count} dimensions.": "Kopplade {count} mått.",
+  "Linked {linked}, skipped {ambiguous} (more than one object matched).": "Kopplade {linked}, hoppade över {ambiguous} (fler än ett objekt matchade).",
+  "Could not link 1 dimension: more than one object matched the same point.": "Kunde inte koppla 1 mått: fler än ett objekt låg på samma punkt.",
+  "Could not link {count} dimensions: more than one object matched the same point.": "Kunde inte koppla {count} mått: fler än ett objekt låg på samma punkt.",
+  "No dimensions needed linking.": "Inga mått behövde kopplas.",
+  "Dimensions left behind": "Kvarlämnade mått",
+  "These dimensions are not linked and their measurement points no longer touch geometry after an edit. Check or link them before exporting.": "De här måtten är inte kopplade och deras mätpunkter träffar inte längre geometri efter en redigering. Kontrollera eller koppla dem före export.",
+  "No unlinked dimensions were left behind after geometry edits.": "Inga okopplade mått lämnades kvar efter redigering av geometri.",
+  "1 dimension left behind": "1 kvarlämnat mått",
+  "{count} dimensions left behind": "{count} kvarlämnade mått"
 }

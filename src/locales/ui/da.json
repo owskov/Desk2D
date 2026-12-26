@@ -10668,5 +10668,19 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Tilpassede målstil, teksthøjde og gitter til {units}.",
   "Date": "Dato",
   "Object Count": "Antal objekter",
-  "field::Sheet name": "Arknavn"
+  "field::Sheet name": "Arknavn",
+  "1 dimension did not follow.": "1 mål fulgte ikke med.",
+  "{count} dimensions did not follow.": "{count} mål fulgte ikke med.",
+  "Link dimensions": "Kobl målene",
+  "Linked 1 dimension.": "Koblede 1 mål.",
+  "Linked {count} dimensions.": "Koblede {count} mål.",
+  "Linked {linked}, skipped {ambiguous} (more than one object matched).": "Koblede {linked}, sprang {ambiguous} over (flere objekter passede).",
+  "Could not link 1 dimension: more than one object matched the same point.": "Kunne ikke koble 1 mål: flere objekter lå på samme punkt.",
+  "Could not link {count} dimensions: more than one object matched the same point.": "Kunne ikke koble {count} mål: flere objekter lå på samme punkt.",
+  "No dimensions needed linking.": "Ingen mål manglede kobling.",
+  "Dimensions left behind": "Efterladte mål",
+  "These dimensions are not linked and their measurement points no longer touch geometry after an edit. Check or link them before exporting.": "Disse mål er ikke koblet, og deres målepunkter rammer ikke længere geometri efter en redigering. Kontrollér eller kobl dem før eksport.",
+  "No unlinked dimensions were left behind after geometry edits.": "Ingen ukoblede mål blev efterladt efter redigering af geometri.",
+  "1 dimension left behind": "1 efterladt mål",
+  "{count} dimensions left behind": "{count} efterladte mål"
 }

@@ -10677,5 +10677,19 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS：已将标注样式、文字高度和栅格适配为 {units}。",
   "Date": "日期",
   "Object Count": "对象数量",
-  "field::Sheet name": "图纸名称"
+  "field::Sheet name": "图纸名称",
+  "1 dimension did not follow.": "有 1 个标注未随几何体移动。",
+  "{count} dimensions did not follow.": "有 {count} 个标注未随几何体移动。",
+  "Link dimensions": "关联标注",
+  "Linked 1 dimension.": "已关联 1 个标注。",
+  "Linked {count} dimensions.": "已关联 {count} 个标注。",
+  "Linked {linked}, skipped {ambiguous} (more than one object matched).": "已关联 {linked} 个，跳过 {ambiguous} 个（有多个对象匹配）。",
+  "Could not link 1 dimension: more than one object matched the same point.": "无法关联 1 个标注：同一点匹配到多个对象。",
+  "Could not link {count} dimensions: more than one object matched the same point.": "无法关联 {count} 个标注：同一点匹配到多个对象。",
+  "No dimensions needed linking.": "没有需要关联的标注。",
+  "Dimensions left behind": "未跟随的标注",
+  "These dimensions are not linked and their measurement points no longer touch geometry after an edit. Check or link them before exporting.": "这些标注尚未关联，编辑后其测量点不再接触几何体。请在导出前检查或关联它们。",
+  "No unlinked dimensions were left behind after geometry edits.": "编辑几何体后没有未关联的标注遗留在原位。",
+  "1 dimension left behind": "1 个未跟随的标注",
+  "{count} dimensions left behind": "{count} 个未跟随的标注"
 }

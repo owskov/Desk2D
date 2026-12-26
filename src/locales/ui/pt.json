@@ -10609,5 +10609,19 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Estilo de cota, altura do texto e grade ajustados para {units}.",
   "Date": "Data",
   "Object Count": "Número de objetos",
-  "field::Sheet name": "Nome da folha"
+  "field::Sheet name": "Nome da folha",
+  "1 dimension did not follow.": "1 cota não acompanhou a alteração.",
+  "{count} dimensions did not follow.": "{count} cotas não acompanharam a alteração.",
+  "Link dimensions": "Associar cotas",
+  "Linked 1 dimension.": "1 cota associada.",
+  "Linked {count} dimensions.": "{count} cotas associadas.",
+  "Linked {linked}, skipped {ambiguous} (more than one object matched).": "{linked} associadas, {ambiguous} ignoradas (mais de um objeto correspondeu).",
+  "Could not link 1 dimension: more than one object matched the same point.": "Não foi possível associar 1 cota: mais de um objeto correspondeu ao mesmo ponto.",
+  "Could not link {count} dimensions: more than one object matched the same point.": "Não foi possível associar {count} cotas: mais de um objeto correspondeu ao mesmo ponto.",
+  "No dimensions needed linking.": "Nenhuma cota precisou ser associada.",
+  "Dimensions left behind": "Cotas deixadas para trás",
+  "These dimensions are not linked and their measurement points no longer touch geometry after an edit. Check or link them before exporting.": "Estas cotas não estão associadas e os seus pontos de medição já não tocam geometria após uma edição. Verifique-as ou associe-as antes de exportar.",
+  "No unlinked dimensions were left behind after geometry edits.": "Nenhuma cota não associada ficou para trás após editar a geometria.",
+  "1 dimension left behind": "1 cota deixada para trás",
+  "{count} dimensions left behind": "{count} cotas deixadas para trás"
 }

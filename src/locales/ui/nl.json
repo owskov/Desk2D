@@ -10609,5 +10609,19 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Maatstijl, teksthoogte en raster aangepast aan {units}.",
   "Date": "Datum",
   "Object Count": "Aantal objecten",
-  "field::Sheet name": "Bladnaam"
+  "field::Sheet name": "Bladnaam",
+  "1 dimension did not follow.": "1 maatvoering volgde niet mee.",
+  "{count} dimensions did not follow.": "{count} maatvoeringen volgden niet mee.",
+  "Link dimensions": "Maatvoeringen koppelen",
+  "Linked 1 dimension.": "1 maatvoering gekoppeld.",
+  "Linked {count} dimensions.": "{count} maatvoeringen gekoppeld.",
+  "Linked {linked}, skipped {ambiguous} (more than one object matched).": "{linked} gekoppeld, {ambiguous} overgeslagen (meerdere objecten kwamen overeen).",
+  "Could not link 1 dimension: more than one object matched the same point.": "Kon 1 maatvoering niet koppelen: meerdere objecten lagen op hetzelfde punt.",
+  "Could not link {count} dimensions: more than one object matched the same point.": "Kon {count} maatvoeringen niet koppelen: meerdere objecten lagen op hetzelfde punt.",
+  "No dimensions needed linking.": "Geen maatvoeringen hoefden gekoppeld te worden.",
+  "Dimensions left behind": "Achtergebleven maatvoeringen",
+  "These dimensions are not linked and their measurement points no longer touch geometry after an edit. Check or link them before exporting.": "Deze maatvoeringen zijn niet gekoppeld en hun meetpunten raken na een bewerking geen geometrie meer. Controleer of koppel ze vóór het exporteren.",
+  "No unlinked dimensions were left behind after geometry edits.": "Er zijn geen ongekoppelde maatvoeringen achtergebleven na geometriebewerkingen.",
+  "1 dimension left behind": "1 achtergebleven maatvoering",
+  "{count} dimensions left behind": "{count} achtergebleven maatvoeringen"
 }

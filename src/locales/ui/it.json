@@ -10609,5 +10609,19 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Stile di quota, altezza testo e griglia adattati a {units}.",
   "Date": "Data",
   "Object Count": "Numero di oggetti",
-  "field::Sheet name": "Nome foglio"
+  "field::Sheet name": "Nome foglio",
+  "1 dimension did not follow.": "1 quota non ha seguito la modifica.",
+  "{count} dimensions did not follow.": "{count} quote non hanno seguito la modifica.",
+  "Link dimensions": "Collega quote",
+  "Linked 1 dimension.": "1 quota collegata.",
+  "Linked {count} dimensions.": "{count} quote collegate.",
+  "Linked {linked}, skipped {ambiguous} (more than one object matched).": "{linked} collegate, {ambiguous} ignorate (più oggetti corrispondevano).",
+  "Could not link 1 dimension: more than one object matched the same point.": "Impossibile collegare 1 quota: più oggetti corrispondevano allo stesso punto.",
+  "Could not link {count} dimensions: more than one object matched the same point.": "Impossibile collegare {count} quote: più oggetti corrispondevano allo stesso punto.",
+  "No dimensions needed linking.": "Nessuna quota richiedeva il collegamento.",
+  "Dimensions left behind": "Quote rimaste indietro",
+  "These dimensions are not linked and their measurement points no longer touch geometry after an edit. Check or link them before exporting.": "Queste quote non sono collegate e i loro punti di misura non toccano più la geometria dopo una modifica. Verificale o collegale prima di esportare.",
+  "No unlinked dimensions were left behind after geometry edits.": "Nessuna quota non collegata è rimasta indietro dopo le modifiche alla geometria.",
+  "1 dimension left behind": "1 quota rimasta indietro",
+  "{count} dimensions left behind": "{count} quote rimaste indietro"
 }

@@ -10609,5 +10609,19 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Matched dimension style, text height and grid to {units}.",
   "Date": "Date",
   "Object Count": "Object Count",
-  "field::Sheet name": "Sheet name"
+  "field::Sheet name": "Sheet name",
+  "1 dimension did not follow.": "1 dimension did not follow.",
+  "{count} dimensions did not follow.": "{count} dimensions did not follow.",
+  "Link dimensions": "Link dimensions",
+  "Linked 1 dimension.": "Linked 1 dimension.",
+  "Linked {count} dimensions.": "Linked {count} dimensions.",
+  "Linked {linked}, skipped {ambiguous} (more than one object matched).": "Linked {linked}, skipped {ambiguous} (more than one object matched).",
+  "Could not link 1 dimension: more than one object matched the same point.": "Could not link 1 dimension: more than one object matched the same point.",
+  "Could not link {count} dimensions: more than one object matched the same point.": "Could not link {count} dimensions: more than one object matched the same point.",
+  "No dimensions needed linking.": "No dimensions needed linking.",
+  "Dimensions left behind": "Dimensions left behind",
+  "These dimensions are not linked and their measurement points no longer touch geometry after an edit. Check or link them before exporting.": "These dimensions are not linked and their measurement points no longer touch geometry after an edit. Check or link them before exporting.",
+  "No unlinked dimensions were left behind after geometry edits.": "No unlinked dimensions were left behind after geometry edits.",
+  "1 dimension left behind": "1 dimension left behind",
+  "{count} dimensions left behind": "{count} dimensions left behind"
 }
