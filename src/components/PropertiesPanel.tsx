@@ -28,7 +28,7 @@ import {
   isEntityLocked,
   LinetypeName,
   sanitizeCustomProperties,
-  STANDARD_LINEWEIGHTS,
+  lineweightChoices,
   normalizeHyperlinkUrl,
   resolveDimStyle,
   setDimPropertyOverride,
@@ -957,7 +957,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <option value="-1">{tr("ByLayer")}</option>
                   <option value="-2">{tr("ByBlock")}</option>
                   {commonVal((e) => e.lineweight) === -3 && <option value="-3">{tr("Default")}</option>}
-                  {STANDARD_LINEWEIGHTS.map((w) => (
+                  {lineweightChoices(commonVal((e) => e.lineweight)).map((w) => (
                     <option key={w} value={w}>{w.toFixed(2)} mm</option>
                   ))}
                 </select>

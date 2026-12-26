@@ -4000,6 +4000,8 @@ function* parseDxfCore(
             let lt: Exclude<LinetypeName, 'BYLAYER'> = 'CONTINUOUS';
             let ltRaw: string | undefined;
             let lw = 0.25;
+            // linjetyper-bevares-01: Default (-3, or no 370 at all) is drawn as 0.25 mm and saved as Default, as in DWG.
+            let lwDefault = true;
             let plotFlag = 1;
             while (k < secPairs.length && secPairs[k].code !== 0) {
               const p = secPairs[k++];
@@ -4015,6 +4017,7 @@ function* parseDxfCore(
                 ltRaw = p.value;
               } else if (p.code === 370) {
                 const w = parseInt(p.value, 10);
+                lwDefault = !(w >= 0);
                 if (w >= 0) lw = w / 100;
               }
             }
@@ -4031,6 +4034,7 @@ function* parseDxfCore(
                 linetype: lt,
                 ...linetypeNameOf(ltRaw, lt),
                 lineweight: lw,
+                ...(lwDefault ? { lineweightDefault: true as const } : {}),
                 visible: aci >= 0,
                 frozen: (flags & 1) === 1,
                 locked: (flags & 4) === 4,

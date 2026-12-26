@@ -6,7 +6,7 @@ import {
   CadDocument,
   Layer,
   LinetypeName,
-  STANDARD_LINEWEIGHTS,
+  lineweightChoices,
   findTableName,
   isValidTableName,
   xrefLayerGroups,
@@ -344,10 +344,10 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                   </select>
                   <select
                     value={layer.lineweight}
-                    onChange={(e) => onUpdateLayer(layer.name, { lineweight: parseFloat(e.target.value) })}
+                    onChange={(e) => onUpdateLayer(layer.name, { lineweight: parseFloat(e.target.value), lineweightDefault: undefined })}
                     title={tr("Layer Lineweight")}
                   >
-                    {STANDARD_LINEWEIGHTS.map((w) => (
+                    {lineweightChoices(layer.lineweight).map((w) => (
                       <option key={w} value={w}>{w.toFixed(2)} mm</option>
                     ))}
                   </select>

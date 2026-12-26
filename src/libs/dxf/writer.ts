@@ -3537,7 +3537,8 @@ function* buildDxfSteps(
     b.pair(6, exchangeLinetypeName(doc.settings, safeLayerLt, l.linetypeName));
     // AutoCAD rejects the entire file if this reserved layer is plottable.
     b.pair(290, l.printable && l.name.toUpperCase() !== 'DEFPOINTS' ? 1 : 0);
-    b.pair(370, snapDxfLineweight370(l.lineweight >= 0 ? l.lineweight : 0.25));
+    // A layer read as Default (and not changed since) is written as Default, as the file had it.
+    b.pair(370, l.lineweightDefault && Math.abs(l.lineweight - 0.25) < 1e-9 ? -3 : snapDxfLineweight370(l.lineweight >= 0 ? l.lineweight : 0.25));
     b.pair(390, 0); // Required plot style reference, no named plot style.
   }
   b.pair(0, 'ENDTAB');
