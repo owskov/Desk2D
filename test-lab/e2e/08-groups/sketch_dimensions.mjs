@@ -502,7 +502,8 @@ export default {
         await key('Enter');
         // The first number with a comma asks once whether it is a point or a number (#252); the dimension waits.
         await question.waitFor();
-        assert(await decimal.evaluate((el) => el === document.activeElement), 'Decimal mark must have the focus in the comma question');
+        // The English UI starts on "Separates x and y"; languages that write a decimal comma start on Decimal mark (K2).
+        assert(await page.getByTestId('comma-choice-separator').evaluate((el) => el === document.activeElement), 'Separates x and y must have the focus in the English comma question');
         await stillTypingRadius('Comma question open');
         // Esc closes only the question: the dimension, its box and the typed 12,5 stay.
         await key('Escape');
@@ -524,7 +525,7 @@ export default {
         return 'circle Ø30 and arc R12.5 (typed 12,5, comma question: Esc kept everything, Decimal mark by mouse), one Undo step each';
       });
 
-      await recordStep('Sketch Dim', 'Comma question by keyboard', 'First 12,5 in a new window: Enter answers Decimal mark and places the dimension', async () => {
+      await recordStep('Sketch Dim', 'Comma question by keyboard', 'First 12,5 in a new window: Tab, Enter answers Decimal mark and places the dimension', async () => {
         const kb = await ctx.openWorkflowPage({ viewport });
         const p = kb.page;
         const kbState = () => p.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
@@ -555,6 +556,9 @@ export default {
           await p.keyboard.press('Enter');
           const q = p.getByTestId('comma-choice-dialog');
           await q.waitFor();
+          // English starts on "Separates x and y" (K2): Tab moves to Decimal mark, Enter answers.
+          await p.keyboard.press('Tab');
+          assert(await p.getByTestId('comma-choice-decimal').evaluate((el) => el === document.activeElement), 'Tab must move to Decimal mark');
           await p.keyboard.press('Enter');
           await q.waitFor({ state: 'hidden' });
           await waitRaf(p);
@@ -570,7 +574,7 @@ export default {
         } finally {
           await kb.context.close();
         }
-        return 'Ø12.5 from the keyboard alone: 12,5 Enter, Enter on Decimal mark, one Undo step, choice remembered';
+        return 'Ø12.5 from the keyboard alone: 12,5 Enter, Tab, Enter on Decimal mark, one Undo step, choice remembered';
       });
 
       await recordStep('Sketch Dim', 'Conflict', 'Names the dimension in the way, outlines it in red, Add as driven in the box', async () => {
