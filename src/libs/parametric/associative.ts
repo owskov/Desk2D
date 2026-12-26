@@ -492,7 +492,10 @@ export function repairDimensionVertexRefs(
   const modifiedRegions = new Map<string, { prev: RegionEntity; next: RegionEntity; nextSnap?: CompiledRegionSnap; exactReversed?: boolean }>();
   const swappedLines = new Set<string>();
   const swappedArcs = new Set<string>();
-  const reshapedArcs = new Map<string, { prev: ArcEntity; next: ArcEntity }>();
+  const reshapedArcs = new Map<string, { prev: ArcShape; next: ArcShape }>();
+  // Polylines whose vertices moved without a topology change (STRETCH of a rounded corner): their curved segments
+  // may be reshaped with one end kept, like an arc.
+  const movedPolylines = new Set<string>();
 
   for (const nextEnt of nextDoc.entities) {
     const prevEnt = prevById.get(nextEnt.id);
@@ -548,10 +551,13 @@ export function repairDimensionVertexRefs(
     }
     if (changedTopology) {
       topoChanged.set(nextEnt.id, nextPts);
+    } else if (nextEnt.type === 'polyline' && prevPts !== nextPts) {
+      movedPolylines.add(nextEnt.id);
     }
   }
 
-  if (topoChanged.size === 0 && modifiedRegions.size === 0 && swappedLines.size === 0 && swappedArcs.size === 0 && reshapedArcs.size === 0) return nextDoc;
+  if (topoChanged.size === 0 && modifiedRegions.size === 0 && swappedLines.size === 0 && swappedArcs.size === 0 && reshapedArcs.size === 0 &&
+    movedPolylines.size === 0) return nextDoc;
   let nextById: Map<string, CadEntity> | null = null;
 
   const validateRegionRef = (ref: Ref): { ref: Ref | undefined; lost: boolean } => {
@@ -641,6 +647,13 @@ export function repairDimensionVertexRefs(
       if (!(ent.assocRef1 || ent.assocRef2 || ent.assocRef3)) return ent;
       let lostArc = false;
       let lostRegionLink = false;
+      const reshapedSegment = (id: string, vi: number): { prev: ArcShape; next: ArcShape } | undefined => {
+        nextById ??= new Map(nextDoc.entities.map((e) => [e.id, e]));
+        const prev = segmentArcShape(prevById.get(id), vi);
+        const next = segmentArcShape(nextById.get(id), vi);
+        if (!prev || !next) return undefined;
+        return isOneEndArcReshape(prev, next, arcEndpoints(prev), arcEndpoints(next)) ? { prev, next } : undefined;
+      };
       const fixRef = (ref: Ref | undefined, currentPt: Point2D | undefined): Ref | undefined => {
         if (!ref) return ref;
         if (swappedLines.has(ref.entityId)) {
@@ -653,7 +666,9 @@ export function repairDimensionVertexRefs(
             return { ...ref, pointRole: 'p1' };
           }
         }
-        const reshaped = ref.pointRole === 'rim' && ref.angle !== undefined ? reshapedArcs.get(ref.entityId) : undefined;
+        const reshaped = ref.pointRole !== 'rim' || ref.angle === undefined ? undefined
+          : ref.vertexIndex === undefined ? reshapedArcs.get(ref.entityId)
+          : movedPolylines.has(ref.entityId) ? reshapedSegment(ref.entityId, ref.vertexIndex) : undefined;
         if (reshaped) {
           // A radius or diameter on an arc that STRETCH reshaped (one end moved): keep its arrow at the same place
           // along the arc, so it never points past the new arc end.
@@ -759,14 +774,28 @@ export function repairDimensionVertexRefs(
     : nextDoc;
 }
 
+type ArcShape = Pick<ArcEntity, 'center' | 'radius' | 'startAngle' | 'endAngle' | 'clockwise'>;
+
+/** The curved polyline segment starting at `vi` as a counter-clockwise arc, or null when it is straight. */
+function segmentArcShape(source: CadEntity | undefined, vi: number): ArcShape | null {
+  const seg = source ? polylineSegmentArc(source, vi) : null;
+  if (!seg) return null;
+  const { center, radius } = seg;
+  return {
+    center, radius, clockwise: false,
+    startAngle: Math.atan2(seg.start.y - center.y, seg.start.x - center.x),
+    endAngle: Math.atan2(seg.end.y - center.y, seg.end.x - center.x),
+  };
+}
+
 /** Signed travel sweep of an arc from its start (negative for a clockwise arc). */
-function arcTravelSweep(a: ArcEntity): number {
+function arcTravelSweep(a: ArcShape): number {
   return a.clockwise ? -arcSweepCCW(a.endAngle, a.startAngle) : arcSweepCCW(a.startAngle, a.endAngle);
 }
 
 /** STRETCH moved exactly one end of the arc: the other end stayed, and the center or radius changed. */
 function isOneEndArcReshape(
-  prev: ArcEntity, next: ArcEntity, prevEnds: { start: Point2D; end: Point2D }, nextEnds: { start: Point2D; end: Point2D },
+  prev: ArcShape, next: ArcShape, prevEnds: { start: Point2D; end: Point2D }, nextEnds: { start: Point2D; end: Point2D },
 ): boolean {
   const tol = 1e-7 * Math.max(prev.radius, next.radius, 1e-9);
   const startStays = eqPt(prevEnds.start, nextEnds.start, tol);
@@ -776,7 +805,7 @@ function isOneEndArcReshape(
 }
 
 /** The angle at the same fraction along `next` as `angle` was along `prev` (both measured from the arc start). */
-function remapArcAngle(angle: number, prev: ArcEntity, next: ArcEntity): number {
+function remapArcAngle(angle: number, prev: ArcShape, next: ArcShape): number {
   const prevSweep = arcTravelSweep(prev);
   if (!(Math.abs(prevSweep) > 1e-12)) return angle;
   let off = prev.clockwise ? arcSweepCCW(angle, prev.startAngle) : arcSweepCCW(prev.startAngle, angle);

@@ -29,6 +29,7 @@ import {
 } from '../../engine/commandRunner';
 import {
   bindDimensionAssociations,
+  polylineSegmentArc,
   repairDimensionVertexRefs,
   syncAssociativeDimensions,
   syncAssociativeHatches,
@@ -585,6 +586,64 @@ describe('STRETCH one arc end: dimensions on that arc follow (straek-bue-skraver
       // Only the stretched objects and the dimensions on them changed.
       const changed = after.entities.filter((e) => JSON.stringify(e) !== JSON.stringify(before.get(e.id))).map((e) => e.id).sort();
       expect(changed).toEqual(['arcTR', 'bot', 'right', radId, diaId, arcLenId, endLinId, centerLinId].sort());
+      expect(after.entities.find((e) => e.id === otherRadId)).toBe(before.get(otherRadId));
+    });
+  }
+});
+
+describe('STRETCH one end of a rounded polyline corner: its dimensions stay on the arc (straek-bue-skravering-01)', () => {
+  // REC 200 × 100 + FILLET R15: one closed polyline whose corners are bulge segments (CCW, 90° each).
+  function filletedPlate(units: 'mm' | 'in', k: number): CadDocument {
+    const doc = createBlankDocument(`pline-plate-${units}`, units);
+    const b = makeBaseProps(doc);
+    const t = Math.tan(Math.PI / 8);
+    const V = (x: number, y: number, bulge?: number) => (bulge ? { x: x * k, y: y * k, bulge } : { x: x * k, y: y * k });
+    doc.entities = [{
+      ...b, id: 'plate', type: 'polyline', closed: true,
+      vertices: [V(15, 0), V(185, 0, t), V(200, 15), V(200, 85, t), V(185, 100), V(15, 100, t), V(0, 85), V(0, 15, t)],
+    }];
+    return doc;
+  }
+  const segArcAsArc = (doc: CadDocument, vi: number): ArcEntity => {
+    const pl = doc.entities.find((e) => e.id === 'plate')!;
+    const seg = polylineSegmentArc(pl, vi)!;
+    const a = Math.atan2(seg.start.y - seg.center.y, seg.start.x - seg.center.x);
+    const e = Math.atan2(seg.end.y - seg.center.y, seg.end.x - seg.center.x);
+    return { ...makeBaseProps(doc), id: 'seg', type: 'arc', center: seg.center, radius: seg.radius, startAngle: a, endAngle: e, clockwise: false };
+  };
+
+  for (const { units, k } of [{ units: 'mm' as const, k: 1 }, { units: 'in' as const, k: 1 / 25.4 }]) {
+    it(`radius, diameter and arc length on the top-right corner follow when only its upper end moves, in ${units}`, () => {
+      const px = 0.05 * k;
+      const P = (x: number, y: number): Point2D => ({ x: x * k, y: y * k });
+      let doc = filletedPlate(units, k);
+      const rim = P(185 + 15 * Math.SQRT1_2, 85 + 15 * Math.SQRT1_2);
+      doc = addCurveDim(doc, 'DIMRADIUS', rim, P(215, 120), px);
+      doc = addCurveDim(doc, 'DIMDIAMETER', rim, P(160, 60), px);
+      doc = addCurveDim(doc, 'DIMARC', rim, P(205, 110), px);
+      doc = addCurveDim(doc, 'DIMRADIUS', P(15 - 15 * Math.SQRT1_2, 15 - 15 * Math.SQRT1_2), P(-20, -20), px);
+      const dimIds = doc.entities.filter((e) => e.type === 'dimension').map((e) => e.id);
+      expect(dimIds).toHaveLength(4);
+      const [radId, diaId, arcLenId, otherRadId] = dimIds;
+      const before = new Map(doc.entities.map((e) => [e.id, e]));
+
+      const after = stretchBy(doc, P(180, 95), P(190, 105), P(185, 100), P(225, 100), px);
+      const arc = segArcAsArc(after, 3);
+      const ends = arcEndpoints(arc);
+      expect(dist(ends.start, P(200, 85))).toBeLessThan(1e-9);
+      expect(dist(ends.end, P(225, 100))).toBeLessThan(1e-9);
+      const get = (id: string) => after.entities.find((e): e is DimensionEntity => e.id === id)!;
+      const val = (id: string) => computeDimensionGeometry(get(id), after).value;
+      const tol = 1e-6 * k;
+      expect(val(radId)).toBeCloseTo(arc.radius, 6);
+      expect(arc.radius).toBeGreaterThan(15 * k);
+      expect(dist(get(radId).p1, arc.center)).toBeLessThan(tol);
+      expect(onArc(arc, get(radId).p2, tol)).toBe(true);
+      expect(val(diaId)).toBeCloseTo(2 * arc.radius, 6);
+      expect(onArc(arc, get(diaId).p2, tol)).toBe(true);
+      expect(val(arcLenId)).toBeCloseTo(arc.radius * arcSweep(arc).sweep, 6);
+      const changed = after.entities.filter((e) => JSON.stringify(e) !== JSON.stringify(before.get(e.id))).map((e) => e.id).sort();
+      expect(changed).toEqual(['plate', radId, diaId, arcLenId].sort());
       expect(after.entities.find((e) => e.id === otherRadId)).toBe(before.get(otherRadId));
     });
   }
