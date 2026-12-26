@@ -20,6 +20,36 @@ const DRAWINGS = [
   { lang: 'tr', cut: 'KESIM', hole: 'DELIKLER', engrave: 'GRAVUR', bend: 'BUKUM', dimension: 'OLCU', text: 'METIN' },
 ];
 
+// laser-lagnavne-02: Turkish and Chinese (and German, Polish) from DWG and SVG, each with a layer whose name says nothing.
+const WORLD = [
+  { lang: 'tr', cut: 'KESİM', hole: 'DELİKLER', engrave: 'GRAVÜR', bend: 'BÜKÜM', dimension: 'ÖLÇÜ', text: 'METİN', unknown: 'KATMAN7' },
+  { lang: 'zh', cut: '切割', hole: '孔', engrave: '雕刻', bend: '折弯', dimension: '尺寸', text: '文字', unknown: '图层7' },
+  { lang: 'de', cut: 'ZUSCHNITT', hole: 'BOHRUNGEN', engrave: 'GRAVUR', bend: 'BIEGELINIEN', dimension: 'BEMASSUNG', text: 'BESCHRIFTUNG', unknown: 'EBENE7' },
+  { lang: 'pl', cut: 'CIĘCIE', hole: 'OTWORY', engrave: 'GRAWEROWANIE', bend: 'GIĘCIE', dimension: 'WYMIARY', text: 'OPISY', unknown: 'WARSTWA7' },
+];
+
+/** The name an engraving or bend layer gets in an R12 laser file (plain letters; none left → the role's layer). */
+const r12Name = (name, fallback) => {
+  const plain = name.replace(/[^A-Za-z0-9_$-]/g, '_').slice(0, 31);
+  return /[A-Za-z0-9]/.test(plain) ? plain : fallback;
+};
+
+/** The plate as an SVG with one named group per layer, in millimetres (y down, so the plate is drawn upside down). */
+function plateSvg(d) {
+  const g = (name, body) => `<g inkscape:groupmode="layer" inkscape:label="${name}">${body}</g>`;
+  return [
+    '<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="200mm" height="140mm" viewBox="0 -10 200 140">',
+    g(d.cut, '<rect x="0" y="0" width="200" height="120" fill="none" stroke="#000"/>'),
+    g(d.hole, '<circle cx="30" cy="90" r="6" fill="none" stroke="#000"/><circle cx="170" cy="90" r="6" fill="none" stroke="#000"/>'),
+    g(d.engrave, '<line x1="60" y1="40" x2="140" y2="40" stroke="#000"/><line x1="60" y1="30" x2="140" y2="30" stroke="#000"/>'),
+    g(d.bend, '<line x1="100" y1="0" x2="100" y2="120" stroke="#000"/>'),
+    g(d.dimension, '<line x1="0" y1="130" x2="200" y2="130" stroke="#000"/>'),
+    g(d.text, '<text x="10" y="20" font-size="4">P-1</text>'),
+    g(d.unknown, '<rect x="150" y="45" width="30" height="15" fill="none" stroke="#000"/>'),
+    '</svg>',
+  ].join('');
+}
+
 /** A 200 × 120 plate with two holes, an engraved mark, a bend line, a dimension line and a text; es also has LAG7. */
 function plateDxf(d) {
   const names = [d.cut, d.hole, d.engrave, d.bend, d.dimension, d.text, ...(d.unknown ? [d.unknown] : [])];
@@ -112,6 +142,11 @@ export default {
       fs.writeFileSync(p, text);
       const before = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeTabName);
       await page.setInputFiles('[data-testid="file-open-input"]', p);
+      if (name.endsWith('.svg')) {
+        // The SVG states its own size in mm: Import keeps it.
+        await page.getByTestId('svg-import-dialog').waitFor({ state: 'visible', timeout: 8000 });
+        await page.getByTestId('svg-import-ok').click();
+      }
       await page.waitForFunction((b) => window.__DESK2D_TEST__.getStateSummary().activeTabName !== b && (window.__DESK2D_TEST__.getStateSummary().entityCount ?? 0) > 0, before, { timeout: 15000 });
       await waitRaf(page);
       return ctx.getActiveDoc(page);
@@ -281,6 +316,129 @@ export default {
         assert(await page.locator('[data-testid="plot-precheck-quiet-open"]').count() === 0, 'no extra line for wiring');
         await page.keyboard.press('Escape');
         return 'PLAAT plate: calm neutral line + Pre-Export Check → opens on loose ends; SNIJDEN asks; wiring: green tick, no line';
+      });
+
+      // 4 — laser-lagnavne-02: Turkish, Chinese, German and Polish plates saved as DWG by Desk2D, plus a Chinese DXF, in
+      //     one batch; then Turkish and Chinese SVGs opened as drawings. Each unknown layer is asked about; cut,
+      //     engraving, bend and left-out layers come out right in the saved laser files.
+      const downloads = [];
+      page.on('download', (d) => downloads.push(d));
+      const confirmFinished = async () => {
+        const verified = page.getByTestId('file-notice-download-verified');
+        if (await verified.isVisible().catch(() => false)) await verified.click().catch(() => {});
+        const dialog = page.getByTestId('confirm-dialog');
+        if (/Did the download finish\?/.test(await dialog.innerText({ timeout: 200 }).catch(() => ''))) await page.getByTestId('confirm-dialog-confirm').click().catch(() => {});
+      };
+      const nextDownload = async (from) => {
+        const t0 = Date.now();
+        while (downloads.length <= from && Date.now() - t0 < 15000) {
+          await confirmFinished();
+          await page.waitForTimeout(100);
+        }
+        assert(downloads.length > from, 'a file was downloaded');
+        const d = downloads[from];
+        const dir = path.join(tmp, `dl-${from}`);
+        fs.mkdirSync(dir, { recursive: true });
+        const file = path.join(dir, d.suggestedFilename());
+        await d.saveAs(file);
+        await page.waitForTimeout(200);
+        await confirmFinished();
+        return { name: d.suggestedFilename(), file };
+      };
+      const savedDxfs = async () => {
+        const from = downloads.length;
+        await page.locator('[data-testid="bfs-save"]').click();
+        const { name, file } = await nextDownload(from);
+        if (name.endsWith('.zip')) return [...readStoredZip(fs.readFileSync(file))].filter(([n]) => n.endsWith('.dxf')).map(([n, b]) => [n, b.toString('utf8')]);
+        return [[name, fs.readFileSync(file, 'utf8')]];
+      };
+      const fileFor = (dxfs, base) => {
+        const hit = dxfs.find(([n]) => n.replace(/^.*\//, '').startsWith(`${base}_`) || n.replace(/^.*\//, '') === `${base}.dxf`);
+        assert(hit, `saved file for ${base}: ${dxfs.map(([n]) => n)}`);
+        return dxfByLayer(hit[1]);
+      };
+      await recordStep('Laser layer names', 'File > Open DXF > Save As DWG (tr, zh, de, pl) > Laser Clean > + Add Files (4 DWG + zh DXF)', 'Each unknown layer asked; cut, engraving and left-out right in the saved files', async () => {
+        await page.evaluate(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true }));
+        const dwgs = [];
+        for (const d of WORLD) {
+          await openFile(`plate-${d.lang}.dxf`, plateDxf(d));
+          await page.getByTestId('cli-input').press('Control+Shift+s');
+          await page.getByTestId('save-as-filename-input').fill(`plate-${d.lang}`);
+          await page.getByTestId('save-as-fmt-dwg').click();
+          const from = downloads.length;
+          await page.getByTestId('save-as-confirm-btn').click();
+          const { name, file } = await nextDownload(from);
+          assert(name === `plate-${d.lang}.dwg` && fs.readFileSync(file).subarray(0, 6).toString('latin1') === 'AC1015', `${d.lang}: saved ${name} as DWG R2000`);
+          dwgs.push(file);
+        }
+        const zhDxf = path.join(tmp, 'plate-zh-src.dxf');
+        fs.writeFileSync(zhDxf, plateDxf(WORLD[1]));
+        await ctx.startBlankViaRibbon(page);
+        await openStudioViaRibbon();
+        await page.setInputFiles('[data-testid="bfs-file-input"]', [...dwgs, zhDxf]);
+        await waitAllProcessed(WORLD.length + 1);
+        await plan.waitFor({ state: 'visible', timeout: 5000 });
+        const cut = await planLine('cut');
+        const engrave = await planLine('engrave');
+        const removed = await planLine('removed');
+        for (const d of WORLD) {
+          assert(cut.includes(d.cut) && cut.includes(d.hole), `${d.lang}: ${d.cut} and ${d.hole} are cut: ${cut}`);
+          assert(engrave.includes(d.engrave) && !cut.includes(d.engrave), `${d.lang}: ${d.engrave} is engraved: ${engrave}`);
+          for (const layer of [d.bend, d.dimension, d.text]) assert(removed.includes(layer), `${d.lang}: ${layer} left out: ${removed}`);
+        }
+        const asked = await unknownRows.evaluateAll((rows) => rows.map((r) => r.getAttribute('data-layer')).sort());
+        assert(JSON.stringify(asked) === JSON.stringify(WORLD.map((d) => d.unknown).sort()), `each unknown layer is asked about once: ${asked}`);
+        await capture('dwg-overview');
+        // One click engraves the Chinese unknown layer, in both Chinese files.
+        await page.locator(`[data-testid="laser-plan-unknown"][data-layer="${WORLD[1].unknown}"] [data-testid="laser-plan-role-engrave"]`).click();
+        await page.waitForFunction((n) => !document.querySelector(`[data-testid="laser-plan-unknown"][data-layer="${n}"]`), WORLD[1].unknown, { timeout: 10000 });
+        await page.waitForFunction((n) => (document.querySelector('[data-testid="laser-plan-engrave"]')?.textContent ?? '').includes(n), WORLD[1].unknown, { timeout: 15000 });
+        await waitAllProcessed(WORLD.length + 1);
+        assert(await unknownRows.count() === WORLD.length - 1, `three layers still asked about: ${await unknownRows.count()}`);
+        const dxfs = await savedDxfs();
+        assert(dxfs.length === WORLD.length + 1, `one laser file per drawing: ${dxfs.map(([n]) => n)}`);
+        const results = [];
+        for (const [d, base] of [...WORLD.map((d) => [d, `plate-${d.lang}`]), [WORLD[1], 'plate-zh-src']]) {
+          const got = fileFor(dxfs, base);
+          const zh = d.lang === 'zh';
+          const want = {
+            CUT: zh ? ['circle', 'circle', 'polyline'] : ['circle', 'circle', 'polyline', 'polyline'],
+            [r12Name(d.engrave, 'ENGRAVE')]: ['line', 'line', 'text'],
+            ...(zh ? { [r12Name(d.unknown, 'ENGRAVE')]: ['polyline'] } : {}),
+          };
+          assert(same(got, want), `${base}: ${JSON.stringify(got)} ≠ ${JSON.stringify(want)}`);
+          results.push(`${base}${base.endsWith('src') ? '.dxf' : '.dwg'} ${Object.keys(got).join('/')}`);
+        }
+        await closeStudio();
+        return `4 DWGs saved by Desk2D + a Chinese DXF: 4 unknown layers asked, 图层7 engraved with one click; laser files: ${results.join('; ')}`;
+      });
+
+      await recordStep('Laser layer names', 'File > Open plate-tr.svg / plate-zh.svg > Laser Clean > untick Bend lines > Save', 'SVG: unknown layer asked; bend kept on its own layer, never on CUT', async () => {
+        const results = [];
+        for (const d of [WORLD[0], WORLD[1]]) {
+          await openFile(`plate-${d.lang}.svg`, plateSvg(d));
+          await openStudioViaRibbon();
+          await waitAllProcessed(1);
+          await plan.waitFor({ state: 'visible', timeout: 5000 });
+          assert(await unknownRows.count() === 1 && await unknownRows.first().getAttribute('data-layer') === d.unknown, `${d.lang} svg: ${d.unknown} is asked about`);
+          assert((await planLine('engrave')).includes(d.engrave), `${d.lang} svg: ${d.engrave} engraved: ${await planLine('engrave')}`);
+          // Keep the bend line: untick the rule that leaves bend lines out.
+          const bendRule = page.locator('[data-testid="laser-rule-bend"]');
+          if (!(await bendRule.isVisible().catch(() => false))) await page.getByTestId('bfs-toggle-settings').click();
+          if (await bendRule.isChecked()) await bendRule.click();
+          await page.waitForFunction((n) => (document.querySelector('[data-testid="laser-plan-bend"]')?.textContent ?? '').includes(n), d.bend, { timeout: 15000 });
+          await waitAllProcessed(1);
+          if (d.lang === 'tr') await capture('svg-tr');
+          const dxfs = await savedDxfs();
+          assert(dxfs.length === 1, `one laser file: ${dxfs.map(([n]) => n)}`);
+          const got = dxfByLayer(dxfs[0][1]);
+          const want = { CUT: ['circle', 'circle', 'polyline', 'polyline'], [r12Name(d.engrave, 'ENGRAVE')]: ['line', 'line'], [r12Name(d.bend, 'BEND')]: ['line'] };
+          assert(same(got, want), `${d.lang} svg: ${JSON.stringify(got)} ≠ ${JSON.stringify(want)}`);
+          results.push(`${d.lang}.svg ${Object.keys(got).join('/')}`);
+          await bendRule.click();
+          await closeStudio();
+        }
+        return `SVG opened as drawings, unknown layer asked, bend kept on its own layer: ${results.join('; ')}`;
       });
 
       assert(guards.telemetry.pageErrors.length === 0, `page errors: ${guards.telemetry.pageErrors.join(' | ')}`);
