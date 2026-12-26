@@ -420,8 +420,8 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   };
   const selectedSheets = publishDoc.layouts.filter((l) => publishIds.has(l.id));
   // The suggestion follows a single sheet through Undo/Redo. Never rewrite a name the user typed.
-  const sheetSuffix = !modelOnly && selectedSheets.length === 1 ? '_' + selectedSheets[0].name : '';
-  const publishName = customPublishName ?? sanitizeFileBase(drawingBaseName(publishDoc.name) + sheetSuffix);
+  const sheetName = !modelOnly && selectedSheets.length === 1 ? selectedSheets[0].name.trim() : '';
+  const publishName = customPublishName ?? sanitizeFileBase(drawingBaseName(publishDoc.name) + (sheetName ? '_' + sheetName : ''));
   // Every chosen sheet would be empty: its objects are all on Plot-off (DEFPOINTS), hidden or frozen layers.
   const publishSheetsOnly = nestInfo.ask && nestSheetsOnly;
   const publishPrintsNothing = useMemo(() => {
