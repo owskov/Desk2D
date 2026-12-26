@@ -137,6 +137,26 @@ describe('detectDrawingScale', () => {
     expect(await detectPdfPageScale(pdf, [1, 2])).toMatchObject({ status: 'several', suggestion: 1, found: [40, 48] });
   });
 
+  it.each([undefined, 90, 180, 270] as const)('matches a title block printed captions first, then values (rotation %s)', async (rotate) => {
+    const content = [
+      'BT /F1 10 Tf 100 200 Td (Scale) Tj ET',
+      'BT /F1 10 Tf 200 200 Td (Fall) Tj ET',
+      'BT /F1 10 Tf 320 200 Td (Date) Tj ET',
+      'BT /F1 14 Tf 138 182 Td (1:1) Tj ET',
+      'BT /F1 14 Tf 210 182 Td (1:50) Tj ET',
+    ].join('\n');
+    expect(await detectPdfPageScale(buildPdf([{ content, rotate }]), 1)).toMatchObject({ status: 'found', suggestion: 1, found: [1] });
+  });
+
+  it.each([[140, 198], [140, 166], [155, 182]])('a closer grade caption at %s,%s rules out a detached scale field', async (x, y) => {
+    const content = [
+      'BT /F1 10 Tf 100 200 Td (Scale) Tj ET',
+      'BT /F1 10 Tf ' + x + ' ' + y + ' Td (FALL) Tj ET',
+      'BT /F1 14 Tf 140 182 Td (1:50) Tj ET',
+    ].join('\n');
+    expect((await detectPdfPageScale(buildPdf([{ content }]), 1)).status).not.toBe('found');
+  });
+
   it('does not pair distant fields just because they are consecutive in the stream', async () => {
     const pdf = buildPdf([{ content: 'BT /F1 10 Tf 20 60 Td (SCALE) Tj ET BT /F1 10 Tf 700 60 Td (1:50) Tj ET' }]);
     expect(await detectPdfPageScale(pdf, 1)).toMatchObject({ status: 'uncertain', suggestion: 1 });

@@ -3983,27 +3983,63 @@ export function detectDrawingScale(lines: readonly string[]): PdfScaleGuess {
   return labelled.size ? scaleGuess(labelled, true) : scaleGuess(unlabelled, false);
 }
 
+/**
+ * Some title blocks paint all captions first, then all values. Pair a detached scale
+ * caption only with a nearby value below or to its right, in the caption's own axes.
+ * Limit the search to neighbouring fields even on sheets containing thousands of texts.
+ */
+function pageScale(runs: PdfTextRun[]): PdfScaleGuess {
+  const lines = runs.map((r) => r.entity.text.trim());
+  for (const [i, label] of runs.entries()) {
+    if (lines[i].match(SCALE_WORD_BEFORE_RE)?.index !== 0) continue;
+    const caption = lines[i];
+    lines[i] = ''; // Do not pair distant fields merely because the stream puts them together.
+    const cos = Math.cos(label.rotation);
+    const sin = Math.sin(label.rotation);
+    let best = Infinity;
+    let value = -1;
+    for (let j = Math.max(0, i - 16); j <= Math.min(runs.length - 1, i + 16); j++) {
+      if (!/^1\s*[:：]/.test(lines[j])) continue;
+      const run = runs[j];
+      if (Math.cos(run.rotation - label.rotation) < 0.99) continue;
+      const dx = run.entity.position.x - label.entity.position.x;
+      const dy = run.entity.position.y - label.entity.position.y;
+      const size = Math.max(label.size, run.size);
+      const along = (dx * cos + dy * sin) / size;
+      const below = (dx * sin - dy * cos) / size;
+      if (along < -1 || along > 6 || below < -0.5 || below > 3) continue;
+      const distance = Math.hypot(along, below);
+      if (distance < best) {
+        best = distance;
+        value = j;
+      }
+    }
+    if (value < 0) continue;
+    const selected = runs[value];
+    // A neighbouring slope or detail caption may be closer than the scale field.
+    const competing = runs.slice(Math.max(0, value - 16), value + 17).some((r) => {
+      const t = r.entity.text;
+      if (/1\s*[:：]/.test(t) || !(GRADE_RE.test(t) || LOCAL_RATIO_RE.test(t))) return false;
+      const dx = r.entity.position.x - selected.entity.position.x;
+      const dy = r.entity.position.y - selected.entity.position.y;
+      return Math.hypot(dx, dy) <= best * Math.max(label.size, selected.size);
+    });
+    if (!competing && !GRADE_RE.test(lines[value]) && !LOCAL_RATIO_RE.test(lines[value])) {
+      lines[value] = caption + ' ' + lines[value];
+    }
+  }
+  return detectDrawingScale(lines);
+}
+
 /** Keep title blocks and ambiguous ratios on their own pages, even when importing all pages together. */
 export async function detectPdfPageScale(
   pdfData: ArrayBuffer | Uint8Array,
   pageOrPages: number | number[],
 ): Promise<PdfScaleGuess & { vectorCount: number; textCount: number }> {
   const pages = Array.isArray(pageOrPages) ? pageOrPages : [pageOrPages];
-  const byPage = new Map<number, string[]>(pages.map((page) => [page - 1, []]));
-  let previous: PdfTextRun | undefined;
-  const res = await readPdfDrawing(pdfData, 'scale.pdf', { pages }, (run) => {
-    const lines = byPage.get(run.page)!;
-    // PDF stream order alone does not make two fields neighbours. Break the context across
-    // distant text runs, using paper distances so rotated title blocks work the same way.
-    if (previous && previous.page === run.page) {
-      const a = previous.entity.position;
-      const b = run.entity.position;
-      if (Math.hypot(a.x - b.x, a.y - b.y) > 10 * Math.max(previous.size, run.size)) lines.push('');
-    }
-    lines.push(run.entity.text);
-    previous = run;
-  });
-  const guesses = [...byPage.values()].map(detectDrawingScale);
+  const byPage = new Map<number, PdfTextRun[]>(pages.map((page) => [page - 1, []]));
+  const res = await readPdfDrawing(pdfData, 'scale.pdf', { pages }, (run) => byPage.get(run.page)!.push(run));
+  const guesses = [...byPage.values()].map(pageScale);
   const values = new Set(guesses.flatMap((g) => g.found));
   const certain = guesses.every((g) => g.status === 'found');
   return { ...scaleGuess(values, certain), vectorCount: res.vectorCount, textCount: res.textCount };
