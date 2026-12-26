@@ -118,11 +118,34 @@ export default {
           await page.mouse.move(over.x, over.y);
           await waitRaf(page);
           const flipBefore = (await summary()).activeCommand;
-          for (const inp of ['FROM', '0,3000', '@1000,0']) {
-            await page.keyboard.type(inp, { delay: 60 });
-            await page.keyboard.press('Enter');
-            await waitRaf(page);
-          }
+          // The last history lines about the door (Rotated to … / Flipped …) must say what the prompt shows.
+          const historyAgrees = async (what) => {
+            const s = await summary();
+            const logs = [...(s.lastLogs || [])].reverse();
+            const pr = /scale ([^,]+), rot (\d+)°/.exec(s.activeCommand?.prompt ?? '');
+            assert(pr, `No scale/angle in the prompt after ${what}: ${s.activeCommand?.prompt}`);
+            const rot = logs.map((l) => /PLACEBLOCK: Rotated to (\d+)°/.exec(l)).find(Boolean);
+            const flip = logs.map((l) => /PLACEBLOCK: Flipped horizontally \(scale ([^)]+)\)/.exec(l)).find(Boolean);
+            assert(!rot || rot[1] === pr[2], `After ${what} the history says rotated to ${rot?.[1]}° but the door shows ${pr[2]}°`);
+            assert(!flip || flip[1] === pr[1], `After ${what} the history says scale ${flip?.[1]} but the door shows ${pr[1]}`);
+          };
+          const typeFrom = async () => {
+            for (const inp of ['FROM', '0,3000', '@1000,0']) {
+              await page.keyboard.type(inp, { delay: 60 });
+              await page.keyboard.press('Enter');
+              await waitRaf(page);
+            }
+            await historyAgrees('FROM');
+          };
+          await typeFrom();
+          // One Undo takes the whole door, opening included; then the same FROM again.
+          const openings = () => getActiveDoc(page).then((d) => d.entities.find((e) => e.type === 'mline').openings?.length ?? 0);
+          const cut = await openings();
+          await page.keyboard.press('Control+z');
+          await waitRaf(page);
+          assert((await getActiveDoc(page)).entities.filter((e) => e.type === 'insert').length === 2 && (await openings()) === cut - 1,
+            'One Undo must take the FROM door and its opening');
+          await typeFrom();
           doors = (await getActiveDoc(page)).entities.filter((e) => e.type === 'insert');
           assert(doors.length === 3 && near(doors[2].position.x, 1000) && near(doors[2].position.y, 3000),
             `FROM 0,3000 @1000,0 must put the hinge at 1000,3000: ${JSON.stringify(doors[2]?.position)}`);
@@ -139,6 +162,20 @@ export default {
             const now = (await summary()).activeCommand;
             assert(now?.name === 'PLACEBLOCK' && orient(now.prompt) === placing,
               `Typing ${word} and wiping it out changed the door: ${now?.prompt} (was ${placing})`);
+            await historyAgrees(word);
+          }
+          // F or R alone still flip and turn at once, and the history says so.
+          for (const [key, back] of [['f', 'f'], ['r', 'Shift+R']]) {
+            await page.keyboard.press(key);
+            await waitRaf(page);
+            assert(orient((await summary()).activeCommand?.prompt) !== placing, `${key.toUpperCase()} alone must flip or turn the door`);
+            await historyAgrees(key.toUpperCase());
+            await page.waitForTimeout(800);
+            await page.keyboard.press(back);
+            await waitRaf(page);
+            assert(orient((await summary()).activeCommand?.prompt) === placing, `${key.toUpperCase()} twice must bring the door back`);
+            await historyAgrees(`${key.toUpperCase()} twice`);
+            await page.waitForTimeout(800);
           }
           await page.keyboard.type('FROM', { delay: 60 });
           await page.keyboard.press('Enter');

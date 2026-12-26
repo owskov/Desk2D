@@ -9331,8 +9331,8 @@ export const App: React.FC = () => {
   const stableRibbonRunCommand = useCallback((cmd: string) => runCommandByNameRef.current?.(cmd), []);
 
   /** Last instant R/F while stamping: undone when the user was actually typing a command (R+O = ROTATE …). */
-  // `letter` holds every R/F pressed in a row (F, R = "FR"); `before` is the command as it was before the first of them.
-  const placeInstantKeyRef = useRef<{ letter: string; undo: string; at: number; step: number; inCli?: boolean; before?: ActiveCommandState | null } | null>(null);
+  // `letter` holds every R/F pressed in a row (F, R = "FR"); `undos` are the inputs that take each of them back, in order.
+  const placeInstantKeyRef = useRef<{ letter: string; undo: string; undos: string[]; at: number; step: number; inCli?: boolean } | null>(null);
   const handleCliSubmit = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta) => {
       followLogs();
@@ -12414,9 +12414,19 @@ export const App: React.FC = () => {
             COMMAND_CATALOG.some((c) => c.name.startsWith(typed) || c.aliases.some((a) => a.toUpperCase().startsWith(typed)));
           if (continuesCommand) {
             e.preventDefault();
-            // Several instant keys in a row (F then R): go back to the command as it was before the first one.
-            if (lastInstant.letter.length > 1 && lastInstant.before) setActiveCommand(lastInstant.before);
-            else handleCliSubmit(lastInstant.undo);
+            // Several instant keys in a row (F then R): take each back, last first, so the history ends with what the
+            // screen shows (vaeg-doer-maal-01 User Test R3). One key: as before.
+            if (lastInstant.undos.length > 1 && activeCommand) {
+              let back: ActiveCommandState = activeCommand;
+              const lines: string[] = [];
+              for (const u of [...lastInstant.undos].reverse()) {
+                const r = handleCommandInput(back, u, doc, null, 0);
+                if (r.nextState) back = r.nextState;
+                if (r.logs) lines.push(...r.logs);
+              }
+              setActiveCommand(back);
+              appendLogs(lines);
+            } else handleCliSubmit(lastInstant.undo);
             const input = cliInputRef.current;
             if (input) {
               const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
@@ -12442,7 +12452,8 @@ export const App: React.FC = () => {
           const instant = e.shiftKey ? 'R-90' : 'R90';
           handleCliSubmit(instant);
           const chain = lastInstant && performance.now() - lastInstant.at < 700 && lastInstant.step === placeStep ? lastInstant : null;
-          placeInstantKeyRef.current = { letter: (chain?.letter ?? '') + 'R', undo: instant === 'R90' ? 'R-90' : 'R90', at: performance.now(), step: placeStep, inCli, before: chain ? chain.before : activeCommand };
+          const undo = instant === 'R90' ? 'R-90' : 'R90';
+          placeInstantKeyRef.current = { letter: (chain?.letter ?? '') + 'R', undo, undos: [...(chain?.undos ?? []), undo], at: performance.now(), step: placeStep, inCli };
           return;
         }
         // While stamping symbols: single keys R (rotate 90°, Shift+R = -90°) and F (flip) act immediately
@@ -12459,7 +12470,8 @@ export const App: React.FC = () => {
           const instant = k === 'f' ? 'F' : e.shiftKey ? 'R-90' : 'R90';
           handleCliSubmit(instant);
           const chain = lastInstant && performance.now() - lastInstant.at < 700 && lastInstant.step === (activeCommand.step ?? 0) ? lastInstant : null;
-          placeInstantKeyRef.current = { letter: (chain?.letter ?? '') + k.toUpperCase(), undo: instant === 'F' ? 'F' : instant === 'R90' ? 'R-90' : 'R90', at: performance.now(), step: activeCommand.step ?? 0, inCli, before: chain ? chain.before : activeCommand };
+          const undo = instant === 'F' ? 'F' : instant === 'R90' ? 'R-90' : 'R90';
+          placeInstantKeyRef.current = { letter: (chain?.letter ?? '') + k.toUpperCase(), undo, undos: [...(chain?.undos ?? []), undo], at: performance.now(), step: activeCommand.step ?? 0, inCli };
           return;
         }
         // Typing any alphanumeric or @ / ( / - symbol focuses the AutoCAD Command Line seamlessly!
