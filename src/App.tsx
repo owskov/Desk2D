@@ -13104,7 +13104,8 @@ export const App: React.FC = () => {
             });
           }}
           recovery={recoveryInWelcome ? recoveryPanel() : undefined}
-          returning={returningStart}
+          // Welcome back only when there is something to continue; otherwise Quick setup returns as before.
+          returning={returningStart && (recentDrawingsOnly.length > 0 || recentTemplates.length > 0)}
           onShowSetup={() => setWelcome({ draft: defaults, manual: true })}
           recent={recentDrawingsOnly.length ? (
             <RecentDrawingsList place="welcome" entries={recentDrawingsOnly} lang={uiLang} max={5}
