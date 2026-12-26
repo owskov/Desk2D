@@ -4181,7 +4181,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                   )}
                                   <div className="nest-part-sub">
                                     <span className="nest-part-dims">
-                                      {fmtUi(part.width, dimPrec)} × {fmtUi(part.height, dimPrec)} {doc.settings.units}
+                                      {fmtUi(part.width, dimPrec)}×{fmtUi(part.height, dimPrec)} {doc.settings.units}
                                     </span>
                                     {part.holes.length > 0 && (
                                       <span className="nest-tag" data-holes={part.holes.length}>

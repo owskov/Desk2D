@@ -5093,7 +5093,8 @@ body {
 
 /* LEFT PANE: File Intake + Spreadsheet (capped so extra viewport width goes to sheets & overview) */
 .nest-parts-pane {
-  flex: 0 0 clamp(380px, 33%, 520px);
+  /* 35 %: a size ("520.0×360.0 mm") and a part name fit beside qty, rotation and status at 1366 × 768. */
+  flex: 0 0 clamp(380px, 35%, 520px);
   min-width: 360px;
   border-right: 1px solid var(--border);
   background: var(--bg-panel);
@@ -5104,7 +5105,7 @@ body {
   overflow-x: hidden;
 }
 .nest-parts-pane.has-materials {
-  flex: 0 0 clamp(440px, 37%, 580px);
+  flex: 0 0 clamp(440px, 39%, 580px);
   min-width: 420px;
 }
 
@@ -5662,11 +5663,10 @@ body {
   white-space: nowrap;
   overflow: hidden;
 }
-/* The size wraps at its spaces in a narrow list instead of being cut ("520.0 × 360.0 m…", User Test core-pladerest-01 R2). */
+/* One line, never wrapped (rows stay at most two lines); written "520.0×360.0 mm" and given room so it is not cut. */
 .nest-part-dims {
-  white-space: normal;
-  overflow-wrap: break-word;
-  min-width: 0;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 /* A part from another file or tab: its file name on a line of its own, so the part's name stays readable. */
 .nest-part-file {
