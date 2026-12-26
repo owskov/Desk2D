@@ -342,6 +342,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A double-click on a block next to its grip selects the block.** The field window opens only when the field's text is nearer than the block's lines.
 - **A value box that opens with its value selected no longer selects again what you have started typing.** This covers sketch dimensions, block fields and constraint values.
 - Undo in an open command panel no longer removes earlier drawing work. In ARRAY it steps back through edits and selection. U goes back at text height and rotation prompts, and Ctrl+Z keeps earlier letters while typing.
+- **HATCH now leaves holes empty when the hole is drawn from separate arcs, lines, splines, or elliptical arcs.** Clicking inside an area or hatching selected objects now recognises closed islands built from loose pieces (such as two half-arcs, a slot of lines and arcs, loose lines, or spline and elliptical arcs) with the same gap tolerance as outer contours, including nested islands and touching or duplicate curves. Associative hatches follow when a piece of the hole is moved, grip-edited, or deleted, and the exact same hole appears in area readouts, PDF, SVG, `.f2d`, DXF, and DWG without slowing down large drawings.
 
 ## [1.0.0-beta.38] - 2026-12-25
 
