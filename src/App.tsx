@@ -500,7 +500,8 @@ import {
   syncCommandStateWithDoc,
   undoActiveCommand,
 } from './engine/commandRunner';
-import { handleCommandInputInSpace, handleCommandPointInSpace, runsOnSheet, startCommandInSpace } from './engine/paperCommands';
+import { handleCommandInputInSpace, handleCommandPointInSpace, resultInSpace, runsOnSheet, startCommandInSpace } from './engine/paperCommands';
+import { activePaperLayout, PAPER_TEXT_HEIGHT_MM, paperPatch, paperSpaceView } from '@core/paperSpaceView';
 import { nextEraseBuffer, restoreErased, type EraseBuffer } from './engine/eraseBuffer';
 import { pointStyleAfterHistoryStep } from './engine/pointStyleCommand';
 import { isAngleInputStep } from './engine/angleInput';
@@ -3296,7 +3297,7 @@ export const App: React.FC = () => {
         appendLogs(['TRACE is not available inside Block Editor (BEDIT). Save or close the block first.']);
         return;
       }
-      if (dlg === 'mtext' && doc.activeSpace !== 'model') {
+      if (dlg === 'mtext' && doc.activeSpace !== 'model' && !doc.layouts?.some((l) => l.id === doc.activeSpace)) {
         rejectModelCommandInPaperSpaceRef.current?.('MTEXT');
         return;
       }
@@ -3356,7 +3357,7 @@ export const App: React.FC = () => {
       setDialogTab(initialSubTab);
       setDialog(dlg);
     },
-    [currentTab.beditSession, appendLogs, doc.activeSpace, openScriptConsole, openToolPanel, openLayersPanel],
+    [currentTab.beditSession, appendLogs, doc.activeSpace, doc.layouts, openScriptConsole, openToolPanel, openLayersPanel],
   );
   /** Esc, or Enter alone, at a panel or dialog pick: the pick ends, the values stay, and a dialog comes back. */
   const endUxPick = useCallback(
@@ -9951,17 +9952,19 @@ export const App: React.FC = () => {
           return;
         }
         if (activeCommand.mode === 'mtext-point') {
-          if (doc.activeSpace !== 'model') {
+          // On a sheet the point is in paper mm (no UCS), and the text is 3.5 mm high unless the dialog said otherwise.
+          const onSheet = doc.activeSpace !== 'model';
+          if (onSheet && !activePaperLayout(doc)) {
             setActiveCommand(null);
             rejectModelCommandInPaperSpace('MTEXT');
             return;
           }
-          const mtextAt = dialogPointFromWorld(worldPt, doc.ucs);
+          const mtextAt = onSheet ? worldPt : dialogPointFromWorld(worldPt, doc.ucs);
           setMtextDraft((prev) => ({
             text: prev?.text ?? 'NOTE:',
             px: Number(mtextAt.x.toFixed(3)),
             py: Number(mtextAt.y.toFixed(3)),
-            height: prev?.height ?? (doc.settings.textHeight || 12),
+            height: prev?.height ?? (onSheet ? PAPER_TEXT_HEIGHT_MM : (doc.settings.textHeight || 12)),
             width: prev?.width ?? 180,
             rot: prev?.rot ?? 0,
           }));
@@ -10007,7 +10010,7 @@ export const App: React.FC = () => {
       placeFieldDraftRef.current = null;
       if (draft && activeCommand.name === 'PLACEBLOCK' && activeCommand.mode === PLACEBLOCK_FIELD_VALUES) {
         const typed = applyPlaceBlockFieldValues(activeCommand, draft);
-        applyActionResult(typed);
+        applyActionResult(resultInSpace(doc, 'PLACEBLOCK', typed));
         if (typed.nextState) applyActionResult(handleCommandPointInSpace(typed.nextState, worldPt, doc, pickTol, pointMeta));
         return;
       }
@@ -10024,10 +10027,10 @@ export const App: React.FC = () => {
     (values: Record<string, string>, stopAsking: boolean) => {
       placeFieldDraftRef.current = null;
       if (!activeCommand || activeCommand.name !== 'PLACEBLOCK') return;
-      applyActionResult(applyPlaceBlockFieldValues(activeCommand, values, stopAsking));
+      applyActionResult(resultInSpace(doc, 'PLACEBLOCK', applyPlaceBlockFieldValues(activeCommand, values, stopAsking)));
       if (stopAsking) writeAskEachCopy(false);
     },
-    [activeCommand, applyActionResult],
+    [activeCommand, applyActionResult, doc],
   );
   const handlePlaceFieldDraft = useCallback((values: Record<string, string> | null) => {
     placeFieldDraftRef.current = values;
@@ -14736,7 +14739,7 @@ export const App: React.FC = () => {
         onStartCommandState={(state) => {
           pendingWorkflowDoneRef.current = null;
           // Never silently switch to Model Space when "Insert a Copy" is clicked from a layout sheet.
-          if (state.name === 'PLACEBLOCK' && doc.activeSpace !== 'model') {
+          if (state.name === 'PLACEBLOCK' && doc.activeSpace !== 'model' && !runsOnSheet(doc, 'PLACEBLOCK')) {
             rejectModelCommandInPaperSpace('INSERT');
             return;
           }
@@ -14954,10 +14957,13 @@ export const App: React.FC = () => {
           finishCreateBlock();
         }}
         onInsertBlock={(name, pos, scaleX, scaleY, rotDeg, fieldValues) => {
-          if (doc.activeSpace !== 'model') {
+          // papirrum-skriv: on a sheet the block goes on that sheet, in paper mm; the model is not changed.
+          const sheet = doc.activeSpace !== 'model' ? paperSpaceView(doc) : null;
+          if (doc.activeSpace !== 'model' && !sheet) {
             appendLogs(['INSERT: Switch to Model Space before inserting blocks.']);
             return;
           }
+          const target = sheet ?? doc;
           if (
             currentTab.beditSession &&
             blockReferencesTarget(doc.blocks, name, currentTab.beditSession.blockName)
@@ -14970,17 +14976,18 @@ export const App: React.FC = () => {
           const blockDef = doc.blocks[name];
           const attributes = fieldValues ? newCopyValues(blockDef, fieldValues) : attributeDefaultValues(blockDef?.attDefs);
           const ins: CadEntity = {
-            ...makeBaseProps(doc),
+            ...makeBaseProps(target),
             type: 'insert',
             blockName: name,
-            // The dialog's position and rotation are in the current UCS (tekst-i-drejet-ucs-01).
-            position: dialogPointToWorld(pos, doc.ucs),
+            // The dialog's position and rotation are in the current UCS (tekst-i-drejet-ucs-01); a sheet's is the paper.
+            position: dialogPointToWorld(pos, target.ucs),
             scaleX,
             scaleY,
-            rotation: dialogRotationToWorld(rotDeg, doc.ucs),
+            rotation: dialogRotationToWorld(rotDeg, target.ucs),
             ...(attributes ? { attributes } : {}),
           };
-          commitDocChange((d) => ({ ...d, entities: [...d.entities, ins] }), true, {
+          const addCopy = (d: CadDocument): CadDocument => ({ ...d, entities: [...d.entities, ins] });
+          commitDocChange(sheet ? paperPatch(doc.activeSpace, addCopy) : addCopy, true, {
             onOutcome: (applied, rejected) => {
               if (applied && !rejected) recordUsageWorkflowDone('insert');
             },
@@ -14989,7 +14996,7 @@ export const App: React.FC = () => {
           appendLogs([`INSERT: Placed block "${name}" at (${pos.x}, ${pos.y}).`]);
         }}
         onStartPlaceBlock={(name, scaleX, scaleY, rotDeg, fieldEntry) => {
-          if (doc.activeSpace !== 'model') {
+          if (doc.activeSpace !== 'model' && !runsOnSheet(doc, 'PLACEBLOCK')) {
             appendLogs(['INSERT: Switch to Model Space before placing blocks on canvas.']);
             return;
           }
@@ -15102,7 +15109,7 @@ export const App: React.FC = () => {
         blockCreateDraft={blockCreateDraft}
         mtextDraft={mtextDraft}
         onStartMTextPickPoint={(draft: MTextDraft) => {
-          if (doc.activeSpace !== 'model') {
+          if (doc.activeSpace !== 'model' && !activePaperLayout(doc)) {
             setMtextDraft(draft);
             stashDialogDraft('MTEXT', draft);
             rejectModelCommandInPaperSpace('MTEXT');
@@ -15298,7 +15305,9 @@ export const App: React.FC = () => {
         onSelectIds={setSelectedIds}
         onSwitchSpace={switchSpace}
         onCreateMText={(text, pos, height, width, rotDeg) => {
-          if (doc.activeSpace !== 'model') {
+          // papirrum-skriv: on a sheet the note goes on that sheet, in paper mm; the model is not changed.
+          const sheet = doc.activeSpace !== 'model' ? paperSpaceView(doc) : null;
+          if (doc.activeSpace !== 'model' && !sheet) {
             const draft: MTextDraft = { text, px: pos.x, py: pos.y, height, width, rot: rotDeg };
             setMtextDraft(draft);
             stashDialogDraft('MTEXT', draft);
@@ -15307,18 +15316,19 @@ export const App: React.FC = () => {
           }
           clearDialogDraft('MTEXT');
           setMtextDraft(null);
-          const styleName = doc.currentTextStyle;
-          const activeStyle = styleName ? doc.textStyles?.find((s) => s.name === styleName) : undefined;
+          const target = sheet ?? doc;
+          const styleName = target.currentTextStyle;
+          const activeStyle = styleName ? target.textStyles?.find((s) => s.name === styleName) : undefined;
           const ent: CadEntity = {
-            ...makeBaseProps(doc),
-            layer: doc.layers.some((l) => l.name === 'TEXT') ? 'TEXT' : doc.currentLayer,
+            ...makeBaseProps(target),
+            layer: target.layers.some((l) => l.name === 'TEXT') ? 'TEXT' : target.currentLayer,
             type: 'mtext',
-            // The dialog's position and rotation are in the current UCS (tekst-i-drejet-ucs-01).
-            position: dialogPointToWorld(pos, doc.ucs),
+            // The dialog's position and rotation are in the current UCS (tekst-i-drejet-ucs-01); a sheet's is the paper.
+            position: dialogPointToWorld(pos, target.ucs),
             text,
             height,
             width,
-            rotation: dialogRotationToWorld(rotDeg, doc.ucs),
+            rotation: dialogRotationToWorld(rotDeg, target.ucs),
             lineSpacing: 1.35,
             ...(styleName ? { styleName } : {}),
             ...(activeStyle?.fontFamily ? { fontFamily: activeStyle.fontFamily } : {}),
@@ -15326,7 +15336,8 @@ export const App: React.FC = () => {
             ...(activeStyle?.italic ? { italic: true } : {}),
             ...(activeStyle?.annotative ? { annotative: true } : {}),
           };
-          commitDocChange((d) => ({ ...d, entities: [...d.entities, ent] }), true);
+          const addNote = (d: CadDocument): CadDocument => ({ ...d, entities: [...d.entities, ent] });
+          commitDocChange(sheet ? paperPatch(doc.activeSpace, addNote) : addNote, true);
           appendLogs(['MTEXT placed.']);
         }}
         onCreateTable={(tableProps: Omit<TableEntity, 'id' | 'type' | 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'>) => {

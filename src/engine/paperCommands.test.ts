@@ -10,8 +10,11 @@ import {
   pickPaperEntityAt,
   runsOnSheet,
   sheetEraseLine,
+  resultInSpace,
   startCommandInSpace,
 } from './paperCommands';
+import { createPlaceBlockCommandState, type ActiveCommandState } from './commandRunner';
+import { placementBlockedReason } from './annotatePlacement';
 
 beforeAll(async () => {
   await loadAppLanguage('da');
@@ -147,5 +150,113 @@ describe('Trin 1: select, erase and LIST on a sheet', () => {
     expect(sheetEraseLine('ERASE: Deleted 2 objects. (Type OOPS to restore.)')).toBe('ERASE: Deleted 2 objects from the sheet. (Ctrl+Z to undo.)');
     expect(sheetEraseLine('ERASE: Deleted 1 object. (Type OOPS to restore.)')).toBe('ERASE: Deleted 1 object from the sheet. (Ctrl+Z to undo.)');
     expect(commandHistoryLine('ERASE: Deleted 2 objects from the sheet. (Ctrl+Z to undo.)', 'da')).toBe('ERASE: Slettede 2 objekter fra arket. (Ctrl+Z fortryder.)');
+  });
+});
+
+type Step = { x: number; y: number } | string;
+
+/** Run `name` on the active sheet of `doc` with clicks (paper mm) and typed answers, as the app does. */
+function drive(doc: CadDocument, name: string | ActiveCommandState, steps: Step[]): CadDocument {
+  let d = doc;
+  const first = typeof name === 'string' ? startCommandInSpace(name, d, new Set()) : { nextState: name };
+  if ('docPatch' in first && first.docPatch) d = first.docPatch(d);
+  let st = first.nextState ?? null;
+  for (const s of steps) {
+    if (!st) break;
+    const res = typeof s === 'string' ? handleCommandInputInSpace(st, s, d, null, 2) : handleCommandPointInSpace(st, s, d, 2);
+    if (res.docPatch) d = res.docPatch(d);
+    st = res.nextState ?? null;
+  }
+  return d;
+}
+
+/** The objects a command added to sheet 1, after checking that the model and the other sheet stayed as they were. */
+function added(before: CadDocument, after: CadDocument): CadEntity[] {
+  expect(after.entities).toBe(before.entities);
+  expect(after.settings).toBe(before.settings);
+  expect(after.layouts[1]).toBe(before.layouts[1]);
+  const had = new Set(before.layouts[0].paperEntities!.map((e) => e.id));
+  return after.layouts[0].paperEntities!.filter((e) => !had.has(e.id));
+}
+
+describe('Trin 2: write and draw on a sheet (paper mm, model never changed)', () => {
+  it('the drawing commands run on the sheet; dimensions, hatch, tables and trim stay in the model', () => {
+    const doc = sheetDoc();
+    for (const c of ['LINE', 'PLINE', 'RECTANG', 'CIRCLE', 'TEXT', 'MTEXT', 'REVCLOUD', 'INSERT', 'PLACEBLOCK']) expect(runsOnSheet(doc, c), c).toBe(true);
+    for (const c of ['DIMLINEAR', 'HATCH', 'TABLE', 'TRIM', 'EXTEND', 'OFFSET']) expect(runsOnSheet(doc, c), c).toBe(false);
+  });
+
+  it('LINE', () => {
+    const doc = sheetDoc();
+    const [l] = added(doc, drive(doc, 'LINE', [{ x: 10, y: 250 }, { x: 60, y: 250 }, '']));
+    expect(l).toMatchObject({ type: 'line', p1: { x: 10, y: 250 }, p2: { x: 60, y: 250 } });
+  });
+
+  it('PLINE', () => {
+    const doc = sheetDoc();
+    const [p] = added(doc, drive(doc, 'PLINE', [{ x: 10, y: 250 }, { x: 60, y: 250 }, { x: 60, y: 270 }, '']));
+    expect(p.type).toBe('polyline');
+    expect(p.type === 'polyline' && p.vertices.length).toBe(3);
+  });
+
+  it('RECTANG', () => {
+    const doc = sheetDoc();
+    const [r] = added(doc, drive(doc, 'RECTANG', [{ x: 300, y: 40 }, { x: 380, y: 60 }]));
+    expect(r.type === 'polyline' && r.closed && r.vertices.length).toBe(4);
+  });
+
+  it('CIRCLE', () => {
+    const doc = sheetDoc();
+    const [c] = added(doc, drive(doc, 'CIRCLE', [{ x: 300, y: 250 }, '15']));
+    expect(c).toMatchObject({ type: 'circle', center: { x: 300, y: 250 }, radius: 15 });
+  });
+
+  it('TEXT is 3.5 mm high on the paper, whatever the model\'s units and text height', () => {
+    const doc = sheetDoc();
+    expect(doc.settings.textHeight).toBe(0.25);
+    const started = startCommandInSpace('TEXT', doc, new Set());
+    expect(started.nextState?.prompt).toContain(`Height=${PAPER_TEXT_HEIGHT_MM}`);
+    const [t] = added(doc, drive(doc, 'TEXT', [{ x: 40, y: 280 }, '', '', 'REV C: NOTE', '']));
+    expect(t).toMatchObject({ type: 'text', text: 'REV C: NOTE', height: PAPER_TEXT_HEIGHT_MM, position: { x: 40, y: 280 } });
+  });
+
+  it('REVCLOUD around a detail', () => {
+    const doc = sheetDoc();
+    const [c] = added(doc, drive(doc, 'REVCLOUD', [{ x: 100, y: 100 }, { x: 160, y: 100 }, { x: 160, y: 150 }, { x: 100, y: 150 }, '']));
+    expect(c.type === 'polyline' && c.closed).toBe(true);
+    expect(c.type === 'polyline' && c.vertices.some((v) => Math.abs(v.bulge ?? 0) > 0)).toBe(true);
+  });
+
+  it('INSERT and PLACEBLOCK place a block on the sheet', () => {
+    const doc = sheetDoc();
+    expect(startCommandInSpace('INSERT', doc, new Set()).openDialog).toBe('insert');
+    const [b] = added(doc, drive(doc, createPlaceBlockCommandState('TB', 1, 1, 0), [{ x: 250, y: 120 }]));
+    expect(b).toMatchObject({ type: 'insert', blockName: 'TB', position: { x: 250, y: 120 } });
+  });
+
+  it('MTEXT opens its dialog; the dialog places on the sheet view (paper mm, 3.5 mm) without a refusal', () => {
+    const doc = sheetDoc();
+    expect(startCommandInSpace('MTEXT', doc, new Set()).openDialog).toBe('mtext');
+    expect(placementBlockedReason(doc)).toMatch(/Model tab/);
+    const view = paperSpaceView(doc)!;
+    expect(placementBlockedReason(view)).toBeNull();
+    expect(view.settings.textHeight).toBe(PAPER_TEXT_HEIGHT_MM);
+    expect(view.ucs).toEqual({ origin: { x: 0, y: 0 }, rotation: 0 });
+  });
+
+  it('a result made on the sheet is written to the sheet only (field values typed while placing a block)', () => {
+    const doc = sheetDoc();
+    const res = resultInSpace(doc, 'PLACEBLOCK', { nextState: null, docPatch: (d) => ({ ...d, entities: d.entities.filter((e) => e.id !== 'pc') }) });
+    const out = res.docPatch!(doc);
+    expect(out.entities).toBe(doc.entities);
+    expect(out.layouts[0].paperEntities!.some((e) => e.id === 'pc')).toBe(false);
+    expect(resultInSpace({ ...doc, activeSpace: 'model' }, 'PLACEBLOCK', res)).toBe(res);
+  });
+
+  it('a locked current layer acts on the sheet as in the model', () => {
+    const doc = { ...sheetDoc(), currentLayer: 'LOCKED' };
+    const onSheet = added(doc, drive(doc, 'LINE', [{ x: 10, y: 250 }, { x: 60, y: 250 }, ''])).length;
+    const inModel = drive({ ...doc, activeSpace: 'model' }, 'LINE', [{ x: 10, y: 250 }, { x: 60, y: 250 }, '']).entities.length - doc.entities.length;
+    expect(onSheet).toBe(inModel);
   });
 });

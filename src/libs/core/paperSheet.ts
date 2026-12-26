@@ -390,6 +390,8 @@ export function titleBlockZoneMm(layout: Pick<LayoutConfig, 'paperSize' | 'orien
 export function sheetHasOwnTitleArea(doc: CadDocument, layout: LayoutConfig): boolean {
   const ents = layout.paperEntities;
   if (!ents?.length) return false;
+  // Notes the user wrote in the strip on a sheet with Desk2D's title block switched on are not a title block of its own.
+  if (layout.keepTitleBlock && layout.showTitleBlock) return false;
   // The screen asks on every redraw: remember the answer per paper content, blocks and sheet size.
   const key = `${layout.paperSize}|${layout.orientation}`;
   const hit = ownTitleAreaCache.get(ents);

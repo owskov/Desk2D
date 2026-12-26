@@ -1,5 +1,6 @@
 import { activePaperLayout, paperPatch, paperSpaceView } from '@core/paperSpaceView';
 import { pickBestEntity } from '@core/entityOps';
+import { isMutantActive } from '@core/testHooks';
 import type { CadDocument, CadEntity } from '@core/types';
 import type { Point2D } from '@geom/index';
 import { pickPaperBlockAt } from './blockXrefCommands';
@@ -17,7 +18,12 @@ import {
  * their points, objects and heights are paper millimetres, and their changes are written back to that sheet only.
  * Every other command that changes geometry keeps the Paper Space refusal with its one-click way to the Model tab.
  */
-export const PAPER_EDIT_COMMANDS: ReadonlySet<string> = new Set(['ERASE']);
+export const PAPER_EDIT_COMMANDS: ReadonlySet<string> = new Set([
+  // Trin 1: select, erase and list the objects of a sheet.
+  'ERASE',
+  // Trin 2: write and draw on the sheet (TEXT is 3.5 mm high there; MTEXT and INSERT place through their dialogs).
+  'LINE', 'PLINE', 'RECTANG', 'CIRCLE', 'TEXT', 'REVCLOUD', 'PLACEBLOCK', 'MTEXT', 'INSERT',
+]);
 
 /** The command `name` (as resolved by the Command Line) runs on the active sheet in `doc`. */
 export function runsOnSheet(doc: CadDocument, name: string | null | undefined): boolean {
@@ -47,8 +53,15 @@ export function sheetEraseLine(line: string): string {
   return m ? `ERASE: Deleted ${m[1]} ${m[2]} from the sheet. (Ctrl+Z to undo.)` : line;
 }
 
+/** `res` (made by command `name` on the sheet view of `doc`), for the real drawing; unchanged when `name` is not a sheet command. */
+export function resultInSpace(doc: CadDocument, name: string, res: CommandActionResult): CommandActionResult {
+  return runsOnSheet(doc, name) ? onSheetResult(res, doc.activeSpace) : res;
+}
+
 function sheetOf(doc: CadDocument, name: string | null | undefined): { view: CadDocument; layoutId: string } | null {
   if (!runsOnSheet(doc, name)) return null;
+  // Mutant M14: a sheet command writes into the model instead (Suite 02's paper check must catch it).
+  if (typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M14_PAPER_SPACE_ALLOW_DRAW')) return null;
   const view = paperSpaceView(doc);
   return view ? { view, layoutId: doc.activeSpace } : null;
 }

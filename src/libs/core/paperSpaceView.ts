@@ -1,3 +1,4 @@
+import { sheetHasOwnTitleArea } from './paperSheet';
 import type { CadDocument, CadEntity, LayoutConfig } from './types';
 
 /**
@@ -96,8 +97,20 @@ export function mergePaperSpaceView(real: CadDocument, layoutId: string, edited:
     camera: real.camera,
     namedViews: real.namedViews,
     activeSpace: real.activeSpace,
-    layouts: real.layouts.map((l) => (l.id === layoutId ? { ...l, paperEntities: edited.entities } : l)),
+    layouts: real.layouts.map((l) => (l.id === layoutId ? sheetAfterEdit(real, l, edited) : l)),
   };
+}
+
+/**
+ * The sheet with the edited objects. A note or cloud written into the strip of Desk2D's title block is the user's own
+ * object, not a title block of the sheet's own: the sheet then keeps Desk2D's title block (`keepTitleBlock`), on
+ * screen, in PDF and in the saved file, also after opening it again.
+ */
+function sheetAfterEdit(real: CadDocument, sheet: LayoutConfig, edited: CadDocument): LayoutConfig {
+  const next: LayoutConfig = { ...sheet, paperEntities: edited.entities };
+  if (!sheet.showTitleBlock || sheet.keepTitleBlock || edited.entities === sheet.paperEntities) return next;
+  if (sheetHasOwnTitleArea(real, sheet)) return next;
+  return sheetHasOwnTitleArea({ ...real, blocks: edited.blocks, layers: edited.layers }, next) ? { ...next, keepTitleBlock: true } : next;
 }
 
 /**

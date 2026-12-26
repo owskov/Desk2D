@@ -114,6 +114,8 @@ import {
   PLACEBLOCK_FIELD_VALUES,
 } from '../engine/commandRunner';
 import { computeCommandPreviewInSpace, paperClickSelection, pickPaperEntityAt, runsOnSheet } from '../engine/paperCommands';
+import { paperSpaceView } from '@core/paperSpaceView';
+import type { LayoutConfig } from '@core/types';
 import {
   cursorCommaText,
   formatRectReadout,
@@ -1308,7 +1310,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     let rubberBands: { p1: Point2D; p2: Point2D; color?: string; dashed?: boolean }[] = [];
 
     // On a layout the cursor is in paper millimetres (model snaps do not apply there).
-    const effectiveCursor = doc.activeSpace !== 'model' ? cursorWorld : liveInference ? liveInference.point : snap ? snap.point : cursorWorld;
+    const effectiveCursor = doc.activeSpace !== 'model' ? (sheetCommand && snap ? snap.point : cursorWorld) : liveInference ? liveInference.point : snap ? snap.point : cursorWorld;
     if (lineEnd) {
       previewEntities = lineEnd.entities;
     } else if (activeGrip && effectiveCursor) {
@@ -1511,6 +1513,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       activePaneIdx,
       paneCameras,
       paperView,
+      paperDrawing: sheetCommand && !!activeCommand && !isObjectPickStep(activeCommand),
       inferredConstraints: liveInference?.inferred,
       hoveredConstraintId,
       selectedConstraintId: selectedConstraintHit?.constraint.id ?? null,
@@ -2040,7 +2043,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           const pl = paperSheetPlacement(size.width, size.height, layout, paperView);
           const mm = { x: (sp.x - pl.sx) / pl.pxPerMm, y: (pl.sy + pl.sheetH - sp.y) / pl.pxPerMm };
           setCursorWorld(mm);
-          onCursorMove(mm);
+          // A command drawing on the sheet snaps to the sheet's objects (OSNAP), else to its margin, title block and
+          // viewport frames, all in paper millimetres.
+          const res = sheetCommand && activeCommand && !isObjectPickStep(activeCommand) ? snapOnSheet(mm, layout, pl.pxPerMm) : null;
+          setSnap(res);
+          onCursorMove(res?.point ?? mm);
         }
       }
       return;
@@ -2266,7 +2273,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       activeCommand.blockXref?.kind === 'attdef' ||
       (activeCommand.name === 'LIST' && activeCommand.mode === 'SELECT'));
   // papirrum-skriv: a command that works on the sheet's own objects gets its clicks in paper millimetres.
-  const sheetCommand = runsOnSheet(doc, activeCommand?.name);
+  const sheetCommand = runsOnSheet(doc, activeCommand?.name) ||
+    (doc.activeSpace !== 'model' && activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'mtext-point');
+  /** OSNAP on the sheet's objects, else the sheet's own corners, margin, title block and viewport frames. */
+  const snapOnSheet = (mm: Point2D, layout: LayoutConfig, pxPerMm: number): SnapResult => {
+    const view = paperSpaceView(doc);
+    const res = resolveSnap(mm, buildSnapDoc(view ?? doc, false, activeCommand), pxPerMm, activeCommand?.basePoint ?? null,
+      [], undefined, null);
+    if (res.kind && res.kind !== 'grid') return res;
+    if (!doc.settings.osnapEnabled) return res;
+    const sheet = snapPaperPoint(mm, layout, 8 / pxPerMm);
+    return sheet.kind === 'corner' ? { ...res, point: sheet.point, kind: 'endpoint' } : res;
+  };
 
   const handleMouseDown = (e: React.MouseEvent) => {
     // A field in Properties or another side panel still has the focus: save its value on the object it was typed for
@@ -2317,7 +2335,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const layout = doc.layouts?.find((l) => l.id === doc.activeSpace);
         if (layout) {
           const pl = paperSheetPlacement(size.width, size.height, layout, paperView);
-          onCommandPoint({ x: (sp.x - pl.sx) / pl.pxPerMm, y: (pl.sy + pl.sheetH - sp.y) / pl.pxPerMm }, 6 / pl.pxPerMm);
+          const mm = { x: (sp.x - pl.sx) / pl.pxPerMm, y: (pl.sy + pl.sheetH - sp.y) / pl.pxPerMm };
+          const snapped = sheetCommand && activeCommand && !isObjectPickStep(activeCommand) ? snapOnSheet(mm, layout, pl.pxPerMm) : null;
+          onCommandPoint(snapped?.point ?? mm, 6 / pl.pxPerMm);
           return;
         }
       }
