@@ -5974,7 +5974,7 @@ body {
   text-overflow: ellipsis;
 }
 .nest-overview-table .col-ov-sheet {
-  width: 96px;
+  width: 140px;
 }
 .nest-overview-table .col-ov-mat {
   width: 122px;
@@ -6042,7 +6042,9 @@ body {
 .nest-ov-sheet-label {
   font-weight: 700;
   color: var(--text-main);
-  white-space: nowrap;
+  /* A row of identical sheets names its numbers ("Sheet 1–4 (identical)"); a narrow column wraps it, never cuts it. */
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .nest-overview-row.active .nest-ov-sheet-label {
   color: var(--accent);
@@ -6632,8 +6634,15 @@ body {
 .nest-status-text {
   font-size: 11px;
   color: var(--text-dim);
-  flex: 1;
-  min-width: 180px;
+  flex: 1 1 180px;
+  min-width: 0;
+  /* Long file names break inside the box; more than two lines go to the tooltip (nesting-tal-finpuds-01). */
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
 }
 .nest-footer-actions {
   display: flex;
@@ -6707,7 +6716,7 @@ body {
     width: 96px;
   }
   .nest-overview-table .col-ov-sheet {
-    width: 78px;
+    width: 104px;
   }
   .nest-overview-table .col-ov-yield {
     width: 68px;
@@ -6777,6 +6786,30 @@ body {
   .nest-studio-footer {
     padding: 5px 10px;
     gap: 6px;
+  }
+}
+
+/* Very low windows, e.g. 1280 × 720 at 200 % zoom (640 × 360): the header, settings and bottom bar give way and
+   scroll with the dialog, so the parts, sheets and overview keep a usable height (nesting-tal-finpuds-01). */
+@media (max-height: 500px) {
+  .nest-studio-modal {
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+  .nest-studio-modal > * {
+    flex-shrink: 0;
+  }
+  .nest-studio-modal > .nest-studio-body {
+    flex: 0 0 auto;
+    height: max(240px, calc(100vh - 44px));
+    height: max(240px, calc(100dvh - 44px));
+  }
+}
+@media (max-height: 500px) and (max-width: 980px) {
+  /* Stacked panes: one scroll for the whole dialog, so scrolling to the overview moves the header away. */
+  .nest-studio-modal > .nest-studio-body {
+    height: auto;
+    overflow: visible;
   }
 }
 

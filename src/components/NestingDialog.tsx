@@ -5093,7 +5093,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
         {/* Footer Action Bar */}
         <div className="modal-footer nest-studio-footer">
-          <div className="nest-status-text" data-testid="nest-status" role="status" aria-live="polite">
+          <div className="nest-status-text" data-testid="nest-status" role="status" aria-live="polite" title={statusMsg || undefined}>
             {statusMsg || (composite.parts.length > 0 && totalRequestedCopies > 0 && !previewResult && previewInvalidReason === null ? __tr('Preparing sheet preview…') : __tr('Ready.', 'nest'))}
           </div>
           <div className="nest-footer-actions">
