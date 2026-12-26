@@ -16,10 +16,13 @@ function untranslated(code: string) {
   function visit(n: ts.Node) {
     if (ts.isJsxText(n) && /[a-z]/i.test(n.text)) hits.push(n.text.trim());
     if (ts.isCallExpression(n) && ['tr', 'trFmt'].includes(n.expression.getText(file))) {
-      const [phrase, context] = n.arguments;
-      if (ts.isStringLiteral(phrase)) {
+      const phrase = n.arguments[0];
+      const context = n.arguments[n.expression.getText(file) === 'trFmt' ? 2 : 1];
+      if (phrase && ts.isStringLiteral(phrase)) {
         const key = context && ts.isStringLiteral(context) ? context.text + '::' + phrase.text : phrase.text;
         if (!Object.hasOwn(en, key)) hits.push(key);
+      } else {
+        hits.push(n.getText(file));
       }
       return;
     }

@@ -30,7 +30,7 @@ export function WorkingDrawingDialog({doc,otherDocs,otherTabIds,selectedIds,onCl
   const { tr, lang } = useUiI18n();
   const display = (text:string) => sheetMessage(text,lang);
   const styleLabel:Record<string,string>={
-    paper:tr('Paper size'), orientation:tr('Orientation'), scale:tr('Scale'), tick:tr('Tick Style'),
+    paper:tr('Paper size'), orientation:tr('Orientation'), scale:tr('Scale','paper'), tick:tr('Tick Style'),
     layer:tr('Dimension layer'), precision:tr('Decimals'), borderMm:tr('Border (mm)'),
     paperTextMm:tr('Text on paper (mm)'), holeTable:tr('Hole table'), language:tr('Sheet language'),
     strategy:tr('Dimensions'), datum:tr('XY origin'),

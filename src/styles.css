@@ -13177,7 +13177,7 @@ div.ribbon-smart-wide {
    Wave 1B: Plot PDF 2-Column Live Preview, Layer States in Layers, Array Preview
    ========================================================================== */
 .modal-card:has(.sheet-editor) { width: min(1160px, 95vw); }
-.sheet-editor { display: grid; grid-template-columns: minmax(270px, 30%) 1fr; height: min(690px, 74vh); min-height: 0; overflow: auto; }
+.sheet-editor { display: grid; grid-template-columns: minmax(270px, 32%) minmax(0, 1fr); height: min(690px, 74vh); min-height: 0; overflow: auto; }
 .sheet-editor section { overflow: auto; padding: 14px; overflow-wrap: anywhere; }
 .sheet-editor :is(.sheet-checks, [role=alert], .btn-secondary) { white-space: normal; overflow-wrap: anywhere; }
 .sheet-editor label { display: grid; gap: 4px; margin-bottom: 10px; min-width: 0; color: var(--text-dim); }

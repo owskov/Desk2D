@@ -6895,7 +6895,7 @@
   "Used by CUTLIST (Output › Cut List). Empty fields use the material and thickness you pick when running CUTLIST.": "Usado por CUTLIST (Salida › Lista de corte). Los campos vacíos usan el material y el espesor que elija al ejecutar CUTLIST.",
   "Used by the next GRADIENT fills. Both commands find the area the same way: click inside it, holes are kept, and the fill follows its outline when the shape is edited.": "Usado por los próximos rellenos GRADIENT. Ambos comandos detectan el área igual: haga clic dentro, los huecos se conservan y el relleno sigue su contorno al editar la forma.",
   "Used when the sheet has no viewports": "Usado cuando el plano no tiene ventanas gráficas",
-  "Uses a coordinate table. Values left or below the origin are negative.": "Usa una tabla de coordenadas. Los valores a la izquierda o debajo del origen son negativos.",
+  "Uses a coordinate table. Values left or below the origin are negative.": "Se usa una tabla de coordenadas. Los valores a la izquierda o debajo del origen son negativos.",
   "Utilities": "Utilidades",
   "Validate .LFF Stroke Font": "Validar fuente de trazo .LFF",
   "value": "valor",
