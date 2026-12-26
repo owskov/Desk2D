@@ -2886,6 +2886,37 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           await page.keyboard.press('F2');
           await msg.waitFor({ timeout: 3000 });
 
+          // 1280x800 at 200% zoom leaves 640x400 CSS pixels. The two edge tabs now float
+          // over the viewport, so a canvas-only bounds check cannot detect obscured text.
+          if (viewport.width === 1280) {
+            await page.getByTestId('dock-tab-props').click();
+            const panel = page.locator('[data-side-panel="props"]');
+            await panel.waitFor({ timeout: 3000 });
+            await page.waitForFunction(() => {
+              const props = document.querySelector('[data-side-panel="props"]')?.getBoundingClientRect();
+              const card = document.querySelector('[data-testid="app-message"]')?.getBoundingClientRect();
+              return props && card && card.width > 0 && card.left >= props.right;
+            }, null, { timeout: 3000 });
+            await page.getByTestId('app-message-link').click({ trial: true, timeout: 3000 });
+            await page.getByTestId('cli-input').click();
+            await panel.waitFor({ state: 'hidden', timeout: 3000 });
+            await page.setViewportSize({ width: 640, height: 400 });
+            await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            const compact = await msg.evaluate((el) => {
+              const card = el.getBoundingClientRect();
+              const canvas = document.querySelector('[data-testid="cad-viewport"]').getBoundingClientRect();
+              const rails = [...document.querySelectorAll('.dock-edge-rail')].map((e) => e.getBoundingClientRect());
+              return {
+                visible: card.width > 0 && card.height > 0 && card.top >= canvas.top && card.bottom <= canvas.bottom,
+                overlaps: rails.some((r) => card.left < r.right && card.right > r.left && card.top < r.bottom && card.bottom > r.top),
+                horizontal: el.scrollWidth > el.clientWidth + 1,
+              };
+            });
+            if (!compact.visible || compact.overlaps || compact.horizontal) problems.push('narrow viewport: ' + JSON.stringify(compact));
+            await page.getByTestId('app-message-dismiss').click({ trial: true, timeout: 3000 });
+            await page.setViewportSize(viewport);
+          }
+
           // Keyboard: Alt+M from the command line moves into the message, Esc closes it and focus is back in the command line.
           await page.getByTestId('cli-input').click();
           await page.keyboard.press('Alt+M');

@@ -52,13 +52,30 @@ export function AppMessageNotice({ message, lang, onNotNow, onDismiss, onOpenLin
     const el = ref.current;
     const host = el?.offsetParent;
     if (!el || !(host instanceof HTMLElement)) return;
+    const workspace = document.querySelector<HTMLElement>('.cad-workspace');
+    const edges = () => workspace?.querySelectorAll<HTMLElement>(':scope > .dock-edge-rail, :scope > [data-side-panel]');
     const place = () => {
       const canvas = document.querySelector<HTMLElement>('[data-testid="cad-viewport"]');
       if (!canvas) return;
       const h = host.getBoundingClientRect();
       const c = canvas.getBoundingClientRect();
-      const left = Math.max(0, c.left);
-      const width = Math.min(c.right, window.innerWidth) - left;
+      let left = Math.max(0, c.left);
+      let right = Math.min(c.right, window.innerWidth);
+      // Flyouts and phone edge tabs overlay the viewport without resizing it.
+      edges()?.forEach((panel) => {
+        const r = panel.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        if (panel.matches('.left-rail, .left-dock')) left = Math.max(left, r.right);
+        if (panel.matches('.right-rail, .right-dock')) right = Math.min(right, r.left);
+      });
+      // Auto-hide can close a flyout between pointerdown and click. Keep the target still
+      // while the pointer is over it, provided the old position still fits.
+      const current = el.getBoundingClientRect();
+      if (el.matches(':hover') && current.width && current.left >= left && current.right <= right) {
+        left = current.left - 6;
+        right = current.right + 6;
+      }
+      const width = right - left;
       const bottom = Math.min(c.bottom, h.top, window.innerHeight);
       const height = bottom - Math.max(c.top, 0);
       // Keep the entire scrollable card inside the visible canvas, including at high browser zoom.
@@ -68,14 +85,28 @@ export function AppMessageNotice({ message, lang, onNotNow, onDismiss, onOpenLin
       el.style.setProperty('--app-message-height', `${Math.max(0, height - 12)}px`);
       el.hidden = height < 56 || width < 110;
     };
-    place();
-    const canvas = document.querySelector<HTMLElement>('[data-testid="cad-viewport"]');
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
-    if (canvas) observer?.observe(canvas);
-    observer?.observe(host);
+    const changes = new MutationObserver(observeLayout);
+    function observeLayout() {
+      observer?.disconnect();
+      changes.disconnect();
+      if (workspace) changes.observe(workspace, { childList: true });
+      const canvas = document.querySelector<HTMLElement>('[data-testid="cad-viewport"]');
+      if (canvas) observer?.observe(canvas);
+      if (host) observer?.observe(host);
+      edges()?.forEach((panel) => {
+        observer?.observe(panel);
+        changes.observe(panel, { attributes: true, attributeFilter: ['class'] });
+      });
+      place();
+    }
+    observeLayout();
+    el.addEventListener('pointerleave', place);
     window.addEventListener('resize', place);
     return () => {
       observer?.disconnect();
+      changes.disconnect();
+      el.removeEventListener('pointerleave', place);
       window.removeEventListener('resize', place);
     };
   }, []);

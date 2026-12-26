@@ -7603,6 +7603,14 @@ body {
 .app-message-notice[hidden] { display: none; }
 .app-message-notice > * { flex: none; min-width: 0; }
 .app-message-notice .sw-update-banner__btn { white-space: normal; max-width: 100%; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  /* Leave room for actions on short canvases at high zoom. */
+  .cad-cli > .app-message-notice {
+    padding: 4px 8px;
+    gap: 3px;
+  }
+  .cad-cli > .app-message-notice .sw-update-banner__text { gap: 0; }
+}
 .app-message-notice .sw-update-banner__text { display: flex; flex-direction: column; gap: 2px; }
 .app-message-notice .sw-update-banner__actions { flex-wrap: wrap; justify-content: flex-start; }
 .app-message-notice__from { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-dim); }
