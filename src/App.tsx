@@ -7564,12 +7564,28 @@ export const App: React.FC = () => {
     },
     [appendLogs, dialog, saveDefaults, uiLang],
   );
-  // The chosen language could not be fetched at start, so the window is in English: say why, once.
-  const startupLanguageNoticeShown = useRef(false);
+  // A language chosen but not loaded yet (Settings › Save, or one that could not be fetched at start): fetch it now and
+  // show it. Only when it cannot be fetched (offline, never stored) say why, once per language.
+  const [, setLanguageLoadTick] = useState(0);
+  const languageNoticeShown = useRef(new Set<AppLanguage>());
+  const languageStartChecked = useRef(false);
   useEffect(() => {
-    if (startupLanguageNoticeShown.current || chosenUiLang === uiLang) return;
-    startupLanguageNoticeShown.current = true;
-    setFileNotice(startupLanguageUnavailableNotice(chosenUiLang));
+    const atStart = !languageStartChecked.current;
+    languageStartChecked.current = true;
+    if (chosenUiLang === uiLang) return;
+    let live = true;
+    void loadAppLanguage(chosenUiLang).then((loaded) => {
+      if (!live) return;
+      if (loaded) {
+        rememberLanguageForOffline(chosenUiLang);
+        setLanguageLoadTick((n) => n + 1);
+        return;
+      }
+      if (languageNoticeShown.current.has(chosenUiLang)) return;
+      languageNoticeShown.current.add(chosenUiLang);
+      setFileNotice(atStart ? startupLanguageUnavailableNotice(chosenUiLang) : languageUnavailableNotice(chosenUiLang, uiLang));
+    });
+    return () => { live = false; };
   }, [chosenUiLang, uiLang]);
 
   const handleToggleLanguage = useCallback(() => {
