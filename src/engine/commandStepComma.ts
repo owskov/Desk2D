@@ -55,8 +55,8 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
 
     case 'OFFSET':
       // Step 0 (initial distance or picking next object / typing new distance) expects a distance when typed;
-      // step 1 ("Click side to offset") expects a side point.
-      return step === 0 && (!state.entityIds || state.entityIds.length === 0) ? 'number-only' : 'point';
+      // mode LAYER expects Source/Current keyword, and step 1 ("Click side to offset") expects a side point.
+      return step === 0 && mode !== 'LAYER' && (!state.entityIds || state.entityIds.length === 0) ? 'number-only' : 'point';
 
     case 'CIRCLE':
       if (mode === 'TTR' && step === 2) return 'number-only';
@@ -95,9 +95,15 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
       return mode && ARRAY_NUMBER_MODES.has(mode) ? 'number-only' : 'point';
 
     case 'LENGTHEN':
-      return mode === 'WAIT_DELTA' || mode === 'WAIT_PERCENT' || mode === 'WAIT_TOTAL' ? 'number-only' : 'point';
+      // WAIT_* steps expect ONLY one number (Delta/Percent/Total value).
+      // Once a value is active (delta/percent/total), typed coordinates (9.5,0 or 9,5;0) pick objects
+      // while plain numbers still update the active value.
+      return state.mode?.startsWith('WAIT_') ? 'number-only' : 'point';
 
     case 'TEXT':
+      // Height (step 2) and rotation (step 3) after the start point (tekst-i-drejet-ucs-01): one number, or a click
+      // whose distance or direction from the start point gives it (TEXT_HEIGHT_STEP / TEXT_ROTATION_STEP).
+      if (step === 2 || step === 3) return 'number-or-point';
       return step === 0 && mode === 'H' ? 'number-only' : 'point';
 
     case 'ARCTEXT':
@@ -116,7 +122,8 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
       return mode === 'WAIT_W' ? 'number-only' : 'point';
 
     case 'UCS':
-      return mode === 'ANG' ? 'number-only' : 'point';
+      // ANG: the angle from the world X axis; ZROT: UCS Z, the turn of the current UCS (tekst-i-drejet-ucs-01).
+      return mode === 'ANG' || mode === 'ZROT' ? 'number-only' : 'point';
 
     case 'XLINE':
       return mode === 'A_WAIT' ? 'number-only' : 'point';
@@ -173,6 +180,7 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
       return mode === 'TOL' ? 'number-only' : 'point';
 
     case 'CANNOSCALE':
+    case 'DIMSCALE':
       return 'number-only';
 
     default:

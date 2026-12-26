@@ -74,6 +74,8 @@ import {
 } from '@parametric/index';
 import { sketchDimBoxLabelKey, sketchDimValueBoxInfo } from '../engine/sketchDimCommands';
 import { SketchDimValueBox } from './SketchDimValueBox';
+import { BlockFieldValueBox } from './BlockFieldValueBox';
+import { perCopyBlockFields } from '@core/blockFieldEntry';
 import {
   BADGE_FONT_SANS,
   computeTiledViewportRects,
@@ -103,11 +105,13 @@ import {
   isRotateAngleStep,
   cursorValueKind,
   scaleFactorFromDrag,
+  PLACEBLOCK_FIELD_VALUES,
 } from '../engine/commandRunner';
 import { pickPaperBlockAt } from '../engine/blockXrefCommands';
 import { cursorCommaText, normalizeCursorNumber, resolveCursorEntry } from '../engine/cursorEntry';
 import { computePaperSheetTransform, normalizePaperRect, paperMmToScreen, screenToPaperMm, snapPaperPoint, viewportOverlap, VIEWPORT_SCALE_PRESETS } from '@core/paperSheet';
 import { useUiI18n } from './UiLanguageContext';
+import { focusNewField } from './focusNewField';
 import { selectedWireConnection, selectedWireNumbers } from '@niche/index';
 import { trFmt } from '@core/i18n';
 import { finishSidePanelEdit } from '../libs/ui/panelFieldCommit';
@@ -189,6 +193,10 @@ interface CadCanvasProps {
   onCommandInput?: (input: string, inputMeta?: CommandPointMeta) => void;
   onFinishOrRepeat: () => void;
   onCancelCommand: () => void;
+  /** INSERT's value box at the copy just placed: Enter (or the "ask" tick) writes the values (insert-feltvaerdier-01). */
+  onPlaceFieldValues?: (values: Record<string, string>, stopAsking: boolean) => void;
+  /** Values typed in that box but not yet confirmed, so a click that places the next copy keeps them. */
+  onPlaceFieldDraft?: (values: Record<string, string> | null) => void;
   onGripCommit: (entityId: string, gripId: string, newPos: Point2D) => void;
   onDynamicGripCommit: (entityId: string, gripId: string, newPos: Point2D) => void;
   onUpdateConstraint?: (
@@ -275,6 +283,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onCommandInput,
   onFinishOrRepeat,
   onCancelCommand,
+  onPlaceFieldValues,
+  onPlaceFieldDraft,
   onGripCommit,
   onDynamicGripCommit,
   onUpdateConstraint,
@@ -849,20 +859,32 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
   }, [activeCommand?.pointModifier]);
 
-  // A drag-box started in a "select objects" step of a command (released on the canvas → handleMouseUp).
+  // A box started in a "select objects" step of a command: drag-release (>12 px) OR click-click (second corner click).
   const commandBoxRef = useRef(false);
+  const commandBoxPinnedRef = useRef(false);
+  const commandBoxShiftRef = useRef(false);
   const startingPartWindow = activeCommand?.name === 'SMARTDIM' &&
     (activeCommand.mode === 'SELECT_W' || activeCommand.mode === 'SELECT_C') && !activeCommand.points.length;
   const startingStretchWindow =
     (activeCommand?.name === 'STRETCH' && activeCommand.points.length === 0) ||
     (activeCommand?.name === 'MSTRETCH' && activeCommand.mode === 'WINDOWS' && (activeCommand.clickPoints?.length ?? 0) % 2 === 0);
   useEffect(() => {
-    // The command ended or moved on (Enter, Esc, chip) while a drag-box was open: drop the box.
-    if (commandBoxRef.current && activeCommand?.mode !== 'SELECT' && !startingPartWindow && !startingStretchWindow) {
+    // The command ended or moved on (Enter, Esc, chip) while a drag/click box was open: drop the box.
+    if ((commandBoxRef.current || commandBoxPinnedRef.current) && activeCommand?.mode !== 'SELECT' && !startingPartWindow && !startingStretchWindow) {
       commandBoxRef.current = false;
+      commandBoxPinnedRef.current = false;
+      commandBoxShiftRef.current = false;
       setSelectionBox(null);
     }
   }, [activeCommand, startingPartWindow, startingStretchWindow]);
+  useEffect(() => {
+    // Clear an open click-click selection box when a CLI/chip pick (ALL/L/P) changes the selection set.
+    if (commandBoxPinnedRef.current) {
+      commandBoxPinnedRef.current = false;
+      commandBoxShiftRef.current = false;
+      setSelectionBox(null);
+    }
+  }, [activeCommand?.entityIds]);
 
   // Clear stuck PowerTrim drag if mouseup occurs outside the canvas
   useEffect(() => {
@@ -874,6 +896,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       // Released outside the canvas (canvas mouseup clears the ref first): cancel the command drag-box.
       if (commandBoxRef.current) {
         commandBoxRef.current = false;
+        commandBoxShiftRef.current = false;
         setSelectionBox(null);
       }
     };
@@ -939,6 +962,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       if (ae === dynDistRef.current || ae === dynAngRef.current) return;
       // Only capture when focus is on the document body or inside the canvas (never hijack buttons, panels, or inputs!)
       if (ae && ae !== document.body && !containerRef.current?.contains(ae)) return;
+      // A text field on the drawing (the value box of a new block copy) keeps its own digits and Tab.
+      if (ae instanceof HTMLInputElement || ae instanceof HTMLTextAreaElement || ae instanceof HTMLSelectElement || (ae instanceof HTMLElement && ae.isContentEditable)) return;
       const isTab = e.key === 'Tab';
       const isNumLead = e.key.length === 1 && /^[0-9.\-]$/.test(e.key);
       if (!isTab && !isNumLead) return;
@@ -1263,7 +1288,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         if (activeGrip.isDynamic && target.type === 'insert') {
           previewEntities = [applyDynamicGripAction(target, activeGrip.gripId, effectiveCursor, doc)];
         } else {
-          const moved = applyEntityGripMove(target, activeGrip.gripId, effectiveCursor);
+          const moved = applyEntityGripMove(target, activeGrip.gripId, effectiveCursor, doc);
           // Live parametric grip drag preview: component-scoped + compacted solve matching solveConstraintsSafe 1:1!
           previewEntities = solveGripPreviewComponent(doc, target, moved);
         }
@@ -1321,12 +1346,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       lassoOrFence = { points: pts, mode: lMode };
     }
 
-    const overlayDoc =
+    const ghostBlocks =
       activeCommand?.pendingBlockDef && activeCommand.pendingText && !renderDoc.blocks[activeCommand.pendingText]
-        ? {
-            ...renderDoc,
-            blocks: { ...renderDoc.blocks, [activeCommand.pendingText]: activeCommand.pendingBlockDef },
-          }
+        ? { ...renderDoc.blocks, [activeCommand.pendingText]: activeCommand.pendingBlockDef }
+        : renderDoc.blocks;
+    // A My Blocks entry also brings the blocks it holds (ghost shows them before the first stamp writes them).
+    const overlayDoc =
+      activeCommand?.pendingBlockDefs || ghostBlocks !== renderDoc.blocks
+        ? { ...renderDoc, blocks: { ...ghostBlocks, ...(activeCommand?.pendingBlockDefs ?? {}) } }
         : renderDoc;
 
     let effectiveSelectionBox = selectionBox;
@@ -1708,10 +1735,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           }
         }
       }
-      for (const g of getEntityGrips(e)) {
+      // Take the nearest grip in reach, not the first: a dimension's value grip can sit close to its line grip.
+      let best: ActiveGripState | null = null;
+      let bestD = 8;
+      for (const g of getEntityGrips(e, doc)) {
         const gs = paneWorldToScreen(g.point, pane);
-        if (Math.hypot(gs.x - sp.x, gs.y - sp.y) <= 8) return g;
+        const d = Math.hypot(gs.x - sp.x, gs.y - sp.y);
+        if (d <= bestD) {
+          best = g;
+          bestD = d;
+        }
       }
+      if (best) return best;
     }
     return null;
   };
@@ -2351,21 +2386,46 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         };
         return;
       }
+      if (selectionBox && commandBoxPinnedRef.current && activeCommand.mode === 'SELECT') {
+        commandBoxPinnedRef.current = false;
+        const wasShift = e.shiftKey || commandBoxShiftRef.current;
+        commandBoxShiftRef.current = false;
+        const startSp = paneWorldToScreen(selectionBox.startWorld, targetPane);
+        const meta: CommandPointMeta | undefined =
+          Math.hypot(sp.x - startSp.x, sp.y - startSp.y) > 3
+            ? {
+                selectBoxTo: wp,
+                selectBoxCrossing: sp.x < startSp.x,
+                ...(wasShift ? { shiftKey: true } : {}),
+              }
+            : wasShift
+              ? { shiftKey: true }
+              : undefined;
+        onCommandPoint(selectionBox.startWorld, pickTol, meta);
+        setSelectionBox(null);
+        return;
+      }
       if (commandBoxRef.current) {
         commandBoxRef.current = false;
+        commandBoxShiftRef.current = false;
         setSelectionBox(null);
       }
       if (startingPartWindow || startingStretchWindow || (activeCommand.mode === 'SELECT' && isObjectPickStep(activeCommand) && !findEntityAtWorld(wp, paneCam.zoom))) {
-        // Empty spot in a "select objects" step (or STRETCH/MSTRETCH window corner): drag = box, plain click = corner/pick.
+        // Empty spot in a "select objects" step (or STRETCH/MSTRETCH window corner): drag = box, plain click = click-click box or corner/pick.
         commandBoxRef.current = true;
+        commandBoxShiftRef.current = e.shiftKey;
         setSelectionBox({ startWorld: wp, endWorld: wp, crossing: startingStretchWindow });
         return;
       }
       const modHeld = e.ctrlKey || e.metaKey;
       if (isObjectPickStep(activeCommand) || activeCommand.name === 'ZOOM') {
         // Object-pick step: pass raw world click coordinate so OSNAP never hijacks rim picks,
-        // while preserving Ctrl/Cmd suppression for FILLET/CHAMFER corner inference!
-        onCommandPoint(wp, pickTol, modHeld ? { suppressConstraints: true } : undefined);
+        // while preserving Ctrl/Cmd suppression for FILLET/CHAMFER corner inference and Shift for deselect!
+        const pickMeta: CommandPointMeta | undefined =
+          modHeld || e.shiftKey
+            ? { ...(modHeld ? { suppressConstraints: true } : {}), ...(e.shiftKey ? { shiftKey: true } : {}) }
+            : undefined;
+        onCommandPoint(wp, pickTol, pickMeta);
       } else {
         // Point-entry step: resolve snap freshly against THIS clicked pane's camera & honor one-shot OSNAP override!
         const cmdSnapDoc = buildSnapDoc(doc, placingLeaderTip);
@@ -2473,12 +2533,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             c.parameterName?.trim() ||
             (c.targetValue !== undefined ? String(c.targetValue) : ''),
         );
-        if (again || e.detail >= 2) {
-          window.setTimeout(() => {
-            badgeInputRef.current?.focus();
-            badgeInputRef.current?.select();
-          }, 0);
-        }
+        if (again || e.detail >= 2) focusNewField(() => badgeInputRef.current, true);
       }
       return;
     }
@@ -2596,15 +2651,30 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const startSp = paneWorldToScreen(selectionBox.startWorld, pane);
       const paneCam = getPaneCamera(pane);
       const pickTol = 10 / Math.max(paneCam.zoom, 1e-6);
+      const isShiftBox = e.shiftKey || commandBoxShiftRef.current;
       if (Math.hypot(sp.x - startSp.x, sp.y - startSp.y) > 12) {
+        commandBoxShiftRef.current = false;
         onCommandPoint(selectionBox.startWorld, pickTol, {
           selectBoxTo: paneScreenToWorld(sp, pane),
           selectBoxCrossing: startingStretchWindow ? true : sp.x < startSp.x,
+          ...(isShiftBox ? { shiftKey: true } : {}),
         });
+        setSelectionBox(null);
+      } else if (activeCommand?.mode === 'SELECT' && !startingPartWindow && !startingStretchWindow) {
+        const block = pickBestEntity(doc, selectionBox.startWorld, 0, (ent) => ent.type === 'insert', true);
+        if (block) {
+          commandBoxShiftRef.current = false;
+          onCommandPoint(selectionBox.startWorld, pickTol, isShiftBox ? { shiftKey: true } : undefined);
+          setSelectionBox(null);
+        } else {
+          // Plain click on empty space in SELECT mode keeps the box open for click-click Window/Crossing selection.
+          commandBoxPinnedRef.current = true;
+        }
       } else {
-        onCommandPoint(selectionBox.startWorld, pickTol);
+        commandBoxShiftRef.current = false;
+        onCommandPoint(selectionBox.startWorld, pickTol, isShiftBox ? { shiftKey: true } : undefined);
+        setSelectionBox(null);
       }
-      setSelectionBox(null);
       return;
     }
     // Also allow drag-release box selection if dragged > 12px!
@@ -2634,7 +2704,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // Attach a non-passive native wheel listener so Ctrl+wheel / trackpad pinch can reliably call preventDefault()!
   const wheelHandlerRef = useRef<(e: WheelEvent) => void>(() => {});
   wheelHandlerRef.current = (e: WheelEvent) => {
-    if (e.target instanceof Element && e.target.closest('.compare-results-panel')) return;
+    if (e.target instanceof Element && e.target.closest('.compare-results-panel, .command-outcome-details')) return;
     e.preventDefault();
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -2682,6 +2752,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     // FR-018: Native 2-finger touch pan & midpoint-anchored pinch-zoom + palm rejection support
     const onTouchStart = (e: TouchEvent) => {
+      if (e.target instanceof Element && e.target.closest('.compare-results-panel, .command-outcome-details')) return;
       if (e.touches.length === 2) {
         e.preventDefault();
         const t0 = e.touches[0], t1 = e.touches[1];
@@ -2747,6 +2818,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
     setOsnapMenu(null);
     if (activeCommand) {
+      if (commandBoxRef.current || commandBoxPinnedRef.current) {
+        commandBoxRef.current = false;
+        commandBoxPinnedRef.current = false;
+        commandBoxShiftRef.current = false;
+        setSelectionBox(null);
+      }
       onFinishOrRepeat();
       return;
     }
@@ -3026,6 +3103,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     && Math.abs(cursorScreen.x - size.width / 2) < 300;
   const promptName = activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'array-center' ? 'ARRAY'
     : activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'array-path' ? 'ARRAYPATH'
+    : activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'plot-window' ? 'PLOT WINDOW'
     : activeCommand?.name;
   const arrayPrompt = promptName === 'ARRAY' || promptName === 'ARRAYEDIT' || promptName === 'ARRAYPATH';
 
@@ -3427,6 +3505,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           </div>
         )}
 
+        {activeGrip?.gripId === 'text' && !activeCommand && (
+          // The value of a dimension moves click by click: say where the second click goes (maal-tekst-udenfor-01).
+          <div className="canvas-command-banner drafting-prompt" role="status" data-testid="dim-value-grip-prompt">
+            <span className="cmd-prompt">{__tr("Click where the value should go. Esc cancels.")}</span>
+          </div>
+        )}
+
         {activeCommand && doc.activeSpace === 'model' && (
           <div
             className={`canvas-command-banner drafting-prompt${cornerTool && !splitView ? ' fillet-prompt' : ''}${activeCommand.notice ? ' has-notice' : ''}${arrayPrompt ? ' array-prompt' : (nearPrompt && activeCommand.name !== 'ROTATE') || (filletPicked && filletSlot === 'see-through') ? ' clear-target' : ''}`}
@@ -3583,6 +3668,56 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
       {!referenceDirection && dynamicEditor}
 
+      {doc.activeSpace === 'model' &&
+        !doc.settings.suppressCursorBadges &&
+        cursorScreen &&
+        activeCommand?.name === 'ERASE' &&
+        activeCommand.mode === 'SELECT' && (() => {
+          const eraseCount = activeCommand.entityIds?.length ?? 0;
+          const hintText =
+            eraseCount === 0
+              ? __tr('0 selected · Enter to erase')
+              : eraseCount === 1
+                ? __tr('1 selected · Enter to erase')
+                : trFmt('{count} selected · Enter to erase', { count: eraseCount }, uiLang);
+          const estW = Math.min(260, Math.max(150, hintText.length * 7 + 16));
+          const estH = 24;
+          const gap = 18;
+          const margin = 8;
+          const left =
+            cursorScreen.x + gap + estW <= size.width - margin
+              ? Math.max(margin, cursorScreen.x + gap)
+              : Math.max(margin, cursorScreen.x - gap - estW);
+          const top =
+            cursorScreen.y + gap + estH <= size.height - margin
+              ? Math.max(margin, cursorScreen.y + gap)
+              : Math.max(margin, cursorScreen.y - gap - estH);
+          const isLight = theme === 'light';
+          return (
+            <div
+              data-testid="erase-cursor-hint"
+              style={{
+                position: 'absolute',
+                left,
+                top,
+                zIndex: 35,
+                pointerEvents: 'none',
+                whiteSpace: 'nowrap',
+                background: isLight ? 'rgba(255, 255, 255, 0.94)' : 'rgba(15, 23, 42, 0.92)',
+                color: isLight ? '#0f172a' : '#e2e8f0',
+                border: `1px solid ${eraseCount > 0 ? '#f87171' : '#38bdf8'}`,
+                borderRadius: 4,
+                padding: '2px 7px',
+                fontSize: 11,
+                fontWeight: 500,
+                boxShadow: '0 2px 6px rgba(0,0,0,0.22)',
+              }}
+            >
+              {hintText}
+            </div>
+          );
+        })()}
+
       {/* FR-017: Shift + Right-Click One-Shot OSNAP Override Menu */}
       {osnapMenu && (
         <div
@@ -3666,6 +3801,32 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             action={sd.error ? { label: paramMsg('sdChipDriven', undefined, uiLang), onClick: () => onCommandInput?.('DRIVEN') } : undefined}
             avoid={sketchConflictScreenRect(sd.blockers)}
             testId="sketch-dim-place-box"
+          />
+        );
+      })()}
+
+      {/* INSERT value box at the copy just placed (insert-feltvaerdier-01). */}
+      {doc.activeSpace === 'model' && activeCommand?.name === 'PLACEBLOCK' && activeCommand.mode === PLACEBLOCK_FIELD_VALUES &&
+        onPlaceFieldValues && onPlaceFieldDraft && (() => {
+        const id = activeCommand.entityIds?.[0];
+        const ins = id ? doc.entities.find((e) => e.id === id) : undefined;
+        if (!ins || ins.type !== 'insert') return null;
+        const fields = perCopyBlockFields(doc.blocks[ins.blockName]);
+        if (!fields.length) return null;
+        const s = paneWorldToScreen(ins.position, getActivePane());
+        return (
+          <BlockFieldValueBox
+            key={ins.id}
+            x={s.x}
+            y={s.y}
+            width={size.width}
+            height={size.height}
+            copyNumber={activeCommand.step}
+            fields={fields}
+            values={ins.attributes ?? {}}
+            onSubmit={onPlaceFieldValues}
+            onDraft={onPlaceFieldDraft}
+            onCancel={onCancelCommand}
           />
         );
       })()}
@@ -3910,10 +4071,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                         shown,
                         ...(ok ? { exact: exactValueText(measured) } : {}),
                       });
-                      window.setTimeout(() => {
-                        quickDimInputRef.current?.focus();
-                        quickDimInputRef.current?.select();
-                      }, 0);
+                      focusNewField(() => quickDimInputRef.current, true);
                     }
                   }}
                 >

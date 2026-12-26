@@ -94,6 +94,192 @@ export function paperMmToScreen(mm: Point2D, t: PaperSheetTransform): Point2D {
   };
 }
 
+/** Millimetres per model drawing unit. */
+export function docUnitToMm(units: CadDocument['settings']['units']): number {
+  switch (units) {
+    case 'in':
+      return 25.4;
+    case 'ft':
+      return 304.8;
+    case 'cm':
+      return 10;
+    case 'm':
+      return 1000;
+    default:
+      return 1;
+  }
+}
+
+/**
+ * Normalize a viewport view twist angle to `(-π, π]` radians CCW, snapping tiny/zero values to exact `0`
+ * so unrotated viewports keep the zero-overhead unrotated fast path.
+ */
+export function normalizeViewportTwistRad(rad?: number): number {
+  if (typeof rad !== 'number' || !Number.isFinite(rad)) return 0;
+  const twoPi = Math.PI * 2;
+  let a = ((rad % twoPi) + twoPi) % twoPi;
+  if (a > Math.PI) a -= twoPi;
+  if (Math.abs(a) < 1e-9 || Math.abs(Math.abs(a) - Math.PI) < 1e-9 && a < 0) {
+    return Math.abs(a) < 1e-9 ? 0 : Math.PI;
+  }
+  return a;
+}
+
+/**
+ * Recover the WCS model center shown at the middle of a DXF/DWG `VIEWPORT`.
+ * In DXF/DWG, `targetPoint` (17/27) is in WCS while `displayCenter` (12/22) is in DCS (rotated by `+twistRad`).
+ */
+export function viewportDcsToWcsCenter(target: Point2D, displayCenter: Point2D, twistRad: number): Point2D {
+  const a = normalizeViewportTwistRad(twistRad);
+  if (a === 0) return { x: target.x + displayCenter.x, y: target.y + displayCenter.y };
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  return {
+    x: target.x + displayCenter.x * c + displayCenter.y * s,
+    y: target.y - displayCenter.x * s + displayCenter.y * c,
+  };
+}
+
+/**
+ * Convert a WCS model center into DXF/DWG `VIEWPORT` DCS `displayCenter` (12/22) for a given `target` (17/27).
+ * Inverse of `viewportDcsToWcsCenter`.
+ */
+export function viewportWcsToDcsCenter(
+  modelCenter: Point2D,
+  twistRad: number,
+  target: Point2D = { x: 0, y: 0 },
+): Point2D {
+  const dx = modelCenter.x - target.x;
+  const dy = modelCenter.y - target.y;
+  const a = normalizeViewportTwistRad(twistRad);
+  if (a === 0) return { x: dx, y: dy };
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  return {
+    x: dx * c - dy * s,
+    y: dx * s + dy * c,
+  };
+}
+
+/** Unified Paper Space viewport <-> Model Space affine transform (sheet mm, origin bottom-left, +Y up). */
+export interface ViewportModelTransform {
+  paperCx: number;
+  paperCy: number;
+  modelCx: number;
+  modelCy: number;
+  paperMmPerModelUnit: number;
+  twistRad: number;
+  cos: number;
+  sin: number;
+}
+
+/**
+ * Compute the single-source-of-truth paper<->model transform for a `PaperViewport`.
+ * Shared by canvas rendering, PDF export, DXF export, overview preview, and hit/snap inverse mapping.
+ */
+export function computeViewportModelTransform(
+  vp: Pick<PaperViewport, 'x' | 'y' | 'width' | 'height' | 'camera' | 'scale' | 'viewTwistAngle'>,
+  units: CadDocument['settings']['units'],
+  fitBox?: { size: { width: number; height: number }; center: Point2D } | null,
+  padMm = 0,
+): ViewportModelTransform {
+  const paperCx = vp.x + vp.width * 0.5;
+  const paperCy = vp.y + vp.height * 0.5;
+  const twistRad = normalizeViewportTwistRad(vp.viewTwistAngle);
+  const cos = twistRad === 0 ? 1 : Math.cos(twistRad);
+  const sin = twistRad === 0 ? 0 : Math.sin(twistRad);
+  const unitMm = docUnitToMm(units);
+
+  let paperMmPerModelUnit: number;
+  let modelCx: number;
+  let modelCy: number;
+
+  if (vp.scale > 0) {
+    paperMmPerModelUnit = unitMm / vp.scale;
+    modelCx = vp.camera.x;
+    modelCy = vp.camera.y;
+  } else {
+    const size = fitBox?.size ?? { width: 100, height: 100 };
+    const ctr = fitBox?.center ?? { x: vp.camera.x, y: vp.camera.y };
+    const rotW = twistRad === 0 ? size.width : size.width * Math.abs(cos) + size.height * Math.abs(sin);
+    const rotH = twistRad === 0 ? size.height : size.width * Math.abs(sin) + size.height * Math.abs(cos);
+    const availW = Math.max(1e-3, vp.width - 2 * padMm);
+    const availH = Math.max(1e-3, vp.height - 2 * padMm);
+    paperMmPerModelUnit =
+      size.width <= 1e-9 && size.height <= 1e-9
+        ? unitMm
+        : Math.min(availW / Math.max(1e-3, rotW), availH / Math.max(1e-3, rotH)) * 0.9;
+    modelCx = ctr.x;
+    modelCy = ctr.y;
+  }
+
+  return { paperCx, paperCy, modelCx, modelCy, paperMmPerModelUnit, twistRad, cos, sin };
+}
+
+/** Map a Model Space (WCS) point into Paper Space sheet millimetres (+Y up) through a viewport. */
+export function viewportModelToPaperMm(p: Point2D, t: ViewportModelTransform): Point2D {
+  const dx = p.x - t.modelCx;
+  const dy = p.y - t.modelCy;
+  if (t.twistRad === 0) {
+    return {
+      x: t.paperCx + dx * t.paperMmPerModelUnit,
+      y: t.paperCy + dy * t.paperMmPerModelUnit,
+    };
+  }
+  const rx = dx * t.cos - dy * t.sin;
+  const ry = dx * t.sin + dy * t.cos;
+  return {
+    x: t.paperCx + rx * t.paperMmPerModelUnit,
+    y: t.paperCy + ry * t.paperMmPerModelUnit,
+  };
+}
+
+/** Inverse map: Paper Space sheet millimetres (+Y up) -> Model Space (WCS) point through a viewport. */
+export function viewportPaperMmToModel(p: Point2D, t: ViewportModelTransform): Point2D {
+  const inv = 1 / Math.max(1e-12, t.paperMmPerModelUnit);
+  const px = (p.x - t.paperCx) * inv;
+  const py = (p.y - t.paperCy) * inv;
+  if (t.twistRad === 0) {
+    return { x: t.modelCx + px, y: t.modelCy + py };
+  }
+  return {
+    x: t.modelCx + px * t.cos + py * t.sin,
+    y: t.modelCy - px * t.sin + py * t.cos,
+  };
+}
+
+/** Axis-aligned Model Space culling bounds covering the (possibly rotated) viewport rectangle + optional margin in paper mm. */
+export function viewportModelCullBounds(
+  vp: Pick<PaperViewport, 'width' | 'height'>,
+  t: ViewportModelTransform,
+  padPaperMm = 0,
+): { minX: number; minY: number; maxX: number; maxY: number } {
+  const inv = 1 / Math.max(1e-9, t.paperMmPerModelUnit);
+  const halfW = (vp.width * 0.5 + padPaperMm) * inv;
+  const halfH = (vp.height * 0.5 + padPaperMm) * inv;
+  const worldHalfX = t.twistRad === 0 ? halfW : halfW * Math.abs(t.cos) + halfH * Math.abs(t.sin);
+  const worldHalfY = t.twistRad === 0 ? halfH : halfW * Math.abs(t.sin) + halfH * Math.abs(t.cos);
+  return {
+    minX: t.modelCx - worldHalfX,
+    minY: t.modelCy - worldHalfY,
+    maxX: t.modelCx + worldHalfX,
+    maxY: t.modelCy + worldHalfY,
+  };
+}
+
+/** The 4 corners of a viewport's paper frame projected into Model Space (CCW from bottom-left). */
+export function viewportFrameCornersInModel(
+  vp: Pick<PaperViewport, 'x' | 'y' | 'width' | 'height'>,
+  t: ViewportModelTransform,
+): [Point2D, Point2D, Point2D, Point2D] {
+  return [
+    viewportPaperMmToModel({ x: vp.x, y: vp.y }, t),
+    viewportPaperMmToModel({ x: vp.x + vp.width, y: vp.y }, t),
+    viewportPaperMmToModel({ x: vp.x + vp.width, y: vp.y + vp.height }, t),
+    viewportPaperMmToModel({ x: vp.x, y: vp.y + vp.height }, t),
+  ];
+}
+
 export interface PaperSnapResult {
   point: Point2D;
   kind: 'corner' | 'edge' | 'grid' | 'none';
@@ -207,16 +393,16 @@ export function sheetHasOwnTitleArea(doc: CadDocument, layout: LayoutConfig): bo
   // The screen asks on every redraw: remember the answer per paper content, blocks and sheet size.
   const key = `${layout.paperSize}|${layout.orientation}`;
   const hit = ownTitleAreaCache.get(ents);
-  if (hit && hit.blocks === doc.blocks && hit.key === key) return hit.value;
+  if (hit && hit.blocks === doc.blocks && hit.layers === doc.layers && hit.key === key) return hit.value;
   const z = titleBlockZoneMm(layout);
   const value = ents.some((e) => {
     const b = entityBBox(e, doc, 0, true, true);
     return b.minX < z.x + z.width && b.maxX > z.x && b.minY < z.y + z.height && b.maxY > z.y;
   });
-  ownTitleAreaCache.set(ents, { blocks: doc.blocks, key, value });
+  ownTitleAreaCache.set(ents, { blocks: doc.blocks, layers: doc.layers, key, value });
   return value;
 }
-const ownTitleAreaCache = new WeakMap<readonly unknown[], { blocks: unknown; key: string; value: boolean }>();
+const ownTitleAreaCache = new WeakMap<readonly unknown[], { blocks: unknown; layers: unknown; key: string; value: boolean }>();
 
 /**
  * Imported sheets that carry their own content in the title strip start without Desk2D's title
@@ -271,7 +457,7 @@ export function titleBlockTexts(
   today = new Date().toISOString().slice(0, 10),
 ): TitleBlockText[] {
   const L = titleBlockLabels(lang);
-  const margin = PAPER_SHEET_MARGIN_MM * PT_PER_MM;
+  const margin = layout.pageMargin === 'full' ? 0 : PAPER_SHEET_MARGIN_MM * PT_PER_MM;
   const y = margin;
   const w = pageWidthPt - 2 * margin;
   const h = TITLE_HEIGHT_MM * PT_PER_MM;
@@ -309,7 +495,8 @@ export function titleBlockTexts(
  * Fixed scales, custom clipping and the editable viewport itself are left untouched. */
 export function fitPlotViewport(layout: LayoutConfig, vp: PaperViewport, titleHeightMm = TITLE_HEIGHT_MM): PaperViewport {
   if (!layout.showTitleBlock || vp.scale > 0 || vp.clipPolygon?.length) return vp;
-  const bottom = PAPER_SHEET_MARGIN_MM + titleHeightMm + 2;
+  const margin = layout.pageMargin === 'full' ? 0 : PAPER_SHEET_MARGIN_MM;
+  const bottom = margin + titleHeightMm + 2;
   const top = vp.y + vp.height;
   if (vp.y >= bottom || top <= bottom) return vp;
   return { ...vp, y: bottom, height: top - bottom };
@@ -463,7 +650,10 @@ export function drawingBaseName(name: string): string {
  * sheet name, then the drawing name (never the placeholder "UNTITLED DRAWING").
  */
 export function resolveSheetTitle(layout: LayoutConfig, drawingName: string): string {
-  if (layout.title && layout.title !== DEFAULT_LAYOUT_TITLE) return layout.title;
+  const title = (layout.title ?? '').trim();
+  const auto = (layout.autoTitle ?? '').trim();
+  if (title === 'Imported_DXF' || (title && auto && title === auto)) return drawingBaseName(drawingName);
+  if (title && title !== DEFAULT_LAYOUT_TITLE) return layout.title!;
   if (layout.name && !isDefaultLayoutName(layout.name)) return layout.name;
   return drawingBaseName(drawingName);
 }
@@ -473,6 +663,23 @@ export function sheetScaleLabel(layout: LayoutConfig, lang: AppLanguage = 'en'):
   const first = layout.viewports?.length ? layout.viewports[0].scale : layout.scale;
   if (layout.viewports?.some((viewport) => viewport.scale !== first)) return titleBlockLabels(lang).asShown;
   return first > 0 ? `1:${first}` : titleBlockLabels(lang).fit;
+}
+
+/** Human-readable list of viewport scales for the PDF dialog when a sheet uses viewports (never shows "0"). */
+export function viewportScalesSummary(layout: Pick<LayoutConfig, 'viewports'>, lang: AppLanguage = 'en'): string {
+  const vps = layout.viewports ?? [];
+  if (vps.length === 0) return '';
+  const fit = trUi('Fit', lang);
+  const seen = new Set<string>();
+  const labels: string[] = [];
+  for (const vp of vps) {
+    const label = vp.scale > 0 ? `1:${Number(vp.scale.toFixed(2))}` : fit;
+    if (!seen.has(label)) {
+      seen.add(label);
+      labels.push(label);
+    }
+  }
+  return labels.join(', ');
 }
 
 /** A model-only drawing can be printed on one temporary sheet without changing the drawing. */
@@ -498,12 +705,12 @@ export function isLayerHiddenInViewport(vp: PaperViewport, layerName: string): b
   const key = layerName.toLowerCase();
   if ((vp.frozenLayers ?? []).some((n) => n.toLowerCase() === key)) return true;
   const ov = Object.entries(vp.layerOverrides ?? {}).find(([n]) => n.toLowerCase() === key)?.[1];
-  return ov?.visible === false;
+  return ov?.visible === false || ov?.frozen === true;
 }
 
 /**
  * Hide/show a layer in one viewport. Hiding uses VP Freeze (`frozenLayers`, honoured by the canvas and the
- * PDF); showing clears the freeze AND any `visible: false` override while keeping colour overrides.
+ * PDF); showing clears the freeze AND any `visible: false` / `frozen: true` override while keeping colour overrides.
  */
 export function setLayerHiddenInViewport(vp: PaperViewport, layerName: string, hidden: boolean): PaperViewport {
   const key = layerName.toLowerCase();
@@ -513,7 +720,7 @@ export function setLayerHiddenInViewport(vp: PaperViewport, layerName: string, h
     const next: NonNullable<PaperViewport['layerOverrides']> = Object.assign(Object.create(null), layerOverrides);
     for (const n of Object.keys(next)) {
       if (n.toLowerCase() !== key) continue;
-      const { visible: _visible, ...rest } = next[n];
+      const { visible: _visible, frozen: _frozen, ...rest } = next[n];
       if (Object.keys(rest).length === 0) delete next[n];
       else next[n] = rest;
     }

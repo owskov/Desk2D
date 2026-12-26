@@ -14,7 +14,7 @@
 import type { Point2D } from '@geom/index';
 import { bboxUnion, emptyBBox, isBBoxValid } from '@geom/index';
 import type { AppLanguage, CadDocument, CadEntity, LayoutConfig, PaperViewport } from '@core/index';
-import { translateEntity, createId, entityBBox } from '@core/index';
+import { translateEntity, createId, entityBBox, findXrefLayer, matchXrefLayers, xrefLayerGroups } from '@core/index';
 import {
   arrangeViewports,
   createViewportFromRect,
@@ -512,15 +512,17 @@ export function tryHandleSheetCommandInput(
     if (colorRaw && !/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(colorRaw)) {
       return { nextState: state, logs: [historyLine('VPLAYER: "{input}" is not a colour — use a hex colour like #ef4444 (e.g. WALLS,#ef4444), or HIDE / SHOW / RESET.', { input: colorRaw })] };
     }
-    const layer = doc.layers.find((l) => l.name.toLowerCase() === (layerRawIn ?? '').toLowerCase());
-    if (!layer) {
+    // xref-lag-i-laglisten-01: an Xref's layers are `x|A`, and `x|*` names them all (wildcards as in other programs).
+    const layerNames = vplayerLayerNames(doc, layerRawIn ?? '');
+    if (layerNames.length === 0) {
+      const xrefLayers = xrefLayerGroups(doc).flatMap((g) => g.layers.map((r) => r.qualified));
       return {
         nextState: state,
-        logs: [historyLine('VPLAYER: No layer named "{name}". Layers: {layers}.', { name: layerRawIn ?? '', layers: doc.layers.map((l) => l.name).join(', ') })],
+        logs: [historyLine('VPLAYER: No layer named "{name}". Layers: {layers}.', { name: layerRawIn ?? '', layers: [...doc.layers.map((l) => l.name), ...xrefLayers.slice(0, 12)].join(', ') })],
       };
     }
-    const layerName = layer.name;
-    const isHiddenNow = isLayerHiddenInViewport(vp, layerName);
+    const layerName = layerNames.join(', ');
+    const isHiddenNow = layerNames.every((n) => isLayerHiddenInViewport(vp, n));
     const visUp = (visRaw ?? '').toUpperCase();
     let hidden: boolean | null = null; // null = keep
     let colorPatch: string | null | undefined; // undefined = keep, null = clear
@@ -543,19 +545,20 @@ export function tryHandleSheetCommandInput(
         visibility: visUp ? ` (${visUp.toLowerCase()})` : '',
       });
     }
-    const applyTo = (v: PaperViewport): PaperViewport => {
-      let out = hidden === null ? v : setLayerHiddenInViewport(v, layerName, hidden);
+    const applyOne = (v: PaperViewport, one: string): PaperViewport => {
+      let out = hidden === null ? v : setLayerHiddenInViewport(v, one, hidden);
       if (colorPatch !== undefined) {
         const ovs: NonNullable<PaperViewport['layerOverrides']> = Object.assign(Object.create(null), out.layerOverrides ?? {});
-        const { color: _old, ...rest } = ovs[layerName] ?? {};
+        const { color: _old, ...rest } = ovs[one] ?? {};
         if (colorPatch === null) {
-          if (Object.keys(rest).length === 0) delete ovs[layerName];
-          else ovs[layerName] = rest;
-        } else ovs[layerName] = { ...rest, color: colorPatch };
+          if (Object.keys(rest).length === 0) delete ovs[one];
+          else ovs[one] = rest;
+        } else ovs[one] = { ...rest, color: colorPatch };
         out = { ...out, layerOverrides: ovs };
       }
       return out;
     };
+    const applyTo = (v: PaperViewport): PaperViewport => layerNames.reduce(applyOne, v);
     const patch = (d: CadDocument): CadDocument => ({
       ...d,
       layouts: d.layouts.map((l) => (l.id === layout.id ? { ...l, viewports: (l.viewports ?? []).map((v) => (v.id === vpId ? applyTo(v) : v)) } : l)),
@@ -576,6 +579,26 @@ export function tryHandleSheetCommandInput(
     };
   }
   return null;
+}
+
+/**
+ * The layers a VPLAYER layer name means: a host layer (any letter case), an Xref layer `x|A`, or every layer a
+ * pattern with `*` or `?` matches (`x|*`). Host layers first, in table order.
+ */
+export function vplayerLayerNames(doc: CadDocument, raw: string): string[] {
+  const typed = raw.trim();
+  if (!typed) return [];
+  if (!/[*?]/.test(typed)) {
+    const host = doc.layers.find((l) => l.name.toLowerCase() === typed.toLowerCase());
+    if (host) return [host.name];
+    const x = findXrefLayer(doc, typed);
+    return x ? [x.row.qualified] : [];
+  }
+  const re = new RegExp(`^${typed.replace(/[.+^${}()[\]\\|]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`, 'i');
+  return [
+    ...doc.layers.filter((l) => re.test(l.name)).map((l) => l.name),
+    ...matchXrefLayers(doc, typed).map((m) => m.row.qualified),
+  ];
 }
 
 export function tryComputeSheetPreview(

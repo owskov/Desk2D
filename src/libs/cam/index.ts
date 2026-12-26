@@ -1,4 +1,6 @@
 export * from './camOps';
+export * from './camBitMemory';
+export * from './camDepthCheck';
 export * from './camHoleJob';
 export * from './nestingEngine';
 export * from './nestingBatch';
@@ -10,3 +12,5 @@ export * from './nestSheetFiles';
 export * from './nestPrep';
 export * from './nestSheetCut';
 export * from './nestAgain';
+export * from './nestDialogMemory';
+export * from './nestOverviewPdf';

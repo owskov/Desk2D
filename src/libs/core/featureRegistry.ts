@@ -107,7 +107,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       // Annotate
       'TEXT', 'MTEXT', 'DIMLINEAR', 'DIMALIGNED', 'DIMANGULAR', 'DIMRADIUS',
       'DIMDIAMETER', 'DIMARC', 'DIMORDINATE', 'DIMCONTINUE', 'DIMBASELINE',
-      'CENTERMARK', 'CENTERLINE', 'BOLTHOLES', 'LEADER', 'FIND', 'SMARTDIM',
+      'CENTERMARK', 'CENTERLINE', 'BOLTHOLES', 'LEADER', 'FIND', 'SMARTDIM', 'DIMSCALE',
       // Basic Blocks
       'BLOCK', 'INSERT', 'RENAME',
       // Inquiry & View
@@ -118,7 +118,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'UNDO', 'REDO', 'SELECT', 'SELECTALL', 'QSELECT',
       'LAYER', 'LAYISO', 'LAYUNISO', 'LAYOFF', 'LAYON', 'LAYLCK', 'LAYULK',
       'LAYFRZ', 'LAYTHW', 'LAYMCUR', 'LAYMRG', 'LAYDEL', 'CETRANSPARENCY', 'PURGE',
-      'PROPERTIES', 'UNITS', 'OPTIONS', 'DEFAULTAPPS', 'LANGUAGE', 'CAL', 'HELP', 'TEXTSCR', 'GRAPHSCR', 'FEEDBACK', 'CHECKUPDATE',
+      'PROPERTIES', 'UNITS', 'PDMODE', 'PDSIZE', 'OPTIONS', 'DEFAULTAPPS', 'LANGUAGE', 'CAL', 'HELP', 'TEXTSCR', 'GRAPHSCR', 'FEEDBACK', 'CHECKUPDATE',
       'ORTHO', 'GRID', 'SNAP', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
       'PERSISTSEL', 'GRANULARUNDO', 'HPGAPTOL', 'HATCHLEAKS', 'UNITSWITCH',
       'NEW', 'PLOT', 'TILEDPLOT', 'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE',
@@ -410,7 +410,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
   },
   {
     id: 'ai_laser_studio',
-    label: 'Adobe Illustrator (.ai) & AI → Laser Studio',
+    label: 'Adobe Illustrator (.ai) & Illustrator → Laser Studio',
     summary: 'Import Adobe Illustrator (.ai) files directly and convert complex .ai, SVG & PDF artwork into laser-ready CUT / SCORE / ENGRAVE files with auto-repair, stencil bridges, layer roles and batch DXF/SVG export.',
     tier: 'preview',
     l3TestLabVerified: true,
@@ -618,8 +618,8 @@ export const RIBBON_TAB_DISPLAY_INFO: Readonly<Record<RibbonTabId, RibbonTabDisp
     id: 'tools',
     labelEn: 'Tools',
     labelDa: 'Værktøjer',
-    summaryEn: 'Measure, Nesting, AI → Laser, Scripts',
-    summaryDa: 'Mål, Nesting, AI → Laser, Scripts',
+    summaryEn: 'Measure, Nesting, Illustrator → Laser, Scripts',
+    summaryDa: 'Mål, Nesting, Illustrator → Laser, Scripts',
   },
   poweredit: {
     id: 'poweredit',

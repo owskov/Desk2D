@@ -120,7 +120,7 @@ export default {
             near(b.value, 40, 1e-6, 'Baseline in UCS 30');
             near(b.angle, 30, 1e-6, 'Baseline dimension line angle');
             const step = Math.abs(b.offset - first.offset);
-            near(step, 24, 1e-6, 'Baseline spacing (default style: 2.4 × text height 10)');
+            near(step, 6, 1e-6, 'Baseline spacing (default style: 2.4 × text height 2.5)');
             const depth = (await state()).undoDepth;
             await page.keyboard.press('Control+z');
             await waitRaf(page);

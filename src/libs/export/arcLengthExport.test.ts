@@ -16,6 +16,9 @@ const at = (angle: number, radius = 80) => polarPoint(center, radius, angle * ra
 
 function drawing(start: number, breaks: DimensionEntity['breaks'] = [], textOverride = 'TYP\n<>') {
   const doc = createBlankDocument();
+  // Explicit 10 mm / 6 mm fixture style matching the exact expected coordinates in this geometry test.
+  doc.dimStyle = { ...doc.dimStyle, textHeight: 10, arrowSize: 6, extOffset: 3, extExtend: 4 };
+  doc.dimStyles = [{ ...doc.dimStyle }];
   doc.entities = [
     { ...makeBaseProps(doc), type: 'arc', center, radius: 60, startAngle: start * rad, endAngle: (start + 90) * rad },
     { ...makeBaseProps(doc), type: 'dimension', dimType: 'arcLength', p1: center, p2: at(start, 60),
@@ -244,7 +247,11 @@ for (const [format, roundTrip] of Object.entries(read)) {
       doc.entities = [{ ...makeBaseProps(doc), type: 'insert', blockName: 'A',
         position: { x: 0, y: 0 }, rotation: 0, scaleX: 1, scaleY: 1,
         clipPolygon: [{ x: -90, y: -1 }, { x: 50, y: -1 }, { x: 50, y: 66 }, { x: -90, y: 66 }] }];
-      const parts = arcs(await roundTrip(doc));
+      const result = await roundTrip(doc);
+      // DWG keeps the copy with its clip (blok-beskaering-01): a cut file holds only what the clip leaves visible.
+      const kept = result.entities.find(e => e.type === 'insert');
+      if (kept?.type === 'insert') expect(kept.clipPolygon).toHaveLength(4);
+      const parts = arcs(kept ? parseDxf(writeDxf(result)) : result);
       expect(parts).toHaveLength(3);
       expect(parts[0].endAngle).toBeCloseTo(65 * rad - 2.25 / 80, 8);
       expect(parts[1].startAngle).toBeCloseTo(65 * rad + 2.25 / 80, 8);

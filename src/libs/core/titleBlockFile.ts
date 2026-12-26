@@ -56,14 +56,22 @@ function shownValues(layout: LayoutConfig, docName: string): Record<TitleField, 
   };
 }
 
+const AUTO_PARSER_TITLE = 'Imported_DXF';
+
+/** True when a sheet title stored in file metadata was explicitly entered by the user (not an automatic filename/placeholder). */
+export function isStoredUserSheetTitle(title: unknown, autoTitle?: unknown): boolean {
+  const t = typeof title === 'string' ? title.trim() : '';
+  const a = typeof autoTitle === 'string' ? autoTitle.trim() : '';
+  return Boolean(t) && t !== DEFAULT_LAYOUT_TITLE && t !== AUTO_PARSER_TITLE && t !== a;
+}
+
 /**
  * The sheet's title is one the user typed. The drawing name, which every sheet shows by default, does not count, and
  * neither does a title a reader or dialog filled in by itself (`autoTitle`), also after Save As or renaming.
  */
 export function isUserSheetTitle(layout: Pick<LayoutConfig, 'title' | 'autoTitle'>, docName: string): boolean {
   const title = (layout.title ?? '').trim();
-  return Boolean(title) && title !== DEFAULT_LAYOUT_TITLE && title !== docName.trim() && title !== drawingBaseName(docName) &&
-    title !== (layout.autoTitle ?? '').trim();
+  return isStoredUserSheetTitle(title, layout.autoTitle) && title !== docName.trim() && title !== drawingBaseName(docName);
 }
 
 /** Fields the user filled in. */
@@ -193,9 +201,10 @@ export function withFileTitleBlocks(doc: CadDocument, date = new Date().toISOStr
 const PRINT_SETTINGS = {
   scale: 'number', monochrome: 'boolean', plotStyleName: 'string', includeLayers: 'boolean', pdfA: 'boolean',
   tiledPrint: 'boolean', tileOverlapMm: 'number', tileCropMarks: 'boolean', tileScale: 'number', autoDarkenLightColors: 'boolean',
+  pageMargin: 'string',
 } as const;
 type PrintSetting = keyof typeof PRINT_SETTINGS;
-const READER_DEFAULTS: Partial<Record<PrintSetting, unknown>> = { scale: 0, monochrome: false };
+const READER_DEFAULTS: Partial<Record<PrintSetting, unknown>> = { scale: 0, monochrome: false, pageMargin: 'standard' };
 type SheetFields = Pick<LayoutConfig, 'showTitleBlock' | TitleField> & Partial<Pick<LayoutConfig, PrintSetting | 'autoTitle'>>;
 
 /** The Page Setup fields Desk2D keeps for a sheet in a DWG (as Desk2D data), or null when the reader's defaults are right. */
@@ -205,11 +214,17 @@ export function sheetFieldsForFile(layout: LayoutConfig, docName: string): Sheet
     const v = layout[k];
     if (v !== undefined && v !== READER_DEFAULTS[k]) (print as Record<string, unknown>)[k] = v;
   }
-  if (layout.showTitleBlock !== false && filledTitleFields(layout, docName).length === 0 && !Object.keys(print).length) return null;
+  const userTitle = isStoredUserSheetTitle(layout.title, layout.autoTitle);
+  if (layout.showTitleBlock !== false && !userTitle && filledTitleFields(layout, docName).length === 0 && !Object.keys(print).length) {
+    return null;
+  }
   return {
-    showTitleBlock: layout.showTitleBlock !== false, title: layout.title ?? '', drawingNumber: layout.drawingNumber ?? '',
-    revision: layout.revision ?? '', author: layout.author ?? '', ...print,
-    ...(layout.autoTitle !== undefined ? { autoTitle: layout.autoTitle } : {}),
+    showTitleBlock: layout.showTitleBlock !== false,
+    title: userTitle ? (layout.title ?? '') : '',
+    drawingNumber: layout.drawingNumber ?? '',
+    revision: layout.revision ?? '',
+    author: layout.author ?? '',
+    ...print,
   };
 }
 
@@ -218,11 +233,24 @@ export function applySheetFieldsFromFile(layout: LayoutConfig, raw: unknown): vo
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
   const r = raw as Record<string, unknown>;
   if (typeof r.showTitleBlock === 'boolean') layout.showTitleBlock = r.showTitleBlock;
-  for (const f of FIELDS) if (typeof r[f] === 'string') layout[f] = r[f] as string;
-  if (typeof r.autoTitle === 'string') layout.autoTitle = r.autoTitle;
+  const hasUserTitle = isStoredUserSheetTitle(r.title, r.autoTitle);
+  for (const f of FIELDS) {
+    if (f === 'title') {
+      if (hasUserTitle) {
+        layout.title = r.title as string;
+        delete layout.autoTitle;
+      }
+    } else if (typeof r[f] === 'string') {
+      layout[f] = r[f] as string;
+    }
+  }
   const target = layout as unknown as Record<string, unknown>;
   for (const [k, type] of Object.entries(PRINT_SETTINGS)) {
     const v = r[k];
+    if (k === 'pageMargin') {
+      if (v === 'standard' || v === 'full') target[k] = v;
+      continue;
+    }
     if (typeof v === type && (type !== 'number' || (Number.isFinite(v) && (v as number) >= 0))) target[k] = v;
   }
 }

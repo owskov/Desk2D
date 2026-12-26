@@ -5,6 +5,7 @@ import {
   CadEntity,
   createBlankDocument,
   Layer,
+  METRIC_DIM_STYLE_DEFAULTS,
 } from './types';
 import { createId } from './entityOps';
 
@@ -18,14 +19,16 @@ export function createFloorPlanSample(): CadDocument {
   doc.settings.units = 'mm';
   doc.settings.gridSpacing = 500;
   doc.settings.snapSpacing = 250;
-  // Sized for the 1:50 sheet: 3.6 mm text, 3.2 mm dimension text and 40 × hatch spacing on paper.
+  // Sized for the 1:50 sheet: 3.6 mm text, 3.2 mm × 50 = 160 mm dimension text and 40 × hatch spacing on paper.
+  doc.settings.annotativeScale = 50;
   doc.settings.textHeight = 180;
   doc.settings.hatchScale = 40;
   for (const ds of doc.dimStyles ?? [doc.dimStyle]) {
-    ds.textHeight = 160;
-    ds.arrowSize = 100;
-    ds.extOffset = 60;
-    ds.extExtend = 80;
+    ds.textHeight = METRIC_DIM_STYLE_DEFAULTS.floorPlanPaper.textHeight;
+    ds.arrowSize = METRIC_DIM_STYLE_DEFAULTS.floorPlanPaper.arrowSize;
+    ds.extOffset = METRIC_DIM_STYLE_DEFAULTS.floorPlanPaper.extOffset;
+    ds.extExtend = METRIC_DIM_STYLE_DEFAULTS.floorPlanPaper.extExtend;
+    ds.scale = 50;
   }
   doc.dimStyle.precision = 0;
 

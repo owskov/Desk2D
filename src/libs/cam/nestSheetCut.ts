@@ -3,7 +3,8 @@
 // the same split (by the sheet each packed part was nested on) and the same sheet numbers and file names.
 
 import type { Point2D } from '@geom/index';
-import { entityBBox, translateEntity, type CadDocument, type CadEntity, type NestCopyTag } from '@core/index';
+import { createId, entityBBox, translateEntity, type CadDocument, type CadEntity, type NestCopyTag } from '@core/index';
+import { analyzeCamContours } from './camOps';
 
 /** One sheet of the cut job. */
 export interface NestCutSheet {
@@ -25,6 +26,28 @@ export interface NestCutSplit {
 
 const sheetKey = (tag: NestCopyTag) => `${tag.run}:${tag.sheet}`;
 
+/** MOVE/COPY of a complete sheet also moves its corner. Editing individual parts leaves the stock in place. */
+export function sheetTranslation(doc: CadDocument, ids: ReadonlySet<string>, dx: number, dy: number, copy: boolean) {
+  const incomplete = new Set<string>();
+  const runs = new Map<string, string>();
+  for (const e of doc.entities) {
+    const tag = e.nestCopy;
+    if (!tag || tag.sheet === undefined || ids.has(e.id)) continue;
+    if (tag.role === 'part' || e.type === 'polyline') incomplete.add(sheetKey(tag));
+  }
+  return (e: CadEntity): CadEntity => {
+    const moved = translateEntity(e, dx, dy);
+    const tag = e.nestCopy;
+    if (!tag || tag.sheet === undefined || incomplete.has(sheetKey(tag))) return moved;
+    if (copy && !runs.has(tag.run)) runs.set(tag.run, createId());
+    const b = tag.sheetBox;
+    return { ...moved, nestCopy: {
+      ...tag, run: runs.get(tag.run) ?? tag.run,
+      ...(b && { sheetBox: { ...b, x: b.x + dx, y: b.y + dy } }),
+    } };
+  };
+}
+
 /** "run:sheet" → sheet number over all runs, in the order the sheets first appear in the drawing. */
 export function nestSheetNumbers(doc: Pick<CadDocument, 'entities'>): Map<string, number> {
   const out = new Map<string, number>();
@@ -41,7 +64,9 @@ export function nestSheetNumbers(doc: Pick<CadDocument, 'entities'>): Map<string
 function partTagOf(e: CadEntity, byId: ReadonlyMap<string, CadEntity>): NestCopyTag | undefined {
   const own = e.nestCopy;
   if (own?.role === 'part') return own;
-  const src = e.camKerf ? byId.get(e.camKerf.sourceId)?.nestCopy : undefined;
+  if (!e.camKerf) return undefined;
+  const srcId = e.camKerf.sourceIds?.[0] ?? e.camKerf.sourceId;
+  const src = byId.get(srcId)?.nestCopy;
   return src?.role === 'part' ? src : undefined;
 }
 
@@ -58,12 +83,14 @@ function polylineBox(e: CadEntity) {
  * that run around the parts. The drawing is only read.
  */
 export function splitCutByNestSheet(doc: CadDocument, cutIds: readonly string[]): NestCutSplit {
+  const analysis = analyzeCamContours(doc);
   const byId = new Map(doc.entities.map((e) => [e.id, e]));
   const numbers = nestSheetNumbers(doc);
   const groups = new Map<number, { tag: NestCopyTag; ids: string[] }>();
   const rest: string[] = [];
   for (const id of cutIds) {
-    const e = byId.get(id);
+    const c = analysis.contourById.get(id);
+    const e = byId.get(id) ?? (c ? byId.get(c.sourceEntityIds[0]) : undefined);
     const tag = e ? partTagOf(e, byId) : undefined;
     const n = tag && typeof tag.sheet === 'number' ? numbers.get(sheetKey(tag)) : undefined;
     if (n === undefined || !tag) {
@@ -121,7 +148,16 @@ export function splitCutByNestSheet(doc: CadDocument, cutIds: readonly string[])
  * part / hole classification keyed by id still applies. Layers and settings are kept; the drawing itself is unchanged.
  */
 export function sheetLocalCutDoc(doc: CadDocument, ids: readonly string[], origin: Point2D | null): CadDocument {
-  const keep = new Set(ids);
+  const analysis = analyzeCamContours(doc);
+  const keep = new Set<string>();
+  for (const id of ids) {
+    const c = analysis.contourById.get(id);
+    if (c) {
+      for (const sid of c.sourceEntityIds) keep.add(sid);
+    } else {
+      keep.add(id);
+    }
+  }
   const dx = origin ? -origin.x : 0;
   const dy = origin ? -origin.y : 0;
   const moved = (e: CadEntity) => (dx === 0 && dy === 0 ? e : { ...translateEntity(e, dx, dy), id: e.id });

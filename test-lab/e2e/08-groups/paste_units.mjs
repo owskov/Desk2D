@@ -89,8 +89,8 @@ export default {
         assert(close(circle.center.x - line.p1.x, 50 / MM), 'Positions relative to each other must keep their real distance');
         assert(close(Math.hypot(dim.p2.x - dim.p1.x, dim.p2.y - dim.p1.y), 100 / MM), 'The dimension must measure the inch length');
         const style = (doc.dimStyles ?? []).find((s) => s.name === dim.styleName);
-        assert(style && close(style.textHeight * MM, 10, 1e-9) && close(style.arrowSize * MM, 6, 1e-9),
-          `The mm dimension style (text 10, arrows 6 mm) must come along at its real size in inches, got ${JSON.stringify(style)}`);
+        assert(style && close(style.textHeight * MM, 2.5, 1e-9) && close(style.arrowSize * MM, 2.5, 1e-9),
+          `The mm dimension style (text 2.5, arrows 2.5 mm) must come along at its real size in inches, got ${JSON.stringify(style)}`);
         const log = await logText();
         assert(log.includes('PASTE: Scaled 1/25.4: millimeters to inches.'), `The history must say the conversion, got:\n${log.slice(-600)}`);
         return `Line ${len.toFixed(6)} in, circle r ${circle.radius.toFixed(6)} in; history: "PASTE: Scaled 1/25.4: millimeters to inches."`;

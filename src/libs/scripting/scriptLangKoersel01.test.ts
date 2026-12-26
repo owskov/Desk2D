@@ -132,7 +132,7 @@ describe('script-lang-koersel-01 · long scripts run in slices with progress and
     base = { ...base };
     const hostHistory: scripting.HostHistoryState = { undoStack: [createBlankDocument('T')], redoStack: [] };
     const selection = [base.entities[0].id];
-    const code = 'HUL 40,0 2\nMOVE 0,0 0,10 \nERASE L \nHUL 60,0 2\n';
+    const code = 'MOVE 0,0 0,10\nHUL 40,0 2\nERASE L \nHUL 60,0 2\n';
     const aliases = { HUL: 'CIRCLE' };
     const whole = runCadScript(code, base, hostHistory, undefined, selection, aliases);
     const parts = await sliced()(code, base, { sliceMs: 0, pause: now, hostHistory, selection, aliases });

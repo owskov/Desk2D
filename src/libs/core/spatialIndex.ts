@@ -7,7 +7,7 @@ import {
   sampleEllipse,
   sampleEllipticalArc,
 } from '@geom/index';
-import { CadDocument, CadEntity, EllipseEntity, PolylineEntity } from './types';
+import { CadDocument, CadEntity, EllipseEntity, PolylineEntity, XrefEntity } from './types';
 import type { FlatBvh2D } from '@geom/flatBvh2D';
 
 export { FlatBvh2D } from '@geom/flatBvh2D';
@@ -113,6 +113,11 @@ export interface CompiledInsert {
   infiniteLeafIndices: number[];
   /** Start points of the XLINE/RAY leaves: what `entityBBox` gives a block of nothing but construction lines. */
   constructionStarts: BBox;
+  /**
+   * Every XREF this insert draws, nested ones included. `bbox` counts all their layers; while one of them has a layer
+   * that is off or frozen, the extents are measured leaf by leaf instead (zoom-xref-skjult-02). Empty for most blocks.
+   */
+  xrefs: XrefEntity[];
 }
 
 export interface DocumentSceneIndex {
@@ -135,8 +140,13 @@ export interface DocumentSceneIndex {
    * `topBounds` still holds the finite part of such a block or XREF.
    */
   infiniteIndices: number[];
-  /** Cached overall document bounding box (all geometry) and per-layer-visibility filtered cache */
+  /**
+   * Overall bounding box of all geometry on any layer, also the off and frozen layers inside XREFs. Use
+   * `documentBBox`, which counts only what is drawn; the per-layer-visibility results are cached below.
+   */
   docBBox: BBox;
+  /** Every XREF the drawing draws: top-level, nested and inside blocks. Their own layers decide what counts. */
+  xrefs: XrefEntity[];
   visibleDocBBoxCache?: Map<string, BBox>;
   /** Pre-expanded block inserts keyed by top-level `InsertEntity.id` */
   compiledInserts: Map<string, CompiledInsert>;
