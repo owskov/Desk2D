@@ -1,7 +1,8 @@
-import { fitDockedCamera, keepWholeOnShrink } from '../libs/ui/fitAroundPanels';
+import { collectCanvasOverlayObstacles, fitDockedCamera, keepWholeOnShrink } from '../libs/ui/fitAroundPanels';
+import { fieldClearOfPanels } from '../libs/ui/fieldClearOfPanels';
 import { clampModelZoom, extentsCamera, fitViewToBox } from '@core/viewLimits';
 import { filletBannerSlot, type BannerSlot } from '../libs/ui/commandBannerSlot';
-import { flushSync } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { commandHistoryLine, commandPrompt } from '@core/commandDisplay';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
@@ -430,6 +431,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [badgeEditError, setBadgeEditError] = useState<string | null>(null);
   const [quickDimPending, setQuickDimPending] = useState<{ kind: ConstraintKind; label: string; value: string; error?: string | null; shown?: string; exact?: string } | null>(null);
   const badgeInputRef = useRef<HTMLInputElement>(null);
+  /** Where the cursor was before the value field took it (a row in the Parameters list). */
+  const badgeReturnFocusRef = useRef<HTMLElement | null>(null);
   /** SKETCHDIM: the dimension whose value box is open after a double-click. */
   const [sketchDimEdit, setSketchDimEdit] = useState<{ dimId: string; error: string | null; blockers?: string[] } | null>(null);
   // The double-click that opened the edit selected the dimension. Closing the edit ends that selection too, so the
@@ -853,9 +856,22 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       setBadgeEditExpr(
         target.expression?.trim() || target.parameterName?.trim() || (target.targetValue !== undefined ? String(target.targetValue) : ''),
       );
+      // Chosen in the Parameters list: the cursor goes into the value field, and back to the list when it closes.
+      const from = document.activeElement;
+      badgeReturnFocusRef.current = from instanceof HTMLElement && from !== document.body ? from : null;
+      return focusNewField(() => badgeInputRef.current, true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [constraintFocusRequest]);
+
+  // The value field opened from the Parameters list hands the cursor back to the list row when it closes.
+  useEffect(() => {
+    if (selectedConstraintHit) return;
+    const back = badgeReturnFocusRef.current;
+    badgeReturnFocusRef.current = null;
+    const active = document.activeElement;
+    if (back?.isConnected && (!active || active === document.body)) back.focus();
+  }, [selectedConstraintHit]);
 
   // Keep selected constraint hit valid if doc constraints change
   useEffect(() => {
@@ -2208,7 +2224,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     setSnap(null);
     setLiveInference(null);
     onCursorMove(wp);
-    const badgeHit = findConstraintBadgeAtScreen(sp, pane);
+    // A grip of a selected object wins over a constraint symbol drawn on top of it, so a corner stays reachable.
+    const gripUnder = findGripAtScreen(sp, pane);
+    const badgeHit = gripUnder ? null : findConstraintBadgeAtScreen(sp, pane);
     if (badgeHit) {
       setHoveredConstraintId(badgeHit.overflowCount ? null : badgeHit.constraint.id);
       setHoveredGrip(null);
@@ -2216,7 +2234,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       return;
     }
     setHoveredConstraintId(null);
-    const grip = findGripAtScreen(sp, pane);
+    const grip = gripUnder;
     setHoveredGrip(grip);
     setHoveredId(grip ? null : findEntityAtWorld(wp, paneCam.zoom));
   };
@@ -2565,7 +2583,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     setSketchDimEdit(null);
 
     // Interactive Constraint Badge click: edit dimensional value inline OR select/delete geometric constraint!
-    const badgeHit = findConstraintBadgeAtScreen(sp, targetPane);
+    // A grip of a selected object under the cursor wins over a constraint symbol drawn on top of it.
+    const badgeHit = findGripAtScreen(sp, targetPane) ? null : findConstraintBadgeAtScreen(sp, targetPane);
     if (badgeHit) {
       if (badgeHit.overflowCount && badgeHit.overflowConstraintIds?.length && onShowHiddenConstraints) {
         setSelectedConstraintHit(null);
@@ -4012,13 +4031,22 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       {/* Interactive Inline Constraint Badge Editor / Delete Popover (dynamically anchored across pan/zoom!) */}
       {selectedConstraintHit && doc.activeSpace === 'model' && (() => {
         const liveScreenAnchor = paneWorldToScreen(selectedConstraintHit.anchorWorld, getActivePane());
-        const popLeft = Math.min(Math.max(8, liveScreenAnchor.x + 8), Math.max(8, size.width - 260));
-        const popTop = Math.min(Math.max(8, liveScreenAnchor.y + 4), Math.max(8, size.height - 96));
-        return (
+        // In front of everything and never under an open panel (Parameters & constraints): the field is drawn on the
+        // page, beside its badge, or just beside the panel when the badge is under it (bindinger-valg-01).
+        const host = containerRef.current?.getBoundingClientRect();
+        const hostLeft = host?.left ?? 0;
+        const hostTop = host?.top ?? 0;
+        const place = fieldClearOfPanels(
+          { x: hostLeft + liveScreenAnchor.x, y: hostTop + liveScreenAnchor.y },
+          { w: 260, h: badgeEditError ? 60 : 40 },
+          { left: hostLeft, top: hostTop, right: hostLeft + size.width, bottom: hostTop + size.height },
+          collectCanvasOverlayObstacles(containerRef.current),
+        );
+        return createPortal(
         <div
-          className="constraint-inline-popover"
+          className="constraint-inline-popover is-floating"
           data-testid="constraint-inline-popover"
-          style={{ left: popLeft, top: popTop }}
+          style={{ left: place.left, top: place.top }}
           onMouseDown={(e) => e.stopPropagation()}
           onMouseMove={(e) => e.stopPropagation()}
         >
@@ -4099,7 +4127,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               )}
             </div>
           )}
-        </div>
+        </div>,
+        document.body,
         );
       })()}
 

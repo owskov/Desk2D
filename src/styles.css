@@ -14411,3 +14411,9 @@ div.ribbon-smart-wide {
 .result-feedback-toast :is(button, a, input, textarea, select, label) {
   pointer-events: auto;
 }
+
+/* The value field of a rule is drawn on the page, in front of docked panels (bindinger-valg-01). */
+.constraint-inline-popover.is-floating {
+  position: fixed;
+  z-index: 130;
+}
