@@ -212,8 +212,13 @@ export default {
           const target = beforeDoc.entities.find((e) => e.type === 'dimension' && Math.abs(e.p1.x - 250) < 5 && Math.abs(e.p1.y - 140) < 5);
           assert(target && target.ordinateAxis === 'x', 'Expected reopened X ordinate at (250,140)');
           const depthBefore = (await state()).undoDepth;
-          // Stretch only the feature corner (250,140) by (+60,0) while leaving textPos (250,190) outside the box.
-          for (const input of ['STRETCH', '242,132', '258,148', '0,0', '60,0']) await submitCli(page, input);
+          // Stretch only the feature corner around target.p1 by (+60,0) while leaving textPos outside the box.
+          // Use * world coordinates because the reopened DXF keeps the moved UCS origin.
+          const x1 = (target.p1.x - 8).toFixed(2);
+          const y1 = (target.p1.y - 8).toFixed(2);
+          const x2 = (target.p1.x + 8).toFixed(2);
+          const y2 = (target.p1.y + 8).toFixed(2);
+          for (const input of ['STRETCH', `*${x1},${y1}`, `*${x2},${y2}`, '*0,0', '*60,0']) await submitCli(page, input);
           await waitRaf(page);
           assert((await state()).undoDepth === depthBefore + 1, 'STRETCH must be one undo step');
           const stretchedDoc = await getActiveDoc(page);
