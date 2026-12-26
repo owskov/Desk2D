@@ -130,6 +130,7 @@ import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, tableDefa
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { checkSheetFit, computeTiledPdfGrid, modelPlotExtents } from '@export/index';
 import { inspectNestExport, nestSheetsOnlyDoc } from '@cam/index';
+import { suggestMetricSheet, takesMetricSheetSuggestion } from '@export/metricPaper';
 import { NestExportChoice } from './NestExportChoice';
 import { getRasterImageReadyRev, renderPlotPreview, subscribeRasterImageReady, type UxCanvasOverlay } from '@renderer/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
@@ -1141,6 +1142,18 @@ const PlotModal: React.FC<{
         if (chosen !== undefined) c.showTitleBlock = chosen;
         else if (own.status === 'found') c.showTitleBlock = false;
       }
+      // nybegynder-emne-01: a metric drawing on Desk2D's untouched A3 sheet at Fit starts on the smallest A sheet at a
+      // common scale, so the title block says 1:5 instead of FIT. A remembered choice is applied over this by
+      // initSourceState, and a sheet the user set up keeps its paper and scale.
+      if (takesMetricSheetSuggestion(doc, base)) {
+        const metric = suggestMetricSheet(doc, c);
+        if (metric) {
+          c.paperSize = metric.paperSize;
+          c.orientation = metric.orientation;
+          c.scale = metric.scale;
+          if (!isPureModelLayout(base)) c.name = autoLayoutNameForPaper(c.name, metric.paperSize);
+        }
+      }
       return c;
     },
     [doc, memory],
@@ -1160,7 +1173,8 @@ const PlotModal: React.FC<{
         nextCfg = { ...nextCfg, ...carryOutput };
       }
       if (forceTiled) nextCfg = { ...nextCfg, tiledPrint: true };
-      const nextScaleText = rec?.choices.scaleText ?? String(nextCfg.scale);
+      // A recall without a scale (an untouched sheet suggestion, see rememberSnapshot) shows the fresh one.
+      const nextScaleText = (rec && rec.choices.fields.scale !== undefined ? rec.choices.scaleText : undefined) ?? String(nextCfg.scale);
       return { baseSheet: base, cfg: nextCfg, scaleText: nextScaleText, recall: rec };
     },
     [baseLayoutForSource, buildFreshCfg, memory],
@@ -1256,13 +1270,24 @@ const PlotModal: React.FC<{
       const fields = pickPlotChoiceFields(currentCfg);
       // Tiling is a one-file choice and must never stick to the next Plot opening.
       delete fields.tiledPrint;
+      // nybegynder-emne-01: an untouched sheet suggestion is not the user's choice. Leaving it out lets the next
+      // opening suggest again for the drawing as it is then, and the sheet is not offered an update it never asked for.
+      if (takesMetricSheetSuggestion(doc, sheetBase)) {
+        const fresh = buildFreshCfg(sheetBase, false);
+        if (currentCfg.paperSize === fresh.paperSize && currentCfg.orientation === fresh.orientation && currentCfg.scale === fresh.scale) {
+          delete fields.paperSize;
+          delete fields.orientation;
+          delete fields.scale;
+          if (fields.name === fresh.name) delete fields.name;
+        }
+      }
       memory?.remember(sheetBase, {
         fields,
         scaleText: currentScaleText,
         plotArea: currentArea.kind === 'extents' ? undefined : currentArea,
       });
     },
-    [memory],
+    [memory, doc, buildFreshCfg],
   );
 
   const latest = useRef({ sourceId, baseSheet, cfg, scaleText, plotArea });

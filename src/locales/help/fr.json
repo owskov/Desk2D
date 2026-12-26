@@ -95,7 +95,10 @@
         "Les enregistrements DWG utilisent le format R2000. Dans l'application de bureau Windows, Enregistrer sous peut générer une copie 2018 vérifiée à l'aide d'une console CAD Core installée (accoreconsole.exe). Conservez le fichier .f2d pour garder toutes les données Desk2D modifiables.",
         "AIIMPORT conserve les calques Adobe Illustrator (Cut, Engrave, Score…), reconnaît les arcs circulaires et cercles lisses pour la découpe laser et prend en charge les fichiers .ai CS+ compatibles PDF ainsi que les anciens fichiers .ai PostScript. Dans Illustrator, gardez l'option « Créer un fichier compatible PDF » activée lors de l'enregistrement.",
         "Utilisez Illustrator → Laser Studio (Outils → Illustrator → Laser ou AILASER) pour transformer automatiquement des fichiers .ai complexes en fichiers DXF/SVG 100 % prêts pour la découpe laser (fermeture automatique des jeux, redirection des détails internes ouverts vers SCORE, fusion des découpes superposées, ajout de ponts de pochoir sur les îlots flottants et ajustement d'arcs lisses).",
-        "Utilisez TEMPLATE (DWT) pour enregistrer les calques, styles de texte, styles de cote et cartouches de votre entreprise dans un gabarit réutilisable."
+        "Utilisez TEMPLATE (DWT) pour enregistrer les calques, styles de texte, styles de cote et cartouches de votre entreprise dans un gabarit réutilisable.",
+        "Si vous choisissez un autre dessin de départ dans Début → Bienvenue et cliquez sur Enregistrer les paramètres, la barre de résultat propose Nouveau dessin maintenant. Il s’ouvre dans un nouvel onglet ; le dessin ouvert reste tel quel, même avec un travail non enregistré.",
+        "Pour un fichier laser d’une pièce, utilisez Sortie › Pièces, laser et imbrication › Fichier laser (DXF). Si le fichier contiendrait aussi des cotes ou les feuilles avec leur texte, il demande d’abord : Les laisser de côté (aussi Entrée) donne un fichier avec la seule pièce, Les garder enregistre tout. Votre dessin reste tel quel. Après Exporter DXF, la barre de résultat dit la même chose et propose Enregistrer sans eux.",
+        "La première fois, Configuration rapide a Vierge métrique (mm) choisi, vous commencez donc sur une feuille vide. Le plan d’exemple est à un clic sous Dessins d'exemple : Plan d'architecture (mm). Un dessin de départ choisi avant reste tel quel."
       ]
     },
     "navigation-zoom-pan": {
@@ -129,7 +132,8 @@
       ],
       "tips": [
         "Sur de très grands plans en millimètres (plusieurs centaines de mètres de large), Zoom étendu descend automatiquement jusqu'à un facteur 0,00001x afin que tout le plan tienne toujours à l'écran.",
-        "Utilisez VIEW pour enregistrer et restaurer des vues nommées dans un dessin."
+        "Utilisez VIEW pour enregistrer et restaurer des vues nommées dans un dessin.",
+        "Si un objet que vous venez de dessiner est plus grand que la vue, la barre de résultat sous le dessin propose « Afficher tout l'objet » les premières fois. La vue ne bouge jamais d'elle-même pendant que vous dessinez."
       ]
     },
     "selection-modes": {
@@ -730,7 +734,8 @@
         "Fichier › Tout exporter en PDF… (EXPORTALLPDF) exporte tous les dessins ouverts : chaque feuille configurée conserve toujours son format et son orientation, le papier par défaut ne s’appliquant qu’aux dessins sans feuilles. Lorsqu’un seul dessin est sélectionné, le fichier reprend par défaut son nom.",
         "Sur une feuille, la barre du haut indique que vous dessinez sur la feuille, et la barre d’état affiche le curseur en mm sur le papier et le nombre d’objets de la feuille. Cliquez sur n’importe quel objet de la feuille (texte, ligne, cercle, nuage, bloc) pour le sélectionner, maintenez Shift enfoncée et cliquez pour en ajouter ou en retirer un. Suppr ou ERASE l’efface de la feuille seulement, Ctrl+Z le rétablit, un double-clic modifie un texte ou un champ de bloc, et LIST et Propriétés l’affichent. Le modèle n’est jamais modifié depuis la feuille ; modifiez-le dans l’onglet Objet.",
         "Vous pouvez aussi écrire et dessiner directement sur une feuille : LINE, PLINE, RECTANG, CIRCLE, TEXT, MTEXT, REVCLOUD et INSERT travaillent en mm sur le papier, avec aperçu et accrochage aux objets, et le texte commence à 3,5 mm de haut. Servez-vous-en pour une note de révision, un nuage de révision ou un tampon. Une note en bas du papier garde le cartouche de Desk2D. Les cotes, hachures, tableaux et TRIM ou EXTEND restent dans l'onglet Objet ; le message a un bouton qui vous y conduit.",
-        "Vous pouvez aussi modifier ce qui se trouve sur une feuille. Faites glisser sur le papier vide pour sélectionner avec un cadre, comme dans l'onglet Objet : de gauche à droite, il prend ce qui est entièrement dedans, de droite à gauche, ce que le cadre touche. MOVE, COPY et ROTATE agissent sur la sélection, et une poignée d'un objet sélectionné peut être glissée, ou cliquée puis cliquée à nouveau au nouvel endroit. Les objets d'un calque verrouillé restent en place. Pour déplacer la vue de la feuille, faites glisser avec le bouton du milieu ou maintenez la barre d'espace enfoncée et faites glisser."
+        "Vous pouvez aussi modifier ce qui se trouve sur une feuille. Faites glisser sur le papier vide pour sélectionner avec un cadre, comme dans l'onglet Objet : de gauche à droite, il prend ce qui est entièrement dedans, de droite à gauche, ce que le cadre touche. MOVE, COPY et ROTATE agissent sur la sélection, et une poignée d'un objet sélectionné peut être glissée, ou cliquée puis cliquée à nouveau au nouvel endroit. Les objets d'un calque verrouillé restent en place. Pour déplacer la vue de la feuille, faites glisser avec le bouton du milieu ou maintenez la barre d'espace enfoncée et faites glisser.",
+        "Dans un nouveau dessin métrique, Plot démarre sur la plus petite feuille A où le dessin tient à une échelle courante (1:1, 1:2, 1:5, 1:10 …), et le cartouche indique cette échelle. Une feuille ou une échelle que vous avez choisie n'est jamais modifiée."
       ]
     },
     "sheets-publish-package": {

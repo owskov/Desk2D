@@ -243,6 +243,8 @@ export default {
             ];
           });
           await openCmd('PLOT');
+          // nybegynder-emne-01: the dialog suggests the smallest A sheet (A4 at 1:2 here); the customer's A3 frame is chosen.
+          await page.getByRole('combobox', { name: /Paper Size/ }).selectOption('A3');
           await page.getByTestId('plot-title-block').uncheck();
           await page.getByRole('textbox', { name: /Plot Scale/ }).fill('1:1');
           const fitFix = page.getByTestId('plot-fit-full-page');

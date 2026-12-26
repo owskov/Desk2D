@@ -94,7 +94,10 @@
         "I salvataggi DWG usano il formato R2000. Nell'app desktop Windows, Salva con nome può creare una copia 2018 verificata utilizzando una CAD Core Console installata (accoreconsole.exe). Conserva il file .f2d per i dati modificabili di Desk2D.",
         "AIIMPORT conserva i layer Adobe Illustrator (Cut, Engrave, Score…), riconosce archi circolari e cerchi fluidi per il taglio laser e supporta sia i file CS+ compatibili PDF sia i file .ai PostScript legacy. In Illustrator, mantieni attiva l'opzione \"Crea file compatibile PDF\" al salvataggio.",
         "Usa Illustrator → Laser Studio (Strumenti → Illustrator → Laser o AILASER) per trasformare automaticamente file .ai complessi in file DXF/SVG pronti al 100% per il taglio laser (chiusura automatica delle aperture, instradamento dei dettagli interni aperti su SCORE, fusione dei tagli sovrapposti, aggiunta di ponticelli stencil alle isole interne e adattamento di archi fluidi).",
-        "Usa TEMPLATE (DWT) per salvare i layer aziendali, gli stili di testo, gli stili di quota e i cartigli come modello riutilizzabile."
+        "Usa TEMPLATE (DWT) per salvare i layer aziendali, gli stili di testo, gli stili di quota e i cartigli come modello riutilizzabile.",
+        "Se scegli un altro disegno iniziale in Inizio → Benvenuto e fai clic su Salva impostazioni, la barra dei risultati offre Nuovo disegno ora. Si apre in una nuova scheda; il disegno aperto resta com’è, anche con lavoro non salvato.",
+        "Per un file laser di un pezzo usa Output › Parti, laser e nesting › File laser (DXF). Se il file conterrebbe anche quote o i fogli con il testo sopra, chiede prima: Lasciali fuori (anche Invio) dà un file con il solo pezzo, Mantienili salva tutto. Il tuo disegno resta com’è. Dopo Esporta DXF la barra dei risultati dice lo stesso e offre Salva senza.",
+        "La prima volta, in Configurazione rapida è scelto Vuoto metrico (mm), così inizi su un foglio vuoto. La pianta di esempio è a un clic in Disegni di esempio: Pianta architettonica (mm). Un disegno iniziale scelto prima resta com’è."
       ]
     },
     "navigation-zoom-pan": {
@@ -126,7 +129,8 @@
       ],
       "tips": [
         "Su layout molto estesi in millimetri (larghi centinaia di metri), Zoom estensioni riduce automaticamente lo zoom fino a 0.00001x affinché l'intera planimetria resti visibile.",
-        "Usa VIEW per salvare e richiamare viste con nome all'interno del disegno."
+        "Usa VIEW per salvare e richiamare viste con nome all'interno del disegno.",
+        "Se un oggetto appena disegnato è più grande della vista, la barra dei risultati sotto il disegno offre «Mostra l'intero oggetto» le prime volte. La vista non si sposta mai da sola mentre disegni."
       ]
     },
     "selection-modes": {
@@ -664,7 +668,8 @@
         "File › Esporta tutto come PDF… (EXPORTALLPDF) esporta tutti i disegni aperti: ogni foglio configurato mantiene sempre il proprio formato e orientamento, mentre il foglio predefinito vale solo per disegni senza fogli. Con un solo disegno selezionato, il file usa il nome del disegno.",
         "Su un foglio, la barra in alto indica che stai disegnando sul foglio e la barra di stato mostra il cursore in mm sulla carta e il numero di oggetti del foglio. Fai clic su qualsiasi oggetto del foglio (testo, linea, cerchio, nuvola, blocco) per selezionarlo, tieni premuto Shift e fai clic per aggiungerne o toglierne uno. Canc o ERASE lo cancella solo dal foglio, Ctrl+Z lo ripristina, un doppio clic modifica un testo o un campo di blocco, e LIST e Proprietà lo mostrano. Il modello non viene mai modificato dal foglio; modificalo nella scheda Modello.",
         "Puoi anche scrivere e disegnare direttamente su un foglio: LINE, PLINE, RECTANG, CIRCLE, TEXT, MTEXT, REVCLOUD e INSERT lavorano in mm sulla carta, con anteprima e snap ad oggetto, e il testo parte da 3,5 mm di altezza. Usalo per una nota di revisione, una nuvola di revisione o un timbro. Una nota in fondo al foglio mantiene il cartiglio di Desk2D. Quote, tratteggi, tabelle e TRIM o EXTEND restano nella scheda Modello; il messaggio ha un pulsante che ti ci porta.",
-        "Puoi anche modificare ciò che si trova su un foglio. Trascina sulla carta vuota per selezionare con un riquadro, come nella scheda Modello: da sinistra a destra prende ciò che è tutto dentro, da destra a sinistra ciò che il riquadro tocca. MOVE, COPY e ROTATE agiscono sulla selezione, e un grip di un oggetto selezionato si può trascinare, oppure cliccare e poi cliccare di nuovo nel nuovo punto. Gli oggetti su un layer bloccato restano dove sono. Per spostare la vista del foglio, trascina con il tasto centrale o tieni premuta la barra spaziatrice e trascina."
+        "Puoi anche modificare ciò che si trova su un foglio. Trascina sulla carta vuota per selezionare con un riquadro, come nella scheda Modello: da sinistra a destra prende ciò che è tutto dentro, da destra a sinistra ciò che il riquadro tocca. MOVE, COPY e ROTATE agiscono sulla selezione, e un grip di un oggetto selezionato si può trascinare, oppure cliccare e poi cliccare di nuovo nel nuovo punto. Gli oggetti su un layer bloccato restano dove sono. Per spostare la vista del foglio, trascina con il tasto centrale o tieni premuta la barra spaziatrice e trascina.",
+        "In un nuovo disegno metrico, Plot parte dal foglio A più piccolo su cui il disegno entra in una scala comune (1:1, 1:2, 1:5, 1:10 …), e il cartiglio mostra quella scala. Un foglio o una scala scelti da te non vengono mai cambiati."
       ]
     },
     "sheets-publish-package": {
