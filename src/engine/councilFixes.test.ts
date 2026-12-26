@@ -1895,9 +1895,12 @@ describe('Council R7 Regression Suite — Mirror Parity, Unified Resolver, Non-U
       clipPolygon: [{ x: 30, y: 5 }, { x: 70, y: 5 }, { x: 70, y: 45 }, { x: 30, y: 45 }],
     };
     const mImg = mirrorEntity(img, { x: 0, y: 0 }, { x: 0, y: 100 });
+    // billede-placering-01: the box is the visible (clipped) part; the frame itself still spans x=-120..-20.
     const imgBB = entityBBox(mImg, doc);
-    expect(imgBB.minX).toBeCloseTo(-120, 3);
-    expect(imgBB.maxX).toBeCloseTo(-20, 3);
+    expect(imgBB.minX).toBeCloseTo(-70, 3);
+    expect(imgBB.maxX).toBeCloseTo(-30, 3);
+    expect(Math.min(mImg.position.x, mImg.position.x + mImg.width * Math.cos(mImg.rotation))).toBeCloseTo(-120, 3);
+    expect(Math.max(mImg.position.x, mImg.position.x + mImg.width * Math.cos(mImg.rotation))).toBeCloseTo(-20, 3);
     expect(mImg.clipPolygon).toBeDefined();
     expect(Math.min(...mImg.clipPolygon!.map((p) => p.x))).toBeCloseTo(-70, 3);
     expect(Math.max(...mImg.clipPolygon!.map((p) => p.x))).toBeCloseTo(-30, 3);
