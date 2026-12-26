@@ -1846,7 +1846,36 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           </>
         )}
 
-        {activeTab === 'poweredit' && feat('power_edit_tools') && <PowerEditRibbonGroups Btn={ToolBtn} />}
+        {activeTab === 'poweredit' && feat('power_edit_tools') && (
+          <PowerEditRibbonGroups
+            Btn={ToolBtn}
+            extra={feat('linked_iso_views') ? {
+              'pe-draw': (
+                <ToolBtn
+                  cmd="ISOLINK"
+                  label="Linked Iso View"
+                  icon="ISOLINK"
+                  describe="Make an iso view that stays linked to its originals: edit the originals and the view follows. Select the view to switch projection, add or remove originals, or break the link."
+                />
+              ),
+            } : undefined}
+          />
+        )}
+        {activeTab === 'poweredit' && !feat('power_edit_tools') && feat('linked_iso_views') && (
+          <div className="ribbon-group" data-ribbon-group="pe-linked-views">
+            <div className="ribbon-group-body">
+              <div className="ribbon-col">
+                <ToolBtn
+                  cmd="ISOLINK"
+                  label="Linked Iso View"
+                  icon="ISOLINK"
+                  describe="Make an iso view that stays linked to its originals: edit the originals and the view follows. Select the view to switch projection, add or remove originals, or break the link."
+                />
+              </div>
+            </div>
+            <div className="ribbon-group-title">{tr("Linked Views")}</div>
+          </div>
+        )}
 
         {activeTab === 'output' && (
           <>

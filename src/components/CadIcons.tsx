@@ -204,6 +204,16 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <polyline points="18,4 22,2 20,6" stroke={accent} />
         </svg>
       );
+    case 'ISOLINK':
+      // A flat part (left) linked to its iso view (right): small square, link arrow, iso rhombus.
+      return (
+        <svg {...s}>
+          <rect x="2" y="13" width="7" height="7" />
+          <polygon points="15,4 22,8 15,12 8,8" />
+          <path d="M6 11 C6 7 8 6 10 6" stroke={accent} />
+          <polyline points="8,4 10,6 8,8" stroke={accent} />
+        </svg>
+      );
     case 'RAY':
       return (
         <svg {...s}>

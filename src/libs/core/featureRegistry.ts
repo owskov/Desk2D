@@ -53,7 +53,8 @@ export type FeatureGroupId =
   | 'sketch_dimensions'
   | 'find_blocks'
   | 'laser_box_maker'
-  | 'laser_heal';
+  | 'laser_heal'
+  | 'linked_iso_views';
 
 export type RibbonTabId = 'home' | 'insert' | 'annotate' | 'parametric' | 'view' | 'tools' | 'poweredit' | 'output';
 
@@ -481,6 +482,19 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     commands: ['LASERHEAL'],
     primaryCommands: ['LASERHEAL'],
     ribbonTabs: ['output'],
+  },
+  {
+    // Associative (linked) iso views. Preview until the owner decides otherwise.
+    id: 'linked_iso_views',
+    label: 'Linked Iso Views',
+    summary: 'Iso views that stay linked to their originals and update in the same undo step. Switch projection, add or remove originals or break the link with one click.',
+    tier: 'preview',
+    l3TestLabVerified: true,
+    ownerApproved: false,
+    flowDoc: 'test-lab/e2e/08-groups/linked_iso_views.mjs',
+    commands: ['ISOLINK'],
+    primaryCommands: ['ISOLINK'],
+    ribbonTabs: ['poweredit'],
   },
 ];
 

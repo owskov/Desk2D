@@ -14,6 +14,7 @@ import { appHistoryLine } from './appHistoryText';
 import { commandFileHistoryLine, writtenHistoryLine } from './historyMessage';
 import { previewGateHistoryLine } from './previewGate';
 import { placementPromptText } from './placementPromptText';
+import { isoLinkDisplayText } from './isoLinkText';
 
 /** First line of every LIST report in the command history. */
 export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
@@ -347,6 +348,8 @@ function builtInPrompt({ prompt, promptDa, name, options }: PromptState, lang: A
     const smart = smartDimPrompt(prompt, lang);
     if (smart !== null) return smart;
   }
+  const isoLink = isoLinkDisplayText(prompt, lang);
+  if (isoLink) return isoLink;
   if (lang === 'da' && prompt === 'BOUNDARY Pick internal point inside any enclosed region of lines/arcs/polylines:') {
     return 'BOUNDARY Klik inde i et lukket område af linjer, buer eller polylinjer:';
   }
@@ -877,6 +880,8 @@ function languageSwitchedHistoryLine(line: string, lang: AppLanguage): string | 
 // Translate only known application messages. Never substitute words in user commands or filenames.
 export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (lang === 'en') return line;
+  const isoLink = isoLinkDisplayText(line, lang);
+  if (isoLink) return isoLink;
   const previewGate = previewGateHistoryLine(line, lang);
   if (previewGate) return previewGate;
   // oversaet-rest-kommandoer-01: a line written with its catalog key and values is shown from that key first.

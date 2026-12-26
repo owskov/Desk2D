@@ -208,6 +208,8 @@ import {
 import { sameTableName, tableNameKey } from '@core/tableNames';
 import { isAngleInputStep, tryHandleAngleLockInput } from './angleInput';
 import { UNAVAILABLE_TEXT } from '@core/commandWords';
+import { isIsoLinkMember, selectionUnitKey } from '@core/isoLink';
+import { isoLinkText } from '@core/isoLinkText';
 import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
 import { layerNameMatches } from '@core/layerFilter';
 import { LOCK_CHECKED_COMMANDS, lockedRefusalLine, lockedSkippedLine, splitLocked, type LockedSplit } from '@core/lockedLayers';
@@ -1171,10 +1173,16 @@ function boxSelectIds(doc: CadDocument, p1: Point2D, p2: Point2D, crossing: bool
   const groups = new Set<string>();
   for (const ent of doc.entities) {
     if (!usable(ent) || !entityMatchesBox(ent, box, crossing, doc)) continue;
-    if (ent.groupId) groups.add(ent.groupId);
+    const unit = selectionUnitKey(ent);
+    if (unit) groups.add(unit);
     else ids.add(ent.id);
   }
-  if (groups.size > 0) for (const ent of doc.entities) if (ent.groupId && groups.has(ent.groupId) && usable(ent)) ids.add(ent.id);
+  if (groups.size > 0) {
+    for (const ent of doc.entities) {
+      const unit = selectionUnitKey(ent);
+      if (unit && groups.has(unit) && usable(ent)) ids.add(ent.id);
+    }
+  }
   return Array.from(ids);
 }
 
@@ -2887,7 +2895,13 @@ function startCommandInner(
         }
       }
       if (removeIds.size === 0) {
-        return { nextState: null, logs: ['EXPLODE: Selected object(s) cannot be exploded further.'] };
+        return {
+          nextState: null,
+          logs: [
+            'EXPLODE: Selected object(s) cannot be exploded further.',
+            ...(selEntities.some((e) => isIsoLinkMember(e)) ? [isoLinkText('explodeHint')] : []),
+          ],
+        };
       }
       return {
         nextState: null,
@@ -5358,8 +5372,9 @@ function handleCommandPointInner(
     }
     if (!hit) return { nextState: state, logs: [`${state.name}: No object at click point. Click object or press Enter when done.`] };
     if (isEntityLocked(hit, doc)) return lockedPick(state, state.name, hit, doc);
-    const groupIds = hit.groupId
-      ? selectDoc.entities.filter((e) => e.groupId === hit.groupId && isEntityVisible(e, doc) && !isEntityLocked(e, doc)).map((e) => e.id)
+    const hitUnit = selectionUnitKey(hit);
+    const groupIds = hitUnit
+      ? selectDoc.entities.filter((e) => selectionUnitKey(e) === hitUnit && isEntityVisible(e, doc) && !isEntityLocked(e, doc)).map((e) => e.id)
       : [hit.id];
     // SUBTRACT step 2: the shape to cut FROM stays fixed; clicking it again must not swap the roles.
     if (state.name === 'SUBTRACT' && state.entityIds?.[0] && groupIds.includes(state.entityIds[0])) {
@@ -6340,7 +6355,7 @@ function handleCommandPointInner(
       if (isEntityLocked(hit, doc)) return lockedPick(state, 'EXPLODE', hit, doc);
       const nested = { kept: 0, skewed: 0, clipped: 0 };
       const res = explodeOneLevel(hit, doc, nested);
-      if (!res) return { nextState: state, logs: ['Cannot explode this entity type.'] };
+      if (!res) return { nextState: state, logs: ['Cannot explode this entity type.', ...(isIsoLinkMember(hit) ? [isoLinkText('explodeHint')] : [])] };
       return {
         nextState: null,
         docPatch: (d) =>

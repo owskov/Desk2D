@@ -1273,6 +1273,35 @@
         "Un'immagine inserita con IMAGEATTACH viene attenuata sullo schermo, così le linee che disegni sopra restano visibili. Per vedere una foto o un logo a piena intensità, come viene stampato, selezionalo e deseleziona Mostra come sottoposto in Proprietà."
       ]
     },
+    "linked-iso-views": {
+      "title": "Viste iso collegate (ISOLINK, anteprima)",
+      "summary": "Crea una vista iso che resta collegata agli originali 2D: sposta, stira, scala, raccorda, taglia o elimina gli originali, oppure aggiungi un foro, e la vista si aggiorna nello stesso passo di Ctrl+Z.",
+      "keywords": [
+        "isolink",
+        "iso collegata",
+        "associativa",
+        "collegamento attivo",
+        "vista iso",
+        "isometrica",
+        "isoproject",
+        "proiezione",
+        "interrompi collegamento"
+      ],
+      "steps": [
+        "Attiva Impostazioni -> Mostra funzioni di anteprima / sperimentali, apri la scheda Modifica Pro e fai clic su Vista iso collegata nel gruppo Disegno avanzato, sotto Proiezione iso (oppure digita ISOLINK).",
+        "Seleziona prima gli originali, oppure fai clic prima sul pulsante, fai clic sugli originali nell’area di disegno e premi Invio.",
+        "Scegli una proiezione (Iso alto, Iso sinistra, Iso destra, Dimetrica, Cabinet, Cavaliera o Cilindro). La vista segue il mouse: fai clic per posizionarla, oppure premi Invio per metterla accanto agli originali.",
+        "Modifica gli originali come al solito: la vista si aggiorna nello stesso passo di annullamento. I pezzi creati da Taglia, Spezza o Raccorda diventano automaticamente originali. Per spostare l’intera vista fai clic su una qualsiasi delle sue linee (seleziona tutta la vista) e usa Sposta; resta collegata.",
+        "Fai clic su una linea qualsiasi della vista e poi su Vista iso collegata (oppure avvia Vista iso collegata e fai clic sulla vista) per Cambia proiezione, Aggiungi originali (ad esempio un nuovo foro), Rimuovi originali, Seleziona originali, Seleziona vista o Interrompi collegamento.",
+        "Se modifichi solo una parte di una vista collegata, la modifica viene annullata con un messaggio e compaiono le stesse scelte. Interrompi collegamento trasforma la vista in geometria normale."
+      ],
+      "tips": [
+        "L’origine della proiezione è fissa, quindi un foro nuovo o spostato non fa mai saltare il resto della vista. Se sposti tutti gli originali insieme, la vista resta dov’è.",
+        "I blocchi possono essere originali: salvare una modifica nell’Editor blocchi aggiorna le viste collegate.",
+        "Le esportazioni DXF, DWG e PDF contengono solo geometria 2D normale; il collegamento viene salvato solo nei disegni .f2d.",
+        "Una quota sulla vista misura la lunghezza disegnata (proiettata), non la lunghezza reale dell’originale. Segue la vista quando gli originali cambiano."
+      ]
+    },
     "split-parts-to-files": {
       "title": "Dividi parti",
       "summary": "Suddividi automaticamente fogli cliente contenenti più parti in file DXF/DWG/F2D/SVG separati eliminando o spostando i testi di materiale e quantità in campi di proprietà personalizzate liberi.",

@@ -25,6 +25,9 @@ import {
   InsertEntity,
   getEntityMetrics,
   getLayer,
+  isIsoLinkMember,
+  isoLinkOfEntity,
+  ISOLINK_MODE_LABEL,
   isEntityLocked,
   LinetypeName,
   sanitizeCustomProperties,
@@ -37,6 +40,7 @@ import {
   type DoubleClickEdit,
 } from '@core/index';
 import { evaluateTableFormulas, exportTableToCsv, tableCellRefKey, tableDefaultDecimalSeparator } from '@scripting/index';
+import { commandOptionLabel } from '@core/commandDisplay';
 import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
 import { isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } from '@niche/index';
 import { AttributeValuesEditor } from './BlockXrefPanels';
@@ -215,6 +219,8 @@ interface PropertiesPanelProps {
   showCutListMeta?: boolean;
   /** A double-click on the drawing: put the cursor in this object's field (a new `nonce` asks again). */
   editFocusRequest?: { id: string; edit: DoubleClickEdit; nonce: number } | null;
+  /** Run one of the link actions (ISOLINK keyword) of the selected linked iso view. */
+  onIsoLinkAction?: (linkId: string, keyword: string) => void;
 }
 
 const HATCH_PATTERNS: HatchPatternName[] = [
@@ -249,6 +255,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   dockControls,
   showCutListMeta = false,
   editFocusRequest = null,
+  onIsoLinkAction,
 }) => {
   const { tr } = useUiI18n();
   const panelRef = useRef<HTMLElement>(null);
@@ -295,6 +302,20 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     [spaceObjects, selectedIds],
   );
   const single = selected.length === 1 ? selected[0] : null;
+  // The selection is (part of) one linked iso view: say so and offer its actions.
+  const isoLinkView = useMemo(() => {
+    const link = selected.length > 0 ? isoLinkOfEntity(doc, selected[0]) : undefined;
+    return link && selected.every((e) => isIsoLinkMember(e, link.id)) ? link : undefined;
+  }, [doc, selected]);
+  // A dimension attached to a linked iso view measures the drawn (projected) length: say so where it is edited.
+  const dimOnIsoView = useMemo(() => {
+    if (!single || single.type !== 'dimension') return false;
+    const byId = new Map(doc.entities.map((e) => [e.id, e]));
+    return [single.assocRef1, single.assocRef2, single.assocRef3].some((r) => {
+      const t = r && byId.get(r.entityId);
+      return !!t && isIsoLinkMember(t);
+    });
+  }, [doc, single]);
   const field = single?.type === 'text' ? blockEditorFields?.get(single.id) : undefined;
   const hasSelectedField = selected.some((entity) => blockEditorFields?.has(entity.id));
   const prec = doc.settings.precision;
@@ -806,7 +827,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           <>
             <div className="prop-selection-header">
               <strong>
-                {single ? typeLabel(single.type) : trFmt("Selection ({v0})", { v0: selected.length }, uiLang)}
+                {isoLinkView
+                  ? `${tr("Linked iso view")} (${selected.length})`
+                  : single ? typeLabel(single.type) : trFmt("Selection ({v0})", { v0: selected.length }, uiLang)}
               </strong>
               {(selected.length > 1 || filterShown) && (
                 <select
@@ -837,6 +860,35 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               )}
             </div>
 
+            {dimOnIsoView && (
+              <p className="prop-hint" data-testid="isolink-dimension-note">
+                {tr("On a linked iso view: shows the drawn (projected) length, not the true length of the part.")}
+              </p>
+            )}
+            {isoLinkView && (
+              <div className="prop-section" data-testid="isolink-properties">
+                <div className="prop-section-title">{tr("Linked iso view")}</div>
+                <div className="prop-kv"><span>{tr("Projection")}</span><strong>{commandOptionLabel(ISOLINK_MODE_LABEL[isoLinkView.mode], 'ISOLINK', uiLang)}</strong></div>
+                <div className="prop-kv"><span>{tr("Originals")}</span><strong>{isoLinkView.sourceIds.length}</strong></div>
+                <p className="prop-hint">{tr("Follows its originals: edit those, and move or delete the whole view freely.")}</p>
+                {onIsoLinkAction && (
+                  <div className="prop-actions" data-testid="isolink-properties-actions" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
+                    {([['Switch projection', 'SWITCH'], ['Add originals', 'ADD'], ['Remove originals', 'REMOVE'], ['Select originals', 'ORIGINALS'], ['Break link', 'BREAK']] as const).map(([label, kw]) => (
+                      <button
+                        key={kw}
+                        type="button"
+                        className="mini-btn"
+                        data-isolink-action={kw}
+                        style={{ height: 'auto', minHeight: 24, whiteSpace: 'normal', lineHeight: 1.2, padding: '3px 6px', overflow: 'visible' }}
+                        onClick={() => onIsoLinkAction(isoLinkView.id, kw)}
+                      >
+                        {commandOptionLabel(label, 'ISOLINK', uiLang)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
             {wire && (
               <div className="prop-kv" data-testid="wire-properties">
                 <strong>{wire.number}</strong>
