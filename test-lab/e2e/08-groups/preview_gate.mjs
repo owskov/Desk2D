@@ -11,7 +11,9 @@ import path from 'node:path';
  * - a drawing with a Preview object (a table) still shows, saves and reopens with Preview off.
  * Set PREVIEW_GATE_REVIEW_DIR to keep screenshots (1280 and 1920 px, English and Danish).
  */
-const PREVIEW_ONLY = ['TABLE', 'GCODEOUT', 'SKETCHDIM', 'LASERCLEAN', 'SPLITPARTS', 'SCRIPT', 'JSRUN', 'QDIM', 'CUTLIST'];
+const PREVIEW_ONLY = ['TABLE', 'GCODEOUT', 'SKETCHDIM', 'LASERCLEAN', 'SPLITPARTS', 'QDIM', 'CUTLIST'];
+// Moved from Preview to the standard workspace: offered with Preview off (Nest on Remnant; Find Blocks, scripts, LISP, JS macro, aliases).
+const GRADUATED = [['NESTREM', 'NESTREMNANT'], ['FINDBL', 'FINDBLOCKS'], ['SCRIP', 'SCRIPT'], ['APPLO', 'APPLOAD'], ['JSR', 'JSRUN'], ['ALIASED', 'ALIASEDIT']];
 
 export default {
   id: 'preview_gate',
@@ -76,6 +78,12 @@ export default {
             const names = (await page.locator('.cli-auto-name').allInnerTexts()).map((t) => t.trim());
             const offered = names.filter((n) => PREVIEW_ONLY.includes(n));
             assert(offered.length === 0, `"${query}" suggested Preview commands with Preview off: ${offered.join(', ')}`);
+          }
+          for (const [query, name] of GRADUATED) {
+            await typeCommand(query, false);
+            await page.waitForTimeout(150);
+            const names = (await page.locator('.cli-auto-name').allInnerTexts()).map((t) => t.trim());
+            assert(names.includes(name), `"${query}" must offer the standard command ${name} with Preview off, got ${names.join(', ')}`);
           }
           // The exact name of a Preview command gets no list of look-alikes (User Test R2).
           for (const exact of ['TABLE', 'GCODE']) {
