@@ -240,6 +240,7 @@ export interface RenderOverlayState {
   activeGrip: EntityGrip | null;
   previewEntities: readonly CadEntity[];
   referenceDirection?: boolean;
+  typedPoint?: Point2D;
   referenceAngleRad?: number;
   previewDimStyles?: Pick<CadDocument, 'dimStyle' | 'dimStyles'>;
   rubberBands: readonly { p1: Point2D; p2: Point2D; color?: string; dashed?: boolean }[];
@@ -1637,6 +1638,7 @@ function renderCadPass(
         drawUxCanvasOverlay(ctx, sheetDoc, sheetUx, paperToScreen, pl.pxPerMm, 'light', Math.hypot(pl.pw, pl.ph) * 2, width, height, activeLayout);
       }
       if (drawing) drawPaperCommandGuides(ctx, overlay, paperToScreen, width, height);
+      if (overlay.typedPoint) drawTypedPoint(ctx, paperToScreen(overlay.typedPoint), width, height);
       if (overlay.selectionBox) drawPaperSelectionBox(ctx, overlay.selectionBox, paperToScreen);
       if (overlay.paperGrips?.length) drawPaperGrips(ctx, overlay.paperGrips, paperToScreen);
     }
@@ -2234,6 +2236,48 @@ function renderModelPaneOverlay(
       drawDynamicInputHud(ctx, cs, overlay.basePoint, targetPt, doc.settings.precision, isDark, width, height);
     }
   }
+  if (isActivePane && overlay.typedPoint) drawTypedPoint(ctx, toScreen(overlay.typedPoint), width, height);
+}
+
+/** Intersect the ray from the pane centre with an inset rectangle. Keep the camera untouched. */
+export function typedPointMarker(p: Point2D, width: number, height: number) {
+  if (p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height) return { ...p, angle: null };
+  const x = width / 2, y = height / 2;
+  const dx = p.x - x, dy = p.y - y;
+  const t = 1 / Math.max(Math.abs(dx) / Math.max(1, x - 14), Math.abs(dy) / Math.max(1, y - 14));
+  return { x: x + t * dx, y: y + t * dy, angle: Math.atan2(dy, dx) };
+}
+
+function drawTypedPoint(ctx: CanvasRenderingContext2D, p: Point2D, width: number, height: number) {
+  if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return;
+  const marker = typedPointMarker(p, width, height);
+  ctx.save();
+  ctx.translate(marker.x, marker.y);
+  ctx.setLineDash([]);
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  if (marker.angle === null) {
+    ctx.arc(0, 0, 6, 0, Math.PI * 2);
+  } else {
+    ctx.rotate(marker.angle);
+    ctx.moveTo(9, 0);
+    ctx.lineTo(-7, -7);
+    ctx.lineTo(-4, 0);
+    ctx.lineTo(-7, 7);
+    ctx.closePath();
+  }
+  ctx.strokeStyle = '#172033';
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  ctx.strokeStyle = ctx.fillStyle = '#ffcb47';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  if (marker.angle === null) {
+    ctx.beginPath();
+    ctx.arc(0, 0, 2, 0, Math.PI * 2);
+  }
+  ctx.fill();
+  ctx.restore();
 }
 
 function drawGrid(
