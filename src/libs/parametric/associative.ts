@@ -799,8 +799,9 @@ function segmentArcShape(source: CadEntity | undefined, vi: number): ArcShape | 
 /**
  * A radius or diameter dimension on an arc STRETCH reshaped: center and rim on the new arc, and the value (and a
  * moved value) at the same place along the arc and the same distance outside it (or the same share of the radius
- * inside it). A value at the center stays at the center. A diameter whose value stands on the far side follows the
- * arc with its other arrow, the one on the arc.
+ * inside it). A value at the center stays at the center. A value on the far side (its direction misses the arc, the
+ * opposite one hits it) stays exactly opposite the same place on the arc: a diameter keeps its other arrow on the
+ * arc, and a radius keeps pointing through the center away from it, as before the stretch.
  */
 function placeOnReshapedArc(
   dim: DimensionEntity, { prev, next, angle }: { prev: ArcShape; next: ArcShape; angle: number },
@@ -811,7 +812,7 @@ function placeOnReshapedArc(
     if (d <= Math.max(r0, 1) * 1e-6) return { ...next.center };
     const toward = angleBetweenPoints(dim.p1, p);
     const onArc = (t: number | null) => t !== null && t >= -1e-9 && t <= 1 + 1e-9;
-    const farSide = dim.dimType === 'diameter' && !onArc(arcFraction(toward, prev)) && onArc(arcFraction(toward + Math.PI, prev));
+    const farSide = !onArc(arcFraction(toward, prev)) && onArc(arcFraction(toward + Math.PI, prev));
     const a = farSide ? remapArcAngle(toward + Math.PI, prev, next) + Math.PI : remapArcAngle(toward, prev, next);
     return polarPoint(next.center, d >= r0 ? next.radius + (d - r0) : d * (next.radius / r0), a);
   };

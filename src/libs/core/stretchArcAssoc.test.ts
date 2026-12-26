@@ -551,13 +551,17 @@ describe('STRETCH one arc end: dimensions on that arc follow (straek-bue-skraver
       doc = addCurveDim(doc, 'DIMARC', rim, P(104, 66), px);
       // The other corner has its own radius dimension: it must not change.
       doc = addCurveDim(doc, 'DIMRADIUS', P(10 - 10 * Math.SQRT1_2, 50 + 10 * Math.SQRT1_2), P(-12, 72), px);
+      // A radius whose value stands on the far side, inside the plate (opposite the arc point at 25°).
+      const deg = Math.PI / 180;
+      doc = addCurveDim(doc, 'DIMRADIUS', rim, P(90 + 6 * Math.cos(205 * deg), 50 + 6 * Math.sin(205 * deg)), px);
+      const farId = doc.entities.filter((e) => e.type === 'dimension').at(-1)!.id;
       const endSnap: SnapResult = { point: P(100, 50), kind: 'endpoint', label: 'Endpoint', guides: [], entityId: 'arcTR', pointIndex: 0 };
       doc = addDimLinear(doc, P(0, 0), P(100, 50), P(50, -20), [null, endSnap]).doc;
       const centerSnap: SnapResult = { point: P(90, 50), kind: 'center', label: 'Center', guides: [], entityId: 'arcTR', pointIndex: 2 };
       doc = addDimLinear(doc, P(0, 0), P(90, 50), P(45, -35), [null, centerSnap]).doc;
       const dimIds = doc.entities.filter((e) => e.type === 'dimension').map((e) => e.id);
-      expect(dimIds).toHaveLength(6);
-      const [radId, diaId, arcLenId, otherRadId, endLinId, centerLinId] = dimIds;
+      expect(dimIds).toHaveLength(7);
+      const [radId, diaId, arcLenId, otherRadId, , endLinId, centerLinId] = dimIds;
       const before = new Map(doc.entities.map((e) => [e.id, e]));
 
       const after = stretchBy(doc, P(95, -5), P(115, 65), P(100, 0), P(120, 0), px);
@@ -581,6 +585,9 @@ describe('STRETCH one arc end: dimensions on that arc follow (straek-bue-skraver
       expect(onArc(arc, diaGeom.dimLineEnd, tol) || onArc(arc, diaGeom.dimLineStart, tol)).toBe(true);
       const { sweep } = arcSweep(arc);
       expect(val(arcLenId)).toBeCloseTo(arc.radius * sweep, 6);
+      // The far-side value keeps pointing through the center, exactly away from the same place on the arc.
+      const farEnd = computeDimensionGeometry(get(farId), after).dimLineEnd;
+      expect(onArc(arc, { x: 2 * arc.center.x - farEnd.x, y: 2 * arc.center.y - farEnd.y }, tol)).toBe(true);
       expect(dist(get(endLinId).p2, P(120, 50))).toBeLessThan(tol * 10);
       expect(val(endLinId)).toBeCloseTo(120 * k, 6);
       expect(get(centerLinId).assocRef2).toEqual({ entityId: 'arcTR', pointRole: 'center' });
@@ -589,7 +596,7 @@ describe('STRETCH one arc end: dimensions on that arc follow (straek-bue-skraver
 
       // Only the stretched objects and the dimensions on them changed.
       const changed = after.entities.filter((e) => JSON.stringify(e) !== JSON.stringify(before.get(e.id))).map((e) => e.id).sort();
-      expect(changed).toEqual(['arcTR', 'bot', 'right', radId, diaId, arcLenId, endLinId, centerLinId].sort());
+      expect(changed).toEqual(['arcTR', 'bot', 'right', radId, diaId, arcLenId, farId, endLinId, centerLinId].sort());
       expect(after.entities.find((e) => e.id === otherRadId)).toBe(before.get(otherRadId));
     });
   }
@@ -630,10 +637,18 @@ describe('STRETCH one end of a rounded polyline corner: its dimensions stay on t
       const deg = Math.PI / 180;
       doc = addCurveDim(doc, 'DIMRADIUS', P(185 + 15 * Math.cos(60 * deg), 85 + 15 * Math.sin(60 * deg)),
         P(185 + 40 * Math.cos(15 * deg), 85 + 40 * Math.sin(15 * deg)), px);
+      // A third radius whose value stands on the far side, inside the plate: its arrow points away from the arc,
+      // through the center, before and after the stretch.
+      doc = addCurveDim(doc, 'DIMRADIUS', rim, P(185 + 8 * Math.cos(205 * deg), 85 + 8 * Math.sin(205 * deg)), px);
       const dimIds = doc.entities.filter((e) => e.type === 'dimension').map((e) => e.id);
-      expect(dimIds).toHaveLength(5);
-      const [radId, diaId, arcLenId, otherRadId, rad2Id] = dimIds;
+      expect(dimIds).toHaveLength(6);
+      const [radId, diaId, arcLenId, otherRadId, rad2Id, rad3Id] = dimIds;
       const before = new Map(doc.entities.map((e) => [e.id, e]));
+      const mirrored = (d: CadDocument, id: string, a: ArcEntity) => {
+        const g = computeDimensionGeometry(d.entities.find((e): e is DimensionEntity => e.id === id)!, d);
+        return onArc(a, { x: 2 * a.center.x - g.dimLineEnd.x, y: 2 * a.center.y - g.dimLineEnd.y }, 1e-6 * k);
+      };
+      expect(mirrored(doc, rad3Id, segArcAsArc(doc, 3))).toBe(true);
 
       const after = stretchBy(doc, P(180, 95), P(190, 105), P(185, 100), P(225, 100), px);
       const arc = segArcAsArc(after, 3);
@@ -656,8 +671,13 @@ describe('STRETCH one end of a rounded polyline corner: its dimensions stay on t
       expect(val(arcLenId)).toBeCloseTo(arc.radius * arcSweep(arc).sweep, 6);
       expect(val(rad2Id)).toBeCloseTo(arc.radius, 6);
       expect(onArc(arc, computeDimensionGeometry(get(rad2Id), after).dimLineEnd, tol)).toBe(true);
+      expect(val(rad3Id)).toBeCloseTo(arc.radius, 6);
+      expect(mirrored(after, rad3Id, arc)).toBe(true);
+      // The far-side value stays inside the arc's circle, at the same share of the radius from the center.
+      const t3 = get(rad3Id).textPos;
+      expect(dist(t3, arc.center) / arc.radius).toBeCloseTo(8 / 15, 6);
       const changed = after.entities.filter((e) => JSON.stringify(e) !== JSON.stringify(before.get(e.id))).map((e) => e.id).sort();
-      expect(changed).toEqual(['plate', radId, diaId, arcLenId, rad2Id].sort());
+      expect(changed).toEqual(['plate', radId, diaId, arcLenId, rad2Id, rad3Id].sort());
       expect(after.entities.find((e) => e.id === otherRadId)).toBe(before.get(otherRadId));
     });
   }
