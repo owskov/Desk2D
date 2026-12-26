@@ -128,6 +128,31 @@ export default {
             `FROM 0,3000 @1000,0 must put the hinge at 1000,3000: ${JSON.stringify(doors[2]?.position)}`);
           assert(Math.sign(doors[2].scaleX) === Math.sign(doors[1].scaleX), `Typing FROM must not flip the door: ${doors[2].scaleX}`);
           assert(JSON.stringify((await summary()).activeCommand?.name) === JSON.stringify(flipBefore?.name), 'Still placing doors after FROM');
+          // Other words that start with F, R or O leave the door as it was (the prompt shows its scale and angle):
+          // FRO wiped out again, RO (ROTATE) and FI (FILLET) wiped out, OS (OSNAP) wiped out, FROM undone with Ctrl+Z.
+          const orient = (p) => /scale [^)]*\)|rot \d+°|vinkel \d+°/.exec(p ?? '')?.[0] ?? p;
+          const placing = orient((await summary()).activeCommand?.prompt);
+          for (const word of ['FRO', 'RO', 'FI', 'OS']) {
+            await page.keyboard.type(word, { delay: 60 });
+            for (let i = 0; i < word.length; i++) await page.keyboard.press('Backspace');
+            await waitRaf(page);
+            const now = (await summary()).activeCommand;
+            assert(now?.name === 'PLACEBLOCK' && orient(now.prompt) === placing,
+              `Typing ${word} and wiping it out changed the door: ${now?.prompt} (was ${placing})`);
+          }
+          await page.keyboard.type('FROM', { delay: 60 });
+          await page.keyboard.press('Enter');
+          await waitRaf(page);
+          await page.keyboard.press('Control+z');
+          await waitRaf(page);
+          await page.keyboard.type('4000,1500', { delay: 60 });
+          await page.keyboard.press('Enter');
+          await waitRaf(page);
+          doors = (await getActiveDoc(page)).entities.filter((e) => e.type === 'insert');
+          assert(doors.length === 4 && near(doors[3].position.x, 4000) && near(doors[3].position.y, 1500),
+            `A point typed after an undone FROM must place the door there: ${JSON.stringify(doors[3]?.position)}`);
+          assert(Math.sign(doors[3].scaleX) === Math.sign(doors[1].scaleX) && orient((await summary()).activeCommand?.prompt) === placing,
+            `An undone FROM must leave the door unflipped and unturned: ${doors[3].scaleX} ${(await summary()).activeCommand?.prompt}`);
           await esc();
           await page.getByRole('button', { name: 'Close Symbol Library', exact: true }).click();
           return 'Typed, clicked and FROM doors all have their hinge on the point, openings around them';
