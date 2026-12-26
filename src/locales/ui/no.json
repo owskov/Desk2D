@@ -2053,7 +2053,7 @@
   "cmdLabel::RevCloud": "Revisjonssky",
   "cmdLabel::Reverse Direction": "Snu retning",
   "cmdLabel::Review Trace": "Gjennomgangsspor",
-  "cmdLabel::Room Area Tag": "Romarealmerke",
+  "cmdLabel::Room Area Tag": "Areal og romstempel",
   "cmdLabel::Rotate": "Roter",
   "cmdLabel::Run .scr Script": "Kjør .scr-skript",
   "cmdLabel::Save .dwt Template": "Lagre .dwt-mal",
@@ -10611,5 +10611,10 @@
   "Object Count": "Antall objekter",
   "field::Sheet name": "Arknavn",
   "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laget \"{layer}\" ble holdt skjult i visningsfelt {viewport} på \"{sheet}\" fordi \"{xrefLayer}\" var skjult der. Trykk Ctrl+Z for å angre, eller bruk VPLAYER for å endre det.",
-  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laget \"{layer}\" forble skjult i visningsfelt {viewport} på \"{sheet}\", så objekter fra \"{xrefLayer}\" er også skjult der. Trykk Ctrl+Z for å angre, eller bruk VPLAYER for å endre det."
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laget \"{layer}\" forble skjult i visningsfelt {viewport} på \"{sheet}\", så objekter fra \"{xrefLayer}\" er også skjult der. Trykk Ctrl+Z for å angre, eller bruk VPLAYER for å endre det.",
+  "Room Area Tag": "Areal og romstempel",
+  "Door width": "Dørbredde",
+  "Opening width": "Åpningsbredde",
+  "cmd.history::Symbol placed. No opening cut. Check the wall or use Wall Opening.": "Symbolet er plassert uten åpning. Sjekk veggen eller bruk Veggåpning.",
+  "cmdDesc::Click inside a room to show its name and area.": "Klikk i et rom for å vise navn og areal."
 }

@@ -2053,7 +2053,7 @@
   "cmdLabel::RevCloud": "Nuage de révision",
   "cmdLabel::Reverse Direction": "Inverser le sens",
   "cmdLabel::Review Trace": "Réviser la trace",
-  "cmdLabel::Room Area Tag": "Étiquette de surface de pièce",
+  "cmdLabel::Room Area Tag": "Surface et nom",
   "cmdLabel::Rotate": "Rotation",
   "cmdLabel::Run .scr Script": "Exécuter le script .scr",
   "cmdLabel::Save .dwt Template": "Enregistrer le gabarit .dwt",
@@ -10611,5 +10611,10 @@
   "Object Count": "Nombre d’objets",
   "field::Sheet name": "Nom de la feuille",
   "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND : Le calque « {layer} » a été maintenu masqué dans la fenêtre {viewport} sur « {sheet} » car « {xrefLayer} » y était masqué. Appuyez sur Ctrl+Z pour annuler ou utilisez VPLAYER pour le modifier.",
-  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND : Le calque « {layer} » est resté masqué dans la fenêtre {viewport} sur « {sheet} », donc les objets de « {xrefLayer} » y sont également masqués. Appuyez sur Ctrl+Z pour annuler ou utilisez VPLAYER pour le modifier."
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND : Le calque « {layer} » est resté masqué dans la fenêtre {viewport} sur « {sheet} », donc les objets de « {xrefLayer} » y sont également masqués. Appuyez sur Ctrl+Z pour annuler ou utilisez VPLAYER pour le modifier.",
+  "Room Area Tag": "Surface et nom",
+  "Door width": "Largeur de porte",
+  "Opening width": "Largeur de baie",
+  "cmd.history::Symbol placed. No opening cut. Check the wall or use Wall Opening.": "Symbole placé sans ouverture. Vérifiez le mur ou utilisez Ouverture de mur.",
+  "cmdDesc::Click inside a room to show its name and area.": "Cliquez dans une pièce pour afficher son nom et sa surface."
 }

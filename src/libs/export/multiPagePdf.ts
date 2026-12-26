@@ -37,7 +37,7 @@ import {
   computeDimensionTextPos,
   dimensionLinePieces,
   computeDimensionTicks,
-  computeMLineOutlineSegments,
+  wallSegments,
   createDefaultLayouts,
   constructionLinesOf,
   insertAttributeSlots,
@@ -2470,15 +2470,15 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
 
     case 'mline': {
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
-      if (entity.openings && entity.openings.length > 0) {
-        for (const [p1, p2] of computeMLineOutlineSegments(entity)) {
+      if (entity.joints?.length || entity.openings?.length) {
+        for (const [p1, p2] of wallSegments(entity, doc)) {
           stroke([p1, p2]);
         }
       } else {
         stroke(left, entity.closed);
         stroke(right, entity.closed);
       }
-      if (!entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
+      if (!entity.joints?.length && !entity.openings?.length && !entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
         stroke([left[0], right[0]]);
         stroke([left[left.length - 1], right[right.length - 1]]);
       }

@@ -2053,7 +2053,7 @@
   "cmdLabel::RevCloud": "Revisiewolk",
   "cmdLabel::Reverse Direction": "Richting omkeren",
   "cmdLabel::Review Trace": "Revisielaag",
-  "cmdLabel::Room Area Tag": "Ruimteoppervlaktelabel",
+  "cmdLabel::Room Area Tag": "Oppervlakte en naam",
   "cmdLabel::Rotate": "Roteren",
   "cmdLabel::Run .scr Script": ".scr-script uitvoeren",
   "cmdLabel::Save .dwt Template": ".dwt-sjabloon opslaan",
@@ -10611,5 +10611,10 @@
   "Object Count": "Aantal objecten",
   "field::Sheet name": "Bladnaam",
   "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laag \"{layer}\" is verborgen gehouden in viewport {viewport} op \"{sheet}\" omdat \"{xrefLayer}\" daar verborgen was. Druk op Ctrl+Z om ongedaan te maken of gebruik VPLAYER om dit te wijzigen.",
-  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laag \"{layer}\" bleef verborgen in viewport {viewport} op \"{sheet}\", waardoor objecten van \"{xrefLayer}\" daar ook verborgen zijn. Druk op Ctrl+Z om ongedaan te maken of gebruik VPLAYER om dit te wijzigen."
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laag \"{layer}\" bleef verborgen in viewport {viewport} op \"{sheet}\", waardoor objecten van \"{xrefLayer}\" daar ook verborgen zijn. Druk op Ctrl+Z om ongedaan te maken of gebruik VPLAYER om dit te wijzigen.",
+  "Room Area Tag": "Oppervlakte en naam",
+  "Door width": "Deurbreedte",
+  "Opening width": "Sparingbreedte",
+  "cmd.history::Symbol placed. No opening cut. Check the wall or use Wall Opening.": "Symbool geplaatst zonder opening. Controleer de wand of gebruik Wandopening.",
+  "cmdDesc::Click inside a room to show its name and area.": "Klik in een ruimte om de naam en oppervlakte te tonen."
 }

@@ -689,6 +689,9 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         isFiniteNum(e.width) &&
         typeof e.closed === 'boolean' &&
         typeof e.caps === 'boolean' &&
+        (e.joints === undefined || (Array.isArray(e.joints) && e.joints.every((j: unknown) =>
+          isPlainObject(j) && typeof j.branch === 'string' && typeof j.host === 'string' &&
+          (j.end === 0 || j.end === 1) && isFiniteNum(j.segment) && Number.isInteger(j.segment) && j.segment >= 0))) &&
         (e.openings === undefined ||
           (Array.isArray(e.openings) &&
             e.openings.every(

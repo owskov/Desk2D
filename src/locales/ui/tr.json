@@ -2016,7 +2016,7 @@
   "cmdLabel::RevCloud": "Revizyon bulutu",
   "cmdLabel::Reverse Direction": "Yönü tersine çevir",
   "cmdLabel::Review Trace": "İnceleme kaplaması",
-  "cmdLabel::Room Area Tag": "Oda alanı etiketi",
+  "cmdLabel::Room Area Tag": "Alan ve oda adı",
   "cmdLabel::Rotate": "Döndür",
   "cmdLabel::Run .scr Script": ".scr betiği çalıştır",
   "cmdLabel::Save .dwt Template": ".dwt şablonu kaydet",
@@ -10678,5 +10678,10 @@
   "Object Count": "Nesne sayısı",
   "field::Sheet name": "Pafta adı",
   "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: \"{xrefLayer}\" orada gizli olduğu için \"{layer}\" katmanı \"{sheet}\" sayfasındaki {viewport}. görünüm penceresinde gizli tutuldu. Geri almak için Ctrl+Z tuşlarına basın veya değiştirmek için VPLAYER kullanın.",
-  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: \"{layer}\" katmanı \"{sheet}\" sayfasındaki {viewport}. görünüm penceresinde gizli kaldığından \"{xrefLayer}\" katmanındaki nesneler de orada gizlidir. Geri almak için Ctrl+Z tuşlarına basın veya değiştirmek için VPLAYER kullanın."
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: \"{layer}\" katmanı \"{sheet}\" sayfasındaki {viewport}. görünüm penceresinde gizli kaldığından \"{xrefLayer}\" katmanındaki nesneler de orada gizlidir. Geri almak için Ctrl+Z tuşlarına basın veya değiştirmek için VPLAYER kullanın.",
+  "Room Area Tag": "Alan ve oda adı",
+  "Door width": "Kapı genişliği",
+  "Opening width": "Boşluk genişliği",
+  "cmd.history::Symbol placed. No opening cut. Check the wall or use Wall Opening.": "Simge yerleştirildi ancak boşluk açılmadı. Duvarı kontrol edin veya Duvar açıklığı aracını kullanın.",
+  "cmdDesc::Click inside a room to show its name and area.": "Oda adını ve alanını göstermek için odanın içine tıklayın."
 }

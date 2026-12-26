@@ -3923,9 +3923,9 @@ describe('Council R14 Regression Suite — 330 Owners, Non-Uniform XREF, Rationa
     const imp = createBlankDocument('ImperialPart', 'in');
     expect(imp.dimStyle.textHeight).toBeCloseTo(0.125, 4);
     expect(imp.dimStyle.arrowSize).toBeCloseTo(0.125, 4);
-    expect(imp.settings.mlineWidth).toBeCloseTo(0.5, 4);
+    expect(imp.settings.mlineWidth).toBeCloseTo(6, 4);
     expect(imp.settings.offsetDist).toBeCloseTo(0.5, 4);
-    expect(startCommand('MLINE', imp, new Set()).nextState?.numbers?.[0]).toBeCloseTo(0.5, 4);
+    expect(startCommand('MLINE', imp, new Set()).nextState?.numbers?.[0]).toBeCloseTo(6, 4);
 
     // 2. ERASE -> ALL and EXPLODE -> ALL (Opus P2-1)
     const cmdDoc = createBlankDocument();
@@ -4251,7 +4251,7 @@ describe('Council R15 Regression Suite — NURBS/Fit Priority, Closed CV Splines
     expect(parsedInch.settings.precision).toBe(4);
     expect(parsedInch.settings.offsetDist).toBeCloseTo(0.5, 4);
     expect(parsedInch.settings.filletRadius).toBeCloseTo(0.25, 4);
-    expect(parsedInch.settings.mlineWidth).toBeCloseTo(0.5, 4);
+    expect(parsedInch.settings.mlineWidth).toBeCloseTo(6, 4);
     expect(parsedInch.settings.gridSpacing).toBeCloseTo(1, 4);
     expect(parsedInch.dimStyle.textHeight).toBeCloseTo(0.125, 4);
 

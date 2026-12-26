@@ -1468,7 +1468,7 @@
   "cmdLabel::RevCloud": "Revisionssky",
   "cmdLabel::Reverse Direction": "Vend retning",
   "cmdLabel::Review Trace": "Gennemgangslag",
-  "cmdLabel::Room Area Tag": "Rummærke",
+  "cmdLabel::Room Area Tag": "Areal og rumstempel",
   "cmdLabel::Rotate": "Rotér",
   "cmdLabel::Run .scr Script": "Kør .scr-script",
   "cmdLabel::Save .dwt Template": "Gem .dwt-skabelon",
@@ -10670,5 +10670,10 @@
   "Object Count": "Antal objekter",
   "field::Sheet name": "Arknavn",
   "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laget \"{layer}\" blev holdt skjult i visningsfelt {viewport} på \"{sheet}\", fordi \"{xrefLayer}\" var skjult der. Tryk Ctrl+Z for at fortryde, eller brug VPLAYER for at ændre det.",
-  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laget \"{layer}\" forblev skjult i visningsfelt {viewport} på \"{sheet}\", så objekter fra \"{xrefLayer}\" også er skjult der. Tryk Ctrl+Z for at fortryde, eller brug VPLAYER for at ændre det."
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laget \"{layer}\" forblev skjult i visningsfelt {viewport} på \"{sheet}\", så objekter fra \"{xrefLayer}\" også er skjult der. Tryk Ctrl+Z for at fortryde, eller brug VPLAYER for at ændre det.",
+  "Room Area Tag": "Areal og rumstempel",
+  "Door width": "Dørmål",
+  "Opening width": "Hulmål",
+  "cmd.history::Symbol placed. No opening cut. Check the wall or use Wall Opening.": "Symbolet er placeret uden hul. Kontrollér væggen, eller brug Vægåbning.",
+  "cmdDesc::Click inside a room to show its name and area.": "Klik i et rum for at vise navn og areal."
 }
