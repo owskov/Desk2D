@@ -12,6 +12,8 @@ import path from 'node:path';
 
 const MM = 72 / 25.4;
 const close = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps * Math.max(1, Math.abs(b));
+/** A mouse click lands on a whole screen pixel: within one drawing unit at this zoom. */
+const about = (a, b) => Math.abs(a - b) <= 1;
 
 /** A one-page vector PDF of 120 × 80 mm with a frame. */
 function framePdf() {
@@ -137,8 +139,8 @@ export default {
           return `ghost follows the mouse, corner snapped to (100,0), width 250 → ${img.width}×${img.height}`;
         });
 
-      await recordStep('One Undo, Esc', 'UNDO; Insert › Image, Esc', 'Undo removes the picture; Esc leaves nothing', async () => {
-        await submitCli(page, 'UNDO');
+      await recordStep('One Undo, Esc', 'U; Insert › Image, Esc', 'Undo removes the picture; Esc leaves nothing', async () => {
+        await submitCli(page, 'U');
         await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCountsByType.image ?? 0) === 0, null, { timeout: 6000 });
         assert((await ents('line')).length === 1, 'Undo must keep the line');
         await submitCli(page, 'REDO');
@@ -170,14 +172,14 @@ export default {
           await idle();
           const imgs = await ents('image');
           assert(imgs.length === 3, `Three pictures expected, got ${imgs.length}`);
-          const dragged = imgs.find((e) => close(e.position.x, -180) && close(e.position.y, -100));
-          assert(dragged && close(dragged.width, 100) && close(dragged.height, 50), `The dragged picture must be 100×50 (width from the mouse), got ${JSON.stringify(dragged && [dragged.width, dragged.height])}`);
+          const dragged = imgs.find((e) => about(e.position.x, -180) && about(e.position.y, -100));
+          assert(dragged && about(dragged.width, 100) && close(dragged.height / dragged.width, 0.5), `The dragged picture must be 100×50 (width from the mouse), got ${JSON.stringify(dragged && [dragged.width, dragged.height])}`);
           const typed = imgs.find((e) => close(e.position.x, 400) && close(e.position.y, -100));
           assert(typed && close(typed.height / typed.width, 0.5), 'The typed corner keeps the ratio');
           return `dragged 100×50 at (-180,-100); second at (400,-100) ${typed.width}×${typed.height}`;
         });
 
-      await recordStep('Clip, grips on the visible edge', 'IMAGECLIP two corners; select; drag the clipped corner grip by 30,20',
+      await recordStep('Clip, grips on the visible edge', 'IMAGECLIP two corners; select; click the clipped corner grip, click 30,20 further',
         'The grip sits on the clipped corner and moves picture and clip', async () => {
           await esc();
           await clickWorld(photo.position.x + 200, photo.position.y + 60);
@@ -189,20 +191,23 @@ export default {
             return (e?.clipPolygon?.length ?? 0) >= 3;
           }, photo.id, { timeout: 6000 });
           await esc();
-          const cx = photo.position.x + 50;
-          const cy = photo.position.y + 20;
+          // The clip corners come from mouse clicks, so take the clipped corner from the drawing.
+          const clipped = (await ents('image')).find((e) => e.id === photo.id);
+          const cx = Math.min(...clipped.clipPolygon.map((p) => p.x));
+          const cy = Math.min(...clipped.clipPolygon.map((p) => p.y));
           await clickWorld(photo.position.x + 100, photo.position.y + 50);
           assert((await summary()).selectionIds.includes(photo.id), 'The clipped picture must be selected by a click on its visible part');
-          await hoverWorld(cx, cy);
-          await page.mouse.down();
-          await hoverWorld(cx + 30, cy + 20);
-          await page.mouse.up();
-          await waitRaf(page);
+          // A grip is picked with one click and put down with the next.
+          await clickWorld(cx, cy);
+          const grip = await page.evaluate(() => window.__DESK2D_TEST__.getOverlayState().activeGrip);
+          assert(grip?.entityId === photo.id && about(grip.point.x, cx) && about(grip.point.y, cy), `The grip must sit on the clipped corner (${cx},${cy}), got ${JSON.stringify(grip)}`);
+          await clickWorld(cx + 30, cy + 20);
+          await page.waitForFunction((id) => !window.__DESK2D_TEST__.getOverlayState().activeGrip, photo.id, { timeout: 4000 });
           const moved = (await ents('image')).find((e) => e.id === photo.id);
-          assert(close(moved.position.x, photo.position.x + 30) && close(moved.position.y, photo.position.y + 20),
+          assert(about(moved.position.x, photo.position.x + 30) && about(moved.position.y, photo.position.y + 20),
             `The clipped corner grip must move the picture by 30,20, got ${JSON.stringify(moved.position)}`);
           const minX = Math.min(...moved.clipPolygon.map((p) => p.x));
-          assert(close(minX, cx + 30), `The clip must move with it, got ${minX}`);
+          assert(about(minX, cx + 30) && close(minX - cx, moved.position.x - photo.position.x), `The clip must move with it, got ${minX}`);
           // A click where the picture is cut away does not select it.
           await esc();
           await clickWorld(moved.position.x + 10, moved.position.y + 5);
@@ -220,7 +225,7 @@ export default {
         await submitCli(page, '60');
         await idle();
         const [u] = await ents('pdfunderlay');
-        assert(u && close(u.position.x, 0, 1e-3) && close(u.position.y, -130, 1e-3), `The PDF must sit at the click, got ${JSON.stringify(u?.position)}`);
+        assert(u && about(u.position.x, 0) && about(u.position.y, -130), `The PDF must sit at the click, got ${JSON.stringify(u?.position)}`);
         assert(close(u.scale, 0.5, 1e-6), `A 120 mm page placed 60 wide has scale 0.5, got ${u.scale}`);
         return `PDF at (0,-130), scale ${u.scale}`;
       });
