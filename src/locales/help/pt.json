@@ -619,7 +619,7 @@
         "Quando há pouco espaço entre as linhas de chamada, as setas vão para fora sozinhas, e o valor também, se não couber. As cotas com espaço ficam como antes.",
         "O valor fica onde você o colocou ao salvar como DXF ou DWG e abrir o arquivo de novo, em PDF e SVG, e depois de MOVE, ROTATE, SCALE, MIRROR, STRETCH e desfazer.",
         "Uma cota de raio ou diâmetro cuja seta fica além do fim do seu arco recebe um arco auxiliar fino, da extremidade mais próxima do arco até a seta, para que você veja o que é medido. Ele segue as linhas de chamada do estilo de cota e é impresso e salvo com a cota.",
-        "Se a linha de uma cota de raio, diâmetro ou raio com quebra fosse atravessar o valor, por exemplo depois que STRETCH moveu o arco para baixo do valor, a linha para logo antes do valor e continua depois dele. O valor fica onde você o colocou."
+        "Quando STRETCH move um arredondamento, os valores das cotas de raio e diâmetro vinculadas mantêm a distância, mesmo quando posicionados à mão. As linhas de cota de raio, diâmetro e raio com quebra deixam espaço em torno do valor."
       ]
     },
     "parametric-constraints": {

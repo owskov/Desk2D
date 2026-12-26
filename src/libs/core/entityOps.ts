@@ -159,11 +159,13 @@ import {
   TEXT_DISPLAY_FONT_SCALE,
   textEmSize,
 } from './textMetrics';
+import { polylineSegmentBulge, polylineSegmentEnd } from '../parametric/bulgeSegment';
 import {
   CompiledInsert,
   DocumentSceneIndex,
   FlatBvh2D,
   getCachedPolylinePieces,
+  getEntityById,
   computeLayerVisSignature,
   getOrCreateDocumentSceneIndex,
 } from './spatialIndex';
@@ -7967,12 +7969,33 @@ export function collectStretchPointsInBoxes(
   }
 }
 
+// When STRETCH translates a whole fillet, its linked value and arrows move as one, even if the
+// window misses the text or includes only one dimension anchor. A one-end reshape is handled
+// separately by repairDimensionVertexRefs, which preserves the position along the reshaped arc.
+function radialSourceMoves(entity: CadEntity, boxes: readonly BBox[], doc: CadDocument): boolean | undefined {
+  if (entity.type !== 'dimension' || (entity.dimType !== 'radius' && entity.dimType !== 'diameter')) return undefined;
+  const ref = entity.assocRef1;
+  if (ref?.pointRole !== 'center') return undefined;
+  const source = getEntityById(doc, ref.entityId);
+  if (!source) return undefined;
+  if (isEntityLocked(source, doc) || !isEntityVisible(source, doc)) return false;
+  if (source.type === 'polyline') {
+    const i = ref.vertexIndex;
+    if (i === undefined || !polylineSegmentBulge(source, i)) return undefined;
+    return pointInAnyBox(source.vertices[i], boxes) && pointInAnyBox(source.vertices[polylineSegmentEnd(source, i)], boxes);
+  }
+  if (source.type === 'circle') return pointInAnyBox(source.center, boxes);
+  if (source.type !== 'arc') return undefined;
+  const { start, end } = arcEndpoints(source);
+  return pointInAnyBox(source.center, boxes) || (pointInAnyBox(start, boxes) && pointInAnyBox(end, boxes));
+}
+
 /** Return IDs of all visible, unlocked entities in `doc` that will be affected by stretching `boxes`. */
 export function findStretchAffectedIds(doc: CadDocument, boxes: readonly BBox[]): string[] {
   if (boxes.length === 0) return [];
   const ids: string[] = [];
   for (const e of doc.entities) {
-    if (isEntityVisible(e, doc) && !isEntityLocked(e, doc) && entityHasStretchPointInBoxes(e, boxes)) {
+    if (isEntityVisible(e, doc) && !isEntityLocked(e, doc) && (entityHasStretchPointInBoxes(e, boxes) || radialSourceMoves(e, boxes, doc))) {
       ids.push(e.id);
     }
   }
@@ -7984,7 +8007,10 @@ export function stretchEntityMulti<T extends CadEntity>(
   entity: T,
   boxes: readonly BBox[],
   delta: Point2D,
+  doc?: CadDocument,
 ): T {
+  const radialMove = doc && radialSourceMoves(entity, boxes, doc);
+  if (radialMove) return translateEntity(entity, delta.x, delta.y);
   if (!entityHasStretchPointInBoxes(entity, boxes)) return entity;
   const e = cloneEntity(entity);
   const mvIf = (p: Point2D): Point2D =>
@@ -8046,8 +8072,12 @@ export function stretchEntityMulti<T extends CadEntity>(
       if (e.dimType === 'ordinate' && !e.ordinateAxis) {
         e.ordinateAxis = ordinateMeasurement(e).isY ? 'y' : 'x';
       }
-      e.p1 = mvIf(e.p1);
-      e.p2 = mvIf(e.p2);
+      // A linked centre or rim inside the window is not a vertex of the plate. Moving just
+      // that anchor would make associative sync shift the text back by half the displacement.
+      if (radialMove === undefined) {
+        e.p1 = mvIf(e.p1);
+        e.p2 = mvIf(e.p2);
+      }
       if (e.p3) e.p3 = mvIf(e.p3);
       e.textPos = mvIf(e.textPos);
       if (e.userTextPos) e.userTextPos = mvIf(e.userTextPos);
@@ -8081,8 +8111,9 @@ export function stretchEntity<T extends CadEntity>(
   entity: T,
   box: BBox,
   delta: Point2D,
+  doc?: CadDocument,
 ): T {
-  return stretchEntityMulti(entity, [box], delta);
+  return stretchEntityMulti(entity, [box], delta, doc);
 }
 
 // ---------- EXPLODE & JOIN ----------

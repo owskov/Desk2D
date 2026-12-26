@@ -598,7 +598,7 @@
         "Uzatma çizgileri arasında yeterli yer yoksa oklar kendiliğinden dışarı çıkar; değer sığmazsa o da çıkar. Yeri olan ölçüler eskisi gibi görünür.",
         "Değer, DXF veya DWG olarak kaydedip dosyayı yeniden açtığınızda, PDF ve SVG’de ve MOVE, ROTATE, SCALE, MIRROR, STRETCH ve geri alma sonrasında koyduğunuz yerde kalır.",
         "Oku yayın ucunun ötesinde kalan bir yarıçap veya çap ölçüsü, yayın yakın ucundan oka kadar ince bir yardımcı yay alır; böylece neyin ölçüldüğü görülür. Ölçü stilinin uzatma çizgilerine uyar ve ölçüyle birlikte yazdırılır ve kaydedilir.",
-        "Bir yarıçap, çap veya kırık yarıçap ölçüsünün çizgisi değerin içinden geçecekse, örneğin STRETCH yayı değerin altına taşıdıktan sonra, çizgi değerin hemen önünde durur ve ondan sonra devam eder. Değer, koyduğunuz yerde kalır."
+        "STRETCH bir yuvarlatmayı taşıdığında, elle yerleştirilmiş olsalar bile bağlı yarıçap ve çap ölçülerinin değerleri aynı uzaklıkta kalır. Yarıçap, çap ve kırık yarıçap ölçü çizgileri değerin çevresinde boşluk bırakır."
       ]
     },
     "parametric-constraints": {

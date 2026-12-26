@@ -656,7 +656,7 @@
         "Quand il y a trop peu de place entre les lignes d’attache, les flèches passent dehors d’elles-mêmes, et la valeur aussi si elle ne tient pas. Les cotes qui ont la place restent comme avant.",
         "La valeur reste là où vous l’avez mise quand vous enregistrez en DXF ou DWG et rouvrez le fichier, en PDF et SVG, et après MOVE, ROTATE, SCALE, MIRROR, STRETCH et l’annulation.",
         "Une cote de rayon ou de diamètre dont la flèche se trouve au-delà de l’extrémité de son arc reçoit un fin arc d’attache, de l’extrémité la plus proche de l’arc jusqu’à la flèche, pour voir ce qui est mesuré. Il suit les lignes d’attache du style de cote et s’imprime et s’enregistre avec la cote.",
-        "Si la ligne d’une cote de rayon, de diamètre ou de rayon raccourci devait traverser la valeur, par exemple après que STRETCH a déplacé l’arc sous la valeur, la ligne s’arrête juste avant la valeur et reprend après. La valeur reste là où vous l’avez placée."
+        "Quand STRETCH déplace un arrondi, les valeurs des cotes de rayon et de diamètre associées gardent leur distance, même si vous les avez placées à la main. Les lignes de cote de rayon, de diamètre et de rayon raccourci laissent un espace autour de la valeur."
       ]
     },
     "parametric-constraints": {

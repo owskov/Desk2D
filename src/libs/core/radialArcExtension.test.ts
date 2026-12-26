@@ -10,7 +10,10 @@ import {
   mirrorEntity,
   resolveDimStyle,
   resolveInsertEntities,
+  applyEntityGripMove,
   rotateEntity,
+  scaleEntity,
+  translateEntity,
   type ArcEntity,
   type BlockDefinition,
   type CadDocument,
@@ -18,7 +21,7 @@ import {
   type DimensionEntity,
   type InsertEntity,
 } from '@core/index';
-import { handleCommandPoint, startCommand, type ActiveCommandState } from '../../engine/commandRunner';
+import { computeCommandPreview, handleCommandPoint, startCommand, type ActiveCommandState } from '../../engine/commandRunner';
 import { repairDimensionVertexRefs, syncAssociativeDimensions, syncAssociativeHatches } from '../parametric/associative';
 import { dimensionStrokeSegments } from './dimensionBreaks';
 import { withMeasuredArcExtents } from './radialArcExtent';
@@ -26,6 +29,7 @@ import { parseDxf } from '../dxf/parser';
 import { writeDxf } from '../dxf/writer';
 import { deserializeProject, serializeProject } from '../export/projectIO';
 import { exportDocumentToSvg } from '../export/svgExporter';
+import { exportDocumentToPdf } from '../export/pdfExporter';
 import { parseDwg } from '../dwg/reader';
 import { renderCadScene } from '../renderer/canvasRenderer';
 import { writeDwgR2000WithReport } from '../dwg/r2000Writer';
@@ -413,5 +417,142 @@ describe('extension arc of a radius or diameter beyond its arc (maal-hjaelpebue-
     let best = Infinity;
     for (let i = 0; i < 3; i++) best = Math.min(best, time(withArc) / Math.max(1e-3, time(without)));
     expect(best).toBeLessThan(1.25);
+  });
+});
+
+describe('STRETCH carries the value with its rounded corner', () => {
+  const corner = (units: 'mm' | 'in' = 'mm', k = 1) => {
+    const doc = filletedPlate(units, k);
+    const pick = polarPoint({ x: 185 * k, y: 85 * k }, 15 * k, Math.PI / 4);
+    const r = addCurveDim(doc, 'DIMRADIUS', pick, { x: 225 * k, y: 65 * k }, 0.05 * k);
+    return addCurveDim(r, 'DIMDIAMETER', pick, { x: 220 * k, y: 55 * k }, 0.05 * k);
+  };
+  const pull = (doc: CadDocument, k = 1) =>
+    stretchBy(doc, { x: 210 * k, y: 110 * k }, { x: 180 * k, y: 70 * k },
+      { x: 0, y: 0 }, { x: 40 * k, y: 7 * k }, 0.05 * k);
+  const check = (doc: CadDocument, k = 1) => {
+    expect(dims(doc)).toHaveLength(2);
+    for (const d of dims(doc)) {
+      const r = d.dimType === 'radius';
+      const g = computeDimensionGeometry(d, doc);
+      expect(g.value).toBeCloseTo((r ? 15 : 30) * k, 7);
+      expect(dist(g.textPoint, { x: (r ? 265 : 260) * k, y: (r ? 72 : 62) * k })).toBeLessThan(1e-7);
+      expect(g.arcExtensions).toHaveLength(r ? 1 : 2);
+    }
+  };
+
+  for (const { units, k } of UNITS) {
+    if (units !== 'mm' && units !== 'in') continue;
+    it('moves both values by the corner displacement, units ' + units, () => check(pull(corner(units, k), k), k));
+  }
+
+  it('previews and commits the same displacement in one undoable step', () => {
+    const doc = corner();
+    const snapshot = structuredClone(doc);
+    let st = startCommand('STRETCH', doc, new Set()).nextState!;
+    for (const pt of [{ x: 210, y: 110 }, { x: 180, y: 70 }, { x: 0, y: 0 }]) {
+      st = handleCommandPoint(st, pt, doc, 0.05).nextState!;
+    }
+    const to = { x: 40, y: 7 };
+    const preview = computeCommandPreview(st, to, doc);
+    const result = handleCommandPoint(st, to, doc, 0.05);
+    expect(result.pushUndo).toBe(true);
+    const after = commit(doc, result.docPatch!(doc));
+    expect(doc).toEqual(snapshot);
+    check({ ...doc, entities: preview.entities });
+    check(after);
+  });
+
+  it('moves a loose arc and value together when only the centre is in the window', () => {
+    const doc = addCurveDim(arcPlate('mm', 1), 'DIMRADIUS', RIM, { x: 115, y: 40 }, 0.05);
+    const moved = stretchBy(doc, { x: 92, y: 52 }, { x: 88, y: 48 }, { x: 0, y: 0 }, { x: 30, y: 5 }, 0.05);
+    expect(dims(moved)[0].textPos).toEqual({ x: 145, y: 45 });
+  });
+
+  it('keeps a manually placed value at its offset, even with its base point inside the window', () => {
+    const doc = corner();
+    const r = dims(doc)[0];
+    r.textPos = { x: 195, y: 93 };
+    r.userTextPos = { x: 231, y: 60 };
+    const [after] = dims(pull(doc));
+    expect(after.textPos).toEqual({ x: 235, y: 100 });
+    expect(after.userTextPos).toEqual({ x: 271, y: 67 });
+  });
+
+  it('keeps each extension arc at the same angles relative to the moved arrows', () => {
+    const doc = corner();
+    const after = pull(doc);
+    dims(doc).forEach((d, i) => {
+      const prev = computeDimensionGeometry(d, doc);
+      const next = computeDimensionGeometry(dims(after)[i], after);
+      expect(next.arcExtensions).toHaveLength(i ? 2 : 1);
+      prev.arcExtensions!.forEach((a, j) => expectArcClose(next.arcExtensions![j],
+        { ...a, center: { x: 225, y: 92 } }, 1e-8));
+    });
+  });
+
+  for (const format of ['F2D', 'DXF', 'DWG']) {
+    it('reopens the displaced values and extension arcs in ' + format, async () => {
+      const doc = pull(corner());
+      check(format === 'F2D' ? deserializeProject(serializeProject(doc)) : format === 'DXF' ? parseDxf(writeDxf(doc))
+        : (await parseDwg(writeDwgR2000WithReport(doc).bytes, 'plate.dwg')).doc);
+    });
+  }
+
+  it('plots the same PDF strokes and lettering as placing both values at their new coordinates', () => {
+    const doc = pull(corner());
+    const ref = structuredClone(doc);
+    const [r, d] = dims(ref);
+    r.textPos = { x: 265, y: 72 };
+    d.textPos = { x: 260, y: 62 };
+    const ink = (drawing: CadDocument) => {
+      const raw = new TextDecoder('latin1').decode(exportDocumentToPdf(drawing, drawing.layouts[0]));
+      return [...raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)].map(m => m[1]).filter(s => s.includes(' Tj'));
+    };
+    expect(ink(ref).length).toBeGreaterThan(0);
+    expect(ink(doc)).toEqual(ink(ref));
+  });
+
+  it('leaves an unlinked value and the other corners alone', () => {
+    const doc = corner();
+    const loose = { ...dims(doc)[0], id: 'loose', assocRef1: undefined, assocRef2: undefined };
+    doc.entities.push(loose);
+    expect(dims(pull(doc))[2].textPos).toEqual(loose.textPos);
+    const left = stretchBy(doc, { x: 25, y: 110 }, { x: -5, y: -10 }, { x: 0, y: 0 }, { x: -30, y: 0 }, 0.05);
+    expect(dims(left)).toEqual(dims(doc));
+  });
+
+  it('does not pull a value when the window covers only the virtual centre of a stationary corner', () => {
+    const doc = corner();
+    const after = stretchBy(doc, { x: 187, y: 87 }, { x: 183, y: 83 }, { x: 0, y: 0 }, { x: 30, y: 5 }, 0.05);
+    expect(dims(after)).toEqual(dims(doc));
+  });
+
+  it('keeps the distance to the rim when a vertex grip reshapes the same corner', () => {
+    const doc = corner();
+    const after = commit(doc, { ...doc, entities: doc.entities.map(e =>
+      e.id === 'plate' ? applyEntityGripMove(e, 'v4', { x: 190, y: 100 }, doc) : e) });
+    const clearance = (d: DimensionEntity) => dist(d.p1, d.textPos) - dist(d.p1, d.p2);
+    dims(after).forEach((d, i) => {
+      expect(dist(d.p1, dims(doc)[i].p1)).toBeGreaterThan(1);
+      expect(clearance(d)).toBeCloseTo(clearance(dims(doc)[i]), 8);
+    });
+  });
+
+  it('moves a loose arc by its centre grip and keeps the value clear', () => {
+    const doc = addCurveDim(arcPlate('mm', 1), 'DIMRADIUS', RIM, { x: 115, y: 40 }, 0.05);
+    const after = commit(doc, { ...doc, entities: doc.entities.map(e =>
+      e.id === 'arc' ? applyEntityGripMove(e, 'center', { x: 120, y: 55 }, doc) : e) });
+    expect(dims(after)[0].textPos).toEqual({ x: 145, y: 45 });
+  });
+
+  it('does not apply MOVE, ROTATE or SCALE twice to a selected value', () => {
+    const doc = corner();
+    const origin = { x: 0, y: 0 };
+    for (const transform of [(e: CadEntity) => translateEntity(e, 40, 7),
+      (e: CadEntity) => rotateEntity(e, origin, 0.5), (e: CadEntity) => scaleEntity(e, origin, 2)]) {
+      const next = { ...doc, entities: doc.entities.map(transform) };
+      dims(commit(doc, next)).forEach((d, i) => expect(dist(d.textPos, dims(next)[i].textPos)).toBeLessThan(1e-8));
+    }
   });
 });

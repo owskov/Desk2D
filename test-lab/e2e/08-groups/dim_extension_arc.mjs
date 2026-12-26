@@ -114,9 +114,13 @@ export default {
 
         await recordStep('STRETCH the right side', 'Type STRETCH, crossing window by 2 clicks, base 0,0, second point 20,0',
           `The arc and its extension follow (${viewport.width})`, async () => {
+            const entities = async () => JSON.stringify((await getActiveDoc(page)).entities);
+            const beforeStretch = await entities();
+            const depth = (await state()).undoDepth;
+            const [oldR, oldD] = await dims();
             await submitCli(page, 'STRETCH');
             await click(85, 70);
-            await click(130, -5);
+            await click(103, -5); // Leave the value outside the window.
             // The crossing window may leave STRETCH asking for more objects: Enter ends the selection.
             if (!/base point/i.test((await state()).activeCommand?.prompt ?? '')) await key('Enter');
             assert(/base point/i.test((await state()).activeCommand?.prompt ?? ''), `STRETCH must ask for the base point (got ${(await state()).activeCommand?.prompt})`);
@@ -131,6 +135,14 @@ export default {
             const moved = polar({ x: 112, y: 52 }, 8, -30 * deg);
             assert(differs(await inkNear(...moved), bg), 'The extension arc must move with the corner');
             assert(!differs(await inkNear(...rightExt), bg), 'No extension arc left at the old place');
+            assert(Math.abs(r.textPos.x - oldR.textPos.x - 20) < 1e-6 && r.textPos.y === oldR.textPos.y, 'R8 must follow the corner');
+            assert(JSON.stringify((await dims())[1]) === JSON.stringify(oldD), 'The opposite diameter must not move');
+            const afterStretch = await entities();
+            assert((await state()).undoDepth === depth + 1, 'Stretch must be a single edit');
+            await key('Control+z');
+            assert(await entities() === beforeStretch, 'One Undo must restore the plate, both values and their links');
+            await key('Control+y');
+            assert(await entities() === afterStretch, 'Redo must restore the whole stretch');
             return 'The radius follows to R8 at (112,52); the extension arc moves with it and leaves nothing behind';
           });
 
@@ -171,32 +183,20 @@ export default {
           return 'DXF: 2 dimensions with ARC_EXT, their blocks hold 1 and 2 arcs; reopened: still 2 dimensions with the arcs drawn, AUDIT finds 0 errors';
         });
 
-        // maal-hjaelpebue-02 F1, the User Test steps: after STRETCH the corner lies under a value that stayed where it
-        // was. The radius line breaks around the value with DIMGAP instead of running through its digits.
-        await recordStep('STRETCH a rounded corner under its radius value', 'Ribbon > Annotate > Radius (mouse), STRETCH +40',
+        // Exercise the line break independently of STRETCH by placing the value inside the arc.
+        await recordStep('Radius with the value inside the arc', 'Ribbon > Annotate > Radius (mouse)',
           `The line breaks around the value (${viewport.width})`, async () => {
             await ctx.startBlankViaRibbon(page);
-            for (const input of ['RECTANG', 'F', '15', '0,0', '200,100']) await submitCli(page, input);
+            for (const input of ['RECTANG', 'F', '15', '0,0', '240,100']) await submitCli(page, input);
             await key('Escape');
             for (const input of ['ZOOM', 'W', '150,-20', '260,120']) await submitCli(page, input);
             await key('Escape');
             await tool('Annotate', /^Radius$/i, 'DIMRADIUS');
-            await click(...polar({ x: 185, y: 15 }, 15, -45 * deg));
+            await click(...polar({ x: 225, y: 15 }, 15, -45 * deg));
             await click(225, 8);
             await key('Escape');
-            const [before] = await dims();
-            assert(before?.dimType === 'radius', 'Expected the radius dimension');
-            await submitCli(page, 'STRETCH');
-            await click(210, 110);
-            await click(180, -10);
-            if (!/base point/i.test((await state()).activeCommand?.prompt ?? '')) await key('Enter');
-            assert(/base point/i.test((await state()).activeCommand?.prompt ?? ''), `STRETCH must ask for the base point (got ${(await state()).activeCommand?.prompt})`);
-            await submitCli(page, '0,0');
-            await submitCli(page, '40,0');
-            await key('Escape');
             const [r] = await dims();
-            assert(Math.abs(r.p1.x - 225) < 1e-6 && Math.abs(r.p1.y - 15) < 1e-6, `The radius must follow the corner to (225,15) (got ${r.p1.x}, ${r.p1.y})`);
-            assert(r.textPos.x === before.textPos.x && r.textPos.y === before.textPos.y, 'The value stays where it was');
+            assert(r?.dimType === 'radius', 'Expected the radius dimension');
             for (const input of ['ZOOM', 'W', '205,-2', '245,22']) await submitCli(page, input);
             await key('Escape');
             await waitRaf(page);
@@ -216,7 +216,7 @@ export default {
             for (const [x, y] of [lineAbove, lineBelow]) {
               assert(differs(await inkNear(x, y), bgHere), `The radius line must go on beyond the value at (${x.toFixed(2)}, ${y.toFixed(2)})`);
             }
-            return 'After STRETCH +40 the R15 corner sits under R15.00; the line stops DIMGAP above and below the digits and goes on to the centre and the arrow';
+            return 'R15.00 inside the arc; the line stops DIMGAP above and below the digits and goes on to the centre and the arrow';
           });
 
         assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

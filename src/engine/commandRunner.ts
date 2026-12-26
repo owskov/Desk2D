@@ -7399,7 +7399,7 @@ function handleCommandPointInner(
       const stretchDoc = (d: CadDocument): CadDocument => {
         const stretched: CadDocument = {
           ...d,
-          entities: d.entities.map((e) => (isEntityVisible(e, d) && !isEntityLocked(e, d) ? stretchEntity(e, box, delta) : e)),
+          entities: d.entities.map((e) => (isEntityVisible(e, d) && !isEntityLocked(e, d) ? stretchEntity(e, box, delta, d) : e)),
         };
         return rerouteConnectedWires(healSmartWallOpenings(stretched).doc).doc;
       };
@@ -11239,7 +11239,7 @@ export function computeCommandPreview(
         for (const e of doc.entities) {
           if (ids && !ids.has(e.id)) continue;
           if (isEntityVisible(e, doc) && !isEntityLocked(e, doc)) {
-            const st = stretchEntity(e, box, delta);
+            const st = stretchEntity(e, box, delta, doc);
             if (st !== e) entities.push(st);
           }
         }

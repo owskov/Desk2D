@@ -809,7 +809,7 @@ export function multiWindowStretch(
 
   const entities = doc.entities.map((ent) => {
     if (!isEntityVisible(ent, doc) || isEntityLocked(ent, doc)) return ent;
-    const candidate = stretchEntityMulti(ent, windows, delta);
+    const candidate = stretchEntityMulti(ent, windows, delta, doc);
     if (candidate !== ent) {
       stretchedCount++;
       return candidate;

@@ -113,12 +113,17 @@ function stretchedPlate(units: 'mm' | 'in', k: number) {
   const before = doc;
   doc = stretchBy(doc, P(180, -10), P(210, 110), P(200, 50), P(240, 50), px);
   doc = stretchBy(doc, P(-10, -10), P(20, 110), P(0, 50), P(-30, 50), px);
+  expect(dims(doc)[0].textPos.x).toBeCloseTo(265 * k, 8);
+  expect(dims(doc)[1].textPos.x).toBeCloseTo(-55 * k, 8);
+  // Place the values back over the lines deliberately to exercise DIMGAP. STRETCH itself
+  // now keeps the original clearance between each value and the translated corner.
+  dims(doc).forEach((d, i) => { d.textPos = dims(before)[i].textPos; });
   return { before, after: doc };
 }
 
 describe('a radius or diameter line that would run through its value breaks around it (maal-hjaelpebue-02 F1)', () => {
   for (const { units, k } of [{ units: 'mm' as const, k: 1 }, { units: 'in' as const, k: 1 / 25.4 }]) {
-    it(`after STRETCH the value stays put and the line stops DIMGAP short of it (${units})`, () => {
+    it(`the line stops DIMGAP short of a value placed over it (${units})`, () => {
       const { before, after } = stretchedPlate(units, k);
       const [radB, diaB] = dims(before);
       const [rad, dia] = dims(after);

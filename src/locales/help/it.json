@@ -598,7 +598,7 @@
         "Se c’è poco spazio tra le linee di estensione, le frecce vanno fuori da sole, e anche il valore se non ci sta. Le quote con spazio restano come prima.",
         "Il valore resta dove l’hai messo quando salvi in DXF o DWG e riapri il file, in PDF e SVG, e dopo MOVE, ROTATE, SCALE, MIRROR, STRETCH e annulla.",
         "Una quota di raggio o diametro la cui freccia si trova oltre l’estremità del suo arco riceve un sottile arco di estensione dall’estremità più vicina dell’arco fino alla freccia, così si vede che cosa viene misurato. Segue le linee di estensione dello stile di quota e viene stampato e salvato con la quota.",
-        "Se la linea di una quota di raggio, diametro o raggio con spezzata attraversasse il valore, ad esempio dopo che STRETCH ha spostato l’arco sotto il valore, la linea si ferma poco prima del valore e riprende dopo. Il valore resta dove è stato messo."
+        "Quando STRETCH sposta un raccordo, i valori delle quote di raggio e diametro associate mantengono la distanza dal raccordo anche se posizionati a mano. Le linee di quota di raggio, diametro e raggio con spezzata lasciano spazio attorno al valore."
       ]
     },
     "parametric-constraints": {

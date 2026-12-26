@@ -601,7 +601,7 @@
         "Gdy między liniami pomocniczymi jest za mało miejsca, strzałki same wychodzą na zewnątrz, a wartość również, jeśli się nie mieści. Wymiary, które mają miejsce, wyglądają jak wcześniej.",
         "Wartość zostaje tam, gdzie ją umieszczono, po zapisaniu jako DXF lub DWG i ponownym otwarciu pliku, w PDF i SVG oraz po MOVE, ROTATE, SCALE, MIRROR, STRETCH i cofnięciu.",
         "Wymiar promienia lub średnicy, którego strzałka leży poza końcem łuku, otrzymuje cienki łuk pomocniczy od bliższego końca łuku do strzałki, aby było widać, co jest mierzone. Łuk podlega liniom pomocniczym stylu wymiarowania i jest drukowany oraz zapisywany razem z wymiarem.",
-        "Jeśli linia wymiaru promienia, średnicy lub promienia łamanego przechodziłaby przez wartość, na przykład po przesunięciu łuku pod wartość poleceniem STRETCH, linia kończy się tuż przed wartością i biegnie dalej za nią. Wartość zostaje tam, gdzie ją umieszczono."
+        "Gdy STRETCH przesuwa zaokrąglenie, wartości powiązanych wymiarów promienia i średnicy zachowują odstęp od niego także po ręcznym umieszczeniu. Linie wymiarowe promienia, średnicy i promienia łamanego zostawiają miejsce wokół wartości."
       ]
     },
     "parametric-constraints": {
