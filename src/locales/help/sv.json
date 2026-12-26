@@ -1090,7 +1090,8 @@
         "Flytande inre öar (djup ≥ 2 inuti ett utskuret hål) förankras automatiskt med skarpa motstående schablonbryggor så att ingenting faller ut vid skärningen. Öar som inte når kanten av hålet får en brygga till en grannö som redan hålls (Håll inre öar via grannöar, på som standard).",
         "Mjuk tangentbåganpassning ersätter tunga splines och täta mikrosegment med äkta cirkelbågar (≤ 0,03 mm kordfel), vilket ger snabb, svedjefri G02/G03-laserskärning i både DXF R12 och SVG.",
         "Utjämnade banor (kurvor anpassade till bågar) påverkar oftast nästan varje bana och är därför dolda från början i Visa ändringar — om inte utjämning är den enda geometriska ändringen i filen. Klicka på dess bricka för att se vilka kurvor som anpassades.",
-        "Märket visar ✓ Laserfärdig endast när inget kräver kontroll (import- eller rensningsvarningar); annars står det ⚠ Laserfärdig — kontrollera varningar, i linje med kontrollstatusen i fillistan."
+        "Märket visar ✓ Laserfärdig endast när inget kräver kontroll (import- eller rensningsvarningar); annars står det ⚠ Laserfärdig — kontrollera varningar, i linje med kontrollstatusen i fillistan.",
+        "Kerf-banor som gjorts i CNC/CAM skärs i stället för sin kontur, aldrig båda, och snittbredden här läggs inte till en gång till; detaljerna visar vilken snittbredd som används. Har en kontur ändrats efter att banan gjordes, görs filen först när du klickar på Beräkna banorna igen."
       ]
     },
     "academy-mode": {
@@ -1259,7 +1260,9 @@
         "Torrkör alltid ny G-kod ovanför skivan (upphöjt Z) före det första riktiga snittet och kontrollera nollpunkt, matning och spindelvarvtal för ditt material.",
         "G-kod skrivs i mm (G21) för metriska ritningar och i tum (G20) för tumritningar, med en styrsystemsäker kommentar överst med verktyg, diameter, skärdjup, antal passeringar och enhet. Utan radiekompensering i styrsystemet fräses slutna konturer alltid i fast medfräsningsriktning (ytterkontur medurs, hål moturs; motfräsning när högerkompensering väljs) utan att ritningen ändras.",
         "Ordningen spelar roll: rensa → hörnfrigångar → snittbredd → G-kod. Hörnfrigångar som läggs till efter snittbreddssteget gör snittbreddsbanorna inaktuella (Studion blockerar export tills du förskjuter snittbredden igen); G-kod före snittbredd gör detaljer en halv snittbredd för små.",
-        "Efter 2D-nästling får varje ark en egen fil med X0 Y0 i arkets nedre vänstra hörn; flera filer kommer i en ZIP. Exporten varnar för öppna banändar och banor som fräsen skulle skära två gånger."
+        "Efter 2D-nästling får varje ark en egen fil med X0 Y0 i arkets nedre vänstra hörn; flera filer kommer i en ZIP. Exporten varnar för öppna banändar och banor som fräsen skulle skära två gånger.",
+        "DXF- och SVG-skärfiler och plåtfilerna efter 2D-nesting följer samma regel som G-koden: Har en kontur eller verktyget ändrats efter snittbreddssteget, även med 0,01 mm, sparas inte filen, och meddelandet har ett klick som beräknar banorna igen.",
+        "Text på ett märk- eller graveringslager skärs inte: CNC/CAM skär bara linjer. Markerar du sådan text säger studion och exportmeddelandet det. Gör om den till linjer med TXTEXP, eller skriv den som graveringstext (ENGRAVETEXT)."
       ]
     },
     "v5-studio-production-tools": {

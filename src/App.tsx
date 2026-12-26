@@ -523,6 +523,14 @@ import {
   type NestExportChoice,
   type NestExportInfo,
 } from './libs/cam/nestExport';
+import {
+  nestSheetsStaleKerf,
+  refreshStaleKerfToolpaths,
+  staleKerfFileText,
+  staleKerfRefreshLabel,
+  staleKerfRefreshedLog,
+  type KerfRefreshResult,
+} from './libs/cam/kerfCutFile';
 import type { NestAgainRequest } from './libs/cam/nestAgain';
 import {
   applySuperHatchFill,
@@ -5650,6 +5658,21 @@ export const App: React.FC = () => {
     if (choice === 'sheets') nestExportAnswers.current.set(tabId, { key: info.key, choice });
     return choice;
   }, [uiLang]);
+  /**
+   * kerf-foraeldet-skaerefil-01: a sheet file after NEST never carries an out-of-date kerf toolpath (the same rule as
+   * the G-code). The file is not written; the notice says what is old and offers the one click that makes it again.
+   */
+  const staleKerfNotice = useRef<{ notice: string; tabId: string } | null>(null);
+  const blockStaleSheetKerf = useCallback((tabId: string, target: CadDocument, drawingName?: string): boolean => {
+    const stale = nestSheetsStaleKerf(target);
+    if (stale.length === 0) return false;
+    const text = staleKerfFileText(stale.length, uiLang);
+    const notice = drawingName ? `“${drawingName}”: ${text}` : text;
+    staleKerfNotice.current = { notice, tabId };
+    setFileNotice(notice);
+    appendLogs([notice]);
+    return true;
+  }, [appendLogs, uiLang]);
   /** The command line, scripts and host actions never stop on the question: they write the whole drawing and warn. */
   const warnNestExport = useCallback((cmd: string, target: CadDocument) => {
     if (inspectNestExport(target).doubled) appendLogs([`${cmd}: ${nestExportWarning(uiLang)}`]);
@@ -6271,11 +6294,12 @@ export const App: React.FC = () => {
         if (info.doubled) appendLogs([`${cmd ? `${cmd}: ` : ''}${nestExportWarning(uiLang)}`]);
         return;
       }
+      if (ext !== 'pdf' && blockStaleSheetKerf(tab.tabId, live.doc)) return;
       const sheets = nestSheetsOnlyDoc(live.doc, '_sheets', { forPlot: ext === 'pdf' });
       const written = await run(sheets);
       if (written !== false) appendLogs([nestSheetsExportedLog(typeof written === 'string' ? written : `${sheets.name}.${ext}`, info, uiLang)]);
     },
-    [currentTab, chooseNestExport, appendLogs, uiLang],
+    [currentTab, chooseNestExport, appendLogs, uiLang, blockStaleSheetKerf],
   );
 
   /** One click after NEST: the packed parts only, as DXF. No question: the choice is the button. */
@@ -6284,9 +6308,10 @@ export const App: React.FC = () => {
     if (tab.beditSession) return;
     const info = inspectNestExport(tab.doc);
     if (info.packedParts === 0) return;
+    if (blockStaleSheetKerf(tab.tabId, tab.doc)) return;
     const sheets = nestSheetsOnlyDoc(tab.doc, '_sheets', { stripLayouts: true });
     if (await handleExportDxf(sheets)) appendLogs([nestSheetsExportedLog(`${sheets.name}.dxf`, info, uiLang)]);
-  }, [currentTab, handleExportDxf, appendLogs, uiLang]);
+  }, [currentTab, handleExportDxf, appendLogs, uiLang, blockStaleSheetKerf]);
 
   const saveLayout = (cfg: LayoutConfig) => {
     // An explicit sheet change is its own undo step and is named in the
@@ -6828,6 +6853,15 @@ export const App: React.FC = () => {
         );
         if (!resolved) return true;
         if (!batchSelectionIsCurrent(selected, tabsRef.current)) return false;
+        // A sheet file never carries an out-of-date kerf toolpath (PDF has none): nothing is written then.
+        const staleSheets = format === 'pdf-merged' || format === 'pdf-zip'
+          ? undefined
+          : resolved.answers.find((a) => a.choice === 'sheets' && nestSheetsStaleKerf(a.source.doc).length > 0);
+        if (staleSheets && blockStaleSheetKerf(staleSheets.source.tabId, staleSheets.source.doc,
+          selected.length > 1 ? staleSheets.source.sourceFileName ?? staleSheets.source.doc.name : undefined)) {
+          setDialog(null);
+          return true;
+        }
         sources = resolved.sources;
         nestAnswers = resolved.answers;
       }
@@ -6905,7 +6939,7 @@ export const App: React.FC = () => {
         return false;
       }
     },
-    [appendLogs, confirmArrayCopy, uiLang, downloadBlobWithUsage, chooseNestExport, askDwgLossFiles, askDxfLossFiles],
+    [appendLogs, confirmArrayCopy, uiLang, downloadBlobWithUsage, chooseNestExport, askDwgLossFiles, askDxfLossFiles, blockStaleSheetKerf],
   );
 
   const handleOpenRenameDrawing = useCallback(
@@ -7206,7 +7240,8 @@ export const App: React.FC = () => {
   useEffect(() => {
     // The one-click "Export sheets only" after NEST stays until OK, Esc, another notice or a tab switch.
     if (fileNotice && fileNoticeRef.current && !checkingSave && !pauseUpdateNotice && !verifyingDownload &&
-      fileNotice !== nestSheetsNotice.current?.notice && fileNotice !== nothingToPrintNotice.current) {
+      fileNotice !== nestSheetsNotice.current?.notice && fileNotice !== nothingToPrintNotice.current &&
+      fileNotice !== staleKerfNotice.current?.notice) {
       return clearNoticeAfter(fileNoticeRef.current, setFileNotice, 7000);
     }
   }, [fileNotice, pauseUpdateNotice, checkingSave, verifyingDownload]);
@@ -14573,6 +14608,22 @@ export const App: React.FC = () => {
                           setFileNotice(null);
                           void exportNestSheetsDxf();
                         }}>{nestExportSheetsLabel(uiLang)}</button>
+                    )}
+                    {fileNotice === staleKerfNotice.current?.notice && staleKerfNotice.current.tabId === currentTab.tabId && (
+                      <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-refresh-kerf"
+                        onClick={() => {
+                          staleKerfNotice.current = null;
+                          setFileNotice(null);
+                          let made: KerfRefreshResult | null = null;
+                          commitDocChange((d) => {
+                            made = refreshStaleKerfToolpaths(d, nestSheetsStaleKerf(d));
+                            return made.doc;
+                          }, true, {
+                            onOutcome: (applied) => {
+                              if (applied && made) appendLogs([staleKerfRefreshedLog(made)]);
+                            },
+                          });
+                        }}>{staleKerfRefreshLabel(uiLang)}</button>
                     )}
                     {fileNotice === unitStyleNoticeRef.current?.notice && unitStyleNoticeRef.current.tabId === currentTab.tabId && (
                       <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-adapt-unit-sizes"
