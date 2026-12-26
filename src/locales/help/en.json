@@ -834,6 +834,7 @@
         "Microsoft Store version: updates install automatically through Microsoft Store. To update right away, open Microsoft Store -> Library -> Get updates.",
         "No Administrator rights are needed for the in-app \"Set as default\": it registers file types for your Windows user. The MSI installer additionally registers Desk2D for all users of the PC; Windows still asks each user to confirm the default in Settings.",
         "Desk2D updates automatically by default: new versions download in the background and install when you close Desk2D or start it with no drawing open — never over unsaved edits. Change it (Automatic, Ask me first, or Off) via Settings (OPTIONS) -> App Updates & Privacy, or check right away with the CHECKUPDATE (UPDATE) command. The window title shows the open drawing and your Desk2D version.",
+        "Update checks can show a message for your version. Alt+M moves to it. Esc hides it until the next start. You can also hide it permanently on this device. The Microsoft Store edition receives no messages.",
         "When you close the last App Mode window, the local loopback backend automatically shuts down after 30 seconds of inactivity."
       ],
       "tips": [

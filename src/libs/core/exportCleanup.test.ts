@@ -104,9 +104,9 @@ describe('Clean & prepare', () => {
 
   it('keeps the lines used by a fillet, array or wall opening intact', () => {
     const {doc,line}=drawing();
-    const a=line(0,0,10,0), b=line(10,0,10,10);
-    line(0,0,10,0).wallJamb='opening';
-    line(1,1,2,2).filletMemory={kind:'chamfer',line1Id:a.id,line2Id:b.id,corner:{x:10,y:0},line1End:1,line2End:0,value1:1};
+    const a=line(0,0,9,0), b=line(10,1,10,10);
+    line(0,0,9,0).wallJamb='opening';
+    line(9,0,10,1).filletMemory={kind:'chamfer',line1Id:a.id,line2Id:b.id,corner:{x:10,y:0},line1End:1,line2End:0,value1:1};
     const path=line(15,0,25,0);
     line(15,0,25,0);
     Object.assign(line(20,5,21,5),{arrayMeta:{pathEntityId:path.id}});

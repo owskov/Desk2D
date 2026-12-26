@@ -863,6 +863,7 @@
         "Microsoft Store-versionen: uppdateringar installeras automatiskt via Microsoft Store. För att uppdatera direkt öppnar du Microsoft Store → Bibliotek → Hämta uppdateringar.",
         "Inga administratörsrättigheter krävs för ”Ange som standard” i appen: filtyperna registreras för din Windows-användare. MSI-installationsprogrammet registrerar dessutom Desk2D för alla användare på datorn; Windows ber fortfarande varje användare att bekräfta standardvalet i Inställningar.",
         "Desk2D uppdateras automatiskt som standard: nya versioner hämtas i bakgrunden och installeras när du stänger Desk2D eller startar programmet utan någon öppen ritning — aldrig över osparade ändringar. Ändra beteendet (Automatisk, Fråga mig först eller Av) under Inställningar (OPTIONS) → Appuppdateringar och integritet, eller sök direkt med kommandot CHECKUPDATE (UPDATE). Fönstertiteln visar den öppna ritningen och din Desk2D-version.",
+        "Uppdateringskontrollen kan visa ett meddelande för din version. Alt+M går till meddelandet. Esc döljer det till nästa start. Du kan också dölja det permanent på den här enheten. Microsoft Store-versionen får inga meddelanden.",
         "När du stänger det sista applägesfönstret avslutas den lokala loopback-tjänsten automatiskt efter 30 sekunders inaktivitet."
       ],
       "tips": [
