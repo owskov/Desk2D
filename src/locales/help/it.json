@@ -502,7 +502,8 @@
       ],
       "tips": [
         "Digitando un altro comando mentre Apertura muro o Collega filo è in attesa, lo strumento termina automaticamente e avvia il nuovo comando. In Etichetta vano il testo digitato è il nome del vano: premi prima Invio o Esc.",
-        "Seleziona prima due simboli elettrici ed esegui Collega filo: fai clic sui pin desiderati oppure premi Invio per collegare i pin liberi più vicini."
+        "Seleziona prima due simboli elettrici ed esegui Collega filo: fai clic sui pin desiderati oppure premi Invio per collegare i pin liberi più vicini.",
+        "I miei blocchi conserva i tuoi blocchi su questo computer per ogni disegno. Nella Libreria simboli apri Salva blocchi di questo disegno in I miei blocchi, seleziona i blocchi che vuoi e scegli Salva. Vengono salvati solo i blocchi selezionati, ciascuno con i blocchi che contiene, i suoi campi, layer e unità. Se I miei blocchi ha già un altro blocco con quel nome, Desk2D chiede se sostituirlo o tenerli entrambi."
       ]
     },
     "dimensions-annotation": {

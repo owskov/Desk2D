@@ -509,7 +509,8 @@
       ],
       "tips": [
         "Escribir otro comando mientras Hueco en muro o Conectar cable esperan simplemente finaliza la herramienta e inicia el nuevo comando. En Etiqueta de estancia, el texto escrito es el nombre de la estancia: pulsa primero Enter o Esc.",
-        "Selecciona dos símbolos eléctricos primero y ejecuta Conectar cable: haz clic en los terminales deseados o pulsa Enter para unir los terminales libres más cercanos."
+        "Selecciona dos símbolos eléctricos primero y ejecuta Conectar cable: haz clic en los terminales deseados o pulsa Enter para unir los terminales libres más cercanos.",
+        "Mis bloques guarda sus propios bloques en este equipo para todos los dibujos. En la Biblioteca de símbolos abra Guardar bloques de este dibujo en Mis bloques, marque los bloques que desee y elija Guardar. Solo se guardan los bloques marcados, cada uno con los bloques que contiene, sus campos, capas y unidad. Si Mis bloques ya tiene otro bloque con ese nombre, Desk2D le pregunta si desea reemplazarlo o conservar ambos."
       ]
     },
     "dimensions-annotation": {

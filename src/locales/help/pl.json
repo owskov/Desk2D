@@ -506,7 +506,8 @@
       ],
       "tips": [
         "Wpisanie innego polecenia, gdy Otwór w ścianie lub Połącz przewód oczekuje na kliknięcie, po prostu kończy narzędzie i uruchamia nowe polecenie. W Etykiecie pomieszczenia wpisywany tekst jest nazwą pomieszczenia — najpierw naciśnij Enter lub Esc.",
-        "Zaznacz najpierw dwa symbole elektryczne i uruchom Połącz przewód: kliknij wybrane zaciski lub naciśnij Enter, aby połączyć najbliższe wolne zaciski."
+        "Zaznacz najpierw dwa symbole elektryczne i uruchom Połącz przewód: kliknij wybrane zaciski lub naciśnij Enter, aby połączyć najbliższe wolne zaciski.",
+        "Moje bloki przechowują Twoje bloki na tym komputerze dla każdego rysunku. W Bibliotece symboli otwórz Zapisz bloki z tego rysunku w Moich blokach, zaznacz potrzebne bloki i wybierz Zapisz. Zapisywane są tylko zaznaczone bloki, każdy z blokami w nim, polami, warstwami i jednostką. Jeśli Moje bloki mają już inny blok o tej nazwie, Desk2D pyta, czy go zastąpić, czy zachować oba."
       ]
     },
     "dimensions-annotation": {

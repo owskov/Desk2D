@@ -503,7 +503,8 @@
       ],
       "tips": [
         "Duvar açıklığı veya Kablo bağla beklerken başka bir komut yazmak aracı sonlandırır ve yeni komutu başlatır. Oda etiketi aracında yazılan metin oda adıdır: önce Enter'a veya Esc'ye basın.",
-        "Önce iki elektrik sembolü seçin ve Kablo bağla'yı çalıştırın: istediğiniz pimlere tıklayın veya en yakın boş pimleri birleştirmek için Enter'a basın."
+        "Önce iki elektrik sembolü seçin ve Kablo bağla'yı çalıştırın: istediğiniz pimlere tıklayın veya en yakın boş pimleri birleştirmek için Enter'a basın.",
+        "Bloklarım kendi bloklarınızı bu bilgisayarda tüm çizimler için saklar. Sembol Kitaplığı’nda Bu çizimdeki blokları Bloklarım’a kaydet bölümünü açın, istediğiniz blokları işaretleyin ve Kaydet’i seçin. Yalnızca işaretli bloklar kaydedilir; her biri içindeki bloklar, alanları, katmanları ve birimiyle birlikte. Bloklarım’da bu adda başka bir blok varsa Desk2D onu değiştirmeyi mi yoksa ikisini de tutmayı mı istediğinizi sorar."
       ]
     },
     "dimensions-annotation": {

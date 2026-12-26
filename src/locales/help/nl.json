@@ -550,7 +550,8 @@
       ],
       "tips": [
         "Typ je een andere opdracht terwijl Wandopening of Draad verbinden wacht, dan wordt het gereedschap automatisch afgesloten en start de nieuwe opdracht. Bij Ruimtelabel is getypte tekst de ruimtenaam: druk eerst op Enter of Esc.",
-        "Selecteer eerst twee elektrosymbolen en start Draad verbinden: klik op de gewenste pinnen, of druk op Enter om de dichtstbijzijnde vrije pinnen te verbinden."
+        "Selecteer eerst twee elektrosymbolen en start Draad verbinden: klik op de gewenste pinnen, of druk op Enter om de dichtstbijzijnde vrije pinnen te verbinden.",
+        "Mijn blokken bewaart je eigen blokken op deze computer voor elke tekening. Open in de Symboolbibliotheek Blokken uit deze tekening opslaan in Mijn blokken, vink de gewenste blokken aan en kies Opslaan. Alleen aangevinkte blokken worden opgeslagen, elk met de blokken erin, de velden, lagen en eenheid. Heeft Mijn blokken al een ander blok met die naam, dan vraagt Desk2D of het vervangen moet worden of dat beide blijven."
       ]
     },
     "dimensions-annotation": {

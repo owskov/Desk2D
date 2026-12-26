@@ -15,6 +15,7 @@ import {
   readMyBlocks,
   renameEntry,
   savableBlockNames,
+  saveStatusOf,
   writeMyBlocks,
 } from './myBlocks';
 
@@ -174,5 +175,17 @@ describe('My Blocks library (mine-blokke-vaek-01)', () => {
     expect(entry.block.entities).toHaveLength(2); // the entry itself is unchanged
     const knob = entryFromDrawing(drawing('cm'), 'KNOB', 'k', 'now');
     expect(previewBlock(knob)).toBe(knob.block);
+  });
+
+  it('tells for each chosen block whether it is new, already saved like this, or a different block of that name (mine-blokke-valg-01)', () => {
+    const lib = [entryFromDrawing(drawing('cm'), 'FRAME', 'a', 'now'), entryFromDrawing(drawing('cm'), 'KNOB', 'b', 'now')];
+    const doc = drawing('cm', 40); // FRAME is longer here; LEAF is new; KNOB is the same
+    expect(saveStatusOf(lib, doc, ['FRAME', 'LEAF', 'KNOB'])).toEqual({ FRAME: 'different', LEAF: 'new', KNOB: 'same' });
+    expect(saveStatusOf(lib, { ...doc, settings: { ...doc.settings, units: 'in' } }, ['KNOB'])).toEqual({ KNOB: 'different' });
+    // saving one chosen block keeps its nested blocks and leaves the others out of My Blocks
+    const plan = planSave([], [entryFromDrawing(doc, 'LEAF', 'n', 'now')]);
+    const next = applySave([], plan, 'keep');
+    expect(next.map((e) => e.name)).toEqual(['LEAF']);
+    expect(Object.keys(next[0].nested)).toEqual(['KNOB']);
   });
 });

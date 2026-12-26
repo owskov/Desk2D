@@ -45,11 +45,13 @@ import {
   readMyBlocks,
   renameEntry,
   savableBlockNames,
+  saveStatusOf,
   writeMyBlocks,
   type MyBlockEntry,
   type MyBlocksWriteResult,
 } from '@export/myBlocks';
 import { downloadBlob } from '@core/fileDownload';
+import { BlockChecklist, MB } from './BlockChecklist';
 
 /**
  * The ONE Symbol Library UI (TOOLPALETTES / SYMBOLS / Insert › Symbol Library / BEDIT & INSERT
@@ -224,6 +226,8 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   const [myStatus, setMyStatus] = useState<{ text: string; error: boolean } | null>(null);
   const [question, setQuestion] = useState<ConfirmDialogRequest | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; value: string; error?: string } | null>(null);
+  // mine-blokke-valg-01: only the blocks the user ticks go to My Blocks (each with the blocks it holds).
+  const [chosen, setChosen] = useState<Set<string>>(() => new Set());
   const importRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -393,7 +397,9 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     });
   const saveDrawingBlocks = () => {
     const now = new Date().toISOString();
-    const incoming = savableBlockNames(doc).map((n) => entryFromDrawing(doc, n, createId('myblk'), now));
+    const names = savableNames.filter((n) => chosen.has(n) && saveStatus[n] !== 'same');
+    if (names.length === 0) return;
+    const incoming = names.map((n) => entryFromDrawing(doc, n, createId('myblk'), now));
     const finish = (choice: 'replace' | 'keep') => {
       const library = readMyBlocks();
       const plan = planSave(library, incoming);
@@ -413,6 +419,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
           : formatUi(tr('Saved {count} blocks to My Blocks. They are now in every drawing on this computer.', TF), { count }),
         error: false,
       });
+      setChosen(new Set());
       onSaveFolder?.({ ok: true, count });
     };
     const plan = planSave(readMyBlocks(), incoming);
@@ -486,7 +493,9 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     if (plan.conflicts.length > 0) askReplaceOrKeep(tr('Block name already in My Blocks', TF), plan.conflicts.map((e) => e.name), finish);
     else finish('keep');
   };
-  const savable = onSaveFolder ? savableBlockNames(doc).length : 0;
+  const savableNames = useMemo(() => (onSaveFolder ? savableBlockNames(doc) : []), [onSaveFolder, doc.blocks]); // eslint-disable-line react-hooks/exhaustive-deps
+  const saveStatus = useMemo(() => saveStatusOf(myBlocks, doc, savableNames), [myBlocks, savableNames, doc.layers, doc.settings.units]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toSave = savableNames.filter((n) => chosen.has(n) && saveStatus[n] !== 'same').length;
 
   const showIsoBar = (cat === 'ISOParts' || cat === 'Mechanical' || (cat === 'All' && hasQuery)) && isoTiles.length > 0;
   const hasMetric = isoSearch.items.some((i) => i.isMetricFastener);
@@ -610,18 +619,39 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
       )}
       {onSaveFolder && (
         <details className="symlib-save">
-          <summary>{tr("Save this drawing’s blocks as “My Blocks”…")}</summary>
+          <summary data-testid="my-blocks-save-summary">{tr('Save blocks from this drawing to My Blocks…', MB)}</summary>
           <div className="symlib-save-body">
             <p className="symlib-save-hint">{tr('My Blocks are kept on this computer and shown in every drawing.', TF)}</p>
-            <div className="symlib-save-row">
-              {savable > 0 ? (
-                <button type="button" className="mini-btn accent" data-testid="my-blocks-save-btn" onClick={saveDrawingBlocks}>
-                  {tr("Save blocks")}
-                </button>
-              ) : (
+            {savableNames.length > 0 ? (
+              <>
+                <BlockChecklist
+                  names={savableNames}
+                  blocks={doc.blocks}
+                  unit={units}
+                  checked={chosen}
+                  onChange={setChosen}
+                  isDisabled={(n) => saveStatus[n] === 'same'}
+                  note={(n) =>
+                    saveStatus[n] === 'same'
+                      ? { text: tr('Already in My Blocks', MB) }
+                      : saveStatus[n] === 'different'
+                        ? { text: tr('My Blocks has a different block with this name: you choose when you save', MB), tone: 'warn' }
+                        : null}
+                  legend={tr('Tick the blocks to save', MB)}
+                  testId="my-blocks-save-list"
+                />
+                <div className="symlib-save-row">
+                  <button type="button" className="mini-btn accent" data-testid="my-blocks-save-btn" disabled={toSave === 0} onClick={saveDrawingBlocks}>
+                    {toSave === 0 ? tr('Save ticked blocks', MB) : toSave === 1 ? tr('Save 1 ticked block', MB) : formatUi(tr('Save {count} ticked blocks', MB), { count: toSave })}
+                  </button>
+                </div>
+                {toSave === 0 && <p className="symlib-save-hint" data-testid="my-blocks-save-hint">{tr('Tick one or more blocks above. The blocks inside them, their fields, layers and unit come along.', MB)}</p>}
+              </>
+            ) : (
+              <div className="symlib-save-row">
                 <span className="symlib-save-hint">{tr('This drawing has no blocks of its own yet.', TF)}</span>
-              )}
-            </div>
+              </div>
+            )}
             <div className="symlib-save-row">
               <button type="button" className="mini-btn" data-testid="my-blocks-export-btn" disabled={myBlocks.length === 0} onClick={exportMyBlocks}>
                 {tr('Save My Blocks to a file…', TF)}

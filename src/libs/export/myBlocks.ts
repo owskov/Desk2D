@@ -246,6 +246,25 @@ export function entryFromDrawing(doc: Pick<CadDocument, 'blocks' | 'layers' | 's
   };
 }
 
+/** How a drawing block compares with My Blocks: not there yet, there exactly like this, or a different block of that name. */
+export type MyBlockSaveStatus = 'new' | 'same' | 'different';
+
+/** The status of each named drawing block against the library (names case-insensitive, like `planSave`). */
+export function saveStatusOf(
+  library: readonly MyBlockEntry[],
+  doc: Pick<CadDocument, 'blocks' | 'layers' | 'settings'>,
+  names: readonly string[],
+): Record<string, MyBlockSaveStatus> {
+  const byName = new Map(library.map((e) => [e.name.toLowerCase(), e]));
+  const out: Record<string, MyBlockSaveStatus> = {};
+  for (const n of names) {
+    const existing = byName.get(n.toLowerCase());
+    if (!existing) out[n] = 'new';
+    else out[n] = entrySignature(existing) === entrySignature(entryFromDrawing(doc, n, existing.id, existing.savedAt)) ? 'same' : 'different';
+  }
+  return out;
+}
+
 export interface SavePlan {
   /** New names: added as they are. */
   fresh: MyBlockEntry[];

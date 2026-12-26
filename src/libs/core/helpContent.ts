@@ -423,6 +423,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     tips: [
       'Typing another command while Wall Opening or Connect Wire waits simply finishes the tool and starts the new command. In Room Tag, typed text is the room name: press Enter or Esc first.',
       'Select two electrical symbols first and run Connect Wire: click the pins you want, or press Enter to join the closest free pins.',
+      'My Blocks keeps your own blocks on this computer for every drawing. In the Symbol Library open Save blocks from this drawing to My Blocks, tick the blocks you want and choose Save. Only ticked blocks are saved, each with the blocks inside it, its fields, layers and unit. If My Blocks already has a different block with that name, Desk2D asks whether to replace it or keep both.',
     ],
     relatedCommands: ['TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'WIREREPORT', 'AUTOWIRENUM', 'MLINE'],
   },

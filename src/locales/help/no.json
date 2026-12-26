@@ -523,7 +523,8 @@
       ],
       "tips": [
         "Hvis du skriver inn en annen kommando mens Veggåpning eller Koble ledning venter, avsluttes verktøyet automatisk og den nye kommandoen starter. I Rommerke tolkes skrevet tekst som romnavnet: trykk Enter eller Esc først.",
-        "Velg to elektrosymboler først og kjør Koble ledning: klikk på tilkoblingspunktene du ønsker, eller trykk Enter for å koble sammen de nærmeste ledige punktene."
+        "Velg to elektrosymboler først og kjør Koble ledning: klikk på tilkoblingspunktene du ønsker, eller trykk Enter for å koble sammen de nærmeste ledige punktene.",
+        "Mine blokker lagrer dine egne blokker på denne datamaskinen for alle tegninger. Åpne Lagre blokker fra denne tegningen i Mine blokker i Symbolbiblioteket, merk blokkene du vil ha, og velg Lagre. Bare merkede blokker lagres, hver med blokkene i den, feltene, lagene og enheten. Har Mine blokker allerede en annen blokk med samme navn, spør Desk2D om den skal erstattes eller om begge skal beholdes."
       ]
     },
     "dimensions-annotation": {
