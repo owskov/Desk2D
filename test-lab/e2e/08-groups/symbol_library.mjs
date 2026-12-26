@@ -221,6 +221,14 @@ export default {
           const txt = await page.locator('[data-testid="symbol-grid"]').innerText().catch(() => '');
           assert((await tileIds()).length >= 1 && new RegExp(q, 'i').test(txt), `Search "${q}" found nothing useful: ${txt.slice(0, 120)}`);
         }
+        for (const word of ['ruhed', 'Ra', 'rugosità', '粗糙度']) {
+          await search.fill(word);
+          await waitRaf(page);
+          assert((await tileIds()).filter(id => id.startsWith('symbol-place-SURFACE-FINISH')).length === 3, word);
+        }
+        await search.fill('Schweiß');
+        await waitRaf(page);
+        assert((await tileIds()).includes('symbol-place-WELD-FILLET'), 'Missing fillet weld');
         // Actionable empty result
         await search.fill('zzqx');
         await waitRaf(page);

@@ -490,6 +490,12 @@ const V4_EXTRA_SYMBOLS: ExpandedSymbolItem[] = [
   }),
 ];
 
+const surfaceTags = [
+  'iso 1302 21920 ra rz roughness texture', 'ruhed overflade overfladeruhed', 'rauheit rauigkeit oberfläche',
+  'rugosidad superficie', 'rugosité surface', 'rugosità superficie', 'ruwheid oppervlak', 'ruhet overflate',
+  'chropowatość powierzchnia', 'rugosidade superfície', 'ytjämnhet ytfinhet ytråhet', 'pürüzlülük yüzey', '粗糙度 表面粗糙度 表面',
+];
+
 const BASE_SYMBOL_META_OVERRIDES: Partial<
   Record<string, { category?: ExpandedSymbolCategory; extraTags?: string[] }>
 > = {
@@ -498,7 +504,14 @@ const BASE_SYMBOL_META_OVERRIDES: Partial<
   'SINK-BASIN': { category: 'Plumbing', extraTags: ['sink', 'basin', 'lavatory', 'vanity', 'bath', 'plumbing'] },
   'DESK-CHAIR': { category: 'Interior', extraTags: ['desk', 'chair', 'office', 'workstation', 'furniture', 'interior'] },
   'SOFA-3SEAT': { category: 'Interior', extraTags: ['sofa', 'couch', 'living', 'lounge', 'furniture', 'interior'] },
-  'WELD-FILLET': { extraTags: ['weld', 'fillet', 'iso', 'aws', 'callout'] },
+  'SURFACE-FINISH': { extraTags: surfaceTags },
+  'SURFACE-FINISH-ANY': { extraTags: surfaceTags },
+  'SURFACE-FINISH-KEEP': { extraTags: surfaceTags },
+  'WELD-FILLET': { extraTags: [
+    'weld fillet iso aws callout welding', 'svejsning kantsøm', 'schweißen schweissen schweißnaht kehlnaht',
+    'soldadura', 'soudure soudage', 'saldatura', 'lassen lasnaad', 'sveising kilsveis', 'spawanie spoina',
+    'solda soldagem', 'svetsning kälsvets', 'kaynak', '焊接 角焊缝',
+  ] },
   'GROUND-EARTH': { extraTags: ['ground', 'earth', 'pe', 'protective', 'iec', 'ieee', 'schematic'] },
 };
 

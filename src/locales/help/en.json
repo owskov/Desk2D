@@ -481,6 +481,9 @@
       "title": "Symbol Library, Wall Openings, Room Tags & Electrical Wires",
       "summary": "Stamp many doors, windows, furniture and electrical symbols fast from the docked Symbol Library, cut wall openings, tag rooms and draw numbered wires with a wire list.",
       "keywords": [
+        "Ra",
+        "roughness",
+        "weld",
         "symbol",
         "symbols",
         "library",
@@ -503,6 +506,7 @@
       ],
       "steps": [
         "Insert tab -> Symbol Library (TOOLPALETTES) opens a docked palette that stays open: pick a category or search, then click a symbol. It follows the cursor with live preview and OSNAP — click to stamp, keep clicking for more. Home -> Floor Plan -> Door / Window opens it directly on Doors & Windows; Wall (MLINE) in the same group draws walls as a double line (type W for the thickness).",
+        "Search for Ra, choose a surface mark and click an edge or arc. Pick a value or type Ra, Rz or an N grade. Enter keeps it for the next copy. Double-click the mark to edit it.",
         "While placing, press R to rotate 90° (Shift+R the other way) and F to flip. Click another symbol in the palette to switch without stopping. Enter or Esc finishes; a second Esc closes the palette.",
         "Symbols are drawn at real size and converted to your drawing units automatically (a 90 cm door becomes 900 in a mm drawing). Each tile shows the size; use Size % for other sizes. Recent and ★ Favorites keep your common symbols one click away. Choose Width (W) to change the wall thickness. Start or end a partition on a wall to join them. Click a wall to centre a door or window and cut its opening. Ctrl+Z undoes both. Edit either width in the palette. A 900 mm door needs a 980 mm opening with the frame. F flips in place. Switching symbols resets the scale and angle.",
         "Home -> Floor Plan -> Wall Opening (WALLOPENING): click a door or window placed on a wall — the wall is found automatically, the door is centred in it and a square opening is cut. On MLINE walls the opening follows the door on MOVE and closes when the door is deleted. Walls drawn with LINE/PLINE get a one-time cut of both faces; when several parallel lines run along the door you click the wall face and then the other face (parallel wall/cavity lines between the two faces are cut across the opening too). Room Tag measures to the wall faces: any line drawn from wall to wall (a partition, a worktop line) splits the room.",

@@ -1,3 +1,4 @@
+import { searchSymbolLibrary } from '@core/v4SymbolLibrary';
 import { describe, expect, it } from 'vitest';
 import { makeBaseProps, createBlankDocument, resolveInsertEntities, type InsertEntity } from '@core/index';
 import { insertLibrarySymbol, STANDARD_SYMBOL_LIBRARY } from '@core/symbolLibrary';
@@ -7,6 +8,14 @@ const block = STANDARD_SYMBOL_LIBRARY.find(s => s.id === 'SURFACE-FINISH')!.bloc
 const start = () => ({ ...createPlaceBlockCommandState(block.name, 1, 1, 0, block), fromSymbolLibrary: true });
 
 describe('Surface texture notes', () => {
+  it('finds all three finishes and the existing fillet weld in all UI languages', () => {
+    for (const word of 'Ra Rz roughness ruhed overflade Rauheit rugosidad rugosité rugosità ruwheid ruhet chropowatość rugosidade ytjämnhet pürüzlülük 粗糙度'.split(' ')) {
+      expect(searchSymbolLibrary(word).filter(s => s.id.startsWith('SURFACE-FINISH')), word).toHaveLength(3);
+    }
+    for (const word of 'weld svejs Schweiß soldadura soudure saldatura lassen sveis spawanie solda svets kaynak 焊接'.split(' ')) {
+      expect(searchSymbolLibrary(word).map(s => s.id), word).toContain('WELD-FILLET');
+    }
+  });
   it.each(['mm', 'cm', 'm', 'in'] as const)('uses the active dimension text height and scale in %s', units => {
     const doc = createBlankDocument('shaft', units);
     doc.dimStyle.scale = 5;

@@ -269,7 +269,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
       nativeUnit: item.nativeUnit,
       sizeReal: size.real,
       sizeInDrawing: size.inDrawing,
-      description: item.description,
+      description: surfaceScale(item.block, doc.dimStyle) !== undefined ? symbolTitle(item) : item.description,
     };
   };
 

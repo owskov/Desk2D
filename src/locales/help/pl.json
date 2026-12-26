@@ -480,6 +480,9 @@
       "title": "Biblioteka symboli, otwory w ścianach, etykiety pomieszczeń i przewody elektryczne",
       "summary": "Szybko wstawiaj drzwi, okna, meble i symbole elektryczne z zadokowanej Biblioteki symboli, wycinaj otwory w ścianach, opisuj pomieszczenia i prowadź numerowane przewody z listą połączeń.",
       "keywords": [
+        "Ra",
+        "chropowatość",
+        "spawanie",
         "symbol",
         "symbole",
         "biblioteka",
@@ -502,6 +505,7 @@
       ],
       "steps": [
         "Karta Wstaw -> Biblioteka symboli (TOOLPALETTES) otwiera zadokowaną paletę pozostającą na ekranie: wybierz kategorię lub wyszukaj, a potem kliknij symbol. Podąża za kursorem z podglądem na żywo i OSNAP — klikaj, aby wstawiać kolejne kopie. Start -> Rzut -> Drzwi / okno otwiera ją od razu na Drzwi i okna; Ściana (MLINE) w tej samej grupie rysuje ściany podwójną linią (wpisz W, aby podać grubość).",
+        "Wyszukaj Ra, wybierz symbol chropowatości i kliknij krawędź lub łuk. Wybierz wartość lub wpisz Ra, Rz albo klasę N. Enter zachowuje wartość dla następnej kopii. Kliknij symbol dwukrotnie, aby go edytować.",
         "Podczas wstawiania naciśnij R, aby obrócić o 90° (Shift+R w drugą stronę) oraz F, aby odbić. Kliknij inny symbol w palecie, aby przełączyć bez przerywania. Enter lub Esc kończy; drugie Esc zamyka paletę.",
         "Symbole są rysowane w rzeczywistym rozmiarze i automatycznie przeliczane na jednostki rysunku (drzwi 90 cm stają się 900 na rysunku w mm). Każdy kafelek podaje rozmiar; użyj Rozmiar % dla innych wielkości. Ostatnie i ★ Ulubione zapewniają szybki dostęp jednym kliknięciem. Zmień grubość opcją Szerokość (W). Zacznij lub zakończ ściankę działową na innej ścianie, aby je połączyć. Kliknij ścianę, aby wyśrodkować drzwi lub okno i wyciąć otwór. Ctrl+Z cofa obie czynności. Zmień jedną z szerokości w palecie. Drzwi 900 mm wymagają otworu 980 mm z ościeżnicą. F odbija bez przesuwania. Nowy symbol ma własną skalę i kąt.",
         "Start -> Rzut -> Otwór w ścianie (WALLOPENING): kliknij drzwi lub okno umieszczone na ścianie — ściana zostanie wykryta automatycznie, drzwi wyśrodkowane, a prostokątny otwór wycięty. W ścianach MLINE otwór podąża za drzwiami przy MOVE i zamyka się po ich usunięciu. Ściany z LINE/PLINE otrzymują jednorazowe cięcie obu lic; gdy wzdłuż drzwi biegnie kilka linii równoległych, wskaż jedno lico ściany, a potem drugie (linie warstwowe między licami także zostaną przecięte). Etykieta pomieszczenia mierzy do lic ścian: każda linia od ściany do ściany (ścianka działowa, krawędź blatu) dzieli pomieszczenie.",
