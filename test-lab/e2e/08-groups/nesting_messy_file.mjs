@@ -134,7 +134,17 @@ export default {
         assert(plate?.on && slot?.on, `plate 200 × 120 with 5 holes and the slot are parts: ${fmtRows(rows)}`);
         assert(!rows.some((r) => r.inOpen) && !findRow(rows, 10, 10) && !findRow(rows, 30, 30), `no loose discs left: ${fmtRows(rows)}`);
         assert(!(await page.getByTestId('nest-prep-chip').isVisible().catch(() => false)), 'the duplicate warning is gone');
-        assert(/Removed duplicates/.test(await lastLogs()), 'the history says what was removed');
+        // The repair outcome writes history in a separate render after the geometry changes.
+        const removed = 'NEST: Removed duplicates: 2 lines, 1 arc, 1 circle (Ctrl+Z undoes).';
+        try {
+          await page.waitForFunction(
+            (line) => window.__DESK2D_TEST__.getStateSummary().lastLogs.includes(line),
+            removed, { timeout: 5000 },
+          );
+        } catch (error) {
+          if (error.name !== 'TimeoutError') throw error;
+          throw new Error(`History missing after 5s: ${removed}\nLast 10 lines:\n${await lastLogs()}`);
+        }
         await noDeadEnd('after Remove duplicates');
         await closeNesting();
         await page.keyboard.press('Control+z');

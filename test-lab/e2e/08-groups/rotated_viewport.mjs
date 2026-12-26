@@ -177,7 +177,11 @@ export default {
         await page.locator('.cad-ribbon-strip [data-ribbon-cmd="PLOT"]').first().click();
         await page.locator('.modal-plot').waitFor({ state: 'visible', timeout: 5000 });
         assert.equal(await page.getByTestId('plot-viewport-issue').count(), 0, 'Valid 90° rotated viewport must NOT be flagged as empty');
-        // Must keep the sheet viewport (showing viewport scale 1:1), not fall back to Whole drawing
+        // Switch to the sheet source pill (Plot from Model now starts on Model) and verify the sheet keeps its 1:1 viewport without warning
+        const sheetPill = page.getByTestId('plot-source-group').locator('button:not([data-testid="plot-source-model"])').first();
+        await sheetPill.click();
+        await waitRaf(page);
+        assert.equal(await page.getByTestId('plot-viewport-issue').count(), 0, 'Valid 90° rotated viewport must NOT be flagged on sheet source');
         assert.match(await page.getByTestId('plot-preview-meta').innerText(), /1:1/);
         await page.keyboard.press('Escape');
         await waitRaf(page);

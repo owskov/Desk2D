@@ -134,6 +134,8 @@ export interface V3DialogsProps {
   onStartDialogPick?: (dialog: 'extract' | 'count') => void;
   onDownloadBlob: (blob: Blob, filename: string) => void;
   onRunHostAction?: (action: string, overrideDoc?: CadDocument, keepDirty?: boolean) => void;
+  /** Open the Plot PDF dialog again (when PLOTSTYLE was opened from PlotModal). */
+  onReturnToPlot?: (sourceId: string) => void;
   onEnterBedit?: (blockName: string) => void;
   onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
   /** Canvas-first placement with ghost + OSNAP for annotation objects built in a dialog. */
@@ -203,15 +205,16 @@ export const V3Dialogs: React.FC<V3DialogsProps> = (props) => {
 
 const ToleranceModal: React.FC<V3DialogsProps> = (props) => <ToleranceBuilder {...props} />;
 
-const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, onClose, onCommitDoc, onLog, onDownloadBlob, onSelectIds, onStartSectionStylePick, onStartCommandState, uiLang }) => {
+const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, onClose, onCommitDoc, onLog, onDownloadBlob, onSelectIds, onStartSectionStylePick, onStartCommandState, onReturnToPlot, uiLang }) => {
   const { tr: __tr } = useUiI18n();
   const da = uiLang === 'da';
   const tr = (en: string, dk: string) => trBi(en, dk, uiLang);
   type StylesTab = 'text' | 'dim' | 'layerState' | 'ctb' | 'section';
+  const plotReturnSource = initialTab?.startsWith('ctb:plot:') ? initialTab.slice('ctb:plot:'.length) : null;
   // LAYERSTATE and PLOTSTYLE open a focused window for their one task (no text/dim style tabs around it).
-  const focusedTask: 'layerState' | 'ctb' | null = initialTab === 'states' ? 'layerState' : initialTab === 'ctb' ? 'ctb' : null;
+  const focusedTask: 'layerState' | 'ctb' | null = initialTab === 'states' ? 'layerState' : (initialTab === 'ctb' || plotReturnSource !== null) ? 'ctb' : null;
   const initTab: StylesTab =
-    initialTab === 'dim' ? 'dim' : initialTab === 'states' ? 'layerState' : initialTab === 'ctb' ? 'ctb' : initialTab === 'section' ? 'section' : 'text';
+    initialTab === 'dim' ? 'dim' : initialTab === 'states' ? 'layerState' : (initialTab === 'ctb' || plotReturnSource !== null) ? 'ctb' : initialTab === 'section' ? 'section' : 'text';
   const [tab, setTab] = useState<StylesTab>(initTab);
   const [tsBase, setTsBase] = useState<TextStyle | null>(null);
   const [tsName, setTsName] = useState('CustomStyle');
@@ -780,7 +783,21 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
         )}
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn-primary" onClick={onClose}>{tr('Close', 'Luk')}</button>
+        {plotReturnSource !== null && onReturnToPlot ? (
+          <>
+            <button type="button" className="btn-secondary" onClick={onClose}>{tr('Close', 'Luk')}</button>
+            <button
+              type="button"
+              className="btn-primary"
+              data-testid="plotstyle-back-to-plot"
+              onClick={() => onReturnToPlot(plotReturnSource)}
+            >
+              {__tr('‹ Back to PDF dialog')}
+            </button>
+          </>
+        ) : (
+          <button type="button" className="btn-primary" onClick={onClose}>{tr('Close', 'Luk')}</button>
+        )}
       </div>
     </>
   );

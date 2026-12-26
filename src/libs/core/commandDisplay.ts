@@ -598,8 +598,9 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^UNDO Auto: Unrecognized mode (".*")\. Use ON or OFF\.$/s, 'UNDO Auto: Unrecognized mode {input}. Use ON or OFF.', ['input']],
   [/^UNDO Auto set to (\S+)\.$/, 'UNDO Auto set to {mode}.', ['mode']],
   [/^UNDO: Unrecognized option (".*")\.$/s, 'UNDO: Unrecognized option {input}.', ['input']],
-  // The file name stays as written; paper size and orientation come from the sheet.
+  // The file name stays as written; paper size, orientation and actual scale come from the plotted sheet.
   [/^Plotted Vector PDF (".+") \((\S+) (portrait|landscape)\)\.$/s, (m) => `Plotted Vector PDF {file} ({paper} ${m[3]}).`, ['file', 'paper']],
+  [/^Plotted Vector PDF (".+") \((\S+) (portrait|landscape), ([^)]+)\)\.$/s, (m) => `Plotted Vector PDF {file} ({paper} ${m[3]}, {scale}).`, ['file', 'paper', '', 'scale']],
   // JOIN and edit command results (#290). The English "object(s)" lines get a singular and a plural key.
   // Since #297 the English JOIN line itself says "1 polyline" / "2 polylines"; older "polyline(s)" lines still match.
   [/^JOIN: Merged (\d+) objects into (\d+) polyline(?:s|\(s\))?\.$/,

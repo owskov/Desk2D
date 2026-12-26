@@ -14,6 +14,18 @@ import { drawingFailure, failureToReport, technicalDetail } from './components/D
 import { FileOpenNotice, closedOpenNoticeText, unsupportedOpenLog, type UnsupportedOpen } from './components/UnsupportedFileNotice';
 import { classifyOpenFile, withOpenProblem } from './libs/core/openFileType';
 import { decodeDrawingText, looksLikeBinaryDwg, looksLikeDxf, utf16ToUtf8 } from './libs/core/drawingSniff';
+import { AppMessageNotice } from './components/AppMessageNotice';
+import {
+  APP_MESSAGES_DISMISSED_STORAGE_KEY,
+  dismissAppMessage,
+  localDateString,
+  parseAppMessages,
+  readDismissedAppMessages,
+  resolveAppMessageChannel,
+  selectAppMessage,
+  type AppMessage,
+} from '@core/appMessages';
+import { subscribeAppMessagesFeed } from '@core/appUpdater';
 import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
 import { formatImageLength, imageHeightForWidth } from '@core/imageSize';
@@ -132,6 +144,7 @@ import {
   recordUsageWorkflowDone,
   recordUsageWorkflowOpen,
   resolveDialogDownloadWorkflow,
+  formatPlotScaleLabel,
   type UsageInputSource,
   type UsageWorkflowId,
   skipAvailableAppUpdate,
@@ -2096,6 +2109,7 @@ export const App: React.FC = () => {
   const [blockCreateDraft, setBlockCreateDraft] = useState<BlockCreateDraft | null>(null);
   const [pendingPlotWindow, setPendingPlotWindow] = useState<{ tabId: string; box: { minX: number; minY: number; maxX: number; maxY: number } } | null>(null);
   const plotWindowReturnRef = useRef<{ tabId: string; returnSpace: string; returnDialogTab?: string } | null>(null);
+  const plotReturnSourceRef = useRef<{ tabId: string; sourceId: string } | null>(null);
   const restorePlotSpaceRef = useRef<((space: string) => void) | null>(null);
   const [mtextDraft, setMtextDraft] = useState<MTextDraft | null>(null);
   const [layerStatesExpanded, setLayerStatesExpanded] = useState(false);
@@ -3231,7 +3245,7 @@ export const App: React.FC = () => {
           setLayerStatesExpanded(true);
           return;
         }
-        if (initialSubTab !== 'ctb') {
+        if (initialSubTab !== 'ctb' && !initialSubTab?.startsWith('ctb:plot:')) {
           openToolPanel('styles', initialSubTab);
           return;
         }
@@ -6175,7 +6189,7 @@ export const App: React.FC = () => {
       trFmt('PLOT: Sheet "{name}" saved ({paper}, {scale}). Undo (Ctrl+Z) restores the previous sheet.', {
         name: cfg.name,
         paper: cfg.paperSize,
-        scale: cfg.scale > 0 ? `1:${cfg.scale}` : trFmt('Fit', {}, uiLang),
+        scale: formatPlotScaleLabel(cfg, uiLang),
       }, uiLang),
     ]);
   };
@@ -6218,8 +6232,9 @@ export const App: React.FC = () => {
         setPdfSheetUpdate({ tabId: currentTab.tabId, notice, before, after: update });
         setFileNotice(notice);
       });
+      const scaleLabel = formatPlotScaleLabel(layout, uiLang);
       appendLogs([
-        `Plotted Vector PDF "${targetDoc.name}_${layout.paperSize}.pdf" (${layout.paperSize} ${layout.orientation}).`,
+        `Plotted Vector PDF "${targetDoc.name}_${layout.paperSize}.pdf" (${layout.paperSize} ${layout.orientation}, ${scaleLabel}).`,
         ...(pdfNotices.length > 0 ? [`PDF export notice: ${pdfNotices.join('; ')}.`] : []),
       ]);
       return fileName;
@@ -6995,6 +7010,53 @@ export const App: React.FC = () => {
       onRestore={(row) => void restoreRecoveryRows([row as RecoveryRow<AnyRecoverableAutosave>])}
       onDiscard={(row) => void discardRecoveryRow(row as RecoveryRow<AnyRecoverableAutosave>)} />
   );
+
+  // Messages from Desk2D to selected app versions. They arrive with the update check (see appMessages.ts).
+  const [appMessages, setAppMessages] = useState<AppMessage[]>([]);
+  const [dismissedAppMessages, setDismissedAppMessages] = useState(() => readDismissedAppMessages());
+  const [hiddenAppMessages, setHiddenAppMessages] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => subscribeAppMessagesFeed((feed) => setAppMessages(parseAppMessages(feed))), []);
+  useEffect(() => {
+    // "Don't show again" in another browser tab applies here too.
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === APP_MESSAGES_DISMISSED_STORAGE_KEY) setDismissedAppMessages(readDismissedAppMessages());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+  // The expiry date belongs to the viewer. An open drawing may span midnight or a suspended tab.
+  const [messageDay, setMessageDay] = useState(() => localDateString(new Date()));
+  useEffect(() => {
+    if (!appMessages.length) return;
+    let timer: number;
+    const refresh = () => {
+      window.clearTimeout(timer);
+      const now = new Date();
+      setMessageDay(localDateString(now));
+      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      timer = window.setTimeout(refresh, midnight.getTime() - now.getTime());
+    };
+    refresh();
+    window.addEventListener('pageshow', refresh);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pageshow', refresh);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [appMessages.length]);
+  const appMessage = useMemo(
+    () => selectAppMessage(appMessages, {
+      currentVersion: appUpdate.currentVersion,
+      channel: resolveAppMessageChannel(appUpdate.runtime, appUpdate.bundleKind),
+      now: new Date(),
+      dismissed: dismissedAppMessages,
+      hidden: hiddenAppMessages,
+    }),
+    [appMessages, messageDay, appUpdate.currentVersion, appUpdate.runtime, appUpdate.bundleKind, dismissedAppMessages, hiddenAppMessages],
+  );
   // A download that waits for the user's answer keeps its notice until the user answers it. The question goes
   // away with its notice or when all its drawings are closed, so it never keeps a closed drawing in memory.
   const verifyingDownload = verifyNotice !== null && fileNotice === verifyNotice;
@@ -7004,6 +7066,9 @@ export const App: React.FC = () => {
   }, []);
   const floatingQueueBusy = verifyingDownload || !!errorReportOffer || !!importProgress || drawingFailures.length > 0 ||
     unsupportedOpens.length > 0 || recoveryCardShown || !!downloadQuestion || !!confirmRequest || !!commaQuestion;
+  // The drawing, recovery and actionable notices take priority over a general message.
+  const showAppMessage = startupReady && !cliHistoryExpanded && !showingWelcome && !dialog && !floatingQueueBusy &&
+    !desktopNudgeVisible && !resultFeedbackVisible && appUpdate.mode !== 'off' && appUpdate.bundleKind !== 'msix';
   floatingQueueBusyRef.current = floatingQueueBusy;
   useEffect(() => {
     if (!desktopNudgeVisible) setDesktopNudgeShown(false);
@@ -12001,6 +12066,15 @@ export const App: React.FC = () => {
         return;
       }
 
+      // Alt+M (shown on the card): move the keyboard into a message from Desk2D, wherever focus is.
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && k === 'm') {
+        const first = document.querySelector<HTMLButtonElement>('[data-testid="app-message"] button');
+        if (first?.getClientRects().length) {
+          e.preventDefault();
+          first.focus();
+          return;
+        }
+      }
       // Browser-safe shortcuts for standard browser tabs (where Chromium reserves Ctrl+N / Ctrl+W): Alt+N / Alt+W
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && k === 'n') {
         e.preventDefault();
@@ -14001,7 +14075,9 @@ export const App: React.FC = () => {
               if (action === 'dxf') handleExportDxf();
               if (action === 'plot') {
                 closeToolPanel();
-                openModal('plot');
+                const ret = plotReturnSourceRef.current;
+                plotReturnSourceRef.current = null;
+                openModal('plot', ret && ret.tabId === currentTab.tabId ? `source:${ret.sourceId}` : undefined);
               }
               // The Pre-Export Check hands its laser findings on to Laser Studio (AILASER), which applies the same rules.
               if (action.startsWith('command:')) {
@@ -14159,7 +14235,30 @@ export const App: React.FC = () => {
         inputRef={cliInputRef}
         historyExpanded={cliHistoryExpanded}
         multipleNotices={!!((errorReportOffer && dialog !== 'feedback') || (importProgress && fileNotice))}
-        drawingNotice={(drawingFailures.length > 0 || unsupportedOpens.length > 0) && (() => {
+        drawingNotice={showAppMessage && appMessage ? (
+            <AppMessageNotice
+              key={appMessage.id}
+              message={appMessage}
+              lang={uiLang}
+              onNotNow={() => setHiddenAppMessages((prev) => new Set(prev).add(appMessage.id))}
+              onDismiss={() => {
+                // A failed storage write must not bring back a previously closed message.
+                setHiddenAppMessages((prev) => new Set(prev).add(appMessage.id));
+                const dismissed = dismissAppMessage(appMessage.id);
+                setDismissedAppMessages((prev) => new Set([...prev, ...dismissed]));
+                if (readDismissedAppMessages().has(appMessage.id)) {
+                  appendLogs(['This message will not be shown again on this device.']);
+                } else {
+                  appendLogs(['Your choice could not be saved. The message is hidden until the next start.']);
+                }
+              }}
+              onOpenLink={(url) => {
+                appendLogs([`Opening in your browser: ${url}`]);
+                void openAllowedUpdateUrl(url);
+              }}
+              restoreFocus={() => cliInputRef.current?.focus()}
+            />
+        ) : (drawingFailures.length > 0 || unsupportedOpens.length > 0) && (() => {
           const reportFailures = () => {
             const last = failureToReport(drawingFailures, name => drawingFailureSources.current.get(name));
             const source = last && drawingFailureSources.current.get(last.name);
@@ -14834,8 +14933,15 @@ export const App: React.FC = () => {
           });
         }}
         plotMemory={plotMemoryHandle}
-        onOpenPreExportCheck={(focusKey, fromPlot) => {
+        onOpenPreExportCheck={(focusKey, fromPlot, returnSourceId) => {
+          plotReturnSourceRef.current = fromPlot && returnSourceId ? { tabId: currentTab.tabId, sourceId: returnSourceId } : null;
           openToolPanel('preflight', fromPlot ? `plot:${focusKey ?? ''}` : undefined);
+        }}
+        onOpenPlotStylesFromPlot={(sourceId) => {
+          openModal('styles', `ctb:plot:${sourceId}`);
+        }}
+        onReturnToPlot={(sourceId) => {
+          openModal('plot', `source:${sourceId}`);
         }}
         onOpenSymbolLibrary={() => runCommandByName('TOOLPALETTES')}
         onOpenStandardParts={(kind) => openModal('v5Studio', kind ? `stdpart:${kind}` : 'stdpart')}
