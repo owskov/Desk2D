@@ -5421,6 +5421,24 @@ function extractPartsOnce(
     }
   }
 
+  // A file saved without the nest tags (another program, an older DXF / DWG): exactly N identical parts that all carry
+  // the same "xN" are the N copies a nest laid out, not N × N parts (nest-genaabn-antal-01). Each counts once.
+  const sameText = new Map<string, ExtractedNestPart[]>();
+  for (const part of parts) {
+    if (!part.suggestedQty || part.suggestedQty < 2) continue;
+    const key = [part.suggestedQtySource, part.partName ?? '', part.holes.length, part.grossArea.toPrecision(6), part.netArea.toPrecision(6)].join('|');
+    const list = sameText.get(key);
+    if (list) list.push(part);
+    else sameText.set(key, [part]);
+  }
+  for (const list of sameText.values()) {
+    if (list.length !== list[0].suggestedQty) continue;
+    for (const part of list) {
+      delete part.suggestedQty;
+      delete part.suggestedQtySource;
+    }
+  }
+
   return { result: { parts, skipped, detachedHoleCount }, holeLayers, holeLayersByPart, outlineLayers };
 }
 

@@ -13,6 +13,9 @@ import {
 import { mirrorEntity, rotateEntity, translateEntity } from '@core/entityOps';
 import { pt } from '@geom/index';
 import { deserializeProject, serializeProject } from '@export/projectIO';
+import { serializeDrawingDwg } from '@export/drawingDwg';
+import { parseDwg } from '@dwg/reader';
+import { parseDxf, writeDxf } from '@dxf/index';
 import { extractNestableParts, nestParts2D, type ExtractedNestPart } from './nestingEngine';
 
 function addRect(doc: CadDocument, x: number, y: number, w: number, h: number, layer = '0'): PolylineEntity {
@@ -199,5 +202,38 @@ describe('Reopening 2D Nesting on laid-out parts (nest-genaabn-antal-01)', () =>
     const again = extractNestableParts(applied, packedIds(res.addedEntities), EXTRACT);
     expect(again.parts).toHaveLength(22);
     expect(total(again.parts)).toBe(22);
+  });
+
+  it('after a save as DXF or DWG without the nest tags, the 10 laid-out copies still count 10', async () => {
+    const base = jobDoc();
+    const { doc } = nestAndApply(base, base.entities.map((e) => e.id));
+    const originals = base.entities.length;
+    const reopenCopies = (back: CadDocument) => {
+      // The file keeps the drawing order: the originals first, then what Apply added.
+      const ids = back.entities.slice(originals).map((e) => e.id);
+      return extractNestableParts(back, ids, EXTRACT);
+    };
+    const fromDxf = parseDxf(writeDxf(doc));
+    const dxf = reopenCopies(fromDxf);
+    expect(dxf.parts).toHaveLength(10);
+    expect(total(dxf.parts)).toBe(10);
+    const fromDwg = (await parseDwg(serializeDrawingDwg(doc).bytes, 'qty.dwg')).doc;
+    const dwg = reopenCopies(fromDwg);
+    expect(dwg.parts).toHaveLength(10);
+    expect(total(dwg.parts)).toBe(10);
+    // The originals alone keep their text quantity.
+    const own = extractNestableParts(fromDxf, fromDxf.entities.slice(0, originals).map((e) => e.id), EXTRACT);
+    expect(total(own.parts)).toBe(10);
+  }, 60_000);
+
+  it('two different parts that only share a quantity text keep it', () => {
+    const doc = createBlankDocument('qty_two_parts', 'mm');
+    doc.layers.push({ name: 'ENGRAVE', color: '#22c55e', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true });
+    addRect(doc, 0, 0, 200, 150);
+    addText(doc, 20, 60, 'x2', 'ENGRAVE');
+    addRect(doc, 300, 0, 160, 120);
+    addText(doc, 320, 50, 'x2', 'ENGRAVE');
+    const ext = extractNestableParts(doc, doc.entities.map((e) => e.id), EXTRACT);
+    expect(total(ext.parts)).toBe(4);
   });
 });
