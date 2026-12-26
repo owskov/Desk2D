@@ -108,6 +108,13 @@ export default {
   title: 'CNC / CAM: only the selected holes are cut; holes the bit does not fit are counted with their size before the export and in the file, shown with one click, and cut once in a separate file with a narrower bit (mm, inch, 2 nest sheets)',
   commands: ['GCODEOUT', 'NEST'],
   async run(ctx) {
+    // Existing file comparisons intentionally keep drawing coordinates and release the waste.
+    const reviewTravelAndWaste = async () => {
+      const release = page.getByTestId('cam-release-inner');
+      if (await release.count() && await release.getAttribute('aria-pressed') !== 'true') await release.click();
+      const travel = page.getByTestId('cam-check-travel');
+      if (await travel.count()) await travel.check();
+    };
     const { assert, recordStep, clickRibbonTab, clickRibbonTool, waitRaf, worldToPagePoint, getActiveDoc } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage();
     await page.evaluate(() => localStorage.setItem('desk2d_result_feedback_v1', JSON.stringify({ exports: 0, nextAt: 0, off: true })));
@@ -184,6 +191,7 @@ export default {
         assert(!(await page.getByTestId('cam-cut-reference-outlines').isChecked()), 'the outline is not cut until the user says yes');
         await applyKerf();
         await shots('holes-only');
+        await reviewTravelAndWaste();
         await page.getByTestId('cam-confirm-tool-depth').check();
         const [f] = await download('cam-export-gcode');
         assert(f.outer === 0 && f.inner === 2 && f.skipped === 0, `holes-only file: ${facts(f)}`);
@@ -193,6 +201,7 @@ export default {
         assert(/1 part outline \+ 2 holes/.test(s2), `saying yes adds exactly the outline: "${s2}"`);
         await page.getByTestId('cam-cut-reference-outlines').uncheck();
         assert(!await page.getByTestId('cam-confirm-tool-depth').isChecked(), 'scope round trip revived confirmation');
+        await reviewTravelAndWaste();
         await page.getByTestId('cam-confirm-tool-depth').check();
         await closeModal();
         return `${f.name}: ${facts(f)} · "${refText}"`;
@@ -240,6 +249,7 @@ export default {
         let earlyPartial = false;
         const onEarlyPartial = () => { earlyPartial = true; };
         page.once('download', onEarlyPartial);
+        await reviewTravelAndWaste();
         await page.getByTestId('cam-confirm-tool-depth').check();
         await page.getByTestId('cam-export-gcode').click();
         await waitRaf(page);
@@ -277,6 +287,7 @@ export default {
         const pill = await page.getByTestId('cam-step-gcode').innerText();
         assert(/\(6\)/.test(pill), `the G-code step counts the 6 holes it cuts: "${pill}"`);
         await shots('hole-file');
+        await reviewTravelAndWaste();
         await page.getByTestId('cam-confirm-tool-depth').check();
         const second = await download('cam-export-gcode');
         assert(second.length === 2, `one file per sheet: ${second.map((f) => f.name).join(', ')}`);
@@ -293,6 +304,7 @@ export default {
         await page.getByTestId('cam-scope-sheets').check();
         await page.getByTestId('cam-bit').selectOption('em-6mm');
         await page.getByTestId('cam-confirm-left-out').check();
+        await reviewTravelAndWaste();
         await page.getByTestId('cam-confirm-tool-depth').check();
         const again = await download('cam-export-gcode');
         assert(again.map(facts).join('|') === first.map(facts).join('|'), `file 1 again: ${again.map(facts).join(' · ')}`);
@@ -311,6 +323,7 @@ export default {
         assert(/Left out: 2 × Ø0\.1575 in, 2 × Ø0\.2362 in\./.test(sizes), `inch sizes: "${sizes}"`);
         const label = await page.getByTestId('cam-hole-file').innerText();
         assert(/the 4 holes with the Ø0\.125 in bit/.test(label), `the 1/8" bit: "${label}"`);
+        await reviewTravelAndWaste();
         await page.getByTestId('cam-confirm-tool-depth').check();
         await page.getByTestId('cam-confirm-left-out').check();
         const [f1] = await download('cam-export-gcode');
@@ -331,6 +344,7 @@ export default {
         await openCam();
         assert(await page.getByTestId('cam-scope-selection').isChecked(), 'the studio opens on the 4 selected holes');
         assert((await page.getByTestId('cam-bit').inputValue()) === 'em-1-8in', 'the 1/8" bit is chosen');
+        await reviewTravelAndWaste();
         await page.getByTestId('cam-confirm-tool-depth').check();
         const [f2] = await download('cam-export-gcode');
         assert(f2.g20 && f2.outer === 0 && f2.inner === 4 && f2.skipped === 0, `file 2: G20 ${facts(f2)}`);

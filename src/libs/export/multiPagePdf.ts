@@ -51,8 +51,10 @@ import {
   getPdfUnderlayPageSize,
   isAdaptiveColor7,
   resolvePlotEntityColorAndWeight,
+  resolvePlotInlineTextColor,
   resolvePlotGradientColor,
   SheetPlotColorContext,
+  type InlineTextColor,
   getPdfUnderlayWorldEntities,
   getToleranceDisplayRows,
   hexToRgb,
@@ -129,6 +131,7 @@ import {
   sheetScaleLabel,
   titleBlockLabels,
   titleBlockTexts,
+  titleBlockColumns,
   viewportModelCullBounds,
 } from '@core/paperSheet';
 import { trUi, type AppLanguage } from '@core/i18n';
@@ -193,7 +196,7 @@ function luma(hex: string): number {
 
 /**
  * Map an object color / lineweight (mm) through a .ctb plot style table.
- * `monochrome` forces black ink (screening still applies). Object colors that are
+ * `monochrome` forces black ink (screening still applies); a pen marked grayscale prints gray. Object colors that are
  * near-white plot dark on paper, like AutoCAD color 7.
  */
 export function resolveCtbStyle(
@@ -212,6 +215,10 @@ export function resolveCtbStyle(
     out = '#111827';
   }
   if (monochrome) out = '#000000';
+  if (entry?.grayscale && !monochrome) {
+    const l = luma(out);
+    out = rgbToHex(l, l, l);
+  }
 
   if (entry) {
     const screen = Math.min(100, Math.max(0, entry.screening)) / 100;
@@ -2166,14 +2173,11 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         for (const sp of rLine.spans) {
           const spH = Math.max(1e-3, effH * sp.heightScale);
           const spObl = sp.italic && Math.abs(baseObl) < 1e-3 ? 12 : baseObl;
-          let spColor = !ctx.monochrome && sp.color ? sp.color : baseColor;
-          if (!ctx.monochrome && sp.color) {
-            if (spColor.toLowerCase() === '#e6edf3' || spColor.toLowerCase() === '#ffffff') spColor = '#000000';
-            if (ctx.grayscale) {
-              const l = luma(spColor);
-              spColor = rgbToHex(l, l, l);
-            }
-          }
+          // A coloured run prints through the same pen as an object of its colour (mtext-farver-udskrift-01).
+          // A `\C256;` / `\C0;` run prints like the text with the colour ByLayer / ByBlock (mtext-lagfarve-01).
+          const spColor = sp.colorBy
+            ? resolvePlotInlineTextColor(entity, doc, ctx, sp, parentColor, parentIsColor7)
+            : sp.color ? resolvePlotInlineTextColor(entity, doc, ctx, sp as InlineTextColor) : baseColor;
           ops.push(colorOps(spColor));
 
           if (sp.stack) {
@@ -2950,15 +2954,16 @@ function renderTitleBlock(
   const y = marginPt;
   const w = pageW - 2 * marginPt;
   const h = TITLE_BLOCK_PT;
-  const col1 = marginPt + w * 0.48;
-  const col2 = marginPt + w * 0.72;
-  const col3 = marginPt + w * 0.88;
+  const cols = titleBlockColumns(layout);
+  const at = (f: number) => marginPt + w * f;
 
   ops.push('1 1 1 rg', `${n(marginPt)} ${n(y)} ${n(w)} ${n(h)} re f`);
   ops.push(`${colorOps(achromatic ? '#000000' : '#1f242e')} [] 0 d 0.75 w`);
   ops.push(`${n(marginPt)} ${n(y)} ${n(w)} ${n(h)} re S`);
-  for (const x of [col1, col2, col3]) ops.push(`${n(x)} ${n(y)} m ${n(x)} ${n(y + h)} l S`);
-  ops.push(`${n(col1)} ${n(y + h * 0.5)} m ${n(marginPt + w)} ${n(y + h * 0.5)} l S`);
+  for (const f of [cols.number, cols.material, cols.scale, cols.sheet]) {
+    if (f !== undefined) ops.push(`${n(at(f))} ${n(y)} m ${n(at(f))} ${n(y + h)} l S`);
+  }
+  for (const [a, b] of cols.middle) ops.push(`${n(at(a))} ${n(y + h * 0.5)} m ${n(at(b))} ${n(y + h * 0.5)} l S`);
 
   const footer = L.footer(printedSheetName(layout), sheet, sheetCount);
   for (const item of titleBlockTexts(doc, layout, pageW, footer, lang)) ops.push(textOp(item.text, item.x, item.y, item.sizePt, item.bold));
@@ -3076,6 +3081,11 @@ export interface PdfExportOptions {
   lang?: AppLanguage;
   /** Transient plot area choice (Whole drawing, Selection, or mouse-picked Window). Ignored on layouts with viewports. */
   plotArea?: PlotAreaChoice;
+  /**
+   * What the title block's footer line and the bookmark call the printed sheet, instead of the layout's name. Plot from
+   * Model borrows a sheet's paper settings and prints "Model" here (mtext-lagfarve-01).
+   */
+  sheetName?: string;
 }
 
 interface OcgLayerEntry {
@@ -3543,7 +3553,7 @@ function exportMultiLayoutPdfPages(
 
   const imageRegistry = createPdfImageRegistry();
   const renderedPages = layouts.map((layout, i) =>
-    renderLayoutPage(doc, layout, i + 1, layouts.length, imageRegistry, ocgByLayer, options?.lang, options?.plotArea),
+    renderLayoutPage(doc, options?.sheetName ? { ...layout, name: options.sheetName } : layout, i + 1, layouts.length, imageRegistry, ocgByLayer, options?.lang, options?.plotArea),
   );
   return assemblePdfBinary(renderedPages, imageRegistry, ocgEntries, {
     includeLayers,

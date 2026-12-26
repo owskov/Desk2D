@@ -2347,6 +2347,7 @@ function applyDesk2dBlockMetadata(doc: CadDocument, metaMap: Map<string, Record<
     }
     if (Array.isArray(meta.connectionPins)) block.connectionPins = meta.connectionPins as BlockDefinition['connectionPins'];
     if (typeof meta.description === 'string' && meta.description) block.description = meta.description;
+    if (typeof meta.units === 'string' && ['mm', 'cm', 'm', 'in', 'ft'].includes(meta.units)) block.units = meta.units as BlockDefinition['units'];
   }
 }
 

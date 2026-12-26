@@ -1,7 +1,7 @@
 import { DESK2D_TEXT_CAP_APPID, dxfFactorToLineSpacing, estimateTextWidth, mtextLinePitch, restoreLegacyDesk2dMTextSpacing, TEXT_CHAR_WIDTH } from '@core/textMetrics';
 import { importedFont } from '@core/cadExchange';
 import { applyOwnTitleBlockDefault } from '@core/titleBlockDetect';
-import { parseBlockPinsXdata, parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
+import { parseBlockPinsXdata, parseBlockUnitsXdata, parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
 import { parseXrefFileMeta, restoreXrefsFromBlocks, XREF_LAYER_SEPARATOR, type XrefFileMeta } from '@core/xrefExchange';
 import { isStoredUserSheetTitle, restoreFileTitleBlocks } from '@core/titleBlockFile';
 import {
@@ -1698,13 +1698,13 @@ function noteArrayXdata(ent: CadEntity, pairs: readonly DxfPair[]): void {
   if (tag) dxfArrayTags.set(ent, tag);
 }
 
-/** Connection pins in the Desk2D block data on a BLOCK_RECORD (written by Desk2D, or by AutoCAD from a Desk2D DWG). */
-function blockPinsXdata(pairs: readonly DxfPair[]): BlockDefinition['connectionPins'] | undefined {
+/** The strings of the Desk2D block data on a BLOCK_RECORD (written by Desk2D, or by another program from a Desk2D DWG). */
+function blockDataStrings(pairs: readonly DxfPair[]): string[] | undefined {
   const i = pairs.findIndex((p) => p.code === 1001 && p.value.trim().toUpperCase() === 'DESK2D');
   if (i < 0) return undefined;
   const strings: string[] = [];
   for (let k = i + 1; k < pairs.length && pairs[k].code !== 1001; k++) if (pairs[k].code === 1000) strings.push(pairs[k].value);
-  return parseBlockPinsXdata(strings);
+  return strings;
 }
 
 /** Restores the connections of a Desk2D DXF: pins onto their blocks, then the wires that still end on them. */
@@ -3649,6 +3649,7 @@ function* parseDxfCore(
   const objectTableStyleHeights = new Map<string, number>();
   const tableStyleRefs = new Map<TableEntity, { styleHandle?: string; blockName?: string }>();
   const blockPinsByName = new Map<string, NonNullable<BlockDefinition['connectionPins']>>();
+  const blockUnitsByName = new Map<string, NonNullable<BlockDefinition['units']>>();
   const nativeLayouts: NativeDxfLayoutRecord[] = [];
   const skipped = { count: 0, types: new Set<string>() };
   const replaced = emptyOpenReplacements();
@@ -4219,8 +4220,11 @@ function* parseDxfCore(
             if (handle && recName) {
               blockRecordHandleToName.set(handle, recName.toUpperCase());
             }
-            const pins = recName ? blockPinsXdata(secPairs.slice(recStart, k)) : undefined;
+            const data = recName ? blockDataStrings(secPairs.slice(recStart, k)) : undefined;
+            const pins = data ? parseBlockPinsXdata(data) : undefined;
             if (pins) blockPinsByName.set(recName.toUpperCase(), pins);
+            const ownUnit = data ? parseBlockUnitsXdata(data) : undefined;
+            if (ownUnit) blockUnitsByName.set(recName.toUpperCase(), ownUnit);
           } else {
             k++;
           }
@@ -4827,6 +4831,13 @@ function* parseDxfCore(
   // Desk2D's title block written for other programs: back into the sheet's fields, off the sheet.
   restoreFileTitleBlocks(doc);
   restoreDxfWireNets(doc, blockPinsByName);
+  // A block drawn in its own unit (a standard part in mm) says so again (indsaet-tommer-rest-01).
+  if (blockUnitsByName.size) {
+    for (const block of Object.values(doc.blocks)) {
+      const own = blockUnitsByName.get(block.name.toUpperCase());
+      if (own && !block.units) block.units = own;
+    }
+  }
   // Associative arrays whose members are all still where the array puts them (dwg-moenster-advarsel-01).
   restoreArraysFromFile(doc, (e) => dxfArrayTags.get(e));
   // Supply missing annotation sizes only. Preserve authored styles, overrides and existing dimensions.

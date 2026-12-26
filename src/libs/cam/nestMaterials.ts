@@ -109,13 +109,30 @@ export interface NestMaterialDetection {
  * Hole, bend, and engraving layers inside parts are already attached to their parent part and excluded;
  * detached auxiliary hole/marking layers never trigger a false multi-material prompt either.
  */
-export function detectNestMaterialGroups(parts: readonly Pick<ExtractedNestPart, 'id' | 'layer'>[]): NestMaterialDetection {
+export function detectNestMaterialGroups(
+  parts: readonly (Pick<ExtractedNestPart, 'id' | 'layer'> & { outerEntities?: ExtractedNestPart['outerEntities'] })[],
+  units = '',
+): NestMaterialDetection {
   const empty: NestMaterialDetection = { hasMultipleMaterials: false, groups: [], materialByPartId: new Map() };
   if (parts.length < 2) return empty;
 
+  // A part that carries its own stock (cut-list material and thickness, e.g. a Box Maker plate) is grouped by that stock
+  // when the parts name two or more different stocks (a 6 mm birch box and a 3 mm MDF box). With one stock only, every
+  // part is grouped by its layer as before, so older drawings ask nothing new.
+  const stockOf = (p: (typeof parts)[number]): string => {
+    const meta = p.outerEntities?.find((e) => e.cutListMeta)?.cutListMeta;
+    const t = meta?.thickness;
+    const thickness = typeof t === 'number' && Number.isFinite(t) && t > 0 ? `${Number(t.toPrecision(6))}${units ? ` ${units}` : ''}` : '';
+    return [meta?.material?.trim() ?? '', thickness].filter(Boolean).join(' ');
+  };
+  const stocks = new Map(parts.map((p) => [p.id, stockOf(p)]));
+  const byStock = new Set([...stocks.values()].filter(Boolean)).size >= 2;
+
   const byKey = new Map<string, NestMaterialGroup>();
   for (const p of parts) {
-    const clean = nestLayerName(p.layer).trim() || '0';
+    const stock = byStock ? stocks.get(p.id) ?? '' : '';
+    const clean = stock || nestLayerName(p.layer).trim() || '0';
+    // The key is the lower-case name: the material chips in NEST filter the part list by it.
     const key = clean.toLowerCase();
     let grp = byKey.get(key);
     if (!grp) {
@@ -123,7 +140,7 @@ export function detectNestMaterialGroups(parts: readonly Pick<ExtractedNestPart,
         key,
         name: clean,
         partIds: [],
-        isMaterialLike: looksLikeMaterialOrThicknessLayer(clean),
+        isMaterialLike: stock ? true : looksLikeMaterialOrThicknessLayer(clean),
       };
       byKey.set(key, grp);
     }
