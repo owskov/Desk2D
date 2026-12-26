@@ -8,7 +8,7 @@ const esc = (s) =>
 
 // Every "Open in browser" button links to demo.startUrl (/start/), a counted redirect to the app (F-073), and
 // falls back to the app's own address when no start link is configured. Change the address only here.
-export const startHref = (config) => config.demo?.startUrl || config.demo?.url || '';
+export const startHref = (config) => (config.demo?.url ? config.demo.startUrl || config.demo.url : '');
 const getPath = (obj, key) => key.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
 
 export function interpolate(str, vars) {

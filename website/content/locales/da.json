@@ -506,7 +506,7 @@
       "Mere detaljeret statistik med en sessionscookie på 30 minutter (sidens sprog, skærmstørrelse, henvisende side og klik) kører kun, hvis du accepterer statistik. Landet udledes af serveren uden at gemme din IP-adresse.",
       "Du kan læse detaljerne eller ændre dit samtykke når som helst i vores cookiepolitik."
     ],
-    "privacySiteCount": "Tæller daglige totaler for sidevisninger, klik på Start app og Download og en grov kilde (YouTube, Bilibili, Facebook, Google, andet eller direkte) på serveren, uden cookies, id, IP-adresse eller script. Links fra vores film har et mærke som ?via=youtube. Sider, der åbnes med ?notrack=1, tælles ikke.",
+    "privacySiteCount": "Tæller daglige totaler for sidevisninger, klik på Start app, Download og vores Bilibili-link og en grov kilde (YouTube, Bilibili, Facebook, Google, andet eller direkte) på serveren, uden cookies, id, IP-adresse eller script. Robotter tælles for sig. Links fra vores film og opslag har et mærke som ?via=youtube. Sider, der åbnes med ?notrack=1, tælles ikke.",
     "privacyAppTitle": "Desk2D-programmet",
     "privacyApp": [
       "Åbner, redigerer og eksporterer tegninger lokalt. Valgfri AI-værktøjer kan dele data med din udbyder. Du kan også vælge at vedhæfte filer til feedback.",
@@ -853,7 +853,7 @@
   "cookiesPage": {
     "tag": "Cookie- & privatlivspolitik",
     "title": "Cookie- & privatlivspolitik.",
-    "lede": "Vi holder målingen på desk2d.com enkel og gennemsigtig: daglige totaler uden cookies på serveren og mere detaljeret statistik kun med dit samtykke. Dine CAD-tegninger i Desk2D forbliver altid 100% lokalt på din egen computer.",
+    "lede": "Vi holder målingen på hjemmesiden desk2d.com enkel og gennemsigtig: daglige totaler uden cookies på serveren og mere detaljeret statistik kun med dit samtykke. Desk2D-appen har sine egne anonyme brugstal, som er beskrevet nedenfor. Dine CAD-tegninger i Desk2D forbliver altid 100% lokalt på din egen computer.",
     "updatedLabel": "Sidst opdateret: 2026-12-26",
     "backHome": "← Tilbage til forsiden",
     "statusHeading": "Dit aktuelle cookie-valg",
@@ -864,7 +864,7 @@
     "summaryHeading": "Sådan bruger vi cookies og statistik",
     "summaryItems": [
       "Strengt nødvendige cookies gemmer kun dit cookie-valg, så du ikke bliver spurgt på hver side.",
-      "Statistik-cookies og hændelsesdata aktiveres kun, hvis du aktivt klikker 'Acceptér statistik'. Før samtykke — eller hvis du vælger 'Kun nødvendige' — sættes ingen statistik-cookies og sendes ingen sporingsdata; kun de daglige totaler uden cookies, der er beskrevet nedenfor, tælles.",
+      "Statistik-cookies og hændelsesdata aktiveres kun, hvis du aktivt klikker 'Acceptér statistik'. Før samtykke — eller hvis du vælger 'Kun nødvendige' — sætter hjemmesiden ingen statistik-cookies og sender ingen sporingsdata; på hjemmesidens sider tælles kun de daglige totaler uden cookies, der er beskrevet nedenfor.",
       "Med dit samtykke indsamler vi overordnet, anonym brugsstatistik (besøgte sider og deres sprog, henvisningsdomæne, skærmstørrelse, sprogskift samt klik på Start app, Download og YouTube-videoguides) for at forbedre desk2d.com. Landet udledes af serveren uden at gemme din IP-adresse.",
       "Inde i Desk2D-appen (/app/ og desktop) sættes ingen cookies og intet bruger- eller enheds-ID, og dine tegninger forbliver 100% lokale. En anonym, ID-fri daglig brugs- og funktionstæller er slået til som standard (højst ét aktiv-dag-ping pr. UTC-kalenderdag med OS/platform, app vs. browser, pakketype, CPU-arkitektur, version, sprog samt server-udledt land uden IP-lagring, plus samlede tilladte tællere for brugte funktioner, kommandoer og hvordan de startes (bånd, kommandolinje, genvej, menu eller Hjælp), filformater, arbejdsgange, F1-guides, fejlkode-kategorier, hvor ofte de indbyggede eksempeltegninger åbnes, samt grove arbejdsrumsindstillinger som enheder, tema, Preview-tilstand og tegningsstørrelse — aldrig tegninger, filnavne eller søgetekst; kan slås fra med det samme med ét klik i Hurtigopsætning eller Indstillinger). Anonym opdateringsstatistik er et separat, valgfrit tilvalg i opdateringsdialogen eller Indstillinger og er slået fra som standard; automatiske og 1-kliks opdateringer virker uden. Slår du den til, sender hver start, gennemførelse eller fejl ved en opdatering den gamle og nye version, om den var manuel eller automatisk, OS, app eller browser, pakketype, CPU-arkitektur, sprog, vinduesstørrelse og en eventuel fejltype. Land, region og tidszone udledes af serveren uden at gemme IP-adressen.",
       "Udvidet brugsstatistik er som standard slået til sammen med grundlæggende brugsstatistik. Du kan slå begge fra med ét klik i Hurtigopsætning eller ved at slå grundlæggende brugsstatistik fra i Indstillinger. Du kan også nøjes med at slå udvidet brugsstatistik fra. Ændringer gælder straks, også hvis du lukker Indstillinger med Annuller. Vi gemmer startuge, aktivitet og resultater lokalt og prøver at sende usendte rapporter igen i op til syv dage. For at forbedre Desk2D tæller vi aktive minutter, tilbagevenden, resultater, gemninger, fejl, vinduesstørrelse i intervaller, platform og brug af hjælp, AI og MCP. Vi tæller aktivitet, Preview og problemer separat efter pakketype og land uden at gemme IP-adresser. Ingen tegninger, beskeder eller bruger- og enheds-id indgår. Formål og branche er frivillige engangssvar, der kun sendes, hvis du vælger “Gem svar”. Du kan ikke ændre dem bagefter. Du kan særskilt vælge at medtage branche i udvalgte tal fra de første 14 dage, også for tidligere aktivitet i perioden. Fravalg sletter straks lokale tællere og usendte rapporter uden at begrænse funktionerne. Allerede modtagne tal bevares.",
@@ -872,10 +872,10 @@
     ],
     "siteCountHeading": "Daglige totaler uden cookies",
     "siteCountItems": [
-      "Uden at spørge om samtykke tæller vores server, hvor mange gange hver side åbnes pr. dag, klik på Start app og på download, klik til og fra vores Bilibili-kanal og en grov kilde: YouTube, Bilibili, Facebook, Google, andet eller direkte. Robotter tælles for sig.",
-      "Serveren regner kilden ud fra adressen på den side, du kom fra, og smider adressen væk med det samme. Links i vores film og opslag har et kort mærke som ?via=youtube i adressen. Det siger kun, hvilken kanal du kom fra, aldrig hvem du er.",
-      "Intet gemmes i eller læses fra din browser til det her: ingen cookie, intet lokalt lager og intet script. Vi gemmer ikke din IP-adresse, et id, oplysninger om din browser, den fulde adresse, du kom fra, eller tidspunktet for dit besøg, kun én samlet total pr. dag.",
-      "Sider, der åbnes med ?notrack=1, tælles ikke."
+      "Uden at spørge om samtykke tæller vores server pr. dag, hvor mange gange hver side på hjemmesiden åbnes, klik på Start app og på download, klik på linket til vores Bilibili-kanal, besøg via linket på vores Bilibili-profil og en grov kilde: YouTube, Bilibili, Facebook, Google, andet eller direkte. Robotter tælles for sig.",
+      "Serveren regner kilden ud fra adressen på den side, du kom fra, og smider adressen væk med det samme. Links i vores film og opslag har et kort mærke i adressen: ?via=youtube, bilibili, facebook eller other (andet). Det siger kun, hvilken kanal du kom fra, aldrig hvem du er.",
+      "Intet gemmes i eller læses fra din browser til det her: ingen cookie, intet lokalt lager og intet script. Et klik tælles, når linket går forbi vores server på vej til appen eller filen. Vi gemmer ikke din IP-adresse, et id, oplysninger om din browser, den fulde adresse, du kom fra, eller tidspunktet for dit besøg, kun hver sin total pr. dag: én pr. side, én pr. slags klik og én pr. kilde.",
+      "Skriv ?notrack=1 bag adressen, fx desk2d.com/da/?notrack=1, så tælles hverken siden eller klik på den."
     ],
     "tableHeading": "Cookies & lokal lagring på desk2d.com",
     "tableCols": ["Navn", "Udbyder", "Kategori", "Varighed", "Formål"],
@@ -923,7 +923,7 @@
   "cookieBanner": {
     "ariaLabel": "Cookie-samtykke",
     "title": "Cookies & anonym statistik",
-    "body": "Vi bruger en nødvendig cookie til at huske dit valg samt valgfri, anonym førstepartsstatistik (sidevisninger og klik) for at forstå, hvilke guides og downloads der hjælper brugerne. Uden cookies tæller serveren kun daglige totaler. Dine CAD-tegninger forbliver altid 100% lokalt.",
+    "body": "Vi bruger en nødvendig cookie til at huske dit valg samt valgfri, anonym førstepartsstatistik (sidevisninger og klik) for at forstå, hvilke guides og downloads der hjælper brugerne. Uden cookies tæller serveren kun daglige totaler for hjemmesidens sider. Dine CAD-tegninger forbliver altid 100% lokalt.",
     "policyLink": "Cookiepolitik",
     "acceptBtn": "Acceptér statistik",
     "necessaryBtn": "Kun nødvendige",

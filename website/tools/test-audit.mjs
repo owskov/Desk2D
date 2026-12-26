@@ -543,7 +543,7 @@ try {
       assert(catalogYtCount === youtubeData.videos.length, `/videos/ page should render all ${youtubeData.videos.length} guides (got ${catalogYtCount})`);
       assert(ck.includes('d2d_consent') && ck.includes('d2d_sid'), 'cookie policy missing required cookie disclosures');
       if (stateName === 'pre-release') {
-        assert(!h.includes('href="/app/"') && !h.includes('download>'), 'pre-release must not expose /app/ or ZIP download');
+        assert(!h.includes('href="/app/"') && !h.includes('href="/start/"') && !h.includes('download>'), 'pre-release must not expose /app/, /start/ or ZIP download');
         assert(!h.includes('/dl/macos-dmg') && !h.includes('/dl/linux-appimage') && !h.includes('/dl/linux-deb') && !h.includes('/dl/win-msi') && !h.includes('/dl/win-portable') && !h.includes('/dl/source'), 'pre-release must not expose /dl/* desktop links');
         assert(!hJson.includes('"datePublished"') && !hJson.includes('"downloadUrl"') && !hJson.includes('"installUrl"'), 'pre-release JSON-LD must omit live URLs and datePublished');
         assert(ch.includes(t.changelogPage.releasedLabelPre), 'pre-release changelog missing pre-release label');
@@ -552,7 +552,7 @@ try {
         assert(ch.includes(t.changelogPage.releasedLabelLive), 'live changelog missing released label');
       }
       if (stateName === 'demo-only') {
-        assert(h.includes('href="/app/"') && h.includes('/app/source/'), 'demo-only missing /app/ or /app/source/');
+        assert(h.includes(`href="${c.demo.startUrl || '/app/'}"`) && h.includes('/app/source/'), 'demo-only missing the start link or /app/source/');
         assert(h.includes(t.s6.busCopyDemoOnly) && !h.includes(c.downloads.primary.fileName), 'demo-only leaked ZIP button or wrong bus copy');
         assert(!h.includes('/dl/macos-dmg') && !h.includes('/dl/linux-appimage') && !h.includes('/dl/linux-deb') && !h.includes('/dl/win-msi') && !h.includes('/dl/win-portable') && !h.includes('/dl/source'), 'demo-only must not expose /dl/* desktop links');
         assert(hJson.includes('"installUrl"') && !hJson.includes('"downloadUrl"'), 'demo-only JSON-LD URL exclusivity mismatch');
@@ -703,7 +703,7 @@ try {
           need(html.includes(`<html lang="${intro.htmlLang}">`), 'html lang');
           need(html.includes(`rel="canonical" href="${storeOnCfg.siteUrl}${route}"`), 'canonical');
           need(html.includes('data-cookie-banner') && html.includes('data-cookie-settings-open'), 'consent controls');
-          need(html.includes(`href="${storeOnCfg.demo.url}" target="_blank" rel="noopener" data-track-event="cta_launch_app" data-track-label="${intro.track}-browser"`), 'browser app link');
+          need(html.includes(`href="${storeOnCfg.demo.startUrl || storeOnCfg.demo.url}" target="_blank" rel="noopener" data-track-event="cta_launch_app" data-track-label="${intro.track}-browser"`), 'browser app link');
           need(html.includes(`href="${storeOnCfg.downloads.primary.redirectPath || storeOnCfg.downloads.primary.url}" data-track-event="cta_download" data-track-label="${intro.track}-windows"`), 'Windows download link');
           need(html.includes(intro.hero.download) && html.includes('Microsoft Store'), 'download text and Microsoft Store note');
           need(html.includes(` · ${storeOnCfg.downloads.primary.size} · v${storeOnCfg.release.version}`), 'installer size and version');

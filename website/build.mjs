@@ -460,8 +460,10 @@ if (['/assets/', '/media/', '/fonts/', '/da/', ...INTRO_LANGUAGES.map((l) => `/$
   fail(`site.config.json: "demo.url" ${demoUrl} is reserved for the site's own routes`);
 }
 // F-073: the "Open in browser" buttons link to /start/ (functions/start/), which counts the click and sends the visitor on.
-const startUrl = get(config, 'demo.startUrl') || '';
-if (startUrl && (startUrl !== '/start/' || !demoUrl)) fail('site.config.json: "demo.startUrl" must be "/start/" (functions/start/index.js) together with demo.url, or empty');
+// demo.startUrl only applies while the app is published (demo.url); without it there is no start button.
+const configuredStartUrl = get(config, 'demo.startUrl') || '';
+if (configuredStartUrl && configuredStartUrl !== '/start/') fail('site.config.json: "demo.startUrl" must be "/start/" (functions/start/index.js) or empty');
+const startUrl = demoUrl ? configuredStartUrl : '';
 if (demoUrl) config.demo.displayUrl = `${new URL(config.siteUrl).host}${demoUrl.replace(/\/$/, '')}`;
 
 const generatedSource = demoUrl ? `${demoUrl}source/` : '';
