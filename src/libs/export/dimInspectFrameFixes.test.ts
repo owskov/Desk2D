@@ -15,6 +15,9 @@ import { dimensionInspectionFrame } from '@core/dimensionDisplay';
 import { polarPoint, type Point2D } from '@geom/index';
 import { parseDxf } from '@dxf/parser';
 import { writeDxf } from '@dxf/writer';
+import { parseDwg } from '@dwg/reader';
+import { writeDwg } from '@dwg/writer';
+import { serializeDrawingDwg } from './drawingDwg';
 import { exportDocumentToPdf } from './pdfExporter';
 import { measurePdfTextEm } from './multiPagePdf';
 
@@ -147,6 +150,20 @@ describe('DIMINSPECT in a saved DXF (F3)', () => {
       expect.arrayContaining(['INSP', '100%']),
     );
     expect(parts.filter((e) => e.type === 'polyline').length).toBe(3);
+  });
+});
+
+describe('DIMINSPECT in a saved DWG (User Test r2 N1)', () => {
+  const save = {
+    DWG: async (d: CadDocument) => (await parseDwg(serializeDrawingDwg(d).bytes)).doc,
+    AC1004: async (d: CadDocument) => (await parseDwg(writeDwg(d))).doc,
+  };
+  it.each(Object.entries(save))('keeps the frame, label and rate of an arc length in %s', async (_name, reopen) => {
+    const back = await reopen(doc(arcLength({ shape: 'round', label: 'INSP', rate: '100%' })));
+    const texts = back.entities.filter((e) => e.type === 'text').map((e) => (e.type === 'text' ? e.text : ''));
+    expect(texts).toEqual(expect.arrayContaining(['INSP', '100%']));
+    const strokes = (d: CadDocument) => d.entities.filter((e) => e.type === 'line' || e.type === 'polyline').length;
+    expect(strokes(back)).toBeGreaterThan(strokes(await reopen(doc(arcLength()))));
   });
 });
 

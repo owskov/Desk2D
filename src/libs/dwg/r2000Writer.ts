@@ -54,6 +54,7 @@ import {
   computeDimensionGeometry,
   ordinateMeasurement,
   computeDimensionTicks,
+  dimensionInspectionLayout,
   createDefaultDimStyle,
   DimensionEntity,
   dimDecimalSeparatorCode,
@@ -1739,9 +1740,15 @@ class R2000Builder {
     for (const { position, text } of labels) {
       parts.push({ ...style, type: 'text', position, height, text, rotation: g.textAngle, align: 'center' });
     }
+    // DIMINSPECT: the frame, its label and its rate, as on screen (maal-hjaelpebue-02 r2 N1).
+    const insp = dimensionInspectionLayout(e, g, height);
+    for (const stroke of insp?.strokes ?? []) parts.push({ ...style, type: 'polyline', vertices: stroke.map(p => ({ x: p.x, y: p.y })), closed: false });
+    for (const t of insp?.texts ?? []) {
+      parts.push({ ...style, type: 'text', position: t.pos, height: insp!.fontHeight, text: t.text, rotation: insp!.angle, align: 'center' });
+    }
     for (const part of clip ? clipEntitiesToPolygon(parts, clip, this.doc) : parts) {
       if (part.type === 'text') {
-        this.pushText(out, this.styOf(part), part.position, height, evaluateFieldText(part.text, this.doc, part, this.fieldContext()),
+        this.pushText(out, this.styOf(part), part.position, part.height, evaluateFieldText(part.text, this.doc, part, this.fieldContext()),
           part.rotation, part.align, part.styleName, part.widthFactor, part.obliqueDeg);
       } else if (part.type === 'hatch' && part.pattern === 'SOLID') {
         // Generated arrowheads and dots belong to the dimension. Only source

@@ -96,7 +96,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **An inspection frame stays when you open a saved DXF.** The frame of an inspection dimension, with its label and rate, comes back when Desk2D opens the DXF. Arc length and jogged dimensions, and EXPLODE and DWG, keep it as lines and text.
+- **An inspection frame stays when you open a saved DXF.** The frame of an inspection dimension, with its label and rate, comes back when Desk2D opens the DXF. Arc length and jogged dimensions, EXPLODE and DWG keep it as lines and text.
 - **The value of an arc length or angle sits in the middle of its inspection frame.** It no longer touches the frame's lower line.
 - **Large arcs and circles print smooth in PDF.** They no longer show straight pieces when you zoom in.
 - **A radius or diameter line no longer runs through its value.** When the line of a radius, diameter or jogged radius would cross its value, for example after STRETCH moved a rounded corner under a value that stayed where it was, or with the value inside the circle, the line now stops a text gap short of the value and goes on after it. The same on screen, in PDF and SVG, and in the dimension graphics saved in DXF and DWG. The value, its place and its links do not change.
