@@ -18,7 +18,7 @@ import { deserializeProject, serializeProject } from './projectIO';
 import { exportDocumentToSvg } from './svgExporter';
 
 // linjetype-skala-03 (facit in the task report): a DXF/DWG drawing uses the file's own LTYPE pattern lengths (group 49,
-// drawing units) × LTSCALE × the object's and block's scale. Missing or invalid: the built-in pattern as the standard
+// drawing units) × LTSCALE × the object's scale. Missing or invalid: the built-in pattern as the standard
 // file of the drawing's measurement system would give it (metric: as drawing units; inch and foot: ÷ 25.4).
 
 const fsName = 'node:fs';
@@ -189,7 +189,8 @@ describe('linjetype-skala-03 · the file\'s own pattern lengths in PDF', () => {
     });
     const dashes = pdfDashesMm(doc, sheet(doc, 1));
     expect(hasDash(dashes, [3.175, 1.5875])).toBe(true);
-    expect(hasDash(dashes, [50.8, 25.4])).toBe(true);
+    // dxf-doerbue-stiplet-01: the block's scale 2 does not double the dash (AutoCAD LT plots this file with 25.4 mm).
+    expect(hasDash(dashes, [25.4, 12.7])).toBe(true);
   });
 
   it('F8: the order of dash, gap and dot is the file\'s; a pattern that starts with a gap still prints', () => {
