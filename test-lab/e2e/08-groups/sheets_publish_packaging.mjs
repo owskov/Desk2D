@@ -826,7 +826,8 @@ export default {
         await capture('PLOT-dim-fixed');
         const [pdf] = await withDownloads(1, () => page.getByRole('button', { name: 'Download Vector PDF' }).click());
         const content = pdf.bytes.toString('latin1');
-        assert(/Layout 1 \\?\(A4\\?\)/.test(content) && !/Layout 1 \\?\(A3\\?\)/.test(content), 'A4 PDF footer does not name the A4 sheet');
+        // Plotted from Model: the footer names Model, never the old "Layout 1 (A3)" sheet (mtext-lagfarve-01).
+        assert(/Desk2D - Model - Page 1\/1/.test(content) && !/Layout 1 \\?\(A[34]\\?\)/.test(content), 'The footer of a PDF from Model does not name Model');
         assert(!content.includes('Desk2D User') && !content.includes('DWG-001') && !content.includes('REV A'), 'PDF title block prints demo text');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         doc = await getActiveDoc(page);

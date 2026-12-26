@@ -13,10 +13,15 @@ export function useCompareOpen(opts: {
   dialog: string | null;
   activeTabId: string;
   tabIds: readonly string[];
+  /** The classic file input: its `cancel` event says the picker was closed without a file. */
   fileInputRef: RefObject<HTMLInputElement | null>;
   setActiveTabIdx: (index: number) => void;
+  /** The app's Open… dialog; calls `onCancel` when the user closes it without choosing a file. */
+  openFiles: (onCancel: () => void) => void;
 }): { startCompareOpen: () => void; compareOpened: CompareOpened | null } {
-  const { dialog, activeTabId, tabIds, fileInputRef, setActiveTabIdx } = opts;
+  const { dialog, activeTabId, tabIds, fileInputRef, setActiveTabIdx, openFiles } = opts;
+  const openRef = useRef(openFiles);
+  openRef.current = openFiles;
   const pending = useRef<{ returnTabId: string } | null>(null);
   const activeRef = useRef(activeTabId);
   activeRef.current = activeTabId;
@@ -24,9 +29,10 @@ export function useCompareOpen(opts: {
   const [compareOpened, setCompareOpened] = useState<CompareOpened | null>(null);
 
   const startCompareOpen = useCallback(() => {
-    pending.current = { returnTabId: activeRef.current };
-    fileInputRef.current?.click();
-  }, [fileInputRef]);
+    const request = { returnTabId: activeRef.current };
+    pending.current = request;
+    openRef.current(() => { if (pending.current === request) pending.current = null; });
+  }, []);
 
   useEffect(() => {
     const input = fileInputRef.current;

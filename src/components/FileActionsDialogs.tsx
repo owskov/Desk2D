@@ -73,6 +73,10 @@ export interface FileMenuActions {
   onCloseOtherTabs: () => void;
   onCloseSavedTabs: () => void;
   onCloseAllTabs: () => void;
+  /** Recent Drawings under Open (browser edition; renders nothing while the list is empty). */
+  renderRecent?: (close: () => void) => React.ReactNode;
+  /** The user's own templates under New from Template (browser edition). */
+  renderMyTemplates?: (close: () => void) => React.ReactNode;
 }
 
 const COMPILE_ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
@@ -224,6 +228,7 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
                   <span className="template-menu-item-desc">{tr(tpl.description)}</span>
                 </button>
               ))}
+              {actions.renderMyTemplates?.(onClose)}
               {actions.onOpenTemplateFile && (
                 <button
                   type="button"
@@ -243,7 +248,7 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
         <span className="file-menu-item-label">{tr("Open Files… (Multi-select)")}</span>
         <span className="file-menu-shortcut">Ctrl+O</span>
       </button>
-      {/* Recent drawings will slot cleanly here under Open Files in a follow-up task. */}
+      {actions.renderRecent?.(onClose)}
       {actions.onDrawingVersions && (
         <button type="button" role="menuitem" data-testid="file-menu-versions" data-help-cmd="VERSIONS" onClick={run(actions.onDrawingVersions)}>
           <span className="file-menu-item-label">{tr("Restore previous version…")}</span>
