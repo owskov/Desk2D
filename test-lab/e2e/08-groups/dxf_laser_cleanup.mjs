@@ -526,14 +526,22 @@ export default {
         const back = await read();
         assert(back.open === std.open && back.thread === std.thread, `back to Standard: ${JSON.stringify(back)}`);
         // Duplicates off: the overlap is left as drawn and reported (both lines open, nothing cut back).
+        // The rule re-runs the cleanup: wait for the new count itself (the row can still read "done" for a moment).
+        const waitOpen = (n) => page.waitForFunction((v) => {
+          const c = document.querySelector('[data-testid="bfs-row"] td[data-col="open"]');
+          return c && c.textContent.trim() === String(v);
+        }, n, { timeout: 15000 });
         await page.locator('[data-testid="laser-rule-duplicates"]').uncheck();
+        await waitOpen(3);
         await waitAllProcessed(1);
         const kept = await read();
         const warnOff = await page.locator('[data-testid="bfs-warnings"]').innerText();
         assert(kept.open === 3 && /overlapping line/i.test(warnOff), `Duplicates off keeps and reports the overlap: ${JSON.stringify(kept)} ${warnOff}`);
         await page.locator('[data-testid="laser-rule-duplicates"]').check();
+        await waitOpen(std.open).catch(() => undefined);
         await waitAllProcessed(1);
-        assert((await read()).open === std.open, 'Duplicates on again cuts the overlap back');
+        const again = await read();
+        assert(again.open === std.open, `Duplicates on again cuts the overlap back: ${JSON.stringify(again)}`);
         await page.locator('[data-testid="bfs-apply-drawing"]').click();
         await studio.waitFor({ state: 'detached', timeout: 4000 });
         await waitRaf(page);
