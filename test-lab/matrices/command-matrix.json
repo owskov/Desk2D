@@ -1,6 +1,6 @@
 {
   "sourceHashes": {
-    "commands.ts": "0c3a683e941329e0eb2896d7afd322b178217e8ebf0671b8e927135f91ec6c5f",
+    "commands.ts": "647a29b2f9a30529ae04714d3b70a5dc0cc675649fc63449c763ce418e62d40e",
     "featureRegistry.ts": "3f895e0fc642e8ec30231a91f111f90e2780d362123dec5d38684964b3028c3a"
   },
   "cleanGroups": [
@@ -170,7 +170,7 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T00:23:54.391Z",
+  "generatedAt": "2026-12-26T08:48:58.189Z",
   "totals": {
     "declared": 308,
     "v1Active": 305,
@@ -2972,7 +2972,8 @@
       "aliases": [
         "UN",
         "DDPTYPE",
-        "PTYPE"
+        "PTYPE",
+        "DWGUNITS"
       ],
       "label": "Units & Styles",
       "category": "settings",
