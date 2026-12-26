@@ -271,7 +271,7 @@
         "SPLINECV, kontrol noktaları yerleştirerek spline eğrileri çizer.",
         "HATCH (H, BH) kapalı sınırları standart CAD desenleriyle (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX vb.) doldurur ve sınırlar taşındığında ilişkili kalır. Çok parçalı bir sınırın bir bölümünü silerseniz veya taramayla birlikte yalnızca bir bölümünü kopyalarsanız tarama şeklini korur. Yalnızca o sınırın bağlantısı kesilir. OOPS silinen parçalarla birlikte bağlantıyı da geri getirir.",
         "GRADIENT, içine tıkladığınız alanı iki renkli yumuşak bir gradyanla doldurur (HATCH ile aynı alan algılama).",
-        "Paralel çift duvarlar için MLINE, alttaki geometriyi maskelemek için WIPEOUT ve revizyon işaretleme bulutları için REVCLOUD kullanın."
+        "Paralel çift duvarlar için MLINE, alttaki geometriyi maskelemek için WIPEOUT ve revizyon işaretleme bulutları için REVCLOUD kullanın (Açıklama sekmesi, Kılavuz çizginin yanında)."
       ]
     },
     "regions-fills-curves": {

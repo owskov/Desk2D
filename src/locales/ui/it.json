@@ -1650,7 +1650,7 @@
   "cmdDesc::Draw parallel double-line architectural walls with mitered corners": "Disegna muri architettonici a doppia linea parallela con angoli giuntati",
   "cmdDesc::Draw parametric straight or curved slot profile (FR-004)": "Disegna un profilo asola parametrico dritto o curvo (FR-004)",
   "cmdDesc::Draw partial elliptical arc": "Disegna un arco ellittico parziale",
-  "cmdDesc::Draw puffy revision cloud polygon": "Disegna una nuvoletta di revisione poligonale",
+  "cmdDesc::Draw puffy revision cloud polygon": "Disegna una nuvola di revisione (nuvoletta) poligonale",
   "cmdDesc::Draw rectangular polyline from two opposite corners or Dimensions": "Disegna una polilinea rettangolare da due angoli opposti o per Quote",
   "cmdDesc::Draw regular N-sided polygon (Inscribed/Circumscribed)": "Disegna un poligono regolare di N lati (Inscritto/Circoscritto)",
   "cmdDesc::Draw semi-infinite construction ray": "Disegna un raggio di costruzione semi-infinito",

@@ -6,7 +6,7 @@ import type { AppLanguage } from './i18n';
  * A phrase matches the whole query, a whole-word part of it, or (from 3 letters) its beginning.
  *
  * Danish and English are filled in. The other languages have their slot so translators can add their
- * own words (groups are there in all 13); until then their users still find tools by
+ * own words (groups and revision clouds are there in all 13); until then their users still find tools by
  * button text, name, command and description, and by the English words below.
  */
 export type EverydayWordList = ReadonlyArray<readonly [string, readonly string[]]>;
@@ -78,12 +78,15 @@ const DA: EverydayWordList = [
   ['vægge', ['MLINE', 'WALLOPENING']],
   ['eksportér', ['DWGOUT', 'DXFOUT', 'PLOT']],
   ['billede', ['PNG', 'IMAGEATTACH']],
-  // gruppe-navn-01: groups.
+  // gruppe-navn-01: groups and revision clouds.
   ['gruppe', ['GROUP', 'UNGROUP']],
   ['grupper', ['GROUP', 'UNGROUP']],
   ['gruppér', ['GROUP']],
   ['gruppenavn', ['GROUP']],
   ['saml objekter', ['GROUP']],
+  ['sky', ['REVCLOUD']],
+  ['revisionssky', ['REVCLOUD']],
+  ['revision', ['REVCLOUD', 'DWGCOMPARE']],
 ];
 
 const EN: EverydayWordList = [
@@ -145,77 +148,114 @@ const EN: EverydayWordList = [
   ['walls', ['MLINE', 'WALLOPENING']],
   ['export', ['DWGOUT', 'DXFOUT', 'PLOT']],
   ['picture', ['PNG', 'IMAGEATTACH']],
-  // gruppe-navn-01: groups.
+  // gruppe-navn-01: groups and revision clouds.
   ['group', ['GROUP', 'UNGROUP']],
   ['groups', ['GROUP', 'UNGROUP']],
   ['group name', ['GROUP']],
+  ['cloud', ['REVCLOUD']],
+  ['revision cloud', ['REVCLOUD']],
+  ['revision', ['REVCLOUD', 'DWGCOMPARE']],
 ];
 
 export const HELP_EVERYDAY_WORDS: Readonly<Record<AppLanguage, EverydayWordList>> = {
   en: EN,
   da: DA,
   de: [
-    // gruppe-navn-01: groups.
+    // gruppe-navn-01: groups and revision clouds.
     ['gruppe', ['GROUP', 'UNGROUP']],
     ['gruppen', ['GROUP', 'UNGROUP']],
     ['gruppieren', ['GROUP']],
+    ['wolke', ['REVCLOUD']],
+    ['revisionswolke', ['REVCLOUD']],
+    ['revision', ['REVCLOUD', 'DWGCOMPARE']],
   ],
   es: [
-    // gruppe-navn-01: groups.
+    // gruppe-navn-01: groups and revision clouds.
     ['grupo', ['GROUP', 'UNGROUP']],
     ['grupos', ['GROUP', 'UNGROUP']],
     ['agrupar', ['GROUP']],
+    ['nube', ['REVCLOUD']],
+    ['nube de revisión', ['REVCLOUD']],
+    ['revisión', ['REVCLOUD', 'DWGCOMPARE']],
   ],
   fr: [
-    // gruppe-navn-01: groups.
+    // gruppe-navn-01: groups and revision clouds.
     ['groupe', ['GROUP', 'UNGROUP']],
     ['groupes', ['GROUP', 'UNGROUP']],
     ['grouper', ['GROUP']],
+    ['nuage', ['REVCLOUD']],
+    ['nuage de révision', ['REVCLOUD']],
+    ['révision', ['REVCLOUD', 'DWGCOMPARE']],
   ],
   it: [
-    // gruppe-navn-01: groups.
+    // gruppe-navn-01: groups and revision clouds.
     ['gruppo', ['GROUP', 'UNGROUP']],
     ['gruppi', ['GROUP', 'UNGROUP']],
     ['raggruppa', ['GROUP']],
+    ['nuvola', ['REVCLOUD']],
+    ['nuvoletta', ['REVCLOUD']],
+    ['nuvola di revisione', ['REVCLOUD']],
+    ['revisione', ['REVCLOUD', 'DWGCOMPARE']],
   ],
   nl: [
-    // gruppe-navn-01: groups.
+    // gruppe-navn-01: groups and revision clouds.
     ['groep', ['GROUP', 'UNGROUP']],
     ['groepen', ['GROUP', 'UNGROUP']],
     ['groeperen', ['GROUP']],
+    ['wolk', ['REVCLOUD']],
+    ['revisiewolk', ['REVCLOUD']],
+    ['revisie', ['REVCLOUD', 'DWGCOMPARE']],
   ],
   pl: [
-    // gruppe-navn-01: groups.
+    // gruppe-navn-01: groups and revision clouds.
     ['grupa', ['GROUP', 'UNGROUP']],
     ['grupy', ['GROUP', 'UNGROUP']],
     ['grupuj', ['GROUP']],
+    ['chmurka', ['REVCLOUD']],
+    ['chmurka rewizji', ['REVCLOUD']],
+    ['rewizja', ['REVCLOUD', 'DWGCOMPARE']],
   ],
   pt: [
-    // gruppe-navn-01: groups.
+    // gruppe-navn-01: groups and revision clouds.
     ['grupo', ['GROUP', 'UNGROUP']],
     ['grupos', ['GROUP', 'UNGROUP']],
     ['agrupar', ['GROUP']],
+    ['nuvem', ['REVCLOUD']],
+    ['nuvem de revisão', ['REVCLOUD']],
+    ['revisão', ['REVCLOUD', 'DWGCOMPARE']],
   ],
   sv: [
-    // gruppe-navn-01: groups.
+    // gruppe-navn-01: groups and revision clouds.
     ['grupp', ['GROUP', 'UNGROUP']],
     ['grupper', ['GROUP', 'UNGROUP']],
     ['gruppera', ['GROUP']],
+    ['moln', ['REVCLOUD']],
+    ['revisionsmoln', ['REVCLOUD']],
+    ['revision', ['REVCLOUD', 'DWGCOMPARE']],
   ],
   no: [
-    // gruppe-navn-01: groups.
+    // gruppe-navn-01: groups and revision clouds.
     ['gruppe', ['GROUP', 'UNGROUP']],
     ['grupper', ['GROUP', 'UNGROUP']],
+    ['sky', ['REVCLOUD']],
+    ['revisjonssky', ['REVCLOUD']],
+    ['revisjon', ['REVCLOUD', 'DWGCOMPARE']],
   ],
   tr: [
-    // gruppe-navn-01: groups.
+    // gruppe-navn-01: groups and revision clouds.
     ['grup', ['GROUP', 'UNGROUP']],
     ['gruplar', ['GROUP', 'UNGROUP']],
     ['grupla', ['GROUP']],
+    ['bulut', ['REVCLOUD']],
+    ['revizyon bulutu', ['REVCLOUD']],
+    ['revizyon', ['REVCLOUD', 'DWGCOMPARE']],
   ],
   zh: [
-    // gruppe-navn-01: groups.
+    // gruppe-navn-01: groups and revision clouds.
     ['组', ['GROUP', 'UNGROUP']],
     ['编组', ['GROUP', 'UNGROUP']],
+    ['云线', ['REVCLOUD']],
+    ['修订云线', ['REVCLOUD']],
+    ['修订', ['REVCLOUD', 'DWGCOMPARE']],
   ],
 };

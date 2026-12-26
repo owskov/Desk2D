@@ -285,7 +285,7 @@
         "SPLINECV zeichnet Splines durch Platzieren von Kontrollpunkten.",
         "HATCH (H, BH) füllt geschlossene Umgrenzungen mit Standard-CAD-Mustern (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX usw.) und bleibt assoziativ, wenn sich Umgrenzungen verschieben. Wenn Sie einen Teil einer mehrteiligen Begrenzung löschen oder nur einen Teil davon mit der Schraffur kopieren, behält die Schraffur ihre Form. Nur diese Begrenzung verliert die Verknüpfung. OOPS stellt die Verknüpfung zusammen mit den gelöschten Teilen wieder her.",
         "GRADIENT füllt den angeklickten Bereich mit einem weichen Zweifarben-Farbverlauf (gleiche Bereichserkennung wie HATCH).",
-        "Verwenden Sie MLINE für parallele Doppelwände, WIPEOUT zum Abdecken darunterliegender Geometrie und REVCLOUD für Revisionswolken."
+        "Verwenden Sie MLINE für parallele Doppelwände, WIPEOUT zum Abdecken darunterliegender Geometrie und REVCLOUD für Revisionswolken (Registerkarte Beschriften, neben Führungslinie)."
       ]
     },
     "regions-fills-curves": {

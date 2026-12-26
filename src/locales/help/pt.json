@@ -275,7 +275,7 @@
         "SPLINECV desenha splines posicionando vértices de controle.",
         "HATCH (H, BH) preenche contornos fechados com padrões CAD padrão (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX etc.) e permanece associativa quando os contornos são movidos. Se apagar parte de um contorno composto ou copiar apenas parte dele com a hachura, a hachura mantém a forma. Só esse contorno perde a ligação. OOPS restaura a ligação juntamente com as partes apagadas.",
         "GRADIENT preenche a área clicada com um gradiente suave de duas cores (mesma detecção de área do comando HATCH).",
-        "Use MLINE para paredes duplas paralelas, WIPEOUT para criar uma máscara sobre a geometria subjacente e REVCLOUD para nuvens de revisão."
+        "Use MLINE para paredes duplas paralelas, WIPEOUT para criar uma máscara sobre a geometria subjacente e REVCLOUD para nuvens de revisão (separador Anotar, ao lado de Linha de chamada)."
       ]
     },
     "regions-fills-curves": {

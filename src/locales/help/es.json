@@ -274,7 +274,7 @@
         "SPLINECV dibuja splines colocando vértices de control.",
         "HATCH (H, BH) rellena contornos cerrados con patrones CAD estándar (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) y se mantiene asociativo cuando se mueven los contornos. Si borra parte de un contorno compuesto o copia solo una parte junto con el sombreado, el sombreado conserva su forma. Solo se desvincula ese contorno. OOPS restaura el vínculo junto con las partes borradas.",
         "GRADIENT rellena el área en la que haces clic con un degradado suave de dos colores (con la misma detección de áreas que HATCH).",
-        "Usa MLINE para muros dobles paralelos, WIPEOUT para ocultar geometría subyacente y REVCLOUD para nubes de revisión."
+        "Usa MLINE para muros dobles paralelos, WIPEOUT para ocultar geometría subyacente y REVCLOUD para nubes de revisión (ficha Anotar, junto a Directriz)."
       ]
     },
     "regions-fills-curves": {

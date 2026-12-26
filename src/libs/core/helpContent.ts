@@ -287,7 +287,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'SPLINECV draws splines by placing control vertices.',
       'HATCH (H, BH) fills closed boundaries with standard CAD patterns (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) and stays associative when boundaries move. If you erase part of a multi-piece boundary or copy only part of it with the hatch, the hatch keeps its shape and only that boundary loses its link. OOPS restores the link with the erased pieces.',
       'GRADIENT fills the area you click inside with a smooth two-colour gradient (same area detection as HATCH).',
-      'Use MLINE for parallel double walls, WIPEOUT to mask underlying geometry, and REVCLOUD for revision markup clouds.',
+      'Use MLINE for parallel double walls, WIPEOUT to mask underlying geometry, and REVCLOUD for revision markup clouds (Annotate tab, next to Leader).',
     ],
     relatedCommands: ['LINE', 'PLINE', 'CIRCLE', 'ARC', 'RECTANG', 'SPLINE', 'HATCH', 'MLINE'],
   },

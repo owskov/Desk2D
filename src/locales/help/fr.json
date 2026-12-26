@@ -290,7 +290,7 @@
         "SPLINECV trace des splines en plaçant des sommets de contrôle.",
         "HATCH (H, BH) remplit des contours fermés avec des motifs CAO standard (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) et reste associatif lorsque les contours sont déplacés. Si vous effacez une partie d’un contour composé ou en copiez seulement une partie avec les hachures, celles-ci conservent leur forme. Seul ce contour perd son lien. OOPS rétablit le lien en restaurant les parties effacées.",
         "GRADIENT remplit la zone dans laquelle vous cliquez avec un dégradé bicolore lisse (même détection de zone que HATCH).",
-        "Utilisez MLINE pour des doubles murs parallèles, WIPEOUT (Nettoyer / Masque) pour masquer la géométrie sous-jacente et REVCLOUD pour des nuages de révision."
+        "Utilisez MLINE pour des doubles murs parallèles, WIPEOUT (Nettoyer / Masque) pour masquer la géométrie sous-jacente et REVCLOUD pour des nuages de révision (onglet Annoter, à côté de Ligne de repère)."
       ]
     },
     "regions-fills-curves": {

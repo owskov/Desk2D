@@ -274,7 +274,7 @@
         "SPLINECV rysuje splajny poprzez wskazywanie wierzchołków kontrolnych.",
         "HATCH (H, BH) wypełnia zamknięte obwiednie standardowymi wzorami CAD (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX itd.) i zachowuje asocjatywność po przesunięciu obwiedni. Po usunięciu części obwiedni złożonej lub skopiowaniu tylko jej części razem z kreskowaniem kreskowanie zachowuje kształt. Tylko ta obwiednia traci powiązanie. OOPS przywraca powiązanie wraz z usuniętymi częściami.",
         "GRADIENT wypełnia kliknięty obszar płynnym dwukolorowym gradientem (z tym samym wykrywaniem obszaru co HATCH).",
-        "Użyj MLINE do równoległych podwójnych ścian, WIPEOUT do przysłaniania geometrii pod spodem oraz REVCLOUD do chmurek rewizji."
+        "Użyj MLINE do równoległych podwójnych ścian, WIPEOUT do przysłaniania geometrii pod spodem oraz REVCLOUD do chmurek rewizji (karta Opis, obok Linii odniesienia)."
       ]
     },
     "regions-fills-curves": {

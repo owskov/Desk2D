@@ -270,7 +270,7 @@
         "SPLINECV disegna spline posizionando i vertici di controllo.",
         "HATCH (H, BH) riempie contorni chiusi con motivi CAD standard (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, ecc.) e rimane associativo quando i contorni vengono spostati. Se si cancella parte di un contorno composto o se ne copia solo una parte insieme al tratteggio, il tratteggio mantiene la forma. Solo quel contorno perde il collegamento. OOPS ripristina il collegamento insieme alle parti cancellate.",
         "GRADIENT riempie l'area in cui fai clic con una sfumatura uniforme a due colori (stesso rilevamento aree di HATCH).",
-        "Usa MLINE per pareti doppie parallele, WIPEOUT per mascherare geometrie sottostanti e REVCLOUD per nuvolette di revisione."
+        "Usa MLINE per pareti doppie parallele, WIPEOUT per mascherare geometrie sottostanti e REVCLOUD per nuvolette di revisione (scheda Annota, accanto a Direttrice)."
       ]
     },
     "regions-fills-curves": {

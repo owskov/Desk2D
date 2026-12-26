@@ -284,6 +284,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   DIMLINEAR: [{ location: 'home' }, { location: 'annotate' }],
   SMARTDIM: [{ location: 'annotate' }],
   LEADER: [{ location: 'home' }, { location: 'annotate' }],
+  REVCLOUD: [{ location: 'annotate' }],
   TABLE: [
     { location: 'home', feature: 'advanced_annotate_gdt' },
     { location: 'annotate', feature: 'advanced_annotate_gdt' },
@@ -316,7 +317,6 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   SUBTRACT: [{ location: 'insert', feature: 'regions_boolean_curves' }],
   INTERSECT: [{ location: 'insert', feature: 'regions_boolean_curves' }],
   SUPERHATCH: [{ location: 'insert', feature: 'regions_boolean_curves' }],
-  REVCLOUD: [{ location: 'insert' }],
   XREF: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
   XATTACH: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
   XCLIP: [{ location: 'insert', feature: 'advanced_blocks_xref' }],

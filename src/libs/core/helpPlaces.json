@@ -1839,19 +1839,6 @@
    ]
   },
   {
-   "cmd": "REVCLOUD",
-   "at": "ribbon",
-   "label": "RevCloud",
-   "tab": "insert",
-   "group": "Fills & Regions",
-   "icon": "REVCLOUD",
-   "mode": "both",
-   "order": [
-    85,
-    87
-   ]
-  },
-  {
    "cmd": "XREF",
    "at": "ribbon",
    "label": "Xrefs",
@@ -1860,8 +1847,8 @@
    "icon": "OPEN",
    "mode": "both",
    "order": [
-    86,
-    88
+    85,
+    87
    ]
   },
   {
@@ -1873,8 +1860,8 @@
    "icon": "OPEN",
    "mode": "both",
    "order": [
-    87,
-    89
+    86,
+    88
    ]
   },
   {
@@ -1886,8 +1873,8 @@
    "icon": "TRIM",
    "mode": "both",
    "order": [
-    88,
-    90
+    87,
+    89
    ]
   },
   {
@@ -1899,8 +1886,8 @@
    "icon": "BLOCK",
    "mode": "both",
    "order": [
-    89,
-    91
+    88,
+    90
    ]
   },
   {
@@ -1912,8 +1899,8 @@
    "icon": "PLOT",
    "mode": "both",
    "order": [
-    90,
-    92
+    89,
+    91
    ]
   },
   {
@@ -1925,8 +1912,8 @@
    "icon": "OPEN",
    "mode": "both",
    "order": [
-    91,
-    93
+    90,
+    92
    ]
   },
   {
@@ -1938,8 +1925,8 @@
    "icon": "PLOT",
    "mode": "both",
    "order": [
-    92,
-    94
+    91,
+    93
    ]
   },
   {
@@ -1951,8 +1938,8 @@
    "icon": "TRIM",
    "mode": "both",
    "order": [
-    93,
-    95
+    92,
+    94
    ]
   },
   {
@@ -1964,8 +1951,8 @@
    "icon": "SPLINE",
    "mode": "both",
    "order": [
-    94,
-    96
+    93,
+    95
    ]
   },
   {
@@ -1977,8 +1964,8 @@
    "icon": "OPEN",
    "mode": "both",
    "order": [
-    95,
-    97
+    94,
+    96
    ]
   },
   {
@@ -1990,8 +1977,8 @@
    "icon": "OPEN",
    "mode": "both",
    "order": [
-    96,
-    98
+    95,
+    97
    ]
   },
   {
@@ -2003,8 +1990,8 @@
    "icon": "POINT",
    "mode": "both",
    "order": [
-    97,
-    99
+    96,
+    98
    ]
   },
   {
@@ -2016,8 +2003,8 @@
    "icon": "INSERT",
    "mode": "both",
    "order": [
-    98,
-    100
+    97,
+    99
    ]
   },
   {
@@ -2029,8 +2016,8 @@
    "icon": "CIRCLE",
    "mode": "both",
    "order": [
-    99,
-    101
+    98,
+    100
    ]
   },
   {
@@ -2042,8 +2029,8 @@
    "icon": "XLINE",
    "mode": "both",
    "order": [
-    100,
-    102
+    99,
+    101
    ]
   },
   {
@@ -2055,8 +2042,8 @@
    "icon": "TRIM",
    "mode": "both",
    "order": [
-    101,
-    103
+    100,
+    102
    ]
   },
   {
@@ -2068,8 +2055,8 @@
    "icon": "RAY",
    "mode": "both",
    "order": [
-    102,
-    104
+    101,
+    103
    ]
   },
   {
@@ -2081,8 +2068,8 @@
    "icon": "DONUT",
    "mode": "both",
    "order": [
-    103,
-    105
+    102,
+    104
    ]
   },
   {
@@ -2096,7 +2083,7 @@
    "mode": "preview",
    "order": [
     -1,
-    106
+    105
    ]
   },
   {
@@ -2110,7 +2097,7 @@
    "mode": "preview",
    "order": [
     -1,
-    107
+    106
    ]
   },
   {
@@ -2124,7 +2111,7 @@
    "mode": "preview",
    "order": [
     -1,
-    108
+    107
    ]
   },
   {
@@ -2138,7 +2125,7 @@
    "mode": "preview",
    "order": [
     -1,
-    109
+    108
    ]
   },
   {
@@ -2148,6 +2135,19 @@
    "tab": "annotate",
    "group": "Text, Tables & GD&T",
    "icon": "LEADER",
+   "mode": "preview",
+   "order": [
+    -1,
+    109
+   ]
+  },
+  {
+   "cmd": "REVCLOUD",
+   "at": "ribbon",
+   "label": "RevCloud",
+   "tab": "annotate",
+   "group": "Text, Tables & GD&T",
+   "icon": "REVCLOUD",
    "mode": "preview",
    "order": [
     -1,
@@ -4753,7 +4753,7 @@
    "large": true,
    "mode": "core",
    "order": [
-    104,
+    103,
     -1
    ]
   },
@@ -4767,7 +4767,7 @@
    "large": true,
    "mode": "core",
    "order": [
-    105,
+    104,
     -1
    ]
   },
@@ -4778,6 +4778,19 @@
    "tab": "annotate",
    "group": "Text & Leaders",
    "icon": "LEADER",
+   "mode": "core",
+   "order": [
+    105,
+    -1
+   ]
+  },
+  {
+   "cmd": "REVCLOUD",
+   "at": "ribbon",
+   "label": "RevCloud",
+   "tab": "annotate",
+   "group": "Text & Leaders",
+   "icon": "REVCLOUD",
    "mode": "core",
    "order": [
     106,
