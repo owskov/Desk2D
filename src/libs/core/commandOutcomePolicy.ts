@@ -138,3 +138,22 @@ export function computeOutcomeBarBottom(input: OutcomeBarClearanceInput): { bott
   const maxDetailsHeight = Math.min(96, roomForDetails);
   return { bottom, maxDetailsHeight };
 }
+
+/**
+ * True when the result bar, placed `bottom` px above the viewport's bottom edge, would cover one of `points` (screen
+ * px). A DIST / AREA result must never hide the point just measured to (stregtype-indgang-01); the bar then moves up.
+ */
+export function outcomeBarCoversPoint(input: {
+  viewport: { top: number; bottom: number };
+  bar: { left: number; right: number; height: number };
+  bottom: number;
+  points: readonly { x: number; y: number }[];
+  margin?: number;
+}): boolean {
+  const m = input.margin ?? 12;
+  const barBottom = input.viewport.bottom - input.bottom;
+  const barTop = barBottom - input.bar.height;
+  return input.points.some(
+    (p) => p.x >= input.bar.left - m && p.x <= input.bar.right + m && p.y >= barTop - m && p.y <= barBottom + m,
+  );
+}

@@ -10936,5 +10936,6 @@
   "cmdLabel::Linetype": "Tipo di linea",
   "cmdDesc::Make lines dashed, dotted or centre lines: choose a linetype for the selected objects, or for the next lines you draw": "Rendi le linee tratteggiate, punteggiate o linee d'asse: scegli il tipo di linea degli oggetti selezionati o delle prossime linee",
   "The selected object is already {name}.": "L'oggetto selezionato ha già il tipo {name}.",
-  "The {count} selected objects are already {name}.": "I {count} oggetti selezionati hanno già il tipo {name}."
+  "The {count} selected objects are already {name}.": "I {count} oggetti selezionati hanno già il tipo {name}.",
+  "Copy {value}": "Copia {value}"
 }

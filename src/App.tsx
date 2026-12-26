@@ -8665,6 +8665,8 @@ export const App: React.FC = () => {
               changedIds: res.outcome.changedIds,
               gapPoints: res.outcome.gapPoints,
               details: res.outcome.details,
+              // DIST / AREA (stregtype-indgang-01): Copy the number as shown; never cover the measured points.
+              ...(res.outcome.measure ? { copyText: res.outcome.measure.copyText, avoidPoints: res.outcome.measure.points } : {}),
               extraAction:
                 hatchExtraAction ??
                 (res.outcome.lockedLayers && res.outcome.lockedLayers.length > 0 ? unlockLayersAction(res.outcome.lockedLayers) : undefined) ??
@@ -13735,6 +13737,7 @@ export const App: React.FC = () => {
                       : currentTab.undoStack.length) === commandOutcome.undoDepth,
                 )}
                 uiLang={uiLang}
+                camera={doc.activeSpace === 'model' ? doc.camera : undefined}
                 onZoom={
                   commandOutcome?.bounds
                     ? () => {

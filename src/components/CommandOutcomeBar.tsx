@@ -6,7 +6,7 @@ import { trFmt } from '@core/i18n';
 import { commandOutcomeDetail } from '@core/commandDisplay';
 import { roomTagSummary } from '@core/roomTagMessages';
 import { commandOutcomeText } from '@core/commandOutcomeText';
-import { computeOutcomeBarBottom, outcomeAutoDismissDelayMs } from '@core/commandOutcomePolicy';
+import { computeOutcomeBarBottom, outcomeAutoDismissDelayMs, outcomeBarCoversPoint } from '@core/commandOutcomePolicy';
 import { MOUSE_FOCUS_ATTR } from '../libs/ui/mouseFocus';
 
 export interface CommandOutcomeAction {
@@ -45,6 +45,10 @@ export interface CommandOutcomeBanner {
   dimLayerNotice?: boolean;
   /** Objects "Show" selects again after zooming, so the person can keep working on them (stregtype-indgang-01). */
   selectOnShow?: readonly string[];
+  /** DIST / AREA: Copy puts exactly this text (the number as shown) on the clipboard. */
+  copyText?: string;
+  /** World points the bar must not cover (the points just measured). */
+  avoidPoints?: readonly Point2D[];
   /** Persistent warnings stay visible until dismissed; normal results auto-hide after 8 s. */
   persistent?: boolean;
 }
@@ -56,6 +60,8 @@ interface CommandOutcomeBarProps {
   onZoom?: () => void;
   onUndo?: () => void;
   onDismiss: () => void;
+  /** Camera of the drawing on screen, to keep the bar clear of `avoidPoints`. */
+  camera?: { x: number; y: number; zoom: number };
 }
 
 /** A summary that is also a history line ("LASERCLEAN: …") would show the command name twice. */
@@ -81,6 +87,7 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
   onZoom,
   onUndo,
   onDismiss,
+  camera,
 }) => {
   const { tr, lang: contextLang } = useUiI18n();
   // The summary comes from the command engine in English. Show it in the UI language.
@@ -92,15 +99,19 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
   const [hovered, setHovered] = useState(false);
   const [keyboardFocused, setKeyboardFocused] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
-  const [placement, setPlacement] = useState<{ bottom: number; maxDetailsHeight: number }>({
+  const [placement, setPlacement] = useState<{ bottom: number; maxDetailsHeight: number; atTop?: boolean }>({
     bottom: 12,
     maxDetailsHeight: 96,
   });
+  const [copied, setCopied] = useState(false);
+  const cameraRef = useRef(camera);
+  cameraRef.current = camera;
 
   useEffect(() => {
     setShowDetails(false);
     setHovered(false);
     setKeyboardFocused(false);
+    setCopied(false);
   }, [outcome?.id]);
 
   // If the details panel unmounts while the pointer was over it (not over a button), browsers may not fire mouseleave.
@@ -142,14 +153,29 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
           notices.push(r);
         }
       }
-      const next = computeOutcomeBarBottom({
+      const fit = computeOutcomeBarBottom({
         viewport: vp,
         barLeft: barRect.left,
         barRight: barRect.right,
         notices,
       });
+      // A measured point under the bar: show the bar at the top of the drawing instead.
+      const cam = cameraRef.current;
+      const points = outcome.avoidPoints && cam
+        ? outcome.avoidPoints.map((p) => ({
+            x: vp.left + vp.width / 2 + (p.x - cam.x) * cam.zoom,
+            y: vp.top + vp.height / 2 - (p.y - cam.y) * cam.zoom,
+          }))
+        : [];
+      const atTop = points.length > 0 && outcomeBarCoversPoint({
+        viewport: vp,
+        bar: { left: barRect.left, right: barRect.right, height: barRect.height },
+        bottom: fit.bottom,
+        points,
+      });
+      const next: { bottom: number; maxDetailsHeight: number; atTop?: boolean } = atTop ? { ...fit, atTop: true } : fit;
       setPlacement((prev) =>
-        prev.bottom === next.bottom && prev.maxDetailsHeight === next.maxDetailsHeight ? prev : next,
+        prev.bottom === next.bottom && prev.maxDetailsHeight === next.maxDetailsHeight && !!prev.atTop === !!next.atTop ? prev : next,
       );
     };
     const schedule = () => {
@@ -207,9 +233,9 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
   return (
     <div
       ref={barRef}
-      className={`command-outcome-bar tone-${outcome.tone}${outcome.zero ? ' is-zero' : ''}${placement.bottom > 12 ? ' has-bottom-clearance' : ''}`}
+      className={`command-outcome-bar tone-${outcome.tone}${outcome.zero ? ' is-zero' : ''}${placement.bottom > 12 ? ' has-bottom-clearance' : ''}${placement.atTop ? ' at-top' : ''}`}
       style={{
-        bottom: `${placement.bottom}px`,
+        ...(placement.atTop ? { top: '12px', bottom: 'auto' } : { bottom: `${placement.bottom}px` }),
         ['--outcome-details-max-h' as string]: `${placement.maxDetailsHeight}px`,
       }}
       role={outcome.tone === 'warn' ? 'alert' : 'status'}
@@ -274,6 +300,22 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
               data-testid="outcome-zoom-btn"
             >
               {tr("Show")}
+            </button>
+          )}
+          {outcome.copyText !== undefined && (
+            <button
+              type="button"
+              className="mini-btn outcome-btn"
+              // No focus on a click: Enter and Space keep repeating the measuring command.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                const text = outcome.copyText ?? '';
+                void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => setCopied(false));
+              }}
+              data-testid="outcome-copy-btn"
+              data-copy-text={outcome.copyText}
+            >
+              {copied ? `${tr('Copied')} ✓` : trFmt('Copy {value}', { value: outcome.copyText }, lang)}
             </button>
           )}
           {outcome.extraAction && (

@@ -1354,6 +1354,16 @@ export interface CommandActionOutcome {
   dimLayerMove?: { layer: string };
   /** Everything chosen is on these locked layers: the app offers one button that unlocks them (laast-lag-besked-01). */
   lockedLayers?: string[];
+  /**
+   * A DIST / AREA result (stregtype-indgang-01): the bar offers Copy with `copyText`, the number exactly as shown, and
+   * keeps clear of the measured `points`.
+   */
+  measure?: { copyText: string; points: Point2D[] };
+}
+
+/** The result bar for a finished DIST / AREA: the same line as the history, plus Copy. */
+function measureOutcome(cmd: 'DIST' | 'AREA', line: string, copyText: string, points: Point2D[]): CommandActionOutcome {
+  return { cmd, summary: line, tone: 'info', measure: { copyText, points } };
 }
 
 export interface CommandActionResult {
@@ -7624,11 +7634,11 @@ function handleCommandPointInner(
       const dy = worldPt.y - p1.y;
       const d = Math.hypot(dx, dy);
       const ang = normalizeAngle(Math.atan2(dy, dx)) * RAD2DEG;
+      const line = `DIST: Distance = ${d.toFixed(prec)} ${doc.settings.units} | Angle = ${ang.toFixed(2)}° | dX = ${dx.toFixed(prec)} | dY = ${dy.toFixed(prec)}`;
       return {
         nextState: null,
-        logs: [
-          `DIST: Distance = ${d.toFixed(prec)} ${doc.settings.units} | Angle = ${ang.toFixed(2)}° | dX = ${dx.toFixed(prec)} | dY = ${dy.toFixed(prec)}`,
-        ],
+        logs: [line],
+        outcome: measureOutcome('DIST', line, d.toFixed(prec), [p1, worldPt]),
       };
     }
 
@@ -7641,22 +7651,18 @@ function handleCommandPointInner(
           // along the arcs where the loop samples them (area-polylinjebuer-01).
           const area = getEntityMetrics(hit, doc).area ?? 0;
           const perim = fillLoopsPerimeter(hit);
-          return {
-            nextState: null,
-            logs: [hit.type === 'region'
-              ? `AREA (Region, ${hit.loops.length} boundary loop(s)): Area = ${area.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${perim.toFixed(prec)} ${doc.settings.units}`
-              : `AREA (Object): Area = ${area.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${perim.toFixed(prec)} ${doc.settings.units}`],
-          };
+          const line = hit.type === 'region'
+            ? `AREA (Region, ${hit.loops.length} boundary loop(s)): Area = ${area.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${perim.toFixed(prec)} ${doc.settings.units}`
+            : `AREA (Object): Area = ${area.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${perim.toFixed(prec)} ${doc.settings.units}`;
+          return { nextState: null, logs: [line], outcome: measureOutcome('AREA', line, area.toFixed(prec), [worldPt]) };
         }
         // The exact curve (bulge arcs, circle, ellipse, spline), the same numbers as Properties and LIST.
         const exact = closedEntityMeasure(hit);
         if (!exact) return { nextState: state, logs: ['AREA: Object is not a closed boundary.'] };
         const area = Math.abs(exact.signedArea);
         const perim = exact.length;
-        return {
-          nextState: null,
-          logs: [`AREA (Object): Area = ${area.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${perim.toFixed(prec)} ${doc.settings.units}`],
-        };
+        const line = `AREA (Object): Area = ${area.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${perim.toFixed(prec)} ${doc.settings.units}`;
+        return { nextState: null, logs: [line], outcome: measureOutcome('AREA', line, area.toFixed(prec), [worldPt]) };
       }
       const pts = [...state.points, worldPt];
       return {
@@ -9280,10 +9286,8 @@ function handleCommandInputInner(
       const a = polygonArea(state.points);
       let per = 0;
       for (let i = 0; i < state.points.length; i++) per += dist(state.points[i], state.points[(i + 1) % state.points.length]);
-      return {
-        nextState: null,
-        logs: [`AREA: Area = ${a.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${per.toFixed(prec)} ${doc.settings.units}`],
-      };
+      const line = `AREA: Area = ${a.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${per.toFixed(prec)} ${doc.settings.units}`;
+      return { nextState: null, logs: [line], outcome: measureOutcome('AREA', line, a.toFixed(prec), [...state.points]) };
     }
     if (state.name === 'STRETCH' && state.points.length === 2) {
       return {
@@ -10668,10 +10672,8 @@ function handleCommandInputInner(
       const a = polygonArea(state.points);
       let per = 0;
       for (let i = 0; i < state.points.length; i++) per += dist(state.points[i], state.points[(i + 1) % state.points.length]);
-      return {
-        nextState: null,
-        logs: [`AREA: Area = ${a.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${per.toFixed(prec)} ${doc.settings.units}`],
-      };
+      const line = `AREA: Area = ${a.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${per.toFixed(prec)} ${doc.settings.units}`;
+      return { nextState: null, logs: [line], outcome: measureOutcome('AREA', line, a.toFixed(prec), [...state.points]) };
     }
   }
 
