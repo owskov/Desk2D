@@ -5980,7 +5980,7 @@ body {
   width: 122px;
 }
 .nest-overview-table .col-ov-size {
-  width: 118px;
+  width: 128px;
   white-space: nowrap;
 }
 .nest-overview-table .col-ov-parts {
@@ -6221,12 +6221,13 @@ body {
   display: flex;
   align-items: center;
   gap: 4px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   flex: 1 1 200px;
   min-width: 0;
-  max-height: 54px;
-  overflow-y: auto;
+  overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: thin;
+  padding-bottom: 1px;
 }
 .nest-sheet-tab {
   border: 1px solid var(--border);
@@ -6236,6 +6237,8 @@ body {
   padding: 4px 8px;
   font-size: 11px;
   cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .nest-sheet-tab span {
   font-family: var(--font-mono);
@@ -6677,7 +6680,7 @@ body {
     min-height: 300px;
   }
   .nest-overview-table .col-ov-size {
-    width: 92px;
+    width: 112px;
   }
   .nest-overview-table .col-ov-mat {
     width: 96px;
@@ -6708,6 +6711,28 @@ body {
   .nest-studio-footer {
     padding: 6px 10px;
     gap: 6px;
+  }
+}
+@media (max-height: 820px) {
+  .nest-kpi-bar {
+    padding: 5px 10px;
+    gap: 5px;
+  }
+  .nest-kpi {
+    padding: 4px 8px;
+  }
+  .nest-preview-toolbar {
+    padding: 4px 10px;
+  }
+  .nest-overview-table-scroll {
+    max-height: 118px;
+  }
+  .nest-overview-row td {
+    padding: 3px 6px;
+  }
+  .nest-overview-totals {
+    padding: 3px 8px;
+    gap: 4px 6px;
   }
 }
 @media (max-height: 620px) {

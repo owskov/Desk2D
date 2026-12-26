@@ -4348,7 +4348,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     {previewResult?.remnant
                       ? __tr('Remnant used')
                       : activeSheetSummary
-                        ? formatUi(__tr('Sheet {n} Yield', 'tekstfejl'), { n: activeSheetSummary.sheetIndex + 1 })
+                        ? activeSheetSummary.material
+                          ? `${activeSheetSummary.material} · ${formatUi(__tr('Sheet {n} Yield', 'tekstfejl'), { n: (activeSheetSummary.materialSheetIndex ?? activeSheetSummary.sheetIndex) + 1 })}`
+                          : formatUi(__tr('Sheet {n} Yield', 'tekstfejl'), { n: activeSheetSummary.sheetIndex + 1 })
                         : __tr('Total Utilization', 'tekstfejl')}
                   </span>
                   <strong className="nest-kpi-val accent">{kpiUtil.toFixed(1)}%</strong>
@@ -4571,7 +4573,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                 </td>
                               )}
                               <td className="col-ov-size mono">
-                                {formatOverviewNumber(row.width, dimPrec, lang)} × {formatOverviewNumber(row.height, dimPrec, lang)} {doc.settings.units}
+                                {formatOverviewNumber(row.width, Math.abs(row.width - Math.round(row.width)) < 1e-4 ? 0 : dimPrec, lang)} × {formatOverviewNumber(row.height, Math.abs(row.height - Math.round(row.height)) < 1e-4 ? 0 : dimPrec, lang)} {doc.settings.units}
                               </td>
                               <td className="col-ov-parts">
                                 <div className="nest-ov-parts-list">
