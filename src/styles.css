@@ -10572,6 +10572,10 @@ body {
 .ailaser-linked-note { margin-left: 6px; font-size: 11px; color: #f59e0b; }
 [data-theme="light"] .ailaser-linked-note { color: #b45309; }
 .ailaser-heal-remembered { font-size: 11px; }
+.ailaser-heal-apply-what { font-size: 11px; max-width: 34em; }
+.ailaser-heal-apply-what.done { color: #22c55e; }
+[data-theme="light"] .ailaser-heal-apply-what.done { color: #15803d; }
+.bfs-save-hint { font-size: 11px; max-width: 30em; align-self: center; line-height: 1.25; }
 [data-theme="light"] .ailaser-heal-range { color: #b45309; }
 /* With a side panel (the Laser-Heal plan), the file list takes only the room its rows need, so the plan sits
    right under the files instead of below an empty block (UX test R1, 1920×1080). */

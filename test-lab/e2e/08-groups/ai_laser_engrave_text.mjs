@@ -49,6 +49,9 @@ export default {
     const applyToDrawing = async () => {
       const footer = page.getByTestId('bfs-apply-drawing');
       await ((await footer.count()) > 0 ? footer : page.getByTestId('ailaser-heal-apply')).click();
+      // Laser-Heal steps aside after Apply, even for one file (laser-heal-ux-01): close it from the bar.
+      await page.waitForFunction(() => !document.querySelector('[data-testid="batch-file-studio"]') || document.querySelector('[data-testid="bfs-peek-bar"]'), null, { timeout: 8000 });
+      if (await page.getByTestId('bfs-peek-close').isVisible().catch(() => false)) await page.getByTestId('bfs-peek-close').click();
     };
     const scorebar = async () => (await page.getByTestId('ailaser-scorebar').innerText()).replace(/\s+/g, ' ');
     try {

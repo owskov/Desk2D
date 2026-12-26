@@ -10978,5 +10978,14 @@
   "Also sets {field} in Rules & Output to: {value}": "Também define {field} em Regras e saída como: {value}",
   "Set by the plan: \"{rule}\" is unticked": "Definido pelo plano: \"{rule}\" está desmarcada",
   "Smooth over-detailed curves": "Suavizar curvas demasiado detalhadas",
-  "Add stencil bridges to loose inner islands": "Adicionar pontes de estêncil a ilhas interiores soltas"
+  "Add stencil bridges to loose inner islands": "Adicionar pontes de estêncil a ilhas interiores soltas",
+  "Your other files are still in the studio.": "Seus outros arquivos continuam no estúdio.",
+  "Closes the studio. What you applied stays in the drawing.": "Fecha o estúdio. O que você aplicou fica no desenho.",
+  "Close the studio": "Fechar o estúdio",
+  "Already in your drawing. Ctrl+Z takes it out again.": "Já está no seu desenho. Ctrl+Z retira de novo.",
+  "Puts the cleaned lines in your drawing in place of the old ones. Ctrl+Z undoes it.": "Coloca as linhas limpas no seu desenho no lugar das antigas. Ctrl+Z anula.",
+  "Adds the cleaned file to your drawing, beside what is there. Ctrl+Z undoes it.": "Adiciona o arquivo limpo ao seu desenho, ao lado do que já existe. Ctrl+Z anula.",
+  "Applied to your drawing: red = CUT, blue = SCORE, green = ENGRAVE. Ctrl+Z undoes it.": "Aplicado ao seu desenho: vermelho = CUT, azul = SCORE, verde = ENGRAVE. Ctrl+Z anula.",
+  "Save writes the ticked files as new laser files. Your drawing is not changed.": "Salvar grava os arquivos marcados como novos arquivos laser. Seu desenho não muda.",
+  "The drawing the Illustrator → Laser studio was opened on has been closed, and with it what you applied there. Apply now adds to the drawing that is open now. Ctrl+Z undoes it.": "O desenho em que o estúdio Illustrator → Laser foi aberto foi fechado, e com ele o que você aplicou lá. Aplicar adiciona agora ao desenho que está aberto. Ctrl+Z anula."
 }

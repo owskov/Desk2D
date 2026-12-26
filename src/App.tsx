@@ -2168,7 +2168,7 @@ export const App: React.FC = () => {
   const [engraveTabId, setEngraveTabId] = useState<string | null>(null);
   // Drawing tab the Illustrator → Laser studio was opened on: "Back to the studio" returns to it.
   const [aiLaserTabId, setAiLaserTabId] = useState<string | null>(null);
-  const [aiLaserNotice, setAiLaserNotice] = useState<{ id: number; text: string } | null>(null);
+  const [aiLaserNotice, setAiLaserNotice] = useState<{ id: number; text: string; resetApplied?: boolean } | null>(null);
   const returnToAiLaserTab = () => {
     if (aiLaserTabId === null || aiLaserTabId === currentTabIdRef.current) return;
     const index = tabsRef.current.findIndex((t) => t.tabId === aiLaserTabId);
@@ -2179,7 +2179,8 @@ export const App: React.FC = () => {
     // Its drawing was closed meanwhile: the studio now works on the open drawing — say so (council R2).
     setAiLaserTabId(currentTabIdRef.current);
     // Shown inside the studio, which comes back right now — a canvas notice would sit behind it (council R3).
-    setAiLaserNotice((n) => ({ id: (n?.id ?? 0) + 1, text: trUi('The drawing the Illustrator → Laser studio was opened on has been closed — Apply now adds to the drawing that is open now. Ctrl+Z undoes it.', uiLang) }));
+    // What was applied went away with that drawing: no row stays marked as applied (laser-heal-ux-01).
+    setAiLaserNotice((n) => ({ id: (n?.id ?? 0) + 1, text: trUi('The drawing the Illustrator → Laser studio was opened on has been closed, and with it what you applied there. Apply now adds to the drawing that is open now. Ctrl+Z undoes it.', uiLang), resetApplied: true }));
   };
   const [dialogTab, setDialogTab] = useState<string | undefined>(undefined);
   // CNC / CAM Studio → 2D Nesting with the router's gap, or the earlier nest to repeat with it (cam-tommer-afstand-01).

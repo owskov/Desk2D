@@ -10978,5 +10978,14 @@
   "Also sets {field} in Rules & Output to: {value}": "Zet ook {field} onder Regels & uitvoer op: {value}",
   "Set by the plan: \"{rule}\" is unticked": "Ingesteld door het plan: \"{rule}\" staat uit",
   "Smooth over-detailed curves": "Overgedetailleerde krommen gladmaken",
-  "Add stencil bridges to loose inner islands": "Sjabloonbruggen op losse binneneilanden plaatsen"
+  "Add stencil bridges to loose inner islands": "Sjabloonbruggen op losse binneneilanden plaatsen",
+  "Your other files are still in the studio.": "Je andere bestanden staan nog in de studio.",
+  "Closes the studio. What you applied stays in the drawing.": "Sluit de studio. Wat je hebt toegepast, blijft in de tekening.",
+  "Close the studio": "Studio sluiten",
+  "Already in your drawing. Ctrl+Z takes it out again.": "Staat al in je tekening. Ctrl+Z haalt het er weer uit.",
+  "Puts the cleaned lines in your drawing in place of the old ones. Ctrl+Z undoes it.": "Zet de opgeschoonde lijnen in je tekening in plaats van de oude. Ctrl+Z maakt het ongedaan.",
+  "Adds the cleaned file to your drawing, beside what is there. Ctrl+Z undoes it.": "Voegt het opgeschoonde bestand toe aan je tekening, naast wat er al staat. Ctrl+Z maakt het ongedaan.",
+  "Applied to your drawing: red = CUT, blue = SCORE, green = ENGRAVE. Ctrl+Z undoes it.": "Toegepast op je tekening: rood = CUT, blauw = SCORE, groen = ENGRAVE. Ctrl+Z maakt het ongedaan.",
+  "Save writes the ticked files as new laser files. Your drawing is not changed.": "Opslaan schrijft de aangevinkte bestanden als nieuwe laserbestanden. Je tekening verandert niet.",
+  "The drawing the Illustrator → Laser studio was opened on has been closed, and with it what you applied there. Apply now adds to the drawing that is open now. Ctrl+Z undoes it.": "De tekening waarop de Illustrator → Laser-studio werd geopend, is gesloten, en daarmee wat je daar hebt toegepast. Toepassen voegt nu toe aan de tekening die nu open is. Ctrl+Z maakt het ongedaan."
 }

@@ -11045,5 +11045,14 @@
   "Also sets {field} in Rules & Output to: {value}": "Kurallar ve çıktı içindeki {field} ayarını da şuna getirir: {value}",
   "Set by the plan: \"{rule}\" is unticked": "Plan tarafından ayarlandı: \"{rule}\" işaretli değil",
   "Smooth over-detailed curves": "Aşırı ayrıntılı eğrileri yumuşat",
-  "Add stencil bridges to loose inner islands": "Serbest iç adalara şablon köprüleri ekle"
+  "Add stencil bridges to loose inner islands": "Serbest iç adalara şablon köprüleri ekle",
+  "Your other files are still in the studio.": "Diğer dosyalarınız hâlâ stüdyoda.",
+  "Closes the studio. What you applied stays in the drawing.": "Stüdyoyu kapatır. Uyguladıklarınız çizimde kalır.",
+  "Close the studio": "Stüdyoyu kapat",
+  "Already in your drawing. Ctrl+Z takes it out again.": "Zaten çiziminizde. Ctrl+Z geri çıkarır.",
+  "Puts the cleaned lines in your drawing in place of the old ones. Ctrl+Z undoes it.": "Temizlenmiş çizgileri eskilerin yerine çiziminize koyar. Ctrl+Z geri alır.",
+  "Adds the cleaned file to your drawing, beside what is there. Ctrl+Z undoes it.": "Temizlenmiş dosyayı çiziminize, mevcut olanın yanına ekler. Ctrl+Z geri alır.",
+  "Applied to your drawing: red = CUT, blue = SCORE, green = ENGRAVE. Ctrl+Z undoes it.": "Çiziminize uygulandı: kırmızı = CUT, mavi = SCORE, yeşil = ENGRAVE. Ctrl+Z geri alır.",
+  "Save writes the ticked files as new laser files. Your drawing is not changed.": "Kaydet, işaretli dosyaları yeni lazer dosyaları olarak yazar. Çiziminiz değişmez.",
+  "The drawing the Illustrator → Laser studio was opened on has been closed, and with it what you applied there. Apply now adds to the drawing that is open now. Ctrl+Z undoes it.": "Illustrator → Lazer stüdyosunun açıldığı çizim kapatıldı ve onunla birlikte orada uyguladıklarınız da. Uygula artık şu anda açık olan çizime ekler. Ctrl+Z geri alır."
 }

@@ -10978,5 +10978,14 @@
   "Also sets {field} in Rules & Output to: {value}": "Ustawia też {field} w Reguły i wyjście na: {value}",
   "Set by the plan: \"{rule}\" is unticked": "Ustawione przez plan: „{rule}” jest odznaczone",
   "Smooth over-detailed curves": "Wygładź zbyt szczegółowe krzywe",
-  "Add stencil bridges to loose inner islands": "Dodaj mostki szablonowe do luźnych wysp wewnętrznych"
+  "Add stencil bridges to loose inner islands": "Dodaj mostki szablonowe do luźnych wysp wewnętrznych",
+  "Your other files are still in the studio.": "Pozostałe pliki są nadal w studiu.",
+  "Closes the studio. What you applied stays in the drawing.": "Zamyka studio. To, co zastosowano, zostaje w rysunku.",
+  "Close the studio": "Zamknij studio",
+  "Already in your drawing. Ctrl+Z takes it out again.": "Już jest w rysunku. Ctrl+Z usuwa to ponownie.",
+  "Puts the cleaned lines in your drawing in place of the old ones. Ctrl+Z undoes it.": "Wstawia oczyszczone linie do rysunku w miejsce starych. Ctrl+Z cofa.",
+  "Adds the cleaned file to your drawing, beside what is there. Ctrl+Z undoes it.": "Dodaje oczyszczony plik do rysunku, obok tego, co już jest. Ctrl+Z cofa.",
+  "Applied to your drawing: red = CUT, blue = SCORE, green = ENGRAVE. Ctrl+Z undoes it.": "Zastosowano w rysunku: czerwony = CUT, niebieski = SCORE, zielony = ENGRAVE. Ctrl+Z cofa.",
+  "Save writes the ticked files as new laser files. Your drawing is not changed.": "Zapisz zapisuje zaznaczone pliki jako nowe pliki laserowe. Rysunek się nie zmienia.",
+  "The drawing the Illustrator → Laser studio was opened on has been closed, and with it what you applied there. Apply now adds to the drawing that is open now. Ctrl+Z undoes it.": "Rysunek, na którym otwarto studio Illustrator → Laser, został zamknięty, a z nim to, co tam zastosowano. Zastosuj dodaje teraz do rysunku, który jest teraz otwarty. Ctrl+Z cofa."
 }

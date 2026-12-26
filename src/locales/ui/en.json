@@ -10978,5 +10978,14 @@
   "Also sets {field} in Rules & Output to: {value}": "Also sets {field} in Rules & Output to: {value}",
   "Set by the plan: \"{rule}\" is unticked": "Set by the plan: \"{rule}\" is unticked",
   "Smooth over-detailed curves": "Smooth over-detailed curves",
-  "Add stencil bridges to loose inner islands": "Add stencil bridges to loose inner islands"
+  "Add stencil bridges to loose inner islands": "Add stencil bridges to loose inner islands",
+  "Your other files are still in the studio.": "Your other files are still in the studio.",
+  "Closes the studio. What you applied stays in the drawing.": "Closes the studio. What you applied stays in the drawing.",
+  "Close the studio": "Close the studio",
+  "Already in your drawing. Ctrl+Z takes it out again.": "Already in your drawing. Ctrl+Z takes it out again.",
+  "Puts the cleaned lines in your drawing in place of the old ones. Ctrl+Z undoes it.": "Puts the cleaned lines in your drawing in place of the old ones. Ctrl+Z undoes it.",
+  "Adds the cleaned file to your drawing, beside what is there. Ctrl+Z undoes it.": "Adds the cleaned file to your drawing, beside what is there. Ctrl+Z undoes it.",
+  "Applied to your drawing: red = CUT, blue = SCORE, green = ENGRAVE. Ctrl+Z undoes it.": "Applied to your drawing: red = CUT, blue = SCORE, green = ENGRAVE. Ctrl+Z undoes it.",
+  "Save writes the ticked files as new laser files. Your drawing is not changed.": "Save writes the ticked files as new laser files. Your drawing is not changed.",
+  "The drawing the Illustrator → Laser studio was opened on has been closed, and with it what you applied there. Apply now adds to the drawing that is open now. Ctrl+Z undoes it.": "The drawing the Illustrator → Laser studio was opened on has been closed, and with it what you applied there. Apply now adds to the drawing that is open now. Ctrl+Z undoes it."
 }

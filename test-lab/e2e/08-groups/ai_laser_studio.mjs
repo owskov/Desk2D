@@ -1196,6 +1196,9 @@ export default {
         const applyBtn = page.locator('[data-testid="ailaser-heal-apply"]');
         assert(await applyBtn.isEnabled(), 'Expected Apply plan to drawing enabled for open drawing');
         await applyBtn.click();
+        // One file: Laser-Heal steps aside (laser-heal-ux-01); the bar closes the studio without asking, as the
+        // applied drawing is the result.
+        await page.getByTestId('bfs-peek-close').click();
         await studio.waitFor({ state: 'detached', timeout: 5000 });
         await ctx.waitRaf(page);
         await ctx.waitRaf(page);
@@ -1407,7 +1410,24 @@ export default {
           const gapsInput = page.locator('[data-testid="ailaser-heal-value-gaps"]');
           await gapsInput.click({ clickCount: 3 });
           await page.keyboard.type('0.1');
+          // laser-heal-ux-01: the plan says what Apply does, and Save says it leaves the drawing alone.
+          const what = (await page.getByTestId('ailaser-heal-apply-what').innerText()).trim();
+          assert(/Adds the cleaned file to your drawing, beside what is there\. Ctrl\+Z undoes it\./.test(what), `Apply must say what it does for a file: "${what}"`);
+          const saveHint = (await page.getByTestId('bfs-save-hint').innerText()).trim();
+          assert(/Save writes the ticked files as new laser files\. Your drawing is not changed\./.test(saveHint), `Save must say what it does: "${saveHint}"`);
           await page.locator('[data-testid="ailaser-heal-apply"]').click();
+          // One file: the studio steps aside with the colours explained, a way back and a way out.
+          await page.locator('[data-testid="bfs-peek-bar"]').waitFor({ state: 'visible', timeout: 8000 });
+          const peek1 = (await page.getByTestId('bfs-peek-text').innerText()).trim();
+          assert(/^Applied to your drawing: red = CUT, blue = SCORE, green = ENGRAVE\. Ctrl\+Z undoes it\.$/.test(peek1), `Peek bar after one file: "${peek1}"`);
+          assert(await page.getByTestId('bfs-peek-back').isVisible(), 'One file applied: a way back to the studio');
+          await page.getByTestId('bfs-peek-back').click();
+          await studio.waitFor({ state: 'visible', timeout: 4000 });
+          const done = (await page.getByTestId('ailaser-heal-apply-what').innerText()).trim();
+          assert(/Already in your drawing/.test(done) && (await page.getByTestId('ailaser-heal-apply').isDisabled()), `Back in the studio the applied file says it is in the drawing: "${done}"`);
+          await page.keyboard.press('Escape');
+          const discard = page.locator('[data-testid="bfs-confirm-discard"]');
+          if (await discard.isVisible().catch(() => false)) await discard.click();
           await studio.waitFor({ state: 'detached', timeout: 8000 });
           await ctx.waitRaf(page);
           await ctx.waitRaf(page);
@@ -1525,6 +1545,47 @@ export default {
         },
       );
 
+      // laser-heal-ux-01: a result that went away with its closed drawing tab must not stand as applied.
+      await ctx.recordStep(
+        'Laser-Heal: a result lost with its closed drawing is no longer marked as applied',
+        'blank -> Illustrator -> Laser -> drop SVG -> Apply plan (studio steps aside) -> New drawing -> close the first drawing (Discard) -> Illustrator -> Laser -> notice, Apply available again -> Esc',
+        'AILASER (Laser-Heal)',
+        async () => {
+          await ctx.startBlankViaRibbon(page);
+          const tabIndexA = await page.evaluate(() => [...document.querySelectorAll('.doc-tab')].indexOf(document.querySelector('.doc-tab.active')));
+          assert(tabIndexA >= 0, 'No active drawing tab');
+          await openAilaser();
+          await page.locator('[data-testid="bfs-file-input"]').setInputFiles({
+            name: 'laser-heal-demo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(LASER_HEAL_DEMO_SVG, 'utf8'),
+          });
+          await page.locator('[data-testid="bfs-row"]', { hasText: 'laser-heal-demo' }).first().click();
+          await waitHealReady();
+          await page.locator('[data-testid="ailaser-heal-apply"]').click();
+          await page.locator('[data-testid="bfs-peek-bar"]').waitFor({ state: 'visible', timeout: 8000 });
+          assert((await summary()).entityCount > 0, 'Apply plan put the result in the first drawing');
+          await page.getByTestId('ribbon-new').click();
+          await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 0, null, { timeout: 8000 });
+          const tabCount = await page.locator('.doc-tab').count();
+          await page.locator('.doc-tab').nth(tabIndexA).locator('.doc-tab-close').click();
+          await page.getByTestId('confirm-dialog-confirm').click();
+          await page.waitForFunction((n) => document.querySelectorAll('.doc-tab').length === n - 1, tabCount, { timeout: 4000 });
+          await openAilaser();
+          const banner = (await page.getByTestId('bfs-banner').innerText()).trim();
+          assert(/has been closed, and with it what you applied there/.test(banner), `The studio must say the applied result went away: "${banner}"`);
+          await page.locator('[data-testid="bfs-row"]', { hasText: 'laser-heal-demo' }).first().click();
+          await waitHealReady();
+          const what = (await page.getByTestId('ailaser-heal-apply-what').innerText()).trim();
+          assert(!/Already in your drawing/.test(what), `The row must not stand as applied after its drawing was closed: "${what}"`);
+          assert(await page.getByTestId('ailaser-heal-apply').isEnabled(), 'Apply plan is available again for the open drawing');
+          await page.keyboard.press('Escape');
+          const discard = page.locator('[data-testid="bfs-confirm-discard"]');
+          if (await discard.isVisible().catch(() => false)) await discard.click();
+          await page.locator('[data-testid="batch-file-studio"]').waitFor({ state: 'detached', timeout: 4000 });
+          assert((await summary()).entityCount === 0, 'The new drawing is untouched');
+          return `Applied in the first drawing, closed it from its tab; the studio came back saying so, the file is not marked applied and Apply works on the open drawing`;
+        },
+      );
+
       await ctx.recordStep(
         'Laser-Heal Zero Findings: Clear Message, Not Silent Success',
         'Tools -> Illustrator -> Laser -> drop clean SVG -> plan says no problems -> text-only file (nothing to cut) -> add demo -> Apply plan (studio steps aside) -> Tools -> Illustrator -> Laser (back) -> Esc',
@@ -1616,6 +1677,7 @@ export default {
           assert(c.microHoles === 2 && c.slits === 1 && c.dust === 0, `Plan must cover only the selection: ${JSON.stringify(c)}`);
           const undo0 = (await summary()).undoDepth;
           await page.locator('[data-testid="ailaser-heal-apply"]').click();
+          await page.getByTestId('bfs-peek-close').click();
           await studio.waitFor({ state: 'detached', timeout: 5000 });
           await ctx.waitRaf(page);
           const doc1 = await ctx.getActiveDoc(page);

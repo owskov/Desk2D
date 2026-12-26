@@ -10978,5 +10978,14 @@
   "Also sets {field} in Rules & Output to: {value}": "Setzt auch {field} unter Regeln & Ausgabe auf: {value}",
   "Set by the plan: \"{rule}\" is unticked": "Vom Plan gesetzt: \"{rule}\" ist abgewählt",
   "Smooth over-detailed curves": "Überdetaillierte Kurven glätten",
-  "Add stencil bridges to loose inner islands": "Schablonenstege an losen inneren Inseln setzen"
+  "Add stencil bridges to loose inner islands": "Schablonenstege an losen inneren Inseln setzen",
+  "Your other files are still in the studio.": "Ihre anderen Dateien sind noch im Studio.",
+  "Closes the studio. What you applied stays in the drawing.": "Schließt das Studio. Was Sie angewendet haben, bleibt in der Zeichnung.",
+  "Close the studio": "Studio schließen",
+  "Already in your drawing. Ctrl+Z takes it out again.": "Bereits in Ihrer Zeichnung. Ctrl+Z nimmt es wieder heraus.",
+  "Puts the cleaned lines in your drawing in place of the old ones. Ctrl+Z undoes it.": "Setzt die bereinigten Linien anstelle der alten in Ihre Zeichnung. Ctrl+Z macht es rückgängig.",
+  "Adds the cleaned file to your drawing, beside what is there. Ctrl+Z undoes it.": "Fügt die bereinigte Datei neben dem Vorhandenen in Ihre Zeichnung ein. Ctrl+Z macht es rückgängig.",
+  "Applied to your drawing: red = CUT, blue = SCORE, green = ENGRAVE. Ctrl+Z undoes it.": "Auf Ihre Zeichnung angewendet: Rot = CUT, Blau = SCORE, Grün = ENGRAVE. Ctrl+Z macht es rückgängig.",
+  "Save writes the ticked files as new laser files. Your drawing is not changed.": "Speichern schreibt die angehakten Dateien als neue Laserdateien. Ihre Zeichnung bleibt unverändert.",
+  "The drawing the Illustrator → Laser studio was opened on has been closed, and with it what you applied there. Apply now adds to the drawing that is open now. Ctrl+Z undoes it.": "Die Zeichnung, auf der das Illustrator → Laser-Studio geöffnet wurde, ist geschlossen und damit auch, was Sie dort angewendet haben. Anwenden fügt jetzt zur gerade geöffneten Zeichnung hinzu. Ctrl+Z macht es rückgängig."
 }

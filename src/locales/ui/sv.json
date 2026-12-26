@@ -10978,5 +10978,14 @@
   "Also sets {field} in Rules & Output to: {value}": "Sätter också {field} under Regler och utdata till: {value}",
   "Set by the plan: \"{rule}\" is unticked": "Satt av planen: \"{rule}\" är avbockad",
   "Smooth over-detailed curves": "Jämna ut överdetaljerade kurvor",
-  "Add stencil bridges to loose inner islands": "Sätt schablonbryggor på lösa inre öar"
+  "Add stencil bridges to loose inner islands": "Sätt schablonbryggor på lösa inre öar",
+  "Your other files are still in the studio.": "Dina andra filer finns kvar i studion.",
+  "Closes the studio. What you applied stays in the drawing.": "Stänger studion. Det du har utfört stannar i ritningen.",
+  "Close the studio": "Stäng studion",
+  "Already in your drawing. Ctrl+Z takes it out again.": "Redan i din ritning. Ctrl+Z tar bort det igen.",
+  "Puts the cleaned lines in your drawing in place of the old ones. Ctrl+Z undoes it.": "Sätter de rensade linjerna i din ritning i stället för de gamla. Ctrl+Z ångrar.",
+  "Adds the cleaned file to your drawing, beside what is there. Ctrl+Z undoes it.": "Lägger till den rensade filen i din ritning, bredvid det som finns där. Ctrl+Z ångrar.",
+  "Applied to your drawing: red = CUT, blue = SCORE, green = ENGRAVE. Ctrl+Z undoes it.": "Utfört på din ritning: röd = CUT, blå = SCORE, grön = ENGRAVE. Ctrl+Z ångrar.",
+  "Save writes the ticked files as new laser files. Your drawing is not changed.": "Spara skriver de markerade filerna som nya laserfiler. Din ritning ändras inte.",
+  "The drawing the Illustrator → Laser studio was opened on has been closed, and with it what you applied there. Apply now adds to the drawing that is open now. Ctrl+Z undoes it.": "Ritningen som Illustrator → Laser-studion öppnades på har stängts, och med den det du utförde där. Utför lägger nu till i ritningen som är öppen nu. Ctrl+Z ångrar."
 }

@@ -111,7 +111,7 @@ export interface AiToLaserDialogProps {
   /** App's park state (see `onPeekChange`); false again brings the studio back. */
   peeking?: boolean;
   /** A message from the App shown inside the studio (see BatchFileStudio `notice`). */
-  notice?: { id: number; text: string } | null;
+  notice?: { id: number; text: string; resetApplied?: boolean } | null;
   /** Drawing Undo / Redo, so Ctrl+Z / Ctrl+Y work inside the studio after an Apply. */
   onUndo?: () => void;
   onRedo?: () => void;
@@ -578,6 +578,13 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
    * again instead of stale (council R3).
    */
   const appliedDrawingRows = useRef(new Map<string, { snap: readonly unknown[]; after: readonly unknown[] | null; undone: boolean }>());
+  // laser-heal-ux-01: the drawing tab that held the applied results was closed — nothing counts as applied any more.
+  const resetNoticeId = props.notice?.resetApplied ? props.notice.id : null;
+  const seenResetRef = useRef<number | null>(null);
+  if (resetNoticeId !== null && seenResetRef.current !== resetNoticeId) {
+    seenResetRef.current = resetNoticeId;
+    appliedDrawingRows.current.clear();
+  }
   for (const row of appliedDrawingRows.current.values()) {
     if (row.after === null) {
       // The Apply has not reached the drawing yet (a render can come first): only its arrival sets `after`.
@@ -1654,6 +1661,15 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             >
               {tr("Apply plan to drawing")}
             </button>
+            {item && (
+              <span className={`ailaser-heal-apply-what ${api?.applied ? 'done' : 'bfs-dim'}`} data-testid="ailaser-heal-apply-what">
+                {api?.applied
+                  ? tr("Already in your drawing. Ctrl+Z takes it out again.")
+                  : item.source.kind === 'custom'
+                    ? tr("Puts the cleaned lines in your drawing in place of the old ones. Ctrl+Z undoes it.")
+                    : tr("Adds the cleaned file to your drawing, beside what is there. Ctrl+Z undoes it.")}
+              </span>
+            )}
             {item && api && api.itemCount > 1 && (
               <span className="ailaser-heal-target bfs-dim" data-testid="ailaser-heal-target">
                 {trFmt("Applies to: {v0}", { v0: item.fileName }, uiLang)}
@@ -1672,6 +1688,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       id: 'ai-to-laser',
       title: tr("Illustrator → Laser Studio (.ai files to laser cut)"),
       subtitle: tr("Convert complex .ai, .svg, or .pdf files into 100% laser-ready CUT / SCORE / ENGRAVE files without losing detail."),
+      saveHint: heal ? tr("Save writes the ticked files as new laser files. Your drawing is not changed.") : undefined,
       emptyHint: (
         <>
           {tr("Drop one or more Adobe Illustrator")} <b>.ai</b> {tr("files (or")} <b>.svg / .pdf / .dxf</b>{tr(") here — or click")} <b>{tr("+ Add Files…")}</b> {tr("for automatic cleanup, island bridging, micro-gap closing, smooth arc fitting, and 1-click DXF/SVG export.")}
@@ -1793,6 +1810,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       applyToDrawing: {
         label: heal ? tr("Apply plan to drawing") : tr("Apply to Drawing"),
         allowUploadedFiles: true,
+        // laser-heal-ux-01: after Apply the studio steps aside even for one file, with a way back.
+        stayAfterApply: heal,
+        appliedHint: heal ? tr("Applied to your drawing: red = CUT, blue = SCORE, green = ENGRAVE. Ctrl+Z undoes it.") : undefined,
         // With Laser-Heal (Preview) the plan's button is the one commit action (UX test R1: two buttons did the same).
         footerButton: !heal,
         canApply: (item) =>
@@ -1818,7 +1838,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
           onApplyDocRef.current(
             (d) => applyAiLaserKeepingLeftOut(d, r, { scopeIds: scopeIds ? new Set(scopeIds) : null, append, placeBeside: append }),
             summary,
-            { notice: ctx.itemCount <= 1 && item.note.trim() === '' },
+            // The studio closes after this Apply (Core, one file): the App confirms it on the canvas. Laser-Heal steps
+            // aside instead and says it in its own bar.
+            { notice: !heal && ctx.itemCount <= 1 && item.note.trim() === '' },
           );
         },
       },

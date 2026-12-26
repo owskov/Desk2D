@@ -11046,5 +11046,14 @@
   "Also sets {field} in Rules & Output to: {value}": "同时把“规则与输出”中的 {field} 设为：{value}",
   "Set by the plan: \"{rule}\" is unticked": "由计划设置：“{rule}”未勾选",
   "Smooth over-detailed curves": "平滑过度细节的曲线",
-  "Add stencil bridges to loose inner islands": "为松散内岛添加镂空连接桥"
+  "Add stencil bridges to loose inner islands": "为松散内岛添加镂空连接桥",
+  "Your other files are still in the studio.": "您的其他文件仍在工作室中。",
+  "Closes the studio. What you applied stays in the drawing.": "关闭工作室。已应用的内容保留在图纸中。",
+  "Close the studio": "关闭工作室",
+  "Already in your drawing. Ctrl+Z takes it out again.": "已在您的图纸中。Ctrl+Z 可再次移除。",
+  "Puts the cleaned lines in your drawing in place of the old ones. Ctrl+Z undoes it.": "用清理后的线替换图纸中的旧线。Ctrl+Z 可撤销。",
+  "Adds the cleaned file to your drawing, beside what is there. Ctrl+Z undoes it.": "把清理后的文件添加到图纸中，放在现有内容旁边。Ctrl+Z 可撤销。",
+  "Applied to your drawing: red = CUT, blue = SCORE, green = ENGRAVE. Ctrl+Z undoes it.": "已应用到图纸：红色 = CUT，蓝色 = SCORE，绿色 = ENGRAVE。Ctrl+Z 可撤销。",
+  "Save writes the ticked files as new laser files. Your drawing is not changed.": "“保存”会把勾选的文件写成新的激光文件。您的图纸不会改变。",
+  "The drawing the Illustrator → Laser studio was opened on has been closed, and with it what you applied there. Apply now adds to the drawing that is open now. Ctrl+Z undoes it.": "打开 Illustrator → 激光工作室时所在的图纸已关闭，您在其中应用的内容也随之关闭。“应用”现在会添加到当前打开的图纸中。Ctrl+Z 可撤销。"
 }
