@@ -23,6 +23,7 @@ import {
   GDT_SYMBOL_CHAR,
   GdtSymbol,
   InsertEntity,
+  getEntityById,
   getEntityMetrics,
   getLayer,
   isIsoLinkMember,
@@ -309,10 +310,10 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   }, [doc, selected]);
   // A dimension attached to a linked iso view measures the drawn (projected) length: say so where it is edited.
   const dimOnIsoView = useMemo(() => {
-    if (!single || single.type !== 'dimension') return false;
-    const byId = new Map(doc.entities.map((e) => [e.id, e]));
+    // Drawings without linked views (almost all) skip the lookup; the shared id index serves the others.
+    if (!single || single.type !== 'dimension' || !doc.isoLinks?.length) return false;
     return [single.assocRef1, single.assocRef2, single.assocRef3].some((r) => {
-      const t = r && byId.get(r.entityId);
+      const t = r ? getEntityById(doc, r.entityId) : undefined;
       return !!t && isIsoLinkMember(t);
     });
   }, [doc, single]);
