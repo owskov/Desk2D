@@ -110,6 +110,8 @@ export const SUITE07_MODAL_CLI_COMMANDS = [
   'STDPART',
   'TILEDPLOT',
   'AILASER',
+  // Laser-Heal (Preview): the same studio with the plan; opened with Preview on like FINGERBOX.
+  'LASERHEAL',
   'FINGERBOX',
 ];
 

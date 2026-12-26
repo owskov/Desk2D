@@ -63,6 +63,7 @@ import {
   nextFreeDesignator,
   detectFillArea,
   insertFillInDrawOrder,
+  resolveBuiltInHatchPattern,
   groupSelectedFillAreas,
   matchLoopsToSources,
   normalizeFillLoops,
@@ -1510,6 +1511,7 @@ const UX_POINT_PICK_COMMAND: Readonly<Record<string, string>> = {
   'array-center': 'ARRAY',
   'block-base': 'BLOCK',
   'mtext-point': 'MTEXT',
+  'plot-window': 'PLOT',
 };
 
 /**
@@ -1530,7 +1532,7 @@ function tryHandleUxPointPickInput(state: ActiveCommandState, rawInput: string, 
     nextState: state,
     logs: [
       // The command is spelled out so the history-translation guard sees each line (historyUndoLines.test.ts).
-      `Invalid input "${typed}" for ${cmd === 'BLOCK' ? 'BLOCK' : cmd === 'MTEXT' ? 'MTEXT' : 'ARRAY'}.`,
+      `Invalid input "${typed}" for ${cmd === 'BLOCK' ? 'BLOCK' : cmd === 'MTEXT' ? 'MTEXT' : cmd === 'PLOT' ? 'PLOT' : 'ARRAY'}.`,
       historyLine('{cmd}: Click the point on the drawing, or type x,y, @dx,dy from the point in the fields, or distance<angle. Esc cancels.', { cmd }),
     ],
   };
@@ -2070,21 +2072,31 @@ function mirrorSelection(
   for (const e of d.entities) {
     if (e.type === 'arc' && ids.has(e.id)) mirroredArcIds.add(e.id);
   }
-  const entities = d.entities.map((e) => {
+  const mirroredFills: CadEntity[] = [];
+  const entities: CadEntity[] = [];
+  for (const e of d.entities) {
     if (ids.has(e.id)) {
       const m = mirrorEntity(e, p1, p2);
-      return m.type === 'dimension' ? swapMirroredArcDimRefs(m, mirroredArcIds) : m;
+      const out = m.type === 'dimension' ? swapMirroredArcDimRefs(m, mirroredArcIds) : m;
+      if (out.type === 'hatch' || out.type === 'gradient') {
+        mirroredFills.push(out);
+      } else {
+        entities.push(out);
+      }
+      continue;
     }
     if (e.type === 'dimension') {
       if (shouldMirrorAssociatedDim(e, d, ids)) {
-        return swapMirroredArcDimRefs(mirrorEntity(e, p1, p2), mirroredArcIds);
+        entities.push(swapMirroredArcDimRefs(mirrorEntity(e, p1, p2), mirroredArcIds));
+        continue;
       }
       if (mirroredArcIds.size > 0) {
-        return swapMirroredArcDimRefs(e, mirroredArcIds);
+        entities.push(swapMirroredArcDimRefs(e, mirroredArcIds));
+        continue;
       }
     }
-    return e;
-  });
+    entities.push(e);
+  }
   let layouts = d.layouts;
   if (mirroredArcIds.size > 0) {
     let layoutsChanged = false;
@@ -2103,7 +2115,10 @@ function mirrorSelection(
     });
     if (layoutsChanged) layouts = nextLayouts;
   }
-  const nextDoc: CadDocument = { ...d, entities, layouts };
+  let nextDoc: CadDocument = { ...d, entities, layouts };
+  for (const fill of mirroredFills) {
+    nextDoc = { ...nextDoc, entities: insertFillInDrawOrder(nextDoc, fill) };
+  }
   const moved = rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc, ids).doc;
   const identity = new Map<string, string>();
   for (const id of ids) identity.set(id, id);
@@ -3675,18 +3690,46 @@ export function cursorValueKind(state: ActiveCommandState | null | undefined): C
 }
 
 /**
- * Two-corner rectangular box steps where the cursor fields show Width and Height in drawing units
- * instead of diagonal polar length and angle (rektangel-dyn-felter-01 / K2).
- * LINE, PLINE, WIPEOUT (multi-vertex polygon) and other point steps keep polar distance and angle.
+ * Two-corner rectangular box steps asking for the opposite corner:
+ * - Cursor fields show Width and Height in drawing units instead of diagonal polar length and angle (rektangel-dyn-felter-01 / K2).
+ * - POLAR, ORTHO and Isometric angle locks are suppressed via `snapDocForCommandStep` so opposite corners follow the cursor freely
+ *   while OSNAP, OTrack and Grid Snap keep working (pdf-vindue-polar-01).
+ * LINE, PLINE, WIPEOUT, polygonal XCLIP/IMAGECLIP (`mode === 'POLY'`) and other directional steps keep POLAR/ORTHO.
  */
 export function isRectSizeStep(state: ActiveCommandState | null | undefined): boolean {
-  if (!state || state.pointModifier || state.mode || state.points.length !== 1) return false;
+  if (!state || state.pointModifier || state.points.length !== 1) return false;
+  if (state.name === 'UX_PICK' && state.mode === 'plot-window' && state.step === 1) return true;
+  if (state.mode) return false;
   return (
     (state.name === 'RECTANG' && state.step === 1) ||
     (state.name === 'PDFCLIP' && state.step === 1) ||
     ((state.name === 'XCLIP' || state.name === 'IMAGECLIP') && state.step === 1) ||
     (state.name === 'ZOOM' && state.step === 1)
   );
+}
+
+/**
+ * Single source of truth for per-command snap overrides before `resolveSnap`:
+ * Two-corner rectangular steps (`isRectSizeStep`) turn off POLAR, ORTHO and Isometric angle locks so
+ * the opposite corner is never snapped to a 45° square or collapsed onto an axis, while OSNAP, OTrack
+ * and Grid Snap remain active.
+ */
+export function snapDocForCommandStep(
+  doc: CadDocument,
+  state: ActiveCommandState | null | undefined,
+): CadDocument {
+  if (!isRectSizeStep(state)) return doc;
+  const s = doc.settings;
+  if (!s.polar && !s.ortho && !s.isometricSnap) return doc;
+  return {
+    ...doc,
+    settings: {
+      ...s,
+      polar: false,
+      ortho: false,
+      isometricSnap: false,
+    },
+  };
 }
 
 /** Local rotation (radians) of the rectangular box being drawn (RECTANG Rotation + UCS rotation; 0 for axis-aligned boxes). */
@@ -6177,12 +6220,14 @@ function handleCommandPointInner(
       const hasAnySingleAssoc = assocIds.some((id) => id !== null);
       const hasAnyGroupAssoc = Boolean(assocLoopGroups?.some((g) => g !== null && g.length > 0));
       const hasAnyAssoc = hasAnySingleAssoc || hasAnyGroupAssoc;
-      const customPatName = state.pendingText;
+      const builtInPending = resolveBuiltInHatchPattern(state.pendingText);
+      const customPatName = builtInPending ? undefined : state.pendingText;
+      const activePattern = builtInPending ?? doc.settings.hatchPattern;
       const ent: CadEntity = {
         ...base(),
         type: 'hatch',
         loops,
-        pattern: doc.settings.hatchPattern,
+        pattern: activePattern,
         scale: doc.settings.hatchScale,
         angle: doc.settings.hatchAngle + ucsRotationDeg(doc.ucs),
         islandMode,
@@ -6196,7 +6241,7 @@ function handleCommandPointInner(
         docPatch: (d) => ({ ...d, entities: insertFillInDrawOrder(d, ent, assocIds) }),
         pushUndo: true,
         logs: [
-          `HATCH: Created ${customPatName ?? doc.settings.hatchPattern} hatch (${loops.length} loop${loops.length > 1 ? 's' : ''}${
+          `HATCH: Created ${customPatName ?? activePattern} hatch (${loops.length} loop${loops.length > 1 ? 's' : ''}${
             detected.usedGapBridge ? ', gap-bridged' : ''
           }${hasAnyAssoc ? ', associative' : ''}).`,
         ],
@@ -10102,6 +10147,14 @@ function handleCommandInputInner(
       };
     }
     if (state.mode === 'WAIT_PAT') {
+      const builtIn = resolveBuiltInHatchPattern(trimmed);
+      if (builtIn) {
+        return {
+          nextState: { ...state, mode: undefined, pendingText: undefined, prompt: `HATCH (Pattern=${builtIn}) Pick internal point:` },
+          docPatch: (d) => ({ ...d, settings: { ...d.settings, hatchPattern: builtIn } }),
+          logs: [`HATCH: Active pattern set to "${builtIn}".`],
+        };
+      }
       return {
         nextState: { ...state, mode: undefined, pendingText: trimmed, prompt: `HATCH (Pattern=${trimmed}) Pick internal point:` },
         logs: [`HATCH: Active custom .PAT pattern set to "${trimmed}".`],

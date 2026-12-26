@@ -154,8 +154,34 @@ export default {
         const tab = await help.locator('.help-tabs [role="tab"]').first().innerText();
         assert(!/\(0\)/.test(tab), `The functions tab must count the Preview answer: ${tab}`);
         assert(/^Only with Preview features: /.test(await page.getByTestId('help-live').innerText()), 'The live answer must name the Preview tool');
+        const turnOnBtn = card.getByTestId('help-turn-on-preview');
+        assert(await turnOnBtn.isVisible(), 'Preview-off card must offer the existing Turn on Preview button');
         await page.keyboard.press('Escape');
-        return 'gd&t → Preview note, no dead button, counted and announced';
+        return 'gd&t → Preview note, Turn on Preview button, no dead Show/Start button, counted and announced';
+      });
+
+      await ctx.recordStep('F1 Help', 'Preview off, exact search »splitparts«', 'Shows SPLITPARTS on top (never REGEN/UCS) and Turn on Preview enables it', async () => {
+        await openHelp();
+        await search('splitparts');
+        assert(await card.getAttribute('data-cmd') === 'SPLITPARTS', `»splitparts« must show SPLITPARTS, got ${await card.getAttribute('data-cmd')}`);
+        assert(await help.getByRole('heading', { name: 'Best answer' }).count() === 0, 'No unrelated Core tool may stand as Best answer');
+        const firstRowCmd = await help.locator('.help-fn-main .help-fn-row').first().getAttribute('data-cmd');
+        assert(firstRowCmd === 'SPLITPARTS', `First row must be SPLITPARTS, got ${firstRowCmd}`);
+        assert(await help.locator('.help-fn-row[data-cmd="REGEN"]').count() === 0 || await help.locator('.help-fn-section:not(details) .help-fn-row[data-cmd="REGEN"]').count() === 0, 'REGEN must not appear in top sections for splitparts');
+        const turnOnBtn = card.getByTestId('help-turn-on-preview');
+        assert((await turnOnBtn.innerText()).trim() === 'Turn on Preview', `Expected Turn on Preview button, got ${await turnOnBtn.innerText()}`);
+        await turnOnBtn.click();
+        await card.getByTestId('help-show-on-ribbon').waitFor({ state: 'visible', timeout: 3000 });
+        assert(await card.getAttribute('data-cmd') === 'SPLITPARTS', 'After turning Preview on, SPLITPARTS card stays shown');
+        await page.keyboard.press('Escape');
+        // Turn Preview back off so the rest of the Core checks stay in Core mode.
+        await page.locator('[data-testid="ribbon-settings"]').click();
+        const toggle = page.locator('[data-testid="settings-preview-features-toggle"]');
+        await toggle.waitFor({ timeout: 4000 });
+        await toggle.uncheck();
+        await page.locator('.modal-footer .btn-primary').click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        return 'splitparts (Preview off) → SPLITPARTS on top, Turn on Preview enables it immediately';
       });
 
       await ctx.recordStep('F1 Help', 'Ribbon > Help, search »cleanup«', 'The cleanup tools on the Ribbon are found', async () => {

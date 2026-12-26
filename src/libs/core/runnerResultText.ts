@@ -183,6 +183,7 @@ const TEMPLATES: readonly Template[] = [
   [/^HATCH: (\d+) hatch\(es\) kept their new shape and are no longer associative: a boundary stayed in place \(locked, frozen, off or not selected\)\.$/,
     (m) => one(m[1], 'HATCH: 1 hatch kept its new shape and is no longer associative: a boundary stayed in place (locked, frozen, off or not selected).',
       'HATCH: {count} hatches kept their new shape and are no longer associative: a boundary stayed in place (locked, frozen, off or not selected).'), ['count']],
+  [/^HATCH: Active pattern set to (".*")\.$/s, 'HATCH: Active pattern set to {name}.', ['name']],
   [/^HATCH: Active custom \.PAT pattern set to (".*")\.$/s, 'HATCH: Active custom .PAT pattern set to {name}.', ['name']],
   [/^PLACEBLOCK: Block (".*") no longer exists in drawing\.$/s, 'PLACEBLOCK: Block {name} no longer exists in drawing.', ['name']],
   [re(`PLACEBLOCK: Placed (".*")(?: ([^"]+?))? at \\(${NUM}, ${NUM}\\), rot ${NUM}°, scale (.+)\\.`, 's'),
