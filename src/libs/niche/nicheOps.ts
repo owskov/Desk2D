@@ -51,7 +51,10 @@ import {
   WirePinRef,
   type AppLanguage,
   TEXT_DISPLAY_FONT_SCALE,
+  trFmt,
+  trUi,
 } from '@core/index';
+import { csvDelimiterForLang, decimalMarkForLang } from '@cam/nestSheetOverview';
 import { exportDocumentToSvg } from '@export/index';
 import { getSingleEntityContourTree, isCamPartCandidate } from '@cam/index';
 import { jointOutlines } from '@core/wallJoints';
@@ -82,7 +85,10 @@ export interface CutListRow {
   finishedLength?: number;
   finishedWidth?: number;
   kerfMm?: number;
+  /** Grain used to measure length / width (0 when the panel has none). */
   grainAngleDeg: number;
+  /** The panel has a fixed grain of its own (`cutListMeta.grainAngleDeg`); otherwise the cut list shows "—". */
+  grainFixed: boolean;
   quantity: number;
   areaM2: number;
   /** Closed contours (cut-outs) found inside this panel; they are listed here, never as separate panels. */
@@ -303,6 +309,7 @@ export function generateWoodworkingCutList(
       width,
       ...finished,
       grainAngleDeg: grainDeg,
+      grainFixed: typeof meta.grainAngleDeg === 'number' && Number.isFinite(meta.grainAngleDeg),
       quantity: qty,
       areaM2,
       holeCount: holesByPanel.get(e.id) ?? 0,
@@ -333,48 +340,108 @@ export function generateWoodworkingCutList(
   };
 }
 
-export function cutListToTableEntity(report: CutListReport, doc: CadDocument, position: Point2D, language: AppLanguage = 'en'): TableEntity {
-  const h = doc.settings.textHeight || 10;
+/**
+ * The cut list as the user sees it (table and CSV), in the UI language: names, material ("" = left open), thickness,
+ * size along / across the grain, grain ("—" = none), quantity, holes and area. A panel whose outline already holds the
+ * kerf (Box Maker) shows its finished size and its cut size in separate columns, so the kerf is added only once.
+ */
+function cutListCells(report: CutListReport, doc: CadDocument, language: AppLanguage): { header: string[]; rows: string[][]; title: string } {
   const inch = doc.settings.units === 'in' || doc.settings.units === 'ft';
   const lu = inch ? 'in' : 'mm';
   const au = inch ? 'ft²' : 'm²';
-  const danish = language === 'da';
+  const comma = decimalMarkForLang(language) === ',';
   const dec = inch ? 3 : Math.max(0, Math.min(2, doc.settings.precision ?? 1));
-  const displayNumber = (n: number) => danish ? String(n).replace('.', ',') : String(n);
+  // Never round a kerf away: 252.15 stays 252.15 even at one decimal, so the cut size never reads like the finished one.
+  const kerfDec = inch ? 4 : 2;
+  const withKerf = report.rows.some((r) => r.kerfMm !== undefined);
+  const displayNumber = (n: number) => comma ? String(n).replace('.', ',') : String(n);
   const displayArea = (m2: number) => displayNumber(inch ? Number((m2 * 10.7639).toFixed(2)) : m2);
-  const len = (mm: number) => {
-    const v = inch ? mm / 25.4 : mm;
-    return displayNumber(Number(v.toFixed(dec)));
-  };
-  const cells: string[][] = [
-    danish
-      ? ['Emne', 'Materiale', `Tyk. (${lu})`, `Længde (${lu})`, `Bredde (${lu})`, 'Åreretning', 'Antal', 'Huller', au]
-      : ['Part', 'Material', `Thk (${lu})`, `Length (${lu})`, `Width (${lu})`, 'Grain', 'Qty', 'Holes', au],
-    ...report.rows.map((r) => [
-      r.partName,
-      r.material,
-      len(r.thicknessMm),
-      len(r.length),
-      len(r.width),
-      `${r.grainAngleDeg}°`,
-      String(r.quantity),
-      String(r.holeCount),
-      displayArea(r.areaM2),
-    ]),
+  const len = (mm: number, d = dec) => displayNumber(Number((inch ? mm / 25.4 : mm).toFixed(d)));
+  const t = (text: string) => trUi(text, language, 'cutListTable');
+  const tf = (text: string, vars: Record<string, string | number>) => trFmt(text, vars, language, 'cutListTable');
+  const header = [
+    t('Part'),
+    t('Material'),
+    tf('Thk ({unit})', { unit: lu }),
+    ...(withKerf
+      ? [tf('Finished length ({unit})', { unit: lu }), tf('Finished width ({unit})', { unit: lu }), tf('Cut length ({unit})', { unit: lu }), tf('Cut width ({unit})', { unit: lu })]
+      : [tf('Length ({unit})', { unit: lu }), tf('Width ({unit})', { unit: lu })]),
+    t('Grain'),
+    t('Qty'),
+    t('Holes'),
+    au,
   ];
-  const part = danish ? (report.totalParts === 1 ? 'emne' : 'emner') : (report.totalParts === 1 ? 'part' : 'parts');
+  const rows = report.rows.map((r) => [
+    r.partName,
+    r.material,
+    len(r.thicknessMm),
+    ...(withKerf
+      ? [len(r.finishedLength ?? r.length, kerfDec), len(r.finishedWidth ?? r.width, kerfDec), len(r.length, kerfDec), len(r.width, kerfDec)]
+      : [len(r.length), len(r.width)]),
+    r.grainFixed ? `${displayNumber(r.grainAngleDeg)}°` : '—',
+    String(r.quantity),
+    String(r.holeCount),
+    displayArea(r.areaM2),
+  ]);
+  const kerfs = [...new Set(report.rows.map((r) => r.kerfMm).filter((k): k is number => k !== undefined))];
+  const stock = [report.material, `${len(report.thicknessMm)} ${lu}`].filter(Boolean).join(' ');
+  const parts = report.totalParts === 1 ? t('1 part') : tf('{count} parts', { count: report.totalParts });
+  const kerfNote = kerfs.length === 1 ? ` · ${tf('cut size = finished size + kerf {kerf} {unit}', { kerf: len(kerfs[0], inch ? 4 : 3), unit: lu })}` : '';
+  return { header, rows, title: `${t('Cut list')} — ${stock} · ${parts} · ${displayArea(report.totalAreaM2)} ${au}${kerfNote}` };
+}
+
+export function cutListToTableEntity(report: CutListReport, doc: CadDocument, position: Point2D, language: AppLanguage = 'en'): TableEntity {
+  const h = doc.settings.textHeight || 10;
+  const { header, rows, title } = cutListCells(report, doc, language);
+  const cells = [header, ...rows];
+  const withKerf = header.length > 9;
   return {
     ...makeBaseProps(doc),
     type: 'table',
-    title: `${danish ? 'Skæreliste' : 'Cut list'} — ${report.material} ${len(report.thicknessMm)} ${lu} · ${report.totalParts} ${part} · ${displayArea(report.totalAreaM2)} ${au}`,
+    title,
     position: { ...position },
     rows: cells.length,
-    cols: 9,
-    colWidths: [h * 12, h * 10, h * 6, h * 8, h * 8, h * 6, h * 5, h * 6, h * 7],
+    cols: header.length,
+    colWidths: withKerf
+      ? [h * 12, h * 10, h * 6, h * 9, h * 9, h * 9, h * 9, h * 6, h * 5, h * 6, h * 7]
+      : [h * 12, h * 10, h * 6, h * 8, h * 8, h * 6, h * 5, h * 6, h * 7],
     rowHeights: cells.map(() => h * 2),
     cells,
     textHeight: h,
   };
+}
+
+/**
+ * The cut list as a CSV file that opens right in Excel in the UI language: UTF-8 with BOM (so ø, ü, ° and m² survive),
+ * `;` between columns and decimal commas where the language writes decimals with a comma (da, de …), `,` and points
+ * otherwise. Same columns and numbers as the table. `report.csv` (scripts, MCP) keeps its own fixed format.
+ */
+export function cutListToExcelCsv(report: CutListReport, doc: CadDocument, language: AppLanguage = 'en'): string {
+  const { header, rows, title } = cutListCells(report, doc, language);
+  return excelCsv([[title], header, ...rows], language);
+}
+
+/** The placed cut-list table (as the user may have edited it) as the same Excel CSV, in the language it was made in. */
+export function cutListTableToExcelCsv(table: TableEntity): string {
+  const lang = (table.cutList?.language ?? 'en') as AppLanguage;
+  return excelCsv([...(table.title ? [[table.title]] : []), ...table.cells], lang);
+}
+
+function excelCsv(lines: readonly (readonly string[])[], language: AppLanguage): string {
+  const sep = csvDelimiterForLang(language);
+  const cell = (v: string) => {
+    let c = String(v ?? '');
+    if (/^[=+\-@\t\r]/.test(c) && !/^-?\d/.test(c)) c = `'${c}`;
+    return c.includes(sep) || /["\r\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c;
+  };
+  return '\uFEFF' + lines.map((r) => r.map(cell).join(sep)).join('\r\n') + '\r\n';
+}
+
+/** File name for the cut list CSV: plain letters, digits, spaces and dashes only. */
+export function cutListCsvFileName(doc: CadDocument, language: AppLanguage = 'en'): string {
+  const base = (doc.name || 'drawing').replace(/\.[a-z0-9]{2,4}$/i, '');
+  const word = trUi('Cut list', language, 'cutListTable');
+  return `${`${base} ${word}`.replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim() || 'cut list'}.csv`;
 }
 
 // ============================================================================

@@ -1272,12 +1272,18 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     }
     const plan = planKerfToolpaths(doc, partIds, width);
     const res = plan.result;
+    // Box Maker plates already are the cut path: they are never offset twice (kasse-skaereliste-nest-01).
+    const alreadyKerfNote = plan.alreadyKerfIds.length > 0
+      ? tr('Box Maker plates already include the kerf and are cut as drawn (not offset again).', 'Plader fra Æskegeneratoren har allerede skærebredden med og skæres, som de er tegnet (ikke kompenseret igen).')
+      : '';
     if (!kerfPlanChangesDoc(plan)) {
       setStatusMsg(
-        res.collapsedIds.length > 0
-          ? camNoToolpathsText(res.collapsedIds.length, width, units, uiLang)
-          : tr('No closed outlines in scope.', 'Ingen lukkede omrids i det valgte område.'),
-        'warn',
+        plan.alreadyKerfIds.length > 0 && plan.sourceIds.length === 0
+          ? alreadyKerfNote
+          : res.collapsedIds.length > 0
+            ? camNoToolpathsText(res.collapsedIds.length, width, units, uiLang)
+            : tr('No closed outlines in scope.', 'Ingen lukkede omrids i det valgte område.'),
+        plan.alreadyKerfIds.length > 0 && plan.sourceIds.length === 0 ? 'ok' : 'warn',
       );
       return;
     }

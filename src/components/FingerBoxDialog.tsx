@@ -38,11 +38,20 @@ interface Props {
 
 const FIELD_ORDER: readonly FingerBoxField[] = ['width', 'depth', 'height', 'thickness', 'kerf', 'fingerWidth'];
 
+/** "Fixed grain" is remembered across sessions (off until the user turns it on: MDF, acrylic and card have no grain). */
+const FIXED_GRAIN_KEY = 'desk2d.fingerBox.fixedGrain';
+function readFixedGrain(): boolean {
+  try { return window.localStorage.getItem(FIXED_GRAIN_KEY) === '1'; } catch { return false; }
+}
+function writeFixedGrain(on: boolean): void {
+  try { window.localStorage.setItem(FIXED_GRAIN_KEY, on ? '1' : '0'); } catch { /* private mode: remembered for this session only */ }
+}
+
 export const FingerBoxDialog: React.FC<Props> = ({ doc, onClose, onStartPlaceEntities }) => {
   const { tr, trFmt } = useUiI18n();
   const units = doc.settings.units;
   const draft = useDialogDraft<{ params: FingerBoxParams }>(FINGER_BOX_DRAFT_KEY);
-  const [params, setParams] = usePanelState<FingerBoxParams>(() => draft.params ?? (lastParams?.units === units ? lastParams.params : null) ?? defaultFingerBoxParams(units));
+  const [params, setParams] = usePanelState<FingerBoxParams>(() => draft.params ?? (lastParams?.units === units ? lastParams.params : null) ?? { ...defaultFingerBoxParams(units), fixedGrain: readFixedGrain() });
   const [placeError, setPlaceError] = useState('');
   const fieldRefs = useRef<Partial<Record<FingerBoxField, HTMLInputElement | null>>>({});
   const result = useMemo(() => buildFingerBox(params, units), [params, units]);
@@ -192,6 +201,9 @@ export const FingerBoxDialog: React.FC<Props> = ({ doc, onClose, onStartPlaceEnt
           {numberField('fingerWidth', 0)}
         </div>
         <label className="check-inline"><input type="checkbox" checked={params.lid} onChange={(e) => set({ lid: e.target.checked })} />{tr('With lid (closed box, 6 plates)')}</label>
+        <label className="check-inline" title={tr('For wood and veneer: every plate gets grain 0° (around the box on the walls, along the width on bottom and lid), and nesting lays it along the sheet’s grain. Leave it off for MDF, acrylic and card: the plates may then turn freely and use less sheet.')}>
+          <input type="checkbox" checked={params.fixedGrain === true} onChange={(e) => { writeFixedGrain(e.target.checked); set({ fixedGrain: e.target.checked }); }} />{tr('Fixed grain direction (wood)')}
+        </label>
         <p className="prop-hint">{tr('Kerf is the width the beam or bit removes. The outlines already include it — set the kerf offset in your laser software to 0. Make a test cut to measure it.')}</p>
       </div>
       <div className="fbox-preview-col">
@@ -231,7 +243,7 @@ export const FingerBoxDialog: React.FC<Props> = ({ doc, onClose, onStartPlaceEnt
       </div>
     </div>
     <div className="modal-footer">
-      <button type="button" className="btn-secondary" onClick={() => setParams(defaultFingerBoxParams(units))}>{tr('Reset values')}</button>
+      <button type="button" className="btn-secondary" onClick={() => setParams({ ...defaultFingerBoxParams(units), fixedGrain: params.fixedGrain })}>{tr('Reset values')}</button>
       <span style={{ flex: 1 }} />
       <button type="button" className="btn-secondary" data-cancel onClick={onClose}>{tr('Cancel')}</button>
       <button type="button" className="btn-primary" onClick={place}>{tr('Place on Canvas →')}</button>

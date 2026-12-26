@@ -96,6 +96,16 @@ export function nestPartGrainDeg(part: Pick<ExtractedNestPart, 'outerEntities'>)
   return found.size === 1 ? [...found][0] : undefined;
 }
 
+/** Kerf already in the part's outline (drawing units, Box Maker plates), or undefined. */
+export function nestPartKerf(part: Pick<ExtractedNestPart, 'outerEntities'>): number | undefined {
+  const found = new Set<number>();
+  for (const e of part.outerEntities) {
+    const k = e.cutListMeta?.kerf;
+    if (typeof k === 'number' && Number.isFinite(k) && k > 0) found.add(k);
+  }
+  return found.size === 1 ? [...found][0] : undefined;
+}
+
 /** The two turns that lay a part's grain parallel to the sheet grain (the second is the first + 180°). */
 export function grainRotationsDeg(grainDeg: number, sheetGrain: NestSheetGrain = 'x'): number[] {
   const norm = (d: number) => Math.round((((d % 360) + 360) % 360) * 1e6) / 1e6 % 360;
@@ -477,6 +487,8 @@ export interface NestSheetPartCount {
   width: number;
   height: number;
   count: number;
+  /** Kerf already in the part's outline (`cutListMeta.kerf`, Box Maker): width / height are then the cut size. */
+  kerf?: number;
 }
 
 export interface NestSheetSummary {
@@ -7920,6 +7932,7 @@ function nestParts2DOnClock(
           width: p.width,
           height: p.height,
           count: 1,
+          ...(nestPartKerf(p) !== undefined ? { kerf: nestPartKerf(p) } : {}),
         });
       }
     }

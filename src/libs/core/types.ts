@@ -1010,6 +1010,8 @@ export interface WipeoutEntity extends BaseEntity {
 
 export interface TableEntity extends BaseEntity {
   type: 'table';
+  /** Made by CUTLIST, in this UI language: its CSV opens in Excel in that language (BOM, separator, decimal mark). */
+  cutList?: { language: string };
   position: Point2D; // top-left corner
   rows: number;
   cols: number;

@@ -30,6 +30,7 @@ import {
   findNonPartSuspects,
   fitPartLabelInContour,
   formatOverviewArea,
+  formatFinishedAndCutSize,
   formatOverviewNumber,
   isNonCuttingLayer,
   layoutNestSheetTitle,
@@ -46,6 +47,9 @@ import {
   NEST_MAX_PART_QTY,
   NEST_PART_ROTATION_OPTIONS,
   NEST_ROTATION_PRESETS,
+  grainRotationsDeg,
+  nestPartGrainDeg,
+  nestPartKerf,
   nestParts2D,
   nestTimeBudgetMs,
   nestWorkerTimeoutMs,
@@ -71,6 +75,7 @@ import {
   type NestRememberedPartState,
   type NestResult,
   type NestRotationPresetId,
+  type NestSheetGrain,
   type NestNonPartSuspect,
   type NestOpenOutline,
   type SkippedNestEntity,
@@ -158,6 +163,8 @@ interface NestDialogDraft {
   marginStr: string;
   kerfStr: string;
   rotationPreset: NestRotationPresetId;
+  /** Grain of the stock sheet, for parts with a fixed grain. */
+  sheetGrain?: NestSheetGrain;
   quality: NestQuality;
   gravity: NestGravity;
   allowPartInHole: boolean;
@@ -791,6 +798,16 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
   // Optimization strategy settings
   const [rotationPreset, setRotationPreset] = usePanelState<NestRotationPresetId>(restored?.rotationPreset ?? recalled?.rotationPreset ?? '90');
+  // Parts with a fixed grain lie along the sheet's grain (default along X); shown only when there are such parts.
+  const [sheetGrain, setSheetGrain] = usePanelState<NestSheetGrain>(restored?.sheetGrain ?? recalled?.sheetGrain ?? 'x');
+  const grainByPartId = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const p of composite.parts) {
+      const g = nestPartGrainDeg(p);
+      if (g !== undefined) m.set(p.id, g);
+    }
+    return m;
+  }, [composite.parts]);
   const [quality, setQuality] = usePanelState<NestQuality>(restored?.quality ?? recalled?.quality ?? 'balanced');
   const [gravity, setGravity] = usePanelState<NestGravity>(restored?.gravity ?? recalled?.gravity ?? 'bottom-left');
   const [allowPartInHole, setAllowPartInHole] = usePanelState(restored?.allowPartInHole ?? recalled?.allowPartInHole ?? true);
@@ -860,6 +877,18 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const [qtyDrafts, setQtyDrafts] = usePanelState<Record<string, string>>({});
   const [partRot, setPartRot] = usePanelState<Record<string, NestPartRotOverride>>(
     () => restored?.partRot ?? initialReconciled?.partRot ?? {},
+  );
+  /** The user's own rotation on a row turns a part with a fixed grain across the sheet's grain (it is still used). */
+  const againstGrain = useCallback((partId: string, ov: NestPartRotOverride) => {
+    const g = grainByPartId.get(partId);
+    const angles = resolvePartRotationOverrideAngles(ov);
+    if (g === undefined || !angles) return false;
+    const ok = grainRotationsDeg(g, sheetGrain).map((a) => Math.round(a * 1000));
+    return angles.some((a) => !ok.includes(Math.round((((a % 360) + 360) % 360) * 1000)));
+  }, [grainByPartId, sheetGrain]);
+  const againstGrainCount = useMemo(
+    () => composite.parts.filter((p) => againstGrain(p.id, partRot[p.id] ?? 'auto')).length,
+    [composite.parts, againstGrain, partRot],
   );
   const [partCustomNames, setPartCustomNames] = usePanelState<Record<string, string>>(
     () => restored?.partCustomNames ?? initialReconciled?.partCustomNames ?? {},
@@ -992,6 +1021,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       kerfStr,
       fillSheetMode,
       rotationPreset,
+      sheetGrain,
       quality,
       gravity,
       allowPartInHole,
@@ -1018,6 +1048,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     kerfStr,
     fillSheetMode,
     rotationPreset,
+    sheetGrain,
     quality,
     gravity,
     allowPartInHole,
@@ -1473,6 +1504,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       kerfAllowance,
       allowedRotationsDeg: NEST_ROTATION_PRESETS[rotationPreset].angles,
       partRotationsDeg,
+      ...(grainByPartId.size > 0 ? { sheetGrain } : {}),
       quantities,
       drawSheetFrames: remnantOk ? false : drawSheetFrames,
       drawSheetLabels,
@@ -1515,6 +1547,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       sheetMargin,
       kerfAllowance,
       rotationPreset,
+      grainByPartId.size > 0 ? `grain:${sheetGrain}` : '-',
       quality,
       gravity,
       allowPartInHole,
@@ -1575,6 +1608,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     remnantOk,
     resolveBlocks,
     rotationPreset,
+    sheetGrain,
+    grainByPartId,
     sheetH,
     sheetMargin,
     sheetW,
@@ -2793,6 +2828,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       marginStr,
       kerfStr,
       rotationPreset,
+      sheetGrain,
       quality,
       gravity,
       allowPartInHole,
@@ -3282,6 +3318,30 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   ))}
                 </select>
               </label>
+              {grainByPartId.size > 0 && (
+                <label
+                  className="nest-inline-field nest-sheet-grain"
+                  data-testid="nest-sheet-grain"
+                  title={__tr("Parts with a fixed grain lie with their grain along the sheet's grain (turned 180° at most), whatever the default rotation. A part that cannot lie that way is left out with the reason. Your own rotation on a row still wins.")}
+                >
+                  <span>
+                    {grainByPartId.size === 1
+                      ? __tr('1 part has a fixed grain · sheet grain')
+                      : __trFmt('{count} parts have a fixed grain · sheet grain', { count: grainByPartId.size })}
+                  </span>
+                  {againstGrainCount > 0 && (
+                    <span className="nest-against-grain" role="status">
+                      {againstGrainCount === 1
+                        ? __tr('⚠ 1 part turned against its grain by your own rotation')
+                        : __trFmt('⚠ {count} parts turned against their grain by your own rotation', { count: againstGrainCount })}
+                    </span>
+                  )}
+                  <select aria-label={__tr('Sheet grain')} value={sheetGrain} onChange={(e) => setSheetGrain(e.target.value as NestSheetGrain)}>
+                    <option value="x">{__tr('Along X (sheet width)')}</option>
+                    <option value="y">{__tr('Along Y (sheet height)')}</option>
+                  </select>
+                </label>
+              )}
               <div className="nest-inline-field">
                 <span>{__tr("Quality")}</span>
                 <div className="nest-seg-group" role="group" aria-label={__tr("Optimization Quality")}>
@@ -4012,9 +4072,15 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                     )}
                                   </div>
                                   <div className="nest-part-sub">
+                                    {nestPartKerf(part) !== undefined ? (
+                                      <span className="nest-part-dims" data-testid="nest-part-finished-cut">
+                                        {formatFinishedAndCutSize(part.width, part.height, nestPartKerf(part)!, doc.settings.units, lang)}
+                                      </span>
+                                    ) : (
                                     <span className="nest-part-dims">
-                                      {part.width.toFixed(dimPrec)} × {part.height.toFixed(dimPrec)} {doc.settings.units}
+                                      {formatOverviewNumber(part.width, dimPrec, lang)} × {formatOverviewNumber(part.height, dimPrec, lang)} {doc.settings.units}
                                     </span>
+                                    )}
                                     {part.holes.length > 0 && (
                                       <span className="nest-tag" data-holes={part.holes.length}>
                                         {part.holes.length === 1
@@ -4156,7 +4222,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                 }}
                                 data-testid="nest-part-rot"
                                 data-row={rowIdx}
-                                className={`nest-cell-select ${rotOv !== 'auto' ? 'overridden' : ''}`}
+                                className={`nest-cell-select ${rotOv !== 'auto' ? 'overridden' : ''}${againstGrain(part.id, rotOv) ? ' against-grain' : ''}`}
+                                title={againstGrain(part.id, rotOv) ? __tr('Your rotation goes against the fixed grain of this part: it is used as you chose.') : undefined}
                                 aria-label={__trFmt('Rotation for {name}', { name: showPartLabel(part.label) })}
                                 value={rotOv}
                                 onFocus={() => setFocusedCell({ partId: part.id, col: 'rot' })}

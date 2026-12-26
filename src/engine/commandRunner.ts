@@ -1450,6 +1450,8 @@ export interface CommandActionResult {
   zoomAction?: 'extents' | 'all' | 'previous' | { window: [Point2D, Point2D]; onlyIfClipped?: boolean; restoreViewOnUndo?: boolean } | { factor: number };
   /** Open this (already normalized, safe-scheme) hyperlink in a new browser tab (GOTOURL › Open link). */
   openUrl?: string;
+  /** Save this text file for the user (CUTLIST › Save CSV), through the same save / download path as other exports. */
+  downloadFile?: { name: string; mime: string; text: string };
   exportAction?:
     | 'new'
     | 'dwg'

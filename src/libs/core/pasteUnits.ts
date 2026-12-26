@@ -143,8 +143,13 @@ function scaleBaseUnitMeta<T extends CadEntity>(e: T, f: number): T {
       sheetBox: { x: sb.x * f, y: sb.y * f, w: sb.w * absF, h: sb.h * absF },
     };
   }
-  if (e.cutListMeta && e.cutListMeta.thickness !== undefined) {
-    e.cutListMeta = { ...e.cutListMeta, thickness: e.cutListMeta.thickness * absF };
+  if (e.cutListMeta && (e.cutListMeta.thickness !== undefined || e.cutListMeta.kerf !== undefined)) {
+    const m = e.cutListMeta;
+    e.cutListMeta = {
+      ...m,
+      ...(m.thickness !== undefined ? { thickness: m.thickness * absF } : {}),
+      ...(m.kerf !== undefined ? { kerf: m.kerf * absF } : {}),
+    };
   }
   return e;
 }

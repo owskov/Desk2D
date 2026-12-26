@@ -2,10 +2,19 @@
  * kasse-skaereliste-nest-01: a box from the Box Maker keeps its plate names, thickness, sizes and grain all the
  * way through the cut list and nesting. A 6 mm box with lid, inside 240 × 160 × 100 mm, kerf 0.15 mm.
  */
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { loadAppLanguage } from '@core/i18n';
 import { createBlankDocument, mirrorEntity, rotateEntity, type CadDocument, type PolylineEntity } from '@core/index';
-import { generateWoodworkingCutList } from '@niche/nicheOps';
-import { extractNestableParts, grainRotationsDeg, nestParts2D } from '@cam/nestingEngine';
+import { cutListCsvFileName, cutListToExcelCsv, generateWoodworkingCutList } from '@niche/nicheOps';
+import { formatFinishedAndCutSize } from '@cam/nestSheetOverview';
+import { parseSpreadsheetPaste } from '@cam/nestingBatch';
+import { commandFileHistoryLine, writtenHistoryLine } from '@core/historyMessage';
+import { catalogPrompt, promptTemplate } from '@core/commandPromptText';
+import { startCommand } from '../../engine/commandRunner';
+import { buildSheetLocalExportDocument, extractNestableParts, grainRotationsDeg, nestParts2D } from '@cam/nestingEngine';
+import { exportDocumentToGcode, planKerfToolpaths } from '@cam/camOps';
+import { parseDxf } from '@dxf/parser';
+import { writeDxf } from '@dxf/writer';
 import { buildFingerBox, defaultFingerBoxParams, fingerBoxEntities } from './fingerBox';
 
 const NAMES = { bottom: 'Bund', top: 'Låg', front: 'Forside', back: 'Bagside', left: 'Venstre side', right: 'Højre side' } as const;
@@ -122,5 +131,121 @@ describe('FINGERBOX → CUTLIST → NEST (kasse-skaereliste-nest-01)', () => {
     expect([bottom.finishedLength, bottom.finishedWidth]).toEqual([241.3, 165.1]);
     expect([bottom.length, bottom.width]).toEqual([241.45, 165.25]);
     expect(bottom.kerfMm).toBe(0.152);
+  });
+});
+
+describe('the kerf is added once: NC file and DXF re-measured (kasse-skaereliste-nest-01)', () => {
+  const xyExtents = (gcode: string) => {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    let x = 0, y = 0;
+    for (const line of gcode.split(/\r?\n/)) {
+      if (!/^G0?1\b/.test(line)) continue;
+      const mx = /X(-?\d+(?:\.\d+)?)/.exec(line), my = /Y(-?\d+(?:\.\d+)?)/.exec(line);
+      if (mx) x = Number(mx[1]);
+      if (my) y = Number(my[1]);
+      if (!mx && !my) continue;
+      minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+    }
+    return { w: Number((maxX - minX).toFixed(4)), h: Number((maxY - minY).toFixed(4)) };
+  };
+
+  for (const units of ['mm', 'in'] as const) {
+    it(`NC: the cutter follows the box's cut path, never offset again (${units})`, () => {
+      const doc = boxDoc(units);
+      const bottom = doc.entities.find((e) => e.cutListMeta?.partName === 'Bund')!;
+      // KERFCOMP / CAM Studio step 3 leave Box Maker plates alone: they already are the cut path.
+      const plan = planKerfToolpaths(doc, [bottom.id], units === 'mm' ? 0.15 : 0.006);
+      expect(plan.alreadyKerfIds).toEqual([bottom.id]);
+      expect(plan.result.createdEntities).toHaveLength(0);
+      const out = exportDocumentToGcode(doc, [bottom.id], { cutDepth: units === 'mm' ? 6 : 0.25, holdingTabs: 0, leadInLength: 0, units });
+      expect(out.error).toBeUndefined();
+      expect(out.gcode).toContain(units === 'mm' ? 'G21' : 'G20');
+      const ext = xyExtents(out.gcode);
+      // Beam centre on the cut path: finished size + kerf (252 + 0.15 mm; 9.5 + 0.006 in), the kerf once.
+      if (units === 'mm') expect([ext.w, ext.h]).toEqual([252.15, 172.15]);
+      else expect([ext.w, ext.h]).toEqual([9.506, 6.506]);
+    });
+
+    it(`DXF: a nested sheet saved and opened again keeps the cut path, finished size and names (${units})`, () => {
+      const doc = boxDoc(units);
+      const sheet = units === 'mm' ? { w: 900, h: 600, gap: 5 } : { w: 36, h: 24, gap: 0.2 };
+      const res = nestParts2D(doc, doc.entities.map((e) => e.id), { sheetWidth: sheet.w, sheetHeight: sheet.h, spacing: sheet.gap, sheetMargin: sheet.gap });
+      expect(res.placedCount).toBe(6);
+      const sheetDoc = buildSheetLocalExportDocument(doc, res, 0)!.exportDoc;
+      const back = parseDxf(writeDxf(sheetDoc), 'kasse_nested_sheet_1.dxf');
+      const plates = back.entities.filter((e): e is PolylineEntity => e.type === 'polyline' && e.closed && e.vertices.length > 4);
+      expect(plates).toHaveLength(6);
+      const sizes = plates.map((p) => {
+        const xs = p.vertices.map((v) => v.x), ys = p.vertices.map((v) => v.y);
+        const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
+        return [Number(Math.max(w, h).toFixed(4)), Number(Math.min(w, h).toFixed(4))];
+      });
+      if (units === 'mm') expect(sizes).toContainEqual([252.15, 172.15]);
+      else expect(sizes).toContainEqual([9.506, 6.506]);
+      // The cut list of the reopened sheet: same finished and cut size when the file keeps the cut-list data.
+      const list = generateWoodworkingCutList(back);
+      const named = list.rows.filter((r) => r.kerfMm !== undefined);
+      if (named.length > 0) {
+        const b = list.rows.find((r) => r.partName === 'Bund')!;
+        expect([b.finishedLength, b.finishedWidth]).toEqual(units === 'mm' ? [252, 172] : [241.3, 165.1]);
+      }
+    });
+  }
+
+  beforeAll(async () => {
+    await loadAppLanguage('da');
+    await loadAppLanguage('de');
+  });
+
+  it('writes the cut list CSV for Excel in Danish and German: BOM, semicolons, decimal commas, finished and cut columns', () => {
+    const doc = boxDoc();
+    const report = generateWoodworkingCutList(doc);
+    const da = cutListToExcelCsv(report, doc, 'da');
+    expect(da.charCodeAt(0)).toBe(0xfeff);
+    const daLines = da.slice(1).split('\r\n');
+    expect(daLines[0]).toContain('Skæreliste');
+    expect(daLines[0]).toContain('skæremål = færdigmål + skærebredde 0,15 mm');
+    expect(daLines[1]).toBe('Emne;Materiale;Tyk. (mm);Færdig længde (mm);Færdig bredde (mm);Skæremål længde (mm);Skæremål bredde (mm);Åreretning;Antal;Huller;m²');
+    expect(daLines.find((l) => l.startsWith('Bund;'))).toMatch(/^Bund;;6;252;172;252,15;172,15;0°;1;0;/);
+    const de = cutListToExcelCsv(report, doc, 'de').slice(1).split('\r\n');
+    expect(de[1].split(';')[0]).toBe('Teil');
+    expect(de.find((l) => l.startsWith('Bund;'))).toContain(';252,15;172,15;');
+    const en = cutListToExcelCsv(report, doc, 'en').slice(1).split('\r\n');
+    expect(en.find((l) => l.startsWith('Bund,'))).toContain(',252.15,172.15,');
+    expect(cutListCsvFileName(doc, 'da')).toBe('kasse Skæreliste.csv');
+    // Without fixed grain the grain column says "—".
+    const free = cutListToExcelCsv(generateWoodworkingCutList(boxDoc('mm', false)), doc, 'da');
+    expect(free.split('\r\n').find((l) => l.startsWith('Bund;'))).toContain(';—;');
+  });
+
+  it('shows the new nesting, prompt and history texts in Danish', () => {
+    expect(formatFinishedAndCutSize(252.15, 172.15, 0.15, 'mm', 'da')).toBe('færdig 252 × 172 · skæremål 252,15 × 172,15 mm');
+    const doc = boxDoc();
+    const s0 = startCommand('CUTLIST', doc, new Set());
+    expect((s0.logs ?? []).join(' ')).toContain('Every panel has its own thickness');
+    const line = (s0.logs ?? []).find((l) => l.startsWith('CUTLIST: Every panel'))!;
+    expect(writtenHistoryLine(line, 'da')).toBe('CUTLIST: Hver plade har sin egen tykkelse (6 mm), og den beholdes. Materialet står åbent, medmindre du skriver et.');
+    expect(commandFileHistoryLine('KERFCOMP: 1 outline already includes the kerf (Box Maker) and is not offset again: CNC / CAM Studio cuts it as drawn. For another cutter width, make the box again with that kerf.', 'da'))
+      .toContain('Æskegeneratoren');
+    const place = 'CUTLIST (6 mm): Click where to place the table (top-left corner) [Save CSV/Cancel]:';
+    expect(promptTemplate(place)?.key).toBe('prompt.cutlist.clickWherePlace');
+    expect(catalogPrompt(place, 'da')).not.toBeNull();
+  });
+
+  it('reads the part and quantity columns of the cut list CSV back into the nesting part list (Danish and English)', () => {
+    const doc = boxDoc();
+    const report = generateWoodworkingCutList(doc);
+    for (const lang of ['da', 'en'] as const) {
+      const lines = cutListToExcelCsv(report, doc, lang).slice(1).split('\r\n').slice(1).filter(Boolean);
+      const sep = lang === 'da' ? ';' : ',';
+      const cols = lines.map((l) => l.split(sep));
+      const qtyCol = cols[0].length - 3;
+      // What Excel puts on the clipboard when the user copies the part and quantity columns.
+      const pasted = cols.map((c) => `${c[0]}\t${c[qtyCol]}`).join('\r\n');
+      const parsed = parseSpreadsheetPaste(pasted, 'qty');
+      expect(parsed.headerSkipped).toBe(true);
+      expect(parsed.invalidLines).toEqual([]);
+      expect(parsed.rows.map((r) => [r.rowLabel, r.qty])).toEqual(report.rows.map((r) => [r.partName, r.quantity]));
+    }
   });
 });

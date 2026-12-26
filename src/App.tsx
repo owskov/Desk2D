@@ -8602,6 +8602,7 @@ export const App: React.FC = () => {
         handleZoomFactor(res.zoomAction.factor);
       }
       if (res.openUrl) window.open(res.openUrl, '_blank', 'noopener,noreferrer');
+      if (res.downloadFile) void downloadBlobWithUsage(new Blob([res.downloadFile.text], { type: res.downloadFile.mime }), res.downloadFile.name, 'csv');
       if (res.exportAction === 'new') handleNewBlankDrawing();
       // Typed DXFOUT/DWGOUT/SVGOUT ask like the Ribbon after NEST (nest-eksport-rest User Test R1 B1).
       else if (res.exportAction === 'dwg') void exportWithNestChoice('dwg', (sheets) => handleExportDwg(sheets), 'DWGOUT');
