@@ -7,6 +7,7 @@ import { cleanDocumentForLaser, getDefaultLaserProfile } from '../laser/laserCle
 import { extractNestableParts } from '../cam/nestingEngine';
 import { prepareAiForLaser } from '../laser/aiToLaser';
 import { densifyCurvesForCutFile, exportDocumentToGcode, planKerfToolpaths } from '../cam/camOps';
+import { analyzeSplitParts, buildSplitPartDocument, createDefaultSplitProfile, resolveSplitPartsForExport } from '../export/partSplitter';
 import { generateWoodworkingCutList } from '../niche/nicheOps';
 
 function bracket() {
@@ -40,6 +41,28 @@ describe('Linked iso illustrations are not parts', () => {
     const { doc, memberIds } = bracket();
     expect(cleanDocumentForLaser(doc, getDefaultLaserProfile()).kept.map(e => e.id)).toEqual(['plate']);
     expect(cleanDocumentForLaser(doc, getDefaultLaserProfile(), { scopeIds: new Set(memberIds) }).kept).toHaveLength(0);
+  });
+
+  it('splits a plate with two holes into one full-sized DXF, even with its illustration nearby', () => {
+    const { part } = bracket();
+    for (const x of [20, 80]) {
+      part.entities.push({ ...makeBaseProps(part), id: 'hole' + x, type: 'circle', center: { x, y: 25 }, radius: 5 });
+    }
+    const ids = part.entities.map(e => e.id);
+    const prep = previewIsoLink(part, ids, 'iso-top');
+    const { doc, memberIds } = commitIsoLink(part, prep.link, { x: 115, y: 0 });
+    const profile = createDefaultSplitProfile();
+    const reference = analyzeSplitParts(part, profile).parts[0];
+    for (const entityIds of [undefined, [...ids, ...memberIds]]) {
+      const analysis = analyzeSplitParts(doc, profile, { entityIds });
+      expect(analysis.parts).toHaveLength(1);
+      expect(analysis.parts[0].bbox).toEqual(reference.bbox);
+      const [resolved] = resolveSplitPartsForExport(doc, analysis, profile);
+      const split = buildSplitPartDocument(doc, resolved, profile);
+      expect(split.entities.map(e => e.type).sort()).toEqual(['circle', 'circle', 'polyline']);
+      expect(writeDxf(split)).not.toContain('ELLIPSE');
+    }
+    expect(analyzeSplitParts(doc, profile, { entityIds: memberIds }).parts).toHaveLength(0);
   });
 
   it('nests only the real part', () => {

@@ -1,4 +1,5 @@
 import { withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
+import { withoutIsoIllustrations } from '@core/cutGeometry';
 import { withoutImages } from '@core/imageExchange';
 import {
   bboxCenter,
@@ -2434,7 +2435,9 @@ export function analyzeSplitParts(
   },
 ): SplitAnalysisResult {
   // A PDF underlay or a picture is never a part (underlag-i-dxf-01, billede-i-dxf-01), also inside an XREF or block.
-  const doc = withoutImages(withoutPdfUnderlays(sourceDoc));
+  // Exclude illustrations before proximity clustering. Filtering only closed contours
+  // would still let nearby view strokes change the part's bounds and DXF.
+  const doc = withoutIsoIllustrations(withoutImages(withoutPdfUnderlays(sourceDoc)));
   const scopeIds = options?.entityIds && options.entityIds.length > 0 ? new Set(options.entityIds) : null;
   const overrides = options?.overrides ?? {};
   // A user merge says "these parts are one" — it must not re-decide which labels belong to which part. Texts keep
