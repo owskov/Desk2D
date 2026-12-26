@@ -383,6 +383,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Laser Clean: in a DXF R12 laser file, a layer name with no Latin letters (such as Chinese 雕刻 or 折弯) is now written as ENGRAVE or BEND. Before, both became `__`, so engraving and bend lines ended up on the same layer.
 - The PDF window no longer shows the green tick when the Pre-Export Check finds loose line ends or double paths in a drawing that is not plain cut work. It shows one neutral line instead: this only matters if the drawing is to be cut. Wiring and piping diagrams still get no warning.
 - SVG import now keeps physical sizes (mm, cm, in, pt and pc) at their exact size even without a viewBox, recognises that the file states its own size in the import dialog, and applies the chosen dpi only to unitless and pixel values.
+- **IMPORTPOINTS keeps empty fields in place and reports missing coordinates.** Tab-separated point files with an empty first field (such as a blank point number) no longer lose the leading tab and shift Y and Z into X and Y. Rows with a missing or invalid X or Y coordinate now report the line number instead of shifting or being dropped silently across tab, comma, semicolon, and space files.
+- **GEAR draws small bore holes down to any positive diameter, and ISO parts keep the requested length.** Spur gears now draw the central bore circle for Ø0.5 mm and smaller values accepted by the dialog (0 still draws no bore) in F2D, DXF, and DWG, and side views of ISO 4017 bolts, ISO 4762 cap screws, and ISO 273 counterbore holes no longer silently enlarge short requested lengths or depths.
 
 ## [1.0.0-beta.38] - 2026-12-25
 
