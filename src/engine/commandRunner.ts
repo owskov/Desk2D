@@ -5025,8 +5025,9 @@ function handleCommandPointInner(
       },
       pushUndo: true,
       selection: new Set([ins.id]),
-      logs: placed?.failed ? [historyLine('Symbol placed. No opening cut. Check the wall or use Wall Opening.', {})] :
-        [`PLACEBLOCK: Placed "${blockName}"${designator ? ` ${designator}` : ''} at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${rotDeg}°, scale ${formatScaleLabel(sx, sy)}.`],
+      ...(placed?.failed
+        ? { logs: [historyLine('Symbol placed. No opening cut. Check the wall or use Wall Opening.', {})] }
+        : { logs: [`PLACEBLOCK: Placed "${blockName}"${designator ? ` ${designator}` : ''} at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${rotDeg}°, scale ${formatScaleLabel(sx, sy)}.`] }),
     };
   }
 
