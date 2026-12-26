@@ -2,14 +2,20 @@ import { describe, expect, it } from 'vitest';
 import type { CadDocument, CadEntity, InsertEntity, TextEntity } from '@core/index';
 import {
   applyInsertAttributeValues,
+  attributeDefaultValues,
   attributeDefKeys,
   attributeKey,
   buildBom,
   cloneEntity,
   cloneEntitySetWithRemap,
+  createDefaultLayouts,
+  createLiveWorksheet,
+  dataExtractionToCsv,
   enterBlockEditorSession,
   explodeEntity,
+  extractDrawingData,
   getInsertAttributeRows,
+  makeBaseProps,
   planAttributeSync,
   removeAttributeDefFromBlock,
   resolveBlockAttributeTexts,
@@ -19,11 +25,13 @@ import {
   syncInsertAttributes,
   translateEntity,
 } from '@core/index';
+import { affectsLayout } from '@agent/layoutReview';
 import { parseDxfBytesWithStats } from '@dxf/parser';
 import { writeDxf } from '@dxf/writer';
 import { parseDwg } from '@dwg/reader';
 import { findTextMatches, replaceAllTextMatches, replaceSingleTextMatch } from '../../components/Wave1ToolPanels';
 import { serializeDrawingDwg } from './drawingDwg';
+import { collectPdfCjkTexts, summarizePdfExportSimplifications } from './multiPagePdf';
 import { deserializeProject, serializeProject } from './projectIO';
 
 /**
@@ -895,6 +903,212 @@ describe('block attributes through open, show, edit, save and reopen', () => {
       }
     }
   }, 60000);
+
+  it('constant fields on newly placed copies appear in DATAEXTRACTION, live worksheets, PDF CJK check and layout review without writing ATTRIBs to DXF/DWG', async () => {
+    const text = dxf(
+      header,
+      [
+        [0, 'SECTION'], [2, 'BLOCKS'],
+        ...block(
+          'CONST_PART',
+          attdef('PARTNO', '123', 0, 10, 2),
+          attdef('TAG', 'P-CONST', 0, 20, 2),
+          attdef('CJKNOTE', '中文', 0, 30, 2),
+        ),
+        [0, 'ENDSEC'],
+      ],
+      [[0, 'SECTION'], [2, 'ENTITIES'], [0, 'ENDSEC']],
+    );
+    const doc = openDxf(text);
+    const placed: InsertEntity = {
+      ...makeBaseProps(doc),
+      id: 'new-const-copy',
+      type: 'insert',
+      blockName: 'CONST_PART',
+      position: { x: 50, y: 50 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      attributes: attributeDefaultValues(doc.blocks.CONST_PART.attDefs),
+    };
+    const withCopy: CadDocument = { ...doc, entities: [placed] };
+
+    // 1) DATAEXTRACTION & CSV include constant fields (matching beta.38's {"PARTNO":"123",...})
+    const rows = extractDrawingData(withCopy, ['insert']);
+    expect(JSON.parse(rows[0].attributes)).toEqual({ PARTNO: '123', TAG: 'P-CONST', CJKNOTE: '中文' });
+    expect(dataExtractionToCsv(rows)).toContain('PARTNO');
+    expect(dataExtractionToCsv(rows)).toContain('123');
+
+    // 2) Live Worksheet reads constant fields for both named columns and Label
+    const ws = createLiveWorksheet(withCopy, { x: 0, y: 0 }, { columns: ['Block', 'Label', 'PARTNO'] });
+    expect(ws.cells[1]).toEqual(['CONST_PART', 'P-CONST', '123']);
+
+    // 3) PDF text collectors (CJK + unsupported scripts) see constant attribute text
+    expect(collectPdfCjkTexts([withCopy])).toContain('中文');
+    const withArabic = {
+      ...withCopy,
+      blocks: {
+        ...withCopy.blocks,
+        CONST_PART: {
+          ...withCopy.blocks.CONST_PART,
+          attDefs: [
+            ...(withCopy.blocks.CONST_PART.attDefs ?? []),
+            { tag: 'ETH', prompt: 'ETH', defaultValue: 'ሀለሐ', position: { x: 0, y: 40 }, height: 2.5, constant: true },
+          ],
+        },
+      },
+    };
+    expect(summarizePdfExportSimplifications(withArabic).length).toBeGreaterThan(0);
+
+    // 4) MCP layout review sees that a block with constant fields has labels
+    expect(affectsLayout(doc, withCopy, 'cad_move')).toBe(true);
+
+    // 5) DXF and DWG NEVER write an ATTRIB for a constant field
+    const savedDxf = writeDxf(withCopy);
+    expect(attribCount(savedDxf)).toBe(0);
+    const reopenedDwg = await viaDwg(withCopy);
+    expect(inserts(reopenedDwg.entities, 'CONST_PART')[0].attributes).toBeUndefined();
+    expect(resolveBlockAttributeTexts(inserts(reopenedDwg.entities, 'CONST_PART')[0], reopenedDwg.blocks.CONST_PART).map(t => t.text)).toEqual(['123', 'P-CONST', '中文']);
+  }, 30000);
+
+  it('legacy beta.38 Split Parts .f2d files (attDefs: [] without suppressAttributes) open without new text on loose or nested copies and export no extra DXF attributes', () => {
+    // Reproduces an exact beta.38 Split Parts .f2d: stripBlockText set attDefs: [] (no suppressAttributes)
+    // and deleted attributes on both top-level and nested inserts.
+    const doc = openDxf(dxf(
+      header,
+      [
+        [0, 'SECTION'], [2, 'BLOCKS'],
+        ...block('INNER_PART', attdef('ID', 'I1', 0, 10)),
+        ...block('OUTER_PART', insert('INNER_PART', 10, 0, [attrib('ID', 'I1', 10, 10)])),
+        [0, 'ENDSEC'],
+      ],
+      [
+        [0, 'SECTION'], [2, 'ENTITIES'],
+        ...insert('OUTER_PART', 0, 0, []),
+        ...insert('INNER_PART', 50, 0, []),
+        [0, 'ENDSEC'],
+      ],
+    ));
+    // Simulate exact beta.38 Split Parts stripBlockText output (attDefs: [], no suppressAttributes, attributes deleted on inserts).
+    const beta38SplitDoc: CadDocument = {
+      ...doc,
+      blocks: {
+        INNER_PART: { ...doc.blocks.INNER_PART, attDefs: [] },
+        OUTER_PART: {
+          ...doc.blocks.OUTER_PART,
+          attDefs: [],
+          entities: doc.blocks.OUTER_PART.entities.map(e => {
+            if (e.type !== 'insert') return e;
+            const c = { ...e };
+            delete c.attributes;
+            return c;
+          }),
+        },
+      },
+      entities: doc.entities.map(e => {
+        if (e.type !== 'insert') return e;
+        const c = { ...e };
+        delete c.attributes;
+        return c;
+      }),
+    };
+    const rawF2d = serializeProject(beta38SplitDoc);
+    expect(rawF2d).not.toContain('suppressAttributes');
+
+    const reopened = deserializeProject(rawF2d);
+    for (const ins of inserts(reopened.entities)) {
+      const texts = resolveInsertEntities(ins, reopened).filter(e => e.type === 'text');
+      expect(texts, `reopened ${ins.blockName} texts`).toHaveLength(0);
+    }
+    const nestedInner = inserts(reopened.blocks.OUTER_PART.entities, 'INNER_PART')[0];
+    expect(resolveBlockAttributeTexts(nestedInner, reopened.blocks.INNER_PART)).toHaveLength(0);
+
+    const exportedDxf = writeDxf(reopened);
+    expect(attribCount(exportedDxf)).toBe(0);
+    expect(exportedDxf).not.toMatch(/\n0\nATTDEF\n/);
+    const afterDxf = openDxf(exportedDxf);
+    for (const ins of inserts(afterDxf.entities)) {
+      expect(resolveInsertEntities(ins, afterDxf).filter(e => e.type === 'text')).toHaveLength(0);
+    }
+  });
+
+  it('legacy beta.38 .f2d with repeated non-constant tags backfills the shared value onto field #2+ (loose, nested, paper) without touching new .f2d files', async () => {
+    const ID2 = attributeKey('ID', 2);
+    const doc = openDxf(dxf(
+      header,
+      [
+        [0, 'SECTION'], [2, 'BLOCKS'],
+        ...block('SYM', attdef('ID', 'DEFAULT', 0, 10), attdef('ID', 'DEFAULT', 0, 20)),
+        ...block('OUT', insert('SYM', 10, 0, [attrib('ID', 'AX77', 10, 10), attrib('ID', 'AX77', 10, 20)])),
+        [0, 'ENDSEC'],
+      ],
+      [
+        [0, 'SECTION'], [2, 'ENTITIES'],
+        ...insert('SYM', 10, 0, [attrib('ID', 'AX77', 10, 10), attrib('ID', 'AX77', 10, 20)]),
+        ...insert('OUT', 100, 0, []),
+        [0, 'ENDSEC'],
+      ],
+    ));
+    // Simulate a beta.38 .f2d: no exactAttributes, no attributeTags, only { ID: 'AX77' } stored on loose, nested and paper copies.
+    const stripToBeta38 = (ins: InsertEntity): InsertEntity => {
+      const c = cloneEntity(ins, false);
+      delete c.exactAttributes;
+      delete c.attributeTags;
+      c.attributes = { ID: 'AX77' };
+      c.attributeOverrides = { ID: { position: { x: 10, y: 20 }, height: 2.5, layer: '0' } };
+      return c;
+    };
+    const legacyDoc: CadDocument = {
+      ...doc,
+      entities: doc.entities.map(e => (e.type === 'insert' && e.blockName === 'SYM' ? stripToBeta38(e) : e)),
+      blocks: {
+        ...doc.blocks,
+        OUT: {
+          ...doc.blocks.OUT,
+          entities: doc.blocks.OUT.entities.map(e => (e.type === 'insert' && e.blockName === 'SYM' ? stripToBeta38(e) : e)),
+        },
+      },
+      layouts: (doc.layouts.length > 0 ? doc.layouts : createDefaultLayouts('mm')).map((l, idx) =>
+        idx === 0 ? { ...l, paperEntities: [stripToBeta38({ ...inserts(doc.entities, 'SYM')[0], id: 'paper-sym' })] } : l,
+      ),
+    };
+    // Remove attributeKeyFormat to match an actual beta.38 .f2d file on disk.
+    const parsedLegacy = JSON.parse(serializeProject(legacyDoc));
+    delete parsedLegacy.attributeKeyFormat;
+    const beta38Json = JSON.stringify(parsedLegacy);
+
+    const openedLegacy = deserializeProject(beta38Json, 'legacy.f2d');
+    for (const [fmt, d] of [['opened', openedLegacy], ['f2d', viaF2d(openedLegacy)], ['DXF', viaDxf(openedLegacy)], ['DWG', await viaDwg(openedLegacy)]] as const) {
+      const loose = inserts(d.entities, 'SYM')[0];
+      const nested = inserts(d.blocks.OUT.entities, 'SYM')[0];
+      expect(resolveBlockAttributeTexts(loose, d.blocks.SYM).map(t => t.text), `${fmt} loose`).toEqual(['AX77', 'AX77']);
+      expect(resolveBlockAttributeTexts(nested, d.blocks.SYM).map(t => t.text), `${fmt} nested`).toEqual(['AX77', 'AX77']);
+    }
+    const paperSym = inserts(openedLegacy.layouts[0].paperEntities ?? [], 'SYM')[0];
+    expect(resolveBlockAttributeTexts(paperSym, openedLegacy.blocks.SYM).map(t => t.text)).toEqual(['AX77', 'AX77']);
+
+    // A NEW beta.39 .f2d where field #2 is deliberately empty ('') or deliberately missing must NOT be overwritten with AX77!
+    const deliberateEmpty = {
+      ...legacyDoc,
+      entities: legacyDoc.entities.map(e =>
+        e.type === 'insert' && e.blockName === 'SYM' ? { ...e, attributes: { ID: 'AX77', [ID2]: '' } } : e,
+      ),
+    };
+    const reopenedEmpty = deserializeProject(serializeProject(deliberateEmpty), 'new-empty.f2d');
+    expect(inserts(reopenedEmpty.entities, 'SYM')[0].attributes).toEqual({ ID: 'AX77', [ID2]: '' });
+
+    const deliberateMissing = {
+      ...legacyDoc,
+      entities: legacyDoc.entities.map(e =>
+        e.type === 'insert' && e.blockName === 'SYM' ? { ...e, exactAttributes: true, attributes: { ID: 'AX77' } } : e,
+      ),
+    };
+    const reopenedMissing = deserializeProject(serializeProject(deliberateMissing), 'new-missing.f2d');
+    expect(inserts(reopenedMissing.entities, 'SYM')[0].attributes).toEqual({ ID: 'AX77' });
+
+    const newUnsyncedDesk = deserializeProject(serializeProject(legacyDoc), 'new-desk.f2d');
+    expect(inserts(newUnsyncedDesk.entities, 'SYM')[0].attributes).toEqual({ ID: 'AX77' });
+  }, 30000);
 });
 
 describe('attribute dialog texts (user test R1 B3)', () => {

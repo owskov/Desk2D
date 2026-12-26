@@ -453,4 +453,72 @@ describe('what cannot be kept is named before saving', () => {
     expect(withUserDxf.layouts[0].title).toBe('Hovedhal Syd');
     expect(resolveSheetTitle(withUserDxf.layouts[0], withUserDxf.name)).toBe('Hovedhal Syd');
   }, 60000);
+
+  it('autoTitle (not matching the filename) decides whether a title is automatic across .f2d, DXF, DWG, multi-sheet and beta.38 files', async () => {
+    const roundTrip = async (doc: CadDocument, ext: 'f2d' | 'dxf' | 'dwg', name: string): Promise<CadDocument> => {
+      if (ext === 'f2d') return deserializeProject(serializeProject({ ...doc, name }), `${name}.f2d`);
+      if (ext === 'dxf') return parseDxf(writeDxf(doc), `${name}.dxf`);
+      return (await parseDwg(serializeDrawingDwg(doc).bytes, `${name}.dwg`)).doc;
+    };
+
+    for (const ext of ['f2d', 'dxf', 'dwg'] as const) {
+      // 1) User-typed title equal to the 1st filename ("Hal") or 2nd filename ("Hal-ny") survives 2 renames!
+      for (const userTitle of ['Hal', 'Hal-ny'] as const) {
+        const doc = createBlankDocument('Kilde', 'mm');
+        doc.layouts[0].title = userTitle;
+        doc.layouts[0].drawingNumber = 'A42';
+        delete doc.layouts[0].autoTitle;
+        // Sheet 2: untouched default; Sheet 3: deleted title ('').
+        doc.layouts.push({ ...doc.layouts[1], id: 'layout-3', name: 'Snit', title: '', drawingNumber: 'A43' });
+        delete doc.layouts[2].autoTitle;
+
+        const r1 = await roundTrip(doc, ext, 'Hal');
+        const r2 = await roundTrip(r1, ext, 'Hal-ny');
+        const r3 = await roundTrip(r2, ext, 'Hal-slut');
+
+        expect(r1.layouts[0].title, `${ext} ${userTitle} r1`).toBe(userTitle);
+        expect(r2.layouts[0].title, `${ext} ${userTitle} r2`).toBe(userTitle);
+        expect(r3.layouts[0].title, `${ext} ${userTitle} r3`).toBe(userTitle);
+        expect(resolveSheetTitle(r3.layouts[0], r3.name), `${ext} ${userTitle} pdf`).toBe(userTitle);
+        expect(r3.layouts[0].drawingNumber, `${ext} ${userTitle} dwgNo`).toBe('A42');
+
+        // Untouched sheet 2 follows the opened filename on every reopen.
+        expect(resolveSheetTitle(r1.layouts[1], r1.name), `${ext} untouched r1`).toBe('Hal');
+        expect(resolveSheetTitle(r2.layouts[1], r2.name), `${ext} untouched r2`).toBe('Hal-ny');
+        expect(resolveSheetTitle(r3.layouts[1], r3.name), `${ext} untouched r3`).toBe('Hal-slut');
+
+        // Deleted title ('') on sheet 3 has no stuck user title (resolves to sheet/file name).
+        expect(r3.layouts[2].title, `${ext} deleted r3`).not.toBe('Hal');
+        expect(r3.layouts[2].title, `${ext} deleted r3 not old`).not.toBe('Hal-ny');
+      }
+
+      // 2) User-typed title = filename with NO other fields still survives DWG/DXF/f2d save & rename!
+      const onlyTitle = createBlankDocument('Hal', 'mm');
+      onlyTitle.layouts[0].title = 'Hal';
+      delete onlyTitle.layouts[0].autoTitle;
+      const ot1 = await roundTrip(onlyTitle, ext, 'Hal');
+      const ot2 = await roundTrip(ot1, ext, 'Hal-ny');
+      expect(ot2.layouts[0].title, `${ext} only-title r2`).toBe('Hal');
+    }
+
+    // 3) Legacy beta.38 DXF file (DESK2D_LAYOUTS_B64 without autoTitle): keeps a real title like "Hal", replaces "Imported_DXF".
+    const legacyDoc = createBlankDocument('Hal', 'mm');
+    legacyDoc.layouts[0].title = 'Hal';
+    legacyDoc.layouts[1].title = 'Imported_DXF';
+    // Inject a beta.38-style layout comment (no autoTitle property at all).
+    const rawDxf = writeDxf(legacyDoc);
+    const metaJson = JSON.stringify({
+      primaryLayoutIdx: 0,
+      paperBlockNames: ['*Paper_Space', '*Paper_Space0'],
+      layouts: [
+        { ...legacyDoc.layouts[0], paperEntities: undefined, title: 'Hal' },
+        { ...legacyDoc.layouts[1], paperEntities: undefined, title: 'Imported_DXF' },
+      ],
+    });
+    const b64 = btoa(metaJson);
+    const beta38Dxf = rawDxf.replace(/^999\r?\nDESK2D_LAYOUTS_B64:.*$/m, `999\nDESK2D_LAYOUTS_B64:${b64}`);
+    const openedLegacy = parseDxf(beta38Dxf, 'Hal-ny.dxf');
+    expect(openedLegacy.layouts[0].title).toBe('Hal');
+    expect(openedLegacy.layouts[1].title).toBe('Hal-ny');
+  }, 60000);
 });
