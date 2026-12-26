@@ -1425,6 +1425,78 @@ export default {
         },
       );
 
+      // laser-heal-ux-01: Ctrl+Z inside the studio undoes plan changes one at a time (a ticked rule, the field it
+      // sets with it, a typed value) and never undoes anything in the drawing behind the studio.
+      await ctx.recordStep(
+        'Laser-Heal: Ctrl+Z steps back through plan changes, never the drawing',
+        'blank -> RECTANG -> Tools -> Illustrator -> Laser -> drop SVG -> untick Gaps -> untick Double cuts -> type Dust 0.3 -> Ctrl+Z x4 -> Ctrl+Y -> Esc',
+        'AILASER (Laser-Heal) / UNDO',
+        async () => {
+          await ctx.startBlankViaRibbon(page);
+          for (const l of ['RECTANG', '0,0', '80,50']) await ctx.submitCli(page, l);
+          await ctx.waitRaf(page);
+          const s0 = await summary();
+          assert(s0.entityCount === 1, `Expected the 1 drawn rectangle, got ${s0.entityCount}`);
+          await openAilaser();
+          await page.locator('[data-testid="bfs-file-input"]').setInputFiles({
+            name: 'laser-heal-demo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(LASER_HEAL_DEMO_SVG, 'utf8'),
+          });
+          await page.locator('[data-testid="bfs-row"]', { hasText: 'laser-heal-demo' }).first().click();
+          await page.locator('[data-testid="ailaser-heal"]').waitFor({ state: 'visible', timeout: 8000 });
+          await waitHealReady();
+          const look = () => page.evaluate(() => ({
+            gaps: document.querySelector('[data-testid="ailaser-heal-row-gaps"]')?.getAttribute('data-on'),
+            dup: document.querySelector('[data-testid="ailaser-heal-row-duplicates"]')?.getAttribute('data-on'),
+            overlaps: document.querySelector('[data-testid="ailaser-merge-overlaps"]')?.value,
+            dust: document.querySelector('[data-testid="ailaser-heal-value-dust"]')?.value,
+          }));
+          const waitLook = async (want, label) => {
+            await page.waitForFunction((w) => {
+              const v = {
+                gaps: document.querySelector('[data-testid="ailaser-heal-row-gaps"]')?.getAttribute('data-on'),
+                dup: document.querySelector('[data-testid="ailaser-heal-row-duplicates"]')?.getAttribute('data-on'),
+                overlaps: document.querySelector('[data-testid="ailaser-merge-overlaps"]')?.value,
+                dust: document.querySelector('[data-testid="ailaser-heal-value-dust"]')?.value,
+              };
+              return Object.keys(w).every((k) => v[k] === w[k]);
+            }, want, { timeout: 5000 }).catch(async () => { throw new Error(`${label}: expected ${JSON.stringify(want)}, got ${JSON.stringify(await look())}`); });
+          };
+          const start = await look();
+          assert(start.gaps === '1' && start.dup === '1' && start.overlaps !== 'off', `Plan should start with Gaps and Double cuts on: ${JSON.stringify(start)}`);
+          await page.locator('[data-testid="ailaser-heal-on-gaps"]').click();
+          await waitLook({ ...start, gaps: '0' }, 'Gaps off');
+          await page.locator('[data-testid="ailaser-heal-on-duplicates"]').click();
+          await waitLook({ ...start, gaps: '0', dup: '0', overlaps: 'off' }, 'Double cuts off');
+          await setNumber('ailaser-heal-value-dust', 0.3);
+          await waitLook({ ...start, gaps: '0', dup: '0', overlaps: 'off', dust: '0.3' }, 'Dust 0.3');
+          const steps = [
+            [{ ...start, gaps: '0', dup: '0', overlaps: 'off' }, 'Ctrl+Z 1 (dust value back)'],
+            [{ ...start, gaps: '0' }, 'Ctrl+Z 2 (Double cuts and Overlaps back together)'],
+            [start, 'Ctrl+Z 3 (Gaps back)'],
+          ];
+          for (const [want, label] of steps) {
+            await page.keyboard.press('Control+z');
+            await waitLook(want, label);
+            assert((await summary()).entityCount === s0.entityCount, `${label} must not change the drawing`);
+          }
+          // Nothing left to undo in the studio: one more Ctrl+Z leaves the plan and the drawing as they are.
+          await page.keyboard.press('Control+z');
+          await ctx.waitRaf(page);
+          await ctx.waitRaf(page);
+          await waitLook(start, 'Ctrl+Z 4 (nothing left)');
+          const s4 = await summary();
+          assert(s4.entityCount === s0.entityCount && s4.undoDepth === s0.undoDepth, `An extra Ctrl+Z in the studio must not undo the drawing: ${JSON.stringify({ before: [s0.entityCount, s0.undoDepth], after: [s4.entityCount, s4.undoDepth] })}`);
+          await page.keyboard.press('Control+y');
+          await waitLook({ ...start, gaps: '0' }, 'Ctrl+Y (Gaps off again)');
+          await page.keyboard.press('Escape');
+          const confirm = page.locator('[data-testid="bfs-confirm-discard"]');
+          if (await confirm.isVisible().catch(() => false)) await confirm.click();
+          await page.locator('[data-testid="batch-file-studio"]').waitFor({ state: 'detached', timeout: 4000 });
+          assert((await summary()).entityCount === s0.entityCount, 'Closing the studio leaves the drawing as it was');
+          return `Gaps off → Double cuts off (Overlaps follows) → Dust 0.3; Ctrl+Z ×3 steps back one change at a time, the 4th does nothing; Ctrl+Y redoes; the rectangle behind stays (${s0.entityCount} entity, undo depth ${s0.undoDepth})`;
+        },
+      );
+
       await ctx.recordStep(
         'Laser-Heal Zero Findings: Clear Message, Not Silent Success',
         'Tools -> Illustrator -> Laser -> drop clean SVG -> plan says no problems -> text-only file (nothing to cut) -> add demo -> Apply plan (studio steps aside) -> Tools -> Illustrator -> Laser (back) -> Esc',
