@@ -1,6 +1,7 @@
 import { entityBBox, type CadDocument } from '@core/index';
 import { isBBoxValid } from '@geom/index';
-import { analyzeCamContours, type WorkZero } from './camOps';
+import { analyzeCamContours, type WorkZero, type GcodeSimulationResult } from './camOps';
+import { checkCamExportSafety, cutExtent, type CamSheetExportEntry } from './nestSheetCut';
 
 type Box = { minX: number; minY: number; maxX: number; maxY: number };
 export type ZeroChoice = Exclude<WorkZero['name'], 'sheet'>;
@@ -42,4 +43,21 @@ export function measureWork(doc: CadDocument, ids: readonly string[], depths: Re
     box.maxY = Math.max(box.maxY, b.maxY);
   }
   return { box: isBBoxValid(box) ? box : null, loose };
+}
+
+/** Validate the moves from every file, regardless of which sheet is being previewed. */
+export function checkProgramSheets(
+  programs: readonly {
+    job: Pick<CamSheetExportEntry, 'sheet' | 'origin' | 'size'>;
+    sim: GcodeSimulationResult | null;
+  }[],
+  unitScale: number,
+  cutterRadius: number,
+  roundingTol: number,
+) {
+  return checkCamExportSafety(programs.map(({ job, sim }) => ({
+    sheet: job.sheet, origin: job.origin, size: job.size,
+    extent: sim ? cutExtent(sim.segments) : null,
+    unitScale, cutterRadius, roundingTol,
+  })));
 }

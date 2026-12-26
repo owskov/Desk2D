@@ -6,3 +6,5 @@ public/dictionaries/en-12dicts-2of4brif.txt -text
 desktop/launch-desk2d.sh text eol=lf
 .githooks/* text eol=lf
 .github/scripts/*.sh text eol=lf
+# Keep Vitest snapshots LF-only so test runs leave Windows checkouts clean.
+*.snap text eol=lf

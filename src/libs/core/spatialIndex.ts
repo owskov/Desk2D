@@ -186,7 +186,8 @@ const sceneIndexLru: SceneIndexLruEntry[] = [];
 
 export function computeLayerVisSignature(doc: CadDocument): string {
   const layers = doc.layers;
-  let sig = `${doc.settings.annotativeScale ?? 1}|${layers.length};`;
+  const scale = doc.settings.annotativeScale ?? doc.dimStyle?.scale ?? 1;
+  let sig = `${scale}|${layers.length};`;
   for (let i = 0; i < layers.length; i++) {
     const l = layers[i];
     // Length-prefix layer names so Xref names containing `|` or `:` can never collide
@@ -267,7 +268,7 @@ export function getOrCreateDocumentSceneIndex(
   const firstEnt = entitiesLen > 0 ? entities[0] : undefined;
   const lastEnt = entitiesLen > 0 ? entities[entitiesLen - 1] : undefined;
   const blockCount = Object.keys(doc.blocks).length;
-  const annotativeScale = doc.settings.annotativeScale ?? 1;
+  const annotativeScale = doc.settings.annotativeScale ?? doc.dimStyle?.scale ?? 1;
 
   // Bounded structural LRU lookup:
   // 1. Shallow document clones (e.g. buildSnapDoc, pan/zoom renderDoc, Paper Space vpDoc) share

@@ -103,6 +103,10 @@ const W_NANO = pair(
   '{count} sub-micron mismatches (≤ 0.0001 mm, e.g. rounded arc angles) joined without a bridge segment — no near-zero segments for CAM.',
 );
 const W_GAP = key('Closed gaps of up to {size} mm while joining.');
+const W_TRIMMED = pair(
+  '1 line or arc partly on top of another cut was cut back — each edge is cut once.',
+  '{count} lines or arcs partly on top of another cut were cut back — each edge is cut once.',
+);
 const W_CURVES = pair(
   '1 ellipse/spline will be written as fine polylines (R12 has no ELLIPSE/SPLINE) — choose R2000 to keep it exact.',
   '{count} ellipses/splines will be written as fine polylines (R12 has no ELLIPSE/SPLINE) — choose R2000 to keep them exact.',
@@ -177,6 +181,7 @@ const RULES: readonly Rule[] = [
   counted(/^(\d+) unsupported DXF entity\(s\) \((.*)\) were not read\.$/s, W_SKIPPED, (m) => ({ types: m[2] })),
   counted(/^(\d+) sub-micron mismatch\(es\) \(≤ 0\.0001 mm, e\.g\. rounded arc angles\) joined without a bridge segment — no near-zero segments for CAM\.$/, W_NANO),
   [/^Closed gap\(s\) up to (\S+) mm while joining\.$/, (m, lang) => lcText(W_GAP, lang, { size: m[1] })],
+  counted(/^(\d+) line\(s\)\/arc\(s\) partly on top of another cut were cut back — each edge is cut once\.$/, W_TRIMMED),
   counted(/^(\d+) ellipse\/spline\(s\) will be written as fine polylines \(R12 has no ELLIPSE\/SPLINE\) — choose R2000 to keep them exact\.$/, W_CURVES),
   counted(/^(\d+) polyline\(s\) with arcs in non-uniformly scaled block\(s\) were converted to fine line segments — check the cut quality\.$/, W_TESSELLATED),
   counted(/^(\d+) arc\/circle\(s\) in non-uniformly scaled block\(s\) became exact ellipses\.$/, W_ELLIPSES),
@@ -259,6 +264,25 @@ export const LC_STUDIO = {
   notesKeep: key('Keep on the bend layer'),
   notesRemove: key('Remove notes'),
   removed: key('removed {count}:'),
+  /** What happens to each layer, above the file list (laser-lagnavne-01). */
+  planAria: key('What happens to each layer'),
+  planCut: key('Cut: {layers}'),
+  planEngrave: key('Engraved: {layers}'),
+  planBend: key('Bend lines: {layers}'),
+  planRemoved: key('Left out: {layers}'),
+  planUnknown: key('{name}: unknown layer name, cut for now.'),
+  planMerged: key('The saved file puts all cut layers on {layer}. Apply to Drawing keeps their names.'),
+  planRenamed: key('{name} is called {file} in the file.'),
+  planChange: key('Change a layer'),
+  planEngraveTextRemoved: pair(
+    '1 text on an engraving layer is removed by the rule Texts & attributes.',
+    '{count} texts on engraving layers are removed by the rule Texts & attributes.',
+  ),
+  planEngraveTextKept: pair('1 text on an engraving layer is engraved.', '{count} texts on engraving layers are engraved.'),
+  planEngraveTextAria: key('Text on engraving layers'),
+  planEngraveTextKeep: key('Engrave text'),
+  planEngraveTextRemove: key('Remove text'),
+  planRoleAria: key('What happens to layer {name}'),
   custom: key('your layer/colour rules'),
   unsupported: key('unsupported'),
   nothingRemoved: key('nothing removed'),
@@ -283,6 +307,15 @@ export const LC_STUDIO = {
     'names-only': key('Conservative (names, types & linetypes only — no geometry guessing)'),
   } as Record<string, string>,
 } as const;
+
+/** The role buttons of a layer (own context: »Cut« here is a verb, not the column header). */
+export const LASER_LAYER_ROLE_CTX = 'laserLayerRole';
+export const LASER_LAYER_ROLE_TEXT = { cut: 'Cut', engrave: 'Engrave', remove: 'Leave out' } as const;
+
+/** A role button's label in `lang`. */
+export function laserLayerRoleText(role: keyof typeof LASER_LAYER_ROLE_TEXT, lang: AppLanguage): string {
+  return trFmt(LASER_LAYER_ROLE_TEXT[role], {}, lang, LASER_LAYER_ROLE_CTX);
+}
 
 /** The rule's label and description in `lang`. */
 export function laserRuleText(r: { label: string; description: string }, lang: AppLanguage): { label: string; description: string } {

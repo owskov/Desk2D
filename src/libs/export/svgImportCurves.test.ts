@@ -6,6 +6,7 @@ import { exportDocumentToSvg } from './svgExporter';
 import * as svgImport from './svgImporter';
 import { writeDxf } from '@dxf/writer';
 import { writeDwgR2000WithReport } from '@dwg/r2000Writer';
+import { cpuNow } from '../../test-support/cpuTime';
 
 /**
  * Facit for svg-import-kurver-01 (K6): curves are kept within 0.01 mm of the mathematical curve at the chosen size,
@@ -518,9 +519,9 @@ describe('5 · large files', () => {
       parts.push(`<path d="M ${x} ${y + 3} c 0 -2 5 -2 5 0 s -5 2 -5 0 z" fill="none" stroke="#000"/>`);
     }
     const text = svg(parts.join(''), 'width="600mm" height="300mm" viewBox="0 0 600 300"');
-    const t0 = performance.now();
+    const t0 = cpuNow();
     const res = imp(text);
-    const ms = performance.now() - t0;
+    const ms = cpuNow() - t0;
     expect(res.doc.entities).toHaveLength(5000);
     expect(res.warnings.filter((w) => /cap|truncat/i.test(w))).toEqual([]);
     expect(ms).toBeLessThan(4000);
@@ -594,10 +595,22 @@ describe('untrusted files', () => {
     let defs = '<g id="u0"><rect width="1" height="1" fill="none" stroke="#000"/></g>';
     for (let i = 1; i <= 30; i++) defs += `<g id="u${i}"><use href="#u${i - 1}"/><use href="#u${i - 1}" x="1"/></g>`;
     const text = svg(`<defs>${defs}<g id="self"><use href="#self"/></g></defs><use href="#u30"/><use href="#self"/>`);
-    const t0 = performance.now();
+    const t0 = cpuNow();
     const res = imp(text);
-    expect(performance.now() - t0).toBeLessThan(3000);
+    expect(cpuNow() - t0).toBeLessThan(3000);
     expect(res.doc.entities.length).toBeLessThanOrEqual(50000);
     expect(res.warnings.length).toBeGreaterThan(0);
   });
+});
+
+it('only adds the fallback layer for ungrouped geometry and preserves explicit layers', () => {
+  const line = '<line x2="20" stroke="#189fc2"/>';
+  const group = '<g id="Logo">' + line + '</g>';
+  const read = (content: string) => svgImport.importSvgToCadDocument('<svg>' + content + '</svg>');
+  const grouped = read(group);
+  expect(grouped.doc.entities.map(e => e.layer)).toEqual(['Logo']);
+  expect(grouped.layersCreated).toEqual(['Logo']);
+  expect(grouped.doc.layers.some(l => l.name === 'SVG_IMPORT')).toBe(false);
+  expect(read(group + line).layersCreated.sort()).toEqual(['Logo', 'SVG_IMPORT']);
+  expect(read('<g id="SVG_IMPORT"></g>' + group).layersCreated).toContain('SVG_IMPORT');
 });

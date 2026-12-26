@@ -457,7 +457,8 @@ export default {
         await submitCli(page, '6');
         await waitNoCommand(page);
         const doc = await getActiveDoc(page);
-        const [outer, pocket] = [...doc.entities].sort((a, b) => bbox(b).w - bbox(a).w);
+        assert(doc.entities.length === 2, 'expected just the part and its pocket');
+        const [outer, pocket] = doc.entities.sort((a, b) => bbox(b).w - bbox(a).w);
         assert(outer.vertices.length === 4, 'outer outline corners were notched in auto mode');
         assert(pocket.vertices.length > 4 && pocket.vertices.some((v) => v.bulge), `pocket got no reliefs (${pocket.vertices.length} vertices)`);
         await waitLog(page, /4 dog-bone reliefs/);
@@ -1036,6 +1037,50 @@ export default {
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         return 'inch drawing → 1/8" bit default, G20 only + G2/G3; empty drawing → "Nothing to cut" + KERFCOMP guidance';
+      });
+
+      await recordStep('Dog-bones', 'CNC / CAM → Dog-bones → CNC / CAM', 'Loose pocket, return, confirmation and Undo', async () => {
+        await startBlankViaRibbon(page);
+        await rect(0, 0, 200, 120);
+        await line('50,30', '110,30');
+        await line('110,30', '110,70');
+        await line('110,70', '50,70');
+        await line('50,70', '50,30');
+        await zoomExtents();
+        await clearSelection();
+        const originals = (await getActiveDoc(page)).entities;
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^CNC \/ CAM$/i);
+        await page.getByTestId('cam-scope-all').check();
+        await page.locator('#cam-cut-depth').fill('7');
+        await page.getByTestId('cam-confirm-tool-depth').check();
+        await page.getByTestId('cam-run-dogbone').click();
+        await waitPrompt(page, /router bit diameter/);
+        await submitCli(page, '6');
+        await page.getByTestId('cam-run-dogbone').waitFor({ state: 'visible', timeout: 4000 });
+        assert(await page.getByTestId('cam-scope-all').isChecked(), 'scope changed after Dog-bones');
+        assert(Number(await page.locator('#cam-cut-depth').inputValue()) === 7, 'cut depth changed');
+        assert(!await page.getByTestId('cam-confirm-tool-depth').isChecked(), 'confirmation survived geometry change');
+        const after = (await getActiveDoc(page)).entities;
+        assert(after.length === 2 && after.find(e => e.camDogbone)?.vertices.filter(v => v.bulge).length === 4, 'expected one relieved pocket');
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Control+z');
+        await page.waitForFunction(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.entities.length === 5, null, { timeout: 4000 });
+        assert(JSON.stringify((await getActiveDoc(page)).entities) === JSON.stringify(originals), 'one Undo must restore all loose pieces');
+        await clearSelection();
+        await clickWorld(80, 30);
+        await clickRibbonTool(page, /^CNC \/ CAM$/i);
+        await page.getByTestId('cam-scope-selection').check();
+        await page.getByTestId('cam-run-dogbone').click();
+        await waitPrompt(page, /router bit diameter/);
+        await submitCli(page, '6');
+        await page.getByTestId('cam-run-dogbone').waitFor({ state: 'visible', timeout: 4000 });
+        assert(await page.getByTestId('cam-scope-selection').isChecked(), 'selection scope lost');
+        const joined = (await getActiveDoc(page)).entities.find(e => e.camDogbone);
+        const selected = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds);
+        assert(joined && selected.length === 1 && selected[0] === joined.id, 'selection must follow the joined pocket');
+        await page.keyboard.press('Escape');
+        return '4 loose pieces replaced by one pocket, 4 reliefs, depth and scope restored, verification cleared, one Undo, picked edge follows pocket';
       });
 
       // 11. fokus-cnc-01 (K1, K2, K3): custom 4 mm bit remembered across DOGBONE/KERFCOMP/Studio, safe Re-apply step 3

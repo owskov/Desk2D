@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeGrowth, expectGrowth, GROWTH_USUAL_PAIRS, measureGrowth } from './growth';
+import { describeGrowth, expectGrowth, growthClock, GROWTH_USUAL_PAIRS, measureGrowth } from './growth';
 
 // Self-test of the growth check: a linear operation passes and a quadratic one fails, on any load (#203).
 // Plain arithmetic over a Float64Array, so the cost per item is the same at both sizes.
@@ -42,6 +42,18 @@ describe('growth check (test helper)', () => {
     );
   }, 15_000);
 
+  it('times in CPU time of this thread, so time spent waiting for the processor is not counted', () => {
+    // tidsproever-belastning-01: other processes only make this thread wait, and waiting is what a wall clock counted.
+    const clock = growthClock();
+    expect(clock.kind).toBe('thread-cpu');
+    const cpu0 = clock.now();
+    const wall0 = performance.now();
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    expect(performance.now() - wall0).toBeGreaterThanOrEqual(90);
+    // At most one clock step (about 15.6 ms on Windows) may fall inside the wait.
+    expect(clock.now() - cpu0).toBeLessThan(Math.max(20, 1.5 * clock.tickMs));
+  });
+
   it('rejects sizes that are not increasing', () => {
     expect(() => measureGrowth({ label: 'bad', sizes: [10, 10], prepare: makeInput, measure: linear })).toThrow(/sizes/);
   });
@@ -50,5 +62,19 @@ describe('growth check (test helper)', () => {
     const r = expectGrowth({ label: 'self-test usual pairs', sizes: [50_000, 200_000], prepare: makeInput, measure: linear });
     expect(r.small.times.length).toBeGreaterThanOrEqual(GROWTH_USUAL_PAIRS);
     expect(r.big.times.length).toBeGreaterThanOrEqual(GROWTH_USUAL_PAIRS);
+  });
+
+  it.skipIf(MUTANT)('catches a quadratic operation even when each single run is faster than 0.05 ms', () => {
+    const fastQuadratic = (a: Float64Array): number => {
+      let s = 0;
+      for (let i = 0; i < a.length; i++) for (let j = 0; j < a.length; j += 16) s += a[i] - a[j];
+      return s;
+    };
+    // 400 and 1600 items (tidsproever-belastning-01): a run still takes about 0.004 ms, and a sample of the CPU clock's
+    // 4 ticks (62.5 ms on Windows) fits within the 20 000 runs a sample may hold. At 200 items it did not, so the small
+    // side's sample covered only 1-2 ticks of that clock.
+    const r = measureGrowth({ label: 'self-test fast quadratic', sizes: [400, 1600], prepare: makeInput, measure: fastQuadratic });
+    expect(r.small.best).toBeLessThan(0.05);
+    expect(r.ratio, describeGrowth('self-test fast quadratic', [400, 1600], r)).toBeGreaterThanOrEqual(r.maxRatio);
   });
 });

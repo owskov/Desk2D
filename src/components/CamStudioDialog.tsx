@@ -1,7 +1,8 @@
+import { usePanelState } from './panelUndo';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isBBoxValid, Point2D, pt } from '@geom/index';
 import { CadDocument, CadEntity, entityBBox, isEntityVisible, trBi, type AppLanguage } from '@core/index';
-import { measureWork, workOrigin, type ZeroChoice } from '@cam/camWorkZero';
+import { checkProgramSheets, measureWork, workOrigin, type ZeroChoice } from '@cam/camWorkZero';
 import { reachesBottom } from '@cam/camDepthCheck';
 import { CamMarkers, CamOverview } from './CamOverview';
 import { writeDxf } from '@dxf/index';
@@ -10,7 +11,10 @@ import {
   analyzeCamContours,
   applyKerfToolpathPlan,
   CAM_KERF_LAYER,
+  CAM_NON_PART_LAYER_RE,
   CAM_TOOL_LIBRARY,
+  camClosedRing,
+  camSkippedScopeReasons,
   camPassCount,
   CamCutterComp,
   CamDrillCycle,
@@ -26,6 +30,7 @@ import {
   getContourDepths,
   getDefaultCamParamsForUnits,
   getKerfPaths,
+  kerfWidthMatches,
   getRememberedCamBit,
   initialSheetThicknessForCam,
   kerfPlanChangesDoc,
@@ -38,6 +43,7 @@ import {
   moveToDefpoints,
   densifyCurvesForCutFile,
   referenceLayerOutlines,
+  selectionIsMarkingOnly,
   rememberCamBitMm,
   resolveCamContourIds,
   resolveSelectionAfterKerfReplace,
@@ -45,13 +51,16 @@ import {
   planKerfToolpaths,
   simulateGcodeToolpath,
   inspectNestExport,
+  checkCamExportSafety,
   cutExtent,
   extentOnSheet,
   nestSheetSuffix,
   nestSheetsZipName,
+  sanitizeExportFileSegment,
   sheetLocalCutDoc,
   splitCutByNestSheet,
   type NestCutSplit,
+  type SheetExportIssue,
   checkNestGap,
   defaultRouterToolId,
   fitRouterToolFor,
@@ -82,6 +91,8 @@ import {
   camOffSheetText, camOriginNoteText, camPerFileText, camSavedAsText, camSheetName, camSimSheetLabel, camToolpathCountText,
   camCutPathWarningText, camNestAgainButtonText, camNestGapText, camShowTwoPartsText, camTabClashText, camUseBitButtonText,
   camAlsoCutOutlinesText, camHoleFileButtonText, camHoleFileReadyText, camLeftOutSizesText, camReferenceOutlinesText,
+  camSheetSafetyBlockedText, camUseDrawingCoordsButtonText, camUsedDrawingCoordsText,
+  camSkippedBlocksText, camSkippedMarkingNoteText,
   camConfirmToolDepthLabel, camConfirmToolDepthRequiredText, camCutDirectionText, camDepthSummaryText, camSetThroughDepthButtonText,
   camUseKerfBitText, camUseKerfBitAppliedText, camReapplyConfirmText, camReapplyConfirmBtnText, camKerfReplacedText,
   camSwitchFittingBitText, camSwitchedFittingBitText, camLeftOutDetailsText, camConfirmLeftOutLabel,
@@ -95,20 +106,30 @@ interface CutJob {
   sheet: number | null;
   origin: Point2D | null;
   size: { w: number; h: number } | null;
+  material?: string;
   ids: string[];
 }
 
 /** One job per sheet (in sheet order), then the outlines on no sheet; a drawing without a nest is one job as before. */
 function cutJobs(split: NestCutSplit, allIds: readonly string[]): CutJob[] {
   if (split.sheets.length === 0) return [{ sheet: null, origin: null, size: null, ids: [...allIds] }];
-  const jobs: CutJob[] = split.sheets.map((s) => ({ sheet: s.sheet + 1, origin: s.origin, size: s.size, ids: s.ids }));
+  const jobs: CutJob[] = split.sheets.map((s) => ({
+    sheet: s.sheet + 1,
+    origin: s.origin,
+    size: s.size,
+    ...(s.material ? { material: s.material } : {}),
+    ids: s.ids,
+  }));
   if (split.rest.length > 0) jobs.push({ sheet: null, origin: null, size: null, ids: split.rest });
   return jobs;
 }
 
-/** File name of a job: "<base>_sheet_2.nc"; outlines on no sheet next to sheets: "<base>_drawing.nc"; no nest: "<base>.nc". */
+/** File name of a job: "<base>_sheet_2.nc" (or "<base>_<material>_sheet_2.nc" when tagged with a material); outlines on no sheet next to sheets: "<base>_drawing.nc"; no nest: "<base>.nc". */
 function jobFileName(base: string, job: CutJob, jobs: readonly CutJob[], ext: string): string {
-  if (job.sheet !== null) return `${base}_${nestSheetSuffix(job.sheet - 1)}.${ext}`;
+  if (job.sheet !== null) {
+    const mat = job.material ? `_${sanitizeExportFileSegment(job.material, 'mat')}` : '';
+    return `${base}${mat}_${nestSheetSuffix(job.sheet - 1)}.${ext}`;
+  }
   return jobs.length > 1 ? `${base}_drawing.${ext}` : `${base}.${ext}`;
 }
 
@@ -118,7 +139,13 @@ function jobFileName(base: string, job: CutJob, jobs: readonly CutJob[], ext: st
  * Canvas steps close the studio and run the real command so the user sees the result on the canvas;
  * the studio remembers its settings for the next time it is opened.
  */
+export interface CamStudioScope {
+  mode: ScopeMode;
+  cutRefOutlines: boolean;
+}
+
 export interface CamStudioDialogProps {
+  resumeScope?: CamStudioScope;
   doc: CadDocument;
   uiLang?: AppLanguage;
   selectedIds: ReadonlySet<string>;
@@ -132,7 +159,7 @@ export interface CamStudioDialogProps {
   onDownloadText: (fileName: string, content: string | Uint8Array, mime?: string) => void;
   /** Close the studio and start a canvas command (GEOMDOCTOR, DOGBONE, CUTLIST). */
   /** Start a canvas command; `scopeIds` (empty = whole drawing) becomes its noun-first selection. */
-  onRunCommand: (cmd: string, scopeIds?: readonly string[]) => void;
+  onRunCommand: (cmd: string, scopeIds?: readonly string[], resume?: CamStudioScope) => void;
   onZoomWindow?: (p1: Point2D, p2: Point2D) => void;
   /** Select these entities on the canvas (used to show parts that need attention). */
   onSelectEntities?: (ids: readonly string[]) => void;
@@ -239,6 +266,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   onApplyDoc,
   onDownloadText,
   onRunCommand,
+  resumeScope,
   onZoomWindow,
   onSelectEntities,
   onOpenNesting,
@@ -302,9 +330,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const [camToolId, setCamToolId] = useState<string>(initialBitState.toolId);
-  const [customBitDia, setCustomBitDia] = useState<number>(initialBitState.customDia);
-  const [customBitUnit, setCustomBitUnit] = useState<'mm' | 'in'>(initialBitState.customUnit);
+  const [camToolId, setCamToolId] = usePanelState<string>(initialBitState.toolId);
+  const [customBitDia, setCustomBitDia] = usePanelState<number>(initialBitState.customDia);
+  const [customBitUnit, setCustomBitUnit] = usePanelState<'mm' | 'in'>(initialBitState.customUnit);
   const customBitInputRef = useRef<HTMLInputElement>(null);
   const bitSeqRef = useRef<number>(initialBitState.seq);
 
@@ -319,18 +347,18 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     camToolId === 'custom'
       ? makeCustomRouterTool(customDiaMm > 0 ? customDiaMm : 3, customBitUnit)
       : (ROUTER_TOOLS.find((t) => t.id === camToolId) ?? ROUTER_TOOLS[0]);
-  const [cutter, setCutter] = useState<CutterChoice>(mem?.cutter ?? 'tool');
-  const [customKerf, setCustomKerf] = useState(memU?.customKerf ?? initialCam.kerfW);
+  const [cutter, setCutter] = usePanelState<CutterChoice>(mem?.cutter ?? 'tool');
+  const [customKerf, setCustomKerf] = usePanelState(memU?.customKerf ?? initialCam.kerfW);
   const laserKerf = presets.find((p) => p.kind === 'laser')?.width ?? initialCam.kerfW;
   const plasmaKerf = presets.find((p) => p.kind === 'plasma')?.width ?? initialCam.kerfW * 8;
   const kerfW =
     cutter === 'tool' ? toDocUnits(tool.diameterMm) : cutter === 'laser' ? laserKerf : cutter === 'plasma' ? plasmaKerf : customKerf;
 
-  const [camPost, setCamPost] = useState<CamPostProcessor>(mem?.post ?? 'grbl');
-  const [camComp, setCamComp] = useState<CamCutterComp>(mem?.comp ?? 'none');
-  const [camDrill, setCamDrill] = useState<CamDrillCycle>(mem?.drill ?? 'none');
-  const [cutDepth, setCutDepth] = useState(memU?.cutDepth ?? initialCam.cutDepth);
-  const [sheetThickness, setSheetThickness] = useState<number | null>(
+  const [camPost, setCamPost] = usePanelState<CamPostProcessor>(mem?.post ?? 'grbl');
+  const [camComp, setCamComp] = usePanelState<CamCutterComp>(mem?.comp ?? 'none');
+  const [camDrill, setCamDrill] = usePanelState<CamDrillCycle>(mem?.drill ?? 'none');
+  const [cutDepth, setCutDepth] = usePanelState(memU?.cutDepth ?? initialCam.cutDepth);
+  const [sheetThickness, setSheetThickness] = usePanelState<number | null>(
     () => memU?.sheetThickness ?? initialSheetThicknessForCam(doc, [...selectedIds], camGcodeUnit),
   );
   const [confirmHighlighted, setConfirmHighlighted] = useState(false);
@@ -339,33 +367,36 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const [leftOutHighlighted, setLeftOutHighlighted] = useState(false);
   const confirmLeftOutRef = useRef<HTMLInputElement>(null);
   const [pendingReapply, setPendingReapply] = useState(false);
-  const [stepDown, setStepDown] = useState(
-    !initialBitState.fromShared && memU?.stepDown !== null && memU?.stepDown !== undefined
+  const [stepDown, setStepDown] = usePanelState(
+    (!initialBitState.fromShared || resumeScope) && memU?.stepDown !== null && memU?.stepDown !== undefined
       ? memU.stepDown
       : Number((tool.stepDownMm * toolUnitK).toFixed(3)),
   );
-  const [feedRate, setFeedRate] = useState(
-    !initialBitState.fromShared && memU?.feedRate !== null && memU?.feedRate !== undefined
+  const [feedRate, setFeedRate] = usePanelState(
+    (!initialBitState.fromShared || resumeScope) && memU?.feedRate !== null && memU?.feedRate !== undefined
       ? memU.feedRate
       : Math.round(tool.feedRateMmMin * toolUnitK),
   );
-  const [spindleRpm, setSpindleRpm] = useState(
-    !initialBitState.fromShared && mem?.spindleRpm !== null && mem?.spindleRpm !== undefined
+  const [spindleRpm, setSpindleRpm] = usePanelState(
+    (!initialBitState.fromShared || resumeScope) && mem?.spindleRpm !== null && mem?.spindleRpm !== undefined
       ? mem.spindleRpm
       : tool.spindleRpm,
   );
-  const [holdingTabs, setHoldingTabs] = useState(mem?.holdingTabs ?? 2);
-  const [zeroChoice, setZeroChoice] = useState<ZeroChoice | ''>(() => {
+  const [holdingTabs, setHoldingTabs] = usePanelState(mem?.holdingTabs ?? 2);
+  const [zeroChoice, setZeroChoice] = usePanelState<ZeroChoice | ''>(() => {
     if (mem) return mem.zeroChoice;
     try {
       const v = localStorage.getItem('desk2d_cam_work_zero_v1');
       return v && ['bottomLeft', 'bottomRight', 'topLeft', 'topRight', 'center', 'drawing'].includes(v) ? v as ZeroChoice : '';
     } catch { return ''; }
   });
-  const [tabWidth, setTabWidth] = useState(memU?.tabWidth);
-  const [tabHeight, setTabHeight] = useState(memU?.tabHeight);
-  const [includeOpen, setIncludeOpen] = useState(mem?.includeOpen ?? false);
-  const [arcs, setArcs] = useState(mem?.arcs ?? true);
+  const [tabWidth, setTabWidth] = usePanelState(memU?.tabWidth);
+  const [tabHeight, setTabHeight] = usePanelState(memU?.tabHeight);
+  const [includeOpen, setIncludeOpen] = usePanelState(mem?.includeOpen ?? false);
+  useEffect(() => {
+    try { localStorage.setItem('desk2d_cam_work_zero_v1', zeroChoice); } catch { /* Session only */ }
+  }, [zeroChoice]);
+  const [arcs, setArcs] = usePanelState(mem?.arcs ?? true);
   const [camSim, setCamSim] = useState<{ sim: GcodeSimulationResult; key: string; zeroLabel: string; comp: 'G41' | 'G42' | null; sheet: number | null } | null>(null);
   const [camSimStep, setCamSimStep] = useState(0);
   const [choicePrompt, setChoicePrompt] = useState<'waste' | 'travel' | null>(null);
@@ -464,30 +495,37 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   // Cut scope: the SAME explicit entity list drives the status line, kerf, simulation and export.
   // ---------------------------------------------------------------------------------------------
   /** Holes selected without their part: also cut the part outline around them (off until the user ticks it). */
-  const [cutRefOutlines, setCutRefOutlines] = useState(false);
+  const [cutRefOutlines, setCutRefOutlines] = usePanelState(resumeScope?.cutRefOutlines ?? false);
   const scopeData = useMemo(() => {
     // Parts come from the unified contour analysis (single closed entities + chained loose pieces; same rule as Nesting
     // and KERFCOMP) — includes outlines on a LOCKED layer: locking protects from edits, not from cutting.
     const analysis = analyzeCamContours(doc);
     const depthMap = getContourDepths(doc);
-    // An open piece that already formed a closed chained contour is a part (not an open path!)
-    const isOpenPath = (e: CadEntity) =>
-      isCamPartCandidate(doc, e) &&
+    // An open piece that already formed a closed chained contour is a part (not an open path!), and an open polyline
+    // whose ends meet IS a closed part (it is in the contour tree) — never cut it a second time as an open path
+    const isOpenPath = (e: CadEntity, allowMarking = false) =>
+      isCamPartCandidate(doc, e, allowMarking) &&
       !analysis.contourByEntityId.has(e.id) &&
       !depthMap.has(e.id) &&
+      (!allowMarking || !camClosedRing(e, doc)) &&
       (e.type === 'line' || e.type === 'arc' || e.type === 'ellipse' || (e.type === 'polyline' && !e.closed) || (e.type === 'spline' && !e.closed));
     const allParts = analysis.contours.map((c) => c.id);
-    const allOpen = doc.entities.filter(isOpenPath).map((e) => e.id);
+    const allPartIds = new Set(allParts);
+    const allOpen = doc.entities.filter((e) => isOpenPath(e, false)).map((e) => e.id);
     // Selecting a kerf toolpath or any piece of a chained contour counts as selecting that contour
     const kerfInfo = getKerfPaths(doc);
     const partOfKerf = new Map<string, string>();
     for (const [part, k] of kerfInfo) partOfKerf.set(k.kerfId, part);
+    // Marking / engraving entities are included ONLY when the entire selection is marking (never after NEST -> Apply,
+    // crossing-window selection, or Ctrl+A alongside normal cut parts).
+    const allowSelectedMarking = selectionIsMarkingOnly(doc, selectedIds);
     const selParts = new Set<string>(resolveCamContourIds(doc, [...selectedIds]));
     const selOpen: string[] = [];
     for (const e of doc.entities) {
       if (!selectedIds.has(e.id)) continue;
       if (partOfKerf.has(e.id)) selParts.add(partOfKerf.get(e.id)!);
-      else if (isOpenPath(e)) selOpen.push(e.id);
+      else if (allowSelectedMarking && isCamPartCandidate(doc, e, true) && camClosedRing(e, doc)) selParts.add(e.id);
+      else if (isOpenPath(e, allowSelectedMarking)) selOpen.push(e.id);
     }
     // A selected part always brings its holes along
     const withHoles = new Set(expandPartsWithHoles(doc, [...selParts]));
@@ -511,13 +549,16 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       allParts,
       allOpen,
       kerfInfo,
-      selParts: allParts.filter((id) => withHoles.has(id)),
+      // Contour ids in drawing order (a part chained from loose lines has a contour id, not an entity id), then any
+      // selected marking ring that is no cut contour.
+      selParts: [...allParts.filter((id) => withHoles.has(id)), ...[...withHoles].filter((id) => !allPartIds.has(id))],
       selOpen,
       addedHoles: withHoles.size - selParts.size - (cutRefOutlines ? refOutlines.length : 0),
       refOutlines,
       nest,
       sheetParts: allParts.filter(isContourPacked),
       sheetOpen: allOpen.filter((id) => packed.has(id)),
+      allowSelectedMarking,
       allIssues: analysis.issues,
       selIssues,
       sheetIssues,
@@ -528,7 +569,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   // nested originals and their packed copies starts on "Sheets only" (the copies), so nothing is cut twice.
   const hasSelection = selectedIds.size > 0;
   const hasSheets = scopeData.nest.packedParts > 0;
-  const [scopeMode, setScopeMode] = useState<ScopeMode>(hasSelection ? 'selection' : scopeData.nest.doubled ? 'sheets' : 'all');
+  const [scopeMode, setScopeMode] = usePanelState<ScopeMode>(resumeScope?.mode ?? (hasSelection ? 'selection' : scopeData.nest.doubled ? 'sheets' : 'all'));
   const effectiveMode: ScopeMode =
     scopeMode === 'selection' && hasSelection ? 'selection' : scopeMode === 'sheets' && hasSheets ? 'sheets' : 'all';
   const partIds =
@@ -573,6 +614,14 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       },
     );
   const referenceLayers = useMemo(() => referenceLayerOutlines(doc), [doc]);
+  const pureReferenceLayers = useMemo(
+    () => referenceLayers.filter((r) => CAM_NON_PART_LAYER_RE.test(r.layer)),
+    [referenceLayers],
+  );
+  const skippedScope = useMemo(
+    () => camSkippedScopeReasons(doc, effectiveMode === 'selection' ? selectedIds : null),
+    [doc, effectiveMode, selectedIds],
+  );
   const freshKerf = partIds.filter((id) => scopeData.kerfInfo.get(id)?.fresh);
   const staleKerf = partIds.filter((id) => scopeData.kerfInfo.has(id) && !scopeData.kerfInfo.get(id)!.fresh);
   const kerfCount = freshKerf.length;
@@ -729,6 +778,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   };
   /** The G-code export stopped because a cut would remove a neighbour's holding tabs: which parts, how far apart. */
   const [tabClash, setTabClash] = useState<{ ids: string[]; gap: number; sheet: number | null } | null>(null);
+  /** Export-time safety net: sheet-zeroed export was blocked because a cut leaves the sheet or the origin is uncertain. */
+  const [unsafeSheetExport, setUnsafeSheetExport] = useState<{ kind: 'gcode' | 'dxf' | 'svg'; issues: SheetExportIssue[]; unitsLabel: string } | null>(null);
   /** The banner text: sheets, the gap, the bit and the gap needed. */
   const nestGapMsg = nestGap?.tooClose && nestGap.gap !== null
     ? `${nestGap.sheets.map((n) => camSheetName(n, uiLang)).join(', ')}: ${camNestGapText(nestGap.gap, toolDiaDoc, routerGap, units, holdingTabs > 0, uiLang)}`
@@ -749,8 +800,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   // Toolpaths of the outlines this bit leaves out are never cut by it, so their (narrower) width is no error here
   const kerfWidthsInScope = freshKerf.filter((id) => !narrowKerfSet.has(id)).map((id) => scopeData.kerfInfo.get(id)!.width);
   const fmtW = (ws: number[]) => [...new Set(ws.map((w) => Number(w.toPrecision(4))))].join(' / ');
-  /** Router G-code: kerf toolpaths must be made for exactly the bit that cuts them, and never offset twice by G41/G42. */
-  const kerfWidthWrong = kerfWidthsInScope.some((w) => w !== toolDiaDoc);
+  /** Router G-code: kerf toolpaths must be made for the bit that cuts them (shared 0.001 mm tolerance), and never offset twice by G41/G42. */
+  const kerfWidthWrong = kerfWidthsInScope.some((w) => !kerfWidthMatches(w, toolDiaDoc, units));
   const gcodeBlocker =
     kerfWidthWrong
       ? camKerfWidthWrongText(fmtW(kerfWidthsInScope), toolDiaDoc, units, uiLang)
@@ -899,16 +950,25 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
           : effectiveMode === 'sheets'
             ? [...expandContourToEntityIds(partIds), ...openIds]
             : [],
+      cmd === 'DOGBONE' ? { mode: effectiveMode, cutRefOutlines } : undefined,
     );
   };
 
-  const gcodeJobs = useMemo(() => cutJobs(splitCutByNestSheet(doc, cutIds), cutIds), [doc, cutIds]);
+  // The drawing-coordinate alternative is a different program, never an immediate download.
+  const [recovery, setRecovery] = useState<{ entities: CadDocument['entities']; scope: string } | null>(null);
+  const scope = JSON.stringify([effectiveMode, cutIds]);
+  const useDrawingCoords = recovery?.entities === doc.entities && recovery.scope === scope;
+  if (recovery && !useDrawingCoords) setRecovery(null);
+  const gcodeJobs = useMemo(() => cutJobs(
+    useDrawingCoords ? { sheets: [], rest: [...cutIds] } : splitCutByNestSheet(doc, cutIds), cutIds,
+  ), [doc, cutIds, useDrawingCoords]);
   const through = reachesBottom(cutDepth, sheetThickness);
   const work = useMemo(() => gcodeJobs.map(job => measureWork(doc, job.ids, depthById, toolDiaDoc, UNIT_TO_MM[units])),
     [doc, gcodeJobs, depthById, toolDiaDoc, units]);
   const freeJob = gcodeJobs.findIndex(j => j.sheet === null);
   const stock = work[freeJob]?.box;
-  const zero = stock && zeroChoice ? workOrigin(stock, zeroChoice) : undefined;
+  const zero = useDrawingCoords ? { name: 'drawing' as const, x: 0, y: 0 }
+    : stock && zeroChoice ? workOrigin(stock, zeroChoice) : undefined;
   const loose = through || sheetThickness === null ? work.flatMap((w, index) =>
     w.loose.map(part => {
       const job = gcodeJobs[index];
@@ -916,7 +976,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       return { ...part, sheet: job.sheet, x: (part.box.minX + part.box.maxX) / 2 - (origin?.x ?? 0),
         y: (part.box.minY + part.box.maxY) / 2 - (origin?.y ?? 0) };
     })) : [];
-  const looseKey = JSON.stringify([cutIds, loose.map(p => p.id), cutDepth, sheetThickness, toolDiaDoc, camDrill]);
+  const looseKey = JSON.stringify([useDrawingCoords, cutIds, loose.map(p => p.id), cutDepth, sheetThickness, toolDiaDoc, camDrill]);
   const [choice, setChoice] = useState<{ key: string; entities: CadDocument['entities']; hold: boolean } | null>(null);
   const hold = choice && choice.key === looseKey && choice.entities === doc.entities ? choice.hold : null;
   if (choice && hold === null) setChoice(null);
@@ -957,7 +1017,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     topLeft: __tr('Upper left'), topRight: __tr('Upper right'),
     center: __tr('Part center'), drawing: __tr('Drawing (0,0)'),
   };
-  const zeroText = zeroLabels[zero && zeroChoice ? zeroChoice : 'drawing'];
+  const zeroText = zeroLabels[!useDrawingCoords && zero && zeroChoice ? zeroChoice : 'drawing'];
   const originNote = !cutIds.length ? '' : !zero ? originNoteOf(gcodeJobs)
     : [freeJob > 0 ? originNoteOf(gcodeJobs.slice(0, freeJob)) : '', 'X0 Y0 · ' + zeroText].filter(Boolean).join(' ');
   const hasSheetJobs = (jobs: readonly CutJob[]) => jobs.some((j) => j.sheet !== null);
@@ -1009,7 +1069,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   // Immutable entity revisions catch edits, Undo and re-generated paths even with identical IDs.
   const programKey = JSON.stringify([
     units, effectiveMode, partIds, cutIds, tooSmall.skip, cutter, kerfW, camToolId, customBitUnit,
-    zero, hold, tabWidth, tabHeight, sheetThickness,
+    zero, useDrawingCoords, hold, tabWidth, tabHeight, sheetThickness,
     { ...gcodeOptions(), depthById: [...depthById] },
   ]);
   const innerRef = useRef<HTMLButtonElement>(null);
@@ -1035,7 +1095,20 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     minY: ext.minY + ((zero?.y ?? 0) - stock.minY)*docToOut,
     maxY: ext.maxY + ((zero?.y ?? 0) - stock.minY)*docToOut,
   }, (stock.maxX-stock.minX)*docToOut, (stock.maxY-stock.minY)*docToOut, gcodeTol);
-  const risk = unsure || outside;
+  const risk = useDrawingCoords || unsure || outside;
+  const recoveryRef = useRef<HTMLButtonElement>(null);
+  const travelSummaryRef = useRef<HTMLDivElement>(null);
+  const changeCoordinates = (drawing: boolean) => {
+    setRecovery(drawing ? { entities: doc.entities, scope } : null);
+    setConfirmedLeftOut(false);
+    setLeftOutHighlighted(false);
+    setConfirmHighlighted(false);
+    setChoicePrompt(null);
+    setUnsafeSheetExport(null);
+    setStatusText('');
+    setCamSim(null);
+    revealBlocker(travelSummaryRef);
+  };
   const prompt = choicePrompt === 'waste' && loose.length && hold === null ? __tr('Choose how to hold the cutouts.')
     : choicePrompt === 'travel' && risk && !riskAccepted ? __tr('Check XY zero and travel before export.') : null;
   if (choicePrompt && !prompt) setChoicePrompt(null);
@@ -1050,8 +1123,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const previewRef = useRef<HTMLDivElement>(null);
   const revealResult = () => requestAnimationFrame(() => previewRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
   const simStale = Boolean(camSim && camSim.key !== jobKey);
-  // A clash belongs to the job it was found in: changed settings or drawing take it away
-  useEffect(() => setTabClash(null), [jobKey]);
+  // A clash or unsafe-sheet block belongs to the job it was found in: changed settings or drawing take it away
+  useEffect(() => {
+    setTabClash(null);
+    setUnsafeSheetExport(null);
+  }, [jobKey]);
   const cutDepthInputRef = useRef<HTMLInputElement>(null);
   const toolDiaOut = Number((camGcodeUnit === 'in' ? tool.diameterMm / 25.4 : tool.diameterMm).toFixed(4));
   const camMsg = prompt ?? (confirmHighlighted
@@ -1094,12 +1170,20 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const selectedDrillPoints = doc.entities.filter((e) => e.type === 'point' && selectedIds.has(e.id) && isCamPartCandidate(doc, e)).length;
   const openPathLabel = (n: number) => tr(n === 1 ? 'open path' : 'open paths', n === 1 ? 'åben bane' : 'åbne baner');
   const chooseDrillCycle = camChooseDrillCycleText(selectedDrillPoints, uiLang);
-  const nothingToCut = () =>
-    effectiveMode === 'selection' && selectedDrillPoints > 0 && camDrill === 'none'
-      ? chooseDrillCycle
-      : effectiveMode === 'selection'
+  const emptyScopeDetail = () => {
+    const reasons: string[] = [];
+    if (skippedScope.blocks > 0) reasons.push(camSkippedBlocksText(skippedScope.blocks, uiLang));
+    if (skippedScope.markingLayers.length > 0) reasons.push(camSkippedMarkingNoteText(skippedScope.markingLayers, uiLang));
+    return reasons.join(' ');
+  };
+  const nothingToCut = () => {
+    if (effectiveMode === 'selection' && selectedDrillPoints > 0 && camDrill === 'none') return chooseDrillCycle;
+    const detail = emptyScopeDetail();
+    const base = effectiveMode === 'selection'
       ? tr('The selection has nothing to cut. Select part outlines or open paths, or choose "All parts in the drawing".', 'Markeringen indeholder ingen skærebaner. Markér emneomrids eller åbne baner, eller vælg Alle emner i tegningen.')
       : tr('Nothing to cut: draw closed part outlines (open paths need "Also cut open paths").', 'Ingen skærebaner. Tegn lukkede emneomrids, eller vælg at medtage åbne baner.');
+    return detail ? `${base} ${detail}` : base;
+  };
 
   const simulate = () => {
     setTabClash(null);
@@ -1116,7 +1200,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     }
     // After nesting the chosen sheet is simulated on its own: preview, distances and time are for that file
     const job = simJob;
-    const res = jobGcode(job);
+    const res = programs[simJobIndex].res;
     if (res.error) {
       setCamSim(null);
       setStatusMsg(`${tr('Simulation blocked', 'Simulering stoppet')}. ${explainGcodeError(job, res)}`, 'warn');
@@ -1127,7 +1211,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       res.pathCount, res.passCount, sim.totalCutDistance.toFixed(0), sim.totalRapidDistance.toFixed(0), sim.units, onTheLine ? onTheLineMsg : null, uiLang,
     );
     const off = offSheetText(job, cutExtent(sim.segments), docToOut, camGcodeUnit, gcodeTol);
-    setStatusMsg([hasSheetJobs(gcodeJobs) ? `${camSheetName(job.sheet, uiLang)}: ${text}` : text, ...(off ? [off] : [])].join(' '), off || tooSmall.skip.length > 0 ? 'warn' : 'ok');
+    const selBlocksNote = effectiveMode === 'selection' && skippedScope.blocks > 0 ? camSkippedBlocksText(skippedScope.blocks, uiLang) : null;
+    setStatusMsg([hasSheetJobs(gcodeJobs) ? `${camSheetName(job.sheet, uiLang)}: ${text}` : text, ...(off ? [off] : []), ...(selBlocksNote ? [selBlocksNote] : [])].join(' '), off || tooSmall.skip.length > 0 ? 'warn' : 'ok');
     revealResult();
   };
 
@@ -1160,6 +1245,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
 
   const exportGcode = () => {
     setTabClash(null);
+    setUnsafeSheetExport(null);
     if (!validateCutDepth()) return;
     if (cutIds.length === 0) {
       setStatusMsg(nothingToCut(), 'warn');
@@ -1180,6 +1266,13 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     if (failed) {
       setStatusMsg(camGcodeBlockedText(explainGcodeError(failed.job, failed.res), uiLang), 'warn');
       revealBlocker(failed.res.tabClash ? tabClashRef : statusRef);
+      return;
+    }
+    const safety = checkProgramSheets(results, docToOut, toolDiaDoc * docToOut / 2, gcodeTol);
+    if (!safety.ok) {
+      setUnsafeSheetExport({ kind: 'gcode', issues: safety.issues, unitsLabel: camGcodeUnit });
+      setStatusMsg(camSheetSafetyBlockedText(safety.issues, camGcodeUnit, uiLang), 'warn');
+      revealBlocker(recoveryRef, statusRef);
       return;
     }
     if (!confirmedToolDepth) {
@@ -1207,14 +1300,15 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       revealBlocker(riskRef);
       return;
     }
+    // All failed programs returned above, so each download has its matching simulation.
+    const sims = results.map(r => r.sim!);
     const files = results.map(({ job, res }) => ({ name: jobFileName(baseName, job, gcodeJobs, 'nc'), data: res.gcode }));
     const fileName = files.length === 1 ? files[0].name : nestSheetsZipName(baseName);
     if (files.length === 1) onDownloadText(fileName, files[0].data, 'text/plain');
     else onDownloadText(fileName, createZipArchive(files), 'application/zip');
     // Simulate the exported program (the chosen sheet) using the same interpreter as the Simulate button.
-    const shown = results[simJobIndex];
+    const shown = results[Math.min(simJobIndex, results.length - 1)];
     runSimulation(shown.res.gcode, shown.job.sheet);
-    const sims = results.map((r) => simulateGcodeToolpath(r.res.gcode));
     const arcCount = results.reduce((a, r) => a + (r.res.gcode.match(/^G[23] /gm) ?? []).length, 0);
     const pathCount = results.reduce((a, r) => a + r.res.pathCount, 0);
     const passCount = Math.max(...results.map((r) => r.res.passCount));
@@ -1225,7 +1319,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
         ? camGcodePartialExportedText(camPost.toUpperCase(), format, pathCount, passCount, tooSmall.skip.length, uiLang)
         : camGcodeExportedText(camPost.toUpperCase(), format, pathCount, passCount, arcCount, uiLang),
     ];
-    if (hasSheetJobs(gcodeJobs)) {
+    if (useDrawingCoords) {
+      parts.push(camUsedDrawingCoordsText(uiLang), camSavedAsText(fileName, uiLang));
+    } else if (hasSheetJobs(gcodeJobs)) {
       parts.push(originNote, camSavedAsText(fileName, uiLang));
       parts.push(camPerFileText('gcode', results.map((r, i) => ({
         n: r.job.sheet,
@@ -1243,17 +1339,21 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     const cut = checkCutPaths(doc, new Set(cutIds));
     const cutWarning = camCutPathWarningText(cut.ends, duplicateMsg ? 0 : cut.doublePoints.length, uiLang);
     if (cutWarning) parts.push(cutWarning);
-    results.forEach((r, i) => {
-      const off = offSheetText(r.job, cutExtent(sims[i].segments), docToOut, camGcodeUnit, gcodeTol);
-      if (off) parts.push(off);
-    });
+    if (!useDrawingCoords) {
+      results.forEach((r, i) => {
+        const off = offSheetText(r.job, cutExtent(sims[i].segments), docToOut, camGcodeUnit, gcodeTol);
+        if (off) parts.push(off);
+      });
+    }
+    if (effectiveMode === 'selection' && skippedScope.blocks > 0) parts.push(camSkippedBlocksText(skippedScope.blocks, uiLang));
     parts.push(tr('Dry-run the exported program above the sheet before the first real cut.', 'Prøvekør det eksporterede program over pladen før første snit.'));
     setStatusMsg(parts.join(' '), isPartial ? 'warn' : 'ok');
     revealResult();
   };
 
   /** Laser / plasma: export exactly the cut scope (kerf toolpaths where present) as DXF or SVG for the cutter's software. */
-  const exportCutFile = (kind: 'dxf' | 'svg') => {
+  const exportCutFile = (kind: 'dxf' | 'svg', useDrawingCoords = false) => {
+    setUnsafeSheetExport(null);
     const ids = new Set(fileCutIds);
     if (ids.size === 0) {
       setStatusMsg(nothingToCut(), 'warn');
@@ -1264,8 +1364,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       return;
     }
     const base = `${baseName}_cut`;
+    const jobs: CutJob[] = useDrawingCoords
+      ? [{ sheet: null, origin: null, size: null, ids: [...fileCutIds] }]
+      : fileJobs;
     // After nesting: one file per sheet, zeroed at the sheet's lower-left corner (as Nesting Studio's own export)
-    const built = fileJobs.map((job) => {
+    const built = jobs.map((job) => {
       const local = job.origin ? sheetLocalCutDoc(doc, job.ids, job.origin) : doc;
       const localAnalysis = analyzeCamContours(local);
       const localById = new Map(local.entities.map((e) => [e.id, e]));
@@ -1298,27 +1401,53 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
           ? { minX: Math.min(ext.minX, bb.minX), minY: Math.min(ext.minY, bb.minY), maxX: Math.max(ext.maxX, bb.maxX), maxY: Math.max(ext.maxY, bb.maxY) }
           : { minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY };
       }
-      return { job, name: jobFileName(base, job, fileJobs, kind), data, ext };
+      return { job, name: jobFileName(base, job, jobs, kind), data, ext };
     });
+    if (!useDrawingCoords && hasSheetJobs(jobs)) {
+      const cutterRadiusDoc = kerfCount > 0 ? Math.max(0, kerfW * 0.5) : 0;
+      const safety = checkCamExportSafety(
+        built.map((b) => ({
+          sheet: b.job.sheet,
+          origin: b.job.origin,
+          size: b.job.size,
+          extent: b.ext,
+          unitScale: 1,
+          cutterRadius: cutterRadiusDoc,
+          roundingTol: 0.01 / UNIT_TO_MM[units],
+        })),
+      );
+      if (!safety.ok) {
+        setUnsafeSheetExport({ kind, issues: safety.issues, unitsLabel: units });
+        setStatusMsg(camSheetSafetyBlockedText(safety.issues, units, uiLang), 'warn');
+        revealResult();
+        return;
+      }
+    }
     const mime = kind === 'dxf' ? 'application/dxf' : 'image/svg+xml';
     const fileName = built.length === 1 ? built[0].name : nestSheetsZipName(base);
     if (built.length === 1) onDownloadText(fileName, built[0].data, mime);
     else onDownloadText(fileName, createZipArchive(built.map((b) => ({ name: b.name, data: b.data }))), 'application/zip');
     const exportedAll = camCutFileExportedText(ids.size, kind.toUpperCase(), kerfCount > 0, units, fileSkip.length, uiLang);
-    const sheetParts = hasSheetJobs(fileJobs)
-      ? [
-          originNoteOf(fileJobs),
-          camSavedAsText(fileName, uiLang),
-          camPerFileText('cut', built.map((b) => ({ n: b.job.sheet, text: b.job.ids.length })), uiLang),
-          ...built.flatMap((b) => offSheetText(b.job, b.ext, 1, units, 1e-3 / UNIT_TO_MM[units]) ?? []),
-        ]
-      : [];
+    const sheetParts = useDrawingCoords
+      ? [camUsedDrawingCoordsText(uiLang), camSavedAsText(fileName, uiLang)]
+      : hasSheetJobs(jobs)
+        ? [
+            originNoteOf(jobs),
+            camSavedAsText(fileName, uiLang),
+            camPerFileText('cut', built.map((b) => ({ n: b.job.sheet, text: b.job.ids.length })), uiLang),
+            ...built.flatMap((b) => offSheetText(b.job, b.ext, 1, units, 1e-3 / UNIT_TO_MM[units]) ?? []),
+          ]
+        : [];
     const exported = [exportedAll, ...sheetParts].join(' ');
     // XLINE / RAY are never in the cut scope: say so when the scope holds some, instead of leaving them out silently.
     const construction = doc.entities.filter(
       (e) => (e.type === 'xline' || e.type === 'ray') && isEntityVisible(e, doc) && (effectiveMode !== 'selection' || selectedIds.has(e.id)),
     ).length;
-    const parts = [exported, ...(construction > 0 ? [svgConstructionLinesLeftOutText(construction, uiLang)] : [])].join(' ');
+    const parts = [
+      exported,
+      ...(construction > 0 ? [svgConstructionLinesLeftOutText(construction, uiLang)] : []),
+      ...(effectiveMode === 'selection' && skippedScope.blocks > 0 ? [camSkippedBlocksText(skippedScope.blocks, uiLang)] : []),
+    ].join(' ');
     setStatusMsg(duplicateMsg ? `${parts} ⚠ ${duplicateMsg}` : parts, fileSkip.length > 0 || duplicateMsg ? 'warn' : 'ok');
   };
 
@@ -1540,8 +1669,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 <>
                   {selectedDrillPoints > 0
                     ? chooseDrillCycle
-                    : tr('The selection contains nothing that can be cut — select part outlines, or choose "All parts in the drawing". ', 'Markeringen indeholder ingen skærebaner. Markér emneomrids, eller vælg Alle emner i tegningen. ')}
+                    : <>{tr('The selection contains nothing that can be cut — select part outlines, or choose "All parts in the drawing". ', 'Markeringen indeholder ingen skærebaner. Markér emneomrids, eller vælg Alle emner i tegningen. ')}{emptyScopeDetail() ? `${emptyScopeDetail()} ` : ''}</>}
                 </>
+              )}
+              {effectiveMode !== 'selection' && partIds.length === 0 && openIds.length === 0 && pointIds.length === 0 && skippedScope.blocks > 0 && (
+                <>{camSkippedBlocksText(skippedScope.blocks, uiLang)}{' '}</>
               )}
               {effectiveMode === 'selection' && partIds.length === 0 && openIds.length === 0 && pointIds.length > 0 && (
                 <>{camSelectedDrillPointsText(pointIds.length, camDrill, uiLang)}</>
@@ -1602,10 +1734,22 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   )}
                 </span>
               )}
-              {referenceLayers.length > 0 && (
+              {pureReferenceLayers.length > 0 && (
                 <span data-testid="cam-reference-layers">
                   {' '}
-                  ({referenceLayers.map((r) => camReferenceLayerText(r.count, r.layer, uiLang)).join(', ')}. {tr('Reference geometry is never cut.', 'Referencegeometri skæres ikke.')})
+                  ({pureReferenceLayers.map((r) => camReferenceLayerText(r.count, r.layer, uiLang)).join(', ')}. {tr('Reference geometry is never cut.', 'Referencegeometri skæres ikke.')})
+                </span>
+              )}
+              {effectiveMode === 'selection' && skippedScope.blocks > 0 && !(partIds.length === 0 && openIds.length === 0 && pointIds.length === 0) && (
+                <span data-testid="cam-skipped-blocks">
+                  {' '}
+                  ({camSkippedBlocksText(skippedScope.blocks, uiLang)})
+                </span>
+              )}
+              {skippedScope.markingLayers.length > 0 && !(effectiveMode === 'selection' && partIds.length === 0 && openIds.length === 0 && pointIds.length === 0) && (
+                <span data-testid="cam-skipped-marking">
+                  {' '}
+                  ({camSkippedMarkingNoteText(skippedScope.markingLayers, uiLang)})
                 </span>
               )}
               {kerfBlocker && kerfBlocker !== nestGapMsg && (
@@ -1922,13 +2066,10 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 </label>
               </div>
               <div style={{ ...fieldGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))' }}>
-                {freeJob >= 0 && <label style={field}>
+                {freeJob >= 0 && !useDrawingCoords && <label style={field}>
                   {__tr('Work zero')} · X0 Y0
                   <select data-testid="cam-work-zero" style={control} value={zeroChoice}
-                    onChange={e => {
-                      setZeroChoice(e.target.value as ZeroChoice | '');
-                      try { localStorage.setItem('desk2d_cam_work_zero_v1', e.target.value); } catch { /* Session only */ }
-                    }}>
+                    onChange={e => setZeroChoice(e.target.value as ZeroChoice | '')}>
                     <option value="">{zeroLabels.drawing} · {__tr('Original file')}</option>
                     {Object.entries(zeroLabels).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
                   </select>
@@ -1992,10 +2133,14 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               )}
               {cutIds.length > 0 && <div style={{ ...fieldGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 310px), 1fr))', alignItems: 'center' }}>
                 <div style={{ ...stepCard, fontSize: 12 }}>
-                  {programs.map(({ job, sim }, idx) => <div data-testid="cam-travel" key={idx}>
-                    <strong>{job.sheet === null ? zeroText : camSheetName(job.sheet, uiLang) + ' · ' + (job.origin ? zeroLabels.bottomLeft : zeroLabels.drawing)}</strong>
-                    {sim && <div style={{ fontVariantNumeric: 'tabular-nums' }}>{range(sim.bbox)}</div>}
-                  </div>)}
+                  <div ref={travelSummaryRef} tabIndex={-1}>
+                    {useDrawingCoords && <button type="button" className="mini-btn" data-testid="cam-back-to-sheets"
+                      onClick={() => changeCoordinates(false)}>{__tr('Back')} · {tr('Sheets only (packed parts)', 'Kun plader (pakkede dele)')}</button>}
+                    {programs.map(({ job, sim }, idx) => <div data-testid="cam-travel" key={idx}>
+                      <strong>{job.sheet === null ? zeroText : camSheetName(job.sheet, uiLang) + ' · ' + (job.origin ? zeroLabels.bottomLeft : zeroLabels.drawing)}</strong>
+                      {sim && <div style={{ fontVariantNumeric: 'tabular-nums' }}>{range(sim.bbox)}</div>}
+                    </div>)}
+                  </div>
                   {loose.length > 0 && <div data-testid="cam-cutouts" style={{ display: 'grid', gap: 6 }}>
                     <strong style={{ color: hold ? 'var(--green)' : 'var(--amber)' }}>
                       {hold === null ? __tr('Cutouts may come loose') : hold ? __tr('Two tabs per cutout') : __tr('Cut loose without tabs')} · {loose.length}
@@ -2252,8 +2397,24 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 </div>
               )}
               {camMsg && (
-                <div role="status" aria-live="polite" ref={statusRef} tabIndex={-1} data-testid="cam-status" style={{ fontSize: 12, color: camMsgTone === 'warn' ? 'var(--amber)' : 'var(--accent)' }}>
+                <div role="status" aria-live="polite" ref={statusRef} tabIndex={-1} data-testid="cam-status" style={{ fontSize: 12, color: unsafeSheetExport || camMsgTone === 'warn' ? 'var(--amber)' : 'var(--accent)' }}>
                   {camMsg}
+                </div>
+              )}
+              {unsafeSheetExport && (
+                <div role="alert" data-testid="cam-unsafe-origin-block" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    ref={recoveryRef} data-testid="cam-use-drawing-coords"
+                    onClick={() =>
+                      unsafeSheetExport.kind === 'gcode'
+                        ? changeCoordinates(true)
+                        : exportCutFile(unsafeSheetExport.kind, true)
+                    }
+                  >
+                    {camUseDrawingCoordsButtonText(uiLang)}
+                  </button>
                 </div>
               )}
               {tabClash && (() => {
@@ -2423,7 +2584,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               {camSimSheetLabel(uiLang)}
               <select data-testid="cam-sim-sheet" value={simJobIndex} onChange={(e) => setSimJobIdx(Number(e.target.value))}>
                 {gcodeJobs.map((j, i) => (
-                  <option key={j.sheet ?? 'rest'} value={i}>{camSheetName(j.sheet, uiLang)}</option>
+                  <option key={j.sheet ?? 'rest'} value={i}>
+                    {j.material ? `${j.material} · ${camSheetName(j.sheet, uiLang)}` : camSheetName(j.sheet, uiLang)}
+                  </option>
                 ))}
               </select>
             </label>

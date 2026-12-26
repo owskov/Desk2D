@@ -116,8 +116,8 @@ function scaleClipFilter(cf: InsertClipFilter, f: number): InsertClipFilter {
   };
 }
 
-/** Scale unit-dependent base-entity metadata (arrays, CAM kerf/dogbone, nest sheetBox, cut list thickness). */
-function scaleBaseUnitMeta<T extends CadEntity>(e: T, f: number): T {
+/** Scale unit-dependent base-entity metadata (arrays, CAM kerf/dogbone, nest sheetBox, cut list thickness, importedZ). */
+export function scaleBaseUnitMeta<T extends CadEntity>(e: T, f: number): T {
   const absF = Math.abs(f);
   if (e.arrayMeta) {
     const am = e.arrayMeta;
@@ -132,7 +132,8 @@ function scaleBaseUnitMeta<T extends CadEntity>(e: T, f: number): T {
   if (e.camKerf) {
     e.camKerf = { ...e.camKerf, width: e.camKerf.width * absF };
   }
-  if (e.camDogbone) {
+  // Other entities have already passed through scaleEntity.
+  if (e.type === 'insert' && e.camDogbone) {
     e.camDogbone = { ...e.camDogbone, bitDiameter: e.camDogbone.bitDiameter * absF };
   }
   if (e.nestCopy?.sheetBox) {
@@ -145,11 +146,14 @@ function scaleBaseUnitMeta<T extends CadEntity>(e: T, f: number): T {
   if (e.cutListMeta && e.cutListMeta.thickness !== undefined) {
     e.cutListMeta = { ...e.cutListMeta, thickness: e.cutListMeta.thickness * absF };
   }
+  if (e.importedZ !== undefined) {
+    e.importedZ = e.importedZ * absF;
+  }
   return e;
 }
 
 /** Length fields of a dimension style or of one dimension's overrides. Ratios, precision and formats stay. */
-function scaleDimLengths<T extends Partial<DimStyle>>(s: T, f: number): T {
+export function scaleDimLengths<T extends Partial<DimStyle>>(s: T, f: number): T {
   const out: Partial<DimStyle> = { ...s };
   for (const k of ['textHeight', 'arrowSize', 'extOffset', 'extExtend', 'lineIncrement', 'tickExtend', 'multilineWrapWidth', 'roundOff', 'toleranceUpper', 'toleranceLower'] as const) {
     const v = out[k];
@@ -161,6 +165,7 @@ function scaleDimLengths<T extends Partial<DimStyle>>(s: T, f: number): T {
 /**
  * Scale one object by `f` about the origin for a unit change. Inserts move but keep their scale, because the block
  * definitions they use are converted too (new ones) or already belong to the target drawing (existing names).
+ * Entity ltscale is dimensionless. Paper dashes need no conversion, and planPasteLinetypes converts file patterns.
  */
 export function scaleEntityForUnits(e: CadEntity, f: number): CadEntity {
   if (e.type === 'insert') {
@@ -181,11 +186,11 @@ export function scaleEntityForUnits(e: CadEntity, f: number): CadEntity {
     }
     if (e.clipPolygon) ins.clipPolygon = e.clipPolygon.map((p) => scaleP(p, f));
     if (e.clipFilter) ins.clipFilter = scaleClipFilter(e.clipFilter, f);
-    ins.ltscale = (e.ltscale || 1) * f;
     return scaleBaseUnitMeta(ins, f);
   }
   const out = scaleEntity(e, { x: 0, y: 0 }, f) as CadEntity;
-  out.ltscale = (e.ltscale || 1) * f;
+  // Xref geometry stays in its source units. scaleEntity changes the insertion scale instead.
+  if (out.type === 'xref') out.linetypeUnitFactor = (out.linetypeUnitFactor ?? 1) * f;
   if (out.type === 'dimension') {
     const dim = out as DimensionEntity;
     if (dim.styleOverrides) dim.styleOverrides = scaleDimLengths(dim.styleOverrides, f);

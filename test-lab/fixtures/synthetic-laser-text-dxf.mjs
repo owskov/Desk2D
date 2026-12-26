@@ -2,24 +2,28 @@
  * ailaser-gravyrtekst-01: four synthetic plates for AI → Laser Studio and engraving text (Vitest + Suite 08).
  * 100 % generated here — no customer files. License: same as Desk2D (GPL-3.0-or-later).
  *
- * T1 plate with text on GRAVURE, T2 plate with dimensions and a title block, T3 text and a field inside a block,
+ * T1 plate with text on SKYLT, T2 plate with dimensions and a title block, T3 text and a field inside a block,
  * T4 plate without text (must not change).
  */
 import { buildDxf } from './synthetic-laser-dxf.mjs';
 
-/** T1 (like plaque PL-07): outline + 2 holes on KONTUR, TEXT »PL-07« and MTEXT »PUMPE\PRUM 2« on GRAVURE. */
-export function makeTextPlaqueDxf() {
+/**
+ * T1 (like plaque PL-07): outline + 2 holes on KONTUR, TEXT »PL-07« and MTEXT »PUMPE\PRUM 2« on `textLayer`.
+ * SKYLT (a sign) does not say cut or engrave, so Auto leaves the texts out and names them. The plaque in K1 had
+ * GRAVURE, which the shared layer word list now reads as engraving: `makeTextPlaqueDxf('GRAVURE')`.
+ */
+export function makeTextPlaqueDxf(textLayer = 'SKYLT') {
   return buildDxf({
     layers: [
       { name: 'KONTUR', color: 7 },
-      { name: 'GRAVURE', color: 7 },
+      { name: textLayer, color: 7 },
     ],
     entities: [
       { t: 'LWPOLYLINE', layer: 'KONTUR', closed: true, pts: [[0, 0], [200, 0], [200, 100], [0, 100]] },
       { t: 'CIRCLE', layer: 'KONTUR', c: [10, 50], r: 3 },
       { t: 'CIRCLE', layer: 'KONTUR', c: [190, 50], r: 3 },
-      { t: 'TEXT', layer: 'GRAVURE', p: [30, 60], h: 20, text: 'PL-07' },
-      { t: 'MTEXT', layer: 'GRAVURE', p: [30, 40], h: 6, w: 120, text: 'PUMPE\\PRUM 2' },
+      { t: 'TEXT', layer: textLayer, p: [30, 60], h: 20, text: 'PL-07' },
+      { t: 'MTEXT', layer: textLayer, p: [30, 40], h: 6, w: 120, text: 'PUMPE\\PRUM 2' },
     ],
   });
 }

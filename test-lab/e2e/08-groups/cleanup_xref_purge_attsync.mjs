@@ -34,6 +34,7 @@ function syntheticF2d() {
         { name: 'DIMS', color: '#38bdf8', linetype: 'CONTINUOUS', lineweight: 0.18, visible: true, frozen: false, locked: false, printable: true },
         { name: 'Walls', color: '#22c55e', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true },
         { name: 'Arch', color: '#f59e0b', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true },
+        { name: 'Assembly', color: '#34d399', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true },
         { name: 'UNUSED_L', color: '#94a3b8', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true },
       ],
       settings: {
@@ -90,7 +91,7 @@ function syntheticF2d() {
       ],
       currentTextStyle: 'Standard',
       layouts: [
-        { id: 'layout-1', name: 'Layout 1 (A3)', paperSize: 'A3', orientation: 'landscape', scale: 0, monochrome: false, showTitleBlock: true, title: '', author: '', drawingNumber: '', revision: '' },
+        { id: 'layout-1', name: 'Layout 1 (A3)', paperEntities: [{ ...base, id: 'sheet_line', type: 'line', layer: '0', p1: { x: 10, y: 10 }, p2: { x: 30, y: 10 } }], paperSize: 'A3', orientation: 'landscape', scale: 0, monochrome: false, showTitleBlock: true, title: '', author: '', drawingNumber: '', revision: '' },
       ],
       blocks: {
         TAG_BUBBLE: {
@@ -160,7 +161,7 @@ function syntheticF2d() {
           ...base,
           id: 'top_outer',
           type: 'insert',
-          layer: '0',
+          layer: 'Assembly',
           blockName: 'OUTER',
           position: { x: 40, y: 50 },
           scaleX: 1,
@@ -196,7 +197,7 @@ function syntheticF2d() {
 export default {
   id: 'cleanup_xref_purge_attsync',
   title: 'PURGE keeps leader blocks & dimLayer, RENAME updates dimLayer, LAYMRG/LAYDEL spare Xrefs, ATTSYNC updates nested blocks',
-  commands: ['PURGE', 'RENAME', 'LAYMRG', 'LAYDEL', 'ATTSYNC', 'UNDO'],
+  commands: ['ERASE', 'OOPS', 'PURGE', 'RENAME', 'LAYMRG', 'LAYDEL', 'ATTSYNC', 'UNDO'],
   async run(ctx) {
     const { assert, getActiveDoc, worldToPagePoint, waitRaf, submitCli, recordStep } = ctx;
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'd2d-cleanup-xref-'));
@@ -331,6 +332,54 @@ export default {
         assert(undone?.attributes?.ID === 'KEEP-ME' && !('NEW_FIELD' in (undone?.attributes ?? {})), 'Undo must restore nested block attributes');
         return 'Nested copy synced with preserved value, second ATTSYNC up to date, Undo restored';
       });
+
+      await recordStep('OOPS after PURGE', 'Erase nested copy > PURGE > OOPS > three single undos',
+        'Geometry and layer return together, each Undo reverses exactly one operation', async () => {
+          await escAll();
+          const depth = (await state()).undoDepth;
+          const check = async (delta, copy, definition) => {
+            const d = await getActiveDoc(page);
+            assert((await state()).undoDepth === depth + delta, 'Unexpected undo depth at ' + delta);
+            assert(d.entities.some((e) => e.id === 'top_outer') === copy, 'Unexpected copy at ' + delta);
+            assert(d.layers.some((l) => l.name === 'Assembly') === definition, 'Unexpected layer at ' + delta);
+            assert(Boolean(d.blocks.OUTER) === definition, 'Unexpected block at ' + delta);
+            if (definition) assert(d.blocks.OUTER.entities[0].attributes.ID === 'KEEP-ME', 'Lost nested value');
+          };
+          await click(52, 50);
+          await submitCli(page, 'ERASE');
+          await check(1, false, true);
+          await submitCli(page, 'PURGE');
+          await check(2, false, false);
+          const saved = await page.evaluate(() => window.__DESK2D_TEST__.serializeActiveProject());
+          await submitCli(page, 'OOPS');
+          await waitRaf(page);
+          await check(3, true, true);
+          await escAll();
+          await click(52, 50);
+          assert((await state()).selectionIds.includes('top_outer'), 'Restored geometry cannot be picked');
+          await escAll();
+          await key('Control+z');
+          await check(2, false, false);
+          await key('Control+z');
+          await check(1, false, true);
+          await key('Control+z');
+          await check(0, true, true);
+          await page.locator('[data-testid^="space-tab-"]:not([data-testid="space-tab-model"])').first().click();
+          await waitRaf(page);
+          await submitCli(page, 'ERASE');
+          assert((await state()).activeSpace !== 'model' && !(await state()).activeCommand, 'ERASE started on a sheet');
+          assert((await getActiveDoc(page)).layouts[0].paperEntities.some((e) => e.id === 'sheet_line'), 'Lost sheet geometry');
+          await check(0, true, true);
+          await page.getByTestId('space-tab-model').click();
+          await waitRaf(page);
+          const [open] = await Promise.all([page.waitForEvent('filechooser'), page.getByTestId('ribbon-open').click()]);
+          await open.setFiles({ name: 'purged.f2d', mimeType: 'application/octet-stream', buffer: Buffer.from(saved) });
+          await page.waitForFunction(() => document.querySelector('.doc-tab.active')?.title.includes('purged.f2d'));
+          await submitCli(page, 'OOPS');
+          const reopened = await getActiveDoc(page);
+          assert(!reopened.blocks.OUTER && !reopened.entities.some((e) => e.id === 'top_outer'), 'OOPS leaked into reopened file');
+          return 'Restored and picked nested geometry, reversed each step, refused sheet erase, no OOPS after reopen';
+        });
 
       assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length,
         `Console/page errors: ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].join(' | ')}`);

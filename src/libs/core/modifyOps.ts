@@ -75,17 +75,20 @@ import {
   PointEntity,
   PolylineEntity,
   SplineEntity,
+  WireNet,
 } from './types';
 import { freezeNonDefaultTableHandles, LAYER_HANDLE_PREFIX } from './colors';
 import { isEntityLocked, isEntityVisible } from './colors';
+import { remapFilletMemoryIds, resolveValidFilletMemory, stripFilletMemory } from './filletMemory';
 import { DIM_LAYER_CURRENT } from './annotationLayer';
-import { tableNameKey } from './tableNames';
+import { remapLayerReferences, tableNameKey } from './tableNames';
 import { isHostSharedLayer, xrefHasOwnLayers } from './xrefLayers';
 import {
   cloneEntity,
   createId,
   entityBBox,
   entityToPrimitives,
+  getDocumentSceneIndex,
   rotateEntity,
   sampleSplineEntity,
   scaleEntity,
@@ -988,7 +991,7 @@ export function offsetEntityDetailed(
   sidePoint: Point2D,
 ): OffsetEntityResult {
   if (!(distance > 1e-6) || !Number.isFinite(distance)) return { status: 'unsupported', entities: [] };
-  const copy = cloneEntity(entity, true);
+  const copy = stripFilletMemory(cloneEntity(entity, true));
 
   if (copy.type === 'line') {
     const res = offsetSegment({ p1: copy.p1, p2: copy.p2 }, distance, sidePoint);
@@ -1756,6 +1759,7 @@ export function cloneEntitySetWithRemap(
   entities: readonly CadEntity[],
   transform: (e: CadEntity) => CadEntity,
   preserveIds?: ReadonlySet<string>,
+  idMapOut?: Map<string, string>,
 ): CadEntity[] {
   const idMap = new Map<string, string>();
   const groupMap = new Map<string, string>();
@@ -1765,6 +1769,7 @@ export function cloneEntitySetWithRemap(
     const copy = transform(orig);
     const newId = preserveIds?.has(orig.id) ? orig.id : createId();
     idMap.set(orig.id, newId);
+    idMapOut?.set(orig.id, newId);
     copy.id = newId;
     if ('dxfHandle' in copy) delete (copy as { dxfHandle?: string }).dxfHandle;
     if (copy.groupId) {
@@ -1779,6 +1784,23 @@ export function cloneEntitySetWithRemap(
   }
 
   return rawCopies.map((e) => {
+    if (e.type === 'mline' && (e.joints?.length || e.openings?.length)) {
+      // Reconnect only within the copy, before MIRROR checks for detached openings.
+      const joints = e.joints?.flatMap(joint => {
+        const host = idMap.get(joint.host);
+        const branch = idMap.get(joint.branch);
+        return host && branch ? [{ ...joint, host, branch }] : [];
+      });
+      const openings = e.openings?.flatMap(opening => {
+        const insertId = idMap.get(opening.insertId);
+        return insertId ? [{ ...opening, id: createId(), insertId }] : [];
+      });
+      return {
+        ...e,
+        joints: joints?.length ? joints : undefined,
+        openings: openings?.length ? openings : undefined,
+      };
+    }
     if (e.type === 'dimension') {
       const remapRef = (ref: typeof e.assocRef1) => {
         if (!ref) return undefined;
@@ -1792,16 +1814,100 @@ export function cloneEntitySetWithRemap(
         assocRef3: remapRef(e.assocRef3),
       };
     }
-    if ((e.type === 'hatch' || e.type === 'gradient') && e.associativeIds?.length) {
-      const mappedIds = e.associativeIds.map((id) => (id ? idMap.get(id) ?? null : null));
-      const hasAny = mappedIds.some((id) => Boolean(id));
+    if ((e.type === 'hatch' || e.type === 'gradient') && (e.associativeIds?.length || e.associativeLoopGroups?.length)) {
+      const mappedIds = e.associativeIds?.map((id) => (id ? idMap.get(id) ?? null : null));
+      const hasAny = Boolean(mappedIds?.some((id) => Boolean(id)));
+      const mappedGroups = e.associativeLoopGroups?.map((g) => {
+        if (!g) return null;
+        const m = g.map((id) => idMap.get(id)).filter((id): id is string => Boolean(id));
+        return m.length > 0 && m.length === g.length ? m : null;
+      });
+      const hasAnyGroup = Boolean(mappedGroups?.some((g) => Boolean(g)));
       return {
         ...e,
         associativeIds: hasAny ? mappedIds : undefined,
+        associativeLoopGroups: hasAnyGroup ? mappedGroups : undefined,
       };
     }
-    return e;
+    let next = e;
+    if (next.camKerf) {
+      const k = next.camKerf;
+      if (k.sourceIds?.length) {
+        const mapped = k.sourceIds.map((sid) => idMap.get(sid)).filter((id): id is string => Boolean(id));
+        if (mapped.length === k.sourceIds.length) {
+          const sorted = [...mapped].sort();
+          next = {
+            ...next,
+            camKerf: {
+              ...k,
+              sourceId: sorted.length === 1 ? sorted[0] : `chain:${sorted[0]}`,
+              sourceIds: mapped,
+            },
+          };
+        }
+      } else {
+        const mapped = idMap.get(k.sourceId);
+        if (mapped) {
+          next = {
+            ...next,
+            camKerf: {
+              ...k,
+              sourceId: mapped,
+            },
+          };
+        }
+      }
+    }
+    if ((next.type === 'arc' || next.type === 'line') && next.filletMemory) {
+      next = remapFilletMemoryIds(next, idMap);
+    }
+    return next;
   });
+}
+
+function withoutNestSheetBox<T extends CadEntity>(e: T): T {
+  if (!e.nestCopy?.sheetBox) return e;
+  const { sheetBox: _drop, ...restTag } = e.nestCopy;
+  return { ...e, nestCopy: restTag };
+}
+
+/**
+ * Remap electrical/piping wire nets whose wire polyline and both connected symbols are inside `idMap`.
+ * Nets pointing outside the copied selection are omitted; an unselected label is cleared instead of
+ * referencing the original text entity. Runs in O(wireNets.length).
+ */
+export function remapWireNetsForCopy(
+  wireNets: readonly WireNet[] | undefined,
+  idMap: ReadonlyMap<string, string>,
+): WireNet[] {
+  if (!wireNets?.length || idMap.size === 0) return [];
+  const out: WireNet[] = [];
+  for (const net of wireNets) {
+    const entityId = idMap.get(net.entityId);
+    const fromInsertId = idMap.get(net.from.insertId);
+    const toInsertId = idMap.get(net.to.insertId);
+    if (!entityId || !fromInsertId || !toInsertId) continue;
+    const labelEntityId = net.labelEntityId ? idMap.get(net.labelEntityId) : undefined;
+    out.push({
+      ...net,
+      id: createId(),
+      entityId,
+      from: { ...net.from, insertId: fromInsertId },
+      to: { ...net.to, insertId: toInsertId },
+      labelEntityId,
+    });
+  }
+  return out;
+}
+
+/** Per-item copy metadata emitted by array generators so callers can remap constraints and wire nets per copy. */
+export interface ArrayCopyItem {
+  copies: CadEntity[];
+  idMap: Map<string, string>;
+  dx: number;
+  dy: number;
+  rotationCenter?: Point2D;
+  rotationRad?: number;
 }
 
 /**
@@ -1815,6 +1921,7 @@ export function createRectangularArray(
   rowSpacing: number,
   colSpacing: number,
   angleRad = 0,
+  onItem?: (step: ArrayCopyItem) => void,
 ): CadEntity[] {
   const out: CadEntity[] = [];
   const rCount = Math.max(1, Math.min(100, Math.round(rows)));
@@ -1829,7 +1936,10 @@ export function createRectangularArray(
       const ly = r * rowSpacing;
       const dx = turned ? lx * cs - ly * sn : lx;
       const dy = turned ? lx * sn + ly * cs : ly;
-      out.push(...cloneEntitySetWithRemap(entities, (e) => translateEntity(e, dx, dy)));
+      const idMap = onItem ? new Map<string, string>() : undefined;
+      const copies = cloneEntitySetWithRemap(entities, (e) => withoutNestSheetBox(translateEntity(e, dx, dy)), undefined, idMap);
+      if (onItem && idMap) onItem({ copies, idMap, dx, dy });
+      out.push(...copies);
     }
   }
   return out;
@@ -1843,6 +1953,7 @@ export function createPolarArray(
   fillAngleDeg = 360,
   rotateItems = true,
   doc?: CadDocument,
+  onItem?: (step: ArrayCopyItem) => void,
 ): CadEntity[] {
   const out: CadEntity[] = [];
   const n = Math.max(2, Math.min(360, Math.round(count)));
@@ -1858,14 +1969,26 @@ export function createPolarArray(
     const targetGroupRef = !rotateItems ? rotatePointSafe(groupRef, center, angRad) : groupRef;
     const dx = targetGroupRef.x - groupRef.x;
     const dy = targetGroupRef.y - groupRef.y;
-    out.push(
-      ...cloneEntitySetWithRemap(entities, (e) => {
+    const idMap = onItem ? new Map<string, string>() : undefined;
+    const copies = cloneEntitySetWithRemap(
+      entities,
+      (e) => {
         if (rotateItems) {
-          return rotateEntity(e, center, angRad);
+          return withoutNestSheetBox(rotateEntity(e, center, angRad));
         }
-        return translateEntity(e, dx, dy);
-      }),
+        return withoutNestSheetBox(translateEntity(e, dx, dy));
+      },
+      undefined,
+      idMap,
     );
+    if (onItem && idMap) {
+      onItem(
+        rotateItems
+          ? { copies, idMap, dx: 0, dy: 0, rotationCenter: center, rotationRad: angRad }
+          : { copies, idMap, dx, dy },
+      );
+    }
+    out.push(...copies);
   }
   return out;
 }
@@ -2108,52 +2231,41 @@ export function alignEntities2Point(
   const angleDelta = angleBetweenPoints(dst1, dst2) - angleBetweenPoints(src1, src2);
   const scaleFactor = doScale && srcLen > EPS ? dstLen / srcLen : 1;
 
+  const hasFrame = entities.some((e) => e.nestCopy?.role === 'sheet');
   return entities.map((e) => {
     let cur = translateEntity(e, dst1.x - src1.x, dst1.y - src1.y);
     cur = rotateEntity(cur, dst1, angleDelta);
     if (Math.abs(scaleFactor - 1) > 1e-6) {
       cur = scaleEntity(cur, dst1, scaleFactor);
     }
-    return cur;
+    return hasFrame ? cur : withoutNestSheetBox(cur);
   });
 }
 
-/** PURGE: remove unused layers (except '0', current, and configured dimLayer) and unused blocks across Model, Paper Space, Traces, XREFs, Leaders & nested Blocks */
-export function purgeDocument(
-  doc: CadDocument,
-  filter?: { layers?: ReadonlySet<string>; blocks?: ReadonlySet<string> },
-): {
-  doc: CadDocument;
-  removedLayers: string[];
-  removedBlocks: string[];
-} {
-  const usedLayers = new Set<string>(['0', tableNameKey(doc.currentLayer)]);
-  const configuredDimLayer = doc.settings?.dimLayer?.trim();
-  if (configuredDimLayer && configuredDimLayer !== DIM_LAYER_CURRENT) {
-    usedLayers.add(tableNameKey(configuredDimLayer));
-  }
+/** PURGE and OOPS must agree on what each object needs. Visit nested definitions before their parents. */
+export function entityTableReferences(doc: CadDocument) {
+  const usedLayers = new Set<string>();
   const usedBlocksKey = new Set<string>();
-  const visitedBlocksKey = new Set<string>();
-  const blocksByKey = new Map<string, (typeof doc.blocks)[string]>();
-  for (const [bk, bv] of Object.entries(doc.blocks)) {
-    blocksByKey.set(tableNameKey(bk), bv);
-  }
-
+  const blocks: CadDocument['blocks'][string][] = [];
+  const textStyles = new Set<string>();
+  const dimStyles = new Set<string>();
+  let blocksByKey: Map<string, CadDocument['blocks'][string]> | undefined;
   const visitBlock = (rawName: string | undefined) => {
     const name = rawName?.trim();
     if (!name) return;
     const blkKey = tableNameKey(name);
-    usedBlocksKey.add(blkKey);
-    if (!visitedBlocksKey.has(blkKey)) {
-      visitedBlocksKey.add(blkKey);
-      const blk =
-        (Object.prototype.hasOwnProperty.call(doc.blocks, name) ? doc.blocks[name] : undefined) ??
-        blocksByKey.get(blkKey);
+    if (!usedBlocksKey.has(blkKey)) {
+      usedBlocksKey.add(blkKey);
+      // Most names match exactly. Avoid indexing the whole drawing on every erase.
+      const blk = Object.prototype.hasOwnProperty.call(doc.blocks, name) ? doc.blocks[name]
+        : (blocksByKey ??= new Map(Object.entries(doc.blocks).map(([k, v]) => [tableNameKey(k), v]))).get(blkKey);
       if (blk) {
         for (const ad of blk.attDefs ?? []) {
+          if (ad.styleName) textStyles.add(tableNameKey(ad.styleName));
           if (ad.layer) usedLayers.add(tableNameKey(ad.layer));
         }
         for (const child of blk.entities) visitEntity(child, false);
+        blocks.push(blk);
       }
     }
   };
@@ -2162,9 +2274,12 @@ export function purgeDocument(
     if (e.layer && (!insideOwnLayerXref || isHostSharedLayer(e.layer))) {
       usedLayers.add(tableNameKey(e.layer));
     }
+    if ((e.type === 'text' || e.type === 'mtext') && e.styleName) textStyles.add(tableNameKey(e.styleName));
+    if ((e.type === 'dimension' || e.type === 'tolerance') && e.styleName) dimStyles.add(tableNameKey(e.styleName));
     if (e.type === 'insert') {
       if (!insideOwnLayerXref && e.attributeOverrides) {
         for (const ov of Object.values(e.attributeOverrides)) {
+          if (ov?.styleName) textStyles.add(tableNameKey(ov.styleName));
           if (ov?.layer) usedLayers.add(tableNameKey(ov.layer));
         }
       }
@@ -2181,6 +2296,25 @@ export function purgeDocument(
     }
   };
 
+  return { visitEntity, usedLayers, usedBlocksKey, blocks, textStyles, dimStyles };
+}
+
+/** PURGE: remove unused layers (except '0', current, and configured dimLayer) and unused blocks across Model, Paper Space, Traces, XREFs, Leaders & nested Blocks */
+export function purgeDocument(
+  doc: CadDocument,
+  filter?: { layers?: ReadonlySet<string>; blocks?: ReadonlySet<string> },
+): {
+  doc: CadDocument;
+  removedLayers: string[];
+  removedBlocks: string[];
+} {
+  const { visitEntity, usedLayers, usedBlocksKey } = entityTableReferences(doc);
+  usedLayers.add('0');
+  usedLayers.add(tableNameKey(doc.currentLayer));
+  const configuredDimLayer = doc.settings?.dimLayer?.trim();
+  if (configuredDimLayer && configuredDimLayer !== DIM_LAYER_CURRENT) {
+    usedLayers.add(tableNameKey(configuredDimLayer));
+  }
   for (const e of doc.entities) visitEntity(e);
   for (const layout of doc.layouts) {
     if (layout.paperEntities) {
@@ -2208,8 +2342,18 @@ export function purgeDocument(
     else removedBlocks.push(k);
   }
 
+  let purgedDoc: CadDocument = { ...doc, layers: nextLayers, blocks: nextBlocks };
+  if (removedLayers.length > 0) {
+    const removedKeys = new Set(removedLayers.map(tableNameKey));
+    purgedDoc = remapLayerReferences(
+      purgedDoc,
+      (name) => (removedKeys.has(tableNameKey(name)) ? null : undefined),
+      { includeEntities: false },
+    );
+  }
+
   return {
-    doc: { ...doc, layers: nextLayers, blocks: nextBlocks },
+    doc: purgedDoc,
     removedLayers,
     removedBlocks,
   };
@@ -2472,6 +2616,9 @@ export function polylineGeometryKey(e: PolylineEntity, tol: number, exactBulges 
   return `P:1:${f <= r ? f : r}`;
 }
 
+export const OVERKILL_TOLERANCE = 1e-3;
+const OVERKILL_ANGLE_TOLERANCE = 1e-3;
+
 /** Object types OVERKILL compares. Everything else (text, blocks, hatches …) is always kept unchanged. */
 const OVERKILL_TYPES: ReadonlySet<CadEntity['type']> = new Set(['line', 'circle', 'arc', 'point', 'polyline']);
 
@@ -2480,10 +2627,74 @@ const OVERKILL_TYPES: ReadonlySet<CadEntity['type']> = new Set(['line', 'circle'
  * they look, plot or export is equal (layer, colour incl. ACI/truecolor, linetype and its scale, lineweight,
  * polyline width, transparency, annotative, plot style, section style and the Z flattened away on import).
  */
+function normalizedImportedZ(e: CadEntity): number {
+  return typeof e.importedZ === 'number' && Math.abs(e.importedZ) > 1e-9 ? Number(e.importedZ.toFixed(6)) : 0;
+}
+
+function overkillStyleKeyBase(e: CadEntity): string {
+  return JSON.stringify([e.layer, e.color, e.colorAci, e.colorTrueColor, e.linetype, e.lineweight, e.ltscale,
+    e.type === 'polyline' ? e.width ?? 0 : 0, e.transparency, e.annotative, e.plotStyleName, e.sectionStyleId]);
+}
+
 export function overkillStyleKey(e: CadEntity): string {
   return JSON.stringify([e.layer, e.color, e.colorAci, e.colorTrueColor, e.linetype, e.lineweight, e.ltscale,
     e.type === 'polyline' ? e.width ?? 0 : 0, e.transparency, e.annotative, e.plotStyleName, e.sectionStyleId,
-    e.importedZ]);
+    normalizedImportedZ(e)]);
+}
+
+/** Exact matches only. OVERKILL can also merge partial lines, which are not duplicate copies. */
+function sameOverkillGeometry(k: CadEntity, e: CadEntity, tol: number): boolean {
+  switch (e.type) {
+    case 'line':
+      return k.type === 'line' && (
+        (eqPt(k.p1, e.p1, tol) && eqPt(k.p2, e.p2, tol)) ||
+        (eqPt(k.p1, e.p2, tol) && eqPt(k.p2, e.p1, tol))
+      );
+    case 'circle':
+      return k.type === 'circle' && eqPt(k.center, e.center, tol) && Math.abs(k.radius - e.radius) <= tol;
+    case 'arc':
+      return k.type === 'arc' &&
+        Boolean(k.clockwise) === Boolean(e.clockwise) &&
+        eqPt(k.center, e.center, tol) &&
+        Math.abs(k.radius - e.radius) <= tol &&
+        Math.abs(normalizeAngle(k.startAngle) - normalizeAngle(e.startAngle)) <= OVERKILL_ANGLE_TOLERANCE &&
+        Math.abs(normalizeAngle(k.endAngle) - normalizeAngle(e.endAngle)) <= OVERKILL_ANGLE_TOLERANCE;
+    case 'point':
+      return k.type === 'point' && eqPt(k.position, e.position, tol);
+    default:
+      return false;
+  }
+}
+
+function overkillPolylineKey(e: PolylineEntity, tol: number): string | null {
+  return e.vertices.length < 2 ? null : overkillStyleKey(e) + polylineGeometryKey(e, tol, true);
+}
+
+/** Query the original drawing only. Associations prevent deletion by OVERKILL, but not a warning. */
+export function countOverlappingCopies(doc: CadDocument, copies: readonly CadEntity[]): number {
+  const tol = OVERKILL_TOLERANCE;
+  let count = 0;
+  let index: ReturnType<typeof getDocumentSceneIndex> | undefined;
+  for (const copy of copies) {
+    if (!OVERKILL_TYPES.has(copy.type) || !isEntityVisible(copy, doc)) continue;
+    const box = entityBBox(copy, doc);
+    if (!isBBoxValid(box)) continue;
+    // Very short arcs can be apart by the angular tolerance times the radius.
+    const pad = copy.type === 'arc' ? 2 * tol + copy.radius * OVERKILL_ANGLE_TOLERANCE : tol;
+    const key = copy.type === 'polyline' ? overkillPolylineKey(copy, tol) : null;
+    let found = false;
+    index ??= getDocumentSceneIndex(doc);
+    index.topBvh.forEachIntersecting(box.minX - pad, box.minY - pad, box.maxX + pad, box.maxY + pad, (i) => {
+      if (found) return;
+      const e = doc.entities[i];
+      if (e.type !== copy.type || e.layer !== copy.layer || !isEntityVisible(e, doc)) return;
+      found = e.type === 'polyline'
+        ? key !== null && key === overkillPolylineKey(e, tol)
+        : sameOverkillGeometry(e, copy, tol) && overkillStyleKey(e) === overkillStyleKey(copy);
+    });
+    if (found) count++;
+  }
+  return count;
 }
 
 /**
@@ -2498,15 +2709,21 @@ export function linkedEntityIds(doc: CadDocument): Set<string> {
     for (const id of e.arrayMeta?.sourceIds ?? []) linked.add(id);
     for (const id of e.nestCopy?.sourceIds ?? []) linked.add(id);
     if ((e.type === 'line' || e.type === 'arc') && e.filletMemory) {
-      linked.add(e.id);
-      linked.add(e.filletMemory.line1Id);
-      linked.add(e.filletMemory.line2Id);
+      const valid = resolveValidFilletMemory(doc, e);
+      if (valid) {
+        linked.add(e.id);
+        linked.add(valid.line1.id);
+        linked.add(valid.line2.id);
+      }
     }
     if (e.type === 'line' && e.wallJamb) linked.add(e.id);
     if (e.type === 'dimension') {
       for (const ref of [e.assocRef1, e.assocRef2, e.assocRef3]) if (ref) linked.add(ref.entityId);
     }
     if ('associativeIds' in e) for (const id of e.associativeIds ?? []) if (id) linked.add(id);
+    if ('associativeLoopGroups' in e) {
+      for (const g of e.associativeLoopGroups ?? []) if (g) for (const id of g) if (id) linked.add(id);
+    }
   }
   return linked;
 }
@@ -2524,7 +2741,7 @@ function hasOwnAssociation(e: CadEntity): boolean {
  */
 export function overkillDocument(
   doc: CadDocument,
-  tol = 1e-3,
+  tol = OVERKILL_TOLERANCE,
   scopeIds?: ReadonlySet<string>,
   strictOverlap = false,
 ): {
@@ -2535,11 +2752,15 @@ export function overkillDocument(
   mergedIds: string[];
   /** Hidden lines, circles, arcs, points and polylines in scope that were left out of the comparison. */
   hiddenSkipped: number;
+  /** Overlapping or duplicate objects left untouched solely because their imported Z heights differ (run FLATTEN first). */
+  zSkipped: number;
 } {
   let removedCount = 0;
   let mergedCount = 0;
   let hiddenSkipped = 0;
   const kept: CadEntity[] = [];
+  const comparableKept: CadEntity[] = [];
+  let hasNonZeroImportedZ = false;
   const removedEntities: CadEntity[] = [];
   const mergedIdSet = new Set<string>();
   const polylines = new Set<string>();
@@ -2564,26 +2785,27 @@ export function overkillDocument(
       kept.push(e);
       continue;
     }
-    const style = overkillStyleKey(e);
+    if (normalizedImportedZ(e) !== 0) hasNonZeroImportedZ = true;
 
     // RECTANG creates a closed polyline. Keep the first matching contour in scope.
     if (e.type === 'polyline') {
-      if (e.vertices.length < 2) {
+      const key = overkillPolylineKey(e, tol);
+      if (key === null) {
         kept.push(e);
         continue;
       }
-      const key = style + polylineGeometryKey(e, tol, true);
       if (polylines.has(key)) {
         removedCount++;
         removedEntities.push(e);
       } else {
         polylines.add(key);
         kept.push(e);
+        comparableKept.push(e);
       }
       continue;
     }
 
-    const bucketKey = `${e.type}\u0000${style}`;
+    const bucketKey = `${e.type}\u0000${overkillStyleKey(e)}`;
     let bucket = buckets.get(bucketKey);
     if (!bucket) {
       bucket = [];
@@ -2592,6 +2814,7 @@ export function overkillDocument(
     const keep = () => {
       bucket!.push(kept.length);
       kept.push(e);
+      comparableKept.push(e);
     };
 
     if (e.type === 'line') {
@@ -2599,11 +2822,7 @@ export function overkillDocument(
       for (const i of bucket) {
         const k = kept[i];
         if (k.type !== 'line') continue;
-        // Exact duplicate
-        if (
-          (eqPt(k.p1, e.p1, tol) && eqPt(k.p2, e.p2, tol)) ||
-          (eqPt(k.p1, e.p2, tol) && eqPt(k.p2, e.p1, tol))
-        ) {
+        if (sameOverkillGeometry(k, e, tol)) {
           removedCount++;
           removedEntities.push(e);
           merged = true;
@@ -2634,32 +2853,32 @@ export function overkillDocument(
       continue;
     }
 
-    let dup = false;
-    if (e.type === 'circle') {
-      dup = bucket.some((i) => {
-        const k = kept[i];
-        return k.type === 'circle' && eqPt(k.center, e.center, tol) && Math.abs(k.radius - e.radius) <= tol;
-      });
-    } else if (e.type === 'arc') {
-      dup = bucket.some((i) => {
-        const k = kept[i];
-        return k.type === 'arc' &&
-          Boolean(k.clockwise) === Boolean(e.clockwise) &&
-          eqPt(k.center, e.center, tol) &&
-          Math.abs(k.radius - e.radius) <= tol &&
-          Math.abs(normalizeAngle(k.startAngle) - normalizeAngle(e.startAngle)) <= 1e-3 &&
-          Math.abs(normalizeAngle(k.endAngle) - normalizeAngle(e.endAngle)) <= 1e-3;
-      });
-    } else if (e.type === 'point') {
-      dup = bucket.some((i) => {
-        const k = kept[i];
-        return k.type === 'point' && eqPt(k.position, e.position, tol);
-      });
-    }
+    const dup = bucket.some((i) => sameOverkillGeometry(kept[i], e, tol));
     if (dup) {
       removedCount++;
       removedEntities.push(e);
     } else keep();
+  }
+
+  // Count overlapping/duplicate objects kept apart strictly because their importedZ values differ,
+  // so OVERKILL can explain why they stayed and point the user to FLATTEN.
+  let zSkipped = 0;
+  if (hasNonZeroImportedZ && comparableKept.length >= 2) {
+    const byBaseStyle = new Map<string, CadEntity[]>();
+    for (const e of comparableKept) {
+      const k = `${e.type}\u0000${overkillStyleKeyBase(e)}`;
+      const list = byBaseStyle.get(k);
+      if (list) list.push(e);
+      else byBaseStyle.set(k, [e]);
+    }
+    for (const group of byBaseStyle.values()) {
+      if (group.length < 2) continue;
+      const firstZ = normalizedImportedZ(group[0]);
+      if (group.every((g) => normalizedImportedZ(g) === firstZ)) continue;
+      const flatGroup = group.map((g) => (g.importedZ === undefined ? g : { ...g, importedZ: undefined }));
+      const probe = overkillDocument({ ...doc, entities: flatGroup }, tol, undefined, strictOverlap);
+      zSkipped += probe.removedCount + probe.mergedCount;
+    }
   }
 
   return {
@@ -2669,6 +2888,7 @@ export function overkillDocument(
     removedEntities,
     mergedIds: [...mergedIdSet],
     hiddenSkipped,
+    zSkipped,
   };
 }
 
@@ -2697,6 +2917,7 @@ export function createPathArray(
   value: number,
   alignToPath = true,
   options: PathArrayOptions = {},
+  onItem?: (step: ArrayCopyItem) => void,
 ): CadEntity[] {
   if (entities.length === 0) return [];
   const prims = entityToPrimitives(pathEntity, doc);
@@ -2737,15 +2958,24 @@ export function createPathArray(
   for (const s of places) {
     const dx = s.point.x - anchorAt.x;
     const dy = s.point.y - anchorAt.y;
-    out.push(
-      ...cloneEntitySetWithRemap(entities, (e) => {
+    const rotRad = turn ? s.tangentAngle - anchor.tangentAngle : 0;
+    const idMap = onItem ? new Map<string, string>() : undefined;
+    const copies = cloneEntitySetWithRemap(
+      entities,
+      (e) => {
         let copy = translateEntity(e, dx, dy);
         if (turn) {
-          copy = rotateEntity(copy, s.point, s.tangentAngle - anchor.tangentAngle);
+          copy = rotateEntity(copy, s.point, rotRad);
         }
-        return copy;
-      }),
+        return withoutNestSheetBox(copy);
+      },
+      undefined,
+      idMap,
     );
+    if (onItem && idMap) {
+      onItem(turn ? { copies, idMap, dx, dy, rotationCenter: s.point, rotationRad: rotRad } : { copies, idMap, dx, dy });
+    }
+    out.push(...copies);
   }
   return out;
 }

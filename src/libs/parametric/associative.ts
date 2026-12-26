@@ -1,7 +1,7 @@
 import type { CadDocument, CadEntity, DimensionEntity, ParametricConstraint, RegionCurveSpan, RegionEntity } from '../core/types';
 import { isEntityLocked } from '../core/colors';
 import { LOST_DIMENSION_VALUE, withLostDimensionValue } from '../core/dimensionLostValue';
-import { exactFillLoopTags, exactTagFromEntity, extractClosedLoop } from '../core/entityOps';
+import { exactFillLoopTags, exactTagFromEntity, extractClosedLoop, extractLooseClosedLoops } from '../core/entityOps';
 import {
   type CompiledRegionSnap,
   findRegionCorner,
@@ -9,11 +9,34 @@ import {
   getCachedRegionSnapData,
 } from '../core/regionSnap';
 import { clipEditedFill, updateCircleFillBoundary } from '../core/fillArea';
-import { add, angleBetweenPoints, arcEndpoints, arcMidpoint, bulgeToArc, dist, eqPt, polarPoint, scale, sub, type ExactLoopArea, type Point2D } from '../geom/index';
+import {
+  add,
+  angleBetweenPoints,
+  arcEndpoints,
+  arcMidpoint,
+  bulgeToArc,
+  dist,
+  eqPt,
+  interiorPointOfPolygon,
+  pointInPolygon,
+  polarPoint,
+  polygonArea,
+  polygonCentroid,
+  scale,
+  sub,
+  type ExactLoopArea,
+  type Point2D,
+} from '../geom/index';
 import { polylineSegmentBulge, polylineSegmentEnd, polylineSegmentStart } from './bulgeSegment';
 
 type Ref = NonNullable<DimensionEntity['assocRef1']>;
-type Anchor = { ref: Ref; point: Point2D };
+type Anchor = { ref: Ref; point: Point2D; entity: CadEntity };
+export interface DimensionPickedSnap {
+  kind?: string | null;
+  entityId?: string;
+  pointIndex?: number;
+  point?: Point2D;
+}
 
 /** A ref to a curved polyline segment (radius / diameter / arc length): the segment starts at `vertexIndex`. */
 const isSegmentArcRef = (ref: Ref | undefined): boolean => ref?.vertexIndex !== undefined &&
@@ -35,7 +58,9 @@ function withoutArc(dim: DimensionEntity): DimensionEntity {
 
 function* anchors(entity: CadEntity): Generator<Anchor> {
   const anchor = (pointRole: Ref['pointRole'], point: Point2D, vertexIndex?: number): Anchor => ({
-    point, ref: vertexIndex === undefined ? { entityId: entity.id, pointRole } : { entityId: entity.id, pointRole, vertexIndex },
+    point,
+    entity,
+    ref: vertexIndex === undefined ? { entityId: entity.id, pointRole } : { entityId: entity.id, pointRole, vertexIndex },
   });
   switch (entity.type) {
     case 'line':
@@ -65,18 +90,75 @@ function* anchors(entity: CadEntity): Generator<Anchor> {
       for (const c of snapData.corners) {
         yield {
           point: { x: c.x, y: c.y },
+          entity,
           ref: { entityId: entity.id, pointRole: 'vertex', loopIndex: c.loopIndex, vertexIndex: c.vertexIndex },
         };
       }
       for (const curve of snapData.curves) {
         yield {
           point: curve.center,
+          entity,
           ref: { entityId: entity.id, pointRole: 'center', vertexIndex: curve.curveIndex },
         };
       }
       break;
     }
   }
+}
+
+/**
+ * Priority when multiple geometric anchors coincide at the same point (lower is preferred):
+ * demote ARC centers below coincident endpoints (578e6bd95: so a linear dimension on a corner sitting
+ * on an arc center follows the line rather than the arc center), while full CIRCLE centers (holes)
+ * keep beta.38's draw-order parity with coincident lines and polylines.
+ */
+function anchorCoincidentRank(anchor: Anchor): number {
+  if (anchor.ref.pointRole === 'center') {
+    return anchor.entity.type === 'arc' ? 2 : 0;
+  }
+  if (anchor.entity.type === 'line' || anchor.entity.type === 'polyline') return 0;
+  return 1;
+}
+
+function matchExplicitSnapAnchor(
+  candidates: readonly CadEntity[],
+  snap: DimensionPickedSnap | null | undefined,
+  pos: Point2D,
+  tol: number,
+): Anchor | undefined {
+  if (!snap?.entityId || !snap.kind) return undefined;
+  if (snap.point && dist(snap.point, pos) > tol) return undefined;
+  const target = candidates.find((e) => e.id === snap.entityId);
+  if (!target) return undefined;
+  const wantCenter = snap.kind === 'center';
+  const wantEndpoint = snap.kind === 'endpoint';
+  const wantNode = snap.kind === 'node';
+  if (!wantCenter && !wantEndpoint && !wantNode) return undefined;
+
+  let best: Anchor | undefined;
+  let bestDist = tol;
+  let bestExactIdx = false;
+  for (const a of anchors(target)) {
+    const d = dist(pos, a.point);
+    if (d > tol) continue;
+    if (wantCenter && a.ref.pointRole !== 'center') continue;
+    if (wantEndpoint && a.ref.pointRole === 'center') continue;
+    if (wantNode && !(target.type === 'point' && a.ref.pointRole === 'vertex')) continue;
+    const exactIdx =
+      snap.pointIndex !== undefined &&
+      ((target.type === 'line' && ((snap.pointIndex === 0 && a.ref.pointRole === 'p1') || (snap.pointIndex === 1 && a.ref.pointRole === 'p2'))) ||
+        (target.type === 'arc' &&
+          ((snap.pointIndex === 0 && a.ref.pointRole === 'start') ||
+            (snap.pointIndex === 1 && a.ref.pointRole === 'end') ||
+            (snap.pointIndex === 2 && a.ref.pointRole === 'center'))) ||
+        ((target.type === 'polyline' || target.type === 'spline') && a.ref.vertexIndex === snap.pointIndex));
+    if (!best || (exactIdx && !bestExactIdx && d <= bestDist + 1e-6) || (exactIdx === bestExactIdx && d < bestDist)) {
+      best = a;
+      bestDist = d;
+      bestExactIdx = exactIdx;
+    }
+  }
+  return best;
 }
 
 function attach(dim: DimensionEntity, p1: Point2D, p2: Point2D, p3?: Point2D): DimensionEntity {
@@ -99,11 +181,14 @@ export function bindDimensionAssociations(
   doc: CadDocument,
   tol = 1e-4,
   preferredEntityId?: string,
+  pickedSnaps?: readonly (DimensionPickedSnap | null | undefined)[],
+  allowedEntityIds?: ReadonlySet<string>,
 ): DimensionEntity {
   const block = Object.values(doc.blocks).find(b => b.entities.some(e => e.id === dim.id));
   const paper = doc.layouts.find(l => l.paperEntities?.some(e => e.id === dim.id))
     ?? (doc.entities.some(e => e.id === dim.id) ? undefined : doc.layouts.find(l => l.id === doc.activeSpace));
-  const candidates = block?.entities ?? (paper?.paperEntities ? [...paper.paperEntities, ...doc.entities] : doc.entities);
+  const allCandidates = block?.entities ?? (paper?.paperEntities ? [...paper.paperEntities, ...doc.entities] : doc.entities);
+  const candidates = allowedEntityIds ? allCandidates.filter((e) => allowedEntityIds.has(e.id)) : allCandidates;
 
   // Direct binding when caller knows the exact picked circle/arc (prevents concentric circles or lines at center from hijacking!)
   if (preferredEntityId) {
@@ -161,17 +246,60 @@ export function bindDimensionAssociations(
   }
 
   const positions: Point2D[] = dim.p3 ? [dim.p1, dim.p2, dim.p3] : [dim.p1, dim.p2];
-  const best: (Anchor | undefined)[] = [];
-  const distances = positions.map(() => tol);
+  const explicit: (Anchor | undefined)[] = positions.map((p, i) =>
+    matchExplicitSnapAnchor(candidates, pickedSnaps?.[i], p, tol),
+  );
+  const perPos: Array<Array<{ anchor: Anchor; dist: number; rank: number }>> = positions.map(() => []);
+  const minDist = positions.map(() => Infinity);
+
   for (const entity of candidates) {
     for (const anchor of anchors(entity)) {
       positions.forEach((p, i) => {
+        if (explicit[i]) return;
         const d = dist(p, anchor.point);
-        if (d <= distances[i] && (!best[i] || d < distances[i])) {
-          best[i] = anchor;
-          distances[i] = d;
+        if (d <= tol) {
+          perPos[i].push({ anchor, dist: d, rank: anchorCoincidentRank(anchor) });
+          if (d < minDist[i]) minDist[i] = d;
         }
       });
+    }
+  }
+
+  const best: (Anchor | undefined)[] = explicit.slice();
+  const tieTol = 1e-6;
+  for (let i = 0; i < positions.length; i++) {
+    if (best[i]) continue;
+    const nearBest = perPos[i].filter((c) => c.dist <= minDist[i] + tieTol);
+    nearBest.sort((a, b) => a.rank - b.rank || a.dist - b.dist);
+    best[i] = nearBest[0]?.anchor;
+  }
+
+  // For linear/aligned dimensions, if neither endpoint was explicitly pinned elsewhere (nor already bound
+  // to a circle center by draw order) and a single line/polyline has coincident endpoints at BOTH p1 and p2,
+  // prefer that shared entity for both ends.
+  if (
+    (dim.dimType === 'linear' || dim.dimType === 'aligned') &&
+    positions.length >= 2 &&
+    !explicit[0] &&
+    !explicit[1] &&
+    best[0]?.entity.type !== 'circle' &&
+    best[1]?.entity.type !== 'circle'
+  ) {
+    const isLineOrPoly = (c: { anchor: Anchor; dist: number; rank: number }) =>
+      c.rank === 0 && (c.anchor.entity.type === 'line' || c.anchor.entity.type === 'polyline');
+    const near0 = perPos[0].filter((c) => c.dist <= minDist[0] + tieTol && isLineOrPoly(c));
+    const near1 = perPos[1].filter((c) => c.dist <= minDist[1] + tieTol && isLineOrPoly(c));
+    let shared: [Anchor, Anchor] | undefined;
+    for (const a0 of near0) {
+      const a1 = near1.find((c) => c.anchor.entity.id === a0.anchor.entity.id);
+      if (a1) {
+        shared = [a0.anchor, a1.anchor];
+        break;
+      }
+    }
+    if (shared) {
+      best[0] = shared[0];
+      best[1] = shared[1];
     }
   }
 
@@ -197,7 +325,8 @@ function isAssociativeDimension(entity: CadEntity): boolean {
 }
 
 function isAssociativeHatch(entity: CadEntity): boolean {
-  return (entity.type === 'hatch' || entity.type === 'gradient') && Boolean(entity.associativeIds?.length);
+  return (entity.type === 'hatch' || entity.type === 'gradient')
+    && Boolean(entity.associativeIds?.length || entity.associativeLoopGroups?.length);
 }
 
 function resolveRegionAnchor(source: RegionEntity, ref: Ref): Point2D | undefined {
@@ -831,18 +960,57 @@ function unmoved(before: CadEntity | undefined, now: CadEntity): boolean {
 const sameLoops = (a: readonly Point2D[][], b: readonly Point2D[][]): boolean =>
   a === b || (a.length === b.length && a.every((l, i) => l === b[i] || (l.length === b[i].length && l.every((p, j) => eqPt(p, b[i][j], 0)))));
 
+function isInteriorHoleLoop(loops: readonly Point2D[][], idx: number): boolean {
+  if (loops.length < 2) return false;
+  const target = loops[idx];
+  if (!target || target.length < 3) return false;
+  const targetArea = Math.abs(polygonArea(target));
+  const probe = interiorPointOfPolygon(target) ?? target[0];
+  if (!probe) return false;
+  for (let j = 0; j < loops.length; j++) {
+    if (j === idx || loops[j].length < 3) continue;
+    if (Math.abs(polygonArea(loops[j])) > targetArea + 1e-6 && pointInPolygon(probe, loops[j])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function pickBestCompositeLoop(candidates: readonly Point2D[][], previous?: readonly Point2D[]): Point2D[] {
+  if (candidates.length === 1 || !previous || previous.length < 3) return candidates[0];
+  const prevC = polygonCentroid(previous);
+  const prevA = Math.abs(polygonArea(previous));
+  let best = candidates[0];
+  let bestScore = Infinity;
+  for (const cand of candidates) {
+    const c = polygonCentroid(cand);
+    const a = Math.abs(polygonArea(cand));
+    const score = dist(c, prevC) + Math.abs(a - prevA) / Math.max(prevA, 1);
+    if (score < bestScore) {
+      bestScore = score;
+      best = cand;
+    }
+  }
+  return best;
+}
+
 /**
- * Associative hatches and gradients follow their boundary objects. With `prev` (the document before this edit),
- * a fill that was itself moved, rotated, scaled, mirrored or stretched away from a boundary that stayed where it
- * was (locked, frozen, off or simply not selected) keeps the shape the user gave it and loses its associativity,
- * as in AutoCAD; `onDetach` is told so the user gets a notice. Pulling it back onto the unmoved boundary would
- * silently change its shape, e.g. clip its hole away (skravering-areal-01). Without `prev`, boundaries always win.
+ * Associative hatches and gradients follow their boundary objects (both single closed entities via
+ * `associativeIds` and composite loose-piece chains via `associativeLoopGroups`). With `prev` (the
+ * document before this edit), a fill that was itself moved, rotated, scaled, mirrored or stretched away
+ * from a boundary that stayed where it was (locked, frozen, off or simply not selected) keeps the shape
+ * the user gave it and loses its associativity, as in AutoCAD; `onDetach` is told so the user gets a
+ * notice. Pulling it back onto the unmoved boundary would silently change its shape, e.g. clip its hole
+ * away (skravering-areal-01). Without `prev`, boundaries always win.
  */
 export function syncAssociativeHatches(
   doc: CadDocument, prev?: CadDocument, onDetach?: (entity: CadEntity) => void,
 ): CadDocument {
   return syncEntities(doc, isAssociativeHatch, (entity, get, before) => {
-    if ((entity.type !== 'hatch' && entity.type !== 'gradient') || !entity.associativeIds?.length) return entity;
+    if (entity.type !== 'hatch' && entity.type !== 'gradient') return entity;
+    const hasSingleIds = Boolean(entity.associativeIds?.length);
+    const hasGroupIds = Boolean(entity.associativeLoopGroups?.length);
+    if (!hasSingleIds && !hasGroupIds) return entity;
     if (isEntityLocked(entity, doc)) return entity;
     const old = before(entity.id);
     const edited = old !== undefined && old !== entity && (old.type === 'hatch' || old.type === 'gradient')
@@ -850,33 +1018,127 @@ export function syncAssociativeHatches(
     // Keep index alignment with source IDs even if a previous edit clipped away part of a hole.
     const original = entity.associativeBoundary?.loops ?? entity.loops;
     const loops = original.slice();
+    const nextIds = entity.associativeIds ? entity.associativeIds.slice() : undefined;
+    const nextGroups = entity.associativeLoopGroups
+      ? entity.associativeLoopGroups.map((g) => (g ? g.slice() : null))
+      : undefined;
+    const removedIndices = new Set<number>();
     // Exact-area tags of the boundary loops that now follow their source (area-polylinjebuer-01).
     const followed: ExactLoopArea[] = [];
     let changed = false;
-    for (const [i, id] of entity.associativeIds.entries()) {
-      if (!id) continue;
-      const source = get(id);
-      if (!source || i > loops.length) continue;
-      const previous = loops[i];
-      const loop = source.type === 'circle' && previous ? updateCircleFillBoundary(source, previous) : extractClosedLoop(source);
-      if (!loop || loop === previous) continue;
-      if (previous?.length === loop.length && previous.every((p, j) => eqPt(p, loop[j], 0))) continue;
-      if (edited && unmoved(before(id), source)) {
-        // The fill moved away from a boundary that stayed: keep the fill as edited, drop the association.
-        const { associativeIds: _ids, associativeBoundary: _boundary, ...rest } = entity;
-        onDetach?.(entity);
-        return rest as CadEntity;
+
+    const detachAll = () => {
+      const {
+        associativeIds: _ids,
+        associativeLoopGroups: _groups,
+        associativeBoundary: _boundary,
+        ...rest
+      } = entity;
+      void _ids;
+      void _groups;
+      void _boundary;
+      onDetach?.(entity);
+      return rest as CadEntity;
+    };
+
+    const loopSlots = Math.max(entity.associativeIds?.length ?? 0, entity.associativeLoopGroups?.length ?? 0);
+    for (let i = 0; i < loopSlots; i++) {
+      const id = entity.associativeIds?.[i] ?? null;
+      if (id) {
+        const source = get(id);
+        if (!source || i > loops.length) continue;
+        const previous = loops[i];
+        const loop = source.type === 'circle' && previous ? updateCircleFillBoundary(source, previous) : extractClosedLoop(source);
+        if (!loop || loop === previous) continue;
+        if (previous?.length === loop.length && previous.every((p, j) => eqPt(p, loop[j], 0))) continue;
+        if (edited && unmoved(before(id), source)) return detachAll();
+        loops[i] = loop;
+        const tag = exactTagFromEntity(loop, source);
+        if (tag) followed.push(tag);
+        changed = true;
+        continue;
       }
-      loops[i] = loop;
-      const tag = exactTagFromEntity(loop, source);
-      if (tag) followed.push(tag);
-      changed = true;
+
+      const group = entity.associativeLoopGroups?.[i] ?? null;
+      if (!group || group.length === 0 || i >= loops.length) continue;
+      const sources: CadEntity[] = [];
+      let allUnmoved = true;
+      for (let gi = 0; gi < group.length; gi++) {
+        const sid = group[gi];
+        const src = get(sid);
+        if (!src) break;
+        sources.push(src);
+        if (!unmoved(before(sid), src)) allUnmoved = false;
+      }
+      // An incomplete chain cannot define a replacement outline, even if a subset closes.
+      // Keep the last shape and its exact area, just as for a missing outer boundary.
+      if (sources.length !== group.length) {
+        nextGroups![i] = null;
+        changed = true;
+        continue;
+      }
+      if (prev && allUnmoved) {
+        if (edited) return detachAll();
+        continue;
+      }
+      const gapTol = entity.type === 'hatch' ? (entity.gapTolerance ?? 0) : 0;
+      const traced = sources.length >= 2 ? extractLooseClosedLoops(sources, undefined, gapTol) : { loops: [] as Point2D[][], usedEntityIds: new Set<string>() };
+      if (traced.loops.length > 0) {
+        const loop = pickBestCompositeLoop(traced.loops, loops[i]);
+        const previous = loops[i];
+        const samePts = previous?.length === loop.length && previous.every((p, j) => eqPt(p, loop[j], 0));
+        if (!samePts) {
+          loops[i] = loop;
+          changed = true;
+        }
+      } else if (isInteriorHoleLoop(original, i)) {
+        // All pieces remain but were reshaped or moved apart.
+        removedIndices.add(i);
+        changed = true;
+      } else if (nextGroups) {
+        // Outer composite boundary opened: keep the fill shape and detach that link.
+        nextGroups[i] = null;
+        changed = true;
+      }
     }
+
     if (!changed) return entity;
-    const next = { ...entity, ...clipEditedFill(original, loops, entity.associativeBoundary) };
-    const exactLoops = exactFillLoopTags(null, next.loops, undefined, [...followed, ...(entity.exactLoops ?? [])]);
-    const { exactLoops: _stale, ...plain } = next;
+
+    let finalOriginal = original;
+    let finalLoops = loops;
+    let finalIds = nextIds;
+    let finalGroups = nextGroups;
+    let boundaryForClip = entity.associativeBoundary;
+    if (removedIndices.size > 0) {
+      finalOriginal = original.filter((_, i) => !removedIndices.has(i));
+      finalLoops = loops.filter((_, i) => !removedIndices.has(i));
+      finalIds = finalIds?.filter((_, i) => !removedIndices.has(i));
+      finalGroups = finalGroups?.filter((_, i) => !removedIndices.has(i));
+      // Recompute piece ownership cleanly on the remaining loops.
+      boundaryForClip = undefined;
+    }
+
+    const clipped = clipEditedFill(finalOriginal, finalLoops, boundaryForClip);
+    const keepIds = finalIds?.some((id) => id !== null) ? finalIds : undefined;
+    const keepGroups = finalGroups?.some((g) => g !== null && g.length > 0) ? finalGroups : undefined;
+    const {
+      associativeIds: _oldIds,
+      associativeLoopGroups: _oldGroups,
+      associativeBoundary: _oldBoundary,
+      exactLoops: _stale,
+      ...baseEntity
+    } = entity;
+    void _oldIds;
+    void _oldGroups;
+    void _oldBoundary;
     void _stale;
-    return exactLoops ? { ...plain, exactLoops } : plain;
+    const next = {
+      ...baseEntity,
+      ...clipped,
+      ...(keepIds ? { associativeIds: keepIds } : {}),
+      ...(keepGroups ? { associativeLoopGroups: keepGroups } : {}),
+    };
+    const exactLoops = exactFillLoopTags(null, next.loops, undefined, [...followed, ...(entity.exactLoops ?? [])]);
+    return (exactLoops ? { ...next, exactLoops } : next) as CadEntity;
   }, prev);
 }

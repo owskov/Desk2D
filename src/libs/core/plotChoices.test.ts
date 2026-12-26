@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultLayouts, type LayoutConfig } from './types';
-import { bindPlotMemory, pickPlotChoiceFields, PlotChoiceMemory } from './plotChoices';
+import { sheetUpdateForPlot, bindPlotMemory, pickPlotChoiceFields, PlotChoiceMemory } from './plotChoices';
 
 // pdf-dialog-skriftfelt-02 (K3): the PDF dialog's choices per drawing, on every way back to the dialog.
 
@@ -11,6 +11,19 @@ const chosen = (base: LayoutConfig) => ({
 });
 
 describe('PDF dialog choices per drawing', () => {
+  it('offers only changed page settings, and never uses a sheet draft for model output', () => {
+    const m = new PlotChoiceMemory();
+    const a = bindPlotMemory(m, { tabId: 'A' });
+    const defaults = sheet({ title: 'Plate', scale: 1 });
+    a.remember(defaults, chosen(defaults));
+    expect(a.modelOutput()).toBeUndefined();
+    expect(sheetUpdateForPlot({ ...defaults, viewports: [], paperEntities: [] }, defaults)).toBeUndefined();
+    for (const change of [{ showTitleBlock: false }, { scale: 2 }, { paperSize: 'A4' as const }, { monochrome: true }]) {
+      const cfg = { ...defaults, ...change };
+      expect(sheetUpdateForPlot(cfg, defaults)).toBe(cfg);
+    }
+  });
+
   it('the same tab gets them back on every opening; another tab never does', () => {
     const m = new PlotChoiceMemory();
     const a = { tabId: 'A', fileName: 'Plate.dxf' };
@@ -47,7 +60,7 @@ describe('PDF dialog choices per drawing', () => {
     expect(m.recall(tab, s1)?.choices.fields.paperSize).toBe('A4');
     // Page Setup changed the sheet to A2 afterwards: the sheet's own A2 is shown.
     expect(m.recall(tab, { ...s1, paperSize: 'A2' })).toBeNull();
-    // Download saved exactly these choices on the sheet: they still come back (with the scale as typed).
+    // Update Layout Sheet saved exactly these choices: they still come back (with the scale as typed).
     expect(m.recall(tab, { ...s1, ...chosen(s1).fields })?.choices.scaleText).toBe('1:50');
   });
 
@@ -59,15 +72,40 @@ describe('PDF dialog choices per drawing', () => {
     expect(f).not.toHaveProperty('id');
   });
 
-  it('a drawing without sheets: one title-block choice for the PDF dialog and Publish PDF, kept by file name', () => {
+  it('a completed model PDF belongs only to its open tab, even for the same file name', () => {
     const m = new PlotChoiceMemory();
     const h = bindPlotMemory(m, { tabId: 'A', fileName: 'platine.dxf' });
-    expect(h.modelTitleBlock()).toBeUndefined();
-    h.setModelTitleBlock(true);
-    expect(bindPlotMemory(m, { tabId: 'A', fileName: 'platine.dxf' }).modelTitleBlock()).toBe(true);
-    expect(bindPlotMemory(m, { tabId: 'B', fileName: 'other.dxf' }).modelTitleBlock()).toBeUndefined();
+    expect(h.modelOutput()).toBeUndefined();
+    h.setModelOutput(sheet({ showTitleBlock: true }));
+    expect(h.modelOutput()?.showTitleBlock).toBe(true);
+    expect(bindPlotMemory(m, { tabId: 'B', fileName: 'other.dxf' }).modelOutput()).toBeUndefined();
     m.syncTabs([]);
-    expect(bindPlotMemory(m, { tabId: 'C', fileName: 'platine.dxf' }).modelTitleBlock()).toBe(true);
+    expect(bindPlotMemory(m, { tabId: 'C', fileName: 'platine.dxf' }).modelOutput()).toBeUndefined();
+  });
+
+  it('offers a closed file draft only to a later opening, never an already open peer', () => {
+    const m = new PlotChoiceMemory();
+    const a = { tabId: 'A', fileName: 'Plan.f2d' };
+    const b = { ...a, tabId: 'B' };
+    const c = { ...a, tabId: 'C' };
+    const s = sheet();
+    m.syncTabs([a, b]);
+    m.remember(a, s, chosen(s));
+    m.syncTabs([b]);
+    expect(m.recall(b, s)).toBeNull();
+    m.syncTabs([b, c]);
+    expect(m.recall(c, s)).toMatchObject({ from: 'file', fileName: 'Plan.f2d' });
+    m.forget(c, s);
+    expect(m.recall(c, s)).toBeNull();
+  });
+
+  it('does not give a new sheet the draft of a renamed sheet', () => {
+    const m = new PlotChoiceMemory();
+    const a = { tabId: 'A' };
+    const s = sheet({ name: 'Front' });
+    m.remember(a, s, chosen(s));
+    expect(m.recall(a, { ...s, name: 'Back' })).toBeNull();
+    expect(m.recall(a, { ...s, id: 'new-front' })).toBeNull();
   });
 
   it('Use the defaults forgets the choices for this sheet, also those of the closed file', () => {
@@ -79,5 +117,39 @@ describe('PDF dialog choices per drawing', () => {
     expect(m.recall(c, s)).not.toBeNull();
     m.forget(c, s);
     expect(m.recall(c, s)).toBeNull();
+  });
+
+  it('never keeps tiledPrint across openings, keeps paper/orientation/scale separate from tileScale, and lets sheet tiledPrint changes win', () => {
+    const m = new PlotChoiceMemory();
+    const tab = { tabId: 'A', fileName: 'Plan.dxf' };
+    const s = sheet({ tiledPrint: undefined, scale: 0 });
+    const fields = pickPlotChoiceFields({
+      ...s,
+      paperSize: 'A4',
+      orientation: 'portrait',
+      scale: 50,
+      tiledPrint: true,
+      tileScale: 2,
+      tileOverlapMm: 15,
+    });
+    expect(fields).not.toHaveProperty('tiledPrint');
+    expect(fields.scale).toBe(50);
+
+    m.remember(tab, s, { fields, scaleText: '1:50' });
+    const recalled = m.recall(tab, s);
+    expect(recalled).not.toBeNull();
+    expect(recalled?.choices.fields).not.toHaveProperty('tiledPrint');
+    expect(recalled?.choices.fields.paperSize).toBe('A4');
+    expect(recalled?.choices.fields.orientation).toBe('portrait');
+    expect(recalled?.choices.fields.scale).toBe(50);
+    expect(recalled?.choices.scaleText).toBe('1:50');
+
+    // Download saved the non-tiled choices onto the sheet (setting tiledPrint: false where it was undefined):
+    // recall still matches and keeps the typed scaleText.
+    expect(m.recall(tab, { ...s, ...fields, tiledPrint: false })?.choices.scaleText).toBe('1:50');
+
+    // Sheet's own tiledPrint changed elsewhere (e.g. Update Layout Sheet / Page Setup): the sheet wins.
+    expect(m.recall(tab, { ...s, tiledPrint: true })).toBeNull();
+    expect(m.recall(tab, { ...s, ...fields, tiledPrint: true })).toBeNull();
   });
 });

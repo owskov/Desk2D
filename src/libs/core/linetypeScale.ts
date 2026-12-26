@@ -85,8 +85,8 @@ export function linetypeUnitLength(doc: Pick<CadDocument, 'settings' | 'layouts'
 }
 
 /**
- * Block insertion scale carried by an object resolved out of a block (`resolveInsertEntities`). A DXF/DWG linetype in
- * a block grows with the block, as in other CAD programs; a Desk2D pattern keeps its length on paper.
+ * Block insertion scale carried by an object resolved out of a block (`resolveInsertEntities`). Not for linetypes: a
+ * pattern in a block keeps its length at any block scale, as other CAD programs draw it (dxf-doerbue-stiplet-01).
  */
 const blockScales = new WeakMap<CadEntity, number>();
 
@@ -94,11 +94,17 @@ export function setBlockLinetypeScale(entity: CadEntity, scale: number): void {
   if (Number.isFinite(scale) && scale > 0 && Math.abs(scale - 1) > 1e-9) blockScales.set(entity, scale);
 }
 
-/** The object's own linetype scale (CELTSCALE) times its block's scale for a 'drawing' linetype. */
-export function entityLinetypeFactor(entity: CadEntity, settings: Pick<DrawingSettings, 'linetypeUnits'>): number {
-  const own = Number.isFinite(entity.ltscale) && entity.ltscale > 0 ? entity.ltscale : 1;
-  if (linetypesFollowPrintScale(settings)) return own;
-  return own * (blockScales.get(entity) ?? 1);
+export function blockInsertionScale(entity: CadEntity): number {
+  return blockScales.get(entity) ?? 1;
+}
+
+/**
+ * The object's own linetype scale (CELTSCALE). The scale of the block it is in does not change the pattern, in a
+ * Desk2D drawing or a DXF/DWG one: other CAD programs draw a dash in a block at LTSCALE × CELTSCALE whatever the
+ * block's scale, mirroring or nesting (measured in the AutoCAD LT console, dxf-doerbue-stiplet-01).
+ */
+export function entityLinetypeFactor(entity: CadEntity, _settings?: Pick<DrawingSettings, 'linetypeUnits'>): number {
+  return Number.isFinite(entity.ltscale) && entity.ltscale > 0 ? entity.ltscale : 1;
 }
 
 /**

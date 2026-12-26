@@ -3,7 +3,7 @@ import { importedFont } from '@core/cadExchange';
 import { applyOwnTitleBlockDefault } from '@core/titleBlockDetect';
 import { parseBlockPinsXdata, parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
 import { parseXrefFileMeta, restoreXrefsFromBlocks, XREF_LAYER_SEPARATOR, type XrefFileMeta } from '@core/xrefExchange';
-import { restoreFileTitleBlocks } from '@core/titleBlockFile';
+import { isStoredUserSheetTitle, restoreFileTitleBlocks } from '@core/titleBlockFile';
 import {
   angleBetweenPoints,
   arcSweepCCW,
@@ -43,8 +43,11 @@ function createDxfExpansionBudget(): DxfExpansionBudget {
 import {
   aciToHex,
   ALL_LINETYPES,
+  applyParsedDimAltPost,
+  applyParsedDimPost,
   decodeRegionCurvesXdata,
   mirrorRegionCurves,
+  normalizeLegacyAltPostOverride,
   BlockDefinition,
   InsertEntity,
   CadDocument,
@@ -59,6 +62,7 @@ import {
   withLayerTableSpelling,
   createId,
   DimensionEntity,
+  restoreBlockDimensionSpace,
   DimStyle,
   DimStyleOverrides,
   dimDecimalSeparatorFromFile,
@@ -1190,17 +1194,6 @@ export function adjustMTextAnchorToTopLeft(
   };
 }
 
-function extractDxfDimPostSuffix(raw: string): string {
-  const trimmed = decodeAutoCadText(raw).trim();
-  if (!trimmed || trimmed === '.') return '';
-  const idx = trimmed.indexOf('<>');
-  if (idx >= 0) {
-    // Only take suffix AFTER `<>` so prefixes like `Ø<>` are never duplicated as trailing suffixes!
-    return trimmed.slice(idx + 2).trim();
-  }
-  return trimmed;
-}
-
 /** Numeric/boolean DimStyle fields a DSTYLE entry can override (DIMDSEP, DIMTOL/DIMLIM, DIMPOST/DIMAPOST are read on their own). */
 type NumericDimOverride = Exclude<keyof DimStyleOverrides, 'decimalSeparator' | 'toleranceMode' | 'dimPost' | 'altPost'>;
 
@@ -1323,7 +1316,8 @@ export function parseDxfDimensionDstyle(pairs: readonly DxfPair[]): Pick<Dimensi
     }
     if ((dimvar === 3 || dimvar === 4) && next.code === 1000) {
       const decoded = decodeAutoCadText(next.value);
-      const norm = decoded.trim() === '.' ? '' : decoded;
+      const baseNorm = decoded.trim() === '.' ? '' : decoded;
+      const norm = dimvar === 4 ? normalizeLegacyAltPostOverride(baseNorm) : baseNorm;
       (out.styleOverrides ??= {})[dimvar === 3 ? 'dimPost' : 'altPost'] = norm;
       continue;
     }
@@ -1744,6 +1738,13 @@ const DXF_GRADIENT_STYLES: Record<string, 'linear' | 'radial' | 'cylindrical'> =
   INVCURVED: 'radial',
 };
 
+/** An object's group 370: mm, or ByBlock (-2) and Default (-3) kept; -1 and anything else is ByLayer (stregtykkelse-byblock-01). */
+function dxfEntityLineweight(raw: string | undefined): number {
+  const lw = raw === undefined ? NaN : parseInt(raw, 10);
+  if (lw >= 0) return lw / 100;
+  return lw === -2 || lw === -3 ? lw : -1;
+}
+
 function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: ParseEntityCtx): CadEntity | null {
   const { type, pairs } = rec;
   let dxfHandle: string | undefined;
@@ -1774,8 +1775,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
     else if (p.code === 6) linetypeRaw = p.value;
     else if (p.code === 60) visible = parseInt(p.value, 10) !== 1;
     else if (p.code === 370) {
-      const lw = parseInt(p.value, 10);
-      if (lw >= 0) lineweight = lw / 100;
+      lineweight = dxfEntityLineweight(p.value);
     } else if (p.code === 48) {
       const sc = parseFloat(p.value);
       if (sc > 0) ltscale = sc;
@@ -2904,6 +2904,7 @@ interface RawDxfViewport {
 }
 
 interface EntitySeqOptions {
+  blockMeasurements?: Map<DimensionEntity, number>;
   /** When set, `67 = 1` Paper Space entities are routed here instead of Model Space. */
   paperOut?: CadEntity[];
   /** Optional collector for native Paper Space `VIEWPORT` entities encountered in this sequence. */
@@ -3033,7 +3034,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
           color: parseColor(aci),
           linetype: parseLinetype(polyPairs.find((p) => p.code === 6)?.value, opts.replaced),
           ...linetypeNameOf(polyPairs.find((p) => p.code === 6)?.value, mapDxfLinetype(polyPairs.find((p) => p.code === 6)?.value)),
-          lineweight: -1,
+          lineweight: dxfEntityLineweight(polyPairs.find((p) => p.code === 370)?.value),
           ltscale: 1,
           visible: visFlag !== 1,
           vertices,
@@ -3135,6 +3136,10 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
         skipped.types.add(type);
       }
       continue;
+    }
+    if (opts.blockMeasurements && ent.type === 'dimension') {
+      const measurement = body.find(p => p.code === 42);
+      if (measurement) opts.blockMeasurements.set(ent, Number(measurement.value));
     }
     if (ent.type === 'polyline' || ent.type === 'text') noteWireXdata(ent, body);
     if (!isPaper) noteArrayXdata(ent, body);
@@ -3613,6 +3618,7 @@ function* parseDxfCore(
   let pendingCustomPropTag: string | null = null;
   let storedLayoutMeta: StoredLayoutMeta | null = null;
   const blocks: Record<string, BlockDefinition> = {};
+  const blockMeasurements = new Map<DimensionEntity, number>();
   // Registered application names (APPID table): tells files of older Desk2D from today's (MTEXT spacing).
   const registeredApps = new Set<string>();
   let entities: CadEntity[] = [];
@@ -3706,20 +3712,11 @@ function* parseDxfCore(
         for (let k = 0; k < pEnts.length; k++) prev.push(pEnts[k]);
         ac1004PaperByIdx.set(lIdx, prev);
       }
-    } else if (b.upper.startsWith('*D')) {
-      // Dimension graphics are not read: Desk2D draws each dimension again, with solid-fill arrowheads. Their filled
-      // SOLID/TRACE/3DFACE objects are counted as replaced, so the note matches what the file holds.
-      for (let k = 0; k < blkSlice.length; k++) {
-        const pair = blkSlice[k];
-        if (pair.code !== 0) continue;
-        const type = pair.value.trim().toUpperCase();
-        if (type === 'SOLID' || type === 'TRACE' || type === '3DFACE') noteSolidFill(replaced, type);
-      }
     } else if (isRegularDxfBlock(b) && !RESERVED_OBJECT_KEYS.has(b.name)) {
       // Extract ATTDEF records inside the block definition into `attDefs`
       collectDxfBlockAttDefs(blkSlice, b.bx, b.by, b.attDefs);
       // Count unsupported objects inside blocks too: a re-written file would silently lose them.
-      const blkEntities = parseEntitySequence(blkSlice, { budget: docBudget, skipped, replaced, entityCtx: { tableStyleRefs } });
+      const blkEntities = parseEntitySequence(blkSlice, { blockMeasurements, budget: docBudget, skipped, replaced, entityCtx: { tableStyleRefs } });
       for (let k = 0; k < blkEntities.length; k++) b.entities.push(blkEntities[k]);
     }
   };
@@ -3912,8 +3909,12 @@ function* parseDxfCore(
             if (blk.includes('DOT')) headerDimPatch.tickStyle = 'dot';
             else if (blk.includes('TICK') || blk.includes('OBLIQUE')) headerDimPatch.tickStyle = 'archtick';
           } else if (varName === '$DIMPOST') {
-            const suf = extractDxfDimPostSuffix(valStr);
-            if (suf) headerDimPatch.unitSuffix = suf;
+            const trimmed = decodeAutoCadText(valStr).trim();
+            if (trimmed && trimmed !== '.') {
+              const idx = trimmed.indexOf('<>');
+              const suf = idx >= 0 ? trimmed.slice(idx + 2).trim() : trimmed;
+              if (suf) headerDimPatch.unitSuffix = suf;
+            }
           } else if (varName === '$DIMTOL') {
             headerDimTol = parseInt(valStr, 10) || 0;
           } else if (varName === '$DIMLIM') {
@@ -3930,8 +3931,7 @@ function* parseDxfCore(
             const v = parseFloat(valStr);
             if (v > 0) headerDimPatch.altScale = v;
           } else if (varName === '$DIMAPOST') {
-            const suf = extractDxfDimPostSuffix(valStr);
-            if (suf) headerDimPatch.altSuffix = suf;
+            applyParsedDimAltPost(headerDimPatch, decodeAutoCadText(valStr), true);
           } else if (varName === '$DIMTDEC') {
             const v = parseInt(valStr, 10);
             if (Number.isFinite(v) && v >= 0 && v <= 8) headerDimPatch.tolerancePrecision = v;
@@ -4067,19 +4067,9 @@ function* parseDxfCore(
               const p = secPairs[k++];
               if (p.code === 2) dsName = decodeDxfSymbolName(p.value.trim());
               else if (p.code === 3) {
-                const rawPost = decodeAutoCadText(p.value);
-                const trimmedPost = rawPost.trim();
-                if (trimmedPost && trimmedPost !== '.') {
-                  if (/^<> \S/.test(rawPost)) ds.unitSuffix = rawPost.slice(3).trim();
-                  else ds.dimPost = rawPost;
-                }
+                applyParsedDimPost(ds, decodeAutoCadText(p.value));
               } else if (p.code === 4) {
-                const rawAlt = decodeAutoCadText(p.value);
-                const trimmedAlt = rawAlt.trim();
-                if (trimmedAlt && trimmedAlt !== '.') {
-                  if (!rawAlt.includes('[]') && /^(?:<>)? \S/.test(rawAlt)) ds.altSuffix = extractDxfDimPostSuffix(p.value);
-                  else ds.altPost = rawAlt;
-                }
+                applyParsedDimAltPost(ds, decodeAutoCadText(p.value));
               } else if (p.code === 5) {
                 const blk = p.value.toUpperCase();
                 if (blk.includes('DOT')) ds.tickStyle = 'dot';
@@ -4564,20 +4554,26 @@ function* parseDxfCore(
 
   const paperToMm = new Map<LayoutConfig, number>();
   if (storedLayoutMeta?.layouts && storedLayoutMeta.layouts.length > 0) {
-    doc.layouts = storedLayoutMeta.layouts.map((l, idx) => ({
-      ...l,
-      id: l.id || `layout-${idx + 1}`,
-      paperEntities: [],
-      ...(l.viewports
-        ? {
-            viewports: l.viewports.map((vp) => {
-              const twistRad = normalizeViewportTwistRad(vp.viewTwistAngle);
-              const { viewTwistAngle: _t, ...restVp } = vp;
-              return twistRad !== 0 ? { ...restVp, viewTwistAngle: twistRad } : restVp;
-            }),
-          }
-        : {}),
-    }));
+    doc.layouts = storedLayoutMeta.layouts.map((l, idx) => {
+      const keepDefault = (l.title ?? '').trim() === 'UNTITLED DRAWING';
+      const hasUserTitle = isStoredUserSheetTitle(l.title, l.autoTitle);
+      return {
+        ...l,
+        id: l.id || `layout-${idx + 1}`,
+        title: keepDefault || hasUserTitle ? l.title : doc.name,
+        ...(keepDefault || hasUserTitle ? { autoTitle: undefined } : { autoTitle: doc.name }),
+        paperEntities: [],
+        ...(l.viewports
+          ? {
+              viewports: l.viewports.map((vp) => {
+                const twistRad = normalizeViewportTwistRad(vp.viewTwistAngle);
+                const { viewTwistAngle: _t, ...restVp } = vp;
+                return twistRad !== 0 ? { ...restVp, viewTwistAngle: twistRad } : restVp;
+              }),
+            }
+          : {}),
+      };
+    });
     const reqPrimary =
       storedLayoutMeta.primaryLayoutIdx !== undefined &&
       storedLayoutMeta.primaryLayoutIdx >= 0 &&
@@ -4741,6 +4737,9 @@ function* parseDxfCore(
   // DIMDSEP the active style's own record carries (absent in DXF = '.'), before the header value is applied.
   const activeRecordSep = baseActive === defaultUnitDim ? headerDimPatch.decimalSeparator : baseActive.decimalSeparator;
   doc.dimStyle = { ...baseActive, ...headerDimPatch };
+  if (doc.dimStyle.dimPost === undefined) delete doc.dimStyle.dimPost;
+  if (doc.dimStyle.altPost === undefined) delete doc.dimStyle.altPost;
+  if (doc.dimStyle.altSuffix === undefined) delete doc.dimStyle.altSuffix;
   if (doc.dimStyle.decimalSeparator === '.') delete doc.dimStyle.decimalSeparator;
   putTableRecord(dimStylesMap, { ...doc.dimStyle, name: doc.dimStyle.name || defaultUnitDim.name });
   doc.dimStyle = getTableRecord(dimStylesMap, doc.dimStyle.name || defaultUnitDim.name) ?? doc.dimStyle;
@@ -4803,6 +4802,7 @@ function* parseDxfCore(
     doc.settings = { ...doc.settings, importUnitsNote: `The DXF does not declare units — read as ${doc.settings.units}; check the size before cutting.` };
   }
   doc.blocks = blocks;
+  for (const [dim, value] of blockMeasurements) restoreBlockDimensionSpace(dim, doc, value);
   doc.entities = entities;
   keepStyleDecimalSeparator(doc, doc.dimStyle.name, activeRecordSep, headerDimPatch.decimalSeparator);
   if (registeredApps.has('DESK2D') && !registeredApps.has(DESK2D_TEXT_CAP_APPID)) {

@@ -34,7 +34,7 @@ function startupDrawingToOptionValue(value: StartupPreferences): StartupDrawingO
 }
 
 function applyDrawingChoice(value: StartupPreferences, next: StartupDrawingOption): StartupPreferences {
-  if (next === 'blank-mm' || next === 'floorplan-empty-mm') {
+  if (next === 'blank-mm' || next === 'floorplan-empty-mm' || next === 'workshop-part-mm') {
     return { ...value, drawing: next, units: 'mm' };
   }
   if (next === 'blank-in') {
@@ -65,7 +65,7 @@ function applyUnitsChoice(
   }
   // In Quick setup (compact), picking a non-mm unit (cm, m, in, ft) while an mm sample/template is selected
   // switches to a blank drawing in that unit so "Start drawing" opens directly in the chosen unit.
-  if (compact && nextUnits !== 'mm' && (value.drawing === 'sample' || value.drawing === 'flange' || value.drawing === 'floorplan-empty-mm')) {
+  if (compact && nextUnits !== 'mm' && (value.drawing === 'sample' || value.drawing === 'flange' || value.drawing === 'floorplan-empty-mm' || value.drawing === 'workshop-part-mm')) {
     return { ...value, drawing: nextUnits === 'in' ? 'blank-in' : 'blank', units: nextUnits };
   }
   return { ...value, units: nextUnits };
@@ -88,13 +88,54 @@ function startupUnitOptionLabel(u: StartupPreferences['units']): string {
   }
 }
 
-export function StartupFields({ value: shown, onChange, compact, languageChoice }: Props & { compact?: boolean }) {
+export function StartupFields({
+  value: shown,
+  onChange,
+  compact,
+  languageChoice,
+  onQuickPickTemplate,
+}: Props & { compact?: boolean; onQuickPickTemplate?: (p: StartupPreferences) => void }) {
   // Texts stay in the loaded language; every change carries the language picked in the list.
   const lang = shown.language;
   const value = languageChoice ? { ...shown, language: languageChoice } : shown;
   const tr = (text: string, ctx?: string) => trUi(text, lang, ctx);
   const selectedDrawing = startupDrawingToOptionValue(value);
   const hasCustomBlank = selectedDrawing === 'blank';
+  const pickTemplate = (next: StartupPreferences) => (onQuickPickTemplate ? onQuickPickTemplate(next) : onChange(next));
+
+  const optionControls = (
+    <>
+      <label>{tr('Theme')}
+        <select value={value.theme} onChange={e => onChange({ ...value, theme: e.target.value === 'light' ? 'light' : 'dark' })}>
+          <option value="dark">{tr('Dark')}</option><option value="light">{tr('Light')}</option>
+        </select>
+      </label>
+      <label>{tr('Language')}
+        <select
+          data-testid="settings-language-select"
+          value={value.language}
+          onChange={e => onChange({ ...value, language: normalizeAppLanguage(e.target.value) })}
+        >
+          {APP_LANGUAGES.map((entry) => (
+            <option key={entry.code} value={entry.code}>
+              {entry.nativeName} ({entry.shortCode})
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>{tr('New drawing units')}
+        <select
+          data-testid="startup-units-select"
+          value={value.units}
+          onChange={e => onChange(applyUnitsChoice(value, e.target.value as StartupPreferences['units'], compact))}
+        >
+          {startupUnits
+            .filter(u => !compact || u === 'mm' || u === 'cm' || u === 'm' || u === 'in' || u === value.units)
+            .map(u => <option key={u} value={u}>{startupUnitOptionLabel(u)}</option>)}
+        </select>
+      </label>
+    </>
+  );
 
   return <div className="startup-fields">
     {compact ? (
@@ -113,9 +154,10 @@ export function StartupFields({ value: shown, onChange, compact, languageChoice 
                   data-testid={`welcome-template-${tpl.id}`}
                   className={`quick-template-chip ${active ? 'active' : ''}`}
                   aria-pressed={active}
-                  onClick={() => onChange(applyDrawingChoice(value, opt))}
+                  onClick={() => pickTemplate(applyDrawingChoice(value, opt))}
                 >
-                  {tr(tpl.label)}
+                  <span className="quick-template-chip-label">{tr(tpl.label)}</span>
+                  <span className="quick-template-chip-desc">{tr(tpl.description)}</span>
                 </button>
               );
             })}
@@ -125,7 +167,7 @@ export function StartupFields({ value: shown, onChange, compact, languageChoice 
                 data-testid="welcome-template-blank-custom"
                 className="quick-template-chip active"
                 aria-pressed={true}
-                onClick={() => onChange({ ...value, drawing: 'blank' })}
+                onClick={() => pickTemplate({ ...value, drawing: 'blank' })}
               >
                 {tr('Blank drawing')} ({value.units})
               </button>
@@ -145,9 +187,10 @@ export function StartupFields({ value: shown, onChange, compact, languageChoice 
                   data-testid={`welcome-template-${tpl.id}`}
                   className={`quick-template-chip ${active ? 'active' : ''}`}
                   aria-pressed={active}
-                  onClick={() => onChange(applyDrawingChoice(value, opt))}
+                  onClick={() => pickTemplate(applyDrawingChoice(value, opt))}
                 >
-                  {tr(tpl.label)}
+                  <span className="quick-template-chip-label">{tr(tpl.label)}</span>
+                  <span className="quick-template-chip-desc">{tr(tpl.description)}</span>
                 </button>
               );
             })}
@@ -163,7 +206,7 @@ export function StartupFields({ value: shown, onChange, compact, languageChoice 
         >
           <optgroup label={tr('Blank Templates')}>
             {BLANK_DRAWING_TEMPLATES.map((tpl) => (
-              <option key={tpl.id} value={templateToStartupDrawing(tpl.id)}>
+              <option key={tpl.id} value={templateToStartupDrawing(tpl.id)} title={tr(tpl.description)}>
                 {tr(tpl.label)}
               </option>
             ))}
@@ -173,7 +216,7 @@ export function StartupFields({ value: shown, onChange, compact, languageChoice 
           </optgroup>
           <optgroup label={tr('Sample Drawings')}>
             {SAMPLE_DRAWING_TEMPLATES.map((tpl) => (
-              <option key={tpl.id} value={templateToStartupDrawing(tpl.id)}>
+              <option key={tpl.id} value={templateToStartupDrawing(tpl.id)} title={tr(tpl.description)}>
                 {tr(tpl.label)}
               </option>
             ))}
@@ -181,35 +224,7 @@ export function StartupFields({ value: shown, onChange, compact, languageChoice 
         </select>
       </label>
     )}
-    <label>{tr('Theme')}
-      <select value={value.theme} onChange={e => onChange({ ...value, theme: e.target.value === 'light' ? 'light' : 'dark' })}>
-        <option value="dark">{tr('Dark')}</option><option value="light">{tr('Light')}</option>
-      </select>
-    </label>
-    <label>{tr('Language')}
-      <select
-        data-testid="settings-language-select"
-        value={value.language}
-        onChange={e => onChange({ ...value, language: normalizeAppLanguage(e.target.value) })}
-      >
-        {APP_LANGUAGES.map((entry) => (
-          <option key={entry.code} value={entry.code}>
-            {entry.nativeName} ({entry.shortCode})
-          </option>
-        ))}
-      </select>
-    </label>
-    <label>{tr('New drawing units')}
-      <select
-        data-testid="startup-units-select"
-        value={value.units}
-        onChange={e => onChange(applyUnitsChoice(value, e.target.value as StartupPreferences['units'], compact))}
-      >
-        {startupUnits
-          .filter(u => !compact || u === 'mm' || u === 'cm' || u === 'm' || u === 'in' || u === value.units)
-          .map(u => <option key={u} value={u}>{startupUnitOptionLabel(u)}</option>)}
-      </select>
-    </label>
+    {compact ? <div className="startup-compact-row">{optionControls}</div> : optionControls}
     <label className="startup-visibility">
       <input type="checkbox" checked={value.hideWelcome} onChange={e => onChange({ ...value, hideWelcome: e.target.checked })} />
       {tr("Don't show the welcome screen at startup")}
@@ -217,12 +232,31 @@ export function StartupFields({ value: shown, onChange, compact, languageChoice 
   </div>;
 }
 
+const QUICK_SETUP_FOCUSABLE_SELECTOR =
+  'button:not([disabled]), select:not([disabled]), input:not([disabled]), textarea:not([disabled]), a[href], summary, [tabindex]:not([tabindex="-1"])';
+
+/** Next focusable index inside Quick setup on Tab / Shift+Tab, wrapping cleanly from outside (-1) or the edges. */
+export function nextQuickSetupFocusIndex(currentIndex: number, count: number, shiftKey: boolean): number {
+  if (count <= 0) return -1;
+  if (shiftKey) {
+    return currentIndex <= 0 ? count - 1 : currentIndex - 1;
+  }
+  return currentIndex < 0 || currentIndex >= count - 1 ? 0 : currentIndex + 1;
+}
+
+function getQuickSetupFocusables(container: HTMLElement | null): HTMLElement[] {
+  if (!container) return [];
+  return Array.from(container.querySelectorAll<HTMLElement>(QUICK_SETUP_FOCUSABLE_SELECTOR)).filter(
+    (el) => el.getClientRects().length > 0 && !el.closest('[hidden], [inert]') && !(el.closest('details:not([open])') && !el.closest('summary')),
+  );
+}
+
 export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSkip, usageCounterEnabled, onDisableUsage, recovery, languageChoice }: Props & {
   usageCounterEnabled: boolean;
   /** gendan-besked-01: unsaved work found at start, shown first. */
   recovery?: React.ReactNode;
   onDisableUsage: () => void;
-  manual: boolean; onSkip: () => void; onAccept: () => void; onDismiss: (reason: 'outside' | 'cancel') => void }) {
+  manual: boolean; onSkip: () => void; onAccept: (draft?: StartupPreferences) => void; onDismiss: (reason: 'outside' | 'cancel') => void }) {
   const box = useRef<HTMLDivElement>(null);
   const lang = value.language;
   const tr = (text: string, ctx?: string) => trUi(text, lang, ctx);
@@ -242,8 +276,23 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
         e.stopImmediatePropagation();
         if (!outside(e) && manual) document.querySelector<HTMLElement>('[aria-controls="quick-setup"]')?.focus({ preventScroll: true });
         onDismiss('cancel');
+        return;
       }
-      else if (outside(e) && e.key !== 'Tab') onDismiss('outside');
+      if (e.key === 'Tab') {
+        // Keep Tab / Shift+Tab focus movement inside Quick setup; Shift+Tab as the first key moves backward into the
+        // last control instead of closing the dialog or jumping to the status bar.
+        const focusables = getQuickSetupFocusables(box.current);
+        if (focusables.length > 0) {
+          const active = document.activeElement as HTMLElement | null;
+          const idx = active ? focusables.indexOf(active) : -1;
+          const nextIdx = nextQuickSetupFocusIndex(idx, focusables.length, e.shiftKey);
+          if (nextIdx >= 0) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            focusables[nextIdx].focus();
+          }
+        }
+      }
     };
     window.addEventListener('pointerdown', click, true);
     window.addEventListener('keydown', key, true);
@@ -255,20 +304,28 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
   return <div id="quick-setup" className="quick-setup" role="dialog" aria-labelledby="quick-title" ref={box} onKeyDown={e => e.stopPropagation()}>
     <div className="quick-setup-body">
       {recovery}
-      <h3 id="quick-title">{tr('Quick setup')}</h3>
-      <p>{manual
-        ? tr('Your open drawings will stay unchanged.')
-        : tr('Use Welcome on the Home tab to reopen these settings anytime.')}</p>
+      <div className="quick-setup-header">
+        <h3 id="quick-title">{tr('Quick setup')}</h3>
+        <p>{manual
+          ? tr('Your open drawings will stay unchanged.')
+          : tr('Use Welcome on the Home tab to reopen these settings anytime.')}</p>
+      </div>
       {__DESK2D_ENABLE_MCP__ && <p className="quick-ai-hint">{tr('To use AI Chat, go to Settings → Show Preview / Experimental Features.')}</p>}
       {/* Recent drawings will slot cleanly above StartupFields in a follow-up task. */}
-      <StartupFields compact value={value} onChange={onChange} languageChoice={languageChoice} />
+      <StartupFields
+        compact
+        value={value}
+        onChange={onChange}
+        languageChoice={languageChoice}
+        onQuickPickTemplate={manual ? undefined : (next) => onAccept(next)}
+      />
       {usageCounterEnabled
         ? <ProgressSettings lang={lang} onDisableUsage={onDisableUsage} />
         : <p className="progress-status" role="status">{trUi('Usage statistics are off. You can turn them on in Settings.', lang, 'usage')}</p>}
     </div>
     <div className="quick-actions">
       <button className="btn-secondary" onClick={manual ? () => onDismiss('cancel') : onSkip}>{manual ? tr('Cancel') : tr('Skip')}</button>
-      <button className="btn-primary" onClick={onAccept}>{manual ? tr('Save settings') : tr('Start drawing')}</button>
+      <button className="btn-primary" onClick={() => onAccept()}>{manual ? tr('Save settings') : tr('Start drawing')}</button>
     </div>
   </div>;
 }

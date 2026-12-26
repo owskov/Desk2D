@@ -1,3 +1,4 @@
+import { loadAppLanguage } from './i18n';
 import { describe, expect, it } from 'vitest';
 import { expectGrowth } from '../../test-support/growth';
 import {
@@ -31,6 +32,7 @@ import {
   runPreExportCheck,
   isPlotPrecheckIssue,
   isPreExportIssue,
+  plotPrecheckQuietLaser,
 } from '@core/index';
 import { compareResultToCsv, deserializeProject, filterCompareResult, serializeProject } from '@export/index';
 import { parseDxf, writeDxf } from '@dxf/index';
@@ -340,6 +342,20 @@ describe('DATAEXTRACTION parts list: grouping, quantities, attribute columns, CS
 });
 
 describe('AUDIT and PREEXPORTAUDIT: confirmed deletion, locatable findings, DXF height', () => {
+  it('localizes repair and deletion details without changing the audit targets', async () => {
+    const doc = revB();
+    doc.entities[0].layer = 'Missing';
+    const en = planAudit(doc);
+    for (const lang of ['da', 'de', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr', 'zh'] as const) {
+      await loadAppLanguage(lang);
+      const localized = planAudit(doc, lang);
+      for (const kind of ['repairs', 'deletions'] as const) {
+        expect(localized[kind].map(i => i.entityId)).toEqual(en[kind].map(i => i.entityId));
+        expect(localized[kind][0].text, lang).not.toMatch(/Missing layer|Zero length|on layer|has zero length/i);
+      }
+    }
+  });
+
   it('AUDIT asks before deleting and describes objects in plain words; Enter only shows, Delete is undo-able', () => {
     const b = revB();
     const report = auditDrawing(b);
@@ -1095,13 +1111,22 @@ describe('Council round 7 regressions', () => {
 
   it('a shown trace comment is exported even when its CAD layer was turned off', () => {
     const a = revA();
+    // The file also holds the drawing's random id (doc-<8 letters and digits>), which now and then contains 777, so
+    // the test looks for the mark's own line, never for three loose digits. The id is fixed to one with 777 in it.
+    a.id = 'doc-a777b777';
     a.layers = [...a.layers, { ...a.layers[0], name: 'NOTES', visible: false }];
     const mark = { ...line(a, 'mk', -777, -777, -555, -555, 'NOTES') };
     a.traces = [{ id: 'tr', name: 'Review', author: 'x', createdAt: '', visible: true, entities: [mark] }];
+    // SVG turns y around: the mark from (-777, -777) to (-555, -555) is drawn from (-777, 777) to (-555, 555).
+    const markLine = /x1="-777" y1="777" x2="-555" y2="555"/;
     const html = exportShareableRedlineHtml(a, a.name);
-    expect(html).toMatch(/-777|777/);
+    expect(html).toContain('doc-a777b777');
+    expect(html).toMatch(markLine);
     a.traces = [{ ...a.traces[0], visible: false }];
-    expect(exportShareableRedlineHtml(a, a.name)).not.toMatch(/777/);
+    const hidden = exportShareableRedlineHtml(a, a.name);
+    expect(hidden).not.toMatch(markLine);
+    // Nor any other drawn form of the mark: no SVG value of -777, 777, -555 or 555.
+    expect(hidden).not.toMatch(/="-?(777|555)"|[ ,M L](-?777|-?555)[ ,]/);
   });
 
   it('markups with no drawing id but another drawing name get the generic question', () => {
@@ -2364,5 +2389,39 @@ describe('Loose line ends: the PDF dialog asks only in laser work; a drawing tha
 
   it('the explanation is in the UI language', () => {
     expect(getPreExportCheck(wiring(), 'da').find((c) => c.key === 'openEnds')!.explanation).toMatch(/ligner ikke laser- eller CNC-arbejde.*Markér & zoom viser, hvor de er/);
+  });
+
+  // laser-lagnavne-01 (finde-ux-20261225-1540 K4): no green tick when the check finds loose ends in a plate the PDF
+  // dialog does not see as cut work; a cut layer named in any app language is cut work.
+  const plate = (layer: string) => {
+    const d = createBlankDocument('Plaat', 'mm');
+    d.layers = [...d.layers, { ...d.layers[0], name: layer }];
+    d.entities = [line(d, 'a', 0, 0, 200, 0, layer), line(d, 'b', 200, 0, 200, 100, layer), line(d, 'c', 200, 100, 0, 100, layer), line(d, 'd', 0, 100, 0, 3, layer)];
+    return d;
+  };
+
+  it('a plate on a layer that does not say cut: the PDF dialog shows a neutral line instead of the green tick', () => {
+    const d = plate('PLAAT');
+    const all = getPreExportCheck(d);
+    const c = all.find((x) => x.key === 'openEnds')!;
+    expect(isPreExportIssue(c)).toBe(true);
+    expect(isPlotPrecheckIssue(c, d)).toBe(false);
+    expect(plotPrecheckQuietLaser(all, d).map((x) => x.key)).toEqual(['openEnds']);
+  });
+
+  for (const layer of ['SNIJDEN', 'DECOUPE', 'TAGLIO', 'KESIM', 'CIĘCIE', '切割']) {
+    it(`a plate on ${layer} is cut work: the PDF dialog asks about its open ends`, () => {
+      const d = plate(layer);
+      const all = getPreExportCheck(d);
+      expect(isPlotPrecheckIssue(all.find((x) => x.key === 'openEnds')!, d)).toBe(true);
+      expect(plotPrecheckQuietLaser(all, d)).toEqual([]);
+    });
+  }
+
+  it('a wiring diagram keeps no warning and no extra line in the PDF dialog (081d30463)', () => {
+    const d = wiring();
+    const all = getPreExportCheck(d);
+    expect(all.filter((c) => isPlotPrecheckIssue(c, d)).map((c) => c.key)).not.toContain('openEnds');
+    expect(plotPrecheckQuietLaser(all, d)).toEqual([]);
   });
 });

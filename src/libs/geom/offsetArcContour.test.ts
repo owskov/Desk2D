@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { expectGrowth } from '../../test-support/growth';
 import {
   bulgeToArc,
   closestPointOnArc,
@@ -699,30 +700,15 @@ describe('offsetPolylineDetailed — arc contours between straight segments, d =
       return verts;
     };
 
-    const medium = buildDumbbell(250); // ~502 verts
-    const large = buildDumbbell(1000); // ~2002 verts
-
-    // Warmup JIT
-    offsetPolylineDetailed(medium, true, 15, { x: -60, y: 0 });
-    offsetPolylineDetailed(large, true, 15, { x: -60, y: 0 });
-
-    const medianMs = (verts: PolylineVertex[]): number => {
-      const samples: number[] = [];
-      for (let k = 0; k < 3; k++) {
-        const t0 = performance.now();
-        const r = offsetPolylineDetailed(verts, true, 15, { x: -60, y: 0 });
-        samples.push(performance.now() - t0);
+    expectGrowth({
+      label: 'OFFSET arc-contour dumbbell (500 -> 2000 verts)',
+      sizes: [500, 2000],
+      prepare: (n) => buildDumbbell(n / 2),
+      measure: (verts) => offsetPolylineDetailed(verts, true, 15, { x: -60, y: 0 }),
+      check: (r) => {
         expect(r.status).toBe('ok');
         expect(r.polylines).toHaveLength(2);
-      }
-      samples.sort((a, b) => a - b);
-      return samples[1];
-    };
-
-    const tMed = Math.max(0.5, medianMs(medium));
-    const tLarge = medianMs(large);
-
-    // 4x vertex increase (500 -> 2000) should stay well below quadratic (16x); allow generous 14x headroom
-    expect(tLarge / tMed).toBeLessThan(14);
+      },
+    });
   });
 });

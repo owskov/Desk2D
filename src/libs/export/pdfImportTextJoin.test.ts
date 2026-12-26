@@ -4,8 +4,10 @@ import { CJK_PDF_FACE_EM, HELVETICA_CAP_EM } from '@core/textMetrics';
 import { writeDxf, parseDxf } from '../dxf';
 import { exportDocumentToPdf } from './pdfExporter';
 import { importPdfToCadDocument, PT_TO_MM } from './pdfImporter';
-import { joinPdfTextRuns, type PdfTextRun } from './pdfTextJoin';
+import { joinPdfTextRuns, type PdfDividerSegment, type PdfTextRun } from './pdfTextJoin';
 import { helveticaAdvanceEm, timesAdvanceEm } from './pdfUnicodeAndImages';
+import { expectGrowth } from '../../test-support/growth';
+import { countRecordReads, expectWorkGrowth } from '../../test-support/workCount';
 
 // pdf-import-bogstaver-01: a PDF that places every letter on its own (one Tj per glyph) must come back as words and
 // whole lines, without moving them, and without ever fusing numbers that stand close in a table.
@@ -432,21 +434,35 @@ describe('PDF import · joining rules (pdf-import-bogstaver-01)', () => {
   });
 
   it('the work grows about linearly with the number of pieces', () => {
+    // Counted, not timed (tidsproever-belastning-01): a wall-clock ratio failed whenever the PC was busy. The test
+    // counts every read of a piece's or a divider's fields, so the number is the same on any load. Looking at each
+    // piece a fixed number of times (and sorting them) grows about 8 × for 8 × the pieces; comparing every piece with
+    // every other grows 64 ×. A table divider stands after every line, out of the way of the text.
+    const tally = { reads: 0 };
     const page = (lines: number) => {
-      const out: PdfTextRun[] = [];
-      for (let i = 0; i < lines; i++) out.push(...letters('Revision note  Date 11/10/2017', 0, i * 2 * SIZE));
-      return out;
+      const runs: PdfTextRun[] = [];
+      const dividers: PdfDividerSegment[] = [];
+      for (let i = 0; i < lines; i++) {
+        const y = i * 2 * SIZE;
+        runs.push(...letters('Revision note  Date 11/10/2017', 0, y));
+        dividers.push({ page: 0, p1: { x: 400, y: y - 0.5 }, p2: { x: 400, y: y + SIZE * 1.1 } });
+      }
+      return { runs: countRecordReads(runs, tally), dividers: countRecordReads(dividers, tally) };
     };
-    const time = (runs: PdfTextRun[]) => {
-      const t0 = performance.now();
-      joinPdfTextRuns(runs);
-      return performance.now() - t0;
-    };
-    time(page(200));
-    const small = Math.min(time(page(500)), time(page(500)));
-    const large = Math.min(time(page(4000)), time(page(4000)));
-    // 8 × the pieces (100 000 glyphs) may take at most about 8 × log-factor the time, never quadratic (64 ×).
-    expect(large / Math.max(small, 0.5)).toBeLessThan(20);
+    expectWorkGrowth({
+      label: 'pdf text join',
+      sizes: [200, 1600],
+      prepare: page,
+      measure: ({ runs, dividers }) => {
+        tally.reads = 0;
+        return joinPdfTextRuns(runs, dividers);
+      },
+      skipInputProxy: true,
+      readExtraSteps: () => tally.reads,
+      // Each line still becomes the same two texts ("Revision note", "Date 11/10/2017") at both sizes.
+      check: (res, lines) => expect(res.texts).toBe(2 * lines),
+      maxRatio: 20,
+    });
   });
 });
 
@@ -693,24 +709,32 @@ describe('PDF import · A1–A4 fixes (pdf-samling-rest-01)', () => {
     }
   });
 
-  it('A3: 20 000 letters with 10 000 divider & horizontal lines stays fast', () => {
-    const runs: PdfTextRun[] = [];
-    const dividers: Array<{ page: number; p1: { x: number; y: number }; p2: { x: number; y: number } }> = [];
-    const rows = 500;
-    for (let r = 0; r < rows; r++) {
-      const y = r * 2 * SIZE;
-      runs.push(...letters('Antal 4 Stk Stål S235 EN 10025 12,5 3,0 7', 0, y));
-      // 10 vertical cell rules + 10 horizontal rules per row = 10 000 segments total
-      for (let c = 0; c < 10; c++) {
-        const vx = 50 + c * 25;
-        dividers.push({ page: 0, p1: { x: vx, y: y - 0.5 }, p2: { x: vx, y: y + SIZE * 1.1 } });
-        dividers.push({ page: 0, p1: { x: 0, y: y - 0.4 - c * 0.01 }, p2: { x: 300, y: y - 0.4 - c * 0.01 } });
+  it('A3: 40 000 letters with 20 000 divider & horizontal lines stay fast (the work grows linearly with the rows)', () => {
+    // A growth check, not a fixed time (tidsproever-belastning-01): the divider search works on the join's own index,
+    // which no counter in the test can see, so it is timed, in this thread's CPU time, at 250 and 1000 rows (at
+    // fewer rows a quadratic divider search is still hidden by the linear work).
+    const table = (rows: number) => {
+      const runs: PdfTextRun[] = [];
+      const dividers: PdfDividerSegment[] = [];
+      for (let r = 0; r < rows; r++) {
+        const y = r * 2 * SIZE;
+        runs.push(...letters('Antal 4 Stk Stål S235 EN 10025 12,5 3,0 7', 0, y));
+        // 10 vertical cell rules + 10 horizontal rules per row = 20 000 segments at 1000 rows
+        for (let c = 0; c < 10; c++) {
+          const vx = 50 + c * 25;
+          dividers.push({ page: 0, p1: { x: vx, y: y - 0.5 }, p2: { x: vx, y: y + SIZE * 1.1 } });
+          dividers.push({ page: 0, p1: { x: 0, y: y - 0.4 - c * 0.01 }, p2: { x: 300, y: y - 0.4 - c * 0.01 } });
+        }
       }
-    }
-    const t0 = performance.now();
-    const res = joinPdfTextRuns(runs, dividers);
-    const dt = performance.now() - t0;
-    expect(res.pieces).toBeGreaterThan(15000);
-    expect(dt).toBeLessThan(1500);
+      return { runs, dividers };
+    };
+    expectGrowth({
+      label: 'pdf text join with table dividers',
+      sizes: [250, 1000],
+      prepare: table,
+      measure: ({ runs, dividers }) => joinPdfTextRuns(runs, dividers),
+      // More than 30 of the 40 letters of a row are joined (more than 30 000 at 1000 rows).
+      check: (res, rows) => expect(res.pieces).toBeGreaterThan(30 * rows),
+    });
   });
 });

@@ -1546,4 +1546,104 @@ describe('Model 2A: ID-free daily active usage counter (DAU / WAU / MAU + platfo
       vi.useRealTimers();
     }
   });
+
+  it.each([
+    ['macos', 'macos', 'aarch64', 'tauri:', 'localhost', 'tauri://localhost'],
+    ['linux', 'deb', 'x86_64', 'tauri:', 'localhost', 'tauri://localhost'],
+    ['linux', 'appimage', 'x86_64', 'tauri:', 'localhost', 'tauri://localhost'],
+    ['windows', 'msi', 'x86_64', 'http:', 'tauri.localhost', 'http://tauri.localhost'],
+  ] as const)(
+    'gates app_progress, app_active_ping and app_usage_summary via DESK2D_NO_TELEMETRY on %s (%s)',
+    async (platform, bundleKind, arch, protocol, hostname, origin) => {
+      const runScenario = async (telemetryDisabledByEnv: boolean): Promise<string[]> => {
+        vi.resetModules();
+        vi.useFakeTimers();
+        const storeMap = new Map<string, string>();
+        const storage = {
+          getItem: (k: string) => storeMap.get(k) ?? null,
+          setItem: (k: string, v: string) => { storeMap.set(k, v); },
+          removeItem: (k: string) => { storeMap.delete(k); },
+        };
+        const sentEvents: string[] = [];
+        const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+          if (String(url).includes('/api/track') && typeof init?.body === 'string') {
+            const parsed = JSON.parse(init.body) as { event?: string };
+            if (parsed.event) sentEvents.push(parsed.event);
+          }
+          return makeOkResponse({ ok: true }, 202);
+        });
+        vi.stubGlobal('localStorage', storage);
+        vi.stubGlobal('window', {
+          location: { protocol, hostname, origin, search: '', hash: '' },
+          localStorage: storage,
+          sessionStorage: makeMemoryStorage(),
+          innerWidth: 1440,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          setInterval: vi.fn(() => 1),
+        });
+        vi.stubGlobal('document', {
+          visibilityState: 'visible',
+          hidden: false,
+          hasFocus: () => true,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        });
+        vi.stubGlobal('innerWidth', 1440);
+        vi.stubGlobal('navigator', {
+          webdriver: false,
+          userAgent: platform === 'macos' ? 'Macintosh' : platform === 'linux' ? 'Linux x86_64' : 'Windows NT 10.0',
+          locks: { request: async (...a: unknown[]) => (a.at(-1) as (lock: object) => unknown)({}) },
+        });
+        vi.stubGlobal('fetch', fetchMock);
+
+        try {
+          const updater = await import('./appUpdater');
+          const analytics = await import('./usageAnalytics');
+          const tauriInvoke = vi.fn(async (cmd: string) => {
+            if (cmd === 'get_updater_capabilities') {
+              return {
+                configured: false,
+                inAppSupported: false,
+                platform,
+                arch,
+                bundleKind,
+                currentVersion: '1.0.0-beta.38',
+                telemetryDisabledByEnv,
+              };
+            }
+            return null;
+          });
+
+          updater.initAppUpdater({
+            currentVersion: '1.0.0-beta.38',
+            runtime: 'tauri',
+            platform,
+            storage,
+            fetchFn: fetchMock as unknown as typeof fetch,
+            tauriInvoke,
+            startupDelayMs: 100,
+          });
+
+          await vi.advanceTimersByTimeAsync(150);
+          analytics.recordUsageCommand('LINE', 'ribbon');
+          updater.flushAppUsageSummary('background');
+          await vi.advanceTimersByTimeAsync(150);
+          updater._resetAppUpdaterForTest();
+          return sentEvents;
+        } finally {
+          vi.unstubAllGlobals();
+          vi.useRealTimers();
+        }
+      };
+
+      const withoutEnv = await runScenario(false);
+      expect(withoutEnv).toContain('app_progress');
+      expect(withoutEnv).toContain('app_active_ping');
+      expect(withoutEnv).toContain('app_usage_summary');
+
+      const withEnv = await runScenario(true);
+      expect(withEnv).toEqual([]);
+    },
+  );
 });

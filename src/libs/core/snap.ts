@@ -38,6 +38,7 @@ import { CadDocument, CadEntity, EllipseEntity, LineEntity, MIN_CAMERA_ZOOM } fr
 import { isEntityVisible } from './colors';
 import { xrefChildDoc } from './xrefLayers';
 import {
+  wallSegments,
   clipEntitiesToPolygon,
   constructionLineDistance,
   entityBBox,
@@ -1155,7 +1156,14 @@ function collectEntitySnapCandidates(
     }
     case 'mline': {
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
-      for (const arr of [entity.points, left, right]) {
+      const split = entity.joints?.length || entity.openings?.length;
+      if (split) {
+        for (const [a,b] of wallSegments(entity,doc)) {
+          if (m.endpoint) { push(a, 'endpoint', 1); push(b, 'endpoint', 1); }
+          if (m.midpoint) push(midpoint(a,b), 'midpoint', 2);
+        }
+      }
+      for (const arr of split ? [entity.points] : [entity.points, left, right]) {
         const count = entity.closed ? arr.length : arr.length - 1;
         for (let i = 0; i < count; i++) {
           const a = arr[i];

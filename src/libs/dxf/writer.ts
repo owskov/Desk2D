@@ -2,7 +2,7 @@ import { toleranceFrameText, toleranceStyleName } from '@core/gdtFrameText';
 import { DESK2D_TEXT_CAP_APPID, leaderTextOrigin, lineSpacingToDxfFactor, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline } from '@core/textMetrics';
 import { resolveTableNameCase } from '@core/tableNames';
 import { formatUi, trBi, tUi, type AppLanguage } from '@core/i18n';
-import { describeTitleFieldIssue, titleFieldIssues, withFileTitleBlocks } from '@core/titleBlockFile';
+import { describeTitleFieldIssue, isStoredUserSheetTitle, titleFieldIssues, withFileTitleBlocks } from '@core/titleBlockFile';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import { emitPaperSpaceViewports } from './paperSpaceWriter';
 import { boundXrefChild, originalFont } from '@core/cadExchange';
@@ -60,11 +60,13 @@ import {
   BlockDefinition,
   CadDocument,
   CadEntity,
+  collectModelOnlyBlockNames,
+  blockDimensionMeasurement,
   computeDimensionGeometry,
   computeDimensionTextPos,
   dimensionLinePieces,
   computeDimensionTicks,
-  computeMLineOutlineSegments,
+  wallSegments,
   ordinateMeasurement,
   DimensionEntity,
   DimStyle,
@@ -1056,6 +1058,8 @@ function writeCommonProps(b: DxfBuilder, e: CadEntity, ownerHandle: string, inPa
   }
   if (e.lineweight >= 0) {
     b.pair(370, snapDxfLineweight370(e.lineweight));
+  } else if (e.lineweight === -2 || e.lineweight === -3) {
+    b.pair(370, e.lineweight); // ByBlock / Default (stregtykkelse-byblock-01)
   }
   if (e.ltscale !== 1) {
     b.pair(48, e.ltscale);
@@ -1555,6 +1559,8 @@ function* writeEntity(
   depth = 0,
   fieldCtx: FieldEvalContext = { space: 'model' },
   anonSpaceBlocks?: AnonSpaceBlockState,
+  /** Write annotative text at its stored size (paper space, or a block only drawn in paper space or on a sheet). */
+  skipAnnotativeScale = inPaperSpace,
 ): Generator<void> {
   if (depth > 8) return;
   const scopedGroup = depth === 0 && b.beginEntityGroup(e, ownerHandle);
@@ -1873,7 +1879,7 @@ function* writeEntity(
         break;
       }
       const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e, fieldCtx);
-      const effH = effectiveTextHeight(doc, e, inPaperSpace);
+      const effH = effectiveTextHeight(doc, e, skipAnnotativeScale);
       const tStyle = styleEntry?.style;
       const effStyle = tStyle ?? styleTable?.standard;
       const forceWf = Boolean(effStyle && Math.abs(effStyle.widthFactor - 1) > 1e-9);
@@ -1903,9 +1909,9 @@ function* writeEntity(
 
     case 'mtext': {
       const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e, fieldCtx);
-      const effH = effectiveTextHeight(doc, e, inPaperSpace);
-      const effW = effectiveMTextWidth(doc, e, inPaperSpace);
-      const annoScale = inPaperSpace ? 1 : getAnnotativeScaleFactor(doc, e);
+      const effH = effectiveTextHeight(doc, e, skipAnnotativeScale);
+      const effW = effectiveMTextWidth(doc, e, skipAnnotativeScale);
+      const annoScale = skipAnnotativeScale ? 1 : getAnnotativeScaleFactor(doc, e);
       const styleEntry = resolveEntityDxfStyle(styleTable, doc, e);
       if (isClipped) {
         for (const line of mtextLineBaselines(e, resolved, effH)) {
@@ -1960,7 +1966,7 @@ function* writeEntity(
         try {
           for (const ch of children) {
             if (ch.visible === false) continue;
-            yield* writeEntity(b, ch, doc, ownerHandle, activeClips, anonDimBlocks, inPaperSpace, styleTable, depth + 1, fieldCtx, anonSpaceBlocks);
+            yield* writeEntity(b, ch, doc, ownerHandle, activeClips, anonDimBlocks, inPaperSpace, styleTable, depth + 1, fieldCtx, anonSpaceBlocks, skipAnnotativeScale);
           }
         } finally {
           if (hasClip) activeClips.pop();
@@ -2008,6 +2014,7 @@ function* writeEntity(
               depth + 1,
               fieldCtx,
               anonSpaceBlocks,
+              skipAnnotativeScale,
             );
           }
           for (const att of blk.attDefs ?? []) {
@@ -2213,6 +2220,7 @@ function* writeEntity(
       writeCommonProps(b, e, ownerHandle, inPaperSpace);
       b.pair(100, 'AcDbDimension');
       if (anonName) b.pair(2, anonName);
+      if (e.blockPaperSpace && e.dimType !== 'angular') b.pair(42, blockDimensionMeasurement(e, doc, g.value));
       if (e.dimType === 'diameter') {
         // AutoCAD DXF kind 3: group 10 and group 15 are OPPOSITE RIM POINTS
         b.pair(10, g.dimLineStart.x);
@@ -2397,8 +2405,8 @@ function* writeEntity(
 
     case 'mline': {
       const { left, right } = computeMLineOutlines(e.points, e.width, e.justification, e.closed);
-      if (e.openings?.length) {
-        for (const [p1, p2] of computeMLineOutlineSegments(e)) {
+      if (e.joints?.length || e.openings?.length) {
+        for (const [p1, p2] of wallSegments(e, doc)) {
           emitDxfLine(b, e, p1, p2, activeClips, ownerHandle, inPaperSpace);
         }
       } else {
@@ -2419,7 +2427,7 @@ function* writeEntity(
           }
         }
       }
-      if (!e.closed && e.caps && left.length >= 2 && right.length >= 2) {
+      if (!e.joints?.length && !e.openings?.length && !e.closed && e.caps && left.length >= 2 && right.length >= 2) {
         emitDxfLine(b, e, left[0], right[0], activeClips, ownerHandle, inPaperSpace);
         emitDxfLine(b, e, left[left.length - 1], right[right.length - 1], activeClips, ownerHandle, inPaperSpace);
       }
@@ -2690,7 +2698,7 @@ function* writeEntity(
           for (const ch of e.entities) {
             if (++childIndex % 256 === 0) yield;
             const styled = boundXrefChild(e, ch);
-            if (styled) yield* writeEntity(b, transformEntityByMatrix(styled, m), doc, ownerHandle, activeClips, anonDimBlocks, inPaperSpace, styleTable, depth + 1, fieldCtx, anonSpaceBlocks);
+            if (styled) yield* writeEntity(b, transformEntityByMatrix(styled, m), doc, ownerHandle, activeClips, anonDimBlocks, inPaperSpace, styleTable, depth + 1, fieldCtx, anonSpaceBlocks, skipAnnotativeScale);
           }
         } finally {
           if (hasClip) activeClips.pop();
@@ -2926,7 +2934,9 @@ function* buildDxfSteps(
   const names = handleSeq.names!;
   const b = new DxfBuilder(handleSeq);
   const anonDimBlocks: AnonDimBlockSpec[] = [];
-  const blockList: BlockDefinition[] = Object.values(doc.blocks);
+  const blockEntries = Object.entries(doc.blocks);
+  const blockList: BlockDefinition[] = blockEntries.map(([, blk]) => blk);
+  const modelOnlyBlocks = collectModelOnlyBlockNames(doc);
   const styleTable = buildDxfStyleExportTable(doc);
 
   // Pre-allocate BLOCK_RECORD, LAYER, & native AC1015 OBJECTS/LAYOUT handles so every entity, VIEWPORT, BLOCK, ENDBLK, and LAYOUT links 1-to-1!
@@ -3004,8 +3014,9 @@ function* buildDxfSteps(
     emitDesk2dBlockData(userBlocksBuilder, blk);
     // A clipped XREF copy's picture is written clipped, as it was when the XREF was bound (dxf-xref-tab-01).
     const blockClip = XREF_BLOCK_CLIPS.get(blk);
+    const skipBlockAnnoScale = !modelOnlyBlocks.has(blockEntries[bi][0]);
     for (const child of blk.entities) {
-      yield* writeEntity(userBlocksBuilder, child, doc, blkRecHandle, blockClip ? [blockClip] : [], anonDimBlocks, false, styleTable, 0, { preserveSpaceFields: true });
+      yield* writeEntity(userBlocksBuilder, child, doc, blkRecHandle, blockClip ? [blockClip] : [], anonDimBlocks, false, styleTable, 0, { preserveSpaceFields: true }, undefined, skipBlockAnnoScale);
       if (++processed % 256 === 0) yield;
     }
     if (blk.attDefs && blk.attDefs.length > 0) {
@@ -3163,7 +3174,13 @@ function* buildDxfSteps(
     const layoutMeta = {
       primaryLayoutIdx,
       paperBlockNames: layoutSpecs.map((s) => s.blockName),
-      layouts: layoutsList.map(({ paperEntities: _pe, ...rest }) => rest),
+      layouts: layoutsList.map(({ paperEntities: _pe, autoTitle: _at, ...rest }) => ({
+        ...rest,
+        title:
+          rest.title === 'UNTITLED DRAWING' || isStoredUserSheetTitle(rest.title, _at)
+            ? rest.title
+            : '',
+      })),
     };
     b.pair(999, `DESK2D_LAYOUTS_B64:${encodeBase64Utf8(JSON.stringify(layoutMeta))}`);
   }

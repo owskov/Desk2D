@@ -42,9 +42,9 @@ export interface XrefLayerGroup {
 }
 
 /** The host's settings that may be changed on an Xref layer. */
-export type XrefLayerPatch = Partial<Pick<Layer, 'color' | 'linetype' | 'lineweight' | 'visible' | 'frozen'>>;
+export type XrefLayerPatch = Partial<Pick<Layer, 'color' | 'linetype' | 'lineweight' | 'transparency' | 'visible' | 'frozen'>>;
 
-const OVERRIDE_KEYS = ['color', 'linetype', 'lineweight', 'visible', 'frozen'] as const;
+const OVERRIDE_KEYS = ['color', 'linetype', 'lineweight', 'transparency', 'visible', 'frozen'] as const;
 
 const own = (o: object | undefined, k: string) => !!o && Object.prototype.hasOwnProperty.call(o, k);
 

@@ -52,12 +52,16 @@ jobs:
         run: npm run build
 
       - name: Smoke-test POSIX launcher
+        env:
+          DESK2D_NO_TELEMETRY: '1'
         run: bash ./desktop/launch-desk2d.sh --smoke-test
 
       - name: Install Playwright WebKit runtime
         run: npx --prefix test-lab playwright-core install webkit
 
       - name: Run Suite 09 WebKit platform-contract E2E (WASM DWG, Worker NEST, exports, Tauri IPC)
+        env:
+          DESK2D_NO_TELEMETRY: '1'
         run: node test-lab/e2e/09-webkit-platform-e2e.mjs --engine webkit
 
       - name: Setup Rust stable toolchain
@@ -92,6 +96,8 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Verify SHA-256, both slices and Apple Silicon startup
+        env:
+          DESK2D_NO_TELEMETRY: '1'
         run: |
           set -euo pipefail
           cd release-artifacts-macos

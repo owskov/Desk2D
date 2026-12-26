@@ -197,7 +197,7 @@ describe('B · Part names from marking text / block name, file order, per-sheet 
     }
     expect(Object.fromEntries(totalByName)).toEqual({ A: 4, B: 4, C: 4, D: 4, BESLAG_E: 4 });
 
-    // Direct Nesting Overview PDF: 1 page per sheet, sheet number + part names & counts on every page
+    // Direct Nesting Overview PDF: consolidated Sheet Overview on page 1 + 1 page per sheet
     const pdfBytes = buildNestOverviewPdf(res, {
       docName: 'ordre-a-e.dxf',
       units: 'mm',
@@ -206,7 +206,8 @@ describe('B · Part names from marking text / block name, file order, per-sheet 
     const rawPdf = new TextDecoder('latin1').decode(pdfBytes);
     expect(rawPdf.startsWith('%PDF-1.4')).toBe(true);
     const pageMatches = rawPdf.match(/\/Type\s*\/Page\b[^s]/g) ?? [];
-    expect(pageMatches).toHaveLength(res.sheetsUsed);
+    expect(pageMatches).toHaveLength(res.sheetsUsed + 1);
+    expect(rawPdf).toContain('Pladeoversigt');
     expect(rawPdf).toContain(`Plade 1 / ${res.sheetsUsed}`);
     expect(rawPdf).toContain(`Plade 2 / ${res.sheetsUsed}`);
     expect(rawPdf).toContain('BESLAG_E');

@@ -35,12 +35,14 @@ import {
   computeDimensionTextPos,
   dimensionLinePieces,
   computeDimensionTicks,
-  computeMLineOutlineSegments,
+  wallSegments,
   effectiveTextHeight,
   gdtSymbolPrimitives,
   getToleranceDisplayRows,
   hasRichMTextCodes,
+  isAdaptiveColor7,
   isEntityVisible,
+  toGrayscaleHex,
   layoutToleranceCell,
   parseRichMText,
   parseToleranceCellTokens,
@@ -339,7 +341,7 @@ function renderEntitySvg(
     ? doc.sectionStyles?.find((s) => s.id === entity.sectionStyleId || s.name === entity.sectionStyleId)
     : undefined;
   const rawColor = secStyle?.strokeColor ?? resolveEntityColor(entity, doc, opts.theme, parentColor);
-  const fallbackCol = opts.theme === 'light' ? '#111827' : '#f8fafc';
+  const fallbackCol = opts.monochrome ? (opts.theme === 'light' ? '#000000' : '#ffffff') : (opts.theme === 'light' ? '#111827' : '#f8fafc');
   const color = opts.monochrome ? fallbackCol : safeSvgColor(rawColor, fallbackCol);
   const lt = resolveEntityLinetype(entity, doc);
   const lw = Math.max(0.15, secStyle?.lineweight ?? resolveEntityLineweight(entity, doc)) * strokeScale;
@@ -652,7 +654,10 @@ function renderEntitySvg(
               ' Z',
           )
           .join(' ');
-        out.push(`<path d="${d}" fill="${color}" fill-opacity="${entity.solidOpacity ?? 0.35}" fill-rule="evenodd" stroke="none"/>`);
+        const solidFillCol = opts.monochrome
+          ? (isAdaptiveColor7(entity, doc, parentColor) ? color : toGrayscaleHex(safeSvgColor(rawColor, color)))
+          : color;
+        out.push(`<path d="${d}" fill="${solidFillCol}" fill-opacity="${entity.solidOpacity ?? 0.35}" fill-rule="evenodd" stroke="none"/>`);
       } else if (entity.customPatternName) {
         const customDef = doc.customHatchPatterns?.find(
           (p) => p.name.toLowerCase() === entity.customPatternName!.toLowerCase(),
@@ -862,8 +867,8 @@ function renderEntitySvg(
 
     case 'mline': {
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
-      if (entity.openings && entity.openings.length > 0) {
-        for (const [p1, p2] of computeMLineOutlineSegments(entity)) {
+      if (entity.joints?.length || entity.openings?.length) {
+        for (const [p1, p2] of wallSegments(entity, doc)) {
           out.push(`<line x1="${fmt(p1.x)}" y1="${Y(p1.y)}" x2="${fmt(p2.x)}" y2="${Y(p2.y)}" ${strokeAttrs}/>`);
         }
       } else {
@@ -873,7 +878,7 @@ function renderEntitySvg(
           out.push(`<path d="${d}" ${strokeAttrs}/>`);
         }
       }
-      if (!entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
+      if (!entity.joints?.length && !entity.openings?.length && !entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
         out.push(`<line x1="${fmt(left[0].x)}" y1="${Y(left[0].y)}" x2="${fmt(right[0].x)}" y2="${Y(right[0].y)}" ${strokeAttrs}/>`);
         out.push(`<line x1="${fmt(left[left.length - 1].x)}" y1="${Y(left[left.length - 1].y)}" x2="${fmt(right[right.length - 1].x)}" y2="${Y(right[right.length - 1].y)}" ${strokeAttrs}/>`);
       }
@@ -947,7 +952,10 @@ function renderEntitySvg(
           `M ${fmt(loop[0].x)} ${Y(loop[0].y)} ` +
           loop.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ') +
           ' Z';
-        const fillCol = entity.type === 'gradient' ? safeSvgColor(entity.color1, color) : color;
+        const fillCol =
+          entity.type === 'gradient'
+            ? (opts.monochrome ? toGrayscaleHex(safeSvgColor(entity.color1, color)) : safeSvgColor(entity.color1, color))
+            : color;
         const op = entity.type === 'gradient' ? entity.opacity ?? 0.45 : entity.fillOpacity ?? 0.16;
         out.push(`<path d="${d}" fill="${fillCol}" fill-opacity="${fmt(op)}" stroke="${color}" stroke-width="${fmt(lw)}"/>`);
       }
@@ -1155,22 +1163,30 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
   activeMinDecimals = Math.max(precisionForSpan(Math.max(1e-9, Math.min(size.width, size.height))), options.minCoordinateDecimals ?? 0);
 
   try {
-    // Group visible entities by layer
-    const byLayer = new Map<string, CadEntity[]>();
+    // Preserve exact CAD draw order across interleaved layers by emitting contiguous layer runs.
+    const layerRuns: { layerName: string; ents: CadEntity[] }[] = [];
     for (const e of doc.entities) {
       if (!isEntityVisible(e, doc)) continue;
-      const arr = byLayer.get(e.layer) ?? [];
-      arr.push(e);
-      byLayer.set(e.layer, arr);
+      const prev = layerRuns[layerRuns.length - 1];
+      if (prev && prev.layerName === e.layer) {
+        prev.ents.push(e);
+      } else {
+        layerRuns.push({ layerName: e.layer, ents: [e] });
+      }
     }
 
     const bgFill = opts.theme === 'dark' ? '#14171f' : '#ffffff';
     const layerGroups: string[] = [];
     const clipDefs: string[] = [];
+    const seenLayerCount = new Map<string, number>();
 
-    for (const [layerName, ents] of byLayer.entries()) {
+    for (const { layerName, ents } of layerRuns) {
+      const runNum = (seenLayerCount.get(layerName) ?? 0) + 1;
+      seenLayerCount.set(layerName, runNum);
+      const idAttr = runNum === 1 ? `layer-${escXml(layerName)}` : `layer-${escXml(layerName)}-${runNum}`;
+      const dataLayerAttr = runNum === 1 ? '' : ` data-layer="${escXml(layerName)}"`;
       const items = ents.flatMap((e) => renderEntitySvg(e, doc, opts, strokeScale, undefined, clipDefs));
-      layerGroups.push(`  <g id="layer-${escXml(layerName)}">\n    ${items.join('\n    ')}\n  </g>`);
+      layerGroups.push(`  <g id="${idAttr}"${dataLayerAttr}>\n    ${items.join('\n    ')}\n  </g>`);
     }
 
     // Map CAD drawing units to standard SVG physical length units (1:1 true scale for Inkscape/LightBurn/Illustrator)

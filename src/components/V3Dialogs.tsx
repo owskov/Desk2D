@@ -1,3 +1,4 @@
+import { usePanelState } from './panelUndo';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { PlotMemoryHandle } from '@core/plotChoices';
 import { AliasEditor } from './AliasEditor';
@@ -19,6 +20,7 @@ import {
   trBi,
   applyTextStyleToDoc,
   bindXrefGroup,
+  xbindViewportConflictLines,
   buildEditedDimStyle,
   buildEditedTextStyle,
   findDimStyleByName,
@@ -132,6 +134,8 @@ export interface V3DialogsProps {
   onStartDialogPick?: (dialog: 'extract' | 'count') => void;
   onDownloadBlob: (blob: Blob, filename: string) => void;
   onRunHostAction?: (action: string, overrideDoc?: CadDocument, keepDirty?: boolean) => void;
+  /** Open the Plot PDF dialog again (when PLOTSTYLE was opened from PlotModal). */
+  onReturnToPlot?: (sourceId: string) => void;
   onEnterBedit?: (blockName: string) => void;
   onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
   /** Canvas-first placement with ghost + OSNAP for annotation objects built in a dialog. */
@@ -201,15 +205,16 @@ export const V3Dialogs: React.FC<V3DialogsProps> = (props) => {
 
 const ToleranceModal: React.FC<V3DialogsProps> = (props) => <ToleranceBuilder {...props} />;
 
-const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, onClose, onCommitDoc, onLog, onDownloadBlob, onSelectIds, onStartSectionStylePick, onStartCommandState, uiLang }) => {
+const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, onClose, onCommitDoc, onLog, onDownloadBlob, onSelectIds, onStartSectionStylePick, onStartCommandState, onReturnToPlot, uiLang }) => {
   const { tr: __tr } = useUiI18n();
   const da = uiLang === 'da';
   const tr = (en: string, dk: string) => trBi(en, dk, uiLang);
   type StylesTab = 'text' | 'dim' | 'layerState' | 'ctb' | 'section';
+  const plotReturnSource = initialTab?.startsWith('ctb:plot:') ? initialTab.slice('ctb:plot:'.length) : null;
   // LAYERSTATE and PLOTSTYLE open a focused window for their one task (no text/dim style tabs around it).
-  const focusedTask: 'layerState' | 'ctb' | null = initialTab === 'states' ? 'layerState' : initialTab === 'ctb' ? 'ctb' : null;
+  const focusedTask: 'layerState' | 'ctb' | null = initialTab === 'states' ? 'layerState' : (initialTab === 'ctb' || plotReturnSource !== null) ? 'ctb' : null;
   const initTab: StylesTab =
-    initialTab === 'dim' ? 'dim' : initialTab === 'states' ? 'layerState' : initialTab === 'ctb' ? 'ctb' : initialTab === 'section' ? 'section' : 'text';
+    initialTab === 'dim' ? 'dim' : initialTab === 'states' ? 'layerState' : (initialTab === 'ctb' || plotReturnSource !== null) ? 'ctb' : initialTab === 'section' ? 'section' : 'text';
   const [tab, setTab] = useState<StylesTab>(initTab);
   const [tsBase, setTsBase] = useState<TextStyle | null>(null);
   const [tsName, setTsName] = useState('CustomStyle');
@@ -268,13 +273,13 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
   const [lsName, setLsName] = useState(`State_${(doc.layerStates?.length ?? 0) + 1}`);
   const [ctbSrc, setCtbSrc] = useState('#ef4444');
   const [ctbOut, setCtbOut] = useState('#000000');
-  const [ctbLw, setCtbLw] = useState(0.35);
-  const [ctbScreen, setCtbScreen] = useState(100);
+  const [ctbLw, setCtbLw] = usePanelState(0.35);
+  const [ctbScreen, setCtbScreen] = usePanelState(100);
   const [stbName, setStbName] = useState('Heavy_Black');
   const [stbOut, setStbOut] = useState('#000000');
-  const [stbLw, setStbLw] = useState(0.5);
-  const [stbScreen, setStbScreen] = useState(100);
-  const [stbGrayscale, setStbGrayscale] = useState(false);
+  const [stbLw, setStbLw] = usePanelState(0.5);
+  const [stbScreen, setStbScreen] = usePanelState(100);
+  const [stbGrayscale, setStbGrayscale] = usePanelState(false);
 
   const dimStyles = doc.dimStyles ?? [doc.dimStyle];
   const textStyles = doc.textStyles ?? [];
@@ -778,7 +783,21 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
         )}
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn-primary" onClick={onClose}>{tr('Close', 'Luk')}</button>
+        {plotReturnSource !== null && onReturnToPlot ? (
+          <>
+            <button type="button" className="btn-secondary" onClick={onClose}>{tr('Close', 'Luk')}</button>
+            <button
+              type="button"
+              className="btn-primary"
+              data-testid="plotstyle-back-to-plot"
+              onClick={() => onReturnToPlot(plotReturnSource)}
+            >
+              {__tr('‹ Back to PDF dialog')}
+            </button>
+          </>
+        ) : (
+          <button type="button" className="btn-primary" onClick={onClose}>{tr('Close', 'Luk')}</button>
+        )}
       </div>
     </>
   );
@@ -909,8 +928,9 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                     className="mini-btn accent"
                     title={tr("Make it a normal block in this drawing and merge its layers into yours (XBIND › Insert)")}
                     onClick={() => {
+                      const conflictLines = xbindViewportConflictLines(doc, xr.id, 'insert');
                       onCommitDoc((d) => bindXrefGroup(d, xr.id, 'insert'), true);
-                      onLog([historyLine('XBIND: Inserted Xref "{name}" as a block, layers merged (clipping kept).', { name: xr.name }), ...xbindWithoutLayersLines(xr)]);
+                      onLog([historyLine('XBIND: Inserted Xref "{name}" as a block, layers merged (clipping kept).', { name: xr.name }), ...conflictLines, ...xbindWithoutLayersLines(xr)]);
                     }}
                   >
                     {tr("Insert")}
@@ -920,8 +940,9 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                     className="mini-btn"
                     title={`Make it a block but keep its layers apart as "${xr.name}$0$LAYER" (XBIND › Bind)`}
                     onClick={() => {
+                      const conflictLines = xbindViewportConflictLines(doc, xr.id, 'bind');
                       onCommitDoc((d) => bindXrefGroup(d, xr.id, 'bind'), true);
-                      onLog([historyLine('XBIND: Bound Xref "{name}" as a block, layers kept as "{name}$0$<layer>" (clipping kept).', { name: xr.name }), ...xbindWithoutLayersLines(xr)]);
+                      onLog([historyLine('XBIND: Bound Xref "{name}" as a block, layers kept as "{name}$0$<layer>" (clipping kept).', { name: xr.name }), ...conflictLines, ...xbindWithoutLayersLines(xr)]);
                     }}
                   >
                     {tr("Bind")}
@@ -1108,7 +1129,7 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
   const draft = useDialogDraft<{ tpl: string; h: number }>('FIELD');
   const [placeBlock, setPlaceBlock] = useState('');
   const [tpl, setTpl] = useState(draft.tpl ?? '%<\\AcVar Filename>% — %<\\AcVar Date>%');
-  const [h, setH] = useState(draft.h ?? (doc.settings.textHeight || 12));
+  const [h, setH] = usePanelState(draft.h ?? (doc.settings.textHeight || 12));
   const px = Math.round(doc.camera.x);
   const py = Math.round(doc.camera.y);
   const preview = evaluateFieldText(tpl, doc);
@@ -1122,13 +1143,16 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
       <div className="modal-body grid-2">
         <div className="span-2 mini-row" style={{ flexWrap: 'wrap' }}>
           {[
-            ['Date', '%<\\AcVar Date>%'],
-            ['Filename', '%<\\AcVar Filename>%'],
-            ['Object Count', 'Objects: %<\\AcVar EntityCount>%'],
-            ['Units', 'Units: %<\\AcVar Units>%'],
-            ['Layers', 'Layers: %<\\AcVar LayerCount>%'],
+            [tr('Date'), '%<\\AcVar Date>%'],
+            [tr('File name'), '%<\\AcVar Filename>%'],
+            [tr('Object Count'), tr('Objects') + ': %<\\AcVar EntityCount>%'],
+            [tr('Units'), tr('Units') + ': %<\\AcVar Units>%'],
+            [tr('Layers'), tr('Layers') + ': %<\\AcVar LayerCount>%'],
+            [tr('Sheet name', 'field'), '%<\\AcVar Layout>%'],
           ].map(([lbl, expr]) => (
-            <button key={lbl} type="button" className="mini-btn" onClick={() => setTpl(expr)}>{lbl}</button>
+            <button key={lbl} type="button" className="mini-btn" style={{ flex: '1 0 auto', whiteSpace: 'nowrap' }} onClick={() => setTpl(expr)}>
+              {lbl}
+            </button>
           ))}
         </div>
         <label className="span-2">{tr("Field Expression")}<input type="text" value={tpl} onChange={(e) => setTpl(e.target.value)} /></label>

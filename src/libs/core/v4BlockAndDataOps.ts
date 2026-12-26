@@ -8,6 +8,7 @@ import {
   DimensionEntity,
   DynamicBlockParam,
   EntityType,
+  HatchEntity,
   InsertEntity,
   Layer,
   LayerSymbologyOverride,
@@ -15,10 +16,12 @@ import {
   WipeoutEntity,
   XrefEntity,
 } from './types';
+import { scaleBaseUnitMeta, scaleDimLengths } from './pasteUnits';
 import { tableNameKey } from './tableNames';
+import { scaleEntityForUnits } from './pasteUnits';
 import { estimateTextWidth, leaderTextOrigin, TEXT_ASCENT, TEXT_DESCENT } from './textMetrics';
 import { applyLayerSymbologyOverride } from './xrefLayers';
-import { computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, makeBaseProps, resolveDimStyle, resolveInsertEntities, scaleEntity, transformAttributeOverrides } from './entityOps';
+import { computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, insertAttributeSlots, makeBaseProps, resolveDimStyle, resolveInsertEntities, scaleEntity, transformAttributeOverrides } from './entityOps';
 
 // ============================================================================
 // FR-020: Intelligent Collision-Free Dimensioning (DIMAUTOSPACE)
@@ -451,6 +454,13 @@ export function createLiveWorksheet(
 
 function formatWorksheetRow(e: CadEntity, doc: CadDocument, columns: readonly string[]): string[] {
   const m = getEntityMetrics(e, doc);
+  let insertAttrs: Record<string, string> | undefined;
+  if (e.type === 'insert') {
+    const blk = Object.prototype.hasOwnProperty.call(doc.blocks, e.blockName) ? doc.blocks[e.blockName] : undefined;
+    insertAttrs = blk
+      ? Object.fromEntries(insertAttributeSlots(e, blk).filter((s) => s.shown).map((s) => [s.key, s.value]))
+      : (e.attributes ?? {});
+  }
   return columns.map((col) => {
     const k = col.toLowerCase();
     if (k === 'id') return e.id;
@@ -459,13 +469,13 @@ function formatWorksheetRow(e: CadEntity, doc: CadDocument, columns: readonly st
     if (k === 'color') return e.color;
     if (k === 'label' || k === 'text') {
       if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader') return e.text;
-      if (e.type === 'insert') return e.attributes?.TAG ?? e.attributes?.NAME ?? e.blockName;
+      if (e.type === 'insert') return insertAttrs?.TAG ?? insertAttrs?.NAME ?? e.blockName;
       return e.cutListMeta?.partName ?? '';
     }
     if (k === 'block' || k === 'blockname') return e.type === 'insert' ? e.blockName : '';
     if (k === 'length') return Number((m.length ?? m.perimeter ?? 0).toFixed(2)).toString();
     if (k === 'area') return Number((m.area ?? 0).toFixed(2)).toString();
-    if (e.type === 'insert' && e.attributes && col in e.attributes) return e.attributes[col];
+    if (e.type === 'insert' && insertAttrs && Object.prototype.hasOwnProperty.call(insertAttrs, col)) return insertAttrs[col];
     return '';
   });
 }
@@ -626,7 +636,9 @@ export function switchDocumentUnits(
   // Scale an entity once in its own coordinate space: inserts referencing a rescaled
   // block definition scale ONLY position & linear dynamic stretch values (NOT scaleX/scaleY,
   // because the block definition's own geometry is already rescaled by `factor`!).
+  const absFactor = Math.abs(factor);
   const scaleEntityForUnitSwitch = (e: CadEntity): CadEntity => {
+    if (e.type === 'xref') return scaleEntityForUnits(e, factor);
     if (e.type === 'insert' && scaledBlockNames.has(e.blockName)) {
       const nextPos = pt(e.position.x * factor, e.position.y * factor);
       const nextDyn = e.dynamicValues
@@ -637,20 +649,28 @@ export function switchDocumentUnits(
           }
         : undefined;
       const nextAttOv = e.attributeOverrides ? transformAttributeOverrides(e.attributeOverrides, { a: factor, b: 0, c: 0, d: factor, e: 0, f: 0 }) : undefined;
-      return {
+      return scaleBaseUnitMeta({
         ...e,
         position: nextPos,
         ...(nextDyn ? { dynamicValues: nextDyn } : {}),
         ...(nextAttOv ? { attributeOverrides: nextAttOv } : {}),
         ...(e.clipPolygon ? { clipPolygon: e.clipPolygon.map((p) => pt(p.x * factor, p.y * factor)) } : {}),
-      };
+      }, factor);
     }
-    return scaleEntity(e, origin, factor);
+    const scaled = scaleEntity(e, origin, factor);
+    if (scaled.type === 'dimension') {
+      const dim = scaled as DimensionEntity;
+      if (dim.styleOverrides) dim.styleOverrides = scaleDimLengths(dim.styleOverrides, factor);
+    } else if (scaled.type === 'hatch') {
+      const h = scaled as HatchEntity;
+      if (h.gapTolerance !== undefined) h.gapTolerance *= absFactor;
+    }
+    return scaleBaseUnitMeta(scaled, factor);
   };
 
   const entities = rescaleGeometry ? doc.entities.map(scaleEntityForUnitSwitch) : doc.entities;
 
-  // Rescale block definitions (geometry + basePoint + dynamic params + pins + attDefs) when rescaling geometry
+  // Rescale block definitions (geometry + basePoint + dynamic params + pins + attDefs + links + padding/wallCenterY) when rescaling geometry
   const blocks: Record<string, BlockDefinition> = rescaleGeometry
     ? Object.fromEntries(
         Object.entries(doc.blocks).map(([bName, blk]) => [
@@ -664,8 +684,18 @@ export function switchDocumentUnits(
                   attDefs: blk.attDefs.map((ad) => ({
                     ...ad,
                     position: pt(ad.position.x * factor, ad.position.y * factor),
-                    height: ad.height * factor,
+                    height: ad.height * absFactor,
+                    ...(ad.width !== undefined ? { width: ad.width * absFactor } : {}),
                   })),
+                }
+              : {}),
+            ...(blk.attrParamLinks
+              ? {
+                  attrParamLinks: blk.attrParamLinks.map((lnk) =>
+                    lnk.baseValue !== undefined && (lnk.prop === 'stretchX' || lnk.prop === 'stretchY')
+                      ? { ...lnk, baseValue: lnk.baseValue * factor }
+                      : { ...lnk },
+                  ),
                 }
               : {}),
             ...(blk.connectionPins
@@ -684,6 +714,8 @@ export function switchDocumentUnits(
                   })),
                 }
               : {}),
+            ...(blk.wipeoutPadding !== undefined ? { wipeoutPadding: blk.wipeoutPadding * absFactor } : {}),
+            ...(blk.wallCenterY !== undefined ? { wallCenterY: blk.wallCenterY * factor } : {}),
           },
         ]),
       )
@@ -1216,6 +1248,11 @@ export function switchDocumentUnits(
       settings: {
         ...doc.settings,
         units: targetUnit,
+        // A file's signed dash/gap lengths are drawing distances. Paper patterns and scale ratios stay put.
+        ...(rescaleGeometry && doc.settings.linetypeUnits === 'drawing' && doc.settings.linetypePatterns
+          ? { linetypePatterns: Object.fromEntries(Object.entries(doc.settings.linetypePatterns)
+              .map(([name, pattern]) => [name, pattern.map(scalePrecise)])) }
+          : {}),
         precision: isImp || targetUnit === 'm' ? 3 : 2,
         gridSpacing: scaleNum(doc.settings.gridSpacing),
         snapSpacing: scaleNum(doc.settings.snapSpacing),

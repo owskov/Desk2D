@@ -13,11 +13,16 @@ export const SVG_SKIPPED_LABELS = [
   ['foreignObjects', 'Embedded web content'],
   ['scripts', 'Scripts (never run)'],
   ['externalRefs', 'Links to other files (not loaded)'],
+  ['invalidLengths', 'Objects with unreadable lengths'],
 ] as const;
 
 export type SvgSkippedKey = (typeof SVG_SKIPPED_LABELS)[number][0];
 
 /** The summary lines, as UI catalog keys. */
-export const SVG_SUMMARY_IMPORTED = 'SVG imported: {count} objects, {width} × {height} mm.';
+export function svgImportedTemplate(count: number): string {
+  return count === 1
+    ? 'SVG imported: {count} object, {width} × {height} mm.'
+    : 'SVG imported: {count} objects, {width} × {height} mm.';
+}
 export const SVG_SUMMARY_NOT_IMPORTED = 'Not imported: {list}.';
 export const SVG_SUMMARY_TEXTS = 'Texts as single-line text (font not kept): {count}.';
