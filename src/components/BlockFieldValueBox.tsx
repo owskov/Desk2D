@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { focusNewField } from './focusNewField';
 import type { AskedBlockField } from '@core/blockFieldEntry';
 import { useUiI18n } from './UiLanguageContext';
 
@@ -43,13 +44,7 @@ export const BlockFieldValueBox: React.FC<BlockFieldValueBoxProps> = ({
   const firstRef = useRef<HTMLInputElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const [boxH, setBoxH] = useState(60 + fields.length * 30);
-  useEffect(() => {
-    const id = window.setTimeout(() => {
-      firstRef.current?.focus();
-      firstRef.current?.select();
-    }, 0);
-    return () => window.clearTimeout(id);
-  }, []);
+  useLayoutEffect(() => focusNewField(() => firstRef.current), []);
   useEffect(() => {
     const h = boxRef.current?.offsetHeight;
     if (h && h !== boxH) setBoxH(h);
