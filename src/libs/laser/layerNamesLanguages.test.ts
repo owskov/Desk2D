@@ -230,7 +230,7 @@ describe('Laser Clean shows what happens to each layer, and the user can change 
       { t: 'LINE', layer: '雕刻', a: [0, 0], b: [10, 0] },
       { t: 'LINE', layer: '折弯', a: [0, 5], b: [10, 5] },
     ] }), 'zh.dxf');
-    const line = (layer: string) => ({ entity: doc.entities.find((e) => e.layer === layer)!, layer, aci: 7 });
+    const line = (layer: string) => ({ entity: doc.entities.find((e) => e.layer === layer)!, layer, aci: 7, sourceId: layer });
     expect(laserBendLayers([line('折弯')], out, [], [line('雕刻')]).map((l) => l.name)).toEqual(['BEND', 'ENGRAVE']);
   });
 });

@@ -73,7 +73,8 @@ function fileFor(p: Plate, format: Format): File {
   const name = `plate-${p.lang}.${format}`;
   if (format === 'dxf') return new File([plateDxf(p)], name);
   if (format === 'svg') return new File([plateSvg(p)], name);
-  return new File([writeDwgR2000(parseDxf(plateDxf(p), `plate-${p.lang}.dxf`))], name);
+  const dwg = writeDwgR2000(parseDxf(plateDxf(p), `plate-${p.lang}.dxf`));
+  return new File([new Uint8Array(dwg)], name);
 }
 
 async function load(p: Plate, format: Format) {
