@@ -105,6 +105,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Dashed symbols in DWG files stay dashed. When a block copy has a linetype such as DASHED, the lines in the block that take their linetype from the block (ByBlock) now open dashed from DWG files saved in 2000 format or newer, as they already did from DXF. Lines set to Continuous on a dashed layer now open solid. PDF, DXF and DWG made from the drawing keep both. Drawings without such lines open as before.
 - Laser Clean cuts each edge once. A line or arc that lies partly on top of another cut is cut back to the part that is not cut yet, also on arcs and polylines; the shape of the part stays the same and a closed contour stays closed. Loose stubs with a free end no longer than the join tolerance are removed, but small holes and short pieces that are part of the contour stay. Cut, engraving, bend and notes layers are never merged.
 - Laser Clean: a join tolerance above 1 mm is no longer cut short silently. The field uses 1 mm and says so, and the preview follows while you type.
 - Notes layers in all 13 languages (for example NOTITIES, NOTIZEN, UWAGI, 备注) are left out in Illustrator → Laser and Laser Clean, like NOTES. Before, their notes and guide lines could be engraved.
