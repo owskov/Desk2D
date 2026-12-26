@@ -10035,5 +10035,10 @@
   "Export blocked: Sheet {v0} reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). The file was not saved.": "Exportación bloqueada: la chapa {v0} sale de la chapa de {v1} × {v2} {v3} (X {v4} a {v5}, Y {v6} a {v7}). El archivo no se guardó.",
   "Export blocked: the cut reaches outside the sheets ({v0} × {v1} {v2}, X {v3} to {v4}, Y {v5} to {v6}). The file was not saved.": "Exportación bloqueada: el corte sale de las chapas ({v0} × {v1} {v2}, X {v3} a {v4}, Y {v5} a {v6}). El archivo no se guardó.",
   "Use the drawing's own coordinates": "Usar las coordenadas propias del dibujo",
-  "Exported using the drawing's own coordinates.": "Exportado con las coordenadas propias del dibujo."
+  "Exported using the drawing's own coordinates.": "Exportado con las coordenadas propias del dibujo.",
+  "1 block cannot be cut directly — explode it (EXPLODE) or select loose outlines.": "1 bloque no se puede cortar directamente — descomponerlo (EXPLODE) o seleccionar contornos sueltos.",
+  "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} bloques no se pueden cortar directamente — descomponerlos (EXPLODE) o seleccionar contornos sueltos.",
+  "1 marking object on layer {v1} is left out": "Se omite 1 objeto de marcado en la capa {v1}",
+  "{v0} marking objects on layer {v1} are left out": "Se omiten {v0} objetos de marcado en la capa {v1}",
+  "{v0} (select only marking to cut it).": "{v0} (seleccione solo el marcado para cortarlo)."
 }

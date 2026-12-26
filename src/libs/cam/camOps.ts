@@ -320,10 +320,15 @@ export function isCamMarkingEntity(ent: CadEntity): boolean {
 }
 
 /**
- * Single shared rule for whether CNC / CAM includes marking / engraving entities from a selection:
- * returns `true` ONLY when `selectedIds` is non-empty AND every visible, printable cuttable object in
- * `selectedIds` is marking / engraving (zero ordinary cutting contours, open paths, kerf paths, or drill points).
- * Whenever normal geometry is also selected (such as `NEST -> Apply`, crossing window, or `Ctrl+A`), marking is left out.
+ * Single shared strict rule for whether CNC / CAM includes marking / engraving entities from a selection:
+ * returns `true` ONLY when `selectedIds` is non-empty, contains at least one printable cuttable marking path,
+ * AND EVERY visible selected entity (checked BEFORE any CAM-suitability, reference-layer, or printability filter)
+ * is marking / engraving.
+ * Any other visible entity — including `insert`, `xref`, `text` (on `0` or `TEXT`), `mtext`, `hatch` (on `0` or
+ * `HATCH`), `dimension` (on `0` or `DIMENSIONS`), `image`, `donut`, `region`, `point`, normal contours on
+ * non-printable (`printable: false`) or locked layers, `DEFPOINTS`, or unknown types — returns `false`.
+ * For `insert` (same resolution as `referenceLayerOutlines`), it counts as marking ONLY when ALL visible
+ * children are marking (and at least one is a printable cuttable marking path).
  */
 export function selectionIsMarkingOnly(
   doc: CadDocument,
@@ -332,22 +337,68 @@ export function selectionIsMarkingOnly(
   if (!selectedIds) return false;
   const ids: ReadonlySet<string> = selectedIds instanceof Set ? selectedIds : new Set(selectedIds);
   if (ids.size === 0) return false;
+  const layerPrintable = new Map(doc.layers.map((l) => [l.name, l.printable !== false]));
   let hasMarking = false;
   for (const e of doc.entities) {
     if (!ids.has(e.id)) continue;
     if (!isEntityVisible(e, doc)) continue;
-    const layerUp = e.layer.toUpperCase();
-    if (layerUp === 'DEFPOINTS' || CAM_NON_PART_LAYER_RE.test(layerUp)) continue;
-    const lay = doc.layers.find((l) => l.name === e.layer);
-    if (lay && lay.printable === false) continue;
     if (e.camKerf) return false;
-    if (isCamMarkingEntity(e)) {
-      if (camClosedRing(e, doc) || isCamOpenGeometry(e)) hasMarking = true;
+    if (e.type === 'insert') {
+      const visibleChildren = resolveInsertEntities(e, doc).filter((c) => isEntityVisible(c, doc));
+      if (visibleChildren.length === 0) return false;
+      let hasChildMarking = false;
+      for (const c of visibleChildren) {
+        if (c.camKerf || !isCamMarkingEntity(c)) return false;
+        if (layerPrintable.get(c.layer) !== false && (camClosedRing(c, doc) || isCamOpenGeometry(c))) {
+          hasChildMarking = true;
+        }
+      }
+      if (!hasChildMarking) return false;
       continue;
     }
-    if (e.type === 'point' || camClosedRing(e, doc) || isCamOpenGeometry(e)) return false;
+    if (!isCamMarkingEntity(e)) return false;
+    if (layerPrintable.get(e.layer) !== false && (camClosedRing(e, doc) || isCamOpenGeometry(e))) {
+      hasMarking = true;
+    }
   }
   return hasMarking;
+}
+
+/**
+ * Explains why a CAM scope has nothing cuttable (for example `Ctrl+A` on a block INSERT + loose ENGRAVE line):
+ * counts visible blocks (`insert`) that must be exploded or selected differently, and visible marking/engraving
+ * geometry left out (grouped by layer) when the selection is not marking-only.
+ */
+export function camSkippedScopeReasons(
+  doc: CadDocument,
+  scopeIds?: ReadonlySet<string> | readonly string[] | null,
+): { blocks: number; markingLayers: Array<{ layer: string; count: number }> } {
+  const idSet = scopeIds ? (scopeIds instanceof Set ? scopeIds : new Set(scopeIds)) : null;
+  const allowMarking = idSet ? selectionIsMarkingOnly(doc, idSet) : false;
+  let blocks = 0;
+  const markByLayer = new Map<string, number>();
+  const recordMark = (c: CadEntity) => {
+    if (!isEntityVisible(c, doc) || c.layer.toUpperCase() === 'DEFPOINTS') return;
+    if (!isCamMarkingEntity(c)) return;
+    if (!(camClosedRing(c, doc) || isCamOpenGeometry(c))) return;
+    markByLayer.set(c.layer, (markByLayer.get(c.layer) ?? 0) + 1);
+  };
+  for (const e of doc.entities) {
+    if (idSet && !idSet.has(e.id)) continue;
+    if (!isEntityVisible(e, doc)) continue;
+    if (e.type === 'insert') {
+      blocks++;
+      if (!allowMarking) {
+        for (const child of resolveInsertEntities(e, doc)) recordMark(child);
+      }
+      continue;
+    }
+    if (!allowMarking) recordMark(e);
+  }
+  return {
+    blocks,
+    markingLayers: [...markByLayer].map(([layer, count]) => ({ layer, count })),
+  };
 }
 
 /** Outlines and marking geometry ignored as cut parts because of their layer or marking flag (DEFPOINTS excluded): say so in the UI. */

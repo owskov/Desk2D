@@ -10083,5 +10083,10 @@
   "Export blocked: Sheet {v0} reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). The file was not saved.": "Dışa aktarma engellendi: Levha {v0}, {v1} × {v2} {v3} levhanın dışına çıkıyor (X {v4} - {v5}, Y {v6} - {v7}). Dosya kaydedilmedi.",
   "Export blocked: the cut reaches outside the sheets ({v0} × {v1} {v2}, X {v3} to {v4}, Y {v5} to {v6}). The file was not saved.": "Dışa aktarma engellendi: kesim levhaların dışına çıkıyor ({v0} × {v1} {v2}, X {v3} - {v4}, Y {v5} - {v6}). Dosya kaydedilmedi.",
   "Use the drawing's own coordinates": "Çizimin kendi koordinatlarını kullan",
-  "Exported using the drawing's own coordinates.": "Çizimin kendi koordinatları kullanılarak dışa aktarıldı."
+  "Exported using the drawing's own coordinates.": "Çizimin kendi koordinatları kullanılarak dışa aktarıldı.",
+  "1 block cannot be cut directly — explode it (EXPLODE) or select loose outlines.": "1 blok doğrudan kesilemez — parçalayın (EXPLODE) veya ayrı konturları seçin.",
+  "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} blok doğrudan kesilemez — parçalayın (EXPLODE) veya ayrı konturları seçin.",
+  "1 marking object on layer {v1} is left out": "{v1} katmanındaki 1 işaretleme nesnesi hariç tutuldu",
+  "{v0} marking objects on layer {v1} are left out": "{v1} katmanındaki {v0} işaretleme nesnesi hariç tutuldu",
+  "{v0} (select only marking to cut it).": "{v0} (kesmek için yalnızca işaretlemeyi seçin)."
 }

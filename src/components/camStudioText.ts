@@ -465,3 +465,19 @@ export const camUseDrawingCoordsButtonText = (lang: AppLanguage) =>
 /** Confirmation note when the user chose to export in the drawing's own coordinates after a sheet-origin block. */
 export const camUsedDrawingCoordsText = (lang: AppLanguage) =>
   f("Exported using the drawing's own coordinates.", {}, lang);
+
+/** Explanation when selected/drawing blocks prevent direct CNC cutting. */
+export const camSkippedBlocksText = (n: number, lang: AppLanguage) => n === 1
+  ? f('1 block cannot be cut directly — explode it (EXPLODE) or select loose outlines.', {}, lang)
+  : f('{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.', { v0: n }, lang);
+
+/** Per-layer count of marking / engraving objects left out of a CNC cut. */
+export const camSkippedMarkingLayerText = (n: number, layer: string, lang: AppLanguage) => n === 1
+  ? f('1 marking object on layer {v1} is left out', { v1: layer }, lang)
+  : f('{v0} marking objects on layer {v1} are left out', { v0: n, v1: layer }, lang);
+
+/** Combined explanation for marking / engraving layers left out unless selected alone. */
+export const camSkippedMarkingNoteText = (layers: readonly { layer: string; count: number }[], lang: AppLanguage) =>
+  f('{v0} (select only marking to cut it).', {
+    v0: layers.map((r) => camSkippedMarkingLayerText(r.count, r.layer, lang)).join(', '),
+  }, lang);

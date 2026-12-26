@@ -10035,5 +10035,10 @@
   "Export blocked: Sheet {v0} reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). The file was not saved.": "Export spärrad: skiva {v0} går utanför skivan på {v1} × {v2} {v3} (X {v4} till {v5}, Y {v6} till {v7}). Filen sparades inte.",
   "Export blocked: the cut reaches outside the sheets ({v0} × {v1} {v2}, X {v3} to {v4}, Y {v5} to {v6}). The file was not saved.": "Export spärrad: snittet går utanför skivorna ({v0} × {v1} {v2}, X {v3} till {v4}, Y {v5} till {v6}). Filen sparades inte.",
   "Use the drawing's own coordinates": "Använd ritningens egna koordinater",
-  "Exported using the drawing's own coordinates.": "Exporterad med ritningens egna koordinater."
+  "Exported using the drawing's own coordinates.": "Exporterad med ritningens egna koordinater.",
+  "1 block cannot be cut directly — explode it (EXPLODE) or select loose outlines.": "1 block kan inte skäras direkt — spräng det (EXPLODE) eller välj lösa konturer.",
+  "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} block kan inte skäras direkt — spräng dem (EXPLODE) eller välj lösa konturer.",
+  "1 marking object on layer {v1} is left out": "1 märkningsobjekt på lager {v1} utelämnas",
+  "{v0} marking objects on layer {v1} are left out": "{v0} märkningsobjekt på lager {v1} utelämnas",
+  "{v0} (select only marking to cut it).": "{v0} (välj endast märkning för att skära den)."
 }

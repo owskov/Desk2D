@@ -10035,5 +10035,10 @@
   "Export blocked: Sheet {v0} reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). The file was not saved.": "Export gesperrt: Platte {v0} reicht über die Platte {v1} × {v2} {v3} hinaus (X {v4} bis {v5}, Y {v6} bis {v7}). Die Datei wurde nicht gespeichert.",
   "Export blocked: the cut reaches outside the sheets ({v0} × {v1} {v2}, X {v3} to {v4}, Y {v5} to {v6}). The file was not saved.": "Export gesperrt: Der Schnitt reicht über die Platten hinaus ({v0} × {v1} {v2}, X {v3} bis {v4}, Y {v5} bis {v6}). Die Datei wurde nicht gespeichert.",
   "Use the drawing's own coordinates": "Eigene Koordinaten der Zeichnung verwenden",
-  "Exported using the drawing's own coordinates.": "Mit den eigenen Koordinaten der Zeichnung exportiert."
+  "Exported using the drawing's own coordinates.": "Mit den eigenen Koordinaten der Zeichnung exportiert.",
+  "1 block cannot be cut directly — explode it (EXPLODE) or select loose outlines.": "1 Block kann nicht direkt geschnitten werden — auflösen (EXPLODE) oder lose Konturen auswählen.",
+  "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} Blöcke können nicht direkt geschnitten werden — auflösen (EXPLODE) oder lose Konturen auswählen.",
+  "1 marking object on layer {v1} is left out": "1 Markierungsobjekt auf Layer {v1} wird ausgelassen",
+  "{v0} marking objects on layer {v1} are left out": "{v0} Markierungsobjekte auf Layer {v1} werden ausgelassen",
+  "{v0} (select only marking to cut it).": "{v0} (nur Markierung auswählen, um sie zu schneiden)."
 }

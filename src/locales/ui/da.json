@@ -10075,5 +10075,10 @@
   "Export blocked: Sheet {v0} reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). The file was not saved.": "Eksport spærret: Plade {v0} går uden for pladen på {v1} × {v2} {v3} (X {v4} til {v5}, Y {v6} til {v7}). Filen blev ikke gemt.",
   "Export blocked: the cut reaches outside the sheets ({v0} × {v1} {v2}, X {v3} to {v4}, Y {v5} to {v6}). The file was not saved.": "Eksport spærret: snittet går uden for pladerne ({v0} × {v1} {v2}, X {v3} til {v4}, Y {v5} til {v6}). Filen blev ikke gemt.",
   "Use the drawing's own coordinates": "Brug tegningens egne koordinater",
-  "Exported using the drawing's own coordinates.": "Eksporteret med tegningens egne koordinater."
+  "Exported using the drawing's own coordinates.": "Eksporteret med tegningens egne koordinater.",
+  "1 block cannot be cut directly — explode it (EXPLODE) or select loose outlines.": "1 blok kan ikke skæres direkte — opdel den (EXPLODE), eller vælg løse konturer.",
+  "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} blokke kan ikke skæres direkte — opdel dem (EXPLODE), eller vælg løse konturer.",
+  "1 marking object on layer {v1} is left out": "1 mærkningsobjekt på lag {v1} er udeladt",
+  "{v0} marking objects on layer {v1} are left out": "{v0} mærkningsobjekter på lag {v1} er udeladt",
+  "{v0} (select only marking to cut it).": "{v0} (vælg kun mærkning for at skære den)."
 }

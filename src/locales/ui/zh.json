@@ -10084,5 +10084,10 @@
   "Export blocked: Sheet {v0} reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). The file was not saved.": "已阻止导出：板材 {v0} 超出 {v1} × {v2} {v3} 板材范围（X {v4} 至 {v5}，Y {v6} 至 {v7}）。文件未保存。",
   "Export blocked: the cut reaches outside the sheets ({v0} × {v1} {v2}, X {v3} to {v4}, Y {v5} to {v6}). The file was not saved.": "已阻止导出：切割超出板材范围（{v0} × {v1} {v2}，X {v3} 至 {v4}，Y {v5} 至 {v6}）。文件未保存。",
   "Use the drawing's own coordinates": "使用图纸自身坐标",
-  "Exported using the drawing's own coordinates.": "已使用图纸自身坐标导出。"
+  "Exported using the drawing's own coordinates.": "已使用图纸自身坐标导出。",
+  "1 block cannot be cut directly — explode it (EXPLODE) or select loose outlines.": "1 个块无法直接切割 — 请先分解（EXPLODE）或选择独立轮廓。",
+  "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} 个块无法直接切割 — 请先分解（EXPLODE）或选择独立轮廓。",
+  "1 marking object on layer {v1} is left out": "已忽略图层 {v1} 上的 1 个标记对象",
+  "{v0} marking objects on layer {v1} are left out": "已忽略图层 {v1} 上的 {v0} 个标记对象",
+  "{v0} (select only marking to cut it).": "{v0}（仅选择标记对象时才会切割）。"
 }

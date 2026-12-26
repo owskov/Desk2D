@@ -6,8 +6,10 @@ import { exportDocumentToSvg, svgConstructionLinesLeftOutText } from '@export/in
 import {
   applyKerfToolpathPlan,
   CAM_KERF_LAYER,
+  CAM_NON_PART_LAYER_RE,
   CAM_TOOL_LIBRARY,
   camClosedRing,
+  camSkippedScopeReasons,
   CamCutterComp,
   CamDrillCycle,
   CamPostProcessor,
@@ -72,6 +74,7 @@ import {
   camCutPathWarningText, camNestAgainButtonText, camNestGapText, camShowTwoPartsText, camTabClashText, camUseBitButtonText,
   camAlsoCutOutlinesText, camHoleFileButtonText, camHoleFileReadyText, camLeftOutSizesText, camReferenceOutlinesText,
   camSheetSafetyBlockedText, camUseDrawingCoordsButtonText, camUsedDrawingCoordsText,
+  camSkippedBlocksText, camSkippedMarkingNoteText,
 } from './camStudioText';
 
 /** One file of the cut job: the parts of one nest sheet zeroed at its corner, or (sheet null) the drawing's coordinates. */
@@ -394,6 +397,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       nest,
       sheetParts: allParts.filter((id) => packed.has(id)),
       sheetOpen: allOpen.filter((id) => packed.has(id)),
+      allowSelectedMarking,
     };
   }, [doc, selectedIds, cutRefOutlines]);
 
@@ -437,6 +441,14 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       },
     );
   const referenceLayers = useMemo(() => referenceLayerOutlines(doc), [doc]);
+  const pureReferenceLayers = useMemo(
+    () => referenceLayers.filter((r) => CAM_NON_PART_LAYER_RE.test(r.layer)),
+    [referenceLayers],
+  );
+  const skippedScope = useMemo(
+    () => camSkippedScopeReasons(doc, effectiveMode === 'selection' ? selectedIds : null),
+    [doc, effectiveMode, selectedIds],
+  );
   const freshKerf = partIds.filter((id) => scopeData.kerfInfo.get(id)?.fresh);
   const staleKerf = partIds.filter((id) => scopeData.kerfInfo.has(id) && !scopeData.kerfInfo.get(id)!.fresh);
   const kerfCount = freshKerf.length;
@@ -777,12 +789,20 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const selectedDrillPoints = doc.entities.filter((e) => e.type === 'point' && selectedIds.has(e.id) && isCamPartCandidate(doc, e)).length;
   const openPathLabel = (n: number) => tr(n === 1 ? 'open path' : 'open paths', n === 1 ? 'åben bane' : 'åbne baner');
   const chooseDrillCycle = camChooseDrillCycleText(selectedDrillPoints, uiLang);
-  const nothingToCut = () =>
-    effectiveMode === 'selection' && selectedDrillPoints > 0 && camDrill === 'none'
-      ? chooseDrillCycle
-      : effectiveMode === 'selection'
+  const emptyScopeDetail = () => {
+    const reasons: string[] = [];
+    if (skippedScope.blocks > 0) reasons.push(camSkippedBlocksText(skippedScope.blocks, uiLang));
+    if (skippedScope.markingLayers.length > 0) reasons.push(camSkippedMarkingNoteText(skippedScope.markingLayers, uiLang));
+    return reasons.join(' ');
+  };
+  const nothingToCut = () => {
+    if (effectiveMode === 'selection' && selectedDrillPoints > 0 && camDrill === 'none') return chooseDrillCycle;
+    const detail = emptyScopeDetail();
+    const base = effectiveMode === 'selection'
       ? tr('The selection has nothing to cut. Select part outlines or open paths, or choose "All parts in the drawing".', 'Markeringen indeholder ingen skærebaner. Markér emneomrids eller åbne baner, eller vælg Alle emner i tegningen.')
       : tr('Nothing to cut: draw closed part outlines (open paths need "Also cut open paths").', 'Ingen skærebaner. Tegn lukkede emneomrids, eller vælg at medtage åbne baner.');
+    return detail ? `${base} ${detail}` : base;
+  };
 
   const simulate = () => {
     setTabClash(null);
@@ -1189,8 +1209,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 <>
                   {selectedDrillPoints > 0
                     ? chooseDrillCycle
-                    : tr('The selection contains nothing that can be cut — select part outlines, or choose "All parts in the drawing". ', 'Markeringen indeholder ingen skærebaner. Markér emneomrids, eller vælg Alle emner i tegningen. ')}
+                    : `${tr('The selection contains nothing that can be cut — select part outlines, or choose "All parts in the drawing".', 'Markeringen indeholder ingen skærebaner. Markér emneomrids, eller vælg Alle emner i tegningen.')}${emptyScopeDetail() ? ` ${emptyScopeDetail()}` : ''} `}
                 </>
+              )}
+              {effectiveMode !== 'selection' && partIds.length === 0 && openIds.length === 0 && pointIds.length === 0 && skippedScope.blocks > 0 && (
+                <>{camSkippedBlocksText(skippedScope.blocks, uiLang)}{' '}</>
               )}
               {effectiveMode === 'selection' && partIds.length === 0 && openIds.length === 0 && pointIds.length > 0 && (
                 <>{camSelectedDrillPointsText(pointIds.length, camDrill, uiLang)}</>
@@ -1249,10 +1272,16 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   )}
                 </span>
               )}
-              {referenceLayers.length > 0 && (
+              {pureReferenceLayers.length > 0 && (
                 <span data-testid="cam-reference-layers">
                   {' '}
-                  ({referenceLayers.map((r) => camReferenceLayerText(r.count, r.layer, uiLang)).join(', ')}. {tr('Reference geometry is never cut.', 'Referencegeometri skæres ikke.')})
+                  ({pureReferenceLayers.map((r) => camReferenceLayerText(r.count, r.layer, uiLang)).join(', ')}. {tr('Reference geometry is never cut.', 'Referencegeometri skæres ikke.')})
+                </span>
+              )}
+              {skippedScope.markingLayers.length > 0 && !(effectiveMode === 'selection' && partIds.length === 0 && openIds.length === 0 && pointIds.length === 0) && (
+                <span data-testid="cam-skipped-marking">
+                  {' '}
+                  ({camSkippedMarkingNoteText(skippedScope.markingLayers, uiLang)})
                 </span>
               )}
               {kerfBlocker && kerfBlocker !== nestGapMsg && (

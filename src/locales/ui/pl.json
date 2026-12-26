@@ -10035,5 +10035,10 @@
   "Export blocked: Sheet {v0} reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). The file was not saved.": "Eksport zablokowany: arkusz {v0} wychodzi poza arkusz {v1} × {v2} {v3} (X od {v4} do {v5}, Y od {v6} do {v7}). Plik nie został zapisany.",
   "Export blocked: the cut reaches outside the sheets ({v0} × {v1} {v2}, X {v3} to {v4}, Y {v5} to {v6}). The file was not saved.": "Eksport zablokowany: cięcie wychodzi poza arkusze ({v0} × {v1} {v2}, X od {v3} do {v4}, Y od {v5} do {v6}). Plik nie został zapisany.",
   "Use the drawing's own coordinates": "Użyj własnych współrzędnych rysunku",
-  "Exported using the drawing's own coordinates.": "Wyeksportowano z użyciem własnych współrzędnych rysunku."
+  "Exported using the drawing's own coordinates.": "Wyeksportowano z użyciem własnych współrzędnych rysunku.",
+  "1 block cannot be cut directly — explode it (EXPLODE) or select loose outlines.": "1 blok nie może być cięty bezpośrednio — rozbij go (EXPLODE) lub zaznacz luźne kontury.",
+  "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} bloków nie może być ciętych bezpośrednio — rozbij je (EXPLODE) lub zaznacz luźne kontury.",
+  "1 marking object on layer {v1} is left out": "1 obiekt znakowania na warstwie {v1} został pominięty",
+  "{v0} marking objects on layer {v1} are left out": "{v0} obiektów znakowania na warstwie {v1} zostało pominiętych",
+  "{v0} (select only marking to cut it).": "{v0} (zaznacz tylko znakowanie, aby je wyciąć)."
 }

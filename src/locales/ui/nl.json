@@ -10035,5 +10035,10 @@
   "Export blocked: Sheet {v0} reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). The file was not saved.": "Export geblokkeerd: plaat {v0} komt buiten de plaat van {v1} × {v2} {v3} (X {v4} tot {v5}, Y {v6} tot {v7}). Het bestand is niet opgeslagen.",
   "Export blocked: the cut reaches outside the sheets ({v0} × {v1} {v2}, X {v3} to {v4}, Y {v5} to {v6}). The file was not saved.": "Export geblokkeerd: de snede komt buiten de platen ({v0} × {v1} {v2}, X {v3} tot {v4}, Y {v5} tot {v6}). Het bestand is niet opgeslagen.",
   "Use the drawing's own coordinates": "Gebruik de eigen coördinaten van de tekening",
-  "Exported using the drawing's own coordinates.": "Geëxporteerd met de eigen coördinaten van de tekening."
+  "Exported using the drawing's own coordinates.": "Geëxporteerd met de eigen coördinaten van de tekening.",
+  "1 block cannot be cut directly — explode it (EXPLODE) or select loose outlines.": "1 blok kan niet direct worden gesneden — breek het op (EXPLODE) of selecteer losse contouren.",
+  "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} blokken kunnen niet direct worden gesneden — breek ze op (EXPLODE) of selecteer losse contouren.",
+  "1 marking object on layer {v1} is left out": "1 markeerobject op laag {v1} wordt weggelaten",
+  "{v0} marking objects on layer {v1} are left out": "{v0} markeerobjecten op laag {v1} worden weggelaten",
+  "{v0} (select only marking to cut it).": "{v0} (selecteer alleen markering om die te snijden)."
 }

@@ -10,6 +10,7 @@ import {
   translateEntity,
   type BlockDefinition,
   type DimensionEntity,
+  type EntityType,
   type HatchEntity,
   type InsertEntity,
   type LineEntity,
@@ -27,6 +28,7 @@ import { nestParts2D, buildSheetLocalExportDocument, type NestOptions } from './
 import {
   applyKerfToolpathPlan,
   CAM_TOOL_LIBRARY,
+  camSkippedScopeReasons,
   checkNestGap,
   exportDocumentToGcode,
   getContourDepths,
@@ -41,6 +43,8 @@ import { nestAgainRequest } from './nestAgain';
 import { inspectNestExport } from './nestExport';
 import {
   camSheetSafetyBlockedText,
+  camSkippedBlocksText,
+  camSkippedMarkingNoteText,
   camUseDrawingCoordsButtonText,
   camUsedDrawingCoordsText,
 } from '../../components/camStudioText';
@@ -851,6 +855,175 @@ describe('Nest sheet origin across unit changes, transforms without frame, and e
     expect(selectionIsMarkingOnly(doc, markOnlyIds)).toBe(true);
     const markGcode = exportDocumentToGcode(doc, markOnlyIds, { cutDepth: 0.5 });
     expect(markGcode.pathCount).toBe(2);
+
+    // D) Repro t484-mixed-1-mm-block-ENGRAVE: Ctrl+A on an INSERT (80x40 with 3 holes on layer 0) + loose ENGRAVE/BEND line
+    // must NOT treat the selection as marking-only and must NEVER cut the marking line down to Z-6!
+    const insDoc = createBlankDocument('BlockPlusEngrave', 'mm');
+    insDoc.layers.push(
+      { name: 'ENGRAVE', color: '#00cc00', linetype: 'CONTINUOUS', lineweight: 0.18, visible: true, frozen: false, locked: false, printable: true },
+      { name: 'BEND', color: '#ffaa00', linetype: 'DASHED', lineweight: 0.18, visible: true, frozen: false, locked: false, printable: true },
+    );
+    const ib = makeBaseProps(insDoc);
+    insDoc.blocks.PART80 = {
+      name: 'PART80',
+      basePoint: pt(0, 0),
+      entities: [
+        { ...ib, id: createId(), type: 'polyline', layer: '0', closed: true, vertices: [pt(0, 0), pt(80, 0), pt(80, 40), pt(0, 40)] } as CadEntity,
+        { ...ib, id: createId(), type: 'circle', layer: '0', center: pt(20, 20), radius: 4 } as CadEntity,
+        { ...ib, id: createId(), type: 'circle', layer: '0', center: pt(40, 20), radius: 4 } as CadEntity,
+        { ...ib, id: createId(), type: 'circle', layer: '0', center: pt(60, 20), radius: 4 } as CadEntity,
+      ],
+    };
+    const partIns: InsertEntity = { ...ib, id: createId(), type: 'insert', layer: '0', blockName: 'PART80', position: pt(0, 0), scaleX: 1, scaleY: 1, rotation: 0 };
+    const looseEng: LineEntity = { ...ib, id: createId(), type: 'line', layer: 'ENGRAVE', p1: pt(10, 10), p2: pt(70, 10) };
+    const looseBend: LineEntity = { ...ib, id: createId(), type: 'line', layer: 'BEND', p1: pt(10, 30), p2: pt(70, 30) };
+    insDoc.entities.push(partIns, looseEng, looseBend);
+    expect(selectionIsMarkingOnly(insDoc, [partIns.id, looseEng.id])).toBe(false);
+    expect(selectionIsMarkingOnly(insDoc, [partIns.id, looseBend.id])).toBe(false);
+    expect(exportDocumentToGcode(insDoc, [partIns.id, looseEng.id], { cutDepth: 6 }).pathCount).toBe(0);
+    expect(exportDocumentToGcode(insDoc, [partIns.id, looseBend.id], { cutDepth: 6 }).pathCount).toBe(0);
+    // Nothing-to-cut explanation names BOTH the block (EXPLODE) and the left-out marking with count + layer
+    const skippedMixed = camSkippedScopeReasons(insDoc, [partIns.id, looseEng.id]);
+    expect(skippedMixed).toEqual({ blocks: 1, markingLayers: [{ layer: 'ENGRAVE', count: 1 }] });
+    expect(camSkippedBlocksText(skippedMixed.blocks, 'en')).toContain('EXPLODE');
+    expect(camSkippedBlocksText(skippedMixed.blocks, 'da')).toContain('EXPLODE');
+    expect(camSkippedMarkingNoteText(skippedMixed.markingLayers, 'en')).toContain('ENGRAVE');
+    expect(camSkippedMarkingNoteText(skippedMixed.markingLayers, 'da')).toContain('ENGRAVE');
+    // When ONLY marking is selected, nothing is skipped
+    expect(camSkippedScopeReasons(insDoc, [looseEng.id])).toEqual({ blocks: 0, markingLayers: [] });
+  });
+
+  it('Strict selectionIsMarkingOnly: rejects EVERY non-marking CadEntity type (+ solid & unknown), non-printable/locked layers, and mixed/empty INSERTs', () => {
+    // Exhaustive compile-time map of ALL EntityType variants so a newly added entity type can never slip through untested.
+    const makeByType: Record<EntityType, (b: ReturnType<typeof makeBaseProps>, doc: CadDocument) => CadEntity> = {
+      line: (b) => ({ ...b, id: createId(), type: 'line', p1: pt(0, 0), p2: pt(40, 0) }),
+      polyline: (b) => ({ ...b, id: createId(), type: 'polyline', closed: true, vertices: [pt(0, 0), pt(40, 0), pt(40, 20), pt(0, 20)] }),
+      circle: (b) => ({ ...b, id: createId(), type: 'circle', center: pt(20, 20), radius: 10 }),
+      arc: (b) => ({ ...b, id: createId(), type: 'arc', center: pt(20, 20), radius: 10, startAngle: 0, endAngle: Math.PI / 2 }),
+      ellipse: (b) => ({ ...b, id: createId(), type: 'ellipse', center: pt(20, 20), rx: 15, ry: 8, rotation: 0 }),
+      spline: (b) => ({ ...b, id: createId(), type: 'spline', points: [pt(0, 0), pt(10, 10), pt(20, 0)], closed: false }),
+      xline: (b) => ({ ...b, id: createId(), type: 'xline', origin: pt(0, 0), dir: pt(1, 0) }),
+      ray: (b) => ({ ...b, id: createId(), type: 'ray', origin: pt(0, 0), dir: pt(1, 0) }),
+      point: (b) => ({ ...b, id: createId(), type: 'point', position: pt(10, 10) }),
+      text: (b) => ({ ...b, id: createId(), type: 'text', position: pt(5, 5), text: 'NOTE', height: 5, rotation: 0, align: 'left' }),
+      mtext: (b) => ({ ...b, id: createId(), type: 'mtext', position: pt(5, 5), text: 'MULTI', height: 5, width: 40, rotation: 0, lineSpacing: 1.2 }),
+      hatch: (b) => ({ ...b, id: createId(), type: 'hatch', pattern: 'SOLID', scale: 1, angle: 0, loops: [[pt(0, 0), pt(20, 0), pt(20, 20), pt(0, 20)]] }),
+      gradient: (b) => ({ ...b, id: createId(), type: 'gradient', gradientStyle: 'linear', color1: '#ff0000', color2: '#0000ff', angle: 0, loops: [[pt(0, 0), pt(20, 0), pt(20, 20), pt(0, 20)]] }),
+      region: (b) => ({ ...b, id: createId(), type: 'region', loops: [[pt(0, 0), pt(20, 0), pt(20, 20), pt(0, 20)]] }),
+      dimension: (b) => ({ ...b, id: createId(), type: 'dimension', dimType: 'linear', p1: pt(0, 0), p2: pt(40, 0), textPos: pt(20, 10) }),
+      tolerance: (b) => ({ ...b, id: createId(), type: 'tolerance', position: pt(10, 10), height: 4, symbol: 'flatness', diameterSymbol: false, toleranceValue: '0.1', materialCondition: '' }),
+      arctext: (b) => ({ ...b, id: createId(), type: 'arctext', center: pt(20, 20), radius: 15, startAngle: 0, endAngle: Math.PI / 2, text: 'ARC', height: 3, side: 'convex' }),
+      leader: (b) => ({ ...b, id: createId(), type: 'leader', points: [pt(0, 0), pt(10, 10), pt(20, 10)], text: 'L', textHeight: 3 }),
+      insert: (b, doc) => {
+        doc.blocks.PART_BLK = {
+          name: 'PART_BLK',
+          basePoint: pt(0, 0),
+          entities: [{ ...b, id: createId(), type: 'polyline', layer: '0', closed: true, vertices: [pt(0, 0), pt(40, 0), pt(40, 20), pt(0, 20)] }],
+        };
+        return { ...b, id: createId(), type: 'insert', blockName: 'PART_BLK', position: pt(0, 0), scaleX: 1, scaleY: 1, rotation: 0 };
+      },
+      donut: (b) => ({ ...b, id: createId(), type: 'donut', center: pt(20, 20), innerRadius: 5, outerRadius: 10 }),
+      wipeout: (b) => ({ ...b, id: createId(), type: 'wipeout', points: [pt(0, 0), pt(20, 0), pt(20, 20), pt(0, 20)], showFrame: true }),
+      table: (b) => ({ ...b, id: createId(), type: 'table', position: pt(0, 0), rows: 2, cols: 2, colWidths: [20, 20], rowHeights: [8, 8], cells: [['A', 'B'], ['1', '2']], textHeight: 3 }),
+      mline: (b) => ({ ...b, id: createId(), type: 'mline', points: [pt(0, 0), pt(40, 0)], width: 4, justification: 'zero', closed: false, caps: true }),
+      image: (b) => ({ ...b, id: createId(), type: 'image', position: pt(0, 0), width: 40, height: 30, rotation: 0, opacity: 1, name: 'scan.png', dataUrl: 'data:image/png;base64,iVBORw0KGgo=' }),
+      xref: (b) => ({ ...b, id: createId(), type: 'xref', name: 'ext', fileName: 'ext.dxf', position: pt(0, 0), scaleX: 1, scaleY: 1, rotation: 0, opacity: 1, loaded: true, entities: [] }),
+      pdfunderlay: (b) => ({ ...b, id: createId(), type: 'pdfunderlay', name: 'plan', fileName: 'plan.pdf', pageNumber: 1, pageCount: 1, position: pt(0, 0), scale: 1, rotation: 0, opacity: 1, width: 100, height: 70, showFrame: true, snapEnabled: true, pages: [[]] }),
+    };
+
+    const allTypes = Object.keys(makeByType) as EntityType[];
+    for (const typeName of allTypes) {
+      const doc = createBlankDocument(`Type_${typeName}`, 'mm');
+      doc.layers.push({ name: 'ENGRAVE', color: '#00cc00', linetype: 'CONTINUOUS', lineweight: 0.18, visible: true, frozen: false, locked: false, printable: true });
+      const b = makeBaseProps(doc);
+      const nonMark = makeByType[typeName](b, doc);
+      const eng: LineEntity = { ...b, id: createId(), type: 'line', layer: 'ENGRAVE', p1: pt(5, 5), p2: pt(35, 5) };
+      doc.entities.push(nonMark, eng);
+      expect(selectionIsMarkingOnly(doc, [nonMark.id, eng.id]), `type ${typeName} + ENGRAVE must be false`).toBe(false);
+    }
+
+    // Synthetic 'solid' and unknown future entity types must also return false
+    for (const extraType of ['solid', 'unknown_future_type']) {
+      const doc = createBlankDocument(`Extra_${extraType}`, 'mm');
+      doc.layers.push({ name: 'ENGRAVE', color: '#00cc00', linetype: 'CONTINUOUS', lineweight: 0.18, visible: true, frozen: false, locked: false, printable: true });
+      const b = makeBaseProps(doc);
+      const weird = { ...b, id: createId(), type: extraType } as unknown as CadEntity;
+      const eng: LineEntity = { ...b, id: createId(), type: 'line', layer: 'ENGRAVE', p1: pt(5, 5), p2: pt(35, 5) };
+      doc.entities.push(weird, eng);
+      expect(selectionIsMarkingOnly(doc, [weird.id, eng.id]), `extra type ${extraType} + ENGRAVE must be false`).toBe(false);
+    }
+
+    // Layer states: non-printable normal contour -> false; locked normal contour -> false; hidden normal contour -> true;
+    // DEFPOINTS / reference layers alone -> false, alongside ENGRAVE -> true; non-printable ENGRAVE -> false.
+    const layDoc = createBlankDocument('LayerStates', 'mm');
+    layDoc.layers.push(
+      { name: 'ENGRAVE', color: '#00cc00', linetype: 'CONTINUOUS', lineweight: 0.18, visible: true, frozen: false, locked: false, printable: true },
+      { name: 'ENGRAVE_NOPRINT', color: '#00cc00', linetype: 'CONTINUOUS', lineweight: 0.18, visible: true, frozen: false, locked: false, printable: false },
+      { name: 'NO_PRINT_PART', color: '#888888', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: false },
+      { name: 'LOCKED_PART', color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: true, printable: true },
+      { name: 'HIDDEN_PART', color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, frozen: false, locked: false, printable: true },
+      { name: 'DIM', color: '#00ffff', linetype: 'CONTINUOUS', lineweight: 0.18, visible: true, frozen: false, locked: false, printable: true },
+    );
+    const lb = makeBaseProps(layDoc);
+    const engOk: LineEntity = { ...lb, id: createId(), type: 'line', layer: 'ENGRAVE', p1: pt(0, 0), p2: pt(30, 0) };
+    const engNoPrint: LineEntity = { ...lb, id: createId(), type: 'line', layer: 'ENGRAVE_NOPRINT', p1: pt(0, 5), p2: pt(30, 5) };
+    const noPrintRect: PolylineEntity = { ...lb, id: createId(), type: 'polyline', layer: 'NO_PRINT_PART', closed: true, vertices: [pt(0, 0), pt(50, 0), pt(50, 50), pt(0, 50)] };
+    const lockedRect: PolylineEntity = { ...lb, id: createId(), type: 'polyline', layer: 'LOCKED_PART', closed: true, vertices: [pt(0, 0), pt(50, 0), pt(50, 50), pt(0, 50)] };
+    const hiddenRect: PolylineEntity = { ...lb, id: createId(), type: 'polyline', layer: 'HIDDEN_PART', closed: true, vertices: [pt(0, 0), pt(50, 0), pt(50, 50), pt(0, 50)] };
+    const defPt: CadEntity = { ...lb, id: createId(), type: 'point', layer: 'DEFPOINTS', position: pt(0, 0) };
+    const dimOnDims: DimensionEntity = { ...lb, id: createId(), type: 'dimension', layer: 'DIMENSIONS', dimType: 'linear', p1: pt(0, 0), p2: pt(80, 0), textPos: pt(40, 20) };
+    const textOnText: CadEntity = { ...lb, id: createId(), type: 'text', layer: 'TEXT', position: pt(5, 5), text: 'Label', height: 5, rotation: 0, align: 'left' };
+    const hatchOnHatch: HatchEntity = { ...lb, id: createId(), type: 'hatch', layer: 'HATCH', pattern: 'SOLID', scale: 1, angle: 0, loops: [[pt(0, 0), pt(20, 0), pt(20, 20), pt(0, 20)]] };
+    layDoc.entities.push(engOk, engNoPrint, noPrintRect, lockedRect, hiddenRect, defPt, dimOnDims, textOnText, hatchOnHatch);
+
+    expect(selectionIsMarkingOnly(layDoc, [noPrintRect.id, engOk.id]), 'visible contour on non-printable layer -> false').toBe(false);
+    expect(selectionIsMarkingOnly(layDoc, [lockedRect.id, engOk.id]), 'visible contour on locked layer -> false').toBe(false);
+    expect(selectionIsMarkingOnly(layDoc, [hiddenRect.id, engOk.id]), 'hidden contour ignored -> true').toBe(true);
+    expect(selectionIsMarkingOnly(layDoc, [defPt.id]), 'DEFPOINTS alone -> false').toBe(false);
+    expect(selectionIsMarkingOnly(layDoc, [defPt.id, engOk.id]), 'DEFPOINTS + ENGRAVE -> false').toBe(false);
+    expect(selectionIsMarkingOnly(layDoc, [dimOnDims.id, engOk.id]), 'DIMENSION on default DIMENSIONS layer + ENGRAVE -> false').toBe(false);
+    expect(selectionIsMarkingOnly(layDoc, [textOnText.id, engOk.id]), 'TEXT on default TEXT layer + ENGRAVE -> false').toBe(false);
+    expect(selectionIsMarkingOnly(layDoc, [hatchOnHatch.id, engOk.id]), 'HATCH on default HATCH layer + ENGRAVE -> false').toBe(false);
+    expect(selectionIsMarkingOnly(layDoc, [engNoPrint.id]), 'non-printable ENGRAVE -> false').toBe(false);
+    expect(exportDocumentToGcode(layDoc, [noPrintRect.id, engOk.id], { cutDepth: 6 }).pathCount).toBe(0);
+    expect(exportDocumentToGcode(layDoc, [dimOnDims.id, engOk.id], { cutDepth: 6 }).pathCount).toBe(0);
+    expect(exportDocumentToGcode(layDoc, [textOnText.id, engOk.id], { cutDepth: 6 }).pathCount).toBe(0);
+    expect(exportDocumentToGcode(layDoc, [hatchOnHatch.id, engOk.id], { cutDepth: 6 }).pathCount).toBe(0);
+
+    // INSERT variations: marking-only block vs mixed block vs empty block vs nested block
+    const bDoc = createBlankDocument('InsertCases', 'mm');
+    bDoc.layers.push({ name: 'ENGRAVE', color: '#00cc00', linetype: 'CONTINUOUS', lineweight: 0.18, visible: true, frozen: false, locked: false, printable: true });
+    const bb = makeBaseProps(bDoc);
+    bDoc.blocks.MARK_ONLY = {
+      name: 'MARK_ONLY',
+      basePoint: pt(0, 0),
+      entities: [{ ...bb, id: createId(), type: 'line', layer: 'ENGRAVE', p1: pt(0, 0), p2: pt(20, 0) }],
+    };
+    bDoc.blocks.MIXED_BLK = {
+      name: 'MIXED_BLK',
+      basePoint: pt(0, 0),
+      entities: [
+        { ...bb, id: createId(), type: 'line', layer: 'ENGRAVE', p1: pt(0, 0), p2: pt(20, 0) },
+        { ...bb, id: createId(), type: 'circle', layer: '0', center: pt(10, 10), radius: 5 },
+      ],
+    };
+    bDoc.blocks.EMPTY_BLK = { name: 'EMPTY_BLK', basePoint: pt(0, 0), entities: [] };
+    bDoc.blocks.NESTED_MIXED = {
+      name: 'NESTED_MIXED',
+      basePoint: pt(0, 0),
+      entities: [{ ...bb, id: createId(), type: 'insert', layer: '0', blockName: 'MIXED_BLK', position: pt(0, 0), scaleX: 1, scaleY: 1, rotation: 0 }],
+    };
+    const insMark: InsertEntity = { ...bb, id: createId(), type: 'insert', layer: '0', blockName: 'MARK_ONLY', position: pt(0, 0), scaleX: 1, scaleY: 1, rotation: 0 };
+    const insMixed: InsertEntity = { ...bb, id: createId(), type: 'insert', layer: '0', blockName: 'MIXED_BLK', position: pt(50, 0), scaleX: 1, scaleY: 1, rotation: 0 };
+    const insEmpty: InsertEntity = { ...bb, id: createId(), type: 'insert', layer: '0', blockName: 'EMPTY_BLK', position: pt(100, 0), scaleX: 1, scaleY: 1, rotation: 0 };
+    const insNested: InsertEntity = { ...bb, id: createId(), type: 'insert', layer: '0', blockName: 'NESTED_MIXED', position: pt(150, 0), scaleX: 1, scaleY: 1, rotation: 0 };
+    const looseE: LineEntity = { ...bb, id: createId(), type: 'line', layer: 'ENGRAVE', p1: pt(0, 30), p2: pt(20, 30) };
+    bDoc.entities.push(insMark, insMixed, insEmpty, insNested, looseE);
+
+    expect(selectionIsMarkingOnly(bDoc, [insMark.id, looseE.id]), 'marking-only INSERT + loose ENGRAVE -> true').toBe(true);
+    expect(selectionIsMarkingOnly(bDoc, [insMixed.id, looseE.id]), 'mixed INSERT + loose ENGRAVE -> false').toBe(false);
+    expect(selectionIsMarkingOnly(bDoc, [insEmpty.id, looseE.id]), 'empty INSERT + loose ENGRAVE -> false').toBe(false);
+    expect(selectionIsMarkingOnly(bDoc, [insNested.id, looseE.id]), 'nested mixed INSERT + loose ENGRAVE -> false').toBe(false);
   });
 
   it('Point 2: nestAgainRequest counts real outer contours accurately for engraved part, 4-line contour, block with 3 holes, and part with hole (with and without a copy)', () => {
