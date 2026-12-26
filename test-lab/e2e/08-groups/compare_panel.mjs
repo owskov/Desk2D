@@ -22,6 +22,7 @@ export default {
     const files = {
       rev1: write('flange-rev1.dxf', makeFlangeDxf(1)),
       rev2: write('flange-rev2.dxf', makeFlangeDxf(2)),
+      rev2in: write('flange-rev2-in.dxf', makeFlangeDxf(2, { units: 'in' })),
       holes1: write('holes-rev1.dxf', makeManyHolesDxf(1)),
       holes2: write('holes-rev2.dxf', makeManyHolesDxf(2)),
     };
@@ -152,6 +153,72 @@ export default {
           return `${clouds(saved)} clouds on REVISION_CLOUDS, one undo step, second click adds none, Ctrl+Z removes all`;
         });
         assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors in compare list/CSV');
+      } finally {
+        await context.close();
+      }
+    }
+
+    // ------------------------------------------------------------------ 3) "Open drawing to compare →" keeps the tool open
+    {
+      const { page, context, guards } = await ctx.openWorkflowPage();
+      try {
+        await openFile(page, files.rev1, /flange-rev1/);
+        const activeTab = () => page.evaluate(() => document.querySelector('.doc-tab.active')?.textContent ?? '');
+        const tabCount = () => page.locator('.doc-tab').count();
+        await recordStep('DWG Compare open to compare', 'DWG Compare > Open drawing to compare →', 'Cancel, then pick rev 2', async () => {
+          await clickRibbonTab(page, 'Tools');
+          await clickRibbonTool(page, /^DWG Compare$/i);
+          const openBtn = page.getByTestId('compare-open-first-btn');
+          await openBtn.waitFor({ timeout: 3000 });
+          // A cancelled picker: Compare stays open, no tab, nothing else changes.
+          const tabsBefore = await tabCount();
+          const chooser1 = page.waitForEvent('filechooser', { timeout: 3000 });
+          await openBtn.click();
+          await chooser1;
+          await page.getByTestId('file-open-input').dispatchEvent('cancel');
+          await waitRaf(page);
+          assert(await openBtn.isVisible(), 'Compare closed when the file picker was cancelled');
+          assert(await tabCount() === tabsBefore && /flange-rev1/.test(await activeTab()), 'A cancelled picker changed the tabs');
+          // Pick rev 2: Compare stays on rev 1, takes rev 2 as the other revision and shows the result at once.
+          const chooser2 = page.waitForEvent('filechooser', { timeout: 3000 });
+          await openBtn.click();
+          await (await chooser2).setFiles(files.rev2);
+          await page.waitForSelector('[data-testid="compare-results-panel"]', { timeout: 10000 });
+          await waitRaf(page);
+          assert(/flange-rev1/.test(await activeTab()), `The open drawing changed to ${await activeTab()}`);
+          assert(await tabCount() === tabsBefore + 1, 'rev 2 did not get its own tab');
+          const changed = Number(await page.getByTestId('compare-count-changed').innerText());
+          assert(changed === 7, `Expected 7 changes in the result, got ${changed}`);
+          const panelText = await page.getByTestId('compare-results-panel').innerText();
+          assert(/Older: #1 flange-rev1/.test(panelText) && /Newer: #2 flange-rev2/.test(panelText), `Order is not rev 1 → rev 2: ${panelText.slice(0, 200)}`);
+          return 'cancel keeps Compare open with no new tab; picking rev 2 compares rev 1 → rev 2 at once (7 changes)';
+        });
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors in open to compare');
+      } finally {
+        await context.close();
+      }
+    }
+
+    // ------------------------------------------------------------------ 4) mm against inches at real size
+    {
+      const { page, context, guards } = await ctx.openWorkflowPage();
+      try {
+        await openFile(page, files.rev1, /flange-rev1/);
+        await openFile(page, files.rev2in, /flange-rev2-in/);
+        await recordStep('DWG Compare across units', 'Ribbon > Tools > DWG Compare', 'rev 2 in inches against rev 1 in mm', async () => {
+          await clickRibbonTab(page, 'Tools');
+          await clickRibbonTool(page, /^DWG Compare$/i);
+          const note = await page.getByTestId('compare-units-note').innerText();
+          assert(/is drawn in mm\. It is compared at its real size in in/.test(note), `Unit note missing or wrong: ${note}`);
+          await page.getByTestId('compare-current-newer').check();
+          await page.getByTestId('compare-run-btn').click();
+          await page.waitForSelector('[data-testid="compare-results-panel"]', { timeout: 5000 });
+          const n = async (id) => Number(await page.getByTestId(id).innerText());
+          const counts = { removed: await n('compare-count-removed'), added: await n('compare-count-added'), moved: await n('compare-count-moved'), changed: await n('compare-count-changed') };
+          assert(counts.removed === 0 && counts.added === 0 && counts.moved === 1 && counts.changed === 7, `Not the real changes: ${JSON.stringify(counts)}`);
+          return `inch vs mm: ${JSON.stringify(counts)} (same as mm vs mm)`;
+        });
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors in compare across units');
       } finally {
         await context.close();
       }

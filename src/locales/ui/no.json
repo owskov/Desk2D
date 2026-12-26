@@ -10973,5 +10973,6 @@
   "Adds the clouds to the drawing as revision clouds on their own layer, REVISION_CLOUDS. They are saved with the drawing and never go into a cutting file.": "Legger skyene til i tegningen som revisjonsskyer på et eget lag, REVISION_CLOUDS. De lagres med tegningen og kommer aldri med i en skjærefil.",
   "1 cloud saved on layer {v0}. Ctrl+Z removes it.": "1 sky lagret på laget {v0}. Ctrl+Z fjerner den.",
   "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "{v0} skyer lagret på laget {v1}. Ctrl+Z fjerner dem.",
-  "The clouds are already saved in the drawing.": "Skyene er allerede lagret i tegningen."
+  "The clouds are already saved in the drawing.": "Skyene er allerede lagret i tegningen.",
+  "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "«{v0}» er tegnet i {v1}. Den sammenlignes i riktig størrelse i {v2}, enheten i denne tegningen."
 }

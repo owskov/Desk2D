@@ -10973,5 +10973,6 @@
   "Adds the clouds to the drawing as revision clouds on their own layer, REVISION_CLOUDS. They are saved with the drawing and never go into a cutting file.": "Adiciona as nuvens ao desenho como nuvens de revisão numa camada própria, REVISION_CLOUDS. São guardadas com o desenho e nunca entram num ficheiro de corte.",
   "1 cloud saved on layer {v0}. Ctrl+Z removes it.": "1 nuvem guardada na camada {v0}. Ctrl+Z remove-a.",
   "{v0} clouds saved on layer {v1}. Ctrl+Z removes them.": "{v0} nuvens guardadas na camada {v1}. Ctrl+Z remove-as.",
-  "The clouds are already saved in the drawing.": "As nuvens já estão guardadas no desenho."
+  "The clouds are already saved in the drawing.": "As nuvens já estão guardadas no desenho.",
+  "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "«{v0}» está desenhado em {v1}. É comparado no tamanho real em {v2}, a unidade deste desenho."
 }

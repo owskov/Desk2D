@@ -354,6 +354,7 @@ import {
   newCopyValues,
   splitBlockSource,
   writeAskEachCopy,
+  compareDocInUnits,
 } from '@core/index';
 import { pdfUnderlaysInDrawing } from '@core/pdfUnderlayExchange';
 import { fillLinkedImages, imageFileName, isPictureFileName, linkedImageNames, matchBatchPicturesForDoc, matchLinkedImageTarget, missingImageFiles, pictureFileKey, pictureMimeType, planOpenTogether, unmatchedBatchPictures } from '@core/imageExchange';
@@ -597,6 +598,7 @@ import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDi
 import { commandStepCommaRole } from './engine/commandStepComma';
 import { CommaChoiceDialog } from './components/CommaChoiceDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
+import { useCompareOpen } from './hooks/useCompareOpen';
 import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, dwgLossQuestionFiles, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail, dwgLossQuestionWithLinks, dxfLossQuestion, dxfLossQuestionFiles, withDxfLossText, type DxfLosses } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } from './libs/ui/mouseFocus';
@@ -2422,6 +2424,10 @@ export const App: React.FC = () => {
 
   const safeIdx = Math.min(activeTabIdx, tabs.length - 1);
   const currentTab = tabs[safeIdx];
+  // DWG Compare's "Open drawing to compare →": stays on this drawing and compares with the opened one.
+  const { startCompareOpen, compareOpened } = useCompareOpen({
+    dialog, activeTabId: currentTab.tabId, tabIds: tabs.map((t) => t.tabId), fileInputRef, setActiveTabIdx,
+  });
   useEffect(() => {
     plotMemory.syncTabs(tabs.map((t) => ({ tabId: t.tabId, fileName: t.sourceFileName })));
   }, [plotMemory, tabs]);
@@ -8944,6 +8950,7 @@ export const App: React.FC = () => {
       else if (action === 'undo') handleUndo();
       else if (action === 'redo') handleRedo();
       else if (action === 'open') fileInputRef.current?.click();
+      else if (action === 'open-compare') startCompareOpen();
       else if (action === 'placeWireTable') {
         // Wire list -> canvas placement with a table ghost + OSNAP (never dumped at the view centre)
         setSelectedIds(new Set());
@@ -8954,7 +8961,7 @@ export const App: React.FC = () => {
         setTimeout(() => runCommandByNameRef.current?.(cmd), 0);
       }
     },
-    [handleSaveProject, handleExportDxf, handleExportDwg, handleExportSvg, handleUndo, handleRedo, setSelectedIds, appendLogs, warnNestExport, exportableDoc],
+    [handleSaveProject, handleExportDxf, handleExportDwg, handleExportSvg, handleUndo, handleRedo, setSelectedIds, appendLogs, warnNestExport, exportableDoc, startCompareOpen],
   );
 
   const finishBlockBeforeLayout = trBi(
@@ -13768,11 +13775,13 @@ export const App: React.FC = () => {
                     // Another tab (never this one: a "Save As" revision keeps the same id), preferring the same name.
                     const s = currentTab.compareSession;
                     const byTab = s?.comparedTabId ? tabs.find((t) => t.tabId === s.comparedTabId && t !== currentTab) : undefined;
-                    if (byTab) return byTab.beditSession ? byTab.beditSession.savedDoc : byTab.doc;
+                    // At real size in this drawing's unit, as Compare compared it (the same object while unchanged).
+                    if (byTab) return compareDocInUnits(byTab.beditSession ? byTab.beditSession.savedDoc : byTab.doc, doc.settings);
                     // Closing the chosen tab must not silently substitute a copy with the same document id.
                     if (s?.comparedTabId) return null;
                     const docs = tabs.filter((t) => t !== currentTab).map((t) => (t.beditSession ? t.beditSession.savedDoc : t.doc)).filter((d) => d.id === s?.comparedDocId);
-                    return docs.find((d) => d.name === s?.comparedName) ?? docs[0] ?? null;
+                    const found = docs.find((d) => d.name === s?.comparedName) ?? docs[0];
+                    return found ? compareDocInUnits(found, doc.settings) : null;
                   })()}
                   onChangeSession={(session) =>
                     mutateTab((tab) => ({ ...tab, compareSession: session, compareOverlay: compareSessionOverlay(session) }))
@@ -14755,6 +14764,7 @@ export const App: React.FC = () => {
         otherTabIds={tabs.filter((_, i) => i !== safeIdx).map((t) => t.tabId)}
         compareFacts={dialog === 'compare' ? { current: compareFileFacts(currentTab), others: tabs.filter((_, i) => i !== safeIdx).map(compareFileFacts) } : undefined}
         previousCompare={dialog === 'compare' && dialogTab === 'retry' ? currentTab.compareSession ?? undefined : undefined}
+        compareOpened={compareOpened}
         selectedIds={selectedIds}
         cursorWorld={cursorWorldRef.current}
         feedbackInitialDescription={feedbackPrefill}
