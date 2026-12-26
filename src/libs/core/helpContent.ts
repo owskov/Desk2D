@@ -803,7 +803,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     summary: 'Remove title block, texts, dimensions, bend lines, countersink and thread symbols, centre lines and hatches so only cut geometry is left — for the open drawing or 100+ DXF/DWG files with a list, notes and before/after review before you save.',
     keywords: ['laser', 'laserclean', 'dxfclean', 'clean', 'cleanup', 'rens', 'batch', 'cut', 'cutting', 'title block', 'tegningshoved', 'dimension', 'bend', 'bukkelinje', 'countersink', 'undersænkning', 'thread', 'gevind', 'sheet metal', 'r12'],
     steps: [
-      'Open Output -> Laser Clean (or type LASERCLEAN / DXFCLEAN). With objects selected only the selection is cleaned; with nothing selected the whole open drawing is listed.',
+      'Open Output -> Laser Clean (or type LASERCLEAN / DXFCLEAN). With objects selected only the selection is cleaned; with nothing selected the whole open drawing is listed. After 2D Nesting the open drawing is cleaned Sheets only (the packed parts with their engraving), without the originals, sheet frames and remnant; choose Whole drawing to clean everything.',
       'Click + Add Files… or + Add Folder… (or drop files/folders on the window) to clean many DXF/DWG files at once — nothing is written yet.',
       'Browse the list with ↑/↓ (or Prev/Next) and compare Before/After side by side or with the slider; removed objects are shown dashed in colour per category, red dots mark open contours.',
       'Type a note in the Note column, untick Save for files you want to skip, and use Exceptions to switch a rule off or on for one file only.',

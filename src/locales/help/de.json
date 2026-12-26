@@ -1185,7 +1185,7 @@
         "r12"
       ],
       "steps": [
-        "Öffnen Sie Ausgabe → Laser-Berein. (oder geben Sie LASERCLEAN / DXFCLEAN ein). Bei ausgewählten Objekten wird nur die Auswahl bereinigt; ohne Auswahl wird die gesamte geöffnete Zeichnung gelistet.",
+        "Öffnen Sie Ausgabe → Laser-Berein. (oder geben Sie LASERCLEAN / DXFCLEAN ein). Bei ausgewählten Objekten wird nur die Auswahl bereinigt; ohne Auswahl wird die gesamte geöffnete Zeichnung gelistet. Nach der 2D-Verschachtelung wird die offene Zeichnung als Nur Platten bereinigt (die gepackten Teile mit ihrer Gravur), ohne die Originale, Plattenrahmen und das Reststück; wählen Sie Gesamte Zeichnung, um alles zu bereinigen.",
         "Klicken Sie auf + Dateien hinzufügen… oder + Ordner hinzufügen… (oder ziehen Sie Dateien/Ordner ins Fenster), um viele DXF-/DWG-Dateien in einem Durchgang zu bereinigen — noch wird nichts geschrieben.",
         "Blättern Sie mit ↑/↓ (oder Zurück/Weiter) durch die Liste und vergleichen Sie Vorher/Nachher nebeneinander oder mit dem Schieberegler; entfernte Objekte werden farbig gestrichelt je Kategorie dargestellt, rote Punkte markieren offene Konturen.",
         "Tragen Sie bei Bedarf eine Bemerkung in der Spalte „Notiz“ ein, deaktivieren Sie „Speichern“ für zu überspringende Dateien und schalten Sie unter „Ausnahmen“ einzelne Regeln gezielt nur für diese Datei ein oder aus.",

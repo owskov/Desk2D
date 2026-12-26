@@ -1169,7 +1169,7 @@
         "r12"
       ],
       "steps": [
-        "Öppna Utdata → Laserrensning (eller skriv LASERCLEAN / DXFCLEAN). Med objekt markerade rensas bara markeringen; utan markering listas hela den öppna ritningen.",
+        "Öppna Utdata → Laserrensning (eller skriv LASERCLEAN / DXFCLEAN). Med objekt markerade rensas bara markeringen; utan markering listas hela den öppna ritningen. Efter 2D-nästling rensas den öppna ritningen som Bara skivor (de packade delarna med sin gravyr), utan originalen, skivramarna och plåtresten; välj Hela ritningen för att rensa allt.",
         "Klicka på + Lägg till filer… eller + Lägg till mapp… (eller släpp filer/mappar i fönstret) för att rensa många DXF-/DWG-filer samtidigt — ingenting skrivs ännu.",
         "Bläddra i listan med ↑/↓ (eller Föreg./Nästa) och jämför Före/Efter sida vid sida eller med reglaget; borttagna objekt visas streckade i färg per kategori och röda punkter markerar öppna konturer.",
         "Skriv en anteckning i kolumnen Anteckning, avmarkera Spara för filer du vill hoppa över och använd Undantag för att slå av eller på en regel för enbart en fil.",

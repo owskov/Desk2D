@@ -10975,5 +10975,18 @@
   "Laser-Heal: kerf-based action plan in Illustrator → Laser Studio — finds dust, gaps, micro-holes, double cuts, sharp corners and loose islands, then applies the fixes in one Undo step (LASERHEAL)": "Laser-Heal：Illustrator → 激光工作室中基于切缝宽度的处理计划——查找碎屑、间隙、微孔、重复切割、尖角和松散的岛，然后以一步撤销应用修复（LASERHEAL）",
   "Laser-Heal: click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.": "Laser-Heal：点击“输出” → Laser-Heal（位于“导出 DXF”下方），打开 Illustrator → 激光工作室中基于切缝宽度的处理计划。",
   "cmdDesc::Preview: open Illustrator → Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)": "Preview：打开 Illustrator → 激光工作室，按切缝宽度（kerf）显示 Laser-Heal 行动方案——灰尘、缺口、微孔、重复切割、尖角、曲线、窄缝和镂空桥——然后“将方案应用到图纸”（一步撤销）",
-  "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "你在分析完成前停止了它——没有任何更改。点击“{v0}”重新分析该文件。"
+  "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "你在分析完成前停止了它——没有任何更改。点击“{v0}”重新分析该文件。",
+  "laserClean::Sheets only: 1 packed part is cleaned.": "仅板材：清理 1 个排好的零件。",
+  "laserClean::Sheets only: {count} packed parts are cleaned.": "仅板材：清理 {count} 个排好的零件。",
+  "laserClean::Left out of the cutting file: {list}.": "不放入切割文件：{list}。",
+  "laserClean::1 original part": "1 个原始零件",
+  "laserClean::{count} original parts": "{count} 个原始零件",
+  "laserClean::the frame and label of 1 sheet": "1 张板材的边框和标签",
+  "laserClean::the frames and labels of {count} sheets": "{count} 张板材的边框和标签",
+  "laserClean::the remnant edge": "余料边缘",
+  "laserClean::Apply to Drawing changes only the packed parts. The originals stay as they are.": "“应用到图纸”只更改排好的零件。原始零件保持不变。",
+  "laserClean::Your selection holds 1 part twice: the original and its packed copy. Both are cut.": "您的选择中有 1 个零件出现两次：原始零件和它排好的副本。两者都会被切割。",
+  "laserClean::Your selection holds {count} parts twice: the originals and their packed copies. Each is cut twice.": "您的选择中有 {count} 个零件出现两次：原始零件和它们排好的副本。每个零件都会被切割两次。",
+  "laserClean::Your selection holds the remnant the parts were nested on. Its edge is cut too.": "您的选择中包含零件所排放的余料。它的边缘也会被切割。",
+  "laserClean::This drawing has 2D Nesting sheets, but the file does not say which parts are the packed copies (DXF and DWG files do not keep that). Laser Clean cleans the whole drawing, so a part that is still next to its packed copy is cut twice. Select the parts on the sheets first, or open the drawing saved as .f2d.": "此图纸含有二维排样的板材，但文件没有说明哪些零件是排好的副本（DXF 和 DWG 文件不保存这一信息）。激光清理会清理整张图纸，因此仍在其排好副本旁边的零件会被切割两次。请先选择板材上的零件，或打开另存为 .f2d 的图纸。"
 }

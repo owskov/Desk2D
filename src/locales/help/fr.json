@@ -1220,7 +1220,7 @@
         "r12"
       ],
       "steps": [
-        "Ouvrez Sortie -> Nett. laser (ou tapez LASERCLEAN / DXFCLEAN). Si des objets sont sélectionnés, seule la sélection est nettoyée ; si rien n'est sélectionné, tout le dessin ouvert est listé.",
+        "Ouvrez Sortie -> Nett. laser (ou tapez LASERCLEAN / DXFCLEAN). Si des objets sont sélectionnés, seule la sélection est nettoyée ; si rien n'est sélectionné, tout le dessin ouvert est listé. Après l’imbrication 2D, le dessin ouvert est nettoyé en Tôles uniquement (les pièces imbriquées avec leur gravure), sans les originaux, les cadres de tôle ni la chute ; choisissez Tout le dessin pour tout nettoyer.",
         "Cliquez sur + Ajouter fichiers… ou + Ajouter dossier… (ou déposez fichiers/dossiers sur la fenêtre) pour nettoyer plusieurs fichiers DXF/DWG en une fois — rien n'est encore écrit.",
         "Parcourez la liste avec ↑/↓ (ou Préc./Suiv.) et comparez Avant/Après côte à côte ou avec le curseur ; les objets supprimés apparaissent en pointillés colorés par catégorie et des points rouges signalent les contours ouverts.",
         "Saisissez une note dans la colonne Note, décochez Enregistrer pour ignorer un fichier et utilisez Exceptions pour activer ou désactiver une règle pour un seul fichier.",

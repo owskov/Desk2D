@@ -10974,5 +10974,18 @@
   "Laser-Heal: kerf-based action plan in Illustrator → Laser Studio — finds dust, gaps, micro-holes, double cuts, sharp corners and loose islands, then applies the fixes in one Undo step (LASERHEAL)": "Laser-Heal: Illustrator → Lazer stüdyosunda kerf tabanlı eylem planı — toz, boşluk, mikro delik, çift kesim, sivri köşe ve serbest adaları bulur, ardından düzeltmeleri tek bir geri alma adımında uygular (LASERHEAL)",
   "Laser-Heal: click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.": "Laser-Heal: Illustrator → Lazer stüdyosundaki kerf tabanlı eylem planı için Çıktı → Laser-Heal (DXF'e aktar düğmesinin altında) öğesine tıklayın.",
   "cmdDesc::Preview: open Illustrator → Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)": "Preview: kesim genişliğine (kerf) dayalı Laser-Heal eylem planıyla Illustrator → Lazer Studio’yu açar — toz, boşluklar, mikro delikler, çift kesimler, keskin köşeler, eğriler, ince yarıklar ve şablon köprüleri — ardından Planı çizime uygula (tek Geri al adımı)",
-  "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "Analiz bitmeden sizin tarafınızdan durduruldu — hiçbir şey değiştirilmedi. Dosyayı yeniden analiz etmek için “{v0}” düğmesine tıklayın."
+  "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "Analiz bitmeden sizin tarafınızdan durduruldu — hiçbir şey değiştirilmedi. Dosyayı yeniden analiz etmek için “{v0}” düğmesine tıklayın.",
+  "laserClean::Sheets only: 1 packed part is cleaned.": "Yalnızca levhalar: 1 yerleştirilmiş parça temizlenir.",
+  "laserClean::Sheets only: {count} packed parts are cleaned.": "Yalnızca levhalar: {count} yerleştirilmiş parça temizlenir.",
+  "laserClean::Left out of the cutting file: {list}.": "Kesim dosyasının dışında kalan: {list}.",
+  "laserClean::1 original part": "1 orijinal parça",
+  "laserClean::{count} original parts": "{count} orijinal parça",
+  "laserClean::the frame and label of 1 sheet": "1 levhanın çerçevesi ve etiketi",
+  "laserClean::the frames and labels of {count} sheets": "{count} levhanın çerçeveleri ve etiketleri",
+  "laserClean::the remnant edge": "artık parçanın kenarı",
+  "laserClean::Apply to Drawing changes only the packed parts. The originals stay as they are.": "Çizime uygula yalnızca yerleştirilmiş parçaları değiştirir. Orijinaller olduğu gibi kalır.",
+  "laserClean::Your selection holds 1 part twice: the original and its packed copy. Both are cut.": "Seçiminizde 1 parça iki kez var: orijinali ve yerleştirilmiş kopyası. İkisi de kesilir.",
+  "laserClean::Your selection holds {count} parts twice: the originals and their packed copies. Each is cut twice.": "Seçiminizde {count} parça iki kez var: orijinaller ve yerleştirilmiş kopyaları. Her parça iki kez kesilir.",
+  "laserClean::Your selection holds the remnant the parts were nested on. Its edge is cut too.": "Seçiminizde parçaların yerleştirildiği artık parça var. Kenarı da kesilir.",
+  "laserClean::This drawing has 2D Nesting sheets, but the file does not say which parts are the packed copies (DXF and DWG files do not keep that). Laser Clean cleans the whole drawing, so a part that is still next to its packed copy is cut twice. Select the parts on the sheets first, or open the drawing saved as .f2d.": "Bu çizimde 2B yerleştirme levhaları var, ancak dosya hangi parçaların yerleştirilmiş kopyalar olduğunu söylemiyor (DXF ve DWG dosyaları bunu saklamaz). Lazer temizliği tüm çizimi temizler; bu yüzden hâlâ yerleştirilmiş kopyasının yanında duran bir parça iki kez kesilir. Önce levhalardaki parçaları seçin veya .f2d olarak kaydedilmiş çizimi açın."
 }

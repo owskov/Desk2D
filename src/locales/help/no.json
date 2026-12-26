@@ -1158,7 +1158,7 @@
         "r12"
       ],
       "steps": [
-        "Åpne Utdata -> Laseropprydding (eller skriv LASERCLEAN / DXFCLEAN). Med objekter valgt ryddes bare utvalget; uten utvalg tas hele den åpne tegningen med i listen.",
+        "Åpne Utdata -> Laseropprydding (eller skriv LASERCLEAN / DXFCLEAN). Med objekter valgt ryddes bare utvalget; uten utvalg tas hele den åpne tegningen med i listen. Etter 2D-nesting renses den åpne tegningen som Bare plater (de pakkede delene med gravering), uten originalene, platerammene og plateresten; velg Hele tegningen for å rense alt.",
         "Klikk + Legg til filer… eller + Legg til mappe… (eller slipp filer/mapper i vinduet) for å rydde mange DXF-/DWG-filer samtidig – ingenting skrives ennå.",
         "Bla gjennom listen med ↑/↓ (eller Forrige/Neste) og sammenlign Før/Etter side ved side eller med skyveknappen; fjernede objekter vises stiplet i farge per kategori, og røde prikker markerer åpne konturer.",
         "Skriv et notat i Notat-kolonnen, fjern avmerkingen for Lagre på filer du vil hoppe over, og bruk Unntak for å slå en regel av eller på for bare én fil.",

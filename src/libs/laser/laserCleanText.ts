@@ -286,6 +286,19 @@ export const LC_STUDIO = {
   custom: key('your layer/colour rules'),
   unsupported: key('unsupported'),
   nothingRemoved: key('nothing removed'),
+  /** After 2D Nesting (core-laserrens-01): what the open drawing's cutting file holds and leaves out. */
+  nestCleaned: pair('Sheets only: 1 packed part is cleaned.', 'Sheets only: {count} packed parts are cleaned.'),
+  nestLeftOut: key('Left out of the cutting file: {list}.'),
+  nestLeftOriginals: pair('1 original part', '{count} original parts'),
+  nestLeftFrames: pair('the frame and label of 1 sheet', 'the frames and labels of {count} sheets'),
+  nestLeftRemnant: key('the remnant edge'),
+  nestApplyNote: key('Apply to Drawing changes only the packed parts. The originals stay as they are.'),
+  nestSelectionDoubled: pair(
+    'Your selection holds 1 part twice: the original and its packed copy. Both are cut.',
+    'Your selection holds {count} parts twice: the originals and their packed copies. Each is cut twice.',
+  ),
+  nestSelectionRemnant: key('Your selection holds the remnant the parts were nested on. Its edge is cut too.'),
+  nestTagsMissing: key('This drawing has 2D Nesting sheets, but the file does not say which parts are the packed copies (DXF and DWG files do not keep that). Laser Clean cleans the whole drawing, so a part that is still next to its packed copy is cut twice. Select the parts on the sheets first, or open the drawing saved as .f2d.'),
   /** Column header, then its tooltip. */
   columns: {
     thumb: [key('After'), key('Cleaned result (zoomed to the part)')],

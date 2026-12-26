@@ -1129,7 +1129,7 @@
         "r12"
       ],
       "steps": [
-        "Çıktı -> Lazer temizliği öğesini açın (veya LASERCLEAN / DXFCLEAN yazın). Nesneler seçiliyken yalnızca seçim temizlenir; hiçbir şey seçili değilken açık çizimin tamamı listelenir.",
+        "Çıktı -> Lazer temizliği öğesini açın (veya LASERCLEAN / DXFCLEAN yazın). Nesneler seçiliyken yalnızca seçim temizlenir; hiçbir şey seçili değilken açık çizimin tamamı listelenir. 2B yerleştirmeden sonra açık çizim Yalnızca levhalar olarak temizlenir (yerleştirilmiş parçalar ve gravürleri); orijinaller, levha çerçeveleri ve artık parça dışarıda kalır. Her şeyi temizlemek için Tüm çizim seçeneğini seçin.",
         "Birçok DXF/DWG dosyasını aynı anda temizlemek için + Dosya ekle… veya + Klasör ekle… düğmesine tıklayın (ya da dosyaları/klasörleri pencereye bırakın) — henüz hiçbir şey yazılmaz.",
         "Listede ↑/↓ (veya Önceki/Sonraki) ile gezinin ve Önce/Sonra görünümlerini yan yana veya kaydırıcıyla karşılaştırın; kaldırılan nesneler kategoriye göre renkli ve kesikli gösterilir, kırmızı noktalar açık konturları işaretler.",
         "Not sütununa bir not yazın, atlamak istediğiniz dosyalar için Kaydet işaretini kaldırın ve bir kuralı yalnızca bir dosya için kapatmak veya açmak üzere İstisnalar'ı kullanın.",

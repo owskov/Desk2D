@@ -1135,7 +1135,7 @@
         "r12"
       ],
       "steps": [
-        "Abre Salida -> Limp. láser (o escribe LASERCLEAN / DXFCLEAN). Con objetos seleccionados solo se limpia la selección; sin nada seleccionado aparece todo el dibujo abierto.",
+        "Abre Salida -> Limp. láser (o escribe LASERCLEAN / DXFCLEAN). Con objetos seleccionados solo se limpia la selección; sin nada seleccionado aparece todo el dibujo abierto. Tras el anidado 2D, el dibujo abierto se limpia como Solo chapas (las piezas empaquetadas con su grabado), sin los originales, los marcos de chapa ni el retal; elija Dibujo completo para limpiarlo todo.",
         "Haz clic en + Añadir archivos… o + Añadir carpeta… (o suelta archivos/carpetas sobre la ventana) para limpiar muchos archivos DXF/DWG a la vez; aún no se escribe nada.",
         "Recorre la lista con ↑/↓ (o Anterior/Siguiente) y compara Antes/Después en paralelo o con el deslizador; los objetos eliminados se muestran en trazos discontinuos con un color por categoría, y los puntos rojos marcan contornos abiertos.",
         "Escribe una nota en la columna Nota, desmarca Guardar en los archivos que quieras omitir y usa Excepciones para activar o desactivar una regla en un solo archivo.",

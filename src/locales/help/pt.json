@@ -1155,7 +1155,7 @@
         "r12"
       ],
       "steps": [
-        "Abra Saída -> Limpeza laser (ou digite LASERCLEAN / DXFCLEAN). Com objetos selecionados, apenas a seleção é limpa; sem nada selecionado, todo o desenho aberto é listado.",
+        "Abra Saída -> Limpeza laser (ou digite LASERCLEAN / DXFCLEAN). Com objetos selecionados, apenas a seleção é limpa; sem nada selecionado, todo o desenho aberto é listado. Depois do aninhamento 2D, o desenho aberto é limpo como Só chapas (as peças encaixadas com sua gravação), sem os originais, as molduras das chapas e a sobra; escolha Desenho inteiro para limpar tudo.",
         "Clique em + Adicionar arquivos… ou + Adicionar pasta… (ou solte arquivos/pastas na janela) para limpar vários arquivos DXF/DWG de uma vez — nada é gravado ainda.",
         "Navegue pela lista com ↑/↓ (ou Anterior/Próximo) e compare Antes/Depois lado a lado ou com o controle deslizante; objetos removidos aparecem tracejados em cores por categoria e pontos vermelhos marcam contornos abertos.",
         "Digite uma observação na coluna Nota, desmarque Salvar nos arquivos que deseja pular e use Exceções para ativar ou desativar uma regra apenas para um arquivo específico.",

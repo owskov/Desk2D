@@ -10907,5 +10907,18 @@
   "Laser-Heal: kerf-based action plan in Illustrator → Laser Studio — finds dust, gaps, micro-holes, double cuts, sharp corners and loose islands, then applies the fixes in one Undo step (LASERHEAL)": "Laser-Heal: plan de acción basado en el kerf en Estudio Illustrator → Láser — encuentra polvo, huecos, microagujeros, cortes dobles, esquinas agudas e islas sueltas, y aplica las correcciones en un solo paso de deshacer (LASERHEAL)",
   "Laser-Heal: click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.": "Laser-Heal: haga clic en Salida → Laser-Heal (debajo de Exportar DXF) para abrir el plan de acción basado en el kerf en Estudio Illustrator → Láser.",
   "cmdDesc::Preview: open Illustrator → Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)": "Preview: abre Illustrator → Láser Studio con el plan de acción Laser-Heal basado en el ancho de corte (kerf) — polvo, huecos, microagujeros, cortes dobles, esquinas agudas, curvas, ranuras finas y puentes de plantilla — y luego Aplicar plan al dibujo (un solo paso de Deshacer)",
-  "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "Lo detuvo antes de que terminara el análisis: no se ha cambiado nada. Haga clic en “{v0}” para analizar el archivo de nuevo."
+  "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "Lo detuvo antes de que terminara el análisis: no se ha cambiado nada. Haga clic en “{v0}” para analizar el archivo de nuevo.",
+  "laserClean::Sheets only: 1 packed part is cleaned.": "Solo chapas: se limpia 1 pieza empaquetada.",
+  "laserClean::Sheets only: {count} packed parts are cleaned.": "Solo chapas: se limpian {count} piezas empaquetadas.",
+  "laserClean::Left out of the cutting file: {list}.": "Fuera del archivo de corte: {list}.",
+  "laserClean::1 original part": "1 pieza original",
+  "laserClean::{count} original parts": "{count} piezas originales",
+  "laserClean::the frame and label of 1 sheet": "el marco y la etiqueta de 1 chapa",
+  "laserClean::the frames and labels of {count} sheets": "los marcos y las etiquetas de {count} chapas",
+  "laserClean::the remnant edge": "el borde del retal",
+  "laserClean::Apply to Drawing changes only the packed parts. The originals stay as they are.": "Aplicar al dibujo solo cambia las piezas empaquetadas. Los originales quedan como están.",
+  "laserClean::Your selection holds 1 part twice: the original and its packed copy. Both are cut.": "Su selección contiene 1 pieza dos veces: el original y su copia empaquetada. Se cortan las dos.",
+  "laserClean::Your selection holds {count} parts twice: the originals and their packed copies. Each is cut twice.": "Su selección contiene {count} piezas dos veces: los originales y sus copias empaquetadas. Cada pieza se corta dos veces.",
+  "laserClean::Your selection holds the remnant the parts were nested on. Its edge is cut too.": "Su selección contiene el retal sobre el que se anidaron las piezas. Su borde también se corta.",
+  "laserClean::This drawing has 2D Nesting sheets, but the file does not say which parts are the packed copies (DXF and DWG files do not keep that). Laser Clean cleans the whole drawing, so a part that is still next to its packed copy is cut twice. Select the parts on the sheets first, or open the drawing saved as .f2d.": "Este dibujo tiene chapas del anidado 2D, pero el archivo no indica qué piezas son las copias empaquetadas (los archivos DXF y DWG no lo guardan). La limpieza láser limpia todo el dibujo, así que una pieza que sigue junto a su copia empaquetada se corta dos veces. Seleccione primero las piezas de las chapas o abra el dibujo guardado como .f2d."
 }

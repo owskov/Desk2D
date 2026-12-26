@@ -1177,7 +1177,7 @@
         "r12"
       ],
       "steps": [
-        "Åbn Eksport -> Laserrens (eller skriv LASERCLEAN / DXFCLEAN). Med markerede objekter renses kun markeringen; uden markering medtages hele den åbne tegning.",
+        "Åbn Eksport -> Laserrens (eller skriv LASERCLEAN / DXFCLEAN). Med markerede objekter renses kun markeringen; uden markering medtages hele den åbne tegning. Efter 2D Nesting renses den åbne tegning som Kun plader (de pakkede dele med deres gravering) uden originalerne, pladerammerne og pladeresten; vælg Hele tegningen for at rense det hele.",
         "Klik + Tilføj filer… eller + Tilføj mappe… (eller slip filer/mapper i vinduet) for at rense mange DXF/DWG-filer på én gang — intet skrives endnu.",
         "Bladr i listen med ↑/↓ (eller Forrige/Næste) og sammenlign Før/Efter side om side eller med skyderen; fjernede objekter vises stiplet i farve pr. kategori, og røde prikker markerer åbne konturer.",
         "Skriv en note i Note-kolonnen, fravælg Gem for filer du vil springe over, og brug Undtagelser til at slå en regel fra eller til for én enkelt fil.",

@@ -1192,7 +1192,7 @@
         "r12"
       ],
       "steps": [
-        "Open Uitvoer → Laser-opsch. (of typ LASERCLEAN / DXFCLEAN). Met geselecteerde objecten wordt alleen de selectie opgeschoond; zonder selectie wordt de hele geopende tekening opgenomen.",
+        "Open Uitvoer → Laser-opsch. (of typ LASERCLEAN / DXFCLEAN). Met geselecteerde objecten wordt alleen de selectie opgeschoond; zonder selectie wordt de hele geopende tekening opgenomen. Na 2D Nesting wordt de open tekening opgeschoond als Alleen platen (de geplaatste onderdelen met hun gravure), zonder de originelen, plaatkaders en restplaat; kies Hele tekening om alles op te schonen.",
         "Klik op + Bestanden toevoegen… of + Map toevoegen… (of sleep bestanden/mappen naar het venster) om veel DXF/DWG-bestanden tegelijk op te schonen — er wordt nog niets weggeschreven.",
         "Blader door de lijst met ↑/↓ (of Vorige/Volgende) en vergelijk Voor/Na naast elkaar of met de schuifregelaar; verwijderde objecten worden per categorie in kleur gestreept weergegeven en rode stippen markeren open contouren.",
         "Typ een opmerking in de kolom Notitie, vink Opslaan uit voor bestanden die je wilt overslaan en gebruik Uitzonderingen om een regel voor één enkel bestand uit of aan te zetten.",

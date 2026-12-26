@@ -140,3 +140,13 @@ export function addLeftOut(a: NestLeftOut, b: Partial<NestLeftOut> | undefined):
 export function nestLayerName(raw: string): string {
   return raw.replace(/^__nfl:(?:hid:)?[^:]+:/, '');
 }
+
+/**
+ * A Desk2D sheet frame as a DXF or DWG file keeps it after the nest tags are gone: a dashed, closed rectangle on
+ * DEFPOINTS (nest-genaabn-antal-01). Reopened nests are recognised by it, never by guessing from the parts.
+ */
+export function isNestSheetFrameTrace(ent: CadEntity): boolean {
+  if (ent.type !== 'polyline' || !ent.closed || ent.vertices.length !== 4) return false;
+  if (nestLayerName(ent.layer).toUpperCase() !== 'DEFPOINTS' || String(ent.linetype ?? '').toUpperCase() !== 'DASHED') return false;
+  return !ent.vertices.some((v) => v.bulge);
+}

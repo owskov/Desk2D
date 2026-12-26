@@ -1125,7 +1125,7 @@
         "r12"
       ],
       "steps": [
-        "Otwórz Wyjście -> Czyszczenie pod laser (lub wpisz LASERCLEAN / DXFCLEAN). Przy zaznaczonych obiektach czyszczone jest tylko zaznaczenie; bez zaznaczenia wczytywany jest cały otwarty rysunek.",
+        "Otwórz Wyjście -> Czyszczenie pod laser (lub wpisz LASERCLEAN / DXFCLEAN). Przy zaznaczonych obiektach czyszczone jest tylko zaznaczenie; bez zaznaczenia wczytywany jest cały otwarty rysunek. Po Nestingu 2D otwarty rysunek jest czyszczony jako Tylko arkusze (rozmieszczone części z grawerem), bez oryginałów, ramek arkuszy i resztki; wybierz Cały rysunek, aby wyczyścić wszystko.",
         "Kliknij + Dodaj pliki… lub + Dodaj folder… (albo upuść pliki/foldery na okno), aby wyczyścić wiele plików DXF/DWG naraz — nic jeszcze nie jest zapisywane.",
         "Przeglądaj listę strzałkami ↑/↓ (lub Poprzedni/Następny) i porównuj Przed/Po obok siebie lub suwakiem; usunięte obiekty są pokazane przerywaną linią w kolorze kategorii, a czerwone kropki oznaczają otwarte kontury.",
         "Wpisz uwagę w kolumnie Notatka, odznacz Zapisz dla plików do pominięcia i użyj Wyjątków, aby wyłączyć lub włączyć regułę tylko dla jednego pliku.",

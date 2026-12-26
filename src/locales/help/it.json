@@ -1125,7 +1125,7 @@
         "r12"
       ],
       "steps": [
-        "Apri Output -> Pulizia laser (oppure digita LASERCLEAN / DXFCLEAN). Con oggetti selezionati viene ripulita solo la selezione; senza selezione viene caricato l'intero disegno aperto.",
+        "Apri Output -> Pulizia laser (oppure digita LASERCLEAN / DXFCLEAN). Con oggetti selezionati viene ripulita solo la selezione; senza selezione viene caricato l'intero disegno aperto. Dopo il nesting 2D il disegno aperto viene pulito come Solo lamiere (i pezzi disposti con la loro incisione), senza gli originali, le cornici delle lamiere e il ritaglio; scegli Intero disegno per pulire tutto.",
         "Fai clic su + Aggiungi file… o + Aggiungi cartella… (oppure trascina file o cartelle sulla finestra) per ripulire molti file DXF/DWG in una volta sola: nulla viene scritto subito.",
         "Scorri l'elenco con ↑/↓ (o Prec./Succ.) e confronta Prima/Dopo affiancati o con lo slider; gli oggetti rimossi sono mostrati tratteggiati a colori per categoria, mentre i punti rossi segnalano i contorni aperti.",
         "Scrivi un'annotazione nella colonna Nota, deseleziona Salva per i file da saltare e usa Eccezioni per disattivare o attivare una regola solo per un singolo file.",

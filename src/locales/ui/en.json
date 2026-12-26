@@ -10907,5 +10907,18 @@
   "Laser-Heal: kerf-based action plan in Illustrator → Laser Studio — finds dust, gaps, micro-holes, double cuts, sharp corners and loose islands, then applies the fixes in one Undo step (LASERHEAL)": "Laser-Heal: kerf-based action plan in Illustrator → Laser Studio — finds dust, gaps, micro-holes, double cuts, sharp corners and loose islands, then applies the fixes in one Undo step (LASERHEAL)",
   "Laser-Heal: click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.": "Laser-Heal: click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.",
   "cmdDesc::Preview: open Illustrator → Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)": "Preview: open Illustrator → Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)",
-  "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again."
+  "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.",
+  "laserClean::Sheets only: 1 packed part is cleaned.": "Sheets only: 1 packed part is cleaned.",
+  "laserClean::Sheets only: {count} packed parts are cleaned.": "Sheets only: {count} packed parts are cleaned.",
+  "laserClean::Left out of the cutting file: {list}.": "Left out of the cutting file: {list}.",
+  "laserClean::1 original part": "1 original part",
+  "laserClean::{count} original parts": "{count} original parts",
+  "laserClean::the frame and label of 1 sheet": "the frame and label of 1 sheet",
+  "laserClean::the frames and labels of {count} sheets": "the frames and labels of {count} sheets",
+  "laserClean::the remnant edge": "the remnant edge",
+  "laserClean::Apply to Drawing changes only the packed parts. The originals stay as they are.": "Apply to Drawing changes only the packed parts. The originals stay as they are.",
+  "laserClean::Your selection holds 1 part twice: the original and its packed copy. Both are cut.": "Your selection holds 1 part twice: the original and its packed copy. Both are cut.",
+  "laserClean::Your selection holds {count} parts twice: the originals and their packed copies. Each is cut twice.": "Your selection holds {count} parts twice: the originals and their packed copies. Each is cut twice.",
+  "laserClean::Your selection holds the remnant the parts were nested on. Its edge is cut too.": "Your selection holds the remnant the parts were nested on. Its edge is cut too.",
+  "laserClean::This drawing has 2D Nesting sheets, but the file does not say which parts are the packed copies (DXF and DWG files do not keep that). Laser Clean cleans the whole drawing, so a part that is still next to its packed copy is cut twice. Select the parts on the sheets first, or open the drawing saved as .f2d.": "This drawing has 2D Nesting sheets, but the file does not say which parts are the packed copies (DXF and DWG files do not keep that). Laser Clean cleans the whole drawing, so a part that is still next to its packed copy is cut twice. Select the parts on the sheets first, or open the drawing saved as .f2d."
 }

@@ -10966,5 +10966,18 @@
   "Laser-Heal: kerf-based action plan in Illustrator → Laser Studio — finds dust, gaps, micro-holes, double cuts, sharp corners and loose islands, then applies the fixes in one Undo step (LASERHEAL)": "Laser-Heal: kerf-baseret handlingsplan i Illustrator → Laser Studio — finder støv, gab, mikrohuller, dobbelte snit, spidse hjørner og løse øer og udfører rettelserne i ét fortryd-trin (LASERHEAL)",
   "Laser-Heal: click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.": "Laser-Heal: klik på Eksport → Laser-Heal (under Eksportér DXF) for den kerf-baserede handlingsplan i Illustrator → Laser Studio.",
   "cmdDesc::Preview: open Illustrator → Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)": "Preview: åbn Illustrator → Laser-studiet med Laser-Heal-handlingsplanen ud fra snitbredden (kerf) — støv, huller i konturen, mikrohuller, dobbelte snit, skarpe hjørner, kurver, tynde slidser og stencilbroer — og vælg derefter Udfør på tegningen (ét fortryd-trin)",
-  "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "Stoppet af dig, før analysen var færdig — intet blev ændret. Klik på “{v0}” for at analysere filen igen."
+  "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "Stoppet af dig, før analysen var færdig — intet blev ændret. Klik på “{v0}” for at analysere filen igen.",
+  "laserClean::Sheets only: 1 packed part is cleaned.": "Kun plader: 1 pakket del renses.",
+  "laserClean::Sheets only: {count} packed parts are cleaned.": "Kun plader: {count} pakkede dele renses.",
+  "laserClean::Left out of the cutting file: {list}.": "Udeladt af skærefilen: {list}.",
+  "laserClean::1 original part": "1 original del",
+  "laserClean::{count} original parts": "{count} originale dele",
+  "laserClean::the frame and label of 1 sheet": "rammen og etiketten for 1 plade",
+  "laserClean::the frames and labels of {count} sheets": "rammerne og etiketterne for {count} plader",
+  "laserClean::the remnant edge": "pladerestens kant",
+  "laserClean::Apply to Drawing changes only the packed parts. The originals stay as they are.": "Anvend på tegning ændrer kun de pakkede dele. Originalerne bliver, som de er.",
+  "laserClean::Your selection holds 1 part twice: the original and its packed copy. Both are cut.": "Din markering har 1 del to gange: originalen og dens pakkede kopi. Begge skæres.",
+  "laserClean::Your selection holds {count} parts twice: the originals and their packed copies. Each is cut twice.": "Din markering har {count} dele to gange: originalerne og deres pakkede kopier. Hver del skæres to gange.",
+  "laserClean::Your selection holds the remnant the parts were nested on. Its edge is cut too.": "Din markering har pladeresten, som delene er nestet på. Dens kant skæres også.",
+  "laserClean::This drawing has 2D Nesting sheets, but the file does not say which parts are the packed copies (DXF and DWG files do not keep that). Laser Clean cleans the whole drawing, so a part that is still next to its packed copy is cut twice. Select the parts on the sheets first, or open the drawing saved as .f2d.": "Tegningen har plader fra 2D Nesting, men filen siger ikke, hvilke dele der er de pakkede kopier (DXF- og DWG-filer gemmer det ikke). Laserrens renser hele tegningen, så en del, der stadig ligger ved siden af sin pakkede kopi, skæres to gange. Markér delene på pladerne først, eller åbn tegningen gemt som .f2d."
 }
