@@ -1281,7 +1281,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       try {
         for (let i = 0; i < files.length; i++) {
           const file = files[i];
-          const res = await parseExternalCadFileForNesting(file, doc.settings.units);
+          const res = await parseExternalCadFileForNesting(file, doc.settings.units, { lang });
           if (!mountedRef.current) return;
           setImportProgress({ done: i + 1, total: files.length });
 
@@ -1345,7 +1345,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         }
       }
     },
-    [doc.entities.length, doc.settings.units, selectedIds.size],
+    [doc.entities.length, doc.settings.units, selectedIds.size, lang],
   );
 
   // Import parts from other open Desk2D drawing tabs in 1 click (deduplicated by tabId!)

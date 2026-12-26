@@ -227,6 +227,8 @@ export default {
         const values = await page.getByTestId('nest-part-qty').evaluateAll(cells => cells.map(c => c.value));
         assert(values.join() === '5,3,1,1', 'quantities: ' + values);
         assert(await page.getByTestId('nest-part-check-qty').count() === 2, 'both uncertain rows are marked');
+        await page.getByTestId('nest-file-input').setInputFiles({ name: 'cutoff.dwg', mimeType: 'application/octet-stream', buffer: Buffer.from('AC1015 truncated') });
+        await page.getByText('cutoff.dwg: The file is not a readable drawing. Save it again as DWG or DXF in the program that created it.', { exact: true }).waitFor({ timeout: 5000 });
         await closeNesting();
         return values.join();
       });

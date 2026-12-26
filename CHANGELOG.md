@@ -103,6 +103,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Opening a damaged or unrecognised DWG, including in 2D Nesting and Laser Clean, now explains how to save a new copy.
+
 - 2D Nesting reads quantities in notes such as “A-01, 5 pcs, bend 90°”. It flags unclear quantities in the parts table.
 
 - Nest on Remnant: nesting the same box or parts again on a remnant replaces the earlier nest on it, with the message and one Undo, as on a stock sheet. Before, the window asked first, because the remnant counted as drawn on the sheet, and the earlier copies were kept free as cut-outs, so the new parts went around them. The remnant stays, and nests of other parts on it, also of parts you untick in the list, are still kept free. A sheet of an earlier nest that a later nest used as its remnant stays when the earlier nest is replaced.

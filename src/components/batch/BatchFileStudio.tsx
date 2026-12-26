@@ -1360,7 +1360,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       canSave: op.canSave,
       formatError: shown,
       noOutputReason: batchText(BATCH_SAVE_TEXT.noOutput, lang),
-    }).map((s) => `${s.fileName} (${s.reason})`);
+    }).map((s) => `${s.fileName} (${s.reason.replace(/[.。]$/u, '')})`);
     const revs = new Map(saveable.map((it) => [it.id, revRef.current.get(it.id) ?? 0]));
     const names = uniquifyBatchFileNames(saveable.map((it) => buildBatchOutputFileName(batchItemOutputName(it), naming)));
     const files: BatchSaveFile[] = [];

@@ -9513,6 +9513,7 @@
   "This is a plot file. Export the drawing as DXF, DWG or PDF from the program that made it, then open that file.": "Este é um arquivo de plotagem. Exporte o desenho como DXF, DWG ou PDF a partir do programa que o criou e depois abra esse arquivo.",
   "This is a script. Opening a file never runs a script. To use it, click Load… under Tools › Run Script, LISP or JS Macro.": "Este é um script. Abrir um arquivo nunca executa um script. Para usá-lo, clique em Carregar… em Ferramentas › Executar script, LISP ou Macro JS.",
   "If this is a drawing, export it as DXF, DWG, PDF or SVG from the program that made it, then open that file.": "Se for um desenho, exporte-o como DXF, DWG, PDF ou SVG a partir do programa que o criou e depois abra esse arquivo.",
+  "The file is not a readable drawing. Save it again as DWG or DXF in the program that created it.": "O arquivo não é um desenho legível. Salve-o novamente como DWG ou DXF no programa de origem.",
   "Try again with a complete copy of the original.": "Tente novamente com uma cópia completa do original.",
   "More files: {v0}": "Mais arquivos: {v0}",
   "Show less": "Mostrar menos",

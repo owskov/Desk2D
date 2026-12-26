@@ -9553,6 +9553,7 @@
   "This is a plot file. Export the drawing as DXF, DWG or PDF from the program that made it, then open that file.": "Det er en plotfil. Eksportér tegningen som DXF, DWG eller PDF fra det program, der lavede den, og åbn så den fil.",
   "This is a script. Opening a file never runs a script. To use it, click Load… under Tools › Run Script, LISP or JS Macro.": "Det er et script. Et script kører aldrig, når du åbner en fil. Klik på Indlæs… under Værktøjer › Kør script, LISP eller JS-makro.",
   "If this is a drawing, export it as DXF, DWG, PDF or SVG from the program that made it, then open that file.": "Hvis det er en tegning, så eksportér den som DXF, DWG, PDF eller SVG fra det program, der lavede den, og åbn så den fil.",
+  "The file is not a readable drawing. Save it again as DWG or DXF in the program that created it.": "Filen er ikke en læsbar tegning. Gem den igen som DWG eller DXF i det program, den kom fra.",
   "Try again with a complete copy of the original.": "Prøv igen med en komplet kopi af originalen.",
   "More files: {v0}": "Flere filer: {v0}",
   "Show less": "Vis færre",
