@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest';
+import { createBlankDocument, makeBaseProps } from '@core/index';
+import { createViewportFromRect, sheetScaleLabel } from '@core/paperSheet';
+import { changeScale, clippedView, viewAt, sheetViews } from './sheetView';
+
+const doc = createBlankDocument('Plan', 'mm');
+doc.entities = [{ ...makeBaseProps(doc), type: 'line', p1: { x: 700, y: 200 }, p2: { x: 1300, y: 600 } }];
+const layout = doc.layouts[0];
+const vp = createViewportFromRect({ x: 20, y: 20, width: 100, height: 80 }, doc, 0);
+
+describe('viewport scale on the sheet', () => {
+  it('uses the displayed fit centre, keeps a fixed centre and respects locks', () => {
+    const fixed = changeScale(doc, vp, 10);
+    expect(fixed.camera).toMatchObject({ x: 1000, y: 400 });
+    expect(clippedView(doc, fixed)).toBe(false);
+    expect(clippedView(doc, changeScale(doc, fixed, 1))).toBe(true);
+    const offset = { ...fixed, camera: { ...fixed.camera, x: 1300 } };
+    expect(changeScale(doc, offset, 50).camera.x).toBe(1300);
+    expect(clippedView(doc, offset)).toBe(true);
+    const locked = { ...fixed, locked: true };
+    expect(changeScale(doc, locked, 2)).toBe(locked);
+    expect(sheetScaleLabel({ ...layout, viewports: [fixed] })).toBe('1:10');
+    expect(sheetScaleLabel({ ...layout, viewports: [vp, fixed] })).toBe('AS SHOWN');
+  });
+  it('picks the top detail inside its clip only, leaving an automatic sheet unchanged', () => {
+    const triangle = { ...vp, id: 'detail', clipPolygon: [{ x: 20, y: 20 }, { x: 120, y: 20 }, { x: 20, y: 100 }] };
+    expect(viewAt([vp, triangle], { x: 25, y: 25 })).toBe(triangle);
+    expect(viewAt([vp, triangle], { x: 110, y: 90 })).toBe(vp);
+    const before = JSON.stringify(layout);
+    expect(sheetViews(doc, layout)).toHaveLength(1);
+    expect(JSON.stringify(layout)).toBe(before);
+  });
+});

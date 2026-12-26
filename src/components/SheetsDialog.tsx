@@ -1,3 +1,4 @@
+import { ViewScale } from './SheetViewport';
 import { usePanelState } from './panelUndo';
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
@@ -718,9 +719,6 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                   </p>
                 ) : (
                   (activeLayout.viewports ?? []).map((vp, idx) => {
-                    const scaleOptions = VIEWPORT_SCALE_PRESETS.includes(vp.scale)
-                      ? VIEWPORT_SCALE_PRESETS
-                      : [...VIEWPORT_SCALE_PRESETS, vp.scale].sort((a, b) => a - b);
                     const detailsOpen = Boolean(openDetails[vp.id]);
                     return (
                       <div key={vp.id} style={{ borderTop: '1px solid var(--border)', paddingTop: 6, marginTop: 6, fontSize: 11 }}>
@@ -728,17 +726,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                           <strong>{t('Viewport', 'Visningsvindue')} {idx + 1}</strong>
                           <label style={{ display: 'inline-flex', flexDirection: 'row', alignItems: 'center', gap: 3 }}>
                             {t('Scale', 'Målestok')}
-                            <select
-                              aria-label={trFmt('Viewport {v0} scale', { v0: idx + 1 }, uiLang)}
-                              value={vp.scale}
-                              disabled={vp.locked}
-                              onChange={(e) => updateViewport(vp.id, (v) => (v.locked ? v : { ...v, scale: Number(e.target.value) }))}
-                              title={vp.locked
-                                ? t('Locked viewports keep their scale and position', 'Låste visningsvinduer beholder målestok og placering')
-                                : t('Fit = zoom automatically so the whole model fits', 'Tilpas = zoom automatisk, så hele modellen er med')}
-                            >
-                              {scaleOptions.map((sc) => <option key={sc} value={sc}>{scaleText(sc)}</option>)}
-                            </select>
+                            <ViewScale doc={doc} vp={vp} index={idx} change={next => updateViewport(vp.id, () => next)} />
                           </label>
                           <label style={{ display: 'inline-flex', flexDirection: 'row', alignItems: 'center', gap: 3 }} title={t('Locked viewports keep their scale and position', 'Låste visningsvinduer beholder målestok og placering')}>
                             <input type="checkbox" checked={vp.locked} onChange={(e) => updateViewport(vp.id, (v) => ({ ...v, locked: e.target.checked }))} />

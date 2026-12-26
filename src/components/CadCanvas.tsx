@@ -139,6 +139,8 @@ import {
   resolveCursorEntry,
   resolveTypedRectPreviewCorner,
 } from '../engine/cursorEntry';
+import { SheetViewContext, ViewOverlay } from './SheetViewport';
+import { viewAt } from './sheetView';
 import { computePaperSheetTransform, normalizePaperRect, onDesk2dTitleBlock, paperMmToScreen, screenToPaperMm, snapPaperPoint, viewportOverlap, VIEWPORT_SCALE_PRESETS } from '@core/paperSheet';
 import { useUiI18n } from './UiLanguageContext';
 import { focusNewField } from './focusNewField';
@@ -2072,6 +2074,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const placingLeaderTip = activeCommand?.name === 'PLACEENTITIES' && activeCommand.mode === 'LEADER' && activeCommand.step === 0;
 
   // ---- MVIEW: viewport placement directly on the Paper Space sheet (AGENTS.md §7.2) ----
+  const sheetView = React.useContext(SheetViewContext);
   const paperLayout = doc.activeSpace === 'model' ? null : doc.layouts.find(l => l.id === doc.activeSpace) ?? null;
   const mviewLayout = activeCommand?.name === 'MVIEW' ? paperLayout : null;
   const newScale = activeCommand?.numbers?.[0] ?? 0;
@@ -2898,6 +2901,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           onEditTitleBlock();
           return;
         }
+        if (!hit && !e.shiftKey && !e.ctrlKey && !e.metaKey && !onDesk2dTitleBlock(layout, mm)) {
+          sheetView?.pick(viewAt(sheetView.views, mm)?.id ?? null);
+        } else sheetView?.pick(null);
         // As in Model Space: a click adds the object, Shift+click (or Ctrl+click) adds or removes it, empty paper clears.
         onSelectChange(paperClickSelection(selectedIds, hit?.id ?? null, e.shiftKey || e.ctrlKey || e.metaKey));
       }
@@ -3741,6 +3747,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         </svg>
       )}
 
+      {sheetView?.vp && <ViewOverlay {...size} paper={paperView} />}
       {paperGhost && (
         <svg
           className="paper-mview-ghost"

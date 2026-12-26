@@ -575,6 +575,7 @@ import {
 import { CadCanvas } from './components/CadCanvas';
 import { CompareResultsPanel, compareSessionOverlay, type CompareSession } from './components/CompareResultsPanel';
 import type { CompareFileFacts } from '@core/compareOrder';
+import { SheetViewContext, useSheetView } from './components/SheetViewport';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { LayerManager } from './components/LayerManager';
 import { DockHeaderControls, SidePanelEdgeRail, useSidePanelAutoHide } from './components/DockChrome';
@@ -4368,6 +4369,8 @@ export const App: React.FC = () => {
     },
     [currentTab.tabId, mutateTab],
   );
+
+  const sheetView = useSheetView(doc, currentTab.tabId, !!activeCommand || !!selectedIds.size, commitDocChange);
 
   const handleStartPlaceSymbol = useCallback(
     (
@@ -10457,6 +10460,7 @@ export const App: React.FC = () => {
   // next Esc leaves the tool (bank-f-049 #5). The ✕ on the instruction still ends the command at once.
   const handleEscapeKey = useCallback(() => {
     const dialogFirst = windowClosePrompt || closeConfirmState || (dialog && !((dialog === 'parameters' || dialog === 'constraints') && activeCommand));
+    if (!dialogFirst && sheetView?.vp) { sheetView.pick(null); return; }
     const back = !dialogFirst && suspendedStack.length === 0 ? escapeFirstPick(activeCommand, doc) : null;
     if (!back) {
       handleCancel();
@@ -10467,7 +10471,7 @@ export const App: React.FC = () => {
     clearRibbonHighlight();
     setActiveCommand(back);
     if (back.notice) appendLogs([back.notice]);
-  }, [windowClosePrompt, closeConfirmState, dialog, activeCommand, suspendedStack.length, doc, handleCancel, appendLogs]);
+  }, [sheetView, windowClosePrompt, closeConfirmState, dialog, activeCommand, suspendedStack.length, doc, handleCancel, appendLogs]);
 
   const handleEraseSelected = useCallback(() => {
     if (activeCommand || selectedIds.size === 0) return;
@@ -13405,6 +13409,7 @@ export const App: React.FC = () => {
 
   return (
     <UiLanguageProvider lang={uiLang} onChangeLanguage={handleSelectLanguage}>
+    <SheetViewContext.Provider value={sheetView}>
     <div
       className="cad-app"
       data-theme={theme}
@@ -16579,6 +16584,7 @@ export const App: React.FC = () => {
         </div>
       )}
     </div>
+    </SheetViewContext.Provider>
     </UiLanguageProvider>
   );
 };

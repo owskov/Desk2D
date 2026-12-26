@@ -14531,3 +14531,14 @@ div.ribbon-smart-wide {
   font-size: 12px;
   color: var(--amber);
 }
+
+.view-outline { position: absolute; inset: 0; fill: none; stroke: #0284c7; stroke-width: 2; pointer-events: none; }
+.view-scale-card {
+  position: absolute; z-index: 4; width: max-content; max-width: min(280px, 98%);
+  background: var(--bg-panel); color: var(--text); border: 1px solid var(--accent);
+  border-radius: 6px; box-shadow: 0 3px 12px #0004;
+}
+.view-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 5px 8px; font-size: 12px; }
+.view-controls span { flex-basis: 100%; line-height: 1.4; }
+.view-controls [role=status] { border-left: 3px solid #e69312; padding-left: 6px; }
+.view-controls select { max-width: 100%; }
