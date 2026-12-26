@@ -9,6 +9,7 @@ import { dispatchWorkerOrFallback, type CadDocument } from '@core/index';
 import { uiCatalogsFor, type AppLanguage } from '@core/i18n';
 import type { AiLaserProgress } from './aiToLaser';
 import { prepareAiForLaserWithText, type AiLaserTextOptions, type AiLaserTextResult } from './aiLaserText';
+import { checkCutPaths, type CutPathCheck } from './cutPathCheck';
 
 export interface PrepareAiForLaserAsyncOptions {
   /** Abort to stop the job (rejects with a `WorkerAbortError` whose reason is 'cancelled'). */
@@ -34,6 +35,23 @@ export async function prepareAiForLaserAsync(
       dedicatedWorker: true,
       onProgress: opts.onProgress ? (p) => opts.onProgress?.(p as AiLaserProgress) : undefined,
     },
+  );
+  return result;
+}
+
+/**
+ * The check before export (`checkCutPaths`) off the UI thread, the same way: on a large drawing it can take seconds,
+ * and the studio runs it next to every analysis. Where there are no workers it runs directly; the result is the same.
+ */
+export async function checkCutPathsAsync(
+  doc: CadDocument,
+  scopeIds: readonly string[] | null,
+  opts: Pick<PrepareAiForLaserAsyncOptions, 'signal'> = {},
+): Promise<CutPathCheck> {
+  const { result } = await dispatchWorkerOrFallback<CutPathCheck>(
+    { kind: 'cutPathCheck', doc, scopeIds: scopeIds ? [...scopeIds] : null },
+    () => checkCutPaths(doc, scopeIds ? new Set(scopeIds) : null),
+    { timeoutMs: 0, signal: opts.signal, dedicatedWorker: true },
   );
   return result;
 }

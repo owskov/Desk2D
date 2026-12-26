@@ -13,7 +13,7 @@ import {
   type BatchPreviewViewport,
   type BatchProcessContext,
 } from './batch/BatchFileStudio';
-import { prepareAiForLaserAsync } from '../libs/laser/aiLaserAsync';
+import { checkCutPathsAsync, prepareAiForLaserAsync } from '../libs/laser/aiLaserAsync';
 import { batchItemOutputName, type BatchItem, type BatchSource } from '../libs/batch/batchModel';
 import { parseExternalCadFileForNesting } from './nestingFileLoader';
 import { readerUnitsMessage } from '../libs/dxf/unitsText';
@@ -41,7 +41,7 @@ import { useUiI18n } from './UiLanguageContext';
 import { CommitNumberInput } from './NumberInput';
 import { trFmt } from '@core/i18n';
 import { aiLaserApplySummary, plural } from './aiLaserSummary';
-import { checkCutPaths, sheetThicknessMm, type CutPathCheck } from '../libs/laser/cutPathCheck';
+import { sheetThicknessMm, type CutPathCheck } from '../libs/laser/cutPathCheck';
 import { aiLaserLeftOutCount, applyAiLaserKeepingLeftOut } from '../libs/laser/aiLaserText';
 import { AiLaserLeftOutPanel, aiLaserKeptSummary, engraveTextFieldPatch, engraveTextLayersFrom } from './AiLaserLeftOut';
 import {
@@ -814,6 +814,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       const stepText = trFmt("Step {v0} of {v1}", { v0: p.step, v1: p.steps }, lang);
       ctx.reportProgress({ fraction: (run + p.fraction) / runs, text: p.step === 8 ? `${stepText} · ${tr("Stencil bridges")}` : stepText });
     };
+    // The check before export runs in its own worker next to the analysis (seconds on a large drawing).
+    const checkJob = checkCutPathsAsync(parsed.doc, scopeIds, { signal: ctx.signal });
+    checkJob.catch(() => undefined); // a stopped analysis also stops the check; its rejection is not an error
     const res = await prepareAiForLaserAsync(parsed.doc, effectiveOpts, scopeIds, lang, {
       signal: ctx.signal,
       onProgress: progressFor(0),
@@ -840,7 +843,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     const repairedAll = laserHealRepaired(res);
     const repaired = {} as Record<LaserHealRuleId, number>;
     for (const id of LASER_HEAL_RULE_IDS) repaired[id] = healOn && on[id] ? repairedAll[id] : 0;
-    const check = checkCutPaths(parsed.doc, scopeIds ? new Set(scopeIds) : null);
+    const check = await checkJob;
     return {
       result: { res, findings, on, repaired, check },
       warnings: [...parsed.warnings.map((w) => readerUnitsMessage(w, lang)), ...res.warnings],
