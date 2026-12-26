@@ -17,6 +17,7 @@ import {
 } from './types';
 import { tableNameKey } from './tableNames';
 import { scaleEntityForUnits } from './pasteUnits';
+import { switchDimensionOverrides, switchDimStyle } from './dimensionUnits';
 import { estimateTextWidth, leaderTextOrigin, TEXT_ASCENT, TEXT_DESCENT } from './textMetrics';
 import { applyLayerSymbologyOverride } from './xrefLayers';
 import { computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, insertAttributeSlots, makeBaseProps, resolveDimStyle, resolveInsertEntities, scaleEntity, transformAttributeOverrides } from './entityOps';
@@ -635,7 +636,12 @@ export function switchDocumentUnits(
   // block definition scale ONLY position & linear dynamic stretch values (NOT scaleX/scaleY,
   // because the block definition's own geometry is already rescaled by `factor`!).
   const scaleEntityForUnitSwitch = (e: CadEntity): CadEntity => {
-    if (e.type === 'xref') return scaleEntityForUnits(e, factor);
+    if (e.type === 'xref') {
+      const ref = scaleEntityForUnits(e, factor) as XrefEntity;
+      ref.entities = ref.entities.map(child => child.type === 'dimension' ? switchDimensionOverrides(child, doc, targetUnit) : child);
+      return ref;
+    }
+    if (e.type === 'dimension') return switchDimensionOverrides(scaleEntity(e, origin, factor), doc, targetUnit);
     if (e.type === 'insert' && scaledBlockNames.has(e.blockName)) {
       const nextPos = pt(e.position.x * factor, e.position.y * factor);
       const nextDyn = e.dynamicValues
@@ -699,18 +705,7 @@ export function switchDocumentUnits(
     : doc.blocks;
 
   const isImp = targetUnit === 'in' || targetUnit === 'ft';
-  const scaleDimStyle = <T extends typeof doc.dimStyle>(ds: T): T => ({
-    ...ds,
-    textHeight: scaleNum(ds.textHeight),
-    arrowSize: scaleNum(ds.arrowSize),
-    extOffset: scaleNum(ds.extOffset),
-    extExtend: scaleNum(ds.extExtend),
-    ...(ds.tickExtend !== undefined ? { tickExtend: scaleNum(ds.tickExtend) } : {}),
-    ...(ds.lineIncrement !== undefined ? { lineIncrement: scaleNum(ds.lineIncrement) } : {}),
-    ...(ds.multilineWrapWidth !== undefined ? { multilineWrapWidth: scaleNum(ds.multilineWrapWidth) } : {}),
-    precision: isImp || targetUnit === 'm' ? 3 : 2,
-    unitFormat: targetUnit === 'ft' || targetUnit === 'in' ? 4 : 2,
-  });
+  const scaleDimStyle = (ds: typeof doc.dimStyle) => switchDimStyle(ds, fromUnit, targetUnit);
 
   const dimStyle = scaleDimStyle(doc.dimStyle);
   const dimStyles = doc.dimStyles ? doc.dimStyles.map((ds) => scaleDimStyle(ds)) : doc.dimStyles;

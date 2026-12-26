@@ -12,6 +12,8 @@
 import type { BlockDefinition, CadDocument, CadEntity, CadUnit, InsertEntity, Layer } from '../core/types';
 import { createBlankDocument, resolveInsertEntities } from '@core/index';
 import { isValidBlockLibraryParts } from './projectIO';
+import { fitInsertedDimension } from '@core/dimensionUnits';
+import { docUnitToMm } from '@core/paperSheet';
 
 export const MY_BLOCKS_STORAGE_KEY = 'desk2d_my_blocks_v1';
 export const MY_BLOCKS_CHANGED_EVENT = 'desk2d:my-blocks-changed';
@@ -379,7 +381,7 @@ export interface PreparedInsert {
  * A name with different content is replaced (`replace`, every copy in the drawing changes) or the incoming block
  * gets a free name such as FRAME_2 (`keep`, the drawing's own block stays as it is).
  */
-export function prepareInsert(doc: Pick<CadDocument, 'blocks' | 'layers'>, entry: MyBlockEntry, choice: 'replace' | 'keep'): PreparedInsert {
+export function prepareInsert(doc: Pick<CadDocument, 'blocks' | 'layers'> & Partial<Pick<CadDocument, 'settings' | 'dimStyle' | 'dimStyles'>>, entry: MyBlockEntry, choice: 'replace' | 'keep'): PreparedInsert {
   const incoming = entryBlocks(entry);
   const conflicts = new Set(insertConflicts(doc, entry));
   const rename: Record<string, string> = {};
@@ -394,6 +396,10 @@ export function prepareInsert(doc: Pick<CadDocument, 'blocks' | 'layers'>, entry
       : entities.map((e) => {
           const bn = (e as { blockName?: unknown }).blockName;
           let out = e;
+          if (e.type === 'dimension' && doc.settings && doc.dimStyle && entry.unit !== doc.settings.units) {
+            out = fitInsertedDimension(e, entry.unit, { settings: doc.settings, dimStyle: doc.dimStyle, dimStyles: doc.dimStyles },
+              docUnitToMm(entry.unit) / docUnitToMm(doc.settings.units));
+          }
           if ((e.type === 'insert' || e.type === 'leader') && typeof bn === 'string' && rename[bn]) out = { ...e, blockName: rename[bn] } as CadEntity;
           if (out.type === 'xref' && Array.isArray(out.entities)) out = { ...out, entities: renameRefs(out.entities, depth + 1) } as CadEntity;
           return out;

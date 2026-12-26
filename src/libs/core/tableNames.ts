@@ -9,7 +9,8 @@
  * `renameNamedObject` (RENAME) gives a block, layer or style a new name and moves every reference to it in one step.
  */
 
-import type { CadDocument, CadEntity, DimStyle, Layer, LayerSymbologyOverride, TextStyle } from './types';
+import type { CadDocument, CadEntity, CadUnit, DimStyle, Layer, LayerSymbologyOverride, TextStyle } from './types';
+import { fitDimDisplay, fitInsertedDimension } from './dimensionUnits';
 
 /** Locale-independent key: equal for names that differ only in letter case or Unicode composition. */
 export function tableNameKey(name: string): string {
@@ -489,6 +490,8 @@ export function getTableRecord<T>(map: ReadonlyMap<string, T>, name: string): T 
 
 /** The tables Paste carries from another drawing. */
 export interface IncomingTables {
+  /** Present only after geometry was actually converted (never same-tab or unitless paste). */
+  convertedFrom?: CadUnit;
   entities: CadEntity[];
   blocks: CadDocument['blocks'];
   layers: Layer[];
@@ -513,6 +516,16 @@ export interface FittedIncomingTables<T extends IncomingTables> {
  * inside the pasted set itself follow the rule of Open first. The drawing itself never changes here.
  */
 export function fitIncomingTableNames<T extends IncomingTables>(host: CadDocument, incoming: T): FittedIncomingTables<T> {
+  const from = incoming.convertedFrom;
+  if (from && from !== host.settings.units) {
+    const fit = (e: CadEntity) => fitInsertedDimension(e, from, host, 1);
+    incoming = {
+      ...incoming,
+      entities: incoming.entities.map(fit),
+      blocks: Object.fromEntries(Object.entries(incoming.blocks).map(([name, b]) => [name, { ...b, entities: b.entities.map(fit) }])),
+      dimStyles: incoming.dimStyles.map(s => fitDimDisplay(s, from, host)),
+    };
+  }
   // Only what the rename helpers read: the incoming objects and tables, no sheets, states or current names.
   const asDoc = {
     entities: incoming.entities,

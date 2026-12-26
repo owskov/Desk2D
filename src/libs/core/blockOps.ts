@@ -35,6 +35,7 @@ import {
   entityBBox,
   insertAttributeSlots,
   makeBaseProps,
+  resolveDimStyle,
   resolveInsertEntities,
   ResolveInsertOptions,
   stretchParamAxis,
@@ -60,6 +61,7 @@ import { clipboardLinetypesOf, collectLinetypeKeys, planPasteLinetypes } from '.
 import { entityLinetypeFactor } from './linetypeScale';
 import { clipboardUnitsOf, planPasteUnits } from './pasteUnits';
 import type { PlacedXref } from './xrefExchange';
+import { fitInsertedDimension, snapshotDimension } from './dimensionUnits';
 export { resolveBlockAttributeTexts } from './entityOps';
 
 // ============================================================================
@@ -1381,7 +1383,16 @@ function collectSnapshotEntities(
 function snapshotRefDocument(refDoc: CadDocument, host: CadDocument): { entities: CadEntity[]; layers: Layer[] } {
   const nested: Layer[] = [];
   const keepBlockScale = refDoc.settings.units !== host.settings.units && refDoc.settings.linetypeUnits === 'drawing';
+  const factor = planPasteUnits(clipboardUnitsOf(refDoc.settings), host.settings, undefined, 'XATTACH').factor;
   const entities = collectSnapshotEntities(refDoc.entities, refDoc, nested, keepBlockScale);
+  if (factor !== 1) {
+    for (let i = 0; i < entities.length; i++) {
+      const e = entities[i];
+      if (e.type !== 'dimension') continue;
+      const dim = snapshotDimension(e, resolveDimStyle(e, refDoc));
+      entities[i] = fitInsertedDimension(dim, refDoc.settings.units, host, factor);
+    }
+  }
   return { entities, layers: usedLayerTable(entities, refDoc.layers, nested) };
 }
 

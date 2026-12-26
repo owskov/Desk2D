@@ -3,7 +3,6 @@ import type {
   CadDocument,
   CadEntity,
   CadUnit,
-  DimStyle,
   DimensionEntity,
   DrawingSettings,
   HatchEntity,
@@ -12,6 +11,7 @@ import type {
   TextStyle,
 } from './types';
 import { scaleEntity } from './entityOps';
+import { preserveAngle, scaleDimLengths } from './dimensionUnits';
 
 // kopi-enheder-01: objects copied from one drawing keep their real size when they are pasted into a drawing
 // with other units. A drawing whose units were not declared (or not representable) is never converted.
@@ -149,16 +149,6 @@ function scaleBaseUnitMeta<T extends CadEntity>(e: T, f: number): T {
   return e;
 }
 
-/** Length fields of a dimension style or of one dimension's overrides. Ratios, precision and formats stay. */
-function scaleDimLengths<T extends Partial<DimStyle>>(s: T, f: number): T {
-  const out: Partial<DimStyle> = { ...s };
-  for (const k of ['textHeight', 'arrowSize', 'extOffset', 'extExtend', 'lineIncrement', 'tickExtend', 'multilineWrapWidth', 'roundOff', 'toleranceUpper', 'toleranceLower'] as const) {
-    const v = out[k];
-    if (typeof v === 'number') out[k] = v * f;
-  }
-  return out as T;
-}
-
 /**
  * Scale one object by `f` about the origin for a unit change. Inserts move but keep their scale, because the block
  * definitions they use are converted too (new ones) or already belong to the target drawing (existing names).
@@ -190,7 +180,10 @@ export function scaleEntityForUnits(e: CadEntity, f: number): CadEntity {
   if (out.type === 'xref') out.linetypeUnitFactor = (out.linetypeUnitFactor ?? 1) * f;
   if (out.type === 'dimension') {
     const dim = out as DimensionEntity;
-    if (dim.styleOverrides) dim.styleOverrides = scaleDimLengths(dim.styleOverrides, f);
+    if (dim.styleOverrides) {
+      const scaled = scaleDimLengths(dim.styleOverrides, f);
+      dim.styleOverrides = dim.dimType === 'angular' ? preserveAngle(dim, scaled).styleOverrides : scaled;
+    }
   } else if (out.type === 'hatch') {
     const h = out as HatchEntity;
     if (h.gapTolerance !== undefined) h.gapTolerance *= Math.abs(f);
@@ -232,6 +225,7 @@ export function scaleBlockForUnits(blk: BlockDefinition, f: number): BlockDefini
 }
 
 export interface UnitScalablePayload {
+  units?: ClipboardUnits;
   entities: CadEntity[];
   blocks: Record<string, BlockDefinition>;
   textStyles: NonNullable<CadDocument['textStyles']>;
@@ -248,6 +242,7 @@ export function scalePayloadForUnits<P extends UnitScalablePayload>(payload: P, 
   const scaleTextStyle = (ts: TextStyle): TextStyle => (ts.height > 0 ? { ...ts, height: ts.height * f } : ts);
   return {
     ...payload,
+    ...(payload.units?.declared ? { convertedFrom: payload.units.units } : {}),
     entities: payload.entities.map((e) => scaleEntityForUnits(e, f)),
     blocks: Object.fromEntries(Object.entries(payload.blocks).map(([name, blk]) => [name, scaleBlockForUnits(blk, f)])),
     textStyles: payload.textStyles.map(scaleTextStyle),
