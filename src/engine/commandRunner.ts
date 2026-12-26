@@ -93,6 +93,7 @@ import {
   divideOrMeasureEntity,
   divideOrMeasureWithBlock,
   effectiveLinearRotation,
+  ordinateMeasurement,
   baselineDimensionSpacing,
   newLinearDimensionAxis,
   entityBBox,
@@ -7916,7 +7917,7 @@ function handleCommandPointInner(
         return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'DIMORDINATE Specify leader endpoint (horizontal=Y, vertical=X):' } };
       }
       const dimLayer = newDimLayer(doc, state.name);
-      const rawDim: DimensionEntity = {
+      const baseDim: DimensionEntity = {
         ...base(),
         layer: dimLayer.layer,
         type: 'dimension',
@@ -7926,6 +7927,10 @@ function handleCommandPointInner(
         textPos: worldPt,
         ...ordinateUcsFrame(doc),
         ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
+      };
+      const rawDim: DimensionEntity = {
+        ...baseDim,
+        ordinateAxis: ordinateMeasurement(baseDim).isY ? 'y' : 'x',
       };
       const ent = bindDimensionAssociations(rawDim, doc, 1e-2);
       return {

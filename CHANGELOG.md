@@ -86,6 +86,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Ordinate dimensions (`DIMORDINATE`) now keep their X or Y axis after stretching, dragging grips, or other edits.** Previously, stretching a feature point without its text could flip an X ordinate to Y (and save the wrong axis to `.f2d`, DXF, DWG, and PDF), and dragging the feature grip could miss the feature point. The axis is now stored when the dimension is created, locked in when older `.f2d` files are opened, and kept across edits and file round-trips.
 - Rename a sheet from its tab or the Sheets dialog. One Undo restores its name and automatic title. A title you typed stays the same. PDF bookmarks follow sheet names, and FIELD offers Sheet name in all supported languages.
 
 - **Dog-bones** now stay on the part when you move, copy or nest it. Loose lines and arcs become one closed outline. Undo restores the original pieces. A matching router bit reaches the corners without tiny reverse arcs. CNC / CAM Studio reopens after the step and asks you to check the job again.

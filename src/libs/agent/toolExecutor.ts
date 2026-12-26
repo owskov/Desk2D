@@ -740,6 +740,11 @@ function buildEntityFromSpec(
       const textPos = parseOptionalPoint(raw.textPos, `entities[${idx}].textPos`) ?? (vertical
         ? { x: Math.max(p1.x, p2.x) + defaultOffset, y: (p1.y + p2.y) * 0.5 }
         : { x: (p1.x + p2.x) * 0.5, y: Math.max(p1.y, p2.y) + defaultOffset });
+      const ordinateAxis: 'x' | 'y' | undefined = dimType === 'ordinate'
+        ? (raw.ordinateAxis === 'x' || raw.ordinateAxis === 'y'
+          ? raw.ordinateAxis
+          : (Math.abs(textPos.x - p1.x) > Math.abs(textPos.y - p1.y) ? 'y' : 'x'))
+        : undefined;
       return {
         ...base,
         type: 'dimension',
@@ -749,6 +754,7 @@ function buildEntityFromSpec(
         ...(p3 ? { p3 } : {}),
         textPos,
         ...(linearDir ? { linearDir } : {}),
+        ...(ordinateAxis ? { ordinateAxis } : {}),
         ...(typeof raw.textOverride === 'string' && raw.textOverride.length > 0 ? { textOverride: raw.textOverride } : {}),
         ...(typeof raw.styleName === 'string' && raw.styleName.trim() ? { styleName: raw.styleName.trim() } : {}),
       };

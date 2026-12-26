@@ -10,6 +10,7 @@ import {
   CUSTOM_PROPERTY_MAX_VALUE_LEN,
   MAX_CAMERA_ZOOM,
   MIN_CAMERA_ZOOM,
+  ordinateMeasurement,
   sanitizeCustomProperties,
   sanitizeRegionCurves,
   upgradeLegacyAttributeKeys,
@@ -544,6 +545,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         (e.p3 === undefined || isValidPoint(e.p3)) &&
         (e.jogPoint === undefined || isValidPoint(e.jogPoint)) &&
         (e.userTextPos === undefined || isValidPoint(e.userTextPos)) &&
+        (e.ordinateAxis === undefined || e.ordinateAxis === 'x' || e.ordinateAxis === 'y') &&
         (e.ordinateOrigin === undefined || isValidPoint(e.ordinateOrigin)) &&
         (e.ordinateRotation === undefined || isFiniteNum(e.ordinateRotation)) &&
         (e.ordinatePlain === undefined || typeof e.ordinatePlain === 'boolean') &&
@@ -1353,6 +1355,10 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
   const sanitizeEntityList = (list: CadDocument['entities']): CadDocument['entities'] => {
     let changed = false;
     const out = list.map((ent) => {
+      if (ent.type === 'dimension' && ent.dimType === 'ordinate' && ent.ordinateAxis === undefined) {
+        changed = true;
+        return { ...ent, ordinateAxis: ordinateMeasurement(ent).isY ? ('y' as const) : ('x' as const) };
+      }
       if (ent.type === 'region' && 'curves' in ent && ent.curves !== undefined) {
         const clean = sanitizeRegionCurves(ent.curves, ent.loops);
         changed = true;
