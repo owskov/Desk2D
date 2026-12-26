@@ -1352,7 +1352,7 @@
       "tips": [
         "Todas las herramientas funcionan de ambos modos: selecciona objetos primero y haz clic en el botón, o haz clic primero en el botón y designa los objetos en el lienzo cuando te lo pida.",
         "Calibrar escala nunca escala todo el dibujo en silencio: elige objetos (o Todo el dibujo explícitamente) y confirma el resultado previsualizado con Aplicar.",
-        "Simplificar curvas pide una tolerancia en la unidad del dibujo y muestra la línea nueva sobre la anterior con el número de puntos antes y después. Escriba otro valor para probarlo; Intro aplica y Esc no cambia nada. La línea nueva nunca queda más lejos de la anterior que la tolerancia; las esquinas, los arcos reales y los bordes compartidos con otras líneas se mantienen.",
+        "Simplificar curvas pide una tolerancia en la unidad del dibujo y muestra la línea nueva sobre la anterior con el número de puntos antes y después. Escriba otro valor para probarlo; Enter aplica y Esc no cambia nada. La línea nueva nunca queda más lejos de la anterior que la tolerancia; las esquinas, los arcos reales y los bordes compartidos con otras líneas se mantienen.",
         "Editar spline previsualiza una aproximación de ajuste y muestra cuántos pinzamientos de edición necesita antes de aplicarla. Cancelar conserva los vértices de control originales.",
         "Proyección isométrica y Copiar anidado siguen al ratón como vista previa fantasma: haz clic para colocar o pulsa Enter para situar la proyección junto al original."
       ]

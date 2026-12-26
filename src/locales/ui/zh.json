@@ -11030,6 +11030,6 @@
   "cmd.history::SIMPLIFYCURVES: Simplified {changed} of {count} polylines: {before} → {after} points, at most {deviation} {unit} from the old line (Ctrl+Z to undo).": "SIMPLIFYCURVES：已简化 {count} 条多段线中的 {changed} 条：{before} → {after} 个点，距原线最多 {deviation} {unit}（按 Ctrl+Z 可撤销）。",
   "cmd.history::SIMPLIFYCURVES: Cancelled — nothing changed.": "SIMPLIFYCURVES：已取消——未作任何更改。",
   "cmd.history::SIMPLIFYCURVES: Type a tolerance greater than 0 in drawing units (e.g. 0.1), or press Enter to apply.": "SIMPLIFYCURVES：请输入大于 0 的公差（图形单位，例如 0.1），或按 Enter 应用。",
-  "prompt.simplifycurves.pointsWithin": "在 {v2} {t0} 内：{v0} → {v1} 个点。输入其他公差，或按 Enter 应用：",
-  "prompt.simplifycurves.nothingWithin": "在 {v0} {t0} 内无可删除的点。输入更大的公差，或按 Enter 结束："
+  "prompt.simplifycurves.pointsWithin": "在 {t0} {t1} 内：{v0} → {v1} 个点。输入其他公差，或按 Enter 应用：",
+  "prompt.simplifycurves.nothingWithin": "在 {t0} {t1} 内无可删除的点。输入更大的公差，或按 Enter 结束："
 }

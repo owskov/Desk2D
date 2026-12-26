@@ -743,11 +743,13 @@ function simplifyPreview(doc: CadDocument, ids: string[], tolerance: number): Co
     previewSources: doc.entities.filter((e) => plan.changed.has(e.id)),
   };
   const tol = tolText(tolerance);
+  const before = plan.pointsBefore;
+  const after = plan.pointsAfter;
   if (plan.changed.size > 0) {
     return {
       nextState: {
         ...base,
-        prompt: `SIMPLIFYCURVES: ${plan.pointsBefore} → ${plan.pointsAfter} points within ${tol} ${unit}. Type another tolerance, or press Enter to apply:`,
+        prompt: `SIMPLIFYCURVES: ${before} → ${after} points within ${tol} ${unit}. Type another tolerance, or press Enter to apply:`,
         options: [{ label: 'Apply', keyword: 'APPLY' }, ...simplifyChips(doc, tolerance)],
       },
       logs: [

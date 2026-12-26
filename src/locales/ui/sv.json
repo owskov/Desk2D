@@ -10962,6 +10962,6 @@
   "cmd.history::SIMPLIFYCURVES: Simplified {changed} of {count} polylines: {before} → {after} points, at most {deviation} {unit} from the old line (Ctrl+Z to undo).": "SIMPLIFYCURVES: Förenklade {changed} av {count} polylinjer: {before} → {after} punkter, högst {deviation} {unit} från den gamla linjen (Ctrl+Z ångrar).",
   "cmd.history::SIMPLIFYCURVES: Cancelled — nothing changed.": "SIMPLIFYCURVES: Avbrutet — inget ändrades.",
   "cmd.history::SIMPLIFYCURVES: Type a tolerance greater than 0 in drawing units (e.g. 0.1), or press Enter to apply.": "SIMPLIFYCURVES: Skriv en tolerans större än 0 i ritningens enhet (t.ex. 0.1), eller tryck Enter för att genomföra.",
-  "prompt.simplifycurves.pointsWithin": "{v0} → {v1} punkter inom {v2} {t0}. Skriv en annan tolerans, eller tryck Enter för att genomföra:",
-  "prompt.simplifycurves.nothingWithin": "Inget att ta bort inom {v0} {t0}. Skriv en större tolerans, eller tryck Enter för att avsluta:"
+  "prompt.simplifycurves.pointsWithin": "{v0} → {v1} punkter inom {t0} {t1}. Skriv en annan tolerans, eller tryck Enter för att genomföra:",
+  "prompt.simplifycurves.nothingWithin": "Inget att ta bort inom {t0} {t1}. Skriv en större tolerans, eller tryck Enter för att avsluta:"
 }

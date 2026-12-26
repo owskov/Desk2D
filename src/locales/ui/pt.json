@@ -10962,6 +10962,6 @@
   "cmd.history::SIMPLIFYCURVES: Simplified {changed} of {count} polylines: {before} → {after} points, at most {deviation} {unit} from the old line (Ctrl+Z to undo).": "SIMPLIFYCURVES: {changed} de {count} polilinhas simplificadas: {before} → {after} pontos, no máximo {deviation} {unit} da linha antiga (Ctrl+Z para desfazer).",
   "cmd.history::SIMPLIFYCURVES: Cancelled — nothing changed.": "SIMPLIFYCURVES: Cancelado — nada foi alterado.",
   "cmd.history::SIMPLIFYCURVES: Type a tolerance greater than 0 in drawing units (e.g. 0.1), or press Enter to apply.": "SIMPLIFYCURVES: Digite uma tolerância maior que 0 nas unidades do desenho (ex.: 0.1) ou pressione Enter para aplicar.",
-  "prompt.simplifycurves.pointsWithin": "{v0} → {v1} pontos dentro de {v2} {t0}. Digite outra tolerância ou pressione Enter para aplicar:",
-  "prompt.simplifycurves.nothingWithin": "Nada a remover dentro de {v0} {t0}. Digite uma tolerância maior ou pressione Enter para terminar:"
+  "prompt.simplifycurves.pointsWithin": "{v0} → {v1} pontos dentro de {t0} {t1}. Digite outra tolerância ou pressione Enter para aplicar:",
+  "prompt.simplifycurves.nothingWithin": "Nada a remover dentro de {t0} {t1}. Digite uma tolerância maior ou pressione Enter para terminar:"
 }

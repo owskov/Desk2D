@@ -10941,7 +10941,7 @@
   "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "{v0} teksten op markeerlagen worden niet gesneden: CNC / CAM snijdt alleen lijnen. Zet ze om in lijnen met TXTEXP, of schrijf ze als graveertekst (ENGRAVETEXT).",
   "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "Snijdt 1 kerf-baan uit CNC / CAM ({v0} {v1} snedebreedte) in plaats van de omtrek. De snedebreedte die hier staat, wordt er niet nog eens bij opgeteld.",
   "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Snijdt {v2} kerf-banen uit CNC / CAM ({v0} {v1} snedebreedte) in plaats van hun omtrekken. De snedebreedte die hier staat, wordt er niet nog eens bij opgeteld.",
-  "powerEditWhen::Smooth jagged lines with too many points (scans, PDF or supplier files) within a tolerance you choose; the preview shows the result first.": "Maakt hoekige lijnen met te veel punten (scans, PDF of leveranciersbestanden) glad binnen een tolerantie die u kiest; de voorvertoning toont eerst het resultaat.",
+  "powerEditWhen::Smooth jagged lines with too many points (scans, PDF or supplier files) within a tolerance you choose; the preview shows the result first.": "Maakt hoekige lijnen met te veel punten (scans, PDF of leveranciersbestanden) glad binnen een tolerantie die je kiest; de voorvertoning toont eerst het resultaat.",
   "cmd.history::SIMPLIFYCURVES: 1 associative hatch follows the new outline.": "SIMPLIFYCURVES: 1 associatieve arcering volgt de nieuwe omtrek.",
   "cmd.history::SIMPLIFYCURVES: {count} associative hatches follow the new outlines.": "SIMPLIFYCURVES: {count} associatieve arceringen volgen de nieuwe omtrekken.",
   "cmd.history::SIMPLIFYCURVES: 1 dimension is attached — its points stay, so it keeps its value.": "SIMPLIFYCURVES: 1 maat is gekoppeld — de punten blijven, dus de waarde blijft gelijk.",
@@ -10962,6 +10962,6 @@
   "cmd.history::SIMPLIFYCURVES: Simplified {changed} of {count} polylines: {before} → {after} points, at most {deviation} {unit} from the old line (Ctrl+Z to undo).": "SIMPLIFYCURVES: {changed} van {count} polylijnen vereenvoudigd: {before} → {after} punten, hooguit {deviation} {unit} van de oude lijn (Ctrl+Z om ongedaan te maken).",
   "cmd.history::SIMPLIFYCURVES: Cancelled — nothing changed.": "SIMPLIFYCURVES: Geannuleerd — niets gewijzigd.",
   "cmd.history::SIMPLIFYCURVES: Type a tolerance greater than 0 in drawing units (e.g. 0.1), or press Enter to apply.": "SIMPLIFYCURVES: Typ een tolerantie groter dan 0 in tekeningeenheden (bijv. 0.1), of druk op Enter om toe te passen.",
-  "prompt.simplifycurves.pointsWithin": "{v0} → {v1} punten binnen {v2} {t0}. Typ een andere tolerantie, of druk op Enter om toe te passen:",
-  "prompt.simplifycurves.nothingWithin": "Niets weg te halen binnen {v0} {t0}. Typ een grotere tolerantie, of druk op Enter om te stoppen:"
+  "prompt.simplifycurves.pointsWithin": "{v0} → {v1} punten binnen {t0} {t1}. Typ een andere tolerantie, of druk op Enter om toe te passen:",
+  "prompt.simplifycurves.nothingWithin": "Niets weg te halen binnen {t0} {t1}. Typ een grotere tolerantie, of druk op Enter om te stoppen:"
 }
