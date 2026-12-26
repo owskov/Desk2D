@@ -7752,6 +7752,68 @@ body {
 /* bank-f-047: the technical category stays on the line, quieter than the advice. */
 .file-open-notice__detail { font-size: 12px; }
 .file-open-notice .sw-update-banner__btn { padding: 3px 10px; }
+/* A message from Desk2D to selected versions: a card floating over the lower left corner of the drawing area,
+   just above the command line. It takes no layout space, so the drawing never jumps or shrinks when it appears.
+   Anything the user opens or causes (command outcome strip, docked flyouts, history drawer, autocomplete, menus)
+   draws over it. The message waits while the history drawer is open. */
+.app-message-notice {
+  position: absolute;
+  left: var(--app-message-left, 44px);
+  bottom: calc(100% + var(--app-message-bottom, 6px));
+  z-index: 21;
+  width: var(--app-message-width, min(440px, calc(100% - 56px)));
+  max-width: none;
+  max-height: min(40vh, var(--app-message-height, 40vh));
+  overflow: auto;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  border-color: var(--accent);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.cad-cli[data-expanded="true"] > .app-message-notice,
+.app-message-notice[hidden] { display: none; }
+.app-message-notice > * { flex: none; min-width: 0; }
+.app-message-notice .sw-update-banner__btn { white-space: normal; max-width: 100%; overflow-wrap: anywhere; }
+.app-message-notice .sw-update-banner__btn--primary:hover {
+  background: var(--accent-strong);
+}
+/* Alt+M moves focus programmatically, even just after a mouse click. */
+.app-message-notice .sw-update-banner__btn:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+@media (max-width: 720px) {
+  /* Leave room for actions on short canvases at high zoom. */
+  .cad-cli > .app-message-notice {
+    padding: 4px 8px;
+    gap: 3px;
+  }
+  .cad-cli > .app-message-notice .sw-update-banner__text { gap: 0; }
+  .cad-cli > .app-message-notice .sw-update-banner__actions { gap: 4px; }
+  .cad-cli > .app-message-notice .sw-update-banner__btn { padding-inline: 5px; }
+}
+/* Scroll the message independently so the actions stay in sight on short canvases. */
+.app-message-notice .sw-update-banner__text {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 1.5em;
+  overflow: auto;
+  gap: 2px;
+}
+.app-message-notice .sw-update-banner__text > * { flex: none; }
+.app-message-notice .sw-update-banner__actions { flex-wrap: wrap; justify-content: flex-start; }
+.app-message-notice__from { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-dim); }
+.app-message-notice__keys {
+  font: inherit;
+  padding: 0 5px;
+  border: 1px solid var(--border-bright);
+  border-radius: 4px;
+}
+.app-message-notice__title { font-size: 14px; }
 
 /* The drawing error stays a full-width card above the history. The F2 drawer and the
    shared tools open above it with a shorter height, so neither covers the card. */
@@ -12595,8 +12657,61 @@ div.ribbon-smart-wide {
   .sheet-preview { flex: 0 0 45%; }
 }
 .modal-card.modal-plot {
-  width: min(920px, 94vw);
+  width: min(940px, 94vw);
   max-height: 90vh;
+}
+
+.modal-card.modal-plot .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 12px 14px;
+}
+
+.modal-card.modal-plot .modal-footer {
+  flex-shrink: 0;
+}
+
+.plot-source-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.plot-source-label {
+  font-size: 11px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.plot-source-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.plot-source-pills .mini-btn {
+  flex: 0 0 auto;
+}
+
+.plot-pen-table-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.plot-pen-table-label {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.plot-pen-table-row > .mini-btn {
+  flex: 0 0 auto;
+  height: 28px;
 }
 
 .plot-modal-split {
@@ -12673,7 +12788,8 @@ div.ribbon-smart-wide {
 .plot-precheck-chip:has(.plot-precheck-items),
 .plot-precheck-chip.plot-sheet-fit,
 .plot-precheck-chip.plot-nothing-to-print,
-.plot-precheck-chip.plot-viewport-issue {
+.plot-precheck-chip.plot-viewport-issue,
+.plot-precheck-chip.plot-tiled-warning {
   flex-wrap: wrap;
 }
 
@@ -12687,7 +12803,8 @@ div.ribbon-smart-wide {
 
 .plot-precheck-chip.plot-sheet-fit > span:first-child,
 .plot-precheck-chip.plot-nothing-to-print > span:first-child,
-.plot-precheck-chip.plot-viewport-issue > span:first-child {
+.plot-precheck-chip.plot-viewport-issue > span:first-child,
+.plot-precheck-chip.plot-tiled-warning > span:first-child {
   flex: 1 1 100%;
   min-width: 0;
   overflow-wrap: break-word;

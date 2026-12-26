@@ -401,7 +401,7 @@ export function checkDimLegibility(doc: CadDocument, layout: LayoutConfig, plotA
   }
   const scales = plotScalesForLayout(doc, layout, plotArea);
   if (!scales.length) return null;
-  const { doc: areaDoc, windowBox } = !layout.viewports?.length ? resolvePlotArea(doc, plotArea) : { doc, windowBox: undefined };
+  const { doc: areaDoc, windowBox } = (!layout.viewports?.length || layout.tiledPrint) ? resolvePlotArea(doc, plotArea) : { doc, windowBox: undefined };
   const filterWindow = (items: DimSizing[]) =>
     items.filter((s) => {
       if (!windowBox) return true;
