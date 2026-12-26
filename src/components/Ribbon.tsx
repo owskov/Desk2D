@@ -392,6 +392,9 @@ interface RibbonProps {
   onOpenTemplateFile?: () => void;
   onLoadSample: (which: 'floorplan' | 'flange') => void;
   onOpenFile: () => void;
+  /** File ▾: Recent Drawings and own templates (browser edition). */
+  fileMenuRecent?: (close: () => void) => React.ReactNode;
+  fileMenuMyTemplates?: (close: () => void) => React.ReactNode;
   onSaveProject: () => void;
   onOpenSaveAs: () => void;
   onSaveAll: () => void;
@@ -2064,6 +2067,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         onCloseOtherTabs={props.onCloseOtherTabs}
         onCloseSavedTabs={props.onCloseSavedTabs}
         onCloseAllTabs={props.onCloseAllTabs}
+        renderRecent={props.fileMenuRecent}
+        renderMyTemplates={props.fileMenuMyTemplates}
       />
       {tabMenuOpen && tabMenuPos && props.onUpdateHiddenRibbonTabs && (
         <div

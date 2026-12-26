@@ -1408,6 +1408,8 @@ export interface LayoutConfig {
   author: string;
   drawingNumber: string;
   revision: string;
+  /** The material of a workshop drawing ("S235JR, 3 mm"), shown in the title block. Only on the sheet: never in Model. */
+  material?: string;
   /** The title a reader or dialog filled in by itself (the file or drawing name). A title equal to it is not one the user typed. */
   autoTitle?: string;
   /** Multiple custom Paper Space viewports (MVIEW) */
