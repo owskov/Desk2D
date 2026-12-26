@@ -816,8 +816,8 @@ const UNDO_LABEL_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExp
   [/^Clean & prepare$/, 'Clean & prepare', []],
   [/^Point style$/, 'Point style', []],
   [/^Point size$/, 'Point size', []],
-  // maal-paa-valgt-lag-01: the layer for new dimensions (Dim Styles) and the one-click move in the result banner.
-  [/^(Layer for new dimensions|Move to current layer)$/, (m) => m[1], ['']],
+  // maal-paa-valgt-lag-01 / rumareal-doeraabning-01: one-click result banner actions with their own Undo label.
+  [/^(Layer for new dimensions|Move to current layer|Include next room)$/, (m) => m[1], ['']],
   [/^(Section Style|Text Style|Apply Text Style|Dim Style|Active Dim Style|Apply Dim Style): (.*)$/s, (m) => `${m[1]}: {name}`, ['', 'name']],
   [/^Spell: (".*") → (".*")$/s, 'Spell: {from} → {to}', ['from', 'to']],
   [/^Overkill \((\d+)\)$/, 'Overkill ({count})', ['count']],
