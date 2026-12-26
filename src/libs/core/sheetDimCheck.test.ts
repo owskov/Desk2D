@@ -117,6 +117,23 @@ describe('dimension check per sheet (Publish and Plot)', () => {
     expect(checkDimLegibility(later, sheetOf(later, 's2'))).toMatchObject({ status: 'tooSmall', tooSmall: 1 });
   });
 
+  it('does not call a sheet spoiled that was already hard to read and only gets better', () => {
+    const doc = twoSheets();
+    // Tiny arrows: sheet 1 (1:1) needs only bigger arrows. Sheet 2 (1:5) already prints 0.7 mm text, which the
+    // arrow fix leaves alone, and its arrows grow too: that is not a reason to refuse the fix on sheet 1.
+    doc.dimStyle = { ...doc.dimStyle, arrowSize: 0.2 };
+    const p = plan(doc, 's1')!;
+    expect(p.kind).toBe('style');
+    if (p.kind !== 'style') return;
+    expect(p.effects).toHaveLength(1);
+    expect(p.effects[0]).toMatchObject({ name: 'Sheet 2 Frame', scale: 5, what: 'arrows', ok: true });
+    expect(p.effects[0].afterMm).toBeGreaterThan(p.effects[0].beforeMm);
+    const fixed = applyDimScalePatch(doc, p.patch);
+    expect(fixed.dimStyle.textHeight).toBe(3.5);
+    expect(fixed.dimStyle.arrowSize).toBeGreaterThanOrEqual(1.8);
+    expect(textOn(fixed, 's2')).toEqual([0.7, 0.7]);
+  });
+
   it('keeps the usual style fix when the other sheets stay legible, and names them', () => {
     const doc = twoSheets();
     // Sheet 1 at 1:2 instead of 1:1: the style fix (5) would give 8.75 mm there, a shared 3 suits both.

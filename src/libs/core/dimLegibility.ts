@@ -756,6 +756,15 @@ export type DimFixPlan =
 
 const legibleText = (mm: number) => !Number.isFinite(mm) || (mm >= MIN_PRINTED_DIM_TEXT_MM - EPS && mm <= MAX_PRINTED_DIM_TEXT_MM + EPS);
 const arrowsNotHuge = (mm: number) => !Number.isFinite(mm) || mm <= MAX_PRINTED_DIM_ARROW_MM + EPS;
+/** How far printed text is from the legible range: 1 inside it, else the factor it is off by. */
+const textOff = (mm: number) => (!Number.isFinite(mm) || mm <= 0 ? 1 : mm < MIN_PRINTED_DIM_TEXT_MM ? MIN_PRINTED_DIM_TEXT_MM / mm : mm > MAX_PRINTED_DIM_TEXT_MM ? mm / MAX_PRINTED_DIM_TEXT_MM : 1);
+/**
+ * Does a fix spoil this dimension on another sheet? Only when it ends up unreadable and the fix moved it further
+ * from readable: a sheet that was already hard to read and gets better (or is left alone) is not spoiled by it.
+ */
+const spoiled = (before: DimSizing, after: DimSizing) =>
+  (!legibleText(after.textMm) && textOff(after.textMm) > textOff(before.textMm) * (1 + 1e-6)) ||
+  (!arrowsNotHuge(after.arrowMm) && after.arrowMm > before.arrowMm + EPS);
 
 function dimIndex(doc: CadDocument): Map<string, DimensionEntity> {
   const m = new Map<string, DimensionEntity>();
@@ -779,7 +788,7 @@ function effectsOf(doc: CadDocument, candidate: CadDocument, others: readonly Ot
       .filter(({ before, after }) => Math.abs(after.textMm - before.textMm) > 1e-9 || Math.abs(after.arrowMm - before.arrowMm) > 1e-9);
     if (!changed.length) continue;
     const textChanged = changed.filter(({ before, after }) => Math.abs(after.textMm - before.textMm) > 1e-9 && Number.isFinite(after.textMm));
-    const bad = changed.filter(({ after }) => !legibleText(after.textMm) || !arrowsNotHuge(after.arrowMm));
+    const bad = changed.filter(({ before, after }) => spoiled(before, after));
     const pool = bad.length ? bad : textChanged.length ? textChanged : changed;
     const what: 'text' | 'arrows' = textChanged.length ? 'text' : 'arrows';
     const val = (x: (typeof changed)[number]) => (what === 'text' ? x.after.textMm : x.after.arrowMm);
