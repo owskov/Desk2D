@@ -2737,6 +2737,49 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   };
 
   const activeTabDomId = activeSheetIdx === 'all' ? 'nest-tab-all' : `nest-tab-${activeSheetIdx}`;
+
+  // Sheet tab strip (nesting-tal-finpuds-01): arrows when tabs are hidden, and the active tab scrolled into view.
+  const sheetTabsRef = useRef<HTMLDivElement | null>(null);
+  const [tabsOverflow, setTabsOverflow] = useState<{ prev: boolean; next: boolean }>({ prev: false, next: false });
+  const updateTabsOverflow = useCallback(() => {
+    const el = sheetTabsRef.current;
+    if (!el) return;
+    const prev = el.scrollLeft > 1;
+    const next = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setTabsOverflow((cur) => (cur.prev === prev && cur.next === next ? cur : { prev, next }));
+  }, []);
+  useEffect(() => {
+    const el = sheetTabsRef.current;
+    if (!el) return undefined;
+    updateTabsOverflow();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateTabsOverflow) : null;
+    ro?.observe(el);
+    el.addEventListener('scroll', updateTabsOverflow, { passive: true });
+    return () => {
+      ro?.disconnect();
+      el.removeEventListener('scroll', updateTabsOverflow);
+    };
+  }, [updateTabsOverflow, previewResult?.sheets.length]);
+  useEffect(() => {
+    const el = sheetTabsRef.current;
+    const tab = el ? document.getElementById(activeTabDomId) : null;
+    if (!el || !tab) return;
+    // Scroll only the strip, never the dialog around it.
+    const left = tab.offsetLeft - el.offsetLeft;
+    if (left < el.scrollLeft) el.scrollTo({ left: Math.max(0, left - 8) });
+    else if (left + tab.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollTo({ left: left + tab.offsetWidth - el.clientWidth + 8 });
+    updateTabsOverflow();
+  }, [activeTabDomId, previewResult?.sheets.length, updateTabsOverflow]);
+  const scrollSheetTabs = (dir: -1 | 1) => {
+    const el = sheetTabsRef.current;
+    if (el) el.scrollBy({ left: dir * Math.max(120, el.clientWidth * 0.7) });
+  };
+  // Clicking a row of identical sheets marks all of its sheets in the tab strip.
+  const activeGroupSheets = useMemo(() => {
+    if (activeSheetIdx === 'all' || !sheetOverview) return null;
+    const row = sheetOverview.rows.find((r) => r.sheetIndices.includes(activeSheetIdx));
+    return row && row.sheetCount > 1 ? new Set(row.sheetIndices) : null;
+  }, [activeSheetIdx, sheetOverview]);
   const focusedVisibleIdx = focusedCell ? visibleParts.findIndex((p) => p.id === focusedCell.partId) : -1;
   const canFillDown = focusedVisibleIdx >= 0 && focusedVisibleIdx < visibleParts.length - 1;
   const fillBtnLabel = __tr(focusedCell?.col === 'rot' ? '↓ Fill Rot' : focusedCell?.col === 'qty' ? '↓ Fill Qty' : '↓ Fill');
@@ -4396,7 +4439,21 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
             {/* Sheet Tabs + Viewport Toolbar */}
             <div className="nest-preview-toolbar">
-              <div className="nest-sheet-tabs" role="tablist" aria-label={__tr("Nested Sheets")}>
+              <div className="nest-sheet-tabs-wrap">
+              {(tabsOverflow.prev || tabsOverflow.next) && (
+                <button
+                  type="button"
+                  className="mini-btn nest-tabs-arrow"
+                  data-testid="nest-tabs-prev"
+                  disabled={!tabsOverflow.prev}
+                  onClick={() => scrollSheetTabs(-1)}
+                  aria-label={__tr('Earlier sheets', 'nestOverview')}
+                  title={__tr('Earlier sheets', 'nestOverview')}
+                >
+                  ‹
+                </button>
+              )}
+              <div className="nest-sheet-tabs" role="tablist" aria-label={__tr("Nested Sheets")} ref={sheetTabsRef}>
                 {(previewResult?.sheets ?? []).map((sh, tabIdx) => (
                   <button
                     key={sh.sheetIndex}
@@ -4406,7 +4463,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     aria-selected={activeSheetIdx === sh.sheetIndex}
                     aria-controls="nest-sheet-tabpanel"
                     tabIndex={activeSheetIdx === sh.sheetIndex ? 0 : -1}
-                    className={`nest-sheet-tab ${activeSheetIdx === sh.sheetIndex ? 'active' : ''}`}
+                    data-in-group={activeGroupSheets?.has(sh.sheetIndex) ? 'true' : undefined}
+                    className={`nest-sheet-tab ${activeSheetIdx === sh.sheetIndex ? 'active' : ''}${activeGroupSheets?.has(sh.sheetIndex) ? ' in-group' : ''}`}
                     onClick={() => setActiveSheetIdx(sh.sheetIndex)}
                     onKeyDown={(e) => handleSheetTabKeyDown(e, tabIdx)}
                   >
@@ -4433,6 +4491,20 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     {__tr("All (")}{previewResult?.sheetsUsed})
                   </button>
                 )}
+              </div>
+              {(tabsOverflow.prev || tabsOverflow.next) && (
+                <button
+                  type="button"
+                  className="mini-btn nest-tabs-arrow"
+                  data-testid="nest-tabs-next"
+                  disabled={!tabsOverflow.next}
+                  onClick={() => scrollSheetTabs(1)}
+                  aria-label={__tr('More sheets', 'nestOverview')}
+                  title={__tr('More sheets', 'nestOverview')}
+                >
+                  ›
+                </button>
+              )}
               </div>
               <div className="nest-view-controls">
                 <button

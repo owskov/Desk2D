@@ -6217,12 +6217,27 @@ body {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
+/* Tab strip with ‹ › arrows when tabs are hidden (nesting-tal-finpuds-01). */
+.nest-sheet-tabs-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.nest-studio-modal .mini-btn.nest-tabs-arrow {
+  flex-shrink: 0;
+  min-width: 24px;
+  padding: 2px 6px;
+  font-size: 15px;
+  line-height: 1;
+}
 .nest-sheet-tabs {
   display: flex;
   align-items: center;
   gap: 4px;
   flex-wrap: nowrap;
-  flex: 1 1 200px;
+  flex: 1 1 auto;
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
@@ -6250,6 +6265,12 @@ body {
   border-color: var(--accent);
   color: var(--accent);
   font-weight: 600;
+}
+/* The other sheets of the chosen row of identical sheets. */
+.nest-sheet-tab.in-group:not(.active) {
+  border-color: var(--accent);
+  border-style: dashed;
+  color: var(--text-main);
 }
 .nest-view-controls {
   display: flex;

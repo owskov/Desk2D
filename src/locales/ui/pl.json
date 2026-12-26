@@ -10812,6 +10812,8 @@
   "nestOverview::parts": "części",
   "nestOverview::sheet": "arkusz",
   "nestOverview::sheets": "arkuszy",
+  "nestOverview::More sheets": "Więcej arkuszy",
+  "nestOverview::Earlier sheets": "Poprzednie arkusze",
   "nestOverview::Sheet {numbers} (identical)": "Arkusz {numbers} (identyczne)",
   "cmd.history::FILLETRAD: The remembered lines no longer meet this arc at that corner — nothing changed. Delete the arc and use FILLET to round the corner again.": "FILLETRAD: Zapamiętane linie nie stykają się już z tym łukiem w tym narożniku — nic nie zmieniono. Usuń łuk i użyj polecenia FILLET, aby ponownie zaokrąglić narożnik.",
   "cmd.history::RESTORECORNER: The remembered lines no longer meet this corner — nothing changed. Delete the arc or chamfer and use FILLET with radius 0.": "RESTORECORNER: Zapamiętane linie nie stykają się już w tym narożniku — nic nie zmieniono. Usuń łuk lub fazę i użyj polecenia FILLET z promieniem 0.",
