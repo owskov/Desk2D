@@ -23,7 +23,16 @@ import {
 import { inspectNestExport, nestSheetsOnlyDoc } from './nestExport';
 import { buildNestOverviewPdf } from './nestOverviewPdf';
 import { resolveNestRemnant } from './nestRemnant';
-import { exportDocumentToGcode, getContourDepths, isCamPartCandidate, simulateGcodeToolpath } from './camOps';
+import {
+  applyKerfToolpathPlan,
+  exportDocumentToGcode,
+  getContourDepths,
+  isCamPartCandidate,
+  planKerfToolpaths,
+  simulateGcodeToolpath,
+} from './camOps';
+import { buildCompositeNestDocument } from './nestingBatch';
+import { isKerfToolpath, withoutSourcesAndKerf } from './kerfSources';
 import { cutExtent, extentOnSheet, sheetLocalCutDoc, splitCutByNestSheet } from './nestSheetCut';
 import {
   allocateUniqueNestFileName,
@@ -645,5 +654,112 @@ describe('nesting-materialer-01 · Red-first test suite (items 1-5)', () => {
     for (const t of bigTitles) {
       expect(t.text.length * t.height * 0.92).toBeLessThanOrEqual(1250);
     }
+  });
+
+  it('excludes old KERFCOMP toolpaths on a ring while separating two materials onto their own sheets', () => {
+    const doc = createBlankDocument('ring-and-plate', 'mm');
+    doc.layers.push(
+      { name: 'STEEL_3MM', color: '#3b82f6', visible: true, locked: false, frozen: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
+      { name: 'ALU_5MM', color: '#10b981', visible: true, locked: false, frozen: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
+    );
+
+    // Ring on STEEL_3MM (outer circle r=42 + concentric hole r=14)
+    const ringOuter: CircleEntity = {
+      ...makeBaseProps(doc),
+      layer: 'STEEL_3MM',
+      type: 'circle',
+      center: pt(80, 80),
+      radius: 42,
+    };
+    const ringHole: CircleEntity = {
+      ...makeBaseProps(doc),
+      layer: 'STEEL_3MM',
+      type: 'circle',
+      center: pt(80, 80),
+      radius: 14,
+    };
+    doc.entities.push(ringOuter, ringHole);
+
+    // Run KERFCOMP on the ring before nesting
+    const withKerf = applyKerfToolpathPlan(doc, planKerfToolpaths(doc, [ringOuter.id, ringHole.id], 6));
+    const oldKerf = withKerf.entities.filter(isKerfToolpath);
+    expect(oldKerf).toHaveLength(2);
+
+    // Add a second part in another material (ALU_5MM)
+    const aluPart: PolylineEntity = {
+      ...makeBaseProps(withKerf),
+      layer: 'ALU_5MM',
+      type: 'polyline',
+      closed: true,
+      vertices: [pt(240, 20), pt(340, 20), pt(340, 100), pt(240, 100)],
+    };
+    withKerf.entities.push(aluPart);
+
+    const allIds = withKerf.entities.map((e) => e.id);
+
+    // Both direct extraction and composite batch document keep exactly 2 parts and 0 kerf toolpaths
+    const extracted = extractNestableParts(withKerf, allIds, { groupHoles: true });
+    expect(extracted.parts).toHaveLength(2);
+    expect(extracted.parts.some((p) => p.sourceEntityIds.some((id) => oldKerf.some((k) => k.id === id)))).toBe(false);
+
+    const batch = buildCompositeNestDocument(withKerf, allIds, true, [], { groupHoles: true });
+    expect(batch.parts).toHaveLength(2);
+    expect(batch.parts.find((p) => p.layer === 'STEEL_3MM')?.holes).toHaveLength(1);
+    expect(batch.parts.find((p) => p.layer === 'ALU_5MM')?.holes).toHaveLength(0);
+
+    // Material detection sees only STEEL_3MM and ALU_5MM (never CAM_KERF)
+    const det = detectNestMaterialGroups(batch.parts);
+    expect(det.hasMultipleMaterials).toBe(true);
+    expect(det.groups.map((g) => g.name)).toEqual(['STEEL_3MM', 'ALU_5MM']);
+    expect(det.groups.map((g) => g.partIds.length)).toEqual([1, 1]);
+
+    // Separate-sheet nesting places 1 part per material sheet and zero kerf toolpaths
+    const res = nestParts2D(withKerf, allIds, {
+      sheetWidth: 300,
+      sheetHeight: 200,
+      spacing: 8,
+      sheetMargin: 10,
+      materialGroups: det.groups.map((g) => ({ name: g.name, partIds: g.partIds })),
+      drawSheetFrames: true,
+      drawSheetLabels: true,
+      quality: 'fast',
+      timeBudgetMs: 300,
+    });
+
+    expect(res.placedCount).toBe(2);
+    expect(res.sheetsUsed).toBe(2);
+    expect(res.leftOut.lines).toBe(0);
+    expect(res.sheets.map((s) => s.material)).toEqual(['STEEL_3MM', 'ALU_5MM']);
+    expect(res.sheets.map((s) => s.placedCount)).toEqual([1, 1]);
+    expect(res.addedEntities.some(isKerfToolpath)).toBe(false);
+
+    // Each sheet-local DXF contains only its own material and zero kerf toolpaths
+    const steelSheet = buildSheetLocalExportDocument(res.doc, res, 0, {
+      includeFrames: false,
+      includeLabels: false,
+    })!;
+    const aluSheet = buildSheetLocalExportDocument(res.doc, res, 1, {
+      includeFrames: false,
+      includeLabels: false,
+    })!;
+    expect(steelSheet.exportDoc.entities.filter((e) => e.type === 'circle')).toHaveLength(2);
+    expect(steelSheet.exportDoc.entities.every((e) => e.layer === 'STEEL_3MM' && !isKerfToolpath(e))).toBe(true);
+    expect(aluSheet.exportDoc.entities).toHaveLength(1);
+    expect(aluSheet.exportDoc.entities.every((e) => e.layer === 'ALU_5MM' && !isKerfToolpath(e))).toBe(true);
+
+    // Removing originals cleans up the old ring kerf toolpaths too
+    const sourceIds = new Set(res.addedEntities.flatMap((e) => e.nestCopy?.sourceIds ?? []));
+    const cleaned = withoutSourcesAndKerf(res.doc.entities, sourceIds);
+    expect(cleaned.some(isKerfToolpath)).toBe(false);
+
+    // Running KERFCOMP on the packed parts afterwards splits cleanly per material sheet
+    const packedIds = res.doc.entities.filter((e) => e.nestCopy?.role === 'part').map((e) => e.id);
+    const postKerf = applyKerfToolpathPlan(res.doc, planKerfToolpaths(res.doc, packedIds, 6));
+    const newKerfIds = postKerf.entities.filter((e) => e.camKerf && !oldKerf.some((k) => k.id === e.id)).map((e) => e.id);
+    expect(newKerfIds).toHaveLength(3); // 2 for ring (outer + hole) + 1 for ALU_5MM rectangle
+    const split = splitCutByNestSheet(postKerf, newKerfIds);
+    expect(split.sheets).toHaveLength(2);
+    expect(split.sheets.map((s) => s.material)).toEqual(['STEEL_3MM', 'ALU_5MM']);
+    expect(split.sheets.map((s) => s.ids.length)).toEqual([2, 1]);
   });
 });

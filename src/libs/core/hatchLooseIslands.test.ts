@@ -487,14 +487,15 @@ describe('hatch-halvbuer-01: Requirement 4 — associative sync (move, grip drag
     close(getEntityMetrics(hArc, syncedArc).area, 20000, 1e-6);
   });
 
-  it('follows when one piece is deleted (hole closes up) and keeps hole if a duplicate arc is deleted', () => {
+  it('keeps the hole when one piece or a duplicate arc is deleted', () => {
     const ents: CadEntity[] = [pline(PLATE, 'p0'), ...twoLooseArcs('a', 100, 50, 30)];
     const r = hatchAt(docWith(ents), { x: 10, y: 10 });
     const deleted: CadDocument = { ...r.doc, entities: r.doc.entities.filter((e) => e.id !== 'a1') };
     const synced = syncAssociativeHatches(deleted, r.doc);
     const h = synced.entities.find((e): e is HatchEntity => e.type === 'hatch')!;
-    expect(h.loops).toHaveLength(1);
-    close(getEntityMetrics(h, synced).area, 20000, 1e-6);
+    expect(h.loops).toHaveLength(2);
+    expect(h.associativeLoopGroups?.[1]).toBeFalsy();
+    close(getEntityMetrics(h, synced).area, 20000 - 900 * PI, 1e-6);
 
     // With duplicate arc: deleting one copy leaves the hole closed!
     const dupEnts: CadEntity[] = [pline(PLATE, 'p0'), ...twoLooseArcs('a', 100, 50, 30), arc('a1_dup', 100, 50, 30, 0, PI)];
@@ -585,7 +586,9 @@ describe('hatch-halvbuer-01: Requirement 4 — associative sync (move, grip drag
     // Associativity still works after .f2d reopen!
     const deletedAfterReopen: CadDocument = { ...backF2d, entities: backF2d.entities.filter((e) => e.id !== 'a1') };
     const syncedAfterReopen = syncAssociativeHatches(deletedAfterReopen, backF2d);
-    expect(hatchOf(syncedAfterReopen).loops).toHaveLength(1);
+    expect(hatchOf(backF2d).associativeLoopGroups?.[1]).toContain('a1');
+    expect(hatchOf(syncedAfterReopen).loops).toHaveLength(2);
+    expect(hatchOf(syncedAfterReopen).associativeLoopGroups?.[1]).toBeFalsy();
 
     // DXF round-trip
     const { writeDxf, parseDxf } = await import('@dxf/index');

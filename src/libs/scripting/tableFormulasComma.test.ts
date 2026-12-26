@@ -53,6 +53,64 @@ function dxfTextValues(dxf: string): string[] {
     .map((e) => e.text);
 }
 
+describe('Table formula units', () => {
+  it('refreshes only results that depend on units when opening a saved table', () => {
+    const table = makeTable([
+      ['120 mm', '2 cm', '60', '120', '240'],
+      ['1.5', '7', '0.214286', '0.428572', ''],
+    ]);
+    table.formulas = {
+      '0,2': '=A1/B1', '0,3': '=C1*2', '0,4': '=SUM(D1;D1)',
+      '1,2': '=A2/B2', '1,3': '=C2*2',
+    };
+    const result = evaluateTableFormulas(table, { refreshUnitFormulasOnly: true });
+    expect(result.cells[0].slice(2)).toEqual(['#VALUE!', '#VALUE!', '#VALUE!']);
+    expect(result.cells[1]).toEqual(table.cells[1]);
+    expect(result.formulas).toEqual(table.formulas);
+  });
+
+  it.each([
+    ['120 mm', '2 cm'], ['12 cm', '20 mm'], ['-1,5 m', '2.5 ft'], ['12 in', '1 ft'], ['12"', "1'"],
+    ['1 m²', '2 cm2'], ['1 m3', '2 dm³'], ['1 m³', '2 L'], ['1 kg', '2 g'], ['1 rad', '2°'],
+    ['1 Mm', '2 mm'], ['1 Mm²', '2 mm²'], ['1 Mm3', '2 mm³'],
+    ['1 MPa', '1 mPa'], ['1 MW', '1 mW'], ['1 MN', '1 mN'], ['1 MHz', '1 mHz'],
+    ['1 MV', '1 mV'], ['1 MA', '1 mA'], ['1 Mg', '1 mg'], ['1 ML', '1 ml'], ['1 Mbar', '1 mbar'],
+    ['1 kPa', '1 bar'], ['1 kNm', '1 Nm'], ['1 nm', '1 mm'], ['1 €', '1 usd'],
+  ])('rejects scale mismatches for %s and %s without converting or dropping errors', (a, b) => {
+    const table = makeTable([
+      [a, b, '=A1/B1', '=A1*B1', '=B1-A1', '=A1+B1'],
+      ['=SUM(A1:B1)', '=AVERAGE(A1:B1)', '=MIN(A1:B1)', '=MAX(A1:B1)', '=COUNT(A1:B1)', '=COUNT(C1:D1)'],
+      ['=A1*2', '=SUM(B1;B1)', '=A3/B3', '=MAX(1;SUM(C3;1))', '=C1+1', '=AVERAGE(A1;B1)*2'],
+    ]);
+    const error = '#VALUE!';
+    const { cells } = evaluateTableFormulas(table);
+    expect(cells[0].slice(2)).toEqual([error, error, error, error]);
+    expect(cells[1]).toEqual([error, error, error, error, '2', error]);
+    expect(cells[2].slice(2)).toEqual([error, error, error, error]);
+  });
+
+  it.each([['MM', 'mm'], ['KG', 'kg'], ['m²', 'm2'], ['m3', 'm³'], ['μm', 'um'], ['"', 'in'], ["'", 'ft'],
+    ['MPa', 'MPa'], ['mW', 'mW'], ['Nm', 'Nm'], ['MM²', 'mm2']])('accepts equivalent %s and %s', (a, b) => {
+    const { cells } = evaluateTableFormulas(makeTable([
+      [`12 ${a}`, `2 ${b}`, '=A1/B1', '=A1*B1', '=SUM(A1:B1)', '=A1+B1'],
+    ]));
+    expect(cells[0].slice(2)).toEqual(['6', '24', '14', '14']);
+  });
+
+  it('keeps scalars, blanks and different quantities, and rejects ambiguous or incompatible sums', () => {
+    const { cells } = evaluateTableFormulas(makeTable([
+      ['-1,5 stk', '2 kr', '=A1*B1', '=B1/2', '=2*B1', '=COUNT(A1:B1)'],
+      ['-2.5 m²', '2 m³', '=A2*B2', '=B2/A2', '', '=SUM(A2;E2)'],
+      ['1 Nm', '1 nm', '=A3+B3', '1 NM', '=SUM(D3)', '=D3*2'],
+      ['', '', '=A1*A4', '=B1/B4', '=SUM(A4:B4)', '=COUNT(A4:B4)'],
+    ]));
+    expect(cells[0].slice(2)).toEqual(['-3', '1', '4', '2']);
+    expect(cells[1].slice(2)).toEqual(['-5', '-0.8', '', '-2.5']);
+    expect(cells[2].slice(2)).toEqual(['#VALUE!', '1 NM', '#VALUE!', '#VALUE!']);
+    expect(cells[3].slice(2)).toEqual(['0', '#DIV/0!', '0', '0']);
+  });
+});
+
 describe('Table formulas with decimal commas, units, thousands, and strict errors (tabel-formler-01)', () => {
   // Independent facit tables — all expected outputs computed independently without app formula logic.
 

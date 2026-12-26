@@ -181,6 +181,24 @@ export default {
           return 'Line (0,0)-(5,0), one Undo';
         });
 
+      await recordStep('MIRROR two holes onto each other', 'Click both circles, Ribbon > Mirror, vertical axis, keep originals',
+        'Both copies remain, the history warns once and one Undo restores all eight objects', async () => {
+          await open('mirror-holes.f2d', [-10, 10, 30, 40, 50, 60, 70, 80].map((x, i) =>
+            ({ id: `hole${i}`, type: 'circle', center: { x, y: 0 }, radius: 2 })), ['-20,-20', '90,20']);
+          const before = (await getActiveDoc(page)).entities;
+          const depth = (await summary()).undoDepth;
+          await click(-12, 0);
+          await click(12, 0);
+          assert((await summary()).selectionIds.length === 2, 'Both holes must be selected');
+          await ribbon('MIRROR');
+          for (const input of ['0,0', '0,10', 'N']) await submitCli(page, input);
+          const after = (await getActiveDoc(page)).entities;
+          assert(after.length === 10 && nearPt(after[8].center, 10, 0) && nearPt(after[9].center, -10, 0), 'Both copies must stay');
+          assert(await historyHas('MIRROR: 2 copies lie exactly on top of existing objects. Press Ctrl+Z to undo.'), 'Missing overlap warning');
+          await oneUndo(before, depth);
+          return '8 → 10, warning for two copies, Ctrl+Z → 8';
+        });
+
       await recordStep('MIRROR (Erase source = Yes) keeps associative dimension, hatch, angular & radius dims, and single Undo/Redo',
         'Select only geometry (not dims/hatch), Ribbon > Mirror, axis 0,0 to 0,100, Y (erase source); Ctrl+Z then Ctrl+Y',
         'Geometry keeps IDs; unselected linear, angular, radius dims & hatch follow with exact values; single Undo/Redo restores all', async () => {
