@@ -29,10 +29,10 @@ import {
   disambiguateSourceFileName,
   findNonPartSuspects,
   fitPartLabelInContour,
-  formatNestSheetTitle,
   formatOverviewArea,
   formatOverviewNumber,
   isNonCuttingLayer,
+  layoutNestSheetTitle,
   nestPartGeomSig,
   nestPartStableKey,
   reconcileRememberedParts,
@@ -2328,15 +2328,25 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       if (sn) partShortById.set(p.id, sn);
     });
     const sheetByIdx = new Map(res.sheets.map((s) => [s.sheetIndex, s]));
-    const sheetBriefByIdx = new Map<number, string>();
+    const sheetPartsByIdx = new Map<number, Array<{ label: string; count: number }>>();
     for (const sh of res.sheets) {
-      const countByName = new Map<string, number>();
-      for (const pl of res.placements) {
-        if (pl.sheetIndex !== sh.sheetIndex) continue;
-        const nm = partShortById.get(pl.partId) || `#${(partIndexById.get(pl.partId) ?? 0) + 1}`;
-        countByName.set(nm, (countByName.get(nm) ?? 0) + 1);
+      if (sh.parts.length > 0) {
+        sheetPartsByIdx.set(
+          sh.sheetIndex,
+          sh.parts.map((p) => ({
+            label: partShortById.get(p.partId) || `#${(partIndexById.get(p.partId) ?? 0) + 1}`,
+            count: p.count,
+          })),
+        );
+      } else {
+        const countByName = new Map<string, number>();
+        for (const pl of res.placements) {
+          if (pl.sheetIndex !== sh.sheetIndex) continue;
+          const nm = partShortById.get(pl.partId) || `#${(partIndexById.get(pl.partId) ?? 0) + 1}`;
+          countByName.set(nm, (countByName.get(nm) ?? 0) + 1);
+        }
+        sheetPartsByIdx.set(sh.sheetIndex, [...countByName.entries()].map(([label, count]) => ({ label, count })));
       }
-      sheetBriefByIdx.set(sh.sheetIndex, [...countByName.entries()].map(([nm, cnt]) => `${nm} ×${cnt}`).join(', '));
     }
     const labelIdSet = new Set(res.labelEntityIds);
 
@@ -2361,17 +2371,20 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             if (e.type === 'text' && labelIdSet.has(e.id) && typeof e.nestCopy?.sheet === 'number') {
               const sh = sheetByIdx.get(e.nestCopy.sheet);
               if (sh) {
-                const maxChars = Math.max(18, Math.floor((sh.width * 0.96) / Math.max(1e-6, e.height * 0.92)));
-                const title = formatNestSheetTitle(
-                  sh,
-                  snap.docUnits,
+                const titleLayout = layoutNestSheetTitle({
+                  sheet: sh,
+                  units: snap.docUnits,
                   dimPrec,
-                  Boolean(res.remnant),
-                  sheetBriefByIdx.get(sh.sheetIndex) ?? '',
+                  remnant: Boolean(res.remnant),
+                  parts: sheetPartsByIdx.get(sh.sheetIndex),
                   lang,
-                  maxChars,
-                );
-                return { ...e, text: title };
+                });
+                return {
+                  ...e,
+                  text: titleLayout.text,
+                  height: titleLayout.height,
+                  position: { x: sh.originX, y: sh.originY + sh.height + titleLayout.yOffset },
+                };
               }
             }
             const custom = customNameByEntityId.get(e.id);
@@ -4837,23 +4850,24 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                             />
                           )}
 
-                          <text x={0} y={-labelFontSize * 0.65} fontSize={labelFontSize} className="nest-svg-sheet-title">
-                            {sh.material ? `${sh.material} · ` : ''}
-                            {rem
-                              ? sh.placedCount === 1
-                                ? __trFmt('REMNANT · 1 part · {pct}% of the remnant used', { pct: sh.utilizationPct.toFixed(1) })
-                                : `${__tr('REMNANT')} · ${sh.placedCount} ${__tr('parts')} · ${sh.utilizationPct.toFixed(1)}% ${__tr('of the remnant used')}`
-                              : sh.placedCount === 1
-                                ? __trFmt('SHEET {n} · 1 part · {pct}% used', {
-                                    n: (sh.material && typeof sh.materialSheetIndex === 'number' ? sh.materialSheetIndex : sh.sheetIndex) + 1,
-                                    pct: sh.utilizationPct.toFixed(1),
-                                  })
-                                : __trFmt('SHEET {n} · {count} parts · {pct}% used', {
-                                    n: (sh.material && typeof sh.materialSheetIndex === 'number' ? sh.materialSheetIndex : sh.sheetIndex) + 1,
-                                    count: sh.placedCount,
-                                    pct: sh.utilizationPct.toFixed(1),
-                                  })}
-                          </text>
+                          {(() => {
+                            const svgTitle = layoutNestSheetTitle({
+                              sheet: sh,
+                              units: doc.settings.units,
+                              dimPrec,
+                              remnant: Boolean(rem),
+                              lang,
+                              preferredHeight: labelFontSize * 0.72,
+                              maxWidth: shW * 0.96,
+                              includeDimensions: false,
+                            });
+                            const svgFontSize = svgTitle.height / 0.72;
+                            return (
+                              <text x={0} y={-svgFontSize * 0.65} fontSize={svgFontSize} className="nest-svg-sheet-title">
+                                {svgTitle.text}
+                              </text>
+                            );
+                          })()}
                           <text
                             x={shW * 0.5}
                             y={shH + dimFontSize * 1.45}
