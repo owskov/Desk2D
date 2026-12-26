@@ -34,6 +34,7 @@ import { applyInsertAttributeValues, createTemplateDocument, getInsertAttributeR
 import { writeDxf } from '@dxf/writer';
 import { createPlaceBlockCommandState, handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
 import { deserializeProject, serializeProject } from '@export/projectIO';
+import { prepareSelectionCopy } from '../../engine/copySelection';
 
 const sym = (id: string) => {
   const s = getAllBuiltInSymbols().find((x) => x.id === id);
@@ -554,5 +555,73 @@ describe('6) wire numbers follow the symbol text height and sit clear of symbols
     // the app checks the wires after each change without saying which symbols moved
     const checked = rerouteConnectedWires(reopened).doc;
     expect(labels(checked).map((l) => [l.text, l.height, l.position])).toEqual(labels(old).map((l) => [l.text, l.height, l.position]));
+  });
+});
+
+describe('requirements: copy, mirror, MOVE, save and open carry the numbers; every output shows the same', () => {
+  /** The control circuit with the wire numbers 1 to 7 typed in the wire list and K1 23-24 to the lamp. */
+  function numbered() {
+    let doc = createBlankDocument('Styrestrøm', 'mm');
+    doc = stamp(doc, 'ELEC-PUSHBUTTON', 0, 0);
+    doc = stamp(doc, 'ELEC-PUSHBUTTON', 60, 0);
+    doc = stamp(doc, 'ELEC-RELAY-COIL', 140, 0);
+    doc = stamp(doc, 'ELEC-CONTACT-NO', 60, -40);
+    doc = stamp(doc, 'ELEC-CONTACT-NO', 60, -80);
+    doc = stamp(doc, 'ELEC-LAMP-PILOT', 140, -80);
+    const [stop, start, coil, hold, aux, lamp] = inserts(doc);
+    const aux2 = applyInsertAttributeValues(aux, doc.blocks[aux.blockName], { TAG: 'K1', TERMINAL1: '23', TERMINAL2: '24' });
+    doc = { ...doc, entities: doc.entities.map((e) => (e.id === aux.id ? aux2 : e)) };
+    const pairs: Array<[InsertEntity, string, InsertEntity, string]> = [
+      [stop, '2', start, '1'], [start, '2', coil, 'A1'], [stop, '2', hold, '13'], [hold, '14', coil, 'A1'],
+      [stop, '1', aux, '13'], [aux, '14', lamp, 'X1'], [coil, 'A2', lamp, 'X2'],
+    ];
+    for (const [a, pa, b, pb] of pairs) doc = connectBlockPinsWithWire(doc, { insertId: a.id, pinId: pa }, { insertId: b.id, pinId: pb }).doc;
+    for (const [i, net] of doc.wireNets!.entries()) doc = setWireNumber(doc, net.id, String(i + 1))!;
+    return { doc, coil };
+  }
+  const listed = (doc: CadDocument) => generateElectricalCrossRefReport(doc).wires.map((w) => `${w.wireNumber} ${w.fromComponent}:${w.fromPin}-${w.toComponent}:${w.toPin}`);
+  const shown = (doc: CadDocument) => doc.wireNets!.map((n) => (doc.entities.find((e) => e.id === n.labelEntityId) as TextEntity | undefined)?.text);
+  const EXPECTED = ['1 S1:2-S2:1', '2 S2:2-K1:A1', '3 S1:2-K1:13', '4 K1:14-K1:A1', '5 S1:1-K1:23', '6 K1:24-H1:X1', '7 K1:A2-H1:X2'];
+
+  it('the wire list, CSV, the drawing and the PDF show 1 to 7', () => {
+    const { doc } = numbered();
+    expect(listed(doc)).toEqual(EXPECTED);
+    expect(shown(doc)).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+    const csv = generateElectricalCrossRefReport(doc).csv.split('\r\n').slice(1).map((r) => r.split(',').slice(0, 5).join(','));
+    expect(csv).toEqual(['1,S1,2,S2,1', '2,S2,2,K1,A1', '3,S1,2,K1,13', '4,K1,14,K1,A1', '5,S1,1,K1,23', '6,K1,24,H1,X1', '7,K1,A2,H1,X2']);
+    const pdf = new TextDecoder('latin1').decode(exportDocumentToPdf(doc, doc.layouts[0]));
+    for (const n of ['1', '2', '3', '4', '5', '6', '7', '23', '24', 'A1', 'A2']) expect(pdf, n).toContain(`(${n}) Tj`);
+  });
+
+  it('.f2d, DXF and DWG open with the same numbers, and the numbers stay the user\'s own', async () => {
+    const { doc } = numbered();
+    for (const back of [deserializeProject(serializeProject(doc)), parseDxf(writeDxf(doc)), await byDwg(doc)]) {
+      expect(listed(back)).toEqual(EXPECTED);
+      expect(shown(back)).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+      expect(back.wireNets!.every((n) => n.numberSetByUser)).toBe(true);
+      // Renumber after opening still keeps them
+      expect(autoNumberWireNets(back).kept).toBe(7);
+    }
+  });
+
+  it('MOVE of K1 keeps the numbers; a copy and a mirrored copy of the whole circuit carry them along', () => {
+    const { doc, coil } = numbered();
+    const moved = rerouteConnectedWires({ ...doc, entities: doc.entities.map((e) => (e.id === coil.id ? { ...coil, position: { x: 150, y: 10 } } : e)) }, new Set([coil.id])).doc;
+    expect(listed(moved)).toEqual(EXPECTED);
+    expect(shown(moved)).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+    const all = doc.entities;
+    for (const op of [
+      { action: 'move' as const, ids: new Set(all.map((e) => e.id)), dx: 0, dy: -200 },
+      { action: 'mirror' as const, p1: { x: 250, y: 0 }, p2: { x: 250, y: 10 } },
+    ]) {
+      const copied = prepareSelectionCopy(doc, all, op).apply(doc);
+      expect(copied.wireNets).toHaveLength(14);
+      const copyNets = copied.wireNets!.slice(7);
+      expect(copyNets.map((n) => n.wireNumber)).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+      expect(copyNets.map((n) => (copied.entities.find((e) => e.id === n.labelEntityId) as TextEntity).text)).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+      // the copy's contact still names 23 and 24, and the wire list warns about the same numbers twice
+      expect([...listed(copied)].sort()).toEqual([...EXPECTED, ...EXPECTED].sort());
+      expect(duplicateWireNumbers(copied)).toHaveLength(7);
+    }
   });
 });
