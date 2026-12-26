@@ -64,9 +64,10 @@ describe('Floor plan placement', () => {
     }
   });
 
-  it.each([['DOOR-SINGLE-90','A-DOOR',980],['WINDOW-120','A-GLAZ',1200]] as const)('places %s in one undoable step and keeps F centred', (name, layer, width) => {
+  it.each([['DOOR-SINGLE-90','A-DOOR',980,450],['WINDOW-120','A-GLAZ',1200,600]] as const)('places %s in one undoable step, hinge on the point, F to the other side', (name, layer, width, half) => {
     const doc = wall(createEmptyFloorPlanSheetMm(), p(0,0), p(0,6000));
     const pick = p(75,3000);
+    const sides: number[] = [];
     for (const state of [stamp(name), handleCommandInput(stamp(name), 'F', doc, null, 2).nextState!]) {
       const ghost = computeCommandPreview(state, pick, doc).entities[0] as InsertEntity;
       const result = handleCommandPoint(state, pick, doc, 2);
@@ -75,12 +76,17 @@ describe('Floor plan placement', () => {
       const ins = after.entities[1] as InsertEntity;
       expect(ins.layer).toBe(layer);
       expect(ghost.position).toEqual(ins.position);
+      // vaeg-doer-maal-01: the symbol's base point (a door's hinge) is on the point, on the wall's centre line.
+      expect(ins.position.x).toBeCloseTo(0);
+      expect(ins.position.y).toBeCloseTo(3000);
       expect(currentOpeningCenter(ins,after).x).toBeCloseTo(0);
-      expect(currentOpeningCenter(ins,after).y).toBeCloseTo(3000);
+      expect(Math.abs(currentOpeningCenter(ins,after).y-3000)).toBeCloseTo(half);
+      sides.push(Math.sign(currentOpeningCenter(ins,after).y-3000));
       expect((after.entities[0] as MLineEntity).openings?.[0].width).toBeCloseTo(width);
       expect((doc.entities[0] as MLineEntity).openings).toBeUndefined();
       expect(healSmartWallOpenings(after).reprojectedCount).toBe(0);
     }
+    expect(sides[0]).toBe(-sides[1]);
   });
 
   it.each(['COPY', 'MIRROR'] as const)('%s keeps copied openings and wall joints independent of the source', command => {
@@ -206,12 +212,43 @@ describe('Floor plan placement', () => {
     expect(refused.docPatch!(locked).entities[0]).toBe(doc.entities[0]);
   });
 
+  it('places a door the same with a typed point as with the mouse, on and off the wall (vaeg-doer-maal-01)', () => {
+    const doc = wall(createEmptyFloorPlanSheetMm(), p(0,0), p(4000,0));
+    for (const at of [p(1000,0), p(1000,40), p(1000,1500)]) {
+      for (const state of [stamp(), handleCommandInput(stamp(), 'F', doc, null, 2).nextState!, stamp('WINDOW-120')]) {
+        // What the ghost shows with the mouse at the point …
+        const ghost = computeCommandPreview(state, at, doc).entities[0] as InsertEntity;
+        // … is where a click and a typed point put it: the symbol's insertion point (the hinge of a door) is on it.
+        const clicked = handleCommandPoint(state, at, doc, 2).docPatch!(doc).entities.find(e => e.type === 'insert') as InsertEntity;
+        const typed = handleCommandInput(state, `${at.x},${at.y}`, doc, null, 2).docPatch!(doc).entities.find(e => e.type === 'insert') as InsertEntity;
+        expect(clicked.position).toEqual(ghost.position);
+        expect(typed.position).toEqual(ghost.position);
+        expect(typed.rotation).toBe(ghost.rotation);
+        expect(typed.position.x).toBeCloseTo(1000, 6);
+        // On the wall it sits on the wall's centre line; off the wall exactly on the point.
+        expect(typed.position.y).toBeCloseTo(at.y === 1500 ? 1500 : 0, 6);
+      }
+    }
+  });
+
+  it('a typed point on a wall gives the door its hinge there and cuts the opening around the door', () => {
+    const doc = wall(createEmptyFloorPlanSheetMm(), p(0,0), p(4000,0));
+    const after = handleCommandInput(stamp(), '1000,0', doc, null, 2).docPatch!(doc);
+    const door = after.entities.find(e => e.type === 'insert') as InsertEntity;
+    expect(door.position).toEqual(p(1000,0));
+    const op = (after.entities[0] as MLineEntity).openings![0];
+    // 900 leaf from 1000 to 1900, 980 opening from 960 to 1940.
+    expect(op.offsetAlong).toBeCloseTo(1450, 6);
+    expect(op.width).toBeCloseTo(980, 6);
+    expect(healSmartWallOpenings(after).reprojectedCount).toBe(0);
+  });
+
   it('requires both faces of an imported wall and preserves the current layer without the template', () => {
     const doc = createBlankDocument('Test','mm');
     for (const y of [0,150]) doc.entities.push({ ...makeBaseProps(doc), type:'line', p1:p(0,y), p2:p(6000,y) });
     const after = handleCommandPoint(stamp(),p(2000,75),doc,2).docPatch!(doc);
     expect(after.entities.filter(e => e.type === 'line' && e.wallJamb)).toHaveLength(2);
-    expect(after.entities.find(e=>e.type === 'insert')).toMatchObject({layer: doc.currentLayer,position:p(1550,75)});
+    expect(after.entities.find(e=>e.type === 'insert')).toMatchObject({layer: doc.currentLayer,position:p(2000,75)});
     const beside = handleCommandPoint(stamp(),p(2000,-10),doc,2).docPatch!(doc);
     expect(beside.entities).toHaveLength(3);
   });
