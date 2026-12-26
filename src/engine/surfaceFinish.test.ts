@@ -7,6 +7,14 @@ const block = STANDARD_SYMBOL_LIBRARY.find(s => s.id === 'SURFACE-FINISH')!.bloc
 const start = () => ({ ...createPlaceBlockCommandState(block.name, 1, 1, 0, block), fromSymbolLibrary: true });
 
 describe('Surface texture notes', () => {
+  it('distinguishes the open legs, removal bar and no-removal circle', () => {
+    const variants = STANDARD_SYMBOL_LIBRARY.filter(s => s.id.startsWith('SURFACE-FINISH'));
+    expect(variants.map(s => s.id)).toEqual(['SURFACE-FINISH-ANY', 'SURFACE-FINISH', 'SURFACE-FINISH-KEEP']);
+    expect(variants.map(s => s.block.entities.map(e => e.type))).toEqual([
+      ['polyline'], ['polyline', 'line'], ['polyline', 'circle'],
+    ]);
+    for (const s of variants) expect(s.block.attDefs?.map(a => a.tag)).toEqual(['ROUGHNESS', 'PROCESS']);
+  });
   it('asks at the first stamp, renders only filled fields and respects DIMDSEP without changing the source', () => {
     const doc = createBlankDocument('shaft', 'mm');
     doc.dimStyle.decimalSeparator = ',';

@@ -3,7 +3,7 @@ import type { DimDecimalSeparator } from './dimDecimalSeparator';
 
 // Include palette conflict suffixes, but leave the historic fieldless symbol alone.
 export function isSurfaceFinish(block: BlockDefinition | undefined): boolean {
-  return !!block?.attDefs && /^SURFACE-FINISH(?:_\d+)?$/i.test(block.name)
+  return !!block?.attDefs && /^SURFACE-FINISH(?:-ANY|-KEEP)?(?:_\d+)?$/i.test(block.name)
     && block.attDefs.some(a => a.tag === 'ROUGHNESS');
 }
 
