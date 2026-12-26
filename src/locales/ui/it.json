@@ -10824,5 +10824,13 @@
   "Fit on 1 sheet (1:{scale})": "Adatta a 1 foglio (1:{scale})",
   "Return to 1 sheet": "Torna a 1 foglio",
   "Plotted Vector PDF {file} ({paper} portrait, {scale}).": "PDF vettoriale stampato: {file} ({paper} verticale, {scale}).",
-  "Plotted Vector PDF {file} ({paper} landscape, {scale}).": "PDF vettoriale stampato: {file} ({paper} orizzontale, {scale})."
+  "Plotted Vector PDF {file} ({paper} landscape, {scale}).": "PDF vettoriale stampato: {file} ({paper} orizzontale, {scale}).",
+  "Include next room": "Includi stanza adiacente",
+  "roomtag::Closed {widths} door opening — only this room is measured.": "Apertura porta di {widths} chiusa — è misurata solo questa stanza.",
+  "roomtag::Closed {widths} door openings — only this room is measured.": "Aperture porta di {widths} chiuse — è misurata solo questa stanza.",
+  "roomtag::Included the next room across the {widths} opening.": "Stanza adiacente inclusa attraverso l’apertura di {widths}.",
+  "roomtag::Included the connected rooms across the {widths} openings.": "Stanze collegate incluse attraverso le aperture di {widths}.",
+  "roomtag::Whole area measured across the {widths} opening (wider than {limit}).": "Intera area misurata attraverso l’apertura di {widths} (più larga di {limit}).",
+  "roomtag::Whole area measured across the {widths} openings (wider than {limit}).": "Intera area misurata attraverso le aperture di {widths} (più larghe di {limit}).",
+  "roomtag::Whole area measured across {widths} openings — draw a line to split the rooms.": "Intera area misurata attraverso le aperture ({widths}) — disegna una linea per dividere le stanze."
 }

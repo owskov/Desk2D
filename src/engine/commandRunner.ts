@@ -1353,6 +1353,17 @@ export interface CommandActionOutcome {
   dimLayerMove?: { layer: string };
   /** Everything chosen is on these locked layers: the app offers one button that unlocks them (laast-lag-besked-01). */
   lockedLayers?: string[];
+  /** ROOMTAG closed a narrow door opening to a neighbor room: the banner offers one click to include the next room. */
+  roomTagIncludeNeighbor?: {
+    seedPt: Point2D;
+    roomName: string;
+    decimalComma: boolean;
+    maxOpening: number;
+    replacedIds: string[];
+    openingWidths: string;
+    openingCount: number;
+    excludedBridges: Array<{ a: Point2D; b: Point2D; width: number; single?: boolean; collinear?: boolean }>;
+  };
 }
 
 export interface CommandActionResult {

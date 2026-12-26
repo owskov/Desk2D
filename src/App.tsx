@@ -503,7 +503,7 @@ import {
 import { nextEraseBuffer, restoreErased, type EraseBuffer } from './engine/eraseBuffer';
 import { pointStyleAfterHistoryStep } from './engine/pointStyleCommand';
 import { isAngleInputStep } from './engine/angleInput';
-import { createWireTablePlacementState, resolveInterruptingCommand } from './engine/symbolDomainCommands';
+import { applyRoomTagIncludeNeighbor, createWireTablePlacementState, resolveInterruptingCommand } from './engine/symbolDomainCommands';
 import { createNestRemnantPickState, NEST_REMNANT_CMD, NEST_REMNANT_FROM_DIALOG } from './engine/nestRemnantCommand';
 import {
   inspectNestExport,
@@ -8180,6 +8180,50 @@ export const App: React.FC = () => {
     [uiLang, commitDocChange, appendLogs, publishOutcome, doc],
   );
 
+  // rumareal-doeraabning-01: ROOMTAG closed a narrow door opening to keep the next room out.
+  // One click replaces the tag with the combined area across that opening (undoable with Ctrl+Z).
+  const roomTagIncludeNeighborAction = useCallback(
+    (offer: NonNullable<NonNullable<CommandActionResult['outcome']>['roomTagIncludeNeighbor']>): CommandOutcomeAction => ({
+      label: trUi('Include next room', uiLang),
+      labelForLang: (lang) => trUi('Include next room', lang),
+      tone: 'primary',
+      testId: 'outcome-roomtag-include-neighbor-btn',
+      onClick: () => {
+        let appliedResult: ReturnType<typeof applyRoomTagIncludeNeighbor> = null;
+        commitDocChange(
+          (d) => {
+            appliedResult = applyRoomTagIncludeNeighbor(d, offer);
+            return appliedResult ? appliedResult.doc : d;
+          },
+          true,
+          {
+            undoLabel: 'Include next room',
+            onOutcome: (applied, rejected, finalDoc) => {
+              if (!applied || rejected || !appliedResult) return;
+              setActiveCommand((cur) => (cur?.name === 'ROOMTAG' ? { ...cur, roomTagMarks: undefined } : cur));
+              appendLogs([appliedResult.logLine]);
+              const activeTabNow = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
+              const depthNow = activeTabNow
+                ? (activeTabNow.beditSession ? activeTabNow.beditSession.undoStack.length : activeTabNow.undoStack.length)
+                : undefined;
+              publishOutcome(
+                {
+                  cmd: 'ROOMTAG',
+                  summary: appliedResult.summary,
+                  tone: 'success',
+                  changedIds: appliedResult.changedIds,
+                  undoDepth: depthNow,
+                },
+                finalDoc ?? doc,
+              );
+            },
+          },
+        );
+      },
+    }),
+    [uiLang, commitDocChange, appendLogs, publishOutcome, currentTab.tabId, doc],
+  );
+
   // laast-lag-besked-01: everything chosen is on locked layers. One button unlocks those layers in one Undo step; the
   // selection stays, so the same command can run again right away.
   const unlockLayersAction = useCallback(
@@ -8375,6 +8419,7 @@ export const App: React.FC = () => {
                   tone: res.outcome.tone ?? 'success',
                   scopeLabel: res.outcome.scope === 'selection' ? 'Selection' : res.outcome.scope === 'drawing' ? 'Whole drawing' : undefined,
                   zero: res.outcome.zero,
+                  persistent: res.outcome.persistent,
                   removedEntities: res.outcome.removedEntities,
                   changedIds: res.outcome.changedIds,
                   gapPoints: res.outcome.gapPoints,
@@ -8384,11 +8429,18 @@ export const App: React.FC = () => {
                     ? ((ids) => ({ dimLayerNotice: true, changedIds: res.outcome!.changedIds ?? ids, extraAction: dimLayerMoveAction(res.outcome!.cmd, ids) }))(
                         newDimensionIdsOnLayer(doc, finalDoc, res.outcome.dimLayerMove.layer))
                     : {}),
+                  ...(res.outcome.roomTagIncludeNeighbor
+                    ? { extraAction: roomTagIncludeNeighborAction(res.outcome.roomTagIncludeNeighbor) }
+                    : {}),
                 },
                 finalDoc ?? doc,
               );
             } else if (applied && !rejected && !res.outcome) {
-              setCommandOutcome((prev) => outcomeAfterCommandSuccess(prev, restoredPrevCmd?.name));
+              setCommandOutcome((prev) =>
+                prev?.cmd === 'ROOMTAG' && restoredPrevCmd?.name === 'ROOMTAG'
+                  ? null
+                  : outcomeAfterCommandSuccess(prev, restoredPrevCmd?.name),
+              );
             }
             if (applied && placementView && windowZoom) {
               handleZoomWindow(...windowZoom.window, { onFrame: (camera) => { placementView.camera = camera; } });

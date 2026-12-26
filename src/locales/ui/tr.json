@@ -10891,5 +10891,13 @@
   "Fit on 1 sheet (1:{scale})": "1 sayfaya sığdır (1:{scale})",
   "Return to 1 sheet": "1 sayfaya dön",
   "Plotted Vector PDF {file} ({paper} portrait, {scale}).": "Vektör PDF yazdırıldı: {file} ({paper} dikey, {scale}).",
-  "Plotted Vector PDF {file} ({paper} landscape, {scale}).": "Vektör PDF yazdırıldı: {file} ({paper} yatay, {scale})."
+  "Plotted Vector PDF {file} ({paper} landscape, {scale}).": "Vektör PDF yazdırıldı: {file} ({paper} yatay, {scale}).",
+  "Include next room": "Yan odayı dahil et",
+  "roomtag::Closed {widths} door opening — only this room is measured.": "{widths} kapı açıklığı kapatıldı — yalnızca bu oda ölçüldü.",
+  "roomtag::Closed {widths} door openings — only this room is measured.": "{widths} kapı açıklıkları kapatıldı — yalnızca bu oda ölçüldü.",
+  "roomtag::Included the next room across the {widths} opening.": "{widths} açıklığından yan oda dahil edildi.",
+  "roomtag::Included the connected rooms across the {widths} openings.": "{widths} açıklıklarından bağlı odalar dahil edildi.",
+  "roomtag::Whole area measured across the {widths} opening (wider than {limit}).": "{widths} açıklığı boyunca tüm alan ölçüldü ({limit} sınırından geniş).",
+  "roomtag::Whole area measured across the {widths} openings (wider than {limit}).": "{widths} açıklıkları boyunca tüm alan ölçüldü ({limit} sınırından geniş).",
+  "roomtag::Whole area measured across {widths} openings — draw a line to split the rooms.": "Açıklıklar ({widths}) boyunca tüm alan ölçüldü — odaları ayırmak için bir çizgi çizin."
 }

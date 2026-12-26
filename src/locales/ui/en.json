@@ -10824,5 +10824,13 @@
   "Fit on 1 sheet (1:{scale})": "Fit on 1 sheet (1:{scale})",
   "Return to 1 sheet": "Return to 1 sheet",
   "Plotted Vector PDF {file} ({paper} portrait, {scale}).": "Plotted Vector PDF {file} ({paper} portrait, {scale}).",
-  "Plotted Vector PDF {file} ({paper} landscape, {scale}).": "Plotted Vector PDF {file} ({paper} landscape, {scale})."
+  "Plotted Vector PDF {file} ({paper} landscape, {scale}).": "Plotted Vector PDF {file} ({paper} landscape, {scale}).",
+  "Include next room": "Include next room",
+  "roomtag::Closed {widths} door opening — only this room is measured.": "Closed {widths} door opening — only this room is measured.",
+  "roomtag::Closed {widths} door openings — only this room is measured.": "Closed {widths} door openings — only this room is measured.",
+  "roomtag::Included the next room across the {widths} opening.": "Included the next room across the {widths} opening.",
+  "roomtag::Included the connected rooms across the {widths} openings.": "Included the connected rooms across the {widths} openings.",
+  "roomtag::Whole area measured across the {widths} opening (wider than {limit}).": "Whole area measured across the {widths} opening (wider than {limit}).",
+  "roomtag::Whole area measured across the {widths} openings (wider than {limit}).": "Whole area measured across the {widths} openings (wider than {limit}).",
+  "roomtag::Whole area measured across {widths} openings — draw a line to split the rooms.": "Whole area measured across {widths} openings — draw a line to split the rooms."
 }

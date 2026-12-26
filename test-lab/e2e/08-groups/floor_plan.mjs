@@ -156,6 +156,45 @@ export default {
         return `Room tagged: ${name.text} ${area.text}`;
       });
 
+      await recordStep('Room Area Tag across open doorway', 'Single-line partition with 900 mm door', 'Closes doorway in area, offers one-click Include next room', async () => {
+        await startBlankViaRibbon(page);
+        await submitCli(page, 'RECTANG');
+        await submitCli(page, '0,0');
+        await submitCli(page, '8000,5000');
+        await submitCli(page, 'LINE');
+        await submitCli(page, '4800,0');
+        await submitCli(page, '4800,1200');
+        await esc();
+        await submitCli(page, 'LINE');
+        await submitCli(page, '4800,2100');
+        await submitCli(page, '4800,5000');
+        await esc();
+        await zoomWindow(-500, -500, 8500, 5500);
+        await tool('Room Area Tag').click();
+        await waitRaf(page);
+        await submitCli(page, 'Room B');
+        await clickWorld(6400, 2500);
+        await page.waitForSelector('[data-testid="outcome-roomtag-include-neighbor-btn"]', { timeout: 4000 });
+        const docB = await getActiveDoc(page);
+        const areaB = docB.entities.find((e) => e.type === 'text' && /m²/.test(e.text));
+        assert(areaB && /16[.,]00 m²/.test(areaB.text), `Expected 16.00 m² for Room B across 900 mm doorway, got ${areaB?.text}`);
+        assert(docB.entities.filter((e) => e.type === 'line').length === 2, 'ROOMTAG must not add extra lines to the drawing');
+        const outcomeText = await page.getByTestId('command-outcome-bar').innerText();
+        assert(/900\s*mm/.test(outcomeText), `Outcome bar did not name the 900 mm opening: ${outcomeText}`);
+        await page.getByTestId('outcome-roomtag-include-neighbor-btn').click();
+        await waitRaf(page);
+        const docMerged = await getActiveDoc(page);
+        const areaMerged = docMerged.entities.find((e) => e.type === 'text' && /m²/.test(e.text));
+        assert(areaMerged && /40[.,]00 m²/.test(areaMerged.text), `Include next room did not update area to 40.00 m², got ${areaMerged?.text}`);
+        await esc();
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        const docUndone = await getActiveDoc(page);
+        const areaUndone = docUndone.entities.find((e) => e.type === 'text' && /m²/.test(e.text));
+        assert(areaUndone && /16[.,]00 m²/.test(areaUndone.text), `Undo after Include next room did not restore 16.00 m², got ${areaUndone?.text}`);
+        return 'Room B = 16.00 m² (900 mm opening closed) -> one-click Include next room = 40.00 m² -> Undo = 16.00 m²';
+      });
+
       assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Console/page errors');
     } finally {
       await context.close();

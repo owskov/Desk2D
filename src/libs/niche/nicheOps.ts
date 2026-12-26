@@ -55,7 +55,13 @@ import {
 import { exportDocumentToSvg } from '@export/index';
 import { getSingleEntityContourTree, isCamPartCandidate } from '@cam/index';
 import { jointOutlines } from '@core/wallJoints';
-import { findWallOpenings, type OpeningSearch, type RoomOpeningBridge } from './roomOpenings';
+import {
+  DEFAULT_ROOM_OPENING_MM,
+  findWallOpenings,
+  roomOpeningLimitInUnits,
+  type OpeningSearch,
+  type RoomOpeningBridge,
+} from './roomOpenings';
 
 function csvSafeCell(v: unknown): string {
   let s = String(v ?? '');
@@ -2113,12 +2119,20 @@ export interface RoomTagResult {
   inOpening?: boolean;
   /** No room: the closed area around the click is too narrow or too small for a room (inside a wall or a column) */
   inWall?: boolean;
+  /** True when at least one closed door opening separated this room from an enclosed neighboring room. */
+  hasNeighbor?: boolean;
+  /** The closed neighbor-facing openings (so one-click "Include next room" can open only these). */
+  neighborBridges?: RoomOpeningBridge[];
+  /** Openings left unclosed because splitting would be ambiguous (wide opening or multiple openings to the same neighbor). */
+  ambiguousOpenings?: RoomOpeningBridge[];
+  /** Why `ambiguousOpenings` were left unclosed ('wide' > limit or 'multiple' to the same neighbor). */
+  ambiguousReason?: 'wide' | 'multiple';
 }
 
-/** Widest door/wall opening ROOMTAG closes by default: a single door incl. its frame (10M = 1010 mm). */
-export const DEFAULT_ROOM_OPENING_MM = 1200;
-/** Openings up to this width are looked for to point out why a room stays open. */
+/** Openings up to this width are looked for to point out why a room stays open or crosses a wide passage. */
 const ROOM_GAP_DIAGNOSIS_MM = 6000;
+/** Wall thickness upper bound used when stepping across a double-line wall pocket to inspect the next room. */
+const ROOM_WALL_MAX_THICK_MM = 700;
 
 export interface RoomDetection {
   loops: Point2D[][] | null;
@@ -2126,6 +2140,10 @@ export interface RoomDetection {
   gaps: RoomOpeningBridge[];
   openEnds: Point2D[];
   inOpening: boolean;
+  hasNeighbor?: boolean;
+  neighborBridges?: RoomOpeningBridge[];
+  ambiguousOpenings?: RoomOpeningBridge[];
+  ambiguousReason?: 'wide' | 'multiple';
 }
 
 const openingScanCache = new WeakMap<CadDocument, Map<string, ReturnType<typeof findWallOpenings>>>();
@@ -2168,20 +2186,162 @@ function bridgesOnLoop(loop: readonly Point2D[], bridges: readonly RoomOpeningBr
   return bridges.filter((b) => onLoop(pt((b.a.x + b.b.x) / 2, (b.a.y + b.b.y) / 2)) && onLoop(b.a) && onLoop(b.b));
 }
 
+function sameBridge(x: RoomOpeningBridge, y: RoomOpeningBridge, tol: number): boolean {
+  return (
+    (Math.hypot(x.a.x - y.a.x, x.a.y - y.a.y) <= tol && Math.hypot(x.b.x - y.b.x, x.b.y - y.b.y) <= tol) ||
+    (Math.hypot(x.a.x - y.b.x, x.a.y - y.b.y) <= tol && Math.hypot(x.b.x - y.a.x, x.b.y - y.a.y) <= tol)
+  );
+}
+
+/** True when `cand` matches an excluded opening bridge or its opposite-face partner on a double-line wall. */
+function isExcludedBridge(cand: RoomOpeningBridge, excluded: readonly RoomOpeningBridge[], maxThick: number, tol: number): boolean {
+  if (excluded.length === 0) return false;
+  const cmx = (cand.a.x + cand.b.x) / 2;
+  const cmy = (cand.a.y + cand.b.y) / 2;
+  const cdx = cand.b.x - cand.a.x;
+  const cdy = cand.b.y - cand.a.y;
+  const clen = Math.hypot(cdx, cdy);
+  for (const ex of excluded) {
+    if (sameBridge(cand, ex, tol)) return true;
+    const edx = ex.b.x - ex.a.x;
+    const edy = ex.b.y - ex.a.y;
+    const elen = Math.hypot(edx, edy);
+    if (!(clen > tol && elen > tol)) continue;
+    const ux = edx / elen;
+    const uy = edy / elen;
+    if (Math.abs((cdx / clen) * ux + (cdy / clen) * uy) < 0.95) continue;
+    const vx = cmx - ex.a.x;
+    const vy = cmy - ex.a.y;
+    const along = vx * ux + vy * uy;
+    const perp = Math.abs(vx * -uy + vy * ux);
+    if (along >= -tol && along <= elen + tol && perp <= maxThick + tol && Math.abs(clen - elen) <= Math.max(maxThick, elen * 0.35)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function loopsNetArea(loops: readonly Point2D[][]): number {
+  return Math.max(0, Math.abs(polygonArea(loops[0] as Point2D[])) - loops.slice(1).reduce((s, l) => s + Math.abs(polygonArea(l as Point2D[])), 0));
+}
+
+function isRoomSized(loops: readonly Point2D[][], refPt: Point2D, perMm: number): boolean {
+  return roomLabelPoint(loops, refPt).clearance > 200 * perMm && loopsNetArea(loops) >= 0.5e6 * perMm * perMm;
+}
+
 /**
- * The room around `seedPt` for ROOMTAG (click inside a room): measured to the wall faces, with door/wall
- * openings up to `maxOpening` (drawing units) closed along the wall face. Walls drawn with one line are only
- * continued when the double-line walls alone do not close the room. When there is no room, `gaps` / `openEnds`
- * say where it is open.
+ * Stricter neighbor check for a one-sided single-line bridge (e.g. a partition stopping short of a cross wall):
+ * requires a real room (> 700 mm wide and >= 0.8 m²) on the other side so a 600 mm kitchen counter or alcove never
+ * splits a closed room.
  */
-export function detectRoomAt(doc: CadDocument, seedPt: Point2D, maxOpening: number): RoomDetection {
+function isSubstantialNeighbor(loops: readonly Point2D[][], refPt: Point2D, perMm: number): boolean {
+  return roomLabelPoint(loops, refPt).clearance > 350 * perMm && loopsNetArea(loops) >= 0.8e6 * perMm * perMm;
+}
+
+/** First ray-boundary crossing along `origin + t * dir` across outer + island loops (within `maxT`, or 0 if none). */
+function rayExitDistance(origin: Point2D, dir: Point2D, loops: readonly Point2D[][], maxT: number, tol: number): number {
+  let exitT = Infinity;
+  for (const loop of loops) {
+    for (let i = 0; i < loop.length; i++) {
+      const a = loop[i];
+      const b = loop[(i + 1) % loop.length];
+      const sx = b.x - a.x;
+      const sy = b.y - a.y;
+      const den = dir.x * sy - dir.y * sx;
+      if (Math.abs(den) < 1e-12) continue;
+      const ax = a.x - origin.x;
+      const ay = a.y - origin.y;
+      const t = (ax * sy - ay * sx) / den;
+      const u = (ax * dir.y - ay * dir.x) / den;
+      if (t > tol && t <= maxT && u >= -1e-6 && u <= 1 + 1e-6 && t < exitT) exitT = t;
+    }
+  }
+  return Number.isFinite(exitT) ? exitT : 0;
+}
+
+interface NeighborRoomInfo {
+  loops: Point2D[][];
+  probe: Point2D;
+  substantial: boolean;
+}
+
+/**
+ * Inspect what lies on the far side of a closed opening `bridge` on `roomLoops[0]`.
+ * Steps across a double-line wall pocket (up to 700 mm) when present, and returns the neighboring enclosed room
+ * (or null when the opening leads outside / into an outer drawing frame).
+ */
+function findNeighborAcrossBridge(
+  bridgedDoc: CadDocument,
+  roomLoops: readonly Point2D[][],
+  bridge: RoomOpeningBridge,
+  outerBoundary: readonly Point2D[] | null,
+  outerFrame: readonly Point2D[] | null,
+  perMm: number,
+): NeighborRoomInfo | null {
+  const isOuterFrameLoop = (cand: readonly Point2D[]) => {
+    if (!outerFrame) return false;
+    const fa = Math.abs(polygonArea(outerFrame as Point2D[]));
+    const ca = Math.abs(polygonArea(cand as Point2D[]));
+    return fa > 0 && Math.abs(ca - fa) <= fa * 0.02;
+  };
+  const dx = bridge.b.x - bridge.a.x;
+  const dy = bridge.b.y - bridge.a.y;
+  const len = Math.hypot(dx, dy);
+  if (!(len > 1e-9)) return null;
+  const mid = pt((bridge.a.x + bridge.b.x) / 2, (bridge.a.y + bridge.b.y) / 2);
+  let nx = -dy / len;
+  let ny = dx / len;
+  const step0 = 5 * perMm;
+  const inRoom = (q: Point2D) => pointInPolygon(q, roomLoops[0] as Point2D[]) && !roomLoops.slice(1).some((h) => pointInPolygon(q, h as Point2D[]));
+  if (inRoom(pt(mid.x + nx * step0, mid.y + ny * step0))) {
+    nx = -nx;
+    ny = -ny;
+  }
+  const probeAt = (d: number) => pt(mid.x + nx * d, mid.y + ny * d);
+  const p1 = probeAt(15 * perMm);
+  if (inRoom(p1)) return null;
+  if (outerBoundary && !pointInPolygon(p1, outerBoundary as Point2D[])) return null;
+  const loops1 = detectEnclosedLoops(bridgedDoc, p1);
+  if (!loops1 || loops1.length === 0) return null;
+  if (isRoomSized(loops1, p1, perMm) && !isOuterFrameLoop(loops1[0])) {
+    return { loops: loops1, probe: p1, substantial: isSubstantialNeighbor(loops1, p1, perMm) };
+  }
+  // Thin door pocket or wall cavity between the two faces of a double-line wall: step past the opposite bridge into the next room.
+  const exitT = rayExitDistance(mid, pt(nx, ny), loops1, (ROOM_WALL_MAX_THICK_MM + 50) * perMm, 2 * perMm);
+  if (!(exitT > 0)) return null;
+  const p2 = probeAt(exitT + 20 * perMm);
+  if (inRoom(p2)) return null;
+  if (outerBoundary && !pointInPolygon(p2, outerBoundary as Point2D[])) return null;
+  const loops2 = detectEnclosedLoops(bridgedDoc, p2);
+  if (!loops2 || loops2.length === 0) return null;
+  if (!isRoomSized(loops2, p2, perMm) || isOuterFrameLoop(loops2[0])) return null;
+  return { loops: loops2, probe: p2, substantial: isSubstantialNeighbor(loops2, p2, perMm) };
+}
+
+/**
+ * The room around `seedPt` for ROOMTAG (click inside a room): measured to the wall faces, with narrow door
+ * openings up to `maxOpening` (drawing units) closed along the wall face. Both double-line and single-line
+ * partition walls between two rooms are detected without adding lines to the drawing. When an opening is
+ * ambiguous (wider than `maxOpening`, or multiple openings into the same neighboring room), the whole area
+ * is kept and the openings are reported instead of silently guessing.
+ */
+export function detectRoomAt(
+  doc: CadDocument,
+  seedPt: Point2D,
+  maxOpening: number,
+  options?: { excludeBridges?: readonly RoomOpeningBridge[]; skipAmbiguousCheck?: boolean },
+): RoomDetection {
   const base = roomDetectionDoc(doc);
   const perMm = 1 / mmPerUnit(doc.settings.units);
   const tol = 1 * perMm;
+  const maxThick = ROOM_WALL_MAX_THICK_MM * perMm;
+  const excluded = options?.excludeBridges ?? [];
+  const filterBridges = (list: readonly RoomOpeningBridge[]) =>
+    excluded.length === 0 ? list : list.filter((b) => !isExcludedBridge(b, excluded, maxThick, tol));
   const thin = (loops: Point2D[][]) => roomLabelPoint(loops, seedPt).clearance <= 250 * perMm;
-  // A closed outline (drawing frame, site boundary) found around the click is only the room when no walls inside
-  // it, standing free of it, enclose the click: a room with a door inside a frame is that room (or open), never
-  // the whole frame.
+
+  // A closed outline (drawing frame, site boundary) found around the click is only a frame when walls standing
+  // free inside it enclose the click without touching the frame.
   const frame = (loops: Point2D[][]): Point2D[] | null => {
     const L = loops[0];
     const area = polygonArea(L);
@@ -2201,37 +2361,251 @@ export function detectRoomAt(doc: CadDocument, seedPt: Point2D, maxOpening: numb
   const freeInside = (inner: Point2D[][], outerFrame: Point2D[] | null) =>
     Boolean(outerFrame) && polygonArea(inner[0]) < polygonArea(outerFrame!) * 0.98 && !touches(inner[0], outerFrame!);
 
-  let fallback: { loops: Point2D[][]; openings: RoomOpeningBridge[] } | null = null;
-  let fallbackFrame: Point2D[] | null = null;
+  /**
+   * Inspect closed openings on `roomLoops` against `bridgedDoc` and find:
+   * - which openings separate this room from an enclosed neighbor room (`neighborBridges`),
+   * - whether 2+ openings connect to the SAME neighboring room (`multiBridges` -> ambiguous).
+   */
+  const classifyNeighbors = (
+    bridgedDoc: CadDocument,
+    roomLoops: Point2D[][],
+    roomOpenings: readonly RoomOpeningBridge[],
+    outerBoundary: readonly Point2D[] | null,
+    outerFrame: readonly Point2D[] | null,
+  ): { neighborBridges: RoomOpeningBridge[]; multiBridges: RoomOpeningBridge[]; hasUnsubstantialSingleCorner: boolean } => {
+    const neighborBridges: RoomOpeningBridge[] = [];
+    const groups: Array<{ nb: NeighborRoomInfo; bridges: RoomOpeningBridge[] }> = [];
+    let hasUnsubstantialSingleCorner = false;
+    for (const b of roomOpenings) {
+      const nb = findNeighborAcrossBridge(bridgedDoc, roomLoops, b, outerBoundary, outerFrame, perMm);
+      if (!nb) continue;
+      if (b.single && !b.collinear && !nb.substantial) {
+        hasUnsubstantialSingleCorner = true;
+        continue;
+      }
+      neighborBridges.push(b);
+      const existing = groups.find((g) => pointInPolygon(nb.probe, g.nb.loops[0]));
+      if (existing) existing.bridges.push(b);
+      else groups.push({ nb, bridges: [b] });
+    }
+    const multiBridges: RoomOpeningBridge[] = [];
+    for (const g of groups) {
+      if (g.bridges.length >= 2) multiBridges.push(...g.bridges);
+    }
+    return { neighborBridges, multiBridges, hasUnsubstantialSingleCorner };
+  };
+
+  /** Check whether `resultLoops` contains an unclosed wide passage (> maxOpening) into another real room. */
+  const findAmbiguousWideOpenings = (
+    workDoc: CadDocument,
+    cacheKey: CadDocument,
+    resultLoops: Point2D[][],
+    extraExcluded: readonly RoomOpeningBridge[],
+    outerFrame: readonly Point2D[] | null,
+  ): RoomOpeningBridge[] => {
+    if (options?.skipAmbiguousCheck || !(maxOpening > 0)) return [];
+    const diagMax = Math.max(maxOpening, ROOM_GAP_DIAGNOSIS_MM * perMm);
+    const wideScan = cachedOpenings(cacheKey, workDoc, { maxWidth: diagMax, singleLineWalls: true });
+    const wideBridges = filterBridges(wideScan.bridges).filter(
+      (b) => extraExcluded.length === 0 || !isExcludedBridge(b, extraExcluded, maxThick, tol),
+    );
+    if (!wideBridges.some((b) => b.width > maxOpening + tol)) return [];
+    const wideDoc = withBridges(workDoc, wideBridges);
+    const wideLoops = detectEnclosedLoops(wideDoc, seedPt);
+    if (!wideLoops || wideLoops.length === 0) return [];
+    const resArea = Math.abs(polygonArea(resultLoops[0]));
+    const wideArea = Math.abs(polygonArea(wideLoops[0]));
+    if (!(wideArea < resArea * 0.98) || !isRoomSized(wideLoops, seedPt, perMm)) return [];
+    const onLoop = bridgesOnLoop(wideLoops[0], wideBridges, tol).filter((b) => b.width > maxOpening + tol);
+    const valid: RoomOpeningBridge[] = [];
+    for (const b of onLoop) {
+      const nb = findNeighborAcrossBridge(wideDoc, wideLoops, b, resultLoops[0], outerFrame, perMm);
+      if (!nb) continue;
+      if (b.single && !b.collinear && !nb.substantial) continue;
+      valid.push(b);
+    }
+    return valid;
+  };
+
+  // Step 1: check whether the area around `seedPt` is already enclosed without any opening bridges.
+  const rawLoops = detectEnclosedLoops(base, seedPt);
+  if (rawLoops && rawLoops.length > 0) {
+    const rawFrame = frame(rawLoops);
+    const rawArea = Math.abs(polygonArea(rawLoops[0]));
+    // Clip to the enclosed area's neighbourhood on large plans (>200 entities) so opening checks stay O(room).
+    const clipPad = Math.max(maxOpening, ROOM_GAP_DIAGNOSIS_MM * perMm) + 1000 * perMm;
+    const workDoc = base.entities.length > 200 ? clipToBox(base, bboxFromPoints(rawLoops[0]), clipPad) : base;
+    const cacheKey = workDoc === base ? doc : workDoc;
+
+    // Step 1a: check if narrow openings (<= maxOpening) divide `rawLoops` into the clicked room.
+    // Prefer double-line walls first, then collinear single-line walls (door in a partition), then corner single-line
+    // doors (only accepted when a substantial room lies on the other side, protecting counters/alcoves).
+    if (maxOpening > 0) {
+      const fullScan = cachedOpenings(cacheKey, workDoc, { maxWidth: maxOpening, singleLineWalls: true });
+      const allNarrow = filterBridges(fullScan.bridges);
+      const stages: Array<readonly RoomOpeningBridge[]> = [];
+      const doubleOnly = allNarrow.filter((b) => !b.single);
+      const doubleAndCollinear = allNarrow.filter((b) => !b.single || b.collinear);
+      if (doubleOnly.length > 0) stages.push(doubleOnly);
+      if (doubleAndCollinear.length > doubleOnly.length) stages.push(doubleAndCollinear);
+      if (allNarrow.length > doubleAndCollinear.length) stages.push(allNarrow);
+
+      let chosen: { loops: Point2D[][]; openings: RoomOpeningBridge[]; bridges: readonly RoomOpeningBridge[]; bridgedDoc: CadDocument } | null = null;
+      for (const stageBridges of stages) {
+        const bridgedDoc = withBridges(workDoc, stageBridges);
+        const subLoops = detectEnclosedLoops(bridgedDoc, seedPt);
+        if (!subLoops || subLoops.length === 0) continue;
+        const subArea = Math.abs(polygonArea(subLoops[0]));
+        const openings = bridgesOnLoop(subLoops[0], stageBridges, tol);
+        if (openings.length > 0 && thin(subLoops)) {
+          return { loops: null, openings: [], gaps: [], openEnds: [], inOpening: true };
+        }
+        if (subArea < rawArea * 0.99 && openings.length > 0 && isRoomSized(subLoops, seedPt, perMm)) {
+          // If this stage relies on a one-sided single-line corner bridge, require a substantial room on the far side
+          // (or a free-standing room inside an outer drawing frame).
+          const isFreeInFrame = freeInside(subLoops, rawFrame);
+          const hasCornerSingle = openings.some((b) => b.single && !b.collinear);
+          if (!isFreeInFrame && hasCornerSingle) {
+            const cornerOk = openings
+              .filter((b) => b.single && !b.collinear)
+              .every((b) => Boolean(findNeighborAcrossBridge(bridgedDoc, subLoops, b, rawLoops[0], rawFrame, perMm)?.substantial));
+            if (!cornerOk) continue;
+          }
+          chosen = { loops: subLoops, openings, bridges: stageBridges, bridgedDoc };
+          // Keep checking later stages only if a finer valid split exists (e.g. double outer + single partition)
+        }
+      }
+
+      if (chosen) {
+        const { neighborBridges, multiBridges } = classifyNeighbors(chosen.bridgedDoc, chosen.loops, chosen.openings, rawLoops[0], rawFrame);
+        if (multiBridges.length > 0) {
+          // Multiple openings connect to the same neighboring room: ambiguous — do not silently split them.
+          const keptBridges = chosen.bridges.filter((b) => !isExcludedBridge(b, multiBridges, maxThick, tol));
+          const mergedDoc = withBridges(workDoc, keptBridges);
+          const mergedLoops = keptBridges.length > 0 ? detectEnclosedLoops(mergedDoc, seedPt) ?? rawLoops : rawLoops;
+          const keptOpenings = bridgesOnLoop(mergedLoops[0], keptBridges, tol);
+          const keptNeighbors = keptOpenings.length > 0
+            ? classifyNeighbors(mergedDoc, mergedLoops, keptOpenings, rawLoops[0], rawFrame).neighborBridges
+            : [];
+          return {
+            loops: mergedLoops,
+            openings: keptOpenings,
+            gaps: [],
+            openEnds: [],
+            inOpening: false,
+            hasNeighbor: keptNeighbors.length > 0,
+            ...(keptNeighbors.length > 0 ? { neighborBridges: keptNeighbors } : {}),
+            ambiguousOpenings: multiBridges,
+            ambiguousReason: 'multiple',
+          };
+        }
+        // Check if the chosen room itself still spans a wide opening (> maxOpening) into another room
+        const wideAmbiguous = findAmbiguousWideOpenings(workDoc, cacheKey, chosen.loops, [], rawFrame);
+        return {
+          loops: chosen.loops,
+          openings: chosen.openings,
+          gaps: [],
+          openEnds: [],
+          inOpening: false,
+          hasNeighbor: neighborBridges.length > 0,
+          ...(neighborBridges.length > 0 ? { neighborBridges } : {}),
+          ...(wideAmbiguous.length > 0 ? { ambiguousOpenings: wideAmbiguous, ambiguousReason: 'wide' as const } : {}),
+        };
+      }
+    }
+
+    // Step 1b: No narrow opening split `rawLoops`. Check if `rawLoops` is an outer drawing frame around an open room
+    // whose door is wider than `maxOpening` (e.g. lineRoom({ door: [500, 2300], frame: true })).
+    if (rawFrame) {
+      const wideDiag = cachedOpenings(cacheKey, workDoc, {
+        maxWidth: Math.max(maxOpening, ROOM_GAP_DIAGNOSIS_MM * perMm),
+        singleLineWalls: true,
+        anyAngle: true,
+      });
+      const wideBridges = filterBridges(wideDiag.bridges);
+      const wideDoc = withBridges(workDoc, wideBridges);
+      const wideLoops = detectEnclosedLoops(wideDoc, seedPt);
+      if (wideLoops && wideLoops.length > 0 && !thin(wideLoops) && freeInside(wideLoops, rawFrame)) {
+        const closable = cachedOpenings(cacheKey, workDoc, { maxWidth: maxOpening, singleLineWalls: true });
+        const gaps = bridgesOnLoop(wideLoops[0], wideBridges, tol).filter(
+          (g) => !closable.bridges.some((c) => sameBridge(c, g, tol)),
+        );
+        // Only treat as an open exterior door inside a drawing frame when the gap leads to the frame itself, not to a neighboring room!
+        const hasRealNeighbor = gaps.some((g) => Boolean(findNeighborAcrossBridge(wideDoc, wideLoops, g, rawLoops[0], rawFrame, perMm)));
+        if (gaps.length > 0 && !hasRealNeighbor) return { loops: null, openings: [], gaps, openEnds: [], inOpening: false };
+      }
+    }
+
+    // Step 1c: Check if `rawLoops` is an open-plan area crossing a wide opening (> maxOpening) into another room.
+    const wideAmbiguous = findAmbiguousWideOpenings(workDoc, cacheKey, rawLoops, [], rawFrame);
+    return {
+      loops: rawLoops,
+      openings: [],
+      gaps: [],
+      openEnds: [],
+      inOpening: false,
+      ...(wideAmbiguous.length > 0 ? { ambiguousOpenings: wideAmbiguous, ambiguousReason: 'wide' as const } : {}),
+    };
+  }
+
+  // Step 2: Area is open to the outside without bridges (e.g. a single room with an open exterior door, or a
+  // multi-room plan whose exterior door is also open).
   let wallBridges = -1;
   for (const singleLineWalls of [false, true]) {
+    if (!(maxOpening > 0)) break;
     const scan = cachedOpenings(doc, base, { maxWidth: maxOpening, singleLineWalls });
-    // single-line walls add nothing new: the same drawing was already traced
-    if (singleLineWalls && scan.bridges.length === wallBridges) break;
-    wallBridges = scan.bridges.length;
-    const loops = detectEnclosedLoops(withBridges(base, scan.bridges), seedPt);
+    const bridges = filterBridges(scan.bridges);
+    if (singleLineWalls && bridges.length === wallBridges) break;
+    wallBridges = bridges.length;
+    if (bridges.length === 0) continue;
+    const bridgedDoc = withBridges(base, bridges);
+    const loops = detectEnclosedLoops(bridgedDoc, seedPt);
     if (!loops || loops.length === 0) continue;
-    if (fallback && !freeInside(loops, fallbackFrame)) continue;
-    const openings = bridgesOnLoop(loops[0], scan.bridges, tol);
-    // the pocket between the two wall faces of an opening is no room
+    const openings = bridgesOnLoop(loops[0], bridges, tol);
     if (openings.length > 0 && thin(loops)) return { loops: null, openings: [], gaps: [], openEnds: [], inOpening: true };
-    const outline = frame(loops);
-    if (!outline) return { loops, openings, gaps: [], openEnds: [], inOpening: false };
-    fallback = { loops, openings };
-    fallbackFrame = outline;
+    const { neighborBridges, multiBridges } = classifyNeighbors(bridgedDoc, loops, openings, null, null);
+    if (multiBridges.length > 0) {
+      const keptBridges = bridges.filter((b) => !isExcludedBridge(b, multiBridges, maxThick, tol));
+      const mergedDoc = withBridges(base, keptBridges);
+      const mergedLoops = detectEnclosedLoops(mergedDoc, seedPt);
+      if (mergedLoops && mergedLoops.length > 0) {
+        const keptOpenings = bridgesOnLoop(mergedLoops[0], keptBridges, tol);
+        const keptNeighbors = classifyNeighbors(mergedDoc, mergedLoops, keptOpenings, null, null).neighborBridges;
+        return {
+          loops: mergedLoops,
+          openings: keptOpenings,
+          gaps: [],
+          openEnds: [],
+          inOpening: false,
+          hasNeighbor: keptNeighbors.length > 0,
+          ...(keptNeighbors.length > 0 ? { neighborBridges: keptNeighbors } : {}),
+          ambiguousOpenings: multiBridges,
+          ambiguousReason: 'multiple',
+        };
+      }
+    }
+    const wideAmbiguous = findAmbiguousWideOpenings(bridgedDoc, bridgedDoc, loops, [], null);
+    return {
+      loops,
+      openings,
+      gaps: [],
+      openEnds: [],
+      inOpening: false,
+      hasNeighbor: neighborBridges.length > 0,
+      ...(neighborBridges.length > 0 ? { neighborBridges } : {}),
+      ...(wideAmbiguous.length > 0 ? { ambiguousOpenings: wideAmbiguous, ambiguousReason: 'wide' as const } : {}),
+    };
   }
-  // Open (or only a frame-like outline found): look for the opening(s) that leave the room open — wider than the
-  // limit, or walls that meet at a slant
+
+  // Step 3: Still open — diagnose the opening(s) or open wall ends that prevent a closed room.
   const wide = cachedOpenings(doc, base, { maxWidth: Math.max(maxOpening, ROOM_GAP_DIAGNOSIS_MM * perMm), singleLineWalls: true, anyAngle: true });
-  const loops = detectEnclosedLoops(withBridges(base, wide.bridges), seedPt);
-  if (loops && loops.length > 0 && !thin(loops) && (!fallback || freeInside(loops, fallbackFrame))) {
+  const wideBridges = filterBridges(wide.bridges);
+  const loops = detectEnclosedLoops(withBridges(base, wideBridges), seedPt);
+  if (loops && loops.length > 0 && !thin(loops)) {
     const closable = cachedOpenings(doc, base, { maxWidth: maxOpening, singleLineWalls: true });
-    const same = (x: RoomOpeningBridge, y: RoomOpeningBridge) => Math.hypot(x.a.x - y.a.x, x.a.y - y.a.y) <= tol && Math.hypot(x.b.x - y.b.x, x.b.y - y.b.y) <= tol;
-    const gaps = bridgesOnLoop(loops[0], wide.bridges, tol).filter((g) => !closable.bridges.some((c) => same(c, g)));
+    const gaps = bridgesOnLoop(loops[0], wideBridges, tol).filter((g) => !closable.bridges.some((c) => sameBridge(c, g, tol)));
     if (gaps.length > 0) return { loops: null, openings: [], gaps, openEnds: [], inOpening: false };
   }
-  // a closed outline with nothing standing free inside around the click (a room drawn as one polyline)
-  if (fallback) return { ...fallback, gaps: [], openEnds: [], inOpening: false };
   return { loops: null, openings: [], gaps: [], openEnds: wallEndsSeenFrom(base, seedPt, wide.ends), inOpening: false };
 }
 
@@ -2288,18 +2662,51 @@ export function createRoomAreaTag(
     if (!loops || loops.length === 0) return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null };
     return stampRoomTag(doc, loops, seedPt, roomName, options);
   }
-  const maxOpening = options?.maxOpening ?? DEFAULT_ROOM_OPENING_MM / mmPerUnit(doc.settings.units);
+  const maxOpening = options?.maxOpening ?? roomOpeningLimitInUnits(doc.settings.units, DEFAULT_ROOM_OPENING_MM);
   const found = detectRoomAt(doc, seedPt, maxOpening);
   if (!found.loops) {
     return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, gaps: found.gaps, openEnds: found.openEnds, inOpening: found.inOpening };
   }
   // A closed band between two wall faces, or the inside of a column, is no room: at most 400 mm wide or under 0.5 m²
   const perMm = 1 / mmPerUnit(doc.settings.units);
-  const netArea = Math.abs(polygonArea(found.loops[0])) - found.loops.slice(1).reduce((sum, l) => sum + Math.abs(polygonArea(l)), 0);
-  if (roomLabelPoint(found.loops, seedPt).clearance <= 200 * perMm || netArea < 0.5e6 * perMm * perMm) {
+  if (!isRoomSized(found.loops, seedPt, perMm)) {
     return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, inWall: true };
   }
-  return { ...stampRoomTag(doc, found.loops, seedPt, roomName, options), openings: found.openings };
+  return {
+    ...stampRoomTag(doc, found.loops, seedPt, roomName, options),
+    openings: found.openings,
+    ...(found.hasNeighbor ? { hasNeighbor: true } : {}),
+    ...(found.neighborBridges && found.neighborBridges.length > 0 ? { neighborBridges: found.neighborBridges } : {}),
+    ...(found.ambiguousOpenings && found.ambiguousOpenings.length > 0
+      ? { ambiguousOpenings: found.ambiguousOpenings, ambiguousReason: found.ambiguousReason }
+      : {}),
+  };
+}
+
+/**
+ * One-click "Include next room": replace the just-placed room tag (`replacedIds`) with a tag for the combined
+ * area that leaves the closed neighbor-facing opening(s) open (while keeping any exterior door openings closed).
+ */
+export function replaceRoomTagWithFullArea(
+  doc: CadDocument,
+  seedPt: Point2D,
+  roomName: string,
+  replacedIds: readonly string[],
+  options?: { decimalComma?: boolean; maxOpening?: number; excludedBridges?: readonly RoomOpeningBridge[] },
+): RoomTagResult {
+  const drop = new Set(replacedIds);
+  const cleanDoc: CadDocument = drop.size > 0 ? { ...doc, entities: doc.entities.filter((e) => !drop.has(e.id)) } : doc;
+  const maxOpening = options?.maxOpening ?? roomOpeningLimitInUnits(cleanDoc.settings.units, DEFAULT_ROOM_OPENING_MM);
+  const excluded = options?.excludedBridges ?? [];
+  const found = detectRoomAt(cleanDoc, seedPt, maxOpening, { excludeBridges: excluded, skipAmbiguousCheck: true });
+  const loops = found.loops ?? detectEnclosedLoops(roomDetectionDoc(cleanDoc), seedPt);
+  if (!loops || loops.length === 0) {
+    return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null };
+  }
+  return {
+    ...stampRoomTag(cleanDoc, loops, seedPt, roomName, { decimalComma: options?.decimalComma, skipIfTagged: false }),
+    openings: found.openings,
+  };
 }
 
 /** The area line of a room tag ("23.52 m²", "23,52 m²", "120.00 ft²") — plain notes on A-ROOM do not count. */

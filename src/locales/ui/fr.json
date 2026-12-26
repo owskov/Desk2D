@@ -10824,5 +10824,13 @@
   "Fit on 1 sheet (1:{scale})": "Tenir sur 1 feuille (1:{scale})",
   "Return to 1 sheet": "Revenir à 1 feuille",
   "Plotted Vector PDF {file} ({paper} portrait, {scale}).": "PDF vectoriel tracé : {file} ({paper} portrait, {scale}).",
-  "Plotted Vector PDF {file} ({paper} landscape, {scale}).": "PDF vectoriel tracé : {file} ({paper} paysage, {scale})."
+  "Plotted Vector PDF {file} ({paper} landscape, {scale}).": "PDF vectoriel tracé : {file} ({paper} paysage, {scale}).",
+  "Include next room": "Inclure la pièce voisine",
+  "roomtag::Closed {widths} door opening — only this room is measured.": "Ouverture de porte de {widths} fermée — seule cette pièce est mesurée.",
+  "roomtag::Closed {widths} door openings — only this room is measured.": "Ouvertures de porte de {widths} fermées — seule cette pièce est mesurée.",
+  "roomtag::Included the next room across the {widths} opening.": "Pièce voisine incluse via l’ouverture de {widths}.",
+  "roomtag::Included the connected rooms across the {widths} openings.": "Pièces reliées incluses via les ouvertures de {widths}.",
+  "roomtag::Whole area measured across the {widths} opening (wider than {limit}).": "Surface entière mesurée à travers l’ouverture de {widths} (plus large que {limit}).",
+  "roomtag::Whole area measured across the {widths} openings (wider than {limit}).": "Surface entière mesurée à travers les ouvertures de {widths} (plus larges que {limit}).",
+  "roomtag::Whole area measured across {widths} openings — draw a line to split the rooms.": "Surface entière mesurée à travers les ouvertures ({widths}) — tracez une ligne pour séparer les pièces."
 }

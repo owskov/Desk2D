@@ -10824,5 +10824,13 @@
   "Fit on 1 sheet (1:{scale})": "Få plats på 1 ark (1:{scale})",
   "Return to 1 sheet": "Tillbaka till 1 ark",
   "Plotted Vector PDF {file} ({paper} portrait, {scale}).": "Vektor-PDF plottad: {file} ({paper} stående, {scale}).",
-  "Plotted Vector PDF {file} ({paper} landscape, {scale}).": "Vektor-PDF plottad: {file} ({paper} liggande, {scale})."
+  "Plotted Vector PDF {file} ({paper} landscape, {scale}).": "Vektor-PDF plottad: {file} ({paper} liggande, {scale}).",
+  "Include next room": "Ta med angränsande rum",
+  "roomtag::Closed {widths} door opening — only this room is measured.": "Stängde dörröppning på {widths} — bara det här rummet är mätt.",
+  "roomtag::Closed {widths} door openings — only this room is measured.": "Stängde dörröppningar på {widths} — bara det här rummet är mätt.",
+  "roomtag::Included the next room across the {widths} opening.": "Angränsande rum är medtaget genom öppningen på {widths}.",
+  "roomtag::Included the connected rooms across the {widths} openings.": "Angränsande rum är medtagna genom öppningarna på {widths}.",
+  "roomtag::Whole area measured across the {widths} opening (wider than {limit}).": "Hela ytan är mätt genom öppningen på {widths} (bredare än {limit}).",
+  "roomtag::Whole area measured across the {widths} openings (wider than {limit}).": "Hela ytan är mätt genom öppningarna på {widths} (bredare än {limit}).",
+  "roomtag::Whole area measured across {widths} openings — draw a line to split the rooms.": "Hela ytan är mätt genom öppningarna ({widths}) — rita en linje för att dela rummen."
 }
