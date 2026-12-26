@@ -29,6 +29,7 @@
   "Import SVG": "Importer SVG",
   "In this drawing: {width} × {height} {unit}": "I denne tegningen: {width} × {height} {unit}",
   "Links to other files (not loaded)": "Lenker til andre filer (lastes ikke)",
+  "Objects with unreadable lengths": "Objekter med uleselige mål",
   "Masks": "Masker",
   "Not imported: {list}.": "Ikke importert: {list}.",
   "param::{cmd}: {label} cannot be used on {type}, so nothing changed. Click a line, polyline edge, circle edge, arc or point (Esc cancels).": "{cmd}: {label} kan ikke brukes på {type}, så ingenting ble endret. Klikk på en linje, polylinjekant, sirkelkant, bue eller et punkt (Esc avbryter).",
