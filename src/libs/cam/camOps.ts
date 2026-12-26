@@ -2856,6 +2856,7 @@ export interface GcodeExportOptions {
   workZero?: WorkZero;
   /** Explicitly approved through-cut waste, keyed by the actual path (including kerf offsets). */
   innerTabs?: ReadonlySet<string>;
+  /** Material thickness from Z0, in output units. Independent of the selected XY datum. */
   stockThickness?: number;
   cutDepth: number;
   stepDown?: number;
@@ -3409,9 +3410,12 @@ export function exportDocumentToGcode(
   const rpm = Math.max(0, options.spindleRpm ?? 12000);
   const leadIn = Math.max(0, options.leadInLength ?? 0);
   const outerCount = Math.max(0, Math.floor(options.holdingTabs ?? 0));
-  const strictTabs = !!(zero || options.innerTabs || options.stockThickness !== undefined);
+  // Supplying thickness alone must not change XY placement, tab spans or the original-file header.
+  const strictTabs = !!(zero || options.innerTabs || (options.stockThickness !== undefined &&
+    (options.tabHeight !== undefined || options.tabWidth !== undefined)));
   const tabWidth = Math.max(minUnitClamp, options.tabWidth ?? (outUnits === 'in' ? 0.16 : 4));
-  const tabHeight = Math.min(cutDepth * 0.9, Math.max(0, options.tabHeight ?? (outUnits === 'in' ? 0.06 : 1.5)));
+  const requestedHeight = options.tabHeight ?? (outUnits === 'in' ? 0.06 : 1.5);
+  const tabHeight = options.stockThickness === undefined ? Math.min(cutDepth * 0.9, Math.max(0, requestedHeight)) : requestedHeight;
 
   const idSet = entityIds ? new Set(entityIds) : null;
   const noPrintLayers = new Set(doc.layers.filter((l) => !l.printable).map((l) => l.name.toUpperCase()));
@@ -3772,18 +3776,20 @@ export function exportDocumentToGcode(
   }
   const finalPassZMils = -Math.round(passes[passes.length - 1] * 1000);
   // The portion cut into the spoilboard is not material that can hold a bridge.
-  const stockDepth = Math.min(cutDepthMils / 1000, options.stockThickness ?? Infinity);
+  const stockDepth = options.stockThickness ?? cutDepthMils / 1000;
   const tabZMils = -Math.max(0, Math.round((stockDepth - tabHeight) * 1000));
   const countFor = (p: typeof paths[number]) => !p.closed ? 0 : p.isOuter ? outerCount : options.innerTabs?.has(p.id) ? 2 : 0;
   const hasTabs = paths.some(p => countFor(p) > 0);
-  if (strictTabs && hasTabs && (!(stockDepth > 0) || tabHeight >= stockDepth ||
+  if ((strictTabs || options.stockThickness !== undefined) && hasTabs && (!(stockDepth > 0) || tabHeight >= stockDepth ||
       (options.tabHeight !== undefined && tabHeight !== options.tabHeight) ||
       (options.tabWidth !== undefined && tabWidth !== options.tabWidth) || -tabZMils >= stockDepth * 1000)) {
     return { gcode: '', pathCount: 0, passCount: 0, skippedCount, invalidTabs: true, error: 'Check tab width and height against stock and cut depth.' };
   }
   if (
     hasTabs &&
-    (!Number.isFinite(tabHeight) || !(tabHeight > 0) || !Number.isFinite(tabZMils) || tabZMils <= finalPassZMils)
+    (!Number.isFinite(tabHeight) || !(tabHeight > 0) || !Number.isFinite(tabZMils) ||
+      // A shallow cut may stop above the bridge altogether. Never plunge farther just to mark a tab.
+      (tabZMils <= finalPassZMils && stockDepth <= -finalPassZMils / 1000))
   ) {
     return {
       gcode: '',

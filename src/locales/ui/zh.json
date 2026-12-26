@@ -11276,5 +11276,6 @@
   "Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.": "除零件外，文件还会包含尺寸标注（{v0}）以及图纸（{v1}）和图纸上的文字。",
   "Besides the part, the file would also get the sheets ({v0}) with the text on them.": "除零件外，文件还会包含图纸（{v0}）和图纸上的文字。",
   "Besides the part, the file would also get the dimensions ({v0}).": "除零件外，文件还会包含尺寸标注（{v0}）。",
-  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "激光可能会把它们当作线条切割。不包含它们时，文件中只有零件。您的图纸保持不变。"
+  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "激光可能会把它们当作线条切割。不包含它们时，文件中只有零件。您的图纸保持不变。",
+  "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "未填写板厚，连接桥可能过薄或被切断。我确认板厚不小于切割深度。"
 }

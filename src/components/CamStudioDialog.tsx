@@ -985,7 +985,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const customTabs = !!(zero || innerTabs || tabWidth !== undefined || tabHeight !== undefined);
   const gcodeOptions = () => ({
     tabWidth, tabHeight, innerTabs,
-    stockThickness: customTabs ? sheetThickness ?? cutDepth : undefined,
+    // With no thickness the export confirmation explicitly requires stock at least this thick.
+    stockThickness: sheetThickness ?? cutDepth,
     cutDepth,
     stepDown,
     feedRate,
@@ -1084,6 +1085,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     return { job, res, sim: res.error ? null : simulateGcodeToolpath(res.gcode) };
   }), [doc, programKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const overview = programs[simJobIndex]?.sim;
+  const confirmTabStock = sheetThickness === null && programs.some(p => p.sim?.segments.some(s => s.tab));
   const range = (b: GcodeSimulationResult['bbox']) => {
     const n = (v: number) => Number(v.toFixed(camGcodeUnit === 'in' ? 4 : 3));
     return `X ${n(b.minX)} … ${n(b.maxX)} · Y ${n(b.minY)} … ${n(b.maxY)} ${camGcodeUnit}`;
@@ -2226,6 +2228,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 />
                 <span>
                   {camConfirmToolDepthLabel(tool.toolNumber, toolDiaOut, cutDepth, plannedPasses, camGcodeUnit, uiLang)}
+                  {confirmTabStock && <strong data-testid="cam-confirm-tab-stock" style={{ display: 'block', color: 'var(--amber)' }}>
+                    {__tr('Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.')}
+                  </strong>}
                 </span>
               </label>
               <p style={hint} data-testid="cam-cut-direction">

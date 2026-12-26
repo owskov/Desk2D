@@ -11208,5 +11208,6 @@
   "Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.": "Neben dem Teil würde die Datei auch die Bemaßungen ({v0}) und die Blätter ({v1}) mit dem Text darauf enthalten.",
   "Besides the part, the file would also get the sheets ({v0}) with the text on them.": "Neben dem Teil würde die Datei auch die Blätter ({v0}) mit dem Text darauf enthalten.",
   "Besides the part, the file would also get the dimensions ({v0}).": "Neben dem Teil würde die Datei auch die Bemaßungen ({v0}) enthalten.",
-  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "Ein Laser kann sie als Linien schneiden. Lassen Sie sie weg, dann enthält die Datei nur das Teil. Ihre Zeichnung bleibt, wie sie ist."
+  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "Ein Laser kann sie als Linien schneiden. Lassen Sie sie weg, dann enthält die Datei nur das Teil. Ihre Zeichnung bleibt, wie sie ist.",
+  "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "Ohne Plattendicke können Stege zu dünn sein oder fehlen. Ich bestätige, dass die Platte mindestens so dick wie die Schnitttiefe ist."
 }

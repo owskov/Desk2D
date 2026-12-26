@@ -11208,5 +11208,6 @@
   "Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.": "I tillegg til emnet ville filen også få målene ({v0}) og arkene ({v1}) med teksten på dem.",
   "Besides the part, the file would also get the sheets ({v0}) with the text on them.": "I tillegg til emnet ville filen også få arkene ({v0}) med teksten på dem.",
   "Besides the part, the file would also get the dimensions ({v0}).": "I tillegg til emnet ville filen også få målene ({v0}).",
-  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "En laser kan skjære dem som linjer. La dem være ute, så inneholder filen bare emnet. Tegningen din blir som den er."
+  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "En laser kan skjære dem som linjer. La dem være ute, så inneholder filen bare emnet. Tegningen din blir som den er.",
+  "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "Uten platetykkelse kan tappene bli for tynne eller mangle. Jeg bekrefter at platen er minst like tykk som skjæredybden."
 }
