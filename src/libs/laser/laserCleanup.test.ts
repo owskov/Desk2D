@@ -218,7 +218,7 @@ describe('cleanDocumentForLaser — synthetic sheet-metal drawing', () => {
     expect(res.warnings[0]).toMatch(/No cut geometry left.*Exceptions.*Keep layers/);
   });
 
-  it('reports overlapping collinear lines', () => {
+  it('reports overlapping collinear lines (Duplicates off; with it on they are cut once)', () => {
     const dxf = buildDxf({
       entities: [
         { t: 'LINE', layer: '0', a: [0, 0], b: [10, 0] },
@@ -227,7 +227,8 @@ describe('cleanDocumentForLaser — synthetic sheet-metal drawing', () => {
     });
     const p = getDefaultLaserProfile();
     p.joinContours = false;
-    const { res } = clean(dxf, p);
+    expect(clean(dxf, p).res.overlaps).toBe(0);
+    const { res } = clean(dxf, p, { duplicates: false });
     expect(res.overlaps).toBe(1);
     expect(res.warnings.some((w) => w.includes('overlapping'))).toBe(true);
   });
@@ -479,7 +480,7 @@ describe('heuristics never delete real cut geometry', () => {
 });
 
 describe('joining, overlaps and output details', () => {
-  it('finds overlaps that end up inside a joined polyline', () => {
+  it('finds overlaps that end up inside a joined polyline (Duplicates off)', () => {
     const dxf = buildDxf({
       entities: [
         { t: 'LINE', layer: '0', a: [0, 0], b: [10, 0] },
@@ -487,7 +488,8 @@ describe('joining, overlaps and output details', () => {
         { t: 'LINE', layer: '0', a: [5, 0], b: [15, 0] },
       ],
     });
-    const { res } = clean(dxf);
+    expect(clean(dxf).res.overlaps).toBe(0);
+    const { res } = clean(dxf, getDefaultLaserProfile(), { duplicates: false });
     expect(res.overlaps).toBeGreaterThanOrEqual(1);
   });
 
@@ -831,11 +833,15 @@ describe('council round 3 regressions', () => {
     const { res } = clean(dxf, tol1());
     const outline = polysOf(res.kept).find((p) => p.closed)!;
     expect(outline.vertices.map((v) => `${v.x},${v.y}`).sort()).toEqual(['0,0', '0,30', '50,0', '50.5,0.5', '50.5,30'].sort());
-    // A lone 0.7 mm cut stays a line (reported open), never a closed blob.
-    expect(res.kept.some((e) => e.type === 'line')).toBe(true);
+    // A lone 0.7 mm stroke inside the 1 mm tolerance is a loose stub: removed as debris, never a closed blob.
+    expect(res.counts.tiny).toBe(1);
     expect(degenerate(res.kept)).toEqual([]);
     expect(res.closedContours).toBe(1);
-    expect(res.openContours).toBe(1);
+    expect(res.openContours).toBe(0);
+    // With the debris rule off it stays a line (reported open).
+    const kept = clean(dxf, tol1(), { tiny: false }).res;
+    expect(kept.kept.some((e) => e.type === 'line')).toBe(true);
+    expect(kept.openContours).toBe(1);
   });
 
   it('ambiguous gaps are left open — the result does not depend on entity order', () => {
