@@ -10911,5 +10911,15 @@
   "Show whole object": "Hele object tonen",
   "Only part of the new object is in view.": "Slechts een deel van het nieuwe object is zichtbaar.",
   "Saved. New drawings start with “{v0}”. Make a new drawing with it now?": "Opgeslagen. Nieuwe tekeningen beginnen met ‘{v0}’. Wilt u er nu een nieuwe tekening mee maken?",
-  "New drawing now": "Nu nieuwe tekening"
+  "New drawing now": "Nu nieuwe tekening",
+  "Laser file (DXF)": "Laserbestand (DXF)",
+  "Save the part as a DXF file for a laser cutter. You choose whether dimensions and sheets come along.": "Sla het onderdeel op als DXF-bestand voor een lasersnijder. Je kiest of maten en bladen meegaan.",
+  "This DXF file also holds the dimensions ({v0}) and the sheets with their viewports ({v1}).": "Dit DXF-bestand bevat ook de maten ({v0}) en de bladen met hun viewports ({v1}).",
+  "This DXF file also holds the sheets with their viewports ({v0}).": "Dit DXF-bestand bevat ook de bladen met hun viewports ({v0}).",
+  "This DXF file also holds the dimensions ({v0}).": "Dit DXF-bestand bevat ook de maten ({v0}).",
+  "A laser or cutting program may cut them as lines. Leave them out for a laser file.": "Een laser- of snijprogramma kan ze als lijnen snijden. Laat ze weg voor een laserbestand.",
+  "Keep them": "Behouden",
+  "Leave them out": "Weglaten",
+  "Save without them": "Opslaan zonder",
+  "Saved {v0} without dimensions and sheets.": "{v0} opgeslagen zonder maten en bladen."
 }

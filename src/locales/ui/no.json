@@ -10911,5 +10911,15 @@
   "Show whole object": "Vis hele objektet",
   "Only part of the new object is in view.": "Bare en del av det nye objektet er synlig.",
   "Saved. New drawings start with “{v0}”. Make a new drawing with it now?": "Lagret. Nye tegninger starter med «{v0}». Vil du lage en ny tegning med den nå?",
-  "New drawing now": "Ny tegning nå"
+  "New drawing now": "Ny tegning nå",
+  "Laser file (DXF)": "Laserfil (DXF)",
+  "Save the part as a DXF file for a laser cutter. You choose whether dimensions and sheets come along.": "Lagre emnet som en DXF-fil til en laserskjærer. Du velger om mål og ark skal være med.",
+  "This DXF file also holds the dimensions ({v0}) and the sheets with their viewports ({v1}).": "DXF-filen inneholder også målene ({v0}) og arkene med visningsfeltene sine ({v1}).",
+  "This DXF file also holds the sheets with their viewports ({v0}).": "DXF-filen inneholder også arkene med visningsfeltene sine ({v0}).",
+  "This DXF file also holds the dimensions ({v0}).": "DXF-filen inneholder også målene ({v0}).",
+  "A laser or cutting program may cut them as lines. Leave them out for a laser file.": "Et laser- eller skjæreprogram kan skjære dem som linjer. La dem være ute i en laserfil.",
+  "Keep them": "Behold dem",
+  "Leave them out": "La dem være ute",
+  "Save without them": "Lagre uten dem",
+  "Saved {v0} without dimensions and sheets.": "Lagret {v0} uten mål og ark."
 }

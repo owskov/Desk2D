@@ -10911,5 +10911,15 @@
   "Show whole object": "Mostrar o objeto inteiro",
   "Only part of the new object is in view.": "Só uma parte do novo objeto está visível.",
   "Saved. New drawings start with “{v0}”. Make a new drawing with it now?": "Guardado. Os desenhos novos começam com «{v0}». Criar agora um desenho novo com ele?",
-  "New drawing now": "Novo desenho agora"
+  "New drawing now": "Novo desenho agora",
+  "Laser file (DXF)": "Arquivo para laser (DXF)",
+  "Save the part as a DXF file for a laser cutter. You choose whether dimensions and sheets come along.": "Salva a peça como arquivo DXF para uma cortadora a laser. Você escolhe se as cotas e as folhas vão junto.",
+  "This DXF file also holds the dimensions ({v0}) and the sheets with their viewports ({v1}).": "Este arquivo DXF também contém as cotas ({v0}) e as folhas com suas janelas de visualização ({v1}).",
+  "This DXF file also holds the sheets with their viewports ({v0}).": "Este arquivo DXF também contém as folhas com suas janelas de visualização ({v0}).",
+  "This DXF file also holds the dimensions ({v0}).": "Este arquivo DXF também contém as cotas ({v0}).",
+  "A laser or cutting program may cut them as lines. Leave them out for a laser file.": "Um programa de laser ou de corte pode cortá-los como linhas. Deixe-os de fora em um arquivo para laser.",
+  "Keep them": "Mantê-los",
+  "Leave them out": "Deixá-los de fora",
+  "Save without them": "Salvar sem eles",
+  "Saved {v0} without dimensions and sheets.": "{v0} salvo sem cotas e folhas."
 }

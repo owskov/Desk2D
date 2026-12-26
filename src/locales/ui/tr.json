@@ -10978,5 +10978,15 @@
   "Show whole object": "Nesnenin tamamını göster",
   "Only part of the new object is in view.": "Yeni nesnenin yalnızca bir kısmı görünüyor.",
   "Saved. New drawings start with “{v0}”. Make a new drawing with it now?": "Kaydedildi. Yeni çizimler “{v0}” ile başlar. Şimdi bununla yeni bir çizim oluşturulsun mu?",
-  "New drawing now": "Şimdi yeni çizim"
+  "New drawing now": "Şimdi yeni çizim",
+  "Laser file (DXF)": "Lazer dosyası (DXF)",
+  "Save the part as a DXF file for a laser cutter. You choose whether dimensions and sheets come along.": "Parçayı lazer kesim makinesi için DXF dosyası olarak kaydeder. Ölçülerin ve paftaların dahil edilip edilmeyeceğini siz seçersiniz.",
+  "This DXF file also holds the dimensions ({v0}) and the sheets with their viewports ({v1}).": "Bu DXF dosyası ölçüleri ({v0}) ve görünüm pencereleriyle paftaları ({v1}) da içerir.",
+  "This DXF file also holds the sheets with their viewports ({v0}).": "Bu DXF dosyası görünüm pencereleriyle paftaları ({v0}) da içerir.",
+  "This DXF file also holds the dimensions ({v0}).": "Bu DXF dosyası ölçüleri ({v0}) de içerir.",
+  "A laser or cutting program may cut them as lines. Leave them out for a laser file.": "Bir lazer veya kesim programı bunları çizgi olarak kesebilir. Lazer dosyasında bunları dışarıda bırakın.",
+  "Keep them": "Koru",
+  "Leave them out": "Dışarıda bırak",
+  "Save without them": "Bunlar olmadan kaydet",
+  "Saved {v0} without dimensions and sheets.": "{v0} ölçüler ve paftalar olmadan kaydedildi."
 }

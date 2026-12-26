@@ -94,7 +94,8 @@
         "AIIMPORT zachowuje warstwy Adobe Illustrator (Cut, Engrave, Score…), rozpoznaje gładkie łuki kołowe i okręgi pod cięcie laserowe oraz obsługuje zarówno pliki CS+ zgodne z PDF, jak i starsze PostScript .ai. W Illustratorze zachowaj zaznaczoną opcję „Create PDF Compatible File” podczas zapisu.",
         "Użyj Studio Illustrator → Laser (Narzędzia → Illustrator → Laser lub AILASER), aby automatycznie przekształcić złożone pliki .ai w pliki DXF/SVG w 100% gotowe na laser (automatyczne zamykanie szczelin, kierowanie otwartych detali wewnętrznych na SCORE, scalanie nakładających się cięć, dodawanie mostków szablonowych dla wysp i dopasowywanie gładkich łuków).",
         "Użyj TEMPLATE (DWT), aby zapisać firmowe warstwy, style tekstu, style wymiarowania i tabelki rysunkowe jako wielokrotnie używany szablon.",
-        "Gdy wybierzesz inny rysunek startowy w Start → Ekran powitalny i klikniesz Zapisz ustawienia, pasek wyników zaproponuje Nowy rysunek teraz. Otworzy się on w nowej karcie; otwarty rysunek zostaje bez zmian, także z niezapisaną pracą."
+        "Gdy wybierzesz inny rysunek startowy w Start → Ekran powitalny i klikniesz Zapisz ustawienia, pasek wyników zaproponuje Nowy rysunek teraz. Otworzy się on w nowej karcie; otwarty rysunek zostaje bez zmian, także z niezapisaną pracą.",
+        "Aby zrobić plik do lasera z części, użyj Wyjście › Części, laser i nesting › Plik do lasera (DXF). Informuje, gdy plik DXF zawierałby też wymiary lub arkusze z ich rzutniami, i pozwala je pominąć; Zachowaj je zapisuje DXF tak jak Eksportuj DXF. Po Eksportuj DXF pasek wyników mówi to samo i proponuje Zapisz bez nich."
       ]
     },
     "navigation-zoom-pan": {

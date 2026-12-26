@@ -10911,5 +10911,15 @@
   "Show whole object": "Show whole object",
   "Only part of the new object is in view.": "Only part of the new object is in view.",
   "Saved. New drawings start with “{v0}”. Make a new drawing with it now?": "Saved. New drawings start with “{v0}”. Make a new drawing with it now?",
-  "New drawing now": "New drawing now"
+  "New drawing now": "New drawing now",
+  "Laser file (DXF)": "Laser file (DXF)",
+  "Save the part as a DXF file for a laser cutter. You choose whether dimensions and sheets come along.": "Save the part as a DXF file for a laser cutter. You choose whether dimensions and sheets come along.",
+  "This DXF file also holds the dimensions ({v0}) and the sheets with their viewports ({v1}).": "This DXF file also holds the dimensions ({v0}) and the sheets with their viewports ({v1}).",
+  "This DXF file also holds the sheets with their viewports ({v0}).": "This DXF file also holds the sheets with their viewports ({v0}).",
+  "This DXF file also holds the dimensions ({v0}).": "This DXF file also holds the dimensions ({v0}).",
+  "A laser or cutting program may cut them as lines. Leave them out for a laser file.": "A laser or cutting program may cut them as lines. Leave them out for a laser file.",
+  "Keep them": "Keep them",
+  "Leave them out": "Leave them out",
+  "Save without them": "Save without them",
+  "Saved {v0} without dimensions and sheets.": "Saved {v0} without dimensions and sheets."
 }

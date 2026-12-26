@@ -94,7 +94,8 @@
         "AIIMPORT conserva las capas de Adobe Illustrator (Cut, Engrave, Score…), reconoce arcos circulares y círculos suaves para corte láser y admite tanto archivos .ai CS+ compatibles con PDF como archivos PostScript heredados. En Illustrator, mantén activada la opción «Crear archivo compatible con PDF» al guardar.",
         "Usa Illustrator → Estudio láser (Herramientas → Illustrator → Láser o AILASER) para convertir automáticamente archivos .ai complejos en archivos DXF/SVG 100 % listos para corte láser (cierre automático de brechas, desvío de detalles internos abiertos a SCORE, fusión de cortes solapados, puentes de plantilla en islas flotantes y ajuste de arcos suaves).",
         "Usa TEMPLATE (DWT) para guardar las capas de tu empresa, estilos de texto, estilos de cota y cajetines como una plantilla reutilizable.",
-        "Si elige otro dibujo inicial en Inicio → Bienvenida y hace clic en Guardar ajustes, la barra de resultados ofrece Nuevo dibujo ahora. Se abre en una pestaña nueva; el dibujo que tiene abierto queda como está, también con trabajo sin guardar."
+        "Si elige otro dibujo inicial en Inicio → Bienvenida y hace clic en Guardar ajustes, la barra de resultados ofrece Nuevo dibujo ahora. Se abre en una pestaña nueva; el dibujo que tiene abierto queda como está, también con trabajo sin guardar.",
+        "Para un archivo láser de una pieza, use Salida › Piezas, láser y anidado › Archivo láser (DXF). Indica cuándo el DXF también contendría cotas o las hojas con sus ventanas gráficas y le permite dejarlas fuera; Conservarlos guarda el DXF como Exportar DXF. Después de Exportar DXF, la barra de resultados dice lo mismo y ofrece Guardar sin ellos."
       ]
     },
     "navigation-zoom-pan": {

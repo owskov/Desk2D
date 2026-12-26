@@ -94,7 +94,8 @@
         "AIIMPORT, Adobe Illustrator katmanlarını (Cut, Engrave, Score…) korur, lazer kesim için düzgün dairesel yayları/daireleri tanır ve hem PDF uyumlu CS+ hem de eski PostScript .ai dosyalarını destekler. Illustrator'da kaydederken \"Create PDF Compatible File\" (PDF uyumlu dosya oluştur) seçeneğini etkin tutun.",
         "Karmaşık .ai dosyalarını otomatik olarak %100 lazer kesime hazır DXF/SVG dosyalarına dönüştürmek için Illustrator → Lazer stüdyosu'nu (Araçlar → Illustrator → Lazer veya AILASER) kullanın (boşlukları otomatik kapatır, iç açık detayları SCORE'a yönlendirir, üst üste binen kesimleri birleştirir, serbest kalan adalara şablon köprüleri ekler ve düzgün yaylar oturtur).",
         "Şirketinizin katmanlarını, yazı stillerini, ölçü stillerini ve antetlerini yeniden kullanılabilir bir şablon olarak kaydetmek için TEMPLATE (DWT) komutunu kullanın.",
-        "Ana → Hoş geldiniz'de başka bir başlangıç çizimi seçip Ayarları kaydet'e tıkladığınızda sonuç çubuğu Şimdi yeni çizim seçeneğini sunar. Yeni bir sekmede açılır; açık çiziminiz, kaydedilmemiş işle birlikte olduğu gibi kalır."
+        "Ana → Hoş geldiniz'de başka bir başlangıç çizimi seçip Ayarları kaydet'e tıkladığınızda sonuç çubuğu Şimdi yeni çizim seçeneğini sunar. Yeni bir sekmede açılır; açık çiziminiz, kaydedilmemiş işle birlikte olduğu gibi kalır.",
+        "Bir parçanın lazer dosyası için Çıktı › Parçalar, lazer ve yerleştirme › Lazer dosyası (DXF) kullanın. DXF'in ölçüleri veya görünüm pencereleriyle paftaları da içereceği durumda bunu söyler ve bunları dışarıda bırakmanıza izin verir; Koru, DXF'i DXF'e aktar gibi kaydeder. DXF'e aktar sonrasında sonuç çubuğu aynısını söyler ve Bunlar olmadan kaydet seçeneğini sunar."
       ]
     },
     "navigation-zoom-pan": {

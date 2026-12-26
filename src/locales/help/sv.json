@@ -94,7 +94,8 @@
         "AIIMPORT bevarar Adobe Illustrator-lager (Cut, Engrave, Score…), känner igen jämna cirkelbågar/cirklar för laserskärning och stöder både PDF-kompatibla CS+-filer och äldre PostScript-.ai-filer. Låt ”Create PDF Compatible File” vara aktiverat när du sparar i Illustrator.",
         "Använd Illustrator → Laser Studio (Verktyg → Illustrator → Laser eller AILASER) för att automatiskt förvandla komplexa .ai-filer till 100 % laserfärdiga DXF-/SVG-filer (stänger glipor automatiskt, styr öppna inre detaljer till SCORE, slår ihop överlappande snitt, lägger till schablonbryggor på flytande öar och anpassar mjuka bågar).",
         "Använd TEMPLATE (DWT) för att spara företagets lager, textstilar, måttstilar och ritningshuvuden som en återanvändbar mall.",
-        "Väljer du en annan startritning i Start → Välkommen och klickar på Spara inställningar, erbjuder resultatfältet Ny ritning nu. Den öppnas i en ny flik; ritningen du har öppen förblir som den är, även med osparat arbete."
+        "Väljer du en annan startritning i Start → Välkommen och klickar på Spara inställningar, erbjuder resultatfältet Ny ritning nu. Den öppnas i en ny flik; ritningen du har öppen förblir som den är, även med osparat arbete.",
+        "För en laserfil av en detalj: använd Utdata › Detaljer, laser & nästling › Laserfil (DXF). Den säger till när DXF-filen också skulle innehålla mått eller arken med sina visningsfönster och låter dig lämna dem utanför; Behåll dem sparar DXF-filen som Exportera DXF. Efter Exportera DXF säger resultatfältet samma sak och erbjuder Spara utan dem."
       ]
     },
     "navigation-zoom-pan": {

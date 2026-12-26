@@ -616,6 +616,7 @@ import { DesktopAppNudge } from './components/DesktopAppNudge';
 import { ResultFeedbackPrompt, type ResultFeedbackCloseReason } from './components/ResultFeedbackPrompt';
 import { FloatingCardSlot } from './components/FloatingCardSlot';
 import { guessedSheetPapers } from '@dxf/sheetPaper';
+import { hasLaserFileExtras, laserFileExtras, withoutLaserFileExtras, type LaserFileExtras } from '@dxf/laserFile';
 import { ActiveDialog, type BlockCreateDraft, Dialogs, type ModalDialog, type MTextDraft } from './components/Dialogs';
 import { bindPlotMemory, PlotChoiceMemory } from '@core/plotChoices';
 import { ContextFeedbackHost } from './components/ContextFeedback';
@@ -5670,6 +5671,26 @@ export const App: React.FC = () => {
    * never for the command line, scripts or a drawing without loss. With arrays the DXF cannot keep, the array question names these losses too (withDxfLossText).
    */
   const askedDxfLoss = useRef(new Set<string>());
+  /** nybegynder-emne-01: what a DXF holds besides the part, in plain words. */
+  const laserExtrasText = useCallback((x: LaserFileExtras, lang: AppLanguage) => x.dimensions > 0 && x.sheets > 0
+    ? trFmt('This DXF file also holds the dimensions ({v0}) and the sheets with their viewports ({v1}).', { v0: x.dimensions, v1: x.sheets }, lang)
+    : x.sheets > 0
+      ? trFmt('This DXF file also holds the sheets with their viewports ({v0}).', { v0: x.sheets }, lang)
+      : trFmt('This DXF file also holds the dimensions ({v0}).', { v0: x.dimensions }, lang), []);
+  /**
+   * nybegynder-emne-01: Laser file (DXF) asks whether dimensions and sheets come along. Keep them is the first choice,
+   * so the DXF holds what it always held unless the user leaves them out.
+   */
+  const askLaserExtras = useCallback((x: LaserFileExtras) => new Promise<'keep' | 'leave' | 'cancel'>(resolve => setDownloadQuestion({
+    title: trUi('Laser file (DXF)', uiLang),
+    message: laserExtrasText(x, uiLang),
+    detail: trUi('A laser or cutting program may cut them as lines. Leave them out for a laser file.', uiLang),
+    confirmLabel: trUi('Keep them', uiLang), confirmTone: 'primary', defaultFocus: 'confirm',
+    secondaryLabel: trUi('Leave them out', uiLang), cancelLabel: trUi('Cancel', uiLang),
+    onConfirm: () => resolve('keep'), onSecondary: () => resolve('leave'), onCancel: () => resolve('cancel'),
+  })), [uiLang, laserExtrasText]);
+  const publishOutcomeRef = useRef<((raw: Omit<CommandOutcomeBanner, 'id'>) => void) | null>(null);
+  const exportDxfRef = useRef<((overrideDoc?: CadDocument, interactive?: boolean, extras?: 'keep' | 'ask' | 'leave-out') => Promise<boolean>) | null>(null);
   const askDxfLoss = useCallback((tabId: string, doc: CadDocument) => {
     if (askedDxfLoss.current.has(tabId)) return Promise.resolve('dxf' as const);
     const q = dxfLossQuestion(dxfLosses(doc), uiLang);
@@ -6017,13 +6038,27 @@ export const App: React.FC = () => {
   const handleExportDxf = useCallback(
     // interactive: the DXF button asks first when the copy loses something, as Save does; DXFOUT, scripts and the
     // packed sheets of a nest (a cutting file) do not (dxf-xref-tab-01).
-    async (overrideDoc?: CadDocument, interactive = false) => {
+    // extras (nybegynder-emne-01): 'ask' is Laser file (DXF), 'leave-out' the result bar's Save without them; 'keep'
+    // writes dimensions and sheets as always and, from the DXF button, says so afterwards.
+    async (overrideDoc?: CadDocument, interactive = false, extras: 'keep' | 'ask' | 'leave-out' = 'keep') => {
       const snapshotTab = currentTab;
-      const targetDoc = currentTab.beditSession
+      let targetDoc = currentTab.beditSession
         ? currentTab.beditSession.savedDoc
         : isCadDoc(overrideDoc)
           ? overrideDoc
           : exportableDoc;
+      const found = laserFileExtras(targetDoc);
+      let leftOut = extras === 'leave-out' && hasLaserFileExtras(found);
+      if (extras === 'ask' && hasLaserFileExtras(found)) {
+        const answer = await askLaserExtras(found);
+        if (answer === 'cancel') {
+          setFileNotice(null);
+          appendLogs([`Save cancelled ("${targetDoc.name}.dxf").`]);
+          return false;
+        }
+        leftOut = answer === 'leave';
+      }
+      if (leftOut) targetDoc = withoutLaserFileExtras(targetDoc);
       const { notes: simplifications, info: dxfInfo, arrayNotice } = inspectDxfExport(targetDoc, uiLang);
       if (arrayNotice && !await confirmArrayCopy(withDxfLossText(arrayNotice, dxfLossQuestion(dxfLosses(targetDoc), uiLang)))) return false;
       let alsoF2d = false;
@@ -6051,10 +6086,28 @@ export const App: React.FC = () => {
         ...dxfInfo.map((n) => saveDetail(n, uiLang)),
       ]);
       if (alsoF2d) saveF2dAfter(snapshotTab.tabId);
+      if (leftOut) {
+        appendLogs([`DXF: left out ${found.dimensions} dimension(s) and ${found.sheets} sheet(s) for the laser file.`]);
+        publishOutcomeRef.current?.({
+          cmd: 'DXFOUT', tone: 'success', tabId: snapshotTab.tabId,
+          summary: trFmt('Saved {v0} without dimensions and sheets.', { v0: `${targetDoc.name}.dxf` }, uiLang),
+        });
+      } else if (interactive && extras === 'keep' && hasLaserFileExtras(found)) {
+        const label = (lang: AppLanguage) => trUi('Save without them', lang);
+        publishOutcomeRef.current?.({
+          cmd: 'DXFOUT', tone: 'info', tabId: snapshotTab.tabId,
+          summary: `${laserExtrasText(found, uiLang)} ${trUi('A laser or cutting program may cut them as lines. Leave them out for a laser file.', uiLang)}`,
+          extraAction: {
+            label: label(uiLang), labelForLang: label, tone: 'primary', testId: 'outcome-dxf-without-extras-btn',
+            onClick: () => { setCommandOutcome(null); void exportDxfRef.current?.(undefined, false, 'leave-out'); },
+          },
+        });
+      }
       return true;
     },
-    [exportableDoc, currentTab, appendLogs, uiLang, confirmArrayCopy, downloadBlobWithUsage, askDxfLoss, saveF2dAfter],
+    [exportableDoc, currentTab, appendLogs, uiLang, confirmArrayCopy, downloadBlobWithUsage, askDxfLoss, saveF2dAfter, askLaserExtras, laserExtrasText],
   );
+  exportDxfRef.current = handleExportDxf;
 
   // billede-i-dxf-01: a picture file whose name a placeholder links to (a file's IMAGE) shows it in every such
   // placeholder of the drawing instead of being placed as a new picture. True when it was used that way.
@@ -8206,6 +8259,7 @@ export const App: React.FC = () => {
     },
     [doc, currentTab.tabId],
   );
+  publishOutcomeRef.current = publishOutcome;
 
   // maal-paa-valgt-lag-01: new dimensions that did not go on the current layer. The banner shows where they went, and
   // one click moves exactly those dimensions to the layer that is current at the click (one Ctrl+Z puts them back).
@@ -13394,6 +13448,10 @@ export const App: React.FC = () => {
           showAcademyFilmForButtonRef.current('DXFOUT');
           // The packed sheets of a nest are a cutting file: no new question (dxf-xref-tab-01).
           void exportWithNestChoice('dxf', (sheets) => handleExportDxf(sheets, !sheets));
+        }}
+        onExportLaserDxf={() => {
+          // A nest's packed sheets are already a cutting file; otherwise ask about dimensions and sheets.
+          void exportWithNestChoice('dxf', (sheets) => (sheets ? handleExportDxf(sheets, false) : handleExportDxf(undefined, true, 'ask')));
         }}
         onExportSvg={() => void exportWithNestChoice('svg', (sheets) => handleExportSvg(sheets))}
         onExportPng={handleExportPng}
