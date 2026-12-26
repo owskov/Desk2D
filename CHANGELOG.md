@@ -247,9 +247,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Known issues
 
-These issues will be fixed in the next beta (the first item is new in 1.0.0-beta.39; the Windows close issue and the remaining items below are also present in 1.0.0-beta.38):
+These issues will be fixed in the next beta (the first three items are new in 1.0.0-beta.39; the Windows close issue and the remaining items below are also present in 1.0.0-beta.38):
 
 - **"Unsaved work" can offer changes you already undid (new in beta.39).** If you open a drawing, draw something, undo it and then reload the page or close the drawing tab, Desk2D can offer the undone version under **Unsaved work**. Your saved file is not changed, and the offer does not appear after saving. Choose **Discard** (if you already chose **Restore**, undo or delete the change, or reopen the file).
+- **Dashed lines in scaled symbols when opening a DXF or DWG file (new in beta.39).** When Desk2D opens a DXF or DWG file (including files from other CAD programs), dashed lines inside scaled symbols (for example a door swing arc in a 1:50 plan) are shown too long, so a door arc can look cut short; a PDF exported from that reopened DXF or DWG shows the same long dashes. The saved DXF or DWG file is right in other CAD programs, and drawing geometry, dimensions, `.f2d` files, and PDFs exported from `.f2d` are unaffected; keep working in the `.f2d` file.
+- **F1 Help search for `SPLITPARTS` (new in beta.39).** Searching for `SPLITPARTS` in F1 Help suggests the wrong tool. Type `SPLITPARTS` on the command line or open **Split Parts** from the **Output** tab (with Preview features enabled).
 - **Save before you close the installed Windows app.** The installed Windows app can close without asking you to save, and the last few seconds of work can be lost. Earlier changes are offered under **Unsaved work** the next time you start. The browser edition is not affected. Press `Ctrl+S` before you close.
 - **Mirrored or skewed `IMAGE` entities in DXF/DWG files.** Skipped on open with the unsupported-entity notice (same as in beta.38) rather than flipped on save; rotated and non-square-pixel orthogonal images open and save with their exact vectors.
 - **`TRIM` in the middle of a dimensioned line.** Trimming out the middle of a line can leave its dimension showing the shortened piece (for example `30 mm` instead of `100 mm`). Check and re-place dimensions on lines split by `TRIM`.
@@ -259,6 +261,7 @@ These issues will be fixed in the next beta (the first item is new in 1.0.0-beta
 - **`FILLETRAD` on a copied or mirrored fillet.** Changing the radius of a copied or mirrored fillet also changes the original, and a line on a locked layer can be shortened. For copies, delete the copied arc and recreate it with `FILLET`; `Ctrl+Z` undoes the change.
 - **`IMPORTPOINTS` with an empty first field in tab-separated files.** When the first field (point number) is empty in a tab-separated file, coordinates are read shifted. Fill in the point number or use semicolons.
 - **Copying from an inch drawing to a mm drawing.** The part gets the right size, but dimension text can show the wrong unit and value (including in PDF), and the next `GEAR` with the same parameters can come out 25.4 times too large. Delete and re-place the dimension; copy the first gear instead.
+- **Laser Studio (Preview) — outer edge made of loose lines with small gaps.** If a part's outer edge consists of loose lines with small gaps, Laser Studio can route the outer edge to `SCORE` (scribing) instead of `CUT`, even though the status says ready. Close and join the outer edge into one closed contour first (for example with `FILLET` radius `0` and `JOIN`), and check that the outer edge shows as cut and that the reported size matches the whole part before saving the file.
 
 ## [1.0.0-beta.38] - 2026-12-25
 
