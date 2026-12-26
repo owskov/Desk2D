@@ -807,11 +807,16 @@ describe('Loose-piece contours in KERFCOMP, DOGBONE, GCODEOUT, simulation and la
 });
 
 describe('relief regression', () => {
-  it('uses the kerf chain, keeps original pieces, resolves one picked piece, and cuts each outline once', () => {
+  it('uses the kerf chain, replaces the selected chain, resolves one picked piece, and cuts each outline once', () => {
     const doc = createBlankDocument('chain', 'mm');
     const plate = looseRect(doc, 0, 0, 200, 120);
     const pocket = [mkLine(doc, 30, 30, 80, 30), mkArc(doc, 80, 50, 20, -Math.PI / 2, Math.PI / 2),
       mkLine(doc, 80, 70, 30, 70), mkLine(doc, 30, 70, 30, 30.049)];
+    doc.layers.push({ ...doc.layers[0], name: 'other' });
+    pocket[1].layer = 'other';
+    pocket[0].lineweight = 0.6;
+    pocket[2].cutListMeta = { partName: 'Pocket' };
+    pocket[0].url = 'https://example.org/';
     doc.entities.push(...plate, ...pocket);
     const original = structuredClone(doc.entities);
     const sel = new Set([pocket[1].id]);
@@ -821,10 +826,14 @@ describe('relief regression', () => {
     expect(done.pushUndo).toBe(true);
     expect(done.logs?.join(' ')).toContain('2 dog-bone reliefs');
     const next = done.docPatch!(doc);
-    expect(next.entities.slice(0, original.length)).toEqual(original);
+    expect(doc.entities).toEqual(original);
+    expect(next.entities).toHaveLength(5);
+    expect(next.entities.slice(0, 4)).toEqual(plate);
+    expect(next.entities[4]).toMatchObject({ layer: pocket[0].layer, lineweight: 0.6, url: pocket[0].url, cutListMeta: pocket[2].cutListMeta });
+    expect(done.logs?.join(' ')).toContain('Joined 4');
     const analysis = analyzeCamContours(next);
     expect(analysis.contours).toHaveLength(2);
-    const relieved = analysis.contourByEntityId.get(pocket[0].id)!;
+    const relieved = analysis.contourByEntityId.get(next.entities[4].id)!;
     expect(relieved.depth).toBe(1);
     expect(relieved.entity.camDogbone?.bitDiameter).toBe(6);
     const reopened = deserializeProject(serializeProject(next));
@@ -835,35 +844,46 @@ describe('relief regression', () => {
     expect(localPath.bbox.minX).toBeCloseTo(relieved.bbox.minX - 10, 6);
     const plan = planKerfToolpaths(next, undefined, 6);
     expect(plan.result.createdEntities).toHaveLength(2);
-    expect(plan.result.createdEntities.find(e => !e.camKerf?.outer)?.camKerf?.sourceIds?.sort()).toEqual(pocket.map(e => e.id).sort());
+    expect(plan.result.createdEntities.find(e => !e.camKerf?.outer)?.camKerf?.sourceId).toBe(relieved.id);
     expect(planKerfToolpaths(next, [...done.selection!], 6).sourceIds).toEqual([relieved.id]);
   });
 
-  it('replaces reliefs, invalidates the previous kerf, and never uses moved reliefs or stale sources', () => {
-    const doc = createBlankDocument('linked relief', 'mm');
+  it('replaces an earlier kerf on the loose source, never cutting it twice', () => {
+    const doc = createBlankDocument('kerf before relief', 'mm');
+    const pieces = looseRect(doc, 20, 20, 40, 40);
+    doc.entities.push(mkRect(doc, 0, 0, 100, 100), ...pieces);
+    const cut = applyKerfToolpathPlan(doc, planKerfToolpaths(doc, undefined, 6));
+    const id = analyzeCamContours(cut).contourByEntityId.get(pieces[0].id)!.id;
+    const start = startCommand('DOGBONE', cut, new Set([pieces[2].id]));
+    const done = handleCommandInput(start.nextState!, '6', cut, null, 2);
+    const relieved = done.docPatch!(cut);
+    expect(done.joinedIds?.get(pieces[2].id)).toBe(id);
+    expect(getKerfPaths(relieved).get(id)?.fresh).toBe(false);
+    const final = applyKerfToolpathPlan(relieved, planKerfToolpaths(relieved, undefined, 6));
+    expect(getKerfPaths(final).get(id)?.fresh).toBe(true);
+    expect(final.entities.filter(e => e.camKerf)).toHaveLength(2);
+  });
+
+  it('skips previously relieved outlines even with a new bit and leaves the kerf fresh', async () => {
+    const doc = createBlankDocument('pocket', 'mm');
     const pocket = mkRect(doc, 10, 10, 50, 50);
     doc.entities.push(mkRect(doc, 0, 0, 100, 100), pocket);
-    const run = (d: CadDocument, id: string, bit: string) => {
-      const start = startCommand('DOGBONE', d, new Set([id]));
-      return handleCommandInput(start.nextState!, bit, d, null, 2).docPatch!(d);
-    };
-    const first = run(doc, pocket.id, '3');
-    const cut = applyKerfToolpathPlan(first, planKerfToolpaths(first, undefined, 3));
+    const start = startCommand('DOGBONE', doc, new Set([pocket.id]));
+    const first = handleCommandInput(start.nextState!, '1/4"', doc, null, 2).docPatch!(doc);
+    expect(first.entities[1].camDogbone?.bitDiameter).toBeCloseTo(6.35);
+    const cut = applyKerfToolpathPlan(first, planKerfToolpaths(first, undefined, 6.35));
+    const again = startCommand('DOGBONE', cut, new Set([pocket.id]));
+    expect(again.nextState).toBeNull();
+    expect(again.docPatch).toBeUndefined();
+    expect(again.pushUndo).toBeFalsy();
     expect(getKerfPaths(cut).get(pocket.id)?.fresh).toBe(true);
-    const old = first.entities.find(e => e.camDogbone)!;
-    const second = run(cut, old.id, '1/4"');
-    expect(second.entities.filter(e => e.camDogbone)).toHaveLength(1);
-    expect(second.entities.find(e => e.camDogbone)?.id).toBe(old.id); // keep the Studio selection
-    const copy = { ...old, id: 'independent-copy' };
-    const again = run({ ...cut, entities: [...cut.entities, copy] }, pocket.id, '6');
-    expect(again.entities).toContain(copy);
-    expect(second.entities[1]).toEqual(pocket);
-    expect(analyzeCamContours(second).contourById.get(pocket.id)?.entity.camDogbone?.bitDiameter).toBeCloseTo(6.35);
-    expect(getKerfPaths(second).get(pocket.id)?.fresh).toBe(false);
-    for (const id of [old.id, pocket.id]) {
-      const moved = { ...first, entities: first.entities.map(e => e.id === id && e.type === 'polyline'
-        ? { ...e, vertices: e.vertices.map(v => ({ ...v, x: v.x + 1 })) } : e) };
-      expect(analyzeCamContours(moved).contourById.get(pocket.id)?.entity.camDogbone).toBeUndefined();
+    const note = again.logs![0];
+    expect(note).toContain('already have reliefs');
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      await loadAppLanguage(lang);
+      const text = writtenHistoryLine(note, lang) ?? note;
+      expect(text, lang).toContain('Ctrl+Z');
+      if (lang !== 'en') expect(text, lang).not.toBe(note);
     }
   });
 

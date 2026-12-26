@@ -132,7 +132,8 @@ function scaleBaseUnitMeta<T extends CadEntity>(e: T, f: number): T {
   if (e.camKerf) {
     e.camKerf = { ...e.camKerf, width: e.camKerf.width * absF };
   }
-  if (e.camDogbone) {
+  // Other entities have already passed through scaleEntity.
+  if (e.type === 'insert' && e.camDogbone) {
     e.camDogbone = { ...e.camDogbone, bitDiameter: e.camDogbone.bitDiameter * absF };
   }
   if (e.nestCopy?.sheetBox) {

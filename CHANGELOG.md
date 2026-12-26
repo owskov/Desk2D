@@ -86,7 +86,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Dog-bones** now join loose lines and arcs like Kerf Offset and keep the original outlines. A matching router bit reaches the corners without tiny reverse arcs. CNC / CAM Studio reopens after the step and asks you to check the job again.
+- **Dog-bones** now stay on the part when you move, copy or nest it. Loose lines and arcs become one closed outline. Undo restores the original pieces. A matching router bit reaches the corners without tiny reverse arcs. CNC / CAM Studio reopens after the step and asks you to check the job again.
 
 - **CNC export asks you to confirm the bit and depth again when the job changes or you reopen the studio.** It flags toolpaths made for another bit, takes you to the problem when export is blocked, and warns beside the sheet thickness if it is missing or the cut goes deeper.
 

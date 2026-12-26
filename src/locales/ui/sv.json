@@ -7357,6 +7357,8 @@
   "cmd.history:: (1 open outline — click \"Close the selected outlines first\" to repair it)": " (1 öppen kontur — klicka på \"Stäng de markerade konturerna först\" för att reparera den)",
   "cmd.history:: ({count} open outlines — click \"Close the selected outlines first\" to repair them)": " ({count} öppna konturer — klicka på \"Stäng de markerade konturerna först\" för att reparera dem)",
   "cmd.history::DOGBONE: Enter a positive router bit diameter ({units}).": "DOGBONE: Ange en positiv fräsdiameter ({units}).",
+  "cmd.history::DOGBONE: Joined {count} loose pieces into closed outlines.": "DOGBONE: Sammanfogade {count} lösa delar till slutna konturer.",
+  "cmd.history::DOGBONE: Skipped outlines that already have reliefs. Use Ctrl+Z to undo the previous reliefs before changing the bit or style.": "DOGBONE: Hoppade över konturer med hörnavlastningar. Ångra de tidigare avlastningarna med Ctrl+Z innan du byter fräs eller typ.",
   "cmd.history::DOGBONE: Added {reliefs} for a Ø{dia} {units} bit{split}. Next: KERFCOMP, then G-code.{stale}": "DOGBONE: Lade till {reliefs} för ett frässtål Ø{dia} {units}{split}. Nästa: KERFCOMP, sedan G-kod.{stale}",
   "cmd.history::1 T-bone relief": "1 hörnfrigång (T-bone)",
   "cmd.history::{count} T-bone reliefs": "{count} hörnfrigångar (T-bone)",

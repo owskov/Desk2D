@@ -300,7 +300,6 @@ export function ringStrictlyInside(inner: readonly Point2D[], outer: readonly Po
 
 /** Layer that receives kerf-compensated toolpaths, so the design outlines stay untouched and are never cut twice. */
 export const CAM_KERF_LAYER = 'CAM_KERF';
-export const CAM_DOGBONE_LAYER = 'CAM_DOGBONE';
 
 /**
  * Layers that never hold parts (title blocks, construction / centre lines, annotations…). Deliberately NOT
@@ -414,7 +413,7 @@ export function isCamPartCandidate(doc: CadDocument, ent: CadEntity): boolean {
   const layer = ent.layer.toUpperCase();
   if (layer === CAM_KERF_LAYER || CAM_NON_PART_LAYER_RE.test(layer)) return false;
   // A generated kerf toolpath stays a toolpath even when it is moved to another layer
-  if (ent.camKerf || ent.camDogbone?.source) return false;
+  if (ent.camKerf) return false;
   // Marking packed by 2D Nesting (engraving, bend lines) travels with its part and is never cut (nesting-bukkelinjer-02)
   if (ent.nestCopy?.mark) return false;
   if (!isEntityVisible(ent, doc)) return false;
@@ -472,8 +471,6 @@ export interface CamContour {
   sourceEntityIds: string[];
   /** True when assembled from loose pieces (or a single open piece closed within nesting's 0.05 mm tolerance). */
   chained: boolean;
-  /** Nominal geometry retained when a generated relief supplies the cut shape. */
-  nominal?: PolylineEntity;
   /** Entity used for offsetting and G-code: original entity for single closed objects, virtual closed polyline (with exact bulges) for chained contours. */
   entity: CadEntity;
   layer: string;
@@ -610,13 +607,7 @@ export function analyzeCamContours(doc: CadDocument): CamContourAnalysis {
 
   const rings: ClassifiedRing[] = [];
   const looseEntities: CadEntity[] = [];
-  const reliefs = new Map<string, PolylineEntity>();
   for (const e of doc.entities) {
-    if (e.type === 'polyline' && e.camDogbone?.source && isEntityVisible(e, doc)) {
-      const source = e.camDogbone.source;
-      if (e.id === source.pathId && e.closed && camGeometrySignature(e) === source.pathSignature) reliefs.set(source.id, e);
-      continue;
-    }
     if (!isCamPartCandidate(doc, e)) continue;
     const r = toClassifiedRing(e, doc);
     if (r && r.area > 0) {
@@ -820,20 +811,6 @@ export function analyzeCamContours(doc: CadDocument): CamContourAnalysis {
       depth: depthByIdx[i],
       parent: pIdx >= 0 ? rings[pIdx].id : null,
     };
-    // Resolve links only after chaining and containment: a relief must never
-    // become a second cut or turn a broken outer profile into a valid part.
-    const relief = reliefs.get(r.id);
-    if (relief && r.entity.type === 'polyline' && relief.camDogbone?.source?.signature === camGeometrySignature(r.entity)) {
-      const ring = camClosedRing(relief, doc);
-      if (ring) {
-        contour.nominal = r.entity;
-        contour.entity = relief;
-        contour.ring = ring;
-        contour.area = Math.abs(signedPolygonArea(ring));
-        contour.bbox = bboxFromPoints(ring);
-        contourByEntityId.set(relief.id, contour);
-      }
-    }
     contours.push(contour);
     contourById.set(contour.id, contour);
     for (const sid of contour.sourceEntityIds) contourByEntityId.set(sid, contour);
@@ -975,7 +952,6 @@ export function camGeometrySignature(ent: CadEntity): string {
 
 /** Geometry signature of a CAM contour (for single-entity contours identical to `camGeometrySignature`). */
 function camContourSignature(doc: CadDocument, contour: CamContour, byId?: ReadonlyMap<string, CadEntity>): string {
-  if (contour.nominal) return 'relief:' + camGeometrySignature(contour.entity);
   if (!contour.chained || contour.sourceEntityIds.length === 1) {
     const src = byId ? byId.get(contour.sourceEntityIds[0]) : doc.entities.find((e) => e.id === contour.sourceEntityIds[0]);
     if (src) return camGeometrySignature(src);
@@ -3185,12 +3161,6 @@ export function exportDocumentToGcode(
       : leadIn;
 
   const analysis = analyzeCamContours(doc);
-  if (idSet) {
-    for (const id of idSet) {
-      const c = analysis.contourByEntityId.get(id);
-      if (c?.nominal && c.entity.id === id) for (const sid of c.sourceEntityIds) idSet.add(sid);
-    }
-  }
   const emittedContours = new Set<string>();
   const ptsToLineSegs = (pts: readonly Point2D[], closed: boolean): GcodeSeg[] => {
     const segs: GcodeSeg[] = [];
@@ -3249,7 +3219,7 @@ export function exportDocumentToGcode(
 
   for (const e of doc.entities) {
     if (idSet && !idSet.has(e.id)) continue;
-    if (e.camDogbone?.source || !isEntityVisible(e, doc)) continue;
+    if (!isEntityVisible(e, doc)) continue;
     if (!options.includeNonPrintableLayers && noPrintLayers.has(e.layer.toUpperCase())) continue;
     // Marking packed by 2D Nesting is never a toolpath, also when the whole drawing is exported.
     if (e.nestCopy?.mark) continue;
@@ -3282,7 +3252,7 @@ export function exportDocumentToGcode(
     const chainedContour = analysis.contourByEntityId.get(e.id);
     if (
       chainedContour &&
-      (chainedContour.chained || chainedContour.nominal) &&
+      chainedContour.chained &&
       (!idSet || chainedContour.sourceEntityIds.every((sid) => idSet.has(sid)))
     ) {
       if (!emittedContours.has(chainedContour.id)) {

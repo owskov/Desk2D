@@ -128,16 +128,9 @@ export function splitCutByNestSheet(doc: CadDocument, cutIds: readonly string[])
 export function sheetLocalCutDoc(doc: CadDocument, ids: readonly string[], origin: Point2D | null): CadDocument {
   const analysis = analyzeCamContours(doc);
   const keep = new Set<string>();
-  const relieved = new Map<string, CadEntity>();
   for (const id of ids) {
     const c = analysis.contourById.get(id);
-    if (c?.nominal && c.entity.camDogbone) {
-      // The export copy contains only this sheet. Materialize the resolved cut
-      // before translating it: the links refer to the unshifted design.
-      const { bitDiameter, style } = c.entity.camDogbone;
-      keep.add(c.sourceEntityIds[0]);
-      relieved.set(c.sourceEntityIds[0], { ...c.entity, id, layer: c.layer, camDogbone: { bitDiameter, style } });
-    } else if (c) {
+    if (c) {
       for (const sid of c.sourceEntityIds) keep.add(sid);
     } else {
       keep.add(id);
@@ -146,7 +139,7 @@ export function sheetLocalCutDoc(doc: CadDocument, ids: readonly string[], origi
   const dx = origin ? -origin.x : 0;
   const dy = origin ? -origin.y : 0;
   const moved = (e: CadEntity) => (dx === 0 && dy === 0 ? e : { ...translateEntity(e, dx, dy), id: e.id });
-  return { ...doc, entities: doc.entities.filter((e) => keep.has(e.id)).map(e => moved(relieved.get(e.id) ?? e)) };
+  return { ...doc, entities: doc.entities.filter((e) => keep.has(e.id)).map(moved) };
 }
 
 /** The cut moves of a simulated program (rapids at safe height are not cuts) — for the "inside the sheet" check. */

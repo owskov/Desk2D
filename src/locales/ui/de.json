@@ -7357,6 +7357,8 @@
   "cmd.history:: (1 open outline — click \"Close the selected outlines first\" to repair it)": " (1 offene Kontur — klicken Sie auf \"Gewählte Konturen zuerst schließen\", um sie zu reparieren)",
   "cmd.history:: ({count} open outlines — click \"Close the selected outlines first\" to repair them)": " ({count} offene Konturen — klicken Sie auf \"Gewählte Konturen zuerst schließen\", um sie zu reparieren)",
   "cmd.history::DOGBONE: Enter a positive router bit diameter ({units}).": "DOGBONE: Geben Sie einen positiven Fräserdurchmesser ein ({units}).",
+  "cmd.history::DOGBONE: Joined {count} loose pieces into closed outlines.": "DOGBONE: {count} einzelne Elemente zu geschlossenen Konturen verbunden.",
+  "cmd.history::DOGBONE: Skipped outlines that already have reliefs. Use Ctrl+Z to undo the previous reliefs before changing the bit or style.": "DOGBONE: Konturen mit Freistellungen wurden übersprungen. Machen Sie die bisherigen Freistellungen mit Ctrl+Z rückgängig, bevor Sie den Fräser oder die Form wechseln.",
   "cmd.history::DOGBONE: Added {reliefs} for a Ø{dia} {units} bit{split}. Next: KERFCOMP, then G-code.{stale}": "DOGBONE: {reliefs} für einen Ø{dia}-{units}-Fräser hinzugefügt{split}. Weiter: KERFCOMP, dann G-Code.{stale}",
   "cmd.history::1 T-bone relief": "1 T-Bone-Freistich",
   "cmd.history::{count} T-bone reliefs": "{count} T-Bone-Freistiche",

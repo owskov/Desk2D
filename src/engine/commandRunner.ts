@@ -1373,6 +1373,8 @@ export interface CommandActionResult {
   /** True when the result came from in-command step undo so undo tracking never pushes it back onto stepUndoStack. */
   inCommandStepUndo?: boolean;
   selection?: Set<string>;
+  /** Map consumed pieces to their joined outline when restoring a saved selection. */
+  joinedIds?: ReadonlyMap<string, string>;
   logs?: string[];
   /** Entities deleted by ERASE so OOPS can restore them per-tab */
   erasedEntities?: CadEntity[];

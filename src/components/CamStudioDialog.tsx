@@ -1195,8 +1195,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       const exportEnts: CadEntity[] = [];
       for (const id of job.ids) {
         const ch = localAnalysis.contourById.get(id);
-        if (ch && (ch.chained || ch.nominal)) {
-          exportEnts.push(ch.nominal ? { ...ch.entity, layer: ch.layer } : ch.entity);
+        if (ch && ch.chained) {
+          exportEnts.push(ch.entity);
         } else {
           const e = localById.get(id);
           if (e) exportEnts.push(e);

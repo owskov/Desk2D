@@ -268,10 +268,9 @@ export function fitBitForOutlines(doc: CadDocument, ids: readonly string[], curr
 
   // Check dog-bone bit diameters on the skipped outlines (supports custom diameters such as Ø4 mm!)
   const byId = new Map(doc.entities.map((e) => [e.id, e]));
-  const contours = analyzeCamContours(doc).contourById;
   const dbCandidatesMm = new Set<number>();
   for (const id of ids) {
-    const e = contours.get(id)?.entity ?? byId.get(id);
+    const e = byId.get(id);
     if (e?.camDogbone && e.camDogbone.bitDiameter > 0) {
       const mm = Number((e.camDogbone.bitDiameter * k).toPrecision(5));
       if (mm < currentMm - 1e-4 && (!libBest || mm > libBest.diameterMm + 1e-4)) {

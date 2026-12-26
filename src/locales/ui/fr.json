@@ -7357,6 +7357,8 @@
   "cmd.history:: (1 open outline — click \"Close the selected outlines first\" to repair it)": " (1 contour ouvert — cliquez sur « Fermer d'abord les contours sélectionnés » pour le réparer)",
   "cmd.history:: ({count} open outlines — click \"Close the selected outlines first\" to repair them)": " ({count} contours ouverts — cliquez sur « Fermer d'abord les contours sélectionnés » pour les réparer)",
   "cmd.history::DOGBONE: Enter a positive router bit diameter ({units}).": "DOGBONE : Saisissez un diamètre de fraise positif ({units}).",
+  "cmd.history::DOGBONE: Joined {count} loose pieces into closed outlines.": "DOGBONE: {count} éléments séparés ont été assemblés en contours fermés.",
+  "cmd.history::DOGBONE: Skipped outlines that already have reliefs. Use Ctrl+Z to undo the previous reliefs before changing the bit or style.": "DOGBONE: Les contours avec dégagements ont été ignorés. Annulez les dégagements précédents avec Ctrl+Z avant de changer de fraise ou de style.",
   "cmd.history::DOGBONE: Added {reliefs} for a Ø{dia} {units} bit{split}. Next: KERFCOMP, then G-code.{stale}": "DOGBONE : Ajout de {reliefs} pour une fraise de Ø{dia} {units}{split}. Ensuite : KERFCOMP, puis G-code.{stale}",
   "cmd.history::1 T-bone relief": "1 dégagement T-Bone",
   "cmd.history::{count} T-bone reliefs": "{count} dégagements T-Bone",

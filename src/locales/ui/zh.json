@@ -7346,6 +7346,8 @@
   "cmd.history:: (1 open outline — click \"Close the selected outlines first\" to repair it)": " (1 个开放轮廓——单击“先闭合所选轮廓”可修复)",
   "cmd.history:: ({count} open outlines — click \"Close the selected outlines first\" to repair them)": " ({count} 个开放轮廓——单击“先闭合所选轮廓”可修复)",
   "cmd.history::DOGBONE: Enter a positive router bit diameter ({units}).": "DOGBONE：请输入正的铣刀直径（{units}）。",
+  "cmd.history::DOGBONE: Joined {count} loose pieces into closed outlines.": "DOGBONE: 已将 {count} 个独立线段或圆弧连接成闭合轮廓。",
+  "cmd.history::DOGBONE: Skipped outlines that already have reliefs. Use Ctrl+Z to undo the previous reliefs before changing the bit or style.": "DOGBONE: 已跳过已有清角的轮廓。更换刀具或样式前，请按 Ctrl+Z 撤销上次清角。",
   "cmd.history::DOGBONE: Added {reliefs} for a Ø{dia} {units} bit{split}. Next: KERFCOMP, then G-code.{stale}": "DOGBONE：已为 Ø{dia} {units} 刀具添加 {reliefs}{split}。下一步：KERFCOMP，然后生成 G-code。{stale}",
   "cmd.history::1 T-bone relief": "1 个 T 形清角",
   "cmd.history::{count} T-bone reliefs": "{count} 个 T 形清角",

@@ -7926,11 +7926,11 @@ export const App: React.FC = () => {
       suppressResume = false,
       onAccepted?: () => void,
     ) => {
-      const resume = activeCommandRef.current?.name === 'DOGBONE' && res.nextState === null && res.selection
+      const resume = (activeCommandRef.current?.name === 'DOGBONE' || !activeCommandRef.current) && res.nextState === null && res.selection
         ? dogboneReturn.current : null;
       const resumeStudio = () => {
         if (!resume || currentTabIdRef.current !== resume.tab) return;
-        setSelectedIds(resume.ids);
+        setSelectedIds(new Set([...resume.ids].map(id => res.joinedIds?.get(id) ?? id)));
         setCamResume(resume.scope);
         setDialog(current => current ?? 'camStudio');
       };
