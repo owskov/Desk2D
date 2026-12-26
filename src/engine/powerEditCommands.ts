@@ -23,6 +23,7 @@ import {
 import {
   clipEntitiesToPolygon,
   cloneEntity,
+  cloneEntitySetWithRemap,
   convertSplineMode,
   countDocumentZ,
   describeSimilarCriteria,
@@ -360,7 +361,7 @@ function nestedWorldChildren(parent: CadEntity, doc: CadDocument): { children: C
   if (parent.clipPolygon && parent.clipPolygon.length >= 3) {
     visible = clipEntitiesToPolygon(visible, parent.clipPolygon, doc);
   }
-  return { children: visible.map((c) => cloneEntity(c, true)), hidden };
+  return { children: cloneEntitySetWithRemap(visible, (c) => cloneEntity(c, false)), hidden };
 }
 
 const PROJ_MODES: Record<string, Projection2DMode> = {
@@ -789,7 +790,7 @@ function ncopyChosen(state: ActiveCommandState): CadEntity[] {
 }
 
 function commitCopies(entities: CadEntity[], dx: number, dy: number, log: string): CommandActionResult {
-  const placed = entities.map((e) => translateEntity(cloneEntity(e, true), dx, dy));
+  const placed = cloneEntitySetWithRemap(entities, (e) => translateEntity(e, dx, dy));
   return {
     nextState: null,
     docPatch: (d) => ({ ...d, entities: [...d.entities, ...placed] }),

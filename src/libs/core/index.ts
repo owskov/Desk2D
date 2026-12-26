@@ -10,6 +10,7 @@ export * from './lengthFractions';
 export * from './commandComma';
 export * from './offsetLayer';
 export * from './entityOps';
+export * from './filletMemory';
 export * from './snap';
 export * from './modifyOps';
 export * from './findReplace';

@@ -10749,6 +10749,8 @@
   "Stay": "Blijven",
   "Close without saving": "Sluiten zonder opslaan",
   "Save All": "Alles opslaan",
+  "cmd.history::FILLETRAD: The remembered lines no longer meet this arc at that corner — nothing changed. Delete the arc and use FILLET to round the corner again.": "FILLETRAD: De onthouden lijnen sluiten in deze hoek niet meer aan op deze boog — er is niets gewijzigd. Verwijder de boog en gebruik FILLET om de hoek opnieuw af te ronden.",
+  "cmd.history::RESTORECORNER: The remembered lines no longer meet this corner — nothing changed. Delete the arc or chamfer and use FILLET with radius 0.": "RESTORECORNER: De onthouden lijnen sluiten niet meer aan op deze hoek — er is niets gewijzigd. Verwijder de boog of afschuining en gebruik FILLET met straal 0.",
   "Print source": "Afdrukbron",
   "Pen table (CTB/STB)": "Pentabel (CTB/STB)",
   "None (drawing colors)": "Geen (tekeningkleuren)",

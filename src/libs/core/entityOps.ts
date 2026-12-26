@@ -1,4 +1,5 @@
 import { finishWallSegments, jointOutlines } from './wallJoints';
+import { remapFilletMemoryIds } from './filletMemory';
 import {
   angleBetweenPoints,
   arcEndpoints,
@@ -7782,13 +7783,19 @@ export function explodeInsertOneLevel(ins: InsertEntity, doc: CadDocument): Expl
     }
     flush();
   }
+  const idMap = new Map<string, string>();
+  const ambiguous = new Set<string>();
   entities = entities.map((c) => {
     if (kept.has(c)) return c;
-    const next = { ...c, id: createId() } as CadEntity;
+    const newId = createId();
+    if (idMap.has(c.id)) ambiguous.add(c.id);
+    else idMap.set(c.id, newId);
+    const next = { ...c, id: newId } as CadEntity;
     if (next.type === 'dimension') delete next.blockPaperSpace;
     if ('dxfHandle' in next) delete (next as { dxfHandle?: string }).dxfHandle;
     return next;
   });
+  entities = entities.map((e) => (kept.has(e) ? e : remapFilletMemoryIds(e, idMap, ambiguous)));
   return { entities, keptBlocks: kept.size, skewedBlocks, clippedBlocks };
 }
 
@@ -7827,13 +7834,22 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
       children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
     }
     const paths = options?.blockPaths;
-    return children.map((c) => {
-      const next = { ...c, id: createId() } as CadEntity;
+    const idMap = new Map<string, string>();
+    const ambiguous = new Set<string>();
+    const mapped = children.map((c) => {
+      const newId = createId();
+      if (idMap.has(c.id)) ambiguous.add(c.id);
+      else idMap.set(c.id, newId);
+      const next = { ...c, id: newId } as CadEntity;
       if (next.type === 'dimension') delete next.blockPaperSpace;
       if ('dxfHandle' in next) delete (next as { dxfHandle?: string }).dxfHandle;
-      const path = paths?.get(c);
-      if (path) paths!.set(next, path);
-      return next;
+      return { orig: c, next };
+    });
+    return mapped.map(({ orig, next }) => {
+      const finalEnt = remapFilletMemoryIds(next, idMap, ambiguous);
+      const path = paths?.get(orig);
+      if (path) paths!.set(finalEnt, path);
+      return finalEnt;
     });
   }
 
