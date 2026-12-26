@@ -473,6 +473,8 @@ export interface BaseEntity {
   transparency?: number;
   /** Attached hyperlink (GOTOURL) */
   url?: string;
+  /** Explicit printed cap height, independent of legacy CANNOSCALE. */
+  paperHeightMm?: number;
   /** Annotative flag — scales automatically with annotativeScale */
   annotative?: boolean;
   /** Associative array membership metadata */

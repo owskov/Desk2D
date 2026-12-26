@@ -1,3 +1,4 @@
+import { paperBlockChild, forPaper } from '@core/paperHeight';
 import {
   angleBetweenPoints,
   bboxCenter,
@@ -3395,7 +3396,7 @@ function drawEntity(
       const children = resolveDynamicInsertEntities(entity, doc);
       for (const ch of children) {
         if (!isEntityVisible(ch, doc)) continue;
-        drawEntity(ctx, ch, doc, { ...dc, parentColor: ownColor, parentIsColor7: ownIsColor7 }, depth + 1);
+        drawEntity(ctx, paperBlockChild(doc, ch), doc, { ...dc, parentColor: ownColor, parentIsColor7: ownIsColor7 }, depth + 1);
       }
       if (hasClip) ctx.restore();
       break;
@@ -4210,7 +4211,7 @@ export function renderPaperSpaceLayout(
       const cull = viewportModelCullBounds(vp, vpt);
       drawDocumentEntitiesFast(
         ctx,
-        vpDoc,
+        forPaper(vpDoc, vpt.paperMmPerModelUnit),
         {
           toScreen: vpToScreen,
           zoom: vpZoom,
@@ -4272,7 +4273,7 @@ export function renderPaperSpaceLayout(
     };
     drawDocumentEntitiesFast(
       ctx,
-      areaDoc,
+      forPaper(areaDoc, zoom / pxPerMm),
       {
         toScreen,
         zoom,
