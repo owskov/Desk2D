@@ -1,3 +1,4 @@
+import { plotRatio } from '@core/plotScale';
 import {
   angleBetweenPoints,
   bboxCenter,
@@ -4162,7 +4163,7 @@ export function renderPaperSpaceLayout(
       ctx.setLineDash([]);
       ctx.fillStyle = '#0284c7';
       ctx.font = '600 9px Inter, sans-serif';
-      ctx.fillText(vp.scale > 0 ? `VP 1:${vp.scale}` : 'VP FIT', vx + 4, vy + 11);
+      ctx.fillText(vp.scale > 0 ? `VP ${plotRatio(vp.scale)}` : 'VP FIT', vx + 4, vy + 11);
       ctx.restore();
     }
   } else {

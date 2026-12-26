@@ -1,3 +1,5 @@
+import { plotRatio } from '@core/plotScale';
+import { plotScalesForLayout } from '@core/dimLegibility';
 import { progress, progressExport, progressPreview } from '@core/progressMetrics';
 import { classifyActiveCommandCtrlZ, hasInCommandUndoWork } from './engine/commandUndoGuard';
 import { DrawingVersions } from './components/DrawingVersions';
@@ -5853,7 +5855,10 @@ export const App: React.FC = () => {
         throw err;
       }
       const pdfNotices = summarizePdfExportSimplifications(targetDoc);
-      const fileName = `${targetDoc.name}_${layout.paperSize}.pdf`;
+      const scale = plotScalesForLayout(targetDoc, layout, plotArea);
+      const enlargement = scale.length === 1 && scale[0].scale < 1 ? plotRatio(scale[0].scale) : '';
+      const suffix = enlargement ? `_${enlargement.replace(':', '-')}` : '';
+      const fileName = `${targetDoc.name}_${layout.paperSize}${suffix}.pdf`;
       void downloadBlobWithUsage(
         new Blob([pdfBytes as unknown as BlobPart], { type: 'application/pdf' }),
         fileName,
@@ -5861,7 +5866,7 @@ export const App: React.FC = () => {
         'plot',
       );
       appendLogs([
-        `Plotted Vector PDF "${targetDoc.name}_${layout.paperSize}.pdf" (${layout.paperSize} ${layout.orientation}).`,
+        `Plotted Vector PDF "${fileName}" (${layout.paperSize} ${layout.orientation}).`,
         ...(pdfNotices.length > 0 ? [`PDF export notice: ${pdfNotices.join('; ')}.`] : []),
       ]);
       return fileName;
@@ -9404,6 +9409,7 @@ export const App: React.FC = () => {
           }
           const mtextAt = dialogPointFromWorld(worldPt, doc.ucs);
           setMtextDraft((prev) => ({
+            explicitHeight: prev?.explicitHeight,
             text: prev?.text ?? 'NOTE:',
             px: Number(mtextAt.x.toFixed(3)),
             py: Number(mtextAt.y.toFixed(3)),
@@ -14087,7 +14093,7 @@ export const App: React.FC = () => {
             trFmt('PLOT: Sheet "{name}" saved ({paper}, {scale}). Undo (Ctrl+Z) restores the previous sheet.', {
               name: cfg.name,
               paper: cfg.paperSize,
-              scale: cfg.scale > 0 ? `1:${cfg.scale}` : trFmt('Fit', {}, uiLang),
+              scale: cfg.scale > 0 ? plotRatio(cfg.scale) : trFmt('Fit', {}, uiLang),
             }, uiLang),
           ]);
         }}
@@ -14538,7 +14544,7 @@ export const App: React.FC = () => {
         onUxOverlayChange={setUxOverlay}
         onSelectIds={setSelectedIds}
         onSwitchSpace={switchSpace}
-        onCreateMText={(text, pos, height, width, rotDeg) => {
+        onCreateMText={(text, pos, height, width, rotDeg, standard) => {
           if (doc.activeSpace !== 'model') {
             const draft: MTextDraft = { text, px: pos.x, py: pos.y, height, width, rot: rotDeg };
             setMtextDraft(draft);
@@ -14558,6 +14564,7 @@ export const App: React.FC = () => {
             position: dialogPointToWorld(pos, doc.ucs),
             text,
             height,
+            ...((standard && !activeStyle?.annotative && !activeStyle?.height) ? { standardHeight: height } : {}),
             width,
             rotation: dialogRotationToWorld(rotDeg, doc.ucs),
             lineSpacing: 1.35,

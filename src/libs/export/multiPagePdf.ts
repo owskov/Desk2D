@@ -1,3 +1,4 @@
+import { plotRatio } from '@core/plotScale';
 import {
   angleBetweenPoints,
   BBox,
@@ -123,7 +124,7 @@ import {
   normalizeViewportTwistRad,
   resolveSheetTitle,
   sheetHasOwnTitleArea,
-  sheetScaleLabel,
+  docUnitToMm,
   titleBlockLabels,
   titleBlockTexts,
   viewportModelCullBounds,
@@ -2730,7 +2731,7 @@ function renderModelWindow(
   /** Explicit world-space crop box when plotting a mouse-picked Window area. */
   windowBox?: BBox,
   viewTwistAngle = 0,
-): void {
+): number {
   const { doc } = ctx;
   const frozen = lowerLayerSet(frozenLayers);
   const twistRad = normalizeViewportTwistRad(viewTwistAngle);
@@ -2861,6 +2862,7 @@ function renderModelWindow(
     }
   }
   ops.push('Q');
+  return docUnitToMm(doc.settings.units) * MM_TO_PT / ptPerUnit;
 }
 
 function viewportRect(vp: PaperViewport): Rect {
@@ -2953,6 +2955,7 @@ function renderLayoutPage(
 
   const ctx = plotContext(doc, layout);
   const ops: string[] = ['1 J 1 j'];
+  let plottedScale = layout.scale;
 
   if (layout.viewports && layout.viewports.length > 0) {
     for (const source of layout.viewports) {
@@ -2977,7 +2980,7 @@ function renderLayoutPage(
     const rect = layoutModelWindowPt(layout);
     const { doc: areaDoc, windowBox } = resolvePlotArea(doc, plotArea);
     const areaCtx = areaDoc === doc ? ctx : { ...ctx, doc: areaDoc };
-    renderModelWindow(areaCtx, ops, rect, layout.scale, null, [], undefined, imageRegistry, ocgByLayer, 'plot', windowBox);
+    plottedScale = renderModelWindow(areaCtx, ops, rect, layout.scale, null, [], undefined, imageRegistry, ocgByLayer, 'plot', windowBox);
   }
 
   // Page border & Title Block (a sheet with its own title block or Full page mode keeps no Desk2D outer frame)
@@ -2986,7 +2989,8 @@ function renderLayoutPage(
     ops.push(`${n(MARGIN_PT)} ${n(MARGIN_PT)} ${n(pageW - 2 * MARGIN_PT)} ${n(pageH - 2 * MARGIN_PT)} re S`);
   }
   if (layout.showTitleBlock) {
-    renderTitleBlock(ops, doc, layout, pageW, sheet, sheetCount, lang);
+    const titleLayout = layout.scale === 0 && plottedScale > 0 && plottedScale < 1 ? { ...layout, scale: plottedScale } : layout;
+    renderTitleBlock(ops, doc, titleLayout, pageW, sheet, sheetCount, lang);
     renderNestSheetSummaryLine(ops, doc, pageW, lang);
   }
 
@@ -3652,7 +3656,7 @@ function exportTiledPdfPages(doc: CadDocument, options: TiledPdfOptions): Uint8A
   const grid = computeTiledPdfGrid(doc, options);
   if (grid.totalSheets > MAX_TILED_SHEETS) {
     throw new Error(
-      `TILEDPLOT: Drawing at 1:${grid.scale} requires ${grid.cols}x${grid.rows} = ${grid.totalSheets} sheets (limit ${MAX_TILED_SHEETS}). Increase plot scale or choose larger paper.`,
+      `TILEDPLOT: Drawing at ${plotRatio(grid.scale)} requires ${grid.cols}x${grid.rows} = ${grid.totalSheets} sheets (limit ${MAX_TILED_SHEETS}). Increase plot scale or choose larger paper.`,
     );
   }
 
@@ -3766,7 +3770,7 @@ function exportTiledPdfPages(doc: CadDocument, options: TiledPdfOptions): Uint8A
 
         // Tile assembly label in bottom margin, cleanly clear of the bottom-left registration crosshair
         ops.push('0.15 0.15 0.15 rg');
-        const lbl = `Desk2D Tiled Print | Tile R${row + 1}C${col + 1} (${grid.cols}x${grid.rows}, Sheet ${row * grid.cols + col + 1}/${grid.totalSheets}) | Scale 1:${grid.scale} | Overlap ${grid.overlapMm}mm | ${paperSize} | ${doc.name}`;
+        const lbl = `Desk2D Tiled Print | Tile R${row + 1}C${col + 1} (${grid.cols}x${grid.rows}, Sheet ${row * grid.cols + col + 1}/${grid.totalSheets}) | Scale ${plotRatio(grid.scale)} | Overlap ${grid.overlapMm}mm | ${paperSize} | ${doc.name}`;
         const footerX = printRect.x + arm + 2 * MM_TO_PT;
         const footerY = Math.max(3, Math.min(marginPt - arm - 7.5, marginPt * 0.3));
         ops.push(textOp(lbl, footerX, footerY, 6.5, false));
@@ -3779,7 +3783,7 @@ function exportTiledPdfPages(doc: CadDocument, options: TiledPdfOptions): Uint8A
   return assemblePdfBinary(pages, imageRegistry, ocgEntries, {
     includeLayers,
     pdfA: Boolean(options.pdfA),
-    title: options.title ?? `${doc.name} (Tiled 1:${grid.scale})`,
+    title: options.title ?? `${doc.name} (Tiled ${plotRatio(grid.scale)})`,
   });
 }
 

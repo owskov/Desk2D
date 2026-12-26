@@ -10602,5 +10602,11 @@
   "Match dimension style, text and grid to": "Adatta stile di quota, testo e griglia a",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Unità impostate su {units}. Le quote esistenti sono rimaste invariate.",
   "Match sizes to {units}": "Adatta le dimensioni a {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Stile di quota, altezza testo e griglia adattati a {units}."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Stile di quota, altezza testo e griglia adattati a {units}.",
+  "Print sizes adjusted for {scale}.": "Dimensioni di stampa adattate a {scale}.",
+  "Text on paper at {scale} — too small: {small}, too large: {large}.": "Testo su carta a {scale} — troppo piccolo: {small}, troppo grande: {large}.",
+  "Custom heights kept: {count}.": "Altezze personalizzate mantenute: {count}.",
+  "Check the paper height or annotation scale.": "Controlla l’altezza su carta o la scala annotativa.",
+  "Adjust dimensions and standard text": "Adatta quote e testo standard",
+  "Adjust including custom heights": "Includi altezze personalizzate"
 }

@@ -11,6 +11,7 @@
  * - ETRANSMIT / TEMPLATE / SAVEGIT / DWGOUTMODERN open the Package & Export dialog (visible options
  *   and a visible result instead of silent downloads, §7.3).
  */
+import { plotRatio } from '@core/plotScale';
 import type { Point2D } from '@geom/index';
 import { bboxUnion, emptyBBox, isBBoxValid } from '@geom/index';
 import type { AppLanguage, CadDocument, CadEntity, LayoutConfig, PaperViewport } from '@core/index';
@@ -44,7 +45,7 @@ const MVIEW_SCALE_CHIPS: ActiveCommandState['options'] = [
 ];
 
 function scaleLabel(scale: number): string {
-  return scale > 0 ? `1:${scale}` : 'Fit';
+  return scale > 0 ? plotRatio(scale) : 'Fit';
 }
 
 function mviewPrompt(step: number, scale: number, placed: number): Pick<ActiveCommandState, 'prompt' | 'promptDa'> {

@@ -10602,5 +10602,11 @@
   "Match dimension style, text and grid to": "Dopasuj styl wymiarów, tekst i siatkę do",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Jednostki ustawiono na {units}. Istniejące wymiary pozostały bez zmian.",
   "Match sizes to {units}": "Dopasuj rozmiary do {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Dopasowano styl wymiarów, wysokość tekstu i siatkę do {units}."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Dopasowano styl wymiarów, wysokość tekstu i siatkę do {units}.",
+  "Print sizes adjusted for {scale}.": "Dostosowano rozmiary wydruku do skali {scale}.",
+  "Text on paper at {scale} — too small: {small}, too large: {large}.": "Tekst na papierze w skali {scale} — za mały: {small}, za duży: {large}.",
+  "Custom heights kept: {count}.": "Zachowane wysokości niestandardowe: {count}.",
+  "Check the paper height or annotation scale.": "Sprawdź wysokość na papierze lub skalę opisów.",
+  "Adjust dimensions and standard text": "Dostosuj wymiary i tekst standardowy",
+  "Adjust including custom heights": "Uwzględnij wysokości niestandardowe"
 }

@@ -4301,6 +4301,7 @@ export function tryHandleV3CommandInput(
         endAngle: arc.endAngle,
         text,
         height: doc.settings.textHeight || defaultTextHeightForUnits(doc.settings.units),
+        standardHeight: doc.settings.textHeight,
         side: 'convex',
         offsetFromArc: 4,
       });

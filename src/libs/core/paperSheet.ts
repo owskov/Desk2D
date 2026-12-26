@@ -2,6 +2,7 @@
  * Paper Space sheet helpers shared by the canvas (MVIEW mouse placement), the Layouts dialog
  * and the sheet/publish exporters. Pure functions only (no DOM, no React).
  */
+import { plotRatio } from '@core/plotScale';
 import { createId, entityBBox } from './entityOps';
 import { type AppLanguage, formatUi, trUi } from './i18n';
 import type { Point2D } from '@geom/index';
@@ -659,7 +660,7 @@ export function resolveSheetTitle(layout: LayoutConfig, drawingName: string): st
 export function sheetScaleLabel(layout: LayoutConfig, lang: AppLanguage = 'en'): string {
   const first = layout.viewports?.length ? layout.viewports[0].scale : layout.scale;
   if (layout.viewports?.some((viewport) => viewport.scale !== first)) return titleBlockLabels(lang).asShown;
-  return first > 0 ? `1:${first}` : titleBlockLabels(lang).fit;
+  return first > 0 ? plotRatio(first) : titleBlockLabels(lang).fit;
 }
 
 /** Human-readable list of viewport scales for the PDF dialog when a sheet uses viewports (never shows "0"). */
@@ -670,7 +671,7 @@ export function viewportScalesSummary(layout: Pick<LayoutConfig, 'viewports'>, l
   const seen = new Set<string>();
   const labels: string[] = [];
   for (const vp of vps) {
-    const label = vp.scale > 0 ? `1:${Number(vp.scale.toFixed(2))}` : fit;
+    const label = vp.scale > 0 ? plotRatio(vp.scale) : fit;
     if (!seen.has(label)) {
       seen.add(label);
       labels.push(label);

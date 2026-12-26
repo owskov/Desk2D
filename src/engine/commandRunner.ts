@@ -391,6 +391,7 @@ export interface ActiveCommandState {
   layerMerge?: { sources: string[]; target?: string };
   /** Pending text content for TEXT/LEADER */
   textCentered?: boolean;
+  explicitTextHeight?: boolean;
   offsetLayer?: OffsetLayerMode;
   /** True when OFFSET layer toggles should persist to localStorage (false for scripts/LISP). */
   offsetLayerPersist?: boolean;
@@ -3410,7 +3411,9 @@ function startCommandInner(
 
     // ---- ANNOTATE COMMANDS ----
     case 'TEXT': {
-      const defTextH = doc.settings.textHeight || defaultTextHeightForUnits(doc.settings.units);
+      const style = doc.textStyles?.find((s) => s.name === doc.currentTextStyle);
+      const defTextH = style?.annotative ? defaultTextHeightForUnits(doc.settings.units)
+        : doc.settings.textHeight || defaultTextHeightForUnits(doc.settings.units);
       return {
         nextState: {
           name: 'TEXT',
@@ -8055,7 +8058,7 @@ function textAfterStartPoint(state: ActiveCommandState, doc: CadDocument): Comma
 
 function textHeightGiven(state: ActiveCommandState, height: number, doc: CadDocument): CommandActionResult {
   if (!(height > 0) || !Number.isFinite(height)) return { nextState: state, logs: ['TEXT: The height must be greater than 0.'] };
-  const next = textRotationStep({ ...state, numbers: [height, state.numbers?.[1] ?? 0] });
+  const next = textRotationStep({ ...state, explicitTextHeight: true, numbers: [height, state.numbers?.[1] ?? 0] });
   return { ...next, docPatch: (d) => ({ ...d, settings: { ...d.settings, textHeight: height } }) };
 }
 
@@ -8302,6 +8305,8 @@ function handleCommandInputInner(
       position: state.points[0],
       text: trimmed,
       height: (activeStyle?.height && activeStyle.height > 0 ? activeStyle.height : state.numbers?.[0]) ?? doc.settings.textHeight,
+      ...(!state.explicitTextHeight && !activeStyle?.height && !activeStyle?.annotative
+        ? { standardHeight: state.numbers?.[0] } : {}),
       // The rotation is typed from the UCS X axis (0 = along the UCS), as in AutoCAD LT (tekst-i-drejet-ucs-01).
       rotation: (state.numbers?.[1] ?? 0) * DEG2RAD + ucsRotation(doc.ucs),
       align: state.textCentered ? 'center' : 'left',
@@ -8335,6 +8340,7 @@ function handleCommandInputInner(
       points: state.points,
       text: trimmed || 'NOTE',
       textHeight: leaderTextH,
+      standardHeight: leaderTextH,
       // In a rotated UCS the text runs along the UCS X axis, as in AutoCAD LT (tekst-i-drejet-ucs-01).
       ...(ucsRotation(doc.ucs) !== 0 ? { textRotation: ucsRotation(doc.ucs) } : {}),
       arrowSize: leaderArrowSz,
@@ -10489,7 +10495,7 @@ function handleCommandInputInner(
     }
     if (state.mode === 'H' && parsed.kind === 'number' && parsed.value > 0) {
       return {
-        nextState: { ...state, mode: undefined, numbers: [parsed.value, 0], prompt: `TEXT Specify ${state.textCentered ? 'center' : 'start'} point (Height=${parsed.value}):`, options: [{ label: 'Height', keyword: 'H' }, { label: 'Center', labelDa: 'Centrér', keyword: 'C' }] },
+        nextState: { ...state, mode: undefined, explicitTextHeight: true, numbers: [parsed.value, 0], prompt: `TEXT Specify ${state.textCentered ? 'center' : 'start'} point (Height=${parsed.value}):`, options: [{ label: 'Height', keyword: 'H' }, { label: 'Center', labelDa: 'Centrér', keyword: 'C' }] },
         docPatch: (d) => ({ ...d, settings: { ...d.settings, textHeight: parsed.value } }),
       };
     }

@@ -1,3 +1,4 @@
+import { plotRatio } from '@core/plotScale';
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   type AppLanguage,
@@ -512,7 +513,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
 
   const windowCount = (n: number) => n === 1 ? '1 visningsvindue' : `${n} visningsvinduer`;
   const vpCount = (l: LayoutConfig) => l.viewports?.length ?? 0;
-  const scaleText = (sc: number) => (sc === 0 ? t('Fit (auto)', 'Tilpas (auto)') : `1:${sc}`);
+  const scaleText = (sc: number) => (sc === 0 ? t('Fit (auto)', 'Tilpas (auto)') : plotRatio(sc));
 
   return (
     <>
@@ -614,7 +615,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                     <div className="sheet-overview-pills">
                       <span className="sheet-meta-pill">{l.paperSize}</span>
                       <span className="sheet-meta-pill">{isLandscape ? t('Landscape', 'Liggende') : t('Portrait', 'Stående')}</span>
-                      {l.scale > 0 && <span className="sheet-meta-pill">1:{l.scale}</span>}
+                      {l.scale > 0 && <span className="sheet-meta-pill">{plotRatio(l.scale)}</span>}
                     </div>
                   </div>
                 </button>

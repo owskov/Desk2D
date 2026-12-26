@@ -17,6 +17,8 @@
  *
  * Pure functions only (no DOM, no React).
  */
+import { inspectNotes, resizeNote, type PlotNotes } from './plotText';
+import { scaledTextSettings, upsertDimStyle } from './annotationOps';
 import { entityBBox, resolveDimStyle } from './entityOps';
 import { isEntityPlotted, plotExtents } from './plotExtents';
 import { viewportDocument } from './xrefLayerTable';
@@ -203,8 +205,8 @@ export function plotScalesForLayout(
   const isFullPage = layout.pageMargin === 'full';
   const fit = estimateFit(
     areaDoc,
-    isFullPage ? w : w - 2 * SHEET_MARGIN_MM - 3,
-    isFullPage ? h - (layout.showTitleBlock ? TITLE_BLOCK_MM : 0) : h - 2 * SHEET_MARGIN_MM - (layout.showTitleBlock ? TITLE_BLOCK_MM : 0) - 3,
+    isFullPage ? w : w - 2 * SHEET_MARGIN_MM - 8 * 25.4 / 72,
+    isFullPage ? h - (layout.showTitleBlock ? TITLE_BLOCK_MM : 0) : h - 2 * SHEET_MARGIN_MM - (layout.showTitleBlock ? TITLE_BLOCK_MM : 0) - 8 * 25.4 / 72,
     undefined,
     windowBox,
   );
@@ -235,6 +237,7 @@ function estimateFit(
 }
 
 export interface DimLegibilityResult {
+  notes?: PlotNotes;
   /** Worst plot scale denominator considered, e.g. 50 for 1:50. */
   scale: number;
   /** True when `scale` is an estimate of Fit to paper. */
@@ -383,24 +386,40 @@ function summarizeDimLegibility(
 
 /** Check one sheet; null when all dimensions print within [1.8, 8] mm (or there is no scale to judge). */
 export function checkDimLegibility(doc: CadDocument, layout: LayoutConfig, plotArea?: PlotAreaChoice): DimLegibilityResult | null {
+  const views: Parameters<typeof inspectNotes>[0] = [];
+  if (layout.paperEntities?.length && !layout.tiledPrint) {
+    views.push({ doc: { ...doc, entities: layout.paperEntities }, scale: 1, estimated: false, paper: true });
+  }
+  const combined = (dims: DimLegibilityResult | null): DimLegibilityResult | null => {
+    const notes = inspectNotes(views, MIN_PRINTED_DIM_TEXT_MM, MAX_PRINTED_DIM_TEXT_MM);
+    if (!notes) return dims;
+    if (dims) return { ...dims, notes };
+    const factor = legibleDimScaleFactorDown(doc.dimStyle, docMmPerUnit(doc), notes.scale) ?? doc.dimStyle.scale;
+    return {
+      notes, scale: notes.scale, estimated: notes.estimated, checked: 0,
+      tooSmall: 0, tooLarge: 0, status: notes.small ? 'tooSmall' : 'tooLarge', textMm: 0, arrowMm: 0,
+      fixKind: notes.automatic ? 'scale' : null, fixFactor: factor,
+    };
+  };
   if (!layout.tiledPrint && layout.viewports?.length) {
     const usable = layout.viewports.filter((vp) => !isViewportUnusableForDimScale(doc, layout, vp));
-    if (!usable.length) return null;
+    if (!usable.length) return combined(null);
     const entries: Array<{ scale: number; estimated: boolean; sized: DimSizing[] }> = [];
     for (const vp of usable) {
       const vpDoc = viewportDocument(doc, vp);
       const vpScale = viewportPlotScale(doc, layout, vp);
       if (!vpScale) continue;
+      views.push({ doc: vpDoc, ...vpScale, frozen: lowerFrozenSet(vp.frozenLayers) });
       entries.push({
         scale: vpScale.scale,
         estimated: vpScale.estimated,
         sized: sizeDims(vpDoc, vpScale.scale, lowerFrozenSet(vp.frozenLayers)),
       });
     }
-    return entries.length ? summarizeDimLegibility(doc, entries) : null;
+    return combined(summarizeDimLegibility(doc, entries));
   }
   const scales = plotScalesForLayout(doc, layout, plotArea);
-  if (!scales.length) return null;
+  if (!scales.length) return combined(null);
   const { doc: areaDoc, windowBox } = !layout.viewports?.length ? resolvePlotArea(doc, plotArea) : { doc, windowBox: undefined };
   const filterWindow = (items: DimSizing[]) =>
     items.filter((s) => {
@@ -413,7 +432,8 @@ export function checkDimLegibility(doc: CadDocument, layout: LayoutConfig, plotA
     estimated: sc.estimated,
     sized: filterWindow(sizeDims(areaDoc, sc.scale)),
   }));
-  return summarizeDimLegibility(areaDoc, entries);
+  for (const sc of scales) views.push({ doc: areaDoc, ...sc, windowBox });
+  return combined(summarizeDimLegibility(areaDoc, entries));
 }
 
 function sameDefinition(a: DimStyle, b: DimStyle): boolean {
@@ -427,7 +447,27 @@ function sameDefinition(a: DimStyle, b: DimStyle): boolean {
  * dimensions print too large (> 8 mm) so dimensions print legibly near 2.5 mm at 1:N.
  * Returns the document unchanged when nothing needs fixing.
  */
-export function applyLegibleDimScale(doc: CadDocument, scaleDenominator: number): CadDocument {
+export function applyLegibleDimScale(doc: CadDocument, scaleDenominator: number, includeCustom = false, scopedNotes?: PlotNotes): CadDocument {
+  if (!(scaleDenominator > 0) || !Number.isFinite(scaleDenominator)) return doc;
+  const notes = scopedNotes ?? inspectNotes([{ doc, scale: scaleDenominator, estimated: false }], MIN_PRINTED_DIM_TEXT_MM, MAX_PRINTED_DIM_TEXT_MM);
+  let fixed = fixDimensions(doc, scaleDenominator);
+  const mm = docMmPerUnit(doc);
+  if (notes && (notes.automatic || (includeCustom && notes.custom))) {
+    // A text-only drawing has no dimensions from which to infer the next DIMSCALE.
+    if (fixed === doc && !printableDims(doc).length) {
+      const factor = legibleDimScaleFactorDown(doc.dimStyle, mm, scaleDenominator);
+      if (factor && factor !== doc.dimStyle.scale) {
+        fixed = upsertDimStyle(doc, { ...doc.dimStyle, scale: factor }, true);
+      }
+    }
+    fixed = { ...fixed, entities: fixed.entities.map(e => notes.ids.has(e.id)
+      ? resizeNote(e, mm, scaleDenominator, includeCustom) : e) };
+  }
+  if (fixed === doc || (fixed.dimStyle.scale === doc.dimStyle.scale && !notes?.automatic)) return fixed;
+  return { ...fixed, settings: scaledTextSettings(fixed, fixed.dimStyle.scale) };
+}
+
+function fixDimensions(doc: CadDocument, scaleDenominator: number): CadDocument {
   if (!(scaleDenominator > 0)) return doc;
   const u = docMmPerUnit(doc);
   const sized = sizeDims(doc, scaleDenominator);
@@ -513,6 +553,11 @@ export function applyLegibleDimScale(doc: CadDocument, scaleDenominator: number)
  * flag it instead of silently dropping characters ("1:50" used to become 150).
  */
 export function parsePlotScaleText(text: string): number | null {
+  const enlargement = /^\s*(\d+(?:[.,]\d+)?)\s*:\s*1\s*$/.exec(text);
+  if (enlargement) {
+    const n = Number(enlargement[1].replace(',', '.'));
+    return n >= 1 && Number.isFinite(n) ? 1 / n : null;
+  }
   const m = /^\s*(?:1\s*[:/]\s*)?(\d+(?:[.,]\d+)?)\s*$/.exec(text);
   if (!m) return null;
   const n = Number(m[1].replace(',', '.'));

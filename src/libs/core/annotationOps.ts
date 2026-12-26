@@ -1,7 +1,7 @@
 import { add, dist, dot, EPS, midpoint, scale, sub } from '@geom/index';
 import type { Point2D } from '@geom/index';
 import { computeDimensionGeometry, getEntityGrips, makeBaseProps, newLinearDimensionAxis } from './entityOps';
-import { createDefaultTextStyles } from './types';
+import { createDefaultTextStyles, defaultTextHeightForUnits } from './types';
 import type { CadDocument, CadEntity, DimensionEntity, DimStyle, GdtSymbol, TextStyle, ToleranceEntity } from './types';
 import { COMMAND_CATALOG } from './commands';
 import { isEntityLocked } from './colors';
@@ -467,7 +467,16 @@ export function buildEditedTextStyle(
 export function upsertDimStyle(doc: CadDocument, style: DimStyle, setCurrent = false): CadDocument {
   const { styles, saved } = upsertStyle(doc.dimStyles ?? [doc.dimStyle], style);
   const isCurrent = doc.dimStyle.name.toLowerCase() === saved.name.toLowerCase();
-  return { ...doc, dimStyles: styles, dimStyle: setCurrent || isCurrent ? saved : doc.dimStyle };
+  const dimStyle = setCurrent || isCurrent ? saved : doc.dimStyle;
+  const settings = dimStyle.scale === doc.dimStyle.scale ? doc.settings : scaledTextSettings(doc, dimStyle.scale);
+  return { ...doc, dimStyles: styles, dimStyle, settings };
+}
+
+/** Always derive the next suggestion from the unit baseline, never from a previous suggestion. */
+export function scaledTextSettings(doc: CadDocument, factor: number) {
+  const textHeight = Number((defaultTextHeightForUnits(doc.settings.units) * factor).toPrecision(12));
+  return textHeight > 0 && Number.isFinite(textHeight) && textHeight !== doc.settings.textHeight
+    ? { ...doc.settings, textHeight } : doc.settings;
 }
 
 /** A new current style applies to new dimensions. Keep legacy dimensions on their previous style. */

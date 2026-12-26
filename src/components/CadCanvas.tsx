@@ -1,3 +1,4 @@
+import { plotRatio } from '@core/plotScale';
 import { fitDockedCamera, keepWholeOnShrink } from '../libs/ui/fitAroundPanels';
 import { clampModelZoom, extentsCamera, fitViewToBox } from '@core/viewLimits';
 import { filletBannerSlot, type BannerSlot } from '../libs/ui/commandBannerSlot';
@@ -3597,7 +3598,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                   e.currentTarget.blur();
                   onCommandInput(value ? `1:${value}` : 'FIT');
                 }}>
-                  {!VIEWPORT_SCALE_PRESETS.includes(newScale) && <option value={newScale}>1:{newScale}</option>}
+                  {!VIEWPORT_SCALE_PRESETS.includes(newScale) && <option value={newScale}>{plotRatio(newScale)}</option>}
                   {VIEWPORT_SCALE_PRESETS.map(s => <option key={s} value={s}>{s ? `1:${s}` : uiLang === 'da' ? 'Tilpas' : 'Fit'}</option>)}
                 </select>
               </label>

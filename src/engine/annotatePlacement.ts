@@ -684,6 +684,7 @@ function buildArcText(state: ActiveCommandState, doc: CadDocument): ArcTextEntit
     endAngle: arc.endAngle,
     text: state.pendingText,
     height: o.height,
+    ...(!state.explicitTextHeight ? { standardHeight: o.height } : {}),
     side: o.side,
     offsetFromArc: o.height * 0.4,
     align: o.align,
@@ -758,6 +759,7 @@ export function handleArcTextInput(state: ActiveCommandState, rawInput: string, 
     const h = parseCommandNumber(rawInput.trim()) ?? NaN;
     if (!(Number.isFinite(h) && h > 0)) return { nextState: state, logs: ['ARCTEXT: Choose an option, type a text height, or press Enter to place.'] };
     height = h;
+    state = { ...state, explicitTextHeight: true };
   }
   const next = { ...state, mode: `${align}|${side}`, numbers: [height] };
   return { nextState: { ...next, prompt: arcTextOptionsPrompt({ align, side, height }, prec) } };

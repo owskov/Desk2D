@@ -10602,5 +10602,11 @@
   "Match dimension style, text and grid to": "Tilpass målstil, tekst og rutenett til",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Enhet satt til {units}. Eksisterende mål ble ikke endret.",
   "Match sizes to {units}": "Tilpass størrelser til {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Tilpasset målstil, teksthøyde og rutenett til {units}."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Tilpasset målstil, teksthøyde og rutenett til {units}.",
+  "Print sizes adjusted for {scale}.": "Utskriftsstørrelser tilpasset {scale}.",
+  "Text on paper at {scale} — too small: {small}, too large: {large}.": "Tekst på papir ved {scale} — for små: {small}, for store: {large}.",
+  "Custom heights kept: {count}.": "Egne høyder beholdt: {count}.",
+  "Check the paper height or annotation scale.": "Kontroller papirhøyden eller merknadsskalaen.",
+  "Adjust dimensions and standard text": "Tilpass mål og standardtekst",
+  "Adjust including custom heights": "Tilpass også egne høyder"
 }

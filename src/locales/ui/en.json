@@ -10602,5 +10602,11 @@
   "Match dimension style, text and grid to": "Match dimension style, text and grid to",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Units set to {units}. Existing dimensions were kept unchanged.",
   "Match sizes to {units}": "Match sizes to {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Matched dimension style, text height and grid to {units}."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Matched dimension style, text height and grid to {units}.",
+  "Print sizes adjusted for {scale}.": "Print sizes adjusted for {scale}.",
+  "Text on paper at {scale} — too small: {small}, too large: {large}.": "Text on paper at {scale} — too small: {small}, too large: {large}.",
+  "Custom heights kept: {count}.": "Custom heights kept: {count}.",
+  "Check the paper height or annotation scale.": "Check the paper height or annotation scale.",
+  "Adjust dimensions and standard text": "Adjust dimensions and standard text",
+  "Adjust including custom heights": "Adjust including custom heights"
 }

@@ -34,6 +34,18 @@ export default {
         await scaleBox.fill('1:1');
         await waitRaf(page);
         assert(await page.getByTestId('plot-dim-legibility').count() === 0, '2.5 mm dims should pass 1:1 PDF legibility without warning');
+        await scaleBox.fill('1:10');
+        const warning = page.getByTestId('plot-dim-legibility');
+        await warning.waitFor({ state: 'visible' });
+        assert((await warning.innerText()).includes('Text on paper'), 'The same warning must cover notes');
+        await page.getByTestId('plot-dim-fix-btn').click();
+        await warning.waitFor({ state: 'hidden' });
+        doc = await getActiveDoc(page);
+        assert(doc.dimStyle.scale === 10 && doc.settings.textHeight === 35 && doc.entities.find(e => e.type === 'text')?.height === 35, 'Fix both the note and the next suggestion');
+        await page.keyboard.press('Control+z');
+        await warning.waitFor({ state: 'visible' });
+        doc = await getActiveDoc(page);
+        assert(doc.dimStyle.scale === 1 && doc.settings.textHeight === 3.5 && doc.entities.find(e => e.type === 'text')?.height === 3.5, 'One undo restores all sizes');
         await page.keyboard.press('Escape');
         await page.locator('.modal-card').waitFor({ state: 'hidden', timeout: 5000 });
 

@@ -10670,5 +10670,11 @@
   "Match dimension style, text and grid to": "将标注样式、文字和栅格适配为",
   "Units set to {units}. Existing dimensions were kept unchanged.": "单位已设为 {units}。现有标注保持不变。",
   "Match sizes to {units}": "将尺寸适配为 {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS：已将标注样式、文字高度和栅格适配为 {units}。"
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS：已将标注样式、文字高度和栅格适配为 {units}。",
+  "Print sizes adjusted for {scale}.": "已按 {scale} 调整打印尺寸。",
+  "Text on paper at {scale} — too small: {small}, too large: {large}.": "纸上文字比例为 {scale}，过小：{small}，过大：{large}。",
+  "Custom heights kept: {count}.": "保留的自定义高度：{count}。",
+  "Check the paper height or annotation scale.": "请检查纸上高度或注释比例。",
+  "Adjust dimensions and standard text": "调整标注和标准文字",
+  "Adjust including custom heights": "同时调整自定义高度"
 }

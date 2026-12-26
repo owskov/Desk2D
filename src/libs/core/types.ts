@@ -464,6 +464,8 @@ export interface BaseEntity {
   url?: string;
   /** Annotative flag — scales automatically with annotativeScale */
   annotative?: boolean;
+  /** Last automatic model height. A missing or changed height requires explicit plot consent. */
+  standardHeight?: number;
   /** Associative array membership metadata */
   arrayMeta?: AssociativeArrayMeta;
   /** Optional named SectionStyle override (FR-015) */
