@@ -10927,5 +10927,13 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} blocs ne peuvent pas être découpés directement — décomposez-les (EXPLODE) ou sélectionnez des contours libres.",
   "1 marking object on layer {v1} is left out": "1 objet de marquage sur le calque {v1} est exclu",
   "{v0} marking objects on layer {v1} are left out": "{v0} objets de marquage sur le calque {v1} sont exclus",
-  "{v0} (select only marking to cut it).": "{v0} (sélectionnez uniquement le marquage pour le découper)."
+  "{v0} (select only marking to cut it).": "{v0} (sélectionnez uniquement le marquage pour le découper).",
+  "Wire number": "Numéro de fil",
+  "Change number": "Modifier le numéro",
+  "Change this wire's number": "Modifier le numéro de ce fil",
+  "Another wire has the same number": "Un autre fil a le même numéro",
+  "⚠ Several wires have the same number:": "⚠ Plusieurs fils ont le même numéro :",
+  "✎ changes a wire number.": "✎ modifie un numéro de fil.",
+  "cmd.history::WIREREPORT: Wire {old} is now {new}.": "WIREREPORT : le fil {old} est maintenant {new}.",
+  "cmd.history::WIREREPORT: Note: another wire also has number {new}.": "WIREREPORT : remarque : un autre fil porte aussi le numéro {new}."
 }

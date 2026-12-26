@@ -2919,7 +2919,7 @@ export function rerouteConnectedWires(
     const label = net.labelEntityId ? entitiesById.get(net.labelEntityId) : undefined;
     const shown = label?.type === 'text' ? label.text.trim() : '';
     if (shown && shown !== net.wireNumber) renamedCount++;
-    keptNets.push(shown && shown !== net.wireNumber ? { ...net, wireNumber: shown } : net);
+    keptNets.push(shown && shown !== net.wireNumber ? { ...net, wireNumber: shown, numberSetByUser: true } : net);
     if (movedInsertIds && !movedInsertIds.has(net.from.insertId) && !movedInsertIds.has(net.to.insertId)) continue;
     const route = buildOrthogonalRoute(rA.point, rB.point, rA.direction, rB.direction, doc.settings.units);
     routeMap.set(net.entityId, route);
@@ -3007,6 +3007,48 @@ export function autoNumberWireNets(
   return { doc: layoutWireLabels({ ...doc, layers, entities, wireNets: updated }), count: updated.length, last, skipped };
 }
 
+/**
+ * Give one wire the number the user typed (wire list). The label on the drawing shows it at once, and Renumber keeps
+ * it. Another wire may already have the same number: that is allowed (see duplicateWireNumbers). Null for an empty
+ * number, a line break or an unknown wire.
+ */
+export function setWireNumber(doc: CadDocument, netId: string, value: string): CadDocument | null {
+  const wireNumber = value.trim();
+  const net = doc.wireNets?.find((n) => n.id === netId);
+  if (!net || !wireNumber || /[\r\n]/.test(wireNumber)) return null;
+  if (wireNumber === net.wireNumber && net.numberSetByUser) return doc;
+  const label = net.labelEntityId ? doc.entities.find((e) => e.id === net.labelEntityId) : undefined;
+  const wire = doc.entities.find((e) => e.id === net.entityId);
+  let entities = doc.entities;
+  let labelEntityId = net.labelEntityId;
+  if (label?.type === 'text') {
+    entities = entities.map((e) => (e === label ? { ...label, text: wireNumber } : e));
+  } else if (wire?.type === 'polyline' && wire.vertices.length >= 2) {
+    // A wire from an older drawing without a visible number gets its label now.
+    const added: TextEntity = {
+      ...makeBaseProps(doc),
+      layer: wire.layer,
+      type: 'text',
+      position: wire.vertices[0],
+      text: wireNumber,
+      height: schematicTextHeight(doc, net.from, WIRE_NUMBER_BASE_HEIGHT),
+      rotation: 0,
+      align: 'left',
+    };
+    entities = [...entities, added];
+    labelEntityId = added.id;
+  }
+  const wireNets = doc.wireNets!.map((n) => (n.id === netId ? { ...n, wireNumber, numberSetByUser: true, labelEntityId } : n));
+  return { ...doc, entities, wireNets };
+}
+
+/** Wire numbers that more than one wire has, in natural order. Allowed, but the wire list warns about them. */
+export function duplicateWireNumbers(doc: Pick<CadDocument, 'wireNets'>): string[] {
+  const seen = new Map<string, number>();
+  for (const n of doc.wireNets ?? []) seen.set(n.wireNumber, (seen.get(n.wireNumber) ?? 0) + 1);
+  return [...seen].filter(([, count]) => count > 1).map(([number]) => number).sort(naturalWireCompare);
+}
+
 /** Designators used by more than one component (e.g. after COPY/ARRAY/MIRROR of a tagged symbol). */
 export function findDuplicateDesignators(doc: CadDocument): string[] {
   const seen = new Map<string, number>();
@@ -3087,6 +3129,8 @@ export function resolveComponentDesignators(doc: CadDocument): Map<string, strin
 }
 
 export interface ElectricalWireRow {
+  /** The connection's own id (two wires may have the same number). */
+  netId: string;
   wireNumber: string;
   fromComponent: string;
   fromPin: string;
@@ -3171,6 +3215,7 @@ export function generateElectricalCrossRefReport(doc: CadDocument): {
       const fromComponent = designators.get(n.from.insertId) ?? fromIns?.blockName ?? n.from.insertId;
       const toComponent = designators.get(n.to.insertId) ?? toIns?.blockName ?? n.to.insertId;
       return {
+        netId: n.id,
         wireNumber: n.wireNumber,
         fromComponent,
         fromPin: n.from.pinId,

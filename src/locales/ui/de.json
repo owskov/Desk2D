@@ -10927,5 +10927,13 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} Blöcke können nicht direkt geschnitten werden — auflösen (EXPLODE) oder lose Konturen auswählen.",
   "1 marking object on layer {v1} is left out": "1 Markierungsobjekt auf Layer {v1} wird ausgelassen",
   "{v0} marking objects on layer {v1} are left out": "{v0} Markierungsobjekte auf Layer {v1} werden ausgelassen",
-  "{v0} (select only marking to cut it).": "{v0} (nur Markierung auswählen, um sie zu schneiden)."
+  "{v0} (select only marking to cut it).": "{v0} (nur Markierung auswählen, um sie zu schneiden).",
+  "Wire number": "Leiternummer",
+  "Change number": "Nummer ändern",
+  "Change this wire's number": "Nummer dieses Leiters ändern",
+  "Another wire has the same number": "Ein anderer Leiter hat dieselbe Nummer",
+  "⚠ Several wires have the same number:": "⚠ Mehrere Leiter haben dieselbe Nummer:",
+  "✎ changes a wire number.": "✎ ändert eine Leiternummer.",
+  "cmd.history::WIREREPORT: Wire {old} is now {new}.": "WIREREPORT: Leiter {old} heißt jetzt {new}.",
+  "cmd.history::WIREREPORT: Note: another wire also has number {new}.": "WIREREPORT: Hinweis: Ein anderer Leiter hat ebenfalls die Nummer {new}."
 }

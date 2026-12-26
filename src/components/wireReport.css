@@ -134,3 +134,25 @@
   font-weight: 700;
   cursor: pointer;
 }
+
+.wire-number-cell {
+  white-space: nowrap;
+}
+
+.wire-list .wire-edit {
+  margin-left: 6px;
+  padding: 2px 4px;
+  font-weight: 400;
+  opacity: 0.75;
+}
+
+.wire-list .wire-edit:hover,
+.wire-list .wire-edit:focus-visible {
+  opacity: 1;
+}
+
+.wire-number-input {
+  width: 7em;
+  font: inherit;
+  padding: 2px 4px;
+}

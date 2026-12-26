@@ -1,7 +1,8 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { entityBBox, isEntityVisible, type CadDocument } from '@core/index';
 import type { UxCanvasOverlay, UxInspectMarker } from '@renderer/index';
-import { autoNumberWireNets, findDuplicateDesignators, fixComponentDesignators, generateElectricalCrossRefReport, selectedWireConnection, wireReportToTableEntity } from '@niche/index';
+import { autoNumberWireNets, duplicateWireNumbers, findDuplicateDesignators, fixComponentDesignators, generateElectricalCrossRefReport, selectedWireConnection, setWireNumber, wireReportToTableEntity } from '@niche/index';
+import { historyLine } from '@core/historyMessage';
 import { useUiI18n } from './UiLanguageContext';
 import './wireReport.css';
 
@@ -37,6 +38,7 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
   const { tr: __tr } = useUiI18n();
   const report = useMemo(() => generateElectricalCrossRefReport(doc), [doc]);
   const duplicates = useMemo(() => findDuplicateDesignators(doc), [doc]);
+  const sameNumbers = useMemo(() => duplicateWireNumbers(doc), [doc]);
   const rows = report.wires;
   const bodyRef = useRef<HTMLDivElement>(null);
 
@@ -68,26 +70,50 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
   const fileBase = (doc.name || 'drawing').replace(/[\\/:*?"<>|]+/g, '_');
   const needsRenumber = rows.some((w, i) => w.wireNumber !== `W${String(i + 1).padStart(3, '0')}`);
 
+  // By connection, not by number: two wires may have the same number (the list warns, it does not refuse).
   const wires = useMemo(() => {
-    const byNumber = new Map<string, { line?: string; ids: Set<string> }>();
+    const byNet = new Map<string, { line?: string; ids: Set<string> }>();
     for (const net of doc.wireNets ?? []) {
-      const wire = byNumber.get(net.wireNumber) ?? { line: net.entityId, ids: new Set<string>() };
+      const wire = { line: net.entityId, ids: new Set<string>() };
       if (net.entityId) wire.ids.add(net.entityId);
       if (net.labelEntityId) wire.ids.add(net.labelEntityId);
-      byNumber.set(net.wireNumber, wire);
+      byNet.set(net.id, wire);
     }
-    return byNumber;
+    return byNet;
   }, [doc.wireNets]);
 
-  const [previewNumber, setPreviewNumber] = useState<string | null>(null);
-  const selected = rows.filter(({ wireNumber }) => {
-    const line = wires.get(wireNumber)?.line;
+  const [previewNet, setPreviewNet] = useState<string | null>(null);
+  const [editingNet, setEditingNetState] = useState<string | null>(null);
+  // Enter and the blur that follows must commit once (one Undo step).
+  const editingRef = useRef<string | null>(null);
+  const setEditingNet = (id: string | null) => {
+    editingRef.current = id;
+    setEditingNetState(id);
+  };
+  const selected = rows.filter(({ netId }) => {
+    const line = wires.get(netId)?.line;
     return line && selectedIds.has(line);
   });
+  const selectedNet = selected.length === 1 ? selected[0].netId : null;
   const selectedNumber = selected.length === 1 ? selected[0].wireNumber : null;
-  const selectedLine = selectedNumber && wires.get(selectedNumber)?.line;
-  const initialFocusWire = selected[0]?.wireNumber ?? rows.find(w => wires.get(w.wireNumber)?.ids.size)?.wireNumber ?? null;
-  const preview = previewNumber && previewNumber !== selectedNumber ? wires.get(previewNumber) : null;
+  const selectedLine = selectedNet && wires.get(selectedNet)?.line;
+  const initialFocusWire = selected[0]?.netId ?? rows.find(w => wires.get(w.netId)?.ids.size)?.netId ?? null;
+  const preview = previewNet && previewNet !== selectedNet ? wires.get(previewNet) : null;
+
+  const commitNumber = (netId: string, oldNumber: string, value: string) => {
+    if (editingRef.current !== netId) return;
+    setEditingNet(null);
+    const typed = value.trim();
+    if (!typed || typed === oldNumber) return;
+    const next = setWireNumber(doc, netId, typed);
+    if (!next) return;
+    onCommitDoc((d) => setWireNumber(d, netId, typed) ?? d, true);
+    const others = (doc.wireNets ?? []).filter((n) => n.id !== netId && n.wireNumber === typed).length;
+    onLog([
+      historyLine('WIREREPORT: Wire {old} is now {new}.', { old: oldNumber, new: typed }),
+      ...(others > 0 ? [historyLine('WIREREPORT: Note: another wire also has number {new}.', { new: typed })] : []),
+    ]);
+  };
 
   // Keep the selected wire outlined while the user inspects a different row.
   const markers = useMemo(() => {
@@ -160,8 +186,13 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
         ) : (
           <>
             <p className="prop-hint" style={{ margin: '0 0 8px' }}>
-              {rows.length} {__tr(rows.length === 1 ? "wire" : "wires")} · {__tr("Hover to highlight a wire. Click a row to replace the selection.")}
+              {rows.length} {__tr(rows.length === 1 ? "wire" : "wires")} · {__tr("Hover to highlight a wire. Click a row to replace the selection.")} {__tr("✎ changes a wire number.")}
             </p>
+            {sameNumbers.length > 0 && (
+              <div className="prop-hint wire-same-numbers" role="status" data-testid="wire-report-same-numbers" style={{ margin: '0 0 8px' }}>
+                {__tr("⚠ Several wires have the same number:")} <strong>{sameNumbers.join(', ')}</strong>
+              </div>
+            )}
             {duplicates.length > 0 && (
               <div className="prop-hint" data-testid="wire-report-duplicates" style={{ margin: '0 0 8px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                 <span>
@@ -193,27 +224,50 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((w, i) => {
-                    const wire = wires.get(w.wireNumber);
+                  {rows.map((w) => {
+                    const wire = wires.get(w.netId);
                     const isSelected = !!wire?.line && selectedIds.has(wire.line);
-                    const show = () => setPreviewNumber(w.wireNumber);
-                    const clear = () => setPreviewNumber(null);
+                    const show = () => setPreviewNet(w.netId);
+                    const clear = () => setPreviewNet(null);
+                    const twin = sameNumbers.includes(w.wireNumber);
                     return (
                       <tr
-                        key={`${w.wireNumber}-${i}`}
-                        className={preview && previewNumber === w.wireNumber ? 'wire-preview' : undefined}
+                        key={w.netId}
+                        className={preview && previewNet === w.netId ? 'wire-preview' : undefined}
                         onMouseEnter={show}
                         onMouseLeave={clear}
                         onClick={() => {
                           if (wire?.ids.size) onSelectIds(new Set(wire.ids));
                         }}
                       >
-                        <td style={{ padding: '0 8px', fontFamily: 'var(--font-mono)' }}>
-                          {wire?.ids.size ? (
+                        <td className="wire-number-cell" style={{ padding: '0 8px', fontFamily: 'var(--font-mono)' }}>
+                          {editingNet === w.netId ? (
+                            <input
+                              className="wire-number-input"
+                              data-testid="wire-number-input"
+                              aria-label={__tr("Wire number")}
+                              defaultValue={w.wireNumber}
+                              autoFocus
+                              maxLength={40}
+                              onFocus={(event) => event.currentTarget.select()}
+                              onClick={(event) => event.stopPropagation()}
+                              onKeyDown={(event) => {
+                                event.stopPropagation();
+                                if (event.key === 'Enter') commitNumber(w.netId, w.wireNumber, event.currentTarget.value);
+                                if (event.key === 'Escape') setEditingNet(null);
+                              }}
+                              onBlur={(event) => commitNumber(w.netId, w.wireNumber, event.currentTarget.value)}
+                            />
+                          ) : wire?.ids.size ? (
+                            <>
                             <button
                               type="button"
                               aria-pressed={isSelected}
-                              data-autofocus={w.wireNumber === initialFocusWire ? '' : undefined}
+                              data-autofocus={w.netId === initialFocusWire ? '' : undefined}
+                              onDoubleClick={(event) => {
+                                event.stopPropagation();
+                                setEditingNet(w.netId);
+                              }}
                               onFocus={(event) => {
                                 const card = bodyRef.current?.closest('.modal-card');
                                 if (event.currentTarget.matches(':focus-visible') && event.relatedTarget instanceof Node && card?.contains(event.relatedTarget)) show();
@@ -229,7 +283,22 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
                             >
                               <span aria-hidden="true" className="wire-check">{isSelected ? '✓' : ''}</span>
                               {w.wireNumber}
+                              {twin && <span className="wire-twin" title={__tr("Another wire has the same number")}> ⚠</span>}
                             </button>
+                            <button
+                              type="button"
+                              className="wire-edit"
+                              data-testid="wire-number-edit"
+                              aria-label={__tr("Change number")}
+                              title={__tr("Change this wire's number")}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setEditingNet(w.netId);
+                              }}
+                            >
+                              ✎
+                            </button>
+                            </>
                           ) : w.wireNumber}
                         </td>
                         <td style={{ padding: '3px 8px' }} title={w.fromSymbol}>{w.fromComponent}</td>

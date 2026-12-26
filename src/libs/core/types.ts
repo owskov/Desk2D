@@ -131,6 +131,11 @@ export interface WireNet {
   gauge?: string;
   /** TEXT entity that shows the wire number on the drawing (kept at the wire midpoint on reroute) */
   labelEntityId?: string;
+  /**
+   * True when the user typed the number (wire list or the label on the drawing), false when Desk2D gave it.
+   * Missing in older drawings: then a number other than W001, W002 … counts as the user's own.
+   */
+  numberSetByUser?: boolean;
 }
 
 export interface DimStyle {
