@@ -249,7 +249,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Use UCS to move or rotate the working coordinate origin for angled wings or rotated sub-assemblies; click the UCS button in the Status Bar to reset to WCS. UCS Z 30 turns it 30°, UCS O moves the origin, UCS P goes back one step and UCS W returns to World. What you draw follows the UCS, typed or clicked: rectangles, polygons, construction lines, hatch patterns, text, leaders, blocks and arrays. DWG and DXF files keep the UCS. Type * before a point (*400,0) for world coordinates.',
     ],
     tips: [
-      'Keep DYN (F12) enabled to see live length and angle readouts next to the crosshair.',
+      'Keep DYN (F12) enabled to see live length and angle readouts for lines, or Width and Height in drawing units for RECTANG (press Tab to switch fields and Enter to draw).',
     ],
     relatedCommands: ['UCS', 'UNITS', 'ID', 'DIST'],
   },
@@ -283,7 +283,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     steps: [
       'LINE (L) draws individual line segments; PLINE (PL) draws a continuous multi-segment polyline supporting arc bulges and constant width.',
       'CIRCLE (C) supports Center-Radius, Diameter, 2P, 3P, and TTR; ARC (A) draws 3-point or center-based circular arcs.',
-      'RECTANG (REC), POLYGON (POL), ELLIPSE (EL), and SPLINE create closed profiles and smooth NURBS curves.',
+      'RECTANG (REC), POLYGON (POL), ELLIPSE (EL), and SPLINE create closed profiles and smooth NURBS curves. In RECTANG, Width and Height fields appear at the cursor after the first corner (Tab switches fields, Enter draws, unsigned values follow the cursor, minus sets the direction).',
       'SPLINECV draws splines by placing control vertices.',
       'HATCH (H, BH) fills closed boundaries with standard CAD patterns (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) and stays associative when boundaries move. If you erase part of a multi-piece boundary or copy only part of it with the hatch, the hatch keeps its shape and only that boundary loses its link. OOPS restores the link with the erased pieces.',
       'GRADIENT fills the area you click inside with a smooth two-colour gradient (same area detection as HATCH).',

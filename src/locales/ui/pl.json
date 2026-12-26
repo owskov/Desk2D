@@ -10730,5 +10730,6 @@
   "Click two corners · Scroll to zoom · Enter/Esc": "Kliknij dwa narożniki · Zoom kółkiem · Enter/Esc",
   "Click a viewport to choose it · Scroll to zoom": "Kliknij rzutnię, aby ją wybrać · Zoom kółkiem",
   "First frame replaces the automatic view": "Pierwsza ramka zastępuje widok automatyczny",
-  "paper::Scale": "Skala"
+  "paper::Scale": "Skala",
+  "Dynamic Height": "Wysokość dynamiczna"
 }

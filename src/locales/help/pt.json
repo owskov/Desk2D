@@ -195,7 +195,7 @@
         "Use UCS para mover ou rotacionar a origem de coordenadas de trabalho em alas inclinadas ou subconjuntos rotacionados; clique no botão UCS na Barra de status para redefinir para WCS. UCS Z 30 o gira 30°, UCS O move a origem, UCS P volta um passo e UCS W volta ao Universal. O que você desenha segue o UCS, digitado ou clicado: retângulos, polígonos, linhas de construção, padrões de hachura, texto, chamadas, blocos e matrizes. Arquivos DWG e DXF mantêm o UCS. Digite * antes de um ponto (*400,0) para usar coordenadas universais."
       ],
       "tips": [
-        "Mantenha DYN (F12) ativado para ver leituras em tempo real de comprimento e ângulo ao lado da mira."
+        "Mantenha DYN (F12) ativado para ver ao vivo comprimento e ângulo em linhas, ou Largura e Altura na unidade do desenho em RECTANG (Tab alterna o campo e Enter desenha)."
       ]
     },
     "osnap-precision": {
@@ -271,7 +271,7 @@
       "steps": [
         "LINE (L) desenha segmentos de linha individuais; PLINE (PL) desenha uma polilinha contínua de vários segmentos com suporte a trechos em arco e largura constante.",
         "CIRCLE (C) oferece suporte a Centro-Raio, Diâmetro, 2P, 3P e TTR; ARC (A) desenha arcos circulares por 3 pontos ou baseados no centro.",
-        "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) e SPLINE criam perfis fechados e curvas NURBS suaves.",
+        "RECTANG (REC) mostra os campos Largura e Altura junto ao cursor após o primeiro canto (Tab alterna o campo, Enter desenha, valores sem sinal seguem o cursor e o sinal de menos define a direção); POLYGON (POL), ELLIPSE (EL) e SPLINE criam perfis fechados e curvas NURBS suaves.",
         "SPLINECV desenha splines posicionando vértices de controle.",
         "HATCH (H, BH) preenche contornos fechados com padrões CAD padrão (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX etc.) e permanece associativa quando os contornos são movidos. Se apagar parte de um contorno composto ou copiar apenas parte dele com a hachura, a hachura mantém a forma. Só esse contorno perde a ligação. OOPS restaura a ligação juntamente com as partes apagadas.",
         "GRADIENT preenche a área clicada com um gradiente suave de duas cores (mesma detecção de área do comando HATCH).",

@@ -10730,5 +10730,6 @@
   "Click two corners · Scroll to zoom · Enter/Esc": "Click two corners · Scroll to zoom · Enter/Esc",
   "Click a viewport to choose it · Scroll to zoom": "Click a viewport to choose it · Scroll to zoom",
   "First frame replaces the automatic view": "First frame replaces the automatic view",
-  "paper::Scale": "Scale"
+  "paper::Scale": "Scale",
+  "Dynamic Height": "Dynamic Height"
 }

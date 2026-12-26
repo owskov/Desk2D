@@ -10730,5 +10730,6 @@
   "Click two corners · Scroll to zoom · Enter/Esc": "Klik op twee hoeken · Zoom met het wiel · Enter/Esc",
   "Click a viewport to choose it · Scroll to zoom": "Klik op een venster om het te kiezen · Zoom met het wiel",
   "First frame replaces the automatic view": "Het eerste kader vervangt de automatische weergave",
-  "paper::Scale": "Schaal"
+  "paper::Scale": "Schaal",
+  "Dynamic Height": "Dynamische hoogte"
 }

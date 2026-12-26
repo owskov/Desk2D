@@ -1620,7 +1620,13 @@ export const App: React.FC = () => {
   const [commandLearningHints, setCommandLearningHints] = useState<boolean>(() => readCommandLearningHints());
   // "Comma on the command line" (#252): null until the user has chosen; x,y applies meanwhile.
   const [commandComma, setCommandComma] = useState<TypedCommaMode | null>(() => readCommandCommaMode());
-  const [commaQuestion, setCommaQuestion] = useState<{ raw: string; acceptsPoint: boolean; meta?: CommandPointMeta; fromCursorField: boolean } | null>(null);
+  const [commaQuestion, setCommaQuestion] = useState<{
+    raw: string;
+    acceptsPoint: boolean;
+    meta?: CommandPointMeta;
+    fromCursorField: boolean;
+    onChosen?: (mode: TypedCommaMode) => void;
+  } | null>(null);
   // broek-indtastning-01: a whole number just ended with Space ("6" of "6 3/4"), so a fraction typed next is not
   // used as a second point.
   // An angle step suggests 45+1/2, because 45-1/2 there is 44.5 (vinkel-broek-og-valg-01).
@@ -9269,6 +9275,38 @@ export const App: React.FC = () => {
     },
     [appendLogs, uiLang],
   );
+  const appendCommaRefusalLog = useCallback(
+    (typed: string, reason?: 'separator-number-only' | 'separator-invalid-coord') => {
+      const hints = suggestCommaHintExamples(typed);
+      if (reason === 'separator-number-only') {
+        appendLogs([
+          trFmt(
+            'Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.',
+            { v0: typed, v1: hints.number },
+            uiLang,
+          ),
+        ]);
+      } else if (reason === 'separator-invalid-coord') {
+        appendLogs([
+          trFmt(
+            '{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).',
+            { v0: typed, v1: hints.dotCoord, v2: hints.semicolon },
+            uiLang,
+          ),
+        ]);
+      } else {
+        // 100,100, @10,5 or 95,5, 52,25 → show it with the semicolon; a longer comma list gets the plain example.
+        appendLogs([
+          trFmt(
+            'With the decimal mark, {v0} is not used. For a point, type {v1} with a semicolon between x and y. @ and < work too, e.g. @10,5<45.',
+            { v0: typed, v1: hints.semicolon },
+            uiLang,
+          ),
+        ]);
+      }
+    },
+    [appendLogs, uiLang],
+  );
   const submitTypedInput = useCallback(
     (rawInput: string, inputMeta: CommandPointMeta | undefined, fromCursorField: boolean, chosen?: TypedCommaMode) => {
       const typed = rawInput.trim();
@@ -9306,33 +9344,7 @@ export const App: React.FC = () => {
         if (activeCommand.name === 'LENGTHEN') {
           setActiveCommand((cur) => (cur ? invalidateLengthenState(cur) : cur));
         }
-        const hints = suggestCommaHintExamples(typed);
-        if (decision.reason === 'separator-number-only') {
-          appendLogs([
-            trFmt(
-              'Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.',
-              { v0: typed, v1: hints.number },
-              uiLang,
-            ),
-          ]);
-        } else if (decision.reason === 'separator-invalid-coord') {
-          appendLogs([
-            trFmt(
-              '{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).',
-              { v0: typed, v1: hints.dotCoord, v2: hints.semicolon },
-              uiLang,
-            ),
-          ]);
-        } else {
-          // 100,100, @10,5 or 95,5, 52,25 → show it with the semicolon; a longer comma list gets the plain example.
-          appendLogs([
-            trFmt(
-              'With the decimal mark, {v0} is not used. For a point, type {v1} with a semicolon between x and y. @ and < work too, e.g. @10,5<45.',
-              { v0: typed, v1: hints.semicolon },
-              uiLang,
-            ),
-          ]);
-        }
+        appendCommaRefusalLog(typed, decision.reason);
         cliActions.current?.restore(typed);
         return;
       }
@@ -9347,7 +9359,7 @@ export const App: React.FC = () => {
       noteCommaReadings(dry, expectsNumber || fromCursorField);
       withTypedCommaMode(decision.mode, () => handleCliSubmit(rawInput, inputMeta));
     },
-    [activeCommand, commandComma, handleCliSubmit, doc, currentTab.tabId, noteCommaReadings, uiLang],
+    [activeCommand, commandComma, handleCliSubmit, doc, currentTab.tabId, noteCommaReadings, appendCommaRefusalLog, uiLang],
   );
   const handleTypedCliSubmit = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta, origin?: CommandBarSubmitOrigin) => {
@@ -9382,11 +9394,33 @@ export const App: React.FC = () => {
     },
     [submitTypedInput],
   );
+  const handleCursorCommaAsk = useCallback(
+    (sampleRaw: string, acceptsPoint: boolean, onChosen: (mode: TypedCommaMode) => void) => {
+      setCommaQuestion({ raw: sampleRaw, acceptsPoint, fromCursorField: true, onChosen });
+    },
+    [],
+  );
+  const handleCursorCommaLog = useCallback(
+    (readings: readonly CommaReading[]) => {
+      noteCommaReadings(readings, true);
+    },
+    [noteCommaReadings],
+  );
+  const handleCursorCommaRefuse = useCallback(
+    (raw: string, reason?: 'separator-number-only' | 'separator-invalid-coord') => {
+      appendCommaRefusalLog(raw, reason);
+    },
+    [appendCommaRefusalLog],
+  );
   const handleCommaChoice = useCallback(
     (mode: TypedCommaMode) => {
       const q = commaQuestion;
       setCommaQuestion(null);
       handleUpdateCommandComma(mode);
+      if (q?.onChosen) {
+        q.onChosen(mode);
+        return;
+      }
       cliInputRef.current?.focus({ preventScroll: true });
       if (q) submitTypedInput(q.raw, q.meta, q.fromCursorField, mode);
     },
@@ -9395,7 +9429,7 @@ export const App: React.FC = () => {
   const handleCommaQuestionCancel = useCallback(() => {
     const q = commaQuestion;
     setCommaQuestion(null);
-    if (q) cliActions.current?.restore(q.raw);
+    if (q && !q.onChosen) cliActions.current?.restore(q.raw);
   }, [commaQuestion]);
 
   /** Values typed in the value box of the copy just placed, not yet confirmed with Enter (insert-feltvaerdier-01). */
@@ -13190,6 +13224,10 @@ export const App: React.FC = () => {
           onPowerTrim={handlePowerTrim}
           onCommandStroke={handleCanvasStroke}
           onCommandInput={handleTypedCanvasInput}
+          commaMode={commandComma}
+          onCursorCommaAsk={handleCursorCommaAsk}
+          onCursorCommaLog={handleCursorCommaLog}
+          onCursorCommaRefuse={handleCursorCommaRefuse}
          
           onFinishOrRepeat={() => handleCliSubmit('')}
           onCancelCommand={handleCancel}

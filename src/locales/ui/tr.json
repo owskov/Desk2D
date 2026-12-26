@@ -10797,5 +10797,6 @@
   "Click two corners · Scroll to zoom · Enter/Esc": "İki köşeye tıklayın · Tekerlekle yakınlaştırın · Enter/Esc",
   "Click a viewport to choose it · Scroll to zoom": "Görünüm penceresine tıklayın · Tekerlekle yakınlaştırın",
   "First frame replaces the automatic view": "İlk çerçeve otomatik görünümün yerini alır",
-  "paper::Scale": "Ölçek"
+  "paper::Scale": "Ölçek",
+  "Dynamic Height": "Dinamik Yükseklik"
 }

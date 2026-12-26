@@ -194,7 +194,7 @@
         "Usa UCS para mover o girar el origen de coordenadas de trabajo en alas inclinadas o subconjuntos girados; haz clic en el botón UCS de la Barra de estado para restablecer al WCS. UCS Z 30 lo gira 30°, UCS O mueve el origen, UCS P vuelve un paso atrás y UCS W vuelve a Universal. Lo que dibuja sigue el UCS, tecleado o con clic: rectángulos, polígonos, líneas auxiliares, patrones de sombreado, texto, directrices, bloques y matrices. Los archivos DWG y DXF conservan el UCS. Escriba * delante de un punto (*400,0) para usar coordenadas universales."
       ],
       "tips": [
-        "Mantén activado DYN (F12) para ver las lecturas de longitud y ángulo en tiempo real junto a la cruz filar."
+        "Mantenga DYN (F12) activado para ver en vivo longitud y ángulo en líneas, o Ancho y Altura en la unidad del dibujo en RECTANG (Tab cambia de campo y Enter dibuja)."
       ]
     },
     "osnap-precision": {
@@ -270,7 +270,7 @@
       "steps": [
         "LINE (L) dibuja segmentos de línea independientes; PLINE (PL) dibuja una polilínea continua multisegmento con soporte para arcos y grosor constante.",
         "CIRCLE (C) admite Centro-Radio, Diámetro, 2P, 3P y TTR; ARC (A) dibuja arcos circulares de 3 puntos o basados en centro.",
-        "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) y SPLINE crean perfiles cerrados y curvas NURBS suaves.",
+        "RECTANG (REC) muestra los campos Ancho y Altura junto al cursor tras la primera esquina (Tab cambia de campo, Enter dibuja, los valores sin signo siguen al cursor y el signo menos fija la dirección); POLYGON (POL), ELLIPSE (EL) y SPLINE crean perfiles cerrados y curvas NURBS suaves.",
         "SPLINECV dibuja splines colocando vértices de control.",
         "HATCH (H, BH) rellena contornos cerrados con patrones CAD estándar (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) y se mantiene asociativo cuando se mueven los contornos. Si borra parte de un contorno compuesto o copia solo una parte junto con el sombreado, el sombreado conserva su forma. Solo se desvincula ese contorno. OOPS restaura el vínculo junto con las partes borradas.",
         "GRADIENT rellena el área en la que haces clic con un degradado suave de dos colores (con la misma detección de áreas que HATCH).",

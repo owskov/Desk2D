@@ -193,7 +193,7 @@
         "Usa UCS per spostare o ruotare l'origine del sistema di coordinate per ali inclinate o sottoassiemi ruotati; fai clic sul pulsante UCS nella Barra di stato per ripristinare WCS. UCS Z 30 lo ruota di 30°, UCS O sposta l'origine, UCS P torna indietro di un passo e UCS W torna al sistema globale. Ciò che disegni segue l'UCS, digitato o con clic: rettangoli, poligoni, linee di costruzione, motivi di tratteggio, testo, linee di richiamo, blocchi e serie. I file DWG e DXF conservano l'UCS. Digita * prima di un punto (*400,0) per usare le coordinate globali."
       ],
       "tips": [
-        "Mantieni attivo DYN (F12) per visualizzare lunghezza e angolo in tempo reale accanto al cursore a croce."
+        "Tieni attivo DYN (F12) per vedere in diretta lunghezza e angolo per le linee, oppure Larghezza e Altezza nell’unità del disegno per RECTANG (Tab cambia campo e Invio disegna)."
       ]
     },
     "osnap-precision": {
@@ -266,7 +266,7 @@
       "steps": [
         "LINE (L) traccia singoli segmenti di linea; PLINE (PL) disegna una polilinea continua multi-segmento con supporto per archi e larghezza costante.",
         "CIRCLE (C) supporta Centro-Raggio, Diametro, 2P, 3P e TTR; ARC (A) disegna archi circolari per 3 punti o tramite centro.",
-        "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) e SPLINE creano profili chiusi e curve NURBS fluide.",
+        "RECTANG (REC) mostra i campi Larghezza e Altezza vicino al cursore dopo il primo angolo (Tab cambia campo, Invio disegna, i valori senza segno seguono il cursore e il segno meno imposta la direzione); POLYGON (POL), ELLIPSE (EL) e SPLINE creano profili chiusi e curve NURBS fluide.",
         "SPLINECV disegna spline posizionando i vertici di controllo.",
         "HATCH (H, BH) riempie contorni chiusi con motivi CAD standard (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, ecc.) e rimane associativo quando i contorni vengono spostati. Se si cancella parte di un contorno composto o se ne copia solo una parte insieme al tratteggio, il tratteggio mantiene la forma. Solo quel contorno perde il collegamento. OOPS ripristina il collegamento insieme alle parti cancellate.",
         "GRADIENT riempie l'area in cui fai clic con una sfumatura uniforme a due colori (stesso rilevamento aree di HATCH).",

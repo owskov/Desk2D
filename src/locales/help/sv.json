@@ -198,7 +198,7 @@
         "Använd UCS för att flytta eller rotera arbetskoordinatsystemets origo för snedställda flyglar eller vridna delmontage; klicka på UCS-knappen i statusfältet för att återgå till WCS. UCS Z 30 vrider det 30°, UCS O flyttar origo, UCS P går ett steg tillbaka och UCS W går tillbaka till världen. Det du ritar följer UCS:en, inskrivet eller klickat: rektanglar, polygoner, konstruktionslinjer, snittmönster, text, hänvisningslinjer, block och mönster. DWG- och DXF-filer behåller UCS:en. Skriv * före en punkt (*400,0) för världskoordinater."
       ],
       "tips": [
-        "Ha DYN (F12) aktiverat för att se levande längd- och vinkelvärden bredvid hårkorset."
+        "Behåll DYN (F12) aktiverat för att se löpande längd och vinkel för linjer, eller Bredd och Höjd i ritningens enhet för RECTANG (Tab byter fält och Enter ritar)."
       ]
     },
     "osnap-precision": {
@@ -280,7 +280,7 @@
       "steps": [
         "LINE (L) ritar fristående linjesegment; PLINE (PL) ritar en sammanhängande polylinje med stöd för bågsegment och konstant bredd.",
         "CIRCLE (C) stöder Centrum-Radie, Diameter, 2P, 3P och TTR; ARC (A) ritar trepunkts- eller centrumbaserade cirkelbågar.",
-        "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) och SPLINE skapar slutna profiler och mjuka NURBS-kurvor.",
+        "RECTANG (REC) visar fälten Bredd och Höjd vid markören efter första hörnet (Tab byter fält, Enter ritar, tal utan tecken följer markören och minus bestämmer riktningen); POLYGON (POL), ELLIPSE (EL) och SPLINE skapar slutna profiler och mjuka NURBS-kurvor.",
         "SPLINECV ritar splines genom att placera styrpunkter (kontrollpunkter).",
         "HATCH (H, BH) fyller slutna konturer med standardiserade CAD-mönster (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX m.fl.) och förblir associativ när konturen flyttas. Om du raderar en del av en sammansatt kant eller bara kopierar en del av kanten tillsammans med skrafferingen behåller skrafferingen sin form. Bara den kanten förlorar kopplingen. OOPS återställer kopplingen tillsammans med de raderade delarna.",
         "GRADIENT fyller ytan du klickar i med en mjuk tvåfärgad övertoning (samma ytdetektering som HATCH).",

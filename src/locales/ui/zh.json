@@ -10798,5 +10798,6 @@
   "Click two corners · Scroll to zoom · Enter/Esc": "单击两个角点 · 滚轮缩放 · Enter/Esc",
   "Click a viewport to choose it · Scroll to zoom": "单击选择视口 · 滚轮缩放",
   "First frame replaces the automatic view": "第一个边框将替换自动视图",
-  "paper::Scale": "比例"
+  "paper::Scale": "比例",
+  "Dynamic Height": "动态高度"
 }

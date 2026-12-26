@@ -3674,6 +3674,34 @@ export function cursorValueKind(state: ActiveCommandState | null | undefined): C
   return null;
 }
 
+/**
+ * Two-corner rectangular box steps where the cursor fields show Width and Height in drawing units
+ * instead of diagonal polar length and angle (rektangel-dyn-felter-01 / K2).
+ * LINE, PLINE, WIPEOUT (multi-vertex polygon) and other point steps keep polar distance and angle.
+ */
+export function isRectSizeStep(state: ActiveCommandState | null | undefined): boolean {
+  if (!state || state.pointModifier || state.mode || state.points.length !== 1) return false;
+  return (
+    (state.name === 'RECTANG' && state.step === 1) ||
+    (state.name === 'PDFCLIP' && state.step === 1) ||
+    ((state.name === 'XCLIP' || state.name === 'IMAGECLIP') && state.step === 1) ||
+    (state.name === 'ZOOM' && state.step === 1)
+  );
+}
+
+/** Local rotation (radians) of the rectangular box being drawn (RECTANG Rotation + UCS rotation; 0 for axis-aligned boxes). */
+export function rectSizeRotationRad(
+  state: ActiveCommandState | null | undefined,
+  ucs?: CadDocument['ucs'] | null,
+): number {
+  if (state?.name === 'RECTANG') {
+    const deg = state.numbers?.[2] ?? 0;
+    const baseRad = Number.isFinite(deg) && deg !== 0 ? deg * DEG2RAD : 0;
+    return baseRad + ucsRotation(ucs);
+  }
+  return 0;
+}
+
 function rotateTarget(state: ActiveCommandState, angle: number, precision?: number): CommandActionResult {
   // Only round the readout. Reference picks must never replace the rotation pivot.
   const label = precision === undefined ? angle : Number(angle.toFixed(precision)) % 360;

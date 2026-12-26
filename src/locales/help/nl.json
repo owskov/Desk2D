@@ -203,7 +203,7 @@
         "Gebruik UCS om de oorsprong van het werkcoördinatenstelsel te verplaatsen of te roteren voor schuine vleugels of gedraaide samenstellingen; klik op de UCS-knop in de Statusbalk om terug te keren naar WCS. UCS Z 30 draait het 30°, UCS O verplaatst de oorsprong, UCS P gaat één stap terug en UCS W gaat terug naar Wereld. Wat je tekent, volgt het UCS, getypt of geklikt: rechthoeken, veelhoeken, constructielijnen, arceerpatronen, tekst, verwijslijnen, blokken en reeksen. DWG- en DXF-bestanden bewaren het UCS. Typ * voor een punt (*400,0) voor wereldcoördinaten."
       ],
       "tips": [
-        "Laat DYN (F12) ingeschakeld om live lengte- en hoekwaarden naast het dradenkruis te zien."
+        "Laat DYN (F12) ingeschakeld om direct lengte en hoek bij lijnen te zien, of Breedte en Hoogte in tekeningeenheden bij RECTANG (Tab wisselt van veld en Enter tekent)."
       ]
     },
     "osnap-precision": {
@@ -290,7 +290,7 @@
       "steps": [
         "LINE (L) tekent losse lijnsegmenten; PLINE (PL) tekent een doorlopende polylijn uit meerdere segmenten met ondersteuning voor boogsegmenten en constante breedte.",
         "CIRCLE (C) ondersteunt Middelpunt-Straal, Diameter, 2P, 3P en TTR; ARC (A) tekent 3-punts of op middelpunt gebaseerde cirkelbogen.",
-        "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) en SPLINE maken gesloten profielen en vloeiende NURBS-curven.",
+        "RECTANG (REC) toont de velden Breedte en Hoogte bij de cursor na de eerste hoek (Tab wisselt van veld, Enter tekent, waarden zonder teken volgen de cursor en een minteken bepaalt de richting); POLYGON (POL), ELLIPSE (EL) en SPLINE maken gesloten profielen en vloeiende NURBS-curven.",
         "SPLINECV tekent splines door controlepunten (CV's) te plaatsen.",
         "HATCH (H, BH) vult gesloten begrenzingen met standaard CAD-arceringspatronen (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX enz.) en blijft associatief wanneer begrenzingen verschuiven. Als u een deel van een samengestelde grens wist of slechts een deel ervan met de arcering kopieert, behoudt de arcering haar vorm. Alleen die grens verliest de koppeling. OOPS herstelt de koppeling samen met de gewiste delen.",
         "GRADIENT vult het gebied waarin je klikt met een vloeiend kleurverloop van twee kleuren (met dezelfde gebiedsdetectie als HATCH).",

@@ -10730,5 +10730,6 @@
   "Click two corners · Scroll to zoom · Enter/Esc": "Haga clic en dos esquinas · Zoom con la rueda · Enter/Esc",
   "Click a viewport to choose it · Scroll to zoom": "Haga clic en una ventana gráfica · Zoom con la rueda",
   "First frame replaces the automatic view": "El primer marco sustituye la vista automática",
-  "paper::Scale": "Escala"
+  "paper::Scale": "Escala",
+  "Dynamic Height": "Altura dinámica"
 }

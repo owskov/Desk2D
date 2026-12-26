@@ -10789,5 +10789,6 @@
   "Click two corners · Scroll to zoom · Enter/Esc": "Klik på to hjørner · Zoom med hjulet · Enter/Esc",
   "Click a viewport to choose it · Scroll to zoom": "Klik på et visningsvindue for at vælge det · Zoom med hjulet",
   "First frame replaces the automatic view": "Første ramme erstatter automatisk visning",
-  "paper::Scale": "Målestok"
+  "paper::Scale": "Målestok",
+  "Dynamic Height": "Dynamisk højde"
 }

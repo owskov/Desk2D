@@ -10730,5 +10730,6 @@
   "Click two corners · Scroll to zoom · Enter/Esc": "Klicka på två hörn · Zooma med hjulet · Enter/Esc",
   "Click a viewport to choose it · Scroll to zoom": "Klicka på ett vyfönster för att välja det · Zooma med hjulet",
   "First frame replaces the automatic view": "Första ramen ersätter den automatiska vyn",
-  "paper::Scale": "Skala"
+  "paper::Scale": "Skala",
+  "Dynamic Height": "Dynamisk höjd"
 }

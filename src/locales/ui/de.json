@@ -10730,5 +10730,6 @@
   "Click two corners · Scroll to zoom · Enter/Esc": "Zwei Ecken anklicken · Mausrad zum Zoomen · Enter/Esc",
   "Click a viewport to choose it · Scroll to zoom": "Ansichtsfenster anklicken · Mausrad zum Zoomen",
   "First frame replaces the automatic view": "Der erste Rahmen ersetzt die automatische Ansicht",
-  "paper::Scale": "Maßstab"
+  "paper::Scale": "Maßstab",
+  "Dynamic Height": "Dynamische Höhe"
 }
