@@ -96,7 +96,7 @@
         "Usa Illustrator → Estudio láser (Herramientas → Illustrator → Láser o AILASER) para convertir automáticamente archivos .ai complejos en archivos DXF/SVG 100 % listos para corte láser (cierre automático de brechas, desvío de detalles internos abiertos a SCORE, fusión de cortes solapados, puentes de plantilla en islas flotantes y ajuste de arcos suaves).",
         "Usa TEMPLATE (DWT) para guardar las capas de tu empresa, estilos de texto, estilos de cota y cajetines como una plantilla reutilizable.",
         "Si elige otro dibujo inicial en Inicio → Bienvenida y hace clic en Guardar ajustes, la barra de resultados ofrece Nuevo dibujo ahora. Se abre en una pestaña nueva; el dibujo que tiene abierto queda como está, también con trabajo sin guardar.",
-        "Para un archivo láser de una pieza, use Salida › Piezas, láser y anidado › Archivo láser (DXF). Si el archivo también llevaría cotas o las hojas con el texto que tienen, pregunta primero: Dejarlos fuera (también Intro) da un archivo solo con la pieza, Conservarlos lo guarda todo. Su dibujo se queda como está. Después de Exportar DXF, la barra de resultados dice lo mismo y ofrece Guardar sin ellos. También se eliminan las cotas dentro de los bloques.",
+        "Para un archivo láser de una pieza, use Salida › Piezas, láser y anidado › Archivo láser (DXF). Seleccione un contorno para guardar solo la pieza con sus agujeros, grabado y texto, o elija todo el dibujo. En la misma ventana puede conservar las cotas y las hojas con contenido propio. Por defecto se omiten todas las hojas y cotas, incluso dentro de bloques. Las hojas automáticas por sí solas no generan preguntas.",
         "La primera vez, Configuración rápida tiene elegido En blanco métrico (mm), así que empieza en una hoja vacía. El plano de ejemplo está a un clic en Dibujos de ejemplo: Plano arquitectónico de planta (mm). Un dibujo inicial que haya elegido antes se queda como está."
       ]
     },
@@ -131,7 +131,7 @@
       "tips": [
         "En planos muy grandes en milímetros (de cientos de metros de ancho), Zoom extensión reduce automáticamente la escala hasta 0.00001x para que toda la planta quepa siempre en pantalla.",
         "Usa VIEW para guardar y restaurar vistas con nombre dentro de un dibujo.",
-        "Si un objeto que acaba de dibujar es mayor que la vista, la barra de resultados bajo el dibujo ofrece «Mostrar todo el objeto» las primeras veces. La vista nunca se mueve sola mientras usted dibuja."
+        "Las primeras veces que un objeto queda fuera de la vista, pulse «Mostrar todo el objeto» debajo del dibujo para ver toda la pieza. Si el detalle quedaría demasiado pequeño, «Mostrar objeto nuevo» lo amplía."
       ]
     },
     "selection-modes": {

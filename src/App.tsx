@@ -531,7 +531,7 @@ import {
   type NestExportChoice,
   type NestExportInfo,
 } from './libs/cam/nestExport';
-import { camMissingKerfText } from './components/camStudioText';
+import { camAddedHolesText, camMissingKerfText } from './components/camStudioText';
 import { nestRunsInDrawing } from './libs/cam/nestReplace';
 import {
   nestSheetsStaleKerf,
@@ -612,7 +612,7 @@ import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceL
 import { useCompareOpen } from './hooks/useCompareOpen';
 import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, dwgLossQuestionFiles, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail, dwgLossQuestionWithLinks, dxfLossQuestion, dxfLossQuestionFiles, withDxfLossText, type DxfLosses } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
-import { newPartBounds, partNeedsWholeView, takeWholePartHint, type PartBox } from '@core/wholePartHint';
+import { newPartBounds, partNeedsWholeView, takeWholePartHint, wholePartTarget, type PartBox } from '@core/wholePartHint';
 import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } from './libs/ui/mouseFocus';
 import { historyJoin, historyLine, historyLineCount } from '@core/historyMessage';
 import { DIM_LAYER_MOVED, DIM_LAYER_MOVED_ONE, DIM_LAYER_MOVE_REFUSED, moveToLayer, newDimensionIdsOnLayer, shouldShowDimLayerOutcome } from '@core/annotationLayer';
@@ -639,6 +639,8 @@ import { ResultFeedbackPrompt, type ResultFeedbackCloseReason } from './componen
 import { FloatingCardSlot } from './components/FloatingCardSlot';
 import { guessedSheetPapers } from '@dxf/sheetPaper';
 import { hasLaserFileExtras, laserFileExtras, laserFileDocument, type LaserFileExtras } from '@dxf/laserFile';
+import { laserSelection, retainLaserBlocks, type LaserSelection } from '@dxf/laserSelection';
+import { laserQuestion } from '@dxf/laserQuestion';
 import { ActiveDialog, type BlockCreateDraft, Dialogs, type ModalDialog, type MTextDraft } from './components/Dialogs';
 import { bindPlotMemory, PlotChoiceMemory } from '@core/plotChoices';
 import { ContextFeedbackHost } from './components/ContextFeedback';
@@ -5820,23 +5822,51 @@ export const App: React.FC = () => {
     : x.sheets > 0
       ? trFmt('This DXF file also holds the sheets with their viewports ({v0}).', { v0: x.sheets }, lang)
       : trFmt('This DXF file also holds the dimensions ({v0}).', { v0: x.dimensions }, lang), []);
-  /**
-   * nybegynder-emne-01: Laser file (DXF) asks whether dimensions and sheets come along. nybegynder-emne-02 (B): Leave
-   * them out is the first choice, also on Enter, and the question names in plain words what is left out (dimensions,
-   * the sheets and the text on them) and that the drawing stays as it is. Keep them is one click away.
-   */
-  const askLaserExtras = useCallback((x: LaserFileExtras) => new Promise<'keep' | 'leave' | 'cancel'>(resolve => setDownloadQuestion({
-    title: trUi('Laser file (DXF)', uiLang),
-    message: x.dimensions > 0 && x.sheets > 0
-      ? trFmt('Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.', { v0: x.dimensions, v1: x.sheets }, uiLang)
-      : x.sheets > 0
-        ? trFmt('Besides the part, the file would also get the sheets ({v0}) with the text on them.', { v0: x.sheets }, uiLang)
-        : trFmt('Besides the part, the file would also get the dimensions ({v0}).', { v0: x.dimensions }, uiLang),
-    detail: trUi('A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.', uiLang),
-    confirmLabel: trUi('Leave them out', uiLang), confirmTone: 'primary', defaultFocus: 'confirm',
-    secondaryLabel: trUi('Keep them', uiLang), cancelLabel: trUi('Cancel', uiLang),
-    onConfirm: () => resolve('leave'), onSecondary: () => resolve('keep'), onCancel: () => resolve('cancel'),
-  })), [uiLang]);
+  // Ask about scope and extras together. An invalid selection never silently becomes a whole-drawing download.
+  const askLaserFile = useCallback((x: LaserFileExtras | null, scope: LaserSelection | null) =>
+    new Promise<{ selected: boolean; keep: boolean } | null>(resolve => {
+      const extras = !x ? '' : x.dimensions > 0 && x.sheets > 0
+        ? trFmt('Also in the file: dimensions ({v0}) and sheets with content ({v1}).', { v0: x.dimensions, v1: x.sheets }, uiLang)
+        : x.sheets > 0
+          ? trFmt('Also in the file: sheets with content ({v0}).', { v0: x.sheets }, uiLang)
+          : trFmt('Also in the file: dimensions ({v0}).', { v0: x.dimensions }, uiLang);
+      const warning = x ? trUi('A laser may cut them as lines. Your drawing stays as it is.', uiLang) : '';
+      const common = {
+        title: trUi('Laser file (DXF)', uiLang),
+        cancelLabel: trUi('Cancel', uiLang),
+        onCancel: () => resolve(null),
+      };
+      if (!scope) {
+        setDownloadQuestion({
+          ...common, message: extras, detail: warning,
+          confirmLabel: trUi('Leave them out', uiLang), confirmTone: 'primary', defaultFocus: 'confirm',
+          secondaryLabel: trUi('Keep them', uiLang),
+          onConfirm: () => resolve({ selected: false, keep: false }),
+          onSecondary: () => resolve({ selected: false, keep: true }),
+        });
+        return;
+      }
+      const { selected, whole } = scope;
+      let keep = false;
+      const all = `${trUi('Whole drawing', uiLang)} (${whole.parts})`;
+      const choice = selected?.parts === 1 ? trUi('Only the selected part', uiLang) : trUi('Only the selection', uiLang);
+      setDownloadQuestion({
+        ...common,
+        message: !selected
+          ? trUi('No cutting outline selected. Select a part instead of dimensions or guides, or save the whole drawing.', uiLang)
+          : trUi('What should the laser file contain?', uiLang),
+        detail: [
+          selected?.addedHoles ? camAddedHolesText(selected.addedHoles, uiLang).trim() : '',
+          extras, warning,
+        ].filter(Boolean).join(' '),
+        checkbox: x ? { label: trUi('Keep them', uiLang), onChange: value => { keep = value; } } : undefined,
+        confirmLabel: selected ? `${choice} (${selected.parts})` : all,
+        confirmTone: 'primary', defaultFocus: selected ? 'confirm' : 'cancel',
+        secondaryLabel: selected ? all : undefined,
+        onConfirm: () => resolve({ selected: Boolean(selected), keep }),
+        onSecondary: selected ? () => resolve({ selected: false, keep }) : undefined,
+      });
+    }), [uiLang]);
   const publishOutcomeRef = useRef<((raw: Omit<CommandOutcomeBanner, 'id'>) => void) | null>(null);
   const exportDxfRef = useRef<((overrideDoc?: CadDocument, interactive?: boolean, extras?: 'keep' | 'ask' | 'leave-out') => Promise<boolean>) | null>(null);
   const askDxfLoss = useCallback((tabId: string, doc: CadDocument) => {
@@ -6215,17 +6245,27 @@ export const App: React.FC = () => {
           ? overrideDoc
           : exportableDoc;
       const found = laserFileExtras(targetDoc);
-      let leftOut = extras === 'leave-out' && hasLaserFileExtras(found);
-      if (extras === 'ask' && hasLaserFileExtras(found)) {
-        const answer = await askLaserExtras(found);
-        if (answer === 'cancel') {
+      // A silent laser download uses the same default as Enter, including removal of automatic viewports.
+      let leftOut = extras !== 'keep' && hasLaserFileExtras(found);
+      const question = extras === 'ask' ? laserQuestion(targetDoc, found) : null;
+      const scope = extras === 'ask' && snapshotTab.selectedIds.size
+        ? laserSelection(targetDoc, snapshotTab.beditSession ? EMPTY_ID_SET : snapshotTab.selectedIds) : null;
+      let count = scope?.whole;
+      if (scope || question) {
+        const answer = await askLaserFile(question, scope);
+        if (!answer) {
           setFileNotice(null);
           appendLogs([`Save cancelled ("${targetDoc.name}.dxf").`]);
           return false;
         }
-        leftOut = answer === 'leave';
+        if (answer.selected && scope?.selected) {
+          targetDoc = scope.selected.doc;
+          count = scope.selected;
+        }
+        leftOut = !answer.keep && hasLaserFileExtras(found);
       }
       if (extras !== 'keep') targetDoc = laserFileDocument(targetDoc, !leftOut);
+      if (scope?.selected && count === scope.selected) targetDoc = retainLaserBlocks(targetDoc);
       const { notes: simplifications, info: dxfInfo, arrayNotice } = inspectDxfExport(targetDoc, uiLang);
       if (arrayNotice && !await confirmArrayCopy(withDxfLossText(arrayNotice, dxfLossQuestion(dxfLosses(targetDoc), uiLang)))) return false;
       let alsoF2d = false;
@@ -6253,8 +6293,10 @@ export const App: React.FC = () => {
         ...dxfInfo.map((n) => saveDetail(n, uiLang)),
       ]);
       if (alsoF2d) saveF2dAfter(snapshotTab.tabId);
-      if (leftOut) {
-        const saved = trFmt('Saved {v0} without dimensions and sheets.', { v0: `${targetDoc.name}.dxf` }, uiLang);
+      if (leftOut || count) {
+        const saved = count
+          ? trFmt('Laser file saved. Parts: {v0}. Holes: {v1}.', { v0: count.parts, v1: count.holes }, uiLang)
+          : trFmt('Saved {v0} without dimensions and sheets.', { v0: `${targetDoc.name}.dxf` }, uiLang);
         appendLogs([saved]);
         publishOutcomeRef.current?.({ cmd: 'DXFOUT', tone: 'success', tabId: snapshotTab.tabId, summary: saved });
       } else if (interactive && extras === 'keep' && hasLaserFileExtras(found)) {
@@ -6270,7 +6312,7 @@ export const App: React.FC = () => {
       }
       return true;
     },
-    [exportableDoc, currentTab, appendLogs, uiLang, confirmArrayCopy, downloadBlobWithUsage, askDxfLoss, saveF2dAfter, askLaserExtras, laserExtrasText],
+    [exportableDoc, currentTab, appendLogs, uiLang, confirmArrayCopy, downloadBlobWithUsage, askDxfLoss, saveF2dAfter, askLaserFile, laserExtrasText],
   );
   exportDxfRef.current = handleExportDxf;
 
@@ -8725,7 +8767,8 @@ export const App: React.FC = () => {
     const view: PartBox = { minX: cam.x - halfW, minY: cam.y - halfH, maxX: cam.x + halfW, maxY: cam.y + halfH };
     if (!partNeedsWholeView(part, view) || !takeWholePartHint()) return;
     const tabId = currentTab.tabId;
-    const label = (lang: AppLanguage) => trUi('Show whole object', lang);
+    const { bounds, newOnly } = wholePartTarget(part, documentBBox(after), canvas.clientWidth, canvas.clientHeight);
+    const label = (lang: AppLanguage) => newOnly ? trUi('Show new object', lang) : trUi('Show whole object', lang);
     publishOutcome({
       cmd,
       summary: trUi('Only part of the new object is in view.', uiLang),
@@ -8739,7 +8782,8 @@ export const App: React.FC = () => {
         onClick: () => {
           setCommandOutcome(null);
           if (currentTabIdRef.current !== tabId) return;
-          const win = fitWindowInCurrentCanvas(boundsToPaddedWindow(part, 20));
+          const span = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY);
+          const win = fitWindowInCurrentCanvas(boundsToPaddedWindow(bounds, span * 0.1 || 20));
           handleZoomWindow(win[0], win[1]);
         },
       },

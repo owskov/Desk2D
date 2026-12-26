@@ -184,7 +184,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Use Illustrator → Laser Studio (Tools → Illustrator → Laser or AILASER) to automatically turn complex .ai files into 100% laser-cut-ready DXF/SVG files (auto-close gaps, route internal open details to SCORE, merge overlapping cuts, add stencil bridges to floating islands, and fit smooth arcs).',
       'Use TEMPLATE (DWT) to save your company layers, text styles, dim styles, and title blocks as a reusable template.',
       'When you choose another startup drawing in Home → Welcome and click Save settings, the result bar offers New drawing now. It opens a new tab; the drawing you have open stays as it is, also with unsaved work.',
-      'For a laser file of a part, use Output › Parts, Laser & Nesting › Laser file (DXF). When the file would also get dimensions or the sheets with the text on them, it asks first: Leave them out (also Enter) gives a file with only the part, Keep them saves it all. Your drawing stays as it is. After Export DXF the result bar says the same and offers Save without them. This also removes dimensions inside blocks.',
+      'Output › Parts, Laser & Nesting › Laser file (DXF). Select an outline to save just that part with its holes, engraving and text, or choose Whole drawing. The same window lets you keep dimensions and sheets with your own content. By default all sheets and dimensions, even inside blocks, are left out. Automatic sheets alone cause no question.',
       'The first time, Quick setup has Blank Metric (mm) chosen, so you start on an empty sheet. The sample floor plan is one click away under Sample Drawings: Architectural Floor Plan (mm). A start drawing you chose before stays as it is.',
     ],
     relatedCommands: ['NEW', 'SAVE', 'DWGOUT', 'DXFOUT', 'PDFIMPORT', 'AIIMPORT', 'AILASER', 'SVGIMPORT', 'TEMPLATE'],
@@ -209,7 +209,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     tips: [
       'On very large millimeter layouts (hundreds of meters wide), Zoom Extents automatically scales down to 0.00001x zoom so the full floor plan always fits.',
       'Use VIEW to save and restore named camera bookmarks inside a drawing.',
-      'When a part you just drew is larger than the view, the result bar under the drawing offers Show whole object the first few times. The view never moves by itself while you draw.',
+      'The first few times a new object is partly out of view, click Show whole object below the drawing to see the whole part. If the new detail would be too small, Show new object zooms to that detail instead.',
     ],
     relatedCommands: ['ZOOM', 'PAN', 'VPORTS', 'VIEW', 'REGEN'],
   },

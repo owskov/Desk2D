@@ -95,7 +95,7 @@
         "Brug Illustrator → Laser-studie (Værktøjer → Illustrator → Laser eller AILASER) til automatisk at omdanne komplekse .ai-filer til 100 % laserklare DXF/SVG-filer (auto-lukning af gab, indvendige åbne detaljer til SCORE, forening af overlappende snit, stencilbroer til løse øer og glat buetilpasning).",
         "Brug TEMPLATE (DWT) til at gemme firmaets lag, tekststile, målsætningsstile og tegnehoveder som en genanvendelig skabelon.",
         "Vælger du en anden starttegning i Start → Velkomst og klikker på Gem indstillinger, tilbyder resultatlinjen Ny tegning nu. Den åbner en ny fane; den tegning, du har åben, bliver, som den er, også med ikke-gemt arbejde.",
-        "Til en laserfil af et emne: brug Eksport › Emner, laser og nesting › Laserfil (DXF). Ville filen også få mål eller arkene med teksten på dem, spørger den først: Lad dem være ude (også Enter) giver en fil med kun emnet, Behold dem gemmer det hele. Din tegning forbliver, som den er. Efter Eksportér DXF siger resultatlinjen det samme og tilbyder Gem uden dem. Det fjerner også mål inde i blokke.",
+        "Eksport › Emner, laser og nesting › Laserfil (DXF). Vælg en yderkant for kun at gemme emnet med huller, gravering og tekst, eller vælg Hele tegningen. I samme vindue kan du beholde mål og ark med eget indhold. Som udgangspunkt udelades alle ark og mål, også i blokke. Er der kun automatiske ark, bliver du ikke spurgt om dem.",
         "Første gang er Tom tegning (mm) valgt i Hurtigopsætning, så du starter på et tomt ark. Eksempelplantegningen er ét klik væk under Eksempeltegninger: Plantegning (mm). En starttegning, du har valgt før, bliver, som den er."
       ]
     },
@@ -132,7 +132,7 @@
       "tips": [
         "På meget store millimeterlayouts (flere hundrede meter brede) skalerer Zoom alt automatisk ned til 0,00001x zoom, så hele plantegningen altid kan ses.",
         "Brug VIEW til at gemme og gendanne navngivne kamerabogmærker i en tegning.",
-        "Er et emne, du lige har tegnet, større end billedet, tilbyder resultatlinjen under tegningen »Vis hele emnet« de første gange. Visningen flytter sig aldrig af sig selv, mens du tegner."
+        "Når noget af det nye er uden for billedet, kan du de første gange klikke på »Vis hele emnet« under tegningen. Ville den nye detalje blive for lille, zoomer »Vis det nye« ind på den."
       ]
     },
     "selection-modes": {

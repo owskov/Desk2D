@@ -739,6 +739,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           <div className="cli-options">
             {activeCommand.options.map((opt) => {
               const word = commandChoiceLabel(opt, activeCommand.name, uiLang);
+              const circleDiameter = activeCommand.name === 'CIRCLE' && opt.keyword === 'D' && opt.label === 'Diameter';
               const label = activeCommand.name === 'MLINE' && opt.keyword === 'W'
                 ? `${word} ${activeCommand.numbers?.[0]} ${units}` : word;
               return <button
@@ -746,6 +747,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                 type="button"
                 className={[
                   'cli-opt-chip',
+                  circleDiameter ? 'cli-opt-diameter' : '',
                   activeCommand.name === 'MVIEW' && opt.keyword === 'ARRANGE' ? 'cli-opt-start-group' : '',
                   activeCommand.name === 'VPLAYER' && opt.keyword.includes(',') ? 'cli-opt-layer' : '',
                 ].filter(Boolean).join(' ')}
@@ -762,6 +764,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                 {opt.colorSwatches?.map((color, i) => (
                   <span key={i} className="cli-color-swatch" style={{ backgroundColor: color }} aria-hidden="true" />
                 ))}
+                {circleDiameter && <span aria-hidden="true">Ø </span>}
                 {label}
               </button>;
             })}

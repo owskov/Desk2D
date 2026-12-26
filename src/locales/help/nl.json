@@ -101,7 +101,7 @@
         "Gebruik Illustrator → Laser Studio (Extra → Illustrator → Laser of AILASER) om complexe .ai-bestanden automatisch om te zetten in 100% lasersnijklaar DXF/SVG (openingen automatisch sluiten, open binnendetails naar SCORE sturen, overlappende snijlijnen samenvoegen, bruggen toevoegen aan losse eilanden en vloeiende bogen fitten).",
         "Gebruik TEMPLATE (DWT) om je bedrijfslagen, tekststijlen, maatvoeringsstijlen en onderhoeken op te slaan als herbruikbaar sjabloon.",
         "Kies je in Start → Welkom een andere starttekening en klik je op Instellingen opslaan, dan biedt de resultaatbalk Nu nieuwe tekening aan. Die opent in een nieuw tabblad; de open tekening blijft zoals ze is, ook met niet-opgeslagen werk.",
-        "Voor een laserbestand van een onderdeel gebruik je Uitvoer › Onderdelen, Laser & Nesting › Laserbestand (DXF). Zou het bestand ook maten of de bladen met de tekst erop bevatten, dan vraagt het eerst: Weglaten (ook Enter) geeft een bestand met alleen het onderdeel, Behouden slaat alles op. Je tekening blijft zoals ze is. Na DXF exporteren zegt de resultaatbalk hetzelfde en biedt Opslaan zonder aan. Ook maten in blokken worden verwijderd.",
+        "Voor een laserbestand van een onderdeel gebruik je Uitvoer › Onderdelen, Laser & Nesting › Laserbestand (DXF). Selecteer een omtrek om alleen dat onderdeel met gaten, gravure en tekst op te slaan of kies de hele tekening. In hetzelfde venster kun je maten en bladen met eigen inhoud behouden. Standaard vervallen alle bladen en maten, ook in blokken. Alleen automatische bladen leiden niet tot een vraag.",
         "De eerste keer is in Snelle configuratie Leeg Metrisch (mm) gekozen, zodat je op een leeg blad begint. De voorbeeldplattegrond is één klik verder onder Voorbeeldtekeningen: Bouwkundige plattegrond (mm). Een starttekening die je eerder koos, blijft zoals ze is."
       ]
     },
@@ -138,7 +138,7 @@
       "tips": [
         "Bij zeer grote millimetertekeningen (honderden meters breed) schaalt Zoom alles automatisch terug tot 0,00001x zoom zodat de volledige plattegrond altijd past.",
         "Gebruik VIEW om benoemde cameraweergaven binnen een tekening op te slaan en terug te halen.",
-        "Is een object dat u net hebt getekend groter dan het beeld, dan biedt de resultaatbalk onder de tekening de eerste keren »Hele object tonen« aan. Het beeld verschuift nooit vanzelf terwijl u tekent."
+        "Als een nieuw object deels buiten beeld valt, kun je de eerste keren onder de tekening het hele werkstuk in beeld brengen. Als het nieuwe detail te klein zou worden, zoomt ‘Nieuw object tonen’ erop in."
       ]
     },
     "selection-modes": {

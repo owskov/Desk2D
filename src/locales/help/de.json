@@ -96,7 +96,7 @@
         "Verwenden Sie Illustrator → Laser Studio (Extras → Illustrator → Laser oder AILASER), um komplexe .ai-Dateien automatisch in 100 % laserschneidfertige DXF/SVG-Dateien umzuwandeln (Lücken automatisch schließen, offene Innendetails auf SCORE legen, doppelte Schnitte zusammenführen, Schablonenstege für schwebende Inseln anfügen und glatte Bögen einpassen).",
         "Verwenden Sie TEMPLATE (DWT), um Ihre Firmen-Layer, Textstile, Bemaßungsstile und Schriftfelder als wiederverwendbare Vorlage zu speichern.",
         "Wählen Sie unter Start → Willkommen eine andere Startzeichnung und klicken auf Einstellungen speichern, bietet die Ergebnisleiste Jetzt neue Zeichnung an. Sie öffnet einen neuen Tab; die geöffnete Zeichnung bleibt unverändert, auch mit ungespeicherter Arbeit.",
-        "Für eine Laserdatei eines Teils nutzen Sie Ausgabe › Teile, Laser & Verschachtelung › Laserdatei (DXF). Würde die Datei auch Bemaßungen oder die Blätter mit dem Text darauf enthalten, fragt sie zuerst: Weglassen (auch Enter) ergibt eine Datei nur mit dem Teil, Behalten speichert alles. Ihre Zeichnung bleibt, wie sie ist. Nach DXF exportieren sagt die Ergebnisleiste dasselbe und bietet Ohne sie speichern an. Dabei werden auch Bemaßungen in Blöcken entfernt.",
+        "Für eine Laserdatei eines Teils nutzen Sie Ausgabe › Teile, Laser & Verschachtelung › Laserdatei (DXF). Wählen Sie eine Außenkontur, um nur das Teil mit Löchern, Gravur und Text zu speichern, oder wählen Sie die ganze Zeichnung. Im selben Fenster können Sie Maße und Blätter mit eigenem Inhalt behalten. Standardmäßig entfallen alle Blätter und Maße, auch in Blöcken. Automatische Blätter allein führen zu keiner Nachfrage.",
         "Beim ersten Mal ist in der Schnelleinrichtung Leer Metrisch (mm) gewählt, so beginnen Sie auf einem leeren Blatt. Der Beispielgrundriss ist einen Klick entfernt unter Beispielzeichnungen: Architektur-Grundriss (mm). Eine Startzeichnung, die Sie vorher gewählt haben, bleibt, wie sie ist."
       ]
     },
@@ -131,7 +131,7 @@
       "tips": [
         "Bei sehr großen Millimeter-Layouts (hunderte Meter Breite) skaliert „Zoom Grenzen“ automatisch bis auf 0,00001× herunter, sodass der gesamte Hallenplan stets vollständig ins Bild passt.",
         "Mit VIEW speichern und laden Sie benannte Ansicht-Lesezeichen innerhalb einer Zeichnung.",
-        "Ist ein gerade gezeichnetes Objekt größer als die Ansicht, bietet die Ergebnisleiste unter der Zeichnung die ersten Male »Ganzes Objekt anzeigen« an. Die Ansicht bewegt sich beim Zeichnen nie von selbst."
+        "Wenn ein neues Objekt teilweise außerhalb der Ansicht liegt, können Sie anfangs unter der Zeichnung auf „Ganzes Objekt anzeigen“ klicken. Wäre das neue Detail zu klein, zoomt „Neues Objekt anzeigen“ darauf."
       ]
     },
     "selection-modes": {
