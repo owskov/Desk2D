@@ -1596,10 +1596,12 @@ function* writeEntity(
       let vertexIndex = 0;
       for (const v of e.vertices) {
         if (++vertexIndex % 2048 === 0) yield;
-        b.pair(10, v.x);
-        b.pair(20, v.y);
-        if (v.bulge && Math.abs(v.bulge) > 1e-7) {
-          b.pair(42, v.bulge);
+        // A whole drawing can contain a cutter path with thousands of tiny arcs.
+        // Rounding their bulges changes the arc centres and can invalidate the saved path.
+        b.pair(10, e.camKerf ? String(v.x) : v.x);
+        b.pair(20, e.camKerf ? String(v.y) : v.y);
+        if (v.bulge && (e.camKerf || Math.abs(v.bulge) > 1e-7)) {
+          b.pair(42, e.camKerf ? String(v.bulge) : v.bulge);
         }
       }
       if (e.engravingStroke) emitDesk2dXdata(b, 'ENGRAVING_STROKE');

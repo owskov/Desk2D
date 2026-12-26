@@ -413,6 +413,11 @@ describe('Sheets-only kerf path freshness and shared validation tolerance', () =
       expect([...getKerfPaths(back).values()].filter(k => k.fresh)).toHaveLength(5);
       expect(exportSheetsNc(back, 3)[0].gcode).toBe(sheetNc[0].gcode);
     }
+    for (const back of [parseDxf(writeDxf(full)), (await parseDwg(writeDwgR2000(full))).doc]) {
+      expect(productionDataDropped(back)).toBe(false);
+      expect([...getKerfPaths(back).values()].filter(k => k.fresh)).toHaveLength(5);
+      expect(exportSheetsNc(back, 3)[0].gcode).toBe(sheetNc[0].gcode);
+    }
     const edited = dxf.replace(/(\nAcDbSpline\r?\n[\s\S]*?\n11\r?\n)([-.\d]+)/, (_, prefix, x) => prefix + (Number(x) + 0.01));
     expect(edited).not.toBe(dxf);
     const changed = parseDxf(edited);

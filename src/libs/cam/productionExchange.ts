@@ -162,7 +162,7 @@ export function planProductionExchange(doc: ExchangeDoc, canTag: (e: CadEntity) 
     const offset = offsets?.get(e.id);
     if (offset === null) return fail;
     if (offset) data.offset = offset;
-    if (e.type === 'spline' && e.closed && e.mode !== 'cv' && (offset || e.nestCopy)) {
+    if (e.type === 'spline' && e.closed && e.mode !== 'cv') {
       data.fit = { points: e.points.map(p => [p.x, p.y]), degree: e.degree };
     }
     if (e.cutListMeta) {
