@@ -215,6 +215,7 @@ import { openingPlacement, cutPlacedOpening, healSmartWallOpenings, rerouteConne
 import {
   AutoDimHint,
   bindDimensionAssociations,
+  type DimensionPickedSnap,
   pickCurveTarget,
   polylineSegmentRefs,
   createInferredConstraintsForNewEntity,
@@ -235,6 +236,7 @@ import {
   constraintKindName,
   entityTypeName,
   isWholeEntityFix,
+  extractConstraintComponent,
   measureBuilderDimensionValue,
   paramMsg,
   exactValueText,
@@ -456,6 +458,8 @@ export interface ActiveCommandState {
   endSnap?: SnapResult | null;
   /** Snap metadata captured at center-point pick (e.g. ARC CSE/CSA/CSL step 0 or SCE/SCA/SCL step 1) */
   centerSnap?: SnapResult | null;
+  /** Per-point OSNAP metadata captured for dimension anchor binding (DIMLINEAR/DIMALIGNED/DIMANGULAR/DIMORDINATE). */
+  dimPointSnaps?: (DimensionPickedSnap | null)[];
   /** Accumulated live inferred constraint previews across multi-step commands (PLINE/RECTANG) */
   inferredPreviews?: InferredConstraintPreview[];
   /** Polyline segment indices where user held Ctrl to suppress constraint inference */
@@ -2022,19 +2026,57 @@ function mlineDrawOptions(pointCount: number): Array<{ label: string; keyword: s
   ];
 }
 
+/** Strip stale `nestCopy.sheetBox` when transforming nested parts without their sheet frame. */
+function withoutStaleSheetBox<T extends CadEntity>(e: T, keepFrames?: ReadonlySet<string>): T {
+  if (!e.nestCopy?.sheetBox) return e;
+  if (keepFrames && typeof e.nestCopy.sheet === 'number' && keepFrames.has(`${e.nestCopy.run}:${e.nestCopy.sheet}`)) {
+    return e;
+  }
+  const { sheetBox: _drop, ...restTag } = e.nestCopy;
+  return { ...e, nestCopy: restTag };
+}
+
+function framedSheetsInDoc(d: CadDocument): Set<string> {
+  const out = new Set<string>();
+  for (const e of d.entities) {
+    if (e.nestCopy?.role === 'sheet' && typeof e.nestCopy.run === 'string' && e.nestCopy.run && typeof e.nestCopy.sheet === 'number') {
+      out.add(`${e.nestCopy.run}:${e.nestCopy.sheet}`);
+    }
+  }
+  return out;
+}
+
+// Transformed axis and size rules cannot be applied to only part of a fixed figure.
+// Keep independent selections editable. Copies have no rules and never move the source.
+function holdFixedFigures(doc: CadDocument, ids: Set<string>, copy = false): string[] {
+  if (copy || !doc.constraints?.length) return [];
+  const anchors = doc.constraints.filter(isWholeEntityFix).flatMap(c => c.entityIds);
+  if (!anchors.length) return [];
+  const held = extractConstraintComponent(doc, anchors).entityIds;
+  const before = ids.size;
+  for (const id of held) ids.delete(id);
+  for (const e of doc.entities) {
+    if (e.type !== 'dimension' || !ids.has(e.id)) continue;
+    if ([e.assocRef1, e.assocRef2, e.assocRef3].some(ref => ref && held.has(ref.entityId))) ids.delete(e.id);
+  }
+  return before === ids.size ? [] : [paramMsg('fixKept') + ' (' + (before - ids.size) + ')'];
+}
+
 /**
  * ROTATE / SCALE of the selection (not the Copy variant): the moved objects' axis and size rules follow the edit
  * (`transformRules.ts`), so the re-solve after the commit does not pull the objects back. `logs` says what changed.
  */
 function rotateSelection(d: CadDocument, ids: ReadonlySet<string>, center: Point2D, ang: number): { doc: CadDocument; logs: string[] } {
-  const rotated: CadDocument = { ...d, entities: d.entities.map((e) => (ids.has(e.id) ? rotateEntity(e, center, ang) : e)) };
+  const frames = framedSheetsInDoc(d);
+  const rotated: CadDocument = { ...d, entities: d.entities.map((e) => (ids.has(e.id) ? withoutStaleSheetBox(rotateEntity(e, center, ang), frames) : e)) };
   const moved = rerouteConnectedWires(healSmartWallOpenings(rotated).doc, ids).doc;
   const adapted = adaptRulesToRotation(moved, ids);
   return { doc: adapted.doc, logs: adapted.removed > 0 ? [paramMsg('rotateRulesRemoved', { cmd: 'ROTATE', n: adapted.removed })] : [] };
 }
 
 function scaleSelection(d: CadDocument, ids: ReadonlySet<string>, center: Point2D, factor: number): { doc: CadDocument; logs: string[] } {
-  const scaled: CadDocument = { ...d, entities: d.entities.map((e) => (ids.has(e.id) ? scaleEntity(e, center, factor) : e)) };
+  const frames = framedSheetsInDoc(d);
+  const scaled: CadDocument = { ...d, entities: d.entities.map((e) => (ids.has(e.id) ? withoutStaleSheetBox(scaleEntity(e, center, factor), frames) : e)) };
   const moved = rerouteConnectedWires(healSmartWallOpenings(scaled).doc, ids).doc;
   const adapted = adaptRulesToScale(moved, ids, factor);
   return {
@@ -2169,12 +2211,15 @@ function executeRotate(state: ActiveCommandState, doc: CadDocument, angle: numbe
   const center = state.points[0];
   const ids = new Set(state.entityIds ?? []);
   const isCopy = state.pendingText === 'COPY';
+  const held = holdFixedFigures(doc, ids, isCopy);
+  if (held.length && !ids.size) return { nextState: null, logs: held };
   const logs = rotateResultLogs(doc, ids, isCopy, degrees);
   const copy = isCopy
     ? prepareSelectionCopy(doc, doc.entities.filter((e) => ids.has(e.id)), { action: 'rotate', center, radians: angle })
     : null;
   if (copy) logs[0] = copyResultLine('ROTATE', doc, copy.copies, logs[0]);
   else logs.push(...rotateSelection(doc, ids, center, angle).logs);
+  logs.push(...held);
   return {
     nextState: null,
     docPatch: copy ? copy.apply : (d) => rotateSelection(d, ids, center, angle).doc,
@@ -2433,7 +2478,7 @@ function startCommandInner(
       const scopeText = overkillScope(hasSel ? selEntities.length : null);
       // Hidden objects are not checked: count them separately so "checked" plus "skipped" adds up to the scope.
       const scopeCount = hasSel ? selEntities.length : doc.entities.length;
-      const summary = overkillSummary(res.removedCount, res.mergedCount, scopeCount - res.hiddenSkipped, 'en', res.hiddenSkipped);
+      const summary = overkillSummary(res.removedCount, res.mergedCount, scopeCount - res.hiddenSkipped, 'en', res.hiddenSkipped, res.zSkipped);
       return {
         nextState: null,
         executed: true,
@@ -2702,6 +2747,7 @@ function startCommandInner(
         return { nextState: null, logs: [`${name}: Create a Linear or Aligned dimension first.`] };
       }
       const anchor = name === 'DIMCONTINUE' ? lastDim.p2 : lastDim.p1;
+      const anchorSnap = assocRefToPickedSnap(doc, name === 'DIMCONTINUE' ? lastDim.assocRef2 : lastDim.assocRef1, anchor);
       const midX = (lastDim.p1.x + lastDim.p2.x) * 0.5;
       const midY = (lastDim.p1.y + lastDim.p2.y) * 0.5;
       if (lastDim.dimType === 'aligned') {
@@ -2712,6 +2758,7 @@ function startCommandInner(
             name,
             step: 0,
             points: [anchor, lastDim.textPos, lastDim.p1, lastDim.p2],
+            dimPointSnaps: [anchorSnap],
             mode: 'aligned:aligned',
             numbers: [1, sideSign],
             entityIds: [lastDim.id], // the base dimension: its style gives the spacing (DIMDLI × DIMSCALE)
@@ -2737,6 +2784,7 @@ function startCommandInner(
           name,
           step: 0,
           points: [anchor, lastDim.textPos, lastDim.p1, lastDim.p2],
+          dimPointSnaps: [anchorSnap],
           mode: `linear:${effectiveDir}`,
           numbers: [1, sideSign, rot], // [stacking index, outward sign, rotation radians]
           entityIds: [lastDim.id], // the base dimension: its style gives the spacing (DIMDLI × DIMSCALE)
@@ -4037,6 +4085,29 @@ function linearDimAxis(state: ActiveCommandState, doc: CadDocument, textPos: Poi
     state.mode === 'H' ? { axis: 'H' } : state.mode === 'V' ? { axis: 'V' }
       : state.mode === 'R' && angle !== undefined && Number.isFinite(angle) ? { angle } : undefined;
   return newLinearDimensionAxis(state.points[0], state.points[1], textPos, doc.ucs?.rotation ?? 0, choice);
+}
+
+function assocRefToPickedSnap(
+  doc: CadDocument,
+  ref: DimensionEntity['assocRef1'],
+  point: Point2D,
+): DimensionPickedSnap | null {
+  if (!ref) return null;
+  const target = doc.entities.find((e) => e.id === ref.entityId);
+  if (!target) return null;
+  if (ref.pointRole === 'center') {
+    return { entityId: ref.entityId, kind: 'center', point, ...(target.type === 'arc' ? { pointIndex: 2 } : {}) };
+  }
+  if (target.type === 'point' && ref.pointRole === 'vertex') {
+    return { entityId: ref.entityId, kind: 'node', point };
+  }
+  const pointIndex =
+    ref.pointRole === 'p1' || ref.pointRole === 'start'
+      ? 0
+      : ref.pointRole === 'p2' || ref.pointRole === 'end'
+        ? 1
+        : ref.vertexIndex;
+  return { entityId: ref.entityId, kind: 'endpoint', point, ...(pointIndex !== undefined ? { pointIndex } : {}) };
 }
 
 /** The base dimension of a DIMBASELINE / DIMCONTINUE run (its first entity id), if it is still in the drawing. */
@@ -6389,6 +6460,8 @@ function handleCommandPointInner(
           : scaleFactorFromDrag(center, worldPt);
       const ids = new Set(state.entityIds ?? []);
       const isCopy = state.pendingText === 'COPY';
+      const held = holdFixedFigures(doc, ids, isCopy);
+      if (held.length && !ids.size) return { nextState: null, logs: held };
       return {
         nextState: null,
         docPatch: (d) => {
@@ -6400,7 +6473,7 @@ function handleCommandPointInner(
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${ids.size} object(s) by ${factor.toFixed(3)}x.`, ...(isCopy ? [] : scaleSelection(doc, ids, center, factor).logs)],
+        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${ids.size} object(s) by ${factor.toFixed(3)}x.`, ...(isCopy ? [] : scaleSelection(doc, ids, center, factor).logs), ...held],
       };
     }
 
@@ -7506,11 +7579,30 @@ function handleCommandPointInner(
 
     case 'DIMLINEAR':
     case 'DIMALIGNED': {
+      const pickedSnap = pointMeta?.typedPoint ? null : (pointMeta?.endSnap ?? null);
       if (state.points.length === 0) {
-        return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: `${state.name} Specify second extension line origin:` } };
+        return {
+          nextState: {
+            ...state,
+            step: 1,
+            points: [worldPt],
+            dimPointSnaps: [pickedSnap],
+            basePoint: worldPt,
+            prompt: `${state.name} Specify second extension line origin:`,
+          },
+        };
       }
       if (state.points.length === 1) {
-        return { nextState: { ...state, step: 2, points: [...state.points, worldPt], basePoint: null, ...dimLineLocationStep(state.name) } };
+        return {
+          nextState: {
+            ...state,
+            step: 2,
+            points: [...state.points, worldPt],
+            dimPointSnaps: [...(state.dimPointSnaps ?? [null]), pickedSnap],
+            basePoint: null,
+            ...dimLineLocationStep(state.name),
+          },
+        };
       }
       const dimLayer = newDimLayer(doc, state.name);
       const rawDim: DimensionEntity = {
@@ -7524,7 +7616,7 @@ function handleCommandPointInner(
         ...linearDimAxis(state, doc, worldPt),
         ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
       };
-      const ent = bindDimensionAssociations(rawDim, doc, 1e-2);
+      const ent = bindDimensionAssociations(rawDim, doc, 1e-2, undefined, state.dimPointSnaps);
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
@@ -7535,10 +7627,12 @@ function handleCommandPointInner(
     }
 
     case 'DIMANGULAR': {
+      const pickedSnap = pointMeta?.typedPoint ? null : (pointMeta?.endSnap ?? null);
       const pts = [...state.points, worldPt];
-      if (pts.length === 1) return { nextState: { ...state, step: 1, points: pts, basePoint: worldPt, prompt: 'DIMANGULAR Specify point on first ray:' } };
-      if (pts.length === 2) return { nextState: { ...state, step: 2, points: pts, basePoint: pts[0], prompt: 'DIMANGULAR Specify point on second ray:' } };
-      if (pts.length === 3) return { nextState: { ...state, step: 3, points: pts, basePoint: pts[0], prompt: 'DIMANGULAR Specify dimension arc location:' } };
+      const snaps = [...(state.dimPointSnaps ?? []), pickedSnap];
+      if (pts.length === 1) return { nextState: { ...state, step: 1, points: pts, dimPointSnaps: snaps, basePoint: worldPt, prompt: 'DIMANGULAR Specify point on first ray:' } };
+      if (pts.length === 2) return { nextState: { ...state, step: 2, points: pts, dimPointSnaps: snaps, basePoint: pts[0], prompt: 'DIMANGULAR Specify point on second ray:' } };
+      if (pts.length === 3) return { nextState: { ...state, step: 3, points: pts, dimPointSnaps: snaps, basePoint: pts[0], prompt: 'DIMANGULAR Specify dimension arc location:' } };
       const dimLayer = newDimLayer(doc, state.name);
       const rawDim: DimensionEntity = {
         ...base(),
@@ -7551,7 +7645,7 @@ function handleCommandPointInner(
         textPos: pts[3],
         ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
       };
-      const ent = bindDimensionAssociations(rawDim, doc, 1e-2);
+      const ent = bindDimensionAssociations(rawDim, doc, 1e-2, undefined, state.dimPointSnaps);
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
@@ -8052,8 +8146,18 @@ function handleCommandPointInner(
     }
 
     case 'DIMORDINATE': {
+      const pickedSnap = pointMeta?.typedPoint ? null : (pointMeta?.endSnap ?? null);
       if (state.points.length === 0) {
-        return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'DIMORDINATE Specify leader endpoint (horizontal=Y, vertical=X):' } };
+        return {
+          nextState: {
+            ...state,
+            step: 1,
+            points: [worldPt],
+            dimPointSnaps: [pickedSnap],
+            basePoint: worldPt,
+            prompt: 'DIMORDINATE Specify leader endpoint (horizontal=Y, vertical=X):',
+          },
+        };
       }
       const dimLayer = newDimLayer(doc, state.name);
       const baseDim: DimensionEntity = {
@@ -8071,7 +8175,8 @@ function handleCommandPointInner(
         ...baseDim,
         ordinateAxis: ordinateMeasurement(baseDim).isY ? 'y' : 'x',
       };
-      const ent = bindDimensionAssociations(rawDim, doc, 1e-2);
+      const snap0 = state.dimPointSnaps?.[0] ?? null;
+      const ent = bindDimensionAssociations(rawDim, doc, 1e-2, undefined, [snap0, snap0]);
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
@@ -8141,12 +8246,17 @@ function handleCommandPointInner(
         ...(inheritedRot !== undefined ? { rotation: inheritedRot } : {}),
         ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
       };
-      const ent = bindDimensionAssociations(rawDim, doc, 1e-2);
+      const anchorSnap = state.dimPointSnaps?.[0] ?? null;
+      const pickedSnap = pointMeta?.typedPoint ? null : (pointMeta?.endSnap ?? null);
+      const ent = bindDimensionAssociations(rawDim, doc, 1e-2, undefined, [anchorSnap, pickedSnap]);
       const nextAnchor = state.name === 'DIMCONTINUE' ? worldPt : anchor;
+      const nextAnchorSnap =
+        state.name === 'DIMCONTINUE' ? assocRefToPickedSnap(doc, ent.assocRef2, worldPt) : anchorSnap;
       return {
         nextState: {
           ...state,
           points: [nextAnchor, baseTextPos, ...state.points.slice(2)],
+          dimPointSnaps: [nextAnchorSnap],
           numbers: inheritedRot !== undefined ? [stackIdx + 1, sideSign, inheritedRot] : [stackIdx + 1, sideSign],
           basePoint: nextAnchor,
         },
@@ -10294,6 +10404,8 @@ function handleCommandInputInner(
       const factor = state.mode === 'REF_NEW' && (state.numbers?.[0] ?? 0) > 1e-6 ? parsed.value / state.numbers![0] : parsed.value;
       const ids = new Set(state.entityIds ?? []);
       const isCopy = state.pendingText === 'COPY';
+      const held = holdFixedFigures(doc, ids, isCopy);
+      if (held.length && !ids.size) return { nextState: null, logs: held };
       return {
         nextState: null,
         docPatch: (d) => {
@@ -10305,7 +10417,7 @@ function handleCommandInputInner(
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${ids.size} object(s) by ${factor.toFixed(4)}x.`, ...(isCopy ? [] : scaleSelection(doc, ids, center, factor).logs)],
+        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${ids.size} object(s) by ${factor.toFixed(4)}x.`, ...(isCopy ? [] : scaleSelection(doc, ids, center, factor).logs), ...held],
       };
     }
   }
@@ -10792,6 +10904,8 @@ function executeMirror(state: ActiveCommandState, doc: CadDocument, eraseSource:
 function executeAlign(state: ActiveCommandState, doc: CadDocument, doScale: boolean): CommandActionResult {
   const [s1, d1, s2, d2] = state.points;
   const ids = new Set(state.entityIds ?? []);
+  const held = holdFixedFigures(doc, ids);
+  if (held.length && !ids.size) return { nextState: null, logs: held };
   const srcList = doc.entities.filter((e) => ids.has(e.id));
   const aligned = alignEntities2Point(srcList, s1, d1, s2, d2, doScale);
   const byId = new Map(aligned.map((e) => [e.id, e]));
@@ -10802,7 +10916,7 @@ function executeAlign(state: ActiveCommandState, doc: CadDocument, doScale: bool
     docPatch: (d) => alignSelection(d, byId, ids, alignFactor).doc,
     pushUndo: true,
     selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-    logs: [`ALIGN: Aligned ${aligned.length} object(s)${doScale ? ' with scaling' : ''}.`, ...alignSelection(doc, byId, ids, alignFactor).logs],
+    logs: [`ALIGN: Aligned ${aligned.length} object(s)${doScale ? ' with scaling' : ''}.`, ...alignSelection(doc, byId, ids, alignFactor).logs, ...held],
   };
 }
 

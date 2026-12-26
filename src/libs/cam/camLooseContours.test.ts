@@ -40,6 +40,7 @@ import {
   simulateGcodeToolpath,
 } from '@cam/index';
 import { handleCommandInput, startCommand } from '../../engine/commandRunner';
+import { cpuNow } from '../../test-support/cpuTime';
 
 // ============================================================================
 // Independent geometry helpers (no app CAM math) for 0.005 mm ground-truth checks
@@ -772,9 +773,9 @@ describe('Loose-piece contours in KERFCOMP, DOGBONE, GCODEOUT, simulation and la
       entities.push(...looseStadium(d0, cx, cy, 100, 40), mkCircle(d0, cx, cy, 5));
     }
     const doc: CadDocument = { ...d0, entities };
-    const t0 = performance.now();
+    const t0 = cpuNow();
     const plan = planKerfToolpaths(doc, undefined, 6);
-    const elapsedMs = performance.now() - t0;
+    const elapsedMs = cpuNow() - t0;
     expect(plan.result.outerCompensated).toBe(500);
     expect(plan.result.innerCompensated).toBe(500);
     expect(plan.result.createdEntities).toHaveLength(1000);

@@ -15,6 +15,7 @@ import {
   type LaserCleanupProfile,
 } from './laserCleanup';
 import { buildDxf, makeSheetMetalDrawing, makeSyntheticBatch } from '../../../test-lab/fixtures/synthetic-laser-dxf.mjs';
+import { cpuNow } from '../../test-support/cpuTime';
 
 function clean(dxf: string, profile: LaserCleanupProfile = getDefaultLaserProfile(), overrides?: Record<string, boolean>) {
   const { doc } = parseDxfForLaser(dxf, 'test.dxf');
@@ -286,7 +287,7 @@ describe('in-drawing apply and batch', () => {
   });
 
   it('cleans a batch of 100 synthetic files quickly and consistently', () => {
-    const t0 = Date.now();
+    const t0 = cpuNow();
     const batch = makeSyntheticBatch(100);
     for (const f of batch) {
       const { res } = clean(f.dxf);
@@ -294,7 +295,7 @@ describe('in-drawing apply and batch', () => {
       expect(res.openContours, f.name).toBe(f.expect.openContours);
       expect(circlesOf(res.kept), f.name).toHaveLength(3);
     }
-    expect(Date.now() - t0).toBeLessThan(20000);
+    expect(cpuNow() - t0).toBeLessThan(20000);
   });
 
   it('sanitizes stored profiles', () => {

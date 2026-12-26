@@ -29,6 +29,7 @@ import {
   syncAssociativeDimensions,
   syncAssociativeHatches,
 } from '../parametric/associative';
+import { cpuNow } from '../../test-support/cpuTime';
 
 const baseProps = {
   layer: '0',
@@ -195,11 +196,11 @@ describe('Local diagnostics & privacy scrubbing', () => {
     ).toBe('<USER_DIR>');
 
     // Adversarial ReDoS inputs (`=.=.=...`, `,a,a...`, comma-heavy paths) must complete in linear time (< 50 ms)
-    const tReDoS = performance.now();
+    const tReDoS = cpuNow();
     sanitizeDiagnosticText('=.'.repeat(20_000), 20_000);
     sanitizeDiagnosticText(',a'.repeat(10_000), 20_000);
     sanitizeDiagnosticText(`${['C:', 'Users', ''].join('\\')}${'a, '.repeat(5_000)}`, 20_000);
-    expect(performance.now() - tReDoS).toBeLessThan(50);
+    expect(cpuNow() - tReDoS).toBeLessThan(50);
   });
 
   it('never leaks drawing payload fields or private filenames when an arbitrary object is thrown', () => {
@@ -436,9 +437,9 @@ describe('Parser & LISP DoS / prototype-pollution hardening', () => {
     expect(r3.error).toMatch(/maximum string length/i);
 
     // DAG shared-sublist formatting bomb (2^25 leaves if expanded naively) must stay bounded & fast
-    const t0 = performance.now();
+    const t0 = cpuNow();
     const r4 = runAutoLisp('(setq x (list 1 1)) (repeat 25 (setq x (list x x))) (prin1 x)', doc);
-    expect(performance.now() - t0).toBeLessThan(1000);
+    expect(cpuNow() - t0).toBeLessThan(1000);
     expect(r4.output.join('').length).toBeLessThanOrEqual(70_000);
 
     // Direct formatLispValue DAG check
@@ -456,12 +457,12 @@ describe('Parser & LISP DoS / prototype-pollution hardening', () => {
     expect(r6.error).toMatch(/maximum line count/i);
 
     // Shared memoized comparison budget in SUBST / VL-REMOVE over two distinct 25-deep identical DAGs
-    const tCmp = performance.now();
+    const tCmp = cpuNow();
     const r7 = runAutoLisp(
       '(setq a (list 1 1)) (setq b (list 1 1)) (repeat 25 (setq a (list a a)) (setq b (list b b))) (setq lst (list a a a a a)) (length (vl-remove b lst))',
       doc,
     );
-    expect(performance.now() - tCmp).toBeLessThan(500);
+    expect(cpuNow() - tCmp).toBeLessThan(500);
     expect(r7.error).toBeUndefined();
     expect(r7.lastValue).toBe(0);
   });
