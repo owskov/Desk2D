@@ -1107,7 +1107,8 @@
         "Schwebende Inneninseln (Verschachtelungstiefe ≥ 2 in einem Ausschnitt) werden automatisch mit sauberen gegenüberliegenden Schablonenstegen verankert, damit beim Schneiden nichts herausfällt. Inseln, die den Rand des Ausschnitts nicht erreichen, erhalten einen Steg zu einer benachbarten Insel, die bereits gehalten wird (Innere Inseln über Nachbarn halten, standardmäßig an).",
         "Die tangentiale Bogenanpassung ersetzt schwere Splines und dichte Mikrosegmente durch echte Kreisbögen (≤ 0,03 mm Sehnenfehler) und sorgt für schnelles, brandmarkenfreies G02/G03-Laserschneiden sowohl in DXF R12 als auch in SVG.",
         "Geglättete Pfade (als Bögen eingepasste Kurven) betreffen meist fast jeden Pfad; daher startet diese Kategorie in „Änderungen anzeigen“ ausgeblendet — außer Glättung ist die einzige Geometrieänderung der Datei. Klicken Sie auf den Chip, um alle eingepassten Kurven sichtbar zu machen.",
-        "Das Abzeichen zeigt nur dann „✓ Laserfertig“, wenn keinerlei Prüfung (Import- oder Bereinigungswarnungen) nötig ist; andernfalls lautet es „⚠ Laserfertig — Warnungen prüfen“, passend zum Prüfstatus in der Dateiliste."
+        "Das Abzeichen zeigt nur dann „✓ Laserfertig“, wenn keinerlei Prüfung (Import- oder Bereinigungswarnungen) nötig ist; andernfalls lautet es „⚠ Laserfertig — Warnungen prüfen“, passend zum Prüfstatus in der Dateiliste.",
+        "In CNC / CAM erstellte Kerf-Bahnen werden statt ihrer Kontur geschnitten, nie beides, und die hier eingestellte Schnittbreite wird nicht noch einmal hinzugefügt; die Details zeigen, welche Schnittbreite verwendet wird. Wurde eine Kontur nach dem Erstellen ihrer Bahn geändert, wird die Datei erst erstellt, wenn Sie auf Werkzeugwege neu berechnen klicken."
       ]
     },
     "academy-mode": {
@@ -1280,7 +1281,9 @@
         "Führen Sie neuen G-Code vor dem ersten echten Schnitt immer zuerst als Trockenlauf oberhalb des Werkstücks (Z angehoben) aus und prüfen Sie Nullpunkt, Vorschub und Spindeldrehzahl für Ihr Material.",
         "G-Code wird bei metrischen Zeichnungen in mm (G21) und bei Zoll-Zeichnungen in Zoll (G20) ausgegeben, mit einem steuerungssicheren Kommentar am Dateianfang zu Werkzeug, Durchmesser, Frästiefe, Durchgängen und Einheit. Ohne Radiuskompensation der Steuerung werden geschlossene Konturen immer in fester Gleichlaufrichtung gefräst (Außenkontur im Uhrzeigersinn, Loch gegen den Uhrzeigersinn; Gegenlauf bei gewählter Rechtskompensation), ohne die Zeichnung zu verändern.",
         "Die Reihenfolge ist entscheidend: Bereinigen → Freistiche → Schnittspalt → G-Code. Nachträglich nach dem Schnittspalt ergänzte Freistiche machen die Schnittspalt-Werkzeugwege veraltet (das Studio sperrt den Export, bis Sie den Schnittspalt erneut anwenden); G-Code ohne vorherigen Schnittspalt fräst Teile um einen halben Schnittspalt zu klein.",
-        "Nach der 2D-Verschachtelung bekommt jede Platte eine eigene Datei mit X0 Y0 in der linken unteren Ecke der Platte; mehrere Dateien kommen in einer ZIP. Der Export warnt vor offenen Bahnenden und Bahnen, die der Fräser doppelt schneiden würde."
+        "Nach der 2D-Verschachtelung bekommt jede Platte eine eigene Datei mit X0 Y0 in der linken unteren Ecke der Platte; mehrere Dateien kommen in einer ZIP. Der Export warnt vor offenen Bahnenden und Bahnen, die der Fräser doppelt schneiden würde.",
+        "DXF- und SVG-Schnittdateien sowie die Plattendateien nach dem 2D-Nesting folgen derselben Regel wie der G-Code: Wurde eine Kontur oder das Werkzeug nach dem Schnittspalt-Schritt geändert, auch nur um 0,01 mm, wird die Datei nicht gespeichert, und die Meldung bietet einen Klick, mit dem Sie die Werkzeugwege neu berechnen.",
+        "Text auf einem Markierungs- oder Gravurlayer wird nicht geschnitten: CNC / CAM schneidet nur Linien. Wenn Sie solchen Text auswählen, sagen das Studio und die Exportmeldung das. Wandeln Sie ihn mit TXTEXP in Linien um, oder schreiben Sie ihn als Gravurtext (ENGRAVETEXT)."
       ]
     },
     "v5-studio-production-tools": {

@@ -1078,7 +1078,8 @@
         "Ilhas internas soltas (profundidade ≥ 2 dentro de um recorte) são ancoradas automaticamente com pontes de estêncil (abas) opostas e limpas para que nada caia durante o corte. As ilhas que não alcançam a borda do furo recebem uma ponte para uma ilha vizinha que já está presa (Prender ilhas interiores pelas vizinhas, ativado por padrão).",
         "O ajuste suave de arcos tangentes substitui splines pesadas e microssegmentos densos por arcos circulares verdadeiros (erro de corda <= 0,03 mm), garantindo corte a laser G02/G03 rápido e sem marcas de queima tanto em DXF R12 quanto em SVG.",
         "Caminhos suavizados (curvas reajustadas como arcos) costumam tocar quase todos os caminhos, por isso essa categoria começa oculta em Mostrar alterações — a menos que a suavização seja a única alteração na geometria daquele arquivo. Clique no marcador dela para ver quais curvas foram reajustadas.",
-        "O selo mostra ✓ Pronto para laser apenas quando nada precisa de revisão (avisos de importação ou limpeza); caso contrário, exibe ⚠ Pronto para laser — verificar avisos, correspondendo ao status Verificar na lista de arquivos."
+        "O selo mostra ✓ Pronto para laser apenas quando nada precisa de revisão (avisos de importação ou limpeza); caso contrário, exibe ⚠ Pronto para laser — verificar avisos, correspondendo ao status Verificar na lista de arquivos.",
+        "Os percursos de kerf criados no CNC / CAM são cortados em vez do seu contorno, nunca ambos, e a largura de corte definida aqui não é somada novamente; os detalhes indicam qual largura é usada. Se um contorno mudou depois que o percurso foi criado, o arquivo só é criado depois que você clicar em Recalcular os percursos."
       ]
     },
     "academy-mode": {
@@ -1250,7 +1251,9 @@
         "Sempre faça um teste a seco do novo G-code acima da chapa (eixo Z elevado) antes do primeiro corte real e confira o ponto zero, o avanço e a rotação do eixo-árvore para o seu material.",
         "O G-code é gravado em mm (G21) para desenhos métricos e em polegadas (G20) para desenhos em polegadas, com um comentário seguro para o controlador no topo informando ferramenta, diâmetro, profundidade, número de passes e unidade. Sem compensação de raio no controlador, contornos fechados sempre são fresados em direção fixa concordante (contorno externo horário, furo anti-horário; discordante ao escolher compensação à direita) sem alterar o desenho.",
         "A ordem importa: limpar → alívios de canto → largura do corte → G-code. Alívios de canto adicionados após a compensação tornam os percursos da ferramenta desatualizados (o estúdio bloqueia a exportação até reaplicar a largura do corte); gerar G-code antes da compensação corta as peças meia largura de corte menores.",
-        "Após o Aninhamento 2D, cada chapa recebe seu próprio arquivo com X0 Y0 no canto inferior esquerdo da chapa; vários arquivos vêm em um único ZIP. A exportação avisa sobre extremidades de trajetória abertas e trajetórias que a fresa cortaria duas vezes."
+        "Após o Aninhamento 2D, cada chapa recebe seu próprio arquivo com X0 Y0 no canto inferior esquerdo da chapa; vários arquivos vêm em um único ZIP. A exportação avisa sobre extremidades de trajetória abertas e trajetórias que a fresa cortaria duas vezes.",
+        "Os arquivos de corte DXF e SVG e os arquivos de chapa após o nesting 2D seguem a mesma regra que o G-code: se um contorno ou a ferramenta mudou após a etapa da largura do corte, mesmo 0,01 mm, o arquivo não é salvo e a mensagem oferece um clique para recalcular os percursos.",
+        "O texto numa camada de marcação ou gravação não é cortado: o CNC / CAM só corta linhas. Se selecionar esse texto, o estúdio e a mensagem de exportação indicam-no. Converta-o em linhas com TXTEXP ou escreva-o como texto de gravação (ENGRAVETEXT)."
       ]
     },
     "v5-studio-production-tools": {
