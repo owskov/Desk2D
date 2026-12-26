@@ -395,6 +395,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Illustrator → Laser: Target width now gives the finished part the width you typed, also when a clean-up step removes a stray stroke that made the drawing wider. Such a part could come out 37.5 mm wide instead of 150 mm.
 - Illustrator → Laser: a file you add to a drawing that already has lines now goes to the right of them instead of on top of them. Apply on the open drawing still keeps the part where it is.
 - Illustrator → Laser: the window no longer freezes for seconds on a large drawing while the studio checks for open ends and double paths. That check now runs in the background, next to the analysis, and gives the same result.
+- **F1 Help now always shows the exact tool first when you search by command name or alias.** Searching a command name or alias (such as `SPLITPARTS`, `SAVE`, `ZOOM`, or `MEASURE`) now beats group names, titles, descriptions, and everyday phrases across all 13 languages regardless of letter case. When you search for a Preview tool while Preview features are off, F1 Help puts that tool at the top with its Preview note and a **Turn on Preview** button instead of showing another tool as the best answer.
 
 ## [1.0.0-beta.38] - 2026-12-25
 
