@@ -319,6 +319,8 @@ export type LaserUncertainBendChoice = 'bend' | 'cut';
 
 /** Default layer for kept bend lines that are not on a bend layer of their own (e.g. a dashed line on 0). */
 export const LASER_BEND_LAYER = 'BEND';
+/** The file layer for kept engraving whose own name cannot be written (R12 and a name with no plain letter). */
+export const LASER_ENGRAVE_LAYER = 'ENGRAVE';
 
 /** The user's role for a source layer in the studio (»Leave out« is a batch layer removal). */
 export type LaserLayerChoice = 'cut' | 'engrave';
@@ -3210,11 +3212,13 @@ export interface LaserMarkLayer {
 
 /**
  * The name a kept engraving or bend layer gets in the saved file: never the cut layer's name (`_LINES` is added), and
- * in R12 only the characters every R12 reader accepts (GRAVAÇÃO → GRAVA__O).
+ * in R12 only the characters every R12 reader accepts (GRAVAÇÃO → GRAVA__O). A name with no plain letter or digit
+ * left (雕刻 → __) gets `fallbackName`, the role's own layer, so a Chinese engraving and bend layer never share one.
  */
 export function laserFileLayerName(layer: string, out: LaserOutputOptions, fallbackName: string = LASER_BEND_LAYER): string {
   const cut = (sanitizeLayerName(out.layerName) || 'CUT').toLowerCase();
-  let name = out.format === 'R12' ? layer.replace(/[^A-Za-z0-9_$-]/g, '_').slice(0, 31) || fallbackName : layer;
+  const r12 = layer.replace(/[^A-Za-z0-9_$-]/g, '_').slice(0, 31);
+  let name = out.format === 'R12' ? (/[A-Za-z0-9]/.test(r12) ? r12 : fallbackName) : layer;
   if (name.toLowerCase() === cut || name === '0') name = `${name === '0' ? fallbackName : name}_LINES`;
   return name;
 }
@@ -3257,7 +3261,7 @@ export function laserBendLayers(
   // Lines first: they give the layer its linetype; notes follow; engraving layers get a distinct fallback ACI.
   addItems(bends, LASER_BEND_LAYER, out.colorAci === 1 ? 3 : 1);
   addItems(notes, LASER_BEND_LAYER, out.colorAci === 1 ? 3 : 1);
-  addItems(engrave, 'ENGRAVE', out.colorAci === 3 ? 5 : 3);
+  addItems(engrave, LASER_ENGRAVE_LAYER, out.colorAci === 3 ? 5 : 3);
   return [...byName.values()].map(({ items, ...layer }) => ({
     ...layer,
     // Texts take no linetype; a line drawn with another linetype than its layer carries its own.

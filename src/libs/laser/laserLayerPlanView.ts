@@ -2,7 +2,7 @@
  * What Laser Clean shows above its file list: which layers are cut, engraved, kept as bend lines or left out, for
  * one drawing or a whole batch (laser-lagnavne-01, K3). Pure, so it can be tested without the studio.
  */
-import { laserFileLayerName, type LaserLayerChoice, type LaserLayerPlanRow, type LaserOutputOptions } from './laserCleanup';
+import { LASER_BEND_LAYER, LASER_ENGRAVE_LAYER, laserFileLayerName, type LaserLayerChoice, type LaserLayerPlanRow, type LaserOutputOptions } from './laserCleanup';
 
 /** The role buttons of a layer: the role it has now, or null for a bend-line layer (not one of the three). */
 export type LaserLayerRoleView = LaserLayerChoice | 'remove' | null;
@@ -60,7 +60,7 @@ export function laserLayerPlanView(
   for (const r of rows) {
     if (r.engrave + r.bend === 0) continue;
     const name = r.fileLayer ?? r.name;
-    const file = laserFileLayerName(name, out);
+    const file = laserFileLayerName(name, out, r.engrave > 0 ? LASER_ENGRAVE_LAYER : LASER_BEND_LAYER);
     if (file !== name && !renamed.some((x) => x.name === name)) renamed.push({ name, file });
   }
   const cutRows = rows.filter((r) => r.cut > 0);

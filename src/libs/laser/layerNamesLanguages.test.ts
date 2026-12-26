@@ -218,6 +218,21 @@ describe('Laser Clean shows what happens to each layer, and the user can change 
     expect(laserFileLayerName('GRAVAÇÃO', { ...out, format: 'R2000' })).toBe('GRAVAÇÃO');
     expect(laserFileLayerName('CUT', { ...out, format: 'R2000' })).toBe('CUT_LINES');
   });
+
+  it('R12: a name with no plain letter gets its role, so engraving and bend never share a layer (laser-lagnavne-02)', async () => {
+    const { laserFileLayerName, laserBendLayers } = await import('./laserCleanup');
+    const out = { ...getDefaultLaserProfile().output, format: 'R12' as const };
+    expect(laserFileLayerName('雕刻', out, 'ENGRAVE')).toBe('ENGRAVE');
+    expect(laserFileLayerName('折弯', out)).toBe('BEND');
+    expect(laserFileLayerName('雕刻2', out, 'ENGRAVE')).toBe('__2');
+    expect(laserFileLayerName('雕刻', { ...out, format: 'R2000' }, 'ENGRAVE')).toBe('雕刻');
+    const { doc } = parseDxfForLaser(buildDxf({ layers: [{ name: '雕刻' }, { name: '折弯' }], entities: [
+      { t: 'LINE', layer: '雕刻', a: [0, 0], b: [10, 0] },
+      { t: 'LINE', layer: '折弯', a: [0, 5], b: [10, 5] },
+    ] }), 'zh.dxf');
+    const line = (layer: string) => ({ entity: doc.entities.find((e) => e.layer === layer)!, layer, aci: 7 });
+    expect(laserBendLayers([line('折弯')], out, [], [line('雕刻')]).map((l) => l.name)).toEqual(['BEND', 'ENGRAVE']);
+  });
 });
 
 describe('Engraved text on a layer named in another language is shown and can be kept (User Test r2)', () => {
