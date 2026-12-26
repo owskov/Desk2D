@@ -2692,6 +2692,24 @@ export function modelPlotExtents(doc: CadDocument, frozenLayers: readonly string
   return plotExtents(doc, doc.entities, { frozenLayers, bounds: (e) => pointMarkBBox(e, doc) });
 }
 
+/** What prints inside a picked plot window: each printed object's box cut to the window. Null when nothing prints there. */
+export function windowPlotExtents(doc: CadDocument, box: ReturnType<typeof emptyBBox>): ReturnType<typeof emptyBBox> | null {
+  let out: ReturnType<typeof emptyBBox> | null = null;
+  for (const e of doc.entities) {
+    const b = plotExtents(doc, [e], { bounds: (x) => pointMarkBBox(x, doc) });
+    if (!b) continue;
+    const minX = Math.max(b.minX, box.minX);
+    const maxX = Math.min(b.maxX, box.maxX);
+    const minY = Math.max(b.minY, box.minY);
+    const maxY = Math.min(b.maxY, box.maxY);
+    if (minX > maxX || minY > maxY) continue;
+    out = out
+      ? { minX: Math.min(out.minX, minX), minY: Math.min(out.minY, minY), maxX: Math.max(out.maxX, maxX), maxY: Math.max(out.maxY, maxY) }
+      : { minX, minY, maxX, maxY };
+  }
+  return out;
+}
+
 /** The model window of a sheet without viewports, in PDF points: inside the border, above the title block (or edge-to-edge in Full page mode). */
 export function layoutModelWindowPt(
   layout: Pick<LayoutConfig, 'paperSize' | 'orientation' | 'showTitleBlock' | 'pageMargin'>,

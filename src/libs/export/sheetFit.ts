@@ -1,5 +1,5 @@
-import { getActiveAnnotationScale, PAPER_SIZES_MM, plotExtents, resolvePlotArea, type CadDocument, type LayoutConfig, type PaperSizeName, type PlotAreaChoice } from '@core/index';
-import { layoutModelWindowPt, modelPlotExtents, PDF_PT_PER_MM, unitToMm } from './multiPagePdf';
+import { createId, getActiveAnnotationScale, PAPER_SIZES_MM, plotExtents, resolvePlotArea, type CadDocument, type LayoutConfig, type PaperSizeName, type PaperViewport, type PlotAreaChoice } from '@core/index';
+import { layoutModelWindowPt, modelPlotExtents, PDF_PT_PER_MM, unitToMm, windowPlotExtents } from './multiPagePdf';
 
 // Before a sheet is exported at a fixed scale: does the drawing fit inside the border and above the
 // title block, exactly where the PDF writer puts it? If not, which one-click change makes it fit?
@@ -45,6 +45,58 @@ function fits(ext: Extents, mmPerUnit: number, sheet: SheetChoice): boolean {
 }
 
 /**
+ * pdf-vindue-ark: what a picked window needs on paper. The PDF centres the window on the sheet and cuts at both the window
+ * and the sheet, so only printed objects inside the window can be cut off: measure them around the window's centre.
+ * A window with nothing in it is measured as it is.
+ */
+function windowNeedBox(doc: CadDocument, windowBox: Extents): Extents {
+  const inside = windowPlotExtents(doc, windowBox);
+  if (!inside) return windowBox;
+  const cx = (windowBox.minX + windowBox.maxX) / 2;
+  const cy = (windowBox.minY + windowBox.maxY) / 2;
+  const hw = Math.max(inside.maxX - cx, cx - inside.minX);
+  const hh = Math.max(inside.maxY - cy, cy - inside.minY);
+  return { minX: cx - hw, minY: cy - hh, maxX: cx + hw, maxY: cy + hh };
+}
+
+/**
+ * pdf-vindue-ark: the viewport a sheet gets from a window picked for the PDF, so the sheet shows exactly that window.
+ * It sits where the PDF puts the window (centred in the free area above the title block) at the chosen scale; a page
+ * fitted to the paper takes the largest standard scale at which the whole window fits. A window that is larger than
+ * the free area at a fixed scale is cut at its edge, as in the PDF, and the dialog's fit warning says so before.
+ */
+export function windowSheetViewport(
+  doc: CadDocument,
+  layout: Pick<LayoutConfig, 'paperSize' | 'orientation' | 'showTitleBlock' | 'pageMargin' | 'scale'>,
+  windowBox: Extents,
+): PaperViewport {
+  const r = layoutModelWindowPt(layout);
+  const area = { x: r.x / PDF_PT_PER_MM, y: r.y / PDF_PT_PER_MM, width: r.width / PDF_PT_PER_MM, height: r.height / PDF_PT_PER_MM };
+  const mmPerUnit = unitToMm(doc);
+  const winW = windowBox.maxX - windowBox.minX;
+  const winH = windowBox.maxY - windowBox.minY;
+  let scale = layout.scale;
+  if (!(scale > 0)) {
+    const need = Math.max((winW * mmPerUnit) / area.width, (winH * mmPerUnit) / area.height);
+    scale = STANDARD_SCALES.find((n) => n >= need * (1 - 1e-9)) ?? Math.ceil(need);
+  }
+  const k = mmPerUnit / scale;
+  const width = Math.min(area.width, winW * k);
+  const height = Math.min(area.height, winH * k);
+  return {
+    id: createId('vp'),
+    x: area.x + (area.width - width) / 2,
+    y: area.y + (area.height - height) / 2,
+    width,
+    height,
+    camera: { x: (windowBox.minX + windowBox.maxX) / 2, y: (windowBox.minY + windowBox.maxY) / 2, zoom: doc.camera?.zoom ?? 1 },
+    scale,
+    locked: false,
+    frozenLayers: [],
+  };
+}
+
+/**
  * Null when the sheet fits, when it is scaled to fit (scale 0), tiled, or framed by viewports
  * (a viewport frame is the user's own crop). Pass `extents` when checking several choices for one drawing.
  */
@@ -56,7 +108,7 @@ export function checkSheetFit(
 ): SheetFitIssue | null {
   if (!(layout.scale > 0) || layout.tiledPrint || (layout.viewports?.length ?? 0) > 0) return null;
   const { doc: areaDoc, windowBox } = resolvePlotArea(doc, plotArea);
-  const resolvedExtents = extents !== undefined ? extents : (windowBox ?? modelPlotExtents(areaDoc));
+  const resolvedExtents = extents !== undefined ? extents : windowBox ? windowNeedBox(areaDoc, windowBox) : modelPlotExtents(areaDoc);
   if (!resolvedExtents) return null;
   const mmPerUnit = unitToMm(areaDoc);
   if (fits(resolvedExtents, mmPerUnit, layout)) return null;

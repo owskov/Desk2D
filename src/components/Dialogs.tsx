@@ -115,6 +115,7 @@ import {
   plotPaperUnit,
   takesInchPaperSuggestion,
   resolveInitialPlotSource,
+  resolvePlotArea,
   resolveModelSelectionArea,
   type PlotSourceId,
 } from '@core/index';
@@ -127,7 +128,7 @@ import { applyLegibleDimScale, checkDimLegibility, formatPlotScaleText, MAX_PRIN
 import type { AssociativeArrayMeta } from '@core/index';
 import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, tableDefaultDecimalSeparator, UndoControlMode } from '@scripting/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
-import { checkSheetFit, computeTiledPdfGrid, modelPlotExtents, suggestInchPaper } from '@export/index';
+import { checkSheetFit, computeTiledPdfGrid, modelPlotExtents, suggestInchPaper, windowSheetViewport } from '@export/index';
 import { inspectNestExport, nestSheetsOnlyDoc } from '@cam/index';
 import { NestExportChoice } from './NestExportChoice';
 import { getRasterImageReadyRev, renderPlotPreview, subscribeRasterImageReady, type UxCanvasOverlay } from '@renderer/index';
@@ -1337,6 +1338,12 @@ const PlotModal: React.FC<{
     () => checkSheetFit(plotDoc, { paperSize: cfgPaper, orientation: cfgOrient, showTitleBlock: cfgTb, scale: cfgScale, tiledPrint: cfgTiled, viewports: cfgVps, pageMargin: cfgMargin }, plotExtents, effectivePlotArea),
     [plotDoc, plotExtents, cfgPaper, cfgOrient, cfgTb, cfgScale, cfgTiled, cfgVps, cfgMargin, effectivePlotArea],
   );
+  // pdf-vindue-ark: a sheet made from a picked window gets one viewport showing exactly that window at the chosen scale.
+  // Without a window (or for a tiled print) the sheet is saved as before.
+  const sheetWithPlotWindow = (): LayoutConfig => {
+    const windowBox = effectivePlotArea?.kind === 'window' && !cfg.tiledPrint ? resolvePlotArea(plotDoc, effectivePlotArea).windowBox : undefined;
+    return windowBox ? { ...cfg, viewports: [windowSheetViewport(plotDoc, cfg, windowBox)] } : cfg;
+  };
   const { paperEntities: cfgPaperEntities } = effectiveCfg;
   const printsNothing = useMemo(
     () => sheetPrintsNothing(plotDoc, { viewports: cfgVps, paperEntities: cfgPaperEntities, tiledPrint: cfgTiled }, effectivePlotArea),
@@ -2185,7 +2192,7 @@ const PlotModal: React.FC<{
           {tr("Cancel")}
         </button>
         {!isPureModelLayout(baseSheet) && (
-          <button type="button" className="btn-secondary" data-commit="" disabled={scaleInvalid} onClick={() => { saveSheet(cfg); onClose(); }}>
+          <button type="button" className="btn-secondary" data-commit="" disabled={scaleInvalid} onClick={() => { saveSheet(sheetWithPlotWindow()); onClose(); }}>
             {doc.layouts.length ? tr('Update Layout Sheet') : tr('Add Layout Sheet')}
           </button>
         )}
