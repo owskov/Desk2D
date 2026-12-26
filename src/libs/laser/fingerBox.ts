@@ -59,6 +59,7 @@ export type FingerBoxIssueCode =
   | 'kerf-too-wide'
   | 'too-many-fingers'
   | 'fingers-narrow'
+  | 'thin-material'
   | 'kerf-large';
 
 export interface FingerBoxIssue {
@@ -199,6 +200,7 @@ export function validateFingerBox(p: FingerBoxParams, units: CadUnit = 'mm'): Fi
   }
   if (issues.some((i) => i.severity === 'error')) return issues;
   const narrowest = Math.min(...bands.map(([, len]) => len / fingerCount(len, p.fingerWidth)));
+  if (t <= p.kerf) warn('thickness', 'thin-material');
   if (narrowest < t) warn('fingerWidth', 'fingers-narrow', { finger: narrowest, thickness: t });
   if (p.kerf > mmToUnits(0.5, units)) warn('kerf', 'kerf-large', { kerf: p.kerf, typicalMin: mmToUnits(0.05, units), typicalMax: mmToUnits(0.3, units) });
   return issues;

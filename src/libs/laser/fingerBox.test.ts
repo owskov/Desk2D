@@ -364,6 +364,13 @@ describe('FINGERBOX engine — layout, entities, NEST and DXF', () => {
 describe('FINGERBOX engine — validation', () => {
   const codes = (p: Partial<FingerBoxParams>) => validateFingerBox({ ...BASE, ...p }).map((i) => `${i.field}:${i.code}:${i.severity}`);
 
+  it('warns when the material is no thicker than the cut, in the drawing units', () => {
+    expect(codes({ thickness: 0.01 })).toContain('thickness:thin-material:warning');
+    expect(validateFingerBox({ ...defaultFingerBoxParams('in'), thickness: 0.006 }, 'in'))
+      .toContainEqual(expect.objectContaining({ field: 'thickness', code: 'thin-material' }));
+    expect(codes({ thickness: 0.21 })).toEqual([]);
+  });
+
   it('accepts the defaults in every unit', () => {
     for (const u of ['mm', 'cm', 'm', 'in', 'ft'] as const) {
       const r = buildFingerBox(defaultFingerBoxParams(u), u);
