@@ -61,7 +61,7 @@
     "feedbackTitle": "Report a Bug or Request a Feature — Desk2D",
     "feedbackDesc": "Submit a Desk2D bug report or feature request in seconds — attach a DWG, DXF, diagnostic ZIP or screenshot with zero account required.",
     "cookiesTitle": "Cookie & Privacy Policy — Desk2D",
-    "cookiesDesc": "How desk2d.com uses cookies and consent-based website analytics, and how the Desk2D app keeps your drawings 100% local on your device."
+    "cookiesDesc": "How desk2d.com counts daily totals without cookies, when it uses consent-based analytics, and how the Desk2D app keeps your drawings 100% local on your device."
   },
   "hero": {
     "eyebrowLive": "Desk2D {{release.version}} · Free 2D CAD · Zero subscription · Browser & Desktop",
@@ -498,14 +498,15 @@
     "busCopyPre": "Once released, your local copy will keep running without licence checks.",
     "busCopyDesktop": "Your downloaded desktop copy keeps running locally without licence checks.",
     "busCopyDemoOnly": "The browser build runs locally in your browser without licence checks and can be self-hosted or rebuilt from source.",
-    "privacyHeading": "Local CAD files. Consent-based website analytics.",
-    "privacySub": "Drawing files are processed locally. If you choose AI Chat in the desktop app, your selected provider may receive messages, images and drawing data. On desk2d.com, optional analytics cookies only activate if you accept them.",
+    "privacyHeading": "Local CAD files. Minimal website statistics.",
+    "privacySub": "Drawing files are processed locally. If you choose AI Chat in the desktop app, your selected provider may receive messages, images and drawing data. On desk2d.com, the server counts daily totals without cookies, and optional analytics cookies only activate if you accept them.",
     "privacySiteTitle": "This website",
     "privacySite": [
       "Uses a strictly necessary cookie (d2d_consent) to remember your cookie choice.",
-      "Only collects anonymous pageview and button-click statistics if you accept analytics — never before consent. The country is server-derived without storing your IP address.",
+      "Detailed statistics with a 30-minute session cookie (page language, screen size, referring site and clicks) only run if you accept analytics. The country is server-derived without storing your IP address.",
       "You can review details or change your consent choice anytime in our Cookie Policy."
     ],
+    "privacySiteCount": "Counts daily totals of page views, clicks on Launch App and Download, and a rough source (YouTube, Bilibili, Facebook, Google, other or direct) on the server, without cookies, IDs, IP addresses or a script. Links from our videos carry a label such as ?via=youtube. Pages opened with ?notrack=1 are not counted.",
     "privacyAppTitle": "The Desk2D app",
     "privacyApp": [
       "Opens, edits and exports drawings locally. Optional AI tools can share data with your provider. You can also choose to attach files to feedback.",
@@ -852,22 +853,29 @@
   "cookiesPage": {
     "tag": "Cookie & Privacy Policy",
     "title": "Cookie & Privacy Policy.",
-    "lede": "We keep tracking minimal, transparent and strictly consent-based on desk2d.com. Your CAD drawings inside Desk2D always remain 100% local on your own device.",
-    "updatedLabel": "Last updated: 2026-12-24",
+    "lede": "We keep measurement minimal and transparent on desk2d.com: cookie-free daily totals on the server, and more detailed statistics only with your consent. Your CAD drawings inside Desk2D always remain 100% local on your own device.",
+    "updatedLabel": "Last updated: 2026-12-26",
     "backHome": "← Back to overview",
     "statusHeading": "Your current cookie setting",
-    "statusPending": "Not chosen yet — analytics is currently OFF.",
+    "statusPending": "Not chosen yet — optional analytics is currently OFF.",
     "statusAccepted": "Analytics cookies: ACCEPTED (anonymous pageviews & button clicks active).",
     "statusDeclined": "Necessary only — analytics cookies are OFF.",
     "changeSettingsBtn": "Change cookie settings",
     "summaryHeading": "How we use cookies and analytics",
     "summaryItems": [
       "Strictly necessary cookies only store your cookie consent preference so we do not ask you on every page.",
-      "Statistics/analytics cookies and event beacons only run if you actively click 'Accept analytics'. Before consent — or if you choose 'Necessary only' — no analytics cookies or tracking beacons are sent.",
-      "We collect aggregate usage metrics (pages visited and their language, referring domain, viewport category, language switches, and clicks on Launch App, Download and YouTube video links) to improve desk2d.com. The country is server-derived without storing your IP address.",
+      "Statistics/analytics cookies and event beacons only run if you actively click 'Accept analytics'. Before consent — or if you choose 'Necessary only' — no analytics cookies or tracking beacons are sent; only the cookie-free daily totals described below are counted.",
+      "With your consent, we collect aggregate usage metrics (pages visited and their language, referring domain, viewport category, language switches, and clicks on Launch App, Download and YouTube video links) to improve desk2d.com. The country is server-derived without storing your IP address.",
       "Inside the Desk2D app (/app/ and desktop), zero cookies and zero user or device IDs are stored, and your drawings stay 100% local. An anonymous, ID-free daily usage and feature counter is on by default (at most one active-day ping per UTC calendar day with OS/platform, desktop app vs. browser, package type, CPU architecture, version, UI language, and server-derived country without IP storage, plus aggregated allowlisted counts of features, commands and how they are started (Ribbon, command line, shortcut, menu or Help), file formats, workflows, F1 Help and friction/error types, how often the built-in sample drawings are opened, and coarse workspace settings such as units, theme, Preview toggle, and drawing-size bucket — never drawings, filenames, or search text; can be disabled immediately with one click in Quick setup or Settings). Anonymous update statistics are a separate, optional opt-in in the Update dialog or Settings and are off by default; automatic and 1-click updates work without them. If you turn them on, each update start, completion or failure sends the old and new version, manual or automatic, OS, desktop app vs. browser, package type, CPU architecture, UI language, window size category and any error type. Country, region and time zone are server-derived without IP storage.",
       "Extended usage statistics are on by default when basic usage statistics are enabled. Turn both off in one click in Quick setup or by switching off basic usage statistics in Settings. You can also switch off extended statistics alone. Changes take effect immediately, even if you close Settings with Cancel. We store starting week, activity and milestones locally and retry unsent reports for up to seven days. To improve Desk2D we count active minutes, return visits, outcomes, saves, errors, window size ranges, platform and use of help, AI and MCP. We count activity, Preview and issues separately by package type and country without storing IP addresses. No drawings, messages or user or device IDs are included. Purpose and industry are optional one-time answers sent only if you choose “Save answers”. You cannot edit them afterwards. You can separately include industry in selected counts for the first 14 days, including earlier activity in that period. Turning statistics off immediately clears local counters and unsent reports without affecting functionality. Previously received counts remain.",
       "We never sell data, never use advertising pixels, and never track you across other websites."
+    ],
+    "siteCountHeading": "Cookie-free daily totals",
+    "siteCountItems": [
+      "Without asking for consent, our server counts how many times each page is opened per day, clicks on Launch App and on downloads, clicks to and from our Bilibili channel, and a rough source: YouTube, Bilibili, Facebook, Google, other or direct. Robots are counted separately.",
+      "The server works out the source from the address of the page you came from and throws that address away at once. Links in our videos and posts add a short label such as ?via=youtube to the address. It only names the channel, never you.",
+      "Nothing is stored in or read from your browser for this: no cookie, no local storage and no script. We do not keep your IP address, an ID, browser details, the full address you came from or the time of your visit, only one total per day.",
+      "Pages opened with ?notrack=1 are not counted."
     ],
     "tableHeading": "Cookies & browser storage used on desk2d.com",
     "tableCols": ["Name", "Provider", "Category", "Duration", "Purpose"],
@@ -915,12 +923,12 @@
   "cookieBanner": {
     "ariaLabel": "Cookie consent",
     "title": "Cookies & anonymous statistics",
-    "body": "We use a necessary cookie to remember your choice and optional anonymous analytics (first-party session & click stats) to understand which guides and downloads help users. CAD drawings always stay 100% local.",
+    "body": "We use a necessary cookie to remember your choice and optional anonymous analytics (first-party session & click stats) to understand which guides and downloads help users. Without cookies, the server only counts daily totals. CAD drawings always stay 100% local.",
     "policyLink": "Cookie Policy",
     "acceptBtn": "Accept analytics",
     "necessaryBtn": "Necessary only",
     "settingsTitle": "Cookie settings",
-    "settingsDesc": "Choose whether desk2d.com may collect anonymous statistics. You can change your choice at any time.",
+    "settingsDesc": "Choose whether desk2d.com may collect more detailed anonymous statistics. Cookie-free daily totals are counted either way. You can change your choice at any time.",
     "necessaryTitle": "Strictly necessary",
     "necessaryDesc": "Remembers your cookie choice (d2d_consent). Always active.",
     "necessaryBadge": "Always on",

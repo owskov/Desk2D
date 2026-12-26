@@ -94,7 +94,7 @@
   "lessons": {
     "heading": "在一张房间平面图上练习",
     "intro": "视频中显示的是 Desk2D 的英文界面。这三个 YouTube 视频目前没有中文配音或中文字幕。",
-    "after": "带中文配音的 Desk2D 视频可以在 <a href=\"https://space.bilibili.com/3747599385365764\" target=\"_blank\" rel=\"noopener\">Desk2D 的 Bilibili 频道 ↗</a> 观看。",
+    "after": "带中文配音的 Desk2D 视频可以在 <a href=\"/v/bilibili\" target=\"_blank\" rel=\"noopener\">Desk2D 的 Bilibili 频道 ↗</a> 观看。",
     "videos": [
       [
         "minute-draw",
@@ -125,7 +125,7 @@
     },
     {
       "question": "本页面会收集哪些数据？",
-      "answer": "<p>我们会保存你的 Cookie 偏好。如果你同意，我们会统计本页面的访问量，以及对“在浏览器中打开”、下载按钮和 YouTube 视频链接的点击。国家/地区由服务器判断，不会保存你的 IP 地址。你的图纸不包含在这些统计中。YouTube 和 Bilibili 链接会在其他网站中打开。</p><a href=\"/cookies/\" hreflang=\"en\">Cookie 政策（英文）</a>"
+      "answer": "<p data-site-count>即使你不同意，我们的服务器也会按天统计：每个页面被打开的次数、对“在浏览器中打开”和下载的点击、进入和离开我们 Bilibili 频道的点击，以及大致来源：YouTube、Bilibili、Facebook、Google、其他或直接访问。机器人单独统计。来源由服务器根据上一个页面的地址判断，该地址随即丢弃。我们视频中的链接会在地址中带有简短标记，例如 ?via=youtube，它只表示渠道，不代表你是谁。为此不会在你的浏览器中保存或读取任何内容：不使用 Cookie，也不使用脚本。我们不保存你的 IP 地址、任何 ID、浏览器信息、完整的来源地址或访问时间，只保存每天的总数。用 ?notrack=1 打开的页面不计入统计。</p><p>我们会保存你的 Cookie 偏好。如果你同意，我们会更详细地统计本页面的访问量，以及对“在浏览器中打开”、下载按钮和 YouTube 视频链接的点击。国家/地区由服务器判断，不会保存你的 IP 地址。你的图纸不包含在这些统计中。YouTube 和 Bilibili 链接会在其他网站中打开。</p><a href=\"/cookies/\" hreflang=\"en\">Cookie 政策（英文）</a>"
     }
   ],
   "footer": {
@@ -141,7 +141,7 @@
   "cookieBanner": {
     "ariaLabel": "Cookie 偏好",
     "title": "Cookie 偏好设置",
-    "body": "我们用 Cookie 保存你的选择。如果你同意，我们会统计访问和点击。",
+    "body": "我们用 Cookie 保存你的选择。如果你同意，我们会更详细地统计访问和点击。不使用 Cookie 时，服务器只统计每天的总数。",
     "policyLink": "Cookie 政策（英文）",
     "acceptBtn": "允许统计",
     "necessaryBtn": "仅限必要 Cookie",

@@ -6,6 +6,9 @@
 import { VIDEO_CHANNEL_URL, VIDEO_TARGETS } from './targets.js';
 
 const SLUG_RE = /^[a-z0-9-]+$/;
+// F-066: the Chinese page links to our Bilibili channel through /v/bilibili, so that click can be counted on
+// the server (website/lib/site-count.js). This one fixed address is the only target outside YouTube.
+export const BILIBILI_PROFILE_URL = 'https://space.bilibili.com/3747599385365764';
 const ALLOWED_YOUTUBE_HOSTS = new Set(['www.youtube.com', 'youtube.com', 'youtu.be']);
 
 export function isSafeYouTubeUrl(value) {
@@ -42,7 +45,8 @@ function baseHeaders() {
 }
 
 function handleRedirect(context, targets = VIDEO_TARGETS) {
-  const dest = resolveVideoTarget(context?.params?.slug, targets);
+  const slug = String(context?.params?.slug || '').trim().toLowerCase();
+  const dest = slug === 'bilibili' ? BILIBILI_PROFILE_URL : resolveVideoTarget(slug, targets);
   const fallback = resolveVideoTarget('channel', targets) || VIDEO_CHANNEL_URL;
   const headers = baseHeaders();
   headers.set('Location', dest || fallback);

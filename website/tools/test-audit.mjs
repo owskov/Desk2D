@@ -142,6 +142,51 @@ try {
   }
   fs.writeFileSync(enLocale, origEn);
 
+  // Cookie-free counting (F-073): the privacy texts and the counting must go out together. Each variant breaks
+  // one side only, and the build must refuse it.
+  {
+    const mw = path.join(work, 'functions', '_middleware.js');
+    const origMw = fs.readFileSync(mw, 'utf8');
+    const daLocale = path.join(work, 'content', 'locales', 'da.json');
+    const origDa = fs.readFileSync(daLocale, 'utf8');
+    const intro = path.join(work, 'content', 'intro', `${INTRO_LANGUAGES[0].path}.json`);
+    const origIntro = fs.readFileSync(intro, 'utf8');
+    const dropCookiePage = (text) => { const j = JSON.parse(text); delete j.cookiesPage.siteCountItems; delete j.cookiesPage.siteCountHeading; return JSON.stringify(j, null, 2); };
+    const dropPanel = (text) => { const j = JSON.parse(text); delete j.s6.privacySiteCount; return JSON.stringify(j, null, 2); };
+    const dropIntro = (text) => { const j = JSON.parse(text); for (const q of j.faq) q.answer = q.answer.replace(/<p data-site-count>[\s\S]*?<\/p>/, ''); return JSON.stringify(j, null, 2); };
+    const noVia = (text) => text.replaceAll('?via=youtube', 'a label');
+    const cases = [
+      ['counting without a text on the English cookie policy', () => { fs.writeFileSync(enLocale, dropCookiePage(origEn)); fs.writeFileSync(daLocale, dropCookiePage(origDa)); }, '/cookies/: the privacy text does not describe'],
+      ['counting without a text in the Danish privacy panel', () => { fs.writeFileSync(enLocale, dropPanel(origEn)); fs.writeFileSync(daLocale, dropPanel(origDa)); }, '/da/: the privacy text does not describe'],
+      [`counting without a text on /${INTRO_LANGUAGES[0].path}/`, () => fs.writeFileSync(intro, dropIntro(origIntro)), `/${INTRO_LANGUAGES[0].path}/: the privacy text does not describe`],
+      ['counting text that no longer names ?via=', () => { fs.writeFileSync(enLocale, noVia(origEn)); fs.writeFileSync(daLocale, noVia(origDa)); }, 'must name the ?via= label'],
+      ['text about counting, but no counting', () => fs.rmSync(mw), 'but nothing counts'],
+      ['a Functions folder missing from _routes.json', () => { fs.mkdirSync(path.join(work, 'functions', 'extra'), { recursive: true }); fs.writeFileSync(path.join(work, 'functions', 'extra', 'index.js'), 'export const onRequest = () => new Response("x");\n'); }, 'functions/extra is not routed'],
+    ];
+    for (const [name, breakIt, word] of cases) {
+      breakIt();
+      const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+      const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes(word)) || '';
+      console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: ${name}${reason ? ` — ${reason.trim().slice(0, 110)}` : ''}`);
+      if (r.status === 0 || !reason) ok = false;
+      fs.writeFileSync(enLocale, origEn);
+      fs.writeFileSync(daLocale, origDa);
+      fs.writeFileSync(intro, origIntro);
+      fs.writeFileSync(mw, origMw);
+      fs.rmSync(path.join(work, 'functions', 'extra'), { recursive: true, force: true });
+    }
+    // The real build: Functions run only for pages and our own links, never for the app or files
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const routesFile = path.join(work, 'dist', '_routes.json');
+    const routes = r.status === 0 && fs.existsSync(routesFile) ? JSON.parse(fs.readFileSync(routesFile, 'utf8')) : null;
+    const routesOk = routes && routes.include.includes('/') && routes.include.includes('/da/') && routes.include.includes('/go/*') && routes.include.includes('/start/')
+      && !routes.include.some((p) => p === '/*' || p.startsWith('/app') || p.startsWith('/assets') || p.startsWith('/media'));
+    const redirects = r.status === 0 ? fs.readFileSync(path.join(work, 'dist', '_redirects'), 'utf8') : '';
+    const fallbackOk = /^\/start\/ \/app\/ 302$/m.test(redirects);
+    console.log(`${routesOk && fallbackOk ? '✔ verified' : '✖ FAILED'}: _routes.json keeps /app/ and files static (${routes ? routes.include.length : 0} routed paths); _redirects sends /start/ to /app/ without Functions`);
+    if (!routesOk || !fallbackOk) ok = false;
+  }
+
   // Truth & Go-Live Gate variants
   const cfgPath = path.join(work, 'site.config.json');
   const origCfg = fs.readFileSync(cfgPath, 'utf8');

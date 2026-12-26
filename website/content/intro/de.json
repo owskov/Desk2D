@@ -125,7 +125,7 @@
     },
     {
       "question": "Welche Daten erfasst diese Seite?",
-      "answer": "<p>Wir speichern Ihre Cookie-Auswahl. Wenn Sie zustimmen, messen wir die Besuche dieser Seite und die Klicks auf „Im Browser öffnen“, den Download und die Videolinks. Der Server ermittelt das Land, ohne Ihre IP-Adresse zu speichern. Ihre Zeichnungen gehören nicht zu dieser Statistik. YouTube-Links öffnen eine andere Website.</p><a href=\"/cookies/\" hreflang=\"en\">Cookie-Richtlinie (Englisch)</a>"
+      "answer": "<p data-site-count>Auch ohne Ihre Zustimmung zählt unser Server pro Tag, wie oft jede Seite aufgerufen wird, die Klicks auf „Im Browser öffnen“ und auf den Download, Klicks zu und von unserem Bilibili-Kanal sowie eine grobe Quelle: YouTube, Bilibili, Facebook, Google, andere oder direkt. Roboter werden getrennt gezählt. Die Quelle ermittelt der Server aus der Adresse der vorherigen Seite und verwirft diese Adresse sofort. Links in unseren Videos tragen eine kurze Kennung wie ?via=youtube, die nur den Kanal nennt, nie Sie. Dafür wird nichts in Ihrem Browser gespeichert oder gelesen: kein Cookie und kein Skript. Wir speichern weder Ihre IP-Adresse noch eine ID, Browserangaben, die vollständige Herkunftsadresse oder den Zeitpunkt Ihres Besuchs, nur eine Summe pro Tag. Seiten mit ?notrack=1 werden nicht gezählt.</p><p>Wir speichern Ihre Cookie-Auswahl. Wenn Sie zustimmen, messen wir genauer: die Besuche dieser Seite und die Klicks auf „Im Browser öffnen“, den Download und die Videolinks. Der Server ermittelt das Land, ohne Ihre IP-Adresse zu speichern. Ihre Zeichnungen gehören nicht zu dieser Statistik. YouTube-Links öffnen eine andere Website.</p><a href=\"/cookies/\" hreflang=\"en\">Cookie-Richtlinie (Englisch)</a>"
     }
   ],
   "footer": {
@@ -141,7 +141,7 @@
   "cookieBanner": {
     "ariaLabel": "Cookie-Auswahl",
     "title": "Ihre Cookie-Auswahl",
-    "body": "Wir speichern Ihre Auswahl in einem Cookie. Wenn Sie zustimmen, messen wir Besuche und Klicks.",
+    "body": "Wir speichern Ihre Auswahl in einem Cookie. Wenn Sie zustimmen, messen wir Besuche und Klicks genauer. Ohne Cookies zählt der Server nur Tagessummen.",
     "policyLink": "Cookie-Richtlinie (Englisch)",
     "acceptBtn": "Statistik erlauben",
     "necessaryBtn": "Nur notwendige Cookies",

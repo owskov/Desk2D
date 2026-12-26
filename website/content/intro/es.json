@@ -125,7 +125,7 @@
     },
     {
       "question": "¿Qué datos recoge esta página?",
-      "answer": "<p>Guardamos su preferencia de cookies. Si da su consentimiento, medimos las visitas a esta página y los clics en «Abrir en el navegador», en la descarga y en los enlaces a los vídeos. El servidor determina el país sin guardar su dirección IP. Sus dibujos no forman parte de estas estadísticas. Los enlaces de YouTube se abren en otro sitio web.</p><a href=\"/cookies/\" hreflang=\"en\">Política de cookies (en inglés)</a>"
+      "answer": "<p data-site-count>Aunque no dé su consentimiento, nuestro servidor cuenta cada día cuántas veces se abre cada página, los clics en «Abrir en el navegador» y en la descarga, los clics hacia y desde nuestro canal de Bilibili y una fuente aproximada: YouTube, Bilibili, Facebook, Google, otra o directa. Los robots se cuentan aparte. El servidor deduce la fuente a partir de la dirección de la página anterior y la descarta al instante. Los enlaces de nuestros vídeos llevan una etiqueta corta como ?via=youtube, que solo indica el canal, nunca quién es usted. Para ello no se guarda ni se lee nada en su navegador: ni cookies ni scripts. No guardamos su dirección IP, ningún identificador, datos del navegador, la dirección completa de procedencia ni la hora de su visita, solo un total por día. Las páginas abiertas con ?notrack=1 no se cuentan.</p><p>Guardamos su preferencia de cookies. Si da su consentimiento, medimos con más detalle las visitas a esta página y los clics en «Abrir en el navegador», en la descarga y en los enlaces a los vídeos. El servidor determina el país sin guardar su dirección IP. Sus dibujos no forman parte de estas estadísticas. Los enlaces de YouTube se abren en otro sitio web.</p><a href=\"/cookies/\" hreflang=\"en\">Política de cookies (en inglés)</a>"
     }
   ],
   "footer": {
@@ -141,7 +141,7 @@
   "cookieBanner": {
     "ariaLabel": "Preferencia de cookies",
     "title": "Su preferencia de cookies",
-    "body": "Guardamos su elección en una cookie. Si da su consentimiento, medimos visitas y clics.",
+    "body": "Guardamos su elección en una cookie. Si da su consentimiento, medimos visitas y clics con más detalle. Sin cookies, el servidor solo cuenta totales diarios.",
     "policyLink": "Política de cookies (en inglés)",
     "acceptBtn": "Permitir estadísticas",
     "necessaryBtn": "Solo necesarias",

@@ -5,8 +5,10 @@ import assert from 'node:assert/strict';
 import { onRequest, resolveCampaignTarget } from '../functions/go/[slug].js';
 import { CAMPAIGN_TARGETS, youtubeLanguageTarget } from '../functions/go/targets.js';
 
-const call = (slug, method = 'GET') =>
-  onRequest({ request: new Request(`https://desk2d.com/go/${slug}`, { method }), params: { slug } });
+const call = (slug, method = 'GET', query = '') =>
+  onRequest({ request: new Request(`https://desk2d.com/go/${slug}${query}`, { method }), params: { slug } });
+// A known link lands on its page with one coarse channel label (?via=…); only the page part is compared here.
+const pathOf = (res) => (res.headers.get('Location') || '').split('?')[0];
 
 // 1) Every configured slug resolves to a same-site path
 for (const [slug, dest] of Object.entries(CAMPAIGN_TARGETS)) {
@@ -19,7 +21,7 @@ for (const [slug, dest] of Object.entries(CAMPAIGN_TARGETS)) {
 for (const method of ['GET', 'HEAD']) {
   const res = call('fb-laser', method);
   assert.equal(res.status, 302);
-  assert.equal(res.headers.get('Location'), '/da/');
+  assert.equal(res.headers.get('Location'), '/da/?via=facebook');
   assert.equal(res.headers.get('Set-Cookie'), null);
   assert.equal(res.headers.get('Referrer-Policy'), 'no-referrer');
   assert.equal(res.headers.get('CDN-Cache-Control'), 'no-store');
@@ -57,10 +59,10 @@ assert.equal(resolveCampaignTarget('x', { x: '/../etc' }), null);
   })) {
     const res = call(slug);
     assert.equal(res.status, 302);
-    assert.equal(res.headers.get('Location'), dest, `${slug} must redirect to ${dest}`);
+    assert.equal(res.headers.get('Location'), `${dest}?via=youtube`, `${slug} must redirect to ${dest}`);
     assert.equal(res.headers.get('Set-Cookie'), null);
   }
-  assert.equal(call('YT-Sample2-ZH').headers.get('Location'), '/zh/');
+  assert.equal(call('YT-Sample2-ZH').headers.get('Location'), '/zh/?via=youtube');
   // Anything else unlisted keeps falling back to the home page
   for (const slug of [
     'yt-example-command-guide', 'yt-sample2-en', 'yt-test-probe-zh', 'yt-test-probe-x-da',
@@ -81,9 +83,11 @@ assert.equal(resolveCampaignTarget('x', { x: '/../etc' }), null);
 {
   const res = call('bili');
   assert.equal(res.status, 302);
-  assert.equal(res.headers.get('Location'), '/zh/');
+  assert.equal(res.headers.get('Location'), '/zh/?via=bilibili');
   assert.equal(res.headers.get('Set-Cookie'), null);
-  assert.equal(call('BILI').headers.get('Location'), '/zh/');
+  assert.equal(call('BILI').headers.get('Location'), '/zh/?via=bilibili');
+  // F-066: the link on our Bilibili profile page
+  assert.equal(call('bili-profil').headers.get('Location'), '/zh/?via=bilibili');
 }
 
 // 7) Existing English and Danish links keep their targets
@@ -92,17 +96,43 @@ for (const [slug, dest] of Object.entries({
   'yt-gasket-pin': '/', 'yt-pin': '/', 'yt-channel-da': '/da/', 'yt-app': '/app/', 'yt-app-da': '/app/',
   'yt-test-probe': '/', 'fb-laser': '/da/', 'ext-reddit-cad-da': '/da/', 'linkedin': '/', 'github': '/',
 })) {
-  assert.equal(call(slug).headers.get('Location'), dest, `${slug} must still lead to ${dest}`);
+  assert.equal(pathOf(call(slug)), dest, `${slug} must still lead to ${dest}`);
 }
 for (const [slug, dest] of Object.entries(CAMPAIGN_TARGETS)) {
-  if (slug === 'bili') continue;
+  if (slug === 'bili' || slug === 'bili-profil') continue;
   assert.notEqual(dest, '/zh/', `${slug} is not a Chinese link`);
 }
 // A listed slug keeps its own target even when it looks like a language variant
 assert.equal(resolveCampaignTarget('yt-app-da'), '/app/');
 assert.equal(resolveCampaignTarget('yt-test-probe-da'), '/da/');
 
-// 8) Other methods are refused
+// 8) The channel label is one of four fixed words and never carries the slug, an ID or anything from the request
+{
+  const seen = new Set();
+  for (const slug of Object.keys(CAMPAIGN_TARGETS)) {
+    const location = call(slug, 'GET', '?id=123&utm_source=x&ref=abc').headers.get('Location');
+    assert.ok(location.startsWith('/'), `${slug} stays on our own site`);
+    const query = location.includes('?') ? location.slice(location.indexOf('?') + 1) : '';
+    const params = new URLSearchParams(query);
+    for (const key of params.keys()) assert.ok(['via', 'notrack'].includes(key), `${slug}: unexpected ${key} in ${location}`);
+    assert.ok(!/123|abc|utm/.test(location), `${slug}: nothing from the request is passed on (${location})`);
+    if (params.has('via')) seen.add(params.get('via'));
+  }
+  assert.deepEqual([...seen].sort(), ['bilibili', 'facebook', 'other', 'youtube']);
+  for (const [slug, via] of Object.entries({ 'yt-tour': 'youtube', 'fb': 'facebook', 'fb-tl': 'facebook', 'bili': 'bilibili',
+    'ext-reddit-cad': 'other', 'linkedin': 'other', 'github': 'other' })) {
+    assert.equal(new URLSearchParams(call(slug).headers.get('Location').split('?')[1]).get('via'), via, `${slug} is ${via}`);
+  }
+  // The test probe (#60) and links straight into the app carry no label
+  assert.equal(call('yt-test-probe').headers.get('Location'), '/');
+  assert.equal(call('yt-app').headers.get('Location'), '/app/');
+  // ?notrack=1 is passed on, so the landing page is not counted either
+  assert.equal(call('yt-tour', 'GET', '?notrack=1').headers.get('Location'), '/?via=youtube&notrack=1');
+  assert.equal(call('yt-app', 'GET', '?notrack').headers.get('Location'), '/app/?notrack=1');
+  assert.equal(call('nope', 'GET', '?notrack=1').headers.get('Location'), '/');
+}
+
+// 9) Other methods are refused
 {
   const res = call('yt', 'POST');
   assert.equal(res.status, 405);
