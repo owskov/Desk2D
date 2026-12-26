@@ -112,6 +112,8 @@ describe('hatch size on paper (skravering-maal-i-mm-01)', () => {
     expect(hatchPaperToDrawing(0.125, 48, 'ft')).toBeCloseTo(0.5, 12);
     expect(hatchPaperToDrawing(0.125, 48, 'in')).toBeCloseTo(6, 12);
     expect(hatchDrawingToPaper(6, 48, 'in')).toBeCloseTo(0.125, 12);
+    // The scale saved in the drawing is a clean number, not 1.1999999999999997.
+    expect(hatchScaleForSize('ANSI31', hatchPaperToDrawing(0.125, 48, 'in'))).toBe(1.2);
   });
 
   it('offers common sheet scales and always the drawing’s own one', () => {

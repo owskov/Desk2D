@@ -45,7 +45,8 @@ export function hatchSizeForScale(pattern: HatchPatternName, scale: number): num
 /** The hatch scale that gives the pattern `size` drawing units, or null when it has no single size. */
 export function hatchScaleForSize(pattern: HatchPatternName, size: number): number | null {
   const s = hatchPatternSize(pattern);
-  return s && positive(size) ? size / s.size : null;
+  // 12 significant digits: 1/8" at 1:48 is stored as 1.2, not 1.1999999999999997, in F2D, DXF and DWG.
+  return s && positive(size) ? Number((size / s.size).toPrecision(12)) : null;
 }
 
 /** Paper is measured in mm for metric drawings and in inches for inch and foot drawings. */
