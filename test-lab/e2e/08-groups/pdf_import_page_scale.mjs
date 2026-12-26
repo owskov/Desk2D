@@ -236,6 +236,12 @@ export default {
         await importPdf(locked);
         await page.waitForFunction(() => /protected with a password/.test(document.querySelector('[data-testid="file-notice"]')?.textContent ?? ''), null, { timeout: 10000 });
         assert(await dialog.count() === 0 && await tabs() === before, 'A password PDF opens no window and no tab');
+        // pdf-import-side-02: an ordinary notice still hides after 7 s (only Calibrate Scale, Export sheets only and the
+        // out-of-date kerf notice stay). Waited for, not timed to the millisecond.
+        const shownAt = Date.now();
+        await page.waitForFunction(() => !/protected with a password/.test(document.querySelector('[data-testid="file-notice"]')?.textContent ?? ''), null, { timeout: 15000 });
+        const hidMs = Date.now() - shownAt;
+        assert(hidMs > 5000, `The password notice must stay readable for about 7 s, it hid after ${hidMs} ms`);
         await importPdf(blank);
         await dialog.waitFor({ state: 'visible', timeout: 15000 });
         const note = page.getByTestId('pdf-import-scale-note');
@@ -254,7 +260,7 @@ export default {
         await page.keyboard.press('Escape');
         await dialog.waitFor({ state: 'hidden', timeout: 5000 });
         assert(await tabs() === before, 'Nothing imported');
-        return `Password: notice; empty: Close only; 60 pages: window in ${openMs} ms without "All pages"`;
+        return `Password: notice, hid after ${Math.round(hidMs / 100) / 10} s; empty: Close only; 60 pages: window in ${openMs} ms without "All pages"`;
       });
 
       await recordStep('Underlays point to the calibration', 'Insert > PDF Attach, Insert > Image > notice > Calibrate Scale', 'One click starts CALIBRATE on the underlay', async () => {
