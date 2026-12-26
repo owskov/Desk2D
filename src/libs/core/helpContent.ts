@@ -871,6 +871,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Cut List (CUTLIST) — when planning material: choose material and thickness, then click where to place the table. Holes inside a panel are counted for that panel, and open outlines get a one-click Geometry Doctor fix. Name parts and set quantity and grain direction in the Properties panel (Cut list part).',
     ],
     tips: [
+      'Choose a corner, the center or drawing zero. Check XY travel and the numbered paths. Green marks show tabs. For large through cutouts, choose two tabs or explicitly allow loose pieces.',
       'Always dry-run new G-code above the sheet (Z raised) before the first real cut, and check zero point, feed and spindle speed for your material.',
       'G-code is written in mm (G21) for metric drawings and in inches (G20) for inch drawings, with a controller-safe header comment at the top listing the tool, diameter, cut depth, pass count and unit. Without controller radius compensation, closed contours always cut in fixed climb-milling direction (clockwise outer profiles, counter-clockwise inner holes; conventional when right-side compensation is selected) without changing the drawing.',
       'Order matters: clean → dog-bones → kerf → G-code. Dog-bones added after the kerf step make the kerf toolpaths out of date (Studio blocks export until you apply the kerf again); G-code before the kerf cuts parts half a kerf too small.',

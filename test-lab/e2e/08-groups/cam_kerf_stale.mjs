@@ -491,6 +491,43 @@ export default {
         return `"${said}"`;
       });
 
+      await recordStep('G · CNC after moving a cutout', 'Move hole › reject old paths › recalculate › center zero › tabs › review travel', 'Fresh numbered cuts, bridges and limits in the approved program', async () => {
+        await openDxf('moved-cutout.dxf', plateDxf(160, 100, 50, 4));
+        await openCam();
+        await page.getByTestId('cam-scope-all').check();
+        await setKerf(3);
+        await applyKerf();
+        await closeCam();
+        await move(await hole(25), 5, 0);
+        await openCam();
+        const save = () => page.getByTestId('cam-export-gcode').click();
+        await noDownload(save, 'G-code with a stale hole path');
+        assert(/out of date|changed|update|again/i.test(await camMsg()), 'G-code should explain the stale path');
+        await applyKerf();
+        await page.getByTestId('cam-work-zero').selectOption('center');
+        await page.getByTestId('cam-hold-inner').click();
+        await page.getByTestId('cam-simulate').click();
+        const preview = page.getByTestId('cam-toolpath-preview');
+        await preview.getByTestId('cam-axes').waitFor();
+        const order = await preview.locator('[data-path] text').allTextContents();
+        assert(order.join() === '1,2' && await preview.locator('[data-tab]').count() > 0, 'simulation shows two numbered paths and tabs');
+        await page.getByTestId('cam-confirm-tool-depth').check();
+        await noDownload(save, 'unreviewed travel outside the stock');
+        const travel = page.getByTestId('cam-check-travel');
+        assert(await travel.evaluate(e => e === document.activeElement), 'travel warning should receive focus');
+        await travel.check();
+        const nc = (await download(save)).bytes.toString('utf8');
+        assert(nc.includes('XY zero: center') && nc.includes('Path 1 (Inner Cutout)') && nc.includes('Path 2 (Outer Profile)'), 'center origin and cut order in G-code');
+        const [inner, outer] = nc.split('Path 2 (Outer Profile)');
+        assert(inner.includes('Holding tab') && outer.includes('Holding tab'), 'both pieces have bridges');
+        // Original center (80,50), moved circle (85,50), compensated radius 23.5.
+        const points = [...inner.matchAll(/^G[0123] X([0-9.-]+) Y([0-9.-]+)/gm)];
+        assert(points.length > 2 && points.every(([, x, y]) => Math.abs(Math.hypot(+x - 5, +y) - 23.5) < 0.02), 'only the moved cutout was machined');
+        assert(outer.includes('X-81.5') && outer.includes('X81.5') && outer.includes('Y-51.5') && outer.includes('Y51.5'), 'centered limits after compensation');
+        await closeCam();
+        return 'stale cut blocked, new center X5 Y0, travel ±81.5 × ±51.5 mm';
+      });
+
       assert(freshDxf !== null, 'step A ran');
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`);

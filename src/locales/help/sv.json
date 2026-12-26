@@ -1262,6 +1262,7 @@
         "Kaplista (CUTLIST) — vid materialplanering: välj material och tjocklek och klicka sedan där tabellen ska placeras. Hål inuti en skiva räknas till den skivan, och öppna konturer får en 1-klicksfix via Geometridoktor. Namnge detaljer och ange antal samt fiberriktning i panelen Egenskaper (Kaplistedetalj)."
       ],
       "tips": [
+        "Välj ett hörn, mitten eller ritningens nollpunkt. Kontrollera XY-rörelsen och de numrerade banorna. Grönt visar fästbryggor. Välj två bryggor eller tillåt lösa bitar vid stora genomgående utskärningar.",
         "Torrkör alltid ny G-kod ovanför skivan (upphöjt Z) före det första riktiga snittet och kontrollera nollpunkt, matning och spindelvarvtal för ditt material.",
         "G-kod skrivs i mm (G21) för metriska ritningar och i tum (G20) för tumritningar, med en styrsystemsäker kommentar överst med verktyg, diameter, skärdjup, antal passeringar och enhet. Utan radiekompensering i styrsystemet fräses slutna konturer alltid i fast medfräsningsriktning (ytterkontur medurs, hål moturs; motfräsning när högerkompensering väljs) utan att ritningen ändras.",
         "Ordningen spelar roll: rensa → hörnfrigångar → snittbredd → G-kod. Hörnfrigångar som läggs till efter snittbreddssteget gör snittbreddsbanorna inaktuella (Studion blockerar export tills du förskjuter snittbredden igen); G-kod före snittbredd gör detaljer en halv snittbredd för små.",
