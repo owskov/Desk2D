@@ -1,7 +1,7 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CadUnit } from '@core/index';
 import { importSvgToCadDocument, type SvgImportResult } from '@export/svgImporter';
-import { SVG_SKIPPED_LABELS, SVG_SUMMARY_IMPORTED, SVG_SUMMARY_NOT_IMPORTED, SVG_SUMMARY_TEXTS } from '@export/svgImportLabels';
+import { SVG_SKIPPED_LABELS, svgImportedTemplate, SVG_SUMMARY_NOT_IMPORTED, SVG_SUMMARY_TEXTS } from '@export/svgImportLabels';
 import { useUiI18n } from './UiLanguageContext';
 
 /** What the user chose for one SVG file: the dpi for files without a physical size and a uniform scale factor. */
@@ -199,7 +199,7 @@ export function svgImportSummary(
 ): string[] {
   const nf = (v: number) => v.toLocaleString(locale, { maximumFractionDigits: 2, useGrouping: false });
   const list = SVG_SKIPPED_LABELS.filter(([key]) => res.skipped[key] > 0).map(([key, label]) => `${tr(label)}: ${res.skipped[key]}`);
-  const lines = [trFmt(SVG_SUMMARY_IMPORTED, {
+  const lines = [trFmt(svgImportedTemplate(res.entityCount), {
     count: res.entityCount, width: nf(res.sizeMm.width), height: nf(res.sizeMm.height),
   })];
   if (list.length > 0) lines.push(trFmt(SVG_SUMMARY_NOT_IMPORTED, { list: list.join(', ') }));

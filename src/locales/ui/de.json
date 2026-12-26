@@ -10611,5 +10611,6 @@
   "Object Count": "Objektanzahl",
   "field::Sheet name": "Planname",
   "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Der Layer \"{layer}\" wurde im Ansichtsfenster {viewport} auf \"{sheet}\" ausgeblendet gehalten, weil \"{xrefLayer}\" dort ausgeblendet war. Drücken Sie Ctrl+Z zum Rückgängigmachen oder verwenden Sie VPLAYER zum Ändern.",
-  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Der Layer \"{layer}\" blieb im Ansichtsfenster {viewport} auf \"{sheet}\" ausgeblendet, sodass Objekte aus \"{xrefLayer}\" dort ebenfalls ausgeblendet sind. Drücken Sie Ctrl+Z zum Rückgängigmachen oder verwenden Sie VPLAYER zum Ändern."
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Der Layer \"{layer}\" blieb im Ansichtsfenster {viewport} auf \"{sheet}\" ausgeblendet, sodass Objekte aus \"{xrefLayer}\" dort ebenfalls ausgeblendet sind. Drücken Sie Ctrl+Z zum Rückgängigmachen oder verwenden Sie VPLAYER zum Ändern.",
+  "SVG imported: {count} object, {width} × {height} mm.": "SVG importiert: {count} Objekt, {width} × {height} mm."
 }
