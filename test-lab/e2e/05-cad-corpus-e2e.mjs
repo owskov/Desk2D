@@ -483,10 +483,15 @@ async function runBrowserUiCheck(browser, baseUrl, file) {
     // MANDATORY DXF round-trip export gate on every eligible positive drawing (1 <= totalEntities <= 15,000)
     let dxfExportBytes = null;
     if (totalEntities > 0 && totalEntities <= 15000) {
-      const [dl] = await Promise.all([
-        page.waitForEvent('download', { timeout: process.env.CI ? 60000 : 15000 }).catch(() => null),
-        submitCli(page, 'DXFOUT'),
-      ]);
+      const timeout = process.env.CI ? 60000 : 15000;
+      const download = page.waitForEvent('download', { timeout }).catch(() => null);
+      await submitCli(page, 'DXFOUT');
+      // These two public samples link image.JPG. Only accept the linked-image copy question.
+      if (file.id === 'pub-dwg-ac1032-r2018-ac1032-sample' || file.id === 'pub-dxf-binary_dxf-r2018-ac1032-binary') {
+        const question = page.getByTestId('confirm-dialog').filter({ hasText: 'The image image.JPG is saved as a link' });
+        await question.getByRole('button', { name: 'Create DXF copy', exact: true }).click({ timeout });
+      }
+      const dl = await download;
       const p = dl ? await dl.path() : null;
       dxfExportBytes = p && fs.existsSync(p) ? fs.statSync(p).size : 0;
       if (!dl || !dxfExportBytes || dxfExportBytes <= 0) {
