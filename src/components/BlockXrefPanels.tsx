@@ -1,3 +1,4 @@
+import { isSurfaceFinish } from '@core/surfaceFinish';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   attributeDefKeys,
@@ -94,6 +95,7 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
   onDirtyChange,
 }) => {
   const { tr, trFmt } = useUiI18n();
+  const surface = isSurfaceFinish(doc.blocks[insert.blockName]);
   const ownRows = useMemo(() => getInsertAttributeRows(insert, doc), [insert, doc]);
   const rows: readonly (InsertAttributeRowLike)[] = sharedRows ?? ownRows;
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -158,7 +160,7 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
         <React.Fragment key={r.tag}>
         <div className="prop-row">
           <label htmlFor={`attv-${insert.id}-${idx}`} title={r.prompt || r.name}>
-            {r.name}
+            {surface && r.tag === 'ROUGHNESS' ? tr('Roughness') : surface && r.tag === 'PROCESS' ? tr('Process (optional)') : r.name}
             {r.invisible ? ' (hidden)' : ''}
             {r.extra ? tr(" (no field in block)") : ''}
             {r.constant ? tr(" (constant)") : ''}
@@ -171,7 +173,7 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
             disabled={disabled || r.constant}
             title={r.constant ? tr("A constant field has the same value on every copy. Change it in the block.") : undefined}
             data-testid={`attr-value-${r.tag}`}
-            placeholder={r.varies ? tr("Different values") : r.prompt || r.defaultValue}
+            placeholder={r.varies ? tr("Different values") : surface && r.tag === 'PROCESS' ? '' : r.prompt || r.defaultValue}
             data-varies={r.varies ? 'true' : undefined}
             aria-describedby={r.varies ? `attv-${insert.id}-${idx}-varies` : undefined}
             value={drafts[r.tag] ?? r.value}

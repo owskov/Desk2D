@@ -1,3 +1,4 @@
+import { isSurfaceFinish } from '@core/surfaceFinish';
 import { createDefaultSettings } from '@core/types';
 import { appendWall } from '@core/wallJoints';
 import { isMutantActive } from '@core/testHooks';
@@ -5159,7 +5160,9 @@ function handleCommandPointInner(
     const placedCount = (state.step ?? 0) + 1;
     const pendingDef = state.pendingBlockDef;
     // insert-feltvaerdier-01: the first copy has the dialog's values; each further copy gets a value box at it.
-    const askNow = Boolean(state.blockValues?.ask) && placedCount > 1 && perCopyBlockFields(blockDef).length > 0;
+    const surface = state.fromSymbolLibrary && isSurfaceFinish(blockDef);
+    const blockValues = state.blockValues ?? (surface ? { ask: true, values: {} } : undefined);
+    const askNow = blockValues?.ask && (surface || placedCount > 1) && perCopyBlockFields(blockDef).length > 0;
     const extraDefs = state.pendingBlockDefs;
     const extraLayers = state.pendingLayers;
     const placement = state.fromSymbolLibrary ? openingPlacement(doc, ins, blockDef) : undefined;
@@ -5185,6 +5188,7 @@ function handleCommandPointInner(
       nextState: {
         ...state,
         step: placedCount,
+        blockValues,
         mode: askNow ? PLACEBLOCK_FIELD_VALUES : 'PLACE',
         entityIds: askNow ? [ins.id] : undefined,
         basePoint: worldPt,

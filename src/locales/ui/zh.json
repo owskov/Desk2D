@@ -8517,6 +8517,8 @@
   "symbol::3-Seat Lounge Sofa": "三人沙发",
   "symbol::Compass North Arrow": "指北针",
   "symbol::Radial Ball Bearing": "径向球轴承",
+  "Roughness": "粗糙度",
+  "Process (optional)": "加工方法（可选）",
   "symbol::ISO Surface Finish Symbol": "ISO 表面粗糙度符号",
   "symbol::Fillet Weld Symbol": "角焊缝符号",
   "symbol::Duplex Wall Outlet": "双联插座",

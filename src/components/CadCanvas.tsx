@@ -1,3 +1,4 @@
+import { isSurfaceFinish } from '@core/surfaceFinish';
 import { fitDockedCamera, keepWholeOnShrink } from '../libs/ui/fitAroundPanels';
 import { clampModelZoom, extentsCamera, fitViewToBox } from '@core/viewLimits';
 import { filletBannerSlot, type BannerSlot } from '../libs/ui/commandBannerSlot';
@@ -4178,6 +4179,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             height={size.height}
             copyNumber={activeCommand.step}
             fields={fields}
+            surfaceSeparator={isSurfaceFinish(doc.blocks[ins.blockName]) ? doc.dimStyle.decimalSeparator ?? '.' : undefined}
             values={ins.attributes ?? {}}
             onSubmit={onPlaceFieldValues}
             onDraft={onPlaceFieldDraft}

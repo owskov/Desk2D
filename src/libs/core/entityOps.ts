@@ -1,3 +1,4 @@
+import { isSurfaceFinish, roughnessText } from './surfaceFinish';
 import { finishWallSegments, jointOutlines } from './wallJoints';
 import { remapFilletMemoryIds } from './filletMemory';
 import {
@@ -1577,7 +1578,7 @@ export function resolveBlockAttributeTexts(
   insert: InsertEntity,
   blockDef: BlockDefinition,
   parentMatrix?: Matrix2D,
-  options?: { includeExtraAttributes?: boolean },
+  options?: { includeExtraAttributes?: boolean; decimalSeparator?: DimDecimalSeparator },
 ): TextEntity[] {
   const slots = insertAttributeSlots(insert, blockDef).filter(s => s.shown || options?.includeExtraAttributes);
   if (slots.length === 0) return [];
@@ -1594,8 +1595,11 @@ export function resolveBlockAttributeTexts(
   const mConformal = isConformalLinear(m.a, m.b, m.c, m.d);
   const parentConformal = !parentMatrix || isConformalLinear(parentMatrix.a, parentMatrix.b, parentMatrix.c, parentMatrix.d);
 
+  const surface = isSurfaceFinish(blockDef);
   const out: TextEntity[] = [];
   for (const { key, def, value: rawVal, constant } of slots) {
+    // Writers also need empty ATTRIB slots. A blank drawing field has no glyphs or pick box.
+    if (surface && !options?.includeExtraAttributes && !rawVal.trim()) continue;
     const ov =
       !constant && insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, key)
         ? insert.attributeOverrides[key]
@@ -1655,7 +1659,8 @@ export function resolveBlockAttributeTexts(
         ltscale: insert.ltscale,
         visible: !isInvisible && (insert.visible ?? true),
         position: linePos,
-        text: lines[li],
+        text: surface && key === 'ROUGHNESS' && !options?.includeExtraAttributes
+          ? roughnessText(lines[li], options?.decimalSeparator) : lines[li],
         height: finalHeight,
         rotation: textRot,
         align,
@@ -2235,7 +2240,7 @@ function resolveInsertLevel(
   }
 
   // 5. Resolved BlockAttributeDef TextEntity objects (composed with parentMatrix when nested!)
-  const attTexts = resolveBlockAttributeTexts(ins, block, parentMatrix);
+  const attTexts = resolveBlockAttributeTexts(ins, block, parentMatrix, { decimalSeparator: doc.dimStyle.decimalSeparator });
   for (const at of attTexts) {
     if (at.layer === '0') {
       at.layer = effParentLayer;

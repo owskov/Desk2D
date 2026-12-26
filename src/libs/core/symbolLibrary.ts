@@ -663,6 +663,10 @@ const surfaceFinish: SymbolLibraryItem = {
     name: 'SURFACE-FINISH',
     basePoint: { x: 0, y: 0 },
     description: 'ISO 1302 surface texture symbol',
+    attDefs: [
+      { tag: 'ROUGHNESS', prompt: 'Ra / Rz / N', defaultValue: '', position: { x: 11, y: 13.8 }, height: 2.5 },
+      { tag: 'PROCESS', prompt: 'Process (optional)', defaultValue: '', position: { x: 11, y: 18.4 }, height: 2.5 },
+    ],
     entities: [
       // Closed 60-degree material-removal triangle
       {
