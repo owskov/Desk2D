@@ -64,6 +64,15 @@ import {
   type LaserHealPlan,
   type LaserHealRuleId,
 } from '../libs/laser/laserHeal';
+import {
+  kerfSourceEntityIds,
+  laserKerfUsedText,
+  refreshStaleKerfToolpaths,
+  staleKerfFileText,
+  staleKerfRefreshLabel,
+  staleKerfRefreshedLog,
+  substituteKerfToolpaths,
+} from '../libs/cam/kerfCutFile';
 
 interface AiLaserItemResult {
   res: AiLaserResult;
@@ -78,6 +87,8 @@ interface AiLaserItemResult {
   repaired: Record<LaserHealRuleId, number>;
   /** The file as it is, by the rules the Pre-Export Check uses too (open ends, small gaps, double paths). */
   check: CutPathCheck;
+  /** CNC / CAM kerf toolpaths cut instead of their outlines (ailaser-kerfbaner): Apply replaces both. */
+  kerf?: { consumedIds: string[]; used: number };
 }
 
 interface DrawingSourceData {
@@ -738,6 +749,46 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // ailaser-kerfbaner: out-of-date CNC / CAM kerf toolpaths block the drawing row's file; one click makes them again
+  // in the drawing, and the row is then prepared again from the drawing as it is now.
+  const drawingSource = initialSources[0];
+  const drawingData = drawingSource?.kind === 'custom' ? (drawingSource.data as DrawingSourceData) : undefined;
+  const [kerfRev, setKerfRev] = useState(0);
+  const staleKerfCount = useMemo(
+    () => (drawingData ? substituteKerfToolpaths(drawingData.doc, drawingData.scopeIds).stale.length : 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [kerfRev],
+  );
+  const kerfRowCurrent = drawingData?.doc.entities === doc.entities;
+  const kerfRefreshPending = useRef<{ from: readonly unknown[]; staleIds: Set<string> } | null>(null);
+  const refreshKerf = () => {
+    if (!drawingData || drawingData.doc.entities !== docRef.current.entities) return;
+    const stale = substituteKerfToolpaths(docRef.current, drawingData.scopeIds).stale;
+    if (stale.length === 0) return;
+    const made = refreshStaleKerfToolpaths(docRef.current, stale);
+    kerfRefreshPending.current = { from: docRef.current.entities, staleIds: new Set(stale.map((k) => k.kerfId)) };
+    onApplyDocRef.current(
+      (d) => refreshStaleKerfToolpaths(d, substituteKerfToolpaths(d, drawingData.scopeIds).stale).doc,
+      staleKerfRefreshedLog(made),
+    );
+  };
+  useEffect(() => {
+    const p = kerfRefreshPending.current;
+    if (!p || !drawingData || doc.entities === p.from) return;
+    kerfRefreshPending.current = null;
+    if (drawingData.scopeIds) {
+      // A selected old toolpath stands for its outline: the new toolpath of that outline is used.
+      const old = new Map(drawingData.doc.entities.map((e) => [e.id, e]));
+      drawingData.scopeIds = [
+        ...new Set(drawingData.scopeIds.flatMap((id) => (p.staleIds.has(id) && old.has(id) ? kerfSourceEntityIds(old.get(id)!) : [id]))),
+      ];
+    }
+    for (const [id, v] of parsedCache.current) if (v.doc === drawingData.doc) parsedCache.current.delete(id);
+    drawingData.doc = doc;
+    setKerfRev((n) => n + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc]);
+
   const optionsRef = useRef(options);
   optionsRef.current = options;
   const planRef = useRef(plan);
@@ -800,7 +851,13 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       curveMode: typeof ov[RULE_FIT_ARCS] === 'boolean' ? (ov[RULE_FIT_ARCS] ? 'fit-arcs' : 'exact') : cur.curveMode,
     };
 
-    const scopeIds = item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).scopeIds : null;
+    // ailaser-kerfbaner: where an outline has a current CNC / CAM kerf toolpath, that toolpath is cut and the outline
+    // is left out (never both, the shared rule of the cut files); an out-of-date toolpath blocks the file until it is
+    // made again. A drawing without toolpaths is used as it is (same objects, so the file is as before).
+    const sub = substituteKerfToolpaths(parsed.doc, item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).scopeIds : null);
+    if (sub.stale.length > 0) return { error: staleKerfFileText(sub.stale.length, uiLangRef.current) };
+    const cutDoc = sub.doc;
+    const scopeIds = sub.scopeIds;
     // F-031: runs in a worker, so a heavy drawing (many islands to bridge) never freezes the app; Stop ends it.
     const lang = uiLangRef.current;
     // Effective rule state for this file: per-file exceptions can turn double cuts / bridges / arc fitting on or off.
@@ -817,9 +874,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       ctx.reportProgress({ fraction: (run + p.fraction) / runs, text: p.step === 8 ? `${stepText} · ${tr("Stencil bridges")}` : stepText });
     };
     // The check before export runs in its own worker next to the analysis (seconds on a large drawing).
-    const checkJob = checkCutPathsAsync(parsed.doc, scopeIds, { signal: ctx.signal });
+    const checkJob = checkCutPathsAsync(cutDoc, scopeIds, { signal: ctx.signal });
     checkJob.catch(() => undefined); // a stopped analysis also stops the check; its rejection is not an error
-    const res = await prepareAiForLaserAsync(parsed.doc, effectiveOpts, scopeIds, lang, {
+    const res = await prepareAiForLaserAsync(cutDoc, effectiveOpts, scopeIds, lang, {
       signal: ctx.signal,
       onProgress: progressFor(0),
     });
@@ -828,7 +885,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       ? actual
       : laserHealFindings(
           await prepareAiForLaserAsync(
-            parsed.doc,
+            cutDoc,
             {
               ...applyLaserHealPlan(optionsRef.current, curPlan, true),
               layerRoles: effectiveOpts.layerRoles,
@@ -846,8 +903,13 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     const repaired = {} as Record<LaserHealRuleId, number>;
     for (const id of LASER_HEAL_RULE_IDS) repaired[id] = healOn && on[id] ? repairedAll[id] : 0;
     const check = await checkJob;
+    // What is used is said in the window: the studio's own kerf is never added to an already offset toolpath.
+    if (sub.used > 0) {
+      res.notes.push(laserKerfUsedText(sub.used, sub.widths, parsed.doc.settings.units, lang));
+      res.noteLinks.push(null);
+    }
     return {
-      result: { res, findings, on, repaired, check },
+      result: { res, findings, on, repaired, check, kerf: sub.used > 0 ? { consumedIds: sub.consumedIds, used: sub.used } : undefined },
       warnings: [...parsed.warnings.map((w) => readerUnitsMessage(w, lang)), ...res.warnings],
     };
   }, []);
@@ -912,7 +974,13 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   }, [da, decSep]);
 
   // Include outputFormat unconditionally so per-file `bfs-override-fitArcs` (exact) overrides also revalidate on format switch
-  const configKey = JSON.stringify({ ...options, plan: heal ? { k: plan.kerfMm, on: plan.on, v: plan.values } : null, uiLang });
+  const configKey = JSON.stringify({
+    ...options,
+    plan: heal ? { k: plan.kerfMm, on: plan.on, v: plan.values } : null,
+    uiLang,
+    // Only after the toolpaths were made again: the key (and so every result) is otherwise as before.
+    ...(kerfRev > 0 ? { kerfRev } : {}),
+  });
   const outputKey = options.outputFormat;
 
   const renderDetails = useCallback(
@@ -1665,8 +1733,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
           if (!item.result) return;
           const r = item.result.res;
           const s = r.stats;
-          const scopeIds =
-            item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).scopeIds : null;
+          const drawScope = item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).scopeIds : null;
+          // The outline and its toolpath both went into the laser file, so Apply replaces both (ailaser-kerfbaner).
+          const scopeIds = drawScope && item.result.kerf ? [...drawScope, ...item.result.kerf.consumedIds] : drawScope;
           const append = item.source.kind !== 'custom';
           const healed = item.result.repaired;
           const healedCount = LASER_HEAL_RULE_IDS.reduce((acc, id) => acc + healed[id], 0);
@@ -1686,6 +1755,19 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       },
       settingsPanel: (
         <div className="laser-settings ailaser-settings" data-testid="ailaser-settings">
+          {staleKerfCount > 0 && drawingData && (
+            <div className="ailaser-heal-range ailaser-kerf-stale" role="alert" data-testid="ailaser-kerf-stale">
+              {staleKerfFileText(staleKerfCount, uiLang)}{' '}
+              <button
+                type="button"
+                data-testid="ailaser-kerf-refresh"
+                disabled={!kerfRowCurrent}
+                onClick={refreshKerf}
+              >
+                {staleKerfRefreshLabel(uiLang)}
+              </button>
+            </div>
+          )}
           <div className="laser-settings-row ailaser-settings-row">
             <label>
               {tr("Preset")}{' '}
@@ -1958,7 +2040,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       ),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [configKey, outputKey, columns, process, renderDetails, renderHealPanel, heal, options, planOptions, plan, fit, fitNonce, da, showChanges, hiddenKinds, smoothedTouched, focus],
+    [configKey, outputKey, columns, process, renderDetails, renderHealPanel, heal, options, planOptions, plan, fit, fitNonce, da, showChanges, hiddenKinds, smoothedTouched, focus, staleKerfCount, kerfRowCurrent],
   );
 
   return (

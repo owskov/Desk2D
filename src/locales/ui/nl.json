@@ -10930,5 +10930,19 @@
   "{v0} (select only marking to cut it).": "{v0} (selecteer alleen markering om die te snijden).",
   "param::{cmd}: the arc stays in its outline, so the other object moved to its centre.": "{cmd}: de boog blijft in zijn contour, dus het andere object is naar zijn middelpunt verplaatst.",
   "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}: geweigerd, omdat een boog los zou raken van de contour waarin hij zit. Er is niets veranderd. Kies een vrije cirkel of boog als een van de twee.",
-  "param::Cannot satisfy this together with the rules already on these objects: {list}. Nothing changed.": "Kan niet samen met de regels die al op deze objecten staan: {list}. Er is niets veranderd."
+  "param::Cannot satisfy this together with the rules already on these objects: {list}. Nothing changed.": "Kan niet samen met de regels die al op deze objecten staan: {list}. Er is niets veranderd.",
+  "Make the toolpaths again for {v0} {v1}": "Gereedschapspaden opnieuw maken voor {v0} {v1}",
+  "Not saved: 1 kerf toolpath is out of date. Its outline changed after the toolpath was made, so the file would cut the old path. Make the toolpaths again, then save the file.": "Niet opgeslagen: 1 kerf-gereedschapspad is verouderd. De contour is gewijzigd nadat het pad is gemaakt, dus het bestand zou het oude pad snijden. Maak de gereedschapspaden opnieuw en sla het bestand daarna op.",
+  "Not saved: {v0} kerf toolpaths are out of date. Their outlines changed after the toolpaths were made, so the file would cut the old paths. Make the toolpaths again, then save the file.": "Niet opgeslagen: {v0} kerf-gereedschapspaden zijn verouderd. De contouren zijn gewijzigd nadat de paden zijn gemaakt, dus het bestand zou de oude paden snijden. Maak de gereedschapspaden opnieuw en sla het bestand daarna op.",
+  "Make the toolpaths again": "Gereedschapspaden opnieuw maken",
+  "cmd.history::KERFCOMP: {made} {removed}": "KERFCOMP: {made} {removed}",
+  "cmd.history::KERFCOMP: {made}": "KERFCOMP: {made}",
+  "cmd.history::Made 1 out-of-date kerf toolpath again for its outline as it is now.": "1 verouderd kerf-gereedschapspad opnieuw gemaakt voor de huidige contour.",
+  "cmd.history::Made {count} out-of-date kerf toolpaths again for their outlines as they are now.": "{count} verouderde kerf-gereedschapspaden opnieuw gemaakt voor de huidige contouren.",
+  "cmd.history::Removed 1 toolpath whose outline is gone or too narrow for the cutter.": "1 pad verwijderd waarvan de contour weg is of te smal voor het gereedschap.",
+  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "{count} paden verwijderd waarvan de contouren weg zijn of te smal voor het gereedschap.",
+  "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "1 tekst op een markeerlaag wordt niet gesneden: CNC / CAM snijdt alleen lijnen. Zet hem om in lijnen met TXTEXP, of schrijf hem als graveertekst (ENGRAVETEXT).",
+  "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "{v0} teksten op markeerlagen worden niet gesneden: CNC / CAM snijdt alleen lijnen. Zet ze om in lijnen met TXTEXP, of schrijf ze als graveertekst (ENGRAVETEXT).",
+  "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "Snijdt 1 kerf-baan uit CNC / CAM ({v0} {v1} snedebreedte) in plaats van de omtrek. De snedebreedte die hier staat, wordt er niet nog eens bij opgeteld.",
+  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Snijdt {v2} kerf-banen uit CNC / CAM ({v0} {v1} snedebreedte) in plaats van hun omtrekken. De snedebreedte die hier staat, wordt er niet nog eens bij opgeteld."
 }

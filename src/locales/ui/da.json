@@ -10989,5 +10989,19 @@
   "{v0} (select only marking to cut it).": "{v0} (vælg kun mærkning for at skære den).",
   "param::{cmd}: the arc stays in its outline, so the other object moved to its centre.": "{cmd}: buen bliver i sin kontur, så det andet objekt blev flyttet til dens centrum.",
   "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}: afvist, fordi en bue ville blive revet løs fra den kontur, den sidder i. Intet er ændret. Vælg en fri cirkel eller bue som en af de to.",
-  "param::Cannot satisfy this together with the rules already on these objects: {list}. Nothing changed.": "Kan ikke opfyldes sammen med de bindinger, der allerede sidder på objekterne: {list}. Intet er ændret."
+  "param::Cannot satisfy this together with the rules already on these objects: {list}. Nothing changed.": "Kan ikke opfyldes sammen med de bindinger, der allerede sidder på objekterne: {list}. Intet er ændret.",
+  "Make the toolpaths again for {v0} {v1}": "Beregn banerne igen for {v0} {v1}",
+  "Not saved: 1 kerf toolpath is out of date. Its outline changed after the toolpath was made, so the file would cut the old path. Make the toolpaths again, then save the file.": "Ikke gemt: 1 kompenseret bane er forældet. Omridset er ændret, efter banen blev beregnet, så filen ville skære den gamle bane. Beregn banerne igen, og gem så filen.",
+  "Not saved: {v0} kerf toolpaths are out of date. Their outlines changed after the toolpaths were made, so the file would cut the old paths. Make the toolpaths again, then save the file.": "Ikke gemt: {v0} kompenserede baner er forældede. Omridsene er ændret, efter banerne blev beregnet, så filen ville skære de gamle baner. Beregn banerne igen, og gem så filen.",
+  "Make the toolpaths again": "Beregn banerne igen",
+  "cmd.history::KERFCOMP: {made} {removed}": "KERFCOMP: {made} {removed}",
+  "cmd.history::KERFCOMP: {made}": "KERFCOMP: {made}",
+  "cmd.history::Made 1 out-of-date kerf toolpath again for its outline as it is now.": "Beregnede 1 forældet kompenseret bane igen for omridset, som det er nu.",
+  "cmd.history::Made {count} out-of-date kerf toolpaths again for their outlines as they are now.": "Beregnede {count} forældede kompenserede baner igen for omridsene, som de er nu.",
+  "cmd.history::Removed 1 toolpath whose outline is gone or too narrow for the cutter.": "Fjernede 1 bane, hvis omrids er væk eller for smalt til værktøjet.",
+  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "Fjernede {count} baner, hvis omrids er væk eller for smalle til værktøjet.",
+  "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "1 tekst på et mærkelag skæres ikke: CNC/CAM skærer kun streger. Lav den om til streger med TXTEXP, eller skriv den som gravertekst (ENGRAVETEXT).",
+  "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "{v0} tekster på mærkelag skæres ikke: CNC/CAM skærer kun streger. Lav dem om til streger med TXTEXP, eller skriv dem som gravertekst (ENGRAVETEXT).",
+  "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "Skærer 1 kerf-bane fra CNC/CAM ({v0} {v1} snit) i stedet for dens omrids. Snitbredden her lægges ikke oven i igen.",
+  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Skærer {v2} kerf-baner fra CNC/CAM ({v0} {v1} snit) i stedet for deres omrids. Snitbredden her lægges ikke oven i igen."
 }
