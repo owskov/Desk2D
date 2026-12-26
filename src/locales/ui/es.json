@@ -10609,5 +10609,8 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Estilo de cota, altura de texto y rejilla adaptados a {units}.",
   "Date": "Fecha",
   "Object Count": "Número de objetos",
-  "field::Sheet name": "Nombre del plano"
+  "field::Sheet name": "Nombre del plano",
+  "REDO: {label}": "Rehecho: {label}",
+  "Copy ({count} copies)": "Copiar ({count} copias)",
+  "Grip edit": "Edición por pinzamiento"
 }

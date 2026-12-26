@@ -10609,5 +10609,8 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Bemaßungsstil, Texthöhe und Raster an {units} angepasst.",
   "Date": "Datum",
   "Object Count": "Objektanzahl",
-  "field::Sheet name": "Planname"
+  "field::Sheet name": "Planname",
+  "REDO: {label}": "Wiederholt: {label}",
+  "Copy ({count} copies)": "Kopieren ({count} Kopien)",
+  "Grip edit": "Griffbearbeitung"
 }

@@ -10609,5 +10609,8 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Matched dimension style, text height and grid to {units}.",
   "Date": "Date",
   "Object Count": "Object Count",
-  "field::Sheet name": "Sheet name"
+  "field::Sheet name": "Sheet name",
+  "REDO: {label}": "REDO: {label}",
+  "Copy ({count} copies)": "Copy ({count} copies)",
+  "Grip edit": "Grip edit"
 }

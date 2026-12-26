@@ -10609,5 +10609,8 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Maatstijl, teksthoogte en raster aangepast aan {units}.",
   "Date": "Datum",
   "Object Count": "Aantal objecten",
-  "field::Sheet name": "Bladnaam"
+  "field::Sheet name": "Bladnaam",
+  "REDO: {label}": "Opnieuw uitgevoerd: {label}",
+  "Copy ({count} copies)": "Kopiëren ({count} kopieën)",
+  "Grip edit": "Greepbewerking"
 }

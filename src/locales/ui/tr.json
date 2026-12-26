@@ -10676,5 +10676,8 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Ölçü stili, metin yüksekliği ve ızgara {units} birimine uyarlandı.",
   "Date": "Tarih",
   "Object Count": "Nesne sayısı",
-  "field::Sheet name": "Pafta adı"
+  "field::Sheet name": "Pafta adı",
+  "REDO: {label}": "Yinelendi: {label}",
+  "Copy ({count} copies)": "Kopyala ({count} kopya)",
+  "Grip edit": "Tutamaç düzenlemesi"
 }

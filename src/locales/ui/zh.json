@@ -10677,5 +10677,8 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS：已将标注样式、文字高度和栅格适配为 {units}。",
   "Date": "日期",
   "Object Count": "对象数量",
-  "field::Sheet name": "图纸名称"
+  "field::Sheet name": "图纸名称",
+  "REDO: {label}": "已重做：{label}",
+  "Copy ({count} copies)": "复制（{count} 份副本）",
+  "Grip edit": "夹点编辑"
 }

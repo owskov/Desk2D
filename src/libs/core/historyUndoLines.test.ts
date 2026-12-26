@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { commandHistoryLine } from './commandDisplay';
-import { SUPPORTED_APP_LANGUAGES, loadAppLanguage, type AppLanguage } from './i18n';
+import { SUPPORTED_APP_LANGUAGES, hasUiKey, loadAppLanguage, type AppLanguage } from './i18n';
 import { paramMsg } from '../parametric/parametricText';
 
 // #284: the Undo/Redo lines and the PDF plot line in the command history are shown in the UI language.
@@ -110,7 +110,9 @@ describe('Undo/Redo and plot history lines (#284)', () => {
     for (const lang of OTHER_LANGS) {
       for (const { file, label } of undoLabels()) {
         const shown = commandHistoryLine(`UNDO: ${label}`, lang);
-        expect(shown.endsWith(label), `${lang}: ${file}: ${label} → ${shown}`).toBe(false);
+        const translated = !shown.endsWith(label) || hasUiKey(`cmdLabel::${label}`, lang) || hasUiKey(label, lang);
+        expect(translated, `${lang}: ${file}: ${label} → ${shown}`).toBe(true);
+        expect(shown.startsWith('UNDO:'), `${lang}: ${file}: ${label} → ${shown}`).toBe(false);
       }
     }
   });

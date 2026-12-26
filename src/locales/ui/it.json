@@ -10609,5 +10609,8 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Stile di quota, altezza testo e griglia adattati a {units}.",
   "Date": "Data",
   "Object Count": "Numero di oggetti",
-  "field::Sheet name": "Nome foglio"
+  "field::Sheet name": "Nome foglio",
+  "REDO: {label}": "Ripetuto: {label}",
+  "Copy ({count} copies)": "Copia ({count} copie)",
+  "Grip edit": "Modifica con grip"
 }

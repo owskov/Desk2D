@@ -10668,5 +10668,8 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Tilpassede målstil, teksthøjde og gitter til {units}.",
   "Date": "Dato",
   "Object Count": "Antal objekter",
-  "field::Sheet name": "Arknavn"
+  "field::Sheet name": "Arknavn",
+  "REDO: {label}": "Gentaget: {label}",
+  "Copy ({count} copies)": "Kopiér ({count} kopier)",
+  "Grip edit": "Grebsændring"
 }
