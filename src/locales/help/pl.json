@@ -349,7 +349,7 @@
         "pedit"
       ],
       "steps": [
-        "Przekształcaj zaznaczone obiekty poleceniami MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) i STRETCH (S).",
+        "Przekształcaj zaznaczone obiekty poleceniami MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) i STRETCH (S). MIRROR, COPY i ROTATE z kopiowaniem pokazują, ile kopii dokładnie pokrywa się z istniejącymi obiektami na tej samej warstwie. Kopie pozostają na rysunku do chwili cofnięcia operacji klawiszami Ctrl+Z.",
         "W TRIM użyj Wybierz krawędź tnącą, aby ograniczyć następne cięcie do jednego konturu. Pomaga to, gdy oryginał i kopia odsunięta przecinają ten sam okrąg.",
         "Porządkuj przecięcia poleceniami TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) i JOIN (J).",
         "TRIM i BREAK działają także na elipsach, łukach eliptycznych oraz otwartych i zamkniętych splajnach; STRETCH przesuwa jeden koniec łuku przy zachowaniu drugiego końca i wysokości łuku; JOIN łączy współliniowe linie w jedną linię, a łuki na tym samym okręgu w jeden łuk; LENGTHEN działa na otwartych poliliniach (z zachowaniem środka i promienia końcowych łuków) i otwartych splajnach.",

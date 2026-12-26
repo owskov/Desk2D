@@ -60,6 +60,8 @@
   "Apply to selection": "Aplicar à seleção",
   "Both limits use the same rounded measurement, retaining a second decimal when needed. Extra digits preserve the entered tolerances.": "Os dois limites usam a mesma medida arredondada e mantêm uma casa decimal extra quando necessário. Os dígitos extras preservam as tolerâncias informadas.",
   "Click a line, polyline edge, circle or arc (or two lines for an angle), place the dimension and type the value: the geometry follows. Double-click the dimension later to change it.": "Clique em uma linha, um lado de polilinha, um círculo ou um arco (ou em duas linhas para um ângulo), posicione a cota e digite o valor: a geometria acompanha. Clique duas vezes na cota depois para alterá-la.",
+  "cmd.history::{cmd}: 1 copy lies exactly on top of an existing object. Press Ctrl+Z to undo.": "{cmd}: 1 cópia coincide exatamente com um objeto existente. Pressione Ctrl+Z para desfazer.",
+  "cmd.history::{cmd}: {count} copies lie exactly on top of existing objects. Press Ctrl+Z to undo.": "{cmd}: {count} cópias coincidem exatamente com objetos existentes. Pressione Ctrl+Z para desfazer.",
   "cmd.history::COUNT: Selected {loose} × block {name} and the blocks that hold the other {nested}: {hosts}.": "COUNT: selecionados {loose} × bloco {name} e os blocos que contêm os outros {nested}: {hosts}.",
   "cmdDesc::Click a line, polyline edge, circle or arc (or two lines for an angle), place the dimension and type the value: the dimension drives the geometry": "Clique em uma linha, um lado de polilinha, um círculo ou um arco (ou em duas linhas para um ângulo), posicione a cota e digite o valor: a cota controla a geometria",
   "Count blocks inside other blocks": "Contar blocos dentro de outros blocos",
