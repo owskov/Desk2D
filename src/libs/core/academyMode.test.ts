@@ -111,8 +111,8 @@ describe('Academy Mode (Preview)', () => {
 
   it('never shows a task film that only uses the command (User Test r1 B4)', () => {
     // Commands without a one-command guide of their own must show the empty state, never a task film that merely
-    // uses the command (such as an inch-to-mm conversion for DIST, a survey import for AREA, or the tour for ZOOM).
-    for (const cmd of ['ARC', 'ROTATE', 'DIST', 'AREA', 'ZOOM', 'ORTHO', 'TRIM', 'POLYGON']) {
+    // uses the command (such as a survey import for AREA, or the tour for ZOOM).
+    for (const cmd of ['ARC', 'ROTATE', 'AREA', 'ZOOM', 'ORTHO', 'TRIM', 'POLYGON']) {
       expect(pickAcademyFilm(cmd, true), cmd).toBeNull();
     }
     // Commands that now have their own command guide open that guide directly.
@@ -121,6 +121,9 @@ describe('Academy Mode (Preview)', () => {
       ['JOIN', 'cmd-join'],
       ['EXPLODE', 'cmd-explode'],
       ['FILLET', 'cmd-fillet'],
+      ['DIST', 'cmd-dist'],
+      ['INSERT', 'cmd-insert'],
+      ['DIMANGULAR', 'cmd-dimangular'],
     ] as const) {
       expect(pickAcademyFilm(cmd, true)?.slug, cmd).toBe(slug);
     }

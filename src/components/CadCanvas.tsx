@@ -206,6 +206,8 @@ interface CadCanvasProps {
   clearRotationDraft?: () => void;
   onLeaveReferenceAngle?: (value: string, backwards: boolean) => void;
   onCommandInput?: (input: string, inputMeta?: CommandPointMeta) => void;
+  /** SKETCHDIM inline value box: submits a plain number/formula directly without triggering the command-line comma dialog. */
+  onSketchDimPlaceInput?: (input: string) => void;
   commaMode?: TypedCommaMode | null;
   onCursorCommaAsk?: (sampleRaw: string, acceptsPoint: boolean, onChosen: (mode: TypedCommaMode) => void) => void;
   onCursorCommaLog?: (readings: readonly CommaReading[]) => void;
@@ -300,6 +302,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   clearRotationDraft,
   onLeaveReferenceAngle,
   onCommandInput,
+  onSketchDimPlaceInput,
   commaMode,
   onCursorCommaAsk,
   onCursorCommaLog,
@@ -486,7 +489,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   keepWholeRef.current = keepDrawingWhole;
 
   // Initialize & freeze secondary pane cameras once when switching tiled VPORTS mode so VP2 never shifts while drawing!
-  useEffect(() => {
+  useLayoutEffect(() => {
     setActivePaneIdx(0);
     if (!doc.tiledVports || doc.tiledVports === 'single') {
       setPaneCameras({});
@@ -501,8 +504,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc.id, doc.tiledVports]);
 
-  // Reset Paper Space pan/zoom when switching layouts
-  useEffect(() => {
+  // Reset Paper Space pan/zoom when switching layouts (before the zoomSignal useLayoutEffect below)
+  useLayoutEffect(() => {
     setPaperView({ panX: 0, panY: 0, zoom: 1 });
     // The last cursor belongs to the other space (model units vs paper mm): drop it until the mouse moves here.
     setCursorWorld(null);
@@ -523,7 +526,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   // Handle Zoom Extents / Zoom Window against the ACTIVE pane's exact dimensions (and supports ZW in Paper Space!)
   const lastZoomSignalRef = useRef<number>(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!zoomSignal || zoomSignal.id === lastZoomSignalRef.current) return;
     lastZoomSignalRef.current = zoomSignal.id;
     if (doc.activeSpace !== 'model') {
@@ -3915,9 +3918,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             hint={paramMsg('sdBoxHintPlace', undefined, uiLang)}
             error={sd.error}
             ariaLabel={paramMsg('sdBoxAria', undefined, uiLang)}
-            onSubmit={(v, edited) => onCommandInput?.(edited ? v : '')}
-            onCancel={() => onCommandInput?.('REPICK')}
-            action={sd.error ? { label: paramMsg('sdChipDriven', undefined, uiLang), onClick: () => onCommandInput?.('DRIVEN') } : undefined}
+            onSubmit={(v, edited) => (onSketchDimPlaceInput ?? onCommandInput)?.(edited ? v : '')}
+            onCancel={() => (onSketchDimPlaceInput ?? onCommandInput)?.('REPICK')}
+            action={sd.error ? { label: paramMsg('sdChipDriven', undefined, uiLang), onClick: () => (onSketchDimPlaceInput ?? onCommandInput)?.('DRIVEN') } : undefined}
             avoid={sketchConflictScreenRect(sd.blockers)}
             testId="sketch-dim-place-box"
           />
