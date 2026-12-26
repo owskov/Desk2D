@@ -10732,6 +10732,17 @@
   "First frame replaces the automatic view": "Pierwsza ramka zastępuje widok automatyczny",
   "paper::Scale": "Skala",
   "Dynamic Height": "Wysokość dynamiczna",
+  "Save changes before closing?": "Zapisać zmiany przed zamknięciem?",
+  "Save changes in {v0} drawings before closing?": "Zapisać zmiany w {v0} rysunkach przed zamknięciem?",
+  "Close Desk2D while a script is running?": "Zamknąć Desk2D podczas działania skryptu?",
+  "This drawing has unsaved changes:": "Ten rysunek zawiera niezapisane zmiany:",
+  "{v0} drawings have unsaved changes:": "{v0} rysunki zawierają niezapisane zmiany:",
+  "Block Editor has unsaved edits. Save or close the block (BSAVE / BCLOSE) before saving and closing.": "Edytor bloków zawiera niezapisane zmiany. Zapisz lub zamknij blok (BSAVE / BCLOSE) przed zapisaniem i zamknięciem.",
+  "Block Editor ({v0}) has unsaved edits. Save or close the block (BSAVE / BCLOSE) before saving and closing.": "Edytor bloków ({v0}) zawiera niezapisane zmiany. Zapisz lub zamknij blok (BSAVE / BCLOSE) przed zapisaniem i zamknięciem.",
+  "A script is currently running. Closing now will stop it before its result is added.": "Skrypt jest obecnie uruchomiony. Zamknięcie teraz zatrzyma go przed dodaniem wyniku.",
+  "Stay": "Pozostań",
+  "Close without saving": "Zamknij bez zapisywania",
+  "Save All": "Zapisz wszystko",
   "cmd.history::FILLETRAD: The remembered lines no longer meet this arc at that corner — nothing changed. Delete the arc and use FILLET to round the corner again.": "FILLETRAD: Zapamiętane linie nie stykają się już z tym łukiem w tym narożniku — nic nie zmieniono. Usuń łuk i użyj polecenia FILLET, aby ponownie zaokrąglić narożnik.",
   "cmd.history::RESTORECORNER: The remembered lines no longer meet this corner — nothing changed. Delete the arc or chamfer and use FILLET with radius 0.": "RESTORECORNER: Zapamiętane linie nie stykają się już w tym narożniku — nic nie zmieniono. Usuń łuk lub fazę i użyj polecenia FILLET z promieniem 0."
 }

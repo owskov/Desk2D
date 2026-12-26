@@ -10791,6 +10791,17 @@
   "First frame replaces the automatic view": "Første ramme erstatter automatisk visning",
   "paper::Scale": "Målestok",
   "Dynamic Height": "Dynamisk højde",
+  "Save changes before closing?": "Gem ændringer før lukning?",
+  "Save changes in {v0} drawings before closing?": "Gem ændringer i {v0} tegninger før lukning?",
+  "Close Desk2D while a script is running?": "Luk Desk2D, mens et script kører?",
+  "This drawing has unsaved changes:": "Denne tegning har ugemte ændringer:",
+  "{v0} drawings have unsaved changes:": "{v0} tegninger har ugemte ændringer:",
+  "Block Editor has unsaved edits. Save or close the block (BSAVE / BCLOSE) before saving and closing.": "Blokredigering har ugemte ændringer. Gem eller luk blokken (BSAVE / BCLOSE), før du gemmer og lukker.",
+  "Block Editor ({v0}) has unsaved edits. Save or close the block (BSAVE / BCLOSE) before saving and closing.": "Blokredigering ({v0}) har ugemte ændringer. Gem eller luk blokken (BSAVE / BCLOSE), før du gemmer og lukker.",
+  "A script is currently running. Closing now will stop it before its result is added.": "Et script kører lige nu. Hvis du lukker nu, afbrydes det, før resultatet tilføjes.",
+  "Stay": "Bliv",
+  "Close without saving": "Luk uden at gemme",
+  "Save All": "Gem alle",
   "cmd.history::FILLETRAD: The remembered lines no longer meet this arc at that corner — nothing changed. Delete the arc and use FILLET to round the corner again.": "FILLETRAD: De gemte linjer møder ikke længere denne bue i det hjørne — intet blev ændret. Slet buen, og brug FILLET til at afrunde hjørnet igen.",
   "cmd.history::RESTORECORNER: The remembered lines no longer meet this corner — nothing changed. Delete the arc or chamfer and use FILLET with radius 0.": "RESTORECORNER: De gemte linjer møder ikke længere dette hjørne — intet blev ændret. Slet buen eller affasningen, og brug FILLET med radius 0."
 }

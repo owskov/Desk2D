@@ -10800,6 +10800,17 @@
   "First frame replaces the automatic view": "第一个边框将替换自动视图",
   "paper::Scale": "比例",
   "Dynamic Height": "动态高度",
+  "Save changes before closing?": "关闭前保存更改？",
+  "Save changes in {v0} drawings before closing?": "关闭前保存 {v0} 个图纸中的更改？",
+  "Close Desk2D while a script is running?": "脚本正在运行时关闭 Desk2D？",
+  "This drawing has unsaved changes:": "此图纸有未保存的更改：",
+  "{v0} drawings have unsaved changes:": "{v0} 个图纸有未保存的更改：",
+  "Block Editor has unsaved edits. Save or close the block (BSAVE / BCLOSE) before saving and closing.": "块编辑器中有未保存的更改。保存并关闭前，请先保存或关闭块 (BSAVE / BCLOSE)。",
+  "Block Editor ({v0}) has unsaved edits. Save or close the block (BSAVE / BCLOSE) before saving and closing.": "块编辑器 ({v0}) 中有未保存的更改。保存并关闭前，请先保存或关闭块 (BSAVE / BCLOSE)。",
+  "A script is currently running. Closing now will stop it before its result is added.": "当前有脚本正在运行。现在关闭将在添加结果前中止该脚本。",
+  "Stay": "留下",
+  "Close without saving": "不保存并关闭",
+  "Save All": "全部保存",
   "cmd.history::FILLETRAD: The remembered lines no longer meet this arc at that corner — nothing changed. Delete the arc and use FILLET to round the corner again.": "FILLETRAD: 记录的直线在该拐角处不再与此圆弧相接 — 未做任何更改。请删除该圆弧并使用 FILLET 重新倒圆角。",
   "cmd.history::RESTORECORNER: The remembered lines no longer meet this corner — nothing changed. Delete the arc or chamfer and use FILLET with radius 0.": "RESTORECORNER: 记录的直线不再在此拐角处相接 — 未做任何更改。请删除圆弧或倒角，并使用半径为 0 的 FILLET。"
 }

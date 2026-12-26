@@ -10732,6 +10732,17 @@
   "First frame replaces the automatic view": "Il primo riquadro sostituisce la vista automatica",
   "paper::Scale": "Scala",
   "Dynamic Height": "Altezza dinamica",
+  "Save changes before closing?": "Salvare le modifiche prima di chiudere?",
+  "Save changes in {v0} drawings before closing?": "Salvare le modifiche in {v0} disegni prima di chiudere?",
+  "Close Desk2D while a script is running?": "Chiudere Desk2D mentre uno script è in esecuzione?",
+  "This drawing has unsaved changes:": "Questo disegno presenta modifiche non salvate:",
+  "{v0} drawings have unsaved changes:": "{v0} disegni presentano modifiche non salvate:",
+  "Block Editor has unsaved edits. Save or close the block (BSAVE / BCLOSE) before saving and closing.": "L'editor di blocchi contiene modifiche non salvate. Salva o chiudi il blocco (BSAVE / BCLOSE) prima di salvare e chiudere.",
+  "Block Editor ({v0}) has unsaved edits. Save or close the block (BSAVE / BCLOSE) before saving and closing.": "L'editor di blocchi ({v0}) contiene modifiche non salvate. Salva o chiudi il blocco (BSAVE / BCLOSE) prima di salvare e chiudere.",
+  "A script is currently running. Closing now will stop it before its result is added.": "Uno script è attualmente in esecuzione. Se chiudi ora, verrà interrotto prima che il risultato venga aggiunto.",
+  "Stay": "Rimani",
+  "Close without saving": "Chiudi senza salvare",
+  "Save All": "Salva tutto",
   "cmd.history::FILLETRAD: The remembered lines no longer meet this arc at that corner — nothing changed. Delete the arc and use FILLET to round the corner again.": "FILLETRAD: Le linee memorizzate non incontrano più questo arco in quell'angolo — non è stato modificato nulla. Elimina l'arco e usa FILLET per raccordare nuovamente l'angolo.",
   "cmd.history::RESTORECORNER: The remembered lines no longer meet this corner — nothing changed. Delete the arc or chamfer and use FILLET with radius 0.": "RESTORECORNER: Le linee memorizzate non incontrano più questo angolo — non è stato modificato nulla. Elimina l'arco o lo smusso e usa FILLET con raggio 0."
 }
