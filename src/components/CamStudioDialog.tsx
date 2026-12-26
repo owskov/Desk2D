@@ -116,7 +116,13 @@ function jobFileName(base: string, job: CutJob, jobs: readonly CutJob[], ext: st
  * Canvas steps close the studio and run the real command so the user sees the result on the canvas;
  * the studio remembers its settings for the next time it is opened.
  */
+export interface CamStudioScope {
+  mode: ScopeMode;
+  cutRefOutlines: boolean;
+}
+
 export interface CamStudioDialogProps {
+  resumeScope?: CamStudioScope;
   doc: CadDocument;
   uiLang?: AppLanguage;
   selectedIds: ReadonlySet<string>;
@@ -130,7 +136,7 @@ export interface CamStudioDialogProps {
   onDownloadText: (fileName: string, content: string | Uint8Array, mime?: string) => void;
   /** Close the studio and start a canvas command (GEOMDOCTOR, DOGBONE, CUTLIST). */
   /** Start a canvas command; `scopeIds` (empty = whole drawing) becomes its noun-first selection. */
-  onRunCommand: (cmd: string, scopeIds?: readonly string[]) => void;
+  onRunCommand: (cmd: string, scopeIds?: readonly string[], resume?: CamStudioScope) => void;
   onZoomWindow?: (p1: Point2D, p2: Point2D) => void;
   /** Select these entities on the canvas (used to show parts that need attention). */
   onSelectEntities?: (ids: readonly string[]) => void;
@@ -234,6 +240,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   onApplyDoc,
   onDownloadText,
   onRunCommand,
+  resumeScope,
   onZoomWindow,
   onSelectEntities,
   onOpenNesting,
@@ -335,17 +342,17 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const confirmLeftOutRef = useRef<HTMLInputElement>(null);
   const [pendingReapply, setPendingReapply] = useState(false);
   const [stepDown, setStepDown] = usePanelState(
-    !initialBitState.fromShared && memU?.stepDown !== null && memU?.stepDown !== undefined
+    (!initialBitState.fromShared || resumeScope) && memU?.stepDown !== null && memU?.stepDown !== undefined
       ? memU.stepDown
       : Number((tool.stepDownMm * toolUnitK).toFixed(3)),
   );
   const [feedRate, setFeedRate] = usePanelState(
-    !initialBitState.fromShared && memU?.feedRate !== null && memU?.feedRate !== undefined
+    (!initialBitState.fromShared || resumeScope) && memU?.feedRate !== null && memU?.feedRate !== undefined
       ? memU.feedRate
       : Math.round(tool.feedRateMmMin * toolUnitK),
   );
   const [spindleRpm, setSpindleRpm] = usePanelState(
-    !initialBitState.fromShared && mem?.spindleRpm !== null && mem?.spindleRpm !== undefined
+    (!initialBitState.fromShared || resumeScope) && mem?.spindleRpm !== null && mem?.spindleRpm !== undefined
       ? mem.spindleRpm
       : tool.spindleRpm,
   );
@@ -448,7 +455,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   // Cut scope: the SAME explicit entity list drives the status line, kerf, simulation and export.
   // ---------------------------------------------------------------------------------------------
   /** Holes selected without their part: also cut the part outline around them (off until the user ticks it). */
-  const [cutRefOutlines, setCutRefOutlines] = usePanelState(false);
+  const [cutRefOutlines, setCutRefOutlines] = usePanelState(resumeScope?.cutRefOutlines ?? false);
   const scopeData = useMemo(() => {
     // Parts come from the unified contour analysis (single closed entities + chained loose pieces; same rule as Nesting
     // and KERFCOMP) — includes outlines on a LOCKED layer: locking protects from edits, not from cutting.
@@ -512,7 +519,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   // nested originals and their packed copies starts on "Sheets only" (the copies), so nothing is cut twice.
   const hasSelection = selectedIds.size > 0;
   const hasSheets = scopeData.nest.packedParts > 0;
-  const [scopeMode, setScopeMode] = usePanelState<ScopeMode>(hasSelection ? 'selection' : scopeData.nest.doubled ? 'sheets' : 'all');
+  const [scopeMode, setScopeMode] = usePanelState<ScopeMode>(resumeScope?.mode ?? (hasSelection ? 'selection' : scopeData.nest.doubled ? 'sheets' : 'all'));
   const effectiveMode: ScopeMode =
     scopeMode === 'selection' && hasSelection ? 'selection' : scopeMode === 'sheets' && hasSheets ? 'sheets' : 'all';
   const partIds =
@@ -883,6 +890,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
           : effectiveMode === 'sheets'
             ? [...expandContourToEntityIds(partIds), ...openIds]
             : [],
+      cmd === 'DOGBONE' ? { mode: effectiveMode, cutRefOutlines } : undefined,
     );
   };
 
