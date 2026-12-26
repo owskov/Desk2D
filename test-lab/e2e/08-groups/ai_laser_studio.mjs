@@ -1100,11 +1100,11 @@ export default {
           await ctx.waitRaf(page);
           const islandsText = async () => {
             const t = await page.locator('[data-testid="ailaser-scorebar"]').innerText();
-            return (/(?:Islands|Øer):\s*(\d+)→(\d+)/.exec(t) || []).slice(1).map(Number);
+            return (/(?:Loose parts|Løse dele):\s*(\d+)→(\d+)/.exec(t) || []).slice(1).map(Number);
           };
           const waitIslands = async (after) => {
             await page.waitForFunction(
-              (want) => /(?:Islands|Øer):\s*\d+→(\d+)/.exec(document.querySelector('[data-testid="ailaser-scorebar"]')?.textContent || '')?.[1] === String(want),
+              (want) => /(?:Loose parts|Løse dele):\s*\d+→(\d+)/.exec(document.querySelector('[data-testid="ailaser-scorebar"]')?.textContent || '')?.[1] === String(want),
               after,
               { timeout: 15000 },
             );
@@ -1137,11 +1137,11 @@ export default {
           );
           await waitIslands(0);
           const [before, onAfter] = await islandsText();
-          assert(before >= 12 && onAfter === 0, `With the option on every island must be held, got Islands ${before}->${onAfter}`);
+          assert(before >= 12 && onAfter === 0, `With the option on every island must be held, got Loose parts ${before}->${onAfter}`);
           // Mouse: switch it off, the two middle islands are loose again (beta.35 behaviour) and the warning says so.
           await label.click();
           await page.waitForFunction(() => {
-            const m = /(?:Islands|Øer):\s*\d+→(\d+)/.exec(document.querySelector('[data-testid="ailaser-scorebar"]')?.textContent || '');
+            const m = /(?:Loose parts|Løse dele):\s*\d+→(\d+)/.exec(document.querySelector('[data-testid="ailaser-scorebar"]')?.textContent || '');
             return m && Number(m[1]) > 0;
           }, null, { timeout: 15000 });
           const [, offAfter] = await islandsText();
@@ -1150,8 +1150,8 @@ export default {
           assert(/could not be held by the automatic stencil bridges|holdes ikke af de automatiske stensil-broer/.test(offText), 'Option off: expected the "not held by the stencil bridges" warning');
           // laser-broer-optaelling: "bridged" counts only the held islands (before − loose), never every island.
           const scoreOff = await page.locator('[data-testid="ailaser-scorebar"]').innerText();
-          const bridgedOff = Number((/(?:Islands|Øer):\s*\d+→\d+\s*\((\d+)/.exec(scoreOff) || [])[1]);
-          assert(bridgedOff === before - offAfter, `Option off: expected "(${before - offAfter} bridged)", got "${scoreOff.replace(/\s+/g, ' ')}"`);
+          const bridgedOff = Number((/(?:Loose parts|Løse dele):\s*\d+→\d+\s*\((\d+)/.exec(scoreOff) || [])[1]);
+          assert(bridgedOff === before - offAfter, `Option off: expected "(${before - offAfter} held by bridges)", got "${scoreOff.replace(/\s+/g, ' ')}"`);
           assert(
             new RegExp(`(?:to hold|til) ${before - offAfter} (?:floating inner islands|løse indre øer)\\.`).test(offText),
             `Option off: the bridge note must say it holds ${before - offAfter} islands`,
@@ -1429,7 +1429,7 @@ export default {
       // sets with it, a typed value) and never undoes anything in the drawing behind the studio.
       await ctx.recordStep(
         'Laser-Heal: Ctrl+Z steps back through plan changes, never the drawing',
-        'blank -> RECTANG -> Tools -> Illustrator -> Laser -> drop SVG -> untick Gaps -> untick Double cuts -> type Dust 0.3 -> Ctrl+Z x4 -> Ctrl+Y -> Esc',
+        'blank -> RECTANG -> Tools -> Illustrator -> Laser -> drop SVG -> untick Gaps -> untick Double cuts -> type Dust 0.4 -> Ctrl+Z x4 -> Ctrl+Y -> Esc',
         'AILASER (Laser-Heal) / UNDO',
         async () => {
           await ctx.startBlankViaRibbon(page);
@@ -1467,8 +1467,8 @@ export default {
           await waitLook({ ...start, gaps: '0' }, 'Gaps off');
           await page.locator('[data-testid="ailaser-heal-on-duplicates"]').click();
           await waitLook({ ...start, gaps: '0', dup: '0', overlaps: 'off' }, 'Double cuts off');
-          await setNumber('ailaser-heal-value-dust', 0.3);
-          await waitLook({ ...start, gaps: '0', dup: '0', overlaps: 'off', dust: '0.3' }, 'Dust 0.3');
+          await setNumber('ailaser-heal-value-dust', 0.4);
+          await waitLook({ ...start, gaps: '0', dup: '0', overlaps: 'off', dust: '0.4' }, 'Dust 0.4');
           const steps = [
             [{ ...start, gaps: '0', dup: '0', overlaps: 'off' }, 'Ctrl+Z 1 (dust value back)'],
             [{ ...start, gaps: '0' }, 'Ctrl+Z 2 (Double cuts and Overlaps back together)'],
@@ -1493,7 +1493,10 @@ export default {
           if (await confirm.isVisible().catch(() => false)) await confirm.click();
           await page.locator('[data-testid="batch-file-studio"]').waitFor({ state: 'detached', timeout: 4000 });
           assert((await summary()).entityCount === s0.entityCount, 'Closing the studio leaves the drawing as it was');
-          return `Gaps off → Double cuts off (Overlaps follows) → Dust 0.3; Ctrl+Z ×3 steps back one change at a time, the 4th does nothing; Ctrl+Y redoes; the rectangle behind stays (${s0.entityCount} entity, undo depth ${s0.undoDepth})`;
+          // Back to a blank drawing for the next step: now Ctrl+Z belongs to the drawing again and removes the rectangle.
+          await page.keyboard.press('Control+z');
+          await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 0, null, { timeout: 5000 });
+          return `Gaps off → Double cuts off (Overlaps follows) → Dust 0.4; Ctrl+Z ×3 steps back one change at a time, the 4th does nothing; Ctrl+Y redoes; the rectangle behind stays (${s0.entityCount} entity, undo depth ${s0.undoDepth})`;
         },
       );
 
