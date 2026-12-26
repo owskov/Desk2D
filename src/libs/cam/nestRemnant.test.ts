@@ -12,6 +12,7 @@ import {
 import { distPointToSegment, pointInPolygon, Point2D, pt } from '@geom/index';
 import { nestParts2D, type NestResult } from './nestingEngine';
 import { closeRemnantPolyline, pickRemnantFromSelection, resolveNestRemnant } from './nestRemnant';
+import { cpuNow } from '../../test-support/cpuTime';
 
 const IS_CI = Boolean((globalThis as { process?: { env?: { CI?: string } } }).process?.env?.CI);
 
@@ -244,7 +245,7 @@ describe('Remnant nesting — engine (sheetContour)', () => {
     if (!r.ok) throw new Error('remnant');
     expect(r.holeCount).toBe(2);
     const quantities = Object.fromEntries(shapes.map((s) => [s.id, 8]));
-    const t0 = performance.now();
+    const t0 = cpuNow();
     const res = nestParts2D(doc, shapes.map((s) => s.id), {
       sheetWidth: 0,
       sheetHeight: 0,
@@ -256,7 +257,7 @@ describe('Remnant nesting — engine (sheetContour)', () => {
       timeBudgetMs: 3000,
       sheetContour: r.contour,
     });
-    const ms = performance.now() - t0;
+    const ms = cpuNow() - t0;
     console.log(
       `[remnant perf] 40 parts requested · ${res.placedCount} placed · ${res.utilizationPct}% of remnant · ${ms.toFixed(0)} ms (engine ${res.durationMs} ms, strategy ${res.strategyUsed}, timedOut ${res.timedOut})`,
     );

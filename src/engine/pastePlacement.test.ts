@@ -13,6 +13,7 @@ import {
   PASTE_PLACE_CMD,
   PASTEORIG_SAME_DRAWING,
 } from './pastePlacement';
+import { cpuNow } from '../test-support/cpuTime';
 
 const base = { color: 'BYLAYER', linetype: 'BYLAYER' as const, lineweight: -1, ltscale: 1, visible: true };
 const line = (id: string, x1: number, y1: number, x2: number, y2: number): LineEntity =>
@@ -85,20 +86,20 @@ describe('paste on the cursor (indsaet-med-punkt-01)', () => {
     const many: CadEntity[] = [];
     for (let i = 0; i < 10_000; i++) many.push(line(`l${i}`, i % 100, Math.floor(i / 100), (i % 100) + 0.5, Math.floor(i / 100)));
     many.push(line('long', 0, -10, 500, -10));
-    const t0 = performance.now();
+    const t0 = cpuNow();
     const state = createPastePlacementState({ entities: many, blocks: {}, offerOriginal: false }, doc)!;
-    const setup = performance.now() - t0;
+    const setup = cpuNow() - t0;
     expect(state.pendingEntities!.length).toBe(PASTE_GHOST_SAMPLE);
     expect(state.pendingEntities!.some((e) => e.id === 'long')).toBe(true);
     expect(state.placeAnchor).toEqual({ x: 0, y: -10 });
     expect(state.prompt).toContain('10001 copied objects');
     // 200 mouse moves: each only moves the 250 ghost objects.
-    const t1 = performance.now();
+    const t1 = cpuNow();
     for (let i = 0; i < 200; i++) {
       const p = computeCommandPreview(state, { x: i, y: i }, doc);
       expect(p.entities.length).toBe(PASTE_GHOST_SAMPLE);
     }
-    const perMove = (performance.now() - t1) / 200;
+    const perMove = (cpuNow() - t1) / 200;
     expect(perMove).toBeLessThan(5);
     expect(setup).toBeLessThan(2000);
   });

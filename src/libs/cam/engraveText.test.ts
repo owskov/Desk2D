@@ -24,6 +24,7 @@ import {
   engraveViewDoc,
   textEntityStrokes,
 } from './engraveText';
+import { cpuNow } from '../../test-support/cpuTime';
 
 const base = { layer: 'CUT', color: 'BYLAYER', linetype: 'BYLAYER' as const, lineweight: -1, ltscale: 1, visible: true };
 
@@ -1725,5 +1726,11 @@ describe('flexible filename extraction rules, batch extra text, and placement ru
       },
       maxRatio: 1.5,
     });
+    const t0 = cpuNow();
+    for (let i = 1; i <= 100; i++) {
+      const p = planEngraving(mmDoc, { fileName: `PART-${i}.dxf`, index: i }, P({ placement: 'bottom-left' }));
+      expect(p.fits).toBe(true);
+    }
+    expect(cpuNow() - t0).toBeLessThan(3000);
   });
 });

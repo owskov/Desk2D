@@ -165,6 +165,63 @@ function dwgLinetypeName(raw: string | undefined, mapped: LinetypeName): { linet
   return u && u !== mapped ? { linetypeName: u } : {};
 }
 
+/**
+ * An object's linetype name from its DWG linetype flags (R2000 and later: 0 ByLayer, 1 ByBlock, 2 Continuous,
+ * 3 a linetype handle). Only the flag 3 carries a handle, and LibreDWG-web's reader names the linetype from that handle
+ * alone, so a ByBlock or Continuous object came back with no name and opened as ByLayer (dwg-byblock-linjetype-01).
+ * A name found through a handle (every R13/R14 object, and flag 3) is kept.
+ */
+export function dwgLinetypeFromFlags(flags: number | undefined, name: string): string {
+  if (name) return name;
+  if (flags === 1) return 'ByBlock';
+  if (flags === 2) return 'Continuous';
+  if (flags === 0) return 'ByLayer';
+  return name;
+}
+
+type DwgEntityLtypeRef = { handle?: unknown; lineType?: string; attribs?: unknown };
+
+/** Name ByBlock and Continuous objects (model, paper, blocks and attributes) from their linetype flags. */
+function applyDwgLinetypeFlags(libredwg: LibreDwg, dwgPtr: number, database: DwgDatabase): void {
+  const unnamed = new Map<string, DwgEntityLtypeRef[]>();
+  const note = (list: unknown) => {
+    if (!Array.isArray(list)) return;
+    for (const e of list as DwgEntityLtypeRef[]) {
+      if (!e || typeof e !== 'object') continue;
+      const h = String(e.handle ?? '').trim().toUpperCase();
+      if (h && !e.lineType) {
+        const same = unnamed.get(h);
+        if (same) same.push(e);
+        else unnamed.set(h, [e]);
+      }
+      note(e.attribs);
+    }
+  };
+  note(database.entities);
+  for (const br of (database.tables?.BLOCK_RECORD?.entries ?? []) as Array<{ entities?: unknown }>) note(br.entities);
+  if (unnamed.size === 0) return;
+  try {
+    const ld = libredwg as any;
+    const numObjs = Number(ld.dwg_get_num_objects?.(dwgPtr) ?? 0);
+    for (let i = 0; i < numObjs && unnamed.size > 0; i++) {
+      const obj = ld.dwg_get_object(dwgPtr, i);
+      if (!obj) continue;
+      const hObj = ld.dwg_object_get_handle_object(obj);
+      const key = hObj && hObj.value !== undefined ? BigInt(hObj.value).toString(16).toUpperCase() : '';
+      const ents = key ? unnamed.get(key) : undefined;
+      if (!ents) continue;
+      unnamed.delete(key);
+      const tio = ld.dwg_object_to_entity_tio(obj);
+      const res = tio ? ld.dwg_dynapi_common_value?.(tio, 'ltype_flags') : null;
+      if (!res?.success || typeof res.data !== 'number') continue;
+      const name = dwgLinetypeFromFlags(res.data, '');
+      if (name !== 'ByLayer') for (const e of ents) e.lineType = name;
+    }
+  } catch {
+    // A LibreDWG build without the common dynapi: the objects stay ByLayer, as before.
+  }
+}
+
 /** The file's own LTYPE pattern lengths (drawing units, signed), by upper-case name. */
 function dwgLinetypePatterns(db: DwgDatabase): Record<string, number[]> | undefined {
   let out: Record<string, number[]> | undefined;
@@ -3495,6 +3552,7 @@ export function convertLibreDwgPtrToCadDocument(
   validateDwgPtrBudgets(libredwg, dwgPtr);
   const { database, stats } = libredwg.convertEx(dwgPtr);
   injectInventorBlockReferences(libredwg, dwgPtr, database);
+  applyDwgLinetypeFlags(libredwg, dwgPtr, database);
   const ang2lnMap = extractAng2LnMap(libredwg, dwgPtr);
   const splineWeightsMap = extractSplineWeightsMap(libredwg, dwgPtr);
   const layoutPlotMap = extractLayoutPlotSettingsMap(libredwg, dwgPtr);

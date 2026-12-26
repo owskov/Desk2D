@@ -20,6 +20,7 @@ import {
   buildNestSheetOverviewFromDoc,
   fitPartLabelInContour,
 } from './nestSheetOverview';
+import { cpuNow } from '../../test-support/cpuTime';
 
 function addRect(
   doc: CadDocument,
@@ -457,7 +458,7 @@ describe('nesting-pladeoversigt-01 · Sheet Overview, Identical Grouping, PDF/CS
     addLayer(doc, 'ALU_5MM', '#3b82f6');
     const p1 = addRect(doc, 0, 0, 420, 300, 'STAAL_3MM');
     const p2 = addRect(doc, 500, 0, 420, 300, 'ALU_5MM');
-    const t0 = performance.now();
+    const t0 = cpuNow();
     const res = nestParts2D(doc, [p1.id, p2.id], {
       sheetWidth: 900,
       sheetHeight: 650,
@@ -470,13 +471,13 @@ describe('nesting-pladeoversigt-01 · Sheet Overview, Identical Grouping, PDF/CS
       ],
       quality: 'fast',
     });
-    const nestMs = Math.max(1, performance.now() - t0);
+    const nestMs = Math.max(1, cpuNow() - t0);
     expect(res.sheetsUsed).toBe(40);
 
-    const t1 = performance.now();
+    const t1 = cpuNow();
     const ov = buildNestSheetOverview(res, { units: 'mm', lang: 'da' });
     const csv = buildNestOverviewCsv(ov, { lang: 'da' });
-    const ovMs = performance.now() - t1;
+    const ovMs = cpuNow() - t1;
 
     expect(ov.totalSheets).toBe(40);
     expect(ov.totalPlacedParts).toBe(160);
