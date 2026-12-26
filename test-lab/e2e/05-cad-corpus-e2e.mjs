@@ -233,7 +233,7 @@ async function runBrowserUiCheck(browser, baseUrl, file) {
           const isFinalLog =
             tail !== b.lastLog &&
             !/^Decoding binary/i.test(tail) &&
-            (/^(Opened|Error opening|SVGIMPORT:|Imported|PDFIMPORT)/i.test(tail) || /failed to|error|corrupt|invalid|not supported/i.test(tail));
+            (/^(Opened|Error opening|Could not open\b|SVGIMPORT:|Imported|PDFIMPORT)/i.test(tail) || /failed to|error|corrupt|invalid|not supported|damaged/i.test(tail));
           return (s.entityCount ?? 0) > 0 || s.docRevision > b.docRev || isFinalLog;
         },
         before,
@@ -248,7 +248,7 @@ async function runBrowserUiCheck(browser, baseUrl, file) {
     const stateAfter = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
     const lastLogs = stateAfter.lastLogs || [];
     const openedLog = [...lastLogs].reverse().find((l) => /^(Opened|SVGIMPORT:|Imported|PDFIMPORT)/i.test(String(l)));
-    const importErrorLog = [...lastLogs].reverse().find((l) => /^(Error opening|Failed to)/i.test(String(l)));
+    const importErrorLog = [...lastLogs].reverse().find((l) => /^(Error opening|Failed to|Could not open\b)/i.test(String(l)));
 
     if (!imported) {
       return {
@@ -281,11 +281,46 @@ async function runBrowserUiCheck(browser, baseUrl, file) {
     }
 
     if (importErrorLog) {
+      const entityCount = stateAfter.entityCount ?? 0;
+      const isStructuredNotice = /^Could not open\b/i.test(String(importErrorLog));
+      if (isStructuredNotice) {
+        const noticeCard = page.locator('[data-testid="file-open-notice"]');
+        const cardVisible = await noticeCard.isVisible().catch(() => false);
+        const cardTitle = cardVisible ? (await noticeCard.locator('strong').first().innerText().catch(() => '')).trim() : '';
+        const cardReason = cardVisible
+          ? (await noticeCard.locator('[data-testid="drawing-open-line"], [data-testid="unsupported-file-line"], [data-testid="unsupported-file-zip"]').first().innerText().catch(() => '')).trim()
+          : '';
+        const cardDetail = cardVisible
+          ? (await noticeCard.locator('.file-open-notice__detail').first().innerText().catch(() => '')).trim()
+          : '';
+        const expectedFileName = path.basename(file.relPath);
+        const hasFileName = cardTitle.includes(expectedFileName) || cardReason.includes(expectedFileName);
+        const hasReason = cardReason.length > 0 && /\s—\s+[A-Z0-9 /]+\s·\s+\S+/.test(String(importErrorLog));
+        if (entityCount !== 0 || !cardVisible || !hasFileName || !hasReason) {
+          return {
+            ok: false,
+            ms: Date.now() - t0,
+            category: 'ui_reject_incomplete_notice',
+            entities: entityCount,
+            error: `Incomplete UI rejection notice (entities=${entityCount}, cardVisible=${cardVisible}, hasFileName=${hasFileName}, hasReason=${hasReason}, title="${cardTitle}", reason="${cardReason}", detail="${cardDetail}", log="${String(importErrorLog).slice(0, 200)}")`,
+          };
+        }
+        return {
+          ok: false,
+          ms: Date.now() - t0,
+          category: 'ui_import_rejected',
+          entities: 0,
+          uiNoticeStructured: true,
+          uiNoticeFileName: expectedFileName,
+          uiNoticeReason: cardReason.slice(0, 300),
+          error: String(importErrorLog).slice(0, 300),
+        };
+      }
       return {
         ok: false,
         ms: Date.now() - t0,
         category: 'ui_import_rejected',
-        entities: stateAfter.entityCount ?? 0,
+        entities: entityCount,
         error: String(importErrorLog).slice(0, 300),
       };
     }
@@ -526,18 +561,29 @@ export function classifyCorpusFileOutcome(file, cliRes, uiRes) {
 
   if (file.expectReject) {
     const cliRejectedClean = !cliEnabled || (!cliRes.ok && cliRes.category === 'cli_parse_error');
-    const uiRejectedClean = !uiEnabled || (!uiRes.ok && uiRes.category === 'ui_import_rejected');
+    const uiRejectedClean = !uiEnabled || (
+      !uiRes.ok &&
+      uiRes.category === 'ui_import_rejected' &&
+      (uiRes.entities ?? 0) === 0 &&
+      (!uiRes.uiNoticeStructured || (Boolean(uiRes.uiNoticeFileName) && Boolean(uiRes.uiNoticeReason)))
+    );
     if (!cliRejectedClean || !uiRejectedClean) {
       return {
         status: 'FAIL',
         category: 'expected_reject_but_succeeded',
-        error: `Negative file did not reject cleanly on all enabled surfaces (cliOk=${cliRes?.ok}, cliCat=${cliRes?.category}, uiOk=${uiRes?.ok}, uiCat=${uiRes?.category})`,
+        error: `Negative file did not reject cleanly on all enabled surfaces (cliOk=${cliRes?.ok}, cliCat=${cliRes?.category}, uiOk=${uiRes?.ok}, uiCat=${uiRes?.category}, uiEnts=${uiRes?.entities})`,
       };
     }
     if (file.expectedErrorRegex) {
       const rx = new RegExp(file.expectedErrorRegex, 'i');
       const cliMatch = !cliEnabled || rx.test(String(cliRes.error || ''));
-      const uiMatch = !uiEnabled || rx.test(String(uiRes.error || ''));
+      // The localized UI file-open notice intentionally omits raw parser text / LibreDWG codes (DrawingOpenNotice.dwg.test.ts),
+      // showing the filename + plain reason instead; CLI still strictly enforces file.expectedErrorRegex.
+      const uiMatch = !uiEnabled || (
+        uiRes.uiNoticeStructured
+          ? Boolean(uiRes.uiNoticeFileName) && Boolean(uiRes.uiNoticeReason) && /\s—\s+[A-Z0-9 /]+\s·\s+\S+/.test(String(uiRes.error || ''))
+          : rx.test(String(uiRes.error || ''))
+      );
       if (!cliMatch || !uiMatch) {
         return {
           status: 'FAIL',
