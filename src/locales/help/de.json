@@ -384,7 +384,7 @@
         "pedit"
       ],
       "steps": [
-        "Transformieren Sie ausgewählte Objekte mit MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) und STRETCH (S).",
+        "Transformieren Sie ausgewählte Objekte mit MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) und STRETCH (S). MIRROR, COPY und ROTATE mit Kopie zeigen an, wie viele Kopien genau auf vorhandenen Objekten desselben Layers liegen. Die Kopien bleiben in der Zeichnung, bis Sie den Vorgang mit Ctrl+Z rückgängig machen.",
         "Begrenzen Sie in TRIM mit Schnittkante wählen den nächsten Schnitt auf eine Kontur. Das hilft, wenn das Original und eine versetzte Kopie denselben Kreis schneiden.",
         "Bereinigen Sie Schnittpunkte mit TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) und JOIN (J). JOIN meldet, ob jede Polylinie geschlossen oder offen ist, nennt Kreise und andere nicht verbindbare Objekte getrennt, markiert echte Lücken in der Zeichnung und bietet Ein-Klick-Verbinden oder -Schließen bis 5 mm.",
         "TRIM und BREAK funktionieren auch bei Ellipsen, Ellipsenbögen sowie offenen und geschlossenen Splines; STRETCH verschiebt ein Bogenende unter Beibehaltung des anderen Endes und der Bogenhöhe; JOIN vereint kollineare Linien zu einer Linie und Bögen auf demselben Kreis zu einem Bogen; LENGTHEN funktioniert bei offenen Polylinien (Mittelpunkt und Radius von Endbögen bleiben erhalten) und offenen Splines.",

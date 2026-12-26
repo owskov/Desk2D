@@ -386,7 +386,7 @@
         "pedit"
       ],
       "steps": [
-        "Transformeer geselecteerde objecten met MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) en STRETCH (S).",
+        "Transformeer geselecteerde objecten met MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) en STRETCH (S). MIRROR, COPY en ROTATE met kopie geven aan hoeveel kopieën precies boven op bestaande objecten op dezelfde laag liggen. De kopieën blijven in de tekening totdat u de bewerking met Ctrl+Z ongedaan maakt.",
         "Gebruik in TRIM Snijrand kiezen om de volgende snede tot één contour te beperken. Dat helpt als het origineel en een verschoven kopie dezelfde cirkel kruisen.",
         "Werk snijpunten bij met TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) en JOIN (J). JOIN meldt of elke polylijn gesloten of open is, noemt cirkels en andere niet-samenvoegbare objecten apart, markeert echte openingen op de tekening en biedt met één klik sluiten of samenvoegen tot 5 mm.",
         "TRIM en BREAK werken ook op ellipsen, ellipsbogen en open of gesloten splines; STRETCH verplaatst één eindpunt van een boog met behoud van het andere uiteinde en de booghoogte; JOIN voegt collineaire lijnen samen tot één lijn en bogen op dezelfde cirkel tot één boog; LENGTHEN werkt op open polylijnen (met behoud van middelpunt en straal bij eindbogen) en open splines.",
