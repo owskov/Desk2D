@@ -688,7 +688,7 @@
         "git"
       ],
       "steps": [
-        "Output › Fogli e pubblicazione › Fogli (LAYOUT) elenca i tuoi fogli. Desk2D avvia ogni disegno con due fogli automatici; rinominandone uno o aggiungendo una finestra di layout diventa personalizzato.",
+        "Output › Fogli e pubblicazione › Fogli (LAYOUT) elenca i tuoi fogli. Desk2D avvia ogni disegno con due fogli automatici; rinominandone uno o aggiungendo una finestra di layout diventa personalizzato. Fai doppio clic sulla scheda del foglio per rinominarlo. Ctrl+Z annulla la modifica e Ctrl+Y la ripristina. Il titolo inserito rimane invariato. Altrimenti il cartiglio mostra il nome dato al foglio o, se il foglio ha il nome predefinito, il nome del disegno. In FIELD scegli Nome foglio per lo spazio corrente.",
         "MVIEW posiziona una finestra di layout con il mouse: fai clic su due vertici opposti del foglio. Gli angoli si agganciano al bordo foglio, al margine, al cartiglio e ad altre finestre. Digita 50 per 1:50 o FIT per la scala automatica; ARRANGE distribuisce finestre uniformi sul foglio. Invio o Esc termina.",
         "VPLAYER nasconde o mostra un layer in una sola finestra di layout: digita il nome del layer (es. ARREDI) e digitalo di nuovo per mostrarlo. Funziona anche dallo Spazio modello: Desk2D passa automaticamente al foglio.",
         "PAGESETUP imposta formato carta, orientamento, scala, margini (Standard 10 mm o Pagina intera 0 mm), cartiglio, titolo e numero disegno. PLOTSTYLE imposta la tabella penne: colore schermo → colore e spessore su carta.",

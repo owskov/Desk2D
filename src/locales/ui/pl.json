@@ -10610,5 +10610,10 @@
   "Match dimension style, text and grid to": "Dopasuj styl wymiarów, tekst i siatkę do",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Jednostki ustawiono na {units}. Istniejące wymiary pozostały bez zmian.",
   "Match sizes to {units}": "Dopasuj rozmiary do {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Dopasowano styl wymiarów, wysokość tekstu i siatkę do {units}."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Dopasowano styl wymiarów, wysokość tekstu i siatkę do {units}.",
+  "Date": "Data",
+  "Object Count": "Liczba obiektów",
+  "field::Sheet name": "Nazwa arkusza",
+  "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Warstwa „{layer}” została utrzymana jako ukryta w rzutni {viewport} na arkuszu „{sheet}”, ponieważ warstwa „{xrefLayer}” była tam ukryta. Naciśnij Ctrl+Z, aby cofnąć, lub użyj VPLAYER, aby to zmienić.",
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Warstwa „{layer}” pozostała ukryta w rzutni {viewport} na arkuszu „{sheet}”, więc obiekty z warstwy „{xrefLayer}” również są tam ukryte. Naciśnij Ctrl+Z, aby cofnąć, lub użyj VPLAYER, aby to zmienić."
 }

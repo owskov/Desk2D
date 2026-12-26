@@ -188,7 +188,7 @@ import {
   dashCommandName,
   Layer,
   LAYER_HANDLE_PREFIX,
-  layerMerge,
+  layerDeleteToZero,
   restoreXrefLayerSnapshot,
   setAllXrefLayers,
   setXrefLayerProps,
@@ -767,7 +767,6 @@ interface DocTabState {
   beditSession: BeditTabSession | null;
   lastErased: CadEntity[];
   lastErasedConstraints: ParametricConstraint[];
-  preIsolateLayers: Layer[] | null;
   compareOverlay: DwgCompareResult | null;
   /** Finished DWG Compare run shown in the non-blocking result panel (overlay = its filtered view). */
   compareSession?: CompareSession | null;
@@ -1096,7 +1095,6 @@ function makeFreshTab(
     beditSession: null,
     lastErased: [],
     lastErasedConstraints: [],
-    preIsolateLayers: null,
     compareOverlay: null,
     lispCommands: startup.commands,
     lispEnv: startup.env,
@@ -3674,6 +3672,9 @@ export const App: React.FC = () => {
     return new PanelUndo(dialog.toUpperCase(), undoStack);
   }, [dialog, currentTab.tabId]);
   const panelUndo = modalUndo ?? dockUndo;
+  // Like Undo, Redo inside Sheets stops at the dialog's opening boundary.
+  const earlierSheetRedo = useMemo(() => dialog === 'layouts'
+    ? new WeakSet((currentTab.beditSession ?? currentTab).redoStack) : null, [dialog, currentTab.tabId]);
   useLayoutEffect(() => {
     dockUndo?.sync(undoStack);
     modalUndo?.sync(undoStack);
@@ -8329,14 +8330,14 @@ export const App: React.FC = () => {
         appendLogs([`MEASUREGEOM (Quick Measure): ${nextVal ? 'ON — hover cursor inside geometry for live distances.' : 'OFF.'}`]);
       } else if (res.exportAction === 'layUniso') {
         const isTrace = Boolean(doc.activeTraceId);
-        if (currentTab.preIsolateLayers) {
-          const prevByName = new Map(currentTab.preIsolateLayers.map((l) => [l.name.toLowerCase(), l]));
-          mutateTab((tab) => ({ ...tab, preIsolateLayers: null }));
+        const savedLayers = doc.preIsolateLayers;
+        if (savedLayers) {
+          const prevByName = new Map(savedLayers.map((l) => [l.name.toLowerCase(), l]));
           // Restore prior layer visibility/freeze (and lock outside TRACE) while PRESERVING any layers created during isolation!
-          const savedLayers = currentTab.preIsolateLayers;
           commitDocChange(
             (d) => restoreXrefLayerSnapshot({
               ...d,
+              preIsolateLayers: undefined,
               layers: d.layers.map((l) => {
                 const saved = prevByName.get(l.name.toLowerCase());
                 return saved
@@ -8353,7 +8354,7 @@ export const App: React.FC = () => {
           );
           appendLogs(['LAYUNISO: Restored layers to pre-isolation state (preserving new layers).']);
         } else {
-          commitDocChange((d) => setAllXrefLayers({ ...d, layers: d.layers.map((l) => ({ ...l, visible: true })) }, { visible: true }), !isTrace);
+          commitDocChange((d) => setAllXrefLayers({ ...d, preIsolateLayers: undefined, layers: d.layers.map((l) => ({ ...l, visible: true })) }, { visible: true }), !isTrace);
           appendLogs(['LAYUNISO: All layers turned On.']);
         }
       }
@@ -8430,7 +8431,6 @@ export const App: React.FC = () => {
       pasteClipboardPayload,
       currentTab.tabId,
       quickMeasureActive,
-      currentTab.preIsolateLayers,
       openModal,
       openPropsPanel,
       openLayersPanel,
@@ -8666,11 +8666,6 @@ export const App: React.FC = () => {
           showPreviewGateNotice(resolved, rawCmd, previewGroup);
           return;
         }
-      }
-
-      // Only snapshot preIsolateLayers if not already isolated (so double LAYISO keeps original visibility!)
-      if (resolved === 'LAYISO' && !currentTab.preIsolateLayers) {
-        mutateTab((tab) => ({ ...tab, preIsolateLayers: [...tab.doc.layers.map((l) => ({ ...l })), ...xrefLayerSnapshot(tab.doc)] }));
       }
 
       if (resolved === 'BSAVE') {
@@ -11628,6 +11623,14 @@ export const App: React.FC = () => {
         handleUndo();
         return;
       }
+      if (earlierSheetRedo && (e.ctrlKey || e.metaKey) && !e.altKey && (k === 'y' || (k === 'z' && e.shiftKey)) &&
+          !control?.matches('input:not([type=checkbox],[type=radio]), textarea, [contenteditable=true]')) {
+        e.preventDefault();
+        const stack = (currentTab.beditSession ?? currentTab).redoStack;
+        const next = stack[stack.length - 1];
+        if (next && !earlierSheetRedo.has(next)) handleRedo();
+        return;
+      }
       if (dialog && !dockedPanelOpen) {
         if (e.key === 'Escape') {
           // Feedback with typed input asks "Discard your feedback?" first; Esc on that question keeps editing.
@@ -12041,6 +12044,9 @@ export const App: React.FC = () => {
     appendLogs,
     handleUndo,
     handleRedo,
+    earlierSheetRedo,
+    currentTab.redoStack,
+    currentTab.beditSession,
     modalUndo,
     dockUndo,
     handleNewBlankDrawing,
@@ -13499,20 +13505,18 @@ export const App: React.FC = () => {
                 appendLogs(['TRACE mode active: exit Trace before deleting layers from the base drawing.']);
                 return;
               }
-              commitDocChange((d) => layerMerge(d, name, '0'), true);
+              commitDocChange((d) => layerDeleteToZero(d, name), true);
               appendLogs([
                 `Deleted layer "${name}" (all entities moved to layer 0).`,
                 ...(xrefHasLayer(doc, name) ? [historyLine(XREF_LAYER_UNCHANGED_NOTE, { cmd: 'LAYER', layer: name })] : []),
               ]);
             }}
             onIsolateLayer={(name) => {
-              if (!currentTab.preIsolateLayers) {
-                mutateTab((tab) => ({ ...tab, preIsolateLayers: [...tab.doc.layers.map((l) => ({ ...l })), ...xrefLayerSnapshot(tab.doc)] }));
-              }
               // As LAYISO: the Xref layers (`x|A`) are turned off too (xref-lag-i-laglisten-01).
               commitDocChange(
                 (d) => setAllXrefLayers({
                   ...d,
+                  preIsolateLayers: d.preIsolateLayers ?? [...d.layers.map((l) => ({ ...l })), ...xrefLayerSnapshot(d)],
                   currentLayer: name,
                   layers: d.layers.map((l) => ({ ...l, visible: l.name === name })),
                 }, { visible: false }),
@@ -13521,10 +13525,10 @@ export const App: React.FC = () => {
               appendLogs([`Isolated layer "${name}". (Use LAYUNISO to restore.)`]);
             }}
             onShowAllLayers={() => {
-              mutateTab((tab) => ({ ...tab, preIsolateLayers: null }));
               commitDocChange(
                 (d) => setAllXrefLayers({
                   ...d,
+                  preIsolateLayers: undefined,
                   layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })),
                 }, { visible: true, frozen: false }),
                 !doc.activeTraceId,

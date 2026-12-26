@@ -10610,5 +10610,10 @@
   "Match dimension style, text and grid to": "Maatstijl, tekst en raster aanpassen aan",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Eenheden ingesteld op {units}. Bestaande maatvoeringen zijn ongewijzigd gebleven.",
   "Match sizes to {units}": "Groottes aanpassen aan {units}",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Maatstijl, teksthoogte en raster aangepast aan {units}."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Maatstijl, teksthoogte en raster aangepast aan {units}.",
+  "Date": "Datum",
+  "Object Count": "Aantal objecten",
+  "field::Sheet name": "Bladnaam",
+  "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laag \"{layer}\" is verborgen gehouden in viewport {viewport} op \"{sheet}\" omdat \"{xrefLayer}\" daar verborgen was. Druk op Ctrl+Z om ongedaan te maken of gebruik VPLAYER om dit te wijzigen.",
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laag \"{layer}\" bleef verborgen in viewport {viewport} op \"{sheet}\", waardoor objecten van \"{xrefLayer}\" daar ook verborgen zijn. Druk op Ctrl+Z om ongedaan te maken of gebruik VPLAYER om dit te wijzigen."
 }

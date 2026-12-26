@@ -10677,5 +10677,10 @@
   "Match dimension style, text and grid to": "Ölçü stili, metin ve ızgarayı şuna uyarla:",
   "Units set to {units}. Existing dimensions were kept unchanged.": "Birimler {units} olarak ayarlandı. Mevcut ölçüler değiştirilmedi.",
   "Match sizes to {units}": "Boyutları {units} birimine uyarla",
-  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Ölçü stili, metin yüksekliği ve ızgara {units} birimine uyarlandı."
+  "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Ölçü stili, metin yüksekliği ve ızgara {units} birimine uyarlandı.",
+  "Date": "Tarih",
+  "Object Count": "Nesne sayısı",
+  "field::Sheet name": "Pafta adı",
+  "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: \"{xrefLayer}\" orada gizli olduğu için \"{layer}\" katmanı \"{sheet}\" sayfasındaki {viewport}. görünüm penceresinde gizli tutuldu. Geri almak için Ctrl+Z tuşlarına basın veya değiştirmek için VPLAYER kullanın.",
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: \"{layer}\" katmanı \"{sheet}\" sayfasındaki {viewport}. görünüm penceresinde gizli kaldığından \"{xrefLayer}\" katmanındaki nesneler de orada gizlidir. Geri almak için Ctrl+Z tuşlarına basın veya değiştirmek için VPLAYER kullanın."
 }

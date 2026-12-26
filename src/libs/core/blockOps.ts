@@ -42,7 +42,9 @@ import {
   translateEntity,
 } from './entityOps';
 import { syncBlockAttrParamLinks } from './v4BlockAndDataOps';
-import { sameBlockContent, tableNameKey } from './tableNames';
+import { isValidTableName, remapLayerReferences, sameBlockContent, tableNameKey } from './tableNames';
+import { historyLine } from './historyMessage';
+import { isLayerHiddenInViewport } from './paperSheet';
 import { forEachXref, mapXrefs } from './xrefLayerTable';
 import {
   applyLayerSymbologyOverride,
@@ -51,6 +53,7 @@ import {
   boundXrefLinetypeName,
   insertedXrefLayerName,
   isHostSharedLayer,
+  NESTED_XREF_LAYER_SEPARATOR,
   nestedXrefLayerName,
   usedLayerTable,
   withOwnXrefLinetypes,
@@ -1560,16 +1563,18 @@ export function bindXrefIntoDocument(
   // "Wall", as "Wall" does), so no second spelling is ever added (lag-navne-store-smaa-01).
   const knownLayers = new Map(doc.layers.map((l) => [tableNameKey(l.name), l.name] as const));
   const mergedLayers: Layer[] = [...doc.layers];
+  const qualifiedToBound = new Map<string, string>();
 
-  // Unlike an Xref, an INSERT scales file dashes with its geometry. Only the user's scale should do that.
-  const unitFactor = xref.linetypeUnitFactor;
-  const adjustDashes = doc.settings.linetypeUnits === 'drawing' && unitFactor !== undefined && Number.isFinite(unitFactor) && unitFactor > 0;
-  const boundEntities = xref.entities.map((child) => {
-    const wanted = mapLayerName(child.layer);
+  const ensureBoundLayer = (srcLayerName: string): string => {
+    const clean = srcLayerName || '0';
+    const wanted = mapLayerName(clean);
     const mappedLayer = knownLayers.get(tableNameKey(wanted)) ?? wanted;
+    if (!isHostSharedLayer(clean)) {
+      qualifiedToBound.set(tableNameKey(nestedXrefLayerName(xref.name, clean)), mappedLayer);
+    }
     if (!knownLayers.has(tableNameKey(mappedLayer))) {
       knownLayers.set(tableNameKey(mappedLayer), mappedLayer);
-      const own = ownLayers.get(tableNameKey(child.layer || '0'));
+      const own = ownLayers.get(tableNameKey(clean));
       if (own) {
         const { handle: _h, ...values } = own;
         mergedLayers.push(mapLinetype({ ...values, name: mappedLayer }));
@@ -1587,12 +1592,24 @@ export function bindXrefIntoDocument(
         });
       }
     }
+    return mappedLayer;
+  };
+
+  // Unlike an Xref, an INSERT scales file dashes with its geometry. Only the user's scale should do that.
+  const unitFactor = xref.linetypeUnitFactor;
+  const adjustDashes = doc.settings.linetypeUnits === 'drawing' && unitFactor !== undefined && Number.isFinite(unitFactor) && unitFactor > 0;
+  const boundEntities = xref.entities.map((child) => {
+    const mappedLayer = ensureBoundLayer(child.layer);
     return mapLinetype({
       ...cloneEntity(child, true),
       ...(adjustDashes ? { ltscale: (child.ltscale > 0 ? child.ltscale : 1) / unitFactor } : {}),
       layer: mappedLayer,
     }) as CadEntity;
   });
+  // Empty layers carried in the Xref's own table also bind cleanly so viewport freezes on them keep a real layer.
+  for (const l of xref.layers ?? []) {
+    if (!isHostSharedLayer(l.name)) ensureBoundLayer(l.name);
+  }
 
   const rawBlockName = xref.name || 'XREF';
   const content: BlockDefinition = {
@@ -1639,7 +1656,7 @@ export function bindXrefIntoDocument(
 
   const nextEntities = doc.entities.map((e) => (e.id === xrefId ? replacementInsert : e));
 
-  return {
+  const boundDoc: CadDocument = {
     ...doc,
     entities: nextEntities,
     layers: mergedLayers,
@@ -1647,6 +1664,121 @@ export function bindXrefIntoDocument(
     ...(patterns ? { settings: { ...doc.settings, linetypePatterns: patterns } } : {}),
     modifiedAt: new Date().toISOString(),
   };
+
+  // xbind-visningsfelt-lag-01: keep viewport freezes, viewport overrides, layer states and isolation snapshots in sync
+  // with the new bound/inserted layer names. Keep the old `x|...` entry too only while another Xref still uses it.
+  const remainingQualified = new Set<string>();
+  const xrefNameKey = tableNameKey(xref.name);
+  let sameXrefRemains = false;
+  forEachXref(boundDoc, (other) => {
+    if (tableNameKey(other.name) === xrefNameKey) sameXrefRemains = true;
+    for (const ch of other.entities) {
+      if (!isHostSharedLayer(ch.layer)) remainingQualified.add(tableNameKey(nestedXrefLayerName(other.name, ch.layer || '0')));
+    }
+    for (const l of other.layers ?? []) {
+      if (!isHostSharedLayer(l.name)) remainingQualified.add(tableNameKey(nestedXrefLayerName(other.name, l.name)));
+    }
+  });
+  const prefixKey = `${xrefNameKey}${NESTED_XREF_LAYER_SEPARATOR}`;
+  return remapLayerReferences(
+    boundDoc,
+    (name) => {
+      if (!name.includes(NESTED_XREF_LAYER_SEPARATOR)) return undefined;
+      const k = tableNameKey(name);
+      const mapped = qualifiedToBound.get(k);
+      if (mapped !== undefined) return mapped;
+      if (!sameXrefRemains && k.startsWith(prefixKey)) return null;
+      return undefined;
+    },
+    {
+      includeEntities: false,
+      keepSource: (name) => remainingQualified.has(tableNameKey(name)),
+    },
+  );
+}
+
+/** A viewport where XBIND merged an Xref layer with an existing host layer that had different visibility. */
+export interface XbindViewportConflict {
+  readonly layoutName: string;
+  readonly viewportNumber: number;
+  readonly xrefLayer: string;
+  readonly targetLayer: string;
+  /** True when the host layer was visible and became hidden so the hidden Xref layer would not pop up. */
+  readonly hidHostLayer: boolean;
+}
+
+/**
+ * xbind-visningsfelt-lag-01 (Req 3): detect viewports where XBIND merges an Xref layer into an existing host layer
+ * with different visibility. Safe rule: hidden wins (nothing hidden by the user ever appears), and the user is told.
+ */
+export function findXbindViewportConflicts(
+  doc: CadDocument,
+  xrefId: string,
+  mode: 'bind' | 'insert',
+): XbindViewportConflict[] {
+  const xref = doc.entities.find((e): e is XrefEntity => e.id === xrefId && e.type === 'xref');
+  if (!xref) return [];
+  const hostByKey = new Map(doc.layers.map((l) => [tableNameKey(l.name), l.name] as const));
+  const pairs: Array<{ qualified: string; target: string }> = [];
+  const seenSrc = new Set<string>();
+  const addSrc = (raw: string) => {
+    const clean = raw || '0';
+    if (isHostSharedLayer(clean)) return;
+    const qualified = nestedXrefLayerName(xref.name, clean);
+    const qk = tableNameKey(qualified);
+    if (seenSrc.has(qk)) return;
+    seenSrc.add(qk);
+    const wanted = mode === 'bind' ? boundXrefLayerName(xref.name, clean) : insertedXrefLayerName(clean);
+    const existingHost = hostByKey.get(tableNameKey(wanted));
+    if (existingHost) pairs.push({ qualified, target: existingHost });
+  };
+  for (const ch of xref.entities) addSrc(ch.layer);
+  for (const l of xref.layers ?? []) addSrc(l.name);
+  if (pairs.length === 0) return [];
+
+  const out: XbindViewportConflict[] = [];
+  const seenConflict = new Set<string>();
+  for (const layout of doc.layouts) {
+    const vps = layout.viewports ?? [];
+    for (let vi = 0; vi < vps.length; vi++) {
+      const vp = vps[vi];
+      for (const { qualified, target } of pairs) {
+        const srcHidden = isLayerHiddenInViewport(vp, qualified);
+        const hostHidden = isLayerHiddenInViewport(vp, target);
+        if (srcHidden === hostHidden) continue;
+        const ck = `${layout.id}\u0000${vi}\u0000${tableNameKey(target)}`;
+        if (seenConflict.has(ck)) continue;
+        seenConflict.add(ck);
+        out.push({
+          layoutName: layout.name,
+          viewportNumber: vi + 1,
+          xrefLayer: qualified,
+          targetLayer: target,
+          hidHostLayer: srcHidden && !hostHidden,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+/** Translated history lines explaining viewport visibility merges during XBIND. */
+export function xbindViewportConflictLines(
+  doc: CadDocument,
+  xrefId: string,
+  mode: 'bind' | 'insert',
+): string[] {
+  return findXbindViewportConflicts(doc, xrefId, mode).map((c) =>
+    c.hidHostLayer
+      ? historyLine(
+          'XBIND: Layer "{layer}" was kept hidden in viewport {viewport} on "{sheet}" because "{xrefLayer}" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.',
+          { layer: c.targetLayer, viewport: c.viewportNumber, sheet: c.layoutName, xrefLayer: c.xrefLayer },
+        )
+      : historyLine(
+          'XBIND: Layer "{layer}" stayed hidden in viewport {viewport} on "{sheet}", so objects from "{xrefLayer}" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.',
+          { layer: c.targetLayer, viewport: c.viewportNumber, sheet: c.layoutName, xrefLayer: c.xrefLayer },
+        ),
+  );
 }
 
 /**
@@ -1666,13 +1798,82 @@ export function setXrefGroupLoaded(doc: CadDocument, xrefId: string, loaded: boo
   return mapXrefs(doc, (e) => (ids.has(e.id) && e.loaded !== loaded ? { ...e, loaded } : e));
 }
 
-/** Detach every insertion of the Xref of `xrefId`. */
+/** Detach every insertion of the Xref of `xrefId` and prune its stale `x|*` layer references. */
 export function detachXrefGroup(doc: CadDocument, xrefId: string): CadDocument {
   const ids = new Set(xrefInsertionIds(doc, xrefId));
   if (ids.size === 0) return doc;
+  const removedNames = new Set<string>();
+  const removedQualified = new Set<string>();
+  forEachXref(doc, (x) => {
+    if (!ids.has(x.id)) return;
+    removedNames.add(tableNameKey(x.name));
+    for (const ch of x.entities) {
+      if (!isHostSharedLayer(ch.layer)) removedQualified.add(tableNameKey(nestedXrefLayerName(x.name, ch.layer || '0')));
+    }
+    for (const l of x.layers ?? []) {
+      if (!isHostSharedLayer(l.name)) removedQualified.add(tableNameKey(nestedXrefLayerName(x.name, l.name)));
+    }
+  });
   const keep = (list: CadEntity[]) => (list.some((e) => ids.has(e.id)) ? list.filter((e) => !ids.has(e.id)) : list);
   const layouts = doc.layouts?.map((l) => (l.paperEntities && keep(l.paperEntities) !== l.paperEntities ? { ...l, paperEntities: keep(l.paperEntities) } : l));
-  return { ...doc, entities: keep(doc.entities), ...(layouts ? { layouts } : {}) };
+  const nextDoc: CadDocument = { ...doc, entities: keep(doc.entities), ...(layouts ? { layouts } : {}) };
+  const remainingQualified = new Set<string>();
+  const remainingNames = new Set<string>();
+  forEachXref(nextDoc, (x) => {
+    remainingNames.add(tableNameKey(x.name));
+    for (const ch of x.entities) {
+      if (!isHostSharedLayer(ch.layer)) remainingQualified.add(tableNameKey(nestedXrefLayerName(x.name, ch.layer || '0')));
+    }
+    for (const l of x.layers ?? []) {
+      if (!isHostSharedLayer(l.name)) remainingQualified.add(tableNameKey(nestedXrefLayerName(x.name, l.name)));
+    }
+  });
+  return remapLayerReferences(
+    nextDoc,
+    (name) => {
+      if (!name.includes(NESTED_XREF_LAYER_SEPARATOR)) return undefined;
+      const k = tableNameKey(name);
+      if (remainingQualified.has(k)) return undefined;
+      if (removedQualified.has(k)) return null;
+      const sep = k.indexOf(NESTED_XREF_LAYER_SEPARATOR);
+      if (sep > 0) {
+        const prefix = k.slice(0, sep);
+        if (removedNames.has(prefix) && !remainingNames.has(prefix)) return null;
+      }
+      return undefined;
+    },
+    { includeEntities: false },
+  );
+}
+
+/** Rename every insertion of an Xref group and remap its `oldName|<layer>` references in viewports and states. */
+export function renameXrefGroup(doc: CadDocument, xrefId: string, newName: string): CadDocument {
+  const trimmed = newName.trim();
+  if (!isValidTableName(trimmed)) return doc;
+  const ids = new Set(xrefInsertionIds(doc, xrefId));
+  if (ids.size === 0) return doc;
+  let oldName: string | undefined;
+  let clash = false;
+  forEachXref(doc, (x) => {
+    if (ids.has(x.id)) oldName ??= x.name;
+    else if (tableNameKey(x.name) === tableNameKey(trimmed)) clash = true;
+  });
+  if (!oldName || clash || oldName === trimmed) return doc;
+  const oldKey = tableNameKey(oldName);
+  const oldPrefix = `${oldKey}${NESTED_XREF_LAYER_SEPARATOR}`;
+  const renamed = mapXrefs(doc, (x) => (ids.has(x.id) ? { ...x, name: trimmed } : x));
+  const remapped = remapLayerReferences(
+    renamed,
+    (name) => {
+      const sep = name.indexOf(NESTED_XREF_LAYER_SEPARATOR);
+      if (sep <= 0) return undefined;
+      const k = tableNameKey(name);
+      if (!k.startsWith(oldPrefix)) return undefined;
+      return `${trimmed}${NESTED_XREF_LAYER_SEPARATOR}${name.slice(sep + 1)}`;
+    },
+    { includeEntities: false },
+  );
+  return { ...remapped, modifiedAt: new Date().toISOString() };
 }
 
 /** Reload an existing `XrefEntity` in `doc` with fresh entities from `freshRefDoc`. */
@@ -1686,17 +1887,78 @@ export function reloadXrefEntity(
   const ids = new Set(xrefInsertionIds(doc, xrefId));
   if (ids.size === 0) return doc;
   const fresh = snapshotRefDocument(freshRefDoc, doc);
+  const freshLayerSpelling = new Map<string, string>();
+  for (const l of fresh.layers) {
+    if (!isHostSharedLayer(l.name)) freshLayerSpelling.set(tableNameKey(l.name), l.name);
+  }
+  for (const ch of fresh.entities) {
+    const clean = ch.layer || '0';
+    if (!isHostSharedLayer(clean) && !freshLayerSpelling.has(tableNameKey(clean))) {
+      freshLayerSpelling.set(tableNameKey(clean), clean);
+    }
+  }
+  let targetXrefName: string | undefined;
+  const oldQualified = new Set<string>();
   const next = mapXrefs(doc, (e) => {
     if (!ids.has(e.id)) return e;
-    const { layerOverrides: _ov, ...rest } = cloneEntity(e);
+    targetXrefName ??= e.name;
+    for (const ch of e.entities) {
+      if (!isHostSharedLayer(ch.layer)) oldQualified.add(tableNameKey(nestedXrefLayerName(e.name, ch.layer || '0')));
+    }
+    for (const l of e.layers ?? []) {
+      if (!isHostSharedLayer(l.name)) oldQualified.add(tableNameKey(nestedXrefLayerName(e.name, l.name)));
+    }
+    const { layerOverrides: oldOv, ...rest } = cloneEntity(e);
+    let nextOv: typeof oldOv;
+    if (e.visRetain !== false && oldOv) {
+      const cleaned: NonNullable<typeof oldOv> = {};
+      for (const [k, v] of Object.entries(oldOv)) {
+        const spelling = freshLayerSpelling.get(tableNameKey(k));
+        if (spelling !== undefined) cleaned[spelling] = v;
+      }
+      if (Object.keys(cleaned).length > 0) nextOv = cleaned;
+    }
     return {
-      ...(e.visRetain === false ? rest : cloneEntity(e)),
+      ...rest,
+      ...(nextOv ? { layerOverrides: nextOv } : {}),
       loaded: true,
       ...fresh,
     } as XrefEntity;
   });
+  if (!targetXrefName) return { ...next, modifiedAt: new Date().toISOString() };
+
+  // Keep viewport/state names aligned with the reloaded Xref's layer table: update letter case, prune removed layers.
+  const freshQualified = new Map<string, string>();
+  for (const src of freshLayerSpelling.values()) {
+    const q = nestedXrefLayerName(targetXrefName, src);
+    freshQualified.set(tableNameKey(q), q);
+  }
+  const otherQualified = new Set<string>();
+  forEachXref(next, (other) => {
+    if (ids.has(other.id)) return;
+    for (const ch of other.entities) {
+      if (!isHostSharedLayer(ch.layer)) otherQualified.add(tableNameKey(nestedXrefLayerName(other.name, ch.layer || '0')));
+    }
+    for (const l of other.layers ?? []) {
+      if (!isHostSharedLayer(l.name)) otherQualified.add(tableNameKey(nestedXrefLayerName(other.name, l.name)));
+    }
+  });
+  const prefixKey = `${tableNameKey(targetXrefName)}${NESTED_XREF_LAYER_SEPARATOR}`;
+  const synced = remapLayerReferences(
+    next,
+    (name) => {
+      if (!name.includes(NESTED_XREF_LAYER_SEPARATOR)) return undefined;
+      const k = tableNameKey(name);
+      const hit = freshQualified.get(k);
+      if (hit !== undefined) return hit === name ? undefined : hit;
+      if (otherQualified.has(k)) return undefined;
+      if (oldQualified.has(k) || k.startsWith(prefixKey)) return null;
+      return undefined;
+    },
+    { includeEntities: false },
+  );
   return {
-    ...next,
+    ...synced,
     modifiedAt: new Date().toISOString(),
   };
 }
