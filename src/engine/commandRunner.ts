@@ -11092,13 +11092,20 @@ export function computeCommandPreview(
   /** Zoom of the view the cursor is in (split viewports): pick-box sized previews match the click there */
   viewZoom?: number,
   /** A value typed at the cursor that the preview must show instead of the cursor's own value. */
-  typed?: { scaleFactor?: number; deltaRad?: number; draft?: string; commaMode?: TypedCommaMode | null; draftCursor?: Point2D },
+  typed?: {
+    scaleFactor?: number;
+    deltaRad?: number;
+    target?: DraftTarget;
+    draft?: string;
+    commaMode?: TypedCommaMode | null;
+    draftCursor?: Point2D;
+  },
 ): CommandPreview {
   if (!state || (state.name === 'ROTATE' && state.mode === 'REF_BASE')) {
     return { entities: [], rubberBands: [] };
   }
-  if (typed?.draft) {
-    const target = inspectCommandDraft(state, typed.draft, doc, typed.draftCursor ?? cursor, typed.commaMode ?? null);
+  if (typed?.target || typed?.draft) {
+    const target = typed.target ?? inspectCommandDraft(state, typed.draft!, doc, typed.draftCursor ?? cursor, typed.commaMode ?? null);
     if (target) {
       const ghost = target.entity || target.markerOnly
         ? { entities: target.entity ? [target.entity] : [], rubberBands: [] }

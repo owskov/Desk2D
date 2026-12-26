@@ -1056,8 +1056,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         dynDist, dynAng, commaMode ?? null)
     : '';
   const draft = commandDraft || fieldDraft;
-  // Only the angle and factor editors also use the target for a placement click.
-  const editor = draft && activeCommand && (rotateDegrees || cursorKind === 'factor')
+  // Use one target for the cursor readout and the ghost. Paper commands resolve against the sheet view below.
+  const editor = draft && activeCommand && doc.activeSpace === 'model'
     ? inspectCommandDraft(activeCommand, draft, doc, commandCursor?.current ?? cursorWorld, commaMode ?? null) : undefined;
   const typedRotation = editor?.rotation ?? null;
   const cliAngle = commandDraft ? typedRotation : null;
@@ -1435,7 +1435,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         }
       }
       const prev = computeCommandPreviewInSpace(activeCommand, effectiveCursor, doc, viewZoom,
-        draft ? { draft, commaMode, draftCursor: commandCursor?.current } : undefined);
+        editor ? { target: editor } : draft && sheetCommand ? { draft, commaMode, draftCursor: commandCursor?.current } : undefined);
       typedPoint = prev.typedPoint;
       previewEntities = prev.entities;
       rubberBands = prev.rubberBands;
@@ -2567,7 +2567,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         else commitDynInput();
         return;
       }
-      if (typedFactor !== null && e.button === 0) {
+      if (cursorKind === 'factor' && typedFactor !== null && e.button === 0) {
         if (commandDraft) submitCommandDraft?.();
         else commitDynInput();
         return;
@@ -3371,8 +3371,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const filletDocked = !!filletPicked && filletSlot === 'bottom';
   // Leave room for the snap glyph and its label as the crosshair approaches the prompt.
   // Keep the controls stationary so a user aiming for a button never chases it.
-  const nearPrompt = cursorScreen && (splitView || filletDocked ? size.height - cursorScreen.y : cursorScreen.y) < 90
-    && Math.abs(cursorScreen.x - size.width / 2) < 300;
+  const nearPrompt = !!draft || (cursorScreen && (splitView || filletDocked ? size.height - cursorScreen.y : cursorScreen.y) < 90
+    && Math.abs(cursorScreen.x - size.width / 2) < 300);
   const promptName = activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'array-center' ? 'ARRAY'
     : activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'array-path' ? 'ARRAYPATH'
     : activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'plot-window' ? 'PLOT WINDOW'
@@ -3388,7 +3388,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         onCommandInput && (() => {
           // The Reference chip is outside the viewport. Keep Tab available before the next mouse move.
           const hudPos = dynAnchor ?? (rotateDegrees ? angleOrigin : null) ?? cursorScreen ?? { x: size.width / 2, y: size.height - 70 };
-          const hudPoint = liveInference?.point ?? snap?.point ?? cursorWorld;
+          const hudPoint = editor?.point ?? liveInference?.point ?? snap?.point ?? cursorWorld;
           const measuredHudW = dynHudRef.current?.offsetWidth;
           const hudW = rotateDegrees
             ? angleHud.width
