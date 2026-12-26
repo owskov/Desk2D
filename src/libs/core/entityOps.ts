@@ -7586,6 +7586,13 @@ export function stretchEntityMulti<T extends CadEntity>(
       if (e.dimType === 'ordinate' && !e.ordinateAxis) {
         e.ordinateAxis = ordinateMeasurement(e).isY ? 'y' : 'x';
       }
+      // vaeg-doer-maal-01: every measured point is in the window, so the whole dimension moves: its line and value
+      // keep their distance to the geometry. An ordinate keeps its datum, so it is stretched point by point below.
+      if (e.dimType !== 'ordinate' && pointInAnyBox(e.p1, boxes) && pointInAnyBox(e.p2, boxes) && (!e.p3 || pointInAnyBox(e.p3, boxes))) {
+        return translateEntity(entity, delta.x, delta.y);
+      }
+      const autoAxis = e.dimType === 'linear' && e.rotation === undefined && (e.linearDir ?? 'auto') === 'auto'
+        ? effectiveLinearRotation(e) : undefined;
       e.p1 = mvIf(e.p1);
       e.p2 = mvIf(e.p2);
       if (e.p3) e.p3 = mvIf(e.p3);
@@ -7595,6 +7602,8 @@ export function stretchEntityMulti<T extends CadEntity>(
       if (e.jogPoint) e.jogPoint = mvIf(e.jogPoint);
       if (e.breaks) e.breaks = e.breaks.map(mvIf);
       transformOrdinateFrame(e, mvIf);
+      // Stretched at one end only: a linear dimension keeps measuring along the axis it had.
+      if (autoAxis !== undefined && effectiveLinearRotation(e) !== autoAxis) e.linearDir = autoAxis === 0 ? 'horizontal' : 'vertical';
       break;
     case 'leader':
       e.points = e.points.map(mvIf);
