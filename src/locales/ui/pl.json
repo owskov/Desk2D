@@ -1,4 +1,6 @@
 {
+  "This viewport shows a detail.": "Ta rzutnia pokazuje fragment rysunku.",
+  "Click a viewport for scale · Double-click to pan inside": "Kliknij rzutnię, aby wybrać skalę · Kliknij dwukrotnie, aby przesunąć widok",
   "Include only the visible part in the PDF. The rest will be cut off.": "Umieść w PDF tylko widoczną część. Reszta zostanie obcięta.",
   "Inside viewport · Drag or scroll to pan · Esc to leave": "W rzutni · Przeciągnij lub przewiń, aby przesunąć widok · Esc kończy",
   "Part of the drawing is outside the view. Choose a smaller scale or a larger sheet.": "Część rysunku jest poza widokiem. Wybierz mniejszą skalę lub większy arkusz.",

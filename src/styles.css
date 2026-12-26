@@ -14599,3 +14599,7 @@ div.ribbon-smart-wide {
   background: color-mix(in srgb, #f59e0b 16%, var(--bg-panel)); border-left: 4px solid #e69312;
 }
 .plot-crop-consent input { flex: none; }
+
+.modal-body select.viewport-scale, .view-controls select.viewport-scale {
+  min-height: 28px; padding: 2px 6px; line-height: normal;
+}

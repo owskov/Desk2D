@@ -4246,8 +4246,11 @@ export function renderPaperSpaceLayout(
       ctx.setLineDash([]);
       ctx.fillStyle = '#0284c7';
       ctx.font = '600 9px Inter, sans-serif';
-      const scale = vp.scale > 0 ? `1:${vp.scale}` : trUi('Fit (auto)', canvasLabelLang);
-      ctx.fillText(`${trUi('Viewport', canvasLabelLang)} ${index + 1} · ${scale}`, vx + 4, vy + 11, Math.max(1, vw - 8));
+      // A label helps pick the frame on the sheet. It is not printed.
+      if (paperView) {
+        const scale = vp.scale > 0 ? `1:${vp.scale}` : trUi('Fit (auto)', canvasLabelLang);
+        ctx.fillText(`${trUi('Viewport', canvasLabelLang)} ${index + 1} · ${scale}`, vx + 4, vy + 11, Math.max(1, vw - 8));
+      }
       ctx.restore();
     }
   } else {

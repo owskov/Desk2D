@@ -1,4 +1,6 @@
 {
+  "This viewport shows a detail.": "Bu görünüm penceresi bir ayrıntı gösteriyor.",
+  "Click a viewport for scale · Double-click to pan inside": "Ölçek için görünüm penceresine tıklayın · Kaydırmak için çift tıklayın",
   "Include only the visible part in the PDF. The rest will be cut off.": "PDF’ye yalnızca görünen kısmı ekle. Geri kalanı kırpılacak.",
   "Inside viewport · Drag or scroll to pan · Esc to leave": "Görünüm penceresinde · Kaydırmak için sürükleyin veya tekerleği çevirin · Esc ile çıkın",
   "Part of the drawing is outside the view. Choose a smaller scale or a larger sheet.": "Çizimin bir kısmı görüntünün dışında. Daha küçük bir ölçek veya daha büyük bir sayfa seçin.",

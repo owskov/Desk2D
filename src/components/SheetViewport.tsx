@@ -58,7 +58,7 @@ export function ViewScale({ doc, vp, index, change }: {
   };
   const n = parsePlotScaleText(draft ?? '');
   return <>
-    <select aria-label={label} className="mini-btn" data-testid="view-scale"
+    <select aria-label={label} className="mini-btn viewport-scale" data-testid="view-scale"
       disabled={vp.locked} title={vp.locked ? tr('Locked viewports keep their scale and position') : label}
       value={draft === null ? vp.scale : 'custom'}
       onChange={e => {
@@ -96,7 +96,9 @@ export function ViewControls() {
       else state.enter(vp.id);
     }}>{state.inside ? tr('Done') : tr('Pan', 'cmdLabel')}</button>}
     {vp.locked && <span>{tr('Locked viewports keep their scale and position')}</span>}
-    {clippedView(doc, vp) && <span role="status">{tr('Part of the drawing is outside the view. Choose a smaller scale or a larger sheet.')}</span>}
+    {clippedView(doc, vp) && <span role="status">{state.views.length > 1
+      ? tr('This viewport shows a detail.')
+      : tr('Part of the drawing is outside the view. Choose a smaller scale or a larger sheet.')}</span>}
   </div>;
 }
 

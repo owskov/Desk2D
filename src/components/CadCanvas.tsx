@@ -3726,7 +3726,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         lastPointerTypeRef.current = e.pointerType || 'mouse';
       }}
       onMouseDownCapture={() => syncViewport.current?.()}
-      onMouseUpCapture={() => syncViewport.current?.()}
+      onMouseUpCapture={e => {
+        syncViewport.current?.();
+        // A release over the scale card never bubbles back to the canvas.
+        if (viewDrag.current) {
+          e.stopPropagation();
+          handleMouseUp(e);
+        }
+      }}
       onMouseMove={handleMouseMove}
       onMouseDown={(e) => {
         handleMouseDown(e);
@@ -3997,10 +4004,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 ? __tr('Click two corners · Scroll to zoom · Enter/Esc')
                 : vplayerPickLayout
                   ? __tr('Click a viewport to choose it · Scroll to zoom')
-                  : trFmt('You are drawing on the sheet "{name}" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom', { name: paperLayout?.name ?? '', zoom: Math.round(paperView.zoom * 100) }, uiLang)}
+                  : paperLayout?.viewports?.length
+                    ? __tr('Click a viewport for scale · Double-click to pan inside')
+                    : trFmt('You are drawing on the sheet "{name}" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom', { name: paperLayout?.name ?? '', zoom: Math.round(paperView.zoom * 100) }, uiLang)}
               {mviewLayout && !mviewLayout.viewports?.length && ' · ' + __tr('First frame replaces the automatic view')}
             </span>
-            {sheetHint && !mviewLayout && !vplayerPickLayout && (
+            {sheetHint && !paperLayout?.viewports?.length && !mviewLayout && !vplayerPickLayout && (
               <span className="sheet-mouse-hint" data-testid="sheet-mouse-hint" role="status">
                 {__tr('New on the sheet: drag on empty paper to select with a box, as in the model. To pan, drag with the middle button or hold Space and drag.')}
               </span>

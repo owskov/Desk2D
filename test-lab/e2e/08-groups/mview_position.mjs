@@ -88,6 +88,7 @@ export default {
         await page.mouse.click(x, y);
         const card = page.getByTestId('sheet-view');
         const scale = card.getByTestId('view-scale');
+        assert.match(await page.getByTestId('sheet-banner').innerText(), /Double-click to pan/);
         await scale.selectOption('50');
         await ctx.waitRaf(page);
         assert.equal(await scale.inputValue(), '50');
@@ -107,7 +108,15 @@ export default {
         await page.keyboard.press('Control+z');
         await ctx.waitRaf(page);
         assert.deepEqual((await sheet()).viewports[0].camera, before.viewports[0].camera);
+        // Release over the controls: mouseup must still commit exactly once.
+        const panel = await card.boundingBox();
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(panel.x + 12, panel.y + 12, { steps: 4 });
+        await page.mouse.up();
         await page.keyboard.press('Escape');
+        await ctx.waitRaf(page);
+        assert.notDeepEqual((await sheet()).viewports[0].camera, before.viewports[0].camera);
         await ctx.submitCli(page, 'MSPACE');
         await page.locator('.view-outline.inside').waitFor();
         await ctx.submitCli(page, 'PSPACE');

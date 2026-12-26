@@ -1,4 +1,6 @@
 {
+  "This viewport shows a detail.": "Esta ventana muestra un detalle.",
+  "Click a viewport for scale · Double-click to pan inside": "Haga clic en una ventana para elegir la escala · Haga doble clic para encuadrar",
   "Include only the visible part in the PDF. The rest will be cut off.": "Incluir solo la parte visible en el PDF. El resto se recortará.",
   "Inside viewport · Drag or scroll to pan · Esc to leave": "Dentro de la ventana · Arrastre o desplácese para encuadrar · Esc para salir",
   "Part of the drawing is outside the view. Choose a smaller scale or a larger sheet.": "Parte del dibujo queda fuera de la vista. Elija una escala menor o una hoja mayor.",

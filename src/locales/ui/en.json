@@ -1,4 +1,6 @@
 {
+  "This viewport shows a detail.": "This viewport shows a detail.",
+  "Click a viewport for scale · Double-click to pan inside": "Click a viewport for scale · Double-click to pan inside",
   "Include only the visible part in the PDF. The rest will be cut off.": "Include only the visible part in the PDF. The rest will be cut off.",
   "Inside viewport · Drag or scroll to pan · Esc to leave": "Inside viewport · Drag or scroll to pan · Esc to leave",
   "Part of the drawing is outside the view. Choose a smaller scale or a larger sheet.": "Part of the drawing is outside the view. Choose a smaller scale or a larger sheet.",
