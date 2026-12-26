@@ -231,6 +231,14 @@ export function isPlotPrecheckIssue(category: PreflightCategory, doc: CadDocumen
 }
 
 /**
+ * The laser findings (loose line ends, double paths) the PDF dialog does not ask about, because the drawing is not
+ * plain cut work (laser-lagnavne-01, K4). The dialog shows one neutral line for them instead of the green tick.
+ */
+export function plotPrecheckQuietLaser(categories: readonly PreflightCategory[], doc: CadDocument): PreflightCategory[] {
+  return categories.filter((c) => c.laser && isPreExportIssue(c) && !isPlotPrecheckIssue(c, doc));
+}
+
+/**
  * Does the drawing look like something to cut (K4/K5, kontrol-foer-eksport-laser-01)? Open ends and double paths are
  * then items to check; otherwise they are one short note. Simplest rule that tells a plate from a plan: a cut layer or
  * nested parts (as in the PDF dialog), or nearly every line end meets another one (at most 4 free ends, or 10 %).

@@ -108,7 +108,14 @@ export default {
     };
     const visibleLog = async (pattern) => {
       const entry = page.getByTestId('cli-history').locator('.cli-log-line').filter({ hasText: pattern }).last();
-      assert(await entry.isVisible(), `Command line feedback missing: ${pattern}`);
+      // The edit can finish before its outcome is rendered in the command bar.
+      try {
+        await entry.waitFor({ state: 'visible', timeout: 5000 });
+      } catch (error) {
+        if (error.name !== 'TimeoutError') throw error;
+        const lines = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().lastLogs);
+        throw new Error(`Command line feedback missing after 5s: ${pattern}\nLast 10 lines:\n${lines.join('\n')}`);
+      }
     };
     const escapeAll = async () => {
       for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');

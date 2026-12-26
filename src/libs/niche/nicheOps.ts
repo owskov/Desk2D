@@ -2900,8 +2900,10 @@ export function rerouteConnectedWires(
 
   for (const net of nets) {
     const wireExists = entitiesById.has(net.entityId);
-    const rA = wireExists ? resolveBlockPinWorldPosition(doc, net.from, true) : null;
-    const rB = wireExists && rA ? resolveBlockPinWorldPosition(doc, net.to, true) : null;
+    const insA = wireExists ? entitiesById.get(net.from.insertId) : undefined;
+    const insB = insA?.type === 'insert' ? entitiesById.get(net.to.insertId) : undefined;
+    const rA = insA?.type === 'insert' ? resolvePinOnInsert(doc, insA, net.from.pinId, true) : null;
+    const rB = rA && insB?.type === 'insert' ? resolvePinOnInsert(doc, insB, net.to.pinId, true) : null;
     if (!rA || !rB || !wireExists) {
       prunedCount++;
       if (net.labelEntityId) removeLabels.add(net.labelEntityId);
