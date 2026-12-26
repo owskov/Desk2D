@@ -10926,7 +10926,7 @@
   "One dimension scale cannot suit every sheet: on {sheet} ({scale}) the arrows would be {size} mm.": "Eén maatschaal past niet bij alle bladen: op {sheet} ({scale}) worden de pijlen {size} mm.",
   "One dimension scale cannot suit every sheet: on {sheet} ({scale}) the text would be {size} mm.": "Eén maatschaal past niet bij alle bladen: op {sheet} ({scale}) wordt de tekst {size} mm.",
   "The same dimensions are also printed on {sheets}, so nothing is changed here.": "Dezelfde maten worden ook afgedrukt op {sheets}, dus hier wordt niets gewijzigd.",
-  "To make them readable on this sheet, change its viewport scale ({button}) or add dimensions on the sheet itself.": "Om ze op dit blad leesbaar te maken, wijzigt u de schaal van het weergavevenster ({button}) of zet u maten direct op het blad.",
+  "To make them readable on this sheet, change its viewport scale ({button}) or add dimensions on the sheet itself.": "Om ze op dit blad leesbaar te maken, wijzig je de schaal van het weergavevenster ({button}) of zet je maten direct op het blad.",
   "1 dimension also shown on {sheets} stays unchanged.": "1 maat die ook op {sheets} staat, blijft ongewijzigd.",
   "{count} dimensions also shown on {sheets} stay unchanged.": "{count} maten die ook op {sheets} staan, blijven ongewijzigd.",
   "1 dimension on a locked layer stays unchanged.": "1 maat op een vergrendelde laag blijft ongewijzigd.",
