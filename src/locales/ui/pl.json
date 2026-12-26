@@ -10763,5 +10763,17 @@
   "A script is currently running. Closing now will stop it before its result is added.": "Skrypt jest obecnie uruchomiony. Zamknięcie teraz zatrzyma go przed dodaniem wyniku.",
   "Stay": "Pozostań",
   "Close without saving": "Zamknij bez zapisywania",
-  "Save All": "Zapisz wszystko"
+  "Save All": "Zapisz wszystko",
+  "Print source": "Źródło wydruku",
+  "Pen table (CTB/STB)": "Tabela pisaków (CTB/STB)",
+  "None (drawing colors)": "Brak (kolory rysunku)",
+  "None (no CTB/STB rules)": "Brak (brak reguł CTB/STB)",
+  "Drawing CTB ({count})": "CTB rysunku ({count})",
+  "Drawing STB ({count})": "STB rysunku ({count})",
+  "1:1 tiled print would need {cols} × {rows} = {total} {paper} sheets (maximum is {max}). Choose a scale that fits on 1 sheet.": "Wydruk kafelkowy 1:1 wymagałby {cols} × {rows} = {total} arkuszy {paper} (maksimum to {max}). Wybierz skalę mieszczącą się na 1 arkuszu.",
+  "1:1 tiled print needs {cols} × {rows} = {total} {paper} sheets. Did you mean to fit this on 1 sheet instead?": "Wydruk kafelkowy 1:1 wymaga {cols} × {rows} = {total} arkuszy {paper}. Czy chcesz zamiast tego zmieścić rysunek na 1 arkuszu?",
+  "Fit on 1 sheet (1:{scale})": "Zmieść na 1 arkuszu (1:{scale})",
+  "Return to 1 sheet": "Wróć do 1 arkusza",
+  "Plotted Vector PDF {file} ({paper} portrait, {scale}).": "Wydrukowano wektorowy PDF: {file} ({paper} pionowo, {scale}).",
+  "Plotted Vector PDF {file} ({paper} landscape, {scale}).": "Wydrukowano wektorowy PDF: {file} ({paper} poziomo, {scale})."
 }

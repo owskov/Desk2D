@@ -10763,5 +10763,17 @@
   "A script is currently running. Closing now will stop it before its result is added.": "Et skript kjører akkurat nå. Hvis du lukker nå, stoppes det før resultatet blir lagt til.",
   "Stay": "Bli",
   "Close without saving": "Lukk uten å lagre",
-  "Save All": "Lagre alle"
+  "Save All": "Lagre alle",
+  "Print source": "Utskriftskilde",
+  "Pen table (CTB/STB)": "Pennetabell (CTB/STB)",
+  "None (drawing colors)": "Ingen (tegningens farger)",
+  "None (no CTB/STB rules)": "Ingen (ingen CTB/STB-regler)",
+  "Drawing CTB ({count})": "Tegningens CTB ({count})",
+  "Drawing STB ({count})": "Tegningens STB ({count})",
+  "1:1 tiled print would need {cols} × {rows} = {total} {paper} sheets (maximum is {max}). Choose a scale that fits on 1 sheet.": "Flisutskrift i 1:1 ville trenge {cols} × {rows} = {total} {paper}-ark (maksimum er {max}). Velg en målestokk som passer på 1 ark.",
+  "1:1 tiled print needs {cols} × {rows} = {total} {paper} sheets. Did you mean to fit this on 1 sheet instead?": "Flisutskrift i 1:1 trenger {cols} × {rows} = {total} {paper}-ark. Mente du å tilpasse tegningen til 1 ark i stedet?",
+  "Fit on 1 sheet (1:{scale})": "Tilpass til 1 ark (1:{scale})",
+  "Return to 1 sheet": "Tilbake til 1 ark",
+  "Plotted Vector PDF {file} ({paper} portrait, {scale}).": "Vektor-PDF plottet: {file} ({paper} stående, {scale}).",
+  "Plotted Vector PDF {file} ({paper} landscape, {scale}).": "Vektor-PDF plottet: {file} ({paper} liggende, {scale})."
 }

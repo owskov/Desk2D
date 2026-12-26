@@ -10763,5 +10763,17 @@
   "A script is currently running. Closing now will stop it before its result is added.": "Ein Skript wird gerade ausgeführt. Wenn Sie jetzt schließen, wird es beendet, bevor das Ergebnis hinzugefügt wird.",
   "Stay": "Bleiben",
   "Close without saving": "Ohne Speichern schließen",
-  "Save All": "Alle speichern"
+  "Save All": "Alle speichern",
+  "Print source": "Druckquelle",
+  "Pen table (CTB/STB)": "Stifttabelle (CTB/STB)",
+  "None (drawing colors)": "Keine (Zeichnungsfarben)",
+  "None (no CTB/STB rules)": "Keine (keine CTB/STB-Regeln)",
+  "Drawing CTB ({count})": "Zeichnungs-CTB ({count})",
+  "Drawing STB ({count})": "Zeichnungs-STB ({count})",
+  "1:1 tiled print would need {cols} × {rows} = {total} {paper} sheets (maximum is {max}). Choose a scale that fits on 1 sheet.": "Der 1:1-Kacheldruck würde {cols} × {rows} = {total} {paper}-Blätter erfordern (Maximum ist {max}). Wählen Sie einen Maßstab, der auf 1 Blatt passt.",
+  "1:1 tiled print needs {cols} × {rows} = {total} {paper} sheets. Did you mean to fit this on 1 sheet instead?": "Der 1:1-Kacheldruck benötigt {cols} × {rows} = {total} {paper}-Blätter. Möchten Sie die Zeichnung stattdessen auf 1 Blatt unterbringen?",
+  "Fit on 1 sheet (1:{scale})": "Auf 1 Blatt anpassen (1:{scale})",
+  "Return to 1 sheet": "Zurück zu 1 Blatt",
+  "Plotted Vector PDF {file} ({paper} portrait, {scale}).": "Vektor-PDF geplottet: {file} ({paper} Hochformat, {scale}).",
+  "Plotted Vector PDF {file} ({paper} landscape, {scale}).": "Vektor-PDF geplottet: {file} ({paper} Querformat, {scale})."
 }

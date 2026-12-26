@@ -10831,5 +10831,17 @@
   "A script is currently running. Closing now will stop it before its result is added.": "当前有脚本正在运行。现在关闭将在添加结果前中止该脚本。",
   "Stay": "留下",
   "Close without saving": "不保存并关闭",
-  "Save All": "全部保存"
+  "Save All": "全部保存",
+  "Print source": "打印来源",
+  "Pen table (CTB/STB)": "笔样式表 (CTB/STB)",
+  "None (drawing colors)": "无（使用图纸颜色）",
+  "None (no CTB/STB rules)": "无（无 CTB/STB 规则）",
+  "Drawing CTB ({count})": "图纸 CTB ({count})",
+  "Drawing STB ({count})": "图纸 STB ({count})",
+  "1:1 tiled print would need {cols} × {rows} = {total} {paper} sheets (maximum is {max}). Choose a scale that fits on 1 sheet.": "1:1 拼贴打印需要 {cols} × {rows} = {total} 张 {paper} 纸（上限为 {max} 张）。请选择适合 1 张纸的比例。",
+  "1:1 tiled print needs {cols} × {rows} = {total} {paper} sheets. Did you mean to fit this on 1 sheet instead?": "1:1 拼贴打印需要 {cols} × {rows} = {total} 张 {paper} 纸。您是否希望改为适配到 1 张纸？",
+  "Fit on 1 sheet (1:{scale})": "适配到 1 张纸 (1:{scale})",
+  "Return to 1 sheet": "返回 1 张纸",
+  "Plotted Vector PDF {file} ({paper} portrait, {scale}).": "已打印矢量 PDF：{file}（{paper} 纵向，{scale}）。",
+  "Plotted Vector PDF {file} ({paper} landscape, {scale}).": "已打印矢量 PDF：{file}（{paper} 横向，{scale}）。"
 }

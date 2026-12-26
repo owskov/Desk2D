@@ -50,6 +50,7 @@ export * from './v4ModifyOps';
 export * from './v4BlockAndDataOps';
 export * from './plotExtents';
 export * from './plotArea';
+export * from './plotTarget';
 export * from './v4StrokeFonts';
 export * from './v4SymbolLibrary';
 export * from './workerPool';

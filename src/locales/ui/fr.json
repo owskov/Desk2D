@@ -10763,5 +10763,17 @@
   "A script is currently running. Closing now will stop it before its result is added.": "Un script est en cours d'exécution. Si vous fermez maintenant, il s'arrêtera avant que son résultat ne soit ajouté.",
   "Stay": "Rester",
   "Close without saving": "Fermer sans enregistrer",
-  "Save All": "Tout enregistrer"
+  "Save All": "Tout enregistrer",
+  "Print source": "Source d’impression",
+  "Pen table (CTB/STB)": "Table de plumes (CTB/STB)",
+  "None (drawing colors)": "Aucune (couleurs du dessin)",
+  "None (no CTB/STB rules)": "Aucune (aucune règle CTB/STB)",
+  "Drawing CTB ({count})": "CTB du dessin ({count})",
+  "Drawing STB ({count})": "STB du dessin ({count})",
+  "1:1 tiled print would need {cols} × {rows} = {total} {paper} sheets (maximum is {max}). Choose a scale that fits on 1 sheet.": "L’impression en mosaïque 1:1 nécessiterait {cols} × {rows} = {total} feuilles {paper} (maximum {max}). Choisissez une échelle qui tient sur 1 feuille.",
+  "1:1 tiled print needs {cols} × {rows} = {total} {paper} sheets. Did you mean to fit this on 1 sheet instead?": "L’impression en mosaïque 1:1 nécessite {cols} × {rows} = {total} feuilles {paper}. Souhaitez-vous plutôt l’adapter à 1 feuille ?",
+  "Fit on 1 sheet (1:{scale})": "Tenir sur 1 feuille (1:{scale})",
+  "Return to 1 sheet": "Revenir à 1 feuille",
+  "Plotted Vector PDF {file} ({paper} portrait, {scale}).": "PDF vectoriel tracé : {file} ({paper} portrait, {scale}).",
+  "Plotted Vector PDF {file} ({paper} landscape, {scale}).": "PDF vectoriel tracé : {file} ({paper} paysage, {scale})."
 }
