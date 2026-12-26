@@ -168,7 +168,7 @@ export class PlotChoiceMemory {
       .sort((a, b) => b.at - a.at)[0]?.modelTitleBlock;
   }
 
-  setModelTitleBlock(tab: PlotTabRef, on: boolean): void {
+  setModelTitleBlock(tab: PlotTabRef, on: boolean | undefined): void {
     this.entry(tab).modelTitleBlock = on;
   }
 
@@ -195,7 +195,7 @@ export interface PlotMemoryHandle {
   remember(sheet: LayoutConfig, choices: PlotChoices): void;
   forget(sheet: LayoutConfig): void;
   modelTitleBlock(): boolean | undefined;
-  setModelTitleBlock(on: boolean): void;
+  setModelTitleBlock(on: boolean | undefined): void;
 }
 
 export function bindPlotMemory(memory: PlotChoiceMemory, tab: PlotTabRef): PlotMemoryHandle {

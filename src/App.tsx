@@ -1,4 +1,5 @@
 import { progress, progressExport, progressPreview } from '@core/progressMetrics';
+import { PanelUndo, PanelUndoContext } from './components/panelUndo';
 import { classifyActiveCommandCtrlZ, hasInCommandUndoWork } from './engine/commandUndoGuard';
 import { DrawingVersions } from './components/DrawingVersions';
 import { openedDxfVersion, verifyDrawingSave } from '@export/verifyDrawingSave';
@@ -566,7 +567,7 @@ import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText
 import { languageUnavailableNotice, rememberLanguageForOffline, startupLanguageUnavailableNotice } from '@core/localeOffline';
 import { openReplacementsLine, pastedReplacementsLine, pasteNameCaseParts, type OpenReplacements } from '@core/openReplacements';
 import { blockClipOpenNote } from '@core/blockClip';
-import { addPastedTables } from '@core/pasteTables';
+import { addPastedTables, collectCopyTables } from '@core/pasteTables';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
@@ -596,7 +597,7 @@ import {
   triggerCliRibbonSpotlight,
 } from './components/commandLearningStore';
 import { V4StudioDialog, type V4StudioTab } from './components/V4Dialogs';
-import { CamStudioDialog } from './components/CamStudioDialog';
+import { CamStudioDialog, type CamStudioScope } from './components/CamStudioDialog';
 import { V5StudioDialog, type V5StudioTab } from './components/V5Dialogs';
 import { NestingDialog } from './components/NestingDialog';
 import { EngraveDialog } from './components/EngraveDialog';
@@ -2301,6 +2302,15 @@ export const App: React.FC = () => {
     if (dialog === 'engrave' && engraveTabId === null) setEngraveTabId(currentTab.tabId);
     else if (dialog !== 'engrave' && !engraveParked && engraveTabId !== null) setEngraveTabId(null);
   }, [dialog, engraveParked, engraveTabId, currentTab.tabId]);
+  // Only a completed Studio-initiated DOGBONE returns to this job. Esc, switching
+  // tabs or starting a different command must not reopen an old job.
+  const dogboneReturn = useRef<{ tab: string; scope: CamStudioScope; ids: Set<string> } | null>(null);
+  const [camResume, setCamResume] = useState<CamStudioScope>();
+  useEffect(() => {
+    if ((activeCommand?.name !== 'DOGBONE' && !activeCommand?.pendingText?.startsWith('DOGBONE|')) ||
+        dogboneReturn.current?.tab !== currentTab.tabId) dogboneReturn.current = null;
+    if (dialog !== 'camStudio') setCamResume(undefined);
+  }, [activeCommand, currentTab.tabId, dialog]);
   const currentTabIdRef = useRef(currentTab.tabId);
   currentTabIdRef.current = currentTab.tabId;
   const doc = currentTab.doc;
@@ -3639,6 +3649,44 @@ export const App: React.FC = () => {
     [currentTab.tabId, uiLang],
   );
 
+  // Keep the dock's steps while a modal is on top. Persistent workspace tools (Layers, Properties,
+  // calculator, parameters and constraints) have no pending command and do not own drawing undo.
+  const undoStack = (currentTab.beditSession ?? currentTab).undoStack;
+  const dockUndo = useMemo(() => {
+    if (!toolPanel || toolPanel.id === 'calc') return null;
+    const name = toolPanel.id === 'array' && toolPanel.tab?.startsWith('edit:') ? 'ARRAYEDIT' : toolPanel.id.toUpperCase();
+    return new PanelUndo(name, undoStack);
+  }, [toolPanel, currentTab.tabId]); // capture the opening stack once, not on every edit
+  const modalUndo = useMemo(() => {
+    if (!dialog || ['parameters', 'constraints', 'help', 'feedback', 'update', 'saveAs', 'renameDrawing',
+      'batchExport', 'defaultApps', 'units'].includes(dialog)) return null;
+    return new PanelUndo(dialog.toUpperCase(), undoStack);
+  }, [dialog, currentTab.tabId]);
+  const panelUndo = modalUndo ?? dockUndo;
+  useLayoutEffect(() => {
+    dockUndo?.sync(undoStack);
+    modalUndo?.sync(undoStack);
+  }, [dockUndo, modalUndo, undoStack]);
+
+  const panelTab = useRef(currentTab.tabId);
+  useLayoutEffect(() => {
+    if (panelTab.current === currentTab.tabId) return;
+    panelTab.current = currentTab.tabId;
+    if (toolPanel?.id === 'array') closeToolPanel();
+    if (dialog === 'mtext' || dialog === 'block' || dialog === 'hatch') setDialog(null);
+    setBlockCreateDraft(null);
+    setMtextDraft(null);
+    const plotPick = plotWindowReturnRef.current;
+    plotWindowReturnRef.current = null;
+    if (plotPick && plotPick.returnSpace !== 'model') {
+      // A window pick temporarily showed Model. Restore the original sheet on its own tab.
+      setTabs(prev => prev.map(tab => tab.tabId === plotPick.tabId && tab.doc.layouts.some(l => l.id === plotPick.returnSpace)
+        ? { ...tab, doc: { ...tab.doc, activeSpace: plotPick.returnSpace } }
+        : tab));
+    }
+    cliActions.current?.clear();
+  }, [currentTab.tabId, toolPanel, closeToolPanel, dialog, setTabs]);
+
   const runInCommandUndo = useCallback(
     (res: CommandActionResult, onOutcome?: (outcome: 'ok' | 'empty' | 'blocked_trace') => void) => {
       if (res.undoRedo !== 'undo') {
@@ -3695,17 +3743,34 @@ export const App: React.FC = () => {
 
   const handleUndo = useCallback(
     (skipActiveCheck?: unknown, onOutcome?: (outcome: 'ok' | 'empty' | 'blocked_trace') => void) => {
-      const skipActive = skipActiveCheck === true;
-    // Mid-command Ctrl+Z / Undo button:
-    // - Repeating commands (FILLET, CHAMFER, TRIM, EXTEND, OFFSET, COPY, LENGTHEN, DIMCONTINUE, ...) and
-    //   multi-point commands undo their last step/vertex and STAY in the command with the same options;
-    //   when nothing inside the command can be undone, stay with a short message without touching earlier work.
-    // - Other in-progress commands with placed points (e.g. MOVE after base point) OR open CLI questions/confirmations
-    //   (e.g. CONSTRAINT_RESOLVE, DELCONSTRAINT confirm, VALUE prompts) cancel cleanly WITHOUT undoing earlier work;
-    // - Idle step-0 non-repeating tools cancel and perform normal document undo.
-    if (activeCommand && skipActive) {
+    const skipActive = skipActiveCheck === true;
+    // A pick temporarily belongs to its panel. Undo returns to it, or removes the first
+    // plot corner before returning. Do not lose the saved paper space or the dialog draft.
+    if (!modalUndo && activeCommand?.name === 'UX_PICK') {
+      if (activeCommand.stepUndoStack?.length) {
+        runInCommandUndo(undoActiveCommand(activeCommand, doc, null, 0), onOutcome);
+      } else {
+        endUxPick(activeCommand.mode);
+        const name = activeCommand.mode?.split('-')[0].toUpperCase();
+        appendLogs([historyLine('{cmd}: Undid last step.', { cmd: name ?? 'PLOT' })]);
+        onOutcome?.('ok');
+      }
+      return;
+    }
+    if (panelUndo && (modalUndo || !activeCommand || skipActive)) {
+      const result = panelUndo.undo(undoStack, selectedIds);
+      if (result) {
+        if (result.selection && panelUndo.name === 'ARRAYEDIT') {
+          closeToolPanel();
+          runInCommandUndo({ ...result, nextState: startCommand('ARRAYEDIT', doc, new Set()).nextState }, onOutcome);
+        } else {
+          runInCommandUndo({ ...result, nextState: activeCommand }, onOutcome);
+        }
+        return;
+      }
+    } else if (activeCommand && skipActive) {
       clearAllCommands();
-    } else if (activeCommand && !skipActive) {
+    } else if (activeCommand) {
       const ctrlZAction = classifyActiveCommandCtrlZ(activeCommand);
       if (ctrlZAction === 'step_undo') {
         const pickTol = 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM);
@@ -3727,8 +3792,7 @@ export const App: React.FC = () => {
         appendLogs(['*Cancel*']);
         return;
       }
-      clearAllCommands();
-      appendLogs(['*Cancel*']);
+      return;
     }
 
     setCommandOutcome(null);
@@ -3739,6 +3803,7 @@ export const App: React.FC = () => {
         undoOutcome = 'ok';
         return tab;
       }
+      if (panelUndo && !panelUndo.canUndoDocument((tab.beditSession ?? tab).undoStack)) return tab;
       const applied = applyUndoOnTab(tab);
       undoOutcome = applied.outcome;
       poppedUndoLabel = applied.label;
@@ -3758,7 +3823,7 @@ export const App: React.FC = () => {
       }
       onOutcome?.(undoOutcome);
     });
-  }, [activeCommand, clearAllCommands, currentTab.tabId, doc, mutateTab, appendLogs, runInCommandUndo]);
+  }, [activeCommand, clearAllCommands, currentTab.tabId, doc, mutateTab, appendLogs, runInCommandUndo, endUxPick, panelUndo, modalUndo, undoStack, selectedIds, closeToolPanel]);
 
   const handleRedo = useCallback(
     (onOutcome?: (outcome: 'ok' | 'empty' | 'blocked_trace') => void) => {
@@ -7288,50 +7353,9 @@ export const App: React.FC = () => {
       appendLogs(['COPYCLIP: Block fields have unique names. Use Add Field to create another field.']);
       return;
     }
-    const neededBlocks: Record<string, BlockDefinition> = {};
-    const neededLayerNames = new Set<string>();
-    const collectBlocks = (list: CadEntity[]) => {
-      for (const e of list) {
-        neededLayerNames.add(e.layer);
-        if (e.type === 'insert' && doc.blocks[e.blockName] && !neededBlocks[e.blockName]) {
-          const blk = doc.blocks[e.blockName];
-          neededBlocks[e.blockName] = JSON.parse(JSON.stringify(blk));
-          collectBlocks(blk.entities);
-        }
-      }
-    };
-    collectBlocks(ents);
-    const neededLayers = doc.layers
-      .filter((l) => neededLayerNames.has(l.name))
-      .map((l) => ({ ...l }));
-    const neededStyleNames = new Set<string>();
-    const neededDimStyleNames = new Set<string>();
-    const collectStyles = (list: CadEntity[]) => {
-      for (const e of list) {
-        if ((e.type === 'text' || e.type === 'mtext') && e.styleName) {
-          neededStyleNames.add(e.styleName.toLowerCase());
-        }
-        if (e.type === 'dimension' && e.styleName) {
-          neededDimStyleNames.add(e.styleName.toLowerCase());
-        }
-        if (e.type === 'insert' && neededBlocks[e.blockName]) {
-          collectStyles(neededBlocks[e.blockName].entities);
-        }
-      }
-    };
-    collectStyles(ents);
-    const neededTextStyles = (doc.textStyles ?? [])
-      .filter((ts) => neededStyleNames.has(ts.name.toLowerCase()))
-      .map((ts) => ({ ...ts }));
-    const neededDimStyles = (doc.dimStyles ?? [])
-      .filter((ds) => neededDimStyleNames.has(ds.name.toLowerCase()))
-      .map((ds) => ({ ...ds }));
     setClipboard({
       entities: ents.map((e) => cloneEntity(e)),
-      blocks: neededBlocks,
-      layers: neededLayers,
-      textStyles: neededTextStyles,
-      dimStyles: neededDimStyles,
+      ...collectCopyTables(doc, ents),
       cutFromBedit: includesField ? fields : undefined,
       units: clipboardUnitsOf(doc.settings, currentTab.tabId),
       linetypes: clipboardLinetypesOf(doc.settings),
@@ -7917,6 +7941,14 @@ export const App: React.FC = () => {
       suppressResume = false,
       onAccepted?: () => void,
     ) => {
+      const resume = (activeCommandRef.current?.name === 'DOGBONE' || !activeCommandRef.current) && res.nextState === null && res.selection
+        ? dogboneReturn.current : null;
+      const resumeStudio = () => {
+        if (!resume || currentTabIdRef.current !== resume.tab) return;
+        setSelectedIds(new Set([...resume.ids].map(id => res.joinedIds?.get(id) ?? id)));
+        setCamResume(resume.scope);
+        setDialog(current => current ?? 'camStudio');
+      };
       const hasUndoRedo = res.undoRedo === 'undo' || res.undoRedo === 'redo';
       if (res.undoRedo === 'undo' && res.nextState !== null) {
         runInCommandUndo(res, (outcome) => {
@@ -8019,6 +8051,7 @@ export const App: React.FC = () => {
               }
             }
             if (pendingSelection) setSelectedIds(pendingSelection);
+            if (applied && !rejected) resumeStudio();
             if (pendingLogs) appendLogs(pendingLogs);
             const dimLayerShown = (() => {
               const o = res.outcome;
@@ -8066,6 +8099,7 @@ export const App: React.FC = () => {
         }
         if (!blockedByTrace && res.selection) {
           setSelectedIds(res.selection);
+          resumeStudio();
         }
         if (!blockedByTrace && res.logs) {
           appendLogs(res.logs);
@@ -8798,6 +8832,11 @@ export const App: React.FC = () => {
         }
         return;
       }
+      if (resolved === 'UNDO' && (panelUndo || (activeCommand && activeCommand.name !== 'UNDO'))) {
+        // Counted UNDO and Back must not bypass the panel boundary either.
+        handleUndo();
+        return;
+      }
       if (resolved === 'UNDO') {
         if (strippedTokens[0] === 'U' && strippedTokens.length === 1) {
           appendLogs(['> U']);
@@ -8883,6 +8922,7 @@ export const App: React.FC = () => {
       updateUndoMeta,
       applyInteractiveUndoOption,
       handleUndo,
+      panelUndo,
       doc,
       selectedIds,
       mutateTab,
@@ -8933,6 +8973,10 @@ export const App: React.FC = () => {
         (activeCommand?.name === 'PLACEBLOCK' || (activeCommand?.name === PLACE_ENTITIES_CMD && Boolean(activeCommand.placeStamp)))
       ) {
         placeInstantKeyRef.current = null;
+        return;
+      }
+      if (activeCommand?.name === 'UX_PICK' && trimmed.toUpperCase() === 'U') {
+        handleUndo();
         return;
       }
       if (activeCommand) {
@@ -9423,6 +9467,7 @@ export const App: React.FC = () => {
               step: 1,
               points: [worldPt],
               basePoint: worldPt,
+              stepUndoStack: [{ prevState: activeCommand, undoLog: 'PLOT: First corner cleared.' }],
               prompt: trUi('PLOT WINDOW: Click opposite corner (Esc to cancel):', uiLang),
             });
             return;
@@ -11529,6 +11574,22 @@ export const App: React.FC = () => {
       // Docked parametric panels are non-modal: canvas shortcuts (Ctrl+Z, Enter, Delete, F-keys, CLI typing) keep
       // working while they are open; Escape cancels an active command first and closes the panel otherwise.
       const dockedPanelOpen = dialog === 'parameters' || dialog === 'constraints';
+      const control = e.target instanceof HTMLElement ? e.target : null;
+      const numberField = control instanceof HTMLInputElement && control.hasAttribute('data-number-input');
+      const inPanel = modalUndo || (dockUndo && control?.closest('.tool-dock'));
+      const undoKey = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && k === 'z';
+      const plainU = !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && k === 'u';
+      if (inPanel && (undoKey || plainU) &&
+          (numberField || (modalUndo && !control?.matches('input:not([type=checkbox],[type=radio]), textarea, [contenteditable=true]')))) {
+        e.preventDefault();
+        // NumberInput holds its own formatted draft while focused. Release it before restoring the step.
+        if (numberField) {
+          control.blur();
+          requestAnimationFrame(() => { if (control.isConnected && document.activeElement === document.body) control.focus({ preventScroll: true }); });
+        }
+        handleUndo();
+        return;
+      }
       if (dialog && !dockedPanelOpen) {
         if (e.key === 'Escape') {
           // Feedback with typed input asks "Discard your feedback?" first; Esc on that question keeps editing.
@@ -11536,6 +11597,8 @@ export const App: React.FC = () => {
             e.preventDefault();
             return;
           }
+          if (dialog === 'block') setBlockCreateDraft(null);
+          if (dialog === 'mtext') setMtextDraft(null);
           setDialog(null);
           setDialogTab(undefined);
           setRenameTabId(null);
@@ -11931,6 +11994,8 @@ export const App: React.FC = () => {
     appendLogs,
     handleUndo,
     handleRedo,
+    modalUndo,
+    dockUndo,
     handleNewBlankDrawing,
     handleSaveProject,
     handleOpenSaveAs,
@@ -12171,6 +12236,7 @@ export const App: React.FC = () => {
 
   const activeTrace = doc.activeTraceId ? doc.traces?.find((t) => t.id === doc.activeTraceId) ?? null : null;
   const canUndo =
+    !!panelUndo || activeCommand?.name === 'UX_PICK' ||
     (currentTab.beditSession ? currentTab.beditSession.undoStack.length > 0 : currentTab.undoStack.length > 0) ||
     Boolean(activeCommand && hasInCommandUndoWork(activeCommand));
   const canRedo = currentTab.beditSession
@@ -13432,6 +13498,7 @@ export const App: React.FC = () => {
         {/* Keep calculator entries in this window while its dock is closed. */}
         <QuickCalcPanel drawingUnit={doc.settings.units} open={toolPanel?.id === 'calc'} uiLang={uiLang} onClose={closeToolPanel} />
         {toolPanel && toolPanel.id !== 'calc' && (
+          <PanelUndoContext.Provider value={dockUndo}>
           <ToolDockHost
             panel={toolPanel}
             doc={doc}
@@ -13539,6 +13606,7 @@ export const App: React.FC = () => {
             onUxOverlayChange={setUxOverlay}
             onPublishOutcome={(out) => publishOutcome(out, doc)}
           />
+          </PanelUndoContext.Provider>
         )}
 
         {scriptConsole.open && (
@@ -13911,6 +13979,7 @@ export const App: React.FC = () => {
       )}
 
       {/* Modal Dialogs */}
+      <PanelUndoContext.Provider value={modalUndo}>
       <Dialogs
         dialog={dialog}
         dialogTab={dialogTab}
@@ -14650,7 +14719,9 @@ export const App: React.FC = () => {
             void downloadBlobWithUsage(new Blob([content as BlobPart], { type: mime }), fileName, fileName, 'camStudio');
             appendLogs([`Exported "${fileName}".`]);
           }}
-          onRunCommand={(cmd, scopeIds) => {
+          resumeScope={camResume}
+          onRunCommand={(cmd, scopeIds, resume) => {
+            if (resume) dogboneReturn.current = { tab: currentTab.tabId, scope: resume, ids: new Set(selectedIds) };
             // The Studio's own scope (selection or whole drawing) becomes the canvas command's noun-first scope
             if (!scopeIds) return runCommandByName(cmd);
             const scope = new Set(scopeIds);
@@ -14962,6 +15033,7 @@ export const App: React.FC = () => {
           }}
         />
       )}
+      </PanelUndoContext.Provider>
       <NewTemplateMenu
         open={templateMenuState.open}
         anchorRect={templateMenuState.anchorRect}

@@ -39,6 +39,7 @@ export function serializeProject(doc: CadDocument, compact = false, sourceFileNa
   const payload = {
     format: 'Free2dCad',
     schemaVersion: 4,
+    attributeKeyFormat: 2,
     ...(sourceFileName ? { sourceFileName } : {}),
     document: { ...applySerializeMutants(doc), modifiedAt: new Date().toISOString() },
   };
@@ -74,6 +75,7 @@ export function* serializeProjectChunks(doc: CadDocument, sourceFileName?: strin
   const head = JSON.stringify({
     format: 'Free2dCad',
     schemaVersion: 4,
+    attributeKeyFormat: 2,
     ...(sourceFileName ? { sourceFileName } : {}),
     document: { ...outDoc, modifiedAt: new Date().toISOString(), entities: undefined, blocks: undefined },
   });
@@ -706,6 +708,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
       );
     case 'xref':
       return (
+        (e.linetypeUnitFactor === undefined || (isFiniteNum(e.linetypeUnitFactor) && e.linetypeUnitFactor > 0)) &&
         typeof e.name === 'string' &&
         typeof e.fileName === 'string' &&
         isValidPoint(e.position) &&
@@ -780,6 +783,7 @@ function isValidBlockDefinitionRecord(k: string, blk: unknown, depth = 0): boole
     blk.entities.every((ent: unknown) => isValidEntityRecord(ent, depth + 1)) &&
     isValidPoint(blk.basePoint) &&
     (blk.attDefs === undefined || (Array.isArray(blk.attDefs) && blk.attDefs.every(isValidBlockAttDef))) &&
+    (blk.suppressAttributes === undefined || typeof blk.suppressAttributes === 'boolean') &&
     (blk.dynamicParams === undefined ||
       (Array.isArray(blk.dynamicParams) && blk.dynamicParams.every(isValidDynamicParam))) &&
     (blk.connectionPins === undefined ||
@@ -1343,7 +1347,7 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
   const rawUcs = isPlainObject(src.ucs) && isValidPoint(src.ucs.origin) && isFiniteNum(src.ucs.rotation)
     ? ({ origin: { x: (src.ucs.origin as { x: number; y: number }).x, y: (src.ucs.origin as { x: number; y: number }).y }, rotation: src.ucs.rotation as number })
     : blank.ucs;
-  // Attribute keys of a repeated field saved by a development build after beta.38 (`TAG (n)`) get today's keys.
+  // Attribute keys of a repeated field saved by beta.38 or a development build after it (`TAG (n)`) get today's keys.
   // A layer reference saved in another letter case than its layer gets the layer's spelling (laymrg-retning-01).
   // Sanitize optional RegionEntity.curves helper metadata so empty/invalid/stale curves are stripped without losing regions.
   const sanitizeEntityList = (list: CadDocument['entities']): CadDocument['entities'] => {
@@ -1389,6 +1393,7 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
       : 'mm';
   const legacyDim = createLegacyImportDimStyle(rawUnits);
   const legacySettings = createLegacyImportSettings(rawUnits);
+  const backfillRepeatedTags = !(isPlainObject(raw) && raw.attributeKeyFormat === 2);
   const doc = withLayerTableSpelling(upgradeLegacyAttributeKeys({
     ...blank,
     ...(src as Partial<CadDocument>),
@@ -1431,7 +1436,7 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
         })()
       : undefined,
     camera: validCamera,
-  }));
+  }, { backfillRepeatedTags }));
   const cleanEntities = sanitizeEntityList(doc.entities);
   const cleanBlocks = sanitizeBlockMap(doc.blocks);
   let layoutsChanged = false;

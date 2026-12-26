@@ -695,13 +695,44 @@ describe('fortryd-alle-01: Guard test — no interactive command may ever fall o
 });
 
 describe('fortryd-alle-01: Free-text U exemption, -LAYER/TCASE compatibility, Esc done summary, scripts/LISP', () => {
+  it('U steps back at TEXT rotation and height without placing a U or changing drawing history', () => {
+    const h = createHarness();
+    h.start('TEXT');
+    h.click(150, 150);
+    const height = h.state?.prompt;
+    const previousHeight = h.doc.settings.textHeight;
+    h.input('37');
+    expect(h.input('U').inCommandStepUndo).toBe(true);
+    expect(h.state?.prompt).toBe(height);
+    expect(h.doc.settings.textHeight).toBe(previousHeight);
+    expect(h.input('u').inCommandStepUndo).toBe(true);
+    expect(h.state?.step).toBe(0);
+    expect(h.doc.entities.some((e) => e.type === 'text' && e.text === 'U')).toBe(false);
+  });
+
+  it('ARCTEXT accepts a literal U, then undoes just the new height and then the text step', () => {
+    const h = createHarness();
+    h.start('ARCTEXT', new Set(['a1']));
+    h.input('U');
+    expect(h.state?.pendingText).toBe('U');
+    const before = h.state?.numbers;
+    h.input('4');
+    expect(h.input('U').inCommandStepUndo).toBe(true);
+    expect(h.state?.numbers).toEqual(before);
+    expect(h.state?.pendingText).toBe('U');
+    h.input('U');
+    expect(h.state?.step).toBe(0);
+    expect(isFreeTextUndoStep(h.state!)).toBe(true);
+  });
+
   it('TEXT and LEADER TEXT mode treat typed U as literal text while Ctrl+Z steps back safely', () => {
     const h = createHarness();
     const { filletArcId, depth } = h.seedFillet();
 
-    // TEXT height step: typing U creates text "U"
     h.start('TEXT');
     h.click(150, 150);
+    h.input('');
+    h.input('');
     expect(isFreeTextUndoStep(h.state!)).toBe(true);
     const placedU = h.input('U');
     expect(placedU.pushUndo).toBe(true);
