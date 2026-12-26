@@ -131,6 +131,14 @@ describe('F1 Help button places match the real Ribbon, menus and status bar', ()
     expect(JSON.parse(JSON.stringify(placesOnDisk))).toEqual(JSON.parse(JSON.stringify(built)));
   });
 
+  // core-find-scripts-01 (user test): F1 said "Only as a command" for tools that are on the Ribbon in Core mode.
+  it('Find Blocks and Scripts & Macros have a Ribbon place with Preview off', () => {
+    for (const cmd of ['FINDBLOCKS', 'SCRIPT', 'APPLOAD', 'JSRUN', 'ALIASEDIT']) {
+      const p = HELP_PLACES.find((x) => x.cmd === cmd && x.at === 'ribbon');
+      expect(p?.mode, cmd).toBe('both');
+    }
+  });
+
   it('every place resolves to the text on the button in all 13 languages', () => {
     for (const p of built.places) for (const lang of LANGS) {
       expect(placeText(p, 'label', lang, built.text).length, `${p.cmd} ${lang}`).toBeGreaterThanOrEqual(p.at === 'qat' && !p.label ? 0 : 1);

@@ -702,7 +702,16 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   setSheetSet({ ...sheetSet, projectNumber: e.target.value });
                   setStatusMsg('');
                 }} /></label>
-                <label>{tss('Author / studio', 'Tegnet af / tegnestue')}<input type="text" value={sheetSet.author} onChange={(e) => setSheetSet({ ...sheetSet, author: e.target.value })} /></label>
+                <label title={tss('Used on sheets without their own Drawn by. A drawing\'s own Drawn by is kept.', 'Bruges på ark uden eget Tegnet af. En tegnings eget Tegnet af bevares.')}>
+                  {tss('Author / studio', 'Tegnet af / tegnestue')}
+                  <input
+                    type="text"
+                    data-testid="sheetset-author"
+                    placeholder={tss('Only where a sheet has no Drawn by', 'Kun hvor et ark ikke har Tegnet af')}
+                    value={sheetSet.author}
+                    onChange={(e) => setSheetSet({ ...sheetSet, author: e.target.value })}
+                  />
+                </label>
                 <label>{tss('Sheet number prefix', 'Præfiks for arknumre')}<input type="text" value={sheetSet.numberingPrefix} onChange={(e) => {
                   const next = { ...sheetSet, sheets: sheetSet.sheets.map((s) => ({ ...s })) };
                   autoNumberSheetSet(next, e.target.value, next.numberingStart, next.numberingPad);

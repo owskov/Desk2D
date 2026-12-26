@@ -162,7 +162,7 @@ describe('English Help Center & Search', () => {
       expect(ids).toContain('power-edit-tools');
       expect(ids).toContain('regions-fills-curves');
       expect(ids).toContain('ai-to-laser-studio');
-      expect(ids).not.toContain('scripting-automation');
+      expect(ids).toContain('scripting-automation');
       expect(ids).not.toContain('split-parts-to-files');
       expect(ids).toContain('drawing-geometry');
       expect(ids).toContain('layouts-plotting-pdf');
@@ -176,7 +176,7 @@ describe('English Help Center & Search', () => {
       expect(videoSlugs).toContain('ailaser');
       expect(videoSlugs).not.toContain('splitparts');
       expect(videoSlugs).not.toContain('cam');
-      expect(videoSlugs).not.toContain('scripts');
+      expect(videoSlugs).toContain('scripts');
       expect(videoSlugs).not.toContain('laserclean');
       expect(videoSlugs).toContain('cmd-move');
       expect(videoSlugs).toContain('redlines-v3');
@@ -184,7 +184,7 @@ describe('English Help Center & Search', () => {
       for (const slug of ['sheetjob-v3', 'dxfcheck-v3', 'dogbones-v3', 'ai-dwg-v3', 'ai-clean-v3', 'ai-pdf-v3', 'cabinetcnc', 'kerfgcode']) {
         expect(videoSlugs).not.toContain(slug);
       }
-      expect(videos.length).toBe(HELP_VIDEO_TUTORIALS.length - 12);
+      expect(videos.length).toBe(HELP_VIDEO_TUTORIALS.length - 11);
 
       const drawing = articles.find((a) => a.id === 'drawing-geometry');
       expect(drawing?.steps.some((s) => s.startsWith('HATCH (H, BH)'))).toBe(true);
@@ -205,7 +205,7 @@ describe('English Help Center & Search', () => {
       expect(res.commands.some((c) => c.name === 'AILASER')).toBe(true);
       expect(res.commands.some((c) => c.name === 'GCODEOUT')).toBe(false);
       expect(res.commands.some((c) => c.name === 'SPLITPARTS')).toBe(false);
-      expect(searchHelpContent('lisp', COMMAND_CATALOG, false).articles.map((a) => a.id)).not.toContain(
+      expect(searchHelpContent('lisp', COMMAND_CATALOG, false).articles.map((a) => a.id)).toContain(
         'scripting-automation',
       );
     });

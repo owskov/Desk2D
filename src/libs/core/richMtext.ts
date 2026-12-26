@@ -7,7 +7,7 @@ import { aciToHex } from './colors';
  *  - `\L ... \l` (underline on/off), `\O ... \o` (overline on/off)
  *  - `\fFontName|b1|i1|...;` (bold / italic / font family switches)
  *  - `\H2x;` or `\H5;` (relative or absolute height override)
- *  - `\C1;` (ACI color) and `\c16711680;` (24-bit BGR true color)
+ *  - `\C1;` (ACI color), `\C256;` (ByLayer), `\C0;` (ByBlock) and `\c16711680;` (24-bit BGR true color)
  *  - `\Snum/den;`, `\Snum^den;`, `\Snum#den;` (stacked horizontal, tolerance, or diagonal fractions)
  *  - `{ ... }` (scoped formatting groups) and `\\`, `\{`, `\}`, `\~` escapes
  *  - Leading `- `, `* `, `• `, `1. ` (bullet / numbered list indentation)
@@ -29,6 +29,8 @@ export interface RichMTextSpan {
   colorAci?: number;
   /** True for a `\c<bgr>;` TrueColor run. */
   colorTrueColor?: boolean;
+  /** A `\C256;` (ByLayer) or `\C0;` (ByBlock) run: shown like the text with that colour (no `color`). */
+  colorBy?: 'layer' | 'block';
   /** When present, render as a stacked fraction instead of plain `text` */
   stack?: {
     top: string;
@@ -54,6 +56,7 @@ interface FormatState {
   color?: string;
   colorAci?: number;
   colorTrueColor?: boolean;
+  colorBy?: 'layer' | 'block';
 }
 
 const MAX_CTRL_ARG_LEN = 128;
@@ -115,6 +118,7 @@ export function parseRichMText(
       color: st.color,
       ...(st.colorAci !== undefined ? { colorAci: st.colorAci } : {}),
       ...(st.colorTrueColor ? { colorTrueColor: true } : {}),
+      ...(st.colorBy ? { colorBy: st.colorBy } : {}),
     });
     buf = '';
   };
@@ -219,6 +223,13 @@ export function parseRichMText(
               cur().color = aciToHex(aci);
               cur().colorAci = aci;
               cur().colorTrueColor = undefined;
+              cur().colorBy = undefined;
+            } else if (aci === 0 || aci === 256) {
+              // mtext-lagfarve-01: ByBlock / ByLayer, the colour the text would have with that colour itself.
+              cur().color = undefined;
+              cur().colorAci = undefined;
+              cur().colorTrueColor = undefined;
+              cur().colorBy = aci === 256 ? 'layer' : 'block';
             }
           } else if (next === 'c') {
             // 24-bit BGR true-color override (per DXF MTEXT \c<int>; spec)
@@ -231,6 +242,7 @@ export function parseRichMText(
               cur().color = '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
               cur().colorAci = undefined;
               cur().colorTrueColor = true;
+              cur().colorBy = undefined;
             }
           } else if (next === 'S') {
             flushBuf();
@@ -251,6 +263,7 @@ export function parseRichMText(
               color: st.color,
       ...(st.colorAci !== undefined ? { colorAci: st.colorAci } : {}),
       ...(st.colorTrueColor ? { colorTrueColor: true } : {}),
+      ...(st.colorBy ? { colorBy: st.colorBy } : {}),
               stack: { top, bottom, divider },
             });
           }
