@@ -1,3 +1,5 @@
+import { usePlotTitleBlock } from './usePlotTitleBlock';
+import { usePanelState } from './panelUndo';
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   type AppLanguage,
@@ -218,8 +220,8 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const [selId, setSelId] = useState(initialLayoutId);
   const defaultSize: PaperSizeName = doc.settings.units === 'in' || doc.settings.units === 'ft' ? 'ArchD' : 'A3';
   const [newName, setNewName] = useState('');
-  const [newSize, setNewSize] = useState<PaperSizeName>(defaultSize);
-  const [newOrientation, setNewOrientation] = useState<'landscape' | 'portrait'>('landscape');
+  const [newSize, setNewSize] = usePanelState<PaperSizeName>(defaultSize);
+  const [newOrientation, setNewOrientation] = usePanelState<'landscape' | 'portrait'>('landscape');
   const activeLayout = doc.layouts.find((l) => l.id === selId) ?? doc.layouts[0];
   const [renameDraft, setRenameDraft] = useState(activeLayout?.name ?? '');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -245,7 +247,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [publishDoc.layouts.map((l) => `${l.id}:${isPristineDefaultLayout(l) ? 0 : 1}`).join('|')],
   );
-  const [publishIds, setPublishIds] = useState<Set<string>>(defaultSelection);
+  const [publishIds, setPublishIds] = usePanelState<Set<string>>(defaultSelection);
   const prevDefaultRef = React.useRef(defaultSelection);
   const userTouchedRef = React.useRef(new Set<string>());
   useEffect(() => {
@@ -264,13 +266,13 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultSelection]);
   const [publishName, setPublishName] = useState(sanitizeFileBase(drawingBaseName(publishDoc.name)));
-  const [publishLayers, setPublishLayers] = useState(true);
+  const [publishLayers, setPublishLayers] = usePanelState(true);
   // Model only: the page is not a saved sheet, so the choice lives in the dialog (like Plot without sheets).
-  const [modelTitleBlock, setModelTitleBlock] = useState<boolean | null>(() => plotMemory?.modelTitleBlock() ?? null);
+  const [modelTitleBlock, setModelTitleBlock] = usePlotTitleBlock(plotMemory);
   const [publishResult, setPublishResult] = useState<string | null>(null);
   // After NEST: Publish offers the sheets only like Export DXF and starts on it (nest-eksport-rest User Test R1 B2).
   const nestInfo = useMemo(() => inspectNestExport(sourceDoc), [sourceDoc]);
-  const [nestSheetsOnly, setNestSheetsOnly] = useState(nestInfo.ask);
+  const [nestSheetsOnly, setNestSheetsOnly] = usePanelState(nestInfo.ask);
   // Arrange outcome shown in the dialog itself (the command log is hidden behind the modal).
   const [arrangeMsg, setArrangeMsg] = useState<string | null>(null);
   useEffect(() => setArrangeMsg(null), [selId, section]);
@@ -441,13 +443,11 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const setPublishTitleBlock = (on: boolean) => {
     if (modelOnly) {
       setModelTitleBlock(on);
-      plotMemory?.setModelTitleBlock(on);
       return;
     }
     const ids = new Set(selectedSheetIds);
     if (selectedSheets.some(isPristineDefaultLayout)) {
       setModelTitleBlock(on);
-      plotMemory?.setModelTitleBlock(on);
     }
     onCommitDoc((d) => ({ ...d, layouts: d.layouts.map((l) => (ids.has(l.id) ? { ...l, showTitleBlock: on } : l)) }), true);
   };

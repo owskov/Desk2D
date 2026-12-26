@@ -336,6 +336,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The command chip no longer pushes the command line onto a second row.** When room runs out, the chip gets shorter first: the command name, then only its short name. The question keeps every word.
 - **A double-click on a block next to its grip selects the block.** The field window opens only when the field's text is nearer than the block's lines.
 - **A value box that opens with its value selected no longer selects again what you have started typing.** This covers sketch dimensions, block fields and constraint values.
+- Undo in an open command panel no longer removes earlier drawing work. In ARRAY it steps back through edits and selection. U goes back at text height and rotation prompts, and Ctrl+Z keeps earlier letters while typing.
 
 ## [1.0.0-beta.38] - 2026-12-25
 
