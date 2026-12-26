@@ -8929,6 +8929,7 @@
   "HATCH: Created {pattern} hatch (1 loop{details}).": "HATCH: Schraffur {pattern} erstellt (1 Umgrenzung{details}).",
   "HATCH: Created {pattern} hatch ({count} loops{details}).": "HATCH: Schraffur {pattern} erstellt ({count} Umgrenzungen{details}).",
   "HATCH: Island detection mode set to {mode}.": "HATCH: Inselerkennung auf {mode} gesetzt.",
+  "HATCH: Active pattern set to {name}.": "HATCH: Aktives Muster auf {name} gesetzt.",
   "HATCH: Active custom .PAT pattern set to {name}.": "HATCH: Aktives benutzerdefiniertes .PAT-Muster auf {name} gesetzt.",
   "Boundary is open (~{gap} {unit}) — gap marked on canvas.": "Umgrenzung ist offen (~{gap} {unit}) — Lücke in der Zeichnung markiert.",
   "Boundary is open — gap marked on canvas.": "Umgrenzung ist offen — Lücke in der Zeichnung markiert.",

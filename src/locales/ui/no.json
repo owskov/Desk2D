@@ -8929,6 +8929,7 @@
   "HATCH: Created {pattern} hatch (1 loop{details}).": "HATCH: Skravering {pattern} opprettet (1 kontur{details}).",
   "HATCH: Created {pattern} hatch ({count} loops{details}).": "HATCH: Skravering {pattern} opprettet ({count} konturer{details}).",
   "HATCH: Island detection mode set to {mode}.": "HATCH: Øygjenkjenning satt til {mode}.",
+  "HATCH: Active pattern set to {name}.": "HATCH: Aktivt mønster satt til {name}.",
   "HATCH: Active custom .PAT pattern set to {name}.": "HATCH: Aktivt egendefinert .PAT-mønster satt til {name}.",
   "Boundary is open (~{gap} {unit}) — gap marked on canvas.": "Konturen er åpen (~{gap} {unit}). Åpningen er markert i tegningen.",
   "Boundary is open — gap marked on canvas.": "Konturen er åpen. Åpningen er markert i tegningen.",

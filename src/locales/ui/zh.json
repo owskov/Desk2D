@@ -8978,6 +8978,7 @@
   "HATCH: Created {pattern} hatch (1 loop{details}).": "HATCH：已创建 {pattern} 图案填充（1 个边界{details}）。",
   "HATCH: Created {pattern} hatch ({count} loops{details}).": "HATCH：已创建 {pattern} 图案填充（{count} 个边界{details}）。",
   "HATCH: Island detection mode set to {mode}.": "HATCH：孤岛检测模式已设为 {mode}。",
+  "HATCH: Active pattern set to {name}.": "HATCH：当前图案已设为 {name}。",
   "HATCH: Active custom .PAT pattern set to {name}.": "HATCH：当前自定义 .PAT 图案已设为 {name}。",
   "Boundary is open (~{gap} {unit}) — gap marked on canvas.": "边界未闭合（约 {gap} {unit}）——已在图中标出间隙。",
   "Boundary is open — gap marked on canvas.": "边界未闭合——已在图中标出间隙。",

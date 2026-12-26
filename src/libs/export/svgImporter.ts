@@ -1205,9 +1205,9 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       sanitizeColor(attrs.fill) ??
       parent.color;
     let layer = parent.layer;
-    if (tag === 'g' && !parent.inUse && (attrs['inkscape:label'] || attrs.id)) {
-      const raw = attrs['inkscape:label'] || attrs.id;
-      layer = ensureLayer(ownSvg && !attrs['inkscape:label'] && raw.startsWith('layer-') ? raw.slice(6) : raw);
+    if (tag === 'g' && !parent.inUse && (attrs['inkscape:label'] || attrs['data-layer'] || attrs.id)) {
+      const raw = attrs['inkscape:label'] || attrs['data-layer'] || attrs.id;
+      layer = ensureLayer(ownSvg && !attrs['inkscape:label'] && !attrs['data-layer'] && raw.startsWith('layer-') ? raw.slice(6) : raw);
     }
     const ctx: WalkCtx = {
       ...parent,

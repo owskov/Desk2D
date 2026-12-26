@@ -8929,6 +8929,7 @@
   "HATCH: Created {pattern} hatch (1 loop{details}).": "HATCH: Created {pattern} hatch (1 loop{details}).",
   "HATCH: Created {pattern} hatch ({count} loops{details}).": "HATCH: Created {pattern} hatch ({count} loops{details}).",
   "HATCH: Island detection mode set to {mode}.": "HATCH: Island detection mode set to {mode}.",
+  "HATCH: Active pattern set to {name}.": "HATCH: Active pattern set to {name}.",
   "HATCH: Active custom .PAT pattern set to {name}.": "HATCH: Active custom .PAT pattern set to {name}.",
   "Boundary is open (~{gap} {unit}) — gap marked on canvas.": "Boundary is open (~{gap} {unit}) — gap marked on canvas.",
   "Boundary is open — gap marked on canvas.": "Boundary is open — gap marked on canvas.",

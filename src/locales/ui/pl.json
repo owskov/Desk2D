@@ -8929,6 +8929,7 @@
   "HATCH: Created {pattern} hatch (1 loop{details}).": "HATCH: Utworzono kreskowanie {pattern} (1 obwiednia{details}).",
   "HATCH: Created {pattern} hatch ({count} loops{details}).": "HATCH: Utworzono kreskowanie {pattern} (obwiednie: {count}{details}).",
   "HATCH: Island detection mode set to {mode}.": "HATCH: Ustawiono wykrywanie wysp: {mode}.",
+  "HATCH: Active pattern set to {name}.": "HATCH: Ustawiono aktywny wzór: {name}.",
   "HATCH: Active custom .PAT pattern set to {name}.": "HATCH: Ustawiono aktywny wzór .PAT użytkownika: {name}.",
   "Boundary is open (~{gap} {unit}) — gap marked on canvas.": "Obwiednia jest otwarta (~{gap} {unit}) — przerwę zaznaczono na rysunku.",
   "Boundary is open — gap marked on canvas.": "Obwiednia jest otwarta — przerwę zaznaczono na rysunku.",

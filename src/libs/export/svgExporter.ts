@@ -1155,22 +1155,30 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
   activeMinDecimals = Math.max(precisionForSpan(Math.max(1e-9, Math.min(size.width, size.height))), options.minCoordinateDecimals ?? 0);
 
   try {
-    // Group visible entities by layer
-    const byLayer = new Map<string, CadEntity[]>();
+    // Preserve exact CAD draw order across interleaved layers by emitting contiguous layer runs.
+    const layerRuns: { layerName: string; ents: CadEntity[] }[] = [];
     for (const e of doc.entities) {
       if (!isEntityVisible(e, doc)) continue;
-      const arr = byLayer.get(e.layer) ?? [];
-      arr.push(e);
-      byLayer.set(e.layer, arr);
+      const prev = layerRuns[layerRuns.length - 1];
+      if (prev && prev.layerName === e.layer) {
+        prev.ents.push(e);
+      } else {
+        layerRuns.push({ layerName: e.layer, ents: [e] });
+      }
     }
 
     const bgFill = opts.theme === 'dark' ? '#14171f' : '#ffffff';
     const layerGroups: string[] = [];
     const clipDefs: string[] = [];
+    const seenLayerCount = new Map<string, number>();
 
-    for (const [layerName, ents] of byLayer.entries()) {
+    for (const { layerName, ents } of layerRuns) {
+      const runNum = (seenLayerCount.get(layerName) ?? 0) + 1;
+      seenLayerCount.set(layerName, runNum);
+      const idAttr = runNum === 1 ? `layer-${escXml(layerName)}` : `layer-${escXml(layerName)}-${runNum}`;
+      const dataLayerAttr = runNum === 1 ? '' : ` data-layer="${escXml(layerName)}"`;
       const items = ents.flatMap((e) => renderEntitySvg(e, doc, opts, strokeScale, undefined, clipDefs));
-      layerGroups.push(`  <g id="layer-${escXml(layerName)}">\n    ${items.join('\n    ')}\n  </g>`);
+      layerGroups.push(`  <g id="${idAttr}"${dataLayerAttr}>\n    ${items.join('\n    ')}\n  </g>`);
     }
 
     // Map CAD drawing units to standard SVG physical length units (1:1 true scale for Inkscape/LightBurn/Illustrator)

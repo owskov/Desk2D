@@ -1,7 +1,7 @@
 import type { Point2D } from '@geom/index';
 import {
   type CadDocument, type CadEntity, type DimensionEntity,
-  cloneEntitySetWithRemap, mirrorEntity, rotateEntity, scaleEntity,
+  cloneEntitySetWithRemap, insertFillInDrawOrder, mirrorEntity, rotateEntity, scaleEntity,
 } from '@core/index';
 import { sheetTranslation } from '@cam/nestSheetCut';
 import { healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
@@ -46,7 +46,28 @@ export function prepareSelectionCopy(doc: CadDocument, sources: readonly CadEnti
   return {
     copies,
     apply(d: CadDocument): CadDocument {
-      const next = { ...d, entities: [...d.entities, ...copies] };
+      let hasFills = false;
+      for (const c of copies) {
+        if (c.type === 'hatch' || c.type === 'gradient') {
+          hasFills = true;
+          break;
+        }
+      }
+      let next: CadDocument;
+      if (!hasFills) {
+        next = { ...d, entities: [...d.entities, ...copies] };
+      } else {
+        const nonFills: CadEntity[] = [];
+        const fills: CadEntity[] = [];
+        for (const c of copies) {
+          if (c.type === 'hatch' || c.type === 'gradient') fills.push(c);
+          else nonFills.push(c);
+        }
+        next = { ...d, entities: [...d.entities, ...nonFills] };
+        for (const fill of fills) {
+          next = { ...next, entities: insertFillInDrawOrder(next, fill) };
+        }
+      }
       return op.action === 'mirror' ? rerouteConnectedWires(healSmartWallOpenings(next).doc).doc : next;
     },
   };
