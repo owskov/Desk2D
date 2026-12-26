@@ -21,7 +21,9 @@ import { isEarlierBuiltinWord, isOwnCommandWord, unavailableCommandLines } from 
 import { buildArrayCreation, type ArrayCreateSpec } from '@core/arrayCreate';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { readVectorPdf, readVectorSvg } from '@export/vectorImportWorker';
-import { pdfFillSummary, svgImportHasLosses, svgImportSummary, useSvgImportDialog } from './components/SvgImportDialog';
+import { cutOutlines, missingOutlines } from '@export/cutOutlines';
+import { OutlineOffer, useFillPrompt } from './components/FillChoice';
+import { applySvgPaint, pdfFillSummary, svgImportHasLosses, svgImportSummary, useSvgImportDialog } from './components/SvgImportDialog';
 import {
   createStartupDocument,
   isStartupBlankDrawing,
@@ -6602,6 +6604,7 @@ export const App: React.FC = () => {
    */
   const [importProgress, setImportProgress] = useState<DrawingImport | null>(null);
   const { checkDxf, dxfDialog } = useDxfOpenDialog(uiLang === 'da');
+  const { askFill, fillDialog } = useFillPrompt(false);
   const { askSvgSize, svgDialog } = useSvgImportDialog();
   const largeDxfQueue = useRef(Promise.resolve());
   // A second large import can still parse and be cancelled while the first builds its display index.
@@ -6980,6 +6983,14 @@ export const App: React.FC = () => {
         const openedHash = contentHash === undefined ? await fileFingerprint(file) : contentHash;
         appendLogs([`PDFIMPORT: Extracting vector paths & text from "${file.name}"...`]);
         const res = await readVectorPdf(await file.arrayBuffer(), file.name);
+        const mode = await askFill(res.doc, file.name);
+        if (!mode) {
+          appendLogs([`Opening "${file.name}" was cancelled.`]);
+          return true;
+        }
+        res.doc = cutOutlines(res.doc, mode);
+        res.vectorCount = res.doc.entities.length - res.textCount;
+        if (mode === 'outlines') res.fills.imported = 0;
         if (getAppUpdateState().status === 'installing') return true;
         const canvas = canvasRef.current;
         res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
@@ -7006,7 +7017,7 @@ export const App: React.FC = () => {
         return false;
       }
     },
-    [appendLogs, clearAllCommands, placeImportedTab, uiLang],
+    [appendLogs, askFill, clearAllCommands, placeImportedTab, uiLang],
   );
 
   /** Returns false when the import failed (so the caller can keep the file for a bug report). */
@@ -7582,9 +7593,9 @@ export const App: React.FC = () => {
       appendLogs([`SVGIMPORT: "${f.name}" was not imported (cancelled).`]);
       return;
     }
-    const res = choice.base ?? await readVectorSvg(svgText, f.name.replace(/\.svg$/i, ''), {
+    const res = applySvgPaint(choice.base ?? await readVectorSvg(svgText, f.name.replace(/\.svg$/i, ''), {
       targetUnits, dpi: choice.dpi, scaleFactor: choice.scaleFactor,
-    });
+    }), choice.paint);
     commitDocChange((d) => {
       const merged: CadDocument = {
         ...d,
@@ -10195,11 +10206,11 @@ export const App: React.FC = () => {
             appendLogs([`Opening "${file.name}" was cancelled.`]);
             return;
           }
-          const res = choice.base ?? await readVectorSvg(svgText, file.name.replace(/\.svg$/i, ''), {
+          const res = applySvgPaint(choice.base ?? await readVectorSvg(svgText, file.name.replace(/\.svg$/i, ''), {
             targetUnits: doc.settings.units,
             dpi: choice.dpi,
             scaleFactor: choice.scaleFactor,
-          });
+          }), choice.paint);
           const canvas = canvasRef.current;
           res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
           setTabs((prev) => {
@@ -12286,6 +12297,19 @@ export const App: React.FC = () => {
     [doc, selectedIds, commitDocChange, appendLogs, setSelectedIds],
   );
 
+  const [skipOutlines, setSkipOutlines] = useState(false);
+  useEffect(() => { setSkipOutlines(false); }, [dialog]);
+  const offerOutlines = useMemo(() => {
+    if (skipOutlines || !['camStudio', 'nesting', 'laserClean', 'aiToLaser'].includes(dialog ?? '')) return false;
+    let filled = false;
+    for (const e of doc.entities) {
+      if (e.visible === false || (selectedIds.size && !selectedIds.has(e.id))) continue;
+      if (e.type === 'hatch' && e.pattern === 'SOLID') filled = true;
+      if (['line', 'circle', 'arc', 'polyline', 'ellipse', 'spline', 'insert'].includes(e.type)) return false;
+    }
+    return filled;
+  }, [dialog, doc, selectedIds, skipOutlines]);
+
   return (
     <UiLanguageProvider lang={uiLang} onChangeLanguage={handleSelectLanguage}>
     <div
@@ -12347,6 +12371,23 @@ export const App: React.FC = () => {
     >
       {dxfDialog}
       {svgDialog}
+      {fillDialog}
+      {offerOutlines && <OutlineOffer
+        close={() => setDialog(null)}
+        skip={() => setSkipOutlines(true)}
+        add={() => {
+          const edges = missingOutlines(doc, selectedIds);
+          if (!edges.length) { setSkipOutlines(true); return; }
+          commitDocChange(d => ({ ...d, entities: d.entities.concat(edges) }), true, {
+            onOutcome: applied => {
+              if (applied) {
+                setSelectedIds(new Set(edges.map(e => e.id)));
+                setSkipOutlines(true);
+              }
+            },
+          });
+        }}
+      />}
       {welcome && showingWelcome && (
         <QuickSetup usageCounterEnabled={usageCounterEnabled} onDisableUsage={() => handleUpdateUsageCounterEnabled(false)}
           value={welcome.draft} manual={welcome.manual} languageChoice={welcomeLanguage} onChange={draft => {
@@ -14627,7 +14668,7 @@ export const App: React.FC = () => {
           onClose={() => setDialog(null)}
         />
       )}
-      {dialog === 'camStudio' && (
+      {!offerOutlines && dialog === 'camStudio' && (
         <CamStudioDialog
           key={currentTab.tabId}
           doc={doc}
@@ -14671,7 +14712,7 @@ export const App: React.FC = () => {
           onClose={() => setDialog(null)}
         />
       )}
-      {dialog === 'nesting' && (
+      {!offerOutlines && dialog === 'nesting' && (
         <NestingDialog
           doc={doc}
           selectedIds={selectedIds}
@@ -14830,7 +14871,7 @@ export const App: React.FC = () => {
           onClose={() => setDialog(null)}
         />
       )}
-      {dialog === 'laserClean' && (
+      {!offerOutlines && dialog === 'laserClean' && (
         <LaserCleanupDialog
           doc={doc}
           selectedIds={selectedIds}
@@ -14872,7 +14913,7 @@ export const App: React.FC = () => {
           onClose={() => setDialog(null)}
         />
       )}
-      {dialog === 'aiToLaser' && (
+      {!offerOutlines && dialog === 'aiToLaser' && (
         <AiToLaserDialog
           doc={doc}
           selectedIds={selectedIds}

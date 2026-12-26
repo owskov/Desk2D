@@ -1,3 +1,4 @@
+import { cutOutlines, hasUnstrokedFills } from './cutOutlines';
 import { expect, it } from 'vitest';
 import { prepareAiForLaser } from '../laser/aiToLaser';
 import { cleanDocumentForLaser, getDefaultLaserProfile } from '../laser/laserCleanup';
@@ -119,4 +120,16 @@ it('applies inherited SVG stroke opacity only to strokes, closes open fills only
   const result = await pdf(pdfFile('0 0 20 20 re W n 10 5 30 10 re B'));
   expect(fills(result.doc)).toHaveLength(1);
   expect(result.doc.entities.slice(1).every(e => e.type === 'line' || (e.type === 'polyline' && !e.closed))).toBe(true);
+});
+
+it('makes PDF contours from the painted region once, keeping a stroked path single', async () => {
+  const shape = '0 0 100 50 re 10 10 30 30 re 20 20 10 10 re ';
+  const both = (await pdf(pdfFile(shape + 'B*'))).doc;
+  expect(hasUnstrokedFills(both)).toBe(false);
+  expect(cutOutlines(both, 'both').entities).toHaveLength(4);
+  const filled = (await pdf(pdfFile(shape + 'f*'))).doc;
+  expect(hasUnstrokedFills(filled)).toBe(true);
+  expect(cutOutlines(filled, 'outlines').entities.filter(e => e.type === 'polyline' && e.closed)).toHaveLength(3);
+  const nonzero = (await pdf(pdfFile(shape + 'f'))).doc;
+  expect(cutOutlines(nonzero, 'outlines').entities).toHaveLength(1);
 });

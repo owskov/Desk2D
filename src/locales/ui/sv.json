@@ -1,4 +1,11 @@
 {
+  "Filled areas": "Fyllda ytor",
+  "Outlines for cutting": "Konturer för skärning",
+  "Shapes without a stroke": "Former utan linje",
+  "Filled areas alone have no cutting lines.": "Enbart fyllningar ger inga skärlinjer.",
+  "Add cutting outlines": "Lägg till skärkonturer",
+  "Keep the fills and add outlines to the drawing, including holes.": "Behåll fyllningarna och lägg till konturer i ritningen, även runt hål.",
+  "Continue without outlines": "Fortsätt utan konturer",
   "Solid fills imported: {count}.": "Importerade fyllda ytor: {count}.",
   "Backgrounds": "Bakgrunder",
   "Letter shapes": "Bokstavsformer",

@@ -1,4 +1,11 @@
 {
+  "Filled areas": "Dolgulu alanlar",
+  "Outlines for cutting": "Kesim konturları",
+  "Shapes without a stroke": "Çizgisiz şekiller",
+  "Filled areas alone have no cutting lines.": "Dolgular tek başına kesim çizgisi içermez.",
+  "Add cutting outlines": "Kesim konturları ekle",
+  "Keep the fills and add outlines to the drawing, including holes.": "Dolguları koruyun ve delikler dahil çizime konturlar ekleyin.",
+  "Continue without outlines": "Kontursuz devam et",
   "Solid fills imported: {count}.": "İçe aktarılan dolu alanlar: {count}.",
   "Backgrounds": "Arka planlar",
   "Letter shapes": "Harf şekilleri",

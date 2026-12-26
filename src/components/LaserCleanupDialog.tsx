@@ -2,6 +2,7 @@
  * LASERCLEAN — "DXF Laser Cleanup" studio: clean one drawing or a batch of 100+ DXF/DWG files so
  * they are ready for laser cutting. Built on the shared BatchFileStudio (src/components/batch/).
  */
+import { useFillPrompt } from './FillChoice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CadDocument } from '@core/index';
 import { BatchFileStudio, type BatchColumn, type BatchOperation } from './batch/BatchFileStudio';
@@ -323,6 +324,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   const [baseProfileId, setBaseProfileId] = useState(profile.id);
   const [newProfileName, setNewProfileName] = useState('');
   // Parsed source documents per item. Errors are never cached, so "Retry failed files" re-reads.
+  const { askFill, fillDialog } = useFillPrompt(true);
   const parsedCache = useRef(new Map<string, { doc: CadDocument; warnings: string[] }>());
   const [fit, setFit] = useState<PreviewFit>('sheet');
   const [activeLayer, setActiveLayer] = useState<string | null>(null);
@@ -405,7 +407,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         parsed = { doc: data.doc, warnings: importUnitsNote && !unsupportedSourceUnits ? [importUnitsNoteLine(importUnitsNote)] : [] };
       } else {
         const file = item.source.file as File;
-        const res = await parseExternalCadFileForNesting(file, 'mm', { keepUnsupportedUnitDeclaration: true });
+        const res = await parseExternalCadFileForNesting(file, 'mm', { keepUnsupportedUnitDeclaration: true, askFill });
         parsed = !res.ok
           ? { error: res.error }
           : res.doc.entities.length === 0
@@ -496,8 +498,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
           {tr("One drawing with many parts? Split it first with")} <b>{tr("Split Parts")}</b> {tr("(SPLITPARTS), save the parts as DXF files and drop them here.")}
         </>
       ),
-      accept: '.dxf,.dwg',
-      acceptLabel: '.DXF/.DWG',
+      accept: '.dxf,.dwg,.svg,.pdf',
+      acceptLabel: '.DXF · .DWG · .SVG · .PDF',
       outputExt: '.dxf',
       defaultSuffix: '_laser',
       downloadOnly: true,
@@ -909,13 +911,13 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   );
 
   return (
-    <BatchFileStudio<LaserItemResult>
+    <>{fillDialog}<BatchFileStudio<LaserItemResult>
       operation={operation}
       initialSources={initialSources}
       onClose={onClose}
       onDownload={onDownload}
       onLog={onLog}
       uiLang={lang}
-    />
+     /></>
   );
 }

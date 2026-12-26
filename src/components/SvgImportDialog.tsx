@@ -1,4 +1,6 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { FillChoice, preferredFill, rememberFill } from './FillChoice';
+import { cutOutlines, hasUnstrokedFills, type FillMode } from '@export/cutOutlines';
 import type { CadUnit } from '@core/index';
 import { readVectorSvg } from '@export/vectorImportWorker';
 import type { SvgImportResult } from '@export/svgImporter';
@@ -8,9 +10,15 @@ import { useUiI18n } from './UiLanguageContext';
 
 /** What the user chose for one SVG file: the dpi for files without a physical size and a uniform scale factor. */
 export interface SvgImportChoice {
+  paint: FillMode;
   dpi: number;
   scaleFactor: number;
   base?: SvgImportResult;
+}
+
+export function applySvgPaint(res: SvgImportResult, mode: FillMode): SvgImportResult {
+  const doc = cutOutlines(res.doc, mode);
+  return { ...res, doc, entityCount: doc.entities.length, fillCount: mode === 'outlines' ? 0 : res.fillCount };
 }
 
 interface Question {
@@ -84,6 +92,8 @@ function SvgImportDialog({ question, finish }: { question: Question; finish: (c:
 
   // One import at 96 dpi gives the geometry size; without a physical size it scales with 96 / dpi.
   const { base } = question;
+  const showPaint = hasUnstrokedFills(base.doc);
+  const [paint, changePaint] = useState(() => preferredFill(false));
   const mode = svgSizeMode(base);
   useLayoutEffect(() => {
     const dialog = ref.current!;
@@ -110,7 +120,9 @@ function SvgImportDialog({ question, finish }: { question: Question; finish: (c:
   const unit = question.targetUnits;
 
   const submit = () => {
-    if (valid) finish({ dpi, scaleFactor: factor, base: unit === 'mm' && factor === 1 && dpi === 96 ? base : undefined });
+    if (!valid) return;
+    if (showPaint) rememberFill(paint, false);
+    finish({ paint: showPaint ? paint : 'fills', dpi, scaleFactor: factor, base: unit === 'mm' && factor === 1 && dpi === 96 ? base : undefined });
   };
 
   const source = mode === 'empty'
@@ -134,6 +146,7 @@ function SvgImportDialog({ question, finish }: { question: Question; finish: (c:
         <div className="modal-body confirm-dialog-body" id="svg-import-description">
           <strong><bdi>{question.name}</bdi></strong>
           <p className="confirm-dialog-message" data-testid="svg-import-source">{source}</p>
+          {showPaint && <FillChoice mode={paint} change={changePaint} />}
           {mode === 'empty' && svgImportHasLosses(base) && (
             <p className="confirm-dialog-message">{svgImportSummary(base, tr, trFmt, tr('en-US')).slice(1).join(' ')}</p>
           )}

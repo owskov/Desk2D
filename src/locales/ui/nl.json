@@ -1,4 +1,11 @@
 {
+  "Filled areas": "Gevulde vlakken",
+  "Outlines for cutting": "Snijcontouren",
+  "Shapes without a stroke": "Vormen zonder lijn",
+  "Filled areas alone have no cutting lines.": "Alleen vullingen leveren geen snijlijnen op.",
+  "Add cutting outlines": "Snijcontouren toevoegen",
+  "Keep the fills and add outlines to the drawing, including holes.": "Behoud de vullingen en voeg contouren toe aan de tekening, ook rond gaten.",
+  "Continue without outlines": "Doorgaan zonder contouren",
   "Solid fills imported: {count}.": "Geïmporteerde effen vullingen: {count}.",
   "Backgrounds": "Achtergronden",
   "Letter shapes": "Lettervormen",

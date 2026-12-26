@@ -227,6 +227,7 @@ export default {
         const tabsBefore = (await summary()).tabCount;
         await page.setInputFiles('[data-testid="file-open-input"]', platePath);
         await dialog.waitFor({ state: 'visible', timeout: 5000 });
+        assert(await dialog.getByRole('radio').count() === 0, 'Stroke-only files need no fill choice');
         const text = await dialog.innerText();
         assert(/states its own size/i.test(text), `A sized file must say it uses its own size, got "${text}"`);
         assert(await page.getByTestId('svg-import-dpi').count() === 0, 'No dpi choice for a file with its own size');
@@ -241,6 +242,27 @@ export default {
         assert(Math.abs(ext.width - 40) < 0.02, `Plate width must be 40 mm, got ${ext.width}`);
         return `opened at ${ext.width.toFixed(3)} mm as one closed contour`;
       });
+
+      await recordStep('Filled parts', 'Import a filled plate with a hole, choose both, repeat and cancel',
+        'One hatch and two cutting contours, with the last drawing choice retained', async () => {
+          const file = path.join(tmp, 'Filled.svg');
+          fs.writeFileSync(file, '<svg width="40mm" height="30mm" viewBox="0 0 40 30"><path fill-rule="evenodd" d="M0 0H40V30H0Z M25 15A5 5 0 1 0 15 15A5 5 0 1 0 25 15Z"/></svg>');
+          const before = await ids();
+          await startSvgImport(file);
+          assert(await dialog.locator('input[value="fills"]').isChecked(), 'Default drawing import should retain fills');
+          await dialog.getByRole('radio', { name: 'Both', exact: true }).check();
+          await page.getByTestId('svg-import-ok').click();
+          await waitRaf(page, 3);
+          const parts = await added(before);
+          assert(parts.length === 3 && parts.some(e => e.type === 'hatch' && e.loops.length === 2)
+            && parts.some(e => e.type === 'circle') && parts.some(e => e.type === 'polyline' && e.closed), 'One of each, no duplicate stroke');
+          await startSvgImport(file);
+          assert(await dialog.locator('input[value="both"]').isChecked(), 'Remember the confirmed mode');
+          await page.keyboard.press('Escape');
+          await dialog.waitFor({ state: 'hidden' });
+          assert((await added(before)).length === 3, 'Cancel must not append more geometry');
+          return 'One filled plate, one closed outline and a circular hole';
+        });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`);

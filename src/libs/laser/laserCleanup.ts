@@ -1803,6 +1803,7 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
     const cskWord = /\b(csk|c['’]?sink|countersinks?|countersunk|undersænk\w*|undersaenk\w*|forsænk\w*|forsaenk\w*|senkung|senk|försänk\w*)\b|⌵|(?:Ø|ø|%%c)\s*\d+(?:[.,]\d+)?\s*[x×]\s*(?:82|90|100|120)\s*°/i;
     let unsure = 0;
     for (const f of found) {
+      if (f.outer.e.type === 'circle' && f.outer.e.cutFromFill) continue;
       setGeo(f.outer, 'countersink');
       const oc = f.outer.e as CircleEntity;
       // The callout must belong to THIS hole (nearest hole centre), not to a countersink next door.

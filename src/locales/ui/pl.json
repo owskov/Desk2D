@@ -1,4 +1,11 @@
 {
+  "Filled areas": "Wypełnione obszary",
+  "Outlines for cutting": "Kontury do cięcia",
+  "Shapes without a stroke": "Figury bez obrysu",
+  "Filled areas alone have no cutting lines.": "Same wypełnienia nie mają linii cięcia.",
+  "Add cutting outlines": "Dodaj kontury do cięcia",
+  "Keep the fills and add outlines to the drawing, including holes.": "Zachowaj wypełnienia i dodaj kontury do rysunku, również wokół otworów.",
+  "Continue without outlines": "Kontynuuj bez konturów",
   "Solid fills imported: {count}.": "Zaimportowane pełne wypełnienia: {count}.",
   "Backgrounds": "Tła",
   "Letter shapes": "Kształty liter",

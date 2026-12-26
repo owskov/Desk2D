@@ -1,4 +1,11 @@
 {
+  "Filled areas": "Áreas preenchidas",
+  "Outlines for cutting": "Contornos de corte",
+  "Shapes without a stroke": "Formas sem traço",
+  "Filled areas alone have no cutting lines.": "Os preenchimentos por si só não têm linhas de corte.",
+  "Add cutting outlines": "Adicionar contornos de corte",
+  "Keep the fills and add outlines to the drawing, including holes.": "Mantenha os preenchimentos e adicione contornos ao desenho, incluindo os dos furos.",
+  "Continue without outlines": "Continuar sem contornos",
   "Solid fills imported: {count}.": "Preenchimentos sólidos importados: {count}.",
   "Backgrounds": "Fundos",
   "Letter shapes": "Formas de letras",

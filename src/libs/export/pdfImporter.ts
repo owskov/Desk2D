@@ -1752,6 +1752,23 @@ function pointInLoopsEvenOdd(p: Point2D, loops: readonly Point2D[][]): boolean {
   return inside;
 }
 
+// Match the stroke recognizer before adaptive tessellation loses the circle's phase.
+// Use the opposite endpoints for the radius: a cubic quarter bows slightly outward.
+function fillBoundary(path: VectorSubPath, tolerance: number): Point2D[] {
+  const segs = path.segments;
+  if (segs.length === 4 && segs.every(s => s.kind === 'cubic') && tryFitCircleFromCubics(segs)) {
+    const [a, b, c] = segs.map(s => s.p0);
+    const x = (a.x + c.x) / 2, y = (a.y + c.y) / 2;
+    const dx = a.x - x, dy = a.y - y;
+    const step = Math.sign(dx * (b.y - y) - dy * (b.x - x)) * Math.PI / 96;
+    return Array.from({ length: 192 }, (_, i) => ({
+      x: x + dx * Math.cos(i * step) - dy * Math.sin(i * step),
+      y: y + dy * Math.cos(i * step) + dx * Math.sin(i * step),
+    }));
+  }
+  return subPathToSampledPoints(path, tolerance);
+}
+
 function subPathToSampledPoints(path: VectorSubPath, toleranceMm: number): Point2D[] {
   const pts: Point2D[] = [];
   for (const s of path.segments) {
@@ -2728,7 +2745,7 @@ class ContentInterpreter {
         const raw: Point2D[][] = [];
         let count = 0;
         for (const path of paths) {
-          const points = subPathToSampledPoints(path, Math.min(0.005, this.curveToleranceMm));
+          const points = fillBoundary(path, Math.min(0.005, this.curveToleranceMm));
           if (points.length < 3) continue;
           count += points.length;
           if (count >= MAX_CLIP_VERTICES || raw.length >= 256) break;
@@ -2742,7 +2759,8 @@ class ContentInterpreter {
           } else {
             const layer = layerOverride ?? this.defaultGeometryLayer;
             if (layerOverride) this.recordLayerColor(layer, gs.fillColor);
-            this.pushEntity({ ...this.baseProps(layer, gs.fillColor), ...solid(loops, gs.fillColor, gs.fillAlpha, 0.0004) });
+            this.pushEntity({ ...this.baseProps(layer, gs.fillColor), ...solid(loops, gs.fillColor, gs.fillAlpha, 0.0004),
+              ...(stroke && gs.strokeAlpha > 1e-3 ? { importedWithStroke: true } : {}) });
             this.fills.imported++;
           }
         }

@@ -1251,7 +1251,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
           skipped.fills++;
           return;
         }
-        commit({ ...props, transparency: undefined, id: drawStroke ? createId() : shapes[0].id, ...solid(loops, color, alpha) });
+        commit({ ...props, transparency: undefined, id: drawStroke ? createId() : shapes[0].id, ...solid(loops, color, alpha), ...(drawStroke ? { importedWithStroke: true } : {}) });
         fillCount++;
         if (clip) loops.forEach(extend);
         else drawing.merge(box);

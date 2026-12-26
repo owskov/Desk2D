@@ -1,3 +1,4 @@
+import { useFillPrompt } from './FillChoice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
 import { ContextFeedbackButton } from './ContextFeedback';
@@ -396,6 +397,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 }) => {
   const { tr: __tr, trFmt: __trFmt, lang } = useUiI18n();
   // Read once: the Studio starts from it, and the user changes the values from there
+  const { askFill, fillDialog } = useFillPrompt(true);
   const routerStartRef = useRef(routerStart);
   const again: NestAgainRequest | null =
     routerStartRef.current && 'run' in routerStartRef.current ? (routerStartRef.current as NestAgainRequest) : null;
@@ -1137,7 +1139,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       try {
         for (let i = 0; i < files.length; i++) {
           const file = files[i];
-          const res = await parseExternalCadFileForNesting(file, doc.settings.units);
+          const res = await parseExternalCadFileForNesting(file, doc.settings.units, { askFill });
           if (!mountedRef.current) return;
           setImportProgress({ done: i + 1, total: files.length });
 
@@ -2542,6 +2544,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       onDragLeave={handleModalDragLeave}
       onDrop={handleModalDrop}
     >
+      {fillDialog}
       <div
         ref={cardRef}
         className={`modal-card nest-studio-modal ${isDragOver ? 'drag-over' : ''}`}

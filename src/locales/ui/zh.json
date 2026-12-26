@@ -1,4 +1,11 @@
 {
+  "Filled areas": "填充区域",
+  "Outlines for cutting": "切割轮廓",
+  "Shapes without a stroke": "无描边的图形",
+  "Filled areas alone have no cutting lines.": "仅有填充的区域没有切割线。",
+  "Add cutting outlines": "添加切割轮廓",
+  "Keep the fills and add outlines to the drawing, including holes.": "保留填充并在图纸中添加轮廓，包括孔的轮廓。",
+  "Continue without outlines": "继续且不添加轮廓",
   "Solid fills imported: {count}.": "已导入的实体填充数量：{count}。",
   "Backgrounds": "背景",
   "Letter shapes": "字形",

@@ -550,6 +550,8 @@ export interface PolylineEntity extends BaseEntity {
 }
 
 export interface CircleEntity extends BaseEntity {
+  /** An intentional ring, not an inferred countersink symbol. */
+  cutFromFill?: true;
   type: 'circle';
   center: Point2D;
   radius: number;
@@ -665,6 +667,8 @@ export interface AssociativeFillBoundary {
 }
 
 export interface HatchEntity extends BaseEntity {
+  /** The source painted a separate stroke in the same operation. */
+  importedWithStroke?: true;
   type: 'hatch';
   loops: Point2D[][];
   pattern: HatchPatternName;

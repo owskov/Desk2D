@@ -1,4 +1,11 @@
 {
+  "Filled areas": "Filled areas",
+  "Outlines for cutting": "Outlines for cutting",
+  "Shapes without a stroke": "Shapes without a stroke",
+  "Filled areas alone have no cutting lines.": "Filled areas alone have no cutting lines.",
+  "Add cutting outlines": "Add cutting outlines",
+  "Keep the fills and add outlines to the drawing, including holes.": "Keep the fills and add outlines to the drawing, including holes.",
+  "Continue without outlines": "Continue without outlines",
   "Solid fills imported: {count}.": "Solid fills imported: {count}.",
   "Backgrounds": "Backgrounds",
   "Letter shapes": "Letter shapes",

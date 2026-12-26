@@ -1,4 +1,11 @@
 {
+  "Filled areas": "Áreas rellenas",
+  "Outlines for cutting": "Contornos de corte",
+  "Shapes without a stroke": "Figuras sin trazo",
+  "Filled areas alone have no cutting lines.": "Los rellenos por sí solos no tienen líneas de corte.",
+  "Add cutting outlines": "Añadir contornos de corte",
+  "Keep the fills and add outlines to the drawing, including holes.": "Conserve los rellenos y añada contornos al dibujo, también alrededor de los huecos.",
+  "Continue without outlines": "Continuar sin contornos",
   "Solid fills imported: {count}.": "Rellenos sólidos importados: {count}.",
   "Backgrounds": "Fondos",
   "Letter shapes": "Formas de letras",

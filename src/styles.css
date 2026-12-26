@@ -7779,6 +7779,10 @@ body {
 .dxf-open-dialog::backdrop { background: rgba(0, 0, 0, .55); }
 /* svg-import-kurver-02: the SVG size question stands in the middle of the window like the DXF open question. */
 .svg-import-dialog.modal-card { margin: auto; padding: 0; color: var(--text-main); overflow-wrap: anywhere; }
+.import-fill-options { display: flex; flex-wrap: wrap; gap: 4px 14px; border: 1px solid var(--border); min-width: 0; padding: 6px 10px; }
+.import-fill-options label { display: flex; align-items: center; gap: 6px; min-height: 28px; cursor: pointer; }
+.import-fill-options input[type="radio"] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.svg-import-dialog .confirm-dialog-footer { flex-wrap: wrap; }
 .svg-import-dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .svg-import-dialog .svg-import-fields { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 .svg-import-dialog .svg-import-fields label { display: flex; flex-direction: column; gap: 4px; }
