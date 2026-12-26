@@ -6139,11 +6139,9 @@ export const App: React.FC = () => {
       ]);
       if (alsoF2d) saveF2dAfter(snapshotTab.tabId);
       if (leftOut) {
-        appendLogs([`DXF: left out ${found.dimensions} dimension(s) and ${found.sheets} sheet(s) for the laser file.`]);
-        publishOutcomeRef.current?.({
-          cmd: 'DXFOUT', tone: 'success', tabId: snapshotTab.tabId,
-          summary: trFmt('Saved {v0} without dimensions and sheets.', { v0: `${targetDoc.name}.dxf` }, uiLang),
-        });
+        const saved = trFmt('Saved {v0} without dimensions and sheets.', { v0: `${targetDoc.name}.dxf` }, uiLang);
+        appendLogs([saved]);
+        publishOutcomeRef.current?.({ cmd: 'DXFOUT', tone: 'success', tabId: snapshotTab.tabId, summary: saved });
       } else if (interactive && extras === 'keep' && hasLaserFileExtras(found)) {
         const label = (lang: AppLanguage) => trUi('Save without them', lang);
         publishOutcomeRef.current?.({
