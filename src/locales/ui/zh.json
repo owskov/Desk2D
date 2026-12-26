@@ -11340,6 +11340,7 @@
   "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "未填写板厚，连接桥可能过薄或被切断。我确认板厚不小于切割深度。",
   "Use the kerf of the box or make the box again for this cutter.": "请选择与盒子切缝宽度匹配的刀具，或根据当前刀具重新生成盒子。",
   "Linked Iso View": "关联轴测视图",
+  "Linked iso views are illustrations and are left out of cutting. To use one as geometry, select it and choose Break link.": "关联轴测视图仅作图示，不参与切割。要将其用作几何图形，请选中视图并断开关联。",
   "cmdLabel::Linked Iso View": "关联轴测视图",
   "powerEditLabel::Linked Iso View": "关联轴测视图",
   "Linked Views": "关联视图",

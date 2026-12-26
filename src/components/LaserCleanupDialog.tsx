@@ -1,3 +1,4 @@
+import { isoCutNotice } from '@core/isoLinkText';
 import { usePanelState } from './panelUndo';
 /**
  * LASERCLEAN — "DXF Laser Cleanup" studio: clean one drawing or a batch of 100+ DXF/DWG files so
@@ -1214,6 +1215,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   return (
     <BatchFileStudio<LaserItemResult>
       operation={operation}
+      sourceNotice={doc.isoLinks?.length ? isoCutNotice(lang) : undefined}
       initialSources={initialSources}
       onClose={onClose}
       onDownload={onDownload}

@@ -348,10 +348,7 @@ export function syncIsoLinks(prev: CadDocument | null | undefined, next: CadDocu
   }
   const added = prevById ? next.entities.filter((e) => !prevById.has(e.id) && !e.isoLinkId && ADOPTABLE.has(e.type)) : [];
   const taken = new Set<string>();
-  /** Objects a blocked edit of a view created (FILLET arcs, TRIM / BREAK pieces): removed with the edit. */
-  const dropped = new Set<string>();
   const warnings: string[] = [];
-  let blockedLinkId: string | undefined;
   const { ordered, cyclic } = sortLinks(links, byId);
   const replace = new Map<string, CadEntity[]>();
   const removed = new Set<string>();
@@ -395,13 +392,9 @@ export function syncIsoLinks(prev: CadDocument | null | undefined, next: CadDocu
       }
       moved = rigidDelta(prevMembers, curr, next);
       if (!moved) {
-        warnings.push(ISOLINK_MSG.blocked);
-        blockedLinkId ??= link.id;
-        const touched = prevMembers.filter((m) => byId.get(m.id) !== m).map((m) => m.id);
-        for (const e of next.entities) {
-          if (!prevById!.has(e.id) && e.isoLinkId === link.id && !isIsoLinkMember(e)) dropped.add(e.id);
-        }
-        for (const id of adoptDerived(touched, added, prevById!, byId, prev!, taken)) dropped.add(id);
+        // Reject the whole command, including by-products such as a FILLET arc. Returning
+        // the original snapshot also keeps Undo, Redo and the drawing's dirty flag intact.
+        return { doc: prev, warnings: [ISOLINK_MSG.blocked], blockedLinkId: link.id };
       }
     }
 
@@ -472,13 +465,12 @@ export function syncIsoLinks(prev: CadDocument | null | undefined, next: CadDocu
   const linksChanged = removed.size > 0 || links.some((l) => resultLinks.get(l.id) !== l);
   const known = new Set(resultLinks.keys());
   const stray = next.entities.some((e) => e.isoLinkId && (!isIsoLinkMember(e) || !known.has(e.isoLinkId)) && !removed.has(e.isoLinkId));
-  if (replace.size === 0 && !linksChanged && !stray && dropped.size === 0) return { doc: next, warnings, blockedLinkId };
+  if (replace.size === 0 && !linksChanged && !stray) return { doc: next, warnings };
 
   const entities: CadEntity[] = [];
   const emitted = new Set<string>();
   let copies = 0;
   for (const e of next.entities) {
-    if (dropped.has(e.id)) continue;
     const lid = e.isoLinkId;
     if (!lid) {
       entities.push(e);
@@ -506,7 +498,6 @@ export function syncIsoLinks(prev: CadDocument | null | undefined, next: CadDocu
   return {
     doc: { ...next, entities, isoLinks: outLinks.length ? outLinks : undefined },
     warnings,
-    blockedLinkId,
   };
 }
 

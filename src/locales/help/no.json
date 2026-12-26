@@ -1350,6 +1350,7 @@
         "Projeksjonens origo ligger fast, så et nytt eller flyttet hull får aldri resten av visningen til å hoppe. Flytter du alle originalene samlet, blir visningen der den er.",
         "Blokker kan være originaler: lagrer du en endring i blokkredigereren, oppdateres de koblede visningene.",
         "DXF-, DWG- og PDF-eksport inneholder bare vanlig 2D-geometri; selve koblingen lagres bare i .f2d-tegninger.",
+        "Koblede iso-visninger er illustrasjoner og utelates ved skjæring. Vil du bruke en som geometri, velger du den og bryter koblingen.",
         "Et mål på visningen måler den tegnede (projiserte) lengden, ikke originalens sanne lengde. Det følger visningen når originalene endres."
       ]
     },

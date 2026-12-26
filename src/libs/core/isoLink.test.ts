@@ -277,6 +277,7 @@ describe('ISOLINK — editing the view itself', () => {
     const moved = commit(doc, (d) => mapEntities(d, (e) => (e.id === id ? translateEntity(e, 4, 4) : e)));
     expect(moved.warnings).toContain(ISOLINK_MSG.blocked);
     expect(moved.blockedLinkId).toBe(link.id);
+    expect(moved.doc).toBe(doc); // A rejected edit must not create an empty undo step.
     expect(members(moved.doc, link.id)).toEqual(before);
     const recolored = commit(doc, (d) => mapEntities(d, (e) => (e.id === id ? { ...e, color: '#ff0000' } : e)));
     expect(recolored.blockedLinkId).toBe(link.id);

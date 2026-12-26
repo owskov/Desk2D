@@ -1,6 +1,10 @@
 import type { Projection2DMode } from '@geom/index';
 import { trUi, type AppLanguage } from './i18n';
 
+export function isoCutNotice(lang: AppLanguage): string {
+  return trUi('Linked iso views are illustrations and are left out of cutting. To use one as geometry, select it and choose Break link.', lang);
+}
+
 /**
  * Every command-line text of ISOLINK (linked iso views) as one template catalog, so the prompts and
  * messages can be shown in every UI language. The English template is also the translation key

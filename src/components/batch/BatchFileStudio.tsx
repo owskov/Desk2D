@@ -267,6 +267,7 @@ export interface BatchOperation<R> {
 }
 
 export interface BatchFileStudioProps<R> {
+  sourceNotice?: string;
   operation: BatchOperation<R>;
   initialSources?: readonly BatchSource[];
   /** UI language for the studio's own texts (default: the app's UI language). */
@@ -2298,6 +2299,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           </button>
         </div>
 
+        {props.sourceNotice && <div role="status" className="file-action-notice warning">{props.sourceNotice}</div>}
         <div className="bfs-toolbar">
           <button type="button" className="mini-btn accent" data-testid="bfs-add-files" onClick={() => fileInputRef.current?.click()}>
             {__tr("+ Add Files…")}

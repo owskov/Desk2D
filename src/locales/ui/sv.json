@@ -11272,6 +11272,7 @@
   "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "Utan skivtjocklek kan bryggorna bli för tunna eller saknas. Jag bekräftar att skivan är minst lika tjock som skärdjupet.",
   "Use the kerf of the box or make the box again for this cutter.": "Välj lådans skärbredd eller skapa lådan på nytt för detta verktyg.",
   "Linked Iso View": "Länkad iso-vy",
+  "Linked iso views are illustrations and are left out of cutting. To use one as geometry, select it and choose Break link.": "Länkade iso-vyer är illustrationer och utelämnas vid skärning. Om du vill använda en som geometri väljer du den och bryter länken.",
   "cmdLabel::Linked Iso View": "Länkad iso-vy",
   "powerEditLabel::Linked Iso View": "Länkad iso-vy",
   "Linked Views": "Länkade vyer",

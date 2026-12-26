@@ -4723,7 +4723,7 @@ function extractPartsOnce(
   };
 
   const collectEntity = (ent: CadEntity, originId: string, fromBlock: boolean, blockNames?: readonly string[]): void => {
-    if (isKerfToolpath(ent)) return;
+    if (ent.isoLinkId || isKerfToolpath(ent)) return;
     if (excludeNonCutting) {
       if (!isEntityVisible(ent, doc)) {
         skipped.push({ entityId: originId, entityType: ent.type, layer: ent.layer, reason: 'Hidden or frozen layer' });

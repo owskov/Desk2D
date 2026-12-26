@@ -1,3 +1,4 @@
+import { withoutIsoIllustrations } from '@core/cutGeometry';
 import { remapDynamicVisibilityIndices } from '@core/blockOps';
 import type { CadDocument } from '@core/types';
 
@@ -27,6 +28,7 @@ export const hasLaserFileExtras = (x: LaserFileExtras) => x.dimensions > 0 || x.
 
 /** A copy for the laser file: the model without its dimensions and without sheets, so no viewport is written. */
 export function withoutLaserFileExtras(doc: CadDocument): CadDocument {
+  doc = withoutIsoIllustrations(doc);
   const blocks = { ...doc.blocks };
   for (const [name, block] of Object.entries(blocks)) {
     if (!block.entities.some(e => e.type === 'dimension')) continue;

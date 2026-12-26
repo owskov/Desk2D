@@ -1,3 +1,4 @@
+import { withoutIsoIllustrations } from '@core/cutGeometry';
 import {
   angleBetweenPoints,
   arcEndpoints,
@@ -1133,6 +1134,7 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
     underlays: options.underlays ?? false,
     cutFile: options.cutFile ?? options.constructionLines === false,
   };
+  if (opts.cutFile) doc = withoutIsoIllustrations(doc);
   const usePhysicalUnits = options.physicalUnits ?? true;
 
   // The page fits what the file holds: without PDF underlays (also in blocks and XREFs) unless they are drawn, and

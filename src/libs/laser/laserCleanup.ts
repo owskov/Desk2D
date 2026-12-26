@@ -855,7 +855,7 @@ function flattenEntities(doc: CadDocument, scope: ReadonlySet<string> | null, ou
   };
 
   for (const e of doc.entities) {
-    if (scope && !scope.has(e.id)) continue;
+    if (e.isoLinkId || (scope && !scope.has(e.id))) continue;
     if (e.visible === false) continue;
     if (e.type === 'insert') {
       pushInsert(e, e.id, isOnHiddenLayer(e, doc));

@@ -11272,6 +11272,7 @@
   "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "Zonder plaatdikte kunnen bruggen te dun zijn of ontbreken. Ik bevestig dat de plaat minstens zo dik is als de snijdiepte.",
   "Use the kerf of the box or make the box again for this cutter.": "Kies de snijbreedte van de doos of maak de doos opnieuw voor dit gereedschap.",
   "Linked Iso View": "Gekoppelde iso-weergave",
+  "Linked iso views are illustrations and are left out of cutting. To use one as geometry, select it and choose Break link.": "Gekoppelde iso-aanzichten zijn illustraties en worden niet gesneden. Wil je er een als geometrie gebruiken, selecteer het dan en verbreek de koppeling.",
   "cmdLabel::Linked Iso View": "Gekoppelde iso-weergave",
   "powerEditLabel::Linked Iso View": "Gekoppelde iso-weergave",
   "Linked Views": "Gekoppelde weergaven",

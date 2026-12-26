@@ -1,3 +1,4 @@
+import { withoutIsoIllustrations } from '@core/cutGeometry';
 import { progress, progressExport, progressPreview } from '@core/progressMetrics';
 import { PanelUndo, PanelUndoContext } from './components/panelUndo';
 import { classifyActiveCommandCtrlZ, hasInCommandUndoWork } from './engine/commandUndoGuard';
@@ -359,6 +360,7 @@ import {
   newCopyValues,
   splitBlockSource,
   writeAskEachCopy,
+  isoCutNotice,
   isoLinkDisplayText,
   isoLinkShowsOnDrawing,
   isoLinkText,
@@ -3715,9 +3717,6 @@ export const App: React.FC = () => {
         }
         const tab = prev[targetIdx];
         const warningSet = new Set<string>();
-        // ISOLINK: a direct edit of a linked view was undone in this commit. It counts as refused, so the command does
-        // not first log that it was applied (only the reason and the link actions are shown).
-        let isoLinkRefused = false;
         // A hatch moved away from a boundary that stayed keeps its shape and loses associativity (skravering-areal-01).
         let detachedFills = 0;
         let detachedLine = '';
@@ -4000,7 +3999,10 @@ export const App: React.FC = () => {
             }
             const blockedManage = isoSync.blockedLinkId ? isoLinkBlockedManage(nextDoc, isoSync.blockedLinkId) : null;
             if (blockedManage) pendingIsoLinkManageRef.current = { tabId: targetTabId, result: blockedManage };
-            if (isoSync.blockedLinkId) isoLinkRefused = true;
+            if (isoSync.blockedLinkId) {
+              recordOutcome(false, isoSync.warnings, true, tab.doc);
+              return prev;
+            }
             nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached, countKept);
             if (nextDoc.entities !== tab.doc.entities) {
               const wsIds = nextDoc.entities.filter((e) => e.type === 'table' && e.worksheetBinding).map((e) => e.id);
@@ -4037,7 +4039,7 @@ export const App: React.FC = () => {
           const survivingIds = new Set(nextDoc.entities.map((entity) => entity.id));
           selectedIds = new Set([...selectedIds].filter((id) => survivingIds.has(id)));
         }
-        recordOutcome(true, Array.from(warningSet), isoLinkRefused, nextDoc);
+        recordOutcome(true, Array.from(warningSet), false, nextDoc);
         if (undoSnapshot) nameUndoStep(undoSnapshot, opts?.undoLabel);
         // A setting or named view changed without undo history is still unsaved work (Undo cannot restore it).
         const edited = pushUndo || Boolean(opts?.amendsLastStep) || changesSavedContentWithoutUndo(tab.doc, nextDoc);
@@ -6234,6 +6236,9 @@ export const App: React.FC = () => {
         : isCadDoc(overrideDoc)
           ? overrideDoc
           : exportableDoc;
+      // Keeping dimensions or sheets is never permission to cut an illustration.
+      const omitIso = extras !== 'keep' && !!targetDoc.isoLinks?.length;
+      if (omitIso) targetDoc = withoutIsoIllustrations(targetDoc);
       const found = laserFileExtras(targetDoc);
       let leftOut = extras === 'leave-out' && hasLaserFileExtras(found);
       if (extras === 'ask' && hasLaserFileExtras(found)) {
@@ -6274,6 +6279,7 @@ export const App: React.FC = () => {
         ...dxfInfo.map((n) => saveDetail(n, uiLang)),
       ]);
       if (alsoF2d) saveF2dAfter(snapshotTab.tabId);
+      if (omitIso) setFileNotice(isoCutNotice(uiLang));
       if (leftOut) {
         const saved = trFmt('Saved {v0} without dimensions and sheets.', { v0: `${targetDoc.name}.dxf` }, uiLang);
         appendLogs([saved]);
@@ -6416,7 +6422,8 @@ export const App: React.FC = () => {
       const underlays = pdfUnderlaysInDrawing(targetDoc);
       const underlayLine = underlays.count ? formatUi(tUi(underlays.count === 1 ? 'pdfUnderlayLoss.svg.one' : 'pdfUnderlayLoss.svg.many', uiLang),
         { n: underlays.count, names: underlays.names.join(', ') }) : '';
-      if (underlayLine) setFileNotice(underlayLine);
+      const omitIso = cutFile && targetDoc.isoLinks?.length ? isoCutNotice(uiLang) : '';
+      if (underlayLine || omitIso) setFileNotice([omitIso, underlayLine].filter(Boolean).join(' '));
       const construction = svgConstructionLinesNotice(targetDoc, cutFile, uiLang);
       appendLogs([
         `Exported Vector SVG "${targetDoc.name}.svg".`,
@@ -9446,6 +9453,9 @@ export const App: React.FC = () => {
         }
       }
 
+      if (doc.isoLinks?.length && (resolved === 'CUTLIST' || resolved === 'KERFCOMP' || resolved === 'GCODEOUT')) {
+        setFileNotice(isoCutNotice(uiLang));
+      }
       if (resolved === 'BSAVE') {
         recordUsageCommand(resolved, effectiveSource);
         handleSaveBedit();
@@ -14188,7 +14198,9 @@ export const App: React.FC = () => {
             onOpen={(id) => (id === 'props' ? openPropsPanel() : openLayersPanel())}
           />
         ))}
-        {showPropsPanel && (
+        {showPropsPanel && !(activeCommand?.name === 'ISOLINK' &&
+          (activeCommand.mode === 'ADD' || activeCommand.mode === 'REMOVE') &&
+          window.innerWidth < WORKSPACE_WIDE_MIN_PX) && (
           <PropertiesPanel
             doc={doc}
             selectedIds={selectedIds}

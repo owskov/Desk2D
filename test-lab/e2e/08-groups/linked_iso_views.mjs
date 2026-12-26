@@ -141,6 +141,7 @@ export default {
         await recordStep('Linked Iso View', 'Grip-edit one line of the view', `Blocked -> reason in the prompt bar + 1-click actions (${tag})`, async () => {
           const before = await doc();
           const el = ellipse(before);
+          const depth = (await summary()).undoDepth;
           await esc();
           await clickWorld(...onEllipse(el));
           await clickWorld(el.center.x, el.center.y); // the ellipse's centre grip
@@ -151,6 +152,7 @@ export default {
           assert(members(after).length === members(before).length && Math.hypot(elAfter.center.x - el.center.x, elAfter.center.y - el.center.y) < 1e-6,
             'view edit was undone, not half-applied');
           const s = await summary();
+          assert(s.undoDepth === depth, "a refused grip edit leaves Undo unchanged");
           assert(s.lastLogs.some((l) => /Edit undone — this iso view follows its originals/.test(l)), 'clear explanation in the history');
           assert(!s.lastLogs.some((l) => /Grip edit applied/.test(l)), `the history never first says the refused grip edit was applied: ${s.lastLogs.slice(-4).join(' | ')}`);
           assert(s.activeCommand?.name === 'ISOLINK' && s.activeCommand.mode === 'MANAGE', 'actions offered right away (no dead end)');

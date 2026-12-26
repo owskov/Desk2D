@@ -1313,6 +1313,7 @@
         "Początek rzutowania jest stały, więc nowy lub przesunięty otwór nigdy nie powoduje przeskoku reszty widoku. Przesunięcie wszystkich oryginałów razem zostawia widok na miejscu.",
         "Bloki mogą być oryginałami: zapisanie zmiany w edytorze bloków aktualizuje połączone widoki.",
         "Eksport DXF, DWG i PDF zawiera tylko zwykłą geometrię 2D; samo połączenie jest zapisywane tylko w rysunkach .f2d.",
+        "Połączone widoki izometryczne są ilustracjami pomijanymi podczas cięcia. Aby użyć widoku jako geometrii, zaznacz go i zerwij połączenie.",
         "Wymiar na widoku mierzy narysowaną (rzutowaną) długość, a nie rzeczywistą długość oryginału. Podąża za widokiem, gdy zmieniają się oryginały."
       ]
     },

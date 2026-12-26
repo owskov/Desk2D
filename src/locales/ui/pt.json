@@ -11272,6 +11272,7 @@
   "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "Sem a espessura da chapa, as pontes podem ficar demasiado finas ou faltar. Confirmo que a espessura é pelo menos igual à profundidade de corte.",
   "Use the kerf of the box or make the box again for this cutter.": "Use a largura de corte da caixa ou crie a caixa de novo para esta ferramenta.",
   "Linked Iso View": "Vista iso ligada",
+  "Linked iso views are illustrations and are left out of cutting. To use one as geometry, select it and choose Break link.": "As vistas iso vinculadas são ilustrações e ficam fora do corte. Para usar uma como geometria, selecione a vista e desfaça o vínculo.",
   "cmdLabel::Linked Iso View": "Vista iso ligada",
   "powerEditLabel::Linked Iso View": "Vista iso ligada",
   "Linked Views": "Vistas ligadas",

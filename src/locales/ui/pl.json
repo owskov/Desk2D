@@ -11272,6 +11272,7 @@
   "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "Bez grubości płyty mostki mogą być za cienkie lub zniknąć. Potwierdzam, że grubość płyty jest co najmniej równa głębokości cięcia.",
   "Use the kerf of the box or make the box again for this cutter.": "Wybierz szerokość cięcia pudełka lub utwórz je ponownie dla tego narzędzia.",
   "Linked Iso View": "Połączony widok izo",
+  "Linked iso views are illustrations and are left out of cutting. To use one as geometry, select it and choose Break link.": "Połączone widoki izometryczne są ilustracjami pomijanymi podczas cięcia. Aby użyć widoku jako geometrii, zaznacz go i zerwij połączenie.",
   "cmdLabel::Linked Iso View": "Połączony widok izo",
   "powerEditLabel::Linked Iso View": "Połączony widok izo",
   "Linked Views": "Połączone widoki",

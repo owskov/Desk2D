@@ -11272,6 +11272,7 @@
   "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "Senza lo spessore del pannello, i ponticelli possono essere troppo sottili o mancare. Confermo che lo spessore è almeno pari alla profondità di taglio.",
   "Use the kerf of the box or make the box again for this cutter.": "Usa la larghezza di taglio della scatola o ricrea la scatola per questo utensile.",
   "Linked Iso View": "Vista iso collegata",
+  "Linked iso views are illustrations and are left out of cutting. To use one as geometry, select it and choose Break link.": "Le viste iso collegate sono illustrazioni escluse dal taglio. Per usarne una come geometria, selezionala e interrompi il collegamento.",
   "cmdLabel::Linked Iso View": "Vista iso collegata",
   "powerEditLabel::Linked Iso View": "Vista iso collegata",
   "Linked Views": "Viste collegate",

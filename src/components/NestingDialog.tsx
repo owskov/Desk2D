@@ -1,3 +1,4 @@
+import { isoCutNotice } from '@core/isoLinkText';
 import { useStudioWindow } from './StudioWindow';
 import { usePanelState } from './panelUndo';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -578,7 +579,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       return remnantEntityIds ? nestSourceIds(doc, selectedPartIds, remnantEntityIds) : selectedPartIds;
     }
     return doc.entities
-      .filter((e) => !isKerfToolpath(e) && !(e.type === 'polyline' && e.nestedOutput) && !e.nestCopy && !remnantEntityIds?.has(e.id))
+      .filter((e) => !e.isoLinkId && !isKerfToolpath(e) && !(e.type === 'polyline' && e.nestedOutput) && !e.nestCopy && !remnantEntityIds?.has(e.id))
       .map((e) => e.id);
   }, [doc, effectiveScope, includeBaseDoc, remnantEntityIds, selectedPartIds]);
 
@@ -3289,6 +3290,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
           </div>
         </div>
 
+        {((includeBaseDoc && doc.isoLinks?.length) || externalSources.some(s => s.doc.isoLinks?.length)) ?
+          <div role="status" className="file-action-notice warning">{isoCutNotice(lang)}</div> : null}
         {/* Inline session-discard guard (never silently throws away 10+ imported files on accidental Esc/click) */}
         {confirmClosePending && (
           <div className="nest-confirm-close-bar" data-testid="nest-confirm-close-bar" role="alert">

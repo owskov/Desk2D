@@ -556,7 +556,7 @@ export function buildCompositeNestDocument(
     const srcStock = nestRemnantStockIds(src.doc);
     for (let i = 0; i < src.doc.entities.length; i++) {
       const orig = src.doc.entities[i];
-      if (isKerfToolpath(orig) || (orig.type === 'polyline' && orig.nestedOutput) || orig.nestCopy) continue;
+      if (orig.isoLinkId || isKerfToolpath(orig) || (orig.type === 'polyline' && orig.nestedOutput) || orig.nestCopy) continue;
       const vis = isEntityVisible(orig, src.doc);
       const scaled = needsScale ? scaleEntity(orig, { x: 0, y: 0 }, factor) : orig;
       const remapped = remapBlockNamesInEntity(scaled, blockMap);

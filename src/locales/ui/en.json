@@ -11272,6 +11272,7 @@
   "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.",
   "Use the kerf of the box or make the box again for this cutter.": "Use the kerf of the box or make the box again for this cutter.",
   "Linked Iso View": "Linked Iso View",
+  "Linked iso views are illustrations and are left out of cutting. To use one as geometry, select it and choose Break link.": "Linked iso views are illustrations and are left out of cutting. To use one as geometry, select it and choose Break link.",
   "cmdLabel::Linked Iso View": "Linked Iso View",
   "powerEditLabel::Linked Iso View": "Linked Iso View",
   "Linked Views": "Linked Views",

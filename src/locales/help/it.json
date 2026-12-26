@@ -1311,6 +1311,7 @@
         "L’origine della proiezione è fissa, quindi un foro nuovo o spostato non fa mai saltare il resto della vista. Se sposti tutti gli originali insieme, la vista resta dov’è.",
         "I blocchi possono essere originali: salvare una modifica nell’Editor blocchi aggiorna le viste collegate.",
         "Le esportazioni DXF, DWG e PDF contengono solo geometria 2D normale; il collegamento viene salvato solo nei disegni .f2d.",
+        "Le viste iso collegate sono illustrazioni escluse dal taglio. Per usarne una come geometria, selezionala e interrompi il collegamento.",
         "Una quota sulla vista misura la lunghezza disegnata (proiettata), non la lunghezza reale dell’originale. Segue la vista quando gli originali cambiano."
       ]
     },

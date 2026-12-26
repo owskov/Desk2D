@@ -11331,6 +11331,7 @@
   "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "Uden pladetykkelse kan tappene blive for tynde eller mangle. Jeg bekræfter, at pladen er mindst lige så tyk som skæredybden.",
   "Use the kerf of the box or make the box again for this cutter.": "Vælg æskens skærebredde, eller lav æsken igen til dette værktøj.",
   "Linked Iso View": "Linket iso-visning",
+  "Linked iso views are illustrations and are left out of cutting. To use one as geometry, select it and choose Break link.": "Linkede iso-visninger er illustrationer og udelades ved skæring. Vil du bruge en som geometri, så vælg den og klik på Bryd link.",
   "cmdLabel::Linked Iso View": "Linket iso-visning",
   "powerEditLabel::Linked Iso View": "Linket iso-visning",
   "Linked Views": "Linkede visninger",

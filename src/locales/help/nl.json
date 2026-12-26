@@ -1383,6 +1383,7 @@
         "De oorsprong van de projectie ligt vast, dus een nieuw of verplaatst gat laat de rest van de weergave nooit verspringen. Verplaats je alle originelen samen, dan blijft de weergave staan.",
         "Blokken kunnen originelen zijn: een wijziging opslaan in de blokeditor werkt de gekoppelde weergaven bij.",
         "DXF-, DWG- en PDF-exports bevatten alleen gewone 2D-geometrie; de koppeling zelf wordt alleen in .f2d-tekeningen opgeslagen.",
+        "Gekoppelde iso-aanzichten zijn illustraties en worden niet gesneden. Wil je er een als geometrie gebruiken, selecteer het dan en verbreek de koppeling.",
         "Een maat op de weergave meet de getekende (geprojecteerde) lengte, niet de echte lengte van het origineel. Ze volgt de weergave wanneer de originelen veranderen."
       ]
     },

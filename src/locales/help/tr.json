@@ -1314,6 +1314,7 @@
         "Projeksiyon orijini sabittir; yeni veya taşınmış bir delik görünümün geri kalanını asla zıplatmaz. Tüm orijinalleri birlikte taşırsanız görünüm yerinde kalır.",
         "Bloklar orijinal olabilir: Blok düzenleyicide bir değişikliği kaydetmek bağlı görünümleri günceller.",
         "DXF, DWG ve PDF dışa aktarımları yalnızca sıradan 2B geometri içerir; bağın kendisi yalnızca .f2d çizimlerinde kaydedilir.",
+        "Bağlı izometrik görünümler çizimi açıklamak içindir ve kesime dahil edilmez. Birini geometri olarak kullanmak için seçip bağlantıyı kesin.",
         "Görünüm üzerindeki bir ölçü, orijinalin gerçek uzunluğunu değil çizilen (yansıtılan) uzunluğu ölçer. Orijinaller değiştiğinde görünümü izler."
       ]
     },
