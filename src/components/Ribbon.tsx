@@ -1800,7 +1800,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" large onClick={() => props.onOpenDialog('nesting')} title="2D True-Shape Sheet Nesting Studio (NEST)" />
                   )}
                   {feat('nesting_remnant') && (
-                    <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" large title={tr("Preview — nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
+                    <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" large title={tr("Nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
                   )}
                   {feat('split_parts') && (
                     <ToolBtn
@@ -1961,7 +1961,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="LASERFILE" hintCmd={null} label={tr("Laser file (DXF)")} icon="SAVE" onClick={props.onExportLaserDxf}
                       title={tr("Save the part as a DXF file for a laser cutter. You choose whether dimensions and sheets come along.")} />
                     {feat('nesting_remnant') && (
-                      <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" title={tr("Preview — nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
+                      <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" title={tr("Nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
                     )}
                     {feat('laser_box_maker') && (
                       <ToolBtn cmd="FINGERBOX" label={tr("Box Maker")} icon="FINGERBOX" title={tr("Finger-joint box for laser / CNC — enter size, material and kerf, see the plates, then place them on the canvas (FINGERBOX)")} />

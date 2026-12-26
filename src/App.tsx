@@ -527,9 +527,11 @@ import {
   type NestExportChoice,
   type NestExportInfo,
 } from './libs/cam/nestExport';
+import { camMissingKerfText } from './components/camStudioText';
 import { nestRunsInDrawing } from './libs/cam/nestReplace';
 import {
   nestSheetsStaleKerf,
+  sheetCutFile,
   refreshStaleKerfToolpaths,
   staleKerfFileText,
   staleKerfRefreshLabel,
@@ -5719,6 +5721,17 @@ export const App: React.FC = () => {
     appendLogs([notice]);
     return true;
   }, [appendLogs, uiLang]);
+  const checkedSheetFile = useCallback((sheets: CadDocument, cutOnly = false) => {
+    const file = sheetCutFile(sheets, cutOnly);
+    if (file.doc) return file.doc;
+    const message = file.error === 'stale' ? staleKerfFileText(file.count, uiLang)
+      : file.error === 'missing' ? camMissingKerfText(file.count, uiLang)
+      : trUi('Use the kerf of the box or make the box again for this cutter.', uiLang);
+    const notice = '“' + sheets.name + '” · ' + message;
+    setFileNotice(notice);
+    appendLogs([notice]);
+    return null;
+  }, [uiLang, appendLogs]);
   /** The command line, scripts and host actions never stop on the question: they write the whole drawing and warn. */
   const warnNestExport = useCallback((cmd: string, target: CadDocument) => {
     if (inspectNestExport(target).doubled) appendLogs([`${cmd}: ${nestExportWarning(uiLang)}`]);
@@ -6420,10 +6433,12 @@ export const App: React.FC = () => {
       }
       if (ext !== 'pdf' && blockStaleSheetKerf(tab.tabId, live.doc)) return;
       const sheets = nestSheetsOnlyDoc(live.doc, '_sheets', { forPlot: ext === 'pdf' });
-      const written = await run(sheets);
+      const file = ext === 'dxf' || ext === 'svg' ? checkedSheetFile(sheets) : sheets;
+      if (!file) return;
+      const written = await run(file);
       if (written !== false) appendLogs([nestSheetsExportedLog(typeof written === 'string' ? written : `${sheets.name}.${ext}`, info, uiLang)]);
     },
-    [currentTab, chooseNestExport, appendLogs, uiLang, blockStaleSheetKerf],
+    [currentTab, chooseNestExport, appendLogs, uiLang, blockStaleSheetKerf, checkedSheetFile],
   );
 
   /** One click after NEST: the packed parts only, as DXF. No question: the choice is the button. */
@@ -6433,9 +6448,10 @@ export const App: React.FC = () => {
     const info = inspectNestExport(tab.doc);
     if (info.packedParts === 0) return;
     if (blockStaleSheetKerf(tab.tabId, tab.doc)) return;
-    const sheets = nestSheetsOnlyDoc(tab.doc, '_sheets', { stripLayouts: true });
+    const sheets = checkedSheetFile(nestSheetsOnlyDoc(tab.doc, '_sheets', { stripLayouts: true }), true);
+    if (!sheets) return;
     if (await handleExportDxf(sheets)) appendLogs([nestSheetsExportedLog(`${sheets.name}.dxf`, info, uiLang)]);
-  }, [currentTab, handleExportDxf, appendLogs, uiLang, blockStaleSheetKerf]);
+  }, [currentTab, handleExportDxf, appendLogs, uiLang, blockStaleSheetKerf, checkedSheetFile]);
 
   const saveLayout = (cfg: LayoutConfig) => {
     // An explicit sheet change is its own undo step and is named in the
@@ -6990,6 +7006,15 @@ export const App: React.FC = () => {
           setDialog(null);
           return true;
         }
+        if (format === 'dxf-zip' || format === 'svg-zip') {
+          const sheets = new Set(resolved.answers.filter(a => a.choice === 'sheets').map(a => a.source.tabId));
+          for (const [i, source] of resolved.sources.entries()) {
+            if (!sheets.has(source.tabId)) continue;
+            const doc = checkedSheetFile(source.doc);
+            if (!doc) { setDialog(null); return true; }
+            resolved.sources[i] = { ...source, doc };
+          }
+        }
         sources = resolved.sources;
         nestAnswers = resolved.answers;
       }
@@ -7067,7 +7092,7 @@ export const App: React.FC = () => {
         return false;
       }
     },
-    [appendLogs, confirmArrayCopy, uiLang, downloadBlobWithUsage, chooseNestExport, askDwgLossFiles, askDxfLossFiles, blockStaleSheetKerf],
+    [appendLogs, confirmArrayCopy, uiLang, downloadBlobWithUsage, chooseNestExport, askDwgLossFiles, askDxfLossFiles, blockStaleSheetKerf, checkedSheetFile],
   );
 
   const handleOpenRenameDrawing = useCallback(

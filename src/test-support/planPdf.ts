@@ -11,6 +11,7 @@ const pt = (mm: number) => (mm * MM_TO_PT).toFixed(4);
 export interface PlanPage {
   /** Raw content stream (PDF operators). Lengths in points. */
   content: string;
+  rotate?: 90 | 180 | 270;
   width?: number;
   height?: number;
 }
@@ -28,7 +29,7 @@ export function buildPdf(pages: PlanPage[], opts: { encrypt?: boolean } = {}): U
   const kids: number[] = [];
   for (const p of pages) {
     const stream = add(`<< /Length ${p.content.length} >>\nstream\n${p.content}\nendstream`);
-    kids.push(add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${(p.width ?? A3_W).toFixed(4)} ${(p.height ?? A3_H).toFixed(4)}] ` +
+    kids.push(add(`<< /Type /Page /Parent ${pagesObj} 0 R /Rotate ${p.rotate ?? 0} /MediaBox [0 0 ${(p.width ?? A3_W).toFixed(4)} ${(p.height ?? A3_H).toFixed(4)}] ` +
       `/Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${stream} 0 R >>`));
   }
   objs[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObj} 0 R >>`;

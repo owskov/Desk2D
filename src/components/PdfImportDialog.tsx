@@ -51,7 +51,7 @@ export function formatScale(n: number, locale = 'en-US'): string {
 /**
  * pdf-import-side-01: before a PDF is opened, ask which page (or all pages side by side) and which drawing scale.
  * Same small card as the SVG size question: Enter imports, Esc cancels. A scale found in the PDF is suggested with a
- * note to check a known length; several scales or an unclear one give 1:1, and the window says so.
+ * note to check a known length; several scales or an unclear one require an explicit choice.
  */
 export function usePdfImportDialog() {
   const [queue, setQueue] = useState<Question[]>([]);
@@ -87,8 +87,7 @@ function PdfImportDialog({ question, finish }: { question: Question; finish: (c:
   const readings = useRef(new Map<string, PdfPageReading | { error: string }>([['1', question.first]]));
   const [reading, setReading] = useState<PdfPageReading | { error: string } | null>(question.first);
   // The scale the user picked by hand; until then the scale follows what the chosen page states.
-  const initialSuggestion = 'error' in question.first ? 1 : question.first.suggestion;
-  const [scale, setScale] = useState<{ choice: string; custom: string; touched: boolean }>(() => scaleState(initialSuggestion, false));
+  const [scale, setScale] = useState<{ choice: string; custom: string; touched: boolean }>(() => scaleState(question.first));
 
   useLayoutEffect(() => {
     const dialog = ref.current!;
@@ -102,7 +101,7 @@ function PdfImportDialog({ question, finish }: { question: Question; finish: (c:
     const known = readings.current.get(key);
     if (known) {
       setReading(known);
-      if (!scale.touched && !('error' in known)) setScale(scaleState(known.suggestion, false));
+      setScale(scaleState(known));
       return;
     }
     setReading(null);
@@ -111,7 +110,7 @@ function PdfImportDialog({ question, finish }: { question: Question; finish: (c:
       readings.current.set(key, r);
       if (!live) return;
       setReading(r);
-      if (!('error' in r)) setScale((s) => (s.touched ? s : scaleState(r.suggestion, false)));
+      if (!('error' in r)) setScale((s) => (s.touched ? s : scaleState(r)));
     });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-read only when the page choice changes
@@ -140,11 +139,9 @@ function PdfImportDialog({ question, finish }: { question: Question; finish: (c:
         ? tr('This page has no lines or text that Desk2D can import. A scanned page is a picture: save it as PNG or JPG and attach it with Image Underlay (IMAGEATTACH).')
         : reading.status === 'found'
           ? trFmt('The PDF says {scale}. Check a known length after the import.', { scale: found })
-          : reading.status === 'several'
-            ? trFmt('The page shows several scales ({list}), so 1:1 is suggested. Choose the scale of the part you need.', { list: found })
-            : reading.status === 'uncertain'
-              ? trFmt('{list} stands inside a text and may not be the drawing scale, so 1:1 is suggested.', { list: found })
-              : tr('No scale found in the PDF, so 1:1 (paper size) is suggested.');
+          : needsChoice(reading)
+            ? trFmt('Drawing scale uncertain ({list}). Choose a scale and check a known length after import.', { list: found })
+            : tr('No scale found in the PDF, so 1:1 (paper size) is suggested.');
 
   return (
     <dialog ref={ref} className="modal-card confirm-dialog-card svg-import-dialog pdf-import-dialog" data-testid="pdf-import-dialog"
@@ -177,7 +174,11 @@ function PdfImportDialog({ question, finish }: { question: Question; finish: (c:
             {info.pageCount > 1 && (
               <label>
                 {tr('Page to import')}
-                <select ref={pageRef} data-testid="pdf-import-page" value={pageChoice} onChange={(e) => setPageChoice(e.target.value)}>
+                <select ref={pageRef} data-testid="pdf-import-page" value={pageChoice} onChange={(e) => {
+                  setReading(null);
+                  setPageChoice(e.target.value);
+                  setScale((s) => ({ ...s, touched: false }));
+                }}>
                   {info.pages.map((p, i) => (
                     <option key={i} value={String(i + 1)}>
                       {trFmt('Page {n} ({width} × {height} mm)', { n: i + 1, width: nf(p.width, 1), height: nf(p.height, 1) })}
@@ -195,6 +196,7 @@ function PdfImportDialog({ question, finish }: { question: Question; finish: (c:
                   setScale((s) => ({ choice, custom: choice === OTHER ? s.custom : '', touched: true }));
                   if (choice === OTHER) requestAnimationFrame(() => customRef.current?.select());
                 }}>
+                {scale.choice === '' && <option value="" disabled>{tr('Choose a scale…')}</option>}
                 {PDF_SCALE_CHOICES.map((n) => <option key={n} value={String(n)}>{formatScale(n, locale)}</option>)}
                 <option value={OTHER}>{tr('Other scale…')}</option>
               </select>
@@ -213,7 +215,7 @@ function PdfImportDialog({ question, finish }: { question: Question; finish: (c:
             aria-live="polite">
             {scaleNote}
           </p>
-          {!empty && reading !== null && !('error' in reading) && (
+          {scale.choice !== '' && !empty && reading !== null && !('error' in reading) && (
             <p className="confirm-dialog-detail" id="pdf-import-size" data-testid="pdf-import-size" aria-live="polite">
               {validScale
                 ? (unit === 'mm'
@@ -238,8 +240,14 @@ function PdfImportDialog({ question, finish }: { question: Question; finish: (c:
   );
 }
 
-function scaleState(n: number, touched: boolean): { choice: string; custom: string; touched: boolean } {
+function needsChoice(reading: Question['first']): boolean {
+  return !('error' in reading) && (reading.status === 'several' || reading.status === 'uncertain');
+}
+
+function scaleState(reading: Question['first']) {
+  if (needsChoice(reading)) return { choice: '', custom: '', touched: false };
+  const n = 'error' in reading ? 1 : reading.suggestion;
   return (PDF_SCALE_CHOICES as readonly number[]).includes(n)
-    ? { choice: String(n), custom: '', touched }
-    : { choice: OTHER, custom: String(n), touched };
+    ? { choice: String(n), custom: '', touched: false }
+    : { choice: OTHER, custom: String(n), touched: false };
 }
