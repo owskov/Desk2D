@@ -1,3 +1,4 @@
+import { useStudioWindow } from './StudioWindow';
 import { usePanelState } from './panelUndo';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
@@ -996,6 +997,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const [activeSheetIdx, setActiveSheetIdx] = useState<number | 'all'>(0);
   // What Export Sheet DXF writes. Every sheet by default; one file, one material, or a single sheet when chosen on purpose.
   const [exportScope, setExportScope] = useState<NestExportScope | `mat:${string}`>('each');
+  const studio = useStudioWindow('nest');
   const [previewZoom, setPreviewZoom] = useState(1);
   const [showPartLabels, setShowPartLabels] = useState(restored?.showPartLabels ?? recalled?.showPartLabels ?? true);
 
@@ -3030,7 +3032,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         )}
 
         {/* Header */}
-        <div className="modal-header nest-studio-header">
+        <div className="modal-header nest-studio-header" onDoubleClick={studio.onDoubleClick}>
           <div className="nest-header-title">
             <h3 style={{ margin: 0 }}>{__tr("2D True-Shape Nesting Studio")}</h3>
             <span className="nest-header-meta">
@@ -3094,6 +3096,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               )}
             </div>
             <ContextFeedbackButton toolId="nesting" toolLabel={__tr('Nesting Studio')} />
+            {studio.button}
             <button
               type="button"
               className="icon-btn"

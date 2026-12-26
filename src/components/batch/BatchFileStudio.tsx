@@ -5,6 +5,7 @@
  *
  * API documentation: `src/components/batch/README.md`. Pure model: `src/libs/batch/batchModel.ts`.
  */
+import { useStudioWindow } from '../StudioWindow';
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ContextFeedbackButton } from '../ContextFeedback';
 import {
@@ -421,6 +422,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const operationRef = useRef(operation);
   operationRef.current = operation;
   // Studios that do not pass uiLang (Engrave) still follow the UI language.
+  const studio = useStudioWindow(operation.id);
   const lang = props.uiLang ?? contextLang;
   const titleId = useId();
   const STATUS_LABEL = statusLabels(lang);
@@ -2274,7 +2276,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           </div>
         )}
 
-        <div className="modal-header bfs-header">
+        <div className="modal-header bfs-header" onDoubleClick={studio.onDoubleClick}>
           <div className="bfs-title">
             <h3 id={titleId} style={{ margin: 0 }}>{operation.title}</h3>
             <span className="bfs-subtitle" data-testid="bfs-summary">
@@ -2283,6 +2285,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             </span>
           </div>
           <ContextFeedbackButton toolId={`batch:${operation.id}`} toolLabel={operation.title} />
+          {studio.button}
           <button
             type="button"
             className="mini-btn"

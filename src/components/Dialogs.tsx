@@ -1,3 +1,4 @@
+import { useStudioWindow } from './StudioWindow';
 import { usePanelState } from './panelUndo';
 import { ProgressSettings } from './ProgressSettings';
 import { progress as trackActivity } from '@core/progressMetrics';
@@ -1229,6 +1230,7 @@ const PlotModal: React.FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const studio = useStudioWindow('plot');
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const paleColorCount = useMemo(() => countPalePlotColors(doc), [doc]);
   const precheckAll = useMemo(() => getPreExportCheck(doc), [doc]);
@@ -1456,8 +1458,9 @@ const PlotModal: React.FC<{
 
   return (
     <>
-      <div className="modal-header">
+      <div className="modal-header" onDoubleClick={studio.onDoubleClick}>
         <h3>{tr("Plot & Export Vector PDF")}</h3>
+        {studio.button}
         <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-body plot-modal-split">

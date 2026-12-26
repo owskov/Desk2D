@@ -1,3 +1,4 @@
+import { useStudioWindow } from './StudioWindow';
 import { usePanelState } from './panelUndo';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isBBoxValid, Point2D, pt } from '@geom/index';
@@ -273,6 +274,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   onClose,
 }) => {
   const { tr: __tr } = useUiI18n();
+  const studio = useStudioWindow('cam');
   const tr = (en: string, da: string) => trBi(en, da, uiLang);
   const units = doc.settings.units;
   const toDocUnits = (mm: number) => Number((mm / UNIT_TO_MM[units]).toPrecision(4));
@@ -1594,7 +1596,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
         style={{ width: 1180, maxWidth: '96vw', maxHeight: '92vh', boxSizing: 'border-box' }}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <div className="modal-header">
+        <div className="modal-header" onDoubleClick={studio.onDoubleClick}>
           <div style={{ minWidth: 0 }}>
             <h3 id="cam-studio-title" style={{ margin: 0 }}>{tr('CNC / CAM Studio', 'CNC/CAM-studie')}</h3>
             <span style={{ fontSize: 11.5, color: 'var(--text-dim)' }}>
@@ -1602,6 +1604,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 'Klargør emner til CNC-fræser, laser eller plasma. Følg trinnene i rækkefølge. G-kode i trin 4 er til fræsere.')}
             </span>
           </div>
+          {studio.button}
           <button type="button" className="icon-btn" onClick={onClose} aria-label={tr('Close dialog', 'Luk dialog')} title={tr('Close (Esc) — your settings are kept', 'Luk med Esc. Indstillingerne gemmes.')}>✕</button>
         </div>
 

@@ -14531,3 +14531,24 @@ div.ribbon-smart-wide {
   font-size: 12px;
   color: var(--amber);
 }
+
+/* Studio size is independent of the drawing and of the temporary preview. */
+.modal-card:has(> .modal-header .studio-maximize[aria-pressed="true"]) {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 100% !important;
+  max-height: 100% !important;
+  border-radius: 0;
+}
+.modal-header:has(.studio-maximize) { user-select: none; flex-shrink: 0; gap: 6px; }
+.modal-header:has(> .studio-maximize) > :first-child { margin-right: auto; }
+.modal-header .studio-maximize {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 30px;
+  height: 28px;
+  padding: 0;
+  border-radius: 4px;
+  color: var(--text-main);
+}
+.modal-header .studio-maximize:hover { background: var(--bg-hover); }
