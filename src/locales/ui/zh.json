@@ -11369,5 +11369,16 @@
   "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "“{v0}”以 {v1} 为单位绘制，将按本图纸的单位 {v2} 以真实尺寸比较。",
   "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "“{v0}”仅保存在这台电脑上，没有发送或上传任何内容。请将文件发给需要审阅图纸的人。",
   "Only tick the comments you want to share. Leave all unchecked to share just the drawing.": "请仅勾选想要分享的批注。不勾选任何批注时，仅分享图纸。",
-  "Comments to share: {count} of {total}": "要分享的批注：{count} / {total}"
+  "Comments to share: {count} of {total}": "要分享的批注：{count} / {total}",
+  "Review {n}": "审阅 {n}",
+  "Comments: {count}": "批注数：{count}",
+  "Drawing now": "正在绘制",
+  "Draw On": "在此绘制",
+  "Shown": "已显示",
+  "Hidden": "已隐藏",
+  "Delete review trace {name}": "删除审阅图层 {name}",
+  "Delete 1 comment?": "删除 1 条批注？",
+  "Delete {count} comments?": "删除 {count} 条批注？",
+  "cmd.history::TRACE: Drawing on \"{name}\".": "TRACE：正在“{name}”上绘制。",
+  "cmd.history::TRACE: Deleted \"{name}\". Ctrl+Z restores it.": "TRACE：已删除“{name}”。按 Ctrl+Z 恢复。"
 }

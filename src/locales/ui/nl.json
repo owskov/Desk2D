@@ -11301,5 +11301,16 @@
   "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "\"{v0}\" is getekend in {v1}. Hij wordt op ware grootte vergeleken in {v2}, de eenheid van deze tekening.",
   "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "\"{v0}\" is alleen op deze computer opgeslagen. Er is niets verzonden of geüpload. Stuur het bestand naar degene die de tekening moet beoordelen.",
   "Only tick the comments you want to share. Leave all unchecked to share just the drawing.": "Vink alleen de opmerkingen aan die je wilt delen. Zonder selectie deel je alleen de tekening.",
-  "Comments to share: {count} of {total}": "Te delen opmerkingen: {count} van {total}"
+  "Comments to share: {count} of {total}": "Te delen opmerkingen: {count} van {total}",
+  "Review {n}": "Controle {n}",
+  "Comments: {count}": "Opmerkingen: {count}",
+  "Drawing now": "Actief",
+  "Draw On": "Hier tekenen",
+  "Shown": "Zichtbaar",
+  "Hidden": "Verborgen",
+  "Delete review trace {name}": "Beoordelingslaag {name} verwijderen",
+  "Delete 1 comment?": "1 opmerking verwijderen?",
+  "Delete {count} comments?": "{count} opmerkingen verwijderen?",
+  "cmd.history::TRACE: Drawing on \"{name}\".": "TRACE: Je tekent op ‘{name}’.",
+  "cmd.history::TRACE: Deleted \"{name}\". Ctrl+Z restores it.": "TRACE: ‘{name}’ verwijderd. Herstel met Ctrl+Z."
 }

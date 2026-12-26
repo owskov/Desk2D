@@ -11301,5 +11301,16 @@
   "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.",
   "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.",
   "Only tick the comments you want to share. Leave all unchecked to share just the drawing.": "Only tick the comments you want to share. Leave all unchecked to share just the drawing.",
-  "Comments to share: {count} of {total}": "Comments to share: {count} of {total}"
+  "Comments to share: {count} of {total}": "Comments to share: {count} of {total}",
+  "Review {n}": "Review {n}",
+  "Comments: {count}": "Comments: {count}",
+  "Drawing now": "Drawing now",
+  "Draw On": "Draw On",
+  "Shown": "Shown",
+  "Hidden": "Hidden",
+  "Delete review trace {name}": "Delete review trace {name}",
+  "Delete 1 comment?": "Delete 1 comment?",
+  "Delete {count} comments?": "Delete {count} comments?",
+  "cmd.history::TRACE: Drawing on \"{name}\".": "TRACE: Drawing on \"{name}\".",
+  "cmd.history::TRACE: Deleted \"{name}\". Ctrl+Z restores it.": "TRACE: Deleted \"{name}\". Ctrl+Z restores it."
 }

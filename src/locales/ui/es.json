@@ -11301,5 +11301,16 @@
   "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "«{v0}» está dibujado en {v1}. Se compara a su tamaño real en {v2}, la unidad de este dibujo.",
   "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "«{v0}» se ha guardado solo en este equipo. No se ha enviado ni subido nada. Envíe el archivo a la persona que debe revisar el dibujo.",
   "Only tick the comments you want to share. Leave all unchecked to share just the drawing.": "Marque solo los comentarios que desea compartir. Si no marca ninguno, solo compartirá el dibujo.",
-  "Comments to share: {count} of {total}": "Comentarios para compartir: {count} de {total}"
+  "Comments to share: {count} of {total}": "Comentarios para compartir: {count} de {total}",
+  "Review {n}": "Revisión {n}",
+  "Comments: {count}": "Comentarios: {count}",
+  "Drawing now": "En uso",
+  "Draw On": "Dibujar aquí",
+  "Shown": "Visible",
+  "Hidden": "Oculta",
+  "Delete review trace {name}": "Eliminar la capa de revisión {name}",
+  "Delete 1 comment?": "¿Eliminar 1 comentario?",
+  "Delete {count} comments?": "¿Eliminar {count} comentarios?",
+  "cmd.history::TRACE: Drawing on \"{name}\".": "TRACE: Está dibujando en «{name}».",
+  "cmd.history::TRACE: Deleted \"{name}\". Ctrl+Z restores it.": "TRACE: Se eliminó «{name}». Pulse Ctrl+Z para restaurarla."
 }

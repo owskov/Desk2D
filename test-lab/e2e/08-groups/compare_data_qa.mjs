@@ -650,7 +650,7 @@ export default {
         d = await getActiveDoc(page);
         assert(d.activeTraceId === traceId && d.traces.find((t) => t.id === traceId)?.visible === true, 'Draw On did not show the hidden layer');
         await clickRibbonTool(page, /^Review Trace$/i);
-        const del = page.locator('[data-tool-panel="trace"] [aria-label^="Delete review trace"]').first();
+        const del = page.locator('[data-tool-panel="trace"] [aria-label^="Delete review trace"], [data-tool-panel="trace"] .trace-delete-confirm').first();
         await del.click();
         assert(/Delete 1 comment/.test(await del.innerText()) && (await getActiveDoc(page)).traces.length === 1, 'Deleting a layer with comments did not ask first');
         const fits = await del.evaluate((button) => {

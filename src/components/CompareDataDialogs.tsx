@@ -799,11 +799,12 @@ export function ShareReviewDialog({ doc, onClose, onSave }: {
   </>;
 }
 
-function nextTraceName(traces: readonly TraceOverlay[]): string {
+function nextTraceName(traces: readonly TraceOverlay[], lang: AppLanguage): string {
   const used = new Set(traces.map((t) => t.name));
   let n = traces.length + 1;
-  while (used.has(`Review ${n}`)) n++;
-  return `Review ${n}`;
+  const candidate = () => trFmt('Review {n}', { n }, lang);
+  while (used.has(candidate())) n++;
+  return candidate();
 }
 
 export const TraceDialog: React.FC<{
@@ -813,11 +814,11 @@ export const TraceDialog: React.FC<{
   onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean) => void;
   onLog: (lines: string[]) => void;
 }> = ({ doc, modeless, onClose, onCommitDoc, onLog }) => {
-  const { tr: __tr } = useUiI18n();
+  const { tr: __tr, lang } = useUiI18n();
   const traces = doc.traces ?? [];
   const [name, setName] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const suggested = nextTraceName(traces);
+  const suggested = nextTraceName(traces, lang);
   return (
     <>
       {!modeless && (
@@ -834,9 +835,9 @@ export const TraceDialog: React.FC<{
         <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
           <input
             type="text"
-            style={{ flex: 1 }}
+            style={{ flex: 1, minWidth: 0 }}
             value={name}
-            placeholder={`Name (e.g. ${suggested})`}
+            placeholder={`${__tr("Name")} · ${suggested}`}
             aria-label={__tr("Name of the new review trace")}
             onChange={(e) => setName(e.target.value)}
           />
@@ -855,7 +856,7 @@ export const TraceDialog: React.FC<{
                 entities: [],
               };
               onCommitDoc((d) => ({ ...d, traces: [...(d.traces ?? []), tr], activeTraceId: tr.id }), true);
-              onLog([`TRACE: Started review layer "${tr.name}". Draw your comments now — click Exit Trace in the blue bar when done.`]);
+              onLog([historyLine('TRACE: Drawing on "{name}".', { name: tr.name })]);
               onClose();
             }}
           >
@@ -869,12 +870,16 @@ export const TraceDialog: React.FC<{
             const isActive = doc.activeTraceId === tr.id;
             return (
               <div key={tr.id} className="layer-card trace-layer-row">
-                <span className="trace-layer-name"><strong>{tr.name}</strong> ({tr.entities.length} {tr.entities.length === 1 ? 'comment' : 'comments'}{tr.author && tr.author !== 'Reviewer' ? ` by ${tr.author}` : ''}){isActive ? ' · DRAWING NOW' : ''}</span>
+                <span className="trace-layer-name">
+                  <strong>{tr.name}</strong> · {trFmt('Comments: {count}', { count: tr.entities.length }, lang)}
+                  {tr.author && tr.author !== 'Reviewer' && ' · ' + tr.author}
+                  {isActive && ' · ' + __tr('Drawing now')}
+                </span>
                 <div className="trace-layer-actions">
                   <button
                     type="button"
                     className={`mini-btn ${isActive ? 'accent' : ''}`}
-                    title={isActive ? 'Stop drawing into this comment layer' : 'Draw more comments into this layer'}
+                    title={isActive ? __tr('Exit Trace') : __tr('Draw On')}
                     onClick={() => {
                       // Drawing on a layer you cannot see makes no sense: Draw On also shows the layer.
                       onCommitDoc((d) => ({
@@ -885,13 +890,13 @@ export const TraceDialog: React.FC<{
                       if (!isActive) onClose();
                     }}
                   >
-                    {isActive ? 'Exit Trace' : 'Draw On'}
+                    {isActive ? __tr('Exit Trace') : __tr('Draw On')}
                   </button>
                   <button
                     type="button"
                     className={`mini-btn ${tr.visible ? 'accent' : ''}`}
                     aria-pressed={tr.visible}
-                    title={tr.visible ? 'Hide this comment layer' : 'Show this comment layer'}
+                    title={tr.visible ? __tr('Hide') : __tr('Show')}
                     onClick={() => onCommitDoc((d) => ({
                       ...d,
                       // Hiding the layer you draw on also stops drawing on it.
@@ -899,12 +904,12 @@ export const TraceDialog: React.FC<{
                       traces: (d.traces ?? []).map((t) => (t.id === tr.id ? { ...t, visible: !t.visible } : t)),
                     }), false)}
                   >
-                    {tr.visible ? 'Shown' : 'Hidden'}
+                    {tr.visible ? __tr('Shown') : __tr('Hidden')}
                   </button>
                   <button
                     type="button"
                     className={confirmDeleteId === tr.id ? 'mini-btn trace-delete-confirm' : 'mini-btn'}
-                    aria-label={`Delete review trace ${tr.name}`}
+                    aria-label={confirmDeleteId === tr.id ? undefined : trFmt('Delete review trace {name}', { name: tr.name }, lang)}
                     title={__tr("Delete this comment layer (Ctrl+Z to undo)")}
                     onClick={() => {
                       if (tr.entities.length > 0 && confirmDeleteId !== tr.id) { setConfirmDeleteId(tr.id); return; }
@@ -914,10 +919,12 @@ export const TraceDialog: React.FC<{
                         activeTraceId: d.activeTraceId === tr.id ? null : d.activeTraceId,
                         traces: (d.traces ?? []).filter((t) => t.id !== tr.id),
                       }), true);
-                      onLog([`TRACE: Deleted review layer "${tr.name}" with ${tr.entities.length} comment(s). Ctrl+Z brings it back.`]);
+                      onLog([historyLine('TRACE: Deleted "{name}". Ctrl+Z restores it.', { name: tr.name })]);
                     }}
                   >
-                    {confirmDeleteId === tr.id ? `Delete ${tr.entities.length} ${tr.entities.length === 1 ? 'comment' : 'comments'}?` : "×"}
+                    {confirmDeleteId === tr.id
+                      ? tr.entities.length === 1 ? __tr('Delete 1 comment?') : trFmt('Delete {count} comments?', { count: tr.entities.length }, lang)
+                      : '×'}
                   </button>
                 </div>
               </div>

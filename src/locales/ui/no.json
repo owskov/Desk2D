@@ -11301,5 +11301,16 @@
   "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "«{v0}» er tegnet i {v1}. Den sammenlignes i riktig størrelse i {v2}, enheten i denne tegningen.",
   "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "«{v0}» er bare lagret på denne datamaskinen. Ingenting er sendt eller lastet opp. Send filen til den som skal gå gjennom tegningen.",
   "Only tick the comments you want to share. Leave all unchecked to share just the drawing.": "Merk bare kommentarene du vil dele. La alle feltene stå tomme for å dele bare tegningen.",
-  "Comments to share: {count} of {total}": "Kommentarer som deles: {count} av {total}"
+  "Comments to share: {count} of {total}": "Kommentarer som deles: {count} av {total}",
+  "Review {n}": "Gjennomgang {n}",
+  "Comments: {count}": "Kommentarer: {count}",
+  "Drawing now": "Tegner nå",
+  "Draw On": "Tegn her",
+  "Shown": "Vist",
+  "Hidden": "Skjult",
+  "Delete review trace {name}": "Slett gjennomgangslag {name}",
+  "Delete 1 comment?": "Slett 1 kommentar?",
+  "Delete {count} comments?": "Slett {count} kommentarer?",
+  "cmd.history::TRACE: Drawing on \"{name}\".": "TRACE: Du tegner på «{name}».",
+  "cmd.history::TRACE: Deleted \"{name}\". Ctrl+Z restores it.": "TRACE: «{name}» er slettet. Gjenopprett med Ctrl+Z."
 }

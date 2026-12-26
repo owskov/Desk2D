@@ -11368,5 +11368,16 @@
   "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "\"{v0}\" {v1} biriminde çizilmiş. Bu çizimin birimi olan {v2} cinsinden gerçek boyutunda karşılaştırılır.",
   "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "\"{v0}\" yalnızca bu bilgisayara kaydedildi. Hiçbir şey gönderilmedi veya yüklenmedi. Dosyayı çizimi inceleyecek kişiye gönderin.",
   "Only tick the comments you want to share. Leave all unchecked to share just the drawing.": "Yalnızca paylaşmak istediğiniz yorumları işaretleyin. Hiçbirini seçmezseniz yalnızca çizim paylaşılır.",
-  "Comments to share: {count} of {total}": "Paylaşılacak yorumlar: {count} / {total}"
+  "Comments to share: {count} of {total}": "Paylaşılacak yorumlar: {count} / {total}",
+  "Review {n}": "İnceleme {n}",
+  "Comments: {count}": "Yorumlar: {count}",
+  "Drawing now": "Etkin",
+  "Draw On": "Buraya çiz",
+  "Shown": "Görünür",
+  "Hidden": "Gizli",
+  "Delete review trace {name}": "{name} inceleme katmanını sil",
+  "Delete 1 comment?": "1 yorum silinsin mi?",
+  "Delete {count} comments?": "{count} yorum silinsin mi?",
+  "cmd.history::TRACE: Drawing on \"{name}\".": "TRACE: “{name}” üzerinde çizim yapıyorsunuz.",
+  "cmd.history::TRACE: Deleted \"{name}\". Ctrl+Z restores it.": "TRACE: “{name}” silindi. Ctrl+Z ile geri alın."
 }

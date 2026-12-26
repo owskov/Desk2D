@@ -11301,5 +11301,16 @@
   "\"{v0}\" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.": "„{v0}” jest narysowany w {v1}. Porównanie odbywa się w rzeczywistym rozmiarze w {v2}, jednostce tego rysunku.",
   "\"{v0}\" is saved on this computer only. Nothing has been sent or uploaded. Send the file to the person who should review the drawing.": "„{v0}” zapisano tylko na tym komputerze. Nic nie zostało wysłane ani przesłane. Wyślij plik osobie, która ma przejrzeć rysunek.",
   "Only tick the comments you want to share. Leave all unchecked to share just the drawing.": "Zaznacz tylko komentarze, które chcesz udostępnić. Bez zaznaczenia udostępnisz tylko rysunek.",
-  "Comments to share: {count} of {total}": "Wybrane komentarze: {count} z {total}"
+  "Comments to share: {count} of {total}": "Wybrane komentarze: {count} z {total}",
+  "Review {n}": "Przegląd {n}",
+  "Comments: {count}": "Komentarze: {count}",
+  "Drawing now": "Aktywna",
+  "Draw On": "Rysuj tutaj",
+  "Shown": "Widoczna",
+  "Hidden": "Ukryta",
+  "Delete review trace {name}": "Usuń warstwę przeglądu {name}",
+  "Delete 1 comment?": "Usunąć 1 komentarz?",
+  "Delete {count} comments?": "Usunąć komentarze ({count})?",
+  "cmd.history::TRACE: Drawing on \"{name}\".": "TRACE: Rysujesz na warstwie „{name}”.",
+  "cmd.history::TRACE: Deleted \"{name}\". Ctrl+Z restores it.": "TRACE: Usunięto „{name}”. Przywróć za pomocą Ctrl+Z."
 }
