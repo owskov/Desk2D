@@ -983,6 +983,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
   const [includeAllLayouts, setIncludeAllLayouts] = useState(BATCH_PDF_DEFAULTS.includeAllLayouts);
   const [failed, setFailed] = useState(false);
   const wasOpen = useRef(false);
+  const cardRef = useRef<HTMLDivElement>(null);
 
   React.useLayoutEffect(() => {
     const opening = open && !wasOpen.current;
@@ -993,6 +994,8 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
     setSelectedIds(new Set(tabs.map((t) => t.tabId)));
     setArchiveBaseName(defaultBatchExportFileName(initialFormat, tabs.map((t) => t.docName)));
     setUserEditedName(false);
+    // The keyboard starts on the chosen format, inside this dialog (the shared dialog host draws nothing for it).
+    cardRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], [role="tab"]')?.focus();
   }, [open, initialFormat, tabs]);
 
   const isPdf = format === 'pdf-merged' || format === 'pdf-zip';
@@ -1075,6 +1078,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
+        ref={cardRef}
         className="modal-card modal-batch-export"
         data-testid="batch-export-dialog"
         role="dialog"

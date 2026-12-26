@@ -72,6 +72,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Rename Drawing puts the cursor in the name field, with the old name selected, whether you open it from the File menu, from the tab (double-click or its menu) or with `RENAMEDWG`: type the new name and press Enter, no click first. Before, an empty second dialog behind it took the keyboard, so Enter did nothing and the dialog stayed open. Save As and Batch Export no longer show that second, empty dialog either, and Batch Export starts with the keyboard on the chosen format.
+
 - Speed tests no longer fail just because the PC is busy. They count the work where they can, and otherwise time only the processor time the test itself uses, so slow code that grows too fast with the drawing still fails.
 - Illustrator → Laser: **Apply to drawing** keeps the drawing's unit (inches, feet, cm or m) also when nothing is left out. Laser-Heal's **Apply plan to drawing** does the same. The part keeps its size, and dimensions, texts, arrows, grid and hatch scale still fit. Before, the drawing silently changed to mm.
 - Notes layers in all 13 languages (for example NOTITIES, NOTIZEN, UWAGI, 备注) are left out in Illustrator → Laser and Laser Clean, like NOTES. Before, their notes and guide lines could be engraved.
