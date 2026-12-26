@@ -417,7 +417,10 @@ export default {
         const inch = path.join(tmpDir, 'PlateInch.dxf');
         fs.writeFileSync(inch, makePlateDxf({ inches: true }));
         await page.setInputFiles('[data-testid="file-open-input"]', inch);
-        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().units === 'in' || (window.__DESK2D_TEST__.getStateSummary().entityCountsByType?.circle ?? 0) >= 7, null, { timeout: 15000 });
+        await page.waitForFunction(() => {
+          const s = window.__DESK2D_TEST__.getStateSummary();
+          return (s.activeTabName === 'PlateInch' || s.activeTabName === 'PlateInch.dxf') && s.units === 'in';
+        }, null, { timeout: 15000 });
         await submitCli(page, 'ZE');
         await zoomOutStep();
         await waitRaf(page);
