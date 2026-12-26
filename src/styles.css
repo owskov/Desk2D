@@ -11993,7 +11993,14 @@ body {
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
   cursor: default;
 }
-.compare-results-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+/* The title and ✕ stay at the top of the card while the list of changes scrolls under them (sammenlign-panel-01). */
+.compare-results-head {
+  display: flex; justify-content: space-between; align-items: center; gap: 6px;
+  position: sticky; top: -10px; z-index: 2;
+  margin: -10px -12px 4px; padding: 8px 12px 6px;
+  background: var(--bg-banner); border-bottom: 1px solid var(--border); border-radius: 8px 8px 0 0;
+}
+.compare-results-head > strong { margin-right: auto; }
 .compare-results-names { display: flex; flex-direction: column; gap: 2px; color: var(--text-muted); margin-bottom: 6px; }
 .compare-results-names span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .compare-legend { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 3px; }
