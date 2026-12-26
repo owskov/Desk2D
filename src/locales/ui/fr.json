@@ -11191,6 +11191,7 @@
   "ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)": "ERASE : {count} objets effacés de la feuille. (Ctrl+Z pour annuler.)",
   "You are drawing on the sheet \"{name}\" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom": "Vous dessinez sur la feuille « {name} » (mm, {zoom} %) · Glissez pour sélectionner · Bouton du milieu ou Espace et glisser pour déplacer · Molette pour zoomer",
   "New on the sheet: drag on empty paper to select with a box, as in the model. To pan, drag with the middle button or hold Space and drag.": "Nouveau sur la feuille : glissez sur le papier vide pour sélectionner avec un cadre, comme dans l'onglet Objet. Pour déplacer la vue, glissez avec le bouton du milieu ou maintenez Espace et glissez.",
+  "Show new object": "Afficher le nouvel objet",
   "Show whole object": "Afficher tout l'objet",
   "Only part of the new object is in view.": "Seule une partie du nouvel objet est visible.",
   "Saved. New drawings start with “{v0}”. Make a new drawing with it now?": "Enregistré. Les nouveaux dessins commencent avec « {v0} ». Créer un nouveau dessin avec ce modèle maintenant ?",

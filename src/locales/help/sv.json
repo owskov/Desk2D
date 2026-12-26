@@ -134,7 +134,7 @@
       "tips": [
         "På mycket stora millimeterlayouter (hundratals meter breda) skalar Zooma allt automatiskt ned till 0,00001x zoom så att hela planritningen alltid får plats.",
         "Använd VIEW för att spara och återställa namngivna kamerabokmärken i en ritning.",
-        "Är ett objekt du just ritat större än vyn erbjuder resultatraden under ritningen »Visa hela objektet« de första gångerna. Vyn flyttar sig aldrig av sig själv medan du ritar."
+        "När något hamnar utanför bilden kan du de första gångerna visa hela arbetsstycket med knappen under ritningen. Om detaljen skulle bli för liten zoomar ”Visa det nya” in på den."
       ]
     },
     "selection-modes": {

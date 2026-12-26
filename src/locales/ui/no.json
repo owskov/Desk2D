@@ -11191,6 +11191,7 @@
   "ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)": "ERASE: Slettet {count} objekter fra arket. (Ctrl+Z angrer.)",
   "You are drawing on the sheet \"{name}\" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom": "Du tegner på arket «{name}» (mm, {zoom} %) · Dra for å merke · Midtknapp eller mellomrom og dra for å panorere · Zoom med hjulet",
   "New on the sheet: drag on empty paper to select with a box, as in the model. To pan, drag with the middle button or hold Space and drag.": "Nytt på arket: dra på tomt papir for å merke med en boks, som i modellen. Panorer ved å dra med midtknappen eller holde mellomrom nede og dra.",
+  "Show new object": "Vis det nye",
   "Show whole object": "Vis hele objektet",
   "Only part of the new object is in view.": "Bare en del av det nye objektet er synlig.",
   "Saved. New drawings start with “{v0}”. Make a new drawing with it now?": "Lagret. Nye tegninger starter med «{v0}». Vil du lage en ny tegning med den nå?",

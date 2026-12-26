@@ -132,7 +132,7 @@
       "tips": [
         "Em layouts muito grandes em milímetros (com centenas de metros de largura), o Zoom extensão reduz automaticamente até 0,00001x de zoom para que toda a planta sempre caiba na tela.",
         "Use VIEW para salvar e restaurar marcadores nomeados de câmera dentro de um desenho.",
-        "Se um objeto que acabou de desenhar for maior do que a vista, a barra de resultado sob o desenho oferece «Mostrar o objeto inteiro» nas primeiras vezes. A vista nunca se move sozinha enquanto desenha."
+        "Nas primeiras vezes que um objeto sair da vista, clique abaixo do desenho para ver a peça inteira. Se o novo detalhe ficar muito pequeno, «Mostrar novo objeto» amplia esse detalhe."
       ]
     },
     "selection-modes": {

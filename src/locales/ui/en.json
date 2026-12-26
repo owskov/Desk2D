@@ -11191,6 +11191,7 @@
   "ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)": "ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)",
   "You are drawing on the sheet \"{name}\" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom": "You are drawing on the sheet \"{name}\" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom",
   "New on the sheet: drag on empty paper to select with a box, as in the model. To pan, drag with the middle button or hold Space and drag.": "New on the sheet: drag on empty paper to select with a box, as in the model. To pan, drag with the middle button or hold Space and drag.",
+  "Show new object": "Show new object",
   "Show whole object": "Show whole object",
   "Only part of the new object is in view.": "Only part of the new object is in view.",
   "Saved. New drawings start with “{v0}”. Make a new drawing with it now?": "Saved. New drawings start with “{v0}”. Make a new drawing with it now?",

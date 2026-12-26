@@ -133,7 +133,7 @@
       "tips": [
         "Sur de très grands plans en millimètres (plusieurs centaines de mètres de large), Zoom étendu descend automatiquement jusqu'à un facteur 0,00001x afin que tout le plan tienne toujours à l'écran.",
         "Utilisez VIEW pour enregistrer et restaurer des vues nommées dans un dessin.",
-        "Si un objet que vous venez de dessiner est plus grand que la vue, la barre de résultat sous le dessin propose « Afficher tout l'objet » les premières fois. La vue ne bouge jamais d'elle-même pendant que vous dessinez."
+        "Les premières fois qu’un objet dépasse de la vue, cliquez sous le dessin pour afficher la pièce entière. Si le nouveau détail serait trop petit, « Afficher le nouvel objet » agrandit ce détail."
       ]
     },
     "selection-modes": {

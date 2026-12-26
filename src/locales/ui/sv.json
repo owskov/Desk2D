@@ -11191,6 +11191,7 @@
   "ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)": "ERASE: Raderade {count} objekt från bladet. (Ctrl+Z ångrar.)",
   "You are drawing on the sheet \"{name}\" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom": "Du ritar på bladet ”{name}” (mm, {zoom} %) · Dra för att markera · Mittenknappen eller mellanslag och dra för att panorera · Zooma med hjulet",
   "New on the sheet: drag on empty paper to select with a box, as in the model. To pan, drag with the middle button or hold Space and drag.": "Nytt på bladet: dra på tomt papper för att markera med en ruta, som i modellen. Panorera genom att dra med mittenknappen eller hålla ned mellanslag och dra.",
+  "Show new object": "Visa det nya",
   "Show whole object": "Visa hela objektet",
   "Only part of the new object is in view.": "Bara en del av det nya objektet syns.",
   "Saved. New drawings start with “{v0}”. Make a new drawing with it now?": "Sparat. Nya ritningar börjar med ”{v0}”. Vill du skapa en ny ritning med den nu?",

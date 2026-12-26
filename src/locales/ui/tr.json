@@ -11258,6 +11258,7 @@
   "ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)": "ERASE: Sayfadan {count} nesne silindi. (Geri almak için Ctrl+Z.)",
   "You are drawing on the sheet \"{name}\" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom": "“{name}” sayfasına çiziyorsunuz (mm, %{zoom}) · Seçmek için sürükleyin · Kaydırmak için orta tuş veya Boşluk ile sürükleyin · Tekerlekle yakınlaştırın",
   "New on the sheet: drag on empty paper to select with a box, as in the model. To pan, drag with the middle button or hold Space and drag.": "Sayfada yeni: modelde olduğu gibi, boş kâğıt üzerinde sürükleyerek bir kutuyla seçin. Görünümü kaydırmak için orta tuşla sürükleyin veya Boşluk tuşunu basılı tutup sürükleyin.",
+  "Show new object": "Yeni nesneyi göster",
   "Show whole object": "Nesnenin tamamını göster",
   "Only part of the new object is in view.": "Yeni nesnenin yalnızca bir kısmı görünüyor.",
   "Saved. New drawings start with “{v0}”. Make a new drawing with it now?": "Kaydedildi. Yeni çizimler “{v0}” ile başlar. Şimdi bununla yeni bir çizim oluşturulsun mu?",

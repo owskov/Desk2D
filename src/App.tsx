@@ -606,7 +606,7 @@ import { CommaChoiceDialog } from './components/CommaChoiceDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
 import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, dwgLossQuestionFiles, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail, dwgLossQuestionWithLinks, dxfLossQuestion, dxfLossQuestionFiles, withDxfLossText, type DxfLosses } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
-import { newPartBounds, partNeedsWholeView, takeWholePartHint, type PartBox } from '@core/wholePartHint';
+import { newPartBounds, partNeedsWholeView, takeWholePartHint, wholePartTarget, type PartBox } from '@core/wholePartHint';
 import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } from './libs/ui/mouseFocus';
 import { historyJoin, historyLine, historyLineCount } from '@core/historyMessage';
 import { DIM_LAYER_MOVED, DIM_LAYER_MOVED_ONE, DIM_LAYER_MOVE_REFUSED, moveToLayer, newDimensionIdsOnLayer, shouldShowDimLayerOutcome } from '@core/annotationLayer';
@@ -8667,7 +8667,8 @@ export const App: React.FC = () => {
     const view: PartBox = { minX: cam.x - halfW, minY: cam.y - halfH, maxX: cam.x + halfW, maxY: cam.y + halfH };
     if (!partNeedsWholeView(part, view) || !takeWholePartHint()) return;
     const tabId = currentTab.tabId;
-    const label = (lang: AppLanguage) => trUi('Show whole object', lang);
+    const { bounds, newOnly } = wholePartTarget(part, documentBBox(after), canvas.clientWidth, canvas.clientHeight);
+    const label = (lang: AppLanguage) => newOnly ? trUi('Show new object', lang) : trUi('Show whole object', lang);
     publishOutcome({
       cmd,
       summary: trUi('Only part of the new object is in view.', uiLang),
@@ -8681,7 +8682,8 @@ export const App: React.FC = () => {
         onClick: () => {
           setCommandOutcome(null);
           if (currentTabIdRef.current !== tabId) return;
-          const win = fitWindowInCurrentCanvas(boundsToPaddedWindow(part, 20));
+          const span = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY);
+          const win = fitWindowInCurrentCanvas(boundsToPaddedWindow(bounds, span * 0.1 || 20));
           handleZoomWindow(win[0], win[1]);
         },
       },

@@ -131,7 +131,7 @@
       "tips": [
         "Bei sehr großen Millimeter-Layouts (hunderte Meter Breite) skaliert „Zoom Grenzen“ automatisch bis auf 0,00001× herunter, sodass der gesamte Hallenplan stets vollständig ins Bild passt.",
         "Mit VIEW speichern und laden Sie benannte Ansicht-Lesezeichen innerhalb einer Zeichnung.",
-        "Ist ein gerade gezeichnetes Objekt größer als die Ansicht, bietet die Ergebnisleiste unter der Zeichnung die ersten Male »Ganzes Objekt anzeigen« an. Die Ansicht bewegt sich beim Zeichnen nie von selbst."
+        "Wenn ein neues Objekt teilweise außerhalb der Ansicht liegt, können Sie anfangs unter der Zeichnung auf „Ganzes Objekt anzeigen“ klicken. Wäre das neue Detail zu klein, zoomt „Neues Objekt anzeigen“ darauf."
       ]
     },
     "selection-modes": {

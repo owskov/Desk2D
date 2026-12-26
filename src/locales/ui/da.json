@@ -11250,6 +11250,7 @@
   "ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)": "ERASE: Slettede {count} objekter fra arket. (Ctrl+Z fortryder.)",
   "You are drawing on the sheet \"{name}\" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom": "Du tegner på arket »{name}« (mm, {zoom} %) · Træk for at markere · Midterknap eller mellemrum og træk for at panorere · Zoom med hjulet",
   "New on the sheet: drag on empty paper to select with a box, as in the model. To pan, drag with the middle button or hold Space and drag.": "Nyt på arket: træk på tomt papir for at markere med en boks, som i modellen. Panorér ved at trække med midterknappen eller holde mellemrum nede og trække.",
+  "Show new object": "Vis det nye",
   "Show whole object": "Vis hele emnet",
   "Only part of the new object is in view.": "Kun en del af det nye emne er i billedet.",
   "Saved. New drawings start with “{v0}”. Make a new drawing with it now?": "Gemt. Nye tegninger starter med »{v0}«. Vil du lave en ny tegning med den nu?",

@@ -11259,6 +11259,7 @@
   "ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)": "ERASE：已从图纸删除 {count} 个对象。（Ctrl+Z 撤销。）",
   "You are drawing on the sheet \"{name}\" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom": "您正在图纸“{name}”上绘图（mm，{zoom}%）· 拖动以框选 · 按住中键或空格键拖动以平移 · 滚轮缩放",
   "New on the sheet: drag on empty paper to select with a box, as in the model. To pan, drag with the middle button or hold Space and drag.": "图纸上的新功能：在空白纸面上拖动即可框选，与模型中相同。要平移，请按住中键拖动，或按住空格键再拖动。",
+  "Show new object": "显示新对象",
   "Show whole object": "显示整个对象",
   "Only part of the new object is in view.": "新对象只有一部分在视图中。",
   "Saved. New drawings start with “{v0}”. Make a new drawing with it now?": "已保存。新图纸将以“{v0}”开始。现在用它新建一张图纸吗？",

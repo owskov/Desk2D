@@ -11191,6 +11191,7 @@
   "ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)": "ERASE: {count} objecten van het blad gewist. (Ctrl+Z om ongedaan te maken.)",
   "You are drawing on the sheet \"{name}\" (mm, {zoom}%) — Drag to select · Middle button or Space and drag to pan · Scroll to zoom": "Je tekent op het blad ‘{name}’ (mm, {zoom}%) · Sleep om te selecteren · Middelste knop of spatie en slepen om te verschuiven · Zoom met het wiel",
   "New on the sheet: drag on empty paper to select with a box, as in the model. To pan, drag with the middle button or hold Space and drag.": "Nieuw op het blad: sleep op leeg papier om met een kader te selecteren, zoals in het model. Verschuif door te slepen met de middelste knop of houd de spatiebalk ingedrukt en sleep.",
+  "Show new object": "Nieuw object tonen",
   "Show whole object": "Hele object tonen",
   "Only part of the new object is in view.": "Slechts een deel van het nieuwe object is zichtbaar.",
   "Saved. New drawings start with “{v0}”. Make a new drawing with it now?": "Opgeslagen. Nieuwe tekeningen beginnen met ‘{v0}’. Wil je er nu een nieuwe tekening mee maken?",
