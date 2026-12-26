@@ -10612,5 +10612,6 @@
   "field::Sheet name": "Bladnamn",
   "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Lagret \"{layer}\" hölls dolt i vyport {viewport} på \"{sheet}\" eftersom \"{xrefLayer}\" var dolt där. Tryck Ctrl+Z för att ångra eller använd VPLAYER för att ändra det.",
   "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Lagret \"{layer}\" förblev dolt i vyport {viewport} på \"{sheet}\", så objekt från \"{xrefLayer}\" är också dolda där. Tryck Ctrl+Z för att ångra eller använd VPLAYER för att ändra det.",
-  "SVG imported: {count} object, {width} × {height} mm.": "SVG importerad: {count} objekt, {width} × {height} mm."
+  "SVG imported: {count} object, {width} × {height} mm.": "SVG importerad: {count} objekt, {width} × {height} mm.",
+  "Save the drawing as DXF or DWG in the program that created the DGN file.": "Spara ritningen som DXF eller DWG i programmet som skapade DGN-filen."
 }

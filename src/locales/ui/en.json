@@ -10612,5 +10612,6 @@
   "field::Sheet name": "Sheet name",
   "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.",
   "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.",
-  "SVG imported: {count} object, {width} × {height} mm.": "SVG imported: {count} object, {width} × {height} mm."
+  "SVG imported: {count} object, {width} × {height} mm.": "SVG imported: {count} object, {width} × {height} mm.",
+  "Save the drawing as DXF or DWG in the program that created the DGN file.": "Save the drawing as DXF or DWG in the program that created the DGN file."
 }
