@@ -43,6 +43,8 @@ export interface CommandOutcomeBanner {
   extraAction?: CommandOutcomeAction;
   /** A still-visible dimension layer notice is refreshed when the next dimension is placed. */
   dimLayerNotice?: boolean;
+  /** Objects "Show" selects again after zooming, so the person can keep working on them (stregtype-indgang-01). */
+  selectOnShow?: readonly string[];
   /** Persistent warnings stay visible until dismissed; normal results auto-hide after 8 s. */
   persistent?: boolean;
 }

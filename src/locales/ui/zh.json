@@ -10979,9 +10979,6 @@
   "For new lines": "用于新线条",
   "For 1 selected": "用于 1 个选定对象",
   "For {count} selected": "用于 {count} 个选定对象",
-  "Linetype for the next lines you draw": "接下来绘制的线条的线型",
-  "Linetype for the selected object": "选定对象的线型",
-  "Linetype for the {count} selected objects": "{count} 个选定对象的线型",
   "usual": "常用",
   "linetype::ByLayer": "ByLayer",
   "linetype::Solid": "实线",
@@ -11005,5 +11002,7 @@
   "{name} looks like a full line here: the line is shorter than one dash. Make the pattern smaller with {field} in Properties.": "{name}在此处看起来像实线：线条比一段短划还短。请在特性中用{field}把图案调小。",
   "{name} looks like a full line at this zoom: the pattern is too small to show. Zoom in, or make the pattern larger with {field} in Properties.": "{name}在此缩放下看起来像实线：图案太小而无法显示。请放大视图，或在特性中用{field}把图案调大。",
   "cmdLabel::Linetype": "线型",
-  "cmdDesc::Make lines dashed, dotted or centre lines: choose a linetype for the selected objects, or for the next lines you draw": "将线条设为虚线、点线或中心线：为选定对象或接下来绘制的线条选择线型"
+  "cmdDesc::Make lines dashed, dotted or centre lines: choose a linetype for the selected objects, or for the next lines you draw": "将线条设为虚线、点线或中心线：为选定对象或接下来绘制的线条选择线型",
+  "The selected object is already {name}.": "选定对象已经是{name}。",
+  "The {count} selected objects are already {name}.": "{count} 个选定对象已经是{name}。"
 }

@@ -10911,9 +10911,6 @@
   "For new lines": "Für neue Linien",
   "For 1 selected": "Für 1 markiertes",
   "For {count} selected": "Für {count} markierte",
-  "Linetype for the next lines you draw": "Linientyp für die nächsten Linien, die Sie zeichnen",
-  "Linetype for the selected object": "Linientyp des markierten Objekts",
-  "Linetype for the {count} selected objects": "Linientyp der {count} markierten Objekte",
   "usual": "Standard",
   "linetype::ByLayer": "VonLayer",
   "linetype::Solid": "Volllinie",
@@ -10937,5 +10934,7 @@
   "{name} looks like a full line here: the line is shorter than one dash. Make the pattern smaller with {field} in Properties.": "{name} sieht hier wie eine Volllinie aus: Die Linie ist kürzer als ein Strich. Verkleinern Sie das Muster mit {field} in den Eigenschaften.",
   "{name} looks like a full line at this zoom: the pattern is too small to show. Zoom in, or make the pattern larger with {field} in Properties.": "{name} sieht bei diesem Zoom wie eine Volllinie aus: Das Muster ist zu klein, um es zu zeigen. Zoomen Sie hinein, oder vergrößern Sie das Muster mit {field} in den Eigenschaften.",
   "cmdLabel::Linetype": "Linientyp",
-  "cmdDesc::Make lines dashed, dotted or centre lines: choose a linetype for the selected objects, or for the next lines you draw": "Linien gestrichelt, gepunktet oder als Mittellinie zeichnen: Wählen Sie den Linientyp der markierten Objekte oder der nächsten Linien"
+  "cmdDesc::Make lines dashed, dotted or centre lines: choose a linetype for the selected objects, or for the next lines you draw": "Linien gestrichelt, gepunktet oder als Mittellinie zeichnen: Wählen Sie den Linientyp der markierten Objekte oder der nächsten Linien",
+  "The selected object is already {name}.": "Das markierte Objekt hat bereits den Linientyp {name}.",
+  "The {count} selected objects are already {name}.": "Die {count} markierten Objekte haben bereits den Linientyp {name}."
 }

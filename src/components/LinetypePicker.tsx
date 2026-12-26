@@ -71,12 +71,13 @@ export const LinetypePicker: React.FC<LinetypePickerProps> = ({ state, layerLine
 
   const name = (lt: LinetypeName) => tr(linetypeLabel(lt), 'linetype');
   const valueName = state.value === 'VARIES' ? tr('Varies') : name(state.value);
+  // The line under the button and the list heading say the same about whom the choice is for. Objects on locked
+  // layers count as selected here; the result bar says how many were left as they are.
+  const selectedTotal = state.count + state.locked;
   const forText = state.target === 'next'
     ? tr('For new lines')
-    : state.count === 1 ? tr('For 1 selected') : trFmt('For {count} selected', { count: state.count });
-  const heading = state.target === 'next'
-    ? tr('Linetype for the next lines you draw')
-    : state.count === 1 ? tr('Linetype for the selected object') : trFmt('Linetype for the {count} selected objects', { count: state.count });
+    : selectedTotal === 1 ? tr('For 1 selected') : trFmt('For {count} selected', { count: selectedTotal });
+  const heading = `${tr('Linetype')} · ${forText}`;
 
   const show = () => {
     const at = LINETYPE_CHOICES.indexOf(state.value === 'VARIES' ? 'BYLAYER' : state.value);

@@ -8233,6 +8233,18 @@ export const App: React.FC = () => {
         return;
       }
       const ids = new Set(selectedIds);
+      if (applyLinetypeToSelection(doc, ids, lt).changedIds.length === 0) {
+        // Nothing to change: say so instead of a silent click (no undo step).
+        publishOutcome({
+          cmd: 'LINETYPE',
+          summary: state.count === 1
+            ? trFmt('The selected object is already {name}.', { name }, uiLang)
+            : trFmt('The {count} selected objects are already {name}.', { count: state.count, name }, uiLang),
+          tone: 'info',
+          zero: true,
+        });
+        return;
+      }
       let changed: string[] = [];
       commitDocChange(
         (d) => {
@@ -8248,12 +8260,15 @@ export const App: React.FC = () => {
             const after = finalDoc ?? doc;
             const tabNow = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
             const depth = tabNow ? (tabNow.beditSession ? tabNow.beditSession.undoStack.length : tabNow.undoStack.length) : undefined;
-            const count = changed.length > 0 ? changed.length : state.count;
+            // Every selected object that is not on a locked layer now has this linetype (some may have had it already).
+            const count = state.count;
             const done = count === 1
               ? trFmt('1 object is now {name}.', { name }, uiLang)
               : trFmt('{count} objects are now {name}.', { count, name }, uiLang);
             const locked = state.locked > 0 ? ' ' + trFmt('{count} on locked layers were not changed.', { count: state.locked }, uiLang) : '';
             const shownIds = changed.length > 0 ? changed : [...ids];
+            // Show, Open in Properties and Previous selection (P) all give back exactly what was selected.
+            const reselectIds = [...ids];
             const reason = linetypeSolidReason(after, shownIds, after.camera.zoom);
             // The selection is drawn dashed: clear it so the new linetype shows at once.
             setSelectedIds(new Set());
@@ -8263,7 +8278,7 @@ export const App: React.FC = () => {
               testId: 'outcome-linetype-properties-btn',
               onClick: () => {
                 setCommandOutcome(null);
-                setSelectedIds(new Set(shownIds));
+                setSelectedIds(new Set(reselectIds));
                 openPropsPanel();
               },
             };
@@ -8278,6 +8293,7 @@ export const App: React.FC = () => {
                 tone: reason || state.locked > 0 ? 'warn' : 'success',
                 scopeLabel: 'Selection',
                 changedIds: shownIds,
+                selectOnShow: reselectIds,
                 undoDepth: depth,
                 ...(reason ? { persistent: true, extraAction: reselect } : {}),
               },
@@ -13724,6 +13740,9 @@ export const App: React.FC = () => {
                     ? () => {
                         const win = fitWindowInCurrentCanvas(boundsToPaddedWindow(commandOutcome.bounds!, 20));
                         handleZoomWindow(win[0], win[1]);
+                        if (commandOutcome.selectOnShow && commandOutcome.tabId === currentTab.tabId) {
+                          setSelectedIds(new Set(commandOutcome.selectOnShow));
+                        }
                         if (
                           (commandOutcome.removedEntities && commandOutcome.removedEntities.length > 0) ||
                           (commandOutcome.changedIds && commandOutcome.changedIds.length > 0) ||

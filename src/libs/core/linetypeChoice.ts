@@ -119,10 +119,11 @@ export function linetypeLooksSolid(doc: CadDocument, entity: CadEntity, pxPerUni
   if (dashes.length === 0) return null;
   const unit = linetypeUnitLength(doc, MODEL_LINETYPE_SPACE) * entityLinetypeFactor(entity, doc.settings);
   if (!(unit > 0)) return null;
-  const period = dashes.reduce((a, b) => a + b, 0) * unit;
-  if (Number.isFinite(pxPerUnit) && pxPerUnit > 0 && period * pxPerUnit < MIN_PATTERN_PX) return 'fine';
+  // Short first: zooming in does not make a line shorter than one dash show its pattern.
   const length = getEntityMetrics(entity, doc).length;
   if (length !== undefined && Number.isFinite(length) && length > 0 && length <= dashes[0] * unit) return 'short';
+  const period = dashes.reduce((a, b) => a + b, 0) * unit;
+  if (Number.isFinite(pxPerUnit) && pxPerUnit > 0 && period * pxPerUnit < MIN_PATTERN_PX) return 'fine';
   return null;
 }
 

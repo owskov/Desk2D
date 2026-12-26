@@ -10911,9 +10911,6 @@
   "For new lines": "Voor nieuwe lijnen",
   "For 1 selected": "Voor 1 geselecteerd",
   "For {count} selected": "Voor {count} geselecteerd",
-  "Linetype for the next lines you draw": "Lijntype voor de volgende lijnen die u tekent",
-  "Linetype for the selected object": "Lijntype van het geselecteerde object",
-  "Linetype for the {count} selected objects": "Lijntype van de {count} geselecteerde objecten",
   "usual": "standaard",
   "linetype::ByLayer": "ByLayer",
   "linetype::Solid": "Doorgetrokken",
@@ -10937,5 +10934,7 @@
   "{name} looks like a full line here: the line is shorter than one dash. Make the pattern smaller with {field} in Properties.": "{name} lijkt hier een doorgetrokken lijn: de lijn is korter dan één streep. Maak het patroon kleiner met {field} in Eigenschappen.",
   "{name} looks like a full line at this zoom: the pattern is too small to show. Zoom in, or make the pattern larger with {field} in Properties.": "{name} lijkt bij deze zoom een doorgetrokken lijn: het patroon is te klein om te tonen. Zoom in, of maak het patroon groter met {field} in Eigenschappen.",
   "cmdLabel::Linetype": "Lijntype",
-  "cmdDesc::Make lines dashed, dotted or centre lines: choose a linetype for the selected objects, or for the next lines you draw": "Maak lijnen gestreept, gestippeld of hartlijnen: kies het lijntype van de geselecteerde objecten of van de volgende lijnen die u tekent"
+  "cmdDesc::Make lines dashed, dotted or centre lines: choose a linetype for the selected objects, or for the next lines you draw": "Maak lijnen gestreept, gestippeld of hartlijnen: kies het lijntype van de geselecteerde objecten of van de volgende lijnen die u tekent",
+  "The selected object is already {name}.": "Het geselecteerde object heeft al het lijntype {name}.",
+  "The {count} selected objects are already {name}.": "De {count} geselecteerde objecten hebben al het lijntype {name}."
 }

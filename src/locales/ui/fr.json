@@ -10911,9 +10911,6 @@
   "For new lines": "Pour les nouvelles lignes",
   "For 1 selected": "Pour 1 sélectionné",
   "For {count} selected": "Pour {count} sélectionnés",
-  "Linetype for the next lines you draw": "Type de ligne des prochaines lignes que vous dessinez",
-  "Linetype for the selected object": "Type de ligne de l'objet sélectionné",
-  "Linetype for the {count} selected objects": "Type de ligne des {count} objets sélectionnés",
   "usual": "habituel",
   "linetype::ByLayer": "DuCalque",
   "linetype::Solid": "Continu",
@@ -10937,5 +10934,7 @@
   "{name} looks like a full line here: the line is shorter than one dash. Make the pattern smaller with {field} in Properties.": "{name} ressemble ici à une ligne continue : la ligne est plus courte qu'un tiret. Réduisez le motif avec {field} dans Propriétés.",
   "{name} looks like a full line at this zoom: the pattern is too small to show. Zoom in, or make the pattern larger with {field} in Properties.": "{name} ressemble à une ligne continue à ce zoom : le motif est trop petit pour s'afficher. Zoomez, ou agrandissez le motif avec {field} dans Propriétés.",
   "cmdLabel::Linetype": "Type de ligne",
-  "cmdDesc::Make lines dashed, dotted or centre lines: choose a linetype for the selected objects, or for the next lines you draw": "Rendre des lignes en tirets, pointillées ou en traits d'axe : choisissez le type de ligne des objets sélectionnés ou des prochaines lignes"
+  "cmdDesc::Make lines dashed, dotted or centre lines: choose a linetype for the selected objects, or for the next lines you draw": "Rendre des lignes en tirets, pointillées ou en traits d'axe : choisissez le type de ligne des objets sélectionnés ou des prochaines lignes",
+  "The selected object is already {name}.": "L'objet sélectionné a déjà le type {name}.",
+  "The {count} selected objects are already {name}.": "Les {count} objets sélectionnés ont déjà le type {name}."
 }
