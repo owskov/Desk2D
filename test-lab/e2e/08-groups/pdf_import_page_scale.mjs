@@ -115,6 +115,10 @@ export default {
         await page.keyboard.press('Control+z');
         await waitRaf(page);
         assert(Math.abs(wall(await doc()) - 9000) <= 0.5, 'Undo must not leave the plan at paper size');
+        // UT R2: the notice stays until it is closed, and Esc in the drawing closes it.
+        await page.mouse.move(640, 400);
+        await page.keyboard.press('Escape');
+        await notice.waitFor({ state: 'hidden', timeout: 3000 });
         return `Wall ${w.toFixed(3)} mm, page 2 left out, dashes ×50, notice "${shown.slice(0, 70)}…"`;
       });
 
