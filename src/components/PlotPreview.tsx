@@ -1,13 +1,30 @@
 import { useLayoutEffect, useRef } from 'react';
+import { computePaperSheetTransform } from '@core/paperSheet';
 import { PreviewControls } from './StudioWindow';
 
 type View = { x: number; y: number; zoom: number };
 const fit: View = { x: 0, y: 0, zoom: 1 };
 
-export function PlotPreview({ draw }: { draw: (ctx: CanvasRenderingContext2D, width: number, height: number) => void }) {
+type Paper = Parameters<typeof computePaperSheetTransform>[2];
+type Poster = { width: number; height: number };
+
+function paperFrame(w: number, h: number, paper: Paper, poster?: Poster) {
+  if (!poster) return computePaperSheetTransform(w, h, paper);
+  // Same 22 px inset as the combined tiled poster in renderPlotPreview.
+  const pxPerMm = Math.min((w - 44) / poster.width, (h - 44) / poster.height);
+  return { pxPerMm, sx: (w - poster.width * pxPerMm) / 2, sy: (h - poster.height * pxPerMm) / 2 };
+}
+
+export function PlotPreview({ draw, paper, poster }: {
+  draw: (ctx: CanvasRenderingContext2D, width: number, height: number) => void;
+  paper: Paper;
+  poster?: Poster;
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
   const reset = useRef<() => void>(() => {});
   const view = useRef(fit);
+  const focus = useRef({ x: 0.5, y: 0.5 });
+  const previous = useRef<{ w: number; h: number } | null>(null);
   useLayoutEffect(() => {
     const canvas = ref.current!;
     const frame = canvas.parentElement!;
@@ -19,6 +36,23 @@ export function PlotPreview({ draw }: { draw: (ctx: CanvasRenderingContext2D, wi
       window.clearTimeout(timer);
       const w = frame.clientWidth, h = frame.clientHeight;
       if (!w || !h) return;
+      // Zoom is relative to the fitted page. Preserve the paper point under the last
+      // pointer, even when the side margins or the aspect ratio change in full screen.
+      const old = previous.current;
+      if (old && view.current.zoom > 1 && (old.w !== w || old.h !== h)) {
+        const a = paperFrame(old.w, old.h, paper, poster);
+        const b = paperFrame(w, h, paper, poster);
+        const { x, y, zoom } = view.current;
+        const p = focus.current;
+        const mmX = ((p.x - x) * old.w / zoom - a.sx) / a.pxPerMm;
+        const mmY = ((p.y - y) * old.h / zoom - a.sy) / a.pxPerMm;
+        view.current = {
+          zoom,
+          x: p.x - (b.sx + mmX * b.pxPerMm) * zoom / w,
+          y: p.y - (b.sy + mmY * b.pxPerMm) * zoom / h,
+        };
+      }
+      previous.current = { w, h };
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
@@ -48,7 +82,8 @@ export function PlotPreview({ draw }: { draw: (ctx: CanvasRenderingContext2D, wi
       const v = view.current;
       const zoom = Math.max(1, Math.min(32, v.zoom * (e.deltaY < 0 ? 1.25 : 0.8)));
       const anchor = (p: number, offset: number) => p - (p - offset) * zoom / v.zoom;
-      move(zoom, anchor((e.clientX - rect.left) / rect.width, v.x), anchor((e.clientY - rect.top) / rect.height, v.y));
+      const p = focus.current = { x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height };
+      move(zoom, anchor(p.x, v.x), anchor(p.y, v.y));
     }
     function start(e: PointerEvent) {
       if (e.button !== 0 || !e.isPrimary) return;
@@ -58,6 +93,8 @@ export function PlotPreview({ draw }: { draw: (ctx: CanvasRenderingContext2D, wi
     function pan(e: PointerEvent) {
       if (drag?.id !== e.pointerId) return;
       const v = view.current;
+      const rect = frame.getBoundingClientRect();
+      focus.current = { x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height };
       move(v.zoom, v.x + (e.clientX - drag.x) / frame.clientWidth, v.y + (e.clientY - drag.y) / frame.clientHeight);
       drag.x = e.clientX;
       drag.y = e.clientY;
@@ -78,7 +115,7 @@ export function PlotPreview({ draw }: { draw: (ctx: CanvasRenderingContext2D, wi
       frame.removeEventListener('pointermove', pan);
       frame.removeEventListener('lostpointercapture', stop);
     };
-  }, [draw]);
+  }, [draw, paper, poster]);
 
   return <>
     <div className="plot-preview-actions">

@@ -2183,7 +2183,10 @@ const PlotModal: React.FC<{
                 : `${cfg.paperSize} ${cfg.orientation === 'landscape' ? tr('Landscape') : tr('Portrait')} · ${formatPlotScaleLabel(effectiveCfg, uiLang)}${areaPreviewBadge}`}
             </span>
           </div>
-          <PlotPreview draw={drawPreview} />
+          <PlotPreview draw={drawPreview} paper={effectiveCfg} poster={tileGrid ? {
+            width: tileGrid.sheetWidthMm + (tileGrid.cols - 1) * Math.max(10, tileGrid.sheetWidthMm - tileGrid.overlapMm),
+            height: tileGrid.sheetHeightMm + (tileGrid.rows - 1) * Math.max(10, tileGrid.sheetHeightMm - tileGrid.overlapMm),
+          } : undefined} />
           <div className="plot-preview-caption">
             <span>{sheetDimText}</span>
             <span data-testid="plot-preview-style">

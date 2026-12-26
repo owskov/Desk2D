@@ -48,8 +48,29 @@ export default {
         assert.ok(await pixels() !== zoomed);
         await page.getByTestId('plot-fit').click();
         assert.ok(await pixels() === initial);
+        // Keep a point on the left edge of the printed sheet under the pointer when the frame changes shape.
+        const edge = await preview.evaluate(c => {
+          const y = Math.floor(c.height / 2);
+          const pixels = c.getContext('2d').getImageData(0, y, c.width, 1).data;
+          for (let x = 0; x < c.width; x++) if (pixels[4 * x] > 220) return x / c.width;
+        });
+        assert.ok(edge > 0 && edge < 0.4);
+        await preview.evaluate((c, x) => {
+          const frame = c.parentElement;
+          const rect = frame.getBoundingClientRect();
+          for (let i = 0; i < 10; i++) frame.dispatchEvent(new WheelEvent('wheel', {
+            clientX: Math.round(rect.left + x * rect.width), clientY: Math.round(rect.top + rect.height / 2),
+            deltaY: -120, bubbles: true, cancelable: true,
+          }));
+        }, edge);
         await page.keyboard.press('f');
         assert.ok((await preview.boundingBox()).width > 1200);
+        await ctx.waitRaf(page);
+        const sheetEdge = await preview.evaluate(c => {
+          const pixels = c.getContext('2d').getImageData(0, Math.floor(c.height / 2), c.width, 1).data;
+          for (let x = 0; x < c.width; x++) if (pixels[4 * x] > 220) return x / c.width;
+        });
+        assert.ok(Math.abs(edge - sheetEdge) < 0.05, 'Lost the zoomed sheet edge on resize: ' + sheetEdge);
         await page.keyboard.press('Escape');
         assert.equal(await meta.innerText(), settings);
         await page.keyboard.press('Escape');
