@@ -39,6 +39,7 @@ import {
   isStartupBlankDrawing,
   isStartupSampleDrawing,
   readStartupPreferences,
+  startupTemplateId,
   saveStartupPreferences,
   type StartupPreferences,
 } from '@core/startupPreferences';
@@ -13458,6 +13459,7 @@ export const App: React.FC = () => {
         onNewBlank={handleNewBlankDrawing}
         onNewFromTemplate={handleNewFromTemplate}
         onOpenTemplateFile={() => templateInputRef.current?.click()}
+        startTemplateId={startupTemplateId(defaults.drawing, defaults.units)}
         onLoadSample={(which) => handleNewFromTemplate(which)}
         onOpenFile={() => fileInputRef.current?.click()}
         onSaveProject={() => handleSaveProject(undefined, false, undefined, undefined, false, true)}
@@ -15833,6 +15835,7 @@ export const App: React.FC = () => {
         onClose={() => setTemplateMenuState({ open: false, anchorRect: null, position: null })}
         onSelectTemplate={handleNewFromTemplate}
         onOpenTemplateFile={() => templateInputRef.current?.click()}
+        startTemplateId={startupTemplateId(defaults.drawing, defaults.units)}
       />
       <TabActionMenu
         open={tabMenuState.open}

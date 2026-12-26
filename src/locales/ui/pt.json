@@ -10946,5 +10946,6 @@
   "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "1 texto numa camada de marcação não é cortado: o CNC / CAM só corta linhas. Converta-o em linhas com TXTEXP ou escreva-o como texto de gravação (ENGRAVETEXT).",
   "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "{v0} textos em camadas de marcação não são cortados: o CNC / CAM só corta linhas. Converta-os em linhas com TXTEXP ou escreva-os como texto de gravação (ENGRAVETEXT).",
   "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "Corta 1 percurso de kerf do CNC / CAM ({v0} {v1} de largura de corte) em vez do seu contorno. A largura de corte definida aqui não é somada novamente.",
-  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Corta {v2} percursos de kerf do CNC / CAM ({v0} {v1} de largura de corte) em vez dos seus contornos. A largura de corte definida aqui não é somada novamente."
+  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Corta {v2} percursos de kerf do CNC / CAM ({v0} {v1} de largura de corte) em vez dos seus contornos. A largura de corte definida aqui não é somada novamente.",
+  "At startup": "Ao iniciar"
 }

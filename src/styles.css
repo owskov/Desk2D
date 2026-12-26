@@ -14411,3 +14411,17 @@ div.ribbon-smart-wide {
 .result-feedback-toast :is(button, a, input, textarea, select, label) {
   pointer-events: auto;
 }
+
+/* Templates flyout beside File → New from Template (skabelon-indgange-01): same list as + ▾, on screen at 1366×768. */
+.cad-file-menu.file-menu-flyout {
+  z-index: 1201;
+}
+.cad-file-menu > button.is-open {
+  background: var(--bg-hover);
+}
+.template-menu-item-mark {
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}

@@ -390,6 +390,8 @@ interface RibbonProps {
   onNewBlank: (units?: CadUnit) => void;
   onNewFromTemplate?: (id: DrawingTemplateId) => void;
   onOpenTemplateFile?: () => void;
+  /** The template the start-drawing choice opens (marked in File → New from Template). */
+  startTemplateId?: DrawingTemplateId | null;
   onLoadSample: (which: 'floorplan' | 'flange') => void;
   onOpenFile: () => void;
   onSaveProject: () => void;
@@ -2040,6 +2042,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         onNewBlank={() => props.onNewBlank()}
         onNewFromTemplate={props.onNewFromTemplate}
         onOpenTemplateFile={props.onOpenTemplateFile}
+        startTemplateId={props.startTemplateId}
         onOpenFiles={props.onOpenFile}
         onRestoreAutosave={props.onRestoreAutosave}
         onDrawingVersions={props.onDrawingVersions}

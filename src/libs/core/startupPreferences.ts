@@ -1,5 +1,5 @@
 import { createBlankDocument, type CadDocument, type CadUnit } from './types';
-import { createEmptyFloorPlanSheetMm, createWorkshopPartMm } from './drawingTemplates';
+import { createEmptyFloorPlanSheetMm, createWorkshopPartMm, type DrawingTemplateId } from './drawingTemplates';
 import { createFloorPlanSample, createMechanicalFlangeSample } from './samples';
 import {
   APP_LANGUAGE_STORAGE_KEY,
@@ -44,6 +44,16 @@ export function normalizeStartupDrawing(raw: unknown): StartupDrawingOption {
     return raw;
   }
   return 'sample';
+}
+
+/**
+ * The built-in template the start-drawing choice opens. Every template menu (+ ▾ and File → New from Template)
+ * marks this one, so the user sees the same selected template in each. null: a blank drawing in other units.
+ */
+export function startupTemplateId(drawing: StartupDrawingOption, units: CadUnit): DrawingTemplateId | null {
+  if (drawing === 'sample') return 'floorplan';
+  if (drawing === 'blank') return units === 'mm' ? 'blank-mm' : units === 'in' ? 'blank-in' : null;
+  return drawing;
 }
 
 export function isStartupSampleDrawing(drawing: StartupDrawingOption): boolean {
