@@ -6,6 +6,7 @@ import {
 } from '@geom/index';
 import {
   breakEntityAtPoints,
+  computeDimensionGeometry,
   createBlankDocument,
   detectFillArea,
   extendEntityAtPoint,
@@ -483,4 +484,108 @@ describe('No side effects on untouched hatches or explicit center dims (finde-fe
     const synced = syncAssociativeHatches(nextDoc, doc);
     expect((synced.entities.find((e) => e.id === 'h_solid') as HatchEntity).loops.length).toBe(1);
   });
+});
+
+// straek-bue-skravering-01 point 2: dimensions on exactly the stretched arc follow it; nothing else changes.
+function roundedPlate(units: 'mm' | 'cm' | 'in', k: number): CadDocument {
+  const doc = createBlankDocument(`plate-${units}`, units);
+  const b = makeBaseProps(doc);
+  const P = (x: number, y: number): Point2D => ({ x: x * k, y: y * k });
+  doc.entities = [
+    { ...b, id: 'bot', type: 'line', p1: P(0, 0), p2: P(100, 0) },
+    { ...b, id: 'right', type: 'line', p1: P(100, 0), p2: P(100, 50) },
+    { ...b, id: 'arcTR', type: 'arc', center: P(90, 50), radius: 10 * k, startAngle: 0, endAngle: Math.PI / 2, clockwise: false },
+    { ...b, id: 'top', type: 'line', p1: P(90, 60), p2: P(10, 60) },
+    { ...b, id: 'arcTL', type: 'arc', center: P(10, 50), radius: 10 * k, startAngle: Math.PI / 2, endAngle: Math.PI, clockwise: false },
+    { ...b, id: 'left', type: 'line', p1: P(0, 50), p2: P(0, 0) },
+  ];
+  return doc;
+}
+
+function addCurveDim(doc: CadDocument, cmd: 'DIMRADIUS' | 'DIMDIAMETER' | 'DIMARC', pick: Point2D, at: Point2D, px: number): CadDocument {
+  let st = startCommand(cmd, doc, new Set()).nextState!;
+  st = handleCommandPoint(st, pick, doc, px).nextState!;
+  const res = handleCommandPoint(st, at, doc, px);
+  return commit(doc, res.docPatch!(doc));
+}
+
+function stretchBy(doc: CadDocument, c1: Point2D, c2: Point2D, base: Point2D, to: Point2D, px: number): CadDocument {
+  let st: ActiveCommandState | null = startCommand('STRETCH', doc, new Set()).nextState!;
+  st = handleCommandPoint(st!, c1, doc, px).nextState!;
+  st = handleCommandPoint(st!, c2, doc, px).nextState!;
+  st = handleCommandPoint(st!, base, doc, px).nextState!;
+  const res = handleCommandPoint(st!, to, doc, px);
+  return commit(doc, res.docPatch!(doc));
+}
+
+function arcSweep(a: ArcEntity): { from: number; sweep: number } {
+  const s = a.clockwise ? a.endAngle : a.startAngle;
+  const e = a.clockwise ? a.startAngle : a.endAngle;
+  let sweep = e - s;
+  while (sweep <= 0) sweep += 2 * Math.PI;
+  return { from: s, sweep };
+}
+
+function onArc(a: ArcEntity, p: Point2D, tol: number): boolean {
+  if (Math.abs(dist(p, a.center) - a.radius) > tol) return false;
+  const { from, sweep } = arcSweep(a);
+  let t = Math.atan2(p.y - a.center.y, p.x - a.center.x) - from;
+  while (t < 0) t += 2 * Math.PI;
+  return t <= sweep + 1e-9;
+}
+
+describe('STRETCH one arc end: dimensions on that arc follow (straek-bue-skravering-01)', () => {
+  for (const { units, k } of [
+    { units: 'mm' as const, k: 1 },
+    { units: 'cm' as const, k: 0.1 },
+    { units: 'in' as const, k: 1 / 25.4 },
+  ]) {
+    it(`radius, diameter, arc length and linear dims on the arc end and center follow in ${units}`, () => {
+      const px = 0.05 * k;
+      const P = (x: number, y: number): Point2D => ({ x: x * k, y: y * k });
+      let doc = roundedPlate(units, k);
+      const rim = P(90 + 10 * Math.SQRT1_2, 50 + 10 * Math.SQRT1_2);
+      doc = addCurveDim(doc, 'DIMRADIUS', rim, P(112, 72), px);
+      doc = addCurveDim(doc, 'DIMDIAMETER', rim, P(80, 30), px);
+      doc = addCurveDim(doc, 'DIMARC', rim, P(104, 66), px);
+      // The other corner has its own radius dimension: it must not change.
+      doc = addCurveDim(doc, 'DIMRADIUS', P(10 - 10 * Math.SQRT1_2, 50 + 10 * Math.SQRT1_2), P(-12, 72), px);
+      const endSnap: SnapResult = { point: P(100, 50), kind: 'endpoint', label: 'Endpoint', guides: [], entityId: 'arcTR', pointIndex: 0 };
+      doc = addDimLinear(doc, P(0, 0), P(100, 50), P(50, -20), [null, endSnap]).doc;
+      const centerSnap: SnapResult = { point: P(90, 50), kind: 'center', label: 'Center', guides: [], entityId: 'arcTR', pointIndex: 2 };
+      doc = addDimLinear(doc, P(0, 0), P(90, 50), P(45, -35), [null, centerSnap]).doc;
+      const dimIds = doc.entities.filter((e) => e.type === 'dimension').map((e) => e.id);
+      expect(dimIds).toHaveLength(6);
+      const [radId, diaId, arcLenId, otherRadId, endLinId, centerLinId] = dimIds;
+      const before = new Map(doc.entities.map((e) => [e.id, e]));
+
+      const after = stretchBy(doc, P(95, -5), P(115, 65), P(100, 0), P(120, 0), px);
+      const arc = after.entities.find((e): e is ArcEntity => e.id === 'arcTR')!;
+      const ends = arcEndpoints(arc);
+      expect(dist(ends.start, P(120, 50))).toBeLessThan(1e-6 * Math.max(1, k * 100));
+      expect(dist(ends.end, P(90, 60))).toBeLessThan(1e-9 + 1e-9 * k);
+      const get = (id: string) => after.entities.find((e): e is DimensionEntity => e.id === id)!;
+      const val = (id: string) => computeDimensionGeometry(get(id), after).value;
+      const tol = 1e-6 * k;
+
+      expect(val(radId)).toBeCloseTo(arc.radius, 6);
+      expect(arc.radius).toBeGreaterThan(40 * k);
+      expect(dist(get(radId).p1, arc.center)).toBeLessThan(tol);
+      expect(onArc(arc, get(radId).p2, tol)).toBe(true);
+      expect(val(diaId)).toBeCloseTo(2 * arc.radius, 6);
+      expect(onArc(arc, get(diaId).p2, tol)).toBe(true);
+      const { sweep } = arcSweep(arc);
+      expect(val(arcLenId)).toBeCloseTo(arc.radius * sweep, 6);
+      expect(dist(get(endLinId).p2, P(120, 50))).toBeLessThan(tol * 10);
+      expect(val(endLinId)).toBeCloseTo(120 * k, 6);
+      expect(get(centerLinId).assocRef2).toEqual({ entityId: 'arcTR', pointRole: 'center' });
+      expect(dist(get(centerLinId).p2, arc.center)).toBeLessThan(tol);
+      expect(val(centerLinId)).toBeCloseTo(arc.center.x, 6);
+
+      // Only the stretched objects and the dimensions on them changed.
+      const changed = after.entities.filter((e) => JSON.stringify(e) !== JSON.stringify(before.get(e.id))).map((e) => e.id).sort();
+      expect(changed).toEqual(['arcTR', 'bot', 'right', radId, diaId, arcLenId, endLinId, centerLinId].sort());
+      expect(after.entities.find((e) => e.id === otherRadId)).toBe(before.get(otherRadId));
+    });
+  }
 });

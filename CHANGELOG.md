@@ -73,6 +73,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - STRETCH with a crossing window over one end of an arc now moves that end. The other end and the height of the arc stay where they were, also for rotated, mirrored and large arcs.
+- Dimensions on an arc that STRETCH changes follow it: radius, diameter and arc length show the new values, the radius and diameter arrows stay on the arc, and linear dimensions on the arc end or center move with them. Other dimensions stay as they were.
 - Speed tests no longer fail just because the PC is busy. They count the work where they can, and otherwise time only the processor time the test itself uses, so slow code that grows too fast with the drawing still fails.
 - Illustrator → Laser: **Apply to drawing** keeps the drawing's unit (inches, feet, cm or m) also when nothing is left out. Laser-Heal's **Apply plan to drawing** does the same. The part keeps its size, and dimensions, texts, arrows, grid and hatch scale still fit. Before, the drawing silently changed to mm.
 - Notes layers in all 13 languages (for example NOTITIES, NOTIZEN, UWAGI, 备注) are left out in Illustrator → Laser and Laser Clean, like NOTES. Before, their notes and guide lines could be engraved.

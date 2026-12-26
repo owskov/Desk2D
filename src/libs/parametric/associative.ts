@@ -1,4 +1,4 @@
-import type { CadDocument, CadEntity, DimensionEntity, ParametricConstraint, RegionCurveSpan, RegionEntity } from '../core/types';
+import type { ArcEntity, CadDocument, CadEntity, DimensionEntity, ParametricConstraint, RegionCurveSpan, RegionEntity } from '../core/types';
 import { isEntityLocked } from '../core/colors';
 import { LOST_DIMENSION_VALUE, withLostDimensionValue } from '../core/dimensionLostValue';
 import { exactFillLoopTags, exactTagFromEntity, extractClosedLoop, extractLooseClosedLoops } from '../core/entityOps';
@@ -14,6 +14,7 @@ import {
   angleBetweenPoints,
   arcEndpoints,
   arcMidpoint,
+  arcSweepCCW,
   bulgeToArc,
   dist,
   eqPt,
@@ -485,6 +486,7 @@ export function repairDimensionVertexRefs(
   const modifiedRegions = new Map<string, { prev: RegionEntity; next: RegionEntity; nextSnap?: CompiledRegionSnap; exactReversed?: boolean }>();
   const swappedLines = new Set<string>();
   const swappedArcs = new Set<string>();
+  const reshapedArcs = new Map<string, { prev: ArcEntity; next: ArcEntity }>();
 
   for (const nextEnt of nextDoc.entities) {
     const prevEnt = prevById.get(nextEnt.id);
@@ -511,6 +513,8 @@ export function repairDimensionVertexRefs(
         eqPt(arcMidpoint(prevEnt), arcMidpoint(nextEnt), 1e-3)
       ) {
         swappedArcs.add(nextEnt.id);
+      } else if (isOneEndArcReshape(prevEnt, nextEnt, prevEnds, nextEnds)) {
+        reshapedArcs.set(nextEnt.id, { prev: prevEnt, next: nextEnt });
       }
       continue;
     }
@@ -541,7 +545,7 @@ export function repairDimensionVertexRefs(
     }
   }
 
-  if (topoChanged.size === 0 && modifiedRegions.size === 0 && swappedLines.size === 0 && swappedArcs.size === 0) return nextDoc;
+  if (topoChanged.size === 0 && modifiedRegions.size === 0 && swappedLines.size === 0 && swappedArcs.size === 0 && reshapedArcs.size === 0) return nextDoc;
   let nextById: Map<string, CadEntity> | null = null;
 
   const validateRegionRef = (ref: Ref): { ref: Ref | undefined; lost: boolean } => {
@@ -643,6 +647,15 @@ export function repairDimensionVertexRefs(
             return { ...ref, pointRole: 'p1' };
           }
         }
+        const reshaped = ref.pointRole === 'rim' && ref.angle !== undefined ? reshapedArcs.get(ref.entityId) : undefined;
+        if (reshaped) {
+          // A radius or diameter on an arc that STRETCH reshaped (one end moved): keep its arrow at the same place
+          // along the arc, so it never points past the new arc end.
+          const angle = remapArcAngle(ref.angle!, reshaped.prev, reshaped.next);
+          if (angle === ref.angle) return ref;
+          anyUpdated = true;
+          return { ...ref, angle };
+        }
         if (swappedArcs.has(ref.entityId)) {
           if (ref.pointRole === 'start') {
             anyUpdated = true;
@@ -738,6 +751,34 @@ export function repairDimensionVertexRefs(
   return mainRes.changed || layoutsChanged
     ? { ...nextDoc, entities: mainRes.entities, layouts }
     : nextDoc;
+}
+
+/** Signed travel sweep of an arc from its start (negative for a clockwise arc). */
+function arcTravelSweep(a: ArcEntity): number {
+  return a.clockwise ? -arcSweepCCW(a.endAngle, a.startAngle) : arcSweepCCW(a.startAngle, a.endAngle);
+}
+
+/** STRETCH moved exactly one end of the arc: the other end stayed, and the center or radius changed. */
+function isOneEndArcReshape(
+  prev: ArcEntity, next: ArcEntity, prevEnds: { start: Point2D; end: Point2D }, nextEnds: { start: Point2D; end: Point2D },
+): boolean {
+  const tol = 1e-7 * Math.max(prev.radius, next.radius, 1e-9);
+  const startStays = eqPt(prevEnds.start, nextEnds.start, tol);
+  const endStays = eqPt(prevEnds.end, nextEnds.end, tol);
+  if (startStays === endStays) return false;
+  return !eqPt(prev.center, next.center, tol) || Math.abs(prev.radius - next.radius) > tol;
+}
+
+/** The angle at the same fraction along `next` as `angle` was along `prev` (both measured from the arc start). */
+function remapArcAngle(angle: number, prev: ArcEntity, next: ArcEntity): number {
+  const prevSweep = arcTravelSweep(prev);
+  if (!(Math.abs(prevSweep) > 1e-12)) return angle;
+  let off = prev.clockwise ? arcSweepCCW(angle, prev.startAngle) : arcSweepCCW(prev.startAngle, angle);
+  if (off >= Math.PI * 2 - 1e-12) off = 0;
+  // A point on the arc's extension before its start counts as a small negative offset, not almost a full turn.
+  if (off > (Math.abs(prevSweep) + Math.PI * 2) / 2) off -= Math.PI * 2;
+  const t = off / Math.abs(prevSweep);
+  return next.startAngle + t * arcTravelSweep(next);
 }
 
 type Sources = (id: string) => CadEntity | undefined;
