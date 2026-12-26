@@ -86,7 +86,8 @@
         "Importera Adobe Illustrator-filer (.ai) via Infoga → AI-import (AIIMPORT) eller dra-och-släpp.",
         "I Windows kan Ctrl+S spara en verifierad DXF, R2000 DWG eller F2D direkt på plats. Om konvertering kan ta bort data, använd ett nytt filnamn. Ctrl+Shift+S öppnar Spara som. Arkiv → Återställ tidigare version öppnar en lokal säkerhetskopia i en ny flik. Äldre kopior rensas vid sparning efter 30 dagar eller när lagringsgränsen (4 GiB som standard) överskrids. Behåll egna oberoende säkerhetskopior.",
         "För DXF-filer med tabeller eller hänvisningslinjer kan Spara bevara originalposterna intakta medan du redigerar enkel modellgeometri. Om en ändring inte kan verifieras lämnas originalet orört. Välj Spara som för att skapa en separat kopia.",
-        "Tryck på Ctrl+S (eller Spara) för att spara i ritningens aktiva format, eller använd DWGOUT, DXFOUT, SVGOUT, PNG och PLOT för explicit export."
+        "Tryck på Ctrl+S (eller Spara) för att spara i ritningens aktiva format, eller använd DWGOUT, DXFOUT, SVGOUT, PNG och PLOT för explicit export.",
+        "När Spara eller Spara som startar en nedladdning ska du kontrollera filen i hämtningsmappen. Tryck på Enter när ”Nedladdning verifierad” är markerat eller välj ”Inte än” för att behålla stjärnan. För DXF med länkade bilder kan du använda eTransmit för att ta med bildfilerna i en ZIP eller spara en separat DXF med enbart länkar."
       ],
       "tips": [
         "DWG sparas som R2000. I skrivbordsappen för Windows kan Spara som skapa en verifierad 2018-kopia med en installerad CAD Core Console (accoreconsole.exe). Behåll .f2d-filen för redigerbara Desk2D-data.",

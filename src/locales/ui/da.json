@@ -2755,6 +2755,8 @@
   "pdfUnderlayLoss.part.many": "{n} PDF-underlag udeladt",
   "pdfUnderlayLoss.log.one": "1 PDF-underlag udeladt ({names})",
   "pdfUnderlayLoss.log.many": "{n} PDF-underlag udeladt ({names})",
+  "imageLink.package": "Pak med eTransmit",
+  "imageLink.saveAnyway": "Gem DXF alligevel",
   "imageLink.dxf.one": "Billedet {names} gemmes som et link til billedfilen, ikke inde i DXF-filen. Send {names} med DXF-filen: eTransmit (ETRANSMIT) lægger begge i én ZIP. Gem som .f2d for at beholde billedet i tegningen.",
   "imageLink.dxf.many": "{n} billeder gemmes som links til billedfilerne ({names}), ikke inde i DXF-filen. Send billedfilerne med DXF-filen: eTransmit (ETRANSMIT) lægger dem alle i én ZIP. Gem som .f2d for at beholde billederne i tegningen.",
   "imageLink.dxfLost.one": "Billedet {names} kommer ikke med i DXF-filen: det har intet PNG-, JPEG-, GIF- eller BMP-billede at linke til. Gem som .f2d for at beholde det.",

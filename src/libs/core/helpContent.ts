@@ -175,6 +175,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'On Windows, Ctrl+S can save a verified DXF, R2000 DWG or F2D in place. If conversion could discard data, use a new name. Ctrl+Shift+S opens Save As. File → Restore previous version opens a local backup in a new tab. Older copies are pruned on save after 30 days or when over the storage limit (4 GiB by default). Keep independent backups.',
       'For DXFs with tables or leaders, Save can keep the original records intact while you edit simple model geometry. If an edit cannot be verified, the original stays untouched. Choose Save As to create a separate copy.',
       'Press Ctrl+S (or Save) to save in the drawing’s active format, or use DWGOUT, DXFOUT, SVGOUT, PNG, and PLOT for explicit exports.',
+      'When Save or Save As starts a download, check the file in your downloads folder. Press Enter while “Download verified” has focus, or choose “Not yet” to keep the unsaved mark. For a DXF with linked images, use eTransmit to include the image files in a ZIP or save a separate DXF with links only.',
     ],
     tips: [
       'DWG saves use R2000. In the Windows desktop app, Save As can make a verified 2018 copy using an installed CAD Core Console (accoreconsole.exe). Keep the .f2d for editable Desk2D data.',

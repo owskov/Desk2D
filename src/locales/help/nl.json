@@ -91,7 +91,8 @@
         "Importeer Adobe Illustrator (.ai)-ontwerpen via Invoegen → AI importeren (AIIMPORT) of via slepen en neerzetten.",
         "Onder Windows kan Ctrl+S een geverifieerde DXF, R2000 DWG of F2D rechtstreeks op dezelfde locatie opslaan. Als conversie gegevens kan verwijderen, gebruik dan een nieuwe naam. Ctrl+Shift+S opent Opslaan als. Bestand → Vorige versie herstellen opent een lokale back-up op een nieuw tabblad. Oudere kopieën worden bij opslaan opgeschoond na 30 dagen of bij overschrijding van de opslaglimiet (standaard 4 GiB). Maak altijd aparte back-ups.",
         "Voor DXF-bestanden met tabellen of verwijslijnen kan Opslaan de oorspronkelijke records intact houden terwijl je eenvoudige modelgeometrie bewerkt. Als een bewerking niet kan worden geverifieerd, blijft het origineel ongewijzigd. Kies Opslaan als om een aparte kopie te maken.",
-        "Druk op Ctrl+S (of klik op Opslaan) om in het actieve formaat van de tekening op te slaan, of gebruik DWGOUT, DXFOUT, SVGOUT, PNG en PLOT voor gerichte exports."
+        "Druk op Ctrl+S (of klik op Opslaan) om in het actieve formaat van de tekening op te slaan, of gebruik DWGOUT, DXFOUT, SVGOUT, PNG en PLOT voor gerichte exports.",
+        "Als Opslaan of Opslaan als een download start, controleer dan het bestand in de downloadmap. Druk op Enter als ‘Download geverifieerd’ is geselecteerd of kies ‘Nog niet’ om het sterretje te behouden. Gebruik bij gekoppelde afbeeldingen eTransmit om ze samen met de DXF in een ZIP te zetten of sla een aparte DXF op met alleen koppelingen."
       ],
       "tips": [
         "DWG-bestanden worden opgeslagen als R2000. In de Windows desktop-app kan Opslaan als een geverifieerde 2018-kopie maken via een geïnstalleerde CAD Core Console (accoreconsole.exe). Bewaar het .f2d-bestand voor bewerkbare Desk2D-gegevens.",

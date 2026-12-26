@@ -3340,6 +3340,8 @@
   "pdfUnderlayLoss.part.many": "{n} PDF-underlag utelämnade",
   "pdfUnderlayLoss.log.one": "1 PDF-underlag utelämnat ({names})",
   "pdfUnderlayLoss.log.many": "{n} PDF-underlag utelämnade ({names})",
+  "imageLink.package": "Paketera med eTransmit",
+  "imageLink.saveAnyway": "Spara DXF ändå",
   "imageLink.dxf.one": "Bilden {names} sparas som en länk till bildfilen, inte inuti DXF-filen. Skicka {names} med DXF-filen: eTransmit (ETRANSMIT) lägger båda i en ZIP. Spara som .f2d för att behålla bilden i ritningen.",
   "imageLink.dxf.many": "{n} bilder sparas som länkar till bildfilerna ({names}), inte inuti DXF-filen. Skicka bildfilerna med DXF-filen: eTransmit (ETRANSMIT) lägger alla i en ZIP. Spara som .f2d för att behålla bilderna i ritningen.",
   "imageLink.dxfLost.one": "Bilden {names} kommer inte med i DXF-filen: den har ingen PNG-, JPEG-, GIF- eller BMP-bild att länka till. Spara som .f2d för att behålla den.",

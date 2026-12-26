@@ -39,8 +39,8 @@ export default {
       // "Download verified" and only then binds the tab to the file. It asks once it has fingerprinted the bytes,
       // which on a busy PC comes well after the download event. Wait for that question, as the user sees it, instead
       // of looking once: a missed question leaves the tab unbound, and reopening the file then adds a new tab
-      // instead of offering "Open a copy". A lossless Save As that renames the tab asks in a dialog instead (`ask`).
-      const saveWith = async (trigger, { verify = false, ask = false } = {}) => {
+      // instead of offering "Open a copy".
+      const saveWith = async (trigger, { verify = false } = {}) => {
         const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), trigger()]);
         const name = download.suggestedFilename();
         const file = path.join(tmp, name);
@@ -48,13 +48,6 @@ export default {
         if (verify) {
           await page.getByTestId('file-notice-download-verified').click({ timeout: 15000 });
           await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().dirty === false, null, { timeout: 15000 });
-        }
-        if (ask) {
-          // A lossless Save As that takes over the tab asks in a dialog whether the download finished; it did.
-          const dialog = page.getByTestId('confirm-dialog').filter({ hasText: 'Did the download finish?' });
-          await dialog.waitFor({ state: 'visible', timeout: 15000 });
-          await dialog.getByTestId('confirm-dialog-confirm').click();
-          await dialog.waitFor({ state: 'hidden', timeout: 15000 });
         }
         return { name, file };
       };
@@ -117,7 +110,7 @@ export default {
         // DWG can lose other content, so the dialog must not promise to switch this tab to the DWG.
         const rename = await page.locator('.check-row', { hasText: 'Bracket.dwg' }).innerText();
         assert(/if nothing is lost/i.test(rename), `The rename option must say it only applies without loss, got "${rename}"`);
-        const saved = await saveWith(() => page.getByTestId('save-as-confirm-btn').click(), { ask: true });
+        const saved = await saveWith(() => page.getByTestId('save-as-confirm-btn').click(), { verify: true });
         assert(saved.name === 'Bracket.dwg', `Save As DWG downloaded "${saved.name}"`);
         const notice = await page.getByTestId('file-notice').innerText().catch(() => '');
         assert(!/loose lines/i.test(notice), `A linear dimension stays a dimension in DWG, got "${notice.slice(0, 300)}"`);
@@ -128,7 +121,8 @@ export default {
         const dwgFile = path.join(tmp, 'Bracket.dwg');
         const tabsOpen = await page.locator('.doc-tab').count();
         await page.setInputFiles('[data-testid="file-open-input"]', dwgFile);
-        // Save As already named a tab Bracket.dwg, so wait for the newly opened tab itself.
+        await page.getByTestId('file-notice-open-copy').click();
+        // Open a second copy explicitly to read the bytes back from disk.
         await page.waitForFunction((n) => document.querySelectorAll('.doc-tab').length === n + 1 &&
           (document.querySelector('.doc-tab.active')?.getAttribute('title') ?? '').includes('Bracket.dwg'), tabsOpen, { timeout: 15000 });
         const opened = await dimensions();

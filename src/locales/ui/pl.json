@@ -3340,6 +3340,8 @@
   "pdfUnderlayLoss.part.many": "pominięte podkłady PDF: {n}",
   "pdfUnderlayLoss.log.one": "Pominięty podkład PDF: 1 ({names})",
   "pdfUnderlayLoss.log.many": "Pominięte podkłady PDF: {n} ({names})",
+  "imageLink.package": "Spakuj za pomocą eTransmit",
+  "imageLink.saveAnyway": "Mimo to zapisz DXF",
   "imageLink.dxf.one": "Obraz {names} zostaje zapisany jako łącze do pliku obrazu, a nie w pliku DXF. Wyślij {names} razem z plikiem DXF: eTransmit (ETRANSMIT) umieszcza oba w jednym pliku ZIP. Zapisz jako .f2d, aby zachować obraz w rysunku.",
   "imageLink.dxf.many": "Obrazy ({n}) zostają zapisane jako łącza do plików obrazów ({names}), a nie w pliku DXF. Wyślij pliki obrazów razem z plikiem DXF: eTransmit (ETRANSMIT) umieszcza wszystkie w jednym pliku ZIP. Zapisz jako .f2d, aby zachować obrazy w rysunku.",
   "imageLink.dxfLost.one": "Obraz {names} nie zostaje zapisany w pliku DXF: nie ma obrazu PNG, JPEG, GIF ani BMP, do którego można utworzyć łącze. Zapisz jako .f2d, aby go zachować.",

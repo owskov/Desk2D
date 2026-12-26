@@ -3340,6 +3340,8 @@
   "pdfUnderlayLoss.part.many": "{n} PDF-Unterlagen ausgelassen",
   "pdfUnderlayLoss.log.one": "1 PDF-Unterlage ausgelassen ({names})",
   "pdfUnderlayLoss.log.many": "{n} PDF-Unterlagen ausgelassen ({names})",
+  "imageLink.package": "Mit eTransmit verpacken",
+  "imageLink.saveAnyway": "DXF trotzdem speichern",
   "imageLink.dxf.one": "Das Bild {names} wird als Verknüpfung zu seiner Bilddatei gespeichert, nicht in der DXF-Datei. Senden Sie {names} mit der DXF-Datei: eTransmit (ETRANSMIT) legt beide in eine ZIP-Datei. Speichern Sie als .f2d, um das Bild in der Zeichnung zu behalten.",
   "imageLink.dxf.many": "{n} Bilder werden als Verknüpfungen zu ihren Bilddateien ({names}) gespeichert, nicht in der DXF-Datei. Senden Sie die Bilddateien mit der DXF-Datei: eTransmit (ETRANSMIT) legt alle in eine ZIP-Datei. Speichern Sie als .f2d, um die Bilder in der Zeichnung zu behalten.",
   "imageLink.dxfLost.one": "Das Bild {names} wird nicht in die DXF-Datei übernommen: Es hat kein PNG-, JPEG-, GIF- oder BMP-Bild, auf das verknüpft werden kann. Speichern Sie als .f2d, um es zu behalten.",

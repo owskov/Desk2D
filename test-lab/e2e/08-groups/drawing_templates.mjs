@@ -219,11 +219,7 @@ export default {
             page.getByTestId('save-as-confirm-btn').click(),
           ]);
           assert(savedDl.suggestedFilename() === 'ClientRoom01.f2d', `Expected ClientRoom01.f2d, got ${savedDl.suggestedFilename()}`);
-          const confirmDlg = page.getByTestId('confirm-dialog');
-          if (await confirmDlg.waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false)) {
-            await confirmDlg.getByTestId('confirm-dialog-confirm').click();
-            await confirmDlg.waitFor({ state: 'hidden', timeout: 5000 });
-          }
+          await page.getByTestId('file-notice-download-verified').click();
           await page.waitForFunction(() => (document.querySelector('.doc-tab.active > span:first-child')?.textContent ?? '').includes('ClientRoom01.f2d'), null, { timeout: 5000 });
           assert(await page.locator('.doc-tab.active .doc-tab-template').count() === 0, 'From template badge should clear after Save As');
 

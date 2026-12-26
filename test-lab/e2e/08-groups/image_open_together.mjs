@@ -433,7 +433,7 @@ export default {
           await dxfBtn.scrollIntoViewIfNeeded();
           const dxfDownloadP = page.waitForEvent('download', { timeout: 15000 });
           await dxfBtn.click();
-          const confirmBtn = page.locator('.modal-card').getByRole('button', { name: /Create DXF copy/i });
+          const confirmBtn = page.locator('.modal-card').getByRole('button', { name: /Save DXF anyway/i });
           if (await confirmBtn.waitFor({ state: 'visible', timeout: 4000 }).then(() => true, () => false)) {
             await confirmBtn.click();
           }

@@ -86,7 +86,8 @@
         "Importer Adobe Illustrator-grafikk (.ai) via Sett inn → AI-import (AIIMPORT) eller dra-og-slipp.",
         "På Windows kan Ctrl+S lagre en verifisert DXF, R2000 DWG eller F2D på stedet. Hvis konvertering kan forkaste data, bruk et nytt filnavn. Ctrl+Shift+S åpner Lagre som. Fil → Gjenopprett tidligere versjon åpner en lokal sikkerhetskopi i en ny fane. Eldre kopier ryddes ved lagring etter 30 dager eller når lagringsgrensen (4 GiB som standard) overskrides. Ta egne uavhengige sikkerhetskopier.",
         "For DXF-filer med tabeller eller henvisningslinjer kan Lagre beholde originalpostene intakte mens du redigerer enkel modellgeometri. Hvis en redigering ikke kan verifiseres, forblir originalen urørt. Velg Lagre som for å opprette en separat kopi.",
-        "Trykk Ctrl+S (eller Lagre) for å lagre i tegningens aktive format, eller bruk DWGOUT, DXFOUT, SVGOUT, PNG og PLOT for eksplisitt eksport."
+        "Trykk Ctrl+S (eller Lagre) for å lagre i tegningens aktive format, eller bruk DWGOUT, DXFOUT, SVGOUT, PNG og PLOT for eksplisitt eksport.",
+        "Når Lagre eller Lagre som starter en nedlasting, sjekk filen i nedlastingsmappen. Trykk på Enter når «Nedlasting bekreftet» er valgt, eller velg «Ikke ennå» for å beholde stjernen. For DXF med koblede bilder kan du bruke eTransmit til å ta med bildefilene i en ZIP eller lagre en egen DXF med bare koblinger."
       ],
       "tips": [
         "DWG-lagring bruker R2000. I Windows-skrivebordsappen kan Lagre som lage en verifisert 2018-kopi ved hjelp av en installert CAD Core Console (accoreconsole.exe). Behold .f2d-filen for redigerbare Desk2D-data.",

@@ -3340,6 +3340,8 @@
   "pdfUnderlayLoss.part.many": "{n} calcos subyacentes PDF omitidos",
   "pdfUnderlayLoss.log.one": "1 calco subyacente PDF omitido ({names})",
   "pdfUnderlayLoss.log.many": "{n} calcos subyacentes PDF omitidos ({names})",
+  "imageLink.package": "Empaquetar con eTransmit",
+  "imageLink.saveAnyway": "Guardar DXF de todos modos",
   "imageLink.dxf.one": "La imagen {names} se guarda como un vínculo a su archivo de imagen, no dentro del archivo DXF. Envíe {names} con el DXF: eTransmit (ETRANSMIT) pone ambos en un ZIP. Guarde como .f2d para conservar la imagen en el dibujo.",
   "imageLink.dxf.many": "{n} imágenes se guardan como vínculos a sus archivos de imagen ({names}), no dentro del archivo DXF. Envíe los archivos de imagen con el DXF: eTransmit (ETRANSMIT) los pone todos en un ZIP. Guarde como .f2d para conservar las imágenes en el dibujo.",
   "imageLink.dxfLost.one": "La imagen {names} no se incluye en el archivo DXF: no tiene una imagen PNG, JPEG, GIF o BMP a la que vincular. Guarde como .f2d para conservarla.",

@@ -3303,6 +3303,8 @@
   "pdfUnderlayLoss.part.many": "{n} PDF altlığı dışarıda bırakıldı",
   "pdfUnderlayLoss.log.one": "1 PDF altlığı dışarıda bırakıldı ({names})",
   "pdfUnderlayLoss.log.many": "{n} PDF altlığı dışarıda bırakıldı ({names})",
+  "imageLink.package": "eTransmit ile paketle",
+  "imageLink.saveAnyway": "Yine de DXF kaydet",
   "imageLink.dxf.one": "{names} görüntüsü DXF dosyasının içine değil, görüntü dosyasına bağlantı olarak kaydedilir. {names} dosyasını DXF ile birlikte gönderin: eTransmit (ETRANSMIT) ikisini tek bir ZIP'e koyar. Görüntüyü çizimde korumak için .f2d olarak kaydedin.",
   "imageLink.dxf.many": "{n} görüntü DXF dosyasının içine değil, görüntü dosyalarına ({names}) bağlantı olarak kaydedilir. Görüntü dosyalarını DXF ile birlikte gönderin: eTransmit (ETRANSMIT) hepsini tek bir ZIP'e koyar. Görüntüleri çizimde korumak için .f2d olarak kaydedin.",
   "imageLink.dxfLost.one": "{names} görüntüsü DXF dosyasına alınmaz: bağlanacak PNG, JPEG, GIF veya BMP görüntüsü yok. Korumak için .f2d olarak kaydedin.",
