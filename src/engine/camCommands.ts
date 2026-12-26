@@ -686,7 +686,7 @@ function handleDogboneInput(state: ActiveCommandState, raw: string, up: string, 
   }
   if (state.mode?.startsWith('SELECT')) return null; // generic verb-noun selection handles clicks, W/C, ALL and Enter
   if (state.step === 1 || state.step === 2) {
-    if (up === 'CANCEL' || !up) return { nextState: null, logs: ['Cancelled'] };
+    if (up === 'CANCEL' || !up) return { nextState: null, logs: [historyLine('{cmd}: Cancelled.', { cmd: 'DOGBONE' })] };
     const fallback = state.step === 1;
     if (up !== (fallback ? 'DOGBONE' : 'CONTINUE')) return { nextState: state };
     const mode = fallback ? state.mode?.replace('tbone:', 'dogbone:') : state.mode;
