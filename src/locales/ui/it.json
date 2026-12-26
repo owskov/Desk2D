@@ -4,7 +4,7 @@
   "Timber stud": "Montante in legno",
   "Pattern repeat {size}": "Ripetizione ogni {size}",
   "Import .PAT files in SECTIONSTYLE.": "Importa i file .PAT in SECTIONSTYLE.",
-  "Too many hatch lines. The pattern was enlarged to cover the area.": "Troppe linee di tratteggio. Il motivo è stato ingrandito per coprire la superficie.",
+  "cmd.history::Too many hatch lines. The pattern was enlarged to cover the area.": "Troppe linee di tratteggio. Il motivo è stato ingrandito per coprire la superficie.",
   "Building materials": "Materiali da costruzione",
   "Search patterns": "Cerca motivi",
   "Soft insulation (mineral wool)": "Isolante morbido (lana minerale)",

@@ -595,7 +595,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           onChange={p => commitShared(tr('Pattern'), e => changePattern(e, p))} />
       </details>}
       {sharedFrom.some(e => e.type === 'hatch' && materialLimited(e)) &&
-        <p role="status">{tr('Too many hatch lines. The pattern was enlarged to cover the area.')}</p>}
+        <p role="status">{tr('Too many hatch lines. The pattern was enlarged to cover the area.', 'cmd.history')}</p>}
       {sharedNum('Scale', (e) => (e.type === 'hatch' ? e.scale : 0), (e, v) => numSet(['hatch'], 'scale', v)(e), 'positive', 0.25)}
       {sharedNum('Angle °', (e) => (e.type === 'hatch' ? e.angle : 0), (e, v) => numSet(['hatch'], 'angle', v)(e), 'any', 15)}
     </>

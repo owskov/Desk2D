@@ -4,7 +4,7 @@
   "Timber stud": "Houten stijl",
   "Pattern repeat {size}": "Patroon herhaalt elke {size}",
   "Import .PAT files in SECTIONSTYLE.": "Importeer .PAT-bestanden in SECTIONSTYLE.",
-  "Too many hatch lines. The pattern was enlarged to cover the area.": "Te veel arceerlijnen. Het patroon is vergroot om het vlak te bedekken.",
+  "cmd.history::Too many hatch lines. The pattern was enlarged to cover the area.": "Te veel arceerlijnen. Het patroon is vergroot om het vlak te bedekken.",
   "Building materials": "Bouwmaterialen",
   "Search patterns": "Patronen zoeken",
   "Soft insulation (mineral wool)": "Zachte isolatie (minerale wol)",

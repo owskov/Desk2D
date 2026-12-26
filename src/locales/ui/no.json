@@ -4,7 +4,7 @@
   "Timber stud": "Trestender",
   "Pattern repeat {size}": "Mønsteret gjentas hver {size}",
   "Import .PAT files in SECTIONSTYLE.": "Importer .PAT-filer i SECTIONSTYLE.",
-  "Too many hatch lines. The pattern was enlarged to cover the area.": "For mange skraveringslinjer. Mønsteret er forstørret for å dekke flaten.",
+  "cmd.history::Too many hatch lines. The pattern was enlarged to cover the area.": "For mange skraveringslinjer. Mønsteret er forstørret for å dekke flaten.",
   "Building materials": "Byggematerialer",
   "Search patterns": "Søk i mønstre",
   "Soft insulation (mineral wool)": "Myk isolasjon (mineralull)",
