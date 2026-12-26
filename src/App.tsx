@@ -2428,11 +2428,15 @@ export const App: React.FC = () => {
   // scene indexes that still pin its geometry so a closed large drawing is released right away.
   const liveTabIdsKey = tabs.map((t) => t.tabId).join('\n');
   const prevLiveTabIdsRef = useRef(liveTabIdsKey);
+  // React retains the previous render (including the old canvas props) until the next commit.
+  // Advance it once on removal, even if the user leaves the window idle after closing a tab.
+  const [, finishTabClose] = React.useReducer((revision: number) => revision + 1, 0);
   useEffect(() => {
     const prevIds = prevLiveTabIdsRef.current.split('\n');
     prevLiveTabIdsRef.current = liveTabIdsKey;
     const liveIds = new Set(liveTabIdsKey.split('\n'));
     if (prevIds.every((id) => liveIds.has(id))) return;
+    finishTabClose();
     const liveEntityArrays = new Set<CadDocument['entities']>();
     const addDocs = (docs: ReadonlyArray<CadDocument>) => {
       for (const d of docs) liveEntityArrays.add(d.entities);
@@ -3009,6 +3013,9 @@ export const App: React.FC = () => {
     })();
   }, []);
 
+  // Index-based handlers (scroll, mutate, Save As, rename and duplicate) also depend on
+  // liveTabIdsKey. Closing the last tab can reuse index 0 for a blank drawing. Reusing the
+  // old callbacks would retain the render that created them and its closed drawings.
   // Auto-scroll newly opened / active drawing tab into view (including after window resizes!)
   useEffect(() => {
     const scrollActive = () => {
@@ -3017,7 +3024,7 @@ export const App: React.FC = () => {
     scrollActive();
     window.addEventListener('resize', scrollActive);
     return () => window.removeEventListener('resize', scrollActive);
-  }, [safeIdx, tabs.length]);
+  }, [safeIdx, liveTabIdsKey]);
 
   const [swUpdate, setSwUpdate] = useState<SwUpdateState>({ updateAvailable: false, dismissed: false });
   useEffect(() => subscribeSwUpdate(setSwUpdate), []);
@@ -3252,7 +3259,7 @@ export const App: React.FC = () => {
       if (getAppUpdateState().status === 'installing') return;
       setTabs((prev) => prev.map((t, i) => (i === safeIdx ? updater(t) : t)));
     },
-    [safeIdx],
+    [safeIdx, liveTabIdsKey],
   );
 
   const openToolPanel = useCallback(
@@ -6623,7 +6630,7 @@ export const App: React.FC = () => {
       const target = tabsRef.current[typeof tabIdx === 'number' ? tabIdx : safeIdx];
       if (target) openSaveAsFor(target.tabId);
     },
-    [safeIdx, openSaveAsFor],
+    [safeIdx, liveTabIdsKey, openSaveAsFor],
   );
 
   const handleSaveAsConfirm = useCallback(
@@ -7111,7 +7118,7 @@ export const App: React.FC = () => {
       setRenameTabId(target.tabId);
       openModal('renameDrawing');
     },
-    [safeIdx, openModal],
+    [safeIdx, liveTabIdsKey, openModal],
   );
 
   const handleRenameDrawingConfirm = useCallback(
@@ -7179,7 +7186,7 @@ export const App: React.FC = () => {
       ]);
       if (pendingBlock) setFileNotice(duplicatePendingBlockText(pendingBlock, uiLang));
     },
-    [safeIdx, defaultDrawingFormat, clearAllCommands, appendLogs, uiLang],
+    [safeIdx, liveTabIdsKey, defaultDrawingFormat, clearAllCommands, appendLogs, uiLang],
   );
 
   const [fileNotice, setFileNotice] = useState<string | null>(null);

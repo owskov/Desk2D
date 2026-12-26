@@ -45,10 +45,17 @@ export default {
     };
     const cdp = await context.newCDPSession(page);
     let originalEntity;
-    const heapAfterGcMb = async () => {
+    const collect = async () => {
       for (let i = 0; i < 3; i++) await cdp.send('HeapProfiler.collectGarbage');
+    };
+    const heapAfterGcMb = async () => {
+      await collect();
       return Math.round((await page.evaluate(() => performance.memory.usedJSHeapSize)) / 1048576);
     };
+    const selectedEntityRef = () => page.evaluateHandle(() => {
+      const api = window.__DESK2D_TEST__;
+      return new WeakRef(api.getEntityGeometry(api.getStateSummary().selectionIds[0]));
+    });
     try {
       // The tab counts below assume the start drawing stays open. An untouched start drawing gives way to the first
       // opened file (8.G[open_start_drawing]), so work in a new drawing next to it, as a user who started drawing would.
@@ -271,10 +278,7 @@ export default {
         assert(selectMs < 10000, `Ctrl+A on ${expected} objects took ${selectMs} ms`);
         // Track the original object without keeping it alive. A stale Ribbon callback can retain
         // the first drawing (including its undo history) even after the second one is released.
-        originalEntity = await page.evaluateHandle(() => {
-          const api = window.__DESK2D_TEST__;
-          return new WeakRef(api.getEntityGeometry(api.getStateSummary().selectionIds[0]));
-        });
+        originalEntity = await selectedEntityRef();
         t = Date.now();
         await page.keyboard.press('Delete');
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 0, null, { timeout: 30000 });
@@ -359,6 +363,39 @@ export default {
         );
         assert(released, 'An object from the first drawing is still reachable after CLOSEALL');
         return `heap ${baselineHeapMb} MB at start, ${openHeapMb} MB with two large drawings, ${closedHeapMb} MB after resizing the window and closing them (Alt+W, CLOSEALL)`;
+      });
+
+      await recordStep('Close drawings', 'Alt+W twice', 'Release each tab without further input', async () => {
+        // Small files suffice for an identity check. The last close replaces tab zero in place.
+        const refs = [];
+        for (const radius of [10, 20]) {
+          const dxf = `0\nSECTION\n2\nENTITIES\n0\nCIRCLE\n8\n0\n10\n0\n20\n0\n40\n${radius}\n0\nENDSEC\n0\nEOF\n`;
+          await page.getByTestId('file-open-input').setInputFiles({
+            name: `Circle-${radius}.dxf`, mimeType: 'application/dxf', buffer: Buffer.from(dxf),
+          });
+          await page.waitForFunction((n) => {
+            const s = window.__DESK2D_TEST__.getStateSummary();
+            return s.tabCount === n && s.entityCount === 1;
+          }, refs.length + 1);
+          await page.keyboard.press('Control+a');
+          await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length === 1);
+          refs.push(await selectedEntityRef());
+          await page.keyboard.press('Escape');
+        }
+        while (refs.length) {
+          const ref = refs.pop();
+          await page.keyboard.press('Alt+w');
+          await page.waitForFunction((remaining) => {
+            const s = window.__DESK2D_TEST__.getStateSummary();
+            return s.tabCount === 1 && s.entityCount === remaining;
+          }, refs.length);
+          await waitRaf(page);
+          await collect();
+          assert(await ref.evaluate((r) => !r.deref()), 'Alt+W kept the closed circle alive');
+          await ref.dispose();
+        }
+        assert((await summary()).entityCount === 0, 'Closing the last tab did not leave a blank drawing');
+        return 'Both closed circles released, including the last tab';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Uncaught page/console errors in the large DXF import workflow');
