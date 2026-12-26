@@ -22,6 +22,7 @@ import {
 import { removePolylineSpikes } from './nestPrep';
 import { addLeftOut, addLeftOutLayers, entityCentre, marksOnParts, nestLayerName, NO_LEFT_OUT, partLocator, type NestLeftOut } from './nestLeftOut';
 import { parsePartTextNameAndQty } from './nestMaterials';
+import { fitPartLabelInContour } from './nestSheetOverview';
 import { classifyCadName, isMarkLayerName, layerRoleByName } from '../laser/layerRoles';
 import { nestSheetSuffix } from './nestSheetFiles';
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
@@ -5627,23 +5628,31 @@ export function buildSheetLocalExportDocument(
       });
       usedExtraLayers.add(NEST_SHEET_LABEL_LAYER);
     }
-    // Also place per-part name labels cleanly inside each part on NEST_LABELS
+    // Also place per-part name labels strictly inside each part on NEST_LABELS (shrinks, uses #N, or omits)
     const sheetByIdx = new Map(nestResult.sheets.map((s) => [s.sheetIndex, s]));
     for (const pl of pickedPlacements) {
       const sh = sheetByIdx.get(pl.sheetIndex);
       if (!sh || pl.previewOuter.length < 3) continue;
-      const anchor = computePartLabelPoint(pl.previewOuter, pl.previewHoles);
       const labelTxt = partDisplayName(pl.partId);
-      const textH = Math.max(mmToExportDoc(3), Math.min(Math.min(pl.width, pl.height) * 0.16, mmToExportDoc(16)));
+      const numTag = `#${(partIndexById.get(pl.partId) ?? 0) + 1}`;
+      const candidates = labelTxt !== numTag ? [labelTxt, numTag] : [numTag];
+      const maxH = Math.max(mmToExportDoc(3), Math.min(Math.min(pl.width, pl.height) * 0.22, mmToExportDoc(16)));
+      const minH = mmToExportDoc(2.2);
+      const fitted = fitPartLabelInContour(pl.previewOuter, pl.previewHoles, {
+        candidates,
+        maxFontSize: maxH,
+        minFontSize: minH,
+      });
+      if (!fitted) continue;
       extraEntities.push({
         ...baseProps,
         id: createId(),
         layer: NEST_SHEET_LABEL_LAYER,
         color: '#94a3b8',
         type: 'text',
-        position: { x: anchor.x + sh.originX + shiftX, y: anchor.y + sh.originY + shiftY },
-        text: labelTxt,
-        height: textH,
+        position: { x: fitted.x + sh.originX + shiftX, y: fitted.y + sh.originY + shiftY },
+        text: fitted.text,
+        height: fitted.fontSize,
         rotation: 0,
         align: 'center',
       });
