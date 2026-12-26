@@ -1911,6 +1911,17 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-col">
                   <ToolBtn cmd="DWGOUT" label={tr("Export DWG")} icon="SAVE" onClick={props.onExportDwg} />
                   <ToolBtn cmd="DXFOUT" label={tr("Export DXF")} icon="SAVE" onClick={props.onExportDxf} />
+                  {/* Laser-Heal (Preview): Illustrator → Laser with its plan, in the only two-button Output column, so it sits on the
+                      row of Laser Clean right beside it without widening Output (Suite 07 7.1 at 1280 px). Core unchanged. */}
+                  {feat('laser_heal') && (
+                    <ToolBtn
+                      cmd="LASERHEAL"
+                      label="Laser-Heal"
+                      icon="TRIM"
+                      onClick={() => props.onOpenDialog('aiToLaser')}
+                      title={tr("Laser-Heal: kerf-based action plan in Illustrator → Laser Studio — finds dust, gaps, micro-holes, double cuts, sharp corners and loose islands, then applies the fixes in one Undo step (LASERHEAL)")}
+                    />
+                  )}
                 </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="SAVE" hintCmd={null} label={tr("Save .f2d")} icon="SAVE" onClick={props.onSaveF2d} title={tr("Save native Desk2D .f2d project")} />

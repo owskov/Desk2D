@@ -68,6 +68,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A live **Sheet Overview** lists every sheet with material, thickness, sheet size, parts and counts, utilization, and scrap, groups identical sheets into one row (for example `3 × Sheet 1`), shows totals by material (sheet count, area, and parts), and highlights any unplaced parts separately. Click a row or use Arrow keys and Enter to view that sheet large.
   - **Export PDF** puts the same sheet overview and material totals on page 1 before the individual sheet pages, and **Export CSV** downloads the exact same overview with Excel-ready delimiters and decimal marks across all 13 UI languages.
   - Part labels in the preview, PDF, and DXF stay strictly inside their contour: labels shrink, fall back to a numbered key shown in the overview, or are omitted on tiny parts so text never runs outside the part or into a neighbor.
+- Laser-Heal (LASERHEAL, Preview, off by default): Output › Laser-Heal opens Illustrator → Laser Studio with an action plan for the cut width (kerf) you give. It finds dust, small gaps, micro-holes, double cuts, ultra-sharp corners and micro-notches, over-detailed curves, thin slits and loose islands, and shows how many it found for each rule, with a recommended value you can change. Click a count to zoom to the spot. Apply plan to drawing repairs what is ticked in one Undo step.
+- Illustrator → Laser Studio: after Apply with other files still open, the studio steps aside so you see the result. The island and size columns stay visible at 1280 px, and Previous/Next are greyed out when there is only one file.
 
 ### Changed
 
@@ -390,6 +392,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Angular tolerances and alternate-unit labels now match across display, export, and reopened drawings.** Angular dimensions with symmetrical, deviation, or limits tolerances now apply their tolerance values consistently in the displayed angular unit (degrees, degrees/minutes/seconds, gradians, or radians) with the angular precision and zero-suppression settings across screen, Properties, PDF, SVG, `.f2d`, DXF, and DWG. Alternate-unit labels with prefixes and suffixes (`DIMAPOST`) now display as written in the file, and DXF, DWG, and `.f2d` files saved by earlier versions with a leading space in the alternate-unit suffix no longer show stray `<>` markers.
 - The Smart Dimension and Dim Break tests now measure positions from the drawing's active dimension style instead of fixed old offsets, and load-sensitive performance tests now measure relative growth instead of fixed wall-clock limits.
 - **PDF plot windows and two-corner boxes now follow the mouse freely even when POLAR or ORTHO is on.** Dragging a window for PDF export, `RECTANG`, `PDFCLIP`, `XCLIP` or `IMAGECLIP` (rectangular) no longer snaps to a 45° square under POLAR or collapses onto an axis under ORTHO, while object snap on corners, typed coordinates and POLAR/ORTHO on directional commands work as before.
+- Illustrator → Laser: Target width now gives the finished part the width you typed, also when a clean-up step removes a stray stroke that made the drawing wider. Such a part could come out 37.5 mm wide instead of 150 mm.
+- Illustrator → Laser: a file you add to a drawing that already has lines now goes to the right of them instead of on top of them. Apply on the open drawing still keeps the part where it is.
+- Illustrator → Laser: the window no longer freezes for seconds on a large drawing while the studio checks for open ends and double paths. That check now runs in the background, next to the analysis, and gives the same result.
 
 ## [1.0.0-beta.38] - 2026-12-25
 

@@ -1079,6 +1079,30 @@
         "Filmy są te same co w Pomocy F1 w zakładce Filmy, więc wyszukiwanie tam też znajduje każdy film o poleceniu."
       ]
     },
+    "laser-heal": {
+      "title": "Laser-Heal — plan działań według szerokości cięcia w Studio Illustrator → Laser (LASERHEAL)",
+      "summary": "Funkcja Preview: plan działań według szerokości cięcia w Studio Illustrator → Laser, który wykrywa pył, małe przerwy, mikrootwory, podwójne cięcia, bardzo ostre narożniki, zbyt szczegółowe krzywe, cienkie szczeliny i luźne wyspy, pokazuje dla każdej reguły wykrycia, wartość zalecaną i twoją wartość oraz stosuje plan do rysunku w jednym kroku cofania.",
+      "keywords": [
+        "laserheal",
+        "heal",
+        "laser-heal",
+        "kerf",
+        "szerokość cięcia",
+        "pył",
+        "mikrootwór",
+        "nacięcie",
+        "plan"
+      ],
+      "steps": [
+        "Laser-Heal to funkcja Preview: włącz Ustawienia → Pokaż funkcje podglądu / eksperymentalne. Następnie otwórz Wyjście → Laser-Heal (pod Eksportuj DXF) lub Narzędzia → Illustrator → Laser albo wpisz LASERHEAL. Plan działań pojawia się w Studio Illustrator → Laser pod listą plików.",
+        "Przeczytaj plan działania Laser-Heal pod listą plików. Ustaw szerokość cięcia (kerf, zwykle 0,1–0,3 mm): każda reguła otrzymuje na jej podstawie zalecaną wartość. Każda reguła pokazuje liczbę wykrytych miejsc, zalecenie i Twoją wartość — odznacz regułę, aby ją pominąć, lub wpisz własną wartość. Rysunek jeszcze się nie zmienia.",
+        "Ustawienie wstępne zaznacza też odpowiednie reguły Laser-Heal; wartości przerw, krzywych i mostków edytuje się w planie.",
+        "Kliknij Zastosuj plan na rysunku, aby zastąpić aktywny obszar czystymi warstwami CUT/SCORE/ENGRAVE w jednym kroku cofania (Ctrl+Z) — widok przybliży się do wyniku. Dodany plik zostanie umieszczony obok istniejącego rysunku; przy kilku plikach studio usuwa się na bok, aby można było sprawdzić wynik, a Wróć przywraca partię. Albo kliknij Zapisz, aby wyeksportować gotowe do lasera DXF R12, DXF R2000 lub SVG 1:1 mm (pojedynczy plik lub ZIP wsadowy + raport CSV/JSON)."
+      ],
+      "tips": [
+        "Reguły Laser-Heal: usuń mikrokreski i pył, zamknij małe przerwy, usuń mikrootwory niemożliwe do wycięcia, usuń podwójne cięcia i nakładki, stęp ultraostre narożniki (< 20°) i mikronacięcia na konturach o prostych krawędziach, wygładź zbyt szczegółowe krzywe, zamień cienkie proste szczeliny na jedną linię SCORE i dodaj mostki szablonowe do luźnych wysp wewnętrznych. Kliknij liczbę w kolumnie Wykryto, aby przybliżyć miejsca."
+      ]
+    },
     "dxf-laser-cleanup": {
       "title": "Czyszczenie DXF pod laser — jeden rysunek lub partia (LASERCLEAN)",
       "summary": "Usuń tabelkę rysunkową, teksty, wymiary, linie gięcia, symbole pogłębień i gwintów, linie osiowe i kreskowania, aby została sama geometria cięcia — dla otwartego rysunku lub ponad 100 plików DXF/DWG z listą, notatkami i przeglądem przed/po jeszcze przed zapisem.",
