@@ -6675,7 +6675,10 @@ function prepareAiForLaserPass(
     cappedChanges.add(key);
     return true;
   };
+  /** Laser-Heal: paths removed after the loose ends were measured (a gap on one of them was not closed, it went). */
+  let removedAfterGaps: CadEntity[] | null = null;
   const pushRemoved = (e: CadEntity, sub: AiLaserChangeSub) => {
+    removedAfterGaps?.push(e);
     if (countIfCapped('removed', sub)) return;
     const bb = entityExactBBox(e, sampleTol);
     if (!bb) {
@@ -6898,6 +6901,7 @@ function prepareAiForLaserPass(
           Math.max(joinTol, options.closeMicroGapMm),
         )
       : [];
+  if (healEndGaps.length > 0) removedAfterGaps = [];
   if (cutOpen.length > 1 && joinTol > 0) {
     const jRes = joinOpenEntities(cutOpen, joinTol, curveSampleTol, options.closeMicroGapMm, options.joinToleranceMm);
     joinedSegments = jRes.joinedCount;
@@ -8449,8 +8453,16 @@ function prepareAiForLaserPass(
       const ep = entityEndpoints(e);
       if (ep) openEndsAfter.push(ep.start, ep.end);
     }
+    // A gap on a path that was then removed (duplicate, ignored) went with it: that rule counts it, not this one.
+    const removedPaths = (removedAfterGaps ?? []).map((e) => sampleEntityPoints(e, 0.05).pts);
+    const onRemoved = (g: HealEndGap) =>
+      removedPaths.some((pts) => {
+        for (let k = 0; k + 1 < pts.length; k++) if (pointToSegDist(g.mid, pts[k], pts[k + 1]).d <= g.d / 2 + LASER_JOIN_CONTACT_MM) return true;
+        return pts.length === 1 && dist(pts[0], g.mid) <= g.d / 2 + LASER_JOIN_CONTACT_MM;
+      });
     for (const g of closedEndGaps(healEndGaps, openEndsAfter, LASER_JOIN_CONTACT_MM)) {
       if (microGapSpots.some((m) => dist(m, g.mid) <= g.d / 2 + LASER_JOIN_CONTACT_MM)) continue;
+      if (onRemoved(g)) continue;
       gapsJoined++;
       pushChange({ kind: 'closed', sub: 'gap-join', at: g.mid, bbox: pointBox(g.mid, Math.max(g.d, 0.25) * 2) });
     }

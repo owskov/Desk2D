@@ -575,6 +575,30 @@ describe('Laser-Heal plan counts what the studio repairs (user test bank-f-002-0
     expect(off.allEntities).toHaveLength(2);
   });
 
+  it('gaps: two stray strokes a gap apart that are removed as dust are dust, not a closed gap (guard)', () => {
+    // A clean plate plus two 0.1 mm strokes 0.05 mm apart: together smaller than the dust size.
+    const doc = () => docWith([rect(0, 0, 120, 80), line(60, 40, 60.1, 40), line(60.15, 40, 60.25, 40)]);
+    const res = prepareAiForLaser(doc(), all);
+    expect(laserHealFindings(res).dust).toBeGreaterThan(0);
+    expect(res.allEntities).toHaveLength(1);
+    expect(laserHealFindings(res).gaps).toBe(0);
+    expect(res.preview.changes.some((c) => c.sub === 'gap-join')).toBe(false);
+  });
+
+  it('gaps: loose strokes joined and then removed as a duplicate are a duplicate, not a closed gap (council R5 prep)', () => {
+    // Two loose strokes 0.05 mm apart lying exactly on the plate's CUT edge: duplicates removal takes them away, so
+    // nothing is left at the gap to zoom to.
+    const doc = () => docWith([rect(0, 0, 120, 80), line(10, 0, 13, 0), line(13.05, 0, 16, 0)]);
+    const res = prepareAiForLaser(doc(), all);
+    expect(res.allEntities).toHaveLength(1);
+    expect(laserHealFindings(res).duplicates).toBe(1);
+    expect(laserHealFindings(res).gaps).toBe(0);
+    expect(res.preview.changes.some((c) => c.sub === 'gap-join')).toBe(false);
+    // A stroke joined onto a kept path across the same gap still counts.
+    const kept = prepareAiForLaser(docWith([rect(0, 0, 120, 80), line(30, 40, 50, 40), line(50.05, 40, 50.15, 40)]), all);
+    expect(laserHealFindings(kept).gaps).toBe(1);
+  });
+
   it('the duplicates rule acts the same whether the gap rule is on or off (council R4)', () => {
     // A plate of loose lines plus a second copy of one edge lying 0.02 mm beside it.
     const doc = () => docWith([line(0, 0, 120, 0), line(120, 0, 120, 80), line(120, 80, 0, 80), line(0, 80, 0, 0), line(0, 0.02, 120, 0.02)]);
