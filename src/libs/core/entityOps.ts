@@ -135,6 +135,7 @@ import {
   XrefEntity,
 } from './types';
 import { withDimDecimalSeparator, type DimDecimalSeparator } from './dimDecimalSeparator';
+import { isPartialArcExtent, transformArcExtent } from './radialArcExtent';
 import { getLayer, getLayerExactMap, isEntityLocked, isEntityVisible, layerColorAci, LINEWEIGHT_BYBLOCK, resolveEntityLinetype, resolveEntityLineweight } from './colors';
 import { layoutToleranceCell, parseToleranceCellTokens } from './gdtFrameText';
 import { xrefChildDoc } from './xrefLayers';
@@ -1148,6 +1149,7 @@ export function clipEntitiesToPolygon(
             const extraInside = (g.extraLines ?? []).every(([a, b]) => isSegmentFullyInsidePolygons(a, b, polys));
             const ext1Inside = !(g.ext1Start && g.ext1End) || isSegmentFullyInsidePolygons(g.ext1Start, g.ext1End, polys);
             const ext2Inside = !(g.ext2Start && g.ext2End) || isSegmentFullyInsidePolygons(g.ext2Start, g.ext2End, polys);
+            const arcExtInside = (g.arcExtensions ?? []).every((arc) => isArcFullyInsidePolygons({ ...arc, clockwise: false }, polys));
             const ticks = computeDimensionTicks(e, g, doc);
             const ticksInside = ticks.every((tk) =>
               tk.kind === 'archtick'
@@ -1160,7 +1162,7 @@ export function clipEntitiesToPolygon(
             const tpos = computeDimensionTextPos(g, th);
             const txtClip = clipTextToPolygons(tpos, g.label, th, g.textAngle, polys, 'center');
             const txtInside = Boolean(txtClip && !txtClip.trimmed);
-            if (mainInside && extraInside && ext1Inside && ext2Inside && ticksInside && txtInside) {
+            if (mainInside && extraInside && ext1Inside && ext2Inside && arcExtInside && ticksInside && txtInside) {
               out.push(e);
             } else {
               out.push(...clipEntitiesToPolygon(parts, clipPoly, doc));
@@ -2258,6 +2260,52 @@ export interface ComputedDimension {
   arrowsOutside?: boolean;
   /** No dimension line between the extension lines: the arrows are outside and the style draws none (DIMTOFL off). */
   dimLineHidden?: boolean;
+  /**
+   * Radius and diameter: thin extension arcs (counter-clockwise, on the measured circle) from the nearer end of the
+   * measured arc to an arrow that lies beyond it, as an extension line (maal-hjaelpebue-01).
+   */
+  arcExtensions?: Array<{ center: Point2D; radius: number; startAngle: number; endAngle: number }>;
+}
+
+/**
+ * The extension arc to each arrow of a radius or diameter that lies outside the arc it measures: on the same circle,
+ * from the arc's nearer end (DIMEXO away from it) the short way to the arrow and DIMEXE past it. None for a whole
+ * circle, an arrow on the arc, or an extension line the style turns off (DIMSE1 first arrow, DIMSE2 second).
+ */
+function radialArcExtensions(
+  dim: DimensionEntity,
+  ds: DimStyle,
+  sc: number,
+  radius: number,
+  arrows: Array<{ angle: number; off: boolean | undefined }>,
+): ComputedDimension['arcExtensions'] {
+  const ext = dim.arcExtent;
+  if (!isPartialArcExtent(ext) || !(radius > 1e-12) || !Number.isFinite(radius)) return undefined;
+  const sweep = arcSweepCCW(ext.start, ext.end);
+  const outside = Math.PI * 2 - sweep;
+  const gap = Math.max(0, ds.extOffset * sc) / radius;
+  const over = Math.max(0, ds.extExtend * sc) / radius;
+  // An arrow within this angle of the arc counts as on it.
+  const onTol = Math.max(1e-9, 1e-7 / radius);
+  const out: NonNullable<ComputedDimension['arcExtensions']> = [];
+  for (const { angle, off } of arrows) {
+    if (off) continue;
+    const rel = normalizeAngle(angle - ext.start);
+    const pastEnd = rel - sweep;
+    if (pastEnd <= onTol) continue;
+    const beforeStart = outside - pastEnd;
+    if (beforeStart <= onTol) continue;
+    const fromEnd = pastEnd <= beforeStart;
+    const reach = fromEnd ? pastEnd : beforeStart;
+    // An arrow closer to the arc than DIMEXO still gets its arc: the gap is at most half the way.
+    const gapHere = Math.min(gap, reach / 2);
+    // Never run onto the arc's other end.
+    const tail = Math.max(0, Math.min(over, outside - reach - gapHere));
+    out.push(fromEnd
+      ? { center: dim.p1, radius, startAngle: normalizeAngle(ext.end + gapHere), endAngle: normalizeAngle(ext.end + reach + tail) }
+      : { center: dim.p1, radius, startAngle: normalizeAngle(ext.start - reach - tail), endAngle: normalizeAngle(ext.start - gapHere) });
+  }
+  return out.length ? out : undefined;
 }
 
 /** Height of a dimension value's middle above the point it stands on, in text heights (baseline 0.35 + half its letters). */
@@ -3105,6 +3153,10 @@ export function computeDimensionGeometry(
       if (dist(dEnd, dim.textPos) > gap) leaderEnd = polarPoint(dim.textPos, gap, ang + Math.PI);
     }
     const jogPath = dim.dimType === 'jogged' && dim.jogPoint ? computeJoggedRadiusPath(dim, ds.arrowSize * sc) : undefined;
+    const arcExtensions = dim.dimType === 'jogged' ? undefined : radialArcExtensions(dim, ds, sc, r, [
+      { angle: ang, off: ds.suppressExt1 },
+      ...(dim.dimType === 'diameter' ? [{ angle: ang + Math.PI, off: ds.suppressExt2 }] : []),
+    ]);
     return {
       value: val,
       label,
@@ -3114,6 +3166,7 @@ export function computeDimensionGeometry(
       textAngle: 0,
       ...(leaderEnd ? { ext1Start: dEnd, ext1End: leaderEnd } : {}),
       ...(jogPath ? { jogPath } : {}),
+      ...(arcExtensions ? { arcExtensions } : {}),
     };
   }
 
@@ -4467,6 +4520,10 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       if (g.ext1End) pts.push(g.ext1End);
       if (g.ext2Start) pts.push(g.ext2Start);
       if (g.ext2End) pts.push(g.ext2End);
+      for (const arc of g.arcExtensions ?? []) {
+        const ab = bboxFromArc({ ...arc, clockwise: false });
+        if (isBBoxValid(ab)) pts.push({ x: ab.minX, y: ab.minY }, { x: ab.maxX, y: ab.maxY });
+      }
       if (g.arc) {
         const ab = bboxFromArc({ ...g.arc, clockwise: false });
         if (isBBoxValid(ab)) {
@@ -4762,6 +4819,8 @@ function dimensionDistanceParts(entity: DimensionEntity, p: Point2D, doc: CadDoc
     if (hasExtensionLines) ext = Math.min(ext, d2);
     else main = Math.min(main, d2);
   }
+  // The extension arc of a radius or diameter is an extension line: geometry right under it keeps the click.
+  for (const arc of g.arcExtensions ?? []) ext = Math.min(ext, closestPointOnArc(p, arc).dist);
   return { main, ext };
 }
 
@@ -5689,6 +5748,9 @@ export function entityMatchesBox(
       if (g.ext2Start && g.ext2End && segmentIntersectsRect(g.ext2Start, g.ext2End, box.minX, box.minY, box.maxX, box.maxY)) {
         return true;
       }
+      for (const arc of g.arcExtensions ?? []) {
+        if (arcIntersectsRect(arc.center, arc.radius, arc.startAngle, arc.endAngle, false, box.minX, box.minY, box.maxX, box.maxY)) return true;
+      }
       for (const tk of computeDimensionTicks(entity, g, doc)) {
         if (tk.kind === 'arrow') {
           if (loopsIntersectRect([tk.triangle], box)) return true;
@@ -6329,6 +6391,7 @@ export function rotateEntity<T extends CadEntity>(
       }
       // The origin and the UCS axes turn with the dimension, so the axis letter and the value stay.
       transformOrdinateFrame(e, rt, (a) => a + angleRad);
+      transformArcExtent(e, rt);
       if (e.assocRef2?.pointRole === 'rim') {
         e.assocRef2 = { ...e.assocRef2, angle: angleBetweenPoints(e.p1, e.p2) };
       }
@@ -6459,6 +6522,8 @@ export function scaleEntity<T extends CadEntity>(
       if (e.jogPoint) e.jogPoint = sc(e.jogPoint);
       if (e.breaks) e.breaks = e.breaks.map(sc);
       transformOrdinateFrame(e, sc);
+      // A negative factor turns the dimension half a turn; a positive one keeps the measured arc's angles.
+      if (f < 0) transformArcExtent(e, sc);
       break;
     case 'leader':
       e.points = e.points.map(sc);
@@ -6736,6 +6801,7 @@ export function mirrorEntity<T extends CadEntity>(
       }
       // The origin and the UCS X axis are mirrored too; the value has no sign, so it stays.
       transformOrdinateFrame(e, mr, mirrorAngle);
+      transformArcExtent(e, mr);
       if (e.assocRef2?.pointRole === 'rim') {
         e.assocRef2 = { ...e.assocRef2, angle: angleBetweenPoints(e.p1, e.p2) };
       }
@@ -7260,6 +7326,7 @@ function transformOwnEntityByMatrix(e: CadEntity, m: Matrix2D, doc?: Pick<CadDoc
         e.p3 = tmp;
       }
       transformOrdinateFrame(e, tx, (a) => Math.atan2(m.b * Math.cos(a) + m.d * Math.sin(a), m.a * Math.cos(a) + m.c * Math.sin(a)));
+      transformArcExtent(e, tx);
       if (e.assocRef2?.pointRole === 'rim') {
         e.assocRef2 = { ...e.assocRef2, angle: angleBetweenPoints(e.p1, e.p2) };
       }
@@ -8012,6 +8079,10 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
     }
     if (g.ext2Start && g.ext2End) {
       out.push({ ...style, id: createId(), type: 'line', p1: g.ext2Start, p2: g.ext2End });
+    }
+    // The extension arc of a radius or diameter (maal-hjaelpebue-01): an arc, as in other CAD programs.
+    for (const arc of g.arcExtensions ?? []) {
+      out.push({ ...style, id: createId(), type: 'arc', center: { ...arc.center }, radius: arc.radius, startAngle: arc.startAngle, endAngle: arc.endAngle, clockwise: false });
     }
     out.push({
       ...style,

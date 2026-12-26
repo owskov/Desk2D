@@ -645,7 +645,8 @@
         "In DIMSTYLE kies je bij ‘Als de waarde wordt verplaatst’ wat er gebeurt: ‘De maatlijn volgt de waarde’, ‘Een lijn leidt naar de waarde’ of ‘De waarde staat alleen, zonder lijn’. ‘Opslaan & instellen als actieve maatstijl’ gebruikt de keuze voor alle maten met die stijl. Dit geldt ook voor waarden die geen ruimte hebben tussen de hulplijnen en vanzelf buiten staan.",
         "Wil je de waarde terug in het midden van de maatlijn, selecteer dan de maat en kies ‘Waarde terugzetten’ in Eigenschappen.",
         "Is er te weinig ruimte tussen de hulplijnen, dan gaan de pijlen vanzelf naar buiten, en de waarde ook als die niet past. Maten met ruimte zien eruit als voorheen.",
-        "De waarde blijft waar je hem zette als je opslaat als DXF of DWG en het bestand weer opent, in PDF en SVG, en na MOVE, ROTATE, SCALE, MIRROR, STRETCH en ongedaan maken."
+        "De waarde blijft waar je hem zette als je opslaat als DXF of DWG en het bestand weer opent, in PDF en SVG, en na MOVE, ROTATE, SCALE, MIRROR, STRETCH en ongedaan maken.",
+        "Een straal- of diametermaat waarvan de pijl voorbij het einde van de boog ligt, krijgt een dunne hulpboog van het dichtstbijzijnde booguiteinde naar de pijl, zodat u ziet wat er gemeten is. Hij volgt de hulplijnen van de maatstijl en wordt met de maat afgedrukt en opgeslagen."
       ]
     },
     "parametric-constraints": {

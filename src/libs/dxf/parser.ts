@@ -1,5 +1,6 @@
 import { DESK2D_TEXT_CAP_APPID, dxfFactorToLineSpacing, estimateTextWidth, mtextLinePitch, restoreLegacyDesk2dMTextSpacing, TEXT_CHAR_WIDTH } from '@core/textMetrics';
 import { importedFont } from '@core/cadExchange';
+import { ARC_EXTENT_XDATA_TAG, parseArcExtentXdata } from '@core/radialArcExtent';
 import { applyOwnTitleBlockDefault } from '@core/titleBlockDetect';
 import { parseBlockPinsXdata, parseBlockUnitsXdata, parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
 import { parseXrefFileMeta, restoreXrefsFromBlocks, XREF_LAYER_SEPARATOR, type XrefFileMeta } from '@core/xrefExchange';
@@ -1206,6 +1207,8 @@ const DSTYLE_OVERRIDE_FIELDS: Record<number, NumericDimOverride> = {
   45: 'roundOff', // DIMRND
   47: 'toleranceUpper', // DIMTP
   48: 'toleranceLower', // DIMTM
+  75: 'suppressExt1', // DIMSE1
+  76: 'suppressExt2', // DIMSE2
   78: 'zeroSuppression', // DIMZIN
   79: 'angularZeroSuppression', // DIMAZIN
   143: 'altScale', // DIMALTF
@@ -1251,6 +1254,8 @@ function dstyleOverrideValue(field: NumericDimOverride, raw: string): DimStyleOv
     case 'linearFactor':
       return Math.abs(v) > 1e-9 ? v : undefined;
     case 'altUnits':
+    case 'suppressExt1':
+    case 'suppressExt2':
       return v === 0 ? false : v === 1 ? true : undefined;
     case 'precision':
     case 'tolerancePrecision':
@@ -2383,6 +2388,11 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       // A value the user moved (flag 128): group 11 is its place (maal-tekst-udenfor-01).
       const moved = (rawFlags & 128) !== 0 && hasCode(11) ? { userTextPos: { x: num(11), y: num(21) } } : {};
 
+      // The arc a Desk2D radius or diameter measured (DESK2D ARC_EXT), for its extension arc (maal-hjaelpebue-01).
+      const arcXdata = dimKind === 3 || dimKind === 4 ? desk2dXdata(pairs) : null;
+      const arcExtent = arcXdata?.tag === ARC_EXTENT_XDATA_TAG ? parseArcExtentXdata(arcXdata.strings) : undefined;
+      const arcExtra = arcExtent ? { arcExtent } : {};
+
       if (dimKind === 3) {
         // AutoCAD DXF kind 3 (Diameter): group 10 and group 15 are opposite rim points!
         const pt10 = { x: num(10), y: num(20) };
@@ -2394,6 +2404,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
           type: 'dimension',
           dimType: 'diameter',
           ...(num(40, 0) > 0 ? { diameterLeader: true } : {}),
+          ...arcExtra,
           p1: center,
           p2: pt15,
           textPos: hasCode(11) ? { x: num(11), y: num(21) } : pt15,
@@ -2407,6 +2418,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
           ...dimExtra,
           type: 'dimension',
           dimType: 'radius',
+          ...arcExtra,
           p1: { x: num(10), y: num(20) },
           p2: { x: num(15), y: num(25) },
           textPos: hasCode(11) ? { x: num(11), y: num(21) } : { x: num(15), y: num(25) },
@@ -4099,6 +4111,10 @@ function* parseDxfCore(
               } else if (p.code === 48) {
                 const v = parseFloat(p.value);
                 if (Number.isFinite(v)) dsTm = v;
+              } else if (p.code === 75 || p.code === 76) {
+                // DIMSE1 / DIMSE2: extension line off (the extension arc of a radius or diameter, maal-hjaelpebue-01).
+                // Only "off" is kept: missing means drawn, as every Desk2D style.
+                if (parseInt(p.value, 10) === 1) ds[p.code === 75 ? 'suppressExt1' : 'suppressExt2'] = true;
               } else if (p.code === 71) {
                 dsTol = parseInt(p.value, 10) || 0;
               } else if (p.code === 72) {

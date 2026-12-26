@@ -594,7 +594,8 @@
         "DIMSTYLE içindeki “Değer taşındığında” ne olacağını seçer: “Ölçü çizgisi değeri izler”, “Bir çizgi değere gider” veya “Değer tek başına durur, çizgi olmadan”. “Kaydet ve etkin ölçü stili yap” seçimi o stildeki tüm ölçülere uygular. Bu, uzatma çizgileri arasında yeri olmayan ve kendiliğinden dışarıda duran değerler için de geçerlidir.",
         "Değeri ölçü çizgisinin ortasına geri koymak için ölçüyü seçin ve Özellikler’de “Değeri yerine koy”u seçin.",
         "Uzatma çizgileri arasında yeterli yer yoksa oklar kendiliğinden dışarı çıkar; değer sığmazsa o da çıkar. Yeri olan ölçüler eskisi gibi görünür.",
-        "Değer, DXF veya DWG olarak kaydedip dosyayı yeniden açtığınızda, PDF ve SVG’de ve MOVE, ROTATE, SCALE, MIRROR, STRETCH ve geri alma sonrasında koyduğunuz yerde kalır."
+        "Değer, DXF veya DWG olarak kaydedip dosyayı yeniden açtığınızda, PDF ve SVG’de ve MOVE, ROTATE, SCALE, MIRROR, STRETCH ve geri alma sonrasında koyduğunuz yerde kalır.",
+        "Oku yayın ucunun ötesinde kalan bir yarıçap veya çap ölçüsü, yayın yakın ucundan oka kadar ince bir yardımcı yay alır; böylece neyin ölçüldüğü görülür. Ölçü stilinin uzatma çizgilerine uyar ve ölçüyle birlikte yazdırılır ve kaydedilir."
       ]
     },
     "parametric-constraints": {

@@ -1,6 +1,7 @@
 import { toleranceFrameText, toleranceStyleName } from '@core/gdtFrameText';
 import { DESK2D_TEXT_CAP_APPID, leaderTextOrigin, lineSpacingToDxfFactor, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline } from '@core/textMetrics';
 import { resolveTableNameCase } from '@core/tableNames';
+import { arcExtentXdataStrings } from '@core/radialArcExtent';
 import { formatUi, trBi, tUi, type AppLanguage } from '@core/i18n';
 import { describeTitleFieldIssue, isStoredUserSheetTitle, titleFieldIssues, withFileTitleBlocks } from '@core/titleBlockFile';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
@@ -1122,6 +1123,8 @@ const DSTYLE_OVERRIDE_CODES: ReadonlyArray<
   ['roundOff', 45, 1040], // DIMRND
   ['toleranceUpper', 47, 1040], // DIMTP
   ['toleranceLower', 48, 1040], // DIMTM
+  ['suppressExt1', 75, 1070], // DIMSE1
+  ['suppressExt2', 76, 1070], // DIMSE2
   ['zeroSuppression', 78, 1070], // DIMZIN
   ['angularZeroSuppression', 79, 1070], // DIMAZIN
   ['altScale', 143, 1040], // DIMALTF
@@ -1190,6 +1193,12 @@ function writeDimensionDstyleXdata(b: DxfBuilder, e: DimensionEntity): void {
   if (e.dimType === 'ordinate' && !e.ordinatePlain) {
     b.pair(1001, DESK2D_APPID);
     b.pair(1000, 'ORD_PREFIX');
+  }
+  // The arc a radius or diameter measures, so Desk2D draws its extension arc again after opening (maal-hjaelpebue-01).
+  const arcExt = arcExtentXdataStrings(e);
+  if (arcExt) {
+    b.pair(1001, DESK2D_APPID);
+    for (const v of arcExt) b.pair(1000, v);
   }
 }
 
@@ -1471,6 +1480,22 @@ function emitDimensionPrimitives(
   }
   if (g.ext1Start && g.ext1End) emitDxfLine(b, e, g.ext1Start, g.ext1End, activeClips, ownerHandle, inPaperSpace);
   if (g.ext2Start && g.ext2End) emitDxfLine(b, e, g.ext2Start, g.ext2End, activeClips, ownerHandle, inPaperSpace);
+  // The extension arc of a radius or diameter beyond its arc: a true ARC in the dimension's block, so every program
+  // shows it (maal-hjaelpebue-01).
+  for (const arc of g.arcExtensions ?? []) {
+    for (const part of isClipped ? clipArcToPolygons(arc, activeClips) : [arc]) {
+      b.pair(0, 'ARC');
+      writeCommonProps(b, e, ownerHandle, inPaperSpace);
+      b.pair(100, 'AcDbCircle');
+      b.pair(10, arc.center.x);
+      b.pair(20, arc.center.y);
+      b.pair(30, 0);
+      b.pair(40, arc.radius);
+      b.pair(100, 'AcDbArc');
+      b.pair(50, ((part.startAngle * RAD2DEG) % 360 + 360) % 360);
+      b.pair(51, ((part.endAngle * RAD2DEG) % 360 + 360) % 360);
+    }
+  }
   emitDxfText(b, e, computeDimensionTextPos(g, th), th, g.label, g.textAngle, activeClips, ownerHandle, 'center', inPaperSpace);
 }
 
@@ -3642,6 +3667,8 @@ function* buildDxfSteps(
     b.pair(48, ds.toleranceLower ?? ds.toleranceUpper ?? 0);
     b.pair(71, dsTol ? 1 : 0);
     b.pair(72, dsLim ? 1 : 0);
+    if (ds.suppressExt1) b.pair(75, 1); // DIMSE1
+    if (ds.suppressExt2) b.pair(76, 1); // DIMSE2
     if (ds.zeroSuppression) b.pair(78, ds.zeroSuppression);
     if (ds.angularZeroSuppression) b.pair(79, ds.angularZeroSuppression);
     b.pair(140, ds.textHeight);

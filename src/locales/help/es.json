@@ -601,7 +601,8 @@
         "En DIMSTYLE, «Cuando se mueve el valor» elige qué ocurre: «La línea de cota sigue al valor», «Una línea lleva hasta el valor» o «El valor queda solo, sin línea». «Guardar y definir estilo de cota actual» aplica la elección a todas las cotas con ese estilo. También vale para los valores que no caben entre las líneas de referencia y quedan fuera por sí solos.",
         "Para devolver el valor al centro de la línea de cota, seleccione la cota y elija «Devolver el valor a su sitio» en Propiedades.",
         "Si hay poco espacio entre las líneas de referencia, las flechas salen fuera por sí solas, y el valor también si no cabe. Las cotas con espacio se ven como antes.",
-        "El valor se queda donde lo puso al guardar como DXF o DWG y abrir el archivo de nuevo, en PDF y SVG, y después de MOVE, ROTATE, SCALE, MIRROR, STRETCH y deshacer."
+        "El valor se queda donde lo puso al guardar como DXF o DWG y abrir el archivo de nuevo, en PDF y SVG, y después de MOVE, ROTATE, SCALE, MIRROR, STRETCH y deshacer.",
+        "Una cota de radio o diámetro cuya flecha queda más allá del extremo de su arco recibe un arco auxiliar fino desde el extremo más cercano del arco hasta la flecha, para que usted vea qué se mide. Sigue las líneas auxiliares del estilo de cota y se imprime y guarda con la cota."
       ]
     },
     "parametric-constraints": {

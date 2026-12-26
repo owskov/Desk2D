@@ -201,6 +201,12 @@ export interface DimStyle {
   textInside?: boolean;
   /** Draw the dimension line between the extension lines also when the arrows are outside (DIMTOFL / group 172). Missing = yes. */
   lineInside?: boolean;
+  /**
+   * First / second extension line off (DIMSE1 / DIMSE2, groups 75 / 76). Missing = drawn. Desk2D uses them for the
+   * extension arc of a radius or diameter (first arrow / second arrow) and writes them back unchanged.
+   */
+  suppressExt1?: boolean;
+  suppressExt2?: boolean;
 }
 
 /** DimStyle fields a single dimension may override (`ACAD`/`DSTYLE` XDATA). */
@@ -220,6 +226,8 @@ export type DimStyleOverrides = Partial<
     | 'fit'
     | 'textInside'
     | 'lineInside'
+    | 'suppressExt1'
+    | 'suppressExt2'
     | 'decimalSeparator'
     | 'toleranceMode'
     | 'toleranceUpper'
@@ -825,6 +833,12 @@ export interface DimensionEntity extends BaseEntity {
   dstyleUnmapped?: Array<[number, number, string]>;
   /** Draw the diameter's radial extension to its external label. */
   diameterLeader?: boolean;
+  /**
+   * Radius and diameter: the arc it measures, as counter-clockwise start and end angles in radians around `p1`.
+   * An arrow outside this arc gets a thin extension arc from the arc's nearer end (maal-hjaelpebue-01). Missing for a
+   * whole circle and for dimensions whose arc is not known (received files).
+   */
+  arcExtent?: { start: number; end: number };
   styleName?: string;
   /** Jog center / bend point for DIMJOGGED / DIMJOGLINE */
   jogPoint?: Point2D;

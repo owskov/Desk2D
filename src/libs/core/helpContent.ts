@@ -473,6 +473,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'To put the value back in the middle of the dimension line, select the dimension and choose Put value back in place in Properties.',
       'When there is too little room between the extension lines, the arrows go outside by themselves, and the value too if it does not fit. Dimensions with room look as before.',
       'The value stays where you put it when you save as DXF or DWG and open the file again, in PDF and SVG, and after MOVE, ROTATE, SCALE, MIRROR, STRETCH and undo.',
+      'A radius or diameter whose arrow lies beyond the end of its arc gets a thin extension arc from the arc\'s nearer end to the arrow, so you can see what is measured. It follows the extension lines of the dimension style and is printed and saved with the dimension.',
     ],
     relatedCommands: ['DIMSTYLE', 'DIMLINEAR', 'DIMALIGNED', 'DIMANGULAR', 'DIMARC', 'PROPERTIES'],
   },

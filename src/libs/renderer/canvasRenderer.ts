@@ -3203,6 +3203,15 @@ function drawEntity(
         ctx.lineTo(b.x, b.y);
         ctx.stroke();
       }
+      // The extension arc of a radius or diameter beyond its arc, drawn as an extension line (maal-hjaelpebue-01).
+      if (!hasBreaks && g.arcExtensions) {
+        for (const arc of g.arcExtensions) {
+          const c = toScreen(arc.center);
+          ctx.beginPath();
+          ctx.arc(c.x, c.y, arc.radius * zoom, -arc.startAngle, -arc.endAngle, true);
+          ctx.stroke();
+        }
+      }
 
       const drawResolvedTicks = () => {
         for (const tk of computeDimensionTicks(entity, g, doc)) {

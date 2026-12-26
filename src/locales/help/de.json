@@ -638,7 +638,8 @@
         "In DIMSTYLE legt „Wenn der Maßtext verschoben wird“ fest, was geschieht: „Die Maßlinie folgt dem Maßtext“, „Eine Linie führt zum Maßtext“ oder „Der Maßtext steht allein, ohne Linie“. „Speichern & als aktuellen Bemaßungsstil festlegen“ verwendet die Wahl für alle Bemaßungen mit diesem Stil. Das gilt auch für Maßtexte, die zwischen den Hilfslinien keinen Platz haben und von selbst außen stehen.",
         "Um den Maßtext wieder in die Mitte der Maßlinie zu setzen, wählen Sie die Bemaßung aus und wählen Sie in den Eigenschaften „Maßtext zurücksetzen“.",
         "Ist zwischen den Hilfslinien zu wenig Platz, gehen die Pfeile von selbst nach außen, und der Maßtext ebenfalls, wenn er nicht hineinpasst. Bemaßungen mit genug Platz sehen aus wie zuvor.",
-        "Der Maßtext bleibt, wo Sie ihn hingesetzt haben, wenn Sie als DXF oder DWG speichern und die Datei wieder öffnen, in PDF und SVG und nach MOVE, ROTATE, SCALE, MIRROR, STRETCH und Rückgängig."
+        "Der Maßtext bleibt, wo Sie ihn hingesetzt haben, wenn Sie als DXF oder DWG speichern und die Datei wieder öffnen, in PDF und SVG und nach MOVE, ROTATE, SCALE, MIRROR, STRETCH und Rückgängig.",
+        "Ein Radius- oder Durchmessermaß, dessen Pfeil über das Ende seines Bogens hinausreicht, erhält einen dünnen Hilfsbogen vom näheren Bogenende bis zum Pfeil, damit Sie sehen, was gemessen wird. Er folgt den Hilfslinien des Bemaßungsstils und wird mit dem Maß gedruckt und gespeichert."
       ]
     },
     "parametric-constraints": {

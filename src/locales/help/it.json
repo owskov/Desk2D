@@ -594,7 +594,8 @@
         "In DIMSTYLE, «Quando il valore viene spostato» sceglie cosa succede: «La linea di quota segue il valore», «Una linea porta al valore» o «Il valore resta da solo, senza linea». «Salva e imposta stile di quota corrente» usa la scelta per tutte le quote con quello stile. Vale anche per i valori che non hanno spazio tra le linee di estensione e vanno fuori da soli.",
         "Per rimettere il valore al centro della linea di quota, seleziona la quota e scegli «Rimetti il valore al suo posto» in Proprietà.",
         "Se c’è poco spazio tra le linee di estensione, le frecce vanno fuori da sole, e anche il valore se non ci sta. Le quote con spazio restano come prima.",
-        "Il valore resta dove l’hai messo quando salvi in DXF o DWG e riapri il file, in PDF e SVG, e dopo MOVE, ROTATE, SCALE, MIRROR, STRETCH e annulla."
+        "Il valore resta dove l’hai messo quando salvi in DXF o DWG e riapri il file, in PDF e SVG, e dopo MOVE, ROTATE, SCALE, MIRROR, STRETCH e annulla.",
+        "Una quota di raggio o diametro la cui freccia si trova oltre l’estremità del suo arco riceve un sottile arco di estensione dall’estremità più vicina dell’arco fino alla freccia, così si vede che cosa viene misurato. Segue le linee di estensione dello stile di quota e viene stampato e salvato con la quota."
       ]
     },
     "parametric-constraints": {

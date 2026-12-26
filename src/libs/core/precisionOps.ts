@@ -241,11 +241,12 @@ function selectionGeometry(entity: CadEntity, doc: CadDocument): SelectionGeomet
       for (const path of entity.extraLeaders ?? []) addPath(path);
       break;
     case 'dimension': {
-      const { arc, dimLineStart, dimLineEnd, ext1Start, ext1End, ext2Start, ext2End, textPoint } = computeDimensionGeometry(entity, doc);
+      const { arc, dimLineStart, dimLineEnd, ext1Start, ext1End, ext2Start, ext2End, textPoint, arcExtensions } = computeDimensionGeometry(entity, doc);
       if (arc) curves.push({ ...arc, kind: 'arc' });
       else addPath([dimLineStart, dimLineEnd]);
       if (ext1Start && ext1End) addPath([ext1Start, ext1End]);
       if (ext2Start && ext2End) addPath([ext2Start, ext2End]);
+      for (const ext of arcExtensions ?? []) curves.push({ ...ext, kind: 'arc' });
       points.push(textPoint);
       break;
     }

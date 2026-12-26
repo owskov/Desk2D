@@ -675,6 +675,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
     }
     if (g.ext1Start && g.ext1End) writeLine(layerIdx, g.ext1Start, g.ext1End);
     if (g.ext2Start && g.ext2End) writeLine(layerIdx, g.ext2Start, g.ext2End);
+    for (const arc of g.arcExtensions ?? []) writeArc(layerIdx, arc.center, arc.radius, arc.startAngle, arc.endAngle);
     writeText(layerIdx, computeDimensionTextPos(g, th), th, g.label, g.textAngle, 'center');
   };
 

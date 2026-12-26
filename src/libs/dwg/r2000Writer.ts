@@ -3,6 +3,7 @@ import { resolveTableNameCase } from '@core/tableNames';
 import { isMutantActive } from '@core/testHooks';
 import { filledTitleFields, isDesk2dTitleBlock, sheetFieldsForFile, titleFieldIssues, withFileTitleBlocks, type TitleFieldIssue } from '@core/titleBlockFile';
 import { originalFont } from '@core/cadExchange';
+import { arcExtentXdataStrings } from '@core/radialArcExtent';
 import { freeFieldDef } from '@core/blockFieldEntry';
 import { groupsToWrite, orderGroupHandles } from '@core/drawingGroups';
 import { isAssociativeDim, planDimensionAssociations, writtenAsFileDimension } from '@core/dimensionAssociation';
@@ -2059,6 +2060,9 @@ class R2000Builder {
     const dstyle = dstyleEed(this.H_APPID_ACAD, dimensionDstyleEntries(e));
     if (dstyle) eeds.push(dstyle);
     if (e.dimType === 'ordinate' && !e.ordinatePlain) eeds.push(eedStrings(this.H_APPID_DESK2D, ['ORD_PREFIX']));
+    // The arc a radius or diameter measures, so Desk2D draws its extension arc again after opening (maal-hjaelpebue-01).
+    const arcExt = arcExtentXdataStrings(e);
+    if (arcExt) eeds.push(eedStrings(this.H_APPID_DESK2D, arcExt));
     // A moved value keeps its place (maal-tekst-udenfor-01).
     const userPlaced = !!e.userTextPos && (e.dimType === 'linear' || e.dimType === 'aligned' || e.dimType === 'angular');
     out.push({
@@ -2633,8 +2637,8 @@ class R2000Builder {
     w.B(tolMode === 'limits' ? 1 : 0); // DIMLIM
     w.B(0); // DIMTIH
     w.B(0); // DIMTOH
-    w.B(0); // DIMSE1
-    w.B(0); // DIMSE2
+    w.B(ds.suppressExt1 ? 1 : 0); // DIMSE1
+    w.B(ds.suppressExt2 ? 1 : 0); // DIMSE2
     w.BS(1); // DIMTAD
     // DIMZIN as Desk2D shows it (unset = 0: "100.00"), so the dimensions read the same in every program and after reopening.
     w.BS(ds.zeroSuppression ?? 0); // DIMZIN

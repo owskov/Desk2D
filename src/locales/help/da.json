@@ -638,7 +638,8 @@
         "I DIMSTYLE vælger »Når måltallet flyttes«, hvad der sker: »Mållinjen følger med tallet«, »En linje fører hen til tallet« eller »Tallet står alene, uden linje«. »Gem & gør målsætningsstil aktuel« bruger valget på alle mål med den stil. Det gælder også tal, der ikke har plads mellem hjælpelinjerne og selv står udenfor.",
         "Vil du have tallet tilbage midt på mållinjen, så markér målet og vælg »Sæt tallet tilbage på plads« i Egenskaber.",
         "Er der for lidt plads mellem hjælpelinjerne, går pilene selv udenfor, og tallet med, hvis det ikke kan være der. Mål med plads ser ud som før.",
-        "Tallet bliver, hvor du satte det, når du gemmer som DXF eller DWG og åbner filen igen, i PDF og SVG og efter MOVE, ROTATE, SCALE, MIRROR, STRETCH og fortryd."
+        "Tallet bliver, hvor du satte det, når du gemmer som DXF eller DWG og åbner filen igen, i PDF og SVG og efter MOVE, ROTATE, SCALE, MIRROR, STRETCH og fortryd.",
+        "Et radius- eller diametermål, hvis pil ligger ud over buens ende, får en tynd hjælpebue fra buens nærmeste ende hen til pilen, så man kan se, hvad der er målt. Den følger målstilens hjælpelinjer og kommer med, når målet udskrives og gemmes."
       ]
     },
     "parametric-constraints": {

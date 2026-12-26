@@ -761,6 +761,16 @@ function renderEntitySvg(
       if (!hasBreaks && g.ext2Start && g.ext2End) {
         parts.push(`<line x1="${fmt(g.ext2Start.x)}" y1="${Y(g.ext2Start.y)}" x2="${fmt(g.ext2End.x)}" y2="${Y(g.ext2End.y)}" ${strokeAttrs}/>`);
       }
+      // The extension arc of a radius or diameter beyond its arc (maal-hjaelpebue-01).
+      // One true SVG arc each (CCW in the drawing = sweep flag 0 with Y inverted).
+      if (!hasBreaks) {
+        for (const arc of g.arcExtensions ?? []) {
+          const a = polarPoint(arc.center, arc.radius, arc.startAngle);
+          const z = polarPoint(arc.center, arc.radius, arc.endAngle);
+          const large = arcSweepCCW(arc.startAngle, arc.endAngle) > Math.PI ? 1 : 0;
+          parts.push(`<path d="M ${fmt(a.x)} ${Y(a.y)} A ${fmt(arc.radius)} ${fmt(arc.radius)} 0 ${large} 0 ${fmt(z.x)} ${Y(z.y)}" ${strokeAttrs}/>`);
+        }
+      }
       const rotDeg = -(g.textAngle * RAD2DEG);
       if (wrappedLines.some(ln => ln.includes(ARC_LENGTH_SYMBOL))) {
         const rows = wrappedLines.length ? wrappedLines : [g.label];

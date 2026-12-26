@@ -20,6 +20,8 @@ function dimensionStrokes(g: Geometry): Stroke[] {
     ...(g.ext2Start && g.ext2End ? [{ kind: 'segment' as const, p1: g.ext2Start, p2: g.ext2End }] : []),
     // The dimension line continued to its value, arrow tails and leaders (maal-tekst-udenfor-01).
     ...(g.extraLines ?? []).map(([p1, p2]) => ({ kind: 'segment' as const, p1, p2 })),
+    // The extension arc of a radius or diameter beyond its arc (maal-hjaelpebue-01).
+    ...(g.arcExtensions ?? []).map((arc) => ({ kind: 'arc' as const, ...arc })),
   ];
 }
 
