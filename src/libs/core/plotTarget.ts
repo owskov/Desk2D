@@ -5,7 +5,7 @@
  * Pure functions only (no DOM, no React, no export-layer dependencies).
  */
 import { type AppLanguage, trUi } from './i18n';
-import { docUnitToMm, paperLayoutsForPublishing, paperSheetSizeMm, viewportScalesSummary } from './paperSheet';
+import { docUnitToMm, isPristineDefaultLayout, paperLayoutsForPublishing, paperSheetSizeMm, viewportScalesSummary } from './paperSheet';
 import type { CadDocument, LayoutConfig, PlotAreaChoice } from './types';
 
 export const MODEL_PLOT_SOURCE_ID = 'model' as const;
@@ -185,4 +185,20 @@ export function assessTiledSheetGrid(
     hardLimit: TILED_SHEET_MAX_LIMIT,
     singleSheetScale,
   };
+}
+
+/** Paper and print sizes in the PDF dialog: inches for inch and feet drawings, otherwise millimetres (pdf-tommer-papir). */
+export function plotPaperUnit(doc: Pick<CadDocument, 'settings'>): 'in' | 'mm' {
+  return doc.settings.units === 'in' || doc.settings.units === 'ft' ? 'in' : 'mm';
+}
+
+/**
+ * True when the PDF dialog may suggest Letter or Tabloid instead of the sheet's paper: an inch or feet drawing
+ * whose sheet is still Desk2D's untouched automatic first sheet on ArchD (also behind Model). A sheet the user
+ * set up keeps its paper; a remembered choice is applied over the suggestion by the dialog.
+ */
+export function takesInchPaperSuggestion(doc: CadDocument, base: LayoutConfig): boolean {
+  if (plotPaperUnit(doc) !== 'in' || base.paperSize !== 'ArchD') return false;
+  const sheet = isPureModelLayout(base) ? paperLayoutsForPublishing(doc)[0] : base;
+  return Boolean(sheet) && sheet.paperSize === 'ArchD' && isPristineDefaultLayout(sheet);
 }

@@ -1,4 +1,4 @@
-import { PAPER_SIZES_MM, plotExtents, resolvePlotArea, type CadDocument, type LayoutConfig, type PaperSizeName, type PlotAreaChoice } from '@core/index';
+import { getActiveAnnotationScale, PAPER_SIZES_MM, plotExtents, resolvePlotArea, type CadDocument, type LayoutConfig, type PaperSizeName, type PlotAreaChoice } from '@core/index';
 import { layoutModelWindowPt, modelPlotExtents, PDF_PT_PER_MM, unitToMm } from './multiPagePdf';
 
 // Before a sheet is exported at a fixed scale: does the drawing fit inside the border and above the
@@ -100,4 +100,29 @@ export function checkSheetFit(
     larger,
     scale,
   };
+}
+
+/**
+ * pdf-tommer-papir: the first sheet the PDF dialog suggests for an inch drawing that has no paper of its own yet.
+ * Letter when the drawing fits on it at its fixed scale (or the drawing's own scale, 1:1 in the inch template, when the page is fitted),
+ * otherwise Tabloid (ANSI B); never the large ArchD of Desk2D's automatic first sheet. The current
+ * orientation is tried first. A chosen or saved paper size is decided by the caller and always wins.
+ */
+export function suggestInchPaper(
+  doc: CadDocument,
+  layout: SheetChoice,
+  extents?: Extents | null,
+): { paperSize: PaperSizeName; orientation: 'portrait' | 'landscape' } {
+  const ext = extents !== undefined ? extents : modelPlotExtents(doc);
+  const other: 'portrait' | 'landscape' = layout.orientation === 'landscape' ? 'portrait' : 'landscape';
+  const scale = layout.scale > 0 ? layout.scale : getActiveAnnotationScale(doc);
+  if (ext) {
+    for (const paperSize of ['Letter', 'ANSI B'] as const) {
+      for (const orientation of [layout.orientation, other]) {
+        if (fits(ext, unitToMm(doc), { ...layout, scale, paperSize, orientation })) return { paperSize, orientation };
+      }
+    }
+    return { paperSize: 'ANSI B', orientation: layout.orientation };
+  }
+  return { paperSize: 'Letter', orientation: layout.orientation };
 }
