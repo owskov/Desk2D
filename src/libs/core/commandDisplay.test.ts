@@ -187,7 +187,8 @@ describe('Array undo log', () => {
         expect(shown).not.toMatch(/[{}]/);
       }
     }
-    expect(commandHistoryLine('UNDO: Move', 'da')).toBe('Fortrudt: Move');
+    expect(commandHistoryLine('UNDO: Move', 'da')).toBe('Fortrudt: Flyt');
+    expect(commandHistoryLine('UNDO: Custom macro', 'da')).toBe('Fortrudt: Custom macro');
     expect(commandHistoryLine('> UNDO: Polar Array (8 items)', 'da')).toBe('> UNDO: Polar Array (8 items)');
   });
 });
