@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "515e160164e2e7c205d8a4a482259dc2a7894b4f3a7dc8eefd3851278574cfcb",
-    "featureRegistry.ts": "6be1d29335bf105d53480be7e9e39ea79176d882dc733989994af6c8a7ea1d2f"
+    "commands.ts": "647a29b2f9a30529ae04714d3b70a5dc0cc675649fc63449c763ce418e62d40e",
+    "featureRegistry.ts": "3f895e0fc642e8ec30231a91f111f90e2780d362123dec5d38684964b3028c3a"
   },
   "cleanGroups": [
     {
@@ -161,13 +161,20 @@
       "previewCommands": [
         "FINGERBOX"
       ]
+    },
+    {
+      "id": "laser_heal",
+      "graduated": false,
+      "previewCommands": [
+        "LASERHEAL"
+      ]
     }
   ],
-  "generatedAt": "2026-12-25T22:39:00.612Z",
+  "generatedAt": "2026-12-26T08:48:58.189Z",
   "totals": {
-    "declared": 307,
-    "v1Active": 304,
-    "v2Active": 307,
+    "declared": 308,
+    "v1Active": 305,
+    "v2Active": 308,
     "families": 11,
     "byFamily": {
       "draw": 29,
@@ -180,13 +187,13 @@
       "layers": 16,
       "file": 34,
       "parametric": 25,
-      "express": 24
+      "express": 25
     },
     "byMaturity": {
       "L0": 3,
       "L1": 247,
       "L2": 33,
-      "L3": 24
+      "L3": 25
     }
   },
   "commands": [
@@ -2965,7 +2972,8 @@
       "aliases": [
         "UN",
         "DDPTYPE",
-        "PTYPE"
+        "PTYPE",
+        "DWGUNITS"
       ],
       "label": "Units & Styles",
       "category": "settings",
@@ -7879,6 +7887,31 @@
         "AI2LASER"
       ],
       "label": "Illustrator → Laser Studio",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
+    },
+    {
+      "canonicalName": "LASERHEAL",
+      "aliases": [],
+      "label": "Laser-Heal",
       "category": "express",
       "v1Active": true,
       "v2Active": true,

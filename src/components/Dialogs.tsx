@@ -152,7 +152,7 @@ import {
   type HelpPlace,
   type HelpPlaceContext,
   placeSteps,
-  searchHelpFunctions,
+  searchHelpFunctionsWithPreview,
   withoutEndStop,
 } from '@core/helpButtons';
 import { HelpButtonFace, HelpFunctionCard, HelpFunctionRow, HelpPlacePath } from './HelpButtonsView';
@@ -903,6 +903,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onClose={onClose}
             onRunCommand={props.onRunCommand}
             onOpenFeedback={props.onOpenFeedback}
+            onEnablePreview={() => props.onUpdateShowPreviewFeatures(true)}
             initialArticleId={props.dialogTab}
           />
         )}
@@ -3720,6 +3721,11 @@ const UnitsModal: React.FC<{
           <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
             {__tr("By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal CNC/CAM, Split Parts, Scripts &amp; Macros (LISP/.scr/JS), Tables/GD&amp;T &amp; DXF Laser Cleanup while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.")}
           </p>
+          {previewEnabled && (
+            <p className="prop-hint" style={{ margin: '0 0 6px' }} data-testid="settings-preview-laser-heal">
+              {__tr("Laser-Heal: click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.")}
+            </p>
+          )}
           {previewEnabled && onSaveAcademyMode && (
             <div className="settings-preview-sub" data-testid="settings-academy-mode">
               <label className="check-inline">
@@ -4535,6 +4541,7 @@ const HelpModal: React.FC<{
   onClose: () => void;
   onRunCommand?: (cmd: string) => void;
   onOpenFeedback?: (mode?: 'bug' | 'feature') => void;
+  onEnablePreview?: () => void;
   /** Open with this guide expanded (e.g. from the Script Console's Help button). */
   initialArticleId?: string;
 }> = ({
@@ -4543,6 +4550,7 @@ const HelpModal: React.FC<{
   onClose,
   onRunCommand,
   onOpenFeedback,
+  onEnablePreview,
   initialArticleId,
 }) => {
   const { tr: __tr } = useUiI18n();
@@ -4595,17 +4603,17 @@ const HelpModal: React.FC<{
     [q, showPreviewFeatures, helpLang, helpLocaleRev],
   );
   const isSearching = q.trim().length > 0;
-  const fnSearch = useMemo(() => searchHelpFunctions(q, functions, placeCtx), [q, functions, placeCtx]);
-  // With Preview off, say so when the best match is a Preview tool instead of showing nothing.
-  const previewHits = useMemo(() => {
-    if (showPreviewFeatures || !isSearching) return [];
+  // Preview-only functions for checking exact Preview command/alias searches while Preview is off.
+  const previewExtraFunctions = useMemo(() => {
+    if (showPreviewFeatures) return [];
     const pctx = { ...placeCtx, showPreviewFeatures: true };
-    const extra = getHelpFunctions(pctx).filter((f) => !fnById.has(f.id));
-    const res = searchHelpFunctions(q, extra, pctx);
-    const top = [res.best, ...res.alternatives].filter((h): h is NonNullable<typeof h> => Boolean(h));
-    const bar = fnSearch.best ? fnSearch.best.score * 0.8 : 0;
-    return top.filter((h) => h.score >= bar).slice(0, 3);
-  }, [showPreviewFeatures, isSearching, placeCtx, fnById, q, fnSearch.best]);
+    return getHelpFunctions(pctx).filter((f) => !fnById.has(f.id));
+  }, [showPreviewFeatures, placeCtx, fnById, helpLocaleRev]);
+  const fnSearch = useMemo(
+    () => searchHelpFunctionsWithPreview(q, functions, placeCtx, previewExtraFunctions),
+    [q, functions, placeCtx, previewExtraFunctions],
+  );
+  const previewHits = fnSearch.previewHits;
   const allVideos = useMemo(() => getVisibleHelpVideos(showPreviewFeatures, helpLang), [showPreviewFeatures, helpLang, helpLocaleRev]);
   const videoFor = (id: string) => allVideos.find((v) => v.academyCommand === id) ?? allVideos.find((v) => v.relatedCommands[0] === id);
 
@@ -4637,9 +4645,9 @@ const HelpModal: React.FC<{
   }, []);
   const listedSections = fullList ? visibleSections : visibleSections.slice(0, 3);
 
-  // The function shown in the answer card: the user's pick, else the best search answer, else the first in the list.
+  // The function shown in the answer card: the user's pick, else the top search answer, else the first in the list.
   const fallback = isSearching
-    ? fnSearch.best?.fn ?? previewHits[0]?.fn
+    ? fnSearch.top?.fn
     : visibleSections[0]?.items[0]?.fn;
   const pickedFn = picked ? fnById.get(picked.id) ?? previewHits.find((h) => h.fn.id === picked.id)?.fn : undefined;
   const cardFnBase = pickedFn ?? fallback;
@@ -4988,6 +4996,13 @@ const HelpModal: React.FC<{
               ))}
               {isSearching && (
                 <>
+                  {fnSearch.previewPromoted && previewHits.length > 0 && (
+                    <section className="help-fn-section help-fn-best" aria-label={__tr("Only with Preview features (off now)")}>
+                      <h4 className="help-section-heading">{__tr("Only with Preview features (off now)")}</h4>
+                      <p className="help-card-note">{__tr("These tools are Preview features. Turn on Preview features in Settings to get their buttons.")}</p>
+                      <div className="help-fn-list single">{previewHits.map((h) => rowFor(h.fn))}</div>
+                    </section>
+                  )}
                   {fnSearch.best ? (
                     <section className="help-fn-section help-fn-best" aria-label={__tr("Best answer")}>
                       <h4 className="help-section-heading">{__tr("Best answer")}</h4>
@@ -5005,7 +5020,7 @@ const HelpModal: React.FC<{
                       <div className="help-fn-list single">{fnSearch.alternatives.map((h) => rowFor(h.fn))}</div>
                     </section>
                   )}
-                  {previewHits.length > 0 && (
+                  {!fnSearch.previewPromoted && previewHits.length > 0 && (
                     <section className="help-fn-section" aria-label={__tr("Only with Preview features (off now)")}>
                       <h4 className="help-section-heading">{__tr("Only with Preview features (off now)")}</h4>
                       <p className="help-card-note">{__tr("These tools are Preview features. Turn on Preview features in Settings to get their buttons.")}</p>
@@ -5067,6 +5082,7 @@ const HelpModal: React.FC<{
                   video={videoFor(cardFn.id)}
                   canRun={Boolean(onRunCommand) && !cardIsPreviewOnly}
                   previewOff={cardIsPreviewOnly}
+                  onEnablePreview={onEnablePreview}
                   onShow={showOnRibbon}
                   onRun={(fn) => fn.command && launchCmd(fn.command.name)}
                   onVideo={handleExternalLinkClick}
