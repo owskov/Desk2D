@@ -73,6 +73,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Properties shows the name of the selected group and how many objects it has, and you can change the name there. With several groups selected it says how many and names them.
 - **Pick one object of a group without breaking it.** Click an object of a selected group again, or double-click it, to select only that object. Move it, delete it or drag its grips, and the rest stays grouped. When one object or none is left, the group is removed and a message says so. Properties shows how.
 - Copies of a group get their own name, without duplicates: COPY, MIRROR, ARRAY, paste into another drawing and exploding a block made of a group give "Sofa (2)", "Sofa (3)" and so on. Group names are kept in .f2d, DXF and DWG files, and the group names in files you receive are shown.
+- Search and F1 Help find groups by the everyday word in all 13 languages, for example "gruppe", "grupo" or "组".
 
 ### Fixed
 

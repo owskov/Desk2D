@@ -6,8 +6,8 @@ import type { AppLanguage } from './i18n';
  * A phrase matches the whole query, a whole-word part of it, or (from 3 letters) its beginning.
  *
  * Danish and English are filled in. The other languages have their slot so translators can add their
- * own words; until then their users still find tools by button text, name, command and description,
- * and by the English words below.
+ * own words (groups are there in all 13); until then their users still find tools by
+ * button text, name, command and description, and by the English words below.
  */
 export type EverydayWordList = ReadonlyArray<readonly [string, readonly string[]]>;
 
@@ -78,6 +78,12 @@ const DA: EverydayWordList = [
   ['vægge', ['MLINE', 'WALLOPENING']],
   ['eksportér', ['DWGOUT', 'DXFOUT', 'PLOT']],
   ['billede', ['PNG', 'IMAGEATTACH']],
+  // gruppe-navn-01: groups.
+  ['gruppe', ['GROUP', 'UNGROUP']],
+  ['grupper', ['GROUP', 'UNGROUP']],
+  ['gruppér', ['GROUP']],
+  ['gruppenavn', ['GROUP']],
+  ['saml objekter', ['GROUP']],
 ];
 
 const EN: EverydayWordList = [
@@ -139,20 +145,77 @@ const EN: EverydayWordList = [
   ['walls', ['MLINE', 'WALLOPENING']],
   ['export', ['DWGOUT', 'DXFOUT', 'PLOT']],
   ['picture', ['PNG', 'IMAGEATTACH']],
+  // gruppe-navn-01: groups.
+  ['group', ['GROUP', 'UNGROUP']],
+  ['groups', ['GROUP', 'UNGROUP']],
+  ['group name', ['GROUP']],
 ];
 
 export const HELP_EVERYDAY_WORDS: Readonly<Record<AppLanguage, EverydayWordList>> = {
   en: EN,
   da: DA,
-  de: [],
-  es: [],
-  fr: [],
-  it: [],
-  nl: [],
-  pl: [],
-  pt: [],
-  sv: [],
-  no: [],
-  tr: [],
-  zh: [],
+  de: [
+    // gruppe-navn-01: groups.
+    ['gruppe', ['GROUP', 'UNGROUP']],
+    ['gruppen', ['GROUP', 'UNGROUP']],
+    ['gruppieren', ['GROUP']],
+  ],
+  es: [
+    // gruppe-navn-01: groups.
+    ['grupo', ['GROUP', 'UNGROUP']],
+    ['grupos', ['GROUP', 'UNGROUP']],
+    ['agrupar', ['GROUP']],
+  ],
+  fr: [
+    // gruppe-navn-01: groups.
+    ['groupe', ['GROUP', 'UNGROUP']],
+    ['groupes', ['GROUP', 'UNGROUP']],
+    ['grouper', ['GROUP']],
+  ],
+  it: [
+    // gruppe-navn-01: groups.
+    ['gruppo', ['GROUP', 'UNGROUP']],
+    ['gruppi', ['GROUP', 'UNGROUP']],
+    ['raggruppa', ['GROUP']],
+  ],
+  nl: [
+    // gruppe-navn-01: groups.
+    ['groep', ['GROUP', 'UNGROUP']],
+    ['groepen', ['GROUP', 'UNGROUP']],
+    ['groeperen', ['GROUP']],
+  ],
+  pl: [
+    // gruppe-navn-01: groups.
+    ['grupa', ['GROUP', 'UNGROUP']],
+    ['grupy', ['GROUP', 'UNGROUP']],
+    ['grupuj', ['GROUP']],
+  ],
+  pt: [
+    // gruppe-navn-01: groups.
+    ['grupo', ['GROUP', 'UNGROUP']],
+    ['grupos', ['GROUP', 'UNGROUP']],
+    ['agrupar', ['GROUP']],
+  ],
+  sv: [
+    // gruppe-navn-01: groups.
+    ['grupp', ['GROUP', 'UNGROUP']],
+    ['grupper', ['GROUP', 'UNGROUP']],
+    ['gruppera', ['GROUP']],
+  ],
+  no: [
+    // gruppe-navn-01: groups.
+    ['gruppe', ['GROUP', 'UNGROUP']],
+    ['grupper', ['GROUP', 'UNGROUP']],
+  ],
+  tr: [
+    // gruppe-navn-01: groups.
+    ['grup', ['GROUP', 'UNGROUP']],
+    ['gruplar', ['GROUP', 'UNGROUP']],
+    ['grupla', ['GROUP']],
+  ],
+  zh: [
+    // gruppe-navn-01: groups.
+    ['组', ['GROUP', 'UNGROUP']],
+    ['编组', ['GROUP', 'UNGROUP']],
+  ],
 };
