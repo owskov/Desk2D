@@ -1,4 +1,4 @@
-import { ViewScale } from './SheetViewport';
+import { SheetViewContext, ViewScale } from './SheetViewport';
 import { usePanelState } from './panelUndo';
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
@@ -232,7 +232,14 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const [nameTakenFor, setNameTakenFor] = useState<'rename' | 'add' | null>(null);
   const reservedNames = [tUi('status.model', uiLang)];
   const [openDetails, setOpenDetails] = useState<Record<string, boolean>>({});
+  const sheetView = React.useContext(SheetViewContext);
   const layerPanelId = initialTab?.startsWith('vp-layers:') ? initialTab.slice('vp-layers:'.length) : undefined;
+
+  const [chosen, setChosen] = useState(layerPanelId ?? sheetView?.vp?.id);
+  const selectedView = React.useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (section === 'sheets') selectedView.current?.scrollIntoView({ block: 'nearest' });
+  }, [section, selId]);
 
   useEffect(() => {
     setRenameDraft(activeLayout?.name ?? '');
@@ -518,13 +525,12 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
         </h3>
         <button type="button" onClick={onClose} aria-label={t('Close dialog', 'Luk vindue')} title={t('Close (Esc)', 'Luk (Esc)')}>✕</button>
       </div>
-      <div className="modal-body">
-        <div className="mini-row" role="tablist" style={{ marginBottom: 10 }}>
+      <div className="mini-row" role="tablist" style={{ flex: 'none', margin: '10px 14px 0', flexWrap: 'wrap' }}>
           {sectionBtn('sheets', t('Sheets & viewports', 'Ark og visningsvinduer'))}
           {sectionBtn('page', t('Page setup', 'Sideopsætning'))}
           {sectionBtn('publish', t('Publish to PDF', 'Publicér til PDF'))}
-        </div>
-
+      </div>
+      <div className="modal-body">
         {section !== 'publish' && (
           <div className="sheets-overview-grid" data-testid="sheets-overview-grid" aria-label={t('Sheets', 'Ark')}>
             {doc.layouts.map((l) => {
@@ -707,8 +713,14 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                 ) : (
                   (activeLayout.viewports ?? []).map((vp, idx) => {
                     const detailsOpen = Boolean(openDetails[vp.id]);
+                    const choose = () => {
+                      setChosen(vp.id);
+                      if (sheetView?.layout.id === activeLayout.id) sheetView.pick(vp.id);
+                    };
                     return (
-                      <div key={vp.id} style={{ borderTop: '1px solid var(--border)', paddingTop: 6, marginTop: 6, fontSize: 11 }}>
+                      <div key={vp.id} ref={chosen === vp.id ? selectedView : null}
+                        data-view-selected={chosen === vp.id || undefined} onFocus={choose} onClick={choose}
+                        style={{ borderTop: '1px solid var(--border)', paddingTop: 6, marginTop: 6, fontSize: 11 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                           <strong>{t('Viewport', 'Visningsvindue')} {idx + 1}</strong>
                           <label style={{ display: 'inline-flex', flexDirection: 'row', alignItems: 'center', gap: 3 }}>

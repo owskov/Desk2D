@@ -14550,3 +14550,8 @@ div.ribbon-smart-wide {
   border-radius: 3px; height: 20px; width: 24px; padding: 0; cursor: pointer;
 }
 .space-add:hover { border-color: var(--accent); color: var(--accent); }
+
+.modal-body [data-view-selected] {
+  outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; scroll-margin: 8px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}

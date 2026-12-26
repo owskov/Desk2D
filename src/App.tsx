@@ -9477,7 +9477,7 @@ export const App: React.FC = () => {
         else sheetView.leave();
         return;
       }
-      if (sheetView?.inside && !['PROPERTIES', 'UNDO', 'REDO'].includes(resolved)) sheetView.leave();
+      if (sheetView?.inside && !['LAYOUT', 'PROPERTIES', 'UNDO', 'REDO'].includes(resolved)) sheetView.leave();
 
       // Protect Model Space geometry whenever Paper Space is active: only allow sheet-safe/navigation/read-only commands,
       // and NEVER silently switch to Model Space and run destructive edits (e.g. ERASE ALL / EXPLODE ALL) against Model geometry!
