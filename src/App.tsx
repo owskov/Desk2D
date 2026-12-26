@@ -1,3 +1,4 @@
+import { withoutSurfaceMarks } from '@core/cutAnnotations';
 import { progress, progressExport, progressPreview } from '@core/progressMetrics';
 import { PanelUndo, PanelUndoContext } from './components/panelUndo';
 import { classifyActiveCommandCtrlZ, hasInCommandUndoWork } from './engine/commandUndoGuard';
@@ -6202,6 +6203,7 @@ export const App: React.FC = () => {
         : isCadDoc(overrideDoc)
           ? overrideDoc
           : exportableDoc;
+      if (extras !== 'keep') targetDoc = withoutSurfaceMarks(targetDoc);
       const found = laserFileExtras(targetDoc);
       let leftOut = extras === 'leave-out' && hasLaserFileExtras(found);
       if (extras === 'ask' && hasLaserFileExtras(found)) {

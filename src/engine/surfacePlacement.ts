@@ -43,7 +43,8 @@ export function surfacePlacement(doc: CadDocument, cursor: Point2D, tol: number,
         }
         best = Math.hypot(position.x - x, position.y - y);
       } else continue;
-      hit = { position, rotation: normal - Math.PI / 2 };
+      const rotation = normal - Math.PI / 2;
+      hit = { position, rotation: Math.atan2(Math.sin(rotation), Math.cos(rotation)) };
     }
   });
   return hit;

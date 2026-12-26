@@ -5124,19 +5124,19 @@ function handleCommandPointInner(
       ? surfacePlacement(doc, worldPt, pickTol, pointMeta?.pointer) : undefined;
     if (finish) worldPt = finish.position;
     const rotation = finish?.rotation ?? (rotDeg * DEG2RAD + ucsRotation(doc.ucs));
+    const placedAngle = finish ? Number(((rotation - ucsRotation(doc.ucs)) / DEG2RAD).toFixed(4)) : rotDeg;
     // Zoomed far out, OSNAP can pull a click onto an existing stamp's insertion point — never stack an identical
     // copy (same symbol, point, rotation and scale) there, whether it was placed now or earlier. Overlaps with a
     // different symbol, rotation or scale, and unsnapped clicks, stay possible.
     if (finish || pointMeta?.endSnap?.kind) {
       const dupTol = Math.max(1e-9, pickTol * 1e-3);
-      const rotRad = rotation;
       const same = (e: CadEntity) =>
         e.type === 'insert' &&
         e.blockName === blockName &&
         Math.abs(e.position.x - worldPt.x) < dupTol &&
         Math.abs(e.position.y - worldPt.y) < dupTol &&
         // same angle modulo a full turn (0° and 360° stack exactly)
-        Math.abs(Math.atan2(Math.sin((e.rotation ?? 0) - rotRad), Math.cos((e.rotation ?? 0) - rotRad))) < 1e-9 &&
+        Math.abs(Math.atan2(Math.sin((e.rotation ?? 0) - rotation), Math.cos((e.rotation ?? 0) - rotation))) < 1e-9 &&
         e.scaleX === sx &&
         e.scaleY === sy;
       if (doc.entities.some(same)) {
@@ -5207,7 +5207,7 @@ function handleCommandPointInner(
       selection: new Set([ins.id]),
       ...(placed?.failed
         ? { logs: [historyLine('Symbol placed. No opening cut. Check the wall or use Wall Opening.', {})] }
-        : { logs: [`PLACEBLOCK: Placed "${blockName}"${designator ? ` ${designator}` : ''} at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${rotDeg}°, scale ${formatScaleLabel(sx, sy)}.`] }),
+        : { logs: [`PLACEBLOCK: Placed "${blockName}"${designator ? ` ${designator}` : ''} at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${placedAngle}°, scale ${formatScaleLabel(sx, sy)}.`] }),
     };
   }
 

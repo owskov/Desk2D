@@ -1,4 +1,4 @@
-import { surfaceScale } from '@core/surfaceFinish';
+import { isSurfaceFinish, surfaceScale } from '@core/surfaceFinish';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CommitNumberInput, NumberInput } from './NumberInput';
@@ -269,7 +269,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
       nativeUnit: item.nativeUnit,
       sizeReal: size.real,
       sizeInDrawing: size.inDrawing,
-      description: surfaceScale(item.block, doc.dimStyle) !== undefined ? symbolTitle(item) : item.description,
+      description: isSurfaceFinish(item.block) ? symbolTitle(item) : item.description,
     };
   };
 

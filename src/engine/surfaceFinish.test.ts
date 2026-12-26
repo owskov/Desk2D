@@ -31,7 +31,9 @@ describe('Surface texture notes', () => {
     for (const [x, y, px, py, angle] of [[51, 81, 50, 80, -45], [50, 1, 50, 0, 180], [99, 12, 100, 12, -90]]) {
       const cursor = { x, y };
       const ghost = computeCommandPreview(start(), cursor, doc, 5).entities[0] as InsertEntity;
-      const after = handleCommandPoint(start(), cursor, doc, 2).docPatch!(doc);
+      const result = handleCommandPoint(start(), cursor, doc, 2);
+      if (angle === -45) expect(result.logs?.[0]).toContain('rot -45°');
+      const after = result.docPatch!(doc);
       const stamp = after.entities[1] as InsertEntity;
       expect(ghost.position).toEqual(stamp.position);
       expect(ghost.rotation).toBe(stamp.rotation);

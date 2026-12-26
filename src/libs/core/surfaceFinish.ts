@@ -4,7 +4,7 @@ import type { DimDecimalSeparator } from './dimDecimalSeparator';
 // Include palette conflict suffixes, but leave the historic fieldless symbol alone.
 export function isSurfaceFinish(block: BlockDefinition | undefined): boolean {
   return !!block?.attDefs && /^SURFACE-FINISH(?:-ANY|-KEEP)?(?:_\d+)?$/i.test(block.name)
-    && block.attDefs.some(a => a.tag === 'ROUGHNESS');
+    && block.attDefs.some(a => a.tag === 'ROUGHNESS') && block.attDefs.some(a => a.tag === 'PROCESS');
 }
 
 // DIMTXT is already in model units. Converting mm again would shrink notes a second time.

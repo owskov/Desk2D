@@ -1,3 +1,4 @@
+import { withoutSurfaceMarks } from '@core/cutAnnotations';
 import { usePanelState } from './panelUndo';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
@@ -2724,7 +2725,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         ext: 'dxf',
       });
       const name = builtItems.length > 1 ? allocateUniqueNestFileName(rawName, zipEntryUsed) : rawName;
-      return { name, data: writeDxf(built.exportDoc) };
+      return { name, data: writeDxf(withoutSurfaceMarks(built.exportDoc)) };
     });
 
     let fileName: string;

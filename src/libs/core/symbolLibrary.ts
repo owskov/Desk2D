@@ -1,4 +1,4 @@
-import { surfaceScale } from './surfaceFinish';
+import { isSurfaceFinish, surfaceScale } from './surfaceFinish';
 import { DEG2RAD, Point2D, polarPoint } from '@geom/index';
 import {
   BlockDefinition,
@@ -1064,12 +1064,16 @@ export function insertLibrarySymbol(
   if (!item) return null;
 
   scale ??= surfaceScale(item.block, doc.dimStyle) ?? 1;
-  const blockName = item.block.name;
+  let blockName = item.block.name;
+  if (isSurfaceFinish(item.block)) {
+    let n = 2;
+    while (doc.blocks[blockName] && !isSurfaceFinish(doc.blocks[blockName])) blockName = item.block.name + '_' + n++;
+  }
   const nextBlocks = doc.blocks[blockName]
     ? doc.blocks
     : {
         ...doc.blocks,
-        [blockName]: JSON.parse(JSON.stringify(item.block)) as BlockDefinition,
+        [blockName]: { ...structuredClone(item.block), name: blockName },
       };
 
   const attributes = attributeDefaultValues(item.block.attDefs);

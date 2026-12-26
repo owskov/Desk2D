@@ -1146,6 +1146,29 @@ export default {
         return 'Both opening orders work; Escape ends placement first; WIREREPORT starts from active placement';
       });
 
+      await recordStep('Surface texture', 'Insert -> Symbol Library', 'Place a roughness note on a vertical edge', async () => {
+        await startBlankViaRibbon(page);
+        for (const token of ['LINE', '0,-40', '0,40', '']) await submitCli(page, token);
+        await zoomWindow(-60, -55, 60, 55);
+        await esc();
+        await openPalette();
+        await page.getByTestId('symbol-search-input').fill('roughness');
+        await page.getByTestId('symbol-place-SURFACE-FINISH').click();
+        await moveWorld(0, 0);
+        const before = await sceneSnapshot();
+        await clickWorld(0, 0);
+        const box = page.getByTestId('block-field-box');
+        await box.getByRole('button', { name: /^Ra 1[.,]6$/ }).click();
+        await box.getByRole('button', { name: 'Apply', exact: true }).click();
+        await esc();
+        const note = inserts(await getActiveDoc(page)).at(-1);
+        assert(/^Ra 1[.,]6$/.test(note?.attributes?.ROUGHNESS), 'The value did not stay on the note');
+        assert(near(note.position.x, 0) && near(Math.cos(note.rotation), 0), 'Tip or angle off the edge');
+        assert(await changedScenePixels(before, note.position, 100) > 25, 'No visible surface mark');
+        await closePalette();
+        return 'A vertical surface carries its own roughness value';
+      });
+
       await recordStep('Drawing units', 'Ribbon Output -> Units & Scale', 'Open and inspect dialog', async () => {
         await clickRibbonTab(page, 'Output');
         await clickRibbonTool(page, /^Units & Scale$/i);

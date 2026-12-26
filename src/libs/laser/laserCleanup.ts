@@ -12,6 +12,7 @@
  *
  * Every rule can be switched on/off individually, stored in a profile, and overridden per file.
  */
+import { withoutSurfaceMarks } from '@core/cutAnnotations';
 import {
   aciToHex,
   createBlankDocument,
@@ -2819,7 +2820,7 @@ export function cleanDocumentForLaser(
   const notes: string[] = [];
   const flat: FlatItem[] = [];
   const unresolved = new Set<string>();
-  flattenEntities(doc, options.scopeIds ?? null, flat, unresolved);
+  flattenEntities(withoutSurfaceMarks(doc), options.scopeIds ?? null, flat, unresolved);
   const layerChoices = options.layerChoices;
   if (layerChoices?.size) {
     for (const it of flat) {
