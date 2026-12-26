@@ -8956,6 +8956,7 @@
   "HATCH: Created {pattern} hatch (1 loop{details}).": "HATCH: Hachura {pattern} criada (1 contorno{details}).",
   "HATCH: Created {pattern} hatch ({count} loops{details}).": "HATCH: Hachura {pattern} criada ({count} contornos{details}).",
   "HATCH: Island detection mode set to {mode}.": "HATCH: Detecção de ilhas definida como {mode}.",
+  "HATCH: Active pattern set to {name}.": "HATCH: Padrão ativo definido como {name}.",
   "HATCH: Active custom .PAT pattern set to {name}.": "HATCH: Padrão .PAT personalizado ativo definido como {name}.",
   "Boundary is open (~{gap} {unit}) — gap marked on canvas.": "O contorno está aberto (~{gap} {unit}) — abertura marcada no desenho.",
   "Boundary is open — gap marked on canvas.": "O contorno está aberto — abertura marcada no desenho.",

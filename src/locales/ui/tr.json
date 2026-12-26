@@ -9004,6 +9004,7 @@
   "HATCH: Created {pattern} hatch (1 loop{details}).": "HATCH: {pattern} taraması oluşturuldu (1 sınır{details}).",
   "HATCH: Created {pattern} hatch ({count} loops{details}).": "HATCH: {pattern} taraması oluşturuldu ({count} sınır{details}).",
   "HATCH: Island detection mode set to {mode}.": "HATCH: Ada algılama modu {mode} olarak ayarlandı.",
+  "HATCH: Active pattern set to {name}.": "HATCH: Etkin desen {name} olarak ayarlandı.",
   "HATCH: Active custom .PAT pattern set to {name}.": "HATCH: Etkin özel .PAT deseni {name} olarak ayarlandı.",
   "Boundary is open (~{gap} {unit}) — gap marked on canvas.": "Sınır açık (~{gap} {unit}) — boşluk çizimde işaretlendi.",
   "Boundary is open — gap marked on canvas.": "Sınır açık — boşluk çizimde işaretlendi.",

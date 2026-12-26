@@ -11,6 +11,8 @@ import {
   cloneEntitySetWithRemap,
   createBlankDocument,
   createId,
+  hasOverlappingContainerFillInDocument,
+  insertFillInDrawOrder,
   mirrorEntity,
   remapWireNetsForCopy,
   rotateEntity,
@@ -380,9 +382,33 @@ export function prepareSelectionCopy(doc: CadDocument, sources: readonly CadEnti
     copiedConstraints,
     copiedWireNets,
     apply(d: CadDocument): CadDocument {
+      const copyIds = new Set(copies.map((c) => c.id));
+      const fillNeedsDrawOrder = (c: CadEntity): boolean => {
+        if (c.type !== 'hatch' && c.type !== 'gradient') return false;
+        if (hasOverlappingContainerFillInDocument(d, c)) return true;
+        // A copied fill that brings its own associative boundary along in the same selection (and does not land
+        // over an XREF/block fill) keeps the source selection's relative order (e.g. DRAWORDER).
+        const hasAssocInCopy = Boolean(
+          c.associativeIds?.some((id) => id !== null && copyIds.has(id)) ||
+          c.associativeLoopGroups?.some((grp) => grp?.some((id) => copyIds.has(id))),
+        );
+        return !hasAssocInCopy;
+      };
+      const reorderFills = copies.filter(fillNeedsDrawOrder);
+      let entities: CadEntity[];
+      if (reorderFills.length === 0) {
+        entities = [...d.entities, ...copies];
+      } else {
+        const reorderSet = new Set(reorderFills.map((c) => c.id));
+        let ordered: CadDocument = { ...d, entities: [...d.entities, ...copies.filter((c) => !reorderSet.has(c.id))] };
+        for (const fill of reorderFills) {
+          ordered = { ...ordered, entities: insertFillInDrawOrder(ordered, fill) };
+        }
+        entities = ordered.entities;
+      }
       const next: CadDocument = {
         ...d,
-        entities: [...d.entities, ...copies],
+        entities,
         ...(copiedConstraints.length ? { constraints: [...(d.constraints ?? []), ...copiedConstraints] } : {}),
         ...(copiedWireNets.length ? { wireNets: [...(d.wireNets ?? []), ...copiedWireNets] } : {}),
       };

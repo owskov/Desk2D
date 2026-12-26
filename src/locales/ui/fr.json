@@ -8956,6 +8956,7 @@
   "HATCH: Created {pattern} hatch (1 loop{details}).": "HATCH : hachures {pattern} créées (1 contour{details}).",
   "HATCH: Created {pattern} hatch ({count} loops{details}).": "HATCH : hachures {pattern} créées ({count} contours{details}).",
   "HATCH: Island detection mode set to {mode}.": "HATCH : détection des îlots réglée sur {mode}.",
+  "HATCH: Active pattern set to {name}.": "HATCH : motif actif réglé sur {name}.",
   "HATCH: Active custom .PAT pattern set to {name}.": "HATCH : motif .PAT personnalisé actif réglé sur {name}.",
   "Boundary is open (~{gap} {unit}) — gap marked on canvas.": "Le contour est ouvert (~{gap} {unit}) — espace marqué dans le dessin.",
   "Boundary is open — gap marked on canvas.": "Le contour est ouvert — espace marqué dans le dessin.",

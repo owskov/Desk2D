@@ -8956,6 +8956,7 @@
   "HATCH: Created {pattern} hatch (1 loop{details}).": "HATCH: Arcering {pattern} gemaakt (1 begrenzing{details}).",
   "HATCH: Created {pattern} hatch ({count} loops{details}).": "HATCH: Arcering {pattern} gemaakt ({count} begrenzingen{details}).",
   "HATCH: Island detection mode set to {mode}.": "HATCH: Eilanddetectie ingesteld op {mode}.",
+  "HATCH: Active pattern set to {name}.": "HATCH: Actief patroon ingesteld op {name}.",
   "HATCH: Active custom .PAT pattern set to {name}.": "HATCH: Actief aangepast .PAT-patroon ingesteld op {name}.",
   "Boundary is open (~{gap} {unit}) — gap marked on canvas.": "De begrenzing is open (~{gap} {unit}) — opening gemarkeerd in de tekening.",
   "Boundary is open — gap marked on canvas.": "De begrenzing is open — opening gemarkeerd in de tekening.",
