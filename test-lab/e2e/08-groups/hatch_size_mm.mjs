@@ -171,6 +171,15 @@ export default {
             await openSettings();
             const start = await readout();
             assert(/ in apart/.test(start), `An inch drawing must show the size in inches (got "${start}")`);
+            // User Test r2 B1: "Size on paper" was still chosen from the metre plan and 1:200 was remembered, but inch
+            // drawings do not offer 1:200, so the list showed 1:1 while the field was worked out at 1:200.
+            // The field must use the sheet scale the list shows.
+            assert(await page.getByTestId('hatch-size-mode').inputValue() === 'paper', 'The way of typing the size is kept between drawings');
+            const shownScale = Number(await page.getByTestId('hatch-paper-scale').inputValue());
+            const inDrawing = Number(/([\d.]+) in apart/.exec(start)?.[1]);
+            const onPaper = Number(await page.getByTestId('hatch-size-input').inputValue());
+            assert(shownScale === 1 && Math.abs(onPaper * shownScale - inDrawing) < 1e-3,
+              `On paper at the shown 1:${shownScale}, ${onPaper} in must be ${inDrawing} in in the drawing ("${start}")`);
             await page.getByTestId('hatch-size-mode').selectOption('paper');
             await page.getByTestId('hatch-paper-scale').selectOption('48');
             assert((await dialog.locator('.hatch-size-unit').innerText()) === 'in', 'Paper size must be in inches in an inch drawing');

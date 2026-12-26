@@ -2900,7 +2900,11 @@ export const HatchModal: React.FC<{
   // The scale stays the one value; the size is only another way to type and read it.
   const ownSheetScale = sheetScale !== undefined && Number.isFinite(sheetScale) && sheetScale > 0 ? sheetScale : 1;
   const [sizeMode, setSizeMode] = usePanelState<HatchSizeMode>(initialSizeMode ?? hatchSizeMemory.mode);
-  const [paperScale, setPaperScale] = usePanelState<number>(hatchSizeMemory.paperScale ?? ownSheetScale);
+  const paperScales = hatchPaperScales(settings.units, ownSheetScale);
+  const [chosenPaperScale, setPaperScale] = usePanelState<number>(hatchSizeMemory.paperScale ?? ownSheetScale);
+  // A sheet scale remembered from a drawing in other units (1:200 from a metre plan) is not offered for inches:
+  // the field then uses this drawing's own sheet scale, the one the list shows (User Test r2 B1).
+  const paperScale = paperScales.includes(chosenPaperScale) ? chosenPaperScale : ownSheetScale;
   const patternSize = hatchPatternSize(pattern);
   const unitsKnown = !settings.unsupportedSourceUnits;
   const mode: HatchSizeMode = !patternSize || (sizeMode === 'paper' && !unitsKnown) ? 'scale' : sizeMode;
@@ -2994,7 +2998,7 @@ export const HatchModal: React.FC<{
                     value={paperScale}
                     onChange={(e) => setPaperScale(Number(e.target.value))}
                   >
-                    {hatchPaperScales(settings.units, ownSheetScale).map((n) => (
+                    {paperScales.map((n) => (
                       <option key={n} value={n}>1:{n}</option>
                     ))}
                   </select>

@@ -126,6 +126,8 @@ describe('hatch size on paper (skravering-maal-i-mm-01)', () => {
   it('shows field values without float noise', () => {
     expect(hatchFieldNumber(hatchSizeForScale('CROSS', hatchScaleForSize('CROSS', 200)!)!)).toBe(200);
     expect(hatchFieldNumber(hatchDrawingToPaper(hatchPaperToDrawing(2.5, 200, 'm'), 200, 'm'))).toBe(2.5);
+    // User Test r2: 2.5 in bricks at 1:48 read 0.05208333333 in the field.
+    expect(hatchFieldNumber(2.5 / 48)).toBe(0.0520833);
   });
 });
 

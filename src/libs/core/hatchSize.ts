@@ -75,9 +75,12 @@ export function hatchDrawingToPaper(drawing: number, denom: number, units: CadUn
   return paperMm / (hatchPaperUnit(units) === 'in' ? 25.4 : 1);
 }
 
-/** Drop float noise from a value shown in an input field (0.1 / 3 * 3 → 0.1). */
+/**
+ * A value shown in the size field: 6 significant digits, no float noise (0.1 / 3 * 3 → 0.1, 2.5 / 48 →
+ * 0.0520833 rather than 0.05208333333). Display only: the scale is not touched unless the user types.
+ */
 export function hatchFieldNumber(value: number): number {
-  return Number.isFinite(value) ? Number(value.toPrecision(10)) : value;
+  return Number.isFinite(value) ? Number(value.toPrecision(6)) : value;
 }
 
 /** A length for display: at most 4 significant digits, no float noise, with the unit symbol. */
