@@ -564,6 +564,47 @@
         "New blank metric (mm) drawings start with 2.5 mm dimension text and matching arrows, and Quick setup also offers centimetres (cm) and metres (m). Changing units in an empty drawing updates dimensions, text, grid and default lengths automatically; if dimensions already exist, nothing changes until you click Match sizes. Type DIMSCALE on the command line to set the overall dimension scale. Before PDF export, Plot warns when dimensions would print too small or too large on paper and offers a one-click scale fix."
       ]
     },
+    "tables-formulas": {
+      "title": "Tables & Formula Errors (#VALUE!, #ERR!)",
+      "summary": "Edit table cells and formulas in Properties, read decimal commas and units, and fix #VALUE!, #ERR!, #CIRC! and #DIV/0! errors.",
+      "keywords": [
+        "table",
+        "tables",
+        "bom",
+        "parts list",
+        "formula",
+        "formulas",
+        "value",
+        "#value!",
+        "err",
+        "#err!",
+        "circ",
+        "#circ!",
+        "div/0",
+        "#div/0!",
+        "error",
+        "sum",
+        "average",
+        "min",
+        "max",
+        "count",
+        "units",
+        "decimal",
+        "comma",
+        "csv"
+      ],
+      "steps": [
+        "Double-click any cell of a table in the drawing (or select the table and open Properties with Ctrl+1) to edit its text or formulas. Enter or leaving the field saves the edit as one Undo step; Esc keeps the previous value.",
+        "Formulas start with = and support SUM, AVERAGE, MIN, MAX, COUNT, cell references such as C2 or C2:C5, arithmetic (+, -, *, /), and \";\" or \",\" between arguments. Use \";\" between arguments when a formula contains decimal commas (for example =SUM(15,5; 4,5)).",
+        "Numbers with a decimal comma (such as 15,5 or 15,5 mm) or a decimal point (15.5) work in every language. Unambiguous thousands separators (1.250,00 or 1,250.00 or 1 250,50) are read automatically. Ambiguous values with a single separator and three trailing digits (such as 1,234 or 1.234) show #VALUE! so a saved file never changes meaning between languages.",
+        "Table formulas do not convert units automatically. Cells in the same formula must share one unit (for example all mm) or have no units. Mixing mm and cm, or entering text in a numeric cell, shows #VALUE!.",
+        "When a cell shows #VALUE!, #ERR!, #CIRC! or #DIV/0!, hover or select the table to see the exact cause, which cell triggered it and how to fix it right beside the cell and in Properties. These explanations appear only on screen and are never printed or saved into the file. Before exporting a PDF, Plot warns if any table cell still shows an error and offers a one-click jump to that cell without blocking printing.",
+        "With Preview features enabled, insert new tables with TABLE or import CSV/Excel spreadsheets with DATALINK."
+      ],
+      "tips": [
+        "#VALUE! means mixed units, text instead of a number, or an ambiguous value like 1,234. #ERR! means an invalid formula, a unit written inside the formula (such as =12 cm), an unknown function, or a reference to a cell outside the table. #CIRC! means formulas point to each other. #DIV/0! means division by zero."
+      ]
+    },
     "dimension-value-place": {
       "title": "Move a Dimension Value or Put It Outside",
       "summary": "Place the value of a dimension where you want it, for example outside the dimension line, and put it back with one click.",

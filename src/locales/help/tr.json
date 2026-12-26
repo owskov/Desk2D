@@ -560,6 +560,45 @@
         "Yeni boş metrik (mm) çizimler 2,5 mm ölçü metni ve uyumlu oklarla başlar; Hızlı kurulum santimetre (cm) ve metre (m) seçeneklerini de sunar. Boş bir çizimde birim değiştirildiğinde ölçüler, metin, ızgara ve varsayılan uzunluklar otomatik olarak uyarlanır; çizimde zaten ölçüler varsa Boyutları uyarla düğmesine tıklayana kadar hiçbir şey değişmez. Genel ölçü ölçeğini ayarlamak için komut satırına DIMSCALE yazın. PDF dışa aktarmadan önce Yazdır penceresi, ölçülerin kâğıtta çok küçük veya çok büyük çıkacağını bildirir ve tek tıkla ölçek düzeltmesi sunar."
       ]
     },
+    "tables-formulas": {
+      "title": "Tablolar ve Formül Hataları (#VALUE!, #ERR!)",
+      "summary": "Özellikler panelinde tablo hücrelerini ve formülleri düzenleyin, ondalık virgül ile birimleri kullanın ve #VALUE!, #ERR!, #CIRC! ile #DIV/0! hatalarını düzeltin.",
+      "keywords": [
+        "tablo",
+        "tablolar",
+        "parça listesi",
+        "bom",
+        "formül",
+        "formüller",
+        "value",
+        "#value!",
+        "err",
+        "#err!",
+        "circ",
+        "#circ!",
+        "div/0",
+        "#div/0!",
+        "hata",
+        "sum",
+        "average",
+        "count",
+        "birimler",
+        "ondalık",
+        "virgül",
+        "csv"
+      ],
+      "steps": [
+        "Çizimdeki bir tablonun herhangi bir hücresine çift tıklayarak (veya tabloyu seçip Ctrl+1 ile Özellikler panelini açarak) metin ya da formülleri düzenleyin. Enter tuşu veya alandan çıkmak değişikliği tek bir Geri Al adımı olarak kaydeder; Esc önceki değeri korur.",
+        "Formüller = ile başlar ve SUM, AVERAGE, MIN, MAX, COUNT, C2 veya C2:C5 gibi hücre başvurularını, dört işlemi (+, -, *, /) ve bağımsız değişkenler arasında \";\" veya \",\" kullanımını destekler. Formülde ondalık virgül varsa bağımsız değişkenler arasında \";\" kullanın (ör. =SUM(15,5; 4,5)).",
+        "Ondalık virgüllü (15,5 veya 15,5 mm gibi) ya da ondalık noktalı (15.5) sayılar her dilde çalışır. Açık binlik ayırıcılar (1.250,00, 1,250.00 veya 1 250,50) otomatik okunur. Tek ayırıcı ve ardından üç basamak içeren belirsiz değerler (1,234 veya 1.234 gibi) #VALUE! gösterir; böylece kayıtlı bir dosya diller arasında anlam değiştirmez.",
+        "Tablo formülleri birimleri otomatik dönüştürmez. Aynı formüldeki hücreler tek bir birim (ör. hepsi mm) paylaşmalı veya birimsiz olmalıdır. mm ve cm karıştırmak ya da sayısal bir hücreye metin yazmak #VALUE! verir.",
+        "Bir hücre #VALUE!, #ERR!, #CIRC! veya #DIV/0! gösterdiğinde, imleci üzerine getirin veya tabloyu seçin: tam neden, hangi hücrenin buna yol açtığı ve nasıl düzeltileceği doğrudan hücrenin yanında ve Özellikler panelinde görünür. Bu açıklamalar yalnızca ekranda görünür, asla yazdırılmaz veya dosyaya kaydedilmez. PDF dışa aktarmadan önce Yazdır penceresi hatalı tablo hücrelerini uyarır ve yazdırmayı engellemeden tek tıkla o hücreye atlar.",
+        "Önizleme özellikleri açıkken TABLE ile yeni tablolar ekleyin veya DATALINK ile CSV/Excel tablolarını içe aktarın."
+      ],
+      "tips": [
+        "#VALUE! karışık birimler, sayı yerine metin veya 1,234 gibi belirsiz bir değer anlamına gelir. #ERR! geçersiz formül, formül içine yazılmış birim (=12 cm gibi), bilinmeyen işlev veya tablo dışı hücre başvurusu demektir. #CIRC! formüllerin birbirine başvurduğunu gösterir. #DIV/0! sıfıra bölme hatasıdır."
+      ]
+    },
     "dimension-value-place": {
       "title": "Ölçü değerini taşıma veya dışarı koyma",
       "summary": "Bir ölçünün değerini istediğiniz yere, örneğin ölçü çizgisinin dışına koyun ve tek tıkla yerine geri koyun.",

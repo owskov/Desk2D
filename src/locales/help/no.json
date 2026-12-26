@@ -584,6 +584,45 @@
         "Nye tomme mm-tegninger starter med 2,5 mm måltekst og tilsvarende piler, og Hurtigoppsett tilbyr også centimeter (cm) og meter (m). Bytter du enhet i en tom tegning, tilpasses mål, tekst, rutenett og standardlengder automatisk; hvis tegningen allerede har mål, endres ingenting før du klikker Tilpass størrelser. Skriv DIMSCALE på kommandolinjen for å sette samlet målskala. Før PDF-eksport varsler Plott når mål vil bli for små eller for store på papiret, og tilbyr retting med ett klikk."
       ]
     },
+    "tables-formulas": {
+      "title": "Tabeller og formelfeil (#VALUE!, #ERR!)",
+      "summary": "Rediger tabellceller og formler i Egenskaper, bruk desimalkomma og enheter, og rett #VALUE!, #ERR!, #CIRC! og #DIV/0!.",
+      "keywords": [
+        "tabell",
+        "tabeller",
+        "stykkliste",
+        "bom",
+        "formel",
+        "formler",
+        "value",
+        "#value!",
+        "err",
+        "#err!",
+        "circ",
+        "#circ!",
+        "div/0",
+        "#div/0!",
+        "feil",
+        "sum",
+        "average",
+        "count",
+        "enheter",
+        "desimal",
+        "komma",
+        "csv"
+      ],
+      "steps": [
+        "Dobbeltklikk på en celle i en tabell i tegningen (eller velg tabellen og åpne Egenskaper med Ctrl+1) for å redigere tekst eller formler. Enter eller å forlate feltet lagrer endringen som ett angretrinn; Esc beholder forrige verdi.",
+        "Formler begynner med = og støtter SUM, AVERAGE, MIN, MAX, COUNT, cellehenvisninger som C2 eller C2:C5, regnetegn (+, -, *, /) og \";\" eller \",\" mellom argumenter. Bruk \";\" mellom argumenter når formelen inneholder desimalkomma (f.eks. =SUM(15,5; 4,5)).",
+        "Tall med desimalkomma (f.eks. 15,5 eller 15,5 mm) eller desimalpunktum (15.5) fungerer på alle språk. Entydige tusenskilletegn (1.250,00, 1,250.00 eller 1 250,50) leses automatisk. Tvetydige verdier med ett skilletegn og tre sifre etter (f.eks. 1,234 eller 1.234) viser #VALUE! slik at en lagret fil aldri skifter betydning mellom språk.",
+        "Tabellformler regner ikke om enheter automatisk. Celler i samme formel må ha samme enhet (f.eks. alle mm) eller ingen enheter. Å blande mm og cm, eller skrive tekst i en tallcelle, gir #VALUE!.",
+        "Når en celle viser #VALUE!, #ERR!, #CIRC! eller #DIV/0!, pek på cellen eller velg tabellen for å se nøyaktig årsak, hvilken celle som utløser feilen, og hvordan du retter den — både ved cellen og i Egenskaper. Forklaringen vises bare på skjermen og kommer aldri med på utskrift eller i filen. Før PDF-eksport advarer utskriftsdialogen om tabellfeil og gir ett klikk rett til cellen uten å sperre for utskrift.",
+        "Med forhåndsvisningsfunksjoner slått på kan du sette inn nye tabeller med TABLE eller importere CSV-/Excel-ark med DATALINK."
+      ],
+      "tips": [
+        "#VALUE! betyr ulike enheter, tekst i stedet for tall eller en tvetydig verdi som 1,234. #ERR! betyr ugyldig formel, en enhet skrevet inne i formelen (som =12 cm), ukjent funksjon eller henvisning til en celle utenfor tabellen. #CIRC! betyr at formler peker på hverandre. #DIV/0! betyr divisjon med null."
+      ]
+    },
     "dimension-value-place": {
       "title": "Flytt et måltall eller sett det utenfor",
       "summary": "Sett tallet på et mål der du vil ha det, for eksempel utenfor mållinjen, og sett det tilbake med ett klikk.",

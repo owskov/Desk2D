@@ -567,6 +567,47 @@
         "Los nuevos dibujos métricos vacíos (mm) comienzan con texto de cota de 2,5 mm y flechas acordes, y la Configuración rápida también ofrece centímetros (cm) y metros (m). Si cambia las unidades en un dibujo vacío, las cotas, el texto, la rejilla y las longitudes predeterminadas se adaptan automáticamente; si ya existen cotas, nada cambia hasta que haga clic en Adaptar tamaños. Escriba DIMSCALE en la línea de comandos para establecer la escala general de cotas. Antes de exportar a PDF, Trazar avisa si las cotas saldrían demasiado pequeñas o demasiado grandes en el papel y ofrece una corrección con un clic."
       ]
     },
+    "tables-formulas": {
+      "title": "Tablas y errores de fórmula (#VALUE!, #ERR!)",
+      "summary": "Edite celdas y fórmulas de tabla en Propiedades, use comas decimales y unidades, y corrija #VALUE!, #ERR!, #CIRC! y #DIV/0!.",
+      "keywords": [
+        "tabla",
+        "tablas",
+        "lista de piezas",
+        "bom",
+        "fórmula",
+        "formula",
+        "fórmulas",
+        "formulas",
+        "value",
+        "#value!",
+        "err",
+        "#err!",
+        "circ",
+        "#circ!",
+        "div/0",
+        "#div/0!",
+        "error",
+        "sum",
+        "average",
+        "count",
+        "unidades",
+        "decimal",
+        "coma",
+        "csv"
+      ],
+      "steps": [
+        "Haga doble clic en cualquier celda de una tabla en el dibujo (o seleccione la tabla y abra Propiedades con Ctrl+1) para editar su texto o fórmulas. Enter o salir del campo guarda el cambio como un paso de Deshacer; Esc conserva el valor anterior.",
+        "Las fórmulas comienzan con = y admiten SUM, AVERAGE, MIN, MAX, COUNT, referencias de celda como C2 o C2:C5, aritmética (+, -, *, /) y \";\" o \",\" entre argumentos. Use \";\" entre argumentos cuando la fórmula contenga comas decimales (por ejemplo =SUM(15,5; 4,5)).",
+        "Los números con coma decimal (como 15,5 o 15,5 mm) o punto decimal (15.5) funcionan en todos los idiomas. Los separadores de miles inequívocos (1.250,00, 1,250.00 o 1 250,50) se leen automáticamente. Los valores ambiguos con un solo separador y tres dígitos finales (como 1,234 o 1.234) muestran #VALUE! para que un archivo guardado nunca cambie de significado entre idiomas.",
+        "Las fórmulas de tabla no convierten unidades automáticamente. Las celdas de una misma fórmula deben usar la misma unidad (por ejemplo, todas en mm) o no llevar unidades. Mezclar mm y cm, o escribir texto en una celda numérica, muestra #VALUE!.",
+        "Cuando una celda muestra #VALUE!, #ERR!, #CIRC! o #DIV/0!, pase el cursor o seleccione la tabla para ver la causa exacta, qué celda la provoca y cómo solucionarlo junto a la celda y en Propiedades. Estas explicaciones solo se muestran en pantalla y nunca se imprimen ni se guardan en el archivo. Antes de exportar a PDF, el diálogo de impresión avisa si alguna celda de tabla tiene error y permite saltar a esa celda con un clic sin bloquear la impresión.",
+        "Con las funciones de vista previa activadas, inserte nuevas tablas con TABLE o importe hojas CSV/Excel con DATALINK."
+      ],
+      "tips": [
+        "#VALUE! indica unidades mezcladas, texto en lugar de número o un valor ambiguo como 1,234. #ERR! indica una fórmula no válida, una unidad escrita dentro de la fórmula (como =12 cm), una función desconocida o una referencia a una celda fuera de la tabla. #CIRC! indica fórmulas que se refieren entre sí. #DIV/0! indica división por cero."
+      ]
+    },
     "dimension-value-place": {
       "title": "Mover el valor de una cota o ponerlo fuera",
       "summary": "Coloque el valor de una cota donde lo desee, por ejemplo fuera de la línea de cota, y devuélvalo a su sitio con un clic.",

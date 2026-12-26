@@ -606,6 +606,45 @@
         "Neue leere metrische Zeichnungen (mm) starten mit 2,5 mm Bemaßungstext und passenden Pfeilen, und die Schnelleinrichtung bietet auch Zentimeter (cm) und Meter (m). Wenn Sie die Einheit in einer leeren Zeichnung wechseln, werden Bemaßungen, Text, Raster und Standardlängen automatisch angepasst; sind bereits Bemaßungen vorhanden, ändert sich nichts, bis Sie auf „Größen anpassen“ klicken. Geben Sie DIMSCALE in der Befehlszeile ein, um den Gesamt-Bemaßungsfaktor festzulegen. Vor dem PDF-Export warnt Plotten, wenn Bemaßungen auf dem Papier zu klein oder zu groß würden, und bietet eine Ein-Klick-Korrektur."
       ]
     },
+    "tables-formulas": {
+      "title": "Tabellen & Formelfehler (#VALUE!, #ERR!)",
+      "summary": "Bearbeiten Sie Tabellenzellen und Formeln in den Eigenschaften, nutzen Sie Dezimalkomma und Einheiten und beheben Sie #VALUE!, #ERR!, #CIRC! und #DIV/0!.",
+      "keywords": [
+        "tabelle",
+        "tabellen",
+        "stückliste",
+        "bom",
+        "formel",
+        "formeln",
+        "value",
+        "#value!",
+        "err",
+        "#err!",
+        "circ",
+        "#circ!",
+        "div/0",
+        "#div/0!",
+        "fehler",
+        "sum",
+        "average",
+        "count",
+        "einheiten",
+        "dezimal",
+        "komma",
+        "csv"
+      ],
+      "steps": [
+        "Doppelklicken Sie auf eine Zelle einer Tabelle in der Zeichnung (oder wählen Sie die Tabelle aus und öffnen Sie die Eigenschaften mit Ctrl+1), um Text oder Formeln zu bearbeiten. Mit Enter oder beim Verlassen des Felds wird die Änderung als ein Rückgängig-Schritt gespeichert; Esc behält den bisherigen Wert.",
+        "Formeln beginnen mit = und unterstützen SUM, AVERAGE, MIN, MAX, COUNT, Zellbezüge wie C2 oder C2:C5, Rechenzeichen (+, -, *, /) sowie „;“ oder „,“ zwischen Argumenten. Verwenden Sie „;“ zwischen Argumenten, wenn eine Formel Dezimalkommas enthält (z. B. =SUM(15,5; 4,5)).",
+        "Zahlen mit Dezimalkomma (z. B. 15,5 oder 15,5 mm) oder Dezimalpunkt (15.5) funktionieren in jeder Sprache. Eindeutige Tausendertrennzeichen (1.250,00, 1,250.00 oder 1 250,50) werden automatisch gelesen. Mehrdeutige Werte mit einem Trennzeichen und drei Nachkommastellen (z. B. 1,234 oder 1.234) zeigen #VALUE!, damit eine gespeicherte Datei zwischen Sprachen nie ihre Bedeutung ändert.",
+        "Tabellenformeln rechnen Einheiten nicht automatisch um. Zellen in derselben Formel müssen dieselbe Einheit (z. B. alle mm) oder keine Einheiten haben. Wenn Sie mm und cm mischen oder Text in eine Zahlenzelle schreiben, erscheint #VALUE!.",
+        "Zeigt eine Zelle #VALUE!, #ERR!, #CIRC! oder #DIV/0!, zeigen Sie auf die Zelle oder wählen Sie die Tabelle aus, um die genaue Ursache, die auslösende Zelle und die Lösung direkt neben der Zelle und in den Eigenschaften zu sehen. Diese Hinweise erscheinen nur am Bildschirm und werden nie gedruckt oder in der Datei gespeichert. Vor dem PDF-Export warnt der Druckdialog bei fehlerhaften Tabellenzellen und springt mit einem Klick zur Zelle, ohne den Druck zu blockieren.",
+        "Bei aktivierten Vorschaufunktionen fügen Sie neue Tabellen mit TABLE ein oder importieren CSV-/Excel-Tabellen mit DATALINK."
+      ],
+      "tips": [
+        "#VALUE! steht für gemischte Einheiten, Text statt einer Zahl oder einen mehrdeutigen Wert wie 1,234. #ERR! steht für eine ungültige Formel, eine Einheit in der Formel (z. B. =12 cm), eine unbekannte Funktion oder einen Zellbezug außerhalb der Tabelle. #CIRC! bedeutet gegenseitige Formelbezüge. #DIV/0! bedeutet Division durch null."
+      ]
+    },
     "dimension-value-place": {
       "title": "Maßtext verschieben oder nach außen setzen",
       "summary": "Setzen Sie den Maßtext einer Bemaßung dorthin, wo Sie ihn haben möchten, zum Beispiel außerhalb der Maßlinie, und setzen Sie ihn mit einem Klick zurück.",

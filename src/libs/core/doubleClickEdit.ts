@@ -40,7 +40,7 @@ function tableTarget(table: TableEntity, at: Point2D): DoubleClickEdit | null {
     if (at.x <= next) { col = c; break; }
     x = next;
   }
-  if (row < 0 || col < 0 || row >= PROPERTIES_TABLE_ROWS) return null;
+  if (row < 0 || col < 0) return null;
   return { kind: 'cell', row, col };
 }
 

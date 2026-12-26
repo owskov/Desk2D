@@ -560,6 +560,45 @@
         "I nuovi disegni metrici vuoti (mm) partono con testo di quota da 2,5 mm e frecce proporzionate, e la Configurazione rapida offre anche centimetri (cm) e metri (m). Cambiando unità in un disegno vuoto, quote, testo, griglia e lunghezze predefinite si aggiornano automaticamente; se esistono già delle quote, nulla cambia finché non fai clic su Adatta le dimensioni. Digita DIMSCALE nella riga di comando per impostare la scala globale delle quote. Prima dell’esportazione PDF, Stampa avvisa se le quote risultano troppo piccole o troppo grandi su carta e offre una correzione con un clic."
       ]
     },
+    "tables-formulas": {
+      "title": "Tabelle ed errori di formula (#VALUE!, #ERR!)",
+      "summary": "Modifica celle e formule di tabella in Proprietà, usa virgole decimali e unità e risolvi #VALUE!, #ERR!, #CIRC! e #DIV/0!.",
+      "keywords": [
+        "tabella",
+        "tabelle",
+        "distinta",
+        "bom",
+        "formula",
+        "formule",
+        "value",
+        "#value!",
+        "err",
+        "#err!",
+        "circ",
+        "#circ!",
+        "div/0",
+        "#div/0!",
+        "errore",
+        "sum",
+        "average",
+        "count",
+        "unità",
+        "decimale",
+        "virgola",
+        "csv"
+      ],
+      "steps": [
+        "Fai doppio clic su una cella di una tabella nel disegno (oppure seleziona la tabella e apri Proprietà con Ctrl+1) per modificarne testo o formule. Enter o uscire dal campo salva la modifica come un singolo passaggio Annulla; Esc mantiene il valore precedente.",
+        "Le formule iniziano con = e supportano SUM, AVERAGE, MIN, MAX, COUNT, riferimenti di cella come C2 o C2:C5, operazioni (+, -, *, /) e \";\" o \",\" tra gli argomenti. Usa \";\" tra gli argomenti quando la formula contiene virgole decimali (es. =SUM(15,5; 4,5)).",
+        "I numeri con virgola decimale (come 15,5 o 15,5 mm) o punto decimale (15.5) funzionano in tutte le lingue. I separatori delle migliaia non ambigui (1.250,00, 1,250.00 o 1 250,50) vengono letti automaticamente. I valori ambigui con un solo separatore e tre cifre finali (come 1,234 o 1.234) mostrano #VALUE! così un file salvato non cambia mai significato tra una lingua e l’altra.",
+        "Le formule di tabella non convertono automaticamente le unità. Le celle nella stessa formula devono usare la stessa unità (ad es. tutte in mm) o nessuna unità. Mescolare mm e cm, o inserire testo in una cella numerica, mostra #VALUE!.",
+        "Quando una cella mostra #VALUE!, #ERR!, #CIRC! o #DIV/0!, passa il cursore sulla cella o seleziona la tabella per vedere la causa esatta, quale cella la provoca e come correggerla accanto alla cella e in Proprietà. Queste spiegazioni compaiono solo a schermo e non vengono mai stampate né salvate nel file. Prima di esportare in PDF, la finestra di stampa avvisa se una tabella contiene errori e offre un clic diretto alla cella senza bloccare la stampa.",
+        "Con le funzioni di anteprima attive, inserisci nuove tabelle con TABLE o importa fogli CSV/Excel con DATALINK."
+      ],
+      "tips": [
+        "#VALUE! indica unità diverse, testo al posto di un numero o un valore ambiguo come 1,234. #ERR! indica una formula non valida, un’unità scritta dentro la formula (come =12 cm), una funzione sconosciuta o un riferimento fuori dalla tabella. #CIRC! indica formule che si richiamano a vicenda. #DIV/0! indica divisione per zero."
+      ]
+    },
     "dimension-value-place": {
       "title": "Sposta il valore di una quota o mettilo fuori",
       "summary": "Metti il valore di una quota dove vuoi, per esempio fuori dalla linea di quota, e rimettilo al suo posto con un clic.",

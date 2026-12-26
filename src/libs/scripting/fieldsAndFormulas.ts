@@ -1,4 +1,19 @@
-import { CadDocument, CadEntity, getEntityMetrics, hasOnlyDecimalCommas, insertAttributeSlots, LayoutConfig, TableEntity } from '@core/index';
+import {
+  type AppLanguage,
+  CadDocument,
+  CadEntity,
+  getEntityMetrics,
+  hasOnlyDecimalCommas,
+  insertAttributeSlots,
+  isTableFormulaErrorCode,
+  LayoutConfig,
+  tableCellRef,
+  tableColLetters,
+  type TableFormulaErrorCode,
+  TableEntity,
+  trFmt,
+  trUi,
+} from '@core/index';
 
 // ---------- DYNAMIC FIELD EVALUATOR ----------
 
@@ -303,22 +318,15 @@ function colLettersToIndex(letters: string): number {
 }
 
 function indexToColLetters(col: number): string {
-  let n = col + 1;
-  let s = '';
-  while (n > 0) {
-    const rem = (n - 1) % 26;
-    s = String.fromCharCode(65 + rem) + s;
-    n = Math.floor((n - 1) / 26);
-  }
-  return s;
+  return tableColLetters(col);
 }
 
 export function tableCellRefKey(row: number, col: number): string {
-  return `${indexToColLetters(col)}${row + 1}`;
+  return tableCellRef(row, col);
 }
 
 function toCellRef(row: number, col: number): string {
-  return tableCellRefKey(row, col);
+  return tableCellRef(row, col);
 }
 
 function parseCellRef(ref: string): { row: number; col: number } | null {
@@ -330,14 +338,68 @@ function parseCellRef(ref: string): { row: number; col: number } | null {
   return { row, col };
 }
 
-type FormulaErrorCode = '#DIV/0!' | '#CIRC!' | '#ERR!' | '#VALUE!';
+type FormulaErrorCode = TableFormulaErrorCode;
 
 function isFormulaErrorCode(s: string): s is FormulaErrorCode {
-  return s === '#CIRC!' || s === '#DIV/0!' || s === '#ERR!' || s === '#VALUE!';
+  return isTableFormulaErrorCode(s);
+}
+
+export type TableFormulaErrorKind =
+  | 'mixedUnits'
+  | 'ambiguousUnit'
+  | 'textCell'
+  | 'ambiguousNumber'
+  | 'missingCell'
+  | 'circular'
+  | 'divZero'
+  | 'unitInFormula'
+  | 'unknownFunction'
+  | 'invalidFormula';
+
+export interface TableCellCoord {
+  row: number;
+  col: number;
+  ref: string;
+}
+
+export interface TableFormulaCellDiagnostic {
+  row: number;
+  col: number;
+  ref: string;
+  code: FormulaErrorCode;
+  kind: TableFormulaErrorKind;
+  causeCell?: TableCellCoord;
+  causeRef?: string;
+  otherCell?: TableCellCoord;
+  unitA?: string;
+  unitB?: string;
+  rawValue?: string;
+  fnName?: string;
+  cycleRefs?: string[];
+  viaRef?: string;
+  /** Best in-bounds cell to jump to so the user can fix the root cause. */
+  jumpTarget?: TableCellCoord;
+}
+
+interface FormulaErrorDetail {
+  kind: TableFormulaErrorKind;
+  causeCell?: TableCellCoord;
+  causeRef?: string;
+  otherCell?: TableCellCoord;
+  unitA?: string;
+  unitB?: string;
+  rawValue?: string;
+  fnName?: string;
+  cycleRefs?: string[];
+  viaRef?: string;
+  jumpTarget?: TableCellCoord;
 }
 
 class FormulaEvalError extends Error {
-  constructor(public code: FormulaErrorCode) {
+  constructor(
+    public code: FormulaErrorCode,
+    public detail?: FormulaErrorDetail,
+  ) {
     super(code);
   }
 }
@@ -406,9 +468,16 @@ interface ParsedNumericToken {
 
 type ParsedCellValue =
   | { kind: 'empty' }
-  | { kind: 'error'; code: FormulaErrorCode }
+  | { kind: 'error'; code: FormulaErrorCode; detail?: FormulaErrorDetail }
   | ({ kind: 'number'; unit: string | null } & ParsedNumericToken)
-  | { kind: 'text'; looksNumeric: boolean; ambiguousUnit?: boolean };
+  | { kind: 'text'; looksNumeric: boolean; ambiguousUnit?: boolean; ambiguousNumber?: boolean; rawText: string };
+
+const AMBIGUOUS_SEP_RE = /^[1-9]\d{0,2}[.,]\d{3}$/;
+
+function clipDiagText(raw: string): string {
+  const trimmed = raw.trim();
+  return trimmed.length > 28 ? `${trimmed.slice(0, 27)}…` : trimmed;
+}
 
 function parseUnsignedCellNumber(unsigned: string): ParsedNumericToken | null {
   if (!unsigned) return null;
@@ -533,7 +602,7 @@ function parseTableCellValue(raw: string): ParsedCellValue {
   // Optional currency prefix (e.g. "€ 12,50", "-$1,250.00", "€ -12,50")
   const pref = PREFIX_CURRENCY_RE.exec(s);
   if (pref) {
-    if (pref[1] && pref[3]) return { kind: 'text', looksNumeric: true };
+    if (pref[1] && pref[3]) return { kind: 'text', looksNumeric: true, rawText: clipDiagText(s) };
     const signCh = pref[1] ?? pref[3];
     if (signCh === '-' || signCh === '−') sign = -1;
     unit = SYMBOL_UNITS[pref[2]] ?? null;
@@ -557,7 +626,9 @@ function parseTableCellValue(raw: string): ParsedCellValue {
       if (!/^[eE][+-]?\d+$/.test(rawUnit)) {
         if (rawUnit.toLowerCase() === 'nm') {
           // Nm (torque) and nm (length) are distinct. Never skip an ambiguous value as a header.
-          if (rawUnit !== 'Nm' && rawUnit !== 'nm') return { kind: 'text', looksNumeric: true, ambiguousUnit: true };
+          if (rawUnit !== 'Nm' && rawUnit !== 'nm') {
+            return { kind: 'text', looksNumeric: true, ambiguousUnit: true, rawText: clipDiagText(s) };
+          }
           unit = rawUnit;
         } else if (rawUnit.length > 1) {
           unit = suffixUnit(rawUnit);
@@ -584,8 +655,9 @@ function parseTableCellValue(raw: string): ParsedCellValue {
   }
 
   // Flag strings that look like ambiguous/malformed numbers so they are never skipped as headers.
-  const looksNumeric = /^[+-−€$£]?\s*[\d.,\s\u00A0\u202FeE+-]+$/.test(s);
-  return { kind: 'text', looksNumeric };
+  const ambiguousNumber = AMBIGUOUS_SEP_RE.test(numBody);
+  const looksNumeric = ambiguousNumber || /^[+-−€$£]?\s*[\d.,\s\u00A0\u202FeE+-]+$/.test(s);
+  return { kind: 'text', looksNumeric, ambiguousNumber: ambiguousNumber || undefined, rawText: clipDiagText(s) };
 }
 
 type FormulaToken =
@@ -733,6 +805,8 @@ interface FormatSample {
 interface EvalValue {
   value: number;
   unit: string | null;
+  unitSource?: TableCellCoord;
+  sourceCell?: TableCellCoord;
 }
 
 interface MemoEntry {
@@ -742,14 +816,39 @@ interface MemoEntry {
   decimals?: number;
   hasTrailingZero?: boolean;
   unit?: string | null;
+  unitSource?: TableCellCoord;
   error?: FormulaErrorCode;
+  detail?: FormulaErrorDetail;
 }
 
-function mergeCompatibleUnits(a: string | null, b: string | null): string | null {
+function isKnownUnitIdentifier(raw: string): boolean {
+  if (raw.length === 1) return Boolean(SINGLE_LETTER_UNITS[raw] || SINGLE_LETTER_UNITS[raw.toLowerCase()]);
+  return Boolean(suffixUnit(raw));
+}
+
+function formulaHasSymbolUnit(expr: string): boolean {
+  return /\d\s*[€$£°"'′″]|[€$£]\s*\d/.test(expr);
+}
+
+function mergeCompatibleUnits(
+  a: string | null,
+  b: string | null,
+  aSrc?: TableCellCoord,
+  bSrc?: TableCellCoord,
+): { unit: string | null; unitSource?: TableCellCoord } {
   if (a && b && a !== b) {
-    throw new FormulaEvalError('#VALUE!');
+    throw new FormulaEvalError('#VALUE!', {
+      kind: 'mixedUnits',
+      unitA: a,
+      unitB: b,
+      otherCell: aSrc,
+      causeCell: bSrc,
+      jumpTarget: bSrc ?? aSrc,
+    });
   }
-  return a ?? b;
+  if (a) return { unit: a, unitSource: aSrc };
+  if (b) return { unit: b, unitSource: bSrc };
+  return { unit: null };
 }
 
 function pickDecimalMark(
@@ -837,29 +936,28 @@ function formatFormulaNumber(
   };
 }
 
-/**
- * Evaluate Excel-style formulas (`=SUM(A1:A5)`, `=AVG(...)`, `=MIN(...)`, `=MAX(...)`,
- * `=COUNT(...)`, `=B2*C2`, `=(B2+C2)*1.25`, `=SUM(A1;A2)`) inside a `TableEntity`.
- * Original formulas are stored in `table.formulas` so they can be re-evaluated after cell edits.
- */
-export function evaluateTableFormulas(
+function runTableFormulaEvaluation(
   table: TableEntity,
-  options?: EvaluateTableFormulasOptions,
-): TableEntity {
+  options: EvaluateTableFormulasOptions | undefined,
+  collectDiagnostics: boolean,
+): { nextTable: TableEntity; diagnostics: Map<string, TableFormulaCellDiagnostic> } {
+  const diagnostics = new Map<string, TableFormulaCellDiagnostic>();
   const cells = table.cells.map((row) => [...row]);
   const formulas: Record<string, string> = { ...(table.formulas ?? {}) };
 
   // Collect raw formulas: cell starting with '=' takes precedence and updates `formulas`,
   // otherwise check stored formula by `"r,c"` or `"A1"` ref.
   const activeFormulas = new Map<string, string>();
+  const rawUnevaluated = new Set<string>();
   for (let r = 0; r < table.rows; r++) {
     if (!cells[r]) cells[r] = Array(table.cols).fill('');
     for (let c = 0; c < table.cols; c++) {
       const key = `${r},${c}`;
       const a1Key = toCellRef(r, c);
       const raw = cells[r][c] ?? '';
-      if (!options?.refreshUnitFormulasOnly && raw.trim().startsWith('=')) {
+      if (raw.trim().startsWith('=')) {
         const f = raw.trim();
+        rawUnevaluated.add(key);
         formulas[key] = f;
         activeFormulas.set(key, f);
       } else if (typeof formulas[key] === 'string' && formulas[key].trim().startsWith('=')) {
@@ -871,7 +969,26 @@ export function evaluateTableFormulas(
   }
 
   if (activeFormulas.size === 0) {
-    return table;
+    if (collectDiagnostics) {
+      // Static error tokens left in a table without stored formulas still get a clear explanation.
+      for (let r = 0; r < table.rows; r++) {
+        for (let c = 0; c < table.cols; c++) {
+          const val = (cells[r]?.[c] ?? '').trim();
+          if (!isFormulaErrorCode(val)) continue;
+          const ref = toCellRef(r, c);
+          diagnostics.set(`${r},${c}`, {
+            row: r,
+            col: c,
+            ref,
+            code: val,
+            kind: val === '#CIRC!' ? 'circular' : val === '#DIV/0!' ? 'divZero' : 'invalidFormula',
+            causeRef: ref,
+            jumpTarget: { row: r, col: c, ref },
+          });
+        }
+      }
+    }
+    return { nextTable: table, diagnostics };
   }
 
   // Determine the table's dominant decimal mark and any fixed-decimal columns (e.g. "12,50", "8,25", "4,00")
@@ -908,9 +1025,17 @@ export function evaluateTableFormulas(
 
   const memo = new Map<string, MemoEntry>();
   const visiting = new Set<string>();
+  const visitStack: string[] = [];
   // A product, COUNT or error can depend on a unit even when its result carries none.
   const unitDependent = options?.refreshUnitFormulasOnly ? new Set<string>() : null;
   let evaluatingKey = '';
+
+  const keyToCoord = (key: string): TableCellCoord => {
+    const [rStr, cStr] = key.split(',');
+    const row = Number(rStr);
+    const col = Number(cStr);
+    return { row, col, ref: toCellRef(row, col) };
+  };
 
   const evalCellEntry = (r: number, c: number): MemoEntry => {
     if (r < 0 || r >= table.rows || c < 0 || c >= table.cols) return { text: '' };
@@ -922,9 +1047,24 @@ export function evaluateTableFormulas(
       return { text: cells[r]?.[c] ?? '' };
     }
     if (visiting.has(key)) {
-      return { text: '#CIRC!', error: '#CIRC!' };
+      const startIdx = visitStack.indexOf(key);
+      const cycleKeys = startIdx >= 0 ? visitStack.slice(startIdx) : [key];
+      const cycleRefs = cycleKeys.map((k) => keyToCoord(k).ref);
+      const coord = { row: r, col: c, ref: toCellRef(r, c) };
+      return {
+        text: '#CIRC!',
+        error: '#CIRC!',
+        detail: {
+          kind: 'circular',
+          cycleRefs,
+          causeCell: coord,
+          causeRef: coord.ref,
+          jumpTarget: coord,
+        },
+      };
     }
     visiting.add(key);
+    visitStack.push(key);
     const parentKey = evaluatingKey;
     evaluatingKey = key;
     try {
@@ -938,17 +1078,29 @@ export function evaluateTableFormulas(
         decimals: formatted.decimals,
         hasTrailingZero: formatted.hasTrailingZero,
         unit: res.unit,
+        unitSource: res.unitSource ?? { row: r, col: c, ref: toCellRef(r, c) },
       };
       memo.set(key, entry);
       return entry;
     } catch (err) {
       const code: FormulaErrorCode = err instanceof FormulaEvalError ? err.code : '#ERR!';
-      const entry: MemoEntry = { text: code, error: code };
+      const selfCoord = { row: r, col: c, ref: toCellRef(r, c) };
+      const detail: FormulaErrorDetail =
+        err instanceof FormulaEvalError && err.detail
+          ? err.detail
+          : {
+              kind: code === '#DIV/0!' ? 'divZero' : code === '#CIRC!' ? 'circular' : 'invalidFormula',
+              causeCell: selfCoord,
+              causeRef: selfCoord.ref,
+              jumpTarget: selfCoord,
+            };
+      const entry: MemoEntry = { text: code, error: code, detail };
       memo.set(key, entry);
       return entry;
     } finally {
       evaluatingKey = parentKey;
       visiting.delete(key);
+      visitStack.pop();
     }
   };
 
@@ -958,7 +1110,17 @@ export function evaluateTableFormulas(
     if (activeFormulas.has(key)) {
       const entry = evalCellEntry(r, c);
       if (unitDependent?.has(key)) unitDependent.add(evaluatingKey);
-      if (entry.error) return { kind: 'error', code: entry.error };
+      if (entry.error) {
+        const ref = toCellRef(r, c);
+        const detail = entry.detail
+          ? {
+              ...entry.detail,
+              viaRef: entry.detail.viaRef ?? ref,
+              jumpTarget: entry.detail.jumpTarget ?? { row: r, col: c, ref },
+            }
+          : undefined;
+        return { kind: 'error', code: entry.error, detail };
+      }
       if (entry.value !== undefined) {
         return {
           kind: 'number',
@@ -984,18 +1146,60 @@ export function evaluateTableFormulas(
     return parsed;
   };
 
+  const makeTextCellError = (r: number, c: number, parsed: Extract<ParsedCellValue, { kind: 'text' }>): FormulaEvalError => {
+    const coord = { row: r, col: c, ref: toCellRef(r, c) };
+    if (parsed.ambiguousUnit) {
+      return new FormulaEvalError('#VALUE!', {
+        kind: 'ambiguousUnit',
+        causeCell: coord,
+        causeRef: coord.ref,
+        rawValue: parsed.rawText,
+        jumpTarget: coord,
+      });
+    }
+    if (parsed.ambiguousNumber) {
+      return new FormulaEvalError('#VALUE!', {
+        kind: 'ambiguousNumber',
+        causeCell: coord,
+        causeRef: coord.ref,
+        rawValue: parsed.rawText,
+        jumpTarget: coord,
+      });
+    }
+    return new FormulaEvalError('#VALUE!', {
+      kind: 'textCell',
+      causeCell: coord,
+      causeRef: coord.ref,
+      rawValue: parsed.rawText,
+      jumpTarget: coord,
+    });
+  };
+
   const getCellNumeric = (r: number, c: number, samples: FormatSample[]): EvalValue => {
+    if (r < 0 || r >= table.rows || c < 0 || c >= table.cols) {
+      throw new FormulaEvalError('#ERR!', {
+        kind: 'missingCell',
+        causeRef: toCellRef(r, c),
+      });
+    }
+    const coord = { row: r, col: c, ref: toCellRef(r, c) };
     const parsed = readParsedCell(r, c);
-    if (parsed.kind === 'error') throw new FormulaEvalError(parsed.code);
-    if (parsed.kind === 'empty') return { value: 0, unit: null };
-    if (parsed.kind === 'text') throw new FormulaEvalError('#VALUE!');
+    if (parsed.kind === 'error') throw new FormulaEvalError(parsed.code, parsed.detail);
+    if (parsed.kind === 'empty') return { value: 0, unit: null, sourceCell: coord };
+    if (parsed.kind === 'text') throw makeTextCellError(r, c, parsed);
     samples.push({
       decimalMark: parsed.decimalMark,
       decimals: parsed.decimals,
       hasTrailingZero: parsed.hasTrailingZero,
       fromCell: true,
     });
-    return { value: parsed.value, unit: parsed.unit };
+    const entryUnitSrc = activeFormulas.has(`${r},${c}`) ? memo.get(`${r},${c}`)?.unitSource : undefined;
+    return {
+      value: parsed.value,
+      unit: parsed.unit,
+      unitSource: parsed.unit ? (entryUnitSrc ?? coord) : undefined,
+      sourceCell: coord,
+    };
   };
 
   const getRangeNumericValues = (
@@ -1006,22 +1210,28 @@ export function evaluateTableFormulas(
     samples: FormatSample[],
     collectSamples = true,
   ): EvalValue[] => {
-    const minR = Math.max(0, Math.min(r1, r2));
-    const maxR = Math.min(table.rows - 1, Math.max(r1, r2));
-    const minC = Math.max(0, Math.min(c1, c2));
-    const maxC = Math.min(table.cols - 1, Math.max(c1, c2));
+    if (r1 < 0 || r1 >= table.rows || c1 < 0 || c1 >= table.cols) {
+      throw new FormulaEvalError('#ERR!', { kind: 'missingCell', causeRef: toCellRef(r1, c1) });
+    }
+    if (r2 < 0 || r2 >= table.rows || c2 < 0 || c2 >= table.cols) {
+      throw new FormulaEvalError('#ERR!', { kind: 'missingCell', causeRef: toCellRef(r2, c2) });
+    }
+    const minR = Math.min(r1, r2);
+    const maxR = Math.max(r1, r2);
+    const minC = Math.min(c1, c2);
+    const maxC = Math.max(c1, c2);
     const skipTopHeader = minR === 0 && maxR > 0;
     const skipLeftHeader = minC === 0 && maxC > 0;
     const nums: EvalValue[] = [];
     for (let r = minR; r <= maxR; r++) {
       for (let c = minC; c <= maxC; c++) {
         const parsed = readParsedCell(r, c);
-        if (parsed.kind === 'error') throw new FormulaEvalError(parsed.code);
+        if (parsed.kind === 'error') throw new FormulaEvalError(parsed.code, parsed.detail);
         if (parsed.kind === 'empty') continue;
         if (parsed.kind === 'text') {
           const isHeaderCell = !parsed.looksNumeric && ((r === 0 && skipTopHeader) || (c === 0 && skipLeftHeader));
           if (isHeaderCell) continue;
-          throw new FormulaEvalError('#VALUE!');
+          throw makeTextCellError(r, c, parsed);
         }
         if (collectSamples) {
           samples.push({
@@ -1031,7 +1241,14 @@ export function evaluateTableFormulas(
             fromCell: true,
           });
         }
-        nums.push({ value: parsed.value, unit: parsed.unit });
+        const coord = { row: r, col: c, ref: toCellRef(r, c) };
+        const entryUnitSrc = activeFormulas.has(`${r},${c}`) ? memo.get(`${r},${c}`)?.unitSource : undefined;
+        nums.push({
+          value: parsed.value,
+          unit: parsed.unit,
+          unitSource: parsed.unit ? (entryUnitSrc ?? coord) : undefined,
+          sourceCell: coord,
+        });
       }
     }
     return nums;
@@ -1039,7 +1256,12 @@ export function evaluateTableFormulas(
 
   const evalFormulaExpr = (body: string, samples: FormatSample[]): EvalValue => {
     const tokens = tokenizeFormula(body);
-    if (!tokens || tokens.length === 0) throw new FormulaEvalError('#ERR!');
+    if (!tokens || tokens.length === 0) {
+      if (formulaHasSymbolUnit(body)) {
+        throw new FormulaEvalError('#ERR!', { kind: 'unitInFormula' });
+      }
+      throw new FormulaEvalError('#ERR!', { kind: 'invalidFormula' });
+    }
 
     let pos = 0;
     const peek = (): FormulaToken | undefined => tokens[pos];
@@ -1052,8 +1274,12 @@ export function evaluateTableFormulas(
         if (t?.kind === 'op' && (t.value === '+' || t.value === '-')) {
           consume();
           const right = parseTerm();
-          const unit = mergeCompatibleUnits(left.unit, right.unit);
-          left = { value: t.value === '+' ? left.value + right.value : left.value - right.value, unit };
+          const merged = mergeCompatibleUnits(left.unit, right.unit, left.unitSource, right.unitSource);
+          left = {
+            value: t.value === '+' ? left.value + right.value : left.value - right.value,
+            unit: merged.unit,
+            unitSource: merged.unitSource,
+          };
         } else {
           break;
         }
@@ -1069,15 +1295,23 @@ export function evaluateTableFormulas(
           consume();
           const right = parseUnary();
           if (left.unit && right.unit && unitGroup.get(left.unit) === unitGroup.get(right.unit)) {
-            mergeCompatibleUnits(left.unit, right.unit);
+            mergeCompatibleUnits(left.unit, right.unit, left.unitSource, right.unitSource);
           }
           if (t.value === '/') {
-            if (Math.abs(right.value) < 1e-12) throw new FormulaEvalError('#DIV/0!');
+            if (Math.abs(right.value) < 1e-12) {
+              throw new FormulaEvalError('#DIV/0!', {
+                kind: 'divZero',
+                causeCell: right.sourceCell,
+                causeRef: right.sourceCell?.ref,
+                jumpTarget: right.sourceCell,
+              });
+            }
             const unit = left.unit && !right.unit ? left.unit : null;
-            left = { value: left.value / right.value, unit };
+            left = { value: left.value / right.value, unit, unitSource: unit ? left.unitSource : undefined };
           } else {
             const unit = left.unit && !right.unit ? left.unit : !left.unit && right.unit ? right.unit : null;
-            left = { value: left.value * right.value, unit };
+            const unitSource = left.unit && !right.unit ? left.unitSource : !left.unit && right.unit ? right.unitSource : undefined;
+            left = { value: left.value * right.value, unit, unitSource };
           }
         } else {
           break;
@@ -1091,7 +1325,7 @@ export function evaluateTableFormulas(
       if (t?.kind === 'op' && (t.value === '+' || t.value === '-')) {
         consume();
         const val = parseUnary();
-        return { value: t.value === '-' ? -val.value : val.value, unit: val.unit };
+        return { value: t.value === '-' ? -val.value : val.value, unit: val.unit, unitSource: val.unitSource, sourceCell: val.sourceCell };
       }
       return parsePrimary();
     };
@@ -1117,7 +1351,7 @@ export function evaluateTableFormulas(
         ) {
           const start = parseCellRef(t0.value);
           const end = parseCellRef(t2.value);
-          if (!start || !end) throw new FormulaEvalError('#ERR!');
+          if (!start || !end) throw new FormulaEvalError('#ERR!', { kind: 'invalidFormula' });
           pos += 3;
           values.push(...getRangeNumericValues(start.row, start.col, end.row, end.col, samples, collectSamples));
         } else if (
@@ -1150,7 +1384,10 @@ export function evaluateTableFormulas(
           consume();
           break;
         }
-        throw new FormulaEvalError('#ERR!');
+        if (sep?.kind === 'ident' && tokens[pos - 1]?.kind === 'num' && isKnownUnitIdentifier(sep.value)) {
+          throw new FormulaEvalError('#ERR!', { kind: 'unitInFormula', rawValue: sep.value });
+        }
+        throw new FormulaEvalError('#ERR!', { kind: 'invalidFormula' });
       }
 
       return values;
@@ -1158,10 +1395,14 @@ export function evaluateTableFormulas(
 
     const parsePrimary = (): EvalValue => {
       const t = peek();
-      if (!t) throw new FormulaEvalError('#ERR!');
+      if (!t) throw new FormulaEvalError('#ERR!', { kind: 'invalidFormula' });
 
       if (t.kind === 'num') {
         consume();
+        const after = peek();
+        if (after?.kind === 'ident' && isKnownUnitIdentifier(after.value)) {
+          throw new FormulaEvalError('#ERR!', { kind: 'unitInFormula', rawValue: after.value });
+        }
         samples.push({
           decimalMark: t.decimalMark,
           decimals: t.decimals,
@@ -1176,7 +1417,7 @@ export function evaluateTableFormulas(
         const inner = parseExpr();
         const close = peek();
         if (!close || close.kind !== 'op' || close.value !== ')') {
-          throw new FormulaEvalError('#ERR!');
+          throw new FormulaEvalError('#ERR!', { kind: 'invalidFormula' });
         }
         consume();
         return inner;
@@ -1193,37 +1434,47 @@ export function evaluateTableFormulas(
             return { value: args.length, unit: null };
           }
           let commonUnit: string | null = null;
+          let commonUnitSource: TableCellCoord | undefined;
           for (const a of args) {
-            commonUnit = mergeCompatibleUnits(commonUnit, a.unit);
+            const merged = mergeCompatibleUnits(commonUnit, a.unit, commonUnitSource, a.unitSource);
+            commonUnit = merged.unit;
+            commonUnitSource = merged.unitSource;
           }
           switch (t.value) {
             case 'SUM':
-              return { value: args.reduce((a, b) => a + b.value, 0), unit: commonUnit };
+              return { value: args.reduce((a, b) => a + b.value, 0), unit: commonUnit, unitSource: commonUnitSource };
             case 'AVG':
             case 'AVERAGE':
               return {
                 value: args.length === 0 ? 0 : args.reduce((a, b) => a + b.value, 0) / args.length,
                 unit: commonUnit,
+                unitSource: commonUnitSource,
               };
             case 'MIN':
-              return { value: args.length === 0 ? 0 : Math.min(...args.map((a) => a.value)), unit: commonUnit };
+              return { value: args.length === 0 ? 0 : Math.min(...args.map((a) => a.value)), unit: commonUnit, unitSource: commonUnitSource };
             case 'MAX':
-              return { value: args.length === 0 ? 0 : Math.max(...args.map((a) => a.value)), unit: commonUnit };
+              return { value: args.length === 0 ? 0 : Math.max(...args.map((a) => a.value)), unit: commonUnit, unitSource: commonUnitSource };
             default:
-              throw new FormulaEvalError('#ERR!');
+              throw new FormulaEvalError('#ERR!', { kind: 'unknownFunction', fnName: t.value });
           }
         }
 
         const ref = parseCellRef(t.value);
-        if (!ref) throw new FormulaEvalError('#ERR!');
+        if (!ref) throw new FormulaEvalError('#ERR!', { kind: 'invalidFormula' });
         return getCellNumeric(ref.row, ref.col, samples);
       }
 
-      throw new FormulaEvalError('#ERR!');
+      throw new FormulaEvalError('#ERR!', { kind: 'invalidFormula' });
     };
 
     const res = parseExpr();
-    if (pos !== tokens.length) throw new FormulaEvalError('#ERR!');
+    if (pos !== tokens.length) {
+      const leftover = tokens[pos];
+      if (leftover?.kind === 'ident' && tokens[pos - 1]?.kind === 'num' && isKnownUnitIdentifier(leftover.value)) {
+        throw new FormulaEvalError('#ERR!', { kind: 'unitInFormula', rawValue: leftover.value });
+      }
+      throw new FormulaEvalError('#ERR!', { kind: 'invalidFormula' });
+    }
     return res;
   };
 
@@ -1232,10 +1483,53 @@ export function evaluateTableFormulas(
     const [rStr, cStr] = key.split(',');
     const r = Number(rStr);
     const c = Number(cStr);
-    const nextVal = evalCellEntry(r, c).text;
-    if (unitDependent && !unitDependent.has(key)) continue;
-    if (cells[r][c] !== nextVal) anyCellChanged = true;
-    cells[r][c] = nextVal;
+    const entry = evalCellEntry(r, c);
+    if (collectDiagnostics && entry.error) {
+      const ref = toCellRef(r, c);
+      const d = entry.detail;
+      diagnostics.set(key, {
+        row: r,
+        col: c,
+        ref,
+        code: entry.error,
+        kind: d?.kind ?? 'invalidFormula',
+        causeCell: d?.causeCell,
+        causeRef: d?.causeRef ?? d?.causeCell?.ref ?? ref,
+        otherCell: d?.otherCell,
+        unitA: d?.unitA,
+        unitB: d?.unitB,
+        rawValue: d?.rawValue,
+        fnName: d?.fnName,
+        cycleRefs: d?.cycleRefs,
+        viaRef: d?.viaRef,
+        jumpTarget: d?.jumpTarget ?? { row: r, col: c, ref },
+      });
+    }
+    if (unitDependent && !unitDependent.has(key) && !rawUnevaluated.has(key)) continue;
+    if (cells[r][c] !== entry.text) anyCellChanged = true;
+    cells[r][c] = entry.text;
+  }
+
+  if (collectDiagnostics) {
+    // Also surface static error cells that have no formula entry.
+    for (let r = 0; r < table.rows; r++) {
+      for (let c = 0; c < table.cols; c++) {
+        const key = `${r},${c}`;
+        if (diagnostics.has(key)) continue;
+        const val = (cells[r]?.[c] ?? '').trim();
+        if (!isFormulaErrorCode(val)) continue;
+        const ref = toCellRef(r, c);
+        diagnostics.set(key, {
+          row: r,
+          col: c,
+          ref,
+          code: val,
+          kind: val === '#CIRC!' ? 'circular' : val === '#DIV/0!' ? 'divZero' : 'invalidFormula',
+          causeRef: ref,
+          jumpTarget: { row: r, col: c, ref },
+        });
+      }
+    }
   }
 
   const prevFormulas = table.formulas ?? {};
@@ -1244,13 +1538,163 @@ export function evaluateTableFormulas(
     Object.keys(formulas).some((k) => formulas[k] !== prevFormulas[k]);
 
   if (!anyCellChanged && !formulasChanged) {
-    return table;
+    return { nextTable: table, diagnostics };
   }
 
   return {
-    ...table,
-    cells,
-    formulas,
+    nextTable: {
+      ...table,
+      cells,
+      formulas,
+    },
+    diagnostics,
+  };
+}
+
+/**
+ * Evaluate Excel-style formulas (`=SUM(A1:A5)`, `=AVG(...)`, `=MIN(...)`, `=MAX(...)`,
+ * `=COUNT(...)`, `=B2*C2`, `=(B2+C2)*1.25`, `=SUM(A1;A2)`) inside a `TableEntity`.
+ * Original formulas are stored in `table.formulas` so they can be re-evaluated after cell edits.
+ */
+export function evaluateTableFormulas(
+  table: TableEntity,
+  options?: EvaluateTableFormulasOptions,
+): TableEntity {
+  return runTableFormulaEvaluation(table, options, false).nextTable;
+}
+
+const tableDiagnosticsCache = new WeakMap<TableEntity, Map<string, ReadonlyMap<string, TableFormulaCellDiagnostic>>>();
+
+/**
+ * Return screen-only formula error diagnostics keyed by `"row,col"` for `table`.
+ * Cached per immutable `TableEntity` so hover, selection, and rendering stay O(1) even on large tables.
+ * Never mutates `table` or writes explanations into saved files or print output.
+ */
+export function diagnoseTableFormulas(
+  table: TableEntity,
+  options?: EvaluateTableFormulasOptions,
+): ReadonlyMap<string, TableFormulaCellDiagnostic> {
+  const cacheKey = options?.decimalSeparator ?? 'auto';
+  let byOpt = tableDiagnosticsCache.get(table);
+  if (!byOpt) {
+    byOpt = new Map();
+    tableDiagnosticsCache.set(table, byOpt);
+  }
+  const hit = byOpt.get(cacheKey);
+  if (hit) return hit;
+  const { diagnostics } = runTableFormulaEvaluation(table, options, true);
+  byOpt.set(cacheKey, diagnostics);
+  return diagnostics;
+}
+
+export interface FormattedTableFormulaDiagnostic {
+  title: string;
+  cause: string;
+  fix: string;
+  summary: string;
+}
+
+/**
+ * Format a `TableFormulaCellDiagnostic` into short, plain-language localized text for on-screen display.
+ */
+export function formatTableFormulaDiagnostic(
+  diag: TableFormulaCellDiagnostic,
+  lang: AppLanguage = 'en',
+): FormattedTableFormulaDiagnostic {
+  const title = `${diag.ref} (${diag.code})`;
+  let cause: string;
+  let fix: string;
+
+  switch (diag.kind) {
+    case 'mixedUnits': {
+      if (diag.otherCell && diag.causeCell && diag.unitA && diag.unitB) {
+        cause = trFmt('Different units: {cellA} ({unitA}) and {cellB} ({unitB}).', {
+          cellA: diag.otherCell.ref,
+          unitA: diag.unitA,
+          cellB: diag.causeCell.ref,
+          unitB: diag.unitB,
+        }, lang);
+      } else if (diag.unitA && diag.unitB) {
+        cause = trFmt('Different units ({unitA} and {unitB}).', { unitA: diag.unitA, unitB: diag.unitB }, lang);
+      } else {
+        cause = trUi('Cells use different units.', lang);
+      }
+      fix = trUi('Use the same unit in all cells, or remove the units.', lang);
+      break;
+    }
+    case 'ambiguousUnit': {
+      cause = trFmt('Unclear unit in {cell} (“{raw}”).', {
+        cell: diag.causeRef ?? diag.ref,
+        raw: diag.rawValue ?? '',
+      }, lang);
+      fix = trUi('Write “Nm” or “nm”, or remove the unit.', lang);
+      break;
+    }
+    case 'ambiguousNumber': {
+      cause = trFmt('{cell} (“{raw}”) can mean thousands or decimals.', {
+        cell: diag.causeRef ?? diag.ref,
+        raw: diag.rawValue ?? '',
+      }, lang);
+      fix = trUi('Write it without a thousands separator (e.g. 1234), or add decimals.', lang);
+      break;
+    }
+    case 'textCell': {
+      cause = trFmt('{cell} contains text (“{raw}”) instead of a number.', {
+        cell: diag.causeRef ?? diag.ref,
+        raw: diag.rawValue ?? '',
+      }, lang);
+      fix = trFmt('Enter a number in {cell}, or clear the cell.', { cell: diag.causeRef ?? diag.ref }, lang);
+      break;
+    }
+    case 'missingCell': {
+      cause = trFmt('Cell {cell} does not exist in this table.', { cell: diag.causeRef ?? diag.ref }, lang);
+      fix = trFmt('Change the reference in {cell} to a cell inside the table.', { cell: diag.ref }, lang);
+      break;
+    }
+    case 'circular': {
+      const chain = diag.cycleRefs && diag.cycleRefs.length > 1 ? diag.cycleRefs.join(' ↔ ') : diag.ref;
+      if (diag.cycleRefs && diag.cycleRefs.length > 1) {
+        cause = trFmt('Formulas point to each other ({chain}).', { chain }, lang);
+        fix = trUi('Remove one of the references so they do not form a loop.', lang);
+      } else {
+        cause = trFmt('{cell} refers to itself.', { cell: diag.ref }, lang);
+        fix = trFmt('Change the formula in {cell} to reference other cells.', { cell: diag.ref }, lang);
+      }
+      break;
+    }
+    case 'divZero': {
+      if (diag.causeCell) {
+        cause = trFmt('Division by zero ({cell} is 0).', { cell: diag.causeCell.ref }, lang);
+        fix = trFmt('Enter a non-zero number in {cell}, or change the formula.', { cell: diag.causeCell.ref }, lang);
+      } else {
+        cause = trUi('Division by zero.', lang);
+        fix = trUi('Change the divisor to a non-zero number.', lang);
+      }
+      break;
+    }
+    case 'unitInFormula': {
+      cause = trFmt('Units cannot be written inside the formula in {cell}.', { cell: diag.ref }, lang);
+      fix = trUi('Use plain numbers in the formula, or put the unit in a data cell.', lang);
+      break;
+    }
+    case 'unknownFunction': {
+      cause = trFmt('Unknown function “{fn}” in {cell}.', { fn: diag.fnName ?? '', cell: diag.ref }, lang);
+      fix = trUi('Use SUM, AVERAGE, MIN, MAX or COUNT.', lang);
+      break;
+    }
+    case 'invalidFormula':
+    default: {
+      cause = trFmt('Invalid formula in {cell}.', { cell: diag.ref }, lang);
+      fix = trUi('Check parentheses, operators and cell references (e.g. =SUM(C2:C5)).', lang);
+      break;
+    }
+  }
+
+  return {
+    title,
+    cause,
+    fix,
+    summary: `${cause} ${fix}`,
   };
 }
 

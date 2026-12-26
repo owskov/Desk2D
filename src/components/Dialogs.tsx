@@ -53,6 +53,8 @@ import {
   getFeatureGraduationSummary,
   getFeatureGroupLabel,
   getPreExportCheck,
+  findDocumentTableFormulaErrors,
+  type TableFormulaErrorHit,
   isPlotPrecheckIssue,
   plotPrecheckQuietLaser,
   getRibbonTabLabel,
@@ -280,6 +282,8 @@ interface DialogsProps {
   /** From the PDF dialog: the item to check and the dialog choices to restore (dialogTab `return`). */
   /** Open the Pre-Export Check; `fromPlot` shows its way back to the PDF dialog. */
   onOpenPreExportCheck?: (focusKey?: string, fromPlot?: boolean, returnSourceId?: PlotSourceId) => void;
+  /** Jump straight to a table formula error cell from PlotModal without opening another dialog. */
+  onJumpToTableError?: (hit: TableFormulaErrorHit) => void;
   /** Open Plot Styles (CTB/STB) from inside PlotModal and return with choices intact. */
   onOpenPlotStylesFromPlot?: (sourceId: PlotSourceId) => void;
   /** Return from Plot Styles (PLOTSTYLE) back to PlotModal on the same source. */
@@ -682,6 +686,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onSaveLayout={props.onSaveLayout}
             onExportPdf={props.onExportPdf}
             onOpenPreExportCheck={props.onOpenPreExportCheck}
+            onJumpToTableError={props.onJumpToTableError}
             onOpenPlotStyles={props.onOpenPlotStylesFromPlot}
             onOpenPublish={props.onRunCommand ? () => props.onRunCommand?.('PUBLISH') : undefined}
             onOpenViewports={props.onRunCommand ? () => props.onRunCommand?.('LAYOUT') : undefined}
@@ -1035,6 +1040,8 @@ const PlotModal: React.FC<{
   onSaveLayout: (l: LayoutConfig) => void;
   onExportPdf: (l: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig) => void;
   onOpenPreExportCheck?: (focusKey?: string, fromPlot?: boolean, returnSourceId?: PlotSourceId) => void;
+  /** Jump straight to a table formula error cell from PlotModal without opening another dialog. */
+  onJumpToTableError?: (hit: TableFormulaErrorHit) => void;
   /** Open Plot Styles (CTB/STB) from inside PlotModal and return with choices kept. */
   onOpenPlotStyles?: (sourceId: PlotSourceId) => void;
   /** Open Publish PDF (all sheets in one PDF). */
@@ -1070,6 +1077,7 @@ const PlotModal: React.FC<{
   onFitSheetViewports,
   onUndo,
   onOpenLayers,
+  onJumpToTableError,
 }) => {
   const { tr, trFmt } = useUiI18n();
   const baseLayoutForSource = useCallback(
@@ -1194,7 +1202,11 @@ const PlotModal: React.FC<{
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const paleColorCount = useMemo(() => countPalePlotColors(doc), [doc]);
   const precheckAll = useMemo(() => getPreExportCheck(doc), [doc]);
-  const precheckIssues = useMemo(() => precheckAll.filter((c) => isPlotPrecheckIssue(c, doc)), [precheckAll, doc]);
+  // Table formula errors get their own direct 1-click jump chip below (never opening a second dialog).
+  const precheckIssues = useMemo(
+    () => precheckAll.filter((c) => c.key !== 'tableErrors' && isPlotPrecheckIssue(c, doc)),
+    [precheckAll, doc],
+  );
   // Loose ends or double paths in a drawing that is not plain cut work: one neutral line, never the green tick (K4).
   const precheckQuiet = useMemo(() => plotPrecheckQuietLaser(precheckAll, doc), [precheckAll, doc]);
   const fromModelSpace = sourceId === MODEL_PLOT_SOURCE_ID;
@@ -1275,6 +1287,15 @@ const PlotModal: React.FC<{
 
   const plotSheetsOnly = nestInfo.ask && nestSheetsOnly;
   const plotDoc = useMemo(() => (plotSheetsOnly ? nestSheetsOnlyDoc(doc, '_sheets', { forPlot: true }) : doc), [doc, plotSheetsOnly]);
+  const tableFormulaErrors = useMemo(
+    () =>
+      findDocumentTableFormulaErrors(plotDoc, {
+        space: sourceId === MODEL_PLOT_SOURCE_ID ? 'model' : sourceId,
+        printableOnly: true,
+        includeModelForLayout: sourceId !== MODEL_PLOT_SOURCE_ID,
+      }),
+    [plotDoc, sourceId],
+  );
   // When in Model mode, still flag genuinely broken (tiny/empty/off-paper) viewports on the drawing's sheet
   // so 1-click "Fit view to sheet" + Undo works without ever blocking healthy viewport sheets.
   const brokenSheetTarget = useMemo(() => {
@@ -1570,7 +1591,38 @@ const PlotModal: React.FC<{
               </span>
             </div>
           )}
-          {(precheckIssues.length > 0 || (!dimCheck && !sheetFit && !printsNothing && !viewportCheck.hasIssue && !tiledWarning)) && (
+          {tableFormulaErrors.length > 0 && (
+            <div className="plot-precheck-chip plot-table-errors span-2 has-issues" data-testid="plot-table-errors" role="alert">
+              <span>
+                {'⚠ ' +
+                  trFmt(
+                    tableFormulaErrors.length === 1
+                      ? '1 table cell has a formula error ({codes}).'
+                      : '{count} table cells have formula errors ({codes}).',
+                    {
+                      count: tableFormulaErrors.length,
+                      codes: [...new Set(tableFormulaErrors.map((e) => e.code))].join(', '),
+                    },
+                  )}
+              </span>
+              {onJumpToTableError && (
+                <span className="plot-sheet-fit-fixes">
+                  <button
+                    type="button"
+                    className="mini-btn accent"
+                    data-testid="plot-jump-table-error-btn"
+                    onClick={() => {
+                      onClose();
+                      onJumpToTableError(tableFormulaErrors[0]);
+                    }}
+                  >
+                    {trFmt('Go to cell {cell}', { cell: tableFormulaErrors[0].ref })}
+                  </button>
+                </span>
+              )}
+            </div>
+          )}
+          {(precheckIssues.length > 0 || (!dimCheck && !sheetFit && !printsNothing && !viewportCheck.hasIssue && !tiledWarning && tableFormulaErrors.length === 0)) && (
           <div
             className={`plot-precheck-chip span-2 ${precheckIssues.length > 0 ? 'has-issues' : precheckQuiet.length > 0 ? 'is-neutral' : 'is-clean'}`}
             data-testid="plot-precheck-chip"
@@ -4993,7 +5045,7 @@ const HelpModal: React.FC<{
                       <h4 className="help-section-heading">{__tr("Best answer")}</h4>
                       <div className="help-fn-list single">{rowFor(fnSearch.best.fn)}</div>
                     </section>
-                  ) : previewHits.length === 0 && (
+                  ) : previewHits.length === 0 && results.articles.length === 0 && (
                     <div className="help-empty">
                       <p>{__tr("No function matched")} <strong>“{q}”</strong>.</p>
                       <p>{__tr("Try another word, e.g. what you want to do: round corners, measure distance, print.")}</p>
@@ -5019,7 +5071,16 @@ const HelpModal: React.FC<{
                     </details>
                   )}
                   {results.articles.length > 0 && (
-                    <details className="help-fold" open={fnSearch.best ? undefined : true}>
+                    <details
+                      className="help-fold"
+                      open={
+                        !fnSearch.best ||
+                        results.articles.length <= 3 ||
+                        results.articles[0]?.title.toLowerCase().includes(q.trim().toLowerCase())
+                          ? true
+                          : undefined
+                      }
+                    >
                       <summary>{trFmt('Guides ({n})', { n: results.articles.length }, helpLang)}</summary>
                       <div className="help-article-list">{results.articles.map(renderArticle)}</div>
                     </details>

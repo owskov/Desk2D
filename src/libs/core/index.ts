@@ -79,3 +79,4 @@ export * from './desktopAppNudge';
 export * from './resultFeedback';
 export * from './closeGuard';
 export * from './viewportSheetCheck';
+export * from './tableFormulaErrors';
