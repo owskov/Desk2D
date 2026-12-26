@@ -7097,6 +7097,8 @@
   "cmd.history::WORKSHEET: Refreshed {count} Live Worksheets from drawing geometry.": "WORKSHEET : {count} feuilles de calcul en direct actualisées depuis la géométrie du dessin.",
   "cmd.history::WORKSHEET: Updated bound entity {id} and refreshed worksheet.": "WORKSHEET : Entité liée {id} mise à jour et feuille de calcul actualisée.",
   "cmd.history::UNITSWITCH: Converted drawing to \"{unit}\" (scale factor {factor}).": "UNITSWITCH : Dessin converti en « {unit} » (facteur d'échelle {factor}).",
+  "cmd.history::UNITSWITCH: Converted drawing to \"{unit}\" (scale factor {factor}). Check manual dimension text. It was left unchanged.": "UNITSWITCH : Dessin converti en « {unit} » (facteur d'échelle {factor}). Vérifiez les textes de cote saisis manuellement. Ils sont inchangés.",
+  "cmd.history::XREF: Duplicate file names. Skipped {names}. Reload each file from its named row.": "XREF: Plusieurs fichiers portent le même nom. Références ignorées : {names}. Rechargez chaque fichier depuis la ligne de sa référence.",
   "cmd.history::VPLAYER: Enter a valid viewport index from 1 to {count}.": "VPLAYER : Saisissez un index de fenêtre de présentation valide de 1 à {count}.",
   "cmd.history::VPLAYER: Cleared viewport override for layer \"{layer}\".": "VPLAYER : Remplacement de fenêtre supprimé pour le calque « {layer} ».",
   "cmd.history::VPLAYER: Applied viewport override on layer \"{layer}\".": "VPLAYER : Remplacement de fenêtre appliqué au calque « {layer} ».",

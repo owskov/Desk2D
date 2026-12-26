@@ -183,6 +183,7 @@ import {
   setXrefLayerProps,
   xrefLayerSnapshot,
   xrefLayerGroups,
+  planXrefReloads,
   XREF_LAYER_UNCHANGED_NOTE,
   xrefHasLayer,
   layerMakeCurrent,
@@ -7236,16 +7237,12 @@ export const App: React.FC = () => {
   const handleReloadAllXrefFiles = useCallback(
     async (files: File[]) => {
       const startTabId = currentTabIdRef.current;
-      const base = (n: string) => (n.replace(/\\/g, '/').split('/').pop() ?? n).toLowerCase();
       const groups = xrefLayerGroups(liveDocRef.current);
+      const { matches, ambiguous, unknown } = planXrefReloads(groups, files);
       const fresh: Array<{ id: string; refDoc: CadDocument; name: string }> = [];
       const lines: string[] = [];
-      for (const file of files) {
-        const group = groups.find((g) => base(g.fileName) === base(file.name));
-        if (!group) {
-          lines.push(historyLine('XREF: "{file}" is not attached in this drawing — skipped.', { file: file.name }));
-          continue;
-        }
+      for (const file of unknown) lines.push(historyLine('XREF: "{file}" is not attached in this drawing — skipped.', { file }));
+      for (const { group, file } of matches) {
         try {
           const lower = file.name.toLowerCase();
           const refDoc = lower.endsWith('.dwg')
@@ -7259,12 +7256,13 @@ export const App: React.FC = () => {
         }
       }
       if (currentTabIdRef.current !== startTabId) return;
-      const missing = groups.filter((g) => !fresh.some((f) => f.name === g.name)).map((g) => g.name);
+      const missing = groups.filter((g) => !ambiguous.includes(g.name) && !fresh.some((f) => f.name === g.name)).map((g) => g.name);
       if (fresh.length > 0) commitDocChange((d) => fresh.reduce((acc, f) => reloadXrefEntity(acc, f.id, f.refDoc), d), true);
       appendLogs([
         historyLine('XREF: Reloaded {count} of {total} Xrefs.', { count: fresh.length, total: groups.length }),
         ...(missing.length ? [historyLine('XREF: No file chosen for {names}: they keep what they showed.', { names: missing.join(', ') })] : []),
         ...lines,
+        ...(ambiguous.length ? [historyLine('XREF: Duplicate file names. Skipped {names}. Reload each file from its named row.', { names: ambiguous.join(', ') })] : []),
       ]);
     },
     [commitDocChange, appendLogs],
@@ -7301,8 +7299,11 @@ export const App: React.FC = () => {
         }
 
         if (reloadId) {
+          const group = xrefLayerGroups(liveDocRef.current).find(g => g.ids.includes(reloadId));
+          if (!group) return;
           commitDocChange((d) => reloadXrefEntity(d, reloadId, refDoc), true);
-          appendLogs([`XREF: Reloaded "${file.name}" (${refDoc.entities.length} objects).`, ...(replacedLine ? [replacedLine] : [])]);
+          const target = group.name === file.name ? file.name : `${group.name} (${file.name})`;
+          appendLogs([`XREF: Reloaded "${target}" (${refDoc.entities.length} objects).`, ...(replacedLine ? [replacedLine] : [])]);
           return;
         }
 

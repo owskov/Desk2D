@@ -6512,6 +6512,8 @@
   "cmd.history::WORKSHEET: Refreshed {count} Live Worksheets from drawing geometry.": "WORKSHEET: Opdaterede {count} live-regneark ud fra tegningens geometri.",
   "cmd.history::WORKSHEET: Updated bound entity {id} and refreshed worksheet.": "WORKSHEET: Opdaterede det tilknyttede objekt {id} og regnearket.",
   "cmd.history::UNITSWITCH: Converted drawing to \"{unit}\" (scale factor {factor}).": "UNITSWITCH: Konverterede tegningen til \"{unit}\" (skalafaktor {factor}).",
+  "cmd.history::UNITSWITCH: Converted drawing to \"{unit}\" (scale factor {factor}). Check manual dimension text. It was left unchanged.": "UNITSWITCH: Konverterede tegningen til \"{unit}\" (skalafaktor {factor}). Kontrollér de måltekster, du selv har skrevet. De er uændrede.",
+  "cmd.history::XREF: Duplicate file names. Skipped {names}. Reload each file from its named row.": "XREF: Flere filer har samme navn. Sprang {names} over. Genindlæs hver fil fra rækken med dens referencenavn.",
   "cmd.history::VPLAYER: Enter a valid viewport index from 1 to {count}.": "VPLAYER: Angiv et gyldigt nummer på et visningsvindue fra 1 til {count}.",
   "cmd.history::VPLAYER: Cleared viewport override for layer \"{layer}\".": "VPLAYER: Fjernede tilsidesættelsen i visningsvinduet for laget \"{layer}\".",
   "cmd.history::VPLAYER: Applied viewport override on layer \"{layer}\".": "VPLAYER: Anvendte tilsidesættelse i visningsvinduet på laget \"{layer}\".",

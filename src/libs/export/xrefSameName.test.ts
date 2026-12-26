@@ -8,6 +8,7 @@ import { parseDwg } from '@dwg/reader';
 import { parseDxf } from '@dxf/parser';
 import { writeDxf } from '@dxf/writer';
 import { serializeDrawingDwg } from './drawingDwg';
+import { planXrefReloads } from '@core/xrefLayerTable';
 import { deserializeProject, serializeProject } from './projectIO';
 
 function plan(unit: 'in' | 'mm', length = unit === 'in' ? 12 : 304.8) {
@@ -30,6 +31,18 @@ function widths(doc: CadDocument) {
     return Number(((line.p2.x - line.p1.x) * e.scaleX).toFixed(6));
   });
 }
+
+it('skips ambiguous groups and duplicate input names without blocking other reloads', () => {
+  const host = attach(attach(createBlankDocument(), plan('in')), plan('mm'));
+  const groups = xrefLayerGroups(host);
+  const other = { ...groups[0], name: 'Section', fileName: 'sub/Section.dxf' };
+  const files = [{ name: 'PLAN.dxf' }, { name: 'section.dxf' }];
+  const result = planXrefReloads([...groups, other], files);
+  expect(result.matches).toEqual([{ group: other, file: files[1] }]);
+  expect(result.ambiguous).toEqual(['Plan', 'Plan_mm']);
+  expect(planXrefReloads([other], [files[1], { name: 'Section.DXF' }]).ambiguous).toEqual(['Section']);
+  expect(planXrefReloads([other], [files[0]]).unknown).toEqual(['PLAN.dxf']);
+});
 
 describe.each([['in', 'mm'], ['mm', 'in']] as const)('same file name: %s then %s', (one, two) => {
   it('keeps content and units separate across reload, exchange and both bind modes', async () => {

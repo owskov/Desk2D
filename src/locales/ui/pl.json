@@ -7097,6 +7097,8 @@
   "cmd.history::WORKSHEET: Refreshed {count} Live Worksheets from drawing geometry.": "WORKSHEET: Odświeżone tabele dynamiczne (na podstawie geometrii rysunku): {count}.",
   "cmd.history::WORKSHEET: Updated bound entity {id} and refreshed worksheet.": "WORKSHEET: Zaktualizowano powiązany obiekt {id} i odświeżono tabelę.",
   "cmd.history::UNITSWITCH: Converted drawing to \"{unit}\" (scale factor {factor}).": "UNITSWITCH: Przekonwertowano rysunek na „{unit}” (współczynnik skali {factor}).",
+  "cmd.history::UNITSWITCH: Converted drawing to \"{unit}\" (scale factor {factor}). Check manual dimension text. It was left unchanged.": "UNITSWITCH: Przekonwertowano rysunek na „{unit}” (współczynnik skali {factor}). Sprawdź ręcznie wpisane teksty wymiarowe. Pozostały bez zmian.",
+  "cmd.history::XREF: Duplicate file names. Skipped {names}. Reload each file from its named row.": "XREF: Powtarzające się nazwy plików. Pominięto {names}. Wczytaj każdy plik ponownie z wiersza z nazwą odnośnika.",
   "cmd.history::VPLAYER: Enter a valid viewport index from 1 to {count}.": "VPLAYER: Podaj prawidłowy numer rzutni od 1 do {count}.",
   "cmd.history::VPLAYER: Cleared viewport override for layer \"{layer}\".": "VPLAYER: Usunięto nadpisanie rzutni dla warstwy „{layer}”.",
   "cmd.history::VPLAYER: Applied viewport override on layer \"{layer}\".": "VPLAYER: Zastosowano nadpisanie rzutni dla warstwy „{layer}”.",

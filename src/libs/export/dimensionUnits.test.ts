@@ -12,6 +12,7 @@ import { writeDxf } from '@dxf/writer';
 import { deserializeProject, serializeProject } from './projectIO';
 import { exportDocumentToPdf } from './pdfExporter';
 import { entryFromDrawing, prepareInsert } from './myBlocks';
+import { handleCommandInput, startCommand } from '../../engine/commandRunner';
 
 const zero = { x: 0, y: 0 };
 const reopen = (doc: CadDocument) => deserializeProject(serializeProject(doc));
@@ -97,6 +98,19 @@ function plate() {
   d.entities = [{ ...dimension(d, 25.4), styleOverrides: { textHeight: 5, arrowSize: 3, extOffset: 1, extExtend: 2, toleranceUpper: 0.25 } }];
   return d;
 }
+
+it('warns about manual labels in the conversion message and requests one undo step', () => {
+  const src = plate();
+  const run = () => handleCommandInput(startCommand('UNITSWITCH', src, new Set()).nextState!, 'in', src, null, 1);
+  first(src).textOverride = '<>';
+  expect(run().logs?.join(' ')).not.toContain('Check');
+  first(src).textOverride = '25.4 mm';
+  const result = run();
+  expect(result.logs).toHaveLength(1);
+  expect(result.logs![0]).toContain('Check');
+  expect(result.pushUndo).toBe(true);
+  expect(first(result.docPatch!(src)).textOverride).toBe('25.4 mm');
+});
 
 it('retains the referenced style tolerance as well as a local override after attach, reload and bind', () => {
   const src = plate();

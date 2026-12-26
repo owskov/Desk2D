@@ -1185,11 +1185,19 @@ export function tryHandleV4CommandInput(
         return { nextState: state, logs: ['UNITSWITCH: Valid units are mm, cm, m, in, ft.'] };
       }
       const check = switchDocumentUnits(doc, unit, true);
+      const manual = (e: CadEntity): boolean => e.type === 'dimension'
+        ? !!e.textOverride?.trim() && e.textOverride.trim() !== '<>'
+        : e.type === 'xref' && e.entities.some(manual);
+      const warn = unit !== doc.settings.units && (doc.entities.some(manual) ||
+        Object.values(doc.blocks).some(b => b.entities.some(manual)) || doc.layouts.some(l => l.paperEntities?.some(manual)));
+      const values = { unit, factor: check.scaleFactor.toFixed(5) };
       return {
         nextState: null,
         docPatch: (d) => switchDocumentUnits(d, unit, true).doc,
         pushUndo: true,
-        logs: [historyLine('UNITSWITCH: Converted drawing to "{unit}" (scale factor {factor}).', { unit, factor: check.scaleFactor.toFixed(5) })],
+        logs: [warn
+          ? historyLine('UNITSWITCH: Converted drawing to "{unit}" (scale factor {factor}). Check manual dimension text. It was left unchanged.', values)
+          : historyLine('UNITSWITCH: Converted drawing to "{unit}" (scale factor {factor}).', values)],
       };
     }
 

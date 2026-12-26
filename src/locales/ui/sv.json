@@ -7097,6 +7097,8 @@
   "cmd.history::WORKSHEET: Refreshed {count} Live Worksheets from drawing geometry.": "WORKSHEET: Uppdaterade {count} direktkalkylblad från ritningens geometri.",
   "cmd.history::WORKSHEET: Updated bound entity {id} and refreshed worksheet.": "WORKSHEET: Uppdaterade det bundna objektet {id} och kalkylbladet.",
   "cmd.history::UNITSWITCH: Converted drawing to \"{unit}\" (scale factor {factor}).": "UNITSWITCH: Konverterade ritningen till \"{unit}\" (skalfaktor {factor}).",
+  "cmd.history::UNITSWITCH: Converted drawing to \"{unit}\" (scale factor {factor}). Check manual dimension text. It was left unchanged.": "UNITSWITCH: Konverterade ritningen till \"{unit}\" (skalfaktor {factor}). Kontrollera måtttexter som du har skrivit själv. De är oförändrade.",
+  "cmd.history::XREF: Duplicate file names. Skipped {names}. Reload each file from its named row.": "XREF: Flera filer har samma namn. Hoppade över {names}. Läs in varje fil på nytt från raden med referensens namn.",
   "cmd.history::VPLAYER: Enter a valid viewport index from 1 to {count}.": "VPLAYER: Ange ett giltigt vyfönsterindex från 1 till {count}.",
   "cmd.history::VPLAYER: Cleared viewport override for layer \"{layer}\".": "VPLAYER: Rensade vyfönstrets åsidosättning för lagret \"{layer}\".",
   "cmd.history::VPLAYER: Applied viewport override on layer \"{layer}\".": "VPLAYER: Tillämpade vyfönstrets åsidosättning på lagret \"{layer}\".",

@@ -7086,6 +7086,8 @@
   "cmd.history::WORKSHEET: Refreshed {count} Live Worksheets from drawing geometry.": "WORKSHEET：已根据图纸几何图形刷新 {count} 个实时工作表。",
   "cmd.history::WORKSHEET: Updated bound entity {id} and refreshed worksheet.": "WORKSHEET：已更新绑定对象 {id} 并刷新工作表。",
   "cmd.history::UNITSWITCH: Converted drawing to \"{unit}\" (scale factor {factor}).": "UNITSWITCH：已将图纸转换为“{unit}”（比例因子 {factor}）。",
+  "cmd.history::UNITSWITCH: Converted drawing to \"{unit}\" (scale factor {factor}). Check manual dimension text. It was left unchanged.": "UNITSWITCH：已将图纸转换为“{unit}”（比例因子 {factor}）。 请检查手动输入的标注文字。这些文字未更改。",
+  "cmd.history::XREF: Duplicate file names. Skipped {names}. Reload each file from its named row.": "XREF: 文件重名。已跳过 {names}。请从各自的参照名称所在行重新加载文件。",
   "cmd.history::VPLAYER: Enter a valid viewport index from 1 to {count}.": "VPLAYER：请输入 1 到 {count} 之间的有效视口编号。",
   "cmd.history::VPLAYER: Cleared viewport override for layer \"{layer}\".": "VPLAYER：已清除图层“{layer}”的视口替代。",
   "cmd.history::VPLAYER: Applied viewport override on layer \"{layer}\".": "VPLAYER：已对图层“{layer}”应用视口替代。",

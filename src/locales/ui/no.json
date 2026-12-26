@@ -7097,6 +7097,8 @@
   "cmd.history::WORKSHEET: Refreshed {count} Live Worksheets from drawing geometry.": "WORKSHEET: Oppdaterte {count} dynamiske regneark fra tegningsgeometrien.",
   "cmd.history::WORKSHEET: Updated bound entity {id} and refreshed worksheet.": "WORKSHEET: Oppdaterte det bundne objektet {id} og regnearket.",
   "cmd.history::UNITSWITCH: Converted drawing to \"{unit}\" (scale factor {factor}).": "UNITSWITCH: Konverterte tegningen til \"{unit}\" (skaleringsfaktor {factor}).",
+  "cmd.history::UNITSWITCH: Converted drawing to \"{unit}\" (scale factor {factor}). Check manual dimension text. It was left unchanged.": "UNITSWITCH: Konverterte tegningen til \"{unit}\" (skaleringsfaktor {factor}). Kontroller måltekstene du skrev selv. De er uendret.",
+  "cmd.history::XREF: Duplicate file names. Skipped {names}. Reload each file from its named row.": "XREF: Flere filer har samme navn. Hoppet over {names}. Last inn hver fil på nytt fra raden med referansenavnet.",
   "cmd.history::VPLAYER: Enter a valid viewport index from 1 to {count}.": "VPLAYER: Skriv inn en gyldig visningsvindusindeks fra 1 til {count}.",
   "cmd.history::VPLAYER: Cleared viewport override for layer \"{layer}\".": "VPLAYER: Fjernet visningsvindusoverstyringen for laget \"{layer}\".",
   "cmd.history::VPLAYER: Applied viewport override on layer \"{layer}\".": "VPLAYER: Brukte visningsvindusoverstyring på laget \"{layer}\".",

@@ -7097,6 +7097,8 @@
   "cmd.history::WORKSHEET: Refreshed {count} Live Worksheets from drawing geometry.": "WORKSHEET: Aggiornati {count} fogli di calcolo attivi dalla geometria del disegno.",
   "cmd.history::WORKSHEET: Updated bound entity {id} and refreshed worksheet.": "WORKSHEET: Aggiornata l'entità collegata {id} e aggiornato il foglio di calcolo.",
   "cmd.history::UNITSWITCH: Converted drawing to \"{unit}\" (scale factor {factor}).": "UNITSWITCH: Disegno convertito in \"{unit}\" (fattore di scala {factor}).",
+  "cmd.history::UNITSWITCH: Converted drawing to \"{unit}\" (scale factor {factor}). Check manual dimension text. It was left unchanged.": "UNITSWITCH: Disegno convertito in \"{unit}\" (fattore di scala {factor}). Controlla i testi di quota inseriti a mano. Sono rimasti invariati.",
+  "cmd.history::XREF: Duplicate file names. Skipped {names}. Reload each file from its named row.": "XREF: Nomi di file duplicati. Riferimenti ignorati: {names}. Ricarica ogni file dalla riga con il nome del riferimento.",
   "cmd.history::VPLAYER: Enter a valid viewport index from 1 to {count}.": "VPLAYER: Inserisci un indice di finestra di layout valido da 1 a {count}.",
   "cmd.history::VPLAYER: Cleared viewport override for layer \"{layer}\".": "VPLAYER: Rimossa la modifica della finestra di layout per il layer \"{layer}\".",
   "cmd.history::VPLAYER: Applied viewport override on layer \"{layer}\".": "VPLAYER: Applicata la modifica della finestra di layout al layer \"{layer}\".",

@@ -7097,6 +7097,8 @@
   "cmd.history::WORKSHEET: Refreshed {count} Live Worksheets from drawing geometry.": "WORKSHEET: {count} planilhas ativas atualizadas a partir da geometria do desenho.",
   "cmd.history::WORKSHEET: Updated bound entity {id} and refreshed worksheet.": "WORKSHEET: Objeto vinculado {id} atualizado e planilha atualizada.",
   "cmd.history::UNITSWITCH: Converted drawing to \"{unit}\" (scale factor {factor}).": "UNITSWITCH: Desenho convertido para \"{unit}\" (fator de escala {factor}).",
+  "cmd.history::UNITSWITCH: Converted drawing to \"{unit}\" (scale factor {factor}). Check manual dimension text. It was left unchanged.": "UNITSWITCH: Desenho convertido para \"{unit}\" (fator de escala {factor}). Confira os textos de cota digitados manualmente. Eles não foram alterados.",
+  "cmd.history::XREF: Duplicate file names. Skipped {names}. Reload each file from its named row.": "XREF: Há nomes de arquivo repetidos. Referências ignoradas: {names}. Recarregue cada arquivo na linha com o nome da referência.",
   "cmd.history::VPLAYER: Enter a valid viewport index from 1 to {count}.": "VPLAYER: Digite um índice de viewport válido de 1 a {count}.",
   "cmd.history::VPLAYER: Cleared viewport override for layer \"{layer}\".": "VPLAYER: Substituição da viewport removida para a camada \"{layer}\".",
   "cmd.history::VPLAYER: Applied viewport override on layer \"{layer}\".": "VPLAYER: Substituição da viewport aplicada à camada \"{layer}\".",
