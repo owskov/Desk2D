@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument, makeBaseProps } from '@core/index';
-import { createViewportFromRect, sheetScaleLabel } from '@core/paperSheet';
+import { newPaperSheet, addPaperSheet, createViewportFromRect, sheetScaleLabel } from '@core/paperSheet';
 import { changeScale, panView, updateView, clippedView, viewAt, sheetViews } from './sheetView';
 
 import { parseDxf, writeDxf } from '@dxf/index';
@@ -34,6 +34,15 @@ describe('viewport scale on the sheet', () => {
     const before = JSON.stringify(layout);
     expect(sheetViews(doc, layout)).toHaveLength(1);
     expect(JSON.stringify(layout)).toBe(before);
+  });
+  it('adds and activates one fitted viewport even without imported sheets', () => {
+    const source = { ...doc, layouts: [] };
+    const sheet = newPaperSheet(source, 'en', { withViewport: true });
+    const next = addPaperSheet(source, sheet);
+    expect(next.activeSpace).toBe(sheet.id);
+    expect(next.layouts[0].viewports).toMatchObject([{ scale: 0, locked: false }]);
+    expect(newPaperSheet(next, 'en').name).not.toBe(sheet.name);
+    expect(source.layouts).toEqual([]);
   });
   it('pans in paper axes and preserves the camera and scale in native files', async () => {
     const fixed = changeScale(doc, { ...vp, viewTwistAngle: Math.PI / 2 }, 10);

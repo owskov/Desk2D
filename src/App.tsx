@@ -575,6 +575,7 @@ import {
 import { CadCanvas } from './components/CadCanvas';
 import { CompareResultsPanel, compareSessionOverlay, type CompareSession } from './components/CompareResultsPanel';
 import type { CompareFileFacts } from '@core/compareOrder';
+import { addPaperSheet, newPaperSheet } from '@core/paperSheet';
 import { SheetViewContext, useSheetView } from './components/SheetViewport';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { LayerManager } from './components/LayerManager';
@@ -15214,6 +15215,13 @@ export const App: React.FC = () => {
         onUpdateOsnap={updateOsnap}
         onRunCommand={runCommandByName}
         onSwitchSpace={switchSpace}
+        onAddSheet={() => {
+          if (currentTab.beditSession) { appendLogs([finishBlockBeforeLayout]); return; }
+          clearAllCommands();
+          setSelectedIds(new Set());
+          const sheet = newPaperSheet(doc, uiLang, { withViewport: true });
+          commitDocChange(d => addPaperSheet(d, sheet), true);
+        }}
         onOpenUnits={() => openModal('units', 'drawingUnits')}
         uiLang={uiLang}
         onToggleLanguage={handleToggleLanguage}

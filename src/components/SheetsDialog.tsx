@@ -7,7 +7,6 @@ import {
   trFmt,
   tUi,
   type CadDocument,
-  createId,
   type LayoutConfig,
   PAPER_SIZES_MM,
   type PaperSizeName,
@@ -31,7 +30,8 @@ import {
   defaultPublishLayouts,
   drawingBaseName,
   isPristineDefaultLayout,
-  nextSheetName,
+  addPaperSheet,
+  newPaperSheet,
   paperLayoutsForPublishing,
   resolveSheetTitle,
   sheetNameTaken,
@@ -332,21 +332,8 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       return;
     }
     setNameTakenFor(null);
-    const name = typed || nextSheetName(doc.layouts, t('Sheet', 'Ark'), newSize, reservedNames);
-    const nl: LayoutConfig = {
-      id: createId('layout'),
-      name,
-      paperSize: newSize,
-      orientation: newOrientation,
-      scale: 0,
-      monochrome: false,
-      showTitleBlock: true,
-      title: '',
-      author: '',
-      drawingNumber: '',
-      revision: '',
-    };
-    onCommitDoc((d) => ({ ...d, layouts: [...d.layouts, nl], activeSpace: nl.id }), true);
+    const nl = newPaperSheet(doc, uiLang, { name: typed, paperSize: newSize, orientation: newOrientation });
+    onCommitDoc(d => addPaperSheet(d, nl), true);
     setSelId(nl.id);
     setNewName('');
     onLog([historyLine('LAYOUT: Created sheet "{name}" ({paper} {orientation}).', {

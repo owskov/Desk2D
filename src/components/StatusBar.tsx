@@ -31,6 +31,7 @@ interface StatusBarProps {
   onUpdateOsnap: (patch: Partial<OsnapModes>) => void;
   onRunCommand?: (cmd: string) => void;
   onSwitchSpace: (space: 'model' | string) => void;
+  onAddSheet: () => void;
   onOpenUnits: () => void;
   onResetUcs: () => void;
   onZoomExtents: () => void;
@@ -53,6 +54,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   onUpdateOsnap,
   onRunCommand,
   onSwitchSpace,
+  onAddSheet,
   onOpenUnits,
   onResetUcs,
   onZoomExtents,
@@ -83,7 +85,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
     const ring = 4;
     const box = strip.getBoundingClientRect();
     const left = Math.max(box.left + ring, (model?.getBoundingClientRect().right ?? box.left) + 3 + ring);
-    const right = box.right - ring;
+    const right = box.right - ring - (strip.lastElementChild?.getBoundingClientRect().width ?? 0) - 3;
     const r = tab.getBoundingClientRect();
     if (r.left < left) strip.scrollLeft -= left - r.left;
     else if (r.right > right) strip.scrollLeft += r.right - right;
@@ -280,6 +282,10 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             {l.name}
           </button>
         ))}
+        <button type="button" className="space-add" data-testid="sheet-add" onClick={e => {
+          e.currentTarget.blur();
+          onAddSheet();
+        }} aria-label={tr('+ Add sheet')} title={tr('+ Add sheet')}>+</button>
       </div>
 
       {/* AutoCAD Drafting Aid Toggles */}

@@ -680,6 +680,23 @@ export function nextSheetName(
   }
 }
 
+export function newPaperSheet(doc: CadDocument, lang: AppLanguage, options: {
+  paperSize?: PaperSizeName; orientation?: LayoutConfig['orientation']; name?: string; withViewport?: boolean;
+} = {}): LayoutConfig {
+  const paperSize = options.paperSize ?? (doc.settings.units === 'in' || doc.settings.units === 'ft' ? 'ArchD' : 'A3');
+  const name = options.name || nextSheetName(doc.layouts, trUi('Sheet', lang), paperSize);
+  const sheet: LayoutConfig = {
+    id: createId('layout'), name, paperSize, orientation: options.orientation ?? 'landscape',
+    scale: 0, monochrome: false, showTitleBlock: true, title: '', author: '', drawingNumber: '', revision: '',
+  };
+  if (options.withViewport) sheet.viewports = [createViewportFromRect(paperDrawingArea(sheet), doc, 0)];
+  return sheet;
+}
+
+export function addPaperSheet(doc: CadDocument, sheet: LayoutConfig): CadDocument {
+  return { ...doc, layouts: [...doc.layouts, sheet], activeSpace: sheet.id };
+}
+
 export const DEFAULT_LAYOUT_TITLE = 'UNTITLED DRAWING';
 const DEFAULT_LAYOUT_NAME_RE = /^layout\s*\d+(\s*\([^)]*\))?$/i;
 
