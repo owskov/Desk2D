@@ -273,8 +273,6 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   const recalling = isRecalling(recallList, recall, text);
   // -1 means no explicit choice. Enter still submits the typed command.
   const [selectedAuto, setSelectedAuto] = useState(-1);
-  // Escape closed the suggestion list for exactly this text; typing more opens it again.
-  const [autoClosedFor, setAutoClosedFor] = useState<string | null>(null);
   const userPickedAuto = selectedAuto >= 0;
   const [copiedHistory, setCopiedHistory] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
@@ -304,7 +302,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   }, [text, customAliases, lispCommands, showPreviewFeatures]);
   const verifiedSuggestions: VerifiedAutocompleteSuggestion[] = useMemo(
     () =>
-      focused && !activeCommand && !isLispExpr && !typedPreviewCommand && !recalling && autoClosedFor !== text && text.trim().length > 0
+      focused && !activeCommand && !isLispExpr && !typedPreviewCommand && !recalling && text.trim().length > 0
         ? filterCommandAutocompleteSuggestions(
             searchCommands(text, 32, customAliases, uiLang).filter((c) =>
               isCommandVisibleInUi(c.name, showPreviewFeatures),
@@ -313,7 +311,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
             lispCommands,
           ).slice(0, 7)
         : [],
-    [focused, activeCommand, isLispExpr, typedPreviewCommand, recalling, autoClosedFor, text, customAliases, lispCommands, showPreviewFeatures, uiLang],
+    [focused, activeCommand, isLispExpr, typedPreviewCommand, recalling, text, customAliases, lispCommands, showPreviewFeatures, uiLang],
   );
   const suggestionMetas = useMemo(() => verifiedSuggestions.map((s) => s.meta), [verifiedSuggestions]);
   const suggestionSubmitTokens = useMemo(
@@ -531,13 +529,6 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       clearCliHint();
       // An idle command line has nothing to cancel before the surrounding UI handles Escape.
       if (!activeCommand && text === '' && !editor.hasHistory()) return;
-      // The first Escape closes the suggestion list and keeps the half-typed text; the next one clears it.
-      if (verifiedSuggestions.length > 0) {
-        e.preventDefault();
-        e.stopPropagation();
-        setAutoClosedFor(text);
-        return;
-      }
       e.preventDefault();
       e.stopPropagation();
       clearText();

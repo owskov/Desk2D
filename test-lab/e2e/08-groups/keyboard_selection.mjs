@@ -40,9 +40,9 @@ export default {
           return `Up: ${seen.join(' → ')}; Down: ${back.join(' → ')}; Enter ran CIRCLE`;
         });
 
-      await recordStep('Up on a half-typed name goes to the history; Escape closes the list first',
-        'Command line > REGEN, ZOOM E > type CIR (suggestion list opens) > Up x2 > Down x2 > Down > Escape x2',
-        'Up shows ZOOM then REGEN with the list hidden; Down brings CIR and the list back; Down moves in the list; Escape keeps CIR, then clears', async () => {
+      await recordStep('Up on a half-typed name goes to the history; Escape still clears the line',
+        'Command line > REGEN, ZOOM E > type CIR (suggestion list opens) > Up x2 > Down x2 > Down > Up > Escape',
+        'Up shows ZOOM then REGEN with the list hidden; Down brings CIR and the list back; Down and Up move in the list; Escape clears the line as before', async () => {
           for (const input of ['REGEN', 'ZOOM', 'E']) await submitCli(page, input);
           const list = page.locator('.cli-autocomplete');
           await cli.click();
@@ -61,10 +61,8 @@ export default {
           await key('ArrowUp');
           assert((await list.locator('.cli-auto-item.active').count()) === 1 && (await cli.inputValue()) === 'CIR', 'Up inside the list stays in the list');
           await key('Escape');
-          assert((await cli.inputValue()) === 'CIR' && !(await list.isVisible()), `First Escape closes the list and keeps CIR, got "${await cli.inputValue()}"`);
-          await key('Escape');
-          assert((await cli.inputValue()) === '', `Second Escape clears the line, got "${await cli.inputValue()}"`);
-          return `Up on CIR: ${seen.join(' → ')}; Down: ${back.join(' → ')}; list keys and two-step Escape OK`;
+          assert((await cli.inputValue()) === '' && !(await list.isVisible()), `Escape clears the line as before, got "${await cli.inputValue()}"`);
+          return `Up on CIR: ${seen.join(' → ')}; Down: ${back.join(' → ')}; list keys OK; Escape clears as before`;
         });
 
       await recordStep('Up in dynamic input stays in the field', 'LINE > click start > type 40 in the cursor field > Up',
