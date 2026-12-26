@@ -81,6 +81,17 @@ function nestAndApply(doc: CadDocument, ids: readonly string[], drawSheetFrames 
   return { doc: { ...doc, entities: [...doc.entities, ...res.addedEntities] }, copies: res.addedEntities };
 }
 
+/** A file that lost the nest tags: edited in another program, or saved as DXF / DWG before they were kept there. */
+const withoutTags = (doc: CadDocument): CadDocument => ({
+  ...doc,
+  entities: doc.entities.map((e) => {
+    if (!e.nestCopy && !(e.type === 'polyline' && e.nestedOutput)) return e;
+    const { nestCopy: _tag, ...rest } = e as CadEntity & { nestedOutput?: boolean };
+    delete (rest as { nestedOutput?: boolean }).nestedOutput;
+    return rest as CadEntity;
+  }),
+});
+
 const packedIds = (copies: readonly CadEntity[]) => copies.filter((e) => e.nestCopy?.role === 'part').map((e) => e.id);
 
 describe('Reopening 2D Nesting on laid-out parts (nest-genaabn-antal-01)', () => {
@@ -206,7 +217,7 @@ describe('Reopening 2D Nesting on laid-out parts (nest-genaabn-antal-01)', () =>
     expect(total(again.parts)).toBe(22);
   });
 
-  it('after a save as DXF or DWG without the nest tags, the 10 laid-out copies still count 10', async () => {
+  it('after a save as DXF or DWG, with or without the nest tags, the 10 laid-out copies still count 10', async () => {
     const base = jobDoc();
     const { doc } = nestAndApply(base, base.entities.map((e) => e.id));
     const originals = base.entities.length;
@@ -216,13 +227,12 @@ describe('Reopening 2D Nesting on laid-out parts (nest-genaabn-antal-01)', () =>
       return extractNestableParts(back, ids, EXTRACT);
     };
     const fromDxf = parseDxf(writeDxf(doc));
-    const dxf = reopenCopies(fromDxf);
-    expect(dxf.parts).toHaveLength(10);
-    expect(total(dxf.parts)).toBe(10);
     const fromDwg = (await parseDwg(serializeDrawingDwg(doc).bytes, 'qty.dwg')).doc;
-    const dwg = reopenCopies(fromDwg);
-    expect(dwg.parts).toHaveLength(10);
-    expect(total(dwg.parts)).toBe(10);
+    for (const back of [fromDxf, fromDwg, withoutTags(fromDxf), withoutTags(fromDwg)]) {
+      const ext = reopenCopies(back);
+      expect(ext.parts).toHaveLength(10);
+      expect(total(ext.parts)).toBe(10);
+    }
     // The originals alone keep their text quantity.
     const own = extractNestableParts(fromDxf, fromDxf.entities.slice(0, originals).map((e) => e.id), EXTRACT);
     expect(total(own.parts)).toBe(10);
@@ -266,7 +276,7 @@ describe('Reopening 2D Nesting on laid-out parts (nest-genaabn-antal-01)', () =>
   it('without nest tags and without a Desk2D sheet frame the text quantity stays, shown as from text', () => {
     const base = jobDoc();
     const { doc } = nestAndApply(base, base.entities.map((e) => e.id), false);
-    const back = parseDxf(writeDxf(doc));
+    const back = withoutTags(parseDxf(writeDxf(doc)));
     const ext = extractNestableParts(back, back.entities.slice(base.entities.length).map((e) => e.id), EXTRACT);
     expect(ext.parts).toHaveLength(10);
     // Cannot be told from parts the user drew: each row keeps its suggestion from the text, visible in the window.
