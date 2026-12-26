@@ -94,6 +94,7 @@ describe('negative DIMLFAC in block definitions', () => {
     const { d, a, p, sheet } = fixture();
     const scaled = { ...a, scaleX: -2, scaleY: 2 };
     expect(labels(d, [scaled])).toEqual(model);
+    expect(labels(d, [{ ...scaled, scaleY: 3 }])).toEqual(model);
     expect(labels(d, [{ ...p, scaleX: -2, scaleY: 2 }])).toEqual(paper);
     sheet.paperEntities = explodeInsertOneLevel(scaled, d).entities;
     expect(labels(d, sheet.paperEntities)).toEqual(['160.00', '148.00']);
