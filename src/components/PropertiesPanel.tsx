@@ -579,8 +579,11 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     return (
       <div className="dim-tolerance" data-testid="dim-tolerance" key={dims.map(e => e.id).join(',')}>
         {row('toleranceMode', tr('Tolerance'), (
-          <select aria-label={tr('Tolerance')} value={mode} onChange={(e) =>
-            change('toleranceMode', tr('Tolerance'), e.target.value as DimStyle['toleranceMode'])}>
+          <select aria-label={tr('Tolerance')} value={mode} onChange={(e) => {
+            const group = e.currentTarget.closest('.dim-tolerance');
+            change('toleranceMode', tr('Tolerance'), e.target.value as DimStyle['toleranceMode']);
+            requestAnimationFrame(() => group?.scrollIntoView({ block: 'nearest' }));
+          }}>
             {mode === VARIES && <option disabled value={VARIES}>{tr('Varies')}</option>}
             <option value="none">{tr('None')}</option>
             <option value="symmetrical">{tr('Symmetrical (±)')}</option>

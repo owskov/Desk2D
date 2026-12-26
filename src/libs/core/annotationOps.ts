@@ -394,7 +394,8 @@ export function editDimTolerance<K extends DimToleranceField>(
     if (value === (style.toleranceMode ?? 'none')) return dim;
     own.toleranceMode = value as DimStyle['toleranceMode'];
     if (value === 'symmetrical') {
-      own.toleranceUpper = own.toleranceLower = Math.abs(style.toleranceUpper ?? 0.05);
+      own.toleranceUpper = Math.abs(style.toleranceUpper ?? 0.05);
+      own.toleranceLower ??= style.toleranceLower ?? 0;
     } else if (value !== 'none') {
       if (style.toleranceUpper === undefined) own.toleranceUpper = 0.05;
       if (style.toleranceLower === undefined) own.toleranceLower = 0;
@@ -405,7 +406,8 @@ export function editDimTolerance<K extends DimToleranceField>(
       if (!Number.isInteger(value) || value < 0 || value > 8) return dim;
       own.tolerancePrecision = value;
     } else if (style.toleranceMode === 'symmetrical') {
-      own.toleranceUpper = own.toleranceLower = Math.abs(value);
+      own.toleranceUpper = Math.abs(value);
+      if (own.toleranceMode !== 'symmetrical') own.toleranceLower = own.toleranceUpper;
     } else if (key === 'toleranceLower') {
       own.toleranceLower = -value || 0;
     } else {

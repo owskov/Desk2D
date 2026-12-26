@@ -46,6 +46,10 @@ export default {
         await type('toleranceUpper', '0,1');
         await type('toleranceLower', '0');
         await type('tolerancePrecision', '1');
+        await mode.selectOption('symmetrical');
+        await mode.selectOption('limits');
+        assert(await label() === 'Ø20,1/20,0', 'Changing modes lost the lower deviation');
+        await mode.selectOption('deviation');
         await type('dimPost', 'H7');
         assert(await label() === 'Ø20,00 +0,1/0,0 H7', 'Unexpected hole value: ' + await label());
         const d = await getActiveDoc(page);
@@ -54,7 +58,7 @@ export default {
         await row('dimPost').locator('button').click();
         assert(!(await label()).includes('H7') && (await label()).includes('+0,1'), 'Suffix reset affected tolerance');
         await page.keyboard.press('Escape');
-        await pick(10, -5);
+        await pick(40, -2.15);
         assert(await label() === '80,00', 'Neighbour should still read 80,00');
       });
       await recordStep('Mixed dimensions', 'Select both → change one field → Undo', 'Mouse', async () => {
@@ -81,6 +85,9 @@ export default {
         const styles = page.locator('[data-tool-panel="styles"]');
         const name = styles.locator('label', { hasText: /^Style Name/ }).locator('input');
         assert(await name.inputValue() === 'Detail', 'Expected selected style on open');
+        await page.keyboard.press('Escape');
+        await styles.waitFor({ state: 'hidden', timeout: 3000 });
+        await page.locator('.cad-ribbon-strip [data-ribbon-cmd="DIMSTYLE"]').first().click();
         await name.fill('Copy');
         await styles.getByTestId('dimstyle-save-only').click();
         await waitRaf(page);

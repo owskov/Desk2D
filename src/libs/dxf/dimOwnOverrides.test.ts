@@ -8,6 +8,7 @@ import {
   resolveDimStyle,
   setDimPropertyOverride,
   editDimTolerance,
+  entityDistanceToPoint,
   selectedDimStyle,
   upsertDimStyle,
   setDimScaleOverride,
@@ -548,6 +549,30 @@ describe('Tolerance in Properties', () => {
     }
     expect(dimLabels(doc)).toEqual(expected);
     expect(editDimTolerance(a, doc, 'tolerancePrecision', undefined).styleOverrides?.angularPrecision).toBeUndefined();
+  });
+
+  it('keeps the signed lower deviation through a visit to ± while exporting a symmetric pair', async () => {
+    const { doc, hole } = pair();
+    let dim = editDimTolerance(hole, doc, 'toleranceMode', 'deviation');
+    dim = editDimTolerance(dim, doc, 'toleranceUpper', 0.1);
+    dim = editDimTolerance(dim, doc, 'toleranceLower', 0);
+    dim = editDimTolerance(dim, doc, 'toleranceMode', 'symmetrical');
+    doc.entities = [dim];
+    for (const d of [doc, parseDxf(writeDxf(doc), 'symmetric.dxf'), (await parseDwg(writeDwgR2000(doc), 'symmetric.dwg')).doc]) {
+      expect(dimLabels(d)).toEqual(['20,00 ±0,10']);
+    }
+    const back = deserializeProject(serializeProject(doc), 'symmetric.f2d');
+    dim = editDimTolerance(dimEntities(back)[0], back, 'toleranceMode', 'limits');
+    expect(computeDimensionGeometry(dim, back).label).toBe('20,10/20,00');
+    dim = editDimTolerance(dim, back, 'toleranceMode', 'deviation');
+    expect(computeDimensionGeometry(dim, back).label).toBe('20,00 +0,10/0,00');
+  });
+
+  it('picks the upper part of dimension lettering above the line', () => {
+    const { doc, neighbour } = pair();
+    const g = computeDimensionGeometry(neighbour, doc);
+    const h = resolveDimStyle(neighbour, doc).textHeight;
+    expect(entityDistanceToPoint(neighbour, { x: g.textPoint.x, y: g.textPoint.y + h * 1.15 }, doc)).toBe(0);
   });
 
   it('preserves fixed text and unrelated values when mixing dimensions', () => {

@@ -2305,6 +2305,10 @@ export function resolveDimStyle(dim: DimensionEntity, doc: CadDocument): DimStyl
   const cached = overriddenDimStyles.get(dim);
   if (cached && cached.base === base && cached.overrides === overrides) return cached.style;
   const style: DimStyle = { ...base, ...overrides };
+  // An explicit ± choice keeps the inactive lower deviation for the next mode switch.
+  // Native files with two different bounds arrive as deviation, never as an explicit ± pair.
+  if (overrides.toleranceMode === 'symmetrical' && overrides.toleranceUpper !== undefined &&
+      overrides.toleranceLower !== undefined) style.toleranceLower = overrides.toleranceUpper;
   // In DXF/DWG a dimension can override DIMTP or DIMTM alone on a toleranced style (changing symmetrical <-> deviation),
   // or turn DIMTOL on while inheriting DIMTP/DIMTM from the style. Reconcile symmetrical vs deviation when both bounds exist.
   if (
@@ -4659,7 +4663,9 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
         const ly = dx * sn + dy * c;
         // Inside the label box the dimension wins (as text drawn on top does). A fixed positive distance would
         // fall outside the pick tolerance when zoomed in and bring back RAPPORT 2.4 (Ø label not clickable).
-        if (Math.abs(lx) <= halfW && Math.abs(ly) <= th) best = 0;
+        // Straight lettering starts 0.35 heights above the line (computeDimensionTextPos).
+        const top = th * (TEXT_ASCENT + (g.arc ? 0 : 0.35));
+        if (Math.abs(lx) <= halfW && ly >= -th && ly <= top) best = 0;
       }
       return best;
     }

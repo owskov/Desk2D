@@ -1613,7 +1613,7 @@ const StylesPanel: React.FC<{
       uiLang={uiLang}
       onClose={onClose}
     >
-      <div ref={bodyRef} className="tool-dock-inner">
+      <div ref={bodyRef} className="tool-dock-inner" data-style-tab={tab}>
         <div className="mini-row" role="tablist" aria-label={tr('Style sections', 'Stilsektioner')} style={{ marginBottom: 8 }}>
           <button type="button" role="tab" aria-selected={tab === 'text'} data-testid="styles-tab-text" className={`mini-btn ${tab === 'text' ? 'accent' : ''}`} onClick={() => setTab('text')}>
             {tr('Text Styles', 'Tekststile')}

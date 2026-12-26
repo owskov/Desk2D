@@ -1160,7 +1160,8 @@ export function dimensionDstyleEntries(e: DimensionEntity, doc: CadDocument): Ar
     }
     for (const [field, dimvar, valueCode] of DSTYLE_OVERRIDE_CODES) {
       if (angular && field === 'angularPrecision') continue;
-      const raw = ov[field];
+      const raw = field === 'toleranceLower' && ov.toleranceMode === 'symmetrical' && ov.toleranceLower !== undefined
+        ? ds.toleranceLower : ov[field];
       const v = typeof raw === 'boolean' ? Number(raw) : raw;
       if (v !== undefined && Number.isFinite(v)) entries.push([dimvar, valueCode, valueCode === 1070 ? Math.round(v) : v]);
     }
