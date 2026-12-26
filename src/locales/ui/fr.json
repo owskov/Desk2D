@@ -10615,5 +10615,17 @@
   "Object Count": "Nombre d’objets",
   "field::Sheet name": "Nom de la feuille",
   "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND : Le calque « {layer} » a été maintenu masqué dans la fenêtre {viewport} sur « {sheet} » car « {xrefLayer} » y était masqué. Appuyez sur Ctrl+Z pour annuler ou utilisez VPLAYER pour le modifier.",
-  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND : Le calque « {layer} » est resté masqué dans la fenêtre {viewport} sur « {sheet} », donc les objets de « {xrefLayer} » y sont également masqués. Appuyez sur Ctrl+Z pour annuler ou utilisez VPLAYER pour le modifier."
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND : Le calque « {layer} » est resté masqué dans la fenêtre {viewport} sur « {sheet} », donc les objets de « {xrefLayer} » y sont également masqués. Appuyez sur Ctrl+Z pour annuler ou utilisez VPLAYER pour le modifier.",
+  "SVG imported: {count} object, {width} × {height} mm.": "SVG importé : {count} objet, {width} × {height} mm.",
+  "Save the drawing as DXF or DWG in the program that created the DGN file.": "Enregistrez le dessin au format DXF ou DWG dans le logiciel qui a créé le fichier DGN.",
+  "New blank {format} drawing": "Nouveau dessin {format} vierge",
+  "New blank {format} tab": "Nouvel onglet {format} vierge",
+  "Ctrl+N in the app · Alt+N in the browser": "Ctrl+N dans l’application · Alt+N dans le navigateur",
+  "Save .{format} drawing (Ctrl+S)": "Enregistrer le dessin .{format} (Ctrl+S)",
+  "Paper Space Layout ({zoom}%) — Drag to Pan · Scroll to Zoom": "Espace papier ({zoom} %) · Glissez pour déplacer · Molette pour zoomer",
+  "Edit view & scale…": "Vue et échelle…",
+  "Click two corners · Scroll to zoom · Enter/Esc": "Cliquez sur deux coins · Zoom à la molette · Enter/Esc",
+  "Click a viewport to choose it · Scroll to zoom": "Cliquez sur une fenêtre pour la sélectionner · Zoom à la molette",
+  "First frame replaces the automatic view": "Le premier cadre remplace la vue automatique",
+  "paper::Scale": "Échelle"
 }

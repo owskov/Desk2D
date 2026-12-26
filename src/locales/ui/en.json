@@ -10615,5 +10615,17 @@
   "Object Count": "Object Count",
   "field::Sheet name": "Sheet name",
   "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.",
-  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it."
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.",
+  "SVG imported: {count} object, {width} × {height} mm.": "SVG imported: {count} object, {width} × {height} mm.",
+  "Save the drawing as DXF or DWG in the program that created the DGN file.": "Save the drawing as DXF or DWG in the program that created the DGN file.",
+  "New blank {format} drawing": "New blank {format} drawing",
+  "New blank {format} tab": "New blank {format} tab",
+  "Ctrl+N in the app · Alt+N in the browser": "Ctrl+N in the app · Alt+N in the browser",
+  "Save .{format} drawing (Ctrl+S)": "Save .{format} drawing (Ctrl+S)",
+  "Paper Space Layout ({zoom}%) — Drag to Pan · Scroll to Zoom": "Paper Space Layout ({zoom}%) — Drag to Pan · Scroll to Zoom",
+  "Edit view & scale…": "Edit view & scale…",
+  "Click two corners · Scroll to zoom · Enter/Esc": "Click two corners · Scroll to zoom · Enter/Esc",
+  "Click a viewport to choose it · Scroll to zoom": "Click a viewport to choose it · Scroll to zoom",
+  "First frame replaces the automatic view": "First frame replaces the automatic view",
+  "paper::Scale": "Scale"
 }

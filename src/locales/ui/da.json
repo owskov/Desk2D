@@ -10674,5 +10674,17 @@
   "Object Count": "Antal objekter",
   "field::Sheet name": "Arknavn",
   "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laget \"{layer}\" blev holdt skjult i visningsfelt {viewport} på \"{sheet}\", fordi \"{xrefLayer}\" var skjult der. Tryk Ctrl+Z for at fortryde, eller brug VPLAYER for at ændre det.",
-  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laget \"{layer}\" forblev skjult i visningsfelt {viewport} på \"{sheet}\", så objekter fra \"{xrefLayer}\" også er skjult der. Tryk Ctrl+Z for at fortryde, eller brug VPLAYER for at ændre det."
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laget \"{layer}\" forblev skjult i visningsfelt {viewport} på \"{sheet}\", så objekter fra \"{xrefLayer}\" også er skjult der. Tryk Ctrl+Z for at fortryde, eller brug VPLAYER for at ændre det.",
+  "SVG imported: {count} object, {width} × {height} mm.": "SVG importeret: {count} objekt, {width} × {height} mm.",
+  "Save the drawing as DXF or DWG in the program that created the DGN file.": "Gem tegningen som DXF eller DWG i det program, der oprettede DGN-filen.",
+  "New blank {format} drawing": "Ny tom {format}-tegning",
+  "New blank {format} tab": "Ny tom {format}-fane",
+  "Ctrl+N in the app · Alt+N in the browser": "Ctrl+N i appen · Alt+N i browseren",
+  "Save .{format} drawing (Ctrl+S)": "Gem .{format}-tegning (Ctrl+S)",
+  "Paper Space Layout ({zoom}%) — Drag to Pan · Scroll to Zoom": "Papirrum ({zoom} %) · Træk for at panorere · Zoom med hjulet",
+  "Edit view & scale…": "Udsnit og målestok…",
+  "Click two corners · Scroll to zoom · Enter/Esc": "Klik på to hjørner · Zoom med hjulet · Enter/Esc",
+  "Click a viewport to choose it · Scroll to zoom": "Klik på et visningsvindue for at vælge det · Zoom med hjulet",
+  "First frame replaces the automatic view": "Første ramme erstatter automatisk visning",
+  "paper::Scale": "Målestok"
 }

@@ -10615,5 +10615,17 @@
   "Object Count": "Antal objekt",
   "field::Sheet name": "Bladnamn",
   "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Lagret \"{layer}\" hölls dolt i vyport {viewport} på \"{sheet}\" eftersom \"{xrefLayer}\" var dolt där. Tryck Ctrl+Z för att ångra eller använd VPLAYER för att ändra det.",
-  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Lagret \"{layer}\" förblev dolt i vyport {viewport} på \"{sheet}\", så objekt från \"{xrefLayer}\" är också dolda där. Tryck Ctrl+Z för att ångra eller använd VPLAYER för att ändra det."
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Lagret \"{layer}\" förblev dolt i vyport {viewport} på \"{sheet}\", så objekt från \"{xrefLayer}\" är också dolda där. Tryck Ctrl+Z för att ångra eller använd VPLAYER för att ändra det.",
+  "SVG imported: {count} object, {width} × {height} mm.": "SVG importerad: {count} objekt, {width} × {height} mm.",
+  "Save the drawing as DXF or DWG in the program that created the DGN file.": "Spara ritningen som DXF eller DWG i programmet som skapade DGN-filen.",
+  "New blank {format} drawing": "Ny tom {format}-ritning",
+  "New blank {format} tab": "Ny tom {format}-flik",
+  "Ctrl+N in the app · Alt+N in the browser": "Ctrl+N i appen · Alt+N i webbläsaren",
+  "Save .{format} drawing (Ctrl+S)": "Spara .{format}-ritning (Ctrl+S)",
+  "Paper Space Layout ({zoom}%) — Drag to Pan · Scroll to Zoom": "Pappersrymd ({zoom} %) · Dra för att panorera · Zooma med hjulet",
+  "Edit view & scale…": "Vy och skala…",
+  "Click two corners · Scroll to zoom · Enter/Esc": "Klicka på två hörn · Zooma med hjulet · Enter/Esc",
+  "Click a viewport to choose it · Scroll to zoom": "Klicka på ett vyfönster för att välja det · Zooma med hjulet",
+  "First frame replaces the automatic view": "Första ramen ersätter den automatiska vyn",
+  "paper::Scale": "Skala"
 }

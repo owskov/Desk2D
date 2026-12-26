@@ -10615,5 +10615,17 @@
   "Object Count": "Número de objetos",
   "field::Sheet name": "Nombre del plano",
   "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: La capa \"{layer}\" se mantuvo oculta en la ventana gráfica {viewport} de \"{sheet}\" porque \"{xrefLayer}\" estaba oculta allí. Pulse Ctrl+Z para deshacer o use VPLAYER para cambiarlo.",
-  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: La capa \"{layer}\" permaneció oculta en la ventana gráfica {viewport} de \"{sheet}\", por lo que los objetos de \"{xrefLayer}\" también quedan ocultos allí. Pulse Ctrl+Z para deshacer o use VPLAYER para cambiarlo."
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: La capa \"{layer}\" permaneció oculta en la ventana gráfica {viewport} de \"{sheet}\", por lo que los objetos de \"{xrefLayer}\" también quedan ocultos allí. Pulse Ctrl+Z para deshacer o use VPLAYER para cambiarlo.",
+  "SVG imported: {count} object, {width} × {height} mm.": "SVG importado: {count} objeto, {width} × {height} mm.",
+  "Save the drawing as DXF or DWG in the program that created the DGN file.": "Guarde el dibujo como DXF o DWG en el programa que creó el archivo DGN.",
+  "New blank {format} drawing": "Nuevo dibujo {format} en blanco",
+  "New blank {format} tab": "Nueva pestaña {format} en blanco",
+  "Ctrl+N in the app · Alt+N in the browser": "Ctrl+N en la aplicación · Alt+N en el navegador",
+  "Save .{format} drawing (Ctrl+S)": "Guardar dibujo .{format} (Ctrl+S)",
+  "Paper Space Layout ({zoom}%) — Drag to Pan · Scroll to Zoom": "Espacio papel ({zoom} %) · Arrastre para mover · Zoom con la rueda",
+  "Edit view & scale…": "Vista y escala…",
+  "Click two corners · Scroll to zoom · Enter/Esc": "Haga clic en dos esquinas · Zoom con la rueda · Enter/Esc",
+  "Click a viewport to choose it · Scroll to zoom": "Haga clic en una ventana gráfica · Zoom con la rueda",
+  "First frame replaces the automatic view": "El primer marco sustituye la vista automática",
+  "paper::Scale": "Escala"
 }

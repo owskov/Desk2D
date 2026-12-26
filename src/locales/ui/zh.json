@@ -10683,5 +10683,17 @@
   "Object Count": "对象数量",
   "field::Sheet name": "图纸名称",
   "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND：由于“{xrefLayer}”在“{sheet}”的视口 {viewport} 中已隐藏，图层“{layer}”在该视口中保持隐藏。按 Ctrl+Z 撤销，或使用 VPLAYER 更改。",
-  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND：图层“{layer}”在“{sheet}”的视口 {viewport} 中保持隐藏，因此来自“{xrefLayer}”的对象在该视口中也已隐藏。按 Ctrl+Z 撤销，或使用 VPLAYER 更改。"
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND：图层“{layer}”在“{sheet}”的视口 {viewport} 中保持隐藏，因此来自“{xrefLayer}”的对象在该视口中也已隐藏。按 Ctrl+Z 撤销，或使用 VPLAYER 更改。",
+  "SVG imported: {count} object, {width} × {height} mm.": "已导入 SVG：{count} 个对象，{width} × {height} mm。",
+  "Save the drawing as DXF or DWG in the program that created the DGN file.": "请在创建 DGN 文件的程序中将图形另存为 DXF 或 DWG。",
+  "New blank {format} drawing": "新建空白 {format} 图形",
+  "New blank {format} tab": "新建空白 {format} 选项卡",
+  "Ctrl+N in the app · Alt+N in the browser": "应用中按 Ctrl+N · 浏览器中按 Alt+N",
+  "Save .{format} drawing (Ctrl+S)": "保存 .{format} 图形 (Ctrl+S)",
+  "Paper Space Layout ({zoom}%) — Drag to Pan · Scroll to Zoom": "图纸空间 ({zoom}%) · 拖动平移 · 滚轮缩放",
+  "Edit view & scale…": "编辑视图和比例…",
+  "Click two corners · Scroll to zoom · Enter/Esc": "单击两个角点 · 滚轮缩放 · Enter/Esc",
+  "Click a viewport to choose it · Scroll to zoom": "单击选择视口 · 滚轮缩放",
+  "First frame replaces the automatic view": "第一个边框将替换自动视图",
+  "paper::Scale": "比例"
 }
