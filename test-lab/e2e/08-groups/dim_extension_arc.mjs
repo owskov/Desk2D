@@ -6,7 +6,7 @@
 export default {
   id: 'dim_extension_arc',
   title: 'Radius and diameter dimensions beyond their arc draw an extension arc; it follows STRETCH and DXF save',
-  commands: ['DIMRADIUS', 'DIMDIAMETER', 'STRETCH', 'SAVEAS', 'OPEN'],
+  commands: ['DIMRADIUS', 'DIMDIAMETER', 'STRETCH', 'SAVEAS', 'OPEN', 'AUDIT'],
   async run(ctx) {
     const { assert, submitCli, recordStep, waitRaf, clickRibbonTab, clickRibbonTool, worldToPagePoint, getActiveDoc } = ctx;
     for (const viewport of [{ width: 1280, height: 800 }, { width: 1920, height: 1080 }]) {
@@ -38,7 +38,7 @@ export default {
           assert((await state()).activeCommand?.name === cmd, `${label} did not start ${cmd}`);
         };
         const zoom = async () => {
-          for (const input of ['ZOOM', 'W', '-20,10', '150,90']) await submitCli(page, input);
+          for (const input of ['ZOOM', 'W', '-20,-15', '150,95']) await submitCli(page, input);
           await key('Escape');
         };
         /** RGBA of the scene canvas pixel under a world point. */
@@ -117,6 +117,9 @@ export default {
             await submitCli(page, 'STRETCH');
             await click(85, 70);
             await click(130, -5);
+            // The crossing window may leave STRETCH asking for more objects: Enter ends the selection.
+            if (!/base point/i.test((await state()).activeCommand?.prompt ?? '')) await key('Enter');
+            assert(/base point/i.test((await state()).activeCommand?.prompt ?? ''), `STRETCH must ask for the base point (got ${(await state()).activeCommand?.prompt})`);
             await submitCli(page, '0,0');
             await submitCli(page, '20,0');
             await key('Escape');
@@ -157,11 +160,15 @@ export default {
           await zoom();
           const all = await dims();
           assert(all.length === 2 && all.every((d) => d.arcExtent), 'The reopened dimensions are still two real dimensions with their arc extent');
+          await submitCli(page, 'AUDIT');
+          const audit = ((await state()).lastLogs || []).join(' | ');
+          assert(/AUDIT: Checked 3 objects\. Found 0 errors, repaired 0\./.test(audit), `AUDIT must find nothing in the reopened DXF (got ${audit})`);
+          await key('Escape');
           await waitRaf(page);
           for (const [x, y] of [polar({ x: 112, y: 52 }, 8, -30 * deg), leftExtA, leftExtB]) {
             assert(differs(await inkNear(x, y), bg), `Reopened drawing must show the extension arc at (${x.toFixed(1)}, ${y.toFixed(1)})`);
           }
-          return 'DXF: 2 dimensions with ARC_EXT, their blocks hold 1 and 2 arcs; reopened: still 2 dimensions with the arcs drawn';
+          return 'DXF: 2 dimensions with ARC_EXT, their blocks hold 1 and 2 arcs; reopened: still 2 dimensions with the arcs drawn, AUDIT finds 0 errors';
         });
 
         assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

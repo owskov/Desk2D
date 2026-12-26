@@ -29,6 +29,7 @@ import { exportDocumentToSvg } from '../export/svgExporter';
 import { parseDwg } from '../dwg/reader';
 import { renderCadScene } from '../renderer/canvasRenderer';
 import { writeDwgR2000WithReport } from '../dwg/r2000Writer';
+import { planAudit } from './compareDataQa';
 
 // maal-hjaelpebue-01: a radius or diameter whose arrow lies beyond the arc it measures gets a thin extension arc on
 // the same circle, from the arc's nearer end to the arrow and a little past it, drawn as an extension line.
@@ -287,6 +288,9 @@ describe('extension arc of a radius or diameter beyond its arc (maal-hjaelpebue-
     const after = dims(back).map((d) => computeDimensionGeometry(d, back));
     expect(after.map((g) => g.label)).toEqual(before.map((g) => g.label));
     expect(after.map((g) => g.arcExtensions?.length)).toEqual([1, 2]);
+    // AUDIT on the reopened drawing: nothing to repair or delete.
+    const auditDxf = planAudit(back);
+    expect([auditDxf.repairs.length, auditDxf.deletions.length, auditDxf.locked?.length ?? 0]).toEqual([0, 0, 0]);
     for (let i = 0; i < 2; i++) {
       expect(dist(after[i].textPoint, before[i].textPoint)).toBeLessThan(1e-9);
       after[i].arcExtensions!.forEach((a, j) => expectArcClose(a, before[i].arcExtensions![j], 1e-9));
@@ -297,6 +301,8 @@ describe('extension arc of a radius or diameter beyond its arc (maal-hjaelpebue-
     expect(dims(dwg)).toHaveLength(2);
     expect(dwg.entities.filter((e) => e.type === 'arc')).toHaveLength(1);
     expect(dims(dwg).map((d) => computeDimensionGeometry(d, dwg).arcExtensions?.length)).toEqual([1, 2]);
+    const auditDwg = planAudit(dwg);
+    expect([auditDwg.repairs.length, auditDwg.deletions.length, auditDwg.locked?.length ?? 0]).toEqual([0, 0, 0]);
   });
 
   it('a received dimension without the Desk2D arc data gets none; an old Desk2D drawing learns it only for linked dimensions', () => {
