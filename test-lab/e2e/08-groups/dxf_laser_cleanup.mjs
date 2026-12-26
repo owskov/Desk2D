@@ -378,12 +378,18 @@ export default {
     const loadDrawing = async (name, dxf, exact) => {
       const p = path.join(tmp, name);
       fs.writeFileSync(p, dxf);
+      const expectedName = name.replace(/\.dxf$/i, '');
       await page.setInputFiles('[data-testid="file-open-input"]', p);
-      if (exact !== undefined) {
-        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, exact, { timeout: 15000 });
-      } else {
-        await page.waitForFunction((n) => (window.__DESK2D_TEST__.getStateSummary().entityCount ?? 0) > n, 10, { timeout: 15000 });
-      }
+      // The opened file's own tab (not a stale one) holding the drawing: exactly `exact` objects, or more than 10.
+      await page.waitForFunction(
+        ({ want, exact, min }) => {
+          const s = window.__DESK2D_TEST__.getStateSummary();
+          const n = s.entityCount ?? 0;
+          return (s.activeTabName === want || s.activeTabName === `${want}.dxf`) && (exact !== null ? n === exact : n > min);
+        },
+        { want: expectedName, exact: exact ?? null, min: 10 },
+        { timeout: 15000 },
+      );
       await waitRaf(page);
       return page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().entityCount);
     };

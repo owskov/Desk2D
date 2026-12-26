@@ -229,6 +229,7 @@ import {
   decideTypedComma,
   isSinglePastedValue,
   formatCommaPoint,
+  formatDecimalDistanceNote,
   readCommandCommaMode,
   suggestCommaHintExamples,
   withTypedCommaMode,
@@ -355,7 +356,7 @@ import {
   writeAskEachCopy,
 } from '@core/index';
 import { pdfUnderlaysInDrawing } from '@core/pdfUnderlayExchange';
-import { fillLinkedImages, isPictureFileName, linkedImageNames, missingImageFiles, pictureFileKey, pictureMimeType, planOpenTogether, unmatchedBatchPictures } from '@core/imageExchange';
+import { fillLinkedImages, imageFileName, isPictureFileName, linkedImageNames, matchBatchPicturesForDoc, matchLinkedImageTarget, missingImageFiles, pictureFileKey, pictureMimeType, planOpenTogether, unmatchedBatchPictures } from '@core/imageExchange';
 import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '@core/previewGate';
 import { doubleClickEditFor, type DoubleClickEdit } from '@core/doubleClickEdit';
 import { prepareImportedScene } from './libs/core/entityOps';
@@ -1041,11 +1042,22 @@ async function captureOpenedSourceFileBytes(file: File | DesktopDxf): Promise<Ca
   };
 }
 
+/** Relative folder path when the browser/drop supplies one, otherwise `file.name`. */
+const filePathOf = (file: File): string => (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+
 /**
  * Picture files chosen with drawings in one Open, drop or desktop open (billede-i-dxf-01, billednavn-dxf-01): by
- * `pictureFileKey`; names chosen twice as different files, which are never guessed; and the names a drawing used.
+ * `pictureFileKey`; path-qualified files when a folder path is visible; names chosen twice as different files;
+ * conflicted names (multiple files OR multiple distinct paths in a drawing without a disambiguating path); and used keys.
  */
-interface BatchPictures { files: Map<string, File>; ambiguous: Set<string>; used: Set<string>; notices: string[] }
+interface BatchPictures {
+  files: Map<string, File>;
+  filesByPath: Map<string, File>;
+  ambiguous: Set<string>;
+  conflicted: Set<string>;
+  used: Set<string>;
+  notices: string[];
+}
 
 /** Read a picture file as a data URL, inferring its image MIME type from its name when the OS/browser omits it. */
 async function readPictureDataUrl(picture: File): Promise<string> {
@@ -1064,24 +1076,64 @@ async function readPictureDataUrl(picture: File): Promise<string> {
 async function readBatchPicturesForDocs(
   docs: readonly CadDocument[],
   batch: BatchPictures | undefined,
-): Promise<Array<{ name: string; fileName: string; dataUrl: string }>> {
+): Promise<Array<{ name: string; fileName: string; dataUrl: string; targetLinkKey?: string }>> {
   if (!batch) return [];
+  const pathKeysByBase = new Map<string, string[]>();
+  for (const normPath of batch.filesByPath.keys()) {
+    const baseKey = pictureFileKey(normPath);
+    const list = pathKeysByBase.get(baseKey) ?? [];
+    list.push(normPath);
+    pathKeysByBase.set(baseKey, list);
+  }
   const missingByKey = new Map<string, string>();
   for (const d of docs) {
     for (const key of linkedImageNames(d)) {
-      if (batch.files.has(key) || batch.ambiguous.has(key)) batch.used.add(key);
+      if (batch.files.has(key) || batch.ambiguous.has(key) || pathKeysByBase.has(key)) batch.used.add(key);
     }
     for (const name of missingImageFiles(d)) {
       const key = pictureFileKey(name);
       if (!missingByKey.has(key)) missingByKey.set(key, name);
     }
   }
-  const loaded: Array<{ name: string; fileName: string; dataUrl: string }> = [];
-  for (const [key, name] of missingByKey) {
+  const loaded: Array<{ name: string; fileName: string; dataUrl: string; targetLinkKey?: string }> = [];
+  for (const [key] of missingByKey) {
+    const pathCandidates = pathKeysByBase.get(key) ?? [];
+    if (pathCandidates.length > 0) {
+      const dataUrlCache = new Map<string, string>();
+      const seenPairs = new Set<string>();
+      let hadAmbiguous = false;
+      for (const d of docs) {
+        const res = matchBatchPicturesForDoc(d, key, pathCandidates);
+        if (res.ambiguous) hadAmbiguous = true;
+        for (const m of res.matched) {
+          const pairKey = `${m.candidate}\u0000${m.linkKey}`;
+          if (seenPairs.has(pairKey)) continue;
+          seenPairs.add(pairKey);
+          const picture = batch.filesByPath.get(m.candidate);
+          if (!picture) continue;
+          let dataUrl = dataUrlCache.get(m.candidate);
+          if (dataUrl === undefined) {
+            dataUrl = await readPictureDataUrl(picture);
+            dataUrlCache.set(m.candidate, dataUrl);
+          }
+          if (dataUrl) loaded.push({ name: m.candidate, fileName: imageFileName(m.candidate), dataUrl, targetLinkKey: m.linkKey });
+        }
+      }
+      if (hadAmbiguous) batch.conflicted.add(key);
+      continue;
+    }
+    if (batch.ambiguous.has(key)) {
+      batch.conflicted.add(key);
+      continue;
+    }
     const picture = batch.files.get(key);
     if (!picture) continue;
+    const chosenPath = filePathOf(picture);
+    const matches = docs.map((d) => matchLinkedImageTarget(d, chosenPath));
+    if (matches.some((m) => m.kind === 'ambiguous')) batch.conflicted.add(key);
+    if (!matches.some((m) => m.kind === 'path' || m.kind === 'basename')) continue;
     const dataUrl = await readPictureDataUrl(picture);
-    if (dataUrl) loaded.push({ name, fileName: picture.name, dataUrl });
+    if (dataUrl) loaded.push({ name: chosenPath, fileName: picture.name, dataUrl });
   }
   return loaded;
 }
@@ -1089,7 +1141,7 @@ async function readBatchPicturesForDocs(
 /** Show each picture file that came with the drawing in the images that link to it; marks those files as taken. */
 async function fillFromBatchPictures(doc: CadDocument, batch: BatchPictures | undefined): Promise<CadDocument> {
   const loaded = await readBatchPicturesForDocs([doc], batch);
-  for (const item of loaded) doc = fillLinkedImages(doc, item.name, item.dataUrl).doc;
+  for (const item of loaded) doc = fillLinkedImages(doc, item.name, item.dataUrl, item.targetLinkKey).doc;
   return doc;
 }
 
@@ -2138,7 +2190,7 @@ export const App: React.FC = () => {
   /** Single-drawing placement: the studio is parked too (row edits kept) but only comes back when Esc cancels. */
   const engraveParkRef = useRef<{ single: boolean; pendingCommit: boolean } | null>(null);
   useEffect(() => {
-    if (!engraveParked || activeCommand?.name === ENGRAVE_PLACE_COMMAND || engraveParkRef.current?.pendingCommit) return;
+    if (!engraveParked || activeCommand?.name === ENGRAVE_PLACE_COMMAND || !engraveParkRef.current || engraveParkRef.current.pendingCommit) return;
     // Cancelling leaves the studio and its row edits intact, even after camera changes.
     engraveParkRef.current = null;
     setEngraveParked(false);
@@ -3542,7 +3594,7 @@ export const App: React.FC = () => {
   const computedCommitResultsRef = useRef<Map<number, { applied: boolean; rejected: boolean; warnings: string[]; finalDoc?: CadDocument }>>(new Map());
   const [settledCommitIds, setSettledCommitIds] = useState<number[]>([]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (settledCommitIds.length === 0) return;
     // Out-of-order safe: an ID is undrained iff it is still registered in `pendingCallbacksRef`
     // (never skipped if a higher-ID urgent commit drained first while a lower-ID transition was pending!)
@@ -6110,16 +6162,33 @@ export const App: React.FC = () => {
   exportDxfRef.current = handleExportDxf;
 
   // billede-i-dxf-01: a picture file whose name a placeholder links to (a file's IMAGE) shows it in every such
-  // placeholder of the drawing instead of being placed as a new picture. True when it was used that way.
+  // placeholder of the drawing instead of being placed as a new picture. When the drawing links the same filename on
+  // multiple different paths, a bare filename never guesses and shows the ambiguity notice instead.
   const fillLinkedPicture = useCallback((file: File): boolean => {
-    const wanted = pictureFileKey(file.name);
+    const filePath = filePathOf(file);
+    const wanted = pictureFileKey(filePath);
     if (!missingImageFiles(doc).some((n) => pictureFileKey(n) === wanted)) return false;
+    const match = matchLinkedImageTarget(doc, filePath);
+    if (match.kind === 'ambiguous') {
+      const note = formatUi(tUi('imageLink.openTwice', uiLang), { names: imageFileName(filePath) });
+      setFileNotice(note);
+      appendLogs([note]);
+      return true;
+    }
+    if (match.kind === 'none') return false;
     void readPictureDataUrl(file).then((dataUrl) => {
       if (!dataUrl) return;
-      const n = fillLinkedImages(doc, file.name, dataUrl).filled;
-      if (!n) return;
-      commitDocChange((d) => fillLinkedImages(d, file.name, dataUrl).doc, true);
-      const note = formatUi(tUi(n === 1 ? 'imageLink.found.one' : 'imageLink.found.many', uiLang), { n, file: file.name });
+      const res = fillLinkedImages(doc, filePath, dataUrl);
+      if (!res.filled) {
+        if (res.ambiguous) {
+          const note = formatUi(tUi('imageLink.openTwice', uiLang), { names: imageFileName(filePath) });
+          setFileNotice(note);
+          appendLogs([note]);
+        }
+        return;
+      }
+      commitDocChange((d) => fillLinkedImages(d, filePath, dataUrl).doc, true);
+      const note = formatUi(tUi(res.filled === 1 ? 'imageLink.found.one' : 'imageLink.found.many', uiLang), { n: res.filled, file: imageFileName(filePath) });
       setFileNotice(note);
       appendLogs([note]);
     });
@@ -7893,8 +7962,47 @@ export const App: React.FC = () => {
     const withLtscale = <E extends CadEntity>(e: E): E => (ltFactor === 1 ? e : { ...e, ltscale: (e.ltscale > 0 ? e.ltscale : 1) * ltFactor });
 
     // Shared clone+remap: remaps associative refs within pasted set, drops refs to unpasted originals, and assigns fresh groupIds!
+    // Pasting a whole nested sheet into the same drawing (or at a new spot) gives the copied sheet its own fresh run ID
+    // and shifted sheetBox; pasting nested parts at a new spot (dx/dy != 0) without their sheet frame clears sheetBox.
+    const movedPaste = Math.abs(dx) > 1e-9 || Math.abs(dy) > 1e-9;
+    const pastedFrames = new Set(
+      clipboard.entities
+        .filter((e) => e.nestCopy?.role === 'sheet' && typeof e.nestCopy.run === 'string' && e.nestCopy.run && typeof e.nestCopy.sheet === 'number')
+        .map((e) => `${e.nestCopy!.run}:${e.nestCopy!.sheet}`),
+    );
+    const pastedRunMap = new Map<string, string>();
     const pastedIdMap = new Map<string, string>();
-    const pasted = cloneEntitySetWithRemap(clipboard.entities, (e) => withLtscale(translateEntity(cloneEntity(e, false), dx, dy)), fieldIds, pastedIdMap);
+    const pasted = cloneEntitySetWithRemap(
+      clipboard.entities,
+      (e) => {
+        const next = withLtscale(translateEntity(cloneEntity(e, false), dx, dy));
+        const tag = next.nestCopy;
+        if (!tag) return next;
+        const key = typeof tag.run === 'string' && tag.run && typeof tag.sheet === 'number' ? `${tag.run}:${tag.sheet}` : '';
+        if (key && pastedFrames.has(key) && (samePasteTab || movedPaste)) {
+          let nextRun = pastedRunMap.get(tag.run);
+          if (!nextRun) {
+            nextRun = createId();
+            pastedRunMap.set(tag.run, nextRun);
+          }
+          return {
+            ...next,
+            nestCopy: {
+              ...tag,
+              run: nextRun,
+              ...(tag.sheetBox ? { sheetBox: { ...tag.sheetBox, x: tag.sheetBox.x + dx, y: tag.sheetBox.y + dy } } : {}),
+            },
+          };
+        }
+        if (movedPaste && tag.sheetBox && (!key || !pastedFrames.has(key))) {
+          const { sheetBox: _drop, ...restTag } = tag;
+          return { ...next, nestCopy: restTag };
+        }
+        return next;
+      },
+      fieldIds,
+      pastedIdMap,
+    );
 
     commitDocChange((d) => {
       if (d.activeTraceId) return { ...d, entities: [...d.entities, ...pasted] };
@@ -9716,11 +9824,15 @@ export const App: React.FC = () => {
    */
   /** History lines saying how each comma was read, so a number never changes value unseen (#252). */
   const noteCommaReadings = useCallback(
-    (readings: readonly CommaReading[], pointNoteWanted: boolean) => {
+    (readings: readonly CommaReading[], pointNoteWanted: boolean, isDirectDistance = false) => {
       const notes: string[] = [];
       for (const r of readings) {
         if (r.as === 'number') {
-          notes.push(trFmt('{v0} was read as the number {v1}.', { v0: r.raw, v1: String(Number(r.value.toPrecision(12))) }, uiLang));
+          if (isDirectDistance) {
+            notes.push(formatDecimalDistanceNote(r.raw, r.value, uiLang, (k, v) => trFmt(k, v, uiLang)));
+          } else {
+            notes.push(trFmt('{v0} was read as the number {v1}.', { v0: r.raw, v1: String(Number(r.value.toPrecision(12))) }, uiLang));
+          }
         } else if (r.as === 'point' && r.ambiguous && pointNoteWanted) {
           notes.push(trFmt('{v0} was read as the point {v1}. Type {v2} for the number.', { v0: r.raw, v1: formatCommaPoint(r.point), v2: r.raw.replace(',', '.') }, uiLang));
         }
@@ -9799,18 +9911,18 @@ export const App: React.FC = () => {
           setActiveCommand((cur) => (cur ? invalidateLengthenState(cur) : cur));
         }
         appendCommaRefusalLog(typed, decision.reason);
-        cliActions.current?.restore(typed);
+        cliActions.current?.restore(typed, true);
         return;
       }
       if (decision.asPoint) {
-        // 12,5,0 / 1.5,2.5 / @10,5 where a point is asked: only a coordinate makes sense, so it is that point.
+        // 1.5,2.5 / @10,5 where a point is asked: only a coordinate makes sense, so it is that point.
         const points = dryRun('separator').readings.filter((r): r is Extract<CommaReading, { as: 'point' }> => r.as === 'point');
         if (points.length) appendLogs(points.map((r) => trFmt('{v0} was read as the point {v1}.', { v0: r.raw, v1: formatCommaPoint(r.point) }, uiLang)));
         withTypedCommaMode('separator', () => handleCliSubmit(rawInput, inputMeta));
         return;
       }
       // Say how the comma was read before the command answers (the dry run read it the same way).
-      noteCommaReadings(dry, expectsNumber || fromCursorField);
+      noteCommaReadings(dry, expectsNumber || fromCursorField, !expectsNumber);
       withTypedCommaMode(decision.mode, () => handleCliSubmit(rawInput, inputMeta));
     },
     [activeCommand, commandComma, handleCliSubmit, doc, currentTab.tabId, noteCommaReadings, appendCommaRefusalLog, uiLang],
@@ -10647,7 +10759,7 @@ export const App: React.FC = () => {
             const linkedSummaries: Array<{ file: string; count: number }> = [];
             for (const item of loadedPictures) {
               let count = 0;
-              for (const d of candidateDocs) count += fillLinkedImages(d, item.name, item.dataUrl).filled;
+              for (const d of candidateDocs) count += fillLinkedImages(d, item.name, item.dataUrl, item.targetLinkKey).filled;
               if (count > 0) linkedSummaries.push({ file: item.fileName, count });
             }
             setTabs((prev) =>
@@ -10656,8 +10768,8 @@ export const App: React.FC = () => {
                 let nextDoc = t.doc;
                 let nextSavedDoc = t.beditSession?.savedDoc;
                 for (const item of loadedPictures) {
-                  nextDoc = fillLinkedImages(nextDoc, item.name, item.dataUrl).doc;
-                  if (nextSavedDoc) nextSavedDoc = fillLinkedImages(nextSavedDoc, item.name, item.dataUrl).doc;
+                  nextDoc = fillLinkedImages(nextDoc, item.name, item.dataUrl, item.targetLinkKey).doc;
+                  if (nextSavedDoc) nextSavedDoc = fillLinkedImages(nextSavedDoc, item.name, item.dataUrl, item.targetLinkKey).doc;
                 }
                 if (nextDoc === t.doc && nextSavedDoc === t.beditSession?.savedDoc) return t;
                 return {
@@ -11051,7 +11163,12 @@ export const App: React.FC = () => {
         const picture = pictureOf(item);
         if (picture) files.set(key, picture);
       }
-      const batch: BatchPictures = { files, ambiguous: plan.ambiguous, used: new Set(), notices: [] };
+      const filesByPath = new Map<string, File>();
+      for (const [pathKey, item] of plan.picturesByPath) {
+        const picture = pictureOf(item);
+        if (picture) filesByPath.set(pathKey, picture);
+      }
+      const batch: BatchPictures = { files, filesByPath, ambiguous: plan.ambiguous, conflicted: new Set(), used: new Set(), notices: [] };
       for (const item of plan.ordered) {
         const name = nameOf(item);
         if (isPictureFileName(name)) {
@@ -11060,8 +11177,8 @@ export const App: React.FC = () => {
         await open(item, batch);
       }
       const extraNotes: string[] = [];
-      // Two different files of one name: neither is guessed; say which, and how to show the right one.
-      const unclear = [...plan.ambiguous].filter((key) => batch.used.has(key));
+      // Two different files of one name, or one bare file matching multiple distinct paths in a drawing: never guessed.
+      const unclear = [...batch.conflicted];
       if (unclear.length) {
         const names = unclear.map((key) => nameOf(items.find((item) => pictureFileKey(nameOf(item)) === key)!).split(/[\\/]/).pop());
         extraNotes.push(formatUi(tUi('imageLink.openTwice', uiLang), { names: names.join(', ') }));
@@ -11327,9 +11444,11 @@ export const App: React.FC = () => {
       return Promise.resolve();
     }
     ownAutosaveWrittenRef.current = false;
-    releaseInstanceAutosave(instanceIdRef.current, undefined, alsoUnmarkLive);
+    if (alsoUnmarkLive) unmarkLiveInstance(instanceIdRef.current);
+    // A durable deletion tombstone, so an unflushed localStorage copy never comes back after a crash.
+    const deleted = deleteRecoveryCopy(instanceIdRef.current);
     markInstanceAutosaveCleared(instanceIdRef.current);
-    return deleteLargeAutosaveIdb(instanceIdRef.current);
+    return deleted;
   }, []);
   clearOwnRecoveryCopyRef.current = clearOwnRecoveryCopy;
 
@@ -11925,9 +12044,11 @@ export const App: React.FC = () => {
         [...tabSnapshotsRef.current.values()].some((snap) => snap.dirty && isHeavyAutosaveDoc(snap.doc));
       const durablePayload = buildWindowAutosavePayload(restoredDocs);
       let persistedOwn = false;
+      let durableOwn = false;
       if (durablePayload !== null) {
         if (heavy) {
           persistedOwn = await writeLargeAutosaveIdb(instanceIdRef.current, durablePayload.docName, durablePayload.serialized);
+          durableOwn = persistedOwn;
           if (persistedOwn) releaseInstanceAutosave(instanceIdRef.current);
         } else {
           const replaceable = fullyUsed[0]?.slot.id ?? null;
@@ -11936,6 +12057,7 @@ export const App: React.FC = () => {
           // the restored drawings only in localStorage, which reaches the disk up to a minute later. Either copy alone
           // keeps them (localStorage full, or a window without IndexedDB).
           const durableOk = await written.durable;
+          durableOwn = durableOk;
           persistedOwn = written.local || durableOk;
         }
       }
@@ -11965,8 +12087,9 @@ export const App: React.FC = () => {
         }
         if (rest === null) {
           dismissedRecoveryIdsRef.current.add(slot.id);
-          // Both the localStorage and the durable copy go (gendan-varig-kopi-01).
-          await deleteRecoveryCopy(slot.id, t.text);
+          // Write a durable tombstone only when the new window's copy is durably confirmed; otherwise plain delete so
+          // a crash before localStorage flushes cannot hide the old localStorage copy (a duplicate beats lost work).
+          await deleteRecoveryCopy(slot.id, t.text, undefined, undefined, { writeTombstone: durableOwn });
           continue;
         }
         const infos = slot.drawings ?? drawingsOfRaw(t.text) ?? [];
@@ -12766,8 +12889,7 @@ export const App: React.FC = () => {
     const prevTabs = tabsRef.current;
     clearAllCommands();
     cleanupClosedTabs(prevTabs);
-    releaseInstanceAutosave(instanceIdRef.current);
-    void deleteLargeAutosaveIdb(instanceIdRef.current);
+    void deleteRecoveryCopy(instanceIdRef.current);
     const freshDoc = createBlankDocument(untitledDrawingBase(uiLang) + '1', defaults.units);
     const freshTab = makeNewDrawingTab(freshDoc, formatDrawingFileName(freshDoc.name, defaultDrawingFormat));
     setTabs([freshTab]);
@@ -12845,8 +12967,7 @@ export const App: React.FC = () => {
     clearAllCommands();
     cleanupClosedTabs(closedTabs);
     if (keptTabs.length === 0) {
-      releaseInstanceAutosave(instanceIdRef.current);
-      void deleteLargeAutosaveIdb(instanceIdRef.current);
+      void deleteRecoveryCopy(instanceIdRef.current);
       const freshDoc = createBlankDocument(untitledDrawingBase(uiLang) + '1', defaults.units);
       setTabs([makeNewDrawingTab(freshDoc, formatDrawingFileName(freshDoc.name, defaultDrawingFormat))]);
       setActiveTabIdx(0);
@@ -13039,7 +13160,7 @@ export const App: React.FC = () => {
         }
         if (files.length > 0) {
           startNewOpenRef.current();
-          void openFilesTogether(files, (f) => f.name, (f) => f, async (file, pictures) => {
+          void openFilesTogether(files, filePathOf, (f) => f, async (file, pictures) => {
             markDirectFile();
             await loadImportedFile(file, origins.get(file), false, pictures);
           }, sameDroppedFile);
@@ -13186,7 +13307,7 @@ export const App: React.FC = () => {
           const files = Array.from(e.target.files ?? []);
           if (files.length > 0) {
             startNewOpenRef.current();
-            void openFilesTogether(files, (f) => f.name, (f) => f, (f, pictures) => loadImportedFile(f, undefined, false, pictures), sameDroppedFile);
+            void openFilesTogether(files, filePathOf, (f) => f, (f, pictures) => loadImportedFile(f, undefined, false, pictures), sameDroppedFile);
           }
           e.target.value = '';
         }}
@@ -13834,6 +13955,7 @@ export const App: React.FC = () => {
           onPowerTrim={handlePowerTrim}
           onCommandStroke={handleCanvasStroke}
           onCommandInput={handleTypedCanvasInput}
+          onSketchDimPlaceInput={handleCliSubmit}
           commaMode={commandComma}
           onCursorCommaAsk={handleCursorCommaAsk}
           onCursorCommaLog={handleCursorCommaLog}
@@ -15534,6 +15656,7 @@ export const App: React.FC = () => {
           }}
           onLog={(msg) => appendLogs([msg])}
           onClose={() => {
+            engraveParkRef.current = null;
             setEngraveParked(false);
             setEngraveTabId(null);
             setDialog(null);

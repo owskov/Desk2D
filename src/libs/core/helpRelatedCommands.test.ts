@@ -69,7 +69,7 @@ describe('Help related commands', () => {
     expect(film?.relatedCommands).toEqual(['SMARTDIM', 'LAYOUT', 'PLOT']);
     expect(pickAcademyFilm('SMARTDIM', true)?.slug).toBe('cmd-smartdim');
     expect(pickAcademyFilm('SMARTDIM', false)?.slug).toBe('cmd-smartdim');
-    expect(pickAcademyFilm('LAYOUT', true)).toBeNull();
+    expect(pickAcademyFilm('LAYOUT', true)?.slug).toBe('cmd-layout');
     expect(pickAcademyFilm('PLOT', true)).toBeNull();
   });
 });

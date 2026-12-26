@@ -9,11 +9,34 @@ import {
   getCachedRegionSnapData,
 } from '../core/regionSnap';
 import { clipEditedFill, updateCircleFillBoundary } from '../core/fillArea';
-import { add, angleBetweenPoints, arcEndpoints, arcMidpoint, bulgeToArc, dist, eqPt, interiorPointOfPolygon, pointInPolygon, polarPoint, polygonArea, polygonCentroid, scale, sub, type ExactLoopArea, type Point2D } from '../geom/index';
+import {
+  add,
+  angleBetweenPoints,
+  arcEndpoints,
+  arcMidpoint,
+  bulgeToArc,
+  dist,
+  eqPt,
+  interiorPointOfPolygon,
+  pointInPolygon,
+  polarPoint,
+  polygonArea,
+  polygonCentroid,
+  scale,
+  sub,
+  type ExactLoopArea,
+  type Point2D,
+} from '../geom/index';
 import { polylineSegmentBulge, polylineSegmentEnd, polylineSegmentStart } from './bulgeSegment';
 
 type Ref = NonNullable<DimensionEntity['assocRef1']>;
-type Anchor = { ref: Ref; point: Point2D };
+type Anchor = { ref: Ref; point: Point2D; entity: CadEntity };
+export interface DimensionPickedSnap {
+  kind?: string | null;
+  entityId?: string;
+  pointIndex?: number;
+  point?: Point2D;
+}
 
 /** A ref to a curved polyline segment (radius / diameter / arc length): the segment starts at `vertexIndex`. */
 const isSegmentArcRef = (ref: Ref | undefined): boolean => ref?.vertexIndex !== undefined &&
@@ -35,7 +58,9 @@ function withoutArc(dim: DimensionEntity): DimensionEntity {
 
 function* anchors(entity: CadEntity): Generator<Anchor> {
   const anchor = (pointRole: Ref['pointRole'], point: Point2D, vertexIndex?: number): Anchor => ({
-    point, ref: vertexIndex === undefined ? { entityId: entity.id, pointRole } : { entityId: entity.id, pointRole, vertexIndex },
+    point,
+    entity,
+    ref: vertexIndex === undefined ? { entityId: entity.id, pointRole } : { entityId: entity.id, pointRole, vertexIndex },
   });
   switch (entity.type) {
     case 'line':
@@ -65,18 +90,75 @@ function* anchors(entity: CadEntity): Generator<Anchor> {
       for (const c of snapData.corners) {
         yield {
           point: { x: c.x, y: c.y },
+          entity,
           ref: { entityId: entity.id, pointRole: 'vertex', loopIndex: c.loopIndex, vertexIndex: c.vertexIndex },
         };
       }
       for (const curve of snapData.curves) {
         yield {
           point: curve.center,
+          entity,
           ref: { entityId: entity.id, pointRole: 'center', vertexIndex: curve.curveIndex },
         };
       }
       break;
     }
   }
+}
+
+/**
+ * Priority when multiple geometric anchors coincide at the same point (lower is preferred):
+ * demote ARC centers below coincident endpoints (578e6bd95: so a linear dimension on a corner sitting
+ * on an arc center follows the line rather than the arc center), while full CIRCLE centers (holes)
+ * keep beta.38's draw-order parity with coincident lines and polylines.
+ */
+function anchorCoincidentRank(anchor: Anchor): number {
+  if (anchor.ref.pointRole === 'center') {
+    return anchor.entity.type === 'arc' ? 2 : 0;
+  }
+  if (anchor.entity.type === 'line' || anchor.entity.type === 'polyline') return 0;
+  return 1;
+}
+
+function matchExplicitSnapAnchor(
+  candidates: readonly CadEntity[],
+  snap: DimensionPickedSnap | null | undefined,
+  pos: Point2D,
+  tol: number,
+): Anchor | undefined {
+  if (!snap?.entityId || !snap.kind) return undefined;
+  if (snap.point && dist(snap.point, pos) > tol) return undefined;
+  const target = candidates.find((e) => e.id === snap.entityId);
+  if (!target) return undefined;
+  const wantCenter = snap.kind === 'center';
+  const wantEndpoint = snap.kind === 'endpoint';
+  const wantNode = snap.kind === 'node';
+  if (!wantCenter && !wantEndpoint && !wantNode) return undefined;
+
+  let best: Anchor | undefined;
+  let bestDist = tol;
+  let bestExactIdx = false;
+  for (const a of anchors(target)) {
+    const d = dist(pos, a.point);
+    if (d > tol) continue;
+    if (wantCenter && a.ref.pointRole !== 'center') continue;
+    if (wantEndpoint && a.ref.pointRole === 'center') continue;
+    if (wantNode && !(target.type === 'point' && a.ref.pointRole === 'vertex')) continue;
+    const exactIdx =
+      snap.pointIndex !== undefined &&
+      ((target.type === 'line' && ((snap.pointIndex === 0 && a.ref.pointRole === 'p1') || (snap.pointIndex === 1 && a.ref.pointRole === 'p2'))) ||
+        (target.type === 'arc' &&
+          ((snap.pointIndex === 0 && a.ref.pointRole === 'start') ||
+            (snap.pointIndex === 1 && a.ref.pointRole === 'end') ||
+            (snap.pointIndex === 2 && a.ref.pointRole === 'center'))) ||
+        ((target.type === 'polyline' || target.type === 'spline') && a.ref.vertexIndex === snap.pointIndex));
+    if (!best || (exactIdx && !bestExactIdx && d <= bestDist + 1e-6) || (exactIdx === bestExactIdx && d < bestDist)) {
+      best = a;
+      bestDist = d;
+      bestExactIdx = exactIdx;
+    }
+  }
+  return best;
 }
 
 function attach(dim: DimensionEntity, p1: Point2D, p2: Point2D, p3?: Point2D): DimensionEntity {
@@ -99,11 +181,14 @@ export function bindDimensionAssociations(
   doc: CadDocument,
   tol = 1e-4,
   preferredEntityId?: string,
+  pickedSnaps?: readonly (DimensionPickedSnap | null | undefined)[],
+  allowedEntityIds?: ReadonlySet<string>,
 ): DimensionEntity {
   const block = Object.values(doc.blocks).find(b => b.entities.some(e => e.id === dim.id));
   const paper = doc.layouts.find(l => l.paperEntities?.some(e => e.id === dim.id))
     ?? (doc.entities.some(e => e.id === dim.id) ? undefined : doc.layouts.find(l => l.id === doc.activeSpace));
-  const candidates = block?.entities ?? (paper?.paperEntities ? [...paper.paperEntities, ...doc.entities] : doc.entities);
+  const allCandidates = block?.entities ?? (paper?.paperEntities ? [...paper.paperEntities, ...doc.entities] : doc.entities);
+  const candidates = allowedEntityIds ? allCandidates.filter((e) => allowedEntityIds.has(e.id)) : allCandidates;
 
   // Direct binding when caller knows the exact picked circle/arc (prevents concentric circles or lines at center from hijacking!)
   if (preferredEntityId) {
@@ -161,17 +246,60 @@ export function bindDimensionAssociations(
   }
 
   const positions: Point2D[] = dim.p3 ? [dim.p1, dim.p2, dim.p3] : [dim.p1, dim.p2];
-  const best: (Anchor | undefined)[] = [];
-  const distances = positions.map(() => tol);
+  const explicit: (Anchor | undefined)[] = positions.map((p, i) =>
+    matchExplicitSnapAnchor(candidates, pickedSnaps?.[i], p, tol),
+  );
+  const perPos: Array<Array<{ anchor: Anchor; dist: number; rank: number }>> = positions.map(() => []);
+  const minDist = positions.map(() => Infinity);
+
   for (const entity of candidates) {
     for (const anchor of anchors(entity)) {
       positions.forEach((p, i) => {
+        if (explicit[i]) return;
         const d = dist(p, anchor.point);
-        if (d <= distances[i] && (!best[i] || d < distances[i])) {
-          best[i] = anchor;
-          distances[i] = d;
+        if (d <= tol) {
+          perPos[i].push({ anchor, dist: d, rank: anchorCoincidentRank(anchor) });
+          if (d < minDist[i]) minDist[i] = d;
         }
       });
+    }
+  }
+
+  const best: (Anchor | undefined)[] = explicit.slice();
+  const tieTol = 1e-6;
+  for (let i = 0; i < positions.length; i++) {
+    if (best[i]) continue;
+    const nearBest = perPos[i].filter((c) => c.dist <= minDist[i] + tieTol);
+    nearBest.sort((a, b) => a.rank - b.rank || a.dist - b.dist);
+    best[i] = nearBest[0]?.anchor;
+  }
+
+  // For linear/aligned dimensions, if neither endpoint was explicitly pinned elsewhere (nor already bound
+  // to a circle center by draw order) and a single line/polyline has coincident endpoints at BOTH p1 and p2,
+  // prefer that shared entity for both ends.
+  if (
+    (dim.dimType === 'linear' || dim.dimType === 'aligned') &&
+    positions.length >= 2 &&
+    !explicit[0] &&
+    !explicit[1] &&
+    best[0]?.entity.type !== 'circle' &&
+    best[1]?.entity.type !== 'circle'
+  ) {
+    const isLineOrPoly = (c: { anchor: Anchor; dist: number; rank: number }) =>
+      c.rank === 0 && (c.anchor.entity.type === 'line' || c.anchor.entity.type === 'polyline');
+    const near0 = perPos[0].filter((c) => c.dist <= minDist[0] + tieTol && isLineOrPoly(c));
+    const near1 = perPos[1].filter((c) => c.dist <= minDist[1] + tieTol && isLineOrPoly(c));
+    let shared: [Anchor, Anchor] | undefined;
+    for (const a0 of near0) {
+      const a1 = near1.find((c) => c.anchor.entity.id === a0.anchor.entity.id);
+      if (a1) {
+        shared = [a0.anchor, a1.anchor];
+        break;
+      }
+    }
+    if (shared) {
+      best[0] = shared[0];
+      best[1] = shared[1];
     }
   }
 
