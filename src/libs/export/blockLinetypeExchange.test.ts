@@ -151,9 +151,8 @@ describe('dxf-doerbue-stiplet-01 · a dashed line in a scaled block keeps its le
     const want = dashes(doc);
     expect(want.length).toBe(2);
     expectSame(dashes(dxfRoundTrip(doc)), want);
-    // Opening a DWG reads no ByBlock linetype (LibreDWG gives only linetype handles; older than this fix, own card):
-    // the ByLayer arc is measured here, the ByBlock one in the AutoCAD LT console.
-    expectSame(dashes(await dwgRoundTrip(doc)), want.slice(0, 1));
+    // Opening a DWG keeps the ByBlock arc dashed too (dwg-byblock-linjetype-01).
+    expectSame(dashes(await dwgRoundTrip(doc)), want);
   });
 
   it('print scale 1:1, 1:50 and 1:100, and an inch drawing', async () => {

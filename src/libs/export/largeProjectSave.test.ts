@@ -46,6 +46,7 @@ import {
   serializeProjectChunks,
 } from './projectIO';
 import { serializeDrawingBlobForFormat, serializeDrawingForFormat } from './batchFileOps';
+import { cpuNow } from '../../test-support/cpuTime';
 
 function syntheticDoc(seed: number): CadDocument {
   const doc = parseDxfWithStats(buildLargeDxf({ targetBytes: 300_000, seed }).text, `Synthetic ${seed}`).doc;
@@ -542,9 +543,9 @@ describe('a just-read huge drawing is only shown when there is memory left to sh
     }
     fan.blocks = fanBlocks as unknown as CadDocument['blocks'];
     fan.entities = [ins('top', 'F0')];
-    const t = performance.now();
+    const t = cpuNow();
     expect(estimateExpandedLeaves(fan)).toBe(0);
-    expect(performance.now() - t).toBeLessThan(1000);
+    expect(cpuNow() - t).toBeLessThan(1000);
   });
   it('counts the attribute texts every insert of a block draws, even in a block with no other objects', async () => {
     const ins = (id: string, blockName: string) => ({ ...line(id, 0, 0, 0, 0), type: 'insert', blockName, position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 }) as unknown as CadEntity;

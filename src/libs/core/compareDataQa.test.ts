@@ -1111,13 +1111,22 @@ describe('Council round 7 regressions', () => {
 
   it('a shown trace comment is exported even when its CAD layer was turned off', () => {
     const a = revA();
+    // The file also holds the drawing's random id (doc-<8 letters and digits>), which now and then contains 777, so
+    // the test looks for the mark's own line, never for three loose digits. The id is fixed to one with 777 in it.
+    a.id = 'doc-a777b777';
     a.layers = [...a.layers, { ...a.layers[0], name: 'NOTES', visible: false }];
     const mark = { ...line(a, 'mk', -777, -777, -555, -555, 'NOTES') };
     a.traces = [{ id: 'tr', name: 'Review', author: 'x', createdAt: '', visible: true, entities: [mark] }];
+    // SVG turns y around: the mark from (-777, -777) to (-555, -555) is drawn from (-777, 777) to (-555, 555).
+    const markLine = /x1="-777" y1="777" x2="-555" y2="555"/;
     const html = exportShareableRedlineHtml(a, a.name);
-    expect(html).toMatch(/-777|777/);
+    expect(html).toContain('doc-a777b777');
+    expect(html).toMatch(markLine);
     a.traces = [{ ...a.traces[0], visible: false }];
-    expect(exportShareableRedlineHtml(a, a.name)).not.toMatch(/777/);
+    const hidden = exportShareableRedlineHtml(a, a.name);
+    expect(hidden).not.toMatch(markLine);
+    // Nor any other drawn form of the mark: no SVG value of -777, 777, -555 or 555.
+    expect(hidden).not.toMatch(/="-?(777|555)"|[ ,M L](-?777|-?555)[ ,]/);
   });
 
   it('markups with no drawing id but another drawing name get the generic question', () => {

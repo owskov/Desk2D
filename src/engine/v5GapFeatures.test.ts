@@ -79,6 +79,7 @@ import {
   searchParametricStandardParts,
 } from '@niche/index';
 import { handleCommandInput, startCommand } from './commandRunner';
+import { cpuNow } from '../test-support/cpuTime';
 
 function bytesToLatin1(bytes: Uint8Array): string {
   let out = '';
@@ -1237,11 +1238,11 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
     expect(overflowPts.warnings.length).toBeGreaterThan(0);
 
     // 5. Rich MTEXT O(n) pathological malformed input stays fast, supports \c BGR true-color, and monochrome SVG suppresses \C
-    const t0 = Date.now();
+    const t0 = cpuNow();
     const malformed = '\\f'.repeat(20_000);
     const parsedBad = parseRichMText(malformed);
     expect(parsedBad.length).toBeGreaterThan(0);
-    expect(Date.now() - t0).toBeLessThan(250);
+    expect(cpuNow() - t0).toBeLessThan(250);
 
     const bgrLines = parseRichMText('\\c255;PureRed');
     expect(bgrLines[0].spans[0].color).toBe('#ff0000');

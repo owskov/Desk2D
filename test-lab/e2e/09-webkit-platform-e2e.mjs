@@ -220,13 +220,50 @@ async function runSuite() {
     });
 
     await runCheck('P4', 'File exports (.dxf, .f2d, vector .pdf) produce valid payloads', async () => {
+      await submitCli(page, 'DXFOUT');
+      const nestDialog = page.getByTestId('confirm-dialog');
+      await nestDialog.waitFor({ state: 'visible', timeout: 10000 });
+      const sheetsBtn = page.getByTestId('confirm-dialog-confirm');
+      const wholeBtn = page.getByTestId('confirm-dialog-secondary');
+      await sheetsBtn.waitFor({ state: 'visible', timeout: 5000 });
+      await wholeBtn.waitFor({ state: 'visible', timeout: 5000 });
+      assert.match(await sheetsBtn.innerText(), /Sheets only \(recommended\)/i, 'Expected "Sheets only (recommended)" option after NEST');
+      assert.match(await wholeBtn.innerText(), /Whole drawing/i, 'Expected "Whole drawing" option after NEST');
       const [dxfDl] = await Promise.all([
         page.waitForEvent('download', { timeout: 15000 }),
-        submitCli(page, 'DXFOUT'),
+        sheetsBtn.click(),
       ]);
+      assert.match(dxfDl.suggestedFilename(), /_sheets\.dxf$/i, `Expected *_sheets.dxf, got ${dxfDl.suggestedFilename()}`);
       const dxfBuf = await readDownloadBuffer(dxfDl);
       const dxfStr = dxfBuf.toString('utf8');
       assert.ok(dxfBuf.length > 200 && dxfStr.includes('SECTION') && dxfStr.includes('EOF'), 'Invalid DXF export');
+      // Verify the sheets-only DXF holds only the 1 packed part on the sheet (not the original at (0,0) next to it).
+      const dxfLines = dxfStr.split(/\r?\n/);
+      const pairs = [];
+      for (let i = 0; i + 1 < dxfLines.length; i += 2) pairs.push([dxfLines[i].trim(), dxfLines[i + 1].trim()]);
+      const entStart = pairs.findIndex(([c, v], i) => c === '2' && v === 'ENTITIES' && pairs[i - 1]?.[1] === 'SECTION');
+      assert.ok(entStart >= 0, 'DXF ENTITIES section missing');
+      const dxfEntities = [];
+      let cur = null;
+      for (let i = entStart + 1; i < pairs.length; i++) {
+        const [c, v] = pairs[i];
+        if (c === '0') {
+          if (cur) dxfEntities.push(cur);
+          if (v === 'ENDSEC') { cur = null; break; }
+          cur = { type: v, xs: [], ys: [] };
+        } else if (cur && c === '10') cur.xs.push(Number(v));
+        else if (cur && c === '20') cur.ys.push(Number(v));
+      }
+      if (cur) dxfEntities.push(cur);
+      const lwPolys = dxfEntities.filter((e) => e.type === 'LWPOLYLINE');
+      assert.strictEqual(lwPolys.length, 1, `Expected 1 packed LWPOLYLINE in sheets-only DXF (original excluded), got ${lwPolys.length}`);
+      const { xs, ys } = lwPolys[0];
+      assert.ok(xs.length >= 4 && ys.length >= 4, `Expected >=4 polyline vertices in packed part, got ${xs.length}`);
+      const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+      const spanA = Math.min(maxX - minX, maxY - minY);
+      const spanB = Math.max(maxX - minX, maxY - minY);
+      assert.ok(Math.abs(spanA - 80) < 0.1 && Math.abs(spanB - 120) < 0.1, `Expected 120x80 packed part, got ${spanB.toFixed(2)}x${spanA.toFixed(2)}`);
+      assert.ok(minX > 0 && minY > 0, `Expected packed part inset on sheet (original at 0,0 excluded), got min=(${minX.toFixed(2)},${minY.toFixed(2)})`);
 
       // Explicitly exercise download-only browsers even on Chromium with the file picker API.
       await page.evaluate(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true }));
