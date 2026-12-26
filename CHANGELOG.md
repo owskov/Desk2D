@@ -385,6 +385,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - SVG import now keeps physical sizes (mm, cm, in, pt and pc) at their exact size even without a viewBox, recognises that the file states its own size in the import dialog, and applies the chosen dpi only to unitless and pixel values.
 - **IMPORTPOINTS keeps empty fields in place and reports missing coordinates.** Tab-separated point files with an empty first field (such as a blank point number) no longer lose the leading tab and shift Y and Z into X and Y. Rows with a missing or invalid X or Y coordinate now report the line number instead of shifting or being dropped silently across tab, comma, semicolon, and space files.
 - **GEAR draws small bore holes down to any positive diameter, and ISO parts keep the requested length.** Spur gears now draw the central bore circle for Ø0.5 mm and smaller values accepted by the dialog (0 still draws no bore) in F2D, DXF, and DWG, and side views of ISO 4017 bolts, ISO 4762 cap screws, and ISO 273 counterbore holes no longer silently enlarge short requested lengths or depths.
+- **Sheets only with kerf toolpaths.** Reopening a sheets-only `.f2d` file, or moving, copying or rotating a compensated sheet together, keeps valid toolpaths ready for NC export while real changes (such as a 0.01 mm edit or a different bit size) are still blocked.
 
 ## [1.0.0-beta.38] - 2026-12-25
 

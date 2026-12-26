@@ -24,6 +24,7 @@ import {
   getContourDepths,
   getDefaultCamParamsForUnits,
   getKerfPaths,
+  kerfWidthMatches,
   getRememberedCamBit,
   initialSheetThicknessForCam,
   kerfPlanChangesDoc,
@@ -751,8 +752,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   // Toolpaths of the outlines this bit leaves out are never cut by it, so their (narrower) width is no error here
   const kerfWidthsInScope = freshKerf.filter((id) => !narrowKerfSet.has(id)).map((id) => scopeData.kerfInfo.get(id)!.width);
   const fmtW = (ws: number[]) => [...new Set(ws.map((w) => Number(w.toPrecision(4))))].join(' / ');
-  /** Router G-code: kerf toolpaths must be made for exactly the bit that cuts them, and never offset twice by G41/G42. */
-  const kerfWidthWrong = kerfWidthsInScope.some((w) => w !== toolDiaDoc);
+  /** Router G-code: kerf toolpaths must be made for the bit that cuts them (shared 0.001 mm tolerance), and never offset twice by G41/G42. */
+  const kerfWidthWrong = kerfWidthsInScope.some((w) => !kerfWidthMatches(w, toolDiaDoc, units));
   const gcodeBlocker =
     kerfWidthWrong
       ? camKerfWidthWrongText(fmtW(kerfWidthsInScope), toolDiaDoc, units, uiLang)
