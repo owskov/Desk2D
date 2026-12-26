@@ -1306,7 +1306,8 @@
         "STDPART / GEAR insere parafusos, porcas, arruelas, furos e engrenagens cilíndricas de dentes retos evolventes paramétricos conforme normas ISO/DIN.",
         "LANGUAGE alterna o idioma principal da interface mantendo todos os comandos CAD internacionais ativos.",
         "Uma imagem do IMAGEATTACH aparece atenuada na tela para que as linhas que você desenha por cima continuem visíveis. Para ver uma foto ou um logotipo com intensidade total, como será impresso, selecione-o e desmarque Mostrar como fundo em Propriedades.",
-        "IMAGEATTACH (Inserir › Imagem) prende a imagem ao cursor. Clique onde fica o canto (OSNAP ligado) e arraste ou digite a largura; Enter mantém o tamanho proposto. A = ângulo, S = escala, R = +90°, Esc cancela. As imagens escolhidas ou arrastadas juntas são colocadas uma após a outra. Sem mouse, digite x,y e uma largura, ou pressione Enter duas vezes para o centro da vista."
+        "IMAGEATTACH (Inserir › Imagem) prende a imagem ao cursor. Clique onde fica o canto (OSNAP ligado) e arraste ou digite a largura; Enter mantém o tamanho proposto. A = ângulo, S = escala, R = +90°, Esc cancela. As imagens escolhidas ou arrastadas juntas são colocadas uma após a outra. Sem mouse, digite x,y e uma largura, ou pressione Enter duas vezes para o centro da vista.",
+        "PDFATTACH coloca a página PDF da mesma forma: ela fica no cursor em tamanho real, você clica no canto e arrasta ou digita a largura. Depois de Image Clip ou PDF Clip, as alças e a moldura azul ficam na borda recortada."
       ]
     },
     "split-parts-to-files": {

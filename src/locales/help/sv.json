@@ -1319,7 +1319,8 @@
         "STDPART / GEAR infogar parametriska ISO/DIN-skruvar, muttrar, brickor, hål och cylindriska evolventkugghjul.",
         "LANGUAGE växlar gränssnittsspråk samtidigt som alla internationella CAD-kommandon förblir aktiva.",
         "En bild från IMAGEATTACH visas nedtonad på skärmen så att linjerna du ritar ovanpå syns. Vill du se ett foto eller en logotyp i full styrka, som den skrivs ut, markerar du den och avmarkerar Visa som underlägg i Egenskaper.",
-        "IMAGEATTACH (Infoga › Bild) hänger bilden vid markören. Klicka där hörnet ska sitta (OSNAP på) och dra eller skriv bredden; Enter behåller den föreslagna storleken. A = vinkel, S = skala, R = +90°, Esc avbryter. Bilder som väljs eller dras in tillsammans placeras efter varandra. Utan mus skriver du x,y och en bredd, eller trycker Enter två gånger för mitten av vyn."
+        "IMAGEATTACH (Infoga › Bild) hänger bilden vid markören. Klicka där hörnet ska sitta (OSNAP på) och dra eller skriv bredden; Enter behåller den föreslagna storleken. A = vinkel, S = skala, R = +90°, Esc avbryter. Bilder som väljs eller dras in tillsammans placeras efter varandra. Utan mus skriver du x,y och en bredd, eller trycker Enter två gånger för mitten av vyn.",
+        "PDFATTACH placerar PDF-sidan på samma sätt: den hänger vid markören i verklig storlek, du klickar hörnet och drar eller skriver bredden. Efter Image Clip eller PDF Clip sitter greppen och den blå ramen på den beskurna kanten."
       ]
     },
     "split-parts-to-files": {

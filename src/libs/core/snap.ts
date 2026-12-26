@@ -45,7 +45,6 @@ import {
   entityToPrimitives,
   getCachedSplinePoints,
   getDocumentSceneIndex,
-  getPdfUnderlayFrameCorners,
   getPdfUnderlayWorldEntities,
   isLargeDocumentForIndex,
   mayContainConstructionLine,
@@ -1206,8 +1205,7 @@ function collectEntitySnapCandidates(
     case 'pdfunderlay': {
       if (!entity.snapEnabled) break;
       if (m.endpoint) {
-        const corners = getPdfUnderlayFrameCorners(entity);
-        for (const c of corners) push(c, 'endpoint', 1);
+        for (const c of underlayVisibleOutline(entity)) push(c, 'endpoint', 1);
       }
       if (m.node) push(entity.position, 'node', 2);
       if (depth < 3) {

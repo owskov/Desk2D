@@ -7626,41 +7626,25 @@ export const App: React.FC = () => {
         appendLogs([`PDFATTACH: Parsing "${file.name}" for live PDF underlay...`]);
         const parsed = await parsePdfPagesForUnderlay(await file.arrayBuffer());
         if (getAppUpdateState().status === 'installing') return;
-        let attachedId = '';
-        commitDocChange((d) => {
-          const mmPerUnit =
-            d.settings.units === 'in'
-              ? 25.4
-              : d.settings.units === 'ft'
-                ? 304.8
-                : d.settings.units === 'cm'
-                  ? 10
-                  : d.settings.units === 'm'
-                    ? 1000
-                    : 1;
-          const res = createPdfUnderlayEntity(d, {
-            fileName: file.name,
-            pages: parsed.pages,
-            pageDimensions: parsed.pageDimensions,
-            width: parsed.widthMm,
-            height: parsed.heightMm,
-            scale: 1 / mmPerUnit,
-            position: { x: d.camera?.x ?? 0, y: d.camera?.y ?? 0 },
-          });
-          attachedId = res.entity.id;
-          return res.doc;
-        }, true);
-        if (attachedId) setSelectedIds(new Set([attachedId]));
+        const units = doc.settings.units;
+        const mmPerUnit = units === 'in' ? 25.4 : units === 'ft' ? 304.8 : units === 'cm' ? 10 : units === 'm' ? 1000 : 1;
+        // billede-placering-01: offered at 1:1 on the cursor; the "Attached" line is logged when it is placed.
+        const { entity } = createPdfUnderlayEntity(doc, {
+          fileName: file.name,
+          pages: parsed.pages,
+          pageDimensions: parsed.pageDimensions,
+          width: parsed.widthMm,
+          height: parsed.heightMm,
+          scale: 1 / mmPerUnit,
+        });
+        startUnderlayPlacement('PDFATTACH', entity);
         recordUsageFileOpen('pdf');
-        appendLogs([
-          `PDFATTACH: Attached live PDF underlay "${file.name}" (${parsed.pageCount} ${parsed.pageCount === 1 ? 'page' : 'pages'}, ${parsed.widthMm.toFixed(0)}×${parsed.heightMm.toFixed(0)} mm) with OSNAP enabled. Use PDFCLIP to clip or switch pages.`,
-        ]);
       } catch (err) {
         recordUsageFriction('import_failed_pdf');
         appendLogs([`PDFATTACH error: ${(err as Error).message}`]);
       }
     },
-    [appendLogs, commitDocChange],
+    [appendLogs, doc, startUnderlayPlacement],
   );
 
   const handleSelectLanguage = useCallback(

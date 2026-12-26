@@ -4576,14 +4576,9 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       return bboxFromPoints([...entity.points, ...left, ...right]);
     }
     case 'image':
+    case 'pdfunderlay':
       // The visible part only: a clipped picture or PDF zooms and window-selects by what is shown (billede-placering-01).
       return bboxFromPoints(underlayVisibleOutline(entity));
-    case 'pdfunderlay': {
-      if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
-        return bboxFromPoints(entity.clipPolygon);
-      }
-      return bboxFromPoints(getPdfUnderlayFrameCorners(entity));
-    }
     case 'insert': {
       // Its XLINE/RAY objects never count; one with nothing else is framed by their start points (top level only).
       if (!skipSceneIndex && !inPaperSpace && depth === 0 && isLargeDocumentForIndex(doc)) {
@@ -4904,9 +4899,9 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
       return best;
     }
     case 'image':
+    case 'pdfunderlay':
       // A click on the cut-away part of a clipped picture misses it (billede-placering-01).
       return distanceToOutline(underlayVisibleOutline(entity), p);
-    case 'pdfunderlay':
     case 'table': {
       const bb = entityBBox(entity, doc);
       if (bboxContainsPoint(bb, p)) return 0.5;
@@ -9435,9 +9430,10 @@ export function getEntityGrips(entity: CadEntity, doc?: CadDocument): EntityGrip
       if (!pts || pts.length === 0) return [];
       return [{ entityId: entity.id, gripId: 'centroid', point: polygonCentroid(pts), kind: 'center' }];
     }
+    case 'pdfunderlay':
+      return [{ entityId: entity.id, gripId: 'pos', point: underlayGripCorners(entity).anchor, kind: 'center' }];
     case 'tolerance':
     case 'xref':
-    case 'pdfunderlay':
       return [{ entityId: entity.id, gripId: 'pos', point: entity.position, kind: 'center' }];
     case 'arctext':
       return [{ entityId: entity.id, gripId: 'center', point: entity.center, kind: 'center' }];
@@ -9558,9 +9554,11 @@ export function applyEntityGripMove(entity: CadEntity, gripId: string, newPos: P
       break;
     case 'xref':
     case 'pdfunderlay': {
-      const dx = newPos.x - e.position.x;
-      const dy = newPos.y - e.position.y;
-      e.position = { ...newPos };
+      // A clipped PDF underlay's grip is on its visible corner (billede-placering-01): move by the drag.
+      const from = e.type === 'pdfunderlay' ? underlayGripCorners(entity as PdfUnderlayEntity).anchor : e.position;
+      const dx = newPos.x - from.x;
+      const dy = newPos.y - from.y;
+      e.position = { x: e.position.x + dx, y: e.position.y + dy };
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map((p) => ({ x: p.x + dx, y: p.y + dy }));
       break;
     }

@@ -898,6 +898,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'LANGUAGE switches the user interface to the next of the 13 languages while all international CAD commands stay active.',
       'An image from IMAGEATTACH is dimmed on screen so the lines you draw on top stay visible. To see a photo or logo at full strength, as it prints, select it and clear Show as underlay in Properties.',
       'IMAGEATTACH (Insert › Image) hangs the picture on the cursor. Click its corner (OSNAP on), then drag or type the width; Enter keeps the size offered. A = angle, S = scale, R = +90°, Esc cancels. Pictures chosen or dropped together are placed one after another. Without a mouse, type x,y and a width, or press Enter twice for the middle of the view.',
+      'PDFATTACH places the PDF page the same way: it hangs on the cursor at true size, you click its corner and drag or type the width. After Image Clip or PDF Clip, the grips and the blue frame sit on the clipped edge.',
     ],
     relatedCommands: ['IMAGETRACE', 'TILEDPLOT', 'TRIM', 'IMPORTPOINTS', 'PDFATTACH', 'PDFCLIP', 'PLOTSTYLE', 'SHEETSET', 'ISOPROJECT', 'DATALINK', 'STDPART', 'GEAR', 'GCODEOUT', 'LANGUAGE'],
   },
