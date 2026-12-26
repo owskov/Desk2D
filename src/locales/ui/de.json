@@ -10959,5 +10959,7 @@
   "Sheet scale": "Blattmaßstab",
   "Suggested for the area you hatched ({area}): {result}": "Vorschlag für die schraffierte Fläche ({area}): {result}",
   "Use suggestion": "Vorschlag übernehmen",
-  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "Die Einstellungen gelten für die nächsten Schraffuren. Um eine vorhandene Schraffur zu ändern, wählen Sie sie aus und ändern Sie ihren Maßstab in den Eigenschaften."
+  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "Die Einstellungen gelten für die nächsten Schraffuren. Um eine vorhandene Schraffur zu ändern, wählen Sie sie aus und ändern Sie ihren Maßstab in den Eigenschaften.",
+  "Type a number above 0. {value} is kept.": "Geben Sie eine Zahl über 0 ein. {value} bleibt erhalten.",
+  "Very large: the hatch may show few or no lines.": "Sehr groß: Die Schraffur zeigt eventuell nur wenige oder keine Linien."
 }

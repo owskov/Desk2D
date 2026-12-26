@@ -11018,5 +11018,7 @@
   "Sheet scale": "Målestok på arket",
   "Suggested for the area you hatched ({area}): {result}": "Forslag til området, du har skraveret ({area}): {result}",
   "Use suggestion": "Brug forslaget",
-  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "Indstillingerne gælder de næste skraveringer, du laver. Vil du ændre en skravering, du har lavet, så vælg den, og ret dens skala i Egenskaber."
+  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "Indstillingerne gælder de næste skraveringer, du laver. Vil du ændre en skravering, du har lavet, så vælg den, og ret dens skala i Egenskaber.",
+  "Type a number above 0. {value} is kept.": "Skriv et tal over 0. {value} beholdes.",
+  "Very large: the hatch may show few or no lines.": "Meget stor: skraveringen kan vise få eller ingen linjer."
 }

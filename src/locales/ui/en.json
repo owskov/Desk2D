@@ -10959,5 +10959,7 @@
   "Sheet scale": "Sheet scale",
   "Suggested for the area you hatched ({area}): {result}": "Suggested for the area you hatched ({area}): {result}",
   "Use suggestion": "Use suggestion",
-  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties."
+  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.",
+  "Type a number above 0. {value} is kept.": "Type a number above 0. {value} is kept.",
+  "Very large: the hatch may show few or no lines.": "Very large: the hatch may show few or no lines."
 }

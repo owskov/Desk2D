@@ -2910,11 +2910,19 @@ export const HatchModal: React.FC<{
     mode === 'drawing' ? hatchFieldNumber(drawingSize)
       : mode === 'paper' ? hatchFieldNumber(hatchDrawingToPaper(drawingSize, paperScale, settings.units))
         : scale;
+  // 0, a negative number or an empty field never becomes the scale (it used to end as 0.001, an almost solid
+  // fill): the last valid value is kept, the field says so, and it shows that value again when left.
+  const [fieldRejected, setFieldRejected] = useState(false);
   const setFromField = (v: number) => {
-    if (mode === 'scale' || !(v > 0)) return setScale(v);
+    if (!Number.isFinite(v) || !(v > 0)) return setFieldRejected(true);
+    setFieldRejected(false);
+    if (mode === 'scale') return setScale(v);
     const size = mode === 'paper' ? hatchPaperToDrawing(v, paperScale, settings.units) : v;
     setScale(hatchScaleForSize(pattern, size) ?? scale);
   };
+  // A size larger than the area just hatched, or a huge scale, is allowed but may draw few or no lines.
+  const tooLarge =
+    scale > 10000 || (area !== null && patternSize !== null && Number.isFinite(drawingSize) && drawingSize > Math.max(area.w, area.h));
   const modeLabel = mode === 'drawing' ? tr('Size in the drawing') : mode === 'paper' ? tr('Size on paper') : tr('Pattern Scale');
   const fieldUnit = mode === 'drawing' ? (unitsKnown ? settings.units : '') : mode === 'paper' ? paperUnit : '';
   // A readable scale for the chosen area, only while the scale is still the drawing unit's default and nobody has
@@ -2998,12 +3006,25 @@ export const HatchModal: React.FC<{
                   min={0.001}
                   value={fieldValue}
                   onChange={(e) => setFromField(Number(e.target.value))}
+                  onDraftChange={(t) => setFieldRejected(t.trim() === '' || /^\s*-/.test(t))}
+                  onBlur={() => setFieldRejected(false)}
                   aria-label={modeLabel}
                   data-testid="hatch-size-input"
                 />
                 {fieldUnit && <span className="hatch-size-unit">{fieldUnit}</span>}
               </span>
-              <HatchSizeReadout pattern={pattern} scale={scale} settings={settings} withScale={mode !== 'scale'} />
+              {fieldRejected ? (
+                <span className="hatch-size-problem" role="alert" data-testid="hatch-size-problem">
+                  {trFmt('Type a number above 0. {value} is kept.', {
+                    value: mode === 'scale' ? formatHatchNumber(scale) : `${formatHatchNumber(fieldValue)}${fieldUnit ? ` ${fieldUnit}` : ''}`,
+                  })}
+                </span>
+              ) : (
+                <HatchSizeReadout pattern={pattern} scale={scale} settings={settings} withScale={mode !== 'scale'} />
+              )}
+              {!fieldRejected && tooLarge && (
+                <span className="hatch-size-problem" data-testid="hatch-size-large">{tr('Very large: the hatch may show few or no lines.')}</span>
+              )}
             </div>
             <label>{tr("Pattern Angle (°)")}<NumberInput angle step={15} value={angle} onChange={(e) => setAngle(Number(e.target.value))} /></label>
           </div>

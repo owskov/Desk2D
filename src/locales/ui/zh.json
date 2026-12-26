@@ -11027,5 +11027,7 @@
   "Sheet scale": "图纸比例",
   "Suggested for the area you hatched ({area}): {result}": "针对已填充区域（{area}）的建议：{result}",
   "Use suggestion": "使用建议",
-  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "这些设置用于之后创建的填充。要修改已有的填充，请选中它并在“特性”中更改其比例。"
+  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "这些设置用于之后创建的填充。要修改已有的填充，请选中它并在“特性”中更改其比例。",
+  "Type a number above 0. {value} is kept.": "请输入大于 0 的数字。保留 {value}。",
+  "Very large: the hatch may show few or no lines.": "过大：填充可能只显示很少的线条，甚至不显示。"
 }

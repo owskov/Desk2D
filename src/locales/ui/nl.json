@@ -10959,5 +10959,7 @@
   "Sheet scale": "Bladschaal",
   "Suggested for the area you hatched ({area}): {result}": "Voorstel voor het gearceerde gebied ({area}): {result}",
   "Use suggestion": "Voorstel gebruiken",
-  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "De instellingen gelden voor de volgende arceringen. Wil je een bestaande arcering wijzigen, selecteer die dan en pas de schaal aan in Eigenschappen."
+  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "De instellingen gelden voor de volgende arceringen. Wil je een bestaande arcering wijzigen, selecteer die dan en pas de schaal aan in Eigenschappen.",
+  "Type a number above 0. {value} is kept.": "Typ een getal groter dan 0. {value} blijft staan.",
+  "Very large: the hatch may show few or no lines.": "Erg groot: de arcering toont misschien weinig of geen lijnen."
 }

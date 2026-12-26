@@ -10959,5 +10959,7 @@
   "Sheet scale": "Skala arkusza",
   "Suggested for the area you hatched ({area}): {result}": "Propozycja dla zakreskowanego obszaru ({area}): {result}",
   "Use suggestion": "Użyj propozycji",
-  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "Ustawienia dotyczą kolejnych kreskowań. Aby zmienić istniejące kreskowanie, zaznacz je i zmień jego skalę we Właściwościach."
+  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "Ustawienia dotyczą kolejnych kreskowań. Aby zmienić istniejące kreskowanie, zaznacz je i zmień jego skalę we Właściwościach.",
+  "Type a number above 0. {value} is kept.": "Wpisz liczbę większą od 0. Zostaje {value}.",
+  "Very large: the hatch may show few or no lines.": "Bardzo duży: kreskowanie może pokazać mało linii albo żadnej."
 }

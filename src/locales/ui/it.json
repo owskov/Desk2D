@@ -10959,5 +10959,7 @@
   "Sheet scale": "Scala del foglio",
   "Suggested for the area you hatched ({area}): {result}": "Suggerimento per l'area tratteggiata ({area}): {result}",
   "Use suggestion": "Usa il suggerimento",
-  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "Le impostazioni valgono per i prossimi tratteggi. Per cambiare un tratteggio già fatto, selezionalo e modificane la scala in Proprietà."
+  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "Le impostazioni valgono per i prossimi tratteggi. Per cambiare un tratteggio già fatto, selezionalo e modificane la scala in Proprietà.",
+  "Type a number above 0. {value} is kept.": "Scrivi un numero maggiore di 0. Resta {value}.",
+  "Very large: the hatch may show few or no lines.": "Molto grande: il tratteggio potrebbe mostrare poche linee o nessuna."
 }

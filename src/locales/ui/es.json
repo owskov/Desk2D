@@ -10959,5 +10959,7 @@
   "Sheet scale": "Escala de la hoja",
   "Suggested for the area you hatched ({area}): {result}": "Sugerencia para el área sombreada ({area}): {result}",
   "Use suggestion": "Usar la sugerencia",
-  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "La configuración se aplica a los próximos sombreados que cree. Para cambiar un sombreado ya hecho, selecciónelo y cambie su escala en Propiedades."
+  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "La configuración se aplica a los próximos sombreados que cree. Para cambiar un sombreado ya hecho, selecciónelo y cambie su escala en Propiedades.",
+  "Type a number above 0. {value} is kept.": "Escriba un número mayor que 0. Se mantiene {value}.",
+  "Very large: the hatch may show few or no lines.": "Muy grande: el sombreado puede mostrar pocas líneas o ninguna."
 }

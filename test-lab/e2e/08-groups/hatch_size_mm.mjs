@@ -93,6 +93,30 @@ export default {
           const typed = await readout();
           assert(typed === 'Squares 200 × 200 mm · Pattern scale 33.33', `Typing 200 mm must give 200 mm tiles and their scale (got "${typed}")`);
           assert(!(await page.getByTestId('hatch-scale-suggestion').count()), 'The suggestion must go once the user has set the size');
+
+          // User Test r1 F1: 0, a negative number or an empty field must never become the scale (it ended as 0.001,
+          // an almost solid fill). The last valid size stays, the field says so, and it shows that size again when left.
+          const input = page.getByTestId('hatch-size-input');
+          const problem = page.getByTestId('hatch-size-problem');
+          for (const bad of ['0', '-5', '']) {
+            await input.fill(bad);
+            await waitRaf(page);
+            assert(await problem.isVisible(), `Typing "${bad}" must say that the size is not used`);
+            const said = await problem.innerText();
+            assert(said === 'Type a number above 0. 200 mm is kept.', `"${bad}" must keep 200 mm and say so (got "${said}")`);
+            await dialog.locator('[data-hatch-pattern="CROSS"]').click(); // leave the field as a user would
+            await waitRaf(page);
+            assert(await input.inputValue() === '200', `Leaving the field after "${bad}" must show 200 again (got "${await input.inputValue()}")`);
+            assert(!(await problem.count()) && (await readout()) === typed, `After "${bad}" the size must still read "${typed}" (got "${await readout()}")`);
+          }
+          // A size larger than the room just hatched is allowed, with a warning that few or no lines may show.
+          await input.fill('100000');
+          await waitRaf(page);
+          const large = await page.getByTestId('hatch-size-large').innerText();
+          assert(large === 'Very large: the hatch may show few or no lines.', `100 m tiles in a 4 × 3 m room must warn (got "${large}")`);
+          await input.fill('200');
+          await waitRaf(page);
+          assert(!(await page.getByTestId('hatch-size-large').count()), '200 mm tiles must not warn');
           await apply();
           await click(6000, 700);
           await key('Escape');

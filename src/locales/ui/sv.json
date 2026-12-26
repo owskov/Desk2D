@@ -10959,5 +10959,7 @@
   "Sheet scale": "Skala på arket",
   "Suggested for the area you hatched ({area}): {result}": "Förslag för området du har skrafferat ({area}): {result}",
   "Use suggestion": "Använd förslaget",
-  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "Inställningarna gäller nästa skrafferingar du gör. Vill du ändra en skraffering du redan har gjort, markera den och ändra dess skala i Egenskaper."
+  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "Inställningarna gäller nästa skrafferingar du gör. Vill du ändra en skraffering du redan har gjort, markera den och ändra dess skala i Egenskaper.",
+  "Type a number above 0. {value} is kept.": "Skriv ett tal över 0. {value} behålls.",
+  "Very large: the hatch may show few or no lines.": "Mycket stor: skrafferingen kan visa få eller inga linjer."
 }

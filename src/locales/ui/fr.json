@@ -10959,5 +10959,7 @@
   "Sheet scale": "Échelle de la feuille",
   "Suggested for the area you hatched ({area}): {result}": "Suggestion pour la zone hachurée ({area}) : {result}",
   "Use suggestion": "Utiliser la suggestion",
-  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "Les réglages s'appliquent aux prochaines hachures. Pour modifier une hachure déjà faite, sélectionnez-la et changez son échelle dans Propriétés."
+  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "Les réglages s'appliquent aux prochaines hachures. Pour modifier une hachure déjà faite, sélectionnez-la et changez son échelle dans Propriétés.",
+  "Type a number above 0. {value} is kept.": "Saisissez un nombre supérieur à 0. {value} est conservé.",
+  "Very large: the hatch may show few or no lines.": "Très grand : la hachure peut afficher peu de lignes, voire aucune."
 }

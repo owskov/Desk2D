@@ -14466,3 +14466,11 @@ div.ribbon-smart-wide {
 .result-feedback-toast :is(button, a, input, textarea, select, label) {
   pointer-events: auto;
 }
+
+/* skravering-maal-i-mm-01: a rejected or very large hatch size, said where the user is typing. */
+.hatch-size-problem {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--amber);
+}

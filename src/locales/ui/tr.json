@@ -11026,5 +11026,7 @@
   "Sheet scale": "Pafta ölçeği",
   "Suggested for the area you hatched ({area}): {result}": "Taradığınız alan için öneri ({area}): {result}",
   "Use suggestion": "Öneriyi kullan",
-  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "Ayarlar bundan sonra yapacağınız taramalar için geçerlidir. Yaptığınız bir taramayı değiştirmek için onu seçin ve ölçeğini Özellikler'de değiştirin."
+  "Settings apply to the next hatches you make. To change a hatch you have made, select it and set its scale in Properties.": "Ayarlar bundan sonra yapacağınız taramalar için geçerlidir. Yaptığınız bir taramayı değiştirmek için onu seçin ve ölçeğini Özellikler'de değiştirin.",
+  "Type a number above 0. {value} is kept.": "0'dan büyük bir sayı yazın. {value} korunur.",
+  "Very large: the hatch may show few or no lines.": "Çok büyük: tarama az sayıda çizgi gösterebilir veya hiç göstermeyebilir."
 }
