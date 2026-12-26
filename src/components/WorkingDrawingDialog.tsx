@@ -1,5 +1,7 @@
 import { usePanelState } from './panelUndo';
-import React, {useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
+import { PlotPreview } from './PlotPreview';
+import { useStudioWindow } from './StudioWindow';
+import React, {useCallback,useMemo,useState,useSyncExternalStore} from 'react';
 import {createWorkingDrawing,defaultSheet,denominators,papers,scaleLabel,workingSheetId} from '@core/workingDrawing';
 import {readSheetProfiles,storeSheetProfile} from '@core/sheetProfiles';
 import {drawingBaseName} from '@core/paperSheet';
@@ -48,7 +50,7 @@ export function WorkingDrawingDialog({doc,otherDocs,otherTabIds,selectedIds,onCl
   },[otherDocs,otherTabIds,examples]);
   const existing=doc.layouts.find(l=>l.id.startsWith(workingSheetId));
   const check=useMemo(()=>reviewDrawing(doc,profile.standards,existing),[doc,profile.standards,existing]);
-  const canvas=useRef<HTMLCanvasElement>(null);
+  const studio=useStudioWindow('workingDrawing');
   const rasterImageRev=useSyncExternalStore(subscribeRasterImageReady,getRasterImageReadyRev);
   const plan=useMemo<ReturnType<typeof createWorkingDrawing> | {doc?:undefined;error:string}>(()=>{
     try {
@@ -56,22 +58,10 @@ export function WorkingDrawingDialog({doc,otherDocs,otherTabIds,selectedIds,onCl
       return createWorkingDrawing(doc,{...profile,...fields},all?undefined:selectedIds);
     } catch(err) { return {error:(err as Error).message}; }
   },[doc,profile,fields,selectedIds,all,activeBeditBlock]);
-  useEffect(()=>{
-    const node=canvas.current;
-    const layout=plan.doc?plan.layout:existing;
-    if(!node || !layout)return;
-    const context=node.getContext('2d');
-    if(!context)return;
-    const draw=()=>{
-      node.width=Math.round(node.clientWidth*2);
-      node.height=Math.round(node.clientHeight*2);
-      renderPlotPreview(context,node.width,node.height,plan.doc??doc,layout);
-    };
-    const observer=new ResizeObserver(draw);
-    observer.observe(node);
-    draw();
-    return ()=>observer.disconnect();
-  },[plan,existing,doc,rasterImageRev]);
+  const layout=existing??(plan.doc?plan.layout:undefined);
+  const draw=useCallback((ctx:CanvasRenderingContext2D,w:number,h:number)=>{
+    if(layout)renderPlotPreview(ctx,w,h,plan.doc??doc,layout);
+  },[layout,plan.doc,doc,rasterImageRev]);
   const save=(remove=false)=>{
     try {
       setProfiles(storeSheetProfile(name,remove?undefined:profile));
@@ -92,7 +82,8 @@ export function WorkingDrawingDialog({doc,otherDocs,otherTabIds,selectedIds,onCl
       {values.map(v=><option key={v} value={v}>{key==='scale'?(v?scaleLabel(Number(v)):'Auto'):v==='baseline'?'From datum':String(v).replace(/^./,s=>s.toUpperCase())}</option>)}
     </select></label>);
   return <>
-    <div className="modal-header"><h3 id="sheet-heading">{existing?'Check working drawing':'Create working drawing'}</h3>
+    <div className="modal-header" onDoubleClick={studio.onDoubleClick}><h3 id="sheet-heading">{existing?'Check working drawing':'Create working drawing'}</h3>
+      {studio.button}
       <button onClick={onClose} aria-label={tr("Close")}>×</button></div>
     <div className="sheet-editor">
       <section>
@@ -164,11 +155,12 @@ export function WorkingDrawingDialog({doc,otherDocs,otherTabIds,selectedIds,onCl
       </section>
       <div className="sheet-preview">
         {revision && <div role="status" className="sheet-audit">{revision.summary} {revision.warning}</div>}
-        {existing && <><canvas ref={canvas} aria-label={tr("Existing working drawing")}/>
+        {layout && <PlotPreview draw={draw} paper={layout}
+          label={existing?tr("Existing working drawing"):tr("Working drawing preview")}/>}
+        {existing && <>
           <div className="sheet-checks">{tr("This sheet already exists. Review the current drawing in Drawing assistant. Undo creation to change the template.")}
           {check.warnings.map(w=><div key={w}>⚠ {w}</div>)}</div></>}
         {!existing && (plan.doc ? <>
-          <canvas ref={canvas} aria-label={tr("Working drawing preview")}/>
           <div className="sheet-checks" aria-live="polite">
             <strong>{plan.report.paperSize} · {plan.report.scale} · {plan.report.units} · {plan.report.dimensions} {tr("new dimensions ·")} {plan.report.holes} {tr("holes ·")} {plan.report.details.length} {tr("details")}</strong>
             <div>{tr("Check references, dimensions and print size. Update the table manually if the part changes.")}</div>
