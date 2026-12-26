@@ -30,19 +30,30 @@ export interface NestCutSplit {
 
 export const nestSheetKey = (tag: Pick<NestCopyTag, 'run' | 'sheet'>) => `${tag.run}:${tag.sheet}`;
 
-/** MOVE/COPY of a complete sheet also moves its corner. Editing individual parts leaves the stock in place. */
+/**
+ * MOVE/COPY of a complete sheet also moves its corner. Editing individual parts leaves the stock in place; a part moved
+ * off a sheet without a frame drops its stored corner, so export asks for the origin instead of trusting a stale one.
+ */
 export function sheetTranslation(doc: CadDocument, ids: ReadonlySet<string>, dx: number, dy: number, copy: boolean) {
   const incomplete = new Set<string>();
+  const framed = new Set<string>();
   const runs = new Map<string, string>();
   for (const e of doc.entities) {
     const tag = e.nestCopy;
-    if (!tag || tag.sheet === undefined || ids.has(e.id)) continue;
+    if (!tag || tag.sheet === undefined) continue;
+    if (tag.role === 'sheet' && tag.run) framed.add(nestSheetKey(tag));
+    if (ids.has(e.id)) continue;
     if (tag.role === 'part' || e.type === 'polyline') incomplete.add(nestSheetKey(tag));
   }
   return (e: CadEntity): CadEntity => {
     const moved = translateEntity(e, dx, dy);
     const tag = e.nestCopy;
-    if (!tag || tag.sheet === undefined || incomplete.has(nestSheetKey(tag))) return moved;
+    if (!tag || tag.sheet === undefined) return moved;
+    if (incomplete.has(nestSheetKey(tag))) {
+      if (!tag.sheetBox || framed.has(nestSheetKey(tag))) return moved;
+      const { sheetBox: _stale, ...rest } = tag;
+      return { ...moved, nestCopy: rest };
+    }
     if (copy && !runs.has(tag.run)) runs.set(tag.run, createId());
     const b = tag.sheetBox;
     return { ...moved, nestCopy: {

@@ -118,6 +118,7 @@ function readDxfBounds(dxf: string) {
 function makeNestedDoc(
   units: CadDocument['settings']['units'] = 'mm',
   extra: Partial<NestOptions> = {},
+  qty = 1,
 ) {
   const k = units === 'in' ? 1 / 25.4 : 1;
   const doc = createBlankDocument('NestOrigin', units);
@@ -135,7 +136,7 @@ function makeNestedDoc(
     sheetHeight: 250 * k,
     spacing: 5 * k,
     sheetMargin: 5 * k,
-    quantities: { [plate.id]: 1 },
+    quantities: { [plate.id]: qty },
     origin: { x: 508 * k, y: 254 * k },
     timeBudgetMs: 1500,
     ...extra,
@@ -381,12 +382,23 @@ describe('Nest sheet origin across unit changes, transforms without frame, and e
     const part = baseDoc.entities.find((e) => e.nestCopy?.role === 'part')!;
     const sel = new Set([part.id]);
 
-    // 1) MOVE without frame
+    // 1) MOVE without frame. Moving every part of a sheet moves its corner too (udvikling 030b41774: complete sheets keep
+    // their own origin even with no frames); moving one part off a sheet that keeps other parts leaves no trusted corner.
     let st = startCommand('MOVE', baseDoc, sel).nextState!;
     let r = handleCommandPoint(st, pt(513, 259), baseDoc, 1);
     r = handleCommandPoint(r.nextState!, pt(1013, 259), baseDoc, 1);
     const movedDoc = r.docPatch!(baseDoc);
-    expect(splitCutByNestSheet(movedDoc, packedCutIds(movedDoc)).sheets[0].origin).toBeNull();
+    expect(splitCutByNestSheet(movedDoc, packedCutIds(movedDoc)).sheets[0].origin).toEqual({ x: 1008, y: 254 });
+    const { doc: pairDoc } = makeNestedDoc('mm', { drawSheetFrames: false, drawSheetLabels: false }, 2);
+    const pairParts = pairDoc.entities.filter((e) => e.nestCopy?.role === 'part');
+    expect(new Set(pairParts.map((e) => e.nestCopy?.sheet)).size).toBe(1);
+    const pairSel = new Set([pairParts[0].id]);
+    st = startCommand('MOVE', pairDoc, pairSel).nextState!;
+    r = handleCommandPoint(st, pt(513, 259), pairDoc, 1);
+    r = handleCommandPoint(r.nextState!, pt(1013, 259), pairDoc, 1);
+    const pairMoved = r.docPatch!(pairDoc);
+    expect(pairMoved.entities.find((e) => e.id === pairParts[0].id)?.nestCopy?.sheetBox).toBeUndefined();
+    expect(splitCutByNestSheet(pairMoved, packedCutIds(pairMoved)).sheets.some((s) => s.origin === null)).toBe(true);
 
     // 2) ROTATE without frame
     st = startCommand('ROTATE', baseDoc, sel).nextState!;
@@ -410,12 +422,15 @@ describe('Nest sheet origin across unit changes, transforms without frame, and e
     const scaledDoc = r.docPatch!(baseDoc);
     expect(splitCutByNestSheet(scaledDoc, packedCutIds(scaledDoc)).sheets[0].origin).toBeNull();
 
-    // 5) COPY without frame
-    st = startCommand('COPY', baseDoc, sel).nextState!;
-    r = handleCommandPoint(st, pt(513, 259), baseDoc, 1);
-    r = handleCommandPoint(r.nextState!, pt(900, 259), baseDoc, 1);
-    const copiedDoc = r.docPatch!(baseDoc);
-    expect(splitCutByNestSheet(copiedDoc, packedCutIds(copiedDoc)).sheets[0].origin).toBeNull();
+    // 5) COPY without frame: a copied part of a sheet that keeps other parts carries no stale corner.
+    st = startCommand('COPY', pairDoc, pairSel).nextState!;
+    r = handleCommandPoint(st, pt(513, 259), pairDoc, 1);
+    r = handleCommandPoint(r.nextState!, pt(900, 259), pairDoc, 1);
+    const copiedDoc = r.docPatch!(pairDoc);
+    const copy = copiedDoc.entities.find((e) => e.nestCopy?.role === 'part' && !pairDoc.entities.some((o) => o.id === e.id));
+    expect(copy).toBeDefined();
+    expect(copy!.nestCopy?.sheetBox).toBeUndefined();
+    expect(splitCutByNestSheet(copiedDoc, packedCutIds(copiedDoc)).sheets.some((s) => s.origin === null)).toBe(true);
 
     // 6) ARRAY without frame
     const arrCopies = createRectangularArray([part], 1, 2, 0, 400);

@@ -2384,7 +2384,7 @@ export function refilletPolylineEntity(pl: PolylineEntity, radius: number): { po
 
 export type LengthenRejectReason = 'unsupported' | 'closed' | 'too_short' | 'arc_full' | 'spline_invalid';
 
-/** AutoCAD LENGTHEN (Delta / Percent / Total) on open Lines, Arcs, and Polylines, with rejection reason. */
+/** AutoCAD LENGTHEN (Delta / Percent / Total) on open Lines, Arcs, Polylines, and Splines, with rejection reason. */
 export function lengthenEntityDetailed(
   entity: CadEntity,
   mode: 'delta' | 'percent' | 'total',
@@ -2545,7 +2545,7 @@ export function lengthenEntityDetailed(
   return { entity: null, reason: 'unsupported' };
 }
 
-/** AutoCAD LENGTHEN (Delta / Percent / Total) on open Lines, Arcs, and Polylines */
+/** AutoCAD LENGTHEN (Delta / Percent / Total) on open Lines, Arcs, Polylines, and Splines */
 export function lengthenEntity(
   entity: CadEntity,
   mode: 'delta' | 'percent' | 'total',
