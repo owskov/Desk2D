@@ -384,13 +384,12 @@ export async function runCadWorkflowsSuite({
   // `--only 8.1a` runs just the default Ribbon check without the full Preview sweep.
   // `--only core` runs only the built-in 8.1–8.x tests; `--only groups` runs every 8.G group section (cross-group
   // regression check before a branch reports done). Several values may be comma-separated. Default: everything.
-  const discoverabilityOnly = only === '8.1a';
+  const discoverabilityOnly = wantedSections.includes('8.1a') && !wantedSections.includes('core');
   if (only) {
     const runTest = runner.test.bind(runner);
-    const wantedSet = String(only).split(',').map((s) => s.trim()).filter(Boolean);
     runner.test = (name, fn, opts) => {
       const isGroup = name.startsWith('8.G[');
-      const wanted = (discoverabilityOnly && name.startsWith('8.1a ')) || wantedSet.some((section) =>
+      const wanted = (discoverabilityOnly && name.startsWith('8.1a ')) || wantedSections.some((section) =>
         section === 'core' ? !isGroup : isGroup && (section === 'groups' || name.startsWith(`8.G[${section}]`)),
       );
       return wanted ? runTest(name, fn, opts) : Promise.resolve();
