@@ -103,7 +103,8 @@ export default {
         await list.waitFor({ timeout: 10000 });
         const rows = await list.locator('[data-testid="insert-fetch-list-check"]').evaluateAll((els) => els.map((e) => e.dataset.block));
         assert(rows.join(',') === 'FRAME,LEAF', `Only the named blocks must be listed, got ${rows.join(',')}`);
-        assert(/in and this drawing in mm/.test(await page.getByTestId('insert-fetch-units').innerText()), 'The unit change must be shown');
+        const unitNote = await page.getByTestId('insert-fetch-units').innerText();
+        assert(/inches/.test(unitNote) && /millimeters/.test(unitNote) && !/\bin in\b|\bin\b(?= and)/.test(unitNote), `The unit change must name the units in words, got: ${unitNote}`);
         assert(await page.getByTestId('insert-fetch-confirm').isDisabled(), 'Fetch must wait for a tick');
         await list.locator('[data-block="FRAME"]').check();
         await page.getByTestId('insert-fetch-cancel').click();
@@ -123,6 +124,8 @@ export default {
         await list.locator('[data-block="FRAME"]').check();
         await page.getByTestId('insert-fetch-confirm').click();
         await page.getByTestId('insert-fetch-done').waitFor({ timeout: 4000 });
+        const history = ((await state()).lastLogs || []).slice(-4).join('\n');
+        assert(/inches → millimeters/.test(history), `The history must name the units in words, got:\n${history}`);
         const doc = await getActiveDoc(page);
         assert(doc.blocks.FRAME && doc.blocks.LEAF, `FRAME and LEAF must be in the drawing, got [${Object.keys(doc.blocks).join(', ')}]`);
         const line = doc.blocks.FRAME.entities.find((e) => e.type === 'line');

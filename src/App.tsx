@@ -592,7 +592,7 @@ import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceL
 import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, dwgLossQuestionFiles, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail, dwgLossQuestionWithLinks, dxfLossQuestion, dxfLossQuestionFiles, withDxfLossText, type DxfLosses } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } from './libs/ui/mouseFocus';
-import { historyJoin, historyLine, historyLineCount } from '@core/historyMessage';
+import { historyJoin, historyLine, historyLineCount, historyPart } from '@core/historyMessage';
 import { DIM_LAYER_MOVED, DIM_LAYER_MOVED_ONE, DIM_LAYER_MOVE_REFUSED, moveToLayer, newDimensionIdsOnLayer, shouldShowDimLayerOutcome } from '@core/annotationLayer';
 import { lockedRefusalLine, lockedSkippedLine, splitLocked, unlockedLayersLine, unlockLayers, type LockedSplit } from '@core/lockedLayers';
 import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
@@ -649,7 +649,7 @@ import {
   type ExternalPasteContent,
   type ExternalPasteText,
 } from '@core/externalPaste';
-import { clipboardUnitsOf, planPasteUnits, scalePayloadForUnits, type ClipboardUnits } from '@core/pasteUnits';
+import { UNIT_NAMES, clipboardUnitsOf, planPasteUnits, scalePayloadForUnits, type ClipboardUnits } from '@core/pasteUnits';
 import {
   clipboardLinetypesOf,
   collectLinetypeKeys,
@@ -8445,7 +8445,9 @@ export const App: React.FC = () => {
       }
       appendLogs([
         historyLineCount(plan.roots.length, 'INSERT: Fetched 1 block from "{file}": {names}.', 'INSERT: Fetched {count} blocks from "{file}": {names}.', { file: fileName, names: plan.roots.join(', ') }),
-        ...(units.kind === 'scaled' ? [historyLine('INSERT: Converted the blocks from {from} to {to}.', { from: units.from, to: units.to })] : []),
+        ...(units.kind === 'scaled'
+          ? [historyLine('INSERT: Converted the blocks to the unit of this drawing ({from} → {to}).', { from: historyPart(UNIT_NAMES[units.from]), to: historyPart(UNIT_NAMES[units.to]) })]
+          : []),
       ]);
       return plan.roots;
     },

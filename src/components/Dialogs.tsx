@@ -5,6 +5,7 @@ import { useUiI18n } from './UiLanguageContext';
 import { useMyBlocks } from './useMyBlocks';
 import { BlockChecklist, MB } from './BlockChecklist';
 import { formatUi } from '../libs/core/i18n';
+import { UNIT_NAMES } from '../libs/core/pasteUnits';
 import { blocksToFetch, fetchUnits, importStatusOf } from '@export/myBlocks';
 import { entityTypeLabel } from './entityTypeLabel';
 import { StartupFields } from './QuickSetup';
@@ -2657,7 +2658,7 @@ const BlockInsertModal: React.FC<{
             </p>
             {fetchUnit?.kind === 'scaled' && (
               <p className="prop-hint" style={{ margin: 0 }} data-testid="insert-fetch-units">
-                {formatUi(tr('The file is drawn in {from} and this drawing in {to}: the blocks get the right size here.', MB), { from: fetchUnit.from, to: fetchUnit.to })}
+                {formatUi(tr('Unit of the file: {from}. Unit of this drawing: {to}. The fetched blocks get the right size here.', MB), { from: tr(UNIT_NAMES[fetchUnit.from], 'app.history'), to: tr(UNIT_NAMES[fetchUnit.to], 'app.history') })}
               </p>
             )}
             {fetchUnit?.kind === 'undeclared' && (
