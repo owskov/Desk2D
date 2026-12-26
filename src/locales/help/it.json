@@ -1341,6 +1341,7 @@
       "tips": [
         "Ogni strumento funziona in entrambi i modi: seleziona prima gli oggetti e fai clic sul pulsante, oppure fai clic prima sul pulsante e seleziona gli oggetti sull'area grafica quando richiesto.",
         "Calibra scala non ridimensiona mai l'intero disegno di nascosto: scegli gli oggetti (oppure esplicitamente Intero disegno) e conferma il risultato in anteprima con Applica.",
+        "Semplifica curve chiede una tolleranza nell'unità del disegno e mostra la nuova linea sopra quella vecchia con il numero di punti prima e dopo. Digita un altro valore per provarlo; Invio applica, Esc non cambia nulla. La nuova linea non si allontana mai da quella vecchia più della tolleranza; spigoli, archi veri e bordi condivisi con altre linee restano.",
         "Modifica spline mostra in anteprima un'approssimazione di adattamento e indica quanti grip di modifica richiede prima di applicarla. Annulla conserva i punti di controllo originali.",
         "Proiezione Iso e Copia nidificato seguono il cursore come anteprima fantasma: fai clic per posizionare oppure premi Invio per collocare la proiezione accanto all'originale."
       ]

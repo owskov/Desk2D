@@ -48,6 +48,7 @@ export * from './spatialIndex';
 export * from './regionSnap';
 export * from './helpContent';
 export * from './v4ModifyOps';
+export * from './simplifyCurves';
 export * from './v4BlockAndDataOps';
 export * from './plotExtents';
 export * from './plotArea';

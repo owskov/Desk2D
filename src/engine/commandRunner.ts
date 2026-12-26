@@ -399,6 +399,8 @@ export interface ActiveCommandState {
   dimFigurePart?: { part: 'height' | 'width'; pointIndices: [number, number] };
   /** Temporary numeric parameters */
   numbers?: number[];
+  /** Started from a `.scr` script, AutoLISP or an AI script: no extra confirmation steps (SIMPLIFYCURVES applies at once). */
+  fromScript?: boolean;
   /** LAYMRG: the layers being merged away and, once chosen, the layer that stays (layerMergeCommand.ts). */
   layerMerge?: { sources: string[]; target?: string };
   /** Pending text content for TEXT/LEADER */
@@ -2279,7 +2281,7 @@ function startCommandInner(
   if (renameStart) return renameStart;
   const sheetStart = tryStartSheetCommand(name, doc, selectedIds);
   if (sheetStart) return sheetStart;
-  const powerStart = tryStartPowerEditCommand(name, doc, selectedIds);
+  const powerStart = tryStartPowerEditCommand(name, doc, selectedIds, opts);
   if (powerStart) return powerStart;
   const sketchDimStart = tryStartSketchDim(name, doc, selectedIds);
   if (sketchDimStart) return sketchDimStart;
@@ -9037,7 +9039,7 @@ function handleCommandInputInner(
         };
       }
       if (state.name === ARRAY_CLI_CMD) return arrayObjectsPicked(state, doc, chosen);
-      return startCommand(state.name, doc, chosen);
+      return startCommand(state.name, doc, chosen, state.fromScript ? { fromScript: true } : undefined);
     }
     const pickCoord = parseCadInput(trimmed, state.basePoint, cursorWorld, doc.ucs);
     if (pickCoord.kind === 'point') {
@@ -9251,9 +9253,9 @@ function handleCommandInputInner(
       }
       if (upper === 'ALL') {
         const lockedCount = doc.entities.filter((e) => isEntityVisible(e, doc) && isEntityLocked(e, doc)).length;
-        return withLockedSkipped(startCommand(state.name, doc, new Set(pickedIds)), state.name, lockedCount);
+        return withLockedSkipped(startCommand(state.name, doc, new Set(pickedIds), state.fromScript ? { fromScript: true } : undefined), state.name, lockedCount);
       }
-      return startCommand(state.name, doc, new Set(pickedIds));
+      return startCommand(state.name, doc, new Set(pickedIds), state.fromScript ? { fromScript: true } : undefined);
     }
   }
 

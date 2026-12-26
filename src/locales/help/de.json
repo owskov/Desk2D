@@ -1414,6 +1414,7 @@
       "tips": [
         "Jedes Werkzeug funktioniert in beiden Richtungen: Wählen Sie zuerst Objekte aus und klicken Sie auf die Schaltfläche, oder klicken Sie zuerst auf die Schaltfläche und wählen Sie die Objekte auf Aufforderung direkt auf der Zeichenfläche.",
         "„Maßstab kalibrieren“ (CALIBRATE) skaliert niemals stillschweigend die gesamte Zeichnung: Wählen Sie Objekte (oder ausdrücklich „Gesamte Zeichnung“) und bestätigen Sie das Vorschauergebnis mit „Anwenden“.",
+        "Kurven vereinfachen fragt nach einer Toleranz in der Zeichnungseinheit und zeigt die neue Linie über der alten mit der Punktzahl vorher und nachher. Geben Sie einen anderen Wert ein, um ihn zu testen; Enter übernimmt, Esc ändert nichts. Die neue Linie liegt nie weiter von der alten entfernt als die Toleranz; Ecken, echte Bögen und mit anderen Linien geteilte Kanten bleiben.",
         "„Spline bearbeiten“ zeigt vorab eine Annäherungsvorschau und nennt die benötigte Anzahl an Bearbeitungsgriffen, bevor Sie übernehmen. „Abbrechen“ behält die ursprünglichen Kontrollpunkte bei.",
         "„Iso-Projektion“ und „Verschachtelt kopieren“ folgen dem Mauszeiger als Geistervorschau — klicken Sie zum Platzieren oder drücken Sie Enter, um die Projektion direkt neben dem Original abzulegen."
       ]

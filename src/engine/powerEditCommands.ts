@@ -51,6 +51,10 @@ import {
   type CadDocument,
   type CadEntity,
   updateAssociativeArray,
+  applySimplifyCurvesPlan,
+  planSimplifyCurves,
+  suggestedSimplifyTolerance,
+  SIMPLIFY_LEGACY_TOLERANCE,
 } from '@core/index';
 import { calibrateEntitiesBy2Points, simplifyImportedMicroSegments } from '@export/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
@@ -201,10 +205,11 @@ function eligibleIds(spec: PickSpec, doc: CadDocument, ids: ReadonlySet<string>)
   return doc.entities.filter((e) => ids.has(e.id) && spec.filter(e, doc)).map((e) => e.id);
 }
 
-function selectState(name: string, spec: PickSpec): ActiveCommandState {
+function selectState(name: string, spec: PickSpec, fromScript = false): ActiveCommandState {
   const options = spec.single ? [] : [{ label: 'Done', keyword: 'DONE' }];
   if (spec.allowAll) options.push({ label: 'Whole drawing', keyword: 'ALL' });
   return {
+    ...(fromScript ? { fromScript: true } : {}),
     name,
     step: -1,
     mode: 'SELECT',
@@ -217,12 +222,12 @@ function selectState(name: string, spec: PickSpec): ActiveCommandState {
   };
 }
 
-function startSelect(name: string, spec: PickSpec, hadSelection: boolean): CommandActionResult {
+function startSelect(name: string, spec: PickSpec, hadSelection: boolean, fromScript = false): CommandActionResult {
   const guidance = spec.single
     ? historyPart('Click {object} on the canvas (Esc cancels).', { object: pickText(spec.one ?? spec.noun) })
     : historyPart('Select {objects} on the canvas (Esc cancels).', { objects: pickText(spec.noun) });
   return {
-    nextState: selectState(name, spec),
+    nextState: selectState(name, spec, fromScript),
     logs: [
       hadSelection
         ? historyLine('{cmd}: The current selection has no {objects}. {guidance}', { cmd: name, objects: pickText(spec.noun), guidance })
@@ -403,7 +408,9 @@ export function tryStartPowerEditCommand(
   name: string,
   doc: CadDocument,
   selectedIds: ReadonlySet<string>,
+  opts?: { fromScript?: boolean },
 ): CommandActionResult | null {
+  const fromScript = Boolean(opts?.fromScript);
   const spec = POWER_EDIT_PICK_SPECS[name];
   let ids: string[] = [];
   if (spec) {
@@ -426,7 +433,7 @@ export function tryStartPowerEditCommand(
       if (name === 'SPLINEDIT' && selectedIds.size > 0 && doc.entities.some((e) => selectedIds.has(e.id) && isLockedSpline(e, doc))) {
         return { nextState: selectState(name, spec), selection: new Set(), logs: [LOCKED_SPLINE_GUIDANCE] };
       }
-      return startSelect(name, spec, selectedIds.size > 0);
+      return startSelect(name, spec, selectedIds.size > 0, fromScript);
     }
   }
 
@@ -634,7 +641,10 @@ export function tryStartPowerEditCommand(
     }
 
     case 'SIMPLIFYCURVES': {
-      const res = simplifyImportedMicroSegments(doc, ids, 0.05);
+      // simplify-tolerance-01: the user picks the tolerance and sees the result first. Scripts and AI scripts give no
+      // number, so they keep today's result (0.05 in drawing units, applied at once).
+      if (!fromScript) return simplifyPreview(doc, ids, suggestedSimplifyTolerance(doc.settings.units));
+      const res = simplifyImportedMicroSegments(doc, ids, SIMPLIFY_LEGACY_TOLERANCE);
       if (res.simplifiedCount === 0) {
         return {
           nextState: null,
@@ -645,7 +655,7 @@ export function tryStartPowerEditCommand(
       }
       return {
         nextState: null,
-        docPatch: (d) => simplifyImportedMicroSegments(d, ids, 0.05).doc,
+        docPatch: (d) => simplifyImportedMicroSegments(d, ids, SIMPLIFY_LEGACY_TOLERANCE).doc,
         pushUndo: true,
         selection: new Set(ids),
         logs: [historyLineCount(ids.length,
@@ -669,6 +679,121 @@ export function tryStartPowerEditCommand(
     default:
       return null; // REVERSE / TCASE / TXTEXP / BURST / SLOTEQUAL: gating passed, existing runners do the work.
   }
+}
+
+// ---------------------------------------------------------------------------
+// SIMPLIFYCURVES with a tolerance and a preview (simplify-tolerance-01)
+// ---------------------------------------------------------------------------
+
+/** Quick choices in millimetres; shown converted to the drawing's unit. */
+const SIMPLIFY_PRESETS_MM = [0.05, 0.1, 0.25, 0.5];
+const UNIT_IN_MM: Record<string, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
+
+function tolText(v: number): string {
+  return String(Number(v.toPrecision(6)));
+}
+
+function simplifyChips(doc: CadDocument, current: number, extra?: number): ActiveCommandState['options'] {
+  const unit = doc.settings.units ?? 'mm';
+  const mm = UNIT_IN_MM[unit] ?? 1;
+  const values = SIMPLIFY_PRESETS_MM.map((v) => Number((v / mm).toPrecision(2)));
+  if (extra !== undefined && !values.includes(extra)) values.unshift(extra);
+  return values.map((v) => ({ label: `${tolText(v)} ${unit}`, keyword: tolText(v), pressed: Math.abs(v - current) <= current * 1e-9 }));
+}
+
+function simplifyNotes(plan: ReturnType<typeof planSimplifyCurves>): string[] {
+  const notes: string[] = [];
+  if (plan.hatchesFollowing) {
+    notes.push(historyLineCount(plan.hatchesFollowing,
+      'SIMPLIFYCURVES: 1 associative hatch follows the new outline.',
+      'SIMPLIFYCURVES: {count} associative hatches follow the new outlines.'));
+  }
+  if (plan.dimensionsKept) {
+    notes.push(historyLineCount(plan.dimensionsKept,
+      'SIMPLIFYCURVES: 1 dimension is attached — its points stay, so it keeps its value.',
+      'SIMPLIFYCURVES: {count} dimensions are attached — their points stay, so they keep their values.'));
+  }
+  if (plan.skippedConstrained) {
+    notes.push(historyLineCount(plan.skippedConstrained,
+      'SIMPLIFYCURVES: 1 polyline with constraints or slot rules is left as it is.',
+      'SIMPLIFYCURVES: {count} polylines with constraints or slot rules are left as they are.'));
+  }
+  if (plan.refined) {
+    notes.push(historyLineCount(plan.refined,
+      'SIMPLIFYCURVES: 1 polyline uses a smaller tolerance in places, so it does not cross itself or another line.',
+      'SIMPLIFYCURVES: {count} polylines use a smaller tolerance in places, so they do not cross themselves or another line.'));
+  }
+  return notes;
+}
+
+function simplifyPreview(doc: CadDocument, ids: string[], tolerance: number): CommandActionResult {
+  const unit = doc.settings.units ?? 'mm';
+  const plan = planSimplifyCurves(doc, ids, tolerance);
+  const base: ActiveCommandState = {
+    name: 'SIMPLIFYCURVES',
+    step: 0,
+    mode: 'TOL',
+    prompt: '',
+    options: [],
+    points: [],
+    entityIds: ids,
+    numbers: [tolerance],
+  };
+  const tol = tolText(tolerance);
+  if (plan.changed.size > 0) {
+    return {
+      nextState: {
+        ...base,
+        prompt: `SIMPLIFYCURVES: ${plan.pointsBefore} → ${plan.pointsAfter} points within ${tol} ${unit}. Type another tolerance, or press Enter to apply:`,
+        options: [{ label: 'Apply', keyword: 'APPLY' }, ...simplifyChips(doc, tolerance)],
+      },
+      logs: [
+        historyLineCount(plan.checked,
+          'SIMPLIFYCURVES: Preview at {tolerance} {unit}: {before} → {after} points, at most {deviation} {unit} from the old line. Enter applies, Esc changes nothing.',
+          'SIMPLIFYCURVES: Preview at {tolerance} {unit}: {before} → {after} points on {changed} of {count} polylines, at most {deviation} {unit} from the old line. Enter applies, Esc changes nothing.', {
+            tolerance: tol, unit, before: plan.pointsBefore, after: plan.pointsAfter, changed: plan.changed.size, deviation: fmtUpTo(plan.maxDeviation, doc),
+          }),
+        ...simplifyNotes(plan),
+      ],
+    };
+  }
+  if (plan.checked === 0) {
+    return {
+      nextState: null,
+      logs: ['SIMPLIFYCURVES: Nothing to simplify — the chosen polylines have constraints or slot rules that count their points.'],
+    };
+  }
+  return {
+    nextState: {
+      ...base,
+      prompt: `SIMPLIFYCURVES: Nothing to remove within ${tol} ${unit}. Type a larger tolerance, or press Enter to finish:`,
+      options: simplifyChips(doc, tolerance),
+    },
+    logs: [
+      historyLine('SIMPLIFYCURVES: Nothing changes at {tolerance} {unit} — removing any point would move the line more than that.', { tolerance: tol, unit }),
+      ...simplifyNotes(plan),
+    ],
+  };
+}
+
+function simplifyApply(state: ActiveCommandState, doc: CadDocument): CommandActionResult {
+  const ids = state.entityIds ?? [];
+  const tolerance = state.numbers?.[0] ?? suggestedSimplifyTolerance(doc.settings.units);
+  const plan = planSimplifyCurves(doc, ids, tolerance);
+  if (plan.changed.size === 0) return { nextState: null, logs: ['SIMPLIFYCURVES: Nothing changed.'] };
+  const applied = applySimplifyCurvesPlan(doc, plan);
+  const unit = doc.settings.units ?? 'mm';
+  return {
+    nextState: null,
+    docPatch: (d) => (d === doc ? applied : applySimplifyCurvesPlan(d, plan, doc)),
+    pushUndo: true,
+    selection: new Set(plan.changed.keys()),
+    logs: [historyLineCount(plan.checked,
+      'SIMPLIFYCURVES: Simplified 1 polyline: {before} → {after} points, at most {deviation} {unit} from the old line (Ctrl+Z to undo).',
+      'SIMPLIFYCURVES: Simplified {changed} of {count} polylines: {before} → {after} points, at most {deviation} {unit} from the old line (Ctrl+Z to undo).', {
+        changed: plan.changed.size, before: plan.pointsBefore, after: plan.pointsAfter, deviation: fmtUpTo(plan.maxDeviation, doc), unit,
+      })],
+  };
 }
 
 function openArrayEditor(arrayId: string, doc: CadDocument): CommandActionResult {
@@ -967,7 +1092,7 @@ export function tryHandlePowerEditInput(
         }
       }
       if (ids.length === 0) return { nextState: state, logs: [historyLine('{cmd}: The drawing has no {objects}.', { cmd: state.name, objects: pickText(spec.noun) })] };
-      return tryStartPowerEditCommand(state.name, doc, new Set(ids));
+      return tryStartPowerEditCommand(state.name, doc, new Set(ids), { fromScript: Boolean(state.fromScript) });
     }
     return null; // generic SELECT handling (Enter/W/C/ALL) in commandRunner, filtered by filterPowerEditSelection
   }
@@ -1275,6 +1400,17 @@ export function tryHandlePowerEditInput(
         return typedPoint() ?? { nextState: state, logs: ['NCOPY: Click (or type x,y / @dx,dy) where the copy goes.'] };
       }
       return null;
+    }
+
+    case 'SIMPLIFYCURVES': {
+      if (state.mode !== 'TOL') return null;
+      if (!up || up === 'APPLY' || up === 'A' || up === 'Y' || up === 'YES') return simplifyApply(state, doc);
+      if (up === 'CANCEL' || up === 'N' || up === 'NO') return { nextState: null, logs: ['SIMPLIFYCURVES: Cancelled — nothing changed.'] };
+      const value = parseCommandNumber(trimmed);
+      if (value === null || !(value > 0) || !Number.isFinite(value)) {
+        return { nextState: state, logs: ['SIMPLIFYCURVES: Type a tolerance greater than 0 in drawing units (e.g. 0.1), or press Enter to apply.'] };
+      }
+      return simplifyPreview(doc, state.entityIds ?? [], value);
     }
 
     case 'PURE2D': {

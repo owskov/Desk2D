@@ -1391,6 +1391,7 @@
       "tips": [
         "Varje verktyg fungerar på båda sätten: markera objekt först och klicka på knappen, eller klicka på knappen först och välj objekten på ritytan när du blir ombedd.",
         "Kalibrera skala skalar aldrig hela ritningen i tysthet: välj objekt (eller uttryckligen Hela ritningen) och bekräfta det förhandsvisade resultatet med Tillämpa.",
+        "Förenkla kurvor frågar efter en tolerans i ritningens enhet och visar den nya linjen ovanpå den gamla med antal punkter före och efter. Skriv ett annat värde för att prova det; Enter genomför, Esc ändrar ingenting. Den nya linjen ligger aldrig längre från den gamla än toleransen; hörn, äkta bågar och kanter som delas med andra linjer stannar.",
         "Redigera spline förhandsgranskar en anpassningsapproximation och visar hur många redigeringsgrepp som behövs innan du verkställer. Avbryt behåller ursprungliga kontrollpunkter.",
         "Isoprojektion och Kopiera nästlat följer musen som en spökförhandsvisning — klicka för att placera, eller tryck på Enter för att lägga projektionen bredvid originalet."
       ]

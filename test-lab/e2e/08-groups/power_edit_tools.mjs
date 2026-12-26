@@ -815,7 +815,21 @@ export default {
         const simpBefore = await summary();
         assert(simpBefore.activeCommand?.mode === 'SELECT', 'Simplify Curves asks for polylines first (or an explicit Whole drawing)');
         await chip(/^Whole drawing$/);
-        assert((await summary()).docRevision > simpBefore.docRevision, 'Whole drawing ran the simplification');
+        const simpPreview = await summary();
+        assert(simpPreview.activeCommand?.mode === 'TOL' && simpPreview.docRevision === simpBefore.docRevision,
+          'Whole drawing first shows a preview with a tolerance and changes nothing yet');
+        const simpPrompt = simpPreview.activeCommand?.prompt ?? '';
+        assert(/41 → \d+ points within 0\.05 mm/.test(simpPrompt), `preview prompt shows points before and after: ${simpPrompt}`);
+        await esc();
+        assert((await summary()).docRevision === simpBefore.docRevision
+          && (await ents()).find((e) => e.id === pl.id)?.vertices.length === 41, 'Esc on the preview changes nothing');
+        await tool('SIMPLIFYCURVES');
+        await chip(/^Whole drawing$/);
+        await submitCli(page, '0.1');
+        await waitRaf(page);
+        assert(/within 0\.1 mm/.test((await summary()).activeCommand?.prompt ?? ''), 'a typed tolerance updates the preview');
+        await enter();
+        assert((await summary()).docRevision > simpBefore.docRevision, 'Enter applied the previewed simplification');
         const simp = (await ents()).find((e) => e.id === pl.id);
         assert(simp.vertices.length < 10, `Simplify Curves reduced 41 vertices, now ${simp.vertices.length}`);
         await tool('FLATTEN');

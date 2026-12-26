@@ -1377,6 +1377,7 @@
       "tips": [
         "Toda ferramenta funciona dos dois modos: selecione os objetos primeiro e clique no botão, ou clique no botão primeiro e selecione os objetos na tela quando solicitado.",
         "Calibrar escala nunca escala o desenho inteiro silenciosamente: escolha objetos (ou explicitamente Desenho inteiro) e confirme a prévia do resultado com Aplicar.",
+        "Simplificar curvas pede uma tolerância na unidade do desenho e mostra a linha nova sobre a antiga com o número de pontos antes e depois. Digite outro valor para testá-lo; Enter aplica, Esc não muda nada. A linha nova nunca fica mais longe da antiga do que a tolerância; cantos, arcos verdadeiros e bordas compartilhadas com outras linhas ficam.",
         "Editar spline mostra a prévia de uma aproximação de ajuste e informa quantas alças de edição ela exige antes de aplicar. Cancelar preserva os pontos de controle originais.",
         "Projeção isométrica e Copiar aninhado acompanham o mouse como prévia fantasma — clique para posicionar ou pressione Enter para colocar a projeção ao lado do original."
       ]

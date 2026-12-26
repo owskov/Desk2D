@@ -342,6 +342,9 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.calibrate.scaleBy", "Scale {w0} by ×{t0}? {o0}:"],
   // ISOPROJECT
   ["prompt.isoproject.cylinderCylinderRadius", "(Cylinder): Cylinder radius <{v0}>:"],
+  // SIMPLIFYCURVES (simplify-tolerance-01)
+  ["prompt.simplifycurves.pointsWithin", "{v0} → {v1} points within {v2} {t0}. Type another tolerance, or press Enter to apply:"],
+  ["prompt.simplifycurves.nothingWithin", "Nothing to remove within {v0} {t0}. Type a larger tolerance, or press Enter to finish:"],
   // NCOPY
   ["prompt.ncopy.clickObjectsInside", "Click objects inside {t0} ({v0} chosen), Enter when done:"],
   // ISOPROJECT

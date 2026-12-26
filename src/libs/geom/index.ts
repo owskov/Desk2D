@@ -13,3 +13,4 @@ export * from './booleanSequential';
 export * from './exactMeasure';
 export * from './boundaryTrace';
 export * from './splineOps';
+export * from './simplifyTolerance';

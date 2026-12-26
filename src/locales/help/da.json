@@ -1403,6 +1403,7 @@
       "tips": [
         "Hvert værktøj virker begge veje: markér objekter først og klik knappen, eller klik knappen først og vælg objekterne på tegningen når du bliver bedt om det.",
         "Kalibrér skala skalerer aldrig hele tegningen i stilhed: vælg objekter (eller eksplicit Hele tegningen) og bekræft forhåndsvisningen med Anvend.",
+        "Forenkl kurver spørger om en tolerance i tegningens enhed og viser den nye linje oven på den gamle med antal punkter før og efter. Skriv en anden værdi for at prøve den; Enter gennemfører, Esc ændrer intet. Den nye linje ligger aldrig længere fra den gamle end tolerancen; hjørner, rigtige buer og kanter, der deles med andre linjer, bliver.",
         "Redigér spline forhåndsviser en paspunkts-tilnærmelse og viser, hvor mange redigeringsgreb den kræver, før du anvender den. Annuller bevarer de oprindelige kontrolpunkter.",
         "Iso-projektion og Kopiér indlejret følger musen som forhåndsvisning — klik for at placere, eller tryk Enter for at sætte projektionen ved siden af originalen."
       ]

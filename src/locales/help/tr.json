@@ -1346,6 +1346,7 @@
       "tips": [
         "Her araç iki yolla çalışır: önce nesneleri seçip düğmeye tıklayın ya da önce düğmeye tıklayıp istendiğinde nesneleri çizim alanında seçin.",
         "Ölçek kalibrasyonu çizimin tamamını asla sessizce ölçeklemez: nesneleri (veya açıkça Tüm çizim'i) seçin ve önizlenen sonucu Uygula ile onaylayın.",
+        "Eğrileri basitleştir, çizim biriminde bir tolerans sorar ve yeni çizgiyi eskisinin üzerinde önceki ve sonraki nokta sayısıyla gösterir. Denemek için başka bir değer yazın; Enter uygular, Esc hiçbir şeyi değiştirmez. Yeni çizgi eskisinden asla toleranstan daha uzak olmaz; köşeler, gerçek yaylar ve diğer çizgilerle ortak kenarlar korunur.",
         "Spline eğrisini düzenle, uygulamadan önce bir uydurma yaklaşımını önizler ve kaç düzenleme tutamacı gerektiğini gösterir. İptal, özgün kontrol noktalarını korur.",
         "İzometrik izdüşüm ve İç içe kopyala, fareyi hayalet görüntü olarak izler — yerleştirmek için tıklayın veya izdüşümü orijinalin yanına koymak için Enter'a basın."
       ]

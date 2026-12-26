@@ -1383,6 +1383,7 @@
       "tips": [
         "Hvert verktøy fungerer begge veier: velg objekter først og klikk på knappen, eller klikk på knappen først og velg objektene på tegneflaten når du blir bedt om det.",
         "Kalibrer målestokk skalerer aldri hele tegningen i det skjulte: velg objekter (eller eksplisitt Hele tegningen) og bekreft det forhåndsviste resultatet med Bruk.",
+        "Forenkle kurver spør om en toleranse i tegningens enhet og viser den nye linjen oppå den gamle med antall punkter før og etter. Skriv en annen verdi for å prøve den; Enter utfører, Esc endrer ingenting. Den nye linjen ligger aldri lenger fra den gamle enn toleransen; hjørner, ekte buer og kanter som deles med andre linjer, blir.",
         "Rediger spline forhåndsviser en tilnærmet kurve og viser hvor mange redigeringsgrep den trenger før du bruker den. Avbryt beholder de opprinnelige kontrollpunktene.",
         "Iso-projeksjon og Kopier nestet følger musen som en forhåndsvisning – klikk for å plassere, eller trykk Enter for å legge projeksjonen ved siden av originalen."
       ]
