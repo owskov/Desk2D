@@ -17,6 +17,7 @@ import { parseDxf } from '@dxf/parser';
 import { writeDxf } from '@dxf/writer';
 import { parseDwg } from '@dwg/reader';
 import { writeDwgR2000WithReport } from '@dwg/r2000Writer';
+import { cpuNow } from '../../test-support/cpuTime';
 
 type Dim = Extract<CadEntity, { type: 'dimension' }>;
 
@@ -310,14 +311,15 @@ describe('the sheet-only fix is kept and printed', () => {
       ],
     }));
     const ids = doc.layouts.map((l) => l.id);
-    const time = (f: () => unknown) => { const t0 = performance.now(); f(); return performance.now() - t0; };
-    // Best of three, each with a fresh copy of the drawing so nothing is answered from memory.
-    const best = (f: () => unknown) => Math.min(time(f), time(f), time(f));
+    // CPU time of this thread (a busy PC does not count), summed over three runs because the clock moves in steps
+    // of about 16 ms on Windows. Each check gets a fresh copy of the drawing so nothing is answered from memory.
+    const best = (f: () => unknown) => { const t0 = cpuNow(); f(); f(); f(); return cpuNow() - t0; };
     const checks = publishDimChecks({ ...doc }, doc.layouts);
     expect(checks).toHaveLength(12);
     expect(checks.every((c) => c.result.checked > 0)).toBe(true);
     const check = best(() => publishDimChecks({ ...doc }, doc.layouts));
     const pdf = best(() => exportMultiLayoutPdf(doc, ids));
+    console.log(`[speed] dimension check of 12 sheets: ${check.toFixed(0)} ms, PDF of the same sheets: ${pdf.toFixed(0)} ms (3 runs each, CPU time)`);
     expect(check / pdf).toBeLessThan(0.5);
   }, 120_000);
 });
