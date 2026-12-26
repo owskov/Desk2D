@@ -1082,7 +1082,10 @@ async function runWorkflow(ctx, page) {
       await annotate();
       const internalDim = (await ents('dimension'))[0];
       const beforeVertexGap = await scenePixel(24.5, -10);
-      const beforeExtensionGap = await scenePixel(10, -6);
+      // At the 2.5 mm arrow default the gap extends 0.9375 mm each side of y = -5.
+      // Sample inside it, clear of the crossing stroke, and check the line beyond it.
+      const beforeExtensionGap = await scenePixel(10, -5.5);
+      const beforeExtensionLine = await scenePixel(10, -6.5);
       await clickRibbonTool(page, /^Dim Break$/i);
       await clickChip(page, /^Automatic/);
       await waitForNoCommand(page);
@@ -1094,8 +1097,10 @@ async function runWorkflow(ctx, page) {
       }
       assert(internalBreaks.length === 4, 'Internal primitive boundaries produced duplicate automatic gaps');
       const afterVertexGap = await scenePixel(24.5, -10);
-      const afterExtensionGap = await scenePixel(10, -6);
+      const afterExtensionGap = await scenePixel(10, -5.5);
+      const afterExtensionLine = await scenePixel(10, -6.5);
       await screenshot('Automatic-internal-and-extension-crossings');
+      assert(beforeExtensionLine.slice(0, 3).every((c, i) => Math.abs(c - afterExtensionLine[i]) < 10), 'Break removed the extension line beyond the gap');
       assert(beforeVertexGap.slice(0, 3).some((c, i) => Math.abs(c - afterVertexGap[i]) > 25), 'Polyline vertex gap is not visible');
       assert(beforeExtensionGap.slice(0, 3).some((c, i) => Math.abs(c - afterExtensionGap[i]) > 25), `Automatic extension-line gap is not visible: ${beforeExtensionGap} -> ${afterExtensionGap}`);
       await page.keyboard.press('Control+Z');
