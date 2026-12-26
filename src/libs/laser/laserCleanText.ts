@@ -97,6 +97,10 @@ const W_UNSUPPORTED = pair(
   '{count} unsupported objects removed (e.g. external references, multilines) — check the preview.',
 );
 // From the DXF reader when a file is added.
+const W_UNKNOWN_LAYER = pair(
+  '1 layer with an unknown name is cut for now: {names}. Check it in Before/After and choose Cut, Engrave or Leave out at the layer.',
+  '{count} layers with unknown names are cut for now: {names}. Check them in Before/After and choose Cut, Engrave or Leave out at the layer.',
+);
 const W_SKIPPED = pair('1 unsupported DXF object ({types}) was not read.', '{count} unsupported DXF objects ({types}) were not read.');
 const W_NANO = pair(
   '1 sub-micron mismatch (≤ 0.0001 mm, e.g. a rounded arc angle) joined without a bridge segment — no near-zero segments for CAM.',
@@ -179,6 +183,7 @@ const RULES: readonly Rule[] = [
   counted(/^(\d+) overlapping line\(s\)\/arc\(s\) — the laser would cut twice\.$/, W_OVERLAP),
   counted(/^(\d+) unsupported object\(s\) removed \(e\.g\. external references, multilines\) — check the preview\.$/, W_UNSUPPORTED),
   counted(/^(\d+) unsupported DXF entity\(s\) \((.*)\) were not read\.$/s, W_SKIPPED, (m) => ({ types: m[2] })),
+  counted(/^(\d+) layer\(s\) with an unknown name cut for now: (.*) — check in Before\/After and choose Cut, Engrave or Leave out at the layer\.$/s, W_UNKNOWN_LAYER, (m) => ({ names: m[2] })),
   counted(/^(\d+) sub-micron mismatch\(es\) \(≤ 0\.0001 mm, e\.g\. rounded arc angles\) joined without a bridge segment — no near-zero segments for CAM\.$/, W_NANO),
   [/^Closed gap\(s\) up to (\S+) mm while joining\.$/, (m, lang) => lcText(W_GAP, lang, { size: m[1] })],
   counted(/^(\d+) line\(s\)\/arc\(s\) partly on top of another cut were cut back — each edge is cut once\.$/, W_TRIMMED),

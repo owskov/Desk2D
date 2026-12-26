@@ -10981,6 +10981,8 @@
   "laserClean::Left out of the cutting file: {list}.": "不放入切割文件：{list}。",
   "laserClean::1 original part": "1 个原始零件",
   "laserClean::{count} original parts": "{count} 个原始零件",
+  "laserClean::1 layer with an unknown name is cut for now: {names}. Check it in Before/After and choose Cut, Engrave or Leave out at the layer.": "1 个名称未知的图层暂时按切割处理：{names}。请在“之前/之后”中检查，并在该图层处选择切割、雕刻或省略。",
+  "laserClean::{count} layers with unknown names are cut for now: {names}. Check them in Before/After and choose Cut, Engrave or Leave out at the layer.": "{count} 个名称未知的图层暂时按切割处理：{names}。请在“之前/之后”中检查，并在该图层处选择切割、雕刻或省略。",
   "laserClean::the frame and label of 1 sheet": "1 张板材的边框和标签",
   "laserClean::the frames and labels of {count} sheets": "{count} 张板材的边框和标签",
   "laserClean::the remnant edge": "余料边缘",

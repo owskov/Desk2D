@@ -120,6 +120,10 @@ function checkSavedFile(d: Drawing, m: Measured, closesGap: boolean, keepBends =
   const unknownRow = m.res.layerPlan.find((l) => l.name === UNKNOWN_LAYER);
   if (e.unknown) expect(unknownRow, d.name).toMatchObject({ cut: 1, byName: false });
   else expect(unknownRow).toBeUndefined();
+  // …and the file itself says so, so it is marked to check and can be found among 100 (search finds the warning).
+  const unknownWarning = m.res.warnings.filter((w) => /unknown name/.test(w));
+  if (e.unknown) expect(unknownWarning, d.name).toEqual([expect.stringContaining(UNKNOWN_LAYER)]);
+  else expect(unknownWarning, d.name).toEqual([]);
   // The named cut layer is recognised by name in every language.
   expect(m.res.layerPlan.find((l) => l.name === e.cutLayer), `${d.name} ${e.cutLayer}`).toMatchObject({ byName: true });
 }
@@ -149,6 +153,17 @@ describe('LASERCLEAN workshop: 1, 10 and 100 customer drawings', () => {
     for (const d of corpus) {
       const doc = await readAsCustomerFile(d, 'dxf');
       checkSavedFile(d, cleanAndSave(doc, d, { ...getDefaultLaserProfile(), joinToleranceMm: 0.1 }), true);
+    }
+  });
+
+  it('an unknown layer is a warning until the user chooses its role; then it is not asked again', async () => {
+    const d = makeWorkshopCorpus(10).find((x) => x.expect.unknown)!;
+    const doc = await readAsCustomerFile(d, 'dxf');
+    const asked = cleanDocumentForLaser(doc, getDefaultLaserProfile());
+    expect(asked.warnings.filter((w) => w.includes(UNKNOWN_LAYER))).toHaveLength(1);
+    for (const role of ['cut', 'engrave'] as const) {
+      const chosen = cleanDocumentForLaser(doc, getDefaultLaserProfile(), { layerChoices: new Map([[UNKNOWN_LAYER.toLowerCase(), role]]) });
+      expect(chosen.warnings.filter((w) => /unknown name/.test(w)), role).toEqual([]);
     }
   });
 

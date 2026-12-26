@@ -10972,6 +10972,8 @@
   "laserClean::Left out of the cutting file: {list}.": "Udeladt af skærefilen: {list}.",
   "laserClean::1 original part": "1 original del",
   "laserClean::{count} original parts": "{count} originale dele",
+  "laserClean::1 layer with an unknown name is cut for now: {names}. Check it in Before/After and choose Cut, Engrave or Leave out at the layer.": "1 lag med et ukendt navn skæres indtil videre: {names}. Tjek det i Før/Efter, og vælg Skær, Gravér eller Udelad ved laget.",
+  "laserClean::{count} layers with unknown names are cut for now: {names}. Check them in Before/After and choose Cut, Engrave or Leave out at the layer.": "{count} lag med ukendte navne skæres indtil videre: {names}. Tjek dem i Før/Efter, og vælg Skær, Gravér eller Udelad ved laget.",
   "laserClean::the frame and label of 1 sheet": "rammen og etiketten for 1 plade",
   "laserClean::the frames and labels of {count} sheets": "rammerne og etiketterne for {count} plader",
   "laserClean::the remnant edge": "pladerestens kant",

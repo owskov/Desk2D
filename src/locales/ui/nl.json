@@ -10913,6 +10913,8 @@
   "laserClean::Left out of the cutting file: {list}.": "Niet in het snijbestand: {list}.",
   "laserClean::1 original part": "1 origineel onderdeel",
   "laserClean::{count} original parts": "{count} originele onderdelen",
+  "laserClean::1 layer with an unknown name is cut for now: {names}. Check it in Before/After and choose Cut, Engrave or Leave out at the layer.": "1 laag met een onbekende naam wordt voorlopig gesneden: {names}. Controleer hem in Vóór/Na en kies Snijden, Graveren of Weglaten bij de laag.",
+  "laserClean::{count} layers with unknown names are cut for now: {names}. Check them in Before/After and choose Cut, Engrave or Leave out at the layer.": "{count} lagen met onbekende namen worden voorlopig gesneden: {names}. Controleer ze in Vóór/Na en kies Snijden, Graveren of Weglaten bij de laag.",
   "laserClean::the frame and label of 1 sheet": "het kader en label van 1 plaat",
   "laserClean::the frames and labels of {count} sheets": "de kaders en labels van {count} platen",
   "laserClean::the remnant edge": "de rand van de restplaat",

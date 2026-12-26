@@ -10913,6 +10913,8 @@
   "laserClean::Left out of the cutting file: {list}.": "Fora do arquivo de corte: {list}.",
   "laserClean::1 original part": "1 peça original",
   "laserClean::{count} original parts": "{count} peças originais",
+  "laserClean::1 layer with an unknown name is cut for now: {names}. Check it in Before/After and choose Cut, Engrave or Leave out at the layer.": "1 camada com um nome desconhecido é cortada por enquanto: {names}. Confira em Antes/Depois e escolha Cortar, Gravar ou Omitir na camada.",
+  "laserClean::{count} layers with unknown names are cut for now: {names}. Check them in Before/After and choose Cut, Engrave or Leave out at the layer.": "{count} camadas com nomes desconhecidos são cortadas por enquanto: {names}. Confira em Antes/Depois e escolha Cortar, Gravar ou Omitir na camada.",
   "laserClean::the frame and label of 1 sheet": "a moldura e a etiqueta de 1 chapa",
   "laserClean::the frames and labels of {count} sheets": "as molduras e as etiquetas de {count} chapas",
   "laserClean::the remnant edge": "a borda da sobra",

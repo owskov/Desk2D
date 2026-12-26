@@ -10913,6 +10913,8 @@
   "laserClean::Left out of the cutting file: {list}.": "Esclusi dal file di taglio: {list}.",
   "laserClean::1 original part": "1 pezzo originale",
   "laserClean::{count} original parts": "{count} pezzi originali",
+  "laserClean::1 layer with an unknown name is cut for now: {names}. Check it in Before/After and choose Cut, Engrave or Leave out at the layer.": "1 layer con un nome sconosciuto viene tagliato per ora: {names}. Controllalo in Prima/Dopo e scegli Taglia, Incidi o Escludi sul layer.",
+  "laserClean::{count} layers with unknown names are cut for now: {names}. Check them in Before/After and choose Cut, Engrave or Leave out at the layer.": "{count} layer con nomi sconosciuti vengono tagliati per ora: {names}. Controllali in Prima/Dopo e scegli Taglia, Incidi o Escludi sul layer.",
   "laserClean::the frame and label of 1 sheet": "la cornice e l’etichetta di 1 lamiera",
   "laserClean::the frames and labels of {count} sheets": "le cornici e le etichette di {count} lamiere",
   "laserClean::the remnant edge": "il bordo del ritaglio",

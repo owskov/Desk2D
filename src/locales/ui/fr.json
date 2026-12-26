@@ -10913,6 +10913,8 @@
   "laserClean::Left out of the cutting file: {list}.": "Hors du fichier de découpe : {list}.",
   "laserClean::1 original part": "1 pièce d’origine",
   "laserClean::{count} original parts": "{count} pièces d’origine",
+  "laserClean::1 layer with an unknown name is cut for now: {names}. Check it in Before/After and choose Cut, Engrave or Leave out at the layer.": "1 calque au nom inconnu est découpé pour l’instant : {names}. Vérifiez-le dans Avant/Après et choisissez Découper, Graver ou Omettre au calque.",
+  "laserClean::{count} layers with unknown names are cut for now: {names}. Check them in Before/After and choose Cut, Engrave or Leave out at the layer.": "{count} calques aux noms inconnus sont découpés pour l’instant : {names}. Vérifiez-les dans Avant/Après et choisissez Découper, Graver ou Omettre au calque.",
   "laserClean::the frame and label of 1 sheet": "le cadre et l’étiquette de 1 tôle",
   "laserClean::the frames and labels of {count} sheets": "les cadres et les étiquettes de {count} tôles",
   "laserClean::the remnant edge": "le bord de la chute",

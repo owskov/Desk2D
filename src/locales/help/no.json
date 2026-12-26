@@ -1175,7 +1175,7 @@
         "Hvis en fil ender med «Ingen skjæregeometri igjen», legger du dellaget til i Behold lag eller slår av den aktuelle regelen for den filen.",
         "Én tegning med mange deler? Del den først med Del opp deler (SPLITPARTS) og lagre delene som DXF-filer, og slipp deretter filene inn i Laseropprydding.",
         "Vil du beholde bøyelinjer som markering, fjerner du haken ved Bøyelinjer under Fjern, eller legger bøyelaget til under Behold lag. De skjæres aldri: de blir på sitt eget lag (BEND eller lagets eget navn) i Etter, etter Bruk på tegning og i den lagrede DXF-filen, så skjæreprogrammet kan hoppe over laget. Er et objekt på et bøyelag ikke en rett linje, spør Laser Clean om det er en bøyelinje eller et skjær før du lagrer.",
-        "Over fillisten viser laseropprydding hvilke lag som skjæres, graveres og utelates, for alle filer samtidig. Lagnavn leses på alle 13 språk i appen, også uten aksenter. Et skjærelag med ukjent navn er merket med ⚠: velg Skjær, Graver eller Utelat med ett klikk. Den lagrede filen samler alle skjærelag på ett lag; Bruk på tegning beholder navnene."
+        "Over fillisten viser laseropprydding hvilke lag som skjæres, graveres og utelates, for alle filer samtidig. Lagnavn leses på alle 13 språk i appen, også uten aksenter. Et skjærelag med ukjent navn er merket med ⚠: velg Skjær, Graver eller Utelat med ett klikk. Den lagrede filen samler alle skjærelag på ett lag; Bruk på tegning beholder navnene. Filer med et slikt lag står under Til kontroll, og et søk på lagnavnet finner dem."
       ]
     },
     "finger-joint-box": {

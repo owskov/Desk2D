@@ -10913,6 +10913,8 @@
   "laserClean::Left out of the cutting file: {list}.": "Poza plikiem cięcia: {list}.",
   "laserClean::1 original part": "1 oryginalna część",
   "laserClean::{count} original parts": "oryginalne części ({count})",
+  "laserClean::1 layer with an unknown name is cut for now: {names}. Check it in Before/After and choose Cut, Engrave or Leave out at the layer.": "Warstwa o nieznanej nazwie jest na razie cięta: {names}. Sprawdź ją w widoku Przed/Po i wybierz przy warstwie Tnij, Graweruj lub Pomiń.",
+  "laserClean::{count} layers with unknown names are cut for now: {names}. Check them in Before/After and choose Cut, Engrave or Leave out at the layer.": "Warstwy o nieznanych nazwach są na razie cięte ({count}): {names}. Sprawdź je w widoku Przed/Po i wybierz przy warstwie Tnij, Graweruj lub Pomiń.",
   "laserClean::the frame and label of 1 sheet": "ramka i etykieta 1 arkusza",
   "laserClean::the frames and labels of {count} sheets": "ramki i etykiety arkuszy ({count})",
   "laserClean::the remnant edge": "krawędź resztki",

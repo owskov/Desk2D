@@ -820,7 +820,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'If a file ends with “No cut geometry left”, add its part layer to Keep layers or switch the matching rule off for that file.',
       'One drawing with many parts? Split it first with Split Parts (SPLITPARTS) and save the parts as DXF files, then drop those files into Laser Clean.',
       'To keep bend lines as markings, clear Bend lines under Remove or add the bend layer to Keep layers. They are never cut: they stay on their own layer (BEND, or the layer’s own name) in After, after Apply to Drawing and in the saved DXF, so the cutting program can skip that layer. If an object on a bend layer is not a straight line, Laser Clean asks whether it is a bend line or a cut before you save.',
-      'Above the file list Laser Clean shows which layers are cut, engraved and left out, for all files at once. It reads layer names in all 13 app languages, also without accents. A cut layer with a name it does not know is marked ⚠: choose Cut, Engrave or Leave out with one click. The saved file puts all cut layers on one cut layer; Apply to Drawing keeps their names.',
+      'Above the file list Laser Clean shows which layers are cut, engraved and left out, for all files at once. It reads layer names in all 13 app languages, also without accents. A cut layer with a name it does not know is marked ⚠: choose Cut, Engrave or Leave out with one click. The saved file puts all cut layers on one cut layer; Apply to Drawing keeps their names. Files with such a layer are listed under To check, and searching for the layer name finds them.',
     ],
     relatedCommands: ['LASERCLEAN', 'SPLITPARTS', 'NEST', 'DXFOUT', 'OVERKILL', 'JOIN'],
   },
