@@ -125,6 +125,13 @@ function restoreSheetOffsets(doc: CadDocument, entries: [CadEntity, RecordData][
   return true;
 }
 
+function linkedContour(doc: CadDocument, ids: string[]) {
+  const contour = analyzeCamContours(doc).contourByEntityId.get(ids[0]);
+  const sources = new Set(ids);
+  return contour && contour.sourceEntityIds.length === sources.size && contour.sourceEntityIds.every(s => sources.has(s))
+    ? contour : undefined;
+}
+
 const marked = (e: CadEntity) => !!(e.nestCopy || e.camKerf || e.cutListMeta);
 export function planProductionExchange(doc: CadDocument, canTag: (e: CadEntity) => boolean) {
   const tags = new Map<string, string[]>();
@@ -163,8 +170,10 @@ export function planProductionExchange(doc: CadDocument, canTag: (e: CadEntity) 
     }
     if (e.camKerf) {
       const { sourceId, sourceIds, width, outer } = e.camKerf;
+      const sources = sourceIds ?? [sourceId];
+      if (!linkedContour(doc, sources)) return fail;
       const path = getKerfPaths(doc).get(sourceId);
-      data.kerf = { sources: (sourceIds ?? [sourceId]).map(id => ids.get(id) ?? -1), width, outer,
+      data.kerf = { sources: sources.map(id => ids.get(id) ?? -1), width, outer,
         fresh: path?.kerfId === e.id && path.fresh };
     }
     if (!valid(data, count)) return fail;
@@ -192,6 +201,7 @@ export function restoreProductionData(doc: CadDocument) {
   if (!members.length) return;
   const reject = () => dropped.add(doc);
   const entries: [CadEntity, RecordData][] = [];
+  const staged = new Map<CadEntity, CadEntity>();
   let check: string | undefined;
   try {
     for (const e of members) {
@@ -202,11 +212,16 @@ export function restoreProductionData(doc: CadDocument) {
       if (m?.v !== 1 || m.count !== members.length || !valid(m.data, m.count) || entries[m.data.i] ||
         typeof m.check !== 'string' || (check && check !== m.check) || !geometry(e) || e.importedZ) return reject();
       check = m.check;
-      entries[m.data.i] = [e, m.data];
+      const copy = { ...e };
+      staged.set(e, copy);
+      entries[m.data.i] = [copy, m.data];
     }
     if (checksum(doc, entries) !== check) return reject();
   } catch { return reject(); }
 
+  // A layer change can break a contour even with intact geometry. Check all links on a
+  // temporary drawing so late failures cannot leave parts of the rejected set in use.
+  const drawing = { ...doc, entities: doc.entities.map(e => staged.get(e) ?? e) };
   const id = (i: number) => entries[i][0].id;
   for (const [e, d] of entries) {
     if (d.stock) e.cutListMeta = d.stock;
@@ -217,22 +232,16 @@ export function restoreProductionData(doc: CadDocument) {
       if (e.type === 'polyline' && n.role === 'part') e.nestedOutput = true;
     }
   }
-  if (!restoreSheetOffsets(doc, entries)) reject();
-  if (!entries.some(([, d]) => d.kerf)) return;
+  if (!restoreSheetOffsets(drawing, entries)) return reject();
   // Only re-sign paths known fresh BEFORE save, after checking the exact set of source pieces.
-  const analysis = analyzeCamContours({ ...doc });
-  const byId = new Map(doc.entities.map(e => [e.id, e]));
+  const byId = new Map(drawing.entities.map(e => [e.id, e]));
   for (const [e, { kerf: k }] of entries) {
     if (!k) continue;
-    const sources = new Set(k.sources.map(id));
-    const contour = analysis.contourByEntityId.get(id(k.sources[0]));
-    if (!contour || contour.sourceEntityIds.length !== sources.size || !contour.sourceEntityIds.every(s => sources.has(s)) ||
-      e.layer.toUpperCase() !== CAM_KERF_LAYER) {
-      reject();
-      continue;
-    }
-    e.camKerf = { sourceId: contour.id, ...(sources.size > 1 && { sourceIds: contour.sourceEntityIds }),
+    const contour = linkedContour(drawing, k.sources.map(id));
+    if (!contour || e.layer.toUpperCase() !== CAM_KERF_LAYER) return reject();
+    e.camKerf = { sourceId: contour.id, ...(contour.sourceEntityIds.length > 1 && { sourceIds: contour.sourceEntityIds }),
       width: k.width, outer: k.outer, pathSig: camGeometrySignature(e),
-      sourceSig: k.fresh ? camContourSignature(doc, contour, byId) : '' };
+      sourceSig: k.fresh ? camContourSignature(drawing, contour, byId) : '' };
   }
+  doc.entities = drawing.entities;
 }

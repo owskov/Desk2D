@@ -148,6 +148,25 @@ it('only warns about actual losses, before saving and on open', () => {
   expect(dwgLossQuestion(serializeDrawingDwg(large).notices, 'en')?.message).toContain('.f2d');
 });
 
+it('drops the entire set when a layer change breaks a source link after the geometry check', () => {
+  const d = twoSheets();
+  const ids = d.entities.filter(e => e.nestCopy?.role === 'part').map(e => e.id);
+  const job = applyKerfToolpathPlan(d, planKerfToolpaths(d, ids, 1.5));
+  for (const drawing of [job, nestSheetsOnlyDoc(job)]) {
+    // Layer 0 is now non-printing. All XDATA, handles and vertices are still intact.
+    const file = writeDxf(drawing);
+    const changed = file.replace(/(\nAcDbLayerTableRecord\r?\n2\r?\n0\r?\n[\s\S]*?\n290\r?\n)1\b/, (_, prefix) => prefix + '0');
+    expect(changed).not.toBe(file);
+    const reopened = parseDxf(changed);
+    expect(reopened.layers.find(l => l.name === '0')?.printable).toBe(false);
+    expect(productionDataDropped(reopened)).toBe(true);
+    expect(reopened.entities.some(e => e.nestCopy || e.cutListMeta || e.camKerf)).toBe(false);
+  }
+  const off = { ...job, layers: job.layers.map(l => l.name === '0' ? { ...l, printable: false } : l) };
+  expect(inspectDxfExport(off).arrayNotice).toContain('.f2d');
+  expect(serializeDrawingDwg(off).notices).toContain(productionLossNote);
+});
+
 it('rejects copied, missing, edited and corrupt records without moving the other objects', () => {
   const file = writeDxf(nestSheetsOnlyDoc(twoSheets()));
   const record = /0\r?\nLWPOLYLINE\r?\n[\s\S]+?(?=\r?\n\s*0\r?\nLWPOLYLINE)/;
