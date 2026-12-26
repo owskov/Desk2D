@@ -9,14 +9,15 @@ const circleDxf = (r) => `0\nSECTION\n2\nENTITIES\n0\nCIRCLE\n8\n0\n10\n0\n20\n0
 
 const TEXT = {
   en: {
-    tab: 'Drawing1.f2d', history: /^NEW: Opened blank F2D drawing "Drawing1\.f2d"/,
+    first: 'Drawing1.f2d', tab: 'Drawing2.f2d', history: /^NEW: Opened blank F2D drawing "Drawing2\.f2d"/,
     switched: '"plan-a.dxf" is already open. Switched to its tab.',
     unsaved: '"plan-a.dxf" is already open with unsaved changes. Switched to its tab.',
     differs: /"plan-a\.dxf" is already open, but this file has different contents.*"3\. plan-a\.dxf"/,
     copy: 'Open a second copy',
   },
   da: {
-    tab: 'Tegning1.f2d', history: /^Åbnede en tom F2D-tegning "Tegning1\.f2d"/,
+    // Skip leaves the original English tab in place. The first Danish name is still free.
+    first: 'Drawing1.f2d', tab: 'Tegning1.f2d', history: /^Åbnede en tom F2D-tegning "Tegning1\.f2d"/,
     switched: '"plan-a.dxf" er allerede åben. Skiftede til fanen.',
     unsaved: '"plan-a.dxf" er allerede åben med ugemte ændringer. Skiftede til fanen.',
     differs: /"plan-a\.dxf" er allerede åben, men denne fil har et andet indhold.*"3\. plan-a\.dxf"/,
@@ -77,6 +78,9 @@ export default {
       await recordStep(`"+ New" tab name (${lang})`, 'Tab bar + (mouse)', 'Named in the user\'s language, default .f2d', async () => {
         const { page, context, guards } = await fresh(lang);
         try {
+          // Quick setup now starts on the first blank drawing. The next one must skip its name.
+          const start = await activeName(page);
+          assert(start === t.first, `Expected the blank start tab "${t.first}", got "${start}"`);
           await page.locator('.cad-doc-tabs-actions .doc-tab-add').first().click();
           await waitRaf(page);
           const name = await activeName(page);
