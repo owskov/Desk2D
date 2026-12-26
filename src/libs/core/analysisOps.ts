@@ -911,7 +911,36 @@ export function createCountTableEntity(doc: CadDocument, position: Point2D, opts
 }
 export interface DataExtractionRow { id:string; type:string; layer:string; color:string; length:number; area:number; blockName:string; text:string; x:number; y:number; attributes:string }
 const columns: (keyof DataExtractionRow)[]=['id','type','layer','color','length','area','blockName','text','x','y','attributes'];
-export function extractDrawingData(doc: CadDocument, filterTypes?: EntityType[]): DataExtractionRow[] { return doc.entities.filter(e=>!filterTypes || filterTypes.includes(e.type)).map(e=>{ const m=getEntityMetrics(e,doc), b=entityBBox(e,doc), p='position' in e ? e.position : 'center' in e ? e.center : 'p1' in e ? e.p1 : {x:b.minX,y:b.minY}; return {id:e.id,type:e.type,layer:e.layer,color:e.color,length:m.length ?? m.perimeter ?? 0,area:m.area ?? 0,blockName:e.type==='insert'?e.blockName:'',text:'text' in e?e.text:'',x:p.x,y:p.y,attributes:e.type==='insert'?JSON.stringify(e.attributes ?? {}):''}; }); }
+export function extractDrawingData(doc: CadDocument, filterTypes?: EntityType[]): DataExtractionRow[] {
+  return doc.entities
+    .filter((e) => !filterTypes || filterTypes.includes(e.type))
+    .map((e) => {
+      const m = getEntityMetrics(e, doc);
+      const b = entityBBox(e, doc);
+      const p = 'position' in e ? e.position : 'center' in e ? e.center : 'p1' in e ? e.p1 : { x: b.minX, y: b.minY };
+      let attrJson = '';
+      if (e.type === 'insert') {
+        const blk = Object.prototype.hasOwnProperty.call(doc.blocks, e.blockName) ? doc.blocks[e.blockName] : undefined;
+        const attrs = blk
+          ? Object.fromEntries(insertAttributeSlots(e, blk).filter((s) => s.shown).map((s) => [s.key, s.value]))
+          : (e.attributes ?? {});
+        attrJson = JSON.stringify(attrs);
+      }
+      return {
+        id: e.id,
+        type: e.type,
+        layer: e.layer,
+        color: e.color,
+        length: m.length ?? m.perimeter ?? 0,
+        area: m.area ?? 0,
+        blockName: e.type === 'insert' ? e.blockName : '',
+        text: 'text' in e ? e.text : '',
+        x: p.x,
+        y: p.y,
+        attributes: attrJson,
+      };
+    });
+}
 export function dataExtractionToCsv(rows: readonly DataExtractionRow[]): string { const quote=(v:unknown)=>{const s=String(v); return /[",\r\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s;}; return [columns.join(','),...rows.map(r=>columns.map(k=>quote(r[k])).join(','))].join('\r\n'); }
 export function dataExtractionToTable(rows: readonly DataExtractionRow[], doc: CadDocument, position: Point2D): TableEntity { return table(doc,position,[columns,...rows.map(r=>columns.map(k=>String(r[k])))]); }
 /**

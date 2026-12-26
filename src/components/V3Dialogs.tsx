@@ -1,3 +1,4 @@
+import { usePanelState } from './panelUndo';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { PlotMemoryHandle } from '@core/plotChoices';
 import { AliasEditor } from './AliasEditor';
@@ -234,16 +235,16 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
 
   // DimStyle creator / editor state
   const [initialStyle] = useState(() => selectedDimStyle(doc, selectedIds));
-  const [dsBase, setDsBase] = useState<DimStyle>(initialStyle);
-  const [dsName, setDsName] = useState(initialStyle.name || 'CustomDim');
-  const [dsTextH, setDsTextH] = useState(initialStyle.textHeight);
-  const [dsArrow, setDsArrow] = useState(initialStyle.arrowSize);
-  const [dsPrec, setDsPrec] = useState(initialStyle.precision);
-  const [dsTick, setDsTick] = useState<DimStyle['tickStyle']>(initialStyle.tickStyle);
-  const [dsTolMode, setDsTolMode] = useState<NonNullable<DimStyle['toleranceMode']>>(initialStyle.toleranceMode ?? 'none');
-  const [dsTolUp, setDsTolUp] = useState(initialStyle.toleranceUpper ?? 0.05);
-  const [dsTolLo, setDsTolLo] = useState(initialStyle.toleranceLower ?? 0.05);
-  const [dsAlt, setDsAlt] = useState(!!initialStyle.altUnits);
+  const [dsBase, setDsBase] = usePanelState<DimStyle>(initialStyle);
+  const [dsName, setDsName] = usePanelState(initialStyle.name || 'CustomDim');
+  const [dsTextH, setDsTextH] = usePanelState(initialStyle.textHeight);
+  const [dsArrow, setDsArrow] = usePanelState(initialStyle.arrowSize);
+  const [dsPrec, setDsPrec] = usePanelState(initialStyle.precision);
+  const [dsTick, setDsTick] = usePanelState<DimStyle['tickStyle']>(initialStyle.tickStyle);
+  const [dsTolMode, setDsTolMode] = usePanelState<NonNullable<DimStyle['toleranceMode']>>(initialStyle.toleranceMode ?? 'none');
+  const [dsTolUp, setDsTolUp] = usePanelState(initialStyle.toleranceUpper ?? 0.05);
+  const [dsTolLo, setDsTolLo] = usePanelState(initialStyle.toleranceLower ?? 0.05);
+  const [dsAlt, setDsAlt] = usePanelState(!!initialStyle.altUnits);
 
   const loadTextStyleIntoForm = (ts: TextStyle) => {
     setTsBase(ts);
@@ -270,13 +271,13 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
   const [lsName, setLsName] = useState(`State_${(doc.layerStates?.length ?? 0) + 1}`);
   const [ctbSrc, setCtbSrc] = useState('#ef4444');
   const [ctbOut, setCtbOut] = useState('#000000');
-  const [ctbLw, setCtbLw] = useState(0.35);
-  const [ctbScreen, setCtbScreen] = useState(100);
+  const [ctbLw, setCtbLw] = usePanelState(0.35);
+  const [ctbScreen, setCtbScreen] = usePanelState(100);
   const [stbName, setStbName] = useState('Heavy_Black');
   const [stbOut, setStbOut] = useState('#000000');
-  const [stbLw, setStbLw] = useState(0.5);
-  const [stbScreen, setStbScreen] = useState(100);
-  const [stbGrayscale, setStbGrayscale] = useState(false);
+  const [stbLw, setStbLw] = usePanelState(0.5);
+  const [stbScreen, setStbScreen] = usePanelState(100);
+  const [stbGrayscale, setStbGrayscale] = usePanelState(false);
 
   const dimStyles = doc.dimStyles ?? [doc.dimStyle];
   const textStyles = doc.textStyles ?? [];
@@ -1111,7 +1112,7 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
   const draft = useDialogDraft<{ tpl: string; h: number }>('FIELD');
   const [placeBlock, setPlaceBlock] = useState('');
   const [tpl, setTpl] = useState(draft.tpl ?? '%<\\AcVar Filename>% — %<\\AcVar Date>%');
-  const [h, setH] = useState(draft.h ?? (doc.settings.textHeight || 12));
+  const [h, setH] = usePanelState(draft.h ?? (doc.settings.textHeight || 12));
   const px = Math.round(doc.camera.x);
   const py = Math.round(doc.camera.y);
   const preview = evaluateFieldText(tpl, doc);

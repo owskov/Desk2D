@@ -1,3 +1,4 @@
+import { usePanelState } from './panelUndo';
 import React, {useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
 import {createWorkingDrawing,defaultSheet,denominators,papers,scaleLabel,workingSheetId} from '@core/workingDrawing';
 import {readSheetProfiles,storeSheetProfile} from '@core/sheetProfiles';
@@ -30,11 +31,11 @@ interface Props {
 export function WorkingDrawingDialog({doc,otherDocs,otherTabIds,selectedIds,onClose,onStartDialogPick,onOpenPreExportCheck,onLog,onCommitDoc,activeBeditBlock}:Props) {
   const { tr } = useUiI18n();
   const [profiles,setProfiles]=useState(readSheetProfiles);
-  const [profile,setProfile]=useState({...defaultSheet,precision:doc.dimStyle.precision});
+  const [profile,setProfile]=usePanelState({...defaultSheet,precision:doc.dimStyle.precision});
   const [name,setName]=useState('');
   const [message,setMessage]=useState('');
-  const [fields,setFields]=useState({title:drawingBaseName(doc.name.split(/[\\/]/).pop()||''),drawingNumber:'',revision:''});
-  const [all,setAll]=useState(!selectedIds.size);
+  const [fields,setFields]=usePanelState({title:drawingBaseName(doc.name.split(/[\\/]/).pop()||''),drawingNumber:'',revision:''});
+  const [all,setAll]=usePanelState(!selectedIds.size);
   const [examples,setExamples]=useState<string[]>([]);
   const [previous,setPrevious]=useState('');
   const keyOf=(i:number)=>otherTabIds?.[i]??String(i);

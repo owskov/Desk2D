@@ -1,3 +1,4 @@
+import { usePanelState } from './panelUndo';
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
 import { PdfExportButton } from './PdfExportButton';
@@ -255,11 +256,11 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   const [traceImgId, setTraceImgId] = useState(
     () => imageEntities.find((e) => selectedIds.has(e.id))?.id ?? imageEntities[0]?.id ?? '',
   );
-  const [traceThresh, setTraceThresh] = useState(128);
-  const [traceInvert, setTraceInvert] = useState(false);
-  const [traceDespeckle, setTraceDespeckle] = useState(true);
-  const [traceEps, setTraceEps] = useState(1.0);
-  const [traceFitArcs, setTraceFitArcs] = useState(false);
+  const [traceThresh, setTraceThresh] = usePanelState(128);
+  const [traceInvert, setTraceInvert] = usePanelState(false);
+  const [traceDespeckle, setTraceDespeckle] = usePanelState(true);
+  const [traceEps, setTraceEps] = usePanelState(1.0);
+  const [traceFitArcs, setTraceFitArcs] = usePanelState(false);
   const [traceLayer, setTraceLayer] = useState('TRACED_VECTORS');
   const [tracePixels, setTracePixels] = useState<{ width: number; height: number; rgba: Uint8ClampedArray } | null>(null);
 
@@ -325,9 +326,9 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
 
   // --- GAP-04: ASCII / CSV Points state ---
   const [ptsText, setPtsText] = useState('ID,X,Y,Z\nP1,0,0,10.5\nP2,100,0,10.8\nP3,100,60,11.2\nP4,0,60,10.9');
-  const [ptsFormat, setPtsFormat] = useState<AsciiPointFormat>('auto');
-  const [ptsMode, setPtsMode] = useState<AsciiPointImportMode>('points-and-labels');
-  const [ptsScale, setPtsScale] = useState(1);
+  const [ptsFormat, setPtsFormat] = usePanelState<AsciiPointFormat>('auto');
+  const [ptsMode, setPtsMode] = usePanelState<AsciiPointImportMode>('points-and-labels');
+  const [ptsScale, setPtsScale] = usePanelState(1);
   const [ptsLayer, setPtsLayer] = useState('SURVEY_POINTS');
   const parsedPts = useMemo(() => parseAsciiPoints(ptsText, { format: ptsFormat, scale: ptsScale }), [ptsText, ptsFormat, ptsScale]);
 
@@ -357,8 +358,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
     const sheetFile = currentSheetFileRef.current;
     setSheetSet((prev) => refreshSheetSetDocument({ ...prev, sheets: prev.sheets.map((s) => ({ ...s })) }, sheetFile, doc, prevDoc));
   }, [doc]);
-  const [ssmOcg, setSsmOcg] = useState(() => SHEET_SET_DRAFTS.get(doc.id)?.includeLayers ?? true);
-  const [ssmPdfA, setSsmPdfA] = useState(() => SHEET_SET_DRAFTS.get(doc.id)?.pdfA ?? false);
+  const [ssmOcg, setSsmOcg] = usePanelState(() => SHEET_SET_DRAFTS.get(doc.id)?.includeLayers ?? true);
+  const [ssmPdfA, setSsmPdfA] = usePanelState(() => SHEET_SET_DRAFTS.get(doc.id)?.pdfA ?? false);
   const sheetSetPdfBase = `${sheetSet.projectNumber ? `${sheetSet.projectNumber} ` : ''}${sheetSet.name || 'SheetSet'}`.replace(/[\\/<>:"|?*\x00-\x1f]/g, '_').trim() || 'SheetSet';
   const tss = (en: string, dk: string) => trBi(en, dk, uiLang);
   const sheetSetForDownload = (kind: 'pdf' | 'set') => {
@@ -415,8 +416,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
           'BEDIT · Gem eller kassér blokændringer med BSAVE eller BCLOSE, før du udgiver eller gemmer sættet.',
         );
   }
-  const [customIndexScale, setIndexScale] = useState(() => SHEET_SET_DRAFTS.get(doc.id)?.indexScale);
-  const [indexTextMm, setIndexTextMm] = useState(() => SHEET_SET_DRAFTS.get(doc.id)?.indexTextMm ?? 2.5);
+  const [customIndexScale, setIndexScale] = usePanelState(() => SHEET_SET_DRAFTS.get(doc.id)?.indexScale);
+  const [indexTextMm, setIndexTextMm] = usePanelState(() => SHEET_SET_DRAFTS.get(doc.id)?.indexTextMm ?? 2.5);
   const sheet = doc.layouts.find((layout) => layout.id === doc.activeSpace) ?? doc.layouts[0];
   const indexScale = customIndexScale ?? (sheet?.viewports?.find((viewport) => viewport.scale > 0)?.scale || sheet?.scale || 1);
   const validIndexScale = indexScale >= INDEX_SCALE_RANGE.min && indexScale <= INDEX_SCALE_RANGE.max;
