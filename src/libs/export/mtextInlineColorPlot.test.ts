@@ -9,6 +9,7 @@ import {
   type LayoutConfig,
   type PlotStyleEntry,
 } from '@core/index';
+import { renderPlotPreview, type PlotPreviewTileGrid } from '../renderer/canvasRenderer';
 import { exportMultiLayoutPdf } from './multiPagePdf';
 import { exportDocumentToPdf } from './pdfExporter';
 import { createSheetSetProject, publishSheetSetToPdf } from './sheetSetOps';
@@ -233,5 +234,70 @@ describe('mtext-farver-udskrift-01 · 1) a coloured MTEXT run prints like an ord
         expect(styled.texts).not.toContain('#ff00ff');
       }
     }
+  });
+});
+
+/** Fill colours of every string the PDF dialog's preview draws (one sheet, or the tiled 1:1 grid). */
+function previewTexts(doc: CadDocument, layout: LayoutConfig, tileGrid: PlotPreviewTileGrid | null = null): string[] {
+  const W = 420;
+  const H = 300;
+  const texts: string[] = [];
+  const state: Record<string, unknown> = { strokeStyle: '#000000', fillStyle: '#000000', font: '10px sans-serif', lineWidth: 1, globalAlpha: 1 };
+  const stack: Array<Record<string, unknown>> = [];
+  const ctx: Record<string, unknown> = {
+    canvas: { width: W, height: H },
+    save: () => stack.push({ ...state }),
+    restore: () => { const st = stack.pop(); if (st) Object.assign(state, st); },
+    fillText: () => texts.push(typeof state.fillStyle === 'string' ? state.fillStyle.toLowerCase() : 'pattern'),
+    measureText: (t: string) => ({ width: t.length * 6, actualBoundingBoxAscent: 7, actualBoundingBoxDescent: 2, actualBoundingBoxLeft: 0, actualBoundingBoxRight: t.length * 6 }),
+    getLineDash: () => [],
+    getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
+    createLinearGradient: () => ({ addColorStop: () => {} }),
+    createRadialGradient: () => ({ addColorStop: () => {} }),
+    createPattern: () => null,
+    getImageData: () => ({ data: new Uint8ClampedArray(4) }),
+  };
+  const proxy = new Proxy(ctx, {
+    get: (t, k: string) => (k in t ? t[k] : k in state ? state[k] : () => {}),
+    set: (t, k: string, v) => { if (k in t) t[k] = v; else state[k] = v; return true; },
+  });
+  const d: CadDocument = { ...doc, layouts: [layout] };
+  renderPlotPreview(proxy as unknown as CanvasRenderingContext2D, W, H, d, layout, tileGrid);
+  return [...new Set(texts)].sort();
+}
+
+const pdfTexts = (doc: CadDocument, layout: LayoutConfig) => [...new Set(pdfInk(exportDocumentToPdf({ ...doc, layouts: [layout] }, layout)).texts)].sort();
+
+describe('mtext-farver-udskrift-01 · 2) the preview shows coloured MTEXT runs as the PDF prints them', () => {
+  const PREVIEW_CASES: Case[] = [
+    ...CASES,
+    { name: 'no plot style', doc: (v) => drawing(v), layout: sheet() },
+    { name: 'STB with the text\'s named style', doc: (v) => {
+      const doc = drawing(v);
+      doc.plotStyleMode = 'stb';
+      doc.stbTable = [{ name: 'Notes', outputColor: '#00aa00', lineweightMm: 0.5, screening: 100 }];
+      doc.layers = doc.layers.map((l) => (l.name === 'NOTES' || l.name === '0' ? { ...l, plotStyleName: 'Notes' } : l));
+      return doc;
+    }, layout: sheet() },
+  ];
+  for (const c of PREVIEW_CASES) {
+    for (const v of VARIANTS) {
+      it(`${c.name} · ${v}`, () => {
+        const doc = { ...c.doc(v), entities: c.doc(v).entities.filter((e) => e.id !== 'ref') };
+        const pdf = pdfTexts(doc, c.layout);
+        expect(previewTexts(doc, c.layout), `PDF ${JSON.stringify(pdf)}`).toEqual(pdf);
+        // The tiled 1:1 preview too.
+        const tiled = { ...c.layout, tiledPrint: true, tileScale: 1 };
+        const grid: PlotPreviewTileGrid = { cols: 1, rows: 1, totalSheets: 1, sheetW: 420, sheetH: 297, overlapMm: 10, scale: 1 };
+        // (The grid's own sheet labels are drawn in a translucent rgba ink, not a drawing colour.)
+        expect(previewTexts(doc, tiled, grid).filter((t) => t.startsWith('#')), 'tiled').toEqual(pdf);
+      });
+    }
+  }
+
+  it('Grayscale sheet: no coloured run in the preview', () => {
+    const texts = previewTexts(drawing('aci'), sheet({ plotStyleName: 'grayscale.ctb' }));
+    expect(texts).not.toContain(RUN_ACI_HEX);
+    expect(texts).toContain(toGrayscaleHex(RUN_ACI_HEX));
   });
 });
