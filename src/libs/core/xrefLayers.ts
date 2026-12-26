@@ -49,6 +49,7 @@ export function applyLayerSymbologyOverride(layer: Layer, overrides?: Record<str
     ...(ov.linetype ? { linetypeName: undefined } : {}),
     lineweight: ov.lineweight ?? layer.lineweight,
     ...(ov.lineweight !== undefined ? { lineweightDefault: undefined } : {}),
+    ...(ov.transparency !== undefined ? { transparency: ov.transparency } : {}),
     visible: ov.visible ?? layer.visible,
     frozen: ov.frozen ?? layer.frozen,
   };

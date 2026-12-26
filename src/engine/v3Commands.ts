@@ -1694,10 +1694,12 @@ function makeGradient(
   associativeIds: (string | null)[],
   style: GradientEntity['gradientStyle'],
   fromRegion = false,
+  associativeLoopGroups?: (string[] | null)[],
 ): CommandActionResult {
   const g = gradientSettings(doc);
   const target = fillTargetLayer(doc);
   const hasAssoc = associativeIds.some((id) => !!id);
+  const hasGroupAssoc = Boolean(associativeLoopGroups?.some((grp) => grp !== null && grp.length > 0));
   const ent: GradientEntity = {
     ...makeBaseProps(doc),
     layer: target.layer,
@@ -1709,6 +1711,7 @@ function makeGradient(
     angle: g.angle,
     opacity: g.opacity,
     ...(hasAssoc ? { associativeIds } : {}),
+    ...(hasGroupAssoc ? { associativeLoopGroups } : {}),
   };
   // Exact loop areas from the source curves (area-polylinjebuer-01).
   const byId = new Map(doc.entities.map((e) => [e.id, e] as const));
@@ -3383,7 +3386,7 @@ export function tryHandleV3CommandPoint(
         };
       }
       // The shared Hatch & Gradient dialog may have changed the style while the command was running.
-      const res = makeGradient(doc, area.loops, area.associativeIds, style, area.fromRegion);
+      const res = makeGradient(doc, area.loops, area.associativeIds, style, area.fromRegion, area.associativeLoopGroups);
       return { ...res, nextState: state };
     }
 

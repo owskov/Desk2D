@@ -10677,6 +10677,8 @@
   "Date": "日期",
   "Object Count": "对象数量",
   "field::Sheet name": "图纸名称",
+  "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND：由于“{xrefLayer}”在“{sheet}”的视口 {viewport} 中已隐藏，图层“{layer}”在该视口中保持隐藏。按 Ctrl+Z 撤销，或使用 VPLAYER 更改。",
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND：图层“{layer}”在“{sheet}”的视口 {viewport} 中保持隐藏，因此来自“{xrefLayer}”的对象在该视口中也已隐藏。按 Ctrl+Z 撤销，或使用 VPLAYER 更改。",
   "prompt.tcount.objectPickNumbering": "(1 个对象) · {w0} ({t0})：在下方选择编号方式，或输入 前缀,起始,步长（可选：位数,后缀,x|y）：",
   "prompt.word.tcountBefore": "前置",
   "prompt.word.tcountAfter": "后置",

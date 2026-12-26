@@ -2268,7 +2268,9 @@ function applyDesk2dBlockMetadata(doc: CadDocument, metaMap: Map<string, Record<
               (r.color === undefined || typeof r.color === 'string') &&
               (r.linetype === undefined || typeof r.linetype === 'string') &&
               (r.lineweight === undefined || num(r.lineweight)) &&
-              (r.visible === undefined || typeof r.visible === 'boolean')
+              (r.transparency === undefined || (num(r.transparency) && (r.transparency as number) >= 0 && (r.transparency as number) <= 1)) &&
+              (r.visible === undefined || typeof r.visible === 'boolean') &&
+              (r.frozen === undefined || typeof r.frozen === 'boolean')
             );
           });
         const { clipPolygon: _c, layerOverrides: _l, viewTwistAngle: rawTwist, ...rest } = v;

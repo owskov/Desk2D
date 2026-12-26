@@ -10609,6 +10609,8 @@
   "Date": "Datum",
   "Object Count": "Aantal objecten",
   "field::Sheet name": "Bladnaam",
+  "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laag \"{layer}\" is verborgen gehouden in viewport {viewport} op \"{sheet}\" omdat \"{xrefLayer}\" daar verborgen was. Druk op Ctrl+Z om ongedaan te maken of gebruik VPLAYER om dit te wijzigen.",
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laag \"{layer}\" bleef verborgen in viewport {viewport} op \"{sheet}\", waardoor objecten van \"{xrefLayer}\" daar ook verborgen zijn. Druk op Ctrl+Z om ongedaan te maken of gebruik VPLAYER om dit te wijzigen.",
   "prompt.tcount.objectPickNumbering": "(1 object) · {w0} ({t0}): Kies hieronder een nummering, of typ voorvoegsel,start,stap (optioneel: cijfers,achtervoegsel,x|y):",
   "prompt.word.tcountBefore": "Ervoor",
   "prompt.word.tcountAfter": "Erachter",

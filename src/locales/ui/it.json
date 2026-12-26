@@ -10609,6 +10609,8 @@
   "Date": "Data",
   "Object Count": "Numero di oggetti",
   "field::Sheet name": "Nome foglio",
+  "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Il layer \"{layer}\" è stato mantenuto nascosto nella finestra {viewport} su \"{sheet}\" perché \"{xrefLayer}\" era nascosto lì. Premi Ctrl+Z per annullare oppure usa VPLAYER per modificarlo.",
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Il layer \"{layer}\" è rimasto nascosto nella finestra {viewport} su \"{sheet}\", quindi anche gli oggetti di \"{xrefLayer}\" risultano nascosti lì. Premi Ctrl+Z per annullare oppure usa VPLAYER per modificarlo.",
   "prompt.tcount.objectPickNumbering": "(1 oggetto) · {w0} ({t0}): Scegli una numerazione qui sotto o digita prefisso,inizio,passo (opzionale: cifre,suffisso,x|y):",
   "prompt.word.tcountBefore": "Prima",
   "prompt.word.tcountAfter": "Dopo",

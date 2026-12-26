@@ -35,6 +35,7 @@ import {
   makeBaseProps,
   preserveViewLayerFlags,
   pruneStalePolylineTopologyConstraints,
+  remapLayerReferences,
   remapPolylineConstraintsByGeometryMatch,
   resolveAllTableHandles,
   resolveCommandName,
@@ -42,6 +43,7 @@ import {
   routeAndProtectActiveTrace,
   sampleSplineEntity,
   STYLE_HANDLE_PREFIX,
+  tableNameKey,
   TextStyle,
   upsertDimStyle,
   withScriptCommaReading,
@@ -3062,77 +3064,8 @@ function createBuiltins(): Map<string, LispBuiltin> {
       const nextLayers = ctx.doc.layers.map((l, i) => (i === lIdx ? updatedLayer : l));
       let nextDoc: CadDocument = { ...ctx.doc, layers: nextLayers };
       if (nextName !== origLayer.name) {
-        const oldLower = origLayer.name.toLowerCase();
-        const remapLayerName = (nm: string): string => (nm.toLowerCase() === oldLower ? nextName : nm);
-        const remapEntity = <T extends CadEntity>(e: T): T => {
-          let next: CadEntity = e.layer.toLowerCase() === oldLower ? { ...e, layer: nextName } : e;
-          if (next.type === 'insert' && next.attributeOverrides) {
-            let changed = false;
-            const nextOverrides: NonNullable<typeof next.attributeOverrides> = {};
-            for (const [tag, ov] of Object.entries(next.attributeOverrides)) {
-              if (ov.layer && ov.layer.toLowerCase() === oldLower) {
-                nextOverrides[tag] = { ...ov, layer: nextName };
-                changed = true;
-              } else {
-                nextOverrides[tag] = ov;
-              }
-            }
-            if (changed) next = { ...next, attributeOverrides: nextOverrides };
-          }
-          return next as T;
-        };
-        const nextBlocks: CadDocument['blocks'] = {};
-        for (const [k, blk] of Object.entries(ctx.doc.blocks)) {
-          nextBlocks[k] = {
-            ...blk,
-            entities: blk.entities.map(remapEntity),
-            ...(blk.attDefs
-              ? {
-                  attDefs: blk.attDefs.map((ad) =>
-                    ad.layer && ad.layer.toLowerCase() === oldLower ? { ...ad, layer: nextName } : ad,
-                  ),
-                }
-              : {}),
-          };
-        }
-        nextDoc = {
-          ...nextDoc,
-          currentLayer: remapLayerName(ctx.doc.currentLayer),
-          entities: ctx.doc.entities.map(remapEntity),
-          blocks: nextBlocks,
-          ...(ctx.doc.layouts
-            ? {
-                layouts: ctx.doc.layouts.map((lay) => ({
-                  ...lay,
-                  ...(lay.paperEntities ? { paperEntities: lay.paperEntities.map(remapEntity) } : {}),
-                  ...(lay.viewports
-                    ? {
-                        viewports: lay.viewports.map((vp) => ({
-                          ...vp,
-                          frozenLayers: vp.frozenLayers.map(remapLayerName),
-                        })),
-                      }
-                    : {}),
-                })),
-              }
-            : {}),
-          ...(ctx.doc.layerStates
-            ? {
-                layerStates: ctx.doc.layerStates.map((ls) => ({
-                  ...ls,
-                  layers: ls.layers.map((sl) => (sl.name.toLowerCase() === oldLower ? { ...sl, name: nextName } : sl)),
-                })),
-              }
-            : {}),
-          ...(ctx.doc.traces
-            ? {
-                traces: ctx.doc.traces.map((tr) => ({
-                  ...tr,
-                  entities: tr.entities.map(remapEntity),
-                })),
-              }
-            : {}),
-        };
+        const oldKey = tableNameKey(origLayer.name);
+        nextDoc = remapLayerReferences(nextDoc, (nm) => (tableNameKey(nm) === oldKey ? nextName : undefined));
       }
       return applyProtectedDocMutation(ctx, nextDoc, true) ? alist : null;
     }

@@ -10609,6 +10609,8 @@
   "Date": "Dato",
   "Object Count": "Antall objekter",
   "field::Sheet name": "Arknavn",
+  "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laget \"{layer}\" ble holdt skjult i visningsfelt {viewport} på \"{sheet}\" fordi \"{xrefLayer}\" var skjult der. Trykk Ctrl+Z for å angre, eller bruk VPLAYER for å endre det.",
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laget \"{layer}\" forble skjult i visningsfelt {viewport} på \"{sheet}\", så objekter fra \"{xrefLayer}\" er også skjult der. Trykk Ctrl+Z for å angre, eller bruk VPLAYER for å endre det.",
   "prompt.tcount.objectPickNumbering": "(1 objekt) · {w0} ({t0}): Velg en nummerering nedenfor, eller skriv prefiks,start,steg (valgfritt: sifre,suffiks,x|y):",
   "prompt.word.tcountBefore": "Foran",
   "prompt.word.tcountAfter": "Bak",

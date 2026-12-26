@@ -93,6 +93,7 @@ import {
   divideOrMeasureEntity,
   divideOrMeasureWithBlock,
   effectiveLinearRotation,
+  ordinateMeasurement,
   baselineDimensionSpacing,
   newLinearDimensionAxis,
   entityBBox,
@@ -105,6 +106,8 @@ import {
   resolveInsertEntities,
   extendEntityAtPoint,
   extractClosedLoop,
+  extractLooseClosedLoops,
+  getTracedLoopSourceIds,
   closedEntityMeasure,
   exactFillLoopTags,
   fillExactTags,
@@ -161,6 +164,7 @@ import {
   UserParameter,
   FREEZE_CURRENT_REFUSED,
   setAllXrefLayers,
+  xrefLayerSnapshot,
   layerMakeCurrent,
   auditAndRecoverDocument,
   auditDrawing,
@@ -2495,7 +2499,7 @@ function startCommandInner(
       return {
         nextState: null,
         // The Xref layers (`x|A`) too, as the layer list shows them (xref-lag-i-laglisten-01).
-        docPatch: (d) => setAllXrefLayers({ ...d, layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })) }, { visible: true, frozen: false }),
+        docPatch: (d) => setAllXrefLayers({ ...d, preIsolateLayers: undefined, layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })) }, { visible: true, frozen: false }),
         pushUndo: !doc.activeTraceId,
         logs: ['LAYON: All layers turned On and Thawed.'],
       };
@@ -2514,7 +2518,12 @@ function startCommandInner(
         return {
           nextState: null,
           // Facit: LAYISO turns the Xref layers (`x|A`) off as well (xref-lag-i-laglisten-01).
-          docPatch: (d) => setAllXrefLayers({ ...d, currentLayer: targetLayer, layers: d.layers.map((l) => ({ ...l, visible: l.name === targetLayer })) }, { visible: false }),
+          docPatch: (d) => setAllXrefLayers({
+            ...d,
+            preIsolateLayers: d.preIsolateLayers ?? [...d.layers.map((l) => ({ ...l })), ...xrefLayerSnapshot(d)],
+            currentLayer: targetLayer,
+            layers: d.layers.map((l) => ({ ...l, visible: l.name === targetLayer })),
+          }, { visible: false }),
           pushUndo: !doc.activeTraceId,
           logs: [`LAYISO: Isolated layer "${targetLayer}".`],
         };
@@ -3153,8 +3162,15 @@ function startCommandInner(
       };
 
     case 'HATCH': {
+      // Trace closed boundaries formed by selected loose curves (2+ arcs, slots, lines, spline/ellipse arcs)
+      // reusing the same planar tracer as click-inside HATCH (hatch-halvbuer-01).
+      const gapTol = doc.settings.hatchGapTolerance ?? 0;
+      const openCurves = selEntities.filter((e) => OPEN_CURVE_TYPES.has(e.type) && !extractClosedLoop(e));
+      const loose = openCurves.length >= 2
+        ? extractLooseClosedLoops(openCurves, doc, gapTol)
+        : { loops: [] as Point2D[][], usedEntityIds: new Set<string>() };
       // Picked lines and curves that enclose nothing are not filled: say so with their count (hatch-to-buer-01).
-      const openPicked = selEntities.filter((e) => OPEN_CURVE_TYPES.has(e.type) && !extractClosedLoop(e)).length;
+      const openPicked = openCurves.filter((e) => !loose.usedEntityIds.has(e.id)).length;
       const openNote = openPicked > 0
         ? [historyLineCount(openPicked, 'HATCH: 1 picked object is not a closed boundary and was not filled.',
           'HATCH: {count} picked objects are not closed boundaries and were not filled.')]
@@ -3162,6 +3178,7 @@ function startCommandInner(
       const regionLoops = selEntities.flatMap((e) => e.type === 'region' ? e.loops.filter((loop) => loop.length >= 3) : []);
       let selLoops: Point2D[][] = [];
       let assocIds: (string | null)[] = [];
+      let assocLoopGroups: (string[] | null)[] = [];
       if (regionLoops.length > 0) {
         // Resolve holes, retained boundaries and differences in circular sampling as for other fills.
         const loops = normalizeFillLoops(groupSelectedFillAreas(selEntities).flat());
@@ -3172,18 +3189,45 @@ function startCommandInner(
           const source = sources[i];
           return source !== null && !regionLoops.some((boundary) => sameLoop(boundary, loop)) ? source : null;
         });
+        assocLoopGroups = loops.map((loop, i) =>
+          assocIds[i] === null && !regionLoops.some((boundary) => sameLoop(boundary, loop))
+            ? (getTracedLoopSourceIds(loop) ?? null)
+            : null,
+        );
         selLoops = loops.map((loop) => loop.map((point) => ({ ...point })));
       } else {
+        const singleByLoop = new Map<Point2D[], string>();
+        const groupByLoop = new Map<Point2D[], string[]>();
+        const rawLoops: Point2D[][] = [];
         for (const e of selEntities) {
           const loop = extractClosedLoop(e);
           if (loop) {
-            selLoops.push(loop);
-            assocIds.push(e.id);
+            rawLoops.push(loop);
+            singleByLoop.set(loop, e.id);
           }
+        }
+        for (const loop of loose.loops) {
+          rawLoops.push(loop);
+          const group = getTracedLoopSourceIds(loop);
+          if (group) groupByLoop.set(loop, group);
+        }
+        if (loose.loops.length > 0 && rawLoops.length > 1) {
+          const normalized = normalizeFillLoops(rawLoops);
+          // Keep outer loop first so area, exports, and associative tracking stay aligned.
+          const ordered = [...normalized].sort((a, b) => Math.abs(polygonArea(b)) - Math.abs(polygonArea(a)));
+          selLoops = ordered;
+          assocIds = ordered.map((l) => singleByLoop.get(l) ?? null);
+          assocLoopGroups = ordered.map((l) => (singleByLoop.has(l) ? null : (groupByLoop.get(l) ?? null)));
+        } else {
+          selLoops = rawLoops;
+          assocIds = rawLoops.map((l) => singleByLoop.get(l) ?? null);
+          assocLoopGroups = rawLoops.map((l) => (singleByLoop.has(l) ? null : (groupByLoop.get(l) ?? null)));
         }
       }
       if (selLoops.length > 0) {
-        const hasAnyAssoc = assocIds.some((id) => id !== null);
+        const hasAnySingleAssoc = assocIds.some((id) => id !== null);
+        const hasAnyGroupAssoc = assocLoopGroups.some((g) => g !== null && g.length > 0);
+        const hasAnyAssoc = hasAnySingleAssoc || hasAnyGroupAssoc;
         const byId = new Map(selEntities.map((e) => [e.id, e] as const));
         // Exact area per loop (area-polylinjebuer-01): from its source curve, or carried over from a selected region.
         const exactLoops = exactFillLoopTags(
@@ -3199,7 +3243,8 @@ function startCommandInner(
           pattern: doc.settings.hatchPattern,
           scale: doc.settings.hatchScale,
           angle: doc.settings.hatchAngle + ucsRotationDeg(doc.ucs),
-          ...(hasAnyAssoc ? { associativeIds: assocIds } : {}),
+          ...(hasAnySingleAssoc ? { associativeIds: assocIds } : {}),
+          ...(hasAnyGroupAssoc ? { associativeLoopGroups: assocLoopGroups } : {}),
           ...(exactLoops ? { exactLoops } : {}),
         };
         return {
@@ -6088,7 +6133,10 @@ function handleCommandPointInner(
       }
       const loops = detected.loops;
       const assocIds: (string | null)[] = detected.associativeIds;
-      const hasAnyAssoc = assocIds.some((id) => id !== null);
+      const assocLoopGroups = detected.associativeLoopGroups;
+      const hasAnySingleAssoc = assocIds.some((id) => id !== null);
+      const hasAnyGroupAssoc = Boolean(assocLoopGroups?.some((g) => g !== null && g.length > 0));
+      const hasAnyAssoc = hasAnySingleAssoc || hasAnyGroupAssoc;
       const customPatName = state.pendingText;
       const ent: CadEntity = {
         ...base(),
@@ -6099,7 +6147,8 @@ function handleCommandPointInner(
         angle: doc.settings.hatchAngle + ucsRotationDeg(doc.ucs),
         islandMode,
         ...(customPatName ? { customPatternName: customPatName } : {}),
-        ...(hasAnyAssoc ? { associativeIds: assocIds } : {}),
+        ...(hasAnySingleAssoc ? { associativeIds: assocIds } : {}),
+        ...(hasAnyGroupAssoc ? { associativeLoopGroups: assocLoopGroups } : {}),
         ...(detected.exactLoops ? { exactLoops: detected.exactLoops } : {}),
       };
       return {
@@ -7920,7 +7969,7 @@ function handleCommandPointInner(
         return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'DIMORDINATE Specify leader endpoint (horizontal=Y, vertical=X):' } };
       }
       const dimLayer = newDimLayer(doc, state.name);
-      const rawDim: DimensionEntity = {
+      const baseDim: DimensionEntity = {
         ...base(),
         layer: dimLayer.layer,
         type: 'dimension',
@@ -7930,6 +7979,10 @@ function handleCommandPointInner(
         textPos: worldPt,
         ...ordinateUcsFrame(doc),
         ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
+      };
+      const rawDim: DimensionEntity = {
+        ...baseDim,
+        ordinateAxis: ordinateMeasurement(baseDim).isY ? 'y' : 'x',
       };
       const ent = bindDimensionAssociations(rawDim, doc, 1e-2);
       return {
