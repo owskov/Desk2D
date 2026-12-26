@@ -103,6 +103,7 @@ import { useUiI18n } from './UiLanguageContext';
 import { withoutNestRun, type NestAgainRequest } from '../libs/cam/nestAgain';
 import { isKerfToolpath, nestSourceIds, withoutSourcesAndKerf } from '../libs/cam/kerfSources';
 import { camNestAgainNoteText } from './camStudioText';
+import { earlierNestParts, isEarlierNestSheetFile } from '../libs/cam/nestEarlierSheets';
 
 export interface NestingOpenTabOption {
   id: string;
@@ -644,10 +645,17 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     }
     return { composite: comp, suspects: found };
   }, [doc, baseEntityIds, includeBaseDoc, externalSources, groupHoles, autoChain, bridgeTol, resolveBlocks, excludeNonCutting, suspectState, layerChoices]);
+  // Parts of an open tab that an earlier nesting already laid out (a sheet file, or a nested sheet saved without its
+  // tags) start unticked, so they are not cut twice (nesting-pladerest K2).
+  const earlierNestByPart = useMemo(() => earlierNestParts(composite.parts, externalSources), [composite.parts, externalSources]);
   // A sure title block inside a block that also holds real parts cannot be left out by id: its row starts unticked.
   const defaultOffParts = useMemo(
-    () => new Set(suspects.filter((x) => x.outerIds.length === 0 && suspectState(x) === 'left-out').map((x) => x.partId)),
-    [suspects, suspectState],
+    () =>
+      new Set([
+        ...suspects.filter((x) => x.outerIds.length === 0 && suspectState(x) === 'left-out').map((x) => x.partId),
+        ...earlierNestByPart.keys(),
+      ]),
+    [earlierNestByPart, suspects, suspectState],
   );
 
   // The geometry that feeds the parts: every visible line, arc, circle and polyline of the drawing in scope.
@@ -1319,8 +1327,21 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       return [...prev, ...added];
     });
     setScope((prev) => resolveScopeAfterExternalAdd(prev, doc.entities.length));
-    setStatusMsg(`Added ${importableOpenTabs.length} open tab(s) to Nesting Studio.`);
-  }, [doc.entities.length, importableOpenTabs]);
+    const added = importableOpenTabs.length;
+    const sheetFiles = importableOpenTabs.filter((t) => isEarlierNestSheetFile({ fileName: t.title || t.doc.name || '', doc: t.doc })).length;
+    setStatusMsg(
+      [
+        added === 1 ? __tr('Added 1 open tab.', 'nestTabs') : __trFmt('Added {count} open tabs.', { count: added }, 'nestTabs'),
+        sheetFiles === 0
+          ? ''
+          : sheetFiles === 1
+            ? __tr('1 of them is a sheet file of an earlier nesting: its parts start unticked.', 'nestTabs')
+            : __trFmt('{count} of them are sheet files of an earlier nesting: their parts start unticked.', { count: sheetFiles }, 'nestTabs'),
+      ]
+        .filter(Boolean)
+        .join(' '),
+    );
+  }, [doc.entities.length, importableOpenTabs, __tr, __trFmt]);
 
   const handleRemoveExternalSource = useCallback((sourceId: string) => {
     setExternalSources((prev) => {
@@ -1410,6 +1431,20 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     const { files, skippedDirectories } = extractDroppedFiles(e.dataTransfer);
     void addPartFiles(files, skippedDirectories);
   };
+
+  // Open tabs whose parts an earlier nesting already laid out, while those parts are still unticked: say why.
+  const earlierNestOffSources = useMemo(() => {
+    const bySource = new Map<string, { sourceId: string; fileName: string; sheetFile: boolean; count: number }>();
+    for (const [partId, reason] of earlierNestByPart) {
+      if (isPartOn(partId)) continue;
+      const meta = composite.partMetaById.get(partId);
+      if (!meta) continue;
+      const row = bySource.get(meta.sourceId) ?? { sourceId: meta.sourceId, fileName: meta.sourceName, sheetFile: reason === 'sheet-file', count: 0 };
+      row.count++;
+      bySource.set(meta.sourceId, row);
+    }
+    return [...bySource.values()];
+  }, [composite.partMetaById, earlierNestByPart, isPartOn]);
 
   // Detect any loaded external files that yielded 0 nestable closed contours
   const zeroPartExternalSources = useMemo(
@@ -3689,12 +3724,27 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             )}
 
             {/* Import Warnings / Zero-Contour External File Diagnostics */}
-            {(importNotices.length > 0 || zeroPartExternalSources.length > 0) && (
+            {(importNotices.length > 0 || zeroPartExternalSources.length > 0 || earlierNestOffSources.length > 0) && (
               <div className="nest-import-banner" data-testid="nest-import-banner" role="alert">
                 <div className="nest-import-banner-list">
                   {importNotices.map((n) => (
                     <div key={n.id} className={`nest-notice-line ${n.level}`}>
                       {n.text}
+                    </div>
+                  ))}
+                  {earlierNestOffSources.map((src) => (
+                    <div key={`earlier-${src.sourceId}`} className="nest-notice-line warn" data-testid="nest-earlier-nest-note">
+                      <span>
+                        <strong>{src.fileName}</strong>
+                        {': '}
+                        {src.sheetFile
+                          ? src.count === 1
+                            ? __tr('a sheet file of an earlier nesting. Its part starts unticked, so it is not cut twice. Tick it to nest it anyway.', 'nestTabs')
+                            : __trFmt('a sheet file of an earlier nesting. Its {count} parts start unticked, so they are not cut twice. Tick a part to nest it anyway.', { count: src.count }, 'nestTabs')
+                          : src.count === 1
+                            ? __tr('1 part lies on a sheet of an earlier nesting and starts unticked, so it is not cut twice. Tick it to nest it anyway.', 'nestTabs')
+                            : __trFmt('{count} parts lie on a sheet of an earlier nesting and start unticked, so they are not cut twice. Tick a part to nest it anyway.', { count: src.count }, 'nestTabs')}
+                      </span>
                     </div>
                   ))}
                   {zeroPartExternalSources.map((src) => {
@@ -4032,6 +4082,19 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                           : suspectByPart.get(part.id)!.kind === 'marking'
                                             ? __tr('bend or marking layer', 'nestPrep')
                                             : __tr('title block?', 'nestPrep')}
+                                      </span>
+                                    )}
+                                    {earlierNestByPart.has(part.id) && (
+                                      <span
+                                        className="nest-tag warn"
+                                        data-testid="nest-part-earlier-nest-tag"
+                                        title={
+                                          earlierNestByPart.get(part.id) === 'sheet-file'
+                                            ? __tr('From a sheet file of an earlier nesting: it starts unticked, so it is not cut twice.', 'nestTabs')
+                                            : __tr('On a sheet of an earlier nesting: it starts unticked, so it is not cut twice.', 'nestTabs')
+                                        }
+                                      >
+                                        {__tr('earlier nesting', 'nestTabs')}
                                       </span>
                                     )}
                                     {discsInOpenOutline.has(part.id) && (

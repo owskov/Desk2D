@@ -10907,5 +10907,16 @@
   "Laser-Heal: kerf-based action plan in Illustrator → Laser Studio — finds dust, gaps, micro-holes, double cuts, sharp corners and loose islands, then applies the fixes in one Undo step (LASERHEAL)": "Laser-Heal: kerf-based action plan in Illustrator → Laser Studio — finds dust, gaps, micro-holes, double cuts, sharp corners and loose islands, then applies the fixes in one Undo step (LASERHEAL)",
   "Laser-Heal: click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.": "Laser-Heal: click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.",
   "cmdDesc::Preview: open Illustrator → Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)": "Preview: open Illustrator → Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)",
-  "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again."
+  "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.",
+  "nestTabs::Added 1 open tab.": "Added 1 open tab.",
+  "nestTabs::Added {count} open tabs.": "Added {count} open tabs.",
+  "nestTabs::1 of them is a sheet file of an earlier nesting: its parts start unticked.": "1 of them is a sheet file of an earlier nesting: its parts start unticked.",
+  "nestTabs::{count} of them are sheet files of an earlier nesting: their parts start unticked.": "{count} of them are sheet files of an earlier nesting: their parts start unticked.",
+  "nestTabs::a sheet file of an earlier nesting. Its part starts unticked, so it is not cut twice. Tick it to nest it anyway.": "a sheet file of an earlier nesting. Its part starts unticked, so it is not cut twice. Tick it to nest it anyway.",
+  "nestTabs::a sheet file of an earlier nesting. Its {count} parts start unticked, so they are not cut twice. Tick a part to nest it anyway.": "a sheet file of an earlier nesting. Its {count} parts start unticked, so they are not cut twice. Tick a part to nest it anyway.",
+  "nestTabs::1 part lies on a sheet of an earlier nesting and starts unticked, so it is not cut twice. Tick it to nest it anyway.": "1 part lies on a sheet of an earlier nesting and starts unticked, so it is not cut twice. Tick it to nest it anyway.",
+  "nestTabs::{count} parts lie on a sheet of an earlier nesting and start unticked, so they are not cut twice. Tick a part to nest it anyway.": "{count} parts lie on a sheet of an earlier nesting and start unticked, so they are not cut twice. Tick a part to nest it anyway.",
+  "nestTabs::From a sheet file of an earlier nesting: it starts unticked, so it is not cut twice.": "From a sheet file of an earlier nesting: it starts unticked, so it is not cut twice.",
+  "nestTabs::On a sheet of an earlier nesting: it starts unticked, so it is not cut twice.": "On a sheet of an earlier nesting: it starts unticked, so it is not cut twice.",
+  "nestTabs::earlier nesting": "earlier nesting"
 }

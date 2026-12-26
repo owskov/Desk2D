@@ -120,6 +120,15 @@ function parseExternalSourceIdFromEntityId(entityId: string): string | null {
   return entityId.slice(EXT_ENTITY_PREFIX.length, secondColon);
 }
 
+/** The open tab or file a composite entity came from, and its index in that source's entities. */
+export function externalEntityRef(entityId: string): { sourceId: string; index: number } | null {
+  const sourceId = parseExternalSourceIdFromEntityId(entityId);
+  if (!sourceId) return null;
+  const rest = entityId.slice(EXT_ENTITY_PREFIX.length + sourceId.length + 1);
+  const index = Number.parseInt(rest, 10);
+  return Number.isInteger(index) && index >= 0 ? { sourceId, index } : null;
+}
+
 function remapBlockNamesInEntity(ent: CadEntity, blockMap: ReadonlyMap<string, string>): CadEntity {
   if (ent.type === 'insert') {
     const mapped = blockMap.get(ent.blockName);

@@ -10975,5 +10975,16 @@
   "Laser-Heal: kerf-based action plan in Illustrator → Laser Studio — finds dust, gaps, micro-holes, double cuts, sharp corners and loose islands, then applies the fixes in one Undo step (LASERHEAL)": "Laser-Heal：Illustrator → 激光工作室中基于切缝宽度的处理计划——查找碎屑、间隙、微孔、重复切割、尖角和松散的岛，然后以一步撤销应用修复（LASERHEAL）",
   "Laser-Heal: click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.": "Laser-Heal：点击“输出” → Laser-Heal（位于“导出 DXF”下方），打开 Illustrator → 激光工作室中基于切缝宽度的处理计划。",
   "cmdDesc::Preview: open Illustrator → Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)": "Preview：打开 Illustrator → 激光工作室，按切缝宽度（kerf）显示 Laser-Heal 行动方案——灰尘、缺口、微孔、重复切割、尖角、曲线、窄缝和镂空桥——然后“将方案应用到图纸”（一步撤销）",
-  "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "你在分析完成前停止了它——没有任何更改。点击“{v0}”重新分析该文件。"
+  "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "你在分析完成前停止了它——没有任何更改。点击“{v0}”重新分析该文件。",
+  "nestTabs::Added 1 open tab.": "已添加 1 个打开的标签页。",
+  "nestTabs::Added {count} open tabs.": "已添加 {count} 个打开的标签页。",
+  "nestTabs::1 of them is a sheet file of an earlier nesting: its parts start unticked.": "其中 1 个是之前排样导出的板材文件：其零件默认未勾选。",
+  "nestTabs::{count} of them are sheet files of an earlier nesting: their parts start unticked.": "其中 {count} 个是之前排样导出的板材文件：其零件默认未勾选。",
+  "nestTabs::a sheet file of an earlier nesting. Its part starts unticked, so it is not cut twice. Tick it to nest it anyway.": "之前排样导出的板材文件。其零件默认未勾选，以免被切割两次。如仍要排样，请勾选它。",
+  "nestTabs::a sheet file of an earlier nesting. Its {count} parts start unticked, so they are not cut twice. Tick a part to nest it anyway.": "之前排样导出的板材文件。其 {count} 个零件默认未勾选，以免被切割两次。如仍要排样，请勾选相应零件。",
+  "nestTabs::1 part lies on a sheet of an earlier nesting and starts unticked, so it is not cut twice. Tick it to nest it anyway.": "1 个零件位于之前排样的板材上，默认未勾选，以免被切割两次。如仍要排样，请勾选它。",
+  "nestTabs::{count} parts lie on a sheet of an earlier nesting and start unticked, so they are not cut twice. Tick a part to nest it anyway.": "{count} 个零件位于之前排样的板材上，默认未勾选，以免被切割两次。如仍要排样，请勾选相应零件。",
+  "nestTabs::From a sheet file of an earlier nesting: it starts unticked, so it is not cut twice.": "来自之前排样导出的板材文件：默认未勾选，以免被切割两次。",
+  "nestTabs::On a sheet of an earlier nesting: it starts unticked, so it is not cut twice.": "位于之前排样的板材上：默认未勾选，以免被切割两次。",
+  "nestTabs::earlier nesting": "之前的排样"
 }

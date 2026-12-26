@@ -104,6 +104,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- 2D Nesting: From open tabs no longer nests the parts of an earlier nesting again. A sheet file from the Nesting Studio (by its file name, sheet edge or labels), and the parts on the sheets of a nested drawing saved without its nest data, come in unticked. The list marks them "earlier nesting" and says why, so they are not cut twice; tick a part to nest it anyway.
 - A sheet file from 2D Nesting can be opened and cut again without cutting its sheet edge or labels. The NEST_SHEET and NEST_LABELS layers are reference only: Laser Studio, Laser Clean, CNC and 2D Nesting leave them out, and the PDF does not print them.
 - Dashed symbols in DWG files stay dashed. When a block copy has a linetype such as DASHED, the lines in the block that take their linetype from the block (ByBlock) now open dashed from DWG files saved in 2000 format or newer, as they already did from DXF. Lines set to Continuous on a dashed layer now open solid. PDF, DXF and DWG made from the drawing keep both. Drawings without such lines open as before.
 - Laser Clean cuts each edge once. A line or arc that lies partly on top of another cut is cut back to the part that is not cut yet, also on arcs and polylines; the shape of the part stays the same and a closed contour stays closed. Loose stubs with a free end no longer than the join tolerance are removed, but small holes and short pieces that are part of the contour stay. Cut, engraving, bend and notes layers are never merged.
