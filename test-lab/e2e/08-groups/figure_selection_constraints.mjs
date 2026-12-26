@@ -273,9 +273,10 @@ export default {
           assert(same(corners(await poly()), [[0, 0], [160, 0], [160, 100], [0, 100]]), `Expected 160x100, got ${JSON.stringify(corners(await poly()))}`);
 
           // Rejected 2nd click in DCVERT (click left edge, then inside circle, then type Hoejde/2) -> must NOT bend plate!
+          // Inside the R15 circle, away from its centre and its rim: a click on the centre itself picks the hole's centre.
           await ribbon('DCVERT');
           await clickWorld(0, 50);
-          await clickWorld(60, 40);
+          await clickWorld(66, 44);
           await typeValue('Hoejde/2');
           await escapeAll();
           assert((await cons()).length === 3, `Rejected 2nd click must add 0 rules, got ${(await cons()).length}`);
