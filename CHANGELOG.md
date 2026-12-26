@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Dimensions on the offline review page use the app language’s decimal mark unless the dimension or style specifies one.
 - Review instructions use neutral wording and the same Save label as the offline page.
 - Review Trace controls and comment counts follow the app language.
 - Saving comments also saves a note still being typed.

@@ -2,7 +2,7 @@
 // FR-043: Offline Shareable HTML Redline Viewer (True CAD World Coords via SVG CTM)
 // ============================================================================
 import { Point2D, pt } from '@geom/index';
-import { CadDocument, CadEntity, createId, makeBaseProps, TraceOverlay } from '@core/index';
+import { CadDocument, CadEntity, type DimStyle, createId, makeBaseProps, TraceOverlay } from '@core/index';
 import { exportDocumentToSvg } from '@export/index';
 
 export interface RedlinePayload {
@@ -130,8 +130,16 @@ const REVIEW_MARKUP_LAYER = '__DESK2D_REVIEW_MARKUP__';
 
 // Strip the source overlays and custom SVG metadata before rendering. Only the
 // exact objects picked for this export may enter the offline page.
-function reviewDrawing(source: CadDocument, selected?: ReadonlySet<CadEntity>): CadDocument {
-  const doc = { ...source, traces: [], activeTraceId: null, customProperties: {} };
+function reviewDrawing(source: CadDocument, lang: string | null, selected?: ReadonlySet<CadEntity>): CadDocument {
+  // Localize generated dimension labels only. Coordinates, user text and
+  // explicit style/entity separators must retain their original meaning.
+  const comma = lang && (1.5).toLocaleString(lang).includes(',');
+  const forPage = (style: DimStyle): DimStyle => comma && !style.decimalSeparator
+    ? { ...style, decimalSeparator: ',' } : style;
+  const doc = {
+    ...source, traces: [], activeTraceId: null, customProperties: {},
+    dimStyle: forPage(source.dimStyle), dimStyles: source.dimStyles?.map(forPage),
+  };
   if (!selected?.size) return doc;
   const extra: CadEntity[] = [];
   for (const tr of source.traces ?? []) {
@@ -160,7 +168,7 @@ export function exportShareableRedlineHtml(doc: CadDocument, title?: string, lan
   const pageTitle = escapeHtml(VIEWER_TEXTS[fixedLang ?? 'en'].title);
   const safeDrawingId = doc.id.replace(/[^a-zA-Z0-9_-]/g, '');
   // Strip XML prolog for valid HTML5 inline SVG
-  const rawSvg = exportDocumentToSvg(reviewDrawing(doc, selected), { theme: 'dark', background: true, monochrome: false, underlays: true });
+  const rawSvg = exportDocumentToSvg(reviewDrawing(doc, fixedLang, selected), { theme: 'dark', background: true, monochrome: false, underlays: true });
   const svg = rawSvg.replace(/^\s*<\?xml[\s\S]*?\?>\s*/i, '');
   const cfg = {
     texts: VIEWER_TEXTS,

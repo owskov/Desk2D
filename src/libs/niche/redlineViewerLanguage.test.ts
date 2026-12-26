@@ -131,3 +131,28 @@ it('gives gender-neutral handoff instructions with the actual save label', async
     expect(shown, code).toContain('IMPORTREDLINES');
   }
 });
+
+it.each(['mm', 'in'] as const)('uses the app decimal mark unless the style or dimension sets one (%s, with sheet)', units => {
+  const doc = createBlankDocument('part', units);
+  expect(doc.layouts.length).toBeGreaterThan(0);
+  doc.activeSpace = doc.layouts[0].id;
+  doc.dimStyle = { ...doc.dimStyle, precision: 2, unitFormat: 2 };
+  doc.dimStyles = [{ ...doc.dimStyle, name: 'part' }];
+  const dim = {
+    ...makeBaseProps(doc), type: 'dimension' as const, id: 'd1', dimType: 'linear' as const,
+    p1: { x: 0, y: 0 }, p2: { x: 12.5, y: 0 }, textPos: { x: 6, y: 5 },
+  };
+  doc.entities = [dim];
+  const svg = (lang: string) => exportShareableRedlineHtml(doc, doc.name, lang).split('</svg>')[0];
+  expect(svg('da')).toContain('>12,50<');
+  expect(svg('en')).toContain('>12.50<');
+  doc.entities = [{ ...dim, styleName: 'part' }];
+  expect(svg('de')).toContain('>12,50<');
+  doc.dimStyles[0].decimalSeparator = '.';
+  expect(svg('da')).toContain('>12.50<');
+  doc.dimStyles[0].decimalSeparator = ',';
+  expect(svg('en')).toContain('>12,50<');
+  doc.entities = [{ ...dim, styleName: 'part', styleOverrides: { decimalSeparator: '.' } }];
+  expect(svg('da')).toContain('>12.50<');
+  expect(doc.dimStyle.decimalSeparator).toBeUndefined();
+});
