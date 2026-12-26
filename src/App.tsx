@@ -3667,9 +3667,16 @@ export const App: React.FC = () => {
     if (dialog === 'mtext' || dialog === 'block' || dialog === 'hatch') setDialog(null);
     setBlockCreateDraft(null);
     setMtextDraft(null);
+    const plotPick = plotWindowReturnRef.current;
     plotWindowReturnRef.current = null;
+    if (plotPick && plotPick.returnSpace !== 'model') {
+      // A window pick temporarily showed Model. Restore the original sheet on its own tab.
+      setTabs(prev => prev.map(tab => tab.tabId === plotPick.tabId && tab.doc.layouts.some(l => l.id === plotPick.returnSpace)
+        ? { ...tab, doc: { ...tab.doc, activeSpace: plotPick.returnSpace } }
+        : tab));
+    }
     cliActions.current?.clear();
-  }, [currentTab.tabId, toolPanel, closeToolPanel, dialog]);
+  }, [currentTab.tabId, toolPanel, closeToolPanel, dialog, setTabs]);
 
   const runInCommandUndo = useCallback(
     (res: CommandActionResult, onOutcome?: (outcome: 'ok' | 'empty' | 'blocked_trace') => void) => {
@@ -3736,7 +3743,7 @@ export const App: React.FC = () => {
       } else {
         endUxPick(activeCommand.mode);
         const name = activeCommand.mode?.split('-')[0].toUpperCase();
-        appendLogs([`${name}: Undid last step.`]);
+        appendLogs([historyLine('{cmd}: Undid last step.', { cmd: name ?? 'PLOT' })]);
         onOutcome?.('ok');
       }
       return;

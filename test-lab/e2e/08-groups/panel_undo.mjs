@@ -3,7 +3,7 @@ import { selectLanguage } from '../select-language.mjs';
 export default {
   id: 'panel_undo',
   title: 'Undo in a panel or a text draft never reaches an earlier drawing edit',
-  commands: ['ARRAY', 'ARRAYEDIT', 'HATCH', 'TEXT', 'MTEXT', 'ARCTEXT', 'UNDO'],
+  commands: ['ARRAY', 'ARRAYEDIT', 'HATCH', 'TEXT', 'MTEXT', 'ARCTEXT', 'PLOT', 'UNDO'],
   async run(ctx) {
     const { assert, submitCli, recordStep, waitRaf, getActiveDoc } = ctx;
     for (const lang of ['en', 'da', 'de']) {
@@ -99,6 +99,54 @@ export default {
           await page.keyboard.press('Escape');
           await intact();
           return 'HATCH settings restored';
+        });
+        await recordStep(lang + ' PLOT', 'Toggle the title block, Ctrl+Z, Esc, reopen', 'Keep the earlier title block choice', async () => {
+          await cli('PLOT');
+          const box = page.getByTestId('plot-title-block');
+          const before = await box.isChecked();
+          await box.click();
+          await box.press('Control+z');
+          await waitRaf(page);
+          assert(await box.isChecked() === before, 'Restore title block in Plot');
+          await page.keyboard.press('Escape');
+          await cli('PLOT');
+          assert(await box.isChecked() === before, 'Reopening must not bring back the undone title block');
+          await page.getByTestId('plot-area-pick-window').click();
+          await waitRaf(page);
+          const first = await ctx.worldToPagePoint(page, 40, 40);
+          await page.mouse.click(first.x, first.y);
+          await waitRaf(page);
+          assert((await summary()).activeCommand?.step === 1, 'Expected first plot corner');
+          await cli('U');
+          assert((await summary()).activeCommand?.step === 0, 'Undo only first plot corner');
+          await undo.click();
+          await box.waitFor();
+          await page.keyboard.press('Escape');
+          await intact();
+          await page.locator('.space-tabs .space-tab').nth(1).click();
+          await waitRaf(page);
+          const sheet = (await getActiveDoc(page)).activeSpace;
+          assert(sheet !== 'model', 'Expected a paper tab');
+          await cli('PLOT');
+          await page.getByTestId('plot-area-pick-window').click();
+          await waitRaf(page);
+          assert((await getActiveDoc(page)).activeSpace === 'model', 'Pick the window in Model');
+          await cli('U');
+          await box.waitFor();
+          await page.keyboard.press('Escape');
+          await waitRaf(page);
+          assert((await getActiveDoc(page)).activeSpace === sheet, 'U returns to the original sheet');
+          await cli('PLOT');
+          await page.getByTestId('plot-area-pick-window').click();
+          const sourceTab = await page.locator('.doc-tab.active').elementHandle();
+          await page.locator('.cad-doc-tabs-actions .doc-tab-add').first().click();
+          await sourceTab.click();
+          await waitRaf(page);
+          assert(!(await summary()).activeCommand && (await getActiveDoc(page)).activeSpace === sheet,
+            'No unfinished window pick or Model view after changing drawings');
+          await page.getByTestId('space-tab-model').click();
+          await waitRaf(page);
+          return 'Plot title choice and corner restored';
         });
         await recordStep(lang + ' ARRAYEDIT', 'Create, edit, U, Undo, Escape, Undo', 'Only the last Undo removes copies', async () => {
           await cli('SELECTALL', 'ARRAY');

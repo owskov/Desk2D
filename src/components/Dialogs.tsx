@@ -1,3 +1,4 @@
+import { usePlotTitleBlock } from './usePlotTitleBlock';
 import { usePanelState } from './panelUndo';
 import { ProgressSettings } from './ProgressSettings';
 import { progress as trackActivity } from '@core/progressMetrics';
@@ -1048,6 +1049,7 @@ const PlotModal: React.FC<{
     doc.layouts.find((l) => l.id === doc.activeSpace) ?? paperLayoutsForPublishing(doc)[0];
   // No sheets, or an auto sheet nobody set up: Desk2D's title block is only a default there, not the user's choice.
   const tbDefault = titleBlockIsDefault(doc, initial);
+  const [modelTitleBlock, setModelTitleBlock] = usePlotTitleBlock(memory);
   // The other sheets a PDF of all sheets prints (Publish PDF, Export All as PDF), by colour (ark-sorthvid-standard).
   const otherPrintedSheets = useMemo(() => defaultPublishLayouts(doc.layouts).filter((l) => l.id !== initial.id), [doc.layouts, initial.id]);
   // The drawing's own title block (Desk2D's, a block with attributes, lines and text, or the sheet's own band).
@@ -1070,7 +1072,7 @@ const PlotModal: React.FC<{
     };
     // There, the drawing's own title block turns Desk2D's off (imported sheets got the same rule when read).
     if (tbDefault) {
-      const chosen = memory?.modelTitleBlock();
+      const chosen = modelTitleBlock;
       if (chosen !== undefined) c.showTitleBlock = chosen;
       else if (ownTitle.status === 'found') c.showTitleBlock = false;
     }
@@ -1083,7 +1085,7 @@ const PlotModal: React.FC<{
     const c = freshCfg();
     if (!recall) return c;
     const restored = { ...c, ...recall.choices.fields };
-    if (tbDefault && memory?.modelTitleBlock() !== undefined) restored.showTitleBlock = c.showTitleBlock;
+    if (tbDefault && modelTitleBlock !== undefined) restored.showTitleBlock = c.showTitleBlock;
     if (initialTiled) restored.tiledPrint = true;
     return restored;
   });
@@ -1787,7 +1789,7 @@ const PlotModal: React.FC<{
                 onChange={(e) => {
                   setCfg({ ...cfg, showTitleBlock: e.target.checked });
                   // On a default page Publish PDF shows the same choice.
-                  if (tbDefault) memory?.setModelTitleBlock(e.target.checked);
+                  if (tbDefault) setModelTitleBlock(e.target.checked);
                 }}
               />
               {tr("Include Engineering Title Block")}

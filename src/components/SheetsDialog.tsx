@@ -1,3 +1,4 @@
+import { usePlotTitleBlock } from './usePlotTitleBlock';
 import { usePanelState } from './panelUndo';
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
@@ -267,7 +268,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const [publishName, setPublishName] = useState(sanitizeFileBase(drawingBaseName(publishDoc.name)));
   const [publishLayers, setPublishLayers] = usePanelState(true);
   // Model only: the page is not a saved sheet, so the choice lives in the dialog (like Plot without sheets).
-  const [modelTitleBlock, setModelTitleBlock] = usePanelState<boolean | null>(() => plotMemory?.modelTitleBlock() ?? null);
+  const [modelTitleBlock, setModelTitleBlock] = usePlotTitleBlock(plotMemory);
   const [publishResult, setPublishResult] = useState<string | null>(null);
   // After NEST: Publish offers the sheets only like Export DXF and starts on it (nest-eksport-rest User Test R1 B2).
   const nestInfo = useMemo(() => inspectNestExport(sourceDoc), [sourceDoc]);
@@ -442,13 +443,11 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const setPublishTitleBlock = (on: boolean) => {
     if (modelOnly) {
       setModelTitleBlock(on);
-      plotMemory?.setModelTitleBlock(on);
       return;
     }
     const ids = new Set(selectedSheetIds);
     if (selectedSheets.some(isPristineDefaultLayout)) {
       setModelTitleBlock(on);
-      plotMemory?.setModelTitleBlock(on);
     }
     onCommitDoc((d) => ({ ...d, layouts: d.layouts.map((l) => (ids.has(l.id) ? { ...l, showTitleBlock: on } : l)) }), true);
   };
