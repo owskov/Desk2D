@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "14fe7133a2809c323a0467159ec0262237e15184c48c9c6ee21f169259ebe05a",
-    "featureRegistry.ts": "1a850080290521928cce15ae20a45e6d7511456df941a50928199d7e47a37587"
+    "commands.ts": "7cbba5cd964c7da24a0da00013c49244faeca5d0d0d0f5d10a0e7bdf245458fb",
+    "featureRegistry.ts": "740d3a7cc0fcd3f5e8d73178cd3d508e684f2c6f6a982f483c8ab7731c008e65"
   },
   "cleanGroups": [
     {
@@ -21,10 +21,8 @@
     },
     {
       "id": "nesting_remnant",
-      "graduated": false,
-      "previewCommands": [
-        "NESTREMNANT"
-      ]
+      "graduated": true,
+      "previewCommands": []
     },
     {
       "id": "cam_nesting",
@@ -119,10 +117,8 @@
     },
     {
       "id": "dxf_laser_cleanup",
-      "graduated": false,
-      "previewCommands": [
-        "LASERCLEAN"
-      ]
+      "graduated": true,
+      "previewCommands": []
     },
     {
       "id": "ai_laser_studio",
@@ -170,7 +166,7 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T19:40:22.501Z",
+  "generatedAt": "2026-12-26T22:37:23.084Z",
   "totals": {
     "declared": 309,
     "v1Active": 306,
@@ -7939,7 +7935,7 @@
         "CAL2P",
         "POWERSCALE"
       ],
-      "label": "PowerScale",
+      "label": "Calibrate Scale",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,
@@ -8129,6 +8125,7 @@
     {
       "canonicalName": "FINGERBOX",
       "aliases": [
+        "BOX",
         "BOXGEN",
         "LASERBOX"
       ],

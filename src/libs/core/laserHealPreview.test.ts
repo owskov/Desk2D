@@ -108,7 +108,11 @@ describe('Laser-Heal Preview placement (bank-f-002-03)', () => {
     const coreText = [coreStudio!.title, coreStudio!.summary, ...coreStudio!.steps, ...(coreStudio!.tips ?? [])].join('\n');
     expect(coreText).not.toMatch(/Laser-Heal|LASERHEAL|Apply plan/i);
     expect(coreText).toMatch(/Apply to Drawing/);
+    expect(coreText).not.toMatch(/zero (fine )?detail/i);
+    expect(coreStudio!.summary).toContain('simplify curves');
     const preview = getVisibleHelpArticles(true);
+    const studio = preview.find((a) => a.id === 'ai-to-laser-studio')!;
+    expect(studio.tips?.join(' ')).toMatch(/Laser-Heal.*dust.*micro-holes.*SCORE.*Ctrl\+Z/);
     const heal = preview.find((a) => a.id === 'laser-heal');
     expect(heal?.relatedCommands).toContain('LASERHEAL');
     expect(heal?.steps.join(' ')).toMatch(/Show Preview \/ Experimental Features/);
@@ -129,6 +133,12 @@ describe('Laser-Heal Preview placement (bank-f-002-03)', () => {
       // The command description in F1 Help › Commands (LASERCLEAN next to it is translated too).
       expect(localizeCommandMeta(heal, lang as AppLanguage).description, lang).not.toBe(heal.description);
       // The Laser-Heal guide tells the reader to turn on Preview with the names the Settings dialog shows.
+      const studio = searchHelpContent('AILASER', COMMAND_CATALOG, true, lang as AppLanguage)
+        .articles.find(a => a.id === 'ai-to-laser-studio');
+      expect(studio?.tips?.join(' '), lang).toMatch(/Laser-Heal.*SCORE.*Ctrl\+Z/);
+      const core = searchHelpContent('AILASER', COMMAND_CATALOG, false, lang as AppLanguage)
+        .articles.find(a => a.id === 'ai-to-laser-studio');
+      expect(core?.tips?.join(' '), lang).not.toContain('Laser-Heal');
       const text = JSON.stringify(help[`../../locales/help/${lang}.json`]);
       const step = text.match(/"[^"]*LASERHEAL[^"]*"/g)?.find((t) => t.includes('Preview')) ?? '';
       expect(step, lang).toContain(`${cat['Settings']} → ${cat['Show Preview / Experimental Features']}`);

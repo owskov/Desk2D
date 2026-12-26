@@ -1,8 +1,8 @@
 import { usePanelState } from './panelUndo';
 /**
  * AILASER — "AI → Laser Studio": transform complex Adobe Illustrator (.ai), SVG, PDF, or
- * active Desk2D drawings into 100% laser-cut-ready multi-layer DXF/SVG files (CUT / SCORE /
- * ENGRAVE) without losing detail. Built on the shared BatchFileStudio (single file or batch).
+ * active Desk2D drawings into multi-layer DXF/SVG files (CUT / SCORE / ENGRAVE).
+ * Review the proposed changes before applying or exporting. Built on the shared BatchFileStudio (single file or batch).
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppLanguage, CadDocument } from '@core/index';
@@ -89,6 +89,11 @@ interface AiLaserItemResult {
   check: CutPathCheck;
   /** CNC / CAM kerf toolpaths cut instead of their outlines (ailaser-kerfbaner): Apply replaces both. */
   kerf?: { consumedIds: string[]; used: number };
+}
+
+// A successful deletion has no export geometry. Only a drawing row has originals to remove.
+function removesOnlyDust(res: AiLaserResult): boolean {
+  return res.allEntities.length === 0 && res.stats.dustRemoved > 0 && res.stats.dustRemoved === res.stats.inputEntities;
 }
 
 interface DrawingSourceData {
@@ -740,6 +745,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const initialSources = useMemo<BatchSource[]>(() => {
     if (doc.entities.length === 0) return [];
     const scope = selectedIds.size > 0 ? [...selectedIds].filter((id) => doc.entities.some((e) => e.id === id)) : null;
+    if (scope?.length === 0) return []; // A stale selection must never expand to the whole drawing.
     const label =
       scope && scope.length > 0
         ? trFmt("Selection ({v0}) — {v1}", { v0: scope.length, v1: doc.name }, uiLang)
@@ -1386,6 +1392,10 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       } else if (drawingChanged) {
         statusKind = 'err';
         status = tr("The drawing has changed since the studio read it (another file was applied, or it was edited). Close the studio and open Illustrator → Laser again to prepare the drawing as it is now.");
+      } else if (res && removesOnlyDust(res)) {
+        status = item.source.kind === 'custom'
+          ? trFmt("Dust strokes to remove: {v0}. Nothing will remain to cut or save.", { v0: res.stats.dustRemoved }, uiLang)
+          : trFmt("Dust strokes filtered out: {v0}. There is nothing to insert or save. The original file is unchanged.", { v0: res.stats.dustRemoved }, uiLang);
       } else if (res && res.allEntities.length === 0) {
         statusKind = 'err';
         status = tr("Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.");
@@ -1727,7 +1737,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         // With Laser-Heal (Preview) the plan's button is the one commit action (UX test R1: two buttons did the same).
         footerButton: !heal,
         canApply: (item) =>
-          Boolean(item.result && item.result.res.allEntities.length > 0) &&
+          Boolean(item.result && (item.result.res.allEntities.length > 0 ||
+            (heal && item.source.kind === 'custom' && removesOnlyDust(item.result.res)))) &&
           (item.source.kind !== 'custom' || (item.source.data as DrawingSourceData).doc.entities === docRef.current.entities),
         apply: (item, ctx) => {
           if (!item.result) return;

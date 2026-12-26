@@ -1,5 +1,5 @@
 /**
- * NESTREMNANT (Preview): pick a closed outline on the canvas as the remnant sheet for 2D Nesting.
+ * NESTREMNANT: pick a closed outline on the canvas as the remnant sheet for 2D Nesting.
  *
  * Noun-first: with objects selected, the largest selected closed contour is the remnant and the rest are parts.
  * Verb-first: with nothing selected, click the remnant's outline (or inside it); the Nesting Studio then opens

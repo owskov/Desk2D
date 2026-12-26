@@ -248,7 +248,7 @@ describe('scalePayloadForUnits: same real size for every kind of object', () => 
       camKerf: { sourceId: 's1', width: 0.2, sourceSig: 'x', pathSig: 'y', outer: true },
       camDogbone: { bitDiameter: 0.25, style: 'dogbone' },
       nestCopy: { run: 'r1', role: 'part', sheetBox: { x: 1, y: 2, w: 48, h: 96 } },
-      cutListMeta: { partName: 'Side', thickness: 0.75, grainAngleDeg: 90, quantity: 2 },
+      cutListMeta: { partName: 'Side', thickness: 0.75, grainAngleDeg: 90, quantity: 2, kerf: 0.006 },
     };
     const insWithMeta: InsertEntity = {
       ...base,
@@ -297,6 +297,7 @@ describe('scalePayloadForUnits: same real size for every kind of object', () => 
     expect(outLine.nestCopy!.sheetBox).toEqual({ x: 1 * k, y: 2 * k, w: 48 * k, h: 96 * k });
     expect(outLine.cutListMeta!.thickness).toBeCloseTo(0.75 * k, 9);
     expect(outLine.cutListMeta!.grainAngleDeg).toBe(90);
+    expect(outLine.cutListMeta!.kerf).toBeCloseTo(0.006 * k, 9);
 
     const outIns = out.entities[1] as InsertEntity;
     expect(outIns.arrayMeta!.center).toEqual({ x: 10 * k, y: 20 * k });

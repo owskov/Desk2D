@@ -125,6 +125,8 @@ export interface HostActionSnapshot {
   action: string;
   doc: CadDocument;
   keepDirty?: boolean;
+  /** What the host action writes: -PLOT's page and file, -WBLOCK's request (script-svar-01). */
+  payload?: unknown;
 }
 
 export type LispValue =
@@ -1159,7 +1161,7 @@ function applyUndoOrRedoStep(ctx: RuntimeCtx, dir: 'undo' | 'redo'): boolean {
 
 function applyCmdResult(result: CommandActionResult, ctx: RuntimeCtx, sourceCmdName?: string): boolean {
   // A dialog opened in the middle of a command (HATCH S, BLOCK after its objects): LISP cannot answer it either.
-  if (result.openDialog) throw new LispError(scriptDialogStopText((sourceCmdName ?? '').replace(/_PICK$/, '') || 'This command', result.openDialog));
+  if (result.openDialog) throw new LispError(scriptDialogStopText((sourceCmdName ?? '').replace(/_PICK$/, ''), result.openDialog));
   let res = result;
   if (res.exportAction === 'oops') {
     // The host's OOPS cannot see what this run erased: restore it here, or say why there is nothing to restore.

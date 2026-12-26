@@ -3095,6 +3095,12 @@ export function cleanDocumentForLaser(
     if (profile.removeLayers.trim() && matchesLayerPatterns(name, profile.removeLayers)) return true;
     return layerRoleByName(name).byName || isStrongTitleBlockName(name);
   }, layerChoices);
+  // A layer cut only because nothing in its name said otherwise is said on the file itself, so the file is marked to
+  // check and can be found in a batch of 100 — until the user chooses its role (core-laserrens-01).
+  const unknownCut = layerPlan.filter((l) => l.cut > 0 && !l.byName).map((l) => l.name);
+  if (unknownCut.length > 0) {
+    warnings.push(`${unknownCut.length} layer(s) with an unknown name cut for now: ${unknownCut.join(', ')} — check in Before/After and choose Cut, Engrave or Leave out at the layer.`);
+  }
   const engraveText = { removed: 0, kept: 0 };
   for (const it of flat) {
     if (!TEXT_TYPES.has(it.e.type) || noteSet.has(it) || !engraveByName(it)) continue;

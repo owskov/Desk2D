@@ -416,6 +416,8 @@ interface RibbonProps {
   onSaveF2d: () => void;
   onExportDwg: () => void;
   onExportDxf: () => void;
+  /** Output › Parts, Laser & Nesting: DXF for a laser cutter, asking about dimensions and sheets (nybegynder-emne-01). */
+  onExportLaserDxf?: () => void;
   onExportSvg: () => void;
   onExportPng: () => void;
   onAttachImage: () => void;
@@ -1066,8 +1068,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="ERASE" label="Erase" />
                 </div>
               </div>
-              <RibbonSlideOut title={tr("Modify · PowerScale")} testId="ribbon-powerscale" hint={da ? 'Vælg to punkter, og angiv den faktiske afstand mellem dem' : 'Pick two points and enter their true distance'}>
-                <ToolBtn cmd="CALIBRATE" label="PowerScale" icon="SCALE" title="Scale selected objects using two reference points and a known distance (POWERSCALE)" />
+              <RibbonSlideOut title={tr("Modify · Calibrate Scale")} testId="ribbon-powerscale" hint={da ? 'Vælg to punkter, og angiv den faktiske afstand mellem dem' : 'Pick two points and enter their true distance'}>
+                <ToolBtn cmd="CALIBRATE" label="Calibrate Scale" icon="SCALE" title="Scale selected objects using two reference points and a known distance (CALIBRATE)" />
               </RibbonSlideOut>
             </div>
 
@@ -1798,7 +1800,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" large onClick={() => props.onOpenDialog('nesting')} title="2D True-Shape Sheet Nesting Studio (NEST)" />
                   )}
                   {feat('nesting_remnant') && (
-                    <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" large title={tr("Preview — nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
+                    <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" large title={tr("Nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
                   )}
                   {feat('split_parts') && (
                     <ToolBtn
@@ -1982,17 +1984,18 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="LASERCLEAN" label={tr("Laser Clean")} icon="LASERCLEAN" title={tr("DXF Laser Cleanup — remove bend lines, title block, text, dimensions… from one drawing or a batch of files before laser cutting (LASERCLEAN)")} />
                   )}
                 </div>
-                {(feat('nesting_remnant') || feat('laser_box_maker')) && (
-                  // Box Maker shares this column: a column of its own made Output too wide at 1280 px in German with other systems' fonts.
-                  <div className="ribbon-col">
+                {/* Laser file (DXF) is Core (nybegynder-emne-01): a new user finds the way to a laser file here. Box Maker
+                    shares this column: a column of its own made Output too wide at 1280 px in German with other systems' fonts. */}
+                <div className="ribbon-col">
+                    <ToolBtn cmd="LASERFILE" hintCmd={null} label={tr("Laser file (DXF)")} icon="SAVE" onClick={props.onExportLaserDxf}
+                      title={tr("Save the part as a DXF file for a laser cutter. You choose whether dimensions and sheets come along.")} />
                     {feat('nesting_remnant') && (
-                      <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" title={tr("Preview — nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
+                      <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" title={tr("Nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
                     )}
                     {feat('laser_box_maker') && (
                       <ToolBtn cmd="FINGERBOX" label={tr("Box Maker")} icon="FINGERBOX" title={tr("Finger-joint box for laser / CNC — enter size, material and kerf, see the plates, then place them on the canvas (FINGERBOX)")} />
                     )}
-                  </div>
-                )}
+                </div>
                 {feat('cam_nesting') && (
                   <div className="ribbon-col">
                     <ToolBtn cmd="GEOMDOCTOR" label={tr("Geometry Doctor")} title={tr("CNC step 1 — clean duplicates, close tiny gaps (preview before apply)")} />
@@ -2015,11 +2018,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 )}
               </div>
               <div className="ribbon-group-title">
-                {feat('cam_nesting')
-                  ? (tr("CNC, Laser & Nesting"))
-                  : (feat('dxf_laser_cleanup') || feat('dxf_engrave_filename') || feat('laser_box_maker'))
-                    ? (tr("Parts, Laser & Nesting"))
-                    : (tr("Parts & Nesting"))}
+                {feat('cam_nesting') ? (tr("CNC, Laser & Nesting")) : (tr("Parts, Laser & Nesting"))}
               </div>
             </div>
             <div className="ribbon-group">

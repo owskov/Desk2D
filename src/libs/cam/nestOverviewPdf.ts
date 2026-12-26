@@ -14,6 +14,7 @@ import {
   buildNestSheetOverview,
   fitPartLabelInContour,
   formatOverviewArea,
+  formatFinishedAndCutSize,
   formatOverviewNumber,
   type NestSheetOverview,
 } from './nestSheetOverview';
@@ -683,7 +684,9 @@ export function buildNestOverviewPdf(result: NestResult, options: NestOverviewPd
       ops.push(`${dotRgb} rg`, `${pdfNum(rx)} ${pdfNum(ry + 1)} 6 6 re f`);
       const qtyStr = `×${p.count}`;
       const qtyW = measurePdfTextWidthPt(qtyStr, 8.5, true) + 16;
-      const dimsStr = `(${formatOverviewNumber(p.width, dimPrec, lang)}×${formatOverviewNumber(p.height, dimPrec, lang)} ${options.units})`;
+      const dimsStr = p.kerf !== undefined
+        ? `(${formatFinishedAndCutSize(p.width, p.height, p.kerf, options.units, lang)})`
+        : `(${formatOverviewNumber(p.width, dimPrec, lang)}×${formatOverviewNumber(p.height, dimPrec, lang)} ${options.units})`;
       const rowLabel = truncateTextToWidth(`#${colorIdx + 1} ${p.label}  ${dimsStr}`, Math.max(40, colW - qtyW - 14), 8.2, false);
       ops.push(pdfText(rowLabel, rx + 10, ry + 1, 8.2, false, '0.14 0.18 0.26', markCjk));
       ops.push(pdfRightText(qtyStr, rx + colW - 10, ry + 1, 8.5, true, '0.07 0.09 0.15', markCjk));

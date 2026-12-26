@@ -466,7 +466,7 @@ export interface HealSlit {
  * bounding box (a bar or a slot with round ends — not a crescent, ring or zig-zag). The principal axis comes
  * from the area moments, so it does not depend on how densely the outline is sampled.
  */
-export function detectStraightSlit(input: readonly Point2D[], maxWidthMm: number): HealSlit | null {
+export function detectStraightSlit(input: readonly Point2D[], maxWidthMm: number, toleranceMm = 0.01): HealSlit | null {
   if (!(maxWidthMm > 0)) return null;
   const pts = dedupeRing(input);
   const n = pts.length;
@@ -527,8 +527,42 @@ export function detectStraightSlit(input: readonly Point2D[], maxWidthMm: number
   const midU = (minU + maxU) / 2;
   const midV = (minV + maxV) / 2;
   const half = (length - width) / 2;
+  // Check the whole SCORE span, excluding only the two half-width end caps. Clip each
+  // edge to the span: its transverse extrema are at the clipped ends, even for a
+  // notch much narrower than the sampling tolerance. No edge may touch the centre.
+  const start = midU - half;
+  const end = midU + half;
+  let above = 0;
+  let below = 0;
+  let u0 = 0; // the first point is the local origin
+  let v0 = 0;
+  for (let i = 1; i <= n; i++) {
+    const p = pts[i % n];
+    const x = p.x - ox;
+    const y = p.y - oy;
+    const u1 = x * ux + y * uy;
+    const v1 = -x * uy + y * ux;
+    if (Math.max(u0, u1) >= start && Math.min(u0, u1) <= end) {
+      const du = u1 - u0;
+      const dv = v1 - v0;
+      const a = du === 0 ? v0 : v0 + dv * ((Math.max(start, Math.min(end, u0)) - u0) / du);
+      const b = du === 0 ? v1 : v0 + dv * ((Math.max(start, Math.min(end, u1)) - u0) / du);
+      const upper = Math.min(a, b) > midV && maxV - Math.min(a, b) <= toleranceMm;
+      const lower = Math.max(a, b) < midV && Math.max(a, b) - minV <= toleranceMm;
+      if (!upper && !lower) return null;
+      // One crossing on either side places the midpoint inside. With no boundary
+      // intersection along the span, the entire segment is then inside.
+      if ((u0 > midU) !== (u1 > midU)) {
+        if (upper) above++;
+        else below++;
+      }
+    }
+    u0 = u1;
+    v0 = v1;
+  }
+  if (above !== 1 || below !== 1) return null;
   const at = (u: number): Point2D => ({ x: ox + u * ux - midV * uy, y: oy + u * uy + midV * ux });
-  return { a: at(midU - half), b: at(midU + half), widthMm: width, lengthMm: length };
+  return { a: at(start), b: at(end), widthMm: width, lengthMm: length };
 }
 
 /**

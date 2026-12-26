@@ -647,6 +647,16 @@ export default {
                 const span = r.querySelector('.nest-part-sub > span:first-child');
                 return span ? span.getClientRects().length : 0;
               });
+              // The size is on one line AND inside its cell (not cut behind the next column).
+              const dimClips = rows
+                .map((r) => {
+                  const span = r.querySelector('.nest-part-sub > span:first-child');
+                  const cell = r.querySelector('td.col-part');
+                  if (!span || !cell) return null;
+                  const over = span.getBoundingClientRect().right - cell.getBoundingClientRect().right;
+                  return over > 0.5 ? { text: span.textContent, over: Math.round(over) } : null;
+                })
+                .filter(Boolean);
               const qtyBadges = [...document.querySelectorAll('[data-testid="nest-part-suggested-qty"]')].map((el) => ({
                 inQtyCol: Boolean(el.closest('td.col-qty')),
                 height: Math.round(el.getBoundingClientRect().height),
@@ -678,6 +688,7 @@ export default {
                 rowHeights,
                 maxRowH: Math.max(0, ...rowHeights),
                 dimRectCounts,
+                dimClips,
                 qtyBadges,
                 visibleRows,
                 headerClips,
@@ -687,6 +698,7 @@ export default {
             assert(metrics.hasMatChange && metrics.matBarH <= 38, `[${langTag}] Answered material banner must fold to 1 line (<=38px) with Change, got ${metrics.matBarH}px (hasChange=${metrics.hasMatChange})`);
             assert(metrics.layerHasChange && metrics.layerHeights.every((h) => h <= 38), `[${langTag}] Answered layer questions must fold to 1 line (<=38px) with Change, got ${JSON.stringify(metrics.layerHeights)}`);
             assert(metrics.maxRowH <= 52, `[${langTag}] Each part row must be <=52px (max 2 lines), got ${JSON.stringify(metrics.rowHeights)}`);
+            assert(metrics.dimClips.length === 0, `[${langTag}] Part sizes must not be cut at 1280x720, got ${JSON.stringify(metrics.dimClips)}`);
             assert(metrics.dimRectCounts.every((c) => c === 1), `[${langTag}] Dimensions must stay on 1 line (never wrap), got rect counts ${JSON.stringify(metrics.dimRectCounts)}`);
             assert(metrics.qtyBadges.length >= 4 && metrics.qtyBadges.every((b) => b.inQtyCol && b.height <= 18 && b.hasTitle), `[${langTag}] Short qty badge must sit in Qty col (<=18px, with tooltip), got ${JSON.stringify(metrics.qtyBadges)}`);
             assert(metrics.visibleRows >= 4, `[${langTag}] At least 4 parts must be visible without scrolling at 1280x720, got ${metrics.visibleRows}`);

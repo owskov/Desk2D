@@ -407,7 +407,8 @@ export default {
       'The whole copy is offered (once) and every old copy still restores', async () => withSession(async (context) => {
         const page = await context.newPage();
         await openApp(page);
-        await skipSetup(page);
+        // The copies are cut from the sample floor plan; new users start blank (nybegynder-emne-02), so choose it.
+        await ctx.startSampleViaQuickSetup(page);
         await page.evaluate(async () => {
           // Copies in the app's own format: the start drawing, cut to n objects and renamed.
           const base = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject());
