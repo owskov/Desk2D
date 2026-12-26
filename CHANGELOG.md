@@ -101,6 +101,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Laser file (DXF) now counts and removes dimensions inside blocks when you choose Leave them out.
+
 - CNC holding tabs keep their height above the bottom of the sheet even when the bit cuts deeper. With no sheet thickness entered, confirm the thickness before exporting.
 
 - **CNC / CAM DXF and SVG cut files and the sheet files after 2D Nesting never use old kerf toolpaths.** A cutter changed from Ø3 to Ø3.01 mm, or an outline moved by 0.01 mm after the kerf step, now stops the file just like the G-code. Before, the file was saved with toolpaths offset 1.500 mm instead of 1.505 mm, or for the old outline. The message says what is out of date and has one click that makes the toolpaths again. Files with current toolpaths are unchanged.
