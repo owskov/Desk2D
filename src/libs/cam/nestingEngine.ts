@@ -4234,12 +4234,13 @@ export function buildSheetLocalExportDocument(
   sourceDoc: CadDocument,
   nestResult: NestResult,
   sheetFilter: number | 'all',
-  options?: { includeFrames?: boolean; includeLabels?: boolean },
+  options?: { includeFrames?: boolean; includeLabels?: boolean; useDrawingCoords?: boolean },
 ): SheetExportDocumentResult | null {
   if (nestResult.placedCount === 0 || nestResult.sheets.length === 0) return null;
 
   const includeFrames = options?.includeFrames ?? false;
   const includeLabels = options?.includeLabels ?? false;
+  const useDrawingCoords = options?.useDrawingCoords ?? false;
 
   const entityById = new Map<string, CadEntity>();
   for (const e of nestResult.addedEntities) entityById.set(e.id, e);
@@ -4250,8 +4251,8 @@ export function buildSheetLocalExportDocument(
       : (nestResult.sheets.find((s) => s.sheetIndex === sheetFilter) ?? nestResult.sheets[sheetFilter] ?? nestResult.sheets[0]);
   if (!refSheet) return null;
 
-  const shiftX = -refSheet.originX;
-  const shiftY = -refSheet.originY;
+  const shiftX = useDrawingCoords ? 0 : -refSheet.originX;
+  const shiftY = useDrawingCoords ? 0 : -refSheet.originY;
 
   const pickedPlacements =
     sheetFilter === 'all'
@@ -4325,11 +4326,11 @@ export function buildSheetLocalExportDocument(
   // and EVERY cutting part layer guaranteed visible, thawed, unlocked & printable for DXF/G-code parity!)
   // Resolve sheet number through the shared `nestSheetNumbers` helper so Nesting Studio, CNC / CAM and inspectNestExport agree.
   const sheetNumbers = nestSheetNumbers({ entities: nestResult.addedEntities });
-  const runId = nestResult.addedEntities.find((e) => e.nestCopy?.role === 'part')?.nestCopy?.run;
+  const runId = nestResult.addedEntities.find((e) => e.nestCopy?.role === 'part' && typeof e.nestCopy.run === 'string' && e.nestCopy.run.length > 0)?.nestCopy?.run;
   const resolvedSheet =
     sheetFilter === 'all'
       ? 'all'
-      : (runId !== undefined ? (sheetNumbers.get(nestSheetKey({ run: runId, sheet: refSheet.sheetIndex })) ?? refSheet.sheetIndex) : refSheet.sheetIndex);
+      : (runId ? (sheetNumbers.get(nestSheetKey({ run: runId, sheet: refSheet.sheetIndex })) ?? refSheet.sheetIndex) : refSheet.sheetIndex);
   const suffix = nestSheetSuffix(resolvedSheet);
   const cleanDoc = createBlankDocument(`${sourceDoc.name}_${suffix}`, sourceDoc.settings.units);
   cleanDoc.blocks = {};

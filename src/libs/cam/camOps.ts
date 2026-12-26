@@ -32,9 +32,11 @@ import {
   makeBaseProps,
   NON_PART_LAYER_RE,
   PolylineEntity,
+  resolveInsertEntities,
   sampleSplineEntity,
   translateEntity,
 } from '@core/index';
+import { isEngraveLayerName, isMarkLayerName } from '../laser/layerRoles';
 import { nestSheetKey, nestSheetNumbers } from './nestSheetCut';
 
 const UNIT_TO_MM: Record<CadUnit, number> = {
@@ -155,7 +157,7 @@ function sampleCamSpline(ent: CamSpline, tol: number): Point2D[] {
 }
 
 /** CAM-grade ring with physical chord and endpoint tolerances, regardless of the drawing units. */
-function camClosedRing(ent: CadEntity, doc: CadDocument): Point2D[] | null {
+export function camClosedRing(ent: CadEntity, doc: CadDocument): Point2D[] | null {
   const tol = camChordTol(doc);
   if (ent.type === 'circle') {
     return sampleArc(
@@ -298,13 +300,25 @@ export const CAM_KERF_LAYER = 'CAM_KERF';
  */
 export const CAM_NON_PART_LAYER_RE = NON_PART_LAYER_RE;
 
+/** Shared marking / engraving layer recognizer (same fixed rules as Laser Clean / cutPathCheck, no new word list). */
+export const isCamMarkingLayer = (name: string): boolean => isMarkLayerName(name) || isEngraveLayerName(name);
+
 /** Closed outlines that are ignored as parts because of their layer name (DEFPOINTS excluded): say so in the UI. */
 export function referenceLayerOutlines(doc: CadDocument): Array<{ layer: string; count: number }> {
   const byLayer = new Map<string, number>();
-  for (const e of doc.entities) {
-    if (e.layer.toUpperCase() === 'DEFPOINTS' || !CAM_NON_PART_LAYER_RE.test(e.layer) || !isEntityVisible(e, doc)) continue;
-    if (!camClosedRing(e, doc)) continue;
+  const record = (e: CadEntity) => {
+    if (e.layer.toUpperCase() === 'DEFPOINTS' || !isEntityVisible(e, doc)) return;
+    if (!CAM_NON_PART_LAYER_RE.test(e.layer) && !isCamMarkingLayer(e.layer)) return;
+    if (!camClosedRing(e, doc)) return;
     byLayer.set(e.layer, (byLayer.get(e.layer) ?? 0) + 1);
+  };
+  for (const e of doc.entities) {
+    if (!isEntityVisible(e, doc)) continue;
+    if (e.type === 'insert') {
+      for (const child of resolveInsertEntities(e, doc)) record(child);
+    } else {
+      record(e);
+    }
   }
   return [...byLayer].map(([layer, count]) => ({ layer, count }));
 }
@@ -401,14 +415,20 @@ export function moveToDefpoints(doc: CadDocument, ids: readonly string[]): CadDo
   };
 }
 
-/** True for geometry that can be a real part outline: visible, printable, not a sheet frame (DEFPOINTS) and not a kerf toolpath. */
-export function isCamPartCandidate(doc: CadDocument, ent: CadEntity): boolean {
+/**
+ * True for geometry that can be a real part outline: visible, printable, not a sheet frame (DEFPOINTS),
+ * not a kerf toolpath, and (unless `allowMarking` is set for explicit user selection) not marking/engraving geometry.
+ */
+export function isCamPartCandidate(doc: CadDocument, ent: CadEntity, allowMarking = false): boolean {
   const layer = ent.layer.toUpperCase();
   if (layer === CAM_KERF_LAYER || CAM_NON_PART_LAYER_RE.test(layer)) return false;
   // A generated kerf toolpath stays a toolpath even when it is moved to another layer
   if (ent.camKerf) return false;
-  // Marking packed by 2D Nesting (engraving, bend lines) travels with its part and is never cut (nesting-bukkelinjer-02)
-  if (ent.nestCopy?.mark) return false;
+  // Marking packed by 2D Nesting or placed on a laser marking / engraving layer is never cut automatically;
+  // explicit user selection (`allowMarking = true`) can still choose to cut / engrave it deliberately.
+  if (!allowMarking && (ent.nestCopy?.mark || isCamMarkingLayer(ent.layer) || (ent.type === 'polyline' && ent.engravingStroke))) {
+    return false;
+  }
   if (!isEntityVisible(ent, doc)) return false;
   const lay = doc.layers.find((l) => l.name === ent.layer);
   return !lay || lay.printable !== false;
@@ -1612,7 +1632,7 @@ export function checkNestGap(doc: CadDocument, ids: readonly string[], need: num
   const items: Item[] = [];
   for (const e of doc.entities) {
     const tag = e.nestCopy;
-    if (!inScope.has(e.id) || tag?.role !== 'part' || typeof tag.sheet !== 'number') continue;
+    if (!inScope.has(e.id) || tag?.role !== 'part' || typeof tag.run !== 'string' || !tag.run || typeof tag.sheet !== 'number') continue;
     const ring = camClosedRing(e, doc);
     if (!ring) continue;
     const sheet = nestSheetKey(tag);
@@ -1954,8 +1974,10 @@ export function exportDocumentToGcode(
     if (idSet && !idSet.has(e.id)) continue;
     if (!isEntityVisible(e, doc)) continue;
     if (!options.includeNonPrintableLayers && noPrintLayers.has(e.layer.toUpperCase())) continue;
-    // Marking packed by 2D Nesting is never a toolpath, also when the whole drawing is exported.
-    if (e.nestCopy?.mark) continue;
+    // Without explicit selection: marking packed by 2D Nesting or on a marking/engraving layer is never cut through.
+    // Explicit selection (`idSet`) lets the user deliberately cut/engrave chosen marking-layer entities.
+    if (!idSet && (e.nestCopy?.mark || isCamMarkingLayer(e.layer) || (e.type === 'polyline' && e.engravingStroke))) continue;
+    if (idSet && e.nestCopy?.mark && !isCamMarkingLayer(e.layer)) continue;
 
     if (drillCycle !== 'none' && e.type === 'point') {
       drillHoles.push(scalePt(e.position));

@@ -1,0 +1,793 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CadDocument,
+  CadEntity,
+  createBlankDocument,
+  createId,
+  createWBlockDocument,
+  makeBaseProps,
+  switchDocumentUnits,
+  translateEntity,
+  type BlockDefinition,
+  type DimensionEntity,
+  type HatchEntity,
+  type InsertEntity,
+  type LineEntity,
+  type MLineEntity,
+  type PolylineEntity,
+} from '@core/index';
+import { scalePayloadForUnits } from '@core/pasteUnits';
+import { pt } from '@geom/index';
+import { writeDxf, parseDxf } from '@dxf/index';
+import { writeDwgR2000, parseDwg } from '@dwg/index';
+import { loadAppLanguage, SUPPORTED_APP_LANGUAGES } from '@core/i18n';
+import { startCommand, handleCommandInput, handleCommandPoint } from '../../engine/commandRunner';
+import { createRectangularArray } from '@core/modifyOps';
+import { nestParts2D, buildSheetLocalExportDocument, type NestOptions } from './nestingEngine';
+import {
+  checkNestGap,
+  exportDocumentToGcode,
+  getContourDepths,
+  isCamPartCandidate,
+  referenceLayerOutlines,
+  simulateGcodeToolpath,
+} from './camOps';
+import { nestAgainRequest } from './nestAgain';
+import { inspectNestExport } from './nestExport';
+import {
+  camSheetSafetyBlockedText,
+  camUseDrawingCoordsButtonText,
+  camUsedDrawingCoordsText,
+} from '../../components/camStudioText';
+import {
+  checkCamExportSafety,
+  checkNestStudioExportSafety,
+  cutExtent,
+  sheetLocalCutDoc,
+  splitCutByNestSheet,
+} from './nestSheetCut';
+
+/** Independent G-code reader: cut move extent & units directly from `.nc` text. */
+function readGcodeBounds(gcode: string) {
+  let x = 0, y = 0, z = 0, mode = 'G0';
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const g20 = /^G20\b/m.test(gcode);
+  const g21 = /^G21\b/m.test(gcode);
+  const add = (px: number, py: number) => {
+    minX = Math.min(minX, px); maxX = Math.max(maxX, px);
+    minY = Math.min(minY, py); maxY = Math.max(maxY, py);
+  };
+  for (const raw of gcode.split(/\r?\n/)) {
+    const line = raw.replace(/\(.*?\)/g, '').replace(/;.*$/, '').trim().toUpperCase();
+    if (!line) continue;
+    const w: Record<string, number> = {};
+    for (const m of line.matchAll(/([A-Z])\s*(-?\d*\.?\d+)/g)) {
+      if (m[1] === 'G') {
+        const g = Number(m[2]);
+        if (g >= 0 && g <= 3) mode = `G${g}`;
+      } else w[m[1]] = Number(m[2]);
+    }
+    const nx = w.X ?? x, ny = w.Y ?? y, nz = w.Z ?? z;
+    if (Math.min(z, nz) < 0 && mode !== 'G0') {
+      add(x, y);
+      add(nx, ny);
+    }
+    x = nx; y = ny; z = nz;
+  }
+  return { g20, g21, box: { minX, minY, maxX, maxY } };
+}
+
+/** Independent DXF ENTITIES bbox reader (LWPOLYLINE vertices & CIRCLEs). */
+function readDxfBounds(dxf: string) {
+  const lines = dxf.split(/\r?\n/).map((l) => l.trim());
+  const start = lines.findIndex((l, i) => l === 'ENTITIES' && lines[i - 1] === '2');
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  let type = '', xs: number[] = [], ys: number[] = [], r: number | undefined;
+  const flush = () => {
+    if (type === 'CIRCLE' && r !== undefined && xs.length > 0) {
+      minX = Math.min(minX, xs[0] - r); maxX = Math.max(maxX, xs[0] + r);
+      minY = Math.min(minY, ys[0] - r); maxY = Math.max(maxY, ys[0] + r);
+    } else if (type === 'LWPOLYLINE' && xs.length >= 2) {
+      minX = Math.min(minX, ...xs); maxX = Math.max(maxX, ...xs);
+      minY = Math.min(minY, ...ys); maxY = Math.max(maxY, ...ys);
+    }
+  };
+  for (let i = start + 1; start >= 0 && i + 1 < lines.length; i += 2) {
+    const [c, v] = [lines[i], lines[i + 1]];
+    if (c === '0') {
+      flush();
+      if (v === 'ENDSEC') break;
+      type = v; xs = []; ys = []; r = undefined;
+    } else if (c === '10') xs.push(Number(v));
+    else if (c === '20') ys.push(Number(v));
+    else if (c === '40' && type === 'CIRCLE') r = Number(v);
+  }
+  flush();
+  return { minX, minY, maxX, maxY };
+}
+
+function makeNestedDoc(
+  units: CadDocument['settings']['units'] = 'mm',
+  extra: Partial<NestOptions> = {},
+) {
+  const k = units === 'in' ? 1 / 25.4 : 1;
+  const doc = createBlankDocument('NestOrigin', units);
+  const base = makeBaseProps(doc);
+  const plate: PolylineEntity = {
+    ...base,
+    id: createId(),
+    type: 'polyline',
+    closed: true,
+    vertices: [pt(0, 0), pt(160 * k, 0), pt(160 * k, 80 * k), pt(0, 80 * k)],
+  };
+  doc.entities.push(plate);
+  const res = nestParts2D(doc, [plate.id], {
+    sheetWidth: 300 * k,
+    sheetHeight: 250 * k,
+    spacing: 5 * k,
+    sheetMargin: 5 * k,
+    quantities: { [plate.id]: 1 },
+    origin: { x: 508 * k, y: 254 * k },
+    timeBudgetMs: 1500,
+    ...extra,
+  });
+  return { doc: res.doc, res, plate };
+}
+
+function packedCutIds(doc: CadDocument): string[] {
+  const depths = getContourDepths(doc);
+  return doc.entities.filter((e) => e.nestCopy?.role === 'part' && depths.has(e.id)).map((e) => e.id);
+}
+
+describe('Nest sheet origin across unit changes, transforms without frame, and export safety net', () => {
+  it('repro b39-nestUnits: copying a mm nested part without frame into an inch drawing keeps G20 & DXF at X0.1969 Y0.1969 (not -487.803)', () => {
+    const { doc: mmDoc } = makeNestedDoc('mm');
+    const mmPart = mmDoc.entities.find((e) => e.nestCopy?.role === 'part')!;
+    expect(mmPart.nestCopy?.sheetBox).toEqual({ x: 508, y: 254, w: 300, h: 250 });
+
+    // Paste WITHOUT frame into an inch drawing via PASTEORIG (scalePayloadForUnits by 1/25.4).
+    const scaled = scalePayloadForUnits(
+      { entities: [mmPart], blocks: {}, textStyles: [], dimStyles: [] },
+      1 / 25.4,
+    );
+    const inDoc = createBlankDocument('TargetInch', 'in');
+    inDoc.entities = scaled.entities;
+
+    const inPart = inDoc.entities[0];
+    expect(inPart.nestCopy?.sheetBox?.x).toBeCloseTo(20, 6);
+    expect(inPart.nestCopy?.sheetBox?.y).toBeCloseTo(10, 6);
+    expect(inPart.nestCopy?.sheetBox?.w).toBeCloseTo(300 / 25.4, 6);
+    expect(inPart.nestCopy?.sheetBox?.h).toBeCloseTo(250 / 25.4, 6);
+
+    const ids = packedCutIds(inDoc);
+    const split = splitCutByNestSheet(inDoc, ids);
+    expect(split.sheets).toHaveLength(1);
+    const s = split.sheets[0];
+    expect(s.origin?.x).toBeCloseTo(20, 6);
+    expect(s.origin?.y).toBeCloseTo(10, 6);
+
+    // Measure directly in the generated G20 .nc file:
+    const gcodeRes = exportDocumentToGcode(sheetLocalCutDoc(inDoc, s.ids, s.origin), s.ids, {
+      cutDepth: 0.125,
+      units: 'in',
+      depthById: getContourDepths(inDoc),
+    });
+    expect(gcodeRes.error).toBeUndefined();
+    const g = readGcodeBounds(gcodeRes.gcode);
+    expect(g.g20).toBe(true);
+    expect(g.box.minX).toBeCloseTo(5 / 25.4, 3);
+    expect(g.box.minY).toBeCloseTo(5 / 25.4, 3);
+    expect(g.box.maxX).toBeCloseTo(165 / 25.4, 3);
+    expect(g.box.maxY).toBeCloseTo(85 / 25.4, 3);
+
+    // Measure directly in the generated cut DXF file:
+    const dxf = writeDxf(sheetLocalCutDoc(inDoc, s.ids, s.origin));
+    const db = readDxfBounds(dxf);
+    expect(db.minX).toBeCloseTo(5 / 25.4, 4);
+    expect(db.minY).toBeCloseTo(5 / 25.4, 4);
+    expect(db.maxX).toBeCloseTo(165 / 25.4, 4);
+    expect(db.maxY).toBeCloseTo(85 / 25.4, 4);
+
+    // Reverse direction: inch nested part without frame → mm drawing
+    const { doc: srcInDoc } = makeNestedDoc('in', { drawSheetFrames: false, drawSheetLabels: false });
+    const srcInPart = srcInDoc.entities.find((e) => e.nestCopy?.role === 'part')!;
+    const scaledToMm = scalePayloadForUnits(
+      { entities: [srcInPart], blocks: {}, textStyles: [], dimStyles: [] },
+      25.4,
+    );
+    const dstMmDoc = createBlankDocument('TargetMm', 'mm');
+    dstMmDoc.entities = scaledToMm.entities;
+    const splitMm = splitCutByNestSheet(dstMmDoc, packedCutIds(dstMmDoc));
+    expect(splitMm.sheets[0].origin?.x).toBeCloseTo(508, 4);
+    expect(splitMm.sheets[0].origin?.y).toBeCloseTo(254, 4);
+    const gMm = readGcodeBounds(
+      exportDocumentToGcode(sheetLocalCutDoc(dstMmDoc, splitMm.sheets[0].ids, splitMm.sheets[0].origin), splitMm.sheets[0].ids, {
+        cutDepth: 3,
+        units: 'mm',
+        depthById: getContourDepths(dstMmDoc),
+      }).gcode,
+    );
+    expect(gMm.g21).toBe(true);
+    expect(gMm.box.minX).toBeCloseTo(5, 2);
+    expect(gMm.box.minY).toBeCloseTo(5, 2);
+  });
+
+  it('converts ALL entity & block extra-length metadata on both paste unit scaling and UNITSWITCH', () => {
+    const doc = createBlankDocument('Meta', 'mm');
+    const base = makeBaseProps(doc);
+    const line: LineEntity = {
+      ...base,
+      id: 'l1',
+      type: 'line',
+      p1: pt(513, 259),
+      p2: pt(673, 259),
+      importedZ: 25.4,
+      arrayMeta: { arrayId: 'a1', kind: 'rect', rows: 2, cols: 2, rowSpacing: 50.8, colSpacing: 25.4, center: pt(127, 254), pathSpacing: 12.7 },
+      camKerf: { sourceId: 'src1', width: 6.35, sourceSig: 's', pathSig: 'p', outer: true },
+      nestCopy: { run: 'r1', role: 'part', sheet: 0, place: 0, sheetBox: { x: 508, y: 254, w: 300, h: 250 } },
+      cutListMeta: { partName: 'Side', thickness: 19.05 },
+      filletMemory: { kind: 'fillet', line1Id: 'a', line2Id: 'b', corner: pt(25.4, 50.8), line1End: 0, line2End: 1, value1: 12.7, value2: 6.35 },
+    };
+    const hatch: HatchEntity = {
+      ...base,
+      id: 'h1',
+      type: 'hatch',
+      loops: [[pt(0, 0), pt(25.4, 0), pt(25.4, 25.4), pt(0, 25.4)]],
+      pattern: 'ANSI31',
+      scale: 1,
+      angle: 0,
+      gapTolerance: 2.54,
+    };
+    const dim: DimensionEntity = {
+      ...base,
+      id: 'd1',
+      type: 'dimension',
+      dimType: 'linear',
+      p1: pt(0, 0),
+      p2: pt(254, 0),
+      textPos: pt(127, 25.4),
+      styleOverrides: { textHeight: 2.54, arrowSize: 2.54, extOffset: 1.27, extExtend: 2.54 },
+    };
+    const mline: MLineEntity = {
+      ...base,
+      id: 'm1',
+      type: 'mline',
+      points: [pt(0, 0), pt(254, 0)],
+      width: 25.4,
+      justification: 'zero',
+      closed: false,
+      caps: false,
+      openings: [{ id: 'op1', insertId: 'ins1', segmentIndex: 0, offsetAlong: 50.8, width: 25.4 }],
+    };
+    const blk: BlockDefinition = {
+      name: 'B1',
+      basePoint: pt(25.4, 50.8),
+      entities: [{ ...base, id: 'bl1', type: 'line', p1: pt(0, 0), p2: pt(25.4, 0) } as CadEntity],
+      attDefs: [{ tag: 'W', prompt: 'Width', defaultValue: '100', position: pt(25.4, 0), height: 2.54, width: 50.8 }],
+      attrParamLinks: [{ tag: 'W', paramId: 'p1', prop: 'stretchX', baseValue: 254 }],
+      wipeoutPadding: 12.7,
+      wallCenterY: 25.4,
+    };
+    const ins: InsertEntity = {
+      ...base,
+      id: 'ins1',
+      type: 'insert',
+      blockName: 'B1',
+      position: pt(254, 127),
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      importedZ: 50.8,
+      cutListMeta: { thickness: 25.4 },
+      nestCopy: { run: 'r1', role: 'part', sheet: 0, place: 1, sheetBox: { x: 508, y: 254, w: 300, h: 250 } },
+    };
+    doc.blocks.B1 = blk;
+    doc.entities.push(line, hatch, dim, mline, ins);
+
+    const checkScaled = (ents: CadEntity[], scaledBlk: BlockDefinition) => {
+      const sl = ents.find((e) => e.id === 'l1') as LineEntity;
+      expect(sl.importedZ).toBeCloseTo(1, 6);
+      expect(sl.arrayMeta?.rowSpacing).toBeCloseTo(2, 6);
+      expect(sl.arrayMeta?.colSpacing).toBeCloseTo(1, 6);
+      expect(sl.arrayMeta?.center?.x).toBeCloseTo(5, 6);
+      expect(sl.arrayMeta?.pathSpacing).toBeCloseTo(0.5, 6);
+      expect(sl.camKerf?.width).toBeCloseTo(0.25, 6);
+      expect(sl.nestCopy?.sheetBox?.x).toBeCloseTo(20, 6);
+      expect(sl.nestCopy?.sheetBox?.y).toBeCloseTo(10, 6);
+      expect(sl.nestCopy?.sheetBox?.w).toBeCloseTo(300 / 25.4, 6);
+      expect(sl.nestCopy?.sheetBox?.h).toBeCloseTo(250 / 25.4, 6);
+      expect(sl.cutListMeta?.thickness).toBeCloseTo(0.75, 6);
+      expect(sl.filletMemory?.value1).toBeCloseTo(0.5, 6);
+      const sh = ents.find((e) => e.id === 'h1') as HatchEntity;
+      expect(sh.gapTolerance).toBeCloseTo(0.1, 6);
+      const sd = ents.find((e) => e.id === 'd1') as DimensionEntity;
+      expect(sd.styleOverrides?.textHeight).toBeCloseTo(0.1, 6);
+      const sm = ents.find((e) => e.id === 'm1') as MLineEntity;
+      expect(sm.openings?.[0].offsetAlong).toBeCloseTo(2, 6);
+      expect(sm.openings?.[0].width).toBeCloseTo(1, 6);
+      const si = ents.find((e) => e.id === 'ins1') as InsertEntity;
+      expect(si.importedZ).toBeCloseTo(2, 6);
+      expect(si.cutListMeta?.thickness).toBeCloseTo(1, 6);
+      expect(si.nestCopy?.sheetBox?.x).toBeCloseTo(20, 6);
+      expect(scaledBlk.attDefs?.[0].width).toBeCloseTo(2, 6);
+      expect(scaledBlk.attrParamLinks?.[0].baseValue).toBeCloseTo(10, 6);
+      expect(scaledBlk.wipeoutPadding).toBeCloseTo(0.5, 6);
+      expect(scaledBlk.wallCenterY).toBeCloseTo(1, 6);
+    };
+
+    // Path 1: scalePayloadForUnits (cross-tab paste / PASTEORIG / XATTACH)
+    const pasted = scalePayloadForUnits(
+      { entities: doc.entities, blocks: doc.blocks, textStyles: [], dimStyles: [] },
+      1 / 25.4,
+    );
+    checkScaled(pasted.entities, pasted.blocks.B1);
+
+    // Path 2: UNITSWITCH (switchDocumentUnits)
+    const switched = switchDocumentUnits(doc, 'in', true);
+    checkScaled(switched.doc.entities, switched.doc.blocks.B1);
+  });
+
+  it('UNITSWITCH on a frameless nested mm drawing produces valid G20 X0.1969 Y0.1969 G-code', () => {
+    const { doc: mmDoc } = makeNestedDoc('mm', { drawSheetFrames: false, drawSheetLabels: false });
+    const { doc: inDoc } = switchDocumentUnits(mmDoc, 'in', true);
+    const ids = packedCutIds(inDoc);
+    const split = splitCutByNestSheet(inDoc, ids);
+    expect(split.sheets).toHaveLength(1);
+    expect(split.sheets[0].origin?.x).toBeCloseTo(20, 6);
+    expect(split.sheets[0].origin?.y).toBeCloseTo(10, 6);
+    const g = readGcodeBounds(
+      exportDocumentToGcode(sheetLocalCutDoc(inDoc, split.sheets[0].ids, split.sheets[0].origin), split.sheets[0].ids, {
+        cutDepth: 0.125,
+        units: 'in',
+        depthById: getContourDepths(inDoc),
+      }).gcode,
+    );
+    expect(g.g20).toBe(true);
+    expect(g.box.minX).toBeCloseTo(5 / 25.4, 3);
+    expect(g.box.minY).toBeCloseTo(5 / 25.4, 3);
+  });
+
+  it('WBLOCK without frame clears stale sheetBox; DXF/DWG round-trip stays clean', async () => {
+    const { doc: mmDoc } = makeNestedDoc('mm', { drawSheetFrames: false, drawSheetLabels: false });
+    const part = mmDoc.entities.find((e) => e.nestCopy?.role === 'part')!;
+    const wdoc = createWBlockDocument(mmDoc, {
+      kind: 'selection',
+      entityIds: new Set([part.id]),
+      basePoint: pt(513, 259),
+      name: 'WPart',
+    });
+    expect(wdoc.entities[0].nestCopy?.sheetBox).toBeUndefined();
+
+    // DXF and DWG round-trip preserve geometry cleanly without stale sheetBox
+    const rtDxf = parseDxf(writeDxf(wdoc));
+    expect(rtDxf.entities.length).toBeGreaterThan(0);
+    expect(rtDxf.entities[0].nestCopy).toBeUndefined();
+    const rtDwg = (await parseDwg(writeDwgR2000(wdoc))).doc;
+    expect(rtDwg.entities.length).toBeGreaterThan(0);
+    expect(rtDwg.entities[0].nestCopy).toBeUndefined();
+  });
+
+  it('MOVE, ROTATE, MIRROR, SCALE, COPY and ARRAY on frameless nested parts invalidate stale sheetBox', () => {
+    const { doc: baseDoc } = makeNestedDoc('mm', { drawSheetFrames: false, drawSheetLabels: false });
+    const part = baseDoc.entities.find((e) => e.nestCopy?.role === 'part')!;
+    const sel = new Set([part.id]);
+
+    // 1) MOVE without frame
+    let st = startCommand('MOVE', baseDoc, sel).nextState!;
+    let r = handleCommandPoint(st, pt(513, 259), baseDoc, 1);
+    r = handleCommandPoint(r.nextState!, pt(1013, 259), baseDoc, 1);
+    const movedDoc = r.docPatch!(baseDoc);
+    expect(splitCutByNestSheet(movedDoc, packedCutIds(movedDoc)).sheets[0].origin).toBeNull();
+
+    // 2) ROTATE without frame
+    st = startCommand('ROTATE', baseDoc, sel).nextState!;
+    r = handleCommandPoint(st, pt(0, 0), baseDoc, 1);
+    r = handleCommandInput(r.nextState!, '90', baseDoc, null, 1);
+    const rotDoc = r.docPatch!(baseDoc);
+    expect(splitCutByNestSheet(rotDoc, packedCutIds(rotDoc)).sheets[0].origin).toBeNull();
+
+    // 3) MIRROR without frame (erase source = Yes)
+    st = startCommand('MIRROR', baseDoc, sel).nextState!;
+    r = handleCommandPoint(st, pt(0, 0), baseDoc, 1);
+    r = handleCommandPoint(r.nextState!, pt(0, 100), baseDoc, 1);
+    r = handleCommandInput(r.nextState!, 'Y', baseDoc, null, 1);
+    const mirDoc = r.docPatch!(baseDoc);
+    expect(splitCutByNestSheet(mirDoc, packedCutIds(mirDoc)).sheets[0].origin).toBeNull();
+
+    // 4) SCALE without frame
+    st = startCommand('SCALE', baseDoc, sel).nextState!;
+    r = handleCommandPoint(st, pt(0, 0), baseDoc, 1);
+    r = handleCommandInput(r.nextState!, '2', baseDoc, null, 1);
+    const scaledDoc = r.docPatch!(baseDoc);
+    expect(splitCutByNestSheet(scaledDoc, packedCutIds(scaledDoc)).sheets[0].origin).toBeNull();
+
+    // 5) COPY without frame
+    st = startCommand('COPY', baseDoc, sel).nextState!;
+    r = handleCommandPoint(st, pt(513, 259), baseDoc, 1);
+    r = handleCommandPoint(r.nextState!, pt(900, 259), baseDoc, 1);
+    const copiedDoc = r.docPatch!(baseDoc);
+    expect(splitCutByNestSheet(copiedDoc, packedCutIds(copiedDoc)).sheets[0].origin).toBeNull();
+
+    // 6) ARRAY without frame
+    const arrCopies = createRectangularArray([part], 1, 2, 0, 400);
+    const arrDoc: CadDocument = { ...baseDoc, entities: [...baseDoc.entities, ...arrCopies] };
+    expect(splitCutByNestSheet(arrDoc, packedCutIds(arrDoc)).sheets[0].origin).toBeNull();
+
+    // 7) Direct translateEntity bypassing commands (e.g. saved corrupted .f2d) — splitCutByNestSheet still catches it!
+    const rawMoved: CadDocument = {
+      ...baseDoc,
+      entities: baseDoc.entities.map((e) => (e.id === part.id ? { ...translateEntity(e, 500, 0), id: e.id } : e)),
+    };
+    const rawSplit = splitCutByNestSheet(rawMoved, packedCutIds(rawMoved));
+    expect(rawSplit.sheets[0].origin).toBeNull();
+  });
+
+  it('export safety net blocks off-sheet cuts and unsafe origins across CAM, Nesting Studio and multi-sheet ZIP, with drawing-coords override', () => {
+    // 1) Framed 2-sheet nest: move one part on sheet 2 off its sheet → multi-sheet ZIP must be BLOCKED!
+    const { doc: twoSheetDoc, res: twoSheetRes } = makeNestedDoc('mm', {
+      quantities: {}, // overridden below
+    });
+    void twoSheetDoc;
+    void twoSheetRes;
+
+    const doc2 = createBlankDocument('TwoSheets', 'mm');
+    const b2 = makeBaseProps(doc2);
+    const p2: PolylineEntity = {
+      ...b2,
+      id: createId(),
+      type: 'polyline',
+      closed: true,
+      vertices: [pt(0, 0), pt(200, 0), pt(200, 110), pt(0, 110)],
+    };
+    doc2.entities.push(p2);
+    const res2 = nestParts2D(doc2, [p2.id], {
+      sheetWidth: 300,
+      sheetHeight: 250,
+      spacing: 5,
+      sheetMargin: 5,
+      quantities: { [p2.id]: 3 },
+      origin: { x: 500, y: 0 },
+      timeBudgetMs: 1500,
+    });
+    expect(res2.sheetsUsed).toBe(2);
+
+    // Byte-for-byte check: untouched normal nest passes safety check cleanly!
+    const cleanIds = packedCutIds(res2.doc);
+    const cleanSplit = splitCutByNestSheet(res2.doc, cleanIds);
+    const cleanChecks = checkCamExportSafety(
+      cleanSplit.sheets.map((s) => {
+        const g = exportDocumentToGcode(sheetLocalCutDoc(res2.doc, s.ids, s.origin), s.ids, {
+          cutDepth: 3,
+          depthById: getContourDepths(res2.doc),
+        });
+        return {
+          sheet: s.sheet + 1,
+          origin: s.origin,
+          size: s.size,
+          extent: cutExtent(simulateGcodeToolpath(g.gcode).segments),
+          unitScale: 1,
+          cutterRadius: 1.5,
+          roundingTol: 0.01,
+        };
+      }),
+    );
+    expect(cleanChecks.ok).toBe(true);
+    expect(cleanChecks.issues).toEqual([]);
+
+    // Move the part on sheet 2 off the sheet by +200 in Y → multi-sheet export MUST block!
+    const s2Part = res2.doc.entities.find((e) => e.nestCopy?.role === 'part' && e.nestCopy.sheet === 1)!;
+    const offDoc: CadDocument = {
+      ...res2.doc,
+      entities: res2.doc.entities.map((e) => (e.id === s2Part.id ? { ...translateEntity(e, 0, 200), id: e.id } : e)),
+    };
+    const offSplit = splitCutByNestSheet(offDoc, packedCutIds(offDoc));
+    const offCheck = checkCamExportSafety(
+      offSplit.sheets.map((s) => {
+        const g = exportDocumentToGcode(sheetLocalCutDoc(offDoc, s.ids, s.origin), s.ids, {
+          cutDepth: 3,
+          depthById: getContourDepths(offDoc),
+        });
+        return {
+          sheet: s.sheet + 1,
+          origin: s.origin,
+          size: s.size,
+          extent: cutExtent(simulateGcodeToolpath(g.gcode).segments),
+          unitScale: 1,
+          cutterRadius: 1.5,
+          roundingTol: 0.01,
+        };
+      }),
+    );
+    expect(offCheck.ok).toBe(false);
+    expect(offCheck.issues.map((i) => [i.sheet, i.reason])).toEqual([[2, 'outside-sheet']]);
+
+    // Unsafe / missing origin (e.g. frameless part moved) → blocked with 'unsafe-origin'!
+    const { doc: frameless } = makeNestedDoc('mm', { drawSheetFrames: false, drawSheetLabels: false });
+    const fPart = frameless.entities.find((e) => e.nestCopy?.role === 'part')!;
+    const brokenFrameless: CadDocument = {
+      ...frameless,
+      entities: frameless.entities.map((e) => (e.id === fPart.id ? { ...translateEntity(e, 600, 0), id: e.id } : e)),
+    };
+    const brokenSplit = splitCutByNestSheet(brokenFrameless, packedCutIds(brokenFrameless));
+    const unsafeCheck = checkCamExportSafety(
+      brokenSplit.sheets.map((s) => ({
+        sheet: s.sheet + 1,
+        origin: s.origin,
+        size: s.size,
+        extent: null,
+        unitScale: 1,
+        cutterRadius: 1.5,
+        roundingTol: 0.01,
+      })),
+    );
+    expect(unsafeCheck.ok).toBe(false);
+    expect(unsafeCheck.issues.map((i) => [i.sheet, i.reason])).toEqual([[1, 'unsafe-origin']]);
+
+    // Nesting Studio export safety net: normal nest passes; shifted/corrupted sheet blocks; drawing-coords override succeeds!
+    const builtOk = [0, 1].map((i) => buildSheetLocalExportDocument(res2.doc, res2, i)!);
+    expect(checkNestStudioExportSafety(res2, [0, 1], builtOk, 0).ok).toBe(true);
+
+    // Corrupt a sheet's exported entity off the sheet to verify Nesting Studio's independent export safety net blocks it:
+    const badBuilt = [
+      builtOk[0],
+      {
+        ...builtOk[1],
+        exportDoc: {
+          ...builtOk[1].exportDoc,
+          entities: builtOk[1].exportDoc.entities.map((e) => translateEntity(e, 500, 0)),
+        },
+      },
+    ];
+    const nestBad = checkNestStudioExportSafety(res2, [0, 1], badBuilt, 0);
+    expect(nestBad.ok).toBe(false);
+    expect(nestBad.issues.map((i) => [i.sheet, i.reason])).toEqual([[2, 'outside-sheet']]);
+
+    // Drawing-coordinates fallback produces unshifted coordinates in Nesting Studio too:
+    const drawingCoordsExport = buildSheetLocalExportDocument(res2.doc, res2, 0, { useDrawingCoords: true })!;
+    const dcBounds = readDxfBounds(writeDxf(drawingCoordsExport.exportDoc));
+    expect(dcBounds.minX).toBeCloseTo(505, 2);
+  });
+
+  it('missing or non-string nestCopy.run never throws in CAM, nestSheetCut, nestAgain, inspectNestExport, or checkNestGap', () => {
+    const { doc: mmDoc } = makeNestedDoc('mm');
+    // Old/corrupted nest part with sheet=0 but missing run (repro of t48-runs-1-mixedOld.f2d & t48-oldRun.log):
+    const oldPart: PolylineEntity = {
+      ...makeBaseProps(mmDoc),
+      id: 'old-part-1',
+      type: 'polyline',
+      closed: true,
+      vertices: [pt(10, 10), pt(90, 10), pt(90, 60), pt(10, 60)],
+      nestCopy: { role: 'part', sheet: 0 } as unknown as NonNullable<CadEntity['nestCopy']>,
+    };
+
+    // Alone: must never throw in nestAgainRequest, splitCutByNestSheet, inspectNestExport, or checkNestGap
+    const aloneDoc = createBlankDocument('OldAlone', 'mm');
+    aloneDoc.entities.push(
+      { ...makeBaseProps(aloneDoc), id: 'plain-line', type: 'line', p1: pt(0, 0), p2: pt(10, 0) } as CadEntity,
+      oldPart,
+    );
+    expect(() => nestAgainRequest(aloneDoc, [oldPart.id], 5)).not.toThrow();
+    expect(nestAgainRequest(aloneDoc, [oldPart.id], 5)).toBeNull();
+    const aloneSplit = splitCutByNestSheet(aloneDoc, [oldPart.id]);
+    expect(aloneSplit.sheets).toEqual([]);
+    expect(aloneSplit.rest).toEqual([oldPart.id]);
+    expect(() => inspectNestExport(aloneDoc)).not.toThrow();
+    expect(() => checkNestGap(aloneDoc, [oldPart.id], 5)).not.toThrow();
+
+    // Mixed with a valid new NEST: must never throw TypeError in compareNaturalCodeUnits; old part falls into rest
+    const mixedDoc: CadDocument = { ...mmDoc, entities: [oldPart, ...mmDoc.entities] };
+    const ids = packedCutIds(mixedDoc);
+    const mixedSplit = splitCutByNestSheet(mixedDoc, ids);
+    expect(mixedSplit.sheets).toHaveLength(1);
+    expect(mixedSplit.rest).toContain(oldPart.id);
+    expect(() => nestAgainRequest(mixedDoc, ids, 5)).not.toThrow();
+    expect(() => inspectNestExport(mixedDoc)).not.toThrow();
+    expect(() => checkNestGap(mixedDoc, ids, 5)).not.toThrow();
+  });
+
+  it('ENGRAVE and BEND marking strokes (DXF, DWG, mirrored, blocks) are never auto-cut through in CNC G-code, are listed as skipped by layer, and can still be selected explicitly', async () => {
+    const doc = createBlankDocument('EngraveStrokes', 'mm');
+    doc.layers.push(
+      { name: 'ENGRAVE', color: '#00cc00', linetype: 'CONTINUOUS', lineweight: 0.18, visible: true, frozen: false, locked: false, printable: true },
+      { name: 'BEND', color: '#ffaa00', linetype: 'DASHED', lineweight: 0.18, visible: true, frozen: false, locked: false, printable: true },
+    );
+    const base = makeBaseProps(doc);
+    const plate: PolylineEntity = {
+      ...base,
+      id: createId(),
+      type: 'polyline',
+      layer: '0',
+      closed: true,
+      vertices: [pt(0, 0), pt(160, 0), pt(160, 80), pt(0, 80)],
+    };
+    const markText = {
+      ...base,
+      id: createId(),
+      type: 'text' as const,
+      layer: 'ENGRAVE',
+      position: pt(30, 30),
+      text: 'O80',
+      height: 16,
+      rotation: 0,
+      align: 'left' as const,
+    };
+    doc.entities.push(plate, markText);
+
+    // Nest with "Marking text as lines" -> export sheet DXF -> reopen DXF and DWG
+    const res = nestParts2D(doc, doc.entities.map((e) => e.id), {
+      sheetWidth: 300,
+      sheetHeight: 250,
+      spacing: 5,
+      sheetMargin: 5,
+      quantities: { [plate.id]: 1 },
+      origin: { x: 500, y: 0 },
+      markTextAs: 'strokes',
+      timeBudgetMs: 1500,
+    });
+    const built = buildSheetLocalExportDocument(doc, res, 0)!;
+    const dxfReopen = parseDxf(writeDxf(built.exportDoc), 'sheet1.dxf');
+    const dwgReopen = (await parseDwg(writeDwgR2000(built.exportDoc), 'sheet1.dwg')).doc;
+
+    for (const reopened of [dxfReopen, dwgReopen]) {
+      // Closed loops of O, 8, 0 on ENGRAVE must NOT become CAM part candidates or Inner Cutouts!
+      const engraveEnts = reopened.entities.filter((e) => e.layer.toUpperCase() === 'ENGRAVE');
+      expect(engraveEnts.length).toBeGreaterThan(0);
+      expect(engraveEnts.every((e) => !isCamPartCandidate(reopened, e))).toBe(true);
+      const depths = getContourDepths(reopened);
+      expect([...depths.keys()]).toHaveLength(1); // ONLY the outer plate!
+
+      // Whole-drawing G-code without explicit selection: 1 Outer Profile, 0 Inner Cutout!
+      const autoGcode = exportDocumentToGcode(reopened, undefined, { cutDepth: 6 });
+      expect(autoGcode.pathCount).toBe(1);
+      expect(autoGcode.gcode).not.toContain('Inner Cutout');
+
+      // Reported in referenceLayerOutlines with count and layer ENGRAVE
+      const refs = referenceLayerOutlines(reopened);
+      const engRef = refs.find((r) => r.layer.toUpperCase() === 'ENGRAVE');
+      expect(engRef).toBeDefined();
+      expect(engRef!.count).toBeGreaterThanOrEqual(4); // O, 8 (2 loops), 0
+
+      // Explicit user selection of ENGRAVE entities CAN still cut/engrave them!
+      const explicitIds = engraveEnts.map((e) => e.id);
+      expect(engraveEnts.every((e) => isCamPartCandidate(reopened, e, true))).toBe(true);
+      const explicitGcode = exportDocumentToGcode(reopened, explicitIds, { cutDepth: 1 });
+      expect(explicitGcode.pathCount).toBeGreaterThan(0);
+    }
+
+    // Mirrored part on BEND + closed marking inside a Block: neither auto-cut, and block marking counted in referenceLayerOutlines
+    const blkDoc = createBlankDocument('BlockMark', 'mm');
+    blkDoc.layers.push(
+      { name: 'ENGRAVE', color: '#00cc00', linetype: 'CONTINUOUS', lineweight: 0.18, visible: true, frozen: false, locked: false, printable: true },
+      { name: 'BEND', color: '#ffaa00', linetype: 'DASHED', lineweight: 0.18, visible: true, frozen: false, locked: false, printable: true },
+    );
+    const bb = makeBaseProps(blkDoc);
+    const outer: PolylineEntity = { ...bb, id: 'outer', type: 'polyline', layer: '0', closed: true, vertices: [pt(0, 0), pt(100, 0), pt(100, 80), pt(0, 80)] };
+    const bendLoop: PolylineEntity = { ...bb, id: 'bend1', type: 'polyline', layer: 'BEND', closed: true, vertices: [pt(-80, 10), pt(-60, 10), pt(-60, 30), pt(-80, 30)] };
+    blkDoc.blocks.MARK_BLK = {
+      name: 'MARK_BLK',
+      basePoint: pt(0, 0),
+      entities: [{ ...bb, id: 'bm1', type: 'circle', layer: 'ENGRAVE', center: pt(20, 20), radius: 5 } as CadEntity],
+    };
+    const blkIns: InsertEntity = { ...bb, id: 'insM', type: 'insert', layer: '0', blockName: 'MARK_BLK', position: pt(10, 10), scaleX: 1, scaleY: 1, rotation: 0 };
+    blkDoc.entities.push(outer, bendLoop, blkIns);
+    expect(exportDocumentToGcode(blkDoc, undefined, { cutDepth: 6 }).pathCount).toBe(1);
+    const blkRefs = referenceLayerOutlines(blkDoc);
+    expect(blkRefs.find((r) => r.layer === 'BEND')?.count).toBe(1);
+    expect(blkRefs.find((r) => r.layer === 'ENGRAVE')?.count).toBe(1);
+
+    // Byte-for-byte parity: a drawing without any engraving/marking layer produces identical G-code
+    const plainDoc = createBlankDocument('Plain', 'mm');
+    const pb = makeBaseProps(plainDoc);
+    const plainOuter: PolylineEntity = { ...pb, id: 'po', type: 'polyline', layer: '0', closed: true, vertices: [pt(0, 0), pt(100, 0), pt(100, 60), pt(0, 60)] };
+    const plainHole = { ...pb, id: 'ph', type: 'circle' as const, layer: '0', center: pt(50, 30), radius: 10 };
+    plainDoc.entities.push(plainOuter, plainHole);
+    const g1 = exportDocumentToGcode(plainDoc, undefined, { cutDepth: 3 }).gcode;
+    const g2 = exportDocumentToGcode(plainDoc, [plainOuter.id, plainHole.id], { cutDepth: 3 }).gcode;
+    expect(g1).toBe(g2);
+  });
+
+  it('export safety net messages are translated in all 13 UI languages', async () => {
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      await loadAppLanguage(lang);
+      const m1 = camSheetSafetyBlockedText([{ sheet: 1, reason: 'unsafe-origin' }], 'mm', lang);
+      const m2 = camSheetSafetyBlockedText([{ sheet: 0, reason: 'unsafe-origin' }], 'mm', lang);
+      const m3 = camSheetSafetyBlockedText(
+        [{ sheet: 2, reason: 'outside-sheet', size: { w: 300, h: 250 }, extent: { minX: -5, maxX: 200, minY: 5, maxY: 100 } }],
+        'mm',
+        lang,
+      );
+      const m4 = camSheetSafetyBlockedText(
+        [{ sheet: 0, reason: 'outside-sheet', size: { w: 600, h: 250 }, extent: { minX: -5, maxX: 610, minY: 5, maxY: 100 } }],
+        'mm',
+        lang,
+      );
+      const btn = camUseDrawingCoordsButtonText(lang);
+      const used = camUsedDrawingCoordsText(lang);
+      for (const s of [m1, m2, m3, m4, btn, used]) {
+        expect(s.length).toBeGreaterThan(5);
+        expect(s).not.toContain('{v');
+      }
+      if (lang !== 'en') {
+        expect(btn).not.toBe("Use the drawing's own coordinates");
+      }
+    }
+  });
+
+  it('repro t48-repeat: copying a whole sheet creates a separate zeroed sheet; duplicate saved (run,sheet) blocks export; Nest Again never loses copied parts', () => {
+    const doc = createBlankDocument('Repeat', 'mm');
+    const b = makeBaseProps(doc);
+    const plate: PolylineEntity = {
+      ...b,
+      id: createId(),
+      type: 'polyline',
+      closed: true,
+      vertices: [pt(0, 0), pt(80, 0), pt(80, 60), pt(0, 60)],
+    };
+    doc.entities.push(plate);
+    const res = nestParts2D(doc, [plate.id], {
+      sheetWidth: 300,
+      sheetHeight: 250,
+      spacing: 1,
+      sheetMargin: 8,
+      quantities: { [plate.id]: 2 },
+      origin: { x: 500, y: 100 },
+      timeBudgetMs: 1500,
+    });
+    const baseDoc = res.doc;
+
+    // 1) Live COPY of the entire sheet (frame + parts) 500 mm to the right -> 2 distinct sheets, each zeroed at its own corner!
+    const sheetAllIds = new Set(baseDoc.entities.filter((e) => e.nestCopy).map((e) => e.id));
+    let st = startCommand('COPY', baseDoc, sheetAllIds).nextState!;
+    let step = handleCommandPoint(st, pt(500, 100), baseDoc, 1);
+    step = handleCommandPoint(step.nextState!, pt(1000, 100), baseDoc, 1);
+    const twoSheetsDoc = step.docPatch!(baseDoc);
+    const splitTwo = splitCutByNestSheet(twoSheetsDoc, packedCutIds(twoSheetsDoc));
+    expect(splitTwo.sheets).toHaveLength(2);
+    expect(splitTwo.sheets[0].origin).toEqual({ x: 500, y: 100 });
+    expect(splitTwo.sheets[1].origin).toEqual({ x: 1000, y: 100 });
+    for (const s of splitTwo.sheets) {
+      const g = readGcodeBounds(
+        exportDocumentToGcode(sheetLocalCutDoc(twoSheetsDoc, s.ids, s.origin), s.ids, {
+          cutDepth: 3,
+          depthById: getContourDepths(twoSheetsDoc),
+        }).gcode,
+      );
+      expect(g.box.minX).toBeCloseTo(8, 2);
+      expect(g.box.maxX).toBeLessThan(300);
+    }
+
+    // 2) Already-saved file where two copied sheets share the SAME (run, sheet) -> split refuses origin & safety net BLOCKS export!
+    const rawSheetEnts = baseDoc.entities.filter((e) => e.nestCopy);
+    const dupRaw = rawSheetEnts.map((e) => ({ ...translateEntity(e, 500, 0), id: createId() }));
+    const dupSavedDoc: CadDocument = { ...baseDoc, entities: [...baseDoc.entities, ...dupRaw] };
+    const dupSplit = splitCutByNestSheet(dupSavedDoc, packedCutIds(dupSavedDoc));
+    expect(dupSplit.sheets).toHaveLength(1);
+    expect(dupSplit.sheets[0].origin).toBeNull();
+    const dupSafety = checkCamExportSafety(
+      dupSplit.sheets.map((s) => ({
+        sheet: s.sheet + 1,
+        origin: s.origin,
+        size: s.size,
+        extent: null,
+        unitScale: 1,
+        cutterRadius: 1.5,
+        roundingTol: 0.01,
+      })),
+    );
+    expect(dupSafety.ok).toBe(false);
+    expect(dupSafety.issues).toEqual([{ sheet: 1, reason: 'unsafe-origin' }]);
+
+    // 3) Nest Again with a 3rd pasted copy on the same sheet (same run & place) counts ALL 3 parts (never drops to 2)!
+    const secondPart = baseDoc.entities.find((e) => e.nestCopy?.role === 'part' && e.nestCopy.place === 1)!;
+    const thirdCopy: CadEntity = { ...translateEntity(secondPart, 81, 0), id: createId() };
+    const threePartsDoc: CadDocument = { ...baseDoc, entities: [...baseDoc.entities, thirdCopy] };
+    const req = nestAgainRequest(threePartsDoc, packedCutIds(threePartsDoc), 10);
+    expect(req).not.toBeNull();
+    expect(req!.quantities).toEqual([{ sourceIds: [plate.id], count: 3 }]);
+
+    // And Nest Again on the duplicated 4-part saved doc counts ALL 4 parts (never drops to 2)!
+    const req4 = nestAgainRequest(dupSavedDoc, packedCutIds(dupSavedDoc), 10);
+    expect(req4).not.toBeNull();
+    expect(req4!.quantities).toEqual([{ sourceIds: [plate.id], count: 4 }]);
+  });
+});

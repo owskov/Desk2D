@@ -1141,9 +1141,17 @@ export function createWBlockDocument(
 
   const dx = -originShift.x;
   const dy = -originShift.y;
+  const hasSheetFrame = rawEntities.some((e) => e.nestCopy?.role === 'sheet');
   const shiftedEntities =
     Math.abs(dx) > 1e-9 || Math.abs(dy) > 1e-9
-      ? rawEntities.map((e) => translateEntity(e, dx, dy))
+      ? rawEntities.map((e) => {
+          const moved = translateEntity(e, dx, dy);
+          if (!hasSheetFrame && moved.nestCopy?.sheetBox) {
+            const { sheetBox: _drop, ...restTag } = moved.nestCopy;
+            return { ...moved, nestCopy: restTag };
+          }
+          return moved;
+        })
       : rawEntities;
 
   const usedLayerNames = new Set<string>(['0']);

@@ -297,7 +297,7 @@ import {
   attributeDefaultValues,
 } from '@core/index';
 import { pdfUnderlaysInDrawing } from '@core/pdfUnderlayExchange';
-import { fillLinkedImages, imageFileName, isPictureFileName, linkedImageNames, matchLinkedImageTarget, missingImageFiles, pictureFileKey, pictureMimeType, planOpenTogether, unmatchedBatchPictures } from '@core/imageExchange';
+import { fillLinkedImages, imageFileName, isPictureFileName, linkedImageNames, matchBatchPicturesForDoc, matchLinkedImageTarget, missingImageFiles, pictureFileKey, pictureMimeType, planOpenTogether, unmatchedBatchPictures } from '@core/imageExchange';
 import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '@core/previewGate';
 import { doubleClickEditFor, type DoubleClickEdit } from '@core/doubleClickEdit';
 import { prepareImportedScene } from './libs/core/entityOps';
@@ -970,7 +970,7 @@ async function readPictureDataUrl(picture: File): Promise<string> {
 async function readBatchPicturesForDocs(
   docs: readonly CadDocument[],
   batch: BatchPictures | undefined,
-): Promise<Array<{ name: string; fileName: string; dataUrl: string }>> {
+): Promise<Array<{ name: string; fileName: string; dataUrl: string; targetLinkKey?: string }>> {
   if (!batch) return [];
   const pathKeysByBase = new Map<string, string[]>();
   for (const normPath of batch.filesByPath.keys()) {
@@ -989,23 +989,31 @@ async function readBatchPicturesForDocs(
       if (!missingByKey.has(key)) missingByKey.set(key, name);
     }
   }
-  const loaded: Array<{ name: string; fileName: string; dataUrl: string }> = [];
+  const loaded: Array<{ name: string; fileName: string; dataUrl: string; targetLinkKey?: string }> = [];
   for (const [key] of missingByKey) {
     const pathCandidates = pathKeysByBase.get(key) ?? [];
     if (pathCandidates.length > 0) {
-      let matchedAny = false;
+      const dataUrlCache = new Map<string, string>();
+      const seenPairs = new Set<string>();
       let hadAmbiguous = false;
-      for (const normPath of pathCandidates) {
-        const picture = batch.filesByPath.get(normPath);
-        if (!picture) continue;
-        const matches = docs.map((d) => matchLinkedImageTarget(d, normPath));
-        if (matches.some((m) => m.kind === 'ambiguous')) hadAmbiguous = true;
-        if (!matches.some((m) => m.kind === 'path' || m.kind === 'basename')) continue;
-        matchedAny = true;
-        const dataUrl = await readPictureDataUrl(picture);
-        if (dataUrl) loaded.push({ name: normPath, fileName: imageFileName(normPath), dataUrl });
+      for (const d of docs) {
+        const res = matchBatchPicturesForDoc(d, key, pathCandidates);
+        if (res.ambiguous) hadAmbiguous = true;
+        for (const m of res.matched) {
+          const pairKey = `${m.candidate}\u0000${m.linkKey}`;
+          if (seenPairs.has(pairKey)) continue;
+          seenPairs.add(pairKey);
+          const picture = batch.filesByPath.get(m.candidate);
+          if (!picture) continue;
+          let dataUrl = dataUrlCache.get(m.candidate);
+          if (dataUrl === undefined) {
+            dataUrl = await readPictureDataUrl(picture);
+            dataUrlCache.set(m.candidate, dataUrl);
+          }
+          if (dataUrl) loaded.push({ name: m.candidate, fileName: imageFileName(m.candidate), dataUrl, targetLinkKey: m.linkKey });
+        }
       }
-      if (hadAmbiguous || (!matchedAny && batch.ambiguous.has(key))) batch.conflicted.add(key);
+      if (hadAmbiguous) batch.conflicted.add(key);
       continue;
     }
     if (batch.ambiguous.has(key)) {
@@ -1027,7 +1035,7 @@ async function readBatchPicturesForDocs(
 /** Show each picture file that came with the drawing in the images that link to it; marks those files as taken. */
 async function fillFromBatchPictures(doc: CadDocument, batch: BatchPictures | undefined): Promise<CadDocument> {
   const loaded = await readBatchPicturesForDocs([doc], batch);
-  for (const item of loaded) doc = fillLinkedImages(doc, item.name, item.dataUrl).doc;
+  for (const item of loaded) doc = fillLinkedImages(doc, item.name, item.dataUrl, item.targetLinkKey).doc;
   return doc;
 }
 
@@ -7058,7 +7066,45 @@ export const App: React.FC = () => {
     const withLtscale = <E extends CadEntity>(e: E): E => (ltFactor === 1 ? e : { ...e, ltscale: (e.ltscale > 0 ? e.ltscale : 1) * ltFactor });
 
     // Shared clone+remap: remaps associative refs within pasted set, drops refs to unpasted originals, and assigns fresh groupIds!
-    const pasted = cloneEntitySetWithRemap(clipboard.entities, (e) => withLtscale(translateEntity(cloneEntity(e, false), dx, dy)), fieldIds);
+    // Pasting a whole nested sheet into the same drawing (or at a new spot) gives the copied sheet its own fresh run ID
+    // and shifted sheetBox; pasting nested parts at a new spot (dx/dy != 0) without their sheet frame clears sheetBox.
+    const movedPaste = Math.abs(dx) > 1e-9 || Math.abs(dy) > 1e-9;
+    const pastedFrames = new Set(
+      clipboard.entities
+        .filter((e) => e.nestCopy?.role === 'sheet' && typeof e.nestCopy.run === 'string' && e.nestCopy.run && typeof e.nestCopy.sheet === 'number')
+        .map((e) => `${e.nestCopy!.run}:${e.nestCopy!.sheet}`),
+    );
+    const pastedRunMap = new Map<string, string>();
+    const pasted = cloneEntitySetWithRemap(
+      clipboard.entities,
+      (e) => {
+        const next = withLtscale(translateEntity(cloneEntity(e, false), dx, dy));
+        const tag = next.nestCopy;
+        if (!tag) return next;
+        const key = typeof tag.run === 'string' && tag.run && typeof tag.sheet === 'number' ? `${tag.run}:${tag.sheet}` : '';
+        if (key && pastedFrames.has(key) && (samePasteTab || movedPaste)) {
+          let nextRun = pastedRunMap.get(tag.run);
+          if (!nextRun) {
+            nextRun = createId();
+            pastedRunMap.set(tag.run, nextRun);
+          }
+          return {
+            ...next,
+            nestCopy: {
+              ...tag,
+              run: nextRun,
+              ...(tag.sheetBox ? { sheetBox: { ...tag.sheetBox, x: tag.sheetBox.x + dx, y: tag.sheetBox.y + dy } } : {}),
+            },
+          };
+        }
+        if (movedPaste && tag.sheetBox && (!key || !pastedFrames.has(key))) {
+          const { sheetBox: _drop, ...restTag } = tag;
+          return { ...next, nestCopy: restTag };
+        }
+        return next;
+      },
+      fieldIds,
+    );
 
     commitDocChange((d) => {
       if (d.activeTraceId) return { ...d, entities: [...d.entities, ...pasted] };
@@ -9649,7 +9695,7 @@ export const App: React.FC = () => {
             const linkedSummaries: Array<{ file: string; count: number }> = [];
             for (const item of loadedPictures) {
               let count = 0;
-              for (const d of candidateDocs) count += fillLinkedImages(d, item.name, item.dataUrl).filled;
+              for (const d of candidateDocs) count += fillLinkedImages(d, item.name, item.dataUrl, item.targetLinkKey).filled;
               if (count > 0) linkedSummaries.push({ file: item.fileName, count });
             }
             setTabs((prev) =>
@@ -9658,8 +9704,8 @@ export const App: React.FC = () => {
                 let nextDoc = t.doc;
                 let nextSavedDoc = t.beditSession?.savedDoc;
                 for (const item of loadedPictures) {
-                  nextDoc = fillLinkedImages(nextDoc, item.name, item.dataUrl).doc;
-                  if (nextSavedDoc) nextSavedDoc = fillLinkedImages(nextSavedDoc, item.name, item.dataUrl).doc;
+                  nextDoc = fillLinkedImages(nextDoc, item.name, item.dataUrl, item.targetLinkKey).doc;
+                  if (nextSavedDoc) nextSavedDoc = fillLinkedImages(nextSavedDoc, item.name, item.dataUrl, item.targetLinkKey).doc;
                 }
                 if (nextDoc === t.doc && nextSavedDoc === t.beditSession?.savedDoc) return t;
                 return {

@@ -6,6 +6,7 @@ import type {
   DimStyle,
   DimensionEntity,
   DrawingSettings,
+  HatchEntity,
   InsertEntity,
   TextStyle,
 } from './types';
@@ -85,8 +86,40 @@ export function planPasteUnits(
 
 const scaleP = (p: { x: number; y: number }, f: number) => ({ x: p.x * f, y: p.y * f });
 
+/** Scale unit-dependent base-entity metadata (arrays, CAM kerf, nest sheetBox, cut list thickness, importedZ). */
+export function scaleBaseUnitMeta<T extends CadEntity>(e: T, f: number): T {
+  const absF = Math.abs(f);
+  if (e.arrayMeta) {
+    const am = e.arrayMeta;
+    e.arrayMeta = {
+      ...am,
+      ...(am.rowSpacing !== undefined ? { rowSpacing: am.rowSpacing * absF } : {}),
+      ...(am.colSpacing !== undefined ? { colSpacing: am.colSpacing * absF } : {}),
+      ...(am.center ? { center: scaleP(am.center, f) } : {}),
+      ...(am.pathSpacing !== undefined ? { pathSpacing: am.pathSpacing * absF } : {}),
+    };
+  }
+  if (e.camKerf) {
+    e.camKerf = { ...e.camKerf, width: e.camKerf.width * absF };
+  }
+  if (e.nestCopy?.sheetBox) {
+    const sb = e.nestCopy.sheetBox;
+    e.nestCopy = {
+      ...e.nestCopy,
+      sheetBox: { x: sb.x * f, y: sb.y * f, w: sb.w * absF, h: sb.h * absF },
+    };
+  }
+  if (e.cutListMeta && e.cutListMeta.thickness !== undefined) {
+    e.cutListMeta = { ...e.cutListMeta, thickness: e.cutListMeta.thickness * absF };
+  }
+  if (e.importedZ !== undefined) {
+    e.importedZ = e.importedZ * absF;
+  }
+  return e;
+}
+
 /** Length fields of a dimension style or of one dimension's overrides. Ratios, precision and formats stay. */
-function scaleDimLengths<T extends Partial<DimStyle>>(s: T, f: number): T {
+export function scaleDimLengths<T extends Partial<DimStyle>>(s: T, f: number): T {
   const out: Partial<DimStyle> = { ...s };
   for (const k of ['textHeight', 'arrowSize', 'extOffset', 'extExtend', 'lineIncrement', 'tickExtend', 'multilineWrapWidth', 'roundOff', 'toleranceUpper', 'toleranceLower'] as const) {
     const v = out[k];
@@ -118,27 +151,49 @@ export function scaleEntityForUnits(e: CadEntity, f: number): CadEntity {
     }
     if (e.clipPolygon) ins.clipPolygon = e.clipPolygon.map((p) => scaleP(p, f));
     ins.ltscale = (e.ltscale || 1) * f;
-    return ins;
+    return scaleBaseUnitMeta(ins, f);
   }
   const out = scaleEntity(e, { x: 0, y: 0 }, f) as CadEntity;
   out.ltscale = (e.ltscale || 1) * f;
   if (out.type === 'dimension') {
     const dim = out as DimensionEntity;
     if (dim.styleOverrides) dim.styleOverrides = scaleDimLengths(dim.styleOverrides, f);
+  } else if (out.type === 'hatch') {
+    const h = out as HatchEntity;
+    if (h.gapTolerance !== undefined) h.gapTolerance *= Math.abs(f);
   }
-  return out;
+  return scaleBaseUnitMeta(out, f);
 }
 
 /** Scale a block definition's geometry, base point, attribute definitions, pins and dynamic parameters. */
 export function scaleBlockForUnits(blk: BlockDefinition, f: number): BlockDefinition {
+  const absF = Math.abs(f);
   return {
     ...blk,
     basePoint: scaleP(blk.basePoint, f),
     entities: blk.entities.map((e) => scaleEntityForUnits(e, f)),
-    ...(blk.attDefs ? { attDefs: blk.attDefs.map((ad) => ({ ...ad, position: scaleP(ad.position, f), height: ad.height * f })) } : {}),
+    ...(blk.attDefs
+      ? {
+          attDefs: blk.attDefs.map((ad) => ({
+            ...ad,
+            position: scaleP(ad.position, f),
+            height: ad.height * absF,
+            ...(ad.width !== undefined ? { width: ad.width * absF } : {}),
+          })),
+        }
+      : {}),
+    ...(blk.attrParamLinks
+      ? {
+          attrParamLinks: blk.attrParamLinks.map((lnk) =>
+            lnk.baseValue !== undefined && (lnk.prop === 'stretchX' || lnk.prop === 'stretchY')
+              ? { ...lnk, baseValue: lnk.baseValue * f }
+              : { ...lnk },
+          ),
+        }
+      : {}),
     ...(blk.connectionPins ? { connectionPins: blk.connectionPins.map((pin) => ({ ...pin, position: scaleP(pin.position, f) })) } : {}),
     ...(blk.dynamicParams ? { dynamicParams: blk.dynamicParams.map((dp) => ({ ...dp, position: scaleP(dp.position, f) })) } : {}),
-    ...(blk.wipeoutPadding !== undefined ? { wipeoutPadding: blk.wipeoutPadding * f } : {}),
+    ...(blk.wipeoutPadding !== undefined ? { wipeoutPadding: blk.wipeoutPadding * absF } : {}),
     ...(blk.wallCenterY !== undefined ? { wallCenterY: blk.wallCenterY * f } : {}),
   };
 }

@@ -1728,6 +1728,12 @@ export function cloneEntitySetWithRemap(
   });
 }
 
+function withoutNestSheetBox<T extends CadEntity>(e: T): T {
+  if (!e.nestCopy?.sheetBox) return e;
+  const { sheetBox: _drop, ...restTag } = e.nestCopy;
+  return { ...e, nestCopy: restTag };
+}
+
 /**
  * Generate Rectangular Array copies. `angleRad` turns the rows and columns: the X axis of the UCS the array was made
  * in (tekst-i-drejet-ucs-01), so columns run along the UCS X axis and rows along its Y axis. 0 = world axes.
@@ -1753,7 +1759,7 @@ export function createRectangularArray(
       const ly = r * rowSpacing;
       const dx = turned ? lx * cs - ly * sn : lx;
       const dy = turned ? lx * sn + ly * cs : ly;
-      out.push(...cloneEntitySetWithRemap(entities, (e) => translateEntity(e, dx, dy)));
+      out.push(...cloneEntitySetWithRemap(entities, (e) => withoutNestSheetBox(translateEntity(e, dx, dy))));
     }
   }
   return out;
@@ -1785,9 +1791,9 @@ export function createPolarArray(
     out.push(
       ...cloneEntitySetWithRemap(entities, (e) => {
         if (rotateItems) {
-          return rotateEntity(e, center, angRad);
+          return withoutNestSheetBox(rotateEntity(e, center, angRad));
         }
-        return translateEntity(e, dx, dy);
+        return withoutNestSheetBox(translateEntity(e, dx, dy));
       }),
     );
   }
@@ -2032,13 +2038,14 @@ export function alignEntities2Point(
   const angleDelta = angleBetweenPoints(dst1, dst2) - angleBetweenPoints(src1, src2);
   const scaleFactor = doScale && srcLen > EPS ? dstLen / srcLen : 1;
 
+  const hasFrame = entities.some((e) => e.nestCopy?.role === 'sheet');
   return entities.map((e) => {
     let cur = translateEntity(e, dst1.x - src1.x, dst1.y - src1.y);
     cur = rotateEntity(cur, dst1, angleDelta);
     if (Math.abs(scaleFactor - 1) > 1e-6) {
       cur = scaleEntity(cur, dst1, scaleFactor);
     }
-    return cur;
+    return hasFrame ? cur : withoutNestSheetBox(cur);
   });
 }
 
@@ -2669,7 +2676,7 @@ export function createPathArray(
         if (turn) {
           copy = rotateEntity(copy, s.point, s.tangentAngle - anchor.tangentAngle);
         }
-        return copy;
+        return withoutNestSheetBox(copy);
       }),
     );
   }

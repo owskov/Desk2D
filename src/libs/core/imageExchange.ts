@@ -275,6 +275,15 @@ export type LinkedImageMatch =
   | { kind: 'basename'; key: string }
   | { kind: 'path'; linkKey: string };
 
+/** True when `chosenSegs` ends with every segment of `linkSegs` (both >= 2 segments, i.e. at least one folder). */
+function pathSuffixMatches(chosenSegs: readonly string[], linkSegs: readonly string[]): boolean {
+  if (linkSegs.length < 2 || chosenSegs.length < linkSegs.length) return false;
+  for (let i = 1; i <= linkSegs.length; i++) {
+    if (chosenSegs[chosenSegs.length - i] !== linkSegs[linkSegs.length - i]) return false;
+  }
+  return true;
+}
+
 /**
  * Decide which image link(s) in `doc` a chosen picture `fileName` (bare name or path) may fill.
  * - One distinct link path for that filename in `doc` (even if used multiple times): matches by basename (`kind: 'basename'`).
@@ -301,15 +310,7 @@ export function matchLinkedImageTarget(
   let bestMatches: string[] = [];
   for (const linkKey of paths) {
     const linkSegs = linkKey.split('/').filter(Boolean);
-    if (linkSegs.length < 2 || linkSegs.length > chosenSegs.length) continue;
-    let matches = true;
-    for (let i = 1; i <= linkSegs.length; i++) {
-      if (chosenSegs[chosenSegs.length - i] !== linkSegs[linkSegs.length - i]) {
-        matches = false;
-        break;
-      }
-    }
-    if (!matches) continue;
+    if (!pathSuffixMatches(chosenSegs, linkSegs)) continue;
     if (linkSegs.length > bestLen) {
       bestLen = linkSegs.length;
       bestMatches = [linkKey];
@@ -319,6 +320,46 @@ export function matchLinkedImageTarget(
   }
   if (bestLen >= 2 && bestMatches.length === 1) return { kind: 'path', linkKey: bestMatches[0] };
   return { kind: 'ambiguous' };
+}
+
+/**
+ * Resolve one or more chosen batch picture files sharing `baseKey` against the link paths in `doc`.
+ * - Single candidate + single link path: matches by basename (as before).
+ * - Multiple candidates (e.g. `pack/left/scan.png` and `pack/right/scan.png`), OR multiple distinct link paths in `doc`:
+ *   visible folder paths must uniquely match each link path by suffix; any tie or unmatched link stays ambiguous (never guessed!).
+ */
+export function matchBatchPicturesForDoc(
+  doc: Pick<CadDocument, 'entities' | 'blocks' | 'layouts'>,
+  baseKey: string,
+  candidates: readonly string[],
+): { matched: Array<{ candidate: string; linkKey: string }>; ambiguous: boolean } {
+  const linkPaths = new Set<string>();
+  scanImages(doc, (e) => {
+    if (e.file && pictureFileKey(e.file) === baseKey) linkPaths.add(pictureLinkKey(e.file));
+  });
+  if (linkPaths.size === 0 || candidates.length === 0) return { matched: [], ambiguous: false };
+
+  if (candidates.length === 1 && linkPaths.size === 1) {
+    return { matched: [{ candidate: candidates[0], linkKey: [...linkPaths][0] }], ambiguous: false };
+  }
+
+  const parsedCandidates = candidates.map((c) => ({ raw: c, segs: normalizedPathSegments(c) }));
+  const matched: Array<{ candidate: string; linkKey: string }> = [];
+  let ambiguous = false;
+  for (const linkKey of linkPaths) {
+    const linkSegs = linkKey.split('/').filter(Boolean);
+    if (linkSegs.length < 2) {
+      ambiguous = true;
+      continue;
+    }
+    const hits = parsedCandidates.filter((c) => pathSuffixMatches(c.segs, linkSegs));
+    if (hits.length === 1) {
+      matched.push({ candidate: hits[0].raw, linkKey });
+    } else {
+      ambiguous = true;
+    }
+  }
+  return { matched, ambiguous };
 }
 
 /** Pictures still waiting for their file (`scan.png`), each name once. */
@@ -430,8 +471,11 @@ export function fillLinkedImages<T extends Pick<CadDocument, 'entities' | 'block
   doc: T,
   fileName: string,
   dataUrl: string,
+  targetLinkKey?: string,
 ): { doc: T; filled: number; ambiguous: boolean } {
-  const match = matchLinkedImageTarget(doc, fileName);
+  const match: LinkedImageMatch = targetLinkKey
+    ? { kind: 'path', linkKey: targetLinkKey }
+    : matchLinkedImageTarget(doc, fileName);
   if (match.kind === 'none') return { doc, filled: 0, ambiguous: false };
   if (match.kind === 'ambiguous') return { doc, filled: 0, ambiguous: true };
   const matchesEntity = (eFile: string) =>

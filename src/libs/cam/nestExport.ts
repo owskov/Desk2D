@@ -52,15 +52,16 @@ export function inspectNestExport(doc: Pick<CadDocument, 'entities'>): NestExpor
   const leftByRun = new Map<string, NestLeftOut>();
   for (const e of doc.entities) {
     const tag = e.nestCopy;
+    const runKey = typeof tag?.run === 'string' && tag.run ? tag.run : '';
     if (tag?.role === 'sheet') {
       sheetMarks++;
-      if (tag.left && !leftByRun.has(tag.run)) leftByRun.set(tag.run, tag.left);
+      if (tag.left && !leftByRun.has(runKey)) leftByRun.set(runKey, tag.left);
     }
     if (tag?.role !== 'part') continue;
-    const place = `${tag.run}:${tag.place ?? e.id}`;
+    const place = `${runKey}:${tag.place ?? e.id}`;
     places.add(place);
-    runs.add(tag.run);
-    if (typeof tag.sheet === 'number') {
+    if (runKey) runs.add(runKey);
+    if (runKey && typeof tag.sheet === 'number') {
       const key = nestSheetKey(tag);
       const set = perSheet.get(key) ?? new Set<string>();
       set.add(place);

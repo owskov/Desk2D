@@ -5,6 +5,7 @@ import {
   fillLinkedImages,
   isPictureFileName,
   linkedImageNames,
+  matchBatchPicturesForDoc,
   matchLinkedImageTarget,
   missingImageFiles,
   pictureFileKey,
@@ -229,5 +230,30 @@ describe('billednavn-dxf-01: drawings and picture files opened together', () => 
     const plan = planOpenTogether(['conflict.dxf', 'left/scan.png', 'right/scan.png'], (n) => n);
     expect(plan.picturesByPath.get('left/scan.png')).toBe('left/scan.png');
     expect(plan.picturesByPath.get('right/scan.png')).toBe('right/scan.png');
+  });
+
+  it('repro t48-folder-1-right: single right/scan.png link with pack/left/scan.png + pack/right/scan.png picks pack/right/scan.png and never guesses on tie or non-match', () => {
+    const rightOnly = parseDxf(dxfWithPictures(['right/scan.png']), 'right-only.dxf');
+
+    // Exact repro: left listed first, right listed second -> must pick pack/right/scan.png, never pack/left/scan.png!
+    const picked = matchBatchPicturesForDoc(rightOnly, 'scan.png', ['pack/left/scan.png', 'pack/right/scan.png']);
+    expect(picked.ambiguous).toBe(false);
+    expect(picked.matched).toEqual([{ candidate: 'pack/right/scan.png', linkKey: 'right/scan.png' }]);
+
+    // Two candidates BOTH matching right/scan.png -> tie, must refuse to guess!
+    const tied = matchBatchPicturesForDoc(rightOnly, 'scan.png', ['a/right/scan.png', 'b/right/scan.png']);
+    expect(tied.ambiguous).toBe(true);
+    expect(tied.matched).toEqual([]);
+
+    // Two candidates where NEITHER matches right/scan.png -> must refuse to guess!
+    const none = matchBatchPicturesForDoc(rightOnly, 'scan.png', ['pack/a/scan.png', 'pack/b/scan.png']);
+    expect(none.ambiguous).toBe(true);
+    expect(none.matched).toEqual([]);
+
+    // Bare link in drawing (scan.png) with two chosen files -> cannot disambiguate, must refuse to guess!
+    const bareLinkDoc = parseDxf(dxfWithPictures(['scan.png']), 'bare.dxf');
+    const bareMulti = matchBatchPicturesForDoc(bareLinkDoc, 'scan.png', ['pack/left/scan.png', 'pack/right/scan.png']);
+    expect(bareMulti.ambiguous).toBe(true);
+    expect(bareMulti.matched).toEqual([]);
   });
 });

@@ -2,8 +2,10 @@
 // Nesting Studio's own sheet export already writes one file per sheet at (0, 0); these helpers give CNC / CAM Studio
 // the same split (by the sheet each packed part was nested on) and the same sheet numbers and file names.
 
-import type { Point2D } from '@geom/index';
-import { entityBBox, translateEntity, type CadDocument, type CadEntity, type NestCopyTag } from '@core/index';
+import { isBBoxValid, type Point2D } from '@geom/index';
+import { entityBBox, translateEntity, type CadDocument, type CadEntity, type CadUnit, type NestCopyTag } from '@core/index';
+
+const SHEET_UNIT_TO_MM: Record<CadUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
 
 /** One sheet of the cut job. */
 export interface NestCutSheet {
@@ -69,14 +71,16 @@ function compareNaturalCodeUnits(a: string, b: string): number {
 
 /** Stable ordering between NEST runs saved in the drawing (independent of DRAWORDER, copy, move, undo, or save/reopen). */
 export function compareNestRuns(a: string, b: string): number {
-  if (a === b) return 0;
-  const pa = parseCreateIdRun(a);
-  const pb = parseCreateIdRun(b);
+  const sa = typeof a === 'string' ? a : '';
+  const sb = typeof b === 'string' ? b : '';
+  if (sa === sb) return 0;
+  const pa = parseCreateIdRun(sa);
+  const pb = parseCreateIdRun(sb);
   if (pa && pb && pa.prefix === pb.prefix) {
     if (pa.time !== pb.time) return pa.time - pb.time;
     if (pa.seq !== pb.seq) return pa.seq - pb.seq;
   }
-  return compareNaturalCodeUnits(a, b);
+  return compareNaturalCodeUnits(sa, sb);
 }
 
 /**
@@ -88,7 +92,7 @@ export function nestSheetNumbers(doc: Pick<CadDocument, 'entities'>): Map<string
   const sheets = new Map<string, { run: string; sheet: number }>();
   for (const e of doc.entities) {
     const tag = e.nestCopy;
-    if (tag?.role !== 'part' || typeof tag.sheet !== 'number') continue;
+    if (tag?.role !== 'part' || typeof tag.run !== 'string' || !tag.run || typeof tag.sheet !== 'number') continue;
     const key = nestSheetKey(tag);
     if (!sheets.has(key)) sheets.set(key, { run: tag.run, sheet: tag.sheet });
   }
@@ -128,7 +132,9 @@ export function splitCutByNestSheet(doc: CadDocument, cutIds: readonly string[])
   for (const id of cutIds) {
     const e = byId.get(id);
     const tag = e ? partTagOf(e, byId) : undefined;
-    const n = tag && typeof tag.sheet === 'number' ? numbers.get(nestSheetKey(tag)) : undefined;
+    const n = tag && typeof tag.run === 'string' && tag.run && typeof tag.sheet === 'number'
+      ? numbers.get(nestSheetKey(tag))
+      : undefined;
     if (n === undefined || !tag) {
       rest.push(id);
       continue;
@@ -139,16 +145,63 @@ export function splitCutByNestSheet(doc: CadDocument, cutIds: readonly string[])
   }
   if (groups.size === 0) return { sheets: [], rest };
 
-  const frames = doc.entities.filter((e) => e.nestCopy?.role === 'sheet' && e.type === 'polyline' && e.closed);
+  const frames = doc.entities.filter(
+    (e) => e.nestCopy?.role === 'sheet' && typeof e.nestCopy.run === 'string' && e.nestCopy.run.length > 0 && e.type === 'polyline' && e.closed,
+  );
+  const docRoundTol = 0.01 / (SHEET_UNIT_TO_MM[doc.settings.units] ?? 1);
   const sheets: NestCutSheet[] = [];
   for (const [sheet, g] of [...groups].sort((a, b) => a[0] - b[0])) {
     const { tag } = g;
     let box: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
-    const own = frames.find((f) => f.nestCopy!.run === tag.run && f.nestCopy!.sheet === tag.sheet);
-    if (own) box = polylineBox(own);
-    if (!box && tag.sheetBox) {
+    const ownFrames = frames.filter((f) => f.nestCopy!.run === tag.run && f.nestCopy!.sheet === tag.sheet);
+    const hasDuplicateFrames = ownFrames.length > 1;
+    if (ownFrames.length === 1) box = polylineBox(ownFrames[0]);
+    if (!box && !hasDuplicateFrames && tag.sheetBox) {
+      // Without a visible sheet frame, only trust the recorded sheetBox when EVERY cut entity on this sheet
+      // agrees on the same valid box and all parts still fit safely inside it (never use a stale corner after
+      // MOVE / ROTATE / MIRROR / SCALE / COPY / ARRAY / unit mismatch).
       const b = tag.sheetBox;
-      box = { minX: b.x, minY: b.y, maxX: b.x + b.w, maxY: b.y + b.h };
+      let valid = Number.isFinite(b.x + b.y + b.w + b.h) && b.w > 0 && b.h > 0;
+      let pMinX = Infinity, pMinY = Infinity, pMaxX = -Infinity, pMaxY = -Infinity;
+      let maxKerfHalf = 0;
+      for (const id of g.ids) {
+        const ent = byId.get(id);
+        if (!ent) continue;
+        const eTag = partTagOf(ent, byId);
+        const eb = eTag?.sheetBox;
+        if (
+          !eb ||
+          !Number.isFinite(eb.x + eb.y + eb.w + eb.h) ||
+          Math.abs(eb.x - b.x) > 1e-4 ||
+          Math.abs(eb.y - b.y) > 1e-4 ||
+          Math.abs(eb.w - b.w) > 1e-4 ||
+          Math.abs(eb.h - b.h) > 1e-4
+        ) {
+          valid = false;
+          break;
+        }
+        if (ent.camKerf && Number.isFinite(ent.camKerf.width) && ent.camKerf.width > 0) {
+          maxKerfHalf = Math.max(maxKerfHalf, ent.camKerf.width * 0.5);
+        }
+        const bb = entityBBox(ent, doc);
+        if (isBBoxValid(bb)) {
+          pMinX = Math.min(pMinX, bb.minX);
+          pMinY = Math.min(pMinY, bb.minY);
+          pMaxX = Math.max(pMaxX, bb.maxX);
+          pMaxY = Math.max(pMaxY, bb.maxY);
+        }
+      }
+      if (valid && Number.isFinite(pMinX)) {
+        const fitTol = maxKerfHalf + docRoundTol;
+        if (
+          pMinX >= b.x - fitTol &&
+          pMinY >= b.y - fitTol &&
+          pMaxX <= b.x + b.w + fitTol &&
+          pMaxY <= b.y + b.h + fitTol
+        ) {
+          box = { minX: b.x, minY: b.y, maxX: b.x + b.w, maxY: b.y + b.h };
+        }
+      }
     }
     if (!box) {
       // A nest made before the sheet corner was recorded: the frame of this run that holds the parts.
@@ -214,5 +267,172 @@ export function extentOnSheet(
   tol: number,
 ): boolean {
   if (!ext) return true;
+  if (!Number.isFinite(ext.minX + ext.minY + ext.maxX + ext.maxY + w + h + tol)) return false;
   return ext.minX >= -tol && ext.minY >= -tol && ext.maxX <= w + tol && ext.maxY <= h + tol;
+}
+
+export type SheetExportIssueReason = 'unsafe-origin' | 'outside-sheet';
+
+export interface SheetExportIssue {
+  /** 1-based sheet number (or 0 for a combined all-sheets export). */
+  sheet: number;
+  reason: SheetExportIssueReason;
+  size?: { w: number; h: number };
+  extent?: { minX: number; minY: number; maxX: number; maxY: number };
+}
+
+export interface SheetExportSafetyCheck {
+  ok: boolean;
+  issues: SheetExportIssue[];
+}
+
+export interface CamSheetExportEntry {
+  /** 1-based sheet number, or null for outlines not on a sheet (drawing coordinates). */
+  sheet: number | null;
+  origin: Point2D | null;
+  size: { w: number; h: number } | null;
+  /** Cut extent in output units after zeroing at `origin` (null when there are no cut moves). */
+  extent: { minX: number; minY: number; maxX: number; maxY: number } | null;
+  /** Multiplier from drawing units to output units (e.g. `docToOut` for G-code, `1` for DXF/SVG). */
+  unitScale: number;
+  /** Cutter radius in output units (e.g. half tool diameter or kerf width); allowed past the sheet edge. */
+  cutterRadius: number;
+  /** Numeric rounding tolerance in output units (e.g. 0.01 mm or 0.0005 in). */
+  roundingTol: number;
+}
+
+/**
+ * Shared export-time safety net for sheet-zeroed exports (CAM G-code / DXF / SVG, multi-sheet ZIP, and
+ * reusable by downstream CNC origin checks). Blocks download whenever ANY sheet has an uncertain/missing
+ * origin or its cut moves reach outside `[0, w] × [0, h]` beyond `cutterRadius + roundingTol`.
+ */
+export function checkCamExportSafety(entries: readonly CamSheetExportEntry[]): SheetExportSafetyCheck {
+  const issues: SheetExportIssue[] = [];
+  for (const job of entries) {
+    if (job.sheet === null) continue;
+    const originValid =
+      job.origin !== null &&
+      Number.isFinite(job.origin.x) &&
+      Number.isFinite(job.origin.y);
+    const sizeValid =
+      job.size !== null &&
+      Number.isFinite(job.size.w) &&
+      Number.isFinite(job.size.h) &&
+      job.size.w > 0 &&
+      job.size.h > 0 &&
+      Number.isFinite(job.unitScale) &&
+      job.unitScale > 0;
+    if (!originValid || !sizeValid) {
+      issues.push({ sheet: job.sheet, reason: 'unsafe-origin' });
+      continue;
+    }
+    const ext = job.extent;
+    if (!ext) continue;
+    if (!Number.isFinite(ext.minX + ext.minY + ext.maxX + ext.maxY)) {
+      issues.push({ sheet: job.sheet, reason: 'unsafe-origin' });
+      continue;
+    }
+    const w = job.size!.w * job.unitScale;
+    const h = job.size!.h * job.unitScale;
+    const tol = Math.max(0, job.cutterRadius) + Math.max(0, job.roundingTol);
+    if (!extentOnSheet(ext, w, h, tol)) {
+      issues.push({ sheet: job.sheet, reason: 'outside-sheet', size: { w, h }, extent: ext });
+    }
+  }
+  return { ok: issues.length === 0, issues };
+}
+
+/** Minimal shape of Nesting Studio's sheet result and built export doc for shared safety validation. */
+export interface NestStudioSheetInfo {
+  sheetIndex: number;
+  originX: number;
+  originY: number;
+  width: number;
+  height: number;
+}
+
+export interface NestStudioExportDocInfo {
+  exportDoc: CadDocument;
+}
+
+/**
+ * Export-time safety net for Nesting Studio's own sheet DXF and multi-sheet ZIP export.
+ * Verifies every sheet's origin, dimensions, and actual exported cut-entity bounds before download.
+ */
+export function checkNestStudioExportSafety(
+  nestResult: { sheets: readonly NestStudioSheetInfo[] },
+  filters: readonly (number | 'all')[],
+  builtDocs: readonly (NestStudioExportDocInfo | null)[],
+  kerfAllowance = 0,
+): SheetExportSafetyCheck {
+  const entries: CamSheetExportEntry[] = [];
+  for (let i = 0; i < filters.length; i++) {
+    const filter = filters[i];
+    const built = builtDocs[i];
+    const sheetNo = filter === 'all' ? 0 : filter + 1;
+    if (!built) {
+      entries.push({ sheet: sheetNo, origin: null, size: null, extent: null, unitScale: 1, cutterRadius: 0, roundingTol: 0 });
+      continue;
+    }
+    const doc = built.exportDoc;
+    const roundTol = 0.01 / (SHEET_UNIT_TO_MM[doc.settings.units] ?? 1);
+    const cutterRadius = Number.isFinite(kerfAllowance) && kerfAllowance > 0 ? kerfAllowance * 0.5 : 0;
+
+    // Measure actual exported part geometry (exclude sheet frames and labels).
+    let ext: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
+    for (const e of doc.entities) {
+      if (e.nestCopy?.role === 'sheet') continue;
+      const bb = entityBBox(e, doc);
+      if (!isBBoxValid(bb)) continue;
+      ext = ext
+        ? {
+            minX: Math.min(ext.minX, bb.minX),
+            minY: Math.min(ext.minY, bb.minY),
+            maxX: Math.max(ext.maxX, bb.maxX),
+            maxY: Math.max(ext.maxY, bb.maxY),
+          }
+        : { minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY };
+    }
+
+    if (filter === 'all') {
+      const ref = nestResult.sheets[0];
+      if (
+        !ref ||
+        nestResult.sheets.some(
+          (s) => !Number.isFinite(s.originX + s.originY + s.width + s.height) || s.width <= 0 || s.height <= 0,
+        )
+      ) {
+        entries.push({ sheet: 0, origin: null, size: null, extent: ext, unitScale: 1, cutterRadius, roundingTol: roundTol });
+        continue;
+      }
+      const maxW = Math.max(...nestResult.sheets.map((s) => (s.originX - ref.originX) + s.width));
+      const maxH = Math.max(...nestResult.sheets.map((s) => (s.originY - ref.originY) + s.height));
+      const minX = Math.min(...nestResult.sheets.map((s) => s.originX - ref.originX));
+      const minY = Math.min(...nestResult.sheets.map((s) => s.originY - ref.originY));
+      const shiftedExt = ext
+        ? { minX: ext.minX - minX, minY: ext.minY - minY, maxX: ext.maxX - minX, maxY: ext.maxY - minY }
+        : null;
+      entries.push({
+        sheet: 0,
+        origin: { x: ref.originX, y: ref.originY },
+        size: { w: maxW - minX, h: maxH - minY },
+        extent: shiftedExt,
+        unitScale: 1,
+        cutterRadius,
+        roundingTol: roundTol,
+      });
+    } else {
+      const ref = nestResult.sheets.find((s) => s.sheetIndex === filter) ?? nestResult.sheets[filter];
+      entries.push({
+        sheet: sheetNo,
+        origin: ref && Number.isFinite(ref.originX + ref.originY) ? { x: ref.originX, y: ref.originY } : null,
+        size: ref && Number.isFinite(ref.width + ref.height) && ref.width > 0 && ref.height > 0 ? { w: ref.width, h: ref.height } : null,
+        extent: ext,
+        unitScale: 1,
+        cutterRadius,
+        roundingTol: roundTol,
+      });
+    }
+  }
+  return checkCamExportSafety(entries);
 }

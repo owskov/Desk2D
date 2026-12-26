@@ -1725,19 +1725,41 @@ function mlineDrawOptions(pointCount: number): Array<{ label: string; keyword: s
   ];
 }
 
+/** Strip stale `nestCopy.sheetBox` when transforming nested parts without their sheet frame. */
+function withoutStaleSheetBox<T extends CadEntity>(e: T, keepFrames?: ReadonlySet<string>): T {
+  if (!e.nestCopy?.sheetBox) return e;
+  if (keepFrames && typeof e.nestCopy.sheet === 'number' && keepFrames.has(`${e.nestCopy.run}:${e.nestCopy.sheet}`)) {
+    return e;
+  }
+  const { sheetBox: _drop, ...restTag } = e.nestCopy;
+  return { ...e, nestCopy: restTag };
+}
+
+function framedSheetsInDoc(d: CadDocument): Set<string> {
+  const out = new Set<string>();
+  for (const e of d.entities) {
+    if (e.nestCopy?.role === 'sheet' && typeof e.nestCopy.run === 'string' && e.nestCopy.run && typeof e.nestCopy.sheet === 'number') {
+      out.add(`${e.nestCopy.run}:${e.nestCopy.sheet}`);
+    }
+  }
+  return out;
+}
+
 /**
  * ROTATE / SCALE of the selection (not the Copy variant): the moved objects' axis and size rules follow the edit
  * (`transformRules.ts`), so the re-solve after the commit does not pull the objects back. `logs` says what changed.
  */
 function rotateSelection(d: CadDocument, ids: ReadonlySet<string>, center: Point2D, ang: number): { doc: CadDocument; logs: string[] } {
-  const rotated: CadDocument = { ...d, entities: d.entities.map((e) => (ids.has(e.id) ? rotateEntity(e, center, ang) : e)) };
+  const frames = framedSheetsInDoc(d);
+  const rotated: CadDocument = { ...d, entities: d.entities.map((e) => (ids.has(e.id) ? withoutStaleSheetBox(rotateEntity(e, center, ang), frames) : e)) };
   const moved = rerouteConnectedWires(healSmartWallOpenings(rotated).doc, ids).doc;
   const adapted = adaptRulesToRotation(moved, ids);
   return { doc: adapted.doc, logs: adapted.removed > 0 ? [paramMsg('rotateRulesRemoved', { cmd: 'ROTATE', n: adapted.removed })] : [] };
 }
 
 function scaleSelection(d: CadDocument, ids: ReadonlySet<string>, center: Point2D, factor: number): { doc: CadDocument; logs: string[] } {
-  const scaled: CadDocument = { ...d, entities: d.entities.map((e) => (ids.has(e.id) ? scaleEntity(e, center, factor) : e)) };
+  const frames = framedSheetsInDoc(d);
+  const scaled: CadDocument = { ...d, entities: d.entities.map((e) => (ids.has(e.id) ? withoutStaleSheetBox(scaleEntity(e, center, factor), frames) : e)) };
   const moved = rerouteConnectedWires(healSmartWallOpenings(scaled).doc, ids).doc;
   const adapted = adaptRulesToScale(moved, ids, factor);
   return {
@@ -4907,9 +4929,10 @@ function handleCommandPointInner(
       return {
         nextState: null,
         docPatch: (d) => {
+          const frames = framedSheetsInDoc(d);
           const moved: CadDocument = {
             ...d,
-            entities: d.entities.map((e) => (ids.has(e.id) ? translateEntity(e, dx, dy) : e)),
+            entities: d.entities.map((e) => (ids.has(e.id) ? withoutStaleSheetBox(translateEntity(e, dx, dy), frames) : e)),
           };
           const healed = healSmartWallOpenings(moved).doc;
           return rerouteConnectedWires(healed, ids).doc;
@@ -4928,7 +4951,34 @@ function handleCommandPointInner(
       const dy = worldPt.y - state.points[0].y;
       const ids = new Set(state.entityIds ?? []);
       const srcEntities = doc.entities.filter((e) => ids.has(e.id));
-      const copies = cloneEntitySetWithRemap(srcEntities, (e) => translateEntity(e, dx, dy));
+      // Copying a whole nested sheet (frame + parts) gives the copied sheet its own fresh run ID and shifted sheetBox
+      // so CAM exports it as its own zeroed sheet instead of mixing X8 and X508 into Sheet 1.
+      const copiedSheetKeys = new Set(
+        srcEntities
+          .filter((e) => e.nestCopy?.role === 'sheet' && typeof e.nestCopy.run === 'string' && e.nestCopy.run && typeof e.nestCopy.sheet === 'number')
+          .map((e) => `${e.nestCopy!.run}:${e.nestCopy!.sheet}`),
+      );
+      const copiedRunMap = new Map<string, string>();
+      const copies = cloneEntitySetWithRemap(srcEntities, (e) => {
+        const moved = translateEntity(e, dx, dy);
+        const tag = moved.nestCopy;
+        if (tag && typeof tag.run === 'string' && tag.run && typeof tag.sheet === 'number' && copiedSheetKeys.has(`${tag.run}:${tag.sheet}`)) {
+          let nextRun = copiedRunMap.get(tag.run);
+          if (!nextRun) {
+            nextRun = createId();
+            copiedRunMap.set(tag.run, nextRun);
+          }
+          return {
+            ...moved,
+            nestCopy: {
+              ...tag,
+              run: nextRun,
+              ...(tag.sheetBox ? { sheetBox: { ...tag.sheetBox, x: tag.sheetBox.x + dx, y: tag.sheetBox.y + dy } } : {}),
+            },
+          };
+        }
+        return withoutStaleSheetBox(moved);
+      });
       return {
         nextState: state,
         docPatch: (d) => ({ ...d, entities: [...d.entities, ...copies] }),
@@ -4963,7 +5013,7 @@ function handleCommandPointInner(
         docPatch: (d) => {
           if (isCopy) {
             const src = d.entities.filter((e) => ids.has(e.id));
-            const copies = cloneEntitySetWithRemap(src, (e) => rotateEntity(e, center, ang));
+            const copies = cloneEntitySetWithRemap(src, (e) => withoutStaleSheetBox(rotateEntity(e, center, ang)));
             return { ...d, entities: [...d.entities, ...copies] };
           }
           return rotateSelection(d, ids, center, ang).doc;
@@ -5011,7 +5061,7 @@ function handleCommandPointInner(
         docPatch: (d) => {
           if (isCopy) {
             const src = d.entities.filter((e) => ids.has(e.id));
-            const copies = cloneEntitySetWithRemap(src, (e) => scaleEntity(e, center, factor));
+            const copies = cloneEntitySetWithRemap(src, (e) => withoutStaleSheetBox(scaleEntity(e, center, factor)));
             return { ...d, entities: [...d.entities, ...copies] };
           }
           return scaleSelection(d, ids, center, factor).doc;
@@ -8558,7 +8608,7 @@ function handleCommandInputInner(
         docPatch: (d) => {
           if (isCopy) {
             const src = d.entities.filter((e) => ids.has(e.id));
-            const copies = cloneEntitySetWithRemap(src, (e) => rotateEntity(e, center, angRad));
+            const copies = cloneEntitySetWithRemap(src, (e) => withoutStaleSheetBox(rotateEntity(e, center, angRad)));
             return { ...d, entities: [...d.entities, ...copies] };
           }
           return rotateSelection(d, ids, center, angRad).doc;
@@ -8601,7 +8651,7 @@ function handleCommandInputInner(
         docPatch: (d) => {
           if (isCopy) {
             const src = d.entities.filter((e) => ids.has(e.id));
-            const copies = cloneEntitySetWithRemap(src, (e) => scaleEntity(e, center, factor));
+            const copies = cloneEntitySetWithRemap(src, (e) => withoutStaleSheetBox(scaleEntity(e, center, factor)));
             return { ...d, entities: [...d.entities, ...copies] };
           }
           return scaleSelection(d, ids, center, factor).doc;
@@ -9071,7 +9121,7 @@ function executeMirror(state: ActiveCommandState, doc: CadDocument, eraseSource:
   const [p1, p2] = state.points;
   const ids = new Set(state.entityIds ?? []);
   const srcEntities = doc.entities.filter((e) => ids.has(e.id));
-  const mirrored = cloneEntitySetWithRemap(srcEntities, (e) => mirrorEntity(e, p1, p2));
+  const mirrored = cloneEntitySetWithRemap(srcEntities, (e) => withoutStaleSheetBox(mirrorEntity(e, p1, p2)));
   // Erase source: a wire stays connected to the mirrored symbol (and is rerouted) instead of going with the erased
   // original. The copies come back in source order.
   const moved = new Map(eraseSource ? srcEntities.map((e, i) => [e.id, mirrored[i].id] as const) : []);
