@@ -6957,15 +6957,15 @@ let nestNow: () => number = Date.now;
 
 export function nestParts2D(
   doc: CadDocument,
-  entityIds: readonly string[],
+  requestedIds: readonly string[],
   options: NestOptions,
 ): NestResult {
+  const stock = options.sheetContour?.sourceEntityIds;
+  const entityIds = nestSourceIds(doc, requestedIds, stock?.length ? new Set(stock) : undefined);
   const outerClock = nestNow;
   nestNow = options.clock ?? Date.now;
   try {
-    const stock = options.sheetContour?.sourceEntityIds;
-    const sources = nestSourceIds(doc, entityIds, stock?.length ? new Set(stock) : undefined);
-    return nestParts2DOnClock(doc, sources, options);
+    return nestParts2DOnClock(doc, entityIds, options);
   } finally {
     nestNow = outerClock;
   }
