@@ -314,6 +314,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
 
   // The layer as the layer table spells it: a file may name it "Walls" for the layer WALLS (laymrg-retning-01).
   const layerShown = commonVal((e) => getLayer(doc, e.layer).name);
+  const colorShown = commonVal((e) => e.color);
 
   const updateUnlockedSelected = (updater: (e: CadEntity) => CadEntity) => {
     if (allLocked) return;
@@ -881,16 +882,20 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 <label>{tr("Color")}</label>
                 <select
                   disabled={allLocked}
-                  value={String(commonVal((e) => e.color))}
+                  value={colorShown}
                   onChange={(e) => {
                     const color = e.target.value;
                     if (color === '*VARIES*') return;
                     updateUnlockedSelected((ent) => ({ ...ent, color, colorAci: undefined, colorTrueColor: undefined }));
                   }}
                 >
-                  {commonVal((e) => e.color) === '*VARIES*' && <option value="*VARIES*">{tr("Varies")}</option>}
+                  {colorShown === '*VARIES*' && <option value="*VARIES*">{tr("Varies")}</option>}
                   <option value="BYLAYER">{tr("ByLayer")}</option>
                   <option value="BYBLOCK">{tr("ByBlock")}</option>
+                  {colorShown !== '*VARIES*' && colorShown !== 'BYLAYER' && colorShown !== 'BYBLOCK' &&
+                    !CAD_SWATCH_PALETTE.some(sw => sw.hex === colorShown) && (
+                      <option value={colorShown}>{colorShown}</option>
+                    )}
                   {CAD_SWATCH_PALETTE.map((sw) => (
                     <option key={sw.hex} value={sw.hex}>{tr(sw.name, 'color')}</option>
                   ))}

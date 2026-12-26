@@ -25,7 +25,6 @@ export default {
 
       await ctx.recordStep('Quick setup', 'First launch → choose Deutsch → Escape', 'Escape keeps the language like Skip', async () => {
         assert(await theme() === 'dark', 'Fresh profile must start dark');
-        await startWith('blank-mm').click();
         await themeList.selectOption('light');
         await language.selectOption('de');
         await unitsList.selectOption('in');

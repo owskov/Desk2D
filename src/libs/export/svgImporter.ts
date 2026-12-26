@@ -969,7 +969,6 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     }
     return clean;
   };
-  ensureLayer(defaultLayer);
 
   const { root, ids, unitless } = parseSvgTree(svgText, skipped, warnings);
   const svgNode = findRootSvg(root);
@@ -1020,7 +1019,11 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
 
   const bounds = new Bounds();
   type Props = Omit<Extract<CadEntity, { type: 'line' }>, 'type' | 'p1' | 'p2'>;
-  const push = (e: CadEntity) => doc.entities.push(e);
+  // Named groups keep their layers, even empty ones. Only create the fallback for geometry that uses it.
+  const push = (e: CadEntity) => {
+    if (e.layer === defaultLayer && !layerNames.has(defaultLayer)) e.layer = ensureLayer(defaultLayer);
+    doc.entities.push(e);
+  };
 
   /** A closed or open contour from exact segments in user space → circle, ellipse, arc, line or bulged polyline. */
   const emitSubpath = (sp: SubPath, m: Matrix2D, props: Props): void => {

@@ -54,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Multi-sheet PDF clarity:** Publish to PDF no longer repeats the paper size in sheet labels (e.g. `Layout 1 (A3)` instead of `Layout 1 (A3) (A3)`), Export All as PDF removes contradictory paper-settings wording, and defaults the output filename to the drawing's own name when only one drawing is selected.
 - PDMODE and PDSIZE can be typed on the command line with the same numbers as in Units & Styles (for example PDMODE 3 for X, 34 for a circle with +; PDSIZE 0 = 5% of the view, negative = percent of the view, positive = drawing units). A wrong value gives a clear message, and each change is one Undo step.
 - UCS on the command line also takes Z (turn by an angle, for example UCS Z 30), O (move the origin and keep the rotation), P (go back to the previous UCS) and W (World), as well as A and a clicked origin as before. A 3D option such as X, Y, ZA or 3 says that Desk2D draws in 2D and which options work. A point typed after * (for example *400,0) is a world point, like #.
+- **Templates show their unit, scale, and use, add a 1:1 workshop template, and keep the status bar scale in sync.** Every template in Quick setup, under `+ ▾`, and in `File › New from Template` shows a short line with its unit, scale, and purpose, and a new blank `Parts & Workshop (mm, 1:1)` template joins the list. Quick setup fits without scrolling on 1366×768 and 1280×720 screens (also at 125% scaling), and clicking a template tile opens that template right away while keeping your choices. After you pick a template, Desk2D briefly states the scale and active layer it set. The scale shown in the status bar (`1:50`, `1:1`, …) now always matches the scale used by dimensions and text — on templates, when changing scale, and when reopening saved drawings.
 
 ### Changed
 
@@ -352,6 +353,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Undo and Redo in a command panel leave earlier work alone. Other drawing tabs keep their own history. Typing U in a list now searches the list.
 - SVG import now measures lines and shapes correctly when coordinates use percentages or units. It reports objects skipped because a length could not be read.
 - **HATCH now leaves holes empty when the hole is drawn from separate arcs, lines, splines, or elliptical arcs.** Clicking inside an area or hatching selected objects now recognises closed islands built from loose pieces (such as two half-arcs, a slot of lines and arcs, loose lines, or spline and elliptical arcs) with the same gap tolerance as outer contours, including nested islands and touching or duplicate curves. Associative hatches follow when a piece is moved or edited with grips. If you erase, trim or copy only part of the boundary, the hole keeps its shape. OOPS restores the link to the erased pieces, even after PURGE. The same hole appears in area readouts, PDF, SVG, `.f2d`, DXF, and DWG without slowing down large drawings.
+- Table formulas show `#VALUE!` when multiplying or dividing different units of the same kind, such as mm and cm. They also distinguish MPa from mPa and MW from mW. No units are converted.
+- **2D Nesting** keeps holes with their parts when the drawing already has cutter paths. Run `KERFCOMP` again on the packed parts before exporting G-code.
+- MIRROR, COPY and ROTATE with Copy now tell you how many copies landed exactly on existing objects on the same layer. Press Ctrl+Z to undo the placement.
+- Dimensions in blocks now keep their original values when a measurement factor applies only to sheets.
+- Properties shows the full selection count and custom colors. The dimension layer notice follows the latest dimension. New and Save tooltips and paper space instructions use the selected language.
+- SVG import reports one object correctly and skips an unused default layer. DGN files get a short conversion tip. `DWGUNITS` opens the same settings as `UNITS`.
+- **PDF and cleanup from a sheet.** Downloading a PDF leaves the drawing unchanged. Publish and Export All use the saved sheet settings. If the PDF differs, click Update Layout Sheet in the download notice to apply its settings. Ctrl+Z undoes the change. Clean & prepare now previews model changes from the current sheet or review trace. Esc cancels the preview.
 
 ## [1.0.0-beta.38] - 2026-12-25
 

@@ -88,13 +88,17 @@ import {
   classifyEntitySizeBucket,
   cloneEntity,
   cloneEntitySetWithRemap,
+  applyAnnotationScale,
   createBlankDocument,
   createFloorPlanSample,
   createId,
   createMechanicalFlangeSample,
   createTemplateDocument,
   type DrawingTemplateId,
+  formatTemplateSetupNotice,
+  getActiveAnnotationScale,
   getDrawingTemplate,
+  isDrawingTemplateId,
   isSampleTemplateId,
   updateAssociativeArray,
   upsertDimStyle,
@@ -1166,15 +1170,15 @@ function restoreFixedEntityGeometry(prev: CadEntity, next: CadEntity): CadEntity
 }
 
 /** Recalculate live formulas on any TableEntity containing stored or inline formula definitions. */
-function syncDocumentTableFormulas(doc: CadDocument): CadDocument {
-  const evalOpts = doc.dimStyle?.decimalSeparator ? { decimalSeparator: doc.dimStyle.decimalSeparator } : undefined;
+function syncDocumentTableFormulas(doc: CadDocument, refreshUnitFormulasOnly = false): CadDocument {
+  const evalOpts = { decimalSeparator: doc.dimStyle?.decimalSeparator, refreshUnitFormulasOnly };
   const syncList = (list: CadEntity[]): { list: CadEntity[]; changed: boolean } => {
     let changed = false;
     const next = list.map((e) => {
       if (e.type !== 'table') return e;
       const hasFormula =
         (e.formulas && Object.keys(e.formulas).length > 0) ||
-        e.cells.some((row) => row.some((cell) => cell.trim().startsWith('=')));
+        (!refreshUnitFormulasOnly && e.cells.some((row) => row.some((cell) => cell.trim().startsWith('='))));
       if (!hasFormula) return e;
       const evaled = evaluateTableFormulas(e, evalOpts);
       if (evaled !== e) changed = true;
@@ -1523,9 +1527,10 @@ export const App: React.FC = () => {
       defaults.units,
       untitledDrawingBase(defaults.language) + '1',
     );
-    const fromTemplate = defaults.drawing === 'floorplan-empty-mm'
-      ? getDrawingTemplate('floorplan-empty-mm').label
-      : undefined;
+    const fromTemplate =
+      defaults.drawing === 'floorplan-empty-mm' || defaults.drawing === 'workshop-part-mm'
+        ? getDrawingTemplate(defaults.drawing).label
+        : undefined;
     return withSavedCopies([
       { ...makeFreshTab(start.doc), example: start.example, fromTemplate },
     ]);
@@ -6117,8 +6122,33 @@ export const App: React.FC = () => {
     if (await handleExportDxf(sheets)) appendLogs([nestSheetsExportedLog(`${sheets.name}.dxf`, info, uiLang)]);
   }, [currentTab, handleExportDxf, appendLogs, uiLang]);
 
+  const saveLayout = (cfg: LayoutConfig) => {
+    // An explicit sheet change is its own undo step and is named in the
+    // history, so Ctrl+Z never folds it into an unrelated earlier edit. Unchanged sheets commit nothing.
+    const prev = doc.layouts.find((l) => l.id === cfg.id);
+    const keys = new Set([...Object.keys(prev ?? {}), ...Object.keys(cfg)]) as Set<keyof LayoutConfig>;
+    if (prev && [...keys].every((k) => JSON.stringify(prev[k]) === JSON.stringify(cfg[k]))) return;
+    commitDocChange(
+      (d) => ({
+        ...d,
+        layouts: d.layouts.length ? d.layouts.map((l) => (l.id === cfg.id ? cfg : l)) : [cfg],
+      }),
+      true,
+      { undoLabel: `Sheet "${cfg.name}" (${cfg.paperSize})` },
+    );
+    appendLogs([
+      trFmt('PLOT: Sheet "{name}" saved ({paper}, {scale}). Undo (Ctrl+Z) restores the previous sheet.', {
+        name: cfg.name,
+        paper: cfg.paperSize,
+        scale: cfg.scale > 0 ? `1:${cfg.scale}` : trFmt('Fit', {}, uiLang),
+      }, uiLang),
+    ]);
+  };
+  const [pdfSheetUpdate, setPdfSheetUpdate] = useState<{
+    tabId: string; notice: string; before: LayoutConfig; after: LayoutConfig;
+  } | null>(null);
   const handleExportPdf = useCallback(
-    (layout: LayoutConfig, overrideDoc?: CadDocument, plotArea?: PlotAreaChoice) => {
+    (layout: LayoutConfig, overrideDoc?: CadDocument, plotArea?: PlotAreaChoice, update?: LayoutConfig) => {
       // Unified with PUBLISH: full v3 entities (GD&T, Regions, Gradients, ArcText, XREFs), MVIEW, paperEntities, FIELD & .ctb!
       const targetDoc = isCadDoc(overrideDoc) ? overrideDoc : exportableDoc;
       // Objects only on Plot-off (DEFPOINTS), hidden or frozen layers: say why and what to do instead of an empty sheet.
@@ -6143,19 +6173,28 @@ export const App: React.FC = () => {
         fileName,
         'pdf',
         'plot',
-      );
+      ).then(({ saved }) => {
+        if (!saved) return;
+        if (!targetDoc.layouts.length) return plotMemoryHandle.setModelOutput(layout);
+        if (!update || currentTabIdRef.current !== currentTab.tabId) return;
+        const before = exportableDoc.layouts.find(l => l.id === update.id);
+        if (!before || !tabsRef.current.find(t => t.tabId === currentTab.tabId)?.doc.layouts.includes(before)) return;
+        const notice = trUi('This PDF uses different settings from the sheet.', uiLang);
+        setPdfSheetUpdate({ tabId: currentTab.tabId, notice, before, after: update });
+        setFileNotice(notice);
+      });
       appendLogs([
         `Plotted Vector PDF "${targetDoc.name}_${layout.paperSize}.pdf" (${layout.paperSize} ${layout.orientation}).`,
         ...(pdfNotices.length > 0 ? [`PDF export notice: ${pdfNotices.join('; ')}.`] : []),
       ]);
       return fileName;
     },
-    [exportableDoc, appendLogs, uiLang],
+    [exportableDoc, appendLogs, uiLang, downloadBlobWithUsage, plotMemoryHandle, currentTab.tabId],
   );
   // bank-f-054 rest: Plot / PDF after NEST asks like Export DXF (a PDF can go to a laser too).
   const handleExportPdfWithNestChoice = useCallback(
-    (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice) =>
-      void exportWithNestChoice('pdf', (sheets) => handleExportPdf(layout, sheets, plotArea), undefined, nestChoice),
+    (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig) =>
+      void exportWithNestChoice('pdf', (sheets) => handleExportPdf(layout, sheets, plotArea, update), undefined, nestChoice),
     [exportWithNestChoice, handleExportPdf],
   );
 
@@ -6196,13 +6235,8 @@ export const App: React.FC = () => {
   const tabLabels = useMemo(() => drawingTabLabels(fileTabSummaries), [fileTabSummaries]);
   const batchTabs = useMemo(() => dialog === 'batchExport'
     ? fileTabSummaries.map((summary, i) => {
-      // Export All as PDF prints each drawing with the choices of its last PDF dialog in this tab (PlotChoiceMemory).
-      const ref = { tabId: tabs[i].tabId, fileName: tabs[i].sourceFileName };
-      const recalled = (sheet: LayoutConfig) => {
-        const r = plotMemory.recall(ref, sheet);
-        return r?.from === 'tab' ? r.choices.fields : null;
-      };
-      return { ...summary, source: { ...batchSource(tabs[i]), plotChoices: recalled, modelTitleBlock: plotMemory.modelTitleBlock(ref) } };
+      const source = batchSource(tabs[i]);
+      return { ...summary, source: { ...source, modelOutput: plotMemory.modelOutput(source) } };
     })
     : [], [dialog, fileTabSummaries, tabs, plotMemory]);
 
@@ -6792,6 +6826,15 @@ export const App: React.FC = () => {
     setFileNotice(editNotice);
     setEditNotice(null);
   }, [editNotice]);
+  // The download can finish asynchronously. Do not apply a stale sheet to a different drawing or revision.
+  useEffect(() => {
+    if (!pdfSheetUpdate) return;
+    if (fileNotice !== pdfSheetUpdate.notice) setPdfSheetUpdate(null);
+    else if (currentTab.tabId !== pdfSheetUpdate.tabId || !doc.layouts.includes(pdfSheetUpdate.before) || dialog === 'plot') {
+      setFileNotice(null);
+      setPdfSheetUpdate(null);
+    }
+  }, [fileNotice, pdfSheetUpdate, doc.layouts, currentTab.tabId, dialog]);
   const fileNoticeRef = useRef<HTMLDivElement>(null);
   // The "Nesting done" notice and its "Export sheets only" button go when Undo (or an edit) removes the packed parts,
   // so the button never does nothing (nest-eksport-rest User Test R1 B6).
@@ -8226,7 +8269,9 @@ export const App: React.FC = () => {
               if (!applied || rejected || !o?.dimLayerMove) return true;
               const tabSet = dimLayerOutcomesShownRef.current.get(currentTab.tabId) ?? new Set<string>();
               dimLayerOutcomesShownRef.current.set(currentTab.tabId, tabSet);
-              return shouldShowDimLayerOutcome(tabSet, doc.currentLayer, { cmd: o.cmd, summary: o.summary, tone: o.tone === 'warn' ? 'warn' : 'info', dimLayerMove: o.dimLayerMove });
+              return shouldShowDimLayerOutcome(tabSet, doc.currentLayer, {
+                cmd: o.cmd, summary: o.summary, tone: o.tone === 'warn' ? 'warn' : 'info', dimLayerMove: o.dimLayerMove,
+              }, commandOutcome?.dimLayerNotice);
             })();
             if (applied && !rejected && res.outcome && dimLayerShown) {
               const activeTabNow = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
@@ -8246,7 +8291,7 @@ export const App: React.FC = () => {
                   details: res.outcome.details,
                   undoDepth: res.pushUndo ? depthNow : undefined,
                   ...(res.outcome.dimLayerMove && finalDoc
-                    ? ((ids) => ({ changedIds: res.outcome!.changedIds ?? ids, extraAction: dimLayerMoveAction(res.outcome!.cmd, ids) }))(
+                    ? ((ids) => ({ dimLayerNotice: true, changedIds: res.outcome!.changedIds ?? ids, extraAction: dimLayerMoveAction(res.outcome!.cmd, ids) }))(
                         newDimensionIdsOnLayer(doc, finalDoc, res.outcome.dimLayerMove.layer))
                     : {}),
                 },
@@ -8566,6 +8611,7 @@ export const App: React.FC = () => {
       confirmArrayCopy,
       uiLang,
       exportWithNestChoice,
+      commandOutcome?.dimLayerNotice,
       unlockLayersAction,
     ],
   );
@@ -10586,6 +10632,8 @@ export const App: React.FC = () => {
           const buf = await file.arrayBuffer();
           await bindOpenedDrawing(origin, file.name, buf, lower.endsWith('.f2d'));
           opened = deserializeProject(decodeDrawingText(buf), file.name.replace(/\.f2d$/i, ''));
+          // Older files can cache a plausible number for a formula that mixes scales.
+          opened = syncDocumentTableFormulas(opened, true);
         }
         // A file's IMAGE shows its picture when the picture file came with the drawing (billede-i-dxf-01).
         opened = await fillFromBatchPictures(opened, pictures);
@@ -10598,6 +10646,7 @@ export const App: React.FC = () => {
           opened.camera = fitDockedCamera(opened.camera, canvas);
         }
         if (getAppUpdateState().status === 'installing') return;
+        let createdTabId: string | undefined;
         setTabs((prev) => {
           let nextTab: DocTabState;
           if (isTemplateFile) {
@@ -10609,12 +10658,17 @@ export const App: React.FC = () => {
           } else {
             nextTab = makeFreshTab(opened, file.name, openedSource, origin, openedHash);
           }
+          createdTabId = nextTab.tabId;
           const next = placeImportedTab(prev, nextTab);
           setActiveTabIdx(next.length - 1);
           return next;
         });
         setFailedOpenFile(null);
         clearAllCommands();
+        if (isTemplateFile) {
+          const tplNotice = formatTemplateSetupNotice(file.name, opened, uiLang);
+          publishOutcome({ cmd: 'NEW', summary: tplNotice, tone: 'info', tabId: createdTabId }, opened);
+        }
         recordUsageFileOpen(lower);
         // Wire connections the other program broke are released, never redrawn (ledning-dwg-forbindelse-01).
         const releasedWires = releasedWireConnections(opened);
@@ -11656,13 +11710,19 @@ export const App: React.FC = () => {
     (patch: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean }) => {
       let promptUnits: CadUnit | null = null;
       const changedUnit = patch.units !== undefined && patch.units !== doc.settings.units;
+      const scaleChanged =
+        patch.annotativeScale !== undefined &&
+        Math.abs(patch.annotativeScale - getActiveAnnotationScale(doc)) > 1e-9;
       commitDocChange((d) => {
-        const res = applyUnitChange(d, patch, opts);
+        const { annotativeScale: nextAnnoScale, ...restPatch } = patch;
+        const res = applyUnitChange(d, restPatch, opts);
         if (res.needsStylePrompt && patch.units) {
           promptUnits = patch.units;
         }
-        return res.doc;
-      }, changedUnit);
+        return nextAnnoScale !== undefined && Math.abs(nextAnnoScale - getActiveAnnotationScale(res.doc)) > 1e-9
+          ? applyAnnotationScale(res.doc, nextAnnoScale)
+          : res.doc;
+      }, changedUnit || scaleChanged);
       if (promptUnits) {
         const targetUnit = promptUnits as CadUnit;
         const msg = trFmt(
@@ -11674,7 +11734,7 @@ export const App: React.FC = () => {
         setFileNotice(msg);
       }
     },
-    [commitDocChange, currentTab.tabId, doc.settings.units, uiLang],
+    [commitDocChange, currentTab.tabId, doc, uiLang],
   );
 
   const updateOsnap = useCallback(
@@ -12187,7 +12247,7 @@ export const App: React.FC = () => {
   ]);
 
   // Tab management
-  const addNewTab = (newDoc: CadDocument, sourceFileName?: string) => {
+  const addNewTab = (newDoc: CadDocument, sourceFileName?: string, quietLog = false): string => {
     const cw = canvasRef.current?.clientWidth || 900;
     const ch = canvasRef.current?.clientHeight || 600;
     const fittedDoc =
@@ -12195,33 +12255,40 @@ export const App: React.FC = () => {
         ? { ...newDoc, camera: fitCameraForDoc(newDoc, cw, ch) }
         : newDoc;
     const resolvedFileName = sourceFileName ?? formatDrawingFileName(fittedDoc.name, defaultDrawingFormat);
+    const createdTab = { ...makeFreshTab(fittedDoc, resolvedFileName), example: true };
     setTabs((prev) => {
-      const next = [...prev, {...makeFreshTab(fittedDoc, resolvedFileName), example:true}];
+      const next = [...prev, createdTab];
       setActiveTabIdx(next.length - 1);
       return next;
     });
     clearAllCommands();
-    appendLogs([`Opened drawing "${resolvedFileName}".`]);
+    if (!quietLog) appendLogs([`Opened drawing "${resolvedFileName}".`]);
+    return createdTab.tabId;
   };
 
   const handleNewFromTemplate = (id: DrawingTemplateId) => {
+    const tpl = getDrawingTemplate(id);
     if (isSampleTemplateId(id)) {
       recordUsageFileOpen('sample', { isSample: true });
-      addNewTab(createTemplateDocument(id));
+      const sampleDoc = createTemplateDocument(id);
+      const createdTabId = addNewTab(sampleDoc, undefined, true);
+      const notice = formatTemplateSetupNotice(tpl.label, sampleDoc, uiLang);
+      publishOutcome({ cmd: 'NEW', summary: notice, tone: 'info', tabId: createdTabId }, sampleDoc);
+      appendLogs([notice]);
       return;
     }
-    const tpl = getDrawingTemplate(id);
     const name = untitledTabName(tabsRef.current, uiLang);
     const tplDoc = createTemplateDocument(id, name);
     const fileName = formatDrawingFileName(tplDoc.name, defaultDrawingFormat);
-    const nextTabs = [...tabsRef.current, { ...makeNewDrawingTab(tplDoc, fileName), fromTemplate: tpl.label }];
+    const newTab = { ...makeNewDrawingTab(tplDoc, fileName), fromTemplate: tpl.label };
+    const nextTabs = [...tabsRef.current, newTab];
     tabsRef.current = nextTabs;
     setTabs(nextTabs);
     setActiveTabIdx(nextTabs.length - 1);
     clearAllCommands();
-    appendLogs([
-      `NEW: Opened ${tpl.label} "${fileName}" (${tpl.units}).`,
-    ]);
+    const notice = formatTemplateSetupNotice(tpl.label, tplDoc, uiLang);
+    publishOutcome({ cmd: 'NEW', summary: notice, tone: 'info', tabId: newTab.tabId }, tplDoc);
+    appendLogs([notice]);
   };
 
   const executeCloseTab = (idx: number) => {
@@ -12636,9 +12703,9 @@ export const App: React.FC = () => {
             if (defaults.configured) setWelcome(null);
             else saveDefaults(defaults);
           }}
-          onAccept={() => {
-            const lang = welcomeLoadedLangRef.current ?? welcome.draft.language;
-            const draft = { ...welcome.draft, language: lang };
+          onAccept={(acceptedDraft) => {
+            const lang = welcomeLoadedLangRef.current ?? acceptedDraft?.language ?? welcome.draft.language;
+            const draft = { ...(acceptedDraft ?? welcome.draft), language: lang };
             const manual = welcome.manual;
             welcomeLoadedLangRef.current = null;
             laterRecovery();
@@ -12648,17 +12715,38 @@ export const App: React.FC = () => {
             confirmWelcome(draft);
             if (manual || currentTab.editRevision || currentTab.beditSession || currentTab.sourceFileName ||
                 currentTab.openedSourceFile || currentTab.undoStack.length) return;
-            if (draft.drawing !== defaults.drawing || draft.units !== defaults.units || draft.language !== defaults.language) {
+            const chosenTpl = isDrawingTemplateId(draft.drawing)
+              ? getDrawingTemplate(draft.drawing)
+              : draft.drawing === 'sample'
+                ? getDrawingTemplate('floorplan')
+                : null;
+            if (
+              draft.drawing !== defaults.drawing ||
+              draft.units !== defaults.units ||
+              draft.language !== defaults.language ||
+              (isStartupBlankDrawing(draft.drawing) && currentTab.example)
+            ) {
               const start = createStartupDocument(
                 draft.drawing,
                 draft.units,
                 untitledDrawingBase(draft.language) + '1',
               );
               const fileName = start.example ? undefined : formatDrawingFileName(start.doc.name, defaultDrawingFormat);
-              const fromTemplate = draft.drawing === 'floorplan-empty-mm'
-                ? getDrawingTemplate('floorplan-empty-mm').label
-                : undefined;
-              setTabs([{ ...makeNewDrawingTab(start.doc, fileName), example: start.example, fromTemplate }]);
+              const fromTemplate =
+                draft.drawing === 'floorplan-empty-mm' || draft.drawing === 'workshop-part-mm'
+                  ? getDrawingTemplate(draft.drawing).label
+                  : undefined;
+              const newTab = { ...makeNewDrawingTab(start.doc, fileName), example: start.example, fromTemplate };
+              setTabs([newTab]);
+              if (chosenTpl) {
+                const notice = formatTemplateSetupNotice(chosenTpl.label, start.doc, draft.language);
+                publishOutcome({ cmd: 'NEW', summary: notice, tone: 'info', tabId: newTab.tabId }, start.doc);
+                appendLogs([notice]);
+              }
+            } else if (chosenTpl) {
+              const notice = formatTemplateSetupNotice(chosenTpl.label, currentTab.doc, draft.language);
+              publishOutcome({ cmd: 'NEW', summary: notice, tone: 'info', tabId: currentTab.tabId }, currentTab.doc);
+              appendLogs([notice]);
             }
           }}/>
       )}
@@ -13058,7 +13146,7 @@ export const App: React.FC = () => {
                   position: { x: e.clientX, y: e.clientY },
                 });
               }}
-              title={uiLang === 'da' ? `Ny tom ${defaultDrawingFormat.toUpperCase()}-fane (Ctrl+N i appen · Alt+N i browseren)` : `New Blank ${defaultDrawingFormat.toUpperCase()} Tab (Ctrl+N in App · Alt+N in Web)`}
+              title={`${trFmt('New blank {format} tab', { format: defaultDrawingFormat.toUpperCase() }, uiLang)} (${trUi('Ctrl+N in the app · Alt+N in the browser', uiLang)})`}
             >
               +
             </button>
@@ -14003,6 +14091,16 @@ export const App: React.FC = () => {
                       }
                     }}>
                     <span className="sw-update-banner__text">{fileNotice}</span>
+                    {fileNotice === pdfSheetUpdate?.notice && pdfSheetUpdate.tabId === currentTab.tabId && doc.layouts.includes(pdfSheetUpdate.before) && (
+                      <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-update-layout"
+                        onClick={() => {
+                          const { before, after } = pdfSheetUpdate;
+                          const draft = plotMemoryHandle.recall(before);
+                          if (draft) plotMemoryHandle.remember(after, draft.choices);
+                          saveLayout(after);
+                          setFileNotice(null);
+                        }}>{trUi('Update Layout Sheet', uiLang)}</button>
+                    )}
                     {fileNotice === editableCopy.current?.notice && editableCopy.current.tabId === currentTab.tabId &&
                       editableCopy.current.formats.map(format => (
                         <button key={format} type="button" className="sw-update-banner__btn" data-testid={'file-notice-save-' + format}
@@ -14304,28 +14402,7 @@ export const App: React.FC = () => {
         }
         onConfirmArrayCopy={confirmArrayCopy}
         onRunHostAction={handleRunHostAction}
-        onSaveLayout={(cfg) => {
-          // A sheet change (also the one a PDF download saves) is its own undo step and is named in the
-          // history, so Ctrl+Z never folds it into an unrelated earlier edit. Unchanged sheets commit nothing.
-          const prev = doc.layouts.find((l) => l.id === cfg.id);
-          const keys = new Set([...Object.keys(prev ?? {}), ...Object.keys(cfg)]) as Set<keyof LayoutConfig>;
-          if (prev && [...keys].every((k) => JSON.stringify(prev[k]) === JSON.stringify(cfg[k]))) return;
-          commitDocChange(
-            (d) => ({
-              ...d,
-              layouts: d.layouts.length ? d.layouts.map((l) => (l.id === cfg.id ? cfg : l)) : [cfg],
-            }),
-            true,
-            { undoLabel: `Sheet "${cfg.name}" (${cfg.paperSize})` },
-          );
-          appendLogs([
-            trFmt('PLOT: Sheet "{name}" saved ({paper}, {scale}). Undo (Ctrl+Z) restores the previous sheet.', {
-              name: cfg.name,
-              paper: cfg.paperSize,
-              scale: cfg.scale > 0 ? `1:${cfg.scale}` : trFmt('Fit', {}, uiLang),
-            }, uiLang),
-          ]);
-        }}
+        onSaveLayout={saveLayout}
         onApplyRectArray={(rows, cols, rowSp, colSp) => commitArrayCreation({ kind: 'rect', rows, cols, rowSp, colSp })}
         onApplyPolarArray={(center, count, fillDeg, rotateItems) => commitArrayCreation({ kind: 'polar', center, count, fillDeg, rotateItems })}
         onUpdateArray={(arrayId, patch) => {
@@ -14370,7 +14447,7 @@ export const App: React.FC = () => {
           const finishCreateBlock = () => {
             // Fields placed before the block (free ATTDEF) become the block's fields (insert-feltvaerdier-01). In a
             // rotated UCS the objects and fields are first turned into the UCS axes (tekst-i-drejet-ucs-01).
-            const { geometry, attDefs } = splitBlockSource(blockEntitiesInUcs(src, basePoint, doc.ucs), basePoint);
+            const { geometry, attDefs } = splitBlockSource(blockEntitiesInUcs(src, basePoint, doc.ucs), basePoint, doc);
             const blockEnts = cloneEntitySetWithRemap(geometry, (e) => cloneEntity(e, false));
             const blockDef = {
               name,
@@ -14925,7 +15002,7 @@ export const App: React.FC = () => {
             appendLogs([st.prompt]);
           }}
           openTabs={tabs.map((t) => ({ id: t.tabId, title: t.sourceFileName ?? t.doc.name, doc: t.doc }))}
-          onApplyDoc={(updater, logMsg, nextSel, onOutcome, zoomExtents) => {
+          onApplyDoc={(updater, logs, nextSel, onOutcome, zoomExtents) => {
             const nestTabId = currentTab.tabId;
             commitDocChange(updater, true, {
               onOutcome: (applied, _rejected, nestedDoc) => {
@@ -14933,7 +15010,7 @@ export const App: React.FC = () => {
                   recordUsageWorkflowDone('nesting');
                   progress(currentTab.example?'exercise':'result');
                   if (nextSel) setSelectedIds(nextSel);
-                  appendLogs([logMsg]);
+                  appendLogs(logs);
                   if (zoomExtents) handleZoomExtents();
                   // The originals stay where they are: offer the cutting file of the sheets in one click.
                   const nestInfo = nestedDoc ? inspectNestExport(nestedDoc) : undefined;

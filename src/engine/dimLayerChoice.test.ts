@@ -218,6 +218,15 @@ describe('a new dimension goes on the layer the user chose (maal-paa-valgt-lag-0
 });
 
 describe('result bar for a dimension on another layer', () => {
+  it('refreshes a visible layer notice for the next dimension but does not reopen a dismissed one', () => {
+    const shown = new Set<string>();
+    const note = { cmd: 'DIMDIAMETER', summary: 'x', tone: 'info' as const, dimLayerMove: { layer: 'DIMENSIONS' } };
+    expect(shouldShowDimLayerOutcome(shown, '0', note)).toBe(true);
+    const radius = { ...note, cmd: 'DIMRADIUS' };
+    expect(shouldShowDimLayerOutcome(shown, '0', radius, true)).toBe(true);
+    expect(shouldShowDimLayerOutcome(shown, '0', radius, false)).toBe(false);
+  });
+
   it('shows once per current → dimension layer pair and always for a warning', () => {
     const shown = new Set<string>();
     const note = (layerName: string) => ({ cmd: 'DIMLINEAR', summary: 'x', tone: 'info' as const, dimLayerMove: { layer: layerName } });

@@ -17,6 +17,23 @@ function drawing(units: CadUnit = 'mm') {
 }
 
 describe('Clean & prepare', () => {
+  it('cleans the model from a sheet without touching the sheet or its objects', () => {
+    const {doc,line}=drawing();
+    const a=line(0,0,10,0);
+    line(10,0,0,0);
+    doc.activeSpace=doc.layouts[1].id;
+    doc.layouts[1].paperEntities=[{...a,id:'paper'}];
+    const before=structuredClone(doc);
+    const plan=planExportCleanup(doc);
+    expect(doc).toEqual(before);
+    expect(plan.counts.duplicates).toBe(1);
+    expect(plan.doc.activeSpace).toBe(doc.activeSpace);
+    expect(plan.doc.layouts).toBe(doc.layouts);
+    expect(planExportCleanup(plan.doc).doc).toBe(plan.doc);
+    doc.activeTraceId='review';
+    expect(()=>planExportCleanup(doc)).toThrow(/trace/i);
+  });
+
   it('previews cleanup without changing the source and is repeatable', () => {
     const {doc,line}=drawing();
     line(0,0,10,0); line(10,0,0,0); line(5,0,15,0); line(15,0,15,5); line(0,0,0,0);
