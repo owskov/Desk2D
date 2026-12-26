@@ -191,7 +191,7 @@ function hasAttributeFormatChanges(ins: InsertEntity, blk: BlockDefinition): boo
   if (!ins.attributeOverrides || !blk.attDefs?.length) return false;
   const inherited = resolveBlockAttributeTexts({ ...ins, attributeOverrides: undefined }, blk);
   const current = resolveBlockAttributeTexts(ins, blk);
-  const keys = new Set(attributeDefKeys(blk.attDefs).map(({ key }) => `${ins.id}_att_${key}`));
+  const keys = new Set(attributeDefKeys(blk.attDefs).filter(({ def }) => !def.constant).map(({ key }) => `${ins.id}_att_${key}`));
   const differs = (a: number, b: number) => Math.abs(a - b) > 1e-8;
   return current.some((t, i) => {
     if (!keys.has(t.id)) return false;
@@ -225,13 +225,15 @@ export function syncInsertAttributes(entity: InsertEntity, blk: BlockDefinition,
       const removed = removedTags?.some(
         (r) => r === key || (!r.includes('\u0001') && r === tag && !defKeys.some((d) => d.def.tag === tag)),
       );
-      if (!defKeys.some((d) => d.key === key) && !removed) nextAttrs[key] = value;
+      // Constants have no per-copy value. An imported ATTRIB with that name still belongs to the copy.
+      if (!Object.hasOwn(nextAttrs, key) && !removed) nextAttrs[key] = value;
     }
   }
   const next: InsertEntity = { ...cloneEntity(entity), attributes: nextAttrs };
   if (removedTags === undefined && next.attributeOverrides && hasAttributeFormatChanges(entity, blk)) {
     const overrides = { ...next.attributeOverrides };
-    for (const { key } of defKeys) {
+    for (const { key, def } of defKeys) {
+      if (def.constant) continue;
       const ov = overrides[key];
       if (!ov) continue;
       if (ov.invisible !== undefined) overrides[key] = { invisible: ov.invisible };

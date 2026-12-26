@@ -72,6 +72,18 @@ describe('block editor fields', () => {
     }
   });
 
+  it('keeps an imported value and its position when a constant field has the same tag', () => {
+    const d = drawing();
+    d.blocks.VALVE.attDefs!.push({ ...field, tag: 'EXTRA', constant: true, defaultValue: 'fixed' });
+    const synced = deserializeProject(serializeProject(syncAllBlockAttributes(d, ['VALVE'])));
+    expect(copies(synced)).toHaveLength(3);
+    for (const c of copies(synced)) {
+      expect(c.attributes?.EXTRA).toBe('keep');
+      expect(c.attributeOverrides?.EXTRA?.position).toEqual({ x: 50, y: 50 });
+    }
+    expect(planAttributeSync(synced, ['VALVE'])).toEqual([]);
+  });
+
   for (const [ext, reopen] of Object.entries({
     f2d: (d: CadDocument) => deserializeProject(serializeProject(d)),
     dxf: (d: CadDocument) => parseDxfBytesWithStats(new TextEncoder().encode(writeDxf(d)), 'valves.dxf').doc,
