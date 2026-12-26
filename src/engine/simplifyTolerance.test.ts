@@ -62,6 +62,45 @@ function noisyRect(x0: number, y0: number, w: number, h: number, amp: number, se
 }
 
 describe('SIMPLIFYCURVES with a tolerance (simplify-tolerance-01)', () => {
+  it('K7: says why 0.05 does nothing and which tolerance works; the number can be typed; Enter applies once', () => {
+    const doc = docIn();
+    add<PolylineEntity>(doc, { id: 'z', type: 'polyline', vertices: zigzag(), closed: false, layer: '0', color: '#00ff00' });
+    const before = structuredClone(doc);
+    const start = startCommand('SIMPLIFYCURVES', doc, new Set(['z']));
+    expect(start.docPatch).toBeUndefined();
+    expect(start.nextState?.mode).toBe('TOL');
+    expect(start.nextState?.prompt).toMatch(/Nothing to remove within 0\.05 mm/);
+    const why = start.logs!.join('\n');
+    expect(why).toMatch(/removing any point would move the line more than that/);
+    // Both ends lie low, so a straight line between them needs 0.7; the hint names a tolerance that works.
+    const hint = /A tolerance of ([\d.]+) mm removes (\d+) of 41 points/.exec(why);
+    expect(hint).not.toBeNull();
+    expect(Number(hint![1])).toBeGreaterThan(0.05);
+    expect(Number(hint![1])).toBeLessThanOrEqual(0.75);
+    expect(start.nextState!.options.some((o) => o.keyword === hint![1])).toBe(true);
+
+    // Typing a value only shows the preview: the drawing is unchanged until Enter.
+    const typed = input(start, '0.7', doc);
+    expect(typed.docPatch).toBeUndefined();
+    expect(typed.nextState?.prompt).toMatch(/41 → 2 points within 0\.7 mm/);
+    const ghost = computeCommandPreview(typed.nextState!, null, doc);
+    expect(ghost?.entities).toHaveLength(1);
+    expect((ghost!.entities[0] as PolylineEntity).vertices).toHaveLength(2);
+    expect(doc).toEqual(before);
+
+    const done = input(typed, '', doc);
+    expect(done.nextState).toBeNull();
+    expect(done.pushUndo).toBe(true);
+    const after = apply(done, doc);
+    const z = after.entities.find((e) => e.id === 'z') as PolylineEntity;
+    expect(z.vertices).toEqual([{ x: 0, y: -0.35 }, { x: 90, y: -0.35 }]);
+    // Layer, colour and the rest of the object's data stay
+    const { vertices: _a, ...restBefore } = before.entities[0] as PolylineEntity;
+    const { vertices: _b, ...restAfter } = z;
+    expect(restAfter).toEqual(restBefore);
+    expect(done.logs!.join(' ')).toMatch(/41 → 2 points, at most 0\.70 mm from the old line/);
+  });
+
   it('works verb-first (Whole drawing) and Esc / Cancel leave the drawing untouched', () => {
     const doc = docIn();
     add<PolylineEntity>(doc, { id: 'z', type: 'polyline', vertices: zigzag(), closed: false });

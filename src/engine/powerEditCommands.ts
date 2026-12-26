@@ -52,6 +52,7 @@ import {
   type CadEntity,
   updateAssociativeArray,
   applySimplifyCurvesPlan,
+  findWorkingSimplifyTolerance,
   planSimplifyCurves,
   suggestedSimplifyTolerance,
   SIMPLIFY_LEGACY_TOLERANCE,
@@ -738,6 +739,8 @@ function simplifyPreview(doc: CadDocument, ids: string[], tolerance: number): Co
     points: [],
     entityIds: ids,
     numbers: [tolerance],
+    ghostEntities: [...plan.changed.values()].slice(0, GHOST_PREVIEW_LIMIT),
+    previewSources: doc.entities.filter((e) => plan.changed.has(e.id)),
   };
   const tol = tolText(tolerance);
   if (plan.changed.size > 0) {
@@ -763,14 +766,24 @@ function simplifyPreview(doc: CadDocument, ids: string[], tolerance: number): Co
       logs: ['SIMPLIFYCURVES: Nothing to simplify — the chosen polylines have constraints or slot rules that count their points.'],
     };
   }
+  // Nothing within the tolerance: say why, and which tolerance would give a result.
+  const bb = bboxOf(doc.entities.filter((e) => ids.includes(e.id)), doc);
+  const size = isBBoxValid(bb) ? Math.max(bb.maxX - bb.minX, bb.maxY - bb.minY) : 0;
+  const limit = Number((size * 0.05).toPrecision(2));
+  const hint = limit > tolerance ? findWorkingSimplifyTolerance(doc, ids, tolerance, limit) : null;
   return {
     nextState: {
       ...base,
       prompt: `SIMPLIFYCURVES: Nothing to remove within ${tol} ${unit}. Type a larger tolerance, or press Enter to finish:`,
-      options: simplifyChips(doc, tolerance),
+      options: simplifyChips(doc, tolerance, hint?.tolerance),
     },
     logs: [
       historyLine('SIMPLIFYCURVES: Nothing changes at {tolerance} {unit} — removing any point would move the line more than that.', { tolerance: tol, unit }),
+      hint
+        ? historyLine('SIMPLIFYCURVES: A tolerance of {hint} {unit} removes {removed} of {count} points — click it or type it.', {
+          hint: tolText(hint.tolerance), unit, removed: hint.removed, count: plan.pointsBefore,
+        })
+        : historyLine('SIMPLIFYCURVES: Even at {limit} {unit} no point can go: each one is a corner, a true arc or shared with another line.', { limit: tolText(Math.max(limit, tolerance)), unit }),
       ...simplifyNotes(plan),
     ],
   };
@@ -779,6 +792,11 @@ function simplifyPreview(doc: CadDocument, ids: string[], tolerance: number): Co
 function simplifyApply(state: ActiveCommandState, doc: CadDocument): CommandActionResult {
   const ids = state.entityIds ?? [];
   const tolerance = state.numbers?.[0] ?? suggestedSimplifyTolerance(doc.settings.units);
+  const sources = state.previewSources ?? [];
+  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  if (sources.some((e) => byId.get(e.id) !== e)) {
+    return { nextState: null, logs: ['SIMPLIFYCURVES: The polylines changed after the preview. Start Simplify Curves again to see a new preview.'] };
+  }
   const plan = planSimplifyCurves(doc, ids, tolerance);
   if (plan.changed.size === 0) return { nextState: null, logs: ['SIMPLIFYCURVES: Nothing changed.'] };
   const applied = applySimplifyCurvesPlan(doc, plan);
@@ -1493,6 +1511,8 @@ export function tryComputePowerEditPreview(state: ActiveCommandState, cursor: Po
   switch (state.name) {
     case 'SPLINEDIT':
       return state.mode === 'CONFIRM_FIT' ? { entities: state.ghostEntities ?? [], rubberBands: [] } : null;
+    case 'SIMPLIFYCURVES':
+      return state.mode === 'TOL' ? { entities: state.ghostEntities ?? [], rubberBands: [] } : null;
     case 'ISOPROJECT': {
       if (!cursor || state.mode !== 'PLACE' || !state.ghostEntities || !state.basePoint) return null;
       return {
