@@ -7,6 +7,7 @@ import { entityTypeLabel } from './entityTypeLabel';
 import { StartupFields } from './QuickSetup';
 import type { StartupPreferences } from '@core/startupPreferences';
 import { useFieldHistory } from './useFieldHistory';
+import { clearQuickBandHistory, getQuickBandPrefs, setQuickBandSuggestions, setQuickBandVisible, subscribeQuickBand } from '@core/quickBand';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { NumberInput } from './NumberInput';
 import { DataLinkDialog } from './DataLinkDialog';
@@ -3538,6 +3539,11 @@ const UnitsModal: React.FC<{
   const [commaDraft, setCommaDraft] = useState<TypedCommaMode | null>(commandComma ?? null);
   const pickComma = (mode: TypedCommaMode) => setCommaDraft(mode);
   const [academyEnabled, setAcademyEnabled] = useState<boolean>(academyMode);
+  // Quick Bar (Preview): kept in its own local store, so Settings, the band and View → Quick Bar always agree.
+  const quickBandPrefs = useSyncExternalStore(subscribeQuickBand, getQuickBandPrefs, getQuickBandPrefs);
+  const [quickBandVisibleDraft, setQuickBandVisibleDraft] = useState<boolean>(quickBandPrefs.visible);
+  const [quickBandSuggestionsDraft, setQuickBandSuggestionsDraft] = useState<boolean>(quickBandPrefs.suggestions);
+  const [quickBandCleared, setQuickBandCleared] = useState(false);
   const [updateMode, setUpdateMode] = useState<AppUpdateMode>(appUpdate?.mode ?? 'auto');
   const [telemetryConsent, setTelemetryConsent] = useState<boolean>(updateTelemetryConsent);
   const [suppressPrompt, setSuppressPrompt] = useState<boolean>(suppressDefaultAppPrompt);
@@ -3662,6 +3668,8 @@ const UnitsModal: React.FC<{
     if (previewEnabled && academyEnabled !== academyMode) {
       onSaveAcademyMode?.(academyEnabled);
     }
+    if (previewEnabled && quickBandVisibleDraft !== quickBandPrefs.visible) setQuickBandVisible(quickBandVisibleDraft);
+    if (previewEnabled && quickBandSuggestionsDraft !== quickBandPrefs.suggestions) setQuickBandSuggestions(quickBandSuggestionsDraft);
     if (telemetryConsent !== updateTelemetryConsent) {
       onSaveUpdateTelemetryConsent?.(telemetryConsent);
     }
@@ -3800,6 +3808,57 @@ const UnitsModal: React.FC<{
                   uiLang,
                 )}
               </p>
+            </div>
+          )}
+          {previewEnabled && isFeatureEnabled('quick_band', true) && (
+            <div className="settings-preview-sub" data-testid="settings-quick-band">
+              <label className="check-inline">
+                <input
+                  type="checkbox"
+                  data-testid="settings-quick-band-toggle"
+                  checked={quickBandVisibleDraft}
+                  onChange={(e) => setQuickBandVisibleDraft(e.target.checked)}
+                />
+                <span>
+                  <strong>{trBi('Show the Quick Bar', 'Vis hurtigbåndet', uiLang)}</strong>{' '}
+                  <span className="preview-badge">{trBi('Preview', 'Preview', uiLang)}</span>
+                </span>
+              </label>
+              <label className="check-inline" style={{ marginLeft: 22 }}>
+                <input
+                  type="checkbox"
+                  data-testid="settings-quick-band-suggestions"
+                  checked={quickBandSuggestionsDraft}
+                  disabled={!quickBandVisibleDraft}
+                  onChange={(e) => setQuickBandSuggestionsDraft(e.target.checked)}
+                />
+                <span>{trBi('Show Suggested next', 'Vis Forslag til næste', uiLang)}</span>
+              </label>
+              <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
+                {trBi(
+                  'A row of icon buttons right below the Ribbon: Recently used, Most used and Suggested next. Point at a button to see its name. The history of your commands stays on this computer only; it is never sent and is not part of the usage statistics.',
+                  'En række ikonknapper lige under båndet: Senest brugte, Mest brugte og Forslag til næste. Peg på en knap for at se dens navn. Historikken over dine kommandoer bliver kun på denne computer; den sendes aldrig og er ikke en del af brugsstatistikken.',
+                  uiLang,
+                )}
+              </p>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  data-testid="settings-quick-band-clear"
+                  onClick={() => {
+                    clearQuickBandHistory();
+                    setQuickBandCleared(true);
+                  }}
+                >
+                  {trBi('Clear history', 'Ryd historik', uiLang)}
+                </button>
+                {quickBandCleared && (
+                  <span className="prop-hint" role="status" data-testid="settings-quick-band-cleared">
+                    {trBi('The Quick Bar history is cleared on this computer.', 'Hurtigbåndets historik er ryddet på denne computer.', uiLang)}
+                  </span>
+                )}
+              </div>
             </div>
           )}
           {__DESK2D_ENABLE_MCP__ && (

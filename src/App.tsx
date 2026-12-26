@@ -5,6 +5,8 @@ import { DrawingVersions } from './components/DrawingVersions';
 import { openedDxfVersion, verifyDrawingSave } from '@export/verifyDrawingSave';
 import { hasComplexDxf, preserveComplexDxf, rememberComplexDxf } from '@dxf/preserveComplexDxf';
 import { QuickSetup } from './components/QuickSetup';
+import { QuickBand } from './components/QuickBand';
+import { clearQuickBandHistory, getQuickBandPrefs, noteQuickBandCommand, setQuickBandSuggestions, setQuickBandVisible, subscribeQuickBand } from '@core/quickBand';
 import { MyTemplatesList, RecentDrawingsList, recentTimeText } from './components/RecentDrawings';
 import { clearRecentDrawings, copyFileOf, readRecent, recentDrawingsAvailable, recentKindOf, rememberRecentDrawing,
   removeRecentDrawing, subscribeRecentDrawings, COPY_MAX_BYTES, type RecentEntry } from '@core/recentDrawings';
@@ -5114,6 +5116,50 @@ export const App: React.FC = () => {
     },
     [appendLogs, uiLang],
   );
+  // Quick Bar (Preview, quick_band): shown or hidden with one click; the choice is remembered on this computer.
+  const quickBandPrefs = useSyncExternalStore(subscribeQuickBand, getQuickBandPrefs, getQuickBandPrefs);
+  const quickBandOn = isFeatureEnabled('quick_band', showPreviewFeatures);
+  const quickBandShown = quickBandOn && quickBandPrefs.visible;
+  const quickBandOnRef = useRef(quickBandOn);
+  quickBandOnRef.current = quickBandOn;
+  const setQuickBandShown = useCallback(
+    (visible: boolean) => {
+      setQuickBandVisible(visible);
+      appendLogs([
+        visible
+          ? 'Quick Bar shown below the Ribbon. Hide it with the arrow at its right end or in View → Quick Bar.'
+          : 'Quick Bar hidden. Show it again in View → Quick Bar.',
+      ]);
+    },
+    [appendLogs, uiLang],
+  );
+  const hideQuickBand = useCallback(() => setQuickBandShown(false), [setQuickBandShown]);
+  const toggleQuickBandRef = useRef<() => void>(() => {});
+  toggleQuickBandRef.current = () => {
+    if (!quickBandOn) {
+      appendLogs([
+        'QUICKBAR: The Quick Bar is a Preview feature. Turn on Settings → Show Preview / Experimental Features first.',
+      ]);
+      return;
+    }
+    setQuickBandShown(!quickBandPrefs.visible);
+  };
+  const quickBandIsVisible = useCallback((cmd: string) => isCommandVisibleInUi(cmd, showPreviewFeatures), [showPreviewFeatures]);
+  const handleQuickBandSuggestions = useCallback(
+    (on: boolean) => {
+      setQuickBandSuggestions(on);
+      appendLogs([
+        on
+          ? 'Quick Bar: Suggested next is shown.'
+          : 'Quick Bar: Suggested next is off. Turn it on again in the Quick Bar’s ⋯ menu or in Settings.',
+      ]);
+    },
+    [appendLogs, uiLang],
+  );
+  const handleClearQuickBandHistory = useCallback(() => {
+    clearQuickBandHistory();
+    appendLogs(['Quick Bar: history cleared on this computer.']);
+  }, [appendLogs, uiLang]);
   const toggleAcademyModeRef = useRef<() => void>(() => {});
   toggleAcademyModeRef.current = () => {
     if (!showPreviewFeatures) {
@@ -8863,6 +8909,7 @@ export const App: React.FC = () => {
         if (pending && pending.tabId === currentTab.tabId) pasteClipboardPayload(pending.payload, res.pastePlacement);
       }
       else if (res.exportAction === 'toggleAcademy') toggleAcademyModeRef.current();
+      else if (res.exportAction === 'toggleQuickBar') toggleQuickBandRef.current();
       else if (res.exportAction === 'toggleQuickMeasure') {
         const nextVal = !quickMeasureActive;
         setQuickMeasureActive(nextVal);
@@ -9388,6 +9435,8 @@ export const App: React.FC = () => {
         setCommandOutcome((prev) => outcomeAfterCommandStart(prev));
         pendingWorkflowDoneRef.current = null;
         setLastCommandName(resolved);
+        // Quick Bar: only on this computer, never part of the usage statistics.
+        if (quickBandOnRef.current) noteQuickBandCommand(resolved);
         if (suspendedStack.length > 0) setSuspendedStack([]);
       }
 
@@ -13633,6 +13682,7 @@ export const App: React.FC = () => {
         hiddenRibbonTabs={hiddenRibbonTabs}
         onUpdateHiddenRibbonTabs={handleUpdateHiddenRibbonTabs}
         academyMode={academyActive}
+        quickBandShown={quickBandShown}
         quickMeasureActive={quickMeasureActive}
         quickCalcOpen={toolPanel?.id === 'calc'}
         onToggleQuickCalc={toggleQuickCalc}
@@ -13718,6 +13768,22 @@ export const App: React.FC = () => {
         appUpdate={appUpdate}
         onRibbonUpdateClick={handleRibbonUpdateClick}
       />
+
+      {quickBandShown && (
+        <QuickBand
+          uiLang={uiLang}
+          activeCommand={activeCommand?.name ?? null}
+          selectionCount={selectedIds.size}
+          paper={doc.activeSpace !== 'model'}
+          customAliases={effectiveAliases}
+          lispCommands={currentTab.lispCommands}
+          isVisible={quickBandIsVisible}
+          onRunCommand={stableRibbonRunCommand}
+          onHide={hideQuickBand}
+          onToggleSuggestions={handleQuickBandSuggestions}
+          onClearHistory={handleClearQuickBandHistory}
+        />
+      )}
 
       {/* Multi-Document Tabs (scrollable tabs + pinned '+' and 'Restore Autosave' actions — never pushed off-screen!) */}
       <div className="cad-doc-tabs">

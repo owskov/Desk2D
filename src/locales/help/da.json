@@ -1134,6 +1134,33 @@
         "Filmene er de samme som i F1 Hjælp under Videoer, så en søgning der finder også hver kommandofilm."
       ]
     },
+    "quick-band": {
+      "title": "Hurtigbånd — dine senest og mest brugte kommandoer ét klik væk (QUICKBAR)",
+      "summary": "En række ikonknapper i Preview lige under båndet i tre grupper: Senest brugte, Mest brugte og Forslag til næste. Hver knap har samme ikon som i båndet; peg på den for at se dens navn.",
+      "keywords": [
+        "hurtigbånd",
+        "quickbar",
+        "senest brugte",
+        "mest brugte",
+        "favoritter",
+        "forslag",
+        "næste",
+        "quick bar",
+        "recent"
+      ],
+      "steps": [
+        "Slå Indstillinger → Vis Preview / Eksperimentelle funktioner til, og klik Gem: hurtigbåndet vises lige under båndet. Klik Visning → Hurtigbånd, eller skriv QUICKBAR, for at skjule det og vise det igen. Dit valg huskes.",
+        "Senest brugte viser de kommandoer, du startede sidst, nyeste først. På en smal skærm viser den færre knapper i stedet for mindre.",
+        "Mest brugte begynder med de kommandoer, flest bruger, og skifter til dine egne, når du har brugt en kommando fem gange. Den regnes ud, når båndet vises, så knapperne aldrig bytter plads, mens du arbejder.",
+        "Forslag til næste, i sin egen ramme, viser fire kommandoer, der ofte kommer bagefter: efter en linje fx Forskyd, Trim, Mål og Afrund. Når du har gjort det samme tre gange efter en kommando, kommer din egen vane først. Med valgte objekter viser den de samme kommandoer som højreklikmenuen. En kommando, der allerede står i Mest brugte, markeres dér med en stiplet ramme i stedet for at blive vist to gange.",
+        "Peg på en knap, eller gå til den med Tab og piletasterne, for at se dens navn, hvordan du skriver den, og hvorfor den foreslås. Klik for at starte kommandoen, som i båndet.",
+        "Knappen ⋯ i højre ende slår Forslag til næste fra eller til og rydder historikken; pilen ved siden af skjuler båndet. Når det er skjult, fylder det intet."
+      ],
+      "tips": [
+        "Knapperne står stille, mens markøren er over båndet, eller en knap har fokus; de skifter kort efter, at du flytter væk.",
+        "Historikken indeholder kun kommandonavne og antal og bliver på denne computer. Den sendes aldrig og er ikke en del af brugsstatistikken. Indstillinger → Ryd historik tømmer den med det samme."
+      ]
+    },
     "laser-heal": {
       "title": "Laser-Heal — handlingsplan ud fra snitbredden i Illustrator → Laser-studiet (LASERHEAL)",
       "summary": "Preview-funktion: en handlingsplan ud fra snitbredden i Illustrator → Laser-studiet, der finder støv, små gab, mikro-huller, dobbelt-snit, ultra-spidse hjørner, overdetaljerede kurver, tynde spalter og løse øer, viser fund, anbefalet værdi og din værdi for hver regel og udfører planen på tegningen i ét Fortryd-trin.",

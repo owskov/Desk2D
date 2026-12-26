@@ -1081,6 +1081,32 @@
         "I video sono gli stessi della Guida F1 in Video, quindi una ricerca lì trova anche ogni video dei comandi."
       ]
     },
+    "quick-band": {
+      "title": "Barra rapida — i comandi recenti e più usati a un clic (QUICKBAR)",
+      "summary": "Una fila di pulsanti a icona in anteprima subito sotto la barra multifunzione, in tre gruppi: Usati di recente, Più usati e Suggeriti dopo. Ogni pulsante ha la stessa icona della barra multifunzione; puntalo per vederne il nome.",
+      "keywords": [
+        "barra rapida",
+        "quickbar",
+        "recenti",
+        "più usati",
+        "preferiti",
+        "suggerimenti",
+        "successivo",
+        "quick bar"
+      ],
+      "steps": [
+        "Attiva Impostazioni → Mostra funzioni in anteprima / sperimentali e fai clic su Salva: la barra rapida compare subito sotto la barra multifunzione. Fai clic su Vista → Barra rapida, o digita QUICKBAR, per nasconderla e mostrarla di nuovo. La scelta viene ricordata.",
+        "Usati di recente mostra i comandi avviati per ultimi, il più nuovo per primo. Su uno schermo stretto mostra meno pulsanti invece di pulsanti più piccoli.",
+        "Più usati parte dai comandi che usano quasi tutti e passa ai tuoi quando hai usato un comando cinque volte. Viene calcolato quando la barra compare, così i pulsanti non cambiano mai posto mentre lavori.",
+        "Suggeriti dopo, nella propria cornice, mostra quattro comandi che spesso vengono dopo: dopo una linea per esempio Offset, Taglia, Quota e Raccordo. Quando hai fatto la stessa cosa tre volte dopo un comando, la tua abitudine viene prima. Con oggetti selezionati mostra gli stessi comandi del menu contestuale. Un comando già in Più usati è segnato lì con una cornice tratteggiata invece di comparire due volte.",
+        "Punta un pulsante, o raggiungilo con Tab e le frecce, per vederne il nome, come digitarlo e perché è suggerito. Fai clic per avviare il comando, come nella barra multifunzione.",
+        "Il pulsante ⋯ all’estremità destra disattiva o attiva Suggeriti dopo e cancella la cronologia; la freccia accanto nasconde la barra. Nascosta non occupa spazio."
+      ],
+      "tips": [
+        "I pulsanti restano fermi mentre il puntatore è sulla barra o un pulsante ha il fuoco; cambiano poco dopo che ti allontani.",
+        "La cronologia contiene solo nomi di comandi e conteggi e resta su questo computer. Non viene mai inviata e non fa parte delle statistiche d’uso. Impostazioni → Cancella cronologia la svuota subito."
+      ]
+    },
     "laser-heal": {
       "title": "Laser-Heal — Piano d’azione in base alla larghezza di taglio in Illustrator → Laser Studio (LASERHEAL)",
       "summary": "Funzione Preview: un piano d’azione in base alla larghezza di taglio in Illustrator → Laser Studio che trova polvere, piccole aperture, microfori, tagli doppi, angoli ultra-acuti, curve troppo dettagliate, fessure sottili e isole libere, mostra per ogni regola i rilevamenti, il valore consigliato e il tuo valore, e applica il piano al disegno in un solo passo di Annulla.",

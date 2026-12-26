@@ -57,6 +57,7 @@ export * from './v4SymbolLibrary';
 export * from './workerPool';
 export * from './featureRegistry';
 export * from './academyMode';
+export * from './quickBand';
 export * from './diagnostics';
 export * from './feedbackClipboard';
 export * from './feedbackAttachments';

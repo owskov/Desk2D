@@ -378,6 +378,8 @@ interface RibbonProps {
   quickMeasureActive: boolean;
   /** Academy Mode (Preview) is on: the View → Academy button shows as active. */
   academyMode?: boolean;
+  /** The Quick Bar (Preview) is shown below the Ribbon. */
+  quickBandShown?: boolean;
   /** The QuickCalc tool panel is open. */
   quickCalcOpen?: boolean;
   /** Opens QuickCalc, or closes it when it is already open (same state as its ✕ and Esc). */
@@ -1703,6 +1705,24 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       props.academyMode
                         ? 'Academy Mode er slået til: hver kommando, du starter, viser sin korte film til højre. Klik for at slå den fra.'
                         : 'Slå Academy Mode til: hver kommando, du starter, viser sin korte film til højre (Preview).',
+                      props.uiLang,
+                    )}
+                  />
+                )}
+                {feat('quick_band') && (
+                  <ToolBtn
+                    cmd="QUICKBAR"
+                    label={trBi('Quick Bar', 'Hurtigbånd', props.uiLang)}
+                    icon="QUICKBAR"
+                    large
+                    open={Boolean(props.quickBandShown)}
+                    desc={trBi(
+                      props.quickBandShown
+                        ? 'The Quick Bar is shown below the Ribbon. Click to hide it.'
+                        : 'Show the Quick Bar below the Ribbon: your recently used and most used commands and suggestions for the next one.',
+                      props.quickBandShown
+                        ? 'Hurtigbåndet vises under båndet. Klik for at skjule det.'
+                        : 'Vis hurtigbåndet under båndet: dine senest og mest brugte kommandoer og forslag til den næste.',
                       props.uiLang,
                     )}
                   />

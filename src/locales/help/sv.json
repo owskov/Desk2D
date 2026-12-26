@@ -1125,6 +1125,32 @@
         "Videorna är desamma som i F1-hjälpen under Videor, så en sökning där hittar också varje kommandovideo."
       ]
     },
+    "quick-band": {
+      "title": "Snabbfält — dina senast och mest använda kommandon ett klick bort (QUICKBAR)",
+      "summary": "En rad ikonknappar (förhandsfunktion) direkt under menyfliksområdet i tre grupper: Senast använda, Mest använda och Förslag på nästa. Varje knapp har samma ikon som i menyfliksområdet; peka på den för att se dess namn.",
+      "keywords": [
+        "snabbfält",
+        "quickbar",
+        "senast använda",
+        "mest använda",
+        "favoriter",
+        "förslag",
+        "nästa",
+        "quick bar"
+      ],
+      "steps": [
+        "Slå på Inställningar → Visa förhands- / experimentella funktioner och klicka på Spara: snabbfältet visas direkt under menyfliksområdet. Klicka på Vy → Snabbfält, eller skriv QUICKBAR, för att dölja det och visa det igen. Ditt val sparas.",
+        "Senast använda visar kommandona du startade sist, det nyaste först. På en smal skärm visar det färre knappar i stället för mindre.",
+        "Mest använda börjar med de kommandon som flest använder och byter till dina egna när du har använt ett kommando fem gånger. Det räknas ut när fältet visas, så knapparna aldrig byter plats medan du arbetar.",
+        "Förslag på nästa, i en egen ram, visar fyra kommandon som ofta kommer efter: efter en linje till exempel Förskjutning, Trimma, Mått och Avrundning. När du har gjort samma sak tre gånger efter ett kommando kommer din egen vana först. Med markerade objekt visar det samma kommandon som snabbmenyn. Ett kommando som redan står under Mest använda markeras där med en streckad ram i stället för att visas två gånger.",
+        "Peka på en knapp, eller gå till den med Tabb och piltangenterna, för att se dess namn, hur du skriver den och varför den föreslås. Klicka för att starta kommandot, som i menyfliksområdet.",
+        "Knappen ⋯ längst till höger stänger av eller slår på Förslag på nästa och rensar historiken; pilen bredvid döljer fältet. Dolt tar det ingen plats."
+      ],
+      "tips": [
+        "Knapparna står still medan pekaren är över fältet eller en knapp har fokus; de byts strax efter att du flyttar bort.",
+        "Historiken innehåller bara kommandonamn och antal och stannar på den här datorn. Den skickas aldrig och ingår inte i användningsstatistiken. Inställningar → Rensa historik tömmer den direkt."
+      ]
+    },
     "laser-heal": {
       "title": "Laser-Heal — åtgärdsplan utifrån snittbredden i Illustrator → Laser Studio (LASERHEAL)",
       "summary": "Preview-funktion: en åtgärdsplan utifrån snittbredden i Illustrator → Laser Studio som hittar damm, små glipor, mikrohål, dubbla snitt, ultraspetsiga hörn, överdetaljerade kurvor, tunna springor och lösa öar, visar fynd, rekommenderat värde och ditt värde för varje regel och tillämpar planen på ritningen i ett ångra-steg.",

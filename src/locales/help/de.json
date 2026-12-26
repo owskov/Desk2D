@@ -1139,6 +1139,32 @@
         "Die Videos sind dieselben wie in der F1-Hilfe unter Videos, daher findet eine Suche dort auch jedes Befehlsvideo."
       ]
     },
+    "quick-band": {
+      "title": "Schnellleiste — Ihre zuletzt und häufig verwendeten Befehle einen Klick entfernt (QUICKBAR)",
+      "summary": "Eine Reihe von Symbolschaltflächen (Vorschau) direkt unter der Multifunktionsleiste in drei Gruppen: Zuletzt verwendet, Häufig verwendet und Vorschläge als Nächstes. Jede Schaltfläche hat dasselbe Symbol wie in der Multifunktionsleiste; zeigen Sie darauf, um ihren Namen zu sehen.",
+      "keywords": [
+        "schnellleiste",
+        "quickbar",
+        "zuletzt verwendet",
+        "häufig verwendet",
+        "favoriten",
+        "vorschläge",
+        "nächster",
+        "quick bar"
+      ],
+      "steps": [
+        "Aktivieren Sie Einstellungen → Vorschau- / Experimentelle Funktionen anzeigen und klicken Sie auf Speichern: Die Schnellleiste erscheint direkt unter der Multifunktionsleiste. Klicken Sie auf Ansicht → Schnellleiste oder geben Sie QUICKBAR ein, um sie aus- und wieder einzublenden. Ihre Wahl wird gespeichert.",
+        "Zuletzt verwendet zeigt die zuletzt gestarteten Befehle, den neuesten zuerst. Auf einem schmalen Bildschirm zeigt sie weniger Schaltflächen statt kleinerer.",
+        "Häufig verwendet beginnt mit den Befehlen, die die meisten verwenden, und wechselt zu Ihren eigenen, sobald Sie einen Befehl fünfmal verwendet haben. Sie wird berechnet, wenn die Leiste erscheint, damit die Schaltflächen beim Arbeiten nie den Platz wechseln.",
+        "Vorschläge als Nächstes, in einem eigenen Rahmen, zeigt vier Befehle, die oft folgen: nach einer Linie zum Beispiel Versetzen, Stutzen, Bemaßen und Abrunden. Wenn Sie nach einem Befehl dreimal dasselbe getan haben, kommt Ihre eigene Gewohnheit zuerst. Bei ausgewählten Objekten zeigt sie dieselben Befehle wie das Kontextmenü. Ein Befehl, der schon unter Häufig verwendet steht, wird dort mit einem gestrichelten Rahmen markiert, statt doppelt zu erscheinen.",
+        "Zeigen Sie auf eine Schaltfläche oder gehen Sie mit Tab und den Pfeiltasten dorthin, um ihren Namen, die Eingabe und den Grund des Vorschlags zu sehen. Klicken Sie darauf, um den Befehl zu starten, wie in der Multifunktionsleiste.",
+        "Die Schaltfläche ⋯ am rechten Ende schaltet Vorschläge als Nächstes aus oder ein und löscht den Verlauf; der Pfeil daneben blendet die Leiste aus. Ausgeblendet belegt sie keinen Platz."
+      ],
+      "tips": [
+        "Die Schaltflächen bleiben stehen, solange der Zeiger über der Leiste ist oder eine Schaltfläche den Fokus hat; sie ändern sich kurz nachdem Sie wegfahren.",
+        "Der Verlauf enthält nur Befehlsnamen und Anzahlen und bleibt auf diesem Computer. Er wird nie gesendet und ist nicht Teil der Nutzungsstatistik. Einstellungen → Verlauf löschen leert ihn sofort."
+      ]
+    },
     "laser-heal": {
       "title": "Laser-Heal — Maßnahmenplan nach Schnittspalt im Illustrator → Laser Studio (LASERHEAL)",
       "summary": "Preview-Funktion: ein Maßnahmenplan nach Schnittspalt im Illustrator → Laser Studio, der Staub, kleine Lücken, Mikrolöcher, Doppelschnitte, ultraspitze Ecken, überdetaillierte Kurven, dünne Schlitze und lose Inseln findet, für jede Regel Funde, empfohlenen Wert und Ihren Wert zeigt und den Plan in einem Rückgängig-Schritt auf die Zeichnung anwendet.",

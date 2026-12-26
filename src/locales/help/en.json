@@ -1092,6 +1092,36 @@
         "The videos are the same as in F1 Help under Videos, so a search there finds every command video too."
       ]
     },
+    "quick-band": {
+      "title": "Quick Bar — your recent and most used commands one click away (QUICKBAR)",
+      "summary": "A Preview row of icon buttons right below the Ribbon in three groups: Recently used, Most used and Suggested next. Each button has the same icon as in the Ribbon; point at it to see its name.",
+      "keywords": [
+        "quick bar",
+        "quickbar",
+        "recent",
+        "recently used",
+        "most used",
+        "favourites",
+        "suggestions",
+        "next",
+        "hurtigbånd",
+        "senest brugte",
+        "mest brugte",
+        "forslag"
+      ],
+      "steps": [
+        "Turn on Settings → Show Preview / Experimental Features and click Save: the Quick Bar appears right below the Ribbon. Click View → Quick Bar, or type QUICKBAR, to hide it and show it again. Your choice is remembered.",
+        "Recently used shows the commands you started last, newest first. On a narrow screen it shows fewer buttons rather than smaller ones.",
+        "Most used starts with the commands most people use and changes to your own once you have used a command five times. It is worked out when the bar appears, so the buttons never change places while you work.",
+        "Suggested next, in its own framed group, shows four commands that often come next: after a line for example Offset, Trim, Dim and Fillet. When you have done the same thing three times after a command, your own habit comes first. With objects selected it shows the same commands as the right-click menu. A command already in Most used is marked there with a dashed frame instead of being shown twice.",
+        "Point at a button, or move to it with Tab and the arrow keys, to see its name, how to type it and why it is suggested. Click it to start the command, as in the Ribbon.",
+        "The ⋯ button at the right end turns Suggested next off or on and clears the history; the arrow beside it hides the bar. When it is hidden it takes no space."
+      ],
+      "tips": [
+        "The buttons stay still while the pointer is over the bar or a button has focus; they change shortly after you move away.",
+        "The history holds only command names and counts and stays on this computer. It is never sent and is not part of the usage statistics. Settings → Clear history empties it at once."
+      ]
+    },
     "laser-heal": {
       "title": "Laser-Heal — Kerf-Based Action Plan in Illustrator → Laser Studio (LASERHEAL)",
       "summary": "Preview feature: a kerf-based action plan in Illustrator → Laser Studio that finds dust, small gaps, micro-holes, double cuts, ultra-sharp corners, over-detailed curves, thin slits and loose islands, shows the findings, recommended value and your value for each rule, and applies the plan to the drawing in one Undo step.",

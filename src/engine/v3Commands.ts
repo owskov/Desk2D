@@ -2465,6 +2465,8 @@ export function tryStartV3Command(
       return { nextState: null, exportAction: 'toggleQuickMeasure' };
     case 'ACADEMY':
       return { nextState: null, exportAction: 'toggleAcademy' };
+    case 'QUICKBAR':
+      return { nextState: null, exportAction: 'toggleQuickBar' };
     case 'LAYUNISO':
       return { nextState: null, exportAction: 'layUniso' };
 

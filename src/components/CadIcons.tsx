@@ -466,6 +466,20 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <rect x="6" y="13" width="12" height="8" fill="#161b24" />
         </svg>
       );
+    // View › Quick Bar: a window whose Ribbon has a row of three tool buttons right below it
+    case 'QUICKBAR':
+      return (
+        <svg {...s}>
+          <rect x="3" y="3.5" width="18" height="17" rx="1.5" />
+          <path d="M3 7.5h18" />
+          <g stroke={accent} fill={accent} strokeWidth={1.2}>
+            <rect x="5.5" y="9.8" width="3.4" height="3.4" rx="0.6" />
+            <rect x="10.3" y="9.8" width="3.4" height="3.4" rx="0.6" />
+            <rect x="15.1" y="9.8" width="3.4" height="3.4" rx="0.6" />
+          </g>
+          <path d="M6 17h12" opacity="0.45" />
+        </svg>
+      );
     case 'ACADEMY':
       return (
         <svg {...s}>
