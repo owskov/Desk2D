@@ -55,6 +55,7 @@ import {
   isAdaptiveColor7,
   resolvePlotEntityColorAndWeight,
   resolvePlotInlineTextColor,
+  inlineRunObject,
   resolvePlotGradientColor,
   SheetPlotColorContext,
   type InlineTextColor,
@@ -3036,7 +3037,12 @@ function drawEntity(
             let spColor = inlineColor ?? color;
             // On a sheet (Paper Space, the PDF dialog's preview) a coloured run shows as the PDF prints it
             // (mtext-farver-udskrift-01); Model Space on screen is unchanged.
-            if (sp.color && dc.plotCtx && !dc.selected && !dc.forceColor && !dc.ghost) {
+            if (sp.colorBy && !dc.selected && !dc.monochrome && !dc.forceColor && !dc.ghost) {
+              // A `\C256;` / `\C0;` run shows like the text with the colour ByLayer / ByBlock (mtext-lagfarve-01).
+              spColor = dc.plotCtx
+                ? resolvePlotInlineTextColor(entity, doc, dc.plotCtx, sp, dc.parentColor, dc.parentIsColor7)
+                : entityInk(inlineRunObject(entity, sp.colorBy), doc, dc.theme, dc.parentColor);
+            } else if (sp.color && dc.plotCtx && !dc.selected && !dc.forceColor && !dc.ghost) {
               spColor = resolvePlotInlineTextColor(entity, doc, dc.plotCtx, sp as InlineTextColor);
             } else if (inlineColor && screenInk) spColor = screenInkColor(inlineColor, dc.theme);
             else if (inlineColor && dc.theme === 'light' && (spColor.toLowerCase() === '#e6edf3' || spColor.toLowerCase() === '#ffffff')) {
