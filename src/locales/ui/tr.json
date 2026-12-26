@@ -11036,5 +11036,8 @@
   "nestPrior::The drawing holds {nests} nests: {sheets} sheets with {parts} packed parts. Sheets only writes all of them.": "Çizimde {nests} yerleştirme var: {sheets} levhada {parts} yerleştirilmiş parça. Yalnızca levhalar hepsini yazar.",
   "nestPrior::Undo": "Geri al",
   "cmd.history::NEST: Replaced the earlier nest of the same parts (1 sheet). Ctrl+Z brings it back.": "NEST: Aynı parçaların önceki yerleştirmesi (1 levha) değiştirildi. Ctrl+Z geri getirir.",
-  "cmd.history::NEST: Replaced the earlier nest of the same parts ({count} sheets). Ctrl+Z brings it back.": "NEST: Aynı parçaların önceki yerleştirmesi ({count} levha) değiştirildi. Ctrl+Z geri getirir."
+  "cmd.history::NEST: Replaced the earlier nest of the same parts ({count} sheets). Ctrl+Z brings it back.": "NEST: Aynı parçaların önceki yerleştirmesi ({count} levha) değiştirildi. Ctrl+Z geri getirir.",
+  "nestPrior::Apply replaces only the earlier copies of these parts. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}. Objects you drew yourself stay.": "Uygula yalnızca bu parçaların önceki kopyalarının yerini alır. Kaldırılan önceki levhalar: {gone}. Başka parçalar içeren ve kalan levhalar: {kept}. Kendi çizdikleriniz kalır.",
+  "nestPrior::The earlier copies of these parts were replaced. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}.": "Bu parçaların önceki kopyaları değiştirildi. Kaldırılan önceki levhalar: {gone}. Başka parçalar içeren ve kalan levhalar: {kept}.",
+  "cmd.history::NEST: Replaced the earlier copies of these parts. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}. Ctrl+Z brings them back.": "NEST: Bu parçaların önceki kopyaları değiştirildi. Kaldırılan önceki levhalar: {gone}. Başka parçalar içeren ve kalan levhalar: {kept}. Ctrl+Z bunları geri getirir."
 }

@@ -11037,5 +11037,8 @@
   "nestPrior::The drawing holds {nests} nests: {sheets} sheets with {parts} packed parts. Sheets only writes all of them.": "图纸中有 {nests} 个排样：{sheets} 张板材，共 {parts} 个排好的零件。“仅板材”会全部写出。",
   "nestPrior::Undo": "撤销",
   "cmd.history::NEST: Replaced the earlier nest of the same parts (1 sheet). Ctrl+Z brings it back.": "NEST：相同零件之前的排样（1 张板材）已被替换。按 Ctrl+Z 可恢复。",
-  "cmd.history::NEST: Replaced the earlier nest of the same parts ({count} sheets). Ctrl+Z brings it back.": "NEST：相同零件之前的排样（{count} 张板材）已被替换。按 Ctrl+Z 可恢复。"
+  "cmd.history::NEST: Replaced the earlier nest of the same parts ({count} sheets). Ctrl+Z brings it back.": "NEST：相同零件之前的排样（{count} 张板材）已被替换。按 Ctrl+Z 可恢复。",
+  "nestPrior::Apply replaces only the earlier copies of these parts. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}. Objects you drew yourself stay.": "应用只替换这些零件之前的副本。将移除的之前板材：{gone}。保留的含其他零件的板材：{kept}。您自己绘制的内容会保留。",
+  "nestPrior::The earlier copies of these parts were replaced. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}.": "这些零件之前的副本已被替换。已移除的之前板材：{gone}。保留的含其他零件的板材：{kept}。",
+  "cmd.history::NEST: Replaced the earlier copies of these parts. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}. Ctrl+Z brings them back.": "NEST：这些零件之前的副本已被替换。已移除的之前板材：{gone}。保留的含其他零件的板材：{kept}。按 Ctrl+Z 可恢复。"
 }

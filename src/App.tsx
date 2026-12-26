@@ -15354,8 +15354,20 @@ export const App: React.FC = () => {
                   // An earlier nest of the same parts that Apply replaced, and every nest the drawing now holds: the
                   // counts are those "Sheets only" writes (User Test r2 bug 5).
                   const runsAfter = nestedDoc ? nestRunsInDrawing(nestedDoc) : [];
-                  const replacedSheets = runsBefore.filter((r) => !runsAfter.some((a) => a.run === r.run)).reduce((n, r) => n + r.sheets, 0);
-                  const replacedNote = replacedSheets === 0 ? ''
+                  // A nest that keeps sheets with other parts was replaced only for these parts (User Test r3).
+                  let replacedSheets = 0;
+                  let keptSheets = 0;
+                  for (const r of runsBefore) {
+                    const a = runsAfter.find((x) => x.run === r.run);
+                    if (!a) replacedSheets += r.sheets;
+                    else if (a.parts < r.parts) {
+                      replacedSheets += Math.max(0, r.sheets - a.sheets);
+                      keptSheets += a.sheets;
+                    }
+                  }
+                  const replacedNote = keptSheets > 0
+                    ? trFmt('The earlier copies of these parts were replaced. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}.', { gone: replacedSheets, kept: keptSheets }, uiLang, 'nestPrior')
+                    : replacedSheets === 0 ? ''
                     : replacedSheets === 1
                       ? trUi('The earlier nest of the same parts (1 sheet) was replaced.', uiLang, 'nestPrior')
                       : trFmt('The earlier nest of the same parts ({count} sheets) was replaced.', { count: replacedSheets }, uiLang, 'nestPrior');
@@ -15368,7 +15380,7 @@ export const App: React.FC = () => {
                     : '';
                   if (nestInfo?.ask || replacedNote || allNote) {
                     const notice = [replacedNote, nestInfo ? nestAppliedNotice(uiLang, nestInfo.doubled) : '', allNote, sheetsSummary].filter(Boolean).join(' ');
-                    nestSheetsNotice.current = { notice, tabId: nestTabId, replaced: replacedSheets > 0 };
+                    nestSheetsNotice.current = { notice, tabId: nestTabId, replaced: replacedSheets > 0 || keptSheets > 0 };
                     setFileNotice(notice);
                   }
                 }

@@ -4,12 +4,14 @@
 // - An earlier nest that was changed by hand (parts moved, turned, deleted, or something drawn on its sheets), or
 //   that holds only some of the new parts, is kept unless the user chooses to replace it (a warning says so first).
 // - Nests of other parts always stay.
-// Replacing removes only what that nest made (packed parts, sheet frames and labels, kerf toolpaths made from them),
-// with the same code as "Nest again" from CNC / CAM Studio. Nothing the user drew is removed.
+// Replacing removes only what that nest made for these parts (their packed copies, kerf toolpaths made from them, and
+// the frames and labels of sheets left without parts), with the same code as "Nest again" from CNC / CAM Studio.
+// Sheets of the earlier nest that still hold other parts stay (User Test r3: nesting only the second of two boxes
+// must not take away the first box's sheet). Nothing the user drew is removed.
 
 import { entityBBox, type CadDocument, type CadEntity } from '@core/index';
 import { camGeometrySignature } from './camOps';
-import { withoutNestRun } from './nestAgain';
+import { withoutSourcesAndKerf } from './kerfSources';
 
 export interface PriorNest {
   run: string;
@@ -17,6 +19,10 @@ export interface PriorNest {
   sheets: number;
   /** Packed parts (placements) of the nest. */
   parts: number;
+  /** Sheets that replacing it for the new parts removes (all their parts are in the new nest). */
+  goneSheets: number;
+  /** Sheets that stay when it is replaced, because they still hold other parts. */
+  keptSheets: number;
 }
 
 export interface PriorNestPlan {
@@ -48,7 +54,9 @@ interface RunInfo {
   entities: CadEntity[];
   sources: Set<string>;
   places: Set<string>;
-  sheetNumbers: Set<number>;
+  sheetNumbers: Set<string>;
+  /** Per sheet: the sources of the parts on it. */
+  sheetSources: Map<string, Set<string>[]>;
   boxes: { minX: number; minY: number; maxX: number; maxY: number }[];
 }
 
@@ -59,14 +67,20 @@ function runsOf(doc: Pick<CadDocument, 'entities'>): Map<string, RunInfo> {
     const tag = e.nestCopy!;
     let r = runs.get(tag.run);
     if (!r) {
-      r = { run: tag.run, entities: [], sources: new Set(), places: new Set(), sheetNumbers: new Set(), boxes: [] };
+      r = { run: tag.run, entities: [], sources: new Set(), places: new Set(), sheetNumbers: new Set(), sheetSources: new Map(), boxes: [] };
       runs.set(tag.run, r);
     }
     r.entities.push(e);
-    if (typeof tag.sheet === 'number') r.sheetNumbers.add(tag.sheet);
+    const key = sheetKey(tag);
+    if (key !== null) r.sheetNumbers.add(key);
     if (tag.role === 'part') {
       r.places.add(String(tag.place ?? e.id));
       for (const id of tag.sourceIds ?? []) r.sources.add(id);
+      if (key !== null) {
+        const list = r.sheetSources.get(key) ?? [];
+        list.push(new Set(tag.sourceIds ?? []));
+        r.sheetSources.set(key, list);
+      }
       const b = tag.sheetBox;
       if (b && !r.boxes.some((x) => x.minX === b.x && x.minY === b.y)) r.boxes.push({ minX: b.x, minY: b.y, maxX: b.x + b.w, maxY: b.y + b.h });
     }
@@ -74,7 +88,21 @@ function runsOf(doc: Pick<CadDocument, 'entities'>): Map<string, RunInfo> {
   return runs;
 }
 
-const summary = (r: RunInfo): PriorNest => ({ run: r.run, sheets: Math.max(1, r.sheetNumbers.size), parts: r.places.size });
+/** A sheet of a run: its number, per material when the run nested each material on its own sheets. */
+function sheetKey(tag: NonNullable<CadEntity['nestCopy']>): string | null {
+  return typeof tag.sheet === 'number' ? `${tag.material ?? ''}\u0000${tag.sheet}` : null;
+}
+
+const overlaps = (ids: Iterable<string>, newSources: ReadonlySet<string>) => [...ids].some((id) => newSources.has(id));
+
+function summary(r: RunInfo, newSources?: ReadonlySet<string>): PriorNest {
+  const sheets = Math.max(1, r.sheetNumbers.size);
+  if (!newSources) return { run: r.run, sheets, parts: r.places.size, goneSheets: 0, keptSheets: sheets };
+  if ([...r.sources].every((id) => newSources.has(id))) return { run: r.run, sheets, parts: r.places.size, goneSheets: sheets, keptSheets: 0 };
+  let gone = 0;
+  for (const list of r.sheetSources.values()) if (list.every((src) => overlaps(src, newSources))) gone++;
+  return { run: r.run, sheets, parts: r.places.size, goneSheets: gone, keptSheets: sheets - gone };
+}
 
 /** True when the run's objects are all there, unchanged, and nothing else was drawn on its sheets. */
 function untouched(doc: CadDocument, r: RunInfo): boolean {
@@ -112,22 +140,53 @@ export function planPriorNests(doc: CadDocument, newSourceIds: ReadonlySet<strin
   if (newSourceIds.size === 0) return plan;
   for (const r of runsOf(doc).values()) {
     if (r.run === exceptRun) continue;
-    const overlap = [...r.sources].some((id) => newSourceIds.has(id));
+    const overlap = overlaps(r.sources, newSourceIds);
     if (!overlap) plan.keep.push(summary(r));
-    else if ([...r.sources].every((id) => newSourceIds.has(id)) && untouched(doc, r)) plan.replace.push(summary(r));
-    else plan.ask.push(summary(r));
+    else if ([...r.sources].every((id) => newSourceIds.has(id)) && untouched(doc, r)) plan.replace.push(summary(r, newSourceIds));
+    else plan.ask.push(summary(r, newSourceIds));
   }
   return plan;
 }
 
-/** The drawing without these nests (their packed parts, sheet frames, labels and kerf toolpaths). */
-export function withoutNestRuns(doc: CadDocument, runs: readonly string[]): CadDocument {
-  return runs.reduce((d, run) => withoutNestRun(d, run), doc);
+/**
+ * The drawing without what these nests made for the parts in `newSourceIds`: their packed copies (with markings), kerf
+ * toolpaths made from them, and the frames and labels of sheets left without parts. Sheets that still hold other parts
+ * stay, and the run's remaining objects are stamped with their new count, so they still count as untouched.
+ */
+export function withoutPriorNests(doc: CadDocument, runs: readonly string[], newSourceIds: ReadonlySet<string>): CadDocument {
+  if (runs.length === 0) return doc;
+  const wanted = new Set(runs);
+  const gone = new Set<string>();
+  const remaining = new Map<string, CadEntity[]>();
+  for (const r of runsOf(doc).values()) {
+    if (!wanted.has(r.run)) continue;
+    const goneSheets = new Set<string>();
+    for (const [key, list] of r.sheetSources) if (list.every((src) => overlaps(src, newSourceIds))) goneSheets.add(key);
+    const allGone = [...r.sources].every((id) => newSourceIds.has(id));
+    const rest: CadEntity[] = [];
+    for (const e of r.entities) {
+      const tag = e.nestCopy!;
+      const key = sheetKey(tag);
+      const drop = allGone
+        || (tag.role === 'part' ? overlaps(tag.sourceIds ?? [], newSourceIds) : key !== null && goneSheets.has(key));
+      if (drop) gone.add(e.id);
+      else rest.push(e);
+    }
+    if (rest.length > 0 && rest.length < r.entities.length) remaining.set(r.run, rest);
+  }
+  if (gone.size === 0) return doc;
+  const restamp = new Map<string, number>();
+  for (const [, rest] of remaining) for (const e of rest) restamp.set(e.id, rest.length);
+  const entities = withoutSourcesAndKerf(doc.entities, gone).map((e) => {
+    const n = restamp.get(e.id);
+    return n !== undefined && typeof e.nestCopy?.members === 'number' ? { ...e, nestCopy: { ...e.nestCopy, members: n } } : e;
+  });
+  return { ...doc, entities };
 }
 
 /** The nests in the drawing, each with its sheets and packed parts (for the message after Apply). */
 export function nestRunsInDrawing(doc: Pick<CadDocument, 'entities'>): PriorNest[] {
-  return [...runsOf(doc).values()].map(summary);
+  return [...runsOf(doc).values()].map((r) => summary(r));
 }
 
 /** The source objects a new nest packs (from its packed copies). */

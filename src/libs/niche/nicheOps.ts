@@ -85,6 +85,11 @@ export interface CutListRow {
   finishedLength?: number;
   finishedWidth?: number;
   kerfMm?: number;
+  /**
+   * The same cut size and kerf unrounded (mm), so a drawing in inches shows 9.506 in and not 9.5059 from a size rounded
+   * to 0.01 mm first (User Test r3). Only for the table and the Excel CSV; `csv` keeps its own numbers.
+   */
+  exactMm?: { length: number; width: number; kerf: number };
   /** Grain used to measure length / width (0 when the panel has none). */
   grainAngleDeg: number;
   /** The panel has a fixed grain of its own (`cutListMeta.grainAngleDeg`); otherwise the cut list shows "—". */
@@ -320,7 +325,7 @@ export function generateWoodworkingCutList(
     const width = Number(widthMm.toFixed(2));
     const kerfMm = typeof meta.kerf === 'number' && Number.isFinite(meta.kerf) && meta.kerf > 0 ? meta.kerf * toMm : 0;
     const finished = kerfMm > 0 && lengthMm > kerfMm && widthMm > kerfMm
-      ? { finishedLength: Number((lengthMm - kerfMm).toFixed(2)), finishedWidth: Number((widthMm - kerfMm).toFixed(2)), kerfMm: Number(kerfMm.toFixed(3)) }
+      ? { finishedLength: Number((lengthMm - kerfMm).toFixed(2)), finishedWidth: Number((widthMm - kerfMm).toFixed(2)), kerfMm: Number(kerfMm.toFixed(3)), exactMm: { length: lengthMm, width: widthMm, kerf: kerfMm } }
       : {};
     const areaM2 = Number(((length * width * qty) / 1_000_000).toFixed(4));
     rows.push({
@@ -406,14 +411,16 @@ function cutListCells(
     r.material,
     len(r.thicknessMm),
     ...(withKerf
-      ? [len(r.finishedLength ?? r.length, kerfDec), len(r.finishedWidth ?? r.width, kerfDec), len(r.length, kerfDec), len(r.width, kerfDec)]
+      ? r.exactMm
+        ? [len(r.exactMm.length - r.exactMm.kerf, kerfDec), len(r.exactMm.width - r.exactMm.kerf, kerfDec), len(r.exactMm.length, kerfDec), len(r.exactMm.width, kerfDec)]
+        : [len(r.finishedLength ?? r.length, kerfDec), len(r.finishedWidth ?? r.width, kerfDec), len(r.length, kerfDec), len(r.width, kerfDec)]
       : [len(r.length), len(r.width)]),
     r.grainFixed ? `${displayNumber(r.grainAngleDeg)}°` : '—',
     String(r.quantity),
     String(r.holeCount),
     displayArea(r.areaM2),
   ]);
-  const kerfs = [...new Set(report.rows.map((r) => r.kerfMm).filter((k): k is number => k !== undefined))];
+  const kerfs = [...new Set(report.rows.map((r) => r.exactMm?.kerf ?? r.kerfMm).filter((k): k is number => k !== undefined).map((k) => Number(k.toFixed(6))))];
   // The title names what the rows hold: one material only when every row has it, and every thickness (3 / 6 mm).
   const materials = [...new Set(report.rows.map((r) => r.material))];
   const thicknesses = report.thicknessesMm.length > 0 ? report.thicknessesMm : [report.thicknessMm];

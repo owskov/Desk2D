@@ -10969,5 +10969,8 @@
   "nestPrior::The drawing holds {nests} nests: {sheets} sheets with {parts} packed parts. Sheets only writes all of them.": "Rysunek zawiera nestingi: {nests}, arkusze: {sheets}, rozmieszczone części: {parts}. Tylko arkusze zapisuje je wszystkie.",
   "nestPrior::Undo": "Cofnij",
   "cmd.history::NEST: Replaced the earlier nest of the same parts (1 sheet). Ctrl+Z brings it back.": "NEST: Wcześniejszy nesting tych samych części (1 arkusz) został zastąpiony. Ctrl+Z go przywraca.",
-  "cmd.history::NEST: Replaced the earlier nest of the same parts ({count} sheets). Ctrl+Z brings it back.": "NEST: Wcześniejszy nesting tych samych części (arkusze: {count}) został zastąpiony. Ctrl+Z go przywraca."
+  "cmd.history::NEST: Replaced the earlier nest of the same parts ({count} sheets). Ctrl+Z brings it back.": "NEST: Wcześniejszy nesting tych samych części (arkusze: {count}) został zastąpiony. Ctrl+Z go przywraca.",
+  "nestPrior::Apply replaces only the earlier copies of these parts. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}. Objects you drew yourself stay.": "Zastosuj zastępuje tylko wcześniejsze kopie tych części. Usuwane wcześniejsze arkusze: {gone}. Arkusze z innymi częściami, które zostają: {kept}. To, co narysujesz sam, zostaje.",
+  "nestPrior::The earlier copies of these parts were replaced. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}.": "Wcześniejsze kopie tych części zostały zastąpione. Usunięte wcześniejsze arkusze: {gone}. Arkusze z innymi częściami, które zostają: {kept}.",
+  "cmd.history::NEST: Replaced the earlier copies of these parts. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}. Ctrl+Z brings them back.": "NEST: Wcześniejsze kopie tych części zostały zastąpione. Usunięte wcześniejsze arkusze: {gone}. Arkusze z innymi częściami, które zostają: {kept}. Ctrl+Z je przywraca."
 }

@@ -377,4 +377,21 @@ describe('the kerf is added once: NC file and DXF re-measured (kasse-skaereliste
     expect(oneBirch.otherThicknessCount).toBe(0);
     expect(cutListToExcelCsv(oneBirch, one, 'en')).toContain('Cut list — Birke 6 mm');
   });
+
+  it('an inch box: the cut list shows the same cut size as nesting and the DXF (9.506, not 9.5059; User Test r3)', () => {
+    const doc = boxDoc('in');
+    const report = generateWoodworkingCutList(doc, undefined, { material: 'Birch', thickness: 0.25 });
+    const en = cutListToExcelCsv(report, doc, 'en', 'comma');
+    const bottom = en.split('\r\n').find((l) => l.startsWith(`${NAMES.bottom},`))!;
+    expect(bottom).toContain(',9.5,6.5,9.506,6.506,');
+    expect(en).toContain('kerf 0.006 in');
+    expect(cutListToExcelCsv(report, doc, 'da', 'semicolon')).toContain(';9,5;6,5;9,506;6,506;');
+    // The table placed in the drawing has the same numbers, and the part names in its first column.
+    const table = cutListToTableEntity(report, doc, { x: 0, y: 0 }, 'en');
+    expect(table.cells[0][0]).toBe('Part');
+    expect(table.cells.find((r) => r[0] === NAMES.bottom)!.slice(3, 7)).toEqual(['9.5', '6.5', '9.506', '6.506']);
+    // Scripts and MCP keep their own file.
+    expect(report.csv.split('\r\n')[1]).toContain(',241.45,165.25,');
+  });
 });
+

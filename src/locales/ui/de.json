@@ -10969,5 +10969,8 @@
   "nestPrior::The drawing holds {nests} nests: {sheets} sheets with {parts} packed parts. Sheets only writes all of them.": "Die Zeichnung enthält {nests} Verschachtelungen: {sheets} Platten mit {parts} gepackten Teilen. Nur Platten schreibt sie alle.",
   "nestPrior::Undo": "Rückgängig",
   "cmd.history::NEST: Replaced the earlier nest of the same parts (1 sheet). Ctrl+Z brings it back.": "NEST: Die frühere Verschachtelung derselben Teile (1 Platte) wurde ersetzt. Ctrl+Z holt sie zurück.",
-  "cmd.history::NEST: Replaced the earlier nest of the same parts ({count} sheets). Ctrl+Z brings it back.": "NEST: Die frühere Verschachtelung derselben Teile ({count} Platten) wurde ersetzt. Ctrl+Z holt sie zurück."
+  "cmd.history::NEST: Replaced the earlier nest of the same parts ({count} sheets). Ctrl+Z brings it back.": "NEST: Die frühere Verschachtelung derselben Teile ({count} Platten) wurde ersetzt. Ctrl+Z holt sie zurück.",
+  "nestPrior::Apply replaces only the earlier copies of these parts. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}. Objects you drew yourself stay.": "Anwenden ersetzt nur die früheren Kopien dieser Teile. Frühere Platten, die entfernt werden: {gone}. Platten mit anderen Teilen, die bleiben: {kept}. Was Sie selbst gezeichnet haben, bleibt erhalten.",
+  "nestPrior::The earlier copies of these parts were replaced. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}.": "Die früheren Kopien dieser Teile wurden ersetzt. Frühere Platten entfernt: {gone}. Platten mit anderen Teilen, die bleiben: {kept}.",
+  "cmd.history::NEST: Replaced the earlier copies of these parts. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}. Ctrl+Z brings them back.": "NEST: Die früheren Kopien dieser Teile wurden ersetzt. Frühere Platten entfernt: {gone}. Platten mit anderen Teilen, die bleiben: {kept}. Ctrl+Z holt sie zurück."
 }

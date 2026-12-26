@@ -10969,5 +10969,8 @@
   "nestPrior::The drawing holds {nests} nests: {sheets} sheets with {parts} packed parts. Sheets only writes all of them.": "De tekening bevat {nests} nestings: {sheets} platen met {parts} geplaatste onderdelen. Alleen platen schrijft ze allemaal.",
   "nestPrior::Undo": "Ongedaan maken",
   "cmd.history::NEST: Replaced the earlier nest of the same parts (1 sheet). Ctrl+Z brings it back.": "NEST: De eerdere nesting van dezelfde onderdelen (1 plaat) is vervangen. Ctrl+Z haalt hem terug.",
-  "cmd.history::NEST: Replaced the earlier nest of the same parts ({count} sheets). Ctrl+Z brings it back.": "NEST: De eerdere nesting van dezelfde onderdelen ({count} platen) is vervangen. Ctrl+Z haalt hem terug."
+  "cmd.history::NEST: Replaced the earlier nest of the same parts ({count} sheets). Ctrl+Z brings it back.": "NEST: De eerdere nesting van dezelfde onderdelen ({count} platen) is vervangen. Ctrl+Z haalt hem terug.",
+  "nestPrior::Apply replaces only the earlier copies of these parts. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}. Objects you drew yourself stay.": "Toepassen vervangt alleen de eerdere kopieën van deze onderdelen. Eerdere platen die verdwijnen: {gone}. Platen met andere onderdelen die blijven: {kept}. Wat je zelf hebt getekend, blijft staan.",
+  "nestPrior::The earlier copies of these parts were replaced. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}.": "De eerdere kopieën van deze onderdelen zijn vervangen. Eerdere platen verwijderd: {gone}. Platen met andere onderdelen die blijven: {kept}.",
+  "cmd.history::NEST: Replaced the earlier copies of these parts. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}. Ctrl+Z brings them back.": "NEST: De eerdere kopieën van deze onderdelen zijn vervangen. Eerdere platen verwijderd: {gone}. Platen met andere onderdelen die blijven: {kept}. Ctrl+Z haalt ze terug."
 }

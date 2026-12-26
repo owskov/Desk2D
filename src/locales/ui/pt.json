@@ -10969,5 +10969,8 @@
   "nestPrior::The drawing holds {nests} nests: {sheets} sheets with {parts} packed parts. Sheets only writes all of them.": "O desenho tem {nests} aninhamentos: {sheets} chapas com {parts} peças encaixadas. Só chapas escreve-as todas.",
   "nestPrior::Undo": "Desfazer",
   "cmd.history::NEST: Replaced the earlier nest of the same parts (1 sheet). Ctrl+Z brings it back.": "NEST: O aninhamento anterior das mesmas peças (1 chapa) foi substituído. Ctrl+Z recupera-o.",
-  "cmd.history::NEST: Replaced the earlier nest of the same parts ({count} sheets). Ctrl+Z brings it back.": "NEST: O aninhamento anterior das mesmas peças ({count} chapas) foi substituído. Ctrl+Z recupera-o."
+  "cmd.history::NEST: Replaced the earlier nest of the same parts ({count} sheets). Ctrl+Z brings it back.": "NEST: O aninhamento anterior das mesmas peças ({count} chapas) foi substituído. Ctrl+Z recupera-o.",
+  "nestPrior::Apply replaces only the earlier copies of these parts. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}. Objects you drew yourself stay.": "Aplicar substitui só as cópias anteriores destas peças. Chapas anteriores removidas: {gone}. Chapas com outras peças que ficam: {kept}. O que desenhou fica.",
+  "nestPrior::The earlier copies of these parts were replaced. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}.": "As cópias anteriores destas peças foram substituídas. Chapas anteriores removidas: {gone}. Chapas com outras peças que ficam: {kept}.",
+  "cmd.history::NEST: Replaced the earlier copies of these parts. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}. Ctrl+Z brings them back.": "NEST: As cópias anteriores destas peças foram substituídas. Chapas anteriores removidas: {gone}. Chapas com outras peças que ficam: {kept}. Ctrl+Z repõe-nas."
 }

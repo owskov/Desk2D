@@ -10969,5 +10969,8 @@
   "nestPrior::The drawing holds {nests} nests: {sheets} sheets with {parts} packed parts. Sheets only writes all of them.": "Il disegno contiene {nests} nesting: {sheets} lamiere con {parts} pezzi disposti. Solo lamiere le scrive tutte.",
   "nestPrior::Undo": "Annulla",
   "cmd.history::NEST: Replaced the earlier nest of the same parts (1 sheet). Ctrl+Z brings it back.": "NEST: il nesting precedente degli stessi pezzi (1 lamiera) è stato sostituito. Ctrl+Z lo ripristina.",
-  "cmd.history::NEST: Replaced the earlier nest of the same parts ({count} sheets). Ctrl+Z brings it back.": "NEST: il nesting precedente degli stessi pezzi ({count} lamiere) è stato sostituito. Ctrl+Z lo ripristina."
+  "cmd.history::NEST: Replaced the earlier nest of the same parts ({count} sheets). Ctrl+Z brings it back.": "NEST: il nesting precedente degli stessi pezzi ({count} lamiere) è stato sostituito. Ctrl+Z lo ripristina.",
+  "nestPrior::Apply replaces only the earlier copies of these parts. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}. Objects you drew yourself stay.": "Applica sostituisce solo le copie precedenti di questi pezzi. Lamiere precedenti rimosse: {gone}. Lamiere con altri pezzi che restano: {kept}. Ciò che hai disegnato tu resta.",
+  "nestPrior::The earlier copies of these parts were replaced. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}.": "Le copie precedenti di questi pezzi sono state sostituite. Lamiere precedenti rimosse: {gone}. Lamiere con altri pezzi che restano: {kept}.",
+  "cmd.history::NEST: Replaced the earlier copies of these parts. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}. Ctrl+Z brings them back.": "NEST: Le copie precedenti di questi pezzi sono state sostituite. Lamiere precedenti rimosse: {gone}. Lamiere con altri pezzi che restano: {kept}. Ctrl+Z le ripristina."
 }

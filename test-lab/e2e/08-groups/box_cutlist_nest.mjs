@@ -347,11 +347,27 @@ export default {
             return first && first.bottom > box.bottom + 0.5 ? `row ${i + 1} "${td.textContent.trim()}": ${Math.round(first.bottom)} > ${Math.round(box.bottom)}` : '';
           })).filter(Boolean);
         });
+        // Each whole sheet row, its part chips included, is in view without scrolling (User Test r3 B4).
+        const cutRows = await page.evaluate(() => {
+          const box = document.querySelector('.nest-overview-table-scroll').getBoundingClientRect();
+          return [...document.querySelectorAll('[data-testid="nest-overview-row"]')]
+            .map((row, i) => ({ i, b: row.getBoundingClientRect().bottom }))
+            .filter((r) => r.b > box.bottom + 0.5)
+            .map((r) => `row ${r.i + 1}: ${Math.round(r.b)} > ${Math.round(box.bottom)}`);
+        });
+        // The NEST status of every part row is whole inside its column (Danish "Ikke placeret" was cut off).
+        const cutPills = await page.evaluate(() => [...document.querySelectorAll('.nest-status-pill')].flatMap((pill) => {
+          const td = pill.closest('td').getBoundingClientRect();
+          const r = pill.getBoundingClientRect();
+          return r.right > td.right + 0.5 || pill.scrollWidth > pill.clientWidth + 1 ? [`"${pill.textContent}" ${Math.round(r.right)} > ${Math.round(td.right)}`] : [];
+        }));
         if (wide) await page.setViewportSize(wide);
         assert(hidden.length === 0, `sheet table at 1280 × 800 hides ${hidden.length} cells: ${hidden[0]}`);
+        assert(cutRows.length === 0, `sheet table at 1280 × 800 cuts ${cutRows.length} rows: ${cutRows[0]}`);
+        assert(cutPills.length === 0, `${cutPills.length} part status labels cut off at 1280 × 800: ${cutPills[0]}`);
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 5000 });
-        return 'A 3 mm box without grain next to the 6 mm box: nesting lists 12 parts with chips "6 mm (6)" and "3 mm (6)"; the 3 mm chip shows the 6 MDF plates; sizes readable with the Material column at 1280 px; both sheet rows show material, size and yield at 1280 × 800';
+        return 'A 3 mm box without grain next to the 6 mm box: nesting lists 12 parts with chips "6 mm (6)" and "3 mm (6)"; the 3 mm chip shows the 6 MDF plates; sizes readable with the Material column at 1280 px; both sheet rows, with their parts, and every part status show whole at 1280 × 800';
       });
 
       await recordStep('Nest again', 'Ribbon › Output › 2D Nesting (whole drawing) › Apply › notice › Export sheets only; Ctrl+Z / Ctrl+Y; a moved part', 'The untouched earlier nest is replaced, counts match the file, a changed nest asks', async () => {
@@ -399,7 +415,46 @@ export default {
         assert(/Apply replaces the earlier nest \(2 sheets\)\. Objects you drew yourself stay\./.test(await ask.innerText()), `after Replace: ${await ask.innerText()}`);
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 5000 });
-        return 'Nesting the whole drawing again replaces the untouched 6 mm nest (said before and after Apply, with Undo): 12 plates in the drawing and in Sheets only; Ctrl+Z brings the earlier nest back, Ctrl+Y the new one; after moving a plate by hand the window asks and offers Replace';
+
+        // Only the 3 mm box again (User Test r3 B2): Replace takes only its earlier copies; the 6 mm sheet stays.
+        const thinIds = new Set((await plates()).filter((p) => p.cutListMeta.thickness === 3 && !p.nestCopy).map((p) => p.id));
+        const thinPlates = (await getActiveDoc(page)).entities.filter((e) => thinIds.has(e.id));
+        const bx = thinPlates.flatMap((e) => e.vertices.map((v) => v.x)), by = thinPlates.flatMap((e) => e.vertices.map((v) => v.y));
+        const [x0, x1, y0, y1] = [Math.min(...bx) - 10, Math.max(...bx) + 10, Math.min(...by) - 10, Math.max(...by) + 10];
+        await submitCli(page, 'ZOOM');
+        await submitCli(page, 'W');
+        await submitCli(page, `${x0 - 40},${y0 - 40}`);
+        await submitCli(page, `${x1 + 40},${y1 + 40}`);
+        await waitNoCommand();
+        const a = await worldToPagePoint(page, x0, y1), b = await worldToPagePoint(page, x1, y0);
+        await page.mouse.move(a.x, a.y);
+        await page.mouse.down();
+        await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 });
+        await page.mouse.move(b.x, b.y, { steps: 4 });
+        await page.mouse.up();
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().selectionIds.length === n, thinIds.size, { timeout: 4000 });
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^2D Nesting$/i);
+        await page.waitForFunction(() => /Apply 6 Part/i.test(document.querySelector('[data-testid="nest-apply-btn"]')?.textContent || '')
+          && !document.querySelector('[data-testid="nest-apply-btn"]').disabled, null, { timeout: 20000 });
+        const askOnly = page.getByTestId('nest-prior-ask');
+        await askOnly.waitFor({ state: 'visible', timeout: 5000 });
+        assert(/also holds other parts\. Apply adds new sheets/.test(await askOnly.innerText()), `ask (3 mm only): ${await askOnly.innerText()}`);
+        await page.getByTestId('nest-prior-replace-btn').click();
+        const m = /Apply replaces only the earlier copies of these parts\. Earlier sheets removed: (\d+)\. Sheets with other parts that stay: (\d+)\. Objects you drew yourself stay\./.exec(await askOnly.innerText());
+        assert(m && Number(m[2]) >= 1, `after Replace (3 mm only): ${await askOnly.innerText()}`);
+        await page.getByTestId('nest-apply-btn').click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 12000 });
+        await waitRaf(page);
+        assert((await copies()) === 12, `3 mm box again with Replace: 6 mm plates kept + 6 new 3 mm, got ${await copies()}`);
+        const doneNote = page.getByText(`The earlier copies of these parts were replaced. Earlier sheets removed: ${m[1]}. Sheets with other parts that stay: ${m[2]}.`, { exact: false });
+        await doneNote.first().waitFor({ state: 'visible', timeout: 5000 });
+        const only3 = await download(() => page.getByTestId('file-notice-nest-sheets').click());
+        const polys3 = dxfPolylines(only3.bytes.toString('utf8')).filter((p) => !/NEST_SHEET|NEST_LABELS/i.test(p.layer));
+        assert(polys3.length === 12, `Sheets only after the 3 mm box again: 12 plates (each once), got ${polys3.length}`);
+        await page.keyboard.press('Control+z');
+        await page.waitForFunction(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.entities.filter((e) => e.type === 'polyline' && e.nestedOutput).length === 12, null, { timeout: 5000 });
+        return 'Nesting the whole drawing again replaces the untouched 6 mm nest (said before and after Apply, with Undo): 12 plates in the drawing and in Sheets only; Ctrl+Z brings the earlier nest back, Ctrl+Y the new one; after moving a plate by hand the window asks and offers Replace; nesting only the 3 mm box with Replace takes only its earlier copies (the 6 mm sheet stays), 12 plates in Sheets only';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

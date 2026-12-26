@@ -8,14 +8,15 @@ import { writeDxf } from '@dxf/writer';
 import { deserializeProject, serializeProject } from '../export/projectIO';
 import { buildFingerBox, defaultFingerBoxParams, fingerBoxEntities } from '../laser/fingerBox';
 import { inspectNestExport, nestSheetsOnlyDoc } from './nestExport';
-import { nestParts2D } from './nestingEngine';
-import { nestRunsInDrawing, nestSourceIdsOf, planPriorNests, stampNestRun, withoutNestRuns } from './nestReplace';
+import { detectNestMaterialGroups } from './nestMaterials';
+import { extractNestableParts, nestParts2D as nestRaw } from './nestingEngine';
+import { nestRunsInDrawing, nestSourceIdsOf, planPriorNests, stampNestRun, withoutPriorNests } from './nestReplace';
 
-function withBox(doc: CadDocument, at: { x: number; y: number }, mm: number): string[] {
+function withBox(doc: CadDocument, at: { x: number; y: number }, mm: number, thickMm = 6): string[] {
   const inch = doc.settings.units === 'in';
   const p = inch
-    ? { ...defaultFingerBoxParams('in'), width: mm / 25.4, depth: (mm * 0.6) / 25.4, height: (mm * 0.4) / 25.4, thickness: 0.25, kerf: 0.006, fingerWidth: 0.5 }
-    : { ...defaultFingerBoxParams('mm'), width: mm, depth: mm * 0.6, height: mm * 0.4, thickness: 6, kerf: 0.15, fingerWidth: 12 };
+    ? { ...defaultFingerBoxParams('in'), width: mm / 25.4, depth: (mm * 0.6) / 25.4, height: (mm * 0.4) / 25.4, thickness: thickMm / 24, kerf: 0.006, fingerWidth: 0.5 }
+    : { ...defaultFingerBoxParams('mm'), width: mm, depth: mm * 0.6, height: mm * 0.4, thickness: thickMm, kerf: 0.15, fingerWidth: 12 };
   const box = buildFingerBox(p, doc.settings.units);
   expect(box.ok).toBe(true);
   const ents = fingerBoxEntities(box, doc, at);
@@ -23,21 +24,27 @@ function withBox(doc: CadDocument, at: { x: number; y: number }, mm: number): st
   return ents.map((e) => e.id);
 }
 
-function twoBoxes(units: 'mm' | 'in' = 'mm') {
+function twoBoxes(units: 'mm' | 'in' = 'mm', box2Mm = 6) {
   const doc = createBlankDocument('kasser', units);
   const k = units === 'in' ? 1 / 25.4 : 1;
   const box1 = withBox(doc, { x: 0, y: 0 }, 240);
-  const box2 = withBox(doc, { x: 0, y: -700 * k }, 120);
+  const box2 = withBox(doc, { x: 0, y: -700 * k }, 120, box2Mm);
   return { doc, box1, box2, sheet: { sheetWidth: 1200 * k, sheetHeight: 900 * k, spacing: 5 * k, sheetMargin: 5 * k } };
 }
 
 /** Apply as Nesting Studio does: earlier nests to replace go, the new run is stamped (one change = one Undo). */
-function apply(doc: CadDocument, ids: string[], sheet: ReturnType<typeof twoBoxes>['sheet'], replaceAsked = false) {
-  const res = nestParts2D(doc, ids, { ...sheet, allowedRotationsDeg: [0, 90, 180, 270] });
+function apply(doc: CadDocument, ids: string[], sheet: ReturnType<typeof twoBoxes>['sheet'], replaceAsked = false, perMaterial = false) {
+  const groups = perMaterial ? detectNestMaterialGroups(extractNestableParts(doc, ids, { groupHoles: true, attachMarkings: true }).parts, doc.settings.units) : null;
+  const res = nestRaw(doc, ids, {
+    ...sheet,
+    allowedRotationsDeg: [0, 90, 180, 270],
+    ...(groups?.hasMultipleMaterials ? { materialGroups: groups.groups.map((g) => ({ name: g.name, partIds: g.partIds })) } : {}),
+  });
   const run = res.addedEntities.find((e) => e.nestCopy)!.nestCopy!.run;
-  const plan = planPriorNests(doc, nestSourceIdsOf(res.addedEntities));
+  const sources = nestSourceIdsOf(res.addedEntities);
+  const plan = planPriorNests(doc, sources);
   const gone = [...plan.replace, ...(replaceAsked ? plan.ask : [])].map((r) => r.run);
-  const base = withoutNestRuns(doc, gone);
+  const base = withoutPriorNests(doc, gone, sources);
   const next: CadDocument = { ...base, entities: [...base.entities, ...stampNestRun(res.addedEntities, run)] };
   return { doc: next, plan, placed: res.placedCount };
 }
@@ -145,4 +152,52 @@ describe('a new nest of parts already nested in the drawing (User Test r2 bug 5)
     };
     expect(apply(old, box1, sheet).plan.ask).toHaveLength(1);
   });
+
+  it('two boxes on their own material sheets, then only box 2 again: Replace takes only box 2 (User Test r3)', () => {
+    const { doc, box1, box2, sheet } = twoBoxes('mm', 3);
+    const both = apply(doc, [...box1, ...box2], sheet, false, true);
+    expect(nestRunsInDrawing(both.doc)[0].sheets).toBe(2);
+    expect(sheetsOnlyDxfParts(both.doc)).toBe(12);
+    const only2 = apply(both.doc, box2, sheet);
+    // Asked first: only some of the earlier nest's parts are in the new one.
+    expect(only2.plan.ask).toHaveLength(1);
+    expect(only2.plan.ask[0]).toMatchObject({ sheets: 2, goneSheets: 1, keptSheets: 1 });
+    // Not replaced: the warning said so, and both nests are written.
+    expect(sheetsOnlyDxfParts(only2.doc)).toBe(18);
+    // Replaced: box 1's sheet stays with its frame and label, box 2 is there once.
+    const replaced = apply(both.doc, box2, sheet, true).doc;
+    expect(sheetsOnlyDxfParts(replaced)).toBe(12);
+    expect(inspectNestExport(replaced).packedParts).toBe(12);
+    const runs = nestRunsInDrawing(replaced);
+    expect(runs).toHaveLength(2);
+    expect(runs.reduce((n, r) => n + r.sheets, 0)).toBe(2);
+    const oldRun = runs.find((r) => r.run === nestRunsInDrawing(both.doc)[0].run)!;
+    expect(oldRun).toMatchObject({ sheets: 1, parts: 6 });
+    expect(replaced.entities.filter((e) => e.nestCopy?.run === oldRun.run && e.nestCopy.role === 'sheet').length).toBeGreaterThan(0);
+    // What stays still counts as untouched: box 1 alone later replaces it without asking.
+    const again1 = apply(replaced, box1, sheet);
+    expect(again1.plan.replace.map((r) => r.run)).toContain(oldRun.run);
+    expect(sheetsOnlyDxfParts(again1.doc)).toBe(12);
+  });
+
+  it('a plate of box 1 moved by hand, then box 1 again with Replace: box 2 keeps its sheet', () => {
+    const { doc, box1, box2, sheet } = twoBoxes('mm', 3);
+    const both = apply(doc, [...box1, ...box2], sheet, false, true);
+    const box1Set = new Set(box1);
+    const moved: CadDocument = {
+      ...both.doc,
+      entities: both.doc.entities.map((e) =>
+        e.nestCopy?.role === 'part' && e.type === 'polyline' && (e.nestCopy.sourceIds ?? []).some((id) => box1Set.has(id))
+          && e.nestCopy.place === both.doc.entities.find((x) => x.nestCopy?.role === 'part' && (x.nestCopy.sourceIds ?? []).some((id) => box1Set.has(id)))!.nestCopy!.place
+          ? { ...e, vertices: e.vertices.map((v) => ({ ...v, x: v.x + 3 })) }
+          : e),
+    };
+    const again = apply(moved, box1, sheet, true);
+    expect(again.plan.ask[0]).toMatchObject({ goneSheets: 1, keptSheets: 1 });
+    expect(sheetsOnlyDxfParts(again.doc)).toBe(12);
+    const box2Set = new Set(box2);
+    const box2Copies = again.doc.entities.filter((e) => e.nestCopy?.role === 'part' && !e.nestCopy.mark && (e.nestCopy.sourceIds ?? []).some((id) => box2Set.has(id)));
+    expect(box2Copies.length).toBeGreaterThanOrEqual(6);
+  });
 });
+

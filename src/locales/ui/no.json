@@ -10969,5 +10969,8 @@
   "nestPrior::The drawing holds {nests} nests: {sheets} sheets with {parts} packed parts. Sheets only writes all of them.": "Tegningen har {nests} nestinger: {sheets} plater med {parts} pakkede deler. Bare plater tar med alle.",
   "nestPrior::Undo": "Angre",
   "cmd.history::NEST: Replaced the earlier nest of the same parts (1 sheet). Ctrl+Z brings it back.": "NEST: Den tidligere nestingen av de samme delene (1 plate) er erstattet. Ctrl+Z henter den tilbake.",
-  "cmd.history::NEST: Replaced the earlier nest of the same parts ({count} sheets). Ctrl+Z brings it back.": "NEST: Den tidligere nestingen av de samme delene ({count} plater) er erstattet. Ctrl+Z henter den tilbake."
+  "cmd.history::NEST: Replaced the earlier nest of the same parts ({count} sheets). Ctrl+Z brings it back.": "NEST: Den tidligere nestingen av de samme delene ({count} plater) er erstattet. Ctrl+Z henter den tilbake.",
+  "nestPrior::Apply replaces only the earlier copies of these parts. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}. Objects you drew yourself stay.": "Bruk erstatter bare de tidligere kopiene av disse delene. Tidligere plater som fjernes: {gone}. Plater med andre deler som blir liggende: {kept}. Det du har tegnet selv, blir liggende.",
+  "nestPrior::The earlier copies of these parts were replaced. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}.": "De tidligere kopiene av disse delene er erstattet. Tidligere plater fjernet: {gone}. Plater med andre deler som blir liggende: {kept}.",
+  "cmd.history::NEST: Replaced the earlier copies of these parts. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}. Ctrl+Z brings them back.": "NEST: De tidligere kopiene av disse delene er erstattet. Tidligere plater fjernet: {gone}. Plater med andre deler som blir liggende: {kept}. Ctrl+Z henter dem tilbake."
 }

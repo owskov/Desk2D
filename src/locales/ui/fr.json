@@ -10969,5 +10969,8 @@
   "nestPrior::The drawing holds {nests} nests: {sheets} sheets with {parts} packed parts. Sheets only writes all of them.": "Le dessin contient {nests} imbrications : {sheets} tôles avec {parts} pièces imbriquées. Tôles uniquement les écrit toutes.",
   "nestPrior::Undo": "Annuler",
   "cmd.history::NEST: Replaced the earlier nest of the same parts (1 sheet). Ctrl+Z brings it back.": "NEST : l’imbrication précédente des mêmes pièces (1 tôle) a été remplacée. Ctrl+Z la rétablit.",
-  "cmd.history::NEST: Replaced the earlier nest of the same parts ({count} sheets). Ctrl+Z brings it back.": "NEST : l’imbrication précédente des mêmes pièces ({count} tôles) a été remplacée. Ctrl+Z la rétablit."
+  "cmd.history::NEST: Replaced the earlier nest of the same parts ({count} sheets). Ctrl+Z brings it back.": "NEST : l’imbrication précédente des mêmes pièces ({count} tôles) a été remplacée. Ctrl+Z la rétablit.",
+  "nestPrior::Apply replaces only the earlier copies of these parts. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}. Objects you drew yourself stay.": "Appliquer remplace seulement les copies précédentes de ces pièces. Tôles précédentes retirées : {gone}. Tôles avec d’autres pièces qui restent : {kept}. Ce que vous avez dessiné vous-même reste.",
+  "nestPrior::The earlier copies of these parts were replaced. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}.": "Les copies précédentes de ces pièces ont été remplacées. Tôles précédentes retirées : {gone}. Tôles avec d’autres pièces qui restent : {kept}.",
+  "cmd.history::NEST: Replaced the earlier copies of these parts. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}. Ctrl+Z brings them back.": "NEST : Les copies précédentes de ces pièces ont été remplacées. Tôles précédentes retirées : {gone}. Tôles avec d’autres pièces qui restent : {kept}. Ctrl+Z les rétablit."
 }

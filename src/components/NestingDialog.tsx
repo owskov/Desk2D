@@ -107,8 +107,8 @@ import {
 } from './nestingFileLoader';
 import { formatUi } from '../libs/core/i18n';
 import { useUiI18n } from './UiLanguageContext';
-import { type NestAgainRequest } from '../libs/cam/nestAgain';
-import { nestSourceIdsOf, planPriorNests, stampNestRun, withoutNestRuns, type PriorNest } from '../libs/cam/nestReplace';
+import { withoutNestRun, type NestAgainRequest } from '../libs/cam/nestAgain';
+import { nestSourceIdsOf, planPriorNests, stampNestRun, withoutPriorNests, type PriorNest } from '../libs/cam/nestReplace';
 import { isKerfToolpath, nestSourceIds, withoutSourcesAndKerf } from '../libs/cam/kerfSources';
 import { camNestAgainNoteText } from './camStudioText';
 
@@ -2396,7 +2396,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       }
     }
     const labelIdSet = new Set(res.labelEntityIds);
-    const replacedSheets = priorNests ? sheetsOf([...priorNests.replace, ...(replaceChangedNest ? priorNests.ask : [])]) : 0;
+    const replacing = priorNests ? [...priorNests.replace, ...(replaceChangedNest ? priorNests.ask : [])] : [];
+    const replacedSheets = replacing.reduce((n, r) => n + r.goneSheets, 0);
+    const keptPriorSheets = replacing.reduce((n, r) => n + r.keptSheets, 0);
 
     onApplyDoc(
       (d) => {
@@ -2412,9 +2414,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         const existingIds = new Set(d.entities.map((e) => e.id));
         // Nest again (from CNC / CAM Studio), and an earlier nest of the same parts: it gives way to the new one with
         // its sheet frames, labels and kerf toolpaths. Nothing the user drew is removed (one Apply = one Undo).
-        const prior = planPriorNests(d, nestSourceIdsOf(res.addedEntities), again?.run);
+        const newSources = nestSourceIdsOf(res.addedEntities);
+        const prior = planPriorNests(d, newSources, again?.run);
         const replaceRuns = [...prior.replace, ...(replaceChangedNest ? prior.ask : [])].map((r) => r.run);
-        const base = withoutNestRuns(d, again ? [again.run, ...replaceRuns] : replaceRuns).entities;
+        const base = withoutPriorNests(again ? withoutNestRun(d, again.run) : d, replaceRuns, newSources).entities;
         const kept = withoutSourcesAndKerf(base, removeSourceIds);
         const freshRaw = res.addedEntities
           .filter((e) => !existingIds.has(e.id))
@@ -2460,7 +2463,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       },
       [
         logMsg,
-        ...(replacedSheets > 0
+        ...(keptPriorSheets > 0
+          ? [historyLine('NEST: Replaced the earlier copies of these parts. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}. Ctrl+Z brings them back.', { gone: replacedSheets, kept: keptPriorSheets })]
+          : replacedSheets > 0
           ? [historyLineCount(replacedSheets,
             'NEST: Replaced the earlier nest of the same parts (1 sheet). Ctrl+Z brings it back.',
             'NEST: Replaced the earlier nest of the same parts ({count} sheets). Ctrl+Z brings it back.')]
@@ -5129,7 +5134,12 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               <div className="nest-layer-pending-callout nest-prior-callout" data-testid="nest-prior-ask" role="alert">
                 <span>
                   ⚠{' '}
-                  {replaceChangedNest
+                  {replaceChangedNest && priorNests.ask.some((r) => r.keptSheets > 0)
+                    ? __trFmt('Apply replaces only the earlier copies of these parts. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}. Objects you drew yourself stay.', {
+                      gone: priorNests.ask.reduce((n, r) => n + r.goneSheets, 0),
+                      kept: priorNests.ask.reduce((n, r) => n + r.keptSheets, 0),
+                    }, 'nestPrior')
+                    : replaceChangedNest
                     ? sheetsOf(priorNests.ask) === 1
                       ? __tr('Apply replaces the earlier nest (1 sheet). Objects you drew yourself stay.', 'nestPrior')
                       : __trFmt('Apply replaces the earlier nest ({count} sheets). Objects you drew yourself stay.', { count: sheetsOf(priorNests.ask) }, 'nestPrior')

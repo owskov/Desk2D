@@ -10969,5 +10969,8 @@
   "nestPrior::The drawing holds {nests} nests: {sheets} sheets with {parts} packed parts. Sheets only writes all of them.": "Ritningen har {nests} nästlingar: {sheets} skivor med {parts} packade delar. Bara skivor skriver alla.",
   "nestPrior::Undo": "Ångra",
   "cmd.history::NEST: Replaced the earlier nest of the same parts (1 sheet). Ctrl+Z brings it back.": "NEST: Den tidigare nästlingen av samma delar (1 skiva) har ersatts. Ctrl+Z tar tillbaka den.",
-  "cmd.history::NEST: Replaced the earlier nest of the same parts ({count} sheets). Ctrl+Z brings it back.": "NEST: Den tidigare nästlingen av samma delar ({count} skivor) har ersatts. Ctrl+Z tar tillbaka den."
+  "cmd.history::NEST: Replaced the earlier nest of the same parts ({count} sheets). Ctrl+Z brings it back.": "NEST: Den tidigare nästlingen av samma delar ({count} skivor) har ersatts. Ctrl+Z tar tillbaka den.",
+  "nestPrior::Apply replaces only the earlier copies of these parts. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}. Objects you drew yourself stay.": "Verkställ ersätter bara de tidigare kopiorna av de här delarna. Tidigare skivor som tas bort: {gone}. Skivor med andra delar som ligger kvar: {kept}. Det du själv har ritat ligger kvar.",
+  "nestPrior::The earlier copies of these parts were replaced. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}.": "De tidigare kopiorna av de här delarna har ersatts. Tidigare skivor borttagna: {gone}. Skivor med andra delar som ligger kvar: {kept}.",
+  "cmd.history::NEST: Replaced the earlier copies of these parts. Earlier sheets removed: {gone}. Sheets with other parts that stay: {kept}. Ctrl+Z brings them back.": "NEST: De tidigare kopiorna av de här delarna har ersatts. Tidigare skivor borttagna: {gone}. Skivor med andra delar som ligger kvar: {kept}. Ctrl+Z hämtar tillbaka dem."
 }
