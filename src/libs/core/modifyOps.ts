@@ -1792,12 +1792,19 @@ export function cloneEntitySetWithRemap(
         assocRef3: remapRef(e.assocRef3),
       };
     }
-    if ((e.type === 'hatch' || e.type === 'gradient') && e.associativeIds?.length) {
-      const mappedIds = e.associativeIds.map((id) => (id ? idMap.get(id) ?? null : null));
-      const hasAny = mappedIds.some((id) => Boolean(id));
+    if ((e.type === 'hatch' || e.type === 'gradient') && (e.associativeIds?.length || e.associativeLoopGroups?.length)) {
+      const mappedIds = e.associativeIds?.map((id) => (id ? idMap.get(id) ?? null : null));
+      const hasAny = Boolean(mappedIds?.some((id) => Boolean(id)));
+      const mappedGroups = e.associativeLoopGroups?.map((g) => {
+        if (!g) return null;
+        const m = g.map((id) => idMap.get(id)).filter((id): id is string => Boolean(id));
+        return m.length > 0 ? m : null;
+      });
+      const hasAnyGroup = Boolean(mappedGroups?.some((g) => Boolean(g)));
       return {
         ...e,
         associativeIds: hasAny ? mappedIds : undefined,
+        associativeLoopGroups: hasAnyGroup ? mappedGroups : undefined,
       };
     }
     return e;
@@ -2507,6 +2514,9 @@ export function linkedEntityIds(doc: CadDocument): Set<string> {
       for (const ref of [e.assocRef1, e.assocRef2, e.assocRef3]) if (ref) linked.add(ref.entityId);
     }
     if ('associativeIds' in e) for (const id of e.associativeIds ?? []) if (id) linked.add(id);
+    if ('associativeLoopGroups' in e) {
+      for (const g of e.associativeLoopGroups ?? []) if (g) for (const id of g) if (id) linked.add(id);
+    }
   }
   return linked;
 }

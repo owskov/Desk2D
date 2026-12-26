@@ -86,6 +86,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **HATCH now leaves holes empty when the hole is drawn from separate arcs, lines, splines, or elliptical arcs.** Clicking inside an area or hatching selected objects now recognises closed islands built from loose pieces (such as two half-arcs, a slot of lines and arcs, loose lines, or spline and elliptical arcs) with the same gap tolerance as outer contours, including nested islands and touching or duplicate curves. Associative hatches follow when a piece of the hole is moved, grip-edited, or deleted, and the exact same hole appears in area readouts, PDF, SVG, `.f2d`, DXF, and DWG without slowing down large drawings.
+
 - Rename a sheet from its tab or the Sheets dialog. One Undo restores its name and automatic title. A title you typed stays the same. PDF bookmarks follow sheet names, and FIELD offers Sheet name in all supported languages.
 
 - **Dog-bones** now stay on the part when you move, copy or nest it. Loose lines and arcs become one closed outline. Undo restores the original pieces. A matching router bit reaches the corners without tiny reverse arcs. CNC / CAM Studio reopens after the step and asks you to check the job again.

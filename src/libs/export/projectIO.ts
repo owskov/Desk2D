@@ -235,6 +235,13 @@ function isValidPointArray(arr: unknown): boolean {
   return Array.isArray(arr) && arr.every(isValidPoint);
 }
 
+function isValidAssociativeLoopGroups(value: unknown): boolean {
+  if (value === undefined) return true;
+  return Array.isArray(value) && value.every((g) =>
+    g === null || (Array.isArray(g) && g.every((id) => typeof id === 'string' && id.length > 0)),
+  );
+}
+
 function isValidAssociativeBoundary(value: unknown): boolean {
   if (value === undefined) return true;
   if (!isPlainObject(value) || !Array.isArray(value.loops) || !Array.isArray(value.pieces)) return false;
@@ -512,6 +519,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         Array.isArray(e.loops) &&
         e.loops.every(isValidPointArray) &&
         isValidAssociativeBoundary(e.associativeBoundary) &&
+        isValidAssociativeLoopGroups(e.associativeLoopGroups) &&
         typeof e.pattern === 'string' &&
         !isForbiddenKey(e.pattern) &&
         isFiniteNum(e.scale) &&
@@ -523,6 +531,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         Array.isArray(e.loops) &&
         e.loops.every(isValidPointArray) &&
         isValidAssociativeBoundary(e.associativeBoundary) &&
+        isValidAssociativeLoopGroups(e.associativeLoopGroups) &&
         isValidColorString(e.color1) &&
         isValidColorString(e.color2) &&
         typeof e.gradientStyle === 'string' &&

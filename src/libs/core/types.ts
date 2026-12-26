@@ -673,6 +673,8 @@ export interface HatchEntity extends BaseEntity {
   solidOpacity?: number;
   /** Associative boundary source entity IDs (null/empty entries preserve loop index alignment for unmatched loops) */
   associativeIds?: (string | null)[];
+  /** Composite boundary source entity ID groups per loop (for loops traced from multiple loose pieces such as half-arcs). */
+  associativeLoopGroups?: (string[] | null)[];
   /** Source loops and their original hole ownership when the displayed loops need clipping. */
   associativeBoundary?: AssociativeFillBoundary;
   /** Exact area of each loop whose points sample arcs (null = the points are the outline). */
@@ -697,6 +699,8 @@ export interface GradientEntity extends BaseEntity {
   opacity?: number;
   /** Associative boundary source entity IDs per loop (null = loop traced from loose segments), shared with HATCH. */
   associativeIds?: (string | null)[];
+  /** Composite boundary source entity ID groups per loop, shared with HATCH. */
+  associativeLoopGroups?: (string[] | null)[];
   associativeBoundary?: AssociativeFillBoundary;
   /** Exact area of each loop whose points sample arcs, shared with HATCH. */
   exactLoops?: (ExactLoopArea | null)[];
