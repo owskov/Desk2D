@@ -262,8 +262,8 @@ export function generateWoodworkingCutList(
     const areaM2 = Number(((length * width * qty) / 1_000_000).toFixed(4));
     rows.push({
       entityId: e.id,
-      partName: meta.partName ?? `Panel ${idx++}`,
-      material: meta.material ?? defaultMaterial,
+      partName: meta.partName ?? e.nestCopy?.partName ?? `Panel ${idx++}`,
+      material: meta.material ?? e.nestCopy?.material ?? defaultMaterial,
       thicknessMm,
       length,
       width,

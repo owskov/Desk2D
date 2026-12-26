@@ -20,7 +20,7 @@ import {
   isEntityVisible,
   makeBaseProps,
   multiWindowStretch,
-  offsetEntitySymmetric,
+  offsetEntitySymmetricDetailed,
   parseNumberExpr,
   pickBestEntity,
   refreshLiveWorksheet,
@@ -667,8 +667,38 @@ export function tryHandleV4CommandPoint(
       if (!ent) return { nextState: state, logs: ['SYMOFFSET: No entity picked — click a line, polyline, or circle.'] };
       const distVal = state.numbers?.[0] ?? doc.settings.offsetDist;
       const closeMode = (state.mode?.toLowerCase() ?? 'none') as 'none' | 'line' | 'arc';
-      const created = offsetEntitySymmetric(ent, distVal, closeMode, doc);
+      const res = offsetEntitySymmetricDetailed(ent, distVal, closeMode, doc);
+      if (res.status === 'self-intersecting') {
+        return { nextState: state, logs: ['SYMOFFSET: Source shape crosses itself — offset skipped.'] };
+      }
+      if (res.status === 'no-room') {
+        return { nextState: state, logs: ['SYMOFFSET: No room left on either side at this distance.'] };
+      }
+      const created = res.entities;
       if (created.length === 0) return { nextState: state, logs: ['SYMOFFSET: Selected object cannot be symmetrically offset.'] };
+      if (res.status === 'partial') {
+        const partialLog =
+          res.omittedSide === 'inward'
+            ? historyLineCount(
+                created.length,
+                'SYMOFFSET: Created 1 outward object at {distance} — inward side has no room at this distance.',
+                'SYMOFFSET: Created {count} outward objects at {distance} — inward side has no room at this distance.',
+                { distance: distVal },
+              )
+            : historyLineCount(
+                created.length,
+                'SYMOFFSET: Created 1 object on one side at {distance} — the other side has no room at this distance.',
+                'SYMOFFSET: Created {count} objects on one side at {distance} — the other side has no room at this distance.',
+                { distance: distVal },
+              );
+        return {
+          nextState: { ...state, prompt: symOffsetPrompt(distVal, state.mode, true) },
+          docPatch: (d) => ({ ...d, entities: [...d.entities, ...created] }),
+          pushUndo: true,
+          logs: [partialLog],
+          outcome: { cmd: 'SYMOFFSET', summary: partialLog, tone: 'warn' as const },
+        };
+      }
       return {
         nextState: { ...state, prompt: symOffsetPrompt(distVal, state.mode, true) },
         docPatch: (d) => ({ ...d, entities: [...d.entities, ...created] }),

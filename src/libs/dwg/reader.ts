@@ -60,8 +60,8 @@ import {
   cloneEntity,
   createBlankDocument,
   withoutUnusedStarterLayers,
-  createDefaultDimStyle,
-  createDefaultSettings,
+  createLegacyImportDimStyle,
+  createLegacyImportSettings,
   createId,
   DimStyle,
   DrawingSettings,
@@ -2268,7 +2268,9 @@ function applyDesk2dBlockMetadata(doc: CadDocument, metaMap: Map<string, Record<
               (r.color === undefined || typeof r.color === 'string') &&
               (r.linetype === undefined || typeof r.linetype === 'string') &&
               (r.lineweight === undefined || num(r.lineweight)) &&
-              (r.visible === undefined || typeof r.visible === 'boolean')
+              (r.transparency === undefined || (num(r.transparency) && (r.transparency as number) >= 0 && (r.transparency as number) <= 1)) &&
+              (r.visible === undefined || typeof r.visible === 'boolean') &&
+              (r.frozen === undefined || typeof r.frozen === 'boolean')
             );
           });
         const { clipPolygon: _c, layerOverrides: _l, viewTwistAngle: rawTwist, ...rest } = v;
@@ -2492,7 +2494,7 @@ function convertDwgDatabase(
     hdrSettings.precision = hdr.LUPREC;
   }
   doc.settings = {
-    ...createDefaultSettings(detectedUnits),
+    ...createLegacyImportSettings(detectedUnits),
     ...hdrSettings,
     units: detectedUnits,
     // Patterns of a DWG are drawing units (linetypeScale.ts); PSLTSCALE 0 sizes viewport linetypes like model space.
@@ -2528,7 +2530,7 @@ function convertDwgDatabase(
   for (const rawDs of dimStyleEntries) {
     const dsName = typeof rawDs?.name === 'string' ? decodeDxfSymbolName(rawDs.name.trim()) : '';
     if (!dsName) continue;
-    const ds = createDefaultDimStyle(detectedUnits);
+    const ds = createLegacyImportDimStyle(detectedUnits);
     ds.name = dsName;
     const rawDimTxt = Number(rawDs.DIMTXT ?? rawDs.dimtxt);
     const rawDimScale = Number(rawDs.DIMSCALE ?? rawDs.dimscale);

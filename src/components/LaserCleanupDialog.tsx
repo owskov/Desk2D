@@ -1,3 +1,4 @@
+import { usePanelState } from './panelUndo';
 /**
  * LASERCLEAN — "DXF Laser Cleanup" studio: clean one drawing or a batch of 100+ DXF/DWG files so
  * they are ready for laser cutting. Built on the shared BatchFileStudio (src/components/batch/).
@@ -319,14 +320,14 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   const langRef = useRef(lang);
   langRef.current = lang;
   const [customProfiles, setCustomProfiles] = useState<LaserCleanupProfile[]>(loadCustomProfiles);
-  const [profile, setProfile] = useState<LaserCleanupProfile>(() => loadInitialProfile(customProfiles));
-  const [baseProfileId, setBaseProfileId] = useState(profile.id);
+  const [profile, setProfile] = usePanelState<LaserCleanupProfile>(() => loadInitialProfile(customProfiles));
+  const [baseProfileId, setBaseProfileId] = usePanelState(profile.id);
   const [newProfileName, setNewProfileName] = useState('');
   // Parsed source documents per item. Errors are never cached, so "Retry failed files" re-reads.
   const parsedCache = useRef(new Map<string, { doc: CadDocument; warnings: string[] }>());
   const [fit, setFit] = useState<PreviewFit>('sheet');
   const [activeLayer, setActiveLayer] = useState<string | null>(null);
-  const [removedLayers, setRemovedLayers] = useState<ReadonlySet<string>>(() => new Set());
+  const [removedLayers, setRemovedLayers] = usePanelState<ReadonlySet<string>>(() => new Set());
 
   const allProfiles = useMemo(() => [...BUILTIN_LASER_PROFILES, ...customProfiles], [customProfiles]);
   const baseProfile = allProfiles.find((p) => p.id === baseProfileId);

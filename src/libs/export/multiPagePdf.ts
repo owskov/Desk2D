@@ -40,12 +40,14 @@ import {
   computeMLineOutlineSegments,
   createDefaultLayouts,
   constructionLinesOf,
+  insertAttributeSlots,
   constructionLineStarts,
   effectiveTextHeight,
   entityBBox,
   GdtSymbol,
   gdtSymbolPrimitives,
   getPdfUnderlayFrameCorners,
+  getLayer,
   getPdfUnderlayPageSize,
   isAdaptiveColor7,
   resolvePlotEntityColorAndWeight,
@@ -1899,8 +1901,15 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
   if (depth > 8 || !isEntityPlotted(entity, doc, t.frozen)) return;
   const layerName = entity.layer.toLowerCase();
 
+  const layerObj = getLayer(doc, entity.layer);
+  const effTransparency = entity.transparency ?? layerObj?.transparency ?? 0;
+  const alphaGs =
+    effTransparency > 0 && entity.type !== 'xref' && entity.type !== 'insert' && t.imageRegistry && !ctx.pdfA
+      ? t.imageRegistry.registerAlpha(Math.max(0.08, 1 - effTransparency))
+      : undefined;
   const ocgKey = depth === 0 ? t.ocgByLayer?.get(layerName) : undefined;
   if (ocgKey) ops.push(`/OC /${ocgKey} BDC`);
+  if (alphaGs) ops.push('q', `/${alphaGs} gs`);
   try {
   const secStyle = entity.sectionStyleId
     ? doc.sectionStyles?.find((s) => s.id === entity.sectionStyleId || s.name === entity.sectionStyleId)
@@ -2591,6 +2600,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
     }
   }
   } finally {
+    if (alphaGs) ops.push('Q');
     if (ocgKey) ops.push('EMC');
   }
 }
@@ -2873,15 +2883,17 @@ function renderNestSheetSummaryLine(
   pageW: number,
   lang: AppLanguage = 'en',
 ): void {
-  const perSheet = new Map<string, { sheetNum: number; places: Map<string, string> }>();
+  const perSheet = new Map<string, { sheetNum: number; material?: string; places: Map<string, string> }>();
   for (const e of doc.entities) {
     const tag = e.nestCopy;
     if (tag?.role !== 'part' || typeof tag.sheet !== 'number') continue;
     const key = `${tag.run}:${tag.sheet}`;
     let entry = perSheet.get(key);
     if (!entry) {
-      entry = { sheetNum: perSheet.size + 1, places: new Map<string, string>() };
+      entry = { sheetNum: perSheet.size + 1, ...(tag.material ? { material: tag.material } : {}), places: new Map<string, string>() };
       perSheet.set(key, entry);
+    } else if (!entry.material && tag.material) {
+      entry.material = tag.material;
     }
     const placeKey = `${tag.run}:${tag.place ?? e.id}`;
     if (!entry.places.has(placeKey)) {
@@ -2896,7 +2908,7 @@ function renderNestSheetSummaryLine(
     const counts = new Map<string, number>();
     for (const name of entry.places.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
     const items = [...counts.entries()].map(([name, cnt]) => `${name} ×${cnt}`).join(', ');
-    segments.push(`${sheetWord} ${entry.sheetNum}: ${items}`);
+    segments.push(entry.material ? `${entry.material} · ${sheetWord} ${entry.sheetNum}: ${items}` : `${sheetWord} ${entry.sheetNum}: ${items}`);
   }
   const fullLine = segments.join('  ·  ');
   const maxWidthPt = Math.max(120, pageW - 2 * MARGIN_PT - 12);
@@ -2905,6 +2917,11 @@ function renderNestSheetSummaryLine(
   const clipped = fullLine.length > maxChars ? `${fullLine.slice(0, maxChars - 1)}…` : fullLine;
   // Pure PDF text (no vector path operators) right above the title block
   ops.push('0.12 0.14 0.18 rg', textOp(clipped, MARGIN_PT + 4, MARGIN_PT + TITLE_BLOCK_PT + 4, sizePt, false));
+}
+
+// Model-only exports can supply paper settings without a named layout.
+function printedSheetName(layout: LayoutConfig): string {
+  return layout.name ? autoLayoutNameForPaper(layout.name, layout.paperSize) : '';
 }
 
 function renderTitleBlock(
@@ -2931,7 +2948,7 @@ function renderTitleBlock(
   for (const x of [col1, col2, col3]) ops.push(`${n(x)} ${n(y)} m ${n(x)} ${n(y + h)} l S`);
   ops.push(`${n(col1)} ${n(y + h * 0.5)} m ${n(marginPt + w)} ${n(y + h * 0.5)} l S`);
 
-  const footer = L.footer(autoLayoutNameForPaper(layout.name, layout.paperSize), sheet, sheetCount);
+  const footer = L.footer(printedSheetName(layout), sheet, sheetCount);
   for (const item of titleBlockTexts(doc, layout, pageW, footer, lang)) ops.push(textOp(item.text, item.x, item.y, item.sizePt, item.bold));
 }
 
@@ -2944,7 +2961,7 @@ function renderLayoutPage(
   ocgByLayer?: Map<string, string>,
   lang?: AppLanguage,
   plotArea?: PlotAreaChoice,
-): { width: number; height: number; content: string } {
+): RenderedPdfPage {
   const paper = PAPER_SIZES_MM[layout.paperSize] ?? PAPER_SIZES_MM.A3;
   const long = Math.max(paper.width, paper.height);
   const short = Math.min(paper.width, paper.height);
@@ -3011,7 +3028,7 @@ function renderLayoutPage(
     ops.push('Q');
   }
 
-  return { width: pageW, height: pageH, content: ops.join('\n') + '\n' };
+  return { width: pageW, height: pageH, content: ops.join('\n') + '\n', bookmark: printedSheetName(layout) };
 }
 
 // ---------- DOCUMENT ASSEMBLY ----------
@@ -3215,8 +3232,8 @@ function deterministicHexIdFromPages(title: string, pages: readonly RenderedPdfP
   return `${a}${b}${((h1 ^ h2) >>> 0).toString(16).padStart(8, '0')}${((h1 + h2) >>> 0).toString(16).padStart(8, '0')}`.toUpperCase();
 }
 
-function encodePdfOcgName(name: string): string {
-  // Use UTF-16BE hex string for non-ASCII layer names so Danish/international characters display accurately
+function encodePdfNameString(name: string): string {
+  // Use UTF-16BE hex string for non-ASCII layer and bookmark names so Danish/international characters display accurately
   let hasNonAscii = false;
   for (let i = 0; i < name.length; i++) {
     if (name.charCodeAt(i) > 0x7e || name.charCodeAt(i) < 0x20) {
@@ -3227,10 +3244,11 @@ function encodePdfOcgName(name: string): string {
   if (hasNonAscii) {
     return `<FEFF${encodePdfUtf16BeHex(name)}>`;
   }
-  return `(${pdfEscapeWinAnsi(name) || 'Layer'})`;
+  return `(${pdfEscapeWinAnsi(name)})`;
 }
 
 export interface RenderedPdfPage {
+  bookmark?: string;
   width: number;
   height: number;
   content: string;
@@ -3335,7 +3353,7 @@ function assemblePdfBinary(
   if (includeLayers) {
     for (const ocg of ocgEntries) {
       const ocgNum = pdfObjects.length + 1;
-      const nameToken = encodePdfOcgName(ocg.name || ocg.key);
+      const nameToken = encodePdfNameString(ocg.name || ocg.key || 'Layer');
       pdfObjects.push(asciiBytes(`<< /Type /OCG /Name ${nameToken} >>`));
       const ref = `${ocgNum} 0 R`;
       ocgPropEntries.push(`/${ocg.key} ${ref}`);
@@ -3388,11 +3406,13 @@ function assemblePdfBinary(
   const propRes = ocgPropEntries.length > 0 ? ` /Properties << ${ocgPropEntries.join(' ')} >>` : '';
   const fontRes = `/Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R /F5 9 0 R /F6 12 0 R${cjkFontRes}${extraFontRes} >>`;
   const pageObjNums: number[] = [];
+  const bookmarks: { name: string; page: number }[] = [];
 
   for (const page of renderedPages) {
     const pageNum = pdfObjects.length + 1;
     const contentNum = pageNum + 1;
     pageObjNums.push(pageNum);
+    if (page.bookmark) bookmarks.push({ name: page.bookmark, page: pageNum });
     pdfObjects.push(
       asciiBytes(
         `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n(page.width)} ${n(page.height)}] ` +
@@ -3403,6 +3423,21 @@ function assemblePdfBinary(
   }
 
   const catalogParts = ['/Type /Catalog', '/Pages 2 0 R'];
+  // One flat outline in printed order. A copied sheet can have the same title as its source.
+  if (bookmarks.length) {
+    const root = pdfObjects.length + 1;
+    const count = bookmarks.length;
+    catalogParts.push(`/Outlines ${root} 0 R`);
+    pdfObjects.push(asciiBytes(`<< /Type /Outlines /First ${root + 1} 0 R /Last ${root + count} 0 R /Count ${count} >>`));
+    bookmarks.forEach(({ name, page }, i) => {
+      const item = root + 1 + i;
+      const prev = i > 0 ? ` /Prev ${item - 1} 0 R` : '';
+      const next = i + 1 < count ? ` /Next ${item + 1} 0 R` : '';
+      pdfObjects.push(asciiBytes(
+        `<< /Title ${encodePdfNameString(name)} /Parent ${root} 0 R${prev}${next} /Dest [${page} 0 R /Fit] >>`,
+      ));
+    });
+  }
   if (includeLayers) {
     const onPart = ocgOnRefs.length > 0 ? ` /ON [${ocgOnRefs.join(' ')}]` : '';
     const offPart = ocgOffRefs.length > 0 ? ` /OFF [${ocgOffRefs.join(' ')}]` : '';
@@ -3815,16 +3850,13 @@ export function summarizePdfExportSimplifications(doc: CadDocument): string[] {
           }
         }
       } else if (e.type === 'insert') {
-        const blk = doc.blocks[e.blockName];
-        if (e.attributes) {
-          for (const val of Object.values(e.attributes)) texts.push(evaluateFieldText(val, doc, e, fCtx));
-        }
-        if (blk?.attDefs) {
-          for (const ad of blk.attDefs) {
-            if (ad.constant || !e.attributes || !Object.prototype.hasOwnProperty.call(e.attributes, ad.tag)) {
-              texts.push(evaluateFieldText(ad.defaultValue, doc, e, fCtx));
-            }
+        const blk = Object.prototype.hasOwnProperty.call(doc.blocks, e.blockName) ? doc.blocks[e.blockName] : undefined;
+        if (blk) {
+          for (const slot of insertAttributeSlots(e, blk)) {
+            if (slot.shown) texts.push(evaluateFieldText(slot.value, doc, e, fCtx));
           }
+        } else if (e.attributes) {
+          for (const val of Object.values(e.attributes)) texts.push(evaluateFieldText(val, doc, e, fCtx));
         }
         const visitKey = `${spaceKey}\0${blk?.name ?? e.blockName}`;
         if (blk && !visitedBlocks.has(visitKey)) {

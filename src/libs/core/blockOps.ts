@@ -42,7 +42,9 @@ import {
   translateEntity,
 } from './entityOps';
 import { syncBlockAttrParamLinks } from './v4BlockAndDataOps';
-import { sameBlockContent, tableNameKey } from './tableNames';
+import { isValidTableName, remapLayerReferences, sameBlockContent, tableNameKey } from './tableNames';
+import { historyLine } from './historyMessage';
+import { isLayerHiddenInViewport } from './paperSheet';
 import { forEachXref, mapXrefs } from './xrefLayerTable';
 import {
   applyLayerSymbologyOverride,
@@ -51,12 +53,14 @@ import {
   boundXrefLinetypeName,
   insertedXrefLayerName,
   isHostSharedLayer,
+  NESTED_XREF_LAYER_SEPARATOR,
   nestedXrefLayerName,
   usedLayerTable,
   withOwnXrefLinetypes,
   xrefHasOwnLayers,
 } from './xrefLayers';
 import { clipboardLinetypesOf, collectLinetypeKeys, planPasteLinetypes } from './linetypePatterns';
+import { entityLinetypeFactor } from './linetypeScale';
 export { resolveBlockAttributeTexts } from './entityOps';
 
 // ============================================================================
@@ -97,7 +101,7 @@ export function addAttributeDefToBlock(
   };
 }
 
-/** Remove an attribute definition by `tag` (`BATTMAN`) from a named `BlockDefinition`. */
+/** Remove an attribute definition by key or `tag` (`BATTMAN`) from a named `BlockDefinition`. */
 export function removeAttributeDefFromBlock(
   doc: CadDocument,
   blockName: string,
@@ -106,8 +110,22 @@ export function removeAttributeDefFromBlock(
   const blk = doc.blocks[blockName];
   if (!blk || !blk.attDefs) return doc;
 
-  const nextAttDefs = blk.attDefs.filter((a) => a.tag !== tag);
-  return {
+  const oldEntries = attributeDefKeys(blk.attDefs);
+  const kept = oldEntries.filter(({ key }) => key !== tag);
+  if (kept.length === oldEntries.length) return doc;
+  const nextAttDefs = kept.map(({ def }) => def);
+  const newEntries = attributeDefKeys(nextAttDefs);
+  const removedKeys = new Set<string>();
+  for (const { key, def } of oldEntries) {
+    if (key === tag && !def.constant) removedKeys.add(key);
+  }
+  const keyRemap = new Map<string, string>();
+  for (let i = 0; i < kept.length; i++) {
+    if (!kept[i].def.constant && kept[i].key !== newEntries[i].key) {
+      keyRemap.set(kept[i].key, newEntries[i].key);
+    }
+  }
+  const updated: CadDocument = {
     ...doc,
     blocks: {
       ...doc.blocks,
@@ -118,6 +136,7 @@ export function removeAttributeDefFromBlock(
     },
     modifiedAt: new Date().toISOString(),
   };
+  return remapBlockInsertAttributes(updated, blockName, removedKeys, keyRemap);
 }
 
 /**
@@ -129,8 +148,49 @@ export function syncBlockAttributes(doc: CadDocument, blockName: string, removed
   const blk = Object.prototype.hasOwnProperty.call(doc.blocks, blockName) ? doc.blocks[blockName] : undefined;
   if (!blk || blk.xref) return doc;
 
+  const removalOnly = Boolean(removedTags && removedTags.length > 0);
+  const defKeys = removalOnly ? attributeDefKeys(blk.attDefs) : [];
+  const dropRemovedOnOpenedCopy = (entity: InsertEntity): InsertEntity => {
+    const prevAttrs = entity.attributes;
+    if (!prevAttrs) return entity;
+    let changed = false;
+    const nextAttrs: Record<string, string> = {};
+    const dropped = new Set<string>();
+    for (const [key, value] of Object.entries(prevAttrs)) {
+      const isDefined = defKeys.some((d) => d.key === key);
+      const tag = Object.prototype.hasOwnProperty.call(entity.attributeTags ?? {}, key)
+        ? entity.attributeTags![key]
+        : attributeKeyTag(key);
+      const removed = !isDefined && removedTags!.some(
+        (r) => r === key || (!r.includes('\u0001') && r === tag && !defKeys.some((d) => d.def.tag === tag)),
+      );
+      if (removed) {
+        changed = true;
+        dropped.add(key);
+      } else {
+        nextAttrs[key] = value;
+      }
+    }
+    if (!changed) return entity;
+    const next: InsertEntity = { ...cloneEntity(entity) };
+    if (Object.keys(nextAttrs).length > 0) next.attributes = nextAttrs;
+    else delete next.attributes;
+    if (next.attributeTags) {
+      const tags = Object.fromEntries(Object.entries(next.attributeTags).filter(([k]) => !dropped.has(k)));
+      if (Object.keys(tags).length > 0) next.attributeTags = tags;
+      else delete next.attributeTags;
+    }
+    if (next.attributeOverrides) {
+      const overrides = Object.fromEntries(Object.entries(next.attributeOverrides).filter(([k]) => !dropped.has(k)));
+      if (Object.keys(overrides).length > 0) next.attributeOverrides = overrides;
+      else delete next.attributeOverrides;
+    }
+    return next;
+  };
+
   const syncInsert = (entity: CadEntity): CadEntity => {
     if (entity.type !== 'insert' || entity.blockName !== blockName) return entity;
+    if (removalOnly && entity.exactAttributes) return dropRemovedOnOpenedCopy(entity);
     return syncInsertAttributes(entity, blk, removedTags);
   };
 
@@ -188,7 +248,10 @@ export function syncInsertAttributes(entity: InsertEntity, blk: BlockDefinition,
   if (entity.exactAttributes) {
     for (const [key, value] of Object.entries(prevAttrs)) {
       const tag = Object.prototype.hasOwnProperty.call(entity.attributeTags ?? {}, key) ? entity.attributeTags![key] : attributeKeyTag(key);
-      if (!defKeys.some((d) => d.key === key) && !removedTags?.includes(tag)) nextAttrs[key] = value;
+      const removed = removedTags?.some(
+        (r) => r === key || (!r.includes('\u0001') && r === tag && !defKeys.some((d) => d.def.tag === tag)),
+      );
+      if (!defKeys.some((d) => d.key === key) && !removed) nextAttrs[key] = value;
     }
   }
   const next: InsertEntity = { ...cloneEntity(entity), attributes: nextAttrs };
@@ -283,7 +346,7 @@ export function getInsertAttributeRows(insert: InsertEntity, doc: CadDocument): 
   if (!Object.prototype.hasOwnProperty.call(doc.blocks, insert.blockName)) return [];
   const blk = doc.blocks[insert.blockName];
   const slots = insertAttributeSlots(insert, blk);
-  const slotByKey = new Map(slots.map((s) => [s.key, s]));
+  const slotByKey = new Map(slots.filter((s) => !s.extra).map((s) => [s.key, s]));
   const ordered = [
     ...attributeDefKeys(blk?.attDefs).map(({ key, def }) =>
       slotByKey.get(key) ?? { key, tag: def.tag, def, value: '', stored: false, extra: false, constant: false, shown: true },
@@ -293,7 +356,7 @@ export function getInsertAttributeRows(insert: InsertEntity, doc: CadDocument): 
   return ordered
     .filter((s) => s.shown)
     .map((s) => {
-      const ov = insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, s.key)
+      const ov = !s.constant && insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, s.key)
         ? insert.attributeOverrides[s.key]
         : undefined;
       return {
@@ -824,14 +887,24 @@ export function saveBlockEditorSession(
   editingFields?: ReadonlyMap<string, BlockAttributeDef>,
 ): CadDocument {
   const existing = doc.blocks[blockName];
+  const oldEntries = attributeDefKeys(existing?.attDefs);
+  const oldKeyByDef = new Map<BlockAttributeDef, string>();
+  for (const { key, def } of oldEntries) oldKeyByDef.set(def, key);
+  const editingDefEntries = editingFields?.size ? attributeDefKeys([...editingFields.values()]) : [];
+  for (const { key, def } of editingDefEntries) {
+    if (!oldKeyByDef.has(def)) oldKeyByDef.set(def, key);
+  }
   const clonedEntities: CadEntity[] = [];
   const attDefs: BlockAttributeDef[] = [];
+  const survivingOldKeys: string[] = [];
+  const survivingDefs = new Set<BlockAttributeDef>();
   const fieldEdits = new Map<string, { before: BlockAttributeDef; after: BlockAttributeDef }>();
   for (const entity of editedEntities) {
     const def = editingFields?.get(entity.id);
     if (!def) {
       clonedEntities.push(cloneEntity(entity, false));
     } else if (entity.type === 'text') {
+      const oldKey = oldKeyByDef.get(def) ?? def.tag;
       // Avoid subtracting the base point from an unchanged projection, which can introduce rounding drift.
       const samePosition = entity.position.x === basePoint.x + def.position.x &&
         entity.position.y === basePoint.y + def.position.y;
@@ -843,9 +916,11 @@ export function saveBlockEditorSession(
         align: entity.align,
       };
       attDefs.push(after);
-      if (def.position.x !== after.position.x || def.position.y !== after.position.y ||
-          def.height !== after.height || (def.rotation ?? 0) !== after.rotation) {
-        fieldEdits.set(def.tag, { before: def, after });
+      survivingOldKeys.push(oldKey);
+      survivingDefs.add(def);
+      if (!def.constant && (def.position.x !== after.position.x || def.position.y !== after.position.y ||
+          def.height !== after.height || (def.rotation ?? 0) !== after.rotation)) {
+        fieldEdits.set(oldKey, { before: def, after });
       }
     }
   }
@@ -920,7 +995,122 @@ export function saveBlockEditorSession(
     blocks: mergedBlocks,
     modifiedAt: new Date().toISOString(),
   };
-  return moveStoredAttributes(savedDoc, blockName, fieldEdits);
+  const movedDoc = moveStoredAttributes(savedDoc, blockName, fieldEdits);
+  if (!editingFields?.size) return movedDoc;
+  const editingDefSet = new Set(editingFields.values());
+  const sourceEntries = oldEntries.some(({ def }) => editingDefSet.has(def)) ? oldEntries : editingDefEntries;
+  const removedKeys = new Set<string>();
+  for (const { key, def } of sourceEntries) {
+    if (!survivingDefs.has(def) && !def.constant) removedKeys.add(key);
+  }
+  const newEntries = attributeDefKeys(attDefs);
+  const keyRemap = new Map<string, string>();
+  for (let i = 0; i < survivingOldKeys.length; i++) {
+    if (!attDefs[i].constant && survivingOldKeys[i] !== newEntries[i].key) {
+      keyRemap.set(survivingOldKeys[i], newEntries[i].key);
+    }
+  }
+  return remapBlockInsertAttributes(movedDoc, blockName, removedKeys, keyRemap);
+}
+
+/**
+ * When one or more block fields are removed, surviving fields with the same tag receive lower ordinal keys from
+ * `attributeDefKeys`. Drop removed keys and shift surviving values, tags and overrides onto their new keys on every
+ * copy of `blockName` (model space, paper space, nested blocks and traces).
+ */
+function remapBlockInsertAttributes(
+  doc: CadDocument,
+  blockName: string,
+  removedKeys: ReadonlySet<string>,
+  keyRemap: ReadonlyMap<string, string>,
+): CadDocument {
+  if (removedKeys.size === 0 && keyRemap.size === 0) return doc;
+  const remapRecord = <T>(rec: Record<string, T> | undefined): { next: Record<string, T> | undefined; changed: boolean } => {
+    if (!rec) return { next: rec, changed: false };
+    let changed = false;
+    const out: Record<string, T> = {};
+    for (const [k, v] of Object.entries(rec)) {
+      if (removedKeys.has(k)) {
+        changed = true;
+        continue;
+      }
+      const nk = keyRemap.get(k) ?? k;
+      if (nk !== k) changed = true;
+      out[nk] = v;
+    }
+    if (!changed) return { next: rec, changed: false };
+    return { next: Object.keys(out).length > 0 ? out : undefined, changed: true };
+  };
+  const remapInsert = (entity: CadEntity): CadEntity => {
+    if (entity.type !== 'insert' || entity.blockName !== blockName) return entity;
+    const attrs = remapRecord(entity.attributes);
+    const overrides = remapRecord(entity.attributeOverrides);
+    let tagsChanged = false;
+    let nextTags: Record<string, string> | undefined = entity.attributeTags;
+    if (entity.attributeTags) {
+      const outTags: Record<string, string> = {};
+      for (const [k, tag] of Object.entries(entity.attributeTags)) {
+        if (removedKeys.has(k)) {
+          tagsChanged = true;
+          continue;
+        }
+        const nk = keyRemap.get(k) ?? k;
+        if (nk !== k) tagsChanged = true;
+        if (nk !== tag) outTags[nk] = tag;
+        else tagsChanged = true;
+      }
+      if (tagsChanged) nextTags = Object.keys(outTags).length > 0 ? outTags : undefined;
+    }
+    if (!attrs.changed && !overrides.changed && !tagsChanged) return entity;
+    const next: InsertEntity = { ...entity };
+    if (attrs.changed) {
+      if (attrs.next) next.attributes = attrs.next;
+      else delete next.attributes;
+    }
+    if (overrides.changed) {
+      if (overrides.next) next.attributeOverrides = overrides.next;
+      else delete next.attributeOverrides;
+    }
+    if (tagsChanged) {
+      if (nextTags) next.attributeTags = nextTags;
+      else delete next.attributeTags;
+    }
+    return next;
+  };
+  let blocksChanged = false;
+  const blocks = { ...doc.blocks };
+  for (const [name, block] of Object.entries(doc.blocks)) {
+    const entities = block.entities.map(remapInsert);
+    if (entities.some((e, i) => e !== block.entities[i])) {
+      blocks[name] = { ...block, entities };
+      blocksChanged = true;
+    }
+  }
+  const entities = doc.entities.map(remapInsert);
+  const entitiesChanged = entities.some((e, i) => e !== doc.entities[i]);
+  let layoutsChanged = false;
+  const layouts = doc.layouts.map((layout) => {
+    if (!layout.paperEntities) return layout;
+    const paperEntities = layout.paperEntities.map(remapInsert);
+    if (!paperEntities.some((e, i) => e !== layout.paperEntities![i])) return layout;
+    layoutsChanged = true;
+    return { ...layout, paperEntities };
+  });
+  let tracesChanged = false;
+  const traces = doc.traces?.map((trace) => {
+    const traceEnts = trace.entities.map(remapInsert);
+    if (!traceEnts.some((e, i) => e !== trace.entities[i])) return trace;
+    tracesChanged = true;
+    return { ...trace, entities: traceEnts };
+  });
+  if (!blocksChanged && !entitiesChanged && !layoutsChanged && !tracesChanged) return doc;
+  return {
+    ...doc,
+    ...(blocksChanged ? { blocks } : {}),
+    ...(entitiesChanged ? { entities } : {}),
+    ...(layoutsChanged ? { layouts } : {}),
+    ...(tracesChanged && traces ? { traces } : {}),
+  };
 }
 
 /** Imported ATTRIBs can store absolute placement. Carry their offsets from the old field to its new geometry. */
@@ -1147,6 +1337,7 @@ function collectSnapshotEntities(
   entities: readonly CadEntity[],
   refDoc: CadDocument,
   nestedLayers: Layer[],
+  keepBlockScale: boolean,
   depth = 0,
 ): CadEntity[] {
   if (depth > 8) return [];
@@ -1158,7 +1349,7 @@ function collectSnapshotEntities(
       if (e.clipPolygon && e.clipPolygon.length >= 3) {
         resolved = clipEntitiesToPolygon(resolved, e.clipPolygon, refDoc);
       }
-      out.push(...collectSnapshotEntities(resolved, refDoc, nestedLayers, depth + 1));
+      out.push(...collectSnapshotEntities(resolved, refDoc, nestedLayers, keepBlockScale, depth + 1));
     } else if (e.type === 'xref') {
       if (!e.loaded || !isEntityVisible(e, refDoc)) continue;
       const m = matBlockTransform(e.position, e.rotation, e.scaleX, e.scaleY, { x: 0, y: 0 });
@@ -1176,18 +1367,22 @@ function collectSnapshotEntities(
           return layer === ch.layer ? ch : { ...ch, layer };
         });
       }
-      out.push(...collectSnapshotEntities(resolved, refDoc, nestedLayers, depth + 1));
+      out.push(...collectSnapshotEntities(resolved, refDoc, nestedLayers, keepBlockScale, depth + 1));
     } else if (e.visible !== false) {
       // Hidden by its layer: kept, the Xref's layer table hides it. Hidden itself (or in a hidden INSERT): left out.
-      out.push(cloneEntity(e, true));
+      const copy = cloneEntity(e, true);
+      // The resolved block's scale is transient. Preserve it before the snapshot loses the insert hierarchy.
+      if (keepBlockScale) copy.ltscale = entityLinetypeFactor(e, refDoc.settings);
+      out.push(copy);
     }
   }
   return out;
 }
 
-function snapshotRefDocument(refDoc: CadDocument): { entities: CadEntity[]; layers: Layer[] } {
+function snapshotRefDocument(refDoc: CadDocument, host: CadDocument): { entities: CadEntity[]; layers: Layer[] } {
   const nested: Layer[] = [];
-  const entities = collectSnapshotEntities(refDoc.entities, refDoc, nested, 0);
+  const keepBlockScale = refDoc.settings.units !== host.settings.units && refDoc.settings.linetypeUnits === 'drawing';
+  const entities = collectSnapshotEntities(refDoc.entities, refDoc, nested, keepBlockScale);
   return { entities, layers: usedLayerTable(entities, refDoc.layers, nested) };
 }
 
@@ -1268,7 +1463,7 @@ export function createXrefFromDocument(
     rotation,
     opacity: 0.75,
     loaded: true,
-    ...snapshotRefDocument(refDoc),
+    ...snapshotRefDocument(refDoc, hostDoc),
   };
 }
 
@@ -1290,6 +1485,10 @@ export function createXrefWithLinetypes(
   const plan = planPasteLinetypes(
     clipboardLinetypesOf(refDoc.settings), hostDoc.settings, scale, collectLinetypeKeys(attached.entities, attached.layers ?? refDoc.layers),
   );
+  if (hostDoc.settings.linetypeUnits === 'drawing' && hostDoc.settings.units !== refDoc.settings.units &&
+      Number.isFinite(scale) && scale > 0 && scale !== 1) {
+    attached.linetypeUnitFactor = scale;
+  }
   const f = plan.ltscaleFactor;
   const scaled = f !== 1 && Number.isFinite(f) && f > 0
     ? { ...attached, entities: attached.entities.map((e) => ({ ...e, ltscale: (e.ltscale > 0 ? e.ltscale : 1) * f })) }
@@ -1364,13 +1563,18 @@ export function bindXrefIntoDocument(
   // "Wall", as "Wall" does), so no second spelling is ever added (lag-navne-store-smaa-01).
   const knownLayers = new Map(doc.layers.map((l) => [tableNameKey(l.name), l.name] as const));
   const mergedLayers: Layer[] = [...doc.layers];
+  const qualifiedToBound = new Map<string, string>();
 
-  const boundEntities = xref.entities.map((child) => {
-    const wanted = mapLayerName(child.layer);
+  const ensureBoundLayer = (srcLayerName: string): string => {
+    const clean = srcLayerName || '0';
+    const wanted = mapLayerName(clean);
     const mappedLayer = knownLayers.get(tableNameKey(wanted)) ?? wanted;
+    if (!isHostSharedLayer(clean)) {
+      qualifiedToBound.set(tableNameKey(nestedXrefLayerName(xref.name, clean)), mappedLayer);
+    }
     if (!knownLayers.has(tableNameKey(mappedLayer))) {
       knownLayers.set(tableNameKey(mappedLayer), mappedLayer);
-      const own = ownLayers.get(tableNameKey(child.layer || '0'));
+      const own = ownLayers.get(tableNameKey(clean));
       if (own) {
         const { handle: _h, ...values } = own;
         mergedLayers.push(mapLinetype({ ...values, name: mappedLayer }));
@@ -1388,11 +1592,24 @@ export function bindXrefIntoDocument(
         });
       }
     }
+    return mappedLayer;
+  };
+
+  // Unlike an Xref, an INSERT scales file dashes with its geometry. Only the user's scale should do that.
+  const unitFactor = xref.linetypeUnitFactor;
+  const adjustDashes = doc.settings.linetypeUnits === 'drawing' && unitFactor !== undefined && Number.isFinite(unitFactor) && unitFactor > 0;
+  const boundEntities = xref.entities.map((child) => {
+    const mappedLayer = ensureBoundLayer(child.layer);
     return mapLinetype({
       ...cloneEntity(child, true),
+      ...(adjustDashes ? { ltscale: (child.ltscale > 0 ? child.ltscale : 1) / unitFactor } : {}),
       layer: mappedLayer,
     }) as CadEntity;
   });
+  // Empty layers carried in the Xref's own table also bind cleanly so viewport freezes on them keep a real layer.
+  for (const l of xref.layers ?? []) {
+    if (!isHostSharedLayer(l.name)) ensureBoundLayer(l.name);
+  }
 
   const rawBlockName = xref.name || 'XREF';
   const content: BlockDefinition = {
@@ -1439,7 +1656,7 @@ export function bindXrefIntoDocument(
 
   const nextEntities = doc.entities.map((e) => (e.id === xrefId ? replacementInsert : e));
 
-  return {
+  const boundDoc: CadDocument = {
     ...doc,
     entities: nextEntities,
     layers: mergedLayers,
@@ -1447,6 +1664,121 @@ export function bindXrefIntoDocument(
     ...(patterns ? { settings: { ...doc.settings, linetypePatterns: patterns } } : {}),
     modifiedAt: new Date().toISOString(),
   };
+
+  // xbind-visningsfelt-lag-01: keep viewport freezes, viewport overrides, layer states and isolation snapshots in sync
+  // with the new bound/inserted layer names. Keep the old `x|...` entry too only while another Xref still uses it.
+  const remainingQualified = new Set<string>();
+  const xrefNameKey = tableNameKey(xref.name);
+  let sameXrefRemains = false;
+  forEachXref(boundDoc, (other) => {
+    if (tableNameKey(other.name) === xrefNameKey) sameXrefRemains = true;
+    for (const ch of other.entities) {
+      if (!isHostSharedLayer(ch.layer)) remainingQualified.add(tableNameKey(nestedXrefLayerName(other.name, ch.layer || '0')));
+    }
+    for (const l of other.layers ?? []) {
+      if (!isHostSharedLayer(l.name)) remainingQualified.add(tableNameKey(nestedXrefLayerName(other.name, l.name)));
+    }
+  });
+  const prefixKey = `${xrefNameKey}${NESTED_XREF_LAYER_SEPARATOR}`;
+  return remapLayerReferences(
+    boundDoc,
+    (name) => {
+      if (!name.includes(NESTED_XREF_LAYER_SEPARATOR)) return undefined;
+      const k = tableNameKey(name);
+      const mapped = qualifiedToBound.get(k);
+      if (mapped !== undefined) return mapped;
+      if (!sameXrefRemains && k.startsWith(prefixKey)) return null;
+      return undefined;
+    },
+    {
+      includeEntities: false,
+      keepSource: (name) => remainingQualified.has(tableNameKey(name)),
+    },
+  );
+}
+
+/** A viewport where XBIND merged an Xref layer with an existing host layer that had different visibility. */
+export interface XbindViewportConflict {
+  readonly layoutName: string;
+  readonly viewportNumber: number;
+  readonly xrefLayer: string;
+  readonly targetLayer: string;
+  /** True when the host layer was visible and became hidden so the hidden Xref layer would not pop up. */
+  readonly hidHostLayer: boolean;
+}
+
+/**
+ * xbind-visningsfelt-lag-01 (Req 3): detect viewports where XBIND merges an Xref layer into an existing host layer
+ * with different visibility. Safe rule: hidden wins (nothing hidden by the user ever appears), and the user is told.
+ */
+export function findXbindViewportConflicts(
+  doc: CadDocument,
+  xrefId: string,
+  mode: 'bind' | 'insert',
+): XbindViewportConflict[] {
+  const xref = doc.entities.find((e): e is XrefEntity => e.id === xrefId && e.type === 'xref');
+  if (!xref) return [];
+  const hostByKey = new Map(doc.layers.map((l) => [tableNameKey(l.name), l.name] as const));
+  const pairs: Array<{ qualified: string; target: string }> = [];
+  const seenSrc = new Set<string>();
+  const addSrc = (raw: string) => {
+    const clean = raw || '0';
+    if (isHostSharedLayer(clean)) return;
+    const qualified = nestedXrefLayerName(xref.name, clean);
+    const qk = tableNameKey(qualified);
+    if (seenSrc.has(qk)) return;
+    seenSrc.add(qk);
+    const wanted = mode === 'bind' ? boundXrefLayerName(xref.name, clean) : insertedXrefLayerName(clean);
+    const existingHost = hostByKey.get(tableNameKey(wanted));
+    if (existingHost) pairs.push({ qualified, target: existingHost });
+  };
+  for (const ch of xref.entities) addSrc(ch.layer);
+  for (const l of xref.layers ?? []) addSrc(l.name);
+  if (pairs.length === 0) return [];
+
+  const out: XbindViewportConflict[] = [];
+  const seenConflict = new Set<string>();
+  for (const layout of doc.layouts) {
+    const vps = layout.viewports ?? [];
+    for (let vi = 0; vi < vps.length; vi++) {
+      const vp = vps[vi];
+      for (const { qualified, target } of pairs) {
+        const srcHidden = isLayerHiddenInViewport(vp, qualified);
+        const hostHidden = isLayerHiddenInViewport(vp, target);
+        if (srcHidden === hostHidden) continue;
+        const ck = `${layout.id}\u0000${vi}\u0000${tableNameKey(target)}`;
+        if (seenConflict.has(ck)) continue;
+        seenConflict.add(ck);
+        out.push({
+          layoutName: layout.name,
+          viewportNumber: vi + 1,
+          xrefLayer: qualified,
+          targetLayer: target,
+          hidHostLayer: srcHidden && !hostHidden,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+/** Translated history lines explaining viewport visibility merges during XBIND. */
+export function xbindViewportConflictLines(
+  doc: CadDocument,
+  xrefId: string,
+  mode: 'bind' | 'insert',
+): string[] {
+  return findXbindViewportConflicts(doc, xrefId, mode).map((c) =>
+    c.hidHostLayer
+      ? historyLine(
+          'XBIND: Layer "{layer}" was kept hidden in viewport {viewport} on "{sheet}" because "{xrefLayer}" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.',
+          { layer: c.targetLayer, viewport: c.viewportNumber, sheet: c.layoutName, xrefLayer: c.xrefLayer },
+        )
+      : historyLine(
+          'XBIND: Layer "{layer}" stayed hidden in viewport {viewport} on "{sheet}", so objects from "{xrefLayer}" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.',
+          { layer: c.targetLayer, viewport: c.viewportNumber, sheet: c.layoutName, xrefLayer: c.xrefLayer },
+        ),
+  );
 }
 
 /**
@@ -1466,13 +1798,82 @@ export function setXrefGroupLoaded(doc: CadDocument, xrefId: string, loaded: boo
   return mapXrefs(doc, (e) => (ids.has(e.id) && e.loaded !== loaded ? { ...e, loaded } : e));
 }
 
-/** Detach every insertion of the Xref of `xrefId`. */
+/** Detach every insertion of the Xref of `xrefId` and prune its stale `x|*` layer references. */
 export function detachXrefGroup(doc: CadDocument, xrefId: string): CadDocument {
   const ids = new Set(xrefInsertionIds(doc, xrefId));
   if (ids.size === 0) return doc;
+  const removedNames = new Set<string>();
+  const removedQualified = new Set<string>();
+  forEachXref(doc, (x) => {
+    if (!ids.has(x.id)) return;
+    removedNames.add(tableNameKey(x.name));
+    for (const ch of x.entities) {
+      if (!isHostSharedLayer(ch.layer)) removedQualified.add(tableNameKey(nestedXrefLayerName(x.name, ch.layer || '0')));
+    }
+    for (const l of x.layers ?? []) {
+      if (!isHostSharedLayer(l.name)) removedQualified.add(tableNameKey(nestedXrefLayerName(x.name, l.name)));
+    }
+  });
   const keep = (list: CadEntity[]) => (list.some((e) => ids.has(e.id)) ? list.filter((e) => !ids.has(e.id)) : list);
   const layouts = doc.layouts?.map((l) => (l.paperEntities && keep(l.paperEntities) !== l.paperEntities ? { ...l, paperEntities: keep(l.paperEntities) } : l));
-  return { ...doc, entities: keep(doc.entities), ...(layouts ? { layouts } : {}) };
+  const nextDoc: CadDocument = { ...doc, entities: keep(doc.entities), ...(layouts ? { layouts } : {}) };
+  const remainingQualified = new Set<string>();
+  const remainingNames = new Set<string>();
+  forEachXref(nextDoc, (x) => {
+    remainingNames.add(tableNameKey(x.name));
+    for (const ch of x.entities) {
+      if (!isHostSharedLayer(ch.layer)) remainingQualified.add(tableNameKey(nestedXrefLayerName(x.name, ch.layer || '0')));
+    }
+    for (const l of x.layers ?? []) {
+      if (!isHostSharedLayer(l.name)) remainingQualified.add(tableNameKey(nestedXrefLayerName(x.name, l.name)));
+    }
+  });
+  return remapLayerReferences(
+    nextDoc,
+    (name) => {
+      if (!name.includes(NESTED_XREF_LAYER_SEPARATOR)) return undefined;
+      const k = tableNameKey(name);
+      if (remainingQualified.has(k)) return undefined;
+      if (removedQualified.has(k)) return null;
+      const sep = k.indexOf(NESTED_XREF_LAYER_SEPARATOR);
+      if (sep > 0) {
+        const prefix = k.slice(0, sep);
+        if (removedNames.has(prefix) && !remainingNames.has(prefix)) return null;
+      }
+      return undefined;
+    },
+    { includeEntities: false },
+  );
+}
+
+/** Rename every insertion of an Xref group and remap its `oldName|<layer>` references in viewports and states. */
+export function renameXrefGroup(doc: CadDocument, xrefId: string, newName: string): CadDocument {
+  const trimmed = newName.trim();
+  if (!isValidTableName(trimmed)) return doc;
+  const ids = new Set(xrefInsertionIds(doc, xrefId));
+  if (ids.size === 0) return doc;
+  let oldName: string | undefined;
+  let clash = false;
+  forEachXref(doc, (x) => {
+    if (ids.has(x.id)) oldName ??= x.name;
+    else if (tableNameKey(x.name) === tableNameKey(trimmed)) clash = true;
+  });
+  if (!oldName || clash || oldName === trimmed) return doc;
+  const oldKey = tableNameKey(oldName);
+  const oldPrefix = `${oldKey}${NESTED_XREF_LAYER_SEPARATOR}`;
+  const renamed = mapXrefs(doc, (x) => (ids.has(x.id) ? { ...x, name: trimmed } : x));
+  const remapped = remapLayerReferences(
+    renamed,
+    (name) => {
+      const sep = name.indexOf(NESTED_XREF_LAYER_SEPARATOR);
+      if (sep <= 0) return undefined;
+      const k = tableNameKey(name);
+      if (!k.startsWith(oldPrefix)) return undefined;
+      return `${trimmed}${NESTED_XREF_LAYER_SEPARATOR}${name.slice(sep + 1)}`;
+    },
+    { includeEntities: false },
+  );
+  return { ...remapped, modifiedAt: new Date().toISOString() };
 }
 
 /** Reload an existing `XrefEntity` in `doc` with fresh entities from `freshRefDoc`. */
@@ -1485,18 +1886,79 @@ export function reloadXrefEntity(
   // (`x|A`) are kept, as VISRETAIN 1 does; an Xref with `visRetain: false` takes the file's layers as they are.
   const ids = new Set(xrefInsertionIds(doc, xrefId));
   if (ids.size === 0) return doc;
-  const fresh = snapshotRefDocument(freshRefDoc);
+  const fresh = snapshotRefDocument(freshRefDoc, doc);
+  const freshLayerSpelling = new Map<string, string>();
+  for (const l of fresh.layers) {
+    if (!isHostSharedLayer(l.name)) freshLayerSpelling.set(tableNameKey(l.name), l.name);
+  }
+  for (const ch of fresh.entities) {
+    const clean = ch.layer || '0';
+    if (!isHostSharedLayer(clean) && !freshLayerSpelling.has(tableNameKey(clean))) {
+      freshLayerSpelling.set(tableNameKey(clean), clean);
+    }
+  }
+  let targetXrefName: string | undefined;
+  const oldQualified = new Set<string>();
   const next = mapXrefs(doc, (e) => {
     if (!ids.has(e.id)) return e;
-    const { layerOverrides: _ov, ...rest } = cloneEntity(e);
+    targetXrefName ??= e.name;
+    for (const ch of e.entities) {
+      if (!isHostSharedLayer(ch.layer)) oldQualified.add(tableNameKey(nestedXrefLayerName(e.name, ch.layer || '0')));
+    }
+    for (const l of e.layers ?? []) {
+      if (!isHostSharedLayer(l.name)) oldQualified.add(tableNameKey(nestedXrefLayerName(e.name, l.name)));
+    }
+    const { layerOverrides: oldOv, ...rest } = cloneEntity(e);
+    let nextOv: typeof oldOv;
+    if (e.visRetain !== false && oldOv) {
+      const cleaned: NonNullable<typeof oldOv> = {};
+      for (const [k, v] of Object.entries(oldOv)) {
+        const spelling = freshLayerSpelling.get(tableNameKey(k));
+        if (spelling !== undefined) cleaned[spelling] = v;
+      }
+      if (Object.keys(cleaned).length > 0) nextOv = cleaned;
+    }
     return {
-      ...(e.visRetain === false ? rest : cloneEntity(e)),
+      ...rest,
+      ...(nextOv ? { layerOverrides: nextOv } : {}),
       loaded: true,
       ...fresh,
     } as XrefEntity;
   });
+  if (!targetXrefName) return { ...next, modifiedAt: new Date().toISOString() };
+
+  // Keep viewport/state names aligned with the reloaded Xref's layer table: update letter case, prune removed layers.
+  const freshQualified = new Map<string, string>();
+  for (const src of freshLayerSpelling.values()) {
+    const q = nestedXrefLayerName(targetXrefName, src);
+    freshQualified.set(tableNameKey(q), q);
+  }
+  const otherQualified = new Set<string>();
+  forEachXref(next, (other) => {
+    if (ids.has(other.id)) return;
+    for (const ch of other.entities) {
+      if (!isHostSharedLayer(ch.layer)) otherQualified.add(tableNameKey(nestedXrefLayerName(other.name, ch.layer || '0')));
+    }
+    for (const l of other.layers ?? []) {
+      if (!isHostSharedLayer(l.name)) otherQualified.add(tableNameKey(nestedXrefLayerName(other.name, l.name)));
+    }
+  });
+  const prefixKey = `${tableNameKey(targetXrefName)}${NESTED_XREF_LAYER_SEPARATOR}`;
+  const synced = remapLayerReferences(
+    next,
+    (name) => {
+      if (!name.includes(NESTED_XREF_LAYER_SEPARATOR)) return undefined;
+      const k = tableNameKey(name);
+      const hit = freshQualified.get(k);
+      if (hit !== undefined) return hit === name ? undefined : hit;
+      if (otherQualified.has(k)) return undefined;
+      if (oldQualified.has(k) || k.startsWith(prefixKey)) return null;
+      return undefined;
+    },
+    { includeEntities: false },
+  );
   return {
-    ...next,
+    ...synced,
     modifiedAt: new Date().toISOString(),
   };
 }

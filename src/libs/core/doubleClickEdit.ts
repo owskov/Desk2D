@@ -1,8 +1,8 @@
 import type { Point2D } from '@geom/index';
 import type { CadDocument, CadEntity, InsertEntity, TableEntity } from './types';
 import { getInsertAttributeRows } from './blockOps';
-import { isEntityLocked } from './colors';
-import { entityBBox, resolveBlockAttributeTexts } from './entityOps';
+import { isEntityLocked, isEntityVisible } from './colors';
+import { entityBBox, entityDistanceToPoint, resolveBlockAttributeTexts, resolveInsertEntities } from './entityOps';
 import { TABLE_TITLE_ROW } from './textMetrics';
 
 /**
@@ -44,7 +44,7 @@ function tableTarget(table: TableEntity, at: Point2D): DoubleClickEdit | null {
   return { kind: 'cell', row, col };
 }
 
-/** The field of the insert whose text is under `at` (nearest, within `tol`), or null. */
+/** The field of the insert whose text is under `at` (nearest, within `tol`, and nearer than the block's lines), or null. */
 function attributeTarget(insert: InsertEntity, doc: CadDocument, at: Point2D, tol: number): DoubleClickEdit | null {
   const blk = doc.blocks[insert.blockName];
   if (!blk) return null;
@@ -62,7 +62,14 @@ function attributeTarget(insert: InsertEntity, doc: CadDocument, at: Point2D, to
     const d = Math.hypot(dx, dy);
     if (d <= tol && (!best || d < best.d)) best = { key, d };
   }
-  return best ? { kind: 'attribute', key: best.key } : null;
+  if (!best) return null;
+  // A line of the block nearer than the field's text: the double-click is on the block (its grip or edge), not on
+  // the field, so the field box stays shut and the block is only selected.
+  for (const part of resolveInsertEntities(insert, doc)) {
+    if (part.id.startsWith(prefix) || !isEntityVisible(part, doc)) continue;
+    if (entityDistanceToPoint(part, at, doc) < best.d) return null;
+  }
+  return { kind: 'attribute', key: best.key };
 }
 
 /**

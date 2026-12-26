@@ -1,3 +1,4 @@
+import { usePanelState } from './panelUndo';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
 import { ContextFeedbackButton } from './ContextFeedback';
@@ -512,13 +513,13 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Source scope & extraction options
-  const [scope, setScope] = useState<SourceScope>(restored?.scope ?? (selectedIds.size > 0 ? 'selection' : 'all'));
+  const [scope, setScope] = usePanelState<SourceScope>(restored?.scope ?? (selectedIds.size > 0 ? 'selection' : 'all'));
 
   // Remnant nesting (Preview): a picked closed outline replaces the stock sheet.
-  const [sheetSource, setSheetSource] = useState<SheetSource>(
+  const [sheetSource, setSheetSource] = usePanelState<SheetSource>(
     remnantEnabled && (initialRemnantId || restored?.sheetSource === 'remnant') ? 'remnant' : 'sheet',
   );
-  const [remnantId, setRemnantId] = useState<string | null>(remnantEnabled ? initialRemnantId : null);
+  const [remnantId, setRemnantId] = usePanelState<string | null>(remnantEnabled ? initialRemnantId : null);
   const remnantMode = remnantEnabled && sheetSource === 'remnant';
   const remnant = useMemo(
     () => (remnantMode && remnantId ? resolveNestRemnant(doc, remnantId) : null),
@@ -544,10 +545,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         ? 'selection'
         : 'all';
 
-  const [groupHoles, setGroupHoles] = useState(true);
-  const [autoChain, setAutoChain] = useState(true);
-  const [resolveBlocks, setResolveBlocks] = useState(true);
-  const [excludeNonCutting, setExcludeNonCutting] = useState(true);
+  const [groupHoles, setGroupHoles] = usePanelState(true);
+  const [autoChain, setAutoChain] = usePanelState(true);
+  const [resolveBlocks, setResolveBlocks] = usePanelState(true);
+  const [excludeNonCutting, setExcludeNonCutting] = usePanelState(true);
 
   const includeBaseDoc = effectiveScope !== 'files-only';
   const baseEntityIds = useMemo(() => {
@@ -560,11 +561,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
   // Check before cutting (nesting-rodet-fil-01). bridgeTol: chaining tolerance chosen with "Close gaps up to …".
   const defaultChainTol = useMemo(() => 0.05 / (NEST_UNIT_TO_MM[doc.settings.units] ?? 1), [doc.settings.units]);
-  const [bridgeTol, setBridgeTol] = useState<number | null>(restored?.bridgeTol ?? null);
-  const [nonPartChoice, setNonPartChoice] = useState<Record<string, NestSuspectState>>(restored?.nonPartChoice ?? {});
+  const [bridgeTol, setBridgeTol] = usePanelState<number | null>(restored?.bridgeTol ?? null);
+  const [nonPartChoice, setNonPartChoice] = usePanelState<Record<string, NestSuspectState>>(restored?.nonPartChoice ?? {});
   // A closed shape on a layer whose name says neither cut nor mark (an engraving frame on GRAVYR) is not cut before
   // the user chooses; the choice is kept for the drawing.
-  const [layerChoices, setLayerChoicesState] = useState<Record<string, NestLayerChoice>>(
+  const [layerChoices, setLayerChoicesState] = usePanelState<Record<string, NestLayerChoice>>(
     () => restored?.layerChoices ?? keptLayerChoices.get(doc.id) ?? {},
   );
   const setLayerChoice = useCallback(
@@ -577,7 +578,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     },
     [doc.id],
   );
-  const [markTextAs, setMarkTextAs] = useState<'text' | 'strokes'>(restored?.markTextAs ?? recalled?.markTextAs ?? 'text');
+  const [markTextAs, setMarkTextAs] = usePanelState<'text' | 'strokes'>(restored?.markTextAs ?? recalled?.markTextAs ?? 'text');
   // Multi-material choice (nesting-materialer-01): asked once per drawing; defaults safely to separate sheets so materials never mix unasked.
   const [materialModeChoice, setMaterialModeChoice] = useState<'separate' | 'combined' | null>(
     () => (restored?.materialMode !== undefined ? restored.materialMode : null) ?? recalled?.materialMode ?? keptMaterialMode.get(doc.id) ?? null,
@@ -729,25 +730,25 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   // Sheet & spacing settings
   const againSheet = again?.sheet ?? null;
   const sheetTouchedRef = useRef(restored?.sheetWStr !== undefined || recalledSheet !== null || againSheet !== null);
-  const [presetId, setPresetId] = useState<string>(() => {
+  const [presetId, setPresetId] = usePanelState<string>(() => {
     if (!againSheet) return restored?.presetId ?? recalledSheet?.presetId ?? initialPreset.id;
     const same = presets.find((pr) => Math.abs(pr.width - againSheet.w) < 1e-9 && Math.abs(pr.height - againSheet.h) < 1e-9);
     return same?.id ?? 'custom';
   });
-  const [sheetWStr, setSheetWStr] = useState<string>(
+  const [sheetWStr, setSheetWStr] = usePanelState<string>(
     againSheet ? String(Number(againSheet.w.toPrecision(10))) : restored?.sheetWStr ?? recalledSheet?.sheetWStr ?? String(initialPreset.width),
   );
-  const [sheetHStr, setSheetHStr] = useState<string>(
+  const [sheetHStr, setSheetHStr] = usePanelState<string>(
     againSheet ? String(Number(againSheet.h.toPrecision(10))) : restored?.sheetHStr ?? recalledSheet?.sheetHStr ?? String(initialPreset.height),
   );
-  const [spacingStr, setSpacingStr] = useState<string>(
+  const [spacingStr, setSpacingStr] = usePanelState<string>(
     // A gap the user set in this session (kept draft or remembered settings) wins over the router's suggestion; "Nest again" asks for its gap
     again ? String(again.gap) : restored?.spacingStr ?? recalled?.spacingStr ?? String(routerGapStart ?? camDefaults.partSpacing),
   );
-  const [marginStr, setMarginStr] = useState<string>(
+  const [marginStr, setMarginStr] = usePanelState<string>(
     again ? String(again.margin) : restored?.marginStr ?? recalled?.marginStr ?? String(routerGapStart ?? camDefaults.partSpacing),
   );
-  const [kerfStr, setKerfStr] = useState<string>(restored?.kerfStr ?? recalled?.kerfStr ?? '0');
+  const [kerfStr, setKerfStr] = usePanelState<string>(restored?.kerfStr ?? recalled?.kerfStr ?? '0');
 
   const sheetW = parsePositiveNum(sheetWStr, camDefaults.sheetW);
   const sheetH = parsePositiveNum(sheetHStr, camDefaults.sheetH);
@@ -782,27 +783,27 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   }, [composite.parts, pickBestPresetForParts]);
 
   // Optimization strategy settings
-  const [rotationPreset, setRotationPreset] = useState<NestRotationPresetId>(restored?.rotationPreset ?? recalled?.rotationPreset ?? '90');
-  const [quality, setQuality] = useState<NestQuality>(restored?.quality ?? recalled?.quality ?? 'balanced');
-  const [gravity, setGravity] = useState<NestGravity>(restored?.gravity ?? recalled?.gravity ?? 'bottom-left');
-  const [allowPartInHole, setAllowPartInHole] = useState(restored?.allowPartInHole ?? recalled?.allowPartInHole ?? true);
-  const [fillSheetMode, setFillSheetMode] = useState(again ? false : restored?.fillSheetMode ?? recalled?.fillSheetMode ?? false);
+  const [rotationPreset, setRotationPreset] = usePanelState<NestRotationPresetId>(restored?.rotationPreset ?? recalled?.rotationPreset ?? '90');
+  const [quality, setQuality] = usePanelState<NestQuality>(restored?.quality ?? recalled?.quality ?? 'balanced');
+  const [gravity, setGravity] = usePanelState<NestGravity>(restored?.gravity ?? recalled?.gravity ?? 'bottom-left');
+  const [allowPartInHole, setAllowPartInHole] = usePanelState(restored?.allowPartInHole ?? recalled?.allowPartInHole ?? true);
+  const [fillSheetMode, setFillSheetMode] = usePanelState(again ? false : restored?.fillSheetMode ?? recalled?.fillSheetMode ?? false);
   // "Continue filling" reruns Fill Sheet with a doubled time budget and copy limit for the same settings.
   const [fillRound, setFillRound] = useState<{ signature: string; round: number }>({ signature: '', round: 0 });
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   // Output placement & export settings (preserve original layers & colors by default!)
-  const [placementMode, setPlacementMode] = useState<NestPlacementMode>('next-to-drawing');
-  const [drawSheetFrames, setDrawSheetFrames] = useState(recalled?.drawSheetFrames ?? true);
-  const [drawSheetLabels, setDrawSheetLabels] = useState(recalled?.drawSheetLabels ?? true);
-  const [useDedicatedLayer, setUseDedicatedLayer] = useState(
+  const [placementMode, setPlacementMode] = usePanelState<NestPlacementMode>('next-to-drawing');
+  const [drawSheetFrames, setDrawSheetFrames] = usePanelState(recalled?.drawSheetFrames ?? true);
+  const [drawSheetLabels, setDrawSheetLabels] = usePanelState(recalled?.drawSheetLabels ?? true);
+  const [useDedicatedLayer, setUseDedicatedLayer] = usePanelState(
     restored?.useDedicatedLayer ?? recalled?.useDedicatedLayer ?? DEFAULT_NEST_USE_DEDICATED_LAYER,
   );
-  const [zoomOnApply, setZoomOnApply] = useState(true);
-  const [includeFramesInDxf, setIncludeFramesInDxf] = useState(
+  const [zoomOnApply, setZoomOnApply] = usePanelState(true);
+  const [includeFramesInDxf, setIncludeFramesInDxf] = usePanelState(
     restored?.includeFramesInDxf ?? recalled?.includeFramesInDxf ?? false,
   );
-  const [includeLabelsInDxf, setIncludeLabelsInDxf] = useState(
+  const [includeLabelsInDxf, setIncludeLabelsInDxf] = usePanelState(
     restored?.includeLabelsInDxf ?? recalled?.includeLabelsInDxf ?? false,
   );
 
@@ -833,11 +834,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   );
 
   // Per-part spreadsheet overrides
-  const [partEnabled, setPartEnabled] = useState<Record<string, boolean>>(
+  const [partEnabled, setPartEnabled] = usePanelState<Record<string, boolean>>(
     () => restored?.partEnabled ?? initialReconciled?.partEnabled ?? {},
   );
   const isPartOn = useCallback((id: string) => partEnabled[id] ?? !defaultOffParts.has(id), [partEnabled, defaultOffParts]);
-  const [partQty, setPartQty] = useState<Record<string, number>>(() => {
+  const [partQty, setPartQty] = usePanelState<Record<string, number>>(() => {
     if (!again) return restored?.partQty ?? initialReconciled?.partQty ?? {};
     // The earlier nest's quantities, matched by the part's source objects (outer + holes)
     const key = (ids: readonly string[]) => [...ids].sort().join(',');
@@ -849,11 +850,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     }
     return out;
   });
-  const [qtyDrafts, setQtyDrafts] = useState<Record<string, string>>({});
-  const [partRot, setPartRot] = useState<Record<string, NestPartRotOverride>>(
+  const [qtyDrafts, setQtyDrafts] = usePanelState<Record<string, string>>({});
+  const [partRot, setPartRot] = usePanelState<Record<string, NestPartRotOverride>>(
     () => restored?.partRot ?? initialReconciled?.partRot ?? {},
   );
-  const [partCustomNames, setPartCustomNames] = useState<Record<string, string>>(
+  const [partCustomNames, setPartCustomNames] = usePanelState<Record<string, string>>(
     () => restored?.partCustomNames ?? initialReconciled?.partCustomNames ?? {},
   );
   const [editingNamePartId, setEditingNamePartId] = useState<string | null>(null);

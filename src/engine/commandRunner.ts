@@ -1,5 +1,5 @@
 import { isMutantActive } from '@core/testHooks';
-import { isRepeatingUndoCommand, STEP_UNDO_CMDS } from './commandUndoGuard';
+import { hasOwnNonUndoUKeyword, isFreeTextUndoStep, isRepeatingUndoCommand, STEP_UNDO_CMDS } from './commandUndoGuard';
 import { LIST_REPORT_HEADER, overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
 import { spaceEntities } from '@core/spaceEntities';
 import {
@@ -77,8 +77,10 @@ import {
   CadEntity,
   chamferTwoLines,
   cloneEntity,
-  cloneEntitySetWithRemap,
   createCenterLineBetweenLines,
+  defaultLengthenDelta,
+  defaultOffsetDistance,
+  defaultTextHeightForUnits,
   createCenterMark,
   createId,
   detectEnclosedBoundary,
@@ -90,6 +92,7 @@ import {
   divideOrMeasureEntity,
   divideOrMeasureWithBlock,
   effectiveLinearRotation,
+  ordinateMeasurement,
   baselineDimensionSpacing,
   newLinearDimensionAxis,
   entityBBox,
@@ -102,6 +105,8 @@ import {
   resolveInsertEntities,
   extendEntityAtPoint,
   extractClosedLoop,
+  extractLooseClosedLoops,
+  getTracedLoopSourceIds,
   closedEntityMeasure,
   exactFillLoopTags,
   fillExactTags,
@@ -158,6 +163,7 @@ import {
   UserParameter,
   FREEZE_CURRENT_REFUSED,
   setAllXrefLayers,
+  xrefLayerSnapshot,
   layerMakeCurrent,
   auditAndRecoverDocument,
   auditDrawing,
@@ -260,6 +266,8 @@ import {
   tryStartV4Command,
 } from './v4Commands';
 import { tryComputeCursorFreeCamPreview } from './camCommands';
+import { prepareSelectionCopy, swapMirroredArcDimRefs } from './copySelection';
+import { sheetTranslation } from '@cam/nestSheetCut';
 import {
   tryComputeSketchDimPreview,
   tryHandleSketchDimInput,
@@ -347,6 +355,15 @@ export interface CommandUndoEntry {
   after: CommandUndoProgress;
 }
 
+export interface CommandStepUndoEntry<T = ActiveCommandState> {
+  /** Shallow snapshot of command state immediately before this step (without nested stepUndoStack). */
+  prevState: T;
+  /** Previous entity selection when the step modified selection. */
+  prevSelection?: string[];
+  /** Clear English history message naming what was taken back (localized via historyRestText.ts). */
+  undoLog: string;
+}
+
 export interface ActiveCommandState {
   name: string;
   step: number;
@@ -379,6 +396,7 @@ export interface ActiveCommandState {
   layerMerge?: { sources: string[]; target?: string };
   /** Pending text content for TEXT/LEADER */
   textCentered?: boolean;
+  textHeightEntered?: boolean;
   offsetLayer?: OffsetLayerMode;
   /** True when OFFSET layer toggles should persist to localStorage (false for scripts/LISP). */
   offsetLayerPersist?: boolean;
@@ -476,6 +494,8 @@ export interface ActiveCommandState {
   commandUndoHistory?: CommandUndoEntry[];
   /** Repeating commands / LINE: entries undone inside this command so an immediate Ctrl+Y keeps command state in sync. */
   commandRedoHistory?: CommandUndoEntry[];
+  /** Universal in-command step undo stack: uncommitted steps taken inside this command. */
+  stepUndoStack?: CommandStepUndoEntry[];
 }
 
 /**
@@ -1356,7 +1376,11 @@ export interface CommandActionResult {
   undoLabel?: string;
   /** Structured post-action feedback for the Outcome Strip and PASS 2 canvas flash. */
   outcome?: CommandActionOutcome;
+  /** True when the result came from in-command step undo so undo tracking never pushes it back onto stepUndoStack. */
+  inCommandStepUndo?: boolean;
   selection?: Set<string>;
+  /** Map consumed pieces to their joined outline when restoring a saved selection. */
+  joinedIds?: ReadonlyMap<string, string>;
   logs?: string[];
   /** Entities deleted by ERASE so OOPS can restore them per-tab */
   erasedEntities?: CadEntity[];
@@ -2009,26 +2033,6 @@ function scaleSelection(d: CadDocument, ids: ReadonlySet<string>, center: Point2
 }
 
 /**
- * MIRROR reverses every arc's CCW winding (`startAngle` ↔ `endAngle`), so non-arcLength dimension refs
- * attached to a mirrored arc's `start` or `end` swap roles to keep tracking the mirrored geometric point.
- * `arcLength` keeps `start`/`end` in CCW order so its sweep stays on the mirrored arc itself.
- */
-function swapMirroredArcDimRefs(dim: DimensionEntity, mirroredArcIds: ReadonlySet<string>): DimensionEntity {
-  if (mirroredArcIds.size === 0 || dim.dimType === 'arcLength') return dim;
-  const swap = (ref: DimensionEntity['assocRef1']): DimensionEntity['assocRef1'] => {
-    if (!ref || !mirroredArcIds.has(ref.entityId)) return ref;
-    if (ref.pointRole === 'start') return { ...ref, pointRole: 'end' };
-    if (ref.pointRole === 'end') return { ...ref, pointRole: 'start' };
-    return ref;
-  };
-  const r1 = swap(dim.assocRef1);
-  const r2 = swap(dim.assocRef2);
-  const r3 = swap(dim.assocRef3);
-  if (r1 === dim.assocRef1 && r2 === dim.assocRef2 && r3 === dim.assocRef3) return dim;
-  return { ...dim, assocRef1: r1, assocRef2: r2, assocRef3: r3 };
-}
-
-/**
  * True when an unlocked, unselected associative dimension's entire definition belongs to `ids`, so mirroring
  * its text/frame/sector along with the geometry keeps angular sectors, radius rim angles, linear orientation
  * (e.g. across a 45° axis), and arc-length winding exact. Ordinate dimensions stay on their drawing origin.
@@ -2476,7 +2480,7 @@ function startCommandInner(
       return {
         nextState: null,
         // The Xref layers (`x|A`) too, as the layer list shows them (xref-lag-i-laglisten-01).
-        docPatch: (d) => setAllXrefLayers({ ...d, layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })) }, { visible: true, frozen: false }),
+        docPatch: (d) => setAllXrefLayers({ ...d, preIsolateLayers: undefined, layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })) }, { visible: true, frozen: false }),
         pushUndo: !doc.activeTraceId,
         logs: ['LAYON: All layers turned On and Thawed.'],
       };
@@ -2495,7 +2499,12 @@ function startCommandInner(
         return {
           nextState: null,
           // Facit: LAYISO turns the Xref layers (`x|A`) off as well (xref-lag-i-laglisten-01).
-          docPatch: (d) => setAllXrefLayers({ ...d, currentLayer: targetLayer, layers: d.layers.map((l) => ({ ...l, visible: l.name === targetLayer })) }, { visible: false }),
+          docPatch: (d) => setAllXrefLayers({
+            ...d,
+            preIsolateLayers: d.preIsolateLayers ?? [...d.layers.map((l) => ({ ...l })), ...xrefLayerSnapshot(d)],
+            currentLayer: targetLayer,
+            layers: d.layers.map((l) => ({ ...l, visible: l.name === targetLayer })),
+          }, { visible: false }),
           pushUndo: !doc.activeTraceId,
           logs: [`LAYISO: Isolated layer "${targetLayer}".`],
         };
@@ -2578,7 +2587,7 @@ function startCommandInner(
         },
       };
     case 'LENGTHEN': {
-      const defDelta = doc.settings.units === 'in' ? 1 : doc.settings.units === 'm' ? 0.25 : 25;
+      const defDelta = defaultLengthenDelta(doc.settings.units);
       return {
         nextState: {
           name: 'LENGTHEN',
@@ -3134,8 +3143,15 @@ function startCommandInner(
       };
 
     case 'HATCH': {
+      // Trace closed boundaries formed by selected loose curves (2+ arcs, slots, lines, spline/ellipse arcs)
+      // reusing the same planar tracer as click-inside HATCH (hatch-halvbuer-01).
+      const gapTol = doc.settings.hatchGapTolerance ?? 0;
+      const openCurves = selEntities.filter((e) => OPEN_CURVE_TYPES.has(e.type) && !extractClosedLoop(e));
+      const loose = openCurves.length >= 2
+        ? extractLooseClosedLoops(openCurves, doc, gapTol)
+        : { loops: [] as Point2D[][], usedEntityIds: new Set<string>() };
       // Picked lines and curves that enclose nothing are not filled: say so with their count (hatch-to-buer-01).
-      const openPicked = selEntities.filter((e) => OPEN_CURVE_TYPES.has(e.type) && !extractClosedLoop(e)).length;
+      const openPicked = openCurves.filter((e) => !loose.usedEntityIds.has(e.id)).length;
       const openNote = openPicked > 0
         ? [historyLineCount(openPicked, 'HATCH: 1 picked object is not a closed boundary and was not filled.',
           'HATCH: {count} picked objects are not closed boundaries and were not filled.')]
@@ -3143,6 +3159,7 @@ function startCommandInner(
       const regionLoops = selEntities.flatMap((e) => e.type === 'region' ? e.loops.filter((loop) => loop.length >= 3) : []);
       let selLoops: Point2D[][] = [];
       let assocIds: (string | null)[] = [];
+      let assocLoopGroups: (string[] | null)[] = [];
       if (regionLoops.length > 0) {
         // Resolve holes, retained boundaries and differences in circular sampling as for other fills.
         const loops = normalizeFillLoops(groupSelectedFillAreas(selEntities).flat());
@@ -3153,18 +3170,45 @@ function startCommandInner(
           const source = sources[i];
           return source !== null && !regionLoops.some((boundary) => sameLoop(boundary, loop)) ? source : null;
         });
+        assocLoopGroups = loops.map((loop, i) =>
+          assocIds[i] === null && !regionLoops.some((boundary) => sameLoop(boundary, loop))
+            ? (getTracedLoopSourceIds(loop) ?? null)
+            : null,
+        );
         selLoops = loops.map((loop) => loop.map((point) => ({ ...point })));
       } else {
+        const singleByLoop = new Map<Point2D[], string>();
+        const groupByLoop = new Map<Point2D[], string[]>();
+        const rawLoops: Point2D[][] = [];
         for (const e of selEntities) {
           const loop = extractClosedLoop(e);
           if (loop) {
-            selLoops.push(loop);
-            assocIds.push(e.id);
+            rawLoops.push(loop);
+            singleByLoop.set(loop, e.id);
           }
+        }
+        for (const loop of loose.loops) {
+          rawLoops.push(loop);
+          const group = getTracedLoopSourceIds(loop);
+          if (group) groupByLoop.set(loop, group);
+        }
+        if (loose.loops.length > 0 && rawLoops.length > 1) {
+          const normalized = normalizeFillLoops(rawLoops);
+          // Keep outer loop first so area, exports, and associative tracking stay aligned.
+          const ordered = [...normalized].sort((a, b) => Math.abs(polygonArea(b)) - Math.abs(polygonArea(a)));
+          selLoops = ordered;
+          assocIds = ordered.map((l) => singleByLoop.get(l) ?? null);
+          assocLoopGroups = ordered.map((l) => (singleByLoop.has(l) ? null : (groupByLoop.get(l) ?? null)));
+        } else {
+          selLoops = rawLoops;
+          assocIds = rawLoops.map((l) => singleByLoop.get(l) ?? null);
+          assocLoopGroups = rawLoops.map((l) => (singleByLoop.has(l) ? null : (groupByLoop.get(l) ?? null)));
         }
       }
       if (selLoops.length > 0) {
-        const hasAnyAssoc = assocIds.some((id) => id !== null);
+        const hasAnySingleAssoc = assocIds.some((id) => id !== null);
+        const hasAnyGroupAssoc = assocLoopGroups.some((g) => g !== null && g.length > 0);
+        const hasAnyAssoc = hasAnySingleAssoc || hasAnyGroupAssoc;
         const byId = new Map(selEntities.map((e) => [e.id, e] as const));
         // Exact area per loop (area-polylinjebuer-01): from its source curve, or carried over from a selected region.
         const exactLoops = exactFillLoopTags(
@@ -3180,7 +3224,8 @@ function startCommandInner(
           pattern: doc.settings.hatchPattern,
           scale: doc.settings.hatchScale,
           angle: doc.settings.hatchAngle + ucsRotationDeg(doc.ucs),
-          ...(hasAnyAssoc ? { associativeIds: assocIds } : {}),
+          ...(hasAnySingleAssoc ? { associativeIds: assocIds } : {}),
+          ...(hasAnyGroupAssoc ? { associativeLoopGroups: assocLoopGroups } : {}),
           ...(exactLoops ? { exactLoops } : {}),
         };
         return {
@@ -3259,7 +3304,7 @@ function startCommandInner(
     }
 
     case 'OFFSET': {
-      const distVal = doc.settings.offsetDist || 10;
+      const distVal = doc.settings.offsetDist || defaultOffsetDistance(doc.settings.units);
       const fromScript = Boolean(opts?.fromScript);
       const layerMode = resolveInitialOffsetLayer(fromScript ? 'script' : 'interactive');
       return {
@@ -3393,17 +3438,19 @@ function startCommandInner(
       };
 
     // ---- ANNOTATE COMMANDS ----
-    case 'TEXT':
+    case 'TEXT': {
+      const defTextH = doc.settings.textHeight || defaultTextHeightForUnits(doc.settings.units);
       return {
         nextState: {
           name: 'TEXT',
           step: 0,
-          numbers: [doc.settings.textHeight || 12, 0],
-          prompt: `TEXT Specify start point (Height=${doc.settings.textHeight || 12}) or [Height/Center]:`,
+          numbers: [defTextH, 0],
+          prompt: `TEXT Specify start point (Height=${defTextH}) or [Height/Center]:`,
           options: [{ label: 'Height', keyword: 'H' }, { label: 'Center', labelDa: 'Centrér', keyword: 'C' }],
           points: [],
         },
       };
+    }
 
     case 'DIMLINEAR':
     case 'DIMALIGNED':
@@ -4179,10 +4226,222 @@ function applyCommandProgress(state: ActiveCommandState, p: CommandUndoProgress)
   }
 }
 
+function stripStepUndoStack(s: ActiveCommandState): ActiveCommandState {
+  if (!s.stepUndoStack) return s;
+  const { stepUndoStack: _drop, ...rest } = s;
+  return rest;
+}
+
+function didCommandStateAdvance(prev: ActiveCommandState, next: ActiveCommandState): boolean {
+  if (prev === next) return false;
+  if (prev.step !== next.step) return true;
+  if (prev.mode !== next.mode) return true;
+  if (prev.points.length !== next.points.length) return true;
+  if ((prev.entityIds?.length ?? 0) !== (next.entityIds?.length ?? 0)) return true;
+  if ((prev.numbers?.length ?? 0) !== (next.numbers?.length ?? 0)) return true;
+  if (prev.numbers && next.numbers && prev.numbers.some((v, i) => v !== next.numbers![i])) return true;
+  if (prev.pendingText !== next.pendingText) return true;
+  if ((prev.basePoint?.x !== next.basePoint?.x) || (prev.basePoint?.y !== next.basePoint?.y)) return true;
+  if (prev.pointModifier !== next.pointModifier) return true;
+  if ((prev.layerMerge?.sources?.length ?? 0) !== (next.layerMerge?.sources?.length ?? 0)) return true;
+  if ((prev.entityIds?.length ?? 0) > 0 && prev.entityIds!.some((id, i) => id !== next.entityIds?.[i])) return true;
+  return false;
+}
+
+function describeStepUndoLog(prev: ActiveCommandState, next: ActiveCommandState): string {
+  const cmd = prev.name;
+  if (!prev.pointModifier && next.pointModifier) return `${cmd}: Point modifier cleared.`;
+  if (prev.mode === 'SELECT' && next.mode === 'SELECT') {
+    const prevLen = prev.entityIds?.length ?? 0;
+    const nextLen = next.entityIds?.length ?? 0;
+    if (nextLen === prevLen + 1) return `${cmd}: Last picked object removed.`;
+    if (nextLen > prevLen) return `${cmd}: Last selection step undone.`;
+    if (nextLen < prevLen) return `${cmd}: Selection change undone.`;
+  }
+  if ((next.mode === 'SELECT_W' || next.mode === 'SELECT_C') && prev.mode === 'SELECT') {
+    return `${cmd}: Returned to object selection.`;
+  }
+  if ((prev.mode === 'SELECT_W' || prev.mode === 'SELECT_C') && prev.points.length === 0 && next.points.length === 1) {
+    return `${cmd}: First corner cleared.`;
+  }
+  if (prev.mode === 'SELECT' && next.mode !== 'SELECT') {
+    return `${cmd}: Returned to object selection.`;
+  }
+  switch (cmd) {
+    case 'MIRROR':
+      if (prev.points.length === 0 && next.points.length === 1) return 'MIRROR: First mirror point cleared.';
+      if (prev.points.length === 1 && next.points.length === 2) return 'MIRROR: Second mirror point cleared.';
+      break;
+    case 'ROTATE':
+      if (prev.points.length === 0 && next.points.length === 1) return 'ROTATE: Base point cleared.';
+      if (prev.mode !== 'REF_BASE' && next.mode === 'REF_BASE') return 'ROTATE: Returned to rotation angle.';
+      if (prev.mode === 'REF_BASE' && next.mode === 'REF_SECOND') return 'ROTATE: First reference point cleared.';
+      if ((prev.mode === 'REF_BASE' || prev.mode === 'REF_SECOND') && next.mode === 'REF_TARGET') {
+        return 'ROTATE: Reference angle cleared.';
+      }
+      if (prev.pendingText !== 'COPY' && next.pendingText === 'COPY') return 'ROTATE: Copy mode cleared.';
+      break;
+    case 'MOVE':
+    case 'COPY':
+      if (prev.points.length === 0 && next.points.length === 1) return `${cmd}: Base point cleared.`;
+      break;
+    case 'STRETCH':
+      if (prev.points.length === 0 && next.points.length === 1) return 'STRETCH: First corner cleared.';
+      if (prev.points.length <= 1 && next.points.length === 2) return 'STRETCH: Stretch window cleared.';
+      if (prev.points.length === 2 && next.points.length === 3) return 'STRETCH: Base point cleared.';
+      break;
+    case 'BREAK':
+    case 'BREAKATPOINT':
+      if ((prev.entityIds?.length ?? 0) === 0 && (next.entityIds?.length ?? 0) > 0) {
+        return next.points.length > 0 ? `${cmd}: First break point cleared.` : `${cmd}: Selected object cleared.`;
+      }
+      if (prev.mode !== 'FIRST' && next.mode === 'FIRST') return `${cmd}: Returned to second break point.`;
+      if (prev.mode === 'FIRST' && next.points.length > prev.points.length) return `${cmd}: First break point cleared.`;
+      break;
+    case 'CHAMFER':
+      if (prev.mode === 'D1' && next.mode === 'D2') return 'CHAMFER: First distance cleared.';
+      if (!prev.mode && (next.mode === 'D1' || next.mode === 'D2')) return 'CHAMFER: Returned to object selection.';
+      break;
+    case '-ARRAY':
+      if (prev.mode === 'TYPE') return '-ARRAY: Array type cleared.';
+      if (prev.mode === 'R_ROWS') return '-ARRAY: Row count cleared.';
+      if (prev.mode === 'R_COLS') return '-ARRAY: Column count cleared.';
+      if (prev.mode === 'R_ROWSP') return '-ARRAY: Row distance cleared.';
+      if (prev.mode === 'PO_CENTER') return '-ARRAY: Center point cleared.';
+      if (prev.mode === 'PO_COUNT') return '-ARRAY: Item count cleared.';
+      if (prev.mode === 'PO_FILL') return '-ARRAY: Fill angle cleared.';
+      if (prev.mode === 'PA_PATH') return '-ARRAY: Path curve cleared.';
+      if (prev.mode === 'PA_METHOD') return '-ARRAY: Array method cleared.';
+      if (prev.mode === 'PA_VALUE') return '-ARRAY: Spacing value cleared.';
+      break;
+    case 'CIRCLE':
+    case 'ELLIPSE':
+    case 'ELLIPSEARC':
+    case 'SPIRAL':
+      if (prev.points.length === 0 && next.points.length === 1) return `${cmd}: Center point cleared.`;
+      break;
+    case 'POLYGON':
+      if (prev.step === 0 && next.step === 1) return 'POLYGON: Number of sides cleared.';
+      if (prev.points.length === 0 && next.points.length === 1) return 'POLYGON: Center point cleared.';
+      break;
+    case 'RECTANG':
+      if (prev.points.length === 0 && next.points.length === 1) return 'RECTANG: First corner cleared.';
+      break;
+    case 'DONUT':
+      if (prev.step !== next.step) return 'DONUT: Diameter cleared.';
+      break;
+    case 'TEXT':
+      if (prev.points.length === 0 && next.points.length === 1) return 'TEXT: First point cleared.';
+      if (prev.step === TEXT_HEIGHT_STEP && next.step === TEXT_ROTATION_STEP) return 'TEXT: Text height cleared.';
+      if (prev.step === TEXT_ROTATION_STEP && next.step === 1) return 'TEXT: Text rotation cleared.';
+      break;
+    case 'LEADER':
+      if (prev.mode !== 'TEXT' && next.mode === 'TEXT') return 'LEADER: Returned to leader points.';
+      break;
+    case 'ALIGN':
+      if (prev.points.length === 0 && next.points.length === 1) return 'ALIGN: Base point cleared.';
+      break;
+    default:
+      break;
+  }
+  if (next.points.length > prev.points.length) {
+    if (prev.points.length === 0) return `${cmd}: First point cleared.`;
+    if (prev.points.length === 1) return `${cmd}: Second point cleared.`;
+    return `${cmd}: Last point cleared.`;
+  }
+  if ((next.entityIds?.length ?? 0) > (prev.entityIds?.length ?? 0)) {
+    return `${cmd}: First pick cleared.`;
+  }
+  if (prev.mode !== next.mode) return `${cmd}: Option cleared.`;
+  return `${cmd}: Undid last step.`;
+}
+
+function repeatingEditUndoLog(cmdName: string): string {
+  switch (cmdName) {
+    case 'FILLET': return 'FILLET: Undid last fillet.';
+    case 'CHAMFER': return 'CHAMFER: Undid last chamfer.';
+    case 'OFFSET':
+    case 'SYMOFFSET': return `${cmdName}: Undid last offset.`;
+    case 'COPY': return 'COPY: Undid last copy.';
+    case 'TRIM': return 'TRIM: Undid last trim.';
+    case 'EXTEND': return 'EXTEND: Undid last extend.';
+    case 'LENGTHEN': return 'LENGTHEN: Undid last length change.';
+    case 'DIMCONTINUE':
+    case 'DIMBASELINE':
+    case 'SKETCHDIM': return `${cmdName}: Undid last dimension.`;
+    case 'HATCH':
+    case 'GRADIENT':
+    case 'SUPERHATCH': return `${cmdName}: Undid last hatch.`;
+    case 'POINT': return 'POINT: Undid last point.';
+    default: return `${cmdName}: Undid last step.`;
+  }
+}
+
+/**
+ * Friendly completion summary when Esc ends a command that already committed work,
+ * replacing `*Cancel*` with what was actually done (fortryd-alle-01).
+ * Returns null when nothing was committed so Esc still logs `*Cancel*`.
+ */
+export function commandEscapeSummary(state: ActiveCommandState | null): string | null {
+  if (!state) return null;
+  if (state.name === 'PLACEBLOCK' && state.step > 0) {
+    return `PLACEBLOCK: Done (${state.step} placed).`;
+  }
+  if (state.name === 'PLACEENTITIES' && (state.placeStamp?.placed ?? 0) > 0) {
+    return `${state.pendingText ?? 'PLACE'}: Done — copies placed: ${state.placeStamp!.placed}.`;
+  }
+  if (state.name === 'LINE') {
+    const n = state.lineSegmentIds?.length ?? 0;
+    if (n > 0) return `LINE: Done (${n} ${n === 1 ? 'segment' : 'segments'} drawn).`;
+    return null;
+  }
+  if (state.name === 'ERASE') {
+    const n = state.erasedInCommand ?? 0;
+    if (n > 0) return `ERASE: Done (${n} ${n === 1 ? 'object' : 'objects'} erased).`;
+    return null;
+  }
+  const n = state.commandUndoHistory?.length ?? 0;
+  if (n <= 0) return null;
+  switch (state.name) {
+    case 'FILLET': return `FILLET: Done (${n} ${n === 1 ? 'corner' : 'corners'} rounded).`;
+    case 'CHAMFER': return `CHAMFER: Done (${n} ${n === 1 ? 'corner' : 'corners'} chamfered).`;
+    case 'OFFSET':
+    case 'SYMOFFSET': return `${state.name}: Done (${n} ${n === 1 ? 'offset' : 'offsets'} created).`;
+    case 'COPY': return `COPY: Done (${n} ${n === 1 ? 'copy' : 'copies'} placed).`;
+    case 'TRIM': return `TRIM: Done (${n} ${n === 1 ? 'cut' : 'cuts'} made).`;
+    case 'EXTEND': return `EXTEND: Done (${n} ${n === 1 ? 'object' : 'objects'} extended).`;
+    case 'LENGTHEN': return `LENGTHEN: Done (${n} ${n === 1 ? 'change' : 'changes'} made).`;
+    case 'DIMCONTINUE':
+    case 'DIMBASELINE':
+    case 'SKETCHDIM': return `${state.name}: Done (${n} ${n === 1 ? 'dimension' : 'dimensions'} created).`;
+    case 'HATCH':
+    case 'GRADIENT':
+    case 'SUPERHATCH': return `${state.name}: Done (${n} ${n === 1 ? 'fill' : 'fills'} created).`;
+    case 'POINT': return `POINT: Done (${n} ${n === 1 ? 'point' : 'points'} placed).`;
+    case 'CENTERMARK': return `CENTERMARK: Done (${n} ${n === 1 ? 'center mark' : 'center marks'} placed).`;
+    default: return `${state.name}: Done (${n} ${n === 1 ? 'step' : 'steps'} completed).`;
+  }
+}
+
+/** True when a repeating command just finished setting a sticky option and returned to its idle step-0 loop. */
+function returnedToRepeatingIdleStep(prev: ActiveCommandState, next: ActiveCommandState): boolean {
+  if (!isRepeatingUndoCommand(next)) return false;
+  if (next.step !== 0 || next.mode || (next.entityIds?.length ?? 0) > 0 || next.points.length > 0) return false;
+  if (prev.name === 'FILLET' && prev.mode === 'R') return true;
+  if (prev.name === 'CHAMFER' && (prev.mode === 'D1' || prev.mode === 'D2')) return true;
+  if (prev.name === 'OFFSET' && (prev.mode === 'LAYER' || prev.step === 0)) return true;
+  if (prev.name === 'LENGTHEN' && prev.step === 0) return true;
+  if (prev.name === 'SYMOFFSET' && prev.step === 0) return true;
+  if (prev.name === 'HATCH' || prev.name === 'GRADIENT' || prev.name === 'SUPERHATCH') return true;
+  return false;
+}
+
 function withCommandUndoTracking(prevState: ActiveCommandState, res: CommandActionResult): CommandActionResult {
   const next = res.nextState;
   if (!next || next.name !== prevState.name) return res;
-  if (res.undoRedo === 'undo') return res;
+  if (res.undoRedo === 'undo' || res.inCommandStepUndo) return res;
+
+  // 1. LINE keeps its dedicated segment redo tracking.
   if (prevState.name === 'LINE') {
     if (res.pushUndo && res.docPatch && next.commandRedoHistory) {
       return { ...res, nextState: { ...next, commandRedoHistory: undefined } };
@@ -4192,22 +4451,58 @@ function withCommandUndoTracking(prevState: ActiveCommandState, res: CommandActi
     }
     return res;
   }
+
   const prevUndo = prevState.commandUndoHistory;
   const prevRedo = prevState.commandRedoHistory;
+  const prevSteps = prevState.stepUndoStack;
+
+  // 2. Repeating commands committing an edit (pushUndo: true) record on commandUndoHistory.
   if (res.pushUndo && res.docPatch && isRepeatingUndoCommand(prevState)) {
     const entry: CommandUndoEntry = {
       before: captureCommandProgress(prevState),
       after: captureCommandProgress(next),
     };
     const nextHistory = prevUndo ? [...prevUndo, entry] : [entry];
+    // Repeating tools that stay anchored at step > 0 (COPY base point, RAY start, MATCHPROP source)
+    // preserve their pre-commit stepUndoStack; tools that reset to step 0 clear consumed partial picks.
+    const keepSteps = next.step > 0 ? prevSteps : undefined;
     return {
       ...res,
-      nextState: { ...next, commandUndoHistory: nextHistory, commandRedoHistory: undefined },
+      nextState: {
+        ...next,
+        commandUndoHistory: nextHistory,
+        commandRedoHistory: undefined,
+        stepUndoStack: keepSteps,
+      },
     };
   }
+
+  // 3. Universal step-undo stack for uncommitted transitions in all commands.
+  let nextSteps = next.stepUndoStack ?? prevSteps;
+  if (!res.pushUndo && didCommandStateAdvance(prevState, next)) {
+    // Vertex-by-vertex commands (LINE, PLINE, MLINE, MSTRETCH, SPLINE, ...) manage their own vertex/option undo;
+    // only record transitions into non-point sub-modes (e.g. LEADER TEXT, SKETCH TOL).
+    const skipStepPush =
+      STEP_UNDO_CMDS.has(prevState.name) &&
+      !(next.mode === 'TEXT' || next.mode === 'TOL');
+    if (returnedToRepeatingIdleStep(prevState, next)) {
+      nextSteps = undefined;
+    } else if (!skipStepPush) {
+      const entry: CommandStepUndoEntry = {
+        prevState: stripStepUndoStack(prevState),
+        ...(res.selection !== undefined || prevState.mode === 'SELECT'
+          ? { prevSelection: prevState.entityIds ? prevState.entityIds.slice() : [] }
+          : {}),
+        undoLog: describeStepUndoLog(prevState, next),
+      };
+      nextSteps = prevSteps ? [...prevSteps, entry] : [entry];
+    }
+  }
+
   if (
     (prevUndo !== undefined && next.commandUndoHistory === undefined) ||
-    (prevRedo !== undefined && next.commandRedoHistory === undefined)
+    (prevRedo !== undefined && next.commandRedoHistory === undefined) ||
+    nextSteps !== next.stepUndoStack
   ) {
     return {
       ...res,
@@ -4215,6 +4510,7 @@ function withCommandUndoTracking(prevState: ActiveCommandState, res: CommandActi
         ...next,
         ...(prevUndo !== undefined && next.commandUndoHistory === undefined ? { commandUndoHistory: prevUndo } : {}),
         ...(prevRedo !== undefined && next.commandRedoHistory === undefined ? { commandRedoHistory: prevRedo } : {}),
+        ...(nextSteps !== undefined ? { stepUndoStack: nextSteps } : { stepUndoStack: undefined }),
       },
     };
   }
@@ -4263,24 +4559,52 @@ export function redoInActiveCommand(
   );
 }
 
+/** Panel drafts and canvas commands share the same transition, selection and history messages. */
+export function undoCommandStep<T>(name: string, stack: readonly CommandStepUndoEntry<T>[] = []) {
+  const entry = stack[stack.length - 1];
+  return {
+    previous: entry?.prevState,
+    remaining: stack.slice(0, -1),
+    inCommandStepUndo: true,
+    ...(entry?.prevSelection !== undefined ? { selection: new Set(entry.prevSelection) } : {}),
+    logs: [entry?.undoLog ?? `${name}: Nothing to undo in this command. Press Esc to exit.`],
+  };
+}
+
+function popStepUndoEntry(state: ActiveCommandState): CommandActionResult | null {
+  if (!state.stepUndoStack?.length) return null;
+  const { previous, remaining: nextStack, ...result } = undoCommandStep(state.name, state.stepUndoStack);
+  const restored: ActiveCommandState = {
+    ...previous,
+    ...(state.commandUndoHistory !== undefined ? { commandUndoHistory: state.commandUndoHistory } : {}),
+    ...(state.commandRedoHistory !== undefined ? { commandRedoHistory: state.commandRedoHistory } : {}),
+    stepUndoStack: nextStack.length ? nextStack : undefined,
+  };
+  return {
+    nextState: restored,
+    ...result,
+  };
+}
+
 function tryHandleInCommandUndo(
   state: ActiveCommandState,
   doc: CadDocument,
   fromCtrlZ: boolean,
 ): CommandActionResult | null {
-  // Literal text / value sub-modes: typed 'U' is handled by the command's own parser, while Ctrl+Z (with empty CLI)
-  // backs out of the sub-mode cleanly without touching prior drawing history.
+  // When typed as 'U', never intercept free-text prompts (TEXT, LEADER TEXT, names, URLs)
+  // or commands where 'U' is an established non-undo option keyword (-LAYER Unlock, TCASE Upper).
   if (!fromCtrlZ) {
-    if (state.name === 'FILLET' && state.mode === 'R') return null;
-    if (state.name === 'CHAMFER' && (state.mode === 'D1' || state.mode === 'D2')) return null;
-    if (state.name === 'ROOMTAG' && (state.mode === 'NAME' || state.mode === 'WIDTH')) return null;
-    if (state.name === 'PLACEBLOCK' && (state.mode === 'ROTATE_INPUT' || state.mode === 'SCALE_INPUT')) return null;
-    if (state.name === 'SKETCHDIM' && (state.mode === 'VALUE' || state.mode === 'PLACE')) return null;
+    if (isFreeTextUndoStep(state) || hasOwnNonUndoUKeyword(state)) return null;
   }
+  // SCALE step 1 owns its Reference/Points step-undo sequence (team/726-scale-reference-01).
+  if (state.name === 'SCALE' && state.step === 1) return null;
 
-  // Point-by-point drawing/selection commands keep their own per-point undo when points/vertices exist;
-  // at 0 placed points (and no committed SKETCH strokes), stay in the command without touching earlier work.
+  // Point-by-point drawing/selection commands keep their own per-point undo (including clearing active M2P/FROM
+  // on the same U as LINE expects); non-point sub-modes (LEADER TEXT, SKETCH TOL) pop stepUndoStack first.
   if (STEP_UNDO_CMDS.has(state.name)) {
+    if (state.stepUndoStack && state.stepUndoStack.length > 0 && (state.mode === 'TEXT' || state.mode === 'TOL')) {
+      return popStepUndoEntry(state);
+    }
     if (state.name === 'MSTRETCH' && state.mode === 'WINDOWS') return null;
     const hasOwnPoints =
       state.name === 'PLINE'
@@ -4291,146 +4615,206 @@ function tryHandleInCommandUndo(
       const clean = clearCommandPointModifier(state)!;
       return {
         nextState: clean,
+        inCommandStepUndo: true,
         logs: [`${state.name}: Nothing to undo in this command. Press Esc to exit.`],
       };
     }
   }
 
-  if (!isRepeatingUndoCommand(state)) return null;
+  // Transparent point modifier (M2P / FROM) active during non-vertex commands: undo clears just the modifier.
+  if (state.pointModifier) {
+    const clean = clearCommandPointModifier(state)!;
+    const trimmedSteps = clean.stepUndoStack?.length ? clean.stepUndoStack.slice(0, -1) : undefined;
+    return {
+      nextState: { ...clean, stepUndoStack: trimmedSteps?.length ? trimmedSteps : undefined },
+      inCommandStepUndo: true,
+      logs: [`${state.name}: Point modifier cleared.`],
+    };
+  }
+
   const clean = clearCommandPointModifier(state)!;
 
-  // 1. Clear uncommitted partial picks or sub-modes first (preserving any earlier committed steps in this command).
-  if (clean.name === 'FILLET') {
-    const radius = clean.numbers?.[0] ?? doc.settings.filletRadius;
-    if (clean.step === 1 && (clean.entityIds?.length ?? 0) > 0) {
-      return { nextState: filletFirstPick(clean, radius), logs: ['FILLET: First pick cleared.'] };
+  if (isRepeatingUndoCommand(clean)) {
+    // 1. Clear uncommitted partial picks or sub-modes first (preserving any earlier committed steps in this command).
+    if (clean.name === 'FILLET') {
+      const radius = clean.numbers?.[0] ?? doc.settings.filletRadius;
+      if (clean.step === 1 && (clean.entityIds?.length ?? 0) > 0) {
+        return {
+          nextState: { ...filletFirstPick(clean, radius), stepUndoStack: undefined },
+          inCommandStepUndo: true,
+          logs: ['FILLET: First pick cleared.'],
+        };
+      }
+      if (clean.mode === 'P' || clean.mode === 'R') {
+        return {
+          nextState: { ...filletFirstPick(clean, radius), stepUndoStack: undefined },
+          inCommandStepUndo: true,
+          logs: ['FILLET: Returned to object selection.'],
+        };
+      }
     }
-    if (clean.mode === 'P' || (fromCtrlZ && clean.mode === 'R')) {
-      return { nextState: filletFirstPick(clean, radius), logs: ['FILLET: Returned to object selection.'] };
+    if (clean.name === 'CHAMFER') {
+      const d1 = clean.numbers?.[0] ?? doc.settings.chamferDist1;
+      const d2 = clean.numbers?.[1] ?? doc.settings.chamferDist2;
+      if (clean.step === 1 && (clean.entityIds?.length ?? 0) > 0) {
+        return {
+          nextState: { ...chamferFirstPick(clean, d1, d2), stepUndoStack: undefined },
+          inCommandStepUndo: true,
+          logs: ['CHAMFER: First pick cleared.'],
+        };
+      }
+      if (clean.mode === 'D2' && clean.stepUndoStack?.length) {
+        return popStepUndoEntry(clean);
+      }
+      if (clean.mode === 'D1' || clean.mode === 'D2') {
+        return {
+          nextState: { ...chamferFirstPick(clean, d1, d2), stepUndoStack: undefined },
+          inCommandStepUndo: true,
+          logs: ['CHAMFER: Returned to object selection.'],
+        };
+      }
     }
-  }
-  if (clean.name === 'CHAMFER') {
-    const d1 = clean.numbers?.[0] ?? doc.settings.chamferDist1;
-    const d2 = clean.numbers?.[1] ?? doc.settings.chamferDist2;
-    if (clean.step === 1 && (clean.entityIds?.length ?? 0) > 0) {
-      return { nextState: chamferFirstPick(clean, d1, d2), logs: ['CHAMFER: First pick cleared.'] };
+    if ((clean.name === 'TRIM' || clean.name === 'EXTEND') && (clean.mode === 'BOUNDARY' || clean.mode === 'LIMITED')) {
+      const baseState = clean.name === 'TRIM' ? trimPickState() : (startCommand('EXTEND', doc, new Set()).nextState ?? clean);
+      const reset: ActiveCommandState = {
+        ...baseState,
+        step: clean.step,
+        commandUndoHistory: clean.commandUndoHistory,
+        commandRedoHistory: clean.commandRedoHistory,
+        stepUndoStack: undefined,
+      };
+      return { nextState: reset, inCommandStepUndo: true, logs: [`${state.name}: Returned to object selection.`] };
     }
-    if (fromCtrlZ && (clean.mode === 'D1' || clean.mode === 'D2')) {
-      return { nextState: chamferFirstPick(clean, d1, d2), logs: ['CHAMFER: Returned to object selection.'] };
+    if (clean.name === 'OFFSET' && (clean.entityIds?.length ?? 0) > 0) {
+      const distVal = clean.numbers?.[0] ?? doc.settings.offsetDist ?? (doc.settings.units === 'in' ? 0.5 : 10);
+      const layerMode = resolveOffsetLayerMode(clean.offsetLayer);
+      return {
+        nextState: { ...offsetStep0State(clean, distVal, layerMode, 'select'), stepUndoStack: undefined },
+        inCommandStepUndo: true,
+        logs: ['OFFSET: First pick cleared.'],
+      };
     }
-  }
-  if ((clean.name === 'TRIM' || clean.name === 'EXTEND') && (clean.mode === 'BOUNDARY' || clean.mode === 'LIMITED')) {
-    const baseState = clean.name === 'TRIM' ? trimPickState() : (startCommand('EXTEND', doc, new Set()).nextState ?? clean);
-    const reset: ActiveCommandState = {
-      ...baseState,
-      step: clean.step,
-      commandUndoHistory: clean.commandUndoHistory,
-      commandRedoHistory: clean.commandRedoHistory,
-    };
-    return { nextState: reset, logs: [`${state.name}: Returned to object selection.`] };
-  }
-  if (clean.name === 'OFFSET' && (clean.entityIds?.length ?? 0) > 0) {
-    const distVal = clean.numbers?.[0] ?? doc.settings.offsetDist ?? (doc.settings.units === 'in' ? 0.5 : 10);
-    const layerMode = resolveOffsetLayerMode(clean.offsetLayer);
+    if (clean.name === 'OFFSET' && clean.mode === 'LAYER') {
+      const distVal = clean.numbers?.[0] ?? doc.settings.offsetDist ?? (doc.settings.units === 'in' ? 0.5 : 10);
+      const layerMode = resolveOffsetLayerMode(clean.offsetLayer);
+      return {
+        nextState: { ...offsetStep0State(clean, distVal, layerMode, 'selectOrDistance'), stepUndoStack: undefined },
+        inCommandStepUndo: true,
+        logs: ['OFFSET: Returned to object selection.'],
+      };
+    }
+    if (clean.name === 'PLACEBLOCK' && (clean.mode === 'ROTATE_INPUT' || clean.mode === 'SCALE_INPUT')) {
+      const [sx = 1, sy = sx, rot = 0] = clean.numbers ?? [];
+      return {
+        nextState: {
+          ...clean,
+          mode: 'PLACE',
+          prompt: placeBlockPrompt(clean.pendingText ?? '', sx, sy, rot, clean.step ?? 0),
+          options: PLACEBLOCK_OPTIONS,
+          stepUndoStack: undefined,
+        },
+        inCommandStepUndo: true,
+        logs: ['PLACEBLOCK: Returned to object selection.'],
+      };
+    }
+    if (clean.name === 'MVIEW' && clean.points.length > 0) {
+      return {
+        nextState: { ...clean, step: 0, points: [], basePoint: null, stepUndoStack: undefined },
+        inCommandStepUndo: true,
+        logs: ['MVIEW: First pick cleared.'],
+      };
+    }
+    if (clean.name.startsWith('GC') && clean.step >= 1 && (clean.entityIds?.length ?? 0) > 0) {
+      return {
+        nextState: { ...clean, step: 0, entityIds: [], clickPoints: [], options: [], stepUndoStack: undefined },
+        inCommandStepUndo: true,
+        logs: [`${state.name}: First pick cleared.`],
+      };
+    }
+
+    // 2. Undo the last committed edit made inside this running command and stay active with the same options.
+    const history = clean.commandUndoHistory;
+    if (history && history.length > 0) {
+      const entry = history[history.length - 1];
+      const nextUndo = history.slice(0, -1);
+      const nextRedo = clean.commandRedoHistory ? [...clean.commandRedoHistory, entry] : [entry];
+      const restored = applyCommandProgress(
+        {
+          ...clean,
+          commandUndoHistory: nextUndo.length ? nextUndo : undefined,
+          commandRedoHistory: nextRedo,
+        },
+        entry.before,
+      );
+      return {
+        nextState: restored,
+        undoRedo: 'undo',
+        logs: [repeatingEditUndoLog(state.name)],
+      };
+    }
+
+    // 3. No committed edits left: pop universal stepUndoStack (e.g. COPY base point -> SELECT -> unpick).
+    const poppedRepeat = popStepUndoEntry(clean);
+    if (poppedRepeat) return poppedRepeat;
+
+    // Fallback clear for synthetic states constructed without stepUndoStack.
+    if (clean.name === 'COPY' && clean.points.length > 0) {
+      return {
+        nextState: { ...clean, step: 0, points: [], basePoint: null, prompt: 'COPY Specify base point:' },
+        inCommandStepUndo: true,
+        logs: ['COPY: Base point cleared.'],
+      };
+    }
+    if (clean.name === 'XLINE' && clean.points.length > 0) {
+      return {
+        nextState: {
+          ...clean,
+          step: 0,
+          points: [],
+          basePoint: null,
+          prompt: 'XLINE Specify point or [Hor/Ver/Ang]:',
+          options: [
+            { label: 'Hor', keyword: 'H' },
+            { label: 'Ver', keyword: 'V' },
+            { label: 'Ang', keyword: 'A' },
+          ],
+        },
+        inCommandStepUndo: true,
+        logs: ['XLINE: Base point cleared.'],
+      };
+    }
+    if (clean.name === 'RAY' && clean.points.length > 0) {
+      return {
+        nextState: { ...clean, step: 0, points: [], basePoint: null, prompt: 'RAY Specify start point:' },
+        inCommandStepUndo: true,
+        logs: ['RAY: Base point cleared.'],
+      };
+    }
+    if (clean.name === 'MATCHPROP' && (clean.entityIds?.length ?? 0) > 0) {
+      return {
+        nextState: { ...clean, step: 0, entityIds: [], prompt: 'MATCHPROP Select source object:' },
+        inCommandStepUndo: true,
+        logs: ['MATCHPROP: First pick cleared.'],
+      };
+    }
+
+    // 4. Nothing to undo inside this command: stay active without modifying earlier drawing history.
     return {
-      nextState: offsetStep0State(clean, distVal, layerMode, 'select'),
-      logs: ['OFFSET: First pick cleared.'],
-    };
-  }
-  if (clean.name === 'OFFSET' && fromCtrlZ && clean.mode === 'LAYER') {
-    const distVal = clean.numbers?.[0] ?? doc.settings.offsetDist ?? (doc.settings.units === 'in' ? 0.5 : 10);
-    const layerMode = resolveOffsetLayerMode(clean.offsetLayer);
-    return {
-      nextState: offsetStep0State(clean, distVal, layerMode, 'selectOrDistance'),
-      logs: ['OFFSET: Returned to object selection.'],
-    };
-  }
-  if (clean.name === 'PLACEBLOCK' && fromCtrlZ && (clean.mode === 'ROTATE_INPUT' || clean.mode === 'SCALE_INPUT')) {
-    const [sx = 1, sy = sx, rot = 0] = clean.numbers ?? [];
-    return {
-      nextState: {
-        ...clean,
-        mode: 'PLACE',
-        prompt: placeBlockPrompt(clean.pendingText ?? '', sx, sy, rot, clean.step ?? 0),
-        options: PLACEBLOCK_OPTIONS,
-      },
-      logs: ['PLACEBLOCK: Returned to object selection.'],
-    };
-  }
-  if (clean.name === 'MVIEW' && clean.points.length > 0) {
-    return {
-      nextState: { ...clean, step: 0, points: [], basePoint: null },
-      logs: ['MVIEW: First pick cleared.'],
-    };
-  }
-  if (clean.name.startsWith('GC') && clean.step >= 1 && (clean.entityIds?.length ?? 0) > 0) {
-    return {
-      nextState: { ...clean, step: 0, entityIds: [], clickPoints: [], options: [] },
-      logs: [`${state.name}: First pick cleared.`],
+      nextState: clean,
+      inCommandStepUndo: true,
+      logs: [`${state.name}: Nothing to undo in this command. Press Esc to exit.`],
     };
   }
 
-  // 2. Undo the last committed edit made inside this running command and stay active with the same options.
-  const history = clean.commandUndoHistory;
-  if (history && history.length > 0) {
-    const entry = history[history.length - 1];
-    const nextUndo = history.slice(0, -1);
-    const nextRedo = clean.commandRedoHistory ? [...clean.commandRedoHistory, entry] : [entry];
-    const restored = applyCommandProgress(
-      {
-        ...clean,
-        commandUndoHistory: nextUndo.length ? nextUndo : undefined,
-        commandRedoHistory: nextRedo,
-      },
-      entry.before,
-    );
-    return {
-      nextState: restored,
-      undoRedo: 'undo',
-      logs: [`${state.name}: Undid last step.`],
-    };
-  }
+  // Universal step undo for all multi-step commands (MIRROR, ROTATE, MOVE, STRETCH, ARRAY/-ARRAY, BREAK,
+  // drawing commands, dimension commands, inquiry/select/parametric commands).
+  const popped = popStepUndoEntry(clean);
+  if (popped) return popped;
 
-  // 3. No committed edits left in this command: clear an uncommitted base/origin/source pick before saying nothing to undo.
-  if (clean.name === 'COPY' && clean.points.length > 0) {
-    return {
-      nextState: { ...clean, step: 0, points: [], basePoint: null, prompt: 'COPY Specify base point:' },
-      logs: ['COPY: Base point cleared.'],
-    };
-  }
-  if (clean.name === 'XLINE' && clean.points.length > 0) {
-    return {
-      nextState: {
-        ...clean,
-        step: 0,
-        points: [],
-        basePoint: null,
-        prompt: 'XLINE Specify point or [Hor/Ver/Ang]:',
-        options: [
-          { label: 'Hor', keyword: 'H' },
-          { label: 'Ver', keyword: 'V' },
-          { label: 'Ang', keyword: 'A' },
-        ],
-      },
-      logs: ['XLINE: Base point cleared.'],
-    };
-  }
-  if (clean.name === 'RAY' && clean.points.length > 0) {
-    return {
-      nextState: { ...clean, step: 0, points: [], basePoint: null, prompt: 'RAY Specify start point:' },
-      logs: ['RAY: Base point cleared.'],
-    };
-  }
-  if (clean.name === 'MATCHPROP' && (clean.entityIds?.length ?? 0) > 0) {
-    return {
-      nextState: { ...clean, step: 0, entityIds: [], prompt: 'MATCHPROP Select source object:' },
-      logs: ['MATCHPROP: First pick cleared.'],
-    };
-  }
-
-  // 4. Nothing to undo inside this command: stay active without modifying earlier drawing history.
+  // Nothing to undo inside this command: stay active with a short notice without touching earlier drawing history.
   return {
     nextState: clean,
+    inCommandStepUndo: true,
     logs: [`${state.name}: Nothing to undo in this command. Press Esc to exit.`],
   };
 }
@@ -5726,7 +6110,10 @@ function handleCommandPointInner(
       }
       const loops = detected.loops;
       const assocIds: (string | null)[] = detected.associativeIds;
-      const hasAnyAssoc = assocIds.some((id) => id !== null);
+      const assocLoopGroups = detected.associativeLoopGroups;
+      const hasAnySingleAssoc = assocIds.some((id) => id !== null);
+      const hasAnyGroupAssoc = Boolean(assocLoopGroups?.some((g) => g !== null && g.length > 0));
+      const hasAnyAssoc = hasAnySingleAssoc || hasAnyGroupAssoc;
       const customPatName = state.pendingText;
       const ent: CadEntity = {
         ...base(),
@@ -5737,7 +6124,8 @@ function handleCommandPointInner(
         angle: doc.settings.hatchAngle + ucsRotationDeg(doc.ucs),
         islandMode,
         ...(customPatName ? { customPatternName: customPatName } : {}),
-        ...(hasAnyAssoc ? { associativeIds: assocIds } : {}),
+        ...(hasAnySingleAssoc ? { associativeIds: assocIds } : {}),
+        ...(hasAnyGroupAssoc ? { associativeLoopGroups: assocLoopGroups } : {}),
         ...(detected.exactLoops ? { exactLoops: detected.exactLoops } : {}),
       };
       return {
@@ -5796,9 +6184,10 @@ function handleCommandPointInner(
       return {
         nextState: null,
         docPatch: (d) => {
+          const move = sheetTranslation(d, ids, dx, dy, false);
           const moved: CadDocument = {
             ...d,
-            entities: d.entities.map((e) => (ids.has(e.id) ? translateEntity(e, dx, dy) : e)),
+            entities: d.entities.map((e) => (ids.has(e.id) ? move(e) : e)),
           };
           const healed = healSmartWallOpenings(moved).doc;
           return rerouteConnectedWires(healed, ids).doc;
@@ -5817,12 +6206,12 @@ function handleCommandPointInner(
       const dy = worldPt.y - state.points[0].y;
       const ids = new Set(state.entityIds ?? []);
       const srcEntities = doc.entities.filter((e) => ids.has(e.id));
-      const copies = cloneEntitySetWithRemap(srcEntities, (e) => translateEntity(e, dx, dy));
+      const copy = prepareSelectionCopy(doc, srcEntities, { action: 'move', ids, dx, dy });
       return {
         nextState: state,
-        docPatch: (d) => ({ ...d, entities: [...d.entities, ...copies] }),
+        docPatch: copy.apply,
         pushUndo: true,
-        logs: [`COPY: Placed ${copies.length} copied object(s).`],
+        logs: [`COPY: Placed ${copy.copies.length} copied object(s).`],
       };
     }
 
@@ -5852,8 +6241,7 @@ function handleCommandPointInner(
         docPatch: (d) => {
           if (isCopy) {
             const src = d.entities.filter((e) => ids.has(e.id));
-            const copies = cloneEntitySetWithRemap(src, (e) => rotateEntity(e, center, ang));
-            return { ...d, entities: [...d.entities, ...copies] };
+            return prepareSelectionCopy(d, src, { action: 'rotate', center, radians: ang }).apply(d);
           }
           return rotateSelection(d, ids, center, ang).doc;
         },
@@ -5900,8 +6288,7 @@ function handleCommandPointInner(
         docPatch: (d) => {
           if (isCopy) {
             const src = d.entities.filter((e) => ids.has(e.id));
-            const copies = cloneEntitySetWithRemap(src, (e) => scaleEntity(e, center, factor));
-            return { ...d, entities: [...d.entities, ...copies] };
+            return prepareSelectionCopy(d, src, { action: 'scale', center, factor }).apply(d);
           }
           return scaleSelection(d, ids, center, factor).doc;
         },
@@ -5933,7 +6320,7 @@ function handleCommandPointInner(
     }
 
     case 'OFFSET': {
-      const distance = state.numbers?.[0] ?? doc.settings.offsetDist ?? (doc.settings.units === 'in' ? 0.5 : 10);
+      const distance = state.numbers?.[0] ?? doc.settings.offsetDist ?? defaultOffsetDistance(doc.settings.units);
       const layerMode = resolveOffsetLayerMode(state.offsetLayer);
       if (!state.entityIds || state.entityIds.length === 0) {
         const hit = pickEntityAt(doc, worldPt, pickTol);
@@ -6995,7 +7382,7 @@ function handleCommandPointInner(
     case 'TEXT': {
       if (state.step === 0) return textAfterStartPoint({ ...state, points: [worldPt] }, doc);
       // A second point gives the height as its distance, or the rotation as its direction from the start point.
-      if (state.step === TEXT_HEIGHT_STEP) return textHeightGiven(state, dist(state.points[0], worldPt), doc);
+      if (state.step === TEXT_HEIGHT_STEP) return textHeightGiven(state, dist(state.points[0], worldPt));
       if (state.step === TEXT_ROTATION_STEP && dist(state.points[0], worldPt) > 1e-9) {
         return textRotationGiven(state, (angleBetweenPoints(state.points[0], worldPt) - ucsRotation(doc.ucs)) * RAD2DEG);
       }
@@ -7558,7 +7945,7 @@ function handleCommandPointInner(
         return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'DIMORDINATE Specify leader endpoint (horizontal=Y, vertical=X):' } };
       }
       const dimLayer = newDimLayer(doc, state.name);
-      const rawDim: DimensionEntity = {
+      const baseDim: DimensionEntity = {
         ...base(),
         layer: dimLayer.layer,
         type: 'dimension',
@@ -7568,6 +7955,10 @@ function handleCommandPointInner(
         textPos: worldPt,
         ...ordinateUcsFrame(doc),
         ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
+      };
+      const rawDim: DimensionEntity = {
+        ...baseDim,
+        ordinateAxis: ordinateMeasurement(baseDim).isY ? 'y' : 'x',
       };
       const ent = bindDimensionAssociations(rawDim, doc, 1e-2);
       return {
@@ -7706,10 +8097,10 @@ function textAfterStartPoint(state: ActiveCommandState, doc: CadDocument): Comma
   };
 }
 
-function textHeightGiven(state: ActiveCommandState, height: number, doc: CadDocument): CommandActionResult {
+function textHeightGiven(state: ActiveCommandState, height: number): CommandActionResult {
   if (!(height > 0) || !Number.isFinite(height)) return { nextState: state, logs: ['TEXT: The height must be greater than 0.'] };
-  const next = textRotationStep({ ...state, numbers: [height, state.numbers?.[1] ?? 0] });
-  return { ...next, docPatch: (d) => ({ ...d, settings: { ...d.settings, textHeight: height } }) };
+  // Keep the proposed height in the command until placement. U and Esc leave the drawing untouched.
+  return textRotationStep({ ...state, numbers: [height, state.numbers?.[1] ?? 0], textHeightEntered: true });
 }
 
 function textRotationGiven(state: ActiveCommandState, rotDeg: number): CommandActionResult {
@@ -7724,8 +8115,8 @@ function handleTextSizeInput(state: ActiveCommandState, trimmed: string, doc: Ca
   if (state.step === TEXT_HEIGHT_STEP) {
     if (!trimmed) return textRotationStep(state);
     const parsed = parseCadInput(trimmed, start, cursorWorld, doc.ucs);
-    if (parsed.kind === 'number') return textHeightGiven(state, parsed.value, doc);
-    if (parsed.kind === 'point' && start) return textHeightGiven(state, dist(start, parsed.point), doc);
+    if (parsed.kind === 'number') return textHeightGiven(state, parsed.value);
+    if (parsed.kind === 'point' && start) return textHeightGiven(state, dist(start, parsed.point));
     return asText();
   }
   if (!trimmed) return textEntryStep(state);
@@ -7794,13 +8185,13 @@ function handleCommandInputInner(
 ): CommandActionResult {
   const uxPointIn = tryHandleUxPointPickInput(state, rawInput, doc, cursorWorld);
   if (uxPointIn) return uxPointIn;
-  const arrayIn = handleArrayPromptInput(state, rawInput, doc, cursorWorld, pickTol);
-  if (arrayIn) return arrayIn;
   const trimmedUndoWord = rawInput.trim().toUpperCase();
   if (trimmedUndoWord === 'U') {
     const inCmdUndo = tryHandleInCommandUndo(state, doc, false);
     if (inCmdUndo) return inCmdUndo;
   }
+  const arrayIn = handleArrayPromptInput(state, rawInput, doc, cursorWorld, pickTol);
+  if (arrayIn) return arrayIn;
   const sketchDimIn = tryHandleSketchDimInput(state, rawInput, doc);
   if (sketchDimIn) return sketchDimIn;
   // ELLIPSE has no isocircle: answer the I option users know with the half-axes, and keep waiting for the center.
@@ -7825,7 +8216,7 @@ function handleCommandInputInner(
       prompt: 'TRIM Click the cutting boundary to use for the next cut:' } };
   }
   if (state.name === 'OFFSET' && state.step === 0) {
-    const curDist = state.numbers?.[0] ?? doc.settings.offsetDist ?? (doc.settings.units === 'in' ? 0.5 : 10);
+    const curDist = state.numbers?.[0] ?? doc.settings.offsetDist ?? defaultOffsetDistance(doc.settings.units);
     const curLayer = resolveOffsetLayerMode(state.offsetLayer);
     const chosenLayer = offsetLayerKeyword(rawInput);
     if (chosenLayer) {
@@ -7970,7 +8361,11 @@ function handleCommandInputInner(
     };
     return {
       nextState: null,
-      docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
+      docPatch: (d) => ({
+        ...d,
+        settings: state.textHeightEntered ? { ...d.settings, textHeight: ent.height } : d.settings,
+        entities: [...d.entities, ent],
+      }),
       pushUndo: true,
       logs: [`TEXT created: "${trimmed}"${styleName ? ` [${styleName}]` : ''}.`],
     };
@@ -7978,16 +8373,19 @@ function handleCommandInputInner(
 
   if (state.name === 'LEADER' && state.mode === 'TEXT') {
     const dimLayer = newDimLayer(doc, state.name);
+    const dimScale = doc.dimStyle.scale > 0 && Number.isFinite(doc.dimStyle.scale) ? doc.dimStyle.scale : 1;
+    const leaderTextH = Number((doc.dimStyle.textHeight * dimScale).toPrecision(6));
+    const leaderArrowSz = Number((doc.dimStyle.arrowSize * dimScale).toPrecision(6));
     const ent: CadEntity = {
       ...base(),
       layer: dimLayer.layer,
       type: 'leader',
       points: state.points,
       text: trimmed || 'NOTE',
-      textHeight: doc.dimStyle.textHeight,
+      textHeight: leaderTextH,
       // In a rotated UCS the text runs along the UCS X axis, as in AutoCAD LT (tekst-i-drejet-ucs-01).
       ...(ucsRotation(doc.ucs) !== 0 ? { textRotation: ucsRotation(doc.ucs) } : {}),
-      arrowSize: doc.dimStyle.arrowSize,
+      arrowSize: leaderArrowSz,
     };
     return {
       nextState: null,
@@ -8659,7 +9057,7 @@ function handleCommandInputInner(
       return { nextState: state, logs: [`ROTATE: ${hint} Esc cancels.`] };
     }
     if (state.name === 'OFFSET' && state.step === 0 && state.mode !== 'PICK') {
-      const defDist = state.numbers?.[0] ?? doc.settings.offsetDist ?? (doc.settings.units === 'in' ? 0.5 : 10);
+      const defDist = state.numbers?.[0] ?? doc.settings.offsetDist ?? defaultOffsetDistance(doc.settings.units);
       const layerMode = resolveOffsetLayerMode(state.offsetLayer);
       return {
         nextState: offsetStep0State(state, defDist, layerMode, 'select'),
@@ -9758,8 +10156,7 @@ function handleCommandInputInner(
         docPatch: (d) => {
           if (isCopy) {
             const src = d.entities.filter((e) => ids.has(e.id));
-            const copies = cloneEntitySetWithRemap(src, (e) => rotateEntity(e, center, angRad));
-            return { ...d, entities: [...d.entities, ...copies] };
+            return prepareSelectionCopy(d, src, { action: 'rotate', center, radians: angRad }).apply(d);
           }
           return rotateSelection(d, ids, center, angRad).doc;
         },
@@ -9801,8 +10198,7 @@ function handleCommandInputInner(
         docPatch: (d) => {
           if (isCopy) {
             const src = d.entities.filter((e) => ids.has(e.id));
-            const copies = cloneEntitySetWithRemap(src, (e) => scaleEntity(e, center, factor));
-            return { ...d, entities: [...d.entities, ...copies] };
+            return prepareSelectionCopy(d, src, { action: 'scale', center, factor }).apply(d);
           }
           return scaleSelection(d, ids, center, factor).doc;
         },
@@ -10139,8 +10535,7 @@ function handleCommandInputInner(
     }
     if (state.mode === 'H' && parsed.kind === 'number' && parsed.value > 0) {
       return {
-        nextState: { ...state, mode: undefined, numbers: [parsed.value, 0], prompt: `TEXT Specify ${state.textCentered ? 'center' : 'start'} point (Height=${parsed.value}):`, options: [{ label: 'Height', keyword: 'H' }, { label: 'Center', labelDa: 'Centrér', keyword: 'C' }] },
-        docPatch: (d) => ({ ...d, settings: { ...d.settings, textHeight: parsed.value } }),
+        nextState: { ...state, mode: undefined, numbers: [parsed.value, 0], textHeightEntered: true, prompt: `TEXT Specify ${state.textCentered ? 'center' : 'start'} point (Height=${parsed.value}):`, options: [{ label: 'Height', keyword: 'H' }, { label: 'Center', labelDa: 'Centrér', keyword: 'C' }] },
       };
     }
   }
@@ -10285,20 +10680,13 @@ function executeMirror(state: ActiveCommandState, doc: CadDocument, eraseSource:
     };
   }
   const srcEntities = doc.entities.filter((e) => ids.has(e.id));
-  const rawMirrored = cloneEntitySetWithRemap(srcEntities, (e) => mirrorEntity(e, p1, p2));
-  const copiedArcIds = new Set(rawMirrored.filter((e) => e.type === 'arc').map((e) => e.id));
-  const mirrored = copiedArcIds.size > 0
-    ? rawMirrored.map((e) => (e.type === 'dimension' ? swapMirroredArcDimRefs(e, copiedArcIds) : e))
-    : rawMirrored;
+  const copy = prepareSelectionCopy(doc, srcEntities, { action: 'mirror', p1, p2 });
   return {
     nextState: null,
-    docPatch: (d) => {
-      const nextDoc: CadDocument = { ...d, entities: [...d.entities, ...mirrored] };
-      return rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc).doc;
-    },
+    docPatch: copy.apply,
     pushUndo: true,
     selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-    logs: [`MIRROR: Mirrored ${mirrored.length} object(s).`],
+    logs: [`MIRROR: Mirrored ${copy.copies.length} object(s).`],
   };
 }
 
@@ -10680,12 +11068,14 @@ export function computeCommandPreview(
 
     case 'LEADER':
       if (state.points.length >= 1) {
+        const dimScale = doc.dimStyle.scale > 0 && Number.isFinite(doc.dimStyle.scale) ? doc.dimStyle.scale : 1;
         entities.push({
           ...base(),
           type: 'leader',
           points: [...state.points, cursor],
           text: '',
-          textHeight: doc.dimStyle.textHeight,
+          textHeight: Number((doc.dimStyle.textHeight * dimScale).toPrecision(6)),
+          arrowSize: Number((doc.dimStyle.arrowSize * dimScale).toPrecision(6)),
         });
       }
       break;

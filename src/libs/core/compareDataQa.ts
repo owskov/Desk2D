@@ -627,8 +627,10 @@ export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
   if (withNested && hosts.length > 0) {
     const tally = createBlockTally(doc, { includeHidden: opts.includeHidden });
     const byKind = new Map<string, InsertEntity[]>();
+    let soloIdx = 0;
     for (const h of hosts) {
-      const key = groupBy === 'none' ? h.id : `${h.blockName}\u0000${h.layer}\u0000${h.dynamicValues?.visibilityState ?? ''}`;
+      const shared = groupBy === 'none' ? null : tally.groupKey(h);
+      const key = shared ?? `${h.id}\u0001${soloIdx++}`;
       const list = byKind.get(key);
       if (list) list.push(h); else byKind.set(key, [h]);
     }

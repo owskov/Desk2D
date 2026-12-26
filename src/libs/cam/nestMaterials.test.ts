@@ -11,6 +11,10 @@ import {
 } from '@core/index';
 import { pt } from '@geom/index';
 import { parseDxf, writeDxf } from '@dxf/index';
+import { deserializeProject, serializeProject } from '@export/projectIO';
+import { exportDocumentToPdf } from '@export/pdfExporter';
+import { generateWoodworkingCutList } from '@niche/nicheOps';
+import { handleCommandPoint, startCommand } from '../../engine/commandRunner';
 import {
   buildSheetLocalExportDocument,
   extractNestableParts,
@@ -18,6 +22,9 @@ import {
 } from './nestingEngine';
 import { inspectNestExport, nestSheetsOnlyDoc } from './nestExport';
 import { buildNestOverviewPdf } from './nestOverviewPdf';
+import { resolveNestRemnant } from './nestRemnant';
+import { exportDocumentToGcode, getContourDepths, isCamPartCandidate, simulateGcodeToolpath } from './camOps';
+import { cutExtent, extentOnSheet, sheetLocalCutDoc, splitCutByNestSheet } from './nestSheetCut';
 import {
   allocateUniqueNestFileName,
   buildNestExportFileName,
@@ -466,5 +473,177 @@ describe('nesting-materialer-01 · Red-first test suite (items 1-5)', () => {
     expect(trUi('Sheet frames', 'es').toLowerCase()).toContain('chapa');
     expect(trUi('Sheet title labels', 'es').toLowerCase()).toContain('chapa');
     expect(trUi('Swap sheet width and height (Landscape / Portrait)', 'es').toLowerCase()).toContain('chapa');
+  });
+
+  it('nesting-materialer-03: 2 materials & multiple sheets preserve material & sheet across remnant, Sheets-only, MOVE/COPY of a whole sheet, .f2d save/reopen, CNC single-sheet, PDF, CutList, and 1250x2500 titles', () => {
+    const doc = createBlankDocument('multi_mat_n3', 'mm');
+    doc.layers.push(
+      { name: 'STEEL_3MM', color: '#ef4444', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
+      { name: 'ALU_5MM', color: '#3b82f6', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
+      { name: 'HOLES', color: '#22c55e', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
+    );
+    // Steel part 180x110 with hole -> qty 5 on 400x260 = 2 sheets of STEEL_3MM (4 + 1)
+    const st = addRect(doc, 0, 0, 180, 110, 'STEEL_3MM');
+    addCircle(doc, 40, 55, 10, 'HOLES');
+    addText(doc, 20, 120, 'ST-01 x5', '0', 10);
+    // Alu part 160x100 with hole -> qty 2 on 400x260 = 1 sheet of ALU_5MM
+    const al = addRect(doc, 240, 0, 160, 100, 'ALU_5MM');
+    addCircle(doc, 280, 50, 10, 'HOLES');
+    addText(doc, 250, 110, 'AL-01 x2', '0', 10);
+
+    const ext = extractNestableParts(doc, doc.entities.map((e) => e.id), { groupHoles: true, attachMarkings: true });
+    const det = detectNestMaterialGroups(ext.parts);
+    expect(det.hasMultipleMaterials).toBe(true);
+
+    const res = nestParts2D(doc, doc.entities.map((e) => e.id), {
+      sheetWidth: 400,
+      sheetHeight: 260,
+      spacing: 5,
+      sheetMargin: 5,
+      quantities: { [st.id]: 5, [al.id]: 2 },
+      materialGroups: det.groups.map((g) => ({ name: g.name, partIds: g.partIds })),
+      drawSheetFrames: true,
+      drawSheetLabels: true,
+      quality: 'fast',
+      lang: 'en',
+    });
+    expect(res.sheets).toHaveLength(3);
+    expect(res.sheets.map((s) => s.material)).toEqual(['STEEL_3MM', 'STEEL_3MM', 'ALU_5MM']);
+
+    // 1) Sheets-only ("Kun plader") without frames: origin at (0,0), zero frames/labels, materials & sheetBoxes intact
+    const sheetsOnly = nestSheetsOnlyDoc(res.doc);
+    expect(sheetsOnly.entities.some((e) => e.nestCopy?.role === 'sheet')).toBe(false);
+    const splitOnly = splitCutByNestSheet(sheetsOnly, sheetsOnly.entities.map((e) => e.id));
+    expect(splitOnly.sheets).toHaveLength(3);
+    expect(splitOnly.sheets.map((s) => s.material)).toEqual(['STEEL_3MM', 'STEEL_3MM', 'ALU_5MM']);
+    expect(splitOnly.sheets[0].origin).toEqual({ x: 0, y: 0 });
+    expect(splitOnly.rest).toHaveLength(0);
+
+    // 2) MOVE whole ALU_5MM sheet (sheet index 2) via real MOVE command -> origin shifts, material & other sheets untouched
+    const aluSheetIds = new Set(
+      res.doc.entities.filter((e) => e.nestCopy?.sheet === 2).map((e) => e.id),
+    );
+    const mvStart = startCommand('MOVE', res.doc, aluSheetIds);
+    const mvP1 = handleCommandPoint(mvStart.nextState!, pt(0, 0), res.doc, 1);
+    const mvP2 = handleCommandPoint(mvP1.nextState!, pt(150, 90), res.doc, 1);
+    const movedDoc = mvP2.docPatch!(res.doc);
+    const depthsMoved = getContourDepths(movedDoc);
+    const movedCutIds = movedDoc.entities.filter((e) => e.nestCopy?.role === 'part' && depthsMoved.has(e.id)).map((e) => e.id);
+    const splitMoved = splitCutByNestSheet(movedDoc, movedCutIds);
+    expect(splitMoved.sheets).toHaveLength(3);
+    expect(splitMoved.sheets.map((s) => s.material)).toEqual(['STEEL_3MM', 'STEEL_3MM', 'ALU_5MM']);
+    expect(splitMoved.sheets[2].origin).toEqual({
+      x: res.sheets[2].originX + 150,
+      y: res.sheets[2].originY + 90,
+    });
+
+    // 3) COPY whole ALU_5MM sheet via real COPY command -> becomes distinct 4th sheet, keeps ALU_5MM, no part swaps material or sheet
+    const aluMovedIds = new Set(movedDoc.entities.filter((e) => e.nestCopy?.sheet === 2).map((e) => e.id));
+    const cpStart = startCommand('COPY', movedDoc, aluMovedIds);
+    const cpP1 = handleCommandPoint(cpStart.nextState!, pt(0, 0), movedDoc, 1);
+    const cpP2 = handleCommandPoint(cpP1.nextState!, pt(0, 340), movedDoc, 1);
+    const copiedDoc = cpP2.docPatch!(movedDoc);
+    const depthsCopied = getContourDepths(copiedDoc);
+    const copiedCutIds = copiedDoc.entities.filter((e) => e.nestCopy?.role === 'part' && depthsCopied.has(e.id)).map((e) => e.id);
+    const splitCopied = splitCutByNestSheet(copiedDoc, copiedCutIds);
+    expect(splitCopied.sheets).toHaveLength(4);
+    expect(splitCopied.sheets.map((s) => s.material)).toEqual(['STEEL_3MM', 'STEEL_3MM', 'ALU_5MM', 'ALU_5MM']);
+    expect(splitCopied.sheets[3].origin).toEqual({
+      x: res.sheets[2].originX + 150,
+      y: res.sheets[2].originY + 90 + 340,
+    });
+
+    // 4) Save & Reopen (.f2d) -> preserves all 4 sheets, origins, and exact materials
+    const reopened = deserializeProject(serializeProject(copiedDoc));
+    const depthsReopen = getContourDepths(reopened);
+    const reopenCutIds = reopened.entities.filter((e) => e.nestCopy?.role === 'part' && depthsReopen.has(e.id)).map((e) => e.id);
+    const splitReopen = splitCutByNestSheet(reopened, reopenCutIds);
+    expect(splitReopen.sheets).toHaveLength(4);
+    expect(splitReopen.sheets.map((s) => s.material)).toEqual(['STEEL_3MM', 'STEEL_3MM', 'ALU_5MM', 'ALU_5MM']);
+    expect(splitReopen.sheets[3].origin).toEqual(splitCopied.sheets[3].origin);
+
+    // 5) CNC G-code for ONE sheet (copied ALU_5MM sheet #4) -> zeroes cleanly inside 400x260 with exact 2 parts + 2 holes
+    const targetSheet = splitReopen.sheets[3];
+    const localCut = sheetLocalCutDoc(reopened, targetSheet.ids, targetSheet.origin);
+    const gcodeRes = exportDocumentToGcode(localCut, targetSheet.ids, {
+      cutDepth: 5,
+      stepDown: 5,
+      feedRate: 800,
+      spindleRpm: 12000,
+      units: 'mm',
+      postProcessor: 'grbl',
+      toolDiameter: 3,
+      toolNumber: 1,
+    });
+    expect(gcodeRes.error).toBeUndefined();
+    expect(gcodeRes.pathCount).toBe(4); // 2 ALU_5MM outlines + 2 holes
+    const sim = simulateGcodeToolpath(gcodeRes.gcode);
+    expect(extentOnSheet(cutExtent(sim.segments), 400, 260, 2)).toBe(true);
+
+    // 6) Plot PDF & Stykliste (Cut List) carry material per sheet/part
+    const pdfBytes = exportDocumentToPdf(
+      reopened,
+      { ...reopened.layouts[0], paperSize: 'A4', orientation: 'landscape', showTitleBlock: true },
+      { lang: 'en' },
+    );
+    const pdfStr = new TextDecoder('latin1').decode(pdfBytes);
+    expect(pdfStr).toContain('STEEL_3MM');
+    expect(pdfStr).toContain('ALU_5MM');
+
+    const sheetsOnlyReopen = nestSheetsOnlyDoc(reopened);
+    const cutList = generateWoodworkingCutList(sheetsOnlyReopen);
+    const matsInCutList = new Set(cutList.rows.map((r) => r.material));
+    expect(matsInCutList.has('STEEL_3MM')).toBe(true);
+    expect(matsInCutList.has('ALU_5MM')).toBe(true);
+
+    // 7) Remnant + material (a7ae22c51): remnantIds preserved, stock excluded from CAM, material kept on packed parts
+    const remDoc = createBlankDocument('remnant_mat_n3', 'mm');
+    remDoc.layers.push(
+      { name: 'STEEL_3MM', color: '#ef4444', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
+      { name: 'REMNANT', color: '#94a3b8', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
+    );
+    const remOutline = addRect(remDoc, 500, 100, 450, 300, 'REMNANT');
+    const remPart = addRect(remDoc, 0, 0, 120, 80, 'STEEL_3MM');
+    const resolvedRem = resolveNestRemnant(remDoc, remOutline.id);
+    expect(resolvedRem.ok).toBe(true);
+    if (!resolvedRem.ok) throw new Error('remnant failed');
+    const remRes = nestParts2D(remDoc, [remPart.id], {
+      sheetWidth: 0,
+      sheetHeight: 0,
+      spacing: 5,
+      sheetMargin: 5,
+      quantities: { [remPart.id]: 3 },
+      sheetContour: resolvedRem.contour,
+      materialLabel: 'STEEL_3MM',
+      quality: 'fast',
+    });
+    expect(remRes.placedCount).toBe(3);
+    expect(isCamPartCandidate(remRes.doc, remOutline)).toBe(false);
+    const remPacked = remRes.doc.entities.filter((e) => e.nestCopy?.role === 'part');
+    expect(remPacked.every((e) => e.nestCopy?.material === 'STEEL_3MM' && e.nestCopy?.remnantIds?.includes(remOutline.id))).toBe(true);
+    const remReopened = deserializeProject(serializeProject(remRes.doc));
+    const remSplit = splitCutByNestSheet(remReopened, remReopened.entities.filter((e) => e.nestCopy?.role === 'part').map((e) => e.id));
+    expect(remSplit.sheets).toHaveLength(1);
+    expect(remSplit.sheets[0].material).toBe('STEEL_3MM');
+    expect(remSplit.sheets[0].origin).toEqual({ x: 500, y: 100 });
+
+    // 8) Item 3: 1250x2500 mm portrait sheet title stays strictly inside 1250 mm width (no neighbor overlap)
+    const bigRes = nestParts2D(doc, doc.entities.map((e) => e.id), {
+      sheetWidth: 1250,
+      sheetHeight: 2500,
+      spacing: 5,
+      sheetMargin: 5,
+      quantities: { [st.id]: 2, [al.id]: 2 },
+      materialGroups: det.groups.map((g) => ({ name: g.name, partIds: g.partIds })),
+      drawSheetFrames: true,
+      drawSheetLabels: true,
+      quality: 'fast',
+      lang: 'da',
+    });
+    const bigTitles = bigRes.addedEntities.filter((e) => bigRes.labelEntityIds.includes(e.id) && e.type === 'text') as TextEntity[];
+    expect(bigTitles).toHaveLength(2);
+    for (const t of bigTitles) {
+      expect(t.text.length * t.height * 0.92).toBeLessThanOrEqual(1250);
+    }
   });
 });

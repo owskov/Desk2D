@@ -307,6 +307,7 @@ export function computePartLabelPoint(
 
 /** A closed remnant outline (world coordinates) with forbidden cut-out zones inside it. */
 export interface NestSheetContour {
+  sourceEntityIds?: readonly string[];
   outer: Point2D[];
   holes: Point2D[][];
   /** Chordal sagitta of curved remnant edges (sampled arcs/circles), added to the edge clearance. */
@@ -7933,6 +7934,7 @@ function nestParts2DOnClock(
         ...(options.materialLabel ? { material: options.materialLabel } : {}),
         // The sheet's corner and size: CNC / CAM Studio zeroes each sheet's file there (cam-plader-nulpunkt-01).
         sheetBox: { x: ox, y: oy, w: sheetW, h: sheetH },
+        ...(options.sheetContour?.sourceEntityIds && { remnantIds: options.sheetContour.sourceEntityIds }),
       };
 
       for (const ent of item.prepared.part.outerEntities) {

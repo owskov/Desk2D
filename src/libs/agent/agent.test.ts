@@ -16,7 +16,7 @@ import {
 } from './index';
 import { deserializeProject, exportDocumentToSvg, serializeProject } from '@export/index';
 import { createBlankDocument } from '@core/index';
-import { runCadLisp } from '@scripting/index';
+import { runCadLisp, runCadScript } from '@scripting/index';
 import { createMcpDispatcher } from '../../../mcp-server/protocol';
 
 describe('Free2dCad Agent-API (14 Tools & Hardened Invariants)', () => {
@@ -262,6 +262,19 @@ describe('Free2dCad Agent-API (14 Tools & Hardened Invariants)', () => {
     const miss = await executeAgentTool(mgr, 'cad_inspect_summary', { sessionId: 'does_not_exist' });
     expect(miss.ok).toBe(false);
     expect(mgr.listSessionIds()).toEqual(beforeIds);
+  });
+
+  it('reports the CAM dialog to unattended scripts and MCP without waiting or exporting', async () => {
+    const mgr = new AgentSessionManager();
+    await executeAgentTool(mgr, 'cad_new_drawing', { name: 'Plate' });
+    for (const command of ['GCODEOUT', 'GCODE', 'CAM']) {
+      const result = runCadScript(command, mgr.getDocument());
+      expect(result.error).toMatch(/dialog/i);
+      const reply = await executeAgentTool(mgr, 'cad_run_script', { script: command });
+      expect(reply).toMatchObject({ ok: false, mutated: false, error: result.error });
+    }
+    const save = await executeAgentTool(mgr, 'cad_save_or_export', { format: 'nc' });
+    expect(save.ok).toBe(false);
   });
 
   it('runs .scr scripts, CAD LISP with persistent env, spatial query, measurements, and QA checks', async () => {

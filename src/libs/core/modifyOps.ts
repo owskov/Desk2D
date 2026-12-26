@@ -79,7 +79,7 @@ import {
 import { freezeNonDefaultTableHandles, LAYER_HANDLE_PREFIX } from './colors';
 import { isEntityLocked, isEntityVisible } from './colors';
 import { DIM_LAYER_CURRENT } from './annotationLayer';
-import { tableNameKey } from './tableNames';
+import { remapLayerReferences, tableNameKey } from './tableNames';
 import { isHostSharedLayer, xrefHasOwnLayers } from './xrefLayers';
 import {
   cloneEntity,
@@ -1792,12 +1792,19 @@ export function cloneEntitySetWithRemap(
         assocRef3: remapRef(e.assocRef3),
       };
     }
-    if ((e.type === 'hatch' || e.type === 'gradient') && e.associativeIds?.length) {
-      const mappedIds = e.associativeIds.map((id) => (id ? idMap.get(id) ?? null : null));
-      const hasAny = mappedIds.some((id) => Boolean(id));
+    if ((e.type === 'hatch' || e.type === 'gradient') && (e.associativeIds?.length || e.associativeLoopGroups?.length)) {
+      const mappedIds = e.associativeIds?.map((id) => (id ? idMap.get(id) ?? null : null));
+      const hasAny = Boolean(mappedIds?.some((id) => Boolean(id)));
+      const mappedGroups = e.associativeLoopGroups?.map((g) => {
+        if (!g) return null;
+        const m = g.map((id) => idMap.get(id)).filter((id): id is string => Boolean(id));
+        return m.length > 0 ? m : null;
+      });
+      const hasAnyGroup = Boolean(mappedGroups?.some((g) => Boolean(g)));
       return {
         ...e,
         associativeIds: hasAny ? mappedIds : undefined,
+        associativeLoopGroups: hasAnyGroup ? mappedGroups : undefined,
       };
     }
     return e;
@@ -2118,42 +2125,30 @@ export function alignEntities2Point(
   });
 }
 
-/** PURGE: remove unused layers (except '0', current, and configured dimLayer) and unused blocks across Model, Paper Space, Traces, XREFs, Leaders & nested Blocks */
-export function purgeDocument(
-  doc: CadDocument,
-  filter?: { layers?: ReadonlySet<string>; blocks?: ReadonlySet<string> },
-): {
-  doc: CadDocument;
-  removedLayers: string[];
-  removedBlocks: string[];
-} {
-  const usedLayers = new Set<string>(['0', tableNameKey(doc.currentLayer)]);
-  const configuredDimLayer = doc.settings?.dimLayer?.trim();
-  if (configuredDimLayer && configuredDimLayer !== DIM_LAYER_CURRENT) {
-    usedLayers.add(tableNameKey(configuredDimLayer));
-  }
+/** PURGE and OOPS must agree on what each object needs. Visit nested definitions before their parents. */
+export function entityTableReferences(doc: CadDocument) {
+  const usedLayers = new Set<string>();
   const usedBlocksKey = new Set<string>();
-  const visitedBlocksKey = new Set<string>();
-  const blocksByKey = new Map<string, (typeof doc.blocks)[string]>();
-  for (const [bk, bv] of Object.entries(doc.blocks)) {
-    blocksByKey.set(tableNameKey(bk), bv);
-  }
-
+  const blocks: CadDocument['blocks'][string][] = [];
+  const textStyles = new Set<string>();
+  const dimStyles = new Set<string>();
+  let blocksByKey: Map<string, CadDocument['blocks'][string]> | undefined;
   const visitBlock = (rawName: string | undefined) => {
     const name = rawName?.trim();
     if (!name) return;
     const blkKey = tableNameKey(name);
-    usedBlocksKey.add(blkKey);
-    if (!visitedBlocksKey.has(blkKey)) {
-      visitedBlocksKey.add(blkKey);
-      const blk =
-        (Object.prototype.hasOwnProperty.call(doc.blocks, name) ? doc.blocks[name] : undefined) ??
-        blocksByKey.get(blkKey);
+    if (!usedBlocksKey.has(blkKey)) {
+      usedBlocksKey.add(blkKey);
+      // Most names match exactly. Avoid indexing the whole drawing on every erase.
+      const blk = Object.prototype.hasOwnProperty.call(doc.blocks, name) ? doc.blocks[name]
+        : (blocksByKey ??= new Map(Object.entries(doc.blocks).map(([k, v]) => [tableNameKey(k), v]))).get(blkKey);
       if (blk) {
         for (const ad of blk.attDefs ?? []) {
+          if (ad.styleName) textStyles.add(tableNameKey(ad.styleName));
           if (ad.layer) usedLayers.add(tableNameKey(ad.layer));
         }
         for (const child of blk.entities) visitEntity(child, false);
+        blocks.push(blk);
       }
     }
   };
@@ -2162,9 +2157,12 @@ export function purgeDocument(
     if (e.layer && (!insideOwnLayerXref || isHostSharedLayer(e.layer))) {
       usedLayers.add(tableNameKey(e.layer));
     }
+    if ((e.type === 'text' || e.type === 'mtext') && e.styleName) textStyles.add(tableNameKey(e.styleName));
+    if ((e.type === 'dimension' || e.type === 'tolerance') && e.styleName) dimStyles.add(tableNameKey(e.styleName));
     if (e.type === 'insert') {
       if (!insideOwnLayerXref && e.attributeOverrides) {
         for (const ov of Object.values(e.attributeOverrides)) {
+          if (ov?.styleName) textStyles.add(tableNameKey(ov.styleName));
           if (ov?.layer) usedLayers.add(tableNameKey(ov.layer));
         }
       }
@@ -2181,6 +2179,25 @@ export function purgeDocument(
     }
   };
 
+  return { visitEntity, usedLayers, usedBlocksKey, blocks, textStyles, dimStyles };
+}
+
+/** PURGE: remove unused layers (except '0', current, and configured dimLayer) and unused blocks across Model, Paper Space, Traces, XREFs, Leaders & nested Blocks */
+export function purgeDocument(
+  doc: CadDocument,
+  filter?: { layers?: ReadonlySet<string>; blocks?: ReadonlySet<string> },
+): {
+  doc: CadDocument;
+  removedLayers: string[];
+  removedBlocks: string[];
+} {
+  const { visitEntity, usedLayers, usedBlocksKey } = entityTableReferences(doc);
+  usedLayers.add('0');
+  usedLayers.add(tableNameKey(doc.currentLayer));
+  const configuredDimLayer = doc.settings?.dimLayer?.trim();
+  if (configuredDimLayer && configuredDimLayer !== DIM_LAYER_CURRENT) {
+    usedLayers.add(tableNameKey(configuredDimLayer));
+  }
   for (const e of doc.entities) visitEntity(e);
   for (const layout of doc.layouts) {
     if (layout.paperEntities) {
@@ -2208,8 +2225,18 @@ export function purgeDocument(
     else removedBlocks.push(k);
   }
 
+  let purgedDoc: CadDocument = { ...doc, layers: nextLayers, blocks: nextBlocks };
+  if (removedLayers.length > 0) {
+    const removedKeys = new Set(removedLayers.map(tableNameKey));
+    purgedDoc = remapLayerReferences(
+      purgedDoc,
+      (name) => (removedKeys.has(tableNameKey(name)) ? null : undefined),
+      { includeEntities: false },
+    );
+  }
+
   return {
-    doc: { ...doc, layers: nextLayers, blocks: nextBlocks },
+    doc: purgedDoc,
     removedLayers,
     removedBlocks,
   };
@@ -2507,6 +2534,9 @@ export function linkedEntityIds(doc: CadDocument): Set<string> {
       for (const ref of [e.assocRef1, e.assocRef2, e.assocRef3]) if (ref) linked.add(ref.entityId);
     }
     if ('associativeIds' in e) for (const id of e.associativeIds ?? []) if (id) linked.add(id);
+    if ('associativeLoopGroups' in e) {
+      for (const g of e.associativeLoopGroups ?? []) if (g) for (const id of g) if (id) linked.add(id);
+    }
   }
   return linked;
 }

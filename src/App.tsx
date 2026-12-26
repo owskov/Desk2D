@@ -1,4 +1,5 @@
 import { progress, progressExport, progressPreview } from '@core/progressMetrics';
+import { PanelUndo, PanelUndoContext } from './components/panelUndo';
 import { classifyActiveCommandCtrlZ, hasInCommandUndoWork } from './engine/commandUndoGuard';
 import { DrawingVersions } from './components/DrawingVersions';
 import { openedDxfVersion, verifyDrawingSave } from '@export/verifyDrawingSave';
@@ -51,8 +52,10 @@ import {
 import { bboxCenter, bboxFromRect, bboxSize, DEG2RAD, isBBoxValid, Point2D } from '@geom/index';
 import {
   acquireInstanceWebLock,
+  adaptDrawingSizesToUnit,
   allocateUniqueTableHandle,
   applyAppUpdate,
+  applyUnitChange,
   DESK2D_CHANGELOG_URL_DA,
   DESK2D_CHANGELOG_URL_EN,
   openAllowedUpdateUrl,
@@ -174,7 +177,7 @@ import {
   dashCommandName,
   Layer,
   LAYER_HANDLE_PREFIX,
-  layerMerge,
+  layerDeleteToZero,
   restoreXrefLayerSnapshot,
   setAllXrefLayers,
   setXrefLayerProps,
@@ -465,6 +468,7 @@ import {
   handleCommandInput,
   handleCommandPoint,
   invalidateLengthenState,
+  commandEscapeSummary,
   escapeFirstPick,
   handleCommandStroke,
   startCommand,
@@ -474,6 +478,7 @@ import {
   syncCommandStateWithDoc,
   undoActiveCommand,
 } from './engine/commandRunner';
+import { nextEraseBuffer, restoreErased, type EraseBuffer } from './engine/eraseBuffer';
 import { pointStyleAfterHistoryStep } from './engine/pointStyleCommand';
 import { isAngleInputStep } from './engine/angleInput';
 import { createWireTablePlacementState, resolveInterruptingCommand } from './engine/symbolDomainCommands';
@@ -563,7 +568,7 @@ import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText
 import { languageUnavailableNotice, rememberLanguageForOffline, startupLanguageUnavailableNotice } from '@core/localeOffline';
 import { openReplacementsLine, pastedReplacementsLine, pasteNameCaseParts, type OpenReplacements } from '@core/openReplacements';
 import { blockClipOpenNote } from '@core/blockClip';
-import { addPastedTables } from '@core/pasteTables';
+import { addPastedTables, collectCopyTables } from '@core/pasteTables';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
@@ -593,7 +598,7 @@ import {
   triggerCliRibbonSpotlight,
 } from './components/commandLearningStore';
 import { V4StudioDialog, type V4StudioTab } from './components/V4Dialogs';
-import { CamStudioDialog } from './components/CamStudioDialog';
+import { CamStudioDialog, type CamStudioScope } from './components/CamStudioDialog';
 import { V5StudioDialog, type V5StudioTab } from './components/V5Dialogs';
 import { NestingDialog } from './components/NestingDialog';
 import { EngraveDialog } from './components/EngraveDialog';
@@ -665,6 +670,7 @@ const RELOAD_ALL_XREFS = '\u0000all-xrefs';
 const IMPORT_BANNER_DELAY_MS = 300;
 
 interface BeditTabSession {
+  historyId: symbol;
   blockName: string;
   savedDoc: CadDocument;
   basePoint: Point2D;
@@ -675,8 +681,7 @@ interface BeditTabSession {
   undoMarks: number[];
   undoControl: UndoControlMode;
   undoAuto: boolean;
-  lastErased: CadEntity[];
-  lastErasedConstraints: ParametricConstraint[];
+  lastErased: EraseBuffer | null;
   dirty: boolean;
 }
 
@@ -716,6 +721,12 @@ function trackSettling(ref: { current: Promise<unknown> | null }, run: Promise<u
   ref.current = tracked;
 }
 
+function withEraseBuffer(tab: DocTabState, lastErased: EraseBuffer | null): DocTabState {
+  return tab.beditSession
+    ? { ...tab, beditSession: { ...tab.beditSession, lastErased } }
+    : { ...tab, lastErased };
+}
+
 interface DocTabState {
   example?: boolean;
   tabId: string;
@@ -750,9 +761,7 @@ interface DocTabState {
   undoAuto: boolean;
   selectedIds: Set<string>;
   beditSession: BeditTabSession | null;
-  lastErased: CadEntity[];
-  lastErasedConstraints: ParametricConstraint[];
-  preIsolateLayers: Layer[] | null;
+  lastErased: EraseBuffer | null;
   compareOverlay: DwgCompareResult | null;
   /** Finished DWG Compare run shown in the non-blocking result panel (overlay = its filtered view). */
   compareSession?: CompareSession | null;
@@ -1079,9 +1088,7 @@ function makeFreshTab(
     undoAuto: true,
     selectedIds: new Set(),
     beditSession: null,
-    lastErased: [],
-    lastErasedConstraints: [],
-    preIsolateLayers: null,
+    lastErased: null,
     compareOverlay: null,
     lispCommands: startup.commands,
     lispEnv: startup.env,
@@ -1152,16 +1159,50 @@ function restoreFixedEntityGeometry(prev: CadEntity, next: CadEntity): CadEntity
   };
 }
 
-/** Recalculate live formulas on any TableEntity containing stored formula definitions. */
+/** Recalculate live formulas on any TableEntity containing stored or inline formula definitions. */
 function syncDocumentTableFormulas(doc: CadDocument): CadDocument {
-  let changed = false;
-  const nextEntities = doc.entities.map((e) => {
-    if (e.type !== 'table' || !e.formulas || Object.keys(e.formulas).length === 0) return e;
-    const evaled = evaluateTableFormulas(e);
-    if (evaled !== e) changed = true;
-    return evaled;
+  const evalOpts = doc.dimStyle?.decimalSeparator ? { decimalSeparator: doc.dimStyle.decimalSeparator } : undefined;
+  const syncList = (list: CadEntity[]): { list: CadEntity[]; changed: boolean } => {
+    let changed = false;
+    const next = list.map((e) => {
+      if (e.type !== 'table') return e;
+      const hasFormula =
+        (e.formulas && Object.keys(e.formulas).length > 0) ||
+        e.cells.some((row) => row.some((cell) => cell.trim().startsWith('=')));
+      if (!hasFormula) return e;
+      const evaled = evaluateTableFormulas(e, evalOpts);
+      if (evaled !== e) changed = true;
+      return evaled;
+    });
+    return { list: changed ? next : list, changed };
+  };
+
+  const modelRes = syncList(doc.entities);
+  let layoutsChanged = false;
+  const nextLayouts = doc.layouts.map((l) => {
+    if (!l.paperEntities?.length) return l;
+    const res = syncList(l.paperEntities);
+    if (!res.changed) return l;
+    layoutsChanged = true;
+    return { ...l, paperEntities: res.list };
   });
-  return changed ? { ...doc, entities: nextEntities } : doc;
+  let blocksChanged = false;
+  let nextBlocks = doc.blocks;
+  for (const [k, blk] of Object.entries(doc.blocks)) {
+    const res = syncList(blk.entities);
+    if (res.changed) {
+      if (!blocksChanged) nextBlocks = { ...doc.blocks };
+      blocksChanged = true;
+      nextBlocks[k] = { ...blk, entities: res.list };
+    }
+  }
+  if (!modelRes.changed && !layoutsChanged && !blocksChanged) return doc;
+  return {
+    ...doc,
+    entities: modelRes.list,
+    layouts: layoutsChanged ? nextLayouts : doc.layouts,
+    blocks: blocksChanged ? nextBlocks : doc.blocks,
+  };
 }
 
 /**
@@ -2131,6 +2172,7 @@ export const App: React.FC = () => {
   }, [uiLang]);
   const defaultsRef = useRef(defaults);
   defaultsRef.current = defaults;
+  const welcomeLoadedLangRef = useRef<AppLanguage | null>(null);
   const saveDefaults = useCallback((prefs: StartupPreferences) => {
     const saved = {...prefs, configured: true};
     saveStartupPreferences(saved);
@@ -2140,6 +2182,18 @@ export const App: React.FC = () => {
   const confirmWelcome = useCallback((prefs: StartupPreferences) => {
     saveDefaults({...prefs, welcomeConfirmed: true});
   }, [saveDefaults]);
+  // A language picked in Quick setup is shown once its texts are loaded. Closing the setup before then (Skip, Start
+  // drawing, Restore, Esc) keeps the choice: it is saved as soon as the texts arrive. Cancel drops it.
+  const welcomeLanguageRef = useRef<{ language: AppLanguage; keep: boolean } | null>(null);
+  const [welcomeLanguage, setWelcomeLanguage] = useState<AppLanguage | null>(null);
+  const keepWelcomeLanguage = useCallback(() => {
+    if (welcomeLanguageRef.current) welcomeLanguageRef.current.keep = true;
+    setWelcomeLanguage(null);
+  }, []);
+  const dropWelcomeLanguage = useCallback(() => {
+    welcomeLanguageRef.current = null;
+    setWelcomeLanguage(null);
+  }, []);
   const propsDockControls = useMemo(
     () =>
       buildDockHeaderControls('props', sidePanelLayout.props.side, panelPinned.props, uiLang, toggleSidePanelPin, swapSidePanelSide),
@@ -2251,6 +2305,15 @@ export const App: React.FC = () => {
     if (dialog === 'engrave' && engraveTabId === null) setEngraveTabId(currentTab.tabId);
     else if (dialog !== 'engrave' && !engraveParked && engraveTabId !== null) setEngraveTabId(null);
   }, [dialog, engraveParked, engraveTabId, currentTab.tabId]);
+  // Only a completed Studio-initiated DOGBONE returns to this job. Esc, switching
+  // tabs or starting a different command must not reopen an old job.
+  const dogboneReturn = useRef<{ tab: string; scope: CamStudioScope; ids: Set<string> } | null>(null);
+  const [camResume, setCamResume] = useState<CamStudioScope>();
+  useEffect(() => {
+    if ((activeCommand?.name !== 'DOGBONE' && !activeCommand?.pendingText?.startsWith('DOGBONE|')) ||
+        dogboneReturn.current?.tab !== currentTab.tabId) dogboneReturn.current = null;
+    if (dialog !== 'camStudio') setCamResume(undefined);
+  }, [activeCommand, currentTab.tabId, dialog]);
   const currentTabIdRef = useRef(currentTab.tabId);
   currentTabIdRef.current = currentTab.tabId;
   const doc = currentTab.doc;
@@ -3589,10 +3652,58 @@ export const App: React.FC = () => {
     [currentTab.tabId, uiLang],
   );
 
+  // Keep the dock's steps while a modal is on top. Persistent workspace tools (Layers, Properties,
+  // calculator, parameters and constraints) have no pending command and do not own drawing undo.
+  const { undoStack, redoStack } = currentTab.beditSession ?? currentTab;
+  const historyOwner = currentTab.beditSession?.historyId ?? currentTab.tabId;
+  const [, refreshHistory] = useState(0);
+  const openHistory = (name: string) =>
+    new PanelUndo(name, undoStack, redoStack, historyOwner, () => refreshHistory(n => n + 1));
+  // Keep the opening boundary and draft steps mounted, but suspend them on other drawings.
+  const dockHistory = useMemo(() => {
+    if (!toolPanel || toolPanel.id === 'calc') return null;
+    const name = toolPanel.id === 'array' && toolPanel.tab?.startsWith('edit:') ? 'ARRAYEDIT' : toolPanel.id.toUpperCase();
+    return openHistory(name);
+  }, [toolPanel]);
+  const modalHistory = useMemo(() => {
+    if (!dialog || ['parameters', 'constraints', 'help', 'feedback', 'update', 'saveAs', 'renameDrawing',
+      'batchExport', 'defaultApps', 'units'].includes(dialog)) return null;
+    return openHistory(dialog.toUpperCase());
+  }, [dialog]);
+  const dockUndo = dockHistory?.forOwner(historyOwner) ?? null;
+  const modalUndo = modalHistory?.forOwner(historyOwner) ?? null;
+  const panelUndo = modalUndo ?? dockUndo;
+  useLayoutEffect(() => {
+    dockUndo?.sync(undoStack, redoStack);
+    modalUndo?.sync(undoStack, redoStack);
+  }, [dockUndo, modalUndo, undoStack, redoStack]);
+
+  const panelTab = useRef(currentTab.tabId);
+  useLayoutEffect(() => {
+    if (panelTab.current === currentTab.tabId) return;
+    panelTab.current = currentTab.tabId;
+    if (toolPanel?.id === 'array') closeToolPanel();
+    if (dialog === 'mtext' || dialog === 'block' || dialog === 'hatch') setDialog(null);
+    setBlockCreateDraft(null);
+    setMtextDraft(null);
+    const plotPick = plotWindowReturnRef.current;
+    plotWindowReturnRef.current = null;
+    if (plotPick && plotPick.returnSpace !== 'model') {
+      // A window pick temporarily showed Model. Restore the original sheet on its own tab.
+      setTabs(prev => prev.map(tab => tab.tabId === plotPick.tabId && tab.doc.layouts.some(l => l.id === plotPick.returnSpace)
+        ? { ...tab, doc: { ...tab.doc, activeSpace: plotPick.returnSpace } }
+        : tab));
+    }
+    cliActions.current?.clear();
+  }, [currentTab.tabId, toolPanel, closeToolPanel, dialog, setTabs]);
+
   const runInCommandUndo = useCallback(
     (res: CommandActionResult, onOutcome?: (outcome: 'ok' | 'empty' | 'blocked_trace') => void) => {
       if (res.undoRedo !== 'undo') {
         setActiveCommand(res.nextState);
+        if (res.selection !== undefined) {
+          setSelectedIds(new Set(res.selection));
+        }
         if (res.logs && res.logs.length > 0) {
           appendLogs(res.logs);
         }
@@ -3642,17 +3753,34 @@ export const App: React.FC = () => {
 
   const handleUndo = useCallback(
     (skipActiveCheck?: unknown, onOutcome?: (outcome: 'ok' | 'empty' | 'blocked_trace') => void) => {
-      const skipActive = skipActiveCheck === true;
-    // Mid-command Ctrl+Z / Undo button:
-    // - Repeating commands (FILLET, CHAMFER, TRIM, EXTEND, OFFSET, COPY, LENGTHEN, DIMCONTINUE, ...) and
-    //   multi-point commands undo their last step/vertex and STAY in the command with the same options;
-    //   when nothing inside the command can be undone, stay with a short message without touching earlier work.
-    // - Other in-progress commands with placed points (e.g. MOVE after base point) OR open CLI questions/confirmations
-    //   (e.g. CONSTRAINT_RESOLVE, DELCONSTRAINT confirm, VALUE prompts) cancel cleanly WITHOUT undoing earlier work;
-    // - Idle step-0 non-repeating tools cancel and perform normal document undo.
-    if (activeCommand && skipActive) {
+    const skipActive = skipActiveCheck === true;
+    // A pick temporarily belongs to its panel. Undo returns to it, or removes the first
+    // plot corner before returning. Do not lose the saved paper space or the dialog draft.
+    if (!modalUndo && activeCommand?.name === 'UX_PICK') {
+      if (activeCommand.stepUndoStack?.length) {
+        runInCommandUndo(undoActiveCommand(activeCommand, doc, null, 0), onOutcome);
+      } else {
+        endUxPick(activeCommand.mode);
+        const name = activeCommand.mode?.split('-')[0].toUpperCase();
+        appendLogs([historyLine('{cmd}: Undid last step.', { cmd: name ?? 'PLOT' })]);
+        onOutcome?.('ok');
+      }
+      return;
+    }
+    if (panelUndo && (modalUndo || !activeCommand || skipActive)) {
+      const result = panelUndo.undo(undoStack, selectedIds);
+      if (result) {
+        if (result.selection && panelUndo.name === 'ARRAYEDIT') {
+          closeToolPanel();
+          runInCommandUndo({ ...result, nextState: startCommand('ARRAYEDIT', doc, new Set()).nextState }, onOutcome);
+        } else {
+          runInCommandUndo({ ...result, nextState: activeCommand }, onOutcome);
+        }
+        return;
+      }
+    } else if (activeCommand && skipActive) {
       clearAllCommands();
-    } else if (activeCommand && !skipActive) {
+    } else if (activeCommand) {
       const ctrlZAction = classifyActiveCommandCtrlZ(activeCommand);
       if (ctrlZAction === 'step_undo') {
         const pickTol = 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM);
@@ -3674,8 +3802,7 @@ export const App: React.FC = () => {
         appendLogs(['*Cancel*']);
         return;
       }
-      clearAllCommands();
-      appendLogs(['*Cancel*']);
+      return;
     }
 
     setCommandOutcome(null);
@@ -3686,6 +3813,7 @@ export const App: React.FC = () => {
         undoOutcome = 'ok';
         return tab;
       }
+      if (panelUndo && !panelUndo.canUndoDocument((tab.beditSession ?? tab).undoStack)) return tab;
       const applied = applyUndoOnTab(tab);
       undoOutcome = applied.outcome;
       poppedUndoLabel = applied.label;
@@ -3705,14 +3833,20 @@ export const App: React.FC = () => {
       }
       onOutcome?.(undoOutcome);
     });
-  }, [activeCommand, clearAllCommands, currentTab.tabId, doc, mutateTab, appendLogs, runInCommandUndo]);
+  }, [activeCommand, clearAllCommands, currentTab.tabId, doc, mutateTab, appendLogs, runInCommandUndo, endUxPick, panelUndo, modalUndo, undoStack, selectedIds, closeToolPanel]);
 
   const handleRedo = useCallback(
     (onOutcome?: (outcome: 'ok' | 'empty' | 'blocked_trace') => void) => {
       setCommandOutcome(null);
+      if (panelUndo?.redoDraft(redoStack, ids => setSelectedIds(new Set(ids)))) {
+        appendLogs(['REDO']);
+        onOutcome?.('ok');
+        return;
+      }
       let redoOutcome: 'ok' | 'empty' | 'blocked_trace' = 'empty';
       let redoneDoc: CadDocument | undefined;
     mutateTab((tab) => {
+      if (panelUndo && !panelUndo.canRedoDocument((tab.beditSession ?? tab).redoStack)) return tab;
       if (tab.beditSession) {
         if (tab.beditSession.redoStack.length === 0) return tab;
         const next = tab.beditSession.redoStack[tab.beditSession.redoStack.length - 1];
@@ -3841,7 +3975,7 @@ export const App: React.FC = () => {
       }
       onOutcome?.(redoOutcome);
     });
-  }, [mutateTab, appendLogs]);
+  }, [mutateTab, appendLogs, panelUndo, redoStack]);
 
   const setSelectedIds = useCallback(
     (ids: Set<string>) => {
@@ -5763,7 +5897,7 @@ export const App: React.FC = () => {
         if (info.doubled) appendLogs([`${cmd ? `${cmd}: ` : ''}${nestExportWarning(uiLang)}`]);
         return;
       }
-      const sheets = nestSheetsOnlyDoc(live.doc);
+      const sheets = nestSheetsOnlyDoc(live.doc, '_sheets', { forPlot: ext === 'pdf' });
       const written = await run(sheets);
       if (written !== false) appendLogs([nestSheetsExportedLog(typeof written === 'string' ? written : `${sheets.name}.${ext}`, info, uiLang)]);
     },
@@ -6282,8 +6416,11 @@ export const App: React.FC = () => {
       const selected = sources;
       let nestAnswers: NestBatchAnswer<BatchSource>[] = [];
       if (format !== 'f2d-zip') {
-        const resolved = await resolveNestBatchSources(selected, (s, info) =>
-          chooseNestExport(s.tabId, info, selected.length > 1 ? s.sourceFileName ?? s.doc.name : undefined));
+        const resolved = await resolveNestBatchSources(
+          selected,
+          (s, info) => chooseNestExport(s.tabId, info, selected.length > 1 ? s.sourceFileName ?? s.doc.name : undefined),
+          { forPlot: format === 'pdf-merged' || format === 'pdf-zip' },
+        );
         if (!resolved) return true;
         if (!batchSelectionIsCurrent(selected, tabsRef.current)) return false;
         sources = resolved.sources;
@@ -6352,7 +6489,7 @@ export const App: React.FC = () => {
           `${format.startsWith('pdf') ? 'EXPORTALLPDF' : 'BATCHEXPORT'}: Exported ${result.count} ${unitLabel} to "${result.fileName}" (${result.bytes.length} bytes).`,
           ...result.notices.slice(0, 3).map((n) => `${trBi('Batch export notice', 'Bemærkning ved batch-eksport', uiLang)}: ${batchNotice(n.replace(/\.+$/, ''), uiLang)}.`),
           ...nestAnswers.filter((a) => a.choice === 'sheets')
-            .map((a) => nestSheetsExportedLog(`${sanitizeDrawingBaseName(nestSheetsOnlyDoc(a.source.doc).name)}.${batchExt}`, a.info, uiLang)),
+            .map((a) => nestSheetsExportedLog(`${sanitizeDrawingBaseName(a.source.doc.name + '_sheets')}.${batchExt}`, a.info, uiLang)),
           ...nestAnswers.filter((a) => a.choice === 'whole' && a.info.doubled)
             .map((a) => `${a.source.sourceFileName ?? a.source.doc.name} · ${nestExportWarning(uiLang)}`),
         ]);
@@ -6445,6 +6582,7 @@ export const App: React.FC = () => {
   );
 
   const [fileNotice, setFileNotice] = useState<string | null>(null);
+  const unitStyleNoticeRef = useRef<{ notice: string; tabId: string; units: CadUnit } | null>(null);
   useEffect(() => {
     if (!editNotice) return;
     setFileNotice(editNotice);
@@ -6725,11 +6863,8 @@ export const App: React.FC = () => {
 
   const handleOops = useCallback(() => {
     // Isolate BEDIT erase buffer from main Model Space erase buffer so OOPS never leaks block entities into Model!
-    const erasedPool = currentTab.beditSession ? currentTab.beditSession.lastErased : currentTab.lastErased;
-    const erasedConsPool = currentTab.beditSession
-      ? currentTab.beditSession.lastErasedConstraints
-      : currentTab.lastErasedConstraints;
-    if (erasedPool.length === 0) {
+    const buffer = (currentTab.beditSession ?? currentTab).lastErased;
+    if (!buffer) {
       appendLogs([
         currentTab.beditSession
           ? 'OOPS: Nothing recently erased in this Block Editor session.'
@@ -6737,57 +6872,25 @@ export const App: React.FC = () => {
       ]);
       return;
     }
-    const existingIds = new Set(doc.entities.map((e) => e.id));
-    // Preserve original IDs when no collision exists so associative dims/hatches/constraints reconnect!
-    const restore = erasedPool.map((e) => cloneEntity(e, existingIds.has(e.id)));
-    mutateTab((tab) =>
-      tab.beditSession
-        ? { ...tab, beditSession: { ...tab.beditSession, lastErased: [], lastErasedConstraints: [] } }
-        : { ...tab, lastErased: [], lastErasedConstraints: [] },
-    );
-    let restoredConstraintCount = 0;
+    let log = '';
     commitDocChange(
       (d) => {
-        const nextEntities = [...d.entities, ...restore];
-        const allIds = new Set(nextEntities.map((e) => e.id));
-        const existingConIds = new Set((d.constraints ?? []).map((c) => c.id));
-        const eligibleCons = (erasedConsPool ?? []).filter(
-          (c) => !existingConIds.has(c.id) && c.entityIds.every((id) => allIds.has(id)),
-        );
-        if (eligibleCons.length === 0) return { ...d, entities: nextEntities };
-        // Restore constraints individually so one conflicting constraint never drops unrelated valid constraints!
-        let running: CadDocument = { ...d, entities: nextEntities };
-        let restoredCons = 0;
-        for (const c of eligibleCons) {
-          const trialDoc: CadDocument = { ...running, constraints: [...(running.constraints ?? []), c] };
-          const solved = solveConstraintsSafe(trialDoc, { scopeEntityIds: new Set(c.entityIds) });
-          if (!solved.rolledBack) {
-            running = trialDoc;
-            restoredCons++;
-          }
-        }
-        restoredConstraintCount = restoredCons;
-        return running;
+        const restored = restoreErased(d, buffer);
+        log = restored.log;
+        return restored.doc;
       },
       true,
       {
         onOutcome: (applied) => {
-          if (applied) {
-            appendLogs([
-              `OOPS: Restored ${restore.length} erased object(s)${
-                restoredConstraintCount > 0 ? ` and ${restoredConstraintCount} constraint(s)` : ''
-              }.`,
-            ]);
-          }
+          if (!applied) return;
+          mutateTab((tab) => (tab.beditSession ?? tab).lastErased === buffer ? withEraseBuffer(tab, null) : tab);
+          appendLogs([log]);
         },
       },
     );
-    // Like OOPS elsewhere, the objects come back unselected: a following ERASE must not take them away again.
   }, [
     currentTab.beditSession,
     currentTab.lastErased,
-    currentTab.lastErasedConstraints,
-    doc.entities,
     mutateTab,
     commitDocChange,
     appendLogs,
@@ -6824,6 +6927,7 @@ export const App: React.FC = () => {
         doc: editingDoc,
         selectedIds: new Set(),
         beditSession: {
+          historyId: Symbol(),
           blockName,
           savedDoc,
           basePoint: sess.basePoint,
@@ -6834,8 +6938,7 @@ export const App: React.FC = () => {
           undoMarks: [],
           undoControl: 'ALL',
           undoAuto: true,
-          lastErased: [],
-          lastErasedConstraints: [],
+          lastErased: null,
           dirty: false,
         },
       }));
@@ -7234,50 +7337,9 @@ export const App: React.FC = () => {
       appendLogs(['COPYCLIP: Block fields have unique names. Use Add Field to create another field.']);
       return;
     }
-    const neededBlocks: Record<string, BlockDefinition> = {};
-    const neededLayerNames = new Set<string>();
-    const collectBlocks = (list: CadEntity[]) => {
-      for (const e of list) {
-        neededLayerNames.add(e.layer);
-        if (e.type === 'insert' && doc.blocks[e.blockName] && !neededBlocks[e.blockName]) {
-          const blk = doc.blocks[e.blockName];
-          neededBlocks[e.blockName] = JSON.parse(JSON.stringify(blk));
-          collectBlocks(blk.entities);
-        }
-      }
-    };
-    collectBlocks(ents);
-    const neededLayers = doc.layers
-      .filter((l) => neededLayerNames.has(l.name))
-      .map((l) => ({ ...l }));
-    const neededStyleNames = new Set<string>();
-    const neededDimStyleNames = new Set<string>();
-    const collectStyles = (list: CadEntity[]) => {
-      for (const e of list) {
-        if ((e.type === 'text' || e.type === 'mtext') && e.styleName) {
-          neededStyleNames.add(e.styleName.toLowerCase());
-        }
-        if (e.type === 'dimension' && e.styleName) {
-          neededDimStyleNames.add(e.styleName.toLowerCase());
-        }
-        if (e.type === 'insert' && neededBlocks[e.blockName]) {
-          collectStyles(neededBlocks[e.blockName].entities);
-        }
-      }
-    };
-    collectStyles(ents);
-    const neededTextStyles = (doc.textStyles ?? [])
-      .filter((ts) => neededStyleNames.has(ts.name.toLowerCase()))
-      .map((ts) => ({ ...ts }));
-    const neededDimStyles = (doc.dimStyles ?? [])
-      .filter((ds) => neededDimStyleNames.has(ds.name.toLowerCase()))
-      .map((ds) => ({ ...ds }));
     setClipboard({
       entities: ents.map((e) => cloneEntity(e)),
-      blocks: neededBlocks,
-      layers: neededLayers,
-      textStyles: neededTextStyles,
-      dimStyles: neededDimStyles,
+      ...collectCopyTables(doc, ents),
       cutFromBedit: includesField ? fields : undefined,
       units: clipboardUnitsOf(doc.settings, currentTab.tabId),
       linetypes: clipboardLinetypesOf(doc.settings),
@@ -7313,14 +7375,8 @@ export const App: React.FC = () => {
     const rm = new Set(ents.map((e) => e.id));
     const erasedClones = ents.map((e) => cloneEntity(e));
     const erasedCons = (doc.constraints ?? []).filter((c) => c.entityIds.some((id) => rm.has(id)));
-    mutateTab((tab) =>
-      tab.beditSession
-        ? {
-            ...tab,
-            beditSession: { ...tab.beditSession, lastErased: erasedClones, lastErasedConstraints: erasedCons },
-          }
-        : { ...tab, lastErased: erasedClones, lastErasedConstraints: erasedCons },
-    );
+    const buffer = nextEraseBuffer(doc, null, { erasedEntities: erasedClones, erasedConstraints: erasedCons });
+    mutateTab((tab) => withEraseBuffer(tab, buffer));
     commitDocChange(
       (d) => pruneOrphanedConstraints({ ...d, entities: d.entities.filter((e) => !rm.has(e.id)) }),
       true,
@@ -7863,6 +7919,14 @@ export const App: React.FC = () => {
       suppressResume = false,
       onAccepted?: () => void,
     ) => {
+      const resume = (activeCommandRef.current?.name === 'DOGBONE' || !activeCommandRef.current) && res.nextState === null && res.selection
+        ? dogboneReturn.current : null;
+      const resumeStudio = () => {
+        if (!resume || currentTabIdRef.current !== resume.tab) return;
+        setSelectedIds(new Set([...resume.ids].map(id => res.joinedIds?.get(id) ?? id)));
+        setCamResume(resume.scope);
+        setDialog(current => current ?? 'camStudio');
+      };
       const hasUndoRedo = res.undoRedo === 'undo' || res.undoRedo === 'redo';
       if (res.undoRedo === 'undo' && res.nextState !== null) {
         runInCommandUndo(res, (outcome) => {
@@ -7892,21 +7956,7 @@ export const App: React.FC = () => {
       }
 
       if (!blockedByTrace && res.erasedEntities && res.erasedEntities.length > 0 && !doc.activeTraceId) {
-        // A later click in the same ERASE adds to what OOPS brings back; a new ERASE starts the buffer again.
-        const erasedNow = res.erasedEntities;
-        const erasedConsNow = res.erasedConstraints ?? [];
-        const join = <T extends { id: string }>(earlier: readonly T[], now: readonly T[]): T[] => {
-          const ids = new Set(now.map((x) => x.id));
-          return [...earlier.filter((x) => !ids.has(x.id)), ...now];
-        };
-        mutateTab((tab) => {
-          const pool = tab.beditSession ?? tab;
-          const lastErased = res.appendErased ? join(pool.lastErased, erasedNow) : erasedNow;
-          const lastErasedConstraints = res.appendErased ? join(pool.lastErasedConstraints, erasedConsNow) : erasedConsNow;
-          return tab.beditSession
-            ? { ...tab, beditSession: { ...tab.beditSession, lastErased, lastErasedConstraints } }
-            : { ...tab, lastErased, lastErasedConstraints };
-        });
+        mutateTab((tab) => withEraseBuffer(tab, nextEraseBuffer(doc, (tab.beditSession ?? tab).lastErased, res)));
       }
 
       const windowZoom = typeof res.zoomAction === 'object' && 'window' in res.zoomAction ? res.zoomAction : undefined;
@@ -7965,6 +8015,7 @@ export const App: React.FC = () => {
               }
             }
             if (pendingSelection) setSelectedIds(pendingSelection);
+            if (applied && !rejected) resumeStudio();
             if (pendingLogs) appendLogs(pendingLogs);
             const dimLayerShown = (() => {
               const o = res.outcome;
@@ -8012,6 +8063,7 @@ export const App: React.FC = () => {
         }
         if (!blockedByTrace && res.selection) {
           setSelectedIds(res.selection);
+          resumeStudio();
         }
         if (!blockedByTrace && res.logs) {
           appendLogs(res.logs);
@@ -8203,14 +8255,14 @@ export const App: React.FC = () => {
         appendLogs([`MEASUREGEOM (Quick Measure): ${nextVal ? 'ON — hover cursor inside geometry for live distances.' : 'OFF.'}`]);
       } else if (res.exportAction === 'layUniso') {
         const isTrace = Boolean(doc.activeTraceId);
-        if (currentTab.preIsolateLayers) {
-          const prevByName = new Map(currentTab.preIsolateLayers.map((l) => [l.name.toLowerCase(), l]));
-          mutateTab((tab) => ({ ...tab, preIsolateLayers: null }));
+        const savedLayers = doc.preIsolateLayers;
+        if (savedLayers) {
+          const prevByName = new Map(savedLayers.map((l) => [l.name.toLowerCase(), l]));
           // Restore prior layer visibility/freeze (and lock outside TRACE) while PRESERVING any layers created during isolation!
-          const savedLayers = currentTab.preIsolateLayers;
           commitDocChange(
             (d) => restoreXrefLayerSnapshot({
               ...d,
+              preIsolateLayers: undefined,
               layers: d.layers.map((l) => {
                 const saved = prevByName.get(l.name.toLowerCase());
                 return saved
@@ -8227,7 +8279,7 @@ export const App: React.FC = () => {
           );
           appendLogs(['LAYUNISO: Restored layers to pre-isolation state (preserving new layers).']);
         } else {
-          commitDocChange((d) => setAllXrefLayers({ ...d, layers: d.layers.map((l) => ({ ...l, visible: true })) }, { visible: true }), !isTrace);
+          commitDocChange((d) => setAllXrefLayers({ ...d, preIsolateLayers: undefined, layers: d.layers.map((l) => ({ ...l, visible: true })) }, { visible: true }), !isTrace);
           appendLogs(['LAYUNISO: All layers turned On.']);
         }
       }
@@ -8304,7 +8356,6 @@ export const App: React.FC = () => {
       pasteClipboardPayload,
       currentTab.tabId,
       quickMeasureActive,
-      currentTab.preIsolateLayers,
       openModal,
       openPropsPanel,
       openLayersPanel,
@@ -8542,11 +8593,6 @@ export const App: React.FC = () => {
         }
       }
 
-      // Only snapshot preIsolateLayers if not already isolated (so double LAYISO keeps original visibility!)
-      if (resolved === 'LAYISO' && !currentTab.preIsolateLayers) {
-        mutateTab((tab) => ({ ...tab, preIsolateLayers: [...tab.doc.layers.map((l) => ({ ...l })), ...xrefLayerSnapshot(tab.doc)] }));
-      }
-
       if (resolved === 'BSAVE') {
         recordUsageCommand(resolved, effectiveSource);
         handleSaveBedit();
@@ -8744,6 +8790,11 @@ export const App: React.FC = () => {
         }
         return;
       }
+      if (resolved === 'UNDO' && (panelUndo || (activeCommand && activeCommand.name !== 'UNDO'))) {
+        // Counted UNDO and Back must not bypass the panel boundary either.
+        handleUndo();
+        return;
+      }
       if (resolved === 'UNDO') {
         if (strippedTokens[0] === 'U' && strippedTokens.length === 1) {
           appendLogs(['> U']);
@@ -8829,6 +8880,7 @@ export const App: React.FC = () => {
       updateUndoMeta,
       applyInteractiveUndoOption,
       handleUndo,
+      panelUndo,
       doc,
       selectedIds,
       mutateTab,
@@ -8879,6 +8931,10 @@ export const App: React.FC = () => {
         (activeCommand?.name === 'PLACEBLOCK' || (activeCommand?.name === PLACE_ENTITIES_CMD && Boolean(activeCommand.placeStamp)))
       ) {
         placeInstantKeyRef.current = null;
+        return;
+      }
+      if (activeCommand?.name === 'UX_PICK' && trimmed.toUpperCase() === 'U') {
+        handleUndo();
         return;
       }
       if (activeCommand) {
@@ -9369,6 +9425,7 @@ export const App: React.FC = () => {
               step: 1,
               points: [worldPt],
               basePoint: worldPt,
+              stepUndoStack: [{ prevState: activeCommand, undoLog: 'PLOT: First corner cleared.' }],
               prompt: trUi('PLOT WINDOW: Click opposite corner (Esc to cancel):', uiLang),
             });
             return;
@@ -9538,14 +9595,11 @@ export const App: React.FC = () => {
         }
         const back = sheetCommandCancelResult(activeCommand);
         if (back) commitDocChange(back.docPatch, false);
+        const doneSummary = commandEscapeSummary(activeCommand);
         appendLogs(
           back
             ? ['*Cancel*', back.log]
-            : [activeCommand.name === 'PLACEBLOCK' && activeCommand.step > 0
-              ? `PLACEBLOCK: Done (${activeCommand.step} placed).`
-              : activeCommand.name === PLACE_ENTITIES_CMD && (activeCommand.placeStamp?.placed ?? 0) > 0
-                ? `${activeCommand.pendingText ?? 'PLACE'}: Done — copies placed: ${activeCommand.placeStamp!.placed}.`
-                : '*Cancel*'],
+            : [doneSummary ?? '*Cancel*'],
         );
       }
     } else if (toolPanel?.id === 'array') {
@@ -9604,18 +9658,8 @@ export const App: React.FC = () => {
     const rm = new Set(erased.map((e) => e.id));
     const erasedClones = erased.map((e) => cloneEntity(e));
     const erasedCons = (doc.constraints ?? []).filter((c) => c.entityIds.some((id) => rm.has(id)));
-    mutateTab((tab) =>
-      tab.beditSession
-        ? {
-            ...tab,
-            beditSession: {
-              ...tab.beditSession,
-              lastErased: erasedClones,
-              lastErasedConstraints: erasedCons,
-            },
-          }
-        : { ...tab, lastErased: erasedClones, lastErasedConstraints: erasedCons },
-    );
+    const buffer = nextEraseBuffer(doc, null, { erasedEntities: erasedClones, erasedConstraints: erasedCons });
+    mutateTab((tab) => withEraseBuffer(tab, buffer));
     commitDocChange(
       (d) => pruneOrphanedConstraints({ ...d, entities: d.entities.filter((e) => !rm.has(e.id)) }),
       true,
@@ -11291,7 +11335,10 @@ export const App: React.FC = () => {
       });
       clearAllCommands();
       // Restoring from the start card answers it like Skip: the chosen language stays, nothing else changes.
-      if (welcome && !welcome.manual) saveDefaults({ ...defaults, language: welcome.draft.language });
+      if (welcome && !welcome.manual) {
+        keepWelcomeLanguage();
+        saveDefaults({ ...defaults, language: welcome.draft.language });
+      }
       setRecoveryView('closed');
       setRecoveryStatus(null);
 
@@ -11326,7 +11373,7 @@ export const App: React.FC = () => {
       setRecoveryBusy(false);
     }
   }, [tabs, initialTabId, defaultDrawingFormat, uiLang, buildWindowAutosavePayload, clearAllCommands, appendLogs, welcome, defaults,
-    saveDefaults, recoveryRowsList, refreshRecoveryQueue]);
+    saveDefaults, keepWelcomeLanguage, recoveryRowsList, refreshRecoveryQueue]);
 
   /** Discard one drawing for good (the user confirmed it on the card). The rest of its copy stays recoverable. */
   const discardRecoveryRow = useCallback(async (row: RecoveryRow<AnyRecoverableAutosave>) => {
@@ -11379,16 +11426,28 @@ export const App: React.FC = () => {
 
   // Settings & Layer updaters
   const updateSettings = useCallback(
-    (patch: Partial<DrawingSettings>) => {
+    (patch: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean }) => {
+      let promptUnits: CadUnit | null = null;
+      const changedUnit = patch.units !== undefined && patch.units !== doc.settings.units;
       commitDocChange((d) => {
-        // Units CHANGED by the user (Options / Units dialog): import-time unit provenance no longer applies.
-        if (patch.units === undefined || patch.units === d.settings.units) return { ...d, settings: { ...d.settings, ...patch } };
-        const { unsupportedSourceUnits: _u, unsupportedSourceUnitsCode: _c, importUnitsNote: _n, ...rest } = d.settings;
-        const { unsupportedSourceUnits: _pu, unsupportedSourceUnitsCode: _pc, importUnitsNote: _pn, ...cleanPatch } = patch;
-        return { ...d, settings: { ...rest, ...cleanPatch } };
-      }, false);
+        const res = applyUnitChange(d, patch, opts);
+        if (res.needsStylePrompt && patch.units) {
+          promptUnits = patch.units;
+        }
+        return res.doc;
+      }, changedUnit);
+      if (promptUnits) {
+        const targetUnit = promptUnits as CadUnit;
+        const msg = trFmt(
+          'Units set to {units}. Existing dimensions were kept unchanged.',
+          { units: targetUnit },
+          uiLang,
+        );
+        unitStyleNoticeRef.current = { notice: msg, tabId: currentTab.tabId, units: targetUnit };
+        setFileNotice(msg);
+      }
     },
-    [commitDocChange],
+    [commitDocChange, currentTab.tabId, doc.settings.units, uiLang],
   );
 
   const updateOsnap = useCallback(
@@ -11463,6 +11522,30 @@ export const App: React.FC = () => {
       // Docked parametric panels are non-modal: canvas shortcuts (Ctrl+Z, Enter, Delete, F-keys, CLI typing) keep
       // working while they are open; Escape cancels an active command first and closes the panel otherwise.
       const dockedPanelOpen = dialog === 'parameters' || dialog === 'constraints';
+      const control = e.target instanceof HTMLElement ? e.target : null;
+      const numberField = control instanceof HTMLInputElement && control.hasAttribute('data-number-input');
+      const inPanel = modalUndo || (dockUndo && control?.closest('.tool-dock'));
+      const shortcut = (e.ctrlKey || e.metaKey) && !e.altKey;
+      const undoKey = shortcut && !e.shiftKey && k === 'z';
+      const redoKey = shortcut && (k === 'y' || (k === 'z' && e.shiftKey));
+      const plainU = !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && k === 'u';
+      // Native list type-ahead owns U, even when a mouse click would otherwise route it to the CLI.
+      if (plainU && control instanceof HTMLSelectElement && (modalUndo || control.closest('.tool-dock'))) return;
+      const textField = control?.isContentEditable || control?.matches(
+        'textarea, input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=button])',
+      );
+      if (inPanel && (numberField || (modalUndo && !textField)) &&
+          (undoKey || redoKey || (plainU && (numberField || !(control instanceof HTMLInputElement))))) {
+        e.preventDefault();
+        // NumberInput holds its own formatted draft while focused. Release it before restoring the step.
+        if (numberField) {
+          control.blur();
+          requestAnimationFrame(() => { if (control.isConnected && document.activeElement === document.body) control.focus({ preventScroll: true }); });
+        }
+        if (redoKey) handleRedo();
+        else handleUndo();
+        return;
+      }
       if (dialog && !dockedPanelOpen) {
         if (e.key === 'Escape') {
           // Feedback with typed input asks "Discard your feedback?" first; Esc on that question keeps editing.
@@ -11470,29 +11553,12 @@ export const App: React.FC = () => {
             e.preventDefault();
             return;
           }
+          if (dialog === 'block') setBlockCreateDraft(null);
+          if (dialog === 'mtext') setMtextDraft(null);
           setDialog(null);
           setDialogTab(undefined);
           setRenameTabId(null);
           return;
-        }
-        // CNC / CAM Studio edits the drawing in place (Apply Kerf, Re-apply step 3, Move border): let Ctrl+Z/Y undo
-        // those drawing edits directly while the studio is open whenever focus is not in a text/number input.
-        if (dialog === 'camStudio' && (e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y')) {
-          const tgt = e.target instanceof Element ? (e.target as HTMLElement) : null;
-          const inEditable = Boolean(
-            tgt &&
-              (tgt.tagName === 'TEXTAREA' ||
-                tgt.isContentEditable ||
-                (tgt.tagName === 'INPUT' &&
-                  !['checkbox', 'radio', 'color', 'range', 'file', 'button', 'submit', 'reset', 'image'].includes(
-                    ((tgt as HTMLInputElement).type || 'text').toLowerCase(),
-                  ))),
-          );
-          if (!inEditable) {
-            e.preventDefault();
-            if (k === 'y' || e.shiftKey) handleRedo();
-            else handleUndo();
-          }
         }
         return;
       }
@@ -11865,6 +11931,8 @@ export const App: React.FC = () => {
     appendLogs,
     handleUndo,
     handleRedo,
+    modalUndo,
+    dockUndo,
     handleNewBlankDrawing,
     handleSaveProject,
     handleOpenSaveAs,
@@ -12105,11 +12173,12 @@ export const App: React.FC = () => {
 
   const activeTrace = doc.activeTraceId ? doc.traces?.find((t) => t.id === doc.activeTraceId) ?? null : null;
   const canUndo =
+    !!panelUndo || activeCommand?.name === 'UX_PICK' ||
     (currentTab.beditSession ? currentTab.beditSession.undoStack.length > 0 : currentTab.undoStack.length > 0) ||
     Boolean(activeCommand && hasInCommandUndoWork(activeCommand));
-  const canRedo = currentTab.beditSession
-    ? currentTab.beditSession.redoStack.length > 0
-    : currentTab.redoStack.length > 0;
+  const canRedo = panelUndo
+    ? panelUndo.canRedoDraft(redoStack) || panelUndo.canRedoDocument(redoStack)
+    : redoStack.length > 0;
 
   // Post-commit test probe registration & revision bumps (100% dead-code-eliminated in production builds!)
   useLayoutEffect(() => {
@@ -12280,33 +12349,69 @@ export const App: React.FC = () => {
       {svgDialog}
       {welcome && showingWelcome && (
         <QuickSetup usageCounterEnabled={usageCounterEnabled} onDisableUsage={() => handleUpdateUsageCounterEnabled(false)}
-          value={welcome.draft} manual={welcome.manual} onChange={draft => {
+          value={welcome.draft} manual={welcome.manual} languageChoice={welcomeLanguage} onChange={draft => {
             // A language from the list is shown once it is loaded, like Settings (handleSelectLanguage).
             const language = draft.language;
-            if (language === welcome.draft.language || isAppLanguageLoaded(language)) return setWelcome({...welcome, draft});
+            if (language === welcome.draft.language || isAppLanguageLoaded(language)) {
+              dropWelcomeLanguage();
+              if (language !== welcome.draft.language) welcomeLoadedLangRef.current = language;
+              return setWelcome({...welcome, draft});
+            }
             setWelcome({...welcome, draft: {...draft, language: welcome.draft.language}});
+            if (welcomeLanguageRef.current?.language === language) return;
+            welcomeLanguageRef.current = { language, keep: false };
+            setWelcomeLanguage(language);
             void loadAppLanguage(language).then((loaded) => {
+              const pending = welcomeLanguageRef.current;
+              if (pending?.language !== language) return; // another language or Cancel came first
+              welcomeLanguageRef.current = null;
+              setWelcomeLanguage(null);
               if (!loaded) return setFileNotice(languageUnavailableNotice(language, uiLang));
-              setWelcome((w) => w && {...w, draft: {...w.draft, language}});
               rememberLanguageForOffline(language);
+              if (!pending.keep) {
+                welcomeLoadedLangRef.current = language;
+                return setWelcome((w) => w && {...w, draft: {...w.draft, language}});
+              }
+              welcomeLoadedLangRef.current = null;
+              const saved = { ...defaultsRef.current, language, configured: true };
+              saveStartupPreferences(saved);
+              setDefaults(saved);
             });
           }}
           recovery={recoveryInWelcome ? recoveryPanel() : undefined}
-          onSkip={() => { progress('setup_skip'); laterRecovery(); saveDefaults({ ...defaults, language: welcome.draft.language }); }}
+          onSkip={() => {
+            progress('setup_skip');
+            laterRecovery();
+            keepWelcomeLanguage();
+            const lang = welcomeLoadedLangRef.current ?? welcome.draft.language;
+            welcomeLoadedLangRef.current = null;
+            saveDefaults({ ...defaults, language: lang });
+          }}
           onDismiss={() => {
             laterRecovery();
-            if (welcome.manual) return setWelcome(null);
+            if (welcome.manual) {
+              dropWelcomeLanguage();
+              welcomeLoadedLangRef.current = null;
+              return setWelcome(null);
+            }
+            keepWelcomeLanguage();
             // Escape and continuing into the drawing keep only the language, just like Skip.
             // Statistics choices are applied by their own controls, never by closing the dialog.
-            if (welcome.draft.language !== defaults.language) {
-              return saveDefaults({ ...defaults, language: welcome.draft.language });
+            const lang = welcomeLoadedLangRef.current ?? welcome.draft.language;
+            welcomeLoadedLangRef.current = null;
+            if (lang !== defaults.language) {
+              return saveDefaults({ ...defaults, language: lang });
             }
             if (defaults.configured) setWelcome(null);
             else saveDefaults(defaults);
           }}
           onAccept={() => {
-            const {draft, manual} = welcome;
+            const lang = welcomeLoadedLangRef.current ?? welcome.draft.language;
+            const draft = { ...welcome.draft, language: lang };
+            const manual = welcome.manual;
+            welcomeLoadedLangRef.current = null;
             laterRecovery();
+            keepWelcomeLanguage();
             progress('setup_done');
             progress(isStartupSampleDrawing(draft.drawing) ? 'sample' : 'blank');
             confirmWelcome(draft);
@@ -13284,20 +13389,18 @@ export const App: React.FC = () => {
                 appendLogs(['TRACE mode active: exit Trace before deleting layers from the base drawing.']);
                 return;
               }
-              commitDocChange((d) => layerMerge(d, name, '0'), true);
+              commitDocChange((d) => layerDeleteToZero(d, name), true);
               appendLogs([
                 `Deleted layer "${name}" (all entities moved to layer 0).`,
                 ...(xrefHasLayer(doc, name) ? [historyLine(XREF_LAYER_UNCHANGED_NOTE, { cmd: 'LAYER', layer: name })] : []),
               ]);
             }}
             onIsolateLayer={(name) => {
-              if (!currentTab.preIsolateLayers) {
-                mutateTab((tab) => ({ ...tab, preIsolateLayers: [...tab.doc.layers.map((l) => ({ ...l })), ...xrefLayerSnapshot(tab.doc)] }));
-              }
               // As LAYISO: the Xref layers (`x|A`) are turned off too (xref-lag-i-laglisten-01).
               commitDocChange(
                 (d) => setAllXrefLayers({
                   ...d,
+                  preIsolateLayers: d.preIsolateLayers ?? [...d.layers.map((l) => ({ ...l })), ...xrefLayerSnapshot(d)],
                   currentLayer: name,
                   layers: d.layers.map((l) => ({ ...l, visible: l.name === name })),
                 }, { visible: false }),
@@ -13306,10 +13409,10 @@ export const App: React.FC = () => {
               appendLogs([`Isolated layer "${name}". (Use LAYUNISO to restore.)`]);
             }}
             onShowAllLayers={() => {
-              mutateTab((tab) => ({ ...tab, preIsolateLayers: null }));
               commitDocChange(
                 (d) => setAllXrefLayers({
                   ...d,
+                  preIsolateLayers: undefined,
                   layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })),
                 }, { visible: true, frozen: false }),
                 !doc.activeTraceId,
@@ -13330,6 +13433,7 @@ export const App: React.FC = () => {
         {/* Keep calculator entries in this window while its dock is closed. */}
         <QuickCalcPanel drawingUnit={doc.settings.units} open={toolPanel?.id === 'calc'} uiLang={uiLang} onClose={closeToolPanel} />
         {toolPanel && toolPanel.id !== 'calc' && (
+          <PanelUndoContext.Provider value={dockUndo}>
           <ToolDockHost
             panel={toolPanel}
             doc={doc}
@@ -13437,6 +13541,7 @@ export const App: React.FC = () => {
             onUxOverlayChange={setUxOverlay}
             onPublishOutcome={(out) => publishOutcome(out, doc)}
           />
+          </PanelUndoContext.Provider>
         )}
 
         {scriptConsole.open && (
@@ -13683,6 +13788,16 @@ export const App: React.FC = () => {
                           void exportNestSheetsDxf();
                         }}>{nestExportSheetsLabel(uiLang)}</button>
                     )}
+                    {fileNotice === unitStyleNoticeRef.current?.notice && unitStyleNoticeRef.current.tabId === currentTab.tabId && (
+                      <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-adapt-unit-sizes"
+                        onClick={() => {
+                          const target = unitStyleNoticeRef.current?.units ?? currentTab.doc.settings.units;
+                          unitStyleNoticeRef.current = null;
+                          setFileNotice(null);
+                          commitDocChange((d) => adaptDrawingSizesToUnit(d, target), true);
+                          appendLogs([trFmt('UNITS: Matched dimension style, text height and grid to {units}.', { units: target }, uiLang)]);
+                        }}>{trFmt('Match sizes to {units}', { units: unitStyleNoticeRef.current.units }, uiLang)}</button>
+                    )}
                     {fileNotice === nothingToPrintNotice.current && (
                       <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-open-layers"
                         onClick={() => {
@@ -13799,6 +13914,7 @@ export const App: React.FC = () => {
       )}
 
       {/* Modal Dialogs */}
+      <PanelUndoContext.Provider value={modalUndo}>
       <Dialogs
         dialog={dialog}
         dialogTab={dialogTab}
@@ -14415,8 +14531,8 @@ export const App: React.FC = () => {
         onApplyFileAssociations={applyFileAssociations}
         onOpenWindowsDefaultApps={openWindowsDefaultApps}
         onUpdateSuppressDefaultAppPrompt={handleUpdateSuppressDefaultAppPrompt}
-        onUpdateSettings={(patch) => {
-          updateSettings(patch);
+        onUpdateSettings={(patch, opts) => {
+          updateSettings(patch, opts);
           if (patch.units && patch.units !== doc.settings.units) {
             appendLogs([`${trUi("Units", uiLang)} ${doc.settings.units} → ${patch.units}. ${trUi("Changing units does not scale geometry.", uiLang)}`]);
           }
@@ -14514,6 +14630,7 @@ export const App: React.FC = () => {
       )}
       {dialog === 'camStudio' && (
         <CamStudioDialog
+          key={currentTab.tabId}
           doc={doc}
           uiLang={uiLang}
           selectedIds={selectedIds}
@@ -14537,7 +14654,9 @@ export const App: React.FC = () => {
             void downloadBlobWithUsage(new Blob([content as BlobPart], { type: mime }), fileName, fileName, 'camStudio');
             appendLogs([`Exported "${fileName}".`]);
           }}
-          onRunCommand={(cmd, scopeIds) => {
+          resumeScope={camResume}
+          onRunCommand={(cmd, scopeIds, resume) => {
+            if (resume) dogboneReturn.current = { tab: currentTab.tabId, scope: resume, ids: new Set(selectedIds) };
             // The Studio's own scope (selection or whole drawing) becomes the canvas command's noun-first scope
             if (!scopeIds) return runCommandByName(cmd);
             const scope = new Set(scopeIds);
@@ -14849,6 +14968,7 @@ export const App: React.FC = () => {
           }}
         />
       )}
+      </PanelUndoContext.Provider>
       <NewTemplateMenu
         open={templateMenuState.open}
         anchorRect={templateMenuState.anchorRect}

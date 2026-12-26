@@ -170,7 +170,7 @@ export function resolveNestRemnant(doc: CadDocument, pickedId: string): NestRemn
   return {
     ok: true,
     pickedId,
-    contour: { outer: picked.outer, holes, curvePad },
+    contour: { outer: picked.outer, holes, curvePad, sourceEntityIds },
     sourceEntityIds,
     holeCount: holes.length,
     width,

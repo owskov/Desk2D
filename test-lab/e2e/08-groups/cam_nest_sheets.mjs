@@ -363,6 +363,7 @@ export default {
         assert(await page.getByTestId('cam-scope-selection').isChecked(), 'the studio starts on the selection');
         const note = await originNote();
         assert(/2 sheets/.test(note) && /2 files/.test(note), `the note says the selection is on 2 sheets: "${note}"`);
+        await page.getByTestId('cam-confirm-tool-depth').check();
         const out = await download('cam-export-gcode');
         const files = filesOf(out);
         assert(files.length === 2, `2 programs for a selection on 2 sheets: ${out.name}`);
@@ -400,6 +401,7 @@ export default {
         await openCam();
         const note = await originNote();
         assert(/drawing's coordinates/i.test(note) && /1 file/.test(note), `note without a nest: "${note}"`);
+        await page.getByTestId('cam-confirm-tool-depth').check();
         const out = await download('cam-export-gcode');
         assert(/\.nc$/.test(out.name) && !/sheet/.test(out.name), `one .nc file as before: ${out.name}`);
         const g = readGcode(out.bytes.toString('utf8'));
