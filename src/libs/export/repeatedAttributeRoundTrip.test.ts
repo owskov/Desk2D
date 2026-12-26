@@ -238,6 +238,32 @@ describe('block attributes through open, show, edit, save and reopen', () => {
     expect(attribCount(writeDxf(pDoc))).toBe(3 + 2); // + the copy inside OUTER
   });
 
+  it('ATTSYNC keeps an imported EXTRA value sharing a constant tag without creating a second ATTRIB', () => {
+    const doc = openDxf(dxf(header,
+      [[0, 'SECTION'], [2, 'BLOCKS'],
+        ...block('SYM', attdef('EXTRA', 'fixed', 0, 10, 2), attdef('ID', 'new', 0, 20)), [0, 'ENDSEC']],
+      [[0, 'SECTION'], [2, 'ENTITIES'],
+        ...insert('SYM', 10, 0, [attrib('EXTRA', 'keep', 10, 30)]), ...insert('SYM', 50, 0, []), [0, 'ENDSEC']],
+    ));
+    const [original] = inserts(doc.entities);
+    expect(original.attributes).toEqual({ EXTRA: 'keep' });
+    expect(syncInsertAttributes(original, doc.blocks.SYM, ['EXTRA']).attributes).toEqual({ ID: 'new' });
+    const synced = syncBlockAttributes(doc, 'SYM');
+    for (const result of [synced, viaDxf(synced)]) {
+      const [a, b] = inserts(result.entities);
+      expect(a.attributes).toEqual({ ID: 'new', EXTRA: 'keep' });
+      expect(b.attributes).toEqual({ ID: 'new' });
+      expect(shown(result)['model:SYM#0'].map(r => r.slice(1))).toEqual([
+        ['fixed', 10, 10], ['new', 10, 20], ['keep', 10, 30],
+      ]);
+      expect(shown(result)['model:SYM#1'].map(r => r[1])).toEqual(['fixed', 'new']);
+      const bom = buildBom(result, { blockNames: new Set(['SYM']) });
+      expect(bom.rows.map(r => [r.values['attr:EXTRA'], r.values.qty]).sort()).toEqual([['fixed', 1], ['keep', 1]]);
+      expect(attribCount(writeDxf(result))).toBe(3);
+      expect(planAttributeSync(result, ['SYM'])).toEqual([]);
+    }
+  });
+
   it('ATTSYNC gives a copy every field except the constant one and keeps the second key', () => {
     const [twin] = inserts(opened.entities, 'TWIN');
     expect(syncInsertAttributes(twin, opened.blocks.TWIN).attributes).toEqual({ POS: 'left', [POS2]: 'right' });

@@ -238,7 +238,8 @@ export function syncInsertAttributes(entity: InsertEntity, blk: BlockDefinition,
       const removed = removedTags?.some(
         (r) => r === key || (!r.includes('\u0001') && r === tag && !defKeys.some((d) => d.def.tag === tag)),
       );
-      if (!defKeys.some((d) => d.key === key) && !removed) nextAttrs[key] = value;
+      // Constants have no per-copy value. An imported ATTRIB with that name still belongs to the copy.
+      if (!Object.hasOwn(nextAttrs, key) && !removed) nextAttrs[key] = value;
     }
   }
   const next: InsertEntity = { ...cloneEntity(entity), attributes: nextAttrs };
