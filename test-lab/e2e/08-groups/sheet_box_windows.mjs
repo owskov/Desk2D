@@ -68,7 +68,11 @@ export default {
         assert.ok(await expand.evaluate(e => e === document.activeElement));
         assert.equal(await maximize.getAttribute('aria-pressed'), 'true');
         await art.hover();
+        // Wheel delivery is asynchronous. Observe the zoom before the next step
+        // temporarily removes the SVG by entering an invalid width.
+        const fitted = box ? await art.evaluate(e => e.viewBox.baseVal.width) : 0;
         await page.mouse.wheel(0, -120);
+        if (box) await page.waitForFunction(w => document.querySelector('.fbox-preview svg')?.viewBox.baseVal.width < w, fitted);
         await settled();
       }
       await ctx.recordStep('Working drawing', 'Annotate > Working Drawing', 'Create and review a zoomed sheet', async () => {
