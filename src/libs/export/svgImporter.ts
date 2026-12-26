@@ -697,7 +697,7 @@ function svgViewport(svgAttrs: Record<string, string> | null, dpi: number): View
       v.pageHeightMm = physH.mm;
     } else if (physW && physW.mm > 0) {
       v.userToMmX = v.userToMmY = physW.mm / v.vbW;
-      v.viewportHeightMm = physH?.hasPhysicalUnit ? v.vbH * v.userToMmY : physH?.mm ?? 0;
+      v.viewportHeightMm = v.vbH * v.userToMmY;
       v.pageWidthMm = physW.mm;
       v.pageHeightMm = v.viewportHeightMm;
     } else if (physH && physH.mm > 0) {
@@ -714,7 +714,7 @@ function svgViewport(svgAttrs: Record<string, string> | null, dpi: number): View
     // Without a viewBox one user unit is one px; width/height only set the page.
     v.vbW = physW?.units ?? 0;
     v.vbH = physH?.units ?? 0;
-    v.viewportHeightMm = v.vbH * v.userToMmY;
+    v.viewportHeightMm = physH?.hasPhysicalUnit ? v.vbH * v.userToMmY : physH?.mm ?? 0;
     v.pageWidthMm = physW?.mm ?? 0;
     v.pageHeightMm = physH?.mm ?? 0;
   }

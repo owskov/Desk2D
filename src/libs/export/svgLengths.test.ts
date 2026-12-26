@@ -17,6 +17,11 @@ const read = (content: string, page = 'viewBox="0 0 200 100"') =>
   importSvgToCadDocument(`<svg ${page}>${content}</svg>`, 'lengths', { scale: 1 });
 
 describe('SVG local units', () => {
+  it('derives the missing page height from the viewBox when only width is given', () => {
+    const r = importSvgToCadDocument('<svg width="200mm" viewBox="0 0 100 50"><line x2="50%" y2="50%"/></svg>');
+    expect(r.doc.entities[0]).toMatchObject({ p1: { x: 0, y: 100 }, p2: { x: 100, y: 50 } });
+  });
+
   it('keeps the previous placement of unitless files, including unscaled nested viewBoxes and text offsets', () => {
     const r = read(`<svg viewBox="0 0 40 20"><line x2="30" y2="10"/></svg>
       <text x="12" y="13" dx="2" dy="4">A<tspan dx="5">B</tspan><tspan x="12" dx="4" dy="10">C</tspan></text>`);
