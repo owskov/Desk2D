@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { parseDxf } from '../dxf/parser';
+import { writeDxf } from '../dxf/writer';
 import type { CadDocument, CadEntity } from '@core/types';
 import {
   detectDrawingScale,
@@ -56,13 +58,13 @@ describe('detectPdfPageScale', () => {
 describe('detectDrawingScale', () => {
   it.each([
     [['SCALE 1:50'], 50],
-    [['1:50'], 50],
+    [['SCALE', '1:50'], 50],
     [['M 1:100'], 100],
     [['M1:20'], 20],
     [['Målestok 1:200'], 200],
     [['Scale: 1:50 @ A3'], 50],
     [['MASSSTAB 1 : 25'], 25],
-    [['1:2,5'], 2.5],
+    [['Målestok 1:2,5'], 2.5],
     [['ÉCHELLE 1:500'], 500],
     [['SCALE 1:50', 'M 1:50'], 50],
   ])('suggests a common scale it is sure of: %j', (lines, scale) => {
@@ -76,20 +78,73 @@ describe('detectDrawingScale', () => {
     [['Printed 1:50 PM']],
     [['kl. 1:50']],
     [['1:50:30']],
-    [['1:50.5']],
-    [['1:10000']],
-    [['1:7']],
     [['Page 1 of 2']],
-  ])('never reads a clock time or an uncommon ratio as a scale: %j', (lines) => {
+  ])('never reads a clock time as a scale: %j', (lines) => {
     expect(detectDrawingScale(lines)).toMatchObject({ status: 'none', suggestion: 1 });
   });
 
-  it('suggests 1:1 and says so when the page has several scales', () => {
-    expect(detectDrawingScale(['PLAN 1:50', 'DETAIL A 1:20'])).toEqual({ status: 'several', suggestion: 1, found: [50, 20] });
+  it.each([
+    ['Scale', 'fall', 'slope'], ['Målestok', 'hældning', 'fald'], ['Maßstab', 'Gefälle', 'Steigung'],
+    ['Escala', 'pendiente', 'rampa'], ['Échelle', 'pente', 'rampe'], ['Scala', 'pendenza', 'rampa'],
+    ['Schaal', 'helling', 'afschot'], ['Målestokk', 'stigning', 'fall'], ['Skala', 'spadek', 'nachylenie'],
+    ['Escala', 'inclinação', 'declive'], ['Skala', 'lutning', 'stigning'], ['Ölçek', 'eğim', 'rampa'],
+    ['比例尺', '坡度', '坡道'],
+  ])('%s takes precedence over unrelated ratios in either order', (label, slope, ramp) => {
+    for (const other of [[slope + ' 1:50'], ['1:50 ' + ramp], [slope, '1:50'], ['1:50', ramp]]) {
+      expect(detectDrawingScale(other).status).not.toBe('found');
+      const scale = label + ' 1:40';
+      for (const lines of [[scale, ...other], [...other, scale], [scale + '  ' + other.join(' ')]]) {
+        expect(detectDrawingScale(lines)).toEqual({ status: 'found', suggestion: 40, found: [40] });
+      }
+    }
   });
 
-  it('suggests 1:1 and says so when a ratio stands inside other text', () => {
-    expect(detectDrawingScale(['Mix 1:5 cement and sand'])).toEqual({ status: 'uncertain', suggestion: 1, found: [5] });
+  it.each([
+    [['SCALE 1:33', 'Detail A 1:5', 'Detail B SCALE 1:10'], 33],
+    [['Mørtel 1:3', 'Målestok 1:7,5'], 7.5],
+    [['比例尺：1：48', '坡度 1:20'], 48],
+    [['SCALE 1/4" = 1\'-0"', 'SLOPE 1:20'], 48],
+    [['FALL 1:50   SCALE 1:40'], 40],
+    [['SCALE 1:40', 'Detail A', 'Scale 1:5'], 40],
+    [['SCALE 1:40', 'Detail A', 'Scale', '1:5'], 40],
+    [['SCALE 1:40', '1:50', 'RAMPE'], 40],
+    [['SCALE 1:40', 'FALL', '1:50'], 40],
+    [['SCALE', '1:40', 'FALL', '1:50'], 40],
+  ])('reads an explicitly labelled scale: %j', (lines, suggestion) => {
+    expect(detectDrawingScale(lines)).toEqual({ status: 'found', suggestion, found: [suggestion] });
+  });
+
+  it.each(['1:50', '1:7', '1:2,5', '1:10000', 'PLAN 1:50', '1:50 @ A3', 'UPSCALE 1:50'])('requires a choice for %s', (ratio) => {
+    expect(detectDrawingScale([ratio])).toMatchObject({ status: 'uncertain', suggestion: 1 });
+  });
+
+  it.each(['Scale 1:50 / 1:20', 'SCALE 1:50   SCALE 1:20'])('reports competing scales: %s', (line) => {
+    expect(detectDrawingScale([line])).toEqual({ status: 'several', suggestion: 1, found: [50, 20] });
+  });
+
+  it('keeps pages separate and preserves the stated length through DXF on rotated and unrotated sheets', async () => {
+    const sheets = [['SCALE 1:40', 'FALL 1:50', '4000 mm'], ['SCALE 1:48', 'SLOPE 1:20', '4800 mm'], ['SCALE 1:50'], []];
+    const pdf = buildPdf(sheets.map((labels, i) => ({
+      rotate: ([undefined, 90, 180, 270] as const)[i],
+      content: ['20 20 m 303.464567 20 l S', ...labels.map((s, j) => 'BT /F1 10 Tf 40 ' + (80 + 20 * j) + ' Td (' + s + ') Tj ET')].join('\n'),
+    })));
+    for (const [i, factor] of [40, 48, 50, 1].entries()) {
+      const reading = await detectPdfPageScale(pdf, i + 1);
+      expect(reading).toMatchObject({ status: i === 3 ? 'none' : 'found', suggestion: factor });
+      const { doc } = await importPdfToCadDocument(pdf, 'line.pdf', { pages: [i + 1], scaleFactor: reading.suggestion });
+      expect(longest(parseDxf(writeDxf(doc)))).toBeCloseTo(100 * factor, 2);
+    }
+    expect(await detectPdfPageScale(pdf, [1, 2])).toMatchObject({ status: 'several', suggestion: 1, found: [40, 48] });
+  });
+
+  it('does not pair distant fields just because they are consecutive in the stream', async () => {
+    const pdf = buildPdf([{ content: 'BT /F1 10 Tf 20 60 Td (SCALE) Tj ET BT /F1 10 Tf 700 60 Td (1:50) Tj ET' }]);
+    expect(await detectPdfPageScale(pdf, 1)).toMatchObject({ status: 'uncertain', suggestion: 1 });
+  });
+
+  it('does not pair a label with a ratio on another page', async () => {
+    const pdf = buildPdf(['SCALE', '1:50'].map((s) => ({ content: 'BT /F1 10 Tf 40 60 Td (' + s + ') Tj ET' })));
+    expect(await detectPdfPageScale(pdf, [1, 2])).toMatchObject({ status: 'uncertain', suggestion: 1 });
   });
 });
 
