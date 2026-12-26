@@ -197,7 +197,8 @@ export default {
         assert(/ritaglio/i.test(why) && !/looks like|remnant sheet/i.test(why), `the reason is in Italian: ${why}`);
         await page.getByTestId('nest-prep-nest-on-remnant').click();
         await page.waitForFunction(() => document.querySelector('[data-testid="nest-source-remnant"]')?.getAttribute('aria-pressed') === 'true', null, { timeout: 8000 });
-        await page.waitForFunction(() => [...document.querySelectorAll('.col-status .nest-status-pill')].some((p) => p.textContent !== '…'), null, { timeout: 15000 });
+        // Wait for the remnant run itself (the bar does not fit on the remnant), not the stock-sheet preview before it.
+        await page.waitForFunction(() => [...document.querySelectorAll('.col-status .nest-status-pill')].some((p) => /Non posizionato|Troppo grande/.test(p.textContent || '')), null, { timeout: 15000 });
         await waitRaf(page);
         const boxes = await page.locator('[data-testid="nest-part-row"]').evaluateAll((trs) =>
           trs.map((r) => {
@@ -219,6 +220,9 @@ export default {
         const clipped = await page.locator('[data-testid="nest-part-row"] .nest-part-sub .nest-tag').evaluateAll((tags) =>
           tags.filter((t) => { const sub = t.closest('.nest-part-sub').getBoundingClientRect(); const r = t.getBoundingClientRect(); return r.right > sub.right + 0.5 || r.bottom > sub.bottom + 0.5; }).map((t) => t.textContent));
         assert(clipped.length === 0, `no tag is cut off beside the size: ${JSON.stringify(clipped)}`);
+        const cutChips = await page.locator('[data-testid="nest-sheet-part-chip"] .nest-sheet-part-name').evaluateAll((ns) =>
+          ns.filter((n) => n.scrollWidth > n.clientWidth + 1).map((n) => n.textContent));
+        assert(cutChips.length === 0, `no chip name is cut in Italian: ${JSON.stringify(cutChips)}`);
         await closeNesting();
         await page.evaluate(() => localStorage.setItem('desk2d_ui_language_v1', 'en'));
         return `reason in Italian; statuses ${boxes.map((b) => b.text).join(' / ')} inside their column`;
@@ -254,9 +258,30 @@ export default {
         assert(fromTab.length >= 3, `the other tab's parts come in with their file on a line of its own: ${JSON.stringify(rows)}`);
         assert(fromTab.every((r) => !r.name.includes(longName)), `the name line holds the part's own name: ${JSON.stringify(fromTab)}`);
         assert(rows.every((r) => !r.nameCut && !r.dimsCut), `no part name or size is cut at 1366 × 768: ${JSON.stringify(rows.filter((r) => r.nameCut || r.dimsCut))}`);
+        // User Test core-pladerest-01 R3: a chip name was cut ("1 Loc…"), and one sheet's chips were hidden under the totals
+        // when a part was not placed. A 650 × 400 sheet holds every part but the 700 mm bars.
+        await page.getByTestId('nest-sheet-w').fill('650');
+        await page.getByTestId('nest-sheet-h').fill('400');
+        await page.getByTestId('nest-sheet-h').press('Tab');
+        await page.waitForFunction(() => document.querySelectorAll('[data-testid="nest-sheet-overview"] .nest-ov-unplaced-chip').length > 0, null, { timeout: 20000 });
+        await page.waitForSelector('[data-testid="nest-sheet-part-chip"]', { timeout: 20000 });
+        await waitRaf(page);
+        const ov = await page.evaluate(() => {
+          const scroll = document.querySelector('[data-testid="nest-sheet-parts"]');
+          const sheets = scroll ? scroll.querySelectorAll('tbody tr').length : 0;
+          const cut = [...document.querySelectorAll('[data-testid="nest-sheet-part-chip"] .nest-sheet-part-name')]
+            .filter((n) => n.scrollWidth > n.clientWidth + 1)
+            .map((n) => n.textContent);
+          const unplaced = document.querySelectorAll('[data-testid="nest-sheet-overview"] .nest-ov-unplaced-chip').length;
+          const capped = sheets === 1 && !!scroll && getComputedStyle(scroll).maxHeight !== 'none';
+          return { sheets, unplaced, capped, hidden: sheets === 1 && !!scroll && scroll.scrollHeight > scroll.clientHeight + 1, cut };
+        });
+        assert(ov.sheets === 1 && ov.unplaced > 0, `the check runs on one sheet with an unplaced part: ${JSON.stringify(ov)}`);
+        assert(!ov.hidden && !ov.capped, `one sheet's chips are all in view, not capped or scrolled away: ${JSON.stringify(ov)}`);
+        assert(ov.cut.length === 0, `no chip name is cut: ${JSON.stringify(ov.cut)}`);
         await closeNesting();
         await page.setViewportSize({ width: 1440, height: 900 });
-        return `${fromTab.length} parts from the other tab: ${fromTab.map((r) => r.name.replace(/^#\d+/, '').trim()).join(', ')}`;
+        return `overview ${JSON.stringify(ov)}; ${fromTab.length} parts from the other tab: ${fromTab.map((r) => r.name.replace(/^#\d+/, '').trim()).join(', ')}`;
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

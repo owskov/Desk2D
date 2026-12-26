@@ -1914,13 +1914,28 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const overviewLabelMaps = useMemo(() => {
     const displayLabelByPartId = new Map<string, string>();
     const partNameByPartId = new Map<string, string>();
+    // What a chip under "Parts on sheet" shows: the short name, as in the parts list (the full label is its tooltip).
+    const chipNameByPartId = new Map<string, string>();
     for (const p of previewSnapshot?.extractedParts ?? composite.parts) {
-      displayLabelByPartId.set(p.id, getEffectivePartLabel(p));
+      const shown = getEffectivePartLabel(p);
+      displayLabelByPartId.set(p.id, shown);
       const sn = getEffectiveShortName(p);
       if (sn) partNameByPartId.set(p.id, sn);
+      const meta = composite.partMetaById.get(p.id);
+      chipNameByPartId.set(
+        p.id,
+        sn ??
+          nestPartRowLabel({
+            shown,
+            raw: p.label,
+            custom: Boolean(partCustomNames[p.id]?.trim()),
+            sourceName: meta && meta.sourceKind !== 'drawing' ? meta.sourceName : undefined,
+            partWord: __tr('Part', 'nestPart'),
+          }).name,
+      );
     }
-    return { displayLabelByPartId, partNameByPartId };
-  }, [composite.parts, getEffectivePartLabel, getEffectiveShortName, previewSnapshot?.extractedParts]);
+    return { displayLabelByPartId, partNameByPartId, chipNameByPartId };
+  }, [composite.parts, composite.partMetaById, getEffectivePartLabel, getEffectiveShortName, partCustomNames, previewSnapshot?.extractedParts]);
 
   const sheetOverview = useMemo(() => {
     if (!previewResult) return null;
@@ -4692,7 +4707,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             {/* Sheet Overview: grouped identical sheets, material totals & unplaced parts */}
             {previewResult && sheetOverview && (sheetOverview.rows.length > 0 || sheetOverview.unplacedParts.length > 0) && (
               <div
-                className={`nest-sheet-overview${sheetOverview.rows.length <= 1 && sheetOverview.unplacedParts.length === 0 ? ' single-sheet' : ''}`}
+                className={`nest-sheet-overview${sheetOverview.rows.length <= 1 ? ' single-sheet' : ''}`}
                 data-testid="nest-sheet-overview"
                 aria-label={__tr('Sheet overview', 'nestOverview')}
               >
@@ -4787,7 +4802,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                       >
                                         <span className="nest-sheet-part-dot" aria-hidden="true" />
                                         {entry.partNumber > 0 && <span className="nest-ov-part-num">#{entry.partNumber}</span>}
-                                        <span className="nest-sheet-part-name">{entry.label}</span>
+                                        <span className="nest-sheet-part-name">{overviewLabelMaps.chipNameByPartId.get(entry.partId) ?? entry.label}</span>
                                         <strong className="nest-sheet-part-qty">×{entry.countPerSheet}</strong>
                                       </span>
                                     );
