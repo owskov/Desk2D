@@ -1250,7 +1250,8 @@
         "Kjør alltid ny G-code tørt over platen (hevet Z) før første ekte kutt, og kontroller nullpunkt, mating og spindelhastighet for materialet ditt.",
         "G-kode skrives i mm (G21) for metriske tegninger og i tommer (G20) for tommetegninger, med en styringssikker kommentar øverst med verktøy, diameter, skjæredybde, antall gjennomganger og enhet. Uten radiuskompensering i styringen freses lukkede konturer alltid i fast medfresingsretning (ytterkontur med klokken, hull mot klokken; motfresing når høyrekompensering velges) uten å endre tegningen.",
         "Rekkefølgen er viktig: rydd → hjørneavlastning (dogbone) → snittbredde → G-code. Hjørneavlastning lagt til etter snittbreddetrinnet gjør snittbreddebanene utdaterte (Studio blokkerer eksport til du kjører snittbredde på nytt); G-code før snittbredde skjærer delene en halv snittbredde for små.",
-        "Etter 2D-nesting får hver plate sin egen fil med X0 Y0 i platens nedre venstre hjørne; flere filer kommer i én ZIP. Eksporten advarer om åpne baneender og baner som freseren ville skåret to ganger."
+        "Etter 2D-nesting får hver plate sin egen fil med X0 Y0 i platens nedre venstre hjørne; flere filer kommer i én ZIP. Eksporten advarer om åpne baneender og baner som freseren ville skåret to ganger.",
+        "DXF- og SVG-skjærefiler og platefilene etter 2D-nesting følger samme regel som G-koden: Er en kontur eller verktøyet endret etter snittbreddetrinnet, også med 0,01 mm, lagres ikke filen, og meldingen har ett klikk som beregner banene på nytt."
       ]
     },
     "v5-studio-production-tools": {

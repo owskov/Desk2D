@@ -10927,5 +10927,15 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} blokker kan ikke skjæres direkte — spreng dem (EXPLODE) eller velg løse konturer.",
   "1 marking object on layer {v1} is left out": "1 merkeobjekt på lag {v1} er utelatt",
   "{v0} marking objects on layer {v1} are left out": "{v0} merkeobjekter på lag {v1} er utelatt",
-  "{v0} (select only marking to cut it).": "{v0} (velg kun merking for å skjære den)."
+  "{v0} (select only marking to cut it).": "{v0} (velg kun merking for å skjære den).",
+  "Make the toolpaths again for {v0} {v1}": "Beregn banene på nytt for {v0} {v1}",
+  "Not saved: 1 kerf toolpath is out of date. Its outline changed after the toolpath was made, so the file would cut the old path. Make the toolpaths again, then save the file.": "Ikke lagret: 1 snittbredde-verktøybane er utdatert. Konturen ble endret etter at banen ble laget, så filen ville skjære den gamle banen. Beregn banene på nytt, og lagre deretter filen.",
+  "Not saved: {v0} kerf toolpaths are out of date. Their outlines changed after the toolpaths were made, so the file would cut the old paths. Make the toolpaths again, then save the file.": "Ikke lagret: {v0} snittbredde-verktøybaner er utdatert. Konturene ble endret etter at banene ble laget, så filen ville skjære de gamle banene. Beregn banene på nytt, og lagre deretter filen.",
+  "Make the toolpaths again": "Beregn banene på nytt",
+  "cmd.history::KERFCOMP: {made} {removed}": "KERFCOMP: {made} {removed}",
+  "cmd.history::KERFCOMP: {made}": "KERFCOMP: {made}",
+  "cmd.history::Made 1 out-of-date kerf toolpath again for its outline as it is now.": "Beregnet 1 utdatert snittbredde-verktøybane på nytt for konturen slik den er nå.",
+  "cmd.history::Made {count} out-of-date kerf toolpaths again for their outlines as they are now.": "Beregnet {count} utdaterte snittbredde-verktøybaner på nytt for konturene slik de er nå.",
+  "cmd.history::Removed 1 toolpath whose outline is gone or too narrow for the cutter.": "Fjernet 1 bane der konturen er borte eller for smal for verktøyet.",
+  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "Fjernet {count} baner der konturene er borte eller for smale for verktøyet."
 }

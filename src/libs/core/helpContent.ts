@@ -869,6 +869,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'G-code is written in mm (G21) for metric drawings and in inches (G20) for inch drawings, with a controller-safe header comment at the top listing the tool, diameter, cut depth, pass count and unit. Without controller radius compensation, closed contours always cut in fixed climb-milling direction (clockwise outer profiles, counter-clockwise inner holes; conventional when right-side compensation is selected) without changing the drawing.',
       'Order matters: clean → dog-bones → kerf → G-code. Dog-bones added after the kerf step make the kerf toolpaths out of date (Studio blocks export until you apply the kerf again); G-code before the kerf cuts parts half a kerf too small.',
       'After 2D Nesting each sheet gets its own file with X0 Y0 at the lower-left corner of the sheet; several files come in one ZIP. The export warns about open path ends and paths the bit would cut twice.',
+      'DXF and SVG cut files and the sheet files after 2D Nesting follow the same rule as the G-code: if an outline or the cutter changed after the kerf step, even by 0.01 mm, the file is not saved, and the message offers one click to make the toolpaths again.',
     ],
     relatedCommands: ['GEOMDOCTOR', 'DOGBONE', 'KERFCOMP', 'GCODEOUT', 'CUTLIST', 'NEST'],
   },

@@ -1225,7 +1225,8 @@
         "Haz siempre una prueba en vacío del G-code nuevo por encima del tablero (Z elevada) antes del primer corte real, y verifica el cero de pieza, el avance y la velocidad de husillo para tu material.",
         "El G-code se escribe en mm (G21) para dibujos métricos y en pulgadas (G20) para dibujos en pulgadas, con un comentario seguro para el control al inicio indicando herramienta, diámetro, profundidad, pasadas y unidad. Sin compensación de radio en el control, los contornos cerrados siempre se fresan en dirección fija en concordancia (exterior horario, agujero antihorario; en oposición al elegir compensación a la derecha) sin modificar el dibujo.",
         "El orden importa: limpiar → dogbones → ancho de corte → G-code. Añadir alivios Dogbone después del paso de ancho de corte deja obsoletas las trayectorias (el estudio bloquea la exportación hasta recalcular el ancho de corte); generar G-code antes de compensar corta las piezas medio ancho de corte más pequeñas.",
-        "Tras el Anidado 2D, cada chapa tiene su propio archivo con X0 Y0 en la esquina inferior izquierda de la chapa; varios archivos llegan en un ZIP. La exportación avisa de extremos de trayectoria abiertos y de trayectorias que la fresa cortaría dos veces."
+        "Tras el Anidado 2D, cada chapa tiene su propio archivo con X0 Y0 en la esquina inferior izquierda de la chapa; varios archivos llegan en un ZIP. La exportación avisa de extremos de trayectoria abiertos y de trayectorias que la fresa cortaría dos veces.",
+        "Los archivos de corte DXF y SVG y los archivos de chapa después del anidado 2D siguen la misma regla que el G-code: si un contorno o la herramienta cambió después del paso de ancho de corte, aunque sea 0,01 mm, el archivo no se guarda y el mensaje ofrece un clic para volver a calcular las trayectorias."
       ]
     },
     "v5-studio-production-tools": {

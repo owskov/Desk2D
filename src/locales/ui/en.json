@@ -10927,5 +10927,15 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.",
   "1 marking object on layer {v1} is left out": "1 marking object on layer {v1} is left out",
   "{v0} marking objects on layer {v1} are left out": "{v0} marking objects on layer {v1} are left out",
-  "{v0} (select only marking to cut it).": "{v0} (select only marking to cut it)."
+  "{v0} (select only marking to cut it).": "{v0} (select only marking to cut it).",
+  "Make the toolpaths again for {v0} {v1}": "Make the toolpaths again for {v0} {v1}",
+  "Not saved: 1 kerf toolpath is out of date. Its outline changed after the toolpath was made, so the file would cut the old path. Make the toolpaths again, then save the file.": "Not saved: 1 kerf toolpath is out of date. Its outline changed after the toolpath was made, so the file would cut the old path. Make the toolpaths again, then save the file.",
+  "Not saved: {v0} kerf toolpaths are out of date. Their outlines changed after the toolpaths were made, so the file would cut the old paths. Make the toolpaths again, then save the file.": "Not saved: {v0} kerf toolpaths are out of date. Their outlines changed after the toolpaths were made, so the file would cut the old paths. Make the toolpaths again, then save the file.",
+  "Make the toolpaths again": "Make the toolpaths again",
+  "cmd.history::KERFCOMP: {made} {removed}": "KERFCOMP: {made} {removed}",
+  "cmd.history::KERFCOMP: {made}": "KERFCOMP: {made}",
+  "cmd.history::Made 1 out-of-date kerf toolpath again for its outline as it is now.": "Made 1 out-of-date kerf toolpath again for its outline as it is now.",
+  "cmd.history::Made {count} out-of-date kerf toolpaths again for their outlines as they are now.": "Made {count} out-of-date kerf toolpaths again for their outlines as they are now.",
+  "cmd.history::Removed 1 toolpath whose outline is gone or too narrow for the cutter.": "Removed 1 toolpath whose outline is gone or too narrow for the cutter.",
+  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "Removed {count} toolpaths whose outlines are gone or too narrow for the cutter."
 }

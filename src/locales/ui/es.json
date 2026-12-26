@@ -10927,5 +10927,15 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} bloques no se pueden cortar directamente — descomponerlos (EXPLODE) o seleccionar contornos sueltos.",
   "1 marking object on layer {v1} is left out": "Se omite 1 objeto de marcado en la capa {v1}",
   "{v0} marking objects on layer {v1} are left out": "Se omiten {v0} objetos de marcado en la capa {v1}",
-  "{v0} (select only marking to cut it).": "{v0} (seleccione solo el marcado para cortarlo)."
+  "{v0} (select only marking to cut it).": "{v0} (seleccione solo el marcado para cortarlo).",
+  "Make the toolpaths again for {v0} {v1}": "Volver a calcular las trayectorias para {v0} {v1}",
+  "Not saved: 1 kerf toolpath is out of date. Its outline changed after the toolpath was made, so the file would cut the old path. Make the toolpaths again, then save the file.": "No se ha guardado: 1 trayectoria de ancho de corte está desactualizada. El contorno cambió después de crear la trayectoria, así que el archivo cortaría la trayectoria antigua. Vuelva a calcular las trayectorias y luego guarde el archivo.",
+  "Not saved: {v0} kerf toolpaths are out of date. Their outlines changed after the toolpaths were made, so the file would cut the old paths. Make the toolpaths again, then save the file.": "No se ha guardado: {v0} trayectorias de ancho de corte están desactualizadas. Los contornos cambiaron después de crear las trayectorias, así que el archivo cortaría las trayectorias antiguas. Vuelva a calcular las trayectorias y luego guarde el archivo.",
+  "Make the toolpaths again": "Volver a calcular las trayectorias",
+  "cmd.history::KERFCOMP: {made} {removed}": "KERFCOMP: {made} {removed}",
+  "cmd.history::KERFCOMP: {made}": "KERFCOMP: {made}",
+  "cmd.history::Made 1 out-of-date kerf toolpath again for its outline as it is now.": "Se volvió a calcular 1 trayectoria de ancho de corte desactualizada para su contorno actual.",
+  "cmd.history::Made {count} out-of-date kerf toolpaths again for their outlines as they are now.": "Se volvieron a calcular {count} trayectorias de ancho de corte desactualizadas para sus contornos actuales.",
+  "cmd.history::Removed 1 toolpath whose outline is gone or too narrow for the cutter.": "Se eliminó 1 trayectoria cuyo contorno ya no existe o es demasiado estrecho para la herramienta.",
+  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "Se eliminaron {count} trayectorias cuyos contornos ya no existen o son demasiado estrechos para la herramienta."
 }

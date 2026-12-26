@@ -1216,7 +1216,8 @@
         "Zawsze najpierw wykonaj próbny przejazd nowego G-code nad materiałem (uniesiona oś Z) przed pierwszym cięciem i sprawdź punkt zerowy, posuw oraz obroty wrzeciona dla swojego materiału.",
         "G-code zapisywany jest w mm (G21) dla rysunków metrycznych i w calach (G20) dla rysunków calowych, z bezpiecznym dla sterownika komentarzem na początku pliku zawierającym narzędzie, średnicę, głębokość cięcia, liczbę przejść i jednostkę. Bez kompensacji promienia w sterowniku zamknięte kontury zawsze frezowane są w stałym kierunku współbieżnym (kontur zewnętrzny zgodnie z ruchem wskazówek zegara, otwór przeciwnie; przeciwbieżnie po wybraniu kompensacji prawostronnej) bez zmiany rysunku.",
         "Kolejność ma znaczenie: czyszczenie → podcięcia narożników → szerokość cięcia → G-code. Podcięcia dodane po kompensacji szerokości cięcia dezaktualizują ścieżki (Studio blokuje eksport do ponownego wyliczenia kompensacji); G-code wygenerowany przed kompensacją wytnie części mniejsze o połowę szerokości cięcia.",
-        "Po Nesting 2D każdy arkusz dostaje własny plik z X0 Y0 w lewym dolnym narożniku arkusza; kilka plików trafia do jednego ZIP. Eksport ostrzega przed otwartymi końcami ścieżek i ścieżkami, które frez przeciąłby dwa razy."
+        "Po Nesting 2D każdy arkusz dostaje własny plik z X0 Y0 w lewym dolnym narożniku arkusza; kilka plików trafia do jednego ZIP. Eksport ostrzega przed otwartymi końcami ścieżek i ścieżkami, które frez przeciąłby dwa razy.",
+        "Pliki cięcia DXF i SVG oraz pliki arkuszy po nestingu 2D podlegają tej samej zasadzie co G-code: jeśli kontur lub narzędzie zmieniło się po kroku szerokości cięcia, nawet o 0,01 mm, plik nie zostanie zapisany, a komunikat oferuje jedno kliknięcie, które ponownie tworzy ścieżki."
       ]
     },
     "v5-studio-production-tools": {

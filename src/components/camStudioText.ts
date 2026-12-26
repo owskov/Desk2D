@@ -274,6 +274,10 @@ export const camKerfLayerHintText = (layer: string, lang: AppLanguage) =>
 export const camReapplyForBitText = (dia: number, units: string, lang: AppLanguage) =>
   f('Re-apply step 3 for the Ø{v0} {v1} bit', { v0: dia, v1: units }, lang);
 
+/** One click in step 3: make the out-of-date toolpaths again for the cutter chosen now. */
+export const camReapplyForKerfText = (kerf: number, units: string, lang: AppLanguage) =>
+  f('Make the toolpaths again for {v0} {v1}', { v0: kerf, v1: units }, lang);
+
 export const camNoKerfOnTheLineText = (onTheLine: string, lang: AppLanguage) =>
   f('No kerf toolpaths: the bit would {v0}.', { v0: onTheLine }, lang);
 
