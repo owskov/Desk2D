@@ -10932,7 +10932,7 @@
   "e.g. S235JR, 3 mm": "bijv. S235JR, 3 mm",
   "e.g. A": "bijv. A",
   "Searches Model and every layout: text, MText, leaders, tables, dimension text, block attributes and text inside blocks. Not included: field expressions and the engineering title block that Print adds.": "Zoekt in Model en alle lay-outs: tekst, MText, verwijslijnen, tabellen, maattekst, blokattributen en tekst in blokken. Niet inbegrepen: veldexpressies en het titelblok dat bij afdrukken wordt toegevoegd.",
-  "{v0} of these are inside blocks. Replacing one changes the block, so every copy of it.": "{v0} hiervan staan in blokken. Als u er één vervangt, verandert het blok en dus elke kopie ervan.",
+  "{v0} of these are inside blocks. Replacing one changes the block, so every copy of it.": "{v0} hiervan staan in blokken. Als je er één vervangt, verandert het blok en dus elke kopie ervan.",
   "{v0} more inside blocks (for example a title block from another program).": "Nog {v0} in blokken (bijvoorbeeld een titelblok uit een ander programma).",
   "Include text in blocks": "Tekst in blokken meenemen",
   "Block {v0}": "Blok {v0}",
