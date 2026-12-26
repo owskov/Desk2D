@@ -879,8 +879,11 @@ export function buildSheetPlotColorContext(
 ): SheetPlotColorContext {
   const styleName = (layout.plotStyleName ?? '').toLowerCase();
   const monochrome = Boolean(layout.monochrome || styleName.startsWith('monochrome'));
+  // Named plot styles switch the colour table off: an object without a named style prints with its own colour and
+  // lineweight, never through the CTB pens (plotstil-stb-graatone-01).
+  const stbMode = doc.plotStyleMode === 'stb';
   return {
-    ctb: styleName.startsWith('none') ? undefined : doc.ctbTable,
+    ctb: styleName.startsWith('none') || stbMode ? undefined : doc.ctbTable,
     stb: styleName.startsWith('none') ? undefined : doc.stbTable,
     useStb: doc.plotStyleMode === 'stb' && Boolean(doc.stbTable?.length),
     monochrome,
@@ -952,6 +955,8 @@ export function resolvePlotEntityColorAndWeight(
   const matchedCtb = ctx.ctb?.find((e) => normalizeHexColor(e.sourceColor) === normRaw);
   const lineweight = matchedCtb && matchedCtb.lineweightMm >= 0 ? matchedCtb.lineweightMm : rawLineweight;
   const hasExplicitCtbOut = Boolean(matchedCtb && matchedCtb.outputColor.toUpperCase() !== 'OBJECT');
+  // A pen marked grayscale prints gray like a Grayscale sheet, also when it keeps the object's colour.
+  const grayscale = ctx.grayscale || Boolean(matchedCtb?.grayscale);
 
   if (isFill) {
     let out: string;
@@ -964,7 +969,7 @@ export function resolvePlotEntityColorAndWeight(
       out = ctx.monochrome ? toGrayscaleHex(normRaw) : normRaw;
     }
     if (matchedCtb) out = applyScreening(out, matchedCtb.screening);
-    if (ctx.grayscale && !ctx.monochrome) out = toGrayscaleHex(out);
+    if (grayscale && !ctx.monochrome) out = toGrayscaleHex(out);
     return { color: out, lineweight };
   }
 
@@ -980,7 +985,7 @@ export function resolvePlotEntityColorAndWeight(
     } else {
       out = base;
     }
-    if (ctx.grayscale) out = toGrayscaleHex(out);
+    if (grayscale) out = toGrayscaleHex(out);
     return { color: out, lineweight };
   }
 
@@ -998,7 +1003,7 @@ export function resolvePlotEntityColorAndWeight(
     out = '#000000';
   }
   if (matchedCtb) out = applyScreening(out, matchedCtb.screening);
-  if (ctx.grayscale && !ctx.monochrome) out = toGrayscaleHex(out);
+  if (grayscale && !ctx.monochrome) out = toGrayscaleHex(out);
   return { color: out, lineweight };
 }
 
@@ -1033,7 +1038,7 @@ export function resolvePlotGradientColor(
     matchedCtb && matchedCtb.outputColor.toUpperCase() !== 'OBJECT'
       ? normalizeHexColor(matchedCtb.outputColor)
       : norm;
-  if (ctx.monochrome || ctx.grayscale) out = toGrayscaleHex(out);
+  if (ctx.monochrome || ctx.grayscale || matchedCtb?.grayscale) out = toGrayscaleHex(out);
   if (matchedCtb) out = applyScreening(out, matchedCtb.screening);
   return out;
 }
@@ -1048,7 +1053,7 @@ export function plotDocForSheet(doc: CadDocument, sheet: { monochrome?: boolean;
  * Preserves raw colors on non-Color-7 area fills (`SOLID` hatches & `gradient`s) while darkening pale lines/text.
  */
 export function applyAutoDarkenDocForPlot(doc: CadDocument): CadDocument {
-  const ctbSources = new Set((doc.ctbTable ?? []).map((e) => e.sourceColor.trim().toLowerCase()));
+  const ctbSources = new Set((doc.plotStyleMode === 'stb' ? [] : doc.ctbTable ?? []).map((e) => e.sourceColor.trim().toLowerCase()));
   const origLayerColors = new Map<string, string>();
   for (const l of doc.layers) origLayerColors.set(l.name.toLowerCase(), l.color);
   let layersChanged = false;

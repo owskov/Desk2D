@@ -1045,7 +1045,8 @@
         "Serbest iç adalar (bir kesim deliği içinde derinlik ≥ 2), kesim sırasında hiçbir şeyin düşmemesi için karşılıklı net şablon köprüleriyle (tutucular) otomatik olarak sabitlenir. Deliğin kenarına ulaşamayan adalar, zaten tutulan komşu bir adaya köprü alır (İç adaları komşular üzerinden tut, varsayılan olarak açık).",
         "Düzgün teğet yay uydurma, ağır spline eğrilerini ve yoğun mikro parçaları gerçek dairesel yaylarla (<= 0.03 mm kiriş hatası) değiştirir; böylece hem DXF R12 hem SVG'de hızlı, yanık izi bırakmayan G02/G03 lazer kesimi sağlanır.",
         "Yumuşatılmış yollar (yay olarak yeniden uydurulan eğriler) genellikle neredeyse her yola dokunur; bu nedenle bu kategori, yumuşatma o dosyanın geometrisindeki tek değişiklik olmadığı sürece Değişiklikleri göster'de gizli başlar. Hangi eğrilerin yeniden uydurulduğunu görmek için etiketine tıklayın.",
-        "Rozet, yalnızca kontrol gerektiren hiçbir şey olmadığında (içe aktarma veya temizleme uyarıları) ✓ Lazere hazır gösterir; aksi halde dosya listesindeki Kontrol durumuyla eşleşecek şekilde ⚠ Lazere hazır — uyarıları kontrol edin yazar."
+        "Rozet, yalnızca kontrol gerektiren hiçbir şey olmadığında (içe aktarma veya temizleme uyarıları) ✓ Lazere hazır gösterir; aksi halde dosya listesindeki Kontrol durumuyla eşleşecek şekilde ⚠ Lazere hazır — uyarıları kontrol edin yazar.",
+        "CNC / CAM'de yapılan kerf yolları dış hatları yerine kesilir, asla ikisi birden kesilmez ve buradaki kesim genişliği onlara yeniden eklenmez; ayrıntılar hangi kesim genişliğinin kullanıldığını söyler. Bir dış hat, yolu yapıldıktan sonra değiştiyse dosya ancak Takım yollarını yeniden oluştur'a tıkladığınızda oluşturulur."
       ]
     },
     "academy-mode": {
@@ -1218,7 +1219,9 @@
         "Yeni G-code'u ilk gerçek kesimden önce her zaman levhanın üzerinde (Z kaldırılmış) kuru çalıştırın ve malzemeniz için sıfır noktasını, ilerlemeyi ve iş mili hızını kontrol edin.",
         "G-kodu metrik çizimler için mm (G21), inç çizimler için inç (G20) olarak yazılır ve dosyanın üstünde takım, çap, kesme derinliği, paso sayısı ve birimi belirten kontrolcü uyumlu bir yorum satırı yer alır. Kontrolcüde yarıçap telafisi olmadan kapalı konturlar çizimi değiştirmeden her zaman sabit aynı yönlü frezeleme yönünde kesilir (dış kontur saat yönünde, delik saat yönünün tersinde; sağ taraf telafisi seçildiğinde ters yönlü).",
         "Sıra önemlidir: temizle → dogbone köşeler → kesim aralığı → G-code. Kesim aralığı adımından sonra eklenen dogbone köşeler, kesim aralığı takım yollarını güncelliğini yitirmiş hale getirir (Stüdyo, kesim aralığını yeniden uygulayana kadar dışa aktarmayı engeller); kesim aralığından önce oluşturulan G-code parçaları yarım kesim aralığı kadar küçük keser.",
-        "2B yerleştirmeden sonra her levha, X0 Y0 noktası levhanın sol alt köşesinde olan kendi dosyasını alır; birden çok dosya tek bir ZIP içinde gelir. Dışa aktarma, açık yol uçları ve takımın iki kez keseceği yollar için uyarır."
+        "2B yerleştirmeden sonra her levha, X0 Y0 noktası levhanın sol alt köşesinde olan kendi dosyasını alır; birden çok dosya tek bir ZIP içinde gelir. Dışa aktarma, açık yol uçları ve takımın iki kez keseceği yollar için uyarır.",
+        "DXF ve SVG kesim dosyaları ile 2D yerleştirme sonrası levha dosyaları G-code ile aynı kurala uyar: kesim aralığı adımından sonra bir kontur veya takım 0,01 mm bile değiştiyse dosya kaydedilmez ve mesaj, takım yollarını tek tıkla yeniden oluşturmayı sunar.",
+        "İşaretleme veya gravür katmanındaki metin kesilmez: CNC / CAM yalnızca çizgileri keser. Böyle bir metni seçtiğinizde stüdyo ve dışa aktarma mesajı bunu belirtir. TXTEXP ile çizgiye dönüştürün veya gravür metni (ENGRAVETEXT) olarak yazın."
       ]
     },
     "v5-studio-production-tools": {
