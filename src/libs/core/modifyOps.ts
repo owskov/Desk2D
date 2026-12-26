@@ -78,6 +78,7 @@ import {
 } from './types';
 import { freezeNonDefaultTableHandles, LAYER_HANDLE_PREFIX } from './colors';
 import { isEntityLocked, isEntityVisible } from './colors';
+import { remapFilletMemoryIds, resolveValidFilletMemory, stripFilletMemory } from './filletMemory';
 import { DIM_LAYER_CURRENT } from './annotationLayer';
 import { remapLayerReferences, tableNameKey } from './tableNames';
 import { isHostSharedLayer, xrefHasOwnLayers } from './xrefLayers';
@@ -989,7 +990,7 @@ export function offsetEntityDetailed(
   sidePoint: Point2D,
 ): OffsetEntityResult {
   if (!(distance > 1e-6) || !Number.isFinite(distance)) return { status: 'unsupported', entities: [] };
-  const copy = cloneEntity(entity, true);
+  const copy = stripFilletMemory(cloneEntity(entity, true));
 
   if (copy.type === 'line') {
     const res = offsetSegment({ p1: copy.p1, p2: copy.p2 }, distance, sidePoint);
@@ -1825,14 +1826,15 @@ export function cloneEntitySetWithRemap(
         associativeLoopGroups: hasAnyGroup ? mappedGroups : undefined,
       };
     }
-    if (e.camKerf) {
-      const k = e.camKerf;
+    let next = e;
+    if (next.camKerf) {
+      const k = next.camKerf;
       if (k.sourceIds?.length) {
         const mapped = k.sourceIds.map((sid) => idMap.get(sid)).filter((id): id is string => Boolean(id));
         if (mapped.length === k.sourceIds.length) {
           const sorted = [...mapped].sort();
-          return {
-            ...e,
+          next = {
+            ...next,
             camKerf: {
               ...k,
               sourceId: sorted.length === 1 ? sorted[0] : `chain:${sorted[0]}`,
@@ -1843,8 +1845,8 @@ export function cloneEntitySetWithRemap(
       } else {
         const mapped = idMap.get(k.sourceId);
         if (mapped) {
-          return {
-            ...e,
+          next = {
+            ...next,
             camKerf: {
               ...k,
               sourceId: mapped,
@@ -1853,7 +1855,10 @@ export function cloneEntitySetWithRemap(
         }
       }
     }
-    return e;
+    if ((next.type === 'arc' || next.type === 'line') && next.filletMemory) {
+      next = remapFilletMemoryIds(next, idMap);
+    }
+    return next;
   });
 }
 
@@ -2629,9 +2634,12 @@ export function linkedEntityIds(doc: CadDocument): Set<string> {
     for (const id of e.arrayMeta?.sourceIds ?? []) linked.add(id);
     for (const id of e.nestCopy?.sourceIds ?? []) linked.add(id);
     if ((e.type === 'line' || e.type === 'arc') && e.filletMemory) {
-      linked.add(e.id);
-      linked.add(e.filletMemory.line1Id);
-      linked.add(e.filletMemory.line2Id);
+      const valid = resolveValidFilletMemory(doc, e);
+      if (valid) {
+        linked.add(e.id);
+        linked.add(valid.line1.id);
+        linked.add(valid.line2.id);
+      }
     }
     if (e.type === 'line' && e.wallJamb) linked.add(e.id);
     if (e.type === 'dimension') {

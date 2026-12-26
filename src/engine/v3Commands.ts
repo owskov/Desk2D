@@ -51,6 +51,7 @@ import {
   clipImageEntity,
   clipXrefEntity,
   cloneEntity,
+  cloneEntitySetWithRemap,
   createArcTextEntity,
   createId,
   defaultTextHeightForUnits,
@@ -3040,7 +3041,7 @@ export function tryStartV3Command(
       if (parent.clipPolygon && parent.clipPolygon.length >= 3) {
         worldChildren = clipEntitiesToPolygon(worldChildren, parent.clipPolygon, doc);
       }
-      worldChildren = worldChildren.map((c) => cloneEntity(c, true));
+      worldChildren = cloneEntitySetWithRemap(worldChildren, (c) => cloneEntity(c, false));
       if (worldChildren.length === 0) return { nextState: null, logs: ['NCOPY: No nested geometry found.'] };
       return {
         nextState: null,

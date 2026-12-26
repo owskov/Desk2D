@@ -14,6 +14,8 @@ import {
   enforcePure2DDocument,
   equalizeSlotEntities,
   explodeStrokeTextToPolylines,
+  FILLETRAD_STALE_MEMORY_MSG,
+  filletMemoryLockedSplit,
   findStretchAffectedIds,
   InsertEntity,
   isEntityLocked,
@@ -25,6 +27,8 @@ import {
   pickBestEntity,
   refreshLiveWorksheet,
   resolveDimensionCollisions,
+  resolveValidFilletMemory,
+  RESTORECORNER_STALE_MEMORY_MSG,
   restoreFilletOrChamferCorner,
   selectByLayer,
   selectClosedCurves,
@@ -70,7 +74,21 @@ import {
 import { tryComputeCamPreview, tryHandleCamCommandInput, tryHandleCamCommandPoint, tryStartCamCommand } from './camCommands';
 import { handleNestRemnantInput, handleNestRemnantPoint, startNestRemnant } from './nestRemnantCommand';
 import { arrayEditLogs } from '@core/arrayEditLog';
+import { lockedRefusalLine, type LockedSplit } from '@core/lockedLayers';
 import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
+
+function lockedRefusalV4(
+  state: ActiveCommandState | null,
+  cmd: string,
+  split: Pick<LockedSplit, 'locked' | 'layers'>,
+): CommandActionResult {
+  const line = lockedRefusalLine(cmd, split);
+  return {
+    nextState: state,
+    logs: [line],
+    outcome: { cmd, summary: line, tone: 'warn', zero: true, persistent: state === null, lockedLayers: [...split.layers] },
+  };
+}
 
 /**
  * Start any Desk2D v4.0 command (FR-001 – FR-046). Returns `null` if handled by core/v3 runners.
@@ -168,14 +186,21 @@ export function tryStartV4Command(
 
     // --- FR-006: Restore Smart Fillet/Chamfer Corner & Edit Fillet Radius ---
     case 'RESTORECORNER': {
-      const selFillet = [...selectedIds].find((id) => {
-        const e = doc.entities.find((x) => x.id === id);
-        return (e?.type === 'arc' || e?.type === 'line') && Boolean(e.filletMemory);
-      });
-      if (selFillet) {
+      const candidates = [...selectedIds]
+        .map((id) => doc.entities.find((x) => x.id === id))
+        .filter((e): e is CadEntity => Boolean(e && (e.type === 'arc' || e.type === 'line') && e.filletMemory));
+      const selEnt = candidates.find((e) => Boolean(resolveValidFilletMemory(doc, e))) ?? candidates[0];
+      if (selEnt) {
+        const selFillet = selEnt.id;
         const resolvePairFast = (a: CadEntity, b: CadEntity, inc: boolean): [number, number] =>
           resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, inc);
         const check = restoreFilletOrChamferCorner(doc, selFillet, resolvePairFast);
+        if (check.invalidMemory) {
+          return { nextState: null, logs: [RESTORECORNER_STALE_MEMORY_MSG] };
+        }
+        if (check.blockedByLock && check.lockedSplit) {
+          return lockedRefusalV4(null, 'RESTORECORNER', check.lockedSplit);
+        }
         if (check.blockedByFix) {
           return {
             nextState: null,
@@ -217,11 +242,19 @@ export function tryStartV4Command(
     }
 
     case 'FILLETRAD': {
-      const selFillet = [...selectedIds].find((id) => {
-        const e = doc.entities.find((x) => x.id === id);
-        return e?.type === 'arc' && e.filletMemory?.kind === 'fillet';
-      });
-      if (selFillet) {
+      const candidates = [...selectedIds]
+        .map((id) => doc.entities.find((x) => x.id === id))
+        .filter((e): e is CadEntity => Boolean(e && e.type === 'arc' && e.filletMemory?.kind === 'fillet'));
+      const selEnt = candidates.find((e) => Boolean(resolveValidFilletMemory(doc, e))) ?? candidates[0];
+      if (selEnt) {
+        const valid = resolveValidFilletMemory(doc, selEnt);
+        if (!valid) {
+          return { nextState: null, logs: [FILLETRAD_STALE_MEMORY_MSG] };
+        }
+        const lockedSplit = filletMemoryLockedSplit(doc, selEnt, valid.line1, valid.line2);
+        if (lockedSplit.locked.length > 0) {
+          return lockedRefusalV4(null, 'FILLETRAD', lockedSplit);
+        }
         return {
           nextState: {
             name: 'FILLETRAD',
@@ -229,7 +262,7 @@ export function tryStartV4Command(
             prompt: 'FILLETRAD: Enter new fillet radius:',
             options: [],
             points: [],
-            entityIds: [selFillet],
+            entityIds: [selEnt.id],
           },
         };
       }
@@ -778,6 +811,12 @@ export function tryHandleV4CommandPoint(
       const resolvePairFast = (a: CadEntity, b: CadEntity, inc: boolean): [number, number] =>
         resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, inc);
       const check = restoreFilletOrChamferCorner(doc, ent.id, resolvePairFast);
+      if (check.invalidMemory) {
+        return { nextState: state, logs: [RESTORECORNER_STALE_MEMORY_MSG] };
+      }
+      if (check.blockedByLock && check.lockedSplit) {
+        return lockedRefusalV4(state, 'RESTORECORNER', check.lockedSplit);
+      }
       if (check.blockedByFix) {
         return {
           nextState: null,
@@ -805,6 +844,14 @@ export function tryHandleV4CommandPoint(
       if (state.step === 0) {
         const ent = pickBestEntity(doc, worldPt, pickTol, (e) => e.type === 'arc' && e.filletMemory?.kind === 'fillet');
         if (!ent) return { nextState: state, logs: ['FILLETRAD: Pick a remembered smart fillet arc.'] };
+        const valid = resolveValidFilletMemory(doc, ent);
+        if (!valid) {
+          return { nextState: state, logs: [FILLETRAD_STALE_MEMORY_MSG] };
+        }
+        const lockedSplit = filletMemoryLockedSplit(doc, ent, valid.line1, valid.line2);
+        if (lockedSplit.locked.length > 0) {
+          return lockedRefusalV4(state, 'FILLETRAD', lockedSplit);
+        }
         return {
           nextState: { ...state, step: 1, entityIds: [ent.id], prompt: 'FILLETRAD: Enter new fillet radius:' },
         };
@@ -994,6 +1041,12 @@ export function tryHandleV4CommandInput(
         const resolvePairFast = (a: CadEntity, b: CadEntity, inc: boolean): [number, number] =>
           resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, inc);
         const check = updateSmartFilletRadius(doc, fid, newR, resolvePairFast);
+        if (check.invalidMemory) {
+          return { nextState: null, logs: [FILLETRAD_STALE_MEMORY_MSG] };
+        }
+        if (check.blockedByLock && check.lockedSplit) {
+          return lockedRefusalV4(null, 'FILLETRAD', check.lockedSplit);
+        }
         if (check.blockedByFix) {
           return {
             nextState: null,
