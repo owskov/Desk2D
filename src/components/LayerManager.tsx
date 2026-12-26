@@ -14,6 +14,8 @@ import {
 } from '@core/index';
 import { XrefLayerGroups } from './XrefLayerGroups';
 import { useUiI18n } from './UiLanguageContext';
+import { linetypeOptionText, OWN_LINETYPE_VALUE } from './LinetypePicker';
+import { linetypeOwnName } from '@core/linetypeChoice';
 import { trFmt } from '@core/i18n';
 import { filterByLayerName } from '@core/layerFilter';
 import { dockCloseTitle } from './dockCloseTitle';
@@ -331,17 +333,26 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                 </div>
 
                 <div className="layer-card-meta">
-                  <select
-                    value={layer.linetype}
-                    onChange={(e) =>
-                      onUpdateLayer(layer.name, { linetype: e.target.value as Exclude<LinetypeName, 'BYLAYER'> })
-                    }
-                    title={tr("Layer Linetype")}
-                  >
-                    {ALL_LINETYPES.map((lt) => (
-                      <option key={lt} value={lt}>{lt}</option>
-                    ))}
-                  </select>
+                  {(() => {
+                    // Translated names with the code; a file's own name (FENCELINE1) shows as it is (stregtype-indgang-01 d).
+                    const own = linetypeOwnName(layer.linetype, layer.linetypeName);
+                    return (
+                      <select
+                        value={own ? OWN_LINETYPE_VALUE + own : layer.linetype}
+                        onChange={(e) => {
+                          if (e.target.value.startsWith(OWN_LINETYPE_VALUE)) return;
+                          onUpdateLayer(layer.name, { linetype: e.target.value as Exclude<LinetypeName, 'BYLAYER'> });
+                        }}
+                        title={tr("Layer Linetype")}
+                        data-testid="layer-linetype-select"
+                      >
+                        {own && <option value={OWN_LINETYPE_VALUE + own}>{own}</option>}
+                        {ALL_LINETYPES.map((lt) => (
+                          <option key={lt} value={lt}>{linetypeOptionText(tr, lt)}</option>
+                        ))}
+                      </select>
+                    );
+                  })()}
                   <select
                     value={layer.lineweight}
                     onChange={(e) => onUpdateLayer(layer.name, { lineweight: parseFloat(e.target.value) })}

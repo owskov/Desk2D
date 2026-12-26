@@ -46,6 +46,15 @@ export function linetypeLabel(lt: LinetypeName): string {
   return LABELS[lt] ?? lt;
 }
 
+/**
+ * The file's own linetype name to show for an object or layer (`DASHED_X`, `FENCELINE1`), when it still is this
+ * linetype; undefined for the built-in names, which show their translated name. Nothing is written back.
+ */
+export function linetypeOwnName(lt: LinetypeName, linetypeName: string | undefined): string | undefined {
+  if (!linetypeName || linetypeName === lt || lt === 'BYLAYER') return undefined;
+  return linetypeBase(linetypeName) === lt ? linetypeName : undefined;
+}
+
 /** Built-in linetype or ByLayer; anything else (a file name) is read as its built-in base. */
 export function asLinetypeChoice(value: string): LinetypeName {
   if (value === 'BYLAYER') return 'BYLAYER';

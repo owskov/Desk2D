@@ -38,6 +38,18 @@ function subscribeOpen(fn: () => void): () => void {
 }
 const getOpenRequest = () => openRequest;
 
+/**
+ * One source for linetype names in the UI (stregtype-indgang-01 d): the Ribbon list, Properties and Layers all show
+ * the translated name with the code, so `DASHED` from another program is still recognised.
+ */
+export function linetypeOptionText(tr: (text: string, ctx?: string) => string, lt: LinetypeName): string {
+  const name = tr(linetypeLabel(lt), 'linetype');
+  return lt === 'BYLAYER' ? name : `${name} (${lt})`;
+}
+
+/** Select value for a file's own linetype name (shown as is; choosing it changes nothing). */
+export const OWN_LINETYPE_VALUE = 'file:';
+
 /** A short drawn sample of `lt`; `layerLt` is what ByLayer draws. */
 export function LinetypeSample({ lt, layerLt, width = 56 }: { lt: LinetypeName; layerLt?: LinetypeName; width?: number }) {
   const drawn = lt === 'BYLAYER' ? (layerLt ?? 'CONTINUOUS') : lt;

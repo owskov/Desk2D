@@ -6,6 +6,7 @@ import {
   linetypeChoiceState,
   linetypeLabel,
   linetypeSolidReason,
+  linetypeOwnName,
   withCurrentLinetype,
 } from './linetypeChoice';
 import { currentLinetypeOf } from './entityOps';
@@ -92,5 +93,13 @@ describe('linetype choice (stregtype-indgang-01)', () => {
     const res = startCommand('LINETYPE', docWith(), new Set());
     expect(res.togglePanel).toBe('linetype');
     expect(res.nextState).toBeNull();
+  });
+  it('shows a file linetype by its own name only while it still is that linetype', () => {
+    expect(linetypeOwnName('DASHED', 'DASHED_X')).toBe('DASHED_X');
+    expect(linetypeOwnName('DASHED', undefined)).toBeUndefined();
+    expect(linetypeOwnName('DASHED', 'DASHED')).toBeUndefined();
+    // Changed to another linetype since: the old file name no longer applies.
+    expect(linetypeOwnName('DOT', 'DASHED_X')).toBeUndefined();
+    expect(linetypeOwnName('BYLAYER', 'DASHED_X')).toBeUndefined();
   });
 });
