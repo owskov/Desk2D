@@ -704,7 +704,7 @@ function hasCaseTwin(names: Iterable<string>): boolean {
 }
 
 /** "WALL (2)", "WALL (3)" … the first that is free in `taken` (keys), within the 255 characters of a table name. */
-function freeCaseName(name: string, taken: Set<string>): string {
+export function freeCaseName(name: string, taken: Set<string>): string {
   const base = name.trim();
   for (let n = 2; ; n++) {
     const tail = ` (${n})`;
