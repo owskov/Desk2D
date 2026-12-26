@@ -49,6 +49,7 @@ export {
 };
 import { classifyCadName, isMarkLayerName, nestLayerQuestion } from '../laser/layerRoles';
 import { nestSheetSuffix } from './nestSheetFiles';
+import { nestSheetKey, nestSheetNumbers } from './nestSheetCut';
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
 import {
   ArcEntity,
@@ -5498,12 +5499,14 @@ export function buildSheetLocalExportDocument(
     includeLabels?: boolean;
     lang?: AppLanguage;
     partLabelById?: ReadonlyMap<string, string>;
+    useDrawingCoords?: boolean;
   },
 ): SheetExportDocumentResult | null {
   if (nestResult.placedCount === 0 || nestResult.sheets.length === 0) return null;
 
   const includeFrames = options?.includeFrames ?? false;
   const includeLabels = options?.includeLabels ?? false;
+  const useDrawingCoords = options?.useDrawingCoords ?? false;
   const lang: AppLanguage = options?.lang ?? 'en';
 
   const entityById = new Map<string, CadEntity>();
@@ -5521,8 +5524,8 @@ export function buildSheetLocalExportDocument(
   if (selectedSheets.length === 0) return null;
 
   const refSheet = selectedSheets[0];
-  const shiftX = -refSheet.originX;
-  const shiftY = -refSheet.originY;
+  const shiftX = useDrawingCoords ? 0 : -refSheet.originX;
+  const shiftY = useDrawingCoords ? 0 : -refSheet.originY;
 
   const pickedPlacements = selectedIndices
     ? nestResult.placements.filter((pl) => selectedIndices.has(pl.sheetIndex))
@@ -5690,11 +5693,17 @@ export function buildSheetLocalExportDocument(
 
   // Create a completely clean sheet-only CadDocument (zero leaked blocks, zero internal __nfl: layers,
   // preserving source linetype settings & patterns so dashed bend/engraving lines stay dashed in DXF!).
+  // Without a material, resolve the sheet number through the shared `nestSheetNumbers` helper so Nesting Studio,
+  // CNC / CAM and inspectNestExport agree.
+  const sheetNumbers = nestSheetNumbers({ entities: nestResult.addedEntities });
+  const runId = nestResult.addedEntities.find((e) => e.nestCopy?.role === 'part' && typeof e.nestCopy.run === 'string' && e.nestCopy.run.length > 0)?.nestCopy?.run;
   const suffixArg: number | 'all' =
     selectedSheets.length === 1
       ? (selectedSheets[0].material && typeof selectedSheets[0].materialSheetIndex === 'number'
           ? selectedSheets[0].materialSheetIndex
-          : selectedSheets[0].sheetIndex)
+          : (runId
+              ? (sheetNumbers.get(nestSheetKey({ run: runId, sheet: selectedSheets[0].sheetIndex })) ?? selectedSheets[0].sheetIndex)
+              : selectedSheets[0].sheetIndex))
       : 'all';
   const suffix = nestSheetSuffix(suffixArg);
   const cleanDoc = createBlankDocument(`${sourceDoc.name}_${suffix}`, sourceDoc.settings.units);

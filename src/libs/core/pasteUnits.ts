@@ -116,8 +116,8 @@ function scaleClipFilter(cf: InsertClipFilter, f: number): InsertClipFilter {
   };
 }
 
-/** Scale unit-dependent base-entity metadata (arrays, CAM kerf/dogbone, nest sheetBox, cut list thickness). */
-function scaleBaseUnitMeta<T extends CadEntity>(e: T, f: number): T {
+/** Scale unit-dependent base-entity metadata (arrays, CAM kerf/dogbone, nest sheetBox, cut list thickness, importedZ). */
+export function scaleBaseUnitMeta<T extends CadEntity>(e: T, f: number): T {
   const absF = Math.abs(f);
   if (e.arrayMeta) {
     const am = e.arrayMeta;
@@ -146,11 +146,14 @@ function scaleBaseUnitMeta<T extends CadEntity>(e: T, f: number): T {
   if (e.cutListMeta && e.cutListMeta.thickness !== undefined) {
     e.cutListMeta = { ...e.cutListMeta, thickness: e.cutListMeta.thickness * absF };
   }
+  if (e.importedZ !== undefined) {
+    e.importedZ = e.importedZ * absF;
+  }
   return e;
 }
 
 /** Length fields of a dimension style or of one dimension's overrides. Ratios, precision and formats stay. */
-function scaleDimLengths<T extends Partial<DimStyle>>(s: T, f: number): T {
+export function scaleDimLengths<T extends Partial<DimStyle>>(s: T, f: number): T {
   const out: Partial<DimStyle> = { ...s };
   for (const k of ['textHeight', 'arrowSize', 'extOffset', 'extExtend', 'lineIncrement', 'tickExtend', 'multilineWrapWidth', 'roundOff', 'toleranceUpper', 'toleranceLower'] as const) {
     const v = out[k];

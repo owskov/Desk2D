@@ -7,7 +7,7 @@ import { historyLine, historyPart } from '@core/historyMessage';
 import { analyzeCamContours, camContourSignature, camGeometrySignature, getKerfPaths } from './camOps';
 import { isMarkLayerName, nestLayerQuestion } from '../laser/layerRoles';
 import { NO_LEFT_OUT, addLeftOut, nestLayerName, type NestLeftOut } from './nestLeftOut';
-import { splitCutByNestSheet } from './nestSheetCut';
+import { nestSheetKey, nestSheetNumbers, splitCutByNestSheet } from './nestSheetCut';
 import { nestLeftOutList, nestNotInFileText, nestSheetsSummary } from './nestSheetFiles';
 
 export interface NestExportInfo {
@@ -23,7 +23,7 @@ export interface NestExportInfo {
   ask: boolean;
   /** The NEST runs involved. An answer is remembered for exactly this key. */
   key: string;
-  /** Packed parts per sheet, sheets of all runs in drawing order (empty for nests made before sheets were tagged). */
+  /** Packed parts per sheet, ordered by NEST run and `nestCopy.sheet` (empty for nests made before sheets were tagged). */
   sheetParts: { sheet: number; parts: number }[];
   /** What the runs left off their sheets: parts that did not fit, text and open lines on the parts. */
   left: NestLeftOut;
@@ -105,7 +105,7 @@ export function inspectNestExport(doc: Pick<CadDocument, 'entities'> & { layers?
   const originals = new Set<string>();
   const runs = new Set<string>();
   let sheetMarks = 0;
-  // Places per sheet ("run:sheet"), in the order the sheets first appear; every part of a run must carry its sheet.
+  // Places per sheet ("run:sheet"), ordered via the shared `nestSheetNumbers` helper; every part of a run must carry its sheet.
   const perSheet = new Map<string, Set<string>>();
   let untagged = false;
   const leftByRun = new Map<string, NestLeftOut>();
@@ -113,17 +113,18 @@ export function inspectNestExport(doc: Pick<CadDocument, 'entities'> & { layers?
   for (const e of doc.entities) {
     if (e.camKerf) continue;
     const tag = e.nestCopy;
+    const runKey = typeof tag?.run === 'string' && tag.run ? tag.run : '';
     if (tag?.role === 'part' && !tag.mark) cutLayers.add(nestLayerName(e.layer));
     if (tag?.role === 'sheet') {
       sheetMarks++;
-      if (tag.left && !leftByRun.has(tag.run)) leftByRun.set(tag.run, tag.left);
+      if (tag.left && !leftByRun.has(runKey)) leftByRun.set(runKey, tag.left);
     }
     if (tag?.role !== 'part') continue;
-    const place = `${tag.run}:${tag.place ?? e.id}`;
+    const place = `${runKey}:${tag.place ?? e.id}`;
     places.add(place);
-    runs.add(tag.run);
-    if (typeof tag.sheet === 'number') {
-      const key = `${tag.run}:${tag.sheet}`;
+    if (runKey) runs.add(runKey);
+    if (runKey && typeof tag.sheet === 'number') {
+      const key = nestSheetKey(tag);
       const set = perSheet.get(key) ?? new Set<string>();
       set.add(place);
       perSheet.set(key, set);
@@ -133,6 +134,12 @@ export function inspectNestExport(doc: Pick<CadDocument, 'entities'> & { layers?
     originals.add(live.join(','));
   }
   const doubled = originals.size > 0;
+  const sheetNumbers = untagged ? null : nestSheetNumbers(doc);
+  const sheetParts = sheetNumbers
+    ? [...sheetNumbers.entries()]
+        .sort((a, b) => a[1] - b[1])
+        .map(([key, sheet]) => ({ sheet, parts: perSheet.get(key)?.size ?? 0 }))
+    : [];
   const left = [...leftByRun.values()].reduce(addLeftOut, NO_LEFT_OUT);
   const isHelperLayer = helperLayerRule(doc);
   return {
@@ -142,7 +149,7 @@ export function inspectNestExport(doc: Pick<CadDocument, 'entities'> & { layers?
     sheetMarks,
     ask: doubled || sheetMarks > 0,
     key: [...runs].sort().join('|'),
-    sheetParts: untagged ? [] : [...perSheet.values()].map((set, sheet) => ({ sheet, parts: set.size })),
+    sheetParts,
     left,
     notForCutting: countNotForCutting(doc),
     keepableLayers: (left.byLayer ?? [])
