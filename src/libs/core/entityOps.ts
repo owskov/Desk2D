@@ -1803,6 +1803,9 @@ function stretchLocalBlockEntity(
       e.points = e.points.map(shiftPt);
       break;
     case 'dimension':
+      if (e.dimType === 'ordinate' && !e.ordinateAxis) {
+        e.ordinateAxis = ordinateMeasurement(e).isY ? 'y' : 'x';
+      }
       e.p1 = shiftPt(e.p1);
       e.p2 = shiftPt(e.p2);
       if (e.p3) e.p3 = shiftPt(e.p3);
@@ -2811,7 +2814,8 @@ export function ordinateMeasurement(dim: DimensionEntity): { isY: boolean; value
  */
 function transformOrdinateFrame(e: DimensionEntity, pt: (p: Point2D) => Point2D, axis?: (angle: number) => number): void {
   if (e.dimType !== 'ordinate') return;
-  e.ordinateOrigin = pt(e.ordinateOrigin ?? { x: 0, y: 0 });
+  const nextOrigin = pt(e.ordinateOrigin ?? { x: 0, y: 0 });
+  if (e.ordinateOrigin || nextOrigin.x !== 0 || nextOrigin.y !== 0) e.ordinateOrigin = nextOrigin;
   if (!axis) return;
   const next = normalizeAngle(axis(e.ordinateRotation ?? 0));
   if (Math.abs(next) > 1e-12 && Math.abs(next - Math.PI * 2) > 1e-12) e.ordinateRotation = next;
@@ -7466,6 +7470,9 @@ export function stretchEntityMulti<T extends CadEntity>(
       transformFillLoops(e, mvIf);
       break;
     case 'dimension':
+      if (e.dimType === 'ordinate' && !e.ordinateAxis) {
+        e.ordinateAxis = ordinateMeasurement(e).isY ? 'y' : 'x';
+      }
       e.p1 = mvIf(e.p1);
       e.p2 = mvIf(e.p2);
       if (e.p3) e.p3 = mvIf(e.p3);
@@ -9089,6 +9096,12 @@ export function getEntityGrips(entity: CadEntity, doc?: CadDocument): EntityGrip
     case 'insert':
       return [{ entityId: entity.id, gripId: 'pos', point: entity.position, kind: 'center' }];
     case 'dimension': {
+      if (entity.dimType === 'ordinate') {
+        return [
+          { entityId: entity.id, gripId: 'p1', point: entity.p1, kind: 'vertex' },
+          { entityId: entity.id, gripId: 'textPos', point: entity.textPos, kind: 'midpoint' },
+        ];
+      }
       const grips: EntityGrip[] = [
         { entityId: entity.id, gripId: 'p1', point: entity.p1, kind: 'vertex' },
         { entityId: entity.id, gripId: 'p2', point: entity.p2, kind: 'vertex' },
@@ -9207,8 +9220,17 @@ export function applyEntityGripMove(entity: CadEntity, gripId: string, newPos: P
       e.position = { ...newPos };
       break;
     case 'dimension':
-      if (gripId === 'p1') e.p1 = { ...newPos };
-      else if (gripId === 'p2') e.p2 = { ...newPos };
+      if (e.dimType === 'ordinate' && !e.ordinateAxis) {
+        e.ordinateAxis = ordinateMeasurement(e).isY ? 'y' : 'x';
+      }
+      if (gripId === 'p1') {
+        e.p1 = { ...newPos };
+        if (e.dimType === 'ordinate') {
+          e.p2 = { ...newPos };
+          delete e.assocRef1;
+          delete e.assocRef2;
+        }
+      } else if (gripId === 'p2') e.p2 = { ...newPos };
       else if (gripId === 'p3') e.p3 = { ...newPos };
       else if (gripId === 'textPos') e.textPos = { ...newPos };
       break;
