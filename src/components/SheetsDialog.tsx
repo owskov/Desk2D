@@ -260,6 +260,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const [publishLayers, setPublishLayers] = useState(true);
   // Model only: the page is not a saved sheet, so the choice lives in the dialog (like Plot without sheets).
   const [modelTitleBlock, setModelTitleBlock] = useState<boolean | null>(() => modelOutput?.showTitleBlock ?? null);
+  const [extraTitleBlocks, setExtraTitleBlocks] = useState<Set<string>>(() => new Set());
   const [publishResult, setPublishResult] = useState<string | null>(null);
   // After NEST: Publish offers the sheets only like Export DXF and starts on it (nest-eksport-rest User Test R1 B2).
   const nestInfo = useMemo(() => inspectNestExport(sourceDoc), [sourceDoc]);
@@ -404,8 +405,11 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const ownTitleOf = (l: LayoutConfig) => findOwnTitleBlock(publishDoc, l);
   // Without sheets, or on an auto sheet nobody set up, the same rule as the PDF dialog: the drawing's own title block
   // turns Desk2D's off unless it was ticked in this dialog or the PDF dialog.
-  const titleBlockOn = (l: LayoutConfig) =>
-    modelOnly || isPristineDefaultLayout(l) ? modelTitleBlock ?? (l.showTitleBlock !== false && ownTitleOf(l).status !== 'found') : l.showTitleBlock !== false;
+  const automaticOff = (l: LayoutConfig) => isPristineDefaultLayout(l) && ownTitleOf(l).status === 'found';
+  const titleBlockOn = (l: LayoutConfig) => {
+    if (modelOnly) return modelTitleBlock ?? (l.showTitleBlock !== false && ownTitleOf(l).status !== 'found');
+    return automaticOff(l) ? extraTitleBlocks.has(l.id) : l.showTitleBlock !== false;
+  };
   const selectedSheets = publishDoc.layouts.filter((l) => publishIds.has(l.id));
   // Every chosen sheet would be empty: its objects are all on Plot-off (DEFPOINTS), hidden or frozen layers.
   // publishDoc is rebuilt from sourceDoc on each render, so the memo follows sourceDoc.
@@ -425,7 +429,17 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       setModelTitleBlock(on);
       return;
     }
-    const ids = new Set(selectedSheetIds);
+    // On an untouched sheet with its own title, true is already stored. Opt in only for this dialog.
+    const ids = new Set<string>();
+    const extra = new Set(extraTitleBlocks);
+    for (const l of selectedSheets) {
+      if (automaticOff(l)) {
+        if (on) extra.add(l.id);
+        else extra.delete(l.id);
+      } else if (titleBlockOn(l) !== on) ids.add(l.id);
+    }
+    setExtraTitleBlocks(extra);
+    if (!ids.size) return;
     onCommitDoc((d) => ({ ...d, layouts: d.layouts.map((l) => (ids.has(l.id) ? { ...l, showTitleBlock: on } : l)) }), true);
   };
   const titleBlockBoxRef = React.useRef<HTMLInputElement>(null);
