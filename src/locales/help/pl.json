@@ -127,7 +127,8 @@
       ],
       "tips": [
         "Na bardzo dużych układach w milimetrach (o szerokości setek metrów) Zoom wszystko automatycznie schodzi do skali 0,00001x, dzięki czemu cały rzut zawsze się mieści.",
-        "Użyj VIEW, aby zapisywać i przywracać nazwane zakładki widoku wewnątrz rysunku."
+        "Użyj VIEW, aby zapisywać i przywracać nazwane zakładki widoku wewnątrz rysunku.",
+        "Gdy właśnie narysowany obiekt jest większy niż widok, pasek wyniku pod rysunkiem przez kilka pierwszych razy proponuje „Pokaż cały obiekt”. Widok nigdy nie przesuwa się sam podczas rysowania."
       ]
     },
     "selection-modes": {

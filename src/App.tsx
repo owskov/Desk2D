@@ -590,6 +590,7 @@ import { CommaChoiceDialog } from './components/CommaChoiceDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
 import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, dwgLossQuestionFiles, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail, dwgLossQuestionWithLinks, dxfLossQuestion, dxfLossQuestionFiles, withDxfLossText, type DxfLosses } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
+import { newPartBounds, partNeedsWholeView, takeWholePartHint, type PartBox } from '@core/wholePartHint';
 import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } from './libs/ui/mouseFocus';
 import { historyJoin, historyLine, historyLineCount } from '@core/historyMessage';
 import { DIM_LAYER_MOVED, DIM_LAYER_MOVED_ONE, DIM_LAYER_MOVE_REFUSED, moveToLayer, newDimensionIdsOnLayer, shouldShowDimLayerOutcome } from '@core/annotationLayer';
@@ -8316,6 +8317,42 @@ export const App: React.FC = () => {
     setUxOverlay((prev) => (prev?.flash ? { ...prev, flash: null } : prev));
   }, [currentTab.tabId]);
 
+  // nybegynder-emne-01: the part just drawn is larger than the view (or mostly outside it), e.g. RECTANG 600,200 at
+  // 200 % zoom. The result bar offers »Show whole object«; the view itself never moves while the user works. Only the
+  // first few times (wholePartHint.ts), and only in the single model view, where the canvas maps 1:1 to the drawing.
+  const offerWholePart = useCallback((before: CadDocument, after: CadDocument, cmd: string) => {
+    if (after.activeSpace !== 'model' || (after.tiledVports && after.tiledVports !== 'single')) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const part = newPartBounds(before.entities, after.entities, (e) => entityBBoxForReveal(e, after));
+    if (!part) return;
+    const cam = after.camera;
+    const halfW = (canvas.clientWidth || canvas.width) / 2 / cam.zoom;
+    const halfH = (canvas.clientHeight || canvas.height) / 2 / cam.zoom;
+    const view: PartBox = { minX: cam.x - halfW, minY: cam.y - halfH, maxX: cam.x + halfW, maxY: cam.y + halfH };
+    if (!partNeedsWholeView(part, view) || !takeWholePartHint()) return;
+    const tabId = currentTab.tabId;
+    const label = (lang: AppLanguage) => trUi('Show whole object', lang);
+    publishOutcome({
+      cmd,
+      summary: trUi('Only part of the new object is in view.', uiLang),
+      tone: 'info',
+      tabId,
+      extraAction: {
+        label: label(uiLang),
+        labelForLang: label,
+        tone: 'primary',
+        testId: 'outcome-show-whole-part-btn',
+        onClick: () => {
+          setCommandOutcome(null);
+          if (currentTabIdRef.current !== tabId) return;
+          const win = fitWindowInCurrentCanvas(boundsToPaddedWindow(part, 20));
+          handleZoomWindow(win[0], win[1]);
+        },
+      },
+    }, after);
+  }, [currentTab.tabId, uiLang, publishOutcome, handleZoomWindow]);
+
   const applyActionResult = useCallback(
     (
       res: CommandActionResult,
@@ -8456,6 +8493,7 @@ export const App: React.FC = () => {
               );
             } else if (applied && !rejected && !res.outcome) {
               setCommandOutcome((prev) => outcomeAfterCommandSuccess(prev, restoredPrevCmd?.name));
+              if (finalDoc && !res.zoomAction) offerWholePart(doc, finalDoc, restoredPrevCmd?.name ?? res.nextState?.name ?? '');
             }
             if (applied && placementView && windowZoom) {
               handleZoomWindow(...windowZoom.window, { onFrame: (camera) => { placementView.camera = camera; } });
@@ -8770,6 +8808,7 @@ export const App: React.FC = () => {
       exportWithNestChoice,
       commandOutcome?.dimLayerNotice,
       unlockLayersAction,
+      offerWholePart,
     ],
   );
 

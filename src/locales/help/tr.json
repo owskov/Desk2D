@@ -126,7 +126,8 @@
       ],
       "tips": [
         "Çok büyük milimetre yerleşim planlarında (yüzlerce metre genişliğinde) Tümünü göster, kat planının tamamının her zaman sığması için otomatik olarak 0.00001x yakınlaştırmaya kadar küçültür.",
-        "Bir çizim içinde adlandırılmış görünüm yer imlerini kaydetmek ve geri yüklemek için VIEW komutunu kullanın."
+        "Bir çizim içinde adlandırılmış görünüm yer imlerini kaydetmek ve geri yüklemek için VIEW komutunu kullanın.",
+        "Yeni çizdiğiniz bir nesne görünümden büyükse, çizimin altındaki sonuç çubuğu ilk birkaç kez «Nesnenin tamamını göster» seçeneğini sunar. Siz çizerken görünüm asla kendiliğinden kaymaz."
       ]
     },
     "selection-modes": {

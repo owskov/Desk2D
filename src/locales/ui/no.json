@@ -10907,5 +10907,7 @@
   "Laser-Heal: kerf-based action plan in Illustrator → Laser Studio — finds dust, gaps, micro-holes, double cuts, sharp corners and loose islands, then applies the fixes in one Undo step (LASERHEAL)": "Laser-Heal: kerf-basert handlingsplan i Illustrator → Laserstudio — finner støv, gap, mikrohull, doble snitt, spisse hjørner og løse øyer, og utfører rettelsene i ett angre-trinn (LASERHEAL)",
   "Laser-Heal: click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.": "Laser-Heal: klikk på Utdata → Laser-Heal (under Eksporter DXF) for den kerf-baserte handlingsplanen i Illustrator → Laserstudio.",
   "cmdDesc::Preview: open Illustrator → Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)": "Preview: åpne Illustrator → Laser-studioet med Laser-Heal-handlingsplanen ut fra snittbredden (kerf) — støv, åpninger, mikrohull, doble snitt, skarpe hjørner, kurver, tynne slisser og sjablongbroer — og velg deretter Utfør på tegningen (ett angre-trinn)",
-  "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "Stoppet av deg før analysen var ferdig — ingenting ble endret. Klikk på “{v0}” for å analysere filen på nytt."
+  "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "Stoppet av deg før analysen var ferdig — ingenting ble endret. Klikk på “{v0}” for å analysere filen på nytt.",
+  "Show whole object": "Vis hele objektet",
+  "Only part of the new object is in view.": "Bare en del av det nye objektet er synlig."
 }

@@ -133,7 +133,8 @@
       ],
       "tips": [
         "Bij zeer grote millimetertekeningen (honderden meters breed) schaalt Zoom alles automatisch terug tot 0,00001x zoom zodat de volledige plattegrond altijd past.",
-        "Gebruik VIEW om benoemde cameraweergaven binnen een tekening op te slaan en terug te halen."
+        "Gebruik VIEW om benoemde cameraweergaven binnen een tekening op te slaan en terug te halen.",
+        "Is een object dat u net hebt getekend groter dan het beeld, dan biedt de resultaatbalk onder de tekening de eerste keren »Hele object tonen« aan. Het beeld verschuift nooit vanzelf terwijl u tekent."
       ]
     },
     "selection-modes": {

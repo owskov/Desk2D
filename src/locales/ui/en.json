@@ -10907,5 +10907,7 @@
   "Laser-Heal: kerf-based action plan in Illustrator → Laser Studio — finds dust, gaps, micro-holes, double cuts, sharp corners and loose islands, then applies the fixes in one Undo step (LASERHEAL)": "Laser-Heal: kerf-based action plan in Illustrator → Laser Studio — finds dust, gaps, micro-holes, double cuts, sharp corners and loose islands, then applies the fixes in one Undo step (LASERHEAL)",
   "Laser-Heal: click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.": "Laser-Heal: click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.",
   "cmdDesc::Preview: open Illustrator → Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)": "Preview: open Illustrator → Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)",
-  "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again."
+  "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.",
+  "Show whole object": "Show whole object",
+  "Only part of the new object is in view.": "Only part of the new object is in view."
 }

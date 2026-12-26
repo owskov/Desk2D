@@ -125,7 +125,8 @@
       ],
       "tips": [
         "Su layout molto estesi in millimetri (larghi centinaia di metri), Zoom estensioni riduce automaticamente lo zoom fino a 0.00001x affinché l'intera planimetria resti visibile.",
-        "Usa VIEW per salvare e richiamare viste con nome all'interno del disegno."
+        "Usa VIEW per salvare e richiamare viste con nome all'interno del disegno.",
+        "Se un oggetto appena disegnato è più grande della vista, la barra dei risultati sotto il disegno offre «Mostra l'intero oggetto» le prime volte. La vista non si sposta mai da sola mentre disegni."
       ]
     },
     "selection-modes": {

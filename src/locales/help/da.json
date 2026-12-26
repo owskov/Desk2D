@@ -127,7 +127,8 @@
       ],
       "tips": [
         "På meget store millimeterlayouts (flere hundrede meter brede) skalerer Zoom alt automatisk ned til 0,00001x zoom, så hele plantegningen altid kan ses.",
-        "Brug VIEW til at gemme og gendanne navngivne kamerabogmærker i en tegning."
+        "Brug VIEW til at gemme og gendanne navngivne kamerabogmærker i en tegning.",
+        "Er et emne, du lige har tegnet, større end billedet, tilbyder resultatlinjen under tegningen »Vis hele emnet« de første gange. Visningen flytter sig aldrig af sig selv, mens du tegner."
       ]
     },
     "selection-modes": {

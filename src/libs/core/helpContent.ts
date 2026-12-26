@@ -205,6 +205,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     tips: [
       'On very large millimeter layouts (hundreds of meters wide), Zoom Extents automatically scales down to 0.00001x zoom so the full floor plan always fits.',
       'Use VIEW to save and restore named camera bookmarks inside a drawing.',
+      'When a part you just drew is larger than the view, the result bar under the drawing offers Show whole object the first few times. The view never moves by itself while you draw.',
     ],
     relatedCommands: ['ZOOM', 'PAN', 'VPORTS', 'VIEW', 'REGEN'],
   },

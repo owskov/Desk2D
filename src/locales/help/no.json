@@ -127,7 +127,8 @@
       ],
       "tips": [
         "På svært store millimetertegninger (flere hundre meter brede) skalerer Zoom alt automatisk ned til 0,00001x zoom slik at hele plantegningen alltid får plass.",
-        "Bruk VIEW for å lagre og gjenopprette navngitte visningsbokmerker i en tegning."
+        "Bruk VIEW for å lagre og gjenopprette navngitte visningsbokmerker i en tegning.",
+        "Er et objekt du nettopp har tegnet større enn visningen, tilbyr resultatlinjen under tegningen «Vis hele objektet» de første gangene. Visningen flytter seg aldri av seg selv mens du tegner."
       ]
     },
     "selection-modes": {

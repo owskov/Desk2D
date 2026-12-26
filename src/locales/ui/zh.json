@@ -10975,5 +10975,7 @@
   "Laser-Heal: kerf-based action plan in Illustrator → Laser Studio — finds dust, gaps, micro-holes, double cuts, sharp corners and loose islands, then applies the fixes in one Undo step (LASERHEAL)": "Laser-Heal：Illustrator → 激光工作室中基于切缝宽度的处理计划——查找碎屑、间隙、微孔、重复切割、尖角和松散的岛，然后以一步撤销应用修复（LASERHEAL）",
   "Laser-Heal: click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.": "Laser-Heal：点击“输出” → Laser-Heal（位于“导出 DXF”下方），打开 Illustrator → 激光工作室中基于切缝宽度的处理计划。",
   "cmdDesc::Preview: open Illustrator → Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)": "Preview：打开 Illustrator → 激光工作室，按切缝宽度（kerf）显示 Laser-Heal 行动方案——灰尘、缺口、微孔、重复切割、尖角、曲线、窄缝和镂空桥——然后“将方案应用到图纸”（一步撤销）",
-  "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "你在分析完成前停止了它——没有任何更改。点击“{v0}”重新分析该文件。"
+  "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "你在分析完成前停止了它——没有任何更改。点击“{v0}”重新分析该文件。",
+  "Show whole object": "显示整个对象",
+  "Only part of the new object is in view.": "新对象只有一部分在视图中。"
 }
