@@ -1,6 +1,7 @@
 import { panelSize } from '@core/panelSize';
 import {
   angleBetweenPoints,
+  arcLength, ellipseArcSweep, ellipticalArcLength, polylineExactLength,
   BBox,
   bboxFromPoints,
   bboxIntersects,
@@ -286,9 +287,21 @@ export function generateWoodworkingCutList(
     if (!panelEntities.has(e)) continue;
     const meta = e.cutListMeta ?? {};
     const grainDeg = meta.grainAngleDeg ?? 0;
-    const size = panelSize(e, ringByEnt.get(e)) ?? bboxSize(entityBBox(e, doc));
-    const lengthMm = size.width * toMm;
-    const widthMm = size.height * toMm;
+    let lengthMm: number, widthMm: number;
+    if (!ringByEnt.has(e) && (e.type === 'line' || e.type === 'arc' || e.type === 'polyline' || e.type === 'ellipse')) {
+      // Open stock has a path length, independent of its rotation. Each surviving
+      // piece is needed once per copy of the original. Never bill the removed gap.
+      const start = e.type === 'ellipse' ? e.startAngle ?? 0 : 0;
+      lengthMm = toMm * (e.type === 'line' ? dist(e.p1, e.p2)
+        : e.type === 'arc' ? arcLength(e)
+        : e.type === 'polyline' ? polylineExactLength(e.vertices, e.closed)
+        : ellipticalArcLength(e.rx, e.ry, start, start + ellipseArcSweep(start, e.endAngle ?? 2 * Math.PI)));
+      widthMm = 0;
+    } else {
+      const size = panelSize(e, ringByEnt.get(e)) ?? bboxSize(entityBBox(e, doc));
+      lengthMm = size.width * toMm;
+      widthMm = size.height * toMm;
+    }
 
     if (lengthMm < 1e-3 && widthMm < 1e-3) continue;
     const qty = Math.max(1, Math.floor(meta.quantity ?? 1));

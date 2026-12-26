@@ -1,3 +1,5 @@
+import { prepareSplitTransfer, splitWarnings } from '@core/splitTransfer';
+import { resolveSplitPair } from '@parametric/splitPair';
 import {
   angleBetweenPoints,
   arcEndpoints,
@@ -3554,16 +3556,17 @@ export function tryHandleV3CommandPoint(
         .map((e) => ({ e, d: entityDistanceToPoint(e, pt, doc) }))
         .sort((a, b) => a.d - b.d)[0];
       if (!hit || hit.d > pickTol * 2) return { nextState: state, logs: ['BREAKATPOINT: No line, arc, or circle at click point.'] };
-      if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && c.entityIds.includes(hit.e.id))) {
+      if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.e.id))) {
         return { nextState: null, logs: ['BREAKATPOINT: Parametric FIX constraint prevents breaking anchored object.'] };
       }
       const parts = breakEntityAtPoints(hit.e, pt, pt);
       if (!parts || parts.length === 0) return { nextState: null, logs: ['BREAKATPOINT: Could not split selected object at that point.'] };
+      const { next, removed, detached } = prepareSplitTransfer(doc, hit.e, parts, resolveSplitPair);
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, entities: [...d.entities.filter((e) => e.id !== hit.e.id), ...parts] }),
+        docPatch: d => d === doc ? next : prepareSplitTransfer(d, hit.e, parts, resolveSplitPair).next,
         pushUndo: true,
-        logs: [historyLineCount(parts.length, 'BREAKATPOINT: Split {type} into 1 segment.', 'BREAKATPOINT: Split {type} into {count} segments.', { type: hit.e.type.toUpperCase() })],
+        logs: [historyLineCount(parts.length, 'BREAKATPOINT: Split {type} into 1 segment.', 'BREAKATPOINT: Split {type} into {count} segments.', { type: hit.e.type.toUpperCase() }), ...splitWarnings(removed, detached)],
       };
     }
 

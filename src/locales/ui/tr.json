@@ -7059,6 +7059,7 @@
   "cmd.history::GRADIENT: Boundary is open{gap} — gap marked on canvas.": "GRADIENT: Sınır açık{gap} — boşluk çizim alanında işaretlendi.",
   "cmd.history::GRADIENT: Open gap{gap} is too wide to bridge automatically — close the opening first.": "GRADIENT: Açık boşluk{gap} otomatik kapatılamayacak kadar geniş — önce açıklığı kapatın.",
   "cmd.history::BLEND: Created a smooth (tangent) blend spline between the two curves on layer {layer}.": "BLEND: İki eğri arasında {layer} katmanında yumuşak (teğet) bir geçiş spline eğrisi oluşturuldu.",
+  "cmd.history::The fill keeps its shape and no longer follows the cut boundary.": "Dolgu şeklini korur ve artık kesilen sınırı izlemez.",
   "cmd.history::BREAKATPOINT: Split {type} into 1 segment.": "BREAKATPOINT: {type} 1 segmente bölündü.",
   "cmd.history::BREAKATPOINT: Split {type} into {count} segments.": "BREAKATPOINT: {type} {count} segmente bölündü.",
   "cmd.history::{cmd}: Applied rectangular clip boundary.": "{cmd}: Dikdörtgen kırpma sınırı uygulandı.",

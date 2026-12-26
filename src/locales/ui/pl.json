@@ -7070,6 +7070,7 @@
   "cmd.history::GRADIENT: Boundary is open{gap} — gap marked on canvas.": "GRADIENT: Obwiednia jest otwarta{gap} — szczelinę zaznaczono na rysunku.",
   "cmd.history::GRADIENT: Open gap{gap} is too wide to bridge automatically — close the opening first.": "GRADIENT: Otwarta szczelina{gap} jest zbyt szeroka, aby zamknąć ją automatycznie — najpierw zamknij otwór.",
   "cmd.history::BLEND: Created a smooth (tangent) blend spline between the two curves on layer {layer}.": "BLEND: Utworzono gładki (styczny) splajn przejściowy między dwiema krzywymi na warstwie {layer}.",
+  "cmd.history::The fill keeps its shape and no longer follows the cut boundary.": "Wypełnienie zachowuje kształt i nie podąża już za przyciętą granicą.",
   "cmd.history::BREAKATPOINT: Split {type} into 1 segment.": "BREAKATPOINT: Podzielono {type} na 1 segment.",
   "cmd.history::BREAKATPOINT: Split {type} into {count} segments.": "BREAKATPOINT: Podzielono {type} — segmenty: {count}.",
   "cmd.history::{cmd}: Applied rectangular clip boundary.": "{cmd}: Zastosowano prostokątną granicę przycięcia.",

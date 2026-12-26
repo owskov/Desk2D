@@ -7070,6 +7070,7 @@
   "cmd.history::GRADIENT: Boundary is open{gap} — gap marked on canvas.": "GRADIENT: Boundary is open{gap} — gap marked on canvas.",
   "cmd.history::GRADIENT: Open gap{gap} is too wide to bridge automatically — close the opening first.": "GRADIENT: Open gap{gap} is too wide to bridge automatically — close the opening first.",
   "cmd.history::BLEND: Created a smooth (tangent) blend spline between the two curves on layer {layer}.": "BLEND: Created a smooth (tangent) blend spline between the two curves on layer {layer}.",
+  "cmd.history::The fill keeps its shape and no longer follows the cut boundary.": "The fill keeps its shape and no longer follows the cut boundary.",
   "cmd.history::BREAKATPOINT: Split {type} into 1 segment.": "BREAKATPOINT: Split {type} into 1 segment.",
   "cmd.history::BREAKATPOINT: Split {type} into {count} segments.": "BREAKATPOINT: Split {type} into {count} segments.",
   "cmd.history::{cmd}: Applied rectangular clip boundary.": "{cmd}: Applied rectangular clip boundary.",

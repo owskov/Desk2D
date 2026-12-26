@@ -1,5 +1,7 @@
 import { createDefaultSettings } from '@core/types';
 import { appendWall } from '@core/wallJoints';
+import { prepareSplitTransfer, splitWarnings } from '@core/splitTransfer';
+import { resolveSplitPair } from '@parametric/splitPair';
 import { isMutantActive } from '@core/testHooks';
 import { hasOwnNonUndoUKeyword, isFreeTextUndoStep, isRepeatingUndoCommand, STEP_UNDO_CMDS } from './commandUndoGuard';
 import { LIST_REPORT_HEADER, overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
@@ -140,7 +142,6 @@ import {
   lengthenEntityDetailed,
   LineEntity,
   makeBaseProps,
-  maxFiniteTangentError,
   midBetween2Points,
   mirrorEntity,
   offsetEntityDetailed,
@@ -156,8 +157,6 @@ import {
   pickBestEntity,
   pruneInvalidatedCurveEndpointConstraints,
   purgeDocument,
-  remapConstraintsAfterCurveSplitTrim,
-  remapPolylineConstraintsAfterSplitTrim,
   remapPolylineConstraintsAfterTopologyChange,
   remapPolylineConstraintsByGeometryMatch,
   rotateEntity,
@@ -6907,115 +6906,10 @@ function handleCommandPointInner(
         return trimExtendRefusal(state, 'TRIM', reason);
       }
       const wasClosed = isClosedCurveEntity(hit);
-      const rm = new Set(res.removeIds);
-      const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
-        resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, includeCenter);
-      const applyTrim = (d: CadDocument): CadDocument => {
-        const beforeHit = d.entities.find((e) => e.id === hit.id);
-        let prunedDoc = d;
-        const survivingEnt = res.addEntities.find((e) => e.id === hit.id);
-        if (beforeHit && survivingEnt) {
-          if (
-            (beforeHit.type === 'line' && survivingEnt.type === 'line') ||
-            (beforeHit.type === 'arc' && survivingEnt.type === 'arc')
-          ) {
-            const curvePieces = res.addEntities.filter(
-              (e): e is LineEntity | Extract<CadEntity, { type: 'arc' }> => e.type === beforeHit.type,
-            );
-            prunedDoc =
-              curvePieces.length >= 2
-                ? remapConstraintsAfterCurveSplitTrim(prunedDoc, beforeHit, curvePieces, resolvePairFast)
-                : pruneInvalidatedCurveEndpointConstraints(prunedDoc, beforeHit, survivingEnt, resolvePairFast);
-          } else if (beforeHit.type === 'circle' && survivingEnt.type === 'arc' && (prunedDoc.constraints?.length ?? 0) > 0) {
-            // Converting circle -> arc under the same ID shifts center point index from 0 to 2, pins unindexed
-            // center coincidences explicitly to index 2, drops symmetry, and prunes tangent if contact was trimmed off!
-            const nextCons: ParametricConstraint[] = [];
-            for (const c of prunedDoc.constraints ?? []) {
-              if (!c.entityIds.includes(hit.id)) {
-                nextCons.push(c);
-                continue;
-              }
-              if (c.kind === 'symmetric' && (c.entityIds[0] === hit.id || c.entityIds[1] === hit.id)) {
-                continue;
-              }
-              if (c.kind === 'tangent' && c.entityIds.length === 2) {
-                const slot = c.entityIds[0] === hit.id ? 0 : 1;
-                const otherEnt = prunedDoc.entities.find((e) => e.id === c.entityIds[1 - slot]);
-                if (otherEnt) {
-                  const idx0 = c.pointIndices?.[0] ?? 0;
-                  const idx1 = c.pointIndices?.[1] ?? 0;
-                  const beforeErr = maxFiniteTangentError(
-                    slot === 0 ? beforeHit : otherEnt,
-                    slot === 0 ? otherEnt : beforeHit,
-                    idx0,
-                    idx1,
-                  );
-                  const afterErr = maxFiniteTangentError(
-                    slot === 0 ? survivingEnt : otherEnt,
-                    slot === 0 ? otherEnt : survivingEnt,
-                    idx0,
-                    idx1,
-                  );
-                  if (afterErr > 1e-3 && afterErr > beforeErr + 1e-4) continue;
-                }
-              }
-              if (c.pointIndices && c.pointIndices.length > 0) {
-                const remappedPts = c.pointIndices.map((idx, slot) =>
-                  c.entityIds[slot] === hit.id && idx === 0 ? 2 : idx,
-                );
-                nextCons.push({ ...c, pointIndices: remappedPts });
-              } else if (c.kind === 'coincident' && c.entityIds.length === 2) {
-                const slot = c.entityIds[0] === hit.id ? 0 : 1;
-                const otherEnt = prunedDoc.entities.find((e) => e.id === c.entityIds[1 - slot]);
-                if (otherEnt) {
-                  const [iA, iB] = resolvePairFast(
-                    slot === 0 ? beforeHit : otherEnt,
-                    slot === 0 ? otherEnt : beforeHit,
-                    true,
-                  );
-                  const pinned = slot === 0 ? [2, iB] : [iA, 2];
-                  nextCons.push({ ...c, pointIndices: pinned });
-                } else {
-                  nextCons.push(c);
-                }
-              } else {
-                nextCons.push(c);
-              }
-            }
-            prunedDoc = { ...prunedDoc, constraints: nextCons };
-          }
-        }
-        let nextDoc: CadDocument = {
-          ...prunedDoc,
-          // Replace trimmed target in-place to preserve original draw order!
-          entities: prunedDoc.entities.flatMap((e) => {
-            if (e.id === hit.id) return res.addEntities;
-            if (rm.has(e.id)) return [];
-            // TRIM may reuse the cut curve's ID for only a fragment of the old boundary.
-            if ((e.type === 'hatch' || e.type === 'gradient') && e.associativeLoopGroups?.some((g) => g?.includes(hit.id))) {
-              const groups = e.associativeLoopGroups.map((g) => g?.includes(hit.id) ? null : g);
-              return [{ ...e, associativeLoopGroups: groups.some(Boolean) ? groups : undefined }];
-            }
-            return [e];
-          }),
-        };
-        if (beforeHit?.type === 'polyline') {
-          const polyPieces = res.addEntities.filter((e): e is typeof beforeHit => e.type === 'polyline');
-          if (polyPieces.length >= 2) {
-            nextDoc = remapPolylineConstraintsAfterSplitTrim(nextDoc, beforeHit, polyPieces, resolvePairFast);
-          } else if (polyPieces.length === 1 && polyPieces[0].id === hit.id && polyPieces[0] !== beforeHit) {
-            nextDoc = remapPolylineConstraintsByGeometryMatch(nextDoc, beforeHit, polyPieces[0], resolvePairFast);
-          }
-        }
-        return nextDoc;
-      };
-      const previewTrimDoc = applyTrim(doc);
-      const trimTouchedIds = res.addEntities.map((e) => e.id);
-      if (curveEditPreflightFails(doc, previewTrimDoc, trimTouchedIds)) {
+      const { next, removed: removedCons, detached, pieces } = prepareSplitTransfer(doc, hit, res.addEntities, resolveSplitPair);
+      if (next.constraints?.length && curveEditPreflightFails(doc, next, pieces.map(e => e.id))) {
         return trimExtendRefusal(state, 'TRIM', 'TRIM: Rejected because retained parametric constraints could not be satisfied.');
       }
-      const nextTrimConIds = new Set((previewTrimDoc.constraints ?? []).map((c) => c.id));
-      const removedCons = (doc.constraints ?? []).reduce((acc, c) => acc + (nextTrimConIds.has(c.id) ? 0 : 1), 0);
       const trimHead =
         res.addEntities.length >= 2
           ? 'TRIM: Split object into 2 pieces'
@@ -7030,9 +6924,9 @@ function handleCommandPointInner(
           : `${trimHead}.`;
       return {
         nextState: state.mode === 'LIMITED' ? trimPickState(state.step + 1) : { ...state, step: state.step + 1 },
-        docPatch: applyTrim,
+        docPatch: d => d === doc ? next : prepareSplitTransfer(d, hit, pieces, resolveSplitPair).next,
         pushUndo: true,
-        logs: [trimLog],
+        logs: [trimLog, ...splitWarnings(0, detached)],
         ...(removedCons > 0 ? { outcome: { cmd: 'TRIM', summary: trimLog, tone: 'info' as const } } : {}),
       };
     }
@@ -7871,15 +7765,12 @@ function handleCommandPointInner(
           ],
         };
       }
+      const { next, removed, detached } = prepareSplitTransfer(doc, target, pieces, resolveSplitPair);
       return {
         nextState: null,
-        docPatch: (d) =>
-          pruneOrphanedConstraints({
-            ...d,
-            entities: [...d.entities.filter((e) => e.id !== target.id), ...pieces],
-          }),
+        docPatch: d => d === doc ? next : prepareSplitTransfer(d, target, pieces, resolveSplitPair).next,
         pushUndo: true,
-        logs: [`BREAK: Resulting pieces: ${pieces.length}.`],
+        logs: [`BREAK: Resulting pieces: ${pieces.length}.`, ...splitWarnings(removed, detached)],
       };
     }
 

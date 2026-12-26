@@ -7070,6 +7070,7 @@
   "cmd.history::GRADIENT: Boundary is open{gap} — gap marked on canvas.": "GRADIENT: O contorno está aberto{gap} — abertura marcada na área de desenho.",
   "cmd.history::GRADIENT: Open gap{gap} is too wide to bridge automatically — close the opening first.": "GRADIENT: A abertura{gap} é larga demais para ser fechada automaticamente — feche a abertura primeiro.",
   "cmd.history::BLEND: Created a smooth (tangent) blend spline between the two curves on layer {layer}.": "BLEND: Spline de transição suave (tangente) criada entre as duas curvas na camada {layer}.",
+  "cmd.history::The fill keeps its shape and no longer follows the cut boundary.": "O preenchimento mantém a forma e deixa de acompanhar o contorno cortado.",
   "cmd.history::BREAKATPOINT: Split {type} into 1 segment.": "BREAKATPOINT: Objeto {type} dividido em 1 segmento.",
   "cmd.history::BREAKATPOINT: Split {type} into {count} segments.": "BREAKATPOINT: Objeto {type} dividido em {count} segmentos.",
   "cmd.history::{cmd}: Applied rectangular clip boundary.": "{cmd}: Contorno de recorte retangular aplicado.",

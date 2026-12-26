@@ -7070,6 +7070,7 @@
   "cmd.history::GRADIENT: Boundary is open{gap} — gap marked on canvas.": "GRADIENT: Konturen er åpen{gap} — åpningen er markert på tegneflaten.",
   "cmd.history::GRADIENT: Open gap{gap} is too wide to bridge automatically — close the opening first.": "GRADIENT: Åpningen{gap} er for bred til å lukkes automatisk — lukk åpningen først.",
   "cmd.history::BLEND: Created a smooth (tangent) blend spline between the two curves on layer {layer}.": "BLEND: Opprettet en jevn (tangentiell) overgangsspline mellom de to kurvene på laget {layer}.",
+  "cmd.history::The fill keeps its shape and no longer follows the cut boundary.": "Fyllet beholder formen og følger ikke lenger den kuttede kanten.",
   "cmd.history::BREAKATPOINT: Split {type} into 1 segment.": "BREAKATPOINT: Delte {type} i 1 segment.",
   "cmd.history::BREAKATPOINT: Split {type} into {count} segments.": "BREAKATPOINT: Delte {type} i {count} segmenter.",
   "cmd.history::{cmd}: Applied rectangular clip boundary.": "{cmd}: La til en rektangulær beskjæringskontur.",
