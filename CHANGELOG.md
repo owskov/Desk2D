@@ -87,6 +87,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Sheets only after nesting.** PDFs keep the selected area and paper views. Reopening a sheets-only drawing keeps CNC cuts at the correct position on each sheet.
+- **Cutting nested parts.** CAM and the cut list distinguish holes from parts on overlapping sheets and remnants. Moving or copying a complete sheet keeps its cutting origin with it.
 
 - **Dog-bones** now stay on the part when you move, copy or nest it. Loose lines and arcs become one closed outline. Undo restores the original pieces. A matching router bit reaches the corners without tiny reverse arcs. CNC / CAM Studio reopens after the step and asks you to check the job again.
 - **Editing a constraint badge, constraint list value, or sketch dimension no longer drifts a bound figure's origin.** Changing a driving dimension directly on the canvas badge, in the constraints list, or via a sketch dimension now keeps the figure's lower-left corner anchored identically to `PARAMETERS` (including rounded corners and expressions, while honoring explicit `GCFIX` anchors first).

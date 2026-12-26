@@ -3,6 +3,9 @@ import { CadDocument, CadEntity, createBlankDocument, createId, makeBaseProps, t
 import { pt } from '@geom/index';
 import { writeDxf } from '@dxf/index';
 import { deserializeProject, serializeProject } from '@export/projectIO';
+import { generateWoodworkingCutList } from '@niche/nicheOps';
+import { tryHandleCamCommandInput, tryStartCamCommand } from '../../engine/camCommands';
+import { handleCommandPoint, startCommand } from '../../engine/commandRunner';
 import { nestSheetsOnlyDoc } from './nestExport';
 import { nestParts2D, buildSheetLocalExportDocument, type NestOptions } from './nestingEngine';
 import { resolveNestRemnant } from './nestRemnant';
@@ -151,6 +154,65 @@ function expectSameCutsAfterSave(doc: CadDocument) {
 }
 
 describe('CNC / CAM after nesting: one file per sheet, zeroed at the sheet corner', () => {
+  it('MOVE and COPY of complete sheets keep a separate origin for each, even with no frames', () => {
+    for (const drawSheetFrames of [true, false]) {
+      let { nd } = nested({ drawSheetFrames });
+      for (const cmd of ['MOVE', 'COPY']) {
+        const selected = new Set(nd.entities.filter(e => e.nestCopy).map(e => e.id));
+        const start = startCommand(cmd, nd, selected).nextState!;
+        const base = handleCommandPoint(start, pt(0, 0), nd, 1).nextState!;
+        nd = handleCommandPoint(base, pt(0, 500), nd, 1).docPatch!(nd);
+      }
+      const sheets = splitCutByNestSheet(nd, packedCutIds(nd)).sheets;
+      expect(sheets.map(s => s.origin?.y)).toEqual([500, 500, 1000, 1000]);
+      for (const s of sheets) expect(readGcode(gcodeOf(nd, s).gcode).box.minY).toBeCloseTo(5, 2);
+      expectSameCutsAfterSave(nd);
+    }
+  });
+
+  it('three sheets at the origin have three outside cuts regardless of containment', () => {
+    let d = createBlankDocument('Three', 'mm');
+    for (const [i, w] of [180, 110, 60].entries()) {
+      const id = createId();
+      const x = 500 + i * 300;
+      d.entities.push({ ...makeBaseProps(d), type: 'polyline', id, closed: true,
+        vertices: [pt(x, 0), pt(x + w, 0), pt(x + w, w), pt(x, w)] });
+      d = nestParts2D(d, [id], { ...OPTS, sheetWidth: w + 100, sheetMargin: 10 + i * 10, origin: pt(0, 0) }).doc;
+    }
+    const ids = packedCutIds(d);
+    expect(ids.map(id => getContourDepths(d).get(id))).toEqual([0, 0, 0]);
+    expect(generateWoodworkingCutList(d, ids)).toMatchObject({ totalParts: 3, holeCount: 0 });
+    expectSameCutsAfterSave(d);
+  });
+
+  it('keeps a hole and a part inside it distinct from the surrounding remnant in CAM and CUTLIST', () => {
+    const doc = createBlankDocument('Frame', 'mm');
+    function square(id: string, x: number, y: number, side: number): CadEntity {
+      return { ...makeBaseProps(doc), id, type: 'polyline', closed: true,
+        vertices: [pt(x, y), pt(x + side, y), pt(x + side, y + side), pt(x, y + side)] };
+    }
+    doc.entities = [square('stock', 500, 100, 320), square('frame', 0, 0, 300), square('hole', 40, 40, 220), square('insert', 400, 0, 60)];
+    const remnant = resolveNestRemnant(doc, 'stock');
+    if (!remnant.ok) throw new Error('remnant');
+    const res = nestParts2D(doc, ['frame', 'hole', 'insert'], {
+      ...OPTS, sheetContour: remnant.contour, allowPartInHole: true,
+    });
+    expect(res.placements.some(p => p.nestedInHole)).toBe(true);
+    for (const d of [deserializeProject(serializeProject(res.doc)), nestSheetsOnlyDoc(res.doc)]) {
+      const ids = packedCutIds(d);
+      const depths = getContourDepths(d);
+      expect(ids.map(id => depths.get(id)).sort()).toEqual([0, 1, 2]);
+      expect(depths.has('stock')).toBe(false);
+      expect(generateWoodworkingCutList(d, ids)).toMatchObject({ totalParts: 2, holeCount: 1 });
+      expect(planKerfToolpaths(d, ids, 3).result).toMatchObject({ outerCompensated: 2, innerCompensated: 1 });
+      const state = tryStartCamCommand('DOGBONE', d, new Set(ids))!.nextState!;
+      const relieved = tryHandleCamCommandInput(state, '3', d)!.docPatch!(d);
+      expect(relieved.entities.filter(e => e.camDogbone).map(e => depths.get(e.id))).toEqual([1]);
+      expect(readGcode(exportDocumentToGcode(d, ids, { cutDepth: 3 }).gcode).labels)
+        .toEqual(['Outer Profile', 'Inner Cutout', 'Outer Profile']);
+    }
+  });
+
   it('Sheets only separates overlapping sheets of different sizes and saves the new sheet corners', () => {
     const { nd } = nested({ origin: pt(300, -70) });
     const other = nested({ origin: pt(300, -70), sheetWidth: 450, sheetHeight: 500 }).nd;

@@ -184,7 +184,8 @@ export function nestSheetsOnlyDoc(
     // The live frame may have moved since nesting. Once removed, this is the only sheet reference left for CAM.
     const sheetBox = { x: targetBox.minX, y: targetBox.minY, ...size };
     for (const e of shiftList(shEnts, dx, dy)) {
-      outEntities.push({ ...e, nestCopy: { ...e.nestCopy!, sheetBox } });
+      const { remnantIds: _stock, ...tag } = e.nestCopy!;
+      outEntities.push({ ...e, nestCopy: { ...tag, sheetBox } });
     }
   }
 
