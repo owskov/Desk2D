@@ -11,7 +11,7 @@ import { exportDocumentToSvg } from '@export/index';
 import { isNonCuttingLayer, nestParts2D } from './nestingEngine';
 import { exportDocumentToGcode, isCamPartCandidate } from './camOps';
 import { classifyLayerAutoRole, getAiLaserPreset, prepareAiForLaser } from '../laser/aiToLaser';
-import { cleanDocumentForLaser, getDefaultLaserProfile } from '../laser/laserCleanup';
+import { cleanDocumentForLaser, getDefaultLaserProfile, writeLaserDxf } from '../laser/laserCleanup';
 import { checkCutPaths } from '../laser/cutPathCheck';
 
 function rect(doc: CadDocument, x: number, y: number, w: number, h: number, layer = 'CUT'): PolylineEntity {
@@ -37,6 +37,16 @@ function drawingWithClouds(): CadDocument {
 const onClouds = (layer: string) => layer.toUpperCase() === REVISION_CLOUD_LAYER;
 
 describe('REVISION_CLOUDS is never cut (sammenlign-panel-01)', () => {
+  it.each(['default', 'keep', 'cut', 'engrave'] as const)('Laser Clean writes just the two plates (%s)', (choice) => {
+    const keepLayers = choice === 'keep' ? '*' : '';
+    const layerChoices = choice === 'cut' || choice === 'engrave' ? new Map([[REVISION_CLOUD_LAYER.toLowerCase(), choice]]) : undefined;
+    const profile = { ...getDefaultLaserProfile(), keepLayers };
+    const result = cleanDocumentForLaser(drawingWithClouds(), profile, { layerChoices });
+    const back = parseDxf(writeLaserDxf(result, profile.output).text);
+    expect(back.entities.filter(e => e.type === 'polyline')).toHaveLength(2);
+    expect(result.kept.some(e => onClouds(e.layer))).toBe(false);
+  });
+
   it('2D Nesting never nests a cloud, also with "skip non-cutting layers" off', () => {
     expect(isNonCuttingLayer(REVISION_CLOUD_LAYER)).toBe(true);
     for (const exclude of [true, false]) {
