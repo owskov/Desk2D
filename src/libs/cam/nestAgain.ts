@@ -3,6 +3,7 @@
 
 import type { Point2D } from '@geom/index';
 import type { CadDocument } from '@core/index';
+import { withoutSourcesAndKerf } from './kerfSources';
 
 export interface NestAgainRequest {
   /** Gap between parts and sheet margin to start with (document units). */
@@ -61,5 +62,5 @@ export function nestAgainRequest(doc: CadDocument, ids: readonly string[], gap: 
 export function withoutNestRun(doc: CadDocument, run: string): CadDocument {
   const gone = new Set(doc.entities.filter((e) => e.nestCopy?.run === run).map((e) => e.id));
   if (gone.size === 0) return doc;
-  return { ...doc, entities: doc.entities.filter((e) => !gone.has(e.id) && !(e.camKerf && gone.has(e.camKerf.sourceId))) };
+  return { ...doc, entities: withoutSourcesAndKerf(doc.entities, gone) };
 }

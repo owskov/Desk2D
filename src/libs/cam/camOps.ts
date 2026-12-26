@@ -1,3 +1,4 @@
+import { isKerfToolpath, nestSourceIds } from './kerfSources';
 import {
   add,
   arcSweepCCW,
@@ -429,9 +430,9 @@ function isNestStock(doc: CadDocument, ent: CadEntity): boolean {
 /** True for geometry that can be a real part outline: visible, printable, not a sheet frame (DEFPOINTS) and not a kerf toolpath. */
 export function isCamPartCandidate(doc: CadDocument, ent: CadEntity): boolean {
   const layer = ent.layer.toUpperCase();
-  if (layer === CAM_KERF_LAYER || CAM_NON_PART_LAYER_RE.test(layer)) return false;
-  // A generated kerf toolpath stays a toolpath even when it is moved to another layer
-  if (ent.camKerf) return false;
+  if (isKerfToolpath(ent) || CAM_NON_PART_LAYER_RE.test(layer)) return false;
+  // Keep the reserved layer out of raw CAM jobs, but honour a real contour packed on its original layer.
+  if (layer === CAM_KERF_LAYER && ent.nestCopy?.role !== 'part') return false;
   // Marking packed by 2D Nesting (engraving, bend lines) travels with its part and is never cut (nesting-bukkelinjer-02)
   if (ent.nestCopy?.mark || isNestStock(doc, ent)) return false;
   if (!isEntityVisible(ent, doc)) return false;
@@ -2089,7 +2090,7 @@ export function analyzeNestCandidates(
   entityIds: readonly string[],
   options?: { excludeNestedOutput?: boolean },
 ): NestCandidateSummary {
-  const idSet = new Set(entityIds);
+  const idSet = new Set(nestSourceIds(doc, entityIds));
   const excludeNested = options?.excludeNestedOutput ?? false;
   const closedIds: string[] = [];
   const openIds: string[] = [];

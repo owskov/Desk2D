@@ -94,6 +94,7 @@ import {
 import { formatUi } from '../libs/core/i18n';
 import { useUiI18n } from './UiLanguageContext';
 import { withoutNestRun, type NestAgainRequest } from '../libs/cam/nestAgain';
+import { isKerfToolpath, nestSourceIds, withoutSourcesAndKerf } from '../libs/cam/kerfSources';
 import { camNestAgainNoteText } from './camStudioText';
 
 export interface NestingOpenTabOption {
@@ -108,7 +109,7 @@ export interface NestingDialogProps {
   openTabs?: readonly NestingOpenTabOption[];
   onApplyDoc: (
     updater: (d: CadDocument) => CadDocument,
-    logMsg: string,
+    logs: string[],
     nextSelection?: Set<string>,
     onOutcome?: (applied: boolean) => void,
     zoomExtents?: boolean,
@@ -517,11 +518,13 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const includeBaseDoc = effectiveScope !== 'files-only';
   const baseEntityIds = useMemo(() => {
     if (!includeBaseDoc) return [];
-    if (effectiveScope === 'selection' && selectedPartIds.length > 0) return selectedPartIds;
+    if (effectiveScope === 'selection' && selectedPartIds.length > 0) {
+      return remnantEntityIds ? nestSourceIds(doc, selectedPartIds, remnantEntityIds) : selectedPartIds;
+    }
     return doc.entities
-      .filter((e) => !(e.type === 'polyline' && e.nestedOutput) && !e.nestCopy && !remnantEntityIds?.has(e.id))
+      .filter((e) => !isKerfToolpath(e) && !(e.type === 'polyline' && e.nestedOutput) && !e.nestCopy && !remnantEntityIds?.has(e.id))
       .map((e) => e.id);
-  }, [doc.entities, effectiveScope, includeBaseDoc, remnantEntityIds, selectedPartIds]);
+  }, [doc, effectiveScope, includeBaseDoc, remnantEntityIds, selectedPartIds]);
 
   // Check before cutting (nesting-rodet-fil-01). bridgeTol: chaining tolerance chosen with "Close gaps up to …".
   const defaultChainTol = useMemo(() => 0.05 / (NEST_UNIT_TO_MM[doc.settings.units] ?? 1), [doc.settings.units]);
@@ -2186,7 +2189,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         const existingIds = new Set(d.entities.map((e) => e.id));
         // Nest again (from CNC / CAM Studio): the earlier nest and its kerf toolpaths give way to the new one
         const base = again ? withoutNestRun(d, again.run).entities : d.entities;
-        const kept = removeSourceIds.size > 0 ? base.filter((e) => !removeSourceIds.has(e.id)) : base;
+        const kept = withoutSourcesAndKerf(base, removeSourceIds);
         const freshRaw = res.addedEntities
           .filter((e) => !existingIds.has(e.id))
           .map((e) => {
@@ -2225,7 +2228,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
           modifiedAt: new Date().toISOString(),
         };
       },
-      logMsg,
+      (includeBaseDoc && doc.entities.some(isKerfToolpath)) || externalSources.some(s => s.doc.entities.some(isKerfToolpath))
+        ? [logMsg, historyLine('Run KERFCOMP on the packed parts before GCODEOUT.')]
+        : [logMsg],
       placedSelectionIds,
       (applied) => {
         if (!mountedRef.current) return;
