@@ -12890,6 +12890,18 @@ div.ribbon-smart-wide {
   line-height: 1.45;
 }
 
+/* Said before the choice: the answer is kept, so the question comes only once. */
+.comma-choice-remembered {
+  margin: 0;
+  padding: 7px 10px;
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  background: rgba(var(--accent-rgb), 0.1);
+  color: var(--text-main);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
 .comma-choice-options {
   display: flex;
   flex-direction: column;
@@ -12936,8 +12948,43 @@ div.ribbon-smart-wide {
   line-height: 1.4;
 }
 
+/* The point notation (10,5;20) on its own line in the Decimal mark choice. */
+.comma-choice-option .comma-choice-example {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin-top: 2px;
+}
+
+.comma-choice-example code {
+  padding: 1px 7px;
+  border: 1px solid var(--border-bright);
+  border-radius: 4px;
+  background: var(--bg-chrome);
+  color: var(--text-main);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .comma-choice-note {
   margin: 0;
+}
+
+/* A low window: keep both choices on screen without scrolling. */
+@media (max-height: 560px) {
+  .comma-choice-body {
+    gap: 6px;
+    padding: 10px 12px;
+  }
+  .comma-choice-option {
+    padding: 6px 10px;
+  }
+  .comma-choice-remembered {
+    padding: 5px 8px;
+  }
 }
 
 .settings-comma-choice {

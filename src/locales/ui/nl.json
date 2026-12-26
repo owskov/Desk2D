@@ -10908,5 +10908,10 @@
   "Laser-Heal: click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.": "Laser-Heal: klik op Uitvoer → Laser-Heal (onder ‘DXF exporteren’) voor het op kerf gebaseerde actieplan in Illustrator → Laser Studio.",
   "cmdDesc::Preview: open Illustrator → Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)": "Preview: open Illustrator → Laser Studio met het Laser-Heal-actieplan op basis van de snedebreedte (kerf) — stof, openingen, microgaatjes, dubbele sneden, scherpe hoeken, curven, smalle sleuven en stencilbruggen — en kies daarna Plan op tekening toepassen (één stap Ongedaan maken)",
   "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "Door jou gestopt voordat de analyse klaar was — er is niets gewijzigd. Klik op “{v0}” om het bestand opnieuw te analyseren.",
-  "{v0} was read as the distance {v1} in the cursor direction (for a point, type {v2}).": "{v0} is gelezen als de afstand {v1} in de richting van de cursor (voor een punt typ je {v2})."
+  "{v0} was read as the distance {v1} in the cursor direction (for a point, type {v2}).": "{v0} is gelezen als de afstand {v1} in de richting van de cursor (voor een punt typ je {v2}).",
+  "Desk2D remembers your choice, so you answer only once. You can change it later in Settings under Comma on the command line.": "Desk2D onthoudt je keuze, dus je antwoordt maar één keer. Je kunt deze later wijzigen in Instellingen bij Komma op de opdrachtregel.",
+  "{raw} becomes the number {dot}.": "{raw} wordt het getal {dot}.",
+  "A point is typed as:": "Een punt typ je zo:",
+  "semicolon (;) between x and y": "puntkomma (;) tussen x en y",
+  "Esc goes back to the command line.": "Esc gaat terug naar de opdrachtregel."
 }

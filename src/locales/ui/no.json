@@ -10908,5 +10908,10 @@
   "Laser-Heal: click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.": "Laser-Heal: klikk på Utdata → Laser-Heal (under Eksporter DXF) for den kerf-baserte handlingsplanen i Illustrator → Laserstudio.",
   "cmdDesc::Preview: open Illustrator → Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)": "Preview: åpne Illustrator → Laser-studioet med Laser-Heal-handlingsplanen ut fra snittbredden (kerf) — støv, åpninger, mikrohull, doble snitt, skarpe hjørner, kurver, tynne slisser og sjablongbroer — og velg deretter Utfør på tegningen (ett angre-trinn)",
   "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "Stoppet av deg før analysen var ferdig — ingenting ble endret. Klikk på “{v0}” for å analysere filen på nytt.",
-  "{v0} was read as the distance {v1} in the cursor direction (for a point, type {v2}).": "{v0} ble lest som avstanden {v1} i markørens retning (for et punkt, skriv {v2})."
+  "{v0} was read as the distance {v1} in the cursor direction (for a point, type {v2}).": "{v0} ble lest som avstanden {v1} i markørens retning (for et punkt, skriv {v2}).",
+  "Desk2D remembers your choice, so you answer only once. You can change it later in Settings under Comma on the command line.": "Desk2D husker valget ditt, så du svarer bare én gang. Du kan endre det senere i Innstillinger under Komma på kommandolinjen.",
+  "{raw} becomes the number {dot}.": "{raw} blir tallet {dot}.",
+  "A point is typed as:": "Et punkt skrives slik:",
+  "semicolon (;) between x and y": "semikolon (;) mellom x og y",
+  "Esc goes back to the command line.": "Esc går tilbake til kommandolinjen."
 }

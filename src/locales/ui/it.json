@@ -10908,5 +10908,10 @@
   "Laser-Heal: click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.": "Laser-Heal: fai clic su Output → Laser-Heal (sotto Esporta DXF) per il piano d’azione basato sul kerf nello Studio Illustrator → Laser.",
   "cmdDesc::Preview: open Illustrator → Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)": "Preview: apre Illustrator → Laser Studio con il piano d’azione Laser-Heal basato sulla larghezza di taglio (kerf) — polvere, aperture, microfori, tagli doppi, spigoli vivi, curve, fessure sottili e ponti per stencil — poi Applica piano al disegno (un solo passo di Annulla)",
   "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "Interrotto da te prima che l’analisi finisse — non è stato modificato nulla. Fai clic su “{v0}” per analizzare di nuovo il file.",
-  "{v0} was read as the distance {v1} in the cursor direction (for a point, type {v2}).": "{v0} è stato letto come la distanza {v1} nella direzione del cursore (per un punto, digita {v2})."
+  "{v0} was read as the distance {v1} in the cursor direction (for a point, type {v2}).": "{v0} è stato letto come la distanza {v1} nella direzione del cursore (per un punto, digita {v2}).",
+  "Desk2D remembers your choice, so you answer only once. You can change it later in Settings under Comma on the command line.": "Desk2D ricorda la tua scelta, quindi rispondi una sola volta. Puoi cambiarla in seguito in Impostazioni, alla voce Virgola nella riga di comando.",
+  "{raw} becomes the number {dot}.": "{raw} diventa il numero {dot}.",
+  "A point is typed as:": "Un punto si digita così:",
+  "semicolon (;) between x and y": "punto e virgola (;) tra x e y",
+  "Esc goes back to the command line.": "Esc torna alla riga di comando."
 }
