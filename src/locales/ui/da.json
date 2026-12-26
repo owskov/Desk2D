@@ -10996,5 +10996,7 @@
   "cmd.history::Made 1 out-of-date kerf toolpath again for its outline as it is now.": "Beregnede 1 forældet kompenseret bane igen for omridset, som det er nu.",
   "cmd.history::Made {count} out-of-date kerf toolpaths again for their outlines as they are now.": "Beregnede {count} forældede kompenserede baner igen for omridsene, som de er nu.",
   "cmd.history::Removed 1 toolpath whose outline is gone or too narrow for the cutter.": "Fjernede 1 bane, hvis omrids er væk eller for smalt til værktøjet.",
-  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "Fjernede {count} baner, hvis omrids er væk eller for smalle til værktøjet."
+  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "Fjernede {count} baner, hvis omrids er væk eller for smalle til værktøjet.",
+  "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "1 tekst på et mærkelag skæres ikke: CNC/CAM skærer kun streger. Lav den om til streger med TXTEXP, eller skriv den som gravertekst (ENGRAVETEXT).",
+  "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "{v0} tekster på mærkelag skæres ikke: CNC/CAM skærer kun streger. Lav dem om til streger med TXTEXP, eller skriv dem som gravertekst (ENGRAVETEXT)."
 }

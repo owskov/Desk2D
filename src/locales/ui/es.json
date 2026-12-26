@@ -10937,5 +10937,7 @@
   "cmd.history::Made 1 out-of-date kerf toolpath again for its outline as it is now.": "Se volvió a calcular 1 trayectoria de ancho de corte desactualizada para su contorno actual.",
   "cmd.history::Made {count} out-of-date kerf toolpaths again for their outlines as they are now.": "Se volvieron a calcular {count} trayectorias de ancho de corte desactualizadas para sus contornos actuales.",
   "cmd.history::Removed 1 toolpath whose outline is gone or too narrow for the cutter.": "Se eliminó 1 trayectoria cuyo contorno ya no existe o es demasiado estrecho para la herramienta.",
-  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "Se eliminaron {count} trayectorias cuyos contornos ya no existen o son demasiado estrechos para la herramienta."
+  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "Se eliminaron {count} trayectorias cuyos contornos ya no existen o son demasiado estrechos para la herramienta.",
+  "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "1 texto en una capa de marcado no se corta: CNC / CAM solo corta líneas. Conviértalo en líneas con TXTEXP o escríbalo como texto de grabado (ENGRAVETEXT).",
+  "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "{v0} textos en capas de marcado no se cortan: CNC / CAM solo corta líneas. Conviértalos en líneas con TXTEXP o escríbalos como texto de grabado (ENGRAVETEXT)."
 }

@@ -10937,5 +10937,7 @@
   "cmd.history::Made 1 out-of-date kerf toolpath again for its outline as it is now.": "1 percorso utensile di larghezza taglio non aggiornato è stato ricalcolato per il contorno attuale.",
   "cmd.history::Made {count} out-of-date kerf toolpaths again for their outlines as they are now.": "{count} percorsi utensile di larghezza taglio non aggiornati sono stati ricalcolati per i contorni attuali.",
   "cmd.history::Removed 1 toolpath whose outline is gone or too narrow for the cutter.": "Rimosso 1 percorso il cui contorno non esiste più o è troppo stretto per l'utensile.",
-  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "Rimossi {count} percorsi i cui contorni non esistono più o sono troppo stretti per l'utensile."
+  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "Rimossi {count} percorsi i cui contorni non esistono più o sono troppo stretti per l'utensile.",
+  "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "1 testo su un layer di marcatura non viene tagliato: CNC / CAM taglia solo linee. Trasformalo in linee con TXTEXP oppure scrivilo come testo da incisione (ENGRAVETEXT).",
+  "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "{v0} testi su layer di marcatura non vengono tagliati: CNC / CAM taglia solo linee. Trasformali in linee con TXTEXP oppure scrivili come testo da incisione (ENGRAVETEXT)."
 }

@@ -10937,5 +10937,7 @@
   "cmd.history::Made 1 out-of-date kerf toolpath again for its outline as it is now.": "1 verouderd kerf-gereedschapspad opnieuw gemaakt voor de huidige contour.",
   "cmd.history::Made {count} out-of-date kerf toolpaths again for their outlines as they are now.": "{count} verouderde kerf-gereedschapspaden opnieuw gemaakt voor de huidige contouren.",
   "cmd.history::Removed 1 toolpath whose outline is gone or too narrow for the cutter.": "1 pad verwijderd waarvan de contour weg is of te smal voor het gereedschap.",
-  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "{count} paden verwijderd waarvan de contouren weg zijn of te smal voor het gereedschap."
+  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "{count} paden verwijderd waarvan de contouren weg zijn of te smal voor het gereedschap.",
+  "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "1 tekst op een markeerlaag wordt niet gesneden: CNC / CAM snijdt alleen lijnen. Zet hem om in lijnen met TXTEXP, of schrijf hem als graveertekst (ENGRAVETEXT).",
+  "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "{v0} teksten op markeerlagen worden niet gesneden: CNC / CAM snijdt alleen lijnen. Zet ze om in lijnen met TXTEXP, of schrijf ze als graveertekst (ENGRAVETEXT)."
 }

@@ -10937,5 +10937,7 @@
   "cmd.history::Made 1 out-of-date kerf toolpath again for its outline as it is now.": "Made 1 out-of-date kerf toolpath again for its outline as it is now.",
   "cmd.history::Made {count} out-of-date kerf toolpaths again for their outlines as they are now.": "Made {count} out-of-date kerf toolpaths again for their outlines as they are now.",
   "cmd.history::Removed 1 toolpath whose outline is gone or too narrow for the cutter.": "Removed 1 toolpath whose outline is gone or too narrow for the cutter.",
-  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "Removed {count} toolpaths whose outlines are gone or too narrow for the cutter."
+  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.",
+  "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).",
+  "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT)."
 }

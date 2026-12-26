@@ -1260,7 +1260,8 @@
         "G-kod skrivs i mm (G21) för metriska ritningar och i tum (G20) för tumritningar, med en styrsystemsäker kommentar överst med verktyg, diameter, skärdjup, antal passeringar och enhet. Utan radiekompensering i styrsystemet fräses slutna konturer alltid i fast medfräsningsriktning (ytterkontur medurs, hål moturs; motfräsning när högerkompensering väljs) utan att ritningen ändras.",
         "Ordningen spelar roll: rensa → hörnfrigångar → snittbredd → G-kod. Hörnfrigångar som läggs till efter snittbreddssteget gör snittbreddsbanorna inaktuella (Studion blockerar export tills du förskjuter snittbredden igen); G-kod före snittbredd gör detaljer en halv snittbredd för små.",
         "Efter 2D-nästling får varje ark en egen fil med X0 Y0 i arkets nedre vänstra hörn; flera filer kommer i en ZIP. Exporten varnar för öppna banändar och banor som fräsen skulle skära två gånger.",
-        "DXF- och SVG-skärfiler och plåtfilerna efter 2D-nesting följer samma regel som G-koden: Har en kontur eller verktyget ändrats efter snittbreddssteget, även med 0,01 mm, sparas inte filen, och meddelandet har ett klick som beräknar banorna igen."
+        "DXF- och SVG-skärfiler och plåtfilerna efter 2D-nesting följer samma regel som G-koden: Har en kontur eller verktyget ändrats efter snittbreddssteget, även med 0,01 mm, sparas inte filen, och meddelandet har ett klick som beräknar banorna igen.",
+        "Text på ett märk- eller graveringslager skärs inte: CNC/CAM skär bara linjer. Markerar du sådan text säger studion och exportmeddelandet det. Gör om den till linjer med TXTEXP, eller skriv den som graveringstext (ENGRAVETEXT)."
       ]
     },
     "v5-studio-production-tools": {

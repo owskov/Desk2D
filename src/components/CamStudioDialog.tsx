@@ -83,7 +83,7 @@ import {
   camGcodeExportedText, camHiddenKerfText, camInterferenceText, camKerfLayerHintText, camKerfReadyText, camKerfRemovedText,
   camKerfCompLog, camKerfWidthWrongText, camMakeKerfForBitText, camMissingKerfText, camMoveAllBordersText, camMoveBorderText,
   camMovedBordersText, camNoKerfOnTheLineText, camNoToolpathsText, camOnTheLineText, camPartsOnTheLineText,
-  camReapplyForBitText, camReapplyForKerfText, camReferenceLayerText, camRoundedNote, camScopeCountText, camScopeDrilledText, camScopeOutlinesText, camSelectedDrillPointsText,
+  camReapplyForBitText, camReapplyForKerfText, camSkippedMarkingTextText, camReferenceLayerText, camRoundedNote, camScopeCountText, camScopeDrilledText, camScopeOutlinesText, camSelectedDrillPointsText,
   camSameDepthText, camSimulatedText, camSkippedNarrowText, camStaleKerfText, camTooNarrowNote, camTooSmallText,
   camOffSheetText, camOriginNoteText, camPerFileText, camSavedAsText, camSheetName, camSimSheetLabel, camToolpathCountText,
   camCutPathWarningText, camNestAgainButtonText, camNestGapText, camShowTwoPartsText, camTabClashText, camUseBitButtonText,
@@ -1074,10 +1074,15 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const selectedDrillPoints = doc.entities.filter((e) => e.type === 'point' && selectedIds.has(e.id) && isCamPartCandidate(doc, e)).length;
   const openPathLabel = (n: number) => tr(n === 1 ? 'open path' : 'open paths', n === 1 ? 'åben bane' : 'åbne baner');
   const chooseDrillCycle = camChooseDrillCycleText(selectedDrillPoints, uiLang);
+  /** Selected TEXT / MTEXT on a marking layer: never cut (NC, DXF and SVG alike). Said in the studio and every receipt. */
+  const skippedTextMsg = effectiveMode === 'selection' && skippedScope.markingTexts > 0
+    ? camSkippedMarkingTextText(skippedScope.markingTexts, uiLang)
+    : null;
   const emptyScopeDetail = () => {
     const reasons: string[] = [];
     if (skippedScope.blocks > 0) reasons.push(camSkippedBlocksText(skippedScope.blocks, uiLang));
     if (skippedScope.markingLayers.length > 0) reasons.push(camSkippedMarkingNoteText(skippedScope.markingLayers, uiLang));
+    if (skippedTextMsg) reasons.push(skippedTextMsg);
     return reasons.join(' ');
   };
   const nothingToCut = () => {
@@ -1254,8 +1259,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       });
     }
     if (effectiveMode === 'selection' && skippedScope.blocks > 0) parts.push(camSkippedBlocksText(skippedScope.blocks, uiLang));
+    if (skippedTextMsg) parts.push(`⚠ ${skippedTextMsg}`);
     parts.push(tr('Dry-run the exported program above the sheet before the first real cut.', 'Prøvekør det eksporterede program over pladen før første snit.'));
-    setStatusMsg(parts.join(' '), isPartial ? 'warn' : 'ok');
+    setStatusMsg(parts.join(' '), isPartial || skippedTextMsg ? 'warn' : 'ok');
     revealResult();
   };
 
@@ -1359,8 +1365,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       exported,
       ...(construction > 0 ? [svgConstructionLinesLeftOutText(construction, uiLang)] : []),
       ...(effectiveMode === 'selection' && skippedScope.blocks > 0 ? [camSkippedBlocksText(skippedScope.blocks, uiLang)] : []),
+      ...(skippedTextMsg ? [`⚠ ${skippedTextMsg}`] : []),
     ].join(' ');
-    setStatusMsg(duplicateMsg ? `${parts} ⚠ ${duplicateMsg}` : parts, fileSkip.length > 0 || duplicateMsg ? 'warn' : 'ok');
+    setStatusMsg(duplicateMsg ? `${parts} ⚠ ${duplicateMsg}` : parts, fileSkip.length > 0 || duplicateMsg || skippedTextMsg ? 'warn' : 'ok');
   };
 
   const applyKerf = (width: number = kerfW, replacedFromWidth?: string) => {
@@ -1663,6 +1670,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   {' '}
                   ({camSkippedMarkingNoteText(skippedScope.markingLayers, uiLang)})
                 </span>
+              )}
+              {skippedTextMsg && !(partIds.length === 0 && openIds.length === 0 && pointIds.length === 0) && (
+                <strong data-testid="cam-skipped-text" style={{ color: 'var(--amber)' }}>
+                  {' '}⚠ {skippedTextMsg}
+                </strong>
               )}
               {kerfBlocker && kerfBlocker !== nestGapMsg && (
                 <strong ref={pathWarningRef} data-testid="cam-kerf-blocker" style={{ color: 'var(--amber)' }}>

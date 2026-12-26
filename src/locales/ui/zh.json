@@ -11005,5 +11005,7 @@
   "cmd.history::Made 1 out-of-date kerf toolpath again for its outline as it is now.": "已按当前轮廓重新生成 1 条过期的切缝刀具路径。",
   "cmd.history::Made {count} out-of-date kerf toolpaths again for their outlines as they are now.": "已按当前轮廓重新生成 {count} 条过期的切缝刀具路径。",
   "cmd.history::Removed 1 toolpath whose outline is gone or too narrow for the cutter.": "已删除 1 条路径：其轮廓已不存在，或对刀具来说太窄。",
-  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "已删除 {count} 条路径：其轮廓已不存在，或对刀具来说太窄。"
+  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "已删除 {count} 条路径：其轮廓已不存在，或对刀具来说太窄。",
+  "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "标记图层上的 1 个文字不会被切割：CNC / CAM 只切割线条。请用 TXTEXP 将其转换为线条，或将其写成雕刻文字（ENGRAVETEXT）。",
+  "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "标记图层上的 {v0} 个文字不会被切割：CNC / CAM 只切割线条。请用 TXTEXP 将其转换为线条，或将其写成雕刻文字（ENGRAVETEXT）。"
 }

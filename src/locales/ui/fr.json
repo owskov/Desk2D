@@ -10937,5 +10937,7 @@
   "cmd.history::Made 1 out-of-date kerf toolpath again for its outline as it is now.": "1 trajectoire de trait de coupe périmée a été recalculée pour son contour actuel.",
   "cmd.history::Made {count} out-of-date kerf toolpaths again for their outlines as they are now.": "{count} trajectoires de trait de coupe périmées ont été recalculées pour leurs contours actuels.",
   "cmd.history::Removed 1 toolpath whose outline is gone or too narrow for the cutter.": "1 trajectoire supprimée : son contour n'existe plus ou est trop étroit pour l'outil.",
-  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "{count} trajectoires supprimées : leurs contours n'existent plus ou sont trop étroits pour l'outil."
+  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "{count} trajectoires supprimées : leurs contours n'existent plus ou sont trop étroits pour l'outil.",
+  "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "1 texte sur un calque de marquage n'est pas découpé : la CNC / CAM ne découpe que des lignes. Transformez-le en lignes avec TXTEXP ou écrivez-le en texte de gravure (ENGRAVETEXT).",
+  "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "{v0} textes sur des calques de marquage ne sont pas découpés : la CNC / CAM ne découpe que des lignes. Transformez-les en lignes avec TXTEXP ou écrivez-les en texte de gravure (ENGRAVETEXT)."
 }

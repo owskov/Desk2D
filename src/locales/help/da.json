@@ -1271,7 +1271,8 @@
         "G-kode skrives i mm (G21) for metriske tegninger og i tommer (G20) for tommetegninger, med en styringssikker kommentar øverst om værktøj, diameter, skæredybde, antal gennemløb og enhed. Uden radiuskompensation i styringen fræses lukkede konturer altid i fast medløbsretning (med uret på yderkontur, mod uret i hul; modløb når højrekompensation vælges) uden at ændre tegningen.",
         "Rækkefølgen er vigtig: Reparér geometri → Fræsehjørner → Snitkompensation → G-code. Fræsehjørner tilføjet efter snitbreddetrinnet gør snitbreddebanerne forældede (studiet blokerer eksport, indtil snitbredde køres igen); G-code før snitbredde skærer emner en halv snitbredde for små.",
         "Efter 2D Nesting får hver plade sin egen fil med X0 Y0 i pladens nederste venstre hjørne; flere filer kommer i én ZIP. Eksporten advarer om åbne baneender og baner, som fræseren ville skære to gange.",
-        "DXF- og SVG-skærefiler og pladefilerne efter 2D-nesting følger samme regel som G-koden: Er et omrids eller værktøjet ændret efter snitbreddetrinnet, også med 0,01 mm, gemmes filen ikke, og beskeden har ét klik, der beregner banerne igen."
+        "DXF- og SVG-skærefiler og pladefilerne efter 2D-nesting følger samme regel som G-koden: Er et omrids eller værktøjet ændret efter snitbreddetrinnet, også med 0,01 mm, gemmes filen ikke, og beskeden har ét klik, der beregner banerne igen.",
+        "Tekst på et mærke- eller graverlag skæres ikke: CNC/CAM skærer kun streger. Markerer du sådan tekst, siger studiet og eksportbeskeden det. Lav den om til streger med TXTEXP, eller skriv den som gravertekst (ENGRAVETEXT)."
       ]
     },
     "v5-studio-production-tools": {

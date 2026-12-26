@@ -488,6 +488,10 @@ export const camSkippedMarkingNoteText = (layers: readonly { layer: string; coun
   f('{v0} (select only marking to cut it).', {
     v0: layers.map((r) => camSkippedMarkingLayerText(r.count, r.layer, lang)).join(', '),
   }, lang);
+/** cnc-tekst-udeladt: selected TEXT / MTEXT on a marking layer is never cut — say so, and how it becomes lines. */
+export const camSkippedMarkingTextText = (n: number, lang: AppLanguage) => n === 1
+  ? f('1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).', {}, lang)
+  : f('{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).', { v0: n }, lang);
 // cnc-standardvaerktoej-01 (A1): visible bit, depth, sheet-thickness comparison and pre-export confirmation.
 
 const camPassLabel = (passes: number, lang: AppLanguage) =>

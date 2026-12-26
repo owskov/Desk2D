@@ -11004,5 +11004,7 @@
   "cmd.history::Made 1 out-of-date kerf toolpath again for its outline as it is now.": "Güncel olmayan 1 kesim aralığı takım yolu, konturun şimdiki hâli için yeniden oluşturuldu.",
   "cmd.history::Made {count} out-of-date kerf toolpaths again for their outlines as they are now.": "Güncel olmayan {count} kesim aralığı takım yolu, konturların şimdiki hâli için yeniden oluşturuldu.",
   "cmd.history::Removed 1 toolpath whose outline is gone or too narrow for the cutter.": "Konturu kaldırılmış ya da takım için fazla dar olan 1 yol silindi.",
-  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "Konturları kaldırılmış ya da takım için fazla dar olan {count} yol silindi."
+  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "Konturları kaldırılmış ya da takım için fazla dar olan {count} yol silindi.",
+  "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "İşaretleme katmanındaki 1 metin kesilmez: CNC / CAM yalnızca çizgileri keser. TXTEXP ile çizgiye dönüştürün veya gravür metni (ENGRAVETEXT) olarak yazın.",
+  "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "İşaretleme katmanlarındaki {v0} metin kesilmez: CNC / CAM yalnızca çizgileri keser. TXTEXP ile çizgiye dönüştürün veya gravür metni (ENGRAVETEXT) olarak yazın."
 }
