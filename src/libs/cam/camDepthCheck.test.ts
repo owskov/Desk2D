@@ -2,6 +2,7 @@ import { describe, expect, it, beforeAll } from 'vitest';
 import { createBlankDocument, createId, makeBaseProps, SUPPORTED_APP_LANGUAGES, loadAppLanguage, type AppLanguage } from '@core/index';
 import {
   camPassCount,
+  reachesBottom,
   compareCutDepthToSheet,
   initialSheetThicknessForCam,
   recommendedThroughDepth,
@@ -129,5 +130,14 @@ describe('CNC depth vs sheet thickness check (A1)', () => {
       const btn = camSetThroughDepthButtonText(18.3, 'mm', lang);
       expect(btn, lang).not.toBe(camSetThroughDepthButtonText(18.3, 'mm', 'en'));
     }
+  });
+});
+
+describe.each(['mm', 'in'] as const)('through-cut note in %s', unit => {
+  it('only warns when the emitted depth reaches known stock, including a mixed job', () => {
+    const thickness = unit === 'mm' ? 5.7 : 0.225;
+    const shallow = unit === 'mm' ? 3 : 0.12;
+    expect(reachesBottom(shallow, null)).toBe(false);
+    expect([shallow, thickness, thickness + 0.01].map(z => reachesBottom(z, thickness))).toEqual([false, true, true]);
   });
 });

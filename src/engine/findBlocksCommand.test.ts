@@ -33,10 +33,10 @@ function drawing() {
 const apply = (doc: CadDocument, r: CommandActionResult) => (r.docPatch ? r.docPatch(doc) : doc);
 
 describe('FINDBLOCKS command', () => {
-  it('is a Preview command on the Insert tab with its own feature group', () => {
+  it('is a standard command on the Insert tab with its own feature group, with Preview off and on', () => {
     expect(getFeatureForCommand('FINDBLOCKS').id).toBe('find_blocks');
-    expect(isCommandInPreview('FINDBLOCKS')).toBe(true);
-    expect(isCommandVisibleInUi('FINDBLOCKS', false)).toBe(false);
+    expect(isCommandInPreview('FINDBLOCKS')).toBe(false);
+    expect(isCommandVisibleInUi('FINDBLOCKS', false)).toBe(true);
     expect(isCommandVisibleInUi('FINDBLOCKS', true)).toBe(true);
     expect(RIBBON_COMMAND_LOCATIONS.FINDBLOCKS).toEqual([{ location: 'insert', feature: 'find_blocks' }]);
   });
@@ -79,6 +79,38 @@ describe('FINDBLOCKS command', () => {
     expect(after.blocks.Block_1.entities).toHaveLength(3);
     // The patch replaces the drawing; the source document stays as it was for Undo.
     expect(doc.entities).toHaveLength(9);
+  });
+
+  it('frames the copies and the result the same way in an inch drawing as in a mm drawing', () => {
+    // The same drawing in mm and in inches (every size / 25.4): the view must not zoom out further in inches.
+    const windows = (units: 'mm' | 'in') => {
+      const k = units === 'in' ? 1 / 25.4 : 1;
+      const doc = createBlankDocument('Find', units);
+      const seed = part(doc, 0, 0);
+      part(doc, 100, 0, 90);
+      part(doc, 200, 50, 17);
+      for (const e of doc.entities) {
+        if (e.type === 'polyline') e.vertices = e.vertices.map((v) => ({ ...v, x: v.x * k, y: v.y * k }));
+        if (e.type === 'circle') { e.center = { x: e.center.x * k, y: e.center.y * k }; e.radius *= k; }
+        if (e.type === 'line') { e.p1 = { x: e.p1.x * k, y: e.p1.y * k }; e.p2 = { x: e.p2.x * k, y: e.p2.y * k }; }
+      }
+      const found = startCommand('FINDBLOCKS', doc, new Set(seed));
+      const done = handleCommandInput(found.nextState!, '', doc, null, 1);
+      const scaled = (r: CommandActionResult) => {
+        const w = r.zoomAction && typeof r.zoomAction === 'object' && 'window' in r.zoomAction ? r.zoomAction.window : null;
+        return w ? w.map((p) => ({ x: p.x / k, y: p.y / k })) : null;
+      };
+      return { found: scaled(found), done: scaled(done) };
+    };
+    const mm = windows('mm');
+    const inch = windows('in');
+    for (const step of ['found', 'done'] as const) {
+      expect(mm[step]).not.toBeNull();
+      inch[step]!.forEach((p, i) => {
+        expect(p.x).toBeCloseTo(mm[step]![i].x, 6);
+        expect(p.y).toBeCloseTo(mm[step]![i].y, 6);
+      });
+    }
   });
 
   it('takes a typed name, refuses taken and invalid names, and the Create Block chip converts', () => {

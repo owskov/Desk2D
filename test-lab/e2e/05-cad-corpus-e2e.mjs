@@ -222,6 +222,18 @@ async function runBrowserUiCheck(browser, baseUrl, file) {
         await page.getByTestId('svg-import-ok').click();
       }
     }
+    // PDF files first ask for the page and the drawing scale (pdf-import-side-01): all pages at 1:1, as before.
+    if (file.format === 'pdf') {
+      const pdfQuestion = page.getByTestId('pdf-import-dialog');
+      if (await pdfQuestion.waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false)) {
+        const pageSelect = page.getByTestId('pdf-import-page');
+        if (await pageSelect.locator('option[value="all"]').count()) await pageSelect.selectOption('all');
+        await page.getByTestId('pdf-import-scale').selectOption('1');
+        await page.waitForFunction(() => document.querySelector('[data-testid="pdf-import-scale-note"]')?.getAttribute('data-status') !== 'reading', null, { timeout: 30000 }).catch(() => {});
+        if (await page.getByTestId('pdf-import-ok').count()) await page.getByTestId('pdf-import-ok').click();
+        else await page.getByTestId('pdf-import-cancel').click();
+      }
+    }
 
     // Wait causally for final import completion (Opened / Imported / Error opening / docRevision bump) —
     // NEVER exit early on `"Decoding binary DWG ..."` progress messages!

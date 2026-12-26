@@ -169,7 +169,9 @@ export default {
           assert(/\.dwg$/.test(saved.name), `Ctrl+S saved "${saved.name}"`);
           assert(!/Save as DWG\?/.test(await h.question.innerText().catch(() => '')), 'Nothing is lost, so no question');
           const notice = await h.noticesSince(before);
-          assert(notice.includes(`“${saved.name}” is in your browser’s downloads folder. This browser cannot choose where to save a file.`),
+          // A second download under the same name may be numbered by the browser, and the note then says so (seneste-filer-web).
+          const numbered = `Your browser already has a “${saved.name}” in Downloads, so it may save this one with a number, such as “${saved.name.replace(/(\.[^.]+)$/, ' (1)$1')}”.`;
+          assert(notice.includes(`“${saved.name}” is in your browser’s downloads folder. This browser cannot choose where to save a file.`) || notice.includes(numbered),
             `A plain download must say where the file went, got "${notice.slice(0, 300)}"`);
           return `Ctrl+S downloaded ${saved.name} and said: "${notice.split('\n')[0].slice(0, 160)}"`;
         });

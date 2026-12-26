@@ -75,6 +75,10 @@ export interface FileMenuActions {
   onCloseOtherTabs: () => void;
   onCloseSavedTabs: () => void;
   onCloseAllTabs: () => void;
+  /** Recent Drawings under Open (browser edition; renders nothing while the list is empty). */
+  renderRecent?: (close: () => void) => React.ReactNode;
+  /** The user's own templates under New from Template (browser edition). */
+  renderMyTemplates?: (close: () => void) => React.ReactNode;
 }
 
 const COMPILE_ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
@@ -135,13 +139,15 @@ interface TemplateMenuEntriesProps {
   startTemplateId?: DrawingTemplateId | null;
   onSelect: (id: DrawingTemplateId) => void;
   onOpenTemplateFile?: () => void;
+  /** The user's own recent templates (My templates), shown in both menus alike. */
+  myTemplates?: React.ReactNode;
 }
 
 /**
  * The one list of templates. + ▾ next to the tabs and File → New from Template both render it, so they show the
  * same names, descriptions, order and mark.
  */
-const TemplateMenuEntries: React.FC<TemplateMenuEntriesProps> = ({ testIdPrefix, startTemplateId, onSelect, onOpenTemplateFile }) => {
+const TemplateMenuEntries: React.FC<TemplateMenuEntriesProps> = ({ testIdPrefix, startTemplateId, onSelect, onOpenTemplateFile, myTemplates }) => {
   const { tr } = useUiI18n();
   const item = (tpl: (typeof BLANK_DRAWING_TEMPLATES)[number]) => {
     const isStart = tpl.id === startTemplateId;
@@ -173,6 +179,7 @@ const TemplateMenuEntries: React.FC<TemplateMenuEntriesProps> = ({ testIdPrefix,
       <div className="ctx-sep" />
       <div className="file-menu-section-label">{tr("Sample Drawings")}</div>
       {SAMPLE_DRAWING_TEMPLATES.map(item)}
+      {myTemplates}
       {onOpenTemplateFile && (
         <>
           <div className="ctx-sep" />
@@ -388,7 +395,7 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
         <span className="file-menu-item-label">{tr("Open Files… (Multi-select)")}</span>
         <span className="file-menu-shortcut">Ctrl+O</span>
       </button>
-      {/* Recent drawings will slot cleanly here under Open Files in a follow-up task. */}
+      {actions.renderRecent?.(onClose)}
       {actions.onDrawingVersions && (
         <button type="button" role="menuitem" data-testid="file-menu-versions" data-help-cmd="VERSIONS" onClick={run(actions.onDrawingVersions)}>
           <span className="file-menu-item-label">{tr("Restore previous version…")}</span>
@@ -558,6 +565,7 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
             actions.onNewFromTemplate?.(id);
           }}
           onOpenTemplateFile={actions.onOpenTemplateFile ? run(actions.onOpenTemplateFile) : undefined}
+          myTemplates={actions.renderMyTemplates?.(onClose)}
         />
       </div>
     )}
@@ -577,6 +585,8 @@ export interface NewTemplateMenuProps {
   onOpenTemplateFile: () => void;
   /** The template the start-drawing choice opens; marked like in File → New from Template. */
   startTemplateId?: DrawingTemplateId | null;
+  /** My templates, the same list File → New from Template shows. */
+  renderMyTemplates?: (close: () => void) => React.ReactNode;
 }
 
 export const NewTemplateMenu: React.FC<NewTemplateMenuProps> = ({
@@ -587,6 +597,7 @@ export const NewTemplateMenu: React.FC<NewTemplateMenuProps> = ({
   onSelectTemplate,
   onOpenTemplateFile,
   startTemplateId,
+  renderMyTemplates,
 }) => {
   const { tr } = useUiI18n();
   const menuRef = useRef<HTMLDivElement>(null);
@@ -670,6 +681,7 @@ export const NewTemplateMenu: React.FC<NewTemplateMenuProps> = ({
         startTemplateId={startTemplateId}
         onSelect={(id) => run(() => onSelectTemplate(id))()}
         onOpenTemplateFile={run(onOpenTemplateFile)}
+        myTemplates={renderMyTemplates?.(onClose)}
       />
     </div>
   );

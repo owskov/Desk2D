@@ -366,8 +366,12 @@ export default {
           await check(0, true, true);
           await page.locator('[data-testid^="space-tab-"]:not([data-testid="space-tab-model"])').first().click();
           await waitRaf(page);
+          // ERASE works on the sheet's own objects (papirrum-skriv): with nothing picked it only asks, and Esc leaves
+          // both the sheet and the model as they were.
           await submitCli(page, 'ERASE');
-          assert((await state()).activeSpace !== 'model' && !(await state()).activeCommand, 'ERASE started on a sheet');
+          assert((await state()).activeSpace !== 'model' && (await state()).activeCommand?.name === 'ERASE', 'ERASE must start on the sheet');
+          await escAll();
+          assert(!(await state()).activeCommand, 'Esc must end ERASE on the sheet');
           assert((await getActiveDoc(page)).layouts[0].paperEntities.some((e) => e.id === 'sheet_line'), 'Lost sheet geometry');
           await check(0, true, true);
           await page.getByTestId('space-tab-model').click();

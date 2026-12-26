@@ -282,7 +282,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'TEMPLATE', aliases: ['DWT'], label: 'Save .dwt Template', category: 'file', description: 'Save current layers, styles & blocks as reusable .dwt template' },
 
   // AUTOMATION, AI & POWER TOOLS v3
-  { name: 'SCRIPT', aliases: ['SCR'], label: 'Run .scr Script', category: 'express', description: 'Run CAD batch command script (.scr)' },
+  { name: 'SCRIPT', aliases: ['SCR'], label: 'Run Script', category: 'express', description: 'Run CAD batch command script (.scr)' },
   { name: 'APPLOAD', aliases: ['LISP', 'VLIDE', 'AP'], label: 'CAD LISP Console', category: 'express', description: 'Load and execute open-source CAD LISP (.lsp) scripts & macros' },
   ...(((typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true) || (typeof __DESK2D_ENABLE_MCP__ !== 'undefined' && __DESK2D_ENABLE_MCP__))
     ? [{ name: 'AICHAT', aliases: ['AI', 'VOICE', 'ASSISTANT'], label: 'AI Chat', category: 'express' as const, description: 'Open the AI assistant panel. On desktop use installed AI clients with the current drawing.' }]
@@ -349,7 +349,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'AIIMPORT', aliases: ['AIIN', 'ILLUSTRATOR'], label: 'Import Illustrator (.ai)', category: 'file', description: 'Import Adobe Illustrator (.ai) vector artwork with layers, smooth circles/arcs & curves into editable 2D CAD geometry' },
   { name: 'AILASER', aliases: ['AILASERSTUDIO', 'AITOLASER', 'LASERAI', 'AI2LASER'], label: 'Illustrator → Laser Studio', category: 'express', description: 'Automatically transform complex Adobe Illustrator (.ai), SVG or PDF files into 100% laser-cut-ready multi-layer DXF/SVG (CUT / SCORE / ENGRAVE) with gap closing, overlap union, stencil bridges & smooth arc fitting' },
   { name: 'LASERHEAL', aliases: [], label: 'Laser-Heal', category: 'express', description: 'Preview: open Illustrator → Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)' },
-  { name: 'CALIBRATE', aliases: ['CAL2P', 'POWERSCALE'], label: 'PowerScale', category: 'modify', description: 'Scale imported PDF/image/selection to exact true distance between 2 picked points (FR-032)' },
+  { name: 'CALIBRATE', aliases: ['CAL2P', 'POWERSCALE'], label: 'Calibrate Scale', category: 'modify', description: 'Scale imported PDF/image/selection to exact true distance between 2 picked points (FR-032)' },
   { name: 'SIMPLIFYCURVES', aliases: ['FITARCS'], label: 'Simplify Curves', category: 'modify', description: 'Simplify micro-segmented curves and fit clean circular arcs (FR-032)' },
   { name: 'SAVEGIT', aliases: ['F2DGIT'], label: 'Save Canonical .f2d', category: 'file', description: 'Save deterministic sorted .f2d file for minimal Git diffs (FR-033)' },
   { name: 'KERFCOMP', aliases: ['KERF'], label: 'Kerf Offset', category: 'express', description: 'CNC step 3 — after dog-bones, before G-code: writes kerf toolpaths on layer CAM_KERF (outer outlines +½ kerf, holes −½ kerf; for a router the kerf is the bit diameter) so parts come out true to size (FR-037)' },

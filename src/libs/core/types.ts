@@ -1390,10 +1390,17 @@ export interface LayoutConfig {
   scale: number; // 0 = Fit to paper, otherwise 1:N (e.g. 50 means 1:50)
   monochrome: boolean;
   showTitleBlock: boolean;
+  /**
+   * papirrum-skriv: objects the user drew on the sheet lie in the strip of Desk2D's title block. They are notes, not a
+   * title block of the sheet's own, so Desk2D's title block stays while `showTitleBlock` is on.
+   */
+  keepTitleBlock?: boolean;
   title: string;
   author: string;
   drawingNumber: string;
   revision: string;
+  /** The material of a workshop drawing ("S235JR, 3 mm"), shown in the title block. Only on the sheet: never in Model. */
+  material?: string;
   /** The title a reader or dialog filled in by itself (the file or drawing name). A title equal to it is not one the user typed. */
   autoTitle?: string;
   /** Multiple custom Paper Space viewports (MVIEW) */
