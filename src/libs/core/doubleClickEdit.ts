@@ -13,6 +13,8 @@ export type DoubleClickEdit =
   | { kind: 'field'; field: 'content' | 'override' | 'callout' | 'title' }
   | { kind: 'cell'; row: number; col: number }
   | { kind: 'attribute'; key: string }
+  /** A text of the block that is not a field: the Block Editor opens on the block with that text (`entityId`). */
+  | { kind: 'blockText'; blockName: string; entityId: string }
   | { kind: 'locked'; layer: string };
 
 /** Properties shows the first rows of a table only (see PropertiesPanel). */
@@ -73,6 +75,36 @@ function attributeTarget(insert: InsertEntity, doc: CadDocument, at: Point2D, to
 }
 
 /**
+ * The text of the block itself (not a field) under `at`, nearest within `tol` and nearer than the block's lines: the
+ * block to edit and the text's id in it. A text of a block inside the block names that inner block.
+ */
+function blockTextTarget(insert: InsertEntity, doc: CadDocument, at: Point2D, tol: number): DoubleClickEdit | null {
+  if (!doc.blocks[insert.blockName]) return null;
+  const paths = new Map<CadEntity, readonly string[]>();
+  const parts = resolveInsertEntities(insert, doc, 0, new Set(), undefined, undefined, { blockPaths: paths });
+  const attPrefix = `${insert.id}_att_`;
+  let best: { part: CadEntity; d: number } | null = null;
+  for (const part of parts) {
+    if ((part.type !== 'text' && part.type !== 'mtext') || part.id.startsWith(attPrefix) || !isEntityVisible(part, doc)) continue;
+    const bb = entityBBox(part, doc);
+    if (!Number.isFinite(bb.minX)) continue;
+    const d = Math.hypot(Math.max(bb.minX - at.x, 0, at.x - bb.maxX), Math.max(bb.minY - at.y, 0, at.y - bb.maxY));
+    if (d <= tol && (!best || d < best.d)) best = { part, d };
+  }
+  if (!best) return null;
+  for (const part of parts) {
+    if (part === best.part || part.type === 'text' || part.type === 'mtext' || !isEntityVisible(part, doc)) continue;
+    if (entityDistanceToPoint(part, at, doc) < best.d) return null;
+  }
+  // The path holds the nested block names with their layers, outermost first: the text is in the innermost one.
+  const path = paths.get(best.part) ?? [];
+  const blockName = path.length >= 2 ? path[path.length - 2] : insert.blockName;
+  const id = best.part.id;
+  if (!doc.blocks[blockName]?.entities.some((e) => e.id === id)) return null;
+  return { kind: 'blockText', blockName, entityId: id };
+}
+
+/**
  * The edit for a double-click at `at` (world or sheet units, `tol` in the same units) on `entity`. An object on a
  * locked layer that would be edited gives `locked`, so the caller can say so instead of editing.
  */
@@ -93,7 +125,7 @@ export function doubleClickEditFor(entity: CadEntity, doc: CadDocument, at: Poin
       edit = tableTarget(entity, at);
       break;
     case 'insert':
-      edit = attributeTarget(entity, doc, at, tol);
+      edit = attributeTarget(entity, doc, at, tol) ?? blockTextTarget(entity, doc, at, tol);
       break;
     default:
       return null;

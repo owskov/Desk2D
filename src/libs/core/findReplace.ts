@@ -1,4 +1,4 @@
-import type { CadDocument, CadEntity, InsertEntity } from './types';
+import type { BlockDefinition, CadDocument, CadEntity, InsertEntity } from './types';
 import { entityBBox } from './entityOps';
 import { getInsertAttributeRows } from './blockOps';
 import { isEntityLocked, isEntityVisible } from './colors';
@@ -8,8 +8,10 @@ import { isEntityLocked, isEntityVisible } from './colors';
  * (Ribbon, Ctrl+F and the FIND command open it) and `findAndReplaceText`, so the count and the message are the same.
  *
  * Searched: TEXT, MTEXT, ARCTEXT, LEADER, a dimension's text override, TABLE title and cells, and the attributes of
- * each block copy. Not searched: text inside block definitions, constant fields, fields (`fieldExpr`, the drawing
- * computes them) and the title block Desk2D prints from the layout settings.
+ * each block copy. Text inside the definitions of the blocks the drawing uses (a customer's title block) is counted
+ * (`inBlocks`) and, with `includeBlocks`, found and replaced in the definition, so every copy shows the new text. Not
+ * searched: constant fields, fields (`fieldExpr`, the drawing computes them), XREFs, dimension and hatch blocks, and the
+ * title block Desk2D prints from the layout settings.
  *
  * - Whole words only is on unless `wholeWord: false` (find-erstat-rest-01): 4711-A finds "4711-A." and "(4711-A)",
  *   never "4711-AB" or "4711-A/2". A word is letters, digits and `_`, joined by `-`, `.`, `/` or an apostrophe when a
@@ -39,6 +41,12 @@ export interface FindMatchItem {
   hidden: boolean;
   /** Whole words off only: the longer word this match is part of. */
   partOf?: string;
+  /**
+   * A text inside the definition of this block (`includeBlocks`). `entityId` is then the copy of the block that shows
+   * it (to select and zoom to) and `blockEntityId` the text in the definition.
+   */
+  blockName?: string;
+  blockEntityId?: string;
   entityType: string;
   field: FindField;
   rowIdx?: number;
@@ -78,6 +86,8 @@ export interface FindSearchResult {
   partialWords: string[];
   /** What Replace All changes with these options and `replacement` (all of `total` but locked, left-out hidden and text that already reads as the replacement). */
   replaceable: number;
+  /** Matches in the text of block definitions. Part of `total` (and the list) only with `includeBlocks`. */
+  inBlocks: number;
 }
 
 export interface FindReplaceAllResult {
@@ -111,10 +121,60 @@ export interface FindOptions {
   includeHidden?: boolean;
   /** `searchText`: the replacement, so `replaceable` is exactly what Replace All will change. */
   replacement?: string;
+  /** Also find and replace the text inside the blocks the drawing uses (changes the block, so every copy). Default false. */
+  includeBlocks?: boolean;
 }
 
 /** What the panel starts with. Whole words: a match too few is shown in the panel, a match too many changes the drawing without a word (K5). */
 export const FIND_DEFAULTS = { wholeWord: true, includeHidden: true } as const;
+
+/** A block whose text is searched, and the first copy of it in the drawing (top level, with its space). */
+interface BlockUse {
+  name: string;
+  block: BlockDefinition;
+  host: CadEntity;
+  space: Space;
+}
+
+/**
+ * The blocks the searched spaces use, also blocks inside blocks, each once with its first copy. XREFs are edited in
+ * their own file; dimension (`*D`), hatch (`*X`) and table (`*T`) blocks are made from their objects.
+ */
+function blocksInUse(doc: CadDocument, spaces: readonly Space[], scopeIds?: ReadonlySet<string>): BlockUse[] {
+  const out = new Map<string, BlockUse>();
+  const visit = (name: string, host: CadEntity, space: Space, depth: number) => {
+    if (out.has(name) || depth > 16 || !Object.prototype.hasOwnProperty.call(doc.blocks, name)) return;
+    const block = doc.blocks[name];
+    if (!block || block.xref || /^\*[DXT]/i.test(name)) return;
+    out.set(name, { name, block, host, space });
+    for (const c of block.entities) if (c.type === 'insert') visit(c.blockName, host, space, depth + 1);
+  };
+  for (const space of spaces) {
+    for (const e of space.entities) if (e.type === 'insert' && inScope(e, scopeIds)) visit(e.blockName, e, space, 0);
+  }
+  return [...out.values()];
+}
+
+/** A text of a block is drawn on the layer of its copy when it is on layer 0. */
+const asDrawn = (e: CadEntity, host: CadEntity): CadEntity => (e.layer === '0' ? { ...e, layer: host.layer } : e);
+
+/** `doc` with `fn` applied to the objects of block `name` (the same object when nothing changed). */
+function mapBlock(doc: CadDocument, name: string, fn: (e: CadEntity) => CadEntity): CadDocument {
+  const block = doc.blocks[name];
+  let changed = false;
+  const entities = block.entities.map((e) => {
+    const n = fn(e);
+    if (n !== e) changed = true;
+    return n;
+  });
+  return changed ? { ...doc, blocks: { ...doc.blocks, [name]: { ...block, entities } } } : doc;
+}
+
+/** The object `id` of Model (`space` 'model') or of that layout's sheet. */
+function entityIn(doc: CadDocument, space: string, id: string): CadEntity | undefined {
+  const list = space === 'model' ? doc.entities : doc.layouts?.find((l) => l.id === space)?.paperEntities;
+  return list?.find((e) => e.id === id);
+}
 
 function spacesOf(doc: CadDocument, opts?: FindOptions): Space[] {
   const model: Space = { id: 'model', name: 'Model', entities: doc.entities };
@@ -477,7 +537,7 @@ export function searchText(
   opts?: FindOptions,
 ): FindSearchResult {
   const result: FindSearchResult = {
-    items: [], total: 0, locked: 0, lockedLayers: [], hidden: 0, hiddenLayers: [], partial: 0, partialWords: [], replaceable: 0,
+    items: [], total: 0, locked: 0, lockedLayers: [], hidden: 0, hiddenLayers: [], partial: 0, partialWords: [], replaceable: 0, inBlocks: 0,
   };
   if (!query) return result;
   const wholeWord = opts?.wholeWord ?? FIND_DEFAULTS.wholeWord;
@@ -487,37 +547,49 @@ export function searchText(
     result.partial += 1;
     if (m.partOf && result.partialWords.length < PARTIAL_WORDS_SHOWN) pushOnce(result.partialWords, m.partOf);
   };
-  for (const space of spacesOf(doc, opts)) {
-    for (const e of space.entities) {
-      if (!inScope(e, scopeIds)) continue;
-      const locked = isEntityLocked(e, doc);
-      const shown = isEntityVisible(e, doc);
+  const spaces = spacesOf(doc, opts);
+  const targets: Array<{ e: CadEntity; space: Space; use?: BlockUse }> = [];
+  for (const space of spaces) for (const e of space.entities) if (inScope(e, scopeIds)) targets.push({ e, space });
+  // The Block Editor shows one block in `entities` (modelOnly): its own blocks are not searched from there.
+  if (!opts?.modelOnly) {
+    for (const use of blocksInUse(doc, spaces, scopeIds)) for (const e of use.block.entities) targets.push({ e, space: use.space, use });
+  }
+  for (const { e, space, use } of targets) {
+    {
+      const drawn = use ? asDrawn(e, use.host) : e;
+      const locked = isEntityLocked(drawn, doc) || (use ? isEntityLocked(use.host, doc) : false);
+      const shown = isEntityVisible(drawn, doc) && (use ? isEntityVisible(use.host, doc) : true);
       let bbox: FindMatchItem['bbox'] | undefined;
       for (const slot of slotsOf(e, doc)) {
         const left: RawMatch[] = [];
         const found = matchesIn(slot.value, slot.mtext, re, wholeWord, left);
+        if (use) {
+          result.inBlocks += found.length;
+          if (!opts?.includeBlocks) continue;
+        }
         left.forEach(notePartial);
         if (found.length === 0) continue;
         const hidden = !locked && (!shown || Boolean(slot.invisible));
         result.total += found.length;
         if (locked) {
           result.locked += found.length;
-          pushOnce(result.lockedLayers, e.layer);
+          pushOnce(result.lockedLayers, drawn.layer);
         } else if (hidden) {
           result.hidden += found.length;
-          pushOnce(result.hiddenLayers, e.layer);
+          pushOnce(result.hiddenLayers, drawn.layer);
         }
         found.forEach((m, occ) => {
           if (m.partOf !== undefined) notePartial(m);
           if (!locked && !(hidden && !includeHidden) && m.matched !== opts?.replacement) result.replaceable += 1;
           if (result.items.length >= FIND_LIST_LIMIT) return;
-          if (bbox === undefined) bbox = entityBBox(e, doc);
+          if (bbox === undefined) bbox = entityBBox(use ? use.host : e, doc);
           result.items.push({
-            key: `${space.id}:${e.id}:${slot.field}:${slot.rowIdx ?? ''}:${slot.colIdx ?? ''}:${slot.attrTag ?? ''}:${occ}`,
-            entityId: e.id,
+            key: `${use ? `block:${use.name}` : space.id}:${e.id}:${slot.field}:${slot.rowIdx ?? ''}:${slot.colIdx ?? ''}:${slot.attrTag ?? ''}:${occ}`,
+            entityId: use ? use.host.id : e.id,
+            ...(use ? { blockName: use.name, blockEntityId: e.id } : {}),
             space: space.id,
             spaceName: space.name,
-            layer: e.layer,
+            layer: drawn.layer,
             locked,
             hidden,
             ...(m.partOf !== undefined ? { partOf: m.partOf } : {}),
@@ -588,19 +660,27 @@ export function replaceSingleTextMatch(
 ): { doc: CadDocument; changed: boolean } {
   const includeHidden = opts?.includeHidden ?? FIND_DEFAULTS.includeHidden;
   let changed = false;
-  const next = mapSpaces(doc, (e) => {
-    if (changed || e.id !== item.entityId || isEntityLocked(e, doc)) return e;
+  const host = item.blockName ? entityIn(doc, item.space, item.entityId) : undefined;
+  const replaceIn = (e: CadEntity, drawn: CadEntity): CadEntity => {
+    if (changed || isEntityLocked(drawn, doc) || (host && isEntityLocked(host, doc))) return e;
     const slot = slotsOf(e, doc).find((s) =>
       s.field === item.field && s.rowIdx === item.rowIdx && s.colIdx === item.colIdx && s.attrTag === item.attrTag);
     if (!slot || slot.value !== item.fullText) return e;
-    if (!includeHidden && (!isEntityVisible(e, doc) || slot.invisible)) return e;
+    if (!includeHidden && (!isEntityVisible(drawn, doc) || (host && !isEntityVisible(host, doc)) || slot.invisible)) return e;
     if (item.matchStart < 0 || item.matchStart + item.matchLength > slot.value.length) return e;
     // Already the replacement: nothing changes and no Undo step is made.
     if (item.matchText === replacement) return e;
     const insert = slot.mtext ? escapeMText(replacement) : replacement;
     changed = true;
     return withSlot(e, slot, spliceAll(slot.value, [{ start: item.matchStart, end: item.matchStart + item.matchLength, visibleStart: 0, visibleText: '', matched: '' }], insert));
-  });
+  };
+  if (item.blockName && item.blockEntityId) {
+    // A text inside a block: the block's definition changes, so every copy of it.
+    if (!host || !Object.prototype.hasOwnProperty.call(doc.blocks, item.blockName)) return { doc, changed: false };
+    const next = mapBlock(doc, item.blockName, (e) => (e.id === item.blockEntityId ? replaceIn(e, asDrawn(e, host)) : e));
+    return { doc: changed ? next : doc, changed };
+  }
+  const next = mapSpaces(doc, (e) => (e.id !== item.entityId ? e : replaceIn(e, e)));
   return { doc: changed ? next : doc, changed };
 }
 
@@ -618,10 +698,9 @@ export function replaceAllTextMatches(
   const wholeWord = opts?.wholeWord ?? FIND_DEFAULTS.wholeWord;
   const includeHidden = opts?.includeHidden ?? FIND_DEFAULTS.includeHidden;
   const re = queryRegExp(query, matchCase);
-  const next = mapSpaces(doc, (e) => {
-    if (!inScope(e, scopeIds)) return e;
-    const locked = isEntityLocked(e, doc);
-    const shown = isEntityVisible(e, doc);
+  const replaceIn = (e: CadEntity, drawn: CadEntity, host?: CadEntity): CadEntity => {
+    const locked = isEntityLocked(drawn, doc) || (host ? isEntityLocked(host, doc) : false);
+    const shown = isEntityVisible(drawn, doc) && (host ? isEntityVisible(host, doc) : true);
     let out = e;
     for (const slot of slotsOf(e, doc)) {
       // An occurrence that already reads as the replacement is not a change, so it is not counted.
@@ -629,20 +708,27 @@ export function replaceAllTextMatches(
       if (found.length === 0) continue;
       if (locked) {
         result.skippedLocked += found.length;
-        pushOnce(result.lockedLayers, e.layer);
+        pushOnce(result.lockedLayers, drawn.layer);
         continue;
       }
       if (!includeHidden && (!shown || slot.invisible)) {
         result.skippedHidden += found.length;
-        pushOnce(result.hiddenLayers, e.layer);
+        pushOnce(result.hiddenLayers, drawn.layer);
         continue;
       }
       result.count += found.length;
       out = withSlot(out, slot, spliceAll(slot.value, found, slot.mtext ? escapeMText(replacement) : replacement));
     }
-    if (out !== e) result.changedIds.push(e.id);
+    if (out !== e) pushOnce(result.changedIds, host ? host.id : e.id);
     return out;
-  }, opts);
+  };
+  let next = mapSpaces(doc, (e) => (inScope(e, scopeIds) ? replaceIn(e, e) : e), opts);
+  if (opts?.includeBlocks && !opts.modelOnly) {
+    // The same document and Undo step: text inside the blocks the drawing uses (each block once).
+    for (const use of blocksInUse(doc, spacesOf(doc, opts), scopeIds)) {
+      next = mapBlock(next, use.name, (e) => replaceIn(e, asDrawn(e, use.host), use.host));
+    }
+  }
   return { ...result, doc: result.count > 0 ? next : doc };
 }
 

@@ -10930,5 +10930,10 @@
   "{v0} (select only marking to cut it).": "{v0} (seleziona solo la marcatura per tagliarla).",
   "titleBlock::MATERIAL": "MATERIALE",
   "e.g. S235JR, 3 mm": "es. S235JR, 3 mm",
-  "e.g. A": "es. A"
+  "e.g. A": "es. A",
+  "Searches Model and every layout: text, MText, leaders, tables, dimension text, block attributes and text inside blocks. Not included: field expressions and the engineering title block that Print adds.": "Cerca in Modello e in tutti i layout: testo, TestoM, direttrici, tabelle, testo di quota, attributi blocco e testo nei blocchi. Esclusi: espressioni di campo e il cartiglio aggiunto in stampa.",
+  "{v0} of these are inside blocks. Replacing one changes the block, so every copy of it.": "{v0} di questi sono dentro blocchi. Sostituirne uno modifica il blocco e quindi ogni sua copia.",
+  "{v0} more inside blocks (for example a title block from another program).": "Altri {v0} dentro blocchi (ad esempio un cartiglio di un altro programma).",
+  "Include text in blocks": "Includi testo nei blocchi",
+  "Block {v0}": "Blocco {v0}"
 }

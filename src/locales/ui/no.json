@@ -10930,5 +10930,10 @@
   "{v0} (select only marking to cut it).": "{v0} (velg kun merking for å skjære den).",
   "titleBlock::MATERIAL": "MATERIALE",
   "e.g. S235JR, 3 mm": "f.eks. S235JR, 3 mm",
-  "e.g. A": "f.eks. A"
+  "e.g. A": "f.eks. A",
+  "Searches Model and every layout: text, MText, leaders, tables, dimension text, block attributes and text inside blocks. Not included: field expressions and the engineering title block that Print adds.": "Søker i Modell og alle layouter: tekst, MTekst, henvisningslinjer, tabeller, måltekst, blokkattributter og tekst inne i blokker. Ikke med: feltuttrykk og tittelfeltet som Skriv ut legger til.",
+  "{v0} of these are inside blocks. Replacing one changes the block, so every copy of it.": "{v0} av dem ligger inne i blokker. Erstatter du én, endres blokken og dermed alle kopiene av den.",
+  "{v0} more inside blocks (for example a title block from another program).": "{v0} til inne i blokker (f.eks. et tegningshode fra et annet program).",
+  "Include text in blocks": "Ta med tekst i blokker",
+  "Block {v0}": "Blokk {v0}"
 }

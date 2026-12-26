@@ -10998,5 +10998,10 @@
   "{v0} (select only marking to cut it).": "{v0}（仅选择标记对象时才会切割）。",
   "titleBlock::MATERIAL": "材料",
   "e.g. S235JR, 3 mm": "例如 S235JR, 3 mm",
-  "e.g. A": "例如 A"
+  "e.g. A": "例如 A",
+  "Searches Model and every layout: text, MText, leaders, tables, dimension text, block attributes and text inside blocks. Not included: field expressions and the engineering title block that Print adds.": "搜索模型和所有布局：文字、多行文字、引线、表格、标注文字、块属性和块内文字。不包括：字段表达式和打印时添加的标题栏。",
+  "{v0} of these are inside blocks. Replacing one changes the block, so every copy of it.": "其中 {v0} 处位于块内。替换其中一处会修改该块，因此该块的每个副本都会改变。",
+  "{v0} more inside blocks (for example a title block from another program).": "块内还有 {v0} 处（例如来自其他程序的标题栏）。",
+  "Include text in blocks": "包括块内文字",
+  "Block {v0}": "块 {v0}"
 }

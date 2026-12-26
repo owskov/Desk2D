@@ -10930,5 +10930,10 @@
   "{v0} (select only marking to cut it).": "{v0} (select only marking to cut it).",
   "titleBlock::MATERIAL": "MATERIAL",
   "e.g. S235JR, 3 mm": "e.g. S235JR, 3 mm",
-  "e.g. A": "e.g. A"
+  "e.g. A": "e.g. A",
+  "Searches Model and every layout: text, MText, leaders, tables, dimension text, block attributes and text inside blocks. Not included: field expressions and the engineering title block that Print adds.": "Searches Model and every layout: text, MText, leaders, tables, dimension text, block attributes and text inside blocks. Not included: field expressions and the engineering title block that Print adds.",
+  "{v0} of these are inside blocks. Replacing one changes the block, so every copy of it.": "{v0} of these are inside blocks. Replacing one changes the block, so every copy of it.",
+  "{v0} more inside blocks (for example a title block from another program).": "{v0} more inside blocks (for example a title block from another program).",
+  "Include text in blocks": "Include text in blocks",
+  "Block {v0}": "Block {v0}"
 }

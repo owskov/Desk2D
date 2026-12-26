@@ -10997,5 +10997,10 @@
   "{v0} (select only marking to cut it).": "{v0} (kesmek için yalnızca işaretlemeyi seçin).",
   "titleBlock::MATERIAL": "MALZEME",
   "e.g. S235JR, 3 mm": "örn. S235JR, 3 mm",
-  "e.g. A": "örn. A"
+  "e.g. A": "örn. A",
+  "Searches Model and every layout: text, MText, leaders, tables, dimension text, block attributes and text inside blocks. Not included: field expressions and the engineering title block that Print adds.": "Model'de ve tüm sayfa düzenlerinde arar: metin, MText, kılavuz çizgiler, tablolar, ölçü metni, blok öznitelikleri ve blokların içindeki metin. Dahil değil: alan ifadeleri ve yazdırırken eklenen antet.",
+  "{v0} of these are inside blocks. Replacing one changes the block, so every copy of it.": "Bunların {v0} tanesi blokların içinde. Birini değiştirmek bloğu, dolayısıyla bloğun tüm kopyalarını değiştirir.",
+  "{v0} more inside blocks (for example a title block from another program).": "Blokların içinde {v0} tane daha (örneğin başka bir programdan gelen bir antet).",
+  "Include text in blocks": "Bloklardaki metni dahil et",
+  "Block {v0}": "Blok {v0}"
 }
