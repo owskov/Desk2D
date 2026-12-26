@@ -66,6 +66,7 @@ import {
 import { trBi, trFmt } from '@core/i18n';
 import { sheetThicknessMm } from './cutPathCheck';
 import { classifyLayerAutoRole } from './layerRoles';
+import { brokenOutlinePaths, findOutlineGapBridges, type OutlineGapBridge } from './outlineGaps';
 export { classifyLayerAutoRole };
 
 // ---------------------------------------------------------------------------------------------
@@ -2459,6 +2460,62 @@ function reversePolylineVertices(verts: readonly PolylineVertex[]): PolylineVert
 }
 
 type JoinSegKind = 'straight' | 'exact-curve' | 'spline';
+
+/**
+ * Short straight pieces that close the gaps (more than `joinTolMm`, at most `closeGapMm`) between the free ends of
+ * different open CUT paths on the same source layer, where that closes a contour. See `findOutlineGapBridges`.
+ */
+function addOutlineGapBridges(
+  cutOpen: ReadonlyArray<{ entity: CadEntity; sourceLayer: string }>,
+  joinTolMm: number,
+  closeGapMm: number,
+  curveTolMm: number,
+): Array<{ item: { entity: CadEntity; sourceLayer: string }; gap: OutlineGapBridge }> {
+  const out: Array<{ item: { entity: CadEntity; sourceLayer: string }; gap: OutlineGapBridge }> = [];
+  if (cutOpen.length < 2 || !(closeGapMm > joinTolMm)) return out;
+  const byLayer = new Map<string, number[]>();
+  cutOpen.forEach((c, i) => {
+    if (!entityEndpoints(c.entity)) return;
+    const l = byLayer.get(c.sourceLayer);
+    if (l) l.push(i);
+    else byLayer.set(c.sourceLayer, [i]);
+  });
+  for (const [sourceLayer, idxs] of byLayer) {
+    if (idxs.length < 2) continue;
+    const paths = idxs.map((i) => entityEndpoints(cutOpen[i].entity)!);
+    const outDir = (o: number, atEnd: boolean): Point2D | null => {
+      const ep = paths[o];
+      const s = sampleEntityPoints(cutOpen[idxs[o]].entity, curveTolMm).pts;
+      if (s.length < 2) return null;
+      const pts = dist(s[0], ep.start) <= dist(s[s.length - 1], ep.start) ? s : s.slice().reverse();
+      const tip = atEnd ? ep.end : ep.start;
+      for (let k = 1; k < pts.length; k++) {
+        const q = atEnd ? pts[pts.length - 1 - k] : pts[k];
+        const d = dist(tip, q);
+        if (d > 1e-6) return { x: (tip.x - q.x) / d, y: (tip.y - q.y) / d };
+      }
+      return null;
+    };
+    for (const gap of findOutlineGapBridges(paths, outDir, joinTolMm, closeGapMm)) {
+      const src = cutOpen[idxs[gap.a.path]].entity;
+      const line: CadEntity = {
+        id: createId(),
+        type: 'line',
+        layer: src.layer,
+        color: src.color,
+        colorAci: src.colorAci,
+        linetype: src.linetype,
+        lineweight: src.lineweight,
+        ltscale: src.ltscale,
+        visible: true,
+        p1: { x: gap.from.x, y: gap.from.y },
+        p2: { x: gap.to.x, y: gap.to.y },
+      };
+      out.push({ item: { entity: line, sourceLayer }, gap });
+    }
+  }
+  return out;
+}
 
 function joinOpenEntities(
   items: Array<{ entity: CadEntity; sourceLayer: string }>,
@@ -6909,9 +6966,43 @@ function prepareAiForLaserPass(
   // or not the gap rule joined its copies first (the duplicates count does not move with the gap rule; council R5).
   const healJoinedSourceCount = new Map<string, number>();
   if (healEndGaps.length > 0) removedAfterGaps = new Set();
+  // "Close gaps" between loose pieces of an outline (LINE/ARC from another CAD program): a gap up to the value
+  // between the ends of DIFFERENT paths is bridged with a short straight piece before joining, when that closes a
+  // contour (see `findOutlineGapBridges`). The joiner then builds the closed contour itself, so duplicates on the
+  // edge are recognised against it. The gap between the two ends of one path is closed further below as before.
+  const outlineBridges = addOutlineGapBridges(cutOpen, joinTol, options.closeMicroGapMm, curveSampleTol);
+  if (outlineBridges.length > 0) {
+    removedAfterGaps ??= new Set();
+    for (const b of outlineBridges) cutOpen.push(b.item);
+  }
+  const outlineGapsJoined: Array<{ gap: OutlineGapBridge; outId: string }> = [];
   if (cutOpen.length > 1 && joinTol > 0) {
-    const jRes = joinOpenEntities(cutOpen, joinTol, curveSampleTol, options.closeMicroGapMm, options.joinToleranceMm);
-    joinedSegments = jRes.joinedCount;
+    let jRes = joinOpenEntities(cutOpen, joinTol, curveSampleTol, options.closeMicroGapMm, options.joinToleranceMm);
+    if (outlineBridges.length > 0) {
+      // A bridge counts (and stays) only when it ended in a closed contour; otherwise join again without it, so an
+      // open outline keeps its real gap and is reported instead of getting a stray piece.
+      const closedSources = new Map<string, string>();
+      for (const j of jRes.joined) {
+        if (!isEntityClosed(j.entity)) continue;
+        for (const id of jRes.joinedOutSources.get(j.entity.id) ?? []) closedSources.set(id, j.entity.id);
+      }
+      const unused = new Set(outlineBridges.filter((b) => !closedSources.has(b.item.entity.id)).map((b) => b.item.entity.id));
+      if (unused.size > 0) {
+        cutOpen = cutOpen.filter((c) => !unused.has(c.entity.id));
+        jRes = joinOpenEntities(cutOpen, joinTol, curveSampleTol, options.closeMicroGapMm, options.joinToleranceMm);
+        closedSources.clear();
+        for (const j of jRes.joined) {
+          if (!isEntityClosed(j.entity)) continue;
+          for (const id of jRes.joinedOutSources.get(j.entity.id) ?? []) closedSources.set(id, j.entity.id);
+        }
+      }
+      for (const b of outlineBridges) {
+        const outId = closedSources.get(b.item.entity.id);
+        if (outId) outlineGapsJoined.push({ gap: b.gap, outId });
+      }
+    }
+    // The bridge pieces are not drawn segments: they do not count as joined segments.
+    joinedSegments = Math.max(0, jRes.joinedCount - outlineGapsJoined.length);
     for (const id of jRes.curvedSourceIds) curvedSourceIds.add(id);
     joinedSegKinds = jRes.joinedSegKinds;
     if (options.laserHeal) for (const [id, src] of jRes.joinedOutSources) healJoinedSourceCount.set(id, src.size);
@@ -7338,7 +7429,29 @@ function prepareAiForLaserPass(
       return pts[pts.length - 1];
     };
 
-    for (const item of cutOpen) {
+    // Open paths that still form the broken edge of a part (ends that nearly meet, gaps above "Close gaps") stay open
+    // CUT outside other contours: moving the plate edge to SCORE would only mark the sheet while the result looked
+    // ready. Kept on CUT they get the open-contour warning and the result is not laser-ready.
+    const brokenOutline = new Set<number>();
+    if (options.openOutsideAction === 'score') {
+      const reach = Math.max(1, 4 * options.closeMicroGapMm, 4 * joinTol);
+      const byLayer = new Map<string, number[]>();
+      cutOpen.forEach((c, i) => {
+        if (!entityEndpoints(c.entity)) return;
+        const l = byLayer.get(c.sourceLayer);
+        if (l) l.push(i);
+        else byLayer.set(c.sourceLayer, [i]);
+      });
+      for (const idxs of byLayer.values()) {
+        const paths = idxs.map((i) => {
+          const ep = entityEndpoints(cutOpen[i].entity)!;
+          return { start: ep.start, end: ep.end, pts: sampleEntityPoints(cutOpen[i].entity, Math.max(0.08, sampleTol * 2)).pts };
+        });
+        for (const o of brokenOutlinePaths(paths, Math.max(joinTol, 1e-4), reach)) brokenOutline.add(idxs[o]);
+      }
+    }
+    for (let oi = 0; oi < cutOpen.length; oi++) {
+      const item = cutOpen[oi];
       const s = sampleEntityPoints(item.entity, Math.max(0.08, sampleTol * 2));
       const p25 = arcPointAt(s.pts, 0.25);
       const p50 = arcPointAt(s.pts, 0.5);
@@ -7364,7 +7477,8 @@ function prepareAiForLaserPass(
           return false;
         });
 
-      const action = isInside ? options.openInsideAction : options.openOutsideAction;
+      let action = isInside ? options.openInsideAction : options.openOutsideAction;
+      if (!isInside && brokenOutline.has(oi) && action === 'score') action = 'keep-cut';
       if (action === 'score') {
         scoreItems.push(item.entity);
         tagChange(item.entity, { kind: 'relayered', sub: isInside ? 'open-in-score' : 'open-out-score', item: true });
@@ -8482,6 +8596,11 @@ function prepareAiForLaserPass(
 
   // Laser-Heal: gaps between loose ends the joiner closed, each with its own spot so the plan can zoom to every gap it
   // counts. A joined path removed later (duplicate, ignored) took its gap with it: that rule counts it, not this one.
+  for (const { gap: g, outId } of outlineGapsJoined) {
+    if (removedAfterGaps?.has(outId)) continue;
+    microGapsClosed++;
+    pushChange({ kind: 'closed', sub: 'gap', at: g.mid, bbox: pointBox(g.mid, Math.max(g.d, 0.25) * 2) });
+  }
   let gapsJoined = 0;
   for (const { gap: g, outId } of healGapsJoined) {
     if (removedAfterGaps?.has(outId)) continue;
