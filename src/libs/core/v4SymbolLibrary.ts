@@ -1,3 +1,4 @@
+import { surfaceScale } from './surfaceFinish';
 import { Point2D, pt } from '@geom/index';
 import type {
   BlockConnectionPin,
@@ -821,7 +822,8 @@ export function insertExpandedSymbolsBatch(
     return { doc, insertIds: [], placedCount: 0, nextAnchor: startPos, blockNames: [] };
   }
 
-  const boundsList = expanded.map((sym) => computeBlockLocalBounds(sym.block, rotationRad, scale));
+  const scales = expanded.map(sym => options.scale === undefined ? surfaceScale(sym.block, doc.dimStyle) ?? scale : scale);
+  const boundsList = expanded.map((sym, i) => computeBlockLocalBounds(sym.block, rotationRad, scales[i]));
   const avgSpan =
     boundsList.reduce((acc, b) => acc + Math.max(b.width, b.height), 0) / boundsList.length;
   const effectiveGap =
@@ -932,8 +934,8 @@ export function insertExpandedSymbolsBatch(
       type: 'insert',
       blockName: blockKey,
       position: placements[i],
-      scaleX: scale,
-      scaleY: scale,
+      scaleX: scales[i],
+      scaleY: scales[i],
       rotation: rotationRad,
       ...(attributes ? { attributes } : {}),
     };

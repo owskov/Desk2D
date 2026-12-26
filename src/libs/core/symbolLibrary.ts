@@ -1,3 +1,4 @@
+import { surfaceScale } from './surfaceFinish';
 import { DEG2RAD, Point2D, polarPoint } from '@geom/index';
 import {
   BlockDefinition,
@@ -1042,7 +1043,7 @@ export function insertLibrarySymbol(
   doc: CadDocument,
   symbolId: string,
   position: Point2D,
-  scale = 1,
+  scale: number | undefined = undefined,
   rotationRad = 0,
 ): { doc: CadDocument; insertId: string } | null {
   const upper = symbolId.trim().toUpperCase();
@@ -1062,6 +1063,7 @@ export function insertLibrarySymbol(
     );
   if (!item) return null;
 
+  scale ??= surfaceScale(item.block, doc.dimStyle) ?? 1;
   const blockName = item.block.name;
   const nextBlocks = doc.blocks[blockName]
     ? doc.blocks

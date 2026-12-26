@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { makeBaseProps, createBlankDocument, resolveInsertEntities, type InsertEntity } from '@core/index';
-import { STANDARD_SYMBOL_LIBRARY } from '@core/symbolLibrary';
+import { insertLibrarySymbol, STANDARD_SYMBOL_LIBRARY } from '@core/symbolLibrary';
 import { computeCommandPreview, applyPlaceBlockFieldValues, createPlaceBlockCommandState, handleCommandPoint, PLACEBLOCK_FIELD_VALUES } from './commandRunner';
 
 const block = STANDARD_SYMBOL_LIBRARY.find(s => s.id === 'SURFACE-FINISH')!.block;
 const start = () => ({ ...createPlaceBlockCommandState(block.name, 1, 1, 0, block), fromSymbolLibrary: true });
 
 describe('Surface texture notes', () => {
+  it.each(['mm', 'cm', 'm', 'in'] as const)('uses the active dimension text height and scale in %s', units => {
+    const doc = createBlankDocument('shaft', units);
+    doc.dimStyle.scale = 5;
+    const { doc: after } = insertLibrarySymbol(doc, block.name, { x: 40, y: 1 })!;
+    const stamp = after.entities[0] as InsertEntity;
+    const parts = resolveInsertEntities({ ...stamp, attributes: { ROUGHNESS: 'Rz 4' } }, after);
+    expect(parts.find(e => e.type === 'text')?.height).toBeCloseTo(doc.dimStyle.textHeight * 5);
+  });
   it('projects the ghost and stamp onto a slope and keeps the lower edge readable after flipping', () => {
     const doc = createBlankDocument('shaft', 'mm');
     doc.entities.push({ ...makeBaseProps(doc), type: 'polyline', closed: true,

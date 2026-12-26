@@ -1,3 +1,4 @@
+import { surfaceScale } from '@core/surfaceFinish';
 import { usePanelState } from './panelUndo';
 import { ProgressSettings } from './ProgressSettings';
 import { progress as trackActivity } from '@core/progressMetrics';
@@ -2637,7 +2638,7 @@ const BlockInsertModal: React.FC<{
   // indsaet-tommer-rest-01: a block drawn in its own unit (a standard part or symbol in mm) is proposed at the scale
   // that gives its real size here. A scale the user types is kept; other blocks start at 1 as before.
   const units = doc.settings.units;
-  const proposedScale = (name: string) => (name.startsWith(MY) ? 1 : blockInsertScale(doc.blocks[name], units));
+  const proposedScale = (name: string) => (name.startsWith(MY) ? 1 : surfaceScale(doc.blocks[name], doc.dimStyle) ?? blockInsertScale(doc.blocks[name], units));
   const [sx, setSx] = usePanelState(() => proposedScale(selected));
   const [sy, setSy] = usePanelState(() => proposedScale(selected));
   const choose = (name: string) => {
