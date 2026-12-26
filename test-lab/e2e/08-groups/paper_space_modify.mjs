@@ -145,6 +145,26 @@ export default {
         return 'Line now from (40, 150) to (40, 270) mm';
       });
 
+      await ctx.recordStep('MOVE first, then a box', 'Nothing selected, Ribbon Move, drag a box around the note, Enter, base, target', 'The boxed note moves', async () => {
+        await clearSelection();
+        assert.deepEqual((await summary()).selectionIds, [], 'Nothing is selected first');
+        await page.locator('.cad-ribbon-strip [data-ribbon-cmd="MOVE"]').first().click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'MOVE', null, { timeout: 3000 });
+        await dragMm([30, 245], [100, 222]);
+        await page.keyboard.press('Enter');
+        await settle();
+        await clickMm(40, 230);
+        await clickMm(60, 240);
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand === null, null, { timeout: 3000 });
+        const moved = byText((await sheet()).objs, 'SHEET NOTE');
+        assert(Math.hypot(moved.position.x - 60, moved.position.y - 240) < 0.6, `The boxed note must be at (60, 240) mm (got ${JSON.stringify(moved.position)})`);
+        const l = (await sheet()).objs.find((e) => e.type === 'line');
+        assert.deepEqual([l.p1.x, l.p1.y], [40, 150], 'The line was not wholly inside the box and must stay');
+        await modelSame();
+        await clearSelection();
+        return `Verb-first MOVE with a window box moved the note to (${moved.position.x.toFixed(1)}, ${moved.position.y.toFixed(1)}) mm`;
+      });
+
       await ctx.recordStep('Grips', 'Select the copied circle, drag its centre grip; select the line, click its end grip, click a new point', 'Both change on the sheet', async () => {
         await clickMm(315, 200);
         await dragMm([300, 200], [320, 180]);

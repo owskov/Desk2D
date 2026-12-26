@@ -488,7 +488,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const paperPanState = useRef<{ startScreen: Point2D; startPanX: number; startPanY: number; moved?: boolean } | null>(null);
   // papirrum-skriv trin 3: a left press on the sheet without a command: a box on empty paper, or a grip of a selected
   // sheet object (dragged, or taken with a click and put down with the next click).
-  const paperDragRef = useRef<{ startScreen: Point2D; startMm: Point2D; grip: PaperGrip | null; moved: boolean } | null>(null);
+  // A left press on the sheet: a grip being dragged, a selection box, or (command) the box of a "select objects" step.
+  const paperDragRef = useRef<{ startScreen: Point2D; startMm: Point2D; grip: PaperGrip | null; moved: boolean; command?: boolean } | null>(null);
   const [paperGrip, setPaperGrip] = useState<{ grip: PaperGrip; at: Point2D; waiting: boolean } | null>(null);
   // Space held on a sheet: a drag pans; a tap without a drag still acts as Enter (repeat the last command).
   const spacePanRef = useRef<{ dragged: boolean } | null>(null);
@@ -2454,6 +2455,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         if (layout) {
           const pl = paperSheetPlacement(size.width, size.height, layout, paperView);
           const mm = { x: (sp.x - pl.sx) / pl.pxPerMm, y: (pl.sy + pl.sheetH - sp.y) / pl.pxPerMm };
+          // "Select objects" of a sheet command (MOVE, COPY, ROTATE, ERASE): a drag is a box, as in Model Space;
+          // a click without moving picks at that point when the mouse is released.
+          if (sheetCommand && activeCommand?.mode === 'SELECT' && isObjectPickStep(activeCommand)) {
+            paperDragRef.current = { startScreen: sp, startMm: mm, grip: null, moved: false, command: true };
+            return;
+          }
           const snapped = sheetCommand && activeCommand && !isObjectPickStep(activeCommand) ? snapOnSheet(mm, layout, pl.pxPerMm) : null;
           onCommandPoint(snapped?.point ?? mm, 6 / pl.pxPerMm);
           return;
@@ -2858,6 +2865,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       if (!layout) return;
       const pl = paperSheetPlacement(size.width, size.height, layout, paperView);
       const mm = { x: (sp.x - pl.sx) / pl.pxPerMm, y: (pl.sy + pl.sheetH - sp.y) / pl.pxPerMm };
+      if (drag.command) {
+        const shift = e.shiftKey ? { shiftKey: true } : {};
+        setSelectionBox(null);
+        if (drag.moved) onCommandPoint(drag.startMm, 6 / pl.pxPerMm, { selectBoxTo: mm, selectBoxCrossing: mm.x < drag.startMm.x, ...shift });
+        else onCommandPoint(drag.startMm, 6 / pl.pxPerMm, e.shiftKey ? shift : undefined);
+        return;
+      }
       if (drag.grip) {
         if (drag.moved) {
           const at = paperGrip?.grip === drag.grip ? paperGrip.at : mm;
