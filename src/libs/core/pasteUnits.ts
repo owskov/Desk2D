@@ -4,6 +4,7 @@ import type {
   CadEntity,
   CadUnit,
   DimensionEntity,
+  DimStyle,
   DrawingSettings,
   HatchEntity,
   InsertClipFilter,
@@ -11,7 +12,10 @@ import type {
   TextStyle,
 } from './types';
 import { scaleEntity } from './entityOps';
-import { preserveAngle, scaleDimLengths } from './dimensionUnits';
+import { convertDimStyleUnits, preserveAngle, scaleDimLengths } from './dimensionUnits';
+import { tableNameKey } from './tableNames';
+
+export { convertDimStyleUnits, scaleDimLengths } from './dimensionUnits';
 
 // kopi-enheder-01: objects copied from one drawing keep their real size when they are pasted into a drawing
 // with other units. A drawing whose units were not declared (or not representable) is never converted.
@@ -86,6 +90,11 @@ export function planPasteUnits(
 }
 
 const scaleP = (p: { x: number; y: number }, f: number) => ({ x: p.x * f, y: p.y * f });
+/** 1/25.4 × 25.4 gives 0.9999999999999999: a scale that close to a short decimal is that decimal. */
+const tidyScale = (v: number) => {
+  const short = Number(v.toPrecision(10));
+  return Math.abs(short - v) <= 1e-12 * Math.abs(v) ? short : v;
+};
 
 /** Scale the translation column of a 3×4 affine matrix by `f` (conjugation `S · M · S⁻¹` for uniform unit scaling). */
 function scale3x4Translation(m: readonly number[], f: number): number[] {
@@ -116,8 +125,8 @@ function scaleClipFilter(cf: InsertClipFilter, f: number): InsertClipFilter {
   };
 }
 
-/** Scale unit-dependent base-entity metadata (arrays, CAM kerf/dogbone, nest sheetBox, cut list thickness). */
-function scaleBaseUnitMeta<T extends CadEntity>(e: T, f: number): T {
+/** Scale unit-dependent base-entity metadata (arrays, CAM kerf/dogbone, nest sheetBox, cut list thickness, importedZ). */
+export function scaleBaseUnitMeta<T extends CadEntity>(e: T, f: number): T {
   const absF = Math.abs(f);
   if (e.arrayMeta) {
     const am = e.arrayMeta;
@@ -146,7 +155,37 @@ function scaleBaseUnitMeta<T extends CadEntity>(e: T, f: number): T {
   if (e.cutListMeta && e.cutListMeta.thickness !== undefined) {
     e.cutListMeta = { ...e.cutListMeta, thickness: e.cutListMeta.thickness * absF };
   }
+  if (e.importedZ !== undefined) {
+    e.importedZ = e.importedZ * absF;
+  }
   return e;
+}
+
+/** The source and receiving units of a paste, and the copied dimension styles (to read what an override belongs to). */
+export interface DimUnitContext {
+  from: CadUnit;
+  to: CadUnit;
+  styles: readonly DimStyle[];
+  swappedPrecision?: Set<Partial<DimStyle>>;
+  /**
+   * For a copy of block `name`: by how much its scale and the numbers of the definition it will use change. Missing:
+   * the definition is converted with the objects (scale kept, definition numbers × the paste factor), as before.
+   */
+  blockFactor?: (name: string) => { scale: number; defs: number } | undefined;
+}
+
+const near = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * Math.max(Math.abs(a), Math.abs(b));
+
+function dimForUnits(dim: DimensionEntity, ctx: DimUnitContext): void {
+  const key = dim.styleName?.toLowerCase();
+  const style = key !== undefined ? ctx.styles.find((s) => s.name.toLowerCase() === key) : undefined;
+  const ov = dim.styleOverrides;
+  if (dim.dimType === 'angular') {
+    const scaled = scaleDimLengths(ov ?? {}, UNIT_TO_MM[ctx.from] / UNIT_TO_MM[ctx.to]);
+    dim.styleOverrides = preserveAngle(dim, scaled, style).styleOverrides;
+  } else if (ov) {
+    dim.styleOverrides = convertDimStyleUnits(ov, { ...style, ...ov }, ctx.from, ctx.to, ctx.swappedPrecision);
+  }
 }
 
 /**
@@ -154,14 +193,22 @@ function scaleBaseUnitMeta<T extends CadEntity>(e: T, f: number): T {
  * definitions they use are converted too (new ones) or already belong to the target drawing (existing names).
  * Entity ltscale is dimensionless. Paper dashes need no conversion, and planPasteLinetypes converts file patterns.
  */
-export function scaleEntityForUnits(e: CadEntity, f: number): CadEntity {
+export function scaleEntityForUnits(e: CadEntity, f: number, dims?: DimUnitContext): CadEntity {
   if (e.type === 'insert') {
     const ins: InsertEntity = { ...e, position: scaleP(e.position, f) };
+    // A definition with its own unit is kept, or the drawing has its own of that name: the copy's scale makes up the
+    // difference, and stretch values follow the definition's numbers.
+    const bf = dims?.blockFactor?.(e.blockName);
+    const defs = bf ? bf.defs : f;
+    if (bf && bf.scale !== 1) {
+      ins.scaleX = tidyScale(e.scaleX * bf.scale);
+      ins.scaleY = tidyScale(e.scaleY * bf.scale);
+    }
     if (e.dynamicValues) {
       ins.dynamicValues = {
         ...e.dynamicValues,
-        ...(e.dynamicValues.stretchX !== undefined ? { stretchX: e.dynamicValues.stretchX * f } : {}),
-        ...(e.dynamicValues.stretchY !== undefined ? { stretchY: e.dynamicValues.stretchY * f } : {}),
+        ...(e.dynamicValues.stretchX !== undefined ? { stretchX: e.dynamicValues.stretchX * defs } : {}),
+        ...(e.dynamicValues.stretchY !== undefined ? { stretchY: e.dynamicValues.stretchY * defs } : {}),
       };
     }
     if (e.attributeOverrides) {
@@ -180,7 +227,8 @@ export function scaleEntityForUnits(e: CadEntity, f: number): CadEntity {
   if (out.type === 'xref') out.linetypeUnitFactor = (out.linetypeUnitFactor ?? 1) * f;
   if (out.type === 'dimension') {
     const dim = out as DimensionEntity;
-    if (dim.styleOverrides) {
+    if (dims) dimForUnits(dim, dims);
+    else if (dim.styleOverrides) {
       const scaled = scaleDimLengths(dim.styleOverrides, f);
       dim.styleOverrides = dim.dimType === 'angular' ? preserveAngle(dim, scaled).styleOverrides : scaled;
     }
@@ -192,12 +240,12 @@ export function scaleEntityForUnits(e: CadEntity, f: number): CadEntity {
 }
 
 /** Scale a block definition's geometry, base point, attribute definitions, pins and dynamic parameters. */
-export function scaleBlockForUnits(blk: BlockDefinition, f: number): BlockDefinition {
+export function scaleBlockForUnits(blk: BlockDefinition, f: number, dims?: DimUnitContext): BlockDefinition {
   const absF = Math.abs(f);
   return {
     ...blk,
     basePoint: scaleP(blk.basePoint, f),
-    entities: blk.entities.map((e) => scaleEntityForUnits(e, f)),
+    entities: blk.entities.map((e) => scaleEntityForUnits(e, f, dims)),
     ...(blk.attDefs
       ? {
           attDefs: blk.attDefs.map((ad) => ({
@@ -225,6 +273,7 @@ export function scaleBlockForUnits(blk: BlockDefinition, f: number): BlockDefini
 }
 
 export interface UnitScalablePayload {
+  /** The copied drawing's units: dimension labels follow only when they are known. */
   units?: ClipboardUnits;
   entities: CadEntity[];
   blocks: Record<string, BlockDefinition>;
@@ -237,15 +286,42 @@ export interface UnitScalablePayload {
  * Styles and blocks whose names already exist in the target are kept from the target there (as before), so only
  * the ones that will be added are converted. `f === 1` returns the payload untouched (bit for bit).
  */
-export function scalePayloadForUnits<P extends UnitScalablePayload>(payload: P, f: number): P {
+export function scalePayloadForUnits<P extends UnitScalablePayload>(
+  payload: P,
+  f: number,
+  target?: Pick<CadDocument, 'blocks'>,
+): P {
   if (f === 1 || !Number.isFinite(f) || f <= 0) return payload;
   const scaleTextStyle = (ts: TextStyle): TextStyle => (ts.height > 0 ? { ...ts, height: ts.height * f } : ts);
+  // The receiving unit is the one the factor leads to from the copied drawing's unit.
+  const from = payload.units?.units;
+  const to = from ? (Object.keys(UNIT_TO_MM) as CadUnit[]).find((u) => near(UNIT_TO_MM[from] / UNIT_TO_MM[u], f)) : undefined;
+  let dims: DimUnitContext | undefined;
+  if (from && to && to !== from) {
+    // A copy keeps its real size: scale × mm per definition number ÷ mm per drawing number stays the same. The
+    // definition it uses afterwards is the drawing's own of that name, or the copied one (kept when it has its own
+    // unit, else converted to the drawing's unit).
+    const own = new Map(Object.entries(target?.blocks ?? {}).map(([n, b]) => [tableNameKey(n), b]));
+    const mm = (u: CadUnit) => UNIT_TO_MM[u];
+    const blockFactor = (name: string) => {
+      const copied = payload.blocks[name];
+      const there = own.get(tableNameKey(name));
+      if (!there && !copied?.units) return undefined;
+      const before = copied?.units ?? from;
+      const after = there ? there.units ?? to : copied!.units!;
+      const defs = mm(before) / mm(after);
+      const scale = (mm(from) / mm(to)) / defs;
+      return { scale: near(scale, 1) ? 1 : scale, defs };
+    };
+    dims = { from, to, styles: payload.dimStyles, blockFactor, swappedPrecision: new Set() };
+  }
   return {
     ...payload,
-    ...(payload.units?.declared ? { convertedFrom: payload.units.units } : {}),
-    entities: payload.entities.map((e) => scaleEntityForUnits(e, f)),
-    blocks: Object.fromEntries(Object.entries(payload.blocks).map(([name, blk]) => [name, scaleBlockForUnits(blk, f)])),
+    ...(dims ? { convertedFrom: dims.from, swappedPrecision: dims.swappedPrecision } : {}),
+    entities: payload.entities.map((e) => scaleEntityForUnits(e, f, dims)),
+    // A definition with its own unit keeps its numbers in that unit.
+    blocks: Object.fromEntries(Object.entries(payload.blocks).map(([name, blk]) => [name, blk.units ? blk : scaleBlockForUnits(blk, f, dims)])),
     textStyles: payload.textStyles.map(scaleTextStyle),
-    dimStyles: payload.dimStyles.map((ds) => scaleDimLengths(ds, f)),
+    dimStyles: payload.dimStyles.map((ds) => (dims ? convertDimStyleUnits(ds, ds, dims.from, dims.to, dims.swappedPrecision) : scaleDimLengths(ds, f))),
   };
 }

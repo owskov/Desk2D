@@ -9,6 +9,7 @@ import {
   CadEntity,
   CadUnit,
   cloneEntity,
+  cloneEntitySetWithRemap,
   createBlankDocument,
   createDefaultDimStyle,
   createFloorPlanSample,
@@ -41,6 +42,7 @@ import {
 } from '@export/index';
 import { decodeDxfBytes, parseDxfWithStats, writeDxf } from '@dxf/index';
 import { imagesInDrawing } from '@core/imageExchange';
+import { prepareSelectionCopy, type CopyTransform } from '../../engine/copySelection';
 import { inspectNestExport, NEST_EXPORT_AGENT_WARNING } from '../cam/nestExport';
 import * as dwgCodec from '@dwg/index';
 import { runCadLisp, runCadScript } from '@scripting/index';
@@ -232,6 +234,11 @@ function sanitizeColor(v: unknown, fallback = 'BYLAYER'): string {
   if (upper === 'BYLAYER' || upper === 'BYBLOCK') return upper;
   if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(trimmed)) return trimmed.toLowerCase();
   throw new Error(`Invalid color "${trimmed}". Use hex "#rrggbb" or "BYLAYER".`);
+}
+
+/** An object's lineweight: -1 ByLayer, -2 ByBlock, -3 Default, or 0..10 mm (stregtykkelse-byblock-01). */
+function isEntityLineweight(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v) && (v === -1 || v === -2 || v === -3 || (v >= 0 && v <= 10));
 }
 
 function sanitizeLinetype(v: unknown, allowByLayer: boolean, fallback: LinetypeName = 'BYLAYER'): LinetypeName {
@@ -480,8 +487,8 @@ function buildEntityFromSpec(
   base.color = sanitizeColor(raw.color, 'BYLAYER');
   base.linetype = sanitizeLinetype(raw.linetype, true, 'BYLAYER');
   if (raw.lineweight !== undefined) {
-    if (typeof raw.lineweight !== 'number' || !Number.isFinite(raw.lineweight) || raw.lineweight < -1 || raw.lineweight > 10) {
-      throw new Error(`entities[${idx}].lineweight must be -1 (BYLAYER) or 0..10.`);
+    if (!isEntityLineweight(raw.lineweight)) {
+      throw new Error(`entities[${idx}].lineweight must be -1 (BYLAYER), -2 (BYBLOCK), -3 (DEFAULT) or 0..10 mm.`);
     }
     base.lineweight = raw.lineweight;
   }
@@ -740,6 +747,11 @@ function buildEntityFromSpec(
       const textPos = parseOptionalPoint(raw.textPos, `entities[${idx}].textPos`) ?? (vertical
         ? { x: Math.max(p1.x, p2.x) + defaultOffset, y: (p1.y + p2.y) * 0.5 }
         : { x: (p1.x + p2.x) * 0.5, y: Math.max(p1.y, p2.y) + defaultOffset });
+      const ordinateAxis: 'x' | 'y' | undefined = dimType === 'ordinate'
+        ? (raw.ordinateAxis === 'x' || raw.ordinateAxis === 'y'
+          ? raw.ordinateAxis
+          : (Math.abs(textPos.x - p1.x) > Math.abs(textPos.y - p1.y) ? 'y' : 'x'))
+        : undefined;
       return {
         ...base,
         type: 'dimension',
@@ -749,6 +761,7 @@ function buildEntityFromSpec(
         ...(p3 ? { p3 } : {}),
         textPos,
         ...(linearDir ? { linearDir } : {}),
+        ...(ordinateAxis ? { ordinateAxis } : {}),
         ...(typeof raw.textOverride === 'string' && raw.textOverride.length > 0 ? { textOverride: raw.textOverride } : {}),
         ...(typeof raw.styleName === 'string' && raw.styleName.trim() ? { styleName: raw.styleName.trim() } : {}),
       };
@@ -1801,7 +1814,8 @@ export async function executeAgentTool(
         const createdIds: string[] = [];
         const modifiedIds: string[] = [];
         const deletedIds: string[] = [];
-        let nextEntities: CadEntity[];
+        let nextEntities = doc.entities;
+        let copyOp: CopyTransform | undefined;
 
         switch (action) {
           case 'move': {
@@ -1811,13 +1825,7 @@ export async function executeAgentTool(
             const dx = args.dx;
             const dy = args.dy;
             if (copyMode) {
-              const copies = found.map((e) => {
-                const c = translateEntity(cloneEntity(e, true), dx, dy);
-                assertEntityCoordsWithinBounds(c, doc);
-                return c;
-              });
-              copies.forEach((c) => createdIds.push(c.id));
-              nextEntities = [...doc.entities, ...copies];
+              copyOp = { action, ids: modifiableSet, dx, dy };
             } else if (dx === 0 && dy === 0) {
               nextEntities = doc.entities;
             } else {
@@ -1839,13 +1847,7 @@ export async function executeAgentTool(
             }
             const rad = args.angleDeg * DEG2RAD;
             if (copyMode) {
-              const copies = found.map((e) => {
-                const c = rotateEntity(cloneEntity(e, true), center, rad);
-                assertEntityCoordsWithinBounds(c, doc);
-                return c;
-              });
-              copies.forEach((c) => createdIds.push(c.id));
-              nextEntities = [...doc.entities, ...copies];
+              copyOp = { action, center, radians: rad };
             } else if (args.angleDeg === 0) {
               nextEntities = doc.entities;
             } else {
@@ -1867,13 +1869,7 @@ export async function executeAgentTool(
             }
             const factor = args.factor;
             if (copyMode) {
-              const copies = found.map((e) => {
-                const c = scaleEntity(cloneEntity(e, true), center, factor);
-                assertEntityCoordsWithinBounds(c, doc);
-                return c;
-              });
-              copies.forEach((c) => createdIds.push(c.id));
-              nextEntities = [...doc.entities, ...copies];
+              copyOp = { action, center, factor };
             } else if (factor === 1) {
               nextEntities = doc.entities;
             } else {
@@ -1895,13 +1891,7 @@ export async function executeAgentTool(
               throw new Error('mirror axisP1 and axisP2 must be distinct.');
             }
             if (copyMode) {
-              const copies = found.map((e) => {
-                const c = mirrorEntity(cloneEntity(e, true), axisP1, axisP2);
-                assertEntityCoordsWithinBounds(c, doc);
-                return c;
-              });
-              copies.forEach((c) => createdIds.push(c.id));
-              nextEntities = [...doc.entities, ...copies];
+              copyOp = { action, p1: axisP1, p2: axisP2 };
             } else {
               nextEntities = doc.entities.map((e) => {
                 if (!modifiableSet.has(e.id)) return e;
@@ -1944,10 +1934,10 @@ export async function executeAgentTool(
             const targetLt = props.linetype !== undefined ? sanitizeLinetype(props.linetype, true) : undefined;
             const targetLw =
               props.lineweight !== undefined
-                ? typeof props.lineweight === 'number' && Number.isFinite(props.lineweight) && props.lineweight >= -1 && props.lineweight <= 10
+                ? isEntityLineweight(props.lineweight)
                   ? props.lineweight
                   : (() => {
-                      throw new Error('properties.lineweight must be -1 or 0..10.');
+                      throw new Error('properties.lineweight must be -1 (BYLAYER), -2 (BYBLOCK), -3 (DEFAULT) or 0..10 mm.');
                     })()
                 : undefined;
             const targetLtscale =
@@ -2045,6 +2035,16 @@ export async function executeAgentTool(
             };
         }
 
+        let copiedDoc: CadDocument | undefined;
+        if (copyOp) {
+          const result = prepareSelectionCopy(doc, found, copyOp);
+          for (const copy of result.copies) {
+            assertEntityCoordsWithinBounds(copy, doc);
+            createdIds.push(copy.id);
+          }
+          copiedDoc = result.apply(doc);
+        }
+
         const didMutate = modifiedIds.length > 0 || createdIds.length > 0 || deletedIds.length > 0;
         if (!didMutate) {
           return {
@@ -2095,7 +2095,7 @@ export async function executeAgentTool(
           if (rulesRescaled > 0) ruleNotes.push(`${rulesRescaled} dimension(s) on the scaled objects were multiplied by ${Number((args.factor as number).toPrecision(6))}`);
         }
 
-        const nextDoc: CadDocument = {
+        const nextDoc: CadDocument = copiedDoc ?? {
           ...doc,
           entities: nextEntities,
           ...(nextConstraints !== doc.constraints ? { constraints: nextConstraints } : {}),
@@ -2379,7 +2379,7 @@ export async function executeAgentTool(
               throw new Error(`Block "${canonicalName}" cannot create a circular block reference.`);
             }
 
-            const blockEntities = picked.map((e) => cloneEntity(e, true));
+            const blockEntities = cloneEntitySetWithRemap(picked, e => cloneEntity(e));
             const blk: BlockDefinition = {
               name: canonicalName,
               basePoint,

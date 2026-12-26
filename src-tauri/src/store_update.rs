@@ -85,6 +85,12 @@ pub fn store_install_on_close(
     Ok(())
 }
 
+// Peek whether a Store update-on-close is armed without consuming it, so unsaved-work prompts
+// can ask the user first and keep Store update armed if the user chooses Stay.
+pub fn is_close_request_armed() -> bool {
+    ON_CLOSE.load(Ordering::SeqCst)
+}
+
 // The first close asks the editor to recheck unsaved drawings and other processes.
 // Disarm before delivery so a cancelled prompt or failed WebView can never trap the user.
 pub fn take_close_request() -> bool {

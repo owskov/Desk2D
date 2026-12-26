@@ -374,11 +374,22 @@ export default {
         return lit;
       }, at);
     };
-    const loadDrawing = async (name, dxf) => {
+    /** `exact`: the drawing's object count, for drawings with 10 objects or fewer (waits for that count instead). */
+    const loadDrawing = async (name, dxf, exact) => {
       const p = path.join(tmp, name);
       fs.writeFileSync(p, dxf);
+      const expectedName = name.replace(/\.dxf$/i, '');
       await page.setInputFiles('[data-testid="file-open-input"]', p);
-      await page.waitForFunction((n) => (window.__DESK2D_TEST__.getStateSummary().entityCount ?? 0) > n, 10, { timeout: 15000 });
+      // The opened file's own tab (not a stale one) holding the drawing: exactly `exact` objects, or more than 10.
+      await page.waitForFunction(
+        ({ want, exact, min }) => {
+          const s = window.__DESK2D_TEST__.getStateSummary();
+          const n = s.entityCount ?? 0;
+          return (s.activeTabName === want || s.activeTabName === `${want}.dxf`) && (exact !== null ? n === exact : n > min);
+        },
+        { want: expectedName, exact: exact ?? null, min: 10 },
+        { timeout: 15000 },
+      );
       await waitRaf(page);
       return page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().entityCount);
     };
@@ -484,7 +495,8 @@ export default {
         return `selection of ${sel} → ${removed} removed, rest untouched, Undo restores`;
       });
 
-      // 3b — What Apply leaves: open contours and overlaps are counted, selected and shown; a profile switch re-runs.
+      // 3b — What Apply leaves: open contours are counted, selected and shown; a profile switch re-runs. A line partly on
+      //      top of another is cut back so the edge is cut once (laserclean-rester-01); with Duplicates off it is reported.
       const leftoverDxf = buildDxf({
         layers: [{ name: 'KONTUR' }, { name: 'TEKST' }],
         entities: [
@@ -495,7 +507,7 @@ export default {
           { t: 'LINE', layer: 'KONTUR', a: [15, 15], b: [15, 40] }, // open U
           { t: 'LINE', layer: 'KONTUR', a: [15, 15], b: [40, 15] },
           { t: 'LINE', layer: 'KONTUR', a: [40, 15], b: [40, 40] },
-          { t: 'LINE', layer: 'KONTUR', a: [55, 45], b: [80, 45] }, // overlapping pair (cut twice)
+          { t: 'LINE', layer: 'KONTUR', a: [55, 45], b: [80, 45] }, // partly overlapping pair: cut back to one 55–95 cut
           { t: 'LINE', layer: 'KONTUR', a: [65, 45], b: [95, 45] },
           { t: 'CIRCLE', layer: 'KONTUR', c: [95, 22], r: 3.4 },
           { t: 'ARC', layer: 'KONTUR', c: [95, 22], r: 4, s: 0, e: 270 }, // ¾ thread arc: geometry rule only
@@ -510,22 +522,45 @@ export default {
         await waitAllProcessed(1);
         const read = async () => ({ open: Number(await cell(rows.first(), 'open').innerText()), thread: Number(await cell(rows.first(), 'thread').innerText()) });
         const std = await read();
-        assert(std.open === 3 && std.thread === 1, `Standard: ${JSON.stringify(std)}`);
+        assert(std.open === 2 && std.thread === 1, `Standard (overlap cut back, U + one 55–95 line): ${JSON.stringify(std)}`);
         await page.locator('[data-testid="laser-profile"]').selectOption('names-only');
         await waitAllProcessed(1);
         const cons = await read();
-        assert(cons.open === 4 && cons.thread === 0, `Conservative keeps the thread arc as an open cut: ${JSON.stringify(cons)}`);
+        assert(cons.open === 3 && cons.thread === 0, `Conservative keeps the thread arc as an open cut: ${JSON.stringify(cons)}`);
         await page.locator('[data-testid="laser-profile"]').selectOption('standard');
         await waitAllProcessed(1);
         const back = await read();
         assert(back.open === std.open && back.thread === std.thread, `back to Standard: ${JSON.stringify(back)}`);
+        // Duplicates off: the overlap is left as drawn and reported (both lines open, nothing cut back).
+        // The rule re-runs the cleanup: wait for the new count itself (the row can still read "done" for a moment).
+        const waitOpen = (n) => page.waitForFunction((v) => {
+          const c = document.querySelector('[data-testid="bfs-row"] td[data-col="open"]');
+          return c && c.textContent.trim() === String(v);
+        }, n, { timeout: 15000 });
+        await page.locator('[data-testid="laser-rule-duplicates"]').uncheck();
+        await waitOpen(3);
+        await waitAllProcessed(1);
+        const kept = await read();
+        const warnOff = await page.locator('[data-testid="bfs-warnings"]').innerText();
+        assert(kept.open === 3 && /overlapping line/i.test(warnOff), `Duplicates off keeps and reports the overlap: ${JSON.stringify(kept)} ${warnOff}`);
+        await page.locator('[data-testid="laser-rule-duplicates"]').check();
+        await waitOpen(std.open).catch(() => undefined);
+        await waitAllProcessed(1);
+        const again = await read();
+        assert(again.open === std.open, `Duplicates on again cuts the overlap back: ${JSON.stringify(again)}`);
         await page.locator('[data-testid="bfs-apply-drawing"]').click();
         await studio.waitFor({ state: 'detached', timeout: 4000 });
         await waitRaf(page);
         const s = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
         const line = s.lastLogs[s.lastLogs.length - 1] ?? '';
-        assert(line.includes('⚠ Left in the drawing: 3 open contour(s), 1 overlapping line(s)/arc(s).') && line.includes('They are selected'), `log line: ${line}`);
-        assert(s.selectionIds.length === 3, `leftovers selected: ${s.selectionIds.length}`);
+        assert(line.includes('⚠ Left in the drawing: 2 open contour(s), 0 overlapping line(s)/arc(s).') && line.includes('They are selected'), `log line: ${line}`);
+        assert(s.selectionIds.length === 2, `leftovers selected: ${s.selectionIds.length}`);
+        const doc = await ctx.getActiveDoc(page);
+        const segs = doc.entities.filter((e) => e.type === 'line' && Math.abs(e.start.y - 45) < 1e-9 && Math.abs(e.end.y - 45) < 1e-9);
+        const polys = doc.entities.filter((e) => e.type === 'polyline' && e.vertices.every((v) => Math.abs(v.y - 45) < 1e-9));
+        const xs = [...segs.flatMap((e) => [e.start.x, e.end.x]), ...polys.flatMap((e) => e.vertices.map((v) => v.x))];
+        const len = segs.reduce((a, e) => a + Math.abs(e.end.x - e.start.x), 0) + polys.reduce((a, e) => a + e.vertices.slice(1).reduce((b, v, i) => b + Math.abs(v.x - e.vertices[i].x), 0), 0);
+        assert(Math.abs(len - 40) < 1e-6 && Math.min(...xs) === 55 && Math.max(...xs) === 95, `the 55–95 edge is cut once (length ${len}, ${Math.min(...xs)}–${Math.max(...xs)})`);
         const bar = page.locator('[data-testid="command-outcome-bar"]');
         await bar.waitFor({ state: 'visible', timeout: 3000 });
         assert((await bar.getAttribute('data-outcome-cmd')) === 'LASERCLEAN', 'result bar is the Laser Clean one');
@@ -537,7 +572,54 @@ export default {
         await capture('leftovers');
         await page.locator('[data-testid="outcome-undo-btn"]').click();
         await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, nLeft, { timeout: 4000 });
-        return `Standard open ${std.open} → Conservative ${cons.open} → Standard ${back.open}; Apply reported 3 open + 1 overlap, selected 3, Show zoomed, Undo restored ${nLeft}`;
+        return `Standard open ${std.open} → Conservative ${cons.open} → Standard ${back.open}; Duplicates off reports the overlap; Apply cut the 55–95 edge once (40 mm, was 55 mm), reported 2 open + 0 overlaps, selected 2, Show zoomed, Undo restored ${nLeft}`;
+      });
+
+      // 3b2 — A 0.03 mm stub goes once the join tolerance covers it; small holes stay; a tolerance above the limit is
+      //       never cut short silently, and the preview follows while typing, without Enter (laserclean-rester-01).
+      const stubDxf = buildDxf({
+        layers: [{ name: 'KONTUR' }],
+        entities: [
+          { t: 'LINE', layer: 'KONTUR', a: [0, 0], b: [100, 0] },
+          { t: 'LINE', layer: 'KONTUR', a: [100, 0], b: [100, 60] },
+          { t: 'LINE', layer: 'KONTUR', a: [100, 60], b: [0, 60] },
+          { t: 'LINE', layer: 'KONTUR', a: [0, 60], b: [0, 0] },
+          { t: 'LINE', layer: 'KONTUR', a: [100, 60], b: [100.021, 60.021] }, // 0.03 mm stub on a corner
+          { t: 'CIRCLE', layer: 'KONTUR', c: [20, 20], r: 0.4 }, // small hole: never debris
+        ],
+      });
+      const nStub = await loadDrawing('synthetic_stub.dxf', stubDxf, 6);
+      await recordStep('DXF Laser Cleanup', 'Studio > Tolerance', 'Short stub removed within the tolerance; limit shown; preview follows while typing', async () => {
+        await openStudioViaRibbon();
+        await waitAllProcessed(1);
+        const openNow = async () => Number(await cell(rows.first(), 'open').innerText());
+        assert(await openNow() === 1, `at 0.001 mm the 0.03 mm stub is left as an open contour: ${await openNow()}`);
+        const tol = page.locator('[data-testid="laser-tolerance"]');
+        await tol.click();
+        await tol.fill('5');
+        const limit = page.locator('[data-testid="laser-tolerance-limit"]');
+        await limit.waitFor({ state: 'visible', timeout: 3000 });
+        const msg = (await limit.innerText()).trim();
+        assert(msg === 'Max 1 mm: 5 mm was changed to 1 mm.', `limit notice: "${msg}"`);
+        assert(await tol.evaluate((el) => el === document.activeElement), 'the field keeps focus (no Enter, no blur)');
+        await page.waitForFunction(() => {
+          const c = document.querySelector('[data-testid="bfs-row"] td[data-col="open"]');
+          return c && c.textContent.trim() === '0';
+        }, null, { timeout: 8000 });
+        assert(Number(await cell(rows.first(), 'kept').innerText()) === 2, 'outline and the small hole are kept');
+        await tol.fill('0.05');
+        await page.waitForFunction(() => !document.querySelector('[data-testid="laser-tolerance-limit"]'), null, { timeout: 3000 });
+        await capture('tolerance-limit');
+        await tol.press('Enter');
+        await waitAllProcessed(1);
+        await page.locator('[data-testid="bfs-apply-drawing"]').click();
+        await studio.waitFor({ state: 'detached', timeout: 4000 });
+        const doc = await ctx.getActiveDoc(page);
+        assert(doc.entities.some((e) => e.type === 'circle' && Math.abs(e.radius - 0.4) < 1e-9), 'small hole kept after Apply');
+        assert(!doc.entities.some((e) => e.type === 'line'), `stub gone, outline joined: ${doc.entities.map((e) => e.type)}`);
+        await page.keyboard.press('Control+z');
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, nStub, { timeout: 4000 });
+        return `0.001 mm: 1 open (stub) → typed 5: "${msg}", preview 0 open without Enter; Apply kept outline + 0.4 hole, one Undo restored ${nStub}`;
       });
 
       // 3c — Bend lines the user keeps are never cut (finde-ux-20261224-1600 K1): they stay on their own layer in
@@ -1245,11 +1327,14 @@ export default {
           await page.setInputFiles('[data-testid="bfs-file-input"]', [fEngrave, fNearDup, fPlain]);
           await waitAllProcessed(3);
 
-          // 1. Default profile: engrave_part keeps ENGRAVE & GRAVERING geometry on own layers and reports removed texts openly.
+          // 1. Default profile: engrave_part keeps ENGRAVE & GRAVERING geometry on own layers; their two texts are engraved
+          //    with them by default (laser-lagnavne-01), and the layer overview says so.
           await rowFor('k2_engrave.dxf').click();
           const detailsEng = await studio.getByTestId('laser-details').innerText();
           assert(/ENGRAVE/.test(detailsEng) && /GRAVERING/.test(detailsEng), `Details must show engraving layers, got: ${detailsEng}`);
-          assert(/texts & attributes 2/i.test(detailsEng), `Removed texts on engraving layers must be reported openly, got: ${detailsEng}`);
+          assert(/4 engraving objects, not cut/i.test(detailsEng) && !/texts & attributes/i.test(detailsEng), `Texts on engraving layers are engraved, got: ${detailsEng}`);
+          const engravedText = await studio.getByTestId('laser-plan-engrave-text').innerText();
+          assert(engravedText.includes('2 texts on engraving layers are engraved.'), `The overview names the engraved texts, got: ${engravedText}`);
           assert(await studio.getByTestId('laser-legend-engrave-kept').isVisible(), 'Engraving legend item must be visible');
 
           // 2. Near-duplicate file: 2 duplicates removed, no false sub-micron join note.
@@ -1320,7 +1405,14 @@ export default {
           );
           await openStudioViaRibbon();
           await waitAllProcessed(1);
-          await page.locator('[data-testid="bfs-apply-drawing"]').click();
+          // By default the two texts are engraved with their layers, so the drawing is already what the file holds.
+          const applyBtn = page.locator('[data-testid="bfs-apply-drawing"]');
+          assert(await applyBtn.isDisabled() && /nothing to change/.test((await applyBtn.getAttribute('title')) ?? ''), 'Apply has nothing to change while the engraved texts are kept');
+          // »Remove text«: the Texts rule takes them, and Apply gives the same layers as the saved file.
+          await studio.getByTestId('laser-engrave-text-remove').click();
+          await page.waitForFunction(() => (document.querySelector('[data-testid="laser-plan-engrave-text"]')?.textContent ?? '').includes('2 texts on engraving layers are removed'), null, { timeout: 10000 });
+          await waitAllProcessed(1);
+          await applyBtn.click();
           await studio.waitFor({ state: 'detached', timeout: 5000 });
           const appliedDoc = await ctx.getActiveDoc(page);
           const appliedLayers = [...new Set(appliedDoc.entities.map((e) => e.layer))].sort();

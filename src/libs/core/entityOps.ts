@@ -1,3 +1,5 @@
+import { finishWallSegments, jointOutlines } from './wallJoints';
+import { remapFilletMemoryIds } from './filletMemory';
 import {
   angleBetweenPoints,
   arcEndpoints,
@@ -9,6 +11,7 @@ import {
   bboxCenter,
   bboxContainsBBox,
   bboxContainsPoint,
+  bboxExpand,
   bboxFromArc,
   bboxFromCircle,
   bboxFromEllipse,
@@ -51,6 +54,7 @@ import {
   findBoundaryLeakPoints,
   generateHatchSegments,
   getTracedLoopExactMeasure,
+  interiorPointOfPolygon,
   isAngleOnArc,
   isArcFullyInsidePolygons,
   isBBoxValid,
@@ -91,8 +95,11 @@ import {
   segmentIntersectsRect,
   sub,
   traceEnclosedCycle,
+  traceEnclosedFaces,
+  traceEnclosedFacesWithGapTolerance,
   traceEnclosedPolyline,
   traceEnclosedPolylineWithGapTolerance,
+  type TracedFace,
   TWO_PI,
   unitDir,
 } from '@geom/index';
@@ -128,10 +135,10 @@ import {
   XrefEntity,
 } from './types';
 import { withDimDecimalSeparator, type DimDecimalSeparator } from './dimDecimalSeparator';
-import { getLayer, getLayerExactMap, isEntityLocked, isEntityVisible, layerColorAci, resolveEntityLinetype } from './colors';
+import { getLayer, getLayerExactMap, isEntityLocked, isEntityVisible, layerColorAci, LINEWEIGHT_BYBLOCK, resolveEntityLinetype, resolveEntityLineweight } from './colors';
 import { layoutToleranceCell, parseToleranceCellTokens } from './gdtFrameText';
 import { xrefChildDoc } from './xrefLayers';
-import { setBlockLinetypeScale } from './linetypeScale';
+import { blockInsertionScale, setBlockLinetypeScale } from './linetypeScale';
 import { entityLinetypeName } from './linetypePatterns';
 import { parseRichMText } from './richMtext';
 import {
@@ -266,6 +273,9 @@ function fastDeepCloneEntity<T extends CadEntity>(entity: T): T {
         ...entity,
         loops: entity.loops.map((loop) => loop.map((p) => ({ ...p }))),
         ...(entity.associativeIds ? { associativeIds: entity.associativeIds.slice() } : {}),
+        ...(entity.associativeLoopGroups
+          ? { associativeLoopGroups: entity.associativeLoopGroups.map((g) => (g ? g.slice() : null)) }
+          : {}),
         ...(associativeBoundary ? { associativeBoundary: {
           loops: associativeBoundary.loops.map((loop) => loop.map((p) => ({ ...p }))),
           pieces: associativeBoundary.pieces.map(({ outer, holes }) => ({ outer, holes: holes.slice() })),
@@ -372,12 +382,15 @@ export function effectiveTextHeight(
   inPaperSpace = false,
 ): number {
   if (inPaperSpace || !entity.annotative) return entity.height;
-  const factor = doc.settings.annotativeScale ?? 1;
+  const anno = doc.settings.annotativeScale;
+  const factor = anno !== undefined && Number.isFinite(anno) && anno > 0
+    ? anno
+    : (doc.dimStyle?.scale !== undefined && Number.isFinite(doc.dimStyle.scale) && doc.dimStyle.scale > 0 ? doc.dimStyle.scale : 1);
   return Number.isFinite(factor) && factor > 0 ? entity.height * factor : entity.height;
 }
 
 /**
- * Effective frame width of an `mtext` entity in drawing units: multiplied by `doc.settings.annotativeScale`
+ * Effective frame width of an `mtext` entity in drawing units: multiplied by the active annotation scale
  * when `entity.annotative` is true in model space, and kept raw (`entity.width`) in paper space.
  */
 export function effectiveMTextWidth(
@@ -386,8 +399,60 @@ export function effectiveMTextWidth(
   inPaperSpace = false,
 ): number {
   if (inPaperSpace || !entity.annotative) return entity.width;
-  const factor = doc.settings.annotativeScale ?? 1;
+  const anno = doc.settings.annotativeScale;
+  const factor = anno !== undefined && Number.isFinite(anno) && anno > 0
+    ? anno
+    : (doc.dimStyle?.scale !== undefined && Number.isFinite(doc.dimStyle.scale) && doc.dimStyle.scale > 0 ? doc.dimStyle.scale : 1);
   return Number.isFinite(factor) && factor > 0 ? entity.width * factor : entity.width;
+}
+
+/**
+ * Canonical `doc.blocks` keys referenced (directly or nested) in model space (`doc.entities`)
+ * and NEVER referenced (directly or nested) on any paper layout (`layout.paperEntities`).
+ *
+ * DXF/DWG/WBLOCK writers only apply model `annotativeScale` to block definitions in this set,
+ * so paper-space title blocks, shared blocks, nested paper blocks, and unused blocks keep raw height.
+ */
+export function collectModelOnlyBlockNames(doc: CadDocument): Set<string> {
+  const blocks = doc.blocks;
+  if (!blocks) return new Set();
+  const keyByLower = new Map<string, string>();
+  for (const k of Object.keys(blocks)) keyByLower.set(k.toLowerCase(), k);
+
+  const resolveKey = (name: string): string | undefined => {
+    if (Object.prototype.hasOwnProperty.call(blocks, name)) return name;
+    return keyByLower.get(name.toLowerCase());
+  };
+
+  const collectFrom = (entities: readonly CadEntity[], target: Set<string>): void => {
+    const stack: CadEntity[] = [...entities];
+    while (stack.length > 0) {
+      const e = stack.pop()!;
+      if (e.type === 'insert') {
+        const key = resolveKey(e.blockName);
+        if (key && !target.has(key)) {
+          target.add(key);
+          const blk = blocks[key];
+          if (blk && Array.isArray(blk.entities)) {
+            for (const ch of blk.entities) stack.push(ch);
+          }
+        }
+      } else if (e.type === 'xref' && e.loaded && Array.isArray(e.entities)) {
+        for (const ch of e.entities) stack.push(ch);
+      }
+    }
+  };
+
+  const modelUsed = new Set<string>();
+  collectFrom(doc.entities ?? [], modelUsed);
+  if (modelUsed.size === 0) return modelUsed;
+
+  const paperUsed = new Set<string>();
+  for (const layout of doc.layouts ?? []) {
+    if (layout.paperEntities?.length) collectFrom(layout.paperEntities, paperUsed);
+  }
+  for (const key of paperUsed) modelUsed.delete(key);
+  return modelUsed;
 }
 
 /**
@@ -1150,13 +1215,13 @@ export function clipEntitiesToPolygon(
       }
       case 'mline': {
         const { left, right } = computeMLineOutlines(e.points, e.width, e.justification, e.closed);
-        if (e.openings?.length) {
-          for (const segment of computeMLineOutlineSegments(e)) pushClippedPath(e, segment, false);
+        if (e.joints?.length || e.openings?.length) {
+          for (const segment of wallSegments(e, doc)) pushClippedPath(e, segment, false);
         } else {
           pushClippedPath(e, left, e.closed);
           pushClippedPath(e, right, e.closed);
         }
-        if (!e.closed && e.caps && left.length >= 2 && right.length >= 2) {
+        if (!e.joints?.length && !e.openings?.length && !e.closed && e.caps && left.length >= 2 && right.length >= 2) {
           pushClippedPath(e, [left[0], right[0]], false);
           pushClippedPath(e, [left[left.length - 1], right[right.length - 1]], false);
         }
@@ -1607,10 +1672,16 @@ export function resolveBlockAttributeTexts(
  * FR-042: Geometrically split MLINE wall outlines around any smart openings (doors/windows)
  * and generate square jambs. Shared by rendering and export.
  */
+export function wallSegments(wall: MLineEntity, doc?: CadDocument): Array<[Point2D, Point2D]> {
+  const joints = jointOutlines(wall, doc);
+  return finishWallSegments(computeMLineOutlineSegments(wall, joints.outlines), joints);
+}
+
 export function computeMLineOutlineSegments(
   entity: Pick<MLineEntity, 'points' | 'width' | 'justification' | 'closed' | 'openings'>,
+  outlines = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed),
 ): Array<[Point2D, Point2D]> {
-  const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
+  const { left, right } = outlines;
   const segCount = entity.closed ? entity.points.length : entity.points.length - 1;
   if (segCount <= 0) return [];
   const openings = entity.openings ?? [];
@@ -1803,6 +1874,9 @@ function stretchLocalBlockEntity(
       e.points = e.points.map(shiftPt);
       break;
     case 'dimension':
+      if (e.dimType === 'ordinate' && !e.ordinateAxis) {
+        e.ordinateAxis = ordinateMeasurement(e).isY ? 'y' : 'x';
+      }
       e.p1 = shiftPt(e.p1);
       e.p2 = shiftPt(e.p2);
       if (e.p3) e.p3 = shiftPt(e.p3);
@@ -1945,7 +2019,7 @@ function stripAncestorBlockRefs(entities: readonly CadEntity[], ancestors: Reado
 export const MAX_BLOCK_RECURSION_DEPTH = 32;
 
 function inheritInsertStyle<E extends CadEntity>(child: E, insert: InsertEntity, layer: string, doc: CadDocument): E {
-  if (child.color !== 'BYBLOCK' && (child.linetype as string) !== 'BYBLOCK') return child;
+  if (child.color !== 'BYBLOCK' && (child.linetype as string) !== 'BYBLOCK' && child.lineweight !== LINEWEIGHT_BYBLOCK) return child;
   const styled = { ...child };
   if (child.color === 'BYBLOCK') {
     if (insert.color === 'BYLAYER' || insert.color === 'BYBLOCK') {
@@ -1966,6 +2040,10 @@ function inheritInsertStyle<E extends CadEntity>(child: E, insert: InsertEntity,
     const name = doc.settings.linetypeUnits === 'drawing' ? entityLinetypeName(from, doc) : undefined;
     if (name) styled.linetypeName = name;
     else delete styled.linetypeName;
+  }
+  // stregtykkelse-byblock-01: the copy's lineweight (its layer's when ByLayer; Default when the copy is ByBlock itself).
+  if (child.lineweight === LINEWEIGHT_BYBLOCK) {
+    styled.lineweight = resolveEntityLineweight({ lineweight: insert.lineweight, layer }, doc);
   }
   return styled;
 }
@@ -2108,7 +2186,7 @@ function resolveInsertLevel(
   const effParentLayer = ins.layer === '0' && inheritedLayer ? inheritedLayer : ins.layer;
   const { localEntities, m } = insertFrame(ins, block, doc, parentMatrix);
   const conformal = isConformalLinear(m.a, m.b, m.c, m.d);
-  // DXF/DWG linetypes grow with the block (linetypeScale.ts): carry the area scale of the whole insert chain.
+  // The area scale of the whole insert chain, for dimensions in a block (linetypes ignore it, linetypeScale.ts).
   const linetypeBlockScale = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
 
   const out: CadEntity[] = [];
@@ -2129,6 +2207,15 @@ function resolveInsertLevel(
       continue;
     }
     const placed = placeBlockChild(child, ins, m, effParentLayer, nextAncestors, doc);
+    if (child.type === 'dimension' && placed.type === 'dimension') {
+      // A reference uses its definition's measurement, even when its IDs coincide with sheet IDs.
+      placed.blockPaperSpace = child.blockPaperSpace ?? false;
+      // Uniform scaling is undone by the existing insertion scale. Under a stretch or shear
+      // lengths depend on direction, so retain the original value on this resolved copy only.
+      if (!conformal && (resolveDimStyle(child, doc).linearFactor ?? 1) < 0) {
+        stretchedMeasurements.set(placed, computeDimensionGeometry(child, doc, false, placed.blockPaperSpace).value);
+      }
+    }
     setBlockLinetypeScale(placed, linetypeBlockScale);
     out.push(placed);
   }
@@ -2485,6 +2572,56 @@ function formatDimensionTolerances(
     withDimDecimalSeparator(preservesTolerance(value, digits) ? value.toFixed(digits) : value.toExponential(), sep));
 }
 
+/**
+ * Normalize a decoded DXF/DWG `DIMPOST` string onto a `DimStyle` (or header patch):
+ * plain `"<> <suffix>"` becomes `unitSuffix`; prefixes, bare suffixes and multi-space forms stay verbatim in `dimPost`.
+ */
+export function applyParsedDimPost(target: Partial<DimStyle>, decodedRaw: string, clearOpposite = false): void {
+  const trimmed = decodedRaw.trim();
+  if (!trimmed || trimmed === '.') return;
+  if (/^<> \S(?:.*\S)?$/.test(decodedRaw)) {
+    target.unitSuffix = decodedRaw.slice(3);
+    if (clearOpposite) target.dimPost = undefined;
+    else delete target.dimPost;
+  } else {
+    target.dimPost = decodedRaw;
+    target.unitSuffix = '';
+  }
+}
+
+/**
+ * Normalize a decoded DXF/DWG `DIMAPOST` string onto a `DimStyle` (or header patch):
+ * - `"[]"` forms (including prefix + suffix like `"ALT [] in"`) stay verbatim in `altPost`.
+ * - Legacy Desk2D beta.30–beta.38 `"<> <spaces><suffix>"` forms (written when `altSuffix` had or lacked a leading space)
+ *   are cleaned to `altSuffix` so they show `[4.000 in]` without stray `<>`.
+ * - Single-space suffix `" <suffix>"` becomes `altSuffix`; all other forms (bare suffix, multi-space suffix) stay in `altPost`.
+ */
+export function applyParsedDimAltPost(target: Partial<DimStyle>, decodedRaw: string, clearOpposite = false): void {
+  const trimmed = decodedRaw.trim();
+  if (!trimmed || trimmed === '.') return;
+  if (!decodedRaw.includes('[]') && /^<>\s+\S/.test(decodedRaw)) {
+    target.altSuffix = decodedRaw.slice(2).trim();
+    if (clearOpposite) target.altPost = undefined;
+    else delete target.altPost;
+  } else if (!decodedRaw.includes('[]') && /^ \S(?:.*\S)?$/.test(decodedRaw)) {
+    target.altSuffix = decodedRaw.slice(1);
+    if (clearOpposite) target.altPost = undefined;
+    else delete target.altPost;
+  } else {
+    target.altPost = decodedRaw;
+    if (clearOpposite) target.altSuffix = undefined;
+    else delete target.altSuffix;
+  }
+}
+
+/** Clean a legacy Desk2D `"<>  in"` `DIMAPOST` per-dimension override to `" in"`, leaving valid `[]` / AutoCAD forms untouched. */
+export function normalizeLegacyAltPostOverride(decodedRaw: string): string {
+  if (!decodedRaw.includes('[]') && /^<>\s+\S/.test(decodedRaw)) {
+    return ` ${decodedRaw.slice(2).trim()}`;
+  }
+  return decodedRaw;
+}
+
 function splitDimPost(dimPost: string): { prefix: string; suffix: string } {
   if (!dimPost) return { prefix: '', suffix: '' };
   const idx = dimPost.indexOf('<>');
@@ -2506,6 +2643,7 @@ function formatDeviationPair(
   return `${upSign}${u}${unitTag}/${loSign}${l}${unitTag}`;
 }
 
+const stretchedMeasurements = new WeakMap<DimensionEntity, number>();
 const paperDimCache = new WeakMap<readonly CadEntity[], { refs: Set<CadEntity>; ids: Set<string> }>();
 const modelDimRefCache = new WeakMap<readonly CadEntity[], Set<CadEntity>>();
 
@@ -2513,7 +2651,8 @@ const modelDimRefCache = new WeakMap<readonly CadEntity[], Set<CadEntity>>();
  * True when `dim` belongs to a layout's `paperEntities` (paper space) rather than model space.
  * Cached per entity array so hot render/hit-test loops stay O(1) with zero allocations.
  */
-function isPaperSpaceDimension(dim: DimensionEntity, doc: CadDocument): boolean {
+export function isPaperSpaceDimension(dim: DimensionEntity, doc: CadDocument): boolean {
+  if (dim.blockPaperSpace !== undefined) return dim.blockPaperSpace;
   const layouts = doc.layouts;
   if (!layouts?.length) return false;
   let idCandidate = false;
@@ -2559,7 +2698,29 @@ export function effectiveLinearFactor(linearFactor: number | undefined, inPaperS
   return linearFactor;
 }
 
-function formatDimMeasurement(val: number, ds: CadDocument['dimStyle'], prefix = '', inPaperSpace = false): string {
+// A shared block has one set of dimension graphics for all its references. The stored actual
+// measurement (DXF 42 / DWG act_measurement) distinguishes a paper-derived dimension from
+// a model one. Never infer paper space from an INSERT, a text override or a stale measurement.
+export function restoreBlockDimensionSpace(dim: DimensionEntity, doc: CadDocument, stored: number): void {
+  if (!(stored > 0) || !Number.isFinite(stored) || dim.dimType === 'angular') return;
+  const factor = resolveDimStyle(dim, doc).linearFactor;
+  if (factor == null || factor >= 0) return;
+  const raw = computeDimensionGeometry(dim, doc, false, false).value;
+  const paper = raw * effectiveLinearFactor(factor, true);
+  const tolerance = 1e-8 * Math.max(stored, raw, paper);
+  if (Math.abs(stored - paper) <= tolerance && Math.abs(stored - raw) > tolerance) dim.blockPaperSpace = true;
+}
+
+export function blockDimensionMeasurement(dim: DimensionEntity, doc: CadDocument, raw: number): number {
+  if (!dim.blockPaperSpace || dim.dimType === 'angular') return raw;
+  const factor = resolveDimStyle(dim, doc).linearFactor;
+  return factor != null && factor < 0 ? raw * effectiveLinearFactor(factor, true) : raw;
+}
+
+function formatDimMeasurement(val: number, ds: DimStyle, dim: DimensionEntity, prefix: string, inPaperSpace: boolean): string {
+  if ((ds.linearFactor ?? 1) < 0 && dim.blockPaperSpace !== undefined) {
+    val = stretchedMeasurements.get(dim) ?? val / blockInsertionScale(dim);
+  }
   const prec = ds.precision;
   const lfac = effectiveLinearFactor(ds.linearFactor, inPaperSpace);
   let scaled = val * lfac;
@@ -2607,8 +2768,10 @@ function formatDimMeasurement(val: number, ds: CadDocument['dimStyle'], prefix =
     const altNum = withDimDecimalSeparator((scaled * factor).toFixed(altPrec), ds.decimalSeparator);
     let altBody: string;
     if (ds.altPost !== undefined) {
+      const idx = ds.altPost.indexOf('[]');
       if (!ds.altPost) altBody = altNum;
-      else if (ds.altPost.includes('[]')) altBody = ds.altPost.replace('[]', altNum);
+      else if (idx >= 0) altBody = `${ds.altPost.slice(0, idx)}${altNum}${ds.altPost.slice(idx + 2)}`;
+      else if (/^<>\s+\S/.test(ds.altPost)) altBody = `${altNum} ${ds.altPost.slice(2).trim()}`;
       else altBody = `${altNum}${ds.altPost}`;
     } else {
       const altSuffix = ds.altSuffix ? ` ${ds.altSuffix}` : '';
@@ -2630,12 +2793,12 @@ function applyAngZeroSuppression(s: string, prec: number, azin: number): string 
   return out;
 }
 
-function formatSingleAngleValue(deg: number, ds: DimStyle, prec: number): string {
+function formatDisplayedAngleValue(displayVal: number, ds: DimStyle, prec: number): string {
   const aunit = ds.angularUnitFormat ?? 0;
   const azin = ds.angularZeroSuppression ?? 0;
   if (aunit === 1) {
-    const sign = deg < 0 ? '-' : '';
-    const absDeg = Math.abs(deg);
+    const sign = displayVal < 0 ? '-' : '';
+    const absDeg = Math.abs(displayVal);
     if (prec <= 0) return `${sign}${Math.round(absDeg + 1e-7)}°`;
     if (prec <= 2) {
       const totalMin = Math.round(absDeg * 60 + 1e-6);
@@ -2662,15 +2825,8 @@ function formatSingleAngleValue(deg: number, ds: DimStyle, prec: number): string
     const secStr = applyAngZeroSuppression(sec.toFixed(secDec), secDec, azin & 2);
     return `${sign}${d}°${m}'${secStr}"`;
   }
-  if (aunit === 2) {
-    const g = deg * (10 / 9);
-    return `${withDimDecimalSeparator(applyAngZeroSuppression(g.toFixed(prec), prec, azin), ds.decimalSeparator)}g`;
-  }
-  if (aunit === 3) {
-    const r = deg / RAD2DEG;
-    return `${withDimDecimalSeparator(applyAngZeroSuppression(r.toFixed(prec), prec, azin), ds.decimalSeparator)}r`;
-  }
-  return `${withDimDecimalSeparator(applyAngZeroSuppression(deg.toFixed(prec), prec, azin), ds.decimalSeparator)}°`;
+  const unitTag = aunit === 2 ? 'g' : aunit === 3 ? 'r' : '°';
+  return `${withDimDecimalSeparator(applyAngZeroSuppression(displayVal.toFixed(prec), prec, azin), ds.decimalSeparator)}${unitTag}`;
 }
 
 function formatAngularMeasurement(deg: number, ds: DimStyle): string {
@@ -2681,22 +2837,20 @@ function formatAngularMeasurement(deg: number, ds: DimStyle): string {
       : ds.angularPrecision < 0
         ? Math.max(0, Math.min(8, ds.precision))
         : Math.max(0, Math.min(8, Math.round(ds.angularPrecision)));
-  let main = formatSingleAngleValue(deg, ds, adec);
+  // Facit (AutoCAD LT 2027): angular DIMTP/DIMTM are in the displayed angular unit (degrees for deg/DMS, gon for gon,
+  // radians for rad) and all three tolerance modes use DIMADEC and DIMAZIN (never DIMTDEC or DIMTZIN).
+  const displayVal = aunit === 2 ? deg * (10 / 9) : aunit === 3 ? deg / RAD2DEG : deg;
+  let main = formatDisplayedAngleValue(displayVal, ds, adec);
   const rawUp = ds.toleranceUpper ?? 0;
   const rawLo = ds.toleranceLower ?? 0;
-  const tdec = ds.tolerancePrecision !== undefined ? Math.max(0, Math.min(8, Math.round(ds.tolerancePrecision))) : adec;
-  const unitTag = aunit === 2 ? 'g' : aunit === 3 ? 'r' : '°';
   if (ds.toleranceMode === 'symmetrical' && ds.toleranceUpper != null) {
-    if (aunit === 1) {
-      main += ` ±${formatSingleAngleValue(Math.abs(rawUp), ds, tdec)}`;
-    } else {
-      const [bound] = formatDimensionTolerances(adec, [Math.abs(rawUp)], ds.decimalSeparator, ds.tolerancePrecision);
-      main += ` ±${bound}${unitTag}`;
-    }
+    main += ` ±${formatDisplayedAngleValue(Math.abs(rawUp), ds, adec)}`;
   } else if (ds.toleranceMode === 'deviation' && (ds.toleranceUpper != null || ds.toleranceLower != null)) {
-    main += ` ${formatDeviationPair(rawUp, rawLo, adec, ds.decimalSeparator, ds.tolerancePrecision, unitTag)}`;
+    const upSign = rawUp > 1e-12 ? '+' : rawUp < -1e-12 ? '-' : '';
+    const loSign = rawLo > 1e-12 ? '-' : rawLo < -1e-12 ? '+' : '';
+    main += ` ${upSign}${formatDisplayedAngleValue(Math.abs(rawUp), ds, adec)}/${loSign}${formatDisplayedAngleValue(Math.abs(rawLo), ds, adec)}`;
   } else if (ds.toleranceMode === 'limits' && (ds.toleranceUpper != null || ds.toleranceLower != null)) {
-    main = `${formatSingleAngleValue(deg + rawUp, ds, tdec)}/${formatSingleAngleValue(deg - rawLo, ds, tdec)}`;
+    main = `${formatDisplayedAngleValue(displayVal + rawUp, ds, adec)}/${formatDisplayedAngleValue(displayVal - rawLo, ds, adec)}`;
   }
   if (ds.dimPost !== undefined) {
     const post = splitDimPost(ds.dimPost);
@@ -2811,7 +2965,8 @@ export function ordinateMeasurement(dim: DimensionEntity): { isY: boolean; value
  */
 function transformOrdinateFrame(e: DimensionEntity, pt: (p: Point2D) => Point2D, axis?: (angle: number) => number): void {
   if (e.dimType !== 'ordinate') return;
-  e.ordinateOrigin = pt(e.ordinateOrigin ?? { x: 0, y: 0 });
+  const nextOrigin = pt(e.ordinateOrigin ?? { x: 0, y: 0 });
+  if (e.ordinateOrigin || nextOrigin.x !== 0 || nextOrigin.y !== 0) e.ordinateOrigin = nextOrigin;
   if (!axis) return;
   const next = normalizeAngle(axis(e.ordinateRotation ?? 0));
   if (Math.abs(next) > 1e-12 && Math.abs(next - Math.PI * 2) > 1e-12) e.ordinateRotation = next;
@@ -2854,7 +3009,8 @@ export function computeDimensionGeometry(
   inPaperSpace?: boolean,
 ): ComputedDimension {
   const ds = resolveDimStyle(dim, doc);
-  const isPaper = inPaperSpace ?? isPaperSpaceDimension(dim, doc);
+  const negative = (ds.linearFactor ?? 1) < 0;
+  const isPaper = negative && (inPaperSpace ?? isPaperSpaceDimension(dim, doc));
   const sc = dim.dimScale ?? ds.scale ?? 1;
   const extOff = ds.extOffset * sc;
   const extExt = ds.extExtend * sc;
@@ -2904,7 +3060,7 @@ export function computeDimensionGeometry(
     const ext2Start = dist2 > extOff ? { x: dim.p2.x + dirExt2.x * extOff, y: dim.p2.y + dirExt2.y * extOff } : dim.p2;
     const ext2End = { x: dEnd.x + dirExt2.x * extExt, y: dEnd.y + dirExt2.y * extExt };
 
-    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, '', isPaper));
+    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, dim, '', isPaper));
     const layout = straightDimensionLayout(dim, ds, sc, dStart, dEnd, textAngle, label);
 
     return {
@@ -2931,7 +3087,7 @@ export function computeDimensionGeometry(
     const rim2 = polarPoint(dim.p1, r, ang + Math.PI);
     const val = dim.dimType === 'diameter' ? r * 2 : r;
     const prefix = dim.dimType === 'diameter' ? 'Ø' : 'R';
-    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, prefix, isPaper));
+    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, dim, prefix, isPaper));
     const dStart = dim.dimType === 'diameter' ? rim2 : dim.dimType === 'jogged' && dim.jogPoint ? dim.jogPoint : dim.p1;
     const dEnd = rim1;
     // The label sits above textPos. A downward leader must stop above the
@@ -3021,7 +3177,7 @@ export function computeDimensionGeometry(
     const len = r * sweep;
     const dimR = Math.max(r + extOff, dist(dim.p1, dim.textPos));
     const midA = a1 + sweep * 0.5;
-    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(len, ds, '⌒', isPaper));
+    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(len, ds, dim, '⌒', isPaper));
     const moved = movedArcDimensionText(dim, ds, sc, label, polarPoint(dim.p1, dimR, midA), 0.65);
     return {
       value: len,
@@ -3042,7 +3198,7 @@ export function computeDimensionGeometry(
   // Ordinate: distance from the dimension's own origin along its UCS axes (explicit `ordinateAxis` = DXF group 70 bit 64).
   // Received DXF/DWG ordinates (`ordinatePlain`) show the bare value as in AutoCAD; new Desk2D ordinates keep `X=`/`Y=`.
   const { isY, value: val } = ordinateMeasurement(dim);
-  const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, dim.ordinatePlain ? '' : isY ? 'Y=' : 'X=', isPaper));
+  const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, dim, dim.ordinatePlain ? '' : isY ? 'Y=' : 'X=', isPaper));
   return {
     value: val,
     label,
@@ -3616,8 +3772,8 @@ export function constructionLineDistance(entity: CadEntity, p: Point2D, doc: Cad
  */
 export function entityExtentsBBox(entity: CadEntity, doc: CadDocument, skipSceneIndex = false, ignoreLayerVis = false): BBox {
   if (entity.type === 'xline' || entity.type === 'ray') return emptyBBox();
-  if (entity.type === 'insert') return insertContentsBBox(entity, doc, 0, skipSceneIndex, ignoreLayerVis);
-  if (entity.type === 'xref') return xrefContentsBBox(entity, doc, 0, ignoreLayerVis);
+  if (entity.type === 'insert') return insertContentsBBox(entity, doc, 0, skipSceneIndex, false, ignoreLayerVis);
+  if (entity.type === 'xref') return xrefContentsBBox(entity, doc, 0, false, ignoreLayerVis);
   return entityBBox(entity, doc, 0, skipSceneIndex, false, ignoreLayerVis);
 }
 
@@ -3817,8 +3973,15 @@ function compiledInsertVisibleConstructionStarts(compiled: CompiledInsert, doc: 
   return starts;
 }
 
-function insertContentsBBox(entity: InsertEntity, doc: CadDocument, depth: number, skipSceneIndex: boolean, ignoreLayerVis = false): BBox {
-  if (!skipSceneIndex && depth === 0 && isLargeDocumentForIndex(doc)) {
+function insertContentsBBox(
+  entity: InsertEntity,
+  doc: CadDocument,
+  depth: number,
+  skipSceneIndex: boolean,
+  inPaperSpace = false,
+  ignoreLayerVis = false,
+): BBox {
+  if (!skipSceneIndex && !inPaperSpace && depth === 0 && isLargeDocumentForIndex(doc)) {
     const compiled = getDocumentSceneIndex(doc).compiledInserts.get(entity.id);
     if (compiled) return ignoreLayerVis ? compiled.bbox : compiledInsertExtents(compiled, doc);
   }
@@ -3831,13 +3994,13 @@ function insertContentsBBox(entity: InsertEntity, doc: CadDocument, depth: numbe
   for (const c of children) {
     if (c.type === 'xline' || c.type === 'ray') continue;
     if (ignoreLayerVis ? c.visible === false : !isEntityVisible(c, doc)) continue;
-    const eb = entityBBox(c, doc, depth + 1, true, false, ignoreLayerVis);
+    const eb = entityBBox(c, doc, depth + 1, true, inPaperSpace, ignoreLayerVis);
     if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
   }
   return bb;
 }
 
-function xrefContentsBBox(entity: XrefEntity, doc: CadDocument, depth: number, ignoreLayerVis = false): BBox {
+function xrefContentsBBox(entity: XrefEntity, doc: CadDocument, depth: number, inPaperSpace = false, ignoreLayerVis = false): BBox {
   if (!entity.loaded) {
     const framePts = xrefFrameCorners(entity, doc, depth + 1);
     return framePts.length >= 3 ? bboxFromPoints(framePts) : bboxFromPoints([entity.position]);
@@ -3852,7 +4015,7 @@ function xrefContentsBBox(entity: XrefEntity, doc: CadDocument, depth: number, i
   for (const child of entity.entities) {
     if (child.type === 'xline' || child.type === 'ray') continue;
     if (ignoreLayerVis ? child.visible === false : !isEntityVisible(child, xdoc)) continue;
-    const eb = entityBBox(transformEntityByMatrix(child, m), xdoc, depth + 1, true, false, ignoreLayerVis);
+    const eb = entityBBox(transformEntityByMatrix(child, m), xdoc, depth + 1, true, inPaperSpace, ignoreLayerVis);
     if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
   }
   return isBBoxValid(bb) ? bb : emptyBBox();
@@ -4277,7 +4440,7 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
     }
     case 'xref': {
       // Its XLINE/RAY objects never count; one with nothing else is framed by their start points (top level only).
-      const bb = xrefContentsBBox(entity, doc, depth, ignoreLayerVis);
+      const bb = xrefContentsBBox(entity, doc, depth, inPaperSpace, ignoreLayerVis);
       return depth === 0 ? withConstructionStarts(bb, entity, doc) : bb;
     }
     case 'dimension': {
@@ -4357,6 +4520,9 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       ]);
     }
     case 'mline': {
+      if (entity.joints?.length || entity.openings?.length) {
+        return bboxFromPoints([...entity.points, ...wallSegments(entity,doc).flat()]);
+      }
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
       return bboxFromPoints([...entity.points, ...left, ...right]);
     }
@@ -4377,7 +4543,7 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
     }
     case 'insert': {
       // Its XLINE/RAY objects never count; one with nothing else is framed by their start points (top level only).
-      if (!skipSceneIndex && depth === 0 && isLargeDocumentForIndex(doc)) {
+      if (!skipSceneIndex && !inPaperSpace && depth === 0 && isLargeDocumentForIndex(doc)) {
         const compiled = getDocumentSceneIndex(doc).compiledInserts.get(entity.id);
         if (compiled) {
           if (ignoreLayerVis || (!hasHiddenOrFrozenLayer(doc) && !anyXrefHasHiddenLayer(compiled.xrefs))) {
@@ -4392,7 +4558,7 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
           return visBb;
         }
       }
-      const bb = insertContentsBBox(entity, doc, depth, true, ignoreLayerVis);
+      const bb = insertContentsBBox(entity, doc, depth, true, inPaperSpace, ignoreLayerVis);
       return depth === 0 ? withConstructionStarts(bb, entity, doc) : bb;
     }
   }
@@ -4547,6 +4713,58 @@ function closestDistToEllipse(p: Point2D, entity: EllipseEntity): number {
   return Math.sqrt(Math.max(0, finalSq));
 }
 
+/**
+ * Split dimension hit-test distance into `main` (dimension line / arc / jog path / arrows / text / external leader)
+ * and `ext` (extension lines only, for linear/aligned/angular/arcLength dimensions).
+ */
+function dimensionDistanceParts(entity: DimensionEntity, p: Point2D, doc: CadDocument): { main: number; ext: number } {
+  const g = computeDimensionGeometry(entity, doc);
+  // Only what is drawn can be clicked (vinkel-broek-og-valg-01): an angular or arc length dimension draws its
+  // arc, never the straight chord between the arc's ends, and a jogged radius with a jog point draws its path.
+  let main = Infinity;
+  if (g.arc) {
+    main = closestPointOnArc(p, g.arc).dist;
+  } else if (g.jogPath) {
+    for (let i = 0; i < g.jogPath.length - 1; i++) main = Math.min(main, distPointToSegment(p, g.jogPath[i], g.jogPath[i + 1]));
+  } else if (!g.dimLineHidden) {
+    main = distPointToSegment(p, g.dimLineStart, g.dimLineEnd);
+  }
+  for (const [a, b] of g.extraLines ?? []) main = Math.min(main, distPointToSegment(p, a, b));
+  main = Math.min(main, dist(p, g.textPoint));
+  // The label is a real click target at any zoom level (e.g. a Ø40 text placed away from its leader line).
+  if (g.label) {
+    const ds = resolveDimStyle(entity, doc);
+    const th = Math.max(1e-9, ds.textHeight * (entity.dimScale ?? ds.scale ?? 1));
+    const halfW = Math.max(th, estimateTextWidth(g.label, th) * 0.5);
+    const c = Math.cos(-g.textAngle);
+    const sn = Math.sin(-g.textAngle);
+    const dx = p.x - g.textPoint.x;
+    const dy = p.y - g.textPoint.y;
+    const lx = dx * c - dy * sn;
+    const ly = dx * sn + dy * c;
+    // Inside the label box the dimension wins (as text drawn on top does). A fixed positive distance would
+    // fall outside the pick tolerance when zoomed in and bring back RAPPORT 2.4 (Ø label not clickable).
+    if (Math.abs(lx) <= halfW && Math.abs(ly) <= th) main = 0;
+  }
+  const hasExtensionLines =
+    entity.dimType === 'linear' ||
+    entity.dimType === 'aligned' ||
+    entity.dimType === 'angular' ||
+    entity.dimType === 'arcLength';
+  let ext = Infinity;
+  if (g.ext1Start && g.ext1End) {
+    const d1 = distPointToSegment(p, g.ext1Start, g.ext1End);
+    if (hasExtensionLines) ext = Math.min(ext, d1);
+    else main = Math.min(main, d1);
+  }
+  if (g.ext2Start && g.ext2End) {
+    const d2 = distPointToSegment(p, g.ext2Start, g.ext2End);
+    if (hasExtensionLines) ext = Math.min(ext, d2);
+    else main = Math.min(main, d2);
+  }
+  return { main, ext };
+}
+
 export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDocument, depth = 0): number {
   if (depth > MAX_BLOCK_RECURSION_DEPTH) return Infinity;
   switch (entity.type) {
@@ -4617,41 +4835,8 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
       return bestEdge;
     }
     case 'dimension': {
-      const g = computeDimensionGeometry(entity, doc);
-      // Only what is drawn can be clicked (vinkel-broek-og-valg-01): an angular or arc length dimension draws its
-      // arc, never the straight chord between the arc's ends, and a jogged radius with a jog point draws its path.
-      let best = Infinity;
-      if (g.arc) {
-        best = closestPointOnArc(p, g.arc).dist;
-      } else if (g.jogPath) {
-        for (let i = 0; i < g.jogPath.length - 1; i++) best = Math.min(best, distPointToSegment(p, g.jogPath[i], g.jogPath[i + 1]));
-      } else if (!g.dimLineHidden) {
-        best = distPointToSegment(p, g.dimLineStart, g.dimLineEnd);
-      }
-      for (const [a, b] of g.extraLines ?? []) best = Math.min(best, distPointToSegment(p, a, b));
-      if (g.ext1Start && g.ext1End) {
-        best = Math.min(best, distPointToSegment(p, g.ext1Start, g.ext1End));
-      }
-      if (g.ext2Start && g.ext2End) {
-        best = Math.min(best, distPointToSegment(p, g.ext2Start, g.ext2End));
-      }
-      best = Math.min(best, dist(p, g.textPoint));
-      // The label is a real click target at any zoom level (e.g. a Ø40 text placed away from its leader line).
-      if (g.label) {
-        const ds = resolveDimStyle(entity, doc);
-        const th = Math.max(1e-9, ds.textHeight * (entity.dimScale ?? ds.scale ?? 1));
-        const halfW = Math.max(th, estimateTextWidth(g.label, th) * 0.5);
-        const c = Math.cos(-g.textAngle);
-        const sn = Math.sin(-g.textAngle);
-        const dx = p.x - g.textPoint.x;
-        const dy = p.y - g.textPoint.y;
-        const lx = dx * c - dy * sn;
-        const ly = dx * sn + dy * c;
-        // Inside the label box the dimension wins (as text drawn on top does). A fixed positive distance would
-        // fall outside the pick tolerance when zoomed in and bring back RAPPORT 2.4 (Ø label not clickable).
-        if (Math.abs(lx) <= halfW && Math.abs(ly) <= th) best = 0;
-      }
-      return best;
+      const { main, ext } = dimensionDistanceParts(entity, p, doc);
+      return Math.min(main, ext);
     }
     case 'leader': {
       let best = Infinity;
@@ -4685,6 +4870,11 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
       return Math.hypot(p.x - cx, p.y - cy);
     }
     case 'mline': {
+      if (entity.joints?.length || entity.openings?.length) {
+        let nearest = Infinity;
+        for (const [a,b] of wallSegments(entity,doc)) nearest = Math.min(nearest,distPointToSegment(p,a,b));
+        return nearest;
+      }
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
       let best = Infinity;
       for (const arr of [left, right]) {
@@ -5421,6 +5611,9 @@ export function entityMatchesBox(
     case 'wipeout':
       return loopsIntersectRect([entity.points], box);
     case 'mline': {
+      if (entity.joints?.length || entity.openings?.length) {
+        return wallSegments(entity,doc).some(([a,b]) => segmentIntersectsRect(a,b,box.minX,box.minY,box.maxX,box.maxY));
+      }
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
       for (const arr of [left, right]) {
         const count = entity.closed ? arr.length : arr.length - 1;
@@ -5629,6 +5822,9 @@ export function entityToPrimitives(entity: CadEntity, doc: CadDocument, depth = 
       return out;
     }
     case 'mline': {
+      if (entity.joints?.length || entity.openings?.length) {
+        return wallSegments(entity,doc).map(([p1,p2]) => ({ kind: 'segment', p1, p2 }));
+      }
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
       const out: CurvePrimitive[] = [];
       for (const arr of [left, right]) {
@@ -5896,6 +6092,7 @@ export function pickBestEntity(
   let interior: CadEntity | null = null;
   let bestCurve: CadEntity | null = null;
   let bestCurveD = pickTol;
+  let bestCurveDimExtOnly = false;
   let bestFill: CadEntity | null = null;
   let bestFillD = pickTol;
 
@@ -5904,6 +6101,7 @@ export function pickBestEntity(
     if (filter && !filter(e)) return;
     const isFill = AREA_FILL_TYPES.has(e.type);
     let rawD: number;
+    let dimExtOnly = false;
     if (compiledIns) {
       if (compiledIns.leaves.length === 0) {
         if (e.type === 'insert' && e.clipPolygon && e.clipPolygon.length >= 3 && !pointInPolygon(worldPt, e.clipPolygon)) {
@@ -5940,6 +6138,10 @@ export function pickBestEntity(
           }
         }
       }
+    } else if (e.type === 'dimension') {
+      const parts = dimensionDistanceParts(e, worldPt, doc);
+      rawD = Math.min(parts.main, parts.ext);
+      dimExtOnly = parts.ext < parts.main - 1e-6;
     } else {
       rawD = entityDistanceToPoint(e, worldPt, doc);
     }
@@ -5960,13 +6162,14 @@ export function pickBestEntity(
     if (!isFill) {
       // Strictly `<` when iterating back-to-front so exact ties favor the TOPMOST entity!
       // Except a dimension against other geometry (vinkel-broek-og-valg-01): where a line lies exactly under a
-      // dimension's extension or dimension line (an angular dimension's legs run along the lines it measures), the
-      // dimension's stroke is hidden there, so the click takes the line. Elsewhere (the arc, the arrows, the text and
-      // extension lines with nothing under them) the nearest stroke still wins, as before.
-      const geometryUnderDimension = bestCurve?.type === 'dimension' && e.type !== 'dimension' && rawD <= bestCurveD + 1e-6;
+      // dimension's extension line (e.g. an angular dimension's leg or linear extension running along a part edge),
+      // the click takes the underlying geometry. On text, dimension line, arc, arrows, leader or jog path, the
+      // topmost dimension still wins.
+      const geometryUnderDimension = bestCurveDimExtOnly && e.type !== 'dimension' && rawD <= bestCurveD + 1e-6;
       if (rawD <= pickTol && (!bestCurve || rawD < bestCurveD - 1e-6 || geometryUnderDimension)) {
         bestCurveD = rawD;
         bestCurve = e;
+        bestCurveDimExtOnly = e.type === 'dimension' ? dimExtOnly : false;
       }
     } else {
       // Scale area-fill interior hits with zoom-based pickTol so fills never outrank a nearby curve
@@ -7466,6 +7669,9 @@ export function stretchEntityMulti<T extends CadEntity>(
       transformFillLoops(e, mvIf);
       break;
     case 'dimension':
+      if (e.dimType === 'ordinate' && !e.ordinateAxis) {
+        e.ordinateAxis = ordinateMeasurement(e).isY ? 'y' : 'x';
+      }
       e.p1 = mvIf(e.p1);
       e.p2 = mvIf(e.p2);
       if (e.p3) e.p3 = mvIf(e.p3);
@@ -7663,12 +7869,19 @@ export function explodeInsertOneLevel(ins: InsertEntity, doc: CadDocument): Expl
     }
     flush();
   }
+  const idMap = new Map<string, string>();
+  const ambiguous = new Set<string>();
   entities = entities.map((c) => {
     if (kept.has(c)) return c;
-    const next = { ...c, id: createId() } as CadEntity;
+    const newId = createId();
+    if (idMap.has(c.id)) ambiguous.add(c.id);
+    else idMap.set(c.id, newId);
+    const next = { ...c, id: newId } as CadEntity;
+    if (next.type === 'dimension') delete next.blockPaperSpace;
     if ('dxfHandle' in next) delete (next as { dxfHandle?: string }).dxfHandle;
     return next;
   });
+  entities = entities.map((e) => (kept.has(e) ? e : remapFilletMemoryIds(e, idMap, ambiguous)));
   return { entities, keptBlocks: kept.size, skewedBlocks, clippedBlocks };
 }
 
@@ -7707,12 +7920,22 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
       children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
     }
     const paths = options?.blockPaths;
-    return children.map((c) => {
-      const next = { ...c, id: createId() } as CadEntity;
+    const idMap = new Map<string, string>();
+    const ambiguous = new Set<string>();
+    const mapped = children.map((c) => {
+      const newId = createId();
+      if (idMap.has(c.id)) ambiguous.add(c.id);
+      else idMap.set(c.id, newId);
+      const next = { ...c, id: newId } as CadEntity;
+      if (next.type === 'dimension') delete next.blockPaperSpace;
       if ('dxfHandle' in next) delete (next as { dxfHandle?: string }).dxfHandle;
-      const path = paths?.get(c);
-      if (path) paths!.set(next, path);
-      return next;
+      return { orig: c, next };
+    });
+    return mapped.map(({ orig, next }) => {
+      const finalEnt = remapFilletMemoryIds(next, idMap, ambiguous);
+      const path = paths?.get(orig);
+      if (path) paths!.set(finalEnt, path);
+      return finalEnt;
     });
   }
 
@@ -7858,8 +8081,8 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
   if (entity.type === 'mline') {
     const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
     const out: CadEntity[] = [];
-    if (entity.openings?.length) {
-      for (const [p1, p2] of computeMLineOutlineSegments(entity)) {
+    if (entity.joints?.length || entity.openings?.length) {
+      for (const [p1, p2] of wallSegments(entity, doc)) {
         out.push({ ...style, id: createId(), type: 'line', p1, p2 });
       }
     } else {
@@ -7870,7 +8093,7 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
         }
       }
     }
-    if (!entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
+    if (!entity.joints?.length && !entity.openings?.length && !entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
       out.push({ ...style, id: createId(), type: 'line', p1: left[0], p2: right[0] });
       out.push({ ...style, id: createId(), type: 'line', p1: left[left.length - 1], p2: right[right.length - 1] });
     }
@@ -8599,30 +8822,35 @@ export function joinEntities(
     const cx = Math.floor(anchor.x / cellSize);
     const cy = Math.floor(anchor.y / cellSize);
     let bestIdx = -1;
+    let bestDist = Infinity;
     let bestMatchedStart = true;
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dy = -1; dy <= 1; dy++) {
+    const tieEps = 1e-12;
+    // Check the anchor's own cell first and return immediately on an exact coincident endpoint (d <= tieEps)
+    // so an n-spoke hub stays amortized O(n) while non-exact near-parallel edges (e.g. narrow meter slots)
+    // still yield to an exact corner match in the same or neighboring cell.
+    for (const dx of [0, -1, 1]) {
+      for (const dy of [0, -1, 1]) {
         const bKey = cellKey(cx + dx, cy + dy);
         const list = buckets.get(bKey);
         if (!list) continue;
-        // Buckets are inserted in strictly ascending unit index order: advance head past consumed units
-        // in amortized O(1) and stop at the first match in each bucket (smallest index guaranteed!).
         let head = bucketHeads.get(bKey) ?? 0;
         while (head < list.length && used[list[head]]) head++;
         bucketHeads.set(bKey, head);
         for (let k = head; k < list.length; k++) {
           const j = list[k];
           if (used[j]) continue;
-          if (bestIdx !== -1 && j >= bestIdx) break;
           const u = units[j];
-          if (eqPt(anchor, u.start, tol)) {
+          const ds = dist(anchor, u.start);
+          const de = dist(anchor, u.end);
+          const d = ds <= de ? ds : de;
+          if (d <= tieEps) {
+            if (k === head) bucketHeads.set(bKey, k + 1);
+            return { idx: j, matchedStart: ds <= de };
+          }
+          if (d <= tol && (d + tieEps < bestDist || (Math.abs(d - bestDist) <= tieEps && (bestIdx === -1 || j < bestIdx)))) {
             bestIdx = j;
-            bestMatchedStart = true;
-            break;
-          } else if (eqPt(anchor, u.end, tol)) {
-            bestIdx = j;
-            bestMatchedStart = false;
-            break;
+            bestDist = d;
+            bestMatchedStart = ds <= de;
           }
         }
       }
@@ -8728,6 +8956,33 @@ export const joinedEntityStyle = (tmpl: CadEntity) => ({
 });
 
 /**
+ * Scale-aware geometric rounding tolerance for JOIN collinear/cocircular simplification:
+ * depends ONLY on coordinate magnitude and span (never on drawing units or gap-closing `tol`),
+ * so narrow slots (0.1 × 0.00015 m), thin rectangles (100 × 0.001 / 1 × 0.001 m), and flat meter arcs
+ * stay polylines while truly collinear/cocircular segments still merge cleanly even at UTM (500000, 6000000).
+ */
+function joinGeomRoundingTol(points: readonly Point2D[], span = 0): number {
+  let maxCoord = 1;
+  for (const p of points) {
+    const ax = Math.abs(p.x);
+    const ay = Math.abs(p.y);
+    if (ax > maxCoord) maxCoord = ax;
+    if (ay > maxCoord) maxCoord = ay;
+  }
+  return Math.max(1e-9, maxCoord * 1e-12, span * 1e-6);
+}
+
+function joinPolygonAreaAbs(pts: readonly Point2D[]): number {
+  let area2 = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    area2 += (a.x - pts[0].x) * (b.y - pts[0].y) - (b.x - pts[0].x) * (a.y - pts[0].y);
+  }
+  return Math.abs(area2) * 0.5;
+}
+
+/**
  * JOIN command wrapper: delegates chain assembly to `joinEntities`, then simplifies open chains
  * made purely of collinear lines into one `LineEntity` and open chains made purely of cocircular
  * arcs (< 360°) into one `ArcEntity`. Keeps `joinEntities` untouched for Laser Clean, Nesting,
@@ -8764,10 +9019,11 @@ export function joinEntitiesForCommand(
         const pStart = poly.vertices[0];
         const pEnd = poly.vertices[poly.vertices.length - 1];
         const span = dist(pStart, pEnd);
-        if (span > tol) {
+        const perpTol = joinGeomRoundingTol(poly.vertices, span);
+        const closedArea = poly.vertices.length >= 3 ? joinPolygonAreaAbs(poly.vertices) : 0;
+        if (span > perpTol && closedArea <= perpTol * span) {
           const ux = (pEnd.x - pStart.x) / span;
           const uy = (pEnd.y - pStart.y) / span;
-          const perpTol = Math.max(tol, span * 1e-6);
           let collinear = true;
           let prevProj = 0;
           for (let k = 1; k < poly.vertices.length - 1; k++) {
@@ -8799,8 +9055,9 @@ export function joinEntitiesForCommand(
     // 2. Open chain made solely of cocircular ArcEntity pieces (< 360°) -> single ArcEntity
     if (!poly.closed && sources.length >= 2 && sources.every((s): s is ArcEntity => s.type === 'arc') && poly.vertices.length >= 2) {
       const ref = sources[0];
+      const arcTol = joinGeomRoundingTol([ref.center, ...poly.vertices], ref.radius);
       const sameCircle = sources.every(
-        (a) => dist(a.center, ref.center) <= tol && Math.abs(a.radius - ref.radius) <= tol,
+        (a) => dist(a.center, ref.center) <= arcTol && Math.abs(a.radius - ref.radius) <= arcTol,
       );
       if (sameCircle && ref.radius > EPS) {
         let sign = 0;
@@ -8896,7 +9153,8 @@ function mergeOverlappingJoinLines(
     if (e.type !== 'line') continue;
     const dx = e.p2.x - e.p1.x;
     const dy = e.p2.y - e.p1.y;
-    if (Math.hypot(dx, dy) <= tol) continue;
+    const len = Math.hypot(dx, dy);
+    if (len <= joinGeomRoundingTol([e.p1, e.p2], len)) continue;
     let theta = Math.atan2(dy, dx);
     if (theta < 0) theta += Math.PI;
     if (theta >= Math.PI - 1e-9) theta = 0;
@@ -8920,12 +9178,14 @@ function mergeOverlappingJoinLines(
     let open: Group[] = [];
     const groups: Group[] = [];
     for (const line of bucket.lines) {
-      open = open.filter((g) => g.hi > line.s + tol);
+      const lineLen = Math.hypot(line.p2.x - line.p1.x, line.p2.y - line.p1.y);
+      open = open.filter((g) => g.hi > line.s + joinGeomRoundingTol([g.base, line.p1, line.p2], Math.max(g.glen, lineLen)));
       let into: Group | null = null;
       for (const g of open) {
+        const lineTol = joinGeomRoundingTol([g.base, line.p1, line.p2], Math.max(g.glen, lineLen));
         const off = (p: Point2D) => Math.abs(g.gx * (p.y - g.base.y) - g.gy * (p.x - g.base.x)) / g.glen;
-        if (off(line.p1) > tol || off(line.p2) > tol) continue;
-        if (Math.min(g.hi, line.t) - Math.max(g.lo, line.s) <= tol) continue;
+        if (off(line.p1) > lineTol || off(line.p2) > lineTol) continue;
+        if (Math.min(g.hi, line.t) - Math.max(g.lo, line.s) <= lineTol) continue;
         into = g;
         break;
       }
@@ -9089,6 +9349,12 @@ export function getEntityGrips(entity: CadEntity, doc?: CadDocument): EntityGrip
     case 'insert':
       return [{ entityId: entity.id, gripId: 'pos', point: entity.position, kind: 'center' }];
     case 'dimension': {
+      if (entity.dimType === 'ordinate') {
+        return [
+          { entityId: entity.id, gripId: 'p1', point: entity.p1, kind: 'vertex' },
+          { entityId: entity.id, gripId: 'textPos', point: entity.textPos, kind: 'midpoint' },
+        ];
+      }
       const grips: EntityGrip[] = [
         { entityId: entity.id, gripId: 'p1', point: entity.p1, kind: 'vertex' },
         { entityId: entity.id, gripId: 'p2', point: entity.p2, kind: 'vertex' },
@@ -9207,8 +9473,17 @@ export function applyEntityGripMove(entity: CadEntity, gripId: string, newPos: P
       e.position = { ...newPos };
       break;
     case 'dimension':
-      if (gripId === 'p1') e.p1 = { ...newPos };
-      else if (gripId === 'p2') e.p2 = { ...newPos };
+      if (e.dimType === 'ordinate' && !e.ordinateAxis) {
+        e.ordinateAxis = ordinateMeasurement(e).isY ? 'y' : 'x';
+      }
+      if (gripId === 'p1') {
+        e.p1 = { ...newPos };
+        if (e.dimType === 'ordinate') {
+          e.p2 = { ...newPos };
+          delete e.assocRef1;
+          delete e.assocRef2;
+        }
+      } else if (gripId === 'p2') e.p2 = { ...newPos };
       else if (gripId === 'p3') e.p3 = { ...newPos };
       else if (gripId === 'textPos') e.textPos = { ...newPos };
       break;
@@ -9328,10 +9603,189 @@ export function boundaryCandidateEntities(doc: CadDocument): readonly CadEntity[
   return list;
 }
 
+const tracedLoopSourceIds = new WeakMap<readonly Point2D[], string[]>();
+
+/** Top-level source entity IDs that formed a traced composite loop, if any (for associative fills). */
+export function getTracedLoopSourceIds(loop: readonly Point2D[]): string[] | undefined {
+  return tracedLoopSourceIds.get(loop);
+}
+
+/** Attach top-level source entity IDs to a sampled traced loop (propagates through sort/filter pipelines). */
+export function tagTracedLoopSourceIds(loop: readonly Point2D[], ids: string[] | null): void {
+  if (ids && ids.length > 0) tracedLoopSourceIds.set(loop, ids);
+}
+
+const NON_BOUNDARY_TYPES: ReadonlySet<CadEntity['type']> = new Set([
+  'hatch', 'gradient', 'region', 'text', 'mtext', 'dimension', 'image', 'table', 'tolerance', 'leader', 'arctext',
+]);
+
+/**
+ * Collect exact primitives from visible boundary entities alongside each primitive's top-level entity ID
+ * (null for block/xref/underlay children which have no independent top-level document ID).
+ */
+export function collectBoundaryPrimitives(
+  entities: readonly CadEntity[],
+  doc?: CadDocument,
+): { prims: CurvePrimitive[]; primEntityIds: (string | null)[] } {
+  const prims: CurvePrimitive[] = [];
+  const primEntityIds: (string | null)[] = [];
+  for (const e of entities) {
+    if (NON_BOUNDARY_TYPES.has(e.type)) continue;
+    if (doc && !isEntityVisible(e, doc)) continue;
+    const isCompositeContainer = e.type === 'insert' || e.type === 'xref' || e.type === 'pdfunderlay';
+    if (isCompositeContainer && !doc) continue;
+    const ep = entityToPrimitives(e, doc as CadDocument);
+    const ownerId = isCompositeContainer ? null : e.id;
+    for (let i = 0; i < ep.length; i++) {
+      prims.push(ep[i]);
+      primEntityIds.push(ownerId);
+    }
+  }
+  return { prims, primEntityIds };
+}
+
+/** Map a traced face's primitive indices to unique top-level entity IDs (null if any primitive came from a block/xref). */
+export function sourceIdsForTracedFace(
+  face: TracedFace,
+  primEntityIds: readonly (string | null)[],
+): string[] | null {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (let i = 0; i < face.primIndices.length; i++) {
+    const idx = face.primIndices[i];
+    if (idx < 0 || idx >= primEntityIds.length) continue; // synthetic gap-bridge segment
+    const id = primEntityIds[idx];
+    if (id === null) return null;
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out.length > 0 ? out : null;
+}
+
+function minDistPointToClosedPoly(p: Point2D, poly: readonly Point2D[]): number {
+  let best = Infinity;
+  const n = poly.length;
+  for (let i = 0; i < n; i++) {
+    const d = distPointToSegment(p, poly[i], poly[(i + 1) % n]);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+/**
+ * Filter traced planar-arrangement faces inside `outerLoop` into island loops, deduplicating against
+ * already-found single-entity islands (preferring the exact single-entity outline and skipping chord
+ * subdivisions of single-entity islands). Shared by standard and gap-tolerant boundary detection.
+ */
+export function collectTracedIslandLoops(
+  outerLoop: readonly Point2D[],
+  outerArea: number,
+  outerBB: BBox,
+  singleIslands: ReadonlyArray<{ entityId: string; loop: Point2D[]; area: number; bbox: BBox }>,
+  faces: readonly TracedFace[],
+  primEntityIds: readonly (string | null)[],
+): Point2D[][] {
+  if (faces.length === 0) return [];
+  const outerSpan = Math.max(outerBB.maxX - outerBB.minX, outerBB.maxY - outerBB.minY, 1);
+  const outerPadded = bboxExpand(outerBB, Math.max(1e-3, outerSpan * 1e-4));
+  const out: Point2D[][] = [];
+
+  for (let fi = 0; fi < faces.length; fi++) {
+    const face = faces[fi];
+    if (face.area >= outerArea - 1e-6) continue;
+    if (!bboxContainsBBox(outerPadded, face.bbox)) continue;
+
+    const loop = sampleBulgeLoopForFill(face.vertices);
+    if (loop.length < 3) continue;
+    const probe = interiorPointOfPolygon(loop) ?? loop[0];
+    if (!probe || !pointInPolygon(probe, outerLoop)) continue;
+
+    const faceIds = sourceIdsForTracedFace(face, primEntityIds);
+    let skip = false;
+    for (let si = 0; si < singleIslands.length; si++) {
+      const s = singleIslands[si];
+      // 1a. Exact same top-level entity as an already-accepted single-entity island (prefer the exact single entity).
+      if (faceIds && faceIds.length === 1 && faceIds[0] === s.entityId) {
+        skip = true;
+        break;
+      }
+      const sSpan = Math.max(s.bbox.maxX - s.bbox.minX, s.bbox.maxY - s.bbox.minY, 1);
+      // 1b. Coincident outline (e.g. a circle inside a block, or loose arcs directly on top of a closed entity).
+      const areaDiff = Math.abs(s.area - face.area) / Math.max(s.area, 1e-6);
+      const areaTol = faceIds === null ? 0.005 : 0.002;
+      const boxTol = Math.max(1e-3, sSpan * (faceIds === null ? 5e-4 : 1e-4));
+      if (
+        areaDiff <= areaTol &&
+        Math.abs(s.bbox.minX - face.bbox.minX) <= boxTol &&
+        Math.abs(s.bbox.maxX - face.bbox.maxX) <= boxTol &&
+        Math.abs(s.bbox.minY - face.bbox.minY) <= boxTol &&
+        Math.abs(s.bbox.maxY - face.bbox.maxY) <= boxTol
+      ) {
+        skip = true;
+        break;
+      }
+      // 2. Subdivision of an accepted single-entity island by a crossing chord: interior lies inside `s`
+      //    and at least one edge midpoint lies on `s`'s boundary (not a nested independent island).
+      const sPadded = bboxExpand(s.bbox, Math.max(1e-3, sSpan * 1e-3));
+      if (face.area < s.area && bboxContainsBBox(sPadded, face.bbox) && pointInPolygon(probe, s.loop)) {
+        const edgeTol = Math.max(1e-2, sSpan * 2e-3);
+        const step = Math.max(1, Math.floor(loop.length / 24));
+        for (let k = 0; k < loop.length; k += step) {
+          const a = loop[k];
+          const b = loop[(k + 1) % loop.length];
+          const mid = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
+          if (minDistPointToClosedPoly(mid, s.loop) <= edgeTol) {
+            skip = true;
+            break;
+          }
+        }
+        if (skip) break;
+      }
+    }
+    if (skip) continue;
+
+    tagTracedLoopSourceIds(loop, faceIds);
+    out.push(loop);
+  }
+  return out;
+}
+
+/**
+ * Trace all closed loops formed by loose open curve entities (2+ arcs, slots of arcs+lines, loose lines,
+ * spline arcs, elliptical arcs) reusing the exact same planar arrangement tracer used for outer contours.
+ */
+export function extractLooseClosedLoops(
+  entities: readonly CadEntity[],
+  doc?: CadDocument,
+  gapTolerance = 0,
+): { loops: Point2D[][]; usedEntityIds: Set<string> } {
+  const { prims, primEntityIds } = collectBoundaryPrimitives(entities, doc);
+  const usedEntityIds = new Set<string>();
+  if (prims.length < 2) return { loops: [], usedEntityIds };
+
+  const faces = gapTolerance > 1e-6
+    ? traceEnclosedFacesWithGapTolerance(prims, null, gapTolerance).faces
+    : traceEnclosedFaces(prims, null).faces;
+
+  const loops: Point2D[][] = [];
+  for (let i = 0; i < faces.length; i++) {
+    const face = faces[i];
+    const loop = sampleBulgeLoopForFill(face.vertices);
+    if (loop.length < 3) continue;
+    const ids = sourceIdsForTracedFace(face, primEntityIds);
+    tagTracedLoopSourceIds(loop, ids);
+    if (ids) for (const id of ids) usedEntityIds.add(id);
+    loops.push(loop);
+  }
+  return { loops, usedEntityIds };
+}
+
 /**
  * Find smallest closed boundary containing `seedPoint` (for HATCH & BOUNDARY!).
  * Uses BOTH closed single entities AND planar-graph minimal cycle tracing across intersecting
- * LINEs, ARCs, POLYLINEs, and CIRCLEs — just like real AutoCAD!
+ * LINEs, ARCs, POLYLINEs, CIRCLEs, ELLIPSEs, and SPLINEs — including loose-piece islands!
  */
 export function detectEnclosedLoops(
   doc: CadDocument,
@@ -9353,33 +9807,32 @@ export function detectEnclosedLoops(
     }
   }
 
-  // Also trace planar-graph faces across separate intersecting lines/arcs/polylines!
-  const allPrims: CurvePrimitive[] = [];
-  for (const e of doc.entities) {
-    if (!isEntityVisible(e, doc)) continue;
-    if (e.type === 'hatch' || e.type === 'text' || e.type === 'mtext' || e.type === 'dimension' || e.type === 'image') continue;
-    allPrims.push(...entityToPrimitives(e, doc));
-  }
-  const traced = traceEnclosedCycle(allPrims, seedPoint);
-  if (traced && traced.length >= 3) {
-    const tracedArea = polygonArea(traced);
-    const tracedBB = bboxFromPoints(traced);
-    // Prefer exact single-entity 64-gon loop (circle/ellipse/polyline) over coarser 36-gon traced cycle of the SAME boundary!
-    const duplicatesSingle = candidates.some((c) => {
-      if (!c.isSingleEntity) return false;
-      const areaDiff = Math.abs(c.area - tracedArea) / Math.max(c.area, 1e-6);
-      if (areaDiff > 0.03) return false;
-      const cb = bboxFromPoints(c.loop);
-      const span = Math.max(cb.maxX - cb.minX, cb.maxY - cb.minY, 1);
-      return (
-        Math.abs(cb.minX - tracedBB.minX) <= span * 0.04 &&
-        Math.abs(cb.maxX - tracedBB.maxX) <= span * 0.04 &&
-        Math.abs(cb.minY - tracedBB.minY) <= span * 0.04 &&
-        Math.abs(cb.maxY - tracedBB.maxY) <= span * 0.04
-      );
-    });
-    if (!duplicatesSingle) {
-      candidates.push({ loop: traced, area: tracedArea, isSingleEntity: false, source: null });
+  // Trace planar-graph faces across separate intersecting lines/arcs/polylines/ellipses/splines in ONE pass!
+  const { prims: allPrims, primEntityIds } = collectBoundaryPrimitives(doc.entities, doc);
+  const arranged = traceEnclosedFaces(allPrims, seedPoint);
+  if (arranged.outer) {
+    const traced = sampleBulgeLoopForFill(arranged.outer.vertices);
+    if (traced.length >= 3) {
+      const tracedArea = polygonArea(traced);
+      const tracedBB = bboxFromPoints(traced);
+      // Prefer exact single-entity 64-gon loop (circle/ellipse/polyline) over coarser traced cycle of the SAME boundary!
+      const duplicatesSingle = candidates.some((c) => {
+        if (!c.isSingleEntity) return false;
+        const areaDiff = Math.abs(c.area - tracedArea) / Math.max(c.area, 1e-6);
+        if (areaDiff > 0.03) return false;
+        const cb = bboxFromPoints(c.loop);
+        const span = Math.max(cb.maxX - cb.minX, cb.maxY - cb.minY, 1);
+        return (
+          Math.abs(cb.minX - tracedBB.minX) <= span * 0.04 &&
+          Math.abs(cb.maxX - tracedBB.maxX) <= span * 0.04 &&
+          Math.abs(cb.minY - tracedBB.minY) <= span * 0.04 &&
+          Math.abs(cb.maxY - tracedBB.maxY) <= span * 0.04
+        );
+      });
+      if (!duplicatesSingle) {
+        tagTracedLoopSourceIds(traced, sourceIdsForTracedFace(arranged.outer, primEntityIds));
+        candidates.push({ loop: traced, area: tracedArea, isSingleEntity: false, source: null });
+      }
     }
   }
 
@@ -9387,20 +9840,60 @@ export function detectEnclosedLoops(
   candidates.sort((a, b) => a.area - b.area);
   const outer = candidates[0];
 
-  // Also detect interior islands (closed loops strictly inside outer and NOT containing seedPoint!)
+  // Detect interior islands: both closed single entities AND traced loose-piece loops from the same arrangement!
   const islands: Point2D[][] = [];
+  const singleIslands: Array<{ entityId: string; loop: Point2D[]; area: number; bbox: BBox }> = [];
   if (sources) {
     sources.length = 0;
     sources.push(outer.source);
   }
   const outerBB = bboxFromPoints(outer.loop);
+  const outerAbsArea = Math.abs(outer.area);
+  const outerSpan = Math.max(outerBB.maxX - outerBB.minX, outerBB.maxY - outerBB.minY, 1);
+  const outerPadded = bboxExpand(outerBB, Math.max(1e-3, outerSpan * 1e-4));
+  const outerTracedIds = !outer.isSingleEntity ? getTracedLoopSourceIds(outer.loop) : undefined;
   for (const { e, loop, inside } of closedLoops) {
     if (inside) continue;
+    // Skip the single-entity copy of `outer` itself when `outer` came from the traced 96-gon of that exact entity
+    // (e.g. a click between a circle's 64-gon chord and its true rim), without confusing distinct close concentric circles.
+    if (outerTracedIds && outerTracedIds.length === 1 && outerTracedIds[0] === e.id) continue;
+    const loopArea = Math.abs(polygonArea(loop));
+    if (loopArea >= outerAbsArea - 1e-6) continue;
     const lb = bboxFromPoints(loop);
-    if (bboxContainsBBox(outerBB, lb) && pointInPolygon(loop[0], outer.loop)) {
+    if (!bboxContainsBBox(outerPadded, lb)) continue;
+    if (!outer.isSingleEntity && !outerTracedIds) {
+      // Block/xref traced outer without top-level ID: skip only a truly coincident alternate sampling of `outer`.
+      const areaDiff = Math.abs(outerAbsArea - loopArea) / Math.max(outerAbsArea, 1e-6);
+      const boxTol = Math.max(1e-3, outerSpan * 5e-4);
+      if (
+        areaDiff <= 0.005 &&
+        Math.abs(outerBB.minX - lb.minX) <= boxTol &&
+        Math.abs(outerBB.maxX - lb.maxX) <= boxTol &&
+        Math.abs(outerBB.minY - lb.minY) <= boxTol &&
+        Math.abs(outerBB.maxY - lb.maxY) <= boxTol
+      ) {
+        continue;
+      }
+    }
+    const probe = interiorPointOfPolygon(loop) ?? loop[0];
+    if (probe && pointInPolygon(probe, outer.loop)) {
       islands.push(loop);
+      singleIslands.push({ entityId: e.id, loop, area: loopArea, bbox: lb });
       sources?.push(e);
     }
+  }
+
+  const tracedIslands = collectTracedIslandLoops(
+    outer.loop,
+    Math.abs(outer.area),
+    outerBB,
+    singleIslands,
+    arranged.faces,
+    primEntityIds,
+  );
+  for (const loop of tracedIslands) {
+    islands.push(loop);
+    sources?.push(null);
   }
 
   return [outer.loop, ...islands];

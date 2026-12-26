@@ -34,6 +34,7 @@ import {
   type ActiveCommandState,
   type CommandActionResult,
 } from './commandRunner';
+import { cpuNow } from '../test-support/cpuTime';
 
 function doc0(): CadDocument {
   return createBlankDocument('PowerEdit', 'mm');
@@ -500,7 +501,8 @@ describe('Power Edit — clear texts (RAPPORT §4)', () => {
   it('SLOT shows the same width in prompt and log', () => {
     const doc = plate();
     const st = startCommand('SLOT', doc, new Set());
-    const w = String(doc.settings.mlineWidth || 10);
+    const w = String(doc.settings.slotWidth);
+    expect(doc.settings.slotWidth).toBe(20);
     expect(st.nextState?.prompt).toContain(`width ${w}`);
     expect(st.logs?.[0]).toContain(`Width is ${w}`);
   });
@@ -856,10 +858,10 @@ describe('Power Edit — council round 5 fixes', () => {
   it('SPLINEDIT stays fast on long splines (384 fit points)', () => {
     const pts = Array.from({ length: 384 }, (_, i) => pt(i * 10, Math.sin(i * 0.7) * 30));
     const sp = { ...makeBaseProps(doc0()), id: 'long', type: 'spline', mode: 'fit', closed: false, points: pts } as unknown as SplineEntity;
-    const t0 = performance.now();
+    const t0 = cpuNow();
     const cv = convertSplineMode(sp, 'cv');
     const back = convertSplineMode(cv.entity, 'fit');
-    expect(performance.now() - t0).toBeLessThan(4000);
+    expect(cpuNow() - t0).toBeLessThan(4000);
     expect(back.maxDeviation).toBeLessThanOrEqual(back.tolerance);
   });
 });
@@ -887,10 +889,10 @@ describe('Power Edit — council round 4 fixes', () => {
     const pts = Array.from({ length: 48 }, (_, i) => pt(i * 10, Math.sin(i * 0.7) * 30));
     const doc = doc0();
     add(doc, { id: 'big', type: 'spline', mode: 'fit', closed: false, points: pts } as never);
-    const t0 = performance.now();
+    const t0 = cpuNow();
     const cv = convertSplineMode(doc.entities[0] as SplineEntity, 'cv');
     const back = convertSplineMode(cv.entity, 'fit');
-    expect(performance.now() - t0).toBeLessThan(2000);
+    expect(cpuNow() - t0).toBeLessThan(2000);
     expect(cv.maxDeviation).toBeLessThan(1e-6);
     expect(back.maxDeviation).toBeLessThanOrEqual(back.tolerance);
   });

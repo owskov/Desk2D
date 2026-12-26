@@ -40,7 +40,6 @@ export default {
       if (lang !== 'en') await setup.getByTestId('settings-language-select').selectOption(lang);
       if (how === 'blank') {
         await setup.getByTestId('welcome-template-blank-mm').click();
-        await setup.locator('.btn-primary').click();
       } else {
         await setup.locator('.btn-secondary').click();
       }

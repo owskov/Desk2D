@@ -1,8 +1,10 @@
 import type { CadDocument, CadEntity, CadUnit, DimStyle, DimStyleOverrides, DimensionEntity } from './types';
 import { docUnitToMm } from './paperSheet';
 
-const lengths = ['textHeight', 'arrowSize', 'extOffset', 'extExtend', 'lineIncrement', 'tickExtend',
-  'multilineWrapWidth', 'roundOff', 'toleranceUpper', 'toleranceLower'] as const;
+const DRAWING_LENGTHS = ['textHeight', 'arrowSize', 'extOffset', 'extExtend', 'lineIncrement', 'tickExtend', 'multilineWrapWidth'] as const;
+// Added to or rounding the shown number, so written in the shown unit.
+const SHOWN_LENGTHS = ['roundOff', 'toleranceUpper', 'toleranceLower'] as const;
+const lengths = [...DRAWING_LENGTHS, ...SHOWN_LENGTHS] as const;
 
 /** Dimensional values are stored in model units. DIMSCALE, DIMLFAC and annotation ratios are not lengths. */
 export function scaleDimLengths<T extends Partial<DimStyle>>(s: T, f: number): T {
@@ -11,7 +13,6 @@ export function scaleDimLengths<T extends Partial<DimStyle>>(s: T, f: number): T
     const value = s[key];
     if (value !== undefined) out[key] = value * f;
   }
-  if (s.altScale || s.altUnits) out.altScale = (s.altScale || 1 / 25.4) / f;
   return out as T;
 }
 
@@ -42,7 +43,9 @@ const clamp = (n: number) => Math.min(8, Math.max(0, n));
 type SwitchStyle = Partial<DimStyle> & { inchFormat?: number; autoToleranceDigits?: number };
 
 export function switchDimStyle<T extends Partial<DimStyle>>(s: T, from: CadUnit, to: CadUnit): T {
-  const out: SwitchStyle = scaleDimLengths(s, docUnitToMm(from) / docUnitToMm(to));
+  const factor = docUnitToMm(from) / docUnitToMm(to);
+  const out: SwitchStyle = scaleDimLengths(s, factor);
+  if (s.altScale || s.altUnits) out.altScale = (s.altScale || 1 / 25.4) / factor;
   if (out.unitFormat === 3 || out.unitFormat === 4) {
     if (from === 'in') out.inchFormat = out.unitFormat;
     out.unitFormat = 2;
@@ -74,19 +77,123 @@ function toleranceDigits(style: Partial<DimStyle>) {
   return n;
 }
 
+const UNIT_TOKEN = String.raw`(mm|cm|m|in|ft|"|')`;
+const SUFFIX_RE = new RegExp(String.raw`^(\s*)${UNIT_TOKEN}(\s*)$`, 'i');
+const AFTER_VALUE_RE = new RegExp(String.raw`(<>\s*)${UNIT_TOKEN}(?=\s|$)`, 'i');
+const AFTER_ALT_RE = new RegExp(String.raw`(\[\]\s*)${UNIT_TOKEN}(?=\s|$)`, 'i');
+const unitOfToken = (t: string): CadUnit => (t === '"' ? 'in' : t === "'" ? 'ft' : (t.toLowerCase() as CadUnit));
+
+interface UnitLabel {
+  unit: CadUnit;
+  token: string;
+  /** The same text with another unit token. */
+  with: (token: string) => string;
+}
+
+function labelBy(text: string, re: RegExp): UnitLabel | null {
+  const m = re.exec(text);
+  if (!m) return null;
+  const at = m.index + m[1].length;
+  return { unit: unitOfToken(m[2]), token: m[2], with: (token) => text.slice(0, at) + token + text.slice(at + m[2].length) };
+}
+
+/** The unit named after the value: DIMPOST (`<> in`, or a plain suffix) wins over the unit suffix, as in the text. */
+function primaryLabel(s: Partial<DimStyle>): { field: 'dimPost' | 'unitSuffix'; label: UnitLabel } | null {
+  if (s.dimPost !== undefined) {
+    const label = labelBy(s.dimPost, s.dimPost.includes('<>') ? AFTER_VALUE_RE : SUFFIX_RE);
+    return label ? { field: 'dimPost', label } : null;
+  }
+  const label = s.unitSuffix ? labelBy(s.unitSuffix, SUFFIX_RE) : null;
+  return label ? { field: 'unitSuffix', label } : null;
+}
+
+/** The unit named in the brackets: DIMAPOST (`[] mm`, `<> mm` or a suffix) wins over the alternate suffix. */
+function altLabel(s: Partial<DimStyle>): { field: 'altPost' | 'altSuffix'; label: UnitLabel } | null {
+  if (s.altPost !== undefined) {
+    const post = s.altPost;
+    const label = post.includes('[]') ? labelBy(post, AFTER_ALT_RE) : /^<>\s+\S/.test(post) ? labelBy(post, AFTER_VALUE_RE) : labelBy(post, SUFFIX_RE);
+    return label ? { field: 'altPost', label } : null;
+  }
+  const label = s.altSuffix ? labelBy(s.altSuffix, SUFFIX_RE) : null;
+  return label ? { field: 'altSuffix', label } : null;
+}
+
+const near = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * Math.max(Math.abs(a), Math.abs(b));
+
+/**
+ * Convert a dimension style, or one dimension's overrides (`part`), from `from` to `to` drawing units. `whole` is
+ * what `part` belongs to (the copied style with the overrides on top) and decides which unit the number is in:
+ * - labelled with the source unit (or not labelled): the number becomes the receiving unit, and so does the label;
+ * - labelled with another unit through DIMLFAC (an mm drawing showing inches): that unit stays, DIMLFAC follows;
+ * - an alternate unit that would now repeat the main unit trades places with it (`4.000 in [101.6 mm]` becomes
+ *   `101.6 mm [4.000 in]`), with the same digits as before.
+ * Only fields `part` has are written, plus the ones a trade of places needs.
+ */
+export function convertDimStyleUnits<T extends Partial<DimStyle>>(part: T, whole: Partial<DimStyle>, from: CadUnit, to: CadUnit, swapped?: Set<Partial<DimStyle>>): T {
+  const f = docUnitToMm(from) / docUnitToMm(to);
+  if (from === to || !Number.isFinite(f) || f <= 0) return part;
+  const out: Partial<DimStyle> = { ...part };
+  const has = (k: keyof DimStyle) => part[k] !== undefined;
+  // A style is converted whole; an override only where it says something of its own.
+  const isStyle = (part as Partial<DimStyle>) === whole;
+  for (const k of DRAWING_LENGTHS) if (typeof part[k] === 'number') out[k] = part[k]! * f;
+
+  const main = primaryLabel(whole);
+  const lfac = whole.linearFactor ?? 1;
+  // DIMLFAC that turns the source unit into the labelled one: the label is the shown unit.
+  const viaFactor = Boolean(main && main.label.unit !== from && lfac > 0 && near(lfac, docUnitToMm(from) / docUnitToMm(main.label.unit)));
+  const shownFrom: CadUnit = viaFactor ? main!.label.unit : from;
+  const shownTo: CadUnit = viaFactor ? shownFrom : to;
+  const g = docUnitToMm(shownFrom) / docUnitToMm(shownTo);
+  for (const k of SHOWN_LENGTHS) if (typeof part[k] === 'number') out[k] = part[k]! * g;
+  if (viaFactor && has('linearFactor')) {
+    const next = lfac / f;
+    out.linearFactor = near(next, 1) ? 1 : next;
+  }
+  if (!viaFactor && main && main.label.unit === from) {
+    const own = primaryLabel(part);
+    if (own) out[own.field] = own.label.with(to);
+  }
+  // Feet-and-inches formats read inches; any other unit is decimal.
+  if (has('unitFormat') && (part.unitFormat === 3 || part.unitFormat === 4) && shownTo !== 'in' && shownTo !== 'ft') out.unitFormat = 2;
+
+  const altOwn = isStyle ? Boolean(whole.altUnits || has('altScale')) : has('altScale') || has('altUnits');
+  if (whole.altUnits || has('altScale')) {
+    const alt = altLabel(whole);
+    const trade = Boolean(whole.altUnits && alt && shownFrom !== shownTo && alt.label.unit === shownTo);
+    if (trade) {
+      if (altOwn) out.altScale = docUnitToMm(shownTo) / docUnitToMm(shownFrom);
+      const ownMain = primaryLabel(part);
+      const ownAlt = altLabel(part);
+      if (ownMain && main) out[ownMain.field] = ownMain.label.with(alt!.label.token);
+      if (ownAlt && main) out[ownAlt.field] = ownAlt.label.with(main.label.token);
+      else if (ownAlt) out[ownAlt.field] = ownAlt.label.with(shownFrom);
+      swapped?.add(out);
+      // Even a tolerance-only override needs the effective digits of the exchanged units.
+      const prec = whole.precision ?? 2;
+      out.precision = whole.altPrecision ?? Math.max(prec, 2);
+      out.altPrecision = prec;
+      if ((isStyle || has('unitFormat')) && (whole.unitFormat === 3 || whole.unitFormat === 4)) out.unitFormat = 2;
+    } else if (altOwn) {
+      out.altScale = (whole.altScale || 1 / 25.4) * (docUnitToMm(shownTo) / docUnitToMm(shownFrom));
+    }
+  }
+  return out as T;
+}
+
 type Host = Pick<CadDocument, 'settings' | 'dimStyle' | 'dimStyles'>;
 
 /** At a drawing boundary the receiving style decides how a converted distance is read. */
-export function fitDimDisplay<T extends Partial<DimStyle>>(s: T, from: CadUnit, host: Host, base = host.dimStyle): T {
+export function fitDimDisplay<T extends Partial<DimStyle>>(s: T, host: Host, base = host.dimStyle, swapped = false): T {
   const to = host.settings.units;
   const format = to !== 'in' && (base.unitFormat === 3 || base.unitFormat === 4) ? 2 : base.unitFormat ?? 2;
-  const out: SwitchStyle = { ...s, unitFormat: format, precision: base.precision };
+  const out: SwitchStyle = { ...s, unitFormat: format, precision: swapped ? s.precision : base.precision };
   delete out.inchFormat;
   delete out.autoToleranceDigits;
   if (base.decimalSeparator !== undefined) out.decimalSeparator = base.decimalSeparator;
   else delete out.decimalSeparator;
   if (s.toleranceUpper !== undefined || s.toleranceLower !== undefined) out.tolerancePrecision = toleranceDigits(out);
-  labels(out, from, to, format);
+  if (format === 3 || format === 4) labels(out, to, to, format);
   return out as T;
 }
 
@@ -97,20 +204,23 @@ export function snapshotDimension(e: DimensionEntity, style: DimStyle): Dimensio
   const take = <K extends keyof DimStyleOverrides>(key: K) => {
     if (style[key] !== undefined) overrides[key] = style[key];
   };
-  for (const key of ['textHeight', 'arrowSize', 'extOffset', 'extExtend', 'roundOff', 'linearFactor',
+  for (const key of ['precision', 'unitFormat', 'textHeight', 'arrowSize', 'extOffset', 'extExtend', 'roundOff', 'linearFactor',
     'angularPrecision', 'angularUnitFormat', 'angularZeroSuppression', 'toleranceMode', 'toleranceUpper',
     'toleranceLower', 'tolerancePrecision', 'altUnits', 'altScale', 'altPrecision', 'altPost', 'dimPost'] as const) take(key);
-  if (style.unitSuffix && style.dimPost === undefined) overrides.dimPost = '<> ' + style.unitSuffix.trimStart();
+  if (e.dimType !== 'angular' && style.unitSuffix && style.dimPost === undefined) overrides.dimPost = '<> ' + style.unitSuffix.trimStart();
+  if (style.altSuffix && style.altPost === undefined) overrides.altPost = '[] ' + style.altSuffix.trimStart();
   return { ...e, dimScale: e.dimScale ?? style.scale, styleOverrides: overrides };
 }
 
 /** INSERT and XREF transform points at display time. DSTYLE lengths are already read in host units. */
-export function fitInsertedDimension(e: CadEntity, from: CadUnit, host: Host, factor: number): CadEntity {
+export function fitInsertedDimension(e: CadEntity, from: CadUnit, host: Host, converted?: Set<Partial<DimStyle>>): CadEntity {
   if (e.type !== 'dimension' || !e.styleOverrides || from === host.settings.units) return e;
   const style = host.dimStyles?.find(s => s.name === e.styleName) ?? host.dimStyle;
-  const scaled = factor === 1 ? e.styleOverrides : scaleDimLengths(e.styleOverrides, factor);
+  if (converted && e.dimType === 'angular') return e;
+  const swapped = converted ?? new Set<Partial<DimStyle>>();
+  const scaled = converted ? e.styleOverrides : convertDimStyleUnits(e.styleOverrides, e.styleOverrides, from, host.settings.units, swapped);
   if (e.dimType === 'angular') return preserveAngle(e, scaled);
-  return { ...e, styleOverrides: fitDimDisplay(scaled, from, host, style) };
+  return { ...e, styleOverrides: fitDimDisplay(scaled, host, style, swapped.has(scaled)) };
 }
 
 // A style can be shared by linear and angular dimensions. Pin the angle's effective
@@ -122,6 +232,9 @@ export function preserveAngle(e: DimensionEntity, scaled: Partial<DimStyle>, bas
   if (precision !== undefined) overrides.precision = precision;
   if (toleranceUpper !== undefined) overrides.toleranceUpper = toleranceUpper;
   if (toleranceLower !== undefined) overrides.toleranceLower = toleranceLower;
+  // Exchange writers materialize the shared style's lower bound. Keep it from
+  // leaking a converted linear distance into a symmetric angular tolerance.
+  else if (original.toleranceMode === 'symmetrical' && toleranceUpper !== undefined) overrides.toleranceLower = toleranceUpper;
   if (tolerancePrecision !== undefined) overrides.tolerancePrecision = tolerancePrecision;
   else if (toleranceUpper !== undefined || toleranceLower !== undefined) {
     const digits = angularPrecision === undefined ? Math.min(precision ?? 2, 2) : angularPrecision < 0 ? precision : angularPrecision;

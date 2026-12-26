@@ -34,7 +34,7 @@ import {
   computeDimensionTextPos,
   dimensionLinePieces,
   computeDimensionTicks,
-  computeMLineOutlineSegments,
+  wallSegments,
   documentBBox,
   DocumentSceneIndex,
   effectiveMTextWidth,
@@ -54,8 +54,10 @@ import {
   HatchEntity,
   isAdaptiveColor7,
   resolvePlotEntityColorAndWeight,
+  resolvePlotInlineTextColor,
   resolvePlotGradientColor,
   SheetPlotColorContext,
+  type InlineTextColor,
   SplineEntity,
   isEntityLocked,
   hasRichMTextCodes,
@@ -690,7 +692,7 @@ class StrokeBatcher {
       entity.color === 'BYLAYER' &&
       entity.linetype === 'BYLAYER' &&
       !entity.linetypeName &&
-      entity.lineweight < 0 &&
+      entity.lineweight === -1 &&
       entity.transparency === undefined &&
       (entity.ltscale === 1 || entity.ltscale === undefined);
     if (isSimpleByLayer && !overrideColor && widthBoost === 0) {
@@ -3031,7 +3033,11 @@ function drawEntity(
             const spItalic = sp.italic ? 'italic ' : '';
             const inlineColor = dc.selected || dc.monochrome || dc.forceColor ? undefined : sp.color;
             let spColor = inlineColor ?? color;
-            if (inlineColor && screenInk) spColor = screenInkColor(inlineColor, dc.theme);
+            // On a sheet (Paper Space, the PDF dialog's preview) a coloured run shows as the PDF prints it
+            // (mtext-farver-udskrift-01); Model Space on screen is unchanged.
+            if (sp.color && dc.plotCtx && !dc.selected && !dc.forceColor && !dc.ghost) {
+              spColor = resolvePlotInlineTextColor(entity, doc, dc.plotCtx, sp as InlineTextColor);
+            } else if (inlineColor && screenInk) spColor = screenInkColor(inlineColor, dc.theme);
             else if (inlineColor && dc.theme === 'light' && (spColor.toLowerCase() === '#e6edf3' || spColor.toLowerCase() === '#ffffff')) {
               spColor = '#111827';
             }
@@ -3451,9 +3457,9 @@ function drawEntity(
 
     case 'mline': {
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
-      if (entity.openings && entity.openings.length > 0) {
+      if (entity.joints?.length || entity.openings?.length) {
         // FR-042: True geometric wall-opening split with jamb caps (zero background-color mismatch!)
-        const splitSegs = computeMLineOutlineSegments(entity);
+        const splitSegs = wallSegments(entity, doc);
         ctx.beginPath();
         for (const [p1, p2] of splitSegs) {
           const a = toScreen(p1);
@@ -3478,7 +3484,7 @@ function drawEntity(
         drawLoop(left);
         drawLoop(right);
       }
-      if (!entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
+      if (!entity.joints?.length && !entity.openings?.length && !entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
         const a0 = toScreen(left[0]), b0 = toScreen(right[0]);
         const a1 = toScreen(left[left.length - 1]), b1 = toScreen(right[right.length - 1]);
         ctx.beginPath();

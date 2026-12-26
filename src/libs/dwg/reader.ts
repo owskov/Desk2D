@@ -1,4 +1,5 @@
 import { DESK2D_TEXT_CAP_APPID, dxfFactorToLineSpacing, estimateTextWidth, restoreLegacyDesk2dMTextSpacing, TEXT_CHAR_WIDTH } from '@core/textMetrics';
+import { applyParsedDimAltPost, applyParsedDimPost, restoreBlockDimensionSpace } from '@core/entityOps';
 import { importedFont } from '@core/cadExchange';
 import { applyOwnTitleBlockDefault } from '@core/titleBlockDetect';
 import { applySheetFieldsFromFile, restoreFileTitleBlocks } from '@core/titleBlockFile';
@@ -164,6 +165,63 @@ function dwgLinetypeName(raw: string | undefined, mapped: LinetypeName): { linet
   return u && u !== mapped ? { linetypeName: u } : {};
 }
 
+/**
+ * An object's linetype name from its DWG linetype flags (R2000 and later: 0 ByLayer, 1 ByBlock, 2 Continuous,
+ * 3 a linetype handle). Only the flag 3 carries a handle, and LibreDWG-web's reader names the linetype from that handle
+ * alone, so a ByBlock or Continuous object came back with no name and opened as ByLayer (dwg-byblock-linjetype-01).
+ * A name found through a handle (every R13/R14 object, and flag 3) is kept.
+ */
+export function dwgLinetypeFromFlags(flags: number | undefined, name: string): string {
+  if (name) return name;
+  if (flags === 1) return 'ByBlock';
+  if (flags === 2) return 'Continuous';
+  if (flags === 0) return 'ByLayer';
+  return name;
+}
+
+type DwgEntityLtypeRef = { handle?: unknown; lineType?: string; attribs?: unknown };
+
+/** Name ByBlock and Continuous objects (model, paper, blocks and attributes) from their linetype flags. */
+function applyDwgLinetypeFlags(libredwg: LibreDwg, dwgPtr: number, database: DwgDatabase): void {
+  const unnamed = new Map<string, DwgEntityLtypeRef[]>();
+  const note = (list: unknown) => {
+    if (!Array.isArray(list)) return;
+    for (const e of list as DwgEntityLtypeRef[]) {
+      if (!e || typeof e !== 'object') continue;
+      const h = String(e.handle ?? '').trim().toUpperCase();
+      if (h && !e.lineType) {
+        const same = unnamed.get(h);
+        if (same) same.push(e);
+        else unnamed.set(h, [e]);
+      }
+      note(e.attribs);
+    }
+  };
+  note(database.entities);
+  for (const br of (database.tables?.BLOCK_RECORD?.entries ?? []) as Array<{ entities?: unknown }>) note(br.entities);
+  if (unnamed.size === 0) return;
+  try {
+    const ld = libredwg as any;
+    const numObjs = Number(ld.dwg_get_num_objects?.(dwgPtr) ?? 0);
+    for (let i = 0; i < numObjs && unnamed.size > 0; i++) {
+      const obj = ld.dwg_get_object(dwgPtr, i);
+      if (!obj) continue;
+      const hObj = ld.dwg_object_get_handle_object(obj);
+      const key = hObj && hObj.value !== undefined ? BigInt(hObj.value).toString(16).toUpperCase() : '';
+      const ents = key ? unnamed.get(key) : undefined;
+      if (!ents) continue;
+      unnamed.delete(key);
+      const tio = ld.dwg_object_to_entity_tio(obj);
+      const res = tio ? ld.dwg_dynapi_common_value?.(tio, 'ltype_flags') : null;
+      if (!res?.success || typeof res.data !== 'number') continue;
+      const name = dwgLinetypeFromFlags(res.data, '');
+      if (name !== 'ByLayer') for (const e of ents) e.lineType = name;
+    }
+  } catch {
+    // A LibreDWG build without the common dynapi: the objects stay ByLayer, as before.
+  }
+}
+
 /** The file's own LTYPE pattern lengths (drawing units, signed), by upper-case name. */
 function dwgLinetypePatterns(db: DwgDatabase): Record<string, number[]> | undefined {
   let out: Record<string, number[]> | undefined;
@@ -246,8 +304,9 @@ export function dwgRawElevation(ent: unknown): number {
 
 function mapEntityLineweight(lw?: number, isPreR2000 = false): number {
   if (lw === undefined || lw === null || lw < 0) return -1;
-  if (lw === 29 || lw === 30) return -1; // 29 = ByLayer, 30 = ByBlock
-  if (lw === 31) return 0.25; // 31 = Default ($LWDEFAULT = 0.25 mm)
+  if (lw === 29) return -1; // ByLayer
+  if (lw === 30) return -2; // ByBlock: the block copy's lineweight (stregtykkelse-byblock-01)
+  if (lw === 31) return -3; // Default ($LWDEFAULT, drawn as 0.25 mm)
   if (lw === 0) return isPreR2000 ? -1 : 0; // Pre-R2000 DWGs (R14/R10) lack lineweights -> ByLayer
   if (lw <= 23) return DWG_LWEIGHT_TABLE[lw] ?? -1;
   if (lw <= 250) return snapStandardLineweightMm(lw / 100);
@@ -329,15 +388,6 @@ const KNOWN_HATCH_PATTERNS = new Set<HatchPatternName>([
   'ZIGZAG',
   'GRASS',
 ]);
-
-function extractDwgDimPostSuffix(raw?: string): string {
-  if (!raw) return '';
-  const trimmed = decodeAutoCadText(raw).trim();
-  if (!trimmed || trimmed === '.') return '';
-  const idx = trimmed.indexOf('<>');
-  if (idx >= 0) return trimmed.slice(idx + 2).trim();
-  return trimmed;
-}
 
 /**
  * Per-dimension `DSTYLE` overrides from libredwg XDATA, read the same way as DXF. libredwg can mis-decode the
@@ -2268,7 +2318,9 @@ function applyDesk2dBlockMetadata(doc: CadDocument, metaMap: Map<string, Record<
               (r.color === undefined || typeof r.color === 'string') &&
               (r.linetype === undefined || typeof r.linetype === 'string') &&
               (r.lineweight === undefined || num(r.lineweight)) &&
-              (r.visible === undefined || typeof r.visible === 'boolean')
+              (r.transparency === undefined || (num(r.transparency) && (r.transparency as number) >= 0 && (r.transparency as number) <= 1)) &&
+              (r.visible === undefined || typeof r.visible === 'boolean') &&
+              (r.frozen === undefined || typeof r.frozen === 'boolean')
             );
           });
         const { clipPolygon: _c, layerOverrides: _l, viewTwistAngle: rawTwist, ...rest } = v;
@@ -2295,6 +2347,7 @@ function applyDesk2dBlockMetadata(doc: CadDocument, metaMap: Map<string, Record<
     }
     if (Array.isArray(meta.connectionPins)) block.connectionPins = meta.connectionPins as BlockDefinition['connectionPins'];
     if (typeof meta.description === 'string' && meta.description) block.description = meta.description;
+    if (typeof meta.units === 'string' && ['mm', 'cm', 'm', 'in', 'ft'].includes(meta.units)) block.units = meta.units as BlockDefinition['units'];
   }
 }
 
@@ -2552,15 +2605,9 @@ function convertDwgDatabase(
     if (blkName.includes('DOT')) ds.tickStyle = 'dot';
     else if (blkName.includes('TICK') || blkName.includes('OBLIQUE')) ds.tickStyle = 'archtick';
     const rawPost = typeof rawDs.DIMPOST === 'string' ? decodeAutoCadText(rawDs.DIMPOST) : '';
-    if (rawPost.trim() && rawPost.trim() !== '.') {
-      if (/^<> \S/.test(rawPost)) ds.unitSuffix = rawPost.slice(3).trim();
-      else ds.dimPost = rawPost;
-    }
+    applyParsedDimPost(ds, rawPost);
     const rawAlt = typeof rawDs.DIMAPOST === 'string' ? decodeAutoCadText(rawDs.DIMAPOST) : '';
-    if (rawAlt.trim() && rawAlt.trim() !== '.') {
-      if (!rawAlt.includes('[]') && /^(?:<>)? \S/.test(rawAlt)) ds.altSuffix = extractDwgDimPostSuffix(rawDs.DIMAPOST);
-      else ds.altPost = rawAlt;
-    }
+    applyParsedDimAltPost(ds, rawAlt);
     if (rawDs.DIMLIM === 1) {
       ds.toleranceMode = 'limits';
     } else if (rawDs.DIMTOL === 1) {
@@ -2622,10 +2669,8 @@ function convertDwgDatabase(
     const hBlk = String(hdr?.DIMBLK ?? '').toUpperCase();
     if (hBlk.includes('DOT')) doc.dimStyle.tickStyle = 'dot';
     else if (hBlk.includes('TICK') || hBlk.includes('OBLIQUE')) doc.dimStyle.tickStyle = 'archtick';
-    const hSuf = extractDwgDimPostSuffix(hdr?.DIMPOST);
-    if (hSuf) doc.dimStyle.unitSuffix = hSuf;
-    const hAltSuf = extractDwgDimPostSuffix(hdr?.DIMAPOST);
-    if (hAltSuf) doc.dimStyle.altSuffix = hAltSuf;
+    if (typeof hdr?.DIMPOST === 'string') applyParsedDimPost(doc.dimStyle, decodeAutoCadText(hdr.DIMPOST));
+    if (typeof hdr?.DIMAPOST === 'string') applyParsedDimAltPost(doc.dimStyle, decodeAutoCadText(hdr.DIMAPOST));
     if (hdr?.DIMLIM === 1) {
       doc.dimStyle.toleranceMode = 'limits';
     } else if (hdr?.DIMTOL === 1) {
@@ -2900,14 +2945,7 @@ function convertDwgDatabase(
       }
       continue;
     }
-    if (upper.startsWith('*D')) {
-      // Dimension graphics are drawn again by Desk2D (solid-fill arrowheads): count their filled objects, as in DXF.
-      for (const ce of blk.entities ?? []) {
-        if (ce.type === 'SOLID' || ce.type === 'TRACE' || ce.type === '3DFACE') noteSolidFill(dwgReplaced, ce.type);
-      }
-      continue;
-    }
-    if (upper === '*F2D_LYT') continue;
+    if (upper.startsWith('*D') || upper === '*F2D_LYT') continue;
     const basePt = { x: blk.basePoint?.x ?? 0, y: blk.basePoint?.y ?? 0 };
     const attDefs: NonNullable<BlockDefinition['attDefs']> = [];
     const attDefHandles: number[] = [];
@@ -2980,7 +3018,11 @@ function convertDwgDatabase(
         continue;
       }
       if (!preconvertedAnon) {
-        pushAll(childEntities, convertAndTrack(ce));
+        const converted = convertAndTrack(ce);
+        if (ce.type === 'DIMENSION' && converted[0]?.type === 'dimension') {
+          restoreBlockDimensionSpace(converted[0], doc, Number((ce as DwgDimensionEntity).measurement));
+        }
+        pushAll(childEntities, converted);
       }
     }
     // R13–R2000 blocks: LibreDWG's walk of the block's entity chain skips every ATTDEF but the last, so the others
@@ -3512,6 +3554,7 @@ export function convertLibreDwgPtrToCadDocument(
   validateDwgPtrBudgets(libredwg, dwgPtr);
   const { database, stats } = libredwg.convertEx(dwgPtr);
   injectInventorBlockReferences(libredwg, dwgPtr, database);
+  applyDwgLinetypeFlags(libredwg, dwgPtr, database);
   const ang2lnMap = extractAng2LnMap(libredwg, dwgPtr);
   const splineWeightsMap = extractSplineWeightsMap(libredwg, dwgPtr);
   const layoutPlotMap = extractLayoutPlotSettingsMap(libredwg, dwgPtr);

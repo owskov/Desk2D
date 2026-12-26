@@ -15,10 +15,10 @@
 import type { Point2D } from '@geom/index';
 import {
   ARRAY_DEFAULTS,
-  buildArrayCreation,
   defaultArraySpacing,
   type ArrayCreateSpec,
 } from '@core/arrayCreate';
+import { buildArrayCreationWithLinks } from './copySelection';
 import { CadDocument, CadEntity, isEntityLocked, isEntityVisible, parseCadInput, parseCommandNumber, pickBestEntity } from '@core/index';
 import { historyLine } from '@core/historyMessage';
 import type { ActiveCommandState, CommandActionResult, CommandOptionChip } from './commandRunner';
@@ -126,7 +126,7 @@ const wholeNumber = (min: number, max: number) =>
 function commit(state: ActiveCommandState, doc: CadDocument, spec: ArrayCreateSpec): CommandActionResult {
   const ids = new Set(state.entityIds ?? []);
   if (spec.kind === 'path') ids.add(spec.pathEntityId);
-  const made = buildArrayCreation(doc, ids, spec);
+  const made = buildArrayCreationWithLinks(doc, ids, spec);
   if ('error' in made) return { nextState: null, logs: [made.error] };
   if (made.copies === 0) {
     return { nextState: null, logs: [historyLine('-ARRAY: No copies fit with these values, so nothing was made.')] };

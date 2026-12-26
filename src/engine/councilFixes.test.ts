@@ -119,6 +119,7 @@ import { resolveUax9Bidi } from '../libs/export/multiPagePdf';
 import { runAutoLisp, runCadScript } from '@scripting/index';
 import { computeTiledViewportRects, drawIsometricGrid } from '@renderer/index';
 import { applyDraftingToggle, computeCommandPreview, handleCommandInput, handleCommandPoint, isObjectPickStep, startCommand } from './commandRunner';
+import { cpuNow } from '../test-support/cpuTime';
 
 describe('Council R1 Regression Suite — Core, Precision, Associative & Export', () => {
   it('honors rotated/translated 2D UCS in parseCadInput and # WCS override', () => {
@@ -3923,9 +3924,9 @@ describe('Council R14 Regression Suite — 330 Owners, Non-Uniform XREF, Rationa
     const imp = createBlankDocument('ImperialPart', 'in');
     expect(imp.dimStyle.textHeight).toBeCloseTo(0.125, 4);
     expect(imp.dimStyle.arrowSize).toBeCloseTo(0.125, 4);
-    expect(imp.settings.mlineWidth).toBeCloseTo(0.5, 4);
+    expect(imp.settings.mlineWidth).toBeCloseTo(6, 4);
     expect(imp.settings.offsetDist).toBeCloseTo(0.5, 4);
-    expect(startCommand('MLINE', imp, new Set()).nextState?.numbers?.[0]).toBeCloseTo(0.5, 4);
+    expect(startCommand('MLINE', imp, new Set()).nextState?.numbers?.[0]).toBeCloseTo(6, 4);
 
     // 2. ERASE -> ALL and EXPLODE -> ALL (Opus P2-1)
     const cmdDoc = createBlankDocument();
@@ -4251,7 +4252,7 @@ describe('Council R15 Regression Suite — NURBS/Fit Priority, Closed CV Splines
     expect(parsedInch.settings.precision).toBe(4);
     expect(parsedInch.settings.offsetDist).toBeCloseTo(0.5, 4);
     expect(parsedInch.settings.filletRadius).toBeCloseTo(0.25, 4);
-    expect(parsedInch.settings.mlineWidth).toBeCloseTo(0.5, 4);
+    expect(parsedInch.settings.mlineWidth).toBeCloseTo(6, 4);
     expect(parsedInch.settings.gridSpacing).toBeCloseTo(1, 4);
     expect(parsedInch.dimStyle.textHeight).toBeCloseTo(0.125, 4);
 
@@ -5919,7 +5920,9 @@ describe('Council R21 Regression Suite — DWG/DXF Fidelity, Tagged AutoLISP Rea
     expect(res.droppedCount).toBe(1);
     const lines = res.doc.entities.filter((e): e is Extract<typeof e, { type: 'line' }> => e.type === 'line');
     expect(lines[0].lineweight).toBe(-1); // 29 -> ByLayer (-1), NEVER 0.29!
-    expect(lines[1].lineweight).toBeCloseTo(0.25, 4); // 31 -> Default (0.25), NEVER 0.31!
+    // 31 -> Default, kept as Default (-3) and drawn 0.25 mm, NEVER 0.31! (stregtykkelse-byblock-01)
+    expect(lines[1].lineweight).toBe(-3);
+    expect(resolveEntityLineweight(lines[1], res.doc)).toBeCloseTo(0.25, 4);
     expect(lines[2].lineweight).toBeCloseTo(0.6, 4); // 13 -> 0.60mm!
     expect(res.doc.layers.find((l) => l.name === 'HEAVY')?.lineweight).toBeCloseTo(0.6, 4);
 
@@ -10652,14 +10655,14 @@ describe('Council R40 Final Hardening Suite — Exclusive Analytical Linear×Ell
     };
     const brTop: CadEntity = { ...base, id: 'br_top', type: 'insert', blockName: 'BR', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 };
     brDoc.entities.push(brTop);
-    const t0 = Date.now();
+    const t0 = cpuNow();
     expect(() => entityBBox(brTop, brDoc)).not.toThrow();
     expect(() => entityMatchesBox(brTop, { minX: -5, minY: -5, maxX: 5, maxY: 5 }, true, brDoc)).not.toThrow();
     expect(() => resolveSnap({ x: 0, y: 0 }, brDoc, 10)).not.toThrow();
     expect(() => exportDocumentToSvg(brDoc)).not.toThrow();
     expect(() => writeDxf(brDoc)).not.toThrow();
     expect(() => writeDwg(brDoc)).not.toThrow();
-    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(cpuNow() - t0).toBeLessThan(1000);
 
     // 3. Neon P2-3 + Opus P3-1/P3-2 + Fable P3-1: prototype-key blockName / tolerance.symbol / linetype & dimStyle.altSuffix validation
     const validBase = { id: 'e1', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1 };

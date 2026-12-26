@@ -653,7 +653,7 @@ export function aiLaserLeftOutCount(result: AiLaserResult): number {
 export function applyAiLaserKeepingLeftOut(
   doc: CadDocument,
   result: AiLaserResult,
-  opts: { scopeIds?: ReadonlySet<string> | null; append?: boolean } = {},
+  opts: { scopeIds?: ReadonlySet<string> | null; append?: boolean; placeBeside?: boolean } = {},
 ): CadDocument {
   const info = (result as AiLaserTextResult).text;
   if (opts.append || !info || (info.keepIds.length === 0 && info.keepLoose.length === 0)) return applyAiLaserToDocument(doc, result, opts);

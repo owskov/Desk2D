@@ -12,6 +12,7 @@ import {
   METRIC_SIZES,
   MetricFastenerSpec,
   MetricSize,
+  sameBlockSize,
 } from '@core/index';
 
 export { METRIC_FASTENER_TABLE, METRIC_SIZES };
@@ -156,8 +157,9 @@ export function buildInvoluteGearVertices(
 
 /** Format numeric parameter into a safe, unambiguous block-name token (e.g. 35.5 -> "35p5"). */
 function fmtPartToken(val: number): string {
-  const rounded = Math.round(val * 100) / 100;
-  return String(rounded).replace('-', 'm').replace('.', 'p');
+  const rounded = Math.round(val * 10000) / 10000;
+  const safe = rounded === 0 && val !== 0 ? Number(val.toPrecision(3)) : rounded;
+  return String(safe).replace('-', 'm').replace('.', 'p');
 }
 
 /** DIN 6885-1 hub keyway lookup table (bore diameter `d` in mm -> `{ b, t2 }` in mm). */
@@ -231,7 +233,8 @@ export function buildStandardPartBlock(params: StandardPartParams): BlockDefinit
 
   switch (params.kind) {
     case 'iso4017-bolt': {
-      const len = Math.max(spec.d * 1.5, params.lengthMm ?? 30);
+      const rawLen = params.lengthMm !== undefined && Number.isFinite(params.lengthMm) ? params.lengthMm : 30;
+      const len = Math.max(1, rawLen);
       blockName = `ISO4017_${size}_${view === 'side' ? `L${fmtPartToken(len)}_SIDE` : 'TOP'}`;
       description = `ISO 4017 / DIN 933 Hex Bolt ${size} (${view}${view === 'side' ? `, L=${fmtPartToken(len)}mm` : ''})`;
       attDefs = [
@@ -253,7 +256,7 @@ export function buildStandardPartBlock(params: StandardPartParams): BlockDefinit
         ents.push(mkLine(-spec.k, -spec.s * 0.28, 0, -spec.s * 0.28));
         ents.push(mkLine(-spec.k, spec.s * 0.28, 0, spec.s * 0.28));
         // Threaded shaft (0..len) with 45° end chamfer
-        const ch = Math.min(spec.pitch * 0.8, rShaft * 0.25);
+        const ch = Math.min(spec.pitch * 0.8, rShaft * 0.25, len * 0.4);
         ents.push(
           mkPoly(
             [
@@ -323,7 +326,8 @@ export function buildStandardPartBlock(params: StandardPartParams): BlockDefinit
     }
 
     case 'iso4762-shcs': {
-      const len = Math.max(spec.d * 1.5, params.lengthMm ?? 25);
+      const rawLen = params.lengthMm !== undefined && Number.isFinite(params.lengthMm) ? params.lengthMm : 25;
+      const len = Math.max(1, rawLen);
       blockName = `ISO4762_${size}_${view === 'side' ? `L${fmtPartToken(len)}_SIDE` : 'TOP'}`;
       description = `ISO 4762 / DIN 912 Socket Head Cap Screw ${size} (${view}${view === 'side' ? `, L=${fmtPartToken(len)}mm` : ''})`;
       attDefs = [
@@ -348,7 +352,10 @@ export function buildStandardPartBlock(params: StandardPartParams): BlockDefinit
     }
 
     case 'iso273-hole': {
-      const depth = Math.max(spec.cboreDepth * 2.5, params.lengthMm ?? 20);
+      const minDepth = Number((spec.cboreDepth + 0.1).toFixed(1));
+      const defaultDepth = Math.max(20, Math.ceil(spec.cboreDepth + 2));
+      const rawDepth = params.lengthMm !== undefined && Number.isFinite(params.lengthMm) ? params.lengthMm : defaultDepth;
+      const depth = Math.max(minDepth, rawDepth);
       blockName =
         view === 'side'
           ? `ISO273_${size}_CBORE_D${fmtPartToken(depth)}_SIDE`
@@ -392,7 +399,11 @@ export function buildStandardPartBlock(params: StandardPartParams): BlockDefinit
       const pa = Math.max(14.5, Math.min(25, params.pressureAngleDeg ?? 20));
       const rp = (m * z) / 2;
       const rf = Math.max(0.5, rp - 1.25 * m);
-      let bore = Math.max(0, Math.min((rp - 1.8 * m) * 2, params.boreDiameter ?? Math.max(4, Math.round(rp * 0.45))));
+      const rawBore =
+        params.boreDiameter !== undefined && Number.isFinite(params.boreDiameter)
+          ? params.boreDiameter
+          : Math.max(4, Math.round(rp * 0.45));
+      let bore = Math.max(0, Math.min((rp - 1.8 * m) * 2, rawBore));
       let hasKw = Boolean(params.includeKeyway && bore >= 6);
       if (hasKw) {
         // Ensure DIN 6885-1 keyway top (rb + t2) maintains safe radial rim clearance below tooth root radius rf!
@@ -419,8 +430,8 @@ export function buildStandardPartBlock(params: StandardPartParams): BlockDefinit
       ents.push(mkPoly(gearPts, true));
       // Pitch circle (CENTER linetype)
       ents.push(mkCircle(0, 0, rp, 'CENTER'));
-      // Central bore + optional DIN 6885-1 standard keyway
-      if (bore > 0.5) {
+      // Central bore + optional DIN 6885-1 standard keyway (0 means no hole; draw every positive bore diameter)
+      if (bore > 0) {
         const rb = bore * 0.5;
         if (hasKw) {
           const { b: kw, t2: kh } = lookupDin6885Keyway(bore);
@@ -455,7 +466,16 @@ export function buildStandardPartBlock(params: StandardPartParams): BlockDefinit
     entities: ents,
     description,
     ...(attDefs.length > 0 ? { attDefs } : {}),
+    // ISO/DIN parts are drawn in mm in every drawing: INSERT and Paste read this to give them their real size.
+    units: 'mm',
   };
+}
+
+const STANDARD_PART_NAME_RE = /^(ISO4017|ISO4032|ISO7089|ISO4762|DIN867_GEAR)_/;
+
+/** A block STDPART or GEAR made (its name), for example in a drawing saved before blocks kept their unit. */
+export function isStandardPartBlockName(name: string): boolean {
+  return STANDARD_PART_NAME_RE.test(name);
 }
 
 /**
@@ -472,16 +492,27 @@ export function insertStandardPartInDocument(
   const block = buildStandardPartBlock(params);
   let resolvedName = block.name;
   let nextBlocks = doc.blocks;
+  // Same part and same size: a definition pasted from a drawing with other units has another size under the same
+  // name, and reusing it would make this part that many times too large (indsaet-tommer-rest-01).
   const matchesBlock = (candidate: BlockDefinition | undefined): boolean =>
     Boolean(
       candidate &&
         candidate.description === block.description &&
-        candidate.entities.length === block.entities.length,
+        candidate.entities.length === block.entities.length &&
+        (candidate.units === undefined || candidate.units === block.units) &&
+        sameBlockSize(candidate, block),
     );
+  // A reused definition from before blocks kept their unit, of exactly the size made here, is in mm: say so.
+  const knowUnit = (name: string) => {
+    const def = nextBlocks[name];
+    if (def && def.units === undefined) nextBlocks = { ...nextBlocks, [name]: { ...def, units: block.units } };
+  };
   const existing = doc.blocks[resolvedName];
   if (!existing) {
     nextBlocks = { ...doc.blocks, [resolvedName]: block };
-  } else if (!matchesBlock(existing)) {
+  } else if (matchesBlock(existing)) {
+    knowUnit(resolvedName);
+  } else {
     // Disambiguate instead of silently mutating existing inserts — and reuse an already-disambiguated identical block!
     let suffix = 2;
     while (doc.blocks[`${block.name}_${suffix}`] && !matchesBlock(doc.blocks[`${block.name}_${suffix}`])) {
@@ -490,6 +521,8 @@ export function insertStandardPartInDocument(
     resolvedName = `${block.name}_${suffix}`;
     if (!doc.blocks[resolvedName]) {
       nextBlocks = { ...doc.blocks, [resolvedName]: { ...block, name: resolvedName } };
+    } else {
+      knowUnit(resolvedName);
     }
   }
 

@@ -180,6 +180,8 @@ export default {
       await recordStep('F3: Filter CIRCLE stays shown and narrows the selection', 'Window select > Properties > Filter: CIRCLE', 'Noun-first selection', async () => {
         await windowSelectAll();
         const s = await summary();
+        const fits = await props.locator('.prop-selection-header strong').evaluate(el => el.scrollWidth <= el.clientWidth);
+        assert(fits, 'The full selection count must fit next to the type filter');
         assert((s.selectionIds?.length ?? 0) >= 18, `Window must select the whole plate (got ${s.selectionIds?.length})`);
         assert(await props.locator('[data-testid="props-mixed-hint"]').isVisible(), 'A mixed selection must say how to edit sizes');
         await filterTo('circle');
@@ -417,7 +419,13 @@ export default {
         const inch = path.join(tmpDir, 'PlateInch.dxf');
         fs.writeFileSync(inch, makePlateDxf({ inches: true }));
         await page.setInputFiles('[data-testid="file-open-input"]', inch);
-        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().units === 'in' || (window.__DESK2D_TEST__.getStateSummary().entityCountsByType?.circle ?? 0) >= 7, null, { timeout: 15000 });
+        await page.waitForFunction(() => {
+          const api = window.__DESK2D_TEST__;
+          const s = api.getStateSummary();
+          if ((s.activeTabName !== 'PlateInch' && s.activeTabName !== 'PlateInch.dxf') || (s.entityCountsByType?.circle ?? 0) < 7) return false;
+          const doc = JSON.parse(api.serializeActiveProject()).document;
+          return doc?.settings?.units === 'in';
+        }, null, { timeout: 15000 });
         await submitCli(page, 'ZE');
         await zoomOutStep();
         await waitRaf(page);

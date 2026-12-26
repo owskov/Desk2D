@@ -11,8 +11,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { effectiveHeaders, parseCsp, parseHeaders } from './tools/headers.mjs';
 import { acquireBuildLock } from './tools/build-lock.mjs';
+import { earliestMessageDate, validateAppMessages } from './tools/app-messages.mjs';
 import { INTRO_LANGUAGES, renderIntroPage } from './tools/render-intro.mjs';
-import { makeJsonLd, renderChangelogPage, renderCookiesPage, renderFeaturesPage, renderFeedbackPage, renderHomePage, renderTradesPage, renderVideosPage } from './tools/render-pages.mjs';
+import { makeJsonLd, renderChangelogPage, renderCookiesPage, renderFeaturesPage, renderFeedbackPage, renderHomePage, renderNestingPage, renderTradesPage, renderVideosPage } from './tools/render-pages.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(ROOT, '..');
@@ -39,6 +40,8 @@ const releasesData = JSON.parse(fs.readFileSync(path.join(CONTENT, 'releases.jso
 const videosData = JSON.parse(fs.readFileSync(path.join(CONTENT, 'videos.json'), 'utf8'));
 const youtubeData = JSON.parse(fs.readFileSync(path.join(CONTENT, 'youtube.json'), 'utf8'));
 const compareData = JSON.parse(fs.readFileSync(path.join(CONTENT, 'compare.json'), 'utf8'));
+// English-only landing page about 2D Nesting (/nesting/); no Danish version yet, so it is outside the locale parity check.
+const nestingPage = JSON.parse(fs.readFileSync(path.join(CONTENT, 'nesting.json'), 'utf8'));
 const locales = {
   en: JSON.parse(fs.readFileSync(path.join(CONTENT, 'locales', 'en.json'), 'utf8')),
   da: JSON.parse(fs.readFileSync(path.join(CONTENT, 'locales', 'da.json'), 'utf8')),
@@ -96,6 +99,21 @@ const stats = {
   coreCommands: Math.max(0, cmdCount - featureReg.previewCommands.size),
   previewCommands: featureReg.previewCommands.size,
 };
+
+// /nesting/ presents NEST as part of the standard (Core) workspace and links its public videos: keep that true.
+if (nestingPage.slug !== 'nesting') fail('content/nesting.json: "slug" must be "nesting"');
+if (!names.has('NEST') || featureReg.previewCommands.has('NEST')) fail('content/nesting.json: NEST must be an active Core command for the /nesting/ page');
+for (const key of ['title', 'description', 'h1', 'lede', 'ctaOpen', 'ctaVideo', 'homeLink']) {
+  if (typeof nestingPage[key] !== 'string' || !nestingPage[key].trim()) fail(`content/nesting.json: "${key}" must be a non-empty string`);
+}
+for (const key of ['whatItems', 'outItems', 'steps', 'faq', 'videoIds']) {
+  if (!Array.isArray(nestingPage[key]) || !nestingPage[key].length) fail(`content/nesting.json: "${key}" must be a non-empty array`);
+}
+for (const id of nestingPage.videoIds) {
+  const v = (youtubeData.videos || []).find((x) => x.id === id);
+  if (!v || v.status !== 'live' || !v.youtubeId) fail(`content/nesting.json: video "${id}" must be a live video in content/youtube.json`);
+  if (!(v.commands || []).includes('NEST')) fail(`content/nesting.json: video "${id}" is not a NEST video`);
+}
 
 // ---------------------------------------------------------------------------
 // Schema, locale parity & truth validation for content/ and locales/
@@ -837,15 +855,31 @@ function writePage(outRel, rawHtml) {
 for (const lang of ['en', 'da']) {
   const prefix = lang === 'da' ? 'da/' : '';
   const t = locales[lang];
-  writePage(`${prefix}index.html`, renderHomePage({ t, lang, config, vars, featuresData, releasesData, videosData, youtubeData, compareData, jsonLdTag: makeJsonLd({ lang, slug: '', t, config, vars, featuresData }) }));
+  const tabLinks = lang === 'en' ? { cnc: { href: `/${nestingPage.slug}/`, label: nestingPage.homeLink } } : {};
+  writePage(`${prefix}index.html`, renderHomePage({ t, lang, config, vars, featuresData, releasesData, videosData, youtubeData, compareData, tabLinks, jsonLdTag: makeJsonLd({ lang, slug: '', t, config, vars, featuresData }) }));
   writePage(`${prefix}videos/index.html`, renderVideosPage({ t, lang, config, vars, youtubeData, jsonLdTag: makeJsonLd({ lang, slug: 'videos', t, config, vars, featuresData }) }));
-  writePage(`${prefix}trades/index.html`, renderTradesPage({ t, lang, config, vars, jsonLdTag: makeJsonLd({ lang, slug: 'trades', t, config, vars, featuresData }) }));
+  writePage(`${prefix}trades/index.html`, renderTradesPage({ t, lang, config, vars, tabLinks, jsonLdTag: makeJsonLd({ lang, slug: 'trades', t, config, vars, featuresData }) }));
   writePage(`${prefix}features/index.html`, renderFeaturesPage({ t, lang, config, vars, featuresData, videosData, jsonLdTag: makeJsonLd({ lang, slug: 'features', t, config, vars, featuresData }) }));
   writePage(`${prefix}changelog/index.html`, renderChangelogPage({ t, lang, config, vars, releasesData, jsonLdTag: makeJsonLd({ lang, slug: 'changelog', t, config, vars, featuresData }) }));
   writePage(`${prefix}feedback/index.html`, renderFeedbackPage({ t, lang, config, vars, jsonLdTag: makeJsonLd({ lang, slug: 'feedback', t, config, vars, featuresData }) }));
   writePage(`${prefix}cookies/index.html`, renderCookiesPage({ t, lang, config, vars, jsonLdTag: makeJsonLd({ lang, slug: 'cookies', t, config, vars, featuresData }) }));
 }
 for (const intro of INTRO_LANGUAGES) writePage(`${intro.path}/index.html`, renderIntroPage(intro, { config, youtubeData }));
+const nestingUrl = `${config.siteUrl}/${nestingPage.slug}/`;
+const nestingJsonLd = `<script type="application/ld+json">${JSON.stringify({
+  '@context': 'https://schema.org',
+  '@graph': [
+    { '@type': 'WebPage', '@id': `${nestingUrl}#page`, url: nestingUrl, name: nestingPage.title, description: nestingPage.description, inLanguage: 'en' },
+    {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Desk2D', item: `${config.siteUrl}/` },
+        { '@type': 'ListItem', position: 2, name: nestingPage.crumb, item: nestingUrl },
+      ],
+    },
+  ],
+}).replace(/</g, '\\u003c')}</script>`;
+writePage(`${nestingPage.slug}/index.html`, renderNestingPage({ t: locales.en, config, vars, youtubeData, page: nestingPage, jsonLdTag: nestingJsonLd }));
 writePage('404.html', fs.readFileSync(path.join(SRC, '404.html'), 'utf8'));
 
 // Multilingual sitemap.xml with hreflang alternates
@@ -866,11 +900,25 @@ for (const r of routes) {
   </url>`);
   }
 }
+// English-only pages: no Danish alternate yet.
+sitemapEntries.push(`  <url>
+    <loc>${escapeXml(nestingUrl)}</loc>
+    <lastmod>${escapeXml(config.release.date)}</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="${escapeXml(nestingUrl)}"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="${escapeXml(nestingUrl)}"/>
+  </url>`);
 fs.writeFileSync(
   path.join(DIST, 'sitemap.xml'),
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${sitemapEntries.join('\n')}\n</urlset>\n`,
 );
 
+// Messages to selected app versions (docs/APP_MESSAGES.md). A mistake fails the build; expired ones are left out.
+const appMessagesCheck = validateAppMessages(
+  JSON.parse(fs.readFileSync(path.join(CONTENT, 'app-messages.json'), 'utf8')),
+  earliestMessageDate(),
+);
+if (appMessagesCheck.problems.length) fail(`content/app-messages.json is invalid:\n  - ${appMessagesCheck.problems.join('\n  - ')}`);
+if (appMessagesCheck.expired.length) console.warn(`  app messages past their last day, not published: ${appMessagesCheck.expired.join(', ')}`);
 // Public static release manifest (/version.json) for Desk2D in-app update checks (zero cookies, zero tracking)
 const latestRelease = releasesData.releases[0];
 const siteBase = String(config.siteUrl || 'https://desk2d.com').replace(/\/+$/, '');
@@ -902,6 +950,8 @@ const versionManifest = {
     ...(downloadRedirectTargets['linux-deb'] ? { linuxDeb: `${siteBase}/dl/linux-deb` } : {}),
     releasesPage: `${repoBase}/releases/tag/v${latestRelease.version}`,
   },
+  // Read by Desk2D releases after 1.0.0-beta.38 (src/libs/core/appMessages.ts); older versions ignore the field.
+  messages: appMessagesCheck.messages,
 };
 fs.writeFileSync(path.join(DIST, 'version.json'), `${JSON.stringify(versionManifest, null, 2)}\n`);
 
@@ -1161,7 +1211,7 @@ const SITE = {
   'connect-src': "'self'", 'manifest-src': "'none'", 'frame-src': "'none'", 'worker-src': "'none'", 'object-src': "'none'",
   'base-uri': "'none'", 'form-action': "'none'", 'frame-ancestors': "'none'",
 };
-const strictPaths = ['/', '/index.html', '/da/', ...INTRO_LANGUAGES.map((l) => `/${l.path}/`), '/videos/', '/da/videos/', '/trades/', '/da/trades/', '/features/', '/da/features/', '/changelog/', '/da/changelog/', '/cookies/', '/da/cookies/', '/version.json', '/404.html', '/no-such-page', '/assets/x.js', '/media/x.webp', '/fonts/x.woff2'];
+const strictPaths = ['/', '/index.html', '/da/', ...INTRO_LANGUAGES.map((l) => `/${l.path}/`), '/videos/', '/da/videos/', '/trades/', '/da/trades/', '/features/', '/da/features/', '/changelog/', '/da/changelog/', '/cookies/', '/da/cookies/', '/nesting/', '/version.json', '/404.html', '/no-such-page', '/assets/x.js', '/media/x.webp', '/fonts/x.woff2'];
 if (demoUrl) strictPaths.push(`${demoUrl}no-such-page`, `${demoUrl}assets/x.js`, `${demoUrl}wasm/x.wasm`, `${demoUrl}source/`, `${demoUrl}source/index.html`);
 for (const p of strictPaths) {
   const d = policyOf(p);
@@ -1250,7 +1300,7 @@ const total = files.reduce((s, f) => s + fs.statSync(f).size, 0);
 console.log(`✔ Derived clean catalog stats from validated release matrix: ${stats.commands} commands (${stats.coreCommands} core, ${stats.previewCommands} preview), ${stats.aliases} aliases`);
 console.log(`✔ Synced featureRegistry.ts (${featureReg.graduatedGroups.size} graduated, ${featureReg.previewGroups.size} preview groups; ${autoGatedCompareRows} compare rows, ${autoGatedTabs}/${locales.en.s2.tabs.length} trade tabs, ${autoGatedWishes}/${locales.en.s3.wishes.length} wishes, ${autoGatedVideos}/${(videosData.videos || []).length} videos auto-marked Preview/Experimental)`);
 if (appFiles.length) console.log(`✔ Online app published at ${demoUrl} (${appFiles.length} files)`);
-console.log(`✔ Built ${files.length} site files (${INTRO_LANGUAGES.map((l) => `${l.path.toUpperCase()}: /${l.path}/`).join(' · ')} · EN + DA: home, /videos/, /trades/, /features/, /changelog/, /feedback/, /cookies/) into website/dist (${kb(total)} total)`);
+console.log(`✔ Built ${files.length} site files (${INTRO_LANGUAGES.map((l) => `${l.path.toUpperCase()}: /${l.path}/`).join(' · ')} · EN + DA: home, /videos/, /trades/, /features/, /changelog/, /feedback/, /cookies/ · EN: /nesting/) into website/dist (${kb(total)} total)`);
 console.log('✔ Security & consent audit passed: strict same-origin CSP, no third-party requests, no inline scripts/styles, consent-gated analytics');
 for (const w of warnings) console.log(`! ${w}`);
 

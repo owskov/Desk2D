@@ -68,13 +68,14 @@ function makeNearDupFixtureDxf(): string {
 
 describe('K2 · Laser Clean preserves engraving layers and protects Keep layers texts', () => {
   for (const format of ['R12', 'R2000'] as const) {
-    it(`${format}: default profile keeps ENGRAVE & GRAVERING geometry on their own layers, never on CUT, and reports removed texts`, () => {
+    it(`${format}: default profile + »Remove text« keeps ENGRAVE & GRAVERING geometry on their own layers, never on CUT, and reports removed texts`, () => {
       const { doc } = parseDxfForLaser(makeEngraveFixtureDxf(), 'engrave-part.dxf');
       const profile: LaserCleanupProfile = {
         ...getDefaultLaserProfile(),
         output: { ...getDefaultLaserProfile().output, format, layerName: 'LASER_CUT' },
       };
-      const res = cleanDocumentForLaser(doc, profile);
+      // laser-lagnavne-01: engraved text is kept by default; »Remove text« hands it to the Texts rule.
+      const res = cleanDocumentForLaser(doc, profile, { engraveText: 'remove' });
 
       // Texts on engraving layers are removed by Texts rule and counted openly in counts.text.
       expect(res.counts.text).toBe(2);
@@ -203,7 +204,11 @@ describe('K1 · Laser Clean near-duplicates across rounding boundaries & nanoJoi
       ],
     });
     const { doc } = parseDxfForLaser(dxf, 'partial-overlap.dxf');
-    const res = cleanDocumentForLaser(doc, getDefaultLaserProfile());
+    // Duplicates on: the shared 30–70 stretch is cut once (laserclean-rester-01).
+    const trimmed = cleanDocumentForLaser(doc, getDefaultLaserProfile());
+    expect(trimmed.overlaps).toBe(0);
+    expect(trimmed.notes.some((n) => n.includes('cut back'))).toBe(true);
+    const res = cleanDocumentForLaser(doc, getDefaultLaserProfile(), { overrides: { duplicates: false } });
     expect(res.overlaps).toBeGreaterThanOrEqual(1);
     expect(res.warnings.some((w) => /overlapping line\(s\)\/arc\(s\)/i.test(w))).toBe(true);
   });

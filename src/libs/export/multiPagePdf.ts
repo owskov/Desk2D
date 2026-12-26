@@ -37,7 +37,7 @@ import {
   computeDimensionTextPos,
   dimensionLinePieces,
   computeDimensionTicks,
-  computeMLineOutlineSegments,
+  wallSegments,
   createDefaultLayouts,
   constructionLinesOf,
   insertAttributeSlots,
@@ -47,11 +47,14 @@ import {
   GdtSymbol,
   gdtSymbolPrimitives,
   getPdfUnderlayFrameCorners,
+  getLayer,
   getPdfUnderlayPageSize,
   isAdaptiveColor7,
   resolvePlotEntityColorAndWeight,
+  resolvePlotInlineTextColor,
   resolvePlotGradientColor,
   SheetPlotColorContext,
+  type InlineTextColor,
   getPdfUnderlayWorldEntities,
   getToleranceDisplayRows,
   hexToRgb,
@@ -96,6 +99,7 @@ import {
   leaderTextPlacement,
 } from '@core/index';
 import { activeCjkPdfCollector, cjkPdfCid, cjkPdfFontObjects, loadCjkPdfFont, withCjkPdfCollector } from './cjkPdfFont';
+import { truncateTextByWidth } from '@cam/nestSheetTitle';
 import {
   CJK_PDF_FACE_EM,
   HELVETICA_CAP_EM,
@@ -191,7 +195,7 @@ function luma(hex: string): number {
 
 /**
  * Map an object color / lineweight (mm) through a .ctb plot style table.
- * `monochrome` forces black ink (screening still applies). Object colors that are
+ * `monochrome` forces black ink (screening still applies); a pen marked grayscale prints gray. Object colors that are
  * near-white plot dark on paper, like AutoCAD color 7.
  */
 export function resolveCtbStyle(
@@ -210,6 +214,10 @@ export function resolveCtbStyle(
     out = '#111827';
   }
   if (monochrome) out = '#000000';
+  if (entry?.grayscale && !monochrome) {
+    const l = luma(out);
+    out = rgbToHex(l, l, l);
+  }
 
   if (entry) {
     const screen = Math.min(100, Math.max(0, entry.screening)) / 100;
@@ -1900,8 +1908,15 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
   if (depth > 8 || !isEntityPlotted(entity, doc, t.frozen)) return;
   const layerName = entity.layer.toLowerCase();
 
+  const layerObj = getLayer(doc, entity.layer);
+  const effTransparency = entity.transparency ?? layerObj?.transparency ?? 0;
+  const alphaGs =
+    effTransparency > 0 && entity.type !== 'xref' && entity.type !== 'insert' && t.imageRegistry && !ctx.pdfA
+      ? t.imageRegistry.registerAlpha(Math.max(0.08, 1 - effTransparency))
+      : undefined;
   const ocgKey = depth === 0 ? t.ocgByLayer?.get(layerName) : undefined;
   if (ocgKey) ops.push(`/OC /${ocgKey} BDC`);
+  if (alphaGs) ops.push('q', `/${alphaGs} gs`);
   try {
   const secStyle = entity.sectionStyleId
     ? doc.sectionStyles?.find((s) => s.id === entity.sectionStyleId || s.name === entity.sectionStyleId)
@@ -2157,14 +2172,8 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         for (const sp of rLine.spans) {
           const spH = Math.max(1e-3, effH * sp.heightScale);
           const spObl = sp.italic && Math.abs(baseObl) < 1e-3 ? 12 : baseObl;
-          let spColor = !ctx.monochrome && sp.color ? sp.color : baseColor;
-          if (!ctx.monochrome && sp.color) {
-            if (spColor.toLowerCase() === '#e6edf3' || spColor.toLowerCase() === '#ffffff') spColor = '#000000';
-            if (ctx.grayscale) {
-              const l = luma(spColor);
-              spColor = rgbToHex(l, l, l);
-            }
-          }
+          // A coloured run prints through the same pen as an object of its colour (mtext-farver-udskrift-01).
+          const spColor = sp.color ? resolvePlotInlineTextColor(entity, doc, ctx, sp as InlineTextColor) : baseColor;
           ops.push(colorOps(spColor));
 
           if (sp.stack) {
@@ -2462,15 +2471,15 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
 
     case 'mline': {
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
-      if (entity.openings && entity.openings.length > 0) {
-        for (const [p1, p2] of computeMLineOutlineSegments(entity)) {
+      if (entity.joints?.length || entity.openings?.length) {
+        for (const [p1, p2] of wallSegments(entity, doc)) {
           stroke([p1, p2]);
         }
       } else {
         stroke(left, entity.closed);
         stroke(right, entity.closed);
       }
-      if (!entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
+      if (!entity.joints?.length && !entity.openings?.length && !entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
         stroke([left[0], right[0]]);
         stroke([left[left.length - 1], right[right.length - 1]]);
       }
@@ -2592,6 +2601,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
     }
   }
   } finally {
+    if (alphaGs) ops.push('Q');
     if (ocgKey) ops.push('EMC');
   }
 }
@@ -2873,16 +2883,29 @@ function renderNestSheetSummaryLine(
   doc: CadDocument,
   pageW: number,
   lang: AppLanguage = 'en',
+  achromatic = false,
 ): void {
-  const perSheet = new Map<string, { sheetNum: number; places: Map<string, string> }>();
+  const perSheet = new Map<string, { sheetNum: number; material?: string; places: Map<string, string> }>();
+  const perMatCount = new Map<string, number>();
   for (const e of doc.entities) {
     const tag = e.nestCopy;
     if (tag?.role !== 'part' || typeof tag.sheet !== 'number') continue;
     const key = `${tag.run}:${tag.sheet}`;
     let entry = perSheet.get(key);
     if (!entry) {
-      entry = { sheetNum: perSheet.size + 1, places: new Map<string, string>() };
+      const mat = tag.material?.trim();
+      let sheetNum: number;
+      if (mat) {
+        const mk = mat.toLowerCase();
+        sheetNum = (perMatCount.get(mk) ?? 0) + 1;
+        perMatCount.set(mk, sheetNum);
+      } else {
+        sheetNum = perSheet.size + 1;
+      }
+      entry = { sheetNum, ...(mat ? { material: mat } : {}), places: new Map<string, string>() };
       perSheet.set(key, entry);
+    } else if (!entry.material && tag.material) {
+      entry.material = tag.material;
     }
     const placeKey = `${tag.run}:${tag.place ?? e.id}`;
     if (!entry.places.has(placeKey)) {
@@ -2897,15 +2920,14 @@ function renderNestSheetSummaryLine(
     const counts = new Map<string, number>();
     for (const name of entry.places.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
     const items = [...counts.entries()].map(([name, cnt]) => `${name} ×${cnt}`).join(', ');
-    segments.push(`${sheetWord} ${entry.sheetNum}: ${items}`);
+    segments.push(entry.material ? `${entry.material} · ${sheetWord} ${entry.sheetNum}: ${items}` : `${sheetWord} ${entry.sheetNum}: ${items}`);
   }
   const fullLine = segments.join('  ·  ');
   const maxWidthPt = Math.max(120, pageW - 2 * MARGIN_PT - 12);
   const sizePt = 7.5;
-  const maxChars = Math.max(24, Math.floor(maxWidthPt / (sizePt * 0.52)));
-  const clipped = fullLine.length > maxChars ? `${fullLine.slice(0, maxChars - 1)}…` : fullLine;
+  const clipped = truncateTextByWidth(fullLine, maxWidthPt, sizePt * HELVETICA_CAP_EM);
   // Pure PDF text (no vector path operators) right above the title block
-  ops.push('0.12 0.14 0.18 rg', textOp(clipped, MARGIN_PT + 4, MARGIN_PT + TITLE_BLOCK_PT + 4, sizePt, false));
+  ops.push(achromatic ? '0 0 0 rg' : '0.12 0.14 0.18 rg', textOp(clipped, MARGIN_PT + 4, MARGIN_PT + TITLE_BLOCK_PT + 4, sizePt, false));
 }
 
 // Model-only exports can supply paper settings without a named layout.
@@ -2921,6 +2943,7 @@ function renderTitleBlock(
   sheet: number,
   sheetCount: number,
   lang: AppLanguage = 'en',
+  achromatic = false,
 ): void {
   const L = titleBlockLabels(lang);
   const marginPt = layout.pageMargin === 'full' ? 0 : MARGIN_PT;
@@ -2932,7 +2955,7 @@ function renderTitleBlock(
   const col3 = marginPt + w * 0.88;
 
   ops.push('1 1 1 rg', `${n(marginPt)} ${n(y)} ${n(w)} ${n(h)} re f`);
-  ops.push(`${colorOps('#1f242e')} [] 0 d 0.75 w`);
+  ops.push(`${colorOps(achromatic ? '#000000' : '#1f242e')} [] 0 d 0.75 w`);
   ops.push(`${n(marginPt)} ${n(y)} ${n(w)} ${n(h)} re S`);
   for (const x of [col1, col2, col3]) ops.push(`${n(x)} ${n(y)} m ${n(x)} ${n(y + h)} l S`);
   ops.push(`${n(col1)} ${n(y + h * 0.5)} m ${n(marginPt + w)} ${n(y + h * 0.5)} l S`);
@@ -2958,6 +2981,7 @@ function renderLayoutPage(
   const pageH = (layout.orientation === 'landscape' ? short : long) * MM_TO_PT;
 
   const ctx = plotContext(doc, layout);
+  const achromatic = ctx.monochrome || ctx.grayscale;
   const ops: string[] = ['1 J 1 j'];
 
   if (layout.viewports && layout.viewports.length > 0) {
@@ -2972,7 +2996,7 @@ function renderLayoutPage(
       const vpCtx = vpDoc === doc ? ctx : { ...ctx, doc: vpDoc };
       renderModelWindow(vpCtx, ops, rect, vp.scale, vp.camera, vp.frozenLayers ?? [], clip, imageRegistry, ocgByLayer, 'viewport', undefined, vp.viewTwistAngle ?? 0);
 
-      ops.push('0.55 0.58 0.62 RG [] 0 d 0.35 w');
+      ops.push(achromatic ? '0.58 0.58 0.58 RG [] 0 d 0.35 w' : '0.55 0.58 0.62 RG [] 0 d 0.35 w');
       ops.push(
         clip && clip.length >= 3
           ? `${pathOps(clip)} h S`
@@ -2988,12 +3012,12 @@ function renderLayoutPage(
 
   // Page border & Title Block (a sheet with its own title block or Full page mode keeps no Desk2D outer frame)
   if (layout.pageMargin !== 'full' && (layout.showTitleBlock || !sheetHasOwnTitleArea(doc, layout))) {
-    ops.push(`${colorOps('#1f242e')} [] 0 d 1 w`);
+    ops.push(`${colorOps(achromatic ? '#000000' : '#1f242e')} [] 0 d 1 w`);
     ops.push(`${n(MARGIN_PT)} ${n(MARGIN_PT)} ${n(pageW - 2 * MARGIN_PT)} ${n(pageH - 2 * MARGIN_PT)} re S`);
   }
   if (layout.showTitleBlock) {
-    renderTitleBlock(ops, doc, layout, pageW, sheet, sheetCount, lang);
-    renderNestSheetSummaryLine(ops, doc, pageW, lang);
+    renderTitleBlock(ops, doc, layout, pageW, sheet, sheetCount, lang, achromatic);
+    renderNestSheetSummaryLine(ops, doc, pageW, lang, achromatic);
   }
 
   // Paper space entities are drawn in sheet millimetres, on top of everything

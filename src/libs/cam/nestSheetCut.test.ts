@@ -2,10 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { CadDocument, CadEntity, createBlankDocument, createId, makeBaseProps, translateEntity } from '@core/index';
 import { pt } from '@geom/index';
 import { writeDxf } from '@dxf/index';
+import { deserializeProject, serializeProject } from '@export/projectIO';
+import { generateWoodworkingCutList } from '@niche/nicheOps';
+import { tryHandleCamCommandInput, tryStartCamCommand } from '../../engine/camCommands';
+import { handleCommandPoint, startCommand } from '../../engine/commandRunner';
+import { nestSheetsOnlyDoc } from './nestExport';
 import { nestParts2D, buildSheetLocalExportDocument, type NestOptions } from './nestingEngine';
 import { resolveNestRemnant } from './nestRemnant';
-import { applyKerfToolpathPlan, exportDocumentToGcode, getContourDepths, planKerfToolpaths, simulateGcodeToolpath } from './camOps';
-import { cutExtent, extentOnSheet, sheetLocalCutDoc, splitCutByNestSheet } from './nestSheetCut';
+import { applyKerfToolpathPlan, checkNestGap, exportDocumentToGcode, getContourDepths, planKerfToolpaths, simulateGcodeToolpath } from './camOps';
+import { cutExtent, extentOnSheet, nestSheetNumbers, sheetLocalCutDoc, splitCutByNestSheet } from './nestSheetCut';
+import { inspectNestExport } from './nestExport';
 import { nestSheetsZipName, nestSheetSuffix } from './nestSheetFiles';
 
 // cam-plader-nulpunkt-01 (finder K2): CNC / CAM files of a nest, one per sheet, zeroed at the sheet's lower-left corner.
@@ -130,7 +136,100 @@ function dxfBox(dxf: string) {
 const gcodeOf = (doc: CadDocument, sheet: ReturnType<typeof splitCutByNestSheet>['sheets'][number], extra = {}) =>
   exportDocumentToGcode(sheetLocalCutDoc(doc, sheet.ids, sheet.origin), sheet.ids, { cutDepth: 3, depthById: getContourDepths(doc), ...extra });
 
+function expectSameCutsAfterSave(doc: CadDocument) {
+  const before = structuredClone(doc);
+  const cuts = (d: CadDocument) => splitCutByNestSheet(d, packedCutIds(d)).sheets.map((s) => {
+    const local = sheetLocalCutDoc(d, s.ids, s.origin);
+    return {
+      size: s.size,
+      cnc: readGcode(exportDocumentToGcode(local, s.ids, { units: d.settings.units === 'in' ? 'in' : 'mm', cutDepth: 3 }).gcode),
+      studio: readGcode(gcodeOf(d, s).gcode),
+      laser: dxfBox(writeDxf(local)),
+    };
+  });
+  const saved = deserializeProject(serializeProject(nestSheetsOnlyDoc(doc)));
+  expect(cuts(saved)).toEqual(cuts(doc));
+  expect(nestSheetsOnlyDoc(saved).entities).toEqual(saved.entities);
+  expect(doc).toEqual(before);
+  return saved;
+}
+
 describe('CNC / CAM after nesting: one file per sheet, zeroed at the sheet corner', () => {
+  it('MOVE and COPY of complete sheets keep a separate origin for each, even with no frames', () => {
+    for (const drawSheetFrames of [true, false]) {
+      let { nd } = nested({ drawSheetFrames });
+      for (const cmd of ['MOVE', 'COPY']) {
+        const selected = new Set(nd.entities.filter(e => e.nestCopy).map(e => e.id));
+        const start = startCommand(cmd, nd, selected).nextState!;
+        const base = handleCommandPoint(start, pt(0, 0), nd, 1).nextState!;
+        nd = handleCommandPoint(base, pt(0, 500), nd, 1).docPatch!(nd);
+      }
+      const sheets = splitCutByNestSheet(nd, packedCutIds(nd)).sheets;
+      expect(sheets.map(s => s.origin?.y)).toEqual([500, 500, 1000, 1000]);
+      for (const s of sheets) expect(readGcode(gcodeOf(nd, s).gcode).box.minY).toBeCloseTo(5, 2);
+      expectSameCutsAfterSave(nd);
+    }
+  });
+
+  it('three sheets at the origin have three outside cuts regardless of containment', () => {
+    let d = createBlankDocument('Three', 'mm');
+    for (const [i, w] of [180, 110, 60].entries()) {
+      const id = createId();
+      const x = 500 + i * 300;
+      d.entities.push({ ...makeBaseProps(d), type: 'polyline', id, closed: true,
+        vertices: [pt(x, 0), pt(x + w, 0), pt(x + w, w), pt(x, w)] });
+      d = nestParts2D(d, [id], { ...OPTS, sheetWidth: w + 100, sheetMargin: 10 + i * 10, origin: pt(0, 0) }).doc;
+    }
+    const ids = packedCutIds(d);
+    expect(ids.map(id => getContourDepths(d).get(id))).toEqual([0, 0, 0]);
+    expect(generateWoodworkingCutList(d, ids)).toMatchObject({ totalParts: 3, holeCount: 0 });
+    expectSameCutsAfterSave(d);
+  });
+
+  it('keeps a hole and a part inside it distinct from the surrounding remnant in CAM and CUTLIST', () => {
+    const doc = createBlankDocument('Frame', 'mm');
+    function square(id: string, x: number, y: number, side: number): CadEntity {
+      return { ...makeBaseProps(doc), id, type: 'polyline', closed: true,
+        vertices: [pt(x, y), pt(x + side, y), pt(x + side, y + side), pt(x, y + side)] };
+    }
+    doc.entities = [square('stock', 500, 100, 320), square('frame', 0, 0, 300), square('hole', 40, 40, 220), square('insert', 400, 0, 60)];
+    const remnant = resolveNestRemnant(doc, 'stock');
+    if (!remnant.ok) throw new Error('remnant');
+    const res = nestParts2D(doc, ['frame', 'hole', 'insert'], {
+      ...OPTS, sheetContour: remnant.contour, allowPartInHole: true,
+    });
+    expect(res.placements.some(p => p.nestedInHole)).toBe(true);
+    for (const d of [deserializeProject(serializeProject(res.doc)), nestSheetsOnlyDoc(res.doc)]) {
+      const ids = packedCutIds(d);
+      const depths = getContourDepths(d);
+      expect(ids.map(id => depths.get(id)).sort()).toEqual([0, 1, 2]);
+      expect(depths.has('stock')).toBe(false);
+      expect(generateWoodworkingCutList(d, ids)).toMatchObject({ totalParts: 2, holeCount: 1 });
+      expect(planKerfToolpaths(d, ids, 3).result).toMatchObject({ outerCompensated: 2, innerCompensated: 1 });
+      const state = tryStartCamCommand('DOGBONE', d, new Set(ids))!.nextState!;
+      const relieved = tryHandleCamCommandInput(state, '3', d)!.docPatch!(d);
+      expect(relieved.entities.filter(e => e.camDogbone).map(e => depths.get(e.id))).toEqual([1]);
+      expect(readGcode(exportDocumentToGcode(d, ids, { cutDepth: 3 }).gcode).labels)
+        .toEqual(['Outer Profile', 'Inner Cutout', 'Outer Profile']);
+    }
+  });
+
+  it('Sheets only separates overlapping sheets of different sizes and saves the new sheet corners', () => {
+    const { nd } = nested({ origin: pt(300, -70) });
+    const other = nested({ origin: pt(300, -70), sheetWidth: 450, sheetHeight: 500 }).nd;
+    const camera = { x: 680, y: 300, zoom: 2 };
+    const saved = expectSameCutsAfterSave({
+      ...nd, layouts: [], entities: [...nd.entities, ...other.entities], camera,
+      namedViews: [{ id: 'large', name: 'Large sheet', camera }],
+    });
+    const sheets = splitCutByNestSheet(saved, packedCutIds(saved)).sheets;
+    expect(sheets[0].origin).toEqual(pt(0, 0));
+    expect(sheets[2].origin!.x).toBeGreaterThan(sheets[1].origin!.x + 300);
+    expect(sheets[2].size).toEqual({ w: 450, h: 500 });
+    expect(saved.camera).toEqual({ x: sheets[2].origin!.x + 380, y: 370, zoom: 2 });
+    expect(saved.namedViews[0].camera).toEqual(saved.camera);
+  });
+
   it('facit: 2 sheets → 10 + 5 toolpaths, G21, the cut starts at the 5 mm margin and matches the nesting sheet DXF', () => {
     const { nd, res } = nested();
     expect(res.sheetsUsed).toBe(2);
@@ -181,6 +280,7 @@ describe('CNC / CAM after nesting: one file per sheet, zeroed at the sheet corne
   it('inches: G20 and inch coordinates from the sheet corner', () => {
     const k = 1 / 25.4;
     const { nd, res } = nested({}, 'in', k);
+    expectSameCutsAfterSave(nd);
     expect(res.sheetsUsed).toBe(2);
     const split = splitCutByNestSheet(nd, packedCutIds(nd));
     expect(split.sheets).toHaveLength(2);
@@ -242,6 +342,7 @@ describe('CNC / CAM after nesting: one file per sheet, zeroed at the sheet corne
     expect(nd.entities.filter((e) => e.nestCopy?.role === 'sheet' && e.nestCopy.sheet === 1 && e.type === 'polyline')).toHaveLength(1);
     const moved: CadDocument = { ...nd, entities: nd.entities.map((e) => (sheet2.has(e.id) ? { ...translateEntity(e, 100, 50), id: e.id } : e)) };
     const s = splitCutByNestSheet(moved, packedCutIds(moved)).sheets[1];
+    expectSameCutsAfterSave(moved);
     expect(s.origin).toEqual({ x: res.sheets[1].originX + 100, y: res.sheets[1].originY + 50 });
     const g = readGcode(gcodeOf(moved, s).gcode);
     expect(g.box.minX).toBeCloseTo(5, 2);
@@ -287,6 +388,7 @@ describe('CNC / CAM after nesting: one file per sheet, zeroed at the sheet corne
     if (!r.ok) throw new Error('remnant');
     const res = nestParts2D(doc, [part.id], { sheetWidth: 0, sheetHeight: 0, spacing: 4, quantities: { [part.id]: 5 }, sheetContour: r.contour });
     expect(res.placedCount).toBe(5);
+    expectSameCutsAfterSave(res.doc);
     const split = splitCutByNestSheet(res.doc, packedCutIds(res.doc));
     expect(split.sheets).toHaveLength(1);
     expect(split.sheets[0].origin).toEqual({ x: 100, y: 100 });
@@ -309,5 +411,125 @@ describe('CNC / CAM after nesting: one file per sheet, zeroed at the sheet corne
     // sheetLocalCutDoc without a corner keeps the drawing's coordinates
     const same = sheetLocalCutDoc(f.doc, f.ids, null);
     expect(same.entities).toEqual(f.doc.entities);
+  });
+
+  it('DRAWORDER BACK on a sheet-2 part never swaps sheet numbers, origins, inspectNestExport, checkNestGap, or G-code', () => {
+    const { nd, res } = nested();
+    const beforeSplit = splitCutByNestSheet(nd, packedCutIds(nd));
+    const beforeInfo = inspectNestExport(nd);
+    const beforeGcode0 = gcodeOf(nd, beforeSplit.sheets[0]).gcode;
+    const beforeGcode1 = gcodeOf(nd, beforeSplit.sheets[1]).gcode;
+
+    // Exact repro of order1.f2d: send one part from sheet 2 (sheet === 1) to the back (index 0).
+    const sheet2Idx = nd.entities.findIndex((e) => e.nestCopy?.role === 'part' && e.nestCopy.sheet === 1);
+    expect(sheet2Idx).toBeGreaterThan(0);
+    const reordered: CadDocument = {
+      ...nd,
+      entities: [nd.entities[sheet2Idx], ...nd.entities.slice(0, sheet2Idx), ...nd.entities.slice(sheet2Idx + 1)],
+    };
+
+    const afterSplit = splitCutByNestSheet(reordered, packedCutIds(reordered));
+    expect(afterSplit.sheets.map((s) => [s.sheet, s.ids.length, s.origin])).toEqual([
+      [0, 10, { x: res.sheets[0].originX, y: res.sheets[0].originY }],
+      [1, 5, { x: res.sheets[1].originX, y: res.sheets[1].originY }],
+    ]);
+    // Suffixes and Nesting Studio's own sheet export match 1-to-1.
+    expect(afterSplit.sheets.map((s) => nestSheetSuffix(s.sheet))).toEqual(['sheet_1', 'sheet_2']);
+    expect(buildSheetLocalExportDocument(reordered, res, 0)!.suffix).toBe('sheet_1');
+    expect(buildSheetLocalExportDocument(reordered, res, 1)!.suffix).toBe('sheet_2');
+    // inspectNestExport uses the exact same numbering and part counts per sheet.
+    expect(inspectNestExport(reordered).sheetParts).toEqual(beforeInfo.sheetParts);
+    expect(inspectNestExport(reordered).sheetParts).toEqual([
+      { sheet: 0, parts: 4 },
+      { sheet: 1, parts: 2 },
+    ]);
+    // Sheet 1 was untouched, so its G-code stays byte-for-byte identical.
+    expect(gcodeOf(reordered, afterSplit.sheets[0]).gcode).toBe(beforeGcode0);
+    // Sheet 2 still holds the exact same 5 toolpaths on sheet 2's corner.
+    expect(readGcode(gcodeOf(reordered, afterSplit.sheets[1]).gcode).paths).toBe(readGcode(beforeGcode1).paths);
+
+    // checkNestGap reports sheet 2 (1-based) even when a sheet-2 part sits at index 0.
+    // Spacing in OPTS is 5 mm; asking for need = 10 mm flags both sheets, and scoping to sheet 2 only must report [2].
+    const sheet2OnlyIds = afterSplit.sheets[1].ids;
+    expect(checkNestGap(reordered, sheet2OnlyIds, 50).sheets).toEqual([2]);
+  });
+
+  it('two NEST runs + moved sheet + DRAWORDER + copy + save/reopen keep stable sheet numbering across all consumers', () => {
+    const first = nested();
+    // Second run with distinct counts (1 plate + 1 disc => 1 sheet of 5 contours, placed further right).
+    const secondRes = nestParts2D(first.nd, first.ids, {
+      ...OPTS,
+      quantities: { [first.plate.id]: 1, [first.disc.id]: 1 },
+      origin: { x: 1400, y: 0 },
+    });
+    const combined = secondRes.doc;
+    const beforeSplit = splitCutByNestSheet(combined, packedCutIds(combined));
+    const beforeInfo = inspectNestExport(combined);
+    expect(beforeSplit.sheets.map((s) => [s.sheet, s.ids.length])).toEqual([
+      [0, 10],
+      [1, 5],
+      [2, 5],
+    ]);
+    expect(beforeInfo.sheetParts).toEqual([
+      { sheet: 0, parts: 4 },
+      { sheet: 1, parts: 2 },
+      { sheet: 2, parts: 2 },
+    ]);
+
+    const run1 = first.nd.entities.find((e) => e.nestCopy?.role === 'part')!.nestCopy!.run;
+    const run2 = secondRes.addedEntities.find((e) => e.nestCopy?.role === 'part')!.nestCopy!.run;
+    expect(run1).not.toBe(run2);
+
+    // 1) Move sheet 1 of run 1 far past run 2 (to x + 5000, y + 300).
+    const run1Sheet0Ids = new Set(
+      combined.entities.filter((e) => e.nestCopy?.run === run1 && e.nestCopy?.sheet === 0).map((e) => e.id),
+    );
+    let mutated: CadDocument = {
+      ...combined,
+      entities: combined.entities.map((e) => (run1Sheet0Ids.has(e.id) ? { ...translateEntity(e, 5000, 300), id: e.id } : e)),
+    };
+    // 2) Send a part from run 2 (sheet 3 overall) and a part from run 1 sheet 2 to the very back (DRAWORDER BACK).
+    const r2PartIdx = mutated.entities.findIndex((e) => e.nestCopy?.run === run2 && e.nestCopy?.role === 'part');
+    mutated = {
+      ...mutated,
+      entities: [mutated.entities[r2PartIdx], ...mutated.entities.slice(0, r2PartIdx), ...mutated.entities.slice(r2PartIdx + 1)],
+    };
+    const r1s1PartIdx = mutated.entities.findIndex((e) => e.nestCopy?.run === run1 && e.nestCopy?.sheet === 1 && e.nestCopy?.role === 'part');
+    mutated = {
+      ...mutated,
+      entities: [mutated.entities[r1s1PartIdx], ...mutated.entities.slice(0, r1s1PartIdx), ...mutated.entities.slice(r1s1PartIdx + 1)],
+    };
+    // 3) Save & reopen (.f2d JSON round-trip).
+    const reopened = JSON.parse(JSON.stringify(mutated)) as CadDocument;
+
+    const afterSplit = splitCutByNestSheet(reopened, packedCutIds(reopened));
+    expect(afterSplit.sheets.map((s) => [s.sheet, s.ids.length])).toEqual([
+      [0, 10],
+      [1, 5],
+      [2, 5],
+    ]);
+    expect(afterSplit.sheets[0].origin).toEqual({
+      x: first.res.sheets[0].originX + 5000,
+      y: first.res.sheets[0].originY + 300,
+    });
+    expect(afterSplit.sheets[1].origin).toEqual({ x: first.res.sheets[1].originX, y: first.res.sheets[1].originY });
+    expect(afterSplit.sheets[2].origin).toEqual({ x: secondRes.sheets[0].originX, y: secondRes.sheets[0].originY });
+    expect(inspectNestExport(reopened).sheetParts).toEqual(beforeInfo.sheetParts);
+    // Run 2's sheet is still sheet 3 (1-based) in checkNestGap.
+    expect(checkNestGap(reopened, afterSplit.sheets[2].ids, 50).sheets).toEqual([3]);
+
+    // Base-36 counter rollover within the same millisecond ("z" = 35 before "10" = 36).
+    const synthetic = createBlankDocument('Rollover');
+    const b = makeBaseProps(synthetic);
+    synthetic.entities = [
+      { ...b, id: 'p2', type: 'circle', center: pt(10, 10), radius: 5, nestCopy: { run: 'e_my3mt2d6_10', role: 'part', sheet: 0 } },
+      { ...b, id: 'p1b', type: 'circle', center: pt(20, 10), radius: 5, nestCopy: { run: 'e_my3mt2d6_z', role: 'part', sheet: 1 } },
+      { ...b, id: 'p1a', type: 'circle', center: pt(30, 10), radius: 5, nestCopy: { run: 'e_my3mt2d6_z', role: 'part', sheet: 0 } },
+    ];
+    expect([...nestSheetNumbers(synthetic).entries()]).toEqual([
+      ['e_my3mt2d6_z:0', 0],
+      ['e_my3mt2d6_z:1', 1],
+      ['e_my3mt2d6_10:0', 2],
+    ]);
   });
 });

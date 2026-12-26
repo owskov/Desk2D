@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
-  bindXrefGroup, computeDimensionGeometry, createBlankDocument, createXrefWithLinetypes, fitIncomingTableNames,
+  bindXrefGroup, copyNestedBlockEntity, computeDimensionGeometry, createBlankDocument, createXrefWithLinetypes, fitIncomingTableNames,
   applyUnitChange, makeBaseProps, matchUnitNotice, reloadXrefEntity, resolveDimStyle, scaleEntity, switchDocumentUnits,
   type CadDocument, type CadUnit, type DimensionEntity,
 } from '@core/index';
 import { collectCopyTables, addPastedTables } from '@core/pasteTables';
 import { clipboardUnitsOf, planPasteUnits, scalePayloadForUnits } from '@core/pasteUnits';
 import { parseDwg, writeDwgR2000 } from '@dwg/index';
+import { serializeDrawingDwg } from './drawingDwg';
 import { parseDxf } from '@dxf/parser';
 import { writeDxf } from '@dxf/writer';
 import { deserializeProject, serializeProject } from './projectIO';
@@ -246,4 +247,83 @@ it('scales leaders, tables and the viewport camera without moving paper or chang
   expect(moved.entities[2]).toMatchObject({ colWidths: [expect.closeTo(1)], rowHeights: [expect.closeTo(0.5)], textHeight: expect.closeTo(0.1) });
   expect(moved.layouts[0].viewports![0]).toMatchObject({ x: 10, y: 20, scale: 2, camera: { x: expect.closeTo(1), zoom: expect.closeTo(25.4) } });
   expect(moved.settings.annotativeScale).toBe(2);
+});
+
+// A 4 in reference edge and a right angle share a style. Only the linear tolerance changes units.
+function sample(unit: 'mm' | 'in') {
+  const d = createBlankDocument('Part', unit);
+  const mm = unit === 'in' ? 25.4 : 1;
+  const length = 101.6 / mm;
+  const style = {
+    ...d.dimStyle, name: 'Detail', precision: 3, unitSuffix: unit, altUnits: true,
+    altScale: unit === 'in' ? 25.4 : 1 / 25.4, altPrecision: 4, altSuffix: unit === 'in' ? 'mm' : 'in',
+    toleranceMode: 'symmetrical' as const, toleranceUpper: 0.254 / mm,
+  };
+  d.dimStyles = [d.dimStyle, style];
+  d.entities = [
+    { ...makeBaseProps(d), type: 'line', p1: zero, p2: { x: length, y: 0 } },
+    { ...dimension(d, length), styleName: style.name, textPos: { x: length / 2, y: -length / 4 } },
+    { ...dimension(d, length), styleName: style.name, dimType: 'angular', p3: { x: 0, y: length },
+      styleOverrides: { toleranceUpper: 0.25, angularPrecision: 2 } },
+  ];
+  return d;
+}
+
+async function verifyDimensions(doc: CadDocument, expected: string) {
+  const f2d = serializeProject(doc);
+  const dxf = writeDxf(doc, { xrefsAsBlocks: true });
+  const dwg = serializeDrawingDwg(doc).bytes;
+  const angle = '90.00° ±0.25°';
+  const mm = { in: 25.4, mm: 1, cm: 10, m: 1000, ft: 304.8 }[doc.settings.units];
+  for (const [type, opened] of [
+    ['F2D', deserializeProject(f2d)], ['DXF', parseDxf(dxf)], ['DWG', (await parseDwg(dwg, 'part.dwg')).doc],
+  ] as const) {
+    const ref = opened.entities[0];
+    const entities = ref.type === 'xref' ? ref.entities.map(e => copyNestedBlockEntity(ref, e.id, opened)) : opened.entities;
+    const edge = entities.find(e => e?.type === 'line');
+    const dims = entities.filter((e): e is DimensionEntity => e?.type === 'dimension');
+    const linear = dims.find(e => e.dimType !== 'angular')!;
+    const angular = dims.find(e => e.dimType === 'angular')!;
+    const value = computeDimensionGeometry(linear, opened);
+    const degrees = computeDimensionGeometry(angular, opened);
+    expect(opened.settings.units, type).toBe(doc.settings.units);
+    // DXF rounds the Xref's reciprocal inch scale to nine decimal places.
+    const digits = type === 'DXF' && ref.type === 'xref' ? 5 : 7;
+    expect(edge?.type === 'line' && (edge.p2.x - edge.p1.x) * mm, type).toBeCloseTo(101.6, digits);
+    expect(value.value * mm, type).toBeCloseTo(101.6, digits);
+    expect(resolveDimStyle(linear, opened).toleranceUpper! * mm, type).toBeCloseTo(0.254, 7);
+    expect(value.label, type).toBe(expected);
+    expect(degrees.value, type).toBeCloseTo(90, 7);
+    expect(degrees.label, type).toBe(angle);
+  }
+  const text = printed(doc).join(' ').replace(/\\([0-7]{3})/g, (_, octal) => String.fromCharCode(parseInt(octal, 8)));
+  expect(text).toContain(expected);
+  expect(text).toContain(angle);
+}
+
+it.each([
+  ['mm', 'in', '4.0000 in ±0.0100 [101.600 mm]'],
+  ['in', 'mm', '101.6000 mm ±0.2540 [4.000 in]'],
+  ['in', 'cm', '10.16 cm ±0.0254 [101.6000 mm]'],
+  ['in', 'm', '0.10 m ±0.000254 [101.6000 mm]'],
+] as const)('saves pasted and reloaded dimensions from %s to %s', async (from, to, expected) => {
+  const src = sample(from);
+  const host = createBlankDocument('Host', to);
+  await verifyDimensions(paste(src, host), expected);
+  const factor = planPasteUnits(clipboardUnitsOf(src.settings), host.settings).factor;
+  const { xref } = createXrefWithLinetypes(host, createBlankDocument('Empty', from), 'part.f2d', zero, factor);
+  host.entities = [xref];
+  // Xref snapshots carry the suffix as DIMPOST, after the tolerance.
+  const xrefText = expected.replace(/ ([a-z]+) (±[\d.]+)/, ' $2 $1');
+  await verifyDimensions(reloadXrefEntity(host, xref.id, src), xrefText);
+});
+
+it('saves the same lengths and degrees on both legs of a unit switch', async () => {
+  const src = sample('mm');
+  const style = src.dimStyles!.at(-1)!;
+  style.altScale = 0.1;
+  style.altSuffix = 'cm';
+  const switched = switchDocumentUnits(src, 'in').doc;
+  await verifyDimensions(switched, '4.00000 in ±0.01000 [10.1600 cm]');
+  await verifyDimensions(switchDocumentUnits(reopen(switched), 'mm').doc, '101.600 mm ±0.254 [10.1600 cm]');
 });

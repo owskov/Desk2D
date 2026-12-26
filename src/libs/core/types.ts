@@ -424,11 +424,15 @@ export interface NestCopyTag {
   sheet?: number;
   /** Part only: human-readable part name (marking text, block name, or label) for sheet summaries and PDFs. */
   partName?: string;
+  /** Optional material/layer group name when nested per material (nesting-materialer-01). */
+  material?: string;
   /**
    * Part only: that sheet's lower-left corner and size in the drawing when it was nested, so CNC / CAM Studio can zero
    * each sheet's file at its corner also without a sheet frame (remnants, frames switched off).
    */
   sheetBox?: { x: number; y: number; w: number; h: number };
+  /** Existing stock boundary and cut-outs used by this remnant nest. Never cut them again. */
+  remnantIds?: readonly string[];
   /**
    * Part only: a marking that travels with the packed part (engraving, bend line, its text) on its own layer. It is
    * never cut: CNC / CAM Studio, G-code and the cut-path check leave it out (nesting-bukkelinjer-02).
@@ -454,7 +458,8 @@ export interface BaseEntity {
   linetype: LinetypeName;
   /** The file's own linetype name (upper case) when it differs from `linetype`; see `settings.linetypePatterns`. */
   linetypeName?: string;
-  lineweight: number; // -1 = BYLAYER, otherwise mm
+  /** mm, or -1 ByLayer, -2 ByBlock (the block copy's lineweight), -3 Default (0.25 mm). See `resolveEntityLineweight`. */
+  lineweight: number;
   ltscale: number;
   visible?: boolean;
   groupId?: string;
@@ -673,6 +678,8 @@ export interface HatchEntity extends BaseEntity {
   solidOpacity?: number;
   /** Associative boundary source entity IDs (null/empty entries preserve loop index alignment for unmatched loops) */
   associativeIds?: (string | null)[];
+  /** Composite boundary source entity ID groups per loop (for loops traced from multiple loose pieces such as half-arcs). */
+  associativeLoopGroups?: (string[] | null)[];
   /** Source loops and their original hole ownership when the displayed loops need clipping. */
   associativeBoundary?: AssociativeFillBoundary;
   /** Exact area of each loop whose points sample arcs (null = the points are the outline). */
@@ -697,6 +704,8 @@ export interface GradientEntity extends BaseEntity {
   opacity?: number;
   /** Associative boundary source entity IDs per loop (null = loop traced from loose segments), shared with HATCH. */
   associativeIds?: (string | null)[];
+  /** Composite boundary source entity ID groups per loop, shared with HATCH. */
+  associativeLoopGroups?: (string[] | null)[];
   associativeBoundary?: AssociativeFillBoundary;
   /** Exact area of each loop whose points sample arcs, shared with HATCH. */
   exactLoops?: (ExactLoopArea | null)[];
@@ -776,6 +785,8 @@ export interface DimensionAssocRef {
 export interface DimensionEntity extends BaseEntity {
   type: 'dimension';
   dimType: DimensionKind;
+  /** A dimension taken from paper space into a block keeps its paper-only measurement until exploded. */
+  blockPaperSpace?: boolean;
   p1: Point2D; // linear/aligned start, angular vertex, circle/arc center
   p2: Point2D; // linear/aligned end, angular ray1 point, circle rim / arc start
   p3?: Point2D; // angular ray2 point, arcLength end point
@@ -1047,6 +1058,8 @@ export interface MLineEntity extends BaseEntity {
   caps: boolean;
   /** Smart wall openings auto-cut by door/window inserts (FR-042) */
   openings?: MLineOpening[];
+  /** Explicit endpoint contacts, stored on both walls. Paths remain editable. */
+  joints?: { branch: string; host: string; end: 0 | 1; segment: number }[];
 }
 
 export interface ImageEntity extends BaseEntity {
@@ -1079,6 +1092,8 @@ export interface LayerSymbologyOverride {
   color?: string;
   linetype?: Exclude<LinetypeName, 'BYLAYER'>;
   lineweight?: number;
+  /** Per-viewport layer transparency override (0..0.9). */
+  transparency?: number;
   visible?: boolean;
   /** xref-lag-i-laglisten-01: an Xref layer frozen in this drawing (`x|A`), or in one viewport. */
   frozen?: boolean;
@@ -1248,6 +1263,13 @@ export interface BlockDefinition {
   designatorPrefix?: string;
   /** Local Y of the wall centreline for door/window blocks (WALLOPENING centres this line in the wall). Default 0. */
   wallCenterY?: number;
+  /**
+   * The unit the definition's numbers are in, when Desk2D knows it is not simply the drawing's: standard parts and
+   * library symbols are drawn in mm in every drawing and inserted with a unit scale (indsaet-tommer-rest-01). INSERT
+   * proposes that scale, and Paste and UNITSWITCH keep the numbers and change the scale of the copies instead.
+   * Missing: the drawing's own unit, as before.
+   */
+  units?: CadUnit;
 }
 
 export type GeometricConstraintKind =
@@ -1428,6 +1450,8 @@ export interface CadDocument {
   textStyles?: TextStyle[];
   currentTextStyle?: string;
   layerStates?: LayerState[];
+  /** Transient snapshot before LAYISO; follows layer renames/deletes/binds and is restored by LAYUNISO and Undo. Not saved. */
+  preIsolateLayers?: Layer[];
   groups?: Record<string, GroupInfo>;
   constraints?: ParametricConstraint[];
   parameters?: UserParameter[];
@@ -1621,7 +1645,9 @@ export function createDefaultSettings(units: CadUnit = 'mm'): DrawingSettings {
     polygonSides: 6,
     donutInner: isIn ? 0.25 : Number((10 * s).toFixed(4)),
     donutOuter: isIn ? 0.5 : Number((20 * s).toFixed(4)),
-    mlineWidth: isIn ? 0.5 : Number((20 * s).toFixed(4)),
+    // SLOT previously borrowed the initial MLINE width. Keep its own default independent.
+    slotWidth: isIn ? 0.5 : Number((20 * s).toFixed(4)),
+    mlineWidth: isIn ? 6 : isFt ? 0.5 : isCm ? 15 : isM ? 0.15 : 150,
     mlineJustification: 'zero',
     wipeoutFrame: true,
   };
@@ -1714,7 +1740,6 @@ export function createLegacyImportDimStyle(units: CadUnit = 'mm'): DimStyle {
     lineColor: 'BYLAYER',
   };
 }
-
 export function createDefaultDimStyle(units: CadUnit = 'mm'): DimStyle {
   if (units === 'in') {
     return {

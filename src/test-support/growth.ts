@@ -2,10 +2,22 @@
 //
 // A fixed millisecond limit fails whenever other processes compete for the processor, even when the code is
 // unchanged. A growth check instead runs the same operation at a small and a big input size, interleaved so both
-// share the same load, and compares the FASTEST run at each size (or, if lower, the median ratio within the pairs).
-// Load slows both sizes alike, so the ratio barely moves on a busy PC. A regression to a higher complexity class still raises it: with sizes `k` times apart,
-// linear code gives about k, n log n a little more and quadratic code about k². The default limit k^1.5 lies
-// halfway (on a log scale) between linear and quadratic: 8 for k = 4.
+// share the same load, and holds the ratio of the two costs against a limit. A regression to a higher complexity
+// class raises it: with sizes `k` times apart, linear code gives about k, n log n a little more and quadratic code
+// about k². The default limit k^1.5 lies halfway (on a log scale) between linear and quadratic: 8 for k = 4.
+//
+// The clock (tidsproever-belastning-01): in Node every sample is timed in CPU time of this thread
+// (`process.threadCpuUsage`), not wall time. Time the thread spends waiting while other processes run is not counted,
+// so a busy PC no longer lands in one sample and not the other. On Windows that clock advances in scheduler ticks of
+// about 15.6 ms, so a sample spans at least GROWTH_CPU_TICKS_PER_SAMPLE ticks. With that clock the ratio is the median
+// of the ratios within the pairs (the two samples of a pair are taken back to back). Load no longer has to be filtered
+// out by taking the fastest sample, and the fastest sample is what broke: V8 (Node 24) can run a hot loop ~10x slower
+// for hundreds of calls before it switches to its fastest code, and longer on a busy PC, where its compiler threads
+// wait. When the switch fell between the small and the big sample of the last pair, the fastest small sample and the
+// fastest big sample came from different code, and the ratio was off by that factor in either direction. Both
+// samples of a pair run the same code except in the one pair the switch falls in, which cannot move the median.
+// Where no CPU clock exists (a browser) the wall clock is used with the statistics described at `ratioOf`.
+// Where the work can be counted instead of timed, prefer `expectWorkGrowth` in ./workCount, which no load can move.
 //
 // What a growth check does not catch: a constant-factor slowdown that keeps the complexity (for example 2x slower
 // everywhere). Such a change shows in the `[growth]` log line, which still prints both absolute times.
@@ -64,6 +76,49 @@ const MUTANT = (globalThis as { process?: { env?: Record<string, string | undefi
 
 const fmt = (s: GrowthSamples): string => `[${s.times.map((t) => t.toFixed(1)).join(', ')}]`;
 
+type CpuUsage = () => { user: number; system: number };
+const nodeProcess = (globalThis as { process?: { threadCpuUsage?: CpuUsage; cpuUsage?: CpuUsage } }).process;
+const cpuUsage: CpuUsage | undefined =
+  typeof nodeProcess?.threadCpuUsage === 'function'
+    ? () => nodeProcess.threadCpuUsage!()
+    : typeof nodeProcess?.cpuUsage === 'function'
+      ? () => nodeProcess.cpuUsage!()
+      : undefined;
+
+export interface GrowthClock {
+  /** 'thread-cpu': CPU time of this thread; 'process-cpu': of the whole process; 'wall': elapsed time. */
+  kind: 'thread-cpu' | 'process-cpu' | 'wall';
+  /** Current reading in ms. */
+  now: () => number;
+  /** Smallest step the clock advances by, in ms (about 15.6 for CPU time on Windows, microseconds elsewhere). */
+  tickMs: number;
+}
+
+/** A timed sample spans at least this many clock ticks, so its rounding to whole ticks stays small. */
+export const GROWTH_CPU_TICKS_PER_SAMPLE = 4;
+
+let clock: GrowthClock | undefined;
+/** The clock every growth check times with. Measured once: its step size decides the shortest useful sample. */
+export function growthClock(): GrowthClock {
+  if (clock) return clock;
+  if (!cpuUsage) return (clock = { kind: 'wall', now: () => performance.now(), tickMs: 0.001 });
+  const now = (): number => {
+    const u = cpuUsage();
+    return (u.user + u.system) / 1000;
+  };
+  // Busy-wait for two steps of the clock and take the larger: one wait costs at most two ticks (about 31 ms on Windows).
+  const step = (): number => {
+    const t0 = now();
+    const until = performance.now() + 200;
+    let t = t0;
+    while (t === t0 && performance.now() < until) t = now();
+    return t - t0;
+  };
+  step();
+  const tickMs = Math.max(0.001, step(), step());
+  return (clock = { kind: nodeProcess?.threadCpuUsage ? 'thread-cpu' : 'process-cpu', now, tickMs });
+}
+
 /** One timed operation: `prepare` runs untimed before every run, `measure` is timed. */
 interface TimedOp<T, R> {
   prepare: () => T;
@@ -105,13 +160,15 @@ function timePair<A, B>(
   minSampleMs: number,
   equalize: boolean,
 ): PairResult {
+  const { now, tickMs, kind } = growthClock();
+  const cpuClock = kind !== 'wall';
   const sample = <T>(op: TimedOp<T, unknown>, reps: number): number => {
     const runs = reps * op.factor;
     const inputs: T[] = [];
     for (let i = 0; i < runs; i++) inputs.push(op.prepare());
-    const t0 = performance.now();
+    const t0 = now();
     for (let i = 0; i < runs; i++) op.measure(inputs[i]);
-    return performance.now() - t0;
+    return now() - t0;
   };
   // Batch size per side: double the runs until one sample takes minSampleMs. This first estimate of the time per run
   // can be far too high on a busy PC (one interrupted sample), so with `equalize` the batch sizes are set again before
@@ -120,10 +177,12 @@ function timePair<A, B>(
     let reps = 1;
     let t = sample(op, 1);
     while (t < minSampleMs && reps < MAX_REPS) {
-      reps = Math.min(MAX_REPS, Math.max(reps * 2, Math.ceil((reps * minSampleMs) / Math.max(t, 0.01))));
+      // Below two clock steps a reading says too little to extrapolate from (on a coarse clock it is often 0).
+      const grow = t < 2 * tickMs ? reps * 4 : Math.ceil((reps * minSampleMs) / Math.max(t, 0.01));
+      reps = Math.min(MAX_REPS, Math.max(reps * 2, grow));
       t = sample(op, reps);
     }
-    return { reps, perRun: Math.max(t, 0.001) / reps };
+    return { reps, perRun: Math.max(t, tickMs / 2, 0.001) / reps };
   };
   const eTop = estimate(top);
   const eBottom = estimate(bottom);
@@ -143,9 +202,12 @@ function timePair<A, B>(
     small.reps = Math.min(fit(small.best), maxUsefulSmallReps);
   };
   const take = <T>(into: GrowthSamples, op: TimedOp<T, unknown>): void => {
-    const perRunMs = sample(op, into.reps) / into.reps;
+    const ms = sample(op, into.reps);
+    const perRunMs = ms / into.reps;
     into.times.push(perRunMs);
-    into.best = Math.min(into.best, perRunMs);
+    // A reading under one clock step says too little about the cost per run to size the next batch from (a coarse
+    // CPU clock can read 0, which sized the batch to MAX_REPS).
+    if (ms >= tickMs) into.best = Math.min(into.best, perRunMs);
   };
   // Growth checks (equalized windows) use two estimates of the same ratio, and the lower one counts: fastest against
   // fastest, and, from GROWTH_USUAL_PAIRS pairs on, the median of the ratios within each pair (the two samples of a
@@ -154,15 +216,24 @@ function timePair<A, B>(
   // big size, so it raises both. The median of fewer pairs is too noisy to count (it hid a quadratic mutant once).
   // Cheaper-than checks use fastest against fastest only: there the costly side times the longer window, so load
   // already pushes the ratio down, and a noisy costly sample would pull the median down further and hide a regression.
-  // The 0.05 ms floor keeps timer jitter on a near-zero run from inflating the ratio.
+  // The 0.05 ms timer-jitter floor applies to the timed sample window (shared across `small.reps` runs), so per-run
+  // jitter scales down with `small.reps`. Keeping the floor unscaled clamped sub-0.05 ms operations up to 0.05 ms even
+  // when batched into a >= 15 ms window, hiding quadratic mutants on fast cache-resident inputs.
+  // The floor is also never under one step of the clock: a coarse CPU clock can read 0 for a short sample.
+  // With the CPU clock (see the top of this file) the ratio is the median of the pair ratios from the first pair on,
+  // for growth and cheaper-than checks alike: no load is in any sample, so neither needs the fastest sample.
   const ratioOf = (): number => {
+    const floor = Math.max(0.05, tickMs) / Math.max(1, small.reps);
+    const pairMedian = (): number => {
+      const pairRatios = big.times.map((t, i) => t / Math.max(small.times[i], floor)).sort((x, y) => x - y);
+      const mid = pairRatios.length >> 1;
+      return pairRatios.length % 2 ? pairRatios[mid] : (pairRatios[mid - 1] + pairRatios[mid]) / 2;
+    };
+    if (cpuClock) return pairMedian();
     const fastest = (s: GrowthSamples): number => Math.min(...s.times);
-    const bestRatio = fastest(big) / Math.max(fastest(small), 0.05);
+    const bestRatio = fastest(big) / Math.max(fastest(small), floor);
     if (!equalize || big.times.length < GROWTH_USUAL_PAIRS) return bestRatio;
-    const pairRatios = big.times.map((t, i) => t / Math.max(small.times[i], 0.05)).sort((x, y) => x - y);
-    const mid = pairRatios.length >> 1;
-    const median = pairRatios.length % 2 ? pairRatios[mid] : (pairRatios[mid - 1] + pairRatios[mid]) / 2;
-    return Math.min(bestRatio, median);
+    return Math.min(bestRatio, pairMedian());
   };
   const elapsed = (): number => performance.now() - started;
   let pairs = 0;
@@ -188,6 +259,12 @@ function timePair<A, B>(
   return { ratio: ratioOf(), small, big };
 }
 
+/** The shortest timed sample: the caller's (default 15 ms), and never under GROWTH_CPU_TICKS_PER_SAMPLE clock steps. */
+const sampleWindowMs = (requested: number | undefined): number => {
+  const { kind, tickMs } = growthClock();
+  return Math.max(requested ?? 15, kind === 'wall' ? 0 : GROWTH_CPU_TICKS_PER_SAMPLE * tickMs);
+};
+
 export function measureGrowth<T, R>(check: GrowthCheck<T, R>): GrowthResult<R> {
   const [nSmall, nBig] = check.sizes;
   if (!(nBig > nSmall && nSmall > 0)) throw new Error(`growth check ${check.label}: sizes must be 0 < small < big`);
@@ -203,7 +280,7 @@ export function measureGrowth<T, R>(check: GrowthCheck<T, R>): GrowthResult<R> {
   check.check?.(resultSmall, nSmall);
   check.check?.(resultBig, nBig);
 
-  const minSampleMs = check.minSampleMs ?? 15;
+  const minSampleMs = sampleWindowMs(check.minSampleMs);
   // Fast operations (< minSampleMs) can still sit in Ignition/Maglev (or mid-reopt after earlier tests in the same
   // file deoptimized shared helpers) after a single warm-up call. Warm both sizes equally for a short untimed window
   // so estimate() and pair 0 measure steady-state JIT code on both sides.
@@ -246,13 +323,13 @@ export function expectCheaperThan<A, B>(check: CheaperCheck<A, B>): PairResult {
     { prepare: check.cheap.prepare, measure: check.cheap.measure, factor: 1 },
     { prepare: check.costly.prepare, measure: check.costly.measure, factor: 1 },
     check.maxRatio,
-    check.minSampleMs ?? 15,
+    sampleWindowMs(check.minSampleMs),
     // Not equalized: the costly side times the longer window, so load pushes this ratio down rather than up, and
     // stretching the cheap side to the costly side's window would only add time.
     false,
   );
   const detail =
-    `${check.label} t(${check.cheap.name})=${r.big.best.toFixed(2)} ms t(${check.costly.name})=${r.small.best.toFixed(2)} ms ` +
+    `${check.label} [${growthClock().kind}] t(${check.cheap.name})=${r.big.best.toFixed(2)} ms t(${check.costly.name})=${r.small.best.toFixed(2)} ms ` +
     `ratio=${r.ratio.toFixed(3)} limit=${check.maxRatio} reps=${r.big.reps}/${r.small.reps} ` +
     `runs(${check.cheap.name})=${fmt(r.big)} runs(${check.costly.name})=${fmt(r.small)}`;
   console.info(`[growth] ${detail}`);
@@ -263,7 +340,7 @@ export function expectCheaperThan<A, B>(check: CheaperCheck<A, B>): PairResult {
 export function describeGrowth(label: string, sizes: readonly [number, number], r: GrowthResult<unknown>): string {
   const [nSmall, nBig] = sizes;
   return (
-    `${label}${MUTANT ? ` [mutant ${MUTANT}]` : ''} t(${nSmall})=${r.small.best.toFixed(2)} ms ` +
+    `${label}${MUTANT ? ` [mutant ${MUTANT}]` : ''} [${growthClock().kind}] t(${nSmall})=${r.small.best.toFixed(2)} ms ` +
     `t(${nBig})=${r.big.best.toFixed(2)} ms ratio=${r.ratio.toFixed(2)} limit=${r.maxRatio.toFixed(2)} ` +
     `reps=${r.small.reps}/${r.big.reps} runs${nSmall}=${fmt(r.small)} runs${nBig}=${fmt(r.big)}`
   );

@@ -125,7 +125,9 @@ it.each([false, true])('XRELOAD preserves converted dashes through repeat reload
   const { xref, patterns } = createXrefWithLinetypes(host, src, 'part.f2d', zero, 25.4);
   host.entities = [xref];
   host.settings.linetypePatterns = { ...host.settings.linetypePatterns, ...patterns };
-  const expected = [[25.4, 12.7]];
+  // The block doubles the line's length, not the 0.5 in dash or the 0.25 in gap.
+  const expected = [[12.7, 6.35]];
+  expect(printed(src)).toEqual(expected);
   expect(printed(host)).toEqual(expected);
   let doc = host;
   for (let i = 0; i < 2; i++) {

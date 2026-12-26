@@ -274,6 +274,10 @@ export const camKerfLayerHintText = (layer: string, lang: AppLanguage) =>
 export const camReapplyForBitText = (dia: number, units: string, lang: AppLanguage) =>
   f('Re-apply step 3 for the Ø{v0} {v1} bit', { v0: dia, v1: units }, lang);
 
+/** One click in step 3: make the out-of-date toolpaths again for the cutter chosen now. */
+export const camReapplyForKerfText = (kerf: number, units: string, lang: AppLanguage) =>
+  f('Make the toolpaths again for {v0} {v1}', { v0: kerf, v1: units }, lang);
+
 export const camNoKerfOnTheLineText = (onTheLine: string, lang: AppLanguage) =>
   f('No kerf toolpaths: the bit would {v0}.', { v0: onTheLine }, lang);
 
@@ -425,6 +429,69 @@ export const camHoleFileReadyText = (n: number, bit: number, otherBit: number, u
   return kerfLayer === null ? ready : `${ready} ${f('Kerf toolpaths for this bit are made on layer {v0}.', { v0: kerfLayer }, lang)}`;
 };
 
+/** Export-time safety net: clear 13-language reason when a sheet-zeroed export is blocked before download. */
+export const camSheetSafetyBlockedText = (
+  issues: readonly {
+    sheet: number;
+    reason: 'unsafe-origin' | 'outside-sheet';
+    size?: { w: number; h: number };
+    extent?: { minX: number; minY: number; maxX: number; maxY: number };
+  }[],
+  units: string,
+  lang: AppLanguage,
+): string => {
+  const fmt = (v: number) => Number(v.toFixed(3));
+  return issues
+    .map((issue) => {
+      if (issue.reason === 'unsafe-origin') {
+        return issue.sheet > 0
+          ? f('Export blocked: Sheet {v0} has an uncertain origin (parts were moved, copied, or scaled without a sheet frame). The file was not saved.', { v0: issue.sheet }, lang)
+          : f('Export blocked: the sheet origin is uncertain. The file was not saved.', {}, lang);
+      }
+      const w = fmt(issue.size?.w ?? 0);
+      const h = fmt(issue.size?.h ?? 0);
+      const x0 = fmt(issue.extent?.minX ?? 0);
+      const x1 = fmt(issue.extent?.maxX ?? 0);
+      const y0 = fmt(issue.extent?.minY ?? 0);
+      const y1 = fmt(issue.extent?.maxY ?? 0);
+      return issue.sheet > 0
+        ? f('Export blocked: Sheet {v0} reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). The file was not saved.', {
+            v0: issue.sheet, v1: w, v2: h, v3: units, v4: x0, v5: x1, v6: y0, v7: y1,
+          }, lang)
+        : f('Export blocked: the cut reaches outside the sheets ({v0} × {v1} {v2}, X {v3} to {v4}, Y {v5} to {v6}). The file was not saved.', {
+            v0: w, v1: h, v2: units, v3: x0, v4: x1, v5: y0, v6: y1,
+          }, lang);
+    })
+    .join(' ');
+};
+
+/** The single recovery action offered when sheet-zeroed export is blocked. */
+export const camUseDrawingCoordsButtonText = (lang: AppLanguage) =>
+  f("Use the drawing's own coordinates", {}, lang);
+
+/** Confirmation note when the user chose to export in the drawing's own coordinates after a sheet-origin block. */
+export const camUsedDrawingCoordsText = (lang: AppLanguage) =>
+  f("Exported using the drawing's own coordinates.", {}, lang);
+
+/** Explanation when selected/drawing blocks prevent direct CNC cutting. */
+export const camSkippedBlocksText = (n: number, lang: AppLanguage) => n === 1
+  ? f('1 block cannot be cut directly — explode it (EXPLODE) or select loose outlines.', {}, lang)
+  : f('{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.', { v0: n }, lang);
+
+/** Per-layer count of marking / engraving objects left out of a CNC cut. */
+export const camSkippedMarkingLayerText = (n: number, layer: string, lang: AppLanguage) => n === 1
+  ? f('1 marking object on layer {v1} is left out', { v1: layer }, lang)
+  : f('{v0} marking objects on layer {v1} are left out', { v0: n, v1: layer }, lang);
+
+/** Combined explanation for marking / engraving layers left out unless selected alone. */
+export const camSkippedMarkingNoteText = (layers: readonly { layer: string; count: number }[], lang: AppLanguage) =>
+  f('{v0} (select only marking to cut it).', {
+    v0: layers.map((r) => camSkippedMarkingLayerText(r.count, r.layer, lang)).join(', '),
+  }, lang);
+/** cnc-tekst-udeladt: selected TEXT / MTEXT on a marking layer is never cut — say so, and how it becomes lines. */
+export const camSkippedMarkingTextText = (n: number, lang: AppLanguage) => n === 1
+  ? f('1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).', {}, lang)
+  : f('{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).', { v0: n }, lang);
 // cnc-standardvaerktoej-01 (A1): visible bit, depth, sheet-thickness comparison and pre-export confirmation.
 
 const camPassLabel = (passes: number, lang: AppLanguage) =>

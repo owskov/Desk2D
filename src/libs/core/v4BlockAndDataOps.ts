@@ -8,6 +8,7 @@ import {
   DimensionEntity,
   DynamicBlockParam,
   EntityType,
+  HatchEntity,
   InsertEntity,
   Layer,
   LayerSymbologyOverride,
@@ -16,7 +17,7 @@ import {
   XrefEntity,
 } from './types';
 import { tableNameKey } from './tableNames';
-import { scaleEntityForUnits } from './pasteUnits';
+import { scaleBaseUnitMeta, scaleEntityForUnits } from './pasteUnits';
 import { switchDimensionOverrides, switchDimStyle } from './dimensionUnits';
 import { estimateTextWidth, leaderTextOrigin, TEXT_ASCENT, TEXT_DESCENT } from './textMetrics';
 import { applyLayerSymbologyOverride } from './xrefLayers';
@@ -630,11 +631,13 @@ export function switchDocumentUnits(
   const scalePrecise = (v: number) => (v * fromMm) / toMm;
   const factorStr = String(factor);
 
-  const scaledBlockNames = new Set(Object.keys(doc.blocks));
+  // A definition with its own unit (standard parts, library symbols) keeps its numbers: its copies change scale instead.
+  const scaledBlockNames = new Set(Object.keys(doc.blocks).filter((n) => !doc.blocks[n].units));
 
   // Scale an entity once in its own coordinate space: inserts referencing a rescaled
   // block definition scale ONLY position & linear dynamic stretch values (NOT scaleX/scaleY,
   // because the block definition's own geometry is already rescaled by `factor`!).
+  const absFactor = Math.abs(factor);
   const scaleEntityForUnitSwitch = (e: CadEntity): CadEntity => {
     if (e.type === 'xref') {
       const ref = scaleEntityForUnits(e, factor) as XrefEntity;
@@ -652,15 +655,20 @@ export function switchDocumentUnits(
           }
         : undefined;
       const nextAttOv = e.attributeOverrides ? transformAttributeOverrides(e.attributeOverrides, { a: factor, b: 0, c: 0, d: factor, e: 0, f: 0 }) : undefined;
-      return {
+      return scaleBaseUnitMeta({
         ...e,
         position: nextPos,
         ...(nextDyn ? { dynamicValues: nextDyn } : {}),
         ...(nextAttOv ? { attributeOverrides: nextAttOv } : {}),
         ...(e.clipPolygon ? { clipPolygon: e.clipPolygon.map((p) => pt(p.x * factor, p.y * factor)) } : {}),
-      };
+      }, factor);
     }
-    return scaleEntity(e, origin, factor);
+    const scaled = scaleEntity(e, origin, factor);
+    if (scaled.type === 'hatch') {
+      const h = scaled as HatchEntity;
+      if (h.gapTolerance !== undefined) h.gapTolerance *= absFactor;
+    }
+    return scaleBaseUnitMeta(scaled, factor);
   };
 
   // Match in Settings also works after SCALE. Only the host's measurement styles
@@ -672,12 +680,12 @@ export function switchDocumentUnits(
   };
   const entities = doc.entities.map(rescaleGeometry ? scaleEntityForUnitSwitch : matchDimension);
 
-  // Rescale block definitions (geometry + basePoint + dynamic params + pins + attDefs) when rescaling geometry
+  // Rescale block definitions (geometry + basePoint + dynamic params + pins + attDefs + links + padding/wallCenterY) when rescaling geometry
   const blocks: Record<string, BlockDefinition> = rescaleGeometry
     ? Object.fromEntries(
         Object.entries(doc.blocks).map(([bName, blk]) => [
           bName,
-          {
+          !scaledBlockNames.has(bName) ? blk : {
             ...blk,
             basePoint: pt(blk.basePoint.x * factor, blk.basePoint.y * factor),
             entities: blk.entities.map(scaleEntityForUnitSwitch),
@@ -686,8 +694,18 @@ export function switchDocumentUnits(
                   attDefs: blk.attDefs.map((ad) => ({
                     ...ad,
                     position: pt(ad.position.x * factor, ad.position.y * factor),
-                    height: ad.height * factor,
+                    height: ad.height * absFactor,
+                    ...(ad.width !== undefined ? { width: ad.width * absFactor } : {}),
                   })),
+                }
+              : {}),
+            ...(blk.attrParamLinks
+              ? {
+                  attrParamLinks: blk.attrParamLinks.map((lnk) =>
+                    lnk.baseValue !== undefined && (lnk.prop === 'stretchX' || lnk.prop === 'stretchY')
+                      ? { ...lnk, baseValue: lnk.baseValue * factor }
+                      : { ...lnk },
+                  ),
                 }
               : {}),
             ...(blk.connectionPins
@@ -706,11 +724,13 @@ export function switchDocumentUnits(
                   })),
                 }
               : {}),
+            ...(blk.wipeoutPadding !== undefined ? { wipeoutPadding: blk.wipeoutPadding * absFactor } : {}),
+            ...(blk.wallCenterY !== undefined ? { wallCenterY: blk.wallCenterY * factor } : {}),
           },
         ]),
       )
     : Object.fromEntries(Object.entries(doc.blocks).map(([name, block]) => [
-        name, { ...block, entities: block.entities.map(matchDimension) },
+        name, block.units ? block : { ...block, entities: block.entities.map(matchDimension) },
       ]));
 
   const isImp = targetUnit === 'in' || targetUnit === 'ft';

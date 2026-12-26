@@ -1,5 +1,6 @@
 ﻿import { matBlockTransform, pointInPolygon, type Point2D } from '@geom/index';
 import { createId, explodeEntity, transformEntityByMatrix } from './entityOps';
+import { stripFilletMemory } from './filletMemory';
 import { auditAndRecoverDocument } from './analysisOps';
 import { hasRichMTextCodes, parseRichMText } from './richMtext';
 import type { ArcTextEntity, CadDocument, CadEntity, InsertEntity, MTextEntity, PolylineEntity, TextEntity, XrefEntity } from './types';
@@ -245,6 +246,12 @@ export function flattenDocument2DWithStats(doc: CadDocument): {
       if (typeof zv === 'number' && Math.abs(zv) > 1e-9) mutated = true;
       else if (zv !== undefined && zv !== 0) mutated = true;
     }
+    if ('importedZ' in rec) {
+      const izv = rec.importedZ;
+      delete rec.importedZ;
+      if (typeof izv === 'number' && Math.abs(izv) > 1e-9) mutated = true;
+      else if (izv !== undefined && izv !== 0) mutated = true;
+    }
     for (const [k, v] of Object.entries(rec)) {
       if (typeof v === 'number' && !Number.isFinite(v)) {
         rec[k] = 0;
@@ -273,4 +280,4 @@ export function flattenDocument2DWithStats(doc: CadDocument): {
 export function flattenDocument2D(doc: CadDocument): CadDocument {
   return flattenDocument2DWithStats(doc).doc;
 }
-export function copyNestedBlockEntity(parent: InsertEntity | XrefEntity, childId: string, doc: CadDocument): CadEntity | null { const block=parent.type==='insert'?doc.blocks[parent.blockName]:undefined, children=parent.type==='insert'?block?.entities:parent.entities, child=children?.find(e=>e.id===childId); if(!child) return null; const m=matBlockTransform(parent.position,parent.rotation,parent.scaleX,parent.scaleY,block?.basePoint ?? {x:0,y:0}); return {...transformEntityByMatrix(child,m),id:createId()}; }
+export function copyNestedBlockEntity(parent: InsertEntity | XrefEntity, childId: string, doc: CadDocument): CadEntity | null { const block=parent.type==='insert'?doc.blocks[parent.blockName]:undefined, children=parent.type==='insert'?block?.entities:parent.entities, child=children?.find(e=>e.id===childId); if(!child) return null; const m=matBlockTransform(parent.position,parent.rotation,parent.scaleX,parent.scaleY,block?.basePoint ?? {x:0,y:0}); return stripFilletMemory({...transformEntityByMatrix(child,m),id:createId()}); }

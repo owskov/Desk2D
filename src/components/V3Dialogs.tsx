@@ -20,6 +20,7 @@ import {
   trBi,
   applyTextStyleToDoc,
   bindXrefGroup,
+  xbindViewportConflictLines,
   buildEditedDimStyle,
   buildEditedTextStyle,
   findDimStyleByName,
@@ -133,6 +134,8 @@ export interface V3DialogsProps {
   onStartDialogPick?: (dialog: 'extract' | 'count') => void;
   onDownloadBlob: (blob: Blob, filename: string) => void;
   onRunHostAction?: (action: string, overrideDoc?: CadDocument, keepDirty?: boolean) => void;
+  /** Open the Plot PDF dialog again (when PLOTSTYLE was opened from PlotModal). */
+  onReturnToPlot?: (sourceId: string) => void;
   onEnterBedit?: (blockName: string) => void;
   onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
   /** Canvas-first placement with ghost + OSNAP for annotation objects built in a dialog. */
@@ -202,15 +205,16 @@ export const V3Dialogs: React.FC<V3DialogsProps> = (props) => {
 
 const ToleranceModal: React.FC<V3DialogsProps> = (props) => <ToleranceBuilder {...props} />;
 
-const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, onClose, onCommitDoc, onLog, onDownloadBlob, onSelectIds, onStartSectionStylePick, onStartCommandState, uiLang }) => {
+const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, onClose, onCommitDoc, onLog, onDownloadBlob, onSelectIds, onStartSectionStylePick, onStartCommandState, onReturnToPlot, uiLang }) => {
   const { tr: __tr } = useUiI18n();
   const da = uiLang === 'da';
   const tr = (en: string, dk: string) => trBi(en, dk, uiLang);
   type StylesTab = 'text' | 'dim' | 'layerState' | 'ctb' | 'section';
+  const plotReturnSource = initialTab?.startsWith('ctb:plot:') ? initialTab.slice('ctb:plot:'.length) : null;
   // LAYERSTATE and PLOTSTYLE open a focused window for their one task (no text/dim style tabs around it).
-  const focusedTask: 'layerState' | 'ctb' | null = initialTab === 'states' ? 'layerState' : initialTab === 'ctb' ? 'ctb' : null;
+  const focusedTask: 'layerState' | 'ctb' | null = initialTab === 'states' ? 'layerState' : (initialTab === 'ctb' || plotReturnSource !== null) ? 'ctb' : null;
   const initTab: StylesTab =
-    initialTab === 'dim' ? 'dim' : initialTab === 'states' ? 'layerState' : initialTab === 'ctb' ? 'ctb' : initialTab === 'section' ? 'section' : 'text';
+    initialTab === 'dim' ? 'dim' : initialTab === 'states' ? 'layerState' : (initialTab === 'ctb' || plotReturnSource !== null) ? 'ctb' : initialTab === 'section' ? 'section' : 'text';
   const [tab, setTab] = useState<StylesTab>(initTab);
   const [tsBase, setTsBase] = useState<TextStyle | null>(null);
   const [tsName, setTsName] = useState('CustomStyle');
@@ -779,7 +783,21 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
         )}
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn-primary" onClick={onClose}>{tr('Close', 'Luk')}</button>
+        {plotReturnSource !== null && onReturnToPlot ? (
+          <>
+            <button type="button" className="btn-secondary" onClick={onClose}>{tr('Close', 'Luk')}</button>
+            <button
+              type="button"
+              className="btn-primary"
+              data-testid="plotstyle-back-to-plot"
+              onClick={() => onReturnToPlot(plotReturnSource)}
+            >
+              {__tr('‹ Back to PDF dialog')}
+            </button>
+          </>
+        ) : (
+          <button type="button" className="btn-primary" onClick={onClose}>{tr('Close', 'Luk')}</button>
+        )}
       </div>
     </>
   );
@@ -910,8 +928,9 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                     className="mini-btn accent"
                     title={tr("Make it a normal block in this drawing and merge its layers into yours (XBIND › Insert)")}
                     onClick={() => {
+                      const conflictLines = xbindViewportConflictLines(doc, xr.id, 'insert');
                       onCommitDoc((d) => bindXrefGroup(d, xr.id, 'insert'), true);
-                      onLog([historyLine('XBIND: Inserted Xref "{name}" as a block, layers merged (clipping kept).', { name: xr.name }), ...xbindWithoutLayersLines(xr)]);
+                      onLog([historyLine('XBIND: Inserted Xref "{name}" as a block, layers merged (clipping kept).', { name: xr.name }), ...conflictLines, ...xbindWithoutLayersLines(xr)]);
                     }}
                   >
                     {tr("Insert")}
@@ -921,8 +940,9 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                     className="mini-btn"
                     title={`Make it a block but keep its layers apart as "${xr.name}$0$LAYER" (XBIND › Bind)`}
                     onClick={() => {
+                      const conflictLines = xbindViewportConflictLines(doc, xr.id, 'bind');
                       onCommitDoc((d) => bindXrefGroup(d, xr.id, 'bind'), true);
-                      onLog([historyLine('XBIND: Bound Xref "{name}" as a block, layers kept as "{name}$0$<layer>" (clipping kept).', { name: xr.name }), ...xbindWithoutLayersLines(xr)]);
+                      onLog([historyLine('XBIND: Bound Xref "{name}" as a block, layers kept as "{name}$0$<layer>" (clipping kept).', { name: xr.name }), ...conflictLines, ...xbindWithoutLayersLines(xr)]);
                     }}
                   >
                     {tr("Bind")}

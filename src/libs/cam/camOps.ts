@@ -1,3 +1,11 @@
+import { isKerfToolpath, nestSourceIds } from './kerfSources';
+import {
+  KERF_MATCH_TOL_MM,
+  kerfMatchTolerance,
+  kerfPathGeometryMatches,
+  kerfWidthMatches,
+} from './kerfValidation';
+export { KERF_MATCH_TOL_MM, kerfMatchTolerance, kerfPathGeometryMatches, kerfWidthMatches };
 import {
   add,
   arcSweepCCW,
@@ -35,9 +43,12 @@ import {
   makeBaseProps,
   NON_PART_LAYER_RE,
   PolylineEntity,
+  resolveInsertEntities,
   sampleSplineEntity,
   translateEntity,
 } from '@core/index';
+import { isEngraveLayerName, isMarkLayerName } from '../laser/layerRoles';
+import { nestSheetKey, nestSheetNumbers } from './nestSheetCut';
 import {
   chainLooseEntitiesStrict,
   defaultChainTolerance,
@@ -164,7 +175,7 @@ function sampleCamSpline(ent: CamSpline, tol: number): Point2D[] {
 }
 
 /** CAM-grade ring with physical chord and endpoint tolerances, regardless of the drawing units. */
-function camClosedRing(ent: CadEntity, doc: CadDocument): Point2D[] | null {
+export function camClosedRing(ent: CadEntity, doc: CadDocument): Point2D[] | null {
   const tol = camChordTol(doc);
   if (ent.type === 'circle') {
     return sampleArc(
@@ -307,13 +318,120 @@ export const CAM_KERF_LAYER = 'CAM_KERF';
  */
 export const CAM_NON_PART_LAYER_RE = NON_PART_LAYER_RE;
 
-/** Closed outlines that are ignored as parts because of their layer name (DEFPOINTS excluded): say so in the UI. */
+/** Shared marking / engraving layer recognizer (same fixed rules as Laser Clean / cutPathCheck, no new word list). */
+export const isCamMarkingLayer = (name: string): boolean => isMarkLayerName(name) || isEngraveLayerName(name);
+
+/** True for open cuttable curve geometry (used for marking-only selection & skipped-marking reporting). */
+function isCamOpenGeometry(ent: CadEntity): boolean {
+  return (
+    ent.type === 'line' ||
+    ent.type === 'arc' ||
+    ent.type === 'ellipse' ||
+    (ent.type === 'polyline' && !ent.closed) ||
+    (ent.type === 'spline' && !ent.closed)
+  );
+}
+
+/** True for marking / engraving geometry (packed nest markings, laser marking/engraving layers, or engraving strokes). */
+export function isCamMarkingEntity(ent: CadEntity): boolean {
+  return Boolean(ent.nestCopy?.mark || isCamMarkingLayer(ent.layer) || (ent.type === 'polyline' && ent.engravingStroke));
+}
+
+/**
+ * Single shared strict rule for whether CNC / CAM includes marking / engraving entities from a selection:
+ * returns `true` ONLY when `selectedIds` is non-empty, contains at least one printable cuttable marking path,
+ * AND EVERY visible selected entity (checked BEFORE any CAM-suitability, reference-layer, or printability filter)
+ * is a directly cuttable marking / engraving entity.
+ * Any visible `insert` (regardless of content or layer, because CAM never cuts block children directly) and any
+ * other non-marking entity — including `xref`, `text` (on `0` or `TEXT`), `mtext`, `hatch` (on `0` or `HATCH`),
+ * `dimension` (on `0` or `DIMENSIONS`), `image`, `donut`, `region`, `point`, normal contours on non-printable
+ * (`printable: false`) or locked layers, `DEFPOINTS`, or unknown types — returns `false`.
+ */
+export function selectionIsMarkingOnly(
+  doc: CadDocument,
+  selectedIds: ReadonlySet<string> | readonly string[] | null | undefined,
+): boolean {
+  if (!selectedIds) return false;
+  const ids: ReadonlySet<string> = selectedIds instanceof Set ? selectedIds : new Set(selectedIds);
+  if (ids.size === 0) return false;
+  const layerPrintable = new Map(doc.layers.map((l) => [l.name, l.printable !== false]));
+  let hasMarking = false;
+  for (const e of doc.entities) {
+    if (!ids.has(e.id)) continue;
+    if (!isEntityVisible(e, doc)) continue;
+    if (e.camKerf || e.type === 'insert') return false;
+    if (!isCamMarkingEntity(e)) return false;
+    if (layerPrintable.get(e.layer) !== false && (camClosedRing(e, doc) || isCamOpenGeometry(e))) {
+      hasMarking = true;
+    }
+  }
+  return hasMarking;
+}
+
+/**
+ * Explains skipped blocks and marking geometry in a CAM scope:
+ * counts visible blocks (`insert`) with visible geometry that CAM cannot cut directly (must be exploded or
+ * selected differently), visible marking/engraving geometry left out (grouped by layer) when the selection
+ * is not marking-only, and selected TEXT / MTEXT on marking layers: CAM cuts lines only, so that text is never cut
+ * (it must become lines first: TXTEXP or engraving text).
+ */
+export function camSkippedScopeReasons(
+  doc: CadDocument,
+  scopeIds?: ReadonlySet<string> | readonly string[] | null,
+): { blocks: number; markingLayers: Array<{ layer: string; count: number }>; markingTexts: number } {
+  const idSet = scopeIds ? (scopeIds instanceof Set ? scopeIds : new Set(scopeIds)) : null;
+  const allowMarking = idSet ? selectionIsMarkingOnly(doc, idSet) : false;
+  let blocks = 0;
+  let markingTexts = 0;
+  const markByLayer = new Map<string, number>();
+  const recordMark = (c: CadEntity) => {
+    if (!isEntityVisible(c, doc) || c.layer.toUpperCase() === 'DEFPOINTS') return;
+    if (!isCamMarkingEntity(c)) return;
+    if (!(camClosedRing(c, doc) || isCamOpenGeometry(c))) return;
+    markByLayer.set(c.layer, (markByLayer.get(c.layer) ?? 0) + 1);
+  };
+  for (const e of doc.entities) {
+    if (idSet && !idSet.has(e.id)) continue;
+    if (!isEntityVisible(e, doc)) continue;
+    if (idSet && (e.type === 'text' || e.type === 'mtext') && e.layer.toUpperCase() !== 'DEFPOINTS' && isCamMarkingEntity(e)) {
+      markingTexts++;
+      continue;
+    }
+    if (e.type === 'insert') {
+      const children = resolveInsertEntities(e, doc);
+      if (children.some((c) => isEntityVisible(c, doc))) blocks++;
+      if (!allowMarking) {
+        for (const child of children) recordMark(child);
+      }
+      continue;
+    }
+    if (!allowMarking) recordMark(e);
+  }
+  return {
+    blocks,
+    markingLayers: [...markByLayer].map(([layer, count]) => ({ layer, count })),
+    markingTexts,
+  };
+}
+
+/** Outlines and marking geometry ignored as cut parts because of their layer or marking flag (DEFPOINTS excluded): say so in the UI. */
 export function referenceLayerOutlines(doc: CadDocument): Array<{ layer: string; count: number }> {
   const byLayer = new Map<string, number>();
-  for (const e of doc.entities) {
-    if (e.layer.toUpperCase() === 'DEFPOINTS' || !CAM_NON_PART_LAYER_RE.test(e.layer) || !isEntityVisible(e, doc)) continue;
-    if (!camClosedRing(e, doc)) continue;
+  const record = (e: CadEntity) => {
+    if (e.layer.toUpperCase() === 'DEFPOINTS' || !isEntityVisible(e, doc)) return;
+    const isRef = CAM_NON_PART_LAYER_RE.test(e.layer);
+    const isMark = isCamMarkingEntity(e);
+    if (!isRef && !isMark) return;
+    if (isMark ? !(camClosedRing(e, doc) || isCamOpenGeometry(e)) : !camClosedRing(e, doc)) return;
     byLayer.set(e.layer, (byLayer.get(e.layer) ?? 0) + 1);
+  };
+  for (const e of doc.entities) {
+    if (!isEntityVisible(e, doc)) continue;
+    if (e.type === 'insert') {
+      for (const child of resolveInsertEntities(e, doc)) record(child);
+    } else {
+      record(e);
+    }
   }
   return [...byLayer].map(([layer, count]) => ({ layer, count }));
 }
@@ -408,17 +526,51 @@ export function moveToDefpoints(doc: CadDocument, ids: readonly string[]): CadDo
   };
 }
 
-/** True for geometry that can be a real part outline: visible, printable, not a sheet frame (DEFPOINTS) and not a kerf toolpath. */
-export function isCamPartCandidate(doc: CadDocument, ent: CadEntity): boolean {
+// Keep the original remnant untouched. Its boundary is stock only while the drawing holds the nest.
+const remnantCache = new WeakMap<CadDocument, Set<string>>();
+function isNestStock(doc: CadDocument, ent: CadEntity): boolean {
+  if (ent.nestCopy) return ent.nestCopy.role === 'sheet';
+  let stock = remnantCache.get(doc);
+  if (!stock) {
+    stock = new Set<string>();
+    const runs = new Set<string>();
+    for (const { nestCopy: tag } of doc.entities) {
+      if (!tag?.remnantIds || runs.has(tag.run)) continue;
+      runs.add(tag.run);
+      for (const id of tag.remnantIds) stock.add(id);
+    }
+    remnantCache.set(doc, stock);
+  }
+  return stock.has(ent.id);
+}
+
+/**
+ * True for geometry that can be a real part outline: visible, printable, not a sheet frame (DEFPOINTS),
+ * not a kerf toolpath, and (unless `allowMarking` is set for explicit user selection) not marking/engraving geometry.
+ */
+export function isCamPartCandidate(doc: CadDocument, ent: CadEntity, allowMarking = false): boolean {
   const layer = ent.layer.toUpperCase();
-  if (layer === CAM_KERF_LAYER || CAM_NON_PART_LAYER_RE.test(layer)) return false;
-  // A generated kerf toolpath stays a toolpath even when it is moved to another layer
-  if (ent.camKerf) return false;
-  // Marking packed by 2D Nesting (engraving, bend lines) travels with its part and is never cut (nesting-bukkelinjer-02)
-  if (ent.nestCopy?.mark) return false;
+  if (isKerfToolpath(ent) || CAM_NON_PART_LAYER_RE.test(layer)) return false;
+  // Keep the reserved layer out of raw CAM jobs, but honour a real contour packed on its original layer.
+  if (layer === CAM_KERF_LAYER && ent.nestCopy?.role !== 'part') return false;
+  // The original remnant's boundary is stock while the drawing holds the nest.
+  if (isNestStock(doc, ent)) return false;
+  // Marking packed by 2D Nesting or placed on a laser marking / engraving layer is never cut automatically;
+  // only a marking-only user selection (`allowMarking = true`) cuts / engraves it deliberately.
+  if (!allowMarking && isCamMarkingEntity(ent)) {
+    return false;
+  }
   if (!isEntityVisible(ent, doc)) return false;
   const lay = doc.layers.find((l) => l.name === ent.layer);
   return !lay || lay.printable !== false;
+}
+
+// A packed outline can be a hole only inside another contour on its own sheet.
+function canEnclose(outer: CadEntity, inner: CadEntity): boolean {
+  const tag = inner.nestCopy;
+  if (tag?.role !== 'part') return true;
+  const parent = outer.nestCopy;
+  return parent?.role === 'part' && parent.run === tag.run && parent.sheet === tag.sheet;
 }
 
 interface ClassifiedRing {
@@ -660,6 +812,7 @@ export function analyzeCamContours(doc: CadDocument): CamContourAnalysis {
       const o = rings[j];
       if (o.area <= c.area) continue;
       if (c.minX < o.minX || c.maxX > o.maxX || c.minY < o.minY || c.maxY > o.maxY) continue;
+      if (!canEnclose(o.entity, c.entity)) continue;
       if (ringStrictlyInside(c.ring, o.ring) && (parent < 0 || o.area < rings[parent].area)) parent = j;
     }
     parentIdx[i] = parent;
@@ -887,6 +1040,7 @@ export function getSingleEntityContourTree(doc: CadDocument): Map<string, Contou
       const o = rings[j];
       if (o.area <= c.area) continue;
       if (c.minX < o.minX || c.maxX > o.maxX || c.minY < o.minY || c.maxY > o.maxY) continue;
+      if (!canEnclose(o.entity, c.entity)) continue;
       if (ringStrictlyInside(c.ring, o.ring) && (parent < 0 || o.area < rings[parent].area)) parent = j;
     }
     depthByIdx[i] = parent >= 0 ? depthByIdx[parent] + 1 : 0;
@@ -941,9 +1095,35 @@ export function expandPartsWithHoles(doc: CadDocument, ids: readonly string[]): 
   return out;
 }
 
-/** Geometry-only signature of an outline (ignores id, layer, colour…) so kerf toolpaths can tell when their source changed. */
+/** Geometry-only signature of an outline (ignores id, layer, colour, nestCopy…) so kerf toolpaths can tell when their source changed. */
 export function camGeometrySignature(ent: CadEntity): string {
-  const { id: _id, layer: _l, color: _c, colorAci: _ca, colorTrueColor: _ct, linetype: _lt, lineweight: _lw, ltscale: _ls, visible: _v, transparency: _t, cutListMeta: _m, camKerf: _k, camDogbone: _db, dxfHandle: _h, groupId: _g, url: _u, ...geom } = ent as CadEntity & Record<string, unknown>;
+  const {
+    id: _id,
+    layer: _l,
+    color: _c,
+    colorAci: _ca,
+    colorTrueColor: _ct,
+    linetype: _lt,
+    linetypeName: _ltn,
+    lineweight: _lw,
+    ltscale: _ls,
+    visible: _v,
+    transparency: _t,
+    cutListMeta: _m,
+    camKerf: _k,
+    camDogbone: _db,
+    nestCopy: _nc,
+    nestedOutput: _no,
+    dxfHandle: _h,
+    groupId: _g,
+    url: _u,
+    annotative: _an,
+    arrayMeta: _am,
+    sectionStyleId: _ss,
+    plotStyleName: _ps,
+    importedZ: _iz,
+    ...geom
+  } = ent as CadEntity & Record<string, unknown>;
   const json = JSON.stringify(geom);
   let h = 5381;
   for (let i = 0; i < json.length; i++) h = ((h << 5) + h + json.charCodeAt(i)) | 0;
@@ -951,7 +1131,7 @@ export function camGeometrySignature(ent: CadEntity): string {
 }
 
 /** Geometry signature of a CAM contour (for single-entity contours identical to `camGeometrySignature`). */
-function camContourSignature(doc: CadDocument, contour: CamContour, byId?: ReadonlyMap<string, CadEntity>): string {
+export function camContourSignature(doc: CadDocument, contour: CamContour, byId?: ReadonlyMap<string, CadEntity>): string {
   if (!contour.chained || contour.sourceEntityIds.length === 1) {
     const src = byId ? byId.get(contour.sourceEntityIds[0]) : doc.entities.find((e) => e.id === contour.sourceEntityIds[0]);
     if (src) return camGeometrySignature(src);
@@ -978,6 +1158,26 @@ export interface KerfPathInfo {
 
 const kerfInfoMemo = new WeakMap<CadDocument, Map<string, KerfPathInfo>>();
 
+/** Compute the expected single kerf entity for `contourId` at `width` (including exact-fit clearance fallback). */
+function computeExpectedKerfEntity(doc: CadDocument, contourId: string, width: number): CadEntity | null {
+  if (!(width > 0)) return null;
+  const first = applyKerfCompensation(doc, [contourId], {
+    kerfWidth: width,
+    keepOriginal: true,
+    targetLayer: CAM_KERF_LAYER,
+  });
+  if (first.createdEntities.length === 1) return first.createdEntities[0];
+  if (first.collapsedIds.includes(contourId)) {
+    const retry = applyKerfCompensation(doc, [contourId], {
+      kerfWidth: width * (1 - EXACT_FIT_CLEARANCE),
+      keepOriginal: true,
+      targetLayer: CAM_KERF_LAYER,
+    });
+    if (retry.createdEntities.length === 1) return retry.createdEntities[0];
+  }
+  return null;
+}
+
 /** Kerf toolpaths on {@link CAM_KERF_LAYER}, keyed by the id of the outline they were generated from. */
 export function getKerfPaths(doc: CadDocument): Map<string, KerfPathInfo> {
   const hit = kerfInfoMemo.get(doc);
@@ -986,24 +1186,47 @@ export function getKerfPaths(doc: CadDocument): Map<string, KerfPathInfo> {
   const byId = new Map(doc.entities.map((e) => [e.id, e]));
   const out = new Map<string, KerfPathInfo>();
   const claims = new Map<string, number>();
+  const tol = kerfMatchTolerance(doc.settings.units);
   for (const e of doc.entities) {
     if (!e.camKerf || e.layer.toUpperCase() !== CAM_KERF_LAYER || !isEntityVisible(e, doc)) continue;
     const k = e.camKerf;
-    const contour = analysis.contourById.get(k.sourceId);
+    let contour = analysis.contourById.get(k.sourceId);
+    if (!contour && k.sourceIds?.length) {
+      const cand = analysis.contourByEntityId.get(k.sourceIds[0]);
+      if (
+        cand &&
+        cand.sourceEntityIds.length === k.sourceIds.length &&
+        k.sourceIds.every((sid) => cand.sourceEntityIds.includes(sid))
+      ) {
+        contour = cand;
+      }
+    }
     const srcSingle = byId.get(k.sourceId);
     if (!contour && !srcSingle) continue;
-    claims.set(k.sourceId, (claims.get(k.sourceId) ?? 0) + 1);
+    const keyId = contour?.id ?? k.sourceId;
+    claims.set(keyId, (claims.get(keyId) ?? 0) + 1);
+    const hasSignatures = Boolean(k.sourceSig && k.pathSig);
+    const sourceMembersMatch =
+      !k.sourceIds?.length ||
+      (contour !== undefined &&
+        contour.sourceEntityIds.length === k.sourceIds.length &&
+        k.sourceIds.every((sid) => contour.sourceEntityIds.includes(sid)));
+    const roleMatches = contour !== undefined && (contour.depth % 2 === 0) === k.outer && sourceMembersMatch;
     const sigMatch = contour
       ? camContourSignature(doc, contour, byId) === k.sourceSig
       : srcSingle
         ? camGeometrySignature(srcSingle) === k.sourceSig
         : false;
-    const fresh =
-      sigMatch &&
-      camGeometrySignature(e) === k.pathSig &&
-      contour !== undefined &&
-      (contour.depth % 2 === 0) === k.outer;
-    out.set(k.sourceId, { kerfId: e.id, width: k.width, fresh });
+    let fresh = hasSignatures && roleMatches && sigMatch && camGeometrySignature(e) === k.pathSig;
+    if (!fresh && hasSignatures && roleMatches && contour && k.width > 0) {
+      // Signatures can differ after whole-sheet translation/rotation (nestSheetsOnlyDoc, MOVE, COPY, ROTATE)
+      // or file rounding (DXF/DWG). Verify the actual toolpath geometrically against the contour within 0.001 mm.
+      const expected = computeExpectedKerfEntity(doc, contour.id, k.width);
+      if (expected && kerfPathGeometryMatches(e, expected, tol)) {
+        fresh = true;
+      }
+    }
+    out.set(keyId, { kerfId: e.id, width: k.width, fresh });
   }
   // A copied part brought its toolpath along: neither copy can be trusted for this outline any more
   for (const [id, n] of claims) if (n > 1) out.set(id, { ...out.get(id)!, fresh: false });
@@ -1846,7 +2069,15 @@ export function applyKerfCompensation(
         createdIds.push(id);
         sourceIdsOfCreated.push(contour.id);
         for (const sid of contour.sourceEntityIds) replacedIds.add(sid);
-        created.push({ ...ent, id, layer, radius: nextR });
+        created.push({
+          ...base,
+          id,
+          layer,
+          color: contour.color,
+          type: 'circle',
+          center: { x: ent.center.x, y: ent.center.y },
+          radius: nextR,
+        });
         if (isOuter) outerCompensated++;
         else innerCompensated++;
       } else {
@@ -2061,7 +2292,7 @@ export function analyzeNestCandidates(
   entityIds: readonly string[],
   options?: { excludeNestedOutput?: boolean },
 ): NestCandidateSummary {
-  const idSet = new Set(entityIds);
+  const idSet = new Set(nestSourceIds(doc, entityIds));
   const excludeNested = options?.excludeNestedOutput ?? false;
   const closedIds: string[] = [];
   const openIds: string[] = [];
@@ -2551,16 +2782,15 @@ export function checkNestGap(doc: CadDocument, ids: readonly string[], need: num
   const none: NestGapCheck = { tooClose: false, gap: null, need, ids: [], sheets: [] };
   if (!(need > 0)) return none;
   const inScope = new Set(ids);
-  const sheetNo = new Map<string, number>();
+  const sheetNo = nestSheetNumbers(doc);
   type Item = { id: string; sheet: string; place: string; ring: Point2D[]; minX: number; minY: number; maxX: number; maxY: number };
   const items: Item[] = [];
   for (const e of doc.entities) {
     const tag = e.nestCopy;
-    if (!inScope.has(e.id) || tag?.role !== 'part' || typeof tag.sheet !== 'number') continue;
+    if (!inScope.has(e.id) || tag?.role !== 'part' || typeof tag.run !== 'string' || !tag.run || typeof tag.sheet !== 'number') continue;
     const ring = camClosedRing(e, doc);
     if (!ring) continue;
-    const sheet = `${tag.run}:${tag.sheet}`;
-    if (!sheetNo.has(sheet)) sheetNo.set(sheet, sheetNo.size + 1);
+    const sheet = nestSheetKey(tag);
     const bb = bboxFromPoints(ring);
     items.push({ id: e.id, sheet, place: `${tag.run}:${tag.place ?? e.id}`, ring, minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY });
   }
@@ -2582,7 +2812,8 @@ export function checkNestGap(doc: CadDocument, ids: readonly string[], need: num
       gap = Math.min(gap, g);
       close.add(a.id);
       close.add(b.id);
-      sheets.add(sheetNo.get(a.sheet)!);
+      const n = sheetNo.get(a.sheet);
+      if (n !== undefined) sheets.add(n + 1);
     }
   }
   if (close.size === 0) return none;
@@ -3160,6 +3391,8 @@ export function exportDocumentToGcode(
       ? Math.max(leadIn, minCompLead)
       : leadIn;
 
+  // Shared marking rule: marking/engraving entities are included ONLY when the entire selection is marking.
+  const allowMarking = idSet ? selectionIsMarkingOnly(doc, idSet) : false;
   const analysis = analyzeCamContours(doc);
   const emittedContours = new Set<string>();
   const ptsToLineSegs = (pts: readonly Point2D[], closed: boolean): GcodeSeg[] => {
@@ -3221,8 +3454,8 @@ export function exportDocumentToGcode(
     if (idSet && !idSet.has(e.id)) continue;
     if (!isEntityVisible(e, doc)) continue;
     if (!options.includeNonPrintableLayers && noPrintLayers.has(e.layer.toUpperCase())) continue;
-    // Marking packed by 2D Nesting is never a toolpath, also when the whole drawing is exported.
-    if (e.nestCopy?.mark) continue;
+    if (!allowMarking && isCamMarkingEntity(e)) continue;
+    if (isNestStock(doc, e)) continue;
 
     // A closed contour enclosed by an unclosed / branched / duplicate contour must never be cut as an outer profile
     if (analysis.blockedContourIds.has(e.id) && options.depthById?.get(e.id) === undefined) {

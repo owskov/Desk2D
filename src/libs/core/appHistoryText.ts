@@ -1,6 +1,6 @@
 import { trUi, UI_TRANSLATIONS, formatUi, appLanguageTag, hasUiKey, type AppLanguage } from './i18n';
 import { catalogPrompt } from './commandPromptText';
-import { SVG_SKIPPED_LABELS, SVG_SUMMARY_IMPORTED, SVG_SUMMARY_NOT_IMPORTED, SVG_SUMMARY_TEXTS } from '../export/svgImportLabels';
+import { SVG_SKIPPED_LABELS, svgImportedTemplate, SVG_SUMMARY_NOT_IMPORTED, SVG_SUMMARY_TEXTS } from '../export/svgImportLabels';
 
 // oversaet-rest-app-01: the history lines the app writes itself (App.tsx: save and export, share for review,
 // redline import, purge, blocks, paste, PDF/xref import, autosave …), the PREEXPORTAUDIT dialog lines and the
@@ -20,6 +20,8 @@ type Template = readonly [RegExp, string | ((m: RegExpExecArray) => string), rea
 /** Fixed lines, translated as a whole. */
 const LINES: ReadonlySet<string> = new Set([
   'Check manual dimension text. It was left unchanged.',
+  'This message will not be shown again on this device.',
+  'Your choice could not be saved. The message is hidden until the next start.',
   // F5: share for review and import the reviewer's notes. "Nothing is uploaded" is a privacy promise.
   'SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click "Save my comments" and send the .json file back — then use Import Markups (IMPORTREDLINES).',
   'IMPORTREDLINES: Open the drawing outside Block Editor, then try again.',
@@ -176,6 +178,7 @@ const NOTE_TEMPLATES: readonly Template[] = [
 ];
 
 const TEMPLATES: readonly Template[] = [
+  [/^Opening in your browser: (.+)$/, 'Opening in your browser: {url}', ['url']],
   // F5 first: the privacy line (App.tsx).
   [/^SHAREVIEWER: Saved (".*") on this computer \(nothing is uploaded\)\.$/s, 'SHAREVIEWER: Saved {file} on this computer (nothing is uploaded).', ['file']],
   [/^IMPORTREDLINES: Could not import (".*"): (.*)$/s, 'IMPORTREDLINES: Could not import {file}: {error}', ['file', 'error']],
@@ -474,8 +477,8 @@ const SVG_LABELS: ReadonlySet<string> = new Set(SVG_SKIPPED_LABELS.map(([, label
 /** svg-import-kurver-01: the SVG import summary lines (svgImportSummary), with the import notice's own keys. */
 function svgSummaryLine(line: string, lang: AppLanguage): string | null {
   const mark = new Intl.NumberFormat(appLanguageTag(lang)).formatToParts(1.5).find((p) => p.type === 'decimal')?.value ?? '.';
-  let m = /^SVG imported: (\d+) objects, (\d+(?:\.\d+)?) × (\d+(?:\.\d+)?) mm\.$/.exec(line);
-  if (m) return uiText(SVG_SUMMARY_IMPORTED, lang, { count: m[1], width: m[2].replace('.', mark), height: m[3].replace('.', mark) });
+  let m = /^SVG imported: (\d+) objects?, (\d+(?:\.\d+)?) × (\d+(?:\.\d+)?) mm\.$/.exec(line);
+  if (m) return uiText(svgImportedTemplate(Number(m[1])), lang, { count: m[1], width: m[2].replace('.', mark), height: m[3].replace('.', mark) });
   m = /^Texts as single-line text \(font not kept\): (\d+)\.$/.exec(line);
   if (m) return uiText(SVG_SUMMARY_TEXTS, lang, { count: m[1] });
   m = /^Not imported: (.+)\.$/s.exec(line);

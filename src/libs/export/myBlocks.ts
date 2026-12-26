@@ -13,7 +13,6 @@ import type { BlockDefinition, CadDocument, CadEntity, CadUnit, InsertEntity, La
 import { createBlankDocument, resolveInsertEntities } from '@core/index';
 import { isValidBlockLibraryParts } from './projectIO';
 import { fitInsertedDimension } from '@core/dimensionUnits';
-import { docUnitToMm } from '@core/paperSheet';
 
 export const MY_BLOCKS_STORAGE_KEY = 'desk2d_my_blocks_v1';
 export const MY_BLOCKS_CHANGED_EVENT = 'desk2d:my-blocks-changed';
@@ -204,7 +203,8 @@ function deepSignature(name: string, blocks: Readonly<Record<string, BlockDefini
   if (!def) return 'missing';
   if (seen.has(name)) return 'cycle';
   seen.add(name);
-  const { name: _n, entities, ...meta } = def;
+  // The unit is compared on its own (insertConflicts): a copy placed before blocks kept their unit is the same block.
+  const { name: _n, entities, units: _u, ...meta } = def;
   const own = stable({ ...meta, entities: entities.map(({ id: _id, ...rest }) => rest) });
   const kids = [...new Set(referencedNames(def))].sort().map((k) => `${k}=${deepSignature(k, blocks, new Set(seen))}`);
   return `${own}|${kids.join(';')}`;
@@ -240,7 +240,8 @@ export function entryFromDrawing(doc: Pick<CadDocument, 'blocks' | 'layers' | 's
   return {
     id,
     name: blockName,
-    unit: doc.settings.units,
+    // A standard part or symbol is drawn in its own unit (mm) whatever the drawing's unit (indsaet-tommer-rest-01).
+    unit: block.units ?? doc.settings.units,
     savedAt,
     block: structuredClone(block),
     nested: structuredClone(nested),
@@ -359,11 +360,14 @@ export function previewBlock(entry: MyBlockEntry): BlockDefinition {
 // ---------------------------------------------------------------------------------------------------------------
 // Placing an entry in a drawing
 
-/** Names of the entry's blocks that the drawing already has with different content. */
+/** Names of the entry's blocks that the drawing already has with different content (or another known unit). */
 export function insertConflicts(doc: Pick<CadDocument, 'blocks'>, entry: MyBlockEntry): string[] {
   const incoming = entryBlocks(entry);
+  const unitOf = (def: BlockDefinition) => def.units ?? (def === entry.block ? entry.unit : undefined);
+  const otherUnit = (a: BlockDefinition, b: BlockDefinition) => Boolean(unitOf(a) && unitOf(b) && unitOf(a) !== unitOf(b));
   return Object.keys(incoming).filter(
-    (n) => Object.prototype.hasOwnProperty.call(doc.blocks, n) && deepSignature(n, doc.blocks) !== deepSignature(n, incoming),
+    (n) => Object.prototype.hasOwnProperty.call(doc.blocks, n) &&
+      (deepSignature(n, doc.blocks) !== deepSignature(n, incoming) || otherUnit(doc.blocks[n], incoming[n])),
   );
 }
 
@@ -381,7 +385,11 @@ export interface PreparedInsert {
  * A name with different content is replaced (`replace`, every copy in the drawing changes) or the incoming block
  * gets a free name such as FRAME_2 (`keep`, the drawing's own block stays as it is).
  */
-export function prepareInsert(doc: Pick<CadDocument, 'blocks' | 'layers'> & Partial<Pick<CadDocument, 'settings' | 'dimStyle' | 'dimStyles'>>, entry: MyBlockEntry, choice: 'replace' | 'keep'): PreparedInsert {
+export function prepareInsert(
+  doc: Pick<CadDocument, 'blocks' | 'layers'> & Partial<Pick<CadDocument, 'settings' | 'dimStyle' | 'dimStyles'>>,
+  entry: MyBlockEntry,
+  choice: 'replace' | 'keep',
+): PreparedInsert {
   const incoming = entryBlocks(entry);
   const conflicts = new Set(insertConflicts(doc, entry));
   const rename: Record<string, string> = {};
@@ -390,25 +398,27 @@ export function prepareInsert(doc: Pick<CadDocument, 'blocks' | 'layers'> & Part
     const taken = (n: string) => has(n) || Object.prototype.hasOwnProperty.call(incoming, n) || Object.values(rename).includes(n);
     for (const n of conflicts) rename[n] = freeName(n, taken);
   }
-  const renameRefs = (entities: CadEntity[], depth = 0): CadEntity[] =>
+  const renameRefs = (entities: CadEntity[], fitDimensions: boolean, depth = 0): CadEntity[] =>
     depth > 16
       ? entities
       : entities.map((e) => {
           const bn = (e as { blockName?: unknown }).blockName;
           let out = e;
-          if (e.type === 'dimension' && doc.settings && doc.dimStyle && entry.unit !== doc.settings.units) {
-            out = fitInsertedDimension(e, entry.unit, { settings: doc.settings, dimStyle: doc.dimStyle, dimStyles: doc.dimStyles },
-              docUnitToMm(entry.unit) / docUnitToMm(doc.settings.units));
+          if (fitDimensions && e.type === 'dimension' && doc.settings && doc.dimStyle && entry.unit !== doc.settings.units) {
+            out = fitInsertedDimension(e, entry.unit, { settings: doc.settings, dimStyle: doc.dimStyle, dimStyles: doc.dimStyles });
           }
           if ((e.type === 'insert' || e.type === 'leader') && typeof bn === 'string' && rename[bn]) out = { ...e, blockName: rename[bn] } as CadEntity;
-          if (out.type === 'xref' && Array.isArray(out.entities)) out = { ...out, entities: renameRefs(out.entities, depth + 1) } as CadEntity;
+          if (out.type === 'xref' && Array.isArray(out.entities)) out = { ...out, entities: renameRefs(out.entities, fitDimensions, depth + 1) } as CadEntity;
           return out;
         });
   const defs: Record<string, BlockDefinition> = {};
   for (const [n, def] of Object.entries(incoming)) {
     if (has(n) && !conflicts.has(n)) continue; // the same block is already there
     const name = rename[n] ?? n;
-    defs[name] = { ...structuredClone(def), name, entities: renameRefs(structuredClone(def.entities)) };
+    defs[name] = { ...structuredClone(def), name, entities: renameRefs(structuredClone(def.entities), !def.units) };
+    // Saved from a drawing with another unit: the numbers stay in that unit (the copy's scale converts them), so the
+    // definition says so, and INSERT by name in this drawing proposes the same scale (indsaet-tommer-rest-01).
+    if (!defs[name].units && doc.settings && entry.unit !== doc.settings.units) defs[name].units = entry.unit;
   }
   const present = new Set(doc.layers.map((l) => layerKey(l.name)));
   const layers = entry.layers.filter((l) => !present.has(layerKey(l.name))).map((l) => ({ ...l }));

@@ -705,12 +705,12 @@ export function isLayerHiddenInViewport(vp: PaperViewport, layerName: string): b
   const key = layerName.toLowerCase();
   if ((vp.frozenLayers ?? []).some((n) => n.toLowerCase() === key)) return true;
   const ov = Object.entries(vp.layerOverrides ?? {}).find(([n]) => n.toLowerCase() === key)?.[1];
-  return ov?.visible === false;
+  return ov?.visible === false || ov?.frozen === true;
 }
 
 /**
  * Hide/show a layer in one viewport. Hiding uses VP Freeze (`frozenLayers`, honoured by the canvas and the
- * PDF); showing clears the freeze AND any `visible: false` override while keeping colour overrides.
+ * PDF); showing clears the freeze AND any `visible: false` / `frozen: true` override while keeping colour overrides.
  */
 export function setLayerHiddenInViewport(vp: PaperViewport, layerName: string, hidden: boolean): PaperViewport {
   const key = layerName.toLowerCase();
@@ -720,7 +720,7 @@ export function setLayerHiddenInViewport(vp: PaperViewport, layerName: string, h
     const next: NonNullable<PaperViewport['layerOverrides']> = Object.assign(Object.create(null), layerOverrides);
     for (const n of Object.keys(next)) {
       if (n.toLowerCase() !== key) continue;
-      const { visible: _visible, ...rest } = next[n];
+      const { visible: _visible, frozen: _frozen, ...rest } = next[n];
       if (Object.keys(rest).length === 0) delete next[n];
       else next[n] = rest;
     }

@@ -1,4 +1,5 @@
 import { isBBoxValid } from '@geom/index';
+import { isKerfToolpath, nestSourceIds } from './kerfSources';
 import {
   BlockDefinition,
   CadDocument,
@@ -8,6 +9,7 @@ import {
   entityBBox,
   isEntityVisible,
   Layer,
+  NON_PART_LAYER_RE,
   scaleEntity,
   translateEntity,
 } from '@core/index';
@@ -28,8 +30,8 @@ const UNIT_TO_MM: Record<CadUnit, number> = {
   ft: 304.8,
 };
 
-const NON_CUTTING_LAYER_RE =
-  /^(DEFPOINTS|DIMENSIONS?|DIMS?|CENTER|CENTERLINES?|HATCH|TEXT|ANNOT(ATION)?|NOTES?|TITLEBLOCK|VIEWPORTS?|CONSTRUCTION|GRID)$/i;
+/** The same layer list as 2D Nesting and CNC (core NON_PART_LAYER_RE, 13 languages). */
+const NON_CUTTING_LAYER_RE = NON_PART_LAYER_RE;
 
 export type NestRotationPresetId = '0' | '0-180' | '90' | '45' | '15' | '5';
 export type NestPartRotOverride = 'auto' | NestRotationPresetId;
@@ -217,6 +219,7 @@ export function prepareAppliedNestEntitiesAndLayers(
           locked: false,
           frozen: false,
           linetype: srcMeta?.linetype ?? 'CONTINUOUS',
+          ...(srcMeta?.linetypeName ? { linetypeName: srcMeta.linetypeName } : {}),
           lineweight: srcMeta?.lineweight ?? 0.25,
           printable: true,
         };
@@ -278,7 +281,7 @@ export function unitConversionFactor(fromUnits: CadUnit, targetUnits: CadUnit): 
  */
 export function buildCompositeNestDocument(
   baseDoc: CadDocument,
-  baseEntityIds: readonly string[],
+  requestedIds: readonly string[],
   includeBaseDoc: boolean,
   externalSources: readonly NestExternalSource[],
   extractOpts: Pick<
@@ -296,7 +299,8 @@ export function buildCompositeNestDocument(
   const targetUnits = baseDoc.settings.units;
   const mmToTarget = (mm: number) => mm / (UNIT_TO_MM[targetUnits] ?? 1);
 
-  const activeDocEntityIds = new Set<string>(includeBaseDoc ? baseEntityIds : []);
+  const baseEntityIds = includeBaseDoc ? nestSourceIds(baseDoc, requestedIds) : [];
+  const activeDocEntityIds = new Set(baseEntityIds);
 
   // Fast path: active drawing only (zero external sources) — preserves exact doc reference & zero overhead
   if (externalSources.length === 0) {
@@ -406,6 +410,7 @@ export function buildCompositeNestDocument(
             locked: false,
             frozen: true,
             linetype: srcLayer?.linetype ?? 'CONTINUOUS',
+            ...(srcLayer?.linetypeName ? { linetypeName: srcLayer.linetypeName } : {}),
             lineweight: srcLayer?.lineweight ?? 0.25,
             printable: false,
           };
@@ -425,6 +430,7 @@ export function buildCompositeNestDocument(
             locked: false,
             frozen: false,
             linetype: srcLayer?.linetype ?? 'CONTINUOUS',
+            ...(srcLayer?.linetypeName ? { linetypeName: srcLayer.linetypeName } : {}),
             lineweight: srcLayer?.lineweight ?? 0.25,
             printable: srcLayer?.printable ?? false,
           };
@@ -440,6 +446,7 @@ export function buildCompositeNestDocument(
               locked: false,
               frozen: false,
               linetype: srcLayer?.linetype ?? 'CONTINUOUS',
+              ...(srcLayer?.linetypeName ? { linetypeName: srcLayer.linetypeName } : {}),
               lineweight: srcLayer?.lineweight ?? 0.25,
               printable: true,
             };
@@ -462,6 +469,7 @@ export function buildCompositeNestDocument(
           locked: false,
           frozen: false,
           linetype: srcLayer?.linetype ?? 'CONTINUOUS',
+          ...(srcLayer?.linetypeName ? { linetypeName: srcLayer.linetypeName } : {}),
           lineweight: srcLayer?.lineweight ?? 0.25,
           printable: srcPrintable,
         };
@@ -484,6 +492,7 @@ export function buildCompositeNestDocument(
           locked: false,
           frozen: false,
           linetype: srcLayer?.linetype ?? 'CONTINUOUS',
+          ...(srcLayer?.linetypeName ? { linetypeName: srcLayer.linetypeName } : {}),
           lineweight: srcLayer?.lineweight ?? 0.25,
           printable: true,
         };
@@ -529,7 +538,7 @@ export function buildCompositeNestDocument(
 
     for (let i = 0; i < src.doc.entities.length; i++) {
       const orig = src.doc.entities[i];
-      if ((orig.type === 'polyline' && orig.nestedOutput) || orig.nestCopy) continue;
+      if (isKerfToolpath(orig) || (orig.type === 'polyline' && orig.nestedOutput) || orig.nestCopy) continue;
       const vis = isEntityVisible(orig, src.doc);
       const scaled = needsScale ? scaleEntity(orig, { x: 0, y: 0 }, factor) : orig;
       const remapped = remapBlockNamesInEntity(scaled, blockMap);
