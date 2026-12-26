@@ -193,4 +193,85 @@ describe('billede-i-dxf-01: an IMAGE from another program opens as a picture or 
     expect(tUi('imageLink.dxfLost.one', 'pt')).toMatch(/mantê-la/);
     expect(tUi('imageLink.dxf.one', 'it')).toMatch(/Invia /);
   });
+
+  it('keeps exact U/V vectors for rotated U and non-square pixels, and skips mirrored or skewed IMAGEs safely in DXF and DWG', async () => {
+    const { parseDxfWithStats } = await import('@dxf/index');
+    const { imageFromFileRecord, imageToFileRecord } = await import('./imageExchange');
+
+    const makeImageDxf = (ux: number, uy: number, vx: number, vy: number, w = 40, h = 20) => [
+      0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1021', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC',
+      0, 'SECTION', 2, 'ENTITIES',
+      0, 'IMAGE', 5, 'A1', 100, 'AcDbEntity', 8, '0', 100, 'AcDbRasterImage', 90, 0,
+      10, 0, 20, 5, 30, 0,
+      11, ux, 21, uy, 31, 0,
+      12, vx, 22, vy, 32, 0,
+      13, w, 23, h,
+      340, 'B1', 70, 3, 280, 0, 281, 50, 282, 50, 283, 0,
+      0, 'ENDSEC',
+      0, 'SECTION', 2, 'OBJECTS',
+      0, 'IMAGEDEF', 5, 'B1', 100, 'AcDbRasterImageDef', 90, 0, 1, 'scan.png', 10, w, 20, h, 11, 1, 21, 1, 280, 1, 281, 0,
+      0, 'ENDSEC', 0, 'EOF',
+    ].join('\n') + '\n';
+
+    const readImageVectors = (dxfText: string) => {
+      const lines = dxfText.split(/\r?\n/).map((l) => l.trim());
+      let inImage = false;
+      const g: Record<number, number> = {};
+      for (let i = 0; i + 1 < lines.length; i += 2) {
+        const code = Number(lines[i]);
+        const val = lines[i + 1];
+        if (code === 0) {
+          if (inImage) break;
+          inImage = val === 'IMAGE';
+          continue;
+        }
+        if (inImage && [10, 20, 11, 21, 12, 22].includes(code)) g[code] = Number(val);
+      }
+      return g;
+    };
+
+    // 1) Rotated U (30°): round-trip keeps exact U and V vectors.
+    const rad = Math.PI / 6;
+    const c = Math.cos(rad);
+    const s = Math.sin(rad);
+    const rotRead = parseDxfWithStats(makeImageDxf(c, s, -s, c), 'rot.dxf');
+    expect(rotRead.skippedCount).toBe(0);
+    expect(rotRead.doc.entities.filter((e) => e.type === 'image')).toHaveLength(1);
+    const rotVec = readImageVectors(writeDxf(rotRead.doc));
+    expect(rotVec[11]).toBeCloseTo(c, 6);
+    expect(rotVec[21]).toBeCloseTo(s, 6);
+    expect(rotVec[12]).toBeCloseTo(-s, 6);
+    expect(rotVec[22]).toBeCloseTo(c, 6);
+
+    // 2) Non-square pixels (rotated 30°, uLen = 2, vLen = 0.5): round-trip keeps exact U and V vectors.
+    const nsRead = parseDxfWithStats(makeImageDxf(2 * c, 2 * s, -0.5 * s, 0.5 * c), 'nonsq.dxf');
+    expect(nsRead.skippedCount).toBe(0);
+    const nsImg = pictureOf(nsRead.doc);
+    const nsRec = imageToFileRecord(nsImg, undefined, 'scan.png')!;
+    expect(nsRec.u.x).toBeCloseTo(2 * c, 6);
+    expect(nsRec.u.y).toBeCloseTo(2 * s, 6);
+    expect(nsRec.v.x).toBeCloseTo(-0.5 * s, 6);
+    expect(nsRec.v.y).toBeCloseTo(0.5 * c, 6);
+    const nsVec = readImageVectors(writeDxf(nsRead.doc));
+    expect(nsVec[11]).toBeCloseTo(2 * c, 6);
+    expect(nsVec[21]).toBeCloseTo(2 * s, 6);
+    expect(nsVec[12]).toBeCloseTo(-0.5 * s, 6);
+    expect(nsVec[22]).toBeCloseTo(0.5 * c, 6);
+
+    // 3) V mirrored (mirror1.dxf: u=(1,0), v=(0,-1)) and U mirrored (u=(-1,0), v=(0,1)): skipped with IMAGE notice (never flipped!).
+    for (const [ux, uy, vx, vy] of [[1, 0, 0, -1], [-1, 0, 0, 1]]) {
+      expect(imageFromFileRecord({ position: { x: 0, y: 5 }, u: { x: ux, y: uy }, v: { x: vx, y: vy }, pixels: { w: 40, h: 20 }, file: 'scan.png' })).toBeNull();
+      const mirRead = parseDxfWithStats(makeImageDxf(ux, uy, vx, vy), 'mirror.dxf');
+      expect(mirRead.doc.entities.filter((e) => e.type === 'image')).toHaveLength(0);
+      expect(mirRead.skippedCount).toBe(1);
+      expect(mirRead.skippedTypes).toContain('IMAGE');
+    }
+
+    // 4) V skewed (u=(1,0), v=(0.5,1)): skipped with IMAGE notice (never distorted!).
+    expect(imageFromFileRecord({ position: { x: 0, y: 5 }, u: { x: 1, y: 0 }, v: { x: 0.5, y: 1 }, pixels: { w: 40, h: 20 }, file: 'scan.png' })).toBeNull();
+    const skewRead = parseDxfWithStats(makeImageDxf(1, 0, 0.5, 1), 'skew.dxf');
+    expect(skewRead.doc.entities.filter((e) => e.type === 'image')).toHaveLength(0);
+    expect(skewRead.skippedCount).toBe(1);
+    expect(skewRead.skippedTypes).toContain('IMAGE');
+  });
 });

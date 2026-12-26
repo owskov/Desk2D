@@ -236,6 +236,11 @@ function sanitizeColor(v: unknown, fallback = 'BYLAYER'): string {
   throw new Error(`Invalid color "${trimmed}". Use hex "#rrggbb" or "BYLAYER".`);
 }
 
+/** An object's lineweight: -1 ByLayer, -2 ByBlock, -3 Default, or 0..10 mm (stregtykkelse-byblock-01). */
+function isEntityLineweight(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v) && (v === -1 || v === -2 || v === -3 || (v >= 0 && v <= 10));
+}
+
 function sanitizeLinetype(v: unknown, allowByLayer: boolean, fallback: LinetypeName = 'BYLAYER'): LinetypeName {
   if (v === undefined || v === null) return fallback;
   if (typeof v !== 'string') throw new Error('linetype must be a string.');
@@ -482,8 +487,8 @@ function buildEntityFromSpec(
   base.color = sanitizeColor(raw.color, 'BYLAYER');
   base.linetype = sanitizeLinetype(raw.linetype, true, 'BYLAYER');
   if (raw.lineweight !== undefined) {
-    if (typeof raw.lineweight !== 'number' || !Number.isFinite(raw.lineweight) || raw.lineweight < -1 || raw.lineweight > 10) {
-      throw new Error(`entities[${idx}].lineweight must be -1 (BYLAYER) or 0..10.`);
+    if (!isEntityLineweight(raw.lineweight)) {
+      throw new Error(`entities[${idx}].lineweight must be -1 (BYLAYER), -2 (BYBLOCK), -3 (DEFAULT) or 0..10 mm.`);
     }
     base.lineweight = raw.lineweight;
   }
@@ -1929,10 +1934,10 @@ export async function executeAgentTool(
             const targetLt = props.linetype !== undefined ? sanitizeLinetype(props.linetype, true) : undefined;
             const targetLw =
               props.lineweight !== undefined
-                ? typeof props.lineweight === 'number' && Number.isFinite(props.lineweight) && props.lineweight >= -1 && props.lineweight <= 10
+                ? isEntityLineweight(props.lineweight)
                   ? props.lineweight
                   : (() => {
-                      throw new Error('properties.lineweight must be -1 or 0..10.');
+                      throw new Error('properties.lineweight must be -1 (BYLAYER), -2 (BYBLOCK), -3 (DEFAULT) or 0..10 mm.');
                     })()
                 : undefined;
             const targetLtscale =
