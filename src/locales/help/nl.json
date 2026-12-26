@@ -1181,7 +1181,8 @@
         "Behouden snijgeometrie wordt nooit verplaatst of geschaald; losse segmenten worden alleen samengevoegd wanneer hun eindpunten dichter bij elkaar liggen dan de samenvoegtolerantie (standaard 0,001 mm).",
         "Eindigt een bestand met “Geen snijgeometrie over”, voeg dan de onderdeellaag toe aan Lagen behouden of schakel de betreffende regel voor dat bestand uit.",
         "Eén tekening met veel onderdelen? Splits deze eerst met Onderdelen splitsen (SPLITPARTS), sla de onderdelen op als DXF-bestanden en sleep die bestanden daarna in Laser-opschoning.",
-        "Wil je buiglijnen als markering houden, vink dan Buiglijnen uit onder Verwijderen of zet de buiglaag bij Lagen behouden. Ze worden nooit gesneden: ze blijven op een eigen laag (BEND of de eigen naam van de laag) in Na, na Toepassen op tekening en in de opgeslagen DXF, zodat het snijprogramma die laag kan overslaan. Is een object op een buiglaag geen rechte lijn, dan vraagt Laser Clean voordat je opslaat of het een buiglijn of een snede is."
+        "Wil je buiglijnen als markering houden, vink dan Buiglijnen uit onder Verwijderen of zet de buiglaag bij Lagen behouden. Ze worden nooit gesneden: ze blijven op een eigen laag (BEND of de eigen naam van de laag) in Na, na Toepassen op tekening en in de opgeslagen DXF, zodat het snijprogramma die laag kan overslaan. Is een object op een buiglaag geen rechte lijn, dan vraagt Laser Clean voordat je opslaat of het een buiglijn of een snede is.",
+        "Boven de bestandslijst laat de laser-opschoning zien welke lagen gesneden, gegraveerd en weggelaten worden, voor alle bestanden tegelijk. Laagnamen worden in alle 13 talen van de app gelezen, ook zonder accenten. Een snijlaag met een onbekende naam is gemarkeerd met ⚠: kies met één klik Snijden, Graveren of Weglaten. Het opgeslagen bestand zet alle snijlagen op één laag; Toepassen op tekening houdt hun namen."
       ]
     },
     "finger-joint-box": {

@@ -133,17 +133,17 @@ describe('nesting-materialer-01 · Red-first test suite (items 1-5)', () => {
     expect(looksLikeMaterialOrThicknessLayer('GRAVERING')).toBe(false);
     expect(looksLikeMaterialOrThicknessLayer('ENGRAVE')).toBe(false);
 
-    // Drawing with 2 materials + holes + engraving -> exactly 2 material groups (HOLES/GRABADO are NOT materials!)
+    // Drawing with 2 materials + holes + engraving -> exactly 2 material groups (HOLES/SKYLT are NOT materials!)
     const doc = createBlankDocument('two_materials', 'mm');
     doc.layers.push(
       { name: 'STEEL_3MM', color: '#ef4444', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
       { name: 'ALU_5MM', color: '#3b82f6', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
       { name: 'HOLES', color: '#22c55e', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
-      { name: 'GRABADO', color: '#eab308', visible: true, frozen: false, locked: false, linetype: 'DASHED', lineweight: 0.25, printable: true },
+      { name: 'SKYLT', color: '#eab308', visible: true, frozen: false, locked: false, linetype: 'DASHED', lineweight: 0.25, printable: true },
     );
     addRect(doc, 0, 0, 200, 120, 'STEEL_3MM');
     addCircle(doc, 50, 60, 12, 'HOLES');
-    addLine(doc, 100, 10, 100, 110, 'GRABADO');
+    addLine(doc, 100, 10, 100, 110, 'SKYLT');
     addRect(doc, 300, 0, 180, 100, 'ALU_5MM');
     addCircle(doc, 390, 50, 10, 'HOLES');
 
@@ -274,18 +274,19 @@ describe('nesting-materialer-01 · Red-first test suite (items 1-5)', () => {
   });
 
   it('Item 4: Doubtful layer counters scale live with part quantities, and dashed bend/engrave lines stay dashed in exported DXF', () => {
-    const doc = createBlankDocument('grabado_dashed', 'mm');
+    const doc = createBlankDocument('skylt_dashed', 'mm');
+    // SKYLT (a sign) says neither cut nor engrave, so Nesting asks about it; GRABADO is engraving in the shared word list.
     doc.settings.ltscale = 2.5;
     doc.settings.linetypeUnits = 'drawing';
     doc.settings.linetypePatterns = { DASHEDX2: [24, -12] };
     doc.layers.push(
       { name: 'ACERO_2MM', color: '#ef4444', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
-      { name: 'GRABADO', color: '#eab308', visible: true, frozen: false, locked: false, linetype: 'DASHED', linetypeName: 'DASHEDX2', lineweight: 0.25, printable: true },
+      { name: 'SKYLT', color: '#eab308', visible: true, frozen: false, locked: false, linetype: 'DASHED', linetypeName: 'DASHEDX2', lineweight: 0.25, printable: true },
       { name: 'BEND', color: '#22c55e', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
     );
     addRect(doc, 0, 0, 200, 120, 'ACERO_2MM');
-    addLine(doc, 80, 10, 80, 110, 'GRABADO', 'BYLAYER');
-    addLine(doc, 120, 10, 120, 110, 'GRABADO', 'BYLAYER');
+    addLine(doc, 80, 10, 80, 110, 'SKYLT', 'BYLAYER');
+    addLine(doc, 120, 10, 120, 110, 'SKYLT', 'BYLAYER');
     addLine(doc, 20, 60, 180, 60, 'BEND', 'DASHED');
 
     const ext = extractNestableParts(doc, doc.entities.map((e) => e.id), {
@@ -294,22 +295,22 @@ describe('nesting-materialer-01 · Red-first test suite (items 1-5)', () => {
       excludeNonCuttingLayers: true,
     });
     expect(ext.parts).toHaveLength(1);
-    const grabLayer = ext.doubtfulLayers?.find((d) => d.layer === 'GRABADO');
+    const grabLayer = ext.doubtfulLayers?.find((d) => d.layer === 'SKYLT');
     expect(grabLayer).toBeDefined();
     expect(grabLayer!.open).toBe(2);
 
-    // Scaling by qty = 3 must scale GRABADO open lines from 2 -> 6!
+    // Scaling by qty = 3 must scale SKYLT open lines from 2 -> 6!
     const scaled = scaleDoubtfulLayersByQty(ext.doubtfulLayers ?? [], new Map([[ext.parts[0].id, 3]]));
-    expect(scaled.find((d) => d.layer === 'GRABADO')?.open).toBe(6);
+    expect(scaled.find((d) => d.layer === 'SKYLT')?.open).toBe(6);
 
-    // Nest with GRABADO kept as marking, export Sheet DXF, and re-parse with parseDxf
+    // Nest with SKYLT kept as marking, export Sheet DXF, and re-parse with parseDxf
     const res = nestParts2D(doc, doc.entities.map((e) => e.id), {
       sheetWidth: 800,
       sheetHeight: 400,
       spacing: 5,
       sheetMargin: 5,
       attachMarkings: true,
-      layerChoices: { GRABADO: 'mark' },
+      layerChoices: { SKYLT: 'mark' },
       quantities: { [ext.parts[0].id]: 3 },
       quality: 'fast',
     });
@@ -318,12 +319,12 @@ describe('nesting-materialer-01 · Red-first test suite (items 1-5)', () => {
     const dxfStr = writeDxf(built!.exportDoc);
     const reparsed = parseDxf(dxfStr);
 
-    const grabLayerOut = reparsed.layers.find((l) => l.name === 'GRABADO');
+    const grabLayerOut = reparsed.layers.find((l) => l.name === 'SKYLT');
     expect(grabLayerOut?.linetype).toBe('DASHED');
     expect(grabLayerOut?.linetypeName).toBe('DASHEDX2');
     expect(reparsed.settings.ltscale).toBeCloseTo(2.5, 4);
 
-    const grabLines = reparsed.entities.filter((e) => e.type === 'line' && e.layer === 'GRABADO');
+    const grabLines = reparsed.entities.filter((e) => e.type === 'line' && e.layer === 'SKYLT');
     expect(grabLines).toHaveLength(6);
     const bendLines = reparsed.entities.filter((e) => e.type === 'line' && e.layer === 'BEND');
     expect(bendLines).toHaveLength(3);
@@ -396,7 +397,7 @@ describe('nesting-materialer-01 · Red-first test suite (items 1-5)', () => {
       expect(trUi('All on same sheet', lang, 'nestMat'), lang).not.toBe('All on same sheet');
       expect(trUi('Filter parts or layers…', lang, 'nestMat'), lang).not.toBe('Filter parts or layers…');
       expect(trFmt('Qty {n} from text', { n: 3 }, lang, 'nestMat'), lang).toContain('3');
-      expect(trFmt('Layer {layer}: left out of cutting files (not cut).', { layer: 'GRABADO' }, lang, 'nestLayers'), lang).toContain('GRABADO');
+      expect(trFmt('Layer {layer}: left out of cutting files (not cut).', { layer: 'SKYLT' }, lang, 'nestLayers'), lang).toContain('SKYLT');
     }
     const deQuestion = trFmt(
       'Parts are on {count} material layers ({layers}). Nest each material on its own sheet, or all on the same sheet?',
