@@ -6314,11 +6314,16 @@ function handleCommandPointInner(
         return {
           nextState: offsetStep0State(state, distance, layerMode, 'next'),
           logs: [msg],
+          ...(res.status === 'no-room' ? { outcome: { cmd: 'OFFSET', summary: msg, tone: 'warn' as const } } : {}),
         };
       }
       const destLayer = resolveOffsetTargetLayerName(target, layerMode, doc);
       const hiddenLayer = hiddenOffsetLayerName(doc, destLayer);
       const hiddenWarning = hiddenLayer ? historyLine(OFFSET_HIDDEN_LAYER_WARNING, { layer: hiddenLayer }) : null;
+      const splitWarning = res.entities.length > 1
+        ? historyLine('OFFSET: The offset split into {count} parts at {distance}.', { count: res.entities.length, distance })
+        : null;
+      const warning = hiddenWarning ?? splitWarning;
       const createdLog =
         res.entities.length === 1
           ? `OFFSET: Created offset copy at distance ${distance}.`
@@ -6332,7 +6337,7 @@ function handleCommandPointInner(
         }),
         pushUndo: true,
         logs: [createdLog, ...(hiddenWarning ? [hiddenWarning] : [])],
-        ...(hiddenWarning ? { outcome: { cmd: 'OFFSET', summary: hiddenWarning, tone: 'warn' as const } } : {}),
+        ...(warning ? { outcome: { cmd: 'OFFSET', summary: warning, tone: 'warn' as const } } : {}),
       };
     }
 
