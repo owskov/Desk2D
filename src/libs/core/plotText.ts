@@ -75,7 +75,8 @@ export function resizeNote(e: CadEntity, mmPerUnit: number, scale: number, inclu
     case 'leader': return { ...e, standardHeight, textHeight: h, arrowSize: e.arrowSize && size(e.arrowSize) };
     case 'table': return { ...e, standardHeight, textHeight: h, colWidths: e.colWidths.map(size), rowHeights: e.rowHeights.map(size) };
     case 'mtext': return { ...e, standardHeight, height: h, width: size(e.width) };
-    case 'arctext': return { ...e, standardHeight, height: h, offsetFromArc: e.offsetFromArc && size(e.offsetFromArc) };
+    // The baseline is part of the placement. Scaling its offset can collapse an inside arc.
+    case 'arctext':
     case 'text': return { ...e, standardHeight, height: h };
   }
 }

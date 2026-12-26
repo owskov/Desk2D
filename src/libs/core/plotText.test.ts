@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { handleCommandInput, startCommand } from '../../engine/commandRunner';
 import { applyLegibleDimScale, checkDimLegibility, parsePlotScaleText } from './dimLegibility';
-import { makeBaseProps } from './entityOps';
+import { arctextGlyphs, makeBaseProps } from './entityOps';
 import { sheetScaleLabel } from './paperSheet';
 import { createBlankDocument, type CadDocument, type CadEntity } from './types';
 import { applyUnitChange } from './unitStyleDefaults';
@@ -56,6 +56,20 @@ describe('printed annotations', () => {
     expect(fixed.entities).toMatchObject([{height:35,width:350}, {height:35}, {textHeight:25,arrowSize:25}, {textHeight:28,rowHeights:[70]}, {height:3.5}, {height:3.5}]);
     expect(check(fixed, 10)).toBeNull();
     expect(check(fixed, 1)?.notes?.large).toBe(5);
+  });
+
+  it('keeps the baseline on the inside of a small arc when enlarging letters', () => {
+    const d = createBlankDocument('Inside');
+    d.entities = [{
+      ...makeBaseProps(d), type: 'arctext', text: 'F', height: 3.5, standardHeight: 3.5,
+      center: { x: 600, y: 1100 }, radius: 12, startAngle: 0, endAngle: Math.PI,
+      side: 'concave', offsetFromArc: 1.4,
+    }];
+    const fixed = applyLegibleDimScale(d, 10).entities[0];
+    if (fixed.type !== 'arctext') throw new Error('Missing arc text');
+    expect(arctextGlyphs(fixed)).toHaveLength(1);
+    expect(fixed.offsetFromArc).toBe(1.4);
+    expect(fixed.height).toBe(35);
   });
 
   it('uses the unit baseline after DIMSCALE and unit changes', () => {
