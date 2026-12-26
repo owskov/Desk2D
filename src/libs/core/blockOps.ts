@@ -59,6 +59,7 @@ import {
 import { clipboardLinetypesOf, collectLinetypeKeys, planPasteLinetypes } from './linetypePatterns';
 import { entityLinetypeFactor } from './linetypeScale';
 import { clipboardUnitsOf, planPasteUnits } from './pasteUnits';
+import type { PlacedXref } from './xrefExchange';
 export { resolveBlockAttributeTexts } from './entityOps';
 
 // ============================================================================
@@ -1390,12 +1391,12 @@ function xrefFileKey(fileName: string): string {
 }
 
 /** xref-lag-i-laglisten-01: an Xref of the drawing that shows this file (the first insertion), if any. */
-export function existingXrefForFile(doc: CadDocument, fileName: string): XrefEntity | undefined {
+export function existingXrefForFile(doc: CadDocument, fileName: string, matches?: (x: PlacedXref) => boolean): XrefEntity | undefined {
   const key = xrefFileKey(fileName);
   if (!key) return undefined;
   let hit: XrefEntity | undefined;
   forEachXref(doc, (x) => {
-    if (!hit && (xrefFileKey(x.fileName) === key || (x.relativePath && xrefFileKey(x.relativePath) === key))) hit = x;
+    if (!hit && (xrefFileKey(x.fileName) === key || (x.relativePath && xrefFileKey(x.relativePath) === key)) && (!matches || matches(x))) hit = x;
   });
   return hit;
 }
@@ -1434,25 +1435,28 @@ export function createXrefFromDocument(
   scale = 1,
   rotation = 0,
 ): XrefEntity {
-  // xref-lag-i-laglisten-01: the same file again is another insertion of the same Xref ("Using existing definition").
-  const same = existingXrefForFile(hostDoc, fileName);
-  if (same) return xrefInsertionOf(hostDoc, same, position, scale, rotation);
+  return prepareXref(hostDoc, refDoc, fileName, position, scale, rotation, false).xref;
+}
+
+function prepareXref(hostDoc: CadDocument, refDoc: CadDocument, fileName: string, position: Point2D, scale: number, rotation: number, fit: boolean) {
+  // A browser supplies only the basename. A second file (or revision) must never
+  // borrow the first one's snapshot and multiply it by the second one's scale.
   const rawName = extractXrefBaseName(fileName, refDoc.name);
-  const existingNames = new Set(
-    hostDoc.entities
-      .filter((e): e is XrefEntity => e.type === 'xref')
-      .map((e) => e.name),
-  );
-  let name = rawName;
+  const existingNames = new Set<string>();
+  forEachXref(hostDoc, x => existingNames.add(tableNameKey(x.name)));
+  const sourceUnit = clipboardUnitsOf(refDoc.settings).declared ? refDoc.settings.units : undefined;
+  const base = sourceUnit && existingXrefForFile(hostDoc, fileName) ? `${rawName}_${sourceUnit}` : rawName;
+  let name = base;
   let suffix = 1;
-  while (existingNames.has(name)) {
-    name = `${rawName}_${suffix++}`;
+  while (existingNames.has(tableNameKey(name))) {
+    name = `${base}_${suffix++}`;
   }
 
-  return {
+  const attached: PlacedXref = {
     ...makeBaseProps(hostDoc),
     id: createId('xref'),
     type: 'xref',
+    ...(sourceUnit ? { sourceUnit } : {}),
     name,
     fileName,
     position: { x: position.x, y: position.y },
@@ -1463,6 +1467,17 @@ export function createXrefFromDocument(
     loaded: true,
     ...snapshotRefDocument(refDoc, hostDoc),
   };
+  const same = existingXrefForFile(hostDoc, fileName, (previous) => {
+    if (previous.sourceUnit !== sourceUnit || previous.entities.length !== attached.entities.length) return false;
+    const candidate = fit ? fitXrefLinetypes(hostDoc, refDoc, { ...attached, name: previous.name }, scale) : undefined;
+    // A changed file pattern can have the same qualified name but different lengths.
+    if (candidate?.patterns && Object.entries(candidate.patterns).some(([k, v]) =>
+      !sameBlockContent(v, hostDoc.settings.linetypePatterns?.[k]))) return false;
+    const incoming = candidate?.xref ?? attached;
+    return sameBlockContent(previous.layers, incoming.layers) && sameBlockContent(previous.entities, incoming.entities);
+  });
+  if (same) return { xref: xrefInsertionOf(hostDoc, same, position, scale, rotation), note: false };
+  return fit ? fitXrefLinetypes(hostDoc, refDoc, attached, scale) : { xref: attached, note: false };
 }
 
 /**
@@ -1477,10 +1492,7 @@ export function createXrefWithLinetypes(
   position: Point2D,
   scale = 1,
 ): { xref: XrefEntity; patterns?: Record<string, number[]>; note: boolean } {
-  const attached = createXrefFromDocument(hostDoc, refDoc, fileName, position, scale);
-  // Another insertion of an attached file keeps the definition and linetypes it already has in the host.
-  if (attached.name === existingXrefForFile(hostDoc, fileName)?.name) return { xref: attached, note: false };
-  return fitXrefLinetypes(hostDoc, refDoc, attached, scale);
+  return prepareXref(hostDoc, refDoc, fileName, position, scale, 0, true);
 }
 
 function fitXrefLinetypes(hostDoc: CadDocument, refDoc: CadDocument, attached: XrefEntity, scale: number) {
@@ -1693,17 +1705,26 @@ export function reloadXrefEntity(
   const fresh = snapshotRefDocument(freshRefDoc, doc);
   // Reload replaces the raw snapshot. Apply the same unit and global dash conversion as
   // attach, independently of any extra scale the user gave an individual insertion.
-  const factor = planPasteUnits(clipboardUnitsOf(freshRefDoc.settings), doc.settings, undefined, 'XATTACH').factor;
+  const source = clipboardUnitsOf(freshRefDoc.settings);
+  const factor = planPasteUnits(source, doc.settings, undefined, 'XATTACH').factor;
   let definition: ReturnType<typeof fitXrefLinetypes> | undefined;
-  const next = mapXrefs(doc, (e) => {
+  const next = mapXrefs(doc, (e: PlacedXref) => {
     if (!ids.has(e.id)) return e;
-    const { layerOverrides, linetypeUnitFactor: _oldFactor, ...rest } = e;
+    const { layerOverrides, sourceUnit, linetypeUnitFactor: _oldFactor, ...rest } = e;
+    // A replacement may itself have switched units. Keep the user's extra X/Y factors.
+    const oldFactor = sourceUnit && source.declared
+      ? planPasteUnits({ units: sourceUnit, declared: true }, doc.settings, undefined, 'XATTACH').factor
+      : factor;
+    const ratio = Number.isFinite(oldFactor) && oldFactor > 0 ? factor / oldFactor : 1;
     definition ??= fitXrefLinetypes(doc, freshRefDoc, { ...rest, ...fresh }, factor);
     const { entities, layers, linetypeUnitFactor } = definition.xref;
     return {
       ...rest,
       ...(e.visRetain !== false && layerOverrides ? { layerOverrides } : {}),
       ...(linetypeUnitFactor !== undefined ? { linetypeUnitFactor } : {}),
+      ...(source.declared ? { sourceUnit: source.units } : {}),
+      scaleX: e.scaleX * ratio,
+      scaleY: e.scaleY * ratio,
       loaded: true,
       entities,
       layers,

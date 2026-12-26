@@ -708,6 +708,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
       );
     case 'xref':
       return (
+        (e.sourceUnit === undefined || (typeof e.sourceUnit === 'string' && VALID_UNITS.has(e.sourceUnit))) &&
         (e.linetypeUnitFactor === undefined || (isFiniteNum(e.linetypeUnitFactor) && e.linetypeUnitFactor > 0)) &&
         typeof e.name === 'string' &&
         typeof e.fileName === 'string' &&

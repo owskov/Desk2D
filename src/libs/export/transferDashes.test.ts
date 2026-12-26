@@ -7,6 +7,8 @@ import { scalePayloadForUnits } from '@core/pasteUnits';
 import { collectCopyTables } from '@core/pasteTables';
 import { parseDwg, writeDwgR2000 } from '@dwg/index';
 import { writeDxf } from '@dxf/writer';
+import { parseDxf } from '@dxf/parser';
+import { serializeDrawingDwg } from './drawingDwg';
 import { entryFromDrawing, myBlocksFileText, parseMyBlocksFile, prepareInsert } from './myBlocks';
 import { exportDocumentToPdf } from './pdfExporter';
 import { deserializeProject, serializeProject } from './projectIO';
@@ -111,7 +113,7 @@ describe.each([['in', 'mm'], ['mm', 'in'], ['in', 'in'], ['mm', 'mm']] as const)
   }
 });
 
-it.each([false, true])('XRELOAD preserves converted dashes through repeat reload, save and bind (name conflict: %s)', (conflict) => {
+it.each([false, true])('XRELOAD preserves converted dashes through repeat reload, save and bind (name conflict: %s)', async (conflict) => {
   const src = drawing('in', true);
   src.settings.linetypePatterns = { DASHED: [0.5, -0.25] };
   src.blocks.B.entities = src.blocks.B.entities.slice(0, 1);
@@ -130,6 +132,10 @@ it.each([false, true])('XRELOAD preserves converted dashes through repeat reload
     doc = reloadXrefEntity(deserializeProject(serializeProject(doc)), xref.id, src);
     expect(printed(doc)).toEqual(expected);
     expect(printed(bindXrefGroup(doc, xref.id))).toEqual(expected);
+  }
+  for (const opened of [parseDxf(writeDxf(doc, { xrefsAsBlocks: true })), (await parseDwg(serializeDrawingDwg(doc).bytes, 'host.dwg')).doc]) {
+    expect(printed(opened)).toEqual(expected);
+    expect(printed(bindXrefGroup(opened, opened.entities[0].id))).toEqual(expected);
   }
 });
 
