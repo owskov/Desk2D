@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Search building materials by name in Hatch and Properties. Eleven new patterns include insulation, wood and gypsum board. DXF and R2000 DWG keep the material hatches editable. Import custom .PAT files in SECTIONSTYLE.
+- Dense DOTS hatches now print at least 0.8 mm apart in PDF and remain separated in SVG. Existing drawings keep their saved scale and on-screen appearance.
+
 - A new mm drawing opens Plot on the smallest A sheet it fits on at a common scale, for example A4 at 1:5 for a 600 × 200 mm shelf. The title block then shows 1:5 instead of FIT. A drawing from the Parts & Workshop template gets the same suggestion when the part does not fit its A3 sheet at 1:1. A sheet or scale you chose is never changed.
 - **Laser file (DXF)** in Output › Parts, Laser & Nesting, also without preview features. When the file would also get dimensions or the sheets with the text on them, which a laser may cut as lines, it asks first. **Leave them out** is the first choice (also on Enter) and gives a file with only the part; **Keep them** is one click away. After Export DXF the result bar says the same and offers **Save without them**. The drawing itself does not change.
 - When you choose a template in Home › Welcome and click **Save settings**, the result bar now asks whether to make a new drawing with it at once. **New drawing now** opens it in a new tab; the drawing you have open, also with unsaved work, stays as it is.

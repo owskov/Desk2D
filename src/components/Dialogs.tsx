@@ -2964,6 +2964,7 @@ export const HatchModal: React.FC<{
       {tab === 'pattern' ? (
         <div className="modal-body">
           <HatchGallery value={pattern} onChange={choosePattern} />
+          <small>{tr('Import .PAT files in SECTIONSTYLE.')}</small>
           <div className="hatch-live-preview" data-testid="hatch-live-preview">
             <div className="hatch-live-preview-meta">
               <strong>{patternLabel(pattern)}</strong>
