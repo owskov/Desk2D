@@ -145,6 +145,7 @@ import {
   recordUsageWorkflowOpen,
   resolveDialogDownloadWorkflow,
   formatPlotScaleLabel,
+  pdfFileName,
   type UsageInputSource,
   type UsageWorkflowId,
   skipAvailableAppUpdate,
@@ -6207,7 +6208,7 @@ export const App: React.FC = () => {
     tabId: string; notice: string; before: LayoutConfig; after: LayoutConfig;
   } | null>(null);
   const handleExportPdf = useCallback(
-    (layout: LayoutConfig, overrideDoc?: CadDocument, plotArea?: PlotAreaChoice, update?: LayoutConfig) => {
+    (layout: LayoutConfig, overrideDoc?: CadDocument, plotArea?: PlotAreaChoice, update?: LayoutConfig, sheetName?: string) => {
       // Unified with PUBLISH: full v3 entities (GD&T, Regions, Gradients, ArcText, XREFs), MVIEW, paperEntities, FIELD & .ctb!
       const targetDoc = isCadDoc(overrideDoc) ? overrideDoc : exportableDoc;
       // Objects only on Plot-off (DEFPOINTS), hidden or frozen layers: say why and what to do instead of an empty sheet.
@@ -6226,7 +6227,8 @@ export const App: React.FC = () => {
         throw err;
       }
       const pdfNotices = summarizePdfExportSimplifications(targetDoc);
-      const fileName = `${targetDoc.name}_${layout.paperSize}.pdf`;
+      // One rule with PUBLISH: the sheet, an area of Model, a fixed scale and black and white are in the name.
+      const fileName = pdfFileName({ drawing: targetDoc.name, sheet: sheetName, layout, area: plotArea?.kind, lang: uiLang });
       void downloadBlobWithUsage(
         new Blob([pdfBytes as unknown as BlobPart], { type: 'application/pdf' }),
         fileName,
@@ -6244,7 +6246,7 @@ export const App: React.FC = () => {
       });
       const scaleLabel = formatPlotScaleLabel(layout, uiLang);
       appendLogs([
-        `Plotted Vector PDF "${targetDoc.name}_${layout.paperSize}.pdf" (${layout.paperSize} ${layout.orientation}, ${scaleLabel}).`,
+        `Plotted Vector PDF "${fileName}" (${layout.paperSize} ${layout.orientation}, ${scaleLabel}).`,
         ...(pdfNotices.length > 0 ? [`PDF export notice: ${pdfNotices.join('; ')}.`] : []),
       ]);
       return fileName;
@@ -6253,8 +6255,8 @@ export const App: React.FC = () => {
   );
   // bank-f-054 rest: Plot / PDF after NEST asks like Export DXF (a PDF can go to a laser too).
   const handleExportPdfWithNestChoice = useCallback(
-    (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig) =>
-      void exportWithNestChoice('pdf', (sheets) => handleExportPdf(layout, sheets, plotArea, update), undefined, nestChoice),
+    (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig, sheetName?: string) =>
+      void exportWithNestChoice('pdf', (sheets) => handleExportPdf(layout, sheets, plotArea, update, sheetName), undefined, nestChoice),
     [exportWithNestChoice, handleExportPdf],
   );
 

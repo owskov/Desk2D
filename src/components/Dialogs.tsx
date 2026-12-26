@@ -121,7 +121,7 @@ import { isStoredUserSheetTitle } from '@core/titleBlockFile';
 import { findOwnTitleBlock, titleBlockIsDefault } from '@core/titleBlockDetect';
 import { sheetUpdateForPlot, pickPlotChoiceFields, type PlotMemoryHandle, type PlotRecall } from '@core/plotChoices';
 import { OwnTitleBlockHint } from './OwnTitleBlockHint';
-import { applyLegibleDimScale, checkDimLegibility, MAX_PRINTED_DIM_TEXT_MM, MIN_PRINTED_DIM_TEXT_MM, parsePlotScaleText, TARGET_PRINTED_DIM_TEXT_MM } from '@core/dimLegibility';
+import { applyLegibleDimScale, checkDimLegibility, formatPlotScaleText, MAX_PRINTED_DIM_TEXT_MM, MIN_PRINTED_DIM_TEXT_MM, normalizePlotScaleText, parsePlotScaleText, TARGET_PRINTED_DIM_TEXT_MM } from '@core/dimLegibility';
 import type { AssociativeArrayMeta } from '@core/index';
 import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, tableDefaultDecimalSeparator, UndoControlMode } from '@scripting/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
@@ -239,7 +239,7 @@ interface DialogsProps {
   cursorWorld: Point2D;
   onClose: () => void;
   /** `nestChoice`: the Sheets only / Whole drawing answer given in the PDF dialog after 2D Nesting. */
-  onExportPdf: (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig) => void;
+  onExportPdf: (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig, sheetName?: string) => void;
   /** Start interactive 2-corner window pick on Model Space, returning to the PDF dialog on completion or Esc. */
   onStartPlotWindowPick?: (returnDialogTab?: string) => void;
   /** Consumed once when returning to the PDF dialog after picking a window on the canvas. */
@@ -1033,7 +1033,7 @@ const PlotModal: React.FC<{
   memory?: PlotMemoryHandle;
   onClose: () => void;
   onSaveLayout: (l: LayoutConfig) => void;
-  onExportPdf: (l: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig) => void;
+  onExportPdf: (l: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig, sheetName?: string) => void;
   onOpenPreExportCheck?: (focusKey?: string, fromPlot?: boolean, returnSourceId?: PlotSourceId) => void;
   /** Open Plot Styles (CTB/STB) from inside PlotModal and return with choices kept. */
   onOpenPlotStyles?: (sourceId: PlotSourceId) => void;
@@ -1120,7 +1120,7 @@ const PlotModal: React.FC<{
         nextCfg = { ...nextCfg, ...carryOutput };
       }
       if (forceTiled) nextCfg = { ...nextCfg, tiledPrint: true };
-      const nextScaleText = rec?.choices.scaleText ?? String(nextCfg.scale);
+      const nextScaleText = normalizePlotScaleText(rec?.choices.scaleText ?? String(nextCfg.scale));
       return { baseSheet: base, cfg: nextCfg, scaleText: nextScaleText, recall: rec };
     },
     [baseLayoutForSource, buildFreshCfg, memory],
@@ -1266,7 +1266,7 @@ const PlotModal: React.FC<{
     memory?.forget(choiceBaseFor(sourceId, baseSheet));
     const c = buildFreshCfg(baseSheet, false);
     setCfg(c);
-    setScaleText(String(c.scale));
+    setScaleText(formatPlotScaleText(c.scale));
     setPlotArea({ kind: 'extents' });
     setNestSheetsOnly(true);
     setRecall(null);
@@ -1559,7 +1559,7 @@ const PlotModal: React.FC<{
                       setCfg({ ...cfg, tiledPrint: false });
                     } else {
                       setCfg({ ...cfg, tiledPrint: false, scale: tiledWarning.singleSheetScale });
-                      setScaleText(`1:${tiledWarning.singleSheetScale}`);
+                      setScaleText(formatPlotScaleText(tiledWarning.singleSheetScale));
                     }
                   }}
                 >
@@ -1664,10 +1664,10 @@ const PlotModal: React.FC<{
                   data-testid="plot-fit-scale"
                   onClick={() => {
                     setCfg({ ...cfg, scale: sheetFit.scale });
-                    setScaleText(String(sheetFit.scale));
+                    setScaleText(formatPlotScaleText(sheetFit.scale));
                   }}
                 >
-                  {trFmt('Smaller scale: {scale}', { scale: `1:${sheetFit.scale}` })}
+                  {trFmt('Smaller scale: {scale}', { scale: formatPlotScaleText(sheetFit.scale) })}
                 </button>
               </span>
             </div>
@@ -1900,6 +1900,7 @@ const PlotModal: React.FC<{
                     const n = parsePlotScaleText(e.target.value);
                     if (n !== null) setCfg({ ...cfg, scale: n });
                   }}
+                  onBlur={() => setScaleText(normalizePlotScaleText(scaleText))}
                 />
                 {scaleInvalid && (
                   <span className="field-error" data-testid="plot-scale-invalid">
@@ -1930,10 +1931,10 @@ const PlotModal: React.FC<{
                       aria-pressed={active}
                       onClick={() => {
                         setCfg({ ...cfg, scale: preset });
-                        setScaleText(preset === 0 ? '0' : `1:${preset}`);
+                        setScaleText(formatPlotScaleText(preset));
                       }}
                     >
-                      {preset === 0 ? tr('Fit') : `1:${preset}`}
+                      {preset === 0 ? tr('Fit') : formatPlotScaleText(preset)}
                     </button>
                   );
                 })}
@@ -2169,7 +2170,9 @@ const PlotModal: React.FC<{
             doc.layouts.length && !isPureModelLayout(baseSheet) && effectiveCfg === cfg
               ? sheetUpdateForPlot({ ...cfg, tiledPrint: baseSheet.tiledPrint }, buildFreshCfg(baseSheet, false))
               : undefined;
-          onExportPdf(effectiveCfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined, effectivePlotArea, update);
+          // A sheet is named in the file name (pdf-ark-filnavn-01); Model is not a sheet, even when it borrows one's paper.
+          const sheetName = sourceId === MODEL_PLOT_SOURCE_ID ? undefined : baseSheet.name;
+          onExportPdf(effectiveCfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined, effectivePlotArea, update, sheetName);
           onClose();
         }}>
           {cfg.tiledPrint ? tr('Download Tiled PDF') : tr('Download Vector PDF')}

@@ -518,3 +518,14 @@ export function parsePlotScaleText(text: string): number | null {
   const n = Number(m[1].replace(',', '.'));
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
+
+/** The plot dialog's scale field shows the same ratio as its quick-scale buttons: 2 reads `1:2`, Fit reads `0`. */
+export function formatPlotScaleText(scale: number): string {
+  return scale > 0 ? `1:${Number(scale.toFixed(4))}` : '0';
+}
+
+/** A valid typed scale ("2", "1/2", "1 : 2") is shown as `1:2`; anything else is left for the field to flag. */
+export function normalizePlotScaleText(text: string): string {
+  const n = parsePlotScaleText(text);
+  return n === null ? text : formatPlotScaleText(n);
+}

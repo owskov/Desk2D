@@ -5959,6 +5959,21 @@ mod tests {
         assert_eq!(sanitize_export_filename("folder\\sub\\a:b*c?.pdf"), "a_b_c_.pdf");
         assert_eq!(sanitize_export_filename("...hidden"), "hidden");
         assert_eq!(sanitize_export_filename("   "), "drawing.f2d");
+        // pdf-ark-filnavn-01: the save dialog suggests the very name the browser downloads (pdfFileName.ts).
+        let long = format!("{}_Ark_A4.pdf", "长".repeat(169));
+        for name in [
+            "Beslag_Flange_A4.pdf",
+            "Beslag_udsnit_1-2_A4.pdf",
+            "Desenho1_A4_mono.pdf",
+            "图纸1_局部_1-5_A3.pdf",
+            "Çizim ğüşİı_Öğe_A4.pdf",
+            "Tegning æøå_Ærø_A4_mono.pdf",
+            "Snit A-B- 1-2_x-y_A4.pdf",
+            long.as_str(),
+        ] {
+            assert_eq!(sanitize_export_filename(name), name);
+        }
+        assert_eq!(long.chars().count(), 180);
         assert_eq!(export_filter_for_filename("plan.DXF"), Some(("AutoCAD DXF", &["dxf"][..])));
         assert_eq!(export_filter_for_filename("sheet.pdf"), Some(("PDF Document", &["pdf"][..])));
         assert_eq!(export_filter_for_filename("pack.zip"), Some(("ZIP Archive", &["zip"][..])));
