@@ -1673,7 +1673,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             appliedDrawingRows.current.set(item.id, { snap: (item.source.data as DrawingSourceData).doc.entities, after: null, undone: false });
           }
           onApplyDocRef.current(
-            (d) => applyAiLaserKeepingLeftOut(d, r, { scopeIds: scopeIds ? new Set(scopeIds) : null, append }),
+            (d) => applyAiLaserKeepingLeftOut(d, r, { scopeIds: scopeIds ? new Set(scopeIds) : null, append, placeBeside: append }),
             summary,
             { notice: ctx.itemCount <= 1 && item.note.trim() === '' },
           );

@@ -145,6 +145,11 @@ export interface AiLaserOptions {
   healCornerFlatMm?: number;
   /** Move closed straight CUT slits narrower than this (mm) to SCORE as one centre line. */
   healThinSlitMm?: number;
+  /**
+   * Set by the Laser-Heal plan (Preview). Only then does a coincident copy of an outline count as one wall when
+   * nesting depth is worked out (UX test R2); Core keeps the plain count, so it gives the same result as before.
+   */
+  laserHeal?: boolean;
 }
 
 export const AI_LASER_LAYER_STYLES: Record<Exclude<AiLaserRole, 'ignore'>, { name: string; color: string; aci: number }> = {
@@ -4957,6 +4962,8 @@ interface LoopRecord {
 function buildLoopHierarchy(
   items: Array<{ entity: CadEntity; sourceLayer: string }>,
   tolMm: number,
+  /** Laser-Heal only: a coincident copy of a container already counted is one wall, not two. */
+  oneWallPerCopy = false,
 ): LoopRecord[] {
   const recs: LoopRecord[] = [];
   for (const it of items) {
@@ -5095,7 +5102,7 @@ function buildLoopHierarchy(
       // A coincident copy of a container already counted (a doubled outline) is one wall, not two: counting
       // it would turn a plain hole into a "floating island" (UX test R2: Islands 2→0 on a doubled keychain).
       let dupOfCounted = false;
-      for (let c = 0; c < counted.length; c++) {
+      for (let c = 0; oneWallPerCopy && c < counted.length; c++) {
         const k = counted[c];
         const bbK = recs[k].bbox;
         if (
@@ -6539,7 +6546,7 @@ function prepareAiForLaserPass(
   const openCutsBefore = cutOpen.length;
 
   // Baseline topology check on cutClosed (before repairs) for accurate Before/After counters!
-  const beforeLoops = buildLoopHierarchy(cutClosed, Math.max(0.05, sampleTol));
+  const beforeLoops = buildLoopHierarchy(cutClosed, Math.max(0.05, sampleTol), Boolean(options.laserHeal));
   let selfIntersectionsBefore = 0;
   for (const item of cutClosed) {
     const s = sampleEntityPoints(item.entity, Math.max(0.05, sampleTol));
@@ -7339,6 +7346,7 @@ function prepareAiForLaserPass(
     const recs = buildLoopHierarchy(
       cutClosed.filter((c) => !expandedSlots.has(c.entity)),
       Math.max(0.05, sampleTol),
+      Boolean(options.laserHeal),
     );
     const removedIdx = new Set<number>();
     const order = recs.map((_, i) => i).sort((a, b) => recs[a].depth - recs[b].depth || a - b);
@@ -7595,7 +7603,7 @@ function prepareAiForLaserPass(
     let holeSet: Set<CadEntity> | null = null;
     if (healCornerFlatMm > 0 && cutClosed.some((c) => isCandidate(c.entity))) {
       holeSet = new Set(
-        buildLoopHierarchy(cutClosed, Math.max(0.05, sampleTol))
+        buildLoopHierarchy(cutClosed, Math.max(0.05, sampleTol), Boolean(options.laserHeal))
           .filter((r) => r.depth % 2 === 1)
           .map((r) => r.entity),
       );
@@ -7629,7 +7637,7 @@ function prepareAiForLaserPass(
   const bridgePoints: Point2D[] = [];
 
   if (cutClosed.length >= 3 && options.floatingIslands !== 'warn') {
-    const hierarchy = buildLoopHierarchy(cutClosed, curveSampleTol);
+    const hierarchy = buildLoopHierarchy(cutClosed, curveSampleTol, Boolean(options.laserHeal));
     const floatingIndices = hierarchy
       .map((r, idx) => ({ r, idx }))
       .filter(({ r }) => r.depth >= 2 && r.depth % 2 === 0 && r.parentIdx >= 0);
@@ -8231,7 +8239,7 @@ function prepareAiForLaserPass(
 
   progress(11);
   // 11. Final Topology QA & Inside-First Ordering
-  const finalLoops = buildLoopHierarchy(optCutClosed, Math.max(0.05, sampleTol));
+  const finalLoops = buildLoopHierarchy(optCutClosed, Math.max(0.05, sampleTol), Boolean(options.laserHeal));
   const floatingIslandsAfter = finalLoops.filter((r) => r.depth >= 2 && r.depth % 2 === 0).length;
   for (const r of finalLoops) {
     if (r.depth >= 2 && r.depth % 2 === 0) pushChange({ kind: 'warning', sub: 'island', at: bboxCenter(r.bbox), bbox: r.bbox });
@@ -8787,7 +8795,12 @@ export function buildAiLaserDocument(result: AiLaserResult, name = 'laser_ready'
 export function applyAiLaserToDocument(
   doc: CadDocument,
   result: AiLaserResult,
-  opts?: { scopeIds?: ReadonlySet<string> | null; append?: boolean },
+  /**
+   * `placeBeside` (with `append`): the user added a file to a drawing that already has geometry, so it goes beside that
+   * geometry instead of on top of it. Never set it when the existing entities belong to the same part (for example the
+   * texts that Apply keeps on the drawing).
+   */
+  opts?: { scopeIds?: ReadonlySet<string> | null; append?: boolean; placeBeside?: boolean },
 ): CadDocument {
   const built = buildAiLaserDocument(result, doc.name);
   const existing = new Map(doc.layers.map((l) => [l.name, l]));
@@ -8807,7 +8820,7 @@ export function applyAiLaserToDocument(
     Math.abs(fromMm - 1) > 1e-9
       ? built.entities.map((e) => scaleEntity(e, fromMm, { x: 0, y: 0 }))
       : built.entities;
-  const placed = opts?.append ? placeBesideExisting(doc, scaledBuilt, 10 * fromMm) : scaledBuilt;
+  const placed = opts?.append && opts.placeBeside ? placeBesideExisting(doc, scaledBuilt, 10 * fromMm) : scaledBuilt;
   const entities = opts?.append
     ? [...doc.entities, ...placed]
     : opts?.scopeIds && opts.scopeIds.size > 0

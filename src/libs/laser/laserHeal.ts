@@ -134,6 +134,7 @@ export function applyLaserHealPlan(base: AiLaserOptions, plan: LaserHealPlan, al
   const v = plan.values;
   return {
     ...base,
+    laserHeal: true,
     healDustMm: on('dust') ? v.dust : 0,
     closeMicroGapMm: on('gaps') ? v.gaps : 0,
     healMicroHoleMm: on('microHoles') ? v.microHoles : 0,

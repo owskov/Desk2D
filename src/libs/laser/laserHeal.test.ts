@@ -228,19 +228,21 @@ describe('Laser-Heal in prepareAiForLaser (deterministic, one rule at a time)', 
 
   it('a doubled outline is one wall: its hole is not a floating island, before or after (UX test R2)', () => {
     const doc = docWith([plate(), plate(), circle(70, 30, 5)]);
-    const res = prepareAiForLaser(doc, opts({}));
+    const res = prepareAiForLaser(doc, opts({ laserHeal: true }));
     expect(res.stats.floatingIslandsBefore).toBe(0);
     expect(res.stats.floatingIslandsAfter).toBe(0);
     expect(res.stats.islandsBridged).toBe(0);
     expect(res.stats.duplicatesRemoved + res.stats.mergedOverlapGroups).toBeGreaterThan(0);
     // With the duplicates rule off the copy stays, but the hole still gets no bridges.
-    const kept = prepareAiForLaser(doc, opts({ removeDuplicates: false, mergeOverlappingCuts: 'off' }));
+    const kept = prepareAiForLaser(doc, opts({ laserHeal: true, removeDuplicates: false, mergeOverlappingCuts: 'off' }));
     expect(kept.stats.floatingIslandsBefore).toBe(0);
     expect(kept.stats.floatingIslandsAfter).toBe(0);
     expect(kept.stats.islandsBridged).toBe(0);
     // A real island (a part inside a hole) is still found.
-    const real = prepareAiForLaser(docWith([plate(), plate(), rect(20, 10, 40, 40), rect(30, 20, 10, 10)]), opts({}));
+    const real = prepareAiForLaser(docWith([plate(), plate(), rect(20, 10, 40, 40), rect(30, 20, 10, 10)]), opts({ laserHeal: true }));
     expect(real.stats.floatingIslandsBefore).toBe(1);
+    // Core (no Laser-Heal plan) keeps the plain count, exactly as before (director, bank-f-002-05).
+    expect(prepareAiForLaser(doc, opts({})).stats.floatingIslandsBefore).toBe(1);
   });
 
   it('dust leaves a tiny hole inside a part to the micro-hole rule, so the plan matches what Apply does (council R1)', () => {
@@ -513,14 +515,14 @@ describe('Illustrator → Laser apply of an added file (UX test R1)', () => {
   it('places an added file beside existing geometry instead of on top of it; an empty drawing keeps its position', () => {
     const added = prepareAiForLaser(docWith([rect(0, 0, 80, 80)]), getAiLaserPreset('auto'));
     const existing = docWith([rect(0, 0, 140, 90)]);
-    const out = applyAiLaserToDocument(existing, added, { append: true });
+    const out = applyAiLaserToDocument(existing, added, { append: true, placeBeside: true });
     const newOnes = out.entities.filter((e) => e.layer === 'CUT');
     expect(newOnes).toHaveLength(1);
     const xs = (newOnes[0] as PolylineEntity).vertices.map((v) => v.x);
     const ys = (newOnes[0] as PolylineEntity).vertices.map((v) => v.y);
     expect(Math.min(...xs)).toBeGreaterThan(140); // right of the existing 140 mm wide drawing
     expect(Math.min(...ys)).toBeCloseTo(0, 6); // bottoms aligned
-    const blank = applyAiLaserToDocument(docWith([]), added, { append: true });
+    const blank = applyAiLaserToDocument(docWith([]), added, { append: true, placeBeside: true });
     expect(Math.min(...(blank.entities[0] as PolylineEntity).vertices.map((v) => v.x))).toBeCloseTo(0, 6);
   });
 });
