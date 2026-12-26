@@ -108,6 +108,7 @@ import {
   isRectSizeStep,
   isRotateAngleStep,
   rectSizeRotationRad,
+  snapDocForCommandStep,
   cursorValueKind,
   scaleFactorFromDrag,
   PLACEBLOCK_FIELD_VALUES,
@@ -1932,10 +1933,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     onSelectChange(matched);
   };
 
-  const buildSnapDoc = (baseDoc: CadDocument, placingLeaderTip = false): CadDocument => {
+  const buildSnapDoc = (
+    baseDoc: CadDocument,
+    placingLeaderTip = false,
+    cmd: ActiveCommandState | null = null,
+  ): CadDocument => {
     // At the leader tip, snap to the contour by default. A deliberate one-shot snap still takes precedence.
     const mode = oneShotOsnap?.mode ?? (placingLeaderTip && baseDoc.settings.osnapEnabled ? 'nearest' : null);
-    return mode
+    const withMode = mode
       ? {
           ...baseDoc,
           settings: {
@@ -1959,6 +1964,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           },
         }
       : baseDoc;
+    return snapDocForCommandStep(withMode, cmd);
   };
   const placingLeaderTip = activeCommand?.name === 'PLACEENTITIES' && activeCommand.mode === 'LEADER' && activeCommand.step === 0;
 
@@ -2135,7 +2141,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (activeCommand || activeGrip) {
       const res = activeGrip
         ? gripSnap(activeGrip, wp, paneCam.zoom)
-        : resolveSnap(wp, buildSnapDoc(doc, placingLeaderTip), paneCam.zoom, activeCommand?.basePoint ?? null,
+        : resolveSnap(wp, buildSnapDoc(doc, placingLeaderTip, activeCommand), paneCam.zoom, activeCommand?.basePoint ?? null,
             trackedPoints.current, undefined, hoveredLineRef.current);
       setSnap(res);
 
@@ -2469,7 +2475,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         onCommandPoint(wp, pickTol, pickMeta);
       } else {
         // Point-entry step: resolve snap freshly against THIS clicked pane's camera & honor one-shot OSNAP override!
-        const cmdSnapDoc = buildSnapDoc(doc, placingLeaderTip);
+        const cmdSnapDoc = buildSnapDoc(doc, placingLeaderTip, activeCommand);
         const freshSnap: SnapResult =
           typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M04_SNAP_DISABLED')
             ? { point: wp, kind: null, label: '', guides: [] }
