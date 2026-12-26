@@ -2782,14 +2782,20 @@ export function nextWireNumber(doc: CadDocument): string {
 }
 
 /** Use the insert's scale so schematic text follows the drawing's units and symbol size. */
-function schematicTextHeight(doc: CadDocument, ref: WirePinRef, baseHeight: number): number {
+/**
+ * el-numre-01 (fund 3): a wire number is as tall as the designation text (K1) of the symbol it starts at, so the
+ * schematic reads as one; 3.5 when that symbol has no text of its own.
+ */
+function wireNumberHeight(doc: CadDocument, ref: WirePinRef): number {
   const ins = doc.entities.find((e): e is InsertEntity => e.id === ref.insertId && e.type === 'insert');
   const s = ins ? Math.abs(ins.scaleY || ins.scaleX || 1) : 1;
-  return baseHeight * (Number.isFinite(s) && s > 0 ? s : 1);
+  const defs = ins ? doc.blocks[ins.blockName]?.attDefs ?? [] : [];
+  const text = (defs.find((d) => d.tag.toUpperCase() === 'TAG') ?? defs[0])?.height;
+  const base = text !== undefined && Number.isFinite(text) && text > 0 ? text : WIRE_NUMBER_BASE_HEIGHT;
+  return base * (Number.isFinite(s) && s > 0 ? s : 1);
 }
 
-// Number labels are read directly on the schematic and need to stay recognizable when zoomed out.
-const WIRE_NUMBER_BASE_HEIGHT = 10;
+const WIRE_NUMBER_BASE_HEIGHT = 3.5;
 
 function placeWireLabel(
   doc: CadDocument,
@@ -2842,6 +2848,32 @@ function placeWireLabel(
 }
 
 /**
+ * The connections in `nets` plus those whose number a wire in `nets` now runs through: a new or moved wire moves only
+ * the numbers it touches, never the rest of the drawing.
+ */
+function withLabelsCrossedBy(doc: CadDocument, nets: ReadonlySet<string>): Set<string> {
+  const out = new Set(nets);
+  if (nets.size === 0) return out;
+  const all = doc.wireNets ?? [];
+  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  const segments: { net: string; box: BBox }[] = [];
+  for (const n of all) {
+    if (!nets.has(n.id)) continue;
+    const w = byId.get(n.entityId);
+    if (w?.type !== 'polyline') continue;
+    for (let i = 1; i < w.vertices.length; i++) segments.push({ net: n.id, box: bboxFromPoints([w.vertices[i - 1], w.vertices[i]]) });
+  }
+  for (const n of all) {
+    if (out.has(n.id) || !n.labelEntityId) continue;
+    const label = byId.get(n.labelEntityId);
+    if (label?.type !== 'text') continue;
+    const box = entityBBox(label, doc);
+    if (segments.some((sg) => sg.net !== n.id && bboxIntersects(sg.box, box))) out.add(n.id);
+  }
+  return out;
+}
+
+/**
  * Place the wire-number labels clear of each other. With `only`, just the labels of those connections move; every
  * other label stays where it is and is kept clear of (Renumber keeps the user's numbers in place).
  */
@@ -2864,6 +2896,10 @@ function layoutWireLabels(doc: CadDocument, only?: ReadonlySet<string>): CadDocu
     if (label?.type !== 'text') continue;
     if (!only || only.has(net.id)) wires.push({ label, route: wire.vertices });
     else fixed.push(entityBBox(label, doc));
+  }
+  // el-numre-01 (fund 3): numbers sit clear of the symbols too, not only of each other
+  for (const e of doc.entities) {
+    if (e.type === 'insert' && (doc.blocks[e.blockName]?.connectionPins?.length ?? 0) > 0) fixed.push(entityBBox(e, doc));
   }
   const occupied: BBox[] = fixed;
   const updates = new Map<string, TextEntity>();
@@ -2906,7 +2942,7 @@ export function connectBlockPinsWithWire(
     vertices: route.map((p) => ({ x: p.x, y: p.y })),
   };
   const nextNum = options?.wireNumber ?? nextWireNumber(doc);
-  const h = schematicTextHeight(doc, from, WIRE_NUMBER_BASE_HEIGHT);
+  const h = wireNumberHeight(doc, from);
   const labelEnt: TextEntity = {
     ...makeBaseProps(doc),
     layer,
@@ -2929,15 +2965,9 @@ export function connectBlockPinsWithWire(
     numberSetByUser: options?.wireNumber !== undefined,
   };
 
-  return {
-    doc: layoutWireLabels({
-      ...doc,
-      layers,
-      entities: [...doc.entities, wireEnt, labelEnt],
-      wireNets: [...(doc.wireNets ?? []), net],
-    }),
-    wireNet: net,
-  };
+  const next: CadDocument = { ...doc, layers, entities: [...doc.entities, wireEnt, labelEnt], wireNets: [...(doc.wireNets ?? []), net] };
+  // Only the new number is placed, and a number the new wire runs through: the others stay where they are.
+  return { doc: layoutWireLabels(next, withLabelsCrossedBy(next, new Set([net.id]))), wireNet: net };
 }
 
 /**
@@ -2954,6 +2984,9 @@ export function rerouteConnectedWires(
   const entitiesById = new Map<string, CadEntity>();
   for (const entity of doc.entities) entitiesById.set(entity.id, entity);
   const routeMap = new Map<string, Point2D[]>();
+  const netOfWire = new Map<string, string>();
+  /** Connections whose wire took a new route: only their numbers are placed again (old drawings keep theirs). */
+  const moved = new Set<string>();
   const removeLabels = new Set<string>();
   const keptNets: WireNet[] = [];
   let reroutedCount = 0;
@@ -2986,6 +3019,7 @@ export function rerouteConnectedWires(
     if (movedInsertIds && !movedInsertIds.has(net.from.insertId) && !movedInsertIds.has(net.to.insertId)) continue;
     const route = buildOrthogonalRoute(rA.point, rB.point, rA.direction, rB.direction, doc.settings.units);
     routeMap.set(net.entityId, route);
+    netOfWire.set(net.entityId, net.id);
     reroutedCount++;
   }
 
@@ -3002,14 +3036,17 @@ export function rerouteConnectedWires(
       const same =
         route.length === e.vertices.length &&
         route.every((p, i) => Math.abs(p.x - e.vertices[i].x) < 1e-9 && Math.abs(p.y - e.vertices[i].y) < 1e-9);
-      if (!same) changed = true;
+      if (!same) {
+        changed = true;
+        moved.add(netOfWire.get(e.id)!);
+      }
       entities.push(same ? e : { ...e, vertices: route.map((p) => ({ x: p.x, y: p.y })) });
       continue;
     }
     entities.push(e);
   }
   const rerouted = changed ? { ...doc, entities, wireNets: prunedCount > 0 || renamedCount > 0 ? keptNets : nets } : doc;
-  return { doc: layoutWireLabels(rerouted), reroutedCount, prunedCount, removedWithComponentCount };
+  return { doc: layoutWireLabels(rerouted, withLabelsCrossedBy(rerouted, moved)), reroutedCount, prunedCount, removedWithComponentCount };
 }
 
 /**
@@ -3062,7 +3099,7 @@ export function autoNumberWireNets(
     // Wire from an older drawing without a visible number: add the label now
     if (wire?.type !== 'polyline' || wire.vertices.length < 2) return { ...n, wireNumber, numberSetByUser: false };
     layers = ensureNamedLayer(layers, WIRE_LAYER, '#38bdf8');
-    const h = schematicTextHeight(doc, n.from, WIRE_NUMBER_BASE_HEIGHT);
+    const h = wireNumberHeight(doc, n.from);
     const label: TextEntity = {
       ...makeBaseProps(doc),
       layer: wire.layer,
@@ -3109,7 +3146,7 @@ export function setWireNumber(doc: CadDocument, netId: string, value: string): C
       type: 'text',
       position: wire.vertices[0],
       text: wireNumber,
-      height: schematicTextHeight(doc, net.from, WIRE_NUMBER_BASE_HEIGHT),
+      height: wireNumberHeight(doc, net.from),
       rotation: 0,
       align: 'left',
     };
@@ -3347,7 +3384,7 @@ export function wireReportToTableEntity(
   position: Point2D,
 ): TableEntity {
   const firstIns = (doc.wireNets ?? [])[0]?.from;
-  const h = firstIns ? schematicTextHeight(doc, firstIns, 3.5) : doc.settings.textHeight || 3.5;
+  const h = firstIns ? wireNumberHeight(doc, firstIns) : doc.settings.textHeight || 3.5;
   const cells: string[][] = [
     ['Wire', 'From', 'Pin', 'To', 'Pin', 'Signal'],
     ...report.wires.map((w) => [w.wireNumber, w.fromComponent, w.fromPin, w.toComponent, w.toPin, w.signal]),

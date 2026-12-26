@@ -133,7 +133,7 @@ describe('el-numre-01: reproduction on udvikling', () => {
     expect(doc.entities.find((e) => e.id === doc.wireNets![0].entityId)?.layer).toBe('WIRES');
   });
 
-  it.skip('fund 3: wire numbers are about 3× the symbol text and sit on the symbols', () => {
+  it('fund 3: wire numbers are about 3× the symbol text and sit on the symbols', () => {
     let doc = createBlankDocument('Styrestrøm', 'mm');
     const a = addInsert(doc, 'ELEC-PUSHBUTTON', 0, 0, 0, 'S1');
     const b = addInsert(doc, 'ELEC-RELAY-COIL', 50, 0, 0, 'K1');
@@ -485,5 +485,74 @@ describe('5) WIRECONNECT uses the layer the user chose for wires, else E-WIRE wi
     const doc = withLayer(createBlankDocument('Styrestrøm', 'mm'), 'LEDNINGER', { locked: true });
     const line = startCommand('WIRECONNECT', doc, new Set()).logs![0];
     expect(commandHistoryLine(line, 'da')).toBe('WIRECONNECT: Laget LEDNINGER er låst, så ledningerne lægges på laget E-WIRE.');
+  });
+});
+
+describe('6) wire numbers follow the symbol text height and sit clear of symbols and other numbers', () => {
+  /** The control circuit of the order: stop S0, start S1, coil K1 with holding contact 13-14, lamp H1 over K1 23-24. */
+  function controlCircuit() {
+    let doc = createBlankDocument('Styrestrøm', 'mm');
+    doc = stamp(doc, 'ELEC-PUSHBUTTON', 0, 0); // S1 (stop)
+    doc = stamp(doc, 'ELEC-PUSHBUTTON', 60, 0); // S2 (start)
+    doc = stamp(doc, 'ELEC-RELAY-COIL', 140, 0); // K1
+    doc = stamp(doc, 'ELEC-CONTACT-NO', 60, -40); // K1 holding contact 13-14
+    doc = stamp(doc, 'ELEC-CONTACT-NO', 60, -80); // K1 23-24
+    doc = stamp(doc, 'ELEC-LAMP-PILOT', 140, -80); // H1
+    const [stop, start, coil, hold, aux, lamp] = inserts(doc);
+    const auxBlk = doc.blocks[aux.blockName];
+    const aux2 = applyInsertAttributeValues(aux, auxBlk, { TAG: 'K1', TERMINAL1: '23', TERMINAL2: '24' });
+    doc = { ...doc, entities: doc.entities.map((e) => (e.id === aux.id ? aux2 : e)) };
+    const w = (a: InsertEntity, pa: string, b: InsertEntity, pb: string) => {
+      doc = connectBlockPinsWithWire(doc, { insertId: a.id, pinId: pa }, { insertId: b.id, pinId: pb }).doc;
+    };
+    w(stop, '2', start, '1');
+    w(start, '2', coil, 'A1');
+    w(stop, '2', hold, '13');
+    w(hold, '14', coil, 'A1');
+    w(stop, '1', aux, '13');
+    w(aux, '14', lamp, 'X1');
+    w(coil, 'A2', lamp, 'X2');
+    return { doc, coil };
+  }
+  const labels = (doc: CadDocument) => doc.wireNets!.map((n) => doc.entities.find((e) => e.id === n.labelEntityId) as TextEntity);
+
+  it('a new number is as tall as the symbol\'s designation (3.5), twice that on a symbol scaled ×2', () => {
+    const { doc } = controlCircuit();
+    expect(labels(doc).map((l) => l.height)).toEqual(Array(7).fill(3.5));
+    let big = createBlankDocument('Stor', 'mm');
+    const a = addInsert(big, 'ELEC-PUSHBUTTON', 0, 0);
+    const b = addInsert(big, 'ELEC-RELAY-COIL', 200, 0);
+    big.entities = big.entities.map((e) => (e.type === 'insert' ? { ...e, scaleX: 2, scaleY: 2 } : e));
+    big = connectBlockPinsWithWire(big, { insertId: a.id, pinId: '2' }, { insertId: b.id, pinId: 'A1' }).doc;
+    expect(labelOf(big, 0).height).toBeCloseTo(7, 9);
+  });
+
+  it('in the control circuit no number overlaps a symbol or another number', () => {
+    const { doc } = controlCircuit();
+    const boxes = labels(doc).map((l) => entityBBox(l, doc));
+    const symbols = inserts(doc).map((i) => entityBBox(i, doc));
+    for (const [i, box] of boxes.entries()) {
+      for (const sb of symbols) expect(bboxIntersects(box, sb), `${labels(doc)[i].text} on a symbol`).toBe(false);
+      for (const [j, other] of boxes.entries()) if (j !== i) expect(bboxIntersects(box, other), `${labels(doc)[i].text} on ${labels(doc)[j].text}`).toBe(false);
+    }
+  });
+
+  it('moving K1 places only the numbers of its own wires again', () => {
+    const { doc, coil } = controlCircuit();
+    const before = new Map(labels(doc).map((l) => [l.id, l.position]));
+    const moved = { ...doc, entities: doc.entities.map((e) => (e.id === coil.id ? { ...coil, position: { x: 160, y: 0 } } : e)) };
+    const after = rerouteConnectedWires(moved, new Set([coil.id])).doc;
+    const own = new Set(after.wireNets!.filter((n) => n.from.insertId === coil.id || n.to.insertId === coil.id).map((n) => n.labelEntityId));
+    for (const l of labels(after)) if (!own.has(l.id)) expect(l.position, l.text).toEqual(before.get(l.id));
+  });
+
+  it('an old drawing keeps its big numbers where they are on open and on every later edit', () => {
+    const { doc } = controlCircuit();
+    // an older drawing: 10 high numbers at the places the old layout gave them
+    const old = { ...doc, entities: doc.entities.map((e) => (e.type === 'text' && doc.wireNets!.some((n) => n.labelEntityId === e.id) ? { ...e, height: 10, position: { x: e.position.x + 3, y: e.position.y + 1 } } : e)) };
+    const reopened = deserializeProject(serializeProject(old));
+    // the app checks the wires after each change without saying which symbols moved
+    const checked = rerouteConnectedWires(reopened).doc;
+    expect(labels(checked).map((l) => [l.text, l.height, l.position])).toEqual(labels(old).map((l) => [l.text, l.height, l.position]));
   });
 });
