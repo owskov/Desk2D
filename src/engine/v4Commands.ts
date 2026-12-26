@@ -1178,7 +1178,7 @@ export function tryHandleV4CommandInput(
             ? [historyCount(check.skippedNoAttrCount, 'skipped 1 block without a visible attribute', 'skipped {count} blocks without a visible attribute')]
             : []),
         ];
-        const note = notes.length === 1 ? notes[0] : historyPart('{p0}, {p1}', { p0: notes[0], p1: notes[1] });
+        const note = historyJoin(notes);
         logLine = historyLineCount(
           check.numberedCount,
           'TCOUNT: Numbered 1 object: {labels} ({note})',

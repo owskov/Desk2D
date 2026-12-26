@@ -302,11 +302,8 @@ async function runWorkflow(ctx, page) {
     await waitForNoCommand(page);
     let [ta, tb] = [await byId(a.id), await byId(b.id)];
     assert(ta.text === 'D-01 A' && tb.text === 'D-02 B', `TCOUNT Before numbering wrong: ${ta.text}, ${tb.text}`);
-    // Re-running the same numbering must not double the prefix, and Replace overwrites cleanly.
+    // Re-running the same numbering (noun-first, keeping selection) must not double the prefix, and Replace overwrites cleanly.
     await submitCli(page, 'TCOUNT');
-    await clickWorld(-47, 104);
-    await clickWorld(-22, 104);
-    await clickChip(page, /^Done$/i);
     await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.step === 0, null, { timeout: 4000 });
     await clickChip(page, /^D-01, D-02/);
     await waitForNoCommand(page);
@@ -314,9 +311,6 @@ async function runWorkflow(ctx, page) {
     assert(ta.text === 'D-01 A' && tb.text === 'D-02 B', `TCOUNT re-run doubled prefix: ${ta.text}, ${tb.text}`);
     // Verify Replace mode too.
     await submitCli(page, 'TCOUNT');
-    await clickWorld(-47, 104);
-    await clickWorld(-22, 104);
-    await clickChip(page, /^Done$/i);
     await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.step === 0, null, { timeout: 4000 });
     await clickChip(page, /^Replace$/);
     await clickChip(page, /^D-01, D-02/);
