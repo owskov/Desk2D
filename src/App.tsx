@@ -11665,7 +11665,7 @@ export const App: React.FC = () => {
       }
 
       // Alt+M (shown on the card): move the keyboard into a message from Desk2D, wherever focus is.
-      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (k === 'm' || e.code === 'KeyM')) {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && k === 'm') {
         const first = document.querySelector<HTMLButtonElement>('[data-testid="app-message"] button');
         if (first?.getClientRects().length) {
           e.preventDefault();
@@ -13806,10 +13806,10 @@ export const App: React.FC = () => {
               onNotNow={() => setHiddenAppMessages((prev) => new Set(prev).add(appMessage.id))}
               onDismiss={() => {
                 setDismissedAppMessages(dismissAppMessage(appMessage.id));
-                appendLogs([trBi('This message will not be shown again on this device.', 'Beskeden vises ikke igen på denne enhed.', uiLang)]);
+                appendLogs(['This message will not be shown again on this device.']);
               }}
               onOpenLink={(url) => {
-                appendLogs([`${trBi('Opening in your browser:', 'Åbner i din browser:', uiLang)} ${url}`]);
+                appendLogs([`Opening in your browser: ${url}`]);
                 void openAllowedUpdateUrl(url);
               }}
               restoreFocus={() => cliInputRef.current?.focus()}

@@ -1645,7 +1645,10 @@ async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateStat
           if (result === 'available' && state.mode === 'auto') await downloadStoreUpdate(invoke, true);
           return getAppUpdateState();
         }
-        // Old hosts do not implement store_update. Retain the Store product-page fallback.
+        // Never consult the website for a Store installation, even on an unexpected IPC reply.
+        // The user can still open the Store product page manually.
+        storeFailed('check', 'STORE_UNAVAILABLE');
+        return getAppUpdateState();
       } catch (e) {
         storeFailed('check', e);
         return getAppUpdateState();
@@ -1654,7 +1657,7 @@ async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateStat
 
     const manifestPromise = fetchManifestFromUrl(DESK2D_VERSION_MANIFEST_URL);
     // 1a) Native signed Tauri updater check (when configured & supported for this bundle)
-    if (caps.bundleKind !== 'msix' && caps.configured && caps.inAppSupported) {
+    if (caps.configured && caps.inAppSupported) {
       try {
         const rawCheck = await invoke('check_desktop_update');
         const result = normalizeCheckResult(rawCheck, caps.currentVersion);
