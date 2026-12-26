@@ -793,7 +793,8 @@
       ],
       "steps": [
         "Cada ventana abierta tiene su propia ranura de autoguardado aislada (segura para varias pestañas y servidores Windows RDS multiusuario).",
-        "Los dibujos pequeños y medianos se autoguardan rápidamente en el almacenamiento del navegador; los dibujos grandes (más de 4000 entidades de nivel superior o más de 12 000 entidades de bloque) cambian automáticamente al autoguardado asíncrono en IndexedDB para que escribir y encuadrar nunca se bloqueen.",
+        "Los dibujos pequeños y medianos se guardan automáticamente en el almacenamiento del navegador; los dibujos grandes (más de 4.000 objetos o 12.000 objetos de bloque) cambian automáticamente a autoguardado asíncrono en IndexedDB para no bloquear la edición. La copia de recuperación también se guarda al instante cuando la ventana pierde el foco, se oculta o al intentar cerrar.",
+        "En la aplicación de escritorio instalada, al cerrar la ventana con cambios sin guardar, un editor de bloques abierto o un script en ejecución, Desk2D pregunta si desea Guardar, Cerrar sin guardar o Permanecer (Esc permanece). Si no hay nada sin guardar, la ventana se cierra de inmediato.",
         "Si una ventana se cierra de forma inesperada con cambios sin guardar, la tarjeta de inicio muestra primero los dibujos sin guardar al volver a iniciar: haga clic en Restaurar todo o en Restaurar en una línea. No se elimina nada a menos que elija Descartar y lo confirme; el botón de la barra de pestañas de dibujo vuelve a mostrar la lista.",
         "Los dibujos grandes emplean un índice espacial BVH 2D, renderizado Canvas2D agrupado por estilos, recorte por frustum y actualizaciones en doble capa de lienzo para mantener fluidos el puntero, las referencias, el encuadre y el zoom."
       ],

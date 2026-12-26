@@ -10731,5 +10731,16 @@
   "Click a viewport to choose it · Scroll to zoom": "Klik op een venster om het te kiezen · Zoom met het wiel",
   "First frame replaces the automatic view": "Het eerste kader vervangt de automatische weergave",
   "paper::Scale": "Schaal",
-  "Dynamic Height": "Dynamische hoogte"
+  "Dynamic Height": "Dynamische hoogte",
+  "Save changes before closing?": "Wijzigingen opslaan voor het sluiten?",
+  "Save changes in {v0} drawings before closing?": "Wijzigingen in {v0} tekeningen opslaan voor het sluiten?",
+  "Close Desk2D while a script is running?": "Desk2D sluiten terwijl een script actief is?",
+  "This drawing has unsaved changes:": "Deze tekening heeft niet-opgeslagen wijzigingen:",
+  "{v0} drawings have unsaved changes:": "{v0} tekeningen hebben niet-opgeslagen wijzigingen:",
+  "Block Editor has unsaved edits. Save or close the block (BSAVE / BCLOSE) before saving and closing.": "De blokeditor heeft niet-opgeslagen wijzigingen. Sla het blok op of sluit het (BSAVE / BCLOSE) voordat je opslaat en sluit.",
+  "Block Editor ({v0}) has unsaved edits. Save or close the block (BSAVE / BCLOSE) before saving and closing.": "De blokeditor ({v0}) heeft niet-opgeslagen wijzigingen. Sla het blok op of sluit het (BSAVE / BCLOSE) voordat je opslaat en sluit.",
+  "A script is currently running. Closing now will stop it before its result is added.": "Er wordt momenteel een script uitgevoerd. Als je nu sluit, wordt het gestopt voordat het resultaat wordt toegevoegd.",
+  "Stay": "Blijven",
+  "Close without saving": "Sluiten zonder opslaan",
+  "Save All": "Alles opslaan"
 }
