@@ -381,12 +381,17 @@
         "proprietà",
         "elimina inutilizzati",
         "purge",
-        "stato layer"
+        "stato layer",
+        "tratteggiata",
+        "punteggiata",
+        "spigolo nascosto",
+        "linea d'asse"
       ],
       "steps": [
         "Apri Gestore proprietà layer (LA o pulsante Layer) per creare layer, impostare il layer corrente e assegnare colore, tipo di linea, spessore linea e visibilità di stampa predefiniti.",
         "Usa i pulsanti del layer per attivare/disattivare (☀), congelare/scongelare (❄), bloccare/sbloccare (🔒) o isolare un singolo layer (◎ / LAYISO). Ripristina i layer isolati con LAYUNISO o Tutto acceso.",
         "Mantieni colore, tipo di linea e spessore linea delle entità su BYLAYER così che la modifica di un layer aggiorni in modo coerente tutti gli oggetti contenuti.",
+        "Inizio › Layer e blocchi › Tipo di linea rende le linee tratteggiate, punteggiate, spigoli nascosti o linee d'asse; l'elenco disegna ogni tipo di linea. Seleziona prima le linee per cambiarle, oppure scegli senza selezione per le prossime linee che disegni. DaLayer, la scelta abituale, segue il layer. Se una linea tratteggiata sembra ancora continua, è più corta di un tratto o il motivo è troppo piccolo con questo zoom: ingrandisci oppure cambia Scala tipo linea in Proprietà.",
         "Attiva LWT sulla Barra di stato per visualizzare in anteprima sullo schermo gli spessori di linea reali in millimetri.",
         "Esegui PURGE per rimuovere layer, blocchi e stili inutilizzati dai disegni importati più pesanti.",
         "Inserisci › Rinomina (RENAME) dà un nuovo nome a un blocco, un layer, uno stile di testo o uno stile di quota, e tutto ciò che lo usa lo segue in un solo passo di annullamento. I nomi mantengono le lettere che scrivi: Muri resta Muri, e Muri e MURI sono lo stesso nome.",

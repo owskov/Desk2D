@@ -33,7 +33,8 @@ import { mapSpaceEntities } from '@core/spaceEntities';
 import { applyLinetypeToSelection, linetypeChoiceState, linetypeLabel, linetypeSolidReason, withCurrentLinetype } from '@core/linetypeChoice';
 import type { LinetypeName } from '@core/types';
 import { openLinetypeChoice } from './components/LinetypePicker';
-import { isEarlierBuiltinWord, isOwnCommandWord, unavailableCommandLines } from '@core/commandWords';
+import { isEarlierBuiltinWord, isOwnCommandWord, unavailableCommandLines, UNAVAILABLE_TEXT } from '@core/commandWords';
+import { isLinetypeWord } from '@core/linetypeWords';
 import { type ArrayCreateSpec } from '@core/arrayCreate';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { svgImportHasLosses, svgImportSummary, useSvgImportDialog } from './components/SvgImportDialog';
@@ -9085,11 +9086,13 @@ export const App: React.FC = () => {
         // Never for the user's own word followed by more text ("DIMOBLIQUE 30" with a shortcut or c:DIMOBLIQUE).
         const ownWord = fromCli && isOwnCommandWord(rawCmd, effectiveAliases, (k) => !!lookupLisp(k));
         const unavailable = shortcutTarget || ownWord ? null : unavailableCommandLines(rawCmd);
+        // "stiplet", "dashed" … Entered: name the Linetype choice instead of only "Unknown command" (stregtype-indgang-01).
+        const linetypeHint = !shortcutTarget && !ownWord && !unavailable && isLinetypeWord(rawCmd, uiLang) ? [UNAVAILABLE_TEXT.linetypeWord] : [];
         appendLogs([
           `> ${upper}`,
           ...(shortcutTarget
             ? [`${rawCmd.trim().toUpperCase()} runs ${shortcutTarget.toUpperCase().replace(/^C:/, '')}, a LISP command that is not loaded in this drawing. Load it in Tools → LISP (or tick "Load in every drawing" there).`]
-            : unavailable ?? [`Unknown command "${rawCmd.trim()}". Type HELP for all 155+ commands.`]),
+            : unavailable ?? [`Unknown command "${rawCmd.trim()}". Type HELP for all 155+ commands.`, ...linetypeHint]),
         ]);
         return;
       }

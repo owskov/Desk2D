@@ -423,12 +423,16 @@
         "bereinigen",
         "purge",
         "layerstatus",
-        "layerstate"
+        "layerstate",
+        "gepunktet",
+        "verdeckte kante",
+        "mittellinie"
       ],
       "steps": [
         "Öffnen Sie den Layereigenschaften-Manager (LA oder Schaltfläche „Layer“), um Layer anzulegen, den aktuellen Layer festzulegen und Standardfarbe, Linientyp, Linienstärke sowie Plot-Sichtbarkeit zuzuweisen.",
         "Nutzen Sie die Layer-Schalter zum Ein-/Ausschalten (☀), Frieren/Tauen (❄), Sperren/Entsperren (🔒) oder Isolieren eines einzelnen Layers (◎ / LAYISO). Stellen Sie isolierte Layer mit LAYUNISO oder „Alle ein“ wieder her.",
         "Belassen Sie Farbe, Linientyp und Linienstärke der Objekte auf BYLAYER (VonLayer), damit Änderungen am Layer alle zugehörigen Objekte konsistent aktualisieren.",
+        "Start › Layer & Blöcke › Linientyp macht Linien gestrichelt, gepunktet, zu verdeckten Kanten oder Mittellinien; die Liste zeichnet jeden Linientyp. Markieren Sie zuerst Linien, um sie zu ändern, oder wählen Sie ohne Markierung für die nächsten Linien, die Sie zeichnen. VonLayer, die übliche Wahl, folgt dem Layer. Sieht eine gestrichelte Linie noch durchgezogen aus, ist sie kürzer als ein Strich oder das Muster ist bei diesem Zoom zu klein: Zoomen Sie hinein oder ändern Sie Linientypfaktor in den Eigenschaften.",
         "Aktivieren Sie LWT in der Statusleiste, um echte Millimeter-Linienstärken direkt am Bildschirm anzuzeigen.",
         "Führen Sie PURGE aus, um unbenutzte Layer, Blöcke und Stile aus großen importierten Zeichnungen zu bereinigen.",
         "Einfügen › Umbenennen (RENAME) gibt einem Block, Layer, Textstil oder Bemaßungsstil einen neuen Namen, und alles, was ihn verwendet, folgt in einem Rückgängig-Schritt. Namen behalten die Buchstaben, die Sie eingeben: Wände bleibt Wände, und Wände und WÄNDE gelten als derselbe Name.",

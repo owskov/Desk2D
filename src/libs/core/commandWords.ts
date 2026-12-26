@@ -48,9 +48,11 @@ export const UNAVAILABLE_TEXT = {
   noReplacement: 'There is no command that does the same.',
   isocircleWord: 'Draw it with ELLIPSE: pick the center and give the half-axes r × 1.2247 and r × 0.7071 for a circle of radius r.',
   isocircle: 'ELLIPSE: Isocircle (I) is not available. Pick the center and give the half-axes: r × 1.2247 and r × 0.7071 for a circle of radius r.',
+  // Not a missing command: an everyday word such as "stiplet" or "dashed" typed and Entered (stregtype-indgang-01).
+  linetypeWord: 'To make lines dashed, dotted or centre lines, use Linetype (LINETYPE): Home › Layers & Blocks › Linetype.',
 } as const;
 
-type HintKey = Exclude<keyof typeof UNAVAILABLE_TEXT, 'notAvailable' | 'isocircle'>;
+type HintKey = Exclude<keyof typeof UNAVAILABLE_TEXT, 'notAvailable' | 'isocircle' | 'linetypeWord'>;
 
 const HINT_BY_WORD: Readonly<Record<string, HintKey>> = {
   ED: 'textEdit', DDEDIT: 'textEdit', TEXTEDIT: 'textEdit', TEDIT: 'textEdit',

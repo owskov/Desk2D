@@ -431,12 +431,16 @@
         "purger",
         "purge",
         "état de calque",
-        "layerstate"
+        "layerstate",
+        "tirets",
+        "arête cachée",
+        "trait d'axe"
       ],
       "steps": [
         "Ouvrez le Gestionnaire des propriétés des calques (LA ou bouton Calques) pour créer des calques, définir le calque courant et attribuer la couleur, le type de ligne, l'épaisseur de ligne et l'état de tracé par défaut.",
         "Utilisez les commutateurs de calque pour Activer/Désactiver (☀), Geler/Libérer (❄), Verrouiller/Déverrouiller (🔒) ou Isoler un calque unique (◎ / LAYISO). Restaurez les calques isolés avec LAYUNISO ou Tout activer.",
         "Laissez la couleur, le type de ligne et l'épaisseur de ligne des entités définis sur BYLAYER (DuCalque) afin que toute modification du calque mette à jour tous ses objets de manière cohérente.",
+        "Début › Calques et blocs › Type de ligne met les lignes en tirets, en pointillés, en arêtes cachées ou en traits d'axe ; la liste dessine chaque type de ligne. Sélectionnez d'abord les lignes pour les modifier, ou choisissez sans sélection pour les prochaines lignes que vous dessinez. DuCalque, le choix habituel, suit le calque. Si une ligne en tirets paraît encore continue, elle est plus courte qu'un tiret ou le motif est trop petit à ce zoom : zoomez, ou modifiez Éch. type de ligne dans Propriétés.",
         "Activez LWT dans la Barre d'état pour prévisualiser à l'écran les épaisseurs de ligne réelles en millimètres.",
         "Lancez PURGE pour supprimer les calques, blocs et styles inutilisés dans les dessins importés volumineux.",
         "Insertion › Renommer (RENAME) donne un nouveau nom à un bloc, un calque, un style de texte ou un style de cote, et tout ce qui l'utilise suit en une seule étape d'annulation. Les noms gardent les lettres que vous tapez : Murs reste Murs, et Murs et MURS sont le même nom.",

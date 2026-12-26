@@ -386,12 +386,16 @@
         "bylayer",
         "właściwości",
         "oczyść",
-        "stany warstw"
+        "stany warstw",
+        "kreskowa",
+        "kropkowa",
+        "linia osiowa"
       ],
       "steps": [
         "Otwórz Menedżer właściwości warstw (LA lub przycisk Warstwy), aby tworzyć warstwy, ustawiać warstwę bieżącą oraz przypisywać domyślny kolor, rodzaj linii, szerokość linii i widoczność wydruku.",
         "Używaj przełączników warstw, aby włączać/wyłączać warstwy (☀), zamrażać/odmrażać (❄), blokować/odblokowywać (🔒) lub izolować jedną warstwę (◎ / LAYISO). Przywracaj odizolowane warstwy za pomocą LAYUNISO lub Włącz wszystkie.",
         "Pozostawiaj kolor, rodzaj linii i szerokość linii obiektów ustawione na BYLAYER, aby zmiana warstwy spójnie aktualizowała wszystkie jej obiekty.",
+        "Start › Warstwy i bloki › Rodzaj linii zmienia linie na kreskowe, kropkowe, krawędzie niewidoczne lub osiowe; lista rysuje każdy rodzaj linii. Najpierw zaznacz linie, aby je zmienić, albo wybierz bez zaznaczenia dla kolejnych rysowanych linii. JakWarstwa, zwykły wybór, przyjmuje rodzaj linii warstwy. Jeśli linia kreskowa nadal wygląda na ciągłą, jest krótsza niż jedna kreska albo wzór jest za mały przy tym powiększeniu: powiększ widok lub zmień Skalę rodzaju linii we Właściwościach.",
         "Przełącz LWT na Pasku stanu, aby podglądać rzeczywiste milimetrowe szerokości linii na ekranie.",
         "Uruchom PURGE, aby usunąć nieużywane warstwy, bloki i style z ciężkich zaimportowanych rysunków.",
         "Wstaw › Zmień nazwę (RENAME) nadaje nową nazwę blokowi, warstwie, stylowi tekstu lub stylowi wymiarowania, a wszystko, co go używa, podąża za nim w jednym kroku cofania. Nazwy zachowują litery, które wpisujesz: Ściany pozostają Ściany, a Ściany i ŚCIANY to ta sama nazwa.",

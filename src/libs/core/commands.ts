@@ -1,5 +1,6 @@
 import { type AppLanguage, trUi } from './i18n';
 import { isCommandVisibleInUi } from './featureRegistry';
+import { isLinetypeWord } from './linetypeWords';
 
 /**
  * Complete AutoCAD-compatible 2D Command Registry & Aliases
@@ -502,6 +503,9 @@ export function searchCommands(
       // A partial alias such as POLYLINE should not outrank the name POLYGON.
       aliasStarts.push(cmd);
     } else if (trUi(cmd.label, lang, 'cmdLabel').toUpperCase().includes(q)) {
+      labels.push(cmd);
+    } else if (cmd.name === 'LINETYPE' && isLinetypeWord(q, lang)) {
+      // "stiplet", "dashed", "centerline" … lead to the Linetype choice (stregtype-indgang-01).
       labels.push(cmd);
     } else if (
       cmd.name.includes(q) ||

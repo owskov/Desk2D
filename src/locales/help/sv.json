@@ -413,12 +413,16 @@
         "egenskaper",
         "rensa oanvända",
         "purge",
-        "layerstate"
+        "layerstate",
+        "prickad",
+        "dold kant",
+        "centrumlinje"
       ],
       "steps": [
         "Öppna Lagerhanteraren (LA eller knappen Lager) för att skapa lager, ange aktivt lager och tilldela standardfärg, linjetyp, linjetjocklek och plottsynlighet.",
         "Använd lagerreglagen för att slå lager På/Av (☀), Frysa/Tina (❄), Låsa/Låsa upp (🔒) eller Isolera ett enskilt lager (◎ / LAYISO). Återställ isolerade lager med LAYUNISO eller Alla på.",
         "Låt objektens färg, linjetyp och linjetjocklek stå på BYLAYER så att ändringar på ett lager uppdaterar alla objekt på lagret konsekvent.",
+        "Start › Lager & block › Linjetyp gör linjer streckade, prickade, till dolda kanter eller centrumlinjer; listan ritar varje linjetyp. Markera linjerna först för att ändra dem, eller välj utan markering för nästa linjer du ritar. Enligt lager, det vanliga valet, följer lagret. Ser en streckad linje fortfarande heldragen ut är den kortare än ett streck eller mönstret för litet vid denna zoom: zooma in eller ändra Linjetypsskala i Egenskaper.",
         "Slå på LWT i statusfältet för att förhandsgranska verkliga linjetjocklekar i millimeter på skärmen.",
         "Kör PURGE för att rensa oanvända lager, block och stilar ur tunga importerade ritningar.",
         "Infoga › Byt namn (RENAME) ger ett block, ett lager, en textstil eller en måttstil ett nytt namn, och allt som använder det följer med i ett ångra-steg. Namn behåller bokstäverna du skriver: Väggar förblir Väggar, och Väggar och VÄGGAR är samma namn.",

@@ -10937,5 +10937,6 @@
   "cmdDesc::Make lines dashed, dotted or centre lines: choose a linetype for the selected objects, or for the next lines you draw": "Rendre des lignes en tirets, pointillées ou en traits d'axe : choisissez le type de ligne des objets sélectionnés ou des prochaines lignes",
   "The selected object is already {name}.": "L'objet sélectionné a déjà le type {name}.",
   "The {count} selected objects are already {name}.": "Les {count} objets sélectionnés ont déjà le type {name}.",
-  "Copy {value}": "Copier {value}"
+  "Copy {value}": "Copier {value}",
+  "To make lines dashed, dotted or centre lines, use Linetype (LINETYPE): Home › Layers & Blocks › Linetype.": "Pour des lignes en tirets, en pointillés ou d'axe, utilisez Type de ligne (LINETYPE) : Début › Calques et blocs › Type de ligne."
 }
