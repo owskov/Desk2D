@@ -6047,7 +6047,7 @@
   "prompt.word.flipGrip": "镜像夹点",
   "prompt.word.rotateGrip": "旋转夹点",
   "prompt.word.visibilityGrip": "可见性夹点",
-  "prompt.tcount.objectsPickNumbering": "({v0} 个对象) · {w0} ({t0})：在下方选择编号方式，或输入 前缀,起始,步长{o0}：",
+  "prompt.tcount.objectsPickNumbering": "({v0} 个对象) · {w0} ({t0})：在下方选择编号方式，或输入 前缀,起始,步长（可选：位数,后缀,x|y）：",
   "prompt.strokefont.textFontEditable": "({v0} 个文字对象)：字体 {t0} · 可编辑副本保留在隐藏图层 \"STROKEFONT-SOURCE\" 上 — 按 Enter 转换：",
   "prompt.strokefont.textFontNo": "({v0} 个文字对象)：字体 {t0} · 不保留可编辑副本 — 按 Enter 转换：",
   "prompt.strokefont.textsFontEditable": "({v0} 个文字对象)：字体 {t0} · 可编辑副本保留在隐藏图层 \"STROKEFONT-SOURCE\" 上 — 按 Enter 转换：",
@@ -10677,8 +10677,7 @@
   "Date": "日期",
   "Object Count": "对象数量",
   "field::Sheet name": "图纸名称",
-  "cmdDesc::Sequentially number or renumber text, leaders, and block tags": "对文字、引线和块属性按顺序编号或重新编号",
-  "prompt.tcount.objectPickNumbering": "(1 个对象) · {w0} ({t0})：在下方选择编号方式，或输入 前缀,起始,步长{o0}：",
+  "prompt.tcount.objectPickNumbering": "(1 个对象) · {w0} ({t0})：在下方选择编号方式，或输入 前缀,起始,步长（可选：位数,后缀,x|y）：",
   "prompt.word.tcountBefore": "前置",
   "prompt.word.tcountAfter": "后置",
   "prompt.word.tcountReplace": "替换",
@@ -10699,5 +10698,8 @@
   "cmd.history::TCOUNT: Skipped {count} objects on locked layers — nothing numbered.": "TCOUNT：已跳过锁定图层上的 {count} 个对象 — 未执行编号。",
   "cmd.history::TCOUNT: The selected block has no visible attribute to number — nothing changed.": "TCOUNT：所选块没有可编号的可见属性 — 未作更改。",
   "cmd.history::TCOUNT: None of the {count} selected blocks have a visible attribute to number — nothing changed.": "TCOUNT：所选的 {count} 个块均没有可编号的可见属性 — 未作更改。",
-  "cmd.history::TCOUNT: Nothing to number ({locked} on locked layers, {noAttr} without a visible attribute).": "TCOUNT：没有可编号的对象（{locked} 个位于锁定图层，{noAttr} 个没有可见属性）。"
+  "cmd.history::TCOUNT: Nothing to number ({locked} on locked layers, {noAttr} without a visible attribute).": "TCOUNT：没有可编号的对象（{locked} 个位于锁定图层，{noAttr} 个没有可见属性）。",
+  "cmdDesc::Sequentially number or renumber text, leaders, and visible block attributes (Before, After, or Replace existing text)": "对文字、引线和可见块属性按顺序编号或重新编号（在现有文字前置、后置或替换）",
+  "cmd.history::1 field converted to plain text": "已将 1 个字段转为普通文字",
+  "cmd.history::{count} fields converted to plain text": "已将 {count} 个字段转为普通文字"
 }

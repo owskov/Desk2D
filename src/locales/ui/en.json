@@ -6069,7 +6069,7 @@
   "Searches the block you are editing: text, MText, leaders, tables, dimension text and attributes of blocks in it.": "Searches the block you are editing: text, MText, leaders, tables, dimension text and attributes of blocks in it.",
   "This match is on a locked layer. Unlock the layer to replace it.": "This match is on a locked layer. Unlock the layer to replace it.",
   "Already \"{v0}\": nothing to change.": "Already \"{v0}\": nothing to change.",
-  "prompt.tcount.objectsPickNumbering": "({v0} objects) · {w0} ({t0}): Pick a numbering below, or type prefix,start,step{o0}:",
+  "prompt.tcount.objectsPickNumbering": "({v0} objects) · {w0} ({t0}): Pick a numbering below, or type prefix,start,step (optional: digits,suffix,x|y):",
   "prompt.strokefont.textFontEditable": "({v0} text): font {t0} · editable copy kept on hidden layer \"STROKEFONT-SOURCE\" — press Enter to convert:",
   "prompt.strokefont.textFontNo": "({v0} text): font {t0} · no editable copy — press Enter to convert:",
   "prompt.strokefont.textsFontEditable": "({v0} texts): font {t0} · editable copy kept on hidden layer \"STROKEFONT-SOURCE\" — press Enter to convert:",
@@ -10609,8 +10609,7 @@
   "Date": "Date",
   "Object Count": "Object Count",
   "field::Sheet name": "Sheet name",
-  "cmdDesc::Sequentially number or renumber text, leaders, and block tags": "Sequentially number or renumber text, leaders, and block tags",
-  "prompt.tcount.objectPickNumbering": "(1 object) · {w0} ({t0}): Pick a numbering below, or type prefix,start,step{o0}:",
+  "prompt.tcount.objectPickNumbering": "(1 object) · {w0} ({t0}): Pick a numbering below, or type prefix,start,step (optional: digits,suffix,x|y):",
   "prompt.word.tcountBefore": "Before",
   "prompt.word.tcountAfter": "After",
   "prompt.word.tcountReplace": "Replace",
@@ -10631,5 +10630,8 @@
   "cmd.history::TCOUNT: Skipped {count} objects on locked layers — nothing numbered.": "TCOUNT: Skipped {count} objects on locked layers — nothing numbered.",
   "cmd.history::TCOUNT: The selected block has no visible attribute to number — nothing changed.": "TCOUNT: The selected block has no visible attribute to number — nothing changed.",
   "cmd.history::TCOUNT: None of the {count} selected blocks have a visible attribute to number — nothing changed.": "TCOUNT: None of the {count} selected blocks have a visible attribute to number — nothing changed.",
-  "cmd.history::TCOUNT: Nothing to number ({locked} on locked layers, {noAttr} without a visible attribute).": "TCOUNT: Nothing to number ({locked} on locked layers, {noAttr} without a visible attribute)."
+  "cmd.history::TCOUNT: Nothing to number ({locked} on locked layers, {noAttr} without a visible attribute).": "TCOUNT: Nothing to number ({locked} on locked layers, {noAttr} without a visible attribute).",
+  "cmdDesc::Sequentially number or renumber text, leaders, and visible block attributes (Before, After, or Replace existing text)": "Sequentially number or renumber text, leaders, and visible block attributes (Before, After, or Replace existing text)",
+  "cmd.history::1 field converted to plain text": "1 field converted to plain text",
+  "cmd.history::{count} fields converted to plain text": "{count} fields converted to plain text"
 }

@@ -6047,7 +6047,7 @@
   "prompt.word.flipGrip": "yansıtma tutamacı",
   "prompt.word.rotateGrip": "döndürme tutamacı",
   "prompt.word.visibilityGrip": "görünürlük tutamacı",
-  "prompt.tcount.objectsPickNumbering": "({v0} nesne) · {w0} ({t0}): Aşağıdan bir numaralandırma seçin veya önek,başlangıç,adım{o0} yazın:",
+  "prompt.tcount.objectsPickNumbering": "({v0} nesne) · {w0} ({t0}): Aşağıdan bir numaralandırma seçin veya önek,başlangıç,adım yazın (isteğe bağlı: basamak,sonek,x|y):",
   "prompt.strokefont.textFontEditable": "({v0} metin): yazı tipi {t0} · düzenlenebilir kopya gizli \"STROKEFONT-SOURCE\" katmanında tutulur — dönüştürmek için Enter'a basın:",
   "prompt.strokefont.textFontNo": "({v0} metin): yazı tipi {t0} · düzenlenebilir kopya yok — dönüştürmek için Enter'a basın:",
   "prompt.strokefont.textsFontEditable": "({v0} metin): yazı tipi {t0} · düzenlenebilir kopya gizli \"STROKEFONT-SOURCE\" katmanında tutulur — dönüştürmek için Enter'a basın:",
@@ -10676,8 +10676,7 @@
   "Date": "Tarih",
   "Object Count": "Nesne sayısı",
   "field::Sheet name": "Pafta adı",
-  "cmdDesc::Sequentially number or renumber text, leaders, and block tags": "Metinleri, kılavuz çizgileri ve blok niteliklerini sırayla numaralandırır veya yeniden numaralandırır",
-  "prompt.tcount.objectPickNumbering": "(1 nesne) · {w0} ({t0}): Aşağıdan bir numaralandırma seçin veya önek,başlangıç,adım{o0} yazın:",
+  "prompt.tcount.objectPickNumbering": "(1 nesne) · {w0} ({t0}): Aşağıdan bir numaralandırma seçin veya önek,başlangıç,adım yazın (isteğe bağlı: basamak,sonek,x|y):",
   "prompt.word.tcountBefore": "Önce",
   "prompt.word.tcountAfter": "Sonra",
   "prompt.word.tcountReplace": "Değiştir",
@@ -10698,5 +10697,8 @@
   "cmd.history::TCOUNT: Skipped {count} objects on locked layers — nothing numbered.": "TCOUNT: Kilitli katmanlarda {count} nesne atlandı — hiçbir şey numaralandırılmadı.",
   "cmd.history::TCOUNT: The selected block has no visible attribute to number — nothing changed.": "TCOUNT: Seçili blokta numaralandırılacak görünür nitelik yok — hiçbir şey değiştirilmedi.",
   "cmd.history::TCOUNT: None of the {count} selected blocks have a visible attribute to number — nothing changed.": "TCOUNT: Seçili {count} bloğun hiçbirinde numaralandırılacak görünür nitelik yok — hiçbir şey değiştirilmedi.",
-  "cmd.history::TCOUNT: Nothing to number ({locked} on locked layers, {noAttr} without a visible attribute).": "TCOUNT: Numaralandırılacak nesne yok ({locked} kilitli katmanlarda, {noAttr} görünür nitelik yok)."
+  "cmd.history::TCOUNT: Nothing to number ({locked} on locked layers, {noAttr} without a visible attribute).": "TCOUNT: Numaralandırılacak nesne yok ({locked} kilitli katmanlarda, {noAttr} görünür nitelik yok).",
+  "cmdDesc::Sequentially number or renumber text, leaders, and visible block attributes (Before, After, or Replace existing text)": "Metinleri, kılavuz çizgileri ve görünür blok niteliklerini sırayla numaralandırır veya yeniden numaralandırır (mevcut metnin Önce, Sonra veya Değiştir)",
+  "cmd.history::1 field converted to plain text": "1 alan düz metne dönüştürüldü",
+  "cmd.history::{count} fields converted to plain text": "{count} alan düz metne dönüştürüldü"
 }

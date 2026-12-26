@@ -335,6 +335,7 @@ export interface AutoNumberResult {
   labels: string[];
   skippedLockedCount: number;
   skippedNoAttrCount: number;
+  flattenedFieldCount: number;
 }
 
 function escapeRegExp(str: string): string {
@@ -619,7 +620,7 @@ export function autoNumberEntities(
   }
 
   if (eligible.length === 0) {
-    return { doc, numberedCount: 0, labels: [], skippedLockedCount, skippedNoAttrCount };
+    return { doc, numberedCount: 0, labels: [], skippedLockedCount, skippedNoAttrCount, flattenedFieldCount: 0 };
   }
 
   const ordered = [...eligible];
@@ -649,11 +650,13 @@ export function autoNumberEntities(
     labels.push(lbl);
   });
 
+  let flattenedFieldCount = 0;
   const entities = doc.entities.map((e) => {
     const lbl = labelMap.get(e.id);
     if (lbl === undefined) return e;
     if (e.type === 'text') {
       if (e.fieldExpr || hasFieldToken(e.text)) {
+        flattenedFieldCount++;
         const displayed = opts.resolveField ? opts.resolveField(e.fieldExpr || e.text, doc, e) : e.text;
         const nextText = applyNumberToPlainText(displayed, lbl, mode, prefix, suffix);
         const { fieldExpr: _fieldExpr, ...rest } = e;
@@ -663,6 +666,7 @@ export function autoNumberEntities(
     }
     if (e.type === 'mtext') {
       if (e.fieldExpr || hasFieldToken(e.text)) {
+        flattenedFieldCount++;
         const displayed = opts.resolveField ? opts.resolveField(e.fieldExpr || e.text, doc, e) : e.text;
         const nextText = applyNumberToMText(displayed, lbl, mode, prefix, suffix);
         const { fieldExpr: _fieldExpr, ...rest } = e;
@@ -685,7 +689,7 @@ export function autoNumberEntities(
     return e;
   });
 
-  return { doc: { ...doc, entities }, numberedCount: ordered.length, labels, skippedLockedCount, skippedNoAttrCount };
+  return { doc: { ...doc, entities }, numberedCount: ordered.length, labels, skippedLockedCount, skippedNoAttrCount, flattenedFieldCount };
 }
 
 // ============================================================================

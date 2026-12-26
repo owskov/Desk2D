@@ -6057,7 +6057,7 @@
   "prompt.word.flipGrip": "spiegelgreep",
   "prompt.word.rotateGrip": "draaigreep",
   "prompt.word.visibilityGrip": "zichtbaarheidsgreep",
-  "prompt.tcount.objectsPickNumbering": "({v0} objecten) · {w0} ({t0}): Kies hieronder een nummering, of typ voorvoegsel,start,stap{o0}:",
+  "prompt.tcount.objectsPickNumbering": "({v0} objecten) · {w0} ({t0}): Kies hieronder een nummering, of typ voorvoegsel,start,stap (optioneel: cijfers,achtervoegsel,x|y):",
   "prompt.strokefont.textFontEditable": "({v0} tekst): lettertype {t0} · bewerkbare kopie blijft op verborgen laag \"STROKEFONT-SOURCE\" — druk op Enter om om te zetten:",
   "prompt.strokefont.textFontNo": "({v0} tekst): lettertype {t0} · geen bewerkbare kopie — druk op Enter om om te zetten:",
   "prompt.strokefont.textsFontEditable": "({v0} teksten): lettertype {t0} · bewerkbare kopie blijft op verborgen laag \"STROKEFONT-SOURCE\" — druk op Enter om om te zetten:",
@@ -10609,8 +10609,7 @@
   "Date": "Datum",
   "Object Count": "Aantal objecten",
   "field::Sheet name": "Bladnaam",
-  "cmdDesc::Sequentially number or renumber text, leaders, and block tags": "Nummer of hernummer tekst, verwijslijnen en blokattributen opeenvolgend",
-  "prompt.tcount.objectPickNumbering": "(1 object) · {w0} ({t0}): Kies hieronder een nummering, of typ voorvoegsel,start,stap{o0}:",
+  "prompt.tcount.objectPickNumbering": "(1 object) · {w0} ({t0}): Kies hieronder een nummering, of typ voorvoegsel,start,stap (optioneel: cijfers,achtervoegsel,x|y):",
   "prompt.word.tcountBefore": "Ervoor",
   "prompt.word.tcountAfter": "Erachter",
   "prompt.word.tcountReplace": "Vervangen",
@@ -10631,5 +10630,8 @@
   "cmd.history::TCOUNT: Skipped {count} objects on locked layers — nothing numbered.": "TCOUNT: {count} objecten op vergrendelde lagen overgeslagen — niets genummerd.",
   "cmd.history::TCOUNT: The selected block has no visible attribute to number — nothing changed.": "TCOUNT: Het geselecteerde blok heeft geen zichtbaar attribuut om te nummeren — niets gewijzigd.",
   "cmd.history::TCOUNT: None of the {count} selected blocks have a visible attribute to number — nothing changed.": "TCOUNT: Geen van de {count} geselecteerde blokken heeft een zichtbaar attribuut om te nummeren — niets gewijzigd.",
-  "cmd.history::TCOUNT: Nothing to number ({locked} on locked layers, {noAttr} without a visible attribute).": "TCOUNT: Niets te nummeren ({locked} op vergrendelde lagen, {noAttr} zonder zichtbaar attribuut)."
+  "cmd.history::TCOUNT: Nothing to number ({locked} on locked layers, {noAttr} without a visible attribute).": "TCOUNT: Niets te nummeren ({locked} op vergrendelde lagen, {noAttr} zonder zichtbaar attribuut).",
+  "cmdDesc::Sequentially number or renumber text, leaders, and visible block attributes (Before, After, or Replace existing text)": "Nummer of hernummer tekst, verwijslijnen en zichtbare blokattributen opeenvolgend (Ervoor, Erachter of bestaande tekst Vervangen)",
+  "cmd.history::1 field converted to plain text": "1 veld omgezet naar gewone tekst",
+  "cmd.history::{count} fields converted to plain text": "{count} velden omgezet naar gewone tekst"
 }

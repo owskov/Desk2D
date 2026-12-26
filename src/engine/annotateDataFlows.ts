@@ -73,7 +73,7 @@ export function buildTcountOptionsState(
     name: 'TCOUNT',
     step: 0,
     mode,
-    prompt: `TCOUNT (${countLabel}) · ${TCOUNT_MODE_WORD[mode]} (${example}): Pick a numbering below, or type prefix,start,step[,digits,suffix,x|y]:`,
+    prompt: `TCOUNT (${countLabel}) · ${TCOUNT_MODE_WORD[mode]} (${example}): Pick a numbering below, or type prefix,start,step (optional: digits,suffix,x|y):`,
     options: [
       { label: 'Before', keyword: 'BEFORE', pressed: mode === 'prefix' },
       { label: 'After', keyword: 'AFTER', pressed: mode === 'suffix' },

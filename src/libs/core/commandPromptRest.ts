@@ -6,8 +6,8 @@
 /** English instruction template → catalog key. The English catalog value is the template itself. */
 export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: string]> = [
   // TCOUNT
-  ["prompt.tcount.objectPickNumbering", "(1 object) · {w0} ({t0}): Pick a numbering below, or type prefix,start,step{o0}:"],
-  ["prompt.tcount.objectsPickNumbering", "({v0} objects) · {w0} ({t0}): Pick a numbering below, or type prefix,start,step{o0}:"],
+  ["prompt.tcount.objectPickNumbering", "(1 object) · {w0} ({t0}): Pick a numbering below, or type prefix,start,step (optional: digits,suffix,x|y):"],
+  ["prompt.tcount.objectsPickNumbering", "({v0} objects) · {w0} ({t0}): Pick a numbering below, or type prefix,start,step (optional: digits,suffix,x|y):"],
   // STROKEFONT
   ["prompt.strokefont.textFontEditable", "({v0} text): font {t0} · editable copy kept on hidden layer \"STROKEFONT-SOURCE\" — press Enter to convert:"],
   ["prompt.strokefont.textFontNo", "({v0} text): font {t0} · no editable copy — press Enter to convert:"],

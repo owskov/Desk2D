@@ -6057,7 +6057,7 @@
   "prompt.word.flipGrip": "alça de espelhamento",
   "prompt.word.rotateGrip": "alça de rotação",
   "prompt.word.visibilityGrip": "alça de visibilidade",
-  "prompt.tcount.objectsPickNumbering": "({v0} objetos) · {w0} ({t0}): Escolha uma numeração abaixo ou digite prefixo,início,passo{o0}:",
+  "prompt.tcount.objectsPickNumbering": "({v0} objetos) · {w0} ({t0}): Escolha uma numeração abaixo ou digite prefixo,início,passo (opcional: dígitos,sufixo,x|y):",
   "prompt.strokefont.textFontEditable": "({v0} texto): fonte {t0} · cópia editável mantida na camada oculta \"STROKEFONT-SOURCE\" — pressione Enter para converter:",
   "prompt.strokefont.textFontNo": "({v0} texto): fonte {t0} · sem cópia editável — pressione Enter para converter:",
   "prompt.strokefont.textsFontEditable": "({v0} textos): fonte {t0} · cópia editável mantida na camada oculta \"STROKEFONT-SOURCE\" — pressione Enter para converter:",
@@ -10609,8 +10609,7 @@
   "Date": "Data",
   "Object Count": "Número de objetos",
   "field::Sheet name": "Nome da folha",
-  "cmdDesc::Sequentially number or renumber text, leaders, and block tags": "Numera ou renumera sequencialmente textos, linhas de chamada e atributos de bloco",
-  "prompt.tcount.objectPickNumbering": "(1 objeto) · {w0} ({t0}): Escolha uma numeração abaixo ou digite prefixo,início,passo{o0}:",
+  "prompt.tcount.objectPickNumbering": "(1 objeto) · {w0} ({t0}): Escolha uma numeração abaixo ou digite prefixo,início,passo (opcional: dígitos,sufixo,x|y):",
   "prompt.word.tcountBefore": "Antes",
   "prompt.word.tcountAfter": "Depois",
   "prompt.word.tcountReplace": "Substituir",
@@ -10631,5 +10630,8 @@
   "cmd.history::TCOUNT: Skipped {count} objects on locked layers — nothing numbered.": "TCOUNT: {count} objetos em camadas bloqueadas ignorados — nada numerado.",
   "cmd.history::TCOUNT: The selected block has no visible attribute to number — nothing changed.": "TCOUNT: O bloco selecionado não tem atributo visível para numerar — nada alterado.",
   "cmd.history::TCOUNT: None of the {count} selected blocks have a visible attribute to number — nothing changed.": "TCOUNT: Nenhum dos {count} blocos selecionados tem atributo visível para numerar — nada alterado.",
-  "cmd.history::TCOUNT: Nothing to number ({locked} on locked layers, {noAttr} without a visible attribute).": "TCOUNT: Nada a numerar ({locked} em camadas bloqueadas, {noAttr} sem atributo visível)."
+  "cmd.history::TCOUNT: Nothing to number ({locked} on locked layers, {noAttr} without a visible attribute).": "TCOUNT: Nada a numerar ({locked} em camadas bloqueadas, {noAttr} sem atributo visível).",
+  "cmdDesc::Sequentially number or renumber text, leaders, and visible block attributes (Before, After, or Replace existing text)": "Numera ou renumera sequencialmente textos, linhas de chamada e atributos de bloco visíveis (Antes, Depois ou Substituir texto existente)",
+  "cmd.history::1 field converted to plain text": "1 campo convertido em texto comum",
+  "cmd.history::{count} fields converted to plain text": "{count} campos convertidos em texto comum"
 }

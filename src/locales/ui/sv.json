@@ -6057,7 +6057,7 @@
   "prompt.word.flipGrip": "spegelgreppet",
   "prompt.word.rotateGrip": "rotationsgreppet",
   "prompt.word.visibilityGrip": "synlighetsgreppet",
-  "prompt.tcount.objectsPickNumbering": "({v0} objekt) · {w0} ({t0}): Välj en numrering nedan eller skriv prefix,start,steg{o0}:",
+  "prompt.tcount.objectsPickNumbering": "({v0} objekt) · {w0} ({t0}): Välj en numrering nedan eller skriv prefix,start,steg (valfritt: siffror,suffix,x|y):",
   "prompt.strokefont.textFontEditable": "({v0} text): typsnitt {t0} · redigerbar kopia sparas på dolt lager \"STROKEFONT-SOURCE\" — tryck Enter för att konvertera:",
   "prompt.strokefont.textFontNo": "({v0} text): typsnitt {t0} · ingen redigerbar kopia — tryck Enter för att konvertera:",
   "prompt.strokefont.textsFontEditable": "({v0} texter): typsnitt {t0} · redigerbar kopia sparas på dolt lager \"STROKEFONT-SOURCE\" — tryck Enter för att konvertera:",
@@ -10609,8 +10609,7 @@
   "Date": "Datum",
   "Object Count": "Antal objekt",
   "field::Sheet name": "Bladnamn",
-  "cmdDesc::Sequentially number or renumber text, leaders, and block tags": "Numrera eller omnumrera text, hänvisningslinjer och blockattribut i följd",
-  "prompt.tcount.objectPickNumbering": "(1 objekt) · {w0} ({t0}): Välj en numrering nedan eller skriv prefix,start,steg{o0}:",
+  "prompt.tcount.objectPickNumbering": "(1 objekt) · {w0} ({t0}): Välj en numrering nedan eller skriv prefix,start,steg (valfritt: siffror,suffix,x|y):",
   "prompt.word.tcountBefore": "Före",
   "prompt.word.tcountAfter": "Efter",
   "prompt.word.tcountReplace": "Ersätt",
@@ -10631,5 +10630,8 @@
   "cmd.history::TCOUNT: Skipped {count} objects on locked layers — nothing numbered.": "TCOUNT: Hoppade över {count} objekt på låsta lager — inget numrerat.",
   "cmd.history::TCOUNT: The selected block has no visible attribute to number — nothing changed.": "TCOUNT: Det valda blocket saknar synligt attribut att numrera — inget ändrat.",
   "cmd.history::TCOUNT: None of the {count} selected blocks have a visible attribute to number — nothing changed.": "TCOUNT: Inget av de {count} valda blocken har ett synligt attribut att numrera — inget ändrat.",
-  "cmd.history::TCOUNT: Nothing to number ({locked} on locked layers, {noAttr} without a visible attribute).": "TCOUNT: Inget att numrera ({locked} på låsta lager, {noAttr} utan synligt attribut)."
+  "cmd.history::TCOUNT: Nothing to number ({locked} on locked layers, {noAttr} without a visible attribute).": "TCOUNT: Inget att numrera ({locked} på låsta lager, {noAttr} utan synligt attribut).",
+  "cmdDesc::Sequentially number or renumber text, leaders, and visible block attributes (Before, After, or Replace existing text)": "Numrera eller omnumrera text, hänvisningslinjer och synliga blockattribut i följd (Före, Efter eller Ersätt befintlig text)",
+  "cmd.history::1 field converted to plain text": "1 fält gjordes till vanlig text",
+  "cmd.history::{count} fields converted to plain text": "{count} fält gjordes till vanlig text"
 }

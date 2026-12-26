@@ -1169,8 +1169,11 @@ export function tryHandleV4CommandInput(
         } else {
           logLine = historyLineCount(0, 'TCOUNT: Numbered 1 object: {labels}', 'TCOUNT: Numbered {count} objects: {labels}', { labels: '' });
         }
-      } else if (check.skippedLockedCount > 0 || check.skippedNoAttrCount > 0) {
+      } else if (check.flattenedFieldCount > 0 || check.skippedLockedCount > 0 || check.skippedNoAttrCount > 0) {
         const notes = [
+          ...(check.flattenedFieldCount > 0
+            ? [historyCount(check.flattenedFieldCount, '1 field converted to plain text', '{count} fields converted to plain text')]
+            : []),
           ...(check.skippedLockedCount > 0
             ? [historyCount(check.skippedLockedCount, 'skipped 1 on a locked layer', 'skipped {count} on locked layers')]
             : []),

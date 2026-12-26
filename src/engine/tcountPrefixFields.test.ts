@@ -200,6 +200,7 @@ describe('TCOUNT: prefix/suffix/replace modes, dedup, empty click, fields, block
     expect(st.prompt).toContain('pump_sheet.f2d');
 
     const res = handleCommandInput(st, 'P-,1,1', doc, null, 1);
+    expect(res.logs?.join(' ')).toMatch(/1 field converted to plain text/i);
     const after = applyRes(doc, res);
     const numbered = after.entities.find((e) => e.id === 'fld') as TextEntity;
     expect(numbered.text).toBe('P-1 pump_sheet.f2d');
@@ -330,6 +331,7 @@ describe('TCOUNT: prefix/suffix/replace modes, dedup, empty click, fields, block
   it('Krav 6: removes (FR-021) from TCOUNT help and translates new TCOUNT prompts, buttons and messages across all 13 languages', async () => {
     const tcountCmd = COMMAND_CATALOG.find((c) => c.name === 'TCOUNT');
     expect(tcountCmd?.description).not.toContain('FR-021');
+    expect(tcountCmd?.description).toMatch(/Before.*After.*Replace/);
 
     const doc = createBlankDocument('i18n', 'mm');
     doc.layers.push({
@@ -362,6 +364,7 @@ describe('TCOUNT: prefix/suffix/replace modes, dedup, empty click, fields, block
       expect(shownPrompt, `${lang} prompt`).toContain('PUMP UNIT');
       if (lang !== 'en') {
         expect(shownPrompt, `${lang} prompt translated`).not.toBe(st.prompt);
+        expect(shownPrompt, `${lang} prompt has no English digits leak`).not.toContain('digits');
         for (const opt of st.options) {
           const lbl = commandChoiceLabel(opt, 'TCOUNT', lang);
           expect(lbl, `${lang} option ${opt.label}`).not.toBe(opt.label);
