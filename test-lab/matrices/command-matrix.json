@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "647a29b2f9a30529ae04714d3b70a5dc0cc675649fc63449c763ce418e62d40e",
-    "featureRegistry.ts": "3f895e0fc642e8ec30231a91f111f90e2780d362123dec5d38684964b3028c3a"
+    "commands.ts": "4f28bf4d4d77100489e46dfa31e3bdd1ebb6bffd09a2e330d0d120233bede933",
+    "featureRegistry.ts": "de486d0f5c9d4d018955f9869fdea7304bf3e11ce0f5d4a8bfddd16c273eec1b"
   },
   "cleanGroups": [
     {
@@ -21,10 +21,8 @@
     },
     {
       "id": "nesting_remnant",
-      "graduated": false,
-      "previewCommands": [
-        "NESTREMNANT"
-      ]
+      "graduated": true,
+      "previewCommands": []
     },
     {
       "id": "cam_nesting",
@@ -170,7 +168,7 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T12:13:49.311Z",
+  "generatedAt": "2026-12-26T14:28:52.284Z",
   "totals": {
     "declared": 308,
     "v1Active": 305,
