@@ -1,4 +1,6 @@
 {
+  "Try LINE on a blank sheet. Click two points and press Enter to finish.": "Prøv LINE på et tomt ark. Klik på to punkter, og tryk Enter for at afslutte.",
+  "You are offline. Videos need internet. You can still draw and use F1 Help.": "Du er offline. Film kræver internet. Du kan stadig tegne og bruge F1-hjælp.",
   "Finger wider than the shortest edge. Try {max} {unit} or less for three fingers.": "Fingeren er bredere end den korteste kant. Prøv {max} {unit} eller mindre for at få plads til tre fingre.",
   "The cut is as wide as the material is thick or wider. Check the units and kerf, or use thicker material.": "Snitbredden er mindst lige så stor som pladetykkelsen. Tjek enhed og snitbredde, eller brug en tykkere plade.",
   "Cut order": "Skærerækkefølge",

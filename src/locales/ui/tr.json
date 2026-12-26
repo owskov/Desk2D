@@ -1,4 +1,6 @@
 {
+  "Try LINE on a blank sheet. Click two points and press Enter to finish.": "Boş bir sayfada LINE komutunu deneyin. İki noktaya tıklayıp bitirmek için Enter tuşuna basın.",
+  "You are offline. Videos need internet. You can still draw and use F1 Help.": "Çevrimdışısınız. Videolar için internet gerekir. Çizime devam edebilir ve F1 yardımını kullanabilirsiniz.",
   "Finger wider than the shortest edge. Try {max} {unit} or less for three fingers.": "Diş en kısa kenardan daha geniş. Üç diş için {max} {unit} veya daha azını deneyin.",
   "The cut is as wide as the material is thick or wider. Check the units and kerf, or use thicker material.": "Kesim genişliği levha kalınlığına eşit veya daha fazla. Birimi ve kesim genişliğini kontrol edin veya daha kalın bir levha kullanın.",
   "Cut order": "Kesim sırası",

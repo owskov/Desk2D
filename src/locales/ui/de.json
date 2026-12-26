@@ -1,4 +1,6 @@
 {
+  "Try LINE on a blank sheet. Click two points and press Enter to finish.": "Probieren Sie LINE auf einem leeren Blatt aus. Klicken Sie auf zwei Punkte und drücken Sie die Eingabetaste.",
+  "You are offline. Videos need internet. You can still draw and use F1 Help.": "Sie sind offline. Videos benötigen Internet. Sie können weiterzeichnen und die F1-Hilfe nutzen.",
   "Finger wider than the shortest edge. Try {max} {unit} or less for three fingers.": "Der Finger ist breiter als die kürzeste Kante. Versuchen Sie für drei Finger höchstens {max} {unit}.",
   "The cut is as wide as the material is thick or wider. Check the units and kerf, or use thicker material.": "Der Schnitt ist mindestens so breit wie die Platte dick ist. Prüfen Sie Einheit und Schnittbreite oder verwenden Sie eine dickere Platte.",
   "Cut order": "Schnittfolge",

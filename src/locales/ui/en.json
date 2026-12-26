@@ -1,4 +1,6 @@
 {
+  "Try LINE on a blank sheet. Click two points and press Enter to finish.": "Try LINE on a blank sheet. Click two points and press Enter to finish.",
+  "You are offline. Videos need internet. You can still draw and use F1 Help.": "You are offline. Videos need internet. You can still draw and use F1 Help.",
   "Finger wider than the shortest edge. Try {max} {unit} or less for three fingers.": "Finger wider than the shortest edge. Try {max} {unit} or less for three fingers.",
   "The cut is as wide as the material is thick or wider. Check the units and kerf, or use thicker material.": "The cut is as wide as the material is thick or wider. Check the units and kerf, or use thicker material.",
   "Cut order": "Cut order",

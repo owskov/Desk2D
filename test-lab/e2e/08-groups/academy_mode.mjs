@@ -176,6 +176,15 @@ export default {
           assert(new URL(img.src).origin === new URL(page.url()).origin, `Poster must be self-hosted: ${img.src}`);
           assert(img.w >= 320 && img.h >= 180, 'Poster must be a real image');
           assert((await page.locator('iframe').count()) === 0, 'No embedded player before a click');
+          await context.setOffline(true);
+          try {
+            await page.getByTestId('academy-offline').waitFor();
+            assert(await page.getByTestId('academy-exercise').isVisible(), 'The LINE exercise must remain available offline');
+            assert(!(await page.getByTestId('academy-play').count()), 'No unusable Play button offline');
+          } finally {
+            await context.setOffline(false);
+          }
+          await page.getByTestId('academy-play').waitFor();
           // The command keeps the focus and works normally.
           assert((await state()).activeCommand?.name === 'LINE', 'LINE must be running');
           const focusInPanel = await page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="academy-panel"]')));
