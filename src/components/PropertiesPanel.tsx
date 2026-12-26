@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { DEG2RAD, HatchPatternName, RAD2DEG } from '@geom/index';
+import { HatchGallery, usePatternLabel } from './HatchGallery';
+import { DEG2RAD, HATCH_PATTERNS, HatchPatternName, RAD2DEG } from '@geom/index';
 import {
   ALL_LINETYPES,
   applyInsertAttributeValues,
@@ -216,22 +217,6 @@ interface PropertiesPanelProps {
   /** A double-click on the drawing: put the cursor in this object's field (a new `nonce` asks again). */
   editFocusRequest?: { id: string; edit: DoubleClickEdit; nonce: number } | null;
 }
-
-const HATCH_PATTERNS: HatchPatternName[] = [
-  'SOLID',
-  'ANSI31',
-  'ANSI32',
-  'ANSI37',
-  'CROSS',
-  'NET',
-  'DASH',
-  'DOTS',
-  'AR-BRICK',
-  'AR-CONC',
-  'HEX',
-  'ZIGZAG',
-  'GRASS',
-];
 
 export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   doc,
@@ -558,10 +543,18 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const polylineWidthField = () =>
     sharedNum('Global Width', (e) => (e.type === 'polyline' ? e.width ?? 0 : 0),
       (e, v) => e.type === 'polyline' && !unchangedNumber(e.width ?? 0, v) ? { ...e, width: v > 0 ? v : undefined } : e, 'nonNegative', 0.5);
+  const patternLabel = usePatternLabel();
+  const changePattern = (e: CadEntity, v: string): CadEntity =>
+    e.type === 'hatch' && (e.pattern !== v || e.customPatternName)
+      ? { ...e, pattern: v as HatchPatternName, customPatternName: undefined } : e;
   const hatchFields = () => (
     <>
-      {sharedSelect('Pattern', (e) => (e.type === 'hatch' ? e.pattern : ''), HATCH_PATTERNS.map((p) => ({ value: p, label: p })),
-        (e, v) => e.type === 'hatch' && (e.pattern !== v || e.customPatternName) ? { ...e, pattern: v as HatchPatternName, customPatternName: undefined } : e)}
+      {sharedSelect('Pattern', (e) => (e.type === 'hatch' ? e.pattern : ''), HATCH_PATTERNS.map(p => ({ value: p, label: patternLabel(p) })), changePattern)}
+      {!targetsLocked && <details>
+        <summary>{tr('Search patterns')}</summary>
+        <HatchGallery value={single?.type === 'hatch' ? single.pattern : undefined}
+          onChange={p => commitShared(tr('Pattern'), e => changePattern(e, p))} />
+      </details>}
       {sharedNum('Scale', (e) => (e.type === 'hatch' ? e.scale : 0), (e, v) => numSet(['hatch'], 'scale', v)(e), 'positive', 0.25)}
       {sharedNum('Angle °', (e) => (e.type === 'hatch' ? e.angle : 0), (e, v) => numSet(['hatch'], 'angle', v)(e), 'any', 15)}
     </>

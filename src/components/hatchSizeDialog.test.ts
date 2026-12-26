@@ -139,3 +139,11 @@ describe('a readable scale for the area just hatched (skravering-maal-i-mm-01)',
     expect(renderArea('mm', { hatchPattern: 'SOLID' }, { w: 4000, h: 3000 })).not.toContain('hatch-scale-suggestion');
   });
 });
+
+it('offers a searchable gallery with every material and all existing names', async () => {
+  await loadAppLanguage('da');
+  const html = render('mm', {}, 'da');
+  expect(html.match(/data-hatch-pattern=/g)).toHaveLength(24);
+  for (const word of ['Byggematerialer', 'mineraluld', 'Træ på langs', 'Gips', 'ANSI31', 'AR-BRICK']) expect(html).toContain(word);
+  expect(html).toContain('type="search"');
+});

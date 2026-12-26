@@ -953,6 +953,8 @@ export const HATCH_DEFINITIONS: Record<Exclude<HatchPatternName, 'SOLID'>, Hatch
   ],
 };
 
+export const HATCH_PATTERNS: HatchPatternName[] = ['SOLID', ...Object.keys(HATCH_DEFINITIONS) as HatchPatternName[]];
+
 /**
  * Clip hatch pattern lines inside an arbitrary set of closed polygons (even-odd rule supports islands/holes!).
  */

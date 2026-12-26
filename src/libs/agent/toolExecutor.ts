@@ -1,7 +1,7 @@
 import { planExportCleanup } from '@core/exportCleanup';
 import { annotationLayerFor } from '@core/annotationLayer';
 import { lockedRefusalLine, lockedSkippedLine, splitLocked } from '@core/lockedLayers';
-import { BBox, DEG2RAD, HatchPatternName, isBBoxValid, Point2D, polygonArea, PolylineVertex } from '@geom/index';
+import { BBox, DEG2RAD, HATCH_PATTERNS, HatchPatternName, isBBoxValid, Point2D, polygonArea, PolylineVertex } from '@geom/index';
 import {
   ALL_LINETYPES,
   BlockDefinition,
@@ -95,21 +95,7 @@ const VALID_UNITS = new Set<CadUnit>(['mm', 'cm', 'm', 'in', 'ft']);
 const VALID_TEMPLATES = new Set(['blank', 'floorplan', 'flange']);
 const VALID_LINETYPES = new Set<string>(['BYLAYER', ...(ALL_LINETYPES as string[])]);
 const VALID_LAYER_LINETYPES = new Set<string>(ALL_LINETYPES as string[]);
-const VALID_HATCH_PATTERNS = new Set<HatchPatternName>([
-  'SOLID',
-  'ANSI31',
-  'ANSI32',
-  'ANSI37',
-  'CROSS',
-  'NET',
-  'DASH',
-  'DOTS',
-  'AR-BRICK',
-  'AR-CONC',
-  'HEX',
-  'ZIGZAG',
-  'GRASS',
-]);
+const VALID_HATCH_PATTERNS = new Set(HATCH_PATTERNS);
 const VALID_DIM_TYPES = new Set<DimensionKind>([
   'linear',
   'aligned',
