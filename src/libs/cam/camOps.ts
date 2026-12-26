@@ -371,16 +371,18 @@ export function selectionIsMarkingOnly(
 /**
  * Explains skipped blocks and marking geometry in a CAM scope:
  * counts visible blocks (`insert`) with visible geometry that CAM cannot cut directly (must be exploded or
- * selected differently), and visible marking/engraving geometry left out (grouped by layer) when the selection
- * is not marking-only.
+ * selected differently), visible marking/engraving geometry left out (grouped by layer) when the selection
+ * is not marking-only, and selected TEXT / MTEXT on marking layers: CAM cuts lines only, so that text is never cut
+ * (it must become lines first: TXTEXP or engraving text).
  */
 export function camSkippedScopeReasons(
   doc: CadDocument,
   scopeIds?: ReadonlySet<string> | readonly string[] | null,
-): { blocks: number; markingLayers: Array<{ layer: string; count: number }> } {
+): { blocks: number; markingLayers: Array<{ layer: string; count: number }>; markingTexts: number } {
   const idSet = scopeIds ? (scopeIds instanceof Set ? scopeIds : new Set(scopeIds)) : null;
   const allowMarking = idSet ? selectionIsMarkingOnly(doc, idSet) : false;
   let blocks = 0;
+  let markingTexts = 0;
   const markByLayer = new Map<string, number>();
   const recordMark = (c: CadEntity) => {
     if (!isEntityVisible(c, doc) || c.layer.toUpperCase() === 'DEFPOINTS') return;
@@ -391,6 +393,10 @@ export function camSkippedScopeReasons(
   for (const e of doc.entities) {
     if (idSet && !idSet.has(e.id)) continue;
     if (!isEntityVisible(e, doc)) continue;
+    if (idSet && (e.type === 'text' || e.type === 'mtext') && e.layer.toUpperCase() !== 'DEFPOINTS' && isCamMarkingEntity(e)) {
+      markingTexts++;
+      continue;
+    }
     if (e.type === 'insert') {
       const children = resolveInsertEntities(e, doc);
       if (children.some((c) => isEntityVisible(c, doc))) blocks++;
@@ -404,6 +410,7 @@ export function camSkippedScopeReasons(
   return {
     blocks,
     markingLayers: [...markByLayer].map(([layer, count]) => ({ layer, count })),
+    markingTexts,
   };
 }
 

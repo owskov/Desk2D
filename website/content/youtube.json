@@ -1106,16 +1106,16 @@
         "ALIASEDIT"
       ],
       "en": {
-        "kicker": "Preview · 1 min",
+        "kicker": "Free 2D CAD · 1 min",
         "langBadge": "Audio + subtitles in 9 languages",
         "title": "LISP, Scripts & JS Macros",
-        "summary": "Repeating the same CAD steps on every drawing? Enable Settings → Preview to automate them with CAD LISP, .scr command scripts, JavaScript macros, and custom command aliases right inside Desk2D."
+        "summary": "Repeating the same CAD steps on every drawing? Automate them with CAD LISP, .scr command scripts, JavaScript macros, and custom command aliases right inside Desk2D."
       },
       "da": {
-        "kicker": "Preview · 1 min",
+        "kicker": "Gratis 2D CAD · 1 min",
         "langBadge": "Lyd + undertekster på 9 sprog",
         "title": "LISP, scripts og JS-makroer",
-        "summary": "Gentager du de samme CAD-trin på hver tegning? Slå Indstillinger → Preview til for at automatisere dem med CAD LISP, .scr-kommandoscripts, JavaScript-makroer og egne kommando-genveje direkte i Desk2D."
+        "summary": "Gentager du de samme CAD-trin på hver tegning? Automatisér dem med CAD LISP, .scr-kommandoscripts, JavaScript-makroer og egne kommando-genveje direkte i Desk2D."
       }
     },
     {

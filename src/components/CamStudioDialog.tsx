@@ -86,7 +86,7 @@ import {
   camGcodeExportedText, camHiddenKerfText, camInterferenceText, camKerfLayerHintText, camKerfReadyText, camKerfRemovedText,
   camKerfCompLog, camKerfWidthWrongText, camMakeKerfForBitText, camMissingKerfText, camMoveAllBordersText, camMoveBorderText,
   camMovedBordersText, camNoKerfOnTheLineText, camNoToolpathsText, camOnTheLineText, camPartsOnTheLineText,
-  camReapplyForBitText, camReferenceLayerText, camRoundedNote, camScopeCountText, camScopeDrilledText, camScopeOutlinesText, camSelectedDrillPointsText,
+  camReapplyForBitText, camReapplyForKerfText, camSkippedMarkingTextText, camReferenceLayerText, camRoundedNote, camScopeCountText, camScopeDrilledText, camScopeOutlinesText, camSelectedDrillPointsText,
   camSameDepthText, camSimulatedText, camSkippedNarrowText, camStaleKerfText, camTooNarrowNote, camTooSmallText,
   camOffSheetText, camOriginNoteText, camPerFileText, camSavedAsText, camSheetName, camSimSheetLabel, camToolpathCountText,
   camCutPathWarningText, camNestAgainButtonText, camNestGapText, camShowTwoPartsText, camTabClashText, camUseBitButtonText,
@@ -799,7 +799,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const narrowKerfSet = new Set(narrowKerf);
   // Toolpaths of the outlines this bit leaves out are never cut by it, so their (narrower) width is no error here
   const kerfWidthsInScope = freshKerf.filter((id) => !narrowKerfSet.has(id)).map((id) => scopeData.kerfInfo.get(id)!.width);
-  const fmtW = (ws: number[]) => [...new Set(ws.map((w) => Number(w.toPrecision(4))))].join(' / ');
+  const fmtW = (ws: number[], digits = 4) => [...new Set(ws.map((w) => Number(w.toPrecision(digits))))].join(' / ');
   /** Router G-code: kerf toolpaths must be made for the bit that cuts them (shared 0.001 mm tolerance), and never offset twice by G41/G42. */
   const kerfWidthWrong = kerfWidthsInScope.some((w) => !kerfWidthMatches(w, toolDiaDoc, units));
   const gcodeBlocker =
@@ -815,8 +815,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     setPendingReapply(false);
   }, [kerfWidthWrong, toolDiaDoc, camToolId]);
   const fileKerfWidths = freshKerf.map((id) => scopeData.kerfInfo.get(id)!.width);
-  const fileBlocker = fileKerfWidths.some((w) => Math.abs(w - kerfW) > Math.max(kerfW * 0.01, 1e-9))
-    ? camFileKerfWidthText(fmtW(fileKerfWidths), kerfW, units, uiLang)
+  /** Laser / plasma / router file: the same 0.001 mm rule as the G-code (a 1 % margin let Ø3 → Ø3.01 through). */
+  const fileBlocker = fileKerfWidths.some((w) => !kerfWidthMatches(w, kerfW, units))
+    ? camFileKerfWidthText(fmtW(fileKerfWidths, 6), Number(kerfW.toPrecision(6)), units, uiLang)
     : null;
   const kerfWarning = kerfBlocker ?? (kerfWidthWrong ? gcodeBlocker : cutter === 'tool' ? null : fileBlocker);
   const pointIds = useMemo(
@@ -1170,10 +1171,15 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const selectedDrillPoints = doc.entities.filter((e) => e.type === 'point' && selectedIds.has(e.id) && isCamPartCandidate(doc, e)).length;
   const openPathLabel = (n: number) => tr(n === 1 ? 'open path' : 'open paths', n === 1 ? 'åben bane' : 'åbne baner');
   const chooseDrillCycle = camChooseDrillCycleText(selectedDrillPoints, uiLang);
+  /** Selected TEXT / MTEXT on a marking layer: never cut (NC, DXF and SVG alike). Said in the studio and every receipt. */
+  const skippedTextMsg = effectiveMode === 'selection' && skippedScope.markingTexts > 0
+    ? camSkippedMarkingTextText(skippedScope.markingTexts, uiLang)
+    : null;
   const emptyScopeDetail = () => {
     const reasons: string[] = [];
     if (skippedScope.blocks > 0) reasons.push(camSkippedBlocksText(skippedScope.blocks, uiLang));
     if (skippedScope.markingLayers.length > 0) reasons.push(camSkippedMarkingNoteText(skippedScope.markingLayers, uiLang));
+    if (skippedTextMsg) reasons.push(skippedTextMsg);
     return reasons.join(' ');
   };
   const nothingToCut = () => {
@@ -1225,6 +1231,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
 
   const statusRef = useRef<HTMLDivElement>(null);
   const kerfActionRef = useRef<HTMLButtonElement>(null);
+  const fileReapplyRef = useRef<HTMLButtonElement>(null);
   const pathWarningRef = useRef<HTMLElement>(null);
   const updatePathsRef = useRef<HTMLButtonElement>(null);
   const clashRef = useRef<HTMLButtonElement>(null);
@@ -1346,8 +1353,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       });
     }
     if (effectiveMode === 'selection' && skippedScope.blocks > 0) parts.push(camSkippedBlocksText(skippedScope.blocks, uiLang));
+    if (skippedTextMsg) parts.push(`⚠ ${skippedTextMsg}`);
     parts.push(tr('Dry-run the exported program above the sheet before the first real cut.', 'Prøvekør det eksporterede program over pladen før første snit.'));
-    setStatusMsg(parts.join(' '), isPartial ? 'warn' : 'ok');
+    setStatusMsg(parts.join(' '), isPartial || skippedTextMsg ? 'warn' : 'ok');
     revealResult();
   };
 
@@ -1361,6 +1369,10 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     }
     if (fileKerfBlocker || fileBlocker) {
       setStatusMsg(camExportBlockedText((fileKerfBlocker ?? fileBlocker)!, uiLang), 'warn');
+      // Same as the G-code: take the user to the one click that makes the toolpaths again.
+      if (!fileKerfBlocker) revealBlocker(fileReapplyRef);
+      else if (staleMsg || noKerfFile.length) revealBlocker(updatePathsRef, pathWarningRef);
+      else revealBlocker(clashRef);
       return;
     }
     const base = `${baseName}_cut`;
@@ -1447,8 +1459,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       exported,
       ...(construction > 0 ? [svgConstructionLinesLeftOutText(construction, uiLang)] : []),
       ...(effectiveMode === 'selection' && skippedScope.blocks > 0 ? [camSkippedBlocksText(skippedScope.blocks, uiLang)] : []),
+      ...(skippedTextMsg ? [`⚠ ${skippedTextMsg}`] : []),
     ].join(' ');
-    setStatusMsg(duplicateMsg ? `${parts} ⚠ ${duplicateMsg}` : parts, fileSkip.length > 0 || duplicateMsg ? 'warn' : 'ok');
+    setStatusMsg(duplicateMsg ? `${parts} ⚠ ${duplicateMsg}` : parts, fileSkip.length > 0 || duplicateMsg || skippedTextMsg ? 'warn' : 'ok');
   };
 
   const applyKerf = (width: number = kerfW, replacedFromWidth?: string) => {
@@ -1752,6 +1765,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   ({camSkippedMarkingNoteText(skippedScope.markingLayers, uiLang)})
                 </span>
               )}
+              {skippedTextMsg && !(partIds.length === 0 && openIds.length === 0 && pointIds.length === 0) && (
+                <strong data-testid="cam-skipped-text" style={{ color: 'var(--amber)' }}>
+                  {' '}⚠ {skippedTextMsg}
+                </strong>
+              )}
               {kerfBlocker && kerfBlocker !== nestGapMsg && (
                 <strong ref={pathWarningRef} data-testid="cam-kerf-blocker" style={{ color: 'var(--amber)' }}>
                   {' '}
@@ -1917,7 +1935,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               </div>
               {(kerfWidthWrong || (cutter !== 'tool' && fileBlocker)) && (
                 <p style={{ ...hint, color: 'var(--text-main)' }} data-testid="cam-kerf-mismatch">
-                  ⚠ {kerfWidthWrong ? gcodeBlocker : fileBlocker} {tr('Apply again to update them.', 'Beregn banerne igen for at opdatere dem.')}
+                  ⚠ {kerfWidthWrong ? gcodeBlocker : fileBlocker} {tr('Apply again to update them.', 'Beregn banerne igen for at opdatere dem.')}{' '}
+                  <button type="button" className="mini-btn" ref={fileReapplyRef} data-testid="cam-kerf-mismatch-reapply"
+                    onClick={() => applyKerf(kerfW, fmtW(fileKerfWidths))}>
+                    {camReapplyForKerfText(Number(kerfW.toPrecision(6)), units, uiLang)}
+                  </button>
                 </p>
               )}
             </section>
