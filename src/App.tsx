@@ -3926,18 +3926,23 @@ export const App: React.FC = () => {
     const name = toolPanel.id === 'array' && toolPanel.tab?.startsWith('edit:') ? 'ARRAYEDIT' : toolPanel.id.toUpperCase();
     return openHistory(name);
   }, [toolPanel]);
+  // Illustrator → Laser steps aside to show an Apply in the drawing and then comes back: the same opening, so it
+  // keeps its opening boundary and draft steps, and Ctrl+Z inside it still undoes that Apply (bank-f-002-06).
+  const historyDialog: ActiveDialog = dialog ?? (aiLaserParked ? 'aiToLaser' : null);
   const modalHistory = useMemo(() => {
-    if (!dialog || ['parameters', 'constraints', 'help', 'feedback', 'update', 'saveAs', 'renameDrawing',
-      'batchExport', 'defaultApps', 'units'].includes(dialog)) return null;
-    return openHistory(dialog.toUpperCase());
-  }, [dialog]);
+    if (!historyDialog || ['parameters', 'constraints', 'help', 'feedback', 'update', 'saveAs', 'renameDrawing',
+      'batchExport', 'defaultApps', 'units'].includes(historyDialog)) return null;
+    return openHistory(historyDialog.toUpperCase());
+  }, [historyDialog]);
   const dockUndo = dockHistory?.forOwner(historyOwner) ?? null;
-  const modalUndo = modalHistory?.forOwner(historyOwner) ?? null;
+  const modalHistoryHere = modalHistory?.forOwner(historyOwner) ?? null;
+  // While the studio is stepped aside, Ctrl+Z belongs to the drawing.
+  const modalUndo = dialog ? modalHistoryHere : null;
   const panelUndo = modalUndo ?? dockUndo;
   useLayoutEffect(() => {
     dockUndo?.sync(undoStack, redoStack);
-    modalUndo?.sync(undoStack, redoStack);
-  }, [dockUndo, modalUndo, undoStack, redoStack]);
+    modalHistoryHere?.sync(undoStack, redoStack);
+  }, [dockUndo, modalHistoryHere, undoStack, redoStack]);
 
   const panelTab = useRef(currentTab.tabId);
   useLayoutEffect(() => {
