@@ -11014,5 +11014,9 @@
   "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "标记图层上的 1 个文字不会被切割：CNC / CAM 只切割线条。请用 TXTEXP 将其转换为线条，或将其写成雕刻文字（ENGRAVETEXT）。",
   "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "标记图层上的 {v0} 个文字不会被切割：CNC / CAM 只切割线条。请用 TXTEXP 将其转换为线条，或将其写成雕刻文字（ENGRAVETEXT）。",
   "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "切割来自 CNC / CAM 的 1 条切缝刀路（切缝 {v0} {v1}），而不是其轮廓。此处设置的切缝不会再次叠加。",
-  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "切割来自 CNC / CAM 的 {v2} 条切缝刀路（切缝 {v0} {v1}），而不是其轮廓。此处设置的切缝不会再次叠加。"
+  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "切割来自 CNC / CAM 的 {v2} 条切缝刀路（切缝 {v0} {v1}），而不是其轮廓。此处设置的切缝不会再次叠加。",
+  "prompt.underlay.corner": "单击放置“{t0}”的角点（对象捕捉已开启），或输入 x,y · Enter = 视图中央 · 按 Esc 取消：",
+  "prompt.underlay.width": "拖动或输入“{t0}”的宽度 <{v0}> · Enter 保留该宽度 · 按 Esc 取消：",
+  "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or click the corner.": "{cmd}：“{input}”不是点。请输入 x,y（例如 100,50），或单击角点。",
+  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd}：“{input}”不是宽度。请输入数字（例如 250），或按 Enter 保留 {width}。"
 }

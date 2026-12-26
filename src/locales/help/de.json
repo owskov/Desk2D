@@ -1336,7 +1336,8 @@
         "ISOPROJECT projiziert 2D-Geometrie in isometrische, dimetrische, Kabinett-, Kavalier- oder zylindrische Ansichten mit exakter Kreis-zu-Ellipse-Umwandlung.",
         "STDPART / GEAR fügt parametrische ISO/DIN-Schrauben, Muttern, Unterlegscheiben, Bohrungen und Evolventen-Stirnräder ein.",
         "LANGUAGE schaltet die Kern-Benutzeroberfläche zwischen den verfügbaren Sprachen um, während alle internationalen CAD-Befehle aktiv bleiben.",
-        "Ein Bild aus IMAGEATTACH wird auf dem Bildschirm abgeschwächt angezeigt, damit die Linien, die Sie darauf zeichnen, sichtbar bleiben. Um ein Foto oder Logo in voller Stärke zu sehen, wie es gedruckt wird, wählen Sie es aus und deaktivieren Sie Als Unterlage anzeigen in Eigenschaften."
+        "Ein Bild aus IMAGEATTACH wird auf dem Bildschirm abgeschwächt angezeigt, damit die Linien, die Sie darauf zeichnen, sichtbar bleiben. Um ein Foto oder Logo in voller Stärke zu sehen, wie es gedruckt wird, wählen Sie es aus und deaktivieren Sie Als Unterlage anzeigen in Eigenschaften.",
+        "IMAGEATTACH (Einfügen › Bild) hängt das Bild an den Cursor. Klicken Sie auf die Ecke (OSNAP an) und ziehen Sie die Breite auf oder geben Sie sie ein; Enter behält die vorgeschlagene Größe. A = Winkel, S = Skalierung, R = +90°, Esc bricht ab. Zusammen gewählte oder abgelegte Bilder werden nacheinander platziert. Ohne Maus geben Sie x,y und eine Breite ein oder drücken zweimal Enter für die Mitte der Ansicht."
       ]
     },
     "split-parts-to-files": {

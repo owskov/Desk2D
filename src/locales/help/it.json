@@ -1270,7 +1270,8 @@
         "ISOPROJECT proietta geometria 2D in viste Isometrica, Dimetrica, Cabinet, Cavaliera o Cilindrica con conversione esatta da cerchi a ellissi.",
         "STDPART / GEAR inserisce bulloni, dadi, rondelle, fori e ingranaggi cilindrici ad evolvente parametrici ISO/DIN.",
         "LANGUAGE permette di cambiare la lingua dell'interfaccia principale mantenendo sempre attivi tutti i comandi CAD internazionali.",
-        "Un'immagine inserita con IMAGEATTACH viene attenuata sullo schermo, così le linee che disegni sopra restano visibili. Per vedere una foto o un logo a piena intensità, come viene stampato, selezionalo e deseleziona Mostra come sottoposto in Proprietà."
+        "Un'immagine inserita con IMAGEATTACH viene attenuata sullo schermo, così le linee che disegni sopra restano visibili. Per vedere una foto o un logo a piena intensità, come viene stampato, selezionalo e deseleziona Mostra come sottoposto in Proprietà.",
+        "IMAGEATTACH (Inserisci › Immagine) aggancia l’immagine al cursore. Fai clic dove va l’angolo (OSNAP attivo), poi trascina o digita la larghezza; Invio mantiene la dimensione proposta. A = angolo, S = scala, R = +90°, Esc annulla. Le immagini scelte o trascinate insieme vengono posizionate una dopo l’altra. Senza mouse, digita x,y e una larghezza, oppure premi Invio due volte per il centro della vista."
       ]
     },
     "split-parts-to-files": {

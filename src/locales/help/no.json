@@ -1309,7 +1309,8 @@
         "ISOPROJECT projiserer 2D-geometri til isometriske, dimetriske, kabinett-, kavalér- eller sylindriske visninger med eksakt sirkel-til-ellipse-konvertering.",
         "STDPART / GEAR setter inn parametriske ISO-/DIN-bolter, muttere, skiver, hull og evolvent-tannhjul.",
         "LANGUAGE bytter brukergrensesnittet til neste av de 13 språkene mens alle internasjonale CAD-kommandoer forblir aktive.",
-        "Et bilde fra IMAGEATTACH vises dempet på skjermen, slik at strekene du tegner oppå, fortsatt synes. Vil du se et foto eller en logo i full styrke, slik det skrives ut, merker du det og fjerner haken i Vis som underlag i Egenskaper."
+        "Et bilde fra IMAGEATTACH vises dempet på skjermen, slik at strekene du tegner oppå, fortsatt synes. Vil du se et foto eller en logo i full styrke, slik det skrives ut, merker du det og fjerner haken i Vis som underlag i Egenskaper.",
+        "IMAGEATTACH (Sett inn › Bilde) henger bildet ved markøren. Klikk der hjørnet skal være (OSNAP på), og dra eller skriv bredden; Enter beholder den foreslåtte størrelsen. A = vinkel, S = skala, R = +90°, Esc avbryter. Bilder som velges eller dras inn sammen, plasseres etter hverandre. Uten mus skriver du x,y og en bredde, eller trykker Enter to ganger for midten av visningen."
       ]
     },
     "split-parts-to-files": {

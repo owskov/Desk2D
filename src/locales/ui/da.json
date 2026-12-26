@@ -11005,5 +11005,9 @@
   "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "1 tekst på et mærkelag skæres ikke: CNC/CAM skærer kun streger. Lav den om til streger med TXTEXP, eller skriv den som gravertekst (ENGRAVETEXT).",
   "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "{v0} tekster på mærkelag skæres ikke: CNC/CAM skærer kun streger. Lav dem om til streger med TXTEXP, eller skriv dem som gravertekst (ENGRAVETEXT).",
   "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "Skærer 1 kerf-bane fra CNC/CAM ({v0} {v1} snit) i stedet for dens omrids. Snitbredden her lægges ikke oven i igen.",
-  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Skærer {v2} kerf-baner fra CNC/CAM ({v0} {v1} snit) i stedet for deres omrids. Snitbredden her lægges ikke oven i igen."
+  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Skærer {v2} kerf-baner fra CNC/CAM ({v0} {v1} snit) i stedet for deres omrids. Snitbredden her lægges ikke oven i igen.",
+  "prompt.underlay.corner": "Klik, hvor hjørnet af \"{t0}\" skal sidde (OSNAP til), eller skriv x,y · Enter = midt i visningen · Esc annullerer:",
+  "prompt.underlay.width": "Træk eller skriv bredden af \"{t0}\" <{v0}> · Enter beholder den · Esc annullerer:",
+  "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or click the corner.": "{cmd}: \"{input}\" er ikke et punkt. Skriv x,y (fx 100,50), eller klik, hvor hjørnet skal sidde.",
+  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd}: \"{input}\" er ikke en bredde. Skriv et tal (fx 250), eller tryk Enter for at beholde {width}."
 }

@@ -1342,7 +1342,8 @@
         "ISOPROJECT projecteert 2D-geometrie naar Isometrische, Dimetrische, Kabinet-, Cavalieri- of Cilinderprojecties met exacte cirkel-naar-ellips-conversie.",
         "STDPART / GEAR voegt parametrische ISO/DIN-bouten, moeren, ringen, gaten en evolvente rechte tandwielen in.",
         "LANGUAGE schakelt de gebruikersinterface naar de volgende van de 13 talen, terwijl alle internationale CAD-opdrachten actief blijven.",
-        "Een afbeelding uit IMAGEATTACH wordt gedimd getoond, zodat de lijnen die je erop tekent zichtbaar blijven. Wil je een foto of logo op volle sterkte zien, zoals het wordt afgedrukt, selecteer het dan en zet Tonen als onderlegger uit in Eigenschappen."
+        "Een afbeelding uit IMAGEATTACH wordt gedimd getoond, zodat de lijnen die je erop tekent zichtbaar blijven. Wil je een foto of logo op volle sterkte zien, zoals het wordt afgedrukt, selecteer het dan en zet Tonen als onderlegger uit in Eigenschappen.",
+        "IMAGEATTACH (Invoegen › Afbeelding) hangt de afbeelding aan de cursor. Klik waar de hoek komt (OSNAP aan) en sleep of typ de breedte; Enter houdt de voorgestelde grootte aan. A = hoek, S = schaal, R = +90°, Esc annuleert. Afbeeldingen die samen worden gekozen of neergezet, worden na elkaar geplaatst. Zonder muis typt u x,y en een breedte, of drukt u twee keer op Enter voor het midden van het beeld."
       ]
     },
     "split-parts-to-files": {

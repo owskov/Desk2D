@@ -28,7 +28,7 @@ import {
 import { subscribeAppMessagesFeed } from '@core/appUpdater';
 import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
-import { formatImageLength, imageHeightForWidth } from '@core/imageSize';
+import { imageHeightForWidth } from '@core/imageSize';
 import { mapSpaceEntities } from '@core/spaceEntities';
 import { isEarlierBuiltinWord, isOwnCommandWord, unavailableCommandLines } from '@core/commandWords';
 import { type ArrayCreateSpec } from '@core/arrayCreate';
@@ -503,6 +503,7 @@ import {
   undoActiveCommand,
 } from './engine/commandRunner';
 import { nextEraseBuffer, restoreErased, type EraseBuffer } from './engine/eraseBuffer';
+import { createUnderlayPlacementState, isUnderlayPlacement, queueUnderlayPlacement, type UnderlayCommand, type UnderlayTemplate } from './engine/underlayPlacement';
 import { pointStyleAfterHistoryStep } from './engine/pointStyleCommand';
 import { isAngleInputStep } from './engine/angleInput';
 import { createWireTablePlacementState, resolveInterruptingCommand } from './engine/symbolDomainCommands';
@@ -6175,6 +6176,12 @@ export const App: React.FC = () => {
     return true;
   }, [doc, commitDocChange, appendLogs, uiLang]);
 
+  // billede-placering-01: a picture or PDF underlay is placed with the mouse like a block (engine/underlayPlacement.ts).
+  // One chosen or dropped while another waits on the cursor is placed after it.
+  const startUnderlayPlacement = useCallback((cmd: UnderlayCommand, template: UnderlayTemplate) => {
+    setActiveCommand((cur) => (cur?.name === cmd && isUnderlayPlacement(cur) ? queueUnderlayPlacement(cur, template) : createUnderlayPlacementState(cmd, template, doc)));
+  }, [doc]);
+
   const handleAttachImageFile = useCallback(
     (file: File) => {
       if (getAppUpdateState().status === 'installing') return;
@@ -6214,11 +6221,10 @@ export const App: React.FC = () => {
           // The height keeps the pixel ratio exactly; a rounded height stretched the picture (billede-underlag-01).
           const worldW = Math.max(50, Math.round(320 / Math.max(doc.camera.zoom, 0.05)));
           const worldH = imageHeightForWidth(worldW, img.naturalWidth, img.naturalHeight);
-          const place = { x: Math.round(doc.camera.x - worldW * 0.5), y: Math.round(doc.camera.y - worldH * 0.5) };
           const ent: ImageEntity = {
             ...makeBaseProps(doc),
             type: 'image',
-            position: place,
+            position: { x: 0, y: 0 },
             width: worldW,
             height: worldH,
             rotation: 0,
@@ -6226,10 +6232,9 @@ export const App: React.FC = () => {
             dataUrl: finalDataUrl,
             name: file.name,
           };
-          commitDocChange((d) => ({ ...d, entities: [...d.entities, ent] }), true);
-          setSelectedIds(new Set([ent.id]));
+          // billede-placering-01: the picture hangs on the cursor; it enters the drawing on the click that sets its size.
+          startUnderlayPlacement('IMAGEATTACH', ent);
           recordUsageFileOpen('image');
-          appendLogs([`IMAGEATTACH: Placed "${file.name}" (${formatImageLength(worldW)}×${formatImageLength(worldH)}) at (${place.x}, ${place.y}).`]);
         };
         img.onerror = () => {
           appendLogs([`IMAGEATTACH error: Could not decode image "${file.name}".`]);
@@ -6238,7 +6243,7 @@ export const App: React.FC = () => {
       };
       reader.readAsDataURL(file);
     },
-    [doc, commitDocChange, setSelectedIds, appendLogs, fillLinkedPicture],
+    [doc, startUnderlayPlacement, appendLogs, fillLinkedPicture],
   );
 
   const handleExportSvg = useCallback(
@@ -13253,10 +13258,10 @@ export const App: React.FC = () => {
         ref={imageInputRef}
         type="file"
         accept="image/*"
+        multiple
         style={{ display: 'none' }}
         onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) handleAttachImageFile(f);
+          for (const f of Array.from(e.target.files ?? [])) handleAttachImageFile(f);
           e.target.value = '';
         }}
       />

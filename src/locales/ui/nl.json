@@ -10946,5 +10946,9 @@
   "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "1 tekst op een markeerlaag wordt niet gesneden: CNC / CAM snijdt alleen lijnen. Zet hem om in lijnen met TXTEXP, of schrijf hem als graveertekst (ENGRAVETEXT).",
   "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "{v0} teksten op markeerlagen worden niet gesneden: CNC / CAM snijdt alleen lijnen. Zet ze om in lijnen met TXTEXP, of schrijf ze als graveertekst (ENGRAVETEXT).",
   "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "Snijdt 1 kerf-baan uit CNC / CAM ({v0} {v1} snedebreedte) in plaats van de omtrek. De snedebreedte die hier staat, wordt er niet nog eens bij opgeteld.",
-  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Snijdt {v2} kerf-banen uit CNC / CAM ({v0} {v1} snedebreedte) in plaats van hun omtrekken. De snedebreedte die hier staat, wordt er niet nog eens bij opgeteld."
+  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Snijdt {v2} kerf-banen uit CNC / CAM ({v0} {v1} snedebreedte) in plaats van hun omtrekken. De snedebreedte die hier staat, wordt er niet nog eens bij opgeteld.",
+  "prompt.underlay.corner": "Klik waar de hoek van \"{t0}\" komt (OSNAP aan) of typ x,y · Enter = midden van het beeld · Esc annuleert:",
+  "prompt.underlay.width": "Sleep of typ de breedte van \"{t0}\" <{v0}> · Enter houdt deze aan · Esc annuleert:",
+  "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or click the corner.": "{cmd}: \"{input}\" is geen punt. Typ x,y (bijv. 100,50) of klik op de hoek.",
+  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd}: \"{input}\" is geen breedte. Typ een getal (bijv. 250) of druk op Enter om {width} te houden."
 }

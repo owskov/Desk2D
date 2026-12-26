@@ -11013,5 +11013,9 @@
   "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "İşaretleme katmanındaki 1 metin kesilmez: CNC / CAM yalnızca çizgileri keser. TXTEXP ile çizgiye dönüştürün veya gravür metni (ENGRAVETEXT) olarak yazın.",
   "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "İşaretleme katmanlarındaki {v0} metin kesilmez: CNC / CAM yalnızca çizgileri keser. TXTEXP ile çizgiye dönüştürün veya gravür metni (ENGRAVETEXT) olarak yazın.",
   "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "Dış hattı yerine CNC / CAM'den 1 kerf yolunu ({v0} {v1} kesim genişliği) keser. Buradaki kesim genişliği ona yeniden eklenmez.",
-  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Dış hatları yerine CNC / CAM'den {v2} kerf yolunu ({v0} {v1} kesim genişliği) keser. Buradaki kesim genişliği onlara yeniden eklenmez."
+  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Dış hatları yerine CNC / CAM'den {v2} kerf yolunu ({v0} {v1} kesim genişliği) keser. Buradaki kesim genişliği onlara yeniden eklenmez.",
+  "prompt.underlay.corner": "\"{t0}\" köşesinin geleceği yere tıklayın (OSNAP açık) veya x,y yazın · Enter = görünümün ortası · Esc iptal eder:",
+  "prompt.underlay.width": "\"{t0}\" genişliğini sürükleyin veya yazın <{v0}> · Enter korur · Esc iptal eder:",
+  "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or click the corner.": "{cmd}: \"{input}\" bir nokta değil. x,y yazın (ör. 100,50) veya köşeye tıklayın.",
+  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd}: \"{input}\" bir genişlik değil. Bir sayı yazın (ör. 250) veya {width} değerini korumak için Enter'a basın."
 }
