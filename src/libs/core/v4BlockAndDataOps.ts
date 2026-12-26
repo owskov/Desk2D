@@ -20,7 +20,7 @@ import { scaleBaseUnitMeta, scaleDimLengths } from './pasteUnits';
 import { tableNameKey } from './tableNames';
 import { estimateTextWidth, leaderTextOrigin, TEXT_ASCENT, TEXT_DESCENT } from './textMetrics';
 import { applyLayerSymbologyOverride } from './xrefLayers';
-import { computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, makeBaseProps, resolveDimStyle, resolveInsertEntities, scaleEntity, transformAttributeOverrides } from './entityOps';
+import { computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, insertAttributeSlots, makeBaseProps, resolveDimStyle, resolveInsertEntities, scaleEntity, transformAttributeOverrides } from './entityOps';
 
 // ============================================================================
 // FR-020: Intelligent Collision-Free Dimensioning (DIMAUTOSPACE)
@@ -383,6 +383,13 @@ export function createLiveWorksheet(
 
 function formatWorksheetRow(e: CadEntity, doc: CadDocument, columns: readonly string[]): string[] {
   const m = getEntityMetrics(e, doc);
+  let insertAttrs: Record<string, string> | undefined;
+  if (e.type === 'insert') {
+    const blk = Object.prototype.hasOwnProperty.call(doc.blocks, e.blockName) ? doc.blocks[e.blockName] : undefined;
+    insertAttrs = blk
+      ? Object.fromEntries(insertAttributeSlots(e, blk).filter((s) => s.shown).map((s) => [s.key, s.value]))
+      : (e.attributes ?? {});
+  }
   return columns.map((col) => {
     const k = col.toLowerCase();
     if (k === 'id') return e.id;
@@ -391,13 +398,13 @@ function formatWorksheetRow(e: CadEntity, doc: CadDocument, columns: readonly st
     if (k === 'color') return e.color;
     if (k === 'label' || k === 'text') {
       if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader') return e.text;
-      if (e.type === 'insert') return e.attributes?.TAG ?? e.attributes?.NAME ?? e.blockName;
+      if (e.type === 'insert') return insertAttrs?.TAG ?? insertAttrs?.NAME ?? e.blockName;
       return e.cutListMeta?.partName ?? '';
     }
     if (k === 'block' || k === 'blockname') return e.type === 'insert' ? e.blockName : '';
     if (k === 'length') return Number((m.length ?? m.perimeter ?? 0).toFixed(2)).toString();
     if (k === 'area') return Number((m.area ?? 0).toFixed(2)).toString();
-    if (e.type === 'insert' && e.attributes && col in e.attributes) return e.attributes[col];
+    if (e.type === 'insert' && insertAttrs && Object.prototype.hasOwnProperty.call(insertAttrs, col)) return insertAttrs[col];
     return '';
   });
 }

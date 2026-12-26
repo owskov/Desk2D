@@ -111,10 +111,15 @@ export function removeAttributeDefFromBlock(
   if (kept.length === oldEntries.length) return doc;
   const nextAttDefs = kept.map(({ def }) => def);
   const newEntries = attributeDefKeys(nextAttDefs);
-  const removedKeys = new Set<string>([tag]);
+  const removedKeys = new Set<string>();
+  for (const { key, def } of oldEntries) {
+    if (key === tag && !def.constant) removedKeys.add(key);
+  }
   const keyRemap = new Map<string, string>();
   for (let i = 0; i < kept.length; i++) {
-    if (kept[i].key !== newEntries[i].key) keyRemap.set(kept[i].key, newEntries[i].key);
+    if (!kept[i].def.constant && kept[i].key !== newEntries[i].key) {
+      keyRemap.set(kept[i].key, newEntries[i].key);
+    }
   }
   const updated: CadDocument = {
     ...doc,
@@ -139,8 +144,49 @@ export function syncBlockAttributes(doc: CadDocument, blockName: string, removed
   const blk = doc.blocks[blockName];
   if (!blk) return doc;
 
+  const removalOnly = Boolean(removedTags && removedTags.length > 0);
+  const defKeys = removalOnly ? attributeDefKeys(blk.attDefs) : [];
+  const dropRemovedOnOpenedCopy = (entity: InsertEntity): InsertEntity => {
+    const prevAttrs = entity.attributes;
+    if (!prevAttrs) return entity;
+    let changed = false;
+    const nextAttrs: Record<string, string> = {};
+    const dropped = new Set<string>();
+    for (const [key, value] of Object.entries(prevAttrs)) {
+      const isDefined = defKeys.some((d) => d.key === key);
+      const tag = Object.prototype.hasOwnProperty.call(entity.attributeTags ?? {}, key)
+        ? entity.attributeTags![key]
+        : attributeKeyTag(key);
+      const removed = !isDefined && removedTags!.some(
+        (r) => r === key || (!r.includes('\u0001') && r === tag && !defKeys.some((d) => d.def.tag === tag)),
+      );
+      if (removed) {
+        changed = true;
+        dropped.add(key);
+      } else {
+        nextAttrs[key] = value;
+      }
+    }
+    if (!changed) return entity;
+    const next: InsertEntity = { ...cloneEntity(entity) };
+    if (Object.keys(nextAttrs).length > 0) next.attributes = nextAttrs;
+    else delete next.attributes;
+    if (next.attributeTags) {
+      const tags = Object.fromEntries(Object.entries(next.attributeTags).filter(([k]) => !dropped.has(k)));
+      if (Object.keys(tags).length > 0) next.attributeTags = tags;
+      else delete next.attributeTags;
+    }
+    if (next.attributeOverrides) {
+      const overrides = Object.fromEntries(Object.entries(next.attributeOverrides).filter(([k]) => !dropped.has(k)));
+      if (Object.keys(overrides).length > 0) next.attributeOverrides = overrides;
+      else delete next.attributeOverrides;
+    }
+    return next;
+  };
+
   const syncInsert = (entity: CadEntity): CadEntity => {
     if (entity.type !== 'insert' || entity.blockName !== blockName) return entity;
+    if (removalOnly && entity.exactAttributes) return dropRemovedOnOpenedCopy(entity);
     return syncInsertAttributes(entity, blk, removedTags);
   };
 
@@ -150,9 +196,21 @@ export function syncBlockAttributes(doc: CadDocument, blockName: string, removed
       ? { ...layout, paperEntities: layout.paperEntities.map(syncInsert) }
       : layout,
   );
+  let blocksChanged = false;
+  const nextBlocks = removalOnly ? { ...doc.blocks } : doc.blocks;
+  if (removalOnly) {
+    for (const [name, b] of Object.entries(doc.blocks)) {
+      const mapped = b.entities.map(syncInsert);
+      if (mapped.some((e, i) => e !== b.entities[i])) {
+        nextBlocks[name] = { ...b, entities: mapped };
+        blocksChanged = true;
+      }
+    }
+  }
 
   return {
     ...doc,
+    ...(blocksChanged ? { blocks: nextBlocks } : {}),
     entities: nextEntities,
     layouts: nextLayouts,
     modifiedAt: new Date().toISOString(),
@@ -275,7 +333,7 @@ export function getInsertAttributeRows(insert: InsertEntity, doc: CadDocument): 
   if (!Object.prototype.hasOwnProperty.call(doc.blocks, insert.blockName)) return [];
   const blk = doc.blocks[insert.blockName];
   const slots = insertAttributeSlots(insert, blk);
-  const slotByKey = new Map(slots.map((s) => [s.key, s]));
+  const slotByKey = new Map(slots.filter((s) => !s.extra).map((s) => [s.key, s]));
   const ordered = [
     ...attributeDefKeys(blk?.attDefs).map(({ key, def }) =>
       slotByKey.get(key) ?? { key, tag: def.tag, def, value: '', stored: false, extra: false, constant: false, shown: true },
@@ -285,7 +343,7 @@ export function getInsertAttributeRows(insert: InsertEntity, doc: CadDocument): 
   return ordered
     .filter((s) => s.shown)
     .map((s) => {
-      const ov = insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, s.key)
+      const ov = !s.constant && insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, s.key)
         ? insert.attributeOverrides[s.key]
         : undefined;
       return {
@@ -843,8 +901,8 @@ export function saveBlockEditorSession(
       attDefs.push(after);
       survivingOldKeys.push(oldKey);
       survivingDefs.add(def);
-      if (def.position.x !== after.position.x || def.position.y !== after.position.y ||
-          def.height !== after.height || (def.rotation ?? 0) !== after.rotation) {
+      if (!def.constant && (def.position.x !== after.position.x || def.position.y !== after.position.y ||
+          def.height !== after.height || (def.rotation ?? 0) !== after.rotation)) {
         fieldEdits.set(oldKey, { before: def, after });
       }
     }
@@ -926,12 +984,14 @@ export function saveBlockEditorSession(
   const sourceEntries = oldEntries.some(({ def }) => editingDefSet.has(def)) ? oldEntries : editingDefEntries;
   const removedKeys = new Set<string>();
   for (const { key, def } of sourceEntries) {
-    if (!survivingDefs.has(def)) removedKeys.add(key);
+    if (!survivingDefs.has(def) && !def.constant) removedKeys.add(key);
   }
   const newEntries = attributeDefKeys(attDefs);
   const keyRemap = new Map<string, string>();
   for (let i = 0; i < survivingOldKeys.length; i++) {
-    if (survivingOldKeys[i] !== newEntries[i].key) keyRemap.set(survivingOldKeys[i], newEntries[i].key);
+    if (!attDefs[i].constant && survivingOldKeys[i] !== newEntries[i].key) {
+      keyRemap.set(survivingOldKeys[i], newEntries[i].key);
+    }
   }
   return remapBlockInsertAttributes(movedDoc, blockName, removedKeys, keyRemap);
 }

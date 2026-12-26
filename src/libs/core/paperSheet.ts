@@ -463,7 +463,10 @@ export function drawingBaseName(name: string): string {
  * sheet name, then the drawing name (never the placeholder "UNTITLED DRAWING").
  */
 export function resolveSheetTitle(layout: LayoutConfig, drawingName: string): string {
-  if (layout.title && layout.title !== DEFAULT_LAYOUT_TITLE) return layout.title;
+  const title = (layout.title ?? '').trim();
+  const auto = (layout.autoTitle ?? '').trim();
+  if (title === 'Imported_DXF' || (title && auto && title === auto)) return drawingBaseName(drawingName);
+  if (title && title !== DEFAULT_LAYOUT_TITLE) return layout.title!;
   if (layout.name && !isDefaultLayoutName(layout.name)) return layout.name;
   return drawingBaseName(drawingName);
 }

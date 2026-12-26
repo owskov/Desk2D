@@ -1273,23 +1273,42 @@ export function attributeKey(tag: string, n: number): string {
 /** The tag a key stands for (see attributeKey), when the copy's `attributeTags` does not name it. */
 export function attributeKeyTag(key: string): string {
   const at = key.lastIndexOf(ATTRIBUTE_KEY_MARK);
-  return at >= 0 && /^\d+$/.test(key.slice(at + 1)) ? key.slice(0, at) : key;
+  return at >= 0 && /^c?\d+$/.test(key.slice(at + 1)) ? key.slice(0, at) : key;
 }
 
-/** The key of each block field in `InsertEntity.attributes` (see attributeKey), the same key the DXF and DWG readers give. */
+/**
+ * The key of each block field in `InsertEntity.attributes` (see attributeKey), the same key the DXF and DWG readers give.
+ * Constant fields have no ATTRIB on copies, so they never consume a non-constant ordinal number and never collide with
+ * non-constant fields of the same tag.
+ */
 export function attributeDefKeys(defs: readonly BlockAttributeDef[] | undefined): Array<{ key: string; def: BlockAttributeDef }> {
+  const list = defs ?? [];
+  const hasNonConstant = new Set<string>();
+  for (const def of list) if (!def.constant) hasNonConstant.add(def.tag);
   const seen = new Map<string, number>();
-  return (defs ?? []).map(def => {
+  const seenConst = new Map<string, number>();
+  return list.map(def => {
+    if (def.constant) {
+      const c = (seenConst.get(def.tag) ?? 0) + 1;
+      seenConst.set(def.tag, c);
+      const key = c === 1 && !hasNonConstant.has(def.tag) && !def.tag.includes(ATTRIBUTE_KEY_MARK)
+        ? def.tag
+        : `${def.tag}${ATTRIBUTE_KEY_MARK}c${c}`;
+      return { key, def };
+    }
     const n = (seen.get(def.tag) ?? 0) + 1;
     seen.set(def.tag, n);
     return { key: attributeKey(def.tag, n), def };
   });
 }
 
-/** The values of a new copy: each block field's default under its own key (see attributeDefKeys). Undefined for a block without fields. */
+/** The values of a new copy: each non-constant block field's default under its own key (see attributeDefKeys). Undefined for a block without editable fields. */
 export function attributeDefaultValues(defs: readonly BlockAttributeDef[] | undefined): Record<string, string> | undefined {
   if (!defs || defs.length === 0) return undefined;
-  return Object.fromEntries(attributeDefKeys(defs).map(({ key, def }) => [key, def.defaultValue]));
+  const entries = attributeDefKeys(defs)
+    .filter(({ def }) => !def.constant)
+    .map(({ key, def }) => [key, def.defaultValue] as const);
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
 /**
@@ -1299,7 +1318,11 @@ export function attributeDefaultValues(defs: readonly BlockAttributeDef[] | unde
  * in Desk2D for the n-th field of the block had no entry there and no ATTRIB of its own (an opened copy keeps the
  * position of each ATTRIB in `attributeOverrides`). Every other key is a real tag and is kept.
  */
-function upgradeInsertAttributeKeys(ins: InsertEntity, defs: readonly BlockAttributeDef[] | undefined): InsertEntity {
+function upgradeInsertAttributeKeys(
+  ins: InsertEntity,
+  defs: readonly BlockAttributeDef[] | undefined,
+  backfillRepeatedTags = false,
+): InsertEntity {
   const values = ins.attributes;
   if (!values) return ins;
   const own = (obj: Record<string, unknown> | undefined, k: string) => !!obj && Object.prototype.hasOwnProperty.call(obj, k);
@@ -1318,44 +1341,68 @@ function upgradeInsertAttributeKeys(ins: InsertEntity, defs: readonly BlockAttri
     const def = !defTags.has(k) && (!ins.exactAttributes || !own(ins.attributeOverrides, k)) ? oldDefKeys.get(k) : undefined;
     return def ? { k, tag: def.tag, key: attributeKey(def.tag, def.n) } : { k, tag: k, key: k };
   });
-  if (plan.every(p => p.key === p.k)) return ins;
-  // Kept keys and the typed values' keys first; the reader's keys then take the next free number in file order.
-  const used = new Set(plan.flatMap(p => (p.key ? [p.key] : [])));
-  const next = new Map<string, number>();
-  const renamed = plan.map(p => {
-    if (p.key) return { ...p, key: p.key };
-    let n = (next.get(p.tag) ?? 0) + 1;
-    while (used.has(attributeKey(p.tag, n))) n++;
-    next.set(p.tag, n);
-    const key = attributeKey(p.tag, n);
-    used.add(key);
-    return { ...p, key };
-  });
-  const attributes: Record<string, string> = {};
-  const attributeTags: Record<string, string> = {};
-  const overrides: NonNullable<InsertEntity['attributeOverrides']> = {};
-  for (const { k, tag, key } of renamed) {
-    attributes[key] = values[k];
-    if (key !== tag) attributeTags[key] = tag;
-    if (own(ins.attributeOverrides, k)) overrides[key] = ins.attributeOverrides![k];
+  let out: InsertEntity = ins;
+  if (!plan.every(p => p.key === p.k)) {
+    // Kept keys and the typed values' keys first; the reader's keys then take the next free number in file order.
+    const used = new Set(plan.flatMap(p => (p.key ? [p.key] : [])));
+    const next = new Map<string, number>();
+    const renamed = plan.map(p => {
+      if (p.key) return { ...p, key: p.key };
+      let n = (next.get(p.tag) ?? 0) + 1;
+      while (used.has(attributeKey(p.tag, n))) n++;
+      next.set(p.tag, n);
+      const key = attributeKey(p.tag, n);
+      used.add(key);
+      return { ...p, key };
+    });
+    const attributes: Record<string, string> = {};
+    const attributeTags: Record<string, string> = {};
+    const overrides: NonNullable<InsertEntity['attributeOverrides']> = {};
+    for (const { k, tag, key } of renamed) {
+      attributes[key] = values[k];
+      if (key !== tag) attributeTags[key] = tag;
+      if (own(ins.attributeOverrides, k)) overrides[key] = ins.attributeOverrides![k];
+    }
+    for (const [k, ov] of Object.entries(ins.attributeOverrides ?? {})) if (!own(values, k) && !own(overrides, k)) overrides[k] = ov;
+    out = { ...ins, attributes };
+    if (Object.keys(attributeTags).length > 0) out.attributeTags = attributeTags;
+    else delete out.attributeTags;
+    if (ins.attributeOverrides) out.attributeOverrides = overrides;
   }
-  for (const [k, ov] of Object.entries(ins.attributeOverrides ?? {})) if (!own(values, k) && !own(overrides, k)) overrides[k] = ov;
-  const out: InsertEntity = { ...ins, attributes };
-  if (Object.keys(attributeTags).length > 0) out.attributeTags = attributeTags;
-  else delete out.attributeTags;
-  if (ins.attributeOverrides) out.attributeOverrides = overrides;
+
+  // Legacy .f2d saved by beta.38 or older stored one shared value under `def.tag` for repeated non-constant fields.
+  // Backfill field #2+ with that value only when the file predates per-repeat keys and this copy has none of them yet.
+  if (backfillRepeatedTags && !out.exactAttributes && out.attributes) {
+    const cur = out.attributes;
+    const hasNewKeys = Object.keys(cur).some(k => k.includes(ATTRIBUTE_KEY_MARK)) ||
+      (out.attributeTags !== undefined && Object.keys(out.attributeTags).length > 0);
+    if (!hasNewKeys) {
+      let backfilled: Record<string, string> | undefined;
+      for (const { key, def } of attributeDefKeys(defs)) {
+        if (def.constant || key === def.tag) continue;
+        if (!own(cur, key) && own(cur, def.tag)) {
+          (backfilled ??= { ...cur })[key] = cur[def.tag];
+        }
+      }
+      if (backfilled) out = { ...out, attributes: backfilled };
+    }
+  }
   return out;
 }
 
-/** upgradeInsertAttributeKeys for every copy of a document read from an .f2d file (model, paper space and blocks). */
-export function upgradeLegacyAttributeKeys(doc: CadDocument): CadDocument {
+/** upgradeInsertAttributeKeys for every copy of a document read from an .f2d file (model, paper space, blocks and traces). */
+export function upgradeLegacyAttributeKeys(
+  doc: CadDocument,
+  options?: { backfillRepeatedTags?: boolean },
+): CadDocument {
+  const backfill = Boolean(options?.backfillRepeatedTags);
   let changed = false;
   const upgrade = <T extends CadEntity>(ents: T[]): T[] => {
     let any = false;
     const out = ents.map(e => {
       if (e.type !== 'insert' || !e.attributes) return e;
       const blk = Object.prototype.hasOwnProperty.call(doc.blocks ?? {}, e.blockName) ? doc.blocks[e.blockName] : undefined;
-      const up = upgradeInsertAttributeKeys(e, blk?.attDefs);
+      const up = upgradeInsertAttributeKeys(e, blk?.attDefs, backfill);
       if (up !== e) any = true;
       return up as T;
     });
@@ -1373,7 +1420,11 @@ export function upgradeLegacyAttributeKeys(doc: CadDocument): CadDocument {
       return [name, ents !== b?.entities ? { ...b, entities: ents } : b];
     }),
   ) as CadDocument['blocks'];
-  return changed ? { ...doc, entities, layouts, blocks } : doc;
+  const traces = doc.traces?.map(tr => {
+    const ents = upgrade(tr.entities);
+    return ents !== tr.entities ? { ...tr, entities: ents } : tr;
+  });
+  return changed ? { ...doc, entities, layouts, blocks, ...(traces ? { traces } : {}) } : doc;
 }
 
 /** One attribute of a copy, as the drawing shows it. */
@@ -1402,8 +1453,8 @@ export interface InsertAttributeSlot {
  * no text, as in AutoCAD; otherwise it shows its default. AutoCAD keeps an ATTRIB on existing copies when its field is
  * removed from or renamed in the block (no ATTSYNC), and writes a multi-line attribute in older formats under a new tag
  * such as `NOTE_001`: such an attribute is described by its own ATTRIB values (`attributeOverrides`) and is shown on an
- * opened copy. A block whose `attDefs` is an explicit empty list draws no attribute text at all (Split Parts strips
- * block text this way).
+ * opened copy. A block marked `suppressAttributes` draws no attribute text at all (Split Parts strips
+ * block text this way), whereas an empty `attDefs: []` still keeps an opened copy's own extra attributes.
  */
 export function insertAttributeSlots(insert: InsertEntity, blockDef: BlockDefinition | undefined): InsertAttributeSlot[] {
   const defs = blockDef?.attDefs ?? [];
@@ -1413,13 +1464,17 @@ export function insertAttributeSlots(insert: InsertEntity, blockDef: BlockDefini
   const out: InsertAttributeSlot[] = [];
   const used = new Set<string>();
   for (const { key, def } of attributeDefKeys(defs)) {
-    used.add(key);
     const base = { key, tag: def.tag, def, extra: false, shown: true };
-    if (def.constant) out.push({ ...base, value: def.defaultValue, stored: false, constant: true });
-    else if (own(values, key)) out.push({ ...base, value: values![key], stored: true, constant: false });
-    else if (!exact) out.push({ ...base, value: def.defaultValue, stored: false, constant: false });
+    if (def.constant) {
+      out.push({ ...base, value: def.defaultValue, stored: false, constant: true });
+    } else if (own(values, key)) {
+      used.add(key);
+      out.push({ ...base, value: values![key], stored: true, constant: false });
+    } else if (!exact) {
+      out.push({ ...base, value: def.defaultValue, stored: false, constant: false });
+    }
   }
-  if (!values || (blockDef?.attDefs && blockDef.attDefs.length === 0)) return out;
+  if (!values || blockDef?.suppressAttributes) return out;
   const start = out.length;
   for (const key of Object.keys(values)) {
     if (used.has(key)) continue;
@@ -1483,9 +1538,9 @@ export function resolveBlockAttributeTexts(
   const parentConformal = !parentMatrix || isConformalLinear(parentMatrix.a, parentMatrix.b, parentMatrix.c, parentMatrix.d);
 
   const out: TextEntity[] = [];
-  for (const { key, def, value: rawVal } of slots) {
+  for (const { key, def, value: rawVal, constant } of slots) {
     const ov =
-      insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, key)
+      !constant && insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, key)
         ? insert.attributeOverrides[key]
         : undefined;
 
@@ -1530,10 +1585,11 @@ export function resolveBlockAttributeTexts(
     const downAngle = textRot - Math.PI * 0.5;
     const lineStep = finalHeight * TEXT_LINE_PITCH;
 
+    const idKey = constant ? `${ATTRIBUTE_KEY_MARK}const_${key}` : key;
     for (let li = 0; li < lines.length; li++) {
       const linePos = li === 0 ? worldPos : polarPoint(worldPos, li * lineStep, downAngle);
       out.push({
-        id: li === 0 ? `${insert.id}_att_${key}` : `${insert.id}_att_${key}_L${li}`,
+        id: li === 0 ? `${insert.id}_att_${idKey}` : `${insert.id}_att_${idKey}_L${li}`,
         type: 'text',
         layer: ov?.layer ?? def.layer ?? insert.layer ?? '0',
         color: ov?.color ?? def.color ?? insert.color,
@@ -1917,7 +1973,7 @@ function blockOf(doc: CadDocument, name: string): BlockDefinition | undefined {
  * Steps 1–4 of `resolveInsertEntities`: the block's objects in block space after the dynamic visibility state,
  * stretch and flip, and the matrix that places them (composed with `parentMatrix` when nested).
  */
-function insertFrame(
+export function insertFrame(
   ins: InsertEntity,
   block: BlockDefinition,
   doc: CadDocument,

@@ -684,7 +684,7 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
                   aria-label={`Remove field ${ad.tag}`}
                   title={`Remove field ${ad.tag} from every "${blkName}" copy`}
                   onClick={() => {
-                    onCommitDoc((d) => syncBlockAttributes(removeAttributeDefFromBlock(d, blkName, key), blkName, [key]), true);
+                    onCommitDoc((d) => removeAttributeDefFromBlock(d, blkName, key), true);
                     onLog([`ATTDEF: Removed field "${ad.tag}" from "${blkName}".`]);
                   }}
                 >

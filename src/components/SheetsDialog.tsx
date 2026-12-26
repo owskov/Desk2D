@@ -871,7 +871,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                 key={`title-${activeLayout.id}`}
                 placeholder={resolveSheetTitle(activeLayout, doc.name)}
                 value={isPristineDefaultLayout(activeLayout) || activeLayout.title === 'UNTITLED DRAWING' ? '' : activeLayout.title}
-                onCommit={(v) => updateLayout(activeLayout.id, (l) => ({ ...l, title: v }))}
+                onCommit={(v) => updateLayout(activeLayout.id, (l) => ({ ...l, title: v, autoTitle: undefined }))}
               />
             </label>
             <label>

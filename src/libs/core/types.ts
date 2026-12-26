@@ -1062,6 +1062,8 @@ export interface BlockDefinition {
   entities: CadEntity[];
   description?: string;
   attDefs?: BlockAttributeDef[];
+  /** Explicit flag set by Split Parts when stripping block text so copies draw no attribute text (distinguished from an empty `attDefs: []`). */
+  suppressAttributes?: boolean;
   /**
    * An external reference read from DXF (BLOCK group 70 bit 4, path in group 1, bit 8 = overlay). Kept so a save
    * writes the reference back instead of an empty ordinary block (gns-lag-blokke-01).

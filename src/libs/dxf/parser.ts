@@ -3,7 +3,7 @@ import { importedFont } from '@core/cadExchange';
 import { applyOwnTitleBlockDefault } from '@core/titleBlockDetect';
 import { parseBlockPinsXdata, parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
 import { parseXrefFileMeta, restoreXrefsFromBlocks, XREF_LAYER_SEPARATOR, type XrefFileMeta } from '@core/xrefExchange';
-import { restoreFileTitleBlocks } from '@core/titleBlockFile';
+import { isStoredUserSheetTitle, restoreFileTitleBlocks } from '@core/titleBlockFile';
 import {
   angleBetweenPoints,
   arcSweepCCW,
@@ -4011,11 +4011,17 @@ function* parseDxfCore(
 
   const paperToMm = new Map<LayoutConfig, number>();
   if (storedLayoutMeta?.layouts && storedLayoutMeta.layouts.length > 0) {
-    doc.layouts = storedLayoutMeta.layouts.map((l, idx) => ({
-      ...l,
-      id: l.id || `layout-${idx + 1}`,
-      paperEntities: [],
-    }));
+    doc.layouts = storedLayoutMeta.layouts.map((l, idx) => {
+      const keepDefault = (l.title ?? '').trim() === 'UNTITLED DRAWING';
+      const hasUserTitle = isStoredUserSheetTitle(l.title, l.autoTitle);
+      return {
+        ...l,
+        id: l.id || `layout-${idx + 1}`,
+        title: keepDefault || hasUserTitle ? l.title : doc.name,
+        ...(keepDefault || hasUserTitle ? { autoTitle: undefined } : { autoTitle: doc.name }),
+        paperEntities: [],
+      };
+    });
     const reqPrimary =
       storedLayoutMeta.primaryLayoutIdx !== undefined &&
       storedLayoutMeta.primaryLayoutIdx >= 0 &&
