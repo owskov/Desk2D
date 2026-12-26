@@ -46,6 +46,7 @@
       "tips": [
         "Ctrl+1 mostra ou oculta Propriedades; o layout dos seus painéis (lado, fixado ou ocultar automaticamente) é salvo neste computador.",
         "Pressione Enter ou a barra de espaço quando não houver comando ativo para repetir o último comando CAD.",
+        "Prima Seta para cima na linha de comandos para recuar pelos seus comandos anteriores, um de cada vez (dentro de um comando, pelas suas respostas anteriores, como pontos). Seta para baixo avança de novo e devolve o que estava a escrever.",
         "Pressione Esc a qualquer momento para cancelar o comando ativo ou limpar a seleção atual."
       ]
     },

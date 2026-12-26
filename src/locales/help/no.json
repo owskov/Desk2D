@@ -46,6 +46,7 @@
       "tips": [
         "Ctrl+1 viser eller skjuler Egenskaper; paneloppsettet ditt (side, festet eller autoskjul) huskes på denne datamaskinen.",
         "Trykk Enter eller mellomromstasten når ingen kommando er aktiv for å gjenta den siste CAD-kommandoen.",
+        "Trykk Pil opp på kommandolinjen for å gå tilbake gjennom de tidligere kommandoene dine én om gangen (inne i en kommando går den gjennom de tidligere svarene dine, for eksempel punkter). Pil ned går frem igjen og henter det du holdt på å skrive.",
         "Trykk Esc når som helst for å avbryte den aktive kommandoen eller fjerne gjeldende utvalg."
       ]
     },

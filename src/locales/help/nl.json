@@ -51,6 +51,7 @@
       "tips": [
         "Met Ctrl+1 toon of verberg je Eigenschappen; je paneelindeling (zijde, vastgezet of automatisch verbergen) wordt op deze computer onthouden.",
         "Druk op Enter of de spatiebalk wanneer er geen opdracht actief is om je laatste CAD-opdracht te herhalen.",
+        "Druk op Pijl omhoog in de opdrachtregel om één voor één terug te gaan door uw eerdere opdrachten (binnen een opdracht door uw eerdere antwoorden, zoals punten). Pijl omlaag gaat weer vooruit en zet terug wat u aan het typen was.",
         "Druk op elk moment op Esc om de actieve opdracht te annuleren of de huidige selectie te wissen."
       ]
     },

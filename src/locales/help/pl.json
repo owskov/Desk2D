@@ -46,6 +46,7 @@
       "tips": [
         "Ctrl+1 pokazuje lub ukrywa Właściwości; układ paneli (strona, przypięcie lub autoukrywanie) jest zapamiętywany na tym komputerze.",
         "Naciśnij Enter lub Spację w stanie bezczynności, aby powtórzyć ostatnie polecenie CAD.",
+        "Naciśnij strzałkę w górę w wierszu poleceń, aby po kolei wracać do wcześniejszych poleceń (w trakcie polecenia do wcześniejszych odpowiedzi, np. punktów). Strzałka w dół idzie z powrotem i przywraca to, co właśnie wpisywano.",
         "Naciśnij Esc w dowolnym momencie, aby anulować aktywne polecenie lub wyczyścić bieżące zaznaczenie."
       ]
     },

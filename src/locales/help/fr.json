@@ -46,6 +46,7 @@
       "tips": [
         "Ctrl+1 affiche ou masque le panneau Propriétés ; la disposition de vos panneaux (côté, épinglé ou masquage automatique) est mémorisée sur cet ordinateur.",
         "Appuyez sur Enter ou sur la barre d'espace lorsqu'aucune commande n'est active pour répéter la dernière commande CAO.",
+        "Appuyez sur Flèche haut dans la ligne de commande pour revenir une à une sur vos commandes précédentes (dans une commande, sur vos réponses précédentes, comme des points). Flèche bas revient en avant et rétablit ce que vous étiez en train de taper.",
         "Appuyez sur Esc à tout moment pour annuler la commande active ou effacer la sélection en cours."
       ]
     },

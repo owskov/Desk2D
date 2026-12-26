@@ -46,6 +46,7 @@
       "tips": [
         "Ctrl+1 mostra o nasconde Proprietà; la disposizione dei pannelli (lato, fissato o nascondi automaticamente) viene memorizzata su questo computer.",
         "Premi Invio o la barra spaziatrice a comando inattivo per ripetere l'ultimo comando CAD.",
+        "Premi Freccia su nella riga di comando per tornare uno alla volta ai comandi precedenti (dentro un comando alle risposte precedenti, come i punti). Freccia giù torna avanti e riporta ciò che stavi scrivendo.",
         "Premi Esc in qualsiasi momento per annullare il comando attivo o deselezionare gli oggetti."
       ]
     },

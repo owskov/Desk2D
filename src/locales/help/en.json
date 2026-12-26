@@ -46,6 +46,7 @@
       "tips": [
         "Ctrl+1 shows or hides Properties; your panel layout (side, pinned or auto-hide) is remembered on this computer.",
         "Press Enter or Spacebar when idle to repeat your last CAD command.",
+        "Press Up on the Command Line to go back through your earlier commands one at a time (inside a command it goes through your earlier answers, such as points). Down goes forward again and brings back what you were typing.",
         "Press Esc at any time to cancel the active command or clear the current selection."
       ]
     },

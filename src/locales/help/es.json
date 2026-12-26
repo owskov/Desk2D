@@ -46,6 +46,7 @@
       "tips": [
         "Ctrl+1 muestra u oculta Propiedades; tu disposición de paneles (lado, anclado u ocultación automática) se recuerda en este equipo.",
         "Pulsa Enter o la barra espaciadora cuando no haya ningún comando activo para repetir el último comando CAD.",
+        "Pulse Flecha arriba en la línea de comandos para recorrer sus comandos anteriores uno a uno (dentro de un comando recorre sus respuestas anteriores, como puntos). Flecha abajo avanza de nuevo y recupera lo que estaba escribiendo.",
         "Pulsa Esc en cualquier momento para cancelar el comando activo o limpiar la selección actual."
       ]
     },

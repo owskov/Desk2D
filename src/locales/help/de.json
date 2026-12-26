@@ -46,6 +46,7 @@
       "tips": [
         "Mit Ctrl+1 blenden Sie „Eigenschaften“ ein oder aus; Ihre Panel-Anordnung (Seite, angeheftet oder automatisch ausblenden) wird auf diesem Computer gespeichert.",
         "Drücken Sie im Leerlauf Enter oder die Leertaste, um den letzten CAD-Befehl zu wiederholen.",
+        "Drücken Sie in der Befehlszeile Pfeil nach oben, um Ihre früheren Befehle nacheinander zurückzuholen (innerhalb eines Befehls Ihre früheren Eingaben, z. B. Punkte). Pfeil nach unten geht wieder vor und holt zurück, was Sie gerade eingegeben hatten.",
         "Drücken Sie jederzeit Esc, um den aktiven Befehl abzubrechen oder die aktuelle Auswahl aufzuheben."
       ]
     },
