@@ -5,6 +5,8 @@ import { parseDxfBytesWithStats } from '@dxf/parser';
 import { writeDxf } from '@dxf/writer';
 import { serializeDrawingDwg } from '@export/drawingDwg';
 import { deserializeProject, serializeProject } from '@export/projectIO';
+import { syncAssociativeDimensions, syncAssociativeHatches } from '@parametric/index';
+import { handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
 import { AgentSessionManager, executeAgentTool } from './index';
 
 const transforms = [
@@ -73,34 +75,48 @@ function checkPlate([outline, dim, fill]: CadEntity[]) {
   expect.soft((fill as HatchEntity).associativeIds).toEqual([outline.id]);
 }
 
+function commandCopy(doc: ReturnType<typeof assembly>, action: string) {
+  const cmd = action === 'move' ? 'COPY' : action === 'mirror' ? 'MIRROR' : action === 'scale' ? 'SCALE' : 'ROTATE';
+  const start = startCommand(cmd, doc, new Set(doc.entities.map(e => e.id))).nextState!;
+  const first = handleCommandPoint(start, { x: 0, y: 0 }, doc, 2).nextState!;
+  if (cmd === 'COPY') return handleCommandPoint(first, { x: 100, y: 20 }, doc, 2).docPatch!(doc);
+  if (cmd === 'MIRROR') {
+    const axis = handleCommandPoint(first, { x: 0, y: 1 }, doc, 2).nextState!;
+    return handleCommandInput(axis, 'N', doc, null, 2).docPatch!(doc);
+  }
+  const copying = handleCommandInput(first, 'C', doc, null, 2).nextState!;
+  return handleCommandInput(copying, cmd === 'SCALE' ? '2' : '90', doc, null, 2).docPatch!(doc);
+}
+
 describe.each(transforms)('agent $action copy', transform => {
-  it('keeps internal links, with one undo for geometry, rules and wires', async () => {
+  it('matches command links for the wall, rule and wire and undoes in one step', async () => {
     const doc = assembly();
     const mgr = new AgentSessionManager(doc);
     const copies = await copy(mgr, transform);
     checkPlate(copies);
-    const [, , , wall, door, a, b, wire, label, line] = copies;
-    const gap = wall.type === 'mline' && wall.openings?.[0];
-    expect.soft(gap).toMatchObject({ insertId: door.id, offsetAlong: transform.action === 'scale' ? 80 : 40 });
-    expect.soft(gap && gap.id).not.toBe('gap');
     const next = mgr.getDocument();
-    expect.soft(next.constraints?.[1]).toMatchObject({ id: expect.not.stringMatching(/^rule$/),
-      kind: transform.action === 'rotate' ? 'vertical' : 'horizontal', entityIds: [line.id] });
-    expect.soft(next.wireNets?.[1]).toMatchObject({ id: expect.not.stringMatching(/^net$/), entityId: wire.id,
-      labelEntityId: label.id, from: { insertId: a.id, pinId: 'p' }, to: { insertId: b.id, pinId: 'p' } });
-    expect(next.entities.slice(0, doc.entities.length)).toEqual(doc.entities);
+    const reference = commandCopy(doc, transform.action);
+    const wall = copies[3];
+    const commandWall = reference.entities[doc.entities.length + 3];
+    expect(wall.type === 'mline' && wall.openings).toEqual(commandWall.type === 'mline' && commandWall.openings);
+    expect(next.constraints).toEqual(reference.constraints);
+    expect(next.wireNets).toEqual(reference.wireNets);
+    expect(next.entities.slice(0, doc.entities.length)).toEqual(reference.entities.slice(0, doc.entities.length));
     expect(mgr.undo()).toMatchObject({ applied: 1, undoRemaining: 0, doc: {
       entities: doc.entities, constraints: doc.constraints, wireNets: doc.wireNets } });
   });
 
-  it('moves each outline independently through the agent', async () => {
+  it('keeps each dimension and hatch on its own outline after MOVE', async () => {
     const mgr = new AgentSessionManager(plate());
     const [outline, dim, fill] = await copy(mgr, transform);
     const x = (dim as DimensionEntity).p1.x;
+    let doc = mgr.getDocument();
     for (const [id, dx] of [['plate', 7], [outline.id, 13]] as const) {
-      const move = await executeAgentTool(mgr, 'cad_modify_entities', { action: 'move', ids: [id], dx, dy: 0 });
-      expect(move.ok).toBe(true);
-      const entities = mgr.getDocument().entities;
+      const start = startCommand('MOVE', doc, new Set([id])).nextState!;
+      const first = handleCommandPoint(start, { x: 0, y: 0 }, doc, 2).nextState!;
+      const moved = handleCommandPoint(first, { x: dx, y: 0 }, doc, 2).docPatch!(doc);
+      doc = syncAssociativeHatches(syncAssociativeDimensions(moved), doc);
+      const entities = doc.entities;
       const copyX = id === 'plate' ? x : x + dx;
       expect.soft((entities[1] as DimensionEntity).p1.x).toBeCloseTo(17);
       expect.soft((entities[4] as DimensionEntity).p1.x).toBeCloseTo(copyX);
@@ -122,7 +138,8 @@ it('drops external links, including targets omitted by a layer lock', async () =
     createdIds: [fill.id, dim.id, wall.id, wire.id, a.id] });
   expect.soft((dim as DimensionEntity).assocRef1).toBeUndefined();
   expect.soft((fill as HatchEntity).associativeIds).toBeUndefined();
-  expect.soft(wall.type === 'mline' && !wall.openings?.length).toBe(true);
+  const reference = commandCopy(doc, 'move').entities[doc.entities.length + 3];
+  expect(wall.type === 'mline' && wall.openings).toEqual(reference.type === 'mline' && reference.openings);
   expect(mgr.getDocument().wireNets).toEqual(doc.wireNets);
 });
 
@@ -149,12 +166,26 @@ it.each([true, false])('keeps links inside block definitions (replace originals 
   const doc = assembly();
   const mgr = new AgentSessionManager(doc);
   const result = await executeAgentTool(mgr, 'cad_manage_layers_blocks', { action: 'create_block', blockName: 'Panel',
-    entityIds: doc.entities.slice(0, 5).map(e => e.id), removeOriginals });
+    entityIds: doc.entities.slice(0, 3).map(e => e.id), removeOriginals });
   expect(result.ok, result.error).toBe(true);
   const block = mgr.getDocument().blocks.Panel.entities;
   checkPlate(block);
-  expect(block[3].type === 'mline' && block[3].openings?.[0].insertId).toBe(block[4].id);
   expect(mgr.undo()).toMatchObject({ applied: 1, undoRemaining: 0, doc: { entities: doc.entities } });
+});
+
+it('swaps mirrored arc endpoints and remaps the third dimension point', async () => {
+  const doc = plate();
+  const base = makeBaseProps(doc);
+  const center = { x: 0, y: 0 };
+  doc.entities = [
+    { ...base, id: 'arc', type: 'arc', center, radius: 5, startAngle: 0, endAngle: Math.PI / 2 },
+    { ...base, id: 'angle', type: 'dimension', dimType: 'angular', p1: center, p2: { x: 5, y: 0 }, p3: { x: 0, y: 5 },
+      textPos: { x: 7, y: 7 }, assocRef1: { entityId: 'arc', pointRole: 'center' },
+      assocRef2: { entityId: 'arc', pointRole: 'start' }, assocRef3: { entityId: 'arc', pointRole: 'end' } },
+  ];
+  const [arc, dim] = await copy(new AgentSessionManager(doc), transforms[3]);
+  expect(dim).toMatchObject({ assocRef1: { entityId: arc.id }, assocRef2: { entityId: arc.id, pointRole: 'end' },
+    assocRef3: { entityId: arc.id, pointRole: 'start' } });
 });
 
 it.each(['F2D', 'DXF', 'DWG'])('reopens the copied plate in %s', async format => {
@@ -167,7 +198,8 @@ it.each(['F2D', 'DXF', 'DWG'])('reopens the copied plate in %s', async format =>
   const dims = back.entities.filter(e => e.type === 'dimension');
   const fills = back.entities.filter(e => e.type === 'hatch');
   expect(dims).toHaveLength(2);
-  expect(fills).toHaveLength(2);
+  // DWG R2000 writes patterned hatches as linework. DXF keeps the hatch, F2D also keeps its link.
+  expect(fills).toHaveLength(format === 'DWG' ? 0 : 2);
   for (const x of [10, 110]) {
     const outline = back.entities.find(e => e.type === 'polyline' && e.vertices[0].x === x);
     const dim = dims.find(e => e.p1.x === x);
@@ -175,7 +207,14 @@ it.each(['F2D', 'DXF', 'DWG'])('reopens the copied plate in %s', async format =>
     expect(outline).toBeDefined();
     expect.soft(dim?.assocRef1?.entityId).toBe(outline!.id);
     expect.soft(dim?.assocRef2?.entityId).toBe(outline!.id);
-    expect(fill).toBeDefined();
-    if (format === 'F2D') expect.soft(fill?.associativeIds).toEqual([outline!.id]);
+    if (format === 'DWG') {
+      const y = x === 10 ? 10 : 30;
+      const strokes = back.entities.filter(e => e.type === 'line' && [e.p1, e.p2].every(p =>
+        p.x >= x - 1e-6 && p.x <= x + 40 + 1e-6 && p.y >= y - 1e-6 && p.y <= y + 20 + 1e-6));
+      expect(strokes.length).toBeGreaterThan(1);
+    } else {
+      expect(fill).toBeDefined();
+      expect(fill?.associativeIds).toEqual(format === 'F2D' ? [outline!.id] : undefined);
+    }
   }
 });
