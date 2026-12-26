@@ -52,6 +52,8 @@ describe('Batch skipped files before and after Save (B1)', () => {
       { fileName: 'D.dxf', reason: 'Invalid DXF' },
     ];
 
+    expect(skippedBeforeSaveText([{ fileName: 'plate.dwg', reason: 'Unreadable. Save again.' }], 'en'))
+      .toContain('plate.dwg (Unreadable. Save again).');
     expect(skippedBeforeSaveText(one, 'en')).toBe(
       '1 ticked file will not be saved: WASH-12.dxf (text does not fit — move or shorten it).',
     );

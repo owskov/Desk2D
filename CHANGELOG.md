@@ -269,6 +269,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DWG Compare: changes far apart now get a cloud each, and a cloud goes round the whole text of a changed text or dimension value instead of through it. Before, the clouds of a plate merged into one cloud over the whole part that cut through its text. "Save clouds in drawing" in the result card keeps the clouds as revision clouds on their own layer, REVISION_CLOUDS, made only when you save them: one Ctrl+Z removes them, they stay in F2D, DXF and DWG, and 2D Nesting, CNC / CAM, Illustrator → Laser, Laser Clean and the cutting-file SVG never cut them.
 - DWG Compare: the list of changes and the CSV now say what changed. A dimension shows its old and new value (200.00 → 220.00 mm) instead of a removed and an added "Dimension (0, 0)", a circle its diameter (Ø40 → Ø50 mm), an arc its radius (R15 → R20 mm) and a text its old and new text, in the drawing's unit and decimals. Long lines wrap instead of being cut off, and coordinates have no thousands separator. The CSV is in the app language, with the same decimal mark and separator as the app's other lists. A click on a line still zooms to the change.
 - DWG Compare: the title and the ✕ of the result card now stay at the top while you scroll the list of changes, also on a 1366 × 768 screen with hundreds of changes. Before, they scrolled out of sight, and the next ✕ you could see closed a drawing tab.
+- Settings now says that Laser-Heal requires Preview.
+- Laser Clean shows the warning about selected originals and nested copies only on the drawing it belongs to.
+- Opening a damaged or unrecognised DWG, including in 2D Nesting and Laser Clean, now explains how to save a new copy.
+- 2D Nesting reads quantities in notes such as “A-01, 5 pcs, bend 90°”. It flags unclear quantities in the parts table.
 
 ## [1.0.0-beta.39] - 2026-12-26
 

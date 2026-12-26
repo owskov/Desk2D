@@ -210,7 +210,7 @@ export interface BatchOperation<R> {
    */
   renderSidePanel?: (item: BatchItem<R> | null, api: BatchItemApi | null) => React.ReactNode;
   /** Optional batch-wide inspection controls above the file list. */
-  renderListTools?: (items: readonly BatchItem<R>[]) => React.ReactNode;
+  renderListTools?: (items: readonly BatchItem<R>[], selected: BatchItem<R> | null) => React.ReactNode;
   /** Visually highlight related rows without selecting them or changing filters. */
   isRowHighlighted?: (item: BatchItem<R>) => boolean;
   /**
@@ -1362,7 +1362,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       canSave: op.canSave,
       formatError: shown,
       noOutputReason: batchText(BATCH_SAVE_TEXT.noOutput, lang),
-    }).map((s) => `${s.fileName} (${s.reason})`);
+    }).map((s) => `${s.fileName} (${s.reason.replace(/[.。]$/u, '')})`);
     const revs = new Map(saveable.map((it) => [it.id, revRef.current.get(it.id) ?? 0]));
     const names = uniquifyBatchFileNames(saveable.map((it) => buildBatchOutputFileName(batchItemOutputName(it), naming)));
     const files: BatchSaveFile[] = [];
@@ -2348,7 +2348,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
         <div className="bfs-body">
           <div className="bfs-list-pane">
-            {operation.renderListTools?.(items)}
+            {operation.renderListTools?.(items, visible.length ? selected : null)}
             {items.length === 0 ? (
               <div className="bfs-empty" data-testid="bfs-empty">
                 <div className="bfs-empty-title">{__tr("No files yet")}</div>

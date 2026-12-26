@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { trFmt, trUi, type AppLanguage } from '../libs/core/i18n';
 import { OPENABLE_FILE_TYPES_LABEL, refusedFileKind } from '../libs/core/openFileType';
-import { failureReason, technicalDetail, type Failure } from './DrawingOpenNotice';
+import { failureReason, technicalDetail, unreadableDwg, type Failure } from './DrawingOpenNotice';
 
 export interface UnsupportedOpen {
   name: string;
@@ -78,7 +78,8 @@ export function FileOpenNotice({ refused, failures, lang, close, openAnother, re
     else groups.push({ hint, zip: f.zip, names: [f.name] });
   }
   // The technical category sits on the line itself (bank-f-047 S3): one toggle fewer, and nothing to remember.
-  const failureText = (f: Failure) => failureReason(f, lang) + ' ' + trUi('Try again with a complete copy of the original.', lang);
+  const failureText = (f: Failure) => failureReason(f, lang) +
+    (unreadableDwg(f) ? '' : ' ' + trUi('Try again with a complete copy of the original.', lang));
   // Damaged drawings first: they carry the error report. From four lines on, only the first two are shown in
   // full and one visible line names the rest with a Show all button (User Test bank-f-040-02: no hidden scrolling).
   const items = [

@@ -406,6 +406,8 @@ export interface ExtractedNestPart {
   suggestedQty?: number;
   /** Raw text snippet that supplied `suggestedQty`, shown in UI tooltips so the user sees where it came from. */
   suggestedQtySource?: string;
+  /** Competing counts or no unique owner for a nearby quantity. */
+  ambiguousQty?: boolean;
   /** Original entity IDs from `doc.entities` that belong to this part (outer + holes). */
   sourceEntityIds: string[];
   /** Primary entity type / origin tag (`polyline`, `circle`, `ellipse`, `spline`, `chained`, `block`). */
@@ -5236,6 +5238,8 @@ function extractPartsOnce(
   const DIM_PAIR_TEXT_RE = /^\d+(?:[.,]\d+)?\s*[×x]\s*\d+(?:[.,]\d+)?(?:\s*[×x]\s*\d+(?:[.,]\d+)?)?(?:\s*(?:mm|cm|m|in|ft))?$/i;
   const innerTextsByPartId = new Map<string, Set<string>>();
   const innerQtyByPartId = new Map<string, Array<{ qty: number; source: string }>>();
+  const sharedQtyText = new Set<string>();
+  const outsideMarks = new Set<string>();
   const textInsideAnyPart = new Set<string>();
   const nearbyTextCandidates: Array<{
     ent: CadEntity;
@@ -5307,6 +5311,9 @@ function extractPartsOnce(
         }
         continue;
       }
+      // A mark may have its centre on one part and its anchor on another. Let the same
+      // distance check decide it as for other outside text, never the mark's centre alone.
+      if (parsed.qty !== undefined) outsideMarks.add(ent.id);
       // Candidate nearby text outside every part (allowed even on NOTES/TEXT layers or outside selection idSet)
       try {
         const bb = entityBBox(ent, doc);
@@ -5350,7 +5357,7 @@ function extractPartsOnce(
         const parsed = parsePartTextNameAndQty(text);
         // A marking laid out with a packed copy already gave its quantity in that nest: each copy is one part
         // (nest-genaabn-antal-01). Reading "x6" again on all six copies would make 36.
-        if (parsed.qty !== undefined && !me.nestCopy) markQtys.push({ qty: parsed.qty, source: text });
+        if (parsed.qty !== undefined && !me.nestCopy && !outsideMarks.has(me.id)) markQtys.push({ qty: parsed.qty, source: text });
         if (!parsed.name) continue;
         // The shared 13-language bend words (PLEGADO, BUIGLIJN, 折弯…) besides the short stems this list always had.
         const isBendLayer = BEND_LAYER_NAME_RE.test(nestLayerName(me.layer)) || classifyCadName(nestLayerName(me.layer)) === 'bend';
@@ -5359,7 +5366,7 @@ function extractPartsOnce(
         if (prio < bestPriority) {
           bestPriority = prio;
           discoveredName = parsed.name;
-          if (prio === 0) break;
+          // Keep reading quantities even after finding the preferred name.
         }
       }
     }
@@ -5385,10 +5392,10 @@ function extractPartsOnce(
       }
     }
 
-    const qFromMark = pickUnambiguousQty(markQtys);
-    const qFromInner = pickUnambiguousQty(innerQtyByPartId.get(part.id));
-    const chosenQty = qFromMark ?? qFromInner;
+    const counts = [...markQtys, ...(innerQtyByPartId.get(part.id) ?? [])];
+    const chosenQty = pickUnambiguousQty(counts);
     if (chosenQty) resolvedQtys.set(part.id, chosenQty);
+    else if (counts.length) part.ambiguousQty = true;
     if (discoveredName) resolvedNames.set(part.id, discoveredName);
   }
 
@@ -5435,6 +5442,12 @@ function extractPartsOnce(
         const second = hits[1].dist;
         const band = Math.max(best * 1.5, best + cand.textH * 1.5);
         if (second <= band) {
+          if (cand.parsedQty !== undefined) {
+            for (const hit of hits) {
+              if (hit.dist > band) break;
+              sharedQtyText.add(hit.partId);
+            }
+          }
           if (cand.parsedName) betweenParts.push({ cand, hits, band });
           continue;
         }
@@ -5486,8 +5499,10 @@ function extractPartsOnce(
       }
       // A packed copy lies next to the drawing it was nested from: an original's text beside it is not its quantity.
       if (!resolvedQtys.has(part.id) && !part.outerEntities.some((e) => e.nestCopy?.role === 'part')) {
-        const q = pickUnambiguousQty(nearbyQtyByPartId.get(part.id));
-        if (q) resolvedQtys.set(part.id, q);
+        const counts = nearbyQtyByPartId.get(part.id);
+        const q = pickUnambiguousQty(counts);
+        if (sharedQtyText.has(part.id) || (counts && !q)) part.ambiguousQty = true;
+        if (q && !part.ambiguousQty) resolvedQtys.set(part.id, q);
       }
     }
   }

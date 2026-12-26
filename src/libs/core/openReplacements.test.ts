@@ -215,6 +215,19 @@ describe('dimension graphics (*D blocks) are never reported as replaced SOLID ob
     expect(openReplacementsLine('five-dims.dwg', dwgRead.replaced)).toBeNull();
   });
 
+  it('keeps real SOLID warnings in the batch even beside dimensions', async () => {
+    const doc = makeDocWithFiveDims();
+    const read = () => parseExternalCadFileForNesting(new File([new Uint8Array(writeDwgR2000(doc))], 'part.dwg'), 'mm', { keepUnsupportedUnitDeclaration: true });
+    const dimensions = await read();
+    expect(dimensions.ok && dimensions.warnings.filter(w => w.includes('SOLID'))).toEqual([]);
+
+    // A filled triangle next to a dimension can also be independent drawing geometry.
+    doc.entities.push({ ...makeBaseProps(doc), id: 'triangle', type: 'hatch', pattern: 'SOLID', angle: 0, scale: 1,
+      loops: [[{ x: 0, y: -15 }, { x: 3, y: -14 }, { x: 3, y: -16 }]] });
+    const mixed = await read();
+    expect(mixed.ok && mixed.warnings.some(w => w.includes('SOLID'))).toBe(true);
+  });
+
   it('one loose SOLID beside five dimensions reports only "1 SOLID object" in DXF, and real SOLID/TRACE/3DFACE in model, paper and regular blocks still count', () => {
     const doc = makeDocWithFiveDims();
     const dxfBase = writeDxf(doc);
