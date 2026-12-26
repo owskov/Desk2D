@@ -39,7 +39,7 @@ export default {
   title: 'Sketch dimensions reach PDF and DXF in one click (check, Parameters, DXF question), and Print border per viewport',
   commands: ['PREEXPORTAUDIT', 'PARAMETERS', 'DXFOUT', 'LAYOUT', 'PLOT'],
   async run(ctx) {
-    const { recordStep, getActiveDoc, clickRibbonTab, clickRibbonTool, waitRaf } = ctx;
+    const { recordStep, getActiveDoc, clickRibbonTab, waitRaf } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage();
     page.setDefaultTimeout(7500);
     const clickCmd = async (cmd, tab) => {
@@ -74,7 +74,8 @@ export default {
 
       await recordStep('Check Before Export is not green: it counts the sketch dimensions and makes them dimensions in one click', 'Ribbon › Tools › Pre-Export Check › Show sketch dimensions as dimensions', 'Visible outcome + one Undo', async () => {
         await page.keyboard.press('Escape');
-        await clickRibbonTool(page, /^Pre-Export Check$/i);
+        await clickCmd('PREEXPORTAUDIT', 'Tools');
+        await page.locator('[data-tool-panel="preflight"]').waitFor({ state: 'visible', timeout: 4000 });
         const row = page.getByTestId('preflight-unexportedSketchDims');
         await row.waitFor({ state: 'visible', timeout: 4000 });
         assert.equal((await row.locator('.preflight-badge').innerText()).trim(), '5');
@@ -87,7 +88,8 @@ export default {
         const doc = await getActiveDoc(page);
         assert.ok(doc.constraints.filter((c) => c.category === 'dimensional').every((c) => made.some((d) => d.id === c.dimensionId)),
           'A sketch dimension is not linked to its new dimension');
-        assert.equal(await page.getByTestId('preflight-unexportedSketchDims').locator('.preflight-badge').innerText().catch(() => '0'), '0');
+        assert.equal((await page.getByTestId('preflight-unexportedSketchDims').locator('.preflight-badge').innerText()).trim(), '✓',
+          'The check does not turn green after the conversion');
         await page.keyboard.press('Escape');
         await page.keyboard.press('Control+z');
         await waitRaf(page);
