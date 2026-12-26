@@ -127,6 +127,7 @@ import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, tableDefa
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { checkSheetFit, computeTiledPdfGrid, modelPlotExtents } from '@export/index';
 import { inspectNestExport, nestSheetsOnlyDoc } from '@cam/index';
+import { suggestMetricSheet, takesMetricSheetSuggestion } from '@export/metricPaper';
 import { NestExportChoice } from './NestExportChoice';
 import { getRasterImageReadyRev, renderPlotPreview, subscribeRasterImageReady, type UxCanvasOverlay } from '@renderer/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
@@ -1101,6 +1102,18 @@ const PlotModal: React.FC<{
         const chosen = doc.layouts.length ? undefined : memory?.modelOutput()?.showTitleBlock;
         if (chosen !== undefined) c.showTitleBlock = chosen;
         else if (own.status === 'found') c.showTitleBlock = false;
+      }
+      // nybegynder-emne-01: a metric drawing on Desk2D's untouched A3 sheet at Fit starts on the smallest A sheet at a
+      // common scale, so the title block says 1:5 instead of FIT. A remembered choice is applied over this by
+      // initSourceState, and a sheet the user set up keeps its paper and scale.
+      if (takesMetricSheetSuggestion(doc, base)) {
+        const metric = suggestMetricSheet(doc, c);
+        if (metric) {
+          c.paperSize = metric.paperSize;
+          c.orientation = metric.orientation;
+          c.scale = metric.scale;
+          if (!isPureModelLayout(base)) c.name = autoLayoutNameForPaper(c.name, metric.paperSize);
+        }
       }
       return c;
     },
