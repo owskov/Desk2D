@@ -9906,7 +9906,7 @@
   "cmd.history::1 double path": "1 dobbelt sti",
   "cmd.history::{count} double paths": "{count} dobbelte stier",
   "cmd.history::File structure · Errors: {errors} · Repaired: {repaired}. {paths}": "Filens opbygning · Fejl: {errors} · Rettet: {repaired}. {paths}",
-  "cmd.history::{scope} · Double paths: {doubles} · Small gaps: {gaps} · Open ends: {open}": "{scope} · Dobbelte skærebaner: {doubles} · Små gab: {gaps} · Åbne ender: {open}",
+  "cmd.history::Double paths: {doubles} · Small gaps: {gaps} · Open ends: {open}": "Dobbelte skærebaner: {doubles} · Små gab: {gaps} · Åbne ender: {open}",
   "cmd.history::Laser": "Laser",
   "cmd.history::Laser (selection)": "Laser (markering)",
   "cmd.history::Checking cut paths…": "Kontrollerer skærebaner…",

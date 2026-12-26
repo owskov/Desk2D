@@ -1,6 +1,6 @@
 import type { CadDocument } from '@core/types';
 import { looksLikeCutWork } from '@core/compareDataQa';
-import { historyLine, historyPart } from '@core/historyMessage';
+import { historyJoin, historyLine, historyPart } from '@core/historyMessage';
 import { checkCutPaths } from './cutPathCheck';
 
 /** Input geometry, independent of what a particular cleanup profile will remove. */
@@ -23,15 +23,16 @@ export interface AuditResult {
   failed?: boolean;
 }
 
+export function cutPathSummary({ doubles, gaps, open }: ReturnType<typeof cutPathCounts>) {
+  return historyPart('Double paths: {doubles} · Small gaps: {gaps} · Open ends: {open}', { doubles, gaps, open });
+}
+
 export function auditOutcome(audit: AuditResult) {
   const { counts, scopeIds, errors, repaired } = audit;
   const warn = !!counts?.cutWork && !!(counts.doubles || counts.gaps || counts.open);
   const paths = !counts
     ? historyPart(audit.failed ? 'Cut paths could not be checked.' : 'Checking cut paths…')
-    : historyPart('{scope} · Double paths: {doubles} · Small gaps: {gaps} · Open ends: {open}', {
-        scope: historyPart(scopeIds ? 'Laser (selection)' : 'Laser'),
-        doubles: counts.doubles, gaps: counts.gaps, open: counts.open,
-      });
+    : historyJoin([historyPart(scopeIds ? 'Laser (selection)' : 'Laser'), cutPathSummary(counts)], ' · ');
   return {
     cmd: 'AUDIT',
     audit,

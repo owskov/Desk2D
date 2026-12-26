@@ -9866,7 +9866,7 @@
   "cmd.history::1 double path": "1 trayecto duplicado",
   "cmd.history::{count} double paths": "{count} trayectos duplicados",
   "cmd.history::File structure · Errors: {errors} · Repaired: {repaired}. {paths}": "Estructura del archivo · Errores: {errors} · Corregidos: {repaired}. {paths}",
-  "cmd.history::{scope} · Double paths: {doubles} · Small gaps: {gaps} · Open ends: {open}": "{scope} · Trazados dobles: {doubles} · Huecos pequeños: {gaps} · Extremos abiertos: {open}",
+  "cmd.history::Double paths: {doubles} · Small gaps: {gaps} · Open ends: {open}": "Trazados dobles: {doubles} · Huecos pequeños: {gaps} · Extremos abiertos: {open}",
   "cmd.history::Laser": "Láser",
   "cmd.history::Laser (selection)": "Láser (selección)",
   "cmd.history::Checking cut paths…": "Comprobando trazados de corte…",

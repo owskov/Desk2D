@@ -1,4 +1,5 @@
-import { cutPathCounts } from '../libs/laser/auditCutPaths';
+import { renderHistoryText } from '@core/historyMessage';
+import { cutPathCounts, cutPathSummary } from '../libs/laser/auditCutPaths';
 import { usePanelState } from './panelUndo';
 /**
  * LASERCLEAN — "DXF Laser Cleanup" studio: clean one drawing or a batch of 100+ DXF/DWG files so
@@ -564,8 +565,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         return (
           <div className="laser-details" data-testid="laser-details">
             {item.result.input && <div data-testid="laser-file-check">
-              {tr("In the file:")} <b>{item.result.input.open}</b> {tr("open ends")} ·{' '}
-              <b>{item.result.input.gaps}</b> {tr("small gaps")} · <b>{item.result.input.doubles}</b> {tr("double paths")}
+              {tr("In the file:")} {renderHistoryText(cutPathSummary(item.result.input), lang)}
             </div>}
             {activeLayer !== null && <div role="status">{selectedLayer
               ? lcText(selectedLayer.path ? LC_STUDIO.layerHighlighted : LC_STUDIO.layerNoGeometry, lang, { name: selectedLayer.name })
