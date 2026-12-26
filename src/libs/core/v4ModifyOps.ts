@@ -1487,7 +1487,8 @@ export function updateAssociativeArray(
   );
   const resetRefs = (gen: readonly CadEntity[]) => {
     genGroups = new Set(gen.flatMap((e) => (e.groupId ? [e.groupId] : [])));
-    refs = new Set([...gen.map((e) => e.id), ...genGroups]);
+    const genOpeningIds = gen.flatMap((e) => (e.type === 'mline' && e.openings ? e.openings.map((o) => o.id) : []));
+    refs = new Set([...gen.map((e) => e.id), ...genGroups, ...genOpeningIds]);
     refMap = new Map();
     refBack = new Map();
   };
@@ -1692,6 +1693,13 @@ export function updateAssociativeArray(
   const rename = (s: string) => keptIds.get(s) ?? s;
   const copies = fresh.map((e): CadEntity => {
     const c = { ...e, id: rename(e.id), ...(e.groupId ? { groupId: rename(e.groupId) } : {}) } as CadEntity;
+    if (c.type === 'mline' && (c.openings?.length || c.joints?.length)) {
+      return {
+        ...c,
+        ...(c.openings?.length ? { openings: c.openings.map((o) => ({ ...o, insertId: rename(o.insertId) })) } : {}),
+        ...(c.joints?.length ? { joints: c.joints.map((j) => ({ ...j, host: rename(j.host), branch: rename(j.branch) })) } : {}),
+      };
+    }
     if (c.type === 'dimension') {
       const r = (ref: typeof c.assocRef1) => (ref ? { ...ref, entityId: rename(ref.entityId) } : ref);
       return { ...c, assocRef1: r(c.assocRef1), assocRef2: r(c.assocRef2), assocRef3: r(c.assocRef3) };
@@ -1735,11 +1743,18 @@ export function updateAssociativeArray(
   };
   const constraints = removed.size && doc.constraints?.length
     ? doc.constraints.filter((c) => {
-        const gone = c.entityIds.some((id) => removed.has(id));
+        const gone = c.entityIds.some((id) => removed.has(id)) || (c.dimensionId !== undefined && removed.has(c.dimensionId));
         if (gone) detached.constraints++;
         return !gone;
       })
     : doc.constraints;
+  const wireNets = removed.size && doc.wireNets?.length
+    ? doc.wireNets.flatMap((n) => {
+        if (removed.has(n.entityId) || removed.has(n.from.insertId) || removed.has(n.to.insertId)) return [];
+        if (n.labelEntityId && removed.has(n.labelEntityId)) return [{ ...n, labelEntityId: undefined }];
+        return [n];
+      })
+    : doc.wireNets;
   const keptRemaining = removed.size ? remaining.map(unlink) : remaining;
   // Paper-space (layout) dimensions can point at model objects too — same rule there.
   const layouts = removed.size
@@ -1782,6 +1797,7 @@ export function updateAssociativeArray(
       entities: ordered,
       ...(layouts !== doc.layouts && layouts.some((l, i) => l !== doc.layouts[i]) ? { layouts } : {}),
       ...(constraints !== doc.constraints && detached.constraints ? { constraints } : {}),
+      ...(wireNets !== doc.wireNets ? { wireNets } : {}),
     },
     itemCount: created.length,
     ...(detached.dimensions || detached.hatches || detached.constraints ? { detached } : {}),

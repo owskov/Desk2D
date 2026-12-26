@@ -133,8 +133,30 @@ describe.each(transforms)('agent $action copy', transform => {
       return geometry;
     };
     expect(copiedOpening(copies)).toEqual(copiedOpening(reference.entities.slice(doc.entities.length)));
-    expect(next.constraints).toEqual(reference.constraints);
-    expect(next.wireNets).toEqual(reference.wireNets);
+    const refCopies = reference.entities.slice(doc.entities.length);
+    const copiedConstraint = (d: typeof next, ents: CadEntity[]) => {
+      expect(d.constraints).toHaveLength(2);
+      expect(d.constraints![0]).toEqual(doc.constraints![0]);
+      const { id, entityIds, ...rest } = d.constraints![1];
+      expect(id).toBeTruthy();
+      expect(id).not.toBe('rule');
+      expect(entityIds).toEqual([ents[9].id]);
+      return rest;
+    };
+    expect(copiedConstraint(next, copies)).toEqual(copiedConstraint(reference, refCopies));
+    const copiedWireNet = (d: typeof next, ents: CadEntity[]) => {
+      expect(d.wireNets).toHaveLength(2);
+      expect(d.wireNets![0]).toEqual(doc.wireNets![0]);
+      const { id, entityId, labelEntityId, from, to, ...rest } = d.wireNets![1];
+      expect(id).toBeTruthy();
+      expect(id).not.toBe('net');
+      expect(entityId).toBe(ents[7].id);
+      expect(labelEntityId).toBe(ents[8].id);
+      expect(from).toEqual({ insertId: ents[5].id, pinId: 'p' });
+      expect(to).toEqual({ insertId: ents[6].id, pinId: 'p' });
+      return rest;
+    };
+    expect(copiedWireNet(next, copies)).toEqual(copiedWireNet(reference, refCopies));
     expect(next.entities.slice(0, doc.entities.length)).toEqual(reference.entities.slice(0, doc.entities.length));
     expect(mgr.undo()).toMatchObject({ applied: 1, undoRemaining: 0, doc: {
       entities: doc.entities, constraints: doc.constraints, wireNets: doc.wireNets } });

@@ -19,7 +19,7 @@ import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
 import { formatImageLength, imageHeightForWidth } from '@core/imageSize';
 import { mapSpaceEntities } from '@core/spaceEntities';
 import { isEarlierBuiltinWord, isOwnCommandWord, unavailableCommandLines } from '@core/commandWords';
-import { buildArrayCreation, type ArrayCreateSpec } from '@core/arrayCreate';
+import { type ArrayCreateSpec } from '@core/arrayCreate';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { svgImportHasLosses, svgImportSummary, useSvgImportDialog } from './components/SvgImportDialog';
 import {
@@ -515,6 +515,12 @@ import {
 } from './engine/v3Commands';
 import { annotationLayerFor, cancelPlaceEntities, createVerbFirstPickState, PLACE_ENTITIES_CMD, tableLayerFor } from './engine/annotatePlacement';
 import { createPastePlacementState, PASTE_PLACE_CMD, PASTEORIG_SAME_DRAWING, type PastePlacement } from './engine/pastePlacement';
+import {
+  buildArrayCreationWithLinks,
+  collectClipboardLinks,
+  remapClipboardAttachments,
+  type ClipboardLinks,
+} from './engine/copySelection';
 import { gapMarksStale, withoutGapMarks } from './engine/hatchGapMarks';
 import { clearDialogDraft, stashDialogDraft } from './components/dialogDrafts';
 import { createXrefPlaceState, type WBlockRequest } from './engine/blockXrefCommands';
@@ -954,6 +960,10 @@ interface ClipboardPayload {
   units?: ClipboardUnits;
   /** Linetype lengths of the drawing the objects came from (linjetype-skala-03). */
   linetypes?: ClipboardLinetypes;
+  /** Internal parametric constraints, referenced parameters, and wire nets copied with the selection. */
+  constraints?: ClipboardLinks['constraints'];
+  wireNets?: ClipboardLinks['wireNets'];
+  parameters?: ClipboardLinks['parameters'];
 }
 
 /** Name for a new blank tab in the user's language (Drawing1, Tegning1 …), skipping names already open. */
@@ -7389,6 +7399,7 @@ export const App: React.FC = () => {
     setClipboard({
       entities: ents.map((e) => cloneEntity(e)),
       ...collectCopyTables(doc, ents),
+      ...(!currentTab.beditSession ? collectClipboardLinks(doc, ents) : {}),
       cutFromBedit: includesField ? fields : undefined,
       units: clipboardUnitsOf(doc.settings, currentTab.tabId),
       linetypes: clipboardLinetypesOf(doc.settings),
@@ -7404,7 +7415,7 @@ export const App: React.FC = () => {
         () => { /* no clipboard access: keep the in-app behaviour */ },
       );
     } catch { /* no clipboard API */ }
-  }, [doc.entities, doc.blocks, doc.layers, doc.textStyles, doc.dimStyles, doc.settings, currentTab.tabId, currentTab.beditSession?.fields, selectedIds, appendLogs, uiLang]);
+  }, [doc.entities, doc.blocks, doc.layers, doc.textStyles, doc.dimStyles, doc.settings, doc.constraints, doc.wireNets, doc.parameters, currentTab.tabId, currentTab.beditSession, selectedIds, appendLogs, uiLang]);
 
   const handleCutClip = useCallback(() => {
     if (activeCommand || doc.activeSpace !== 'model') return;
@@ -7492,7 +7503,8 @@ export const App: React.FC = () => {
     const withLtscale = <E extends CadEntity>(e: E): E => (ltFactor === 1 ? e : { ...e, ltscale: (e.ltscale > 0 ? e.ltscale : 1) * ltFactor });
 
     // Shared clone+remap: remaps associative refs within pasted set, drops refs to unpasted originals, and assigns fresh groupIds!
-    const pasted = cloneEntitySetWithRemap(clipboard.entities, (e) => withLtscale(translateEntity(cloneEntity(e, false), dx, dy)), fieldIds);
+    const pastedIdMap = new Map<string, string>();
+    const pasted = cloneEntitySetWithRemap(clipboard.entities, (e) => withLtscale(translateEntity(cloneEntity(e, false), dx, dy)), fieldIds, pastedIdMap);
 
     commitDocChange((d) => {
       if (d.activeTraceId) return { ...d, entities: [...d.entities, ...pasted] };
@@ -7506,12 +7518,18 @@ export const App: React.FC = () => {
           if (!d.blocks[bName]) blocks[bName] = { ...bDef, entities: bDef.entities.map(withLtscale) };
         }
       }
+      const links = !currentTab.beditSession
+        ? remapClipboardAttachments(d, clipboard, pasted, pastedIdMap, unitPlan.factor, dx, dy)
+        : null;
       return {
         ...d,
         ...tables,
         blocks,
         ...(ltPlan.patterns ? { settings: { ...d.settings, linetypePatterns: { ...ltPlan.patterns, ...d.settings.linetypePatterns } } } : {}),
         entities: [...d.entities, ...pasted],
+        ...(links?.constraints.length ? { constraints: [...(d.constraints ?? []), ...links.constraints] } : {}),
+        ...(links?.wireNets.length ? { wireNets: [...(d.wireNets ?? []), ...links.wireNets] } : {}),
+        ...(links?.addedParameters.length ? { parameters: [...(d.parameters ?? []), ...links.addedParameters] } : {}),
       };
     }, true);
     const unitLine = [
@@ -7553,6 +7571,7 @@ export const App: React.FC = () => {
     return pasted;
   }, [
     currentTab.tabId,
+    currentTab.beditSession,
     doc,
     pasteCheck,
     commitDocChange,
@@ -12371,7 +12390,7 @@ export const App: React.FC = () => {
   /** Generate Array: one undo step, and afterwards nothing is selected; the sources stay the Previous (P) set. */
   const commitArrayCreation = useCallback(
     (spec: ArrayCreateSpec) => {
-      const made = buildArrayCreation(doc, selectedIds, spec);
+      const made = buildArrayCreationWithLinks(doc, selectedIds, spec);
       if ('error' in made) {
         appendLogs([made.error]);
         return;
