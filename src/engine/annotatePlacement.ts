@@ -462,7 +462,10 @@ export function buildQdimAt(state: ActiveCommandState, doc: CadDocument, cursor:
 }
 
 export function handleQdimPoint(state: ActiveCommandState, worldPt: Point2D, doc: CadDocument): CommandActionResult {
-  const dims = buildQdimAt(state, doc, worldPt).map((d) => bindDimensionAssociations(d, doc, 1e-2));
+  const allowedIds = state.entityIds?.length ? new Set(state.entityIds) : undefined;
+  const dims = buildQdimAt(state, doc, worldPt).map((d) =>
+    bindDimensionAssociations(d, doc, 1e-2, undefined, undefined, allowedIds),
+  );
   if (dims.length === 0) {
     return { nextState: state, logs: ['QDIM: The picked objects have fewer than 2 distinct positions in this direction — try [Horizontal/Vertical] or pick more objects.'] };
   }

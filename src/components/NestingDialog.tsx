@@ -21,6 +21,7 @@ import {
   buildNestOverviewPdf,
   buildNestSheetOverview,
   buildSheetLocalExportDocument,
+  checkNestStudioExportSafety,
   closeRemnantPolyline,
   countNestDuplicates,
   DEFAULT_NEST_USE_DEDICATED_LAYER,
@@ -103,7 +104,7 @@ import { formatUi } from '../libs/core/i18n';
 import { useUiI18n } from './UiLanguageContext';
 import { withoutNestRun, type NestAgainRequest } from '../libs/cam/nestAgain';
 import { isKerfToolpath, nestSourceIds, withoutSourcesAndKerf } from '../libs/cam/kerfSources';
-import { camNestAgainNoteText } from './camStudioText';
+import { camNestAgainNoteText, camSheetSafetyBlockedText, camUseDrawingCoordsButtonText, camUsedDrawingCoordsText } from './camStudioText';
 import { earlierNestParts, isEarlierNestSheetFile } from '../libs/cam/nestEarlierSheets';
 
 export interface NestingOpenTabOption {
@@ -2538,8 +2539,12 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     return nestExportScopeNote(exportScopeNow, previewResult.sheets.map((sh) => ({ parts: sh.placedCount })), lang);
   }, [__trFmt, exportMaterialScopeName, exportScopeNow, lang, previewMaterialSheets, previewResult]);
 
+  const [unsafeExportBlock, setUnsafeExportBlock] = useState<string | null>(null);
+  useEffect(() => setUnsafeExportBlock(null), [previewSnapshot, exportScope]);
+
   // Export clean, bed-zeroed (0,0) Sheet DXF (with sanitized CAD-legal cutting layers & Windows/Unicode-safe material filenames)
-  const handleExportSheetDxf = () => {
+  const handleExportSheetDxf = (useDrawingCoords = false) => {
+    setUnsafeExportBlock(null);
     if (!isPreviewFresh || !previewSnapshot || !previewResult) return;
     const sheetCount = previewResult.sheets.length;
     const partLabelById = new Map<string, string>();
@@ -2554,6 +2559,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       includeRemnantOutline: withRemnantOutline,
       lang,
       partLabelById,
+      useDrawingCoords,
     };
 
     const matGrp = exportMaterialScopeName
@@ -2573,6 +2579,20 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       }))
       .filter((x): x is { tf: (typeof targetFilters)[number]; built: NonNullable<ReturnType<typeof buildSheetLocalExportDocument>> } => Boolean(x.built));
     if (builtItems.length === 0) return;
+    if (!useDrawingCoords) {
+      const safety = checkNestStudioExportSafety(
+        previewResult,
+        builtItems.map(({ tf }) => (typeof tf.filter === 'number' || tf.filter === 'all' ? tf.filter : tf.filter[0])),
+        builtItems.map(({ built }) => built),
+        kerfAllowance,
+      );
+      if (!safety.ok) {
+        const msg = camSheetSafetyBlockedText(safety.issues, doc.settings.units, lang);
+        setUnsafeExportBlock(msg);
+        setStatusMsg(msg);
+        return;
+      }
+    }
 
     const zipEntryUsed = new Set<string>();
     const files = builtItems.map(({ tf, built }) => {
@@ -2607,8 +2627,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     const msgSheets = matGrp
       ? matGrp.sheetIndices.map((idx) => previewResult.sheets[idx]).filter(Boolean)
       : previewResult.sheets;
-    setStatusMsg(
-      nestSheetFilesMessage({
+    const doneMsg = nestSheetFilesMessage({
         scope: matGrp ? 'each' : exportScopeNow,
         sheets: msgSheets.map((sh) => ({
           parts: sh.placedCount,
@@ -2622,8 +2641,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         remnant: Boolean(previewResult.remnant),
         ...(previewResult.remnant ? { remnantOutline: withRemnantOutline } : {}),
         lang,
-      }),
-    );
+      });
+    setStatusMsg(useDrawingCoords ? `${doneMsg} ${camUsedDrawingCoordsText(lang)}` : doneMsg);
   };
 
   const handleExportOverviewPdf = () => {
@@ -5224,6 +5243,18 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 </select>
               </>
             )}
+            {unsafeExportBlock && (
+              <span className="nest-export-note warn" data-testid="nest-unsafe-origin-block" role="alert">
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="nest-use-drawing-coords"
+                  onClick={() => handleExportSheetDxf(true)}
+                >
+                  {camUseDrawingCoordsButtonText(lang)}
+                </button>
+              </span>
+            )}
             <button
               type="button"
               data-testid="nest-export-pdf-btn"
@@ -5271,7 +5302,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               data-testid="nest-export-dxf-btn"
               className="mini-btn"
               disabled={applyDisabled}
-              onClick={handleExportSheetDxf}
+              onClick={() => handleExportSheetDxf(false)}
               title={
                 pendingLayers.length > 0
                   ? __trFmt('Answer the question about layer {layer} before export.', { layer: pendingLayers.map((d) => d.layer).join(', ') }, 'nestLayers')
