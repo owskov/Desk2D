@@ -35,7 +35,12 @@ export default {
         assert(!(await prev.isVisible().catch(() => false)) || (await prev.isDisabled()), 'at the start the ‹ arrow is off');
         await next.click();
         await page.waitForFunction((l) => document.querySelector('.nest-sheet-tabs').scrollLeft > l + 20, s0.left, { timeout: 3000 });
-        assert((await prev.isVisible()) && !(await prev.isDisabled()), 'after scrolling the ‹ arrow works');
+        // The arrow follows the strip's scroll event, which the page handles a frame after scrollLeft changes.
+        const prevOn = await page.waitForFunction(() => {
+          const b = document.querySelector('[data-testid="nest-tabs-prev"]');
+          return Boolean(b && !b.disabled);
+        }, null, { timeout: 3000 }).then(() => true, () => false);
+        assert(prevOn && (await prev.isVisible()), 'after scrolling the ‹ arrow works');
         await prev.click();
         await page.waitForFunction(() => document.querySelector('.nest-sheet-tabs').scrollLeft < 2, null, { timeout: 3000 });
         return `strip ${s0.cw}/${s0.sw} px, arrows scroll both ways`;
