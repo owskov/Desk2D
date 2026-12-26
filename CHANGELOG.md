@@ -32,6 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Calibrate Scale has the same clear name in all 13 languages.** It was called PowerScale in several of them. After attaching a PDF underlay or a picture, the message has a Calibrate Scale button, and after calibrating the view shows the whole drawing.
 - CNC / CAM Studio lets you set work zero, check XY travel and hold large cutouts with two tabs. The preview shows the cut order and tabs. Depth warnings now follow the sheet thickness.
 - Laser Clean is now part of the standard tools. Find it on Output → Laser Clean without turning on Preview features. It cleans one drawing or a batch of DXF and DWG files for the laser and never changes the original files.
+- Maximizing Laser Cleanup, Illustrator → Laser or Engrave File Name gives the extra space to Before and After, including the comparison slider.
+- Laser Cleanup now opens as large as Illustrator → Laser. Press F for a full comparison, wheel to zoom both views together, drag to pan and press Esc to return.
+- Maximize CNC/CAM or open the simulated toolpath full screen. Replay stays at the same move.
+- Zoom around the pointer with the wheel in the Nesting sheet preview.
+- Zoom at the pointer and drag the PDF preview to inspect small print. Full screen and Fit page only change the preview.
+- Double-click the title or use Maximize beside Close in Plot, Nesting, CNC/CAM and the three file studios. Each window remembers its size on this device.
 
 ### Added
 

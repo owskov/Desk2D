@@ -5,7 +5,7 @@ import { usePanelState } from './panelUndo';
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CadDocument } from '@core/index';
-import { BatchFileStudio, type BatchColumn, type BatchOperation } from './batch/BatchFileStudio';
+import { BatchFileStudio, type BatchColumn, type BatchOperation, type BatchPreviewViewport } from './batch/BatchFileStudio';
 import { batchItemOutputName, type BatchItem, type BatchSource } from '../libs/batch/batchModel';
 import { appendLaserCleanupToDocument } from '../libs/batch/batchApply';
 import { importUnitsNoteLine, parseExternalCadFileForNesting } from './nestingFileLoader';
@@ -248,45 +248,64 @@ function LaserToleranceInput({ value, lang, onChange }: { value: number; lang: A
   );
 }
 
+function laserFrame(result: LaserCleanupResult, fit: PreviewFit) {
+  const bb = (fit === 'part' ? result.preview.cutBBox : null) ?? result.preview.bbox;
+  if (!bb) return null;
+  const w = Math.max(bb.maxX - bb.minX, 1e-6);
+  const h = Math.max(bb.maxY - bb.minY, 1e-6);
+  const pad = Math.max(w, h) * 0.04;
+  return { width: w + 2 * pad, height: h + 2 * pad, bb, pad, dot: Math.max(w, h) * 0.008 };
+}
+
 const LaserPreviewSvg = React.memo(function LaserPreviewSvg({
   result,
   side,
   fit,
   thumb = false,
+  viewport,
   activeLayer,
 }: {
   result: LaserCleanupResult;
   side: 'before' | 'after';
   fit: PreviewFit;
   thumb?: boolean;
+  viewport?: BatchPreviewViewport;
   activeLayer?: string | null;
 }) {
   const { tr, lang } = useUiI18n();
   // Both sides always share one view box so side-by-side and the slider stay aligned.
   const layer = activeLayer == null ? undefined : result.preview.layers.get(activeLayer);
-  const bb = (fit === 'part' ? result.preview.cutBBox : null) ?? result.preview.bbox;
-  if (!bb) return <div className="bfs-preview-empty bfs-dim">{tr("Nothing to draw.")}</div>;
-  const w = Math.max(bb.maxX - bb.minX, 1e-6);
-  const h = Math.max(bb.maxY - bb.minY, 1e-6);
-  const pad = Math.max(w, h) * 0.04;
-  const viewBox = `${bb.minX - pad} ${-(bb.maxY + pad)} ${w + pad * 2} ${h + pad * 2}`;
   const paths = side === 'before' ? result.preview.before : result.preview.after;
-  const dotR = Math.max(w, h) * 0.008;
+  // Only the view box and open-end marker size change during a gesture.
+  const geometry = useMemo(() => paths.map((p, i) => (
+    <path
+      key={`${p.cat}-${i}`}
+      d={p.d}
+      data-cat={p.cat}
+      stroke={CAT_COLORS[p.cat]}
+      strokeWidth={p.cat === 'keep' ? 1.4 : 1}
+      strokeOpacity={side === 'before' && layer?.path ? 0.22 : p.cat === 'keep' || side === 'after' ? 1 : 0.75}
+      strokeDasharray={(side === 'before' && p.cat !== 'keep') || (side === 'after' && p.cat === 'bend') ? '4 3' : undefined}
+      vectorEffect="non-scaling-stroke"
+    />
+  )), [paths, side, layer]);
+  const frame = laserFrame(result, fit);
+  if (!frame) return <div className="bfs-preview-empty bfs-dim">{tr("Nothing to draw.")}</div>;
+  const { width, height, bb, pad } = frame;
+  let viewBox = [bb.minX - pad, -(bb.maxY + pad), width, height].join(' ');
+  let dotR = frame.dot;
+  if (!thumb && viewport && viewport.aspect > 0.05) {
+    const viewW = Math.max(width, height * viewport.aspect) / viewport.zoom;
+    const viewH = viewW / viewport.aspect;
+    const cx = (bb.minX + bb.maxX) / 2 + viewport.panX * width;
+    const cy = (bb.minY + bb.maxY) / 2 + viewport.panY * height;
+    viewBox = [cx - viewW / 2, -cy - viewH / 2, viewW, viewH].join(' ');
+    dotR = Math.min(viewW, viewH) * 0.011;
+  }
   return (
     <svg viewBox={viewBox} preserveAspectRatio="xMidYMid meet" role="img" aria-label={lcText(side === 'before' ? LC_STUDIO.beforeAria : LC_STUDIO.afterAria, lang)} data-paths={paths.length}>
       <g transform="scale(1,-1)" fill="none" strokeLinejoin="round" strokeLinecap="round">
-        {paths.map((p, i) => (
-          <path
-            key={`${p.cat}-${i}`}
-            d={p.d}
-            data-cat={p.cat}
-            stroke={CAT_COLORS[p.cat]}
-            strokeWidth={p.cat === 'keep' ? 1.4 : 1}
-            strokeOpacity={side === 'before' && layer?.path ? 0.22 : p.cat === 'keep' || side === 'after' ? 1 : 0.75}
-            strokeDasharray={(side === 'before' && p.cat !== 'keep') || (side === 'after' && p.cat === 'bend') ? '4 3' : undefined}
-            vectorEffect="non-scaling-stroke"
-          />
-        ))}
+        {geometry}
         {side === 'after' && result.preview.uncertain && result.uncertainChoice === null && (
           <path d={result.preview.uncertain} stroke="#f59e0b" strokeWidth={3} vectorEffect="non-scaling-stroke" data-testid={thumb ? undefined : 'laser-uncertain-bend'} />
         )}
@@ -828,7 +847,10 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         }} />
       </div>,
       isRowHighlighted: (item) => activeLayer !== null && Boolean(item.result?.sourceLayers.has(activeLayer)),
-      renderPreview: (item, side) => (item.result?.res ? <LaserPreviewSvg result={item.result.res} side={side} fit={fit} activeLayer={activeLayer} /> : null),
+      previewZoomPan: true,
+      previewResetKey: fit,
+      getPreviewSize: item => item.result?.res ? laserFrame(item.result.res, fit) : null,
+      renderPreview: (item, side, _api, viewport) => (item.result?.res ? <LaserPreviewSvg viewport={viewport} result={item.result.res} side={side} fit={fit} activeLayer={activeLayer} /> : null),
       renderDetails: (item, api) => {
         if (!item.result?.res) return null;
         const r = item.result.res;
@@ -912,10 +934,10 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
             )}
             <div className="laser-legend" aria-label={tr("Legend")}>
               <span className="bfs-seg" role="group" aria-label={tr("Preview zoom")}>
-                <button type="button" className={`bfs-seg-btn ${fit === 'sheet' ? 'active' : ''}`} aria-pressed={fit === 'sheet'} data-testid="laser-fit-sheet" onClick={() => setFit('sheet')}>
+                <button type="button" className={`bfs-seg-btn ${fit === 'sheet' ? 'active' : ''}`} aria-pressed={fit === 'sheet'} data-testid="laser-fit-sheet" onClick={() => { setFit('sheet'); api.resetPreview?.(); }}>
                   {tr("Fit sheet")}
                 </button>
-                <button type="button" className={`bfs-seg-btn ${fit === 'part' ? 'active' : ''}`} aria-pressed={fit === 'part'} data-testid="laser-fit-part" onClick={() => setFit('part')}>
+                <button type="button" className={`bfs-seg-btn ${fit === 'part' ? 'active' : ''}`} aria-pressed={fit === 'part'} data-testid="laser-fit-part" onClick={() => { setFit('part'); api.resetPreview?.(); }}>
                   {tr("Fit part")}
                 </button>
               </span>

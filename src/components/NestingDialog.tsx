@@ -1,3 +1,4 @@
+import { useStudioWindow } from './StudioWindow';
 import { usePanelState } from './panelUndo';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
@@ -1024,7 +1025,50 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const [activeSheetIdx, setActiveSheetIdx] = useState<number | 'all'>(0);
   // What Export Sheet DXF writes. Every sheet by default; one file, one material, or a single sheet when chosen on purpose.
   const [exportScope, setExportScope] = useState<NestExportScope | `mat:${string}`>('each');
+  const studio = useStudioWindow('nest');
   const [previewZoom, setPreviewZoom] = useState(1);
+  const zoomLabel = useRef<HTMLButtonElement>(null);
+  const paneRef = useRef<HTMLDivElement | null>(null);
+  const zoomByButton = (step: number) => {
+    const svg = paneRef.current?.querySelector('svg');
+    const current = svg ? parseFloat(svg.style.width) / 100 : previewZoom;
+    const next = step ? Math.max(0.5, Math.min(3, current + step)) : 1;
+    if (svg) svg.style.width = svg.style.height = next * 100 + '%';
+    if (zoomLabel.current) zoomLabel.current.textContent = next * 100 + '%';
+    setPreviewZoom(next);
+  };
+  const wheelCleanup = useRef<() => void>(() => {});
+  const bindSheetZoom = useCallback((pane: HTMLDivElement | null) => {
+    wheelCleanup.current();
+    paneRef.current = pane;
+    if (!pane) return;
+    const svg = pane.querySelector('svg')!;
+    let settle: number | undefined;
+    const wheel = (event: WheelEvent) => {
+      if (!event.deltaY) return;
+      event.preventDefault();
+      const zoom = Math.max(0.5, Math.min(3, parseFloat(svg.style.width) / 100 + (event.deltaY < 0 ? 0.25 : -0.25)));
+      const start = svg.getScreenCTM();
+      if (!start || !start.a || !start.d) return;
+      const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(start.inverse());
+      // Let the browser scale the existing paths while scrolling. Recompute label sizes once at rest.
+      const size = zoom * 100 + '%';
+      svg.style.width = svg.style.height = size;
+      if (zoomLabel.current) zoomLabel.current.textContent = size;
+      const end = svg.getScreenCTM();
+      if (end) {
+        const moved = point.matrixTransform(end);
+        pane.scrollBy(moved.x - event.clientX, moved.y - event.clientY);
+      }
+      window.clearTimeout(settle);
+      settle = window.setTimeout(() => setPreviewZoom(parseFloat(svg.style.width) / 100), 100);
+    };
+    pane.addEventListener('wheel', wheel, { passive: false });
+    wheelCleanup.current = () => {
+      window.clearTimeout(settle);
+      pane.removeEventListener('wheel', wheel);
+    };
+  }, []);
   const [showPartLabels, setShowPartLabels] = useState(restored?.showPartLabels ?? recalled?.showPartLabels ?? true);
 
   // Remember sheet, gap, label, layer and per-part choices for this drawing across reopenings.
@@ -3168,7 +3212,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         )}
 
         {/* Header */}
-        <div className="modal-header nest-studio-header">
+        <div className="modal-header nest-studio-header" onDoubleClick={studio.onDoubleClick}>
           <div className="nest-header-title">
             <h3 style={{ margin: 0 }}>{__tr("2D True-Shape Nesting Studio")}</h3>
             <span className="nest-header-meta">
@@ -3232,6 +3276,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               )}
             </div>
             <ContextFeedbackButton toolId="nesting" toolLabel={__tr('Nesting Studio')} />
+            {studio.button}
             <button
               type="button"
               className="icon-btn"
@@ -4798,7 +4843,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   type="button"
                   className="mini-btn"
                   aria-label={__tr("Zoom out preview")}
-                  onClick={() => setPreviewZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
+                  onClick={() => zoomByButton(-0.25)}
                   title={__tr("Zoom Out")}
                 >
                   −
@@ -4806,8 +4851,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 <button
                   type="button"
                   className="mini-btn"
+                  ref={zoomLabel}
                   aria-label={__tr("Reset preview zoom to 100%")}
-                  onClick={() => setPreviewZoom(1)}
+                  onClick={() => zoomByButton(0)}
                   title={__tr("Fit Sheet (100%)")}
                 >
                   {Math.round(previewZoom * 100)}%
@@ -4816,7 +4862,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   type="button"
                   className="mini-btn"
                   aria-label={__tr("Zoom in preview")}
-                  onClick={() => setPreviewZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))))}
+                  onClick={() => zoomByButton(0.25)}
                   title={__tr("Zoom In")}
                 >
                   +
@@ -5110,7 +5156,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="nest-svg-scroller" tabIndex={0} aria-label={__tr("2D Nesting Sheet Preview Viewport")}>
+                <div ref={bindSheetZoom} className="nest-svg-scroller" tabIndex={0} aria-label={__tr("2D Nesting Sheet Preview Viewport")}>
                   <svg
                     ref={previewSvgRef}
                     className={`nest-preview-svg ${!isPreviewFresh ? 'stale' : ''}`}
