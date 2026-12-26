@@ -19,7 +19,7 @@ type Frame = { sx: number; sy: number; pxPerMm: number };
 
 // Share pointer capture, wheel anchoring and resize behaviour across canvas and SVG previews.
 function usePreviewNavigation(
-  bounds: (w: number, h: number) => Frame,
+  bounds: ((w: number, h: number) => Frame) | null,
   render: (w: number, h: number, view: View) => void,
   transient?: (next: View, painted: View) => void,
 ) {
@@ -29,6 +29,8 @@ function usePreviewNavigation(
   const focus = useRef({ x: 0.5, y: 0.5 });
   const previous = useRef<{ w: number; h: number } | null>(null);
   useLayoutEffect(() => {
+    if (!bounds) return;
+    const frameBounds = bounds;
     const frame = frameRef.current!;
     let painted = fit;
     let timer: number | undefined;
@@ -42,8 +44,8 @@ function usePreviewNavigation(
       // pointer, even when the side margins or the aspect ratio change in full screen.
       const old = previous.current;
       if (old && view.current.zoom > 1 && (old.w !== w || old.h !== h)) {
-        const a = bounds(old.w, old.h);
-        const b = bounds(w, h);
+        const a = frameBounds(old.w, old.h);
+        const b = frameBounds(w, h);
         const { x, y, zoom } = view.current;
         const p = focus.current;
         const mmX = ((p.x - x) * old.w / zoom - a.sx) / a.pxPerMm;
@@ -97,7 +99,6 @@ function usePreviewNavigation(
     reset.current = () => { view.current = fit; paint(); };
     const observer = new ResizeObserver(paint);
     observer.observe(frame);
-    if (!transient) paint();
     frame.addEventListener('wheel', wheel, { passive: false });
     frame.addEventListener('pointerdown', start);
     frame.addEventListener('pointermove', pan);
@@ -159,11 +160,10 @@ export function PlatePreview({ width, height, label, children }: {
   const svg = useRef<SVGSVGElement>(null);
   const pad = Math.max(width, height) * 0.04;
   const bounds = (w: number, h: number) => {
-    if (!width || !height) return { pxPerMm: 1, sx: 0, sy: 0 };
     const pxPerMm = Math.min(w / (width + 2 * pad), h / (height + 2 * pad));
     return { pxPerMm, sx: (w - width * pxPerMm) / 2, sy: (h - height * pxPerMm) / 2 };
   };
-  const { frameRef, reset } = usePreviewNavigation(bounds, (w, h, { x, y, zoom }) => {
+  const { frameRef, reset } = usePreviewNavigation(width > 0 ? bounds : null, (w, h, { x, y, zoom }) => {
     if (!svg.current) return;
     const { sx, sy, pxPerMm } = bounds(w, h);
     const vw = w / pxPerMm / zoom, vh = h / pxPerMm / zoom;

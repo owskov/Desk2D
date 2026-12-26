@@ -14508,6 +14508,20 @@ div.ribbon-smart-wide {
 .fbox-warning { color: var(--amber); }
 .fbox-issue-link { background: none; border: 0; padding: 0; color: inherit; text-align: left; font: inherit; cursor: pointer; text-decoration: underline dotted; }
 .fbox-place-error { color: var(--red); margin-top: 0; }
+@media (max-height: 600px) and (min-width: 580px) {
+  .modal-fingerbox .fbox-body {
+    grid-template-columns: minmax(238px, 38%) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 8px;
+    padding: 8px;
+    min-height: 0;
+  }
+  .fbox-form, .fbox-preview-col { overflow: auto; }
+  .fbox-mode { min-width: 0; }
+  .fbox-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .modal-fingerbox .fbox-preview-col .fbox-preview { flex: 1 0 110px; min-height: 110px; }
+  .fbox-summary { max-height: 30%; overflow: auto; flex-shrink: 0; }
+}
 @media (max-width: 760px) {
   .fbox-body { grid-template-columns: 1fr; }
   .fbox-preview { height: 220px; }
