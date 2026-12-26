@@ -490,6 +490,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       (!allowMarking || !camClosedRing(e, doc)) &&
       (e.type === 'line' || e.type === 'arc' || e.type === 'ellipse' || (e.type === 'polyline' && !e.closed) || (e.type === 'spline' && !e.closed));
     const allParts = analysis.contours.map((c) => c.id);
+    const allPartIds = new Set(allParts);
     const allOpen = doc.entities.filter((e) => isOpenPath(e, false)).map((e) => e.id);
     // Selecting a kerf toolpath or any piece of a chained contour counts as selecting that contour
     const kerfInfo = getKerfPaths(doc);
@@ -528,7 +529,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       allParts,
       allOpen,
       kerfInfo,
-      selParts: doc.entities.filter((e) => withHoles.has(e.id)).map((e) => e.id),
+      // Contour ids in drawing order (a part chained from loose lines has a contour id, not an entity id), then any
+      // selected marking ring that is no cut contour.
+      selParts: [...allParts.filter((id) => withHoles.has(id)), ...[...withHoles].filter((id) => !allPartIds.has(id))],
       selOpen,
       addedHoles: withHoles.size - selParts.size - (cutRefOutlines ? refOutlines.length : 0),
       refOutlines,
