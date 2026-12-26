@@ -500,7 +500,8 @@ describe('Power Edit — clear texts (RAPPORT §4)', () => {
   it('SLOT shows the same width in prompt and log', () => {
     const doc = plate();
     const st = startCommand('SLOT', doc, new Set());
-    const w = String(doc.settings.mlineWidth || 10);
+    const w = String(doc.settings.slotWidth);
+    expect(doc.settings.slotWidth).toBe(20);
     expect(st.nextState?.prompt).toContain(`width ${w}`);
     expect(st.logs?.[0]).toContain(`Width is ${w}`);
   });

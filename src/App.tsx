@@ -4058,8 +4058,8 @@ export const App: React.FC = () => {
       const cur = activeCommandRef.current;
       setPlacingSymbol({ key: blockKey, label: displayName, sourceName: block.name });
       if (cur?.name === 'PLACEBLOCK') {
-        // Palette stays open: switch symbol without leaving placement (rotation/flip carry over)
-        setActiveCommand({ ...switchPlaceBlockSymbol(cur, blockKey, scale, pendingDef), fromSymbolLibrary: true });
+        // Palette stays open: switch symbol without leaving placement (each new symbol starts at its own angle)
+        setActiveCommand({ ...switchPlaceBlockSymbol(cur, blockKey, scale, pendingDef, rotDeg), fromSymbolLibrary: true });
         appendLogs([`SYMBOLS: Now placing "${displayName}" — keep clicking on the canvas (R rotate 90° · F flip · Esc/Enter done).`]);
         return;
       }
@@ -4106,7 +4106,7 @@ export const App: React.FC = () => {
         setPlacingSymbol({ key: prep.rootName, label: entry.name, sourceName: entry.name });
         const cur = activeCommandRef.current;
         if (cur?.name === 'PLACEBLOCK') {
-          setActiveCommand({ ...switchPlaceBlockSymbol(cur, prep.rootName, scaleX, pendingDef), ...extras });
+          setActiveCommand({ ...switchPlaceBlockSymbol(cur, prep.rootName, scaleX, pendingDef, rotDeg, scaleY), ...extras });
           appendLogs([`SYMBOLS: Now placing "${entry.name}" — keep clicking on the canvas (R rotate 90° · F flip · Esc/Enter done).`]);
           return;
         }
@@ -13367,6 +13367,7 @@ export const App: React.FC = () => {
                     count: activeCommand.step ?? 0,
                     rotDeg: activeCommand.numbers?.[2] ?? 0,
                     flipped: (activeCommand.numbers?.[0] ?? 1) < 0,
+                    scale: Math.abs(activeCommand.numbers?.[0] ?? 1),
                   }
                 : null
             }
@@ -13759,6 +13760,7 @@ export const App: React.FC = () => {
 
       {/* Interactive Command Line */}
       <CommandBar
+        units={doc.settings.units}
         actionsRef={cliActions}
         onRotationDraft={setRotationDraft}
         logs={logs}

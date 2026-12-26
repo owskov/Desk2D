@@ -35,7 +35,7 @@ import {
   dimensionLinePieces,
   getToleranceDisplayRows,
   computeDimensionTicks,
-  computeMLineOutlineSegments,
+  wallSegments,
   DimensionEntity,
   effectiveLinearRotation,
   effectiveDimLineIncrement,
@@ -959,13 +959,13 @@ export function writeDwg(doc: CadDocument): Uint8Array {
       }
       case 'mline': {
         const { left, right } = computeMLineOutlines(e.points, e.width, e.justification, e.closed);
-        if (e.openings?.length) {
-          for (const [p1, p2] of computeMLineOutlineSegments(e)) writeLine(li, p1, p2);
+        if (e.joints?.length || e.openings?.length) {
+          for (const [p1, p2] of wallSegments(e, doc)) writeLine(li, p1, p2);
         } else {
           writePolyline(li, left, e.closed);
           writePolyline(li, right, e.closed);
         }
-        if (!e.closed && e.caps && left.length >= 2 && right.length >= 2) {
+        if (!e.joints?.length && !e.openings?.length && !e.closed && e.caps && left.length >= 2 && right.length >= 2) {
           writeLine(li, left[0], right[0]);
           writeLine(li, left[left.length - 1], right[right.length - 1]);
         }
