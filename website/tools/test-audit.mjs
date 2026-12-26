@@ -401,6 +401,13 @@ try {
 
   const featPath = path.join(work, 'content', 'features.json');
   const origFeat = fs.readFileSync(featPath, 'utf8');
+  for (const lang of ['en', 'da']) {
+    const summary = JSON.parse(origFeat).items.find((item) => item.id === 'nesting-studio-2d')[lang].summary;
+    if (!summary.includes('FINGERBOX') || !/planned|planlagt/i.test(summary)) {
+      console.error('Missing planned FINGERBOX change in ' + lang);
+      ok = false;
+    }
+  }
   fs.writeFileSync(featPath, origFeat.replace('"MEASUREGEOM"', '"NOT_A_REAL_CMD"'));
   {
     const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });

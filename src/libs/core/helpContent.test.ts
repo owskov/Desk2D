@@ -163,6 +163,7 @@ describe('English Help Center & Search', () => {
       expect(ids).toContain('regions-fills-curves');
       expect(ids).toContain('ai-to-laser-studio');
       expect(ids).toContain('dxf-laser-cleanup');
+      expect(ids).toContain('finger-joint-box');
       expect(ids).toContain('scripting-automation');
       expect(ids).not.toContain('split-parts-to-files');
       expect(ids).toContain('drawing-geometry');

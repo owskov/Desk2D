@@ -7,6 +7,7 @@ Desk2D follows a quality-first engineering rollout: ship a rock-solid core 2D CA
 ## Stable Core 2D Foundation *(Current)*
 - **Core 2D Drafting UI & Graduated Toolsets by default:** Clean, customizable Ribbon (`Options` / right-click tabs to hide or show any top-menu tab) and command line controlled by [`src/libs/core/featureRegistry.ts`](./src/libs/core/featureRegistry.ts), while remaining specialized modules stay safely opt-in under **Settings (`OPTIONS`) → Show Preview / Experimental Features** (`docs/FEATURE_GRADUATION.md`).
 - **Graduated Active Feature Groups:**
+  - **Box Maker** (`laser_box_maker`, planned for the next release): Output → Box Maker (`FINGERBOX`) creates five or six plates with the cut width included. Cut List still requires Preview.
   - **2D Sheet Nesting Studio** (`nesting_2d` — graduated 2026-12-06): true-shape multi-sheet 2D nesting (`NEST`) with multi-file batch import and per-sheet DXF export.
   - **Remnant Nesting** (`nesting_remnant` — graduated 2026-12-25, standard from the next release): nest parts inside a leftover plate (`NESTREMNANT`) — any closed outline, also L-shaped, skewed or with holes — with margin, kerf and rotation; 2D Nesting points a remnant drawn among the parts to it instead of nesting it as a part.
   - **Power Edit & CAD Utilities** (`power_edit_tools` — graduated 2026-12-08): 30 one-click selection, modify, draw, text/block, and cleanup tools (`CALIBRATE`, `REVERSE`, `SLOT`, `SIMPLIFYCURVES`, `LASSO`, `SELECTSIMILAR`, `NCOPY`, etc.).

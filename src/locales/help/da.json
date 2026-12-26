@@ -1244,7 +1244,7 @@
         "Konturerne er allerede kompenseret for kerf: tappe tegnes én snitbredde bredere og notter én snitbredde smallere, så begge er præcis fingerbredden efter skæring. Sæt kerf-forskydningen i dit laserprogram til 0.",
         "Mål snitbredden med et prøvesnit: skær et kvadrat på 20 mm, mål det, og brug 20 minus det målte. En samling, der er for løs, kræver større snitbredde; en, der er for stram, mindre.",
         "Til en CNC-fræser tilføjer du hjørneaflastninger med Fræsehjørner (DOGBONE), så de firkantede nothjørner passer.",
-        "Pladerne er lukkede polylinjer på det aktuelle lag."
+        "Pladerne er lukkede polylinjer på det aktuelle lag. Brug NEST til pladerne, eller gem en laserfil i DXF. Vælg, om mål skal med. Skærelisten kræver Preview."
       ]
     },
     "cnc-cam-workflow": {

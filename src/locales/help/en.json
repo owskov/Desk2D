@@ -1205,7 +1205,7 @@
         "The outlines already include the kerf: tabs are drawn one kerf wider and slots one kerf narrower, so both are exactly the finger width after cutting. Set the kerf offset in your laser software to 0.",
         "Measure the kerf with a test cut: cut a 20 mm square, measure it and use 20 minus the measured size. A joint that is too loose needs a larger kerf, a joint that is too tight a smaller one.",
         "For a CNC router, add corner reliefs with Dog-bones (DOGBONE) so the square slot corners fit.",
-        "The plates are closed polylines on the current layer."
+        "The plates are closed polylines on the current layer. Use NEST for the plates or save a laser DXF. Choose whether to include dimensions. Cut List requires Preview."
       ]
     },
     "cnc-cam-workflow": {

@@ -4240,7 +4240,7 @@
    "icon": "ERASE",
    "mode": "both",
    "order": [
-    239,
+    240,
     268
    ]
   },
@@ -4253,7 +4253,7 @@
    "icon": "TRIM",
    "mode": "both",
    "order": [
-    240,
+    241,
     269
    ]
   },
@@ -4265,7 +4265,7 @@
    "group": "Cleanup & Setup",
    "mode": "both",
    "order": [
-    241,
+    242,
     270
    ]
   },
@@ -4276,7 +4276,7 @@
    "group": "New & Open",
    "mode": "both",
    "order": [
-    242,
+    243,
     271
    ]
   },
@@ -4287,7 +4287,7 @@
    "group": "New & Open",
    "mode": "both",
    "order": [
-    243,
+    244,
     272
    ]
   },
@@ -4298,7 +4298,7 @@
    "group": "New & Open",
    "mode": "both",
    "order": [
-    244,
+    245,
     273
    ]
   },
@@ -4309,7 +4309,7 @@
    "group": "New & Open",
    "mode": "both",
    "order": [
-    245,
+    246,
     274
    ]
   },
@@ -4320,7 +4320,7 @@
    "group": "Save",
    "mode": "both",
    "order": [
-    246,
+    247,
     275
    ]
   },
@@ -4331,7 +4331,7 @@
    "group": "Save",
    "mode": "both",
    "order": [
-    247,
+    248,
     276
    ]
   },
@@ -4342,7 +4342,7 @@
    "group": "Save",
    "mode": "both",
    "order": [
-    248,
+    249,
     277
    ]
   },
@@ -4353,7 +4353,7 @@
    "group": "Save",
    "mode": "both",
    "order": [
-    249,
+    250,
     278
    ]
   },
@@ -4364,7 +4364,7 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    250,
+    251,
     279
    ]
   },
@@ -4375,7 +4375,7 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    251,
+    252,
     280
    ]
   },
@@ -4386,7 +4386,7 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    252,
+    253,
     281
    ]
   },
@@ -4408,7 +4408,7 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    253,
+    254,
     283
    ]
   },
@@ -4419,7 +4419,7 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    254,
+    255,
     284
    ]
   },
@@ -4430,7 +4430,7 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    255,
+    256,
     285
    ]
   },
@@ -4441,7 +4441,7 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    256,
+    257,
     286
    ]
   },
@@ -4452,7 +4452,7 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    257,
+    258,
     287
    ]
   },
@@ -4463,7 +4463,7 @@
    "group": "Drawing & Tabs",
    "mode": "both",
    "order": [
-    258,
+    259,
     288
    ]
   },
@@ -4474,7 +4474,7 @@
    "group": "Drawing & Tabs",
    "mode": "both",
    "order": [
-    259,
+    260,
     289
    ]
   },
@@ -4485,7 +4485,7 @@
    "group": "Close",
    "mode": "both",
    "order": [
-    260,
+    261,
     290
    ]
   },
@@ -4496,7 +4496,7 @@
    "group": "Close",
    "mode": "both",
    "order": [
-    261,
+    262,
     291
    ]
   },
@@ -4507,7 +4507,7 @@
    "group": "Close",
    "mode": "both",
    "order": [
-    262,
+    263,
     292
    ]
   },
@@ -4518,7 +4518,7 @@
    "group": "Close",
    "mode": "both",
    "order": [
-    263,
+    264,
     293
    ]
   },
@@ -4528,7 +4528,7 @@
    "label": "GRID",
    "mode": "both",
    "order": [
-    264,
+    265,
     294
    ]
   },
@@ -4538,7 +4538,7 @@
    "label": "SNAP",
    "mode": "both",
    "order": [
-    265,
+    266,
     295
    ]
   },
@@ -4548,7 +4548,7 @@
    "label": "ORTHO",
    "mode": "both",
    "order": [
-    266,
+    267,
     296
    ]
   },
@@ -4558,7 +4558,7 @@
    "label": "POLAR 45°",
    "mode": "both",
    "order": [
-    267,
+    268,
     297
    ]
   },
@@ -4568,7 +4568,7 @@
    "label": "OSNAP",
    "mode": "both",
    "order": [
-    268,
+    269,
     298
    ]
   },
@@ -4578,7 +4578,7 @@
    "label": "OTRACK",
    "mode": "both",
    "order": [
-    269,
+    270,
     299
    ]
   },
@@ -4588,7 +4588,7 @@
    "label": "DYN",
    "mode": "both",
    "order": [
-    270,
+    271,
     300
    ]
   },
@@ -4598,7 +4598,7 @@
    "label": "CONSTR",
    "mode": "both",
    "order": [
-    271,
+    272,
     301
    ]
   },
@@ -4608,7 +4608,7 @@
    "label": "LWT",
    "mode": "both",
    "order": [
-    272,
+    273,
     302
    ]
   },
@@ -4618,7 +4618,7 @@
    "label": "ISO",
    "mode": "both",
    "order": [
-    273,
+    274,
     303
    ]
   },
@@ -4628,7 +4628,7 @@
    "label": "1:1",
    "mode": "both",
    "order": [
-    274,
+    275,
     304
    ]
   },
@@ -4638,7 +4638,7 @@
    "label": "WCS",
    "mode": "both",
    "order": [
-    275,
+    276,
     305
    ]
   },
@@ -4648,7 +4648,7 @@
    "label": "MM",
    "mode": "both",
    "order": [
-    276,
+    277,
     306
    ]
   },
@@ -4658,7 +4658,7 @@
    "label": "Repeat Last Command",
    "mode": "both",
    "order": [
-    277,
+    278,
     307
    ]
   },
@@ -4668,7 +4668,7 @@
    "label": "Zoom Extents",
    "mode": "both",
    "order": [
-    278,
+    279,
     308
    ]
   },
@@ -4678,7 +4678,7 @@
    "label": "Move",
    "mode": "both",
    "order": [
-    279,
+    280,
     309
    ]
   },
@@ -4688,7 +4688,7 @@
    "label": "Copy",
    "mode": "both",
    "order": [
-    280,
+    281,
     310
    ]
   },
@@ -4698,7 +4698,7 @@
    "label": "Rotate",
    "mode": "both",
    "order": [
-    281,
+    282,
     311
    ]
   },
@@ -4708,7 +4708,7 @@
    "label": "Mirror",
    "mode": "both",
    "order": [
-    282,
+    283,
     312
    ]
   },
@@ -4718,7 +4718,7 @@
    "label": "Copy to Clipboard",
    "mode": "both",
    "order": [
-    283,
+    284,
     313
    ]
   },
@@ -4728,7 +4728,7 @@
    "label": "Paste",
    "mode": "both",
    "order": [
-    284,
+    285,
     314
    ]
   },
@@ -4738,7 +4738,7 @@
    "label": "Erase Selected",
    "mode": "both",
    "order": [
-    285,
+    286,
     315
    ]
   },
@@ -4837,6 +4837,19 @@
    ]
   },
   {
+   "cmd": "FINGERBOX",
+   "at": "ribbon",
+   "label": "Box Maker",
+   "tab": "output",
+   "group": "Parts, Laser & Nesting",
+   "icon": "FINGERBOX",
+   "mode": "core",
+   "order": [
+    238,
+    -1
+   ]
+  },
+  {
    "cmd": "ENGRAVETEXT",
    "at": "ribbon",
    "label": "Engrave Name",
@@ -4845,7 +4858,7 @@
    "icon": "ENGRAVETEXT",
    "mode": "core",
    "order": [
-    238,
+    239,
     -1
    ]
   }

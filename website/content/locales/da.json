@@ -195,7 +195,7 @@
         "label": "CNC, laser & plade",
         "kicker": "Pladebearbejdning, laser & CNC",
         "title": "Rene konturer og nestede ark til skærebordet.",
-        "body": "Batch-importér flere DXF-, DWG-, SVG- eller .f2d-emner direkte i det indbyggede 2D Nesting Studio (NEST), styr antal, rotation og åreretning i et Excel-lignende emne-regneark, og eksportér rene DXF-skærefiler pr. plade til LightBurn, laser, plasma eller CNC — samt valgfri Preview-værktøjer til GEOMDOCTOR-oprydning, KERFCOMP, cirkulære DOGBONE-hjørner og enkel 2D GRBL/ISO G-code (GCODEOUT).",
+        "body": "Batch-importér flere DXF-, DWG-, SVG- eller .f2d-emner direkte i det indbyggede 2D Nesting Studio (NEST), styr antal, rotation og åreretning i et Excel-lignende emne-regneark, og eksportér rene DXF-skærefiler pr. plade til LightBurn, laser, plasma eller CNC — samt valgfri Preview-værktøjer til GEOMDOCTOR-oprydning, KERFCOMP, cirkulære DOGBONE-hjørner og enkel 2D GRBL/ISO G-code (GCODEOUT). Æskegenerator som standard er planlagt til næste version.",
         "imgThumb": "/media/ind-sheet-960.webp",
         "imgFull": "/media/ind-sheet-1440.webp",
         "imgW": 1440,

@@ -739,7 +739,7 @@
           "en": {
             "cap": "True-shape 2D sheet nesting (NEST)",
             "cells": [
-              ["auto", "Auto", "Built-in 2D Nesting Studio: multi-file batch import, parts spreadsheet, Web Worker true-shape nesting & per-sheet DXF export"],
+              ["auto", "Auto", "Built-in 2D Nesting Studio: multi-file batch import, parts spreadsheet, Web Worker true-shape nesting & per-sheet DXF export. Box Maker in the standard workspace is planned for the next release."],
               ["no", "No", "Not supported"],
               ["part", "Pro / CAM", "dwgnest CLI in Pro/CAM; integrated nesting in CAM edition"],
               ["no", "No", "Not supported (LT excludes 3rd-party plug-ins)"],
@@ -749,7 +749,7 @@
           "da": {
             "cap": "True-shape 2D plade-nesting (NEST)",
             "cells": [
-              ["auto", "Auto", "Indbygget 2D Nesting Studio: batch-import af flere filer, emne-regneark, Web Worker true-shape nesting & DXF-eksport pr. plade"],
+              ["auto", "Auto", "Indbygget 2D Nesting Studio: batch-import af flere filer, emne-regneark, Web Worker true-shape nesting & DXF-eksport pr. plade. Æskegenerator som standard er planlagt til næste version."],
               ["no", "Nej", "Ikke understøttet"],
               ["part", "Pro / CAM", "dwgnest-CLI i Pro/CAM; integreret nesting i CAM-udgaven"],
               ["no", "Nej", "Ikke understøttet (LT tillader ikke tredjeparts-plugins)"],

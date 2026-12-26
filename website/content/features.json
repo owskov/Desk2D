@@ -81,12 +81,12 @@
       "commands": ["NEST", "NESTREMNANT", "DXFOUT", "OVERKILL"],
       "en": {
         "title": "2D Sheet Nesting Studio with batch import & parts spreadsheet",
-        "summary": "Included by default in Output → 2D Nesting (NEST): batch-import multiple DXF, DWG, SVG or .f2d part files, manage quantities, rotation steps, grain lock and priorities in an Excel-style parts spreadsheet, run true-shape multi-sheet nesting in a background Web Worker with internal holes locked, and export clean per-sheet DXF cut files. Output → Nest on Remnant (NESTREMNANT) nests parts inside a leftover plate, also L-shaped or with holes.",
+        "summary": "Included by default in Output → 2D Nesting (NEST): batch-import multiple DXF, DWG, SVG or .f2d part files, manage quantities, rotation steps, grain lock and priorities in an Excel-style parts spreadsheet, run true-shape multi-sheet nesting in a background Web Worker with internal holes locked, and export clean per-sheet DXF cut files. Output → Nest on Remnant (NESTREMNANT) nests parts inside a leftover plate, also L-shaped or with holes. Planned for the next release: Output → Box Maker (FINGERBOX) will be visible by default. Nest five plates for an open box or six with a lid.",
         "audience": "CNC, laser & sheet metal"
       },
       "da": {
         "title": "2D plade-nesting med batch-import & emne-regneark",
-        "summary": "Indbygget som standard under Output → 2D Nesting (NEST): batch-importér flere DXF-, DWG-, SVG- eller .f2d-filer på én gang, styr antal, rotationsvinkler, åreretning og prioritet i et Excel-lignende emne-regneark, kør true-shape flersidet nesting i en baggrunds-Web Worker med indre huller låst på plads, og eksportér rene DXF-filer pr. plade. Output → Nest på pladerest (NESTREMNANT) nester emner inden for en pladerest, også L-formet eller med huller.",
+        "summary": "Indbygget som standard under Output → 2D Nesting (NEST): batch-importér flere DXF-, DWG-, SVG- eller .f2d-filer på én gang, styr antal, rotationsvinkler, åreretning og prioritet i et Excel-lignende emne-regneark, kør true-shape flersidet nesting i en baggrunds-Web Worker med indre huller låst på plads, og eksportér rene DXF-filer pr. plade. Output → Nest på pladerest (NESTREMNANT) nester emner inden for en pladerest, også L-formet eller med huller. Planlagt til næste version: Eksport → Æskegenerator (FINGERBOX) bliver synlig som standard. Nest fem plader til en åben æske eller seks med låg.",
         "audience": "CNC, laser & plade"
       }
     },
