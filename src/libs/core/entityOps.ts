@@ -10473,6 +10473,9 @@ export function formatEntityListReport(entity: CadEntity, doc: CadDocument): str
           ? `Circumference=${m.perimeter.toFixed(p)}  Area=${m.area?.toFixed(p)}`
           : `ArcLen=${m.length?.toFixed(p)}`),
     );
+  } else if (entity.type === 'point') {
+    // billede-placering-01 (User Test): an imported survey point says where it is.
+    lines.push(`    At (${entity.position.x.toFixed(p)}, ${entity.position.y.toFixed(p)})`);
   } else if (entity.type === 'text' || entity.type === 'mtext') {
     lines.push(`    At (${entity.position.x.toFixed(p)}, ${entity.position.y.toFixed(p)})  Height=${entity.height.toFixed(p)}  "${entity.text}"`);
   } else if (entity.type === 'insert') {
