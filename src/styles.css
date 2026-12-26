@@ -5179,6 +5179,13 @@ body {
   flex: 0 0 clamp(440px, 39%, 580px);
   min-width: 420px;
 }
+/* Box Maker plates: "cut size 252.15 × 172.15 mm" stays on one line beside qty, rotation and status at 1366 × 768. */
+.nest-parts-pane.has-cut-sizes {
+  flex: 0 0 clamp(400px, 38%, 560px);
+}
+.nest-parts-pane.has-cut-sizes.has-materials {
+  flex: 0 0 clamp(460px, 42%, 620px);
+}
 
 /* File Intake Dropzone */
 .nest-dropzone {

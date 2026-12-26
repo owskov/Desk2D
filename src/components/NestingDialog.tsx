@@ -1953,6 +1953,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     return map;
   }, [composite.parts]);
 
+  // Box Maker plates show a finished and a cut size: the part list gets the room to keep each on one line at 1366 × 768.
+  const hasCutSizes = useMemo(() => composite.parts.some((p) => nestPartKerf(p) !== undefined), [composite.parts]);
+
   const extractedPartById = useMemo(() => {
     const map = new Map<string, ExtractedNestPart>();
     for (const p of previewSnapshot?.extractedParts ?? composite.parts) map.set(p.id, p);
@@ -3673,7 +3676,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         {/* Main 2-Pane Split: Left = Files + Parts Spreadsheet | Right = Live Nest Preview */}
         <div className="nest-studio-body">
           {/* LEFT PANE: File Intake + Excel-Style Parts Spreadsheet */}
-          <section className={`nest-parts-pane${hasMultipleMaterials ? ' has-materials' : ''}`} aria-label={__tr("Parts and Files Spreadsheet")}>
+          <section className={`nest-parts-pane${hasMultipleMaterials ? ' has-materials' : ''}${hasCutSizes ? ' has-cut-sizes' : ''}`} aria-label={__tr("Parts and Files Spreadsheet")}>
             {partsChangedBanner && (
               <div className="nest-parts-changed-banner" data-testid="nest-parts-changed-notice" role="status">
                 <span>
