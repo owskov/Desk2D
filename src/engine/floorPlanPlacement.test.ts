@@ -10,7 +10,7 @@ import { writeDxf } from '@dxf/writer';
 import { serializeProject, deserializeProject } from '@export/projectIO';
 import { exportDocumentToPdf } from '@export/index';
 import { createRoomAreaTag, currentOpeningCenter, healSmartWallOpenings } from '@niche/index';
-import { createPlaceBlockCommandState, switchPlaceBlockSymbol, handleCommandInput, handleCommandPoint, startCommand, computeCommandPreview } from './commandRunner';
+import { createPlaceBlockCommandState, switchPlaceBlockSymbol, handleCommandInput, handleCommandPoint, startCommand, computeCommandPreview, type ActiveCommandState } from './commandRunner';
 
 const p = (x: number, y: number) => ({ x, y });
 function wall(doc: CadDocument, ...points: Point2D[]) {
@@ -245,7 +245,7 @@ describe('Floor plan placement', () => {
 
   it('measured input places a door: FROM with an offset, and @dx,dy from the last copy (vaeg-doer-maal-01)', () => {
     let doc = wall(createEmptyFloorPlanSheetMm(), p(0,0), p(4000,0));
-    let state = stamp();
+    let state: ActiveCommandState = stamp();
     const type = (input: string) => {
       const r = handleCommandInput(state, input, doc, null, 2);
       if (r.docPatch) doc = r.docPatch(doc);
