@@ -1,3 +1,5 @@
+import { messyBracketDrawing } from '../../fixtures/messy-nesting-dxf.mjs';
+
 export default {
   id: 'panel_history',
   title: 'Panel history belongs to its opening drawing, in both directions',
@@ -203,6 +205,33 @@ export default {
         }
       });
     }
+    await check('NEST drawing repair', async ({ page, cli, key }) => {
+      const { dxf, expect } = messyBracketDrawing();
+      await page.getByTestId('file-open-input').setInputFiles({
+        name: 'Repair.dxf', mimeType: 'application/dxf', buffer: Buffer.from(dxf),
+      });
+      await page.locator('.doc-tab.active[title^="Repair.dxf"]').waitFor({ timeout: 15000 });
+      await key('Escape');
+      await cli('CIRCLE', '1200,1200', '10');
+      const geometry = async () => (await getActiveDoc(page)).entities;
+      const before = await geometry();
+      await cli('NEST');
+      await page.getByTestId('nest-prep-remove-duplicates').click({ timeout: 15000 });
+      await page.getByTestId('nest-prep-duplicates').waitFor({ state: 'hidden' });
+      const repaired = await geometry();
+      assert(before.length - repaired.length === expect.afterRemove.removedObjects, 'Expected one drawing repair');
+      for (const [keys, expected] of [['Control+z', before], ['Control+z', before], ['Control+y', repaired]]) {
+        await key(keys);
+        assert(await page.getByTestId('nest-prep-panel').isVisible(), 'NEST closed during history traversal');
+        assert(JSON.stringify(await geometry()) === JSON.stringify(expected), keys + ' changed the wrong geometry');
+      }
+      await key('Escape');
+      const discard = page.getByTestId('nest-discard-close-btn');
+      if (await discard.isVisible()) await discard.click();
+      await page.locator('.modal-card').waitFor({ state: 'hidden' });
+      await key('Control+z');
+      assert(JSON.stringify(await geometry()) === JSON.stringify(before), 'Undo after closing NEST lost earlier geometry');
+    });
     await check('Dock boundaries', async ({ page, cli, key, count }) => {
       await page.locator('.cad-doc-tabs-actions .doc-tab-add').first().click();
       await cli('LAYER');
