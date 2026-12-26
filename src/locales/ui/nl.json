@@ -10951,5 +10951,17 @@
   "PLINE: The three points are on one line. Pick an end point off that line.": "PLINE: De drie punten liggen op één lijn. Kies een eindpunt buiten die lijn.",
   "PLINE: Radius, Center, Angle and Second point are arc choices. Type A for arc first.": "PLINE: Straal, Middelpunt, Hoek en Tweede punt horen bij een boog. Typ eerst A voor boog.",
   "PLINE: \"{input}\" is not a choice here. Type {keys}, or click a point or enter coordinates, e.g. 10,20.": "PLINE: \"{input}\" is hier geen keuze. Typ {keys}, of klik op een punt of voer coördinaten in, bijv. 10,20.",
-  "EXPLODE: The polyline width is not kept; lines and arcs have no width.": "EXPLODE: De breedte van de polylijn blijft niet behouden; lijnen en bogen hebben geen breedte."
+  "EXPLODE: The polyline width is not kept; lines and arcs have no width.": "EXPLODE: De breedte van de polylijn blijft niet behouden; lijnen en bogen hebben geen breedte.",
+  "option:ELLIPSE::Axis end": "Aseinde",
+  "option:ELLIPSE::Center": "Middelpunt",
+  "option:ELLIPSE::Arc": "Boog",
+  "prompt.ellipse.axisEnd": "Geef een eindpunt van een as op of {o0}:",
+  "prompt.ellipse.arcAxisEnd": "Geef een eindpunt van een as van de elliptische boog op of {o0}:",
+  "prompt.ellipse.arcCenter": "Geef het middelpunt van de elliptische boog op of {o0}:",
+  "prompt.ellipse.otherEnd": "Geef het andere eindpunt van de as op:",
+  "prompt.ellipse.startAngle": "Geef de beginhoek op:",
+  "prompt.ellipse.endAngle": "Geef de eindhoek op:",
+  "ELLIPSE: Arc is already on. Click the center, or type E to start from an axis end.": "ELLIPSE: Boog staat al aan. Klik op het middelpunt, of typ E om bij een aseinde te beginnen.",
+  "ELLIPSE: The end angle must differ from the start angle.": "ELLIPSE: De eindhoek moet verschillen van de beginhoek.",
+  "ELLIPSE: Axis endpoint cleared.": "ELLIPSE: Eindpunt van de as gewist."
 }

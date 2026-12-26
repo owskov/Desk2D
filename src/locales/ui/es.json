@@ -10951,5 +10951,17 @@
   "PLINE: The three points are on one line. Pick an end point off that line.": "PLINE: Los tres puntos están en una línea. Elija un punto final fuera de esa línea.",
   "PLINE: Radius, Center, Angle and Second point are arc choices. Type A for arc first.": "PLINE: Radio, Centro, Ángulo y Segundo punto son opciones de arco. Escriba primero A para arco.",
   "PLINE: \"{input}\" is not a choice here. Type {keys}, or click a point or enter coordinates, e.g. 10,20.": "PLINE: «{input}» no es una opción aquí. Escriba {keys}, o haga clic en un punto o escriba coordenadas, p. ej. 10,20.",
-  "EXPLODE: The polyline width is not kept; lines and arcs have no width.": "EXPLODE: El ancho de la polilínea no se conserva; las líneas y los arcos no tienen ancho."
+  "EXPLODE: The polyline width is not kept; lines and arcs have no width.": "EXPLODE: El ancho de la polilínea no se conserva; las líneas y los arcos no tienen ancho.",
+  "option:ELLIPSE::Axis end": "Extremo de eje",
+  "option:ELLIPSE::Center": "Centro",
+  "option:ELLIPSE::Arc": "Arco",
+  "prompt.ellipse.axisEnd": "Precise un extremo de un eje o {o0}:",
+  "prompt.ellipse.arcAxisEnd": "Precise un extremo de un eje del arco elíptico o {o0}:",
+  "prompt.ellipse.arcCenter": "Precise el centro del arco elíptico o {o0}:",
+  "prompt.ellipse.otherEnd": "Precise el otro extremo del eje:",
+  "prompt.ellipse.startAngle": "Precise el ángulo inicial:",
+  "prompt.ellipse.endAngle": "Precise el ángulo final:",
+  "ELLIPSE: Arc is already on. Click the center, or type E to start from an axis end.": "ELLIPSE: Arco ya está activado. Haga clic en el centro o escriba E para empezar desde un extremo de eje.",
+  "ELLIPSE: The end angle must differ from the start angle.": "ELLIPSE: El ángulo final debe ser distinto del ángulo inicial.",
+  "ELLIPSE: Axis endpoint cleared.": "ELLIPSE: Extremo del eje borrado."
 }

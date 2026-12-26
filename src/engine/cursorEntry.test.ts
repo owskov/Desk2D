@@ -63,6 +63,8 @@ const rows: Row[] = [
   { prompt: 'RECTANG Specify length (width X):', kind: 'length', start: 'RECTANG', flow: [P(0, 0), I('D')] },
   { prompt: 'RECTANG (Width=*) Specify height (Y):', kind: 'length', start: 'RECTANG', flow: [P(0, 0), I('D'), I('10')] },
   { prompt: 'ELLIPSE Specify distance to other axis:', kind: 'length', start: 'ELLIPSE', flow: [P(0, 0), P(10, 0)] },
+  { prompt: 'ELLIPSE Specify start angle:', kind: 'angle', start: 'ELLIPSE', flow: [I('A'), P(0, 0), P(10, 0), P(0, 5)] },
+  { prompt: 'ELLIPSE Specify end angle:', kind: 'angle', start: 'ELLIPSE', flow: [I('A'), P(0, 0), P(10, 0), P(0, 5), I('30')] },
   // Rectangular box steps: the two fields are Width and Height (rektangel-dyn-felter-01).
   { prompt: 'RECTANG Specify opposite corner or [Dimensions/Rotation]:', kind: 'rect', start: 'RECTANG', flow: [P(0, 0)] },
   // Point steps: a typed number is a distance along the cursor direction, as before.

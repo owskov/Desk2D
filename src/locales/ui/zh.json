@@ -11019,5 +11019,17 @@
   "PLINE: The three points are on one line. Pick an end point off that line.": "PLINE：三点在同一直线上。请在该直线外选择终点。",
   "PLINE: Radius, Center, Angle and Second point are arc choices. Type A for arc first.": "PLINE：半径、圆心、角度和第二点是圆弧选项。请先输入 A 切换到圆弧。",
   "PLINE: \"{input}\" is not a choice here. Type {keys}, or click a point or enter coordinates, e.g. 10,20.": "PLINE：“{input}”不是此处的选项。请输入 {keys}，或单击一个点或输入坐标，例如 10,20。",
-  "EXPLODE: The polyline width is not kept; lines and arcs have no width.": "EXPLODE：多段线宽度不会保留；直线和圆弧没有宽度。"
+  "EXPLODE: The polyline width is not kept; lines and arcs have no width.": "EXPLODE：多段线宽度不会保留；直线和圆弧没有宽度。",
+  "option:ELLIPSE::Axis end": "轴端点",
+  "option:ELLIPSE::Center": "中心",
+  "option:ELLIPSE::Arc": "圆弧",
+  "prompt.ellipse.axisEnd": "指定一条轴的端点或 {o0}：",
+  "prompt.ellipse.arcAxisEnd": "指定椭圆弧一条轴的端点或 {o0}：",
+  "prompt.ellipse.arcCenter": "指定椭圆弧的中心或 {o0}：",
+  "prompt.ellipse.otherEnd": "指定轴的另一个端点：",
+  "prompt.ellipse.startAngle": "指定起始角度：",
+  "prompt.ellipse.endAngle": "指定终止角度：",
+  "ELLIPSE: Arc is already on. Click the center, or type E to start from an axis end.": "ELLIPSE：圆弧已开启。请单击中心，或输入 E 从轴端点开始。",
+  "ELLIPSE: The end angle must differ from the start angle.": "ELLIPSE：终止角度必须与起始角度不同。",
+  "ELLIPSE: Axis endpoint cleared.": "ELLIPSE：已清除轴端点。"
 }

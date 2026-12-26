@@ -10951,5 +10951,17 @@
   "PLINE: The three points are on one line. Pick an end point off that line.": "PLINE: Die drei Punkte liegen auf einer Linie. Wählen Sie einen Endpunkt außerhalb dieser Linie.",
   "PLINE: Radius, Center, Angle and Second point are arc choices. Type A for arc first.": "PLINE: Radius, Mittelpunkt, Winkel und Zweiter Punkt gehören zum Bogen. Geben Sie zuerst A für Bogen ein.",
   "PLINE: \"{input}\" is not a choice here. Type {keys}, or click a point or enter coordinates, e.g. 10,20.": "PLINE: „{input}“ ist hier keine Auswahl. Geben Sie {keys} ein, oder klicken Sie auf einen Punkt oder geben Sie Koordinaten ein, z. B. 10,20.",
-  "EXPLODE: The polyline width is not kept; lines and arcs have no width.": "EXPLODE: Die Polylinienbreite bleibt nicht erhalten; Linien und Bögen haben keine Breite."
+  "EXPLODE: The polyline width is not kept; lines and arcs have no width.": "EXPLODE: Die Polylinienbreite bleibt nicht erhalten; Linien und Bögen haben keine Breite.",
+  "option:ELLIPSE::Axis end": "Achsenende",
+  "option:ELLIPSE::Center": "Mittelpunkt",
+  "option:ELLIPSE::Arc": "Bogen",
+  "prompt.ellipse.axisEnd": "Endpunkt einer Achse angeben oder {o0}:",
+  "prompt.ellipse.arcAxisEnd": "Endpunkt einer Achse des Ellipsenbogens angeben oder {o0}:",
+  "prompt.ellipse.arcCenter": "Mittelpunkt des Ellipsenbogens angeben oder {o0}:",
+  "prompt.ellipse.otherEnd": "Anderen Endpunkt der Achse angeben:",
+  "prompt.ellipse.startAngle": "Startwinkel angeben:",
+  "prompt.ellipse.endAngle": "Endwinkel angeben:",
+  "ELLIPSE: Arc is already on. Click the center, or type E to start from an axis end.": "ELLIPSE: Bogen ist bereits eingeschaltet. Klicken Sie auf den Mittelpunkt, oder geben Sie E ein, um an einem Achsenende zu beginnen.",
+  "ELLIPSE: The end angle must differ from the start angle.": "ELLIPSE: Der Endwinkel muss sich vom Startwinkel unterscheiden.",
+  "ELLIPSE: Axis endpoint cleared.": "ELLIPSE: Achsenendpunkt entfernt."
 }

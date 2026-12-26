@@ -11018,5 +11018,17 @@
   "PLINE: The three points are on one line. Pick an end point off that line.": "PLINE: Üç nokta aynı doğru üzerinde. Bu doğrunun dışında bir bitiş noktası seçin.",
   "PLINE: Radius, Center, Angle and Second point are arc choices. Type A for arc first.": "PLINE: Yarıçap, Merkez, Açı ve İkinci nokta yay seçenekleridir. Önce yay için A yazın.",
   "PLINE: \"{input}\" is not a choice here. Type {keys}, or click a point or enter coordinates, e.g. 10,20.": "PLINE: \"{input}\" burada bir seçenek değil. {keys} yazın veya bir noktaya tıklayın ya da koordinat girin, örn. 10,20.",
-  "EXPLODE: The polyline width is not kept; lines and arcs have no width.": "EXPLODE: Çoklu çizgi genişliği korunmaz; çizgilerin ve yayların genişliği yoktur."
+  "EXPLODE: The polyline width is not kept; lines and arcs have no width.": "EXPLODE: Çoklu çizgi genişliği korunmaz; çizgilerin ve yayların genişliği yoktur.",
+  "option:ELLIPSE::Axis end": "Eksen ucu",
+  "option:ELLIPSE::Center": "Merkez",
+  "option:ELLIPSE::Arc": "Yay",
+  "prompt.ellipse.axisEnd": "Bir eksenin uç noktasını belirtin veya {o0}:",
+  "prompt.ellipse.arcAxisEnd": "Eliptik yayın bir ekseninin uç noktasını belirtin veya {o0}:",
+  "prompt.ellipse.arcCenter": "Eliptik yayın merkezini belirtin veya {o0}:",
+  "prompt.ellipse.otherEnd": "Eksenin diğer uç noktasını belirtin:",
+  "prompt.ellipse.startAngle": "Başlangıç açısını belirtin:",
+  "prompt.ellipse.endAngle": "Bitiş açısını belirtin:",
+  "ELLIPSE: Arc is already on. Click the center, or type E to start from an axis end.": "ELLIPSE: Yay zaten açık. Merkeze tıklayın veya bir eksen ucundan başlamak için E yazın.",
+  "ELLIPSE: The end angle must differ from the start angle.": "ELLIPSE: Bitiş açısı başlangıç açısından farklı olmalıdır.",
+  "ELLIPSE: Axis endpoint cleared.": "ELLIPSE: Eksen uç noktası temizlendi."
 }

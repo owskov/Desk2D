@@ -11010,5 +11010,17 @@
   "PLINE: The three points are on one line. Pick an end point off that line.": "PLINE: De tre punkter ligger på én linje. Vælg et slutpunkt uden for linjen.",
   "PLINE: Radius, Center, Angle and Second point are arc choices. Type A for arc first.": "PLINE: Radius, Centrum, Vinkel og Andet punkt hører til buer. Skriv først A for bue.",
   "PLINE: \"{input}\" is not a choice here. Type {keys}, or click a point or enter coordinates, e.g. 10,20.": "PLINE: »{input}« er ikke et valg her. Skriv {keys}, eller klik på et punkt eller skriv koordinater, fx 10,20.",
-  "EXPLODE: The polyline width is not kept; lines and arcs have no width.": "EXPLODE: Polylinjens bredde bevares ikke; linjer og buer har ingen bredde."
+  "EXPLODE: The polyline width is not kept; lines and arcs have no width.": "EXPLODE: Polylinjens bredde bevares ikke; linjer og buer har ingen bredde.",
+  "option:ELLIPSE::Axis end": "Akse-ende",
+  "option:ELLIPSE::Center": "Centrum",
+  "option:ELLIPSE::Arc": "Bue",
+  "prompt.ellipse.axisEnd": "Angiv et endepunkt for en akse eller {o0}:",
+  "prompt.ellipse.arcAxisEnd": "Angiv et endepunkt for en akse i den elliptiske bue eller {o0}:",
+  "prompt.ellipse.arcCenter": "Angiv centrum for den elliptiske bue eller {o0}:",
+  "prompt.ellipse.otherEnd": "Angiv aksens andet endepunkt:",
+  "prompt.ellipse.startAngle": "Angiv startvinkel:",
+  "prompt.ellipse.endAngle": "Angiv slutvinkel:",
+  "ELLIPSE: Arc is already on. Click the center, or type E to start from an axis end.": "ELLIPSE: Bue er allerede slået til. Klik på centrum, eller skriv E for at starte fra en akse-ende.",
+  "ELLIPSE: The end angle must differ from the start angle.": "ELLIPSE: Slutvinklen skal være forskellig fra startvinklen.",
+  "ELLIPSE: Axis endpoint cleared.": "ELLIPSE: Aksens endepunkt er ryddet."
 }

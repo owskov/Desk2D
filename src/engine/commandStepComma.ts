@@ -89,7 +89,8 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
     }
 
     case 'ELLIPSE':
-      return step === 2 ? 'number-or-point' : 'point';
+      // Step 2 is the other axis; steps 3 and 4 are the start and end angle of an Arc (tegn-pline-ellipse-01).
+      return step >= 2 ? 'number-or-point' : 'point';
 
     case 'POLYGON':
       if (step === 0 && mode !== 'EDGE' && mode !== 'CENTER') return 'number-only';

@@ -1,6 +1,7 @@
 import { createDefaultSettings } from '@core/types';
 import { appendWall } from '@core/wallJoints';
 import { isMutantActive } from '@core/testHooks';
+import { ellipseAfterAxes, ellipseArcAngle, ellipseArcEntity, ellipseAxisPoint, ellipseChoiceInput, ellipseFirstStep, ellipseOf, ellipsePolarOfPoint } from './ellipseSteps';
 import { hasOwnNonUndoUKeyword, isFreeTextUndoStep, isRepeatingUndoCommand, STEP_UNDO_CMDS } from './commandUndoGuard';
 import { LIST_REPORT_HEADER, overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
 import { spaceEntities } from '@core/spaceEntities';
@@ -496,6 +497,8 @@ export interface ActiveCommandState {
   plineAsk?: PlineAsk;
   /** PLINE arc choice: the radius, center, included angle or second point given so far. */
   plineArcData?: PlineArcData;
+  /** ELLIPSE Arc (A): the axes are followed by a start and an end angle (ellipseSteps.ts). */
+  ellipseArc?: boolean;
   /** True when the initial start/center point was entered via explicit typed coordinates (tightens ambient start coincidence to 1e-6). */
   startWasTyped?: boolean;
   /** True when an explicit ARC center pick was entered via typed coordinates. */
@@ -3181,15 +3184,7 @@ function startCommandInner(
       };
 
     case 'ELLIPSE':
-      return {
-        nextState: {
-          name: 'ELLIPSE',
-          step: 0,
-          prompt: 'ELLIPSE Specify center point:',
-          options: [],
-          points: [],
-        },
-      };
+      return { nextState: ellipseFirstStep({ name: 'ELLIPSE', step: 0, prompt: '', options: [], points: [] }, false, false) };
 
     case 'SPLINE':
       return {
@@ -3868,6 +3863,7 @@ export function cursorValueKind(state: ActiveCommandState | null | undefined): C
   if (state.name === 'SCALE' && state.step === 1 && !state.mode && state.points.length === 1) return 'factor';
   if (state.name === 'RECTANG' && state.mode === 'WAIT_R') return 'angle';
   if (state.name === 'TEXT' && state.step === TEXT_ROTATION_STEP) return 'angle';
+  if (state.name === 'ELLIPSE' && state.step >= 3) return 'angle';
   if (state.name === 'MLINE' && state.mode === 'WAIT_W') return 'width';
   if (state.name === 'SLOT' && (state.mode === 'WAIT_W' || state.mode === 'WAIT_W_ARC')) return 'width';
   if (state.name === 'SPIRAL' && state.mode === 'TURNS') return 'count';
@@ -4621,6 +4617,7 @@ function describeStepUndoLog(prev: ActiveCommandState, next: ActiveCommandState)
     case 'ELLIPSE':
     case 'ELLIPSEARC':
     case 'SPIRAL':
+      if (cmd === 'ELLIPSE' && next.mode === 'AXIS' && prev.points.length === 0 && next.points.length === 1) return 'ELLIPSE: Axis endpoint cleared.';
       if (prev.points.length === 0 && next.points.length === 1) return `${cmd}: Center point cleared.`;
       break;
     case 'POLYGON':
@@ -6288,6 +6285,8 @@ function handleCommandPointInner(
     }
 
     case 'ELLIPSE': {
+      if (state.step >= 3) return ellipseArcAngle(state, ellipsePolarOfPoint(state, worldPt), base(), prec);
+      if (state.mode === 'AXIS' && state.step < 2) return ellipseAxisPoint(state, worldPt);
       if (state.points.length === 0) {
         return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'ELLIPSE Specify endpoint of major axis:', options: [] } };
       }
@@ -6301,17 +6300,7 @@ function handleCommandPointInner(
       const center = state.points[0];
       const rx = dist(center, state.points[1]);
       const ry = dist(center, worldPt);
-      if (rx < 1e-4 || ry < 1e-4) {
-        return { nextState: state, logs: ['ELLIPSE: Major and minor axis radii must be greater than 0.'] };
-      }
-      const rotation = angleBetweenPoints(center, state.points[1]);
-      const ent: CadEntity = { ...base(), type: 'ellipse', center, rx, ry, rotation };
-      return {
-        nextState: null,
-        docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
-        pushUndo: true,
-        logs: [`ELLIPSE created (rx=${rx.toFixed(prec)}, ry=${ry.toFixed(prec)}).`],
-      };
+      return ellipseAfterAxes(state, ry, base(), `ELLIPSE created (rx=${rx.toFixed(prec)}, ry=${ry.toFixed(prec)}).`);
     }
 
     case 'SPLINE': {
@@ -8570,6 +8559,8 @@ function handleCommandInputInner(
   }
   const plineChoice = tryHandlePlineChoiceInput(state, rawInput, doc);
   if (plineChoice) return plineChoice;
+  const ellipseChoice = ellipseChoiceInput(state, rawInput);
+  if (ellipseChoice) return ellipseChoice;
   if (isPickingRotationReference(state)) {
     const raw = rawInput.trim();
     if (raw.toUpperCase() === 'LINEANGLE') {
@@ -10449,17 +10440,12 @@ function handleCommandInputInner(
 
   // ELLIPSE typed semi-minor axis distance at step 2
   if (state.name === 'ELLIPSE' && state.step === 2 && state.points.length >= 2 && parsed.kind === 'number' && parsed.value > 0) {
-    const center = state.points[0];
-    const rx = Math.max(1e-4, dist(center, state.points[1]));
-    const ry = parsed.value;
-    const rot = angleBetweenPoints(center, state.points[1]);
-    const ent: CadEntity = { ...base(), type: 'ellipse', center, rx, ry, rotation: rot };
-    return {
-      nextState: null,
-      docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
-      pushUndo: true,
-      logs: [`ELLIPSE created (Rx=${rx.toFixed(prec)}, Ry=${ry.toFixed(prec)}).`],
-    };
+    const rx = Math.max(1e-4, dist(state.points[0], state.points[1]));
+    return ellipseAfterAxes(state, parsed.value, base(), `ELLIPSE created (Rx=${rx.toFixed(prec)}, Ry=${parsed.value.toFixed(prec)}).`);
+  }
+  // ELLIPSE Arc: a typed start or end angle in degrees, counter-clockwise from the major axis (tegn-pline-ellipse-01).
+  if (state.name === 'ELLIPSE' && state.step >= 3 && parsed.kind === 'number') {
+    return ellipseArcAngle(state, (parsed.value * Math.PI) / 180, base(), prec);
   }
 
   // OFFSET distance
@@ -11289,13 +11275,27 @@ export function computeCommandPreview(
       break;
 
     case 'ELLIPSE':
-      if (state.points.length === 1) {
+      if (state.step >= 3 && state.points.length === 2) {
+        // Arc: the whole ellipse until the start angle is set, then the arc from the start angle to the cursor.
+        const ry = state.numbers?.[0] ?? 1;
+        const phi = ellipsePolarOfPoint(state, cursor);
+        entities.push(state.step === 3 ? ellipseOf(state, ry, base()) : ellipseArcEntity(state, ry, state.numbers?.[1] ?? 0, phi, base()));
         rubberBands.push({ p1: state.points[0], p2: cursor });
+      } else if (state.points.length === 1) {
+        rubberBands.push({ p1: state.points[0], p2: cursor });
+        if (state.mode === 'AXIS' && dist(state.points[0], cursor) > 1e-3) {
+          // Axis end: the axis so far with a half as long other axis, until the distance is given.
+          const first = state.points[0];
+          const center = { x: (first.x + cursor.x) / 2, y: (first.y + cursor.y) / 2 };
+          const rx = dist(center, cursor);
+          entities.push({ ...base(), type: 'ellipse', center, rx, ry: rx / 2, rotation: angleBetweenPoints(center, cursor) });
+        }
       } else if (state.points.length === 2) {
         const center = state.points[0];
         const rx = Math.max(1e-3, dist(center, state.points[1]));
         const ry = Math.max(1e-3, dist(center, cursor));
         entities.push({ ...base(), type: 'ellipse', center, rx, ry, rotation: angleBetweenPoints(center, state.points[1]) });
+        rubberBands.push({ p1: center, p2: cursor });
       }
       break;
 

@@ -10951,5 +10951,17 @@
   "PLINE: The three points are on one line. Pick an end point off that line.": "PLINE: Trzy punkty leżą na jednej prostej. Wybierz punkt końcowy poza tą prostą.",
   "PLINE: Radius, Center, Angle and Second point are arc choices. Type A for arc first.": "PLINE: Promień, Środek, Kąt i Drugi punkt dotyczą łuku. Najpierw wpisz A dla łuku.",
   "PLINE: \"{input}\" is not a choice here. Type {keys}, or click a point or enter coordinates, e.g. 10,20.": "PLINE: „{input}” nie jest tu dostępnym wyborem. Wpisz {keys} albo kliknij punkt lub wpisz współrzędne, np. 10,20.",
-  "EXPLODE: The polyline width is not kept; lines and arcs have no width.": "EXPLODE: Szerokość polilinii nie zostaje zachowana; linie i łuki nie mają szerokości."
+  "EXPLODE: The polyline width is not kept; lines and arcs have no width.": "EXPLODE: Szerokość polilinii nie zostaje zachowana; linie i łuki nie mają szerokości.",
+  "option:ELLIPSE::Axis end": "Koniec osi",
+  "option:ELLIPSE::Center": "Środek",
+  "option:ELLIPSE::Arc": "Łuk",
+  "prompt.ellipse.axisEnd": "Wskaż koniec osi lub {o0}:",
+  "prompt.ellipse.arcAxisEnd": "Wskaż koniec osi łuku eliptycznego lub {o0}:",
+  "prompt.ellipse.arcCenter": "Wskaż środek łuku eliptycznego lub {o0}:",
+  "prompt.ellipse.otherEnd": "Wskaż drugi koniec osi:",
+  "prompt.ellipse.startAngle": "Określ kąt początkowy:",
+  "prompt.ellipse.endAngle": "Określ kąt końcowy:",
+  "ELLIPSE: Arc is already on. Click the center, or type E to start from an axis end.": "ELLIPSE: Łuk jest już włączony. Kliknij środek lub wpisz E, aby zacząć od końca osi.",
+  "ELLIPSE: The end angle must differ from the start angle.": "ELLIPSE: Kąt końcowy musi różnić się od kąta początkowego.",
+  "ELLIPSE: Axis endpoint cleared.": "ELLIPSE: Usunięto koniec osi."
 }
