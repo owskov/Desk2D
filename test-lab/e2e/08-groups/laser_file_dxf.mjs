@@ -178,6 +178,37 @@ export default {
         return 'Automatic download without sheet viewports';
       });
 
+      await recordStep('One selected outline', 'Laser file (DXF) > Only the selected part', 'Scope and extras in one question', async () => {
+        await ctx.startBlankViaRibbon(page);
+        for (const t of ['RECTANG', '0,0', '600,200', 'CIRCLE', '100,100', '4', 'CIRCLE', '500,100', '4',
+          'DIMLINEAR', '0,0', '600,0', '300,-30', 'RECTANG', '700,0', '800,100', 'CIRCLE', '750,50', '12', 'ZOOM', 'E']) await submitCli(page, t);
+        await page.keyboard.press('Escape');
+        await page.waitForTimeout(300);
+        const vp = await page.getByTestId('cad-viewport').boundingBox();
+        const pos = await page.evaluate(() => window.__DESK2D_TEST__.worldToScreen(300, 200, 0));
+        await page.mouse.click(vp.x + pos.x, vp.y + pos.y);
+        await waitRaf(page);
+        assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds)).length === 1, 'Select one edge');
+        await clickRibbonTab(page, 'Output');
+        const from = downloads.length;
+        await laserBtn.click();
+        const text = await asked(4000);
+        assert(text.includes('Only the selected part (1)') && text.includes('Whole drawing (2)'), text);
+        assert(text.includes('2 holes inside the selected parts') && text.includes('dimensions (1)'), text);
+        assert(await question.locator('input[type=checkbox]').isChecked() === false, 'Leave out extras by default');
+        await page.keyboard.press('Enter');
+        const file = await takeDownload(from);
+        assert(count(file, 'LWPOLYLINE') === 1 && count(file, 'CIRCLE') === 2 && !count(file, 'DIMENSION'), 'Wrong contents');
+        assert((await bar.innerText()).includes('Parts: 1. Holes: 2.'), 'The visible result must count parts and holes');
+        await laserBtn.click();
+        await question.locator('input[type=checkbox]').check();
+        await page.getByTestId('confirm-dialog-secondary').click();
+        const all = await takeDownload(from + 1);
+        assert(count(all, 'LWPOLYLINE') === 2 && count(all, 'CIRCLE') === 3 && count(all, 'DIMENSION') === 1, 'Whole drawing with dimensions');
+        await page.keyboard.press('Escape');
+        return '1 of 2 parts, 2 of 3 holes, then both with dimensions';
+      });
+
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         'Console/page errors: ' + JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400));
     } finally {

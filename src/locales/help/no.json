@@ -96,7 +96,7 @@
         "Bruk Illustrator → Laser Studio (Verktøy → Illustrator → Laser eller AILASER) for å gjøre komplekse .ai-filer om til 100 % laserskjæringsklare DXF-/SVG-filer automatisk (lukker åpninger, sender åpne innvendige detaljer til SCORE, slår sammen overlappende kutt, legger til sjablongbroer på frittstående øyer og tilpasser jevne buer).",
         "Bruk TEMPLATE (DWT) for å lagre bedriftens lag, tekststiler, målsettingsstiler og tittelfelt som en gjenbrukbar mal.",
         "Velger du en annen starttegning i Hjem → Velkommen og klikker Lagre innstillinger, tilbyr resultatlinjen Ny tegning nå. Den åpnes i en ny fane; tegningen du har åpen, blir som den er, også med ulagret arbeid.",
-        "For en laserfil av et emne: bruk Utdata › Deler, laser og nesting › Laserfil (DXF). Laserfil (DXF) spør om mål og ark med egne notater eller objekter. Enter utelater dem. Du kan også beholde alt. Er det bare automatiske ark, utelates de uten spørsmål. Tegningen endres ikke. Dette fjerner også mål inne i blokker.",
+        "For en laserfil av et emne: bruk Utdata › Deler, laser og nesting › Laserfil (DXF). Velg en ytterkant for å lagre bare emnet med hull, gravering og tekst, eller velg hele tegningen. I samme vindu kan du beholde mål og ark med eget innhold. Som standard utelates alle ark og mål, også i blokker. Automatiske ark alene gir ikke spørsmål.",
         "Første gang er Tom metrisk tegning (mm) valgt i Hurtigoppsett, så du starter på et tomt ark. Eksempelplantegningen er ett klikk unna under Eksempeltegninger: Arkitektonisk plantegning (mm). En starttegning du har valgt før, blir som den er."
       ]
     },

@@ -96,7 +96,7 @@
         "Use Illustrator → Laser Studio (Tools → Illustrator → Laser or AILASER) to automatically turn complex .ai files into 100% laser-cut-ready DXF/SVG files (auto-close gaps, route internal open details to SCORE, merge overlapping cuts, add stencil bridges to floating islands, and fit smooth arcs).",
         "Use TEMPLATE (DWT) to save your company layers, text styles, dim styles, and title blocks as a reusable template.",
         "When you choose another startup drawing in Home → Welcome and click Save settings, the result bar offers New drawing now. It opens a new tab; the drawing you have open stays as it is, also with unsaved work.",
-        "Output › Parts, Laser & Nesting › Laser file (DXF) asks about dimensions and sheets with your own notes or objects. Enter leaves them out. Keep them saves everything. Automatic sheets alone are left out without asking. Your drawing stays as it is. This also removes dimensions inside blocks.",
+        "Output › Parts, Laser & Nesting › Laser file (DXF). Select an outline to save just that part with its holes, engraving and text, or choose Whole drawing. The same window lets you keep dimensions and sheets with your own content. By default all sheets and dimensions, even inside blocks, are left out. Automatic sheets alone cause no question.",
         "The first time, Quick setup has Blank Metric (mm) chosen, so you start on an empty sheet. The sample floor plan is one click away under Sample Drawings: Architectural Floor Plan (mm). A start drawing you chose before stays as it is."
       ]
     },

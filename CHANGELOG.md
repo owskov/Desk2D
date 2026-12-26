@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Circle** marks the existing Diameter choice with **Ø** and larger, bold text when asking for a radius.
+- **Laser file (DXF)** lets you save just the selected part with its holes, engraving and text or the whole drawing. The result shows the number of parts and holes.
 - **Laser file (DXF)** skips the question for automatic sheets. It asks about dimensions and sheets with your own notes or objects. The default still leaves all sheets out of the copy.
 - **Show whole object** keeps the plate in view after you draw a hole. On a large plan, **Show new object** brings just the new detail into view when it would be too small to see.
 - Nest on Remnant (NESTREMNANT) is now part of the standard workspace: Output → Nest on Remnant and Tools → Nest on Remnant are there without Settings → Show Preview / Experimental Features, and 2D Nesting has the Remnant switch. Pick a closed outline, also L-shaped, skewed or with holes, and the parts are nested inside it with margin, gap, kerf and rotation; parts that do not fit are listed with the reason. F1 Help and the website say so.
