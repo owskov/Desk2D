@@ -60,6 +60,7 @@ import {
   BlockDefinition,
   CadDocument,
   CadEntity,
+  blockDimensionMeasurement,
   computeDimensionGeometry,
   computeDimensionTextPos,
   dimensionLinePieces,
@@ -2213,6 +2214,7 @@ function* writeEntity(
       writeCommonProps(b, e, ownerHandle, inPaperSpace);
       b.pair(100, 'AcDbDimension');
       if (anonName) b.pair(2, anonName);
+      if (e.blockPaperSpace && e.dimType !== 'angular') b.pair(42, blockDimensionMeasurement(e, doc, g.value));
       if (e.dimType === 'diameter') {
         // AutoCAD DXF kind 3: group 10 and group 15 are OPPOSITE RIM POINTS
         b.pair(10, g.dimLineStart.x);

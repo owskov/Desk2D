@@ -114,38 +114,43 @@ export interface AuditReport {
   checked: number;
 }
 
-function plainAuditText(raw: string, doc: CadDocument): AuditIssue {
+function plainAuditText(raw: string, doc: CadDocument, lang: AppLanguage): AuditIssue {
   const m = /^(.*?): (.*)$/.exec(raw);
   const ent = m ? doc.entities.find((e) => e.id === m[1]) : undefined;
+  const issue = (key: string) => trUi(key, lang, 'auditIssue');
   if (!m || !ent) {
-    if (/^Missing default layer 0/i.test(raw)) return { text: 'Layer "0" is missing and will be recreated.' };
-    if (/^Duplicate id /i.test(raw)) return { text: 'Two objects share the same internal id; one gets a new id.' };
-    return { text: raw };
+    if (/^Missing default layer 0/i.test(raw)) return { text: lang === 'en' ? 'Layer "0" is missing and will be recreated.' : issue('Recreate missing layer 0.') };
+    if (/^Duplicate id /i.test(raw)) return { text: lang === 'en' ? 'Two objects share the same internal id; one gets a new id.' : issue('Assign a new ID to the duplicate.') };
+    return { text: trUi('Drawing errors', lang) };
   }
-  const what = describeEntity(ent, doc);
+  // Keep the English report format for command and API consumers. Translate only the UI description.
+  const describe = (suffix: string, key: string, detail = ''): AuditIssue => {
+    if (lang === 'en') return { entityId: ent.id, text: describeEntity(ent, doc) + ' ' + suffix };
+    const p = entityAnchorPoint(ent, doc);
+    const at = p && Number.isFinite(p.x) && Number.isFinite(p.y) ? ` (${round2(p.x)}, ${round2(p.y)})` : '';
+    return { entityId: ent.id, text: `${ent.id} · ${trUi('Layer', lang)} "${ent.layer}"${at} — ${issue(key)}${detail}` };
+  };
   const reason = m[2];
-  let text: string;
   if (/empty or degenerate geometry/i.test(reason)) {
-    text = ent.type === 'line'
-      ? `${what} has zero length (start = end).`
-      : ent.type === 'hatch'
-        ? `${what} has no usable boundary.`
-        : `${what} has too few points to be drawn.`;
-  } else if (/^missing block (.*)$/i.test(reason)) {
-    text = `${what} points to a block definition that does not exist.`;
-  } else if (/^layer (.*) is spelled (.*)$/i.test(reason)) {
-    const [, from, to] = /^layer (.*) is spelled (.*)$/i.exec(reason)!;
-    text = `${what} names layer "${from}" in another letter case — it is set to "${to}".`;
-  } else if (/^missing layer (.*)$/i.test(reason)) {
-    text = `${what} uses a layer that does not exist — it is moved to layer "0".`;
-  } else if (/^non-finite /i.test(reason)) {
-    text = `${what} has an invalid number (${reason.replace(/^non-finite /i, '')}) — it is set to 0.`;
-  } else if (/invalid radius/i.test(reason)) {
-    text = `${what} has a zero or negative radius — it is made positive.`;
-  } else {
-    text = `${what}: ${reason}`;
+    if (ent.type === 'line') return describe('has zero length (start = end).', 'Zero length (start = end).');
+    if (ent.type === 'hatch') return describe('has no usable boundary.', 'No usable boundary.');
+    return describe('has too few points to be drawn.', 'Too few points.');
   }
-  return { entityId: ent.id, text };
+  if (/^missing block /i.test(reason)) {
+    return describe('points to a block definition that does not exist.', 'Missing block definition.', ' ' + reason.replace(/^missing block /i, ''));
+  }
+  const spelling = /^layer (.*) is spelled (.*)$/i.exec(reason);
+  if (spelling) {
+    const [, from, to] = spelling;
+    return describe(`names layer "${from}" in another letter case — it is set to "${to}".`, 'Correct layer name.', ' → ' + to);
+  }
+  if (/^missing layer /i.test(reason)) return describe('uses a layer that does not exist — it is moved to layer "0".', 'Missing layer. Move to layer 0.');
+  if (/^non-finite /i.test(reason)) {
+    const field = reason.replace(/^non-finite /i, '');
+    return describe(`has an invalid number (${field}) — it is set to 0.`, 'Invalid number. Set to 0.', ' ' + field);
+  }
+  if (/invalid radius/i.test(reason)) return describe('has a zero or negative radius — it is made positive.', 'Make the radius positive.');
+  return { entityId: ent.id, text: trUi('Drawing errors', lang) };
 }
 
 const isDeletionIssue = (raw: string) => /: (empty or degenerate geometry|missing block )/i.test(raw);
@@ -161,13 +166,13 @@ export interface AuditPlan extends AuditReport {
  * Plan an AUDIT: safe repairs first, then the objects that would still have to be deleted, found in the
  * repaired drawing. The plan is what the user confirms — `applyAuditPlan` deletes exactly these objects.
  */
-export function planAudit(doc: CadDocument): AuditPlan {
+export function planAudit(doc: CadDocument, lang: AppLanguage = 'en'): AuditPlan {
   const dry = auditAndRecoverDocument(doc, false);
-  const repairs = dry.issues.filter((raw) => !isDeletionIssue(raw)).map((raw) => plainAuditText(raw, doc));
+  const repairs = dry.issues.filter((raw) => !isDeletionIssue(raw)).map((raw) => plainAuditText(raw, doc, lang));
   const fixed = auditAndRecoverDocument(doc, true, { keepDegenerate: true });
   const repairedDoc = fixed.errorsFixed > 0 ? fixed.doc : doc;
   const after = auditAndRecoverDocument(repairedDoc, false);
-  const all = after.issues.filter(isDeletionIssue).map((raw) => plainAuditText(raw, repairedDoc));
+  const all = after.issues.filter(isDeletionIssue).map((raw) => plainAuditText(raw, repairedDoc, lang));
   const isLocked = (i: AuditIssue) => { const e = i.entityId ? repairedDoc.entities.find((x) => x.id === i.entityId) : undefined; return Boolean(e && isEntityLocked(e, repairedDoc)); };
   const deletions = all.filter((i) => !isLocked(i));
   const locked = all.filter(isLocked);
@@ -183,8 +188,8 @@ export function applyAuditPlan(plan: AuditPlan, deleteIds?: ReadonlySet<string>)
 }
 
 /** Run AUDIT as a dry run and split the findings into safe repairs and deletions that need confirmation. */
-export function auditDrawing(doc: CadDocument): AuditReport {
-  const { repairs, deletions, locked, checked } = planAudit(doc);
+export function auditDrawing(doc: CadDocument, lang: AppLanguage = 'en'): AuditReport {
+  const { repairs, deletions, locked, checked } = planAudit(doc, lang);
   return { repairs, deletions, locked, checked };
 }
 
@@ -297,7 +302,7 @@ export function openEndsMatter(doc: CadDocument): boolean {
  * counts, objects and fixes are the same in every language.
  */
 export function runPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): PreflightCategory[] {
-  const audit = auditDrawing(doc);
+  const audit = auditDrawing(doc, lang);
   const zeros = selectZeroLengthEntities(doc);
   // Zero-length lines have their own category below; do not count them twice as "drawing errors".
   const zeroSet = new Set(zeros);

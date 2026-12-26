@@ -1,3 +1,4 @@
+import { loadAppLanguage } from './i18n';
 import { describe, expect, it } from 'vitest';
 import { expectGrowth } from '../../test-support/growth';
 import {
@@ -341,6 +342,20 @@ describe('DATAEXTRACTION parts list: grouping, quantities, attribute columns, CS
 });
 
 describe('AUDIT and PREEXPORTAUDIT: confirmed deletion, locatable findings, DXF height', () => {
+  it('localizes repair and deletion details without changing the audit targets', async () => {
+    const doc = revB();
+    doc.entities[0].layer = 'Missing';
+    const en = planAudit(doc);
+    for (const lang of ['da', 'de', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr', 'zh'] as const) {
+      await loadAppLanguage(lang);
+      const localized = planAudit(doc, lang);
+      for (const kind of ['repairs', 'deletions'] as const) {
+        expect(localized[kind].map(i => i.entityId)).toEqual(en[kind].map(i => i.entityId));
+        expect(localized[kind][0].text, lang).not.toMatch(/Missing layer|Zero length|on layer|has zero length/i);
+      }
+    }
+  });
+
   it('AUDIT asks before deleting and describes objects in plain words; Enter only shows, Delete is undo-able', () => {
     const b = revB();
     const report = auditDrawing(b);
