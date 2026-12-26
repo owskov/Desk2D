@@ -47,6 +47,7 @@ import {
   GdtSymbol,
   gdtSymbolPrimitives,
   getPdfUnderlayFrameCorners,
+  getLayer,
   getPdfUnderlayPageSize,
   isAdaptiveColor7,
   resolvePlotEntityColorAndWeight,
@@ -1900,8 +1901,15 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
   if (depth > 8 || !isEntityPlotted(entity, doc, t.frozen)) return;
   const layerName = entity.layer.toLowerCase();
 
+  const layerObj = getLayer(doc, entity.layer);
+  const effTransparency = entity.transparency ?? layerObj?.transparency ?? 0;
+  const alphaGs =
+    effTransparency > 0 && entity.type !== 'xref' && entity.type !== 'insert' && t.imageRegistry && !ctx.pdfA
+      ? t.imageRegistry.registerAlpha(Math.max(0.08, 1 - effTransparency))
+      : undefined;
   const ocgKey = depth === 0 ? t.ocgByLayer?.get(layerName) : undefined;
   if (ocgKey) ops.push(`/OC /${ocgKey} BDC`);
+  if (alphaGs) ops.push('q', `/${alphaGs} gs`);
   try {
   const secStyle = entity.sectionStyleId
     ? doc.sectionStyles?.find((s) => s.id === entity.sectionStyleId || s.name === entity.sectionStyleId)
@@ -2592,6 +2600,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
     }
   }
   } finally {
+    if (alphaGs) ops.push('Q');
     if (ocgKey) ops.push('EMC');
   }
 }

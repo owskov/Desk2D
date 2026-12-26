@@ -1617,7 +1617,6 @@
   "cmdDesc::Create diameter dimension on circle or arc": "Crear cota de diámetro en un círculo o arco",
   "cmdDesc::Create horizontal or vertical linear dimension": "Crear cota lineal horizontal o vertical",
   "cmdDesc::Create jogged radius dimension on circle or arc": "Crear cota de radio con recodo en círculo o arco",
-  "cmdDesc::Pick a placement point, then write multiline text": "Elija primero un punto de inserción y luego escriba el texto multilínea",
   "cmdDesc::Create opaque background masking polygon": "Crear polígono opaco de cobertura de fondo",
   "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Crear copias paralelas/concéntricas desfasadas a una distancia exacta (en la capa de origen de forma predeterminada)",
   "cmdDesc::Create radius dimension on circle or arc": "Crear cota de radio en un círculo o arco",
@@ -10610,6 +10609,9 @@
   "Date": "Fecha",
   "Object Count": "Número de objetos",
   "field::Sheet name": "Nombre del plano",
+  "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: La capa \"{layer}\" se mantuvo oculta en la ventana gráfica {viewport} de \"{sheet}\" porque \"{xrefLayer}\" estaba oculta allí. Pulse Ctrl+Z para deshacer o use VPLAYER para cambiarlo.",
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: La capa \"{layer}\" permaneció oculta en la ventana gráfica {viewport} de \"{sheet}\", por lo que los objetos de \"{xrefLayer}\" también quedan ocultos allí. Pulse Ctrl+Z para deshacer o use VPLAYER para cambiarlo.",
+  "cmdDesc::Pick a placement point, then write multiline text": "Elija primero un punto de inserción y luego escriba el texto multilínea",
   "Pick a placement point, then write multiline text": "Elija primero un punto de inserción y luego escriba el texto multilínea",
   "e.g. Note: All dimensions in {unit}": "p. ej., Nota: Todas las cotas en {unit}"
 }

@@ -1617,7 +1617,6 @@
   "cmdDesc::Create diameter dimension on circle or arc": "Opprett diametermålsetting på sirkel eller bue",
   "cmdDesc::Create horizontal or vertical linear dimension": "Opprett horisontal eller vertikal lineær målsetting",
   "cmdDesc::Create jogged radius dimension on circle or arc": "Opprett knekket radiusmålsetting på sirkel eller bue",
-  "cmdDesc::Pick a placement point, then write multiline text": "Velg et plasseringspunkt først, og skriv deretter flerlinjet tekst",
   "cmdDesc::Create opaque background masking polygon": "Opprett ugjennomsiktig bakgrunnsmaskerende polygon (dekkflate)",
   "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Opprett parallelle/konsentriske forskyvningskopier i eksakt avstand (på kildelaget som standard)",
   "cmdDesc::Create radius dimension on circle or arc": "Opprett radiusmålsetting på sirkel eller bue",
@@ -10610,6 +10609,9 @@
   "Date": "Dato",
   "Object Count": "Antall objekter",
   "field::Sheet name": "Arknavn",
+  "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laget \"{layer}\" ble holdt skjult i visningsfelt {viewport} på \"{sheet}\" fordi \"{xrefLayer}\" var skjult der. Trykk Ctrl+Z for å angre, eller bruk VPLAYER for å endre det.",
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laget \"{layer}\" forble skjult i visningsfelt {viewport} på \"{sheet}\", så objekter fra \"{xrefLayer}\" er også skjult der. Trykk Ctrl+Z for å angre, eller bruk VPLAYER for å endre det.",
+  "cmdDesc::Pick a placement point, then write multiline text": "Velg et plasseringspunkt først, og skriv deretter flerlinjet tekst",
   "Pick a placement point, then write multiline text": "Velg et plasseringspunkt først, og skriv deretter flerlinjet tekst",
   "e.g. Note: All dimensions in {unit}": "F.eks. Merk: Alle mål i {unit}"
 }

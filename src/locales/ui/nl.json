@@ -1617,7 +1617,6 @@
   "cmdDesc::Create diameter dimension on circle or arc": "Plaats een diametermaatvoering op een cirkel of boog",
   "cmdDesc::Create horizontal or vertical linear dimension": "Plaats een horizontale of verticale lineaire maatvoering",
   "cmdDesc::Create jogged radius dimension on circle or arc": "Plaats een geknikte straalmaatvoering op een cirkel of boog",
-  "cmdDesc::Pick a placement point, then write multiline text": "Kies eerst een invoegpunt en typ daarna meerregelige tekst",
   "cmdDesc::Create opaque background masking polygon": "Maak een dekkende achtergrond-maskeerveelhoek",
   "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Maak evenwijdige/concentrische offsetkopieën op exacte afstand (standaard op de bronlaag)",
   "cmdDesc::Create radius dimension on circle or arc": "Plaats een straalmaatvoering op een cirkel of boog",
@@ -10610,6 +10609,9 @@
   "Date": "Datum",
   "Object Count": "Aantal objecten",
   "field::Sheet name": "Bladnaam",
+  "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laag \"{layer}\" is verborgen gehouden in viewport {viewport} op \"{sheet}\" omdat \"{xrefLayer}\" daar verborgen was. Druk op Ctrl+Z om ongedaan te maken of gebruik VPLAYER om dit te wijzigen.",
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laag \"{layer}\" bleef verborgen in viewport {viewport} op \"{sheet}\", waardoor objecten van \"{xrefLayer}\" daar ook verborgen zijn. Druk op Ctrl+Z om ongedaan te maken of gebruik VPLAYER om dit te wijzigen.",
+  "cmdDesc::Pick a placement point, then write multiline text": "Kies eerst een invoegpunt en typ daarna meerregelige tekst",
   "Pick a placement point, then write multiline text": "Kies eerst een invoegpunt en typ daarna meerregelige tekst",
   "e.g. Note: All dimensions in {unit}": "bijv. Opmerking: alle maten in {unit}"
 }

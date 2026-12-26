@@ -1617,7 +1617,6 @@
   "cmdDesc::Create diameter dimension on circle or arc": "Durchmesserbemaßung an Kreis oder Bogen erstellen",
   "cmdDesc::Create horizontal or vertical linear dimension": "Horizontale oder vertikale Linearbemaßung erstellen",
   "cmdDesc::Create jogged radius dimension on circle or arc": "Verkürzte Radiusbemaßung an Kreis oder Bogen erstellen",
-  "cmdDesc::Pick a placement point, then write multiline text": "Wählen Sie zuerst einen Einfügepunkt und geben Sie dann mehrzeiligen Text ein",
   "cmdDesc::Create opaque background masking polygon": "Undurchsichtiges Abdeckpolygon (Wipeout) erstellen",
   "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Parallele/konzentrische Kopien im exakten Abstand versetzen (standardmäßig auf dem Quelllayer)",
   "cmdDesc::Create radius dimension on circle or arc": "Radiusbemaßung an Kreis oder Bogen erstellen",
@@ -10610,6 +10609,9 @@
   "Date": "Datum",
   "Object Count": "Objektanzahl",
   "field::Sheet name": "Planname",
+  "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Der Layer \"{layer}\" wurde im Ansichtsfenster {viewport} auf \"{sheet}\" ausgeblendet gehalten, weil \"{xrefLayer}\" dort ausgeblendet war. Drücken Sie Ctrl+Z zum Rückgängigmachen oder verwenden Sie VPLAYER zum Ändern.",
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Der Layer \"{layer}\" blieb im Ansichtsfenster {viewport} auf \"{sheet}\" ausgeblendet, sodass Objekte aus \"{xrefLayer}\" dort ebenfalls ausgeblendet sind. Drücken Sie Ctrl+Z zum Rückgängigmachen oder verwenden Sie VPLAYER zum Ändern.",
+  "cmdDesc::Pick a placement point, then write multiline text": "Wählen Sie zuerst einen Einfügepunkt und geben Sie dann mehrzeiligen Text ein",
   "Pick a placement point, then write multiline text": "Wählen Sie zuerst einen Einfügepunkt und geben Sie dann mehrzeiligen Text ein",
   "e.g. Note: All dimensions in {unit}": "z. B. Hinweis: Alle Maße in {unit}"
 }

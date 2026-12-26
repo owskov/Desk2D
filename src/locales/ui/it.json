@@ -1617,7 +1617,6 @@
   "cmdDesc::Create diameter dimension on circle or arc": "Crea una quota diametro su un cerchio o arco",
   "cmdDesc::Create horizontal or vertical linear dimension": "Crea una quota lineare orizzontale o verticale",
   "cmdDesc::Create jogged radius dimension on circle or arc": "Crea una quota raggio con linea spezzata su un cerchio o arco",
-  "cmdDesc::Pick a placement point, then write multiline text": "Scegli prima un punto di inserimento, poi scrivi testo multilinea",
   "cmdDesc::Create opaque background masking polygon": "Crea un poligono coprente opaco di mascheramento sfondo",
   "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Crea copie offset parallele/concentriche a distanza esatta (sul layer di origine per impostazione predefinita)",
   "cmdDesc::Create radius dimension on circle or arc": "Crea una quota raggio su un cerchio o arco",
@@ -10610,6 +10609,9 @@
   "Date": "Data",
   "Object Count": "Numero di oggetti",
   "field::Sheet name": "Nome foglio",
+  "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Il layer \"{layer}\" è stato mantenuto nascosto nella finestra {viewport} su \"{sheet}\" perché \"{xrefLayer}\" era nascosto lì. Premi Ctrl+Z per annullare oppure usa VPLAYER per modificarlo.",
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Il layer \"{layer}\" è rimasto nascosto nella finestra {viewport} su \"{sheet}\", quindi anche gli oggetti di \"{xrefLayer}\" risultano nascosti lì. Premi Ctrl+Z per annullare oppure usa VPLAYER per modificarlo.",
+  "cmdDesc::Pick a placement point, then write multiline text": "Scegli prima un punto di inserimento, poi scrivi testo multilinea",
   "Pick a placement point, then write multiline text": "Scegli prima un punto di inserimento, poi scrivi testo multilinea",
   "e.g. Note: All dimensions in {unit}": "es. Nota: tutte le quote in {unit}"
 }

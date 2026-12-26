@@ -1580,7 +1580,6 @@
   "cmdDesc::Create diameter dimension on circle or arc": "为圆或圆弧创建直径标注",
   "cmdDesc::Create horizontal or vertical linear dimension": "创建水平或竖直线性标注",
   "cmdDesc::Create jogged radius dimension on circle or arc": "为圆或圆弧创建折弯半径标注",
-  "cmdDesc::Pick a placement point, then write multiline text": "先选择放置点，再输入多行文字",
   "cmdDesc::Create opaque background masking polygon": "创建不透明背景遮罩多边形",
   "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "按精确距离创建平行/同心偏移副本（默认放在源图层）",
   "cmdDesc::Create radius dimension on circle or arc": "为圆或圆弧创建半径标注",
@@ -10678,6 +10677,9 @@
   "Date": "日期",
   "Object Count": "对象数量",
   "field::Sheet name": "图纸名称",
+  "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND：由于“{xrefLayer}”在“{sheet}”的视口 {viewport} 中已隐藏，图层“{layer}”在该视口中保持隐藏。按 Ctrl+Z 撤销，或使用 VPLAYER 更改。",
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND：图层“{layer}”在“{sheet}”的视口 {viewport} 中保持隐藏，因此来自“{xrefLayer}”的对象在该视口中也已隐藏。按 Ctrl+Z 撤销，或使用 VPLAYER 更改。",
+  "cmdDesc::Pick a placement point, then write multiline text": "先选择放置点，再输入多行文字",
   "Pick a placement point, then write multiline text": "先选择放置点，再输入多行文字",
   "e.g. Note: All dimensions in {unit}": "例如：注：所有尺寸单位为 {unit}"
 }

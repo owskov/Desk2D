@@ -1617,7 +1617,6 @@
   "cmdDesc::Create diameter dimension on circle or arc": "Skapa diametermått på cirkel eller båge",
   "cmdDesc::Create horizontal or vertical linear dimension": "Skapa horisontellt eller vertikalt linjärt mått",
   "cmdDesc::Create jogged radius dimension on circle or arc": "Skapa brutet radiemått på cirkel eller båge",
-  "cmdDesc::Pick a placement point, then write multiline text": "Välj en placeringspunkt först och skriv sedan flerradig text",
   "cmdDesc::Create opaque background masking polygon": "Skapa ogenomskinlig täckytspolygon",
   "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Skapa parallella/koncentriska förskjutningskopior på exakt avstånd (på källagret som standard)",
   "cmdDesc::Create radius dimension on circle or arc": "Skapa radiemått på cirkel eller båge",
@@ -10610,6 +10609,9 @@
   "Date": "Datum",
   "Object Count": "Antal objekt",
   "field::Sheet name": "Bladnamn",
+  "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Lagret \"{layer}\" hölls dolt i vyport {viewport} på \"{sheet}\" eftersom \"{xrefLayer}\" var dolt där. Tryck Ctrl+Z för att ångra eller använd VPLAYER för att ändra det.",
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Lagret \"{layer}\" förblev dolt i vyport {viewport} på \"{sheet}\", så objekt från \"{xrefLayer}\" är också dolda där. Tryck Ctrl+Z för att ångra eller använd VPLAYER för att ändra det.",
+  "cmdDesc::Pick a placement point, then write multiline text": "Välj en placeringspunkt först och skriv sedan flerradig text",
   "Pick a placement point, then write multiline text": "Välj en placeringspunkt först och skriv sedan flerradig text",
   "e.g. Note: All dimensions in {unit}": "t.ex. Obs: Alla mått i {unit}"
 }

@@ -9,6 +9,7 @@ import {
   bboxCenter,
   bboxContainsBBox,
   bboxContainsPoint,
+  bboxExpand,
   bboxFromArc,
   bboxFromCircle,
   bboxFromEllipse,
@@ -51,6 +52,7 @@ import {
   findBoundaryLeakPoints,
   generateHatchSegments,
   getTracedLoopExactMeasure,
+  interiorPointOfPolygon,
   isAngleOnArc,
   isArcFullyInsidePolygons,
   isBBoxValid,
@@ -91,8 +93,11 @@ import {
   segmentIntersectsRect,
   sub,
   traceEnclosedCycle,
+  traceEnclosedFaces,
+  traceEnclosedFacesWithGapTolerance,
   traceEnclosedPolyline,
   traceEnclosedPolylineWithGapTolerance,
+  type TracedFace,
   TWO_PI,
   unitDir,
 } from '@geom/index';
@@ -266,6 +271,9 @@ function fastDeepCloneEntity<T extends CadEntity>(entity: T): T {
         ...entity,
         loops: entity.loops.map((loop) => loop.map((p) => ({ ...p }))),
         ...(entity.associativeIds ? { associativeIds: entity.associativeIds.slice() } : {}),
+        ...(entity.associativeLoopGroups
+          ? { associativeLoopGroups: entity.associativeLoopGroups.map((g) => (g ? g.slice() : null)) }
+          : {}),
         ...(associativeBoundary ? { associativeBoundary: {
           loops: associativeBoundary.loops.map((loop) => loop.map((p) => ({ ...p }))),
           pieces: associativeBoundary.pieces.map(({ outer, holes }) => ({ outer, holes: holes.slice() })),
@@ -1803,6 +1811,9 @@ function stretchLocalBlockEntity(
       e.points = e.points.map(shiftPt);
       break;
     case 'dimension':
+      if (e.dimType === 'ordinate' && !e.ordinateAxis) {
+        e.ordinateAxis = ordinateMeasurement(e).isY ? 'y' : 'x';
+      }
       e.p1 = shiftPt(e.p1);
       e.p2 = shiftPt(e.p2);
       if (e.p3) e.p3 = shiftPt(e.p3);
@@ -2811,7 +2822,8 @@ export function ordinateMeasurement(dim: DimensionEntity): { isY: boolean; value
  */
 function transformOrdinateFrame(e: DimensionEntity, pt: (p: Point2D) => Point2D, axis?: (angle: number) => number): void {
   if (e.dimType !== 'ordinate') return;
-  e.ordinateOrigin = pt(e.ordinateOrigin ?? { x: 0, y: 0 });
+  const nextOrigin = pt(e.ordinateOrigin ?? { x: 0, y: 0 });
+  if (e.ordinateOrigin || nextOrigin.x !== 0 || nextOrigin.y !== 0) e.ordinateOrigin = nextOrigin;
   if (!axis) return;
   const next = normalizeAngle(axis(e.ordinateRotation ?? 0));
   if (Math.abs(next) > 1e-12 && Math.abs(next - Math.PI * 2) > 1e-12) e.ordinateRotation = next;
@@ -7466,6 +7478,9 @@ export function stretchEntityMulti<T extends CadEntity>(
       transformFillLoops(e, mvIf);
       break;
     case 'dimension':
+      if (e.dimType === 'ordinate' && !e.ordinateAxis) {
+        e.ordinateAxis = ordinateMeasurement(e).isY ? 'y' : 'x';
+      }
       e.p1 = mvIf(e.p1);
       e.p2 = mvIf(e.p2);
       if (e.p3) e.p3 = mvIf(e.p3);
@@ -9089,6 +9104,12 @@ export function getEntityGrips(entity: CadEntity, doc?: CadDocument): EntityGrip
     case 'insert':
       return [{ entityId: entity.id, gripId: 'pos', point: entity.position, kind: 'center' }];
     case 'dimension': {
+      if (entity.dimType === 'ordinate') {
+        return [
+          { entityId: entity.id, gripId: 'p1', point: entity.p1, kind: 'vertex' },
+          { entityId: entity.id, gripId: 'textPos', point: entity.textPos, kind: 'midpoint' },
+        ];
+      }
       const grips: EntityGrip[] = [
         { entityId: entity.id, gripId: 'p1', point: entity.p1, kind: 'vertex' },
         { entityId: entity.id, gripId: 'p2', point: entity.p2, kind: 'vertex' },
@@ -9207,8 +9228,17 @@ export function applyEntityGripMove(entity: CadEntity, gripId: string, newPos: P
       e.position = { ...newPos };
       break;
     case 'dimension':
-      if (gripId === 'p1') e.p1 = { ...newPos };
-      else if (gripId === 'p2') e.p2 = { ...newPos };
+      if (e.dimType === 'ordinate' && !e.ordinateAxis) {
+        e.ordinateAxis = ordinateMeasurement(e).isY ? 'y' : 'x';
+      }
+      if (gripId === 'p1') {
+        e.p1 = { ...newPos };
+        if (e.dimType === 'ordinate') {
+          e.p2 = { ...newPos };
+          delete e.assocRef1;
+          delete e.assocRef2;
+        }
+      } else if (gripId === 'p2') e.p2 = { ...newPos };
       else if (gripId === 'p3') e.p3 = { ...newPos };
       else if (gripId === 'textPos') e.textPos = { ...newPos };
       break;
@@ -9328,10 +9358,189 @@ export function boundaryCandidateEntities(doc: CadDocument): readonly CadEntity[
   return list;
 }
 
+const tracedLoopSourceIds = new WeakMap<readonly Point2D[], string[]>();
+
+/** Top-level source entity IDs that formed a traced composite loop, if any (for associative fills). */
+export function getTracedLoopSourceIds(loop: readonly Point2D[]): string[] | undefined {
+  return tracedLoopSourceIds.get(loop);
+}
+
+/** Attach top-level source entity IDs to a sampled traced loop (propagates through sort/filter pipelines). */
+export function tagTracedLoopSourceIds(loop: readonly Point2D[], ids: string[] | null): void {
+  if (ids && ids.length > 0) tracedLoopSourceIds.set(loop, ids);
+}
+
+const NON_BOUNDARY_TYPES: ReadonlySet<CadEntity['type']> = new Set([
+  'hatch', 'gradient', 'region', 'text', 'mtext', 'dimension', 'image', 'table', 'tolerance', 'leader', 'arctext',
+]);
+
+/**
+ * Collect exact primitives from visible boundary entities alongside each primitive's top-level entity ID
+ * (null for block/xref/underlay children which have no independent top-level document ID).
+ */
+export function collectBoundaryPrimitives(
+  entities: readonly CadEntity[],
+  doc?: CadDocument,
+): { prims: CurvePrimitive[]; primEntityIds: (string | null)[] } {
+  const prims: CurvePrimitive[] = [];
+  const primEntityIds: (string | null)[] = [];
+  for (const e of entities) {
+    if (NON_BOUNDARY_TYPES.has(e.type)) continue;
+    if (doc && !isEntityVisible(e, doc)) continue;
+    const isCompositeContainer = e.type === 'insert' || e.type === 'xref' || e.type === 'pdfunderlay';
+    if (isCompositeContainer && !doc) continue;
+    const ep = entityToPrimitives(e, doc as CadDocument);
+    const ownerId = isCompositeContainer ? null : e.id;
+    for (let i = 0; i < ep.length; i++) {
+      prims.push(ep[i]);
+      primEntityIds.push(ownerId);
+    }
+  }
+  return { prims, primEntityIds };
+}
+
+/** Map a traced face's primitive indices to unique top-level entity IDs (null if any primitive came from a block/xref). */
+export function sourceIdsForTracedFace(
+  face: TracedFace,
+  primEntityIds: readonly (string | null)[],
+): string[] | null {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (let i = 0; i < face.primIndices.length; i++) {
+    const idx = face.primIndices[i];
+    if (idx < 0 || idx >= primEntityIds.length) continue; // synthetic gap-bridge segment
+    const id = primEntityIds[idx];
+    if (id === null) return null;
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out.length > 0 ? out : null;
+}
+
+function minDistPointToClosedPoly(p: Point2D, poly: readonly Point2D[]): number {
+  let best = Infinity;
+  const n = poly.length;
+  for (let i = 0; i < n; i++) {
+    const d = distPointToSegment(p, poly[i], poly[(i + 1) % n]);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+/**
+ * Filter traced planar-arrangement faces inside `outerLoop` into island loops, deduplicating against
+ * already-found single-entity islands (preferring the exact single-entity outline and skipping chord
+ * subdivisions of single-entity islands). Shared by standard and gap-tolerant boundary detection.
+ */
+export function collectTracedIslandLoops(
+  outerLoop: readonly Point2D[],
+  outerArea: number,
+  outerBB: BBox,
+  singleIslands: ReadonlyArray<{ entityId: string; loop: Point2D[]; area: number; bbox: BBox }>,
+  faces: readonly TracedFace[],
+  primEntityIds: readonly (string | null)[],
+): Point2D[][] {
+  if (faces.length === 0) return [];
+  const outerSpan = Math.max(outerBB.maxX - outerBB.minX, outerBB.maxY - outerBB.minY, 1);
+  const outerPadded = bboxExpand(outerBB, Math.max(1e-3, outerSpan * 1e-4));
+  const out: Point2D[][] = [];
+
+  for (let fi = 0; fi < faces.length; fi++) {
+    const face = faces[fi];
+    if (face.area >= outerArea - 1e-6) continue;
+    if (!bboxContainsBBox(outerPadded, face.bbox)) continue;
+
+    const loop = sampleBulgeLoopForFill(face.vertices);
+    if (loop.length < 3) continue;
+    const probe = interiorPointOfPolygon(loop) ?? loop[0];
+    if (!probe || !pointInPolygon(probe, outerLoop)) continue;
+
+    const faceIds = sourceIdsForTracedFace(face, primEntityIds);
+    let skip = false;
+    for (let si = 0; si < singleIslands.length; si++) {
+      const s = singleIslands[si];
+      // 1a. Exact same top-level entity as an already-accepted single-entity island (prefer the exact single entity).
+      if (faceIds && faceIds.length === 1 && faceIds[0] === s.entityId) {
+        skip = true;
+        break;
+      }
+      const sSpan = Math.max(s.bbox.maxX - s.bbox.minX, s.bbox.maxY - s.bbox.minY, 1);
+      // 1b. Coincident outline (e.g. a circle inside a block, or loose arcs directly on top of a closed entity).
+      const areaDiff = Math.abs(s.area - face.area) / Math.max(s.area, 1e-6);
+      const areaTol = faceIds === null ? 0.005 : 0.002;
+      const boxTol = Math.max(1e-3, sSpan * (faceIds === null ? 5e-4 : 1e-4));
+      if (
+        areaDiff <= areaTol &&
+        Math.abs(s.bbox.minX - face.bbox.minX) <= boxTol &&
+        Math.abs(s.bbox.maxX - face.bbox.maxX) <= boxTol &&
+        Math.abs(s.bbox.minY - face.bbox.minY) <= boxTol &&
+        Math.abs(s.bbox.maxY - face.bbox.maxY) <= boxTol
+      ) {
+        skip = true;
+        break;
+      }
+      // 2. Subdivision of an accepted single-entity island by a crossing chord: interior lies inside `s`
+      //    and at least one edge midpoint lies on `s`'s boundary (not a nested independent island).
+      const sPadded = bboxExpand(s.bbox, Math.max(1e-3, sSpan * 1e-3));
+      if (face.area < s.area && bboxContainsBBox(sPadded, face.bbox) && pointInPolygon(probe, s.loop)) {
+        const edgeTol = Math.max(1e-2, sSpan * 2e-3);
+        const step = Math.max(1, Math.floor(loop.length / 24));
+        for (let k = 0; k < loop.length; k += step) {
+          const a = loop[k];
+          const b = loop[(k + 1) % loop.length];
+          const mid = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
+          if (minDistPointToClosedPoly(mid, s.loop) <= edgeTol) {
+            skip = true;
+            break;
+          }
+        }
+        if (skip) break;
+      }
+    }
+    if (skip) continue;
+
+    tagTracedLoopSourceIds(loop, faceIds);
+    out.push(loop);
+  }
+  return out;
+}
+
+/**
+ * Trace all closed loops formed by loose open curve entities (2+ arcs, slots of arcs+lines, loose lines,
+ * spline arcs, elliptical arcs) reusing the exact same planar arrangement tracer used for outer contours.
+ */
+export function extractLooseClosedLoops(
+  entities: readonly CadEntity[],
+  doc?: CadDocument,
+  gapTolerance = 0,
+): { loops: Point2D[][]; usedEntityIds: Set<string> } {
+  const { prims, primEntityIds } = collectBoundaryPrimitives(entities, doc);
+  const usedEntityIds = new Set<string>();
+  if (prims.length < 2) return { loops: [], usedEntityIds };
+
+  const faces = gapTolerance > 1e-6
+    ? traceEnclosedFacesWithGapTolerance(prims, null, gapTolerance).faces
+    : traceEnclosedFaces(prims, null).faces;
+
+  const loops: Point2D[][] = [];
+  for (let i = 0; i < faces.length; i++) {
+    const face = faces[i];
+    const loop = sampleBulgeLoopForFill(face.vertices);
+    if (loop.length < 3) continue;
+    const ids = sourceIdsForTracedFace(face, primEntityIds);
+    tagTracedLoopSourceIds(loop, ids);
+    if (ids) for (const id of ids) usedEntityIds.add(id);
+    loops.push(loop);
+  }
+  return { loops, usedEntityIds };
+}
+
 /**
  * Find smallest closed boundary containing `seedPoint` (for HATCH & BOUNDARY!).
  * Uses BOTH closed single entities AND planar-graph minimal cycle tracing across intersecting
- * LINEs, ARCs, POLYLINEs, and CIRCLEs — just like real AutoCAD!
+ * LINEs, ARCs, POLYLINEs, CIRCLEs, ELLIPSEs, and SPLINEs — including loose-piece islands!
  */
 export function detectEnclosedLoops(
   doc: CadDocument,
@@ -9353,33 +9562,32 @@ export function detectEnclosedLoops(
     }
   }
 
-  // Also trace planar-graph faces across separate intersecting lines/arcs/polylines!
-  const allPrims: CurvePrimitive[] = [];
-  for (const e of doc.entities) {
-    if (!isEntityVisible(e, doc)) continue;
-    if (e.type === 'hatch' || e.type === 'text' || e.type === 'mtext' || e.type === 'dimension' || e.type === 'image') continue;
-    allPrims.push(...entityToPrimitives(e, doc));
-  }
-  const traced = traceEnclosedCycle(allPrims, seedPoint);
-  if (traced && traced.length >= 3) {
-    const tracedArea = polygonArea(traced);
-    const tracedBB = bboxFromPoints(traced);
-    // Prefer exact single-entity 64-gon loop (circle/ellipse/polyline) over coarser 36-gon traced cycle of the SAME boundary!
-    const duplicatesSingle = candidates.some((c) => {
-      if (!c.isSingleEntity) return false;
-      const areaDiff = Math.abs(c.area - tracedArea) / Math.max(c.area, 1e-6);
-      if (areaDiff > 0.03) return false;
-      const cb = bboxFromPoints(c.loop);
-      const span = Math.max(cb.maxX - cb.minX, cb.maxY - cb.minY, 1);
-      return (
-        Math.abs(cb.minX - tracedBB.minX) <= span * 0.04 &&
-        Math.abs(cb.maxX - tracedBB.maxX) <= span * 0.04 &&
-        Math.abs(cb.minY - tracedBB.minY) <= span * 0.04 &&
-        Math.abs(cb.maxY - tracedBB.maxY) <= span * 0.04
-      );
-    });
-    if (!duplicatesSingle) {
-      candidates.push({ loop: traced, area: tracedArea, isSingleEntity: false, source: null });
+  // Trace planar-graph faces across separate intersecting lines/arcs/polylines/ellipses/splines in ONE pass!
+  const { prims: allPrims, primEntityIds } = collectBoundaryPrimitives(doc.entities, doc);
+  const arranged = traceEnclosedFaces(allPrims, seedPoint);
+  if (arranged.outer) {
+    const traced = sampleBulgeLoopForFill(arranged.outer.vertices);
+    if (traced.length >= 3) {
+      const tracedArea = polygonArea(traced);
+      const tracedBB = bboxFromPoints(traced);
+      // Prefer exact single-entity 64-gon loop (circle/ellipse/polyline) over coarser traced cycle of the SAME boundary!
+      const duplicatesSingle = candidates.some((c) => {
+        if (!c.isSingleEntity) return false;
+        const areaDiff = Math.abs(c.area - tracedArea) / Math.max(c.area, 1e-6);
+        if (areaDiff > 0.03) return false;
+        const cb = bboxFromPoints(c.loop);
+        const span = Math.max(cb.maxX - cb.minX, cb.maxY - cb.minY, 1);
+        return (
+          Math.abs(cb.minX - tracedBB.minX) <= span * 0.04 &&
+          Math.abs(cb.maxX - tracedBB.maxX) <= span * 0.04 &&
+          Math.abs(cb.minY - tracedBB.minY) <= span * 0.04 &&
+          Math.abs(cb.maxY - tracedBB.maxY) <= span * 0.04
+        );
+      });
+      if (!duplicatesSingle) {
+        tagTracedLoopSourceIds(traced, sourceIdsForTracedFace(arranged.outer, primEntityIds));
+        candidates.push({ loop: traced, area: tracedArea, isSingleEntity: false, source: null });
+      }
     }
   }
 
@@ -9387,20 +9595,60 @@ export function detectEnclosedLoops(
   candidates.sort((a, b) => a.area - b.area);
   const outer = candidates[0];
 
-  // Also detect interior islands (closed loops strictly inside outer and NOT containing seedPoint!)
+  // Detect interior islands: both closed single entities AND traced loose-piece loops from the same arrangement!
   const islands: Point2D[][] = [];
+  const singleIslands: Array<{ entityId: string; loop: Point2D[]; area: number; bbox: BBox }> = [];
   if (sources) {
     sources.length = 0;
     sources.push(outer.source);
   }
   const outerBB = bboxFromPoints(outer.loop);
+  const outerAbsArea = Math.abs(outer.area);
+  const outerSpan = Math.max(outerBB.maxX - outerBB.minX, outerBB.maxY - outerBB.minY, 1);
+  const outerPadded = bboxExpand(outerBB, Math.max(1e-3, outerSpan * 1e-4));
+  const outerTracedIds = !outer.isSingleEntity ? getTracedLoopSourceIds(outer.loop) : undefined;
   for (const { e, loop, inside } of closedLoops) {
     if (inside) continue;
+    // Skip the single-entity copy of `outer` itself when `outer` came from the traced 96-gon of that exact entity
+    // (e.g. a click between a circle's 64-gon chord and its true rim), without confusing distinct close concentric circles.
+    if (outerTracedIds && outerTracedIds.length === 1 && outerTracedIds[0] === e.id) continue;
+    const loopArea = Math.abs(polygonArea(loop));
+    if (loopArea >= outerAbsArea - 1e-6) continue;
     const lb = bboxFromPoints(loop);
-    if (bboxContainsBBox(outerBB, lb) && pointInPolygon(loop[0], outer.loop)) {
+    if (!bboxContainsBBox(outerPadded, lb)) continue;
+    if (!outer.isSingleEntity && !outerTracedIds) {
+      // Block/xref traced outer without top-level ID: skip only a truly coincident alternate sampling of `outer`.
+      const areaDiff = Math.abs(outerAbsArea - loopArea) / Math.max(outerAbsArea, 1e-6);
+      const boxTol = Math.max(1e-3, outerSpan * 5e-4);
+      if (
+        areaDiff <= 0.005 &&
+        Math.abs(outerBB.minX - lb.minX) <= boxTol &&
+        Math.abs(outerBB.maxX - lb.maxX) <= boxTol &&
+        Math.abs(outerBB.minY - lb.minY) <= boxTol &&
+        Math.abs(outerBB.maxY - lb.maxY) <= boxTol
+      ) {
+        continue;
+      }
+    }
+    const probe = interiorPointOfPolygon(loop) ?? loop[0];
+    if (probe && pointInPolygon(probe, outer.loop)) {
       islands.push(loop);
+      singleIslands.push({ entityId: e.id, loop, area: loopArea, bbox: lb });
       sources?.push(e);
     }
+  }
+
+  const tracedIslands = collectTracedIslandLoops(
+    outer.loop,
+    Math.abs(outer.area),
+    outerBB,
+    singleIslands,
+    arranged.faces,
+    primEntityIds,
+  );
+  for (const loop of tracedIslands) {
+    islands.push(loop);
+    sources?.push(null);
   }
 
   return [outer.loop, ...islands];

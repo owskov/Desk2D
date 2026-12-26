@@ -1032,7 +1032,6 @@
   "cmdDesc::Create diameter dimension on circle or arc": "Opret diametermålsætning på cirkel eller bue",
   "cmdDesc::Create horizontal or vertical linear dimension": "Opret vandret eller lodret lineær målsætning",
   "cmdDesc::Create jogged radius dimension on circle or arc": "Opret knækket radiusmålsætning på cirkel eller bue",
-  "cmdDesc::Pick a placement point, then write multiline text": "Vælg et placeringspunkt, og skriv derefter flerlinjet tekst",
   "cmdDesc::Create opaque background masking polygon": "Opret dækkende baggrundsmaske-polygon (dækflade)",
   "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Opret parallelle/koncentriske forskydningskopier i nøjagtig afstand (på kildelaget som standard)",
   "cmdDesc::Create radius dimension on circle or arc": "Opret radiusmålsætning på cirkel eller bue",
@@ -10669,6 +10668,9 @@
   "Date": "Dato",
   "Object Count": "Antal objekter",
   "field::Sheet name": "Arknavn",
+  "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laget \"{layer}\" blev holdt skjult i visningsfelt {viewport} på \"{sheet}\", fordi \"{xrefLayer}\" var skjult der. Tryk Ctrl+Z for at fortryde, eller brug VPLAYER for at ændre det.",
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laget \"{layer}\" forblev skjult i visningsfelt {viewport} på \"{sheet}\", så objekter fra \"{xrefLayer}\" også er skjult der. Tryk Ctrl+Z for at fortryde, eller brug VPLAYER for at ændre det.",
+  "cmdDesc::Pick a placement point, then write multiline text": "Vælg et placeringspunkt, og skriv derefter flerlinjet tekst",
   "Pick a placement point, then write multiline text": "Vælg et placeringspunkt, og skriv derefter flerlinjet tekst",
   "e.g. Note: All dimensions in {unit}": "F.eks. Bemærk: Alle mål i {unit}"
 }

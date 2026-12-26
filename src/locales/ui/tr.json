@@ -1580,7 +1580,6 @@
   "cmdDesc::Create diameter dimension on circle or arc": "Daire veya yay üzerinde çap ölçüsü oluştur",
   "cmdDesc::Create horizontal or vertical linear dimension": "Yatay veya dikey doğrusal ölçü oluştur",
   "cmdDesc::Create jogged radius dimension on circle or arc": "Daire veya yay üzerinde kırık yarıçap ölçüsü oluştur",
-  "cmdDesc::Pick a placement point, then write multiline text": "Önce bir yerleştirme noktası seçin, ardından çok satırlı metin yazın",
   "cmdDesc::Create opaque background masking polygon": "Opak arka plan maskeleme çokgeni oluştur",
   "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Tam mesafede paralel/eş merkezli öteleme kopyaları oluştur (varsayılan olarak kaynak katmanda)",
   "cmdDesc::Create radius dimension on circle or arc": "Daire veya yay üzerinde yarıçap ölçüsü oluştur",
@@ -10677,6 +10676,9 @@
   "Date": "Tarih",
   "Object Count": "Nesne sayısı",
   "field::Sheet name": "Pafta adı",
+  "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: \"{xrefLayer}\" orada gizli olduğu için \"{layer}\" katmanı \"{sheet}\" sayfasındaki {viewport}. görünüm penceresinde gizli tutuldu. Geri almak için Ctrl+Z tuşlarına basın veya değiştirmek için VPLAYER kullanın.",
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: \"{layer}\" katmanı \"{sheet}\" sayfasındaki {viewport}. görünüm penceresinde gizli kaldığından \"{xrefLayer}\" katmanındaki nesneler de orada gizlidir. Geri almak için Ctrl+Z tuşlarına basın veya değiştirmek için VPLAYER kullanın.",
+  "cmdDesc::Pick a placement point, then write multiline text": "Önce bir yerleştirme noktası seçin, ardından çok satırlı metin yazın",
   "Pick a placement point, then write multiline text": "Önce bir yerleştirme noktası seçin, ardından çok satırlı metin yazın",
   "e.g. Note: All dimensions in {unit}": "Örn. Not: Tüm ölçüler {unit} cinsindendir"
 }
