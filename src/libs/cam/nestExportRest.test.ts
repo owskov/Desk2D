@@ -6,6 +6,8 @@ import { CadDocument, CircleEntity, createBlankDocument, createDefaultLayouts, c
 import { pt } from '@geom/index';
 import { buildBatchFormatZip, buildBatchPdfExport, serializeDrawingForFormat } from '@export/batchFileOps';
 import { exportDocumentToPdf } from '@export/pdfExporter';
+import { exportMultiLayoutPdf } from '@export/multiPagePdf';
+import { deserializeProject, serializeProject } from '@export/projectIO';
 import { analyzeSplitParts, createDefaultSplitProfile } from '@export/partSplitter';
 import { AgentSessionManager } from '../agent/sessionManager';
 import { executeAgentTool } from '../agent/toolExecutor';
@@ -115,6 +117,36 @@ type Source = { tabId: string; doc: CadDocument; sourceFileName?: string };
 const answer = (choice: NestExportChoice) => async () => choice;
 
 describe('nest-eksport-rest: every export after NEST can write the sheets only', () => {
+  it.each([2, 6])('keeps the selected sheet in plot windows and paper viewports (%i plates)', async (quantity) => {
+    const doc = createBlankDocument('Plates', 'mm');
+    const plate = rect(doc, 0, 0, 100, 50);
+    doc.entities = [plate, circle(doc, 50, 25, 5)];
+    const { doc: nested } = nestParts2D(doc, doc.entities.map(e => e.id), {
+      sheetWidth: 250, sheetHeight: 150, spacing: 5, sheetMargin: 5, origin: pt(300, 30),
+      quantities: { [plate.id]: quantity }, quality: 'fast',
+    });
+    const camera = { x: 425, y: 105, zoom: 1 };
+    const layout = { ...nested.layouts[0], paperSize: 'A3' as const, orientation: 'landscape' as const, showTitleBlock: false, scale: 1 };
+    const vp = { id: 'vp', x: 40, y: 40, width: 250, height: 150, camera, scale: 1, locked: true, frozenLayers: [] };
+    nested.layouts = [{ ...layout, viewports: [vp] }];
+    const before = structuredClone(nested);
+    const plot = nestSheetsOnlyDoc(nested, '', { forPlot: true });
+    const window = { kind: 'window' as const, box: { minX: 300, minY: 30, maxX: 550, maxY: 180 } };
+    const ids = nested.entities.filter(e => e.nestCopy?.role === 'part' && e.nestCopy.sheet === 0).map(e => e.id);
+    const paths = (pdf: Uint8Array) => new TextDecoder('latin1').decode(pdf).match(/[-.\d ]+ [mlc]\b/g);
+    const reference = exportDocumentToPdf(nested, layout, { plotArea: window });
+    expect(countPdfSubpaths(reference)).toBe(quantity === 2 ? 4 : 8);
+    for (const plotArea of [window, { kind: 'selection' as const, ids }]) {
+      expect(paths(exportDocumentToPdf(plot, layout, { plotArea }))).toEqual(paths(exportDocumentToPdf(nested, layout, { plotArea })));
+    }
+    const batch = await nestExport.resolveNestBatchSources([{ doc: nested }], answer('sheets'), { forPlot: true });
+    const reopened = deserializeProject(serializeProject(nestSheetsOnlyDoc(nested)));
+    for (const d of [plot, batch!.sources[0].doc, reopened]) {
+      expect(paths(exportMultiLayoutPdf(d, [layout.id]))).toEqual(paths(exportMultiLayoutPdf(nested, [layout.id])));
+    }
+    expect(nested).toEqual(before);
+  });
+
   it('batch export asks per nested drawing and writes "<name>_sheets" with each part exactly as ordered (DXF ZIP)', async () => {
     expect(typeof nestExport.resolveNestBatchSources, 'batch export has a sheets-only path').toBe('function');
     const { nested, plain } = nestedDrawing();

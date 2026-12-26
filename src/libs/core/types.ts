@@ -429,6 +429,8 @@ export interface NestCopyTag {
    * each sheet's file at its corner also without a sheet frame (remnants, frames switched off).
    */
   sheetBox?: { x: number; y: number; w: number; h: number };
+  /** Existing stock boundary and cut-outs used by this remnant nest. Never cut them again. */
+  remnantIds?: readonly string[];
   /**
    * Part only: a marking that travels with the packed part (engraving, bend line, its text) on its own layer. It is
    * never cut: CNC / CAM Studio, G-code and the cut-path check leave it out (nesting-bukkelinjer-02).
