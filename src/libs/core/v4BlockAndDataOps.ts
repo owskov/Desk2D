@@ -663,7 +663,14 @@ export function switchDocumentUnits(
     return scaleEntity(e, origin, factor);
   };
 
-  const entities = rescaleGeometry ? doc.entities.map(scaleEntityForUnitSwitch) : doc.entities;
+  // Match in Settings also works after SCALE. Only the host's measurement styles
+  // and overrides need conversion then, including those on embedded snapshots.
+  const matchDimension = (e: CadEntity): CadEntity => {
+    if (e.type === 'dimension') return switchDimensionOverrides(e, doc, targetUnit);
+    if (e.type === 'xref') return { ...e, entities: e.entities.map(matchDimension) };
+    return e;
+  };
+  const entities = doc.entities.map(rescaleGeometry ? scaleEntityForUnitSwitch : matchDimension);
 
   // Rescale block definitions (geometry + basePoint + dynamic params + pins + attDefs) when rescaling geometry
   const blocks: Record<string, BlockDefinition> = rescaleGeometry
@@ -702,7 +709,9 @@ export function switchDocumentUnits(
           },
         ]),
       )
-    : doc.blocks;
+    : Object.fromEntries(Object.entries(doc.blocks).map(([name, block]) => [
+        name, { ...block, entities: block.entities.map(matchDimension) },
+      ]));
 
   const isImp = targetUnit === 'in' || targetUnit === 'ft';
   const scaleDimStyle = (ds: typeof doc.dimStyle) => switchDimStyle(ds, fromUnit, targetUnit);

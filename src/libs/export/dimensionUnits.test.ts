@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   bindXrefGroup, computeDimensionGeometry, createBlankDocument, createXrefWithLinetypes, fitIncomingTableNames,
-  makeBaseProps, reloadXrefEntity, resolveDimStyle, switchDocumentUnits,
+  applyUnitChange, makeBaseProps, matchUnitNotice, reloadXrefEntity, resolveDimStyle, scaleEntity, switchDocumentUnits,
   type CadDocument, type CadUnit, type DimensionEntity,
 } from '@core/index';
 import { collectCopyTables, addPastedTables } from '@core/pasteTables';
@@ -124,6 +124,50 @@ it('retains the referenced style tolerance as well as a local override after att
 });
 
 const units: Record<CadUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
+describe('changing units in Settings', () => {
+  it('keeps coordinates on Match, preserves custom tolerances and ignores a notice after Undo', () => {
+    const doc = plate();
+    const changed = applyUnitChange(doc, { units: 'in' });
+    expect(changed.needsStylePrompt).toBe(true);
+    expect(matchUnitNotice(doc, 'mm', 'in')).toBe(doc);
+    const matched = matchUnitNotice(changed.doc, 'mm', 'in');
+    expect(first(matched).p2).toEqual(first(doc).p2);
+    const style = resolveDimStyle(first(matched), matched);
+    expect(style.toleranceUpper).toBeCloseTo(0.25 / 25.4, 9);
+    expect(style.roundOff).toBeCloseTo(0.5 / 25.4, 9);
+    expect(matched.dimStyle.toleranceUpper).toBeCloseTo(doc.dimStyle.toleranceUpper! / 25.4, 9);
+    expect(matched.settings.units).toBe('in');
+  });
+
+  it.each([false, true])('converts measurements exactly once, including references (already scaled: %s)', (manual) => {
+    const doc = createBlankDocument('Plate', 'mm');
+    doc.dimStyle = { ...doc.dimStyle, decimalSeparator: ',', precision: 2 };
+    doc.dimStyles = [doc.dimStyle, { ...doc.dimStyle, name: 'Detail' }];
+    doc.entities = [
+      { ...dimension(doc, 76.2), styleName: doc.dimStyle.name, styleOverrides: {
+        toleranceMode: 'symmetrical', toleranceUpper: 0.254, toleranceLower: 0.254, tolerancePrecision: 3, textHeight: 3.3, arrowSize: 2,
+      } },
+      { ...dimension(doc, 50.8), styleName: 'Detail' },
+      createXrefWithLinetypes(doc, inches(), 'Part.f2d', zero, 25.4).xref,
+    ];
+    const change = (d: CadDocument, unit: CadUnit) => {
+      const factor = units[d.settings.units] / units[unit];
+      const input = manual ? { ...d, entities: d.entities.map(e => scaleEntity(e, zero, factor)) } : d;
+      if (manual) expect(first(input).styleOverrides!.toleranceUpper).toBe(first(d).styleOverrides!.toleranceUpper);
+      return applyUnitChange(input, { ...d.settings, units: unit }, manual ? { adaptSizes: true } : { convertDrawing: true }).doc;
+    };
+    const moved = reopen(change(doc, 'in'));
+    expect(label(moved)).toBe('3,0000 ±0,01000');
+    expect(resolveDimStyle(first(moved), moved).arrowSize).toBeCloseTo(2 / 25.4);
+    expect(resolveDimStyle(first(moved), moved).textHeight).toBeCloseTo(3.3 / 25.4);
+    expect(printed(moved).filter(t => t === '2,0000')).toHaveLength(2);
+    const back = change(moved, 'mm');
+    expect(label(back)).toBe('76,20 ±0,254');
+    expect(printed(back).filter(t => t === '50,80')).toHaveLength(2);
+    expect(label(doc)).toBe('76,20 ±0,254');
+  });
+});
+
 describe.each(Object.keys(units) as CadUnit[])('switch mm to %s', (unit) => {
   it('converts real distances once, retaining ratios and the original drawing', () => {
     const src = plate();

@@ -86,7 +86,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Dimensions keep their real size when pasted between drawings with different units. Changing units also converts tolerances, rounding, text and arrows, and flags handwritten dimension text for review.
+- Pasted dimensions use the receiving drawing’s units. In Settings, convert the whole drawing or match sizes after SCALE. Both choices convert tolerances, rounding, text and arrows. Undo clears the old unit prompt.
 - Reloading a reference keeps its dash lengths. Different drawings with the same file name now have separate rows. Reload All skips ambiguous names and tells you which rows to use.
 - Rename a sheet from its tab or the Sheets dialog. One Undo restores its name and automatic title. A title you typed stays the same. PDF bookmarks follow sheet names, and FIELD offers Sheet name in all supported languages.
 

@@ -328,7 +328,7 @@ interface DialogsProps {
   ) => Promise<FileAssociationStatusResponse | null>;
   onOpenWindowsDefaultApps: (keptExts?: readonly string[], pendingExts?: readonly string[]) => void;
   onUpdateSuppressDefaultAppPrompt: (suppressed: boolean) => void;
-  onUpdateSettings: (patch: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean }) => void;
+  onUpdateSettings: (patch: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean; convertDrawing?: boolean }) => void;
   onUpdateDimStyle: (patch: Partial<DimStyle>) => void;
   onOpenDimStyles?: () => void;
   onUxOverlayChange?: (overlay: UxCanvasOverlay | null) => void;
@@ -783,6 +783,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             dimStyle={doc.dimStyle}
             isEmptyDrawing={isDrawingEmpty(doc)}
             hasExistingDims={hasExistingDimensions(doc)}
+            hasReferences={doc.entities.some(e => e.type === 'xref') || Object.values(doc.blocks).some(b => b.entities.some(e => e.type === 'xref'))}
             defaultDrawingFormat={props.defaultDrawingFormat}
             showPreviewFeatures={props.showPreviewFeatures}
             hiddenRibbonTabs={props.hiddenRibbonTabs}
@@ -3154,15 +3155,17 @@ const UnitsModal: React.FC<{
   ) => Promise<FileAssociationStatusResponse | null>;
   onOpenWindowsDefaultApps: (keptExts?: readonly string[], pendingExts?: readonly string[]) => void;
   onSaveSuppressDefaultAppPrompt: (suppressed: boolean) => void;
-  onSaveSettings: (p: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean }) => void;
+  onSaveSettings: (p: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean; convertDrawing?: boolean }) => void;
   onOpenDimStyles?: () => void;
   isEmptyDrawing?: boolean;
   hasExistingDims?: boolean;
+  hasReferences?: boolean;
 }> = ({
   settings,
   dimStyle,
   isEmptyDrawing = false,
   hasExistingDims = false,
+  hasReferences = false,
   defaultDrawingFormat, startup, onSaveStartup, focusUnits,
   showPreviewFeatures,
   hiddenRibbonTabs,
@@ -3200,6 +3203,7 @@ const UnitsModal: React.FC<{
   const da = lang === 'da';
   const [s, setS] = useState<DrawingSettings>({ ...settings });
   const [adaptUnitSizes, setAdaptUnitSizes] = useState(false);
+  const [convertDrawing, setConvertDrawing] = useState(false);
   const [startupDraft, setStartupDraft] = useState(startup);
   const unitsRef = useRef<HTMLSelectElement>(null);
   useEffect(() => {
@@ -3347,7 +3351,7 @@ const UnitsModal: React.FC<{
       onSaveSuppressDefaultAppPrompt(suppressPrompt);
     }
     if (startupDraft && startupDraft !== startup) onSaveStartup?.(startupDraft);
-    onSaveSettings(safeS, adaptUnitSizes ? { adaptSizes: true } : undefined);
+    onSaveSettings(safeS, convertDrawing ? { convertDrawing: true } : adaptUnitSizes ? { adaptSizes: true } : undefined);
   };
 
   return (
@@ -3887,6 +3891,7 @@ const UnitsModal: React.FC<{
                 setS({ ...s, units: nextUnit });
               }
               setAdaptUnitSizes(false);
+              setConvertDrawing(false);
             }}
           >
             <option value="mm">{__tr("Millimeters (mm)")}</option>
@@ -3925,33 +3930,33 @@ const UnitsModal: React.FC<{
                 <strong>{settings.units} → {s.units}</strong> ·{' '}
                 {isEmptyDrawing
                   ? __tr("Empty drawing: dimension style, text height, grid and default lengths will match the new unit.")
-                  : __tr("Changing units does not scale geometry.")}
+                  : __tr("Coordinates stay unchanged unless you convert the whole drawing.")}
               </div>
               {!isEmptyDrawing && (
-                <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
-                  {__tr("Existing coordinates and grid numbers keep their values. Use SCALE to resize geometry")} (×{factorText}).
-                </div>
+                <label className="check-inline" style={{ margin: 0 }}>
+                  <input type="checkbox" data-testid="settings-convert-drawing" checked={convertDrawing}
+                    onChange={(e) => {
+                      setConvertDrawing(e.target.checked);
+                      if (e.target.checked) setAdaptUnitSizes(false);
+                    }} />
+                  <span>{__tr("Convert the whole drawing, including dimensions and tolerances")} (×{factorText})</span>
+                </label>
               )}
+              {hasReferences && <div>{__tr("Only the copies in this drawing change. Reference files stay unchanged.")}</div>}
               {!isEmptyDrawing && (
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                  {hasExistingDims && (
+                  {hasExistingDims && !convertDrawing && (
                     <label className="check-inline" style={{ margin: 0, fontSize: 11 }}>
                       <input
                         type="checkbox"
                         data-testid="settings-adapt-unit-sizes"
                         checked={adaptUnitSizes}
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          setAdaptUnitSizes(checked);
-                          if (checked) {
-                            setS({ ...s, gridSpacing: typical.grid, snapSpacing: typical.snap, precision: unitDefs.precision });
-                          }
-                        }}
+                        onChange={(e) => setAdaptUnitSizes(e.target.checked)}
                       />
-                      <span>{__tr("Match dimension style, text and grid to")} {s.units}</span>
+                      <span>{__tr("Match dimension styles, tolerances, text and grid only (after SCALE)")}</span>
                     </label>
                   )}
-                  {!matchesTypical && !adaptUnitSizes && (
+                  {!matchesTypical && !adaptUnitSizes && !convertDrawing && (
                     <button
                       type="button"
                       className="btn-secondary"

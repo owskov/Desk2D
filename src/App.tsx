@@ -52,7 +52,8 @@ import {
 import { bboxCenter, bboxFromRect, bboxSize, DEG2RAD, isBBoxValid, Point2D } from '@geom/index';
 import {
   acquireInstanceWebLock,
-  adaptDrawingSizesToUnit,
+  hasManualDimensionText,
+  matchUnitNotice,
   allocateUniqueTableHandle,
   applyAppUpdate,
   applyUnitChange,
@@ -6567,7 +6568,15 @@ export const App: React.FC = () => {
   );
 
   const [fileNotice, setFileNotice] = useState<string | null>(null);
-  const unitStyleNoticeRef = useRef<{ notice: string; tabId: string; units: CadUnit } | null>(null);
+  const unitStyleNoticeRef = useRef<{ notice: string; tabId: string; from: CadUnit; units: CadUnit } | null>(null);
+  useEffect(() => {
+    const shown = unitStyleNoticeRef.current;
+    if (shown && fileNotice === shown.notice &&
+        (shown.tabId !== currentTab.tabId || shown.units !== currentTab.doc.settings.units)) {
+      unitStyleNoticeRef.current = null;
+      setFileNotice(null);
+    }
+  }, [fileNotice, currentTab.tabId, currentTab.doc.settings.units]);
   useEffect(() => {
     if (!editNotice) return;
     setFileNotice(editNotice);
@@ -11482,7 +11491,7 @@ export const App: React.FC = () => {
 
   // Settings & Layer updaters
   const updateSettings = useCallback(
-    (patch: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean }) => {
+    (patch: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean; convertDrawing?: boolean }) => {
       let promptUnits: CadUnit | null = null;
       const changedUnit = patch.units !== undefined && patch.units !== doc.settings.units;
       commitDocChange((d) => {
@@ -11499,11 +11508,14 @@ export const App: React.FC = () => {
           { units: targetUnit },
           uiLang,
         );
-        unitStyleNoticeRef.current = { notice: msg, tabId: currentTab.tabId, units: targetUnit };
+        unitStyleNoticeRef.current = { notice: msg, tabId: currentTab.tabId, from: doc.settings.units, units: targetUnit };
         setFileNotice(msg);
       }
+      if (changedUnit && patch.units && hasManualDimensionText(doc)) {
+        appendLogs([trUi('Check manual dimension text. It was left unchanged.', uiLang)]);
+      }
     },
-    [commitDocChange, currentTab.tabId, doc.settings.units, uiLang],
+    [commitDocChange, currentTab.tabId, doc, appendLogs, uiLang],
   );
 
   const updateOsnap = useCallback(
@@ -13868,13 +13880,16 @@ export const App: React.FC = () => {
                           void exportNestSheetsDxf();
                         }}>{nestExportSheetsLabel(uiLang)}</button>
                     )}
-                    {fileNotice === unitStyleNoticeRef.current?.notice && unitStyleNoticeRef.current.tabId === currentTab.tabId && (
+                    {fileNotice === unitStyleNoticeRef.current?.notice && unitStyleNoticeRef.current.tabId === currentTab.tabId &&
+                      unitStyleNoticeRef.current.units === currentTab.doc.settings.units && (
                       <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-adapt-unit-sizes"
                         onClick={() => {
-                          const target = unitStyleNoticeRef.current?.units ?? currentTab.doc.settings.units;
+                          const shown = unitStyleNoticeRef.current;
+                          if (!shown || shown.tabId !== currentTabIdRef.current || shown.units !== liveDocRef.current.settings.units) return;
+                          const target = shown.units;
                           unitStyleNoticeRef.current = null;
                           setFileNotice(null);
-                          commitDocChange((d) => adaptDrawingSizesToUnit(d, target), true);
+                          commitDocChange((d) => matchUnitNotice(d, shown.from, target), true);
                           appendLogs([trFmt('UNITS: Matched dimension style, text height and grid to {units}.', { units: target }, uiLang)]);
                         }}>{trFmt('Match sizes to {units}', { units: unitStyleNoticeRef.current.units }, uiLang)}</button>
                     )}
