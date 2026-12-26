@@ -1445,6 +1445,193 @@ export const CloseAllConfirmDialog: React.FC<CloseAllConfirmDialogProps> = ({
   );
 };
 
+/* ---------- DESKTOP WINDOW CLOSE UNSAVED CONFIRMATION DIALOG ---------- */
+
+export interface WindowCloseConfirmDialogProps {
+  open: boolean;
+  unsavedTabs: ReadonlyArray<FileTabSummary & { readonly beditDirty?: boolean }>;
+  hasDirtyBedit?: boolean;
+  scriptRunning?: boolean;
+  focusNonce?: number;
+  uiLang?: AppLanguage;
+  onStay: () => void;
+  onSaveAndClose: () => void;
+  onDiscardAndClose: () => void;
+}
+
+export const WindowCloseConfirmDialog: React.FC<WindowCloseConfirmDialogProps> = ({
+  open,
+  unsavedTabs,
+  hasDirtyBedit = false,
+  scriptRunning = false,
+  focusNonce = 0,
+  uiLang = 'en',
+  onStay,
+  onSaveAndClose,
+  onDiscardAndClose,
+}) => {
+  const { tr } = useUiI18n();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const stayBtnRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const id = window.setTimeout(() => {
+      stayBtnRef.current?.focus();
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [open, focusNonce]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onStay();
+        return;
+      }
+      if (e.key === 'Tab') {
+        const root = dialogRef.current;
+        if (!root) return;
+        const focusables = Array.from(
+          root.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        ).filter((el) => !el.hasAttribute('hidden') && el.getAttribute('aria-hidden') !== 'true');
+        if (focusables.length === 0) {
+          e.preventDefault();
+          return;
+        }
+        const active = document.activeElement as HTMLElement | null;
+        const idx = active ? focusables.indexOf(active) : -1;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.shiftKey) {
+          const prev = idx <= 0 ? focusables[focusables.length - 1] : focusables[idx - 1];
+          prev.focus();
+        } else {
+          const next = idx < 0 || idx >= focusables.length - 1 ? focusables[0] : focusables[idx + 1];
+          next.focus();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [open, onStay]);
+
+  if (!open) return null;
+
+  const count = unsavedTabs.length;
+  const title =
+    count > 1
+      ? trFmt("Save changes in {v0} drawings before closing?", { v0: count }, uiLang)
+      : count === 1
+        ? tr("Save changes before closing?")
+        : tr("Close Desk2D while a script is running?");
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="presentation"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onStay();
+      }}
+    >
+      <div
+        ref={dialogRef}
+        className="modal-card modal-file-action"
+        data-testid="window-close-confirm-dialog"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="window-close-dialog-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="modal-header">
+          <h3 id="window-close-dialog-title">{title}</h3>
+          <button type="button" className="dock-close" onClick={onStay} aria-label={tr("Close dialog")}>
+            ×
+          </button>
+        </div>
+        <div className="modal-body">
+          {count > 0 && (
+            <>
+              <p className="file-action-summary">
+                {count === 1
+                  ? tr("This drawing has unsaved changes:")
+                  : trFmt("{v0} drawings have unsaved changes:", { v0: count }, uiLang)}
+              </p>
+              <ul className="unsaved-tab-list" data-testid="window-close-unsaved-list">
+                {unsavedTabs.map((t) => (
+                  <li key={t.tabId}>
+                    <strong>{t.displayFileName}</strong>
+                    {t.beditBlockName && (
+                      <span className="unsaved-bedit-badge">
+                        {trFmt("BEDIT: {v0}", { v0: t.beditBlockName }, uiLang)}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {hasDirtyBedit && (
+            <div
+              className="file-action-notice"
+              role="status"
+              data-testid="window-close-bedit-notice"
+              style={count > 0 ? { marginTop: 10 } : undefined}
+            >
+              {tr("Block Editor has unsaved edits. Save or close the block (BSAVE / BCLOSE) before saving and closing.")}
+            </div>
+          )}
+          {scriptRunning && (
+            <div
+              className="file-action-notice"
+              role="status"
+              data-testid="window-close-script-notice"
+              style={count > 0 || hasDirtyBedit ? { marginTop: 10 } : undefined}
+            >
+              {tr("A script is currently running. Closing now will stop it before its result is added.")}
+            </div>
+          )}
+        </div>
+        <div className="modal-footer" style={{ justifyContent: 'space-between' }}>
+          <button
+            ref={stayBtnRef}
+            type="button"
+            className="btn-secondary"
+            data-testid="window-close-stay-btn"
+            onClick={onStay}
+          >
+            {tr("Stay")}
+          </button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              type="button"
+              className="btn-danger"
+              data-testid="window-close-discard-btn"
+              onClick={onDiscardAndClose}
+            >
+              {tr("Close without saving")}
+            </button>
+            {count > 0 && (
+              <button
+                type="button"
+                className="btn-primary"
+                data-testid="window-close-save-btn"
+                onClick={onSaveAndClose}
+              >
+                {count > 1 ? tr("Save All") : tr("Save")}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 /* ---------- RENAME DRAWING DIALOG ---------- */
 
 export interface RenameDrawingDialogProps {

@@ -1082,7 +1082,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                         onRunCommand('TOOLPALETTES');
                       }} />
                     <ToolBtn cmd="WALLOPENING" label="Wall Opening" title="Set a door/window into a wall and cut the opening (click the door; the wall is found automatically)" />
-                    <ToolBtn cmd="ROOMTAG" label="Room Tag" title="Click inside rooms to tag name + area (type a name like Kitchen first)" />
+                    <ToolBtn cmd="ROOMTAG" label="Room Area Tag" title="Click inside rooms to tag name + area (type a name like Kitchen first)" />
                   </div>
                 )}
               </div>

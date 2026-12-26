@@ -198,7 +198,7 @@
         "Använd UCS för att flytta eller rotera arbetskoordinatsystemets origo för snedställda flyglar eller vridna delmontage; klicka på UCS-knappen i statusfältet för att återgå till WCS. UCS Z 30 vrider det 30°, UCS O flyttar origo, UCS P går ett steg tillbaka och UCS W går tillbaka till världen. Det du ritar följer UCS:en, inskrivet eller klickat: rektanglar, polygoner, konstruktionslinjer, snittmönster, text, hänvisningslinjer, block och mönster. DWG- och DXF-filer behåller UCS:en. Skriv * före en punkt (*400,0) för världskoordinater."
       ],
       "tips": [
-        "Ha DYN (F12) aktiverat för att se levande längd- och vinkelvärden bredvid hårkorset."
+        "Behåll DYN (F12) aktiverat för att se löpande längd och vinkel för linjer, eller Bredd och Höjd i ritningens enhet för RECTANG (Tab byter fält och Enter ritar)."
       ]
     },
     "osnap-precision": {
@@ -280,7 +280,7 @@
       "steps": [
         "LINE (L) ritar fristående linjesegment; PLINE (PL) ritar en sammanhängande polylinje med stöd för bågsegment och konstant bredd.",
         "CIRCLE (C) stöder Centrum-Radie, Diameter, 2P, 3P och TTR; ARC (A) ritar trepunkts- eller centrumbaserade cirkelbågar.",
-        "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) och SPLINE skapar slutna profiler och mjuka NURBS-kurvor.",
+        "RECTANG (REC) visar fälten Bredd och Höjd vid markören efter första hörnet (Tab byter fält, Enter ritar, tal utan tecken följer markören och minus bestämmer riktningen); POLYGON (POL), ELLIPSE (EL) och SPLINE skapar slutna profiler och mjuka NURBS-kurvor.",
         "SPLINECV ritar splines genom att placera styrpunkter (kontrollpunkter).",
         "HATCH (H, BH) fyller slutna konturer med standardiserade CAD-mönster (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX m.fl.) och förblir associativ när konturen flyttas. Om du raderar en del av en sammansatt kant eller bara kopierar en del av kanten tillsammans med skrafferingen behåller skrafferingen sin form. Bara den kanten förlorar kopplingen. OOPS återställer kopplingen tillsammans med de raderade delarna.",
         "GRADIENT fyller ytan du klickar i med en mjuk tvåfärgad övertoning (samma ytdetektering som HATCH).",
@@ -523,10 +523,10 @@
       "steps": [
         "Fliken Infoga → Symbolbibliotek (TOOLPALETTES) öppnar en dockad palett som hålls öppen: välj kategori eller sök och klicka sedan på en symbol. Den följer markören med live-förhandsvisning och OSNAP — klicka för att stämpla och fortsätt klicka för fler. Start → Planritning → Dörr / fönster öppnar det direkt på Dörrar och fönster; Vägg (MLINE) i samma grupp ritar väggar som dubbellinje (skriv W för tjockleken).",
         "Under placering trycker du på R för att rotera 90° (Shift+R åt andra hållet) och F för att spegelvända. Klicka på en annan symbol i paletten för att byta utan att avbryta. Enter eller Esc avslutar; ytterligare ett Esc stänger paletten.",
-        "Symboler ritas i verklig storlek och räknas automatiskt om till dina ritningsenheter (en 90 cm dörr blir 900 i en mm-ritning). Varje ruta visar storleken; använd Storlek % för andra mått. Senaste och ★ Favoriter håller dina vanligaste symboler ett klick bort.",
+        "Symboler ritas i verklig storlek och räknas automatiskt om till dina ritningsenheter (en 90 cm dörr blir 900 i en mm-ritning). Varje ruta visar storleken; använd Storlek % för andra mått. Senaste och ★ Favoriter håller dina vanligaste symboler ett klick bort. Ändra väggtjockleken med Bredd (W). Börja eller avsluta en mellanvägg på en annan vägg för att foga ihop dem. Klicka på väggen för att centrera dörren eller fönstret och skapa öppningen. Ctrl+Z ångrar båda stegen. Ändra en av bredderna i paletten. En dörr på 900 mm behöver 980 mm med karm. F speglar på plats. En ny symbol har egen skala och vinkel.",
         "Start → Planritning → Väggöppning (WALLOPENING): klicka på en dörr eller ett fönster placerat på en vägg — väggen hittas automatiskt, dörren centreras i den och en rak öppning skärs ut. På MLINE-väggar följer öppningen dörren vid MOVE och stängs när dörren tas bort. Väggar ritade med LINE/PLINE får ett engångssnitt genom båda sidorna; om flera parallella linjer löper längs dörren klickar du på ena väggsidan och sedan på den andra (parallella vägg-/luftspaltslinjer mellan sidorna skärs också av över öppningen). Rumsetikett mäter till väggsidorna: varje linje som går från vägg till vägg (en mellanvägg eller bänkskivelinje) delar rummet.",
         "DXF- och DWG-export sparar MLINE-öppningar som fast vägggeometri. Behåll en Desk2D .f2d-fil för att bevara kopplingen mellan väggen och dess dörr eller fönster.",
-        "Start → Planritning → Rumsetikett (ROOMTAG): skriv ett rumsnamn och klicka inne i rummet, eller markera först en sluten rumskontur och skriv namnet. Namn och area skalas efter rummet och placeras på lagret A-ROOM. Fortsätt klicka för att märka fler rum. Vid automatisk detektering kan synlig konturgeometri som en ritad pelare minska den uppmätta arean. Dölj lager med möbler och golvmönster för att utesluta dem från detekteringen. För att mäta hela arean inom en sluten kontur markerar du den och väljer Använd konturens area innan du skriver namnet.",
+        "Start → Planritning → Rumsarea och namn (ROOMTAG): skriv ett rumsnamn och klicka inne i rummet, eller markera först en sluten rumskontur och skriv namnet. Namn och area skalas efter rummet och placeras på lagret A-ROOM. Fortsätt klicka för att märka fler rum. Vid automatisk detektering kan synlig konturgeometri som en ritad pelare minska den uppmätta arean. Dölj lager med möbler och golvmönster för att utesluta dem från detekteringen. För att mäta hela arean inom en sluten kontur markerar du den och väljer Använd konturens area innan du skriver namnet.",
         "Anteckna → Anslut ledning (WIRECONNECT): anslutningsstift tänds under markören; klicka på första stiftet och sedan på det andra. En streckad förhandsvisning visar dragningen. Ett stift kan anslutas till flera olika stift. Om två stift redan delar ledning visar verktyget dess nummer och låter dig välja ett annat andra stift. Ledningar får unika nummer (W001 …) som visas i ritningen på lagret E-WIRE. Elsymboler betecknas automatiskt (F1, S1, H1 …).",
         "Anteckna → Ledningslista (WIREREPORT) visar varje ledning i en tabell med beteckningar, låter dig ladda ned CSV eller placerar listan som en tabell i ritningen (klicka där den ska ligga). Numrera om (AUTOWIRENUM) omnumrerar W001… i ritningsordning."
       ],
@@ -820,7 +820,8 @@
       ],
       "steps": [
         "Varje öppet fönster har en egen isolerad autosparplats (säkert för flera flikar och Windows RDS-fleranvändarservrar).",
-        "Små och medelstora ritningar autosparas snabbt till webbläsarlagring; stora ritningar (4 000+ toppnivåobjekt eller 12 000+ blockobjekt) växlar automatiskt till asynkron IndexedDB-autosparning så att skrivning och panorering aldrig hackar.",
+        "Små och medelstora ritningar sparas snabbt i webbläsarens lagring; stora ritningar (4 000+ objekt eller 12 000+ blockobjekt) växlar automatiskt till asynkron IndexedDB-autospara så att ritning och panorering inte hackar. Återställningskopian skrivs också direkt när fönstret tappar fokus, döljs eller vid stängning.",
+        "I den installerade skrivbordsappen frågar Desk2D när du stänger fönstret med osparade ändringar, en öppen blockredigerare eller ett pågående skript: Spara, Stäng utan att spara eller Stanna (Esc stannar kvar). Om inget är osparat stängs fönstret direkt.",
         "Om ett fönster stängs oväntat med osparade ändringar visar startkortet de osparade ritningarna först vid nästa start: klicka på Återställ alla eller Återställ på en rad. Inget raderas om du inte väljer Kassera och bekräftar; knappen i ritningsflikfältet visar listan igen.",
         "Stora ritningar använder ett spatialt 2D BVH-index, stilbatchad Canvas2D-rendering, frustum culling och tvålagers canvasuppdatering så att hovring, snäppning, panorering och zoomning förblir mjuka."
       ],

@@ -1057,6 +1057,8 @@ export interface MLineEntity extends BaseEntity {
   caps: boolean;
   /** Smart wall openings auto-cut by door/window inserts (FR-042) */
   openings?: MLineOpening[];
+  /** Explicit endpoint contacts, stored on both walls. Paths remain editable. */
+  joints?: { branch: string; host: string; end: 0 | 1; segment: number }[];
 }
 
 export interface ImageEntity extends BaseEntity {
@@ -1635,7 +1637,9 @@ export function createDefaultSettings(units: CadUnit = 'mm'): DrawingSettings {
     polygonSides: 6,
     donutInner: isIn ? 0.25 : Number((10 * s).toFixed(4)),
     donutOuter: isIn ? 0.5 : Number((20 * s).toFixed(4)),
-    mlineWidth: isIn ? 0.5 : Number((20 * s).toFixed(4)),
+    // SLOT previously borrowed the initial MLINE width. Keep its own default independent.
+    slotWidth: isIn ? 0.5 : Number((20 * s).toFixed(4)),
+    mlineWidth: isIn ? 6 : isFt ? 0.5 : isCm ? 15 : isM ? 0.15 : 150,
     mlineJustification: 'zero',
     wipeoutFrame: true,
   };

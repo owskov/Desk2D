@@ -249,7 +249,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Use UCS to move or rotate the working coordinate origin for angled wings or rotated sub-assemblies; click the UCS button in the Status Bar to reset to WCS. UCS Z 30 turns it 30°, UCS O moves the origin, UCS P goes back one step and UCS W returns to World. What you draw follows the UCS, typed or clicked: rectangles, polygons, construction lines, hatch patterns, text, leaders, blocks and arrays. DWG and DXF files keep the UCS. Type * before a point (*400,0) for world coordinates.',
     ],
     tips: [
-      'Keep DYN (F12) enabled to see live length and angle readouts next to the crosshair.',
+      'Keep DYN (F12) enabled to see live length and angle readouts for lines, or Width and Height in drawing units for RECTANG (press Tab to switch fields and Enter to draw).',
     ],
     relatedCommands: ['UCS', 'UNITS', 'ID', 'DIST'],
   },
@@ -283,7 +283,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     steps: [
       'LINE (L) draws individual line segments; PLINE (PL) draws a continuous multi-segment polyline supporting arc bulges and constant width.',
       'CIRCLE (C) supports Center-Radius, Diameter, 2P, 3P, and TTR; ARC (A) draws 3-point or center-based circular arcs.',
-      'RECTANG (REC), POLYGON (POL), ELLIPSE (EL), and SPLINE create closed profiles and smooth NURBS curves.',
+      'RECTANG (REC), POLYGON (POL), ELLIPSE (EL), and SPLINE create closed profiles and smooth NURBS curves. In RECTANG, Width and Height fields appear at the cursor after the first corner (Tab switches fields, Enter draws, unsigned values follow the cursor, minus sets the direction).',
       'SPLINECV draws splines by placing control vertices.',
       'HATCH (H, BH) fills closed boundaries with standard CAD patterns (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) and stays associative when boundaries move. If you erase part of a multi-piece boundary or copy only part of it with the hatch, the hatch keeps its shape and only that boundary loses its link. OOPS restores the link with the erased pieces.',
       'GRADIENT fills the area you click inside with a smooth two-colour gradient (same area detection as HATCH).',
@@ -413,10 +413,10 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     steps: [
       'Insert tab -> Symbol Library (TOOLPALETTES) opens a docked palette that stays open: pick a category or search, then click a symbol. It follows the cursor with live preview and OSNAP — click to stamp, keep clicking for more. Home -> Floor Plan -> Door / Window opens it directly on Doors & Windows; Wall (MLINE) in the same group draws walls as a double line (type W for the thickness).',
       'While placing, press R to rotate 90° (Shift+R the other way) and F to flip. Click another symbol in the palette to switch without stopping. Enter or Esc finishes; a second Esc closes the palette.',
-      'Symbols are drawn at real size and converted to your drawing units automatically (a 90 cm door becomes 900 in a mm drawing). Each tile shows the size; use Size % for other sizes. Recent and ★ Favorites keep your common symbols one click away.',
+      'Symbols are drawn at real size and converted to your drawing units automatically (a 90 cm door becomes 900 in a mm drawing). Each tile shows the size; use Size % for other sizes. Recent and ★ Favorites keep your common symbols one click away. Choose Width (W) to change the wall thickness. Start or end a partition on a wall to join them. Click a wall to centre a door or window and cut its opening. Ctrl+Z undoes both. Edit either width in the palette. A 900 mm door needs a 980 mm opening with the frame. F flips in place. Switching symbols resets the scale and angle.',
       'Home -> Floor Plan -> Wall Opening (WALLOPENING): click a door or window placed on a wall — the wall is found automatically, the door is centred in it and a square opening is cut. On MLINE walls the opening follows the door on MOVE and closes when the door is deleted. Walls drawn with LINE/PLINE get a one-time cut of both faces; when several parallel lines run along the door you click the wall face and then the other face (parallel wall/cavity lines between the two faces are cut across the opening too). Room Tag measures to the wall faces: any line drawn from wall to wall (a partition, a worktop line) splits the room.',
       'DXF and DWG exports keep MLINE openings as fixed wall geometry. Keep a Desk2D .f2d project to keep the link between the wall and its door or window.',
-      'Home -> Floor Plan -> Room Tag (ROOMTAG): type a room name and click inside the room, or select a closed room outline first and type its name. The name and area are sized to the room and placed on layer A-ROOM. Keep clicking to tag more rooms. With automatic detection, visible boundary geometry such as a drawn column can reduce the measured area. Hide furniture and floor-pattern layers to exclude their geometry from detection. To measure the full area enclosed by a closed outline, select it and choose Use outline area before typing the name.',
+      'Home -> Floor Plan -> Room Area Tag (ROOMTAG): type a room name and click inside the room, or select a closed room outline first and type its name. The name and area are sized to the room and placed on layer A-ROOM. Keep clicking to tag more rooms. With automatic detection, visible boundary geometry such as a drawn column can reduce the measured area. Hide furniture and floor-pattern layers to exclude their geometry from detection. To measure the full area enclosed by a closed outline, select it and choose Use outline area before typing the name.',
       'Annotate -> Connect Wire (WIRECONNECT): pin ends light up under the cursor; click the first pin, then the second. A dashed preview shows the route. A pin can connect to several different pins. If the two pins already share a wire, the tool shows its number and lets you pick a different second pin. Wires get unique numbers (W001 …) shown on the drawing, on layer E-WIRE. Electrical symbols are designated automatically (F1, S1, H1 …).',
       'Annotate -> Wire List (WIREREPORT) shows every wire in a table with designations, lets you download a CSV, or places the list as a table on the drawing (click where it goes). Renumber (AUTOWIRENUM) renumbers W001… in drawing order.',
     ],
@@ -575,7 +575,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['autosave', 'recovery', 'crash', 'restore', 'indexeddb', 'storage', 'quota', 'performance', 'slow', 'lag', 'fps', 'heavy', 'large', 'rds', 'multi-window'],
     steps: [
       'Every open window has its own isolated autosave slot (safe for multiple tabs and Windows RDS multi-user servers).',
-      'Small and medium drawings autosave rapidly to browser storage; large drawings (4,000+ top-level entities or 12,000+ block entities) automatically switch to asynchronous IndexedDB autosave so typing and panning never stall.',
+      'Small and medium drawings autosave rapidly to browser storage; large drawings (4,000+ top-level entities or 12,000+ block entities) automatically switch to asynchronous IndexedDB autosave so typing and panning never stall. Recovery copies are also written immediately when the window loses focus, is hidden, or when you request to close it.',
+      'In the installed desktop app, closing the window with unsaved changes, an open Block Editor, or a running script asks whether to Save, Close without saving, or Stay (Esc stays). If nothing is unsaved, the window closes right away.',
       'If a window closes unexpectedly with unsaved changes, your next launch shows the unsaved drawings first on the start card: click Restore all, or Restore on one line. Nothing is deleted unless you choose Discard and confirm; the button in the Drawing Tabs bar shows the list again.',
       'Large drawings use a 2D spatial BVH index, style-batched Canvas2D rendering, frustum culling, and dual-layer canvas updates so hovering, snapping, panning, and zooming stay smooth.',
     ],

@@ -326,6 +326,11 @@ import {
   type AcademyView,
   type HelpVideoOpenResult,
   attributeDefaultValues,
+  computeUnsavedCloseState,
+  createWindowCloseController,
+  type UnsavedWindowTab,
+  type WindowCloseController,
+  type WindowClosePromptState,
   blockEntitiesInUcs,
   dialogPointFromWorld,
   dialogPointToWorld,
@@ -529,6 +534,7 @@ import {
   RenameDrawingDialog,
   SaveAsDialog,
   TabActionMenu,
+  WindowCloseConfirmDialog,
 } from './components/FileActionsDialogs';
 import { CadCanvas } from './components/CadCanvas';
 import { CompareResultsPanel, compareSessionOverlay, type CompareSession } from './components/CompareResultsPanel';
@@ -1620,7 +1626,13 @@ export const App: React.FC = () => {
   const [commandLearningHints, setCommandLearningHints] = useState<boolean>(() => readCommandLearningHints());
   // "Comma on the command line" (#252): null until the user has chosen; x,y applies meanwhile.
   const [commandComma, setCommandComma] = useState<TypedCommaMode | null>(() => readCommandCommaMode());
-  const [commaQuestion, setCommaQuestion] = useState<{ raw: string; acceptsPoint: boolean; meta?: CommandPointMeta; fromCursorField: boolean } | null>(null);
+  const [commaQuestion, setCommaQuestion] = useState<{
+    raw: string;
+    acceptsPoint: boolean;
+    meta?: CommandPointMeta;
+    fromCursorField: boolean;
+    onChosen?: (mode: TypedCommaMode) => void;
+  } | null>(null);
   // broek-indtastning-01: a whole number just ended with Space ("6" of "6 3/4"), so a fraction typed next is not
   // used as a second point.
   // An angle step suggests 45+1/2, because 45-1/2 there is 44.5 (vinkel-broek-og-valg-01).
@@ -2234,6 +2246,15 @@ export const App: React.FC = () => {
     unsavedTabs: FileTabSummary[];
     totalToClose: number;
   } | null>(null);
+  const [windowClosePrompt, setWindowClosePrompt] = useState<WindowClosePromptState | null>(null);
+  const allowTauriCloseUnloadRef = useRef(false);
+  const windowCloseControllerRef = useRef<WindowCloseController | null>(null);
+  const writeAutosaveIfNewerRef = useRef<(tabId?: string, immediate?: boolean) => boolean>(() => false);
+  const handleSaveAllRef = useRef<((options?: {
+    onlyDirty?: boolean; preserveRecovery?: boolean; folder?: boolean; closing?: boolean; except?: string;
+  }) => Promise<boolean>) | null>(null);
+  const defaultDrawingFormatRef = useRef(defaultDrawingFormat);
+  defaultDrawingFormatRef.current = defaultDrawingFormat;
   const [tabMenuState, setTabMenuState] = useState<{
     open: boolean;
     position: { x: number; y: number } | null;
@@ -3024,8 +3045,11 @@ export const App: React.FC = () => {
   // Warn on browser unload when any drawing (or active BEDIT session) has unsaved edits, or a long script is running
   // (its result is not in the drawing yet, so closing would lose it: same question as for unsaved work).
   const [scriptRunActive, setScriptRunActive] = useState(false);
+  const scriptRunActiveRef = useRef(false);
+  scriptRunActiveRef.current = scriptRunActive;
   useEffect(() => {
     const anyDirty = tabs.some((t) => t.dirty || Boolean(t.beditSession?.dirty)) || scriptRunActive;
+    const anyUnsavedForWindowClose = anyDirty || tabs.some((t) => Boolean(t.beditSession));
     const anyUserDrawingOpen = tabs.some(
       (t) => t.dirty || t.doc.entities.length > 0 || Boolean(t.sourceFileName) || Boolean(t.beditSession),
     );
@@ -3037,8 +3061,14 @@ export const App: React.FC = () => {
       hasUnsavedWork: anyDirty || (appUpdate.bundleKind === 'msix' && tabs.some(t => t.beditSession)),
       hasUserDrawingOpen: anyUserDrawingOpen,
     });
+    const tauriInvoke = getTauriInvoke();
+    if (tauriInvoke) {
+      if (anyUnsavedForWindowClose) allowTauriCloseUnloadRef.current = false;
+      void tauriInvoke('set_window_close_dirty', { dirty: anyUnsavedForWindowClose }).catch(() => {});
+    }
     if (!anyDirty) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (allowTauriCloseUnloadRef.current) return;
       e.preventDefault();
       e.returnValue = '';
     };
@@ -3252,12 +3282,181 @@ export const App: React.FC = () => {
       const current = getAppUpdateState();
       if (current.updateSource !== 'store' || current.mode !== 'auto' || !current.installOnExitArmed) return;
       void applyAppUpdate({ storeOnClose: true }).then(result => {
-        if (!result.ok) openModal('update');
+        if (!result.ok) {
+          openModal('update');
+        } else if (result.action === 'noop') {
+          allowTauriCloseUnloadRef.current = true;
+          void getTauriInvoke()?.('confirm_window_close', { seq: 0 }).catch(() => {});
+        }
       });
     };
     window.addEventListener('desk2d-store-close', onStoreClose);
     return () => window.removeEventListener('desk2d-store-close', onStoreClose);
   }, [openModal]);
+
+  const openModalRef = useRef(openModal);
+  openModalRef.current = openModal;
+
+  useEffect(() => {
+    const buildWindowTabList = (): UnsavedWindowTab[] => {
+      const fmt = defaultDrawingFormatRef.current;
+      return tabsRef.current.map((t, index) => ({
+        tabId: t.tabId,
+        index,
+        docName: t.doc.name,
+        displayFileName: t.sourceFileName ?? formatDrawingFileName(t.doc.name, fmt),
+        entityCount: (t.beditSession ? t.beditSession.savedDoc : t.doc).entities.length,
+        layoutCount: Math.max(1, (t.beditSession ? t.beditSession.savedDoc : t.doc).layouts?.length ?? 1),
+        dirty: Boolean(t.dirty || t.beditSession?.dirty),
+        beditBlockName: t.beditSession?.blockName ?? null,
+        beditDirty: Boolean(t.beditSession?.dirty),
+      }));
+    };
+
+    const controller = createWindowCloseController({
+      invoke: (cmd, args) => {
+        const inv = getTauriInvoke();
+        return inv ? inv(cmd, args) : Promise.resolve(undefined);
+      },
+      getState: () => computeUnsavedCloseState(buildWindowTabList(), scriptRunActiveRef.current),
+      flushRecoveryCopy: () => {
+        writeAutosaveIfNewerRef.current(undefined, true);
+      },
+      clearRecoveryCopy: () => {
+        releaseInstanceAutosave(instanceIdRef.current);
+        void deleteLargeAutosaveIdb(instanceIdRef.current);
+      },
+      openPrompt: (prompt) => {
+        setWindowClosePrompt(prompt);
+      },
+      closePrompt: () => {
+        setWindowClosePrompt(null);
+      },
+      focusPrompt: () => {
+        setWindowClosePrompt((prev) => (prev ? { ...prev, focusNonce: prev.focusNonce + 1 } : prev));
+      },
+      saveBeforeClose: async () => {
+        const lang = editLangRef.current;
+        const before = tabsRef.current;
+        const dirtyBeditTab = before.find((t) => Boolean(t.beditSession?.dirty));
+        if (dirtyBeditTab?.beditSession) {
+          const msg = trFmt(
+            "Block Editor ({v0}) has unsaved edits. Save or close the block (BSAVE / BCLOSE) before saving and closing.",
+            { v0: dirtyBeditTab.beditSession.blockName },
+            lang,
+          );
+          setFileNotice(msg);
+          appendLogs([msg]);
+          return false;
+        }
+        const unsavedTargets = before.filter((t) => t.dirty || Boolean(t.beditSession));
+        if (unsavedTargets.length === 0) {
+          return !scriptRunActiveRef.current;
+        }
+        if (unsavedTargets.length === 1) {
+          const target = unsavedTargets[0];
+          if (!target.dirty && target.beditSession && !target.beditSession.dirty) {
+            // Open Block Editor with no unsaved edits: close BEDIT cleanly so the window can close.
+            const nextTabs = tabsRef.current.map((t) =>
+              t.tabId === target.tabId && t.beditSession && !t.beditSession.dirty
+                ? { ...t, doc: t.beditSession.savedDoc, beditSession: null }
+                : t,
+            );
+            tabsRef.current = nextTabs;
+            setTabs(nextTabs);
+            return true;
+          }
+          const saveProject = saveProjectRef.current;
+          if (!saveProject) return false;
+          const saved = await saveProject(undefined, false, undefined, target, true, true);
+          if (!saved) return false;
+          if (target.beditSession && !target.beditSession.dirty) {
+            const nextTabs = tabsRef.current.map((t) =>
+              t.tabId === target.tabId && t.beditSession && !t.beditSession.dirty
+                ? { ...t, doc: t.beditSession.savedDoc, beditSession: null }
+                : t,
+            );
+            tabsRef.current = nextTabs;
+            setTabs(nextTabs);
+          }
+          if (!canCloseSavedTabs(tabsRef.current, [target])) {
+            setFileNotice(trBi("The tab changed. Review it before closing.", "Fanen er ændret. Kontrollér tegningen inden lukning.", lang));
+            return false;
+          }
+          return true;
+        }
+        const saveAll = handleSaveAllRef.current;
+        if (!saveAll) return false;
+        const saved = await saveAll({ onlyDirty: true, closing: true });
+        if (!saved) return false;
+        const cleanBeditIds = new Set(
+          tabsRef.current.filter((t) => t.beditSession && !t.beditSession.dirty).map((t) => t.tabId),
+        );
+        if (cleanBeditIds.size > 0) {
+          const nextTabs = tabsRef.current.map((t) =>
+            cleanBeditIds.has(t.tabId) && t.beditSession && !t.beditSession.dirty
+              ? { ...t, doc: t.beditSession.savedDoc, beditSession: null }
+              : t,
+          );
+          tabsRef.current = nextTabs;
+          setTabs(nextTabs);
+        }
+        if (!canCloseSavedTabs(tabsRef.current, before, true)) {
+          setFileNotice(trBi("Tabs changed while saving. Review them before closing.", "Fanerne blev ændret. Kontrollér dem inden lukning.", lang));
+          return false;
+        }
+        return true;
+      },
+      canDiscardPrompt: (prompt) => discardMatchesQuestion(prompt.unsavedTabs, tabsRef.current),
+      onTabsChangedWhileOpen: () => {
+        const lang = editLangRef.current;
+        const msg = trBi(
+          "Tabs changed while this question was open. Nothing was closed.",
+          "Fanerne blev ændret, mens spørgsmålet var åbent. Intet er lukket.",
+          lang,
+        );
+        setFileNotice(msg);
+        appendLogs([msg]);
+      },
+      tryStoreUpdateOnClose: async () => {
+        const current = getAppUpdateState();
+        if (
+          current.updateSource !== 'store' ||
+          current.mode !== 'auto' ||
+          !current.installOnExitArmed ||
+          current.status !== 'ready-to-restart'
+        ) {
+          return 'none';
+        }
+        setAppUpdateSafetyContext({ hasUnsavedWork: false, hasUserDrawingOpen: true });
+        const result = await applyAppUpdate({ storeOnClose: true });
+        if (result.ok && result.action === 'submitted') return 'submitted';
+        if (result.ok && result.action === 'noop') return 'noop';
+        return 'blocked';
+      },
+      onStoreUpdateBlocked: () => {
+        openModalRef.current('update');
+      },
+      onAllowBrowserBeforeUnload: (allow) => {
+        allowTauriCloseUnloadRef.current = allow;
+      },
+    });
+    windowCloseControllerRef.current = controller;
+
+    const onCloseRequested = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ seq?: number; focusOnly?: boolean }>).detail;
+      const seq = typeof detail?.seq === 'number' ? detail.seq : 0;
+      const focusOnly = Boolean(detail?.focusOnly);
+      void controller.handleCloseRequested(seq, focusOnly);
+    };
+    window.addEventListener('desk2d:close-requested', onCloseRequested);
+    return () => {
+      window.removeEventListener('desk2d:close-requested', onCloseRequested);
+      if (windowCloseControllerRef.current === controller) {
+        windowCloseControllerRef.current = null;
+      }
+    };
+  }, [appendLogs]);
 
   const commitSeqRef = useRef(0);
   // Edit warnings that are also shown on screen (wires removed with their symbol), in the current UI language.
@@ -4058,8 +4257,8 @@ export const App: React.FC = () => {
       const cur = activeCommandRef.current;
       setPlacingSymbol({ key: blockKey, label: displayName, sourceName: block.name });
       if (cur?.name === 'PLACEBLOCK') {
-        // Palette stays open: switch symbol without leaving placement (rotation/flip carry over)
-        setActiveCommand({ ...switchPlaceBlockSymbol(cur, blockKey, scale, pendingDef), fromSymbolLibrary: true });
+        // Palette stays open: switch symbol without leaving placement (each new symbol starts at its own angle)
+        setActiveCommand({ ...switchPlaceBlockSymbol(cur, blockKey, scale, pendingDef, rotDeg), fromSymbolLibrary: true });
         appendLogs([`SYMBOLS: Now placing "${displayName}" — keep clicking on the canvas (R rotate 90° · F flip · Esc/Enter done).`]);
         return;
       }
@@ -4106,7 +4305,7 @@ export const App: React.FC = () => {
         setPlacingSymbol({ key: prep.rootName, label: entry.name, sourceName: entry.name });
         const cur = activeCommandRef.current;
         if (cur?.name === 'PLACEBLOCK') {
-          setActiveCommand({ ...switchPlaceBlockSymbol(cur, prep.rootName, scaleX, pendingDef), ...extras });
+          setActiveCommand({ ...switchPlaceBlockSymbol(cur, prep.rootName, scaleX, pendingDef, rotDeg, scaleY), ...extras });
           appendLogs([`SYMBOLS: Now placing "${entry.name}" — keep clicking on the canvas (R rotate 90° · F flip · Esc/Enter done).`]);
           return;
         }
@@ -5337,7 +5536,7 @@ export const App: React.FC = () => {
     tab.saveOrigin?.foreignDwg && !foreignDwgTold.current.has(tab.tabId) ? foreignDwgNote(tab.saveOrigin.foreignDwg, uiLang) : '',
   [uiLang]);
   const saveProjectRef = useRef<((overrideDoc?: CadDocument, keepDirty?: boolean, forceFormat?: DefaultDrawingFormat,
-    target?: DocTabState) => Promise<boolean>) | null>(null);
+    target?: DocTabState, closing?: boolean, interactive?: boolean) => Promise<boolean>) | null>(null);
   /**
    * The first interactive save of a drawing as DWG that would lose editable content asks first: save as DWG, also
    * save a .f2d (recommended), or cancel. Never when only DWG's palette changes colors, and never for the command
@@ -5430,7 +5629,17 @@ export const App: React.FC = () => {
       }
       return runSave(async () => {
       const snapshotBedit = target.beditSession;
-      if (closing && (target.beditSession?.dirty || !tabsRef.current.some(t => t.tabId === target.tabId && t.editRevision === target.editRevision))) {
+      if (closing && target.beditSession?.dirty) {
+        const msg = trFmt(
+          "Block Editor ({v0}) has unsaved edits. Save or close the block (BSAVE / BCLOSE) before saving and closing.",
+          { v0: target.beditSession.blockName },
+          uiLang,
+        );
+        setFileNotice(msg);
+        appendLogs([msg]);
+        return false;
+      }
+      if (closing && !tabsRef.current.some(t => t.tabId === target.tabId && t.editRevision === target.editRevision)) {
         setFileNotice(trBi("The tab changed. Review it before closing.", "Fanen er ændret. Kontrollér tegningen inden lukning.", uiLang));
         return false;
       }
@@ -6427,6 +6636,7 @@ export const App: React.FC = () => {
       return false;
     }
   }), [runSave, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, confirmArrayCopy, askDwgLossFiles, saveF2dAfter, renewActivation]);
+  handleSaveAllRef.current = handleSaveAll;
 
   const handleSaveAllToFolder = useCallback(() => handleSaveAll({ folder: true }), [handleSaveAll]);
 
@@ -9269,6 +9479,38 @@ export const App: React.FC = () => {
     },
     [appendLogs, uiLang],
   );
+  const appendCommaRefusalLog = useCallback(
+    (typed: string, reason?: 'separator-number-only' | 'separator-invalid-coord') => {
+      const hints = suggestCommaHintExamples(typed);
+      if (reason === 'separator-number-only') {
+        appendLogs([
+          trFmt(
+            'Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.',
+            { v0: typed, v1: hints.number },
+            uiLang,
+          ),
+        ]);
+      } else if (reason === 'separator-invalid-coord') {
+        appendLogs([
+          trFmt(
+            '{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).',
+            { v0: typed, v1: hints.dotCoord, v2: hints.semicolon },
+            uiLang,
+          ),
+        ]);
+      } else {
+        // 100,100, @10,5 or 95,5, 52,25 → show it with the semicolon; a longer comma list gets the plain example.
+        appendLogs([
+          trFmt(
+            'With the decimal mark, {v0} is not used. For a point, type {v1} with a semicolon between x and y. @ and < work too, e.g. @10,5<45.',
+            { v0: typed, v1: hints.semicolon },
+            uiLang,
+          ),
+        ]);
+      }
+    },
+    [appendLogs, uiLang],
+  );
   const submitTypedInput = useCallback(
     (rawInput: string, inputMeta: CommandPointMeta | undefined, fromCursorField: boolean, chosen?: TypedCommaMode) => {
       const typed = rawInput.trim();
@@ -9306,33 +9548,7 @@ export const App: React.FC = () => {
         if (activeCommand.name === 'LENGTHEN') {
           setActiveCommand((cur) => (cur ? invalidateLengthenState(cur) : cur));
         }
-        const hints = suggestCommaHintExamples(typed);
-        if (decision.reason === 'separator-number-only') {
-          appendLogs([
-            trFmt(
-              'Desk2D expects one number here, not {v0}. Type a number with a dot (e.g. {v1}), or choose Decimal mark in Settings.',
-              { v0: typed, v1: hints.number },
-              uiLang,
-            ),
-          ]);
-        } else if (decision.reason === 'separator-invalid-coord') {
-          appendLogs([
-            trFmt(
-              '{v0} is not a valid coordinate. Use a dot for decimals ({v1}) or a semicolon between x and y ({v2}).',
-              { v0: typed, v1: hints.dotCoord, v2: hints.semicolon },
-              uiLang,
-            ),
-          ]);
-        } else {
-          // 100,100, @10,5 or 95,5, 52,25 → show it with the semicolon; a longer comma list gets the plain example.
-          appendLogs([
-            trFmt(
-              'With the decimal mark, {v0} is not used. For a point, type {v1} with a semicolon between x and y. @ and < work too, e.g. @10,5<45.',
-              { v0: typed, v1: hints.semicolon },
-              uiLang,
-            ),
-          ]);
-        }
+        appendCommaRefusalLog(typed, decision.reason);
         cliActions.current?.restore(typed);
         return;
       }
@@ -9347,7 +9563,7 @@ export const App: React.FC = () => {
       noteCommaReadings(dry, expectsNumber || fromCursorField);
       withTypedCommaMode(decision.mode, () => handleCliSubmit(rawInput, inputMeta));
     },
-    [activeCommand, commandComma, handleCliSubmit, doc, currentTab.tabId, noteCommaReadings, uiLang],
+    [activeCommand, commandComma, handleCliSubmit, doc, currentTab.tabId, noteCommaReadings, appendCommaRefusalLog, uiLang],
   );
   const handleTypedCliSubmit = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta, origin?: CommandBarSubmitOrigin) => {
@@ -9382,11 +9598,33 @@ export const App: React.FC = () => {
     },
     [submitTypedInput],
   );
+  const handleCursorCommaAsk = useCallback(
+    (sampleRaw: string, acceptsPoint: boolean, onChosen: (mode: TypedCommaMode) => void) => {
+      setCommaQuestion({ raw: sampleRaw, acceptsPoint, fromCursorField: true, onChosen });
+    },
+    [],
+  );
+  const handleCursorCommaLog = useCallback(
+    (readings: readonly CommaReading[]) => {
+      noteCommaReadings(readings, true);
+    },
+    [noteCommaReadings],
+  );
+  const handleCursorCommaRefuse = useCallback(
+    (raw: string, reason?: 'separator-number-only' | 'separator-invalid-coord') => {
+      appendCommaRefusalLog(raw, reason);
+    },
+    [appendCommaRefusalLog],
+  );
   const handleCommaChoice = useCallback(
     (mode: TypedCommaMode) => {
       const q = commaQuestion;
       setCommaQuestion(null);
       handleUpdateCommandComma(mode);
+      if (q?.onChosen) {
+        q.onChosen(mode);
+        return;
+      }
       cliInputRef.current?.focus({ preventScroll: true });
       if (q) submitTypedInput(q.raw, q.meta, q.fromCursorField, mode);
     },
@@ -9395,7 +9633,7 @@ export const App: React.FC = () => {
   const handleCommaQuestionCancel = useCallback(() => {
     const q = commaQuestion;
     setCommaQuestion(null);
-    if (q) cliActions.current?.restore(q.raw);
+    if (q && !q.onChosen) cliActions.current?.restore(q.raw);
   }, [commaQuestion]);
 
   /** Values typed in the value box of the copy just placed, not yet confirmed with Enter (insert-feltvaerdier-01). */
@@ -9582,6 +9820,10 @@ export const App: React.FC = () => {
     setCancelToken((n) => n + 1);
     clearCliHint();
     clearRibbonHighlight();
+    if (windowClosePrompt) {
+      void windowCloseControllerRef.current?.handleStay();
+      return;
+    }
     if (closeConfirmState) {
       setCloseConfirmState(null);
       return;
@@ -9665,12 +9907,12 @@ export const App: React.FC = () => {
     }
     // The file card is not closed by an Esc meant for the drawing (bank-f-047 N2): it has its own Close, and Esc
     // works when the focus is on the card.
-  }, [closeConfirmState, dialog, activeCommand, suspendedStack, doc, applyActionResult, toolPanel?.id, closeToolPanel, selectedIds, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, endUxPick, commitDocChange, toggleAcademyCollapsed]);
+  }, [windowClosePrompt, closeConfirmState, dialog, activeCommand, suspendedStack, doc, applyActionResult, toolPanel?.id, closeToolPanel, selectedIds, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, endUxPick, commitDocChange, toggleAcademyCollapsed]);
 
   // Esc (key, also from the command line): after the first FILLET/CHAMFER pick it only undoes that pick, and the
   // next Esc leaves the tool (bank-f-049 #5). The ✕ on the instruction still ends the command at once.
   const handleEscapeKey = useCallback(() => {
-    const dialogFirst = closeConfirmState || (dialog && !((dialog === 'parameters' || dialog === 'constraints') && activeCommand));
+    const dialogFirst = windowClosePrompt || closeConfirmState || (dialog && !((dialog === 'parameters' || dialog === 'constraints') && activeCommand));
     const back = !dialogFirst && suspendedStack.length === 0 ? escapeFirstPick(activeCommand, doc) : null;
     if (!back) {
       handleCancel();
@@ -9681,7 +9923,7 @@ export const App: React.FC = () => {
     clearRibbonHighlight();
     setActiveCommand(back);
     if (back.notice) appendLogs([back.notice]);
-  }, [closeConfirmState, dialog, activeCommand, suspendedStack.length, doc, handleCancel, appendLogs]);
+  }, [windowClosePrompt, closeConfirmState, dialog, activeCommand, suspendedStack.length, doc, handleCancel, appendLogs]);
 
   const handleEraseSelected = useCallback(() => {
     if (activeCommand || selectedIds.size === 0) return;
@@ -10976,6 +11218,7 @@ export const App: React.FC = () => {
     },
     [appendLogs, buildWindowAutosavePayload],
   );
+  writeAutosaveIfNewerRef.current = writeAutosaveIfNewer;
 
   // Flush any pending autosave (including awaiting IndexedDB for heavy drawings) right before an update install/restart.
   flushAutosaveBeforeUpdateRef.current = async () => {
@@ -11048,8 +11291,22 @@ export const App: React.FC = () => {
 
     const onVisChange = () => {
       heartbeatInstance(instanceIdRef.current);
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'hidden') {
+        if (anyDirtyRef.current) {
+          writeAutosaveIfNewer(undefined, true);
+        }
+      } else if (document.visibilityState === 'visible') {
         void refreshRecoveryQueue();
+      }
+    };
+    const onBlurFlush = () => {
+      if (anyDirtyRef.current) {
+        writeAutosaveIfNewer(undefined, true);
+      }
+    };
+    const onNativeFlushAutosave = () => {
+      if (anyDirtyRef.current) {
+        writeAutosaveIfNewer(undefined, true);
       }
     };
     const onStorage = (ev: StorageEvent) => {
@@ -11116,6 +11373,8 @@ export const App: React.FC = () => {
     window.addEventListener('pagehide', onPageHide);
     window.addEventListener('pageshow', onPageShow);
     window.addEventListener('storage', onStorage);
+    window.addEventListener('blur', onBlurFlush);
+    window.addEventListener('desk2d:flush-autosave', onNativeFlushAutosave);
     document.addEventListener('visibilitychange', onVisChange);
     return () => {
       window.clearTimeout(postGraceTimer);
@@ -11127,6 +11386,8 @@ export const App: React.FC = () => {
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('pageshow', onPageShow);
       window.removeEventListener('storage', onStorage);
+      window.removeEventListener('blur', onBlurFlush);
+      window.removeEventListener('desk2d:flush-autosave', onNativeFlushAutosave);
       document.removeEventListener('visibilitychange', onVisChange);
       releaseWebLock();
       try {
@@ -11152,7 +11413,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     const leavingTabId = currentTab.tabId;
     return () => {
-      writeAutosaveIfNewer(leavingTabId);
+      writeAutosaveIfNewer(leavingTabId, true);
     };
   }, [currentTab.tabId, writeAutosaveIfNewer]);
 
@@ -11556,9 +11817,12 @@ export const App: React.FC = () => {
       // Always intercept Ctrl+N / Cmd+N and Ctrl+W / Cmd+W before modal/input guards so standalone App windows
       // (--app / PWA / Tauri) open/close drawing tabs instead of spawning or closing browser windows!
       if (e.defaultPrevented) return;
-      if (confirmRequest || downloadQuestion || closeConfirmState || commaQuestion) {
+      if (confirmRequest || downloadQuestion || closeConfirmState || windowClosePrompt || commaQuestion) {
         if ((e.ctrlKey || e.metaKey) && ['n', 'w', 's'].includes(k)) e.preventDefault();
-        if (closeConfirmState && e.key === 'Escape') {
+        if (windowClosePrompt && e.key === 'Escape') {
+          e.preventDefault();
+          void windowCloseControllerRef.current?.handleStay();
+        } else if (closeConfirmState && e.key === 'Escape') {
           e.preventDefault();
           setCloseConfirmState(null);
         }
@@ -11978,6 +12242,7 @@ export const App: React.FC = () => {
       document.removeEventListener('focusin', onPanelFocus, true);
     };
   }, [
+    windowClosePrompt,
     closeConfirmState,
     confirmRequest,
     downloadQuestion,
@@ -12281,7 +12546,7 @@ export const App: React.FC = () => {
           activeCommand: activeCommand
             ? { name: activeCommand.name, step: activeCommand.step, prompt: activeCommand.prompt, mode: activeCommand.mode }
             : null,
-          openModal: dialog ?? (closeConfirmState ? 'closeConfirm' : confirmRequest ? 'confirm' : null),
+          openModal: dialog ?? (windowClosePrompt ? 'windowCloseConfirm' : closeConfirmState ? 'closeConfirm' : confirmRequest ? 'confirm' : null),
           openToolPanel: toolPanel?.id ?? null,
           dirty: currentTab.dirty,
           undoDepth: currentTab.beditSession
@@ -13066,7 +13331,7 @@ export const App: React.FC = () => {
           selectedIds={selectedIds}
           activeCommand={activeCommand}
           theme={theme}
-          modalOpen={Boolean((dialog && dialog !== 'parameters' && dialog !== 'constraints') || confirmRequest || downloadQuestion || closeConfirmState || commaQuestion)}
+          modalOpen={Boolean((dialog && dialog !== 'parameters' && dialog !== 'constraints') || confirmRequest || downloadQuestion || closeConfirmState || windowClosePrompt || commaQuestion)}
           keepDrawingWhole={fileCardShown}
           quickMeasureActive={quickMeasureActive}
           compareOverlay={currentTab.compareOverlay}
@@ -13190,6 +13455,10 @@ export const App: React.FC = () => {
           onPowerTrim={handlePowerTrim}
           onCommandStroke={handleCanvasStroke}
           onCommandInput={handleTypedCanvasInput}
+          commaMode={commandComma}
+          onCursorCommaAsk={handleCursorCommaAsk}
+          onCursorCommaLog={handleCursorCommaLog}
+          onCursorCommaRefuse={handleCursorCommaRefuse}
          
           onFinishOrRepeat={() => handleCliSubmit('')}
           onCancelCommand={handleCancel}
@@ -13367,6 +13636,7 @@ export const App: React.FC = () => {
                     count: activeCommand.step ?? 0,
                     rotDeg: activeCommand.numbers?.[2] ?? 0,
                     flipped: (activeCommand.numbers?.[0] ?? 1) < 0,
+                    scale: Math.abs(activeCommand.numbers?.[0] ?? 1),
                   }
                 : null
             }
@@ -13759,6 +14029,7 @@ export const App: React.FC = () => {
 
       {/* Interactive Command Line */}
       <CommandBar
+        units={doc.settings.units}
         actionsRef={cliActions}
         onRotationDraft={setRotationDraft}
         logs={logs}
@@ -15189,6 +15460,23 @@ export const App: React.FC = () => {
           } else {
             executeCloseAllTabs();
           }
+        }}
+      />
+      <WindowCloseConfirmDialog
+        open={windowClosePrompt !== null}
+        unsavedTabs={windowClosePrompt?.unsavedTabs ?? []}
+        hasDirtyBedit={windowClosePrompt?.hasDirtyBedit ?? false}
+        scriptRunning={windowClosePrompt?.scriptRunning ?? false}
+        focusNonce={windowClosePrompt?.focusNonce ?? 0}
+        uiLang={uiLang}
+        onStay={() => {
+          void windowCloseControllerRef.current?.handleStay();
+        }}
+        onSaveAndClose={() => {
+          void windowCloseControllerRef.current?.handleSaveAndClose();
+        }}
+        onDiscardAndClose={() => {
+          void windowCloseControllerRef.current?.handleDiscardAndClose();
         }}
       />
       <RenameDrawingDialog

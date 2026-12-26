@@ -763,7 +763,7 @@ export async function runCadWorkflowsSuite({
         let doc = await getActiveDoc(page);
         const lines = doc.entities.filter((e) => e.type === 'line');
         const jambs = lines.filter((l) => Math.abs(l.p1.x - l.p2.x) < 1e-6 && Math.abs(Math.abs(l.p1.y - l.p2.y) - 150) < 1e-6);
-        assert(jambs.length === 10, `Expected 10 square jamb lines for 5 door openings, got ${jambs.length} (${lines.length} lines)`);
+        assert(jambs.length === 16, `Expected 16 square jamb lines for 5 door and 3 window openings, got ${jambs.length} (${lines.length} lines)`);
         for (const d of byBlock('DOOR')) {
           const now = doc.entities.find((e) => e.id === d.id);
           assert(Math.abs(now.position.y - 75) < 1e-6, `Door not centred in the wall: x=${now.position.x} y=${now.position.y}`);

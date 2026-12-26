@@ -34,7 +34,7 @@ import {
   computeDimensionTextPos,
   dimensionLinePieces,
   computeDimensionTicks,
-  computeMLineOutlineSegments,
+  wallSegments,
   documentBBox,
   DocumentSceneIndex,
   effectiveMTextWidth,
@@ -3451,9 +3451,9 @@ function drawEntity(
 
     case 'mline': {
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
-      if (entity.openings && entity.openings.length > 0) {
+      if (entity.joints?.length || entity.openings?.length) {
         // FR-042: True geometric wall-opening split with jamb caps (zero background-color mismatch!)
-        const splitSegs = computeMLineOutlineSegments(entity);
+        const splitSegs = wallSegments(entity, doc);
         ctx.beginPath();
         for (const [p1, p2] of splitSegs) {
           const a = toScreen(p1);
@@ -3478,7 +3478,7 @@ function drawEntity(
         drawLoop(left);
         drawLoop(right);
       }
-      if (!entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
+      if (!entity.joints?.length && !entity.openings?.length && !entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
         const a0 = toScreen(left[0]), b0 = toScreen(right[0]);
         const a1 = toScreen(left[left.length - 1]), b1 = toScreen(right[right.length - 1]);
         ctx.beginPath();
