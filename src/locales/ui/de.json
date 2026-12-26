@@ -6701,6 +6701,7 @@
   "update.dialog.errorCheckTitle": "Update-Prüfung fehlgeschlagen",
   "update.dialog.errorDownloadTitle": "Update-Download fehlgeschlagen",
   "update.dialog.errorInstallTitle": "Update-Installation fehlgeschlagen",
+  "update.dialog.errorInstallationType": "Die Installationsart von Desk2D konnte nicht ermittelt werden. Speichern Sie Ihre Arbeit, starten Sie Desk2D neu und versuchen Sie es erneut.",
   "update.dialog.errorInstanceProbe": "Konnte nicht prüfen, ob weitere Desk2D-Fenster laufen. Schließen Sie alle anderen Desk2D-Fenster oder nutzen Sie den Download-Link der Website.",
   "update.dialog.errorMultiInstance": "Schließen Sie vor der Installation alle anderen offenen Desk2D-Fenster oder KI-/MCP-Hintergrundsitzungen und klicken Sie dann auf „Fenster erneut prüfen“.",
   "update.dialog.errorOffline": "Update-Server nicht erreichbar (offline oder in dieser Umgebung nicht verfügbar).",

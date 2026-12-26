@@ -6701,6 +6701,7 @@
   "update.dialog.errorCheckTitle": "Kunne ikke se etter oppdateringer",
   "update.dialog.errorDownloadTitle": "Nedlasting av oppdatering mislyktes",
   "update.dialog.errorInstallTitle": "Installasjon av oppdatering mislyktes",
+  "update.dialog.errorInstallationType": "Kunne ikke finne ut hvordan Desk2D ble installert. Lagre arbeidet, start Desk2D på nytt og prøv igjen.",
   "update.dialog.errorInstanceProbe": "Kunne ikke bekrefte om andre Desk2D-vinduer kjører. Lukk eventuelle andre Desk2D-vinduer eller bruk nedlastingslenken på nettstedet.",
   "update.dialog.errorMultiInstance": "Lukk alle andre åpne Desk2D-vinduer eller AI/MCP-bakgrunnsøkter før installasjon, og klikk deretter \"Sjekk vinduer på nytt\".",
   "update.dialog.errorOffline": "Fikk ikke kontakt med oppdateringsserveren (frakoblet eller utilgjengelig i dette miljøet).",

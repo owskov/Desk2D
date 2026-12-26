@@ -6691,6 +6691,7 @@
   "update.dialog.errorCheckTitle": "Güncellemeler denetlenemedi",
   "update.dialog.errorDownloadTitle": "Güncelleme indirilemedi",
   "update.dialog.errorInstallTitle": "Güncelleme yüklenemedi",
+  "update.dialog.errorInstallationType": "Desk2D uygulamasının nasıl yüklendiği belirlenemedi. Çalışmanızı kaydedin, Desk2D uygulamasını yeniden başlatıp tekrar deneyin.",
   "update.dialog.errorInstanceProbe": "Başka Desk2D pencerelerinin çalışıp çalışmadığı doğrulanamadı. Diğer tüm Desk2D pencerelerini kapatın veya web sitesindeki indirme bağlantısını kullanın.",
   "update.dialog.errorMultiInstance": "Yüklemeden önce diğer tüm açık Desk2D pencerelerini veya arka plandaki YZ/MCP oturumlarını kapatın, ardından \"Pencereleri yeniden denetle\" düğmesine tıklayın.",
   "update.dialog.errorOffline": "Güncelleme sunucusuna ulaşılamadı (çevrimdışı veya bu ortamda kullanılamıyor).",

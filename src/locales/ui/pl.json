@@ -6701,6 +6701,7 @@
   "update.dialog.errorCheckTitle": "Nie udało się sprawdzić aktualizacji",
   "update.dialog.errorDownloadTitle": "Pobieranie aktualizacji nie powiodło się",
   "update.dialog.errorInstallTitle": "Instalacja aktualizacji nie powiodła się",
+  "update.dialog.errorInstallationType": "Nie udało się ustalić sposobu instalacji Desk2D. Zapisz pracę, uruchom ponownie Desk2D i spróbuj jeszcze raz.",
   "update.dialog.errorInstanceProbe": "Nie udało się sprawdzić, czy działają inne okna Desk2D. Zamknij pozostałe okna Desk2D lub skorzystaj z linku pobierania na stronie.",
   "update.dialog.errorMultiInstance": "Zamknij wszystkie pozostałe otwarte okna Desk2D oraz sesje AI/MCP w tle przed instalacją, a następnie kliknij „Sprawdź okna ponownie”.",
   "update.dialog.errorOffline": "Nie udało się połączyć z serwerem aktualizacji (brak połączenia lub niedostępny w tym środowisku).",

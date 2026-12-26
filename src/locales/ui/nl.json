@@ -6701,6 +6701,7 @@
   "update.dialog.errorCheckTitle": "Kon niet controleren op updates",
   "update.dialog.errorDownloadTitle": "Downloaden van update mislukt",
   "update.dialog.errorInstallTitle": "Installeren van update mislukt",
+  "update.dialog.errorInstallationType": "Het is niet duidelijk hoe Desk2D is geïnstalleerd. Sla je werk op, start Desk2D opnieuw en probeer het nog eens.",
   "update.dialog.errorInstanceProbe": "Kon niet controleren of er andere Desk2D-vensters actief zijn. Sluit eventuele andere Desk2D-vensters of gebruik de downloadlink op de website.",
   "update.dialog.errorMultiInstance": "Sluit alle andere open Desk2D-vensters of AI/MCP-achtergrondsessies voordat je installeert en klik daarna op \"Vensters opnieuw controleren\".",
   "update.dialog.errorOffline": "Kan de updateserver niet bereiken (offline of niet beschikbaar in deze omgeving).",

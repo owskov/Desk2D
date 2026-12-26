@@ -6701,6 +6701,7 @@
   "update.dialog.errorCheckTitle": "No se pudieron buscar actualizaciones",
   "update.dialog.errorDownloadTitle": "Error al descargar la actualización",
   "update.dialog.errorInstallTitle": "Error al instalar la actualización",
+  "update.dialog.errorInstallationType": "No se pudo determinar cómo se instaló Desk2D. Guarde su trabajo, reinicie Desk2D y vuelva a intentarlo.",
   "update.dialog.errorInstanceProbe": "No se pudo comprobar si hay otras ventanas de Desk2D en ejecución. Cierre las demás ventanas de Desk2D o use el enlace de descarga web.",
   "update.dialog.errorMultiInstance": "Cierre las demás ventanas de Desk2D o sesiones IA/MCP en segundo plano antes de instalar y haga clic en \"Volver a comprobar ventanas\".",
   "update.dialog.errorOffline": "No se pudo contactar con el servidor de actualizaciones (sin conexión o no disponible en este entorno).",

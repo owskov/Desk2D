@@ -88,6 +88,7 @@ export type AppUpdateStatus =
 export type AppUpdateSource = 'none' | 'sw' | 'store' | 'tauri-native' | 'manifest-download';
 export type AppUpdateErrorPhase = 'check' | 'download' | 'install' | null;
 export type AppUpdateErrorCode =
+  | 'installation-type-unavailable'
   | 'offline'
   | 'busy'
   | 'unsaved-work'
@@ -1649,7 +1650,7 @@ async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateStat
         lastCheckedAt: now,
         error: manual ? 'INSTALLATION_TYPE_UNAVAILABLE' : null,
         errorPhase: manual ? 'check' : null,
-        errorCode: manual ? 'generic' : null,
+        errorCode: manual ? 'installation-type-unavailable' : null,
       });
       return getAppUpdateState();
     }

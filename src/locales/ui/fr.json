@@ -6701,6 +6701,7 @@
   "update.dialog.errorCheckTitle": "Impossible de rechercher les mises à jour",
   "update.dialog.errorDownloadTitle": "Échec du téléchargement de la mise à jour",
   "update.dialog.errorInstallTitle": "Échec de l'installation de la mise à jour",
+  "update.dialog.errorInstallationType": "Impossible de déterminer comment Desk2D a été installé. Enregistrez votre travail, redémarrez Desk2D et réessayez.",
   "update.dialog.errorInstanceProbe": "Impossible de vérifier si d'autres fenêtres Desk2D sont ouvertes. Fermez les autres fenêtres Desk2D ou utilisez le lien de téléchargement du site web.",
   "update.dialog.errorMultiInstance": "Fermez toutes les autres fenêtres Desk2D ouvertes ou sessions IA/MCP en arrière-plan avant d'installer, puis cliquez sur « Revérifier les fenêtres ».",
   "update.dialog.errorOffline": "Impossible de joindre le serveur de mise à jour (hors ligne ou indisponible dans cet environnement).",

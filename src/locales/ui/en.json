@@ -6701,6 +6701,7 @@
   "update.dialog.errorCheckTitle": "Could not check for updates",
   "update.dialog.errorDownloadTitle": "Update download failed",
   "update.dialog.errorInstallTitle": "Update installation failed",
+  "update.dialog.errorInstallationType": "Desk2D could not identify how it was installed. Save your work, restart Desk2D and check again.",
   "update.dialog.errorInstanceProbe": "Could not verify whether other Desk2D windows are running. Close any other Desk2D windows or use the website download link.",
   "update.dialog.errorMultiInstance": "Close all other open Desk2D windows or background AI/MCP sessions before installing, then click \"Recheck Windows\".",
   "update.dialog.errorOffline": "Could not reach the update server (offline or unavailable in this environment).",

@@ -6701,6 +6701,7 @@
   "update.dialog.errorCheckTitle": "Impossibile controllare gli aggiornamenti",
   "update.dialog.errorDownloadTitle": "Download dell'aggiornamento non riuscito",
   "update.dialog.errorInstallTitle": "Installazione dell'aggiornamento non riuscita",
+  "update.dialog.errorInstallationType": "Impossibile determinare come è stato installato Desk2D. Salva il lavoro, riavvia Desk2D e riprova.",
   "update.dialog.errorInstanceProbe": "Impossibile verificare se altre finestre di Desk2D sono in esecuzione. Chiudi eventuali altre finestre di Desk2D oppure usa il link di download sul sito web.",
   "update.dialog.errorMultiInstance": "Chiudi tutte le altre finestre di Desk2D o sessioni AI/MCP in background prima di installare, poi fai clic su \"Ricontrolla finestre\".",
   "update.dialog.errorOffline": "Impossibile raggiungere il server degli aggiornamenti (offline o non disponibile in questo ambiente).",

@@ -6701,6 +6701,7 @@
   "update.dialog.errorCheckTitle": "Kunde inte söka efter uppdateringar",
   "update.dialog.errorDownloadTitle": "Nedladdning av uppdatering misslyckades",
   "update.dialog.errorInstallTitle": "Installation av uppdatering misslyckades",
+  "update.dialog.errorInstallationType": "Det gick inte att avgöra hur Desk2D installerades. Spara ditt arbete, starta om Desk2D och försök igen.",
   "update.dialog.errorInstanceProbe": "Kunde inte verifiera om andra Desk2D-fönster körs. Stäng eventuella andra Desk2D-fönster eller använd nedladdningslänken på webbplatsen.",
   "update.dialog.errorMultiInstance": "Stäng alla andra öppna Desk2D-fönster eller bakgrundssessioner för AI/MCP innan du installerar, och klicka sedan på \"Kontrollera fönster igen\".",
   "update.dialog.errorOffline": "Kunde inte nå uppdateringsservern (offline eller otillgänglig i denna miljö).",

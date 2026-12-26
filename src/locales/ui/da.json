@@ -6116,6 +6116,7 @@
   "update.dialog.errorCheckTitle": "Kunne ikke tjekke for opdateringer",
   "update.dialog.errorDownloadTitle": "Hentning af opdatering fejlede",
   "update.dialog.errorInstallTitle": "Installation af opdatering fejlede",
+  "update.dialog.errorInstallationType": "Desk2D kunne ikke se, hvordan programmet blev installeret. Gem dit arbejde, genstart Desk2D og prøv igen.",
   "update.dialog.errorInstanceProbe": "Kunne ikke verificere om andre Desk2D-vinduer kører. Luk eventuelle andre vinduer eller brug download-linket til hjemmesiden.",
   "update.dialog.errorMultiInstance": "Luk alle andre åbne Desk2D-vinduer eller AI/MCP-baggrundssessioner før installation, og klik derefter \"Tjek vinduer igen\".",
   "update.dialog.errorOffline": "Kunne ikke kontakte opdateringsserveren (offline eller utilgængelig i dette miljø).",

@@ -6691,6 +6691,7 @@
   "update.dialog.errorCheckTitle": "无法检查更新",
   "update.dialog.errorDownloadTitle": "更新下载失败",
   "update.dialog.errorInstallTitle": "更新安装失败",
+  "update.dialog.errorInstallationType": "无法确定 Desk2D 的安装方式。请保存工作，重启 Desk2D 后重试。",
   "update.dialog.errorInstanceProbe": "无法确认是否有其他 Desk2D 窗口正在运行。请关闭其他所有 Desk2D 窗口，或使用网站下载链接。",
   "update.dialog.errorMultiInstance": "安装前请关闭其他所有打开的 Desk2D 窗口或后台 AI/MCP 会话，然后单击“重新检查窗口”。",
   "update.dialog.errorOffline": "无法连接更新服务器（处于离线状态或在此环境中不可用）。",
