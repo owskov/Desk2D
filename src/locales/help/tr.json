@@ -999,7 +999,7 @@
         "Minimum yükseklikte sığmayan veya kapalı konturu olmayan metinler \"Kontrol et\" olarak işaretlenir ve siz taşıyana ya da ayarları değiştirene kadar kaydedilmez. Kaydedilemeyen işaretli satırlar hem Kaydet öncesinde (İlkini göster düğmesiyle) hem de Kaydet sonrasında nedenleriyle listelenir.",
         "Lazer/CAM yazılımı TEXT nesnelerini okumuyorsa \"Parçalanmış çizgiler\" seçeneğini seçin. TEXT, eşleşen SHX tek çizgili yazı tipini kullanır (simplex.shx, romans.shx …).",
         "Eski gravürü değiştir, parçadaki metni ve tanımlanmış Desk2D gravür çizgilerini kaldırır. Etiketlenmemiş çizgiler ve çoklu çizgiler, eski dışa aktarmalardan kalan çizgiler dahil korunur.",
-        "Gravür katmanı kesim katmanından ayrı tutulur; böylece makine onu bir markalama kalemine eşleyebilir. Bir çizimin kesim konturu zaten o katmandaysa, siz başka bir katman seçene kadar satır engellenir.",
+        "Gravür katmanı kesim katmanından ayrı tutulur; böylece makine onu bir markalama kalemine eşleyebilir. Bir çizimin kesim konturu zaten o katmandaysa, siz başka bir katman seçene kadar satır engellenir. Adı gravür olan bir katmandaki (ENGRAVE, GRAVÜR …) çerçeve kesim değil işarettir ve satırı engellemez. Kalem numarası yazmadığınız sürece gravür mevcut katmanın rengini alır. H alanı metnin gerçekten aldığı yüksekliği gösterir ve satır, Kaydet'in metin mi yoksa çizgi mi yazdığını söyler.",
         "Yerleşik tek çizgili yazı tipleri yalnızca büyük harf içerir; bu nedenle metin büyük harflerle gösterilir ve yazılır. Yazı tipinin çizemediği karakterler, metin düzenlenene kadar satırı engeller."
       ]
     },

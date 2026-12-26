@@ -1010,7 +1010,7 @@
         "El texto que no cabe a la altura mínima o no tiene contorno cerrado se marca como «Por revisar» y no se guarda hasta que usted lo mueva o cambie los ajustes. Las filas marcadas que no se pueden guardar se muestran con su motivo tanto antes de Guardar (con el botón Mostrar primero) como después de Guardar.",
         "Elige «Líneas descompuestas» cuando el software láser/CAM no lea entidades TEXT. TEXT utiliza la fuente SHX de trazo único correspondiente (simplex.shx, romans.shx …).",
         "Reemplazar grabado anterior elimina texto y trazos de grabado identificados de Desk2D dentro de la pieza. Las líneas y polilíneas sin etiquetar se conservan, incluidos los trazos de exportaciones antiguas.",
-        "La capa de grabado se mantiene separada de la capa de corte para que la máquina la asigne a una plumilla de marcado. Si un dibujo ya tiene su contorno de corte en esa capa, la fila se bloquea hasta que elijas otra capa.",
+        "La capa de grabado se mantiene separada de la capa de corte para que la máquina la asigne a una plumilla de marcado. Si un dibujo ya tiene su contorno de corte en esa capa, la fila se bloquea hasta que elijas otra capa. Un marco en una capa cuyo nombre indica grabado (ENGRAVE, GRABADO …) es una marca, no un corte, y no bloquea la fila. El grabado toma el color de una capa existente, salvo que usted escriba un número de plumilla. El campo H muestra la altura que el texto tiene realmente, y la fila indica si Guardar escribe texto o líneas.",
         "Las fuentes integradas de trazo único solo tienen mayúsculas, por lo que el texto se muestra y escribe en mayúsculas. Los caracteres que la fuente no puede trazar bloquean la fila hasta editar el texto."
       ]
     },

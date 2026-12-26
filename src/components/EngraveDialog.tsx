@@ -12,6 +12,8 @@ import {
   applyEngravePlan,
   DEFAULT_ENGRAVE_PROFILE,
   ENGRAVE_TEMPLATE_TOKENS,
+  engraveColour,
+  engravePen,
   engraveFontHasLowercase,
   normalizeEngraveText,
   planEngraving,
@@ -39,11 +41,11 @@ import {
   ADDS_ANOTHER, APPLY_TO_DRAWING, CLICK_TO_PLACE, COL_FIT, COL_FIT_TITLE, COL_SUB, COL_SUB_ARIA, COL_SUB_PLACEHOLDER, COL_SUB_TITLE,
   COL_TEXT, COL_TEXT_TITLE, ENGRAVE_PLACEMENTS, ENGRAVE_SUBTITLE, ENGRAVE_TITLE, EXAMPLE_EXTRA_ERROR, EXAMPLE_SUB_ERROR,
   EXAMPLE_TEXT_ERROR, FRAME_ENGRAVE_INSIDE, FRAME_FIND_INSIDE, FRAME_INNER_NOTE, FRAME_OUTER_QUESTION, FRAME_OUTER_USED,
-  FRAME_SHAPE_USED, KEEPS_EXISTING, LOAD_PRESET, MAX_RULES, NO_PRESETS, OUTSIDE_PART, OVERLAPS_EDGE, PREVIEW_AFTER,
+  FRAME_SHAPE_USED, HEIGHT_SHRUNK, KEEPS_EXISTING, PEN_FROM_LAYER, PEN_FROM_LAYER_TITLE, SAVED_AS_TEXT, LOAD_PRESET, MAX_RULES, NO_PRESETS, OUTSIDE_PART, OVERLAPS_EDGE, PREVIEW_AFTER,
   PREVIEW_BEFORE, PREVIEW_CLICK, PREVIEW_CLICK_DRAG, REPLACES_IN_PART, REPLACES_ROW, RULE_COUNT, RULE_DELIMITER,
   RULE_DIRECTION, RULE_DOWN, RULE_FIND, RULE_OCCURRENCE, RULE_REMOVE, RULE_REPLACE, RULE_REPLACE_WITH, RULE_TRIM_LEFT,
   RULE_TRIM_RIGHT, RULE_TYPE, RULE_UP, engraveAlreadyHasText, engraveBlockReasonText, engraveFitLabel, engraveHolesAvoidedText, engravePlaceAtLabel,
-  engravePlacementLabel, engraveReadError, engraveTemplateError, engraveText, engraveWarning, unitsAssumedWarning,
+  engravePlacementLabel, engraveReadError, engraveSavedAsLinesText, engraveTemplateError, engraveText, engraveWarning, unitsAssumedWarning,
 } from '../libs/cam/engraveStudioText';
 import { NumberInput } from './NumberInput';
 
@@ -172,6 +174,9 @@ function readHeightOverride(item: BatchItem<EngraveResult>): number | undefined 
   const v = Number(raw);
   return Number.isFinite(v) && v > 0 ? v : undefined;
 }
+
+/** A height in mm as the studio shows it (one decimal, as in the Fit column). */
+const fmtMm = (v: number): string => String(Number(v.toFixed(1)));
 
 function manualField(m: ManualField): Record<string, string> {
   const r4 = (v: number) => Number(v.toPrecision(12)); // exact enough that a spot checked on canvas re-checks the same
@@ -376,7 +381,7 @@ const EngravePreview: React.FC<{
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm.inverse());
     return { x: p.x, y: -p.y };
   };
-  const pen = aciToHex(profile.aci);
+  const pen = engraveColour(doc, profile).color;
   const interactive = !placementBlocked(plan);
   const canDrag = side === 'after' && interactive;
   const dx =
@@ -920,8 +925,11 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
         </label>
         <label title={tr("Pen number = CAD colour index (ACI 1–255), written to each engraving object (and to the layer when Desk2D creates it — an existing layer keeps its colour and the row warns if it differs)")}>
           {tr("Pen / colour")}{' '}
-          <DraftInput type="number" className="eng-w-sm" min={1} max={255} data-testid="eng-pen" value={profile.aci} onCommit={(v) => Number.isFinite(num(v)) && setProfile({ aci: num(v) })} />
+          <DraftInput type="number" className="eng-w-sm" min={1} max={255} data-testid="eng-pen" value={profile.aci} onCommit={(v) => Number.isFinite(num(v)) && setProfile({ aci: num(v), penFromLayer: false })} />
           <span className="eng-swatch" style={{ background: aciToHex(profile.aci) }} aria-hidden="true" />
+        </label>
+        <label title={et(PEN_FROM_LAYER_TITLE)}>
+          <input type="checkbox" data-testid="eng-pen-layer" checked={profile.penFromLayer} onChange={(e) => setProfile({ penFromLayer: e.target.checked })} /> {et(PEN_FROM_LAYER)}
         </label>
         <label>
           {tr("Font")}{' '}
@@ -1546,7 +1554,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                       aria-label={tr("Text height (mm) for this file")}
                       inputMode="decimal"
                       disabled={blockPlacement}
-                      value={heightOverride !== undefined ? Number(heightOverride.toFixed(2)) : Number((p.height * toMm).toFixed(2))}
+                      value={Number((p.height * toMm).toFixed(2))}
                       onCommit={(v) => {
                         if (!v.trim()) {
                           api.setFields({ [HEIGHT_KEY]: undefined, ...clearManualHeight });
@@ -1570,6 +1578,13 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                       >
                         ↺
                       </button>
+                    )}
+                    {/* graveringsramme-konflikt-01: the field shows the height the text gets; say why when it is lower. */}
+                    {p.fits && (heightOverride ?? profile.textHeightMm) - p.height * toMm > 0.05 && (
+                      <span className="bfs-dim" data-testid="eng-height-shrunk">
+                        {' '}
+                        {et(HEIGHT_SHRUNK, { wanted: fmtMm(heightOverride ?? profile.textHeightMm), actual: fmtMm(p.height * toMm) })}
+                      </span>
                     )}
                   </span>
                 );
@@ -1621,12 +1636,17 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                   : p.clearance < 0
                     ? et(OVERLAPS_EDGE)
                     : `${(p.clearance * toMm).toFixed(1)} mm`}{' '}
-              {tr("· layer")} <b>{profile.layer}</b> {tr("pen")} <b>{profile.aci}</b>
+              {tr("· layer")} <b>{profile.layer}</b> {tr("pen")} <b data-testid="eng-row-pen">{doc ? engravePen(doc, profile) : profile.aci}</b>
               {p.holeCount > 0 ? ` ${engraveHolesAvoidedText(p.holeCount, lang)}` : ''}
               {!blockPlacement ? ` ${et(CLICK_TO_PLACE)}` : ''}
             </div>
           )}
-          {(p.status === 'layer-conflict' || p.marksConfirmed) && p.conflictIds.length > 0 && (
+          {p.marksByLayerName && p.conflictIds.length > 0 && (
+            <div className="bfs-dim" data-testid="eng-marks-layer">
+              {engraveWarning(`${p.conflictIds.length} frame(s) on engraving layer "${profile.layer}" are marks, not cuts — the text keeps clear of them.`, lang)}
+            </div>
+          )}
+          {(p.status === 'layer-conflict' || p.marksConfirmed) && !p.marksByLayerName && p.conflictIds.length > 0 && (
             <div className={p.marksConfirmed ? 'bfs-dim' : 'bfs-err-text'} data-testid="eng-marks">
               {p.marksConfirmed
                 ? `✓ ${p.conflictIds.length} closed shape(s) on layer ${profile.layer} kept as marks. `
@@ -1767,6 +1787,11 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
               </button>
             </div>
           )}
+          {p.fits && (
+            <div className="bfs-dim" data-testid="eng-saved-as" data-output={profile.output}>
+              {profile.output === 'text' ? et(SAVED_AS_TEXT) : engraveSavedAsLinesText(p.strokes.filter((s) => s.length >= 2).length, lang)}
+            </div>
+          )}
           {profile.output === 'text' && p.fits && (
             <div className="bfs-dim" data-testid="eng-shx-note">
               {tr("Fit measured with Desk2D’s single-line")} {profile.font.toUpperCase()} {tr("— the file stores TEXT with an SHX font reference. A CAM program that draws it with another font can come out wider; choose Output “Exploded lines” for exact geometry.")}
@@ -1796,7 +1821,10 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
         centerX: unsupportedUnits ? '' : Number(r.plan.center.x.toFixed(3)),
         centerY: unsupportedUnits ? '' : Number(r.plan.center.y.toFixed(3)),
         layer: profile.layer,
-        pen: profile.aci,
+        pen: (() => {
+          const d = docFor(item);
+          return d ? engravePen(d, profile) : profile.aci;
+        })(),
       };
     },
     reportMeta: () => ({ profile }),
@@ -1818,7 +1846,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           if (!srcDoc || !plan || !plan.fits) return false;
           props.onApplyDoc(
             (live) => appendEngraveToDocument(live, srcDoc, plan, profile),
-            `ENGRAVETEXT: Added "${item.fileName}" with "${plan.text}" on layer ${profile.layer} (pen ${profile.aci}). Ctrl+Z undoes it.`,
+            `ENGRAVETEXT: Added "${item.fileName}" with "${plan.text}" on layer ${profile.layer} (pen ${engravePen(srcDoc, profile)}). Ctrl+Z undoes it.`,
           );
           return true;
         }
@@ -1842,7 +1870,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             }
             return applyEngravePlan(live, plan, profile).doc;
           },
-          `ENGRAVETEXT: Engraved "${now.text}" on layer ${profile.layer} (pen ${profile.aci}). Ctrl+Z undoes it.`,
+          `ENGRAVETEXT: Engraved "${now.text}" on layer ${profile.layer} (pen ${engravePen(liveDocRef.current, profile)}). Ctrl+Z undoes it.`,
         );
         // The studio closes itself when only the open drawing is listed (the result is shown on the canvas).
         return true;

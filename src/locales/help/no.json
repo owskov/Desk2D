@@ -1032,7 +1032,7 @@
         "Tekst som ikke får plass ved minimumshøyden, eller som mangler lukket kontur, merkes \"Til kontroll\" og lagres ikke før du flytter den eller endrer innstillingene. Avkryssede rader som ikke kan lagres, vises med årsak både før Lagre (med knappen Vis første) og etter Lagre.",
         "Velg «Oppløste linjer» når laser-/CAM-programvaren ikke leser TEXT-objekter. TEXT bruker den tilhørende SHX-enkeltlinjefonten (simplex.shx, romans.shx …).",
         "Erstatt gammel gravering fjerner tekst og gjenkjente Desk2D-graveringsstreker i delen. Umerkede linjer og polylinjer beholdes, inkludert streker fra eldre eksporter.",
-        "Graveringslaget holdes atskilt fra skjærelaget slik at maskinen kan koble det til en merkepenn. Hvis en tegning allerede har skjærekonturen sin på det laget, blokkeres raden til du velger et annet lag.",
+        "Graveringslaget holdes atskilt fra skjærelaget slik at maskinen kan koble det til en merkepenn. Hvis en tegning allerede har skjærekonturen sin på det laget, blokkeres raden til du velger et annet lag. En ramme på et lag der navnet sier gravering (ENGRAVE, GRAVERING …), er en markering, ikke et kutt, og blokkerer ikke raden. Graveringen får fargen til et eksisterende lag, med mindre du skriver et pennummer. Feltet H viser høyden teksten faktisk får, og raden sier om Lagre skriver tekst eller linjer.",
         "De innebygde enkeltlinjefontene har kun store bokstaver, så teksten vises og skrives med versaler. Tegn som fonten ikke kan tegne, blokkerer raden til teksten er redigert."
       ]
     },

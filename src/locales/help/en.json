@@ -1009,7 +1009,7 @@
         "Text that does not fit at the minimum height, or that has no closed contour, is marked \"To check\" and is not saved until you move it or change the settings. Any ticked rows that cannot be saved are listed with their reason both before Save (with a Show first jump button) and after Save.",
         "Choose \"Exploded lines\" when the laser/CAM software does not read TEXT entities. TEXT uses the matching SHX single-line font (simplex.shx, romans.shx …).",
         "Replace old engraving removes text and identified Desk2D engraving strokes in the part. Untagged lines and polylines are kept, including strokes from older exports.",
-        "The engraving layer is kept separate from the cutting layer, so the machine can map it to a marking pen. If a drawing already has its cut contour on that layer, the row is blocked until you pick another layer.",
+        "The engraving layer is kept separate from the cutting layer, so the machine can map it to a marking pen. If a drawing already has its cut contour on that layer, the row is blocked until you pick another layer. A frame on a layer named for engraving (ENGRAVE, ETCH …) is a mark, not a cut, and does not block the row. The engraving takes the colour of an existing layer unless you type a pen number. The H field shows the height the text really gets, and the row says whether Save writes text or lines.",
         "The built-in single-line fonts are capitals only, so the text is shown and written in capitals. Characters the font cannot draw block the row until the text is edited."
       ]
     },

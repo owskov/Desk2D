@@ -32,6 +32,7 @@ import {
 import { getBuiltInStrokeFont, layoutStrokeTextSegments, type StrokeFontFamily } from '@core/v4StrokeFonts';
 import { mtextLinePitch } from '@core/textMetrics';
 import { ellipseHasClosedContour, extractNestableParts } from './nestingEngine';
+import { layerRoleByName } from '../laser/layerRoles';
 
 // ───────────────────────────────────────────── Profile ─────────────────────────────────────────────
 
@@ -104,6 +105,11 @@ export interface EngraveProfile {
   layer: string;
   /** Pen number = AutoCAD Colour Index 1..255 written to the layer and each engraving entity. */
   aci: number;
+  /**
+   * The engraving takes the colour of an existing engraving layer, so one layer never has two colours in the laser
+   * program (graveringsramme-konflikt-01). False once the user picks a pen: then `aci` is used. A new layer gets `aci`.
+   */
+  penFromLayer: boolean;
   /** Single-line stroke font (laser/CNC engraves the centre line, no outline text). */
   font: StrokeFontFamily;
   /** Preferred cap height in mm. */
@@ -147,6 +153,7 @@ export const DEFAULT_ENGRAVE_PROFILE: Readonly<EngraveProfile> = Object.freeze({
   name: 'Laser engrave',
   layer: 'ENGRAVE',
   aci: 5,
+  penFromLayer: true,
   font: 'simplex',
   textHeightMm: 5,
   minTextHeightMm: 2,
@@ -219,6 +226,8 @@ export function sanitizeEngraveProfile(raw: unknown): EngraveProfile {
     name: typeof r.name === 'string' && r.name.trim() ? r.name.trim().slice(0, 64) : d.name,
     layer: layer.replace(/[<>/\\":;?*|=`]/g, '_'),
     aci: Math.round(num(r.aci, d.aci, 1, 255)),
+    // A preset saved before this setting: a pen other than the default was chosen by the user.
+    penFromLayer: typeof r.penFromLayer === 'boolean' ? r.penFromLayer : Math.round(num(r.aci, d.aci, 1, 255)) === d.aci,
     font: FONTS.includes(r.font as StrokeFontFamily) ? (r.font as StrokeFontFamily) : d.font,
     textHeightMm,
     // Kept independent of the height (planning uses min(height, minHeight)), so editing one never rewrites the other.
@@ -1590,6 +1599,8 @@ export interface EngravePlan {
   conflictConfirmable: boolean;
   /** A valid marks confirmation is in effect for this row. */
   marksConfirmed: boolean;
+  /** The marks need no confirmation: the engraving layer is named for engraving (graveringsramme-konflikt-01). */
+  marksByLayerName?: boolean;
   /** Set when the text only fits inside a "cut-out or frame?" shape on this layer (confirm it is only a frame). */
   frameLayer?: string;
   /** The objects of that shape (what a row confirmation is bound to). */
@@ -1637,11 +1648,15 @@ interface Region {
   conflictKinds: string[];
   conflictConfirmable: boolean;
   marksConfirmed: boolean;
+  /** The shapes count as marks because the layer is named for engraving (no confirmation needed). */
+  marksByLayerName: boolean;
   /** A confirmation was given but no longer matches (layer or shapes changed). */
   marksStale: boolean;
 }
 
 const ENGRAVE_STYLE_PREFIX = 'ENGRAVE_';
+/** A closed shape on the engraving layer that covers at least this share of its cut part is a frame, not a hole. */
+const ENGRAVE_FRAME_SHARE = 0.2;
 
 function isEngraveEntity(e: CadEntity, layer: string): boolean {
   return e.layer.toUpperCase() === layer.toUpperCase();
@@ -2040,6 +2055,17 @@ function buildRegion(
   const strictlyInsideCut = (ring: readonly Point2D[]): boolean =>
     cutOuters.some((o) => ring.every((q) => pointInRing(q.x, q.y, o)) && Math.abs(ringArea(o)) > Math.abs(ringArea(ring as Point2D[])) + 1e-9);
   const fmt = (v: number) => String(Number(v.toPrecision(3)));
+  // graveringsramme-konflikt-01: a frame is a ring that takes up a large share of the cut part it lies in (a hole, a
+  // dot or a logo does not). Only frames on a layer named for engraving count as marks without a question.
+  const namedEngraveLayer = engraveLayerByName(profile.layer);
+  let onlyFrames = true;
+  const isFrameRing = (ring: readonly Point2D[]): boolean => {
+    const a = Math.abs(ringArea(ring as Point2D[]));
+    const host = cutOuters
+      .filter((o) => ring.every((q) => pointInRing(q.x, q.y, o)))
+      .reduce<number>((acc, o) => Math.min(acc, Math.abs(ringArea(o))), Infinity);
+    return Number.isFinite(host) && a >= ENGRAVE_FRAME_SHARE * host;
+  };
   for (const e of visible) {
     if (e.type !== 'insert') continue;
     // Any insert in the drawing (its bbox centre can lie outside a concave part, so no position filter).
@@ -2047,6 +2073,7 @@ function buildRegion(
     if (blockHasEngraveCut(bn, 0, e.layer, new Set())) {
       conflictIds.add(e.id);
       kind(`closed shape inside block ${bn}`);
+      onlyFrames = false;
       // Block contents cannot be confirmed piecewise: explode the block or pick another layer.
       confirmable = false;
     }
@@ -2068,6 +2095,7 @@ function buildRegion(
         if (mine.length !== ring.ids.length || (!ring.isHole && !strictlyInsideCut(ring.poly)) || mine.some((id) => insertIds.has(id))) confirmable = false;
         const sources = mine.map((id) => insertIds.get(id) ?? id);
         if (sources.every((id) => conflictIds.has(id))) continue;
+        if (!namedEngraveLayer || !isFrameRing(ring.poly)) onlyFrames = false;
         let bx0 = Infinity;
         let by0 = Infinity;
         let bx1 = -Infinity;
@@ -2096,12 +2124,17 @@ function buildRegion(
   }
   // A confirmation counts only for this layer and exactly the shapes that were shown (any change asks again).
   const conf = opts.marksOk;
+  // graveringsramme-konflikt-01: on a layer NAMED for engraving (ENGRAVE, GRAVERING, GRAVUR …) a frame strictly inside
+  // the cut part is a mark, not a cut, so nobody has to confirm it. Holes and small shapes on that layer, any other
+  // layer, an outline, a shape outside the part or a block still ask (never guess a cut layer to be engraving).
+  const marksByLayerName = conflictIds.size > 0 && confirmable && namedEngraveLayer && onlyFrames;
   const marksConfirmed =
-    conflictIds.size > 0 &&
-    confirmable &&
-    !!conf &&
-    conf.layer.toUpperCase() === profile.layer.toUpperCase() &&
-    [...conflictIds].every((id) => conf.ids.includes(id));
+    marksByLayerName ||
+    (conflictIds.size > 0 &&
+      confirmable &&
+      !!conf &&
+      conf.layer.toUpperCase() === profile.layer.toUpperCase() &&
+      [...conflictIds].every((id) => conf.ids.includes(id)));
   const marksStale = !!conf && conflictIds.size > 0 && !marksConfirmed;
   // Confirmed marks stay (as obstacles) and no longer block.
   if (conflictIds.size > 0 && !marksConfirmed) layerConflict = true;
@@ -2259,8 +2292,15 @@ function buildRegion(
     conflictKinds: [...conflictKinds].map(([k, n]) => (n > 1 ? `${n}× ${k}` : k)),
     conflictConfirmable: confirmable,
     marksConfirmed,
+    marksByLayerName,
     marksStale,
   };
+}
+
+/** The layer's name says it is an engraving layer (the same words Laser Studio and Laser Clean read). */
+export function engraveLayerByName(name: string): boolean {
+  const r = layerRoleByName(name);
+  return r.byName && r.role === 'engrave';
 }
 
 function normalizeReadableDeg(deg: number): number {
@@ -2637,6 +2677,7 @@ export function planEngraving(
     conflictIds: region.conflictIds,
     conflictConfirmable: region.conflictConfirmable,
     marksConfirmed: region.marksConfirmed,
+    marksByLayerName: region.marksByLayerName,
   });
 
   if (doc.settings.unsupportedSourceUnits) {
@@ -2670,14 +2711,19 @@ export function planEngraving(
     return blank('layer-conflict');
   }
   if (region.marksConfirmed) {
-    warnings.push(`${region.conflictIds.length} closed shape(s) on layer "${profile.layer}" kept as marks (confirmed) — the text keeps clear of them.`);
+    warnings.push(
+      region.marksByLayerName
+        ? `${region.conflictIds.length} frame(s) on engraving layer "${profile.layer}" are marks, not cuts — the text keeps clear of them.`
+        : `${region.conflictIds.length} closed shape(s) on layer "${profile.layer}" kept as marks (confirmed) — the text keeps clear of them.`,
+    );
   }
   {
     // Each engraving object carries the pen itself; an existing layer keeps its own colour (other objects on it
-    // follow that colour), so say so when they differ instead of silently writing two different pens.
+    // follow that colour). By default the engraving takes that colour; a pen the user chose is kept, and then say
+    // so when they differ instead of silently writing two different pens.
     const lay = doc.layers.find((l) => l.name.toUpperCase() === profile.layer.toUpperCase());
     const actualPen = lay ? layerColorAci(lay) : profile.aci;
-    if (lay && actualPen !== profile.aci) {
+    if (lay && actualPen !== profile.aci && !profile.penFromLayer) {
       warnings.push(
         `Layer "${lay.name}" already exists with colour ${actualPen}: the engraving objects get pen ${profile.aci} themselves, the layer keeps colour ${actualPen}. If your CAM program reads the pen from the layer, choose pen ${actualPen} or another layer.`,
       );
@@ -2736,6 +2782,7 @@ export function planEngraving(
       conflictIds: region.conflictIds,
       conflictConfirmable: region.conflictConfirmable,
       marksConfirmed: region.marksConfirmed,
+      marksByLayerName: region.marksByLayerName,
     };
   };
 
@@ -2978,13 +3025,37 @@ function pickStyle(styles: TextStyle[] | undefined, font: StrokeFontFamily): { n
 }
 
 /** Add the planned engraving to a copy of `doc` (layer + stroke-font style created as needed). */
+/**
+ * The pen the engraving gets in `doc`: the colour of the existing engraving layer unless the user chose a pen
+ * (graveringsramme-konflikt-01), else the profile pen (a new layer is created with it).
+ */
+export function engravePen(doc: Pick<CadDocument, 'layers'>, profile: EngraveProfile): number {
+  return engraveColour(doc, profile).aci;
+}
+
+/**
+ * Pen and screen colour of the engraving. Taken from the layer, both are the layer's own (a layer with the true
+ * colour #22c55e and pen 3 gives the text #22c55e and pen 3), so a program that reads true colours sees one colour too.
+ */
+export function engraveColour(
+  doc: Pick<CadDocument, 'layers'>,
+  profile: EngraveProfile,
+): { aci: number; color: string; trueColor: boolean } {
+  const lay = profile.penFromLayer ? doc.layers.find((l) => l.name.toUpperCase() === profile.layer.toUpperCase()) : undefined;
+  if (!lay) return { aci: profile.aci, color: aciToHex(profile.aci), trueColor: false };
+  const aci = layerColorAci(lay);
+  // The DXF keeps both the pen (62) and the layer's own true colour (420) when they differ.
+  return { aci, color: lay.color, trueColor: lay.color.trim().toLowerCase() !== aciToHex(aci).toLowerCase() };
+}
+
 export function applyEngravePlan(doc: CadDocument, plan: EngravePlan, profile: EngraveProfile): EngraveApplyResult {
   if (!plan.fits) return { doc, addedIds: [], removedCount: 0 };
-  const color = aciToHex(profile.aci);
+  const { aci: pen, color, trueColor } = engraveColour(doc, profile);
   const base = {
     layer: profile.layer,
     color,
-    colorAci: profile.aci,
+    colorAci: pen,
+    ...(trueColor ? { colorTrueColor: true as const } : {}),
     linetype: 'BYLAYER' as const,
     lineweight: -1,
     ltscale: 1,

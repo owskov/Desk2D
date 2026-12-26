@@ -1043,7 +1043,7 @@
         "Text som inte får plats vid minimihöjden, eller som saknar sluten kontur, markeras \"Att granska\" och sparas inte förrän du flyttar den eller ändrar inställningarna. Ikryssade rader som inte kan sparas visas med orsak både före Spara (med knappen Visa första) och efter Spara.",
         "Välj ”Exploderade linjer” om laser-/CAM-programvaran inte läser TEXT-objekt. TEXT använder motsvarande SHX-enlinjesteckensnitt (simplex.shx, romans.shx …).",
         "Ersätt gammal gravering tar bort text och identifierade Desk2D-graveringsstreck i detaljen. Omärkta linjer och polylinjer behålls, inklusive streck från äldre exporter.",
-        "Graveringslagret hålls separat från skärlagret så att maskinen kan koppla det till en märkpenna. Om en ritning redan har sin skärkontur på det lagret blockeras raden tills du väljer ett annat lager.",
+        "Graveringslagret hålls separat från skärlagret så att maskinen kan koppla det till en märkpenna. Om en ritning redan har sin skärkontur på det lagret blockeras raden tills du väljer ett annat lager. En ram på ett lager vars namn säger gravering (ENGRAVE, GRAVYR …) är en markering, inte ett snitt, och blockerar inte raden. Graveringen får färgen från ett befintligt lager, om du inte skriver ett pennummer. Fältet H visar den höjd texten verkligen får, och raden säger om Spara skriver text eller linjer.",
         "De inbyggda enlinjesteckensnitten innehåller endast versaler, så texten visas och skrivs i versaler. Tecken som teckensnittet inte kan rita blockerar raden tills texten redigeras."
       ]
     },

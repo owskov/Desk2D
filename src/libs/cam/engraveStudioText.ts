@@ -163,6 +163,18 @@ export const FRAME_FIND_INSIDE = key('Only a frame — find part inside');
 export const FRAME_ENGRAVE_INSIDE = key('Only a frame — engrave inside');
 
 export const OUTSIDE_PART = key('outside part / in hole');
+// graveringsramme-konflikt-01: the pen follows the layer, the real height with its reason, and what Save writes.
+export const PEN_FROM_LAYER = key('Layer colour');
+export const PEN_FROM_LAYER_TITLE = key('An existing layer keeps its colour and the engraving takes it, so the layer has one colour in the laser program. Typing a pen number turns this off.');
+export const HEIGHT_SHRUNK = key('No room for {wanted} mm here, so the text is {actual} mm.');
+export const SAVED_AS_TEXT = key('Will be saved as text: TEXT with an SHX font.');
+const SAVED_AS_LINES = pair('Will be saved as lines: 1 line, no TEXT.', 'Will be saved as lines: {count} lines, no TEXT.');
+
+/** "Will be saved as lines: 42 lines, no TEXT." in the details, before Save. */
+export function engraveSavedAsLinesText(count: number, lang: AppLanguage): string {
+  return counted(count, SAVED_AS_LINES, lang);
+}
+
 export const OVERLAPS_EDGE = key('overlaps an edge/hole');
 export const CLICK_TO_PLACE = key('· click or drag preview to place');
 const HOLES_AVOIDED = pair('· 1 hole avoided', '· {count} holes avoided');
@@ -214,6 +226,10 @@ const T_CONFLICT_STALE = key('The earlier confirmation no longer matches (layer 
 const T_MARKS_KEPT = pair(
   '1 closed shape on layer "{layer}" kept as a mark (confirmed) — the text keeps clear of it.',
   '{count} closed shapes on layer "{layer}" kept as marks (confirmed) — the text keeps clear of them.',
+);
+const T_FRAMES_KEPT = pair(
+  '1 frame on engraving layer "{layer}" is a mark, not a cut — the text keeps clear of it.',
+  '{count} frames on engraving layer "{layer}" are marks, not cuts — the text keeps clear of them.',
 );
 const T_PEN = key('Layer "{layer}" already exists with colour {colour}: the engraving objects get pen {pen} themselves, the layer keeps colour {colour}. If your CAM program reads the pen from the layer, choose pen {colour} or another layer.');
 const T_LOOKALIKES = pair(
@@ -332,6 +348,8 @@ const RULES: readonly Rule[] = [
     }],
   [/^(\d+) closed shape\(s\) on layer "(.*)" kept as marks \(confirmed\) — the text keeps clear of them\.$/s,
     (m, l) => counted(Number(m[1]), T_MARKS_KEPT, l, { layer: m[2] })],
+  [/^(\d+) frame\(s\) on engraving layer "(.*)" are marks, not cuts — the text keeps clear of them\.$/s,
+    (m, l) => counted(Number(m[1]), T_FRAMES_KEPT, l, { layer: m[2] })],
   [/^Layer "(.*)" already exists with colour (\d+): the engraving objects get pen (\d+) themselves, the layer keeps colour \2\. If your CAM program reads the pen from the layer, choose pen \2 or another layer\.$/s,
     (m, l) => engraveText(T_PEN, l, { layer: m[1], colour: m[2], pen: m[3] })],
   [/^(\d+) line\(s\) on layer "(.*)" in this part look like old engraving but lack a Desk2D engraving mark, so they are kept\. Check the After view and remove them in the drawing only if they are old engraving\.$/s,

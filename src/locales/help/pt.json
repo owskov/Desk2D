@@ -1027,7 +1027,7 @@
         "O texto que não cabe na altura mínima ou não tem contorno fechado fica marcado como \"Verificar\" e não é salvo até você movê-lo ou mudar as configurações. Linhas marcadas que não podem ser salvas aparecem listadas com o motivo tanto antes de Salvar (com o botão Mostrar primeiro) quanto depois de Salvar.",
         "Escolha \"Linhas explodidas\" quando o software de laser/CAM não lê entidades TEXT. TEXT usa a fonte SHX de linha única correspondente (simplex.shx, romans.shx …).",
         "Substituir gravação antiga remove textos e traços de gravação identificados do Desk2D na peça. Linhas e polilinhas sem etiqueta são mantidas, incluindo traços de exportações antigas.",
-        "A camada de gravação é mantida separada da camada de corte para que a máquina possa mapeá-la para uma pena de marcação. Se um desenho já tiver seu contorno de corte nessa camada, a linha fica bloqueada até você escolher outra camada.",
+        "A camada de gravação é mantida separada da camada de corte para que a máquina possa mapeá-la para uma pena de marcação. Se um desenho já tiver seu contorno de corte nessa camada, a linha fica bloqueada até você escolher outra camada. Uma moldura em uma camada cujo nome indica gravação (ENGRAVE, GRAVURA …) é uma marcação, não um corte, e não bloqueia a linha. A gravação usa a cor de uma camada existente, a menos que você digite um número de caneta. O campo H mostra a altura que o texto realmente tem, e a linha diz se Salvar grava texto ou linhas.",
         "As fontes de linha única integradas possuem apenas letras maiúsculas, portanto o texto é exibido e gravado em maiúsculas. Caracteres que a fonte não consegue desenhar bloqueiam a linha até o texto ser editado."
       ]
     },

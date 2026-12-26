@@ -1067,7 +1067,7 @@
         "Tekst die op de minimumhoogte niet past of geen gesloten contour heeft, krijgt het label \"Controleren\" en wordt pas opgeslagen nadat je de tekst verplaatst of de instellingen aanpast. Aangevinkte rijen die niet opgeslagen kunnen worden, staan met reden zowel vóór Opslaan (met de knop Eerste tonen) als na Opslaan vermeld.",
         "Kies \"Geëxplodeerde lijnen\" wanneer de laser-/CAM-software geen TEXT-objecten leest. TEXT gebruikt het bijbehorende enkelregelige SHX-lettertype (simplex.shx, romans.shx …).",
         "Oude gravure vervangen verwijdert tekst en herkende Desk2D-graveerlijnen binnen het onderdeel. Ongemarkeerde lijnen en polylijnen blijven behouden, inclusief lijnen uit oudere exports.",
-        "De graveerlaag blijft gescheiden van de snijlaag, zodat de machine er een markeerpen aan kan koppelen. Bevat een tekening al zijn snijcontour op die laag, dan wordt de rij geblokkeerd totdat je een andere laag kiest.",
+        "De graveerlaag blijft gescheiden van de snijlaag, zodat de machine er een markeerpen aan kan koppelen. Bevat een tekening al zijn snijcontour op die laag, dan wordt de rij geblokkeerd totdat je een andere laag kiest. Een kader op een laag waarvan de naam graveren zegt (ENGRAVE, GRAVURE …) is een markering, geen snede, en blokkeert de rij niet. De gravure neemt de kleur van een bestaande laag over, tenzij je een pennummer typt. Het veld H toont de hoogte die de tekst echt krijgt, en de rij zegt of Opslaan tekst of lijnen schrijft.",
         "De ingebouwde enkelregelige lettertypen bevatten alleen hoofdletters, dus de tekst wordt in hoofdletters getoond en weggeschreven. Tekens die het lettertype niet kan tekenen blokkeren de rij totdat de tekst is aangepast."
       ]
     },
