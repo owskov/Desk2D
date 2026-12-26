@@ -340,46 +340,36 @@ class FormulaEvalError extends Error {
   }
 }
 
-// Known unambiguous CAD, engineering, BOM, and currency units.
-const MULTI_CHAR_UNITS: Record<string, string> = {
-  // Length
-  mm: 'mm', cm: 'cm', dm: 'dm', km: 'km',
-  'µm': 'µm', 'μm': 'µm', um: 'µm',
-  in: 'in', ft: 'ft', yd: 'yd', mil: 'mil',
-  // Area
-  'mm²': 'mm²', mm2: 'mm²',
-  'cm²': 'cm²', cm2: 'cm²',
-  'dm²': 'dm²', dm2: 'dm²',
-  'm²': 'm²', m2: 'm²',
-  'km²': 'km²', km2: 'km²',
-  'in²': 'in²', in2: 'in²', 'sq in': 'in²',
-  'ft²': 'ft²', ft2: 'ft²', 'sq ft': 'ft²',
-  // Volume
-  'mm³': 'mm³', mm3: 'mm³',
-  'cm³': 'cm³', cm3: 'cm³',
-  'dm³': 'dm³', dm3: 'dm³',
-  'm³': 'm³', m3: 'm³',
-  ml: 'ml', cl: 'cl', dl: 'dl',
-  // Mass
-  mg: 'mg', kg: 'kg', lb: 'lb', lbs: 'lb', oz: 'oz',
-  // Angle
-  deg: 'deg', rad: 'rad',
-  // Electrical / mechanical
-  kw: 'kw', mw: 'mw', kv: 'kv', mv: 'mv', ma: 'ma',
-  hz: 'hz', khz: 'khz', mhz: 'mhz',
-  kn: 'kn', mn: 'mn', nm: 'nm', knm: 'knm',
-  pa: 'pa', kpa: 'kpa', mpa: 'mpa', gpa: 'gpa',
-  bar: 'bar', mbar: 'mbar', psi: 'psi',
-  // Count / currency
-  stk: 'stk', 'stk.': 'stk', pcs: 'pcs', 'pcs.': 'pcs', ea: 'ea',
-  kr: 'kr', 'kr.': 'kr', dkk: 'dkk', eur: 'eur', usd: 'usd', gbp: 'gbp', chf: 'chf', sek: 'sek', nok: 'nok',
+// Canonical units grouped by quantity. No scale conversion is performed.
+const UNIT_GROUPS = {
+  length: ['nm', 'µm', 'mm', 'cm', 'dm', 'm', 'km', 'in', 'ft', 'yd', 'mil'],
+  area: ['mm²', 'cm²', 'dm²', 'm²', 'km²', 'in²', 'ft²'],
+  volume: ['mm³', 'cm³', 'dm³', 'm³', 'ml', 'Ml', 'cl', 'dl', 'l'],
+  mass: ['mg', 'Mg', 'g', 'kg', 't', 'lb', 'oz'],
+  angle: ['deg', 'rad'],
+  power: ['kw', 'mw', 'Mw'],
+  voltage: ['kv', 'mv', 'Mv'],
+  current: ['ma', 'Ma'],
+  frequency: ['hz', 'khz', 'mhz', 'Mhz'],
+  force: ['kn', 'mn', 'Mn'],
+  torque: ['Nm', 'knm'],
+  pressure: ['pa', 'kpa', 'mpa', 'Mpa', 'gpa', 'bar', 'mbar', 'Mbar', 'psi'],
+  count: ['stk', 'pcs', 'ea'],
+  currency: ['kr', 'dkk', 'eur', 'usd', 'gbp', 'chf', 'sek', 'nok'],
 };
+const unitGroup = new Map(Object.entries(UNIT_GROUPS).flatMap(([group, units]) => units.map(u => [u, group] as const)));
+
+const UNIT_ALIASES = new Map(Object.entries({
+  'μm': 'µm', um: 'µm', 'sq in': 'in²', 'sq ft': 'ft²',
+  lbs: 'lb', 'stk.': 'stk', 'pcs.': 'pcs', 'kr.': 'kr',
+}));
 
 const SYMBOL_UNITS: Record<string, string> = {
   '°': 'deg',
   '€': 'eur',
   '$': 'usd',
   '£': 'gbp',
+  '"': 'in', '″': 'in', "'": 'ft', '′': 'ft',
 };
 
 // Single-letter units require whitespace before them or a decimal mark in the number,
@@ -393,7 +383,16 @@ const SINGLE_LETTER_UNITS: Record<string, string> = {
 };
 
 const PREFIX_CURRENCY_RE = /^([+-−])?\s*([€$£])\s*([+-−])?\s*(.+)$/;
-const SUFFIX_UNIT_RE = /^(.+?)(\s*)([A-Za-zµμ°€$£][A-Za-z0-9²³. ]*)$/;
+const SUFFIX_UNIT_RE = /^(.+?)(\s*)([A-Za-zµμ°€$£"'′″][A-Za-z0-9²³. ]*)$/;
+
+function suffixUnit(raw: string): string | null {
+  const lower = raw.toLowerCase().replace(/2$/, '²').replace(/3$/, '³');
+  // Only fold case if it cannot conflate two units, e.g. Nm (torque) and nm (length).
+  if (lower === 'nm') return raw === 'Nm' || raw === 'nm' ? raw : null;
+  const mega = 'M' + lower.slice(1);
+  if (raw.startsWith('M') && unitGroup.has(mega)) return mega;
+  return UNIT_ALIASES.get(lower) ?? (unitGroup.has(lower) ? lower : null);
+}
 
 interface ParsedNumericToken {
   value: number;
@@ -553,17 +552,15 @@ function parseTableCellValue(raw: string): ParsedCellValue {
       const rawUnit = suf[3].trim();
       // Do not mistake scientific notation exponent (e.g. "1,5e3" or "2E4") for a unit suffix.
       if (!/^[eE][+-]?\d+$/.test(rawUnit)) {
-        const lowerUnit = rawUnit.toLowerCase();
-        if (SYMBOL_UNITS[rawUnit]) {
+        if (rawUnit.length > 1) {
+          unit = suffixUnit(rawUnit);
+          if (!unit && rawUnit.toLowerCase() === 'nm') return { kind: 'text', looksNumeric: true };
+        } else if (SYMBOL_UNITS[rawUnit]) {
           unit = SYMBOL_UNITS[rawUnit];
-          numBody = candidateBody;
-        } else if (MULTI_CHAR_UNITS[rawUnit] ?? MULTI_CHAR_UNITS[lowerUnit]) {
-          unit = MULTI_CHAR_UNITS[rawUnit] ?? MULTI_CHAR_UNITS[lowerUnit];
-          numBody = candidateBody;
         } else if (SINGLE_LETTER_UNITS[rawUnit] && (gap.length > 0 || /[.,]/.test(candidateBody))) {
           unit = SINGLE_LETTER_UNITS[rawUnit];
-          numBody = candidateBody;
         }
+        if (unit) numBody = candidateBody;
       }
     }
   }
@@ -1055,6 +1052,9 @@ export function evaluateTableFormulas(
         if (t?.kind === 'op' && (t.value === '*' || t.value === '/')) {
           consume();
           const right = parseUnary();
+          if (left.unit && right.unit && unitGroup.get(left.unit) === unitGroup.get(right.unit)) {
+            mergeCompatibleUnits(left.unit, right.unit);
+          }
           if (t.value === '/') {
             if (Math.abs(right.value) < 1e-12) throw new FormulaEvalError('#DIV/0!');
             const unit = left.unit && !right.unit ? left.unit : null;

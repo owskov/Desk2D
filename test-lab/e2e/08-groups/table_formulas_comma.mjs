@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { selectLanguage } from '../select-language.mjs';
 
 // tabel-formler-01: Table formulas with decimal commas, unambiguous units & thousands,
@@ -242,6 +243,25 @@ export default {
         assert(dwgTexts.includes('2000,50') && dwgTexts.includes('17'), `Reopened DWG missing results: ${JSON.stringify(dwgTexts)}`);
 
         return 'DA: 12,5+4,5=17, 1.250,00+750,50=2000,50, TBD & 1,250 -> #VALUE!, CSV/.f2d/DXF/DWG/PDF match screen';
+      });
+
+      await recordStep('Open a saved formula table', 'Open F2D', 'Refresh stale results before editing', async () => {
+        // Synthetic GPL-3.0-or-later fixture saved by the beta.38 evaluator and F2D writer.
+        const fixture = fileURLToPath(new URL('../../fixtures/table-units.f2d', import.meta.url));
+        const original = JSON.parse(fs.readFileSync(fixture, 'utf8')).document.entities[0];
+        await page.setInputFiles('[data-testid="file-open-input"]', fixture);
+        await page.waitForFunction(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.entities.some(e => e.title === 'Unit check'));
+        const table = (await getActiveDoc(page)).entities.find(e => e.title === 'Unit check');
+        const error = '#VALUE!';
+        const expected = [
+          ...Array(4).fill([error, error, error, error, '2', error]),
+          ['6', '2400', '140', '140', '2', '12'],
+          ['0.4', '10', error, error, '2', '0.8'],
+          ...original.cells.slice(7).map(row => row.slice(2)),
+        ];
+        const actual = table.cells.slice(1).map(row => row.slice(2));
+        assert(JSON.stringify(actual) === JSON.stringify(expected), `Legacy formula results: ${JSON.stringify(actual)}`);
+        return 'All 60 stored formulas checked immediately after opening the beta.38 drawing';
       });
 
       await recordStep('German TABLE with units, semicolon args, and unit mismatch error', 'Language DE › TABLE', 'L3 DE workflow', async () => {

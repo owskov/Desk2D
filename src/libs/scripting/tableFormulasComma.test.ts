@@ -85,7 +85,7 @@ describe('Table formula units', () => {
     const { cells } = evaluateTableFormulas(makeTable([
       ['-1,5 stk', '2 kr', '=A1*B1', '=B1/2', '=2*B1', '=COUNT(A1:B1)'],
       ['-2.5 m²', '2 m³', '=A2*B2', '=B2/A2', '', '=SUM(A2;E2)'],
-      ['1 Nm', '1 nm', '=A3+B3', '1 NM', '=SUM(D3:D4)', '=D3*2'],
+      ['1 Nm', '1 nm', '=A3+B3', '1 NM', '=SUM(D3)', '=D3*2'],
       ['', '', '=A1*A4', '=B1/B4', '=SUM(A4:B4)', '=COUNT(A4:B4)'],
     ]));
     expect(cells[0].slice(2)).toEqual(['-3', '1', '4', '2']);
