@@ -103,6 +103,10 @@ const W_NANO = pair(
   '{count} sub-micron mismatches (≤ 0.0001 mm, e.g. rounded arc angles) joined without a bridge segment — no near-zero segments for CAM.',
 );
 const W_GAP = key('Closed gaps of up to {size} mm while joining.');
+const W_TRIMMED = pair(
+  '1 line or arc partly on top of another cut was cut back — each edge is cut once.',
+  '{count} lines or arcs partly on top of another cut were cut back — each edge is cut once.',
+);
 const W_CURVES = pair(
   '1 ellipse/spline will be written as fine polylines (R12 has no ELLIPSE/SPLINE) — choose R2000 to keep it exact.',
   '{count} ellipses/splines will be written as fine polylines (R12 has no ELLIPSE/SPLINE) — choose R2000 to keep them exact.',
@@ -177,6 +181,7 @@ const RULES: readonly Rule[] = [
   counted(/^(\d+) unsupported DXF entity\(s\) \((.*)\) were not read\.$/s, W_SKIPPED, (m) => ({ types: m[2] })),
   counted(/^(\d+) sub-micron mismatch\(es\) \(≤ 0\.0001 mm, e\.g\. rounded arc angles\) joined without a bridge segment — no near-zero segments for CAM\.$/, W_NANO),
   [/^Closed gap\(s\) up to (\S+) mm while joining\.$/, (m, lang) => lcText(W_GAP, lang, { size: m[1] })],
+  counted(/^(\d+) line\(s\)\/arc\(s\) partly on top of another cut were cut back — each edge is cut once\.$/, W_TRIMMED),
   counted(/^(\d+) ellipse\/spline\(s\) will be written as fine polylines \(R12 has no ELLIPSE\/SPLINE\) — choose R2000 to keep them exact\.$/, W_CURVES),
   counted(/^(\d+) polyline\(s\) with arcs in non-uniformly scaled block\(s\) were converted to fine line segments — check the cut quality\.$/, W_TESSELLATED),
   counted(/^(\d+) arc\/circle\(s\) in non-uniformly scaled block\(s\) became exact ellipses\.$/, W_ELLIPSES),
