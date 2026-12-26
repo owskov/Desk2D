@@ -168,9 +168,8 @@ export default {
           await waitRaf(page);
         };
         const getLogText = async () => {
-          const logs = await page.evaluate(() => window.__DESK2D_TEST__.getCommandLog?.() ?? []);
-          if (Array.isArray(logs) && logs.length > 0) return logs.join('\n');
-          return await page.locator('.cad-cli-log, .command-history').first().innerText().catch(() => '');
+          const logs = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary?.()?.lastLogs ?? []);
+          return Array.isArray(logs) ? logs.join('\n') : '';
         };
 
         // 1. Unset -> 500,5 Tab 200,25 asks once and draws exact 500.5 x 200.25 when Decimal is chosen
