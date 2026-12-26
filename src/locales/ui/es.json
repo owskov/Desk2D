@@ -4903,9 +4903,9 @@
   "param::{cmd}: click the symmetry axis line (or press Enter for the midpoint axis):": "{cmd}: haga clic en la línea del eje de simetría (o pulse Enter para el eje del punto medio):",
   "param::{cmd}: finished.": "{cmd}: finalizado.",
   "param::{cmd}: pick a second, different object.": "{cmd}: seleccione un segundo objeto distinto.",
-  "param::{cmd}: select the first object for {label}:": "{cmd}: seleccione el primer objeto para {label}:",
-  "param::{cmd}: select the first object for the next {label} (Esc/Enter to finish):": "{cmd}: seleccione el primer objeto para el siguiente {label} (Esc/Enter para terminar):",
-  "param::{cmd}: select the second object for {label}:": "{cmd}: seleccione el segundo objeto para {label}:",
+  "param::{cmd}: select the object that stays for {label}:": "{cmd}: seleccione el objeto que se queda quieto para {label}:",
+  "param::{cmd}: select the object that stays for the next {label} (Esc/Enter to finish):": "{cmd}: seleccione el objeto que se queda quieto para el siguiente {label} (Esc/Enter para terminar):",
+  "param::{cmd}: select the object to adjust for {label}:": "{cmd}: seleccione el objeto que se ajusta para {label}:",
   "param::{cmd}: set {label} = {v} and solved.": "{cmd}: se estableció {label} = {v} y se resolvió.",
   "param::{cmd}: Trace review is active — exit Trace to edit constraints on the base drawing.": "{cmd}: la revisión de traza está activa — salga de Traza para editar restricciones en el dibujo base.",
   "param::{cmd}: type a value greater than 0 (or a formula).": "{cmd}: escriba un valor mayor que 0 (o una fórmula).",
@@ -10927,5 +10927,7 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} bloques no se pueden cortar directamente — descomponerlos (EXPLODE) o seleccionar contornos sueltos.",
   "1 marking object on layer {v1} is left out": "Se omite 1 objeto de marcado en la capa {v1}",
   "{v0} marking objects on layer {v1} are left out": "Se omiten {v0} objetos de marcado en la capa {v1}",
-  "{v0} (select only marking to cut it).": "{v0} (seleccione solo el marcado para cortarlo)."
+  "{v0} (select only marking to cut it).": "{v0} (seleccione solo el marcado para cortarlo).",
+  "param::{cmd}: the arc stays in its outline, so the other object moved to its centre.": "{cmd}: el arco se queda en su contorno, así que el otro objeto se movió a su centro.",
+  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}: rechazado, porque un arco se separaría del contorno en el que está. No se ha cambiado nada. Elija un círculo o arco libre como uno de los dos."
 }

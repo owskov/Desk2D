@@ -155,3 +155,92 @@ describe.each(UNITS)('Horizontal / Vertical distance to the centre of a hole ($u
     expect(r.undoSteps).toBe(1);
   });
 });
+
+describe.each(UNITS)('Concentric keeps the end arc in its outline ($units)', ({ units, k }) => {
+  const s = (v: number) => r6(v * k);
+  const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, visible: true };
+  /** A bracket: three straight edges and an end arc that touch at their ends, plus a free hole off the arc centre. */
+  const bracket = (dx = 0, prefix = '') => [
+    { ...base, id: `${prefix}b`, type: 'line', p1: { x: s(dx), y: 0 }, p2: { x: s(dx + 100), y: 0 } },
+    { ...base, id: `${prefix}l`, type: 'line', p1: { x: s(dx), y: 0 }, p2: { x: s(dx), y: s(62) } },
+    { ...base, id: `${prefix}t`, type: 'line', p1: { x: s(dx), y: s(62) }, p2: { x: s(dx + 100), y: s(62) } },
+    { ...base, id: `${prefix}a`, type: 'arc', center: { x: s(dx + 100), y: s(31) }, radius: s(31), startAngle: -Math.PI / 2, endAngle: Math.PI / 2 },
+  ];
+  const withHole = () => {
+    const doc = createBlankDocument('Bracket', units);
+    return {
+      ...doc,
+      entities: [...bracket(), { ...base, id: 'h', type: 'circle', center: { x: s(93), y: s(36) }, radius: s(10) }] as CadEntity[],
+    };
+  };
+  const lines = (doc: CadDocument) => ['b', 'l', 't'].map((id) => JSON.stringify(ent(doc, id)));
+
+  it('K8: the prompts say which object stays and which one moves', () => {
+    const r = run(withHole(), 'GCCONCENTRIC', [], [{ x: s(93), y: s(46) }]);
+    expect(r.prompts[0]).toMatch(/stays/);
+    expect(r.prompts[1]).toMatch(/adjust/);
+  });
+
+  it('K8: hole first, then the end arc → the arc stays in the outline and the hole moves to its centre', () => {
+    const doc = withHole();
+    const r = run(doc, 'GCCONCENTRIC', [], [{ x: s(93), y: s(46) }, { x: s(131), y: s(31) }]);
+    expect(centre(r.doc, 'a')).toEqual([s(100), s(31)]);
+    expect(centre(r.doc, 'h')).toEqual([s(100), s(31)]);
+    expect(lines(r.doc)).toEqual(lines(doc));
+    expect(r.logs.join('\n')).toMatch(/outline/);
+    expect(r.undoSteps).toBe(1);
+  });
+
+  it('K8: the end arc first, then the hole → the hole moves to the arc centre', () => {
+    const doc = withHole();
+    const r = run(doc, 'GCCONCENTRIC', [], [{ x: s(131), y: s(31) }, { x: s(93), y: s(46) }]);
+    expect(centre(r.doc, 'a')).toEqual([s(100), s(31)]);
+    expect(centre(r.doc, 'h')).toEqual([s(100), s(31)]);
+    expect(lines(r.doc)).toEqual(lines(doc));
+    expect(r.undoSteps).toBe(1);
+  });
+
+  it('K8: two end arcs in two outlines → refused with a reason, and nothing changes', () => {
+    const doc = { ...createBlankDocument('Two brackets', units), entities: [...bracket(), ...bracket(200, 'q')] as CadEntity[] };
+    const r = run(doc, 'GCCONCENTRIC', [], [{ x: s(131), y: s(31) }, { x: s(331), y: s(31) }]);
+    expect(r.doc.entities).toEqual(doc.entities);
+    expect(r.doc.constraints ?? []).toEqual([]);
+    expect(r.undoSteps).toBe(0);
+    expect(r.logs.join('\n')).toMatch(/outline/);
+  });
+
+  it('two free circles: the first stays, the second moves (as before)', () => {
+    const doc = {
+      ...createBlankDocument('Holes', units),
+      entities: [
+        { ...base, id: 'c1', type: 'circle', center: { x: 0, y: 0 }, radius: s(10) },
+        { ...base, id: 'c2', type: 'circle', center: { x: s(40), y: s(5) }, radius: s(4) },
+      ] as CadEntity[],
+    };
+    const r = run(doc, 'GCCONCENTRIC', [], [{ x: s(10), y: 0 }, { x: s(44), y: s(5) }]);
+    expect(centre(r.doc, 'c1')).toEqual([0, 0]);
+    expect(centre(r.doc, 'c2')).toEqual([0, 0]);
+    expect(r.undoSteps).toBe(1);
+  });
+});
+
+describe('Concentric from the Builder keeps the end arc in its outline', () => {
+  it('hole, then arc, with the Builder pick → the hole moves, the outline stays closed', async () => {
+    const { tryApplyConstraintSafely } = await import('./constraintHelpers');
+    const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, visible: true };
+    const doc = {
+      ...createBlankDocument('Bracket', 'mm'),
+      entities: [
+        { ...base, id: 'b', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } },
+        { ...base, id: 't', type: 'line', p1: { x: 0, y: 62 }, p2: { x: 100, y: 62 } },
+        { ...base, id: 'a', type: 'arc', center: { x: 100, y: 31 }, radius: 31, startAngle: -Math.PI / 2, endAngle: Math.PI / 2 },
+        { ...base, id: 'h', type: 'circle', center: { x: 93, y: 36 }, radius: 10 },
+      ] as CadEntity[],
+    };
+    const out = tryApplyConstraintSafely(doc, { category: 'geometric', kind: 'concentric', entityIds: ['h', 'a'] });
+    expect(out.ok).toBe(true);
+    expect(centre(out.doc, 'a')).toEqual([100, 31]);
+    expect(centre(out.doc, 'h')).toEqual([100, 31]);
+    expect(out.note).toMatch(/outline/);
+  });
+});

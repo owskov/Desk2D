@@ -19,6 +19,7 @@ import { entityConstraintPoints, measureDimensionInputValue, joinedAngleReferenc
 import { constraintKindName, describeConstraint, describeEntity, entityTypeName, paramLang, paramMsg } from './parametricText';
 import { localizeParamErrors } from './variableDelete';
 import type { AppLanguage } from '../core/i18n';
+import { arcEndpoints, dist, type Point2D } from '../geom/index';
 
 export interface InteractiveConstraintPickSpec {
   category: 'geometric' | 'dimensional';
@@ -434,6 +435,8 @@ export interface SafeConstraintApplyOutcome {
   ok: boolean;
   doc: CadDocument;
   warning?: string;
+  /** On success: a short note for the command line, e.g. which object stayed. */
+  note?: string;
   solveResult?: SafeSolveResult;
   constraint?: ParametricConstraint;
   /** On failure: existing constraints whose removal would let this one solve (best first). */
@@ -446,7 +449,65 @@ export interface SafeConstraintApplyOutcome {
  * If validation fails, expression evaluation fails, or `solveConstraintsSafe` rolls back / fails to converge,
  * returns `{ ok: false, doc }` with the ORIGINAL document 100% untouched (never poisons `doc.constraints`!).
  */
+/** Ends of an open edge that can join a neighbour in an outline: a line's two ends, an arc's two ends. */
+function outlineEnds(e: CadEntity): Point2D[] {
+  if (e.type === 'line') return [e.p1, e.p2];
+  if (e.type === 'arc') {
+    const { start, end } = arcEndpoints(e);
+    return [start, end];
+  }
+  if (e.type === 'polyline' && !e.closed && e.vertices.length > 1) return [e.vertices[0], e.vertices[e.vertices.length - 1]];
+  return [];
+}
+
+/**
+ * True when solving `before` into `after` pulled apart an end that touched a neighbour's end, for example an end arc
+ * moved away from the straight edges of its bracket (bindinger-valg-01). Only entities the solve changed are checked.
+ */
+export function opensOutlineJoint(before: CadDocument, after: CadDocument): boolean {
+  const old = new Map(before.entities.map((e) => [e.id, e]));
+  const now = new Map(after.entities.map((e) => [e.id, e]));
+  const moved = after.entities.filter((e) => old.has(e.id) && old.get(e.id) !== e && outlineEnds(e).length > 0);
+  if (moved.length === 0) return false;
+  let size = 1;
+  for (const e of before.entities) for (const p of outlineEnds(e)) size = Math.max(size, Math.abs(p.x), Math.abs(p.y));
+  const tol = size * 1e-7;
+  for (const e of moved) {
+    const ends = outlineEnds(old.get(e.id)!);
+    for (const other of before.entities) {
+      if (other.id === e.id || !isEntityVisible(other, before)) continue;
+      const otherEnds = outlineEnds(other);
+      if (otherEnds.length === 0) continue;
+      const otherNow = outlineEnds(now.get(other.id) ?? other);
+      const endsNow = outlineEnds(e);
+      for (let i = 0; i < ends.length; i++) {
+        for (let j = 0; j < otherEnds.length; j++) {
+          if (dist(ends[i], otherEnds[j]) > tol) continue;
+          if (dist(endsNow[i], otherNow[j]) > tol * 10) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Add one rule and solve it, or change nothing. Concentric keeps the first object where it is, unless that would pull
+ * an arc loose from the outline it sits in: then the other object moves, and when both orders pull an outline apart
+ * the rule is refused (bindinger-valg-01).
+ */
 export function tryApplyConstraintSafely(
+  doc: CadDocument,
+  spec: Parameters<typeof applyConstraintOnce>[1],
+): SafeConstraintApplyOutcome {
+  const first = applyConstraintOnce(doc, spec);
+  if (spec.kind !== 'concentric' || !first.ok || spec.entityIds.length !== 2 || !opensOutlineJoint(doc, first.doc)) return first;
+  const other = applyConstraintOnce(doc, { ...spec, entityIds: [spec.entityIds[1], spec.entityIds[0]] });
+  if (other.ok && !opensOutlineJoint(doc, other.doc)) return { ...other, note: paramMsg('gcConcentricKept', { cmd: constraintKindName('concentric', spec.lang) }, spec.lang) };
+  return { ok: false, doc, warning: paramMsg('gcConcentricTear', { cmd: constraintKindName('concentric', spec.lang) }, spec.lang) };
+}
+
+function applyConstraintOnce(
   doc: CadDocument,
   spec: {
     category: 'geometric' | 'dimensional';

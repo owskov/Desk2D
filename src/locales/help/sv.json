@@ -906,7 +906,7 @@
       ],
       "tips": [
         "Villkorsstyrd geometri färgkodas efter frihetsgrader: ljusblå = kan fortfarande röra sig, grön = fullt bestämd, röd = överbestämd/konflikt (växla med Märken).",
-        "Nya måttsättningar håller det först valda objektet stilla, så ändring av en bredd flyttar inte motsatt sida eller höjden.",
+        "Nya mått och formregler håller det först valda objektet på plats, och prompten säger vilket som står kvar. Koncentrisk sliter aldrig loss en båge ur sin kontur: den fria cirkeln flyttas i stället.",
         "Dra i grepp på villkorsstyrda former för att se anslutna linjer och bågar följa med i realtid."
       ]
     },

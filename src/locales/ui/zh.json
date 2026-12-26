@@ -4894,9 +4894,9 @@
   "param::{cmd}: click the symmetry axis line (or press Enter for the midpoint axis):": "{cmd}：单击对称轴直线（或按 Enter 使用中点轴）：",
   "param::{cmd}: finished.": "{cmd}：已完成。",
   "param::{cmd}: pick a second, different object.": "{cmd}：拾取另一个不同的第二个对象。",
-  "param::{cmd}: select the first object for {label}:": "{cmd}：选择 {label} 的第一个对象：",
-  "param::{cmd}: select the first object for the next {label} (Esc/Enter to finish):": "{cmd}：为下一个 {label} 选择第一个对象（按 Esc/Enter 结束）：",
-  "param::{cmd}: select the second object for {label}:": "{cmd}：选择 {label} 的第二个对象：",
+  "param::{cmd}: select the object that stays for {label}:": "{cmd}：为{label}选择保持不动的对象：",
+  "param::{cmd}: select the object that stays for the next {label} (Esc/Enter to finish):": "{cmd}：为下一个 {label} 选择保持不动的对象（按 Esc/Enter 结束）：",
+  "param::{cmd}: select the object to adjust for {label}:": "{cmd}：为{label}选择要调整的对象：",
   "param::{cmd}: set {label} = {v} and solved.": "{cmd}：已设置 {label} = {v} 并求解。",
   "param::{cmd}: Trace review is active — exit Trace to edit constraints on the base drawing.": "{cmd}：Trace 审阅处于活动状态——退出 Trace 后才能编辑基础图纸上的约束。",
   "param::{cmd}: type a value greater than 0 (or a formula).": "{cmd}：输入大于 0 的值（或公式）。",
@@ -10995,5 +10995,7 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} 个块无法直接切割 — 请先分解（EXPLODE）或选择独立轮廓。",
   "1 marking object on layer {v1} is left out": "已忽略图层 {v1} 上的 1 个标记对象",
   "{v0} marking objects on layer {v1} are left out": "已忽略图层 {v1} 上的 {v0} 个标记对象",
-  "{v0} (select only marking to cut it).": "{v0}（仅选择标记对象时才会切割）。"
+  "{v0} (select only marking to cut it).": "{v0}（仅选择标记对象时才会切割）。",
+  "param::{cmd}: the arc stays in its outline, so the other object moved to its centre.": "{cmd}：圆弧保留在其轮廓中，因此另一个对象已移到其圆心。",
+  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}：已拒绝，因为圆弧会被从其所在的轮廓中拉开。未做任何更改。请选择一个自由的圆或圆弧作为其中之一。"
 }

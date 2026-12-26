@@ -5264,7 +5264,7 @@ function handleCommandPointInner(
       preSolved: true,
       pushUndo: true,
       selection: new Set(nextIds),
-      logs: [paramMsg('pickApplied', { label, n: nextIds.length })],
+      logs: [paramMsg('pickApplied', { label, n: nextIds.length }), ...(outcome.note ? [outcome.note] : [])],
     };
   }
 
@@ -9207,7 +9207,7 @@ function handleCommandInputInner(
         preSolved: true,
         pushUndo: true,
         selection: new Set(pickedIds),
-        logs: [paramMsg('pickApplied', { label, n: pickedIds.length })],
+        logs: [paramMsg('pickApplied', { label, n: pickedIds.length }), ...(outcome.note ? [outcome.note] : [])],
       };
     }
     const coord = parseCadInput(trimmed, state.basePoint, cursorWorld, doc.ucs);

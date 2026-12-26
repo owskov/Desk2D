@@ -921,7 +921,7 @@
       ],
       "tips": [
         "Bundet geometri farvekodes efter frihedsgrader: lyseblå = kan stadig bevæge sig, grøn = fuldt bestemt, rød = overbestemt/konflikt (slås til/fra med Mærker).",
-        "Nye målsætninger fastholder det først valgte objekt, så ændring af en bredde ikke flytter den modsatte side eller højden.",
+        "Nye mål og formregler holder det først valgte objekt på plads, og ledeteksten siger, hvilket der bliver stående. Samme centrum river aldrig en bue ud af sin kontur: den frie cirkel flyttes i stedet.",
         "Træk i greb på bundne former for at se sammenhængende linjer og buer følge med i realtid."
       ]
     },

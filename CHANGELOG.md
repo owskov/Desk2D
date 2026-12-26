@@ -72,6 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Shape rules between two objects now say in the prompt which object stays and which one is adjusted. Concentric no longer pulls an end arc out of its outline: the free circle moves instead, and when both objects sit in an outline the rule is refused with a reason and nothing changes.
 - A constraint value chosen in the Parameters and constraints list now opens in front of the panel with the cursor in it. A corner grip under a constraint symbol can be taken again; before, the symbol caught the click.
 - Horizontal and Vertical distance now take a click on the centre of a circle or arc, so a hole can be placed from its centre. Before, the click was refused and only the rim worked. A smaller or larger value keeps the hole on the same side of the edge.
 - Speed tests no longer fail just because the PC is busy. They count the work where they can, and otherwise time only the processor time the test itself uses, so slow code that grows too fast with the drawing still fails.

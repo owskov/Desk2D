@@ -872,7 +872,7 @@
       ],
       "tips": [
         "Geometria z wiązaniami jest kolorowana według stopni swobody: jasnoniebieski = niedookreślony (może się poruszać), zielony = w pełni określony, czerwony = przewymiarowany/konflikt (przełącznik Plakietki).",
-        "Nowe wymiary utrzymują pierwszy wskazany obiekt w miejscu, dzięki czemu zmiana szerokości nie przesuwa przeciwległego boku ani wysokości.",
+        "Nowe wymiary i reguły kształtu zostawiają pierwszy wybrany obiekt na miejscu, a monit mówi, który zostaje. Współśrodkowość nigdy nie odrywa łuku od jego konturu: zamiast tego przesuwa się wolny okrąg.",
         "Przeciągaj uchwyty na powiązanych kształtach, aby obserwować, jak połączone linie i łuki pracują w czasie rzeczywistym."
       ]
     },

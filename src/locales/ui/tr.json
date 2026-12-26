@@ -4894,9 +4894,9 @@
   "param::{cmd}: click the symmetry axis line (or press Enter for the midpoint axis):": "{cmd}: simetri ekseni çizgisine tıklayın (veya orta nokta ekseni için Enter'a basın):",
   "param::{cmd}: finished.": "{cmd}: tamamlandı.",
   "param::{cmd}: pick a second, different object.": "{cmd}: farklı bir ikinci nesne seçin.",
-  "param::{cmd}: select the first object for {label}:": "{cmd}: {label} için ilk nesneyi seçin:",
-  "param::{cmd}: select the first object for the next {label} (Esc/Enter to finish):": "{cmd}: sonraki {label} için ilk nesneyi seçin (bitirmek için Esc/Enter):",
-  "param::{cmd}: select the second object for {label}:": "{cmd}: {label} için ikinci nesneyi seçin:",
+  "param::{cmd}: select the object that stays for {label}:": "{cmd}: {label} için yerinde kalacak nesneyi seçin:",
+  "param::{cmd}: select the object that stays for the next {label} (Esc/Enter to finish):": "{cmd}: sonraki {label} için yerinde kalacak nesneyi seçin (bitirmek için Esc/Enter):",
+  "param::{cmd}: select the object to adjust for {label}:": "{cmd}: {label} için uyarlanacak nesneyi seçin:",
   "param::{cmd}: set {label} = {v} and solved.": "{cmd}: {label} = {v} ayarlandı ve çözüldü.",
   "param::{cmd}: Trace review is active — exit Trace to edit constraints on the base drawing.": "{cmd}: Trace incelemesi etkin — temel çizimdeki kısıtlamaları düzenlemek için Trace'ten çıkın.",
   "param::{cmd}: type a value greater than 0 (or a formula).": "{cmd}: 0'dan büyük bir değer (veya formül) yazın.",
@@ -10994,5 +10994,7 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} blok doğrudan kesilemez — parçalayın (EXPLODE) veya ayrı konturları seçin.",
   "1 marking object on layer {v1} is left out": "{v1} katmanındaki 1 işaretleme nesnesi hariç tutuldu",
   "{v0} marking objects on layer {v1} are left out": "{v1} katmanındaki {v0} işaretleme nesnesi hariç tutuldu",
-  "{v0} (select only marking to cut it).": "{v0} (kesmek için yalnızca işaretlemeyi seçin)."
+  "{v0} (select only marking to cut it).": "{v0} (kesmek için yalnızca işaretlemeyi seçin).",
+  "param::{cmd}: the arc stays in its outline, so the other object moved to its centre.": "{cmd}: yay kendi konturunda kalır, bu yüzden diğer nesne onun merkezine taşındı.",
+  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}: reddedildi, çünkü bir yay içinde bulunduğu konturdan koparılırdı. Hiçbir şey değişmedi. İkisinden biri olarak serbest bir daire veya yay seçin."
 }

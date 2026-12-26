@@ -893,7 +893,7 @@
       ],
       "tips": [
         "A geometria restringida recebe cores conforme os graus de liberdade: azul-claro = ainda pode se mover, verde = totalmente definida, vermelho = sobredefinida/em conflito (ative ou desative com Emblemas).",
-        "Novas cotas mantêm fixo o primeiro objeto escolhido, de modo que alterar uma largura não desloca o lado oposto nem a altura.",
+        "Novas cotas e regras de forma mantêm no lugar o primeiro objeto escolhido, e a mensagem diz qual fica parado. Concêntrico nunca separa um arco do seu contorno: em vez disso, move-se o círculo livre.",
         "Arraste alças em formas restringidas para ver linhas e arcos conectados se ajustarem em tempo real."
       ]
     },

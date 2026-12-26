@@ -899,7 +899,7 @@
       ],
       "tips": [
         "Geometri med betingelser er fargekodet etter frihetsgrader: lyseblå = kan fortsatt beveges, grønn = fullt bestemt, rød = overbestemt/konflikt (slås av/på med Merker).",
-        "Nye målsettinger holder det først valgte objektet på plass, slik at endring av bredden ikke flytter motsatt side eller høyden.",
+        "Nye mål og formregler holder det først valgte objektet på plass, og ledeteksten sier hvilket som blir stående. Konsentrisk river aldri en bue ut av konturen sin: den frie sirkelen flyttes i stedet.",
         "Dra i grepene på former med betingelser for å se tilkoblede linjer og buer følge med i sanntid."
       ]
     },

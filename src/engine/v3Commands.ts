@@ -161,6 +161,7 @@ import {
   updateRuleKeepingCorners,
   polylineSegmentArc,
   redundantRuleFeedback,
+  opensOutlineJoint,
 } from '@parametric/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 import { dimLayerNote, dimLayerOutcome } from '@core/annotationLayer';
@@ -1431,6 +1432,23 @@ function circleCentreJoinLogs(cmd: string, c: ParametricConstraint, e1: CadEntit
   return hit ? [paramMsg('gcCircleCentre', { cmd })] : [];
 }
 
+/**
+ * Concentric between two round objects. The first one picked stays; but when that would pull an arc loose from the
+ * outline it sits in, the other object moves instead. When both orders pull an outline apart the rule is refused and
+ * nothing changes (bindinger-valg-01).
+ */
+function applyConcentricKeepingOutlines(
+  doc: CadDocument,
+  c: ParametricConstraint,
+): { res: ReturnType<typeof applyDirectConstraintPatch>; c: ParametricConstraint; swapped: boolean } {
+  const res = applyDirectConstraintPatch(doc, [c]);
+  if (c.kind !== 'concentric' || res.rolledBack || !opensOutlineJoint(doc, res.doc)) return { res, c, swapped: false };
+  const other: ParametricConstraint = { ...c, entityIds: [c.entityIds[1], c.entityIds[0]] };
+  const res2 = applyDirectConstraintPatch(doc, [other]);
+  if (!res2.rolledBack && !opensOutlineJoint(doc, res2.doc)) return { res: res2, c: other, swapped: true };
+  return { res: { doc, rolledBack: true, warning: paramMsg('gcConcentricTear') }, c, swapped: false };
+}
+
 /** Resolve selected entities in user selection order (not document creation order!). */
 function orderedSelectedEntities(doc: CadDocument, selectedIds: ReadonlySet<string>): CadEntity[] {
   if (selectedIds.size === 0) return [];
@@ -2277,8 +2295,8 @@ export function tryStartV3Command(
         isEntityCompatibleForConstraint(gcSpec.kind, e1, 0) &&
         isEntityCompatibleForConstraint(gcSpec.kind, e2, 1, [e1])
       ) {
-        const c = buildGeomConstraintForPair(gcSpec.kind, e1, e2);
-        const res = applyDirectConstraintPatch(doc, [c]);
+        const picked = applyConcentricKeepingOutlines(doc, buildGeomConstraintForPair(gcSpec.kind, e1, e2));
+        const { res, c } = picked;
         if (res.rolledBack) {
           const resolve = conflictResolveState(cmd, doc, { constraints: [c] }, res.removableIds);
           return { nextState: resolve, logs: [`${cmd}: ${res.warning ?? paramMsg('gcConflictSkipped')}`] };
@@ -2289,6 +2307,7 @@ export function tryStartV3Command(
           pushUndo: true,
           logs: [
             paramMsg('pickApplied', { label: `${cmd}: ${constraintKindName(gcSpec.kind)}`, n: 2 }),
+            ...(picked.swapped ? [paramMsg('gcConcentricKept', { cmd })] : []),
             ...circleCentreJoinLogs(cmd, c, e1, e2),
           ],
         };
@@ -3771,8 +3790,8 @@ export function tryHandleV3CommandPoint(
         const e1 = doc.entities.find((e) => e.id === ids[0]);
         const e2 = doc.entities.find((e) => e.id === ids[1]);
         if (!e1 || !e2) return { nextState: null };
-        const c = buildGeomConstraintForPair(gcSpec.kind, e1, e2, clicks[0], clicks[1], ids[2]);
-        const res = applyDirectConstraintPatch(doc, [c]);
+        const picked = applyConcentricKeepingOutlines(doc, buildGeomConstraintForPair(gcSpec.kind, e1, e2, clicks[0], clicks[1], ids[2]));
+        const { res, c } = picked;
         if (res.rolledBack) {
           const restart: ActiveCommandState = { ...state, step: 0, entityIds: [], clickPoints: [], options: [], prompt: paramMsg('gcFirst', { cmd: state.name, label: constraintKindName(gcSpec.kind) }) };
           const resolve = conflictResolveState(state.name, doc, { constraints: [c] }, res.removableIds, { next: restart });
@@ -3794,6 +3813,7 @@ export function tryHandleV3CommandPoint(
           pushUndo: true,
           logs: [
             paramMsg('gcApplied', { cmd: state.name, label: constraintKindName(gcSpec.kind) }),
+            ...(picked.swapped ? [paramMsg('gcConcentricKept', { cmd: state.name })] : []),
             ...circleCentreJoinLogs(state.name, c, e1, e2),
           ],
         };

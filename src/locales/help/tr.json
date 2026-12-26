@@ -868,7 +868,7 @@
       ],
       "tips": [
         "Kısıtlanmış geometri serbestlik derecesine göre renk kodludur: açık mavi = hâlâ hareket edebilir, yeşil = tamamen tanımlı, kırmızı = aşırı tanımlı/çakışma (Rozetler ile açıp kapatın).",
-        "Yeni ölçüler ilk seçilen nesneyi yerinde tutar; böylece bir genişliği değiştirmek karşı kenarı veya yüksekliği taşımaz.",
+        "Yeni ölçüler ve şekil kuralları ilk seçilen nesneyi yerinde tutar ve istem hangisinin yerinde kaldığını söyler. Eş merkezli, bir yayı asla konturundan koparmaz: bunun yerine serbest daire taşınır.",
         "Bağlı çizgilerin ve yayların gerçek zamanlı olarak esnemesini izlemek için kısıtlanmış şekillerdeki tutamaçları sürükleyin."
       ]
     },

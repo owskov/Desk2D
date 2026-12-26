@@ -4903,9 +4903,9 @@
   "param::{cmd}: click the symmetry axis line (or press Enter for the midpoint axis):": "{cmd}: klicka på symmetriaxelns linje (eller tryck Enter för mittpunktsaxeln):",
   "param::{cmd}: finished.": "{cmd}: klart.",
   "param::{cmd}: pick a second, different object.": "{cmd}: välj ett andra, annat objekt.",
-  "param::{cmd}: select the first object for {label}:": "{cmd}: markera det första objektet för {label}:",
-  "param::{cmd}: select the first object for the next {label} (Esc/Enter to finish):": "{cmd}: markera det första objektet för nästa {label} (Esc/Enter för att avsluta):",
-  "param::{cmd}: select the second object for {label}:": "{cmd}: markera det andra objektet för {label}:",
+  "param::{cmd}: select the object that stays for {label}:": "{cmd}: välj objektet som står kvar för {label}:",
+  "param::{cmd}: select the object that stays for the next {label} (Esc/Enter to finish):": "{cmd}: välj objektet som står kvar för nästa {label} (Esc/Enter för att avsluta):",
+  "param::{cmd}: select the object to adjust for {label}:": "{cmd}: välj objektet som ska anpassas för {label}:",
   "param::{cmd}: set {label} = {v} and solved.": "{cmd}: satte {label} = {v} och löste.",
   "param::{cmd}: Trace review is active — exit Trace to edit constraints on the base drawing.": "{cmd}: Spårgranskning är aktiv — avsluta Spår för att redigera villkor på basritningen.",
   "param::{cmd}: type a value greater than 0 (or a formula).": "{cmd}: ange ett värde större än 0 (eller en formel).",
@@ -10927,5 +10927,7 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} block kan inte skäras direkt — spräng dem (EXPLODE) eller välj lösa konturer.",
   "1 marking object on layer {v1} is left out": "1 märkningsobjekt på lager {v1} utelämnas",
   "{v0} marking objects on layer {v1} are left out": "{v0} märkningsobjekt på lager {v1} utelämnas",
-  "{v0} (select only marking to cut it).": "{v0} (välj endast märkning för att skära den)."
+  "{v0} (select only marking to cut it).": "{v0} (välj endast märkning för att skära den).",
+  "param::{cmd}: the arc stays in its outline, so the other object moved to its centre.": "{cmd}: bågen stannar i sin kontur, så det andra objektet flyttades till dess centrum.",
+  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}: avvisat, eftersom en båge skulle slitas loss från konturen den sitter i. Inget har ändrats. Välj en fri cirkel eller båge som en av de två."
 }

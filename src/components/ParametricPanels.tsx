@@ -278,6 +278,7 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
         }
         onLog([
           `CONSTRAINT: ${t(uiLang, 'Added', 'Tilføjede')} "${constraintKindName(activeKind, uiLang)}" ${t(uiLang, 'and solved', 'og regnede om')}.`,
+          ...(outcome.note ? [`CONSTRAINT: ${outcome.note}`] : []),
         ]);
         onClose();
       },

@@ -4903,9 +4903,9 @@
   "param::{cmd}: click the symmetry axis line (or press Enter for the midpoint axis):": "{cmd}: klikk på symmetriakselinjen (eller trykk Enter for midtpunktaksen):",
   "param::{cmd}: finished.": "{cmd}: fullført.",
   "param::{cmd}: pick a second, different object.": "{cmd}: velg et annet andre objekt.",
-  "param::{cmd}: select the first object for {label}:": "{cmd}: velg det første objektet for {label}:",
-  "param::{cmd}: select the first object for the next {label} (Esc/Enter to finish):": "{cmd}: velg det første objektet for neste {label} (Esc/Enter for å fullføre):",
-  "param::{cmd}: select the second object for {label}:": "{cmd}: velg det andre objektet for {label}:",
+  "param::{cmd}: select the object that stays for {label}:": "{cmd}: velg objektet som blir stående, for {label}:",
+  "param::{cmd}: select the object that stays for the next {label} (Esc/Enter to finish):": "{cmd}: velg objektet som blir stående, for neste {label} (Esc/Enter for å fullføre):",
+  "param::{cmd}: select the object to adjust for {label}:": "{cmd}: velg objektet som skal tilpasses, for {label}:",
   "param::{cmd}: set {label} = {v} and solved.": "{cmd}: satte {label} = {v} og løste.",
   "param::{cmd}: Trace review is active — exit Trace to edit constraints on the base drawing.": "{cmd}: Trace-gjennomgang er aktiv — avslutt Trace for å redigere betingelser på grunntegningen.",
   "param::{cmd}: type a value greater than 0 (or a formula).": "{cmd}: skriv inn en verdi større enn 0 (eller en formel).",
@@ -10927,5 +10927,7 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} blokker kan ikke skjæres direkte — spreng dem (EXPLODE) eller velg løse konturer.",
   "1 marking object on layer {v1} is left out": "1 merkeobjekt på lag {v1} er utelatt",
   "{v0} marking objects on layer {v1} are left out": "{v0} merkeobjekter på lag {v1} er utelatt",
-  "{v0} (select only marking to cut it).": "{v0} (velg kun merking for å skjære den)."
+  "{v0} (select only marking to cut it).": "{v0} (velg kun merking for å skjære den).",
+  "param::{cmd}: the arc stays in its outline, so the other object moved to its centre.": "{cmd}: buen blir i konturen sin, så det andre objektet ble flyttet til sentrum av den.",
+  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}: avvist, fordi en bue ville bli revet løs fra konturen den sitter i. Ingenting er endret. Velg en fri sirkel eller bue som en av de to."
 }

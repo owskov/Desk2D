@@ -4903,9 +4903,9 @@
   "param::{cmd}: click the symmetry axis line (or press Enter for the midpoint axis):": "{cmd}: click the symmetry axis line (or press Enter for the midpoint axis):",
   "param::{cmd}: finished.": "{cmd}: finished.",
   "param::{cmd}: pick a second, different object.": "{cmd}: pick a second, different object.",
-  "param::{cmd}: select the first object for {label}:": "{cmd}: select the first object for {label}:",
-  "param::{cmd}: select the first object for the next {label} (Esc/Enter to finish):": "{cmd}: select the first object for the next {label} (Esc/Enter to finish):",
-  "param::{cmd}: select the second object for {label}:": "{cmd}: select the second object for {label}:",
+  "param::{cmd}: select the object that stays for {label}:": "{cmd}: select the object that stays for {label}:",
+  "param::{cmd}: select the object that stays for the next {label} (Esc/Enter to finish):": "{cmd}: select the object that stays for the next {label} (Esc/Enter to finish):",
+  "param::{cmd}: select the object to adjust for {label}:": "{cmd}: select the object to adjust for {label}:",
   "param::{cmd}: set {label} = {v} and solved.": "{cmd}: set {label} = {v} and solved.",
   "param::{cmd}: Trace review is active — exit Trace to edit constraints on the base drawing.": "{cmd}: Trace review is active — exit Trace to edit constraints on the base drawing.",
   "param::{cmd}: type a value greater than 0 (or a formula).": "{cmd}: type a value greater than 0 (or a formula).",
@@ -10927,5 +10927,7 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.",
   "1 marking object on layer {v1} is left out": "1 marking object on layer {v1} is left out",
   "{v0} marking objects on layer {v1} are left out": "{v0} marking objects on layer {v1} are left out",
-  "{v0} (select only marking to cut it).": "{v0} (select only marking to cut it)."
+  "{v0} (select only marking to cut it).": "{v0} (select only marking to cut it).",
+  "param::{cmd}: the arc stays in its outline, so the other object moved to its centre.": "{cmd}: the arc stays in its outline, so the other object moved to its centre.",
+  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two."
 }

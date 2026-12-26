@@ -879,7 +879,7 @@
       ],
       "tips": [
         "La geometría restringida se colorea según sus grados de libertad: azul claro = aún puede moverse, verde = totalmente definida, rojo = sobrerrestringida/conflicto (alterna con Insignias).",
-        "Las cotas nuevas mantienen fijo el primer objeto designado, de modo que cambiar un ancho no mueve el lado opuesto ni la altura.",
+        "Las nuevas cotas y reglas de forma mantienen en su sitio el primer objeto elegido, y el mensaje indica cuál se queda quieto. Concéntrico nunca separa un arco de su contorno: en su lugar se mueve el círculo libre.",
         "Arrastra pinzamientos en formas restringidas para ver cómo líneas y arcos conectados se adaptan en tiempo real."
       ]
     },

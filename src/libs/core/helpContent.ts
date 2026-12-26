@@ -630,7 +630,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     tips: [
       'Constrained geometry is color-coded by degrees of freedom: light blue = can still move, green = fully defined, red = over-defined/conflict (toggle with Badges).',
-      'New dimensions keep the first picked object in place, so changing a width does not move the opposite side or the height.',
+      'New dimensions and shape rules keep the first picked object in place, and the prompt says which one stays. Concentric never pulls an arc out of its outline: the free circle moves instead.',
       'Drag grips on constrained shapes to watch connected lines and arcs flex in real time.',
     ],
     relatedCommands: ['CONSTRAINTINFER', 'GCHORIZONTAL', 'GCVERTICAL', 'GCPERPENDICULAR', 'DCDISTANCE', 'DIMCONSTRAINT', 'PARAMETERS', 'AUTOCONSTRAINT', 'DELCONSTRAINT', 'DOFCHECK'],

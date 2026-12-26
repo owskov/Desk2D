@@ -870,7 +870,7 @@
       ],
       "tips": [
         "La geometria vincolata è colorata in base ai gradi di libertà: azzurro = ancora libera di muoversi, verde = completamente definita, rosso = sovravincolata/conflitto (attivabile con Badge).",
-        "Le nuove quote mantengono fisso il primo oggetto selezionato, così modificare una larghezza non sposta il lato opposto né l'altezza.",
+        "Le nuove quote e regole di forma tengono fermo il primo oggetto scelto, e il messaggio dice quale resta fermo. Concentrico non stacca mai un arco dal suo contorno: si sposta invece il cerchio libero.",
         "Trascina i grip sulle forme vincolate per osservare linee e archi collegati adattarsi in tempo reale."
       ]
     },

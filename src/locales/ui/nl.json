@@ -4903,9 +4903,9 @@
   "param::{cmd}: click the symmetry axis line (or press Enter for the midpoint axis):": "{cmd}: klik op de symmetrie-as (of druk op Enter voor de middenas):",
   "param::{cmd}: finished.": "{cmd}: voltooid.",
   "param::{cmd}: pick a second, different object.": "{cmd}: kies een tweede, ander object.",
-  "param::{cmd}: select the first object for {label}:": "{cmd}: selecteer het eerste object voor {label}:",
-  "param::{cmd}: select the first object for the next {label} (Esc/Enter to finish):": "{cmd}: selecteer het eerste object voor de volgende {label} (Esc/Enter om af te ronden):",
-  "param::{cmd}: select the second object for {label}:": "{cmd}: selecteer het tweede object voor {label}:",
+  "param::{cmd}: select the object that stays for {label}:": "{cmd}: kies het object dat blijft staan voor {label}:",
+  "param::{cmd}: select the object that stays for the next {label} (Esc/Enter to finish):": "{cmd}: kies het object dat blijft staan voor de volgende {label} (Esc/Enter om af te ronden):",
+  "param::{cmd}: select the object to adjust for {label}:": "{cmd}: kies het object dat wordt aangepast voor {label}:",
   "param::{cmd}: set {label} = {v} and solved.": "{cmd}: {label} = {v} ingesteld en opgelost.",
   "param::{cmd}: Trace review is active — exit Trace to edit constraints on the base drawing.": "{cmd}: Trace-revisie is actief — sluit Trace om beperkingen in de basistekening te bewerken.",
   "param::{cmd}: type a value greater than 0 (or a formula).": "{cmd}: typ een waarde groter dan 0 (of een formule).",
@@ -10927,5 +10927,7 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} blokken kunnen niet direct worden gesneden — breek ze op (EXPLODE) of selecteer losse contouren.",
   "1 marking object on layer {v1} is left out": "1 markeerobject op laag {v1} wordt weggelaten",
   "{v0} marking objects on layer {v1} are left out": "{v0} markeerobjecten op laag {v1} worden weggelaten",
-  "{v0} (select only marking to cut it).": "{v0} (selecteer alleen markering om die te snijden)."
+  "{v0} (select only marking to cut it).": "{v0} (selecteer alleen markering om die te snijden).",
+  "param::{cmd}: the arc stays in its outline, so the other object moved to its centre.": "{cmd}: de boog blijft in zijn contour, dus het andere object is naar zijn middelpunt verplaatst.",
+  "param::{cmd}: refused, because an arc would be pulled loose from the outline it sits in. Nothing changed. Pick a free circle or arc as one of the two.": "{cmd}: geweigerd, omdat een boog los zou raken van de contour waarin hij zit. Er is niets veranderd. Kies een vrije cirkel of boog als een van de twee."
 }

@@ -934,7 +934,7 @@
       ],
       "tips": [
         "Geometrie met beperkingen krijgt een kleur volgens de vrijheidsgraden: lichtblauw = kan nog bewegen, groen = volledig bepaald, rood = overbepaald/conflict (aan/uit via Badges).",
-        "Nieuwe maatvoeringen houden het eerst gekozen object op zijn plaats, zodat het aanpassen van een breedte de tegenoverliggende zijde of hoogte niet verschuift.",
+        "Nieuwe maten en vormregels houden het eerst gekozen object op zijn plaats, en de prompt zegt welk object blijft staan. Concentrisch trekt nooit een boog uit zijn contour: de vrije cirkel wordt in plaats daarvan verplaatst.",
         "Sleep grips van vormen met beperkingen om verbonden lijnen en bogen in realtime te zien meebewegen."
       ]
     },
