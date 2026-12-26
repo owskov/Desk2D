@@ -6,6 +6,7 @@ import {
   AUTOSAVE_INDEX_KEY,
   deleteRecoveryCopy,
   detachOwnAutosaveForRecovery,
+  detachOwnLargeAutosaveIdb,
   instanceAutosaveKey,
   isWholeRecoveryCopy,
   listLargeAutosavesIdb,
@@ -358,5 +359,86 @@ describe('durable deletion tombstones (prevent resurrected localStorage ghosts a
     const listed = await listRecoveryCopies('active_slot', 2000 + 60 * 60 * 1000, store);
     expect(listed.map((c) => c.id)).toContain('b38_slot');
     expect(listed.map((c) => c.id)).toContain('real_slot');
+  });
+
+  it('Safety 1: a failed IDB write never deletes an existing whole IDB copy on the same slot', async () => {
+    let failWrites = false;
+    const idbEnv = installFakeIndexedDb({ failPut: (val) => failWrites && val.raw !== undefined });
+    cleanupIdb = idbEnv.restore;
+
+    const goodCopy = doc('BigPlate', 6);
+    expect(await writeLargeAutosaveIdb('inst_big', 'BigPlate', goodCopy, 1000)).toBe(true);
+    expect(idbEnv.rows.get('inst_big')?.raw).toBeDefined();
+
+    // Next write fails (e.g. quota full): the previous whole copy MUST stay intact!
+    failWrites = true;
+    expect(await writeLargeAutosaveIdb('inst_big', 'BigPlate', doc('BigPlate', 7), 2000)).toBe(false);
+    expect(idbEnv.rows.has('inst_big')).toBe(true);
+    expect(idbEnv.rows.get('inst_big')?.raw).toBeDefined();
+    expect(idbEnv.rows.get('inst_big')?.updatedAt).toBe(1000);
+  });
+
+  it('Safety 2: restore without durable IDB confirmation writes no tombstone so a crash before localStorage flush still finds the drawing', async () => {
+    const store = new MemStore();
+    let blockNewSlot = false;
+    const idbEnv = installFakeIndexedDb({ failPut: (val) => blockNewSlot && val.id === 'inst_dst' });
+    cleanupIdb = idbEnv.restore;
+
+    const saved = doc('Work', 4);
+    writeInstanceAutosave('inst_src', 'Work', saved, store, 1000);
+    await writeLargeAutosaveIdb('inst_src', 'Work', saved, 1000);
+
+    // Restore writes new window copy, but IDB fails (only localStorage succeeded -> durableOwn = false)
+    blockNewSlot = true;
+    const written = writeRecoveryCopy('inst_dst', 'Work', saved, { localStore: store, nowMs: 2000 });
+    const durableOk = await written.durable;
+    expect(written.local).toBe(true);
+    expect(durableOk).toBe(false);
+
+    // Source copy is deleted WITHOUT a tombstone because the new copy is not durably confirmed
+    await deleteRecoveryCopy('inst_src', undefined, store, 2100, { writeTombstone: durableOk });
+    expect(idbEnv.rows.has('inst_src')).toBe(false);
+
+    // Browser crashes before localStorage flushes: inst_dst never reached disk, old inst_src stays on disk
+    const postCrashStore = new MemStore();
+    writeInstanceAutosave('inst_src', 'Work', saved, postCrashStore, 1000);
+    const listed = await listRecoveryCopies('inst_after', 2100 + 200_000, postCrashStore);
+    expect(listed.map((c) => c.id)).toContain('inst_src');
+  });
+
+  it('Safety 3: same window ID on browser restart detaches the tombstone to targetId so stale localStorage copies do not reappear after Ctrl+S or Restore (and keeps tombstone without targetId)', async () => {
+    const store = new MemStore();
+    const idbEnv = installFakeIndexedDb();
+    cleanupIdb = idbEnv.restore;
+
+    // 1. Ctrl+S deletes inst_same -> tombstone at inst_same (deletedAt = 5000)
+    writeInstanceAutosave('inst_same', 'Saved', doc('Saved', 3), store, 4000);
+    await writeLargeAutosaveIdb('inst_same', 'Saved', doc('Saved', 3), 4000);
+    await deleteRecoveryCopy('inst_same', undefined, store, 5000);
+    expect(idbEnv.rows.get('inst_same')?.deletedAt).toBe(5000);
+
+    // Without targetId, detachOwnLargeAutosaveIdb leaves the tombstone in place
+    expect(await detachOwnLargeAutosaveIdb('inst_same', 5500, null)).toBe(false);
+    expect(idbEnv.rows.get('inst_same')?.deletedAt).toBe(5000);
+
+    // Crash before localStorage flush + browser restores the SAME window ID ('inst_same')!
+    writeInstanceAutosave('inst_same', 'Saved', doc('Saved', 3), store, 4000);
+    const targetId = detachOwnAutosaveForRecovery('inst_same', store, 6000);
+    expect(targetId).toMatch(/^rec_/);
+    expect(await detachOwnLargeAutosaveIdb('inst_same', 6000, targetId)).toBe(true);
+    expect(idbEnv.rows.has('inst_same')).toBe(false);
+    expect(idbEnv.rows.get(targetId!)?.deletedAt).toBe(5000);
+    const listedAfterSave = await listRecoveryCopies('inst_same', 6000 + 200_000, store);
+    expect(listedAfterSave.map((c) => c.id)).not.toContain(targetId);
+
+    // 2. Same scenario after Restore (source slot detached under same window ID on restart)
+    writeInstanceAutosave('inst_restored', 'Restored', doc('Restored', 5), store, 7000);
+    await writeLargeAutosaveIdb('inst_restored', 'Restored', doc('Restored', 5), 7000);
+    await deleteRecoveryCopy('inst_restored', undefined, store, 8000, { writeTombstone: true });
+    writeInstanceAutosave('inst_restored', 'Restored', doc('Restored', 5), store, 7000);
+    const targetId2 = detachOwnAutosaveForRecovery('inst_restored', store, 9000);
+    expect(await detachOwnLargeAutosaveIdb('inst_restored', 9000, targetId2)).toBe(true);
+    const listedAfterRestore = await listRecoveryCopies('inst_restored', 9000 + 200_000, store);
+    expect(listedAfterRestore.map((c) => c.id)).not.toContain(targetId2);
   });
 });

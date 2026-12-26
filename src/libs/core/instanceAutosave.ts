@@ -1149,12 +1149,34 @@ async function writeLargeAutosaveIdbNow(
     }
     ok = false;
   }
-  // If writing the new copy to IDB failed (e.g. quota full while localStorage succeeded), clear any stale
-  // tombstone on this slot key so a backward-adjusted clock never hides the new localStorage-only copy.
+  // If writing the new copy to IDB failed (e.g. quota full while localStorage succeeded), clear ONLY a stale
+  // deletion tombstone on this slot key (never a prior whole copy with drawing data!) so a backward-adjusted
+  // clock never hides the new localStorage-only copy without risking data loss.
   if (!ok) {
-    await deleteLargeAutosaveIdbNow(instanceId, () => {});
+    await deleteTombstoneOnlyIdbNow(instanceId);
   }
   return ok;
+}
+
+async function deleteTombstoneOnlyIdbNow(instanceId: string): Promise<void> {
+  const db = await openAutosaveIdb();
+  if (!db) return;
+  try {
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite', DURABLE_TX);
+      const store = tx.objectStore(IDB_STORE);
+      const getReq = store.get(instanceId);
+      getReq.onsuccess = () => {
+        const rec = getReq.result as IdBAutosaveRecord | undefined;
+        if (isIdbTombstone(rec)) store.delete(instanceId);
+      };
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); resolve(); };
+      tx.onabort = () => { db.close(); resolve(); };
+    });
+  } catch {
+    try { db.close(); } catch { /* ignore */ }
+  }
 }
 
 /**
@@ -1303,6 +1325,16 @@ async function detachOwnLargeAutosaveIdbNow(instanceId: string, nowMs: number, t
             updatedAt: rec.updatedAt || nowMs,
             ...(rec.drawings ? { drawings: rec.drawings } : {}),
             ...(typeof rec.bytes === 'number' ? { bytes: rec.bytes } : {}),
+          } satisfies IdBAutosaveRecord);
+          store.delete(instanceId);
+          detached = true;
+        } else if (isIdbTombstone(rec) && targetId && targetId !== instanceId) {
+          // When the browser restores the same window ID on restart, move the tombstone along with the
+          // detached localStorage slot so an unflushed pre-delete copy does not reappear under targetId.
+          store.put({
+            id: targetId,
+            deletedAt: rec.deletedAt,
+            updatedAt: rec.deletedAt,
           } satisfies IdBAutosaveRecord);
           store.delete(instanceId);
           detached = true;
@@ -1515,12 +1547,17 @@ export function writeRecoveryCopy(
   return { local, durable };
 }
 
-/** Remove a recovery copy for good from both stores (Restore, Discard, Save, Close). Writes a durable IndexedDB tombstone so unflushed localStorage copies cannot resurrect after a crash. */
+/**
+ * Remove a recovery copy for good from both stores (Restore, Discard, Save, Close).
+ * Writes a durable IndexedDB tombstone by default so unflushed localStorage copies cannot resurrect after a crash.
+ * Pass `{ writeTombstone: false }` when deleting a restored source whose replacement copy is not durably confirmed.
+ */
 export async function deleteRecoveryCopy(
   slotId: string,
   alsoClearMatchingLegacyRaw?: string,
   localStore?: StorageLike | null,
   nowMs = Date.now(),
+  opts: { writeTombstone?: boolean } = {},
 ): Promise<void> {
   const existingLocal = readAutosaveIndex(localStore).find((e) => e.id === slotId);
   const localUpdatedAt =
@@ -1529,6 +1566,10 @@ export async function deleteRecoveryCopy(
       : 0;
   deleteAutosaveSlot(slotId, localStore, alsoClearMatchingLegacyRaw);
   if (slotId === LEGACY_AUTOSAVE_KEY) return;
+  if (opts.writeTombstone === false) {
+    await deleteLargeAutosaveIdb(slotId);
+    return;
+  }
   await markRecoveryCopyDeletedIdb(slotId, Math.max(nowMs, localUpdatedAt), localStore);
 }
 

@@ -10836,9 +10836,11 @@ export const App: React.FC = () => {
         [...tabSnapshotsRef.current.values()].some((snap) => snap.dirty && isHeavyAutosaveDoc(snap.doc));
       const durablePayload = buildWindowAutosavePayload(restoredDocs);
       let persistedOwn = false;
+      let durableOwn = false;
       if (durablePayload !== null) {
         if (heavy) {
           persistedOwn = await writeLargeAutosaveIdb(instanceIdRef.current, durablePayload.docName, durablePayload.serialized);
+          durableOwn = persistedOwn;
           if (persistedOwn) releaseInstanceAutosave(instanceIdRef.current);
         } else {
           const replaceable = fullyUsed[0]?.slot.id ?? null;
@@ -10847,6 +10849,7 @@ export const App: React.FC = () => {
           // the restored drawings only in localStorage, which reaches the disk up to a minute later. Either copy alone
           // keeps them (localStorage full, or a window without IndexedDB).
           const durableOk = await written.durable;
+          durableOwn = durableOk;
           persistedOwn = written.local || durableOk;
         }
       }
@@ -10875,8 +10878,9 @@ export const App: React.FC = () => {
         }
         if (rest === null) {
           dismissedRecoveryIdsRef.current.add(slot.id);
-          // Both the localStorage and the durable copy go (gendan-varig-kopi-01).
-          await deleteRecoveryCopy(slot.id, t.text);
+          // Write a durable tombstone only when the new window's copy is durably confirmed; otherwise plain delete so
+          // a crash before localStorage flushes cannot hide the old localStorage copy (a duplicate beats lost work).
+          await deleteRecoveryCopy(slot.id, t.text, undefined, undefined, { writeTombstone: durableOwn });
           continue;
         }
         const infos = slot.drawings ?? drawingsOfRaw(t.text) ?? [];
