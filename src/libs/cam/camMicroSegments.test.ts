@@ -835,7 +835,7 @@ describe('cnc-mikrosegmenter-01: DOGBONE + KERFCOMP + GCODEOUT root-cause & accu
     assertCleanGcodeMoves(parseGcodeIndependently(cwRun.res.gcode), 'CW-drawn Ø6+Ø6');
 
     // 2. Non-90° polygon pockets:
-    // (a) 85°/95° parallelogram (mouth 6.037 mm > 6.00 mm) with Ø6 dog-bone fits Ø6 bit cleanly and collapses under Ø6.35 mm
+    // (a) 85°/95° parallelogram with tangent entrances with Ø6 dog-bone fits Ø6 bit cleanly and collapses under Ø6.35 mm
     const paraDoc = createBlankDocument('para-pocket', 'mm');
     const paraOuter = makeRect(paraDoc, 0, 0, 200, 160);
     const dx85 = 60 / Math.tan((85 * Math.PI) / 180);
@@ -849,7 +849,7 @@ describe('cnc-mikrosegmenter-01: DOGBONE + KERFCOMP + GCODEOUT root-cause & accu
     assertCleanGcodeMoves(parseGcodeIndependently(paraEq.res.gcode), '85/95 deg parallelogram Ø6+Ø6');
     expect(planKerfToolpaths(paraDoc, [paraOuter.id, paraDb.entity.id], 6.35).result.collapsedIds).toEqual([paraDb.entity.id]);
 
-    // (b) 69°/111° trapezoid (mouth 5.67 mm < 6.00 mm): Ø3 bit fits cleanly; Ø6 bit is refused instead of gouging
+    // (b) 69°/111° trapezoid: tangent entrances admit the matching cutter as well as a smaller one
     const angDoc = createBlankDocument('angled-pocket', 'mm');
     const angOuter = makeRect(angDoc, 0, 0, 200, 160);
     const trapRaw = makePoly(angDoc, [[40, 30], [160, 30], [130, 110], [70, 110]]);
@@ -860,7 +860,8 @@ describe('cnc-mikrosegmenter-01: DOGBONE + KERFCOMP + GCODEOUT root-cause & accu
     expect(angSmall.plan.result.collapsedIds).toEqual([]);
     expect(angSmall.res.error).toBeUndefined();
     assertCleanGcodeMoves(parseGcodeIndependently(angSmall.res.gcode), 'trapezoid 69/111 deg Ø6 dogbone + Ø3 bit');
-    expect(planKerfToolpaths(angDoc, [angOuter.id, trapDb.entity.id], 6).result.collapsedIds).toEqual([trapDb.entity.id]);
+    expect(planKerfToolpaths(angDoc, [angOuter.id, trapDb.entity.id], 6).result.collapsedIds).toEqual([]);
+    expect(planKerfToolpaths(angDoc, [trapDb.entity.id], 6.35).result.collapsedIds).toEqual([trapDb.entity.id]);
 
     // 3. Zero-clearance dog-bone (clearanceTolerance = 0 => R_off = 0) with equal Ø6 bit
     const zeroDoc = createBlankDocument('zero-clear', 'mm');
@@ -875,7 +876,7 @@ describe('cnc-mikrosegmenter-01: DOGBONE + KERFCOMP + GCODEOUT root-cause & accu
     // 4. Micro Ø0.5 mm bit (1% residual arc R_off = 0.0025 mm, arcLen = 0.00785 mm < 0.01 mm) collapses cleanly within 0.005 mm
     const microDoc = createBlankDocument('micro-bit', 'mm');
     const microOuter = makeRect(microDoc, 0, 0, 60, 40);
-    const microPocket = applyDogBoneFillets(makeRect(microDoc, 10, 10, 20, 15), 0.5, 'dogbone', 'convex').entity;
+    const microPocket = applyDogBoneFillets(makeRect(microDoc, 10, 10, 20, 15), 0.5, 'dogbone', 'convex', 0.01).entity;
     microDoc.entities.push(microOuter, microPocket);
     const microRun = runKerfAndGcode(microDoc, 0.5, { cutDepth: 1, stepDown: 1 });
     expect(microRun.plan.result.collapsedIds).toEqual([]);
@@ -899,5 +900,76 @@ describe('cnc-mikrosegmenter-01: DOGBONE + KERFCOMP + GCODEOUT root-cause & accu
     expect(notchRun.plan.result.collapsedIds).toEqual([]);
     expect(notchRun.res.error).toBeUndefined();
     assertCleanGcodeMoves(parseGcodeIndependently(notchRun.res.gcode), 'exact-fit 6 mm notch');
+  });
+});
+
+describe('relief regression', () => {
+  it('keeps the complete program byte-identical without reliefs', () => {
+    const { doc } = makeSyntheticBracket();
+    const { res } = runKerfAndGcode(doc, 6, { cutDepth: 6, stepDown: 3 });
+    expect(res.error).toBeUndefined();
+    expect(res.gcode).toMatchSnapshot();
+  });
+
+  it('offsets six right-angle reliefs to six points per pass before writing G-code', () => {
+    const doc = createBlankDocument('six corners', 'mm');
+    const outer = makePoly(doc, [[0, 0], [160, 0], [160, 100], [130, 100], [130, 70], [100, 70], [100, 100], [0, 100]]);
+    const pocket = makeRect(doc, 20, 20, 40, 40);
+    doc.entities.push(applyDogBoneFillets(outer, 6).entity, applyDogBoneFillets(pocket, 6, 'dogbone', 'convex').entity);
+    const { plan, res } = runKerfAndGcode(doc, 6, { cutDepth: 6, stepDown: 3 });
+    expect(plan.result.collapsedIds).toEqual([]);
+    const moves = parseGcodeIndependently(res.gcode).paths.flatMap(p => p.passes.flatMap(pass => pass.moves));
+    expect(moves.flatMap(m => m.kind === 'arc' && m.rStart < 2.999 ? [m.raw] : [])).toEqual([]);
+    for (const e of plan.result.createdEntities) {
+      if (e.type !== 'polyline') throw Error('Expected a compensated outline');
+      for (const pc of polylineToAnalytical(e)) if (pc.kind === 'arc') expect(pc.r).toBeCloseTo(3, 7);
+    }
+  });
+
+  it('budgets both ends of a short edge and does not reverse an overlapping pair', () => {
+    const doc = createBlankDocument('narrow', 'mm');
+    const slot = (width: number) => applyDogBoneFillets(makeRect(doc, 20, 20, width, 40), 6, 'dogbone', 'convex');
+    const close = slot(8.6);
+    expect(close.cornersModified).toBe(4);
+    doc.entities.push(makeRect(doc, 0, 0, 80, 80), close.entity);
+    const { plan, res } = runKerfAndGcode(doc, 6);
+    expect(plan.result.collapsedIds).toEqual([]);
+    assertCleanGcodeMoves(parseGcodeIndependently(res.gcode), 'short shared wall');
+    const overlapping = slot(8);
+    expect(overlapping.cornersModified).toBeLessThan(4);
+    for (const pc of polylineToAnalytical(overlapping.entity)) {
+      if (pc.kind === 'line' && pc.a.y === pc.b.y) expect(Math.sign(pc.b.x - pc.a.x)).toBe(pc.a.y === 20 ? 1 : -1);
+    }
+  });
+
+  it.each([3, 6, 6.35])('cuts square and angled corners with a matching %s mm bit without tiny return arcs', (dia) => {
+    const doc = createBlankDocument('fit', 'mm');
+    const outer = makePoly(doc, [[0, 0], [160, 0], [160, 65], [130, 65], [130, 110], [0, 110]]);
+    const square = makeRect(doc, 10, 10, 40, 40);
+    const angled = makePoly(doc, [[70, 20], [110, 20], [100, 50], [80, 50]]);
+    const parts = [outer, square, angled].map((pl, i) => applyDogBoneFillets(pl, dia, 'dogbone', i ? 'convex' : 'concave'));
+    expect(parts.map(p => p.cornersModified)).toEqual([1, 4, 4]);
+    doc.entities.push(...parts.map(p => p.entity));
+    const { plan, res } = runKerfAndGcode(doc, dia, { cutDepth: 6, stepDown: 3 });
+    expect(plan.result.collapsedIds).toEqual([]);
+    expect(res.error).toBeUndefined();
+    const paths = parseGcodeIndependently(res.gcode).paths;
+    expect(paths).toHaveLength(3);
+    const moves = paths.flatMap(p => p.passes.flatMap(pass => pass.moves));
+    expect(moves.flatMap(m => m.kind === 'arc' && m.rStart < dia / 2 - 0.001 ? [m.raw] : [])).toEqual([]);
+    // Check the swept cutter against the nominal insert, sampling all four sides every 0.25 mm.
+    const centers: AnalyticalPiece[] = moves.map(m => m.kind === 'line'
+      ? { kind: 'line', a: m.from, b: m.to }
+      : { kind: 'arc', center: m.center, r: m.rStart, sweep: m.sweep, cw: m.cw,
+          a0: Math.atan2(m.from.y - m.center.y, m.from.x - m.center.x) });
+    const fit = (p: Pt) => distPointToContour(p, centers) - dia / 2;
+    for (const p of [...angled.vertices, outer.vertices[3]]) expect(Math.abs(fit(p))).toBeLessThan(0.005);
+    for (let i = 0; i <= 160; i++) {
+      const t = 10 + i / 4;
+      for (const edge of [10, 50]) {
+        expect(fit({ x: edge, y: t })).toBeLessThan(0.005);
+        expect(fit({ x: t, y: edge })).toBeLessThan(0.005);
+      }
+    }
   });
 });

@@ -597,7 +597,7 @@ import {
   triggerCliRibbonSpotlight,
 } from './components/commandLearningStore';
 import { V4StudioDialog, type V4StudioTab } from './components/V4Dialogs';
-import { CamStudioDialog } from './components/CamStudioDialog';
+import { CamStudioDialog, type CamStudioScope } from './components/CamStudioDialog';
 import { V5StudioDialog, type V5StudioTab } from './components/V5Dialogs';
 import { NestingDialog } from './components/NestingDialog';
 import { EngraveDialog } from './components/EngraveDialog';
@@ -2302,6 +2302,15 @@ export const App: React.FC = () => {
     if (dialog === 'engrave' && engraveTabId === null) setEngraveTabId(currentTab.tabId);
     else if (dialog !== 'engrave' && !engraveParked && engraveTabId !== null) setEngraveTabId(null);
   }, [dialog, engraveParked, engraveTabId, currentTab.tabId]);
+  // Only a completed Studio-initiated DOGBONE returns to this job. Esc, switching
+  // tabs or starting a different command must not reopen an old job.
+  const dogboneReturn = useRef<{ tab: string; scope: CamStudioScope; ids: Set<string> } | null>(null);
+  const [camResume, setCamResume] = useState<CamStudioScope>();
+  useEffect(() => {
+    if ((activeCommand?.name !== 'DOGBONE' && !activeCommand?.pendingText?.startsWith('DOGBONE|')) ||
+        dogboneReturn.current?.tab !== currentTab.tabId) dogboneReturn.current = null;
+    if (dialog !== 'camStudio') setCamResume(undefined);
+  }, [activeCommand, currentTab.tabId, dialog]);
   const currentTabIdRef = useRef(currentTab.tabId);
   currentTabIdRef.current = currentTab.tabId;
   const doc = currentTab.doc;
@@ -7973,6 +7982,14 @@ export const App: React.FC = () => {
       suppressResume = false,
       onAccepted?: () => void,
     ) => {
+      const resume = (activeCommandRef.current?.name === 'DOGBONE' || !activeCommandRef.current) && res.nextState === null && res.selection
+        ? dogboneReturn.current : null;
+      const resumeStudio = () => {
+        if (!resume || currentTabIdRef.current !== resume.tab) return;
+        setSelectedIds(new Set([...resume.ids].map(id => res.joinedIds?.get(id) ?? id)));
+        setCamResume(resume.scope);
+        setDialog(current => current ?? 'camStudio');
+      };
       const hasUndoRedo = res.undoRedo === 'undo' || res.undoRedo === 'redo';
       if (res.undoRedo === 'undo' && res.nextState !== null) {
         runInCommandUndo(res, (outcome) => {
@@ -8075,6 +8092,7 @@ export const App: React.FC = () => {
               }
             }
             if (pendingSelection) setSelectedIds(pendingSelection);
+            if (applied && !rejected) resumeStudio();
             if (pendingLogs) appendLogs(pendingLogs);
             const dimLayerShown = (() => {
               const o = res.outcome;
@@ -8122,6 +8140,7 @@ export const App: React.FC = () => {
         }
         if (!blockedByTrace && res.selection) {
           setSelectedIds(res.selection);
+          resumeStudio();
         }
         if (!blockedByTrace && res.logs) {
           appendLogs(res.logs);
@@ -14741,7 +14760,9 @@ export const App: React.FC = () => {
             void downloadBlobWithUsage(new Blob([content as BlobPart], { type: mime }), fileName, fileName, 'camStudio');
             appendLogs([`Exported "${fileName}".`]);
           }}
-          onRunCommand={(cmd, scopeIds) => {
+          resumeScope={camResume}
+          onRunCommand={(cmd, scopeIds, resume) => {
+            if (resume) dogboneReturn.current = { tab: currentTab.tabId, scope: resume, ids: new Set(selectedIds) };
             // The Studio's own scope (selection or whole drawing) becomes the canvas command's noun-first scope
             if (!scopeIds) return runCommandByName(cmd);
             const scope = new Set(scopeIds);

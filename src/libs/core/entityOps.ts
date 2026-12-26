@@ -6165,6 +6165,7 @@ export function scaleEntity<T extends CadEntity>(
   const f = Math.abs(factor) < 1e-6 ? 1 : factor;
   const absF = Math.abs(f);
   const e = cloneEntity(entity);
+  if (e.camDogbone) e.camDogbone = { ...e.camDogbone, bitDiameter: e.camDogbone.bitDiameter * absF };
   const sc = (p: Point2D) => scalePoint(p, center, f, f);
   switch (e.type) {
     case 'line':
@@ -8709,6 +8710,23 @@ export function joinEntities(
   return { joined, consumedIds, consumedIdsByChain };
 }
 
+export const joinedEntityStyle = (tmpl: CadEntity) => ({
+  layer: tmpl.layer,
+  color: tmpl.color,
+  ...(tmpl.colorAci !== undefined ? { colorAci: tmpl.colorAci } : {}),
+  ...(tmpl.colorTrueColor !== undefined ? { colorTrueColor: tmpl.colorTrueColor } : {}),
+  linetype: tmpl.linetype,
+  ...(tmpl.linetypeName !== undefined ? { linetypeName: tmpl.linetypeName } : {}),
+  lineweight: tmpl.lineweight,
+  ltscale: tmpl.ltscale,
+  ...(tmpl.visible !== undefined ? { visible: tmpl.visible } : {}),
+  ...(tmpl.transparency !== undefined ? { transparency: tmpl.transparency } : {}),
+  ...(tmpl.groupId !== undefined ? { groupId: tmpl.groupId } : {}),
+  ...(tmpl.url !== undefined ? { url: tmpl.url } : {}),
+  ...(tmpl.annotative !== undefined ? { annotative: tmpl.annotative } : {}),
+  ...(tmpl.plotStyleName !== undefined ? { plotStyleName: tmpl.plotStyleName } : {}),
+});
+
 /**
  * JOIN command wrapper: delegates chain assembly to `joinEntities`, then simplifies open chains
  * made purely of collinear lines into one `LineEntity` and open chains made purely of cocircular
@@ -8719,23 +8737,6 @@ export function joinEntitiesForCommand(
   entities: readonly CadEntity[],
   tol = 1e-3,
 ): { joined: (PolylineEntity | LineEntity | ArcEntity)[]; consumedIds: Set<string> } {
-  const copyStyle = (tmpl: CadEntity) => ({
-    layer: tmpl.layer,
-    color: tmpl.color,
-    ...(tmpl.colorAci !== undefined ? { colorAci: tmpl.colorAci } : {}),
-    ...(tmpl.colorTrueColor !== undefined ? { colorTrueColor: tmpl.colorTrueColor } : {}),
-    linetype: tmpl.linetype,
-    ...(tmpl.linetypeName !== undefined ? { linetypeName: tmpl.linetypeName } : {}),
-    lineweight: tmpl.lineweight,
-    ltscale: tmpl.ltscale,
-    ...(tmpl.visible !== undefined ? { visible: tmpl.visible } : {}),
-    ...(tmpl.transparency !== undefined ? { transparency: tmpl.transparency } : {}),
-    ...(tmpl.groupId !== undefined ? { groupId: tmpl.groupId } : {}),
-    ...(tmpl.url !== undefined ? { url: tmpl.url } : {}),
-    ...(tmpl.annotative !== undefined ? { annotative: tmpl.annotative } : {}),
-    ...(tmpl.plotStyleName !== undefined ? { plotStyleName: tmpl.plotStyleName } : {}),
-  });
-
   const { joined: rawJoined, consumedIds: rawConsumed, consumedIdsByChain } = joinEntities(entities, tol, false);
   const byId = new Map<string, CadEntity>();
   for (const e of entities) byId.set(e.id, e);
@@ -8754,7 +8755,7 @@ export function joinEntitiesForCommand(
       }
     }
     const tmpl = sources[0] ?? poly;
-    const style = copyStyle(tmpl);
+    const style = joinedEntityStyle(tmpl);
 
     // 1. Open chain made solely of collinear LineEntity pieces -> single LineEntity
     if (!poly.closed && sources.length >= 2 && sources.every((s) => s.type === 'line') && poly.vertices.length >= 2) {
@@ -8865,7 +8866,7 @@ export function joinEntitiesForCommand(
     consumedIds.add(keepId);
     for (const id of merged.alsoConsumes) consumedIds.add(id);
     out.push({
-      ...copyStyle(keepEnt),
+      ...joinedEntityStyle(keepEnt),
       id: createId(),
       type: 'line',
       p1: { x: merged.p1.x, y: merged.p1.y },
