@@ -57,10 +57,8 @@ interface Entry {
   tab: PlotTabRef;
   open: boolean;
   sheets: Map<string, SheetMemo>;
-  /** Last output settings for Publish, separate from drafts kept even on Cancel. */
-  output: Map<string, { base: string; fields: PlotChoiceFields }>;
-  /** Desk2D's title block on a drawing without sheets, as last ticked in the PDF dialog or Publish PDF. */
-  modelTitleBlock?: boolean;
+  /** Only a completed model PDF can supply settings outside PLOT. Never shared by file name. */
+  modelOutput?: PlotChoiceFields;
   at: number;
 }
 
@@ -70,6 +68,11 @@ export function pickPlotChoiceFields(layout: Partial<LayoutConfig>): PlotChoiceF
   return out;
 }
 
+// Compare the values shown for a fresh sheet, so automatic titles and populated defaults do not prompt.
+export function sheetUpdateForPlot(cfg: LayoutConfig, defaults: LayoutConfig): LayoutConfig | undefined {
+  return PLOT_CHOICE_FIELDS.some(k => cfg[k] !== defaults[k]) ? cfg : undefined;
+}
+
 const fieldsKey = (layout: Partial<LayoutConfig>) => JSON.stringify(PLOT_CHOICE_FIELDS.map((k) => layout[k] ?? null));
 const sameFile = (a?: string, b?: string) => Boolean(a && b && a.toLowerCase() === b.toLowerCase());
 /** Drawings remembered at most (closed ones go first). */
@@ -77,6 +80,7 @@ const MAX_ENTRIES = 40;
 
 export class PlotChoiceMemory {
   private entries = new Map<string, Entry>();
+  private openedAt = new Map<string, number>();
   private clock = 0;
 
   /** Keep names in step with the open tabs (Save As renames a tab) and mark closed tabs. */
@@ -87,12 +91,16 @@ export class PlotChoiceMemory {
       if (t) {
         e.tab = { ...t };
         e.open = true;
-      } else {
+      } else if (e.open) {
         e.open = false;
+        e.at = ++this.clock;
+        delete e.modelOutput;
         // A closed drawing without a file can never be opened again.
         if (!e.tab.fileName) this.entries.delete(id);
       }
     }
+    for (const id of this.openedAt.keys()) if (!open.has(id)) this.openedAt.delete(id);
+    for (const id of open.keys()) if (!this.openedAt.has(id)) this.openedAt.set(id, ++this.clock);
     if (this.entries.size > MAX_ENTRIES) {
       const old = [...this.entries.values()].sort((a, b) => Number(a.open) - Number(b.open) || a.at - b.at);
       for (const e of old.slice(0, this.entries.size - MAX_ENTRIES)) this.entries.delete(e.tab.tabId);
@@ -102,7 +110,7 @@ export class PlotChoiceMemory {
   private entry(tab: PlotTabRef): Entry {
     let e = this.entries.get(tab.tabId);
     if (!e) {
-      e = { tab: { ...tab }, open: true, sheets: new Map(), output: new Map(), at: ++this.clock };
+      e = { tab: { ...tab }, open: true, sheets: new Map(), at: ++this.clock };
       this.entries.set(tab.tabId, e);
     }
     e.tab = { ...tab };
@@ -126,12 +134,13 @@ export class PlotChoiceMemory {
     };
     const own = this.entries.get(tab.tabId);
     if (own) {
-      const m = find(own);
+      const m = own.sheets.get(sheet.id);
       if (m) return usable(m) ? { choices: m.choices, from: 'tab' } : null;
     }
     if (!tab.fileName) return null;
+    const opened = this.openedAt.get(tab.tabId) ?? Infinity;
     const closed = [...this.entries.values()]
-      .filter((e) => !e.open && e.tab.tabId !== tab.tabId && sameFile(e.tab.fileName, tab.fileName))
+      .filter((e) => !e.open && e.at < opened && e.tab.tabId !== tab.tabId && sameFile(e.tab.fileName, tab.fileName))
       .sort((a, b) => b.at - a.at);
     for (const e of closed) {
       const m = find(e);
@@ -144,37 +153,20 @@ export class PlotChoiceMemory {
     return null;
   }
 
-  setOutput(tab: PlotTabRef, sheet: LayoutConfig, settings: PlotChoiceFields, defaults: LayoutConfig): void {
-    // Dialog defaults (including an automatic title) must not turn a pristine sheet into a publishable one.
-    const fields = pickPlotChoiceFields(settings);
-    for (const key of PLOT_CHOICE_FIELDS) if (fields[key] === defaults[key]) delete fields[key];
-    const output = this.entry(tab).output;
-    if (Object.keys(fields).length) output.set(sheet.id, { base: fieldsKey(sheet), fields });
-    else output.delete(sheet.id);
+  modelOutput(tab: PlotTabRef): PlotChoiceFields | undefined {
+    return this.entries.get(tab.tabId)?.modelOutput;
   }
 
-  forPublish(tab: PlotTabRef, sheet: LayoutConfig): LayoutConfig {
-    const output = this.entries.get(tab.tabId)?.output.get(sheet.id);
-    return output && output.base === fieldsKey(sheet) ? { ...sheet, ...output.fields } : sheet;
-  }
-
-  /** Desk2D's title block for a drawing without sheets: the last explicit choice, if any. */
-  modelTitleBlock(tab: PlotTabRef): boolean | undefined {
-    const own = this.entries.get(tab.tabId);
-    if (own) return own.modelTitleBlock;
-    if (!tab.fileName) return undefined;
-    return [...this.entries.values()]
-      .filter((e) => !e.open && sameFile(e.tab.fileName, tab.fileName) && e.modelTitleBlock !== undefined)
-      .sort((a, b) => b.at - a.at)[0]?.modelTitleBlock;
-  }
-
-  setModelTitleBlock(tab: PlotTabRef, on: boolean | undefined): void {
-    this.entry(tab).modelTitleBlock = on;
+  setModelOutput(tab: PlotTabRef, sheet: LayoutConfig): void {
+    const e = this.entry(tab);
+    e.modelOutput = pickPlotChoiceFields(sheet);
+    // Publishing can change the title-block choice without going through PLOT.
+    const draft = e.sheets.get(sheet.id);
+    if (draft) draft.choices = { ...draft.choices, fields: { ...draft.choices.fields, showTitleBlock: sheet.showTitleBlock } };
   }
 
   /** Back to the sheet's own settings for this drawing (the dialog's "Use the defaults"). */
   forget(tab: PlotTabRef, sheet: LayoutConfig): void {
-    this.entries.get(tab.tabId)?.output.delete(sheet.id);
     this.entries.get(tab.tabId)?.sheets.delete(sheet.id);
     if (tab.fileName) {
       for (const e of this.entries.values()) {
@@ -189,23 +181,19 @@ export class PlotChoiceMemory {
 
 /** The memory bound to one tab, as the dialogs get it. */
 export interface PlotMemoryHandle {
-  setOutput(sheet: LayoutConfig, fields: PlotChoiceFields, defaults: LayoutConfig): void;
-  forPublish(sheet: LayoutConfig): LayoutConfig;
   recall(sheet: LayoutConfig): PlotRecall | null;
   remember(sheet: LayoutConfig, choices: PlotChoices): void;
   forget(sheet: LayoutConfig): void;
-  modelTitleBlock(): boolean | undefined;
-  setModelTitleBlock(on: boolean | undefined): void;
+  modelOutput(): PlotChoiceFields | undefined;
+  setModelOutput(sheet: LayoutConfig): void;
 }
 
 export function bindPlotMemory(memory: PlotChoiceMemory, tab: PlotTabRef): PlotMemoryHandle {
   return {
-    setOutput: (sheet, fields, defaults) => memory.setOutput(tab, sheet, fields, defaults),
-    forPublish: (sheet) => memory.forPublish(tab, sheet),
     recall: (sheet) => memory.recall(tab, sheet),
     remember: (sheet, choices) => memory.remember(tab, sheet, choices),
     forget: (sheet) => memory.forget(tab, sheet),
-    modelTitleBlock: () => memory.modelTitleBlock(tab),
-    setModelTitleBlock: (on) => memory.setModelTitleBlock(tab, on),
+    modelOutput: () => memory.modelOutput(tab),
+    setModelOutput: (sheet) => memory.setModelOutput(tab, sheet),
   };
 }

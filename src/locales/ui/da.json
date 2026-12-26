@@ -7990,6 +7990,7 @@
   "Zero-length debris": "Objekter uden længde",
   "Zero-length objects": "Objekter med nullængde",
   "Monochrome": "Sort-hvid",
+  "This PDF uses different settings from the sheet.": "PDF’en bruger andre indstillinger end arket.",
   "Update Layout Sheet": "Opdatér layoutark",
   "Add Layout Sheet": "Tilføj layoutark",
   "Download Tiled PDF": "Hent opdelt PDF",

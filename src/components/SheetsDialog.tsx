@@ -1,4 +1,3 @@
-import { usePlotTitleBlock } from './usePlotTitleBlock';
 import { usePanelState } from './panelUndo';
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
@@ -185,7 +184,7 @@ export interface SheetsDialogProps {
   onClose: () => void;
   onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean) => void;
   onLog: (lines: string[]) => void;
-  onDownloadBlob: (blob: Blob, filename: string) => void;
+  onDownloadBlob: (blob: Blob, filename: string) => void | Promise<{ saved: boolean }>;
   onRunCommand?: (cmd: string) => void;
   /** The PDF dialog's choices for this drawing: without sheets, Desk2D's title block is one choice in both dialogs. */
   plotMemory?: PlotMemoryHandle;
@@ -240,10 +239,10 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   // ---- Publish state ----
   const sourceDoc = exportDoc ?? doc;
   const modelOnly = sourceDoc.layouts.length === 0;
-  const publishDoc = useMemo(() => ({
-    ...sourceDoc,
-    layouts: modelOnly ? paperLayoutsForPublishing(sourceDoc) : sourceDoc.layouts.map(l => plotMemory?.forPublish(l) ?? l),
-  }), [sourceDoc, modelOnly, plotMemory]);
+  const modelOutput = modelOnly ? plotMemory?.modelOutput() : undefined;
+  const publishDoc = modelOnly
+    ? { ...sourceDoc, layouts: paperLayoutsForPublishing(sourceDoc).map(l => ({ ...l, ...modelOutput })) }
+    : sourceDoc;
   const defaultSelection = useMemo(
     () => new Set(defaultPublishLayouts(publishDoc.layouts).map((l) => l.id)),
     // Recompute only when the sheet list itself changes.
@@ -271,7 +270,8 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const [publishName, setPublishName] = useState(sanitizeFileBase(drawingBaseName(publishDoc.name)));
   const [publishLayers, setPublishLayers] = usePanelState(true);
   // Model only: the page is not a saved sheet, so the choice lives in the dialog (like Plot without sheets).
-  const [modelTitleBlock, setModelTitleBlock] = usePlotTitleBlock(plotMemory);
+  const [modelTitleBlock, setModelTitleBlock] = usePanelState<boolean | null>(() => modelOutput?.showTitleBlock ?? null);
+  const [extraTitleBlocks, setExtraTitleBlocks] = usePanelState<Set<string>>(() => new Set());
   const [publishResult, setPublishResult] = useState<string | null>(null);
   // After NEST: Publish offers the sheets only like Export DXF and starts on it (nest-eksport-rest User Test R1 B2).
   const nestInfo = useMemo(() => inspectNestExport(sourceDoc), [sourceDoc]);
@@ -427,8 +427,11 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const ownTitleOf = (l: LayoutConfig) => findOwnTitleBlock(publishDoc, l);
   // Without sheets, or on an auto sheet nobody set up, the same rule as the PDF dialog: the drawing's own title block
   // turns Desk2D's off unless it was ticked in this dialog or the PDF dialog.
-  const titleBlockOn = (l: LayoutConfig) =>
-    modelOnly || isPristineDefaultLayout(l) ? modelTitleBlock ?? (l.showTitleBlock !== false && ownTitleOf(l).status !== 'found') : l.showTitleBlock !== false;
+  const automaticOff = (l: LayoutConfig) => isPristineDefaultLayout(l) && ownTitleOf(l).status === 'found';
+  const titleBlockOn = (l: LayoutConfig) => {
+    if (modelOnly) return modelTitleBlock ?? (l.showTitleBlock !== false && ownTitleOf(l).status !== 'found');
+    return automaticOff(l) ? extraTitleBlocks.has(l.id) : l.showTitleBlock !== false;
+  };
   const selectedSheets = publishDoc.layouts.filter((l) => publishIds.has(l.id));
   // Every chosen sheet would be empty: its objects are all on Plot-off (DEFPOINTS), hidden or frozen layers.
   const publishSheetsOnly = nestInfo.ask && nestSheetsOnly;
@@ -447,10 +450,17 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       setModelTitleBlock(on);
       return;
     }
-    const ids = new Set(selectedSheetIds);
-    if (selectedSheets.some(isPristineDefaultLayout)) {
-      setModelTitleBlock(on);
+    // On an untouched sheet with its own title, true is already stored. Opt in only for this dialog.
+    const ids = new Set<string>();
+    const extra = new Set(extraTitleBlocks);
+    for (const l of selectedSheets) {
+      if (automaticOff(l)) {
+        if (on) extra.add(l.id);
+        else extra.delete(l.id);
+      } else if (titleBlockOn(l) !== on) ids.add(l.id);
     }
+    setExtraTitleBlocks(extra);
+    if (!ids.size) return;
     onCommitDoc((d) => ({ ...d, layouts: d.layouts.map((l) => (ids.has(l.id) ? { ...l, showTitleBlock: on } : l)) }), true);
   };
   const titleBlockBoxRef = React.useRef<HTMLInputElement>(null);
@@ -477,7 +487,10 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       // Same PDF engine as Sheet Set → identical result incl. toggleable PDF layers (OCG).
       const bytes = exportMultiLayoutPdf(titledDoc, ids, { includeLayers: publishLayers, title: drawingBaseName(publishDoc.name), lang: uiLang });
       const notices = summarizePdfExportSimplifications(publishDoc);
-      onDownloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' }), fileName);
+      const download = onDownloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' }), fileName);
+      if (modelOnly && download) void download.then(({ saved }) => {
+        if (saved) plotMemory?.setModelOutput(titledDoc.layouts[0]);
+      });
       const msg = trFmt(publishLayers
         ? 'Saved "{v0}" — {v1} page(s) with PDF layers ({v2} KB).'
         : 'Saved "{v0}" — {v1} page(s) ({v2} KB).',

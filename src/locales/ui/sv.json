@@ -8575,6 +8575,7 @@
   "Zero-length debris": "Objekt utan längd",
   "Zero-length objects": "Objekt med längden noll",
   "Monochrome": "Svartvitt",
+  "This PDF uses different settings from the sheet.": "PDF-filen använder andra inställningar än arket.",
   "Update Layout Sheet": "Uppdatera layoutblad",
   "Add Layout Sheet": "Lägg till layoutblad",
   "Download Tiled PDF": "Hämta uppdelad PDF",

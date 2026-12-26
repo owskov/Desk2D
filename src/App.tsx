@@ -5898,8 +5898,33 @@ export const App: React.FC = () => {
     if (await handleExportDxf(sheets)) appendLogs([nestSheetsExportedLog(`${sheets.name}.dxf`, info, uiLang)]);
   }, [currentTab, handleExportDxf, appendLogs, uiLang]);
 
+  const saveLayout = (cfg: LayoutConfig) => {
+    // An explicit sheet change is its own undo step and is named in the
+    // history, so Ctrl+Z never folds it into an unrelated earlier edit. Unchanged sheets commit nothing.
+    const prev = doc.layouts.find((l) => l.id === cfg.id);
+    const keys = new Set([...Object.keys(prev ?? {}), ...Object.keys(cfg)]) as Set<keyof LayoutConfig>;
+    if (prev && [...keys].every((k) => JSON.stringify(prev[k]) === JSON.stringify(cfg[k]))) return;
+    commitDocChange(
+      (d) => ({
+        ...d,
+        layouts: d.layouts.length ? d.layouts.map((l) => (l.id === cfg.id ? cfg : l)) : [cfg],
+      }),
+      true,
+      { undoLabel: `Sheet "${cfg.name}" (${cfg.paperSize})` },
+    );
+    appendLogs([
+      trFmt('PLOT: Sheet "{name}" saved ({paper}, {scale}). Undo (Ctrl+Z) restores the previous sheet.', {
+        name: cfg.name,
+        paper: cfg.paperSize,
+        scale: cfg.scale > 0 ? `1:${cfg.scale}` : trFmt('Fit', {}, uiLang),
+      }, uiLang),
+    ]);
+  };
+  const [pdfSheetUpdate, setPdfSheetUpdate] = useState<{
+    tabId: string; notice: string; before: LayoutConfig; after: LayoutConfig;
+  } | null>(null);
   const handleExportPdf = useCallback(
-    (layout: LayoutConfig, overrideDoc?: CadDocument, plotArea?: PlotAreaChoice) => {
+    (layout: LayoutConfig, overrideDoc?: CadDocument, plotArea?: PlotAreaChoice, update?: LayoutConfig) => {
       // Unified with PUBLISH: full v3 entities (GD&T, Regions, Gradients, ArcText, XREFs), MVIEW, paperEntities, FIELD & .ctb!
       const targetDoc = isCadDoc(overrideDoc) ? overrideDoc : exportableDoc;
       // Objects only on Plot-off (DEFPOINTS), hidden or frozen layers: say why and what to do instead of an empty sheet.
@@ -5924,19 +5949,28 @@ export const App: React.FC = () => {
         fileName,
         'pdf',
         'plot',
-      );
+      ).then(({ saved }) => {
+        if (!saved) return;
+        if (!targetDoc.layouts.length) return plotMemoryHandle.setModelOutput(layout);
+        if (!update || currentTabIdRef.current !== currentTab.tabId) return;
+        const before = exportableDoc.layouts.find(l => l.id === update.id);
+        if (!before || !tabsRef.current.find(t => t.tabId === currentTab.tabId)?.doc.layouts.includes(before)) return;
+        const notice = trUi('This PDF uses different settings from the sheet.', uiLang);
+        setPdfSheetUpdate({ tabId: currentTab.tabId, notice, before, after: update });
+        setFileNotice(notice);
+      });
       appendLogs([
         `Plotted Vector PDF "${targetDoc.name}_${layout.paperSize}.pdf" (${layout.paperSize} ${layout.orientation}).`,
         ...(pdfNotices.length > 0 ? [`PDF export notice: ${pdfNotices.join('; ')}.`] : []),
       ]);
       return fileName;
     },
-    [exportableDoc, appendLogs, uiLang],
+    [exportableDoc, appendLogs, uiLang, downloadBlobWithUsage, plotMemoryHandle, currentTab.tabId],
   );
   // bank-f-054 rest: Plot / PDF after NEST asks like Export DXF (a PDF can go to a laser too).
   const handleExportPdfWithNestChoice = useCallback(
-    (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice) =>
-      void exportWithNestChoice('pdf', (sheets) => handleExportPdf(layout, sheets, plotArea), undefined, nestChoice),
+    (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig) =>
+      void exportWithNestChoice('pdf', (sheets) => handleExportPdf(layout, sheets, plotArea, update), undefined, nestChoice),
     [exportWithNestChoice, handleExportPdf],
   );
 
@@ -5977,13 +6011,8 @@ export const App: React.FC = () => {
   const tabLabels = useMemo(() => drawingTabLabels(fileTabSummaries), [fileTabSummaries]);
   const batchTabs = useMemo(() => dialog === 'batchExport'
     ? fileTabSummaries.map((summary, i) => {
-      // Export All as PDF prints each drawing with the choices of its last PDF dialog in this tab (PlotChoiceMemory).
-      const ref = { tabId: tabs[i].tabId, fileName: tabs[i].sourceFileName };
-      const recalled = (sheet: LayoutConfig) => {
-        const r = plotMemory.recall(ref, sheet);
-        return r?.from === 'tab' ? r.choices.fields : null;
-      };
-      return { ...summary, source: { ...batchSource(tabs[i]), plotChoices: recalled, modelTitleBlock: plotMemory.modelTitleBlock(ref) } };
+      const source = batchSource(tabs[i]);
+      return { ...summary, source: { ...source, modelOutput: plotMemory.modelOutput(source) } };
     })
     : [], [dialog, fileTabSummaries, tabs, plotMemory]);
 
@@ -6569,6 +6598,15 @@ export const App: React.FC = () => {
     setFileNotice(editNotice);
     setEditNotice(null);
   }, [editNotice]);
+  // The download can finish asynchronously. Do not apply a stale sheet to a different drawing or revision.
+  useEffect(() => {
+    if (!pdfSheetUpdate) return;
+    if (fileNotice !== pdfSheetUpdate.notice) setPdfSheetUpdate(null);
+    else if (currentTab.tabId !== pdfSheetUpdate.tabId || !doc.layouts.includes(pdfSheetUpdate.before) || dialog === 'plot') {
+      setFileNotice(null);
+      setPdfSheetUpdate(null);
+    }
+  }, [fileNotice, pdfSheetUpdate, doc.layouts, currentTab.tabId, dialog]);
   const fileNoticeRef = useRef<HTMLDivElement>(null);
   // The "Nesting done" notice and its "Export sheets only" button go when Undo (or an edit) removes the packed parts,
   // so the button never does nothing (nest-eksport-rest User Test R1 B6).
@@ -13837,6 +13875,16 @@ export const App: React.FC = () => {
                       }
                     }}>
                     <span className="sw-update-banner__text">{fileNotice}</span>
+                    {fileNotice === pdfSheetUpdate?.notice && pdfSheetUpdate.tabId === currentTab.tabId && doc.layouts.includes(pdfSheetUpdate.before) && (
+                      <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-update-layout"
+                        onClick={() => {
+                          const { before, after } = pdfSheetUpdate;
+                          const draft = plotMemoryHandle.recall(before);
+                          if (draft) plotMemoryHandle.remember(after, draft.choices);
+                          saveLayout(after);
+                          setFileNotice(null);
+                        }}>{trUi('Update Layout Sheet', uiLang)}</button>
+                    )}
                     {fileNotice === editableCopy.current?.notice && editableCopy.current.tabId === currentTab.tabId &&
                       editableCopy.current.formats.map(format => (
                         <button key={format} type="button" className="sw-update-banner__btn" data-testid={'file-notice-save-' + format}
@@ -14138,28 +14186,7 @@ export const App: React.FC = () => {
         }
         onConfirmArrayCopy={confirmArrayCopy}
         onRunHostAction={handleRunHostAction}
-        onSaveLayout={(cfg) => {
-          // An explicit sheet change is its own undo step and is named in the
-          // history, so Ctrl+Z never folds it into an unrelated earlier edit. Unchanged sheets commit nothing.
-          const prev = doc.layouts.find((l) => l.id === cfg.id);
-          const keys = new Set([...Object.keys(prev ?? {}), ...Object.keys(cfg)]) as Set<keyof LayoutConfig>;
-          if (prev && [...keys].every((k) => JSON.stringify(prev[k]) === JSON.stringify(cfg[k]))) return;
-          commitDocChange(
-            (d) => ({
-              ...d,
-              layouts: d.layouts.length ? d.layouts.map((l) => (l.id === cfg.id ? cfg : l)) : [cfg],
-            }),
-            true,
-            { undoLabel: `Sheet "${cfg.name}" (${cfg.paperSize})` },
-          );
-          appendLogs([
-            trFmt('PLOT: Sheet "{name}" saved ({paper}, {scale}). Undo (Ctrl+Z) restores the previous sheet.', {
-              name: cfg.name,
-              paper: cfg.paperSize,
-              scale: cfg.scale > 0 ? `1:${cfg.scale}` : trFmt('Fit', {}, uiLang),
-            }, uiLang),
-          ]);
-        }}
+        onSaveLayout={saveLayout}
         onApplyRectArray={(rows, cols, rowSp, colSp) => commitArrayCreation({ kind: 'rect', rows, cols, rowSp, colSp })}
         onApplyPolarArray={(center, count, fillDeg, rotateItems) => commitArrayCreation({ kind: 'polar', center, count, fillDeg, rotateItems })}
         onUpdateArray={(arrayId, patch) => {

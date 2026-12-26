@@ -86,7 +86,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **PDF and cleanup from a sheet.** Downloading a PDF remembers print choices without marking the drawing as edited. Use Update Layout Sheet to save them in the drawing. Clean & prepare now previews model changes from the current sheet or review trace. Esc cancels the preview.
+- **PDF and cleanup from a sheet.** Downloading a PDF leaves the drawing unchanged. Publish and Export All use the saved sheet settings. If the PDF differs, click Update Layout Sheet in the download notice to apply its settings. Ctrl+Z undoes the change. Clean & prepare now previews model changes from the current sheet or review trace. Esc cancels the preview.
 
 - **Dog-bones** now stay on the part when you move, copy or nest it. Loose lines and arcs become one closed outline. Undo restores the original pieces. A matching router bit reaches the corners without tiny reverse arcs. CNC / CAM Studio reopens after the step and asks you to check the job again.
 - **Editing a constraint badge, constraint list value, or sketch dimension no longer drifts a bound figure's origin.** Changing a driving dimension directly on the canvas badge, in the constraints list, or via a sketch dimension now keeps the figure's lower-left corner anchored identically to `PARAMETERS` (including rounded corners and expressions, while honoring explicit `GCFIX` anchors first).

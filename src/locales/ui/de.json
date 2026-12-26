@@ -8575,6 +8575,7 @@
   "Zero-length debris": "Objekte ohne Länge",
   "Zero-length objects": "Objekte mit Nulllänge",
   "Monochrome": "Schwarzweiß",
+  "This PDF uses different settings from the sheet.": "Die PDF-Datei verwendet andere Einstellungen als das Blatt.",
   "Update Layout Sheet": "Layoutblatt aktualisieren",
   "Add Layout Sheet": "Layoutblatt hinzufügen",
   "Download Tiled PDF": "Mehrseitiges PDF herunterladen",
