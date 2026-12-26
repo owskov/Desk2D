@@ -34,7 +34,7 @@ import { isEarlierBuiltinWord, isOwnCommandWord, unavailableCommandLines } from 
 import { type ArrayCreateSpec } from '@core/arrayCreate';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { svgImportHasLosses, svgImportSummary, useSvgImportDialog } from './components/SvgImportDialog';
-import { readPdfPages, usePdfImportDialog } from './components/PdfImportDialog';
+import { formatScale, readPdfPages, usePdfImportDialog } from './components/PdfImportDialog';
 import { inspectPdfForImport } from './libs/export/pdfImporter';
 import {
   createStartupDocument,
@@ -7104,6 +7104,8 @@ export const App: React.FC = () => {
   const { checkDxf, dxfDialog } = useDxfOpenDialog(uiLang === 'da');
   const { askSvgSize, svgDialog } = useSvgImportDialog();
   const { askPdfImport, pdfDialog } = usePdfImportDialog();
+  /** The notice after PDFIMPORT, PDFATTACH and IMAGEATTACH, with its Calibrate Scale button (pdf-import-side-01). */
+  const calibrateNoticeRef = useRef<{ notice: string; tabId: string; ids: string[] | null } | null>(null);
   const largeDxfQueue = useRef(Promise.resolve());
   // A second large import can still parse and be cancelled while the first builds its display index.
   const scenePreparation = useRef(Promise.resolve());
@@ -7518,6 +7520,8 @@ export const App: React.FC = () => {
         appendLogs([`PDFIMPORT: Extracting vector paths & text from "${file.name}"...`]);
         const res = await importPdfToCadDocument(bytes, file.name, { pages: choice.pages, scaleFactor: choice.scaleFactor, targetUnits });
         if (getAppUpdateState().status === 'installing') return true;
+        const scaleText = formatScale(res.scaleFactor);
+        const pageText = res.pagesImported.length === 1 ? `page ${res.pagesImported[0]} of ${res.pageCount}` : `${res.pagesImported.length} pages side by side`;
         if (res.vectorCount + res.textCount === 0) {
           appendLogs([`PDFIMPORT: Nothing to import from "${file.name}" (the chosen pages have no lines or text).`]);
           setFileNotice(trFmt('{file}: the chosen page has no lines or text to import.', { file: file.name }, uiLang));
@@ -7525,8 +7529,9 @@ export const App: React.FC = () => {
         }
         const canvas = canvasRef.current;
         res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
+        const tab = makeFreshTab(res.doc, file.name, openedSource, origin, openedHash);
         setTabs((prev) => {
-          const next = placeImportedTab(prev, makeFreshTab(res.doc, file.name, openedSource, origin, openedHash));
+          const next = placeImportedTab(prev, tab);
           setActiveTabIdx(next.length - 1);
           return next;
         });
@@ -7534,10 +7539,19 @@ export const App: React.FC = () => {
         recordUsageFileOpen('pdf');
         appendLogs([
           `PDFIMPORT: Imported "${file.name}" (${res.pageCount} ${res.pageCount === 1 ? 'page' : 'pages'}, ${res.vectorCount} ${res.vectorCount === 1 ? 'vector' : 'vectors'}, ${res.textCount} ${res.textCount === 1 ? 'text' : 'texts'}).`,
+          `PDFIMPORT: Used ${pageText} at ${scaleText} (${targetUnits}). Check a known length with DIST; Calibrate Scale (CALIBRATE) corrects it.`,
           ...(res.joinedTexts.pieces > 0
             ? [`PDFIMPORT: Joined ${res.joinedTexts.pieces} text pieces into ${res.joinedTexts.texts} ${res.joinedTexts.texts === 1 ? 'text' : 'texts'}.`]
             : []),
         ]);
+        const localScale = formatScale(res.scaleFactor, trUi('en-US', uiLang));
+        const notice = res.pagesImported.length === 1
+          ? trFmt('Imported page {page} of {file} at {scale}. Check a known length, such as a wall, with Distance (DIST). If it is wrong, click Calibrate Scale and pick two points whose distance you know.',
+            { page: res.pagesImported[0], file: file.name, scale: localScale }, uiLang)
+          : trFmt('Imported {count} pages of {file} side by side at {scale}. Check a known length, such as a wall, with Distance (DIST). If it is wrong, click Calibrate Scale and pick two points whose distance you know.',
+            { count: res.pagesImported.length, file: file.name, scale: localScale }, uiLang);
+        calibrateNoticeRef.current = { notice, tabId: tab.tabId, ids: null };
+        setFileNotice(notice);
         return true;
       } catch (err) {
         recordUsageFriction('import_failed_pdf');
@@ -14594,6 +14608,20 @@ export const App: React.FC = () => {
                           commitDocChange((d) => adaptDrawingSizesToUnit(d, target), true);
                           appendLogs([trFmt('UNITS: Matched dimension style, text height and grid to {units}.', { units: target }, uiLang)]);
                         }}>{trFmt('Match sizes to {units}', { units: unitStyleNoticeRef.current.units }, uiLang)}</button>
+                    )}
+                    {fileNotice === calibrateNoticeRef.current?.notice && calibrateNoticeRef.current.tabId === currentTab.tabId && (
+                      <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-calibrate"
+                        onClick={() => {
+                          const shown = calibrateNoticeRef.current;
+                          calibrateNoticeRef.current = null;
+                          setFileNotice(null);
+                          if (!shown) return;
+                          // Calibrate what was imported or attached: the whole imported drawing, or the one underlay.
+                          const live = new Set(doc.entities.map((e) => e.id));
+                          const ids = shown.ids ? shown.ids.filter((id) => live.has(id)) : [...live];
+                          setSelectedIds(new Set(ids));
+                          runCommandByName('CALIBRATE', false, new Set(ids));
+                        }}>{trUi('Calibrate Scale…', uiLang)}</button>
                     )}
                     {fileNotice === nothingToPrintNotice.current && (
                       <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-open-layers"
