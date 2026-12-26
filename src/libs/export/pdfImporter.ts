@@ -3904,6 +3904,67 @@ export async function inspectPdfForImport(pdfData: ArrayBuffer | Uint8Array): Pr
   };
 }
 
+/** Common drawing scales 1:N. Any other ratio (1:7, 1:10000, a clock time) is never taken as the drawing scale. */
+export const COMMON_DRAWING_SCALES = [1, 2, 2.5, 5, 10, 20, 25, 50, 75, 100, 200, 250, 500, 1000] as const;
+
+export interface PdfScaleGuess {
+  /**
+   * found: one common scale, stated so that it is clearly the drawing scale. none: no scale. several: different
+   * scales on the page. uncertain: a ratio inside other text. Only 'found' suggests it; the rest suggest 1:1.
+   */
+  status: 'found' | 'none' | 'several' | 'uncertain';
+  suggestion: number;
+  /** The different common scales seen, in the order they stand. */
+  found: number[];
+}
+
+const SCALE_RATIO_RE = /(?<![\d:.,])1\s*:\s*(\d+(?:[.,]\d+)?)(?![\d:.,]*\d)/g;
+/** The word for "scale" in the 13 languages and the usual short forms (M 1:50, Mst., Esc.). */
+const SCALE_WORD_BEFORE_RE =
+  /(?:scale|målestok|maalestok|mål|massstab|maßstab|masstab|maszstab|mst|échelle|echelle|éch|ech|escala|esc|scala|skala|skal|schaal|ölçek|olcek|比例|\bm)\s*[.:=]?\s*$/iu;
+/** A clock time: "kl. 1:50", "at 1:50", "1:50 pm", "1:50 Uhr". */
+const CLOCK_BEFORE_RE = /(?:\bkl|\bklo|\bklokken|\bat|\bum|\bà|\btime|\btid|\bhora|\bore|\bsaat)\.?\s*$/iu;
+const CLOCK_AFTER_RE = /^\s*(?:[ap]\.?\s?m\b\.?|uhr\b|h\b|o'clock\b|timer?\b)/iu;
+/** What may follow the scale on its own line: a paper size or a bracket ("1:50 @ A3", "1:50 (A1)"). */
+const SCALE_TAIL_RE = /^[\s()[\]@,;/–-]*(?:(?:iso\s*)?[ab][0-5]\b)?[\s()[\]]*$/iu;
+
+/**
+ * pdf-import-side-01: the drawing scale stated in a page's texts. Only a common scale counts, never a clock time.
+ * Several different scales, or a ratio inside other text, give 1:1 with that status, so the window says so.
+ */
+export function detectDrawingScale(lines: readonly string[]): PdfScaleGuess {
+  const found: number[] = [];
+  let sure = false;
+  for (const line of lines) {
+    for (const m of line.matchAll(SCALE_RATIO_RE)) {
+      const n = Number(m[1].replace(',', '.'));
+      if (!(COMMON_DRAWING_SCALES as readonly number[]).includes(n)) continue;
+      const before = line.slice(0, m.index);
+      const after = line.slice(m.index + m[0].length);
+      if (CLOCK_BEFORE_RE.test(before) || CLOCK_AFTER_RE.test(after)) continue;
+      if (!found.includes(n)) found.push(n);
+      if (SCALE_WORD_BEFORE_RE.test(before) || SCALE_TAIL_RE.test(after)) sure = true;
+    }
+  }
+  if (found.length === 0) return { status: 'none', suggestion: 1, found };
+  if (found.length > 1) return { status: 'several', suggestion: 1, found };
+  return sure ? { status: 'found', suggestion: found[0], found } : { status: 'uncertain', suggestion: 1, found };
+}
+
+/**
+ * The scale stated on the chosen page(s), and how much they hold (0 vectors and 0 texts: nothing to import).
+ * Reads the pages at paper size, as the import itself does.
+ */
+export async function detectPdfPageScale(
+  pdfData: ArrayBuffer | Uint8Array,
+  pageOrPages: number | number[],
+): Promise<PdfScaleGuess & { vectorCount: number; textCount: number }> {
+  const pages = Array.isArray(pageOrPages) ? pageOrPages : [pageOrPages];
+  const res = await importPdfToCadDocument(pdfData, 'scale.pdf', { pages });
+  const lines = res.doc.entities.flatMap((e) => (e.type === 'text' || e.type === 'mtext' ? [e.text] : []));
+  return { ...detectDrawingScale(lines), vectorCount: res.vectorCount, textCount: res.textCount };
+}
+
 /**
  * GAP-07: Extract per-page vector geometry and physical page dimensions (mm) for a live `PdfUnderlayEntity`
  * without exploding the PDF into thousands of top-level CAD entities.

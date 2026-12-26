@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CadUnit } from '@core/index';
 import {
-  importPdfToCadDocument,
+  detectPdfPageScale,
   PDF_IMPORT_ALL_PAGES_LIMIT,
   type PdfImportInspection,
+  type PdfScaleGuess,
 } from '@export/pdfImporter';
 import { parseTypedNumber } from './SvgImportDialog';
 import { useUiI18n } from './UiLanguageContext';
@@ -14,12 +15,8 @@ export interface PdfImportChoice {
   scaleFactor: number;
 }
 
-/** What the window learnt about the chosen page(s): the scale to suggest and whether there is anything to import. */
-export interface PdfPageReading {
-  suggestion: number;
-  vectorCount: number;
-  textCount: number;
-}
+/** What the window learnt about the chosen page(s): the stated scale and whether there is anything to import. */
+export type PdfPageReading = PdfScaleGuess & { vectorCount: number; textCount: number };
 
 interface Question {
   name: string;
@@ -40,8 +37,7 @@ const OTHER = 'other';
 /** Read one page or all pages, and say what they hold. Errors are kept, so the window can say them. */
 export async function readPdfPages(bytes: Uint8Array, pages: number[]): Promise<PdfPageReading | { error: string }> {
   try {
-    const res = await importPdfToCadDocument(bytes, 'page.pdf', { pages });
-    return { suggestion: 1, vectorCount: res.vectorCount, textCount: res.textCount };
+    return await detectPdfPageScale(bytes, pages);
   } catch (err) {
     return { error: (err as Error).message };
   }
@@ -54,7 +50,8 @@ export function formatScale(n: number, locale = 'en-US'): string {
 
 /**
  * pdf-import-side-01: before a PDF is opened, ask which page (or all pages side by side) and which drawing scale.
- * Same small card as the SVG size question: Enter imports, Esc cancels.
+ * Same small card as the SVG size question: Enter imports, Esc cancels. A scale found in the PDF is suggested with a
+ * note to check a known length; several scales or an unclear one give 1:1, and the window says so.
  */
 export function usePdfImportDialog() {
   const [queue, setQueue] = useState<Question[]>([]);
@@ -134,13 +131,20 @@ function PdfImportDialog({ question, finish }: { question: Question; finish: (c:
     return { width: acc.width + p.width + (i > 0 ? info.pages[pages[i - 1] - 1].width * 0.1 : 0), height: Math.max(acc.height, p.height) };
   }, { width: 0, height: 0 });
   const unit = question.targetUnits;
+  const found = reading && !('error' in reading) ? reading.found.map((n) => formatScale(n, locale)).join(', ') : '';
   const scaleNote = reading === null
     ? tr('Reading the page…')
     : 'error' in reading
       ? trFmt('This page could not be read: {error}', { error: reading.error })
       : empty
         ? tr('This page has no lines or text that Desk2D can import. A scanned page is a picture: save it as PNG or JPG and attach it with Image Underlay (IMAGEATTACH).')
-        : '';
+        : reading.status === 'found'
+          ? trFmt('The PDF says {scale}. Check a known length after the import.', { scale: found })
+          : reading.status === 'several'
+            ? trFmt('The page shows several scales ({list}), so 1:1 is suggested. Choose the scale of the part you need.', { list: found })
+            : reading.status === 'uncertain'
+              ? trFmt('{list} stands inside a text and may not be the drawing scale, so 1:1 is suggested.', { list: found })
+              : tr('No scale found in the PDF, so 1:1 (paper size) is suggested.');
 
   return (
     <dialog ref={ref} className="modal-card confirm-dialog-card svg-import-dialog pdf-import-dialog" data-testid="pdf-import-dialog"
@@ -204,12 +208,11 @@ function PdfImportDialog({ question, finish }: { question: Question; finish: (c:
               </label>
             )}
           </div>
-          {scaleNote && (
-            <p className="confirm-dialog-detail" data-testid="pdf-import-scale-note"
-              data-status={reading === null ? 'reading' : 'error' in reading ? 'error' : 'empty'} aria-live="polite">
-              {scaleNote}
-            </p>
-          )}
+          <p className={reading && !('error' in reading) && !empty && reading.status === 'found' ? 'confirm-dialog-message' : 'confirm-dialog-detail'}
+            data-testid="pdf-import-scale-note" data-status={reading === null ? 'reading' : 'error' in reading ? 'error' : empty ? 'empty' : reading.status}
+            aria-live="polite">
+            {scaleNote}
+          </p>
           {!empty && reading !== null && !('error' in reading) && (
             <p className="confirm-dialog-detail" id="pdf-import-size" data-testid="pdf-import-size" aria-live="polite">
               {validScale

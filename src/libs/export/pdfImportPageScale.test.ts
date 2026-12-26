@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { CadDocument, CadEntity } from '@core/types';
 import {
+  detectDrawingScale,
+  detectPdfPageScale,
   importPdfToCadDocument,
   inspectPdfForImport,
   PDF_IMPORT_ALL_PAGES_LIMIT,
@@ -40,6 +42,54 @@ describe('inspectPdfForImport', () => {
     const info = await inspectPdfForImport(many);
     expect(info.pageCount).toBe(300);
     expect(info.pageCount).toBeGreaterThan(PDF_IMPORT_ALL_PAGES_LIMIT);
+  });
+});
+
+describe('detectPdfPageScale', () => {
+  it('finds 1:50 in the title block of page 1 and nothing on page 2', async () => {
+    const pdf = planTwoPagesPdf();
+    expect(await detectPdfPageScale(pdf, 1)).toMatchObject({ status: 'found', suggestion: 50, found: [50] });
+    expect(await detectPdfPageScale(pdf, 2)).toMatchObject({ status: 'none', suggestion: 1, found: [] });
+  });
+});
+
+describe('detectDrawingScale', () => {
+  it.each([
+    [['SCALE 1:50'], 50],
+    [['1:50'], 50],
+    [['M 1:100'], 100],
+    [['M1:20'], 20],
+    [['Målestok 1:200'], 200],
+    [['Scale: 1:50 @ A3'], 50],
+    [['MASSSTAB 1 : 25'], 25],
+    [['1:2,5'], 2.5],
+    [['ÉCHELLE 1:500'], 500],
+    [['SCALE 1:50', 'M 1:50'], 50],
+  ])('suggests a common scale it is sure of: %j', (lines, scale) => {
+    expect(detectDrawingScale(lines)).toMatchObject({ status: 'found', suggestion: scale });
+  });
+
+  it.each([
+    [['11:50']],
+    [['01:50']],
+    [['DRAWN 2026-12-26 11:50']],
+    [['Printed 1:50 PM']],
+    [['kl. 1:50']],
+    [['1:50:30']],
+    [['1:50.5']],
+    [['1:10000']],
+    [['1:7']],
+    [['Page 1 of 2']],
+  ])('never reads a clock time or an uncommon ratio as a scale: %j', (lines) => {
+    expect(detectDrawingScale(lines)).toMatchObject({ status: 'none', suggestion: 1 });
+  });
+
+  it('suggests 1:1 and says so when the page has several scales', () => {
+    expect(detectDrawingScale(['PLAN 1:50', 'DETAIL A 1:20'])).toEqual({ status: 'several', suggestion: 1, found: [50, 20] });
+  });
+
+  it('suggests 1:1 and says so when a ratio stands inside other text', () => {
+    expect(detectDrawingScale(['Mix 1:5 cement and sand'])).toEqual({ status: 'uncertain', suggestion: 1, found: [5] });
   });
 });
 
