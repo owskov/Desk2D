@@ -97,6 +97,7 @@ import {
   leaderTextPlacement,
 } from '@core/index';
 import { activeCjkPdfCollector, cjkPdfCid, cjkPdfFontObjects, loadCjkPdfFont, withCjkPdfCollector } from './cjkPdfFont';
+import { truncateTextByWidth } from '@cam/nestSheetTitle';
 import {
   CJK_PDF_FACE_EM,
   HELVETICA_CAP_EM,
@@ -2902,13 +2903,23 @@ function renderNestSheetSummaryLine(
   lang: AppLanguage = 'en',
 ): void {
   const perSheet = new Map<string, { sheetNum: number; material?: string; places: Map<string, string> }>();
+  const perMatCount = new Map<string, number>();
   for (const e of doc.entities) {
     const tag = e.nestCopy;
     if (tag?.role !== 'part' || typeof tag.sheet !== 'number') continue;
     const key = `${tag.run}:${tag.sheet}`;
     let entry = perSheet.get(key);
     if (!entry) {
-      entry = { sheetNum: perSheet.size + 1, ...(tag.material ? { material: tag.material } : {}), places: new Map<string, string>() };
+      const mat = tag.material?.trim();
+      let sheetNum: number;
+      if (mat) {
+        const mk = mat.toLowerCase();
+        sheetNum = (perMatCount.get(mk) ?? 0) + 1;
+        perMatCount.set(mk, sheetNum);
+      } else {
+        sheetNum = perSheet.size + 1;
+      }
+      entry = { sheetNum, ...(mat ? { material: mat } : {}), places: new Map<string, string>() };
       perSheet.set(key, entry);
     } else if (!entry.material && tag.material) {
       entry.material = tag.material;
@@ -2931,8 +2942,7 @@ function renderNestSheetSummaryLine(
   const fullLine = segments.join('  ·  ');
   const maxWidthPt = Math.max(120, pageW - 2 * MARGIN_PT - 12);
   const sizePt = 7.5;
-  const maxChars = Math.max(24, Math.floor(maxWidthPt / (sizePt * 0.52)));
-  const clipped = fullLine.length > maxChars ? `${fullLine.slice(0, maxChars - 1)}…` : fullLine;
+  const clipped = truncateTextByWidth(fullLine, maxWidthPt, sizePt * HELVETICA_CAP_EM);
   // Pure PDF text (no vector path operators) right above the title block
   ops.push('0.12 0.14 0.18 rg', textOp(clipped, MARGIN_PT + 4, MARGIN_PT + TITLE_BLOCK_PT + 4, sizePt, false));
 }
