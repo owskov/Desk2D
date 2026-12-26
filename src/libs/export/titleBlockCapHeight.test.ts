@@ -71,7 +71,7 @@ describe('FACIT · the title block on the sheet has the PDF’s text heights and
       const layout = sheet(paper, orient);
       const { drawn, pw } = drawSheet(W, H, layout);
       const doc = createBlankDocument('Beslag', 'mm');
-      const want = titleBlockTexts(doc, layout, pw / PT_MM, 'Desk2D').filter((t) => t.text);
+      const want = titleBlockTexts(doc, layout, pw / PT_MM, 'Desk2D - Sheet').filter((t) => t.text);
       // The PDF prints these texts (its title block comes from the same list).
       const pdf = new TextDecoder('latin1').decode(exportDocumentToPdf(doc, layout));
       expect(pdf).toContain('TEG-0042');
