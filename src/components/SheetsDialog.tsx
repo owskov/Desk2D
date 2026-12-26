@@ -65,7 +65,7 @@ export type SheetsSection = 'sheets' | 'page' | 'publish';
  * Text field that edits a draft and commits once on blur, Enter, Esc or when the dialog closes
  * (one undo step, marks the drawing as changed) — typing never gets lost.
  */
-const CommitTextInput: React.FC<{ value: string; onCommit: (v: string) => void; placeholder?: string }> = ({ value, onCommit, placeholder }) => {
+const CommitTextInput: React.FC<{ value: string; onCommit: (v: string) => void; placeholder?: string; testId?: string }> = ({ value, onCommit, placeholder, testId }) => {
   const [draft, setDraft] = useState(value);
   const focused = React.useRef(false);
   const latest = React.useRef({ draft, value, onCommit });
@@ -87,6 +87,7 @@ const CommitTextInput: React.FC<{ value: string; onCommit: (v: string) => void; 
       type="text"
       value={draft}
       placeholder={placeholder}
+      data-testid={testId}
       onFocus={() => (focused.current = true)}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => {
@@ -942,11 +943,21 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
             </label>
             <label>
               {t('Revision', 'Revision')}
-              <CommitTextInput key={`revision-${activeLayout.id}`} value={activeLayout.revision} onCommit={(v) => updateLayout(activeLayout.id, (l) => ({ ...l, revision: v }))} />
+              <CommitTextInput key={`revision-${activeLayout.id}`} placeholder={t('e.g. A', 'fx A')} value={activeLayout.revision} onCommit={(v) => updateLayout(activeLayout.id, (l) => ({ ...l, revision: v }))} />
             </label>
             <label>
               {t('Drawn by', 'Tegnet af')}
               <CommitTextInput key={`author-${activeLayout.id}`} value={activeLayout.author} onCommit={(v) => updateLayout(activeLayout.id, (l) => ({ ...l, author: v }))} />
+            </label>
+            <label>
+              {t('Material', 'Materiale')}
+              <CommitTextInput
+                key={`material-${activeLayout.id}`}
+                testId="sheets-material"
+                placeholder={t('e.g. S235JR, 3 mm', 'fx S235JR, 3 mm')}
+                value={activeLayout.material ?? ''}
+                onCommit={(v) => updateLayout(activeLayout.id, (l) => ({ ...l, material: v.trim() ? v : undefined }))}
+              />
             </label>
             <p className="prop-hint span-2" style={{ margin: 0 }}>
               {t(

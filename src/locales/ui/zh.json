@@ -10995,5 +10995,8 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} 个块无法直接切割 — 请先分解（EXPLODE）或选择独立轮廓。",
   "1 marking object on layer {v1} is left out": "已忽略图层 {v1} 上的 1 个标记对象",
   "{v0} marking objects on layer {v1} are left out": "已忽略图层 {v1} 上的 {v0} 个标记对象",
-  "{v0} (select only marking to cut it).": "{v0}（仅选择标记对象时才会切割）。"
+  "{v0} (select only marking to cut it).": "{v0}（仅选择标记对象时才会切割）。",
+  "titleBlock::MATERIAL": "材料",
+  "e.g. S235JR, 3 mm": "例如 S235JR, 3 mm",
+  "e.g. A": "例如 A"
 }

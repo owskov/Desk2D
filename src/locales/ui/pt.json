@@ -10927,5 +10927,8 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} blocos não podem ser cortados diretamente — exploda-os (EXPLODE) ou selecione contornos soltos.",
   "1 marking object on layer {v1} is left out": "1 objeto de marcação na camada {v1} foi omitido",
   "{v0} marking objects on layer {v1} are left out": "{v0} objetos de marcação na camada {v1} foram omitidos",
-  "{v0} (select only marking to cut it).": "{v0} (selecione apenas a marcação para cortá-la)."
+  "{v0} (select only marking to cut it).": "{v0} (selecione apenas a marcação para cortá-la).",
+  "titleBlock::MATERIAL": "MATERIAL",
+  "e.g. S235JR, 3 mm": "ex.: S235JR, 3 mm",
+  "e.g. A": "ex.: A"
 }

@@ -10994,5 +10994,8 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} blok doğrudan kesilemez — parçalayın (EXPLODE) veya ayrı konturları seçin.",
   "1 marking object on layer {v1} is left out": "{v1} katmanındaki 1 işaretleme nesnesi hariç tutuldu",
   "{v0} marking objects on layer {v1} are left out": "{v1} katmanındaki {v0} işaretleme nesnesi hariç tutuldu",
-  "{v0} (select only marking to cut it).": "{v0} (kesmek için yalnızca işaretlemeyi seçin)."
+  "{v0} (select only marking to cut it).": "{v0} (kesmek için yalnızca işaretlemeyi seçin).",
+  "titleBlock::MATERIAL": "MALZEME",
+  "e.g. S235JR, 3 mm": "örn. S235JR, 3 mm",
+  "e.g. A": "örn. A"
 }

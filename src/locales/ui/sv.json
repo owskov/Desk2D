@@ -10927,5 +10927,8 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} block kan inte skäras direkt — spräng dem (EXPLODE) eller välj lösa konturer.",
   "1 marking object on layer {v1} is left out": "1 märkningsobjekt på lager {v1} utelämnas",
   "{v0} marking objects on layer {v1} are left out": "{v0} märkningsobjekt på lager {v1} utelämnas",
-  "{v0} (select only marking to cut it).": "{v0} (välj endast märkning för att skära den)."
+  "{v0} (select only marking to cut it).": "{v0} (välj endast märkning för att skära den).",
+  "titleBlock::MATERIAL": "MATERIAL",
+  "e.g. S235JR, 3 mm": "t.ex. S235JR, 3 mm",
+  "e.g. A": "t.ex. A"
 }

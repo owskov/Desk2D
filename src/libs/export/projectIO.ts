@@ -1036,6 +1036,7 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
           (lay.author !== undefined && typeof lay.author !== 'string') ||
           (lay.drawingNumber !== undefined && typeof lay.drawingNumber !== 'string') ||
           (lay.revision !== undefined && typeof lay.revision !== 'string') ||
+          (lay.material !== undefined && typeof lay.material !== 'string') ||
           (lay.includeLayers !== undefined && typeof lay.includeLayers !== 'boolean') ||
           (lay.pdfA !== undefined && typeof lay.pdfA !== 'boolean') ||
           (lay.tiledPrint !== undefined && typeof lay.tiledPrint !== 'boolean') ||
