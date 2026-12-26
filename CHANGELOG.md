@@ -245,6 +245,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Pressing Enter in a block attribute field in Properties commits once (one Undo step)** instead of committing a second time on the following blur.
 - **FLATTEN now clears imported Z heights (`importedZ`) in one Undo step, and OVERKILL reports height-separated overlaps.** Imported DXF/DWG drawings whose objects carried non-zero Z elevations can now be flattened to `Z = 0` with `FLATTEN` (clearing `PREEXPORTAUDIT`'s Z-height warning as well). `OVERKILL` cleans duplicates that share the same elevation, keeps duplicates at different elevations separate, and tells you how many objects were skipped because of height (Z) with a prompt to run `FLATTEN` first, in all 13 UI languages.
 
+### Known issues
+
+These issues will be fixed in the next beta (items 2–9 are also present in 1.0.0-beta.38):
+
+- **Save before you close the installed Windows app.** The installed Windows app can close without asking you to save, and the last few seconds of work can be lost. Earlier changes are offered under **Unsaved work** the next time you start. The browser edition is not affected. Press `Ctrl+S` before you close.
+- **Mirrored or skewed `IMAGE` entities in DXF/DWG files.** Skipped on open with the unsupported-entity notice (same as in beta.38) rather than flipped on save; rotated and non-square-pixel orthogonal images open and save with their exact vectors.
+- **`TRIM` in the middle of a dimensioned line.** Trimming out the middle of a line can leave its dimension showing the shortened piece (for example `30 mm` instead of `100 mm`). Check and re-place dimensions on lines split by `TRIM`.
+- **CNC / CAM (Preview) — parts on a remnant or overlapping sheets.** Parts on a remnant sheet or on overlapping sheets can be cut on the wrong side of the line. Check the count of part outlines and holes in CAM Studio before cutting; if a whole part is counted as a hole, stop, work on a copy, separate overlapping sheets together with their parts and frames (or place the remnant outline on `DEFPOINTS`), select only the nested parts, check the count again, and generate new compensated toolpaths. Never reuse the old cut file.
+- **CNC / CAM (Preview) — saving a nest or toolpath as DXF/DWG and reopening.** Reopening a nested drawing or cutter toolpath saved as DXF or DWG can cut the originals along with the sheets and lose cutter width and material. Save a working copy as `.f2d` first while the nested sheets are still registered and use that `.f2d` for per-sheet CNC exports; re-saving a reopened DXF or DWG as `.f2d` does not restore sheet tracking.
+- **CNC / CAM (Preview) — generating toolpaths before nesting.** Creating cutter toolpaths before 2D Nesting can cut a hole to the wrong size (19 mm in testing). Run 2D Nesting first and generate CNC toolpaths afterward.
+- **`FILLETRAD` on a copied or mirrored fillet.** Changing the radius of a copied or mirrored fillet also changes the original, and a line on a locked layer can be shortened. For copies, delete the copied arc and recreate it with `FILLET`; `Ctrl+Z` undoes the change.
+- **`IMPORTPOINTS` with an empty first field in tab-separated files.** When the first field (point number) is empty in a tab-separated file, coordinates are read shifted. Fill in the point number or use semicolons.
+- **Copying from an inch drawing to a mm drawing.** The part gets the right size, but dimension text can show the wrong unit and value (including in PDF), and the next `GEAR` with the same parameters can come out 25.4 times too large. Delete and re-place the dimension; copy the first gear instead.
+
 ## [1.0.0-beta.38] - 2026-12-25
 
 ### Added
