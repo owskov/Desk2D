@@ -3,7 +3,7 @@ import { importedFont } from '@core/cadExchange';
 import { applyOwnTitleBlockDefault } from '@core/titleBlockDetect';
 import { parseBlockPinsXdata, parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
 import { parseXrefFileMeta, restoreXrefsFromBlocks, XREF_LAYER_SEPARATOR, type XrefFileMeta } from '@core/xrefExchange';
-import { restoreFileTitleBlocks } from '@core/titleBlockFile';
+import { isStoredUserSheetTitle, restoreFileTitleBlocks } from '@core/titleBlockFile';
 import {
   angleBetweenPoints,
   arcSweepCCW,
@@ -52,8 +52,8 @@ import {
   CadUnit,
   createBlankDocument,
   withoutUnusedStarterLayers,
-  createDefaultDimStyle,
-  createDefaultSettings,
+  createLegacyImportDimStyle,
+  createLegacyImportSettings,
   entityBBox,
   isEntityVisible,
   withLayerTableSpelling,
@@ -4054,7 +4054,7 @@ function* parseDxfCore(
             if (name && pattern) ltypePatterns[name.trim().toUpperCase()] = pattern;
           } else if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'DIMSTYLE') {
             k++;
-            const ds: DimStyle = createDefaultDimStyle(resolvedUnitsNow);
+            const ds: DimStyle = createLegacyImportDimStyle(resolvedUnitsNow);
             let dsName = '';
             let dsTol = 0;
             let dsLim = 0;
@@ -4482,7 +4482,7 @@ function* parseDxfCore(
   const unitMm =
     finalUnits === 'in' ? 25.4 : finalUnits === 'ft' ? 304.8 : finalUnits === 'cm' ? 10 : finalUnits === 'm' ? 1000 : 1;
   doc.settings = {
-    ...createDefaultSettings(finalUnits),
+    ...createLegacyImportSettings(finalUnits),
     ...headerSettingsPatch,
     units: finalUnits,
     // Patterns of a DXF are drawing units (linetypeScale.ts).
@@ -4564,20 +4564,26 @@ function* parseDxfCore(
 
   const paperToMm = new Map<LayoutConfig, number>();
   if (storedLayoutMeta?.layouts && storedLayoutMeta.layouts.length > 0) {
-    doc.layouts = storedLayoutMeta.layouts.map((l, idx) => ({
-      ...l,
-      id: l.id || `layout-${idx + 1}`,
-      paperEntities: [],
-      ...(l.viewports
-        ? {
-            viewports: l.viewports.map((vp) => {
-              const twistRad = normalizeViewportTwistRad(vp.viewTwistAngle);
-              const { viewTwistAngle: _t, ...restVp } = vp;
-              return twistRad !== 0 ? { ...restVp, viewTwistAngle: twistRad } : restVp;
-            }),
-          }
-        : {}),
-    }));
+    doc.layouts = storedLayoutMeta.layouts.map((l, idx) => {
+      const keepDefault = (l.title ?? '').trim() === 'UNTITLED DRAWING';
+      const hasUserTitle = isStoredUserSheetTitle(l.title, l.autoTitle);
+      return {
+        ...l,
+        id: l.id || `layout-${idx + 1}`,
+        title: keepDefault || hasUserTitle ? l.title : doc.name,
+        ...(keepDefault || hasUserTitle ? { autoTitle: undefined } : { autoTitle: doc.name }),
+        paperEntities: [],
+        ...(l.viewports
+          ? {
+              viewports: l.viewports.map((vp) => {
+                const twistRad = normalizeViewportTwistRad(vp.viewTwistAngle);
+                const { viewTwistAngle: _t, ...restVp } = vp;
+                return twistRad !== 0 ? { ...restVp, viewTwistAngle: twistRad } : restVp;
+              }),
+            }
+          : {}),
+      };
+    });
     const reqPrimary =
       storedLayoutMeta.primaryLayoutIdx !== undefined &&
       storedLayoutMeta.primaryLayoutIdx >= 0 &&
@@ -4733,7 +4739,7 @@ function* parseDxfCore(
   }
   if (dimStylesMap.size === 0) Object.assign(headerDimPatch, headerFitPatch);
   const hasDimStyles = dimStylesMap.size > 0;
-  const defaultUnitDim = createDefaultDimStyle(finalUnits);
+  const defaultUnitDim = createLegacyImportDimStyle(finalUnits);
   const baseActive =
     getTableRecord(dimStylesMap, headerDimStyleName || defaultUnitDim.name || 'ISO-25') ??
     (dimStylesMap.size > 0 && !headerDimStyleName ? Array.from(dimStylesMap.values())[0] : undefined) ??

@@ -47,6 +47,7 @@ import {
   exchangeLtscale,
   makeArrowTriangle,
   mtextLineBaselines,
+  ordinateMeasurement,
   resolveDimStyle,
   resolveDynamicInsertEntities,
   sampleSplineEntity,
@@ -728,14 +729,9 @@ export function writeDwg(doc: CadDocument): Uint8Array {
       p14 = e.p3;
       p15 = e.p1;
     } else if (e.dimType === 'ordinate') {
-      const isY =
-        e.ordinateAxis === 'y'
-          ? true
-          : e.ordinateAxis === 'x'
-            ? false
-            : Math.abs(e.textPos.x - e.p1.x) > Math.abs(e.textPos.y - e.p1.y);
+      const { isY } = ordinateMeasurement(e);
       flag1 = 6 | (isY ? 0 : 64);
-      defPt = { x: 0, y: 0 };
+      defPt = e.ordinateOrigin ?? { x: 0, y: 0 };
       textMid = e.textPos;
       p13 = e.p1;
       p14 = e.textPos;

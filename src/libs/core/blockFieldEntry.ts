@@ -47,7 +47,7 @@ export function newCopyValues(
   blk: BlockDefinition | undefined,
   values?: Readonly<Record<string, string>>,
 ): Record<string, string> | undefined {
-  const keyed = attributeDefKeys(blk?.attDefs);
+  const keyed = attributeDefKeys(blk?.attDefs).filter(({ def }) => !def.constant);
   if (keyed.length === 0) return undefined;
   const asked = new Set(askedBlockFields(blk).map((f) => f.key));
   return Object.fromEntries(

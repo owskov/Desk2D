@@ -117,8 +117,8 @@ export default {
           const u0 = (await summary()).undoDepth;
           await clickWorld(0, 0);
           let copies = await signs();
-          assert(copies.length === 1 && copies[0].attributes.NR === 'Rum 7' && copies[0].attributes.PART === 'P-7' && copies[0].attributes.MAKER === 'ACME',
-            `${w}: the first copy gets the dialog values: ${JSON.stringify(copies.map((c) => c.attributes))}`);
+          assert(copies.length === 1 && copies[0].attributes.NR === 'Rum 7' && copies[0].attributes.PART === 'P-7' && copies[0].attributes.MAKER === undefined,
+            `${w}: the first copy gets the dialog values (constant MAKER stays on the block definition): ${JSON.stringify(copies.map((c) => c.attributes))}`);
           assert(await box.count() === 0, `${w}: the first copy needs no value box (the dialog asked)`);
           assert((await summary()).activeCommand?.mode === 'PLACE', `${w}: placement goes on after the first copy`);
           assert((await summary()).undoDepth - u0 === 1, `${w}: one copy is one undo step`);
@@ -143,7 +143,7 @@ export default {
           await waitMode('PLACE');
           let copies = await signs();
           assert(copies.length === 2, `${w}: typing digits in the box must not place a copy (got ${copies.length} copies)`);
-          assert(copies[1].attributes.NR === 'Rum 8' && copies[1].attributes.PART === 'P-7' && copies[1].attributes.MAKER === 'ACME', `${w}: copy 2 gets the typed value: ${JSON.stringify(copies[1].attributes)}`);
+          assert(copies[1].attributes.NR === 'Rum 8' && copies[1].attributes.PART === 'P-7' && copies[1].attributes.MAKER === undefined, `${w}: copy 2 gets the typed value (constant MAKER stays on the block definition): ${JSON.stringify(copies[1].attributes)}`);
           assert((await summary()).undoDepth - u0 === 1, `${w}: typing in the box adds no undo step`);
           // Ghost preview goes on with the mouse.
           await moveWorld(1100, 50);
@@ -216,11 +216,11 @@ export default {
           await waitModal();
           await page.getByTestId('bom-table').waitFor({ state: 'visible', timeout: 3000 });
           const table = await page.getByTestId('bom-table').innerText();
-          assert(/Rum 7/.test(table) && /Rum 8/.test(table), `${w}: the parts list shows the values: ${table}`);
+          assert(/Rum 7/.test(table) && /Rum 8/.test(table) && /ACME/.test(table), `${w}: the parts list shows the values and constant field: ${table}`);
           const dlP = page.waitForEvent('download', { timeout: 5000 });
           await page.locator('.modal-card button', { hasText: /Download CSV/ }).click();
           const csv = readFileSync(await (await dlP).path(), 'utf8');
-          assert(/Rum 7/.test(csv) && /Rum 8/.test(csv), `${w}: the CSV holds the values: ${csv}`);
+          assert(/Rum 7/.test(csv) && /Rum 8/.test(csv) && /ACME/.test(csv), `${w}: the CSV holds the values and constant field: ${csv}`);
           await page.keyboard.press('Escape');
           await waitNoModal();
           return 'Edit Values (BATTMAN/EATTEDIT) and the parts list table + CSV show the typed values';

@@ -530,14 +530,14 @@ describe('Ctrl+Z inside the new prompts (udvikling f5d0ca754 with tekst-i-drejet
       expect([name, classifyActiveCommandCtrlZ(s)]).toEqual([name, 'cancel_only']);
     }
     const ucsZ = handleCommandInput(startCommand('UCS', doc, new Set()).nextState!, 'Z', doc, { x: 0, y: 0 }, 1).nextState!;
-    expect(classifyActiveCommandCtrlZ(ucsZ)).toBe('cancel_only');
+    expect(classifyActiveCommandCtrlZ(ucsZ)).toBe('step_undo');
     let t = startCommand('TEXT', doc, new Set()).nextState!;
     t = handleCommandPoint(t, { x: 10, y: 10 }, doc, 1).nextState!;
     expect(t.step).toBe(TEXT_HEIGHT_STEP);
-    expect(classifyActiveCommandCtrlZ(t)).toBe('cancel_only');
+    expect(classifyActiveCommandCtrlZ(t)).toBe('step_undo');
     t = handleCommandInput(t, '', doc, { x: 0, y: 0 }, 1).nextState!;
     expect(t.step).toBe(TEXT_ROTATION_STEP);
-    expect(classifyActiveCommandCtrlZ(t)).toBe('cancel_only');
+    expect(classifyActiveCommandCtrlZ(t)).toBe('step_undo');
   });
 });
 

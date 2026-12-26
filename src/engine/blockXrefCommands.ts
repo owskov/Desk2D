@@ -26,6 +26,7 @@ import {
   syncBlockAttributes,
   worldToAttributeLocal,
   worldToBlockLocal,
+  xbindViewportConflictLines,
   XrefEntity,
   xrefHasOwnLayers,
 } from '@core/index';
@@ -134,6 +135,7 @@ function xbindResult(doc: CadDocument, xrefId: string, mode: 'bind' | 'insert'):
       mode === 'insert'
         ? historyLine('XBIND: Inserted Xref "{name}" as a block — its layers were merged into this drawing\'s layers (clipping kept).', { name: xr.name })
         : historyLine('XBIND: Bound Xref "{name}" as a block — its layers are kept apart as "{name}$0$<layer>" (clipping kept).', { name: xr.name }),
+      ...xbindViewportConflictLines(doc, xrefId, mode),
       ...xbindWithoutLayersLines(xr),
     ],
   };

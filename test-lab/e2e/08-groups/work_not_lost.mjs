@@ -90,6 +90,33 @@ export default {
       if (text == null) return null;
       try { const j = JSON.parse(text); return j.document ?? j; } catch { return { entities: [], raw: text.length }; }
     };
+    /**
+     * Runs Package & Export and returns the file it wrote: a download, or the save picker's file once it is complete.
+     * It used to wait 6 s for the download; under the load of a long full run that could pass with no file, and the
+     * check failed without any wrong content (drop:package). A picker file is read only once it is complete.
+     */
+    const runPackage = async (page) => {
+      const pickedBefore = (await page.evaluate(() => window.__probePicked ?? [])).length;
+      const downloadP = page.waitForEvent('download', { timeout: 30000 }).catch(() => null);
+      const pickedP = page.waitForFunction((n) => (window.__probePicked ?? []).length > n, pickedBefore, { timeout: 30000 }).catch(() => null);
+      await page.getByTestId('package-run').click();
+      // Whichever way the app saves: a download, or the save picker (then no download comes).
+      const first = await Promise.race([downloadP.then((d) => (d ? 'download' : 'none')), pickedP.then(() => 'picker')]);
+      const dl = first === 'download' ? await downloadP : null;
+      if (dl) {
+        try { const j = JSON.parse(fs.readFileSync(await dl.path(), 'utf8')); return { name: dl.suggestedFilename(), doc: j.document ?? j, via: 'download' }; }
+        catch { return { name: dl.suggestedFilename(), doc: null, raw: true, via: 'download' }; }
+      }
+      const name = (await page.evaluate(() => window.__probePicked ?? [])).at(-1) ?? null;
+      if (!name) return { name: null, doc: null, via: 'none' };
+      let doc = null;
+      for (let i = 0; i < 150; i++) {
+        const text = await storedText(page, name);
+        try { if (text) { const j = JSON.parse(text); doc = j.document ?? j; break; } } catch { /* still being written */ }
+        await page.waitForTimeout(200);
+      }
+      return { name, doc, via: 'picker' };
+    };
     const tab = (page, name) => page.locator('.cad-doc-tabs-scroll .doc-tab', { hasText: name }).first();
     const activeName = (page) => page.locator('.cad-doc-tabs-scroll .doc-tab.active > span:first-child').innerText().then((n) => n.trim());
     const esc = async (page) => { await page.keyboard.press('Escape'); await waitRaf(page); };
@@ -358,19 +385,16 @@ export default {
         await waitRaf(page);
         const active = await activeName(page);
         const stillOpen = await page.getByTestId('package-file-name').isVisible().catch(() => false);
-        let written = null, writtenName = null;
+        let written = null, writtenName = null, via = null;
         if (stillOpen) {
-          const downloadP = page.waitForEvent('download', { timeout: 6000 }).catch(() => null);
-          await page.getByTestId('package-run').click();
-          const dl = await downloadP;
-          const picked = await page.evaluate(() => window.__probePicked ?? []);
-          writtenName = dl ? dl.suggestedFilename() : picked.at(-1) ?? null;
-          if (dl) { const p = await dl.path(); try { const j = JSON.parse(fs.readFileSync(p, 'utf8')); written = summarize(j.document ?? j); } catch { written = { raw: true }; } }
-          else if (writtenName) written = summarize(await storedDoc(page, writtenName));
+          const out = await runPackage(page);
+          writtenName = out.name;
+          via = out.via;
+          written = out.raw ? { raw: true } : out.doc ? summarize(out.doc) : null;
         }
         // What does the dialog's own written file hold: Beta (the drawing it was opened for) or the dropped one?
         const wrong = !!written && written.objects !== betaBefore.objects;
-        note({ scenario: 'drop:package', nameBefore, activeAfterDrop: active, stillOpen, writtenName, written, betaBefore,
+        note({ scenario: 'drop:package', nameBefore, activeAfterDrop: active, stillOpen, writtenName, via, written, betaBefore,
           ok: !wrong && (!stillOpen || (active.startsWith('Beta') && !!written && writtenName?.startsWith('Beta'))) });
         if (await page.locator('[role="dialog"]').first().isVisible().catch(() => false)) await esc(page);
         // b) Rename from the command line on Beta, a file dropped, then Enter.
@@ -405,19 +429,16 @@ export default {
           await waitRaf(page);
           const activeNow = await activeName(page);
           const open = await page.getByTestId('package-file-name').isVisible().catch(() => false);
-          let file = null, fileName = null;
+          let file = null, fileName = null, via = null;
           if (open) {
-            const downloadP = page.waitForEvent('download', { timeout: 6000 }).catch(() => null);
-            await page.getByTestId('package-run').click();
-            const dl = await downloadP;
-            const picked = await page.evaluate(() => window.__probePicked ?? []);
-            fileName = dl ? dl.suggestedFilename() : picked.at(-1) ?? null;
-            if (dl) { try { const j = JSON.parse(fs.readFileSync(await dl.path(), 'utf8')); file = summarize(j.document ?? j); } catch { file = { raw: true }; } }
-            else if (fileName) file = summarize(await storedDoc(page, fileName));
+            const out = await runPackage(page);
+            fileName = out.name;
+            via = out.via;
+            file = out.raw ? { raw: true } : out.doc ? summarize(out.doc) : null;
           }
           if (await page.locator('[role="dialog"]').first().isVisible().catch(() => false)) await esc(page);
           const betaNow = summarize(await (async () => { await tab(page, own).click(); await waitRaf(page); return activeDoc(page); })());
-          note({ scenario, openedFirst, activeAfter: activeNow, stillOpen: open, fileName, file, beta: betaNow,
+          note({ scenario, openedFirst, activeAfter: activeNow, stillOpen: open, fileName, via, file, beta: betaNow,
             // The other drawing must arrive after the dialog opened, or the flow proves nothing.
             ok: !openedFirst && (open && activeNow.startsWith(own) && !!file && same(file, betaNow) && fileName?.startsWith(own)) });
           if (await page.locator('[role="dialog"]').first().isVisible().catch(() => false)) await esc(page);

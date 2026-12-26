@@ -324,11 +324,11 @@ describe('Repeating commands in-command Undo (Ctrl+Z and U)', () => {
     expect(hExt.state?.name).toBe('EXTEND');
     expect(hExt.doc.entities.find((e) => e.id === 'sp1')).toEqual(splineDoc.entities[0]);
 
-    // BREAK on spline: single-shot command exits after split; mid-command Ctrl+Z is cancel_only
+    // BREAK on spline: single-shot command exits after split; mid-command Ctrl+Z steps back to object selection
     const hBrk = runWithHistory(splineDoc);
     hBrk.start('BREAK');
     hBrk.click(30, 0);
-    expect(classifyActiveCommandCtrlZ(hBrk.state!)).toBe('cancel_only');
+    expect(classifyActiveCommandCtrlZ(hBrk.state!)).toBe('step_undo');
     hBrk.click(60, 0);
     expect(hBrk.undoDepth).toBe(1);
     expect(hBrk.state).toBeNull();
@@ -549,16 +549,16 @@ describe('Repeating commands in-command Undo (Ctrl+Z and U)', () => {
     expect(uPb.nextState?.numbers?.[2]).toBe(90);
   });
 
-  it('Single-shot commands (BREAK, STRETCH, DIMLINEAR, DIMALIGNED) never silently undo prior drawing mid-command', () => {
+  it('Single-shot commands (BREAK, STRETCH, DIMLINEAR, DIMALIGNED) step back cleanly without undoing prior drawing', () => {
     const doc = trimDoc();
     const brk1 = handleCommandPoint(startCommand('BREAK', doc, new Set()).nextState!, { x: 25, y: 0 }, doc, 5).nextState!;
-    expect(classifyActiveCommandCtrlZ(brk1)).toBe('cancel_only');
+    expect(classifyActiveCommandCtrlZ(brk1)).toBe('step_undo');
 
     const str1 = handleCommandPoint(startCommand('STRETCH', doc, new Set()).nextState!, { x: 0, y: -10 }, doc, 5).nextState!;
-    expect(classifyActiveCommandCtrlZ(str1)).toBe('cancel_only');
+    expect(classifyActiveCommandCtrlZ(str1)).toBe('step_undo');
 
     const dl1 = handleCommandPoint(startCommand('DIMLINEAR', doc, new Set()).nextState!, { x: 0, y: 0 }, doc, 5).nextState!;
-    expect(classifyActiveCommandCtrlZ(dl1)).toBe('cancel_only');
+    expect(classifyActiveCommandCtrlZ(dl1)).toBe('step_undo');
   });
 
   it('New in-command undo messages translate cleanly across all 13 UI languages (formal Sie/usted)', async () => {

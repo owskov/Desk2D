@@ -51,6 +51,7 @@ import {
   cloneEntity,
   createArcTextEntity,
   createId,
+  defaultTextHeightForUnits,
   createJoggedRadiusDim,
   createQuickDimensions,
   computeSuperHatch,
@@ -120,6 +121,7 @@ import {
   spaceDimensionsEvenly,
   transformEntityByMatrix,
   sampleSplineEntity,
+  upsertDimStyle,
 } from '@core/index';
 import {
   analyzeParametricDof,
@@ -1692,10 +1694,12 @@ function makeGradient(
   associativeIds: (string | null)[],
   style: GradientEntity['gradientStyle'],
   fromRegion = false,
+  associativeLoopGroups?: (string[] | null)[],
 ): CommandActionResult {
   const g = gradientSettings(doc);
   const target = fillTargetLayer(doc);
   const hasAssoc = associativeIds.some((id) => !!id);
+  const hasGroupAssoc = Boolean(associativeLoopGroups?.some((grp) => grp !== null && grp.length > 0));
   const ent: GradientEntity = {
     ...makeBaseProps(doc),
     layer: target.layer,
@@ -1707,6 +1711,7 @@ function makeGradient(
     angle: g.angle,
     opacity: g.opacity,
     ...(hasAssoc ? { associativeIds } : {}),
+    ...(hasGroupAssoc ? { associativeLoopGroups } : {}),
   };
   // Exact loop areas from the source curves (area-polylinjebuer-01).
   const byId = new Map(doc.entities.map((e) => [e.id, e] as const));
@@ -2497,6 +2502,21 @@ export function tryStartV3Command(
                 ? 'VPORTS: Split view 2 panes side by side — VP1 Main (where you draw), VP2 Whole drawing. Click a pane to work in it; click Split View again to change layout.'
                 : 'VPORTS: Split view 2 panes stacked — VP1 Main (where you draw), VP2 Whole drawing. Click a pane to work in it; click Split View again to change layout.',
         ],
+      };
+    }
+    case 'DIMSCALE': {
+      const cur = doc.dimStyle?.scale > 0 && Number.isFinite(doc.dimStyle.scale) ? doc.dimStyle.scale : 1;
+      return {
+        nextState: {
+          name: 'DIMSCALE',
+          step: 0,
+          prompt: `DIMSCALE: Enter overall dimension scale factor (current ${cur}):`,
+          options: [1, 2, 5, 10, 20, 50, 100].map((n) => ({
+            label: `${Math.abs(n - cur) < 1e-9 ? '● ' : ''}${n}`,
+            keyword: String(n),
+          })),
+          points: [],
+        },
       };
     }
     case 'CANNOSCALE': {
@@ -3366,7 +3386,7 @@ export function tryHandleV3CommandPoint(
         };
       }
       // The shared Hatch & Gradient dialog may have changed the style while the command was running.
-      const res = makeGradient(doc, area.loops, area.associativeIds, style, area.fromRegion);
+      const res = makeGradient(doc, area.loops, area.associativeIds, style, area.fromRegion, area.associativeLoopGroups);
       return { ...res, nextState: state };
     }
 
@@ -4283,7 +4303,7 @@ export function tryHandleV3CommandInput(
         startAngle: arc.startAngle,
         endAngle: arc.endAngle,
         text,
-        height: doc.settings.textHeight || 10,
+        height: doc.settings.textHeight || defaultTextHeightForUnits(doc.settings.units),
         side: 'convex',
         offsetFromArc: 4,
       });
@@ -4293,6 +4313,27 @@ export function tryHandleV3CommandInput(
         pushUndo: true,
         selection: new Set([ent.id]),
         logs: [historyLine('ARCTEXT: Placed "{text}" along arc.', { text })],
+      };
+    }
+
+    case 'DIMSCALE': {
+      const cur = doc.dimStyle?.scale > 0 && Number.isFinite(doc.dimStyle.scale) ? doc.dimStyle.scale : 1;
+      const raw = rawInput.trim();
+      if (!raw) return { nextState: null, logs: [historyLine('DIMSCALE: Kept {scale}.', { scale: cur })] };
+      const m = /^(?:1\s*:\s*)?(\d+(?:[.,]\d+)?)$/.exec(raw);
+      const n = m ? (m[1].includes(',') ? (parseCommandNumber(m[1]) ?? NaN) : Number(m[1])) : NaN;
+      if (!(n > 0) || !Number.isFinite(n)) {
+        return { nextState: state, logs: ['DIMSCALE: Type a positive scale factor such as 1, 0.5 or 50, or pick one of the options.'] };
+      }
+      if (n > 1e6) return { nextState: state, logs: ['DIMSCALE: The largest scale is 1000000 — type a smaller one.'] };
+      if (Math.abs(n - cur) < 1e-9) {
+        return { nextState: null, logs: [historyLine('DIMSCALE: Kept {scale}.', { scale: cur })] };
+      }
+      return {
+        nextState: null,
+        docPatch: (d) => upsertDimStyle(d, { ...d.dimStyle, scale: n }, true),
+        pushUndo: true,
+        logs: [historyLine('DIMSCALE: Dimension scale set to {scale}.', { scale: n })],
       };
     }
 

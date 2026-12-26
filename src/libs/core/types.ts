@@ -429,6 +429,8 @@ export interface NestCopyTag {
    * each sheet's file at its corner also without a sheet frame (remnants, frames switched off).
    */
   sheetBox?: { x: number; y: number; w: number; h: number };
+  /** Existing stock boundary and cut-outs used by this remnant nest. Never cut them again. */
+  remnantIds?: readonly string[];
   /**
    * Part only: a marking that travels with the packed part (engraving, bend line, its text) on its own layer. It is
    * never cut: CNC / CAM Studio, G-code and the cut-path check leave it out (nesting-bukkelinjer-02).
@@ -673,6 +675,8 @@ export interface HatchEntity extends BaseEntity {
   solidOpacity?: number;
   /** Associative boundary source entity IDs (null/empty entries preserve loop index alignment for unmatched loops) */
   associativeIds?: (string | null)[];
+  /** Composite boundary source entity ID groups per loop (for loops traced from multiple loose pieces such as half-arcs). */
+  associativeLoopGroups?: (string[] | null)[];
   /** Source loops and their original hole ownership when the displayed loops need clipping. */
   associativeBoundary?: AssociativeFillBoundary;
   /** Exact area of each loop whose points sample arcs (null = the points are the outline). */
@@ -697,6 +701,8 @@ export interface GradientEntity extends BaseEntity {
   opacity?: number;
   /** Associative boundary source entity IDs per loop (null = loop traced from loose segments), shared with HATCH. */
   associativeIds?: (string | null)[];
+  /** Composite boundary source entity ID groups per loop, shared with HATCH. */
+  associativeLoopGroups?: (string[] | null)[];
   associativeBoundary?: AssociativeFillBoundary;
   /** Exact area of each loop whose points sample arcs, shared with HATCH. */
   exactLoops?: (ExactLoopArea | null)[];
@@ -1079,6 +1085,8 @@ export interface LayerSymbologyOverride {
   color?: string;
   linetype?: Exclude<LinetypeName, 'BYLAYER'>;
   lineweight?: number;
+  /** Per-viewport layer transparency override (0..0.9). */
+  transparency?: number;
   visible?: boolean;
   /** xref-lag-i-laglisten-01: an Xref layer frozen in this drawing (`x|A`), or in one viewport. */
   frozen?: boolean;
@@ -1086,6 +1094,8 @@ export interface LayerSymbologyOverride {
 
 export interface XrefEntity extends BaseEntity {
   type: 'xref';
+  /** Unit conversion already included in the host's file patterns. Exclude it from block dash scaling on bind. */
+  linetypeUnitFactor?: number;
   name: string;
   fileName: string;
   /** Path mode & optional relative/resolved paths (FR-029) */
@@ -1227,6 +1237,8 @@ export interface BlockDefinition {
   entities: CadEntity[];
   description?: string;
   attDefs?: BlockAttributeDef[];
+  /** Explicit flag set by Split Parts when stripping block text so copies draw no attribute text (distinguished from an empty `attDefs: []`). */
+  suppressAttributes?: boolean;
   /**
    * An external reference read from DXF (BLOCK group 70 bit 4, path in group 1, bit 8 = overlay). Kept so a save
    * writes the reference back instead of an empty ordinary block (gns-lag-blokke-01).
@@ -1424,6 +1436,8 @@ export interface CadDocument {
   textStyles?: TextStyle[];
   currentTextStyle?: string;
   layerStates?: LayerState[];
+  /** Transient snapshot before LAYISO; follows layer renames/deletes/binds and is restored by LAYUNISO and Undo. Not saved. */
+  preIsolateLayers?: Layer[];
   groups?: Record<string, GroupInfo>;
   constraints?: ParametricConstraint[];
   parameters?: UserParameter[];
@@ -1503,6 +1517,70 @@ export const PAPER_SIZES_MM: Record<PaperSizeName, { width: number; height: numb
   ArchD: { width: 609.6, height: 914.4 },
 };
 
+export function defaultTextHeightForUnits(units: CadUnit = 'mm'): number {
+  switch (units) {
+    case 'in':
+      return 0.125;
+    case 'ft':
+      return 0.3;
+    case 'cm':
+      return 0.35;
+    case 'm':
+      return 0.35;
+    case 'mm':
+    default:
+      return 3.5;
+  }
+}
+
+export function defaultOffsetDistance(units: CadUnit = 'mm'): number {
+  switch (units) {
+    case 'in':
+      return 0.5;
+    case 'ft':
+      return 0.25;
+    case 'cm':
+      return 1;
+    case 'm':
+      return 0.5;
+    case 'mm':
+    default:
+      return 10;
+  }
+}
+
+export function defaultLengthenDelta(units: CadUnit = 'mm'): number {
+  switch (units) {
+    case 'in':
+      return 1;
+    case 'ft':
+      return 1;
+    case 'cm':
+      return 2.5;
+    case 'm':
+      return 0.25;
+    case 'mm':
+    default:
+      return 25;
+  }
+}
+
+export function defaultCameraZoomForUnits(units: CadUnit = 'mm'): number {
+  switch (units) {
+    case 'in':
+      return 40;
+    case 'ft':
+      return 30;
+    case 'm':
+      return 80;
+    case 'cm':
+      return 15;
+    case 'mm':
+    default:
+      return 2.0;
+  }
+}
+
 export function createDefaultSettings(units: CadUnit = 'mm'): DrawingSettings {
   const isIn = units === 'in';
   const isFt = units === 'ft';
@@ -1545,17 +1623,105 @@ export function createDefaultSettings(units: CadUnit = 'mm'): DrawingSettings {
     filletRadius: isIn ? 0.25 : Number((10 * s).toFixed(4)),
     chamferDist1: isIn ? 0.25 : Number((10 * s).toFixed(4)),
     chamferDist2: isIn ? 0.25 : Number((10 * s).toFixed(4)),
-    offsetDist: isIn ? 0.5 : Number((10 * s).toFixed(4)),
+    offsetDist: defaultOffsetDistance(units),
     hatchPattern: 'ANSI31',
     hatchScale: isIn ? 0.25 : isFt ? 0.1 : isCm ? 0.1 : isM ? 0.05 : 1,
     hatchAngle: 0,
-    textHeight: isIn ? 0.125 : Number((12 * s).toFixed(4)),
+    textHeight: defaultTextHeightForUnits(units),
     polygonSides: 6,
     donutInner: isIn ? 0.25 : Number((10 * s).toFixed(4)),
     donutOuter: isIn ? 0.5 : Number((20 * s).toFixed(4)),
     mlineWidth: isIn ? 0.5 : Number((20 * s).toFixed(4)),
     mlineJustification: 'zero',
     wipeoutFrame: true,
+  };
+}
+
+/**
+ * Fallback settings for opening legacy files (.f2d, DXF, DWG, recovery) that omit explicit
+ * textHeight/offsetDist fields, so existing drawings open identically to earlier versions.
+ */
+export function createLegacyImportSettings(units: CadUnit = 'mm'): DrawingSettings {
+  const base = createDefaultSettings(units);
+  if (units === 'in' || units === 'ft') return base;
+  const s = units === 'cm' ? 0.1 : units === 'm' ? 0.01 : 1;
+  return {
+    ...base,
+    offsetDist: Number((10 * s).toFixed(4)),
+    textHeight: Number((12 * s).toFixed(4)),
+  };
+}
+
+/**
+ * Single source of truth for metric (mm) dimension text and arrow sizes across blank metric drawings,
+ * the 1:1 Parts & Workshop template, and the 1:50 floor plan templates (paper sizes × scale).
+ * Keep these values in this one place so future default-size updates apply everywhere consistently.
+ */
+export const METRIC_DIM_STYLE_DEFAULTS = {
+  /** 1:1 blank metric drawings and Parts & Workshop (mm, 1:1) template (ISO 3098-1 / ISO 129-1). */
+  standard1to1: {
+    textHeight: 2.5,
+    arrowSize: 2.5,
+    extOffset: 0.625,
+    extExtend: 1.25,
+  },
+  /** 1:50 floor plan sheets (paper sizes in mm; multiplied by dimStyle.scale = 50 -> 160 mm in model). */
+  floorPlanPaper: {
+    textHeight: 3.2,
+    arrowSize: 2.0,
+    extOffset: 1.2,
+    extExtend: 1.6,
+  },
+} as const;
+
+/**
+ * Legacy fallback DimStyle used only when opening existing .f2d, DXF, DWG or recovery files that
+ * omit explicit dimension sizing fields, keeping previously created drawings unchanged.
+ */
+export function createLegacyImportDimStyle(units: CadUnit = 'mm'): DimStyle {
+  if (units === 'in' || units === 'ft') return createDefaultDimStyle(units);
+  if (units === 'cm') {
+    return {
+      name: 'ISO-CM',
+      textHeight: 1,
+      arrowSize: 0.6,
+      extOffset: 0.3,
+      extExtend: 0.4,
+      precision: 2,
+      unitSuffix: '',
+      scale: 1,
+      tickStyle: 'arrow',
+      textColor: 'BYLAYER',
+      lineColor: 'BYLAYER',
+    };
+  }
+  if (units === 'm') {
+    return {
+      name: 'ISO-M',
+      textHeight: 0.1,
+      arrowSize: 0.06,
+      extOffset: 0.03,
+      extExtend: 0.04,
+      precision: 3,
+      unitSuffix: '',
+      scale: 1,
+      tickStyle: 'arrow',
+      textColor: 'BYLAYER',
+      lineColor: 'BYLAYER',
+    };
+  }
+  return {
+    name: 'ISO-25',
+    textHeight: 10,
+    arrowSize: 6,
+    extOffset: 3,
+    extExtend: 4,
+    precision: 2,
+    unitSuffix: '',
+    scale: 1,
+    tickStyle: 'arrow',
+    textColor: 'BYLAYER',
+    lineColor: 'BYLAYER',
   };
 }
 
@@ -1593,10 +1759,10 @@ export function createDefaultDimStyle(units: CadUnit = 'mm'): DimStyle {
   if (units === 'cm') {
     return {
       name: 'ISO-CM',
-      textHeight: 1,
-      arrowSize: 0.6,
-      extOffset: 0.3,
-      extExtend: 0.4,
+      textHeight: 0.25,
+      arrowSize: 0.25,
+      extOffset: 0.0625,
+      extExtend: 0.125,
       precision: 2,
       unitSuffix: '',
       scale: 1,
@@ -1608,11 +1774,11 @@ export function createDefaultDimStyle(units: CadUnit = 'mm'): DimStyle {
   if (units === 'm') {
     return {
       name: 'ISO-M',
-      textHeight: 0.1,
-      arrowSize: 0.06,
-      extOffset: 0.03,
-      extExtend: 0.04,
-      precision: 3,
+      textHeight: 0.25,
+      arrowSize: 0.25,
+      extOffset: 0.0625,
+      extExtend: 0.125,
+      precision: 2,
       unitSuffix: '',
       scale: 1,
       tickStyle: 'arrow',
@@ -1622,10 +1788,7 @@ export function createDefaultDimStyle(units: CadUnit = 'mm'): DimStyle {
   }
   return {
     name: 'ISO-25',
-    textHeight: 10,
-    arrowSize: 6,
-    extOffset: 3,
-    extExtend: 4,
+    ...METRIC_DIM_STYLE_DEFAULTS.standard1to1,
     precision: 2,
     unitSuffix: '',
     scale: 1,
@@ -1796,10 +1959,10 @@ export function createDefaultTextStyles(): TextStyle[] {
 export function createBlankDocument(name = 'Drawing1', units: CadUnit = 'mm'): CadDocument {
   const now = new Date().toISOString();
   const defDim = createDefaultDimStyle(units);
-  const archTextH = units === 'mm' ? 12 : Number((defDim.textHeight * 1.2).toFixed(4));
-  const archArrow = units === 'mm' ? 5 : Number((defDim.arrowSize * 0.85).toFixed(4));
+  const archTextH = Number((defDim.textHeight * 1.2).toFixed(4));
+  const archArrow = Number((defDim.arrowSize * 0.85).toFixed(4));
   const tolUpper = units === 'in' ? 0.005 : units === 'm' ? 0.001 : units === 'cm' ? 0.005 : 0.05;
-  const initZoom = units === 'in' ? 40 : units === 'ft' ? 30 : units === 'm' ? 80 : units === 'cm' ? 15 : 2.0;
+  const initZoom = defaultCameraZoomForUnits(units);
   return {
     id: `doc-${Math.random().toString(36).slice(2, 10)}`,
     name,

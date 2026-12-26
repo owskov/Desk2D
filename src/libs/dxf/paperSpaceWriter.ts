@@ -147,7 +147,7 @@ export function emitPaperSpaceViewports(
     // External readers that discard comment metadata still need the same layer visibility.
     const hidden = new Set((vp.frozenLayers ?? []).map(name => name.toUpperCase()));
     for (const [name, override] of Object.entries(vp.layerOverrides ?? {})) {
-      if (override?.visible === false) hidden.add(name.toUpperCase());
+      if (override?.visible === false || override?.frozen === true) hidden.add(name.toUpperCase());
     }
     for (const fl of hidden) {
       const lh = layerHandleMap.get(fl);

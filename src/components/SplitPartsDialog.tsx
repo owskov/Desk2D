@@ -1,3 +1,4 @@
+import { usePanelState } from './panelUndo';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ContextFeedbackButton } from './ContextFeedback';
 import {
@@ -350,17 +351,17 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
   // Customer profiles (built-in + localStorage persisted custom profiles)
   const [customProfiles, setCustomProfiles] = useState<SplitCustomerProfile[]>(() => readCustomSplitProfiles());
-  const [profile, setProfile] = useState<SplitCustomerProfile>(() => createDefaultSplitProfile());
-  const [selectedProfileId, setSelectedProfileId] = useState<string>(BUILTIN_SPLIT_PROFILES[0].id);
+  const [profile, setProfile] = usePanelState<SplitCustomerProfile>(() => createDefaultSplitProfile());
+  const [selectedProfileId, setSelectedProfileId] = usePanelState<string>(BUILTIN_SPLIT_PROFILES[0].id);
   const [saveProfileName, setSaveProfileName] = useState('');
   const [showSaveProfileRow, setShowSaveProfileRow] = useState(false);
 
   // Studio navigation, interactive selection & confirmation guards
   const [activeTab, setActiveTab] = useState<StudioTab>('parts');
-  const [overrides, setOverrides] = useState<SplitManualOverrides>({});
-  const [partEdits, setPartEdits] = useState<Record<string, SplitPartUserEdit>>({});
+  const [overrides, setOverrides] = usePanelState<SplitManualOverrides>({});
+  const [partEdits, setPartEdits] = usePanelState<Record<string, SplitPartUserEdit>>({});
   const [autoFrozenOnly, setAutoFrozenOnly] = useState(false);
-  const [selectedPartIds, setSelectedPartIds] = useState<Set<string>>(new Set());
+  const [selectedPartIds, setSelectedPartIds] = usePanelState<Set<string>>(new Set());
   const [expandedPartId, setExpandedPartId] = useState<string | null>(null);
   const [reassigningTextId, setReassigningTextId] = useState<string | null>(null);
   const [showUnassignedDrawer, setShowUnassignedDrawer] = useState(true);

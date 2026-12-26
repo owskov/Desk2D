@@ -7,6 +7,8 @@ import {
   type LayoutConfig,
   type PlotAreaChoice,
 } from '@core/index';
+import { checkDimLegibility } from '@core/dimLegibility';
+import { nestSheetsOnlyDoc } from '@cam/index';
 import {
   assessTiledSheetGrid,
   buildModelPlotBaseLayout,
@@ -338,5 +340,117 @@ describe('pdf-omraade-ark-01: Model plot target, measured PDF facit, scale label
     const red = pdfStrokesMm(pdfFromModelSpace).filter((s) => s.color === '#cc0000');
     const xs = red.flatMap((s) => s.pts.map((p) => p.x));
     expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(240.0, 1);
+  });
+
+  it('excludes nesting sheet frames with forPlot: true even when plotting Model or a Window from a drawing with a viewport sheet', () => {
+    const { doc } = makePlanDoc(true);
+    const b = makeBaseProps(doc);
+    const boxLines = (prefix: string, color: string, x0: number, y0: number, x1: number, y1: number): CadEntity[] => [
+      { ...b, id: `${prefix}1`, color, type: 'line', p1: { x: x0, y: y0 }, p2: { x: x1, y: y0 } },
+      { ...b, id: `${prefix}2`, color, type: 'line', p1: { x: x1, y: y0 }, p2: { x: x1, y: y1 } },
+      { ...b, id: `${prefix}3`, color, type: 'line', p1: { x: x1, y: y1 }, p2: { x: x0, y: y1 } },
+      { ...b, id: `${prefix}4`, color, type: 'line', p1: { x: x0, y: y1 }, p2: { x: x0, y: y0 } },
+    ];
+    // Add a packed part (green, 500x300 at x=[2000..2500], y=[1000..1300]) and a nesting sheet frame (cyan)
+    const nestedPart: CadEntity[] = boxLines('npart', '#16a34a', 2000, 1000, 2500, 1300).map((e) => ({
+      ...e,
+      nestCopy: { run: 'r1', role: 'part' as const, sheet: 1, place: 1, sourceIds: ['b1'] },
+    }));
+    const nestFrame: CadEntity[] = boxLines('nframe', '#06b6d4', 1800, 800, 3800, 2300).map((e) => ({
+      ...e,
+      nestCopy: { run: 'r1', role: 'sheet' as const, sheet: 1 },
+    }));
+    const nestedDoc: CadDocument = { ...doc, entities: [...doc.entities, ...nestedPart, ...nestFrame] };
+
+    const plotDoc = nestSheetsOnlyDoc(nestedDoc, '_sheets', { forPlot: true });
+    // Packed part keeps exact model coordinates so Window & Selection work identically
+    expect(plotDoc.entities.some((e) => e.id === 'npart1')).toBe(true);
+    expect(plotDoc.entities.some((e) => e.nestCopy?.role === 'sheet')).toBe(false);
+
+    const modelAt10: LayoutConfig = {
+      ...buildModelPlotBaseLayout(nestedDoc),
+      paperSize: 'A4',
+      orientation: 'landscape',
+      scale: 10,
+      showTitleBlock: false,
+      autoDarkenLightColors: false,
+    };
+    const pdf = exportDocumentToPdf(plotDoc, modelAt10, {
+      plotArea: { kind: 'window', box: { minX: 1800, minY: 800, maxX: 3800, maxY: 2300 } },
+    });
+    const strokes = pdfStrokesMm(pdf);
+    const partStrokes = strokes.filter((s) => s.color === '#16a34a');
+    const frameStrokes = strokes.filter((s) => s.color === '#06b6d4');
+    expect(partStrokes.length).toBeGreaterThanOrEqual(4);
+    expect(frameStrokes.length).toBe(0);
+    const xs = partStrokes.flatMap((s) => s.pts.map((p) => p.x));
+    const ys = partStrokes.flatMap((s) => s.pts.map((p) => p.y));
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(50.0, 1); // 500 mm @ 1:10
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(30.0, 1); // 300 mm @ 1:10
+  });
+
+  it('checks dimension legibility against the chosen Model area and scale, not the 1:50 sheet viewport', () => {
+    const { doc, bathIds } = makePlanDoc(true);
+    const b = makeBaseProps(doc);
+    // Dimension sized cleanly for the 1:50 sheet (textHeight 2.5 * scale 50 = 125 mm -> 2.5 mm at 1:50)
+    const docWithDim: CadDocument = {
+      ...doc,
+      dimStyle: { ...doc.dimStyle, textHeight: 2.5, arrowSize: 2.5, scale: 50 },
+      entities: [
+        ...doc.entities,
+        {
+          ...b,
+          id: 'dim-bath',
+          type: 'dimension',
+          dimType: 'linear',
+          p1: { x: 1000, y: 1000 },
+          p2: { x: 4000, y: 1000 },
+          textPos: { x: 2500, y: 800 },
+        } as CadEntity,
+      ],
+    };
+
+    // On the 1:50 viewport sheet, 125 / 50 = 2.5 mm -> clean!
+    expect(checkDimLegibility(docWithDim, docWithDim.layouts[0])).toBeNull();
+
+    // On Model at 1:10 with Selection including the dimension -> 125 / 10 = 12.5 mm > 8 mm -> tooLarge!
+    const modelBase = buildModelPlotBaseLayout(docWithDim);
+    const at10 = checkDimLegibility(
+      docWithDim,
+      { ...modelBase, scale: 10 },
+      { kind: 'selection', ids: [...bathIds, 'dim-bath'] },
+    );
+    expect(at10?.status).toBe('tooLarge');
+    expect(at10?.scale).toBe(10);
+    expect(at10?.textMm).toBeCloseTo(12.5, 1);
+
+    // On Model at 1:10 with Selection excluding the dimension -> null (only checks chosen area)!
+    expect(
+      checkDimLegibility(docWithDim, { ...modelBase, scale: 10 }, { kind: 'selection', ids: bathIds }),
+    ).toBeNull();
+
+    // On Model at Fit (scale 0) with a tight Window around the bathroom -> Fit is ~1:10 -> tooLarge!
+    const fitWindow = checkDimLegibility(
+      docWithDim,
+      { ...modelBase, paperSize: 'A3', orientation: 'landscape', scale: 0 },
+      { kind: 'window', box: { minX: 900, minY: 600, maxX: 4100, maxY: 3100 } },
+    );
+    expect(fitWindow?.status).toBe('tooLarge');
+    expect(fitWindow?.estimated).toBe(true);
+    expect(fitWindow!.scale).toBeLessThan(20);
+
+    // On Model at 1:100 -> 125 / 100 = 1.25 mm < 1.8 mm -> tooSmall!
+    const at100 = checkDimLegibility(docWithDim, { ...modelBase, scale: 100 });
+    expect(at100?.status).toBe('tooSmall');
+    expect(at100?.scale).toBe(100);
+
+    // Tiled 1:1 on a viewport sheet with Selection excluding the dimension -> respects plotArea!
+    expect(
+      checkDimLegibility(
+        docWithDim,
+        { ...docWithDim.layouts[0], tiledPrint: true, tileScale: 1 },
+        { kind: 'selection', ids: bathIds },
+      ),
+    ).toBeNull();
   });
 });

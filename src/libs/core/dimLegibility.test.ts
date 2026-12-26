@@ -56,16 +56,16 @@ describe('dimension legibility on paper (plot pre-check)', () => {
   it('computes the printed size of the default ISO-25 style at 1:1, 1:50 and 1:100', () => {
     const doc = roomDoc();
     const style = doc.dimStyle;
-    expect(style).toMatchObject({ name: 'ISO-25', textHeight: 10, arrowSize: 6, scale: 1 });
-    // 1:1 — 10 mm text, 6 mm arrows
-    expect(printedMm(style.textHeight * style.scale, 1, 1)).toBeCloseTo(10, 9);
-    expect(printedMm(style.arrowSize * style.scale, 1, 1)).toBeCloseTo(6, 9);
-    // 1:50 — 10 mm becomes 0.2 mm (the UX finding), arrows 0.12 mm
-    expect(printedMm(style.textHeight * style.scale, 1, 50)).toBeCloseTo(0.2, 9);
-    expect(printedMm(style.arrowSize * style.scale, 1, 50)).toBeCloseTo(0.12, 9);
-    // 1:100 — 0.1 mm text, 0.06 mm arrows
-    expect(printedMm(style.textHeight * style.scale, 1, 100)).toBeCloseTo(0.1, 9);
-    expect(printedMm(style.arrowSize * style.scale, 1, 100)).toBeCloseTo(0.06, 9);
+    expect(style).toMatchObject({ name: 'ISO-25', textHeight: 2.5, arrowSize: 2.5, scale: 1 });
+    // 1:1 — 2.5 mm text, 2.5 mm arrows (ISO 3098-1 / ISO 129-1)
+    expect(printedMm(style.textHeight * style.scale, 1, 1)).toBeCloseTo(2.5, 9);
+    expect(printedMm(style.arrowSize * style.scale, 1, 1)).toBeCloseTo(2.5, 9);
+    // 1:50 — 2.5 mm becomes 0.05 mm, arrows 0.05 mm
+    expect(printedMm(style.textHeight * style.scale, 1, 50)).toBeCloseTo(0.05, 9);
+    expect(printedMm(style.arrowSize * style.scale, 1, 50)).toBeCloseTo(0.05, 9);
+    // 1:100 — 0.025 mm text, 0.025 mm arrows
+    expect(printedMm(style.textHeight * style.scale, 1, 100)).toBeCloseTo(0.025, 9);
+    expect(printedMm(style.arrowSize * style.scale, 1, 100)).toBeCloseTo(0.025, 9);
   });
 
   it('passes at 1:1 and warns at 1:50 and 1:100', () => {
@@ -74,24 +74,24 @@ describe('dimension legibility on paper (plot pre-check)', () => {
 
     const at50 = checkDimLegibility(doc, a4(doc, 50));
     expect(at50).not.toBeNull();
-    expect(at50!).toMatchObject({ scale: 50, estimated: false, checked: 2, tooSmall: 2, fixFactor: 15 });
-    expect(at50!.textMm).toBeCloseTo(0.2, 9);
-    expect(at50!.arrowMm).toBeCloseTo(0.12, 9);
+    expect(at50!).toMatchObject({ scale: 50, estimated: false, checked: 2, tooSmall: 2, fixFactor: 50 });
+    expect(at50!.textMm).toBeCloseTo(0.05, 9);
+    expect(at50!.arrowMm).toBeCloseTo(0.05, 9);
 
     const at100 = checkDimLegibility(doc, a4(doc, 100));
-    expect(at100!).toMatchObject({ scale: 100, tooSmall: 2, fixFactor: 30 });
-    expect(at100!.textMm).toBeCloseTo(0.1, 9);
+    expect(at100!).toMatchObject({ scale: 100, tooSmall: 2, fixFactor: 100 });
+    expect(at100!.textMm).toBeCloseTo(0.025, 9);
   });
 
   it('warns exactly below 1.8 mm, not at it', () => {
     const doc = roomDoc();
-    // text 10 × 9 / 50 = 1.8 mm; arrows 6 × 15 / 50 = 1.8 mm → legible
+    // text 2.5 × 36 / 50 = 1.8 mm; arrows 2.5 × 36 / 50 = 1.8 mm → legible
     const at = (textScale: number, arrowSize: number) =>
       checkDimLegibility({ ...doc, dimStyle: { ...doc.dimStyle, scale: textScale, arrowSize } }, a4(doc, 50));
-    expect(at(9, 10)).toBeNull();
-    expect(at(8.99, 10)).not.toBeNull(); // text 1.798 mm
-    expect(at(15, 6)).toBeNull(); // text 3 mm, arrows 1.8 mm
-    expect(at(14.99, 6)).not.toBeNull(); // arrows 1.799 mm
+    expect(at(36, 2.5)).toBeNull();
+    expect(at(35.99, 2.5)).not.toBeNull(); // text 1.7995 mm
+    expect(at(45, 2)).toBeNull(); // text 2.25 mm, arrows 1.8 mm
+    expect(at(44.99, 2)).not.toBeNull(); // arrows 1.7996 mm
   });
 
   it('finds the smallest whole overall scale for 2.5 mm text and 1.8 mm arrows', () => {
@@ -109,7 +109,7 @@ describe('dimension legibility on paper (plot pre-check)', () => {
       const doc = roomDoc();
       const fixed = applyLegibleDimScale(doc, scale);
       expect(fixed).not.toBe(doc);
-      expect(fixed.dimStyle.scale).toBe(scale === 50 ? 15 : 30);
+      expect(fixed.dimStyle.scale).toBe(scale);
       // The library entry with the same name and definition is the same style.
       expect(fixed.dimStyles!.find((s) => s.name === 'ISO-25')!.scale).toBe(fixed.dimStyle.scale);
       // Other styles are untouched.
@@ -117,8 +117,8 @@ describe('dimension legibility on paper (plot pre-check)', () => {
       expect(checkDimLegibility(fixed, a4(fixed, scale))).toBeNull();
       const d = fixed.entities.find((e) => e.id === 'D1') as Dim;
       const s = resolveDimStyle(d, fixed);
-      expect(printedMm(s.textHeight * s.scale, 1, scale)).toBeCloseTo(3, 9);
-      expect(printedMm(s.arrowSize * s.scale, 1, scale)).toBeCloseTo(1.8, 9);
+      expect(printedMm(s.textHeight * s.scale, 1, scale)).toBeCloseTo(2.5, 9);
+      expect(printedMm(s.arrowSize * s.scale, 1, scale)).toBeCloseTo(2.5, 9);
       // Undo restores the previous document as a whole: the original is not mutated.
       expect(doc.dimStyle.scale).toBe(1);
       // Nothing to fix → unchanged reference (no empty undo step).
@@ -135,9 +135,9 @@ describe('dimension legibility on paper (plot pre-check)', () => {
     );
     const fixed = applyLegibleDimScale({ ...doc, entities }, 50);
     const arch = fixed.dimStyles!.find((s) => s.name === 'ARCH-TICK')!;
-    // ARCH-TICK: text 12, tick 5 → max(2.5·50/12, 1.8·50/5) = 18
-    expect(arch.scale).toBe(18);
-    expect((fixed.entities.find((e) => e.id === 'D2') as Dim).dimScale).toBe(15);
+    // ARCH-TICK: text 3, tick 2.125 → max(2.5·50/3, 1.8·50/2.125) = ceil(42.35) = 43
+    expect(arch.scale).toBe(43);
+    expect((fixed.entities.find((e) => e.id === 'D2') as Dim).dimScale).toBe(50);
     expect(fixed.dimStyle.scale).toBe(1); // no dimension used the current style directly
     expect(checkDimLegibility(fixed, a4(fixed, 50))).toBeNull();
   });
@@ -178,6 +178,86 @@ describe('dimension legibility on paper (plot pre-check)', () => {
     }));
     expect(vps.map((s) => s.scale)).toEqual([20, 100]);
     expect(checkDimLegibility(doc, a4(doc, 0, { viewports: [{ id: 'v', x: 10, y: 10, width: 100, height: 80, camera: { x: 0, y: 0, zoom: 1 }, scale: 100, locked: false, frozenLayers: [] }] }))!.scale).toBe(100);
+  });
+
+  it('uses viewport transform and docUnitToMm for too-large warnings on rotated 1:50 and inch viewports', () => {
+    // 1) Rotated viewport at 1:50 in mm: legible at scale 50 (2.5 mm on paper), tooLarge at scale 200 (10 mm on paper).
+    const mmDoc = roomDoc();
+    const rot50Vp = {
+      id: 'vp-rot-50',
+      x: 20,
+      y: 20,
+      width: 240,
+      height: 150,
+      camera: { x: 2335, y: 1500, zoom: 1 },
+      scale: 50,
+      viewTwistAngle: 30,
+      locked: false,
+      frozenLayers: [],
+    };
+    const mmOk = { ...mmDoc, dimStyle: { ...mmDoc.dimStyle, textHeight: 2.5, arrowSize: 2.5, scale: 50 } };
+    expect(checkDimLegibility(mmOk, a4(mmOk, 0, { viewports: [rot50Vp] }))).toBeNull();
+
+    const mmHuge = { ...mmDoc, dimStyle: { ...mmDoc.dimStyle, textHeight: 2.5, arrowSize: 2.5, scale: 200 } };
+    const hugeRes = checkDimLegibility(mmHuge, a4(mmHuge, 0, { viewports: [rot50Vp] }));
+    expect(hugeRes).not.toBeNull();
+    expect(hugeRes!.status).toBe('tooLarge');
+    expect(hugeRes!.textMm).toBeCloseTo(10, 4);
+    expect(hugeRes!.fixFactor).toBe(50);
+    const mmFixed = applyLegibleDimScale(mmHuge, hugeRes!.scale);
+    expect(checkDimLegibility(mmFixed, a4(mmFixed, 0, { viewports: [rot50Vp] }))).toBeNull();
+
+    // 2) Rotated Fit viewport in inches (exercises computeViewportModelTransform + fitPlotViewport + docUnitToMm):
+    //    4 x 3 in plate in a 150 x 120 mm rotated viewport -> ~1:1.1 fit scale.
+    const baseIn = createBlankDocument('InchPlate', 'in');
+    const inEntities = [
+      { ...makeBaseProps(baseIn), id: 'w1', type: 'line' as const, layer: '0', p1: { x: 0, y: 0 }, p2: { x: 4, y: 0 } },
+      { ...makeBaseProps(baseIn), id: 'w2', type: 'line' as const, layer: '0', p1: { x: 4, y: 0 }, p2: { x: 4, y: 3 } },
+      { ...makeBaseProps(baseIn), id: 'w3', type: 'line' as const, layer: '0', p1: { x: 4, y: 3 }, p2: { x: 0, y: 3 } },
+      { ...makeBaseProps(baseIn), id: 'w4', type: 'line' as const, layer: '0', p1: { x: 0, y: 3 }, p2: { x: 0, y: 0 } },
+      {
+        ...makeBaseProps(baseIn),
+        id: 'd1',
+        type: 'dimension' as const,
+        layer: 'DIMENSIONS',
+        dimType: 'linear' as const,
+        p1: { x: 0, y: 0 },
+        p2: { x: 4, y: 0 },
+        textPos: { x: 2, y: -0.5 },
+        linearDir: 'horizontal' as const,
+      },
+    ];
+    const rotInVp = {
+      id: 'vp-rot-in',
+      x: 20,
+      y: 20,
+      width: 150,
+      height: 120,
+      camera: { x: 2, y: 1.5, zoom: 1 },
+      scale: 0,
+      viewTwistAngle: 35,
+      locked: false,
+      frozenLayers: [],
+    };
+    // Default ANSI-IN (0.125 in = 3.175 mm) at ~1:1.3 fit -> ~2.4 mm on paper -> NO warning
+    const inOk: CadDocument = { ...baseIn, entities: inEntities };
+    expect(checkDimLegibility(inOk, a4(inOk, 0, { viewports: [rotInVp] }))).toBeNull();
+
+    // Oversized inch dim scale (scale 5 -> 0.625 in = 15.875 mm -> >10 mm on paper) -> warns tooLarge and fixes cleanly
+    const inHuge: CadDocument = {
+      ...baseIn,
+      dimStyle: { ...baseIn.dimStyle, scale: 5 },
+      dimStyles: [{ ...baseIn.dimStyle, scale: 5 }],
+      entities: inEntities,
+    };
+    const inHugeRes = checkDimLegibility(inHuge, a4(inHuge, 0, { viewports: [rotInVp] }));
+    expect(inHugeRes).not.toBeNull();
+    expect(inHugeRes!.status).toBe('tooLarge');
+    expect(inHugeRes!.estimated).toBe(true);
+    expect(inHugeRes!.textMm).toBeGreaterThan(8);
+    expect(inHugeRes!.fixFactor).not.toBeNull();
+    const inFixed = applyLegibleDimScale(inHuge, inHugeRes!.scale);
+    expect(checkDimLegibility(inFixed, a4(inFixed, 0, { viewports: [rotInVp] }))).toBeNull();
   });
 });
 

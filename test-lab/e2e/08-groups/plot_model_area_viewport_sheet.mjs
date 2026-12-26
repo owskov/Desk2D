@@ -317,9 +317,116 @@ export default {
           await page.getByTestId('plot-pen-table-select').selectOption('active');
           assert.match(await page.getByTestId('plot-preview-style').innerText(), /CTB \(1\)/);
           await page.keyboard.press('Escape');
+          await waitRaf(page);
+          return 'CTB rule added via 1-click Plot Styles & back (A4 1:20 kept); in-dialog CTB/None toggle updates preview live';
+        },
+      );
+
+      await recordStep(
+        '5) In-dialog Undo/Redo across Model, sheet, Selection and Window never touches earlier drawing edits; dim check follows chosen area & scale',
+        'Open 1:50-dim plan › draw circle › Plot › switch Selection / 1:10 / Layout 1 / Window › Ctrl+Z & Ctrl+Y › verify dim legibility & circle intact',
+        'Dialog history & dim check',
+        async () => {
+          const dimFixture = structuredClone(fixture);
+          dimFixture.document.name = 'HallWithDim50';
+          dimFixture.document.dimStyle = { ...dimFixture.document.dimStyle, textHeight: 2.5, arrowSize: 2.5, scale: 50 };
+          dimFixture.document.entities.push({
+            ...baseProps,
+            id: 'dim-bath-50',
+            type: 'dimension',
+            dimType: 'linear',
+            p1: { x: 1000, y: 1000 },
+            p2: { x: 4000, y: 1000 },
+            textPos: { x: 2500, y: 1200 },
+          });
+          await page.getByTestId('file-open-input').setInputFiles({
+            name: 'HallWithDim50.f2d',
+            mimeType: 'application/json',
+            buffer: Buffer.from(JSON.stringify(dimFixture)),
+          });
+          await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeTabName === 'HallWithDim50', null, { timeout: 8000 });
+          await waitRaf(page);
+
+          // Draw an extra circle on the drawing so undoDepth > 0 before opening Plot
+          await ctx.submitCli(page, 'CIRCLE');
+          await ctx.submitCli(page, '9000,6000');
+          await ctx.submitCli(page, '300');
+          await waitRaf(page);
+          const beforeUndoDepth = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth);
+          const beforeCircles = (await getActiveDoc(page)).entities.filter((e) => e.type === 'circle').length;
+          assert.ok(beforeCircles >= 1, 'Expected extra circle before opening Plot');
+
+          // Real mouse window-select bathroom + its 1:50 dimension
+          const sp1 = await worldToPagePoint(page, 800, 3200);
+          const sp2 = await worldToPagePoint(page, 4200, 800);
+          await page.mouse.move(sp1.x, sp1.y);
+          await page.mouse.down();
+          await page.mouse.move(sp2.x, sp2.y, { steps: 6 });
+          await page.mouse.up();
+          await waitRaf(page);
+
+          await openCmd('PLOT');
+          // Start on Model, switch to Selection + 1:10 -> dimCheck must flag tooLarge (12.5 mm > 8 mm)
+          await page.getByTestId('plot-area-selection').click();
+          await page.getByTestId('plot-scale-preset-10').click();
+          await waitRaf(page);
+          const dimChip = page.getByTestId('plot-dim-legibility');
+          await dimChip.waitFor({ state: 'visible', timeout: 4000 });
+          assert.equal(await dimChip.getAttribute('data-dim-status'), 'tooLarge', 'Expected tooLarge dim warning at 1:10 for 1:50 dim');
+
+          // Switch to Layout 1 (1:50 viewport) -> dimCheck clears because 1:50 is 2.5 mm!
+          await page.getByTestId('plot-source-layout-1').click();
+          await waitRaf(page);
+          assert.equal(await page.getByTestId('plot-source-layout-1').getAttribute('aria-checked'), 'true');
+          assert.equal(await dimChip.count(), 0, 'Dim warning should clear on 1:50 Layout 1');
+
+          // Ctrl+Z undoes source switch back to Model (with Selection + 1:10 and tooLarge warning!)
+          await page.evaluate(() => document.activeElement?.blur());
+          await page.keyboard.press('Control+z');
+          await waitRaf(page);
+          assert.equal(await page.getByTestId('plot-source-model').getAttribute('aria-checked'), 'true', 'Ctrl+Z did not restore Model source');
+          assert.equal(await page.getByTestId('plot-area-selection').getAttribute('aria-checked'), 'true', 'Ctrl+Z lost Selection area');
+          assert.equal(await dimChip.count(), 1, 'Ctrl+Z did not restore 1:10 dim check');
+
+          // Ctrl+Y redoes switch back to Layout 1
+          await page.keyboard.press('Control+y');
+          await waitRaf(page);
+          assert.equal(await page.getByTestId('plot-source-layout-1').getAttribute('aria-checked'), 'true', 'Ctrl+Y did not redo Layout 1 switch');
+
+          // Undo back to Model, undo 1:10, undo Selection, and press Ctrl+Z past boundary -> circle must stay intact!
+          for (let i = 0; i < 6; i++) {
+            await page.keyboard.press('Control+z');
+            await waitRaf(page);
+          }
+          const afterUndoDepth = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth);
+          const afterUndoCircles = (await getActiveDoc(page)).entities.filter((e) => e.type === 'circle').length;
+          assert.equal(afterUndoCircles, beforeCircles, 'Ctrl+Z inside Plot removed earlier drawing circle');
+          assert.equal(afterUndoDepth, beforeUndoDepth, 'Ctrl+Z inside Plot modified drawing undo stack');
+
+          // Pick a window on canvas -> returning to Plot allows Ctrl+Z to undo Window back to prior area without touching circle!
+          await page.getByTestId('plot-area-pick-window').click();
+          await waitRaf(page);
+          const wp1 = await worldToPagePoint(page, 900, 600);
+          const wp2 = await worldToPagePoint(page, 4100, 3100);
+          await page.mouse.click(wp1.x, wp1.y);
+          await waitRaf(page);
+          await page.mouse.click(wp2.x, wp2.y);
+          await page.getByTestId('plot-area-window-size').waitFor({ state: 'visible', timeout: 5000 });
+          await page.evaluate(() => document.activeElement?.blur());
+          await page.keyboard.press('Control+z');
+          await waitRaf(page);
+          assert.equal(await page.getByTestId('plot-area-pick-window').getAttribute('aria-checked'), 'false', 'Ctrl+Z did not undo picked Window');
+          await page.keyboard.press('Control+y');
+          await waitRaf(page);
+          assert.equal(await page.getByTestId('plot-area-pick-window').getAttribute('aria-checked'), 'true', 'Ctrl+Y did not redo picked Window');
+          await page.keyboard.press('Escape');
+          await waitRaf(page);
+
+          const finalCircles = (await getActiveDoc(page)).entities.filter((e) => e.type === 'circle').length;
+          assert.equal(finalCircles, beforeCircles, 'Earlier circle lost after Plot window undo/redo');
           assert.deepEqual(guards.telemetry.pageErrors, []);
           assert.deepEqual(guards.telemetry.consoleErrors, []);
-          return 'CTB rule added via 1-click Plot Styles & back (A4 1:20 kept); in-dialog CTB/None toggle updates preview live';
+          return 'Plot Undo/Redo restored Model/Layout/Selection/Window without touching earlier circle; dim check followed chosen area & scale';
         },
       );
     } finally {

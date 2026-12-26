@@ -325,10 +325,11 @@ export function planPasteLinetypes(
   if (!source || dashed.length === 0) return { ltscaleFactor: 1 };
   const targetDrawing = target.linetypeUnits === 'drawing';
   if (source.drawing !== targetDrawing) return { ltscaleFactor: 1, note: 'rule' };
-  if (!targetDrawing) return { ltscaleFactor: 1 };
   const tLts = Number.isFinite(target.ltscale) && target.ltscale > 0 ? target.ltscale : 1;
   const ltscaleFactor = source.ltscale / tLts;
   const factor = Number.isFinite(unitFactor) && unitFactor > 0 ? unitFactor : 1;
+  // Paper lengths never take the unit factor. Compensate only for a different global scale during conversion.
+  if (!targetDrawing) return { ltscaleFactor: factor === 1 || source.units === target.units ? 1 : ltscaleFactor };
   const srcSettings = { linetypeUnits: 'drawing' as const, linetypePatterns: source.patterns, units: source.units };
   const tgtTable = target.linetypePatterns ?? {};
   let patterns: Record<string, number[]> | undefined;

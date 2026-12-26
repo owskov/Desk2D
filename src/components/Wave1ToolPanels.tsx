@@ -1,3 +1,4 @@
+import { usePanelState } from './panelUndo';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Point2D } from '@geom/index';
 import {
@@ -127,11 +128,11 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
   const { tr } = useUiI18n();
   const [query, setQuery] = useState(() => lastFindInput.query);
   const [replacement, setReplacement] = useState(() => lastFindInput.replacement);
-  const [matchCase, setMatchCase] = useState(() => lastFindInput.matchCase);
+  const [matchCase, setMatchCase] = usePanelState(() => lastFindInput.matchCase);
   // On from the start: a match too few is named in the panel, a match too many changes the drawing unseen (K5).
-  const [wholeWord, setWholeWord] = useState(() => lastFindInput.wholeWord);
-  const [includeHidden, setIncludeHidden] = useState(() => lastFindInput.includeHidden);
-  const [useSelection, setUseSelection] = useState(false);
+  const [wholeWord, setWholeWord] = usePanelState(() => lastFindInput.wholeWord);
+  const [includeHidden, setIncludeHidden] = usePanelState(() => lastFindInput.includeHidden);
+  const [useSelection, setUseSelection] = usePanelState(false);
   /** Said after Replace stepped past a match it does not change. Cleared by the next input. */
   const [stepNote, setStepNote] = useState<string | null>(null);
   useEffect(() => {
@@ -763,8 +764,8 @@ export const PurgePanel: React.FC<PurgePanelProps> = ({
 }) => {
   const { tr } = useUiI18n();
   const candidates = useMemo(() => purgeDocument(doc), [doc]);
-  const [checkedLayers, setCheckedLayers] = useState<Set<string>>(() => new Set(candidates.removedLayers));
-  const [checkedBlocks, setCheckedBlocks] = useState<Set<string>>(() => new Set(candidates.removedBlocks));
+  const [checkedLayers, setCheckedLayers] = usePanelState<Set<string>>(() => new Set(candidates.removedLayers));
+  const [checkedBlocks, setCheckedBlocks] = usePanelState<Set<string>>(() => new Set(candidates.removedBlocks));
 
   // Keep selections synced with live doc candidates
   useEffect(() => {
@@ -1031,24 +1032,24 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
   const editMeta = editMembers[0]?.arrayMeta;
   const defaultArrSp = defaultArraySpacing(doc.settings.units);
 
-  const [mode, setMode] = useState<'rect' | 'polar' | 'path'>(editMeta?.kind ?? 'rect');
-  const [rows, setRows] = useState(editMeta?.rows ?? ARRAY_DEFAULTS.rows);
-  const [cols, setCols] = useState(editMeta?.cols ?? ARRAY_DEFAULTS.cols);
-  const [rowSp, setRowSp] = useState(editMeta?.rowSpacing ?? defaultArrSp);
-  const [colSp, setColSp] = useState(editMeta?.colSpacing ?? defaultArrSp);
+  const [mode, setMode] = usePanelState<'rect' | 'polar' | 'path'>(editMeta?.kind ?? 'rect');
+  const [rows, setRows] = usePanelState(editMeta?.rows ?? ARRAY_DEFAULTS.rows);
+  const [cols, setCols] = usePanelState(editMeta?.cols ?? ARRAY_DEFAULTS.cols);
+  const [rowSp, setRowSp] = usePanelState(editMeta?.rowSpacing ?? defaultArrSp);
+  const [colSp, setColSp] = usePanelState(editMeta?.colSpacing ?? defaultArrSp);
   const [startCenter] = useState(() =>
     editArrayId && editMeta?.kind === 'polar'
       ? (updateAssociativeArray(doc, editArrayId, {}).movedCenter ?? editMeta.center)
       : editMeta?.center,
   );
-  const [cx, setCx] = useState(startCenter ? startCenter.x : Number(defaultCenter.x.toFixed(2)));
-  const [cy, setCy] = useState(startCenter ? startCenter.y : Number(defaultCenter.y.toFixed(2)));
-  const [cxText, setCxText] = useState(() => String(Number(cx.toFixed(4))));
-  const [cyText, setCyText] = useState(() => String(Number(cy.toFixed(4))));
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [count, setCount] = useState(editMeta?.count ?? ARRAY_DEFAULTS.polarCount);
-  const [fillDeg, setFillDeg] = useState(editMeta?.fillAngleDeg ?? ARRAY_DEFAULTS.fillDeg);
-  const [rotateItems, setRotateItems] = useState(editMeta?.rotateItems ?? ARRAY_DEFAULTS.rotateItems);
+  const [cx, setCx] = usePanelState(startCenter ? startCenter.x : Number(defaultCenter.x.toFixed(2)));
+  const [cy, setCy] = usePanelState(startCenter ? startCenter.y : Number(defaultCenter.y.toFixed(2)));
+  const [cxText, setCxText] = usePanelState(() => String(Number(cx.toFixed(4))));
+  const [cyText, setCyText] = usePanelState(() => String(Number(cy.toFixed(4))));
+  const [drafts, setDrafts] = usePanelState<Record<string, string>>({});
+  const [count, setCount] = usePanelState(editMeta?.count ?? ARRAY_DEFAULTS.polarCount);
+  const [fillDeg, setFillDeg] = usePanelState(editMeta?.fillAngleDeg ?? ARRAY_DEFAULTS.fillDeg);
+  const [rotateItems, setRotateItems] = usePanelState(editMeta?.rotateItems ?? ARRAY_DEFAULTS.rotateItems);
   const editing = Boolean(editMeta && editArrayId && onUpdate);
 
   const pathCandidates = useMemo(
@@ -1060,12 +1061,12 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
       ),
     [doc.entities, selectedIds],
   );
-  const [pathId, setPathId] = useState(pathCandidates[0]?.id ?? '');
-  const [pathMode, setPathMode] = useState<'count' | 'distance'>('count');
+  const [pathId, setPathId] = usePanelState(pathCandidates[0]?.id ?? '');
+  const [pathMode, setPathMode] = usePanelState<'count' | 'distance'>('count');
   const editByDistance = editMeta?.kind === 'path' && editMeta.pathMode === 'distance';
-  const [pathVal, setPathVal] = useState(editMeta?.kind === 'path' ? (editByDistance ? editMeta.pathSpacing ?? 10 : editMeta.count ?? 8) : ARRAY_DEFAULTS.pathValue);
+  const [pathVal, setPathVal] = usePanelState(editMeta?.kind === 'path' ? (editByDistance ? editMeta.pathSpacing ?? 10 : editMeta.count ?? 8) : ARRAY_DEFAULTS.pathValue);
   const editPathMissing = editMeta?.kind === 'path' && !doc.entities.some((e) => e.id === editMeta.pathEntityId);
-  const [pathAlign, setPathAlign] = useState(editMeta?.rotateItems ?? ARRAY_DEFAULTS.pathAlign);
+  const [pathAlign, setPathAlign] = usePanelState(editMeta?.rotateItems ?? ARRAY_DEFAULTS.pathAlign);
 
   const [hoverCenter, setHoverCenter] = useState<Point2D | null>(null);
   useEffect(() => {
@@ -1372,8 +1373,8 @@ export const QSelectPanel: React.FC<QSelectPanelProps> = ({
   onClose,
 }) => {
   const { tr } = useUiI18n();
-  const [typeFilter, setTypeFilter] = useState<string>('ALL');
-  const [layerFilter, setLayerFilter] = useState<string>('ALL');
+  const [typeFilter, setTypeFilter] = usePanelState<string>('ALL');
+  const [layerFilter, setLayerFilter] = usePanelState<string>('ALL');
 
   const matches = useMemo(
     () =>
@@ -1493,18 +1494,18 @@ const StylesPanel: React.FC<{
   const resolveTab = (raw?: string): StylesTab =>
     raw === 'dim' ? 'dim' : raw === 'section' ? 'section' : 'text';
 
-  const [tab, setTab] = useState<StylesTab>(() => resolveTab(initialTab));
+  const [tab, setTab] = usePanelState<StylesTab>(() => resolveTab(initialTab));
   useEffect(() => {
     setTab(resolveTab(initialTab));
   }, [initialTab]);
 
   // Text Style state
-  const [tsBase, setTsBase] = useState<TextStyle | null>(null);
-  const [tsName, setTsName] = useState('CustomStyle');
-  const [tsFont, setTsFont] = useState<'sans' | 'mono' | 'serif'>('mono');
-  const [tsStroke, setTsStroke] = useState<NonNullable<TextStyle['strokeFont']>>('none');
-  const [tsWf, setTsWf] = useState(1);
-  const [tsObl, setTsObl] = useState(0);
+  const [tsBase, setTsBase] = usePanelState<TextStyle | null>(null);
+  const [tsName, setTsName] = usePanelState('CustomStyle');
+  const [tsFont, setTsFont] = usePanelState<'sans' | 'mono' | 'serif'>('mono');
+  const [tsStroke, setTsStroke] = usePanelState<NonNullable<TextStyle['strokeFont']>>('none');
+  const [tsWf, setTsWf] = usePanelState(1);
+  const [tsObl, setTsObl] = usePanelState(0);
   const [applyMsg, setApplyMsg] = useState('');
 
   const loadTextStyleIntoForm = (ts: TextStyle) => {
@@ -1517,20 +1518,20 @@ const StylesPanel: React.FC<{
   };
 
   // Dim Style state
-  const [dsBase, setDsBase] = useState<DimStyle>(doc.dimStyle);
-  const [dsName, setDsName] = useState(doc.dimStyle.name || 'CustomDim');
-  const [dsTextH, setDsTextH] = useState(doc.dimStyle.textHeight);
-  const [dsArrow, setDsArrow] = useState(doc.dimStyle.arrowSize);
-  const [dsPrec, setDsPrec] = useState(doc.dimStyle.precision);
-  const [dsSep, setDsSep] = useState<DimDecimalSeparator>(doc.dimStyle.decimalSeparator ?? '.');
-  const [dsTick, setDsTick] = useState<DimStyle['tickStyle']>(doc.dimStyle.tickStyle);
-  const [dsSuffix, setDsSuffix] = useState(doc.dimStyle.unitSuffix ?? '');
-  const [dsScale, setDsScale] = useState(doc.dimStyle.scale ?? 1);
-  const [dsTolMode, setDsTolMode] = useState<NonNullable<DimStyle['toleranceMode']>>(doc.dimStyle.toleranceMode ?? 'none');
-  const [dsTolUp, setDsTolUp] = useState(doc.dimStyle.toleranceUpper ?? 0.05);
-  const [dsTolLo, setDsTolLo] = useState(doc.dimStyle.toleranceLower ?? 0.05);
-  const [dsAlt, setDsAlt] = useState(Boolean(doc.dimStyle.altUnits));
-  const [dsTextMove, setDsTextMove] = useState<0 | 1 | 2>(doc.dimStyle.textMove ?? 0);
+  const [dsBase, setDsBase] = usePanelState<DimStyle>(doc.dimStyle);
+  const [dsName, setDsName] = usePanelState(doc.dimStyle.name || 'CustomDim');
+  const [dsTextH, setDsTextH] = usePanelState(doc.dimStyle.textHeight);
+  const [dsArrow, setDsArrow] = usePanelState(doc.dimStyle.arrowSize);
+  const [dsPrec, setDsPrec] = usePanelState(doc.dimStyle.precision);
+  const [dsSep, setDsSep] = usePanelState<DimDecimalSeparator>(doc.dimStyle.decimalSeparator ?? '.');
+  const [dsTick, setDsTick] = usePanelState<DimStyle['tickStyle']>(doc.dimStyle.tickStyle);
+  const [dsSuffix, setDsSuffix] = usePanelState(doc.dimStyle.unitSuffix ?? '');
+  const [dsScale, setDsScale] = usePanelState(doc.dimStyle.scale ?? 1);
+  const [dsTolMode, setDsTolMode] = usePanelState<NonNullable<DimStyle['toleranceMode']>>(doc.dimStyle.toleranceMode ?? 'none');
+  const [dsTolUp, setDsTolUp] = usePanelState(doc.dimStyle.toleranceUpper ?? 0.05);
+  const [dsTolLo, setDsTolLo] = usePanelState(doc.dimStyle.toleranceLower ?? 0.05);
+  const [dsAlt, setDsAlt] = usePanelState(Boolean(doc.dimStyle.altUnits));
+  const [dsTextMove, setDsTextMove] = usePanelState<0 | 1 | 2>(doc.dimStyle.textMove ?? 0);
 
   const loadDimStyleIntoForm = (ds: DimStyle) => {
     setDsBase(ds);

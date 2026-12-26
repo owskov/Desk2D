@@ -827,6 +827,9 @@ export default {
               const h = await canvasH();
               const prompt = (await p.getByTestId('cli-prompt').innerText()).trim();
               if (Math.abs(h - base) > 1) problems.push(`${lang} ${label}: canvas ${base}→${h}px, prompt "${prompt}"`);
+              // The chip may get shorter to make room, but it still names the command.
+              const chip = p.getByTestId('cli-command-hint');
+              if (await chip.isVisible() && !/\bSDIM\b/.test(await chip.innerText())) problems.push(`${lang} ${label}: the command chip lost the command, "${await chip.innerText()}"`);
             };
             if ((await mode()) !== 'PICK') { problems.push(`${lang}: SKETCHDIM did not start`); continue; }
             await at(25, 0);

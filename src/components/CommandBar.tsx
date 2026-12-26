@@ -193,6 +193,14 @@ class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition>
   }
 }
 
+/** True when the items of a flex row no longer share one line. */
+function rowWraps(row: HTMLElement): boolean {
+  const boxes = Array.from(row.children, (child) => child.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 2);
+  if (boxes.length < 2) return false;
+  const firstBottom = Math.min(...boxes.map((r) => r.bottom));
+  return boxes.some((r) => r.top >= firstBottom - 0.5);
+}
+
 export const CommandBar: React.FC<CommandBarProps> = ({
   actionsRef,
   onRotationDraft,
@@ -309,6 +317,16 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     () => (learningEnabled && cliHint ? formatCommandAliasHint(cliHint.cmd, customAliases, lispCommands) : null),
     [learningEnabled, cliHint, customAliases, lispCommands],
   );
+  const inputRowRef = useRef<HTMLDivElement>(null);
+  const [hintFit, setHintFit] = useState(0);
+  const [inputRowWidth, setInputRowWidth] = useState(0);
+  useEffect(() => {
+    const row = inputRowRef.current;
+    if (!row || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => setInputRowWidth(Math.round(row.clientWidth)));
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const unsubCancel = subscribePreviewCancel(() => {
@@ -415,7 +433,8 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     setSelectedAuto(-1);
   }, [text]);
 
-  const editor = useFieldHistory(text, setText, true);
+  const editor = useFieldHistory(text, setText, true,
+    activeCommand?.name === 'TEXT' || activeCommand?.name === 'ARCTEXT');
   // Text that came in by paste (a copied command list) keeps the AutoCAD x,y reading (#252).
   const pastedRef = useRef(false);
   const clearText = () => {
@@ -588,6 +607,33 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       </div>
     );
   const hasTools = !!notice || (historyExpanded && verifiedSuggestions.length > 0);
+  const promptText = activeCommand
+    ? commaMode === 'decimal'
+      ? commandPrompt(activeCommand, uiLang).replace(/\bx,y\b/g, 'x;y')
+      : commandPrompt(activeCommand, uiLang)
+    : uiLang === 'da'
+      ? scriptingVisible
+        ? 'Kommando (skriv L, C, PL, TR, F, O, (lisp)...):'
+        : 'Kommando (skriv L, C, PL, TR, F, O...):'
+      : uiLang !== 'en'
+        ? tr('Command') + (scriptingVisible ? ' (L, C, PL, TR, F, O, (lisp)...):' : ' (L, C, PL, TR, F, O...):')
+        : scriptingVisible
+        ? 'Command (type L, C, PL, TR, F, O, (lisp)...):'
+        : 'Command (type L, C, PL, TR, F, O...):';
+  const hintShown = !!formattedCliHint && !text.trim();
+  // The Ribbon chip gives way before the command line wraps onto a second row, in every language.
+  // 0 = translated name · alias, 1 = command name · alias, 2 = alias only. The prompt keeps every word. 3 = the
+  // row wraps even with the alias only (a long prompt with many choices), so the chip shows its full name again.
+  const hintFitKey = hintShown
+    ? [uiLang, promptText, formattedCliHint?.cmd, ...(activeCommand?.options ?? []).map((o) => o.keyword), inputRowWidth].join('\u0001')
+    : '';
+  React.useLayoutEffect(() => { setHintFit(0); }, [hintFitKey]);
+  React.useLayoutEffect(() => {
+    const row = inputRowRef.current;
+    if (!hintFitKey || !row || hintFit >= 3 || !rowWraps(row)) return;
+    setHintFit(hintFit + 1);
+  }, [hintFitKey, hintFit]);
+  const hintLevel = hintFit === 3 ? 0 : hintFit;
   return (
     <div className="cad-cli" data-expanded={historyExpanded} data-tools={hasTools} data-multiple={multipleNotices}>
       {drawingNotice}
@@ -665,21 +711,9 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       </div>
 
       {/* Prompt + Clickable Option Chips + Input */}
-      <div className={`cli-input-row${activeCommand ? ' cli-input-row-active' : ''}${activeCommand?.name === 'PLACEBLOCK' ? ' cli-place-block' : ''}${activeCommand?.name === 'VPLAYER' || activeCommand?.name === 'MVIEW' ? ' cli-sheet-command' : ''}`}>
+      <div ref={inputRowRef} className={`cli-input-row${activeCommand ? ' cli-input-row-active' : ''}${activeCommand?.name === 'PLACEBLOCK' ? ' cli-place-block' : ''}${activeCommand?.name === 'VPLAYER' || activeCommand?.name === 'MVIEW' ? ' cli-sheet-command' : ''}`}>
         <span id="cli-prompt" className="cli-prompt" data-testid="cli-prompt">
-          {activeCommand
-            ? commaMode === 'decimal'
-              ? commandPrompt(activeCommand, uiLang).replace(/\bx,y\b/g, 'x;y')
-              : commandPrompt(activeCommand, uiLang)
-            : uiLang === 'da'
-              ? scriptingVisible
-                ? 'Kommando (skriv L, C, PL, TR, F, O, (lisp)...):'
-                : 'Kommando (skriv L, C, PL, TR, F, O...):'
-              : uiLang !== 'en'
-                ? tr('Command') + (scriptingVisible ? ' (L, C, PL, TR, F, O, (lisp)...):' : ' (L, C, PL, TR, F, O...):')
-                : scriptingVisible
-                ? 'Command (type L, C, PL, TR, F, O, (lisp)...):'
-                : 'Command (type L, C, PL, TR, F, O...):'}
+          {promptText}
         </span>
 
         {activeCommand && activeCommand.options.length > 0 && (
@@ -763,9 +797,9 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           autoComplete="off"
         />
 
-        {formattedCliHint && !text.trim() && (() => {
+        {formattedCliHint && hintShown && (() => {
           const localizedHintLabel =
-            uiLang !== 'en'
+            uiLang !== 'en' && hintLevel === 0
               ? (() => {
                   const meta = COMMAND_CATALOG.find((c) => c.name.toUpperCase() === formattedCliHint.cmd.toUpperCase());
                   return meta ? localizeCommandMeta(meta, uiLang).label : null;
@@ -777,10 +811,15 @@ export const CommandBar: React.FC<CommandBarProps> = ({
             className="cli-cmd-hint"
             data-testid="cli-command-hint"
             data-hint-cmd={formattedCliHint.cmd}
+            data-hint-fit={hintLevel}
             title={formatCommandHintTooltip(formattedCliHint, uiLang)}
           >
             <span className="cli-cmd-hint-icon" aria-hidden="true">⌨</span>
-            {formattedCliHint.boldPrefix ? (
+            {hintLevel >= 2 ? (
+              <span className="cli-cmd-hint-text">
+                <strong className="cli-cmd-hint-alias">{formattedCliHint.primaryAlias ?? formattedCliHint.displayName}</strong>
+              </span>
+            ) : formattedCliHint.boldPrefix ? (
               <span className="cli-cmd-hint-text">
                 <strong className="cli-cmd-hint-alias">{formattedCliHint.boldPrefix}</strong>
                 {formattedCliHint.remainder}
@@ -808,7 +847,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                 )}
               </span>
             )}
-            {formattedCliHint.shortcut &&
+            {formattedCliHint.shortcut && hintLevel < 2 &&
               (!formattedCliHint.primaryAlias || formattedCliHint.displayName === 'U') && (
                 <>
                   <span className="cli-cmd-hint-sep" aria-hidden="true">·</span>

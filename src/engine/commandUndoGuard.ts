@@ -76,12 +76,45 @@ export function isRepeatingUndoCommand(cmd: ActiveCommandState): boolean {
   return true;
 }
 
-/** True when `cmd` has an in-command step (placed vertex or committed repeat edit) that Undo can revert. */
+/** True when `cmd` has an in-command step (placed vertex, uncommitted step, or committed repeat edit) that Undo can revert. */
 export function hasInCommandUndoWork(cmd: ActiveCommandState): boolean {
   if ((cmd.commandUndoHistory?.length ?? 0) > 0) return true;
+  if ((cmd.stepUndoStack?.length ?? 0) > 0) return true;
   if (STEP_UNDO_CMDS.has(cmd.name)) {
     return cmd.points.length > 0 || (cmd.polyVerts?.length ?? 0) > 1;
   }
+  return false;
+}
+
+/**
+ * True when `cmd` is waiting for free text where typing "U" must be treated as literal text
+ * (e.g. TEXT content, LEADER text, room/layer/block names, URLs) rather than in-command Undo.
+ * Ctrl+Z (with empty CLI input) still steps back or closes the prompt without touching earlier work.
+ */
+export function isFreeTextUndoStep(cmd: ActiveCommandState): boolean {
+  // At height and rotation a single U is Undo, even though other words can start text directly.
+  if (cmd.name === 'TEXT' && cmd.step === 1) return true;
+  if (cmd.mode === 'TEXT') return true;
+  if (cmd.name === 'GOTOURL' && cmd.mode !== 'SELECT') return true;
+  if (cmd.name === 'ARCTEXT' && cmd.step === 0 && (cmd.entityIds?.length ?? 0) > 0) return true;
+  if (cmd.name === 'ROOMTAG' && cmd.mode === 'NAME') return true;
+  if (cmd.name === 'CUTLIST' && cmd.mode === 'MATERIAL') return true;
+  if (cmd.name === 'FINDBLOCKS' && (cmd.mode === 'FINDBLOCKS_NAME' || cmd.mode === 'NAME')) return true;
+  if (cmd.name === 'RENAME' && (cmd.mode === 'RENAME_OLD' || cmd.mode === 'RENAME_NEW')) return true;
+  if (cmd.name === 'LAYMRG' && (cmd.mode === 'LAYMRG_SOURCE' || cmd.mode === 'LAYMRG_TARGET')) return true;
+  if (cmd.name === 'SELLAYER' && cmd.step === 0) return true;
+  if (cmd.name === 'ATTDEF' && cmd.mode === 'NEXT_TAG') return true;
+  if (cmd.name === '-LAYER' && Boolean(cmd.mode) && cmd.mode !== 'MENU') return true;
+  return false;
+}
+
+/**
+ * True when typing "U" at this exact step has an established non-undo command keyword
+ * (-LAYER Unlock, TCASE Uppercase) so scripts and macros keep working identically.
+ */
+export function hasOwnNonUndoUKeyword(cmd: ActiveCommandState): boolean {
+  if (cmd.name === '-LAYER' && (!cmd.mode || cmd.mode === 'MENU')) return true;
+  if (cmd.name === 'TCASE' && cmd.mode !== 'SELECT') return true;
   return false;
 }
 
@@ -189,8 +222,6 @@ export function isOpenCliQuestionPrompt(cmd: ActiveCommandState): boolean {
       return cmd.step >= 1 || (cmd.layerMerge?.sources?.length ?? 0) > 0;
     case 'DOGBONE':
       return cmd.step >= 0;
-    case '-ARRAY':
-      return cmd.step >= 0 && cmd.mode !== 'SELECT';
     case 'PEDIT':
       return cmd.step >= 0;
     case 'XBIND':
@@ -218,20 +249,17 @@ export function isOpenCliQuestionPrompt(cmd: ActiveCommandState): boolean {
 
 /**
  * Decide what Ctrl+Z (without `skipActive`) should do while `cmd` is active:
- * - `'step_undo'`: undo the last placed point/vertex inside a multi-point drawing command;
- * - `'cancel_only'`: close/cancel the active command or open CLI prompt WITHOUT undoing the previous drawing step;
- * - `'cancel_and_undo'`: cancel an idle step-0 drawing/editing tool and immediately undo the previous drawing step.
+ * - `'step_undo'`: undo the last step/point/pick/edit inside the command and stay active (never touches earlier work);
+ * - `'cancel_only'`: close a single-step open CLI question/confirmation prompt WITHOUT undoing earlier work;
+ * - `'cancel_and_undo'`: legacy variant (no active command uses this — mid-command Ctrl+Z must never remove prior work).
  */
 export function classifyActiveCommandCtrlZ(cmd: ActiveCommandState): ActiveCommandCtrlZAction {
-  // Literal text-entry mode (e.g. LEADER TEXT) or sub-option prompt (e.g. SKETCH TOL) must cancel rather than submit "U".
+  if ((cmd.stepUndoStack?.length ?? 0) > 0) return 'step_undo';
+  if ((cmd.commandUndoHistory?.length ?? 0) > 0) return 'step_undo';
+  // Literal text-entry or sub-option prompts with no recorded prior step close cleanly without undoing earlier work.
   if (cmd.mode === 'TEXT' || cmd.mode === 'TOL' || cmd.mode === 'TURNS') return 'cancel_only';
   if (STEP_UNDO_CMDS.has(cmd.name)) return 'step_undo';
   if (isRepeatingUndoCommand(cmd)) return 'step_undo';
-  const hasPlacedSteps =
-    cmd.points.length > 0 ||
-    (cmd.polyVerts?.length ?? 0) > 1 ||
-    (cmd.clickPoints?.length ?? 0) > 0;
-  if (hasPlacedSteps) return 'cancel_only';
   if (isOpenCliQuestionPrompt(cmd)) return 'cancel_only';
-  return 'cancel_and_undo';
+  return 'step_undo';
 }
