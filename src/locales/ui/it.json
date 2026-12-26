@@ -10969,5 +10969,6 @@
   "cmd.history::FILLETRAD: The picked arc now has radius {radius} (was {old}). The next FILLET still uses {next}.": "FILLETRAD: L'arco scelto ora ha raggio {radius} (prima {old}). I prossimi FILLET usano ancora {next}.",
   "cmd.history::FILLETRAD: Type a radius (0 or more) for the next FILLET, or pick a fillet arc.": "FILLETRAD: Digita un raggio (0 o più) per i prossimi FILLET, oppure scegli un arco di raccordo.",
   "cmdDesc::Set the radius of the next FILLET, or change the radius of one fillet arc": "Imposta il raggio dei prossimi FILLET o cambia il raggio di un arco di raccordo",
-  "powerEditWhen::Type a radius for the next FILLET, or pick a rounding made with FILLET to change its radius.": "Digita un raggio per i prossimi FILLET, oppure scegli un raccordo fatto con FILLET per cambiarne il raggio."
+  "powerEditWhen::Type a radius for the next FILLET, or pick a rounding made with FILLET to change its radius.": "Digita un raggio per i prossimi FILLET, oppure scegli un raccordo fatto con FILLET per cambiarne il raggio.",
+  "ribbon::Measure": "Misura"
 }

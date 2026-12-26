@@ -10969,5 +10969,6 @@
   "cmd.history::FILLETRAD: The picked arc now has radius {radius} (was {old}). The next FILLET still uses {next}.": "FILLETRAD: Den valgte buen har nå radius {radius} (var {old}). De neste FILLET bruker fortsatt {next}.",
   "cmd.history::FILLETRAD: Type a radius (0 or more) for the next FILLET, or pick a fillet arc.": "FILLETRAD: Skriv en radius (0 eller mer) for de neste FILLET, eller velg en avrundingsbue.",
   "cmdDesc::Set the radius of the next FILLET, or change the radius of one fillet arc": "Sett radius for de neste FILLET, eller endre radius på én avrundingsbue",
-  "powerEditWhen::Type a radius for the next FILLET, or pick a rounding made with FILLET to change its radius.": "Skriv en radius for de neste FILLET, eller velg en avrunding laget med FILLET for å endre radiusen."
+  "powerEditWhen::Type a radius for the next FILLET, or pick a rounding made with FILLET to change its radius.": "Skriv en radius for de neste FILLET, eller velg en avrunding laget med FILLET for å endre radiusen.",
+  "ribbon::Measure": "Mål ut"
 }

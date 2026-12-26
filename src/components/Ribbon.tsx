@@ -1041,7 +1041,15 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-col">
                   <ToolBtn cmd="ALIGN" label="Align" icon="ROTATE" title={trBi('Align objects using two pairs of points', 'Juster objekter med to punktpar', props.uiLang)} />
                   <ToolBtn cmd="DIVIDE" label={trBi('Divide', 'Opdel', props.uiLang)} icon="POINT" title={trBi('Divide a curve into equal intervals', 'Opdel en kurve i lige store intervaller', props.uiLang)} />
+                  {/* MEASURE next to DIVIDE, and UNION / SUBTRACT with the other Modify tools (K6, tegn-pline-ellipse-01). */}
+                  <ToolBtn cmd="MEASURE" label={trUi('Measure', props.uiLang, 'ribbon')} icon="POINT" title={trUi('Place points at fixed intervals along an object', props.uiLang, 'cmdDesc')} />
                 </div>
+                {feat('regions_boolean_curves') && (
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="UNION" label="Union" icon="JOIN" title="Union: combine closed shapes into one region (UNION)" />
+                    <ToolBtn cmd="SUBTRACT" label="Subtract" icon="TRIM" title="Subtract: pick the shape to cut FROM first, then the hole(s) (SUBTRACT)" />
+                  </div>
+                )}
                 <div className="ribbon-col">
                   <ToolBtn cmd="TRIM" label="Trim" />
                   <ToolBtn cmd="EXTEND" label="Extend" />

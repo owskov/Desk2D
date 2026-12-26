@@ -621,6 +621,15 @@ function formatScaleLabel(sx: number, sy: number): string {
 
 export { createPlaceEntitiesCommandState, type PlaceEntitiesRequest } from './annotatePlacement';
 
+/**
+ * CENTERLINE: the first picked line (or straight polyline segment, or line in a block) as a line the canvas marks as
+ * selected while the second line is picked. Before, nothing showed which line was taken (K6, tegn-pline-ellipse-01).
+ */
+export function centerLineFirstPick(state: ActiveCommandState | null | undefined, doc: CadDocument): CadEntity | null {
+  if (state?.name !== 'CENTERLINE' || state.step !== 1 || state.points.length < 3) return null;
+  return { ...makeBaseProps(doc), id: 'CENTERLINE#first', type: 'line', p1: state.points[0], p2: state.points[1] } as CadEntity;
+}
+
 export function createPlaceBlockCommandState(
   blockName: string,
   scaleX = 1,

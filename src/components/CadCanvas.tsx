@@ -101,6 +101,7 @@ import {
 } from '@renderer/index';
 import {
   ActiveCommandState,
+  centerLineFirstPick,
   CommandPointMeta,
   computeCommandPreview,
   isObjectPickStep,
@@ -1478,6 +1479,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       stretchOverlay = cornerPickEdge
         ? { extraEntities: [cornerPickEdge] }
         : { liveEntityIds: new Set(activeCommand.entityIds) };
+    }
+    // CENTERLINE: the same marking for the first picked line while the user aims for the second.
+    if (!stretchOverlay) {
+      const firstLine = centerLineFirstPick(activeCommand, doc);
+      if (firstLine) stretchOverlay = { extraEntities: [firstLine] };
     }
 
     renderCadOverlay(ctx, size.width, size.height, overlayDoc, {

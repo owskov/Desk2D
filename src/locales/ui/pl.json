@@ -10969,5 +10969,6 @@
   "cmd.history::FILLETRAD: The picked arc now has radius {radius} (was {old}). The next FILLET still uses {next}.": "FILLETRAD: Wybrany łuk ma teraz promień {radius} (było {old}). Kolejne FILLET nadal używają {next}.",
   "cmd.history::FILLETRAD: Type a radius (0 or more) for the next FILLET, or pick a fillet arc.": "FILLETRAD: Wpisz promień (0 lub więcej) dla kolejnych FILLET lub wybierz łuk zaokrąglenia.",
   "cmdDesc::Set the radius of the next FILLET, or change the radius of one fillet arc": "Ustaw promień kolejnych FILLET lub zmień promień jednego łuku zaokrąglenia",
-  "powerEditWhen::Type a radius for the next FILLET, or pick a rounding made with FILLET to change its radius.": "Wpisz promień dla kolejnych FILLET lub wybierz zaokrąglenie wykonane przez FILLET, aby zmienić jego promień."
+  "powerEditWhen::Type a radius for the next FILLET, or pick a rounding made with FILLET to change its radius.": "Wpisz promień dla kolejnych FILLET lub wybierz zaokrąglenie wykonane przez FILLET, aby zmienić jego promień.",
+  "ribbon::Measure": "Zmierz"
 }

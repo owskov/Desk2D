@@ -10969,5 +10969,6 @@
   "cmd.history::FILLETRAD: The picked arc now has radius {radius} (was {old}). The next FILLET still uses {next}.": "FILLETRAD: De gekozen boog heeft nu straal {radius} (was {old}). De volgende FILLET gebruiken nog steeds {next}.",
   "cmd.history::FILLETRAD: Type a radius (0 or more) for the next FILLET, or pick a fillet arc.": "FILLETRAD: Typ een straal (0 of meer) voor de volgende FILLET, of kies een afrondingsboog.",
   "cmdDesc::Set the radius of the next FILLET, or change the radius of one fillet arc": "Straal van de volgende FILLET instellen of de straal van één afrondingsboog wijzigen",
-  "powerEditWhen::Type a radius for the next FILLET, or pick a rounding made with FILLET to change its radius.": "Typ een straal voor de volgende FILLET, of kies een afronding gemaakt met FILLET om de straal te wijzigen."
+  "powerEditWhen::Type a radius for the next FILLET, or pick a rounding made with FILLET to change its radius.": "Typ een straal voor de volgende FILLET, of kies een afronding gemaakt met FILLET om de straal te wijzigen.",
+  "ribbon::Measure": "Meten"
 }
