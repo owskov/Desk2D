@@ -1,7 +1,8 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { HatchGallery, usePatternLabel } from './HatchGallery';
-import { DEG2RAD, HATCH_PATTERNS, HatchPatternName, RAD2DEG } from '@geom/index';
+import { materialLimited, materialUnitScale, placedHatch } from '@core/hatchSize';
+import { isMaterial, DEG2RAD, HATCH_PATTERNS, HatchPatternName, RAD2DEG } from '@geom/index';
 import {
   ALL_LINETYPES,
   applyInsertAttributeValues,
@@ -546,7 +547,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const patternLabel = usePatternLabel();
   const changePattern = (e: CadEntity, v: string): CadEntity =>
     e.type === 'hatch' && (e.pattern !== v || e.customPatternName)
-      ? { ...e, pattern: v as HatchPatternName, customPatternName: undefined } : e;
+      ? { ...e, pattern: v as HatchPatternName, customPatternName: undefined,
+          ...(isMaterial(v) ? placedHatch(v, e.loops, doc.settings.units, materialUnitScale(doc.settings.units), e.angle) : {}) } : e;
   const hatchFields = () => (
     <>
       {sharedSelect('Pattern', (e) => (e.type === 'hatch' ? e.pattern : ''), HATCH_PATTERNS.map(p => ({ value: p, label: patternLabel(p) })), changePattern)}
@@ -555,6 +557,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
         <HatchGallery value={single?.type === 'hatch' ? single.pattern : undefined}
           onChange={p => commitShared(tr('Pattern'), e => changePattern(e, p))} />
       </details>}
+      {sharedFrom.some(e => e.type === 'hatch' && materialLimited(e)) &&
+        <p role="status">{tr('Too many hatch lines. The pattern was enlarged to cover the area.')}</p>}
       {sharedNum('Scale', (e) => (e.type === 'hatch' ? e.scale : 0), (e, v) => numSet(['hatch'], 'scale', v)(e), 'positive', 0.25)}
       {sharedNum('Angle °', (e) => (e.type === 'hatch' ? e.angle : 0), (e, v) => numSet(['hatch'], 'angle', v)(e), 'any', 15)}
     </>

@@ -14,7 +14,7 @@ import { WorkingDrawingDialog } from './WorkingDrawingDialog';
 import { clearDialogDraft, stashDialogDraft, useDialogDraft } from './dialogDrafts';
 import { placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { paperSpaceView } from '@core/paperSpaceView';
-import { HatchPatternName, Point2D } from '@geom/index';
+import { isMaterial, HatchPatternName, Point2D } from '@geom/index';
 import {
   AppLanguage,
   type TypedCommaMode,
@@ -152,6 +152,7 @@ import { UpdateDialog } from './UpdateDialog';
 import { HatchGallery, HatchPatternSvg, usePatternLabel } from './HatchGallery';
 import { getActiveAnnotationScale } from '@core/annotationOps';
 import {
+  materialUnitScale,
   formatHatchNumber,
   formatHatchPatternSize,
   hatchDrawingToPaper,
@@ -2890,6 +2891,15 @@ export const HatchModal: React.FC<{
   const [pattern, setPattern] = usePanelState<HatchPatternName>(settings.hatchPattern);
   const [scale, setScale] = usePanelState(settings.hatchScale);
   const [angle, setAngle] = usePanelState(settings.hatchAngle);
+  const [previousScale, rememberScale] = usePanelState(isMaterial(settings.hatchPattern)
+    ? createDefaultSettings(settings.units).hatchScale : settings.hatchScale);
+  const choosePattern = (next: HatchPatternName) => {
+    if (next === pattern) return;
+    if (!isMaterial(pattern)) rememberScale(scale);
+    if (isMaterial(next)) setScale(materialUnitScale(settings.units));
+    else if (isMaterial(pattern)) setScale(previousScale);
+    setPattern(next);
+  };
   const [gStyle, setGStyle] = usePanelState(settings.gradientStyle ?? 'linear');
   const [gColor1, setGColor1] = usePanelState(settings.gradientColor1 ?? '#0ea5e9');
   const [gColor2, setGColor2] = usePanelState(settings.gradientColor2 ?? '#1e3a8a');
@@ -2953,13 +2963,13 @@ export const HatchModal: React.FC<{
       )}
       {tab === 'pattern' ? (
         <div className="modal-body">
-          <HatchGallery value={pattern} onChange={setPattern} />
+          <HatchGallery value={pattern} onChange={choosePattern} />
           <div className="hatch-live-preview" data-testid="hatch-live-preview">
             <div className="hatch-live-preview-meta">
               <strong>{patternLabel(pattern)}</strong>
               <span>{tr("Pattern Scale")} {Number.isFinite(scale) ? formatHatchNumber(scale) : 1} · {Number.isFinite(angle) ? angle : 0}°</span>
             </div>
-            <HatchPatternSvg pattern={pattern} width={220} height={46} angleDeg={angle} scale={scale} />
+            <HatchPatternSvg pattern={pattern} width={220} height={46} angleDeg={angle} scale={isMaterial(pattern) ? scale / materialUnitScale(settings.units) : scale} />
           </div>
           <div className="grid-2" style={{ marginTop: 10 }}>
             <div className="hatch-size-field" role="group" aria-label={tr('Hatch size')}>

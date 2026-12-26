@@ -889,7 +889,7 @@ export function extendArcByAngles(
 
 // ---------- HATCH PATTERN ENGINE (100% Custom Scanline Clipping!) ----------
 
-import { MATERIAL_FAMILIES, type HatchLineFamily, type MaterialName } from './materialHatch';
+import { isMaterial, materialRenderScale, MATERIAL_FAMILIES, type HatchLineFamily, type MaterialName } from './materialHatch';
 
 export type HatchPatternName =
   | MaterialName
@@ -969,7 +969,7 @@ export function generateHatchSegments(
   const defs = Object.prototype.hasOwnProperty.call(HATCH_DEFINITIONS, pattern)
     ? HATCH_DEFINITIONS[pattern]
     : HATCH_DEFINITIONS.ANSI31;
-  const s = Math.max(0.05, userScale);
+
 
   const allPts: Point2D[] = [];
   for (const loop of loops) {
@@ -981,6 +981,9 @@ export function generateHatchSegments(
   const diag = Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY);
   if (diag < EPS) return [];
 
+  const s = isMaterial(pattern)
+    ? materialRenderScale(pattern, bb.maxX - bb.minX, bb.maxY - bb.minY, userScale, maxLinesPerFamily)
+    : Math.max(0.05, userScale);
   const out: Segment2D[] = [];
 
   for (const fam of defs) {

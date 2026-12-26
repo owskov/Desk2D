@@ -1,3 +1,5 @@
+import type { Point2D } from './types';
+
 /** Original section symbols. Coordinates are millimetres, relative to the centre of a repeat. */
 export interface HatchLineFamily {
   angleDeg: number;
@@ -67,3 +69,31 @@ export const MATERIAL_FAMILIES = {
 export type MaterialName = keyof typeof MATERIAL_FAMILIES;
 export const isMaterial = (name: string): name is MaterialName =>
   Object.prototype.hasOwnProperty.call(MATERIAL_FAMILIES, name);
+
+/** Enlarge the entire repeat, never just one family (which would tear apart the motif).
+ * Bound row and dash work even in extreme aspect ratios, and the total over all families. */
+export function materialRenderScale(name: MaterialName, w: number, h: number, scale: number, rows = 600): number {
+  const diagonal = Math.hypot(w, h);
+  let min = 0, density = 0;
+  for (const f of MATERIAL_FAMILIES[name]) {
+    min = Math.max(min, diagonal / (rows * f.spacing));
+    if (f.dash) {
+      const pitch = f.dash[0] + f.dash[1];
+      min = Math.max(min, diagonal / (1998 * pitch));
+      density += 1 / (pitch * f.spacing);
+    }
+  }
+  return Math.max(scale > 0 && Number.isFinite(scale) ? scale : 1, min, Math.sqrt(w * h * density / 60000));
+}
+
+/** The centre of the clip box is also the origin written to exchange files. */
+export function materialBounds(loops: readonly (readonly Point2D[])[]) {
+  let left = Infinity, bottom = Infinity, right = -Infinity, top = -Infinity;
+  for (const loop of loops) for (const p of loop) {
+    left = Math.min(left, p.x);
+    right = Math.max(right, p.x);
+    bottom = Math.min(bottom, p.y);
+    top = Math.max(top, p.y);
+  }
+  return { x: (left + right) / 2, y: (bottom + top) / 2, w: right - left, h: top - bottom };
+}

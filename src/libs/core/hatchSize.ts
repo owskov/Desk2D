@@ -1,4 +1,4 @@
-import { HATCH_DEFINITIONS, type HatchPatternName, type Point2D } from '@geom/index';
+import { isMaterial, materialBounds, materialRenderScale, HATCH_DEFINITIONS, type HatchPatternName, type Point2D } from '@geom/index';
 import type { CadUnit } from './types';
 import { MM_PER_UNIT } from './quickCalcExpr';
 
@@ -164,6 +164,7 @@ function ceilCleanScale(value: number): number {
  * (or there is nothing to suggest). Only bounding-box arithmetic: cheap enough for any area.
  */
 export function suggestHatchScale(pattern: HatchPatternName, area: HatchArea, current: number): number | null {
+  if (isMaterial(pattern)) return null;
   const c = densestSpacing(pattern);
   if (c === null || !positive(area.w) || !positive(area.h)) return null;
   if (positive(current) && hatchAreaReadable(pattern, area, current)) return null;
@@ -172,4 +173,37 @@ export function suggestHatchScale(pattern: HatchPatternName, area: HatchArea, cu
   const wanted = Math.max(short / (TARGET_LINES_SHORT_SIDE * c), diag / (MAX_LINES_ACROSS * c));
   const s = ceilCleanScale(wanted);
   return positive(current) && Math.abs(s - current) <= 1e-9 * s ? null : s;
+}
+
+export function materialUnitScale(units: CadUnit): number {
+  return 1 / MM_PER_UNIT[units];
+}
+
+/** Fit one row of batts to a rectangular layer at placement. Store ordinary scale and angle,
+ * so later manual edits and exchange need no special interpretation. */
+export function placedHatch(pattern: HatchPatternName, loops: readonly (readonly Point2D[])[],
+  units: CadUnit, scale: number, angle: number) {
+  if (!isMaterial(pattern)) return { scale, angle };
+  const mm = materialUnitScale(units);
+  const loop = loops[0];
+  if (pattern === 'D2_WOOL' && loops.length === 1 && loop?.length === 4 && angle === 0 && Math.abs(scale - mm) < mm * 1e-8) {
+    const [a, b, c, d] = loop;
+    const dx = b.x - a.x, dy = b.y - a.y, ex = c.x - b.x, ey = c.y - b.y;
+    const w = Math.hypot(dx, dy), h = Math.hypot(ex, ey);
+    const thickness = Math.min(w, h);
+    if (thickness > 0 && thickness <= 600 * mm && Math.max(w, h) >= 2 * thickness &&
+        Math.abs(dx * ex + dy * ey) < 1e-7 * w * h && Math.hypot(a.x + c.x - b.x - d.x, a.y + c.y - b.y - d.y) < thickness * 1e-7) {
+      scale = thickness / 100;
+      angle = ((Math.atan2(w > h ? dy : ey, w > h ? dx : ex) * 180 / Math.PI) + 180) % 180;
+    }
+  }
+  return { scale, angle };
+}
+
+export function materialLimited({ pattern, loops, scale }: {
+  pattern: HatchPatternName; loops: readonly (readonly Point2D[])[]; scale: number;
+}): boolean {
+  if (!isMaterial(pattern)) return false;
+  const { w, h } = materialBounds(loops);
+  return materialRenderScale(pattern, w, h, scale) > scale * (1 + 1e-8);
 }
