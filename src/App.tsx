@@ -3838,7 +3838,7 @@ export const App: React.FC = () => {
   const handleRedo = useCallback(
     (onOutcome?: (outcome: 'ok' | 'empty' | 'blocked_trace') => void) => {
       setCommandOutcome(null);
-      if (panelUndo?.redoDraft(redoStack)) {
+      if (panelUndo?.redoDraft(redoStack, ids => setSelectedIds(new Set(ids)))) {
         appendLogs(['REDO']);
         onOutcome?.('ok');
         return;
@@ -11530,7 +11530,7 @@ export const App: React.FC = () => {
       const redoKey = shortcut && (k === 'y' || (k === 'z' && e.shiftKey));
       const plainU = !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && k === 'u';
       // Native list type-ahead owns U, even when a mouse click would otherwise route it to the CLI.
-      if (plainU && control instanceof HTMLSelectElement) return;
+      if (plainU && control instanceof HTMLSelectElement && (modalUndo || control.closest('.tool-dock'))) return;
       const textField = control?.isContentEditable || control?.matches(
         'textarea, input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=button])',
       );

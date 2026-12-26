@@ -191,6 +191,16 @@ export default {
         await field.press('Control+y');
         await waitRaf(page);
         assert(await field.inputValue() === value && await count() === 2, 'Number redo failed');
+        if (cmd === 'ARRAY') {
+          const selection = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length);
+          await cli('U', 'U');
+          assert(await selection() === 0, 'ARRAY selection not undone');
+          await cli('REDO');
+          assert(await selection() === 2, 'ARRAY selection not restored');
+          await page.getByTestId('ribbon-redo').click();
+          await waitRaf(page);
+          assert(await field.inputValue() === value, 'Expected number after selection redo');
+        }
       });
     }
     await check('Dock boundaries', async ({ page, cli, key, count }) => {

@@ -3,7 +3,7 @@ import type { CadDocument } from '@core/index';
 import { undoCommandStep, type CommandStepUndoEntry } from '../engine/commandRunner';
 
 type Restore = () => void;
-type DraftStep = { changes: Restore[]; replay: Restore[]; top?: CadDocument; applied?: boolean };
+type DraftStep = { changes: Restore[]; replay: Restore[]; top?: CadDocument; applied?: boolean; selection?: Set<string> };
 type Entry = CommandStepUndoEntry<DraftStep>;
 
 /**
@@ -16,15 +16,17 @@ export class PanelUndo {
   private readonly earlierRedo: WeakSet<CadDocument>;
   private steps: Entry[] = [];
   private future: { entry: Entry; next?: CadDocument }[] = [];
-  private paired = new WeakMap<CadDocument, Entry>();
+  private readonly paired = new WeakMap<CadDocument, Entry>();
   private pendingPair?: Entry;
   private next?: CadDocument;
   private requestedRedo?: CadDocument;
   private batch?: DraftStep;
   private top?: CadDocument;
 
-  constructor(readonly name: string, stack: CadDocument[], redo: CadDocument[] = [],
-    private readonly owner?: string | symbol, private readonly refresh?: () => void) {
+  constructor(
+    readonly name: string, stack: CadDocument[], redo: CadDocument[] = [],
+    private readonly owner?: string | symbol, private readonly refresh?: () => void,
+  ) {
     this.earlier = new WeakSet(stack);
     this.earlierRedo = new WeakSet(redo);
     this.top = stack[stack.length - 1];
@@ -100,31 +102,35 @@ export class PanelUndo {
     entry.prevState.replay.forEach(apply => apply());
   }
 
-  redoDraft(stack: CadDocument[]) {
+  /** A draft waits for any drawing edits undone after it. False delegates to the guarded document redo. */
+  redoDraft(stack: CadDocument[], select?: (ids: Set<string>) => void) {
     if (!this.canRedoDraft(stack)) {
       this.requestedRedo = this.canRedoDocument(stack) ? stack[stack.length - 1] : undefined;
       return false;
     }
-    this.replay(this.future.pop()!.entry, this.top);
+    const { entry } = this.future.pop()!;
+    if (entry.prevState.selection) select?.(entry.prevState.selection);
+    else this.replay(entry, this.top);
     return true;
   }
 
   /** null delegates just the newest in-panel document edit to the drawing's undo stack. */
   undo(stack: CadDocument[], selected: Set<string>) {
-    const last = this.steps[this.steps.length - 1];
+    let last = this.steps[this.steps.length - 1];
     if (this.canUndoDocument(stack) && last?.prevState.top !== stack[stack.length - 1]) return null;
     this.batch = undefined;
     if (!last && ((selected.size && this.name === 'ARRAY') || this.name === 'ARRAYEDIT')) {
-      this.steps.push({
-        prevState: { changes: [], replay: [] },
+      last = {
+        prevState: { changes: [], replay: [], selection: this.name === 'ARRAY' ? selected : undefined },
         prevSelection: [],
         undoLog: `${this.name}: Last selection step undone.`,
-      });
+      };
+      this.steps.push(last);
     }
     const result = undoCommandStep(this.name, this.steps);
     this.steps = result.remaining;
     if (last?.prevState.applied) this.pendingPair = last;
-    else if (last?.prevState.replay.length) this.future.push({ entry: last, next: this.next });
+    else if (last?.prevState.replay.length || last?.prevState.selection) this.future.push({ entry: last, next: this.next });
     result.previous?.changes.forEach(restore => restore());
     return result.previous?.applied && this.canUndoDocument(stack) ? null : result;
   }

@@ -13,7 +13,7 @@ const panels = [
 ] satisfies (ActiveDialog | ToolPanelId)[];
 
 describe.each(panels)('%s history', name => {
-  it('only owns the original tab or block session, including on paper and after a round trip', () => {
+  it('resumes only in the original tab or block session after a round trip', () => {
     const before = createBlankDocument(), after = createBlankDocument();
     const block = Symbol();
     for (const owner of ['tab-a', block]) {
@@ -34,6 +34,22 @@ describe.each(panels)('%s history', name => {
       expect(back.forOwner('new-tab-in-same-slot')).toBeNull();
     }
   });
+});
+
+it('can redo the ARRAY selection before the options without touching older drawing history', () => {
+  const drawing = createBlankDocument();
+  const panel = new PanelUndo('ARRAY', [drawing], [drawing]);
+  const selected = new Set(['a', 'b']);
+  const select = vi.fn(), replay = vi.fn();
+  panel.record(() => {}, replay);
+  panel.undo([drawing], selected);
+  expect(panel.undo([drawing], selected)?.selection).toEqual(new Set());
+  expect(panel.redoDraft([drawing], select)).toBe(true);
+  expect(select).toHaveBeenCalledWith(selected);
+  expect(replay).not.toHaveBeenCalled();
+  expect(panel.redoDraft([drawing], select)).toBe(true);
+  expect(replay).toHaveBeenCalledOnce();
+  expect(panel.canRedoDocument([drawing])).toBe(false);
 });
 
 it('keeps form and document order across a combined Plot edit, Undo and Redo', async () => {
