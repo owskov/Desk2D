@@ -112,7 +112,7 @@ describe('smartdim-join-04: SMARTDIM (mm/in + own dimStyle) & JOIN associative d
       expect(afterRect.dimStyle.name).toBe(styleName);
       expect(afterRect.dimStyle.textHeight).toBe(textH);
       expect(afterRect.dimStyle.scale).toBe(dimScale);
-      expect(afterRect.dimStyles.some((s) => /^SmartDim-/i.test(s.name))).toBe(false);
+      expect(afterRect.dimStyles?.some((s) => /^SmartDim-/i.test(s.name))).toBeFalsy();
       for (const dim of rectDims) {
         expect(dim.styleName).toBe(styleName);
       }

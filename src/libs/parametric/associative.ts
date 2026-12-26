@@ -1021,14 +1021,12 @@ function resolveOldRefAnchor(source: CadEntity | undefined, ref: Ref, fallback?:
     case 'line':
       if (ref.pointRole === 'p1') return source.p1;
       if (ref.pointRole === 'p2') return source.p2;
-      if (ref.pointRole === 'midpoint') return scale(add(source.p1, source.p2), 0.5);
       return fallback;
     case 'arc': {
       if (ref.pointRole === 'center') return source.center;
       const ends = arcEndpoints(source);
       if (ref.pointRole === 'start') return ends.start;
       if (ref.pointRole === 'end') return ends.end;
-      if (ref.pointRole === 'midpoint') return arcMidpoint(source);
       if (ref.pointRole === 'rim') return source.center;
       return fallback;
     }
@@ -1099,7 +1097,7 @@ function rebindSingleDimRefAfterJoin(
       }
       return undefined;
     }
-    if (!anchorPt || ref.pointRole === 'midpoint') return undefined;
+    if (!anchorPt) return undefined;
     let bestIdx = -1;
     let bestD = matchTol;
     for (let i = 0; i < target.vertices.length; i++) {
@@ -1117,9 +1115,6 @@ function rebindSingleDimRefAfterJoin(
     if (!anchorPt) return undefined;
     if (dist(anchorPt, target.p1) <= matchTol) return { entityId: target.id, pointRole: 'p1' };
     if (dist(anchorPt, target.p2) <= matchTol) return { entityId: target.id, pointRole: 'p2' };
-    if (dist(anchorPt, scale(add(target.p1, target.p2), 0.5)) <= matchTol) {
-      return { entityId: target.id, pointRole: 'midpoint' };
-    }
     return undefined;
   }
 
