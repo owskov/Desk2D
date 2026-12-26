@@ -23,6 +23,30 @@ import { removePolylineSpikes } from './nestPrep';
 import { addLeftOut, addLeftOutLayers, entityCentre, marksOnParts, nestLayerName, NO_LEFT_OUT, partLocator, type NestLeftOut } from './nestLeftOut';
 import { parsePartTextNameAndQty } from './nestMaterials';
 import { fitPartLabelInContour } from './nestSheetOverview';
+import {
+  formatNestSheetTitle,
+  layoutNestSheetTitle,
+  measureNestTitleCapUnits,
+  measureNestTitleWidth,
+  fitMaterialAndSheetTag,
+  truncateTextByWidth,
+  defaultNestSheetTitleHeight,
+  type NestSheetTitleLayout,
+  type NestSheetTitleOptions,
+  type NestSheetTitleSheet,
+} from './nestSheetTitle';
+export {
+  formatNestSheetTitle,
+  layoutNestSheetTitle,
+  measureNestTitleCapUnits,
+  measureNestTitleWidth,
+  fitMaterialAndSheetTag,
+  truncateTextByWidth,
+  defaultNestSheetTitleHeight,
+  type NestSheetTitleLayout,
+  type NestSheetTitleOptions,
+  type NestSheetTitleSheet,
+};
 import { classifyCadName, isMarkLayerName, layerRoleByName } from '../laser/layerRoles';
 import { nestSheetSuffix } from './nestSheetFiles';
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
@@ -4487,7 +4511,7 @@ function resolveBlockPartName(blockNames?: readonly string[]): string | undefine
   return undefined;
 }
 
-const SKIP_NAME_TEXT_LAYER_RE = /(?:^|[\s_\-.])(dim|dims|dimension|dimensions|title|titleblock|border|frame|defpoints|viewport|hatch)(?:$|[\s_\-.])/i;
+const SKIP_NAME_TEXT_LAYER_RE = /(?:^|[\s_\-.])(dim|dims|dimension|dimensions|title|titleblock|border|frame|defpoints|viewport|hatch|nest_labels|nest_sheet)(?:$|[\s_\-.])/i;
 
 /**
  * Extract all nestable 2D parts (with O(E) half-edge LINE/ARC loop chaining, resolved INSERT blocks,
@@ -5434,44 +5458,6 @@ export interface SheetExportDocumentResult {
  * Builds an isolated, bed-zeroed `(0, 0)` CadDocument containing ONLY the requested sheet's
  * nested entities (no leaked original `blocks`, `paperSpaceEntities`, or world-coordinate offsets!).
  */
-/** Format a localized sheet header title with singular/plural and width-safe truncation. */
-export function formatNestSheetTitle(
-  sheet: Pick<NestSheetSummary, 'sheetIndex' | 'material' | 'materialSheetIndex' | 'width' | 'height' | 'placedCount' | 'utilizationPct'>,
-  units: string,
-  dimPrec: number,
-  remnant: boolean,
-  partsBrief: string,
-  lang: AppLanguage = 'en',
-  maxChars?: number,
-): string {
-  const pct = sheet.utilizationPct.toFixed(1);
-  const displayNum = (sheet.material && typeof sheet.materialSheetIndex === 'number' ? sheet.materialSheetIndex : sheet.sheetIndex) + 1;
-  const matPrefix = sheet.material ? `${sheet.material} · ` : '';
-  const head = remnant
-    ? sheet.placedCount === 1
-      ? trFmt('REMNANT — 1 part · {pct}% of remnant used', { pct }, lang, 'nest')
-      : trFmt('REMNANT — {count} parts · {pct}% of remnant used', { count: sheet.placedCount, pct }, lang, 'nest')
-    : sheet.placedCount === 1
-      ? trFmt(
-          'SHEET {n} — {w}×{h} {units} · 1 part · {pct}% used',
-          { n: displayNum, w: sheet.width.toFixed(dimPrec), h: sheet.height.toFixed(dimPrec), units, pct },
-          lang,
-          'nest',
-        )
-      : trFmt(
-          'SHEET {n} — {w}×{h} {units} · {count} parts · {pct}% used',
-          { n: displayNum, w: sheet.width.toFixed(dimPrec), h: sheet.height.toFixed(dimPrec), units, count: sheet.placedCount, pct },
-          lang,
-          'nest',
-        );
-  const titledHead = `${matPrefix}${head}`;
-  const full = partsBrief ? `${titledHead} · ${partsBrief}` : titledHead;
-  if (maxChars && maxChars > 8 && full.length > maxChars) {
-    return `${full.slice(0, Math.max(8, maxChars - 1)).trimEnd()}…`;
-  }
-  return full;
-}
-
 export function buildSheetLocalExportDocument(
   sourceDoc: CadDocument,
   nestResult: NestResult,
@@ -5605,25 +5591,35 @@ export function buildSheetLocalExportDocument(
     for (const sh of selectedSheets) {
       const ox = sh.originX + shiftX;
       const oy = sh.originY + shiftY;
-      const textH = Math.max(mmToExportDoc(6), Math.min(sh.height * 0.022, mmToExportDoc(22)));
-      const sheetPlacements = pickedPlacements.filter((pl) => pl.sheetIndex === sh.sheetIndex);
-      const countByName = new Map<string, number>();
-      for (const pl of sheetPlacements) {
-        const nm = partDisplayName(pl.partId);
-        countByName.set(nm, (countByName.get(nm) ?? 0) + 1);
-      }
-      const partsBrief = [...countByName.entries()].map(([nm, cnt]) => `${nm} ×${cnt}`).join(', ');
-      const maxChars = Math.max(18, Math.floor((sh.width * 0.96) / Math.max(1e-6, textH * 0.92)));
-      const title = formatNestSheetTitle(sh, sourceDoc.settings.units, dimPrec, Boolean(nestResult.remnant), partsBrief, lang, maxChars);
+      // Preserve exact file order from sh.parts (matching nestSheetOverview)
+      const orderedParts = sh.parts.length > 0
+        ? sh.parts.map((p) => ({ label: partDisplayName(p.partId), count: p.count }))
+        : (() => {
+            const countByName = new Map<string, number>();
+            for (const pl of pickedPlacements) {
+              if (pl.sheetIndex !== sh.sheetIndex) continue;
+              const nm = partDisplayName(pl.partId);
+              countByName.set(nm, (countByName.get(nm) ?? 0) + 1);
+            }
+            return [...countByName.entries()].map(([label, count]) => ({ label, count }));
+          })();
+      const titleLayout = layoutNestSheetTitle({
+        sheet: sh,
+        units: sourceDoc.settings.units,
+        dimPrec,
+        remnant: Boolean(nestResult.remnant),
+        parts: orderedParts,
+        lang,
+      });
       extraEntities.push({
         ...baseProps,
         id: createId(),
         layer: NEST_SHEET_LABEL_LAYER,
         color: '#94a3b8',
         type: 'text',
-        position: { x: ox, y: oy + sh.height + textH * 0.6 },
-        text: title,
-        height: textH,
+        position: { x: ox, y: oy + sh.height + titleLayout.yOffset },
+        text: titleLayout.text,
+        height: titleLayout.height,
         rotation: 0,
         align: 'left',
       });
@@ -7857,7 +7853,6 @@ function nestParts2DOnClock(
     const shParts = [...shPartCounts.values()].sort(
       (a, b) => (partOrderById.get(a.partId) ?? 999999) - (partOrderById.get(b.partId) ?? 999999),
     );
-    const shPartsBrief = shParts.map((p) => `${p.label} ×${p.count}`).join(', ');
 
     sheetSummaries.push({
       sheetIndex: sIdx,
@@ -7900,10 +7895,8 @@ function nestParts2DOnClock(
     }
 
     if (options.drawSheetLabels) {
-      const textH = Math.max(mmToDoc(6), Math.min(sheetH * 0.022, mmToDoc(22)));
-      const maxChars = Math.max(18, Math.floor((sheetW * 0.96) / Math.max(1e-6, textH * 0.92)));
-      const titleText = formatNestSheetTitle(
-        {
+      const titleLayout = layoutNestSheetTitle({
+        sheet: {
           sheetIndex: sIdx,
           ...(options.materialLabel ? { material: options.materialLabel, materialSheetIndex: sIdx } : {}),
           width: sheetW,
@@ -7911,13 +7904,12 @@ function nestParts2DOnClock(
           placedCount: sh.items.length,
           utilizationPct: shUtil,
         },
-        doc.settings.units,
+        units: doc.settings.units,
         dimPrec,
-        Boolean(sheetShape),
-        shPartsBrief,
-        sheetLang,
-        maxChars,
-      );
+        remnant: Boolean(sheetShape),
+        parts: shParts,
+        lang: sheetLang,
+      });
       const labelEnt: TextEntity = {
         ...base,
         id: createId(),
@@ -7925,9 +7917,9 @@ function nestParts2DOnClock(
         layer: 'DEFPOINTS',
         color: '#94a3b8',
         type: 'text',
-        position: { x: ox, y: oy + sheetH + textH * 0.6 },
-        text: titleText,
-        height: textH,
+        position: { x: ox, y: oy + sheetH + titleLayout.yOffset },
+        text: titleLayout.text,
+        height: titleLayout.height,
         rotation: 0,
         align: 'left',
       };

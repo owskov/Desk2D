@@ -1,6 +1,7 @@
 import { type Point2D } from '@geom/index';
 import type { CadUnit } from '@core/index';
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
+import { HELVETICA_CAP_EM } from '@core/textMetrics';
 import {
   decomposeLatinDiacritic,
   encodePdfUtf16BeHex,
@@ -8,6 +9,7 @@ import {
   isCjkChar,
 } from '@export/pdfUnicodeAndImages';
 import { type NestResult, type NestSheetPartCount } from './nestingEngine';
+import { fitMaterialAndSheetTag } from './nestSheetTitle';
 import {
   buildNestSheetOverview,
   fitPartLabelInContour,
@@ -534,16 +536,17 @@ export function buildNestOverviewPdf(result: NestResult, options: NestOverviewPd
     ops.push('0.96 0.97 0.99 rg', `${pdfNum(margin)} ${pdfNum(headY)} ${pdfNum(A4_W_PT - 2 * margin)} ${pdfNum(headerH)} re f`);
     ops.push('0.82 0.85 0.89 RG 0.6 w', `${pdfNum(margin)} ${pdfNum(headY)} m ${pdfNum(A4_W_PT - margin)} ${pdfNum(headY)} l S`);
 
-    const matPrefix = sh.material ? `${sh.material} · ` : '';
     const sheetNum = sh.material && typeof sh.materialSheetIndex === 'number' ? sh.materialSheetIndex + 1 : sh.sheetIndex + 1;
     const sheetDenom = sh.material && typeof sh.materialSheetCount === 'number' ? sh.materialSheetCount : totalSheets;
-    const sheetTitle = result.remnant
-      ? `${matPrefix}${remnantWord}`
-      : `${matPrefix}${sheetWord} ${sheetNum} / ${sheetDenom}`;
+    const kpiLine = `${formatOverviewNumber(sh.width, dimPrec, lang)} × ${formatOverviewNumber(sh.height, dimPrec, lang)} ${options.units}  ·  ${sh.placedCount} ${partsWord}  ·  ${formatOverviewNumber(sh.utilizationPct, 1, lang)}% ${usedWord}`;
+    const kpiW = measurePdfTextWidthPt(kpiLine, 9.5, true);
+    const titleMaxW = Math.max(80, A4_W_PT - 2 * margin - 24 - kpiW - 14);
+    const baseSheetTag = result.remnant ? remnantWord : `${sheetWord} ${sheetNum} / ${sheetDenom}`;
+    const sheetTitle = fitMaterialAndSheetTag(sh.material, baseSheetTag, titleMaxW, 14 * HELVETICA_CAP_EM);
     ops.push(pdfText(sheetTitle, margin + 12, headY + 23, 14, true, '0.07 0.09 0.15', markCjk));
     ops.push(
       pdfText(
-        truncateTextToWidth(options.docName || 'Desk2D', 330, 9, false),
+        truncateTextToWidth(options.docName || 'Desk2D', Math.min(330, titleMaxW), 9, false),
         margin + 12,
         headY + 8,
         9,
@@ -552,8 +555,6 @@ export function buildNestOverviewPdf(result: NestResult, options: NestOverviewPd
         markCjk,
       ),
     );
-
-    const kpiLine = `${formatOverviewNumber(sh.width, dimPrec, lang)} × ${formatOverviewNumber(sh.height, dimPrec, lang)} ${options.units}  ·  ${sh.placedCount} ${partsWord}  ·  ${formatOverviewNumber(sh.utilizationPct, 1, lang)}% ${usedWord}`;
     ops.push(pdfRightText(kpiLine, A4_W_PT - margin - 12, headY + 18, 9.5, true, '0.12 0.18 0.28', markCjk));
 
     // Drawing area for scaled sheet vector diagram

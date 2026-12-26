@@ -16,3 +16,4 @@ export * from './nestDialogMemory';
 export * from './nestOverviewPdf';
 export * from './nestMaterials';
 export * from './nestSheetOverview';
+export * from './nestSheetTitle';
