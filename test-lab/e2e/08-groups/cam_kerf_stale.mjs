@@ -386,6 +386,9 @@ export default {
         assert(/1 kerf toolpath is out of date/.test(notice), `the notice says what is old: "${notice}"`);
         const refresh = page.getByTestId('file-notice-refresh-kerf');
         assert(/Make the toolpaths again/.test(await refresh.innerText()), 'one click in the notice');
+        // pdf-import-side-02: other notices hide after 7 s; this one keeps its one click until the user acts.
+        await page.waitForTimeout(7600);
+        assert(await refresh.isVisible(), 'The out-of-date kerf notice must stay after 7 s');
         // Batch ZIP takes the same answer and is not written either.
         await clickRibbonTab(page, 'Output');
         await clickRibbonTool(page, /^Batch ZIP$/i);

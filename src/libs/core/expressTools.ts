@@ -144,7 +144,8 @@ export function shownEngravingLines(entity: TextEntity | MTextEntity): { lines: 
       stackedFractions: rich.some((l) => l.spans.some((s) => s.stack)),
       lines: rich.map((l) => ({
         indentEm: (l.indentEm ?? 0) + (l.isBullet ? 0.25 : 0),
-        spans: l.spans.map((s) => ({ text: s.text, scale: s.heightScale, color: s.color, underline: s.underline, overline: s.overline })),
+        // A `\C256;` / `\C0;` run becomes ByLayer / ByBlock strokes (mtext-lagfarve-01).
+        spans: l.spans.map((s) => ({ text: s.text, scale: s.heightScale, color: s.colorBy === 'layer' ? 'BYLAYER' : s.colorBy === 'block' ? 'BYBLOCK' : s.color, underline: s.underline, overline: s.overline })),
       })),
     };
   }

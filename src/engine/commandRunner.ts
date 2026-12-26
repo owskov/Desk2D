@@ -389,6 +389,8 @@ export interface ActiveCommandState {
   mode?: string;
   /** Entity IDs captured during command (e.g., first line for fillet, source entity for offset/matchprop) */
   entityIds?: string[];
+  /** HATCH: the last hatch this run made, so its settings can suggest a scale for that area (skravering-maal-i-mm-01). */
+  lastHatchId?: string;
   /** Applies only to the current REGION or boolean operation. */
   keepBooleanSources?: boolean;
   /** Extra click locations (e.g., fillet click1) */
@@ -6323,7 +6325,7 @@ function handleCommandPointInner(
         ...(detected.exactLoops ? { exactLoops: detected.exactLoops } : {}),
       };
       return {
-        nextState: state,
+        nextState: { ...state, lastHatchId: ent.id },
         docPatch: (d) => ({ ...d, entities: insertFillInDrawOrder(d, ent, assocIds) }),
         pushUndo: true,
         logs: [

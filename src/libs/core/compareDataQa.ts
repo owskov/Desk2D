@@ -15,6 +15,7 @@ import { getLayerMap, isEntityLocked, isEntityVisible } from './colors';
 import { enforcePure2DDocument, selectZeroLengthEntities } from './v4ModifyOps';
 import { checkCutPaths, type CutPathCheck } from '../laser/cutPathCheck';
 import { resolveDimensionCollisions } from './v4BlockAndDataOps';
+import { mmPerUnit } from './v4SymbolLibrary';
 import { cloneEntitySetWithRemap } from './modifyOps';
 import { hasCutWord } from './cutLayerNames';
 import { trFmt, trUi, type AppLanguage } from './i18n';
@@ -82,7 +83,8 @@ export function boundsOfEntities(
   }
   for (const p of extraPoints) add(p.x, p.y);
   if (!Number.isFinite(minX)) return null;
-  const pad = Math.max((maxX - minX + maxY - minY) * 0.15, 10);
+  // At least 10 mm of margin, in the drawing's own units (10 inches would zoom far out in an inch drawing).
+  const pad = Math.max((maxX - minX + maxY - minY) * 0.15, 10 / mmPerUnit(doc.settings?.units));
   // Keep some context: never zoom in tighter than about a quarter of the whole drawing.
   let dMinX = Infinity, dMinY = Infinity, dMaxX = -Infinity, dMaxY = -Infinity;
   for (const e of doc.entities) {

@@ -56,7 +56,8 @@ export default {
     const { assert, recordStep, clickRibbonTab, clickRibbonTool, startBlankViaRibbon, worldToPagePoint, submitCli } = ctx;
     const width = Number(process.env.DESK2D_SCRIPT_REVIEW_WIDTH);
     const viewport = width === 1280 ? { width, height: 720 } : width === 1920 ? { width, height: 1080 } : undefined;
-    const { page, context, guards } = await ctx.openWorkflowPage({ viewport });
+    // Scripts & Macros is a standard tool (core-find-scripts-01): the whole flow runs with Preview off.
+    const { page, context, guards } = await ctx.openWorkflowPage({ viewport, enablePreview: false });
     // Real network traffic from the sandbox probes (a CSP-blocked request is attempted but never answered).
     const leakTraffic = { responses: [], failures: [] };
     context.on('response', (r) => { if (/leak/.test(r.url())) leakTraffic.responses.push(r.url()); });
@@ -810,27 +811,74 @@ export default {
         return 'F1 → JSRUN → API, syntax and selection example';
       });
 
-      await recordStep('APPLOAD (LISP)', 'Command line with Preview off', 'Held with Turn on Preview, then Direct Help and truthful startup availability', async () => {
-        // Preview commands typed with Preview off are held (bank-f-055-01): a notice with "Turn on Preview", no console.
+      await recordStep('APPLOAD (LISP)', 'Command line with Preview off', 'Opens directly, startup available, Direct Help opens the LISP guide', async () => {
+        // Standard tool (core-find-scripts-01): typed with Preview off, APPLOAD opens the console with no Preview notice.
         const { page: corePage, context: coreContext } = await ctx.openWorkflowPage({ viewport, enablePreview: false });
         try {
           await submitCli(corePage, 'APPLOAD');
-          const enable = corePage.getByTestId('preview-gate-enable-btn');
-          await enable.waitFor({ timeout: 3000 });
           const consolePanel = corePage.getByTestId('script-console');
-          assert((await consolePanel.count()) === 0, 'APPLOAD typed with Preview off must not open the Script Console');
-          await enable.click();
+          await consolePanel.waitFor({ timeout: 3000 });
+          assert((await corePage.getByTestId('preview-gate-enable-btn').count()) === 0, 'APPLOAD with Preview off must not ask to turn on Preview');
           await consolePanel.getByTestId('script-editor').fill(FIX.numberLsp);
           await consolePanel.getByTestId('script-run').click();
           const startup = consolePanel.getByTestId('script-startup-toggle');
           await startup.waitFor({ timeout: 3000 });
-          assert(!(await startup.isDisabled()), 'Startup must be available once Preview features are on');
-          assert(!/enable Preview features in Settings first/i.test(await startup.locator('..').innerText()), 'Startup must not ask for Preview once it is on');
+          assert(!(await startup.isDisabled()), 'Startup must be available with Preview off');
+          assert(!/enable Preview features in Settings first/i.test(await startup.locator('..').innerText()), 'Startup must not ask for Preview');
           await consolePanel.getByRole('button', { name: 'Help' }).click();
           const help = corePage.locator('.modal-card');
           await help.getByText('CAD LISP (.lsp): syntax and examples', { exact: true }).waitFor({ timeout: 3000 });
           assert((await help.innerText()).includes('New command: (defun c:HULLER'), 'Direct Help must open the LISP guide');
-          return 'APPLOAD is held with Preview off; Turn on Preview opens the console, startup is available and direct Help opens the LISP guide';
+          return 'APPLOAD opens the console with Preview off; startup is available and direct Help opens the LISP guide';
+        } finally {
+          await coreContext.close();
+        }
+      });
+
+      await recordStep('Scripts & Macros', 'File › Open with Preview off', 'An opened file never runs code by itself', async () => {
+        // Now that everyone has scripts, a file from someone else must not run anything: not a DXF whose texts hold
+        // LISP or JavaScript, and not a .lsp, .scr or .js passed to Open. Synthetic files, written here.
+        const { page: corePage, context: coreContext } = await ctx.openWorkflowPage({ viewport, enablePreview: false });
+        try {
+          const cdoc = async () => JSON.parse(await corePage.evaluate(() => window.__DESK2D_TEST__.serializeActiveProject())).document;
+          const state = () => corePage.evaluate(() => ({
+            startup: localStorage.getItem('desk2d_lisp_startup_suite_v1'),
+            frames: document.querySelectorAll('iframe').length,
+            console: document.querySelectorAll('[data-testid="script-console"]').length,
+          }));
+          const before = await state();
+          const text = (y, value) => ['0', 'TEXT', '8', '0', '10', '0', '20', String(y), '30', '0', '40', '5', '1', value];
+          const dxf = ['0', 'SECTION', '2', 'ENTITIES',
+            ...text(0, '(command "CIRCLE" \'(0 0) 5)'),
+            ...text(10, 'cad.addCircle(0, 0, 5);'),
+            ...text(20, 'CIRCLE 0,0 5'),
+            '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
+          const input = corePage.locator('[data-testid="file-open-input"]');
+          await input.setInputFiles({ name: 'Code-in-texts.dxf', mimeType: 'application/dxf', buffer: Buffer.from(dxf) });
+          await corePage.waitForFunction(
+            () => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.entities.filter((e) => e.type === 'text').length === 3,
+            null,
+            { timeout: 8000 },
+          );
+          const opened = await cdoc();
+          const ids = opened.entities.map((e) => e.id).sort().join(',');
+          for (const [name, body] of [
+            ['Circle.lsp', '(command "CIRCLE" \'(0 0) 5)\n'],
+            ['Circle.scr', 'CIRCLE 0,0 5\n'],
+            ['Circle.js', 'cad.addCircle(0, 0, 5);\n'],
+          ]) {
+            await input.setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(body) });
+            await corePage.waitForTimeout(600);
+          }
+          await corePage.waitForTimeout(400);
+          const after = await cdoc();
+          const now = await state();
+          assert(after.entities.every((e) => e.type !== 'circle'), 'No file may draw a circle by itself');
+          assert(after.entities.map((e) => e.id).sort().join(',') === ids, 'The .lsp, .scr and .js files must not change the open drawing');
+          assert(now.console === 0, 'Opening files must never open the Script Console');
+          assert(now.frames === before.frames, `Opening files must never start the JavaScript sandbox (iframes ${before.frames} → ${now.frames})`);
+          assert(now.startup === before.startup, 'Opening files must never add anything to "Load in every drawing"');
+          return 'DXF texts with LISP/JS/.scr code stay text; .lsp, .scr and .js through Open run nothing, open no console or sandbox and leave startup empty';
         } finally {
           await coreContext.close();
         }

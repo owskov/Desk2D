@@ -57,6 +57,8 @@
   "demo": {
     "$comment": "Set url to '/app/' once main is committed and `npm run build:all` builds the clean browser edition + its channel-specific GPL source archive at /app/source/.",
     "url": "/app/",
+    "startUrl": "/start/",
+    "$commentStart": "startUrl: every 'Open in browser' button links here. /start/ (functions/start/) counts the click on the server without cookies and sends the visitor to url; _redirects does the same if Functions are unavailable. Empty = link straight to url.",
     "sourceUrl": "/app/source/",
     "sourceNote": "Corresponding source archive for the browser build (GPL-3.0-or-later).",
     "sourceNoteDa": "Tilhørende kildearkiv til browser-udgaven (GPL-3.0-or-later)."

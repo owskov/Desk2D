@@ -65,7 +65,7 @@ describe('HATCH and IMAGEATTACH in a script', () => {
 
   it('HATCH without a point stops at the next command instead of taking it as the answer', () => {
     const res = run('HATCH\nCIRCLE 50,0 5\n', box());
-    expect(res.error).toMatch(/^Line 2: HATCH is still waiting for an answer to ".*"\. "CIRCLE" starts a new command, so the answer is missing\./);
+    expect(res.error).toBe('Line 2: HATCH is still waiting for input, so "CIRCLE" was read as part of it. Put an empty line before "CIRCLE" to end HATCH.');
     expect(types(res.doc)).toEqual(['circle']);
     // With its point HATCH works as before.
     expect(types(run('-HATCH 0,0 \nCIRCLE 50,0 5\n', box()).doc)).toEqual(['circle', 'circle', 'hatch']);
