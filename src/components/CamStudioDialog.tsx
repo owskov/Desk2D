@@ -830,7 +830,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       res.pathCount, res.passCount, sim.totalCutDistance.toFixed(0), sim.totalRapidDistance.toFixed(0), sim.units, onTheLine ? onTheLineMsg : null, uiLang,
     );
     const off = offSheetText(job, cutExtent(sim.segments), docToOut, camGcodeUnit, gcodeTol);
-    setCamMsg([hasSheetJobs(gcodeJobs) ? `${camSheetName(job.sheet, uiLang)}: ${text}` : text, ...(off ? [off] : [])].join(' '));
+    const selBlocksNote = effectiveMode === 'selection' && skippedScope.blocks > 0 ? camSkippedBlocksText(skippedScope.blocks, uiLang) : null;
+    setCamMsg([hasSheetJobs(gcodeJobs) ? `${camSheetName(job.sheet, uiLang)}: ${text}` : text, ...(off ? [off] : []), ...(selBlocksNote ? [selBlocksNote] : [])].join(' '));
     revealResult();
   };
 
@@ -920,6 +921,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
         if (off) parts.push(off);
       });
     }
+    if (effectiveMode === 'selection' && skippedScope.blocks > 0) parts.push(camSkippedBlocksText(skippedScope.blocks, uiLang));
     parts.push(tr('Dry-run the exported program above the sheet before the first real cut.', 'Prøvekør det eksporterede program over pladen før første snit.'));
     setCamMsg(parts.join(' '));
     revealResult();
@@ -1006,7 +1008,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     const construction = doc.entities.filter(
       (e) => (e.type === 'xline' || e.type === 'ray') && isEntityVisible(e, doc) && (effectiveMode !== 'selection' || selectedIds.has(e.id)),
     ).length;
-    const parts = [exported, ...(construction > 0 ? [svgConstructionLinesLeftOutText(construction, uiLang)] : [])].join(' ');
+    const parts = [
+      exported,
+      ...(construction > 0 ? [svgConstructionLinesLeftOutText(construction, uiLang)] : []),
+      ...(effectiveMode === 'selection' && skippedScope.blocks > 0 ? [camSkippedBlocksText(skippedScope.blocks, uiLang)] : []),
+    ].join(' ');
     setCamMsg(duplicateMsg ? `${parts} ⚠ ${duplicateMsg}` : parts);
   };
 
@@ -1209,7 +1215,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 <>
                   {selectedDrillPoints > 0
                     ? chooseDrillCycle
-                    : `${tr('The selection contains nothing that can be cut — select part outlines, or choose "All parts in the drawing".', 'Markeringen indeholder ingen skærebaner. Markér emneomrids, eller vælg Alle emner i tegningen.')}${emptyScopeDetail() ? ` ${emptyScopeDetail()}` : ''} `}
+                    : <>{tr('The selection contains nothing that can be cut — select part outlines, or choose "All parts in the drawing". ', 'Markeringen indeholder ingen skærebaner. Markér emneomrids, eller vælg Alle emner i tegningen. ')}{emptyScopeDetail() ? `${emptyScopeDetail()} ` : ''}</>}
                 </>
               )}
               {effectiveMode !== 'selection' && partIds.length === 0 && openIds.length === 0 && pointIds.length === 0 && skippedScope.blocks > 0 && (
@@ -1276,6 +1282,12 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 <span data-testid="cam-reference-layers">
                   {' '}
                   ({pureReferenceLayers.map((r) => camReferenceLayerText(r.count, r.layer, uiLang)).join(', ')}. {tr('Reference geometry is never cut.', 'Referencegeometri skæres ikke.')})
+                </span>
+              )}
+              {effectiveMode === 'selection' && skippedScope.blocks > 0 && !(partIds.length === 0 && openIds.length === 0 && pointIds.length === 0) && (
+                <span data-testid="cam-skipped-blocks">
+                  {' '}
+                  ({camSkippedBlocksText(skippedScope.blocks, uiLang)})
                 </span>
               )}
               {skippedScope.markingLayers.length > 0 && !(effectiveMode === 'selection' && partIds.length === 0 && openIds.length === 0 && pointIds.length === 0) && (

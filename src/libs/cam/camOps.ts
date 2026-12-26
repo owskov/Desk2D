@@ -323,12 +323,11 @@ export function isCamMarkingEntity(ent: CadEntity): boolean {
  * Single shared strict rule for whether CNC / CAM includes marking / engraving entities from a selection:
  * returns `true` ONLY when `selectedIds` is non-empty, contains at least one printable cuttable marking path,
  * AND EVERY visible selected entity (checked BEFORE any CAM-suitability, reference-layer, or printability filter)
- * is marking / engraving.
- * Any other visible entity — including `insert`, `xref`, `text` (on `0` or `TEXT`), `mtext`, `hatch` (on `0` or
- * `HATCH`), `dimension` (on `0` or `DIMENSIONS`), `image`, `donut`, `region`, `point`, normal contours on
- * non-printable (`printable: false`) or locked layers, `DEFPOINTS`, or unknown types — returns `false`.
- * For `insert` (same resolution as `referenceLayerOutlines`), it counts as marking ONLY when ALL visible
- * children are marking (and at least one is a printable cuttable marking path).
+ * is a directly cuttable marking / engraving entity.
+ * Any visible `insert` (regardless of content or layer, because CAM never cuts block children directly) and any
+ * other non-marking entity — including `xref`, `text` (on `0` or `TEXT`), `mtext`, `hatch` (on `0` or `HATCH`),
+ * `dimension` (on `0` or `DIMENSIONS`), `image`, `donut`, `region`, `point`, normal contours on non-printable
+ * (`printable: false`) or locked layers, `DEFPOINTS`, or unknown types — returns `false`.
  */
 export function selectionIsMarkingOnly(
   doc: CadDocument,
@@ -342,20 +341,7 @@ export function selectionIsMarkingOnly(
   for (const e of doc.entities) {
     if (!ids.has(e.id)) continue;
     if (!isEntityVisible(e, doc)) continue;
-    if (e.camKerf) return false;
-    if (e.type === 'insert') {
-      const visibleChildren = resolveInsertEntities(e, doc).filter((c) => isEntityVisible(c, doc));
-      if (visibleChildren.length === 0) return false;
-      let hasChildMarking = false;
-      for (const c of visibleChildren) {
-        if (c.camKerf || !isCamMarkingEntity(c)) return false;
-        if (layerPrintable.get(c.layer) !== false && (camClosedRing(c, doc) || isCamOpenGeometry(c))) {
-          hasChildMarking = true;
-        }
-      }
-      if (!hasChildMarking) return false;
-      continue;
-    }
+    if (e.camKerf || e.type === 'insert') return false;
     if (!isCamMarkingEntity(e)) return false;
     if (layerPrintable.get(e.layer) !== false && (camClosedRing(e, doc) || isCamOpenGeometry(e))) {
       hasMarking = true;
@@ -365,9 +351,10 @@ export function selectionIsMarkingOnly(
 }
 
 /**
- * Explains why a CAM scope has nothing cuttable (for example `Ctrl+A` on a block INSERT + loose ENGRAVE line):
- * counts visible blocks (`insert`) that must be exploded or selected differently, and visible marking/engraving
- * geometry left out (grouped by layer) when the selection is not marking-only.
+ * Explains skipped blocks and marking geometry in a CAM scope:
+ * counts visible blocks (`insert`) with visible geometry that CAM cannot cut directly (must be exploded or
+ * selected differently), and visible marking/engraving geometry left out (grouped by layer) when the selection
+ * is not marking-only.
  */
 export function camSkippedScopeReasons(
   doc: CadDocument,
@@ -387,9 +374,10 @@ export function camSkippedScopeReasons(
     if (idSet && !idSet.has(e.id)) continue;
     if (!isEntityVisible(e, doc)) continue;
     if (e.type === 'insert') {
-      blocks++;
+      const children = resolveInsertEntities(e, doc);
+      if (children.some((c) => isEntityVisible(c, doc))) blocks++;
       if (!allowMarking) {
-        for (const child of resolveInsertEntities(e, doc)) recordMark(child);
+        for (const child of children) recordMark(child);
       }
       continue;
     }

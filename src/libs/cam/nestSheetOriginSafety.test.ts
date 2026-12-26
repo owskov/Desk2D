@@ -1014,16 +1014,37 @@ describe('Nest sheet origin across unit changes, transforms without frame, and e
       entities: [{ ...bb, id: createId(), type: 'insert', layer: '0', blockName: 'MIXED_BLK', position: pt(0, 0), scaleX: 1, scaleY: 1, rotation: 0 }],
     };
     const insMark: InsertEntity = { ...bb, id: createId(), type: 'insert', layer: '0', blockName: 'MARK_ONLY', position: pt(0, 0), scaleX: 1, scaleY: 1, rotation: 0 };
+    const insMarkOnEng: InsertEntity = { ...bb, id: createId(), type: 'insert', layer: 'ENGRAVE', blockName: 'MARK_ONLY', position: pt(0, 10), scaleX: 1, scaleY: 1, rotation: 0 };
     const insMixed: InsertEntity = { ...bb, id: createId(), type: 'insert', layer: '0', blockName: 'MIXED_BLK', position: pt(50, 0), scaleX: 1, scaleY: 1, rotation: 0 };
     const insEmpty: InsertEntity = { ...bb, id: createId(), type: 'insert', layer: '0', blockName: 'EMPTY_BLK', position: pt(100, 0), scaleX: 1, scaleY: 1, rotation: 0 };
     const insNested: InsertEntity = { ...bb, id: createId(), type: 'insert', layer: '0', blockName: 'NESTED_MIXED', position: pt(150, 0), scaleX: 1, scaleY: 1, rotation: 0 };
     const looseE: LineEntity = { ...bb, id: createId(), type: 'line', layer: 'ENGRAVE', p1: pt(0, 30), p2: pt(20, 30) };
-    bDoc.entities.push(insMark, insMixed, insEmpty, insNested, looseE);
+    const looseRect: PolylineEntity = { ...bb, id: createId(), type: 'polyline', layer: '0', closed: true, vertices: [pt(0, 50), pt(60, 50), pt(60, 90), pt(0, 90)] };
+    bDoc.layers.push({ name: 'TITLEBLOCK', color: '#888888', linetype: 'CONTINUOUS', lineweight: 0.18, visible: true, frozen: false, locked: false, printable: true });
+    bDoc.blocks.TITLE_BLK = {
+      name: 'TITLE_BLK',
+      basePoint: pt(0, 0),
+      entities: [{ ...bb, id: createId(), type: 'polyline', layer: 'TITLEBLOCK', closed: true, vertices: [pt(0, 0), pt(200, 0), pt(200, 30), pt(0, 30)] }],
+    };
+    const insTitle: InsertEntity = { ...bb, id: createId(), type: 'insert', layer: 'TITLEBLOCK', blockName: 'TITLE_BLK', position: pt(0, 120), scaleX: 1, scaleY: 1, rotation: 0 };
+    bDoc.entities.push(insMark, insMarkOnEng, insMixed, insEmpty, insNested, looseE, looseRect, insTitle);
 
-    expect(selectionIsMarkingOnly(bDoc, [insMark.id, looseE.id]), 'marking-only INSERT + loose ENGRAVE -> true').toBe(true);
+    // 1) Repro p17-bml: ANY visible INSERT (even marking-only, on layer 0 OR ENGRAVE) + loose ENGRAVE -> false, no half file, EXPLODE advice
+    expect(selectionIsMarkingOnly(bDoc, [insMark.id, looseE.id]), 'marking-only INSERT + loose ENGRAVE -> false').toBe(false);
+    expect(selectionIsMarkingOnly(bDoc, [insMarkOnEng.id, looseE.id]), 'marking-only INSERT on ENGRAVE + loose ENGRAVE -> false').toBe(false);
+    expect(exportDocumentToGcode(bDoc, [insMark.id, looseE.id], { cutDepth: 6 }).pathCount).toBe(0);
+    expect(camSkippedScopeReasons(bDoc, [insMark.id, looseE.id])).toEqual({ blocks: 1, markingLayers: [{ layer: 'ENGRAVE', count: 2 }] });
     expect(selectionIsMarkingOnly(bDoc, [insMixed.id, looseE.id]), 'mixed INSERT + loose ENGRAVE -> false').toBe(false);
     expect(selectionIsMarkingOnly(bDoc, [insEmpty.id, looseE.id]), 'empty INSERT + loose ENGRAVE -> false').toBe(false);
     expect(selectionIsMarkingOnly(bDoc, [insNested.id, looseE.id]), 'nested mixed INSERT + loose ENGRAVE -> false').toBe(false);
+
+    // 2) Block with part + loose contour: loose contour IS still cut (no block), AND skipped block is reported for UI/receipt notice
+    expect(exportDocumentToGcode(bDoc, [insMixed.id, looseRect.id], { cutDepth: 6 }).pathCount).toBe(1);
+    expect(camSkippedScopeReasons(bDoc, [insMixed.id, looseRect.id]).blocks).toBe(1);
+
+    // 3) Title block + loose part: loose part IS cut as before, AND skipped block is reported for notice (never blocks the job)
+    expect(exportDocumentToGcode(bDoc, [insTitle.id, looseRect.id], { cutDepth: 6 }).pathCount).toBe(1);
+    expect(camSkippedScopeReasons(bDoc, [insTitle.id, looseRect.id]).blocks).toBe(1);
   });
 
   it('Point 2: nestAgainRequest counts real outer contours accurately for engraved part, 4-line contour, block with 3 holes, and part with hole (with and without a copy)', () => {
