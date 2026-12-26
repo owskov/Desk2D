@@ -87,7 +87,8 @@
         "Importera Adobe Illustrator-filer (.ai) via Infoga → AI-import (AIIMPORT) eller dra-och-släpp.",
         "I Windows kan Ctrl+S spara en verifierad DXF, R2000 DWG eller F2D direkt på plats. Om konvertering kan ta bort data, använd ett nytt filnamn. Ctrl+Shift+S öppnar Spara som. Arkiv → Återställ tidigare version öppnar en lokal säkerhetskopia i en ny flik. Äldre kopior rensas vid sparning efter 30 dagar eller när lagringsgränsen (4 GiB som standard) överskrids. Behåll egna oberoende säkerhetskopior.",
         "För DXF-filer med tabeller eller hänvisningslinjer kan Spara bevara originalposterna intakta medan du redigerar enkel modellgeometri. Om en ändring inte kan verifieras lämnas originalet orört. Välj Spara som för att skapa en separat kopia.",
-        "Tryck på Ctrl+S (eller Spara) för att spara i ritningens aktiva format, eller använd DWGOUT, DXFOUT, SVGOUT, PNG och PLOT för explicit export."
+        "Tryck på Ctrl+S (eller Spara) för att spara i ritningens aktiva format, eller använd DWGOUT, DXFOUT, SVGOUT, PNG och PLOT för explicit export.",
+        "I webbläsarversionen visar Arkiv › Senaste ritningar och välkomstkortet de ritningar du har öppnat eller sparat, nyaste först. I Edge och Chrome öppnar ett klick själva filen; annars öppnar Desk2D den lokala kopia som sparas i den här webbläsaren och säger det. Om en fil har flyttats eller tagits bort väljer du mellan den lokala kopian och Öppna filer…. Dina egna mallar finns under Ny från mall › Mina mallar. × tar bort en rad, och Rensa listan tar bort listan och dess lokala kopior. Inget skickas någonstans. Vid senare starter visas Välkommen tillbaka i stället för Snabbinställning; Snabbinställning… öppnar inställningarna."
       ],
       "tips": [
         "DWG sparas som R2000. I skrivbordsappen för Windows kan Spara som skapa en verifierad 2018-kopia med en installerad CAD Core Console (accoreconsole.exe). Behåll .f2d-filen för redigerbara Desk2D-data.",

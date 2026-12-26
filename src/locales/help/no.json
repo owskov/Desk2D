@@ -87,7 +87,8 @@
         "Importer Adobe Illustrator-grafikk (.ai) via Sett inn → AI-import (AIIMPORT) eller dra-og-slipp.",
         "På Windows kan Ctrl+S lagre en verifisert DXF, R2000 DWG eller F2D på stedet. Hvis konvertering kan forkaste data, bruk et nytt filnavn. Ctrl+Shift+S åpner Lagre som. Fil → Gjenopprett tidligere versjon åpner en lokal sikkerhetskopi i en ny fane. Eldre kopier ryddes ved lagring etter 30 dager eller når lagringsgrensen (4 GiB som standard) overskrides. Ta egne uavhengige sikkerhetskopier.",
         "For DXF-filer med tabeller eller henvisningslinjer kan Lagre beholde originalpostene intakte mens du redigerer enkel modellgeometri. Hvis en redigering ikke kan verifiseres, forblir originalen urørt. Velg Lagre som for å opprette en separat kopi.",
-        "Trykk Ctrl+S (eller Lagre) for å lagre i tegningens aktive format, eller bruk DWGOUT, DXFOUT, SVGOUT, PNG og PLOT for eksplisitt eksport."
+        "Trykk Ctrl+S (eller Lagre) for å lagre i tegningens aktive format, eller bruk DWGOUT, DXFOUT, SVGOUT, PNG og PLOT for eksplisitt eksport.",
+        "I nettleserutgaven viser Fil › Nylige tegninger og Velkommen-kortet tegningene du har åpnet eller lagret, nyeste først. I Edge og Chrome åpner ett klikk selve filen; ellers åpner Desk2D den lokale kopien den lagrer i denne nettleseren, og sier fra. Er en fil flyttet eller slettet, velger du mellom den lokale kopien og Åpne filer…. Dine egne maler står under Ny fra mal › Mine maler. × fjerner én linje, og Tøm listen sletter listen og de lokale kopiene. Ingenting sendes noe sted. Ved senere oppstart vises Velkommen tilbake i stedet for Hurtigoppsett; Hurtigoppsett… åpner innstillingene."
       ],
       "tips": [
         "DWG-lagring bruker R2000. I Windows-skrivebordsappen kan Lagre som lage en verifisert 2018-kopi ved hjelp av en installert CAD Core Console (accoreconsole.exe). Behold .f2d-filen for redigerbare Desk2D-data.",

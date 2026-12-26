@@ -86,7 +86,8 @@
         "Importér Adobe Illustrator (.ai)-grafik via Indsæt → AI-import (AIIMPORT) eller træk-og-slip.",
         "På Windows kan Ctrl+S gemme en verificeret DXF, R2000 DWG eller F2D direkte på stedet. Hvis konvertering kan miste data, så brug et nyt navn. Ctrl+Shift+S åbner Gem som. Filer → Gendan tidligere version åbner en lokal sikkerhedskopi i en ny fane. Ældre kopier ryddes ved gemning efter 30 dage eller når lagergrænsen overskrides (4 GiB som standard). Behold altid uafhængige sikkerhedskopier.",
         "For DXF-filer med tabeller eller henvisningslinjer kan Gem bevare de oprindelige poster intakte, mens du redigerer enkel modelgeometri. Hvis en redigering ikke kan verificeres, forbliver originalen urørt. Vælg Gem som for at oprette en separat kopi.",
-        "Tryk Ctrl+S (eller Gem) for at gemme i tegningens aktive format, eller brug DWGOUT, DXFOUT, SVGOUT, PNG og PLOT til eksplicit eksport."
+        "Tryk Ctrl+S (eller Gem) for at gemme i tegningens aktive format, eller brug DWGOUT, DXFOUT, SVGOUT, PNG og PLOT til eksplicit eksport.",
+        "I browserudgaven viser Filer › Seneste tegninger og Velkomst de tegninger, du har åbnet eller gemt, nyeste først. I Edge og Chrome åbner ét klik selve filen; ellers åbner Desk2D den lokale kopi, den gemmer i denne browser, og siger det. Er en fil flyttet eller slettet, vælger du mellem den lokale kopi og Åbn filer…. Dine egne skabeloner står under Ny fra skabelon › Mine skabeloner. × fjerner én linje, og Ryd listen sletter listen og dens lokale kopier. Intet sendes nogen steder hen. Ved senere start vises Velkommen tilbage i stedet for Hurtigopsætning; Hurtigopsætning… åbner indstillingerne."
       ],
       "tips": [
         "DWG gemmes som R2000. I Windows-desktopappen kan Gem som lave en verificeret 2018-kopi ved hjælp af en installeret CAD Core Console (accoreconsole.exe). Gem også .f2d-filen til redigerbare Desk2D-data.",
