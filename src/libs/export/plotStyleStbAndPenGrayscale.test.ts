@@ -11,7 +11,7 @@ import {
   type LayoutConfig,
 } from '@core/index';
 import { renderPlotPreview } from '../renderer/canvasRenderer';
-import { exportMultiLayoutPdf } from './multiPagePdf';
+import { exportMultiLayoutPdf, resolveCtbStyle } from './multiPagePdf';
 import { exportDocumentToPdf } from './pdfExporter';
 import { createSheetSetProject, publishSheetSetToPdf } from './sheetSetOps';
 import { BATCH_PDF_DEFAULTS, buildBatchPdfExport } from './batchFileOps';
@@ -20,6 +20,7 @@ import { BATCH_PDF_DEFAULTS, buildBatchPdfExport } from './batchFileOps';
  * plotstil-stb-graatone-01: the sheet prints with the plot style the drawing is set to.
  * 1) Named plot styles (STB): a layer or object without a chosen style prints with its own colour and lineweight,
  *    never through the colour table (CTB) that is switched off.
+ * 2) A CTB pen marked grayscale prints gray, also when the pen keeps the object's colour.
  * Every check reads the colours and widths back out of the PDF itself, on every way a sheet is printed.
  */
 
@@ -182,6 +183,14 @@ function stbDrawing(kind: Kind): CadDocument {
   return doc;
 }
 
+/** CTB on, one pen for red that keeps the object's colour, sets 0.35 mm and is marked grayscale. */
+function grayPenDrawing(kind: Kind, penOut = 'OBJECT'): CadDocument {
+  const doc = drawing(kind);
+  doc.plotStyleMode = 'ctb';
+  doc.ctbTable = [{ sourceColor: RED, outputColor: penOut, lineweightMm: 0.35, screening: 100, grayscale: true }];
+  return doc;
+}
+
 type Path = 'plot' | 'publish' | 'sheetSet' | 'tiled' | 'batch';
 const PATHS: Path[] = ['plot', 'publish', 'sheetSet', 'tiled', 'batch'];
 
@@ -202,6 +211,7 @@ function printed(path: Path, source: CadDocument, layout: LayoutConfig): Uint8Ar
 }
 
 const near = (a: number, b: number) => Math.abs(a - b) < 0.02;
+const isGray = (hex: string) => hex.slice(1, 3) === hex.slice(3, 5) && hex.slice(3, 5) === hex.slice(5, 7);
 
 /** What the red object paints, in the PDF: strokes at the object's width, fills and text. */
 function redInk(ink: Ink, kind: Kind, color: string, widthMm: number): void {
@@ -283,5 +293,64 @@ describe('plotstil-stb-graatone-01 · 1) STB: no named style prints with the obj
     expect(ctx.ctb).toBeUndefined();
     expect(resolvePlotEntityColorAndWeight(doc.entities[0], doc, ctx, RED, 0.25)).toEqual({ color: RED, lineweight: 0.25 });
     expect(resolvePlotGradientColor(doc.entities[0], doc, ctx, RED)).toBe(RED);
+  });
+});
+
+describe('plotstil-stb-graatone-01 · 2) a CTB pen marked grayscale prints gray', () => {
+  for (const path of PATHS) {
+    for (const kind of KINDS) {
+      it(`${path} · ${kind}`, () => {
+        const ink = pdfInk(printed(path, grayPenDrawing(kind), sheet()));
+        expect(ink.strokes.filter((s) => s.color === RED)).toEqual([]);
+        expect(ink.fills).not.toContain(RED);
+        expect(ink.texts).not.toContain(RED);
+        redInk(ink, kind, RED_GRAY, kind === 'hatch' || kind === 'gradient' || kind === 'text' ? 0 : 0.35);
+        // Colours without the pen are left alone.
+        expect(ink.strokes.some((s) => s.color === '#123456' && near(s.widthMm, 0.25))).toBe(true);
+      });
+    }
+  }
+
+  it('a grayscale pen with its own output colour prints that colour in gray', () => {
+    const doc = grayPenDrawing('line', '#0000ff');
+    const ink = pdfInk(exportDocumentToPdf({ ...doc, layouts: [sheet()] }, sheet()));
+    expect(ink.strokes.some((s) => s.color === toGrayscaleHex('#0000ff') && near(s.widthMm, 0.35))).toBe(true);
+    expect(ink.strokes.filter((s) => s.color === '#0000ff')).toEqual([]);
+  });
+
+  it('with Monochrome or Grayscale for the whole sheet the gray pen stays black / gray', () => {
+    for (const kind of KINDS) {
+      const monoLayout = sheet({ monochrome: true });
+      const mono = pdfInk(exportDocumentToPdf({ ...grayPenDrawing(kind), layouts: [monoLayout] }, monoLayout));
+      if (kind === 'hatch' || kind === 'gradient') redInk(mono, kind, RED_GRAY, 0);
+      else redInk(mono, kind, '#000000', 0.35);
+      const grayLayout = sheet({ plotStyleName: 'grayscale.ctb' });
+      const gray = pdfInk(exportDocumentToPdf({ ...grayPenDrawing(kind), layouts: [grayLayout] }, grayLayout));
+      redInk(gray, kind, RED_GRAY, 0.35);
+    }
+  });
+
+  it('Preview shows the gray pen like the PDF', () => {
+    for (const kind of KINDS) {
+      const pv = recordPreview({ ...grayPenDrawing(kind), layouts: [sheet()] }, sheet());
+      expect(pv.strokePx.filter((s) => s.color === RED), kind).toEqual([]);
+      expect(pv.fills.filter((c) => c.endsWith(RED)), kind).toEqual([]);
+      expect(pv.texts, kind).not.toContain(RED);
+      if (kind === 'hatch') expect(pv.fills).toContain(RED_GRAY);
+      else if (kind === 'gradient') expect(pv.fills).toContain(`stop:${RED_GRAY}`);
+      else if (kind === 'text') expect(pv.texts).toContain(RED_GRAY);
+      else expect(pv.strokePx.some((s) => s.color === RED_GRAY), `${kind} ${JSON.stringify(pv.strokePx)}`).toBe(true);
+    }
+  });
+
+  it('resolveCtbStyle follows the pen grayscale flag (and monochrome still wins)', () => {
+    const table = [{ sourceColor: RED, outputColor: 'OBJECT', lineweightMm: 0.35, screening: 100, grayscale: true }];
+    expect(resolveCtbStyle(RED, 0.25, table)).toEqual({ color: RED_GRAY, lineweight: 0.35 });
+    expect(resolveCtbStyle(RED, 0.25, table, true)).toEqual({ color: '#000000', lineweight: 0.35 });
+    expect(resolveCtbStyle(RED, 0.25, [{ ...table[0], grayscale: false }])).toEqual({ color: RED, lineweight: 0.35 });
+  });
+
+  it('isGray sanity', () => {
+    expect(isGray(RED_GRAY)).toBe(true);
   });
 });

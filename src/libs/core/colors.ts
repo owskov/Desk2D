@@ -955,6 +955,8 @@ export function resolvePlotEntityColorAndWeight(
   const matchedCtb = ctx.ctb?.find((e) => normalizeHexColor(e.sourceColor) === normRaw);
   const lineweight = matchedCtb && matchedCtb.lineweightMm >= 0 ? matchedCtb.lineweightMm : rawLineweight;
   const hasExplicitCtbOut = Boolean(matchedCtb && matchedCtb.outputColor.toUpperCase() !== 'OBJECT');
+  // A pen marked grayscale prints gray like a Grayscale sheet, also when it keeps the object's colour.
+  const grayscale = ctx.grayscale || Boolean(matchedCtb?.grayscale);
 
   if (isFill) {
     let out: string;
@@ -967,7 +969,7 @@ export function resolvePlotEntityColorAndWeight(
       out = ctx.monochrome ? toGrayscaleHex(normRaw) : normRaw;
     }
     if (matchedCtb) out = applyScreening(out, matchedCtb.screening);
-    if (ctx.grayscale && !ctx.monochrome) out = toGrayscaleHex(out);
+    if (grayscale && !ctx.monochrome) out = toGrayscaleHex(out);
     return { color: out, lineweight };
   }
 
@@ -983,7 +985,7 @@ export function resolvePlotEntityColorAndWeight(
     } else {
       out = base;
     }
-    if (ctx.grayscale) out = toGrayscaleHex(out);
+    if (grayscale) out = toGrayscaleHex(out);
     return { color: out, lineweight };
   }
 
@@ -1001,7 +1003,7 @@ export function resolvePlotEntityColorAndWeight(
     out = '#000000';
   }
   if (matchedCtb) out = applyScreening(out, matchedCtb.screening);
-  if (ctx.grayscale && !ctx.monochrome) out = toGrayscaleHex(out);
+  if (grayscale && !ctx.monochrome) out = toGrayscaleHex(out);
   return { color: out, lineweight };
 }
 
@@ -1036,7 +1038,7 @@ export function resolvePlotGradientColor(
     matchedCtb && matchedCtb.outputColor.toUpperCase() !== 'OBJECT'
       ? normalizeHexColor(matchedCtb.outputColor)
       : norm;
-  if (ctx.monochrome || ctx.grayscale) out = toGrayscaleHex(out);
+  if (ctx.monochrome || ctx.grayscale || matchedCtb?.grayscale) out = toGrayscaleHex(out);
   if (matchedCtb) out = applyScreening(out, matchedCtb.screening);
   return out;
 }
