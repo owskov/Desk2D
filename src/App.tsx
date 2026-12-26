@@ -1157,8 +1157,9 @@ function restoreFixedEntityGeometry(prev: CadEntity, next: CadEntity): CadEntity
   };
 }
 
-/** Recalculate live formulas on any TableEntity containing stored or inline formula definitions. */
-function syncDocumentTableFormulas(doc: CadDocument): CadDocument {
+/** Refresh source-linked parts lists and table formulas in the same undo step as the edit. */
+function syncDocumentTables(source: CadDocument): CadDocument {
+  const doc = refreshGroupedPartsLists(source);
   const evalOpts = doc.dimStyle?.decimalSeparator ? { decimalSeparator: doc.dimStyle.decimalSeparator } : undefined;
   const syncList = (list: CadEntity[]): { list: CadEntity[]; changed: boolean } => {
     let changed = false;
@@ -2549,7 +2550,7 @@ export const App: React.FC = () => {
 
         if (!entitiesUnchanged) {
           const repaired = repairDimensionVertexRefs(tab.doc, nextDoc);
-          const synced = syncDocumentTableFormulas(syncAssociativeHatches(syncAssociativeDimensions(repaired), tab.doc));
+          const synced = syncDocumentTables(syncAssociativeHatches(syncAssociativeDimensions(repaired), tab.doc));
           nextDoc = {
             ...synced,
             [AGENT_COMMITS_SYM]: nextCommits,
@@ -3367,10 +3368,7 @@ export const App: React.FC = () => {
             nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc, countDetachedRegionDim);
             emitDetachedRegionDimNotice();
             nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached);
-            if (nextDoc.entities !== tab.doc.entities || nextDoc.blocks !== tab.doc.blocks || nextDoc.layers !== tab.doc.layers) {
-              nextDoc = refreshGroupedPartsLists(nextDoc);
-            }
-            nextDoc = syncDocumentTableFormulas(nextDoc);
+            nextDoc = syncDocumentTables(nextDoc);
           }
           const pushedBedit = pushUndo
             ? pushUndoToStack(
@@ -3600,7 +3598,7 @@ export const App: React.FC = () => {
                 nextDoc = refreshLiveWorksheet(nextDoc, wsId);
               }
             }
-            nextDoc = syncDocumentTableFormulas(nextDoc);
+            nextDoc = syncDocumentTables(nextDoc);
           }
           // Drawing on a current layer that is off or frozen: say so on screen once per layer (gns-lag-blokke-01).
           const hiddenNote = hiddenCurrentLayerNote(tab.doc, nextDoc, tab.tabId, hiddenLayerWarnedRef.current);
@@ -4327,7 +4325,7 @@ export const App: React.FC = () => {
         // historical snapshots — do not re-prune or re-solve against the aggregate pre-script -> post-script delta!
         let nextDoc = rawNextDoc;
         if (docChanged && !nextDoc.activeTraceId) {
-          nextDoc = syncDocumentTableFormulas(nextDoc);
+          nextDoc = syncDocumentTables(nextDoc);
         }
         const nextControl = undoMeta?.undoControl ?? tab.undoControl;
         const nextAuto = undoMeta?.undoAuto ?? tab.undoAuto;
@@ -5099,7 +5097,7 @@ export const App: React.FC = () => {
       const block = t.beditSession;
       try {
         const document = block?.dirty
-          ? saveBlockEditorSession(block.savedDoc, block.blockName, t.doc.entities, block.basePoint, t.doc.layers, t.doc.blocks, block.fields)
+          ? refreshGroupedPartsLists(saveBlockEditorSession(block.savedDoc, block.blockName, t.doc.entities, block.basePoint, t.doc.layers, t.doc.blocks, block.fields))
           : block?.savedDoc ?? t.doc;
         remainingDirtyDocs.push(rememberAutosaveFileName(document, t.sourceFileName));
       } catch {
@@ -6992,7 +6990,7 @@ export const App: React.FC = () => {
       doc.blocks,
       sess.fields,
     );
-    const syncedDoc = syncAssociativeHatches(syncAssociativeDimensions(updatedDoc));
+    const syncedDoc = refreshGroupedPartsLists(syncAssociativeHatches(syncAssociativeDimensions(updatedDoc)));
     mutateTab((tab) => {
       const pushed = pushUndoToStack(tab.undoStack, sess.savedDoc, tab.undoControl, tab.undoGroupStarts, tab.undoMarks);
       return {
@@ -10767,7 +10765,7 @@ export const App: React.FC = () => {
               snap.beditDraft.editedBlocks,
               snap.beditDraft.fields,
             );
-            dirtyDocs.push(rememberAutosaveFileName(mergedBeditDoc, snap.sourceFileName));
+            dirtyDocs.push(rememberAutosaveFileName(refreshGroupedPartsLists(mergedBeditDoc), snap.sourceFileName));
             continue;
           } catch {
             // Fall back to base savedDoc if block cycle prevents merge

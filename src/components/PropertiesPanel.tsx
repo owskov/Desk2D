@@ -4,6 +4,9 @@ import { DEG2RAD, HatchPatternName, RAD2DEG } from '@geom/index';
 import {
   ALL_LINETYPES,
   applyInsertAttributeValues,
+  bomToCsv,
+  boundPartsList,
+  localeCsvSeparator,
   getInsertAttributeRows,
   syncBlockAttrParamLinks,
   syncBlockAttributes,
@@ -1460,7 +1463,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                                 key={ci}
                                 editField={`cell-${ri}-${ci}`}
                                 ariaLabel={trFmt('Row {v0}, column {v1}', { v0: ri + 1, v1: ci + 1 }, uiLang)}
-                                disabled={singleLocked}
+                                disabled={singleLocked || !!single.bomBinding}
                                 value={display}
                                 onCommit={(nextVal) => {
                                   if (singleLocked) return;
@@ -1495,7 +1498,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       className="mini-btn"
                       style={{ width: '100%' }}
                       onClick={() => {
-                        const csv = exportTableToCsv(single);
+                        const csv = single.bomBinding
+                          ? bomToCsv(boundPartsList(doc, single.bomBinding), single.bomBinding.columns, localeCsvSeparator())
+                          : exportTableToCsv(single);
                         const blob = new Blob([csv], { type: 'text/csv' });
                         downloadBlob(blob, `${single.title || 'table'}.csv`);
                       }}

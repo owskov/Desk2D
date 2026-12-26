@@ -834,16 +834,21 @@ function groupedCells(bom: BomResult, keys: string[], previous?: string[]): stri
   return [header, ...bom.rows.map(row => keys.map(k => bomCell(row.values[k]).replace(/\r\n?|\n/g, ' ↵ ')))];
 }
 
+export function boundPartsList(doc: CadDocument, binding: NonNullable<TableEntity['bomBinding']>): BomResult {
+  const { ids, blockNames, includeHidden, blocksOnly, nested } = binding;
+  return buildBom(doc, {
+    includeHidden, blocksOnly, nested, groupBy: 'block', ids: ids && new Set(ids), blockNames: blockNames && new Set(blockNames),
+  });
+}
+
 /** Rebuild in the source edit's undo step. Never count a report as one of its own objects. */
 export function refreshGroupedPartsLists(doc: CadDocument): CadDocument {
   if (!doc.entities.some(e => e.type === 'table' && e.bomBinding)) return doc;
   let changed = false;
   const entities = doc.entities.map(e => {
     if (e.type !== 'table' || !e.bomBinding) return e;
-    const { ids, blockNames, columns, includeHidden, blocksOnly, nested } = e.bomBinding;
-    const bom = buildBom(doc, {
-      includeHidden, blocksOnly, nested, groupBy: 'block', ids: ids && new Set(ids), blockNames: blockNames && new Set(blockNames),
-    });
+    const { columns } = e.bomBinding;
+    const bom = boundPartsList(doc, e.bomBinding);
     const cells = groupedCells(bom, columns, e.cells[0]);
     if (cells.length === e.rows && columns.length === e.cols &&
         cells.every((row, i) => row.every((v, j) => e.cells[i]?.[j] === v))) return e;

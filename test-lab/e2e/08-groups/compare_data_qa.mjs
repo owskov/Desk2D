@@ -528,6 +528,7 @@ export default {
         assert(lines[0] === ['Item', 'Block', 'Qty', 'VARENR', 'BESKRIVELSE'].join(sep), `CSV header wrong: ${lines[0]}`);
         assert(lines.includes(['3', 'STOL', '11', 'ST-100', 'Conference chair'].join(sep)), `CSV rows wrong: ${lines.join(' | ')}`);
         assert(/_parts_list\.csv$/.test(dl.suggestedFilename()), 'CSV file name');
+        await page.locator('.bom-options select').selectOption('block');
         await page.locator('[data-testid="bom-place-table"]').click();
         await noModal();
         const ink = await placeAtCorner(0, 4000, '03-dataextraction-table');
@@ -535,6 +536,21 @@ export default {
         const table = (await getActiveDoc(page)).entities.filter((e) => e.type === 'table').pop();
         assert(table && Math.abs(table.position.x) < 1e-6 && Math.abs(table.position.y - 4000) < 1e-6, `Parts list not snapped to (0, 4000): ${JSON.stringify(table?.position)}`);
         assert(table.cells[0].join('|') === 'Item|Block|Qty|VARENR|BESKRIVELSE', 'Placed table columns wrong');
+        await page.keyboard.press('Escape');
+        const chair = await worldToPagePoint(page, 1850, 1200);
+        await page.mouse.click(chair.x, chair.y);
+        await submitCli(page, 'ATTEDIT');
+        const part = page.locator('.modal-card [data-testid="attr-value-VARENR"]');
+        await part.fill('ST-200');
+        await part.press('Enter');
+        await waitRaf(page);
+        await page.keyboard.press('Escape');
+        const currentTable = async () => (await getActiveDoc(page)).entities.find(e => e.id === table.id);
+        const variants = (await currentTable()).cells.filter(row => row[1] === 'STOL');
+        assert(variants.length === 2 && variants.some(r => r[2] === '10' && r[3] === 'ST-100') &&
+          variants.some(r => r[2] === '1' && r[3] === 'ST-200'), 'Placed table did not follow ATTEDIT');
+        await undo();
+        assert(JSON.stringify((await currentTable()).cells) === JSON.stringify(table.cells), 'One Undo must also restore the placed parts list');
         await undo();
         assert(!(await getActiveDoc(page)).entities.some((e) => e.type === 'table'), 'Undo did not remove the parts list table');
         return 'Grouped rows with Qty + attribute columns, stacked-copy warning, CSV content, table snapped to (0, 4000) with ghost, undo';
