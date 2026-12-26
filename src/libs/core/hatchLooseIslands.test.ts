@@ -5,6 +5,7 @@ import { applyEntityGripMove, getEntityMetrics, makeBaseProps, translateEntity }
 import { detectFillArea } from './fillArea';
 import { syncAssociativeHatches } from '../parametric/associative';
 import { handleCommandPoint, startCommand } from '../../engine/commandRunner';
+import { expectGrowth } from '../../test-support/growth';
 
 const PI = Math.PI;
 const PLATE: PolylineVertex[] = [
@@ -620,24 +621,15 @@ describe('hatch-halvbuer-01: Requirement 5 — large drawing (>= 10,000 objects)
     };
     const small = build(2500);
     const large = build(10000);
-    // Warm up
-    const res = detectFillArea(large, { x: 10, y: 10 });
-    expect(res.loops).not.toBeNull();
-    expect(res.loops).toHaveLength(2);
-
-    const measure = (d: CadDocument) => {
-      const times: number[] = [];
-      for (let k = 0; k < 5; k++) {
-        const t0 = performance.now();
-        detectFillArea(d, { x: 10, y: 10 });
-        times.push(performance.now() - t0);
-      }
-      times.sort((a, b) => a - b);
-      return times[2];
-    };
-    const tSmall = Math.max(measure(small), 1);
-    const tLarge = measure(large);
-    // 4x entities must stay well under quadratic (16x) scaling — relative check immune to CPU load.
-    expect(tLarge / tSmall).toBeLessThan(8);
+    expectGrowth({
+      label: 'detectFillArea with background entities (2.5k -> 10k)',
+      sizes: [2500, 10000],
+      prepare: (n) => ({ ...(n === 2500 ? small : large) }),
+      measure: (d) => detectFillArea(d, { x: 10, y: 10 }),
+      check: (res) => {
+        expect(res.loops).not.toBeNull();
+        expect(res.loops).toHaveLength(2);
+      },
+    });
   });
 });

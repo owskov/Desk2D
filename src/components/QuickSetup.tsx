@@ -232,6 +232,25 @@ export function StartupFields({
   </div>;
 }
 
+const QUICK_SETUP_FOCUSABLE_SELECTOR =
+  'button:not([disabled]), select:not([disabled]), input:not([disabled]), textarea:not([disabled]), a[href], summary, [tabindex]:not([tabindex="-1"])';
+
+/** Next focusable index inside Quick setup on Tab / Shift+Tab, wrapping cleanly from outside (-1) or the edges. */
+export function nextQuickSetupFocusIndex(currentIndex: number, count: number, shiftKey: boolean): number {
+  if (count <= 0) return -1;
+  if (shiftKey) {
+    return currentIndex <= 0 ? count - 1 : currentIndex - 1;
+  }
+  return currentIndex < 0 || currentIndex >= count - 1 ? 0 : currentIndex + 1;
+}
+
+function getQuickSetupFocusables(container: HTMLElement | null): HTMLElement[] {
+  if (!container) return [];
+  return Array.from(container.querySelectorAll<HTMLElement>(QUICK_SETUP_FOCUSABLE_SELECTOR)).filter(
+    (el) => el.getClientRects().length > 0 && !el.closest('[hidden], [inert]') && !(el.closest('details:not([open])') && !el.closest('summary')),
+  );
+}
+
 export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSkip, usageCounterEnabled, onDisableUsage, recovery, languageChoice }: Props & {
   usageCounterEnabled: boolean;
   /** gendan-besked-01: unsaved work found at start, shown first. */
@@ -257,8 +276,23 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
         e.stopImmediatePropagation();
         if (!outside(e) && manual) document.querySelector<HTMLElement>('[aria-controls="quick-setup"]')?.focus({ preventScroll: true });
         onDismiss('cancel');
+        return;
       }
-      else if (outside(e) && e.key !== 'Tab') onDismiss('outside');
+      if (e.key === 'Tab') {
+        // Keep Tab / Shift+Tab focus movement inside Quick setup; Shift+Tab as the first key moves backward into the
+        // last control instead of closing the dialog or jumping to the status bar.
+        const focusables = getQuickSetupFocusables(box.current);
+        if (focusables.length > 0) {
+          const active = document.activeElement as HTMLElement | null;
+          const idx = active ? focusables.indexOf(active) : -1;
+          const nextIdx = nextQuickSetupFocusIndex(idx, focusables.length, e.shiftKey);
+          if (nextIdx >= 0) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            focusables[nextIdx].focus();
+          }
+        }
+      }
     };
     window.addEventListener('pointerdown', click, true);
     window.addEventListener('keydown', key, true);
