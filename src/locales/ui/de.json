@@ -1,4 +1,5 @@
 {
+  "Include only the visible part in the PDF. The rest will be cut off.": "Nur den sichtbaren Bereich in die PDF übernehmen. Der Rest wird abgeschnitten.",
   "Inside viewport · Drag or scroll to pan · Esc to leave": "Im Ansichtsfenster · Ziehen oder scrollen zum Verschieben · Esc zum Verlassen",
   "Part of the drawing is outside the view. Choose a smaller scale or a larger sheet.": "Ein Teil der Zeichnung liegt außerhalb der Ansicht. Wählen Sie einen kleineren Maßstab oder ein größeres Blatt.",
   "Cut order": "Schnittfolge",

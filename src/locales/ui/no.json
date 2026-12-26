@@ -1,4 +1,5 @@
 {
+  "Include only the visible part in the PDF. The rest will be cut off.": "Ta bare med det synlige i PDF-en. Resten blir skåret av.",
   "Inside viewport · Drag or scroll to pan · Esc to leave": "I visningsvinduet · Dra eller rull for å panorere · Esc avslutter",
   "Part of the drawing is outside the view. Choose a smaller scale or a larger sheet.": "En del av tegningen er utenfor feltet. Velg mindre målestokk eller større ark.",
   "Cut order": "Skjærerekkefølge",

@@ -1,4 +1,5 @@
 {
+  "Include only the visible part in the PDF. The rest will be cut off.": "仅将可见部分包含在 PDF 中。其余部分将被裁剪。",
   "Inside viewport · Drag or scroll to pan · Esc to leave": "视口内 · 拖动或滚动以平移 · 按 Esc 退出",
   "Part of the drawing is outside the view. Choose a smaller scale or a larger sheet.": "部分图形超出视口。请选择更小的比例或更大的图纸。",
   "Cut order": "切割顺序",
