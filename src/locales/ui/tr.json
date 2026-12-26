@@ -11037,5 +11037,19 @@
   "cmd.history::FILLETRAD: Type a radius (0 or more) for the next FILLET, or pick a fillet arc.": "FILLETRAD: Sonraki FILLET için bir yarıçap (0 veya daha fazla) yazın veya bir yuvarlatma yayı seçin.",
   "cmdDesc::Set the radius of the next FILLET, or change the radius of one fillet arc": "Sonraki FILLET'in yarıçapını ayarlayın veya bir yuvarlatma yayının yarıçapını değiştirin",
   "powerEditWhen::Type a radius for the next FILLET, or pick a rounding made with FILLET to change its radius.": "Sonraki FILLET için bir yarıçap yazın veya yarıçapını değiştirmek için FILLET ile yapılmış bir yuvarlatmayı seçin.",
-  "ribbon::Measure": "Ölç"
+  "ribbon::Measure": "Ölç",
+  "Make the toolpaths again for {v0} {v1}": "Takım yollarını {v0} {v1} için yeniden oluştur",
+  "Not saved: 1 kerf toolpath is out of date. Its outline changed after the toolpath was made, so the file would cut the old path. Make the toolpaths again, then save the file.": "Kaydedilmedi: 1 kesim aralığı takım yolu güncel değil. Kontur, takım yolu oluşturulduktan sonra değişti; dosya eski yolu keserdi. Takım yollarını yeniden oluşturun, ardından dosyayı kaydedin.",
+  "Not saved: {v0} kerf toolpaths are out of date. Their outlines changed after the toolpaths were made, so the file would cut the old paths. Make the toolpaths again, then save the file.": "Kaydedilmedi: {v0} kesim aralığı takım yolu güncel değil. Konturlar, takım yolları oluşturulduktan sonra değişti; dosya eski yolları keserdi. Takım yollarını yeniden oluşturun, ardından dosyayı kaydedin.",
+  "Make the toolpaths again": "Takım yollarını yeniden oluştur",
+  "cmd.history::KERFCOMP: {made} {removed}": "KERFCOMP: {made} {removed}",
+  "cmd.history::KERFCOMP: {made}": "KERFCOMP: {made}",
+  "cmd.history::Made 1 out-of-date kerf toolpath again for its outline as it is now.": "Güncel olmayan 1 kesim aralığı takım yolu, konturun şimdiki hâli için yeniden oluşturuldu.",
+  "cmd.history::Made {count} out-of-date kerf toolpaths again for their outlines as they are now.": "Güncel olmayan {count} kesim aralığı takım yolu, konturların şimdiki hâli için yeniden oluşturuldu.",
+  "cmd.history::Removed 1 toolpath whose outline is gone or too narrow for the cutter.": "Konturu kaldırılmış ya da takım için fazla dar olan 1 yol silindi.",
+  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "Konturları kaldırılmış ya da takım için fazla dar olan {count} yol silindi.",
+  "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "İşaretleme katmanındaki 1 metin kesilmez: CNC / CAM yalnızca çizgileri keser. TXTEXP ile çizgiye dönüştürün veya gravür metni (ENGRAVETEXT) olarak yazın.",
+  "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "İşaretleme katmanlarındaki {v0} metin kesilmez: CNC / CAM yalnızca çizgileri keser. TXTEXP ile çizgiye dönüştürün veya gravür metni (ENGRAVETEXT) olarak yazın.",
+  "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "Dış hattı yerine CNC / CAM'den 1 kerf yolunu ({v0} {v1} kesim genişliği) keser. Buradaki kesim genişliği ona yeniden eklenmez.",
+  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Dış hatları yerine CNC / CAM'den {v2} kerf yolunu ({v0} {v1} kesim genişliği) keser. Buradaki kesim genişliği onlara yeniden eklenmez."
 }

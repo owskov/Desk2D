@@ -11038,5 +11038,19 @@
   "cmd.history::FILLETRAD: Type a radius (0 or more) for the next FILLET, or pick a fillet arc.": "FILLETRAD：输入下次 FILLET 的半径（0 或更大），或选择一条圆角弧。",
   "cmdDesc::Set the radius of the next FILLET, or change the radius of one fillet arc": "设置下次 FILLET 的半径，或更改一条圆角弧的半径",
   "powerEditWhen::Type a radius for the next FILLET, or pick a rounding made with FILLET to change its radius.": "输入下次 FILLET 的半径，或选择用 FILLET 创建的圆角以更改其半径。",
-  "ribbon::Measure": "定距等分"
+  "ribbon::Measure": "定距等分",
+  "Make the toolpaths again for {v0} {v1}": "按 {v0} {v1} 重新生成刀具路径",
+  "Not saved: 1 kerf toolpath is out of date. Its outline changed after the toolpath was made, so the file would cut the old path. Make the toolpaths again, then save the file.": "未保存：1 条切缝刀具路径已过期。生成路径后轮廓已更改，文件会按旧路径切割。请重新生成刀具路径，然后再保存文件。",
+  "Not saved: {v0} kerf toolpaths are out of date. Their outlines changed after the toolpaths were made, so the file would cut the old paths. Make the toolpaths again, then save the file.": "未保存：{v0} 条切缝刀具路径已过期。生成路径后轮廓已更改，文件会按旧路径切割。请重新生成刀具路径，然后再保存文件。",
+  "Make the toolpaths again": "重新生成刀具路径",
+  "cmd.history::KERFCOMP: {made} {removed}": "KERFCOMP：{made}{removed}",
+  "cmd.history::KERFCOMP: {made}": "KERFCOMP：{made}",
+  "cmd.history::Made 1 out-of-date kerf toolpath again for its outline as it is now.": "已按当前轮廓重新生成 1 条过期的切缝刀具路径。",
+  "cmd.history::Made {count} out-of-date kerf toolpaths again for their outlines as they are now.": "已按当前轮廓重新生成 {count} 条过期的切缝刀具路径。",
+  "cmd.history::Removed 1 toolpath whose outline is gone or too narrow for the cutter.": "已删除 1 条路径：其轮廓已不存在，或对刀具来说太窄。",
+  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "已删除 {count} 条路径：其轮廓已不存在，或对刀具来说太窄。",
+  "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "标记图层上的 1 个文字不会被切割：CNC / CAM 只切割线条。请用 TXTEXP 将其转换为线条，或将其写成雕刻文字（ENGRAVETEXT）。",
+  "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "标记图层上的 {v0} 个文字不会被切割：CNC / CAM 只切割线条。请用 TXTEXP 将其转换为线条，或将其写成雕刻文字（ENGRAVETEXT）。",
+  "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "切割来自 CNC / CAM 的 1 条切缝刀路（切缝 {v0} {v1}），而不是其轮廓。此处设置的切缝不会再次叠加。",
+  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "切割来自 CNC / CAM 的 {v2} 条切缝刀路（切缝 {v0} {v1}），而不是其轮廓。此处设置的切缝不会再次叠加。"
 }
