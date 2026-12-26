@@ -397,8 +397,9 @@ function linkedIds(doc: CadDocument): Set<string> {
       if (e.assocRef1) ids.add(e.assocRef1.entityId);
       if (e.assocRef2) ids.add(e.assocRef2.entityId);
       if (e.assocRef3) ids.add(e.assocRef3.entityId);
-    } else if (e.type === 'hatch' && e.associativeIds) {
-      for (const id of e.associativeIds) if (id) ids.add(id);
+    } else if (e.type === 'hatch' || e.type === 'gradient') {
+      for (const id of e.associativeIds ?? []) if (id) ids.add(id);
+      for (const g of e.associativeLoopGroups ?? []) if (g) for (const id of g) if (id) ids.add(id);
     }
   }
   return ids;

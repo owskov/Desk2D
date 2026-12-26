@@ -10677,6 +10677,8 @@
   "Date": "Tarih",
   "Object Count": "Nesne sayısı",
   "field::Sheet name": "Pafta adı",
+  "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: \"{xrefLayer}\" orada gizli olduğu için \"{layer}\" katmanı \"{sheet}\" sayfasındaki {viewport}. görünüm penceresinde gizli tutuldu. Geri almak için Ctrl+Z tuşlarına basın veya değiştirmek için VPLAYER kullanın.",
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: \"{layer}\" katmanı \"{sheet}\" sayfasındaki {viewport}. görünüm penceresinde gizli kaldığından \"{xrefLayer}\" katmanındaki nesneler de orada gizlidir. Geri almak için Ctrl+Z tuşlarına basın veya değiştirmek için VPLAYER kullanın.",
   "1 dimension did not follow.": "1 ölçü değişikliği takip etmedi.",
   "{count} dimensions did not follow.": "{count} ölçü değişikliği takip etmedi.",
   "Link dimensions": "Ölçüleri bağla",

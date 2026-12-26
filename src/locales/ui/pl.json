@@ -10610,6 +10610,8 @@
   "Date": "Data",
   "Object Count": "Liczba obiektów",
   "field::Sheet name": "Nazwa arkusza",
+  "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Warstwa „{layer}” została utrzymana jako ukryta w rzutni {viewport} na arkuszu „{sheet}”, ponieważ warstwa „{xrefLayer}” była tam ukryta. Naciśnij Ctrl+Z, aby cofnąć, lub użyj VPLAYER, aby to zmienić.",
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Warstwa „{layer}” pozostała ukryta w rzutni {viewport} na arkuszu „{sheet}”, więc obiekty z warstwy „{xrefLayer}” również są tam ukryte. Naciśnij Ctrl+Z, aby cofnąć, lub użyj VPLAYER, aby to zmienić.",
   "1 dimension did not follow.": "1 wymiar nie podążył za zmianą.",
   "{count} dimensions did not follow.": "{count} wymiarów nie podążyło za zmianą.",
   "Link dimensions": "Powiąż wymiary",
