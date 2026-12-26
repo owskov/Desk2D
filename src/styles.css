@@ -1491,10 +1491,9 @@ body {
   border-radius: 4px;
 }
 .prop-selection-header strong {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex-shrink: 0;
+  max-width: 60%;
+  overflow-wrap: anywhere;
 }
 .prop-filter {
   min-width: 0;
