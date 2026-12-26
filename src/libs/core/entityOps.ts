@@ -3586,6 +3586,8 @@ function inspectionLetteringWidth(text: string, fontHeight: number): number {
   let w = 0;
   for (const ch of text) {
     if (ch === '%' || ch === 'W' || ch === 'M' || ch === '@' || ch === 'Ø' || ch === '⌀') w += 1.32;
+    // The arc-length symbol is drawn 0.84 em wide (arcSymbolGlyph.ts), about 1.17 capital heights.
+    else if (ch === '⌒') w += 1.2;
     else if (ch >= 'A' && ch <= 'Z') w += 0.96;
     else if (ch >= '0' && ch <= '9') w += 0.8;
     else if (ch === '.' || ch === ',' || ch === ':' || ch === ';' || ch === '!' || ch === 'i' || ch === 'l' || ch === 'I' || ch === ' ') w += 0.44;
@@ -3653,6 +3655,26 @@ export function buildInspectionFrameLayout(
     texts.push({ text: rate, pos: W(valueHalf + rateW / 2, baseline) });
   }
   return { strokes, texts, fontHeight: f, angle: textAngle };
+}
+
+/**
+ * The point an inspection frame is built around: 0.35 text heights under the value's baseline, as for a straight
+ * dimension. An arc or angle value has its baseline on its text point, so its frame starts lower and the value
+ * stands in the middle of it (maal-hjaelpebue-02 F4).
+ */
+export function inspectionFrameOrigin(g: ComputedDimension, textHeight: number): Point2D {
+  return g.arc ? polarPoint(g.textPoint, -textHeight * 0.35, g.textAngle + Math.PI * 0.5) : g.textPoint;
+}
+
+/** A dimension's inspection frame [ label | value | rate ] for every output, or null without one. */
+export function dimensionInspectionLayout(
+  dim: DimensionEntity,
+  g: ComputedDimension,
+  textHeight: number,
+  measureWidth?: (text: string, height: number) => number,
+): InspectionFrameLayout | null {
+  if (!dim.inspection) return null;
+  return buildInspectionFrameLayout(dim.inspection, g.label, inspectionFrameOrigin(g, textHeight), g.textAngle, textHeight, measureWidth);
 }
 
 export function computeDimensionTextPos(g: ComputedDimension, textHeight: number): Point2D {
@@ -4803,7 +4825,7 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
         }
       }
       if (entity.inspection) {
-        const insp = buildInspectionFrameLayout(entity.inspection, g.label, g.textPoint, g.textAngle, th);
+        const insp = dimensionInspectionLayout(entity, g, th);
         if (insp) {
           for (const stroke of insp.strokes) pts.push(...stroke);
         }
@@ -8375,6 +8397,14 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
       rotation: g.textAngle,
       align: 'center',
     });
+    // DIMINSPECT: the frame and its label and rate, so EXPLODE and DWG keep what the screen shows (maal-hjaelpebue-02 F3).
+    const insp = dimensionInspectionLayout(entity, g, th);
+    for (const stroke of insp?.strokes ?? []) {
+      out.push({ ...style, id: createId(), type: 'polyline', vertices: stroke.map((p) => ({ x: p.x, y: p.y })), closed: false });
+    }
+    for (const t of insp?.texts ?? []) {
+      out.push({ ...style, id: createId(), type: 'text', position: t.pos, text: t.text, height: insp!.fontHeight, rotation: insp!.angle, align: 'center' });
+    }
     return out;
   }
 

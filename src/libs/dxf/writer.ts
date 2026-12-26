@@ -2,6 +2,7 @@ import { toleranceFrameText, toleranceStyleName } from '@core/gdtFrameText';
 import { DESK2D_TEXT_CAP_APPID, leaderTextOrigin, lineSpacingToDxfFactor, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline } from '@core/textMetrics';
 import { resolveTableNameCase } from '@core/tableNames';
 import { arcExtentXdataStrings } from '@core/radialArcExtent';
+import { inspectionXdataStrings } from '@core/inspectionXdata';
 import { formatUi, trBi, tUi, type AppLanguage } from '@core/i18n';
 import { describeTitleFieldIssue, isStoredUserSheetTitle, titleFieldIssues, withFileTitleBlocks } from '@core/titleBlockFile';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
@@ -65,6 +66,7 @@ import {
   blockDimensionMeasurement,
   computeDimensionGeometry,
   joggedDimensionSegments,
+  dimensionInspectionLayout,
   computeDimensionTextPos,
   dimensionLinePieces,
   computeDimensionTicks,
@@ -1190,16 +1192,18 @@ function writeDimensionDstyleXdata(b: DxfBuilder, e: DimensionEntity): void {
     }
     b.pair(1002, '}');
   }
-  // Desk2D-authored ordinates carry X=/Y=; received CAD files omit this tag and render plain values like AutoCAD.
-  if (e.dimType === 'ordinate' && !e.ordinatePlain) {
+  // One DESK2D group, as an application may appear only once on an object:
+  // - Desk2D-authored ordinates carry X=/Y=; received CAD files omit this tag and render plain values like AutoCAD.
+  // - The arc a radius or diameter measures, so Desk2D draws its extension arc again after opening (maal-hjaelpebue-01).
+  // - The inspection frame, so Desk2D shows it again after opening (maal-hjaelpebue-02 F3); its *D block draws it.
+  const desk2d = [
+    ...(e.dimType === 'ordinate' && !e.ordinatePlain ? ['ORD_PREFIX'] : []),
+    ...(arcExtentXdataStrings(e) ?? []),
+    ...(inspectionXdataStrings(e) ?? []).map(encodeDxfSpecialChars),
+  ];
+  if (desk2d.length > 0) {
     b.pair(1001, DESK2D_APPID);
-    b.pair(1000, 'ORD_PREFIX');
-  }
-  // The arc a radius or diameter measures, so Desk2D draws its extension arc again after opening (maal-hjaelpebue-01).
-  const arcExt = arcExtentXdataStrings(e);
-  if (arcExt) {
-    b.pair(1001, DESK2D_APPID);
-    for (const v of arcExt) b.pair(1000, v);
+    for (const v of desk2d) b.pair(1000, v);
   }
 }
 
@@ -1465,11 +1469,21 @@ function emitDimensionPrimitives(
       emitDxfSolidHatch(b, e, loops, ownerHandle, inPaperSpace);
     }
   }
+  // DIMINSPECT: the frame, its label and its rate, as on screen (maal-hjaelpebue-02 F3).
+  const emitInspection = () => {
+    const insp = dimensionInspectionLayout(e, g, th);
+    if (!insp) return;
+    for (const stroke of insp.strokes) {
+      for (let i = 1; i < stroke.length; i++) emitDxfLine(b, e, stroke[i - 1], stroke[i], activeClips, ownerHandle, inPaperSpace);
+    }
+    for (const t of insp.texts) emitDxfText(b, e, t.pos, insp.fontHeight, t.text, insp.angle, activeClips, ownerHandle, 'center', inPaperSpace);
+  };
   if (dimArc) {
     for (const [a, z] of dimArc.lines) emitDxfLine(b, e, a, z, activeClips, ownerHandle, inPaperSpace);
     for (const { position, text } of dimArc.labels) {
       emitDxfText(b, e, position, th, text, g.textAngle, activeClips, ownerHandle, 'center', inPaperSpace);
     }
+    emitInspection();
     return;
   }
   if (g.ext1Start && g.ext1End) emitDxfLine(b, e, g.ext1Start, g.ext1End, activeClips, ownerHandle, inPaperSpace);
@@ -1491,6 +1505,7 @@ function emitDimensionPrimitives(
     }
   }
   emitDxfText(b, e, computeDimensionTextPos(g, th), th, g.label, g.textAngle, activeClips, ownerHandle, 'center', inPaperSpace);
+  emitInspection();
 }
 
 interface AnonSpaceBlockSpec {

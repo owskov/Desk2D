@@ -1,5 +1,5 @@
 import { closestPointOnSegment, dist, type Point2D } from '@geom/index';
-import { buildInspectionFrameLayout, computeDimensionGeometry, resolveDimStyle, type ComputedDimension } from './entityOps';
+import { computeDimensionGeometry, dimensionInspectionLayout, resolveDimStyle, type ComputedDimension } from './entityOps';
 import type { CadDocument, DimensionEntity } from './types';
 
 // What a dimension looks like, drawn once for every output: the canvas, the plot preview, the PDF
@@ -113,5 +113,5 @@ export function dimensionInspectionFrame(
   if (!dim.inspection) return null;
   // Capitals of the label and rate are the dimension text height, as the value's.
   const f = dimensionTextHeight(dim, doc);
-  return buildInspectionFrameLayout(dim.inspection, g.label, g.textPoint, g.textAngle, f, measureWidth);
+  return dimensionInspectionLayout(dim, g, f, measureWidth);
 }

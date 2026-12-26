@@ -1,6 +1,7 @@
 import { DESK2D_TEXT_CAP_APPID, dxfFactorToLineSpacing, estimateTextWidth, mtextLinePitch, restoreLegacyDesk2dMTextSpacing, TEXT_CHAR_WIDTH } from '@core/textMetrics';
 import { importedFont } from '@core/cadExchange';
 import { ARC_EXTENT_XDATA_TAG, parseArcExtentXdata } from '@core/radialArcExtent';
+import { parseInspectionXdata } from '@core/inspectionXdata';
 import { applyOwnTitleBlockDefault } from '@core/titleBlockDetect';
 import { parseBlockPinsXdata, parseBlockUnitsXdata, parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
 import { parseXrefFileMeta, restoreXrefsFromBlocks, XREF_LAYER_SEPARATOR, type XrefFileMeta } from '@core/xrefExchange';
@@ -2380,9 +2381,13 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       const rawOverride = str(1, '').trim();
       const textOverride = rawOverride && rawOverride !== '<>' ? decodeAutoCadText(rawOverride) : undefined;
       const styleName = decodeDxfSymbolName(str(3, '').trim()) || undefined;
+      // A Desk2D inspection frame (DESK2D INSPECT), drawn again from the dimension (maal-hjaelpebue-02 F3).
+      const desk2d = desk2dXdata(pairs);
+      const inspection = desk2d ? parseInspectionXdata([desk2d.tag, ...desk2d.strings.map(decodeAutoCadText)]) : undefined;
       const dimExtra = {
         ...(styleName ? { styleName } : {}),
         ...parseDxfDimensionDstyle(pairs),
+        ...(inspection ? { inspection } : {}),
       };
       const hasCode = (c: number) => pairs.some((p) => p.code === c);
       // A value the user moved (flag 128): group 11 is its place (maal-tekst-udenfor-01).
