@@ -41,5 +41,6 @@ export function exportDocumentToPdf(
     title: options?.title ?? layout.title ?? doc.name,
     lang: options?.lang,
     plotArea: options?.plotArea,
+    sheetName: options?.sheetName,
   });
 }

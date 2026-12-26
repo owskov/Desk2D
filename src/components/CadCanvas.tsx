@@ -125,7 +125,7 @@ import {
   resolveCursorEntry,
   resolveTypedRectPreviewCorner,
 } from '../engine/cursorEntry';
-import { computePaperSheetTransform, normalizePaperRect, paperMmToScreen, screenToPaperMm, snapPaperPoint, viewportOverlap, VIEWPORT_SCALE_PRESETS } from '@core/paperSheet';
+import { computePaperSheetTransform, normalizePaperRect, onDesk2dTitleBlock, paperMmToScreen, screenToPaperMm, snapPaperPoint, viewportOverlap, VIEWPORT_SCALE_PRESETS } from '@core/paperSheet';
 import { useUiI18n } from './UiLanguageContext';
 import { focusNewField } from './focusNewField';
 import { selectedWireConnection, selectedWireNumbers } from '@niche/index';
@@ -238,6 +238,8 @@ interface CadCanvasProps {
    * `tol` in the same units: opens the edit that object already has (Properties field or ATTEDIT). `true` = handled.
    */
   onDoubleClickEdit?: (id: string, at: Point2D, tol: number) => boolean;
+  /** A double-click on Desk2D's own title block on a sheet: open its fields (Page Setup) with the title ready to type. */
+  onEditTitleBlock?: () => void;
   /** Select a constraint badge from outside (e.g. the Parameters list). `nonce` re-triggers the same id. */
   constraintFocusRequest?: { id: string; nonce: number } | null;
   /** Reports the constraint selected on the canvas (badge click / Esc / delete). */
@@ -318,6 +320,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onDeleteConstraint,
   onSketchDimValue,
   onDoubleClickEdit,
+  onEditTitleBlock,
   onSketchDimMakeDriven,
   constraintFocusRequest,
   onSelectedConstraintChange,
@@ -2688,6 +2691,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const hit = pickPaperBlockAt(doc, mm, 6 / pl.pxPerMm);
         // A double-click on a field of a title block on the sheet opens ATTEDIT on that field.
         if (hit && e.detail >= 2 && !e.shiftKey && !e.ctrlKey && !e.metaKey && onDoubleClickEdit?.(hit.id, mm, 6 / pl.pxPerMm)) return;
+        // Desk2D's own title block is not an object of the sheet: a double-click on it opens its fields.
+        if (!hit && e.detail >= 2 && !e.shiftKey && !e.ctrlKey && !e.metaKey && onEditTitleBlock && onDesk2dTitleBlock(layout, mm)) {
+          onEditTitleBlock();
+          return;
+        }
         onSelectChange(hit ? new Set([hit.id]) : new Set());
       }
       return;

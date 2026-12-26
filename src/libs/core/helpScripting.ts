@@ -1,7 +1,7 @@
 import type { HelpArticle } from './helpContent';
 
 /**
- * F1 Help for the "Scripts & Macros" preview group (automation_scripting): what each language is,
+ * F1 Help for the "Scripts & Macros" group (automation_scripting): what each language is,
  * syntax, and short copy-paste examples.
  */
 export const SCRIPTING_HELP_ARTICLES: readonly HelpArticle[] = [
@@ -66,7 +66,7 @@ export const SCRIPTING_HELP_ARTICLES: readonly HelpArticle[] = [
       'Selections: (ssget) or (ssget "I") = objects selected before the command ran; (ssget "X" \'((0 . "CIRCLE"))) = all circles; (sslength ss), (ssname ss 0).',
       'Read and create objects: (entget e) gives a list of (code . value); (entmake (list \'(0 . "TEXT") …)) creates one on the current layer.',
       'New command: (defun c:HULLER () … (princ)) — afterwards type HULLER in the command line.',
-      'With Preview features enabled, tick "Load in every drawing" after running a file to keep its commands for new drawings and the next session.',
+      'After running a file, tick "Load in every drawing" to keep its commands for new drawings and the next session.',
     ],
     tips: [
       'Example – number the selected circles: (setq ss (ssget "I" \'((0 . "CIRCLE")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list \'(0 . "TEXT") (cons 10 pt) \'(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))',

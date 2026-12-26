@@ -392,6 +392,9 @@ interface RibbonProps {
   onOpenTemplateFile?: () => void;
   onLoadSample: (which: 'floorplan' | 'flange') => void;
   onOpenFile: () => void;
+  /** File ▾: Recent Drawings and own templates (browser edition). */
+  fileMenuRecent?: (close: () => void) => React.ReactNode;
+  fileMenuMyTemplates?: (close: () => void) => React.ReactNode;
   onSaveProject: () => void;
   onOpenSaveAs: () => void;
   onSaveAll: () => void;
@@ -1200,7 +1203,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <div className="ribbon-col">
                       <ToolBtn cmd="RENAME" label="Rename" icon="BLOCK" desc="Give a block, layer or style a new name" />
                       {feat('find_blocks') && (
-                        <ToolBtn cmd="FINDBLOCKS" label="Find Blocks" icon="BLOCK" />
+                        <ToolBtn cmd="FINDBLOCKS" label="Find Blocks" icon="BLOCK" desc="Turn repeated loose geometry into one block" />
                       )}
                     </div>
                   </>
@@ -1212,7 +1215,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       <ToolBtn cmd="EXPLODE" label="Explode" />
                       <ToolBtn cmd="RENAME" label="Rename" icon="BLOCK" desc="Give a block, layer or style a new name" />
                       {feat('find_blocks') && (
-                        <ToolBtn cmd="FINDBLOCKS" label="Find Blocks" icon="BLOCK" />
+                        <ToolBtn cmd="FINDBLOCKS" label="Find Blocks" icon="BLOCK" desc="Turn repeated loose geometry into one block" />
                       )}
                     </div>
                   </>
@@ -1838,7 +1841,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             {feat('automation_scripting') && (
               <div className="ribbon-group">
                 <div className="ribbon-group-body">
-                  <ToolBtn cmd="ALIASEDIT" label="Aliases" icon="UNITS" large onClick={() => props.onOpenDialog('aliases')} />
+                  <ToolBtn cmd="ALIASEDIT" label="Aliases" icon="UNITS" large desc="Give commands your own short names" onClick={() => props.onOpenDialog('aliases')} />
                 </div>
                 <div className="ribbon-group-title">{tr("Power Tools & Aliases")}</div>
               </div>
@@ -2093,6 +2096,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         onCloseOtherTabs={props.onCloseOtherTabs}
         onCloseSavedTabs={props.onCloseSavedTabs}
         onCloseAllTabs={props.onCloseAllTabs}
+        renderRecent={props.fileMenuRecent}
+        renderMyTemplates={props.fileMenuMyTemplates}
       />
       {tabMenuOpen && tabMenuPos && props.onUpdateHiddenRibbonTabs && (
         <div
