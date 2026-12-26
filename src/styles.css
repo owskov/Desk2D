@@ -12003,7 +12003,8 @@ body {
 }
 .compare-results-head > strong { margin-right: auto; }
 .compare-results-names { display: flex; flex-direction: column; gap: 2px; color: var(--text-muted); margin-bottom: 6px; }
-.compare-results-names span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Wraps, so the file date and time are read in full. */
+.compare-results-names span { overflow-wrap: anywhere; }
 .compare-legend { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 3px; }
 .compare-legend .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
 .compare-legend .muted { color: var(--text-muted); }
@@ -12011,7 +12012,8 @@ body {
 .compare-glyph { display: inline-block; width: 1.1em; font-weight: 700; text-align: center; color: var(--text-main); }
 .compare-change-list { margin: 0 0 8px; border-top: 1px solid var(--border); padding-top: 6px; }
 .compare-change-list > summary { cursor: pointer; font-weight: 600; margin-bottom: 4px; }
-.compare-change-list ul { list-style: none; margin: 0 0 6px; padding: 0; max-height: 160px; overflow-y: auto; }
+/* No scroll box of its own: the card scrolls, so no row is half hidden in a box inside the scrolling card. */
+.compare-change-list ul { list-style: none; margin: 0 0 6px; padding: 0; }
 .compare-change-group-head { margin: 4px 0 2px; }
 .compare-change-group-head .muted, .compare-change-list .muted { color: var(--text-muted); }
 .compare-change-row {

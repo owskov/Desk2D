@@ -117,6 +117,20 @@ describe('DWG Compare change clouds (sammenlign-panel-01)', () => {
     expect(layersB).not.toContain(REVISION_CLOUD_LAYER);
   });
 
+  it('saved clouds are left out when the drawings are compared again: not added objects, not clouded again', () => {
+    const older = rev1();
+    const first = compareDrawings(rev2(), older, 1e-6, opts);
+    const { doc: withClouds, added } = addRevisionClouds(rev2(), filterCompareResult(first, 'all').revClouds);
+    expect(added).toBe(5);
+    for (const hidden of [true, false]) {
+      const again = compareDrawings(withClouds, older, 1e-6, { ...opts, skipHiddenLayers: hidden });
+      const before = compareDrawings(rev2(), older, 1e-6, { ...opts, skipHiddenLayers: hidden });
+      expect(again.onlyInA.length).toBe(before.onlyInA.length);
+      expect(again.onlyInB.length).toBe(before.onlyInB.length);
+      expect(filterCompareResult(again, 'all').revClouds.length).toBe(filterCompareResult(before, 'all').revClouds.length);
+    }
+  });
+
   it('saved clouds are closed revision-cloud polylines on their own layer and survive F2D, DXF and DWG', async () => {
     const a = rev1(), b = rev2();
     const res = compareDrawings(a, b, 1e-6, opts);

@@ -2,7 +2,7 @@ import { generateRevCloudVertices, intersectPrimitives, type Point2D } from '@ge
 import { createDefaultLayers, type BlockDefinition, type CadDocument, type CadEntity, type EntityType, type InsertEntity, type Layer, type TableEntity } from './types';
 import { computeDimensionGeometry, createId, detectEnclosedLoops, entityBBox, exactLoopsNetArea, entityToPrimitives, getEntityMetrics, insertAttributeSlots, translateEntity } from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
-import { changeCloudsFromBoxes, changedPairCloudParts, objectCloudParts, type ChangeBox } from './compareClouds';
+import { changeCloudsFromBoxes, changedPairCloudParts, isRevisionCloudLayer, objectCloudParts, type ChangeBox } from './compareClouds';
 import { getLayerMap, isEntityVisible } from './colors';
 import { countBlocksWithNested } from './blockTally';
 import { findTableName } from './tableNames';
@@ -656,8 +656,12 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   const offLayers = new Set<string>();
   if (opts.skipHiddenLayers) for (const d of [docA, docB]) for (const l of d.layers) if (!l.visible || l.frozen) offLayers.add(l.name.toLowerCase());
   const shown = (e: CadEntity, d: CadDocument) => isEntityVisible(e, d) && !offLayers.has(String(e.layer).toLowerCase());
-  const entsA = opts.skipHiddenLayers ? docA.entities.filter((e) => shown(e, docA) || (skippedHidden++, false)) : docA.entities;
-  const entsB = opts.skipHiddenLayers ? docB.entities.filter((e) => shown(e, docB) || (skippedHidden++, false)) : docB.entities;
+  // Change clouds saved by an earlier comparison (layer REVISION_CLOUDS) are notes about the drawing, not part of it:
+  // comparing again must not list them as added objects or cloud them again.
+  const keep = (e: CadEntity, d: CadDocument) => !isRevisionCloudLayer(String(e.layer)) && (!opts.skipHiddenLayers || shown(e, d) || (skippedHidden++, false));
+  const withClouds = (d: CadDocument) => d.layers.some((l) => isRevisionCloudLayer(l.name));
+  const entsA = opts.skipHiddenLayers || withClouds(docA) ? docA.entities.filter((e) => keep(e, docA)) : docA.entities;
+  const entsB = opts.skipHiddenLayers || withClouds(docB) ? docB.entities.filter((e) => keep(e, docB)) : docB.entities;
   const offOrNone = opts.skipHiddenLayers ? offLayers : undefined;
   // Block definitions with their children on off layers hidden: a nested block placed on an off layer then
   // drops out together with its content. Children on layer "0" inherit the layer of the insert around them,
