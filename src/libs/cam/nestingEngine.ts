@@ -5292,7 +5292,9 @@ function extractPartsOnce(
         const text = textStringOfEntity(me);
         if (!text) continue;
         const parsed = parsePartTextNameAndQty(text);
-        if (parsed.qty !== undefined) markQtys.push({ qty: parsed.qty, source: text });
+        // A marking laid out with a packed copy already gave its quantity in that nest: each copy is one part
+        // (nest-genaabn-antal-01). Reading "x6" again on all six copies would make 36.
+        if (parsed.qty !== undefined && !me.nestCopy) markQtys.push({ qty: parsed.qty, source: text });
         if (!parsed.name) continue;
         // The shared 13-language bend words (PLEGADO, BUIGLIJN, 折弯…) besides the short stems this list always had.
         const isBendLayer = BEND_LAYER_NAME_RE.test(nestLayerName(me.layer)) || classifyCadName(nestLayerName(me.layer)) === 'bend';
@@ -5395,7 +5397,8 @@ function extractPartsOnce(
           resolvedNames.set(part.id, [...cands][0]);
         }
       }
-      if (!resolvedQtys.has(part.id)) {
+      // A packed copy lies next to the drawing it was nested from: an original's text beside it is not its quantity.
+      if (!resolvedQtys.has(part.id) && !part.outerEntities.some((e) => e.nestCopy?.role === 'part')) {
         const q = pickUnambiguousQty(nearbyQtyByPartId.get(part.id));
         if (q) resolvedQtys.set(part.id, q);
       }
