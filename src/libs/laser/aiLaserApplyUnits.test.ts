@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument, createId, type CadDocument, type CadEntity, type CadUnit, type PolylineEntity, type TextEntity } from '@core/index';
 import { getAiLaserPreset } from './aiToLaser';
-import { aiLaserLeftOutCount, applyAiLaserKeepingLeftOut, prepareAiForLaserWithText } from './aiLaserText';
+import { aiLaserLeftOutCount, applyAiLaserKeepingLeftOut, prepareAiForLaserWithText, type AiLaserTextOptions } from './aiLaserText';
 import { applyLaserHealPlan, createLaserHealPlan } from './laserHeal';
 
 const base = { color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, visible: true } as const;
@@ -93,7 +93,8 @@ describe('Laser-Heal: Apply plan to drawing keeps the drawing unit', () => {
         circle(4 * k, 2 * k, 0.0002 * k),
       ];
       const original = structuredClone(doc);
-      const options = applyLaserHealPlan({ ...getAiLaserPreset('auto'), engraveTextLayers: [] }, createLaserHealPlan(), true);
+      // Like the studio: the plan is applied to the options first, then the chosen engrave-text layers (none here).
+      const options: AiLaserTextOptions = { ...applyLaserHealPlan(getAiLaserPreset('auto'), createLaserHealPlan(), true), engraveTextLayers: [] };
       const res = prepareAiForLaserWithText(doc, options, null, 'en');
       const out = applyAiLaserKeepingLeftOut(doc, res, { scopeIds: null, append: false });
       expect(doc).toEqual(original);
