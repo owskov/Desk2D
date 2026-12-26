@@ -507,3 +507,40 @@ describe('ISOLINK — switching projection keeps the view beside its originals',
     expect((after.minY + after.maxY) / 2).toBeCloseTo((before.minY + before.maxY) / 2, 6);
   });
 });
+
+describe('ISOLINK — the same in mm, cm, m and inches', () => {
+  const UNITS = [['mm', 1], ['cm', 0.1], ['m', 0.001], ['in', 0.04]] as const;
+  for (const [unit, k] of UNITS) {
+    it(`${unit}: the view follows a moved and scaled hole, .f2d keeps the link and units, DXF / DWG / PDF stay plain 2D`, () => {
+      const doc = createBlankDocument(`IsoLink-${unit}`, unit);
+      add(doc, { id: 'b', type: 'line', p1: pt(0, 0), p2: pt(100 * k, 0) });
+      add(doc, { id: 'r', type: 'line', p1: pt(100 * k, 0), p2: pt(100 * k, 50 * k) });
+      add(doc, { id: 'h1', type: 'circle', center: pt(25 * k, 25 * k), radius: 5 * k });
+      const { doc: made, link } = linked(doc, ['b', 'r', 'h1'], 'iso-top', pt(200 * k, 0));
+      const memberBefore = byId(made, isoMemberId(link.id, 'h1', 0)) as Extract<CadEntity, { type: 'ellipse' }>;
+      const movedRes = commit(made, (d) => mapEntities(d, (e) => (e.id === 'h1' ? translateEntity(e, 10 * k, 0) : e)));
+      const scaledRes = commit(movedRes.doc, (d) => mapEntities(d, (e) => (e.id === 'h1' ? scaleEntity(e, pt(35 * k, 25 * k), 2) : e)));
+      const after = scaledRes.doc;
+      const l2 = getIsoLink(after, link.id)!;
+      expect(members(after, link.id)).toEqual(expectedMembers(after, l2));
+      const memberAfter = byId(after, isoMemberId(link.id, 'h1', 0)) as Extract<CadEntity, { type: 'ellipse' }>;
+      expect(memberAfter.rx).toBeCloseTo(2 * memberBefore.rx, 9);
+      expect(Math.hypot(memberAfter.center.x - memberBefore.center.x, memberAfter.center.y - memberBefore.center.y)).toBeGreaterThan(5 * k);
+      expect(movedRes.warnings).toEqual([]);
+      expect(scaledRes.warnings).toEqual([]);
+
+      const back = deserializeProject(serializeProject(after));
+      expect(back.settings.units).toBe(unit);
+      expect(back.isoLinks).toEqual(after.isoLinks);
+      expect(isoLinkMemberIds(back, link.id)).toEqual(isoLinkMemberIds(after, link.id));
+
+      const dxf = writeDxf(after);
+      expect(dxf).not.toContain(link.id);
+      expect(dxf).not.toMatch(/isoLink/i);
+      const dwgText = Array.from(writeDwgR2000WithReport(after).bytes, (c) => String.fromCharCode(c)).join('');
+      expect(dwgText).not.toContain(link.id);
+      const pdfText = Array.from(exportDocumentToPdf(after, after.layouts[0]), (c) => String.fromCharCode(c)).join('');
+      expect(pdfText).not.toContain(link.id);
+    });
+  }
+});

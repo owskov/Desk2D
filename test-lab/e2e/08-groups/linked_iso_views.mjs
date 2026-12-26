@@ -248,6 +248,81 @@ export default {
           return 'Noun-first view selection -> Break link, one Undo restores the link';
         });
 
+        await recordStep('Linked Iso View', 'STRETCH, SCALE, FILLET, TRIM, ERASE and layer change of the originals', `View follows, one undo step each (${tag})`, async () => {
+          await esc();
+          const X = 1000;
+          for (const c of ['-LAYER', 'M', 'HOLES', '', '-LAYER', 'S', '0', '']) await submitCli(page, c);
+          for (const c of ['LINE', `${X},0`, `${X + 100},0`, `${X + 100},50`, `${X},50`, `${X},0`, '']) await submitCli(page, c);
+          for (const c of ['CIRCLE', `${X + 25},25`, '5']) await submitCli(page, c);
+          for (const c of ['ZOOM', 'W', `${X - 300},-160`, `${X + 400},160`]) await submitCli(page, c);
+          await esc();
+          await tool();
+          for (const [x, y] of [[X + 50, 0], [X + 100, 25], [X + 50, 50], [X, 25], [X + 30, 25]]) await clickWorld(x, y);
+          await submitCli(page, '');
+          await chip(/^Iso Top$/);
+          await moveWorld(X + 300, 0);
+          await clickWorld(X + 300, 0);
+          for (const c of ['LINE', `${X + 70},40`, `${X + 70},60`, '']) await submitCli(page, c); // a cutting edge for TRIM
+          await esc();
+          const linkId = (await doc()).isoLinks.find((l) => l.sourceIds.length === 5).id;
+          const view = (d) => JSON.stringify(d.entities.filter((e) => e.isoLinkId === linkId));
+          const oneStep = async (what, act) => {
+            await esc();
+            const before = await doc();
+            const depth = (await summary()).undoDepth;
+            await act();
+            await esc();
+            const after = await doc();
+            assert(view(after) !== view(before), `${what}: the linked view followed the original`);
+            assert((await summary()).undoDepth === depth + 1, `${what}: the edit and the view update are one undo step`);
+            await page.keyboard.press('Control+z');
+            await waitRaf(page);
+            const undone = await doc();
+            assert(view(undone) === view(before), `${what}: one Ctrl+Z restores the view`);
+            assert(JSON.stringify(undone.isoLinks) === JSON.stringify(before.isoLinks), `${what}: one Ctrl+Z restores the link`);
+          };
+          await oneStep('STRETCH', async () => {
+            await submitCli(page, 'STRETCH');
+            await clickWorld(X + 110, 60);
+            await clickWorld(X + 90, -10);
+            for (const c of [`${X + 100},0`, '@20,0']) await submitCli(page, c);
+          });
+          await oneStep('SCALE', async () => {
+            await clickWorld(X + 30, 25);
+            for (const c of ['SCALE', `${X + 25},25`, '2']) await submitCli(page, c);
+          });
+          await oneStep('FILLET', async () => {
+            for (const c of ['FILLET', 'R', '5']) await submitCli(page, c);
+            await clickWorld(X + 90, 0);
+            await clickWorld(X + 100, 10);
+          });
+          await oneStep('TRIM', async () => {
+            await submitCli(page, 'TRIM');
+            await clickWorld(X + 85, 50);
+          });
+          await oneStep('ERASE', async () => {
+            await clickWorld(X + 30, 25);
+            await submitCli(page, 'ERASE');
+          });
+          await oneStep('Layer change', async () => {
+            await clickWorld(X + 30, 25);
+            const select = page.getByTestId('props-layer').first();
+            if (!(await select.isVisible().catch(() => false))) {
+              const rail = page.locator('[data-testid="props-edge-rail"] button');
+              if (await rail.isVisible().catch(() => false)) await rail.click();
+              else await page.locator('[data-dock-toggle="props"]').first().click();
+            }
+            await select.waitFor({ state: 'visible', timeout: 4000 });
+            await select.selectOption('HOLES');
+            await waitRaf(page);
+            const member = (await doc()).entities.find((e) => e.isoLinkId === linkId && e.type === 'ellipse');
+            assert(member?.layer === 'HOLES', `the view of the hole moved to the hole's new layer (${member?.layer})`);
+          });
+          for (const c of ['ZOOM', 'W', '-60,-160', '460,160']) await submitCli(page, c);
+          await esc();
+          return 'STRETCH, SCALE, FILLET, TRIM, ERASE and a layer change of an original each update the view in the same undo step; one Ctrl+Z restores both';
+        });
+
         assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Console/page errors');
       } finally {
         await context.close();
