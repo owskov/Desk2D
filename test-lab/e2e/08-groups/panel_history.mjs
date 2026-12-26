@@ -217,7 +217,9 @@ export default {
         } else await cli(cmd);
         const dock = page.locator('.tool-dock').first();
         assert(await dock.isVisible(), cmd + ' did not open');
-        await cli('U', 'REDO');
+        await cli('U');
+        assert(await count() === 1, cmd + ' let U undo earlier work');
+        await cli('REDO');
         assert(await count() === 1 && await page.getByTestId('ribbon-redo').isDisabled(), cmd + ' let earlier work through');
         await tabs.nth(-2).click();
         await page.getByTestId('ribbon-undo').click();
@@ -244,9 +246,10 @@ export default {
       ]) {
         if (cmd === 'WORKINGDRAWING') {
           await ctx.clickRibbonTab(page, 'Annotate');
-          await page.locator('.cad-ribbon-strip [data-ribbon-cmd="WORKINGDRAWING"]').first().click();
+          await ctx.clickRibbonTool(page, /^Working Drawing$/i);
           await waitRaf(page);
         } else if (cmd === 'HATCH') await cli(cmd, 'S');
+        else if (cmd === 'BLOCK') await cli('SELECTALL', cmd);
         else await cli(cmd);
         const modal = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().openModal);
         if (!await modal()) {
@@ -261,6 +264,8 @@ export default {
         assert(await page.getByTestId('ribbon-redo').isDisabled(), cmd + ' enabled earlier redo');
         await key('Escape');
         assert(!await modal(), cmd + ' did not close');
+        // HATCH settings return to the point prompt. BLOCK can leave a selection.
+        await key('Escape');
       }
       await cli('REDO');
       assert(await count() === 2, 'Redo did not resume after closing dialogs');
