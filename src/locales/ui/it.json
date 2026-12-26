@@ -10963,5 +10963,11 @@
   "prompt.ellipse.endAngle": "Specifica l'angolo finale:",
   "ELLIPSE: Arc is already on. Click the center, or type E to start from an axis end.": "ELLIPSE: Arco è già attivo. Fai clic sul centro, oppure digita E per partire da un estremo dell'asse.",
   "ELLIPSE: The end angle must differ from the start angle.": "ELLIPSE: L'angolo finale deve essere diverso da quello iniziale.",
-  "ELLIPSE: Axis endpoint cleared.": "ELLIPSE: Estremo dell'asse cancellato."
+  "ELLIPSE: Axis endpoint cleared.": "ELLIPSE: Estremo dell'asse cancellato.",
+  "prompt.filletrad.typeOrPick": "Digita un raggio per i prossimi FILLET <{v0}>, oppure scegli un arco di raccordo per cambiarne il raggio:",
+  "cmd.history::FILLETRAD: The next FILLET uses radius {radius}. No arc was changed.": "FILLETRAD: I prossimi FILLET usano il raggio {radius}. Nessun arco è stato modificato.",
+  "cmd.history::FILLETRAD: The picked arc now has radius {radius} (was {old}). The next FILLET still uses {next}.": "FILLETRAD: L'arco scelto ora ha raggio {radius} (prima {old}). I prossimi FILLET usano ancora {next}.",
+  "cmd.history::FILLETRAD: Type a radius (0 or more) for the next FILLET, or pick a fillet arc.": "FILLETRAD: Digita un raggio (0 o più) per i prossimi FILLET, oppure scegli un arco di raccordo.",
+  "cmdDesc::Set the radius of the next FILLET, or change the radius of one fillet arc": "Imposta il raggio dei prossimi FILLET o cambia il raggio di un arco di raccordo",
+  "powerEditWhen::Type a radius for the next FILLET, or pick a rounding made with FILLET to change its radius.": "Digita un raggio per i prossimi FILLET, oppure scegli un raccordo fatto con FILLET per cambiarne il raggio."
 }

@@ -10963,5 +10963,11 @@
   "prompt.ellipse.endAngle": "Specify end angle:",
   "ELLIPSE: Arc is already on. Click the center, or type E to start from an axis end.": "ELLIPSE: Arc is already on. Click the center, or type E to start from an axis end.",
   "ELLIPSE: The end angle must differ from the start angle.": "ELLIPSE: The end angle must differ from the start angle.",
-  "ELLIPSE: Axis endpoint cleared.": "ELLIPSE: Axis endpoint cleared."
+  "ELLIPSE: Axis endpoint cleared.": "ELLIPSE: Axis endpoint cleared.",
+  "prompt.filletrad.typeOrPick": "Type a radius for the next FILLET <{v0}>, or pick a fillet arc to change its radius:",
+  "cmd.history::FILLETRAD: The next FILLET uses radius {radius}. No arc was changed.": "FILLETRAD: The next FILLET uses radius {radius}. No arc was changed.",
+  "cmd.history::FILLETRAD: The picked arc now has radius {radius} (was {old}). The next FILLET still uses {next}.": "FILLETRAD: The picked arc now has radius {radius} (was {old}). The next FILLET still uses {next}.",
+  "cmd.history::FILLETRAD: Type a radius (0 or more) for the next FILLET, or pick a fillet arc.": "FILLETRAD: Type a radius (0 or more) for the next FILLET, or pick a fillet arc.",
+  "cmdDesc::Set the radius of the next FILLET, or change the radius of one fillet arc": "Set the radius of the next FILLET, or change the radius of one fillet arc",
+  "powerEditWhen::Type a radius for the next FILLET, or pick a rounding made with FILLET to change its radius.": "Type a radius for the next FILLET, or pick a rounding made with FILLET to change its radius."
 }

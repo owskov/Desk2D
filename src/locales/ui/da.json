@@ -11022,5 +11022,11 @@
   "prompt.ellipse.endAngle": "Angiv slutvinkel:",
   "ELLIPSE: Arc is already on. Click the center, or type E to start from an axis end.": "ELLIPSE: Bue er allerede slået til. Klik på centrum, eller skriv E for at starte fra en akse-ende.",
   "ELLIPSE: The end angle must differ from the start angle.": "ELLIPSE: Slutvinklen skal være forskellig fra startvinklen.",
-  "ELLIPSE: Axis endpoint cleared.": "ELLIPSE: Aksens endepunkt er ryddet."
+  "ELLIPSE: Axis endpoint cleared.": "ELLIPSE: Aksens endepunkt er ryddet.",
+  "prompt.filletrad.typeOrPick": "Skriv en radius til de næste FILLET <{v0}>, eller vælg en afrundingsbue for at ændre dens radius:",
+  "cmd.history::FILLETRAD: The next FILLET uses radius {radius}. No arc was changed.": "FILLETRAD: De næste FILLET bruger radius {radius}. Ingen bue blev ændret.",
+  "cmd.history::FILLETRAD: The picked arc now has radius {radius} (was {old}). The next FILLET still uses {next}.": "FILLETRAD: Den valgte bue har nu radius {radius} (var {old}). De næste FILLET bruger stadig {next}.",
+  "cmd.history::FILLETRAD: Type a radius (0 or more) for the next FILLET, or pick a fillet arc.": "FILLETRAD: Skriv en radius (0 eller mere) til de næste FILLET, eller vælg en afrundingsbue.",
+  "cmdDesc::Set the radius of the next FILLET, or change the radius of one fillet arc": "Sæt radius for de næste FILLET, eller ændr radius på én afrundingsbue",
+  "powerEditWhen::Type a radius for the next FILLET, or pick a rounding made with FILLET to change its radius.": "Skriv en radius til de næste FILLET, eller vælg en afrunding lavet med FILLET for at ændre dens radius."
 }

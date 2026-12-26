@@ -467,6 +467,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   // FILLETRAD
   ["prompt.filletrad.enterNewFillet", "Enter new fillet radius:"],
   ["prompt.filletrad.pickRememberedSmart", "Pick a remembered smart fillet arc to update its radius:"],
+  ["prompt.filletrad.typeOrPick", "Type a radius for the next FILLET <{v0}>, or pick a fillet arc to change its radius:"],
   // MSTRETCH
   ["prompt.mstretch.specifyFirstCorner", "Specify first corner of crossing window #{v0} (press Enter when done selecting windows):"],
   // ARRAYEDIT

@@ -10963,5 +10963,11 @@
   "prompt.ellipse.endAngle": "Endwinkel angeben:",
   "ELLIPSE: Arc is already on. Click the center, or type E to start from an axis end.": "ELLIPSE: Bogen ist bereits eingeschaltet. Klicken Sie auf den Mittelpunkt, oder geben Sie E ein, um an einem Achsenende zu beginnen.",
   "ELLIPSE: The end angle must differ from the start angle.": "ELLIPSE: Der Endwinkel muss sich vom Startwinkel unterscheiden.",
-  "ELLIPSE: Axis endpoint cleared.": "ELLIPSE: Achsenendpunkt entfernt."
+  "ELLIPSE: Axis endpoint cleared.": "ELLIPSE: Achsenendpunkt entfernt.",
+  "prompt.filletrad.typeOrPick": "Geben Sie einen Radius für die nächsten FILLET ein <{v0}>, oder wählen Sie einen Abrundungsbogen, um dessen Radius zu ändern:",
+  "cmd.history::FILLETRAD: The next FILLET uses radius {radius}. No arc was changed.": "FILLETRAD: Die nächsten FILLET verwenden den Radius {radius}. Kein Bogen wurde geändert.",
+  "cmd.history::FILLETRAD: The picked arc now has radius {radius} (was {old}). The next FILLET still uses {next}.": "FILLETRAD: Der gewählte Bogen hat jetzt den Radius {radius} (vorher {old}). Die nächsten FILLET verwenden weiterhin {next}.",
+  "cmd.history::FILLETRAD: Type a radius (0 or more) for the next FILLET, or pick a fillet arc.": "FILLETRAD: Geben Sie einen Radius (0 oder mehr) für die nächsten FILLET ein, oder wählen Sie einen Abrundungsbogen.",
+  "cmdDesc::Set the radius of the next FILLET, or change the radius of one fillet arc": "Radius der nächsten FILLET festlegen oder den Radius eines Abrundungsbogens ändern",
+  "powerEditWhen::Type a radius for the next FILLET, or pick a rounding made with FILLET to change its radius.": "Geben Sie einen Radius für die nächsten FILLET ein, oder wählen Sie eine mit FILLET erstellte Abrundung, um deren Radius zu ändern."
 }

@@ -320,7 +320,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'SLOTEQUAL', aliases: ['SLTEQ'], label: 'Equal Slots', category: 'modify', description: 'Equalize width across multiple selected slots (FR-004)' },
   { name: 'PURE2D', aliases: ['Z0'], label: 'Keep 2D', category: 'express', description: 'Flatten the drawing to Z=0 and keep future imports flat (setting "Enforce pure 2D")' },
   { name: 'RESTORECORNER', aliases: ['UNFILLET'], label: 'Restore Corner', category: 'modify', description: 'Remove smart fillet/chamfer and extend lines back to original corner (FR-006)' },
-  { name: 'FILLETRAD', aliases: ['FRAD'], label: 'Fillet Radius', category: 'modify', description: 'Update radius of an existing remembered smart fillet arc in-place (FR-006)' },
+  { name: 'FILLETRAD', aliases: ['FRAD'], label: 'Fillet Radius', category: 'modify', description: 'Set the radius of the next FILLET, or change the radius of one fillet arc' },
   { name: 'MSTRETCH', aliases: ['MST'], label: 'Multi-Stretch', category: 'modify', description: 'Stretch vertices across multiple disjoint crossing windows at once (FR-007)' },
   { name: 'ARRAYEDIT', aliases: ['AE'], label: 'Edit Array', category: 'modify', description: 'Live-update rows, columns, spacing, or count of an associative array (FR-011)' },
   { name: 'PERSISTSEL', aliases: ['PSEL'], label: 'Persistent Selection', category: 'settings', description: 'Toggle Rhino-style persistent selection across chained commands (FR-008)' },

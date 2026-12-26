@@ -11030,5 +11030,11 @@
   "prompt.ellipse.endAngle": "Bitiş açısını belirtin:",
   "ELLIPSE: Arc is already on. Click the center, or type E to start from an axis end.": "ELLIPSE: Yay zaten açık. Merkeze tıklayın veya bir eksen ucundan başlamak için E yazın.",
   "ELLIPSE: The end angle must differ from the start angle.": "ELLIPSE: Bitiş açısı başlangıç açısından farklı olmalıdır.",
-  "ELLIPSE: Axis endpoint cleared.": "ELLIPSE: Eksen uç noktası temizlendi."
+  "ELLIPSE: Axis endpoint cleared.": "ELLIPSE: Eksen uç noktası temizlendi.",
+  "prompt.filletrad.typeOrPick": "Sonraki FILLET için bir yarıçap yazın <{v0}> veya yarıçapını değiştirmek için bir yuvarlatma yayı seçin:",
+  "cmd.history::FILLETRAD: The next FILLET uses radius {radius}. No arc was changed.": "FILLETRAD: Sonraki FILLET {radius} yarıçapını kullanır. Hiçbir yay değiştirilmedi.",
+  "cmd.history::FILLETRAD: The picked arc now has radius {radius} (was {old}). The next FILLET still uses {next}.": "FILLETRAD: Seçilen yayın yarıçapı artık {radius} (önce {old}). Sonraki FILLET hâlâ {next} kullanır.",
+  "cmd.history::FILLETRAD: Type a radius (0 or more) for the next FILLET, or pick a fillet arc.": "FILLETRAD: Sonraki FILLET için bir yarıçap (0 veya daha fazla) yazın veya bir yuvarlatma yayı seçin.",
+  "cmdDesc::Set the radius of the next FILLET, or change the radius of one fillet arc": "Sonraki FILLET'in yarıçapını ayarlayın veya bir yuvarlatma yayının yarıçapını değiştirin",
+  "powerEditWhen::Type a radius for the next FILLET, or pick a rounding made with FILLET to change its radius.": "Sonraki FILLET için bir yarıçap yazın veya yarıçapını değiştirmek için FILLET ile yapılmış bir yuvarlatmayı seçin."
 }

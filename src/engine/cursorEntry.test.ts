@@ -104,6 +104,7 @@ const rows: Row[] = [
   { prompt: 'XLINE Enter angle in degrees:', kind: 'none', start: 'XLINE', flow: [I('A')] },
   { prompt: 'PEDIT Specify new global width (0 = default):', kind: 'none', start: 'PEDIT', select: 'rect', flow: [I('W')] },
   { prompt: 'SYMOFFSET (distance * to each side, open ends): Type a new distance, choose ends, or click the line to offset:', kind: 'none', start: 'SYMOFFSET' },
+  { prompt: 'FILLETRAD: Type a radius for the next FILLET <*>, or pick a fillet arc to change its radius:', kind: 'none', start: 'FILLETRAD' },
   { prompt: 'FILLETRAD: Enter new fillet radius:', kind: 'none', untested: 'Needs a remembered smart fillet arc; its state has no base point (v4Commands FILLETRAD).' },
   { prompt: 'SLOTEQUAL (* slots): Enter target slot width:', kind: 'none', untested: 'Needs SLOT polylines; its state has no base point (v4Commands SLOTEQUAL).' },
   { prompt: 'CALIBRATE (measured *', kind: 'none', start: 'CALIBRATE', select: 'line', flow: [P(0, 0), P(10, 0)] },

@@ -11031,5 +11031,11 @@
   "prompt.ellipse.endAngle": "指定终止角度：",
   "ELLIPSE: Arc is already on. Click the center, or type E to start from an axis end.": "ELLIPSE：圆弧已开启。请单击中心，或输入 E 从轴端点开始。",
   "ELLIPSE: The end angle must differ from the start angle.": "ELLIPSE：终止角度必须与起始角度不同。",
-  "ELLIPSE: Axis endpoint cleared.": "ELLIPSE：已清除轴端点。"
+  "ELLIPSE: Axis endpoint cleared.": "ELLIPSE：已清除轴端点。",
+  "prompt.filletrad.typeOrPick": "输入下次 FILLET 的半径 <{v0}>，或选择一条圆角弧以更改其半径：",
+  "cmd.history::FILLETRAD: The next FILLET uses radius {radius}. No arc was changed.": "FILLETRAD：下次 FILLET 使用半径 {radius}。没有更改任何圆弧。",
+  "cmd.history::FILLETRAD: The picked arc now has radius {radius} (was {old}). The next FILLET still uses {next}.": "FILLETRAD：所选圆弧的半径现为 {radius}（原为 {old}）。下次 FILLET 仍使用 {next}。",
+  "cmd.history::FILLETRAD: Type a radius (0 or more) for the next FILLET, or pick a fillet arc.": "FILLETRAD：输入下次 FILLET 的半径（0 或更大），或选择一条圆角弧。",
+  "cmdDesc::Set the radius of the next FILLET, or change the radius of one fillet arc": "设置下次 FILLET 的半径，或更改一条圆角弧的半径",
+  "powerEditWhen::Type a radius for the next FILLET, or pick a rounding made with FILLET to change its radius.": "输入下次 FILLET 的半径，或选择用 FILLET 创建的圆角以更改其半径。"
 }

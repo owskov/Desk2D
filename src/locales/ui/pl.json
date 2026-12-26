@@ -10963,5 +10963,11 @@
   "prompt.ellipse.endAngle": "Określ kąt końcowy:",
   "ELLIPSE: Arc is already on. Click the center, or type E to start from an axis end.": "ELLIPSE: Łuk jest już włączony. Kliknij środek lub wpisz E, aby zacząć od końca osi.",
   "ELLIPSE: The end angle must differ from the start angle.": "ELLIPSE: Kąt końcowy musi różnić się od kąta początkowego.",
-  "ELLIPSE: Axis endpoint cleared.": "ELLIPSE: Usunięto koniec osi."
+  "ELLIPSE: Axis endpoint cleared.": "ELLIPSE: Usunięto koniec osi.",
+  "prompt.filletrad.typeOrPick": "Wpisz promień dla kolejnych FILLET <{v0}> lub wybierz łuk zaokrąglenia, aby zmienić jego promień:",
+  "cmd.history::FILLETRAD: The next FILLET uses radius {radius}. No arc was changed.": "FILLETRAD: Kolejne FILLET używają promienia {radius}. Żaden łuk nie został zmieniony.",
+  "cmd.history::FILLETRAD: The picked arc now has radius {radius} (was {old}). The next FILLET still uses {next}.": "FILLETRAD: Wybrany łuk ma teraz promień {radius} (było {old}). Kolejne FILLET nadal używają {next}.",
+  "cmd.history::FILLETRAD: Type a radius (0 or more) for the next FILLET, or pick a fillet arc.": "FILLETRAD: Wpisz promień (0 lub więcej) dla kolejnych FILLET lub wybierz łuk zaokrąglenia.",
+  "cmdDesc::Set the radius of the next FILLET, or change the radius of one fillet arc": "Ustaw promień kolejnych FILLET lub zmień promień jednego łuku zaokrąglenia",
+  "powerEditWhen::Type a radius for the next FILLET, or pick a rounding made with FILLET to change its radius.": "Wpisz promień dla kolejnych FILLET lub wybierz zaokrąglenie wykonane przez FILLET, aby zmienić jego promień."
 }

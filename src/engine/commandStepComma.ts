@@ -67,7 +67,8 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
       return mode === 'R' ? 'number-only' : 'point';
 
     case 'FILLETRAD':
-      return step === 1 ? 'number-only' : 'point';
+      // Step 0 takes the radius of the next FILLET or a pick; a pick is a click, so a typed 8,5 is a number.
+      return 'number-only';
 
     case 'CHAMFER':
       return mode === 'D1' || mode === 'D2' ? 'number-only' : 'point';

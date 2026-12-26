@@ -10963,5 +10963,11 @@
   "prompt.ellipse.endAngle": "Geef de eindhoek op:",
   "ELLIPSE: Arc is already on. Click the center, or type E to start from an axis end.": "ELLIPSE: Boog staat al aan. Klik op het middelpunt, of typ E om bij een aseinde te beginnen.",
   "ELLIPSE: The end angle must differ from the start angle.": "ELLIPSE: De eindhoek moet verschillen van de beginhoek.",
-  "ELLIPSE: Axis endpoint cleared.": "ELLIPSE: Eindpunt van de as gewist."
+  "ELLIPSE: Axis endpoint cleared.": "ELLIPSE: Eindpunt van de as gewist.",
+  "prompt.filletrad.typeOrPick": "Typ een straal voor de volgende FILLET <{v0}>, of kies een afrondingsboog om de straal ervan te wijzigen:",
+  "cmd.history::FILLETRAD: The next FILLET uses radius {radius}. No arc was changed.": "FILLETRAD: De volgende FILLET gebruiken straal {radius}. Er is geen boog gewijzigd.",
+  "cmd.history::FILLETRAD: The picked arc now has radius {radius} (was {old}). The next FILLET still uses {next}.": "FILLETRAD: De gekozen boog heeft nu straal {radius} (was {old}). De volgende FILLET gebruiken nog steeds {next}.",
+  "cmd.history::FILLETRAD: Type a radius (0 or more) for the next FILLET, or pick a fillet arc.": "FILLETRAD: Typ een straal (0 of meer) voor de volgende FILLET, of kies een afrondingsboog.",
+  "cmdDesc::Set the radius of the next FILLET, or change the radius of one fillet arc": "Straal van de volgende FILLET instellen of de straal van één afrondingsboog wijzigen",
+  "powerEditWhen::Type a radius for the next FILLET, or pick a rounding made with FILLET to change its radius.": "Typ een straal voor de volgende FILLET, of kies een afronding gemaakt met FILLET om de straal te wijzigen."
 }
