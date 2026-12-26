@@ -306,6 +306,17 @@ describe('Floor plan placement', () => {
     expect(pdf).toContain('(4150)');
   });
 
+  it('says where a clicked door really is, and the next @dx,dy is measured from there (vaeg-doer-maal-01 User Test)', () => {
+    const doc = wall(createEmptyFloorPlanSheetMm(), p(0,0), p(4000,0));
+    const click = handleCommandPoint(stamp(), p(997.81,-3.3), doc, 2);
+    expect(click.logs?.join(' ')).toContain('at (997.81, 0.00)');
+    const after = click.docPatch!(doc);
+    const next = handleCommandInput(click.nextState!, '@1500,0', after, null, 2);
+    expect(next.logs?.join(' ')).toContain('at (2497.81, 0.00)');
+    expect((next.docPatch!(after).entities.filter(e => e.type === 'insert') as InsertEntity[]).map(d => d.position))
+      .toEqual([p(997.81,0), p(2497.81,0)]);
+  });
+
   it('a left and a right door (F) keep their hinge on the typed point on a horizontal and a vertical wall', () => {
     for (const [a, b, at] of [[p(0,0), p(4000,0), p(1000,0)], [p(0,0), p(0,4000), p(0,1000)]] as const) {
       const doc = wall(createEmptyFloorPlanSheetMm(), a, b);
