@@ -71,8 +71,24 @@ export function pageHeadersModule(headerRules, pages) {
 }
 
 // The privacy texts: every page language must describe the counting (an element with data-site-count) exactly
-// when the counting is active, and the description must name the ?via= label and ?notrack=1.
-export const SITE_COUNT_MARKER = /<[a-z]+[^>]*\sdata-site-count[\s>=]/;
+// when the counting is active, and the element's own text must name the ?via= label, ?notrack=1 and the restore
+// copy Cloudflare keeps of the database (D1 Time Travel, decision a) of 26/12).
+export const SITE_COUNT_MARKER = /<([a-z]+)[^>]*\sdata-site-count[\s>=]/;
+export const SITE_COUNT_TEXT_NEEDS = ['?via=', '?notrack=1', 'Cloudflare'];
+// The HTML of the first data-site-count element, up to its own closing tag (same-name tags nested inside count).
+export function siteCountElement(html) {
+  const m = SITE_COUNT_MARKER.exec(html);
+  if (!m) return null;
+  const tag = m[1];
+  const re = new RegExp(`<(/?)${tag}\\b[^>]*>`, 'gi');
+  re.lastIndex = m.index;
+  let depth = 0;
+  for (let t = re.exec(html); t; t = re.exec(html)) {
+    depth += t[1] ? -1 : 1;
+    if (depth === 0) return html.slice(m.index, re.lastIndex);
+  }
+  return html.slice(m.index);
+}
 export function textProblems(pageHtmlByPath, active) {
   const problems = [];
   for (const [p, html] of Object.entries(pageHtmlByPath)) {
@@ -80,9 +96,10 @@ export function textProblems(pageHtmlByPath, active) {
     if (active && !has) problems.push(`${p}: the privacy text does not describe the cookie-free counting (data-site-count), but functions/_middleware.js counts`);
     if (!active && has) problems.push(`${p}: the privacy text describes cookie-free counting (data-site-count), but nothing counts (no functions/_middleware.js)`);
     if (active && has) {
-      const block = html.slice(html.search(SITE_COUNT_MARKER));
-      if (!block.includes('?via=')) problems.push(`${p}: the counting text must name the ?via= label`);
-      if (!block.includes('?notrack=1')) problems.push(`${p}: the counting text must say that ?notrack=1 is not counted`);
+      const block = siteCountElement(html).replace(/<[^>]+>/g, ' ');
+      for (const need of SITE_COUNT_TEXT_NEEDS) {
+        if (!block.includes(need)) problems.push(`${p}: the counting text (data-site-count) must mention ${need}`);
+      }
     }
   }
   return problems;

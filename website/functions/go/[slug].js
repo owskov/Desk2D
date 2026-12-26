@@ -36,8 +36,10 @@ export function campaignLocation(rawSlug, requestUrl, targets = CAMPAIGN_TARGETS
   const slug = String(rawSlug).trim().toLowerCase();
   let notrack = false;
   try { notrack = hasNoTrack(new URL(requestUrl).searchParams); } catch { notrack = false; }
-  // The test probe (#60) and links straight into the app get no label: neither is counted as a page here.
-  if (slug.startsWith('yt-test-probe') || dest.startsWith('/app/')) return notrack ? `${dest}?notrack=1` : dest;
+  // The test probe (#60) always lands with ?notrack=1, so a check never adds to the counts.
+  if (slug.startsWith('yt-test-probe')) return `${dest}?notrack=1`;
+  // Links straight into the app get no label: the app is not counted here.
+  if (dest.startsWith('/app/')) return notrack ? `${dest}?notrack=1` : dest;
   return `${dest}?via=${goSource(slug)}${notrack ? '&notrack=1' : ''}`;
 }
 
@@ -45,8 +47,10 @@ function handleRedirect(context, targets = CAMPAIGN_TARGETS) {
   const dest = campaignLocation(context?.params?.slug, context?.request?.url, targets);
   const headers = baseHeaders();
   if (!dest) {
-    // Unknown campaign links still land on the home page instead of a dead end.
-    headers.set('Location', '/');
+    // Unknown campaign links still land on the home page instead of a dead end (keeping ?notrack=1).
+    let notrack = false;
+    try { notrack = hasNoTrack(new URL(context?.request?.url).searchParams); } catch { notrack = false; }
+    headers.set('Location', notrack ? '/?notrack=1' : '/');
     return new Response(null, { status: 302, headers });
   }
   headers.set('Location', dest);

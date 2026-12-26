@@ -155,11 +155,14 @@ try {
     const dropPanel = (text) => { const j = JSON.parse(text); delete j.s6.privacySiteCount; return JSON.stringify(j, null, 2); };
     const dropIntro = (text) => { const j = JSON.parse(text); for (const q of j.faq) q.answer = q.answer.replace(/<p data-site-count>[\s\S]*?<\/p>/, ''); return JSON.stringify(j, null, 2); };
     const noVia = (text) => text.replaceAll('?via=youtube', 'a label');
+    // Only the counting text itself counts: the restore-copy note must be inside the data-site-count paragraph
+    const noRestoreNote = (text) => { const j = JSON.parse(text); for (const q of j.faq) q.answer = q.answer.replace(/(<p data-site-count>[\s\S]*?)Cloudflare([\s\S]*?<\/p>)/, '$1Our host$2').replace(/(<p data-site-count>[\s\S]*?)Cloudflare/, '$1Our host'); return JSON.stringify(j, null, 2); };
     const cases = [
       ['counting without a text on the English cookie policy', () => { fs.writeFileSync(enLocale, dropCookiePage(origEn)); fs.writeFileSync(daLocale, dropCookiePage(origDa)); }, '/cookies/: the privacy text does not describe'],
       ['counting without a text in the Danish privacy panel', () => { fs.writeFileSync(enLocale, dropPanel(origEn)); fs.writeFileSync(daLocale, dropPanel(origDa)); }, '/da/: the privacy text does not describe'],
       [`counting without a text on /${INTRO_LANGUAGES[0].path}/`, () => fs.writeFileSync(intro, dropIntro(origIntro)), `/${INTRO_LANGUAGES[0].path}/: the privacy text does not describe`],
-      ['counting text that no longer names ?via=', () => { fs.writeFileSync(enLocale, noVia(origEn)); fs.writeFileSync(daLocale, noVia(origDa)); }, 'must name the ?via= label'],
+      ['counting text that no longer names ?via=', () => { fs.writeFileSync(enLocale, noVia(origEn)); fs.writeFileSync(daLocale, noVia(origDa)); }, 'must mention ?via='],
+      [`counting text on /${INTRO_LANGUAGES[0].path}/ without the restore copy`, () => fs.writeFileSync(intro, noRestoreNote(origIntro)), `/${INTRO_LANGUAGES[0].path}/: the counting text (data-site-count) must mention Cloudflare`],
       ['text about counting, but no counting', () => fs.rmSync(mw), 'but nothing counts'],
       ['a Functions folder missing from _routes.json', () => { fs.mkdirSync(path.join(work, 'functions', 'extra'), { recursive: true }); fs.writeFileSync(path.join(work, 'functions', 'extra', 'index.js'), 'export const onRequest = () => new Response("x");\n'); }, 'functions/extra is not routed'],
     ];

@@ -464,6 +464,8 @@ if (['/assets/', '/media/', '/fonts/', '/da/', ...INTRO_LANGUAGES.map((l) => `/$
 const configuredStartUrl = get(config, 'demo.startUrl') || '';
 if (configuredStartUrl && configuredStartUrl !== '/start/') fail('site.config.json: "demo.startUrl" must be "/start/" (functions/start/index.js) or empty');
 const startUrl = demoUrl ? configuredStartUrl : '';
+// functions/start/index.js always sends visitors to /app/, so /start/ only fits that app address.
+if (startUrl && demoUrl !== '/app/') fail(`site.config.json: "demo.startUrl" needs demo.url "/app/" (functions/start/index.js redirects there), got "${demoUrl}"`);
 if (demoUrl) config.demo.displayUrl = `${new URL(config.siteUrl).host}${demoUrl.replace(/\/$/, '')}`;
 
 const generatedSource = demoUrl ? `${demoUrl}source/` : '';

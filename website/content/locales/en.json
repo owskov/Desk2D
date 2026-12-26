@@ -506,7 +506,7 @@
       "Detailed statistics with a 30-minute session cookie (page language, screen size, referring site and clicks) only run if you accept analytics. The country is server-derived without storing your IP address.",
       "You can review details or change your consent choice anytime in our Cookie Policy."
     ],
-    "privacySiteCount": "Counts daily totals of page views, clicks on Launch App, Download and our Bilibili link, and a rough source (YouTube, Bilibili, Facebook, Google, other or direct) on the server, without cookies, IDs, IP addresses or a script. Robots are counted separately. Links from our videos and posts carry a label such as ?via=youtube. Pages opened with ?notrack=1 are not counted.",
+    "privacySiteCount": "Counts daily totals of page views, clicks on Launch App, Download and our Bilibili link, and a rough source (YouTube, Bilibili, Facebook, Google, other or direct) on the server, without cookies, IDs, IP addresses or a script. Robots are counted separately. Links from our videos and posts carry a label such as ?via=youtube. Pages opened with ?notrack=1 are not counted. Cloudflare keeps a 7-day restore copy of the database, which could show roughly when a total changed, never who visited.",
     "privacyAppTitle": "The Desk2D app",
     "privacyApp": [
       "Opens, edits and exports drawings locally. Optional AI tools can share data with your provider. You can also choose to attach files to feedback.",
@@ -874,7 +874,8 @@
     "siteCountItems": [
       "Without asking for consent, our server counts per day how many times each page of the website is opened, clicks on Launch App and on downloads, clicks on the link to our Bilibili channel, visits through the link on our Bilibili profile, and a rough source: YouTube, Bilibili, Facebook, Google, other or direct. Robots are counted separately.",
       "The server works out the source from the address of the page you came from and throws that address away at once. Links in our videos and posts add a short label to the address: ?via=youtube, bilibili, facebook or other. It only names the channel, never you.",
-      "Nothing is stored in or read from your browser for this: no cookie, no local storage and no script. A click is counted when the link passes our server on its way to the app or the file. We do not keep your IP address, an ID, browser details, the full address you came from or the time of your visit, only separate totals per day: one per page, one per kind of click and one per source.",
+      "Nothing is stored in or read from your browser for this: no cookie, no local storage and no script. A click is counted when the link passes our server on its way to the app or the file. We do not keep your IP address, an ID, browser details or the full address you came from. We only keep the day's totals, not the time of your visit: one total per page, one per kind of click and one per source.",
+      "Cloudflare, which runs the database, automatically keeps a restore copy for 7 days. In principle it could show roughly when a total changed, but not who visited the page. We only use it to recover the database after a fault.",
       "Add ?notrack=1 to the address, for example desk2d.com/?notrack=1, and neither that page nor clicks on it are counted."
     ],
     "tableHeading": "Cookies & browser storage used on desk2d.com",

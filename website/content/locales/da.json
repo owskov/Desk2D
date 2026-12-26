@@ -506,7 +506,7 @@
       "Mere detaljeret statistik med en sessionscookie på 30 minutter (sidens sprog, skærmstørrelse, henvisende side og klik) kører kun, hvis du accepterer statistik. Landet udledes af serveren uden at gemme din IP-adresse.",
       "Du kan læse detaljerne eller ændre dit samtykke når som helst i vores cookiepolitik."
     ],
-    "privacySiteCount": "Tæller daglige totaler for sidevisninger, klik på Start app, Download og vores Bilibili-link og en grov kilde (YouTube, Bilibili, Facebook, Google, andet eller direkte) på serveren, uden cookies, id, IP-adresse eller script. Robotter tælles for sig. Links fra vores film og opslag har et mærke som ?via=youtube. Sider, der åbnes med ?notrack=1, tælles ikke.",
+    "privacySiteCount": "Tæller daglige totaler for sidevisninger, klik på Start app, Download og vores Bilibili-link og en grov kilde (YouTube, Bilibili, Facebook, Google, andet eller direkte) på serveren, uden cookies, id, IP-adresse eller script. Robotter tælles for sig. Links fra vores film og opslag har et mærke som ?via=youtube. Sider, der åbnes med ?notrack=1, tælles ikke. Cloudflare beholder en gendannelseskopi af databasen i 7 dage, som kan vise omtrent hvornår et tal ændrede sig, aldrig hvem der besøgte siden.",
     "privacyAppTitle": "Desk2D-programmet",
     "privacyApp": [
       "Åbner, redigerer og eksporterer tegninger lokalt. Valgfri AI-værktøjer kan dele data med din udbyder. Du kan også vælge at vedhæfte filer til feedback.",
@@ -874,7 +874,8 @@
     "siteCountItems": [
       "Uden at spørge om samtykke tæller vores server pr. dag, hvor mange gange hver side på hjemmesiden åbnes, klik på Start app og på download, klik på linket til vores Bilibili-kanal, besøg via linket på vores Bilibili-profil og en grov kilde: YouTube, Bilibili, Facebook, Google, andet eller direkte. Robotter tælles for sig.",
       "Serveren regner kilden ud fra adressen på den side, du kom fra, og smider adressen væk med det samme. Links i vores film og opslag har et kort mærke i adressen: ?via=youtube, bilibili, facebook eller other (andet). Det siger kun, hvilken kanal du kom fra, aldrig hvem du er.",
-      "Intet gemmes i eller læses fra din browser til det her: ingen cookie, intet lokalt lager og intet script. Et klik tælles, når linket går forbi vores server på vej til appen eller filen. Vi gemmer ikke din IP-adresse, et id, oplysninger om din browser, den fulde adresse, du kom fra, eller tidspunktet for dit besøg, kun hver sin total pr. dag: én pr. side, én pr. slags klik og én pr. kilde.",
+      "Intet gemmes i eller læses fra din browser til det her: ingen cookie, intet lokalt lager og intet script. Et klik tælles, når linket går forbi vores server på vej til appen eller filen. Vi gemmer ikke din IP-adresse, et id, oplysninger om din browser eller den fulde adresse, du kom fra. Vi gemmer kun dagens samlede tal, ikke tidspunktet for dit besøg: én total pr. side, én pr. slags klik og én pr. kilde.",
+      "Cloudflare, der driver databasen, beholder automatisk en gendannelseskopi i 7 dage. Den kan i princippet vise, omtrent hvornår et samlet tal ændrede sig, men ikke hvem der besøgte siden. Vi bruger den kun til at redde databasen efter en fejl.",
       "Skriv ?notrack=1 bag adressen, fx desk2d.com/da/?notrack=1, så tælles hverken siden eller klik på den."
     ],
     "tableHeading": "Cookies & lokal lagring på desk2d.com",

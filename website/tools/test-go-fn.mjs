@@ -123,13 +123,16 @@ assert.equal(resolveCampaignTarget('yt-test-probe-da'), '/da/');
     'ext-reddit-cad': 'other', 'linkedin': 'other', 'github': 'other' })) {
     assert.equal(new URLSearchParams(call(slug).headers.get('Location').split('?')[1]).get('via'), via, `${slug} is ${via}`);
   }
-  // The test probe (#60) and links straight into the app carry no label
-  assert.equal(call('yt-test-probe').headers.get('Location'), '/');
+  // The test probe (#60) carries no label and always lands with ?notrack=1, so checks are never counted;
+  // links straight into the app carry no label
+  assert.equal(call('yt-test-probe').headers.get('Location'), '/?notrack=1');
+  assert.equal(call('yt-test-probe-da').headers.get('Location'), '/da/?notrack=1');
   assert.equal(call('yt-app').headers.get('Location'), '/app/');
   // ?notrack=1 is passed on, so the landing page is not counted either
   assert.equal(call('yt-tour', 'GET', '?notrack=1').headers.get('Location'), '/?via=youtube&notrack=1');
   assert.equal(call('yt-app', 'GET', '?notrack').headers.get('Location'), '/app/?notrack=1');
-  assert.equal(call('nope', 'GET', '?notrack=1').headers.get('Location'), '/');
+  assert.equal(call('nope', 'GET', '?notrack=1').headers.get('Location'), '/?notrack=1', 'an unknown slug keeps notrack');
+  assert.equal(call('nope').headers.get('Location'), '/');
 }
 
 // 9) Other methods are refused

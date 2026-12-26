@@ -19,6 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { processesUsingProfile, stopPids, waitForDevToolsEndpoint } from './devtools-endpoint.mjs';
 import { INTRO_LANGUAGES } from './intro-languages.mjs';
+import { SITE_COUNT_TEXT_NEEDS } from './site-count-build.mjs';
 
 if (typeof WebSocket === 'undefined') {
   console.error(`✖ check-privacy needs Node 22 or newer (built-in WebSocket); this is Node ${process.versions.node}`);
@@ -189,7 +190,7 @@ const siteCountText = () => evaluate(`(() => {
 })()`);
 const expectSiteCountText = async (label) => {
   const text = await siteCountText();
-  const ok = COUNTING ? Boolean(text && text.includes('?via=') && text.includes('?notrack=1')) : text === null;
+  const ok = COUNTING ? Boolean(text && SITE_COUNT_TEXT_NEEDS.every((need) => text.includes(need))) : text === null;
   report(`${label}: privacy text ${COUNTING ? 'describes' : 'does not claim'} the cookie-free counting`, ok, text ? text.slice(0, 90) : 'no data-site-count text');
 };
 const failures = [];

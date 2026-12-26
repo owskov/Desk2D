@@ -3,13 +3,14 @@
 // Each request is reduced on the spot to a few fixed words: the page, a coarse source, or the kind of click.
 // The rest is never kept: no IP address, no ID, no browser details, no full referring address and no time
 // finer than the UTC day. Nothing is stored in or read from the visitor's browser, and the page gets no script
-// for this. Totals are kept per day in Cloudflare D1 (binding VISITS_DB). A failure here never changes or
+// for this. Totals are kept per day in Cloudflare D1 (binding VISITS_DB). D1 always keeps a restore copy
+// (Time Travel: 7 days on the Workers Free plan, 30 on Paid) that could show roughly when a total changed, never
+// who visited; the privacy texts say so and it is only used to recover the database. A failure here never changes or
 // delays the response: the caller hands recordCounts() to waitUntil() after the page has been answered.
 //
 // The privacy texts on every language page describe exactly this (data-site-count). build.mjs and
 // tools/test-audit.mjs fail when the texts and this counting get out of step.
 
-export const SITE_COUNT_ENABLED = true;
 
 // Coarse sources. A referring address is turned into one of these words and then discarded.
 export const SOURCES = Object.freeze(['youtube', 'bilibili', 'facebook', 'google', 'other', 'direct']);
@@ -49,7 +50,8 @@ function hostSource(host) {
   if (/(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be)$/.test(host)) return 'youtube';
   if (/(^|\.)(bilibili\.com|b23\.tv)$/.test(host)) return 'bilibili';
   if (/(^|\.)(facebook\.com|fb\.com|fb\.me|messenger\.com)$/.test(host)) return 'facebook';
-  if (/(^|\.)google\.[a-z]{2,3}(\.[a-z]{2})?$/.test(host)) return 'google';
+  // Google search only (www.google.com, google.de, …); Gmail, Docs and other Google sites are "other".
+  if (/^(www\.)?google\.[a-z]{2,3}(\.[a-z]{2})?$/.test(host)) return 'google';
   return 'other';
 }
 
@@ -61,7 +63,7 @@ export function readReferrer(request, ownHost) {
   if (!raw) return { kind: 'none' };
   let u;
   try { u = new URL(raw); } catch { return { kind: 'external', source: 'other' }; }
-  if (u.protocol === 'android-app:') return { kind: 'external', source: /^com\.google\./.test(u.hostname) ? 'google' : 'other' };
+  if (u.protocol === 'android-app:') return { kind: 'external', source: u.hostname === 'com.google.android.googlequicksearchbox' ? 'google' : 'other' };
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return { kind: 'external', source: 'other' };
   const host = u.hostname.toLowerCase();
   if (OWN_HOSTS.has(host) || host === ownHost) {
@@ -92,10 +94,16 @@ export function isPrefetch(request) {
 }
 
 // A page or link opened in the browser window is a document request. fetch(), images and frames are not.
-// (Download links are left out of this check: browsers label a download in different ways.)
 export function isNotDocument(request) {
   const dest = request.headers.get('Sec-Fetch-Dest');
   return Boolean(dest) && dest !== 'document';
+}
+
+// Browsers label a download as "document" or "empty" (or send nothing). An image, script, frame or media
+// request pointing at /dl/ from another site is not a download click.
+export function isNotDownload(request) {
+  const dest = request.headers.get('Sec-Fetch-Dest');
+  return Boolean(dest) && dest !== 'document' && dest !== 'empty';
 }
 
 function clickSource(ref) {
@@ -144,7 +152,7 @@ export function countsFor(request, response) {
   if (!dl && isNotDocument(request)) return [];
   if (dl) {
     const target = dl[1].toLowerCase();
-    if (status !== 302 || !COUNTED_DOWNLOADS.includes(target)) return [];
+    if (status !== 302 || !COUNTED_DOWNLOADS.includes(target) || isNotDownload(request)) return [];
     if (bot) return [['bot', 'dl']];
     return [['dl', target], ['dlsrc', clickSource(ref)]];
   }
