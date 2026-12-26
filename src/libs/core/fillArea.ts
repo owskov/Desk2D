@@ -128,7 +128,8 @@ export function matchLoopsToSources(doc: CadDocument, loops: readonly Point2D[][
 function isSuperHatchItem(e: CadEntity, doc: CadDocument): boolean {
   if (e.type !== 'insert' || !e.groupId) return false;
   const g = doc.groups?.[e.groupId];
-  return Boolean(g && typeof g.name === 'string' && g.name.startsWith('SUPERHATCH_'));
+  // A renamed or copied SuperHatch keeps its description (gruppe-navn-01).
+  return Boolean(g && ((typeof g.name === 'string' && g.name.startsWith('SUPERHATCH_')) || g.description?.startsWith('SuperHatch:')));
 }
 
 const boundaryViewCache = new WeakMap<CadDocument, CadDocument>();

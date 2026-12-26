@@ -251,6 +251,32 @@ export function groupMemberIds(doc: CadDocument, gid: string): string[] {
 
 // A copied group (COPY, MIRROR, ARRAY, paste) gets a fresh id where the copy is made. Remember which group it copies,
 // so the drawing can give it the next free name of that group when the copy is kept.
+const copiedFrom = new Map<string, string>();
+const COPIED_KEEP = 20000;
+
+/** Note that group `copy` is a copy of group `original`. */
+export function noteCopiedGroup(copy: string, original: string): void {
+  if (copiedFrom.size >= COPIED_KEEP) copiedFrom.clear();
+  copiedFrom.set(copy, original);
+}
+
+const blockGroupCache = new WeakMap<object, Set<string>>();
+/** The groups the objects of the block definitions belong to, and the groups those copy. */
+function blockGroupIds(blocks: CadDocument['blocks'] | undefined): Set<string> {
+  if (!blocks) return new Set();
+  let ids = blockGroupCache.get(blocks);
+  if (!ids) {
+    ids = new Set();
+    for (const def of Object.values(blocks)) {
+      for (const e of def.entities ?? []) {
+        // The definition may hold a copy of the group: keep the group it copies too.
+        for (let g = e.groupId, hops = 0; g && !ids.has(g) && hops < 16; g = copiedFrom.get(g), hops++) ids.add(g);
+      }
+    }
+    blockGroupCache.set(blocks, ids);
+  }
+  return ids;
+}
 
 /** What `tidyGroups` changed: groups removed because one object or none was left (their names). */
 export interface GroupTidy {
@@ -260,21 +286,23 @@ export interface GroupTidy {
 
 /**
  * After an edit: a group that lost objects and has one or none left is removed (its last object keeps everything
- * else). Details of groups without objects are dropped. A group from before the edit keeps its name.
+ * else). A group that is new in the drawing gets a name: without details, the next free name of the group it copies
+ * or else the next number with `word`; with a name another group has, the next free name. Details of groups without
+ * objects are dropped. A group from before the edit keeps its name, also when it has none.
  */
-export function tidyGroups(prev: CadDocument, next: CadDocument): GroupTidy {
+export function tidyGroups(prev: CadDocument, next: CadDocument, word = 'Group'): GroupTidy {
   const counts = groupMemberCounts(next);
   const info = next.groups ?? {};
   const infoIds = Object.keys(info);
   if (!counts.size && !infoIds.length) return { doc: next, dissolved: [] };
   const before = groupMemberCounts(prev);
   const dissolve = new Set<string>();
-  // A copy of one object of a group is an ordinary object, said nowhere.
+  // A copy of one object of a group (or a group whose copy kept one object) is an ordinary object, said nowhere.
   const quiet = new Set<string>();
   for (const [gid, n] of counts) {
     if (n > 1) continue;
     if ((before.get(gid) ?? 0) > n) dissolve.add(gid);
-    else if (!before.has(gid) && !hasOwn(info, gid)) {
+    else if (!before.has(gid) && (copiedFrom.has(gid) || !hasOwn(info, gid))) {
       dissolve.add(gid);
       quiet.add(gid);
     }
@@ -282,11 +310,10 @@ export function tidyGroups(prev: CadDocument, next: CadDocument): GroupTidy {
   const groups: Record<string, GroupInfo> = {};
   let changed = false;
   const dissolved: string[] = [];
-  // A group whose objects went into a block definition (BLOCK) keeps its details.
-  const inBlocks = new Set<string>();
-  for (const def of Object.values(next.blocks ?? {})) for (const e of def.entities ?? []) if (e.groupId) inBlocks.add(e.groupId);
+  // A group whose objects went into a block definition (BLOCK) keeps its details, so an exploded copy gets its name.
+  const usedInBlocks = (gid: string) => blockGroupIds(next.blocks).has(gid);
   for (const gid of infoIds) {
-    if (!counts.has(gid) && !dissolve.has(gid) && inBlocks.has(gid)) {
+    if (!counts.has(gid) && !dissolve.has(gid) && usedInBlocks(gid)) {
       groups[gid] = info[gid];
       continue;
     }
@@ -296,6 +323,44 @@ export function tidyGroups(prev: CadDocument, next: CadDocument): GroupTidy {
       continue;
     }
     groups[gid] = info[gid];
+  }
+  // Groups that are new in this edit and need a name, in drawing order.
+  const fresh = [...counts.keys()].filter((gid) => !dissolve.has(gid) && !before.has(gid));
+  if (fresh.length) {
+    const doc: CadDocument = { ...next, groups };
+    const freshSet = new Set(fresh);
+    const used = new Set<string>();
+    for (const gid of counts.keys()) {
+      if (dissolve.has(gid) || freshSet.has(gid)) continue;
+      const n = groupName(doc, gid);
+      if (n) used.add(nameKey(n));
+    }
+    for (const gid of fresh) {
+      const own: GroupInfo | undefined = hasOwn(groups, gid) ? groups[gid] : undefined;
+      if (own && (own.unnamed || !own.name || own.name.startsWith('*'))) continue;
+      let source: GroupInfo | undefined = own;
+      if (!source) {
+        // Follow the copies back (a block made of a group, exploded again) to the first group with details.
+        for (let from = copiedFrom.get(gid), hops = 0; from && !source && hops < 16; from = copiedFrom.get(from), hops++) {
+          source = hasOwn(info, from) ? info[from] : hasOwn(prev.groups, from) ? prev.groups![from] : undefined;
+        }
+        if (source) {
+          const { members: _members, ...copy } = source;
+          source = copy;
+        }
+      }
+      if (source && (source.unnamed || !source.name || source.name.startsWith('*'))) {
+        groups[gid] = { ...source };
+        changed = true;
+        continue;
+      }
+      const name = source ? nextFreeGroupName(source.name, used) : nextNumberedGroupName({ ...doc, groups }, word);
+      used.add(nameKey(name));
+      if (!own || own.name !== name) {
+        groups[gid] = { ...(source ?? {}), name };
+        changed = true;
+      }
+    }
   }
   if (!dissolve.size) return { doc: changed ? { ...next, groups } : next, dissolved };
   const strip = (list: readonly CadEntity[]): CadEntity[] | null => {
@@ -314,4 +379,34 @@ export function tidyGroups(prev: CadDocument, next: CadDocument): GroupTidy {
       })
     : next.layouts;
   return { doc: { ...next, entities, layouts, groups }, dissolved };
+}
+
+/** The details of the groups of `entities`, for a clipboard copy (without the order of objects, which a copy changes). */
+export function groupInfoOf(doc: CadDocument, entities: readonly CadEntity[]): Record<string, GroupInfo> | undefined {
+  let out: Record<string, GroupInfo> | undefined;
+  for (const e of entities) {
+    const gid = e.groupId;
+    if (!gid || out?.[gid] || !hasOwn(doc.groups, gid)) continue;
+    const { members: _members, ...info } = doc.groups![gid];
+    (out ??= {})[gid] = info;
+  }
+  return out;
+}
+
+/** The groups pasted objects got (new group id → details of the group they copy), so they keep their names. */
+export function pastedGroupInfo(
+  sources: readonly CadEntity[],
+  pasted: readonly CadEntity[],
+  idMap: ReadonlyMap<string, string>,
+  info: Readonly<Record<string, GroupInfo>> | undefined,
+): Record<string, GroupInfo> {
+  const out: Record<string, GroupInfo> = {};
+  if (!info) return out;
+  const byId = new Map(pasted.map((e) => [e.id, e]));
+  for (const src of sources) {
+    const from = src.groupId;
+    const to = byId.get(idMap.get(src.id) ?? '')?.groupId;
+    if (from && to && !out[to] && Object.prototype.hasOwnProperty.call(info, from)) out[to] = { ...info[from] };
+  }
+  return out;
 }
