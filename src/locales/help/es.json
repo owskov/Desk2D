@@ -94,7 +94,10 @@
         "El guardado en DWG utiliza el formato R2000. En la app de escritorio de Windows, Guardar como puede generar una copia verificada 2018 mediante una consola CAD Core instalada (accoreconsole.exe). Conserva el archivo .f2d para mantener los datos editables de Desk2D.",
         "AIIMPORT conserva las capas de Adobe Illustrator (Cut, Engrave, Score…), reconoce arcos circulares y círculos suaves para corte láser y admite tanto archivos .ai CS+ compatibles con PDF como archivos PostScript heredados. En Illustrator, mantén activada la opción «Crear archivo compatible con PDF» al guardar.",
         "Usa Illustrator → Estudio láser (Herramientas → Illustrator → Láser o AILASER) para convertir automáticamente archivos .ai complejos en archivos DXF/SVG 100 % listos para corte láser (cierre automático de brechas, desvío de detalles internos abiertos a SCORE, fusión de cortes solapados, puentes de plantilla en islas flotantes y ajuste de arcos suaves).",
-        "Usa TEMPLATE (DWT) para guardar las capas de tu empresa, estilos de texto, estilos de cota y cajetines como una plantilla reutilizable."
+        "Usa TEMPLATE (DWT) para guardar las capas de tu empresa, estilos de texto, estilos de cota y cajetines como una plantilla reutilizable.",
+        "Si elige otro dibujo inicial en Inicio → Bienvenida y hace clic en Guardar ajustes, la barra de resultados ofrece Nuevo dibujo ahora. Se abre en una pestaña nueva; el dibujo que tiene abierto queda como está, también con trabajo sin guardar.",
+        "Para un archivo láser de una pieza, use Salida › Piezas, láser y anidado › Archivo láser (DXF). Si el archivo también llevaría cotas o las hojas con el texto que tienen, pregunta primero: Dejarlos fuera (también Intro) da un archivo solo con la pieza, Conservarlos lo guarda todo. Su dibujo se queda como está. Después de Exportar DXF, la barra de resultados dice lo mismo y ofrece Guardar sin ellos.",
+        "La primera vez, Configuración rápida tiene elegido En blanco métrico (mm), así que empieza en una hoja vacía. El plano de ejemplo está a un clic en Dibujos de ejemplo: Plano arquitectónico de planta (mm). Un dibujo inicial que haya elegido antes se queda como está."
       ]
     },
     "navigation-zoom-pan": {
@@ -127,7 +130,8 @@
       ],
       "tips": [
         "En planos muy grandes en milímetros (de cientos de metros de ancho), Zoom extensión reduce automáticamente la escala hasta 0.00001x para que toda la planta quepa siempre en pantalla.",
-        "Usa VIEW para guardar y restaurar vistas con nombre dentro de un dibujo."
+        "Usa VIEW para guardar y restaurar vistas con nombre dentro de un dibujo.",
+        "Si un objeto que acaba de dibujar es mayor que la vista, la barra de resultados bajo el dibujo ofrece «Mostrar todo el objeto» las primeras veces. La vista nunca se mueve sola mientras usted dibuja."
       ]
     },
     "selection-modes": {
@@ -673,7 +677,8 @@
         "Archivo › Exportar todo como PDF… (EXPORTALLPDF) exporta todos los dibujos abiertos: cada hoja configurada conserva siempre su tamaño y orientación de papel, mientras que el papel predeterminado se aplica solo a dibujos sin hojas. Si solo se selecciona un dibujo, el archivo toma por defecto su nombre.",
         "En una hoja, la barra superior indica que está dibujando en la hoja, y la barra de estado muestra el cursor en mm sobre el papel y el número de objetos de la hoja. Haga clic en cualquier objeto de la hoja (texto, línea, círculo, nube, bloque) para seleccionarlo, y mantenga pulsada Shift y haga clic para añadir o quitar uno. Supr o ERASE lo borra solo de la hoja, Ctrl+Z lo recupera, un doble clic edita un texto o un campo de bloque, y LIST y Propiedades lo muestran. El modelo nunca cambia desde la hoja; edítelo en la pestaña Modelo.",
         "También puede escribir y dibujar directamente en una hoja: LINE, PLINE, RECTANG, CIRCLE, TEXT, MTEXT, REVCLOUD e INSERT trabajan en mm sobre el papel, con vista previa y referencia a objetos, y el texto empieza con 3,5 mm de altura. Úselo para una nota de revisión, una nube de revisión o un sello. Una nota en la parte inferior del papel mantiene el cajetín de Desk2D. Las cotas, los sombreados, las tablas y TRIM o EXTEND se quedan en la pestaña Modelo; el mensaje tiene un botón que le lleva allí.",
-        "También puede cambiar lo que hay en una hoja. Arrastre sobre el papel vacío para seleccionar con un recuadro, como en la pestaña Modelo: de izquierda a derecha toma lo que queda dentro por completo, de derecha a izquierda lo que el recuadro toca. MOVE, COPY y ROTATE trabajan sobre la selección, y un pinzamiento de un objeto seleccionado se puede arrastrar, o pulsar y luego pulsar de nuevo en el nuevo sitio. Los objetos de una capa bloqueada se quedan donde están. Para desplazar la hoja, arrastre con el botón central o mantenga pulsada la barra espaciadora y arrastre."
+        "También puede cambiar lo que hay en una hoja. Arrastre sobre el papel vacío para seleccionar con un recuadro, como en la pestaña Modelo: de izquierda a derecha toma lo que queda dentro por completo, de derecha a izquierda lo que el recuadro toca. MOVE, COPY y ROTATE trabajan sobre la selección, y un pinzamiento de un objeto seleccionado se puede arrastrar, o pulsar y luego pulsar de nuevo en el nuevo sitio. Los objetos de una capa bloqueada se quedan donde están. Para desplazar la hoja, arrastre con el botón central o mantenga pulsada la barra espaciadora y arrastre.",
+        "En un dibujo métrico nuevo, Plot empieza en la hoja A más pequeña en la que cabe el dibujo a una escala habitual (1:1, 1:2, 1:5, 1:10 …), y el cajetín muestra esa escala. Una hoja o escala que usted haya elegido nunca se cambia."
       ]
     },
     "sheets-publish-package": {
@@ -1410,7 +1415,9 @@
         "Las líneas que empiezan por ; son comentarios.",
         "Ejemplo: LINE 0,0 200,0 200,100 0,100 C   dibuja un rectángulo cerrado con LINE.",
         "Puedes poner una expresión LISP en una línea, p. ej. (setq r 10) y luego usar !r como entrada.",
-        "-ARRAY (o -AR) pide sus valores uno a uno, como en la línea de comandos: -ARRAY L  R 2 6 1280 456 copia el último objeto en 2 filas y 6 columnas, separadas 1280 y 456. Un comando que en Desk2D solo abre un cuadro de diálogo, como -PLOT, -INSERT o -VIEW, detiene el script en esa línea e indica el motivo."
+        "-ARRAY (o -AR) pide sus valores uno a uno, como en la línea de comandos: -ARRAY L  R 2 6 1280 456 copia el último objeto en 2 filas y 6 columnas, separadas 1280 y 456.",
+        "Los comandos con guion -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE y -GROUP toman sus respuestas en el orden en que pregunta la línea de comandos, en la misma línea o una por línea: -INSERT TITLE 0,0 1 1 0 inserta el bloque TITLE en 0,0. -PLOT escribe un PDF de Model: en el navegador va a Descargas, en el escritorio el cuadro de diálogo Guardar le pregunta dónde. Si falta una respuesta, el script se detiene con la línea, el comando y su pregunta. Un comando que solo abre un cuadro de diálogo, como -TABLE, detiene el script en esa línea e indica el motivo.",
+        "-HATCH P toma el patrón, su escala y su ángulo, y luego el punto dentro del área: -HATCH P ANSI31 2 45 50,50. -MTEXT toma dos esquinas y después cada línea es una línea del texto hasta una línea vacía. IMAGEATTACH y otros comandos que abren un selector de archivos se omiten con un aviso; adjunte el archivo después en la línea de comandos."
       ],
       "tips": [
         "Si un nombre de comando tiene una errata, el error indica el número de línea y sugiere el comando más cercano (CIRCEL → CIRCLE).",

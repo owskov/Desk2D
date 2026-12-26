@@ -94,7 +94,10 @@
         "O salvamento em DWG usa R2000. No aplicativo desktop do Windows, Salvar como pode criar uma cópia 2018 verificada usando um CAD Core Console instalado (accoreconsole.exe). Mantenha o .f2d para dados editáveis do Desk2D.",
         "AIIMPORT preserva camadas do Adobe Illustrator (Cut, Engrave, Score…), reconhece arcos circulares e círculos suaves para corte a laser e oferece suporte a arquivos .ai CS+ compatíveis com PDF e arquivos PostScript legados. No Illustrator, mantenha \"Create PDF Compatible File\" ativado ao salvar.",
         "Use Illustrator → Laser Studio (Ferramentas → Illustrator → Laser ou AILASER) para transformar automaticamente arquivos .ai complexos em arquivos DXF/SVG 100% prontos para corte a laser (fechar lacunas automaticamente, direcionar detalhes internos abertos para SCORE, unir cortes sobrepostos, adicionar pontes de estêncil em ilhas soltas e ajustar arcos suaves).",
-        "Use TEMPLATE (DWT) para salvar camadas, estilos de texto, estilos de cota e carimbos da sua empresa como um modelo reutilizável."
+        "Use TEMPLATE (DWT) para salvar camadas, estilos de texto, estilos de cota e carimbos da sua empresa como um modelo reutilizável.",
+        "Ao escolher outro desenho inicial em Início → Boas-vindas e clicar em Salvar configurações, a barra de resultados oferece Novo desenho agora. Ele abre numa nova aba; o desenho aberto fica como está, também com trabalho não salvo.",
+        "Para um arquivo para laser de uma peça, use Saída › Peças, laser e aninhamento › Arquivo para laser (DXF). Se o arquivo também levaria cotas ou as folhas com o texto que têm, ele pergunta antes: Deixá-los de fora (também Enter) dá um arquivo só com a peça, Mantê-los salva tudo. Seu desenho fica como está. Depois de Exportar DXF, a barra de resultados diz o mesmo e oferece Salvar sem eles.",
+        "Na primeira vez, Configuração rápida tem Em branco métrico (mm) escolhido, então você começa numa folha vazia. A planta de exemplo está a um clique em Desenhos de exemplo: Planta baixa arquitetônica (mm). Um desenho inicial escolhido antes fica como está."
       ]
     },
     "navigation-zoom-pan": {
@@ -128,7 +131,8 @@
       ],
       "tips": [
         "Em layouts muito grandes em milímetros (com centenas de metros de largura), o Zoom extensão reduz automaticamente até 0,00001x de zoom para que toda a planta sempre caiba na tela.",
-        "Use VIEW para salvar e restaurar marcadores nomeados de câmera dentro de um desenho."
+        "Use VIEW para salvar e restaurar marcadores nomeados de câmera dentro de um desenho.",
+        "Se um objeto que acabou de desenhar for maior do que a vista, a barra de resultado sob o desenho oferece «Mostrar o objeto inteiro» nas primeiras vezes. A vista nunca se move sozinha enquanto desenha."
       ]
     },
     "selection-modes": {
@@ -685,7 +689,8 @@
         "Arquivo › Exportar tudo como PDF… (EXPORTALLPDF) exporta todos os desenhos abertos: cada folha configurada mantém sempre seu tamanho e orientação de papel, e o papel padrão vale só para desenhos sem folhas. Quando apenas um desenho está selecionado, o arquivo usa o nome dele.",
         "Numa folha, a barra superior indica que você está desenhando na folha, e a barra de status mostra o cursor em mm no papel e o número de objetos da folha. Clique em qualquer objeto da folha (texto, linha, círculo, nuvem, bloco) para selecioná-lo, mantenha Shift pressionado e clique para adicionar ou remover um. Delete ou ERASE o apaga só da folha, Ctrl+Z o traz de volta, um clique duplo edita um texto ou um campo de bloco, e LIST e Propriedades o mostram. O modelo nunca é alterado a partir da folha; edite-o na guia Modelo.",
         "Também pode escrever e desenhar diretamente numa folha: LINE, PLINE, RECTANG, CIRCLE, TEXT, MTEXT, REVCLOUD e INSERT trabalham em mm no papel, com pré-visualização e snap a objetos, e o texto começa com 3,5 mm de altura. Use-o para uma nota de revisão, uma nuvem de revisão ou um carimbo. Uma nota no fundo do papel mantém o carimbo de Desk2D. Cotas, tramas, tabelas e TRIM ou EXTEND ficam no separador Modelo; a mensagem tem um botão que o leva até lá.",
-        "Também pode alterar o que está numa folha. Arraste sobre o papel vazio para selecionar com uma caixa, como no separador Modelo: da esquerda para a direita apanha o que está totalmente dentro, da direita para a esquerda o que a caixa toca. MOVE, COPY e ROTATE trabalham sobre a seleção, e um grip de um objeto selecionado pode ser arrastado, ou clicado e depois clicado de novo no novo lugar. Os objetos numa camada bloqueada ficam onde estão. Para deslocar a folha, arraste com o botão do meio ou mantenha a barra de espaço pressionada e arraste."
+        "Também pode alterar o que está numa folha. Arraste sobre o papel vazio para selecionar com uma caixa, como no separador Modelo: da esquerda para a direita apanha o que está totalmente dentro, da direita para a esquerda o que a caixa toca. MOVE, COPY e ROTATE trabalham sobre a seleção, e um grip de um objeto selecionado pode ser arrastado, ou clicado e depois clicado de novo no novo lugar. Os objetos numa camada bloqueada ficam onde estão. Para deslocar a folha, arraste com o botão do meio ou mantenha a barra de espaço pressionada e arraste.",
+        "Num desenho métrico novo, o Plot começa na folha A mais pequena em que o desenho cabe numa escala comum (1:1, 1:2, 1:5, 1:10 …), e a legenda mostra essa escala. Uma folha ou escala que escolheu nunca é alterada."
       ]
     },
     "sheets-publish-package": {
@@ -1438,7 +1443,9 @@
         "Linhas iniciadas com ; são comentários.",
         "Exemplo: LINE 0,0 200,0 200,100 0,100 C   desenha um retângulo fechado com LINE.",
         "Você pode colocar uma expressão LISP em uma linha, por exemplo (setq r 10) e depois usar !r como entrada.",
-        "-ARRAY (ou -AR) pede os valores um a um, como na linha de comando: -ARRAY L  R 2 6 1280 456 copia o último objeto em 2 linhas e 6 colunas, a 1280 e 456 de distância. Um comando que no Desk2D só abre uma caixa de diálogo, como -PLOT, -INSERT ou -VIEW, para o script nessa linha e diz o motivo."
+        "-ARRAY (ou -AR) pede os valores um a um, como na linha de comando: -ARRAY L  R 2 6 1280 456 copia o último objeto em 2 linhas e 6 colunas, a 1280 e 456 de distância.",
+        "Os comandos com hífen -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE e -GROUP aceitam as respostas na ordem em que a linha de comando pergunta, na mesma linha ou uma por linha: -INSERT TITLE 0,0 1 1 0 insere o bloco TITLE em 0,0. -PLOT escreve um PDF de Model: no navegador vai para Downloads, no computador a caixa de diálogo Salvar pergunta onde. Se faltar uma resposta, o script para com a linha, o comando e a sua pergunta. Um comando que só abre uma caixa de diálogo, como -TABLE, para o script nessa linha e diz o motivo.",
+        "-HATCH P aceita o padrão, a sua escala e o seu ângulo e depois o ponto dentro da área: -HATCH P ANSI31 2 45 50,50. -MTEXT aceita dois cantos e depois cada linha é uma linha do texto até uma linha vazia. IMAGEATTACH e outros comandos que abrem um seletor de arquivos são ignorados com um aviso; anexe o arquivo depois na linha de comando."
       ],
       "tips": [
         "Se o nome de um comando for digitado errado, o erro indica o número da linha e sugere o comando mais próximo (CIRCEL → CIRCLE).",

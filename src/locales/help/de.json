@@ -94,7 +94,10 @@
         "DWG-Speicherungen verwenden R2000. In der Windows-Desktop-App kann „Speichern unter“ mithilfe einer installierten CAD Core Console (accoreconsole.exe) eine verifizierte 2018-Kopie erstellen. Behalten Sie die .f2d-Datei für bearbeitbare Desk2D-Daten.",
         "AIIMPORT bewahrt Adobe-Illustrator-Ebenen (Cut, Engrave, Score…), erkennt glatte Kreisbögen/Kreise fürs Laserschneiden und unterstützt sowohl PDF-kompatible CS+- als auch ältere PostScript-.ai-Dateien. Lassen Sie in Illustrator beim Speichern „PDF-kompatible Datei erstellen“ aktiviert.",
         "Verwenden Sie Illustrator → Laser Studio (Extras → Illustrator → Laser oder AILASER), um komplexe .ai-Dateien automatisch in 100 % laserschneidfertige DXF/SVG-Dateien umzuwandeln (Lücken automatisch schließen, offene Innendetails auf SCORE legen, doppelte Schnitte zusammenführen, Schablonenstege für schwebende Inseln anfügen und glatte Bögen einpassen).",
-        "Verwenden Sie TEMPLATE (DWT), um Ihre Firmen-Layer, Textstile, Bemaßungsstile und Schriftfelder als wiederverwendbare Vorlage zu speichern."
+        "Verwenden Sie TEMPLATE (DWT), um Ihre Firmen-Layer, Textstile, Bemaßungsstile und Schriftfelder als wiederverwendbare Vorlage zu speichern.",
+        "Wählen Sie unter Start → Willkommen eine andere Startzeichnung und klicken auf Einstellungen speichern, bietet die Ergebnisleiste Jetzt neue Zeichnung an. Sie öffnet einen neuen Tab; die geöffnete Zeichnung bleibt unverändert, auch mit ungespeicherter Arbeit.",
+        "Für eine Laserdatei eines Teils nutzen Sie Ausgabe › Teile, Laser & Verschachtelung › Laserdatei (DXF). Würde die Datei auch Bemaßungen oder die Blätter mit dem Text darauf enthalten, fragt sie zuerst: Weglassen (auch Enter) ergibt eine Datei nur mit dem Teil, Behalten speichert alles. Ihre Zeichnung bleibt, wie sie ist. Nach DXF exportieren sagt die Ergebnisleiste dasselbe und bietet Ohne sie speichern an.",
+        "Beim ersten Mal ist in der Schnelleinrichtung Leer Metrisch (mm) gewählt, so beginnen Sie auf einem leeren Blatt. Der Beispielgrundriss ist einen Klick entfernt unter Beispielzeichnungen: Architektur-Grundriss (mm). Eine Startzeichnung, die Sie vorher gewählt haben, bleibt, wie sie ist."
       ]
     },
     "navigation-zoom-pan": {
@@ -127,7 +130,8 @@
       ],
       "tips": [
         "Bei sehr großen Millimeter-Layouts (hunderte Meter Breite) skaliert „Zoom Grenzen“ automatisch bis auf 0,00001× herunter, sodass der gesamte Hallenplan stets vollständig ins Bild passt.",
-        "Mit VIEW speichern und laden Sie benannte Ansicht-Lesezeichen innerhalb einer Zeichnung."
+        "Mit VIEW speichern und laden Sie benannte Ansicht-Lesezeichen innerhalb einer Zeichnung.",
+        "Ist ein gerade gezeichnetes Objekt größer als die Ansicht, bietet die Ergebnisleiste unter der Zeichnung die ersten Male »Ganzes Objekt anzeigen« an. Die Ansicht bewegt sich beim Zeichnen nie von selbst."
       ]
     },
     "selection-modes": {
@@ -712,7 +716,8 @@
         "Datei › Alle als PDF exportieren… (EXPORTALLPDF) exportiert alle geöffneten Zeichnungen: Jedes eingerichtete Blatt behält immer sein eigenes Papierformat und seine Ausrichtung; das Standardpapier gilt nur für Zeichnungen ohne eigene Blätter. Ist nur eine Zeichnung gewählt, wird ihr eigener Name als Dateiname vorgeschlagen.",
         "Auf einem Blatt zeigt die Leiste oben, dass Sie auf dem Blatt zeichnen, und die Statusleiste zeigt den Cursor in mm auf dem Papier und die Anzahl der Objekte auf dem Blatt. Klicken Sie auf ein beliebiges Objekt des Blatts (Text, Linie, Kreis, Wolke, Block), um es zu wählen, halten Sie Shift gedrückt und klicken Sie, um eines hinzuzufügen oder zu entfernen. Entf oder ERASE löscht es nur vom Blatt, Ctrl+Z holt es zurück, ein Doppelklick bearbeitet einen Text oder ein Blockfeld, und LIST und Eigenschaften zeigen es. Das Modell wird vom Blatt aus nie geändert; bearbeiten Sie es auf der Registerkarte Modell.",
         "Sie können auch direkt auf einem Blatt schreiben und zeichnen: LINE, PLINE, RECTANG, CIRCLE, TEXT, MTEXT, REVCLOUD und INSERT arbeiten in mm auf dem Papier, mit Vorschau und Objektfang, und Text beginnt mit 3,5 mm Höhe. Nutzen Sie das für eine Revisionsnotiz, eine Revisionswolke oder einen Stempel. Eine Notiz unten auf dem Papier lässt das Schriftfeld von Desk2D stehen. Bemaßungen, Schraffuren, Tabellen und TRIM oder EXTEND bleiben auf der Registerkarte Modell; die Meldung hat eine Schaltfläche, die Sie dorthin bringt.",
-        "Sie können auch ändern, was auf einem Blatt liegt. Ziehen Sie auf leerem Papier, um mit einem Rahmen auszuwählen, wie auf der Registerkarte Modell: von links nach rechts nimmt er, was ganz innen liegt, von rechts nach links, was der Rahmen berührt. MOVE, COPY und ROTATE wirken auf die Auswahl, und einen Griff eines ausgewählten Objekts können Sie ziehen oder anklicken und dann an der neuen Stelle erneut klicken. Objekte auf einem gesperrten Layer bleiben, wo sie sind. Um das Blatt zu verschieben, ziehen Sie mit der mittleren Maustaste oder halten die Leertaste gedrückt und ziehen."
+        "Sie können auch ändern, was auf einem Blatt liegt. Ziehen Sie auf leerem Papier, um mit einem Rahmen auszuwählen, wie auf der Registerkarte Modell: von links nach rechts nimmt er, was ganz innen liegt, von rechts nach links, was der Rahmen berührt. MOVE, COPY und ROTATE wirken auf die Auswahl, und einen Griff eines ausgewählten Objekts können Sie ziehen oder anklicken und dann an der neuen Stelle erneut klicken. Objekte auf einem gesperrten Layer bleiben, wo sie sind. Um das Blatt zu verschieben, ziehen Sie mit der mittleren Maustaste oder halten die Leertaste gedrückt und ziehen.",
+        "In einer neuen metrischen Zeichnung beginnt Plot auf dem kleinsten A-Blatt, auf das die Zeichnung in einem üblichen Maßstab passt (1:1, 1:2, 1:5, 1:10 …), und das Schriftfeld zeigt diesen Maßstab. Ein Blatt oder Maßstab, den Sie selbst gewählt haben, wird nie geändert."
       ]
     },
     "sheets-publish-package": {
@@ -1475,7 +1480,9 @@
         "Zeilen, die mit ; beginnen, sind Kommentare.",
         "Beispiel: LINE 0,0 200,0 200,100 0,100 C   zeichnet ein geschlossenes Rechteck mit LINE.",
         "Sie können einen LISP-Ausdruck in eine Zeile setzen, z. B. (setq r 10), und anschließend !r als Eingabe verwenden.",
-        "-ARRAY (oder -AR) fragt seine Werte nacheinander ab, wie in der Befehlszeile: -ARRAY L  R 2 6 1280 456 kopiert das letzte Objekt in 2 Zeilen und 6 Spalten mit 1280 und 456 Abstand. Ein Befehl, der in Desk2D nur einen Dialog öffnet, etwa -PLOT, -INSERT oder -VIEW, hält das Skript in dieser Zeile an und nennt den Grund."
+        "-ARRAY (oder -AR) fragt seine Werte nacheinander ab, wie in der Befehlszeile: -ARRAY L  R 2 6 1280 456 kopiert das letzte Objekt in 2 Zeilen und 6 Spalten mit 1280 und 456 Abstand.",
+        "Die Befehle mit Bindestrich -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE und -GROUP nehmen ihre Antworten in der Reihenfolge, in der die Befehlszeile fragt, in derselben Zeile oder eine pro Zeile: -INSERT TITLE 0,0 1 1 0 fügt den Block TITLE bei 0,0 ein. -PLOT schreibt ein PDF von Model: im Browser landet es in Downloads, auf dem Desktop fragt der Speichern-Dialog nach dem Ort. Fehlt eine Antwort, hält das Skript mit der Zeile, dem Befehl und seiner Frage an. Ein Befehl, der nur einen Dialog öffnet, etwa -TABLE, hält das Skript in dieser Zeile an und nennt den Grund.",
+        "-HATCH P nimmt das Muster, seinen Maßstab und seinen Winkel, dann den Punkt in der Fläche: -HATCH P ANSI31 2 45 50,50. -MTEXT nimmt zwei Ecken, danach ist jede Zeile eine Zeile des Textes bis zu einer leeren Zeile. IMAGEATTACH und andere Befehle, die eine Dateiauswahl öffnen, werden mit einem Hinweis übersprungen; hängen Sie die Datei danach in der Befehlszeile an."
       ],
       "tips": [
         "Ist ein Befehlsname falsch geschrieben, nennt die Fehlermeldung die Zeilennummer und schlägt den ähnlichsten Befehl vor (CIRCEL → CIRCLE).",

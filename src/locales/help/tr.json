@@ -94,7 +94,10 @@
         "DWG kayıtları R2000 biçimini kullanır. Windows masaüstü uygulamasında Farklı kaydet, yüklü bir CAD Core Console (accoreconsole.exe) kullanarak doğrulanmış bir 2018 kopyası oluşturabilir. Düzenlenebilir Desk2D verileri için .f2d dosyasını saklayın.",
         "AIIMPORT, Adobe Illustrator katmanlarını (Cut, Engrave, Score…) korur, lazer kesim için düzgün dairesel yayları/daireleri tanır ve hem PDF uyumlu CS+ hem de eski PostScript .ai dosyalarını destekler. Illustrator'da kaydederken \"Create PDF Compatible File\" (PDF uyumlu dosya oluştur) seçeneğini etkin tutun.",
         "Karmaşık .ai dosyalarını otomatik olarak %100 lazer kesime hazır DXF/SVG dosyalarına dönüştürmek için Illustrator → Lazer stüdyosu'nu (Araçlar → Illustrator → Lazer veya AILASER) kullanın (boşlukları otomatik kapatır, iç açık detayları SCORE'a yönlendirir, üst üste binen kesimleri birleştirir, serbest kalan adalara şablon köprüleri ekler ve düzgün yaylar oturtur).",
-        "Şirketinizin katmanlarını, yazı stillerini, ölçü stillerini ve antetlerini yeniden kullanılabilir bir şablon olarak kaydetmek için TEMPLATE (DWT) komutunu kullanın."
+        "Şirketinizin katmanlarını, yazı stillerini, ölçü stillerini ve antetlerini yeniden kullanılabilir bir şablon olarak kaydetmek için TEMPLATE (DWT) komutunu kullanın.",
+        "Ana → Hoş geldiniz'de başka bir başlangıç çizimi seçip Ayarları kaydet'e tıkladığınızda sonuç çubuğu Şimdi yeni çizim seçeneğini sunar. Yeni bir sekmede açılır; açık çiziminiz, kaydedilmemiş işle birlikte olduğu gibi kalır.",
+        "Bir parçanın lazer dosyası için Çıktı › Parçalar, lazer ve yerleştirme › Lazer dosyası (DXF) kullanın. Dosya ölçüleri veya üzerindeki yazılarla paftaları da alacaksa önce sorar: Dışarıda bırak (Enter da olur) yalnızca parçayı içeren bir dosya verir, Koru hepsini kaydeder. Çiziminiz olduğu gibi kalır. DXF'e aktar sonrasında sonuç çubuğu aynısını söyler ve Bunlar olmadan kaydet seçeneğini sunar.",
+        "İlk seferde Hızlı kurulum'da Boş, metrik (mm) seçilidir, böylece boş bir paftada başlarsınız. Örnek kat planı, Örnek çizimler altında bir tık uzaktadır: Mimari kat planı (mm). Daha önce seçtiğiniz başlangıç çizimi olduğu gibi kalır."
       ]
     },
     "navigation-zoom-pan": {
@@ -127,7 +130,8 @@
       ],
       "tips": [
         "Çok büyük milimetre yerleşim planlarında (yüzlerce metre genişliğinde) Tümünü göster, kat planının tamamının her zaman sığması için otomatik olarak 0.00001x yakınlaştırmaya kadar küçültür.",
-        "Bir çizim içinde adlandırılmış görünüm yer imlerini kaydetmek ve geri yüklemek için VIEW komutunu kullanın."
+        "Bir çizim içinde adlandırılmış görünüm yer imlerini kaydetmek ve geri yüklemek için VIEW komutunu kullanın.",
+        "Yeni çizdiğiniz bir nesne görünümden büyükse, çizimin altındaki sonuç çubuğu ilk birkaç kez «Nesnenin tamamını göster» seçeneğini sunar. Siz çizerken görünüm asla kendiliğinden kaymaz."
       ]
     },
     "selection-modes": {
@@ -664,7 +668,8 @@
         "Dosya › Tümünü PDF olarak dışa aktar… (EXPORTALLPDF) açık tüm çizimleri dışa aktarır: ayarlanan her sayfa kendi kağıt boyutunu ve yönünü korur, varsayılan kağıt yalnızca sayfasız çizimler için geçerlidir. Tek çizim seçildiğinde çıktı dosyası o çizimin adını alır.",
         "Bir sayfada üstteki çubuk sayfaya çizdiğinizi söyler, durum çubuğu da imleci kâğıt üzerinde mm olarak ve sayfadaki nesne sayısını gösterir. Seçmek için sayfadaki herhangi bir nesneye (metin, çizgi, daire, bulut, blok) tıklayın, Shift tuşunu basılı tutup tıklayarak bir nesne ekleyin veya çıkarın. Delete veya ERASE onu yalnızca sayfadan siler, Ctrl+Z geri getirir, çift tıklama bir metni veya blok alanını düzenler, LIST ve Özellikler onu gösterir. Model sayfadan asla değiştirilmez; onu Model sekmesinde düzenleyin.",
         "Ayrıca bir paftaya doğrudan yazıp çizebilirsiniz: LINE, PLINE, RECTANG, CIRCLE, TEXT, MTEXT, REVCLOUD ve INSERT kâğıt üzerinde mm cinsinden, önizleme ve nesne kenetlemeyle çalışır; yazı 3,5 mm yükseklikle başlar. Bunu bir revizyon notu, bir revizyon bulutu veya bir damga için kullanın. Kâğıdın altındaki bir not, Desk2D antetini korur. Ölçüler, taramalar, tablolar ve TRIM veya EXTEND Model sekmesinde kalır; mesajda sizi oraya götüren bir düğme vardır.",
-        "Bir paftadaki nesneleri de değiştirebilirsiniz. Model sekmesinde olduğu gibi kutuyla seçmek için boş kâğıt üzerinde sürükleyin: soldan sağa tamamen içinde kalanları, sağdan sola kutunun dokunduklarını alır. MOVE, COPY ve ROTATE seçim üzerinde çalışır; seçili bir nesnenin tutamacı sürüklenebilir ya da tıklanıp yeni yerde tekrar tıklanabilir. Kilitli bir katmandaki nesneler yerinde kalır. Paftayı kaydırmak için orta düğmeyle sürükleyin veya boşluk tuşunu basılı tutup sürükleyin."
+        "Bir paftadaki nesneleri de değiştirebilirsiniz. Model sekmesinde olduğu gibi kutuyla seçmek için boş kâğıt üzerinde sürükleyin: soldan sağa tamamen içinde kalanları, sağdan sola kutunun dokunduklarını alır. MOVE, COPY ve ROTATE seçim üzerinde çalışır; seçili bir nesnenin tutamacı sürüklenebilir ya da tıklanıp yeni yerde tekrar tıklanabilir. Kilitli bir katmandaki nesneler yerinde kalır. Paftayı kaydırmak için orta düğmeyle sürükleyin veya boşluk tuşunu basılı tutup sürükleyin.",
+        "Yeni bir metrik çizimde Plot, çizimin yaygın bir ölçekte (1:1, 1:2, 1:5, 1:10 …) sığdığı en küçük A sayfasıyla başlar ve antet bu ölçeği gösterir. Kendi seçtiğiniz bir sayfa veya ölçek asla değiştirilmez."
       ]
     },
     "sheets-publish-package": {
@@ -1407,7 +1412,9 @@
         "; ile başlayan satırlar açıklamadır.",
         "Örnek: LINE 0,0 200,0 200,100 0,100 C   LINE ile kapalı bir dikdörtgen çizer.",
         "Bir satıra LISP ifadesi koyabilirsiniz, örn. (setq r 10), ardından girdi olarak !r kullanabilirsiniz.",
-        "-ARRAY (veya -AR) değerlerini komut satırında olduğu gibi tek tek sorar: -ARRAY L  R 2 6 1280 456 son nesneyi 1280 ve 456 aralıklı 2 satır ve 6 sütuna kopyalar. Desk2D’de yalnızca bir iletişim kutusu açan bir komut, örneğin -PLOT, -INSERT veya -VIEW, betiği o satırda durdurur ve nedenini söyler."
+        "-ARRAY (veya -AR) değerlerini komut satırında olduğu gibi tek tek sorar: -ARRAY L  R 2 6 1280 456 son nesneyi 1280 ve 456 aralıklı 2 satır ve 6 sütuna kopyalar.",
+        "Tireli -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE ve -GROUP komutları yanıtlarını komut satırının sorduğu sırayla, aynı satırda ya da her satırda bir tane olarak alır: -INSERT TITLE 0,0 1 1 0, TITLE bloğunu 0,0 noktasına ekler. -PLOT, Model'in PDF'sini yazar: tarayıcıda İndirilenler'e gider, masaüstünde kaydetme iletişim kutusu yerini sorar. Bir yanıt eksikse betik satırı, komutu ve sorusunu belirterek durur. Yalnızca iletişim kutusu açan bir komut, örneğin -TABLE, betiği o satırda durdurur ve nedenini söyler.",
+        "-HATCH P deseni, ölçeğini ve açısını, ardından alanın içindeki noktayı alır: -HATCH P ANSI31 2 45 50,50. -MTEXT iki köşe alır, sonra boş bir satıra kadar her satır metnin bir satırıdır. IMAGEATTACH ve dosya seçici açan diğer komutlar bir notla atlanır; dosyayı sonra komut satırında ekleyin."
       ],
       "tips": [
         "Bir komut adı yanlış yazılırsa hata iletisi satır numarasını belirtir ve en yakın komutu önerir (CIRCEL → CIRCLE).",

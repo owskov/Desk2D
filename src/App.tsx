@@ -558,6 +558,7 @@ import {
 import { gapMarksStale, withoutGapMarks } from './engine/hatchGapMarks';
 import { clearDialogDraft, stashDialogDraft } from './components/dialogDrafts';
 import { createXrefPlaceState, type WBlockRequest } from './engine/blockXrefCommands';
+import type { ScriptPlotRequest } from './engine/scriptDashPlot';
 import { createPlaceEntitiesState, sheetCommandCancelResult, SHEET_PAPER_SPACE_SAFE_COMMANDS } from './engine/sheetCommands';
 import { Ribbon } from './components/Ribbon';
 import { batchSelectionIsCurrent, batchSource, drawingTabLabels, type BatchSource } from './components/batchSelection';
@@ -605,6 +606,7 @@ import { CommaChoiceDialog } from './components/CommaChoiceDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
 import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, dwgLossQuestionFiles, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail, dwgLossQuestionWithLinks, dxfLossQuestion, dxfLossQuestionFiles, withDxfLossText, type DxfLosses } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
+import { newPartBounds, partNeedsWholeView, takeWholePartHint, type PartBox } from '@core/wholePartHint';
 import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } from './libs/ui/mouseFocus';
 import { historyJoin, historyLine, historyLineCount } from '@core/historyMessage';
 import { DIM_LAYER_MOVED, DIM_LAYER_MOVED_ONE, DIM_LAYER_MOVE_REFUSED, moveToLayer, newDimensionIdsOnLayer, shouldShowDimLayerOutcome } from '@core/annotationLayer';
@@ -630,6 +632,7 @@ import { DesktopAppNudge } from './components/DesktopAppNudge';
 import { ResultFeedbackPrompt, type ResultFeedbackCloseReason } from './components/ResultFeedbackPrompt';
 import { FloatingCardSlot } from './components/FloatingCardSlot';
 import { guessedSheetPapers } from '@dxf/sheetPaper';
+import { hasLaserFileExtras, laserFileExtras, withoutLaserFileExtras, type LaserFileExtras } from '@dxf/laserFile';
 import { ActiveDialog, type BlockCreateDraft, Dialogs, type ModalDialog, type MTextDraft } from './components/Dialogs';
 import { bindPlotMemory, PlotChoiceMemory } from '@core/plotChoices';
 import { ContextFeedbackHost } from './components/ContextFeedback';
@@ -5786,6 +5789,31 @@ export const App: React.FC = () => {
    * never for the command line, scripts or a drawing without loss. With arrays the DXF cannot keep, the array question names these losses too (withDxfLossText).
    */
   const askedDxfLoss = useRef(new Set<string>());
+  /** nybegynder-emne-01: what a DXF holds besides the part, in plain words. */
+  const laserExtrasText = useCallback((x: LaserFileExtras, lang: AppLanguage) => x.dimensions > 0 && x.sheets > 0
+    ? trFmt('This DXF file also holds the dimensions ({v0}) and the sheets with their viewports ({v1}).', { v0: x.dimensions, v1: x.sheets }, lang)
+    : x.sheets > 0
+      ? trFmt('This DXF file also holds the sheets with their viewports ({v0}).', { v0: x.sheets }, lang)
+      : trFmt('This DXF file also holds the dimensions ({v0}).', { v0: x.dimensions }, lang), []);
+  /**
+   * nybegynder-emne-01: Laser file (DXF) asks whether dimensions and sheets come along. nybegynder-emne-02 (B): Leave
+   * them out is the first choice, also on Enter, and the question names in plain words what is left out (dimensions,
+   * the sheets and the text on them) and that the drawing stays as it is. Keep them is one click away.
+   */
+  const askLaserExtras = useCallback((x: LaserFileExtras) => new Promise<'keep' | 'leave' | 'cancel'>(resolve => setDownloadQuestion({
+    title: trUi('Laser file (DXF)', uiLang),
+    message: x.dimensions > 0 && x.sheets > 0
+      ? trFmt('Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.', { v0: x.dimensions, v1: x.sheets }, uiLang)
+      : x.sheets > 0
+        ? trFmt('Besides the part, the file would also get the sheets ({v0}) with the text on them.', { v0: x.sheets }, uiLang)
+        : trFmt('Besides the part, the file would also get the dimensions ({v0}).', { v0: x.dimensions }, uiLang),
+    detail: trUi('A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.', uiLang),
+    confirmLabel: trUi('Leave them out', uiLang), confirmTone: 'primary', defaultFocus: 'confirm',
+    secondaryLabel: trUi('Keep them', uiLang), cancelLabel: trUi('Cancel', uiLang),
+    onConfirm: () => resolve('leave'), onSecondary: () => resolve('keep'), onCancel: () => resolve('cancel'),
+  })), [uiLang]);
+  const publishOutcomeRef = useRef<((raw: Omit<CommandOutcomeBanner, 'id'>) => void) | null>(null);
+  const exportDxfRef = useRef<((overrideDoc?: CadDocument, interactive?: boolean, extras?: 'keep' | 'ask' | 'leave-out') => Promise<boolean>) | null>(null);
   const askDxfLoss = useCallback((tabId: string, doc: CadDocument) => {
     if (askedDxfLoss.current.has(tabId)) return Promise.resolve('dxf' as const);
     const q = dxfLossQuestion(dxfLosses(doc), uiLang);
@@ -6152,13 +6180,27 @@ export const App: React.FC = () => {
   const handleExportDxf = useCallback(
     // interactive: the DXF button asks first when the copy loses something, as Save does; DXFOUT, scripts and the
     // packed sheets of a nest (a cutting file) do not (dxf-xref-tab-01).
-    async (overrideDoc?: CadDocument, interactive = false) => {
+    // extras (nybegynder-emne-01): 'ask' is Laser file (DXF), 'leave-out' the result bar's Save without them; 'keep'
+    // writes dimensions and sheets as always and, from the DXF button, says so afterwards.
+    async (overrideDoc?: CadDocument, interactive = false, extras: 'keep' | 'ask' | 'leave-out' = 'keep') => {
       const snapshotTab = currentTab;
-      const targetDoc = currentTab.beditSession
+      let targetDoc = currentTab.beditSession
         ? currentTab.beditSession.savedDoc
         : isCadDoc(overrideDoc)
           ? overrideDoc
           : exportableDoc;
+      const found = laserFileExtras(targetDoc);
+      let leftOut = extras === 'leave-out' && hasLaserFileExtras(found);
+      if (extras === 'ask' && hasLaserFileExtras(found)) {
+        const answer = await askLaserExtras(found);
+        if (answer === 'cancel') {
+          setFileNotice(null);
+          appendLogs([`Save cancelled ("${targetDoc.name}.dxf").`]);
+          return false;
+        }
+        leftOut = answer === 'leave';
+      }
+      if (leftOut) targetDoc = withoutLaserFileExtras(targetDoc);
       const { notes: simplifications, info: dxfInfo, arrayNotice } = inspectDxfExport(targetDoc, uiLang);
       if (arrayNotice && !await confirmArrayCopy(withDxfLossText(arrayNotice, dxfLossQuestion(dxfLosses(targetDoc), uiLang)))) return false;
       let alsoF2d = false;
@@ -6186,10 +6228,26 @@ export const App: React.FC = () => {
         ...dxfInfo.map((n) => saveDetail(n, uiLang)),
       ]);
       if (alsoF2d) saveF2dAfter(snapshotTab.tabId);
+      if (leftOut) {
+        const saved = trFmt('Saved {v0} without dimensions and sheets.', { v0: `${targetDoc.name}.dxf` }, uiLang);
+        appendLogs([saved]);
+        publishOutcomeRef.current?.({ cmd: 'DXFOUT', tone: 'success', tabId: snapshotTab.tabId, summary: saved });
+      } else if (interactive && extras === 'keep' && hasLaserFileExtras(found)) {
+        const label = (lang: AppLanguage) => trUi('Save without them', lang);
+        publishOutcomeRef.current?.({
+          cmd: 'DXFOUT', tone: 'info', tabId: snapshotTab.tabId,
+          summary: `${laserExtrasText(found, uiLang)} ${trUi('A laser or cutting program may cut them as lines. Leave them out for a laser file.', uiLang)}`,
+          extraAction: {
+            label: label(uiLang), labelForLang: label, tone: 'primary', testId: 'outcome-dxf-without-extras-btn',
+            onClick: () => { setCommandOutcome(null); void exportDxfRef.current?.(undefined, false, 'leave-out'); },
+          },
+        });
+      }
       return true;
     },
-    [exportableDoc, currentTab, appendLogs, uiLang, confirmArrayCopy, downloadBlobWithUsage, askDxfLoss, saveF2dAfter],
+    [exportableDoc, currentTab, appendLogs, uiLang, confirmArrayCopy, downloadBlobWithUsage, askDxfLoss, saveF2dAfter, askLaserExtras, laserExtrasText],
   );
+  exportDxfRef.current = handleExportDxf;
 
   // billede-i-dxf-01: a picture file whose name a placeholder links to (a file's IMAGE) shows it in every such
   // placeholder of the drawing instead of being placed as a new picture. When the drawing links the same filename on
@@ -6404,7 +6462,7 @@ export const App: React.FC = () => {
     tabId: string; notice: string; before: LayoutConfig; after: LayoutConfig;
   } | null>(null);
   const handleExportPdf = useCallback(
-    (layout: LayoutConfig, overrideDoc?: CadDocument, plotArea?: PlotAreaChoice, update?: LayoutConfig, sheetName?: string) => {
+    (layout: LayoutConfig, overrideDoc?: CadDocument, plotArea?: PlotAreaChoice, update?: LayoutConfig, sheetName?: string, scriptFileName?: string) => {
       // Unified with PUBLISH: full v3 entities (GD&T, Regions, Gradients, ArcText, XREFs), MVIEW, paperEntities, FIELD & .ctb!
       const targetDoc = isCadDoc(overrideDoc) ? overrideDoc : exportableDoc;
       // Objects only on Plot-off (DEFPOINTS), hidden or frozen layers: say why and what to do instead of an empty sheet.
@@ -6423,14 +6481,16 @@ export const App: React.FC = () => {
         throw err;
       }
       const pdfNotices = summarizePdfExportSimplifications(targetDoc);
-      const fileName = `${targetDoc.name}_${layout.paperSize}.pdf`;
+      // -PLOT in a script names its file; the Plot dialog names it after the drawing and the paper.
+      const fileName = scriptFileName ?? `${targetDoc.name}_${layout.paperSize}.pdf`;
       void downloadBlobWithUsage(
         new Blob([pdfBytes as unknown as BlobPart], { type: 'application/pdf' }),
         fileName,
         'pdf',
         'plot',
       ).then(({ saved }) => {
-        if (!saved) return;
+        // -PLOT in a script leaves the Plot dialog's remembered choices alone (Save changes to page setup = No).
+        if (!saved || scriptFileName) return;
         if (!targetDoc.layouts.length) return plotMemoryHandle.setModelOutput(layout);
         if (!update || currentTabIdRef.current !== currentTab.tabId) return;
         const before = exportableDoc.layouts.find(l => l.id === update.id);
@@ -6441,7 +6501,9 @@ export const App: React.FC = () => {
       });
       const scaleLabel = formatPlotScaleLabel(layout, uiLang);
       appendLogs([
-        `Plotted Vector PDF "${targetDoc.name}_${layout.paperSize}.pdf" (${layout.paperSize} ${layout.orientation}, ${scaleLabel}).`,
+        scriptFileName
+          ? `Plotted Vector PDF "${scriptFileName}" (${layout.paperSize} ${layout.orientation}, ${scaleLabel}).`
+          : `Plotted Vector PDF "${targetDoc.name}_${layout.paperSize}.pdf" (${layout.paperSize} ${layout.orientation}, ${scaleLabel}).`,
         ...(pdfNotices.length > 0 ? [`PDF export notice: ${pdfNotices.join('; ')}.`] : []),
       ]);
       return fileName;
@@ -7327,10 +7389,12 @@ export const App: React.FC = () => {
     if (noticeTab.current !== null && noticeTab.current !== currentTab.tabId) setFileNotice(null);
   }, [currentTab.tabId]); // eslint-disable-line react-hooks/exhaustive-deps -- runs on a tab switch only
 
-  const handleExportWBlock = useCallback((req?: WBlockRequest, nestSheets?: boolean): string | false | undefined | Promise<string | false> => {
+  const handleExportWBlock = useCallback((req?: WBlockRequest, nestSheets?: boolean, overrideDoc?: CadDocument): string | false | undefined | Promise<string | false> => {
+    // A script (-WBLOCK) passes the drawing as it stood at that line; the dialog and the command line use the tab's.
+    const srcDoc = isCadDoc(overrideDoc) ? overrideDoc : doc;
     try {
       // Command-line / legacy path without a request: a selected block insert, else the selection at 0,0, else the drawing.
-      const selIns = doc.entities.find((e) => selectedIds.has(e.id) && e.type === 'insert');
+      const selIns = srcDoc.entities.find((e) => selectedIds.has(e.id) && e.type === 'insert');
       const request: WBlockRequest =
         req ??
         (selIns && selIns.type === 'insert'
@@ -7339,13 +7403,13 @@ export const App: React.FC = () => {
             ? { source: 'selection', entityIds: [...selectedIds], basePoint: { x: 0, y: 0 } }
             : { source: 'drawing' });
       // bank-f-054 rest: the whole drawing after NEST asks like Export DXF; Sheets only writes "<name>_sheets.dwg".
-      if (request.source === 'drawing' && nestSheets === undefined && !currentTab.beditSession && inspectNestExport(doc).ask) {
-        void exportWithNestChoice('dwg', (sheets) => wblockRef.current?.(request, Boolean(sheets)) ?? false);
+      if (request.source === 'drawing' && nestSheets === undefined && !currentTab.beditSession && inspectNestExport(srcDoc).ask) {
+        void exportWithNestChoice('dwg', (sheets) => wblockRef.current?.(request, Boolean(sheets), overrideDoc) ?? false);
         return undefined;
       }
       const base = request.basePoint ?? { x: 0, y: 0 };
       // A block export never falls back to "the whole drawing": that would share far more than the user picked.
-      if (request.source === 'block' && (!request.blockName || !Object.prototype.hasOwnProperty.call(doc.blocks, request.blockName))) {
+      if (request.source === 'block' && (!request.blockName || !Object.prototype.hasOwnProperty.call(srcDoc.blocks, request.blockName))) {
         const msg = `WBLOCK: Block "${request.blockName ?? ''}" has no definition in this drawing — nothing was saved.`;
         setFileNotice(msg);
         appendLogs([msg]);
@@ -7354,25 +7418,25 @@ export const App: React.FC = () => {
       let wdoc: CadDocument;
       let modelSpaceAttDefs: ReturnType<typeof getWBlockModelSpaceAttDefs> = [];
       if (request.source === 'block' && request.blockName) {
-        wdoc = createWBlockDocument(doc, { kind: 'block', blockName: request.blockName });
-        modelSpaceAttDefs = getWBlockModelSpaceAttDefs(doc, request.blockName);
+        wdoc = createWBlockDocument(srcDoc, { kind: 'block', blockName: request.blockName });
+        modelSpaceAttDefs = getWBlockModelSpaceAttDefs(srcDoc, request.blockName);
       } else if (request.source === 'selection' && request.entityIds && request.entityIds.length > 0) {
-        wdoc = createWBlockDocument(doc, { kind: 'selection', entityIds: new Set(request.entityIds), basePoint: base, name: request.fileName || `${doc.name}_part` });
+        wdoc = createWBlockDocument(srcDoc, { kind: 'selection', entityIds: new Set(request.entityIds), basePoint: base, name: request.fileName || `${srcDoc.name}_part` });
       } else if (Math.abs(base.x) > 1e-9 || Math.abs(base.y) > 1e-9) {
         // Whole drawing moved to the picked base point: only Model Space is shifted — layers, styles, blocks
         // and layouts (paper space) stay exactly as in the drawing.
         // Layout viewports look at model coordinates, so their view centres move with the geometry.
         wdoc = {
-          ...doc,
-          entities: doc.entities.map((e) => translateEntity(e, -base.x, -base.y)),
-          layouts: (doc.layouts ?? []).map((l) =>
+          ...srcDoc,
+          entities: srcDoc.entities.map((e) => translateEntity(e, -base.x, -base.y)),
+          layouts: (srcDoc.layouts ?? []).map((l) =>
             l.viewports?.length
               ? { ...l, viewports: l.viewports.map((vp) => ({ ...vp, camera: { ...vp.camera, x: vp.camera.x - base.x, y: vp.camera.y - base.y } })) }
               : l,
           ),
         };
       } else {
-        wdoc = doc;
+        wdoc = srcDoc;
       }
       // Sheets only: the packed parts at their place on the sheets, nothing else (the drawing is not changed).
       const sheetsOnly = request.source === 'drawing' && nestSheets === true;
@@ -7396,7 +7460,7 @@ export const App: React.FC = () => {
           // Count grips only when the writer actually stored them.
           const gripCount =
             request.source === 'block' && request.blockName && !blockMetaDropped.includes(request.blockName)
-              ? (doc.blocks[request.blockName]?.dynamicParams?.length ?? 0)
+              ? (srcDoc.blocks[request.blockName]?.dynamicParams?.length ?? 0)
               : 0;
           const gripNote = gripCount > 0 ? `, ${gripCount} ${gripCount === 1 ? 'grip' : 'grips'}` : '';
           const simplifiedCount = Object.values(simplified).reduce((a, b) => a + b, 0);
@@ -8475,6 +8539,7 @@ export const App: React.FC = () => {
     },
     [doc, currentTab.tabId],
   );
+  publishOutcomeRef.current = publishOutcome;
 
   // maal-paa-valgt-lag-01: new dimensions that did not go on the current layer. The banner shows where they went, and
   // one click moves exactly those dimensions to the layer that is current at the click (one Ctrl+Z puts them back).
@@ -8586,6 +8651,42 @@ export const App: React.FC = () => {
     setCommandOutcome((prev) => (prev && prev.tabId && prev.tabId !== currentTab.tabId ? null : prev));
     setUxOverlay((prev) => (prev?.flash ? { ...prev, flash: null } : prev));
   }, [currentTab.tabId]);
+
+  // nybegynder-emne-01: the part just drawn is larger than the view (or mostly outside it), e.g. RECTANG 600,200 at
+  // 200 % zoom. The result bar offers »Show whole object«; the view itself never moves while the user works. Only the
+  // first few times (wholePartHint.ts), and only in the single model view, where the canvas maps 1:1 to the drawing.
+  const offerWholePart = useCallback((before: CadDocument, after: CadDocument, cmd: string) => {
+    if (after.activeSpace !== 'model' || (after.tiledVports && after.tiledVports !== 'single')) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const part = newPartBounds(before.entities, after.entities, (e) => entityBBoxForReveal(e, after));
+    if (!part) return;
+    const cam = after.camera;
+    const halfW = (canvas.clientWidth || canvas.width) / 2 / cam.zoom;
+    const halfH = (canvas.clientHeight || canvas.height) / 2 / cam.zoom;
+    const view: PartBox = { minX: cam.x - halfW, minY: cam.y - halfH, maxX: cam.x + halfW, maxY: cam.y + halfH };
+    if (!partNeedsWholeView(part, view) || !takeWholePartHint()) return;
+    const tabId = currentTab.tabId;
+    const label = (lang: AppLanguage) => trUi('Show whole object', lang);
+    publishOutcome({
+      cmd,
+      summary: trUi('Only part of the new object is in view.', uiLang),
+      tone: 'info',
+      tabId,
+      extraAction: {
+        label: label(uiLang),
+        labelForLang: label,
+        tone: 'primary',
+        testId: 'outcome-show-whole-part-btn',
+        onClick: () => {
+          setCommandOutcome(null);
+          if (currentTabIdRef.current !== tabId) return;
+          const win = fitWindowInCurrentCanvas(boundsToPaddedWindow(part, 20));
+          handleZoomWindow(win[0], win[1]);
+        },
+      },
+    }, after);
+  }, [currentTab.tabId, uiLang, publishOutcome, handleZoomWindow]);
 
   const applyActionResult = useCallback(
     (
@@ -8727,6 +8828,7 @@ export const App: React.FC = () => {
               );
             } else if (applied && !rejected && !res.outcome) {
               setCommandOutcome((prev) => outcomeAfterCommandSuccess(prev, restoredPrevCmd?.name));
+              if (finalDoc && !res.zoomAction) offerWholePart(doc, finalDoc, restoredPrevCmd?.name ?? res.nextState?.name ?? '');
             }
             if (applied && placementView && windowZoom) {
               handleZoomWindow(...windowZoom.window, { onFrame: (camera) => { placementView.camera = camera; } });
@@ -9042,11 +9144,12 @@ export const App: React.FC = () => {
       exportWithNestChoice,
       commandOutcome?.dimLayerNotice,
       unlockLayersAction,
+      offerWholePart,
     ],
   );
 
   const handleRunHostAction = useCallback(
-    (action: string, overrideDoc?: CadDocument, keepDirty = false) => {
+    (action: string, overrideDoc?: CadDocument, keepDirty = false, payload?: unknown) => {
       const nestTarget = isCadDoc(overrideDoc) ? overrideDoc : exportableDoc;
       if (action === 'save') handleSaveProject(overrideDoc, keepDirty);
       else if (action === 'dxf') {
@@ -9061,6 +9164,12 @@ export const App: React.FC = () => {
       }
       else if (action === 'undo') handleUndo();
       else if (action === 'redo') handleRedo();
+      // script-svar-01: -WBLOCK and -PLOT in a script write through the same code as the WBLOCK and Plot dialogs.
+      else if (action === 'wblock' && payload) void handleExportWBlock(payload as WBlockRequest, undefined, overrideDoc);
+      else if (action === 'plotPdf' && payload) {
+        const req = payload as ScriptPlotRequest;
+        handleExportPdf(req.layout, overrideDoc, req.plotArea, undefined, undefined, req.fileName);
+      }
       else if (action === 'open') openFilesDialogRef.current();
       else if (action === 'placeWireTable') {
         // Wire list -> canvas placement with a table ghost + OSNAP (never dumped at the view centre)
@@ -9072,7 +9181,7 @@ export const App: React.FC = () => {
         setTimeout(() => runCommandByNameRef.current?.(cmd), 0);
       }
     },
-    [handleSaveProject, handleExportDxf, handleExportDwg, handleExportSvg, handleUndo, handleRedo, setSelectedIds, appendLogs, warnNestExport, exportableDoc],
+    [handleSaveProject, handleExportDxf, handleExportDwg, handleExportSvg, handleUndo, handleRedo, setSelectedIds, appendLogs, warnNestExport, exportableDoc, handleExportWBlock, handleExportPdf],
   );
 
   const finishBlockBeforeLayout = trBi(
@@ -12978,6 +13087,31 @@ export const App: React.FC = () => {
     appendLogs([notice]);
   };
 
+  /** nybegynder-emne-01: after Save settings in Welcome, ask in the result bar whether to start a drawing with the choice now. */
+  const offerNewFromStartupChoice = (prefs: StartupPreferences) => {
+    const choice = prefs.drawing;
+    const templateId: DrawingTemplateId | null = isDrawingTemplateId(choice) ? choice : choice === 'sample' ? 'floorplan' : null;
+    const lang = prefs.language;
+    const name = templateId ? trUi(getDrawingTemplate(templateId).label, lang) : `${trUi('Blank drawing', lang)} (${prefs.units})`;
+    publishOutcome({
+      cmd: 'NEW',
+      summary: trFmt('Saved. New drawings start with “{v0}”. Make a new drawing with it now?', { v0: name }, lang),
+      tone: 'info',
+      persistent: true,
+      extraAction: {
+        label: trUi('New drawing now', lang),
+        labelForLang: (l) => trUi('New drawing now', l),
+        tone: 'primary',
+        testId: 'outcome-new-from-startup-btn',
+        onClick: () => {
+          setCommandOutcome(null);
+          if (templateId) handleNewFromTemplate(templateId);
+          else handleNewBlankDrawing(prefs.units);
+        },
+      },
+    });
+  };
+
   const executeCloseTab = (idx: number) => {
     const targetTab = tabsRef.current[idx];
     clearAllCommands();
@@ -13423,7 +13557,13 @@ export const App: React.FC = () => {
             progress(isStartupSampleDrawing(draft.drawing) ? 'sample' : 'blank');
             confirmWelcome(draft);
             if (manual || currentTab.editRevision || currentTab.beditSession || currentTab.sourceFileName ||
-                currentTab.openedSourceFile || currentTab.undoStack.length) return;
+                currentTab.openedSourceFile || currentTab.undoStack.length) {
+              // nybegynder-emne-01: Save settings (or Start drawing over work already open) only stored the choice, so
+              // nothing visible happened. The result bar now asks whether to make a new drawing with it at once, in a
+              // new tab: the drawing that is open, saved or not, is never replaced.
+              if (draft.drawing !== defaults.drawing) offerNewFromStartupChoice(draft);
+              return;
+            }
             const chosenTpl = isDrawingTemplateId(draft.drawing)
               ? getDrawingTemplate(draft.drawing)
               : draft.drawing === 'sample'
@@ -13759,6 +13899,10 @@ export const App: React.FC = () => {
           showAcademyFilmForButtonRef.current('DXFOUT');
           // The packed sheets of a nest are a cutting file: no new question (dxf-xref-tab-01).
           void exportWithNestChoice('dxf', (sheets) => handleExportDxf(sheets, !sheets));
+        }}
+        onExportLaserDxf={() => {
+          // A nest's packed sheets are already a cutting file; otherwise ask about dimensions and sheets.
+          void exportWithNestChoice('dxf', (sheets) => (sheets ? handleExportDxf(sheets, false) : handleExportDxf(undefined, true, 'ask')));
         }}
         onExportSvg={() => void exportWithNestChoice('svg', (sheets) => handleExportSvg(sheets))}
         onExportPng={handleExportPng}
@@ -14141,7 +14285,6 @@ export const App: React.FC = () => {
           onPowerTrim={handlePowerTrim}
           onCommandStroke={handleCanvasStroke}
           onCommandInput={handleTypedCanvasInput}
-          onSketchDimPlaceInput={handleCliSubmit}
           commaMode={commandComma}
           onCursorCommaAsk={handleCursorCommaAsk}
           onCursorCommaLog={handleCursorCommaLog}

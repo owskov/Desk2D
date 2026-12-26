@@ -94,7 +94,10 @@
         "DWG-lagring bruker R2000. I Windows-skrivebordsappen kan Lagre som lage en verifisert 2018-kopi ved hjelp av en installert CAD Core Console (accoreconsole.exe). Behold .f2d-filen for redigerbare Desk2D-data.",
         "AIIMPORT bevarer Adobe Illustrator-lag (Cut, Engrave, Score…), gjenkjenner jevne sirkelbuer og sirkler for laserskjæring, og støtter både PDF-kompatible CS+-filer og eldre PostScript .ai-filer. Hold «Create PDF Compatible File» aktivert når du lagrer i Illustrator.",
         "Bruk Illustrator → Laser Studio (Verktøy → Illustrator → Laser eller AILASER) for å gjøre komplekse .ai-filer om til 100 % laserskjæringsklare DXF-/SVG-filer automatisk (lukker åpninger, sender åpne innvendige detaljer til SCORE, slår sammen overlappende kutt, legger til sjablongbroer på frittstående øyer og tilpasser jevne buer).",
-        "Bruk TEMPLATE (DWT) for å lagre bedriftens lag, tekststiler, målsettingsstiler og tittelfelt som en gjenbrukbar mal."
+        "Bruk TEMPLATE (DWT) for å lagre bedriftens lag, tekststiler, målsettingsstiler og tittelfelt som en gjenbrukbar mal.",
+        "Velger du en annen starttegning i Hjem → Velkommen og klikker Lagre innstillinger, tilbyr resultatlinjen Ny tegning nå. Den åpnes i en ny fane; tegningen du har åpen, blir som den er, også med ulagret arbeid.",
+        "For en laserfil av et emne: bruk Utdata › Deler, laser og nesting › Laserfil (DXF). Ville filen også få mål eller arkene med teksten på dem, spør den først: La dem være ute (også Enter) gir en fil med bare emnet, Behold dem lagrer alt. Tegningen din blir som den er. Etter Eksporter DXF sier resultatlinjen det samme og tilbyr Lagre uten dem.",
+        "Første gang er Tom metrisk tegning (mm) valgt i Hurtigoppsett, så du starter på et tomt ark. Eksempelplantegningen er ett klikk unna under Eksempeltegninger: Arkitektonisk plantegning (mm). En starttegning du har valgt før, blir som den er."
       ]
     },
     "navigation-zoom-pan": {
@@ -128,7 +131,8 @@
       ],
       "tips": [
         "På svært store millimetertegninger (flere hundre meter brede) skalerer Zoom alt automatisk ned til 0,00001x zoom slik at hele plantegningen alltid får plass.",
-        "Bruk VIEW for å lagre og gjenopprette navngitte visningsbokmerker i en tegning."
+        "Bruk VIEW for å lagre og gjenopprette navngitte visningsbokmerker i en tegning.",
+        "Er et objekt du nettopp har tegnet større enn visningen, tilbyr resultatlinjen under tegningen «Vis hele objektet» de første gangene. Visningen flytter seg aldri av seg selv mens du tegner."
       ]
     },
     "selection-modes": {
@@ -691,7 +695,8 @@
         "Fil › Eksporter alle som PDF… (EXPORTALLPDF) eksporterer alle åpne tegninger: hvert oppsatt ark beholder alltid eget papirformat og retning, mens standardpapiret bare gjelder tegninger uten ark. Når bare én tegning er valgt, brukes tegningens eget navn som filnavn.",
         "På et ark sier linjen øverst at du tegner på arket, og statuslinjen viser markøren i mm på papiret og antall objekter på arket. Klikk på et hvilket som helst objekt på arket (tekst, linje, sirkel, sky, blokk) for å merke det, og hold Shift nede og klikk for å legge til eller fjerne ett. Delete eller ERASE sletter det bare fra arket, Ctrl+Z henter det tilbake, et dobbeltklikk retter en tekst eller et blokkfelt, og LIST og Egenskaper viser det. Modellen endres aldri fra arket; rett den i fanen Modell.",
         "Du kan også skrive og tegne rett på et ark: LINE, PLINE, RECTANG, CIRCLE, TEXT, MTEXT, REVCLOUD og INSERT virker i mm på papiret med forhåndsvisning og objektsnap, og tekst starter med 3,5 mm høyde. Bruk det til en revisjonsnotat, en revisjonssky eller et stempel. Et notat nederst på papiret beholder Desk2Ds tittelfelt. Mål, skraveringer, tabeller og TRIM eller EXTEND hører til i fanen Modell; meldingen har en knapp som tar deg dit.",
-        "Du kan også endre det som ligger på et ark. Dra på tomt papir for å markere med en boks som i fanen Modell: fra venstre mot høyre tar den det som ligger helt inne i boksen, fra høyre mot venstre det boksen berører. MOVE, COPY og ROTATE virker på markeringen, og et grep på et markert objekt kan dras, eller klikkes og så klikkes igjen på det nye stedet. Objekter på et låst lag blir der de er. For å panorere arket drar du med midtknappen eller holder mellomromstasten nede og drar."
+        "Du kan også endre det som ligger på et ark. Dra på tomt papir for å markere med en boks som i fanen Modell: fra venstre mot høyre tar den det som ligger helt inne i boksen, fra høyre mot venstre det boksen berører. MOVE, COPY og ROTATE virker på markeringen, og et grep på et markert objekt kan dras, eller klikkes og så klikkes igjen på det nye stedet. Objekter på et låst lag blir der de er. For å panorere arket drar du med midtknappen eller holder mellomromstasten nede og drar.",
+        "I en ny metrisk tegning starter Plot på det minste A-arket tegningen får plass på i en vanlig målestokk (1:1, 1:2, 1:5, 1:10 …), og tittelfeltet viser den målestokken. Et ark eller en målestokk du har valgt selv, blir aldri endret."
       ]
     },
     "sheets-publish-package": {
@@ -1444,7 +1449,9 @@
         "Linjer som begynner med ; er kommentarer.",
         "Eksempel: LINE 0,0 200,0 200,100 0,100 C   tegner et lukket rektangel med LINE.",
         "Du kan sette et LISP-uttrykk på en linje, f.eks. (setq r 10), og deretter bruke !r som inndata.",
-        "-ARRAY (eller -AR) spør om verdiene én om gangen, som på kommandolinjen: -ARRAY L  R 2 6 1280 456 kopierer det siste objektet i 2 rader og 6 kolonner med 1280 og 456 mellom. En kommando som bare åpner en dialog i Desk2D, for eksempel -PLOT, -INSERT eller -VIEW, stopper skriptet på den linjen og sier hvorfor."
+        "-ARRAY (eller -AR) spør om verdiene én om gangen, som på kommandolinjen: -ARRAY L  R 2 6 1280 456 kopierer det siste objektet i 2 rader og 6 kolonner med 1280 og 456 mellom.",
+        "Kommandoene med strek -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE og -GROUP tar svarene i den rekkefølgen kommandolinjen spør, på samme linje eller ett per linje: -INSERT TITLE 0,0 1 1 0 setter inn blokken TITLE ved 0,0. -PLOT skriver en PDF av Model: i nettleseren havner den i Nedlastinger, på skrivebordet spør lagre-dialogen hvor. Mangler et svar, stopper skriptet med linjen, kommandoen og spørsmålet. En kommando som bare åpner en dialog, for eksempel -TABLE, stopper skriptet på den linjen og sier hvorfor.",
+        "-HATCH P tar mønsteret, skalaen og vinkelen, deretter punktet inne i området: -HATCH P ANSI31 2 45 50,50. -MTEXT tar to hjørner, og deretter er hver linje en linje i teksten frem til en tom linje. IMAGEATTACH og andre kommandoer som åpner et filvalg, hoppes over med en melding; legg ved filen etterpå på kommandolinjen."
       ],
       "tips": [
         "Hvis et kommandonavn er feilstavet, viser feilmeldingen linjenummeret og foreslår nærmeste kommando (CIRCEL → CIRCLE).",
