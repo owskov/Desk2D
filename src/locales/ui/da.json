@@ -11008,5 +11008,14 @@
   "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Skærer {v2} kerf-baner fra CNC/CAM ({v0} {v1} snit) i stedet for deres omrids. Snitbredden her lægges ikke oven i igen.",
   "At startup": "Ved start",
   "UNDO: Desk2D keeps the last {count} steps of this drawing. Older steps are removed as you work; the drawing itself does not change.": "UNDO: Desk2D gemmer de seneste {count} trin i denne tegning. Ældre trin fjernes, mens du arbejder; selve tegningen ændres ikke.",
-  "Nothing more to undo: only the last {count} steps of this drawing are kept. Older steps were removed.": "Der er ikke mere at fortryde: kun de seneste {count} trin i denne tegning gemmes. Ældre trin er fjernet."
+  "Nothing more to undo: only the last {count} steps of this drawing are kept. Older steps were removed.": "Der er ikke mere at fortryde: kun de seneste {count} trin i denne tegning gemmes. Ældre trin er fjernet.",
+  "SAVEALL: Files: {files}.": "SAVEALL: Filer: {files}.",
+  "SAVEALL: Unchanged, copied as opened: {files}.": "SAVEALL: Uændret, kopieret som de blev åbnet: {files}.",
+  "\"{file}\" holds {count} drawings; each opens in its own tab: {files}.": "»{file}« indeholder {count} tegninger; hver åbnes i sin egen fane: {files}.",
+  "Left out of \"{file}\" because they are not drawings: {files}.": "Ikke åbnet fra »{file}«, fordi de ikke er tegninger: {files}.",
+  "Could not open \"{file}\": the ZIP file is password-protected. Unpack it with its password, then open the drawings. Nothing was opened.": "Kunne ikke åbne »{file}«: ZIP-filen er beskyttet med adgangskode. Pak den ud med adgangskoden, og åbn så tegningerne. Intet blev åbnet.",
+  "Could not open \"{file}\": the ZIP file is too large (over {size} MB). Unpack it and open the drawings one at a time. Nothing was opened.": "Kunne ikke åbne »{file}«: ZIP-filen er for stor (over {size} MB). Pak den ud, og åbn tegningerne én ad gangen. Intet blev åbnet.",
+  "Could not open \"{file}\": it contains a file path outside its folder ({path}). Nothing was opened.": "Kunne ikke åbne »{file}«: den indeholder en filsti uden for sin mappe ({path}). Intet blev åbnet.",
+  "Could not open \"{file}\": it contains no drawings (.dwg, .dxf or .f2d). Nothing was opened.": "Kunne ikke åbne »{file}«: den indeholder ingen tegninger (.dwg, .dxf eller .f2d). Intet blev åbnet.",
+  "Could not open \"{file}\": the ZIP file is damaged or incomplete. Nothing was opened.": "Kunne ikke åbne »{file}«: ZIP-filen er ødelagt eller ufuldstændig. Intet blev åbnet."
 }

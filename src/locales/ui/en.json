@@ -10949,5 +10949,14 @@
   "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.",
   "At startup": "At startup",
   "UNDO: Desk2D keeps the last {count} steps of this drawing. Older steps are removed as you work; the drawing itself does not change.": "UNDO: Desk2D keeps the last {count} steps of this drawing. Older steps are removed as you work; the drawing itself does not change.",
-  "Nothing more to undo: only the last {count} steps of this drawing are kept. Older steps were removed.": "Nothing more to undo: only the last {count} steps of this drawing are kept. Older steps were removed."
+  "Nothing more to undo: only the last {count} steps of this drawing are kept. Older steps were removed.": "Nothing more to undo: only the last {count} steps of this drawing are kept. Older steps were removed.",
+  "SAVEALL: Files: {files}.": "SAVEALL: Files: {files}.",
+  "SAVEALL: Unchanged, copied as opened: {files}.": "SAVEALL: Unchanged, copied as opened: {files}.",
+  "\"{file}\" holds {count} drawings; each opens in its own tab: {files}.": "\"{file}\" holds {count} drawings; each opens in its own tab: {files}.",
+  "Left out of \"{file}\" because they are not drawings: {files}.": "Left out of \"{file}\" because they are not drawings: {files}.",
+  "Could not open \"{file}\": the ZIP file is password-protected. Unpack it with its password, then open the drawings. Nothing was opened.": "Could not open \"{file}\": the ZIP file is password-protected. Unpack it with its password, then open the drawings. Nothing was opened.",
+  "Could not open \"{file}\": the ZIP file is too large (over {size} MB). Unpack it and open the drawings one at a time. Nothing was opened.": "Could not open \"{file}\": the ZIP file is too large (over {size} MB). Unpack it and open the drawings one at a time. Nothing was opened.",
+  "Could not open \"{file}\": it contains a file path outside its folder ({path}). Nothing was opened.": "Could not open \"{file}\": it contains a file path outside its folder ({path}). Nothing was opened.",
+  "Could not open \"{file}\": it contains no drawings (.dwg, .dxf or .f2d). Nothing was opened.": "Could not open \"{file}\": it contains no drawings (.dwg, .dxf or .f2d). Nothing was opened.",
+  "Could not open \"{file}\": the ZIP file is damaged or incomplete. Nothing was opened.": "Could not open \"{file}\": the ZIP file is damaged or incomplete. Nothing was opened."
 }

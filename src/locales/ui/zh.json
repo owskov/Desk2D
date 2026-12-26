@@ -11017,5 +11017,14 @@
   "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "切割来自 CNC / CAM 的 {v2} 条切缝刀路（切缝 {v0} {v1}），而不是其轮廓。此处设置的切缝不会再次叠加。",
   "At startup": "启动时",
   "UNDO: Desk2D keeps the last {count} steps of this drawing. Older steps are removed as you work; the drawing itself does not change.": "UNDO：Desk2D 保留此图纸最近的 {count} 步。较早的步骤会在您工作时移除；图纸本身不会改变。",
-  "Nothing more to undo: only the last {count} steps of this drawing are kept. Older steps were removed.": "没有更多可撤销的操作：此图纸只保留最近的 {count} 步。较早的步骤已被移除。"
+  "Nothing more to undo: only the last {count} steps of this drawing are kept. Older steps were removed.": "没有更多可撤销的操作：此图纸只保留最近的 {count} 步。较早的步骤已被移除。",
+  "SAVEALL: Files: {files}.": "SAVEALL：文件：{files}。",
+  "SAVEALL: Unchanged, copied as opened: {files}.": "SAVEALL：未更改，按打开时的原样复制：{files}。",
+  "\"{file}\" holds {count} drawings; each opens in its own tab: {files}.": "“{file}”包含 {count} 个图纸；每个图纸在单独的标签页中打开：{files}。",
+  "Left out of \"{file}\" because they are not drawings: {files}.": "未从“{file}”打开，因为它们不是图纸：{files}。",
+  "Could not open \"{file}\": the ZIP file is password-protected. Unpack it with its password, then open the drawings. Nothing was opened.": "无法打开“{file}”：此 ZIP 文件受密码保护。请先用密码解压，再打开其中的图纸。未打开任何内容。",
+  "Could not open \"{file}\": the ZIP file is too large (over {size} MB). Unpack it and open the drawings one at a time. Nothing was opened.": "无法打开“{file}”：此 ZIP 文件太大（超过 {size} MB）。请先解压，再逐个打开图纸。未打开任何内容。",
+  "Could not open \"{file}\": it contains a file path outside its folder ({path}). Nothing was opened.": "无法打开“{file}”：其中包含其文件夹之外的文件路径（{path}）。未打开任何内容。",
+  "Could not open \"{file}\": it contains no drawings (.dwg, .dxf or .f2d). Nothing was opened.": "无法打开“{file}”：其中没有图纸（.dwg、.dxf 或 .f2d）。未打开任何内容。",
+  "Could not open \"{file}\": the ZIP file is damaged or incomplete. Nothing was opened.": "无法打开“{file}”：此 ZIP 文件已损坏或不完整。未打开任何内容。"
 }

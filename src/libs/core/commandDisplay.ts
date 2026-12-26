@@ -580,6 +580,9 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
     'UNDO: Desk2D keeps the last {count} steps of this drawing. Older steps are removed as you work; the drawing itself does not change.', ['count']],
   [/^Nothing more to undo: only the last (\d+) steps of this drawing are kept\. Older steps were removed\.$/,
     'Nothing more to undo: only the last {count} steps of this drawing are kept. Older steps were removed.', ['count']],
+  // gem-alle (skabelon-indgange-01): Save All names its files and the ones copied unchanged.
+  [/^SAVEALL: Files: (.+)\.$/s, 'SAVEALL: Files: {files}.', ['files']],
+  [/^SAVEALL: Unchanged, copied as opened: (.+)\.$/s, 'SAVEALL: Unchanged, copied as opened: {files}.', ['files']],
   [/^ARRAY \(Rectangular\): Created (\d+) associative copies \((\d+)×(\d+)\)\. Edit live with ARRAYEDIT \(AE\)\.$/,
     'ARRAY (Rectangular): Created {count} associative copies ({rows}×{cols}). Edit live with ARRAYEDIT (AE).', ['count', 'rows', 'cols']],
   [/^ARRAY \(Polar\): Created (\d+) associative copies \((\d+) total items over (-?\d+(?:\.\d+)?)°\)\. Edit live with ARRAYEDIT \(AE\)\.$/,

@@ -10949,5 +10949,14 @@
   "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Taglia {v2} percorsi kerf da CNC / CAM ({v0} {v1} di kerf) al posto dei loro contorni. Il kerf impostato qui non viene aggiunto di nuovo.",
   "At startup": "All'avvio",
   "UNDO: Desk2D keeps the last {count} steps of this drawing. Older steps are removed as you work; the drawing itself does not change.": "UNDO: Desk2D conserva gli ultimi {count} passaggi di questo disegno. I passaggi più vecchi vengono rimossi mentre lavori; il disegno stesso non cambia.",
-  "Nothing more to undo: only the last {count} steps of this drawing are kept. Older steps were removed.": "Non c'è altro da annullare: vengono conservati solo gli ultimi {count} passaggi di questo disegno. I passaggi più vecchi sono stati rimossi."
+  "Nothing more to undo: only the last {count} steps of this drawing are kept. Older steps were removed.": "Non c'è altro da annullare: vengono conservati solo gli ultimi {count} passaggi di questo disegno. I passaggi più vecchi sono stati rimossi.",
+  "SAVEALL: Files: {files}.": "SAVEALL: File: {files}.",
+  "SAVEALL: Unchanged, copied as opened: {files}.": "SAVEALL: Invariati, copiati così come sono stati aperti: {files}.",
+  "\"{file}\" holds {count} drawings; each opens in its own tab: {files}.": "«{file}» contiene {count} disegni; ognuno si apre nella propria scheda: {files}.",
+  "Left out of \"{file}\" because they are not drawings: {files}.": "Non aperti da «{file}» perché non sono disegni: {files}.",
+  "Could not open \"{file}\": the ZIP file is password-protected. Unpack it with its password, then open the drawings. Nothing was opened.": "Impossibile aprire «{file}»: il file ZIP è protetto da password. Estrailo con la password, poi apri i disegni. Non è stato aperto nulla.",
+  "Could not open \"{file}\": the ZIP file is too large (over {size} MB). Unpack it and open the drawings one at a time. Nothing was opened.": "Impossibile aprire «{file}»: il file ZIP è troppo grande (oltre {size} MB). Estrailo e apri i disegni uno alla volta. Non è stato aperto nulla.",
+  "Could not open \"{file}\": it contains a file path outside its folder ({path}). Nothing was opened.": "Impossibile aprire «{file}»: contiene un percorso di file fuori dalla sua cartella ({path}). Non è stato aperto nulla.",
+  "Could not open \"{file}\": it contains no drawings (.dwg, .dxf or .f2d). Nothing was opened.": "Impossibile aprire «{file}»: non contiene disegni (.dwg, .dxf o .f2d). Non è stato aperto nulla.",
+  "Could not open \"{file}\": the ZIP file is damaged or incomplete. Nothing was opened.": "Impossibile aprire «{file}»: il file ZIP è danneggiato o incompleto. Non è stato aperto nulla."
 }
