@@ -1745,6 +1745,9 @@ export default {
           assert((await cp.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="LASERHEAL"]').count()) === 0, 'Core: no Laser-Heal button on Output');
           // ailaser-ukendt-lag-01: Laser Studio is also on Output, under Parts, Laser & Nesting, in Core too.
           assert((await cp.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').count()) === 1, 'Core: Output has one Laser Studio button');
+          const coreGroup = await cp.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').first().evaluate((b) =>
+            b.closest('.ribbon-group')?.querySelector('.ribbon-group-title')?.textContent?.trim() ?? '');
+          assert(coreGroup === 'Parts, Laser & Nesting', `Core: Laser Studio sits under Parts, Laser & Nesting, got "${coreGroup}"`);
           await ctx.submitCli(cp, 'LASERHEAL');
           await cp.waitForFunction(
             () => (window.__DESK2D_TEST__.getStateSummary().lastLogs || []).some((l) => /LASERHEAL is a Preview feature \(Laser-Heal action plan/.test(l)),

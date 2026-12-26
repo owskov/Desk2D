@@ -101,13 +101,14 @@ export default {
             col: [...(b.closest('.ribbon-col')?.querySelectorAll('.cad-tool-btn') ?? [])].map((x) => x.getAttribute('data-ribbon-cmd')),
           }));
           assert(where.label === 'Laser Studio', `Output button label: "${where.label}"`);
-          assert(where.group === 'Parts, Laser & Nesting', `Output button group: "${where.group}"`);
+          // »Parts, Laser & Nesting« in Core, »CNC, Laser & Nesting« with the Preview CNC tools on.
+          assert(/^(Parts|CNC), Laser & Nesting$/.test(where.group), `Output button group: "${where.group}"`);
           assert(where.col.includes('NESTREMNANT') && where.col.includes('FINGERBOX'), `Laser Studio shares the Nest on Remnant / Box Maker column: ${where.col}`);
           await outBtn.first().click();
           await studio.waitFor({ state: 'visible', timeout: 5000 });
           const title = (await studio.locator('.bfs-header h3').innerText()).trim();
           assert(title === 'Laser Studio', `Studio title "${title}"`);
-          assert(/DXF/.test(await studio.locator('.bfs-header').innerText()), 'The studio says it prepares DXF files too');
+          assert(/\.DXF/.test(await studio.innerText()), 'The empty studio says it takes DXF files');
 
           await dropFile('plyta.dxf', makePolishPlateDxf());
           // Before a choice: the yellow warning, never green.
