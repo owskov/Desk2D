@@ -5,6 +5,8 @@ import { searchCommands, resolveCommandName } from '@core/commands';
 import { isLinetypeWord, LINETYPE_EVERYDAY_WORDS } from '@core/linetypeWords';
 import { UNAVAILABLE_TEXT } from '@core/commandWords';
 import { commandHistoryLine } from '@core/commandDisplay';
+import { searchHelpContent } from '@core/helpContent';
+import { COMMAND_CATALOG } from '@core/commands';
 
 // stregtype-indgang-01 (4): the words for dashed, dotted, hidden edge, centerline and linetype lead to the Linetype
 // choice in F1 Help and on the Command Line, in all 13 languages.
@@ -61,6 +63,13 @@ describe('linetype words', () => {
       }
     });
   }
+
+  it('F1 Help: the Commands tab lists Linetype for a whole question in everyday words (User Test round 1)', () => {
+    for (const [lang, q] of [['da', 'gør en streg stiplet'], ['en', 'make a line dashed'], ['de', 'Linie gestrichelt machen'], ['sv', 'göra en linje streckad']] as const) {
+      expect(searchHelpContent(q, COMMAND_CATALOG, false, lang).commands.map((c) => c.name), `${lang}: ${q}`).toContain('LINETYPE');
+    }
+    expect(searchHelpContent('gør en cirkel', COMMAND_CATALOG, false, 'da').commands.map((c) => c.name)).not.toContain('LINETYPE');
+  });
 
   it('offers the centerline command too, as »Did you mean«', () => {
     const ctx: HelpPlaceContext = { lang: 'da', showPreviewFeatures: false };

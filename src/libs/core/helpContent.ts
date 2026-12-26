@@ -1,4 +1,5 @@
 import { getTauriInvoke } from './appPreferences';
+import { isLinetypeWord } from './linetypeWords';
 import {
   getLocalizedPowerEditGroupTitle,
   getLocalizedPowerEditLabel,
@@ -2011,7 +2012,10 @@ export function searchHelpContent(
       { text: orig.description.toLowerCase(), weight: 2 },
       { text: (cmd.shortcut ?? '').toLowerCase(), weight: 6 },
     ], fold);
+    // Everyday words such as "make a line dashed" do not all appear in LINETYPE's own text: list it anyway,
+    // as the Command Line does (linetypeWords.ts).
     if (score > 0) scoredCommands.push({ item: cmd, score });
+    else if (orig.name === 'LINETYPE' && isLinetypeWord(trimmed, lang)) scoredCommands.push({ item: cmd, score: 1 });
   }
   scoredCommands.sort((a, b) => b.score - a.score);
 
