@@ -5,6 +5,7 @@ import {
   fillLinkedImages,
   isPictureFileName,
   linkedImageNames,
+  matchLinkedImageTarget,
   missingImageFiles,
   pictureFileKey,
   pictureMimeType,
@@ -151,5 +152,82 @@ describe('billednavn-dxf-01: drawings and picture files opened together', () => 
     expect(tUi('imageLink.unmatched.one', 'es')).toMatch(/Arrastre|use /);
     expect(tUi('imageLink.unmatched.one', 'pt')).toMatch(/Arraste|use /);
     expect(tUi('imageLink.unmatched.one', 'it')).toMatch(/Trascina|usa /);
+  });
+
+  it('never fills two different paths of the same filename from one bare file, uses visible paths when given, and still fills repeated same-path links (incl. XREF)', () => {
+    const PNG_B = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const conflictDoc = parseDxf(dxfWithPictures(['left/scan.png', 'right/scan.png']), 'conflict.dxf');
+
+    // Bare filename "scan.png": must refuse to guess and leave both placeholders missing.
+    expect(matchLinkedImageTarget(conflictDoc, 'scan.png')).toEqual({ kind: 'ambiguous' });
+    const bareTry = fillLinkedImages(conflictDoc, 'scan.png', PNG);
+    expect(bareTry.filled).toBe(0);
+    expect(bareTry.ambiguous).toBe(true);
+    expect(shown(bareTry.doc)).toBe(0);
+    expect(missingImageFiles(bareTry.doc)).toEqual(['scan.png']);
+
+    // Unrelated folder "other/scan.png" must also stay ambiguous, never guessing either left or right.
+    expect(matchLinkedImageTarget(conflictDoc, 'other/scan.png')).toEqual({ kind: 'ambiguous' });
+    expect(fillLinkedImages(conflictDoc, 'other/scan.png', PNG).filled).toBe(0);
+
+    // Visible folder path matches ONLY its own link (Windows backslash & case-insensitive too).
+    expect(matchLinkedImageTarget(conflictDoc, 'C:\\Project\\LEFT\\SCAN.PNG')).toEqual({ kind: 'path', linkKey: 'left/scan.png' });
+    const leftFilled = fillLinkedImages(conflictDoc, 'C:\\Project\\LEFT\\SCAN.PNG', PNG);
+    expect(leftFilled.filled).toBe(1);
+    expect(leftFilled.ambiguous).toBe(false);
+    expect(leftFilled.doc.entities.map((e) => e.type === 'image' && Boolean(e.dataUrl))).toEqual([true, false]);
+
+    // Bare "scan.png" afterwards is STILL ambiguous because the drawing links scan.png on two different paths.
+    const bareAfter = fillLinkedImages(leftFilled.doc, 'scan.png', PNG_B);
+    expect(bareAfter.filled).toBe(0);
+    expect(bareAfter.ambiguous).toBe(true);
+
+    // Visible path "right/scan.png" fills the second slot with its own distinct data.
+    const bothFilled = fillLinkedImages(leftFilled.doc, 'right/scan.png', PNG_B);
+    expect(bothFilled.filled).toBe(1);
+    expect(bothFilled.ambiguous).toBe(false);
+    expect(bothFilled.doc.entities.map((e) => e.type === 'image' && e.dataUrl)).toEqual([PNG, PNG_B]);
+
+    // Same path used twice (even with different slashes/case): fills both as before.
+    const repeatDoc = parseDxf(dxfWithPictures(['left/scan.png', 'LEFT\\SCAN.PNG']), 'repeat.dxf');
+    expect(matchLinkedImageTarget(repeatDoc, 'scan.png')).toEqual({ kind: 'basename', key: 'scan.png' });
+    const repeatRes = fillLinkedImages(repeatDoc, 'scan.png', PNG);
+    expect(repeatRes.filled).toBe(2);
+    expect(repeatRes.ambiguous).toBe(false);
+
+    // XREF image conflict: left/scan.png in model and right/scan.png inside an XREF.
+    const modelDoc = parseDxf(dxfWithPictures(['left/scan.png']), 'host.dxf');
+    const xrefImgDoc = parseDxf(dxfWithPictures(['right/scan.png']), 'sub.dxf');
+    modelDoc.entities.push({
+      id: 'x1',
+      type: 'xref',
+      layer: '0',
+      color: 'BYLAYER',
+      linetype: 'BYLAYER',
+      lineweight: -1,
+      ltscale: 1,
+      name: 'sub',
+      fileName: 'sub.dxf',
+      opacity: 1,
+      loaded: true,
+      position: { x: 0, y: 0 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      entities: xrefImgDoc.entities,
+    });
+    expect(fillLinkedImages(modelDoc, 'scan.png', PNG).filled).toBe(0);
+    expect(fillLinkedImages(modelDoc, 'scan.png', PNG).ambiguous).toBe(true);
+    const xrefRight = fillLinkedImages(modelDoc, 'right/scan.png', PNG_B);
+    expect(xrefRight.filled).toBe(1);
+    expect(xrefRight.ambiguous).toBe(false);
+    expect(shown(xrefRight.doc)).toBe(0); // model left/scan.png untouched
+    const xrefEnt = xrefRight.doc.entities.find((e) => e.type === 'xref');
+    expect(xrefEnt && xrefEnt.type === 'xref' && xrefEnt.entities[0].type === 'image' && xrefEnt.entities[0].dataUrl).toBe(PNG_B);
+
+    // planOpenTogether keeps path-qualified files in picturesByPath even when basenames collide.
+    const plan = planOpenTogether(['conflict.dxf', 'left/scan.png', 'right/scan.png'], (n) => n);
+    expect(plan.picturesByPath.get('left/scan.png')).toBe('left/scan.png');
+    expect(plan.picturesByPath.get('right/scan.png')).toBe('right/scan.png');
   });
 });

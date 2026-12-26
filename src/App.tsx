@@ -297,7 +297,7 @@ import {
   attributeDefaultValues,
 } from '@core/index';
 import { pdfUnderlaysInDrawing } from '@core/pdfUnderlayExchange';
-import { fillLinkedImages, isPictureFileName, linkedImageNames, missingImageFiles, pictureFileKey, pictureMimeType, planOpenTogether, unmatchedBatchPictures } from '@core/imageExchange';
+import { fillLinkedImages, imageFileName, isPictureFileName, linkedImageNames, matchLinkedImageTarget, missingImageFiles, pictureFileKey, pictureMimeType, planOpenTogether, unmatchedBatchPictures } from '@core/imageExchange';
 import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '@core/previewGate';
 import { doubleClickEditFor, type DoubleClickEdit } from '@core/doubleClickEdit';
 import { prepareImportedScene } from './libs/core/entityOps';
@@ -936,11 +936,22 @@ async function captureOpenedSourceFileBytes(file: File | DesktopDxf): Promise<Ca
   };
 }
 
+/** Relative folder path when the browser/drop supplies one, otherwise `file.name`. */
+const filePathOf = (file: File): string => (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+
 /**
  * Picture files chosen with drawings in one Open, drop or desktop open (billede-i-dxf-01, billednavn-dxf-01): by
- * `pictureFileKey`; names chosen twice as different files, which are never guessed; and the names a drawing used.
+ * `pictureFileKey`; path-qualified files when a folder path is visible; names chosen twice as different files;
+ * conflicted names (multiple files OR multiple distinct paths in a drawing without a disambiguating path); and used keys.
  */
-interface BatchPictures { files: Map<string, File>; ambiguous: Set<string>; used: Set<string>; notices: string[] }
+interface BatchPictures {
+  files: Map<string, File>;
+  filesByPath: Map<string, File>;
+  ambiguous: Set<string>;
+  conflicted: Set<string>;
+  used: Set<string>;
+  notices: string[];
+}
 
 /** Read a picture file as a data URL, inferring its image MIME type from its name when the OS/browser omits it. */
 async function readPictureDataUrl(picture: File): Promise<string> {
@@ -961,10 +972,17 @@ async function readBatchPicturesForDocs(
   batch: BatchPictures | undefined,
 ): Promise<Array<{ name: string; fileName: string; dataUrl: string }>> {
   if (!batch) return [];
+  const pathKeysByBase = new Map<string, string[]>();
+  for (const normPath of batch.filesByPath.keys()) {
+    const baseKey = pictureFileKey(normPath);
+    const list = pathKeysByBase.get(baseKey) ?? [];
+    list.push(normPath);
+    pathKeysByBase.set(baseKey, list);
+  }
   const missingByKey = new Map<string, string>();
   for (const d of docs) {
     for (const key of linkedImageNames(d)) {
-      if (batch.files.has(key) || batch.ambiguous.has(key)) batch.used.add(key);
+      if (batch.files.has(key) || batch.ambiguous.has(key) || pathKeysByBase.has(key)) batch.used.add(key);
     }
     for (const name of missingImageFiles(d)) {
       const key = pictureFileKey(name);
@@ -972,11 +990,36 @@ async function readBatchPicturesForDocs(
     }
   }
   const loaded: Array<{ name: string; fileName: string; dataUrl: string }> = [];
-  for (const [key, name] of missingByKey) {
+  for (const [key] of missingByKey) {
+    const pathCandidates = pathKeysByBase.get(key) ?? [];
+    if (pathCandidates.length > 0) {
+      let matchedAny = false;
+      let hadAmbiguous = false;
+      for (const normPath of pathCandidates) {
+        const picture = batch.filesByPath.get(normPath);
+        if (!picture) continue;
+        const matches = docs.map((d) => matchLinkedImageTarget(d, normPath));
+        if (matches.some((m) => m.kind === 'ambiguous')) hadAmbiguous = true;
+        if (!matches.some((m) => m.kind === 'path' || m.kind === 'basename')) continue;
+        matchedAny = true;
+        const dataUrl = await readPictureDataUrl(picture);
+        if (dataUrl) loaded.push({ name: normPath, fileName: imageFileName(normPath), dataUrl });
+      }
+      if (hadAmbiguous || (!matchedAny && batch.ambiguous.has(key))) batch.conflicted.add(key);
+      continue;
+    }
+    if (batch.ambiguous.has(key)) {
+      batch.conflicted.add(key);
+      continue;
+    }
     const picture = batch.files.get(key);
     if (!picture) continue;
+    const chosenPath = filePathOf(picture);
+    const matches = docs.map((d) => matchLinkedImageTarget(d, chosenPath));
+    if (matches.some((m) => m.kind === 'ambiguous')) batch.conflicted.add(key);
+    if (!matches.some((m) => m.kind === 'path' || m.kind === 'basename')) continue;
     const dataUrl = await readPictureDataUrl(picture);
-    if (dataUrl) loaded.push({ name, fileName: picture.name, dataUrl });
+    if (dataUrl) loaded.push({ name: chosenPath, fileName: picture.name, dataUrl });
   }
   return loaded;
 }
@@ -5349,16 +5392,33 @@ export const App: React.FC = () => {
   );
 
   // billede-i-dxf-01: a picture file whose name a placeholder links to (a file's IMAGE) shows it in every such
-  // placeholder of the drawing instead of being placed as a new picture. True when it was used that way.
+  // placeholder of the drawing instead of being placed as a new picture. When the drawing links the same filename on
+  // multiple different paths, a bare filename never guesses and shows the ambiguity notice instead.
   const fillLinkedPicture = useCallback((file: File): boolean => {
-    const wanted = pictureFileKey(file.name);
+    const filePath = filePathOf(file);
+    const wanted = pictureFileKey(filePath);
     if (!missingImageFiles(doc).some((n) => pictureFileKey(n) === wanted)) return false;
+    const match = matchLinkedImageTarget(doc, filePath);
+    if (match.kind === 'ambiguous') {
+      const note = formatUi(tUi('imageLink.openTwice', uiLang), { names: imageFileName(filePath) });
+      setFileNotice(note);
+      appendLogs([note]);
+      return true;
+    }
+    if (match.kind === 'none') return false;
     void readPictureDataUrl(file).then((dataUrl) => {
       if (!dataUrl) return;
-      const n = fillLinkedImages(doc, file.name, dataUrl).filled;
-      if (!n) return;
-      commitDocChange((d) => fillLinkedImages(d, file.name, dataUrl).doc, true);
-      const note = formatUi(tUi(n === 1 ? 'imageLink.found.one' : 'imageLink.found.many', uiLang), { n, file: file.name });
+      const res = fillLinkedImages(doc, filePath, dataUrl);
+      if (!res.filled) {
+        if (res.ambiguous) {
+          const note = formatUi(tUi('imageLink.openTwice', uiLang), { names: imageFileName(filePath) });
+          setFileNotice(note);
+          appendLogs([note]);
+        }
+        return;
+      }
+      commitDocChange((d) => fillLinkedImages(d, filePath, dataUrl).doc, true);
+      const note = formatUi(tUi(res.filled === 1 ? 'imageLink.found.one' : 'imageLink.found.many', uiLang), { n: res.filled, file: imageFileName(filePath) });
       setFileNotice(note);
       appendLogs([note]);
     });
@@ -9958,7 +10018,12 @@ export const App: React.FC = () => {
         const picture = pictureOf(item);
         if (picture) files.set(key, picture);
       }
-      const batch: BatchPictures = { files, ambiguous: plan.ambiguous, used: new Set(), notices: [] };
+      const filesByPath = new Map<string, File>();
+      for (const [pathKey, item] of plan.picturesByPath) {
+        const picture = pictureOf(item);
+        if (picture) filesByPath.set(pathKey, picture);
+      }
+      const batch: BatchPictures = { files, filesByPath, ambiguous: plan.ambiguous, conflicted: new Set(), used: new Set(), notices: [] };
       for (const item of plan.ordered) {
         const name = nameOf(item);
         if (isPictureFileName(name)) {
@@ -9967,8 +10032,8 @@ export const App: React.FC = () => {
         await open(item, batch);
       }
       const extraNotes: string[] = [];
-      // Two different files of one name: neither is guessed; say which, and how to show the right one.
-      const unclear = [...plan.ambiguous].filter((key) => batch.used.has(key));
+      // Two different files of one name, or one bare file matching multiple distinct paths in a drawing: never guessed.
+      const unclear = [...batch.conflicted];
       if (unclear.length) {
         const names = unclear.map((key) => nameOf(items.find((item) => pictureFileKey(nameOf(item)) === key)!).split(/[\\/]/).pop());
         extraNotes.push(formatUi(tUi('imageLink.openTwice', uiLang), { names: names.join(', ') }));
@@ -11714,7 +11779,7 @@ export const App: React.FC = () => {
         }
         if (files.length > 0) {
           startNewOpenRef.current();
-          void openFilesTogether(files, (f) => f.name, (f) => f, async (file, pictures) => {
+          void openFilesTogether(files, filePathOf, (f) => f, async (file, pictures) => {
             markDirectFile();
             await loadImportedFile(file, origins.get(file), false, pictures);
           }, sameDroppedFile);
@@ -11782,7 +11847,7 @@ export const App: React.FC = () => {
           const files = Array.from(e.target.files ?? []);
           if (files.length > 0) {
             startNewOpenRef.current();
-            void openFilesTogether(files, (f) => f.name, (f) => f, (f, pictures) => loadImportedFile(f, undefined, false, pictures), sameDroppedFile);
+            void openFilesTogether(files, filePathOf, (f) => f, (f, pictures) => loadImportedFile(f, undefined, false, pictures), sameDroppedFile);
           }
           e.target.value = '';
         }}

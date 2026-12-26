@@ -26,6 +26,8 @@ Also fixed from beta.38's known issues and earlier versions:
 
 **Known issue: save before you close the installed Windows app.** The installed Windows app can close without asking you to save, and the last few seconds of work can be lost. Earlier changes are offered under **Unsaved work** the next time you start. The browser edition is not affected. Until this is fixed, press `Ctrl+S` before you close.
 
+**Known limitation (DXF/DWG raster images):** Mirrored or skewed `IMAGE` entities in DXF/DWG files are skipped on open with the unsupported-entity notice (same as in beta.38) rather than flipped on save; rotated and non-square-pixel orthogonal images open and save with their exact vectors.
+
 ## Downloads
 
 - **Windows x64 Installer (NSIS `.exe`, Ed25519-signed updater):** `Desk2D-v1.0.0-beta.39-win-x64-setup.exe` (also available as `.msi`)
