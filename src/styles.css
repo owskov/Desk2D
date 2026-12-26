@@ -1491,10 +1491,9 @@ body {
   border-radius: 4px;
 }
 .prop-selection-header strong {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex-shrink: 0;
+  max-width: 60%;
+  overflow-wrap: anywhere;
 }
 .prop-filter {
   min-width: 0;
@@ -13026,6 +13025,16 @@ div.ribbon-smart-wide {
 
 .export-cleanup { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px; background:var(--bg-panel-alt); border-radius:6px; margin-block:8px; }
 .export-cleanup ul { margin: 4px 0; padding-left: 18px; }
+.export-cleanup > .mini-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: auto;
+  min-height: 26px;
+  padding-block: 5px;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .export-cleanup > :is(strong,div,label) { width:100%; overflow-wrap:anywhere; line-height:1.45; }
 
 .startup-choice { display: flex; align-items: center; gap: 6px; min-width: 0; }

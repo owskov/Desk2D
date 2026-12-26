@@ -59,6 +59,7 @@ import {
   withLayerTableSpelling,
   createId,
   DimensionEntity,
+  restoreBlockDimensionSpace,
   DimStyle,
   DimStyleOverrides,
   dimDecimalSeparatorFromFile,
@@ -2904,6 +2905,7 @@ interface RawDxfViewport {
 }
 
 interface EntitySeqOptions {
+  blockMeasurements?: Map<DimensionEntity, number>;
   /** When set, `67 = 1` Paper Space entities are routed here instead of Model Space. */
   paperOut?: CadEntity[];
   /** Optional collector for native Paper Space `VIEWPORT` entities encountered in this sequence. */
@@ -3135,6 +3137,10 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
         skipped.types.add(type);
       }
       continue;
+    }
+    if (opts.blockMeasurements && ent.type === 'dimension') {
+      const measurement = body.find(p => p.code === 42);
+      if (measurement) opts.blockMeasurements.set(ent, Number(measurement.value));
     }
     if (ent.type === 'polyline' || ent.type === 'text') noteWireXdata(ent, body);
     if (!isPaper) noteArrayXdata(ent, body);
@@ -3613,6 +3619,7 @@ function* parseDxfCore(
   let pendingCustomPropTag: string | null = null;
   let storedLayoutMeta: StoredLayoutMeta | null = null;
   const blocks: Record<string, BlockDefinition> = {};
+  const blockMeasurements = new Map<DimensionEntity, number>();
   // Registered application names (APPID table): tells files of older Desk2D from today's (MTEXT spacing).
   const registeredApps = new Set<string>();
   let entities: CadEntity[] = [];
@@ -3719,7 +3726,7 @@ function* parseDxfCore(
       // Extract ATTDEF records inside the block definition into `attDefs`
       collectDxfBlockAttDefs(blkSlice, b.bx, b.by, b.attDefs);
       // Count unsupported objects inside blocks too: a re-written file would silently lose them.
-      const blkEntities = parseEntitySequence(blkSlice, { budget: docBudget, skipped, replaced, entityCtx: { tableStyleRefs } });
+      const blkEntities = parseEntitySequence(blkSlice, { blockMeasurements, budget: docBudget, skipped, replaced, entityCtx: { tableStyleRefs } });
       for (let k = 0; k < blkEntities.length; k++) b.entities.push(blkEntities[k]);
     }
   };
@@ -4809,6 +4816,7 @@ function* parseDxfCore(
     doc.settings = { ...doc.settings, importUnitsNote: `The DXF does not declare units — read as ${doc.settings.units}; check the size before cutting.` };
   }
   doc.blocks = blocks;
+  for (const [dim, value] of blockMeasurements) restoreBlockDimensionSpace(dim, doc, value);
   doc.entities = entities;
   keepStyleDecimalSeparator(doc, doc.dimStyle.name, activeRecordSep, headerDimPatch.decimalSeparator);
   if (registeredApps.has('DESK2D') && !registeredApps.has(DESK2D_TEXT_CAP_APPID)) {

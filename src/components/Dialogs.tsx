@@ -1,4 +1,3 @@
-import { usePlotTitleBlock } from './usePlotTitleBlock';
 import { usePanelState } from './panelUndo';
 import { ProgressSettings } from './ProgressSettings';
 import { progress as trackActivity } from '@core/progressMetrics';
@@ -119,7 +118,7 @@ import {
 import { autoLayoutNameForPaper, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle, viewportScalesSummary } from '@core/paperSheet';
 import { isStoredUserSheetTitle } from '@core/titleBlockFile';
 import { findOwnTitleBlock, titleBlockIsDefault } from '@core/titleBlockDetect';
-import { pickPlotChoiceFields, type PlotMemoryHandle, type PlotRecall } from '@core/plotChoices';
+import { sheetUpdateForPlot, pickPlotChoiceFields, type PlotMemoryHandle, type PlotRecall } from '@core/plotChoices';
 import { OwnTitleBlockHint } from './OwnTitleBlockHint';
 import { applyLegibleDimScale, checkDimLegibility, MAX_PRINTED_DIM_TEXT_MM, MIN_PRINTED_DIM_TEXT_MM, parsePlotScaleText, TARGET_PRINTED_DIM_TEXT_MM } from '@core/dimLegibility';
 import type { AssociativeArrayMeta } from '@core/index';
@@ -239,7 +238,7 @@ interface DialogsProps {
   cursorWorld: Point2D;
   onClose: () => void;
   /** `nestChoice`: the Sheets only / Whole drawing answer given in the PDF dialog after 2D Nesting. */
-  onExportPdf: (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice) => void;
+  onExportPdf: (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig) => void;
   /** Start interactive 2-corner window pick on Model Space, returning to the PDF dialog on completion or Esc. */
   onStartPlotWindowPick?: (returnDialogTab?: string) => void;
   /** Consumed once when returning to the PDF dialog after picking a window on the canvas. */
@@ -1033,7 +1032,7 @@ const PlotModal: React.FC<{
   memory?: PlotMemoryHandle;
   onClose: () => void;
   onSaveLayout: (l: LayoutConfig) => void;
-  onExportPdf: (l: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice) => void;
+  onExportPdf: (l: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig) => void;
   onOpenPreExportCheck?: (focusKey?: string, fromPlot?: boolean, returnSourceId?: PlotSourceId) => void;
   /** Open Plot Styles (CTB/STB) from inside PlotModal and return with choices kept. */
   onOpenPlotStyles?: (sourceId: PlotSourceId) => void;
@@ -1079,9 +1078,8 @@ const PlotModal: React.FC<{
     },
     [doc],
   );
-  const [modelTitleBlock, setModelTitleBlock] = usePlotTitleBlock(memory);
   const buildFreshCfg = useCallback(
-    (base: LayoutConfig, forceTiled = false, chosenTb: boolean | undefined = modelTitleBlock): LayoutConfig => {
+    (base: LayoutConfig, forceTiled = false): LayoutConfig => {
       const tbDef = isPureModelLayout(base) || titleBlockIsDefault(doc, base);
       const own = findOwnTitleBlock(doc, isPureModelLayout(base) ? null : base);
       const c: LayoutConfig = {
@@ -1098,25 +1096,24 @@ const PlotModal: React.FC<{
         autoDarkenLightColors: base.autoDarkenLightColors ?? true,
       };
       if (tbDef) {
-        if (chosenTb !== undefined) c.showTitleBlock = chosenTb;
+        const chosen = doc.layouts.length ? undefined : memory?.modelOutput()?.showTitleBlock;
+        if (chosen !== undefined) c.showTitleBlock = chosen;
         else if (own.status === 'found') c.showTitleBlock = false;
       }
       return c;
     },
-    [doc, modelTitleBlock],
+    [doc, memory],
   );
   const initSourceState = useCallback(
-    (src: PlotSourceId, forceTiled = false, carryOutput?: Partial<LayoutConfig>, chosenTb: boolean | undefined = modelTitleBlock) => {
+    (src: PlotSourceId, forceTiled = false, carryOutput?: Partial<LayoutConfig>) => {
       const base = baseLayoutForSource(src);
       const rec = memory?.recall(base) ?? null;
-      const fresh = buildFreshCfg(base, forceTiled, chosenTb);
-      const tbDef = isPureModelLayout(base) || titleBlockIsDefault(doc, base);
+      const fresh = buildFreshCfg(base, forceTiled);
       let nextCfg = fresh;
       if (rec) {
         // Tiling is a one-file choice: never restore `tiledPrint` from memory across openings.
         const { tiledPrint: _dropTiled, ...restFields } = rec.choices.fields;
         nextCfg = { ...fresh, ...restFields };
-        if (tbDef && chosenTb !== undefined) nextCfg.showTitleBlock = fresh.showTitleBlock;
       }
       if (carryOutput) {
         nextCfg = { ...nextCfg, ...carryOutput };
@@ -1125,7 +1122,7 @@ const PlotModal: React.FC<{
       const nextScaleText = rec?.choices.scaleText ?? String(nextCfg.scale);
       return { baseSheet: base, cfg: nextCfg, scaleText: nextScaleText, recall: rec };
     },
-    [baseLayoutForSource, buildFreshCfg, doc, memory, modelTitleBlock],
+    [baseLayoutForSource, buildFreshCfg, memory],
   );
 
   const [sourceId, setSourceId] = usePanelState<PlotSourceId>(() => resolveInitialPlotSource(doc, initialSource));
@@ -1136,6 +1133,13 @@ const PlotModal: React.FC<{
   const [scaleText, setScaleText] = usePanelState<string>(initialBundle.scaleText);
   const [sessionOutputPatch, setSessionOutputPatch] = usePanelState<Partial<LayoutConfig>>({});
   const startCfgRef = useRef<LayoutConfig>(initialBundle.cfg);
+  // After an explicit sheet write the remembered choices belong to the saved sheet, never to its pre-Undo settings.
+  const choiceBaseBySourceRef = useRef<Map<PlotSourceId, LayoutConfig>>(new Map());
+  const choiceBaseFor = (src: PlotSourceId, fallback: LayoutConfig) => choiceBaseBySourceRef.current.get(src) ?? fallback;
+  const saveSheet = (sheet: LayoutConfig) => {
+    choiceBaseBySourceRef.current.set(sourceId, sheet);
+    onSaveLayout(sheet);
+  };
   const draftsRef = useRef<Map<PlotSourceId, { cfg: LayoutConfig; scaleText: string; recall: PlotRecall | null }>>(
     new Map(),
   );
@@ -1145,7 +1149,6 @@ const PlotModal: React.FC<{
     setCfg((prev) => ({ ...prev, ...patch }));
   };
 
-  const tbDefault = isPureModelLayout(baseSheet) || titleBlockIsDefault(doc, baseSheet);
   const otherPrintedSheets = useMemo(
     () => defaultPublishLayouts(doc.layouts).filter((l) => l.id !== baseSheet.id),
     [doc.layouts, baseSheet.id],
@@ -1158,10 +1161,10 @@ const PlotModal: React.FC<{
   const publishSheetCount = defaultPublishLayouts(doc.layouts).length;
   const openPublish = () => {
     if (!onOpenPublish) return;
-    // Choices changed here go along (as a PDF download would save them); an untouched sheet or pure Model is not rewritten.
+    // Choices changed here go along; an untouched sheet or pure Model is not rewritten.
     // Tiling is a one-file choice: never flip the sheet's saved `tiledPrint` flag when switching to Publish PDF.
     if (doc.layouts.length && !isPureModelLayout(baseSheet) && JSON.stringify(cfg) !== JSON.stringify(startCfgRef.current)) {
-      onSaveLayout({ ...cfg, tiledPrint: baseSheet.tiledPrint });
+      saveSheet({ ...cfg, tiledPrint: baseSheet.tiledPrint });
     }
     onClose();
     onOpenPublish();
@@ -1205,7 +1208,6 @@ const PlotModal: React.FC<{
   const nestInfo = useMemo(() => inspectNestExport(doc), [doc]);
   // Always starts on Sheets only: Whole drawing cuts every part twice and is for one file only (User Test R1 B4).
   const [nestSheetsOnly, setNestSheetsOnly] = usePanelState(true);
-
   const rememberSnapshot = useCallback(
     (sheetBase: LayoutConfig, currentCfg: LayoutConfig, currentScaleText: string, currentArea: PlotAreaChoice) => {
       const fields = pickPlotChoiceFields(currentCfg);
@@ -1220,12 +1222,12 @@ const PlotModal: React.FC<{
     [memory],
   );
 
-  const latest = useRef({ baseSheet, cfg, scaleText, plotArea });
-  latest.current = { baseSheet, cfg, scaleText, plotArea };
+  const latest = useRef({ sourceId, baseSheet, cfg, scaleText, plotArea });
+  latest.current = { sourceId, baseSheet, cfg, scaleText, plotArea };
   useEffect(
     () => () => {
       const l = latest.current;
-      rememberSnapshot(l.baseSheet, l.cfg, l.scaleText, l.plotArea);
+      rememberSnapshot(choiceBaseFor(l.sourceId, l.baseSheet), l.cfg, l.scaleText, l.plotArea);
       // Mounted once per opening; saves the active source's choices on close.
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1236,7 +1238,7 @@ const PlotModal: React.FC<{
     if (nextId === sourceId) return;
     // Preserve current source's choices in local drafts and PlotChoiceMemory without closing the dialog.
     draftsRef.current.set(sourceId, { cfg, scaleText, recall });
-    rememberSnapshot(baseSheet, cfg, scaleText, plotArea);
+    rememberSnapshot(choiceBaseFor(sourceId, baseSheet), cfg, scaleText, plotArea);
 
     const cached = draftsRef.current.get(nextId);
     if (cached) {
@@ -1258,9 +1260,8 @@ const PlotModal: React.FC<{
   };
 
   const resetToDefaults = () => {
-    memory?.forget(baseSheet);
-    if (tbDefault) setModelTitleBlock(undefined);
-    const c = buildFreshCfg(baseSheet, false, tbDefault ? undefined : modelTitleBlock);
+    memory?.forget(choiceBaseFor(sourceId, baseSheet));
+    const c = buildFreshCfg(baseSheet, false);
     setCfg(c);
     setScaleText(String(c.scale));
     setPlotArea({ kind: 'extents' });
@@ -2045,11 +2046,7 @@ const PlotModal: React.FC<{
                 type="checkbox"
                 data-testid="plot-title-block"
                 checked={cfg.showTitleBlock}
-                onChange={(e) => {
-                  setCfg({ ...cfg, showTitleBlock: e.target.checked });
-                  // On a default page Publish PDF shows the same choice.
-                  if (tbDefault) setModelTitleBlock(e.target.checked);
-                }}
+                onChange={(e) => setCfg({ ...cfg, showTitleBlock: e.target.checked })}
               />
               {tr("Include Engineering Title Block")}
             </label>
@@ -2151,17 +2148,18 @@ const PlotModal: React.FC<{
           {tr("Cancel")}
         </button>
         {!isPureModelLayout(baseSheet) && (
-          <button type="button" className="btn-secondary" data-commit="" disabled={scaleInvalid} onClick={() => { onSaveLayout(cfg); onClose(); }}>
+          <button type="button" className="btn-secondary" data-commit="" disabled={scaleInvalid} onClick={() => { saveSheet(cfg); onClose(); }}>
             {doc.layouts.length ? tr('Update Layout Sheet') : tr('Add Layout Sheet')}
           </button>
         )}
         <PdfExportButton source={doc} lang={uiLang} disabled={scaleInvalid || printsNothing || Boolean(tiledWarning?.exceedsHardLimit)} onExport={() => {
-          // Tiling is a one-file choice: Download keeps the sheet's own `tiledPrint` untouched;
-          // pure Model exports never overwrite a drawing's viewport layout sheets.
-          if (doc.layouts.length && !isPureModelLayout(baseSheet) && effectiveCfg === cfg) {
-            onSaveLayout({ ...cfg, tiledPrint: baseSheet.tiledPrint });
-          }
-          onExportPdf(effectiveCfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined, effectivePlotArea);
+          // Downloading remembers choices without silently rewriting the sheet; for a real sheet with changed settings,
+          // pass `update` so App offers the one-click "Update sheet" receipt. Pure Model never prompts to overwrite a sheet.
+          const update =
+            doc.layouts.length && !isPureModelLayout(baseSheet) && effectiveCfg === cfg
+              ? sheetUpdateForPlot({ ...cfg, tiledPrint: baseSheet.tiledPrint }, buildFreshCfg(baseSheet, false))
+              : undefined;
+          onExportPdf(effectiveCfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined, effectivePlotArea, update);
           onClose();
         }}>
           {cfg.tiledPrint ? tr('Download Tiled PDF') : tr('Download Vector PDF')}

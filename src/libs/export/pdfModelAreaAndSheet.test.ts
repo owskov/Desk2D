@@ -2,11 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   createBlankDocument,
   makeBaseProps,
+  resolveInsertEntities,
   type CadDocument,
   type CadEntity,
+  type DimensionEntity,
+  type InsertEntity,
   type LayoutConfig,
   type PlotAreaChoice,
 } from '@core/index';
+import { splitBlockSource } from '@core/blockFieldEntry';
+import { dimensionDisplayGeometry } from '@core/dimensionDisplay';
 import { checkDimLegibility } from '@core/dimLegibility';
 import { nestSheetsOnlyDoc } from '@cam/index';
 import {
@@ -19,7 +24,7 @@ import {
   TILED_SHEET_WARN_LIMIT,
 } from '@core/plotTarget';
 import type { Point2D } from '@geom/index';
-import { computeTiledPdfGrid } from './multiPagePdf';
+import { computeTiledPdfGrid, exportMultiLayoutPdf } from './multiPagePdf';
 import { exportDocumentToPdf } from './pdfExporter';
 import { checkSheetFit } from './sheetFit';
 
@@ -452,5 +457,62 @@ describe('pdf-omraade-ark-01: Model plot target, measured PDF facit, scale label
         { kind: 'selection', ids: bathIds },
       ),
     ).toBeNull();
+  });
+
+  it('prints the exact same negative-DIMLFAC block dimension number in PDF as on the sheet (dimlfac-papirblok-01)', () => {
+    const doc = createBlankDocument('Beslag', 'mm');
+    const origin = { x: 0, y: 0 };
+    const base = makeBaseProps(doc);
+    const paperDim: DimensionEntity = {
+      ...base,
+      id: 'pdim',
+      type: 'dimension',
+      dimType: 'linear',
+      linearDir: 'horizontal',
+      p1: { x: 10, y: 30 },
+      p2: { x: 50, y: 30 },
+      textPos: { x: 30, y: 42 },
+      styleOverrides: { linearFactor: -2, precision: 2 },
+    };
+    const modelDim: DimensionEntity = { ...paperDim, id: 'mdim' };
+    const sheet = doc.layouts[0];
+    sheet.name = 'Forside';
+    sheet.paperEntities = [paperDim];
+    doc.entities = [modelDim];
+    const { geometry: paperGeo } = splitBlockSource([paperDim], origin, doc);
+    const { geometry: modelGeo } = splitBlockSource([modelDim], origin, doc);
+    doc.blocks.PaperDimBlk = { name: 'PaperDimBlk', basePoint: origin, entities: paperGeo.map((e) => ({ ...e, id: 'p_' + e.id })) };
+    doc.blocks.ModelDimBlk = { name: 'ModelDimBlk', basePoint: origin, entities: modelGeo.map((e) => ({ ...e, id: 'm_' + e.id })) };
+
+    const paperIns: InsertEntity = { ...base, id: 'ins-p', type: 'insert', blockName: 'PaperDimBlk', position: { x: 100, y: 40 }, scaleX: 1, scaleY: 1, rotation: 0 };
+    const modelIns: InsertEntity = { ...base, id: 'ins-m', type: 'insert', blockName: 'ModelDimBlk', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 };
+    doc.entities = [modelIns];
+    sheet.paperEntities = [paperIns];
+    sheet.viewports = [
+      { id: 'vp-1', x: 10, y: 80, width: 120, height: 80, scale: 1, locked: false, frozenLayers: [], camera: { x: 30, y: 35, zoom: 1 } },
+    ];
+
+    // On the sheet, the block dimension displays 80.00 (40 * |-2|); in Model it displays 40.00.
+    const sheetDoc: CadDocument = { ...doc, activeSpace: sheet.id };
+    const sheetLabels = resolveInsertEntities(paperIns, sheetDoc)
+      .filter((e): e is DimensionEntity => e.type === 'dimension')
+      .map((d) => dimensionDisplayGeometry(d, sheetDoc).label);
+    expect(sheetLabels).toEqual(['80.00']);
+
+    // Both single-sheet PLOT PDF and multi-sheet PUBLISH PDF must print (80.00), matching the sheet!
+    const plotPdfText = new TextDecoder('latin1').decode(exportDocumentToPdf(sheetDoc, sheet));
+    expect(plotPdfText).toContain('(80.00)');
+    expect(plotPdfText).toContain('(40.00)');
+
+    const publishPdfText = new TextDecoder('latin1').decode(exportMultiLayoutPdf(sheetDoc));
+    expect(publishPdfText).toContain('(80.00)');
+    expect(publishPdfText).toContain('(40.00)');
+
+    // Plotting Model space via buildModelPlotBaseLayout prints the model block's (40.00) and never the sheet's (80.00).
+    const modelPdfText = new TextDecoder('latin1').decode(
+      exportDocumentToPdf({ ...doc, activeSpace: 'model' }, { ...buildModelPlotBaseLayout(doc), scale: 1 }),
+    );
+    expect(modelPdfText).toContain('(40.00)');
+    expect(modelPdfText).not.toContain('(80.00)');
   });
 });

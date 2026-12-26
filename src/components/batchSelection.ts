@@ -17,7 +17,7 @@ export function batchSource(tab: Tab) {
 }
 
 /** A selected drawing; Export All as PDF also gets its PDF dialog choices (`BatchTabSource`). */
-export type BatchSource = ReturnType<typeof batchSource> & Pick<BatchTabSource, 'plotChoices' | 'modelTitleBlock'>;
+export type BatchSource = ReturnType<typeof batchSource> & Pick<BatchTabSource, 'modelOutput'>;
 
 // Match the one-based drawing numbers in Batch without changing file names or selection keys.
 export function drawingTabLabels(tabs: readonly { displayFileName: string }[]): string[] {

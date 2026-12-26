@@ -1,4 +1,4 @@
-import { cloneEntity, type CadDocument, type CadEntity } from '@core/index';
+import { cloneEntity, type CadDocument, type CadEntity, type HatchEntity } from '@core/index';
 import { collectLinetypeKeys } from '@core/linetypePatterns';
 import { entityTableReferences } from '@core/modifyOps';
 import { addPastedTables } from '@core/pasteTables';
@@ -6,8 +6,15 @@ import { fitIncomingTableNames, freeCaseName, sameBlockContent, tableNameKey, ty
 import { solveConstraintsSafe } from '@parametric/index';
 import type { CommandActionResult } from './commandRunner';
 
+interface ErasedBoundary {
+  index: number;
+  loop: HatchEntity['loops'][number];
+  sources: CadEntity[];
+}
+
 /** Session-local only. Retain the referenced records, never the whole drawing or its undo history. */
 export interface EraseBuffer extends IncomingTables {
+  boundaries: Map<string, ErasedBoundary[]>;
   constraints: NonNullable<CadDocument['constraints']>;
   blockOrder: string[];
   patterns: Record<string, number[]>;
@@ -26,6 +33,23 @@ export function nextEraseBuffer(
   const previous = res.appendErased && buffer;
   const entities = previous ? join(previous.entities, res.erasedEntities) : res.erasedEntities;
   const constraints = res.erasedConstraints ?? [];
+  // Capture the complete chain on the first pick, before sync detaches it. A later
+  // pick in this ERASE can remove another member after the link has disappeared.
+  const boundaries = new Map(previous ? previous.boundaries : undefined);
+  const erased = new Set(res.erasedEntities.map((e) => e.id));
+  let byId: Map<string, CadEntity> | undefined;
+  for (const e of doc.entities) {
+    if (e.type !== 'hatch' && e.type !== 'gradient') continue;
+    e.associativeLoopGroups?.forEach((group, index) => {
+      const loop = (e.associativeBoundary?.loops ?? e.loops)[index];
+      if (!loop || !group?.some((id) => erased.has(id))) return;
+      byId ??= new Map(doc.entities.map((source) => [source.id, source]));
+      const sources = group.map((id) => byId!.get(id));
+      if (sources.every((s): s is CadEntity => !!s)) {
+        boundaries.set(e.id, [...(boundaries.get(e.id) ?? []), { index, loop, sources }]);
+      }
+    });
+  }
   const refs = entityTableReferences(doc);
   for (const e of entities) refs.visitEntity(e);
   const blocks = Object.fromEntries(refs.blocks.map((b) => [b.name, b]));
@@ -34,7 +58,7 @@ export function nextEraseBuffer(
   const keys = patterns ? new Set(collectLinetypeKeys(entities, layers, blocks)) : undefined;
   if (keys) for (const l of layers) keys.add(l.linetypeName ?? l.linetype);
   return {
-    entities, blocks, layers,
+    entities, blocks, layers, boundaries,
     constraints: previous ? join(previous.constraints, constraints) : constraints,
     blockOrder: refs.blocks.map((b) => b.name),
     textStyles: (doc.textStyles ?? []).filter((s) => refs.textStyles.has(tableNameKey(s.name))),
@@ -84,6 +108,25 @@ export function restoreErased(doc: CadDocument, buffer: EraseBuffer): { doc: Cad
     : doc.settings;
   let running: CadDocument = { ...doc, ...tables, settings, entities: [...doc.entities, ...restore] };
   const allIds = new Set(running.entities.map((e) => e.id));
+  if (buffer.boundaries.size) {
+    const restoredIds = new Set(restore.map((e) => e.id));
+    const current = new Map(doc.entities.map((e) => [e.id, e]));
+    const erased = new Set(buffer.entities.map((e) => e.id));
+    running.entities = running.entities.map((e) => {
+      const links = buffer.boundaries.get(e.id);
+      if (!links || (e.type !== 'hatch' && e.type !== 'gradient')) return e;
+      const loops = e.associativeBoundary?.loops ?? e.loops;
+      const groups = e.associativeLoopGroups?.slice() ?? loops.map(() => null);
+      for (const { index, loop, sources } of links) {
+        // Never snap an edited fill back or bind it to a replacement with a reused ID.
+        if (groups[index] || e.associativeIds?.[index] || loops[index] !== loop) continue;
+        if (sources.every((s) => erased.has(s.id) ? restoredIds.has(s.id) : current.get(s.id) === s)) {
+          groups[index] = sources.map((s) => s.id);
+        }
+      }
+      return groups.some(Boolean) ? { ...e, associativeLoopGroups: groups } : e;
+    });
+  }
   const existingConIds = new Set((doc.constraints ?? []).map((c) => c.id));
   let restoredCons = 0;
   for (const c of buffer.constraints) {

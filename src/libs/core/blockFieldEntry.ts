@@ -1,6 +1,6 @@
 import type { Point2D } from '@geom/index';
-import type { BlockAttributeDef, BlockDefinition, CadEntity, FreeFieldDef, TextEntity } from './types';
-import { attributeDefKeys } from './entityOps';
+import type { BlockAttributeDef, BlockDefinition, CadDocument, CadEntity, FreeFieldDef, TextEntity } from './types';
+import { attributeDefKeys, isPaperSpaceDimension } from './entityOps';
 
 /**
  * Block fields the user fills in when a copy is placed (INSERT dialog and the value box at each new copy), and fields
@@ -124,11 +124,13 @@ export function isFreeField(e: CadEntity): e is TextEntity & { attDef: FreeField
 export function splitBlockSource(
   src: readonly CadEntity[],
   basePoint: Point2D,
+  doc?: CadDocument,
 ): { geometry: CadEntity[]; attDefs: BlockAttributeDef[] } {
   const geometry: CadEntity[] = [];
   const attDefs: BlockAttributeDef[] = [];
   for (const e of src) {
     if (isFreeField(e)) attDefs.push(freeFieldDef(e, basePoint));
+    else if (doc && e.type === 'dimension' && isPaperSpaceDimension(e, doc)) geometry.push({ ...e, blockPaperSpace: true });
     else geometry.push(e);
   }
   return { geometry, attDefs };

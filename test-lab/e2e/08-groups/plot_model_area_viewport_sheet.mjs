@@ -424,9 +424,166 @@ export default {
 
           const finalCircles = (await getActiveDoc(page)).entities.filter((e) => e.type === 'circle').length;
           assert.equal(finalCircles, beforeCircles, 'Earlier circle lost after Plot window undo/redo');
+          return 'Plot Undo/Redo restored Model/Layout/Selection/Window without touching earlier circle; dim check followed chosen area & scale';
+        },
+      );
+
+      await recordStep(
+        '6) Combined flow: Model area -> sheet switch -> sheet cleanup -> Publish 1 & 2 sheets (Beslag_Forside / Beslag) -> Undo + dimlfac block number in PDF',
+        'Open Beslag › Plot Model Selection -> Forside PDF › Cleanup from Forside › Publish 1 & 2 sheets › Undo',
+        'Model + Sheet + Cleanup + Publish + PDF facit',
+        async () => {
+          const combo = structuredClone(fixture);
+          combo.document.name = 'Beslag';
+          combo.document.activeSpace = 'model';
+          // Add one exact duplicate line in Model Space so Clean & prepare has 1 real issue to remove & undo
+          combo.document.entities.push({
+            ...baseProps,
+            id: 'dup-hall-1',
+            color: '#cc0000',
+            type: 'line',
+            p1: { x: 0, y: 0 },
+            p2: { x: 12000, y: 0 },
+          });
+          // Paper-space block with negative DIMLFAC (-2) over a 40 mm span -> shows 80.00 on the sheet & in PDF
+          combo.document.blocks = {
+            ...(combo.document.blocks || {}),
+            PaperDimBlk: {
+              name: 'PaperDimBlk',
+              basePoint: { x: 0, y: 0 },
+              entities: [
+                {
+                  ...baseProps,
+                  id: 'pdim-1',
+                  type: 'dimension',
+                  dimType: 'linear',
+                  blockPaperSpace: true,
+                  linearDir: 'horizontal',
+                  p1: { x: 10, y: 30 },
+                  p2: { x: 50, y: 30 },
+                  textPos: { x: 30, y: 42 },
+                  styleOverrides: { linearFactor: -2, precision: 2 },
+                },
+              ],
+            },
+          };
+          combo.document.layouts = [
+            {
+              ...fixture.document.layouts[0],
+              id: 'layout-1',
+              name: 'Forside',
+              paperEntities: [
+                {
+                  ...baseProps,
+                  id: 'ins-pdim',
+                  type: 'insert',
+                  blockName: 'PaperDimBlk',
+                  position: { x: 120, y: 20 },
+                  scaleX: 1,
+                  scaleY: 1,
+                  rotation: 0,
+                },
+              ],
+            },
+            {
+              ...fixture.document.layouts[0],
+              id: 'layout-2',
+              name: 'Detalje',
+              paperSize: 'A4',
+              orientation: 'landscape',
+              viewports: [
+                {
+                  id: 'vp-20',
+                  x: 15,
+                  y: 20,
+                  width: 267,
+                  height: 170,
+                  scale: 20,
+                  camera: { x: 2500, y: 2000, zoom: 1 },
+                  frozenLayers: [],
+                  locked: false,
+                },
+              ],
+            },
+          ];
+          await page.getByTestId('file-open-input').setInputFiles({
+            name: 'Beslag.f2d',
+            mimeType: 'application/json',
+            buffer: Buffer.from(JSON.stringify(combo)),
+          });
+          await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeTabName === 'Beslag', null, { timeout: 8000 });
+          await waitRaf(page);
+          const countBeforeCleanup = (await getActiveDoc(page)).entities.length;
+          const undoBefore = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth);
+
+          // 1) From Model: select bathroom, open Plot, pick Selection 1:20, switch to Forside -> download PDF & verify 240 mm + (80.00)
+          const sp1 = await worldToPagePoint(page, 800, 3200);
+          const sp2 = await worldToPagePoint(page, 4200, 800);
+          await page.mouse.move(sp1.x, sp1.y);
+          await page.mouse.down();
+          await page.mouse.move(sp2.x, sp2.y, { steps: 6 });
+          await page.mouse.up();
+          await waitRaf(page);
+          await openCmd('PLOT');
+          await page.getByTestId('plot-area-selection').click();
+          await page.getByTestId('plot-scale-preset-20').click();
+          await page.getByTestId('plot-source-layout-1').click();
+          await waitRaf(page);
+          const sheetPdf = await downloadPdf(() => page.getByRole('button', { name: /Download Vector PDF/ }).click());
+          const redHall = pdfStrokesMm(sheetPdf.text).filter((s) => s.color === '#cc0000');
+          const rxs = redHall.flatMap((s) => s.pts.map((p) => p.x));
+          assert.ok(Math.abs((Math.max(...rxs) - Math.min(...rxs)) - 240) < 0.4, 'Forside 1:50 hall wall not 240 mm');
+          assert.ok(sheetPdf.text.includes('(80.00)'), 'Negative-DIMLFAC block dimension (80.00) missing in Forside PLOT PDF');
+          assert.equal(await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth), undoBefore, 'Download should not mutate undo depth');
+
+          // 2) Switch to Forside sheet tab and run Clean & prepare from the sheet
+          await page.getByTestId('space-tab-Forside').click();
+          await waitRaf(page);
+          assert.equal((await getActiveDoc(page)).activeSpace, 'layout-1');
+          await clickRibbonTab(page, 'Tools');
+          await page.locator('.cad-ribbon-strip [data-ribbon-cmd="PREEXPORTAUDIT"]').first().click();
+          const preflight = page.locator('[data-tool-panel="preflight"]');
+          await preflight.waitFor({ state: 'visible', timeout: 5000 });
+          await preflight.getByRole('button', { name: /Clean & prepare/ }).click();
+          await preflight.getByRole('button', { name: 'Apply cleanup' }).click();
+          await waitRaf(page);
+          const afterClean = await getActiveDoc(page);
+          assert.equal(afterClean.activeSpace, 'layout-1', 'Cleanup from sheet must keep Forside open');
+          assert.equal(afterClean.entities.length, countBeforeCleanup - 1, 'Cleanup should remove 1 duplicate line in Model');
+          await preflight.locator('.tool-dock-close').click();
+          await waitRaf(page);
+
+          // 3) Publish PDF from Forside: 1 sheet -> Beslag_Forside.pdf (with 80.00 + 240 mm), 2 sheets -> Beslag.pdf (2 pages)
+          await openCmd('PUBLISH');
+          const pub = page.getByTestId('sheets-publish');
+          await pub.waitFor({ state: 'visible', timeout: 5000 });
+          assert.equal(await page.getByTestId('sheets-publish-name').inputValue(), 'Beslag');
+          const twoPdf = await downloadPdf(() => page.getByTestId('sheets-publish-btn').click());
+          assert.equal(twoPdf.name, 'Beslag.pdf');
+          assert.match(twoPdf.text, /\/Count 2\b/, '2-sheet Publish PDF must have 2 pages');
+          assert.ok(twoPdf.text.includes('(80.00)'), 'Negative-DIMLFAC block dimension (80.00) missing in 2-sheet Publish PDF');
+
+          // Uncheck Detalje so only Forside is published -> automatic filename Beslag_Forside.pdf
+          await pub.locator('label', { hasText: 'Detalje' }).locator('input[type="checkbox"]').uncheck();
+          await waitRaf(page);
+          assert.equal(await page.getByTestId('sheets-publish-name').inputValue(), 'Beslag_Forside');
+          const onePdf = await downloadPdf(() => page.getByTestId('sheets-publish-btn').click());
+          assert.equal(onePdf.name, 'Beslag_Forside.pdf');
+          assert.ok(onePdf.text.includes('(80.00)'), 'Negative-DIMLFAC block dimension (80.00) missing in Beslag_Forside.pdf');
+          const oneRed = pdfStrokesMm(onePdf.text).filter((s) => s.color === '#cc0000');
+          const oneXs = oneRed.flatMap((s) => s.pts.map((p) => p.x));
+          assert.ok(Math.abs((Math.max(...oneXs) - Math.min(...oneXs)) - 240) < 0.4, 'Beslag_Forside.pdf 1:50 hall wall not 240 mm');
+          await page.keyboard.press('Escape');
+          await waitRaf(page);
+
+          // 4) Undo restores the duplicate line cleanly while staying on Forside
+          await page.evaluate(() => document.activeElement?.blur());
+          await page.keyboard.press('Control+z');
+          await waitRaf(page);
+          assert.equal((await getActiveDoc(page)).entities.length, countBeforeCleanup, 'Undo did not restore cleaned duplicate line');
           assert.deepEqual(guards.telemetry.pageErrors, []);
           assert.deepEqual(guards.telemetry.consoleErrors, []);
-          return 'Plot Undo/Redo restored Model/Layout/Selection/Window without touching earlier circle; dim check followed chosen area & scale';
+          return 'Combined Model->Forside PDF, sheet cleanup, Publish 1 & 2 sheets (Beslag_Forside.pdf / Beslag.pdf), Undo, and (80.00) block dim verified';
         },
       );
     } finally {
