@@ -10963,5 +10963,6 @@
   "cmd.history::SIMPLIFYCURVES: Cancelled — nothing changed.": "SIMPLIFYCURVES: Annullato — nulla è cambiato.",
   "cmd.history::SIMPLIFYCURVES: Type a tolerance greater than 0 in drawing units (e.g. 0.1), or press Enter to apply.": "SIMPLIFYCURVES: Digita una tolleranza maggiore di 0 in unità del disegno (es. 0.1) o premi Enter per applicare.",
   "prompt.simplifycurves.pointsWithin": "{v0} → {v1} punti entro {t0} {t1}. Digita un'altra tolleranza o premi Enter per applicare:",
-  "prompt.simplifycurves.nothingWithin": "Niente da togliere entro {t0} {t1}. Digita una tolleranza maggiore o premi Enter per finire:"
+  "prompt.simplifycurves.nothingWithin": "Niente da togliere entro {t0} {t1}. Digita una tolleranza maggiore o premi Enter per finire:",
+  "cmd.history::SIMPLIFYCURVES: Bumps larger than {tolerance} {unit} remain, so the line is not smooth yet. A tolerance of {hint} {unit} gives {after} points — the line may then move up to {hint} {unit}.": "SIMPLIFYCURVES: Restano irregolarità maggiori di {tolerance} {unit}, quindi la linea non è ancora liscia. Una tolleranza di {hint} {unit} dà {after} punti — la linea può allora spostarsi fino a {hint} {unit}."
 }

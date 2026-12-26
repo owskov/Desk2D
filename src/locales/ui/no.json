@@ -10963,5 +10963,6 @@
   "cmd.history::SIMPLIFYCURVES: Cancelled — nothing changed.": "SIMPLIFYCURVES: Avbrutt — ingenting ble endret.",
   "cmd.history::SIMPLIFYCURVES: Type a tolerance greater than 0 in drawing units (e.g. 0.1), or press Enter to apply.": "SIMPLIFYCURVES: Skriv en toleranse over 0 i tegningens enhet (f.eks. 0.1), eller trykk Enter for å utføre.",
   "prompt.simplifycurves.pointsWithin": "{v0} → {v1} punkter innenfor {t0} {t1}. Skriv en annen toleranse, eller trykk Enter for å utføre:",
-  "prompt.simplifycurves.nothingWithin": "Ingenting å fjerne innenfor {t0} {t1}. Skriv en større toleranse, eller trykk Enter for å avslutte:"
+  "prompt.simplifycurves.nothingWithin": "Ingenting å fjerne innenfor {t0} {t1}. Skriv en større toleranse, eller trykk Enter for å avslutte:",
+  "cmd.history::SIMPLIFYCURVES: Bumps larger than {tolerance} {unit} remain, so the line is not smooth yet. A tolerance of {hint} {unit} gives {after} points — the line may then move up to {hint} {unit}.": "SIMPLIFYCURVES: Det er fortsatt ujevnheter større enn {tolerance} {unit}, så linjen er ikke glatt ennå. En toleranse på {hint} {unit} gir {after} punkter — linjen kan da flytte seg opptil {hint} {unit}."
 }

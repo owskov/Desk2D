@@ -11022,5 +11022,6 @@
   "cmd.history::SIMPLIFYCURVES: Cancelled — nothing changed.": "SIMPLIFYCURVES: Annulleret — intet blev ændret.",
   "cmd.history::SIMPLIFYCURVES: Type a tolerance greater than 0 in drawing units (e.g. 0.1), or press Enter to apply.": "SIMPLIFYCURVES: Skriv en tolerance over 0 i tegningens enhed (fx 0.1), eller tryk Enter for at gennemføre.",
   "prompt.simplifycurves.pointsWithin": "{v0} → {v1} punkter inden for {t0} {t1}. Skriv en anden tolerance, eller tryk Enter for at gennemføre:",
-  "prompt.simplifycurves.nothingWithin": "Intet at fjerne inden for {t0} {t1}. Skriv en større tolerance, eller tryk Enter for at afslutte:"
+  "prompt.simplifycurves.nothingWithin": "Intet at fjerne inden for {t0} {t1}. Skriv en større tolerance, eller tryk Enter for at afslutte:",
+  "cmd.history::SIMPLIFYCURVES: Bumps larger than {tolerance} {unit} remain, so the line is not smooth yet. A tolerance of {hint} {unit} gives {after} points — the line may then move up to {hint} {unit}.": "SIMPLIFYCURVES: Der er stadig buler større end {tolerance} {unit}, så linjen er ikke glat endnu. En tolerance på {hint} {unit} giver {after} punkter — linjen kan så flytte sig op til {hint} {unit}."
 }

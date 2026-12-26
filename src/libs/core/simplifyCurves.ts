@@ -478,3 +478,43 @@ export function findWorkingSimplifyTolerance(
   }
   return null;
 }
+
+/** Smallest round tolerance above `t` (two significant digits). */
+function roundUpTolerance(t: number): number {
+  const mag = 10 ** (Math.floor(Math.log10(t)) - 1);
+  return Number((Math.ceil(t / mag - 1e-9) * mag).toPrecision(2));
+}
+
+/**
+ * When a result still has many points because the bumps are larger than the tolerance (User Test r2: "877 → 320
+ * points within 0.1 mm" still looked jagged), the smallest round tolerance up to `limit` at which the point count
+ * reaches its floor (the bumps are gone; larger tolerances remove little more), with the point count it gives.
+ * Null when no larger tolerance up to `limit` would at least halve the points.
+ */
+export function findStraighteningSimplifyTolerance(
+  doc: CadDocument, ids: readonly string[], from: number, pointsAfter: number, limit: number,
+): { tolerance: number; pointsAfter: number } | null {
+  if (!(from > 0) || !(limit > from * 1.2) || pointsAfter < 4) return null;
+  const count = (t: number) => planSimplifyCurves(doc, ids, t, { quick: true }).pointsAfter;
+  const STEPS = 8;
+  const grid = Array.from({ length: STEPS }, (_, i) => from * (limit / from) ** ((i + 1) / STEPS));
+  const counts = grid.map(count);
+  const floor = Math.min(...counts);
+  if (floor * 2 > pointsAfter) return null;
+  const target = Math.max(floor + 2, Math.floor(floor * 1.5));
+  const first = counts.findIndex((c) => c <= target);
+  let hi = grid[first];
+  let lo = first > 0 ? grid[first - 1] : from;
+  for (let i = 0; i < 5 && hi / lo > 1.05; i++) {
+    const mid = Math.sqrt(lo * hi);
+    if (count(mid) <= target) hi = mid;
+    else lo = mid;
+  }
+  let t = roundUpTolerance(hi);
+  for (let k = 0; k < 4 && t <= limit * 1.25; k++) {
+    const p = planSimplifyCurves(doc, ids, t);
+    if (p.pointsAfter <= target) return { tolerance: t, pointsAfter: p.pointsAfter };
+    t = Number((t * 1.25).toPrecision(2));
+  }
+  return null;
+}

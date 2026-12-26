@@ -178,6 +178,28 @@ describe('SIMPLIFYCURVES with a tolerance (simplify-tolerance-01)', () => {
     expect(hausdorff(hole, sh.vertices, true, 0.01)).toBeLessThanOrEqual(0.25 + 1e-6);
   });
 
+  it('says when bumps larger than the tolerance remain, and which tolerance straightens the line (User Test r2 F1)', () => {
+    const doc = docIn();
+    const outer = noisyRect(0, 0, 60, 40, 0.2, 11); // bumps of up to ±0.2 mm
+    add<PolylineEntity>(doc, { id: 'o', type: 'polyline', vertices: outer, closed: true });
+    const st = startCommand('SIMPLIFYCURVES', doc, new Set(['o']));
+    const low = input(st, '0.1', doc);
+    expect(low.nextState?.prompt).toMatch(/points within 0\.1 mm/);
+    const said = low.logs!.join('\n');
+    const m = /Bumps larger than 0\.1 mm remain, so the line is not smooth yet\. A tolerance of ([\d.]+) mm gives (\d+) points/.exec(said);
+    expect(m, said).not.toBeNull();
+    const hint = Number(m![1]);
+    expect(hint).toBeGreaterThan(0.1);
+    expect(hint).toBeLessThanOrEqual(0.5);
+    expect(low.nextState!.options.some((o) => o.keyword === m![1])).toBe(true);
+    // Clicking it gives what the message promised.
+    const atHint = input(low, m![1], doc);
+    expect(atHint.nextState?.prompt).toContain(`→ ${m![2]} points within ${m![1]} mm`);
+    // A tolerance that already straightens the edges says nothing more.
+    const clean = input(st, '0.5', doc);
+    expect(clean.logs!.join('\n')).not.toMatch(/Bumps larger than/);
+  });
+
   it('two outlines that share an edge get the same new points there (no gap)', () => {
     const doc = docIn();
     // Left and right part share the noisy edge x ≈ 30 from (30,0) to (30,40); the right part runs it backwards.

@@ -11030,5 +11030,6 @@
   "cmd.history::SIMPLIFYCURVES: Cancelled — nothing changed.": "SIMPLIFYCURVES: İptal edildi — hiçbir şey değişmedi.",
   "cmd.history::SIMPLIFYCURVES: Type a tolerance greater than 0 in drawing units (e.g. 0.1), or press Enter to apply.": "SIMPLIFYCURVES: Çizim biriminde 0'dan büyük bir tolerans yazın (örn. 0.1) veya uygulamak için Enter'a basın.",
   "prompt.simplifycurves.pointsWithin": "{t0} {t1} içinde {v0} → {v1} nokta. Başka bir tolerans yazın veya uygulamak için Enter'a basın:",
-  "prompt.simplifycurves.nothingWithin": "{t0} {t1} içinde kaldırılacak bir şey yok. Daha büyük bir tolerans yazın veya bitirmek için Enter'a basın:"
+  "prompt.simplifycurves.nothingWithin": "{t0} {t1} içinde kaldırılacak bir şey yok. Daha büyük bir tolerans yazın veya bitirmek için Enter'a basın:",
+  "cmd.history::SIMPLIFYCURVES: Bumps larger than {tolerance} {unit} remain, so the line is not smooth yet. A tolerance of {hint} {unit} gives {after} points — the line may then move up to {hint} {unit}.": "SIMPLIFYCURVES: {tolerance} {unit} değerinden büyük pürüzler kalıyor, bu yüzden çizgi henüz düzgün değil. {hint} {unit} tolerans {after} nokta verir — çizgi o zaman en fazla {hint} {unit} kayabilir."
 }

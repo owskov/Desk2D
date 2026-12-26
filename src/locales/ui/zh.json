@@ -11031,5 +11031,6 @@
   "cmd.history::SIMPLIFYCURVES: Cancelled — nothing changed.": "SIMPLIFYCURVES：已取消——未作任何更改。",
   "cmd.history::SIMPLIFYCURVES: Type a tolerance greater than 0 in drawing units (e.g. 0.1), or press Enter to apply.": "SIMPLIFYCURVES：请输入大于 0 的公差（图形单位，例如 0.1），或按 Enter 应用。",
   "prompt.simplifycurves.pointsWithin": "在 {t0} {t1} 内：{v0} → {v1} 个点。输入其他公差，或按 Enter 应用：",
-  "prompt.simplifycurves.nothingWithin": "在 {t0} {t1} 内无可删除的点。输入更大的公差，或按 Enter 结束："
+  "prompt.simplifycurves.nothingWithin": "在 {t0} {t1} 内无可删除的点。输入更大的公差，或按 Enter 结束：",
+  "cmd.history::SIMPLIFYCURVES: Bumps larger than {tolerance} {unit} remain, so the line is not smooth yet. A tolerance of {hint} {unit} gives {after} points — the line may then move up to {hint} {unit}.": "SIMPLIFYCURVES：仍有大于 {tolerance} {unit} 的凹凸，线条还不平滑。公差 {hint} {unit} 会得到 {after} 个点——线条届时最多可能移动 {hint} {unit}。"
 }

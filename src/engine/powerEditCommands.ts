@@ -52,6 +52,7 @@ import {
   type CadEntity,
   updateAssociativeArray,
   applySimplifyCurvesPlan,
+  findStraighteningSimplifyTolerance,
   findWorkingSimplifyTolerance,
   planSimplifyCurves,
   suggestedSimplifyTolerance,
@@ -688,6 +689,7 @@ export function tryStartPowerEditCommand(
 
 /** Quick choices in millimetres; shown converted to the drawing's unit. */
 const SIMPLIFY_PRESETS_MM = [0.05, 0.1, 0.25, 0.5];
+const SIMPLIFY_HINT_MAX_POINTS = 20000;
 const UNIT_IN_MM: Record<string, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
 
 function tolText(v: number): string {
@@ -728,6 +730,13 @@ function simplifyNotes(plan: ReturnType<typeof planSimplifyCurves>): string[] {
   return notes;
 }
 
+/** The largest tolerance a hint may offer: 5 % of the chosen lines' size. */
+function simplifyLimit(doc: CadDocument, ids: string[]): number {
+  const bb = bboxOf(doc.entities.filter((e) => ids.includes(e.id)), doc);
+  const size = isBBoxValid(bb) ? Math.max(bb.maxX - bb.minX, bb.maxY - bb.minY) : 0;
+  return Number((size * 0.05).toPrecision(2));
+}
+
 function simplifyPreview(doc: CadDocument, ids: string[], tolerance: number): CommandActionResult {
   const unit = doc.settings.units ?? 'mm';
   const plan = planSimplifyCurves(doc, ids, tolerance);
@@ -747,11 +756,16 @@ function simplifyPreview(doc: CadDocument, ids: string[], tolerance: number): Co
   const before = plan.pointsBefore;
   const after = plan.pointsAfter;
   if (plan.changed.size > 0) {
+    // Bumps larger than the tolerance stay: say so, and which tolerance straightens the line (User Test r2).
+    // The search costs about a dozen quick plans, so very large selections skip it to keep the preview fast.
+    const straighter = before <= SIMPLIFY_HINT_MAX_POINTS
+      ? findStraighteningSimplifyTolerance(doc, ids, tolerance, after, simplifyLimit(doc, ids))
+      : null;
     return {
       nextState: {
         ...base,
         prompt: `SIMPLIFYCURVES: ${before} → ${after} points within ${tol} ${unit}. Type another tolerance, or press Enter to apply:`,
-        options: [{ label: 'Apply', keyword: 'APPLY' }, ...simplifyChips(doc, tolerance)],
+        options: [{ label: 'Apply', keyword: 'APPLY' }, ...simplifyChips(doc, tolerance, straighter?.tolerance)],
       },
       // No selection highlight on the old line while the preview shows, so the new line stands out on top.
       selection: new Set<string>(),
@@ -761,6 +775,11 @@ function simplifyPreview(doc: CadDocument, ids: string[], tolerance: number): Co
           'SIMPLIFYCURVES: Preview at {tolerance} {unit}: {before} → {after} points on {changed} of {count} polylines, at most {deviation} {unit} from the old line. Enter applies, Esc changes nothing.', {
             tolerance: tol, unit, before: plan.pointsBefore, after: plan.pointsAfter, changed: plan.changed.size, deviation: fmtUpTo(plan.maxDeviation, doc),
           }),
+        ...(straighter
+          ? [historyLine('SIMPLIFYCURVES: Bumps larger than {tolerance} {unit} remain, so the line is not smooth yet. A tolerance of {hint} {unit} gives {after} points — the line may then move up to {hint} {unit}.', {
+            tolerance: tol, unit, hint: tolText(straighter.tolerance), after: straighter.pointsAfter,
+          })]
+          : []),
         ...simplifyNotes(plan),
       ],
     };
@@ -772,9 +791,7 @@ function simplifyPreview(doc: CadDocument, ids: string[], tolerance: number): Co
     };
   }
   // Nothing within the tolerance: say why, and which tolerance would give a result.
-  const bb = bboxOf(doc.entities.filter((e) => ids.includes(e.id)), doc);
-  const size = isBBoxValid(bb) ? Math.max(bb.maxX - bb.minX, bb.maxY - bb.minY) : 0;
-  const limit = Number((size * 0.05).toPrecision(2));
+  const limit = simplifyLimit(doc, ids);
   const hint = limit > tolerance ? findWorkingSimplifyTolerance(doc, ids, tolerance, limit) : null;
   return {
     nextState: {

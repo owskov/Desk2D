@@ -10963,5 +10963,6 @@
   "cmd.history::SIMPLIFYCURVES: Cancelled — nothing changed.": "SIMPLIFYCURVES: Geannuleerd — niets gewijzigd.",
   "cmd.history::SIMPLIFYCURVES: Type a tolerance greater than 0 in drawing units (e.g. 0.1), or press Enter to apply.": "SIMPLIFYCURVES: Typ een tolerantie groter dan 0 in tekeningeenheden (bijv. 0.1), of druk op Enter om toe te passen.",
   "prompt.simplifycurves.pointsWithin": "{v0} → {v1} punten binnen {t0} {t1}. Typ een andere tolerantie, of druk op Enter om toe te passen:",
-  "prompt.simplifycurves.nothingWithin": "Niets weg te halen binnen {t0} {t1}. Typ een grotere tolerantie, of druk op Enter om te stoppen:"
+  "prompt.simplifycurves.nothingWithin": "Niets weg te halen binnen {t0} {t1}. Typ een grotere tolerantie, of druk op Enter om te stoppen:",
+  "cmd.history::SIMPLIFYCURVES: Bumps larger than {tolerance} {unit} remain, so the line is not smooth yet. A tolerance of {hint} {unit} gives {after} points — the line may then move up to {hint} {unit}.": "SIMPLIFYCURVES: Er blijven oneffenheden groter dan {tolerance} {unit} over, dus de lijn is nog niet glad. Een tolerantie van {hint} {unit} geeft {after} punten — de lijn kan dan tot {hint} {unit} verschuiven."
 }
