@@ -1,4 +1,5 @@
 {
+  "Finger wider than the shortest edge. Try {max} {unit} or less for three fingers.": "O dente é mais largo que a borda mais curta. Tente {max} {unit} ou menos para caberem três dentes.",
   "The cut is as wide as the material is thick or wider. Check the units and kerf, or use thicker material.": "A largura do corte é igual ou superior à espessura da chapa. Verifique a unidade e a largura do corte ou use uma chapa mais grossa.",
   "Cut order": "Ordem de corte",
   "Lower left": "Inferior esquerdo",

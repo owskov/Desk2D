@@ -1,4 +1,5 @@
 {
+  "Finger wider than the shortest edge. Try {max} {unit} or less for three fingers.": "Der Finger ist breiter als die kürzeste Kante. Versuchen Sie für drei Finger höchstens {max} {unit}.",
   "The cut is as wide as the material is thick or wider. Check the units and kerf, or use thicker material.": "Der Schnitt ist mindestens so breit wie die Platte dick ist. Prüfen Sie Einheit und Schnittbreite oder verwenden Sie eine dickere Platte.",
   "Cut order": "Schnittfolge",
   "Lower left": "Unten links",

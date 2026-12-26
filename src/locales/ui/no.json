@@ -1,4 +1,5 @@
 {
+  "Finger wider than the shortest edge. Try {max} {unit} or less for three fingers.": "Fingeren er bredere enn den korteste kanten. Prøv {max} {unit} eller mindre for å få plass til tre fingre.",
   "The cut is as wide as the material is thick or wider. Check the units and kerf, or use thicker material.": "Snittbredden er minst like stor som platetykkelsen. Sjekk enhet og snittbredde eller bruk en tykkere plate.",
   "Cut order": "Skjærerekkefølge",
   "Lower left": "Nederst til venstre",

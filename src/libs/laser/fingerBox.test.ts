@@ -371,6 +371,12 @@ describe('FINGERBOX engine — validation', () => {
     expect(codes({ thickness: 0.21 })).toEqual([]);
   });
 
+  it('rejects a requested finger wider than the shortest inside edge', () => {
+    expect(codes({ fingerWidth: 51 })).toContain('fingerWidth:finger-too-wide:error');
+    expect(codes({ dimensionMode: 'outer', lid: false, fingerWidth: 48 })).toContain('fingerWidth:finger-too-wide:error');
+    expect(buildFingerBox({ ...defaultFingerBoxParams('in'), fingerWidth: 2.5 }, 'in').plates).toHaveLength(0);
+  });
+
   it('accepts the defaults in every unit', () => {
     for (const u of ['mm', 'cm', 'm', 'in', 'ft'] as const) {
       const r = buildFingerBox(defaultFingerBoxParams(u), u);
