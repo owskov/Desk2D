@@ -350,9 +350,9 @@ export interface CommandUndoEntry {
   after: CommandUndoProgress;
 }
 
-export interface CommandStepUndoEntry {
+export interface CommandStepUndoEntry<T = ActiveCommandState> {
   /** Shallow snapshot of command state immediately before this step (without nested stepUndoStack). */
-  prevState: ActiveCommandState;
+  prevState: T;
   /** Previous entity selection when the step modified selection. */
   prevSelection?: string[];
   /** Clear English history message naming what was taken back (localized via historyRestText.ts). */
@@ -391,6 +391,7 @@ export interface ActiveCommandState {
   layerMerge?: { sources: string[]; target?: string };
   /** Pending text content for TEXT/LEADER */
   textCentered?: boolean;
+  textHeightEntered?: boolean;
   offsetLayer?: OffsetLayerMode;
   /** True when OFFSET layer toggles should persist to localStorage (false for scripts/LISP). */
   offsetLayerPersist?: boolean;
@@ -4532,22 +4533,30 @@ export function redoInActiveCommand(
   );
 }
 
-function popStepUndoEntry(state: ActiveCommandState): CommandActionResult | null {
-  const stack = state.stepUndoStack;
-  if (!stack || stack.length === 0) return null;
+/** Panel drafts and canvas commands share the same transition, selection and history messages. */
+export function undoCommandStep<T>(name: string, stack: readonly CommandStepUndoEntry<T>[] = []) {
   const entry = stack[stack.length - 1];
-  const nextStack = stack.slice(0, -1);
+  return {
+    previous: entry?.prevState,
+    remaining: stack.slice(0, -1),
+    inCommandStepUndo: true,
+    ...(entry?.prevSelection !== undefined ? { selection: new Set(entry.prevSelection) } : {}),
+    logs: [entry?.undoLog ?? `${name}: Nothing to undo in this command. Press Esc to exit.`],
+  };
+}
+
+function popStepUndoEntry(state: ActiveCommandState): CommandActionResult | null {
+  if (!state.stepUndoStack?.length) return null;
+  const { previous, remaining: nextStack, ...result } = undoCommandStep(state.name, state.stepUndoStack);
   const restored: ActiveCommandState = {
-    ...entry.prevState,
+    ...previous,
     ...(state.commandUndoHistory !== undefined ? { commandUndoHistory: state.commandUndoHistory } : {}),
     ...(state.commandRedoHistory !== undefined ? { commandRedoHistory: state.commandRedoHistory } : {}),
     stepUndoStack: nextStack.length ? nextStack : undefined,
   };
   return {
     nextState: restored,
-    inCommandStepUndo: true,
-    ...(entry.prevSelection !== undefined ? { selection: new Set(entry.prevSelection) } : {}),
-    logs: [entry.undoLog],
+    ...result,
   };
 }
 
@@ -7344,7 +7353,7 @@ function handleCommandPointInner(
     case 'TEXT': {
       if (state.step === 0) return textAfterStartPoint({ ...state, points: [worldPt] }, doc);
       // A second point gives the height as its distance, or the rotation as its direction from the start point.
-      if (state.step === TEXT_HEIGHT_STEP) return textHeightGiven(state, dist(state.points[0], worldPt), doc);
+      if (state.step === TEXT_HEIGHT_STEP) return textHeightGiven(state, dist(state.points[0], worldPt));
       if (state.step === TEXT_ROTATION_STEP && dist(state.points[0], worldPt) > 1e-9) {
         return textRotationGiven(state, (angleBetweenPoints(state.points[0], worldPt) - ucsRotation(doc.ucs)) * RAD2DEG);
       }
@@ -8055,10 +8064,10 @@ function textAfterStartPoint(state: ActiveCommandState, doc: CadDocument): Comma
   };
 }
 
-function textHeightGiven(state: ActiveCommandState, height: number, doc: CadDocument): CommandActionResult {
+function textHeightGiven(state: ActiveCommandState, height: number): CommandActionResult {
   if (!(height > 0) || !Number.isFinite(height)) return { nextState: state, logs: ['TEXT: The height must be greater than 0.'] };
-  const next = textRotationStep({ ...state, numbers: [height, state.numbers?.[1] ?? 0] });
-  return { ...next, docPatch: (d) => ({ ...d, settings: { ...d.settings, textHeight: height } }) };
+  // Keep the proposed height in the command until placement. U and Esc leave the drawing untouched.
+  return textRotationStep({ ...state, numbers: [height, state.numbers?.[1] ?? 0], textHeightEntered: true });
 }
 
 function textRotationGiven(state: ActiveCommandState, rotDeg: number): CommandActionResult {
@@ -8073,8 +8082,8 @@ function handleTextSizeInput(state: ActiveCommandState, trimmed: string, doc: Ca
   if (state.step === TEXT_HEIGHT_STEP) {
     if (!trimmed) return textRotationStep(state);
     const parsed = parseCadInput(trimmed, start, cursorWorld, doc.ucs);
-    if (parsed.kind === 'number') return textHeightGiven(state, parsed.value, doc);
-    if (parsed.kind === 'point' && start) return textHeightGiven(state, dist(start, parsed.point), doc);
+    if (parsed.kind === 'number') return textHeightGiven(state, parsed.value);
+    if (parsed.kind === 'point' && start) return textHeightGiven(state, dist(start, parsed.point));
     return asText();
   }
   if (!trimmed) return textEntryStep(state);
@@ -8319,7 +8328,11 @@ function handleCommandInputInner(
     };
     return {
       nextState: null,
-      docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
+      docPatch: (d) => ({
+        ...d,
+        settings: state.textHeightEntered ? { ...d.settings, textHeight: ent.height } : d.settings,
+        entities: [...d.entities, ent],
+      }),
       pushUndo: true,
       logs: [`TEXT created: "${trimmed}"${styleName ? ` [${styleName}]` : ''}.`],
     };
@@ -10491,8 +10504,7 @@ function handleCommandInputInner(
     }
     if (state.mode === 'H' && parsed.kind === 'number' && parsed.value > 0) {
       return {
-        nextState: { ...state, mode: undefined, numbers: [parsed.value, 0], prompt: `TEXT Specify ${state.textCentered ? 'center' : 'start'} point (Height=${parsed.value}):`, options: [{ label: 'Height', keyword: 'H' }, { label: 'Center', labelDa: 'Centrér', keyword: 'C' }] },
-        docPatch: (d) => ({ ...d, settings: { ...d.settings, textHeight: parsed.value } }),
+        nextState: { ...state, mode: undefined, numbers: [parsed.value, 0], textHeightEntered: true, prompt: `TEXT Specify ${state.textCentered ? 'center' : 'start'} point (Height=${parsed.value}):`, options: [{ label: 'Height', keyword: 'H' }, { label: 'Center', labelDa: 'Centrér', keyword: 'C' }] },
       };
     }
   }

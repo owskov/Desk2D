@@ -1,3 +1,4 @@
+import { usePanelState } from './panelUndo';
 /**
  * FINGERBOX — finger-joint box generator dialog (Output → Box Maker, preview group `laser_box_maker`).
  *
@@ -41,7 +42,7 @@ export const FingerBoxDialog: React.FC<Props> = ({ doc, onClose, onStartPlaceEnt
   const { tr, trFmt } = useUiI18n();
   const units = doc.settings.units;
   const draft = useDialogDraft<{ params: FingerBoxParams }>(FINGER_BOX_DRAFT_KEY);
-  const [params, setParams] = useState<FingerBoxParams>(() => draft.params ?? (lastParams?.units === units ? lastParams.params : null) ?? defaultFingerBoxParams(units));
+  const [params, setParams] = usePanelState<FingerBoxParams>(() => draft.params ?? (lastParams?.units === units ? lastParams.params : null) ?? defaultFingerBoxParams(units));
   const [placeError, setPlaceError] = useState('');
   const fieldRefs = useRef<Partial<Record<FingerBoxField, HTMLInputElement | null>>>({});
   const result = useMemo(() => buildFingerBox(params, units), [params, units]);

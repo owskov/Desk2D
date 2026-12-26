@@ -40,6 +40,7 @@ import {
   computeMLineOutlineSegments,
   createDefaultLayouts,
   constructionLinesOf,
+  insertAttributeSlots,
   constructionLineStarts,
   effectiveTextHeight,
   entityBBox,
@@ -3815,16 +3816,13 @@ export function summarizePdfExportSimplifications(doc: CadDocument): string[] {
           }
         }
       } else if (e.type === 'insert') {
-        const blk = doc.blocks[e.blockName];
-        if (e.attributes) {
-          for (const val of Object.values(e.attributes)) texts.push(evaluateFieldText(val, doc, e, fCtx));
-        }
-        if (blk?.attDefs) {
-          for (const ad of blk.attDefs) {
-            if (ad.constant || !e.attributes || !Object.prototype.hasOwnProperty.call(e.attributes, ad.tag)) {
-              texts.push(evaluateFieldText(ad.defaultValue, doc, e, fCtx));
-            }
+        const blk = Object.prototype.hasOwnProperty.call(doc.blocks, e.blockName) ? doc.blocks[e.blockName] : undefined;
+        if (blk) {
+          for (const slot of insertAttributeSlots(e, blk)) {
+            if (slot.shown) texts.push(evaluateFieldText(slot.value, doc, e, fCtx));
           }
+        } else if (e.attributes) {
+          for (const val of Object.values(e.attributes)) texts.push(evaluateFieldText(val, doc, e, fCtx));
         }
         const visitKey = `${spaceKey}\0${blk?.name ?? e.blockName}`;
         if (blk && !visitedBlocks.has(visitKey)) {

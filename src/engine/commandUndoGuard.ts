@@ -92,11 +92,11 @@ export function hasInCommandUndoWork(cmd: ActiveCommandState): boolean {
  * Ctrl+Z (with empty CLI input) still steps back or closes the prompt without touching earlier work.
  */
 export function isFreeTextUndoStep(cmd: ActiveCommandState): boolean {
-  // TEXT step 1 is direct text; steps 2 (height) and 3 (rotation) also treat non-numeric words as literal text.
-  if (cmd.name === 'TEXT' && (cmd.step === 1 || cmd.step === 2 || cmd.step === 3)) return true;
+  // At height and rotation a single U is Undo, even though other words can start text directly.
+  if (cmd.name === 'TEXT' && cmd.step === 1) return true;
   if (cmd.mode === 'TEXT') return true;
   if (cmd.name === 'GOTOURL' && cmd.mode !== 'SELECT') return true;
-  if (cmd.name === 'ARCTEXT' && (cmd.entityIds?.length ?? 0) > 0) return true;
+  if (cmd.name === 'ARCTEXT' && cmd.step === 0 && (cmd.entityIds?.length ?? 0) > 0) return true;
   if (cmd.name === 'ROOMTAG' && cmd.mode === 'NAME') return true;
   if (cmd.name === 'CUTLIST' && cmd.mode === 'MATERIAL') return true;
   if (cmd.name === 'FINDBLOCKS' && (cmd.mode === 'FINDBLOCKS_NAME' || cmd.mode === 'NAME')) return true;

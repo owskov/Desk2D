@@ -1,3 +1,4 @@
+import { usePanelState } from './panelUndo';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { PlotMemoryHandle } from '@core/plotChoices';
 import { AliasEditor } from './AliasEditor';
@@ -268,13 +269,13 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
   const [lsName, setLsName] = useState(`State_${(doc.layerStates?.length ?? 0) + 1}`);
   const [ctbSrc, setCtbSrc] = useState('#ef4444');
   const [ctbOut, setCtbOut] = useState('#000000');
-  const [ctbLw, setCtbLw] = useState(0.35);
-  const [ctbScreen, setCtbScreen] = useState(100);
+  const [ctbLw, setCtbLw] = usePanelState(0.35);
+  const [ctbScreen, setCtbScreen] = usePanelState(100);
   const [stbName, setStbName] = useState('Heavy_Black');
   const [stbOut, setStbOut] = useState('#000000');
-  const [stbLw, setStbLw] = useState(0.5);
-  const [stbScreen, setStbScreen] = useState(100);
-  const [stbGrayscale, setStbGrayscale] = useState(false);
+  const [stbLw, setStbLw] = usePanelState(0.5);
+  const [stbScreen, setStbScreen] = usePanelState(100);
+  const [stbGrayscale, setStbGrayscale] = usePanelState(false);
 
   const dimStyles = doc.dimStyles ?? [doc.dimStyle];
   const textStyles = doc.textStyles ?? [];
@@ -1108,7 +1109,7 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
   const draft = useDialogDraft<{ tpl: string; h: number }>('FIELD');
   const [placeBlock, setPlaceBlock] = useState('');
   const [tpl, setTpl] = useState(draft.tpl ?? '%<\\AcVar Filename>% — %<\\AcVar Date>%');
-  const [h, setH] = useState(draft.h ?? (doc.settings.textHeight || 12));
+  const [h, setH] = usePanelState(draft.h ?? (doc.settings.textHeight || 12));
   const px = Math.round(doc.camera.x);
   const py = Math.round(doc.camera.y);
   const preview = evaluateFieldText(tpl, doc);
