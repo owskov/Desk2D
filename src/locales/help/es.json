@@ -47,7 +47,8 @@
         "Ctrl+1 muestra u oculta Propiedades; tu disposición de paneles (lado, anclado u ocultación automática) se recuerda en este equipo.",
         "Pulsa Enter o la barra espaciadora cuando no haya ningún comando activo para repetir el último comando CAD.",
         "Pulse Flecha arriba en la línea de comandos para recorrer sus comandos anteriores uno a uno (dentro de un comando recorre sus respuestas anteriores, como puntos). Flecha abajo avanza de nuevo y recupera lo que estaba escribiendo.",
-        "Pulsa Esc en cualquier momento para cancelar el comando activo o limpiar la selección actual."
+        "Pulsa Esc en cualquier momento para cancelar el comando activo o limpiar la selección actual.",
+        "Ajustes (⚙ Ajustes u OPTIONS) tiene tres opciones sobre cómo trabaja usted: Mantener los objetos seleccionados tras un comando (PERSISTSEL) deja los objetos seleccionados después de Desplazar, Escalar y comandos similares; Deshacer cambia solo el dibujo (GRANULARUNDO) conserva su vista, la capa actual y la referencia a objetos al deshacer; Tamaño de punto (PDSIZE) fija el tamaño con que se dibujan los puntos. También puede escribir PDSIZE, PERSISTSEL o GRANULARUNDO; los dos últimos indican si ahora están activados o desactivados."
       ]
     },
     "new-open-save": {

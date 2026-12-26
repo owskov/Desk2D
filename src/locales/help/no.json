@@ -47,7 +47,8 @@
         "Ctrl+1 viser eller skjuler Egenskaper; paneloppsettet ditt (side, festet eller autoskjul) huskes på denne datamaskinen.",
         "Trykk Enter eller mellomromstasten når ingen kommando er aktiv for å gjenta den siste CAD-kommandoen.",
         "Trykk Pil opp på kommandolinjen for å gå tilbake gjennom de tidligere kommandoene dine én om gangen (inne i en kommando går den gjennom de tidligere svarene dine, for eksempel punkter). Pil ned går frem igjen og henter det du holdt på å skrive.",
-        "Trykk Esc når som helst for å avbryte den aktive kommandoen eller fjerne gjeldende utvalg."
+        "Trykk Esc når som helst for å avbryte den aktive kommandoen eller fjerne gjeldende utvalg.",
+        "Innstillinger (⚙ Innstillinger eller OPTIONS) har tre valg for hvordan du arbeider: Behold merkinger etter en kommando (PERSISTSEL) lar objektene være valgt etter Flytt, Skaler og lignende kommandoer; Angre endrer bare tegningen (GRANULARUNDO) beholder visningen, gjeldende lag og objektsnap når du angrer; Punktstørrelse (PDSIZE) bestemmer hvor store punkter tegnes. Du kan også skrive PDSIZE, PERSISTSEL eller GRANULARUNDO, og de to siste sier om de nå er på eller av."
       ]
     },
     "new-open-save": {

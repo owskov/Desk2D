@@ -47,7 +47,8 @@
         "Ctrl+1 Özellikler panelini gösterir veya gizler; panel düzeniniz (taraf, sabitlenmiş veya otomatik gizleme) bu bilgisayarda hatırlanır.",
         "Son CAD komutunuzu yinelemek için boştayken Enter'a veya Ara çubuğuna basın.",
         "Önceki komutlarınızda tek tek geri gitmek için Komut Satırında Yukarı oka basın (bir komutun içindeyken noktalar gibi önceki yanıtlarınızda gezinir). Aşağı ok yeniden ileri gider ve yazmakta olduğunuz metni geri getirir.",
-        "Etkin komutu iptal etmek veya geçerli seçimi temizlemek için istediğiniz zaman Esc'ye basın."
+        "Etkin komutu iptal etmek veya geçerli seçimi temizlemek için istediğiniz zaman Esc'ye basın.",
+        "Ayarlar (⚙ Ayarlar veya OPTIONS) çalışma şekliniz için üç seçenek sunar: Komuttan sonra nesneleri seçili tut (PERSISTSEL), Taşı, Ölçekle ve benzeri komutlardan sonra nesneleri seçili bırakır; Geri al yalnızca çizimi değiştirir (GRANULARUNDO), geri alırken görünümü, geçerli katmanı ve nesne yakalamayı korur; Nokta boyutu (PDSIZE) noktaların ne kadar büyük çizileceğini belirler. PDSIZE, PERSISTSEL veya GRANULARUNDO da yazabilirsiniz; son ikisi şimdi açık mı kapalı mı olduklarını söyler."
       ]
     },
     "new-open-save": {

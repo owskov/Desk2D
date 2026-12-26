@@ -52,7 +52,8 @@
         "Met Ctrl+1 toon of verberg je Eigenschappen; je paneelindeling (zijde, vastgezet of automatisch verbergen) wordt op deze computer onthouden.",
         "Druk op Enter of de spatiebalk wanneer er geen opdracht actief is om je laatste CAD-opdracht te herhalen.",
         "Druk op Pijl omhoog in de opdrachtregel om één voor één terug te gaan door uw eerdere opdrachten (binnen een opdracht door uw eerdere antwoorden, zoals punten). Pijl omlaag gaat weer vooruit en zet terug wat u aan het typen was.",
-        "Druk op elk moment op Esc om de actieve opdracht te annuleren of de huidige selectie te wissen."
+        "Druk op elk moment op Esc om de actieve opdracht te annuleren of de huidige selectie te wissen.",
+        "Instellingen (⚙ Instellingen of OPTIONS) heeft drie keuzes voor hoe je werkt: Objecten geselecteerd houden na een opdracht (PERSISTSEL) laat objecten geselecteerd na Verplaatsen, Schalen en vergelijkbare opdrachten; Ongedaan maken wijzigt alleen de tekening (GRANULARUNDO) behoudt je weergave, huidige laag en objectsnap bij ongedaan maken; Puntgrootte (PDSIZE) bepaalt hoe groot punten worden getekend. Je kunt ook PDSIZE, PERSISTSEL of GRANULARUNDO typen; de laatste twee zeggen of ze nu aan of uit staan."
       ]
     },
     "new-open-save": {

@@ -2,7 +2,7 @@
 // at the bottom), and Up never touches the cursor fields of dynamic input.
 export default {
   id: 'keyboard_selection',
-  title: 'Keyboard: Up/Down walk the whole command history and restore the draft; dynamic input keeps its own Up',
+  title: 'Keyboard: Up/Down walk the command history; L, P, ALL and x,y at one-object picks; PERSISTSEL, GRANULARUNDO and PDSIZE in Settings',
   commands: ['LINE', 'CIRCLE', 'RECTANG'],
   async run(ctx) {
     const { assert, submitCli, recordStep, waitRaf, startBlankViaRibbon, worldToPagePoint } = ctx;
@@ -118,6 +118,46 @@ export default {
           assert(s.activeCommand?.name === 'OFFSET' && s.activeCommand?.step === 1, `OFFSET 0,50 must pick the line there: ${JSON.stringify(s.activeCommand)} / "${await lastLog()}"`);
           await key('Escape'); await key('Escape');
           return `FILLET L rounded the corner; OFFSET ALL explained ("${allLine}"); P and 0,50 picked the line`;
+        });
+
+      await recordStep('Settings: keep selection, undo, point size', 'Ribbon ⚙ Settings > tick/untick > Save; GRANULARUNDO and PDSIZE on the command line',
+        'Each choice has a one-sentence explanation, is saved, and the commands answer ON/OFF', async () => {
+          const lastLog = () => page.locator('[data-testid="cli-history"] .cli-log-line').last().innerText();
+          const openSettings = async () => {
+            await page.locator('[data-testid="ribbon-settings"]').click();
+            await page.waitForSelector('[data-testid="settings-persistsel"]', { timeout: 4000 });
+          };
+          await openSettings();
+          for (const id of ['settings-persistsel', 'settings-granularundo', 'settings-pdsize']) {
+            const hint = (await page.getByTestId(`${id}-hint`).innerText()).trim();
+            assert(hint.length > 20 && /\.$/.test(hint), `${id} needs a one-sentence explanation, got "${hint}"`);
+          }
+          const persist = page.getByTestId('settings-persistsel');
+          const granular = page.getByTestId('settings-granularundo');
+          assert(!(await persist.isChecked()) && (await granular.isChecked()), 'Defaults: keep selection off, granular undo on');
+          await persist.check();
+          await granular.uncheck();
+          await page.getByTestId('settings-pdsize').fill('3');
+          await page.locator('.modal-footer .btn-primary').click();
+          await waitRaf(page);
+          let s = (await ctx.getActiveDoc(page)).settings;
+          assert(s.persistentSelection === true && s.granularUndo === false && s.pdsize === 3,
+            `Saved settings wrong: ${JSON.stringify({ p: s.persistentSelection, g: s.granularUndo, d: s.pdsize })}`);
+          await submitCli(page, 'GRANULARUNDO');
+          const on = await lastLog();
+          assert(/\bON\b/.test(on) && !/\bOFF\b/.test(on), `GRANULARUNDO must say it is now ON: "${on}"`);
+          await submitCli(page, 'GRANULARUNDO');
+          const off = await lastLog();
+          assert(/\bOFF\b/.test(off) && !/\bON\b/.test(off), `GRANULARUNDO must say it is now OFF: "${off}"`);
+          await submitCli(page, 'PDSIZE');
+          await submitCli(page, '-2');
+          s = (await ctx.getActiveDoc(page)).settings;
+          assert(s.pdsize === -2, `PDSIZE -2 must set the point size, got ${s.pdsize}`);
+          await openSettings();
+          assert((await page.getByTestId('settings-pdsize').inputValue()) === '-2', 'Settings must show the PDSIZE typed on the command line');
+          assert(!(await page.getByTestId('settings-granularundo').isChecked()), 'Settings must show GRANULARUNDO OFF');
+          await page.locator('.modal-footer .btn-secondary').click();
+          return `Saved; GRANULARUNDO said "${on}" / "${off}"; PDSIZE -2 shown in Settings`;
         });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors');

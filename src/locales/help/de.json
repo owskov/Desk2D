@@ -47,7 +47,8 @@
         "Mit Ctrl+1 blenden Sie „Eigenschaften“ ein oder aus; Ihre Panel-Anordnung (Seite, angeheftet oder automatisch ausblenden) wird auf diesem Computer gespeichert.",
         "Drücken Sie im Leerlauf Enter oder die Leertaste, um den letzten CAD-Befehl zu wiederholen.",
         "Drücken Sie in der Befehlszeile Pfeil nach oben, um Ihre früheren Befehle nacheinander zurückzuholen (innerhalb eines Befehls Ihre früheren Eingaben, z. B. Punkte). Pfeil nach unten geht wieder vor und holt zurück, was Sie gerade eingegeben hatten.",
-        "Drücken Sie jederzeit Esc, um den aktiven Befehl abzubrechen oder die aktuelle Auswahl aufzuheben."
+        "Drücken Sie jederzeit Esc, um den aktiven Befehl abzubrechen oder die aktuelle Auswahl aufzuheben.",
+        "Die Einstellungen (⚙ Einstellungen oder OPTIONS) bieten drei Wahlmöglichkeiten für Ihre Arbeitsweise: Objekte nach einem Befehl ausgewählt lassen (PERSISTSEL) lässt Objekte nach Verschieben, Skalieren und ähnlichen Befehlen ausgewählt; Rückgängig ändert nur die Zeichnung (GRANULARUNDO) behält Ihre Ansicht, den aktuellen Layer und den Objektfang beim Rückgängigmachen bei; Punktgröße (PDSIZE) legt fest, wie groß Punkte gezeichnet werden. Sie können auch PDSIZE, PERSISTSEL oder GRANULARUNDO eingeben; die letzten beiden sagen, ob sie jetzt ein- oder ausgeschaltet sind."
       ]
     },
     "new-open-save": {

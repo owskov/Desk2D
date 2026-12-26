@@ -47,7 +47,8 @@
         "Ctrl+1 affiche ou masque le panneau Propriétés ; la disposition de vos panneaux (côté, épinglé ou masquage automatique) est mémorisée sur cet ordinateur.",
         "Appuyez sur Enter ou sur la barre d'espace lorsqu'aucune commande n'est active pour répéter la dernière commande CAO.",
         "Appuyez sur Flèche haut dans la ligne de commande pour revenir une à une sur vos commandes précédentes (dans une commande, sur vos réponses précédentes, comme des points). Flèche bas revient en avant et rétablit ce que vous étiez en train de taper.",
-        "Appuyez sur Esc à tout moment pour annuler la commande active ou effacer la sélection en cours."
+        "Appuyez sur Esc à tout moment pour annuler la commande active ou effacer la sélection en cours.",
+        "Les Paramètres (⚙ Paramètres ou OPTIONS) offrent trois choix sur votre façon de travailler : Garder les objets sélectionnés après une commande (PERSISTSEL) laisse les objets sélectionnés après Déplacer, Échelle et commandes semblables ; Annuler ne change que le dessin (GRANULARUNDO) garde votre vue, le calque courant et l’accrochage aux objets quand vous annulez ; Taille des points (PDSIZE) fixe la taille d’affichage des points. Vous pouvez aussi taper PDSIZE, PERSISTSEL ou GRANULARUNDO ; les deux derniers indiquent s’ils sont maintenant activés ou désactivés."
       ]
     },
     "new-open-save": {

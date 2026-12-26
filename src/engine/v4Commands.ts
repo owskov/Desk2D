@@ -335,7 +335,7 @@ export function tryStartV4Command(
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, settings: { ...d.settings, persistentSelection: next } }),
-        logs: [next ? 'PERSISTSEL: Rhino-style persistent selection is now ON.' : 'PERSISTSEL: Rhino-style persistent selection is now OFF.'],
+        logs: [next ? 'PERSISTSEL: Now ON. Objects stay selected after Move, Scale and similar commands.' : 'PERSISTSEL: Now OFF. The selection is cleared after Move, Scale and similar commands.'],
       };
     }
 
@@ -387,7 +387,7 @@ export function tryStartV4Command(
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, settings: { ...d.settings, granularUndo: next } }),
-        logs: [next ? 'GRANULARUNDO: Undo/Redo preserves camera, active layer & OSNAP.' : 'GRANULARUNDO: Undo/Redo reverts camera, active layer & OSNAP.'],
+        logs: [next ? 'GRANULARUNDO: Now ON. Undo and Redo change only the drawing and keep your view, current layer and object snap.' : 'GRANULARUNDO: Now OFF. Undo and Redo also bring back the view, current layer and object snap.'],
       };
     }
 

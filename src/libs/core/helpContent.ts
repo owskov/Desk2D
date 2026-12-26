@@ -155,6 +155,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Press Enter or Spacebar when idle to repeat your last CAD command.',
       'Press Up on the Command Line to go back through your earlier commands one at a time (inside a command it goes through your earlier answers, such as points). Down goes forward again and brings back what you were typing.',
       'Press Esc at any time to cancel the active command or clear the current selection.',
+      'Settings (⚙ Settings or OPTIONS) has three choices for how you work: Keep objects selected after a command (PERSISTSEL) leaves objects selected after Move, Scale and similar commands; Undo changes only the drawing (GRANULARUNDO) keeps your view, current layer and object snap when you undo; Point size (PDSIZE) sets how big points are drawn. You can also type PDSIZE, PERSISTSEL or GRANULARUNDO, and the last two say whether they are now on or off.',
     ],
     relatedCommands: ['LINE', 'UNITS', 'LAYER', 'PROPERTIES', 'ZOOM'],
   },

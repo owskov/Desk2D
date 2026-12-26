@@ -47,7 +47,8 @@
         "Ctrl+1 mostra ou oculta Propriedades; o layout dos seus painéis (lado, fixado ou ocultar automaticamente) é salvo neste computador.",
         "Pressione Enter ou a barra de espaço quando não houver comando ativo para repetir o último comando CAD.",
         "Prima Seta para cima na linha de comandos para recuar pelos seus comandos anteriores, um de cada vez (dentro de um comando, pelas suas respostas anteriores, como pontos). Seta para baixo avança de novo e devolve o que estava a escrever.",
-        "Pressione Esc a qualquer momento para cancelar o comando ativo ou limpar a seleção atual."
+        "Pressione Esc a qualquer momento para cancelar o comando ativo ou limpar a seleção atual.",
+        "As Configurações (⚙ Configurações ou OPTIONS) têm três opções sobre a forma de trabalhar: Manter os objetos selecionados após um comando (PERSISTSEL) deixa os objetos selecionados depois de Mover, Escala e comandos semelhantes; Desfazer altera só o desenho (GRANULARUNDO) mantém a vista, a camada atual e o snap a objetos ao desfazer; Tamanho do ponto (PDSIZE) define o tamanho com que os pontos são desenhados. Também pode escrever PDSIZE, PERSISTSEL ou GRANULARUNDO; os dois últimos dizem se agora estão ligados ou desligados."
       ]
     },
     "new-open-save": {
