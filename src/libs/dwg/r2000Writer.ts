@@ -96,6 +96,7 @@ import { WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetRoles, wireNetXdataStr
 import { XREF_LAYER_SEPARATOR, XREF_UNSAFE_NAME, xrefCopyKey, xrefFileForFile, xrefFileMeta, xrefHelperLayer, xrefXdataChunks } from '@core/xrefExchange';
 import { tableNameKey } from '@core/tableNames';
 import { isHostSharedLayer } from '@core/xrefLayers';
+import { planProductionExchange, sheetDrawingForExchange } from '@cam/productionExchange';
 import { planArrayExchange } from '@core/arrayExchange';
 import { DIM_LAYER_VARIABLE, dimLayerToWrite, VARIABLE_DICTIONARY } from '@core/dimLayerFile';
 import { withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
@@ -900,6 +901,7 @@ export interface DwgR2000WriteReport {
    * the objects), and arrays written as separate objects only (dwg-moenster-advarsel-01).
    */
   arrays: { kept: number; lost: number };
+  productionLost: boolean;
 }
 
 /** One sentence for the user about layout viewports in an R2000 file, or '' when there were none. */
@@ -929,7 +931,7 @@ export function describeBlockMetaDropped(names: readonly string[]): string {
 export function writeDwgR2000WithReport(doc: CadDocument, opts: WriteDwgR2000Options = {}): DwgR2000WriteReport {
   // Sheets showing Desk2D's title block get it as a block with attributes, so other programs show the fields.
   // A name twice in another letter case would be dropped (one layer, one block): write the second under a free name.
-  const fileDoc = withFileTitleBlocks(resolveTableNameCase(doc).doc);
+  const fileDoc = sheetDrawingForExchange(withFileTitleBlocks(resolveTableNameCase(doc).doc));
   const builder = new R2000Builder(fileDoc, opts);
   const bytes = builder.build();
   return {
@@ -942,6 +944,7 @@ export function writeDwgR2000WithReport(doc: CadDocument, opts: WriteDwgR2000Opt
     blockMetaDropped: [...builder.blockMetaDropped],
     titleFields: titleFieldReport(doc, fileDoc, builder.sheetFieldsDropped),
     xrefs: builder.xrefs,
+    productionLost: builder.productionLost,
     arrays: { kept: builder.arraysKept, lost: builder.arraysLost },
   };
 }
@@ -1090,6 +1093,7 @@ class R2000Builder {
   /** Associative arrays kept as Desk2D XDATA on their objects, and those written as separate objects (dwg-moenster-advarsel-01). */
   arraysKept = 0;
   arraysLost = 0;
+  productionLost = false;
 
   constructor(doc: CadDocument, opts: WriteDwgR2000Options) {
     this.doc = doc;
@@ -1457,6 +1461,15 @@ class R2000Builder {
       return !!prim && !prim.eed?.some((b) => b.app === this.H_APPID_DESK2D);
     });
     for (const [id, strings] of plan.tags) {
+      const prim = single.get(id)!;
+      prim.eed = [...(prim.eed ?? []), eedStrings(this.H_APPID_DESK2D, strings)];
+    }
+    const production = planProductionExchange(doc, e => {
+      const prim = single.get(e.id);
+      return !!prim && !prim.eed?.some(b => b.app === this.H_APPID_DESK2D);
+    });
+    this.productionLost = production.lost;
+    for (const [id, strings] of production.tags) {
       const prim = single.get(id)!;
       prim.eed = [...(prim.eed ?? []), eedStrings(this.H_APPID_DESK2D, strings)];
     }

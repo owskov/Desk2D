@@ -3422,6 +3422,8 @@
   "arrayExchange.dwgAsk.many": "{n} serie vengono salvate come oggetti separati. Quando riapri il file, puoi modificare i loro oggetti solo singolarmente.",
   "arrayExchange.part.one": "1 serie come oggetti separati",
   "arrayExchange.part.many": "{n} serie come oggetti separati",
+  "productionExchange.save": "Alcuni dati su lastre, materiali o percorsi di fresatura non possono essere salvati in questo file. Salva il disegno anche in formato .f2d per conservarli.",
+  "productionExchange.open": "Sono stati rimossi i dati su lastre, materiali o percorsi di fresatura che non corrispondevano più al disegno. Prima del taglio, controlla le lastre e i materiali e ricalcola i percorsi.",
   "arrayExchange.dxf.one": "DXF salva 1 serie come oggetti separati. Quando riapri il file, puoi modificare i suoi oggetti solo singolarmente. Salva in .f2d per mantenere la serie modificabile.",
   "arrayExchange.dxf.many": "DXF salva {n} serie come oggetti separati. Quando riapri il file, puoi modificare i loro oggetti solo singolarmente. Salva in .f2d per mantenere le serie modificabili.",
   "arrayExchange.log.one": "1 serie salvata come oggetti separati",

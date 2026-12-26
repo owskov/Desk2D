@@ -3422,6 +3422,8 @@
   "arrayExchange.dwgAsk.many": "{n} Reihen werden als einzelne Objekte gespeichert. Nach dem erneuten Öffnen der Datei können Sie ihre Objekte nur einzeln bearbeiten.",
   "arrayExchange.part.one": "1 Reihe als einzelne Objekte",
   "arrayExchange.part.many": "{n} Reihen als einzelne Objekte",
+  "productionExchange.save": "Einige Angaben zu Platten, Materialien oder Fräsbahnen lassen sich in dieser Datei nicht speichern. Speichern Sie die Zeichnung zusätzlich als .f2d, um sie zu behalten.",
+  "productionExchange.open": "Angaben zu Platten, Materialien oder Fräsbahnen passten nicht mehr zur Zeichnung und wurden entfernt. Prüfen Sie vor dem Schneiden Platten und Materialien und berechnen Sie die Bahnen neu.",
   "arrayExchange.dxf.one": "DXF speichert 1 Reihe als einzelne Objekte. Nach dem erneuten Öffnen der Datei können Sie ihre Objekte nur einzeln bearbeiten. Speichern Sie als .f2d, damit die Reihe bearbeitbar bleibt.",
   "arrayExchange.dxf.many": "DXF speichert {n} Reihen als einzelne Objekte. Nach dem erneuten Öffnen der Datei können Sie ihre Objekte nur einzeln bearbeiten. Speichern Sie als .f2d, damit die Reihen bearbeitbar bleiben.",
   "arrayExchange.log.one": "1 Reihe als einzelne Objekte gespeichert",

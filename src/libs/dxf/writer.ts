@@ -9,6 +9,7 @@ import { boundXrefChild, originalFont } from '@core/cadExchange';
 import { XREF_BLOCK_CLIPS, XREF_INSERT_XDATA, xrefsToBlocks } from '@core/xrefExchange';
 import { blockClipLossSentence, xrefBlocksNote } from '@export/saveNotice';
 import { blockPinsXdataStrings, wireConnectionsLostOnSave, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetXdataStrings, wireNetRoles } from '@core/wireNetExchange';
+import { planProductionExchange, sheetDrawingForExchange } from '@cam/productionExchange';
 import { planArrayExchange, type ArrayExchangePlan } from '@core/arrayExchange';
 import { pdfUnderlaysInDrawing, withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
 import { imageLinkFile, imagePixels, imagesInDrawing, imageToFileRecord } from '@core/imageExchange';
@@ -1600,10 +1601,12 @@ function* writeEntity(
       let vertexIndex = 0;
       for (const v of e.vertices) {
         if (++vertexIndex % 2048 === 0) yield;
-        b.pair(10, v.x);
-        b.pair(20, v.y);
-        if (v.bulge && Math.abs(v.bulge) > 1e-7) {
-          b.pair(42, v.bulge);
+        // A whole drawing can contain a cutter path with thousands of tiny arcs.
+        // Rounding their bulges changes the arc centres and can invalidate the saved path.
+        b.pair(10, e.camKerf ? String(v.x) : v.x);
+        b.pair(20, e.camKerf ? String(v.y) : v.y);
+        if (v.bulge && (e.camKerf || Math.abs(v.bulge) > 1e-7)) {
+          b.pair(42, e.camKerf ? String(v.bulge) : v.bulge);
         }
       }
       if (e.engravingStroke) emitDesk2dXdata(b, 'ENGRAVING_STROKE');
@@ -2749,6 +2752,16 @@ function dxfArrayPlan(doc: CadDocument): ArrayExchangePlan {
   return plan;
 }
 
+function dxfProductionPlan(doc: CadDocument) {
+  const arrays = dxfArrayPlan(doc).tags;
+  return planProductionExchange(doc, e => !arrays.has(e.id) && writtenAsOneRecord(doc, withoutStrokeTag(e)));
+}
+
+// The single DESK2D record carries the engraving flag together with the other production data.
+function withoutStrokeTag(e: CadEntity): CadEntity {
+  return e.type === 'polyline' && e.engravingStroke ? { ...e, engravingStroke: undefined } : e;
+}
+
 export function annotativeObjectCount(doc: CadDocument): number {
   let n = 0;
   for (const e of doc.entities) if (e.annotative) n++;
@@ -2774,7 +2787,7 @@ function dxfWritesInsertAsGeometry(e: Extract<CadEntity, { type: 'insert' }>, ke
 export function writeSimpleDxfRecord(doc: CadDocument, entity: CadEntity, version: DxfExportVersion,
   owner: string, handle: string): string | undefined {
   if (!['line', 'circle', 'arc', 'polyline'].includes(entity.type) || entity.groupId || entity.arrayMeta ||
-      entity.url || entity.importedZ || entity.annotative || entity.camKerf || entity.sectionStyleId ||
+      entity.url || entity.importedZ || entity.annotative || entity.nestCopy || entity.camKerf || entity.sectionStyleId ||
       entity.plotStyleName || entity.cutListMeta || (entity.type === 'polyline' && (entity.engravingStroke || entity.slotMeta)) ||
       // A wire carries DESK2D XDATA, which the source file may not have registered.
       (entity.type === 'polyline' && wireNetRoles(doc).wires.has(entity.id)) ||
@@ -2877,7 +2890,7 @@ function* buildDxfSteps(
 ): Generator<void, DxfBuilder> {
   // Sheets showing Desk2D's title block get it as a block with attributes, so other programs show the fields.
   // A name twice in another letter case would be dropped by other programs: write the second under a free name.
-  doc = withFileTitleBlocks(resolveTableNameCase(doc).doc);
+  doc = sheetDrawingForExchange(withFileTitleBlocks(resolveTableNameCase(doc).doc));
   // XREFs as blocks with Desk2D data (dxf-xref-tab-01), the same as in DWG. Their layers are made unique in any letter
   // case there, with the source name kept in the data, so the guard above stays true.
   if (options?.xrefsAsBlocks) doc = xrefsToBlocks(doc).doc;
@@ -3035,10 +3048,11 @@ function* buildDxfSteps(
   const entitiesBuilder = new DxfBuilder(handleSeq);
   // Associative arrays (dwg-moenster-advarsel-01): kept as XDATA on their own objects.
   const arrayTags = dxfArrayPlan(doc).tags;
+  const production = dxfProductionPlan(doc).tags;
   for (const e of doc.entities) {
     const records = entitiesBuilder.records;
-    yield* writeEntity(entitiesBuilder, e, doc, modelSpaceRecHandle, [], anonDimBlocks, false, styleTable, 0, { space: 'model' }, anonSpaceBlocks);
-    const tag = arrayTags.get(e.id);
+    yield* writeEntity(entitiesBuilder, production.has(e.id) ? withoutStrokeTag(e) : e, doc, modelSpaceRecHandle, [], anonDimBlocks, false, styleTable, 0, { space: 'model' }, anonSpaceBlocks);
+    const tag = arrayTags.get(e.id) ?? production.get(e.id);
     // The XDATA ends the object's own record: only for an object written as exactly one record without other Desk2D data.
     if (tag && entitiesBuilder.records === records + 1 && entitiesBuilder.desk2dRecord <= records) {
       entitiesBuilder.pair(1001, DESK2D_APPID);
@@ -4150,7 +4164,8 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en', ver
     images.lostCount ? formatUi(tUi(images.lostCount === 1 ? 'imageLink.dxfLost.one' : 'imageLink.dxfLost.many', lang),
       { n: images.lostCount, names: images.lost.join(', ') }) : '',
   ].filter(Boolean).join(' ') || undefined;
-  const losses = [underlayText, imageText, clipText, arrayText, wireText, annotativeText, linkText];
+  const productionText = dxfProductionPlan(sheetDrawingForExchange(withFileTitleBlocks(doc))).lost ? tUi('productionExchange.save', lang) : undefined;
+  const losses = [productionText, underlayText, imageText, clipText, arrayText, wireText, annotativeText, linkText];
   const arrayNotice = losses.filter(Boolean).join(' ') || undefined;
   // The log wraps each list in a sentence. Keep the dialog's final period out of that list.
   for (const text of losses) if (text) notes.push(text.replace(/[.。]$/, ''));

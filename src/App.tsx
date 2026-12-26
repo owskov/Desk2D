@@ -370,6 +370,7 @@ import { doubleClickEditFor, type DoubleClickEdit } from '@core/doubleClickEdit'
 import { prepareImportedScene } from './libs/core/entityOps';
 import { moveRedoNameToUndo, moveUndoNameToRedo, nameUndoStep } from './libs/core/undoStepLabels';
 import { dwg2018Copy, editableCopyFormats, serializeDrawingDwg } from './libs/export/drawingDwg';
+import { productionDataDropped } from './libs/cam/productionExchange';
 import { releasedWireConnections } from './libs/core/wireNetExchange';
 import { arrayEditLogs } from '@core/arrayEditLog';
 import { parseDwg, writeDwgR2000WithReport, describeLayoutViewportReport, describeBlockMetaDropped } from '@dwg/index';
@@ -6486,7 +6487,7 @@ export const App: React.FC = () => {
       }
       if (ext !== 'pdf' && blockStaleSheetKerf(tab.tabId, live.doc)) return;
       const sheets = nestSheetsOnlyDoc(live.doc, '_sheets', { forPlot: ext === 'pdf' });
-      const file = ext === 'dxf' || ext === 'svg' ? checkedSheetFile(sheets) : sheets;
+      const file = ext === 'pdf' ? sheets : checkedSheetFile(sheets, ext === 'dxf' || ext === 'dwg');
       if (!file) return;
       const written = await run(file);
       if (written !== false) appendLogs([nestSheetsExportedLog(typeof written === 'string' ? written : `${sheets.name}.${ext}`, info, uiLang)]);
@@ -7062,11 +7063,11 @@ export const App: React.FC = () => {
           setDialog(null);
           return true;
         }
-        if (format === 'dxf-zip' || format === 'svg-zip') {
+        if (format === 'dxf-zip' || format === 'dwg-zip' || format === 'svg-zip') {
           const sheets = new Set(resolved.answers.filter(a => a.choice === 'sheets').map(a => a.source.tabId));
           for (const [i, source] of resolved.sources.entries()) {
             if (!sheets.has(source.tabId)) continue;
-            const doc = checkedSheetFile(source.doc);
+            const doc = checkedSheetFile(source.doc, format === 'dxf-zip' || format === 'dwg-zip');
             if (!doc) { setDialog(null); return true; }
             resolved.sources[i] = { ...source, doc };
           }
@@ -11338,6 +11339,7 @@ export const App: React.FC = () => {
           opened = syncDocumentTableFormulas(opened, true);
         }
         // A file's IMAGE shows its picture when the picture file came with the drawing (billede-i-dxf-01).
+        const productionNote = productionDataDropped(opened) ? tUi('productionExchange.open', uiLang) : '';
         opened = await fillFromBatchPictures(opened, pictures);
         if (opened.settings.unsupportedSourceUnits) {
           appendLogs([`Warning: "${file.name}" — ${opened.settings.unsupportedSourceUnits.replace(' Nothing was changed.', '')} Laser Cleanup asks you to resolve the unit declaration.`]);
@@ -11393,11 +11395,12 @@ export const App: React.FC = () => {
             : formatUi(tUi('sheetPaper.guessed.many', uiLang), {
               file: file.name, n: guessedSheets.length, list: guessedSheets.map((n) => `${n} (${paperOf(n)})`).join(', '),
             });
-        const openNotice = [releasedNote, picturesNote, clipNote, guessedNote].filter(Boolean).join(' ');
+        const openNotice = [productionNote, releasedNote, picturesNote, clipNote, guessedNote].filter(Boolean).join(' ');
         writeLogs([
           ...(dwgRecoveryWarning ? [dwgRecoveryWarning] : []),
           `Opened "${file.name}" (${drawingCounts(opened.entities.length, opened.layers.length)})${extraMsg}.`,
           ...(replacedLine ? [replacedLine] : []),
+          ...(productionNote ? [productionNote] : []),
           ...(releasedNote ? [releasedNote] : []),
           ...(picturesNote ? [picturesNote] : []),
           ...(clipNote ? [clipNote] : []),

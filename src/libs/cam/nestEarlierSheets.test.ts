@@ -70,6 +70,10 @@ function sheetFile(opts: { includeFrames?: boolean; includeLabels?: boolean } = 
   return parseDxf(writeDxf(built.exportDoc), fileName);
 }
 
+function withoutPlacementData(doc: CadDocument): CadDocument {
+  return { ...doc, entities: doc.entities.map(e => ({ ...e, nestCopy: undefined, nestedOutput: undefined })) };
+}
+
 function tab(doc: CadDocument, fileName: string, kind: 'tab' | 'file' = 'tab', sourceId = 'tab-1'): NestExternalSource {
   return { sourceId, tabId: kind === 'tab' ? `t-${sourceId}` : undefined, fileName, kind, doc, originalUnits: doc.settings.units };
 }
@@ -102,13 +106,13 @@ function run(base: CadDocument, sources: NestExternalSource[]) {
 }
 
 describe('From open tabs and earlier nestings', () => {
-  it('reproduces K2: a sheet file in a tab gives parts, and they all start unticked as an earlier nesting', () => {
+  it('reproduces K2: a tagged sheet in a tab reports earlier placements without adding them again', () => {
     const exported = sheetFile();
     expect(isEarlierNestSheetFile(tab(exported, 'plates_nested_sheet_1.dxf'))).toBe(true);
     const sources = [tab(partsDrawing(), 'plates.dxf', 'tab', 'tab-1'), tab(exported, 'plates_nested_sheet_1.dxf', 'tab', 'tab-2')];
     const { off, bySource } = run(remnantDrawing(), sources);
-    expect(bySource('tab-2')).toHaveLength(3);
-    for (const p of bySource('tab-2')) expect(off.get(p.id)).toBe('sheet-file');
+    expect(bySource('tab-2')).toHaveLength(0);
+    expect(keptNestPartCount(exported)).toBe(3);
     // The parts drawing and the drawing itself stay as they are.
     expect(bySource('tab-1')).toHaveLength(3);
     for (const p of [...bySource('tab-1'), ...bySource('drawing')]) expect(off.has(p.id)).toBe(false);
@@ -120,7 +124,13 @@ describe('From open tabs and earlier nestings', () => {
     }
     for (const opts of [{ includeFrames: true }, { includeLabels: true }]) {
       const doc = sheetFile(opts, 'order 4711.dxf');
-      const { off, bySource } = run(remnantDrawing(), [tab(doc, 'order 4711.dxf')]);
+      const source = tab(doc, 'order 4711.dxf');
+      expect(isEarlierNestSheetFile(source)).toBe(true);
+      expect(run(remnantDrawing(), [source]).bySource('tab-1')).toHaveLength(0);
+      expect(keptNestPartCount(doc)).toBe(3);
+      // A file from an older writer can still be recognised by its frame or labels alone.
+      const legacy = withoutPlacementData(doc);
+      const { off, bySource } = run(remnantDrawing(), [tab(legacy, 'order 4711.dxf')]);
       expect(bySource('tab-1')).toHaveLength(3);
       expect(bySource('tab-1').every((p) => off.get(p.id) === 'sheet-file')).toBe(true);
     }
@@ -131,7 +141,7 @@ describe('From open tabs and earlier nestings', () => {
       expect(isEarlierNestSheetFile({ fileName: name, doc: createBlankDocument('x', 'mm') }), name).toBe(false);
     }
     // A renamed sheet file without its edge or labels is just a drawing: nothing tells it apart, so nothing is guessed.
-    const { off } = run(remnantDrawing(), [tab(sheetFile({}, 'order 4711.dxf'), 'order 4711.dxf')]);
+    const { off } = run(remnantDrawing(), [tab(withoutPlacementData(sheetFile({}, 'order 4711.dxf')), 'order 4711.dxf')]);
     expect(off.size).toBe(0);
   });
 
@@ -155,8 +165,12 @@ describe('From open tabs and earlier nestings', () => {
     expect(off.size).toBe(0);
   });
 
-  it('a sheet file the user adds with Add files is the user’s choice and stays ticked', () => {
-    const { off, bySource } = run(remnantDrawing(), [tab(sheetFile(), 'plates_nested_sheet_1.dxf', 'file')]);
+  it('Add files skips tagged placements but keeps untagged parts ticked', () => {
+    const doc = sheetFile();
+    const source = tab(doc, 'plates_nested_sheet_1.dxf', 'file');
+    expect(run(remnantDrawing(), [source]).bySource('tab-1')).toHaveLength(0);
+    expect(keptNestPartCount(doc)).toBe(3);
+    const { off, bySource } = run(remnantDrawing(), [{ ...source, doc: withoutPlacementData(doc) }]);
     expect(bySource('tab-1')).toHaveLength(3);
     expect(off.size).toBe(0);
   });

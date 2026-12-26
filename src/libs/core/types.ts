@@ -486,6 +486,8 @@ export interface BaseEntity {
     sourceId: string;
     /** For chained contours assembled from multiple loose entities: all original entity IDs in the contour. */
     sourceIds?: string[];
+    /** Sheets-only toolpath. In DXF/DWG store its verified offset on the source instead of a second cut curve. */
+    sheetOffset?: boolean;
     width: number;
     sourceSig: string;
     /** Geometry signature of the toolpath itself when it was made (a moved, copied or edited path is out of date). */
@@ -501,7 +503,7 @@ export interface BaseEntity {
   /**
    * 2D Nesting output: the NEST run that made it, whether it is a packed part or the sheet frame/label, and for a
    * part the original object(s) it was copied from. Lets an export of the whole drawing see that it would hold both
-   * the originals and their packed copies (a laser would cut every part twice). Kept in .f2d.
+   * the originals and their packed copies (a laser would cut every part twice). Also kept as DXF/DWG XDATA.
    */
   nestCopy?: NestCopyTag;
   /** Optional woodworking Cut List / BOM part metadata (FR-041) */

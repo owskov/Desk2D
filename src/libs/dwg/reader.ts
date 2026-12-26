@@ -85,6 +85,7 @@ import {
 import { cleanLinetypePattern } from '@core/linetypePatterns';
 import { DESK2D_COLOR_APPID, DESK2D_DWG_APPID, XREF_LAYER_SEPARATOR } from './r2000Writer';
 import { parseXrefFileMeta, restoreXrefsFromBlocks, type XrefFileMeta } from '@core/xrefExchange';
+import { noteProductionData, restoreProductionData } from '@cam/productionExchange';
 import { parseArrayXdata, restoreArraysFromFile, type ArrayFileTag } from '@core/arrayExchange';
 import { paperEntitiesToMm, paperUnitMm } from '../dxf/paperUnits';
 import { carryGuessedSheetPaper, noteGuessedSheetPaper, paperFromMediaName } from '../dxf/sheetPaper';
@@ -443,8 +444,9 @@ function noteDwgWireXdata(ent: CadEntity, xdata: unknown): void {
 /** Array data (dwg-moenster-advarsel-01) on objects read as exactly one Desk2D object, restored once the file is read. */
 const dwgArrayTags = new WeakMap<CadEntity, ArrayFileTag>();
 
-function noteDwgArrayXdata(ent: CadEntity, xdata: unknown): void {
+function noteDwgModelXdata(ent: CadEntity, xdata: unknown): void {
   const strings = desk2dXdataStrings(xdata);
+  if (strings) noteProductionData(ent, strings);
   const tag = strings?.length ? parseArrayXdata(strings) : undefined;
   if (tag) dwgArrayTags.set(ent, tag);
 }
@@ -2883,7 +2885,7 @@ function convertDwgDatabase(
     const tracked = convertTracked(ce);
     const h = String((ce as { handle?: unknown })?.handle ?? '').trim().toUpperCase().replace(/^0+(?=[0-9A-F])/, '');
     if (h) for (const e of tracked) sourceHandle.set(e, h);
-    if (tracked.length === 1) noteDwgArrayXdata(tracked[0], (ce as { xdata?: unknown })?.xdata);
+    if (tracked.length === 1) noteDwgModelXdata(tracked[0], (ce as { xdata?: unknown })?.xdata);
     return tracked;
   };
   const convertTracked = (ce: DwgEntity): CadEntity[] => {
@@ -3587,6 +3589,7 @@ export function convertLibreDwgPtrToCadDocument(
   // names are resolved: the tags are keyed by the objects as read.
   restoreArraysFromFile(converted, (e) => dwgArrayTags.get(e));
   const doc = resolveCaseNames(converted, replaced);
+  restoreProductionData(doc);
   carryGuessedSheetPaper(converted, doc);
   const dimLayer = dwgDimLayer(database, extractDictionaryVars(libredwg, dwgPtr));
   if (dimLayer) doc.settings = { ...doc.settings, dimLayer };

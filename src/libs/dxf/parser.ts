@@ -96,6 +96,7 @@ import { applyFileClipFilters, fileClipFilters, hasBlockClipReadNote, type FileS
 import { cleanLinetypePattern, mapDxfLinetype } from '@core/linetypePatterns';
 import { applyFileDimensionAssociations, type FileDimAssoc, type FileDimAssocRef } from '@core/dimensionAssociation';
 import { fileDimLayer } from '@core/dimLayerFile';
+import { noteProductionData, restoreProductionData } from '@cam/productionExchange';
 import { parseArrayXdata, restoreArraysFromFile, type ArrayFileTag } from '@core/arrayExchange';
 import { imageFromFileRecord, PENDING_IMAGE_DEF, resolveImageFiles } from '@core/imageExchange';
 import { normalizeViewportTwistRad, viewportDcsToWcsCenter } from '@core/paperSheet';
@@ -1691,8 +1692,9 @@ function noteWireXdata(ent: CadEntity, pairs: readonly DxfPair[]): void {
 /** Array data (dwg-moenster-advarsel-01) on model-space objects, restored once the whole file is read. */
 const dxfArrayTags = new WeakMap<CadEntity, ArrayFileTag>();
 
-function noteArrayXdata(ent: CadEntity, pairs: readonly DxfPair[]): void {
+function noteModelXdata(ent: CadEntity, pairs: readonly DxfPair[]): void {
   const x = desk2dXdata(pairs);
+  if (x) noteProductionData(ent, [x.tag, ...x.strings]);
   if (x?.tag !== 'ARRAY' && x?.tag !== 'ARRAY_PATH') return;
   const tag = parseArrayXdata([x.tag, ...x.strings]);
   if (tag) dxfArrayTags.set(ent, tag);
@@ -3142,7 +3144,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
       if (measurement) opts.blockMeasurements.set(ent, Number(measurement.value));
     }
     if (ent.type === 'polyline' || ent.type === 'text') noteWireXdata(ent, body);
-    if (!isPaper) noteArrayXdata(ent, body);
+    if (!isPaper) noteModelXdata(ent, body);
     if (ent.type === 'insert') {
       // The copy carries exactly the ATTRIBs that follow it (none, when nothing follows), as in AutoCAD.
       ent.exactAttributes = true;
@@ -4873,8 +4875,10 @@ function* parseDxfCore(
   const caseNames = resolveTableNameCase(doc);
   if (caseNames.changes.length) replaced.names = [...caseNames.changes];
   // Group 8 is free text: other programs write "Walls" for the layer WALLS. Use the table's spelling (laymrg-retning-01).
+  const opened = withLayerTableSpelling(caseNames.doc);
+  restoreProductionData(opened);
   return {
-    doc: withLayerTableSpelling(caseNames.doc),
+    doc: opened,
     skippedCount: skipped.count,
     skippedTypes: Array.from(skipped.types),
     replaced,

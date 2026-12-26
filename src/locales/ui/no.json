@@ -3422,6 +3422,8 @@
   "arrayExchange.dwgAsk.many": "{n} matriser lagres som separate objekter. Når filen åpnes igjen, kan objektene bare redigeres enkeltvis.",
   "arrayExchange.part.one": "1 matrise som separate objekter",
   "arrayExchange.part.many": "{n} matriser som separate objekter",
+  "productionExchange.save": "Noen opplysninger om plater, materialer eller fresebaner kan ikke lagres i denne filen. Lagre også tegningen som .f2d for å beholde dem.",
+  "productionExchange.open": "Opplysninger om plater, materialer eller fresebaner stemte ikke lenger med tegningen og er fjernet. Kontroller plater og materialer og beregn banene på nytt før du skjærer.",
   "arrayExchange.dxf.one": "DXF lagrer 1 matrise som separate objekter. Når filen åpnes igjen, kan objektene bare redigeres enkeltvis. Lagre som .f2d for å kunne redigere matrisen samlet.",
   "arrayExchange.dxf.many": "DXF lagrer {n} matriser som separate objekter. Når filen åpnes igjen, kan objektene bare redigeres enkeltvis. Lagre som .f2d for å kunne redigere matrisene samlet.",
   "arrayExchange.log.one": "1 matrise lagret som separate objekter",

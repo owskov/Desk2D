@@ -3422,6 +3422,8 @@
   "arrayExchange.dwgAsk.many": "Szyki zapisane jako osobne obiekty: {n}. Po ponownym otwarciu pliku ich obiekty można edytować tylko pojedynczo.",
   "arrayExchange.part.one": "1 szyk jako osobne obiekty",
   "arrayExchange.part.many": "szyki jako osobne obiekty ({n})",
+  "productionExchange.save": "Niektórych danych o płytach, materiałach lub ścieżkach frezowania nie można zapisać w tym pliku. Aby je zachować, zapisz rysunek również jako .f2d.",
+  "productionExchange.open": "Usunięto dane o płytach, materiałach lub ścieżkach frezowania, które nie pasowały już do rysunku. Przed cięciem sprawdź płyty i materiały oraz ponownie oblicz ścieżki.",
   "arrayExchange.dxf.one": "DXF zapisuje 1 szyk jako osobne obiekty. Po ponownym otwarciu pliku jego obiekty można edytować tylko pojedynczo. Zapisz jako .f2d, aby szyk pozostał edytowalny.",
   "arrayExchange.dxf.many": "DXF zapisuje szyki jako osobne obiekty ({n}). Po ponownym otwarciu pliku ich obiekty można edytować tylko pojedynczo. Zapisz jako .f2d, aby szyki pozostały edytowalne.",
   "arrayExchange.log.one": "1 szyk zapisany jako osobne obiekty",

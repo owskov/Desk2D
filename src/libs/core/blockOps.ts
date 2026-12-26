@@ -1391,6 +1391,10 @@ function collectSnapshotEntities(
     } else if (e.visible !== false) {
       // Hidden by its layer: kept, the Xref's layer table hides it. Hidden itself (or in a hidden INSERT): left out.
       const copy = cloneEntity(e, true);
+      // A reference can be repeated, scaled, rotated and bound. Its original sheet coordinates
+      // and toolpath links have no meaning in the host drawing.
+      delete copy.nestCopy;
+      delete copy.camKerf;
       // The resolved block's scale is transient. Preserve it before the snapshot loses the insert hierarchy.
       if (keepBlockScale) copy.ltscale = entityLinetypeFactor(e, refDoc.settings);
       out.push(copy);

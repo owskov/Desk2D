@@ -3422,6 +3422,8 @@
   "arrayExchange.dwgAsk.many": "{n} matrices se guardan como objetos independientes. Al abrir de nuevo el archivo, solo podrá editar sus objetos de uno en uno.",
   "arrayExchange.part.one": "1 matriz como objetos independientes",
   "arrayExchange.part.many": "{n} matrices como objetos independientes",
+  "productionExchange.save": "Algunos datos de planchas, materiales o trayectorias de fresado no se pueden guardar en este archivo. Guarde también el dibujo como .f2d para conservarlos.",
+  "productionExchange.open": "Se han eliminado datos de planchas, materiales o trayectorias de fresado que ya no coincidían con el dibujo. Antes de cortar, compruebe las planchas y los materiales y vuelva a calcular las trayectorias.",
   "arrayExchange.dxf.one": "DXF guarda 1 matriz como objetos independientes. Al abrir de nuevo el archivo, solo podrá editar sus objetos de uno en uno. Guarde como .f2d para que la matriz siga siendo editable.",
   "arrayExchange.dxf.many": "DXF guarda {n} matrices como objetos independientes. Al abrir de nuevo el archivo, solo podrá editar sus objetos de uno en uno. Guarde como .f2d para que las matrices sigan siendo editables.",
   "arrayExchange.log.one": "1 matriz guardada como objetos independientes",

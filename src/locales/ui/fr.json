@@ -3422,6 +3422,8 @@
   "arrayExchange.dwgAsk.many": "{n} réseaux sont enregistrés comme objets séparés. Quand le fichier est rouvert, vous ne pouvez modifier leurs objets qu’un par un.",
   "arrayExchange.part.one": "1 réseau en objets séparés",
   "arrayExchange.part.many": "{n} réseaux en objets séparés",
+  "productionExchange.save": "Ce fichier ne peut pas conserver certaines données sur les plaques, les matériaux ou les parcours de fraisage. Enregistrez aussi le dessin au format .f2d pour les conserver.",
+  "productionExchange.open": "Des données sur les plaques, les matériaux ou les parcours de fraisage ne correspondaient plus au dessin et ont été supprimées. Avant la découpe, vérifiez les plaques et les matériaux et recalculez les parcours.",
   "arrayExchange.dxf.one": "Le DXF enregistre 1 réseau comme objets séparés. Quand le fichier est rouvert, vous ne pouvez modifier ses objets qu’un par un. Enregistrez en .f2d pour que le réseau reste modifiable.",
   "arrayExchange.dxf.many": "Le DXF enregistre {n} réseaux comme objets séparés. Quand le fichier est rouvert, vous ne pouvez modifier leurs objets qu’un par un. Enregistrez en .f2d pour que les réseaux restent modifiables.",
   "arrayExchange.log.one": "1 réseau enregistré comme objets séparés",
