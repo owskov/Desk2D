@@ -5606,14 +5606,16 @@ export const App: React.FC = () => {
         fileName,
         'pdf',
         'plot',
-      );
+      ).then(({ saved }) => {
+        if (saved && !targetDoc.layouts.length) plotMemoryHandle.setModelOutput(layout);
+      });
       appendLogs([
         `Plotted Vector PDF "${targetDoc.name}_${layout.paperSize}.pdf" (${layout.paperSize} ${layout.orientation}).`,
         ...(pdfNotices.length > 0 ? [`PDF export notice: ${pdfNotices.join('; ')}.`] : []),
       ]);
       return fileName;
     },
-    [exportableDoc, appendLogs, uiLang],
+    [exportableDoc, appendLogs, uiLang, downloadBlobWithUsage, plotMemoryHandle],
   );
   // bank-f-054 rest: Plot / PDF after NEST asks like Export DXF (a PDF can go to a laser too).
   const handleExportPdfWithNestChoice = useCallback(
@@ -5659,13 +5661,8 @@ export const App: React.FC = () => {
   const tabLabels = useMemo(() => drawingTabLabels(fileTabSummaries), [fileTabSummaries]);
   const batchTabs = useMemo(() => dialog === 'batchExport'
     ? fileTabSummaries.map((summary, i) => {
-      // Export All as PDF prints each drawing with the choices of its last PDF dialog in this tab (PlotChoiceMemory).
-      const ref = { tabId: tabs[i].tabId, fileName: tabs[i].sourceFileName };
-      const recalled = (sheet: LayoutConfig) => {
-        const r = plotMemory.recall(ref, sheet);
-        return r?.from === 'tab' ? r.choices.fields : null;
-      };
-      return { ...summary, source: { ...batchSource(tabs[i]), plotChoices: recalled, modelTitleBlock: plotMemory.modelTitleBlock(ref) } };
+      const source = batchSource(tabs[i]);
+      return { ...summary, source: { ...source, modelOutput: plotMemory.modelOutput(source) } };
     })
     : [], [dialog, fileTabSummaries, tabs, plotMemory]);
 

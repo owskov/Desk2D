@@ -173,7 +173,7 @@ export interface SheetsDialogProps {
   onClose: () => void;
   onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean) => void;
   onLog: (lines: string[]) => void;
-  onDownloadBlob: (blob: Blob, filename: string) => void;
+  onDownloadBlob: (blob: Blob, filename: string) => void | Promise<{ saved: boolean }>;
   onRunCommand?: (cmd: string) => void;
   /** The PDF dialog's choices for this drawing: without sheets, Desk2D's title block is one choice in both dialogs. */
   plotMemory?: PlotMemoryHandle;
@@ -228,7 +228,10 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   // ---- Publish state ----
   const sourceDoc = exportDoc ?? doc;
   const modelOnly = sourceDoc.layouts.length === 0;
-  const publishDoc = modelOnly ? { ...sourceDoc, layouts: paperLayoutsForPublishing(sourceDoc) } : sourceDoc;
+  const modelOutput = modelOnly ? plotMemory?.modelOutput() : undefined;
+  const publishDoc = modelOnly
+    ? { ...sourceDoc, layouts: paperLayoutsForPublishing(sourceDoc).map(l => ({ ...l, ...modelOutput })) }
+    : sourceDoc;
   const defaultSelection = useMemo(
     () => new Set(defaultPublishLayouts(publishDoc.layouts).map((l) => l.id)),
     // Recompute only when the sheet list itself changes.
@@ -256,7 +259,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const [publishName, setPublishName] = useState(sanitizeFileBase(drawingBaseName(publishDoc.name)));
   const [publishLayers, setPublishLayers] = useState(true);
   // Model only: the page is not a saved sheet, so the choice lives in the dialog (like Plot without sheets).
-  const [modelTitleBlock, setModelTitleBlock] = useState<boolean | null>(() => plotMemory?.modelTitleBlock() ?? null);
+  const [modelTitleBlock, setModelTitleBlock] = useState<boolean | null>(() => modelOutput?.showTitleBlock ?? null);
   const [publishResult, setPublishResult] = useState<string | null>(null);
   // After NEST: Publish offers the sheets only like Export DXF and starts on it (nest-eksport-rest User Test R1 B2).
   const nestInfo = useMemo(() => inspectNestExport(sourceDoc), [sourceDoc]);
@@ -420,14 +423,9 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const setPublishTitleBlock = (on: boolean) => {
     if (modelOnly) {
       setModelTitleBlock(on);
-      plotMemory?.setModelTitleBlock(on);
       return;
     }
     const ids = new Set(selectedSheetIds);
-    if (selectedSheets.some(isPristineDefaultLayout)) {
-      setModelTitleBlock(on);
-      plotMemory?.setModelTitleBlock(on);
-    }
     onCommitDoc((d) => ({ ...d, layouts: d.layouts.map((l) => (ids.has(l.id) ? { ...l, showTitleBlock: on } : l)) }), true);
   };
   const titleBlockBoxRef = React.useRef<HTMLInputElement>(null);
@@ -454,7 +452,10 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       // Same PDF engine as Sheet Set → identical result incl. toggleable PDF layers (OCG).
       const bytes = exportMultiLayoutPdf(titledDoc, ids, { includeLayers: publishLayers, title: drawingBaseName(publishDoc.name), lang: uiLang });
       const notices = summarizePdfExportSimplifications(publishDoc);
-      onDownloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' }), fileName);
+      const download = onDownloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' }), fileName);
+      if (modelOnly && download) void download.then(({ saved }) => {
+        if (saved) plotMemory?.setModelOutput(titledDoc.layouts[0]);
+      });
       const msg = trFmt(publishLayers
         ? 'Saved "{v0}" — {v1} page(s) with PDF layers ({v2} KB).'
         : 'Saved "{v0}" — {v1} page(s) ({v2} KB).',

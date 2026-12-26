@@ -59,15 +59,40 @@ describe('PDF dialog choices per drawing', () => {
     expect(f).not.toHaveProperty('id');
   });
 
-  it('a drawing without sheets: one title-block choice for the PDF dialog and Publish PDF, kept by file name', () => {
+  it('a completed model PDF belongs only to its open tab, even for the same file name', () => {
     const m = new PlotChoiceMemory();
     const h = bindPlotMemory(m, { tabId: 'A', fileName: 'platine.dxf' });
-    expect(h.modelTitleBlock()).toBeUndefined();
-    h.setModelTitleBlock(true);
-    expect(bindPlotMemory(m, { tabId: 'A', fileName: 'platine.dxf' }).modelTitleBlock()).toBe(true);
-    expect(bindPlotMemory(m, { tabId: 'B', fileName: 'other.dxf' }).modelTitleBlock()).toBeUndefined();
+    expect(h.modelOutput()).toBeUndefined();
+    h.setModelOutput(sheet({ showTitleBlock: true }));
+    expect(h.modelOutput()?.showTitleBlock).toBe(true);
+    expect(bindPlotMemory(m, { tabId: 'B', fileName: 'other.dxf' }).modelOutput()).toBeUndefined();
     m.syncTabs([]);
-    expect(bindPlotMemory(m, { tabId: 'C', fileName: 'platine.dxf' }).modelTitleBlock()).toBe(true);
+    expect(bindPlotMemory(m, { tabId: 'C', fileName: 'platine.dxf' }).modelOutput()).toBeUndefined();
+  });
+
+  it('offers a closed file draft only to a later opening, never an already open peer', () => {
+    const m = new PlotChoiceMemory();
+    const a = { tabId: 'A', fileName: 'Plan.f2d' };
+    const b = { ...a, tabId: 'B' };
+    const c = { ...a, tabId: 'C' };
+    const s = sheet();
+    m.syncTabs([a, b]);
+    m.remember(a, s, chosen(s));
+    m.syncTabs([b]);
+    expect(m.recall(b, s)).toBeNull();
+    m.syncTabs([b, c]);
+    expect(m.recall(c, s)).toMatchObject({ from: 'file', fileName: 'Plan.f2d' });
+    m.forget(c, s);
+    expect(m.recall(c, s)).toBeNull();
+  });
+
+  it('does not give a new sheet the draft of a renamed sheet', () => {
+    const m = new PlotChoiceMemory();
+    const a = { tabId: 'A' };
+    const s = sheet({ name: 'Front' });
+    m.remember(a, s, chosen(s));
+    expect(m.recall(a, { ...s, name: 'Back' })).toBeNull();
+    expect(m.recall(a, { ...s, id: 'new-front' })).toBeNull();
   });
 
   it('Use the defaults forgets the choices for this sheet, also those of the closed file', () => {

@@ -33,10 +33,8 @@ export interface BatchTabSource {
   readonly doc: CadDocument;
   readonly sourceFileName?: string;
   readonly dirty?: boolean;
-  /** Export All as PDF: the choices of the last PDF dialog on this sheet of this drawing (`PlotChoiceMemory`), if any. */
-  readonly plotChoices?: (sheet: LayoutConfig) => PlotChoiceFields | null;
-  /** Desk2D's title block on a drawing without sheets, as last ticked in the PDF dialog or Publish PDF. */
-  readonly modelTitleBlock?: boolean;
+  /** Last completed PDF in this tab, for drawings without sheets only. */
+  readonly modelOutput?: PlotChoiceFields;
 }
 
 export interface SerializedDrawingFile {
@@ -382,8 +380,7 @@ export function batchPdfPrintsNothing(tabs: ReadonlyArray<Pick<BatchTabSource, '
 
 function resolveBatchSheet(tab: BatchTabSource, layout: LayoutConfig, idx: number, count: number, config: BatchPdfConfig): LayoutConfig {
   const doc = tab.doc;
-  // The last PDF dialog on this sheet of this drawing (also a drawing without sheets): those are its own choices.
-  const remembered = tab.plotChoices?.(layout) ?? null;
+  const remembered = doc.layouts.length ? undefined : tab.modelOutput;
   const base: LayoutConfig = remembered ? { ...layout, ...remembered } : layout;
   const title = base.title && base.title !== 'Desk2D Drawing'
     ? base.title
@@ -393,7 +390,7 @@ function resolveBatchSheet(tab: BatchTabSource, layout: LayoutConfig, idx: numbe
   // Desk2D's title block only by default (no sheets, an untouched auto sheet): the last explicit choice, else off on a
   // drawing that has its own. The same rule as the PDF dialog and Publish PDF.
   const tbDefault = titleBlockIsDefault(doc, layout);
-  const chosenTitleBlock = tbDefault ? tab.modelTitleBlock : undefined;
+  const chosenTitleBlock = remembered?.showTitleBlock;
   const ownTitleOff = tbDefault && chosenTitleBlock === undefined && findOwnTitleBlock(doc, layout).status === 'found';
   const titleBlock = chosenTitleBlock ?? (!ownTitleOff && base.showTitleBlock !== false);
   if (config.useDocLayoutSettings) {

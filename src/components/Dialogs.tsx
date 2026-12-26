@@ -987,7 +987,7 @@ const PlotModal: React.FC<{
     };
     // There, the drawing's own title block turns Desk2D's off (imported sheets got the same rule when read).
     if (tbDefault) {
-      const chosen = memory?.modelTitleBlock();
+      const chosen = doc.layouts.length ? undefined : memory?.modelOutput()?.showTitleBlock;
       if (chosen !== undefined) c.showTitleBlock = chosen;
       else if (ownTitle.status === 'found') c.showTitleBlock = false;
     }
@@ -1000,12 +1000,16 @@ const PlotModal: React.FC<{
     const c = freshCfg();
     if (!recall) return c;
     const restored = { ...c, ...recall.choices.fields };
-    if (tbDefault && memory?.modelTitleBlock() !== undefined) restored.showTitleBlock = c.showTitleBlock;
     if (initialTiled) restored.tiledPrint = true;
     return restored;
   });
   const startCfg = useRef(cfg).current;
-  const openedSheet = useRef(initial).current;
+  // After a write the choices belong to the saved sheet, never to its pre-Undo settings.
+  const choiceBase = useRef(initial);
+  const saveSheet = (sheet: LayoutConfig) => {
+    choiceBase.current = sheet;
+    onSaveLayout(sheet);
+  };
   // Plot makes one sheet; with several sheets, Publish PDF makes them all in one file.
   const publishSheetCount = defaultPublishLayouts(doc.layouts).length;
   const openPublish = () => {
@@ -1013,7 +1017,7 @@ const PlotModal: React.FC<{
     // Choices changed here go along (as a PDF download would save them); an untouched sheet is not rewritten.
     // Tiling is a one-file choice: never flip the sheet's saved `tiledPrint` flag when switching to Publish PDF.
     if (doc.layouts.length && JSON.stringify(cfg) !== JSON.stringify(startCfg)) {
-      onSaveLayout({ ...cfg, tiledPrint: initial.tiledPrint });
+      saveSheet({ ...cfg, tiledPrint: initial.tiledPrint });
     }
     onClose();
     onOpenPublish();
@@ -1055,12 +1059,12 @@ const PlotModal: React.FC<{
   latest.current = { cfg, scaleText };
   useEffect(() => () => {
     const l = latest.current;
-    memory?.remember(openedSheet, { fields: pickPlotChoiceFields(l.cfg), scaleText: l.scaleText });
+    memory?.remember(choiceBase.current, { fields: pickPlotChoiceFields(l.cfg), scaleText: l.scaleText });
     // Mounted once per opening; the memory and sheet of that opening.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const resetToDefaults = () => {
-    memory?.forget(openedSheet);
+    memory?.forget(choiceBase.current);
     const c = freshCfg();
     setCfg(c);
     setScaleText(String(c.scale));
@@ -1415,11 +1419,7 @@ const PlotModal: React.FC<{
                 type="checkbox"
                 data-testid="plot-title-block"
                 checked={cfg.showTitleBlock}
-                onChange={(e) => {
-                  setCfg({ ...cfg, showTitleBlock: e.target.checked });
-                  // On a default page Publish PDF shows the same choice.
-                  if (tbDefault) memory?.setModelTitleBlock(e.target.checked);
-                }}
+                onChange={(e) => setCfg({ ...cfg, showTitleBlock: e.target.checked })}
               />
               {tr("Include Engineering Title Block")}
             </label>
@@ -1503,13 +1503,13 @@ const PlotModal: React.FC<{
         <button type="button" className="btn-secondary" onClick={onClose}>
           {tr("Cancel")}
         </button>
-        <button type="button" className="btn-secondary" data-commit="" disabled={scaleInvalid} onClick={() => { onSaveLayout(cfg); onClose(); }}>
+        <button type="button" className="btn-secondary" data-commit="" disabled={scaleInvalid} onClick={() => { saveSheet(cfg); onClose(); }}>
           {doc.layouts.length ? tr('Update Layout Sheet') : tr('Add Layout Sheet')}
         </button>
         <PdfExportButton source={doc} lang={uiLang} disabled={scaleInvalid || printsNothing} onExport={() => {
           // Tiling is a one-file choice: Download keeps the sheet's own `tiledPrint` setting untouched
           // (explicitly clicking Update/Add Layout Sheet saves `cfg.tiledPrint`).
-          if (doc.layouts.length) onSaveLayout({ ...cfg, tiledPrint: initial.tiledPrint });
+          if (doc.layouts.length) saveSheet({ ...cfg, tiledPrint: initial.tiledPrint });
           onExportPdf(cfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined);
           onClose();
         }}>

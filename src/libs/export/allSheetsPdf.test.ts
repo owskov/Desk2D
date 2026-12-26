@@ -184,13 +184,23 @@ describe('what the dialog says before the export is what the PDF gets', () => {
     expect(planBatchPdf([{ doc: fresh }], { ...CFG, useDocLayoutSettings: true }).mixedMonochromePages).toBe(0);
   });
 
-  it('a drawing without sheets keeps the paper of its last PDF dialog (PlotChoiceMemory)', () => {
+  it('a sheet wins over PDF memory after Undo, Cancel and sheet name reuse', () => {
+    const doc = drawing('Plan', [['A3', 'landscape']]);
+    doc.layouts[0].scale = 1;
+    const source: BatchTabSource = { doc, modelOutput: { paperSize: 'A4', scale: 2 } };
+    const config = { ...CFG, useDocLayoutSettings: true };
+    expect(planBatchPdf([source], config).pages[0].layout.scale).toBe(1);
+    expect(pagesMm(buildBatchPdfExport([source], 'merged', config).bytes)).toEqual([[420, 297]]);
+  });
+
+  it('a drawing without sheets keeps only the last completed PDF for batch output', () => {
     const memory = new PlotChoiceMemory();
     const doc = modelOnly('Plate K3');
     const tab = { tabId: 't1', fileName: 'Plate K3.dxf' };
     const sheet = paperLayoutsForPublishing(doc)[0];
-    memory.remember(tab, sheet, { fields: { paperSize: 'A4', orientation: 'portrait', scale: 50 }, scaleText: '1:50' });
-    const source: BatchTabSource = { doc, plotChoices: (s) => memory.recall(tab, s)?.choices.fields ?? null };
+    memory.setModelOutput(tab, { ...sheet, paperSize: 'A4', orientation: 'portrait', scale: 50 });
+    memory.remember(tab, sheet, { fields: { paperSize: 'A3', scale: 2 }, scaleText: '1:2' });
+    const source: BatchTabSource = { doc, modelOutput: memory.modelOutput(tab) };
     expect(pagesMm(buildBatchPdfExport([source], 'merged', CFG).bytes)).toEqual([[210, 297]]);
     // Another drawing without that memory gets the chosen paper.
     expect(exportPages([modelOnly('Other')])).toEqual([[420, 297]]);
