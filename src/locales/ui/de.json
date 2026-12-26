@@ -10613,5 +10613,15 @@
   "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Der Layer \"{layer}\" wurde im Ansichtsfenster {viewport} auf \"{sheet}\" ausgeblendet gehalten, weil \"{xrefLayer}\" dort ausgeblendet war. Drücken Sie Ctrl+Z zum Rückgängigmachen oder verwenden Sie VPLAYER zum Ändern.",
   "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Der Layer \"{layer}\" blieb im Ansichtsfenster {viewport} auf \"{sheet}\" ausgeblendet, sodass Objekte aus \"{xrefLayer}\" dort ebenfalls ausgeblendet sind. Drücken Sie Ctrl+Z zum Rückgängigmachen oder verwenden Sie VPLAYER zum Ändern.",
   "SVG imported: {count} object, {width} × {height} mm.": "SVG importiert: {count} Objekt, {width} × {height} mm.",
-  "Save the drawing as DXF or DWG in the program that created the DGN file.": "Speichern Sie die Zeichnung im Ursprungsprogramm der DGN-Datei als DXF oder DWG."
+  "Save the drawing as DXF or DWG in the program that created the DGN file.": "Speichern Sie die Zeichnung im Ursprungsprogramm der DGN-Datei als DXF oder DWG.",
+  "New blank {format} drawing": "Neue leere {format}-Zeichnung",
+  "New blank {format} tab": "Neue leere {format}-Registerkarte",
+  "Ctrl+N in the app · Alt+N in the browser": "Strg+N in der App · Alt+N im Browser",
+  "Save .{format} drawing (Ctrl+S)": ".{format}-Zeichnung speichern (Strg+S)",
+  "Paper Space Layout ({zoom}%) — Drag to Pan · Scroll to Zoom": "Papierbereich ({zoom} %) · Ziehen zum Verschieben · Mausrad zum Zoomen",
+  "Edit view & scale…": "Ausschnitt und Maßstab…",
+  "Click two corners · Scroll to zoom · Enter/Esc": "Zwei Ecken anklicken · Mausrad zum Zoomen · Enter/Esc",
+  "Click a viewport to choose it · Scroll to zoom": "Ansichtsfenster anklicken · Mausrad zum Zoomen",
+  "First frame replaces the automatic view": "Der erste Rahmen ersetzt die automatische Ansicht",
+  "paper::Scale": "Maßstab"
 }

@@ -10680,5 +10680,15 @@
   "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: \"{xrefLayer}\" orada gizli olduğu için \"{layer}\" katmanı \"{sheet}\" sayfasındaki {viewport}. görünüm penceresinde gizli tutuldu. Geri almak için Ctrl+Z tuşlarına basın veya değiştirmek için VPLAYER kullanın.",
   "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: \"{layer}\" katmanı \"{sheet}\" sayfasındaki {viewport}. görünüm penceresinde gizli kaldığından \"{xrefLayer}\" katmanındaki nesneler de orada gizlidir. Geri almak için Ctrl+Z tuşlarına basın veya değiştirmek için VPLAYER kullanın.",
   "SVG imported: {count} object, {width} × {height} mm.": "SVG içe aktarıldı: {count} nesne, {width} × {height} mm.",
-  "Save the drawing as DXF or DWG in the program that created the DGN file.": "Çizimi DGN dosyasını oluşturan programda DXF veya DWG olarak kaydedin."
+  "Save the drawing as DXF or DWG in the program that created the DGN file.": "Çizimi DGN dosyasını oluşturan programda DXF veya DWG olarak kaydedin.",
+  "New blank {format} drawing": "Yeni boş {format} çizimi",
+  "New blank {format} tab": "Yeni boş {format} sekmesi",
+  "Ctrl+N in the app · Alt+N in the browser": "Uygulamada Ctrl+N · Tarayıcıda Alt+N",
+  "Save .{format} drawing (Ctrl+S)": ".{format} çizimini kaydet (Ctrl+S)",
+  "Paper Space Layout ({zoom}%) — Drag to Pan · Scroll to Zoom": "Kâğıt alanı (%{zoom}) · Sürükleyerek kaydırın · Tekerlekle yakınlaştırın",
+  "Edit view & scale…": "Görünüm ve ölçek…",
+  "Click two corners · Scroll to zoom · Enter/Esc": "İki köşeye tıklayın · Tekerlekle yakınlaştırın · Enter/Esc",
+  "Click a viewport to choose it · Scroll to zoom": "Görünüm penceresine tıklayın · Tekerlekle yakınlaştırın",
+  "First frame replaces the automatic view": "İlk çerçeve otomatik görünümün yerini alır",
+  "paper::Scale": "Ölçek"
 }

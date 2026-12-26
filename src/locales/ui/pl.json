@@ -10613,5 +10613,15 @@
   "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Warstwa „{layer}” została utrzymana jako ukryta w rzutni {viewport} na arkuszu „{sheet}”, ponieważ warstwa „{xrefLayer}” była tam ukryta. Naciśnij Ctrl+Z, aby cofnąć, lub użyj VPLAYER, aby to zmienić.",
   "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Warstwa „{layer}” pozostała ukryta w rzutni {viewport} na arkuszu „{sheet}”, więc obiekty z warstwy „{xrefLayer}” również są tam ukryte. Naciśnij Ctrl+Z, aby cofnąć, lub użyj VPLAYER, aby to zmienić.",
   "SVG imported: {count} object, {width} × {height} mm.": "Zaimportowano SVG: {count} obiekt, {width} × {height} mm.",
-  "Save the drawing as DXF or DWG in the program that created the DGN file.": "Zapisz rysunek jako DXF lub DWG w programie, w którym utworzono plik DGN."
+  "Save the drawing as DXF or DWG in the program that created the DGN file.": "Zapisz rysunek jako DXF lub DWG w programie, w którym utworzono plik DGN.",
+  "New blank {format} drawing": "Nowy pusty rysunek {format}",
+  "New blank {format} tab": "Nowa pusta karta {format}",
+  "Ctrl+N in the app · Alt+N in the browser": "Ctrl+N w aplikacji · Alt+N w przeglądarce",
+  "Save .{format} drawing (Ctrl+S)": "Zapisz rysunek .{format} (Ctrl+S)",
+  "Paper Space Layout ({zoom}%) — Drag to Pan · Scroll to Zoom": "Obszar papieru ({zoom}%) · Przeciągnij, aby przesunąć · Kółko zmienia zoom",
+  "Edit view & scale…": "Widok i skala…",
+  "Click two corners · Scroll to zoom · Enter/Esc": "Kliknij dwa narożniki · Zoom kółkiem · Enter/Esc",
+  "Click a viewport to choose it · Scroll to zoom": "Kliknij rzutnię, aby ją wybrać · Zoom kółkiem",
+  "First frame replaces the automatic view": "Pierwsza ramka zastępuje widok automatyczny",
+  "paper::Scale": "Skala"
 }

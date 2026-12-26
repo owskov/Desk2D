@@ -12899,7 +12899,7 @@ export const App: React.FC = () => {
                   position: { x: e.clientX, y: e.clientY },
                 });
               }}
-              title={uiLang === 'da' ? `Ny tom ${defaultDrawingFormat.toUpperCase()}-fane (Ctrl+N i appen · Alt+N i browseren)` : `New Blank ${defaultDrawingFormat.toUpperCase()} Tab (Ctrl+N in App · Alt+N in Web)`}
+              title={`${trFmt('New blank {format} tab', { format: defaultDrawingFormat.toUpperCase() }, uiLang)} (${trUi('Ctrl+N in the app · Alt+N in the browser', uiLang)})`}
             >
               +
             </button>

@@ -10613,5 +10613,15 @@
   "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laag \"{layer}\" is verborgen gehouden in viewport {viewport} op \"{sheet}\" omdat \"{xrefLayer}\" daar verborgen was. Druk op Ctrl+Z om ongedaan te maken of gebruik VPLAYER om dit te wijzigen.",
   "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Laag \"{layer}\" bleef verborgen in viewport {viewport} op \"{sheet}\", waardoor objecten van \"{xrefLayer}\" daar ook verborgen zijn. Druk op Ctrl+Z om ongedaan te maken of gebruik VPLAYER om dit te wijzigen.",
   "SVG imported: {count} object, {width} × {height} mm.": "SVG geïmporteerd: {count} object, {width} × {height} mm.",
-  "Save the drawing as DXF or DWG in the program that created the DGN file.": "Sla de tekening op als DXF of DWG in het programma dat het DGN-bestand heeft gemaakt."
+  "Save the drawing as DXF or DWG in the program that created the DGN file.": "Sla de tekening op als DXF of DWG in het programma dat het DGN-bestand heeft gemaakt.",
+  "New blank {format} drawing": "Nieuwe lege {format}-tekening",
+  "New blank {format} tab": "Nieuw leeg {format}-tabblad",
+  "Ctrl+N in the app · Alt+N in the browser": "Ctrl+N in de app · Alt+N in de browser",
+  "Save .{format} drawing (Ctrl+S)": ".{format}-tekening opslaan (Ctrl+S)",
+  "Paper Space Layout ({zoom}%) — Drag to Pan · Scroll to Zoom": "Papierruimte ({zoom}%) · Sleep om te verschuiven · Zoom met het wiel",
+  "Edit view & scale…": "Weergave en schaal…",
+  "Click two corners · Scroll to zoom · Enter/Esc": "Klik op twee hoeken · Zoom met het wiel · Enter/Esc",
+  "Click a viewport to choose it · Scroll to zoom": "Klik op een venster om het te kiezen · Zoom met het wiel",
+  "First frame replaces the automatic view": "Het eerste kader vervangt de automatische weergave",
+  "paper::Scale": "Schaal"
 }
