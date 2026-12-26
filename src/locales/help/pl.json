@@ -992,6 +992,8 @@
       ],
       "steps": [
         "Otwórz Wyjście -> Graweruj nazwę (lub wpisz ENGRAVETEXT / ENGRAVE). Zaznacz najpierw część, aby ograniczyć tekst do niej; w przeciwnym razie użyty zostanie największy zamknięty kontur otwartego rysunku.",
+        "Jeden tekst na część — Wpisz nazwę w każdym wierszu lub wklej jedną kolumnę. Kliknij część na podglądzie, aby zmienić nazwę. Strzałki zmieniają kolejność.",
+        "Kolejność od lewej do prawej i od góry do dołu. Wybierz maksymalną wysokość lub podaj wspólną wysokość. Jedno cofnięcie usuwa wszystkie nazwy. Rysunek zapamiętuje wysokość, położenie, czcionkę i format wyjściowy.",
         "W sekcji Reguły i wyjście wybierz warstwę grawerowania, numer pisaka (kolor), czcionkę jednośladową, regułę położenia (Auto lub dowolny narożnik/krawędź, np. Lewy dolny), wysokość tekstu, wysokość minimalną, % wiersza pomocniczego, margines i obrót. Zapisz jako preset na przyszłość.",
         "Użyj Reguł nazwy pliku (+ Przytnij z lewej, + Przytnij z prawej, + Zamień), aby wyodrębnić fragment każdej nazwy pliku — np. 1_1234-rev3_dex2.dxf → 1234-rev3 przez przycięcie z lewej na 1. „_” od lewej i z prawej na 1. „_” od prawej. Użyj „Dodaj do wszystkich plików”, aby dopisać wspólny tekst seryjny (np. „partia 41235”) przed, po lub pod tekstem, albo dostosuj szablon tokenami jak {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Kliknij + Dodaj pliki lub + Dodaj folder (albo upuść pliki), aby dodać partię. Każdy wiersz pokazuje nazwę pliku, tekst do wygrawerowania (edytowalny w miejscu), wiersz pomocniczy, wysokość, dopasowanie i ostrzeżenia.",

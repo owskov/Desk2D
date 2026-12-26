@@ -999,6 +999,8 @@
       ],
       "steps": [
         "Open Output -> Engrave Name (or type ENGRAVETEXT / ENGRAVE). Select a part first to limit the text to that part; otherwise the largest closed contour of the open drawing is used.",
+        "For several signs in the open drawing, choose One text per part. Type a name in each numbered row or paste one column into a row. The list runs left to right, then top to bottom. Click a part in the preview to edit its name. The arrows change which part gets each line. A missing or extra line blocks the operation.",
+        "Largest fit finds a common height for the list. Enter a different height to see which parts cannot take it. Apply to Drawing adds all names in one Undo step. The drawing tab remembers the height, placement, font and output choice.",
         "Under Rules & Output pick the engraving layer, pen number (colour), single-line font, Placement rule (Auto or any corner/edge such as Bottom-Left), text height, minimum height, sub-line %, margin and rotation. Save it as a preset for the next time.",
         "Use Filename rules (+ Trim left, + Trim right, + Replace) to extract part of each file name — e.g. 1_1234-rev3_dex2.dxf → 1234-rev3 by trimming left at the 1st \"_\" from left and right at the 1st \"_\" from right. Use \"Add to all files\" to append, prepend or stack batch-wide text (e.g. \"charge 41235\") after or below the text, or customise the template with tokens like {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Click + Add Files or + Add Folder (or drop files) to add a batch. Each row shows the file name, the text that will be engraved (edit it in place), the sub line, height, fit and warnings.",

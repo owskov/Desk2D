@@ -1017,6 +1017,8 @@
       ],
       "steps": [
         "Abra Saída -> Gravar nome (ou digite ENGRAVETEXT / ENGRAVE). Selecione uma peça primeiro para limitar o texto a ela; caso contrário, será usado o maior contorno fechado do desenho aberto.",
+        "Um texto por peça — Escreva um nome por linha ou cole uma coluna. Clique numa peça na pré-visualização para mudar o nome. As setas alteram a ordem.",
+        "A ordem é da esquerda para a direita e de cima para baixo. Escolha a altura máxima ou indique uma altura comum. Uma única anulação remove todos os nomes. O desenho memoriza a altura, a posição, o tipo de letra e o formato de saída.",
         "Em Regras e saída, escolha a camada de gravação, o número da pena (cor), a fonte de linha única, a regra de posicionamento (Automático ou qualquer canto/borda, como Inferior esquerdo), altura do texto, altura mínima, % da sublinha, margem e rotação. Salve como predefinição para reutilizar depois.",
         "Use Regras de nome de arquivo (+ Cortar à esquerda, + Cortar à direita, + Substituir) para extrair parte de cada nome de arquivo — por exemplo, 1_1234-rev3_dex2.dxf → 1234-rev3 cortando à esquerda no 1º \"_\" e à direita no 1º \"_\" a partir da direita. Use \"Adicionar a todos os arquivos\" para acrescentar antes, depois ou empilhar um texto para todo o lote (ex.: \"lote 41235\") após ou abaixo do texto, ou personalize o modelo com marcadores como {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Clique em + Adicionar arquivos ou + Adicionar pasta (ou solte arquivos) para adicionar um lote. Cada linha exibe o nome do arquivo, o texto que será gravado (edite diretamente ali), a sublinha, a altura, o ajuste e os avisos.",

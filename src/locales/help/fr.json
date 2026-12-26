@@ -1079,6 +1079,8 @@
       ],
       "steps": [
         "Ouvrez Sortie -> Graver le nom (ou tapez ENGRAVETEXT / ENGRAVE). Sélectionnez d'abord une pièce pour limiter le texte à celle-ci ; sinon, le plus grand contour fermé du dessin ouvert est utilisé.",
+        "Un texte par pièce — Saisissez un nom par ligne ou collez une colonne. Cliquez sur une pièce dans l’aperçu pour modifier son nom. Les flèches changent l’ordre.",
+        "L’ordre va de gauche à droite, puis de haut en bas. Choisissez la hauteur maximale ou saisissez une hauteur commune. Une seule annulation retire tous les noms. Le dessin mémorise la hauteur, la position, la police et le type de sortie.",
         "Sous Règles et sortie, choisissez le calque de gravure, le numéro de plume (couleur), la police mono-trait, la règle de placement (Auto ou n'importe quel coin/bord comme Bas-Gauche), la hauteur de texte, la hauteur minimale, le % de sous-ligne, la marge et la rotation. Enregistrez le tout comme préréglage pour la prochaine fois.",
         "Utilisez les règles de nom de fichier (+ Rogner à gauche, + Rogner à droite, + Remplacer) pour extraire une partie de chaque nom — ex. 1_1234-rev3_dex2.dxf → 1234-rev3 en rognant à gauche au 1er « _ » depuis la gauche et à droite au 1er « _ » depuis la droite. Utilisez « Ajouter à tous les fichiers » pour ajouter un texte commun au lot (ex. « charge 41235 ») avant, après ou en dessous, ou personnalisez le modèle avec des jetons comme {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Cliquez sur + Ajouter fichiers ou + Ajouter dossier (ou déposez des fichiers) pour constituer un lot. Chaque ligne affiche le nom de fichier, le texte qui sera gravé (modifiable sur place), la sous-ligne, la hauteur, l'ajustement et les avertissements.",

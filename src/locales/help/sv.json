@@ -1033,6 +1033,8 @@
       ],
       "steps": [
         "Öppna Utdata → Gravera namn (eller skriv ENGRAVETEXT / ENGRAVE). Markera en detalj först för att begränsa texten till den detaljen; annars används den största slutna konturen i den öppna ritningen.",
+        "En text per del — Skriv ett namn per rad eller klistra in en kolumn. Klicka på en del i förhandsvisningen för att ändra namnet. Pilarna ändrar ordningen.",
+        "Ordningen går från vänster till höger och uppifrån och ned. Välj största möjliga höjd eller ange en gemensam höjd. Ångra en gång för att ta bort alla namn. Ritningen minns höjd, placering, teckensnitt och utdataformat.",
         "Under Regler och utdata väljer du graveringslager, pennnummer (färg), enlinjesteckensnitt, placeringsregel (Auto eller valfritt hörn/kant som Nedre vänster), texthöjd, minimihöjd, underrad %, marginal och rotation. Spara som förinställning till nästa gång.",
         "Använd Filnamnsregler (+ Klipp vänster, + Klipp höger, + Ersätt) för att hämta ut en del av varje filnamn — t.ex. 1_1234-rev3_dex2.dxf → 1234-rev3 genom att klippa vänster vid 1:a ”_” från vänster och höger vid 1:a ”_” från höger. Använd ”Lägg till i alla filer” för att lägga till batchgemensam text före, efter eller under (t.ex. ”charge 41235”), eller anpassa mallen med platshållare som {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Klicka på + Lägg till filer eller + Lägg till mapp (eller släpp filer) för att lägga till en batch. Varje rad visar filnamnet, texten som ska graveras (redigera direkt i raden), underrad, höjd, passform och varningar.",

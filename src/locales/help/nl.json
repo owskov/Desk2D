@@ -1057,6 +1057,8 @@
       ],
       "steps": [
         "Open Uitvoer → Naam graveren (of typ ENGRAVETEXT / ENGRAVE). Selecteer eerst een onderdeel om de tekst tot dat onderdeel te beperken; anders wordt de grootste gesloten contour van de geopende tekening gebruikt.",
+        "Eén tekst per onderdeel — Typ een naam per rij of plak één kolom. Klik op een onderdeel in het voorbeeld om de naam te wijzigen. Met de pijlen wijzigt u de volgorde.",
+        "De volgorde loopt van links naar rechts en van boven naar beneden. Kies de maximale hoogte of voer een gelijke hoogte in. Eén keer Ongedaan maken verwijdert alle namen. De tekening onthoudt hoogte, plaatsing, lettertype en uitvoer.",
         "Kies onder Regels & uitvoer de graveerlaag, pennummer (kleur), enkelregelig lettertype, Plaatsingsregel (Auto of een hoek/rand zoals Linksonder), teksthoogte, minimumhoogte, subregel-%, marge en rotatie. Sla dit op als voorinstelling voor de volgende keer.",
         "Gebruik Bestandsnaamregels (+ Links inkorten, + Rechts inkorten, + Vervangen) om een deel van elke bestandsnaam te extraheren — bijv. 1_1234-rev3_dex2.dxf → 1234-rev3 door links in te korten bij de 1e \"_\" vanaf links en rechts bij de 1e \"_\" vanaf rechts. Gebruik \"Aan alle bestanden toevoegen\" om batchbrede tekst (bijv. \"charge 41235\") voor, achter of onder de tekst te zetten, of pas het sjabloon aan met tokens zoals {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Klik op + Bestanden toevoegen of + Map toevoegen (of sleep bestanden) om een batch toe te voegen. Elke rij toont de bestandsnaam, de te graveren tekst (direct bewerkbaar), de subregel, hoogte, pasvorm en waarschuwingen.",

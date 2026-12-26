@@ -1516,7 +1516,17 @@ export type EngraveStatus =
   /** The template has a syntax error (unknown token, bad regex …) — blocked so no file gets half a text. */
   | 'template-error';
 
+export interface SignList {
+  texts: string[];
+  /** Zero-based part index assigned to each line. */
+  order: number[];
+  heightMm?: number;
+  /** A rejected paste must not allow saving the previous list by mistake. */
+  rejectedCount?: number;
+}
+
 export interface EngraveFileInput {
+  signs?: SignList;
   fileName: string;
   /** 1-based position in the batch. */
   index: number;
@@ -1563,6 +1573,8 @@ export interface EngraveFrameConfirmation extends EngraveMarksConfirmation {
 }
 
 export interface EngravePlan {
+  /** Per-part plans in list order. Only the complete set can be applied. */
+  signs?: EngravePlan[];
   fileName: string;
   text: string;
   subText: string;
@@ -1936,13 +1948,12 @@ function sameFrame(a: FrameCandidate, b: EngraveFrameConfirmation): boolean {
     a.ids.length === b.ids.length && a.ids.every((id) => b.ids.includes(id)) && a.signature === b.signature;
 }
 
-function buildRegion(
+function partSource(
   doc: CadDocument,
   profile: EngraveProfile,
   entityIds?: readonly string[],
-  atPoint?: Point2D,
   opts: { marksOk?: EngraveMarksConfirmation; frameOk?: EngraveFrameConfirmation; ownIds?: ReadonlySet<string> } = {},
-): Region {
+) {
   const selected = entityIds && entityIds.length > 0 ? new Set(entityIds) : null;
   const { doc: contourDoc, insertIds } = contourDocument(doc);
   const only = selected && new Set(contourDoc.entities.filter((e) => selected.has(insertIds.get(e.id) ?? e.id)).map((e) => e.id));
@@ -1975,9 +1986,54 @@ function buildRegion(
   const cutting = visibleContours.filter((e) => !isEngraveEntity(e, profile.layer) && !isFrame(e) && isEntityVisible(e, contourDoc));
 
   const cuttingParts = safeParts(contourDoc, cutting.map((e) => e.id));
+  return { selected, contourDoc, insertIds, only, byId, parentOf, tol, frameSignature, rowFrame,
+    isFrame, excludedFrames, own, visible, visibleContours, engr, cutting, cuttingParts };
+}
+
+type PartSource = ReturnType<typeof partSource>;
+
+function orderedParts(source: PartSource) {
+  const { cuttingParts, only } = source;
+  const candidates = only ? cuttingParts.filter(p => p.sourceEntityIds.some(id => only.has(id))) : cuttingParts;
+  const boxes = candidates.map(part => {
+    let left = Infinity, bottom = Infinity, top = -Infinity;
+    for (const q of part.outerPolygon) {
+      left = Math.min(left, q.x);
+      bottom = Math.min(bottom, q.y);
+      top = Math.max(top, q.y);
+    }
+    return { part, left, y: (bottom + top) / 2, height: top - bottom };
+  }).sort((a, b) => b.y - a.y);
+  // Anchor each row to its first centre. A slight vertical offset must not reverse two neighbours.
+  const result: ExtractedPart[] = [];
+  for (let i = 0; i < boxes.length;) {
+    let end = i + 1;
+    while (end < boxes.length && boxes[i].y - boxes[end].y <= Math.min(boxes[i].height, boxes[end].height) / 2) end++;
+    for (const b of boxes.slice(i, end).sort((a, b) => a.left - b.left)) result.push(b.part);
+    i = end;
+  }
+  return result;
+}
+
+function sourceFor(doc: CadDocument, input: EngraveFileInput, profile: EngraveProfile) {
+  return partSource(engraveViewDoc(doc, profile.layer), profile, input.entityIds, {
+    frameOk: input.frameOk, ownIds: input.ownIds?.length ? new Set(input.ownIds) : undefined,
+  });
+}
+
+export function engravingOutlines(doc: CadDocument, input: EngraveFileInput, profile: EngraveProfile) {
+  return orderedParts(sourceFor(doc, input, profile)).map(part => part.outerPolygon);
+}
+
+function buildRegion(doc: CadDocument, profile: EngraveProfile, source: PartSource,
+  opts: EngraveFileInput, target?: ExtractedPart): Region {
+  const { selected, contourDoc, insertIds, only, byId, parentOf, tol, frameSignature, rowFrame,
+    isFrame, excludedFrames, own, visible, visibleContours, engr, cutting, cuttingParts } = source;
+  const atPoint = opts.manual?.center;
   let parts = cuttingParts;
   let best: ExtractedPart | null = null;
-  if (only) {
+  if (target) best = target;
+  else if (only) {
     // The selection picks the part; the part still brings its own holes along.
     best = largest(parts.filter((p) => p.sourceEntityIds.some((id) => only.has(id))));
     if (!best) {
@@ -2614,6 +2670,46 @@ export function planEngraving(
   profile: EngraveProfile,
   options: EngravePlanOptions = {},
 ): EngravePlan {
+  const source = sourceFor(doc, input, profile);
+  const list = input.signs;
+  if (!list) return planPart(doc, input, profile, options, source);
+  const parts = orderedParts(source);
+  const { texts, order, heightMm } = list;
+  const valid = parts.length > 0 && texts.length === parts.length && order.length === parts.length &&
+    new Set(order).size === parts.length && order.every(i => Number.isInteger(i) && !!parts[i]) &&
+    (heightMm === undefined || (Number.isFinite(heightMm) && heightMm >= 0.1 && heightMm <= 1000));
+  const run = (i: number, height: number, maximise = false) => planPart(doc, {
+    ...input, manual: undefined, textOverride: texts[i], subTextOverride: '', heightOverrideMm: height,
+  }, profile, options, source, parts[order[i]], maximise);
+  if (!valid) {
+    const blocked = planPart(doc, { ...input, textOverride: '', subTextOverride: '' }, profile, options, source);
+    return { ...blocked, fits: false, signs: [] };
+  }
+  // Each succeeding part need only fit the smallest limit found so far. Quantise down in mm
+  // before the final pass so typing the displayed value gives exactly the same result.
+  let common = heightMm ?? 1000;
+  if (heightMm === undefined) {
+    for (let i = 0; i < texts.length; i++) {
+      if (!texts[i].trim()) continue;
+      const limit = run(i, common, true);
+      if (limit.fits) common = Math.min(common, Math.floor(limit.height / mmToDocUnits(doc, 1) * 100 + 1e-7) / 100);
+    }
+    if (!texts.some(s => s.trim())) common = profile.textHeightMm;
+  }
+  const signs = texts.map((_, i) => run(i, common));
+  const firstError = signs.find(p => !p.fits);
+  const representative = firstError ?? signs[0];
+  return {
+    ...representative, signs, fits: !firstError && list.rejectedCount === undefined,
+    status: list.rejectedCount !== undefined ? 'empty' : representative.status,
+    text: signs.map(p => p.text).join(' / '),
+    strokes: signs.flatMap(p => p.strokes), removeIds: signs.flatMap(p => p.removeIds),
+    warnings: [...new Set(signs.flatMap(p => p.warnings))],
+  };
+}
+
+function planPart(doc: CadDocument, input: EngraveFileInput, profile: EngraveProfile,
+  options: EngravePlanOptions, source: PartSource, target?: ExtractedPart, maximise = false): EngravePlan {
   const units = doc.settings.units;
   const warnings: string[] = [];
   const ctx: EngraveTemplateContext = { fileName: input.fileName, index: input.index, date: options.date };
@@ -2637,11 +2733,7 @@ export function planEngraving(
   // The result turns the engraving layer on: plan against what will be visible in the saved file.
   doc = engraveViewDoc(doc, profile.layer);
 
-  const region = buildRegion(doc, profile, input.entityIds, input.manual?.center, {
-    marksOk: input.marksOk,
-    frameOk: input.frameOk,
-    ownIds: input.ownIds?.length ? new Set(input.ownIds) : undefined,
-  });
+  const region = buildRegion(doc, profile, source, input, target);
   if (region.excludedFrames) {
     warnings.push('Reference frame layers and individually confirmed contours stay in the DXF and are excluded from part detection.');
   }
@@ -2650,7 +2742,7 @@ export function planEngraving(
       ? Math.min(1000, Math.max(0.1, input.heightOverrideMm))
       : profile.textHeightMm;
   const prefH = mmToDocUnits(doc, prefHeightMm);
-  const minH = Math.min(prefH, mmToDocUnits(doc, profile.minTextHeightMm));
+  const minH = target && !maximise ? prefH : Math.min(prefH, mmToDocUnits(doc, profile.minTextHeightMm));
   const margin = mmToDocUnits(doc, profile.marginMm);
   const maxW = profile.maxWidthMm > 0 ? mmToDocUnits(doc, profile.maxWidthMm) : Infinity;
 
@@ -2731,7 +2823,7 @@ export function planEngraving(
       `${region.keptLookalikes} line(s) on layer "${profile.layer}" in this part look like old engraving but lack a Desk2D engraving mark, so they are kept. Check the After view and remove them in the drawing only if they are old engraving.`,
     );
   }
-  if (region.partCount > 1 && !input.manual) {
+  if (!target && region.partCount > 1 && !input.manual) {
     warnings.push(`${region.partCount} closed parts found — text placed in ${input.entityIds?.length ? 'the selected' : 'the largest'} one.`);
   }
 
@@ -2875,6 +2967,25 @@ export function planEngraving(
   }
 
   const autoSearch = (reg: Region, h0: number, layout0: BlockLayout) => {
+    if (maximise) {
+      const probe = (height: number, layout: BlockLayout) => {
+        const cand = searchPlacement(reg, layout.width / 2, layout.height / 2, rotations, margin, profile.placement);
+        return cand && { cand, h: height, layout };
+      };
+      const full = probe(h0, layout0);
+      if (full) return full;
+      const unit = mmToDocUnits(doc, 0.01);
+      let lo = Math.ceil(minH / unit - 1e-8), hi = Math.floor(h0 / unit + 1e-8);
+      let best = null;
+      while (lo <= hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        const height = mmToDocUnits(doc, mid / 100);
+        const fit = probe(height, layoutAt(height));
+        if (fit) { best = fit; lo = mid + 1; }
+        else hi = mid - 1;
+      }
+      return best;
+    }
     let hh = h0;
     let lay = layout0;
     for (let iter = 0; iter < 40; iter++) {
@@ -3078,21 +3189,24 @@ export function applyEngravePlan(doc: CadDocument, plan: EngravePlan, profile: E
       added.push(pl);
     }
   } else {
-    const rotation = (plan.rotationDeg * Math.PI) / 180;
-    const styleName = style!.name;
-    const mk = (text: string, anchor: Point2D, height: number): TextEntity => ({
-      ...base,
-      id: createId(),
-      type: 'text',
-      position: anchor,
-      text,
-      height,
-      rotation,
-      align: profile.align,
-      styleName,
-    });
-    if (plan.text) added.push(mk(plan.text, plan.mainAnchor, plan.height));
-    if (plan.subText && plan.subAnchor) added.push(mk(plan.subText, plan.subAnchor, plan.subHeight));
+    const mk = (plan: EngravePlan, text: string, anchor: Point2D, height: number): TextEntity => {
+      const rotation = (plan.rotationDeg * Math.PI) / 180;
+      return {
+        ...base,
+        id: createId(),
+        type: 'text',
+        position: anchor,
+        text,
+        height,
+        rotation,
+        align: profile.align,
+        styleName: style!.name,
+      };
+    };
+    for (const part of plan.signs ?? [plan]) {
+      if (part.text) added.push(mk(part, part.text, part.mainAnchor, part.height));
+      if (part.subText && part.subAnchor) added.push(mk(part, part.subText, part.subAnchor, part.subHeight));
+    }
   }
   const next: CadDocument = {
     ...doc,

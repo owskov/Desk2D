@@ -989,6 +989,8 @@
       ],
       "steps": [
         "Çıktı -> Ad gravürü öğesini açın (veya ENGRAVETEXT / ENGRAVE yazın). Metni o parçayla sınırlamak için önce bir parça seçin; aksi halde açık çizimin en büyük kapalı konturu kullanılır.",
+        "Her parçaya bir metin — Her satıra bir ad yazın veya bir sütun yapıştırın. Adı düzenlemek için önizlemede parçaya tıklayın. Oklar sırayı değiştirir.",
+        "Sıra soldan sağa ve yukarıdan aşağıya ilerler. En büyük uygun yüksekliği seçin veya ortak bir yükseklik girin. Tek bir geri alma işlemi tüm adları kaldırır. Çizim yükseklik, yerleşim, yazı tipi ve çıktı biçimini hatırlar.",
         "Kurallar ve çıktı altında gravür katmanını, kalem numarasını (renk), tek çizgili yazı tipini, Yerleşim kuralını (Otomatik veya Sol alt gibi herhangi bir köşe/kenar), metin yüksekliğini, minimum yüksekliği, alt satır %'sini, kenar boşluğunu ve döndürmeyi seçin. Bir dahaki sefere kullanmak için bunu ön ayar olarak kaydedin.",
         "Her dosya adının bir kısmını çıkarmak için Dosya adı kurallarını (+ Soldan kırp, + Sağdan kırp, + Değiştir) kullanın — ör. 1_1234-rev3_dex2.dxf → 1234-rev3 (soldan 1. \"_\" karakterinde soldan ve sağdan 1. \"_\" karakterinde sağdan kırparak). Toplu iş genelinde bir metni (ör. \"charge 41235\") metnin sonuna veya başına eklemek ya da altına yığmak için \"Tüm dosyalara ekle\" seçeneğini kullanın veya şablonu {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3} gibi belirteçlerle özelleştirin.",
         "Toplu iş eklemek için + Dosya ekle veya + Klasör ekle'ye tıklayın (ya da dosyaları sürükleyip bırakın). Her satır dosya adını, gravürlenecek metni (yerinde düzenleyin), alt satırı, yüksekliği, sığmayı ve uyarıları gösterir.",

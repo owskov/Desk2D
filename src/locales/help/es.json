@@ -1000,6 +1000,8 @@
       ],
       "steps": [
         "Abre Salida -> Grabar nombre (o escribe ENGRAVETEXT / ENGRAVE). Selecciona primero una pieza para limitar el texto a esa pieza; de lo contrario se usa el contorno cerrado más grande del dibujo abierto.",
+        "Un texto por pieza — Escriba un nombre por fila o pegue una columna. Pulse una pieza en la vista previa para editar su nombre. Las flechas cambian el orden.",
+        "El orden va de izquierda a derecha y de arriba abajo. Elija la altura máxima o escriba una común. Deshacer quita todos los nombres en un paso. El dibujo recuerda la altura, la posición, la fuente y el tipo de salida.",
         "En Reglas y salida elige la capa de grabado, número de plumilla (color), fuente de trazo único, regla de colocación (Auto o cualquier esquina/borde como Inferior-Izquierda), altura de texto, altura mínima, % de sublínea, margen y giro. Guárdalo como ajuste preestablecido para la próxima vez.",
         "Usa las reglas de nombre de archivo (+ Recortar izquierda, + Recortar derecha, + Reemplazar) para extraer parte de cada nombre — p. ej. 1_1234-rev3_dex2.dxf → 1234-rev3 recortando a la izquierda en el 1.º «_» desde la izquierda y a la derecha en el 1.º «_» desde la derecha. Usa «Añadir a todos los archivos» para anteponer, añadir detrás o apilar texto común del lote (p. ej. «lote 41235»), o personaliza la plantilla con tokens como {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Haz clic en + Añadir archivos o + Añadir carpeta (o suelta archivos) para cargar un lote. Cada fila muestra el nombre de archivo, el texto que se grabará (editable en el sitio), la sublínea, la altura, el encaje y advertencias.",

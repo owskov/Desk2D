@@ -1022,6 +1022,8 @@
       ],
       "steps": [
         "Åpne Utdata -> Graver navn (eller skriv ENGRAVETEXT / ENGRAVE). Velg en del først for å begrense teksten til den delen; ellers brukes den største lukkede konturen i den åpne tegningen.",
+        "Én tekst per del — Skriv ett navn per rad eller lim inn én kolonne. Klikk på en del i visningen for å endre navnet. Pilene endrer rekkefølgen.",
+        "Rekkefølgen går fra venstre mot høyre og ovenfra og ned. Velg størst mulig eller skriv inn en felles høyde. Angre én gang for å fjerne alle navnene. Tegningen husker høyde, plassering, skrift og utdataformat.",
         "Under Regler og utdata velger du graveringslag, pennenummer (farge), enkeltlinjefont, plasseringsregel (Auto eller hvilket som helst hjørne/kant, som Nederst til venstre), teksthøyde, minimumshøyde, underlinje %, margin og rotasjon. Lagre det som en forhåndsinnstilling til neste gang.",
         "Bruk filnavnregler (+ Trim venstre, + Trim høyre, + Erstatt) for å hente ut deler av hvert filnavn – f.eks. 1_1234-rev3_dex2.dxf → 1234-rev3 ved å trimme venstre ved første «_» fra venstre og høyre ved første «_» fra høyre. Bruk «Legg til på alle filer» for å føye til tekst etter, foran eller under på hele bunken (f.eks. «charge 41235»), eller tilpass malen med plassholdere som {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Klikk + Legg til filer eller + Legg til mappe (eller slipp filer) for å legge til en bunke. Hver rad viser filnavnet, teksten som skal graveres (rediger direkte), underlinje, høyde, tilpasning og advarsler.",

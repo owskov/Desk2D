@@ -990,6 +990,8 @@
       ],
       "steps": [
         "Apri Output -> Incidi nome (oppure digita ENGRAVETEXT / ENGRAVE). Seleziona prima una parte per limitare il testo a quella parte; altrimenti viene utilizzato il contorno chiuso più grande del disegno aperto.",
+        "Un testo per pezzo — Scrivi un nome per riga o incolla una colonna. Fai clic su un pezzo nell’anteprima per cambiarne il nome. Le frecce cambiano l’ordine.",
+        "L’ordine va da sinistra a destra e dall’alto in basso. Scegli l’altezza massima o inserisci un’altezza comune. Un solo Annulla rimuove tutti i nomi. Il disegno ricorda altezza, posizione, carattere e tipo di uscita.",
         "In Regole e output scegli il layer di incisione, il numero penna (colore), il carattere a tratto singolo, la regola di posizionamento (Auto o qualsiasi angolo/bordo come In basso a sinistra), altezza testo, altezza minima, % sottoriga, margine e rotazione. Salvalo come preimpostazione per i lavori successivi.",
         "Usa le regole nome file (+ Taglia a sinistra, + Taglia a destra, + Sostituisci) per estrarre parte di ciascun nome file — ad es. 1_1234-rev3_dex2.dxf → 1234-rev3 tagliando a sinistra al 1° \"_\" da sinistra e a destra al 1° \"_\" da destra. Usa \"Aggiungi a tutti i file\" per accodare, anteporre o impilare testo di lotto (es. \"lotto 41235\") dopo o sotto il testo, oppure personalizza il modello con token come {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Fai clic su + Aggiungi file o + Aggiungi cartella (oppure trascina i file) per caricare un lotto. Ogni riga mostra il nome file, il testo che verrà inciso (modificabile sul posto), la sottoriga, l'altezza, l'adattamento e gli avvisi.",

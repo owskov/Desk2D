@@ -33,6 +33,16 @@ function counted(n: number, [one, many]: Pair, lang: AppLanguage, vars: Record<s
 
 export const ENGRAVE_TITLE = key('Engrave File Name / Text');
 export const ENGRAVE_SUBTITLE = key('Single-line text inside each part on its own layer & pen');
+export const SIGN_LIST = key('One text per part');
+export const SIGN_ONE = key('Single text');
+export const SIGN_HINT = key('Type a name in each row or paste one column. Click a part in the preview to edit its name. The arrows change the order.');
+export const SIGN_COUNT = key('{n} lines for {count} parts. Nothing pasted.');
+export const SIGN_MISSING = key('Enter text for parts {parts}.');
+export const SIGN_HEIGHT = key('Common height (mm)');
+export const SIGN_MAX = key('Largest fit');
+export const SIGN_BAD = key('Does not fit on parts {parts}.');
+export const SIGN_UP = key('Move part {n} up');
+export const SIGN_DOWN = key('Move part {n} down');
 export const COL_TEXT = key('Engrave text');
 export const COL_TEXT_TITLE = key('The text that is engraved. Edit it for one file; ↺ goes back to the template.');
 export const COL_SUB = key('Sub line (free text)');
