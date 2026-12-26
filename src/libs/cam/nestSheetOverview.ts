@@ -517,7 +517,7 @@ export interface BuildNestSheetOverviewOptions {
 }
 
 /** Localize standard engine unplaced reasons for display in UI/PDF/CSV. */
-function localizeUnplacedReason(raw: string, lang: AppLanguage): string {
+export function localizeUnplacedReason(raw: string, lang: AppLanguage): string {
   if (!raw) return trUi('Did not fit on sheet', lang, 'nestOverview');
   const fmtSize = (s: string) => (decimalMarkForLang(lang) === ',' ? s.replace(/(\d)\.(\d)/g, '$1,$2') : s);
   const exceeds = /^Exceeds usable sheet area \((.+)\)$/.exec(raw);
@@ -530,6 +530,9 @@ function localizeUnplacedReason(raw: string, lang: AppLanguage): string {
   }
   const remLarge = /^Larger than the remnant inside its margin \((.+)\)$/.exec(raw);
   if (remLarge) {
+    // The engine writes "(510.0×350.0 mm at most)"; "at most" is shown in the UI language (User Test core-pladerest-01 R1).
+    const atMost = /^(.+) at most$/.exec(remLarge[1]);
+    if (atMost) return trFmt('Larger than the remnant inside its margin (at most {size})', { size: fmtSize(atMost[1]) }, lang, 'nestOverview');
     return trFmt('Larger than the remnant inside its margin ({size})', { size: fmtSize(remLarge[1]) }, lang, 'nestOverview');
   }
   if (raw.startsWith('Does not fit in the space left on the remnant')) {

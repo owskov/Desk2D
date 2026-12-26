@@ -579,7 +579,13 @@ export interface NestResult {
    * Set when `sheetContour` was used: the remnant outline and cut-outs in sheet-local coordinates
    * (same frame as `previewOuter`) and its net area (outline minus cut-outs) that utilization is measured against.
    */
-  remnant?: { outerLocal: Point2D[]; holesLocal: Point2D[][]; netArea: number };
+  remnant?: {
+    outerLocal: Point2D[];
+    holesLocal: Point2D[][];
+    netArea: number;
+    /** The remnant outline and its cut-outs in the drawing (for the reference outline in a sheet DXF). */
+    sourceEntityIds?: string[];
+  };
 }
 
 /** Unit-aware standard industrial sheet presets (metal, wood, laser, CNC). */
@@ -5404,6 +5410,8 @@ function extractPartsOnce(
 
     const nearbyByPartId = new Map<string, Set<string>>();
     const nearbyQtyByPartId = new Map<string, Array<{ qty: number; source: string }>>();
+    // Texts that lie nearly as close to a second part: settled below once the clear texts are known.
+    const betweenParts: Array<{ cand: (typeof nearbyTextCandidates)[number]; hits: Array<{ partId: string; dist: number }>; band: number }> = [];
     for (const cand of nearbyTextCandidates) {
       if (textInsideAnyPart.has(cand.ent.id)) continue;
       const hits: Array<{ partId: string; dist: number; maxReach: number }> = [];
@@ -5424,7 +5432,11 @@ function extractPartsOnce(
       if (hits.length >= 2) {
         const best = hits[0].dist;
         const second = hits[1].dist;
-        if (second <= Math.max(best * 1.5, best + cand.textH * 1.5)) continue;
+        const band = Math.max(best * 1.5, best + cand.textH * 1.5);
+        if (second <= band) {
+          if (cand.parsedName) betweenParts.push({ cand, hits, band });
+          continue;
+        }
       }
       const winnerId = hits[0].partId;
       if (cand.parsedName) {
@@ -5444,6 +5456,25 @@ function extractPartsOnce(
         qList.push({ qty: cand.parsedQty, source: cand.text });
       }
     }
+
+    // A name between two parts (K2: PIASTRA-B 6 mm above its plate and 20 mm below a clip with its own name) belongs
+    // to the closer part when every other part nearly as close already has a name of its own and the closer part has
+    // none. When that is not so, the text still names nobody: the part keeps its number and can be renamed.
+    // Judged on the clear names only, so the drawing order never changes the answer; two such texts for one part
+    // name it neither.
+    const named = new Set(parts.filter((p) => resolvedNames.has(p.id) || nearbyByPartId.get(p.id)?.size === 1).map((p) => p.id));
+    const settled = new Map<string, Set<string>>();
+    for (const { cand, hits, band } of betweenParts) {
+      const [best, ...others] = hits;
+      const rivals = others.filter((h) => h.dist <= band);
+      if (rivals.length === 0 || rivals[0].dist <= best.dist + cand.textH * 0.5) continue;
+      if (named.has(best.partId) || nearbyByPartId.has(best.partId) || ambiguousInnerParts.has(best.partId)) continue;
+      if (!rivals.every((h) => named.has(h.partId))) continue;
+      const set = settled.get(best.partId) ?? new Set<string>();
+      set.add(cand.parsedName!);
+      settled.set(best.partId, set);
+    }
+    for (const [partId, set] of settled) nearbyByPartId.set(partId, set);
 
     for (const part of parts) {
       if (!resolvedNames.has(part.id) && !ambiguousInnerParts.has(part.id)) {
@@ -5554,6 +5585,8 @@ export function buildSheetLocalExportDocument(
   options?: {
     includeFrames?: boolean;
     includeLabels?: boolean;
+    /** Remnant only: its outline and cut-outs on NEST_SHEET (dashed, not printed, never cut). Off unless asked for. */
+    includeRemnantOutline?: boolean;
     lang?: AppLanguage;
     partLabelById?: ReadonlyMap<string, string>;
     useDrawingCoords?: boolean;
@@ -5666,6 +5699,39 @@ export function buildSheetLocalExportDocument(
         usedExtraLayers.add(NEST_SHEET_FRAME_LAYER);
       }
     }
+  }
+  // The remnant's own outline and cut-outs as a reference on NEST_SHEET, so the operator can line the plate up. Taken
+  // from the drawing with its arcs and circles; the sampled outline only when the drawing objects are not there.
+  if (options?.includeRemnantOutline && nestResult.remnant) {
+    const sheet = selectedSheets[0];
+    const ref = { layer: NEST_SHEET_FRAME_LAYER, color: '#64748b', linetype: 'DASHED' as const };
+    const srcById = new Map(sourceDoc.entities.map((e) => [e.id, e]));
+    let emitted = 0;
+    for (const id of nestResult.remnant.sourceEntityIds ?? []) {
+      const src = srcById.get(id);
+      if (!src || !['polyline', 'line', 'arc', 'circle', 'ellipse', 'spline'].includes(src.type)) continue;
+      const moved = translateEntity(src, shiftX, shiftY);
+      const clean: CadEntity = { ...moved, ...baseProps, ...ref, id: createId() } as CadEntity;
+      for (const k of ['dxfHandle', 'nestCopy', 'camKerf', 'groupId', 'nestedOutput'] as const) delete (clean as unknown as Record<string, unknown>)[k];
+      extraEntities.push(clean);
+      emitted++;
+    }
+    if (emitted === 0 && sheet) {
+      const ox = sheet.originX + shiftX;
+      const oy = sheet.originY + shiftY;
+      for (const ring of [nestResult.remnant.outerLocal, ...nestResult.remnant.holesLocal]) {
+        if (ring.length < 3) continue;
+        extraEntities.push({
+          ...baseProps,
+          ...ref,
+          id: createId(),
+          type: 'polyline',
+          closed: true,
+          vertices: ring.map((p) => ({ x: p.x + ox, y: p.y + oy })),
+        });
+      }
+    }
+    usedExtraLayers.add(NEST_SHEET_FRAME_LAYER);
   }
   if (includeLabels) {
     const partIndexById = new Map<string, number>();
@@ -8207,7 +8273,12 @@ function nestParts2DOnClock(
     fillTimeBudgetMs: fillBudgetMs,
     durationMs: Date.now() - wallStartMs,
     remnant: remnantFrame && sheetShape
-      ? { outerLocal: remnantFrame.outerLocal, holesLocal: remnantFrame.holesLocal, netArea: sheetShape.netArea }
+      ? {
+          outerLocal: remnantFrame.outerLocal,
+          holesLocal: remnantFrame.holesLocal,
+          netArea: sheetShape.netArea,
+          ...(options.sheetContour?.sourceEntityIds?.length ? { sourceEntityIds: [...options.sheetContour.sourceEntityIds] } : {}),
+        }
       : undefined,
   };
 }
