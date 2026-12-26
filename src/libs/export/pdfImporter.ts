@@ -17,6 +17,7 @@ import {
 import {
   CadDocument,
   CadEntity,
+  CadUnit,
   createBlankDocument,
   createId,
   documentBBox,
@@ -26,6 +27,7 @@ import {
 } from '@core/index';
 import { decomposeAccentedGreek, decomposeLatinDiacritic, helveticaAdvanceEm, PDF_SYMBOL_MAP, standardPdfFontMetrics } from './pdfUnicodeAndImages';
 import { joinPdfTextRuns, type PdfDividerSegment, type PdfTextRun } from './pdfTextJoin';
+import { scaleEntityForUnits } from '@core/pasteUnits';
 
 /**
  * Pure TypeScript PDFIMPORT — ZERO external dependencies!
@@ -66,6 +68,17 @@ export interface PdfImportOptions {
   defaultTextLayer?: string;
   /** Strip this extension when naming the created CAD document (default '.pdf'). */
   stripExtensionRe?: RegExp;
+  /**
+   * Pages to import, numbered from 1, laid out left to right from x = 0 (default: every page). pdf-import-side-01.
+   */
+  pages?: number[];
+  /**
+   * Drawing scale 1:N: N times paper size (default 1). Applied last, to the finished objects, so text joining and
+   * curve recognition work on paper millimetres exactly as without a scale. Dash patterns scale with the objects.
+   */
+  scaleFactor?: number;
+  /** Units of the created drawing (default 'mm'); the geometry is converted so that real sizes stay true. */
+  targetUnits?: CadUnit;
 }
 
 export interface PdfImportResult {
@@ -77,6 +90,10 @@ export interface PdfImportResult {
   joinedTexts: { pieces: number; texts: number };
   layers: string[];
   rawTexts: string[];
+  /** The pages that were imported, numbered from 1. */
+  pagesImported: number[];
+  /** The drawing scale 1:N that was applied. */
+  scaleFactor: number;
 }
 
 export type PathSegment =
@@ -3731,28 +3748,34 @@ export async function importPdfToCadDocument(
   fileName = 'Imported.pdf',
   options?: PdfImportOptions,
 ): Promise<PdfImportResult> {
-  const bytes = pdfData instanceof Uint8Array ? pdfData : new Uint8Array(pdfData);
-  if (bytes.byteLength > MAX_PDF_INPUT_BYTES) {
-    throw new Error(`PDF file exceeds safety size limit (${Math.round(MAX_PDF_INPUT_BYTES / (1024 * 1024))} MiB).`);
-  }
-  if (!bytesToLatin1(bytes.subarray(0, 1024)).includes('%PDF-')) {
-    throw new Error('Not a PDF file (missing %PDF header).');
-  }
-  const file = await PdfFile.load(bytes);
-  if (file.encrypted) {
-    throw new Error('Encrypted / password protected PDF files cannot be imported.');
-  }
-  const pages = file.pages();
-  if (pages.length === 0) {
-    throw new Error('No pages found in PDF file.');
-  }
+  return readPdfDrawing(pdfData, fileName, options);
+}
+
+async function readPdfDrawing(
+  pdfData: ArrayBuffer | Uint8Array,
+  fileName: string,
+  options?: PdfImportOptions,
+  onText?: (run: PdfTextRun) => void,
+): Promise<PdfImportResult> {
+  const { file, pages } = await loadPdfForImport(pdfData);
 
   const defaultGeomLayer = options?.defaultGeometryLayer ?? GEOMETRY_LAYER;
   const defaultTextLayer = options?.defaultTextLayer ?? TEXT_LAYER;
   const interpreter = new ContentInterpreter(file, options);
   let offsetX = 0;
+  const pageNumbers = options?.pages?.length ? options.pages : pages.map((_, i) => i + 1);
+  for (const n of pageNumbers) {
+    if (!Number.isInteger(n) || n < 1 || n > pages.length) {
+      throw new Error(`The PDF has no page ${n} (it has ${pages.length} ${pages.length === 1 ? 'page' : 'pages'}).`);
+    }
+  }
+  const scale = options?.scaleFactor ?? 1;
+  if (!(Number.isFinite(scale) && scale > 0)) throw new Error(`Drawing scale 1:${scale} is not a scale greater than 0.`);
+  const targetUnits: CadUnit = options?.targetUnits ?? 'mm';
 
-  for (const [pageIndex, page] of pages.entries()) {
+  for (const pageNumber of pageNumbers) {
+    const pageIndex = pageNumber - 1;
+    const page = pages[pageIndex];
     interpreter.page = pageIndex;
     const { ctm, width, height } = pageTransform(file, page, offsetX);
     const contents = page.get('Contents');
@@ -3771,9 +3794,20 @@ export async function importPdfToCadDocument(
 
   // Letters and pieces that a writer placed one by one become words and lines again.
   const joined = joinPdfTextRuns(interpreter.textRuns, interpreter.dividerSegments);
-  const entities = joined.removed.size > 0 ? interpreter.entities.filter((e) => !joined.removed.has(e)) : interpreter.entities;
+  if (onText) {
+    for (const run of interpreter.textRuns) if (!joined.removed.has(run.entity)) onText(run);
+  }
+  const joinedEntities = joined.removed.size > 0 ? interpreter.entities.filter((e) => !joined.removed.has(e)) : interpreter.entities;
+  // The scale and the drawing's units are applied last, to finished objects (pdf-import-side-01).
+  const factor = scale / PDF_UNIT_MM[targetUnits];
+  const entities = factor === 1 ? joinedEntities : joinedEntities.map((e) => {
+    const out = scaleEntityForUnits(e, factor);
+    // Dashes are paper lengths: at 1:N they follow the objects, as on the printed sheet.
+    if (scale !== 1) out.ltscale = (out.ltscale ?? 1) * scale;
+    return out;
+  });
   const stripRe = options?.stripExtensionRe ?? /\.pdf$/i;
-  const doc = createBlankDocument(fileName.replace(stripRe, '') || 'Imported', 'mm');
+  const doc = createBlankDocument(fileName.replace(stripRe, '') || 'Imported', targetUnits);
   const makeLayer = (name: string, description: string, color = '#e6edf3', visible = true): Layer => ({
     name,
     color,
@@ -3832,7 +3866,183 @@ export async function importPdfToCadDocument(
     joinedTexts: { pieces: joined.pieces, texts: joined.texts },
     layers: createdLayerNames,
     rawTexts: interpreter.rawTexts,
+    pagesImported: [...pageNumbers],
+    scaleFactor: scale,
   };
+}
+
+const PDF_UNIT_MM: Record<CadUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
+
+/** "All pages side by side" is offered up to this many pages; a longer PDF is imported one page at a time. */
+export const PDF_IMPORT_ALL_PAGES_LIMIT = 20;
+
+export interface PdfImportInspection {
+  pageCount: number;
+  /** Each page's size in mm, as it is shown (after /Rotate). */
+  pages: Array<{ width: number; height: number }>;
+}
+
+async function loadPdfForImport(pdfData: ArrayBuffer | Uint8Array): Promise<{ file: PdfFile; pages: PdfDict[] }> {
+  const bytes = pdfData instanceof Uint8Array ? pdfData : new Uint8Array(pdfData);
+  if (bytes.byteLength > MAX_PDF_INPUT_BYTES) {
+    throw new Error(`PDF file exceeds safety size limit (${Math.round(MAX_PDF_INPUT_BYTES / (1024 * 1024))} MiB).`);
+  }
+  if (!bytesToLatin1(bytes.subarray(0, 1024)).includes('%PDF-')) {
+    throw new Error('Not a PDF file (missing %PDF header).');
+  }
+  const file = await PdfFile.load(bytes);
+  if (file.encrypted) {
+    throw new Error('Encrypted / password protected PDF files cannot be imported.');
+  }
+  const pages = file.pages();
+  if (pages.length === 0) {
+    throw new Error('No pages found in PDF file.');
+  }
+  return { file, pages };
+}
+
+/**
+ * pdf-import-side-01: what the import window needs before anything is drawn: the number of pages and their sizes.
+ * Reads the page tree only, so a PDF with hundreds of pages answers at once. Throws the same clear errors as the import.
+ */
+export async function inspectPdfForImport(pdfData: ArrayBuffer | Uint8Array): Promise<PdfImportInspection> {
+  const { file, pages } = await loadPdfForImport(pdfData);
+  return {
+    pageCount: pages.length,
+    pages: pages.map((page) => {
+      const { width, height } = pageTransform(file, page, 0);
+      return { width, height };
+    }),
+  };
+}
+
+export interface PdfScaleGuess {
+  /** Only a single, explicitly labelled drawing scale can be accepted without a manual choice. */
+  status: 'found' | 'none' | 'several' | 'uncertain';
+  suggestion: number;
+  found: number[];
+}
+
+// 1:N, or a fractional inch on paper for one foot on the drawing. Exclude times and chained ratios.
+const SCALE_RATIO_RE = /(?<![\d.,])(?<!\d:)(?:1\s*:\s*(\d+(?:[.,]\d+)?)(?![\d:.,]*\d)|(\d+)\s*\/\s*(\d+)\s*["″]\s*=\s*1\s*['′]\s*-?\s*0\s*["″])/gu;
+const SCALE_WORD_BEFORE_RE =
+  /(?:(?<![\p{L}\d])(?:scale|målestokk?|maalestokk?|mål|massstab|maßstab|masstab|maszstab|mst|échelle|echelle|éch|ech|escala|esc|scala|skala|skal|schaal|ölçek|olcek|m)|比例尺?)\s*\.?\s*[:=]?\s*$/iu;
+const CLOCK_BEFORE_RE = /(?:\bkl|\bklo|\bklokken|\bat|\bum|\bà|\btime|\btid|\bhora|\bore|\bsaat)\.?\s*$/iu;
+const CLOCK_AFTER_RE = /^\s*(?:[ap]\.?\s?m\b\.?|uhr\b|h(?!\p{L})|o'clock\b|timer?\b)/iu;
+// These labels explain a ratio, but do not describe the sheet. Unrecognised labels can never establish a scale.
+const GRADE_RE =
+  /(?<!\p{L})(?:fall|slope|grade|gradient|rise|ramp[ae]?|incline|fald|hældning|stigning|gefälle|gefaelle|steigung|neigung|pendiente|inclinación|pente|inclinaison|montée|pendenza|inclinazione|helling|afschot|stijging|helning|spadek|nachylenie|wzniesienie|inclinação|declive|aclive|lutning|eğim|yokuş)(?!\p{L})|坡度|斜坡|坡道|倾斜|升高|坡比|坡降/iu;
+const LOCAL_RATIO_RE =
+  /(?<!\p{L})(?:details?|detalje?|détail|detalle|dettaglio|detalhe|detal|detay|mix|mixture|mortar|mørtel|mörtel|mortier|mortero|malta|mortel|zaprawa|argamassa|bruk|harç)(?!\p{L})|详图|细节|砂浆|配合比/iu;
+
+function scaleGuess(values: Set<number>, labelled: boolean): PdfScaleGuess {
+  const found = [...values];
+  const status = found.length === 0 ? 'none' : found.length > 1 ? 'several' : labelled ? 'found' : 'uncertain';
+  return { status, suggestion: status === 'found' ? found[0] : 1, found };
+}
+
+/** A named scale wins over other ratios. A bare ratio, even on a line of its own, needs confirmation. */
+export function detectDrawingScale(lines: readonly string[]): PdfScaleGuess {
+  const labelled = new Set<number>();
+  const unlabelled = new Set<number>();
+  const text = lines.map((s) => s.replaceAll('″', '"').normalize('NFKC').trim());
+  for (const [i, line] of text.entries()) {
+    let end = 0;
+    let inScaleList = false;
+    for (const m of line.matchAll(SCALE_RATIO_RE)) {
+      const before = line.slice(end, m.index);
+      end = m.index + m[0].length;
+      const after = line.slice(end, end + 96);
+      const n = m[1] ? Number(m[1].replace(',', '.')) : 12 * Number(m[3]) / Number(m[2]);
+      if (!(n > 0 && n <= 1e6) || CLOCK_BEFORE_RE.test(before) || CLOCK_AFTER_RE.test(after)) continue;
+
+      const label = before.match(SCALE_WORD_BEFORE_RE);
+      const previous = text[i - 1] ?? '';
+      const next = text[i + 1] ?? '';
+      const splitLabel = !before && previous.match(SCALE_WORD_BEFORE_RE)?.index === 0;
+      const continuation = inScaleList && /^\s*(?:[,;/|&–-]|and|or)\s*$/i.test(before);
+      inScaleList = false;
+      if (label || splitLabel || continuation) {
+        const prefix = label ? before.slice(0, label.index) : '';
+        if (LOCAL_RATIO_RE.test(prefix) || GRADE_RE.test(prefix)) continue;
+        const caption = splitLabel ? text[i - 2] : previous;
+        if (!prefix && caption && LOCAL_RATIO_RE.test(caption) && !/1\s*:/.test(caption)) continue;
+        // A separate caption can belong to the next value instead (SCALE / 1:40 / FALL / 1:50).
+        const following = after.trim() || (/1\s*:/.test(next) || /^1\s*:/.test(text[i + 2] ?? '') ? '' : next);
+        if ((splitLabel || continuation) && (GRADE_RE.test(following) || LOCAL_RATIO_RE.test(following))) continue;
+        labelled.add(n);
+        inScaleList = true;
+      } else {
+        const left = before || (/1\s*:/.test(previous) ? '' : previous);
+        const right = after || (/1\s*:/.test(next) ? '' : next);
+        const context = left + ' ' + right;
+        if (!GRADE_RE.test(context) && !LOCAL_RATIO_RE.test(context)) unlabelled.add(n);
+      }
+    }
+  }
+  return labelled.size ? scaleGuess(labelled, true) : scaleGuess(unlabelled, false);
+}
+
+/**
+ * Some title blocks paint all captions first, then all values. Pair a detached scale
+ * caption only with a nearby value below or to its right, in the caption's own axes.
+ * Limit the search to neighbouring fields even on sheets containing thousands of texts.
+ */
+function pageScale(runs: PdfTextRun[]): PdfScaleGuess {
+  const lines = runs.map((r) => r.entity.text.trim());
+  for (const [i, label] of runs.entries()) {
+    if (lines[i].match(SCALE_WORD_BEFORE_RE)?.index !== 0) continue;
+    const caption = lines[i];
+    lines[i] = ''; // Do not pair distant fields merely because the stream puts them together.
+    const cos = Math.cos(label.rotation);
+    const sin = Math.sin(label.rotation);
+    let best = Infinity;
+    let value = -1;
+    for (let j = Math.max(0, i - 16); j <= Math.min(runs.length - 1, i + 16); j++) {
+      if (!/^1\s*[:：]/.test(lines[j])) continue;
+      const run = runs[j];
+      if (Math.cos(run.rotation - label.rotation) < 0.99) continue;
+      const dx = run.entity.position.x - label.entity.position.x;
+      const dy = run.entity.position.y - label.entity.position.y;
+      const size = Math.max(label.size, run.size);
+      const along = (dx * cos + dy * sin) / size;
+      const below = (dx * sin - dy * cos) / size;
+      if (along < -1 || along > 6 || below < -0.5 || below > 3) continue;
+      const distance = Math.hypot(along, below);
+      if (distance < best) {
+        best = distance;
+        value = j;
+      }
+    }
+    if (value < 0) continue;
+    const selected = runs[value];
+    // A neighbouring slope or detail caption may be closer than the scale field.
+    const competing = runs.slice(Math.max(0, value - 16), value + 17).some((r) => {
+      const t = r.entity.text;
+      if (/1\s*[:：]/.test(t) || !(GRADE_RE.test(t) || LOCAL_RATIO_RE.test(t))) return false;
+      const dx = r.entity.position.x - selected.entity.position.x;
+      const dy = r.entity.position.y - selected.entity.position.y;
+      return Math.hypot(dx, dy) <= best * Math.max(label.size, selected.size);
+    });
+    if (!competing && !GRADE_RE.test(lines[value]) && !LOCAL_RATIO_RE.test(lines[value])) {
+      lines[value] = caption + ' ' + lines[value];
+    }
+  }
+  return detectDrawingScale(lines);
+}
+
+/** Keep title blocks and ambiguous ratios on their own pages, even when importing all pages together. */
+export async function detectPdfPageScale(
+  pdfData: ArrayBuffer | Uint8Array,
+  pageOrPages: number | number[],
+): Promise<PdfScaleGuess & { vectorCount: number; textCount: number }> {
+  const pages = Array.isArray(pageOrPages) ? pageOrPages : [pageOrPages];
+  const byPage = new Map<number, PdfTextRun[]>(pages.map((page) => [page - 1, []]));
+  const res = await readPdfDrawing(pdfData, 'scale.pdf', { pages }, (run) => byPage.get(run.page)!.push(run));
+  const guesses = [...byPage.values()].map(pageScale);
+  const values = new Set(guesses.flatMap((g) => g.found));
+  const certain = guesses.every((g) => g.status === 'found');
+  return { ...scaleGuess(values, certain), vectorCount: res.vectorCount, textCount: res.textCount };
 }
 
 /**

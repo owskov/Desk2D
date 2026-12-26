@@ -24,7 +24,9 @@ const SHARED_CATEGORIES = ['text', 'dimension', 'bend', 'centerline', 'construct
  * (`AM_7_DIM_ISO`, `TEKST-1`, `BUKKELINJER`, `Lineas_auxiliares`).
  */
 const NAME_WORDS: Record<NameCategory, string[]> = {
-  titleblock: ['title', 'titleblock', 'titel', 'tittel', 'tegningshoved', 'tegnhoved', 'schriftfeld', 'zeichnungsrahmen', 'formatramme', 'blankett', 'titelblok', 'titleblk', 'titelblock', 'drawingframe'],
+  titleblock: ['title', 'titleblock', 'titel', 'tittel', 'tegningshoved', 'tegnhoved', 'schriftfeld', 'zeichnungsrahmen', 'formatramme', 'blankett', 'titelblok', 'titleblk', 'titelblock', 'drawingframe',
+    // The other app languages, as the PDF title-block check reads them (core/titleBlockDetect.ts): ES, FR, IT, NL, SV.
+    'cajetin', 'cartouche', 'cartiglio', 'titelfeld', 'titelveld', 'stempelveld', 'titelhoved', 'titlebox', 'namnruta'],
   text: layerWordsOf('text'),
   dimension: layerWordsOf('dimension'),
   bend: layerWordsOf('bend'),

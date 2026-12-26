@@ -40,6 +40,8 @@ const LINES: ReadonlySet<string> = new Set([
   // F4: save and export.
   'SAVEAS cancelled. The drawing was closed.',
   'SAVEAS cancelled. No drawing was chosen, so nothing was saved.',
+  // pdf-import-side-01: where the calibration of an underlay is.
+  'PDFATTACH: The underlay is at paper size (1:1). Calibrate Scale (CALIBRATE) gives it its true size from a known distance.',
   // App: AI agent, Trace, symbols, settings, blocks, paste, imports, autosave, layers.
   'AI agent ▸ Connected. This window shows what your AI app does in Desk2D — you can keep working in it.',
   'TRACE is not available inside Block Editor (BEDIT). Save or close the block first.',
@@ -341,6 +343,16 @@ const TEMPLATES: readonly Template[] = [
   [/^SVGIMPORT: Imported (".*") \((\d+) entit(?:y|ies), (\d+) layers?\)\.$/s,
     (m) => `SVGIMPORT: Imported {file} (${one(m[2], '1 entity', '{count} entities')}, ${one(m[3], '1 layer', '{layers} layers')}).`, ['file', 'count', 'layers']],
   [/^SVGIMPORT: (".*") was not imported \(cancelled\)\.$/s, 'SVGIMPORT: {file} was not imported (cancelled).', ['file']],
+  // pdf-import-side-01: the page and scale window before PDFIMPORT, and the line that says what was used.
+  [/^PDFIMPORT: (".*") was not imported \(cancelled\)\.$/s, 'PDFIMPORT: {file} was not imported (cancelled).', ['file']],
+  [/^PDFIMPORT: Nothing to import from (".*") \(the chosen pages have no lines or text\)\.$/s,
+    'PDFIMPORT: Nothing to import from {file} (the chosen pages have no lines or text).', ['file']],
+  [/^PDFIMPORT: Used page (\d+) of (\d+) at (1:[\d.,]+) \(([a-z]+)\)\. Check a known length with DIST; Calibrate Scale \(CALIBRATE\) corrects it\.$/,
+    'PDFIMPORT: Used page {page} of {count} at {scale} ({units}). Check a known length with DIST; Calibrate Scale (CALIBRATE) corrects it.',
+    ['page', 'count', 'scale', 'units']],
+  [/^PDFIMPORT: Used (\d+) pages side by side at (1:[\d.,]+) \(([a-z]+)\)\. Check a known length with DIST; Calibrate Scale \(CALIBRATE\) corrects it\.$/,
+    'PDFIMPORT: Used {count} pages side by side at {scale} ({units}). Check a known length with DIST; Calibrate Scale (CALIBRATE) corrects it.',
+    ['count', 'scale', 'units']],
   [/^Opening (".*") was cancelled\.$/s, 'Opening {file} was cancelled.', ['file']],
   [/^BLOCK (".*") defined \((\d+) entit(?:y|ies)\)\.$/s,
     (m) => one(m[2], 'BLOCK {name} defined (1 entity).', 'BLOCK {name} defined ({count} entities).'), ['name', 'count']],

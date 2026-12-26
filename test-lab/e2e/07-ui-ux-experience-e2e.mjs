@@ -708,7 +708,9 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
     await runner.test('7.4 Keyboard x Input-Focus safety (DEFECT-09 gate): Ctrl+F/1/8, checkbox Ctrl+Z undo & side-dock Escape', async () => {
       const { context, page, guards } = await openUiPage(browser, srv.baseUrl);
 
-      // Select all floorplan entities first so we can verify side-dock Escape does NOT wipe canvas selection!
+      // Select all entities first so we can verify side-dock Escape does NOT wipe canvas selection! A new user starts on
+      // a blank sheet (nybegynder-emne-02), so draw two lines to select.
+      for (const t of ['LINE', '0,0', '100,0', '100,50', '']) await submitCli(page, t);
       await submitCli(page, 'SELECTALL');
       const selectedBefore = await page.evaluate(() => (window.__DESK2D_TEST__.getStateSummary().selectionIds || []).length);
       assert(selectedBefore > 0, 'Expected selected entities before side-dock input Escape test');
@@ -796,6 +798,8 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
 
       // Ensure at least one .cli-log-line is present and at least one .st-btn:not(.on) exists
       await submitCli(page, 'AUDIT');
+      // CAM below needs a closed part for its status message; a new user starts on a blank sheet (nybegynder-emne-02).
+      for (const t of ['RECTANG', '0,0', '200,100']) await submitCli(page, t);
 
       const sampleCanvasPixel = () =>
         page.evaluate(() => {
@@ -1424,6 +1428,9 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           'A failed Import PDF should be offered as the file that failed to open');
         await closeFeedback(page);
         await page.setInputFiles('[data-testid="pdf-import-input"]', path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'pdf', 'flange.pdf'));
+        // Page and scale are asked first (pdf-import-side-01).
+        await page.getByTestId('pdf-import-dialog').waitFor({ state: 'visible', timeout: 15000 });
+        await page.getByTestId('pdf-import-ok').click();
         await page.locator('.doc-tab.active', { hasText: 'flange.pdf' }).waitFor({ timeout: 20000 });
         await openFeedback(page);
         await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
@@ -2238,7 +2245,9 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
 
       // The canvas keeps its own wheel handling: it swallows a mostly horizontal wheel without moving the view
       // (computeWheelZoomFactor), and a vertical wheel still zooms.
-      const origin = (page) => page.evaluate(() => window.__DESK2D_TEST__.worldToScreen(0, 0, 0));
+      // A world point away from the cursor: a wheel zoom keeps the point under the cursor in place, and on a blank start
+      // sheet (nybegynder-emne-02) that point is the origin.
+      const origin = (page) => page.evaluate(() => window.__DESK2D_TEST__.worldToScreen(100, 100, 0));
       const moved = (p, q) => Math.abs(p.x - q.x) + Math.abs(p.y - q.y) > 0.5;
       await runCase('canvas, 5 x left', at1280, origin, '[data-testid="cad-viewport"]', LEFT5, async (page, before) => {
         const afterLeft = await origin(page);

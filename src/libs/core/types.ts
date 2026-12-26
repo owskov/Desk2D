@@ -440,6 +440,12 @@ export interface NestCopyTag {
   mark?: boolean;
   /** Sheet only: what the run left off its sheets (parts that did not fit, text and open lines on the parts). */
   left?: { unplaced: number; texts: number; lines: number; other?: number; byLayer?: NestLeftOutLayer[] };
+  /**
+   * The object's geometry signature when Apply made it, and how many objects the run had then. A later nest of the
+   * same parts replaces this run only when both still match (nothing moved, turned, edited or deleted).
+   */
+  fp?: string;
+  members?: number;
 }
 
 export interface BaseEntity {
@@ -505,6 +511,12 @@ export interface BaseEntity {
     thickness?: number;
     grainAngleDeg?: number;
     quantity?: number;
+    /**
+     * The outline is already the cut path for this kerf (drawing units): offset outwards by kerf / 2, as the Box
+     * Maker draws it. The cut list then shows the finished size (cut path minus kerf) beside the cut size, so the
+     * kerf is never added a second time.
+     */
+    kerf?: number;
   };
 }
 
@@ -1005,6 +1017,8 @@ export interface WipeoutEntity extends BaseEntity {
 
 export interface TableEntity extends BaseEntity {
   type: 'table';
+  /** Made by CUTLIST, in this UI language: its CSV opens in Excel in that language (BOM, separator, decimal mark). */
+  cutList?: { language: string };
   position: Point2D; // top-left corner
   rows: number;
   cols: number;
@@ -1388,8 +1402,18 @@ export interface LayoutConfig {
   paperSize: PaperSizeName;
   orientation: 'landscape' | 'portrait';
   scale: number; // 0 = Fit to paper, otherwise 1:N (e.g. 50 means 1:50)
+  /**
+   * The scale a drawing template gave its own sheet (Parts and workshop: 1). While the sheet is otherwise untouched and
+   * still has this scale, the PDF dialog may suggest a sheet like it does for an untouched sheet at Fit.
+   */
+  templateScale?: number;
   monochrome: boolean;
   showTitleBlock: boolean;
+  /**
+   * papirrum-skriv: objects the user drew on the sheet lie in the strip of Desk2D's title block. They are notes, not a
+   * title block of the sheet's own, so Desk2D's title block stays while `showTitleBlock` is on.
+   */
+  keepTitleBlock?: boolean;
   title: string;
   author: string;
   drawingNumber: string;

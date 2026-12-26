@@ -77,8 +77,10 @@ export async function runWorkshopTool(name: string, args: Record<string, unknown
     return { doc: apply ? result.doc : undefined, reply: { ok: true, mutated: apply,
       summary: (apply ? 'Added beside original: ' : 'Preview only: ') + placedCount + ' placed on ' + sheetsUsed + ' sheets, ' + unplacedIds.length + ' unplaced, ' + skippedEntities.length + ' skipped.'
         + (doc.entities.some(isKerfToolpath) ? ' Run KERFCOMP on the packed parts before GCODEOUT.' : '')
-        + (doubtful.length ? ' Closed shapes on layer ' + doubtful.join(', ') + ' are cut as holes; if they are engraving, choose Keep as marking in 2D Nesting.' : ''),
-      data: { placedCount, sheetsUsed, utilizationPct, unplacedIds, unplacedReasons, skippedEntities, timedOut, leftOut, doubtfulLayers } } };
+        + (doubtful.length ? ' Closed shapes on layer ' + doubtful.join(', ') + ' are cut as holes; if they are engraving, choose Keep as marking in 2D Nesting.' : '')
+        + (result.grainLockedPartIds?.length ? ' ' + result.grainLockedPartIds.length + ' parts have a fixed grain and lie with it along the sheet width (turned 180° at most).' : ''),
+      data: { placedCount, sheetsUsed, utilizationPct, unplacedIds, unplacedReasons, skippedEntities, timedOut, leftOut, doubtfulLayers,
+        ...(result.grainLockedPartIds?.length ? { grainLockedParts: result.grainLockedPartIds.length } : {}) } } };
   }
   const profile = createDefaultSplitProfile();
   profile.exportFormat = 'dxf';

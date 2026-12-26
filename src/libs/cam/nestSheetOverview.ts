@@ -30,6 +30,22 @@ export function formatOverviewNumber(value: number, decimals: number, lang: AppL
   return decimalMarkForLang(lang) === ',' ? fixed.replace('.', ',') : fixed;
 }
 
+/**
+ * A part whose outline already holds the kerf (Box Maker): its finished size and its cut size, with the same numbers
+ * as the cut list (2 decimals in mm, 4 in inches, trailing zeros dropped), e.g. "finished 252 × 172 · cut size
+ * 252,15 × 172,15 mm". `width` / `height` are the outline (cut size) in drawing units, `kerf` in drawing units.
+ */
+export function formatFinishedAndCutSize(width: number, height: number, kerf: number, units: string, lang: AppLanguage): string {
+  const d = units === 'in' || units === 'ft' ? 4 : units === 'm' ? 5 : units === 'cm' ? 3 : 2;
+  const n = (v: number) => {
+    const s = String(Number(v.toFixed(d)));
+    return decimalMarkForLang(lang) === ',' ? s.replace('.', ',') : s;
+  };
+  return trFmt('finished {w} × {h} · cut size {cw} × {ch} {unit}', {
+    w: n(width - kerf), h: n(height - kerf), cw: n(width), ch: n(height), unit: units,
+  }, lang, 'nestOverview');
+}
+
 /** Format an area value (m² or ft²) with adaptive precision so small test sheets never display 0.00. */
 export function formatOverviewArea(area: number, lang: AppLanguage): string {
   const safe = Number.isFinite(area) ? Math.max(0, area) : 0;
@@ -86,7 +102,7 @@ export function extractThicknessFromMaterialName(
   return '';
 }
 
-function formatCutListThickness(thicknessDoc: number, units: CadUnit, lang: AppLanguage): string {
+export function formatCutListThickness(thicknessDoc: number, units: CadUnit, lang: AppLanguage): string {
   if (!Number.isFinite(thicknessDoc) || thicknessDoc <= 0) return '';
   const dec = Number.isInteger(thicknessDoc) ? 0 : units === 'in' || units === 'ft' ? 2 : 1;
   return `${formatOverviewNumber(thicknessDoc, dec, lang)} ${units}`;
@@ -501,15 +517,22 @@ export interface BuildNestSheetOverviewOptions {
 }
 
 /** Localize standard engine unplaced reasons for display in UI/PDF/CSV. */
-function localizeUnplacedReason(raw: string, lang: AppLanguage): string {
+export function localizeUnplacedReason(raw: string, lang: AppLanguage): string {
   if (!raw) return trUi('Did not fit on sheet', lang, 'nestOverview');
   const fmtSize = (s: string) => (decimalMarkForLang(lang) === ',' ? s.replace(/(\d)\.(\d)/g, '$1,$2') : s);
   const exceeds = /^Exceeds usable sheet area \((.+)\)$/.exec(raw);
   if (exceeds) {
     return trFmt('Exceeds usable sheet area ({size})', { size: fmtSize(exceeds[1]) }, lang, 'nestOverview');
   }
+  const grain = /^Fixed grain: does not fit with the grain along the sheet's grain, and it is not turned \((.+)\)$/.exec(raw);
+  if (grain) {
+    return trFmt("Fixed grain: does not fit with the grain along the sheet's grain, and it is not turned ({size})", { size: fmtSize(grain[1]) }, lang, 'nestOverview');
+  }
   const remLarge = /^Larger than the remnant inside its margin \((.+)\)$/.exec(raw);
   if (remLarge) {
+    // The engine writes "(510.0×350.0 mm at most)"; "at most" is shown in the UI language (User Test core-pladerest-01 R1).
+    const atMost = /^(.+) at most$/.exec(remLarge[1]);
+    if (atMost) return trFmt('Larger than the remnant inside its margin (at most {size})', { size: fmtSize(atMost[1]) }, lang, 'nestOverview');
     return trFmt('Larger than the remnant inside its margin ({size})', { size: fmtSize(remLarge[1]) }, lang, 'nestOverview');
   }
   if (raw.startsWith('Does not fit in the space left on the remnant')) {

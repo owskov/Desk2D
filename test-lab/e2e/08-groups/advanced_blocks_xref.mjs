@@ -529,7 +529,8 @@ export default {
         await clickRibbonTool(page, /^Create Block$/i);
         const blockDialog = page.locator('.modal-card');
         await blockDialog.getByLabel('Block Name').fill('FIELD_AS_GEOMETRY');
-        await blockDialog.getByRole('checkbox', { name: /Convert selected/i }).uncheck();
+        // The label reads "Turn the selected object into a block insert" since 9194fa2c3 (all 13 languages).
+        await blockDialog.getByRole('checkbox', { name: /^Turn the (\d+ )?selected objects? into a block insert$/i }).uncheck();
         await blockDialog.getByRole('button', { name: /^Create Block \(/ }).click();
         await waitNoModal();
         await waitRaf(page);

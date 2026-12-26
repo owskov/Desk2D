@@ -159,10 +159,31 @@ describe('F1 Help › Dimensions & Text', () => {
 
 describe('F1 Help › Scripts (.scr)', () => {
   it('a command that only opens a dialog stops the script there and says why', () => {
-    helpLine('scripts-scr', '-PLOT');
-    const r = run('-PLOT\nCIRCLE 0,0 5\n');
-    expect(r.error).toMatch(/-PLOT opens a dialog/);
+    helpLine('scripts-scr', 'such as -TABLE, stops the script on that line and says why');
+    const r = run('-TABLE\nCIRCLE 0,0 5\n');
+    expect(r.error).toMatch(/^Line 1: -TABLE opens a dialog/);
     expect(r.doc.entities).toHaveLength(0);
+  });
+
+  it('-INSERT TITLE 0,0 1 1 0 places the block; a missing answer stops with the line, the command and its question', () => {
+    helpLine('scripts-scr', '-INSERT TITLE 0,0 1 1 0 places the block TITLE at 0,0');
+    const r = run('CIRCLE 0,0 5\n-BLOCK TITLE 0,0 W -10,-10 10,10\n\n-INSERT TITLE 0,0 1 1 0\n');
+    expect(r.error).toBeUndefined();
+    expect(of(r.doc, 'insert')).toMatchObject([{ blockName: 'TITLE', position: { x: 0, y: 0 } }]);
+    helpLine('scripts-scr', 'If an answer is missing, the script stops with the line, the command and its question');
+    expect(run('-PURGE\nCIRCLE 0,0 5\n').error).toMatch(/^Line 2: -PURGE is still waiting for an answer to "Enter type of unused objects/);
+    helpLine('scripts-scr', '-PLOT writes a PDF of Model');
+    expect(run('-PLOT N\n\n\n\nplan.pdf\nN\nY\n').requestedHostActions?.map((a) => a.action)).toEqual(['plotPdf']);
+  });
+
+  it('-HATCH P ANSI31 2 45 50,50 hatches with that scale and angle; -MTEXT takes its lines', () => {
+    helpLine('scripts-scr', '-HATCH P ANSI31 2 45 50,50');
+    const r = run('RECTANG 0,0 100,100\n-HATCH P ANSI31 2 45 50,50\n\n-MTEXT 0,-10 80,-30\nFirst\nSecond\n\n');
+    expect(r.error).toBeUndefined();
+    expect(of(r.doc, 'hatch')).toMatchObject([{ pattern: 'ANSI31', scale: 2, angle: 45 }]);
+    expect(of(r.doc, 'mtext').map((m) => m.text)).toEqual(['First\nSecond']);
+    helpLine('scripts-scr', 'IMAGEATTACH and other commands that open a file picker are skipped with a note');
+    expect(run('IMAGEATTACH\nCIRCLE 0,0 5\n').notices).toHaveLength(1);
   });
 });
 
