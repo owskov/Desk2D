@@ -418,8 +418,11 @@ export default {
         fs.writeFileSync(inch, makePlateDxf({ inches: true }));
         await page.setInputFiles('[data-testid="file-open-input"]', inch);
         await page.waitForFunction(() => {
-          const s = window.__DESK2D_TEST__.getStateSummary();
-          return (s.activeTabName === 'PlateInch' || s.activeTabName === 'PlateInch.dxf') && s.units === 'in';
+          const api = window.__DESK2D_TEST__;
+          const s = api.getStateSummary();
+          if ((s.activeTabName !== 'PlateInch' && s.activeTabName !== 'PlateInch.dxf') || (s.entityCountsByType?.circle ?? 0) < 7) return false;
+          const doc = JSON.parse(api.serializeActiveProject()).document;
+          return doc?.settings?.units === 'in';
         }, null, { timeout: 15000 });
         await submitCli(page, 'ZE');
         await zoomOutStep();
