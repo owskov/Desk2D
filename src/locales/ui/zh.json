@@ -10690,5 +10690,8 @@
   "{count} new holes in the part have no diameter dimension.": "零件中新增的 {count} 个孔缺少直径标注。",
   "Add Ø{dia} dimension": "添加 Ø{dia} 标注",
   "Add {count}x Ø{dia} dimension": "添加 {count}x Ø{dia} 标注",
-  "Dimension {count} holes": "标注 {count} 个孔"
+  "Dimension {count} holes": "标注 {count} 个孔",
+  "app.history::SMARTDIM: Added 1 diameter dimension (Ø{dia}).": "SMARTDIM：已添加 1 个直径标注（Ø{dia}）。",
+  "app.history::SMARTDIM: Added {count} diameter dimensions.": "SMARTDIM：已添加 {count} 个直径标注。",
+  "Add Ø{dia} hole dimension": "添加 Ø{dia} 孔标注"
 }

@@ -10622,5 +10622,8 @@
   "{count} new holes in the part have no diameter dimension.": "{count} novos furos na peça estão sem cota de diâmetro.",
   "Add Ø{dia} dimension": "Adicionar cota Ø{dia}",
   "Add {count}x Ø{dia} dimension": "Adicionar cota {count}x Ø{dia}",
-  "Dimension {count} holes": "Cotar {count} furos"
+  "Dimension {count} holes": "Cotar {count} furos",
+  "app.history::SMARTDIM: Added 1 diameter dimension (Ø{dia}).": "SMARTDIM: Adicionada 1 cota de diâmetro (Ø{dia}).",
+  "app.history::SMARTDIM: Added {count} diameter dimensions.": "SMARTDIM: Adicionadas {count} cotas de diâmetro.",
+  "Add Ø{dia} hole dimension": "Adicionar cota de furo Ø{dia}"
 }

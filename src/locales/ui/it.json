@@ -10622,5 +10622,8 @@
   "{count} new holes in the part have no diameter dimension.": "{count} nuovi fori nel pezzo non hanno una quota di diametro.",
   "Add Ø{dia} dimension": "Aggiungi quota Ø{dia}",
   "Add {count}x Ø{dia} dimension": "Aggiungi quota {count}x Ø{dia}",
-  "Dimension {count} holes": "Quota {count} fori"
+  "Dimension {count} holes": "Quota {count} fori",
+  "app.history::SMARTDIM: Added 1 diameter dimension (Ø{dia}).": "SMARTDIM: Aggiunta 1 quota di diametro (Ø{dia}).",
+  "app.history::SMARTDIM: Added {count} diameter dimensions.": "SMARTDIM: Aggiunte {count} quote di diametro.",
+  "Add Ø{dia} hole dimension": "Aggiungi quota foro Ø{dia}"
 }

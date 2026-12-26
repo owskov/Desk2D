@@ -10622,5 +10622,8 @@
   "{count} new holes in the part have no diameter dimension.": "{count} nieuwe gaten in het onderdeel hebben geen diametermaat.",
   "Add Ø{dia} dimension": "Maat Ø{dia} toevoegen",
   "Add {count}x Ø{dia} dimension": "Maat {count}x Ø{dia} toevoegen",
-  "Dimension {count} holes": "{count} gaten bematen"
+  "Dimension {count} holes": "{count} gaten bematen",
+  "app.history::SMARTDIM: Added 1 diameter dimension (Ø{dia}).": "SMARTDIM: 1 diametermaat (Ø{dia}) toegevoegd.",
+  "app.history::SMARTDIM: Added {count} diameter dimensions.": "SMARTDIM: {count} diametermaatlijnen toegevoegd.",
+  "Add Ø{dia} hole dimension": "Gatmaat Ø{dia} toevoegen"
 }

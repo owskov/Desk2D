@@ -10622,5 +10622,8 @@
   "{count} new holes in the part have no diameter dimension.": "{count} nouveaux perçages dans la pièce n’ont pas de cote de diamètre.",
   "Add Ø{dia} dimension": "Ajouter la cote Ø{dia}",
   "Add {count}x Ø{dia} dimension": "Ajouter la cote {count}x Ø{dia}",
-  "Dimension {count} holes": "Coter {count} perçages"
+  "Dimension {count} holes": "Coter {count} perçages",
+  "app.history::SMARTDIM: Added 1 diameter dimension (Ø{dia}).": "SMARTDIM : 1 cote de diamètre (Ø{dia}) ajoutée.",
+  "app.history::SMARTDIM: Added {count} diameter dimensions.": "SMARTDIM : {count} cotes de diamètre ajoutées.",
+  "Add Ø{dia} hole dimension": "Ajouter la cote de perçage Ø{dia}"
 }

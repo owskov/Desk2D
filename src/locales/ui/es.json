@@ -10622,5 +10622,8 @@
   "{count} new holes in the part have no diameter dimension.": "{count} agujeros nuevos en la pieza no tienen cota de diámetro.",
   "Add Ø{dia} dimension": "Agregar cota Ø{dia}",
   "Add {count}x Ø{dia} dimension": "Agregar cota {count}x Ø{dia}",
-  "Dimension {count} holes": "Acotar {count} agujeros"
+  "Dimension {count} holes": "Acotar {count} agujeros",
+  "app.history::SMARTDIM: Added 1 diameter dimension (Ø{dia}).": "SMARTDIM: Se agregó 1 cota de diámetro (Ø{dia}).",
+  "app.history::SMARTDIM: Added {count} diameter dimensions.": "SMARTDIM: Se agregaron {count} cotas de diámetro.",
+  "Add Ø{dia} hole dimension": "Agregar cota de agujero Ø{dia}"
 }

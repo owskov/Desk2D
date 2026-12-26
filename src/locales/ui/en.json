@@ -10622,5 +10622,8 @@
   "{count} new holes in the part have no diameter dimension.": "{count} new holes in the part have no diameter dimension.",
   "Add Ø{dia} dimension": "Add Ø{dia} dimension",
   "Add {count}x Ø{dia} dimension": "Add {count}x Ø{dia} dimension",
-  "Dimension {count} holes": "Dimension {count} holes"
+  "Dimension {count} holes": "Dimension {count} holes",
+  "app.history::SMARTDIM: Added 1 diameter dimension (Ø{dia}).": "SMARTDIM: Added 1 diameter dimension (Ø{dia}).",
+  "app.history::SMARTDIM: Added {count} diameter dimensions.": "SMARTDIM: Added {count} diameter dimensions.",
+  "Add Ø{dia} hole dimension": "Add Ø{dia} hole dimension"
 }

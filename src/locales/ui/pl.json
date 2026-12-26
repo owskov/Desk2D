@@ -10622,5 +10622,8 @@
   "{count} new holes in the part have no diameter dimension.": "{count} nowe otwory w elemencie nie mają wymiaru średnicy.",
   "Add Ø{dia} dimension": "Dodaj wymiar Ø{dia}",
   "Add {count}x Ø{dia} dimension": "Dodaj wymiar {count}x Ø{dia}",
-  "Dimension {count} holes": "Zwymiaruj {count} otwory"
+  "Dimension {count} holes": "Zwymiaruj {count} otwory",
+  "app.history::SMARTDIM: Added 1 diameter dimension (Ø{dia}).": "SMARTDIM: Dodano 1 wymiar średnicy (Ø{dia}).",
+  "app.history::SMARTDIM: Added {count} diameter dimensions.": "SMARTDIM: Dodano {count} wymiary średnicy.",
+  "Add Ø{dia} hole dimension": "Dodaj wymiar otworu Ø{dia}"
 }
