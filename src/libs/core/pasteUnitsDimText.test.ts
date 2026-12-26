@@ -74,9 +74,41 @@ describe('a dimension pasted into a drawing with other units states its real len
       unitSuffix: ` ${from}`, altUnits: true, altScale: MM[from] / MM[alt], altSuffix: ` ${alt}`,
     };
     const length = (real * MM[to]) / MM[from];
-    const out = paste(drawingWithDim(from, length, style), createBlankDocument('T', to));
+    const target = createBlankDocument('T', to);
+    if (from === 'in' && (to === 'cm' || to === 'm')) target.dimStyle.precision = 3;
+    const out = paste(drawingWithDim(from, length, style), target);
     expect(value(out)).toBeCloseTo(real, 9);
     expect(label(out)).toBe(text);
+  });
+
+  it.each([
+    ['cm', undefined, '10.16  cm [101.60  mm]'],
+    ['m', undefined, '0.10  m [101.60  mm]'],
+    ['cm', 4, '10.1600  cm [101.6000  mm]'],
+    ['m', 5, '0.10160  m [101.60000  mm]'],
+  ] as const)('uses the receiving %s precision (%s) without swapping units', (unit, precision, text) => {
+    const target = createBlankDocument('T', unit);
+    if (precision !== undefined) target.dimStyle.precision = precision;
+    const before = structuredClone(target.dimStyle);
+    const out = paste(drawingWithDim('in', 4, workshop('in')), target);
+    expect(label(out)).toBe(text);
+    expect(value(out) * MM[unit]).toBeCloseTo(101.6, 9);
+    expect(out.dimStyle).toEqual(before);
+  });
+
+  it('swaps the two precisions without changing the receiving style', () => {
+    const target = createBlankDocument('T', 'mm');
+    target.dimStyle.precision = 5;
+    const out = paste(drawingWithDim('in', 4, { ...workshop('in'), altPrecision: 1 }), target);
+    expect(label(out)).toBe('101.6  mm [4.000  in]');
+    expect(out.dimStyle.precision).toBe(5);
+  });
+
+  it('inherits the swapped precision when only the tolerance is overridden', () => {
+    const src = drawingWithDim('in', 4, { ...workshop('in'), altPrecision: 4 }, {
+      styleOverrides: { toleranceMode: 'symmetrical', toleranceUpper: 0.01 },
+    });
+    expect(label(paste(src, createBlankDocument('T', 'mm')))).toBe('101.6000  mm ±0.2540 [4.000  in]');
   });
 
   it('a style without a unit label keeps its plain number, now in the receiving unit', () => {

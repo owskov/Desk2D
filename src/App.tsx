@@ -69,7 +69,8 @@ import {
 import { bboxCenter, bboxFromRect, bboxSize, DEG2RAD, isBBoxValid, Point2D } from '@geom/index';
 import {
   acquireInstanceWebLock,
-  adaptDrawingSizesToUnit,
+  hasManualDimensionText,
+  matchUnitNotice,
   allocateUniqueTableHandle,
   applyAppUpdate,
   applyUnitChange,
@@ -206,6 +207,7 @@ import {
   setXrefLayerProps,
   xrefLayerSnapshot,
   xrefLayerGroups,
+  planXrefReloads,
   XREF_LAYER_UNCHANGED_NOTE,
   xrefHasLayer,
   layerMakeCurrent,
@@ -1559,6 +1561,7 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
       ? {
           ...tab.doc.settings,
           units: previous.settings.units,
+          linetypePatterns: previous.settings.linetypePatterns,
           precision: previous.settings.precision,
           gridSpacing: previous.settings.gridSpacing,
           snapSpacing: previous.settings.snapSpacing,
@@ -1589,7 +1592,8 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
             : previous.currentLayer,
         layers: preserveViewFlags ? preserveViewLayerFlags(previous.layers, tab.doc.layers) : previous.layers,
         activeTraceId: tab.doc.activeTraceId ?? null,
-        camera: granular && !placementView ? tab.doc.camera : previous.camera,
+        // The camera centre and zoom belong to the coordinate units of the snapshot.
+        camera: granular && !placementView && !unitsChanged ? tab.doc.camera : previous.camera,
         settings: restoreSourceUnitDeclaration(nextSettings, previous.settings),
         activeSpace: nextActiveSpace,
         tiledVports: tab.doc.tiledVports,
@@ -4309,6 +4313,7 @@ export const App: React.FC = () => {
           ? {
               ...tab.doc.settings,
               units: next.settings.units,
+              linetypePatterns: next.settings.linetypePatterns,
               precision: next.settings.precision,
               gridSpacing: next.settings.gridSpacing,
               snapSpacing: next.settings.snapSpacing,
@@ -4338,7 +4343,7 @@ export const App: React.FC = () => {
               : next.currentLayer,
           layers: preserveViewFlags ? preserveViewLayerFlags(next.layers, tab.doc.layers) : next.layers,
           activeTraceId: tab.doc.activeTraceId ?? null,
-          camera: granularRedo && !placementView ? tab.doc.camera : next.camera,
+          camera: granularRedo && !placementView && !unitsChangedRedo ? tab.doc.camera : next.camera,
           settings: restoreSourceUnitDeclaration(nextSettings, next.settings),
           activeSpace: nextActiveSpace,
           tiledVports: tab.doc.tiledVports,
@@ -7183,7 +7188,15 @@ export const App: React.FC = () => {
   );
 
   const [fileNotice, setFileNotice] = useState<string | null>(null);
-  const unitStyleNoticeRef = useRef<{ notice: string; tabId: string; units: CadUnit } | null>(null);
+  const unitStyleNoticeRef = useRef<{ notice: string; tabId: string; from: CadUnit; units: CadUnit } | null>(null);
+  useEffect(() => {
+    const shown = unitStyleNoticeRef.current;
+    if (shown && fileNotice === shown.notice &&
+        (shown.tabId !== currentTab.tabId || shown.units !== currentTab.doc.settings.units)) {
+      unitStyleNoticeRef.current = null;
+      setFileNotice(null);
+    }
+  }, [fileNotice, currentTab.tabId, currentTab.doc.settings.units]);
   useEffect(() => {
     if (!editNotice) return;
     setFileNotice(editNotice);
@@ -7955,16 +7968,12 @@ export const App: React.FC = () => {
   const handleReloadAllXrefFiles = useCallback(
     async (files: File[]) => {
       const startTabId = currentTabIdRef.current;
-      const base = (n: string) => (n.replace(/\\/g, '/').split('/').pop() ?? n).toLowerCase();
       const groups = xrefLayerGroups(liveDocRef.current);
+      const { matches, ambiguous, unknown } = planXrefReloads(groups, files);
       const fresh: Array<{ id: string; refDoc: CadDocument; name: string }> = [];
       const lines: string[] = [];
-      for (const file of files) {
-        const group = groups.find((g) => base(g.fileName) === base(file.name));
-        if (!group) {
-          lines.push(historyLine('XREF: "{file}" is not attached in this drawing — skipped.', { file: file.name }));
-          continue;
-        }
+      for (const file of unknown) lines.push(historyLine('XREF: "{file}" is not attached in this drawing — skipped.', { file }));
+      for (const { group, file } of matches) {
         try {
           const lower = file.name.toLowerCase();
           const refDoc = lower.endsWith('.dwg')
@@ -7978,12 +7987,13 @@ export const App: React.FC = () => {
         }
       }
       if (currentTabIdRef.current !== startTabId) return;
-      const missing = groups.filter((g) => !fresh.some((f) => f.name === g.name)).map((g) => g.name);
+      const missing = groups.filter((g) => !ambiguous.includes(g.name) && !fresh.some((f) => f.name === g.name)).map((g) => g.name);
       if (fresh.length > 0) commitDocChange((d) => fresh.reduce((acc, f) => reloadXrefEntity(acc, f.id, f.refDoc), d), true);
       appendLogs([
         historyLine('XREF: Reloaded {count} of {total} Xrefs.', { count: fresh.length, total: groups.length }),
         ...(missing.length ? [historyLine('XREF: No file chosen for {names}: they keep what they showed.', { names: missing.join(', ') })] : []),
         ...lines,
+        ...(ambiguous.length ? [historyLine('XREF: Duplicate file names. Skipped {names}. Reload each file from its named row.', { names: ambiguous.join(', ') })] : []),
       ]);
     },
     [commitDocChange, appendLogs],
@@ -8020,8 +8030,11 @@ export const App: React.FC = () => {
         }
 
         if (reloadId) {
+          const group = xrefLayerGroups(liveDocRef.current).find(g => g.ids.includes(reloadId));
+          if (!group) return;
           commitDocChange((d) => reloadXrefEntity(d, reloadId, refDoc), true);
-          appendLogs([`XREF: Reloaded "${file.name}" (${refDoc.entities.length} objects).`, ...(replacedLine ? [replacedLine] : [])]);
+          const target = group.name === file.name ? file.name : `${group.name} (${file.name})`;
+          appendLogs([`XREF: Reloaded "${target}" (${refDoc.entities.length} objects).`, ...(replacedLine ? [replacedLine] : [])]);
           return;
         }
 
@@ -12543,7 +12556,7 @@ export const App: React.FC = () => {
 
   // Settings & Layer updaters
   const updateSettings = useCallback(
-    (patch: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean }) => {
+    (patch: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean; convertDrawing?: boolean }) => {
       let promptUnits: CadUnit | null = null;
       const changedUnit = patch.units !== undefined && patch.units !== doc.settings.units;
       const scaleChanged =
@@ -12566,11 +12579,14 @@ export const App: React.FC = () => {
           { units: targetUnit },
           uiLang,
         );
-        unitStyleNoticeRef.current = { notice: msg, tabId: currentTab.tabId, units: targetUnit };
+        unitStyleNoticeRef.current = { notice: msg, tabId: currentTab.tabId, from: doc.settings.units, units: targetUnit };
         setFileNotice(msg);
       }
+      if (changedUnit && patch.units && hasManualDimensionText(doc)) {
+        appendLogs(['Check manual dimension text. It was left unchanged.']);
+      }
     },
-    [commitDocChange, currentTab.tabId, doc, uiLang],
+    [commitDocChange, currentTab.tabId, doc, appendLogs, uiLang],
   );
 
   const updateOsnap = useCallback(
@@ -15148,13 +15164,16 @@ export const App: React.FC = () => {
                           });
                         }}>{staleKerfRefreshLabel(uiLang)}</button>
                     )}
-                    {fileNotice === unitStyleNoticeRef.current?.notice && unitStyleNoticeRef.current.tabId === currentTab.tabId && (
+                    {fileNotice === unitStyleNoticeRef.current?.notice && unitStyleNoticeRef.current.tabId === currentTab.tabId &&
+                      unitStyleNoticeRef.current.units === currentTab.doc.settings.units && (
                       <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-adapt-unit-sizes"
                         onClick={() => {
-                          const target = unitStyleNoticeRef.current?.units ?? currentTab.doc.settings.units;
+                          const shown = unitStyleNoticeRef.current;
+                          if (!shown || shown.tabId !== currentTabIdRef.current || shown.units !== liveDocRef.current.settings.units) return;
+                          const target = shown.units;
                           unitStyleNoticeRef.current = null;
                           setFileNotice(null);
-                          commitDocChange((d) => adaptDrawingSizesToUnit(d, target), true);
+                          commitDocChange((d) => matchUnitNotice(d, shown.from, target), true);
                           appendLogs([trFmt('UNITS: Matched dimension style, text height and grid to {units}.', { units: target }, uiLang)]);
                         }}>{trFmt('Match sizes to {units}', { units: unitStyleNoticeRef.current.units }, uiLang)}</button>
                     )}
@@ -15900,7 +15919,11 @@ export const App: React.FC = () => {
         onUpdateSettings={(patch, opts) => {
           updateSettings(patch, opts);
           if (patch.units && patch.units !== doc.settings.units) {
-            appendLogs([`${trUi("Units", uiLang)} ${doc.settings.units} → ${patch.units}. ${trUi("Changing units does not scale geometry.", uiLang)}`]);
+            appendLogs([opts?.convertDrawing
+              ? historyLine('UNITSWITCH: Converted drawing to "{unit}" (scale factor {factor}).', {
+                  unit: patch.units, factor: symbolUnitScale(doc.settings.units, patch.units).toFixed(5),
+                })
+              : `${trUi("Units", uiLang)} ${doc.settings.units} → ${patch.units}. ${trUi("Coordinates stay unchanged unless you convert the whole drawing.", uiLang)}`]);
           }
         }}
         onUpdateDimStyle={updateDimStyle}

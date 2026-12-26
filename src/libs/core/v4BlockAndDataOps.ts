@@ -16,9 +16,9 @@ import {
   WipeoutEntity,
   XrefEntity,
 } from './types';
-import { scaleBaseUnitMeta, scaleDimLengths } from './pasteUnits';
 import { tableNameKey } from './tableNames';
-import { scaleEntityForUnits } from './pasteUnits';
+import { scaleBaseUnitMeta, scaleEntityForUnits } from './pasteUnits';
+import { switchDimensionOverrides, switchDimStyle } from './dimensionUnits';
 import { estimateTextWidth, leaderTextOrigin, TEXT_ASCENT, TEXT_DESCENT } from './textMetrics';
 import { applyLayerSymbologyOverride } from './xrefLayers';
 import { computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, insertAttributeSlots, makeBaseProps, resolveDimStyle, resolveInsertEntities, scaleEntity, transformAttributeOverrides } from './entityOps';
@@ -639,7 +639,12 @@ export function switchDocumentUnits(
   // because the block definition's own geometry is already rescaled by `factor`!).
   const absFactor = Math.abs(factor);
   const scaleEntityForUnitSwitch = (e: CadEntity): CadEntity => {
-    if (e.type === 'xref') return scaleEntityForUnits(e, factor);
+    if (e.type === 'xref') {
+      const ref = scaleEntityForUnits(e, factor) as XrefEntity;
+      ref.entities = ref.entities.map(child => child.type === 'dimension' ? switchDimensionOverrides(child, doc, targetUnit) : child);
+      return ref;
+    }
+    if (e.type === 'dimension') return switchDimensionOverrides(scaleEntity(e, origin, factor), doc, targetUnit);
     if (e.type === 'insert' && scaledBlockNames.has(e.blockName)) {
       const nextPos = pt(e.position.x * factor, e.position.y * factor);
       const nextDyn = e.dynamicValues
@@ -659,17 +664,21 @@ export function switchDocumentUnits(
       }, factor);
     }
     const scaled = scaleEntity(e, origin, factor);
-    if (scaled.type === 'dimension') {
-      const dim = scaled as DimensionEntity;
-      if (dim.styleOverrides) dim.styleOverrides = scaleDimLengths(dim.styleOverrides, factor);
-    } else if (scaled.type === 'hatch') {
+    if (scaled.type === 'hatch') {
       const h = scaled as HatchEntity;
       if (h.gapTolerance !== undefined) h.gapTolerance *= absFactor;
     }
     return scaleBaseUnitMeta(scaled, factor);
   };
 
-  const entities = rescaleGeometry ? doc.entities.map(scaleEntityForUnitSwitch) : doc.entities;
+  // Match in Settings also works after SCALE. Only the host's measurement styles
+  // and overrides need conversion then, including those on embedded snapshots.
+  const matchDimension = (e: CadEntity): CadEntity => {
+    if (e.type === 'dimension') return switchDimensionOverrides(e, doc, targetUnit);
+    if (e.type === 'xref') return { ...e, entities: e.entities.map(matchDimension) };
+    return e;
+  };
+  const entities = doc.entities.map(rescaleGeometry ? scaleEntityForUnitSwitch : matchDimension);
 
   // Rescale block definitions (geometry + basePoint + dynamic params + pins + attDefs + links + padding/wallCenterY) when rescaling geometry
   const blocks: Record<string, BlockDefinition> = rescaleGeometry
@@ -720,21 +729,12 @@ export function switchDocumentUnits(
           },
         ]),
       )
-    : doc.blocks;
+    : Object.fromEntries(Object.entries(doc.blocks).map(([name, block]) => [
+        name, block.units ? block : { ...block, entities: block.entities.map(matchDimension) },
+      ]));
 
   const isImp = targetUnit === 'in' || targetUnit === 'ft';
-  const scaleDimStyle = <T extends typeof doc.dimStyle>(ds: T): T => ({
-    ...ds,
-    textHeight: scaleNum(ds.textHeight),
-    arrowSize: scaleNum(ds.arrowSize),
-    extOffset: scaleNum(ds.extOffset),
-    extExtend: scaleNum(ds.extExtend),
-    ...(ds.tickExtend !== undefined ? { tickExtend: scaleNum(ds.tickExtend) } : {}),
-    ...(ds.lineIncrement !== undefined ? { lineIncrement: scaleNum(ds.lineIncrement) } : {}),
-    ...(ds.multilineWrapWidth !== undefined ? { multilineWrapWidth: scaleNum(ds.multilineWrapWidth) } : {}),
-    precision: isImp || targetUnit === 'm' ? 3 : 2,
-    unitFormat: targetUnit === 'ft' || targetUnit === 'in' ? 4 : 2,
-  });
+  const scaleDimStyle = (ds: typeof doc.dimStyle) => switchDimStyle(ds, fromUnit, targetUnit);
 
   const dimStyle = scaleDimStyle(doc.dimStyle);
   const dimStyles = doc.dimStyles ? doc.dimStyles.map((ds) => scaleDimStyle(ds)) : doc.dimStyles;

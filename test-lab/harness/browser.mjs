@@ -55,6 +55,10 @@ export async function launchEdgeBrowser({ headless = true, extraArgs = [] } = {}
   const launchOpts = {
     headless,
     args: [
+      '--no-first-run',
+      '--disable-sync',
+      '--disable-features=msEdgeSignIn',
+      '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost',
       '--disable-background-timer-throttling',
       '--disable-renderer-backgrounding',
       '--disable-backgrounding-occluded-windows',
