@@ -1,3 +1,4 @@
+import { PlotPreview } from './PlotPreview';
 import { useStudioWindow } from './StudioWindow';
 import { usePanelState } from './panelUndo';
 import { ProgressSettings } from './ProgressSettings';
@@ -1231,7 +1232,6 @@ const PlotModal: React.FC<{
   }, []);
 
   const studio = useStudioWindow('plot');
-  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const paleColorCount = useMemo(() => countPalePlotColors(doc), [doc]);
   const precheckAll = useMemo(() => getPreExportCheck(doc), [doc]);
   const precheckIssues = useMemo(() => precheckAll.filter((c) => isPlotPrecheckIssue(c, doc)), [precheckAll, doc]);
@@ -1392,17 +1392,7 @@ const PlotModal: React.FC<{
 
   const rasterImageRev = useSyncExternalStore(subscribeRasterImageReady, getRasterImageReadyRev);
 
-  useEffect(() => {
-    const canvas = previewCanvasRef.current;
-    if (!canvas) return;
-    const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
-    const cssW = 360;
-    const cssH = 290;
-    canvas.width = Math.round(cssW * dpr);
-    canvas.height = Math.round(cssH * dpr);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const drawPreview = useCallback((ctx: CanvasRenderingContext2D, cssW: number, cssH: number) => {
     renderPlotPreview(
       ctx,
       cssW,
@@ -2168,13 +2158,7 @@ const PlotModal: React.FC<{
                 : `${cfg.paperSize} ${cfg.orientation === 'landscape' ? tr('Landscape') : tr('Portrait')} · ${formatPlotScaleLabel(effectiveCfg, uiLang)}${areaPreviewBadge}`}
             </span>
           </div>
-          <canvas
-            ref={previewCanvasRef}
-            className="plot-preview-canvas"
-            data-testid="plot-live-preview"
-            width={360}
-            height={290}
-          />
+          <PlotPreview draw={drawPreview} />
           <div className="plot-preview-caption">
             <span>{sheetDimText}</span>
             <span data-testid="plot-preview-style">

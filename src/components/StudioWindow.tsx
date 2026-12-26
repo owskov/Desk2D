@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { useUiI18n } from './UiLanguageContext';
 import type { AppLanguage } from '@core/i18n';
 
@@ -36,4 +36,47 @@ export function useStudioWindow(id: string) {
       </button>
     ),
   };
+}
+
+
+const previewLabels: Record<AppLanguage, [string, string, string]> = {
+  en: ['Full screen', 'Back', 'Fit page'], da: ['Fuldskærm', 'Tilbage', 'Tilpas'],
+  de: ['Vollbild', 'Zurück', 'Ganze Seite'], es: ['Pantalla completa', 'Volver', 'Ajustar página'],
+  fr: ['Plein écran', 'Retour', 'Page entière'], it: ['Schermo intero', 'Indietro', 'Adatta pagina'],
+  nl: ['Volledig scherm', 'Terug', 'Pagina passend'], pl: ['Pełny ekran', 'Wróć', 'Dopasuj stronę'],
+  pt: ['Ecrã inteiro', 'Voltar', 'Ajustar página'], sv: ['Helskärm', 'Tillbaka', 'Anpassa sidan'],
+  no: ['Fullskjerm', 'Tilbake', 'Tilpass side'], tr: ['Tam ekran', 'Geri', 'Sayfayı sığdır'],
+  zh: ['全屏', '返回', '适合页面'],
+};
+
+export function PreviewControls({ fit }: { fit?: () => void }) {
+  const { lang } = useUiI18n();
+  const [full, setFull] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const [expand, back, fitPage] = previewLabels[lang];
+  useEffect(() => {
+    const card = button.current?.closest('.modal-card');
+    const onKey = (e: KeyboardEvent) => {
+      if (!card || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
+      const target = e.target as HTMLElement;
+      if (target !== document.body && !card.contains(target)) return;
+      const toggle = e.key?.toLowerCase() === 'f' && !target.isContentEditable && !target.closest('input, textarea, select');
+      if (!toggle && !(full && e.key === 'Escape')) return;
+      e.stopPropagation();
+      e.preventDefault();
+      if (!e.repeat) {
+        button.current?.focus({ preventScroll: true });
+        setFull(!full);
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [full]);
+  return <>
+    {fit && <button className="mini-btn" type="button" onClick={fit} data-testid="plot-fit">{fitPage}</button>}
+    <button className="mini-btn studio-expand" type="button" ref={button} data-testid="studio-expand"
+      aria-pressed={full} onClick={() => setFull(!full)}>
+      {full ? back + ' (Esc)' : expand + ' (F)'}
+    </button>
+  </>;
 }
