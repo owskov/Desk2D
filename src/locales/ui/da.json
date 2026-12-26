@@ -10978,7 +10978,7 @@
   "⚠ 1 part turned against its grain by your own rotation": "⚠ 1 emne drejet imod sin åreretning af din egen drejning",
   "⚠ {count} parts turned against their grain by your own rotation": "⚠ {count} emner drejet imod deres åreretning af din egen drejning",
   "Save CSV": "Gem CSV",
-  "Box Maker plates already include the kerf and are cut as drawn (not offset again).": "Plader fra Æskegeneratoren har allerede skærebredden med og skæres, som de er tegnet (ikke kompenseret igen).",
+  "Box Maker plates already include the kerf and are cut as drawn (not offset again).": "Plader fra Æskegeneratoren har allerede snitbredden med og skæres, som de er tegnet (ikke kompenseret igen).",
   "cutListTable::Part": "Emne",
   "cutListTable::Material": "Materiale",
   "cutListTable::Thk ({unit})": "Tyk. ({unit})",
@@ -10994,12 +10994,12 @@
   "cutListTable::1 part": "1 emne",
   "cutListTable::{count} parts": "{count} emner",
   "cutListTable::Cut list": "Skæreliste",
-  "cutListTable::cut size = finished size + kerf {kerf} {unit}": "skæremål = færdigmål + skærebredde {kerf} {unit}",
+  "cutListTable::cut size = finished size + kerf {kerf} {unit}": "skæremål = færdigmål + snitbredde {kerf} {unit}",
   "nestOverview::Fixed grain: does not fit with the grain along the sheet's grain, and it is not turned ({size})": "Fast åreretning: passer ikke med åreretningen langs pladens, og den drejes ikke ({size})",
   "nestOverview::finished {w} × {h} · cut size {cw} × {ch} {unit}": "færdig {w} × {h} · skæremål {cw} × {ch} {unit}",
   "cmd.history::CUTLIST: Every panel has its own thickness ({thickness} {units}), and it is kept. The material stays open unless you type one.": "CUTLIST: Hver plade har sin egen tykkelse ({thickness} {units}), og den beholdes. Materialet står åbent, medmindre du skriver et.",
   "cmd.history::CUTLIST: {count} panels keep their own thickness. The material and thickness you choose apply to the other {rest}.": "CUTLIST: {count} plader beholder deres egen tykkelse. Det materiale og den tykkelse, du vælger, gælder for de øvrige {rest}.",
   "cmd.history::CUTLIST: Saved the cut list as {file}. Click where to place the table, or press Esc.": "CUTLIST: Skærelisten er gemt som {file}. Klik, hvor tabellen skal placeres, eller tryk Esc.",
-  "cmd.history::KERFCOMP: 1 outline already includes the kerf (Box Maker) and is not offset again: CNC / CAM Studio cuts it as drawn. For another cutter width, make the box again with that kerf.": "KERFCOMP: 1 omrids har allerede skærebredden med (Æskegeneratoren) og kompenseres ikke igen: CNC / CAM Studio skærer det, som det er tegnet. Til en anden skærebredde skal kassen laves igen med den.",
-  "cmd.history::KERFCOMP: {count} outlines already include the kerf (Box Maker) and are not offset again: CNC / CAM Studio cuts them as drawn. For another cutter width, make the box again with that kerf.": "KERFCOMP: {count} omrids har allerede skærebredden med (Æskegeneratoren) og kompenseres ikke igen: CNC / CAM Studio skærer dem, som de er tegnet. Til en anden skærebredde skal kassen laves igen med den."
+  "cmd.history::KERFCOMP: 1 outline already includes the kerf (Box Maker) and is not offset again: CNC / CAM Studio cuts it as drawn. For another cutter width, make the box again with that kerf.": "KERFCOMP: 1 omrids har allerede snitbredden med (Æskegeneratoren) og kompenseres ikke igen: CNC / CAM Studio skærer det, som det er tegnet. Til en anden snitbredde skal kassen laves igen med den.",
+  "cmd.history::KERFCOMP: {count} outlines already include the kerf (Box Maker) and are not offset again: CNC / CAM Studio cuts them as drawn. For another cutter width, make the box again with that kerf.": "KERFCOMP: {count} omrids har allerede snitbredden med (Æskegeneratoren) og kompenseres ikke igen: CNC / CAM Studio skærer dem, som de er tegnet. Til en anden snitbredde skal kassen laves igen med den."
 }

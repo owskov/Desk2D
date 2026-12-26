@@ -204,7 +204,7 @@ describe('the kerf is added once: NC file and DXF re-measured (kasse-skaereliste
     expect(da.charCodeAt(0)).toBe(0xfeff);
     const daLines = da.slice(1).split('\r\n');
     expect(daLines[0]).toContain('Skæreliste');
-    expect(daLines[0]).toContain('skæremål = færdigmål + skærebredde 0,15 mm');
+    expect(daLines[0]).toContain('skæremål = færdigmål + snitbredde 0,15 mm');
     expect(daLines[1]).toBe('Emne;Materiale;Tyk. (mm);Færdig længde (mm);Færdig bredde (mm);Skæremål længde (mm);Skæremål bredde (mm);Åreretning;Antal;Huller;m²');
     expect(daLines.find((l) => l.startsWith('Bund;'))).toMatch(/^Bund;;6;252;172;252,15;172,15;0°;1;0;/);
     const de = cutListToExcelCsv(report, doc, 'de').slice(1).split('\r\n');
