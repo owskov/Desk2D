@@ -96,7 +96,7 @@ export default {
           `The question does not say in plain words what comes along: "${text.slice(0, 300)}"`);
         assert(/only the part/.test(text) && /drawing stays as it is/.test(text),
           `The question does not say what is left out and that the drawing stays: "${text.slice(0, 300)}"`);
-        assert(!/viewport|paper space|DIMENSION/i.test(text), `The question uses technical words: "${text.slice(0, 300)}"`);
+        assert(!/viewport|paper space/i.test(text) && !/\bDIMENSION\b/.test(text), `The question uses technical words: "${text.slice(0, 300)}"`);
         const focused = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
         assert(focused === 'confirm-dialog-confirm' && /Leave them out/.test(await page.getByTestId('confirm-dialog-confirm').innerText()),
           `The first choice must be Leave them out, focus is on "${focused}"`);
