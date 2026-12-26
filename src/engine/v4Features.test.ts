@@ -128,6 +128,7 @@ import {
   runPreExportDrawingAudit,
 } from '@agent/index';
 import { handleCommandInput, handleCommandPoint, startCommand } from './commandRunner';
+import { cpuNow } from '../test-support/cpuTime';
 
 function makeLine(doc: CadDocument, x1: number, y1: number, x2: number, y2: number, layer = '0'): LineEntity {
   return { ...makeBaseProps(doc), layer, type: 'line', p1: pt(x1, y1), p2: pt(x2, y2) };
@@ -1560,9 +1561,9 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     const bp1: PolylineEntity = { ...makeBaseProps(bigPolyDoc), type: 'polyline', closed: true, vertices: ringPts };
     const bp2: PolylineEntity = { ...makeBaseProps(bigPolyDoc), type: 'polyline', closed: true, vertices: shiftedRev };
     bigPolyDoc.entities.push(bp1, bp2);
-    const t0 = performance.now();
+    const t0 = cpuNow();
     const bigDups = selectDuplicateEntities(bigPolyDoc);
-    expect(performance.now() - t0).toBeLessThan(1500);
+    expect(cpuNow() - t0).toBeLessThan(1500);
     expect(bigDups).toEqual([bp2.id]);
 
     // 10. Custom .PAT deltaY = 0.000005 aligns with PAT_MIN_DELTA_Y = 1e-6 and renders subsampled segments!

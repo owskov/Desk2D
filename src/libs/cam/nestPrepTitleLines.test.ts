@@ -16,6 +16,7 @@ import {
   titleBlockAndPartInOneBlock,
   titleBlockOfLines,
 } from '../../../test-lab/fixtures/nest-titleblock-lines-dxf.mjs';
+import { cpuNow } from '../../test-support/cpuTime';
 
 // nesting-titelblok-linjer-01: a title block or frame drawn as a block's lines, a line on top of a polyline edge and
 // a loop on a bend layer. Expected values: private FACIT and the header of the fixture (written before the fix).
@@ -233,13 +234,13 @@ describe('speed on a drawing with many parts', () => {
   it('checks 2000 plates and 20 title blocks quickly', () => {
     const doc = load(manyPartsDrawing());
     const scope = doc.entities.filter((e) => e.type !== 'insert' && e.type !== 'text').map((e) => e.id);
-    const te = performance.now();
+    const te = cpuNow();
     const ex = extract(doc);
-    const t0 = performance.now();
+    const t0 = cpuNow();
     const dup = countNestDuplicates(doc, scope);
-    const t1 = performance.now();
+    const t1 = cpuNow();
     const sus = findNonPartSuspects(doc, ex.parts);
-    const t2 = performance.now();
+    const t2 = cpuNow();
     console.log(`[nest-timing] ${scope.length} objects, ${ex.parts.length} parts: extract ${(t0 - te).toFixed(0)} ms, duplicates ${(t1 - t0).toFixed(0)} ms, title blocks ${(t2 - t1).toFixed(0)} ms`);
     expect(dup.total).toBe(0);
     expect(sus.filter((s) => s.certain)).toHaveLength(20);

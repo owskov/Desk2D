@@ -28,6 +28,7 @@ import {
   pasteCopiedLinks,
   prepareSelectionCopy,
 } from './copySelection';
+import { expectGrowth } from '../test-support/growth';
 
 function makeRichDoc(): CadDocument {
   const doc = createBlankDocument('CopyLinksTest', 'mm');
@@ -386,30 +387,23 @@ describe('copy-bindinger-aabninger-01: openings, constraints, and wireNets acros
       return doc;
     };
 
-    const smallDoc = buildLarge(200); // 1,000 entities
-    const largeDoc = buildLarge(1000); // 5,000 entities
-    const smallIds = new Set(smallDoc.entities.map((e) => e.id));
-    const largeIds = new Set(largeDoc.entities.map((e) => e.id));
-
-    // Warm up
-    prepareSelectionCopy(smallDoc, smallDoc.entities, { action: 'move', ids: smallIds, dx: 500, dy: 0 }).apply(smallDoc);
-
-    const t0 = performance.now();
-    const resSmall = prepareSelectionCopy(smallDoc, smallDoc.entities, { action: 'rotate', center: { x: 0, y: 0 }, radians: Math.PI / 2 }).apply(smallDoc);
-    const dtSmall = performance.now() - t0;
-
-    const t1 = performance.now();
-    const resLarge = prepareSelectionCopy(largeDoc, largeDoc.entities, { action: 'rotate', center: { x: 0, y: 0 }, radians: Math.PI / 2 }).apply(largeDoc);
-    const dtLarge = performance.now() - t1;
-
-    expect(resSmall.entities).toHaveLength(2000);
-    expect(resLarge.entities).toHaveLength(10000);
-    expect(resLarge.constraints).toHaveLength(4000);
-    expect(resLarge.wireNets).toHaveLength(2000);
-    // 5x input: quadratic would be ~25x; linear is ~5x (allow generous busy-PC margin < 15x)
-    const ratio = dtLarge / Math.max(dtSmall, 0.5);
-    console.log(JSON.stringify({ perf: 'rotate_copy_5000', dtSmallMs: +dtSmall.toFixed(2), dtLargeMs: +dtLarge.toFixed(2), ratio: +ratio.toFixed(2) }));
-    expect(ratio).toBeLessThan(15);
+    // A growth check (tidsproever-belastning-01): 1,000 against 5,000 entities, timed in interleaved pairs in this
+    // thread's CPU time. One timed copy of each size was not enough: the small copy takes about one step of the CPU
+    // clock (15.6 ms on Windows), so it could read 0 ms.
+    // 5x input: quadratic would be ~25x; linear is ~5x (limit 15x, as before)
+    expectGrowth({
+      label: 'rotate copy with constraints and wire nets',
+      sizes: [200, 1000],
+      prepare: buildLarge,
+      measure: (doc) =>
+        prepareSelectionCopy(doc, doc.entities, { action: 'rotate', center: { x: 0, y: 0 }, radians: Math.PI / 2 }).apply(doc),
+      check: (res, nGroups) => {
+        expect(res.entities).toHaveLength(10 * nGroups);
+        expect(res.constraints).toHaveLength(4 * nGroups);
+        expect(res.wireNets).toHaveLength(2 * nGroups);
+      },
+      maxRatio: 15,
+    });
   });
 
   it('11) Wall with door + window keeps both when both selected, and drops only the unselected window', () => {
