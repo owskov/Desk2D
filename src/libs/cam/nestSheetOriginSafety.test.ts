@@ -906,13 +906,13 @@ describe('Nest sheet origin across unit changes, transforms without frame, and e
     expect(exportDocumentToGcode(insDoc, [partIns.id, looseBend.id], { cutDepth: 6 }).pathCount).toBe(0);
     // Nothing-to-cut explanation names BOTH the block (EXPLODE) and the left-out marking with count + layer
     const skippedMixed = camSkippedScopeReasons(insDoc, [partIns.id, looseEng.id]);
-    expect(skippedMixed).toEqual({ blocks: 1, markingLayers: [{ layer: 'ENGRAVE', count: 1 }] });
+    expect(skippedMixed).toEqual({ blocks: 1, markingLayers: [{ layer: 'ENGRAVE', count: 1 }], markingTexts: 0 });
     expect(camSkippedBlocksText(skippedMixed.blocks, 'en')).toContain('EXPLODE');
     expect(camSkippedBlocksText(skippedMixed.blocks, 'da')).toContain('EXPLODE');
     expect(camSkippedMarkingNoteText(skippedMixed.markingLayers, 'en')).toContain('ENGRAVE');
     expect(camSkippedMarkingNoteText(skippedMixed.markingLayers, 'da')).toContain('ENGRAVE');
     // When ONLY marking is selected, nothing is skipped
-    expect(camSkippedScopeReasons(insDoc, [looseEng.id])).toEqual({ blocks: 0, markingLayers: [] });
+    expect(camSkippedScopeReasons(insDoc, [looseEng.id])).toEqual({ blocks: 0, markingLayers: [], markingTexts: 0 });
   });
 
   it('Strict selectionIsMarkingOnly: rejects EVERY non-marking CadEntity type (+ solid & unknown), non-printable/locked layers, and mixed/empty INSERTs', () => {
@@ -1055,7 +1055,7 @@ describe('Nest sheet origin across unit changes, transforms without frame, and e
     expect(selectionIsMarkingOnly(bDoc, [insMark.id, looseE.id]), 'marking-only INSERT + loose ENGRAVE -> false').toBe(false);
     expect(selectionIsMarkingOnly(bDoc, [insMarkOnEng.id, looseE.id]), 'marking-only INSERT on ENGRAVE + loose ENGRAVE -> false').toBe(false);
     expect(exportDocumentToGcode(bDoc, [insMark.id, looseE.id], { cutDepth: 6 }).pathCount).toBe(0);
-    expect(camSkippedScopeReasons(bDoc, [insMark.id, looseE.id])).toEqual({ blocks: 1, markingLayers: [{ layer: 'ENGRAVE', count: 2 }] });
+    expect(camSkippedScopeReasons(bDoc, [insMark.id, looseE.id])).toEqual({ blocks: 1, markingLayers: [{ layer: 'ENGRAVE', count: 2 }], markingTexts: 0 });
     expect(selectionIsMarkingOnly(bDoc, [insMixed.id, looseE.id]), 'mixed INSERT + loose ENGRAVE -> false').toBe(false);
     expect(selectionIsMarkingOnly(bDoc, [insEmpty.id, looseE.id]), 'empty INSERT + loose ENGRAVE -> false').toBe(false);
     expect(selectionIsMarkingOnly(bDoc, [insNested.id, looseE.id]), 'nested mixed INSERT + loose ENGRAVE -> false').toBe(false);

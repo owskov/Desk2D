@@ -296,7 +296,8 @@ export default {
         assert((await hitAt(plotBtnSpot.x, plotBtnSpot.y)).tag === 'BUTTON', 'Paper Space Plot button must take clicks');
 
         // Refused Model Space command in Paper Space: appears, passes text hits through, clears on Esc!
-        await submitCli(page, 'LINE');
+        // papirrum-skriv: LINE now draws on the sheet; HATCH still belongs to the model.
+        await submitCli(page, 'HATCH');
         await bar.waitFor({ state: 'visible', timeout: 3000 });
         const psRefusalSpot = await boxCenter(bar.locator('.command-outcome-summary'));
         assert((await hitAt(psRefusalSpot.x, psRefusalSpot.y)).isCanvas, 'Paper Space refusal summary must pass clicks through');

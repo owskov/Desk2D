@@ -1,9 +1,10 @@
-// Suite 08 · 8.G[nesting_remnant] — Preview group: nest parts inside a leftover plate (AGENTS.md §7).
+// Suite 08 · 8.G[nesting_remnant] — graduated group (2026-12-25): nest parts inside a leftover plate (AGENTS.md §7).
 // Real mouse-first workflows on a synthetic L-shaped remnant with a round cut-out:
 //   verb-first (Ribbon → click the outline) and noun-first (window selection → Ribbon),
 //   parts land inside the outline, outside the notch and clear of the cut-out, one Ctrl+Z undoes the whole nest,
 //   an open outline is explained with a 1-click "Close Outline" fix, Esc during a pick returns to the Studio,
-//   and with Preview OFF the Core NEST Studio shows no remnant switch at all.
+//   and with Preview OFF (standard) Nest on Remnant is on the Ribbon, the NEST Studio has the remnant switch and a
+//   typed NESTREMNANT asks for the outline.
 
 import { readFile } from 'node:fs/promises';
 
@@ -267,27 +268,27 @@ export default {
     // 7. Core unchanged: with Preview OFF there is no remnant button and no remnant switch in NEST.
     const core = await ctx.openWorkflowPage({ enablePreview: false });
     try {
-      await recordStep('Remnant Nesting', 'Preview OFF > Output > 2D Nesting', 'Core unchanged', async () => {
+      await recordStep('Remnant Nesting', 'Preview OFF > Output > Nest on Remnant / 2D Nesting', 'Standard', async () => {
         const p = core.page;
         await startBlankViaRibbon(p);
         await submitCli(p, 'RECTANG');
         await submitCli(p, '0,0');
         await submitCli(p, '40,30');
         await clickRibbonTab(p, 'Output');
-        assert((await p.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^Nest on Remnant$/i }).count()) === 0, 'Nest on Remnant must be hidden in Core');
+        assert((await p.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^Nest on Remnant$/i }).count()) >= 1, 'Nest on Remnant must be on Output in standard');
         await clickRibbonTool(p, /^2D Nesting$/i);
         await p.getByTestId('nest-apply-btn').waitFor({ state: 'visible', timeout: 5000 });
-        assert((await p.getByTestId('nest-source-remnant').count()) === 0, 'Core NEST must not show the remnant switch');
+        assert((await p.getByTestId('nest-source-remnant').count()) === 1, 'standard NEST shows the remnant switch');
         assert((await p.getByTestId('nest-sheet-w').count()) === 1, 'Core NEST keeps the stock-sheet width field');
         await p.keyboard.press('Escape');
         await p.getByTestId('nest-apply-btn').waitFor({ state: 'detached', timeout: 4000 });
-        // Typed NESTREMNANT with Preview OFF (User Test R1 bug 2): explained and blocked, never a silent stock-sheet nest.
+        // Typed NESTREMNANT with Preview OFF: asks for the outline on the canvas, Esc cancels.
         await submitCli(p, 'NESTREMNANT');
-        await p.waitForFunction(() => /NESTREMNANT is a Preview feature/.test(window.__DESK2D_TEST__.getStateSummary().lastLogs.join(' ')), null, { timeout: 4000 });
-        await p.waitForTimeout(300);
-        assert((await p.getByTestId('nest-apply-btn').count()) === 0, 'typed NESTREMNANT with Preview OFF must not open the Studio');
-        assert((await p.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand)) === null, 'typed NESTREMNANT with Preview OFF must not start a canvas pick');
-        return 'Preview OFF: no remnant button, Core NEST Studio unchanged, typed NESTREMNANT explains how to turn Preview on';
+        await waitPrompt(p, /Click the outline of the remnant/);
+        assert((await p.getByTestId('nest-apply-btn').count()) === 0, 'typed NESTREMNANT asks for the outline first, not a modal');
+        await p.keyboard.press('Escape');
+        await waitNoCommand(p);
+        return 'Preview OFF: Nest on Remnant on Output, remnant switch in 2D Nesting, typed NESTREMNANT asks for the outline';
       });
       ctx.assert(core.guards.telemetry.pageErrors.length === 0 && core.guards.telemetry.consoleErrors.length === 0, 'Console/page errors (Core)');
     } finally {

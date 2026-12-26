@@ -45,8 +45,26 @@ export function jsonXdataChunks(value: unknown, maxLength = 15000): string[] | n
  * The connection pins of a block as `DESK2D` XDATA strings: JSON `{v:1,connectionPins}`, the same block data the DWG
  * writer stores (and AutoCAD carries between DWG and DXF). Null when the block has no pins or they are too large.
  */
-export function blockPinsXdataStrings(block: Pick<BlockDefinition, 'connectionPins'>): string[] | null {
-  return block.connectionPins?.length ? jsonXdataChunks({ v: 1, connectionPins: block.connectionPins }) : null;
+export function blockPinsXdataStrings(block: Pick<BlockDefinition, 'connectionPins' | 'units'>): string[] | null {
+  // The block's own unit rides along (indsaet-tommer-rest-01): a standard part stays in mm after a save and open.
+  if (!block.connectionPins?.length && !block.units) return null;
+  return jsonXdataChunks({
+    v: 1,
+    ...(block.connectionPins?.length ? { connectionPins: block.connectionPins } : {}),
+    ...(block.units ? { units: block.units } : {}),
+  });
+}
+
+const BLOCK_UNITS = new Set(['mm', 'cm', 'm', 'in', 'ft']);
+
+/** The block's own unit in Desk2D block data (`{v:1,units}`, from a DXF or DWG), or undefined. */
+export function parseBlockUnitsXdata(strings: readonly string[]): BlockDefinition['units'] {
+  try {
+    const meta = JSON.parse(strings.join('')) as { v?: unknown; units?: unknown };
+    return meta?.v === 1 && typeof meta.units === 'string' && BLOCK_UNITS.has(meta.units) ? (meta.units as BlockDefinition['units']) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The pins in Desk2D block data (`{v:1,connectionPins}`, from a DXF or DWG), or undefined. */

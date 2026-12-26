@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isSafeYouTubeUrl, onRequest, resolveVideoTarget } from '../functions/v/[slug].js';
+import { BILIBILI_PROFILE_URL, isSafeYouTubeUrl, onRequest, resolveVideoTarget } from '../functions/v/[slug].js';
 import { onRequest as onIndexRequest } from '../functions/v/index.js';
 import { VIDEO_CHANNEL_URL, VIDEO_TARGETS } from '../functions/v/targets.js';
 
@@ -93,7 +93,21 @@ for (const evil of [
   assert.equal(resolveVideoTarget('x', { x: evil }), null, `expected rejection for "${evil}"`);
 }
 
-// 6) Non-GET/HEAD methods are refused
+// 6) F-066: /v/bilibili is the one fixed link to our Bilibili channel; other slugs never reach Bilibili
+{
+  for (const slug of ['bilibili', 'BILIBILI']) {
+    const res = call(slug);
+    assert.equal(res.status, 302);
+    assert.equal(res.headers.get('Location'), BILIBILI_PROFILE_URL);
+    assert.equal(res.headers.get('Set-Cookie'), null);
+    assert.equal(res.headers.get('Referrer-Policy'), 'no-referrer');
+  }
+  assert.equal(BILIBILI_PROFILE_URL, 'https://space.bilibili.com/3747599385365764');
+  assert.equal(resolveVideoTarget('bilibili'), null, 'Bilibili is not a YouTube video target');
+  for (const slug of ['bili', 'bilibili-x', 'space']) assert.ok(!call(slug).headers.get('Location').includes('bilibili'), slug);
+}
+
+// 7) Non-GET/HEAD methods are refused
 {
   const res = call('tour', 'POST');
   assert.equal(res.status, 405);

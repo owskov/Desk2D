@@ -51,7 +51,10 @@ import {
   WirePinRef,
   type AppLanguage,
   TEXT_DISPLAY_FONT_SCALE,
+  trFmt,
+  trUi,
 } from '@core/index';
+import { csvDelimiterForLang, decimalMarkForLang } from '@cam/nestSheetOverview';
 import { exportDocumentToSvg } from '@export/index';
 import { getSingleEntityContourTree, isCamPartCandidate } from '@cam/index';
 import { jointOutlines } from '@core/wallJoints';
@@ -72,9 +75,25 @@ export interface CutListRow {
   partName: string;
   material: string;
   thicknessMm: number;
+  /** Measured outline along / across the grain: the cut size when the outline is a kerf-compensated cut path. */
   length: number; // along grain
   width: number;  // across grain
+  /**
+   * Only for a panel whose outline already includes the kerf (`cutListMeta.kerf`, e.g. a Box Maker plate): the finished
+   * size (outline minus the kerf) and that kerf, in mm. `length` / `width` are then the cut size.
+   */
+  finishedLength?: number;
+  finishedWidth?: number;
+  kerfMm?: number;
+  /**
+   * The same cut size and kerf unrounded (mm), so a drawing in inches shows 9.506 in and not 9.5059 from a size rounded
+   * to 0.01 mm first (User Test r3). Only for the table and the Excel CSV; `csv` keeps its own numbers.
+   */
+  exactMm?: { length: number; width: number; kerf: number };
+  /** Grain used to measure length / width (0 when the panel has none). */
   grainAngleDeg: number;
+  /** The panel has a fixed grain of its own (`cutListMeta.grainAngleDeg`); otherwise the cut list shows "—". */
+  grainFixed: boolean;
   quantity: number;
   areaM2: number;
   /** Closed contours (cut-outs) found inside this panel; they are listed here, never as separate panels. */
@@ -90,8 +109,17 @@ export interface CutListReport {
   holeCount: number;
   /** Open outlines (open polylines, lines, arcs, open splines) that could not be measured as panels. */
   skippedOpenIds: string[];
+  /** Material and thickness for panels without their own (the prompt's default); `''` = material left open. */
   material: string;
   thicknessMm: number;
+  /** The same default thickness in drawing units. */
+  thickness: number;
+  /** Panels listed with their own thickness from the drawing (e.g. Box Maker plates). */
+  ownThicknessCount: number;
+  /** The different thicknesses of the listed panels in mm, thinnest first (a 3 mm and a 6 mm box give [3, 6]). */
+  thicknessesMm: number[];
+  /** Panels of another own thickness that did not get the chosen material (only when the panels' own thicknesses differ). */
+  otherThicknessCount: number;
 }
 
 export interface CutListOptions {
@@ -169,12 +197,18 @@ export function generateWoodworkingCutList(
   entityIds?: readonly string[],
   opts: CutListOptions = {},
 ): CutListReport {
-  const idSet = entityIds ? new Set(entityIds) : null;
+  // The whole drawing after NEST › Apply: a packed copy of a plate that is still in the drawing is the same plate, so it
+  // is not listed twice (as the nesting window leaves the copies out). Sheet frames are never plates. Copies whose
+  // originals were deleted are the plates now and stay in the list.
+  const allIds = new Set(doc.entities.map((e) => e.id));
+  const isRepeat = (e: CadEntity) =>
+    !!e.nestCopy && (e.nestCopy.role === 'sheet' || (e.nestCopy.sourceIds ?? []).some((id) => allIds.has(id)));
+  const idSet = entityIds
+    ? new Set(entityIds)
+    : doc.entities.some(isRepeat) ? new Set(doc.entities.filter((e) => !isRepeat(e)).map((e) => e.id)) : null;
   const toMm =
     doc.settings.units === 'm' ? 1000 : doc.settings.units === 'cm' ? 10 : doc.settings.units === 'in' ? 25.4 : doc.settings.units === 'ft' ? 304.8 : 1;
   const stock = getDefaultCutListStock(doc.settings.units);
-  const defaultMaterial = (opts.material ?? '').trim() || stock.material;
-  const defaultThickness = opts.thickness !== undefined && Number.isFinite(opts.thickness) && opts.thickness > 0 ? opts.thickness : stock.thickness;
 
   // Part / hole classification is the CAM contour tree itself (same eligibility, containment and depth as the
   // kerf step and the G-code), always against the WHOLE drawing, so selecting just a cut-out never lists it as a panel.
@@ -218,6 +252,31 @@ export function generateWoodworkingCutList(
       .map((c) => c.ent),
     ...metaOnly,
   ]);
+
+  // Panels that know their own thickness (Box Maker plates) never get the 18 mm stock silently: when every listed panel
+  // has one, the default is that thickness (the most common) and the material stays open unless the user names one.
+  const ownThickness = [...panelEntities].map((e) => e.cutListMeta?.thickness).filter((t): t is number => typeof t === 'number' && Number.isFinite(t) && t > 0);
+  const allOwn = panelEntities.size > 0 && ownThickness.length === panelEntities.size;
+  const commonThickness = (() => {
+    const n = new Map<number, number>();
+    for (const t of ownThickness) n.set(t, (n.get(t) ?? 0) + 1);
+    return [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  })();
+  const defaultMaterial = opts.material !== undefined ? opts.material.trim() : allOwn && ![...panelEntities].some((e) => e.cutListMeta?.material?.trim()) ? '' : stock.material;
+  const defaultThickness = opts.thickness !== undefined && Number.isFinite(opts.thickness) && opts.thickness > 0
+    ? opts.thickness
+    : allOwn && commonThickness !== undefined ? commonThickness : stock.thickness;
+  // When the panels' own thicknesses differ (a 6 mm birch box and a 3 mm MDF box), the chosen material belongs to the
+  // chosen thickness: "Birch 6" names the 6 mm panels, so the 3 mm panels keep their material open instead of "Birch".
+  const mixedOwn = new Set(ownThickness.map((t) => Number(t.toPrecision(6)))).size >= 2;
+  const otherThickness = (meta: NonNullable<CadEntity['cutListMeta']>) =>
+    mixedOwn && typeof meta.thickness === 'number' && Math.abs(meta.thickness - defaultThickness) > Math.max(1e-9, defaultThickness * 1e-6);
+  let otherThicknessCount = 0;
+  const rowMaterial = (meta: NonNullable<CadEntity['cutListMeta']>): string => {
+    if (!defaultMaterial || !otherThickness(meta)) return defaultMaterial;
+    otherThicknessCount++;
+    return '';
+  };
 
   // Every closed panel (polyline, circle, ellipse, closed spline) is measured in the grain frame from its outline
   const ringByEnt = new Map(contours.filter((c) => c.ring.length >= 3).map((c) => [c.ent, c.ring]));
@@ -264,15 +323,21 @@ export function generateWoodworkingCutList(
     const thicknessMm = Number(((meta.thickness ?? defaultThickness) * toMm).toFixed(2));
     const length = Number(lengthMm.toFixed(2));
     const width = Number(widthMm.toFixed(2));
+    const kerfMm = typeof meta.kerf === 'number' && Number.isFinite(meta.kerf) && meta.kerf > 0 ? meta.kerf * toMm : 0;
+    const finished = kerfMm > 0 && lengthMm > kerfMm && widthMm > kerfMm
+      ? { finishedLength: Number((lengthMm - kerfMm).toFixed(2)), finishedWidth: Number((widthMm - kerfMm).toFixed(2)), kerfMm: Number(kerfMm.toFixed(3)), exactMm: { length: lengthMm, width: widthMm, kerf: kerfMm } }
+      : {};
     const areaM2 = Number(((length * width * qty) / 1_000_000).toFixed(4));
     rows.push({
       entityId: e.id,
-      partName: meta.partName ?? e.nestCopy?.partName ?? `Panel ${idx++}`,
-      material: meta.material ?? e.nestCopy?.material ?? defaultMaterial,
+      partName: meta.partName?.trim() || e.nestCopy?.partName || `Panel ${idx++}`,
+      material: meta.material ?? e.nestCopy?.material ?? rowMaterial(meta),
       thicknessMm,
       length,
       width,
+      ...finished,
       grainAngleDeg: grainDeg,
+      grainFixed: typeof meta.grainAngleDeg === 'number' && Number.isFinite(meta.grainAngleDeg),
       quantity: qty,
       areaM2,
       holeCount: holesByPanel.get(e.id) ?? 0,
@@ -298,51 +363,178 @@ export function generateWoodworkingCutList(
     skippedOpenIds,
     material: defaultMaterial,
     thicknessMm: Number((defaultThickness * toMm).toFixed(2)),
+    thickness: defaultThickness,
+    ownThicknessCount: ownThickness.length,
+    thicknessesMm: [...new Set(rows.map((r) => r.thicknessMm))].sort((a, b) => a - b),
+    otherThicknessCount,
   };
+}
+
+/**
+ * The cut list as the user sees it (table and CSV), in the UI language: names, material ("" = left open), thickness,
+ * size along / across the grain, grain ("—" = none), quantity, holes and area. A panel whose outline already holds the
+ * kerf (Box Maker) shows its finished size and its cut size in separate columns, so the kerf is added only once.
+ */
+function cutListCells(
+  report: CutListReport,
+  doc: CadDocument,
+  language: AppLanguage,
+  decimalComma = decimalMarkForLang(language) === ',',
+): { header: string[]; rows: string[][]; title: string } {
+  const inch = doc.settings.units === 'in' || doc.settings.units === 'ft';
+  const lu = inch ? 'in' : 'mm';
+  const au = inch ? 'ft²' : 'm²';
+  const comma = decimalComma;
+  const dec = inch ? 3 : Math.max(0, Math.min(2, doc.settings.precision ?? 1));
+  // Never round a kerf away: 252.15 stays 252.15 even at one decimal, so the cut size never reads like the finished one.
+  const kerfDec = inch ? 4 : 2;
+  const withKerf = report.rows.some((r) => r.kerfMm !== undefined);
+  const displayNumber = (n: number) => comma ? String(n).replace('.', ',') : String(n);
+  const displayArea = (m2: number) => displayNumber(inch ? Number((m2 * 10.7639).toFixed(2)) : m2);
+  const len = (mm: number, d = dec) => displayNumber(Number((inch ? mm / 25.4 : mm).toFixed(d)));
+  const t = (text: string) => trUi(text, language, 'cutListTable');
+  const tf = (text: string, vars: Record<string, string | number>) => trFmt(text, vars, language, 'cutListTable');
+  const header = [
+    t('Part'),
+    t('Material'),
+    tf('Thk ({unit})', { unit: lu }),
+    ...(withKerf
+      ? [tf('Finished length ({unit})', { unit: lu }), tf('Finished width ({unit})', { unit: lu }), tf('Cut length ({unit})', { unit: lu }), tf('Cut width ({unit})', { unit: lu })]
+      : [tf('Length ({unit})', { unit: lu }), tf('Width ({unit})', { unit: lu })]),
+    t('Grain'),
+    t('Qty'),
+    t('Holes'),
+    au,
+  ];
+  const rows = report.rows.map((r) => [
+    r.partName,
+    r.material,
+    len(r.thicknessMm),
+    ...(withKerf
+      ? r.exactMm
+        ? [len(r.exactMm.length - r.exactMm.kerf, kerfDec), len(r.exactMm.width - r.exactMm.kerf, kerfDec), len(r.exactMm.length, kerfDec), len(r.exactMm.width, kerfDec)]
+        : [len(r.finishedLength ?? r.length, kerfDec), len(r.finishedWidth ?? r.width, kerfDec), len(r.length, kerfDec), len(r.width, kerfDec)]
+      : [len(r.length), len(r.width)]),
+    r.grainFixed ? `${displayNumber(r.grainAngleDeg)}°` : '—',
+    String(r.quantity),
+    String(r.holeCount),
+    displayArea(r.areaM2),
+  ]);
+  const kerfs = [...new Set(report.rows.map((r) => r.exactMm?.kerf ?? r.kerfMm).filter((k): k is number => k !== undefined).map((k) => Number(k.toFixed(6))))];
+  // The title names what the rows hold: one material only when every row has it, and every thickness (3 / 6 mm).
+  const materials = [...new Set(report.rows.map((r) => r.material))];
+  const thicknesses = report.thicknessesMm.length > 0 ? report.thicknessesMm : [report.thicknessMm];
+  const stock = [materials.length === 1 ? materials[0] : '', `${thicknesses.map((mm) => len(mm)).join(' / ')} ${lu}`].filter(Boolean).join(' ');
+  const parts = report.totalParts === 1 ? t('1 part') : tf('{count} parts', { count: report.totalParts });
+  const kerfNote = kerfs.length === 1 ? ` · ${tf('cut size = finished size + kerf {kerf} {unit}', { kerf: len(kerfs[0], inch ? 4 : 3), unit: lu })}` : '';
+  return { header, rows, title: `${t('Cut list')} — ${stock} · ${parts} · ${displayArea(report.totalAreaM2)} ${au}${kerfNote}` };
 }
 
 export function cutListToTableEntity(report: CutListReport, doc: CadDocument, position: Point2D, language: AppLanguage = 'en'): TableEntity {
   const h = doc.settings.textHeight || 10;
-  const inch = doc.settings.units === 'in' || doc.settings.units === 'ft';
-  const lu = inch ? 'in' : 'mm';
-  const au = inch ? 'ft²' : 'm²';
-  const danish = language === 'da';
-  const dec = inch ? 3 : Math.max(0, Math.min(2, doc.settings.precision ?? 1));
-  const displayNumber = (n: number) => danish ? String(n).replace('.', ',') : String(n);
-  const displayArea = (m2: number) => displayNumber(inch ? Number((m2 * 10.7639).toFixed(2)) : m2);
-  const len = (mm: number) => {
-    const v = inch ? mm / 25.4 : mm;
-    return displayNumber(Number(v.toFixed(dec)));
-  };
-  const cells: string[][] = [
-    danish
-      ? ['Emne', 'Materiale', `Tyk. (${lu})`, `Længde (${lu})`, `Bredde (${lu})`, 'Åreretning', 'Antal', 'Huller', au]
-      : ['Part', 'Material', `Thk (${lu})`, `Length (${lu})`, `Width (${lu})`, 'Grain', 'Qty', 'Holes', au],
-    ...report.rows.map((r) => [
-      r.partName,
-      r.material,
-      len(r.thicknessMm),
-      len(r.length),
-      len(r.width),
-      `${r.grainAngleDeg}°`,
-      String(r.quantity),
-      String(r.holeCount),
-      displayArea(r.areaM2),
-    ]),
-  ];
-  const part = danish ? (report.totalParts === 1 ? 'emne' : 'emner') : (report.totalParts === 1 ? 'part' : 'parts');
+  const { header, rows, title } = cutListCells(report, doc, language);
+  const cells = [header, ...rows];
+  const withKerf = header.length > 9;
   return {
     ...makeBaseProps(doc),
     type: 'table',
-    title: `${danish ? 'Skæreliste' : 'Cut list'} — ${report.material} ${len(report.thicknessMm)} ${lu} · ${report.totalParts} ${part} · ${displayArea(report.totalAreaM2)} ${au}`,
+    title,
     position: { ...position },
     rows: cells.length,
-    cols: 9,
-    colWidths: [h * 12, h * 10, h * 6, h * 8, h * 8, h * 6, h * 5, h * 6, h * 7],
+    cols: header.length,
+    colWidths: withKerf
+      ? [h * 12, h * 10, h * 6, h * 9, h * 9, h * 9, h * 9, h * 6, h * 5, h * 6, h * 7]
+      : [h * 12, h * 10, h * 6, h * 8, h * 8, h * 6, h * 5, h * 6, h * 7],
     rowHeights: cells.map(() => h * 2),
     cells,
     textHeight: h,
   };
+}
+
+/**
+ * The cut list as a CSV file that opens right in Excel in the UI language: UTF-8 with BOM (so ø, ü, ° and m² survive),
+ * `;` between columns and decimal commas where the language writes decimals with a comma (da, de …), `,` and points
+ * otherwise. Same columns and numbers as the table. `report.csv` (scripts, MCP) keeps its own fixed format.
+ */
+export function cutListToExcelCsv(
+  report: CutListReport,
+  doc: CadDocument,
+  language: AppLanguage = 'en',
+  format: ExcelCsvFormat = excelCsvFormatOfLang(language),
+): string {
+  const { header, rows, title } = cutListCells(report, doc, language, format === 'semicolon');
+  return excelCsv([[title], header, ...rows], format);
+}
+
+/**
+ * The placed cut-list table (as the user may have edited it) as the same Excel CSV, with the headers in the language
+ * it was made in. The numbers get the decimal mark of `format` (12.5 becomes 12,5 for ';').
+ */
+export function cutListTableToExcelCsv(table: TableEntity, format?: ExcelCsvFormat): string {
+  const lang = (table.cutList?.language ?? 'en') as AppLanguage;
+  const f = format ?? excelCsvFormatOfLang(lang);
+  const want = f === 'semicolon' ? ',' : '.';
+  const num = (c: string) => {
+    const m = /^(-?\d+)[.,](\d+)(°?)$/.exec(c.trim());
+    return m ? `${m[1]}${want}${m[2]}${m[3]}` : c;
+  };
+  return excelCsv([...(table.title ? [[table.title]] : []), ...table.cells.map((row) => row.map(num))], f);
+}
+
+/**
+ * How a CSV opens right in Excel: ';' with decimal commas (Excel in Danish, German and other decimal-comma languages)
+ * or ',' with decimal points (Excel in English). Excel reads a file with the list separator and decimal mark of the
+ * PC, so "12.5" in a Danish Excel can become a date.
+ */
+export type ExcelCsvFormat = 'semicolon' | 'comma';
+
+const excelCsvFormatOfLang = (lang: AppLanguage): ExcelCsvFormat => (csvDelimiterForLang(lang) === ';' ? 'semicolon' : 'comma');
+
+function localeUsesDecimalComma(locale: string): boolean {
+  try {
+    return new Intl.NumberFormat(locale).format(1.5).includes(',');
+  } catch {
+    return false;
+  }
+}
+
+/** The languages of the browser and the PC that number formats follow (empty outside a browser). */
+export function browserNumberLocales(): string[] {
+  const out: string[] = [];
+  if (typeof navigator !== 'undefined') out.push(...(navigator.languages ?? []), navigator.language);
+  try {
+    out.push(Intl.DateTimeFormat().resolvedOptions().locale);
+  } catch {
+    /* no Intl locale */
+  }
+  return [...new Set(out.filter((l): l is string => typeof l === 'string' && l.length > 0))];
+}
+
+/**
+ * The format a saved cut list gets: ';' and decimal commas when the app's language or the browser's / PC's language
+ * writes a decimal comma (a Danish user with the app in English gets a file that opens right), else ',' and points.
+ */
+export function excelCsvFormatFor(language: AppLanguage, systemLocales: readonly string[] = browserNumberLocales()): ExcelCsvFormat {
+  return excelCsvFormatOfLang(language) === 'semicolon' || systemLocales.some(localeUsesDecimalComma) ? 'semicolon' : 'comma';
+}
+
+export const otherExcelCsvFormat = (f: ExcelCsvFormat): ExcelCsvFormat => (f === 'semicolon' ? 'comma' : 'semicolon');
+
+function excelCsv(lines: readonly (readonly string[])[], format: ExcelCsvFormat): string {
+  const sep = format === 'semicolon' ? ';' : ',';
+  const cell = (v: string) => {
+    let c = String(v ?? '');
+    if (/^[=+\-@\t\r]/.test(c) && !/^-?\d/.test(c)) c = `'${c}`;
+    return c.includes(sep) || /["\r\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c;
+  };
+  return '\uFEFF' + lines.map((r) => r.map(cell).join(sep)).join('\r\n') + '\r\n';
+}
+
+/** File name for the cut list CSV: plain letters, digits, spaces and dashes only. */
+export function cutListCsvFileName(doc: CadDocument, language: AppLanguage = 'en'): string {
+  const base = (doc.name || 'drawing').replace(/\.[a-z0-9]{2,4}$/i, '');
+  const word = trUi('Cut list', language, 'cutListTable');
+  return `${`${base} ${word}`.replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim() || 'cut list'}.csv`;
 }
 
 // ============================================================================

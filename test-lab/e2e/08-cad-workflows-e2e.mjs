@@ -161,6 +161,19 @@ async function startBlankViaRibbon(page) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 
+/**
+ * nybegynder-emne-02: a new user starts on a blank sheet. A check that needs the sample floor plan chooses it the way a
+ * user does: the Architectural Floor Plan chip in the first-run Quick setup (one click, it starts at once).
+ */
+async function startSampleViaQuickSetup(page) {
+  const setup = page.locator('.quick-setup');
+  await setup.waitFor({ timeout: 8000 });
+  await setup.getByTestId('welcome-template-floorplan').click();
+  await setup.waitFor({ state: 'detached', timeout: 8000 });
+  await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCount ?? 0) > 0, null, { timeout: 8000 });
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
+
 async function getActiveDoc(page) {
   const raw = await page.evaluate(() => window.__DESK2D_TEST__.serializeActiveProject());
   return JSON.parse(raw).document;
@@ -422,8 +435,11 @@ export async function runCadWorkflowsSuite({
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="DWGCOMPARE"]').count() >= 1, 'Graduated DWG Compare missing on Tools in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="NESTREMNANT"]').count() >= 1, 'Graduated Nest on Remnant missing on Tools in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="SPLITPARTS"]').count() === 0, 'Preview-gated Split Parts must stay hidden in Core mode');
-        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="APPLOAD"]').count() === 0, 'Preview-gated LISP must stay hidden in Core mode');
+        for (const cmd of ['SCRIPT', 'APPLOAD', 'JSRUN', 'ALIASEDIT']) {
+          assert(await page.locator(`.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="${cmd}"]`).count() >= 1, `Graduated Scripts & Macros button ${cmd} missing on Tools in Core mode`);
+        }
 
         await clickRibbonTab(page, 'Output');
         await clickRibbonTool(page, /^2D Nesting$/i);
@@ -433,6 +449,7 @@ export async function runCadWorkflowsSuite({
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="ENGRAVETEXT"]').count() >= 1, 'Graduated Engrave Name missing on Output in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="MVIEW"]').count() >= 1, 'Graduated MVIEW missing on Output in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="LASERCLEAN"]').count() >= 1, 'Graduated Laser Clean missing on Output in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="NESTREMNANT"]').count() >= 1, 'Graduated Nest on Remnant missing on Output in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="GCODEOUT"]').count() === 0, 'Preview-gated CNC/CAM must stay hidden in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="SPLITPARTS"]').count() === 0, 'Preview-gated Split Parts must stay hidden on Output in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="LASERHEAL"]').count() === 0, 'Preview-gated Laser-Heal must stay hidden on Output in Core mode');
@@ -444,6 +461,7 @@ export async function runCadWorkflowsSuite({
         }
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="TOOLPALETTES"]').count() >= 1, 'Graduated Symbol Library missing on Insert in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="BEDIT"]').count() >= 1, 'Graduated Block Editor missing on Insert in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="FINDBLOCKS"]').count() >= 1, 'Graduated Find Blocks missing on Insert in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="REGION"]').count() >= 1, 'Graduated Region missing on Insert in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="SUPERHATCH"]').count() >= 1, 'Graduated SuperHatch missing on Insert in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="GRADIENT"]').count() >= 1, 'Graduated Gradient missing on Insert in Core mode');
@@ -461,7 +479,7 @@ export async function runCadWorkflowsSuite({
         );
         await clickRibbonTab(page, 'Home');
         assert(await page.locator('[data-testid="ribbon-draw-more"]').count() >= 1, 'Graduated Draw · More curves slide-out missing on Home in Core mode');
-        return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: graduated groups active (incl. AI Import / Illustrator → Laser, Laser Clean) & Preview-only groups (CAM, Split Parts, Scripting, GD&T) gated off`;
+        return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: graduated groups active (incl. AI Import / Illustrator → Laser, Laser Clean, Nest on Remnant, Find Blocks, Scripts & Macros) & Preview-only groups (CAM, Split Parts, GD&T) gated off`;
       });
 
       await ensurePreviewFeaturesEnabled(page);
@@ -2446,6 +2464,7 @@ export async function runCadWorkflowsSuite({
         evidence.watch(await openWorkflowPage(browser, srv.baseUrl, opts.viewport, { enablePreview: opts.enablePreview ?? true })),
       ensurePreviewFeaturesEnabled,
       startBlankViaRibbon,
+      startSampleViaQuickSetup,
       getActiveDoc,
       worldToPagePoint,
       waitForMeasuredCanvas,

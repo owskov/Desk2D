@@ -234,8 +234,9 @@ export const CAMPAIGN_TARGETS = Object.freeze({
   // Other channels
   'linkedin': '/',
   'github': '/',
-  // Bilibili (Chinese): short, easy-to-type link for video descriptions
+  // Bilibili (Chinese): short, easy-to-type link for video descriptions, and the link on our Bilibili profile
   'bili': '/zh/',
+  'bili-profil': '/zh/',
 });
 
 // Unlisted YouTube video slugs (yt-<words>, e.g. a new video) still reach the page in the

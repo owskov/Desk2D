@@ -26,6 +26,8 @@ export interface NestRememberedSettings {
   kerfStr: string;
   fillSheetMode: boolean;
   rotationPreset: NestRotationPresetId;
+  /** Grain of the stock sheet for parts with a fixed grain ('x' = along the sheet width). */
+  sheetGrain?: import('./nestingEngine').NestSheetGrain;
   quality: NestQuality;
   gravity: NestGravity;
   allowPartInHole: boolean;

@@ -23,6 +23,7 @@ import {
 } from '@scripting/index';
 import { useUiI18n } from './UiLanguageContext';
 import { SUPPORTED_APP_LANGUAGES, trBi, trFmt as trFmtLang, trUi, type AppLanguage } from '@core/i18n';
+import { commandHistoryLine } from '@core/commandDisplay';
 import {
   drawingDiffText,
   loadedFileText,
@@ -32,10 +33,13 @@ import {
   ranBeforeErrorText,
   runFinishedText,
   scriptErrorText,
+  jsErrorNoteText,
+  fileLineCount,
   scriptFinishedText,
   selectionText,
   staleNoteText,
 } from '@core/scriptConsoleText';
+import { scriptNoticeText } from '@core/scriptAnswerText';
 
 // AI script help (AISCRIPT) exists only in builds with AI support; the browser edition compiles it out.
 const SCRIPT_AI_COMPILED =
@@ -104,7 +108,7 @@ export interface ScriptConsolePanelProps {
   /** A long .scr started (true) or ended (false) running in slices: the app treats it as unsaved work meanwhile. */
   onLongRunChange?: (running: boolean) => void;
   onRegisterLispCommands: (cmds: Record<string, string>, nextEnv: Map<string, unknown>) => void;
-  onRunHostAction: (action: string, overrideDoc?: CadDocument, keepDirty?: boolean) => void;
+  onRunHostAction: (action: string, overrideDoc?: CadDocument, keepDirty?: boolean, payload?: unknown) => void;
   onRunCommand: (cmd: string, fromCli?: boolean) => void;
   onSetCurrentLayer: (name: string) => void;
   /** Make sure the given objects are visible on the canvas (zoom out if needed). */
@@ -215,7 +219,7 @@ export const SCRIPT_EXAMPLES: Record<ScriptLang, Array<{ label: string; code: st
   scr: [
     {
       label: 'Row of 6 holes',
-      code: '; Row of 6 holes Ø12 with 50 mm spacing\n; Each line is what you would type in the command line.\nCIRCLE 35,60 6\nCIRCLE 85,60 6\nCIRCLE 135,60 6\nCIRCLE 185,60 6\nCIRCLE 235,60 6\nCIRCLE 285,60 6\n',
+      code: '; Row of 6 holes Ø12, spaced 50 apart\n; Each line is what you would type in the command line.\nCIRCLE 35,60 6\nCIRCLE 85,60 6\nCIRCLE 135,60 6\nCIRCLE 185,60 6\nCIRCLE 235,60 6\nCIRCLE 285,60 6\n',
     },
     { label: 'Rectangle + circle', code: '; Closed rectangle and a circle\nLINE 0,0 200,0 200,100 0,100 C\nCIRCLE 100,50 30\n' },
   ],
@@ -297,6 +301,10 @@ export function diffDrawing(before: CadDocument, after: CadDocument): DrawingDif
 export function describeDrawingDiff(d: { created: number; changed: number; deleted: number; layers?: number }): string {
   return drawingDiffText(d);
 }
+
+/** What the commands of a .scr wrote (e.g. "CIRCLE created (R=6.00)."), in the UI language like the command history. */
+const scrLogLines = (logs: readonly string[]): OutputLine[] =>
+  logs.map((t) => ({ kind: 'info' as const, text: t, view: (l: AppLanguage) => commandHistoryLine(t, l) }));
 
 function errorLineOf(msg: string): number | null {
   const m = /^Line (\d+):/.exec(msg) ?? /script line (\d+)/.exec(msg);
@@ -566,12 +574,12 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
 
   /** File, export and UNDO requests from AI code are listed instead of carried out. */
   const runHostActionsFor = (
-    actions: Array<{ action: string; doc?: CadDocument; keepDirty?: boolean }>,
+    actions: Array<{ action: string; doc?: CadDocument; keepDirty?: boolean; payload?: unknown }>,
     aiCode: boolean,
     lines: OutputLine[],
   ) => {
     if (!aiCode) {
-      for (const ha of actions) props.onRunHostAction(ha.action, ha.doc, ha.keepDirty);
+      for (const ha of actions) props.onRunHostAction(ha.action, ha.doc, ha.keepDirty, ha.payload);
       return;
     }
     if (!actions.length) return;
@@ -589,9 +597,10 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     markAiRun();
     const res = runAutoLisp(code, doc, props.lispEnv, props.hostHistory, { selection: selectedIds });
     if (res.error) {
-      // LISP runs as a whole: objects drawn before the failing line are not kept, so say so (gns-scripts-01).
-      const discarded = res.doc !== doc ? [appLine('info', (l) => trUi('Nothing in the drawing was changed.', l, 'script'))] : [];
-      reportError(codeOverride ? `${label}: ${res.error}` : res.error, res.output, langNowRef.current, false, discarded);
+      // LISP runs as a whole: objects drawn before the failing line are not kept, so say so (gns-scripts-01),
+      // also when nothing was drawn yet, with the line to fix (core-find-scripts-01 user test).
+      const error = codeOverride ? `${label}: ${res.error}` : res.error;
+      reportError(error, res.output, langNowRef.current, false, jsErrorNoteText(error) ? [appLine('info', (l) => jsErrorNoteText(error, l, 'Run LISP'))] : []);
       return;
     }
     const undoMeta = res.undoMetaMutated
@@ -689,7 +698,8 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
 
   /** Apply a finished .scr run (also one that stopped at an error or at Stop: what ran is kept). */
   const finishScr = (res: CadScriptResult, doc: CadDocument, aiCode: boolean) => {
-    const skipped: OutputLine[] = [];
+    // What the run left out (IMAGEATTACH and other file pickers), in the UI language (script-svar-01).
+    const skipped: OutputLine[] = (res.notices ?? []).map((n) => appLine('info', (l) => scriptNoticeText(n, l)));
     const undoMeta = res.undoMetaMutated
       ? { undoGroupStarts: res.undoGroupStarts, undoMarks: res.undoMarks, undoControl: res.undoControl, undoAuto: res.undoAuto }
       : undefined;
@@ -719,14 +729,13 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     }
     const diff = diffDrawing(doc, res.doc);
     if (res.error) {
-      const errText = ranBeforeErrorText(res.error, res.commandsExecuted);
-      reportError(errText, [...res.logs.slice(-6), ...skipped.map((l) => l.text)], langNowRef.current, res.commandsExecuted > 0 && res.doc !== doc);
+      const errText = ranBeforeErrorText(res.error, res.commandsBeforeError ?? res.commandsExecuted);
+      reportError(errText, [], langNowRef.current, res.commandsExecuted > 0 && res.doc !== doc, [...scrLogLines(res.logs.slice(-6)), ...skipped]);
       // Partial result before the error: show it. On narrow screens the dock steps aside like after a
-      // successful run, so the error also goes to the command log where it stays readable.
+      // successful run; reportError already put the error in the command log, where it stays readable.
       const touched = [...diff.created, ...diff.changedIds];
       if (res.doc !== doc) {
         // Also when the partial run only deleted objects: step aside so the result is visible.
-        props.onLog([`Script stopped: ${errText}`]);
         finishRun(true, res.doc, touched);
       }
       return;
@@ -734,7 +743,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     const counts = { ...diff, created: diff.created.length };
     const lines: OutputLine[] = [
       appLine('ok', (l) => scriptFinishedText(res.commandsExecuted, counts, l)),
-      ...res.logs.slice(-8).map((t) => ({ kind: 'info' as const, text: t })),
+      ...scrLogLines(res.logs.slice(-8)),
       ...skipped,
     ];
     setOutput(lines);
@@ -767,7 +776,8 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
       .then((res) => {
         if (!mountedRef.current || jobRef.current !== jobId) return;
         if (!res.ok) {
-          reportError(res.error ?? 'Macro failed.', res.logs, 'js');
+          const error = res.error ?? 'Macro failed.';
+          reportError(error, res.logs, 'js', false, jsErrorNoteText(error) ? [appLine('info', (l) => jsErrorNoteText(error, l))] : []);
           return;
         }
         const counts = {
@@ -858,7 +868,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
         prevLangRef.current = target;
         props.onLangChange(target);
       }
-      const lineTotal = txt.split('\n').length;
+      const lineTotal = fileLineCount(txt);
       setOutput([appLine('info', (l) => loadedFileText(f.name, lineTotal, SCRIPT_LANG_INFO[target].run, l))], target);
     });
   };
