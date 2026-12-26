@@ -26,6 +26,7 @@ const PNG_40X20 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAAB
 const UNITS: CadUnit[] = ['mm', 'cm', 'm', 'in'];
 const near = (a: number, b: number, eps = 1e-9) => Math.abs(a - b) <= eps * Math.max(1, Math.abs(b));
 const apply = (doc: CadDocument, res: CommandActionResult) => (res.docPatch ? res.docPatch(doc) : doc);
+const BLANK = createBlankDocument();
 const pictureOf = (doc: CadDocument) => doc.entities.find((e): e is ImageEntity => e.type === 'image');
 
 /** The user's line, a picture placed on the cursor at its corner with a typed width, then clipped. */
@@ -55,8 +56,8 @@ function expectSamePicture(got: ImageEntity | undefined, want: ImageEntity) {
   for (const p of want.clipPolygon!) {
     expect(got!.clipPolygon!.some((q) => near(q.x, p.x, 1e-7) && near(q.y, p.y, 1e-7)), JSON.stringify(p)).toBe(true);
   }
-  const a = entityBBox(got!);
-  const b = entityBBox(want);
+  const a = entityBBox(got!, BLANK);
+  const b = entityBBox(want, BLANK);
   expect([a.minX, a.minY, a.maxX, a.maxY].every((v, i) => near(v, [b.minX, b.minY, b.maxX, b.maxY][i], 1e-7))).toBe(true);
 }
 
@@ -70,7 +71,7 @@ describe('a placed and clipped picture after save and reopen (billede-placering-
       const img = pictureOf(drawing(units))!;
       expect(img.position).toEqual({ x: 12.5, y: 0 });
       expect([img.width, img.height]).toEqual([30, 15]);
-      expect(entityBBox(img)).toMatchObject({ minX: 17.5, minY: 2.5, maxX: 32.5, maxY: 12.5 });
+      expect(entityBBox(img, BLANK)).toMatchObject({ minX: 17.5, minY: 2.5, maxX: 32.5, maxY: 12.5 });
     });
 
     it(`${units}: F2D keeps place, size and clip`, () => {
@@ -149,6 +150,6 @@ describe('a placed and clipped picture after save and reopen (billede-placering-
     expect(back.position).toEqual(clipped.position);
     expect(back.scale).toBe(clipped.scale);
     expect(back.clipPolygon).toEqual(clipped.clipPolygon);
-    expect(entityBBox(back)).toMatchObject({ minX: 6, minY: 6, maxX: 12, maxY: 10 });
+    expect(entityBBox(back, BLANK)).toMatchObject({ minX: 6, minY: 6, maxX: 12, maxY: 10 });
   });
 });
