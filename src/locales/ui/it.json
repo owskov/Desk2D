@@ -10947,8 +10947,8 @@
   "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "{v0} testi su layer di marcatura non vengono tagliati: CNC / CAM taglia solo linee. Trasformali in linee con TXTEXP oppure scrivili come testo da incisione (ENGRAVETEXT).",
   "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "Taglia 1 percorso kerf da CNC / CAM ({v0} {v1} di kerf) al posto del suo contorno. Il kerf impostato qui non viene aggiunto di nuovo.",
   "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Taglia {v2} percorsi kerf da CNC / CAM ({v0} {v1} di kerf) al posto dei loro contorni. Il kerf impostato qui non viene aggiunto di nuovo.",
-  "prompt.underlay.corner": "Fai clic dove va l’angolo di \"{t0}\" (OSNAP attivo) o digita x,y · Invio = centro della vista · Esc annulla:",
-  "prompt.underlay.width": "Trascina o digita la larghezza di \"{t0}\" <{v0}> · Invio la mantiene · Esc annulla:",
+  "prompt.underlay.corner": "Fai clic dove va l’angolo di \"{t0}\" (OSNAP attivo) o digita x,y · Enter = centro della vista · Esc annulla:",
+  "prompt.underlay.width": "Trascina o digita la larghezza di \"{t0}\" <{v0}> · Enter la mantiene · Esc annulla:",
   "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or click the corner.": "{cmd}: \"{input}\" non è un punto. Digita x,y (es. 100,50) o fai clic sull’angolo.",
-  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd}: \"{input}\" non è una larghezza. Digita un numero (es. 250) o premi Invio per mantenere {width}."
+  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd}: \"{input}\" non è una larghezza. Digita un numero (es. 250) o premi Enter per mantenere {width}."
 }

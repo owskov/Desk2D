@@ -1372,7 +1372,7 @@
         "STDPART / GEAR insère des boulons, écrous, rondelles, perçages et engrenages droits à développante paramétriques ISO/DIN.",
         "LANGUAGE change la langue de l'interface tout en gardant actives toutes les commandes CAD internationales.",
         "Une image insérée avec IMAGEATTACH est atténuée à l'écran pour que les lignes que vous dessinez dessus restent visibles. Pour voir une photo ou un logo à pleine intensité, comme à l'impression, sélectionnez-la et décochez Afficher comme calque sous-jacent dans Propriétés.",
-        "IMAGEATTACH (Insérer › Image) accroche l’image au curseur. Cliquez à l’emplacement du coin (OSNAP activé), puis faites glisser ou tapez la largeur ; Entrée garde la taille proposée. A = angle, S = échelle, R = +90°, Esc pour annuler. Les images choisies ou déposées ensemble sont placées l’une après l’autre. Sans souris, tapez x,y et une largeur, ou appuyez deux fois sur Entrée pour le milieu de la vue.",
+        "IMAGEATTACH (Insertion › Image) accroche l’image au curseur. Cliquez à l’emplacement du coin (OSNAP activé), puis faites glisser ou tapez la largeur ; Entrée garde la taille proposée. A = angle, S = échelle, R = +90°, Esc pour annuler. Les images choisies ou déposées ensemble sont placées l’une après l’autre. Sans souris, tapez x,y et une largeur, ou appuyez deux fois sur Entrée pour le milieu de la vue.",
         "PDFATTACH place la page PDF de la même façon : elle suit le curseur en taille réelle, vous cliquez sur le coin puis faites glisser ou tapez la largeur. Après Image Clip ou PDF Clip, les poignées et le cadre bleu suivent le bord découpé."
       ]
     },

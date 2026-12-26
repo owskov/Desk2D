@@ -10947,8 +10947,8 @@
   "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "{v0} textes sur des calques de marquage ne sont pas découpés : la CNC / CAM ne découpe que des lignes. Transformez-les en lignes avec TXTEXP ou écrivez-les en texte de gravure (ENGRAVETEXT).",
   "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "Découpe 1 trajectoire de saignée de CNC / CAM ({v0} {v1} de saignée) au lieu de son contour. La saignée réglée ici ne lui est pas ajoutée une seconde fois.",
   "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Découpe {v2} trajectoires de saignée de CNC / CAM ({v0} {v1} de saignée) au lieu de leurs contours. La saignée réglée ici ne leur est pas ajoutée une seconde fois.",
-  "prompt.underlay.corner": "Cliquez à l’emplacement du coin de \"{t0}\" (OSNAP activé) ou tapez x,y · Entrée = milieu de la vue · Esc pour annuler :",
-  "prompt.underlay.width": "Faites glisser ou tapez la largeur de \"{t0}\" <{v0}> · Entrée la garde · Esc pour annuler :",
+  "prompt.underlay.corner": "Cliquez à l’emplacement du coin de \"{t0}\" (OSNAP activé) ou tapez x,y · Enter = milieu de la vue · Esc pour annuler :",
+  "prompt.underlay.width": "Faites glisser ou tapez la largeur de \"{t0}\" <{v0}> · Enter la garde · Esc pour annuler :",
   "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or click the corner.": "{cmd} : \"{input}\" n’est pas un point. Tapez x,y (p. ex. 100,50) ou cliquez sur le coin.",
-  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd} : \"{input}\" n’est pas une largeur. Tapez un nombre (p. ex. 250) ou appuyez sur Entrée pour garder {width}."
+  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd} : \"{input}\" n’est pas une largeur. Tapez un nombre (p. ex. 250) ou appuyez sur Enter pour garder {width}."
 }
