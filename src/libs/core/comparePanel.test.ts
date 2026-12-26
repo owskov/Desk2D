@@ -31,7 +31,7 @@ describe('DWG Compare result: what changed (sammenlign-panel-01)', () => {
     expect(res.onlyInA.filter((e) => e.type === 'dimension')).toHaveLength(0);
     expect(res.onlyInB.filter((e) => e.type === 'dimension')).toHaveLength(0);
     // The value as the dimension shows it on the drawing (its style's decimals).
-    expect(texts(res)).toContain('dimension Value: 200.00 → 220.00');
+    expect(texts(res)).toContain('dimension Value: 200.00 → 220.00 mm');
   });
 
   it('circles by diameter, arcs by radius, texts with old and new text, in mm', () => {
@@ -47,7 +47,7 @@ describe('DWG Compare result: what changed (sammenlign-panel-01)', () => {
 
   it('read the other way round (this drawing is the newer one), the values still go older → newer', () => {
     const list = texts(compareDrawings(rev2(), rev1(), 1e-6, opts), true);
-    expect(list).toEqual(expect.arrayContaining(['dimension Value: 200.00 → 220.00', 'circle Diameter: Ø40 → Ø50 mm']));
+    expect(list).toEqual(expect.arrayContaining(['dimension Value: 200.00 → 220.00 mm', 'circle Diameter: Ø40 → Ø50 mm']));
   });
 
   it('two dimensions from the same point stay removed + added: a wrong pair is worse than none', () => {
@@ -77,7 +77,7 @@ describe('DWG Compare result: what changed (sammenlign-panel-01)', () => {
     expect(csv).toContain('Ø40 → Ø50 mm');
     expect(csv).toContain('Flyttet;Linje;;PART;220;0;;flyttet X 20 / Y 0');
     // Dimension rows carry the value, as the dimension shows it; never a bare "Dimension 0;0".
-    expect(rows.some((r) => r.startsWith('Ændret;Mål;;DIM;') && r.endsWith('200,00 → 220,00'))).toBe(true);
+    expect(rows.some((r) => r.startsWith('Ændret;Mål;;DIM;') && r.endsWith('200,00 → 220,00 mm'))).toBe(true);
   });
 
   it('CSV in Polish names the types and statuses in Polish', () => {

@@ -4,7 +4,7 @@ import { trUi, type AppLanguage } from '@core/i18n';
 /**
  * What changed on one object, read older → newer, in the drawing's unit and decimals (sammenlign-panel-01). The
  * result list and the CSV say the same thing: a circle by its diameter (Ø40 → Ø50 mm), an arc by its radius
- * (R15 → R20 mm), a line by its length, a dimension by the value it shows (200 → 220), a text by its old and new text.
+ * (R15 → R20 mm), a line by its length, a dimension by the value it shows (200 → 220 mm), a text by its old and new text.
  */
 export interface CompareChangeFormat {
   lang: AppLanguage;
@@ -49,7 +49,9 @@ export function compareChangeText(change: DwgCompareChangedPair, currentIsNewer:
     case 'dimension': {
       // The value as the dimension shows it, with the list's decimal mark (200.00 → 200,00 in a Danish list).
       const shown = (v: number | string) => (fmt.decimalMark === ',' ? String(v).replace(/(\d)\.(\d)/g, '$1,$2') : String(v));
-      return { label: tr('Value'), values: `${shown(before)} → ${shown(after)}` };
+      // A plain number is a length in the drawing's unit (200,00 → 220,00 mm); an angle or a text keeps its own sign.
+      const plain = (v: number | string) => typeof v === 'number' || /^-?\d+(?:\.\d+)?$/.test(v.trim());
+      return { label: tr('Value'), values: `${shown(before)} → ${shown(after)}${plain(before) && plain(after) ? unit : ''}` };
     }
     case 'text':
       return { label: tr('Text'), values: `${q(before)} → ${q(after)}` };

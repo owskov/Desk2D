@@ -11998,7 +11998,8 @@ body {
   display: flex; justify-content: space-between; align-items: center; gap: 6px;
   position: sticky; top: -10px; z-index: 2;
   margin: -10px -12px 4px; padding: 8px 12px 6px;
-  background: var(--bg-banner); border-bottom: 1px solid var(--border); border-radius: 8px 8px 0 0;
+  /* Solid, so the scrolled list never shows through the title (the card itself is slightly see-through). */
+  background: var(--bg-panel); border-bottom: 1px solid var(--border); border-radius: 8px 8px 0 0;
 }
 .compare-results-head > strong { margin-right: auto; }
 .compare-results-names { display: flex; flex-direction: column; gap: 2px; color: var(--text-muted); margin-bottom: 6px; }
@@ -12015,7 +12016,8 @@ body {
 .compare-change-group-head .muted, .compare-change-list .muted { color: var(--text-muted); }
 .compare-change-row {
   display: block; width: 100%; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 4px;
-  color: var(--text-main); font: inherit; padding: 2px 4px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  /* Wraps, so a long old → new text is read in full. */
+  color: var(--text-main); font: inherit; padding: 2px 4px; cursor: pointer; white-space: normal; overflow-wrap: anywhere;
 }
 .compare-change-row:hover, .compare-change-row:focus-visible { border-color: var(--border); background: var(--bg-hover, rgba(127, 127, 127, 0.12)); }
 .compare-change-row.active { border-color: #e879f9; font-weight: 600; }

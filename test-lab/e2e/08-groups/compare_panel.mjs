@@ -85,10 +85,17 @@ export default {
           const rows = await page.locator('.compare-change-row').allInnerTexts();
           const has = (re) => rows.some((r) => re.test(r));
           assert(!has(/Dimension[^·]*\(0, 0\)$/), `A dimension is still listed without its value: ${rows.join(' | ')}`);
-          for (const re of [/Changed: Dimension .*Value: 200\.00 → 220\.00/, /Changed: Circle \(100, 60\) · Diameter: Ø40 → Ø50 mm/,
+          for (const re of [/Changed: Dimension .*Value: 200\.00 → 220\.00 mm/, /Changed: Circle \(100, 60\) · Diameter: Ø40 → Ø50 mm/,
+            /Changed: Circle \(2100, 60\) · Diameter: Ø10 → Ø12 mm/,
             /Changed: Arc \(40, 90\) · Radius: R15 → R20 mm/, /Text: “FLANGE PLATE REV 1 STEEL S235 t=8” → “FLANGE PLATE REV 2 STEEL S355 t=8”/]) {
             assert(has(re), `List is missing ${re}: ${rows.join(' | ')}`);
           }
+          // Every row is read in full: a long old → new text wraps instead of ending in "…".
+          const cut = await page.locator('.compare-change-row').evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent));
+          assert(cut.length === 0, `Rows are cut off: ${cut.join(' | ')}`);
+          // The title is solid, so the scrolled list never shows through it.
+          const headBg = await page.locator('.compare-results-head').evaluate((el) => getComputedStyle(el).backgroundColor);
+          assert(!/rgba\(.*,\s*0?\.\d+\)$/.test(headBg), `The title is see-through: ${headBg}`);
           // A click on the dimension row zooms to it.
           const before = (await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary())).camera;
           await page.locator('.compare-change-row', { hasText: /Dimension/ }).click();
@@ -114,7 +121,7 @@ export default {
           const csv = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
           const lines = csv.split(/\r?\n/);
           assert(lines[0] === 'Status;Type;Blok / tekst;Lag;X;Y;Handle;Detaljer', `CSV header is not Danish with ';': ${lines[0]}`);
-          for (const want of ['Ændret;Mål;;DIM;0;0;;Værdi: 200,00 → 220,00', 'Ændret;Cirkel;;PART;100;60;;Diameter: Ø40 → Ø50 mm', 'Flyttet;Linje;;PART;220;0;;flyttet X 20 / Y 0']) {
+          for (const want of ['Ændret;Mål;;DIM;0;0;;Værdi: 200,00 → 220,00 mm', 'Ændret;Cirkel;;PART;100;60;;Diameter: Ø40 → Ø50 mm', 'Flyttet;Linje;;PART;220;0;;flyttet X 20 / Y 0']) {
             assert(lines.includes(want), `CSV is missing "${want}": ${lines.slice(0, 10).join(' | ')}`);
           }
           assert(!/\b(REMOVED|ADDED|MOVED|CHANGED|UNCHANGED|only in)\b/.test(csv), 'CSV still has English words');
@@ -142,8 +149,17 @@ export default {
           await page.getByTestId('compare-save-clouds-btn').click();
           await page.waitForFunction(() => /already saved/.test(document.querySelector('[data-testid="compare-clouds-saved"]')?.textContent ?? ''), null, { timeout: 3000 });
           assert(clouds(await state()) === 5, 'A second click added the clouds again');
+          // The note follows a language switch.
+          await page.getByTestId('lang-toggle-btn').click();
+          await page.getByTestId('lang-opt-da').click();
+          await page.waitForFunction(() => /Skyerne er allerede gemt i tegningen/.test(document.querySelector('[data-testid="compare-clouds-saved"]')?.textContent ?? ''), null, { timeout: 5000 });
+          await page.getByTestId('lang-toggle-btn').click();
+          await page.getByTestId('lang-opt-en').click();
+          await page.waitForFunction(() => document.documentElement.lang === 'en', null, { timeout: 5000 });
           await page.keyboard.press('Control+z');
           await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCountsByLayer?.REVISION_CLOUDS ?? 0) === 0, null, { timeout: 3000 });
+          // Once Ctrl+Z took the clouds out, the panel no longer says they are saved.
+          await page.getByTestId('compare-clouds-saved').waitFor({ state: 'detached', timeout: 3000 });
           const undone = await state();
           const total = (s) => Object.values(s.entityCountsByLayer ?? {}).reduce((a, b) => a + b, 0);
           assert(total(undone) === total(before), `One Ctrl+Z did not restore the drawing (${total(before)} → ${total(undone)})`);

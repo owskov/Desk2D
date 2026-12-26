@@ -330,12 +330,22 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
   // so the list never shows "X -0".
   const precision = Math.max(0, Math.min(8, Math.round(doc.settings.precision ?? 2)));
   // Save the clouds shown as real revision clouds on their own layer (sammenlign-panel-01): one Ctrl+Z removes them.
-  const [cloudNote, setCloudNote] = useState<string | null>(null);
+  // The note is kept as data and worded at render time, so it follows a language switch; it goes away once Ctrl+Z
+  // has taken the clouds out of the drawing again.
+  const [cloudNote, setCloudNote] = useState<{ added: number } | null>(null);
   useEffect(() => setCloudNote(null), [session.raw, session.filter]);
+  const cloudsInDrawing = useMemo(
+    () => cloudNote !== null && addRevisionClouds(doc, shown.revClouds).added === 0,
+    [cloudNote, doc, shown.revClouds],
+  );
+  const cloudNoteText = !cloudNote || !cloudsInDrawing ? null
+    : cloudNote.added === 0 ? tr("The clouds are already saved in the drawing.")
+    : cloudNote.added === 1 ? trFmt('1 cloud saved on layer {v0}. Ctrl+Z removes it.', { v0: REVISION_CLOUD_LAYER }, lang)
+    : trFmt('{v0} clouds saved on layer {v1}. Ctrl+Z removes them.', { v0: cloudNote.added, v1: REVISION_CLOUD_LAYER }, lang);
   const saveClouds = () => {
     const clouds = shown.revClouds;
     if (addRevisionClouds(doc, clouds).added === 0) {
-      setCloudNote(tr("The clouds are already saved in the drawing."));
+      setCloudNote({ added: 0 });
       return;
     }
     let added = 0;
@@ -346,15 +356,14 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
     }, true, {
       onOutcome: (applied) => {
         if (!applied || added === 0) return;
-        setCloudNote(added === 1
-          ? trFmt('1 cloud saved on layer {v0}. Ctrl+Z removes it.', { v0: REVISION_CLOUD_LAYER }, lang)
-          : trFmt('{v0} clouds saved on layer {v1}. Ctrl+Z removes them.', { v0: added, v1: REVISION_CLOUD_LAYER }, lang));
+        setCloudNote({ added });
         onLog([`DWGCOMPARE: Saved ${added} revision cloud(s) on layer ${REVISION_CLOUD_LAYER}. Ctrl+Z removes them.`]);
       },
     });
   };
   const localeTag = tr("en-US");
-  const number = (v: number) => (Number(v.toFixed(precision)) + 0).toLocaleString(localeTag, { maximumFractionDigits: precision });
+  const number = (v: number) => (Number(v.toFixed(precision)) + 0).toLocaleString(localeTag, { maximumFractionDigits: precision, useGrouping: false });
+  // No thousands separator: "(2,100, 60)" would read as three numbers.
   let decimalMark: ',' | '.' = '.';
   try { decimalMark = (1.5).toLocaleString(localeTag).includes(',') ? ',' : '.'; } catch { /* keep '.' */ }
   const changeFormat = { lang, units: doc.settings.units, precision, decimalMark } as const;
@@ -562,7 +571,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
         </button>
         <button type="button" className="mini-btn" onClick={onReopenCompare}>{tr("Compare again…")}</button>
       </div>
-      {cloudNote && <p className="prop-hint" role="status" data-testid="compare-clouds-saved">{cloudNote}</p>}
+      {cloudNoteText && <p className="prop-hint" role="status" data-testid="compare-clouds-saved">{cloudNoteText}</p>}
       {totalChanges > 0 && (
         <details className="compare-change-list" data-testid="compare-change-list" open>
           <summary>{trFmt('List of changes ({v0})', { v0: totalChanges }, lang)}</summary>
