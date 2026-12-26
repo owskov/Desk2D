@@ -94,6 +94,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **CI and release smoke checks no longer count as users.** GitHub workflow steps that launch Desk2D or run launcher and browser checks now set `DESK2D_NO_TELEMETRY=1`, guarded by a static workflow check in `npm run release:check`; real user builds and reporting are unchanged.
 - **The installed desktop app now asks before closing with unsaved work.** Closing the window via X, Alt+F4, or "Close all windows" with unsaved drawings, an open Block Editor (`BEDIT`), or a running script now shows one Desk2D confirmation dialog listing the affected drawings with **Save** (**Save All** for multiple tabs), **Close without saving**, and **Stay** (`Esc` stays). If nothing is unsaved, the window closes immediately. The prompt appears every time (including after **Stay** and in the Microsoft Store edition when an update is ready), keeps the app open with all work intact if saving is cancelled or fails, never starts an install-on-exit update before the prompt is answered, and includes an unresponsive-page watchdog so a frozen page can never trap the window. Recovery copies are also flushed immediately when the window loses focus, is hidden, or when closing is requested. The browser edition keeps the browser's own unload prompt unchanged.
 - When AI copies objects or creates a block, copied dimensions and hatches now follow the copied shapes. The copies also get their own groups.
 
