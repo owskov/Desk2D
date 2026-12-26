@@ -88,7 +88,8 @@
         "Importez des illustrations Adobe Illustrator (.ai) via Insertion → Import AI (AIIMPORT) ou par glisser-déposer.",
         "Sous Windows, Ctrl+S peut enregistrer sur place un fichier DXF, DWG R2000 ou F2D vérifié. Si une conversion risque de supprimer des données, utilisez un nouveau nom. Ctrl+Shift+S ouvre Enregistrer sous. Fichier → Restaurer une version précédente ouvre une sauvegarde locale dans un nouvel onglet. Les anciennes copies sont purgées lors de l'enregistrement après 30 jours ou au-delà de la limite de stockage (4 Gio par défaut). Conservez des sauvegardes indépendantes.",
         "Pour les fichiers DXF contenant des tableaux ou des lignes de repère, Enregistrer peut préserver les enregistrements d'origine intacts pendant que vous modifiez une géométrie simple dans l'Espace objet. Si une modification ne peut pas être vérifiée, l'original reste intact. Choisissez Enregistrer sous pour créer une copie distincte.",
-        "Appuyez sur Ctrl+S (ou Enregistrer) pour enregistrer dans le format actif du dessin, ou utilisez DWGOUT, DXFOUT, SVGOUT, PNG et PLOT pour des exports explicites."
+        "Appuyez sur Ctrl+S (ou Enregistrer) pour enregistrer dans le format actif du dessin, ou utilisez DWGOUT, DXFOUT, SVGOUT, PNG et PLOT pour des exports explicites.",
+        "Dans la version navigateur, Fichier › Dessins récents et la carte d’accueil listent les dessins que vous avez ouverts ou enregistrés, du plus récent au plus ancien. Dans Edge et Chrome, un clic ouvre le fichier lui-même ; sinon Desk2D ouvre la copie locale qu’il conserve dans ce navigateur et le signale. Si un fichier a été déplacé ou supprimé, vous choisissez entre la copie locale et Ouvrir des fichiers…. Vos propres gabarits apparaissent sous Nouveau depuis un gabarit › Mes gabarits. × retire une ligne et Vider la liste supprime la liste et ses copies locales. Rien n’est envoyé. Dès que la liste contient un dessin ou un gabarit, Bon retour remplace la Configuration rapide aux démarrages suivants ; Configuration rapide… ouvre les réglages."
       ],
       "tips": [
         "Les enregistrements DWG utilisent le format R2000. Dans l'application de bureau Windows, Enregistrer sous peut générer une copie 2018 vérifiée à l'aide d'une console CAD Core installée (accoreconsole.exe). Conservez le fichier .f2d pour garder toutes les données Desk2D modifiables.",
@@ -1537,7 +1538,7 @@
         "Sélections : (ssget) ou (ssget \"I\") = objets sélectionnés avant le lancement de la commande ; (ssget \"X\" '((0 . \"CIRCLE\"))) = tous les cercles ; (sslength ss), (ssname ss 0).",
         "Lire et créer des objets : (entget e) renvoie une liste de paires (code . valeur) ; (entmake (list '(0 . \"TEXT\") …)) crée une entité sur le calque courant.",
         "Nouvelle commande : (defun c:HULLER () … (princ)) — tapez ensuite HULLER dans la ligne de commande.",
-        "Avec les fonctionnalités en aperçu activées, cochez « Charger dans chaque dessin » après avoir exécuté un fichier pour conserver ses commandes dans les nouveaux dessins et à la session suivante."
+        "Après avoir exécuté un fichier, cochez « Charger dans chaque dessin » pour conserver ses commandes dans les nouveaux dessins et à la session suivante."
       ],
       "tips": [
         "Exemple – numéroter les cercles sélectionnés : (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",

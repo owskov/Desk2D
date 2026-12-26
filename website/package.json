@@ -21,7 +21,8 @@
     "test:dl": "node tools/test-dl-fn.mjs",
     "test:feedback": "node tools/test-feedback-fn.mjs",
     "test:go": "node tools/test-go-fn.mjs",
-    "test:track": "node tools/test-track-fn.mjs",
+    "test:track": "node tools/test-track-fn.mjs && node tools/test-site-count.mjs",
+    "test:count": "node tools/test-site-count.mjs",
     "test:v": "node tools/test-v-fn.mjs",
     "check:videos": "node tools/check-videos.mjs",
     "verify:live": "node tools/verify-live-deploy.mjs"

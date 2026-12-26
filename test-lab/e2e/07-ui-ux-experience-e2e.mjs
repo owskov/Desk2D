@@ -2966,16 +2966,12 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       return notes.join('; ');
     });
 
-    // 7.33 Insert -> Find Blocks (FINDBLOCKS, Preview): the Ribbon button has an accessible name, the name step's
+    // 7.33 Insert -> Find Blocks (FINDBLOCKS, standard with Preview off): the Ribbon button has an accessible name, the name step's
     // prompt and option chips fit and pass AA contrast in both themes at 1280 and 1920 px, the 0-found message is
     // readable, and Escape leaves every step without touching the drawing.
     await runner.test('7.33 Find Blocks: Ribbon name, prompt + chips fit and AA contrast (dark/light, 1280/1920), 0-found message, Escape without change', async () => {
       const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
       try {
-        await page.locator('[data-testid="ribbon-settings"]').click();
-        await page.getByTestId('settings-preview-features-toggle').check();
-        await page.locator('.modal-footer .btn-primary').click();
-        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         // A blank drawing: the start drawing is a 9 m floor plan drawn in millimetres, where the 70 × 40 window
         // below is smaller than the pick aperture at the opening view, so ZOOM W refuses it and the pick hits a wall.
         await page.locator('[data-testid="ribbon-new"]').click();

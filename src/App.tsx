@@ -5,6 +5,9 @@ import { DrawingVersions } from './components/DrawingVersions';
 import { openedDxfVersion, verifyDrawingSave } from '@export/verifyDrawingSave';
 import { hasComplexDxf, preserveComplexDxf, rememberComplexDxf } from '@dxf/preserveComplexDxf';
 import { QuickSetup } from './components/QuickSetup';
+import { MyTemplatesList, RecentDrawingsList, recentTimeText } from './components/RecentDrawings';
+import { clearRecentDrawings, copyFileOf, readRecent, recentDrawingsAvailable, recentKindOf, rememberRecentDrawing,
+  removeRecentDrawing, subscribeRecentDrawings, COPY_MAX_BYTES, type RecentEntry } from '@core/recentDrawings';
 import { RecoveryCard, RecoveryPanel, type RecoveryStatus } from './components/RecoveryPanel';
 import { bundleWithout, drawingInfo, drawingsOfRaw, drawingsWithout, labelFor, recoveryRows, recoverySlotVersion, restoredDrawingNames, type RecoveryRow, type RecoveryRowCache } from '@core/recoveryDrawings';
 import { deleteRecoveryCopy, listRecoveryCopies, markInstanceAutosaveCleared, rewriteRecoveryCopy, writeRecoveryCopy, type AutosaveLabel } from '@core/instanceAutosave';
@@ -691,7 +694,12 @@ interface PendingDownload {
   writeSeq: number;
   progress?: Parameters<typeof progress>[0];
 }
+/** The files Open… offers in the browser's own dialog (the same as the classic file input below). */
+const OPEN_FILE_EXTENSIONS = ['.dwg', '.dxf', '.pdf', '.ai', '.svg', '.dwt', '.f2dt', '.f2d', '.json', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'];
+
 interface DownloadToVerify {
+  /** seneste-filer-web: a file of this name was downloaded before, so the browser may number this one. */
+  numbered?: string;
   saves: DrawingSave[];
   docs: Array<[string, CadDocument]>;
   progress?: Parameters<typeof progress>[0];
@@ -1607,6 +1615,9 @@ export const App: React.FC = () => {
     () => defaults.hideWelcome ? null : {draft: defaults, manual: false},
   );
   const setup = welcome?.draft;
+  // seneste-filer-web: Quick setup was answered in an earlier session, so this start is day 2 or later (Welcome back).
+  // The desktop app keeps its start as before.
+  const [returningStart] = useState(() => defaults.configured && !getTauriInvoke());
   const [startupReady, setStartupReady] = useState(() => !getTauriInvoke() && !('launchQueue' in window));
   const [tabs, setTabsState] = useState<DocTabState[]>(() => {
     const start = createStartupDocument(
@@ -2298,6 +2309,21 @@ export const App: React.FC = () => {
   const runCommandByNameRef = useRef<((name: string, fromCli?: boolean) => void) | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const templateInputRef = useRef<HTMLInputElement>(null);
+  // seneste-filer-web: Recent Drawings, kept only in this browser (see recentDrawings.ts). Empty in the desktop app.
+  const [recentEntries, setRecentEntries] = useState<RecentEntry[]>([]);
+  useEffect(() => subscribeRecentDrawings(setRecentEntries), []);
+  const recentEntriesRef = useRef(recentEntries);
+  recentEntriesRef.current = recentEntries;
+  /** How a file being opened was found: its handle from the browser, or the Recent Drawings line it came from. */
+  const recentOpenRef = useRef(new WeakMap<File, { handle?: FileSystemFileHandle; entry?: RecentEntry; copy?: boolean }>());
+  /** The last plain browser download of each tab (name and edit revision): Ctrl+S of the same drawing downloads nothing. */
+  const downloadedRef = useRef(new Map<string, { name: string; rev: number }>());
+  /** File names already downloaded in this browser: the browser numbers the next one. */
+  const downloadedNamesRef = useRef(new Set<string>());
+  const [recentProblem, setRecentProblem] = useState<{ entry: RecentEntry; kind: 'missing' | 'denied' } | null>(null);
+  const [recentNewer, setRecentNewer] = useState<{ entry: RecentEntry; name: string; fileTime: number } | null>(null);
+  const rememberOpenedRef = useRef<(file: File, origin: SaveOrigin | undefined, hash: string | null) => void>(() => {});
+  const openFilesDialogRef = useRef<() => void>(() => fileInputRef.current?.click());
   const imageInputRef = useRef<HTMLInputElement>(null);
   const pdfImportInputRef = useRef<HTMLInputElement>(null);
   const pdfAttachInputRef = useRef<HTMLInputElement>(null);
@@ -5539,7 +5565,9 @@ export const App: React.FC = () => {
     const message = downloadText('Check that “{name}” finished downloading and is in your folder before closing.', name, uiLang);
     if (!closing && !rename) {
       // Every browser download says where the file went (bank-f-044-01 User Test r1).
-      const where = browserDownloadNote(name, uiLang, typeof (window as { showSaveFilePicker?: unknown }).showSaveFilePicker === 'function') + ' ';
+      const where = (verify?.numbered
+        ? formatUi(tUi('save.browserDownloadsNumbered', uiLang), { file: name, numbered: verify.numbered })
+        : browserDownloadNote(name, uiLang, typeof (window as { showSaveFilePicker?: unknown }).showSaveFilePicker === 'function')) + ' ';
       const notice = verify?.notice ?? (verify
         ? where + downloadText('Has “{name}” finished downloading? Click Download verified to remove the * from the tab.', name, uiLang)
         : message + (trBi(" Recovery is retained.", " Gendannelseskopien bevares.", uiLang)));
@@ -5830,6 +5858,20 @@ export const App: React.FC = () => {
       const saveFormat = forceFormat ?? resolveDrawingFileFormat(target.sourceFileName, defaultDrawingFormat);
       const savedName = target.sourceFileName?.toLowerCase().endsWith('.' + saveFormat)
         ? target.sourceFileName : formatDrawingFileName(targetDoc.name, saveFormat);
+      // seneste-filer-web: a browser without a Save dialog only downloads. The same drawing, unchanged since its last
+      // download under this name, is not downloaded again (the browser would add a numbered copy).
+      const plainDownload = !getTauriInvoke() && typeof (window as { showSaveFilePicker?: unknown }).showSaveFilePicker !== 'function';
+      const wholeTab = !forceFormat && !overrideDoc && !keepDirty && !snapshotBedit?.dirty;
+      const lastDownload = downloadedRef.current.get(target.tabId);
+      if (plainDownload && wholeTab && !closing && lastDownload?.name === savedName && lastDownload.rev === target.editRevision) {
+        const message = trFmt('No changes since “{name}” was downloaded, so it was not downloaded again. Use Save As for another copy.', { name: savedName }, uiLang);
+        setFileNotice(message);
+        appendLogs([message]);
+        return false;
+      }
+      const numbered = plainDownload && (downloadedNamesRef.current.has(savedName) ||
+        recentEntriesRef.current.some((e) => e.how === 'downloaded' && e.name === savedName))
+        ? savedName.replace(/(\.[^.]+)$/, ' (1)$1') : undefined;
       if (target.saveOrigin?.destination?.key && !forceFormat && !overrideDoc) {
         setCheckingSave(true);
         setFileNotice(uiLang === 'da' ? 'Kontrollerer og gemmer ' + savedName + '…' : 'Checking and saving ' + savedName + '…');
@@ -5977,7 +6019,12 @@ export const App: React.FC = () => {
       // the old fingerprint is dropped, so a same-name file in another folder never switches to this tab.
       const contentHash = lossless && (saveRes.via === 'browser' || (intoBoundFile && confirmedName === savedName))
         ? await fileFingerprint(blobToSave) : null;
+      if (saveRes.via === 'browser') {
+        downloadedNamesRef.current.add(savedName);
+        if (wholeTab) downloadedRef.current.set(target.tabId, { name: savedName, rev: target.editRevision });
+      }
       const confirmed = saveRes.via !== 'browser' || (lossless && await checkDownload(savedName, closing, false, {
+        numbered,
         saves: [{ snapshot: target, fileName: confirmedName, confirmed: true, lossless, contentHash }],
         docs: [[target.tabId, targetDoc]],
         progress: target.dirty ? (target.example ? 'exercise' : 'result') : undefined,
@@ -6356,7 +6403,7 @@ export const App: React.FC = () => {
     tabId: string; notice: string; before: LayoutConfig; after: LayoutConfig;
   } | null>(null);
   const handleExportPdf = useCallback(
-    (layout: LayoutConfig, overrideDoc?: CadDocument, plotArea?: PlotAreaChoice, update?: LayoutConfig) => {
+    (layout: LayoutConfig, overrideDoc?: CadDocument, plotArea?: PlotAreaChoice, update?: LayoutConfig, sheetName?: string) => {
       // Unified with PUBLISH: full v3 entities (GD&T, Regions, Gradients, ArcText, XREFs), MVIEW, paperEntities, FIELD & .ctb!
       const targetDoc = isCadDoc(overrideDoc) ? overrideDoc : exportableDoc;
       // Objects only on Plot-off (DEFPOINTS), hidden or frozen layers: say why and what to do instead of an empty sheet.
@@ -6369,7 +6416,7 @@ export const App: React.FC = () => {
       }
       let pdfBytes: ReturnType<typeof exportDocumentToPdf>;
       try {
-        pdfBytes = exportDocumentToPdf(targetDoc, layout, { lang: uiLang, plotArea });
+        pdfBytes = exportDocumentToPdf(targetDoc, layout, { lang: uiLang, plotArea, sheetName });
       } catch (err) {
         notePdfExportOutcome('failed');
         throw err;
@@ -6402,8 +6449,8 @@ export const App: React.FC = () => {
   );
   // bank-f-054 rest: Plot / PDF after NEST asks like Export DXF (a PDF can go to a laser too).
   const handleExportPdfWithNestChoice = useCallback(
-    (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig) =>
-      void exportWithNestChoice('pdf', (sheets) => handleExportPdf(layout, sheets, plotArea, update), undefined, nestChoice),
+    (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig, sheetName?: string) =>
+      void exportWithNestChoice('pdf', (sheets) => handleExportPdf(layout, sheets, plotArea, update, sheetName), undefined, nestChoice),
     [exportWithNestChoice, handleExportPdf],
   );
 
@@ -8437,6 +8484,7 @@ export const App: React.FC = () => {
       if (ids.length === 0) return undefined;
       return {
         label: trUi('Move to current layer', uiLang),
+        labelForLang: (lang) => trUi('Move to current layer', lang),
         tone: 'primary',
         testId: 'outcome-dim-layer-move-btn',
         onClick: () => {
@@ -9011,7 +9059,7 @@ export const App: React.FC = () => {
       }
       else if (action === 'undo') handleUndo();
       else if (action === 'redo') handleRedo();
-      else if (action === 'open') fileInputRef.current?.click();
+      else if (action === 'open') openFilesDialogRef.current();
       else if (action === 'placeWireTable') {
         // Wire list -> canvas placement with a table ghost + OSNAP (never dumped at the view centre)
         setSelectedIds(new Set());
@@ -11099,6 +11147,7 @@ export const App: React.FC = () => {
           publishOutcome({ cmd: 'NEW', summary: tplNotice, tone: 'info', tabId: createdTabId }, opened);
         }
         recordUsageFileOpen(lower);
+        if (!nativeDxf) rememberOpenedRef.current(file as File, origin, openedHash);
         // Wire connections the other program broke are released, never redrawn (ledning-dwg-forbindelse-01).
         const releasedWires = releasedWireConnections(opened);
         const releasedNote = releasedWires
@@ -11906,6 +11955,100 @@ export const App: React.FC = () => {
   // Native PWA File Handling API (`launchQueue`) startup file open (`.dwg` / `.dxf` / `.f2d`)
   const loadImportedFileRef = useRef(loadImportedFile);
   loadImportedFileRef.current = loadImportedFile;
+
+  // ---- seneste-filer-web: Recent Drawings (browser edition) --------------------------------------------------------
+  const recentDrawingsOnly = useMemo(() => recentEntries.filter((e) => e.kind === 'drawing'), [recentEntries]);
+  const recentTemplates = useMemo(() => recentEntries.filter((e) => e.kind === 'template'), [recentEntries]);
+  rememberOpenedRef.current = (file, origin, hash) => {
+    if (!recentDrawingsAvailable() || !recentKindOf(file.name)) return;
+    const via = recentOpenRef.current.get(file);
+    void (async () => {
+      let handle = via?.handle;
+      if (!handle && origin?.handle) {
+        const dropped = await origin.handle.catch(() => null);
+        if (dropped?.kind === 'file') handle = dropped as FileSystemFileHandle;
+      }
+      const small = file.size <= COPY_MAX_BYTES;
+      // A file read from disk is copied, so the copy stays when the file is moved or changed.
+      const bytes = small && !via?.copy ? new Blob([await file.arrayBuffer()]) : undefined;
+      const result = await rememberRecentDrawing({
+        name: file.name,
+        how: via?.entry && !via.copy ? via.entry.how : 'opened',
+        handle,
+        bytes,
+        hash: hash ?? (small ? await fileFingerprint(file) : null),
+        fileTime: file.lastModified,
+        fromEntry: via?.copy ? via.entry?.id : undefined,
+      });
+      if (result.newer) setRecentNewer({ entry: result.newer, name: file.name, fileTime: file.lastModified });
+    })().catch(() => undefined);
+  };
+
+  /** Open… : the browser's own dialog where there is one (Edge, Chrome), so Recent Drawings can open the file itself. */
+  openFilesDialogRef.current = () => {
+    const pick = (window as { showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]> }).showOpenFilePicker;
+    if (getTauriInvoke() || typeof pick !== 'function') {
+      fileInputRef.current?.click();
+      return;
+    }
+    void (async () => {
+      let handles: FileSystemFileHandle[];
+      try {
+        handles = await pick.call(window, {
+          multiple: true,
+          types: [{ description: trUi('Drawings and pictures', uiLang), accept: { 'application/octet-stream': OPEN_FILE_EXTENSIONS } }],
+        });
+      } catch (error) {
+        // Cancelled by the user: nothing to do. Refused by a policy, a tool or an older browser: the classic dialog.
+        if ((error as Error)?.name === 'AbortError' && !/intercept/i.test(String((error as Error)?.message))) return;
+        fileInputRef.current?.click();
+        return;
+      }
+      const files: File[] = [];
+      for (const handle of handles) {
+        try {
+          const file = await handle.getFile();
+          recentOpenRef.current.set(file, { handle });
+          files.push(file);
+        } catch { /* a file that went away between choosing and reading is left out */ }
+      }
+      if (!files.length) return;
+      startNewOpenRef.current();
+      await openFilesTogether(files, (f) => f.name, (f) => f, (f, pictures) => loadImportedFileRef.current(f, undefined, false, pictures), sameDroppedFile);
+    })();
+  };
+
+  const openRecentFile = useCallback(async (file: File, entry: RecentEntry, copy: boolean, forceNew = false) => {
+    recentOpenRef.current.set(file, { handle: copy ? undefined : entry.handle, entry, copy });
+    setRecentProblem(null);
+    setRecentNewer(null);
+    markDirectFile();
+    startNewOpenRef.current();
+    const before = new Set(tabsRef.current.map((t) => t.tabId));
+    await loadImportedFileRef.current(file, undefined, forceNew);
+    // The new tab reaches tabsRef with the next render.
+    let created: DocTabState | undefined;
+    for (let frame = 0; frame < 12 && !created; frame++) {
+      created = tabsRef.current.find((t) => !before.has(t.tabId) && t.sourceFileName === file.name);
+      if (!created) await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+    if (!created || entry.kind !== 'drawing') return;
+    if (copy) {
+      // A copy of a download is the downloaded file: Ctrl+S without changes downloads nothing again.
+      if (entry.how === 'downloaded') downloadedRef.current.set(created.tabId, { name: file.name, rev: created.editRevision });
+      setFileNotice(trFmt('Opened the local copy of “{name}” kept in this browser (saved {time}). The file itself was not opened.',
+        { name: file.name, time: recentTimeText(entry.copyAt ?? entry.at, uiLang, Date.now(), true) }, uiLang));
+    }
+  }, [markDirectFile, uiLang]);
+
+  /** One click on a Recent Drawings line: the file itself, else the local copy; a moved file asks first. */
+  const openRecent = useCallback(async (entry: RecentEntry) => {
+    const read = await readRecent(entry);
+    if (read.kind === 'file') return openRecentFile(read.file, entry, false);
+    if (read.kind === 'copy') return openRecentFile(read.file, entry, true);
+    markDirectFile();
+    setRecentProblem({ entry, kind: read.kind });
+  }, [openRecentFile, markDirectFile]);
   useEffect(() => {
     const win = window as unknown as {
       launchQueue?: { setConsumer: (fn: (params: { files?: Array<{ getFile: () => Promise<File> }> }) => void) => void };
@@ -12524,7 +12667,7 @@ export const App: React.FC = () => {
           }
           return;
         }
-        if (k === 'o') { e.preventDefault(); fileInputRef.current?.click(); return; }
+        if (k === 'o') { e.preventDefault(); openFilesDialogRef.current(); return; }
         if (k === 'p') { e.preventDefault(); openModal('plot'); return; }
         if (k === 'f' && !blockedByInput) { e.preventDefault(); openModal('find'); return; }
         // QuickCalc puts the keyboard in its own field when it opens and keeps what is typed there, so Ctrl+1 works
@@ -13213,6 +13356,29 @@ export const App: React.FC = () => {
             });
           }}
           recovery={recoveryInWelcome ? recoveryPanel() : undefined}
+          // Welcome back only when there is something to continue; otherwise Quick setup returns as before.
+          returning={returningStart && (recentDrawingsOnly.length > 0 || recentTemplates.length > 0)}
+          onShowSetup={() => setWelcome({ draft: defaults, manual: true })}
+          recent={recentDrawingsOnly.length ? (
+            <RecentDrawingsList place="welcome" entries={recentDrawingsOnly} lang={uiLang} max={5}
+              onOpen={(entry) => void openRecent(entry)}
+              onRemove={(entry) => void removeRecentDrawing(entry.id)}
+              onClear={() => void clearRecentDrawings()} />
+          ) : undefined}
+          myTemplates={!welcome.manual && recentTemplates.length ? (
+            <div className="quick-template-group" data-testid="welcome-my-templates">
+              <div className="quick-template-group-label">{trUi('My Templates', uiLang)}</div>
+              <div className="quick-template-chips">
+                {recentTemplates.map((entry) => (
+                  <button key={entry.id} type="button" className="quick-template-chip" data-testid="welcome-my-template"
+                    title={entry.name} onClick={() => void openRecent(entry)}>
+                    <span className="quick-template-chip-label">{entry.name}</span>
+                    <span className="quick-template-chip-desc">{recentTimeText(entry.at, uiLang)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : undefined}
           onSkip={() => {
             progress('setup_skip');
             laterRecovery();
@@ -13543,7 +13709,18 @@ export const App: React.FC = () => {
         onNewFromTemplate={handleNewFromTemplate}
         onOpenTemplateFile={() => templateInputRef.current?.click()}
         onLoadSample={(which) => handleNewFromTemplate(which)}
-        onOpenFile={() => fileInputRef.current?.click()}
+        onOpenFile={() => openFilesDialogRef.current()}
+        fileMenuRecent={recentDrawingsOnly.length ? (close) => (
+          <RecentDrawingsList place="menu" entries={recentDrawingsOnly} lang={uiLang} max={8}
+            onOpen={(entry) => { close(); void openRecent(entry); }}
+            onRemove={(entry) => void removeRecentDrawing(entry.id)}
+            onClear={() => void clearRecentDrawings()} />
+        ) : undefined}
+        fileMenuMyTemplates={recentTemplates.length ? (close) => (
+          <MyTemplatesList entries={recentTemplates} lang={uiLang}
+            onOpen={(entry) => { close(); void openRecent(entry); }}
+            onRemove={(entry) => void removeRecentDrawing(entry.id)} />
+        ) : undefined}
         onSaveProject={() => handleSaveProject(undefined, false, undefined, undefined, false, true)}
         onOpenSaveAs={() => handleOpenSaveAs(safeIdx)}
         onSaveAll={() => {
@@ -14386,7 +14563,7 @@ export const App: React.FC = () => {
             onSwitchSpace={switchSpace}
             blockEditor={Boolean(currentTab.beditSession)}
             onRunHostAction={(action) => {
-              if (action === 'open') fileInputRef.current?.click();
+              if (action === 'open') openFilesDialogRef.current();
               if (action === 'layers') openLayersPanel();
               if (action === 'dxf') handleExportDxf();
               if (action === 'plot') {
@@ -14598,13 +14775,13 @@ export const App: React.FC = () => {
               setFileNotice(cur => (cur && cur === closedNote ? null : cur));
               if (fromCard) cliInputRef.current?.focus({ preventScroll: true });
             }}
-            openAnother={() => fileInputRef.current?.click()}
+            openAnother={() => openFilesDialogRef.current()}
             report={reportFailures} />;
         })()}
-        notice={(importProgress || fileNotice || (errorReportOffer && dialog !== 'feedback')) && (
+        notice={(importProgress || fileNotice || recentProblem || recentNewer || (errorReportOffer && dialog !== 'feedback')) && (
           <>
             {importProgress && <ImportProgress progress={importProgress} da={uiLang === 'da'}/>}
-            {(fileNotice || (errorReportOffer && dialog !== 'feedback')) && (
+            {(fileNotice || recentProblem || recentNewer || (errorReportOffer && dialog !== 'feedback')) && (
               <div className="cli-notices">
                 {errorReportOffer && dialog !== 'feedback' && (
                   <div
@@ -14648,6 +14825,53 @@ export const App: React.FC = () => {
                         {trUi("Don't ask again", uiLang)}
                       </button>
                     </div>
+                  </div>
+                )}
+                {recentProblem && (
+                  <div className="sw-update-banner" role="alert" data-testid="recent-problem"
+                    onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setRecentProblem(null); } }}>
+                    <span className="sw-update-banner__text">
+                      {trFmt(recentProblem.kind === 'denied'
+                        ? 'The browser did not allow Desk2D to read “{name}”.'
+                        : '“{name}” was moved or deleted, so Desk2D cannot open it.', { name: recentProblem.entry.name }, uiLang)}
+                    </span>
+                    {recentProblem.kind === 'denied' && (
+                      <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="recent-problem-retry"
+                        onClick={() => void openRecent(recentProblem.entry)}>{trUi('Try again', uiLang)}</button>
+                    )}
+                    {recentProblem.entry.copy && (
+                      <button type="button" className="sw-update-banner__btn" data-testid="recent-problem-copy"
+                        onClick={() => {
+                          const file = copyFileOf(recentProblem.entry);
+                          if (file) void openRecentFile(file, recentProblem.entry, true);
+                        }}>
+                        {trFmt('Open local copy (saved {time})', { time: recentTimeText(recentProblem.entry.copyAt ?? recentProblem.entry.at, uiLang, Date.now(), true) }, uiLang)}
+                      </button>
+                    )}
+                    <button type="button" className="sw-update-banner__btn" data-testid="recent-problem-find"
+                      onClick={() => { setRecentProblem(null); openFilesDialogRef.current(); }}>{trUi('Open Files…', uiLang)}</button>
+                    <button type="button" className="sw-update-banner__btn" data-testid="recent-problem-forget"
+                      onClick={() => { void removeRecentDrawing(recentProblem.entry.id); setRecentProblem(null); }}>{trUi('Remove from list', uiLang)}</button>
+                    <button type="button" className="sw-update-banner__btn" onClick={() => setRecentProblem(null)}>{trUi('Close', uiLang)}</button>
+                  </div>
+                )}
+                {recentNewer && (
+                  <div className="sw-update-banner" role="alert" data-testid="recent-newer"
+                    onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setRecentNewer(null); } }}>
+                    <span className="sw-update-banner__text">
+                      {trFmt('A newer “{name}” was saved in Desk2D ({time}). The file you opened is older ({fileTime}).', {
+                        name: recentNewer.name,
+                        time: recentTimeText(recentNewer.entry.copyAt ?? recentNewer.entry.at, uiLang, Date.now(), true),
+                        fileTime: recentTimeText(recentNewer.fileTime, uiLang, Date.now(), true),
+                      }, uiLang)}
+                    </span>
+                    <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="recent-newer-open"
+                      onClick={() => {
+                        const file = copyFileOf(recentNewer.entry);
+                        if (file) void openRecentFile(file, recentNewer.entry, true, true);
+                      }}>{trUi('Open the newer copy', uiLang)}</button>
+                    <button type="button" className="sw-update-banner__btn" data-testid="recent-newer-keep"
+                      onClick={() => setRecentNewer(null)}>{trUi('Keep this one', uiLang)}</button>
                   </div>
                 )}
                 {fileNotice && (
@@ -14737,7 +14961,7 @@ export const App: React.FC = () => {
                       <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="paste-open-file"
                         onClick={() => {
                           setFileNotice(null);
-                          fileInputRef.current?.click();
+                          openFilesDialogRef.current();
                         }}>{trBi("Open file…", "Åbn fil…", uiLang)}</button>
                     )}
                     {fileNotice === duplicateOpenRef.current?.notice && duplicateOpenRef.current.tabId === currentTab.tabId && (

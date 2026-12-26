@@ -87,7 +87,8 @@
         "Importa grafica Adobe Illustrator (.ai) tramite Inserisci → Importa AI (AIIMPORT) o trascinamento.",
         "Su Windows, Ctrl+S può salvare sul posto un file DXF, DWG R2000 o F2D verificato. Se la conversione potesse scartare dati, usa un nuovo nome. Ctrl+Shift+S apre Salva con nome. File → Ripristina versione precedente apre un backup locale in una nuova scheda. Le copie più vecchie vengono eliminate al salvataggio dopo 30 giorni o al superamento del limite di spazio (4 GiB predefiniti). Conserva backup indipendenti.",
         "Per i DXF contenenti tabelle o direttrici, Salva può mantenere intatti i record originali mentre modifichi la geometria semplice del modello. Se una modifica non può essere verificata, l'originale resta intatto. Scegli Salva con nome per creare una copia separata.",
-        "Premi Ctrl+S (o Salva) per salvare nel formato attivo del disegno, oppure usa DWGOUT, DXFOUT, SVGOUT, PNG e PLOT per esportazioni esplicite."
+        "Premi Ctrl+S (o Salva) per salvare nel formato attivo del disegno, oppure usa DWGOUT, DXFOUT, SVGOUT, PNG e PLOT per esportazioni esplicite.",
+        "Nella versione browser, File › Disegni recenti e la scheda di benvenuto elencano i disegni aperti o salvati, dal più recente. In Edge e Chrome un clic apre il file stesso; altrimenti Desk2D apre la copia locale che conserva in questo browser e lo segnala. Se un file è stato spostato o eliminato, scegli tra la copia locale e Apri file…. I tuoi modelli compaiono in Nuovo da modello › I miei modelli. × rimuove una riga e Svuota elenco elimina l’elenco e le sue copie locali. Non viene inviato nulla. Quando l’elenco contiene un disegno o un modello, agli avvii successivi compare Bentornato invece della Configurazione rapida; Configurazione rapida… apre le impostazioni."
       ],
       "tips": [
         "I salvataggi DWG usano il formato R2000. Nell'app desktop Windows, Salva con nome può creare una copia 2018 verificata utilizzando una CAD Core Console installata (accoreconsole.exe). Conserva il file .f2d per i dati modificabili di Desk2D.",
@@ -1428,7 +1429,7 @@
         "Selezioni: (ssget) o (ssget \"I\") = oggetti selezionati prima del comando; (ssget \"X\" '((0 . \"CIRCLE\"))) = tutti i cerchi; (sslength ss), (ssname ss 0).",
         "Lettura e creazione oggetti: (entget e) restituisce una lista di (codice . valore); (entmake (list '(0 . \"TEXT\") …)) crea un oggetto sul layer corrente.",
         "Nuovo comando: (defun c:FORI () … (princ)) — in seguito digita FORI nella riga di comando.",
-        "Con le funzioni in anteprima attive, spunta \"Carica in ogni disegno\" dopo l'esecuzione di un file per mantenere i suoi comandi nei nuovi disegni e nella sessione successiva."
+        "Dopo l'esecuzione di un file, spunta \"Carica in ogni disegno\" per mantenere i suoi comandi nei nuovi disegni e nella sessione successiva."
       ],
       "tips": [
         "Esempio – numera i cerchi selezionati: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",

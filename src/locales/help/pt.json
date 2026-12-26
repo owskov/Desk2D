@@ -87,7 +87,8 @@
         "Importe artes do Adobe Illustrator (.ai) via Inserir → Importar AI (AIIMPORT) ou arrastar e soltar.",
         "No Windows, Ctrl+S pode salvar um DXF, DWG R2000 ou F2D verificado no mesmo arquivo. Se a conversão puder descartar dados, use um novo nome. Ctrl+Shift+S abre Salvar como. Arquivo → Restaurar versão anterior abre uma cópia de segurança local em uma nova aba. Cópias mais antigas são removidas ao salvar após 30 dias ou quando ultrapassam o limite de armazenamento (4 GiB por padrão). Mantenha cópias de segurança independentes.",
         "Em arquivos DXF com tabelas ou linhas de chamada, Salvar pode manter os registros originais intactos enquanto você edita geometria simples do modelo. Se uma edição não puder ser verificada, o original permanece intocado. Escolha Salvar como para criar uma cópia separada.",
-        "Pressione Ctrl+S (ou Salvar) para salvar no formato ativo do desenho, ou use DWGOUT, DXFOUT, SVGOUT, PNG e PLOT para exportações explícitas."
+        "Pressione Ctrl+S (ou Salvar) para salvar no formato ativo do desenho, ou use DWGOUT, DXFOUT, SVGOUT, PNG e PLOT para exportações explícitas.",
+        "Na versão de navegador, Arquivo › Desenhos recentes e o cartão de boas-vindas listam os desenhos que você abriu ou salvou, do mais recente ao mais antigo. No Edge e no Chrome, um clique abre o próprio arquivo; caso contrário, o Desk2D abre a cópia local que guarda neste navegador e avisa. Se um arquivo foi movido ou excluído, você escolhe entre a cópia local e Abrir arquivos…. Seus próprios modelos aparecem em Novo a partir de modelo › Meus modelos. × remove uma linha, e Limpar lista exclui a lista e as cópias locais. Nada é enviado. Quando a lista tem um desenho ou modelo, nas próximas aberturas aparece Bem-vindo de volta em vez da Configuração rápida; Configuração rápida… abre as configurações."
       ],
       "tips": [
         "O salvamento em DWG usa R2000. No aplicativo desktop do Windows, Salvar como pode criar uma cópia 2018 verificada usando um CAD Core Console instalado (accoreconsole.exe). Mantenha o .f2d para dados editáveis do Desk2D.",
@@ -1464,7 +1465,7 @@
         "Seleções: (ssget) ou (ssget \"I\") = objetos selecionados antes de executar o comando; (ssget \"X\" '((0 . \"CIRCLE\"))) = todos os círculos; (sslength ss), (ssname ss 0).",
         "Ler e criar objetos: (entget e) retorna uma lista de (código . valor); (entmake (list '(0 . \"TEXT\") …)) cria um objeto na camada atual.",
         "Novo comando: (defun c:FUROS () … (princ)) — depois digite FUROS na linha de comando.",
-        "Com Recursos de prévia / experimentais ativados, marque \"Carregar em todos os desenhos\" após executar um arquivo para manter seus comandos em novos desenhos e na próxima sessão."
+        "Após executar um arquivo, marque \"Carregar em todos os desenhos\" para manter seus comandos em novos desenhos e na próxima sessão."
       ],
       "tips": [
         "Exemplo – numerar os círculos selecionados: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",
