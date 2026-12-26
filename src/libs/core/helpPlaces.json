@@ -1380,7 +1380,7 @@
   {
    "cmd": "ROOMTAG",
    "at": "ribbon",
-   "label": "Room Tag",
+   "label": "Room Area Tag",
    "tab": "home",
    "group": "Floor Plan",
    "icon": "ROOMTAG",

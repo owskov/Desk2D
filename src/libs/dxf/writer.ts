@@ -65,7 +65,7 @@ import {
   computeDimensionTextPos,
   dimensionLinePieces,
   computeDimensionTicks,
-  computeMLineOutlineSegments,
+  wallSegments,
   ordinateMeasurement,
   DimensionEntity,
   DimStyle,
@@ -2399,8 +2399,8 @@ function* writeEntity(
 
     case 'mline': {
       const { left, right } = computeMLineOutlines(e.points, e.width, e.justification, e.closed);
-      if (e.openings?.length) {
-        for (const [p1, p2] of computeMLineOutlineSegments(e)) {
+      if (e.joints?.length || e.openings?.length) {
+        for (const [p1, p2] of wallSegments(e, doc)) {
           emitDxfLine(b, e, p1, p2, activeClips, ownerHandle, inPaperSpace);
         }
       } else {
@@ -2421,7 +2421,7 @@ function* writeEntity(
           }
         }
       }
-      if (!e.closed && e.caps && left.length >= 2 && right.length >= 2) {
+      if (!e.joints?.length && !e.openings?.length && !e.closed && e.caps && left.length >= 2 && right.length >= 2) {
         emitDxfLine(b, e, left[0], right[0], activeClips, ownerHandle, inPaperSpace);
         emitDxfLine(b, e, left[left.length - 1], right[right.length - 1], activeClips, ownerHandle, inPaperSpace);
       }

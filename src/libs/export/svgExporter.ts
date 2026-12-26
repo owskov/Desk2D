@@ -35,7 +35,7 @@ import {
   computeDimensionTextPos,
   dimensionLinePieces,
   computeDimensionTicks,
-  computeMLineOutlineSegments,
+  wallSegments,
   effectiveTextHeight,
   gdtSymbolPrimitives,
   getToleranceDisplayRows,
@@ -862,8 +862,8 @@ function renderEntitySvg(
 
     case 'mline': {
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
-      if (entity.openings && entity.openings.length > 0) {
-        for (const [p1, p2] of computeMLineOutlineSegments(entity)) {
+      if (entity.joints?.length || entity.openings?.length) {
+        for (const [p1, p2] of wallSegments(entity, doc)) {
           out.push(`<line x1="${fmt(p1.x)}" y1="${Y(p1.y)}" x2="${fmt(p2.x)}" y2="${Y(p2.y)}" ${strokeAttrs}/>`);
         }
       } else {
@@ -873,7 +873,7 @@ function renderEntitySvg(
           out.push(`<path d="${d}" ${strokeAttrs}/>`);
         }
       }
-      if (!entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
+      if (!entity.joints?.length && !entity.openings?.length && !entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
         out.push(`<line x1="${fmt(left[0].x)}" y1="${Y(left[0].y)}" x2="${fmt(right[0].x)}" y2="${Y(right[0].y)}" ${strokeAttrs}/>`);
         out.push(`<line x1="${fmt(left[left.length - 1].x)}" y1="${Y(left[left.length - 1].y)}" x2="${fmt(right[right.length - 1].x)}" y2="${Y(right[right.length - 1].y)}" ${strokeAttrs}/>`);
       }
