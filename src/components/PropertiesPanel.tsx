@@ -808,7 +808,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           </div>
         ) : hasSelectedField ? (
           <p className="prop-hint">
-            {tr("Select one field to edit its position, height and rotation.")}
+            {tr("Select one field to edit its default value, prompt, position, height and rotation.")}
           </p>
         ) : (
           <>

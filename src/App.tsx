@@ -6871,7 +6871,10 @@ export const App: React.FC = () => {
       const canvas = canvasRef.current;
       const w = canvas ? canvas.clientWidth || 900 : 900;
       const h = canvas ? canvas.clientHeight || 600 : 600;
-      editingDoc.camera = fitCameraForDoc(editingDoc, w, h);
+      // Keep the top label clear of both the editor and placement banners when opening a block.
+      const topInset = Math.min(84, h / 4);
+      editingDoc.camera = fitCameraForDoc(editingDoc, w, h - topInset);
+      editingDoc.camera.y += topInset / (2 * editingDoc.camera.zoom);
 
       mutateTab((tab) => ({
         ...tab,

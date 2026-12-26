@@ -460,7 +460,10 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
   const tagExists = Boolean(blk?.attDefs?.some((a) => a.tag === cleanTag));
   const parsedHeight = Number(heightRaw);
   const explicitHeight = Number.isFinite(parsedHeight) && parsedHeight > 0 ? parsedHeight : undefined;
-  const heightPlaceholder = free ? String(doc.settings.textHeight || 2.5) : blk ? `${Number(autoHeight.toFixed(3))} (block text)` : 'Auto (picked block)';
+  const inferredHeight = String(Number(autoHeight.toFixed(3)));
+  const heightPlaceholder = editing ? inferredHeight : free ? String(doc.settings.textHeight || 2.5)
+    : blk ? `${inferredHeight} (block text)` : 'Auto (picked block)';
+  const defaultPrompt = editing ? cleanTag : `Enter ${cleanTag}`;
   // Only copies in the space you are looking at can be clicked (a layout click never reaches Model Space).
   const refInsert = blk
     ? (spaceEnts.find((e): e is InsertEntity => e.type === 'insert' && e.blockName === blkName && selectedIds.has(e.id)) ??
@@ -473,7 +476,7 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
 
   const buildDef = (): Omit<BlockAttributeDef, 'position'> => ({
     tag: cleanTag,
-    prompt: prompt.trim() || `Enter ${cleanTag}`,
+    prompt: prompt.trim() || defaultPrompt,
     // Empty default shows "?" on the drawing so an unfilled field is still visible (same as chained fields).
     defaultValue: defVal || '?',
     // 0 = use the text height of whichever block gets clicked (a free field: the drawing's text height).
@@ -514,7 +517,7 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
       </label>
       <label className="span-2">
         {tr("Prompt (question shown when filling in)")}
-        <input type="text" value={prompt} data-testid="attdef-prompt" placeholder={cleanTag ? `Enter ${cleanTag}` : 'e.g. Revision letter'} onKeyDown={submitOnEnter} onChange={(e) => setPrompt(e.target.value)} />
+        <input type="text" value={prompt} data-testid="attdef-prompt" placeholder={editing || cleanTag ? defaultPrompt : 'e.g. Revision letter'} onKeyDown={submitOnEnter} onChange={(e) => setPrompt(e.target.value)} />
       </label>
       <label>
         {tr("Text height")}
@@ -739,7 +742,7 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
         {/* 2. Field definitions */}
         {!activeBeditBlock && <section aria-label={tr("Fields on the block")} ref={defineRef} style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
           <div className="prop-section-title">{tr("Fields on the block (ATTDEF)")}</div>
-          <label style={{ display: 'block' }}>
+          <label style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
             {tr("Block")}
             <select value={blkName} data-testid="attdef-block" onChange={(e) => setBlkName(e.target.value)}>
               <option value="">{tr("— the block I click on the canvas —")}</option>

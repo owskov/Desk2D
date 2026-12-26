@@ -1029,15 +1029,15 @@ export default {
         assert(lines.length >= 4, `The reopened file must contain the table outline (got ${doc.entities.map((e) => e.type).join(',')})`);
         const fieldDefs = doc.blocks.SKRIVEBORD?.attDefs ?? [];
         assert(
-          fieldDefs.some((a) => a.tag === 'PLADS' && a.defaultValue === '?' && Math.abs(a.height - 120) < 1e-6),
-          `The reopened WBLOCK file must keep the field PLADS (blocks: ${Object.keys(doc.blocks).join(',')}; ${fieldDefs.length} field/text objects)`,
+          fieldDefs.some((a) => a.tag === 'PLADS' && a.defaultValue === 'Reserved' && a.prompt === 'Seat number' && Math.abs(a.height - 120) < 1e-6),
+          `The reopened WBLOCK file must keep the edited PLADS field, got ${JSON.stringify(fieldDefs)}`,
         );
         const label = doc.entities.find((e) => e.type === 'text' && e.text === 'PLADS');
-        assert(label && !doc.entities.some((e) => e.type === 'text' && e.text === '?'), 'The model space field must display PLADS instead of its default');
+        assert(label && !doc.entities.some((e) => e.type === 'text' && e.text === 'Reserved'), 'The model space field must display PLADS instead of its default');
         assert(doc.blocks.SKRIVEBORD?.dynamicParams?.some((p) => p.name === 'Width'), 'The named block must keep the Width grip');
         assert(await canvasPatch(label.position.x, label.position.y - 5, label.position.x + 390, label.position.y + 130) > 25,
           'The reopened file must draw the field name on the canvas');
-        return `Reopened SKRIVEBORD.dwg: ${lines.length} outline objects, visible field name PLADS, default value and Width grip preserved`;
+        return `Reopened SKRIVEBORD.dwg: ${lines.length} outline objects, visible field name PLADS, edited default, prompt and Width grip preserved`;
       });
 
       // 13. Title blocks live on layouts: ATTDEF + ATTEDIT clicks land on the paper sheet (not a pan).

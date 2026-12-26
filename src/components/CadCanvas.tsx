@@ -3476,7 +3476,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               </>
             ) : (
               <>
-                <span>{__tr("Editing \"")}{activeBeditBlock}"{blockEditorFields?.size ? ' · Drag a field grip' : ''}</span>
+                <span>{__tr("Editing \"")}{activeBeditBlock}"{blockEditorFields?.size ? ' · ' + __tr("Drag a field grip") : ''}</span>
                 <button type="button" className="mini-btn accent" onClick={onSaveBedit}>{__tr("Save Block (BSAVE)")}</button>
                 <button type="button" className="mini-btn" onClick={onCloseBedit}>{__tr("Cancel (BCLOSE)")}</button>
               </>
