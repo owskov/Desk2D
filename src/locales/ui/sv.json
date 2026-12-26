@@ -10965,5 +10965,7 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} block kan inte skäras direkt — spräng dem (EXPLODE) eller välj lösa konturer.",
   "1 marking object on layer {v1} is left out": "1 märkningsobjekt på lager {v1} utelämnas",
   "{v0} marking objects on layer {v1} are left out": "{v0} märkningsobjekt på lager {v1} utelämnas",
-  "{v0} (select only marking to cut it).": "{v0} (välj endast märkning för att skära den)."
+  "{v0} (select only marking to cut it).": "{v0} (välj endast märkning för att skära den).",
+  "nestTabs::a sheet file of an earlier nesting. Its part keeps its nest data, so it is not nested or cut again.": "en plåtfil från en tidigare nästling. Delen behåller sina nästlingsdata, så den nästlas och skärs inte igen.",
+  "nestTabs::a sheet file of an earlier nesting. Its {count} parts keep their nest data, so they are not nested or cut again.": "en plåtfil från en tidigare nästling. De {count} delarna behåller sina nästlingsdata, så de nästlas och skärs inte igen."
 }

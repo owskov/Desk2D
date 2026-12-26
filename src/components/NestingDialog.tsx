@@ -105,7 +105,7 @@ import { useUiI18n } from './UiLanguageContext';
 import { withoutNestRun, type NestAgainRequest } from '../libs/cam/nestAgain';
 import { isKerfToolpath, nestSourceIds, withoutSourcesAndKerf } from '../libs/cam/kerfSources';
 import { camNestAgainNoteText, camSheetSafetyBlockedText, camUseDrawingCoordsButtonText, camUsedDrawingCoordsText } from './camStudioText';
-import { earlierNestParts, isEarlierNestSheetFile } from '../libs/cam/nestEarlierSheets';
+import { earlierNestParts, isEarlierNestSheetFile, keptNestPartCount } from '../libs/cam/nestEarlierSheets';
 
 export interface NestingOpenTabOption {
   id: string;
@@ -3798,6 +3798,29 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   ))}
                   {zeroPartExternalSources.map((src) => {
                     const skCount = composite.skippedCountBySourceId.get(src.sourceId) ?? 0;
+                    // A sheet file that keeps its nest data: its parts are never nested again; say so (nesting-pladerest K2).
+                    const kept = isEarlierNestSheetFile(src) ? keptNestPartCount(src.doc) : 0;
+                    if (kept > 0) {
+                      return (
+                        <div key={src.sourceId} className="nest-notice-line warn" data-testid="nest-earlier-nest-note">
+                          <span>
+                            <strong>{src.fileName}</strong>
+                            {': '}
+                            {kept === 1
+                              ? __tr('a sheet file of an earlier nesting. Its part keeps its nest data, so it is not nested or cut again.', 'nestTabs')
+                              : __trFmt('a sheet file of an earlier nesting. Its {count} parts keep their nest data, so they are not nested or cut again.', { count: kept }, 'nestTabs')}
+                          </span>
+                          <button
+                            type="button"
+                            className="nest-notice-rm"
+                            onClick={() => handleRemoveExternalSource(src.sourceId)}
+                            aria-label={__trFmt('Remove file {name}', { name: src.fileName })}
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      );
+                    }
                     return (
                       <div key={src.sourceId} className="nest-notice-line warn">
                         <span>

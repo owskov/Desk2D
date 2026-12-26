@@ -87,3 +87,18 @@ export function earlierNestParts(
   }
   return out;
 }
+
+/**
+ * Parts of an earlier nesting that a sheet file still carries with their nest tag (a DXF or DWG that keeps the
+ * nest data when it is opened again). The Nesting Studio never nests them again, so such a file gives no parts:
+ * this count lets it say why instead of "0 closed parts".
+ */
+export function keptNestPartCount(doc: Pick<CadDocument, 'entities'>): number {
+  // One placed part can be several objects (an outline and its holes): count placements, not objects.
+  const placed = new Set<string>();
+  for (const e of doc.entities) {
+    const t = e.nestCopy;
+    if (t?.role === 'part') placed.add(t.place === undefined ? `id:${e.id}` : `${t.run}|${t.sheet ?? 0}|${t.place}`);
+  }
+  return placed.size;
+}

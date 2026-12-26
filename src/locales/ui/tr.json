@@ -11032,5 +11032,7 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} blok doğrudan kesilemez — parçalayın (EXPLODE) veya ayrı konturları seçin.",
   "1 marking object on layer {v1} is left out": "{v1} katmanındaki 1 işaretleme nesnesi hariç tutuldu",
   "{v0} marking objects on layer {v1} are left out": "{v1} katmanındaki {v0} işaretleme nesnesi hariç tutuldu",
-  "{v0} (select only marking to cut it).": "{v0} (kesmek için yalnızca işaretlemeyi seçin)."
+  "{v0} (select only marking to cut it).": "{v0} (kesmek için yalnızca işaretlemeyi seçin).",
+  "nestTabs::a sheet file of an earlier nesting. Its part keeps its nest data, so it is not nested or cut again.": "önceki bir yerleştirmeden bir sac dosyası. Parça yerleştirme verilerini koruduğu için yeniden yerleştirilmez veya kesilmez.",
+  "nestTabs::a sheet file of an earlier nesting. Its {count} parts keep their nest data, so they are not nested or cut again.": "önceki bir yerleştirmeden bir sac dosyası. {count} parça yerleştirme verilerini koruduğu için yeniden yerleştirilmez veya kesilmez."
 }

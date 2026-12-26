@@ -8,7 +8,7 @@ import { createBlankDocument, createId, makeBaseProps, type CadDocument, type Ca
 import { parseDxf, writeDxf } from '@dxf/index';
 import { buildSheetLocalExportDocument, nestParts2D } from './nestingEngine';
 import { buildCompositeNestDocument, type NestExternalSource } from './nestingBatch';
-import { earlierNestParts, isEarlierNestSheetFile } from './nestEarlierSheets';
+import { earlierNestParts, isEarlierNestSheetFile, keptNestPartCount } from './nestEarlierSheets';
 
 const OPTS = {
   groupHoles: true,
@@ -159,5 +159,23 @@ describe('From open tabs and earlier nestings', () => {
     const { off, bySource } = run(remnantDrawing(), [tab(sheetFile(), 'plates_nested_sheet_1.dxf', 'file')]);
     expect(bySource('tab-1')).toHaveLength(3);
     expect(off.size).toBe(0);
+  });
+
+  it('a sheet file whose parts keep their nest data gives no parts again, and is named as an earlier nesting', () => {
+    // A sheet DXF that keeps each part's nest tag when it is opened again (sheet origins kept across DXF and DWG).
+    const exported = sheetFile();
+    // The plate with its bolt hole is one placed part, written as two objects.
+    let n = 0;
+    exported.entities = exported.entities.map((e) => {
+      if (e.layer !== 'CUT') return e;
+      const place = e.type === 'circle' ? 0 : n++;
+      return { ...e, nestCopy: { run: 'run-1', role: 'part' as const, sheet: 0, place } };
+    }) as CadEntity[];
+    const source = tab(exported, 'plates_nested_sheet_1.dxf', 'tab', 'tab-2');
+    const { bySource } = run(remnantDrawing(), [tab(partsDrawing(), 'plates.dxf', 'tab', 'tab-1'), source]);
+    expect(bySource('tab-2')).toHaveLength(0);
+    expect(isEarlierNestSheetFile(source)).toBe(true);
+    expect(keptNestPartCount(source.doc)).toBe(3);
+    expect(keptNestPartCount(partsDrawing())).toBe(0);
   });
 });
