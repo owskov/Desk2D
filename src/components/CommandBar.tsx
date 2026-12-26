@@ -436,7 +436,8 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     setSelectedAuto(-1);
   }, [text]);
 
-  const editor = useFieldHistory(text, setText, true);
+  const editor = useFieldHistory(text, setText, true,
+    activeCommand?.name === 'TEXT' || activeCommand?.name === 'ARCTEXT');
   // Text that came in by paste (a copied command list) keeps the AutoCAD x,y reading (#252).
   const pastedRef = useRef(false);
   const clearText = () => {
