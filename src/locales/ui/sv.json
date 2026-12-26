@@ -9838,6 +9838,8 @@
   "nestFiles::engraving texts: {count}": "graveringstexter: {count}",
   "nestFiles::open lines (bend lines): {count}": "öppna linjer (bockningslinjer): {count}",
   "nestFiles::texts on layer {layer}: {count}": "texter på lagret {layer}: {count}",
+  "nestFiles::circles on layer {layer}: {count}": "cirklar på lager {layer}: {count}",
+  "Holes selected without their part are left out. Select the outer outline or use Whole Drawing.": "Hål som valts utan sin del utelämnas. Välj ytterkonturen eller hela ritningen.",
   "nestFiles::lines on layer {layer}: {count}": "linjer på lagret {layer}: {count}",
   "nestFiles::dimensions and other notes on layer {layer}: {count}": "mått och andra anteckningar på lagret {layer}: {count}",
   "nestFiles::marking on layer {layer}: {count}": "märkning på lagret {layer}: {count}",

@@ -9838,6 +9838,8 @@
   "nestFiles::engraving texts: {count}": "graveerteksten: {count}",
   "nestFiles::open lines (bend lines): {count}": "open lijnen (buiglijnen): {count}",
   "nestFiles::texts on layer {layer}: {count}": "teksten op laag {layer}: {count}",
+  "nestFiles::circles on layer {layer}: {count}": "cirkels op laag {layer}: {count}",
+  "Holes selected without their part are left out. Select the outer outline or use Whole Drawing.": "Gaten die zonder hun onderdeel zijn geselecteerd worden overgeslagen. Selecteer de buitencontour of de hele tekening.",
   "nestFiles::lines on layer {layer}: {count}": "lijnen op laag {layer}: {count}",
   "nestFiles::dimensions and other notes on layer {layer}: {count}": "maten en andere notities op laag {layer}: {count}",
   "nestFiles::marking on layer {layer}: {count}": "markering op laag {layer}: {count}",

@@ -7,6 +7,7 @@ import { trFmt, trUi, type AppLanguage } from '@core/i18n';
 import { computePartLabelPoint, type NestResult, type NestedPartPlacement } from './nestingEngine';
 import { looksLikeMaterialOrThicknessLayer } from './nestMaterials';
 import { nestLayerName } from './nestLeftOut';
+import { panelSize } from '@core/panelSize';
 import { nestSheetNumbers } from './nestSheetCut';
 
 const DECIMAL_COMMA_LANGS = new Set<AppLanguage>([
@@ -849,8 +850,8 @@ export function buildNestSheetOverview(
       partNumber: partNumberById.get(p.id) ?? 0,
       label: resolvePartLabel(p.id, p.label),
       material: partMaterial,
-      width: p.width,
-      height: p.height,
+      width: p.cutSize?.width ?? p.width,
+      height: p.cutSize?.height ?? p.height,
       requestedCount,
       placedCount,
       unplacedCount,
@@ -916,6 +917,7 @@ export function buildNestSheetOverviewFromDoc(
     w: number;
     h: number;
     areaDocSq: number;
+    cutSize?: { width: number; height: number };
   }
 
   interface DocSheetAcc {
@@ -997,6 +999,7 @@ export function buildNestSheetOverviewFromDoc(
         w: box ? box.maxX - box.minX : 0,
         h: box ? box.maxY - box.minY : 0,
         areaDocSq: box ? box.area : 0,
+        cutSize: panelSize(ent),
       });
     } else if (box && box.area < existing.areaDocSq) {
       // Subtract interior holes from net area
@@ -1064,8 +1067,8 @@ export function buildNestSheetOverviewFromDoc(
           label: pl.partName,
           countPerSheet: 1,
           totalCount: 1,
-          width: pl.w,
-          height: pl.h,
+          width: pl.cutSize?.width ?? pl.w,
+          height: pl.cutSize?.height ?? pl.h,
         });
       }
     }

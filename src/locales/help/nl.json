@@ -1009,6 +1009,8 @@
       "steps": [
         "Open Uitvoer → 2D Nesting (of typ NEST / NESTING in de Opdrachtregel).",
         "Gebruik geometrie uit de huidige tekening of importeer meerdere .dxf-, .dwg-, .svg- of .f2d-onderdeelbestanden in één batch rechtstreeks in Nesting Studio.",
+        "Selecteer de buitencontour om gaten, gravures, buiglijnen en tekst volgens de laaginstellingen mee te nemen. Een onderdeel in een uitsparing telt apart.",
+        "De maten worden langs en dwars op de nerf gemeten. Zonder vaste nerfrichting gelden de tekenassen, net als in de zaaglijst.",
         "Bewerk aantallen, toegestane rotaties, nerfvergrendeling, prioriteit en plaatafmetingen/marges in de Excel-achtige onderdelentabel. Een onderdeel met vaste nerf (Eigenschappen › Zaaglijstonderdeel, of Vaste nerfrichting in de dozengenerator) ligt met de nerf parallel aan die van de plaat: een 0°-onderdeel draait 0° of 180°, een 90°-onderdeel 90° of 270°. Kies de nerf van de plaat langs X (standaard) of langs Y; het venster toont hoeveel onderdelen een vaste nerf hebben. Een onderdeel dat zo niet past, wordt met de reden weggelaten, en je eigen rotatie op een rij gaat nog steeds voor, met een zichtbare waarschuwing. Platen met een eigen dikte, zoals een doos van 6 mm en een van 3 mm, worden op aparte platen genest, en elke onderdeelrij toont de dikte.",
         "Start true-shape nesting op de achtergrond (interne boutgaten blijven gekoppeld aan hun hoofdonderdeel) en klik daarna op Plaat-DXF exporteren per plaat of op Apply to Drawing (Toepassen op tekening).",
         "NEST gebruikt de oorspronkelijke contouren, ook als u alleen freesbanen selecteert. Voer KERFCOMP uit op de geneste onderdelen vóór GCODEOUT.",

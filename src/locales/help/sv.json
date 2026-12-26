@@ -982,6 +982,8 @@
       "steps": [
         "Öppna Utdata → 2D-nästling (eller skriv NEST / NESTING i kommandoraden).",
         "Använd geometri från den aktuella ritningen eller importera flera .dxf-, .dwg-, .svg- eller .f2d-detaljfiler i en batch direkt i 2D-nästlingsstudion.",
+        "Välj ytterkonturen för att ta med hål, gravyr, bockningslinjer och text enligt lagerinställningarna. En del i ett urtag räknas som en egen del.",
+        "Måtten tas längs och tvärs över fiberriktningen. Utan fast fiberriktning används ritningens axlar som i kaplistan.",
         "Redigera antal, tillåtna rotationer, låsning av fiberriktning, prioritet samt arkstorlek och marginaler i den Excel-liknande detaljtabellen. En del med fast fiberriktning (Egenskaper › Kaplistedetalj, eller Fast fiberriktning i lådgeneratorn) läggs med fibrerna parallellt med skivans: en 0°-del vrids 0° eller 180°, en 90°-del 90° eller 270°. Välj skivans fiberriktning längs X (standard) eller längs Y; fönstret visar hur många delar som har fast fiberriktning. En del som inte kan ligga så utelämnas med orsaken, och din egen rotation på en rad gäller fortfarande, med en synlig varning. Skivor med egen tjocklek, till exempel en låda i 6 mm och en i 3 mm, nästlas på separata skivor, och varje detaljrad visar tjockleken.",
         "Kör sannforms-nästling i bakgrunden (invändiga skruvhål förblir låsta till sin moderdetalj) och klicka sedan på Exportera ark som DXF per ark eller på Tillämpa på ritning.",
         "NEST använder de ursprungliga konturerna även om du bara väljer fräsbanor. Kör KERFCOMP på de utplacerade delarna före GCODEOUT.",

@@ -9887,6 +9887,8 @@
   "nestFiles::engraving texts: {count}": "雕刻文字：{count}",
   "nestFiles::open lines (bend lines): {count}": "开放线（折弯线）：{count}",
   "nestFiles::texts on layer {layer}: {count}": "图层 {layer} 上的文字：{count}",
+  "nestFiles::circles on layer {layer}: {count}": "图层 {layer} 上的圆：{count}",
+  "Holes selected without their part are left out. Select the outer outline or use Whole Drawing.": "仅选择孔而未选择其所属零件时，将忽略这些孔。请选择外轮廓或整个图形。",
   "nestFiles::lines on layer {layer}: {count}": "图层 {layer} 上的线条：{count}",
   "nestFiles::dimensions and other notes on layer {layer}: {count}": "图层 {layer} 上的尺寸和其他注释：{count}",
   "nestFiles::marking on layer {layer}: {count}": "图层 {layer} 上的标记：{count}",

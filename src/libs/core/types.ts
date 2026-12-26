@@ -406,6 +406,8 @@ export interface AssociativeArrayMeta {
 /** See `BaseEntity.nestCopy`. */
 /** Objects on the packed parts of one layer that the cutting files leave out (texts, open lines, dimensions …). */
 export interface NestLeftOutLayer {
+  /** Circles included in lines (absent on older nests). */
+  circles?: number;
   layer: string;
   texts: number;
   lines: number;

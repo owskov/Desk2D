@@ -9886,6 +9886,8 @@
   "nestFiles::engraving texts: {count}": "gravür metinleri: {count}",
   "nestFiles::open lines (bend lines): {count}": "açık çizgiler (büküm çizgileri): {count}",
   "nestFiles::texts on layer {layer}: {count}": "{layer} katmanındaki metinler: {count}",
+  "nestFiles::circles on layer {layer}: {count}": "{layer} katmanındaki daireler: {count}",
+  "Holes selected without their part are left out. Select the outer outline or use Whole Drawing.": "Parçası olmadan seçilen delikler atlanır. Dış konturu veya çizimin tamamını seçin.",
   "nestFiles::lines on layer {layer}: {count}": "{layer} katmanındaki çizgiler: {count}",
   "nestFiles::dimensions and other notes on layer {layer}: {count}": "{layer} katmanındaki ölçüler ve diğer notlar: {count}",
   "nestFiles::marking on layer {layer}: {count}": "{layer} katmanındaki işaretleme: {count}",

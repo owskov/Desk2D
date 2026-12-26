@@ -945,6 +945,8 @@
       "steps": [
         "Otwórz Wyjście -> Nesting 2D (lub wpisz NEST / NESTING w Wierszu poleceń).",
         "Użyj geometrii z bieżącego rysunku lub zaimportuj wiele plików części .dxf, .dwg, .svg bądź .f2d w jednej partii bezpośrednio w Studio Nestingu.",
+        "Wybierz kontur zewnętrzny, aby uwzględnić otwory, grawerowanie, linie gięcia i tekst zgodnie z ustawieniami warstw. Część w wycięciu jest liczona osobno.",
+        "Wymiary są mierzone wzdłuż i w poprzek słojów. Bez stałego kierunku słojów używane są osie rysunku, jak na liście cięcia.",
         "Edytuj ilości, dozwolone obroty, blokadę kierunku słojów, priorytet oraz wymiary/marginesy arkusza w tabeli części w stylu Excela. Część ze stałym kierunkiem włókien (Właściwości › Element wykazu cięcia lub Stały kierunek włókien w generatorze pudełek) leży włóknami równolegle do włókien arkusza: część 0° obraca się o 0° lub 180°, część 90° o 90° lub 270°. Wybierz włókna arkusza wzdłuż X (domyślnie) lub wzdłuż Y; okno pokazuje, ile części ma stały kierunek włókien. Część, która nie może tak leżeć, jest pomijana z podaniem powodu, a Twój własny obrót w wierszu nadal ma pierwszeństwo, z widocznym ostrzeżeniem. Płyty z własną grubością, np. pudełko 6 mm i pudełko 3 mm, są rozmieszczane na osobnych arkuszach, a każdy wiersz części pokazuje grubość.",
         "Uruchom w tle prawdziwy nesting kształtów (wewnętrzne otwory montażowe pozostają zablokowane względem swojej części), a następnie wybierz Eksportuj arkusz DXF dla każdego arkusza lub kliknij Apply to Drawing (Zastosuj do rysunku).",
         "NEST używa pierwotnych konturów, nawet gdy zaznaczysz tylko ścieżki frezowania. Przed GCODEOUT uruchom KERFCOMP dla rozmieszczonych części.",

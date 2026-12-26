@@ -1,3 +1,4 @@
+import { panelSize } from '@core/panelSize';
 import { includedKerf, isKerfToolpath, nestSourceIds } from './kerfSources';
 import {
   bboxFromPoints,
@@ -426,6 +427,8 @@ export interface ExtractedNestPart {
    * with the points of the part that is kept. Top-level entities only: lines inside a resolved block are not reported.
    */
   trimmedSourceGeometry?: Record<string, Point2D[]>;
+  /** Reported dimensions, separate from the packing bounds. */
+  cutSize?: { width: number; height: number };
   /** Width and height of the unrotated conservative bounding box. */
   width: number;
   height: number;
@@ -4679,12 +4682,12 @@ function findDoubtfulLayers(doc: CadDocument, once: PartsOnce): NestDoubtfulLaye
 
 const NEST_TEXT_TYPES = new Set<CadEntity['type']>(['text', 'mtext', 'arctext']);
 
-function extractPartsOnce(
+function collectNestLoops(
   doc: CadDocument,
   entityIds: readonly string[] | undefined,
   options: NestExtractOptions | undefined,
   markedLayers: ReadonlySet<string> | null,
-): PartsOnce {
+) {
   const attach = options?.attachMarkings ?? false;
   const markMemo = new Map<string, boolean>();
   const isMarkLayer = (layer: string): boolean => {
@@ -5075,6 +5078,7 @@ function extractPartsOnce(
         }
       }
       if (marking && bestParent >= 0 && depth[bestParent] % 2 === 0) {
+        parentIdx[i] = bestParent;
         attached.add(i);
         const paths = markings.get(bestParent) ?? [];
         paths.push(rawLoops[i]);
@@ -5089,6 +5093,83 @@ function extractPartsOnce(
     }
   }
 
+  return { rawLoops, parentIdx, depth, attached, markings, looseMarks, skipped, detachedHoleCount,
+    groupHoles, docOrderById, sourceBoundaryKey, idSet, mmToDoc };
+}
+
+/**
+ * Expand a picked outline in the same containment tree as Whole Drawing. CAM's expandPartsWithHoles
+ * returns direct CAM contour IDs only. Nesting needs source IDs (also for chains and blocks), islands
+ * as independent parts, and markings before the user answers the layer questions.
+ */
+export function nestDrawingScope(
+  doc: CadDocument, selected: readonly string[] | null, stock: ReadonlySet<string> | null, options: NestExtractOptions,
+) {
+  const picked = new Set(nestSourceIds(doc, selected ?? [], stock ?? undefined));
+  const pickedCopies = new Set<string>();
+  let includeOriginals = !selected;
+  if (picked.size) {
+    for (const e of doc.entities) {
+      const tag = e.nestCopy;
+      if (!picked.has(e.id)) continue;
+      if (tag?.role === 'part' && tag.place !== undefined) pickedCopies.add(`${tag.run}:${tag.place}`);
+      else includeOriginals = true;
+    }
+  }
+  const candidates = doc.entities.filter(e => {
+    if (isKerfToolpath(e) || stock?.has(e.id)) return false;
+    if (picked.has(e.id)) return true;
+    const tag = e.nestCopy;
+    if (tag) return tag.role === 'part' && pickedCopies.has(`${tag.run}:${tag.place}`);
+    return includeOriginals && !(e.type === 'polyline' && e.nestedOutput);
+  });
+  const all = candidates.map(e => e.id);
+  if (!selected || all.every(id => picked.has(id))) return { ids: all, picked, skippedHoles: false };
+  if (!picked.size) return { ids: [], picked, skippedHoles: false };
+
+  const { rawLoops, parentIdx, depth, looseMarks } = collectNestLoops(doc, all, options, null);
+  const included = new Set<number>();
+  const closed = new Set<string>();
+  const ids = new Set<string>();
+  const outlines: RawExtractedLoop[] = [];
+  let skippedHoles = false;
+  // Parents precede children. Never decide containment of a closed curve by its centre.
+  rawLoops.forEach((loop, i) => {
+    for (const id of loop.sourceEntityIds) closed.add(id);
+    if (!included.has(parentIdx[i])) {
+      if (!loop.sourceEntityIds.some(id => picked.has(id))) return;
+      if (options.groupHoles !== false && depth[i] % 2 === 1) {
+        skippedHoles = true;
+        return;
+      }
+      outlines.push(loop);
+    }
+    included.add(i);
+    for (const id of loop.sourceEntityIds) ids.add(id);
+  });
+  const inside = (e: CadEntity) => {
+    const c = entityCentre(e, doc);
+    return c && outlines.some(({ meta: { bbox: b }, polygon }) =>
+      c.x >= b.minX && c.x <= b.maxX && c.y >= b.minY && c.y <= b.maxY && pointInPolygon(c, polygon));
+  };
+  // Match partLocator for open marks and text, including layers the user may still choose to engrave.
+  for (const { ent, originId } of looseMarks) if (inside(ent)) ids.add(originId);
+  for (const e of candidates) {
+    if (closed.has(e.id) || ids.has(e.id)) continue;
+    if (picked.has(e.id) || ((NEST_TEXT_TYPES.has(e.type) || e.type === 'line' || e.type === 'arc' ||
+      e.type === 'polyline' || e.type === 'ellipse' || e.type === 'spline') && isEntityVisible(e, doc) && inside(e))) ids.add(e.id);
+  }
+  return { ids: all.filter(id => ids.has(id)), picked, skippedHoles };
+}
+
+function extractPartsOnce(
+  doc: CadDocument,
+  entityIds: readonly string[] | undefined,
+  options: NestExtractOptions | undefined,
+  markedLayers: ReadonlySet<string> | null,
+): PartsOnce {
+  const { rawLoops, parentIdx, depth, attached, markings, looseMarks, skipped, detachedHoleCount,
+    groupHoles, docOrderById, sourceBoundaryKey, idSet, mmToDoc } = collectNestLoops(doc, entityIds, options, markedLayers);
   const holeLayers = new Map<string, number>();
   const holeLayersByPart = new Map<string, Map<string, number>>();
   const outlineLayers = new Set<string>();
@@ -5509,12 +5590,15 @@ function extractPartsOnce(
 
   for (let idx = 0; idx < parts.length; idx++) {
     const part = parts[idx];
+    const single = part.outerEntities.length === 1 ? part.outerEntities[0] : undefined;
+    part.cutSize = single ? panelSize(single) : panelSize(undefined, part.outerPolygon, nestPartGrainDeg(part));
     const discoveredName = resolvedNames.get(part.id);
     if (discoveredName) {
       part.partName = discoveredName;
       part.label = discoveredName;
     } else {
-      part.label = makePartLabel(part.sourceKind, idx, part.width, part.height, part.holes.length, doc.settings.units);
+      const { width, height } = part.cutSize ?? part;
+      part.label = makePartLabel(part.sourceKind, idx, width, height, part.holes.length, doc.settings.units);
     }
     const q = resolvedQtys.get(part.id);
     if (q) {
@@ -8027,8 +8111,8 @@ function nestParts2DOnClock(
         shPartCounts.set(p.id, {
           partId: p.id,
           label: effectiveLabel(p),
-          width: p.width,
-          height: p.height,
+          width: p.cutSize?.width ?? p.width,
+          height: p.cutSize?.height ?? p.height,
           count: 1,
           ...(nestPartKerf(p) !== undefined ? { kerf: nestPartKerf(p) } : {}),
         });

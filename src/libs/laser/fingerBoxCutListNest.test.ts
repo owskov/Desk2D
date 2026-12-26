@@ -8,7 +8,8 @@ import { createBlankDocument, mirrorEntity, rotateEntity, type CadDocument, type
 import { cutListCsvFileName, cutListTableToExcelCsv, cutListToExcelCsv, cutListToTableEntity, excelCsvFormatFor, generateWoodworkingCutList, otherExcelCsvFormat } from '@niche/nicheOps';
 import { parseCsvToTableData } from '@scripting/fieldsAndFormulas';
 import { parseDelimitedTable } from '@export/dataLinkOps';
-import { buildNestSheetOverview, formatFinishedAndCutSize } from '@cam/nestSheetOverview';
+import { buildNestOverviewPdf } from '@cam/nestOverviewPdf';
+import { buildNestSheetOverviewFromDoc, buildNestSheetOverview, formatFinishedAndCutSize } from '@cam/nestSheetOverview';
 import { parseSpreadsheetPaste } from '@cam/nestingBatch';
 import { detectNestMaterialGroups } from '@cam/nestMaterials';
 import { commandFileHistoryLine, writtenHistoryLine } from '@core/historyMessage';
@@ -58,6 +59,36 @@ describe('FINGERBOX → CUTLIST → NEST (kasse-skaereliste-nest-01)', () => {
     expect([bottom.finishedLength, bottom.finishedWidth]).toEqual([252, 172]);
     expect([bottom.length, bottom.width]).toEqual([252.15, 172.15]);
     expect(bottom.kerfMm).toBe(0.15);
+  });
+
+  it.each([true, false])('uses the cut list axes after a 30° turn (fixed grain: %s)', (fixed) => {
+    const doc = boxDoc('mm', fixed);
+    doc.entities = doc.entities.map(e => rotateEntity(e, { x: 0, y: 0 }, Math.PI / 6));
+    const list = generateWoodworkingCutList(doc);
+    const result = nestParts2D(doc, doc.entities.map(e => e.id), {
+      sheetWidth: 1200, sheetHeight: 800, spacing: 5, sheetGrain: 'x', allowedRotationsDeg: [0, 90],
+    });
+    const overview = buildNestSheetOverview(result, { units: 'mm', lang: 'en' });
+    expect(result.placedCount).toBe(6);
+    if (fixed) {
+      const pdf = new TextDecoder('latin1').decode(buildNestOverviewPdf(result, { units: 'mm', lang: 'en', docName: 'box' }));
+      expect(pdf).toContain('252.15');
+      expect(pdf).not.toContain('298.44');
+      const reopened = buildNestSheetOverviewFromDoc(result.doc).rows.flatMap(r => r.parts);
+      expect(reopened.find(p => p.label === 'Bund')?.width).toBeCloseTo(252.15, 2);
+    }
+    for (const row of list.rows) {
+      const part = result.extractedParts.find(p => p.partName === row.partName)!;
+      expect(part.cutSize?.width).toBeCloseTo(row.length, 2);
+      expect(part.cutSize?.height).toBeCloseTo(row.width, 2);
+      const item = overview.rows.flatMap(r => r.parts).find(p => p.partId === part.id)!;
+      expect(item.width).toBeCloseTo(row.length, 2);
+      expect(item.height).toBeCloseTo(row.width, 2);
+      if (fixed && row.partName === 'Bund') {
+        expect(formatFinishedAndCutSize(item.width, item.height, 0.15, 'mm', 'en'))
+          .toBe('finished 252 × 172 · cut size 252.15 × 172.15 mm');
+      }
+    }
   });
 
   it('never turns a plate with fixed grain 90° in nesting, and says why when it cannot fit', () => {

@@ -9838,6 +9838,8 @@
   "nestFiles::engraving texts: {count}": "graveringstekster: {count}",
   "nestFiles::open lines (bend lines): {count}": "åpne linjer (bøyelinjer): {count}",
   "nestFiles::texts on layer {layer}: {count}": "tekster på laget {layer}: {count}",
+  "nestFiles::circles on layer {layer}: {count}": "sirkler på lag {layer}: {count}",
+  "Holes selected without their part are left out. Select the outer outline or use Whole Drawing.": "Hull valgt uten delen utelates. Velg ytterkonturen eller hele tegningen.",
   "nestFiles::lines on layer {layer}: {count}": "linjer på laget {layer}: {count}",
   "nestFiles::dimensions and other notes on layer {layer}: {count}": "mål og andre notater på laget {layer}: {count}",
   "nestFiles::marking on layer {layer}: {count}": "merking på laget {layer}: {count}",
