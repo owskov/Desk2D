@@ -11323,7 +11323,7 @@
   "Contour too complex for detail recognition. Check manually.": "Contour te complex voor detailherkenning. Controleer handmatig.",
   "Check detail references. Arc and slot XY are centres, clip XY is the original corner. Slot sizes are width × overall length / angle. Clips show X × Y legs.": "Controleer de detailreferenties. XY is het middelpunt van bogen en sleuven en de oorspronkelijke hoek bij afschuiningen. Sleufmaten zijn breedte × totale lengte / hoek. Afschuining geeft de zijden X × Y.",
   "Material or tolerance not supplied. Verify before production.": "Materiaal of tolerantie ontbreekt. Controleer dit vóór productie.",
-  "Verify the reference edges before using positions.": "Controleer de referentieranden voordat u de posities gebruikt.",
+  "Verify the reference edges before using positions.": "Controleer de referentieranden voordat je de posities gebruikt.",
   "Existing dimensions retained. Check their printed size and placement.": "Bestaande maten behouden. Controleer grootte en plaatsing op papier.",
   "Check the viewport for nearby geometry outside the selection.": "Controleer het kijkvenster op geometrie vlak buiten de selectie.",
   "Use a profile name with 1 to 40 characters.": "Gebruik een profielnaam van 1 tot 40 tekens.",
