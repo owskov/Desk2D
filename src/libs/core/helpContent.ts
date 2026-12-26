@@ -690,7 +690,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     summary: 'Use a leftover plate as the sheet: pick any closed outline on the canvas (a skewed offcut, an L-shaped rest or a plate with holes) and nest parts inside it with edge margin, gap, kerf and rotation.',
     keywords: ['remnant', 'offcut', 'leftover', 'scrap', 'rest', 'plate', 'irregular sheet', 'nest', 'nesting', 'laser', 'plasma', 'cnc', 'margin', 'kerf'],
     steps: [
-      'Turn on Settings -> Show Preview / Experimental Features, then click Output -> Nest on Remnant (or type NESTREMNANT).',
+      'Click Output -> Nest on Remnant (or type NESTREMNANT). In 2D Nesting, a remnant drawn among the parts also offers Nest on this remnant ->.',
       'Click the outline of the remnant on the canvas, or click inside it. With objects already selected, the largest selected closed outline is the remnant and the other selected objects are the parts.',
       'The Nesting Studio opens with Nest on: Remnant. Closed contours inside the remnant (holes, earlier cut-outs) are kept free. Set quantities, Gap, Margin and Kerf as usual.',
       'Check the preview and the Remnant used figure, then click Apply to Drawing: the parts are placed on the remnant itself in one Undo step.',

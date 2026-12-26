@@ -10943,5 +10943,7 @@
   "nest::Filled Rotation ({rotation}) down {count} rows.": "Drehung ({rotation}) in {count} Zeilen nach unten ausgefüllt.",
   "nest::Returned to Nesting Studio.": "Zurück im 2D-Verschachtelungs-Studio.",
   "nest::(1 skipped)": "(1 übersprungen)",
-  "nest::({count} skipped)": "({count} übersprungen)"
+  "nest::({count} skipped)": "({count} übersprungen)",
+  "Nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)": "Teile in einem Reststück verschachteln: dessen geschlossene Kontur auf der Zeichenfläche wählen (NESTREMNANT)",
+  "cmdDesc::Pick a closed outline on the canvas (a leftover plate, L-shaped offcut or sheet with holes) and nest parts inside it with margin, kerf and rotation": "Wählen Sie eine geschlossene Kontur auf der Zeichenfläche (Reststück, L-förmiger Rest oder Blech mit Löchern) und verschachteln Sie Teile darin mit Rand, Schnittspalt und Drehung"
 }

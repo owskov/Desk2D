@@ -969,7 +969,7 @@
         "ancho de corte"
       ],
       "steps": [
-        "Active Ajustes -> Mostrar funciones en vista previa / experimentales y haga clic en Salida -> Anidar en retal (o escriba NESTREMNANT).",
+        "Haga clic en Salida -> Anidar en retal (o escriba NESTREMNANT). En el anidado 2D, un retal dibujado entre las piezas también ofrece Anidar en este retal ->.",
         "Haga clic en el contorno del retal en el lienzo o dentro de él. Si ya hay objetos seleccionados, el mayor contorno cerrado seleccionado es el retal y los demás objetos seleccionados son las piezas.",
         "El estudio de anidado se abre con Anidar en: Retal. Los contornos cerrados dentro del retal (agujeros, recortes anteriores) se dejan libres. Ajuste cantidades, Hueco, Margen y Ancho de corte como siempre.",
         "Revise la vista previa y el valor Retal aprovechado y haga clic en Aplicar al dibujo: las piezas se colocan sobre el propio retal en un solo paso de deshacer."

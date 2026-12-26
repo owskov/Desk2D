@@ -985,7 +985,7 @@
         "largura de corte"
       ],
       "steps": [
-        "Ative Definições -> Mostrar funcionalidades de pré-visualização / experimentais e clique em Saída -> Aninhar em sobra (ou escreva NESTREMNANT).",
+        "Clique em Saída -> Aninhar em sobra (ou escreva NESTREMNANT). No nesting 2D, uma sobra desenhada entre as peças também oferece Aninhar nesta sobra ->.",
         "Clique no contorno da sobra na área de desenho ou dentro dele. Se já houver objetos selecionados, o maior contorno fechado selecionado é a sobra e os restantes objetos selecionados são as peças.",
         "O estúdio de aninhamento abre com Aninhar em: Sobra. Os contornos fechados dentro da sobra (furos, recortes anteriores) ficam livres. Defina quantidades, Folga, Margem e Largura do corte como habitualmente.",
         "Verifique a pré-visualização e o valor Sobra aproveitada e clique em Aplicar ao desenho: as peças são colocadas na própria sobra num único passo de anulação."

@@ -11002,5 +11002,7 @@
   "nest::Filled Rotation ({rotation}) down {count} rows.": "Rotation ({rotation}) er udfyldt i {count} rækker nedad.",
   "nest::Returned to Nesting Studio.": "Tilbage i 2D Nesting-studiet.",
   "nest::(1 skipped)": "(1 sprunget over)",
-  "nest::({count} skipped)": "({count} sprunget over)"
+  "nest::({count} skipped)": "({count} sprunget over)",
+  "Nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)": "Nest emner inden for en pladerest: vælg dens lukkede kontur på tegningen (NESTREMNANT)",
+  "cmdDesc::Pick a closed outline on the canvas (a leftover plate, L-shaped offcut or sheet with holes) and nest parts inside it with margin, kerf and rotation": "Vælg en lukket kontur på tegningen (en pladerest, L-formet rest eller plade med huller), og nest emner inden for den med margen, snitkompensation og rotation"
 }

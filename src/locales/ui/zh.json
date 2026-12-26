@@ -11011,5 +11011,7 @@
   "nest::Filled Rotation ({rotation}) down {count} rows.": "已将旋转（{rotation}）向下填充 {count} 行。",
   "nest::Returned to Nesting Studio.": "已返回 2D 排样工作室。",
   "nest::(1 skipped)": "（跳过 1 个）",
-  "nest::({count} skipped)": "（跳过 {count} 个）"
+  "nest::({count} skipped)": "（跳过 {count} 个）",
+  "Nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)": "在余料内排样零件：在画布上选择其闭合轮廓（NESTREMNANT）",
+  "cmdDesc::Pick a closed outline on the canvas (a leftover plate, L-shaped offcut or sheet with holes) and nest parts inside it with margin, kerf and rotation": "在画布上选择一个闭合轮廓（余料、L 形边角料或带孔板材），在其内部按边距、切缝和旋转进行排样"
 }

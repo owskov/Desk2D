@@ -53,6 +53,10 @@
       "a": "No. Desk2D runs in your browser, and nesting runs on your own computer. Your DXF files stay on your device."
     },
     {
+      "q": "Can I nest on a leftover plate?",
+      "a": "Yes. Output → Nest on Remnant (command NESTREMNANT) uses a closed outline in your drawing as the sheet: an L-shaped or skewed offcut, or a plate with holes, which are kept free. Margin, gap, kerf and rotation work as on a stock sheet. If 2D Nesting finds a remnant among your parts, it leaves it unticked and offers Nest on this remnant. In older downloaded versions, turn on Settings → Show Preview / Experimental Features first."
+    },
+    {
       "q": "Some of my parts are missing from the list. Why?",
       "a": "Only closed outlines become parts. Lines and arcs that meet end to end are joined into one outline for you (Options → Auto-chain lines/arcs, on by default). If a part is still missing, its outline has a gap: close it in the drawing and open 2D Nesting again."
     },

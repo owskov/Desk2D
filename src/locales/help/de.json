@@ -1016,7 +1016,7 @@
         "schnittspalt"
       ],
       "steps": [
-        "Aktivieren Sie Einstellungen -> Vorschau-/Experimentelle Funktionen anzeigen und klicken Sie auf Ausgabe -> Auf Reststück verschachteln (oder geben Sie NESTREMNANT ein).",
+        "Klicken Sie auf Ausgabe -> Auf Reststück verschachteln (oder geben Sie NESTREMNANT ein). In 2D-Verschachtelung bietet ein Reststück, das zwischen den Teilen gezeichnet ist, auch Auf diesem Reststück verschachteln -> an.",
         "Klicken Sie auf die Kontur des Reststücks oder in sie hinein. Sind bereits Objekte gewählt, ist die größte gewählte geschlossene Kontur das Reststück und die übrigen gewählten Objekte sind die Teile.",
         "Das Nesting-Studio öffnet sich mit Verschachteln auf: Reststück. Geschlossene Konturen im Reststück (Löcher, frühere Ausschnitte) bleiben frei. Stellen Sie Anzahl, Spalt, Rand und Schnittspalt wie gewohnt ein.",
         "Prüfen Sie die Vorschau und den Wert Reststück genutzt und klicken Sie auf In Zeichnung übernehmen: Die Teile werden in einem Rückgängig-Schritt auf das Reststück selbst gesetzt."

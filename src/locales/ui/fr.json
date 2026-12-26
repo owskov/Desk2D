@@ -10943,5 +10943,7 @@
   "nest::Filled Rotation ({rotation}) down {count} rows.": "Rotation ({rotation}) recopiée vers le bas sur {count} lignes.",
   "nest::Returned to Nesting Studio.": "Retour au Studio d’imbrication 2D.",
   "nest::(1 skipped)": "(1 ignoré)",
-  "nest::({count} skipped)": "({count} ignorés)"
+  "nest::({count} skipped)": "({count} ignorés)",
+  "Nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)": "Imbriquer des pièces dans une chute : sélectionnez son contour fermé sur le canevas (NESTREMNANT)",
+  "cmdDesc::Pick a closed outline on the canvas (a leftover plate, L-shaped offcut or sheet with holes) and nest parts inside it with margin, kerf and rotation": "Sélectionnez un contour fermé sur le canevas (chute, reste en L ou tôle percée) et imbriquez-y des pièces avec marge, trait de coupe et rotation"
 }

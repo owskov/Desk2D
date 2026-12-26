@@ -959,7 +959,7 @@
         "larghezza di taglio"
       ],
       "steps": [
-        "Attiva Impostazioni -> Mostra funzioni in anteprima / sperimentali, quindi fai clic su Output -> Nesting su ritaglio (o digita NESTREMNANT).",
+        "Fai clic su Output -> Nesting su ritaglio (o digita NESTREMNANT). Nel nesting 2D, un ritaglio disegnato tra i pezzi offre anche Nesting su questo ritaglio ->.",
         "Fai clic sul contorno del ritaglio nel disegno o al suo interno. Se ci sono già oggetti selezionati, il contorno chiuso selezionato più grande è il ritaglio e gli altri oggetti selezionati sono le parti.",
         "Lo studio di nesting si apre con Nesting su: Ritaglio. I contorni chiusi dentro il ritaglio (fori, asole precedenti) restano liberi. Imposta quantità, Distanza, Margine e Larghezza taglio come al solito.",
         "Controlla l'anteprima e il valore Ritaglio utilizzato, poi fai clic su Applica al disegno: le parti vengono posizionate sul ritaglio stesso in un unico passo di annullamento."

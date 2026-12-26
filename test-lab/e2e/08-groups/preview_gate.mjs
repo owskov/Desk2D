@@ -11,7 +11,7 @@ import path from 'node:path';
  * - a drawing with a Preview object (a table) still shows, saves and reopens with Preview off.
  * Set PREVIEW_GATE_REVIEW_DIR to keep screenshots (1280 and 1920 px, English and Danish).
  */
-const PREVIEW_ONLY = ['TABLE', 'GCODEOUT', 'NESTREMNANT', 'SKETCHDIM', 'LASERCLEAN', 'SPLITPARTS', 'SCRIPT', 'JSRUN', 'QDIM', 'CUTLIST'];
+const PREVIEW_ONLY = ['TABLE', 'GCODEOUT', 'SKETCHDIM', 'LASERCLEAN', 'SPLITPARTS', 'SCRIPT', 'JSRUN', 'QDIM', 'CUTLIST'];
 
 export default {
   id: 'preview_gate',

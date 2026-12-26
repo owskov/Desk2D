@@ -957,7 +957,7 @@
         "kesim aralığı"
       ],
       "steps": [
-        "Ayarlar -> Önizleme / deneysel özellikleri göster seçeneğini açın, ardından Çıktı -> Artık parçaya yerleştir düğmesine tıklayın (veya NESTREMNANT yazın).",
+        "Çıktı -> Artık parçaya yerleştir düğmesine tıklayın (veya NESTREMNANT yazın). 2D yerleştirmede, parçaların arasına çizilmiş bir artık parça da Bu artık parçaya yerleştir -> seçeneğini sunar.",
         "Çizim alanında artık parçanın konturuna veya içine tıklayın. Önceden seçili nesneler varsa, seçili en büyük kapalı kontur artık parçadır ve diğer seçili nesneler parçalardır.",
         "Yerleştirme stüdyosu Yerleştir: Artık parça ile açılır. Artık parça içindeki kapalı konturlar (delikler, önceki kesikler) boş bırakılır. Adetleri, Boşluk, Kenar boşluğu ve Kesim aralığını her zamanki gibi ayarlayın.",
         "Önizlemeyi ve Artık parça kullanımı değerini kontrol edin, sonra Çizime uygula düğmesine tıklayın: parçalar tek bir geri alma adımıyla artık parçanın kendisine yerleştirilir."

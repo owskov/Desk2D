@@ -961,7 +961,7 @@
         "szerokość cięcia"
       ],
       "steps": [
-        "Włącz Ustawienia -> Pokaż funkcje podglądu / eksperymentalne, a następnie kliknij Wyjście -> Nesting na resztce (lub wpisz NESTREMNANT).",
+        "Kliknij Wyjście -> Nesting na resztce (lub wpisz NESTREMNANT). W nestingu 2D resztka narysowana między częściami oferuje też Nesting na tej resztce ->.",
         "Kliknij kontur resztki na rysunku albo wewnątrz niego. Jeśli obiekty są już zaznaczone, największy zaznaczony zamknięty kontur jest resztką, a pozostałe zaznaczone obiekty są częściami.",
         "Studio nestingu otwiera się z opcją Nesting na: Resztka. Zamknięte kontury wewnątrz resztki (otwory, wcześniejsze wycięcia) pozostają wolne. Ustaw ilości, Przerwę, Margines i Szerokość cięcia jak zwykle.",
         "Sprawdź podgląd i wartość Wykorzystanie resztki, a potem kliknij Zastosuj w rysunku: części zostaną umieszczone na samej resztce w jednym kroku cofania."

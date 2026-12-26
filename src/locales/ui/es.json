@@ -10943,5 +10943,7 @@
   "nest::Filled Rotation ({rotation}) down {count} rows.": "Giro ({rotation}) rellenado hacia abajo en {count} filas.",
   "nest::Returned to Nesting Studio.": "De vuelta en el Estudio de anidado 2D.",
   "nest::(1 skipped)": "(1 omitido)",
-  "nest::({count} skipped)": "({count} omitidos)"
+  "nest::({count} skipped)": "({count} omitidos)",
+  "Nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)": "Anidar piezas dentro de un retal; seleccione su contorno cerrado en el lienzo (NESTREMNANT)",
+  "cmdDesc::Pick a closed outline on the canvas (a leftover plate, L-shaped offcut or sheet with holes) and nest parts inside it with margin, kerf and rotation": "Seleccione un contorno cerrado en el lienzo (un retal, un recorte en L o una chapa con agujeros) y anide piezas dentro con margen, ancho de corte y rotación"
 }

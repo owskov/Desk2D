@@ -1025,7 +1025,7 @@
         "zaagsnede"
       ],
       "steps": [
-        "Zet Instellingen -> Preview- / experimentele functies tonen aan en klik op Uitvoer -> Nesten op restplaat (of typ NESTREMNANT).",
+        "Klik op Uitvoer -> Nesten op restplaat (of typ NESTREMNANT). In 2D-nesting biedt een restplaat die tussen de onderdelen is getekend ook Nesten op deze restplaat -> aan.",
         "Klik op de omtrek van de restplaat op het canvas, of erbinnen. Zijn er al objecten geselecteerd, dan is de grootste geselecteerde gesloten omtrek de restplaat en zijn de overige geselecteerde objecten de onderdelen.",
         "De nesting-studio opent met Nesten op: Restplaat. Gesloten omtrekken binnen de restplaat (gaten, eerdere uitsparingen) blijven vrij. Stel aantallen, Tussenruimte, Marge en Zaagsnede in zoals gewoonlijk.",
         "Controleer het voorbeeld en de waarde Restplaat benut en klik op Toepassen op tekening: de onderdelen worden in één ongedaan-stap op de restplaat zelf geplaatst."

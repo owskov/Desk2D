@@ -10943,5 +10943,7 @@
   "nest::Filled Rotation ({rotation}) down {count} rows.": "Rotazione ({rotation}) copiata in basso su {count} righe.",
   "nest::Returned to Nesting Studio.": "Di nuovo nello Studio di nesting 2D.",
   "nest::(1 skipped)": "(1 saltato)",
-  "nest::({count} skipped)": "({count} saltati)"
+  "nest::({count} skipped)": "({count} saltati)",
+  "Nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)": "Nesting di parti in un ritaglio; seleziona il suo contorno chiuso sul disegno (NESTREMNANT)",
+  "cmdDesc::Pick a closed outline on the canvas (a leftover plate, L-shaped offcut or sheet with holes) and nest parts inside it with margin, kerf and rotation": "Seleziona un contorno chiuso sul disegno (un ritaglio, un avanzo a L o una lamiera con fori) e posiziona le parti al suo interno con margine, larghezza di taglio e rotazione"
 }

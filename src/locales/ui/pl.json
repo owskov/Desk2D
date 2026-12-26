@@ -10943,5 +10943,7 @@
   "nest::Filled Rotation ({rotation}) down {count} rows.": "Obrót ({rotation}) wypełniony w dół; wiersze: {count}.",
   "nest::Returned to Nesting Studio.": "Powrót do Studia rozkroju 2D.",
   "nest::(1 skipped)": "(1 pominięty)",
-  "nest::({count} skipped)": "(pominięte: {count})"
+  "nest::({count} skipped)": "(pominięte: {count})",
+  "Nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)": "Nesting części w resztce: wskaż jej zamknięty kontur na rysunku (NESTREMNANT)",
+  "cmdDesc::Pick a closed outline on the canvas (a leftover plate, L-shaped offcut or sheet with holes) and nest parts inside it with margin, kerf and rotation": "Wskaż zamknięty kontur na rysunku (resztkę, odpad w kształcie L lub arkusz z otworami) i rozmieść w nim części z marginesem, szerokością cięcia i obrotem"
 }

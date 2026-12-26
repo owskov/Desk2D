@@ -1045,7 +1045,7 @@
         "trait de coupe"
       ],
       "steps": [
-        "Activez Réglages -> Afficher les fonctions en aperçu / expérimentales, puis cliquez sur Sortie -> Imbriquer sur chute (ou tapez NESTREMNANT).",
+        "Cliquez sur Sortie -> Imbriquer sur chute (ou tapez NESTREMNANT). Dans l’imbrication 2D, une chute dessinée parmi les pièces propose aussi Imbriquer sur cette chute ->.",
         "Cliquez sur le contour de la chute sur le canevas, ou à l'intérieur. Si des objets sont déjà sélectionnés, le plus grand contour fermé sélectionné est la chute et les autres objets sélectionnés sont les pièces.",
         "Le studio d'imbrication s'ouvre avec Imbriquer sur : Chute. Les contours fermés dans la chute (trous, découpes précédentes) restent libres. Réglez quantités, Jeu, Marge et Trait de coupe comme d'habitude.",
         "Vérifiez l'aperçu et la valeur Chute utilisée, puis cliquez sur Appliquer au dessin : les pièces sont placées sur la chute elle-même en une seule étape d'annulation."

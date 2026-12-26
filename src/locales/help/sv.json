@@ -1000,7 +1000,7 @@
         "snittbredd"
       ],
       "steps": [
-        "Slå på Inställningar -> Visa förhands- / experimentella funktioner och klicka på Utdata -> Nästla på plåtrest (eller skriv NESTREMNANT).",
+        "Klicka på Utdata -> Nästla på plåtrest (eller skriv NESTREMNANT). I 2D-nästling erbjuder en plåtrest som är ritad bland delarna också Nästla på den här plåtresten ->.",
         "Klicka på plåtrestens kontur på ritytan, eller inuti den. Om objekt redan är valda är den största valda slutna konturen plåtresten och de övriga valda objekten är detaljerna.",
         "Nästlingsstudion öppnas med Nästla på: Plåtrest. Slutna konturer inuti plåtresten (hål, tidigare urtag) hålls fria. Ställ in antal, Spalt, Marginal och Snittbredd som vanligt.",
         "Kontrollera förhandsvisningen och värdet Plåtrest använd och klicka på Tillämpa på ritning: detaljerna placeras på själva plåtresten i ett ångra-steg."

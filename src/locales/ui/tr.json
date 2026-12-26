@@ -11010,5 +11010,7 @@
   "nest::Filled Rotation ({rotation}) down {count} rows.": "Döndürme ({rotation}) aşağıya {count} satıra dolduruldu.",
   "nest::Returned to Nesting Studio.": "2D Yerleştirme Stüdyosuna dönüldü.",
   "nest::(1 skipped)": "(1 atlandı)",
-  "nest::({count} skipped)": "({count} atlandı)"
+  "nest::({count} skipped)": "({count} atlandı)",
+  "Nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)": "Parçaları artık levha içine yerleştirin: kapalı konturunu çizim alanında seçin (NESTREMNANT)",
+  "cmdDesc::Pick a closed outline on the canvas (a leftover plate, L-shaped offcut or sheet with holes) and nest parts inside it with margin, kerf and rotation": "Çizim alanında kapalı bir kontur seçin (artık levha, L biçimli artık veya delikli levha) ve parçaları kenar boşluğu, kesim aralığı ve döndürmeyle içine yerleştirin"
 }

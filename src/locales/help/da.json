@@ -1012,7 +1012,7 @@
         "snitkompensation"
       ],
       "steps": [
-        "Slå Indstillinger -> Vis Preview / eksperimentelle funktioner til, og klik på Eksport -> Nest på pladerest (eller skriv NESTREMNANT).",
+        "Klik på Eksport -> Nest på pladerest (eller skriv NESTREMNANT). I 2D Nesting tilbyder en pladerest, der er tegnet mellem emnerne, også Nest på denne pladerest ->.",
         "Klik på pladerestens kontur på tegningen, eller klik inde i den. Er objekter allerede valgt, er den største valgte lukkede kontur pladeresten, og de øvrige valgte objekter er emnerne.",
         "Nesting-studiet åbner med Nest på: Pladerest. Lukkede konturer inde i pladeresten (huller, tidligere udskæringer) holdes fri. Indstil antal, Gab, Margen og Snitkomp. som normalt.",
         "Tjek forhåndsvisningen og tallet Pladerest brugt, og klik på Overfør til tegning: emnerne placeres på selve pladeresten i ét fortryd-trin."

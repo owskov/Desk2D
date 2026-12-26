@@ -1,6 +1,6 @@
 // Suite 08 · 8.G[nesting_remnant_as_part] — a remnant sheet drawn among the parts is not quietly nested as a part
 // in standard 2D Nesting (nesting-pladerest K2, point 4; AGENTS.md §7: no dead end, visible outcome, one Undo).
-// Synthetic DXF from test-lab/fixtures/nest-remnant-as-part-dxf.mjs, opened through File › Open:
+// Synthetic DXF from test-lab/fixtures/nest-remnant-as-part-dxf.mjs, opened through File › Open, Preview off:
 //   1. The L-shaped remnant with "RESTPLADE …" inside it starts unticked with the reason, the count says so, and the
 //      three parts stay ticked ("ARMREST" in a part is no remnant word).
 //   2. "Nest it as a part" ticks it, and it stays ticked for that nesting; "Leave it out" unticks it again.
@@ -19,8 +19,7 @@ export default {
   commands: ['NEST', 'NESTREMNANT'],
   async run(ctx) {
     const { assert, recordStep, clickRibbonTab, clickRibbonTool, waitRaf, inspectOpenModalForDeadEnd, getActiveDoc, worldToPagePoint, submitCli } = ctx;
-    // Nest on Remnant is a Preview feature until it graduates; the leave-out part works with Preview off too.
-    const { page, context, guards } = await ctx.openWorkflowPage({ enablePreview: true });
+    const { page, context, guards } = await ctx.openWorkflowPage({ enablePreview: false });
 
     const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
     const openFile = async (name, dxf) => {
