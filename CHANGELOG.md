@@ -109,6 +109,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The nesting page now explains the default download for one sheet (DXF) and multiple sheets (one ZIP with a DXF per sheet), and why a part may be missing.
+
 - Nest on Remnant: nesting the same box or parts again on a remnant replaces the earlier nest on it, with the message and one Undo, as on a stock sheet. Before, the window asked first, because the remnant counted as drawn on the sheet, and the earlier copies were kept free as cut-outs, so the new parts went around them. The remnant stays, and nests of other parts on it, also of parts you untick in the list, are still kept free. A sheet of an earlier nest that a later nest used as its remnant stays when the earlier nest is replaced.
 - 2D Nesting: with Box Maker plates the parts list is a little wider, so at 1366 × 768 the finished size and the cut size are each on one line.
 - 2D Nesting: a plate that an earlier nesting in the drawing used as its remnant sheet is no longer offered as a part, also From open tabs. It comes in unticked and marked "remnant sheet", and Check before cutting says why.
