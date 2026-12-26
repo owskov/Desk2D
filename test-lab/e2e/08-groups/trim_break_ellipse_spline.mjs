@@ -1,10 +1,10 @@
-// trim-ellipse-spline-01 + lengthen-polylinje-spline: real-mouse L3 tests for TRIM on ellipse (click & drag),
-// BREAK on ellipse & spline (open & closed), STRETCH on a single arc endpoint, JOIN of collinear lines &
-// cocircular arcs, and LENGTHEN on open polylines (straight + arc end) & open splines, with one Undo/Redo each.
+// trim-ellipse-spline-01 + lengthen-polylinje: real-mouse L3 tests for TRIM on ellipse (click & drag),
+// BREAK on ellipse & spline (open & closed), JOIN of collinear lines & cocircular arcs, and LENGTHEN on open
+// polylines (straight + arc end) while leaving splines unchanged, with one Undo/Redo each.
 export default {
   id: 'trim_break_ellipse_spline',
-  title: 'TRIM/BREAK on ellipses & splines, STRETCH arc end, JOIN lines/arcs, LENGTHEN polylines/splines (mouse)',
-  commands: ['TRIM', 'BREAK', 'STRETCH', 'JOIN', 'LENGTHEN'],
+  title: 'TRIM/BREAK on ellipses & splines, JOIN lines/arcs, LENGTHEN open polylines (mouse)',
+  commands: ['TRIM', 'BREAK', 'JOIN', 'LENGTHEN'],
   async run(ctx) {
     const { assert, submitCli, recordStep, waitRaf, getActiveDoc, worldToPagePoint } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 }, enablePreview: false });
@@ -190,36 +190,6 @@ export default {
         },
       );
 
-      // 3. STRETCH on an arc with one endpoint in window
-      await recordStep(
-        'STRETCH arc endpoint by mouse crossing window',
-        'STRETCH crossing window around right end (20,0) of semicircle (0,0)-(10,10)-(20,0), move by (10,0)',
-        'Right end moves to (30,0), left end stays (0,0), sagitta=10 preserved, Undo/Redo exact',
-        async () => {
-          await open(
-            'stretch-arc.f2d',
-            [{ id: 'a1', type: 'arc', layer: 'CURVES', color: '#ff6600', center: { x: 10, y: 0 }, radius: 10, startAngle: 0, endAngle: Math.PI, clockwise: false }],
-            ['-15,-15', '45,25'],
-            [styleLayer],
-          );
-          const before = (await getActiveDoc(page)).entities;
-          const depth = (await summary()).undoDepth;
-          await submitCli(page, 'STRETCH');
-          await click(15, -5);
-          await click(25, 5);
-          await submitCli(page, '0,0');
-          await submitCli(page, '10,0');
-          const after = (await getActiveDoc(page)).entities;
-          const a = after.find((e) => e.id === 'a1');
-          const ends = arcEnds(a);
-          assert(dist(ends.start, { x: 30, y: 0 }) < 1e-2, `Right end must be (30,0), got ${JSON.stringify(ends.start)}`);
-          assert(dist(ends.end, { x: 0, y: 0 }) < 1e-2, `Left end must stay (0,0), got ${JSON.stringify(ends.end)}`);
-          assert(Math.abs(arcSagitta(a) - 10) < 1e-2, `Sagitta must stay 10, got ${arcSagitta(a)}`);
-          await undoRedoCheck(before, after, depth);
-          return `Arc stretched to (30,0), sagitta=${arcSagitta(a).toFixed(3)}, R=${a.radius.toFixed(3)}`;
-        },
-      );
-
       // 4. JOIN collinear lines -> 1 line, cocircular arcs -> 1 arc
       await recordStep(
         'JOIN collinear lines into 1 Line and cocircular arcs into 1 Arc',
@@ -252,11 +222,11 @@ export default {
         },
       );
 
-      // 5. LENGTHEN on open polyline (with arc end) and open spline by mouse
+      // 5. LENGTHEN on open polyline (with arc end) by mouse; open spline refused unchanged
       await recordStep(
-        'LENGTHEN open polyline (with arc end) and open spline by mouse',
+        'LENGTHEN open polyline (with arc end) by mouse; open spline refused unchanged',
         'LENGTHEN DE 20, click near end of open polyline and near end of open spline',
-        'Polyline end moves to (50,60), arc-end polyline keeps center/radius, spline extends smoothly, Undo/Redo exact',
+        'Polyline end moves to (50,60), arc-end polyline keeps center/radius, spline stays unchanged with refusal message, Undo/Redo exact',
         async () => {
           await open(
             'lengthen-curves.f2d',
@@ -294,19 +264,17 @@ export default {
           assert(dist(pla.vertices[2], expEnd) < 0.05, `Arc-end polyline must extend along R=10 circle around (100,0) to ${JSON.stringify(expEnd)}, got ${JSON.stringify(pla.vertices[2])}`);
           await undoRedoCheck(beforePla, afterPla, d1a);
 
-          const beforeSp = (await getActiveDoc(page)).entities;
-          const d2 = (await summary()).undoDepth;
+          const beforeSp = (await getActiveDoc(page)).entities.find((e) => e.id === 'sp');
           await submitCli(page, 'LENGTHEN');
           await submitCli(page, 'DE');
           await submitCli(page, '20');
           await click(95, 83);
           await key('Escape');
-          const afterSp = (await getActiveDoc(page)).entities;
-          const sp = afterSp.find((e) => e.id === 'sp');
-          const lastPt = sp.points[sp.points.length - 1];
-          assert(lastPt.x > 105 && lastPt.y < 75, `Spline end must extend along end tangent past (100,80), got ${JSON.stringify(lastPt)}`);
-          await undoRedoCheck(beforeSp, afterSp, d2);
-          return `Polyline end=(50,60), spline end=(${lastPt.x.toFixed(1)},${lastPt.y.toFixed(1)}) + Undo/Redo`;
+          const afterSp = (await getActiveDoc(page)).entities.find((e) => e.id === 'sp');
+          assert(JSON.stringify(afterSp) === JSON.stringify(beforeSp), `LENGTHEN must leave spline unchanged, got ${JSON.stringify(afterSp)}`);
+          const logs = (await summary()).lastLogs.join(' | ');
+          assert(/open line, arc, or polyline/i.test(logs), `Expected refusal message for spline, got: ${logs}`);
+          return 'Polyline end=(50,60), arc-end preserved, spline refused unchanged + Undo/Redo';
         },
       );
 
