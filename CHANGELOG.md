@@ -352,6 +352,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Undo and Redo in a command panel leave earlier work alone. Other drawing tabs keep their own history. Typing U in a list now searches the list.
 - SVG import now measures lines and shapes correctly when coordinates use percentages or units. It reports objects skipped because a length could not be read.
 - **HATCH now leaves holes empty when the hole is drawn from separate arcs, lines, splines, or elliptical arcs.** Clicking inside an area or hatching selected objects now recognises closed islands built from loose pieces (such as two half-arcs, a slot of lines and arcs, loose lines, or spline and elliptical arcs) with the same gap tolerance as outer contours, including nested islands and touching or duplicate curves. Associative hatches follow when a piece is moved or edited with grips. If you erase, trim or copy only part of the boundary, the hole keeps its shape. OOPS restores the link to the erased pieces, even after PURGE. The same hole appears in area readouts, PDF, SVG, `.f2d`, DXF, and DWG without slowing down large drawings.
+- Table formulas show `#VALUE!` when multiplying or dividing different units of the same kind, such as mm and cm. They also distinguish MPa from mPa and MW from mW. No units are converted.
+- **2D Nesting** keeps holes with their parts when the drawing already has cutter paths. Run `KERFCOMP` again on the packed parts before exporting G-code.
 
 ## [1.0.0-beta.38] - 2026-12-25
 

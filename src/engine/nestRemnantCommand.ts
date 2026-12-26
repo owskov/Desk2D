@@ -9,6 +9,7 @@
 import { bboxFromPoints, dist, Point2D, pointInPolygon } from '@geom/index';
 import { CadDocument, CadEntity, isEntityVisible, isFeatureEnabled, pickBestEntity, readShowPreviewFeatures } from '@core/index';
 import { pickRemnantFromSelection } from '@cam/index';
+import { isKerfToolpath } from '../libs/cam/kerfSources';
 import { historyLineCount } from '@core/historyMessage';
 import type { ActiveCommandState, CommandActionResult } from './commandRunner';
 
@@ -72,7 +73,7 @@ function enclosingOutline(doc: CadDocument, p: Point2D): CadEntity | null {
   let best: CadEntity | null = null;
   let bestArea = Infinity;
   for (const e of doc.entities) {
-    if (!isEntityVisible(e, doc)) continue;
+    if (isKerfToolpath(e) || !isEntityVisible(e, doc)) continue;
     let inside = false;
     let area = Infinity;
     if (e.type === 'circle') {
@@ -109,7 +110,7 @@ export function handleNestRemnantPoint(
 ): CommandActionResult | null {
   if (state.name !== NEST_REMNANT_CMD || state.mode !== 'PICKOBJ') return null;
   const hit =
-    pickBestEntity(doc, worldPt, pickTol, (e) => OUTLINE_TYPES.has(e.type) && isEntityVisible(e, doc)) ??
+    pickBestEntity(doc, worldPt, pickTol, (e) => OUTLINE_TYPES.has(e.type) && !isKerfToolpath(e) && isEntityVisible(e, doc)) ??
     enclosingOutline(doc, worldPt);
   if (!hit) {
     return {
