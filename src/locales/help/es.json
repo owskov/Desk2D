@@ -1433,7 +1433,7 @@
         "Selecciones: (ssget) o (ssget \"I\") = objetos seleccionados antes de ejecutar el comando; (ssget \"X\" '((0 . \"CIRCLE\"))) = todos los círculos; (sslength ss), (ssname ss 0).",
         "Leer y crear objetos: (entget e) devuelve una lista de (código . valor); (entmake (list '(0 . \"TEXT\") …)) crea una entidad en la capa actual.",
         "Comando nuevo: (defun c:TALADROS () … (princ)) — después escribe TALADROS en la línea de comandos.",
-        "Con las funciones preliminares activadas, marca «Cargar en cada dibujo» tras ejecutar un archivo para conservar sus comandos en nuevos dibujos y en la siguiente sesión."
+        "Tras ejecutar un archivo, marque «Cargar en cada dibujo» para conservar sus comandos en nuevos dibujos y en la siguiente sesión."
       ],
       "tips": [
         "Ejemplo – numerar los círculos seleccionados: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",

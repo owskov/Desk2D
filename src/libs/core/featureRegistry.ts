@@ -303,7 +303,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     summary: 'Docked Script Console for .scr command scripts, CAD LISP and isolated JavaScript macros, plus your own command shortcuts.',
     tier: 'preview',
     l3TestLabVerified: true,
-    ownerApproved: false,
+    ownerApproved: true,
+    approvedAt: '2026-12-25',
     flowDoc: 'test-lab/e2e/08-groups/automation_scripting.mjs',
     commands: [
       'APPLOAD', 'SCRIPT', 'JSRUN', 'ALIASEDIT',

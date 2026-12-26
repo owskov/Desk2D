@@ -16,6 +16,9 @@ export function refusedFileHint({ name, zip }: UnsupportedOpen, lang: AppLanguag
   if (kind === 'model3d') {
     return trUi('This is a 3D model. Export a 2D drawing as DXF or DWG from the program that made it, then open that file.', lang);
   }
+  if (kind === 'script') {
+    return trUi('This is a script. Opening a file never runs a script. To use it, click Load… under Tools › Run Script, LISP or JS Macro.', lang);
+  }
   if (kind === 'plot') {
     return trUi('This is a plot file. Export the drawing as DXF, DWG or PDF from the program that made it, then open that file.', lang);
   }

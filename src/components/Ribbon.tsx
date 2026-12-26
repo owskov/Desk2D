@@ -1838,7 +1838,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             {feat('automation_scripting') && (
               <div className="ribbon-group">
                 <div className="ribbon-group-body">
-                  <ToolBtn cmd="ALIASEDIT" label="Aliases" icon="UNITS" large onClick={() => props.onOpenDialog('aliases')} />
+                  <ToolBtn cmd="ALIASEDIT" label="Aliases" icon="UNITS" large desc="Give commands your own short names" onClick={() => props.onOpenDialog('aliases')} />
                 </div>
                 <div className="ribbon-group-title">{tr("Power Tools & Aliases")}</div>
               </div>

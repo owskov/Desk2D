@@ -1426,7 +1426,7 @@
         "Zaznaczenia: (ssget) lub (ssget \"I\") = obiekty zaznaczone przed uruchomieniem polecenia; (ssget \"X\" '((0 . \"CIRCLE\"))) = wszystkie okręgi; (sslength ss), (ssname ss 0).",
         "Odczyt i tworzenie obiektów: (entget e) zwraca listę par (kod . wartość); (entmake (list '(0 . \"TEXT\") …)) tworzy obiekt na bieżącej warstwie.",
         "Nowe polecenie: (defun c:OTWORY () … (princ)) — następnie wpisz OTWORY w wierszu poleceń.",
-        "Po włączeniu Funkcji podglądu zaznacz „Wczytuj w każdym rysunku” po uruchomieniu pliku, aby zachować jego polecenia dla nowych rysunków i kolejnej sesji."
+        "Po uruchomieniu pliku zaznacz „Wczytuj w każdym rysunku”, aby zachować jego polecenia dla nowych rysunków i kolejnej sesji."
       ],
       "tips": [
         "Przykład – ponumeruj zaznaczone okręgi: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",

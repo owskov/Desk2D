@@ -1461,7 +1461,7 @@
         "Seleções: (ssget) ou (ssget \"I\") = objetos selecionados antes de executar o comando; (ssget \"X\" '((0 . \"CIRCLE\"))) = todos os círculos; (sslength ss), (ssname ss 0).",
         "Ler e criar objetos: (entget e) retorna uma lista de (código . valor); (entmake (list '(0 . \"TEXT\") …)) cria um objeto na camada atual.",
         "Novo comando: (defun c:FUROS () … (princ)) — depois digite FUROS na linha de comando.",
-        "Com Recursos de prévia / experimentais ativados, marque \"Carregar em todos os desenhos\" após executar um arquivo para manter seus comandos em novos desenhos e na próxima sessão."
+        "Após executar um arquivo, marque \"Carregar em todos os desenhos\" para manter seus comandos em novos desenhos e na próxima sessão."
       ],
       "tips": [
         "Exemplo – numerar os círculos selecionados: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",
