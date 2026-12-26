@@ -104,6 +104,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- 2D Nesting keeps a part's name when the name stands between two parts and the other part already has its own name (for example PIASTRA-B above its plate and below CLIP-E). Before, the part lost its name and was called Part #3. A line across the text makes no difference. When neither part has a name of its own, the part still keeps its number.
 - 2D Nesting: From open tabs no longer nests the parts of an earlier nesting again. A sheet file from the Nesting Studio (by its file name, sheet edge or labels), and the parts on the sheets of a nested drawing saved without its nest data, come in unticked. The list marks them "earlier nesting" and says why, so they are not cut twice; tick a part to nest it anyway.
 - A sheet file from 2D Nesting can be opened and cut again without cutting its sheet edge or labels. The NEST_SHEET and NEST_LABELS layers are reference only: Laser Studio, Laser Clean, CNC and 2D Nesting leave them out, and the PDF does not print them.
 - Dashed symbols in DWG files stay dashed. When a block copy has a linetype such as DASHED, the lines in the block that take their linetype from the block (ByBlock) now open dashed from DWG files saved in 2000 format or newer, as they already did from DXF. Lines set to Continuous on a dashed layer now open solid. PDF, DXF and DWG made from the drawing keep both. Drawings without such lines open as before.
