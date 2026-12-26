@@ -276,7 +276,7 @@
         "CIRCLE (C) støtter Sentrum–Radius, Diameter, 2P, 3P og TTR; ARC (A) tegner trepunkts- eller sentrumsbaserte sirkelbuer.",
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) og SPLINE oppretter lukkede profiler og jevne NURBS-kurver.",
         "SPLINECV tegner splines ved å plassere kontrollpunkter (CV).",
-        "HATCH (H, BH) fyller lukkede avgrensninger med standard CAD-mønstre (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX osv.) og forblir assosiativ når avgrensningen flyttes.",
+        "HATCH (H, BH) fyller lukkede avgrensninger med standard CAD-mønstre (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX osv.) og forblir assosiativ når avgrensningen flyttes. Hvis du sletter en del av en sammensatt kant eller bare kopierer en del av kanten sammen med skravuren, beholder skravuren formen. Bare denne kanten mister koblingen. OOPS gjenoppretter koblingen sammen med de slettede delene.",
         "GRADIENT fyller området du klikker inne i med en jevn tofarget fargeovergang (samme områdegjenkjenning som HATCH).",
         "Bruk MLINE for parallelle dobbeltvegger, WIPEOUT (dekkflate) for å skjule underliggende geometri, og REVCLOUD for revisjonsskyer."
       ]

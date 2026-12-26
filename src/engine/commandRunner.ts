@@ -6496,7 +6496,16 @@ function handleCommandPointInner(
         let nextDoc: CadDocument = {
           ...prunedDoc,
           // Replace trimmed target in-place to preserve original draw order!
-          entities: prunedDoc.entities.flatMap((e) => (e.id === hit.id ? res.addEntities : rm.has(e.id) ? [] : [e])),
+          entities: prunedDoc.entities.flatMap((e) => {
+            if (e.id === hit.id) return res.addEntities;
+            if (rm.has(e.id)) return [];
+            // TRIM may reuse the cut curve's ID for only a fragment of the old boundary.
+            if ((e.type === 'hatch' || e.type === 'gradient') && e.associativeLoopGroups?.some((g) => g?.includes(hit.id))) {
+              const groups = e.associativeLoopGroups.map((g) => g?.includes(hit.id) ? null : g);
+              return [{ ...e, associativeLoopGroups: groups.some(Boolean) ? groups : undefined }];
+            }
+            return [e];
+          }),
         };
         if (beforeHit?.type === 'polyline') {
           const polyPieces = res.addEntities.filter((e): e is typeof beforeHit => e.type === 'polyline');

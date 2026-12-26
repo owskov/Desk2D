@@ -22,8 +22,8 @@ const LOOSE_HOLES_DXF = [
 
 export default {
   id: 'hatch_loose_arc_hole',
-  title: 'HATCH leaves loose half-arc and slot holes empty on canvas, stays associative on delete, and survives DXF round trip',
-  commands: ['HATCH', 'ERASE', 'DXFOUT'],
+  title: 'HATCH keeps loose holes on delete, reconnects on OOPS and survives DXF round trip',
+  commands: ['HATCH', 'ERASE', 'PURGE', 'OOPS', 'DXFOUT'],
   async run(ctx) {
     const fs = await import('node:fs/promises');
     const { assert, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf, recordStep } = ctx;
@@ -100,21 +100,22 @@ export default {
         return `3 loops; plate=${pInk}, arcHole=${aInk}, slot=${sInk}`;
       });
 
-      await recordStep('Associative hatch heals hole when one half-arc is deleted and restores on Undo', 'Select top half-arc > Delete > Ctrl+Z', 'Associative sync', async () => {
+      await recordStep('Deleting one half-arc keeps the hole and Undo restores its link', 'Select top half-arc > Delete > Ctrl+Z', 'Associative sync', async () => {
         await click(60, 70);
         const sel = (await state()).selectionIds;
         assert(sel.length === 1, `Expected 1 selected half-arc, got ${sel.length}`);
         await key('Delete');
         await waitRaf(page);
         const afterDel = hatches(await getActiveDoc(page));
-        assert(afterDel.length === 1 && afterDel[0].loops.length === 2, `Expected 2 loops after deleting half-arc, got ${afterDel.map((x) => x.loops.length)}`);
-        const healedInk = await arcHoleInk();
-        assert(healedInk > 20, `Expected hatch to fill former hole after arc delete (got ${healedInk} bright px)`);
+        assert(afterDel.length === 1 && afterDel[0].loops.length === 3, 'Deleting a half-arc must keep all three loops');
+        assert(afterDel[0].associativeLoopGroups?.filter(Boolean).length === 1, 'Only the slot should still have a composite link');
+        assert((await arcHoleInk()) === 0, 'Hole must stay empty after arc delete');
         await key('Control+z');
         await waitRaf(page);
         const afterUndo = hatches(await getActiveDoc(page));
         assert(afterUndo.length === 1 && afterUndo[0].loops.length === 3, `Expected 3 loops restored after Undo`);
-        return `Deleted half-arc -> 2 loops (healed ${healedInk}px), Undo -> 3 loops`;
+        assert(afterUndo[0].associativeLoopGroups?.some((g) => g?.includes(sel[0])), 'Undo must reconnect the arc');
+        return 'Three loops before and after Undo, arc reconnected';
       });
 
       await recordStep('Noun-first: window select plate + loose holes + open line > Ribbon › Hatch', 'Undo > Window select > Home › Hatch', 'Noun-first, mouse', async () => {
@@ -131,6 +132,22 @@ export default {
         assert(logs.some((l) => /HATCH: 1 picked object is not a closed boundary and was not filled\./.test(l)), `Expected 1 open line note, got ${logs.join(' | ')}`);
         assert((await arcHoleInk()) === 0 && (await slotHoleInk()) === 0, 'Both loose holes must stay empty on canvas');
         return `Noun-first filled 3 loops and named 1 open line`;
+      });
+
+      await recordStep('OOPS reconnects the deleted half-arc after PURGE', 'Delete > PURGE > OOPS', 'Associative sync', async () => {
+        await click(60, 70);
+        const [id] = (await state()).selectionIds;
+        const before = hatches(await getActiveDoc(page))[0].associativeLoopGroups;
+        assert(before?.some((g) => g?.includes(id)), 'Select a linked half-arc');
+        await key('Delete');
+        assert(!(await getActiveDoc(page)).entities.some((e) => e.id === id), 'Arc should be erased');
+        await ctx.submitCli(page, 'PURGE');
+        await ctx.submitCli(page, 'OOPS');
+        const doc = await getActiveDoc(page);
+        assert(doc.entities.some((e) => e.id === id), 'OOPS must restore the arc');
+        assert(JSON.stringify(hatches(doc)[0].associativeLoopGroups) === JSON.stringify(before), 'OOPS must restore both links');
+        assert((await arcHoleInk()) === 0, 'Hole must still be empty after OOPS');
+        return 'Original arc and links restored';
       });
 
       await recordStep('DXF save and reopen preserves loose half-arc and slot holes', 'DXFOUT > File > Open', 'Round trip', async () => {
