@@ -2961,7 +2961,7 @@
   "dwgPalette.objectsOnly": "DWG har bara 256 fasta färger, så objekt med egen färg får närmaste färg: {list}.",
   "dwgPalette.more": "{n} till (se kommandohistoriken)",
   "dwgPalette.log": "DWG-färgpalett · {text}",
-  "app.history::SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click \"Save my comments\" and send the .json file back — then use Import Markups (IMPORTREDLINES).": "SHAREVIEWER: Skicka filen till din kund. Kunden öppnar den i valfri webbläsare, ritar eller lägger till anteckningar, klickar på \"Save my comments\" och skickar tillbaka .json-filen — använd sedan Importera markeringar (IMPORTREDLINES).",
+  "app.history::SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click \"Save my comments\" and send the .json file back — then use Import Markups (IMPORTREDLINES).": "SHAREVIEWER: Skicka filen till din kund. Kunden öppnar den i valfri webbläsare, ritar eller lägger till anteckningar, klickar på \"Spara mina kommentarer\" och skickar tillbaka .json-filen — använd sedan Importera markeringar (IMPORTREDLINES).",
   "app.history::IMPORTREDLINES: Open the drawing outside Block Editor, then try again.": "IMPORTREDLINES: Öppna ritningen utanför Blockredigeraren och försök igen.",
   "app.history::IMPORTREDLINES: The drawing changed before import. Open the intended drawing and try again.": "IMPORTREDLINES: Ritningen ändrades före importen. Öppna rätt ritning och försök igen.",
   "app.history::PREEXPORTAUDIT: A review trace is active. Exit it first to change the drawing.": "PREEXPORTAUDIT: Ett granskningsspår är aktivt. Avsluta det först för att ändra ritningen.",

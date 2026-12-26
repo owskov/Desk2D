@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Review instructions use neutral wording and the same Save label as the offline page.
 - Review Trace controls and comment counts follow the app language.
 - Saving comments also saves a note still being typed.
 - Share for Review leaves previous comments out by default. Choose individual comments or all of them before saving. The offline page also omits custom drawing properties.

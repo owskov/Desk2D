@@ -3,7 +3,8 @@
  * and the comments saved from it can still be imported (IMPORTREDLINES).
  */
 import { describe, expect, it } from 'vitest';
-import { APP_LANGUAGES } from '@core/i18n';
+import { commandHistoryLine } from '@core/commandDisplay';
+import { APP_LANGUAGES, loadAppLanguage } from '@core/i18n';
 import { createBlankDocument, createId, makeBaseProps, type CadDocument } from '@core/index';
 import { exportShareableRedlineHtml, importRedlinesToTrace } from './redlineViewer';
 
@@ -116,5 +117,17 @@ it('saves a pending note once at its original position, and respects Cancel', as
   expect(files).toHaveLength(2);
   for (const file of files) {
     expect(JSON.parse(await file.text()).notes).toEqual([{ x: 45, y: -28, text: 'Check this edge' }]);
+  }
+});
+
+it('gives gender-neutral handoff instructions with the actual save label', async () => {
+  const line = 'SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click "Save my comments" and send the .json file back — then use Import Markups (IMPORTREDLINES).';
+  const { texts } = configOf(exportShareableRedlineHtml(drawing()));
+  for (const { code } of APP_LANGUAGES) {
+    await loadAppLanguage(code);
+    const shown = commandHistoryLine(line, code);
+    expect(shown, code).not.toMatch(/Er öffnet|Il l.ouvre|Ele o abre/);
+    expect(shown, code).toContain(texts[code].save);
+    expect(shown, code).toContain('IMPORTREDLINES');
   }
 });

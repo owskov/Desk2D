@@ -2961,7 +2961,7 @@
   "dwgPalette.objectsOnly": "DWG solo tiene 256 colores fijos, así que los objetos con color propio reciben el color más cercano: {list}.",
   "dwgPalette.more": "{n} más (consulte el historial de comandos)",
   "dwgPalette.log": "Paleta DWG · {text}",
-  "app.history::SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click \"Save my comments\" and send the .json file back — then use Import Markups (IMPORTREDLINES).": "SHAREVIEWER: Envíe el archivo a su cliente. Lo abre en cualquier navegador, dibuja o añade notas, hace clic en «Save my comments» y le devuelve el archivo .json; después use Importar marcas (IMPORTREDLINES).",
+  "app.history::SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click \"Save my comments\" and send the .json file back — then use Import Markups (IMPORTREDLINES).": "SHAREVIEWER: Envíe el archivo a su cliente. Lo abre en cualquier navegador, dibuja o añade notas, hace clic en «Guardar mis comentarios» y le devuelve el archivo .json; después use Importar marcas (IMPORTREDLINES).",
   "app.history::IMPORTREDLINES: Open the drawing outside Block Editor, then try again.": "IMPORTREDLINES: Abra el dibujo fuera del Editor de bloques y vuelva a intentarlo.",
   "app.history::IMPORTREDLINES: The drawing changed before import. Open the intended drawing and try again.": "IMPORTREDLINES: El dibujo cambió antes de la importación. Abra el dibujo correcto y vuelva a intentarlo.",
   "app.history::PREEXPORTAUDIT: A review trace is active. Exit it first to change the drawing.": "PREEXPORTAUDIT: Hay una traza de revisión activa. Salga primero de ella para modificar el dibujo.",

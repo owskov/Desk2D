@@ -2924,7 +2924,7 @@
   "dwgPalette.objectsOnly": "DWG yalnızca 256 sabit renk içerir; bu nedenle kendi rengi olan nesneler en yakın rengi alır: {list}.",
   "dwgPalette.more": "{n} tane daha (komut geçmişine bakın)",
   "dwgPalette.log": "DWG paleti · {text}",
-  "app.history::SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click \"Save my comments\" and send the .json file back — then use Import Markups (IMPORTREDLINES).": "SHAREVIEWER: Dosyayı müşterinize gönderin. Müşteri dosyayı herhangi bir tarayıcıda açar, çizer veya not ekler, \"Save my comments\" düğmesine tıklar ve .json dosyasını geri gönderir — ardından İşaretlemeleri içe aktar (IMPORTREDLINES) komutunu kullanın.",
+  "app.history::SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click \"Save my comments\" and send the .json file back — then use Import Markups (IMPORTREDLINES).": "SHAREVIEWER: Dosyayı müşterinize gönderin. Müşteri dosyayı herhangi bir tarayıcıda açar, çizer veya not ekler, \"Yorumlarımı kaydet\" düğmesine tıklar ve .json dosyasını geri gönderir — ardından İşaretlemeleri içe aktar (IMPORTREDLINES) komutunu kullanın.",
   "app.history::IMPORTREDLINES: Open the drawing outside Block Editor, then try again.": "IMPORTREDLINES: Çizimi Blok düzenleyici dışında açın ve yeniden deneyin.",
   "app.history::IMPORTREDLINES: The drawing changed before import. Open the intended drawing and try again.": "IMPORTREDLINES: Çizim, içe aktarmadan önce değişti. Doğru çizimi açın ve yeniden deneyin.",
   "app.history::PREEXPORTAUDIT: A review trace is active. Exit it first to change the drawing.": "PREEXPORTAUDIT: Bir inceleme izi etkin. Çizimi değiştirmek için önce izden çıkın.",

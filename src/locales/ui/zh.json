@@ -2924,7 +2924,7 @@
   "dwgPalette.objectsOnly": "DWG 只有 256 种固定颜色，因此使用自身颜色的对象使用最接近的颜色：{list}。",
   "dwgPalette.more": "另外 {n} 个（见命令历史）",
   "dwgPalette.log": "DWG 调色板 · {text}",
-  "app.history::SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click \"Save my comments\" and send the .json file back — then use Import Markups (IMPORTREDLINES).": "SHAREVIEWER: 请将文件发送给您的客户。客户可在任意浏览器中打开它，绘制或添加注释，单击“Save my comments”并发回 .json 文件——然后使用“导入标记” (IMPORTREDLINES)。",
+  "app.history::SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click \"Save my comments\" and send the .json file back — then use Import Markups (IMPORTREDLINES).": "SHAREVIEWER: 请将文件发送给您的客户。客户可在任意浏览器中打开它，绘制或添加注释，单击“保存我的批注”并发回 .json 文件——然后使用“导入标记” (IMPORTREDLINES)。",
   "app.history::IMPORTREDLINES: Open the drawing outside Block Editor, then try again.": "IMPORTREDLINES: 请在块编辑器之外打开图纸，然后重试。",
   "app.history::IMPORTREDLINES: The drawing changed before import. Open the intended drawing and try again.": "IMPORTREDLINES: 导入前图纸已更改。请打开目标图纸，然后重试。",
   "app.history::PREEXPORTAUDIT: A review trace is active. Exit it first to change the drawing.": "PREEXPORTAUDIT: 审阅跟踪处于活动状态。请先退出跟踪，再更改图纸。",
