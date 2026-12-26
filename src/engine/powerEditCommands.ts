@@ -753,6 +753,8 @@ function simplifyPreview(doc: CadDocument, ids: string[], tolerance: number): Co
         prompt: `SIMPLIFYCURVES: ${before} → ${after} points within ${tol} ${unit}. Type another tolerance, or press Enter to apply:`,
         options: [{ label: 'Apply', keyword: 'APPLY' }, ...simplifyChips(doc, tolerance)],
       },
+      // No selection highlight on the old line while the preview shows, so the new line stands out on top.
+      selection: new Set<string>(),
       logs: [
         historyLineCount(plan.checked,
           'SIMPLIFYCURVES: Preview at {tolerance} {unit}: {before} → {after} points, at most {deviation} {unit} from the old line. Enter applies, Esc changes nothing.',

@@ -2061,9 +2061,10 @@ function renderModelPaneOverlay(
       hovered: false,
       ghost: true,
       referenceDirection: overlay.referenceDirection,
+      // Simplify Curves: the new line must stand out from the jagged old line it lies on.
       solidGhost: (ghost.type === 'line' && overlay.activeGrip?.entityId === ghost.id &&
         (overlay.activeGrip.gripId === 'p1' || overlay.activeGrip.gripId === 'p2')) ||
-        controlPoints !== null || (overlay.activeCommand === 'ELLIPSEARC' && ghost.type === 'ellipse' && ghost.startAngle !== undefined && ghost.endAngle !== undefined),
+        controlPoints !== null || overlay.activeCommand === 'SIMPLIFYCURVES' || (overlay.activeCommand === 'ELLIPSEARC' && ghost.type === 'ellipse' && ghost.startAngle !== undefined && ghost.endAngle !== undefined),
       viewDiagWorld,
     });
     if (overlay.activeCommand === 'PLACEBLOCK' && ghost.type === 'insert') {

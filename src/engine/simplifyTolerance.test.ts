@@ -86,6 +86,9 @@ describe('SIMPLIFYCURVES with a tolerance (simplify-tolerance-01)', () => {
     const ghost = computeCommandPreview(typed.nextState!, null, doc);
     expect(ghost?.entities).toHaveLength(1);
     expect((ghost!.entities[0] as PolylineEntity).vertices).toHaveLength(2);
+    // The old line loses its selection highlight while the preview shows, so the new line stands out on top
+    // (film check: the dashed selection hid the dashed ghost).
+    expect(typed.selection).toEqual(new Set());
     expect(doc).toEqual(before);
 
     const done = input(typed, '', doc);
