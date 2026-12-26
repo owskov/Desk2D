@@ -8059,7 +8059,9 @@ export const App: React.FC = () => {
               if (!applied || rejected || !o?.dimLayerMove) return true;
               const tabSet = dimLayerOutcomesShownRef.current.get(currentTab.tabId) ?? new Set<string>();
               dimLayerOutcomesShownRef.current.set(currentTab.tabId, tabSet);
-              return shouldShowDimLayerOutcome(tabSet, doc.currentLayer, { cmd: o.cmd, summary: o.summary, tone: o.tone === 'warn' ? 'warn' : 'info', dimLayerMove: o.dimLayerMove });
+              return shouldShowDimLayerOutcome(tabSet, doc.currentLayer, {
+                cmd: o.cmd, summary: o.summary, tone: o.tone === 'warn' ? 'warn' : 'info', dimLayerMove: o.dimLayerMove,
+              }, commandOutcome?.dimLayerNotice);
             })();
             if (applied && !rejected && res.outcome && dimLayerShown) {
               const activeTabNow = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
@@ -8079,7 +8081,7 @@ export const App: React.FC = () => {
                   details: res.outcome.details,
                   undoDepth: res.pushUndo ? depthNow : undefined,
                   ...(res.outcome.dimLayerMove && finalDoc
-                    ? ((ids) => ({ changedIds: res.outcome!.changedIds ?? ids, extraAction: dimLayerMoveAction(res.outcome!.cmd, ids) }))(
+                    ? ((ids) => ({ dimLayerNotice: true, changedIds: res.outcome!.changedIds ?? ids, extraAction: dimLayerMoveAction(res.outcome!.cmd, ids) }))(
                         newDimensionIdsOnLayer(doc, finalDoc, res.outcome.dimLayerMove.layer))
                     : {}),
                 },
@@ -8399,6 +8401,7 @@ export const App: React.FC = () => {
       confirmArrayCopy,
       uiLang,
       exportWithNestChoice,
+      commandOutcome?.dimLayerNotice,
       unlockLayersAction,
     ],
   );
