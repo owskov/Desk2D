@@ -30,6 +30,10 @@ export default {
         const tabs = await page.locator('.doc-tab').count();
         const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByTestId('ribbon-open').click()]);
         await chooser.setFiles(FLANGE);
+        const fill = page.getByTestId('fill-import-dialog');
+        await fill.waitFor({ state: 'visible', timeout: 15000 });
+        assert(await fill.locator('input[value="fills"]').isChecked(), 'A drawing keeps the PDF fills by default');
+        await fill.getByTestId('fill-import-ok').click();
         await page.waitForFunction((n) => document.querySelectorAll('.doc-tab').length === n + 1, tabs, { timeout: 15000 });
         await waitRaf(page);
         const texts = (await ctx.getActiveDoc(page)).entities.filter((e) => e.type === 'text');
