@@ -270,7 +270,7 @@ interface DialogsProps {
   /** Insert Block › Fetch blocks from a file: read a DWG, DXF or .f2d (with OPEN's readers, without opening it). */
   onReadBlockFile?: (file: File) => Promise<CadDocument>;
   /** Fetch the ticked blocks of that file into the drawing (one Undo); returns their names in the drawing. */
-  onFetchBlocks?: (source: CadDocument, names: readonly string[], choice: 'replace' | 'keep', fileName: string) => string[] | null;
+  onFetchBlocks?: (source: CadDocument, names: readonly string[], choice: 'replace' | 'keep', fileName: string) => { roots: string[]; inner: string[] } | null;
   onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
   /** Canvas-first placement with ghost + OSNAP for annotation objects built in a dialog. */
   onStartPlaceEntities?: (req: PlaceEntitiesRequest) => void;
@@ -2559,7 +2559,7 @@ const BlockInsertModal: React.FC<{
   onStartPlaceMyBlock?: (entryId: string, sx: number, sy: number, rotDeg: number) => void;
   onOpenSymbolLibrary?: () => void;
   onReadBlockFile?: (file: File) => Promise<CadDocument>;
-  onFetchBlocks?: (source: CadDocument, names: readonly string[], choice: 'replace' | 'keep', fileName: string) => string[] | null;
+  onFetchBlocks?: (source: CadDocument, names: readonly string[], choice: 'replace' | 'keep', fileName: string) => { roots: string[]; inner: string[] } | null;
 }> = ({ doc, defaultPos, activeBeditBlock, onClose, onInsert, onStartPlace, onStartPlaceMyBlock, onOpenSymbolLibrary, onReadBlockFile, onFetchBlocks }) => {
   const { tr, lang } = useUiI18n();
   // mine-blokke-valg-01: fetch blocks from a DWG, DXF or .f2d into this drawing, in this dialog (no new tab).
@@ -2793,13 +2793,15 @@ const BlockInsertModal: React.FC<{
               data-testid="insert-fetch-confirm"
               disabled={ticked.length === 0}
               onClick={() => {
-                const roots = onFetchBlocks?.(choosing.source, ticked, choosing.choice, choosing.file) ?? null;
+                const fetched = onFetchBlocks?.(choosing.source, ticked, choosing.choice, choosing.file) ?? null;
                 setFetchState({ kind: 'idle' });
-                if (!roots || roots.length === 0) return;
+                if (!fetched || fetched.roots.length === 0) return;
+                const { roots, inner } = fetched;
                 setSelected(roots[0]);
-                setFetchedNote(roots.length === 1
+                const main = roots.length === 1
                   ? formatUi(tr('Fetched “{name}” into this drawing. Choose Place on Canvas to place it.', MB), { name: roots[0] })
-                  : formatUi(tr('Fetched {count} blocks into this drawing. “{name}” is chosen: choose Place on Canvas to place it.', MB), { count: roots.length, name: roots[0] }));
+                  : formatUi(tr('Fetched {count} blocks into this drawing. “{name}” is chosen: choose Place on Canvas to place it.', MB), { count: roots.length, name: roots[0] });
+                setFetchedNote(inner.length === 0 ? main : `${main} ${formatUi(tr('The blocks inside came along too: {names}.', MB), { names: inner.join(', ') })}`);
               }}
             >
               {ticked.length === 0 ? tr('Fetch ticked blocks', MB) : ticked.length === 1 ? tr('Fetch 1 block', MB) : formatUi(tr('Fetch {count} blocks', MB), { count: ticked.length })}

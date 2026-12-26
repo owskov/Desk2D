@@ -8431,11 +8431,13 @@ export const App: React.FC = () => {
 
   /** Fetch the ticked blocks of another file into the drawing: one Undo step; nothing is placed. Returns their names here. */
   const fetchBlocksFromFile = useCallback(
-    (source: CadDocument, names: readonly string[], choice: 'replace' | 'keep', fileName: string): string[] | null => {
+    (source: CadDocument, names: readonly string[], choice: 'replace' | 'keep', fileName: string): { roots: string[]; inner: string[] } | null => {
       const d = liveDocRef.current;
       const units = fetchUnits(d, source);
       const plan = planBlockImport(d, source, names, choice, units.factor);
       if (plan.roots.length === 0) return null;
+      // The blocks inside the fetched ones that came in with them (new to this drawing, or renamed when kept apart).
+      const inner = Object.keys(plan.defs).filter((n) => !plan.roots.includes(n));
       if (Object.keys(plan.defs).length > 0 || plan.layers.length > 0) {
         commitDocChange(
           (doc) => ({ ...doc, blocks: { ...doc.blocks, ...plan.defs }, layers: plan.layers.length ? [...doc.layers, ...plan.layers] : doc.layers }),
@@ -8445,11 +8447,12 @@ export const App: React.FC = () => {
       }
       appendLogs([
         historyLineCount(plan.roots.length, 'INSERT: Fetched 1 block from "{file}": {names}.', 'INSERT: Fetched {count} blocks from "{file}": {names}.', { file: fileName, names: plan.roots.join(', ') }),
+        ...(inner.length > 0 ? [historyLine('INSERT: The blocks inside came along too: {names}.', { names: inner.join(', ') })] : []),
         ...(units.kind === 'scaled'
           ? [historyLine('INSERT: Converted the blocks to the unit of this drawing ({from} → {to}).', { from: historyPart(UNIT_NAMES[units.from]), to: historyPart(UNIT_NAMES[units.to]) })]
           : []),
       ]);
-      return plan.roots;
+      return { roots: plan.roots, inner };
     },
     [commitDocChange, appendLogs],
   );

@@ -124,6 +124,8 @@ export default {
         await list.locator('[data-block="FRAME"]').check();
         await page.getByTestId('insert-fetch-confirm').click();
         await page.getByTestId('insert-fetch-done').waitFor({ timeout: 4000 });
+        const done = await page.getByTestId('insert-fetch-done').innerText();
+        assert(/LEAF/.test(done), `The note must name the block inside FRAME that came along, got: ${done}`);
         const history = ((await state()).lastLogs || []).slice(-4).join('\n');
         assert(/inches → millimeters/.test(history), `The history must name the units in words, got:\n${history}`);
         const doc = await getActiveDoc(page);
