@@ -63,6 +63,7 @@ export interface SvgSkippedCounts {
   /** Shapes painted with a gradient or pattern (`url(...)`). */
   gradients: number;
   images: number;
+  invalidLengths: number;
   masks: number;
   clipPaths: number;
   /** Text set along a path. */
@@ -111,7 +112,7 @@ const MAX_USE_DEPTH = 16;
 const MAX_ELEMENT_VISITS = 400_000;
 
 const emptySkipped = (): SvgSkippedCounts => ({
-  fills: 0, gradients: 0, images: 0, masks: 0, clipPaths: 0, textPaths: 0, foreignObjects: 0, scripts: 0, externalRefs: 0,
+  fills: 0, gradients: 0, images: 0, invalidLengths: 0, masks: 0, clipPaths: 0, textPaths: 0, foreignObjects: 0, scripts: 0, externalRefs: 0,
 });
 
 function decodeXmlEntities(s: string): string {
@@ -210,43 +211,57 @@ function parseInlineStyle(styleStr: string | undefined): Record<string, string> 
   return out;
 }
 
-function parsePhysicalMm(val: string | undefined, dpi = 96): { mm: number; hasPhysicalUnit: boolean } | null {
-  if (!val) return null;
-  const m = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*(mm|cm|m|in|pt|pc|px)?\s*$/i.exec(val);
-  if (!m) return null;
-  const n = Number(m[1]);
-  if (!Number.isFinite(n)) return null;
-  const u = (m[2] ?? 'px').toLowerCase();
-  switch (u) {
-    case 'mm': return { mm: n, hasPhysicalUnit: true };
-    case 'cm': return { mm: n * 10, hasPhysicalUnit: true };
-    case 'm': return { mm: n * 1000, hasPhysicalUnit: true };
-    case 'in': return { mm: n * 25.4, hasPhysicalUnit: true };
-    case 'pt': return { mm: (n * 25.4) / 72, hasPhysicalUnit: true };
-    case 'pc': return { mm: (n * 25.4) / 6, hasPhysicalUnit: true };
-    default: return { mm: (n * 25.4) / dpi, hasPhysicalUnit: false };
+/** The outer page has no containing viewport in a standalone file. A percentage there
+ * provides no absolute page size, but a viewBox can still supply the user space. */
+function pageLength(raw: string | undefined, dpi: number, em: number) {
+  if (raw === undefined || raw.trim() === 'auto') return null;
+  if (raw.trim().endsWith('%')) {
+    lengthInUserUnits(raw, 100, em); // Validate it even when the containing size is unknown.
+    return null;
   }
+  // Keep the importer's existing metre extension for page sizes only.
+  const metres = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*m$/i.exec(raw.trim());
+  const units = metres ? Number(metres[1]) * (96 / 0.0254) : lengthInUserUnits(raw, NaN, em);
+  if (!Number.isFinite(units)) throw INVALID_LENGTH;
+  const hasPhysicalUnit = !!metres || /(?:mm|cm|in|pt|pc)\s*$/i.test(raw);
+  return { units, mm: units * 25.4 / (hasPhysicalUnit ? 96 : dpi), hasPhysicalUnit };
 }
 
-function parseUserCoord(val: string | undefined, dpi = 96): number {
-  if (!val) return 0;
-  const m = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*(mm|cm|in|pt|pc|px)?\s*$/i.exec(val);
-  if (!m) {
-    const fallback = Number(val);
-    return Number.isFinite(fallback) ? fallback : 0;
+// Resolve in the current SVG user space. Only toCad applies the document dpi and page transform.
+// CSS Values §6: font metrics are unavailable in this importer, so use the specified 0.5em fallback for ex.
+const INVALID_LENGTH = Symbol('invalid SVG length');
+const INITIAL_EM = 16;
+function lengthInUserUnits(raw: string | undefined, basis: number, em: number): number {
+  if (raw === undefined) return 0;
+  const match = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*(%|mm|cm|in|pt|pc|px|em|ex)?$/i.exec(raw.trim());
+  if (!match) throw INVALID_LENGTH;
+  let n = Number(match[1]);
+  switch (match[2]?.toLowerCase()) {
+    case '%':
+      if (!Number.isFinite(basis)) throw INVALID_LENGTH;
+      n = (n / 100) * basis;
+      break;
+    case 'mm': n *= 96 / 25.4; break;
+    case 'cm': n *= 96 / 2.54; break;
+    case 'in': n *= 96; break;
+    case 'pt': n *= 96 / 72; break;
+    case 'pc': n *= 16; break;
+    case 'em': n *= em; break;
+    case 'ex': n *= em / 2; break;
   }
-  const n = Number(m[1]);
-  if (!Number.isFinite(n)) return 0;
-  const u = (m[2] ?? 'px').toLowerCase();
-  const pxPerMm = dpi / 25.4;
-  switch (u) {
-    case 'mm': return n * pxPerMm;
-    case 'cm': return n * 10 * pxPerMm;
-    case 'in': return n * dpi;
-    case 'pt': return (n * dpi) / 72;
-    case 'pc': return (n * dpi) / 6;
-    default: return n;
-  }
+  if (!Number.isFinite(n)) throw INVALID_LENGTH;
+  return n;
+}
+
+function computedFontSize(raw: string | undefined, inherited?: number): number | undefined {
+  if (raw === undefined || raw === 'inherit') return inherited;
+  const em = inherited ?? INITIAL_EM;
+  return lengthInUserUnits(raw, em, em);
+}
+
+function viewBox(attrs: Record<string, string>): number[] | null {
+  const box = attrs.viewBox?.trim().split(/[\s,]+/).map(Number);
+  return box?.length === 4 && box.every(Number.isFinite) && box[2] > 0 && box[3] > 0 ? box : null;
 }
 
 function sanitizeColor(raw: string | undefined): string | null {
@@ -287,7 +302,12 @@ function tagEnd(text: string, from: number): number {
  * Read the markup into a small element tree. Only text is read: entities other than the five XML ones and
  * character references are dropped, a DOCTYPE's internal subset is skipped, so nothing is ever fetched.
  */
-function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[]): { root: SvgNode; ids: Map<string, SvgNode> } {
+// Detect explicit length units while tokenizing, ignoring comments, path data and metadata text.
+const LENGTH_WITH_UNIT = /\s(?:x[12]?|y[12]?|c[xy]|d[xy]|r[xy]?|width|height|font-size|stroke-width)\s*=\s*["']\s*[+.\deE-]+\s*(?:%|(?:mm|cm|in|pt|pc|px|em|ex)\b)/i;
+const STYLE_LENGTH_WITH_UNIT = /(?:font-size|stroke-width)\s*:\s*[+.\deE-]+\s*(?:%|(?:mm|cm|in|pt|pc|px|em|ex)\b)/i;
+
+function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[]) {
+  let unitless = true;
   const root: SvgNode = { tag: '#root', attrs: Object.create(null) as Record<string, string>, children: [] };
   const stack: SvgNode[] = [root];
   const ids = new Map<string, SvgNode>();
@@ -342,6 +362,7 @@ function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[
       break;
     }
     const node: SvgNode = { tag, attrs: parseAttrs(spaceIdx < 0 ? '' : body.slice(spaceIdx + 1)), children: [] };
+    if (unitless && (LENGTH_WITH_UNIT.test(body) || STYLE_LENGTH_WITH_UNIT.test(node.attrs.style ?? ''))) unitless = false;
     stack[stack.length - 1].children.push(node);
     const id = node.attrs.id;
     if (id && !ids.has(id)) ids.set(id, node);
@@ -357,12 +378,13 @@ function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[
       re.lastIndex = cursor;
       const m = re.exec(text);
       node.inner = text.slice(cursor, m ? m.index : n);
+      if (unitless && (LENGTH_WITH_UNIT.test(node.inner) || STYLE_LENGTH_WITH_UNIT.test(node.inner))) unitless = false;
       cursor = m ? m.index + m[0].length : n;
     } else {
       stack.push(node);
     }
   }
-  return { root, ids };
+  return { root, ids, unitless };
 }
 
 // ---------------------------------------------------------------- path data
@@ -609,6 +631,8 @@ function arcCenter(x1: number, y1: number, s: Extract<PathSeg, { k: 'A' }>) {
 // ---------------------------------------------------------------- viewport
 
 interface Viewport {
+  invalid?: boolean;
+  fontSize?: number;
   vbMinX: number;
   vbMinY: number;
   vbW: number;
@@ -632,13 +656,23 @@ function svgViewport(svgAttrs: Record<string, string> | null, dpi: number): View
     pageWidthMm: 0, pageHeightMm: 0, physical: false,
   };
   if (!svgAttrs) return v;
-  const physW = parsePhysicalMm(svgAttrs.width, dpi);
-  const physH = parsePhysicalMm(svgAttrs.height, dpi);
+  let physW, physH;
+  try {
+    const style = parseInlineStyle(svgAttrs.style);
+    v.fontSize = computedFontSize(style['font-size'] ?? svgAttrs['font-size']);
+    const em = v.fontSize ?? INITIAL_EM;
+    physW = pageLength(svgAttrs.width, dpi, em);
+    physH = pageLength(svgAttrs.height, dpi, em);
+  } catch (error) {
+    if (error !== INVALID_LENGTH) throw error;
+    v.invalid = true;
+    return v;
+  }
   const parRaw = (svgAttrs.preserveAspectRatio ?? 'xMidYMid meet').trim().split(/\s+/);
   const parAlign = parRaw[0] || 'xMidYMid';
   const parMeetSlice = parRaw[1] || 'meet';
-  const vb = svgAttrs.viewBox ? svgAttrs.viewBox.trim().split(/[\s,]+/).map(Number) : [];
-  if (vb.length === 4 && vb.every(Number.isFinite) && vb[2] > 0 && vb[3] > 0) {
+  const vb = viewBox(svgAttrs);
+  if (vb) {
     [v.vbMinX, v.vbMinY, v.vbW, v.vbH] = vb;
     v.physical = Boolean(physW?.hasPhysicalUnit || physH?.hasPhysicalUnit);
     if (physW && physW.mm > 0 && physH && physH.mm > 0) {
@@ -678,10 +712,9 @@ function svgViewport(svgAttrs: Record<string, string> | null, dpi: number): View
     }
   } else {
     // Without a viewBox one user unit is one px; width/height only set the page.
-    if (physH && physH.mm > 0) {
-      v.vbH = parseUserCoord(svgAttrs.height, dpi);
-      v.viewportHeightMm = physH.mm;
-    }
+    v.vbW = physW?.units ?? 0;
+    v.vbH = physH?.units ?? 0;
+    v.viewportHeightMm = physH?.hasPhysicalUnit ? v.vbH * v.userToMmY : physH?.mm ?? 0;
     v.pageWidthMm = physW?.mm ?? 0;
     v.pageHeightMm = physH?.mm ?? 0;
   }
@@ -689,9 +722,7 @@ function svgViewport(svgAttrs: Record<string, string> | null, dpi: number): View
 }
 
 /** Matrix that maps a viewBox into a box of w × h user units (nested <svg>, <symbol> via <use>). */
-function viewBoxMatrix(attrs: Record<string, string>, w: number, h: number): Matrix2D | null {
-  const vb = attrs.viewBox ? attrs.viewBox.trim().split(/[\s,]+/).map(Number) : [];
-  if (vb.length !== 4 || !vb.every(Number.isFinite) || vb[2] <= 0 || vb[3] <= 0 || !(w > 0) || !(h > 0)) return null;
+function viewBoxMatrix(attrs: Record<string, string>, vb: number[], w: number, h: number): Matrix2D {
   const [minX, minY, vw, vh] = vb;
   const par = (attrs.preserveAspectRatio ?? 'xMidYMid meet').trim().split(/\s+/);
   const align = par[0] || 'xMidYMid';
@@ -735,15 +766,13 @@ const isExternalHref = (href: string) => {
   return h.length > 0 && !h.startsWith('#') && !/^data:/i.test(h);
 };
 
-/** First number of an SVG coordinate list (`x="10 20 30"` positions each glyph; the run starts at the first). */
-function firstCoord(val: string | undefined, dpi: number): number {
-  return parseUserCoord(val?.trim().split(/[\s,]+/)[0], dpi);
-}
-
-/** Length that may be given in `em` (relative to the font size), else as an SVG user coordinate. */
-function svgLengthEm(val: string | undefined, fontSize: number, dpi: number): number {
-  const em = val ? /^\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*em\s*$/i.exec(val) : null;
-  return em ? Number(em[1]) * fontSize : firstCoord(val, dpi);
+/** CAD stores a text run at its first glyph. Validate the rest of the coordinate list too. */
+function firstCoord(raw: string | undefined, basis: number, em: number): number {
+  if (raw === undefined) return 0;
+  const values = raw.trim().split(/[\s,]+/);
+  const first = lengthInUserUnits(values[0], basis, em);
+  for (let i = 1; i < values.length; i++) lengthInUserUnits(values[i], basis, em);
+  return first;
 }
 
 /**
@@ -754,31 +783,46 @@ function svgTextLines(
   inner: string,
   x0: number,
   y0: number,
-  fontSize: number,
-  dpi: number,
+  ctx: WalkCtx,
+  skipped: SvgSkippedCounts,
 ): Array<{ x: number; y: number; text: string; fontSize?: number; fontFamily?: string }> {
   const lines: Array<{ x: number; y: number; text: string; fontSize?: number; fontFamily?: string }> = [{ x: x0, y: y0, text: '' }];
-  const re = /<tspan\b([^>]*?)(\/?)>|<\/tspan\s*>|<[^>]*>|([^<]+)/gi;
+  const re = /<(?:svg:)?tspan\b([^>]*?)(\/?)>|<\/(?:svg:)?tspan\s*>|<[^>]*>|([^<]+)/gi;
+  const fonts = [ctx.fontSize];
+  let skipDepth = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(inner))) {
     const cur = lines[lines.length - 1];
-    if (m[3] !== undefined) {
+    if (m[0].startsWith('</') && /^<\/(?:svg:)?tspan\b/i.test(m[0])) {
+      if (skipDepth) skipDepth--;
+      else if (fonts.length > 1) fonts.pop();
+    } else if (skipDepth) {
+      if (m[1] !== undefined && !m[2]) skipDepth++;
+    } else if (m[3] !== undefined) {
       cur.text += decodeXmlEntities(m[3]);
-    } else if (m[1] !== undefined) {
+    } else if (m[1] !== undefined && !m[2]) {
       const a = parseAttrs(m[1]);
-      if (a.x === undefined && a.y === undefined) continue;
       const st = parseInlineStyle(a.style);
-      const rawLineFs = st['font-size'] ?? a['font-size'];
-      const lineFs = rawLineFs ? parseUserCoord(rawLineFs, dpi) || undefined : undefined;
-      const lineFf = st['font-family'] ?? a['font-family'];
-      const x = a.x !== undefined ? firstCoord(a.x, dpi) : cur.x;
-      const y = (a.y !== undefined ? firstCoord(a.y, dpi) : cur.y) + svgLengthEm(a.dy, lineFs ?? fontSize, dpi);
-      if (cur.text.trim()) lines.push({ x, y, text: '', fontSize: lineFs, fontFamily: lineFf });
-      else {
-        cur.x = x;
-        cur.y = y;
-        if (lineFs !== undefined) cur.fontSize = lineFs;
-        if (lineFf !== undefined) cur.fontFamily = lineFf;
+      try {
+        const fontSize = computedFontSize(st['font-size'] ?? a['font-size'], fonts[fonts.length - 1]);
+        const em = fontSize ?? INITIAL_EM;
+        const dx = firstCoord(a.dx, ctx.width, em);
+        const x = (a.x === undefined ? cur.x : firstCoord(a.x, ctx.width, em)) + (ctx.unitless ? 0 : dx);
+        const y = (a.y === undefined ? cur.y : firstCoord(a.y, ctx.height, em)) + firstCoord(a.dy, ctx.height, em);
+        fonts.push(fontSize);
+        if (a.x === undefined && a.y === undefined && (ctx.unitless || (a.dx === undefined && a.dy === undefined))) continue;
+        const fontFamily = st['font-family'] ?? a['font-family'];
+        if (cur.text.trim()) lines.push({ x, y, text: '', fontSize, fontFamily });
+        else {
+          cur.x = x;
+          cur.y = y;
+          if (fontSize !== undefined) cur.fontSize = fontSize;
+          if (fontFamily !== undefined) cur.fontFamily = fontFamily;
+        }
+      } catch (error) {
+        if (error !== INVALID_LENGTH) throw error;
+        skipped.invalidLengths++;
+        skipDepth = 1;
       }
     }
   }
@@ -841,17 +885,33 @@ class Bounds {
 }
 
 interface WalkCtx {
+  /** Keep the placement conventions of older unitless drawings. */
+  unitless: boolean;
   matrix: Matrix2D;
   layer: string;
   color: string;
   fill: string;
-  fontSize?: string;
+  width: number;
+  height: number;
+  fontSize?: number;
+  strokeWidth?: number;
   fontFamily?: string;
   textAnchor?: string;
   /** Inside an expanded <use>: no layers are created from ids there. */
   inUse: boolean;
   useDepth: number;
   useChain: SvgNode[];
+}
+
+function diagonal(ctx: WalkCtx): number {
+  return Math.hypot(ctx.width, ctx.height) / Math.SQRT2;
+}
+
+function resolveStrokeWidth(raw: string | undefined, ctx: WalkCtx): number | undefined {
+  if (raw === undefined || raw === 'inherit') return ctx.strokeWidth;
+  // Preserve the existing by-layer lineweight for plain unitless drawings.
+  if (raw.trim() && Number.isFinite(Number(raw))) return undefined;
+  return lengthInUserUnits(raw, diagonal(ctx), ctx.fontSize ?? INITIAL_EM);
 }
 
 export function importSvgToCadDocument(
@@ -911,7 +971,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
   };
   ensureLayer(defaultLayer);
 
-  const { root, ids } = parseSvgTree(svgText, skipped, warnings);
+  const { root, ids, unitless } = parseSvgTree(svgText, skipped, warnings);
   const svgNode = findRootSvg(root);
   const svgAttrs = svgNode?.attrs ?? null;
   const vp = svgViewport(svgAttrs, dpi);
@@ -1101,10 +1161,17 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     if (isUrl(fill)) skipped.gradients++;
   };
 
+  // A malformed coordinate must never turn into a plausible point at the origin.
+  // Stop just this element (including dependent children), leaving siblings importable.
   const walk = (node: SvgNode, ctx: WalkCtx): void => {
     for (const child of node.children) {
       if (stopped) return;
-      visitNode(child, ctx);
+      try {
+        visitNode(child, ctx);
+      } catch (error) {
+        if (error !== INVALID_LENGTH) throw error;
+        skipped.invalidLengths++;
+      }
     }
   };
 
@@ -1145,16 +1212,23 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       layer,
       color: resolvedColor,
       fill,
-      fontSize: style['font-size'] ?? attrs['font-size'] ?? parent.fontSize,
+      fontSize: computedFontSize(style['font-size'] ?? attrs['font-size'], parent.fontSize),
       fontFamily: style['font-family'] ?? attrs['font-family'] ?? parent.fontFamily,
       textAnchor: style['text-anchor'] ?? attrs['text-anchor'] ?? parent.textAnchor,
     };
+    const strokeWidth = style['stroke-width'] ?? attrs['stroke-width'];
+    if (tag !== 'svg') ctx.strokeWidth = resolveStrokeWidth(strokeWidth, ctx);
+    const em = ctx.fontSize ?? INITIAL_EM;
+    const xLength = (v?: string) => lengthInUserUnits(v, ctx.width, em);
+    const yLength = (v?: string) => lengthInUserUnits(v, ctx.height, em);
     const props: Props = {
       id: '',
       layer,
       color: resolvedColor,
       linetype: 'CONTINUOUS' as const,
-      lineweight: -1,
+      // CAD stores a single width in mm. Use the RMS scale for non-uniform transforms.
+      lineweight: ctx.strokeWidth === undefined ? -1 : ctx.strokeWidth * k / mmToDoc *
+        Math.hypot(mat.a * scaleX, mat.b * scaleY, mat.c * scaleX, mat.d * scaleY) / Math.SQRT2,
       ltscale: 1,
       visible: true,
     };
@@ -1168,12 +1242,19 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
         walk(node, ctx);
         return;
       case 'svg': {
-        // Nested viewport: x/y offset and its own viewBox.
-        const x = parseUserCoord(attrs.x, dpi), y = parseUserCoord(attrs.y, dpi);
-        const vbm = viewBoxMatrix(attrs, parseUserCoord(attrs.width, dpi), parseUserCoord(attrs.height, dpi));
-        mat = matMultiply(mat, { a: 1, b: 0, c: 0, d: 1, e: x, f: y });
-        if (vbm) mat = matMultiply(mat, vbm);
-        walk(node, { ...ctx, matrix: mat });
+        const x = xLength(attrs.x), y = yLength(attrs.y);
+        const w = attrs.width === undefined || attrs.width === 'auto' ? ctx.width : xLength(attrs.width);
+        const h = attrs.height === undefined || attrs.height === 'auto' ? ctx.height : yLength(attrs.height);
+        if (!ctx.unitless && (w <= 0 || h <= 0)) return;
+        mat = matMultiply(mat, matTranslate(x, y));
+        const box = viewBox(attrs);
+        const sized = !ctx.unitless || (attrs.width !== undefined && attrs.height !== undefined);
+        if (box && sized && w > 0 && h > 0) mat = matMultiply(mat, viewBoxMatrix(attrs, box, w, h));
+        ctx.matrix = mat;
+        ctx.width = box?.[2] ?? w;
+        ctx.height = box?.[3] ?? h;
+        ctx.strokeWidth = resolveStrokeWidth(strokeWidth, ctx);
+        walk(node, ctx);
         return;
       }
       case 'use': {
@@ -1190,28 +1271,39 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
           if (!warnings.includes(msg)) warnings.push(msg);
           return;
         }
-        const x = parseUserCoord(attrs.x, dpi), y = parseUserCoord(attrs.y, dpi);
-        let m = matMultiply(mat, { a: 1, b: 0, c: 0, d: 1, e: x, f: y });
-        const inner: WalkCtx = { ...ctx, inUse: true, useDepth: parent.useDepth + 1, useChain: [...parent.useChain, target] };
+        const m = matMultiply(mat, matTranslate(xLength(attrs.x), yLength(attrs.y)));
+        const inner: WalkCtx = { ...ctx, matrix: m, inUse: true, useDepth: parent.useDepth + 1, useChain: [...parent.useChain, target] };
         if (target.tag === 'symbol' || target.tag === 'svg') {
-          const w = parseUserCoord(attrs.width ?? target.attrs.width, dpi);
-          const h = parseUserCoord(attrs.height ?? target.attrs.height, dpi);
-          const vbm = viewBoxMatrix(target.attrs, w, h);
-          if (vbm) m = matMultiply(m, vbm);
-          const symStyle = parseInlineStyle(target.attrs.style);
-          walk(target, {
-            ...inner,
-            matrix: matMultiply(m, parseSvgTransform(target.attrs.transform)),
-            color: sanitizeColor(symStyle.stroke) ?? sanitizeColor(target.attrs.stroke) ?? inner.color,
-            fill: symStyle.fill ?? target.attrs.fill ?? inner.fill,
-          });
+          // The instance establishes a viewport. Resolve its dimensions with the use element's own font.
+          const instance = { ...target.attrs };
+          if (attrs.width !== undefined && attrs.width !== 'auto') instance.width = String(xLength(attrs.width));
+          if (attrs.height !== undefined && attrs.height !== 'auto') instance.height = String(yLength(attrs.height));
+          if (ctx.unitless) {
+            // Unitless instances historically applied the referenced transform inside the viewBox.
+            const box = viewBox(instance);
+            const w = xLength(instance.width), h = yLength(instance.height);
+            const viewport = box && w > 0 && h > 0 ? matMultiply(m, viewBoxMatrix(instance, box, w, h)) : m;
+            const paint = parseInlineStyle(instance.style);
+            walk(target, {
+              ...inner, matrix: matMultiply(viewport, parseSvgTransform(instance.transform)),
+              color: sanitizeColor(paint.stroke) ?? sanitizeColor(instance.stroke) ?? inner.color,
+              fill: paint.fill ?? instance.fill ?? inner.fill,
+            });
+          } else {
+            visitNode({ ...target, tag: 'svg', attrs: instance }, inner);
+          }
         } else {
-          visitNode(target, { ...inner, matrix: m });
+          visitNode(target, inner);
         }
         return;
       }
       case 'image': {
+        // Raster content stays excluded. Validate its placement just like other viewport geometry.
         skipped.images++;
+        xLength(attrs.x);
+        yLength(attrs.y);
+        if (attrs.width !== 'auto') xLength(attrs.width);
+        if (attrs.height !== 'auto') yLength(attrs.height);
         const href = attrs.href ?? attrs['xlink:href'];
         if (href && isExternalHref(href)) skipped.externalRefs++;
         return;
@@ -1220,29 +1312,34 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
         skipped.textPaths++;
         return;
       case 'line': {
+        const p1 = toCad(pt(xLength(attrs.x1), yLength(attrs.y1)), mat);
+        const p2 = toCad(pt(xLength(attrs.x2), yLength(attrs.y2)), mat);
         if (!reserveBudget(2)) return;
-        const p1 = toCad(pt(parseUserCoord(attrs.x1, dpi), parseUserCoord(attrs.y1, dpi)), mat);
-        const p2 = toCad(pt(parseUserCoord(attrs.x2, dpi), parseUserCoord(attrs.y2, dpi)), mat);
         bounds.add(p1.x, p1.y);
         bounds.add(p2.x, p2.y);
         push({ ...props, id: createId(), type: 'line', p1, p2 });
         return;
       }
       case 'rect': {
-        const x = parseUserCoord(attrs.x, dpi), y = parseUserCoord(attrs.y, dpi);
-        const w = parseUserCoord(attrs.width, dpi), h = parseUserCoord(attrs.height, dpi);
+        const x = xLength(attrs.x), y = yLength(attrs.y);
+        const w = xLength(attrs.width === 'auto' ? undefined : attrs.width);
+        const h = yLength(attrs.height === 'auto' ? undefined : attrs.height);
         if (!(w > 0 && h > 0)) return;
         // Desk2D's page background is not part of the drawing.
-        if (ownSvg && node === svgNode?.children.find((ch) => ch.tag === 'rect') && !attrs.stroke && vp.vbW > 0 &&
+        if (ownSvg && svgAttrs?.viewBox && node === svgNode?.children.find((ch) => ch.tag === 'rect') && !attrs.stroke && vp.vbW > 0 &&
           Math.abs(x - vp.vbMinX) <= 1e-6 * vp.vbW && Math.abs(y - vp.vbMinY) <= 1e-6 * vp.vbH &&
           Math.abs(w - vp.vbW) <= 1e-6 * vp.vbW && Math.abs(h - vp.vbH) <= 1e-6 * vp.vbH) {
           skipped.fills--;
           return;
         }
-        let rx = attrs.rx !== undefined && attrs.rx !== 'auto' ? parseUserCoord(attrs.rx, dpi) : NaN;
-        let ry = attrs.ry !== undefined && attrs.ry !== 'auto' ? parseUserCoord(attrs.ry, dpi) : NaN;
-        if (!(rx > 0)) rx = ry > 0 ? ry : 0;
-        if (!(ry > 0)) ry = rx;
+        const givenX = attrs.rx === undefined || attrs.rx === 'auto' ? undefined : xLength(attrs.rx);
+        const givenY = attrs.ry === undefined || attrs.ry === 'auto' ? undefined : yLength(attrs.ry);
+        let rx = givenX ?? givenY ?? 0;
+        let ry = givenY ?? givenX ?? 0;
+        if (ctx.unitless) {
+          if (!(rx > 0)) rx = ry > 0 ? ry : 0;
+          if (!(ry > 0)) ry = rx;
+        } else if (!(rx > 0 && ry > 0)) rx = ry = 0;
         rx = Math.min(rx, w / 2);
         ry = Math.min(ry, h / 2);
         const segs: PathSeg[] = rx > 0 && ry > 0
@@ -1262,9 +1359,11 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       }
       case 'circle':
       case 'ellipse': {
-        const cx = parseUserCoord(attrs.cx, dpi), cy = parseUserCoord(attrs.cy, dpi);
-        const rx0 = tag === 'circle' ? parseUserCoord(attrs.r, dpi) : parseUserCoord(attrs.rx, dpi);
-        const ry0 = tag === 'circle' ? rx0 : parseUserCoord(attrs.ry, dpi);
+        const cx = xLength(attrs.cx), cy = yLength(attrs.cy);
+        const radius = tag === 'circle' ? lengthInUserUnits(attrs.r, diagonal(ctx), em) : undefined;
+        const rx = radius ?? (attrs.rx === undefined || attrs.rx === 'auto' ? undefined : xLength(attrs.rx));
+        const ry = radius ?? (attrs.ry === undefined || attrs.ry === 'auto' ? undefined : yLength(attrs.ry));
+        const rx0 = rx ?? (ctx.unitless ? 0 : ry ?? 0), ry0 = ry ?? (ctx.unitless ? 0 : rx ?? 0);
         if (!(rx0 > 0 && ry0 > 0)) return;
         if (!reserveBudget(1)) return;
         const c = toCad(pt(cx, cy), mat);
@@ -1343,9 +1442,12 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
             return '';
           });
         }
-        const rawFs = parseUserCoord(ctx.fontSize, dpi) || 12;
+        const rawFs = ctx.fontSize || 12;
         const anchor = ctx.textAnchor;
-        const lines = svgTextLines(inner, firstCoord(attrs.x, dpi), firstCoord(attrs.y, dpi), rawFs, dpi);
+        const dx = firstCoord(attrs.dx, ctx.width, em), dy = firstCoord(attrs.dy, ctx.height, em);
+        const x = firstCoord(attrs.x, ctx.width, em) + (ctx.unitless ? 0 : dx);
+        const y = firstCoord(attrs.y, ctx.height, em) + (ctx.unitless ? 0 : dy);
+        const lines = svgTextLines(inner, x, y, ctx, skipped);
         const ma = mat.a * scaleX * k;
         const mb = -mat.b * scaleY * k;
         const mc = mat.c * scaleX * k;
@@ -1383,7 +1485,10 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
   };
 
   const rootCtx: WalkCtx = {
+    unitless,
     matrix: matIdentity(),
+    width: vp.vbW || NaN,
+    height: vp.vbH || NaN,
     layer: defaultLayer,
     color: 'BYLAYER',
     fill: 'black',
@@ -1393,15 +1498,22 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
   };
   if (svgNode) {
     const rootStyle = parseInlineStyle(svgAttrs?.style);
-    walk(svgNode, {
-      ...rootCtx,
-      matrix: parseSvgTransform(svgAttrs?.transform),
-      color: sanitizeColor(rootStyle.stroke) ?? sanitizeColor(svgAttrs?.stroke) ?? 'BYLAYER',
-      fill: rootStyle.fill ?? svgAttrs?.fill ?? 'black',
-      fontSize: rootStyle['font-size'] ?? svgAttrs?.['font-size'],
-      fontFamily: rootStyle['font-family'] ?? svgAttrs?.['font-family'],
-      textAnchor: rootStyle['text-anchor'] ?? svgAttrs?.['text-anchor'],
-    });
+    try {
+      if (vp.invalid) throw INVALID_LENGTH;
+      rootCtx.fontSize = vp.fontSize;
+      walk(svgNode, {
+        ...rootCtx,
+        matrix: parseSvgTransform(svgAttrs?.transform),
+        color: sanitizeColor(rootStyle.stroke) ?? sanitizeColor(svgAttrs?.stroke) ?? 'BYLAYER',
+        fill: rootStyle.fill ?? svgAttrs?.fill ?? 'black',
+        strokeWidth: resolveStrokeWidth(rootStyle['stroke-width'] ?? svgAttrs?.['stroke-width'], rootCtx),
+        fontFamily: rootStyle['font-family'] ?? svgAttrs?.['font-family'],
+        textAnchor: rootStyle['text-anchor'] ?? svgAttrs?.['text-anchor'],
+      });
+    } catch (error) {
+      if (error !== INVALID_LENGTH) throw error;
+      skipped.invalidLengths++;
+    }
   }
 
   if (entityTruncated || doc.entities.length >= maxEntities) {

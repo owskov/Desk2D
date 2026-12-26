@@ -77,7 +77,6 @@ import {
   CadEntity,
   chamferTwoLines,
   cloneEntity,
-  cloneEntitySetWithRemap,
   createCenterLineBetweenLines,
   defaultLengthenDelta,
   defaultOffsetDistance,
@@ -269,6 +268,7 @@ import {
   tryStartV4Command,
 } from './v4Commands';
 import { tryComputeCursorFreeCamPreview } from './camCommands';
+import { prepareSelectionCopy, swapMirroredArcDimRefs } from './copySelection';
 import { sheetTranslation } from '@cam/nestSheetCut';
 import {
   tryComputeSketchDimPreview,
@@ -2035,26 +2035,6 @@ function scaleSelection(d: CadDocument, ids: ReadonlySet<string>, center: Point2
 }
 
 /**
- * MIRROR reverses every arc's CCW winding (`startAngle` ↔ `endAngle`), so non-arcLength dimension refs
- * attached to a mirrored arc's `start` or `end` swap roles to keep tracking the mirrored geometric point.
- * `arcLength` keeps `start`/`end` in CCW order so its sweep stays on the mirrored arc itself.
- */
-function swapMirroredArcDimRefs(dim: DimensionEntity, mirroredArcIds: ReadonlySet<string>): DimensionEntity {
-  if (mirroredArcIds.size === 0 || dim.dimType === 'arcLength') return dim;
-  const swap = (ref: DimensionEntity['assocRef1']): DimensionEntity['assocRef1'] => {
-    if (!ref || !mirroredArcIds.has(ref.entityId)) return ref;
-    if (ref.pointRole === 'start') return { ...ref, pointRole: 'end' };
-    if (ref.pointRole === 'end') return { ...ref, pointRole: 'start' };
-    return ref;
-  };
-  const r1 = swap(dim.assocRef1);
-  const r2 = swap(dim.assocRef2);
-  const r3 = swap(dim.assocRef3);
-  if (r1 === dim.assocRef1 && r2 === dim.assocRef2 && r3 === dim.assocRef3) return dim;
-  return { ...dim, assocRef1: r1, assocRef2: r2, assocRef3: r3 };
-}
-
-/**
  * True when an unlocked, unselected associative dimension's entire definition belongs to `ids`, so mirroring
  * its text/frame/sector along with the geometry keeps angular sectors, radius rim angles, linear orientation
  * (e.g. across a 45° axis), and arc-length winding exact. Ordinate dimensions stay on their drawing origin.
@@ -2168,14 +2148,14 @@ function executeRotate(state: ActiveCommandState, doc: CadDocument, angle: numbe
   const ids = new Set(state.entityIds ?? []);
   const isCopy = state.pendingText === 'COPY';
   const logs = rotateResultLogs(doc, ids, isCopy, degrees);
-  const copies = isCopy
-    ? cloneEntitySetWithRemap(doc.entities.filter((e) => ids.has(e.id)), (e) => rotateEntity(e, center, angle))
+  const copy = isCopy
+    ? prepareSelectionCopy(doc, doc.entities.filter((e) => ids.has(e.id)), { action: 'rotate', center, radians: angle })
     : null;
-  if (copies) logs[0] = copyResultLine('ROTATE', doc, copies, logs[0]);
+  if (copy) logs[0] = copyResultLine('ROTATE', doc, copy.copies, logs[0]);
   else logs.push(...rotateSelection(doc, ids, center, angle).logs);
   return {
     nextState: null,
-    docPatch: (d) => copies ? { ...d, entities: [...d.entities, ...copies] } : rotateSelection(d, ids, center, angle).doc,
+    docPatch: copy ? copy.apply : (d) => rotateSelection(d, ids, center, angle).doc,
     pushUndo: true,
     selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
     logs,
@@ -6254,12 +6234,12 @@ function handleCommandPointInner(
       const dy = worldPt.y - state.points[0].y;
       const ids = new Set(state.entityIds ?? []);
       const srcEntities = doc.entities.filter((e) => ids.has(e.id));
-      const copies = cloneEntitySetWithRemap(srcEntities, sheetTranslation(doc, ids, dx, dy, true));
+      const copy = prepareSelectionCopy(doc, srcEntities, { action: 'move', ids, dx, dy });
       return {
         nextState: state,
-        docPatch: (d) => ({ ...d, entities: [...d.entities, ...copies] }),
+        docPatch: copy.apply,
         pushUndo: true,
-        logs: [copyResultLine('COPY', doc, copies, `COPY: Placed ${copies.length} copied object(s).`)],
+        logs: [copyResultLine('COPY', doc, copy.copies, `COPY: Placed ${copy.copies.length} copied object(s).`)],
       };
     }
 
@@ -6321,8 +6301,7 @@ function handleCommandPointInner(
         docPatch: (d) => {
           if (isCopy) {
             const src = d.entities.filter((e) => ids.has(e.id));
-            const copies = cloneEntitySetWithRemap(src, (e) => scaleEntity(e, center, factor));
-            return { ...d, entities: [...d.entities, ...copies] };
+            return prepareSelectionCopy(d, src, { action: 'scale', center, factor }).apply(d);
           }
           return scaleSelection(d, ids, center, factor).doc;
         },
@@ -10216,8 +10195,7 @@ function handleCommandInputInner(
         docPatch: (d) => {
           if (isCopy) {
             const src = d.entities.filter((e) => ids.has(e.id));
-            const copies = cloneEntitySetWithRemap(src, (e) => scaleEntity(e, center, factor));
-            return { ...d, entities: [...d.entities, ...copies] };
+            return prepareSelectionCopy(d, src, { action: 'scale', center, factor }).apply(d);
           }
           return scaleSelection(d, ids, center, factor).doc;
         },
@@ -10699,20 +10677,13 @@ function executeMirror(state: ActiveCommandState, doc: CadDocument, eraseSource:
     };
   }
   const srcEntities = doc.entities.filter((e) => ids.has(e.id));
-  const rawMirrored = cloneEntitySetWithRemap(srcEntities, (e) => mirrorEntity(e, p1, p2));
-  const copiedArcIds = new Set(rawMirrored.filter((e) => e.type === 'arc').map((e) => e.id));
-  const mirrored = copiedArcIds.size > 0
-    ? rawMirrored.map((e) => (e.type === 'dimension' ? swapMirroredArcDimRefs(e, copiedArcIds) : e))
-    : rawMirrored;
+  const copy = prepareSelectionCopy(doc, srcEntities, { action: 'mirror', p1, p2 });
   return {
     nextState: null,
-    docPatch: (d) => {
-      const nextDoc: CadDocument = { ...d, entities: [...d.entities, ...mirrored] };
-      return rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc).doc;
-    },
+    docPatch: copy.apply,
     pushUndo: true,
     selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-    logs: [copyResultLine('MIRROR', doc, mirrored, `MIRROR: Mirrored ${mirrored.length} object(s).`)],
+    logs: [copyResultLine('MIRROR', doc, copy.copies, `MIRROR: Mirrored ${copy.copies.length} object(s).`)],
   };
 }
 
