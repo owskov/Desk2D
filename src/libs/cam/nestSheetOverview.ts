@@ -102,7 +102,7 @@ export function extractThicknessFromMaterialName(
   return '';
 }
 
-function formatCutListThickness(thicknessDoc: number, units: CadUnit, lang: AppLanguage): string {
+export function formatCutListThickness(thicknessDoc: number, units: CadUnit, lang: AppLanguage): string {
   if (!Number.isFinite(thicknessDoc) || thicknessDoc <= 0) return '';
   const dec = Number.isInteger(thicknessDoc) ? 0 : units === 'in' || units === 'ft' ? 2 : 1;
   return `${formatOverviewNumber(thicknessDoc, dec, lang)} ${units}`;

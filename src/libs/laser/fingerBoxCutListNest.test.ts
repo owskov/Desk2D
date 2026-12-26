@@ -6,8 +6,9 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { loadAppLanguage } from '@core/i18n';
 import { createBlankDocument, mirrorEntity, rotateEntity, type CadDocument, type PolylineEntity } from '@core/index';
 import { cutListCsvFileName, cutListToExcelCsv, generateWoodworkingCutList } from '@niche/nicheOps';
-import { formatFinishedAndCutSize } from '@cam/nestSheetOverview';
+import { buildNestSheetOverview, formatFinishedAndCutSize } from '@cam/nestSheetOverview';
 import { parseSpreadsheetPaste } from '@cam/nestingBatch';
+import { detectNestMaterialGroups } from '@cam/nestMaterials';
 import { commandFileHistoryLine, writtenHistoryLine } from '@core/historyMessage';
 import { catalogPrompt, promptTemplate } from '@core/commandPromptText';
 import { startCommand } from '../../engine/commandRunner';
@@ -223,6 +224,9 @@ describe('the kerf is added once: NC file and DXF re-measured (kasse-skaereliste
     const doc = boxDoc();
     const s0 = startCommand('CUTLIST', doc, new Set());
     expect((s0.logs ?? []).join(' ')).toContain('Every panel has its own thickness');
+    // The box's own 6 mm is the default (no material): the prompt is still shown in Danish.
+    expect(s0.nextState!.prompt).toContain('<6>');
+    expect(catalogPrompt(s0.nextState!.prompt, 'da')).toBe('CUTLIST: 6 plader. Materiale og tykkelse (mm) <6>, fx "Birk 9":');
     const line = (s0.logs ?? []).find((l) => l.startsWith('CUTLIST: Every panel'))!;
     expect(writtenHistoryLine(line, 'da')).toBe('CUTLIST: Hver plade har sin egen tykkelse (6 mm), og den beholdes. Materialet står åbent, medmindre du skriver et.');
     expect(commandFileHistoryLine('KERFCOMP: 1 outline already includes the kerf (Box Maker) and is not offset again: CNC / CAM Studio cuts it as drawn. For another cutter width, make the box again with that kerf.', 'da'))
@@ -247,5 +251,43 @@ describe('the kerf is added once: NC file and DXF re-measured (kasse-skaereliste
       expect(parsed.invalidLines).toEqual([]);
       expect(parsed.rows.map((r) => [r.rowLabel, r.qty])).toEqual(report.rows.map((r) => [r.partName, r.quantity]));
     }
+  });
+
+  it('lists each plate once after nesting: copies of plates still in the drawing are not counted again (User Test r1 B3)', () => {
+    const doc = boxDoc();
+    const originals = doc.entities.slice();
+    const copies = originals.map((e, i) => ({
+      ...(e as PolylineEntity),
+      id: `copy-${i}`,
+      vertices: (e as PolylineEntity).vertices.map((v) => ({ x: v.x + 2000, y: v.y })),
+      nestedOutput: true,
+      nestCopy: { run: 'r1', role: 'part' as const, sourceIds: [e.id], place: i, sheet: 0 },
+    }));
+    doc.entities.push(...copies);
+    const list = generateWoodworkingCutList(doc);
+    expect(list.rows).toHaveLength(6);
+    expect(list.totalParts).toBe(6);
+    // Without the originals the packed copies are the plates.
+    doc.entities = doc.entities.filter((e) => e.nestCopy);
+    expect(generateWoodworkingCutList(doc).rows).toHaveLength(6);
+  });
+
+  it('nests a 6 mm birch box and a 3 mm MDF box on separate sheets from the whole drawing (User Test r1 B4)', () => {
+    const doc = boxDoc();
+    const mdf = buildFingerBox({ ...defaultFingerBoxParams('mm'), width: 100, depth: 60, height: 40, thickness: 3, kerf: 0.15, fingerWidth: 8 }, 'mm');
+    doc.entities.push(...fingerBoxEntities(mdf, doc, { x: 0, y: -600 }));
+    const parts = extractNestableParts(doc, doc.entities.map((e) => e.id)).parts;
+    const found = detectNestMaterialGroups(parts, 'mm');
+    expect(found.hasMultipleMaterials).toBe(true);
+    expect(found.groups.map((g) => [g.name, g.partIds.length])).toEqual([['6 mm', 6], ['3 mm', 6]]);
+    // One thickness only: grouped by layer as before (nothing new to ask).
+    const res = nestParts2D(doc, doc.entities.map((e) => e.id), {
+      sheetWidth: 900, sheetHeight: 900, spacing: 5, sheetMargin: 5, allowedRotationsDeg: [0, 90, 180, 270],
+      materialGroups: found.groups.map((g) => ({ name: g.name, partIds: g.partIds })),
+    });
+    const ov = buildNestSheetOverview(res, { units: 'mm', lang: 'en' });
+    expect(ov.rows.map((r) => [r.material, r.thicknessLabel])).toEqual([['6 mm', '6 mm'], ['3 mm', '3 mm']]);
+    const one = boxDoc();
+    expect(detectNestMaterialGroups(extractNestableParts(one, one.entities.map((e) => e.id)).parts, 'mm').hasMultipleMaterials).toBe(false);
   });
 });

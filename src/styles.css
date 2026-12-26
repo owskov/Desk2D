@@ -5659,6 +5659,11 @@ body {
   white-space: nowrap;
   flex-shrink: 0;
 }
+.nest-part-finished-cut {
+  white-space: normal;
+  flex-shrink: 1;
+  min-width: 0;
+}
 .nest-tag {
   font-family: var(--font-sans);
   font-size: 9.5px;

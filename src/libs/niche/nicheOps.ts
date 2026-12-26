@@ -188,7 +188,15 @@ export function generateWoodworkingCutList(
   entityIds?: readonly string[],
   opts: CutListOptions = {},
 ): CutListReport {
-  const idSet = entityIds ? new Set(entityIds) : null;
+  // The whole drawing after NEST › Apply: a packed copy of a plate that is still in the drawing is the same plate, so it
+  // is not listed twice (as the nesting window leaves the copies out). Sheet frames are never plates. Copies whose
+  // originals were deleted are the plates now and stay in the list.
+  const allIds = new Set(doc.entities.map((e) => e.id));
+  const isRepeat = (e: CadEntity) =>
+    !!e.nestCopy && (e.nestCopy.role === 'sheet' || (e.nestCopy.sourceIds ?? []).some((id) => allIds.has(id)));
+  const idSet = entityIds
+    ? new Set(entityIds)
+    : doc.entities.some(isRepeat) ? new Set(doc.entities.filter((e) => !isRepeat(e)).map((e) => e.id)) : null;
   const toMm =
     doc.settings.units === 'm' ? 1000 : doc.settings.units === 'cm' ? 10 : doc.settings.units === 'in' ? 25.4 : doc.settings.units === 'ft' ? 304.8 : 1;
   const stock = getDefaultCutListStock(doc.settings.units);

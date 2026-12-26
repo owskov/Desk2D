@@ -106,6 +106,16 @@ export function nestPartKerf(part: Pick<ExtractedNestPart, 'outerEntities'>): nu
   return found.size === 1 ? [...found][0] : undefined;
 }
 
+/** The part's own stock thickness from its cut-list data (drawing units), when its outline names exactly one. */
+export function nestPartThickness(part: Pick<ExtractedNestPart, 'outerEntities'>): number | undefined {
+  const found = new Set<number>();
+  for (const e of part.outerEntities) {
+    const t = e.cutListMeta?.thickness;
+    if (typeof t === 'number' && Number.isFinite(t) && t > 0) found.add(t);
+  }
+  return found.size === 1 ? [...found][0] : undefined;
+}
+
 /** The two turns that lay a part's grain parallel to the sheet grain (the second is the first + 180°). */
 export function grainRotationsDeg(grainDeg: number, sheetGrain: NestSheetGrain = 'x'): number[] {
   const norm = (d: number) => Math.round((((d % 360) + 360) % 360) * 1e6) / 1e6 % 360;

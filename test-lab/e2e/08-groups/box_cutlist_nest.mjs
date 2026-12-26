@@ -152,7 +152,26 @@ export default {
         const names = (await page.locator('.nest-part-name').allTextContents()).map((t) => t.replace(/^#\d+/, '').trim()).sort();
         assert(JSON.stringify(names) === JSON.stringify([...PLATES].sort()), `nesting names: ${names.join(', ')}`);
         const dims = await page.getByTestId('nest-part-finished-cut').allTextContents();
-        assert(dims.some((t) => /finished 252 × 172 · cut size 252\.15 × 172\.15 mm/.test(t)), `finished/cut size in nesting: ${dims.join(' | ')}`);
+        assert(dims.some((t) => /finished 252\s×\s172 · cut size 252\.15\s×\s172\.15 mm/.test(t)), `finished/cut size in nesting: ${dims.join(' | ')}`);
+        // Nothing of the two sizes is cut off in the part list (User Test r1 / own film review).
+        const thick = await page.getByTestId('nest-part-thickness').allTextContents();
+        assert(thick.length === 6 && thick.every((t) => /^Thickness 6 mm$/.test(t.trim())), `thickness in the part rows: ${thick.join(' | ')}`);
+        const clippedAt = () => page.evaluate(() => [...document.querySelectorAll('[data-testid="nest-part-finished-cut"]')].map((el) => {
+          const cell = el.closest('td').getBoundingClientRect();
+          // The text the user reads (each line of it), not the box around it.
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const right = Math.max(...[...range.getClientRects()].map((r) => r.right));
+          return right > cell.right + 0.5 ? `${el.textContent}: ${Math.round(right)} > ${Math.round(cell.right)}` : '';
+        }).filter(Boolean));
+        const wide = page.viewportSize();
+        for (const size of [wide, { width: 1280, height: 800 }]) {
+          if (size) await page.setViewportSize(size);
+          await waitRaf(page);
+          const clipped = await clippedAt();
+          assert(clipped.length === 0, `${clipped.length} finished/cut sizes run past the part column at ${size?.width} px: ${clipped[0]}`);
+        }
+        if (wide) await page.setViewportSize(wide);
         const grain = page.getByTestId('nest-sheet-grain');
         assert(/6 parts have a fixed grain/.test(await grain.innerText()), `grain line: ${await grain.innerText()}`);
         assert((await grain.locator('select').inputValue()) === 'x', 'sheet grain must start along X');
@@ -172,7 +191,7 @@ export default {
           assert(near(b.w, sizes[name].w) && near(b.h, sizes[name].h), `${name} turned 90° against its grain: ${b.w.toFixed(2)} × ${b.h.toFixed(2)}`);
           assert(c.cutListMeta.grainAngleDeg === 0 && c.cutListMeta.thickness === 6, `${name} copy lost grain or thickness: ${JSON.stringify(c.cutListMeta)}`);
         }
-        return 'Nesting lists the 6 names, "finished 252 × 172 · cut size 252.15 × 172.15 mm", "6 parts have a fixed grain", sheet grain along X; Apply lays every plate unturned (0/180)';
+        return 'Nesting lists the 6 names, "finished 252 × 172 · cut size 252.15 × 172.15 mm" (whole at 1280 px too), "Thickness 6 mm", "6 parts have a fixed grain", sheet grain along X; Apply lays every plate unturned (0/180)';
       });
 
       let sheetDxf;

@@ -30,6 +30,7 @@ import {
   findNonPartSuspects,
   fitPartLabelInContour,
   formatOverviewArea,
+  formatCutListThickness,
   formatFinishedAndCutSize,
   formatOverviewNumber,
   isNonCuttingLayer,
@@ -50,6 +51,7 @@ import {
   grainRotationsDeg,
   nestPartGrainDeg,
   nestPartKerf,
+  nestPartThickness,
   nestParts2D,
   nestTimeBudgetMs,
   nestWorkerTimeoutMs,
@@ -699,7 +701,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const suspectByPart = useMemo(() => new Map(suspects.map((x) => [x.partId, x])), [suspects]);
 
   // Multi-material detection across extracted outer parts (hole/bend/engrave layers inside parts are excluded).
-  const materialDetection = useMemo(() => detectNestMaterialGroups(composite.parts), [composite.parts]);
+  const materialDetection = useMemo(() => detectNestMaterialGroups(composite.parts, doc.settings.units), [composite.parts, doc.settings.units]);
   const hasMultipleMaterials = materialDetection.hasMultipleMaterials;
   const effectiveMaterialMode: 'separate' | 'combined' = hasMultipleMaterials ? (materialModeChoice ?? 'separate') : 'combined';
   const materialColorIdxByName = useMemo(() => {
@@ -4073,13 +4075,20 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                   </div>
                                   <div className="nest-part-sub">
                                     {nestPartKerf(part) !== undefined ? (
-                                      <span className="nest-part-dims" data-testid="nest-part-finished-cut">
-                                        {formatFinishedAndCutSize(part.width, part.height, nestPartKerf(part)!, doc.settings.units, lang)}
+                                      <span className="nest-part-dims nest-part-finished-cut" data-testid="nest-part-finished-cut">
+                                        {/* Finished size and cut size wrap in a narrow column, but never inside "252.15 × 172.15". */}
+                                        {formatFinishedAndCutSize(part.width, part.height, nestPartKerf(part)!, doc.settings.units, lang)
+                                          .replace(/ × /g, '\u00a0×\u00a0')}
                                       </span>
                                     ) : (
                                     <span className="nest-part-dims">
                                       {formatOverviewNumber(part.width, dimPrec, lang)} × {formatOverviewNumber(part.height, dimPrec, lang)} {doc.settings.units}
                                     </span>
+                                    )}
+                                    {nestPartThickness(part) !== undefined && (
+                                      <span className="nest-tag" data-testid="nest-part-thickness">
+                                        {__tr('Thickness', 'nestOverview')} {formatCutListThickness(nestPartThickness(part)!, doc.settings.units, lang)}
+                                      </span>
                                     )}
                                     {part.holes.length > 0 && (
                                       <span className="nest-tag" data-holes={part.holes.length}>
