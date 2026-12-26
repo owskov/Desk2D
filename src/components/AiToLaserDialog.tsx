@@ -218,9 +218,9 @@ function ChangeGlyph({ kind }: { kind: AiLaserChangeKind | 'unchanged' }): React
         {kind === 'unchanged' ? (
           // Unchanged paths keep their role colour: cut, score and engrave.
           <>
-            <path className="ailaser-chg-unchanged" stroke={ROLE_COLORS.cut} d="M1 6H7" />
-            <path className="ailaser-chg-unchanged" stroke={ROLE_COLORS.score} d="M8 6H14" />
-            <path className="ailaser-chg-unchanged" stroke={ROLE_COLORS.engrave} d="M15 6H21" />
+            <path className="ailaser-chg-unchanged" data-role="cut" stroke={ROLE_COLORS.cut} d="M1 6H7" />
+            <path className="ailaser-chg-unchanged" data-role="score" stroke={ROLE_COLORS.score} d="M8 6H14" />
+            <path className="ailaser-chg-unchanged" data-role="engrave" stroke={ROLE_COLORS.engrave} d="M15 6H21" />
           </>
         ) : (
           <path className={`ailaser-chg-path k-${kind}`} d="M1 6H12" />

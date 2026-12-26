@@ -10654,6 +10654,11 @@ body {
    than the change highlights on top of it. */
 .ailaser-dim path { stroke-width: 1px; }
 .ailaser-chg-unchanged { stroke-width: 1.6px; }
+/* Light theme: darker role colours in Laser Studio's Before/After views and the legend, so unchanged lines stay at least
+   3:1 against the white canvas (the bright dark-theme green was 1.7:1). Before and After keep the same colours. */
+[data-theme="light"] .bfs-modal[data-operation="ai-to-laser"] path[data-role="cut"] { stroke: #dc2626; }
+[data-theme="light"] .bfs-modal[data-operation="ai-to-laser"] path[data-role="score"] { stroke: #0284c7; }
+[data-theme="light"] .bfs-modal[data-operation="ai-to-laser"] path[data-role="engrave"] { stroke: #15803d; }
 .ailaser-chg-path { fill: none; stroke-width: 2.6px; stroke-linecap: round; stroke-linejoin: round; }
 .ailaser-chg-path.k-removed { stroke: var(--ail-chg-removed); stroke-dasharray: 6 4; }
 .ailaser-chg-path.k-closed { stroke: var(--ail-chg-closed); stroke-dasharray: 12 3; }

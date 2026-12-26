@@ -635,7 +635,7 @@ export default {
             return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
           });
 
-          // 1. On by default, and the After pane now looks different from Before (grey base + coloured changes).
+          // 1. On by default, and the After pane shows the changes on top of the unchanged geometry in its role colours.
           const toggle = page.locator('[data-testid="ailaser-show-changes"]');
           // User-test R1: the toggle and legend must be visible at 1280x720 without scrolling the preview pane.
           const aboveFold = await page.evaluate(() => {
@@ -667,7 +667,9 @@ export default {
           const darkContrast = await measureBaseContrast();
           assert(darkContrast >= 3, `Unchanged geometry contrast in dark theme should be >= 3:1, got ${darkContrast.toFixed(2)}`);
           assert(look.afterFlag === 'on' && look.beforeFlag === null, `Overlay must be on the After pane only: ${JSON.stringify(look)}`);
-          assert(look.beforeStroke && look.afterBaseStroke && look.beforeStroke !== look.afterBaseStroke, `After base geometry must be greyed out vs Before: ${JSON.stringify(look)}`);
+          // ailaser-ukendt-lag-01: unchanged geometry keeps its role colour (red cut) in After, like Before; the changes
+          // are drawn on top in their own colours and dash patterns.
+          assert(look.beforeStroke && look.afterBaseStroke === look.beforeStroke && look.removedStroke !== look.afterBaseStroke, `After base geometry must keep its cut colour as in Before: ${JSON.stringify(look)}`);
           assert(look.highlighted >= 4, `Expected highlighted changed paths in After, got ${look.highlighted}`);
           assert(look.removedDash && look.removedDash !== 'none', `Removed duplicate must be drawn dashed: ${JSON.stringify(look)}`);
 
@@ -1078,7 +1080,7 @@ export default {
           await themeToggle.click();
           await page.setViewportSize({ width: 1280, height: 720 });
           await ctx.waitRaf(page);
-          return `Show changes: counts ${JSON.stringify(counts)}, grey base vs coloured changes, dashed removed path, zoom ${z1}% centred on micro-gap (Before/After synced), cycle 1/2→2/2, Enter, chip hide/show, toggle off restores roles, no overflow at 1280/1920, light theme colours`;
+          return `Show changes: counts ${JSON.stringify(counts)}, role-coloured base under coloured changes, dashed removed path, zoom ${z1}% centred on micro-gap (Before/After synced), cycle 1/2→2/2, Enter, chip hide/show, toggle off restores roles, no overflow at 1280/1920, light theme colours`;
         },
       );
 
