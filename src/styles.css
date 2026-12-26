@@ -13156,6 +13156,16 @@ div.ribbon-smart-wide {
   max-width: 100%;
 }
 
+.plot-dim-effects-more summary {
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.plot-dim-effects-more ul {
+  margin: 2px 0;
+  padding-left: 18px;
+}
+
 .plot-precheck-chip .mini-btn {
   flex: 0 1 auto;
   height: auto;

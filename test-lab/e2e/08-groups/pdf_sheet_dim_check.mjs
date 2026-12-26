@@ -134,6 +134,10 @@ export default {
         const effects = await page.getByTestId('plot-dim-effects').innerText();
         assert.match(effects, /Also changes 5 other sheets: Detail 1-4 \(1:4\): text 0\.88 → 4\.4 mm/, effects);
         assert.match(effects, /\+2 more sheets/, effects);
+        // The two sheets after the first three open under "+2 more sheets".
+        const moreOthers = page.getByTestId('plot-dim-effects-more');
+        await moreOthers.locator('summary').click();
+        assert.equal(await moreOthers.locator('li').filter({ visible: true }).count(), 2, 'The other two sheets open under +2 more sheets');
         await page.getByTestId('plot-publish-all-btn').click();
         await page.getByTestId('sheets-publish-dim-check').waitFor({ state: 'visible', timeout: 4000 });
         assert.match(await page.getByTestId('sheets-publish-dim-check').innerText(), /on 6 of 6 sheets/);

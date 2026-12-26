@@ -1339,8 +1339,14 @@ const PlotModal: React.FC<{
       <span className="plot-dim-effects" data-testid="plot-dim-effects">
         {trFmt(effects.length === 1 ? 'Also changes 1 other sheet: {list}.' : 'Also changes {count} other sheets: {list}.', {
           count: effects.length,
-          list: effects.slice(0, 3).map(dimEffectLine).join('; ') + (effects.length > 3 ? '; ' + trFmt('+{count} more sheets', { count: effects.length - 3 }) : ''),
+          list: effects.slice(0, 3).map(dimEffectLine).join('; '),
         })}
+        {effects.length > 3 && (
+          <details className="plot-dim-effects-more" data-testid="plot-dim-effects-more">
+            <summary>{trFmt('+{count} more sheets', { count: effects.length - 3 })}</summary>
+            <ul>{effects.slice(3).map((e) => <li key={e.layoutId}>{dimEffectLine(e)}</li>)}</ul>
+          </details>
+        )}
       </span>
     );
   const renderDimFix = (check: NonNullable<typeof dimCheck>, fixPlan: DimFixPlan, apply: (patch: DimScalePatch, log: string) => void) => {
