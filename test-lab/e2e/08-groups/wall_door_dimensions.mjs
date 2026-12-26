@@ -1,0 +1,125 @@
+// Suite 08 · 8.G[wall_door_dimensions] — vaeg-doer-maal-01, a room with its dimensions the way a user draws it.
+//
+// 1. STRETCH of a wall with a crossing window over the wall and the dimension's points (not over its dimension line):
+//    the dimension line and value move with the wall and keep their distance; a dimension pulled at one end only keeps
+//    its dimension line. One Ctrl+Z undoes it.
+// 2. A door from Home › Floor Plan › Door / Window lands the same with a typed point as with the mouse: the point is
+//    the door's insertion point (its hinge), and the wall opening is cut around the door.
+const near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol;
+
+export default {
+  id: 'wall_door_dimensions',
+  title: 'Walls, doors and dimensions: STRETCH keeps dimension lines beside the wall; typed door point = mouse',
+  commands: ['MLINE', 'DIMLINEAR', 'STRETCH', 'TOOLPALETTES'],
+
+  async run(ctx) {
+    const { assert, submitCli, recordStep, startBlankViaRibbon, getActiveDoc, worldToPagePoint, clickRibbonTab, waitRaf } = ctx;
+    const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1366, height: 768 }, enablePreview: false });
+    const group = page.getByTestId('ribbon-group-floor-plan');
+    const tool = (label) => group.locator('.cad-tool-btn', { hasText: label }).first();
+    const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+    const toPage = (x, y) => worldToPagePoint(page, x, y);
+    const clickWorld = async (wx, wy) => {
+      const p = await toPage(wx, wy);
+      await page.mouse.move(p.x, p.y);
+      await waitRaf(page);
+      await page.mouse.click(p.x, p.y);
+      await waitRaf(page);
+    };
+    const esc = async () => {
+      await page.mouse.move(5, 5);
+      await page.keyboard.press('Escape');
+      await waitRaf(page);
+    };
+    const dims = async () => (await getActiveDoc(page)).entities.filter((e) => e.type === 'dimension');
+    try {
+      await recordStep('Room with dimensions', 'Ribbon Home -> Floor Plan -> Wall, typed corners; DIMLINEAR with typed points',
+        'One closed 150 mm wall 4000 × 3000, a 3150 dimension left of it and a 4150 dimension below it', async () => {
+          await startBlankViaRibbon(page);
+          await clickRibbonTab(page, 'Home');
+          await tool('Wall').click();
+          await waitRaf(page);
+          assert((await summary()).activeCommand?.name === 'MLINE', 'Wall did not start MLINE');
+          for (const p of ['0,0', '4000,0', '4000,3000', '0,3000']) await submitCli(page, p);
+          await submitCli(page, 'C');
+          await esc();
+          for (const inp of ['DIMLINEAR', '-75,-75', '-75,3075', '-600,1500']) await submitCli(page, inp);
+          await esc();
+          for (const inp of ['DIMLINEAR', '-75,-75', '4075,-75', '2000,-600']) await submitCli(page, inp);
+          await esc();
+          for (const inp of ['ZOOM', 'W', '-2500,-1500', '5000,3800']) await submitCli(page, inp);
+          await esc();
+          const d = await dims();
+          assert(d.length === 2, `Expected two dimensions, got ${d.length}`);
+          return 'Wall and the 3150 / 4150 dimensions drawn';
+        });
+
+      await recordStep('STRETCH the left wall 500 mm out', 'Type STRETCH, crossing window by 2 mouse clicks over the left wall, type 0,0 and -500,0',
+        'The 3150 dimension moves 500 out with the wall (line at x = -1100, not inside the wall); the 4150 becomes 4650 and keeps its line at y = -600; one Ctrl+Z', async () => {
+          const before = (await getActiveDoc(page)).entities;
+          const depth = (await summary()).undoDepth;
+          const [v0, h0] = (await dims()).sort((a, b) => a.p2.y - b.p2.y).reverse();
+          await submitCli(page, 'STRETCH');
+          // Right to left: a crossing window over the left wall and the dimension points, not over the dimension line.
+          await clickWorld(100, 3200);
+          await clickWorld(-150, -200);
+          await submitCli(page, '0,0');
+          await submitCli(page, '-500,0');
+          const e = Object.fromEntries((await getActiveDoc(page)).entities.map((x) => [x.id, x]));
+          const v = e[v0.id];
+          const h = e[h0.id];
+          assert(near(v.p1.x, -575) && near(v.p2.x, -575), `The 3150 dimension's points must follow the wall: ${JSON.stringify([v.p1, v.p2])}`);
+          assert(near(v.textPos.x, -1100), `The 3150 dimension line must keep its distance to the wall (x = -1100), got ${v.textPos.x}`);
+          assert(near(Math.abs(h.p2.x - h.p1.x), 4650), `The 4150 must become 4650, got ${Math.abs(h.p2.x - h.p1.x)}`);
+          assert(near(h.textPos.y, -600), `The 4650 must keep its dimension line at y = -600, got ${h.textPos.y}`);
+          assert((await summary()).undoDepth === depth + 1, 'STRETCH must add exactly one undo step');
+          await page.keyboard.press('Control+z');
+          await waitRaf(page);
+          assert(JSON.stringify((await getActiveDoc(page)).entities) === JSON.stringify(before), 'One Ctrl+Z must restore the room and its dimensions');
+          return 'Dimension line at x = -1100 beside the moved wall; 4650 keeps y = -600; one Undo restores';
+        });
+
+      await recordStep('Door by typed point and by mouse', 'Ribbon Home -> Floor Plan -> Door / Window -> Single door; type 1000,0; then click the wall at 2800,0',
+        'Typed: hinge at (1000,0), opening 960–1940 around the door. Mouse: hinge at the clicked point; both cut an opening', async () => {
+          await tool('Door / Window').click();
+          await page.waitForSelector('[data-testid="symbol-palette"]', { timeout: 3000 });
+          await page.locator('[data-testid="symbol-place-DOOR-SINGLE-90"]').first().click();
+          await waitRaf(page);
+          assert((await summary()).activeCommand?.name === 'PLACEBLOCK', 'Clicking the door did not start placing');
+          // The mouse rests off the wall while the user types the point, as in finde-ux fund 4.
+          const off = await toPage(1500, 1500);
+          await page.mouse.move(off.x, off.y);
+          await waitRaf(page);
+          await submitCli(page, '1000,0');
+          let doc = await getActiveDoc(page);
+          let doors = doc.entities.filter((e) => e.type === 'insert');
+          assert(doors.length === 1 && near(doors[0].position.x, 1000) && near(doors[0].position.y, 0),
+            `A typed 1000,0 must put the door's hinge at 1000,0, got ${JSON.stringify(doors[0]?.position)}`);
+          let op = doc.entities.find((e) => e.type === 'mline').openings?.find((o) => o.insertId === doors[0].id);
+          assert(op && near(op.offsetAlong, 1450) && near(op.width, 980), `Opening must be cut around the door (centre 1450, 980 wide): ${JSON.stringify(op)}`);
+          // OSNAP off (F3) so the click lands on the point itself, not on a snap nearby.
+          await page.keyboard.press('F3');
+          await waitRaf(page);
+          assert((await getActiveDoc(page)).settings.osnapEnabled === false, 'F3 did not turn OSNAP off');
+          await clickWorld(2800, 0);
+          await page.keyboard.press('F3');
+          await waitRaf(page);
+          doc = await getActiveDoc(page);
+          doors = doc.entities.filter((e) => e.type === 'insert');
+          assert(doors.length === 2, `Expected a second door from the click, got ${doors.length}`);
+          // A mouse click is as exact as one screen pixel (about 12 mm here).
+          assert(near(doors[1].position.x, 2800, 25) && near(doors[1].position.y, 0, 1e-3),
+            `A click on the wall at 2800 must put the door's hinge there, as the preview shows: ${JSON.stringify(doors[1].position)}`);
+          op = doc.entities.find((e) => e.type === 'mline').openings?.find((o) => o.insertId === doors[1].id);
+          assert(op && near(op.offsetAlong, doors[1].position.x + 450, 1e-3), `The clicked door must cut its opening around itself: ${JSON.stringify(op)}`);
+          await esc();
+          await page.getByRole('button', { name: 'Close Symbol Library', exact: true }).click();
+          return 'Typed and clicked doors both have their hinge on the point, openings around them';
+        });
+
+      assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Console/page errors');
+    } finally {
+      await context.close();
+    }
+  },
+};
