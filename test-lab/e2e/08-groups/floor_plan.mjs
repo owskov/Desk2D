@@ -192,7 +192,32 @@ export default {
         const docUndone = await getActiveDoc(page);
         const areaUndone = docUndone.entities.find((e) => e.type === 'text' && /m²/.test(e.text));
         assert(areaUndone && /16[.,]00 m²/.test(areaUndone.text), `Undo after Include next room did not restore 16.00 m², got ${areaUndone?.text}`);
-        return 'Room B = 16.00 m² (900 mm opening closed) -> one-click Include next room = 40.00 m² -> Undo = 16.00 m²';
+
+        // User Test R1 regression: tagging BOTH rooms then clicking Include next room replaces both tags cleanly with 1 combined tag, and toast Undo restores both + "(2 tagged)"
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        await tool('Room Area Tag').click();
+        await waitRaf(page);
+        await submitCli(page, 'Room A');
+        await clickWorld(2400, 2500);
+        await waitRaf(page);
+        await submitCli(page, 'Room B');
+        await clickWorld(6400, 2500);
+        await page.waitForSelector('[data-testid="outcome-roomtag-include-neighbor-btn"]', { timeout: 4000 });
+        await page.getByTestId('outcome-roomtag-include-neighbor-btn').click();
+        await waitRaf(page);
+        const docBothMerged = await getActiveDoc(page);
+        const mergedAreas = docBothMerged.entities.filter((e) => e.type === 'text' && /m²/.test(e.text));
+        assert(mergedAreas.length === 1 && /40[.,]00 m²/.test(mergedAreas[0].text), `Expected 1 combined 40.00 m² tag without overlap, got ${mergedAreas.map((t) => t.text).join(', ')}`);
+        assert((await summary()).activeCommand?.prompt?.includes('(1 tagged)'), `Expected "(1 tagged)" after absorbing neighbor tag, got ${(await summary()).activeCommand?.prompt}`);
+        await page.getByTestId('outcome-undo-btn').click();
+        await waitRaf(page);
+        const docRestored = await getActiveDoc(page);
+        const restoredAreas = docRestored.entities.filter((e) => e.type === 'text' && /m²/.test(e.text));
+        assert(restoredAreas.length === 2, `Toast Undo should restore both room tags, got ${restoredAreas.length}`);
+        assert((await summary()).activeCommand?.prompt?.includes('(2 tagged)'), `Toast Undo should restore "(2 tagged)", got ${(await summary()).activeCommand?.prompt}`);
+        await esc();
+        return 'Room B = 16.00 m² (900 mm opening closed) -> one-click Include next room = 40.00 m² (no overlap when both tagged) -> Undo restores 2 tags and count';
       });
 
       assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Console/page errors');

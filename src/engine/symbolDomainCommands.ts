@@ -508,7 +508,7 @@ function roomTagClick(state: ActiveCommandState, worldPt: Point2D, doc: CadDocum
 export function applyRoomTagIncludeNeighbor(
   doc: CadDocument,
   offer: NonNullable<NonNullable<CommandActionResult['outcome']>['roomTagIncludeNeighbor']>,
-): { doc: CadDocument; logLine: string; summary: string; changedIds: string[] } | null {
+): { doc: CadDocument; logLine: string; summary: string; changedIds: string[]; absorbedTags: number } | null {
   const res = replaceRoomTagWithFullArea(doc, offer.seedPt, offer.roomName, offer.replacedIds, {
     decimalComma: offer.decimalComma,
     maxOpening: offer.maxOpening,
@@ -530,6 +530,23 @@ export function applyRoomTagIncludeNeighbor(
     logLine: roomTagLine(summary, roomTagSentence('next')),
     summary,
     changedIds,
+    absorbedTags: res.absorbedTags ?? 0,
+  };
+}
+
+/** Updated ROOMTAG active state after one-click "Include next room" (clears door marks and keeps the tagged count accurate). */
+export function roomTagStateAfterIncludeNeighbor(
+  state: ActiveCommandState,
+  absorbedTags: number,
+  units: CadDocument['settings']['units'],
+): ActiveCommandState {
+  const prevCount = state.numbers?.[0] ?? 1;
+  const nextCount = Math.max(1, prevCount - Math.max(0, absorbedTags));
+  const nextBase = roomTagState(state.pendingText || defaultRoomName(), nextCount, 'PICK', units);
+  return {
+    ...state,
+    ...nextBase,
+    roomTagMarks: undefined,
   };
 }
 

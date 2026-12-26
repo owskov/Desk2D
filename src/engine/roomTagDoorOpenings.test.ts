@@ -27,8 +27,8 @@ import {
   insertSmartWallOpening,
   roomOpeningLimitInUnits,
 } from '@niche/index';
-import { handleCommandPoint, startCommand, type ActiveCommandState } from './commandRunner';
-import { applyRoomTagIncludeNeighbor, setRoomTagOpeningMm } from './symbolDomainCommands';
+import { handleCommandPoint, recordRepeatingCommandStep, startCommand, undoActiveCommand, type ActiveCommandState } from './commandRunner';
+import { applyRoomTagIncludeNeighbor, roomTagStateAfterIncludeNeighbor, setRoomTagOpeningMm } from './symbolDomainCommands';
 
 type P = [number, number];
 
@@ -458,6 +458,43 @@ describe('ROOMTAG door openings between two rooms (rumareal-doeraabning-01)', ()
     expect(colClick.logs?.[0]).toContain('15.84 m²');
     const colMerged = applyRoomTagIncludeNeighbor(colClick.docPatch!(colDoc), colClick.outcome!.roomTagIncludeNeighbor!);
     expect(colMerged?.summary).toContain('39.84 m²');
+  });
+
+  it('User Test R1 regressions: Include next room absorbs already-tagged neighbor without overlap and Undo restores tagged count', () => {
+    const dblDoc = twoRoomsDoubleLine(900, { jambs: true, outerAsPolyline: false });
+    const s0 = startCommand('ROOMTAG', dblDoc, new Set()).nextState!;
+    // Tag Room A first (count -> 1)
+    const rA = handleCommandPoint(s0, { x: 2000, y: 2500 }, dblDoc, 5);
+    const docAfterA = rA.docPatch!(dblDoc);
+    expect(rA.nextState?.numbers?.[0]).toBe(1);
+    // Tag Room B second (count -> 2)
+    const rB = handleCommandPoint(rA.nextState!, { x: 6400, y: 2500 }, docAfterA, 5);
+    const docAfterB = rB.docPatch!(docAfterA);
+    expect(rB.nextState?.numbers?.[0]).toBe(2);
+    expect(docAfterB.entities.filter((e) => e.type === 'text' && /m²/.test(e.text))).toHaveLength(2);
+
+    // Click "Include next room": replaces BOTH Room B and already-tagged Room A with ONE clean combined tag (no overlap)
+    const merged = applyRoomTagIncludeNeighbor(docAfterB, rB.outcome!.roomTagIncludeNeighbor!);
+    expect(merged).not.toBeNull();
+    expect(merged!.absorbedTags).toBe(1);
+    const mergedAreaTexts = merged!.doc.entities.filter((e) => e.type === 'text' && /m²/.test(e.text));
+    const mergedNameTexts = merged!.doc.entities.filter((e) => e.type === 'text' && e.layer === 'A-ROOM' && !/m²/.test(e.text));
+    expect(mergedAreaTexts).toHaveLength(1);
+    expect(mergedNameTexts).toHaveLength(1);
+
+    // Active ROOMTAG state updates count from 2 -> 1 and records on commandUndoHistory so Undo restores "(2 tagged)"
+    const afterMergeState = recordRepeatingCommandStep(
+      rB.nextState!,
+      roomTagStateAfterIncludeNeighbor(rB.nextState!, merged!.absorbedTags, merged!.doc.settings.units),
+    )!;
+    expect(afterMergeState.numbers?.[0]).toBe(1);
+    expect(afterMergeState.prompt).toContain('(1 tagged)');
+
+    // Undo of "Include next room" while ROOMTAG is still active restores "(2 tagged)" (not "(1 tagged)")
+    const undone = undoActiveCommand(afterMergeState, merged!.doc, null, 5);
+    expect(undone.nextState?.numbers?.[0]).toBe(2);
+    expect(undone.nextState?.prompt).toContain('(2 tagged)');
+    expect(undone.nextState?.roomTagMarks?.closed).toHaveLength(1);
   });
 
   it('every ROOMTAG sentence key translates in all 13 languages', () => {

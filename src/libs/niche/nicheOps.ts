@@ -2127,6 +2127,8 @@ export interface RoomTagResult {
   ambiguousOpenings?: RoomOpeningBridge[];
   /** Why `ambiguousOpenings` were left unclosed ('wide' > limit or 'multiple' to the same neighbor). */
   ambiguousReason?: 'wide' | 'multiple';
+  /** Number of already-placed neighbor room tags absorbed when replacing with the combined area. */
+  absorbedTags?: number;
 }
 
 /** Openings up to this width are looked for to point out why a room stays open or crosses a wide passage. */
@@ -2683,9 +2685,41 @@ export function createRoomAreaTag(
   };
 }
 
+/** Find existing ROOMTAG entity IDs (area line + its paired room-name line on A-ROOM) inside `loops`. */
+function existingRoomTagEntitiesInLoops(doc: CadDocument, loops: readonly Point2D[][]): { ids: Set<string>; tagCount: number } {
+  const outer = loops[0] as Point2D[];
+  const holes = loops.slice(1) as Point2D[][];
+  const bb = bboxFromPoints(outer);
+  const layerLow = ROOM_TAG_LAYER.toLowerCase();
+  const ids = new Set<string>();
+  const areaTexts: TextEntity[] = [];
+  for (const e of doc.entities) {
+    if ((e.type !== 'text' && e.type !== 'mtext') || e.layer.toLowerCase() !== layerLow || !ROOM_TAG_AREA_RE.test(e.text)) continue;
+    const q = e.position;
+    if (q.x < bb.minX || q.x > bb.maxX || q.y < bb.minY || q.y > bb.maxY) continue;
+    if (pointInPolygon(q, outer) && !holes.some((h) => pointInPolygon(q, h))) {
+      ids.add(e.id);
+      if (e.type === 'text') areaTexts.push(e);
+    }
+  }
+  for (const areaEnt of areaTexts) {
+    const h = Math.max(areaEnt.height, 1e-3);
+    for (const e of doc.entities) {
+      if (ids.has(e.id) || e.type !== 'text' || e.layer.toLowerCase() !== layerLow || !e.bold || e.align !== 'center') continue;
+      const dy = e.position.y - areaEnt.position.y;
+      if (Math.abs(e.position.x - areaEnt.position.x) <= h * 0.5 && dy >= h * 0.8 && dy <= h * 2.5) {
+        ids.add(e.id);
+        break;
+      }
+    }
+  }
+  return { ids, tagCount: areaTexts.length };
+}
+
 /**
- * One-click "Include next room": replace the just-placed room tag (`replacedIds`) with a tag for the combined
- * area that leaves the closed neighbor-facing opening(s) open (while keeping any exterior door openings closed).
+ * One-click "Include next room": replace the just-placed room tag (`replacedIds`) — plus any already-placed
+ * room tag inside the merged area — with one clean tag for the combined area that leaves the closed
+ * neighbor-facing opening(s) open (while keeping any exterior door openings closed).
  */
 export function replaceRoomTagWithFullArea(
   doc: CadDocument,
@@ -2703,9 +2737,13 @@ export function replaceRoomTagWithFullArea(
   if (!loops || loops.length === 0) {
     return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null };
   }
+  const absorbed = existingRoomTagEntitiesInLoops(cleanDoc, loops);
+  const mergedBase: CadDocument =
+    absorbed.ids.size > 0 ? { ...cleanDoc, entities: cleanDoc.entities.filter((e) => !absorbed.ids.has(e.id)) } : cleanDoc;
   return {
-    ...stampRoomTag(cleanDoc, loops, seedPt, roomName, { decimalComma: options?.decimalComma, skipIfTagged: false }),
+    ...stampRoomTag(mergedBase, loops, seedPt, roomName, { decimalComma: options?.decimalComma, skipIfTagged: false }),
     openings: found.openings,
+    absorbedTags: absorbed.tagCount,
   };
 }
 

@@ -503,7 +503,12 @@ import {
 import { nextEraseBuffer, restoreErased, type EraseBuffer } from './engine/eraseBuffer';
 import { pointStyleAfterHistoryStep } from './engine/pointStyleCommand';
 import { isAngleInputStep } from './engine/angleInput';
-import { applyRoomTagIncludeNeighbor, createWireTablePlacementState, resolveInterruptingCommand } from './engine/symbolDomainCommands';
+import {
+  applyRoomTagIncludeNeighbor,
+  createWireTablePlacementState,
+  resolveInterruptingCommand,
+  roomTagStateAfterIncludeNeighbor,
+} from './engine/symbolDomainCommands';
 import { createNestRemnantPickState, NEST_REMNANT_CMD, NEST_REMNANT_FROM_DIALOG } from './engine/nestRemnantCommand';
 import {
   inspectNestExport,
@@ -8229,7 +8234,11 @@ export const App: React.FC = () => {
             undoLabel: 'Include next room',
             onOutcome: (applied, rejected, finalDoc) => {
               if (!applied || rejected || !appliedResult) return;
-              setActiveCommand((cur) => (cur?.name === 'ROOMTAG' ? { ...cur, roomTagMarks: undefined } : cur));
+              setActiveCommand((cur) => {
+                if (cur?.name !== 'ROOMTAG') return cur;
+                const next = roomTagStateAfterIncludeNeighbor(cur, appliedResult!.absorbedTags, (finalDoc ?? doc).settings.units);
+                return recordRepeatingCommandStep(cur, next);
+              });
               appendLogs([appliedResult.logLine]);
               const activeTabNow = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
               const depthNow = activeTabNow

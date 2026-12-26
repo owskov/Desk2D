@@ -4173,6 +4173,7 @@ function captureCommandProgress(state: ActiveCommandState): CommandUndoProgress 
     case 'SKETCH':
       return {
         step: state.step,
+        numbers: state.numbers?.slice(),
         prompt: state.prompt,
         options: state.options,
         roomTagMarks: state.roomTagMarks,
@@ -4247,6 +4248,7 @@ function applyCommandProgress(state: ActiveCommandState, p: CommandUndoProgress)
       return {
         ...state,
         ...(p.step !== undefined ? { step: p.step } : {}),
+        ...(p.numbers ? { numbers: p.numbers.slice() } : {}),
         ...(p.prompt !== undefined ? { prompt: p.prompt } : {}),
         ...(p.options !== undefined ? { options: p.options } : {}),
         ...(p.roomTagMarks !== undefined ? { roomTagMarks: p.roomTagMarks } : {}),
@@ -4580,15 +4582,23 @@ function withCommandUndoTracking(prevState: ActiveCommandState, res: CommandActi
   return res;
 }
 
-/** Record an externally committed step (e.g. PowerTrim drag in App.tsx) on a repeating command's undo stack. */
-export function recordRepeatingCommandStep(state: ActiveCommandState | null): ActiveCommandState | null {
+/** Record an externally committed step (e.g. PowerTrim drag or ROOMTAG Include next room) on a repeating command's undo stack. */
+export function recordRepeatingCommandStep(
+  state: ActiveCommandState | null,
+  nextStateOverride?: ActiveCommandState | null,
+): ActiveCommandState | null {
   if (!state || !isRepeatingUndoCommand(state)) return state;
   const before = captureCommandProgress(state);
-  const nextStep = state.name === 'TRIM' || state.name === 'EXTEND' ? state.step + 1 : state.step;
-  const after = state.name === 'TRIM' || state.name === 'EXTEND' ? { ...before, step: nextStep } : before;
+  const target = nextStateOverride ?? state;
+  const nextStep = !nextStateOverride && (state.name === 'TRIM' || state.name === 'EXTEND') ? state.step + 1 : target.step;
+  const after = nextStateOverride
+    ? captureCommandProgress(nextStateOverride)
+    : state.name === 'TRIM' || state.name === 'EXTEND'
+      ? { ...before, step: nextStep }
+      : before;
   const entry: CommandUndoEntry = { before, after };
   return {
-    ...state,
+    ...target,
     step: nextStep,
     commandUndoHistory: state.commandUndoHistory ? [...state.commandUndoHistory, entry] : [entry],
     commandRedoHistory: undefined,
