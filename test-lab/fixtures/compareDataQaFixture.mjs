@@ -149,7 +149,7 @@ export function makeNestedKitchenDxf() {
  * `revisionText: false` leaves the revision out of the title text (then only names, dates and opening order tell
  * which is newer). `savedJulian` writes $TDUPDATE (Julian date) into the header.
  */
-export const BRACKET_FACIT = Object.freeze({ unchanged: 2, removed: 1, added: 2, moved: 1, changed: 5, radius: 1, length: 1, text: 2, layer: 1 });
+export const BRACKET_FACIT = Object.freeze({ unchanged: 2, removed: 1, added: 2, moved: 1, changed: 5, radius: 1, length: 1, text: 2, layer: 1, dimension: 0 });
 export function makeBracketCompareDxf(rev, { revisionText = true, savedJulian } = {}) {
   const out = [];
   const g = (c, v) => out.push(String(c), String(v));

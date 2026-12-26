@@ -1,5 +1,6 @@
 import { remapDynamicVisibilityIndices } from '@core/blockOps';
-import type { CadDocument } from '@core/types';
+import { isRevisionCloudLayer } from '@core/compareClouds';
+import type { CadDocument, CadEntity } from '@core/types';
 
 /**
  * nybegynder-emne-01: a DXF of a Desk2D drawing holds more than the part. Its dimensions are DIMENSION objects, and
@@ -25,14 +26,28 @@ export function laserFileExtras(doc: CadDocument): LaserFileExtras {
 
 export const hasLaserFileExtras = (x: LaserFileExtras) => x.dimensions > 0 || x.sheets > 0;
 
-/** A copy for the laser file: the model without its dimensions and without sheets, so no viewport is written. */
+/** The result bar's "Save without them" copy. */
 export function withoutLaserFileExtras(doc: CadDocument): CadDocument {
+  return laserFileDocument(doc, false);
+}
+
+/** Keeping dimensions and sheets never opts into cutting saved comparison marks. */
+export function laserFileDocument(doc: CadDocument, keepExtras: boolean): CadDocument {
+  function filter(entities: CadEntity[]): CadEntity[] {
+    return entities.filter(e => !isRevisionCloudLayer(e.layer) && (keepExtras || e.type !== 'dimension'))
+      .map(e => e.type === 'xref' ? { ...e, entities: filter(e.entities) } : e);
+  }
   const blocks = { ...doc.blocks };
   for (const [name, block] of Object.entries(blocks)) {
-    if (!block.entities.some(e => e.type === 'dimension')) continue;
-    const entities = block.entities.filter(e => e.type !== 'dimension');
+    if (!block.entities.some(e => isRevisionCloudLayer(e.layer) || e.type === 'xref' || (!keepExtras && e.type === 'dimension'))) continue;
+    const entities = filter(block.entities);
     const dynamicParams = remapDynamicVisibilityIndices(block.entities, entities, block.dynamicParams);
     blocks[name] = { ...block, entities, dynamicParams };
   }
-  return { ...doc, blocks, entities: doc.entities.filter((e) => e.type !== 'dimension'), layouts: [], activeSpace: 'model' };
+  const layouts = keepExtras ? doc.layouts.map(l => l.paperEntities?.length
+    ? { ...l, paperEntities: filter(l.paperEntities) } : l) : [];
+  const layers = doc.layers.some(l => isRevisionCloudLayer(l.name))
+    ? doc.layers.filter(l => !isRevisionCloudLayer(l.name)) : doc.layers;
+  const currentLayer = isRevisionCloudLayer(doc.currentLayer) ? '0' : doc.currentLayer;
+  return { ...doc, layers, currentLayer, blocks, entities: filter(doc.entities), layouts, activeSpace: keepExtras ? doc.activeSpace : 'model' };
 }

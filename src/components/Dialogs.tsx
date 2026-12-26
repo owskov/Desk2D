@@ -257,6 +257,7 @@ interface DialogsProps {
   previousCompare?: CompareSession;
   /** DWG Compare: what each tab knows about its file (current tab, then the other tabs in otherDocs order). */
   compareFacts?: { current: CompareFileFacts; others: CompareFileFacts[] };
+  compareOpened?: { tabId: string; n: number } | null;
   selectedIds: Set<string>;
   cursorWorld: Point2D;
   onClose: () => void;
@@ -1007,6 +1008,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             currentTabIndex={props.currentTabIndex}
             previousCompare={props.previousCompare}
             compareFacts={props.compareFacts}
+            compareOpened={props.compareOpened}
             selectedIds={selectedIds}
             cursorWorld={cursorWorld}
             onClose={onClose}
