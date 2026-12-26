@@ -1,4 +1,5 @@
 import { computeMLineOutlines, cross, dist, distPointToSegment, intersectInfiniteLines, sub, type Point2D } from '@geom/index';
+import { withFirstWallDimensions } from './unitStyleDefaults';
 import { isEntityLocked, isEntityVisible } from './colors';
 import type { CadDocument, MLineEntity } from './types';
 
@@ -33,6 +34,7 @@ function contact(branch: MLineEntity, host: MLineEntity, end: 0 | 1, i: number) 
 }
 
 export function appendWall(doc: CadDocument, wall: MLineEntity): CadDocument {
+  doc = withFirstWallDimensions(doc);
   const joints: Joint[] = [];
   if (wall.closed) return { ...doc, entities: [...doc.entities, wall] };
   const entities = doc.entities.map(host => {

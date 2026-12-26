@@ -1,6 +1,6 @@
 import type { Point2D } from '@geom/index';
 import { describe, expect, it } from 'vitest';
-import { createBlankDocument, makeBaseProps, explodeEntity, getAllBuiltInSymbols, type CadDocument, type InsertEntity, type MLineEntity } from '@core/index';
+import { computeDimensionGeometry, createBlankDocument, makeBaseProps, explodeEntity, getAllBuiltInSymbols, type CadDocument, type InsertEntity, type MLineEntity } from '@core/index';
 import { createEmptyFloorPlanSheetMm } from '@core/drawingTemplates';
 import { searchCommands, localizeCommandMeta } from '@core/commands';
 import { loadAppLanguage, type AppLanguage } from '@core/i18n';
@@ -119,6 +119,39 @@ describe('Floor plan placement', () => {
     expect(copy.joints).toBeUndefined();
     expect(lines(after,3)).toHaveLength(4);
     expect(lines(after,0)).toEqual(lines(doc,0));
+  });
+
+  it('makes dimensions legible at 1:50 when a blank mm plan starts with a wall', () => {
+    const doc = createBlankDocument('Flat', 'mm');
+    const plan = wall(doc, p(100,100), p(8100,100), p(8100,5100));
+    expect(plan.dimStyle.scale).toBe(50);
+    expect(plan.dimStyle.textHeight * plan.dimStyle.scale / 50).toBeGreaterThanOrEqual(2.5);
+    expect(plan.layouts[0].scale).toBe(50);
+    expect(doc.layouts[0].scale).toBe(0);
+    expect(doc.dimStyle.scale).toBe(1);
+  });
+
+  it('prints whole millimetres without decimal padding and retains fractional measurements', () => {
+    const plan = wall(createBlankDocument('Flat','mm'), p(100,100), p(8100,100));
+    const label = (length: number) => computeDimensionGeometry({
+      ...makeBaseProps(plan), type:'dimension', dimType:'linear', linearDir:'horizontal',
+      p1:p(0,0), p2:p(length,0), textPos:p(4100,-600),
+    }, plan).label;
+    expect(label(8200)).toBe('8200');
+    expect(label(5200)).toBe('5200');
+    expect(label(8200.25)).toBe('8200.25');
+  });
+
+  it('leaves custom dimension and sheet settings and existing geometry alone', () => {
+    const doc = createBlankDocument('Custom','mm');
+    const draw = (d: CadDocument) => wall(d, p(0,0), p(8000,0));
+    const styled = { ...doc, dimStyle: { ...doc.dimStyle, scale: 20 } };
+    expect(draw(styled).dimStyle).toEqual(styled.dimStyle);
+    doc.layouts[0].scale = 25;
+    expect(draw(doc).layouts[0].scale).toBe(25);
+    doc.layouts[0].scale = 0;
+    doc.entities.push({ ...makeBaseProps(doc), type: 'line', p1:p(0,0), p2:p(50,50) });
+    expect(draw(doc).dimStyle).toEqual(doc.dimStyle);
   });
 
   it('can specify a 900 mm opening instead of the default 900 mm leaf', () => {
