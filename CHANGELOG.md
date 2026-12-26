@@ -86,6 +86,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Dimensions in blocks now keep their original values when a measurement factor applies only to sheets.
+
 - When AI copies objects or creates a block, copied dimensions and hatches now follow the copied shapes. The copies also get their own groups.
 
 - **Ordinate dimensions (`DIMORDINATE`) now keep their X or Y axis after stretching, dragging grips, or other edits.** Previously, stretching a feature point without its text could flip an X ordinate to Y (and save the wrong axis to `.f2d`, DXF, DWG, and PDF), and dragging the feature grip could miss the feature point. The axis is now stored when the dimension is created, locked in when older `.f2d` files are opened, and kept across edits and file round-trips.

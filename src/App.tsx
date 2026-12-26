@@ -14139,7 +14139,7 @@ export const App: React.FC = () => {
           const finishCreateBlock = () => {
             // Fields placed before the block (free ATTDEF) become the block's fields (insert-feltvaerdier-01). In a
             // rotated UCS the objects and fields are first turned into the UCS axes (tekst-i-drejet-ucs-01).
-            const { geometry, attDefs } = splitBlockSource(blockEntitiesInUcs(src, basePoint, doc.ucs), basePoint);
+            const { geometry, attDefs } = splitBlockSource(blockEntitiesInUcs(src, basePoint, doc.ucs), basePoint, doc);
             const blockEnts = cloneEntitySetWithRemap(geometry, (e) => cloneEntity(e, false));
             const blockDef = {
               name,

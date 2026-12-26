@@ -1,4 +1,5 @@
 import { DESK2D_TEXT_CAP_APPID, dxfFactorToLineSpacing, estimateTextWidth, restoreLegacyDesk2dMTextSpacing, TEXT_CHAR_WIDTH } from '@core/textMetrics';
+import { restoreBlockDimensionSpace } from '@core/entityOps';
 import { importedFont } from '@core/cadExchange';
 import { applyOwnTitleBlockDefault } from '@core/titleBlockDetect';
 import { applySheetFieldsFromFile, restoreFileTitleBlocks } from '@core/titleBlockFile';
@@ -2982,7 +2983,11 @@ function convertDwgDatabase(
         continue;
       }
       if (!preconvertedAnon) {
-        pushAll(childEntities, convertAndTrack(ce));
+        const converted = convertAndTrack(ce);
+        if (ce.type === 'DIMENSION' && converted[0]?.type === 'dimension') {
+          restoreBlockDimensionSpace(converted[0], doc, Number((ce as DwgDimensionEntity).measurement));
+        }
+        pushAll(childEntities, converted);
       }
     }
     // R13–R2000 blocks: LibreDWG's walk of the block's entity chain skips every ATTDEF but the last, so the others
