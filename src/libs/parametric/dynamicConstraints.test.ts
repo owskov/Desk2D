@@ -8121,7 +8121,8 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       expectGrowthUnder('Split-TRIM remap, n edge constraints + 12.5n unrelated lines', [1000, 4000], mkSplit, remapSplit);
     }
 
-    // 198. Round 46 (GPT P2-3): `FILLETRAD 10` on a displaced R=10 fillet arc re-seats it back onto the corner (90, 10)!
+    // 198. Changed by filletrad-kopi-laas-01 (was Round 46 re-seating): when a fillet arc no longer meets its
+    // remembered lines at that corner (displaced by +1,+1), FILLETRAD must refuse safely without modifying anything.
     {
       let d = createBlankDocument();
       d.entities = [mkLine('dr_l1', 0, 0, 100, 0), mkLine('dr_l2', 100, 0, 100, 100)];
@@ -8131,20 +8132,17 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       fSt = handleCommandPoint(fSt, pt(20, 0), d, 1).nextState!;
       d = handleCommandPoint(fSt, pt(100, 80), d, 1).docPatch!(d);
       const arc = d.entities.find((e): e is ArcEntity => e.type === 'arc')!;
-      // Displace ONLY the arc by (+1, +1)
+      // Displace ONLY the arc by (+1, +1) so it no longer meets the corner lines
       const displacedDoc = {
         ...d,
         entities: d.entities.map((e) =>
           e.id === arc.id && e.type === 'arc' ? { ...e, center: pt(e.center.x + 1, e.center.y + 1) } : e,
         ),
       };
-      const frSt = startCommand('FILLETRAD', displacedDoc, new Set([arc.id])).nextState!;
-      const frRes = handleCommandInput(frSt, '10', displacedDoc, null, 1);
-      expect(frRes.docPatch).toBeDefined();
-      const rebuilt = frRes.docPatch!(displacedDoc);
-      const arcAfter = rebuilt.entities.find((e): e is ArcEntity => e.id === arc.id)!;
-      expect(arcAfter.center.x).toBeCloseTo(90, 4);
-      expect(arcAfter.center.y).toBeCloseTo(10, 4);
+      const frStart = startCommand('FILLETRAD', displacedDoc, new Set([arc.id]));
+      expect(frStart.nextState).toBeNull();
+      expect(frStart.docPatch).toBeUndefined();
+      expect(frStart.logs?.[0]).toMatch(/no longer meet this arc/);
     }
 
     // 199. Round 46 (Gemini P2-2): Reversed `[line, arc]` tangent order on unit semicircle + LENGTHEN DE -1.5709963268
