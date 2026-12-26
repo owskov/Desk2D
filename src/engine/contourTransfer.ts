@@ -1,7 +1,17 @@
-import type { CamContour } from '@cam/index';
 import { joinedEntityStyle, type CadDocument, type CadEntity, type DimensionAssocRef, type ParametricConstraint, type PolylineEntity } from '@core/index';
 import { dist, dot, sub, type Point2D } from '@geom/index';
 import { isPointFix, resolveCoincidentPointIndices, resolveSingleConstraintPointPair } from '@parametric/index';
+
+/** The ordered edges before the edit and the corresponding segments of its result.
+ * A span covers one source object. Its first/count address the old chain in walk
+ * order. wallStarts[i] is the start vertex of the surviving part of old edge i.
+ * New segments between walls belong to the following source. */
+export interface ContourReplacement {
+  outline: PolylineEntity;
+  sourceVertices: readonly Point2D[];
+  spans: readonly { id: string; first: number; count: number; forward: boolean }[];
+  wallStarts: readonly number[];
+}
 
 type Wall = { start: number; end: number; a: Point2D; b: Point2D };
 interface Mapping {
@@ -11,24 +21,21 @@ interface Mapping {
   forward: boolean;
 }
 
-// One object has one group. Across a group boundary keep separate open pieces,
-// with the relief on the outgoing piece. They still form a single strict CAM loop.
-function mapRelief(contour: CamContour, result: PolylineEntity, wallStarts: number[],
+// One object has one group, one link and one cut list entry. Preserve distinct
+// owners in separate pieces whose endpoints still meet.
+function mapPieces({ outline: result, sourceVertices, spans, wallStarts }: ContourReplacement,
   byId: ReadonlyMap<string, CadEntity>, mappings: Map<string, Mapping>) {
-  const shape = contour.entity;
-  if (shape.type !== 'polyline') return false;
-  const spans = contour.spans ?? [{ id: shape.id, first: 0, count: shape.vertices.length, forward: true }];
   const pieces = spans.map(s => byId.get(s.id)!);
   const split = pieces.some(e => e.groupId !== pieces[0].groupId) ||
     new Set(pieces.map(e => e.url).filter(Boolean)).size > 1 ||
     new Set(pieces.filter(e => e.cutListMeta).map(e => JSON.stringify(e.cutListMeta))).size > 1;
   const vertices = result.vertices;
   const n = vertices.length;
-  const m = shape.vertices.length;
-  const entrance = (i: number) => (wallStarts[(i + m - 1) % m] + 1) % n;
+  const m = sourceVertices.length;
+  const entrance = (i: number) => i === 0 && !result.closed ? 0 : (wallStarts[(i + m - 1) % m] + 1) % n;
   const template = pieces[0];
-  const target = contour.chained ? { ...result, ...joinedEntityStyle(template),
-    url: pieces.find(e => e.url)?.url, cutListMeta: pieces.find(e => e.cutListMeta)?.cutListMeta } : result;
+  const target = { ...result, ...joinedEntityStyle(template),
+    url: pieces.find(e => e.url)?.url, cutListMeta: pieces.find(e => e.cutListMeta)?.cutListMeta };
 
   for (const { id, first, count, forward } of spans) {
     const source = byId.get(id)!;
@@ -40,11 +47,11 @@ function mapRelief(contour: CamContour, result: PolylineEntity, wallStarts: numb
     const walls: Wall[] = [];
     for (let k = first; k < first + count; k++) {
       const start = (wallStarts[k] + n - from) % n;
-      walls.push({ start, end: (start + 1) % part.vertices.length, a: shape.vertices[k], b: shape.vertices[(k + 1) % m] });
+      walls.push({ start, end: (start + 1) % part.vertices.length, a: sourceVertices[k], b: sourceVertices[(k + 1) % m] });
     }
     mappings.set(id, { source, target: part, walls: forward ? walls : walls.reverse(), forward });
   }
-  if (!contour.chained || split) return false;
+  if (pieces.length === 1 || split) return false;
   const style = (e: CadEntity) => JSON.stringify({ ...joinedEntityStyle(e), url: undefined });
   const firstStyle = style(template);
   return pieces.some(e => style(e) !== firstStyle);
@@ -65,7 +72,8 @@ function rebind(ref: DimensionAssocRef, map: Mapping): DimensionAssocRef {
     // Polyline arc start/end are in CCW order. An ARC may have been drawn clockwise.
     const flip = map.source.type === 'arc' && map.source.clockwise;
     const pointRole = flip && role === 'start' ? 'end' : flip && role === 'end' ? 'start' : role;
-    return { ...ref, entityId, pointRole, vertexIndex: map.walls[index]?.start };
+    const segment = map.source.type === 'arc' && role === 'end' ? map.walls.length - 1 : index;
+    return { ...ref, entityId, pointRole, vertexIndex: map.walls[segment]?.start };
   }
   const ep = endpoint(map, role === 'p2' ? 1 : role === 'p1' ? 0 : index);
   if (!ep) return ref;
@@ -156,12 +164,14 @@ function transfer(c: ParametricConstraint, mappings: Map<string, Mapping>, byId:
   return { ...c, entityIds, pointIndices: pair as number[] };
 }
 
-export function prepareRelief(doc: CadDocument, byId: ReadonlyMap<string, CadEntity>,
-  plans: { contour: CamContour; entity: PolylineEntity; walls: number[] }[]) {
+/** Preview a batch without mutating the document. Report unrepresentable
+ * constraints to the caller before it submits the single undoable patch. */
+export function prepareContourTransfer(doc: CadDocument, replacements: readonly ContourReplacement[],
+  byId: ReadonlyMap<string, CadEntity> = new Map(doc.entities.map(e => [e.id, e]))) {
   const mappings = new Map<string, Mapping>();
   let differentStyles = false;
-  for (const plan of plans) {
-    if (mapRelief(plan.contour, plan.entity, plan.walls, byId, mappings)) differentStyles = true;
+  for (const replacement of replacements) {
+    if (mapPieces(replacement, byId, mappings)) differentStyles = true;
   }
   const joinedIds = new Map<string, string>();
   for (const [id, m] of mappings) if (m.target.id !== id) joinedIds.set(id, m.target.id);

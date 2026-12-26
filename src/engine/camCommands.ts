@@ -7,7 +7,7 @@
  * - CUTLIST asks for material/thickness and is placed on the canvas with a live ghost + OSNAP,
  * - open outlines are always explained with a 1-click Geometry Doctor remediation.
  */
-import { prepareRelief } from './dogboneBindings';
+import { prepareContourTransfer, type ContourReplacement } from './contourTransfer';
 import { describeConstraint } from '@parametric/index';
 import { cross, dist, dot, len, midpoint, perp, Point2D, sampleArc, samplePolyline, scale, sub } from '@geom/index';
 import { CadDocument, entityBBox, isEntityLocked, type PolylineEntity, parseCommandNumber, readAppLanguage, runGeometryDoctor, type GeometryDoctorOptions, type GeometryDoctorReport } from '@core/index';
@@ -28,7 +28,6 @@ import {
   parseCamBitDiameter,
   planKerfToolpaths,
   rememberCamBitDiameter,
-  type CamContour,
   type CamContourIssue,
 } from '@cam/index';
 import {
@@ -714,7 +713,7 @@ function handleDogboneInput(state: ActiveCommandState, raw: string, up: string, 
   const analysis = analyzeCamContours(doc);
   const holeIds = new Set(ids.filter(id => (analysis.contourById.get(id)?.depth ?? 0) % 2 === 1));
   const byId = new Map(doc.entities.map(e => [e.id, e]));
-  const plans: { contour: CamContour; entity: PolylineEntity; walls: number[] }[] = [];
+  const plans: ContourReplacement[] = [];
   let curvedCorner = false;
   const ask = (step: number, prompt: string, label: string, keyword: string): CommandActionResult => ({
     nextState: { ...state, step, prompt, pendingText: trimmed || String(dia),
@@ -740,17 +739,20 @@ function handleDogboneInput(state: ActiveCommandState, raw: string, up: string, 
       continue;
     }
     totalCorners += result.cornersModified;
-    plans.push({ contour, entity: result.entity, walls: result.walls });
+    plans.push({
+      outline: result.entity, sourceVertices: source.vertices, wallStarts: result.walls,
+      spans: contour.spans ?? [{ id, first: 0, count: source.vertices.length, forward: true }],
+    });
   }
-  const { patch, joinedIds, lost, differentStyles } = prepareRelief(doc, byId, plans);
+  const { patch, joinedIds, lost, differentStyles } = prepareContourTransfer(doc, plans, byId);
   if (lost.length && !confirmed) {
     const rules = lost.map(c => describeConstraint(c, doc, readAppLanguage())).join(' · ');
     return ask(2, historyLine('DOGBONE: These constraints will be removed: {rules}. Continue?', { rules }), 'Continue', 'CONTINUE');
   }
   rememberCamBitDiameter(dia, u, parsed?.explicitUnit ?? undefined);
-  for (const { contour } of plans) for (const id of contour.sourceEntityIds) selection.add(joinedIds.get(id) ?? id);
+  for (const { spans } of plans) for (const { id } of spans) selection.add(joinedIds.get(id) ?? id);
   const kerf = getKerfPaths(doc);
-  const staleKerf = plans.filter(p => kerf.has(p.contour.id)).length;
+  const staleKerf = plans.filter(p => kerf.has(p.outline.id)).length;
   return {
     nextState: null,
     joinedIds,
