@@ -10500,7 +10500,8 @@ body {
 }
 
 /* ===== AI -> Laser Studio (src/components/AiToLaserDialog.tsx) ===== */
-.bfs-modal[data-operation="ai-to-laser"]:not(.bfs-preview-expanded) { width: min(1680px, 98vw); max-width: 98vw; height: min(980px, 95vh); max-height: 95vh; }
+/* Laser studio: use the screen width (1920 × 1080 gives 1880 px) and the height; 1366 × 768 keeps every button in view. */
+.bfs-modal[data-operation="ai-to-laser"]:not(.bfs-preview-expanded) { width: min(1880px, 98vw); max-width: 98vw; height: min(1040px, 96vh); max-height: 96vh; }
 .bfs-modal[data-operation="ai-to-laser"] .bfs-toolbar { padding: 6px 12px; gap: 5px; }
 .bfs-modal[data-operation="ai-to-laser"] .bfs-settings { padding: 5px 12px; max-height: 22vh; }
 .bfs-modal[data-operation="ai-to-laser"]:not(.bfs-preview-expanded) .bfs-body { grid-template-columns: minmax(0, 1.04fr) minmax(0, 1.16fr); }
@@ -10516,6 +10517,12 @@ body {
 .bfs-modal[data-operation="ai-to-laser"] .bfs-preview-bar { top: -6px; padding: 2px 0; gap: 5px; }
 .bfs-modal[data-operation="ai-to-laser"]:not(.bfs-preview-expanded) .bfs-compare-side .bfs-canvas { height: clamp(140px, 25vh, 340px); }
 .bfs-modal[data-operation="ai-to-laser"]:not(.bfs-preview-expanded) .bfs-slider-stack { height: clamp(154px, 29vh, 380px); }
+@media (min-height: 900px) {
+  .bfs-modal[data-operation="ai-to-laser"]:not(.bfs-preview-expanded) .bfs-compare-side .bfs-canvas { height: clamp(140px, 34vh, 460px); }
+  .bfs-modal[data-operation="ai-to-laser"]:not(.bfs-preview-expanded) .bfs-slider-stack { height: clamp(154px, 38vh, 500px); }
+}
+/* Show the whole preset name (e.g. "Auto Cut + Score (Recommended)") instead of cutting it off. */
+.bfs-modal[data-operation="ai-to-laser"] select[data-testid="ailaser-preset"] { field-sizing: content; min-width: 12em; max-width: 100%; }
 .bfs-modal[data-operation="ai-to-laser"] .bfs-compare-slider input[type="range"] { width: 100%; margin: 2px 0 0; }
 .bfs-modal[data-operation="ai-to-laser"] .bfs-overrides { padding: 3px 8px; font-size: 11.5px; }
 .ailaser-settings { gap: 4px; font-size: 11.5px; }
@@ -10555,11 +10562,11 @@ body {
 .ailaser-heal-skipped { color: var(--text-dim); }
 .ailaser-heal-foot {
   display: flex; align-items: center; gap: 2px 8px; flex-wrap: wrap;
-  position: sticky; bottom: 0; z-index: 1; margin-top: auto; padding: 5px 0 7px; background: var(--bg-panel); border-top: 1px solid var(--border-subtle);
+  position: sticky; bottom: 0; z-index: 1; margin-top: 8px; padding: 5px 0 7px; background: var(--bg-panel); border-top: 1px solid var(--border-subtle);
 }
 .ailaser-heal-foot .ailaser-heal-apply { align-self: flex-end; }
 .ailaser-heal-value input.ailaser-num, .ailaser-heal-kerf input.ailaser-num { width: 56px; }
-.ailaser-heal-status { flex: 1 1 200px; font-size: 11.5px; line-height: 1.3; color: var(--text-dim); }
+.ailaser-heal-status { flex: 1 1 100%; font-size: 11.5px; line-height: 1.3; color: var(--text-dim); }
 .ailaser-heal-status.ok { color: #22c55e; }
 .ailaser-heal-status.err { color: #f87171; }
 [data-theme="light"] .ailaser-heal-status.ok { color: #15803d; }
@@ -10575,7 +10582,7 @@ body {
 .ailaser-heal-apply-what { font-size: 11px; max-width: 34em; }
 .ailaser-heal-apply-what.done { color: #22c55e; }
 [data-theme="light"] .ailaser-heal-apply-what.done { color: #15803d; }
-.bfs-save-hint { font-size: 11px; max-width: 30em; align-self: center; line-height: 1.25; }
+.bfs-save-hint { font-size: 11px; max-width: 44em; align-self: center; line-height: 1.25; }
 .ailaser-start { display: grid; gap: 10px; max-width: 36em; text-align: left; }
 .ailaser-start .bfs-empty-title { text-align: center; }
 .ailaser-start-steps { margin: 0; padding-left: 22px; display: grid; gap: 6px; line-height: 1.4; }

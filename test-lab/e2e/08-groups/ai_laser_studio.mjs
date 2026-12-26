@@ -965,6 +965,50 @@ export default {
           await ctx.waitRaf(page);
           const o1920 = await noOverflow();
           assert(o1920 === 'ok', `1920 overflow: ${o1920}`);
+          // laser-heal-ux-01 point 6: the studio uses the width of a 1920 × 1080 screen and gives the pictures room;
+          // on 1366 × 768 the buttons that finish the work stay in view without scrolling.
+          const studioSpace = () =>
+            page.evaluate(() => {
+              const box = (sel) => {
+                const el = document.querySelector(sel);
+                if (!el || !el.offsetParent) return null;
+                const r = el.getBoundingClientRect();
+                return { w: Math.round(r.width), h: Math.round(r.height), bottom: Math.round(r.bottom), right: Math.round(r.right) };
+              };
+              const preset = document.querySelector('[data-testid="ailaser-preset"]');
+              return {
+                vw: innerWidth,
+                vh: innerHeight,
+                modal: box('[data-testid="batch-file-studio"]'),
+                canvas: box('.bfs-compare-side .bfs-canvas'),
+                buttons: ['ailaser-heal-apply', 'bfs-save'].map((id) => ({ id, box: box(`[data-testid="${id}"]`) })),
+                // A select does not scroll, so measure the chosen name against the room it has (arrow ≈ 24 px).
+                presetCut: preset
+                  ? (() => {
+                      const c = document.createElement('canvas').getContext('2d');
+                      c.font = getComputedStyle(preset).font;
+                      const text = preset.options[preset.selectedIndex]?.text || '';
+                      return c.measureText(text).width + 24 > preset.clientWidth;
+                    })()
+                  : null,
+              };
+            });
+          const wide = await studioSpace();
+          assert(wide.modal && wide.modal.w >= 1800, `At 1920 × 1080 the studio must use the width (≥ 1800 px): ${JSON.stringify(wide.modal)}`);
+          assert(wide.canvas && wide.canvas.h >= 330, `At 1920 × 1080 the Before/After pictures must be large (≥ 330 px high): ${JSON.stringify(wide.canvas)}`);
+          assert(wide.presetCut === false, 'The preset name must not be cut off');
+          await page.setViewportSize({ width: 1366, height: 768 });
+          await ctx.waitRaf(page);
+          await ctx.waitRaf(page);
+          const small = await studioSpace();
+          for (const b of small.buttons) {
+            if (!b.box) continue; // Apply exists only with the plan
+            assert(b.box.bottom <= small.vh && b.box.right <= small.vw, `At 1366 × 768 ${b.id} must be in view: ${JSON.stringify(b.box)}`);
+          }
+          assert(small.buttons.some((b) => b.id === 'bfs-save' && b.box), 'Save must be shown at 1366 × 768');
+          await page.setViewportSize({ width: 1920, height: 1080 });
+          await ctx.waitRaf(page);
+          await ctx.waitRaf(page);
           await shot('ailaser-changes-overview');
           await gapBtn.click();
           await ctx.waitRaf(page);
