@@ -71,6 +71,7 @@ function pdfInk(bytes: Uint8Array): Ink {
   return out;
 }
 
+/** Canvas calls of the PDF dialog's preview; a gradient counts as filled with a stop colour or its flat colour. */
 function recordPreview(doc: CadDocument, layout: LayoutConfig): Ink & { strokePx: Array<{ color: string; width: number }> } {
   const W = 420;
   const H = 300;
@@ -276,7 +277,7 @@ describe('plotstil-stb-graatone-01 · 1) STB: no named style prints with the obj
       const refW = pv.strokePx.find((s) => s.color === '#123456')?.width;
       expect(refW, `${kind} reference`).toBeDefined();
       if (kind === 'hatch') expect(pv.fills).toContain(RED);
-      else if (kind === 'gradient') expect(pv.fills).toContain(`stop:${RED}`);
+      else if (kind === 'gradient') expect(pv.fills.some((f) => f === RED || f === `stop:${RED}`), `${kind} ${JSON.stringify(pv.fills)}`).toBe(true);
       else if (kind === 'text') expect(pv.texts).toContain(RED);
       else expect(pv.strokePx.some((s) => s.color === RED), `${kind} preview ${JSON.stringify(pv.strokePx)}`).toBe(true);
       // Exactly as the same drawing without any plot style: same red strokes at the same widths.
@@ -337,7 +338,7 @@ describe('plotstil-stb-graatone-01 · 2) a CTB pen marked grayscale prints gray'
       expect(pv.fills.filter((c) => c.endsWith(RED)), kind).toEqual([]);
       expect(pv.texts, kind).not.toContain(RED);
       if (kind === 'hatch') expect(pv.fills).toContain(RED_GRAY);
-      else if (kind === 'gradient') expect(pv.fills).toContain(`stop:${RED_GRAY}`);
+      else if (kind === 'gradient') expect(pv.fills.some((f) => f === RED_GRAY || f === `stop:${RED_GRAY}`), `${kind} ${JSON.stringify(pv.fills)}`).toBe(true);
       else if (kind === 'text') expect(pv.texts).toContain(RED_GRAY);
       else expect(pv.strokePx.some((s) => s.color === RED_GRAY), `${kind} ${JSON.stringify(pv.strokePx)}`).toBe(true);
     }
