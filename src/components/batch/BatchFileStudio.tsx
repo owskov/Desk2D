@@ -1960,6 +1960,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     // after re-processing that old snapshot) would add its joined contours a second time.
     const appliedRev = revRef.current.get(selected.id) ?? 0;
     setApplied((m) => new Map(m).set(selected.id, appliedRev));
+    // Applying a result means it was looked at: it no longer counts as not reviewed (UX test R5).
+    if (!selected.reviewed) setItems((prev) => prev.map((it) => (it.id === selected.id ? { ...it, reviewed: true } : it)));
     // Close only when nothing else is in the studio: any other file (processed or not) or a note
     // keeps it open, so Apply never throws batch work away.
     const otherWork = items.some((it) => it.id !== selected.id) || selected.note.trim() !== '';
@@ -2278,7 +2280,13 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           <div className="bfs-title">
             <h3 id={titleId} style={{ margin: 0 }}>{operation.title}</h3>
             <span className="bfs-subtitle" data-testid="bfs-summary">
-              {countFiles(summary.total)} · {summary.ready} {__tr("OK ·")} {summary.warning} {__tr("to check")} · {countErrors(summary.error)} · {summary.reviewed}/{summary.total} {__tr("reviewed")}
+              {countFiles(summary.total)} · {summary.ready} {__tr("OK ·")} {summary.warning} {__tr("to check")} · {countErrors(summary.error)} ·{' '}
+              <span
+                data-testid="bfs-summary-reviewed"
+                title={__tr("Files whose result you have opened in the preview. A file counts again when its result changes (for example after new settings). Files with an error have no result and are not counted.")}
+              >
+                {summary.reviewed}/{summary.reviewable} {__tr("reviewed")}
+              </span>
               {processingCount > 0 ? ` · ${__tr("processing")} ${summary.total - processingCount}/${summary.total}…` : ''}
             </span>
           </div>
@@ -2314,7 +2322,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             {filterChip('all', __tr("All"), summary.total)}
             {filterChip('warnings', __tr("To check"), summary.warning)}
             {filterChip('errors', __tr("Errors"), summary.error)}
-            {filterChip('unreviewed', __tr("Not reviewed"), summary.total - summary.reviewed)}
+            {filterChip('unreviewed', __tr("Not reviewed"), summary.reviewable - summary.reviewed)}
             {filterChip('noted', `${__tr("With note")} (${notedCount})`)}
             {filterChip('excluded', __tr("Excluded"), summary.total - summary.included)}
           </div>

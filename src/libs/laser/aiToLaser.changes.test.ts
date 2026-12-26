@@ -119,7 +119,7 @@ describe('AI → Laser "Show changes" diff (D2D-20261211-D8798D)', () => {
 
     // noteLinks parallels notes and points at the right kinds.
     expect(res.noteLinks).toHaveLength(res.notes.length);
-    const dupIdx = res.notes.findIndex((n) => /duplicate/i.test(n));
+    const dupIdx = res.notes.findIndex((n) => /drawn twice/i.test(n));
     expect(res.noteLinks[dupIdx]).toEqual({ kind: 'removed', subs: ['duplicate'] });
     const hiddenOrScale = res.notes.findIndex((n) => /Skipped|Scaled/.test(n));
     if (hiddenOrScale >= 0) expect(res.noteLinks[hiddenOrScale]).toBeNull();

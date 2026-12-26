@@ -281,12 +281,12 @@ export default {
         assert(/laser-ready|laserklar/i.test(badgeText), `Expected laser-ready badge, got "${badgeText}"`);
 
         const scoreText = await page.locator('[data-testid="ailaser-scorebar"]').innerText();
-        // kontrol-foer-eksport-laser-01: "Open" counts separate pieces before → after joining (now "Open pieces"); the file
-        // itself is shown by the Pre-Export Check rules (open ends, small gaps, double paths).
-        assert(/Open pieces:\s*1→0|Åbne stykker:\s*1→0/i.test(scoreText), `Expected Open pieces 1->0 in scoreboard, got "${scoreText}"`);
-        assert(/(In the file|I filen):\s*\d+ (open ends|åbne ender) · \d+ (small gaps|små mellemrum) · \d+ (double paths|dobbelte stier)/i.test(scoreText), `Expected the file check in the scoreboard, got "${scoreText}"`);
+        // kontrol-foer-eksport-laser-01 / laser-heal-ux-01: "Open lines" counts lines that do not close before → after joining;
+        // "In the file now" shows the file itself by the Pre-Export Check rules in plain words.
+        assert(/Open lines:\s*1→0|Åbne linjer:\s*1→0/i.test(scoreText), `Expected Open lines 1->0 in scoreboard, got "${scoreText}"`);
+        assert(/(In the file now|I filen nu):\s*\d+ (loose line ends|løse linjeender) · \d+ (small gaps|små mellemrum) · \d+ (doubled lines|dobbelte linjer)/i.test(scoreText), `Expected the file check in the scoreboard, got "${scoreText}"`);
         assert(/Crossings:\s*1→0|Kryds:\s*1→0/i.test(scoreText), `Expected Crossings 1->0 in scoreboard, got "${scoreText}"`);
-        assert(/Islands:\s*1→0|Øer:\s*1→0/i.test(scoreText), `Expected Islands 1->0 in scoreboard, got "${scoreText}"`);
+        assert(/Loose parts:\s*1→0|Løse dele:\s*1→0/i.test(scoreText), `Expected Loose parts 1->0 in scoreboard, got "${scoreText}"`);
         // "Show changes" is on by default: bridge tabs are drawn as change markers (filled squares) in the After view.
         assert((await page.locator('[data-testid="ailaser-chg-mark"][data-kind="bridge"]').count()) === 2, 'Expected 2 stencil bridge change markers in after preview by default');
         // Toggle Bridge Count 2 -> 1 -> 2 and verify live bridge marker count updates
@@ -1641,7 +1641,7 @@ export default {
         await studio.waitFor({ state: 'visible', timeout: 5000 });
         await page.getByTestId('ailaser-file-check').waitFor({ state: 'visible', timeout: 8000 });
         const fileCheck = (await page.getByTestId('ailaser-file-check').innerText()).replace(/\s+/g, ' ');
-        assert(/0 open ends · 0 small gaps · 1 double paths/.test(fileCheck), `Laser Studio does not show the same findings as the check: ${fileCheck}`);
+        assert(/0 loose line ends · 0 small gaps · 1 doubled lines/.test(fileCheck), `Laser Studio does not show the same findings as the check: ${fileCheck}`);
         const thick = page.getByTestId('ailaser-sheet-thickness');
         await thick.fill('3');
         await thick.press('Enter');

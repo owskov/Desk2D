@@ -1049,34 +1049,45 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               data-testid="ailaser-file-check"
               title={tr("The file as it is, by the same rules as the Pre-Export Check: line ends that meet nothing, gaps up to 0.5 mm (closed for you) and paths lying on top of each other (removed for you).")}
             >
-              {tr("In the file:")} <b className={check.openEnds.length > 0 ? 'bfs-err-text' : ''}>{check.openEnds.length}</b> {tr("open ends")} ·{' '}
-              <b>{check.smallGaps.length}</b> {tr("small gaps")} · <b>{check.doublePoints.length}</b> {tr("double paths")}
+              {tr("In the file now:")} <b className={check.openEnds.length > 0 ? 'bfs-err-text' : ''}>{check.openEnds.length}</b> {tr("loose line ends")} ·{' '}
+              <b>{check.smallGaps.length}</b> {tr("small gaps")} · <b>{check.doublePoints.length}</b> {tr("doubled lines")}
             </span>
-            <span title={tr("Separate open lines and arcs before → after joining them into outlines. Not the same as open ends.")}>
-              {tr("Open pieces:")} {s.openCutsBefore}→<b className={s.openCutsAfter > 0 ? 'bfs-err-text' : ''}>{s.openCutsAfter}</b>
+            <span title={tr("Lines that do not form a closed shape, before → after joining them. After should be 0.")}>
+              {tr("Open lines:")} {s.openCutsBefore}→<b className={s.openCutsAfter > 0 ? 'bfs-err-text' : ''}>{s.openCutsAfter}</b>
             </span>
-            <span>
+            <span title={tr("Places where two cut outlines cross, before → after. After should be 0.")}>
               {tr("Crossings:")} {s.crossingsBefore}→<b className={s.crossingsAfter > 0 ? 'bfs-err-text' : ''}>{s.crossingsAfter}</b>
             </span>
             {(s.selfIntersectionsBefore > 0 || s.selfIntersectionsAfter > 0) && (
-              <span>
-                {tr("Self-X:")} {s.selfIntersectionsBefore}→
+              <span title={tr("Outlines that cross themselves, before → after. After should be 0.")}>
+                {tr("Crosses itself:")} {s.selfIntersectionsBefore}→
                 <b className={s.selfIntersectionsAfter > 0 ? 'bfs-err-text' : ''}>{s.selfIntersectionsAfter}</b>
               </span>
             )}
-            <span>
-              {tr("Islands:")} {s.floatingIslandsBefore}→<b className={s.floatingIslandsAfter > 0 ? 'bfs-err-text' : ''}>{s.floatingIslandsAfter}</b>
-              {s.islandsBridged > 0 ? ` (${s.islandsBridged} ${tr("bridged")})` : ''}
+            <span title={tr("Loose inner parts that would fall out when cut, before → after. Held by bridges = kept in place by small bridges.")}>
+              {tr("Loose parts:")} {s.floatingIslandsBefore}→<b className={s.floatingIslandsAfter > 0 ? 'bfs-err-text' : ''}>{s.floatingIslandsAfter}</b>
+              {s.islandsBridged > 0 ? ` (${trFmt("{v0} held by bridges", { v0: s.islandsBridged }, uiLang)})` : ''}
             </span>
-            <span>
-              {tr("Arcs:")} <b>{s.arcsFitted}</b> · {tr("Nodes:")} {s.verticesBefore}→{s.verticesAfter}
+            <span title={tr("Points in the lines before → after. Fewer points and smooth arcs give a smoother, faster cut.")}>
+              {tr("Points:")} {s.verticesBefore}→{s.verticesAfter} · <b>{s.arcsFitted}</b> {tr("smooth arcs")}
             </span>
-            <span>
+            <span title={tr("Width × height of the finished part")}>
               <b>
                 {fmtDec(s.widthMm, decSep)} × {fmtDec(s.heightMm, decSep)} mm
               </b>
             </span>
           </div>
+          <details className="ailaser-numbers-help" data-testid="ailaser-numbers-help">
+            <summary>{tr("What do the numbers mean?")}</summary>
+            <ul>
+              <li>{tr("CUT, SCORE and ENGRAVE: how many lines the laser cuts through, scores (marks without cutting through) and engraves.")}</li>
+              <li>{tr("In the file now: what is wrong in the file as it is. Loose line ends meet nothing, small gaps are almost closed, doubled lines lie on top of each other. They are fixed in the result.")}</li>
+              <li>{tr("Before → after: open lines, crossings and loose parts before and after cleaning. After should be 0.")}</li>
+              <li>{tr("Points: the number of points in the lines before and after. Fewer points and smooth arcs give a smoother cut.")}</li>
+              <li>{tr("Found in the plan: how many places each rule found in this file. Your value is the limit the rule works with.")}</li>
+              <li>{tr("At the top: OK files are ready, files to check have a warning, errors could not be read. Reviewed counts the files you have looked at in the preview.")}</li>
+            </ul>
+          </details>
 
           <div className="laser-legend" aria-label={tr("Legend")}>
             <button
