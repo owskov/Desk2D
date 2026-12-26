@@ -1703,10 +1703,10 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     desc={trBi(
                       props.academyMode
                         ? 'Academy Mode is on: each command you start shows its short video on the right. Click to turn it off.'
-                        : 'Turn on Academy Mode: each command you start shows its short video on the right (Preview).',
+                        : 'Turn on Academy Mode: each command you start shows its short video on the right.',
                       props.academyMode
                         ? 'Academy Mode er slået til: hver kommando, du starter, viser sin korte film til højre. Klik for at slå den fra.'
-                        : 'Slå Academy Mode til: hver kommando, du starter, viser sin korte film til højre (Preview).',
+                        : 'Slå Academy Mode til: hver kommando, du starter, viser sin korte film til højre.',
                       props.uiLang,
                     )}
                   />

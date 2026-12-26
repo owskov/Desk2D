@@ -770,10 +770,10 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     category: 'getting-started',
     categoryLabel: HELP_CATEGORY_LABELS['getting-started'],
     title: 'Academy Mode — the short video for the command you start (ACADEMY)',
-    summary: 'A Preview learning aid: while it is on, every command you start from the Ribbon or the command line shows its short guide video in a slim column docked beside the drawing, for example the LINE video when you start LINE.',
+    summary: 'Academy shows short videos for commands such as LINE beside the drawing. You can practise offline without playing a video.',
     keywords: ['academy', 'academy mode', 'learning', 'learning mode', 'learn', 'video', 'film', 'tutorial', 'guide', 'lær', 'læring', 'undervisning', 'kursus'],
     steps: [
-      'Turn on Settings → Show Preview / Experimental Features, tick Academy Mode below it and click Save. You can also click View → Academy, or type ACADEMY, to switch it on and off.',
+      'Turn Academy on or off in View → Academy or Settings. Try LINE on a blank sheet. Click two points and press Enter to finish.',
       'Start a command as usual, from a Ribbon button or by typing it (for example L for LINE). The command runs normally; a slim column beside the drawing (never on top of it) shows the poster and title of its short guide video.',
       'Click the poster to watch the video. It opens on YouTube in a separate browser window; if your browser does not allow that, it opens in a new tab as before. Nothing is loaded from YouTube before you click.',
       'Choose how the column shows at the bottom of it. Pop out by itself (standard): it waits as a slim strip at the edge, opens by itself when you start a command with a video, and folds again for a command without one. It never opens under the mouse pointer or while you hold a mouse button; it waits until you move away. Always: it stays open. Manually: it stays a strip until you click it.',
@@ -783,7 +783,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     tips: [
       'The panel never takes the keyboard: Esc in the drawing cancels the running command first, and objects you selected first stay selected.',
-      'The videos are the same as in F1 Help under Videos, so a search there finds every command video too.',
+      'The videos are the same as in F1 Help under Videos, so a search there finds every command video too. Laser Clean and Nest on Remnant are in Output. When saving a laser DXF, choose whether to include dimensions.',
     ],
     relatedCommands: ['ACADEMY', 'HELP', 'OPTIONS'],
   },

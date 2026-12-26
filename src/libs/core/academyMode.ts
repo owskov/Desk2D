@@ -1,5 +1,5 @@
 /**
- * Academy Mode (Preview): when the user starts a command from the Ribbon or the command line, a slim
+ * Academy Mode: when the user starts a command from the Ribbon or the command line, a slim
  * collapsible column docked beside the canvas (never on top of the drawing) shows the command's short guide
  * from F1 Help, or a neutral note when that command has no guide yet.
  *
@@ -78,7 +78,7 @@ function writeFlag(key: string, value: boolean, storage?: PreferenceStorageLike 
   return next;
 }
 
-/** Academy Mode is off until the user turns it on (and it only works while Preview features are shown). */
+/** Academy Mode is off until the user turns it on. */
 export function readAcademyMode(storage?: PreferenceStorageLike | null): boolean {
   return readFlag(ACADEMY_MODE_STORAGE_KEY, false, storage);
 }
@@ -96,7 +96,7 @@ export function writeAcademyPanelCollapsed(collapsed: boolean, storage?: Prefere
   return writeFlag(ACADEMY_PANEL_COLLAPSED_STORAGE_KEY, collapsed, storage);
 }
 
-/** Academy Mode is a Preview feature: it is active only while Preview features are shown AND the user turned it on. */
+/** Honor both the feature registry and the user’s own choice. */
 export function isAcademyModeActive(showPreviewFeatures: boolean, academyMode: boolean): boolean {
   return academyMode && isFeatureEnabled('academy_mode', showPreviewFeatures);
 }

@@ -381,14 +381,16 @@ export async function runCadWorkflowsSuite({
   });
 
   // `--only <groupId>` / SUITE08_ONLY=<groupId>: run just that 8.G group section (fast per-branch loop).
+  // `--only 8.1a` runs just the default Ribbon check without the full Preview sweep.
   // `--only core` runs only the built-in 8.1–8.x tests; `--only groups` runs every 8.G group section (cross-group
   // regression check before a branch reports done). Several values may be comma-separated. Default: everything.
+  const discoverabilityOnly = only === '8.1a';
   if (only) {
     const runTest = runner.test.bind(runner);
     const wantedSet = String(only).split(',').map((s) => s.trim()).filter(Boolean);
     runner.test = (name, fn, opts) => {
       const isGroup = name.startsWith('8.G[');
-      const wanted = wantedSet.some((section) =>
+      const wanted = (discoverabilityOnly && name.startsWith('8.1a ')) || wantedSet.some((section) =>
         section === 'core' ? !isGroup : isGroup && (section === 'groups' || name.startsWith(`8.G[${section}]`)),
       );
       return wanted ? runTest(name, fn, opts) : Promise.resolve();
@@ -419,7 +421,7 @@ export async function runCadWorkflowsSuite({
 
   try {
     // 8.1 FULL RIBBON VERB-FIRST DEAD-END SWEEP ON BOTH POPULATED AND BLANK DRAWINGS (DEFAULT CORE + ALL 7 TABS!)
-    await runner.test('8.1 Ribbon Verb-First Dead-End Sweep across default Core & all 7 tabs (populated & blank, 0 selection): zero dead-end modals & exact routing', async () => {
+    await runner.test(discoverabilityOnly ? '8.1a Default Core top-menu discoverability' : '8.1 Ribbon Verb-First Dead-End Sweep across default Core & all 7 tabs (populated & blank, 0 selection): zero dead-end modals & exact routing', async () => {
       const { context, page, guards } = await openWorkflowPage(browser, srv.baseUrl, { width: 1440, height: 900 }, { enablePreview: false });
 
       // 8.1a Default Core-mode (Preview = OFF) Top-Menu Discoverability Gate:
@@ -450,6 +452,10 @@ export async function runCadWorkflowsSuite({
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="MVIEW"]').count() >= 1, 'Graduated MVIEW missing on Output in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="LASERCLEAN"]').count() >= 1, 'Graduated Laser Clean missing on Output in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="NESTREMNANT"]').count() >= 1, 'Graduated Nest on Remnant missing on Output in Core mode');
+        await clickRibbonTab(page, 'View');
+        await clickRibbonTool(page, /^Academy$/i);
+        await page.getByTestId('academy-close').click();
+        await clickRibbonTab(page, 'Output');
         await clickRibbonTool(page, /^Box Maker$/i);
         await page.locator('.fbox-preview svg').waitFor();
         await page.keyboard.press('Escape');
@@ -483,9 +489,14 @@ export async function runCadWorkflowsSuite({
         );
         await clickRibbonTab(page, 'Home');
         assert(await page.locator('[data-testid="ribbon-draw-more"]').count() >= 1, 'Graduated Draw · More curves slide-out missing on Home in Core mode');
-        return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: graduated groups active (incl. AI Import / Illustrator → Laser, Laser Clean, Nest on Remnant, Find Blocks, Scripts & Macros) & Preview-only groups (CAM, Split Parts, GD&T) gated off`;
+        return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: graduated groups active (incl. AI Import / Illustrator → Laser, Laser Clean, Nest on Remnant, Box Maker, Academy, Find Blocks, Scripts & Macros) & Preview-only groups (CAM, Split Parts, GD&T) gated off`;
       });
 
+      if (discoverabilityOnly) {
+        assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Console/page errors in default Core');
+        await context.close();
+        return { discoverability: true };
+      }
       await ensurePreviewFeaturesEnabled(page);
       const SKIP_LABELS = /^(PDF Import|SVG Import|AI Import|Image|WBlock|Attach Xref|eTransmit ZIP|Export DWG|Export DXF|Save \.f2d|Export SVG|Export PNG|Save \.dwt|Delete Constr)$/i;
       let buttonsTested = 0;

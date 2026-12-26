@@ -747,7 +747,7 @@
   "videosPage": {
     "tag": "Video guides",
     "title": "Video guides.",
-    "lede": "Short, practical walkthroughs recorded directly in Desk2D — with audio and subtitles in up to 9 languages. Filter by topic or search by workflow or CAD command.",
+    "lede": "Short, practical walkthroughs recorded directly in Desk2D — with audio and subtitles in up to 9 languages. Filter by topic or search by workflow or CAD command. The View → Academy button is planned for the standard workspace in the next release.",
     "filterAria": "Filter video guides by category",
     "searchVisibleLabel": "Search videos or CAD commands",
     "searchHelp": "Examples: nesting, DWG, PDF, laser, HATCH, XREF, BLOCK",

@@ -142,7 +142,6 @@ describe('app history lines in the UI language (oversaet-rest-app-01)', () => {
     'Academy Mode ON: start a command (for example LINE) to see its short video on the right. Turn it off in View → Academy.',
     // academy-visning (333): the OFF line names the way back.
     'Academy Mode OFF. Turn it on again in View → Academy.',
-    'ACADEMY: Academy Mode is a Preview feature. Turn on Settings → Show Preview / Experimental Features first.',
     'ACADEMY: Panel closed. It opens again at your next command. Turn Academy off in View → Academy.',
     'Opened AI script help in Scripts & Macros. Describe the task; nothing runs until you click Run.',
   ]);

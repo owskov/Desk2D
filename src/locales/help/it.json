@@ -1063,7 +1063,7 @@
     },
     "academy-mode": {
       "title": "Modalità Academy — il breve video del comando che avvii (ACADEMY)",
-      "summary": "Un aiuto all’apprendimento in anteprima: mentre è attiva, ogni comando che avvii dalla barra multifunzione o dalla riga di comando mostra il suo breve video in una colonna stretta accanto al disegno, ad esempio il video di LINE quando avvii LINE.",
+      "summary": "Academy mostra brevi video su comandi come LINE accanto al disegno. Puoi esercitarti offline senza video.",
       "keywords": [
         "academy",
         "modalità academy",
@@ -1078,7 +1078,7 @@
         "youtube"
       ],
       "steps": [
-        "Attiva Impostazioni → Mostra funzioni in anteprima / sperimentali, seleziona Modalità Academy sotto e fai clic su Salva. Puoi anche fare clic su Vista → Academy, o digitare ACADEMY, per attivarla e disattivarla.",
+        "Attiva o disattiva Academy in Vista → Academy o nelle impostazioni. Prova LINE su un foglio vuoto. Fai clic su due punti e premi Invio per terminare.",
         "Avvia un comando come al solito, da un pulsante della barra multifunzione o digitandolo (ad esempio L per LINE). Il comando funziona normalmente; una colonna stretta accanto al disegno (mai sopra) mostra la copertina e il titolo del suo breve video.",
         "Fai clic sulla copertina per guardare il video. Si apre su YouTube in una finestra del browser separata; se il browser non lo consente, si apre in una nuova scheda come prima. Nulla viene caricato da YouTube prima del clic.",
         "Scegli in fondo alla colonna come viene mostrata. Aprire da solo (predefinito): attende come una striscia sottile sul bordo, si apre da sola quando avvii un comando con un video e si richiude per un comando senza video. Non si apre mai sotto il puntatore del mouse né mentre tieni premuto un pulsante del mouse; aspetta che ti sposti. Sempre: resta aperta. Manuale: resta una striscia finché non fai clic su di essa.",
@@ -1088,7 +1088,7 @@
       ],
       "tips": [
         "Il pannello non prende mai la tastiera: Esc nel disegno annulla prima il comando in corso e gli oggetti selezionati in precedenza restano selezionati.",
-        "I video sono gli stessi della Guida F1 in Video, quindi una ricerca lì trova anche ogni video dei comandi."
+        "I video sono gli stessi della Guida F1 in Video, quindi una ricerca lì trova anche ogni video dei comandi. Trovi LASERCLEAN e NESTREMNANT in Output. Quando salvi il DXF laser, scegli se includere le quote."
       ]
     },
     "laser-heal": {

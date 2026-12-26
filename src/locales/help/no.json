@@ -1095,7 +1095,7 @@
     },
     "academy-mode": {
       "title": "Academy-modus — den korte videoen til kommandoen du starter (ACADEMY)",
-      "summary": "En læringshjelp i forhåndsvisning: mens den er slått på, viser hver kommando du starter fra båndet eller kommandolinjen, sin korte video i en smal kolonne ved siden av tegningen, for eksempel LINE-videoen når du starter LINE.",
+      "summary": "Academy viser korte filmer om blant annet LINE ved siden av tegningen. Du kan øve uten nett og uten å spille av en film.",
       "keywords": [
         "academy",
         "academy-modus",
@@ -1110,7 +1110,7 @@
         "youtube"
       ],
       "steps": [
-        "Slå på Innstillinger → Vis forhåndsvisning / eksperimentelle funksjoner, kryss av for Academy-modus under den, og klikk Lagre. Du kan også klikke Visning → Academy eller skrive ACADEMY for å slå den av og på.",
+        "Slå Academy av eller på under Visning → Academy eller i innstillingene. Prøv LINE på et tomt ark. Klikk på to punkter og trykk Enter for å avslutte.",
         "Start en kommando som vanlig, fra en knapp på båndet eller ved å skrive den (for eksempel L for LINE). Kommandoen kjører som normalt; en smal kolonne ved siden av tegningen (aldri oppå den) viser plakaten og tittelen på den korte videoen.",
         "Klikk på plakaten for å se videoen. Den åpnes på YouTube i et eget nettleservindu; tillater ikke nettleseren det, åpnes den i en ny fane som før. Ingenting lastes fra YouTube før du klikker.",
         "Velg nederst i kolonnen hvordan den vises. Åpne av seg selv (standard): den venter som en smal stripe i kanten, åpnes av seg selv når du starter en kommando med video, og felles sammen igjen ved en kommando uten video. Den åpnes aldri under musepekeren eller mens du holder en museknapp nede; den venter til du flytter musen bort. Alltid: den forblir åpen. Manuelt: den forblir en stripe til du klikker på den.",
@@ -1120,7 +1120,7 @@
       ],
       "tips": [
         "Panelet tar aldri tastaturet: Esc i tegningen avbryter først kommandoen som kjører, og objekter du merket først, forblir merket.",
-        "Videoene er de samme som i F1 Hjelp under Videoer, så et søk der finner også hver kommandovideo."
+        "Videoene er de samme som i F1 Hjelp under Videoer, så et søk der finner også hver kommandovideo. LASERCLEAN og NESTREMNANT er tilgjengelige som standard. Velg om mål skal tas med i DXF-filen for laser."
       ]
     },
     "laser-heal": {

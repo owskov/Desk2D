@@ -1072,7 +1072,7 @@
     },
     "academy-mode": {
       "title": "Modo Academy: el vídeo corto del comando que inicia (ACADEMY)",
-      "summary": "Una ayuda de aprendizaje preliminar: mientras está activada, cada comando que inicia desde la cinta o la línea de comandos muestra su vídeo corto en una columna estrecha junto al dibujo, por ejemplo el vídeo de LINE al iniciar LINE.",
+      "summary": "Academy muestra vídeos breves de comandos como LINE junto al dibujo. Puede practicar sin conexión y sin reproducir un vídeo.",
       "keywords": [
         "academy",
         "modo academy",
@@ -1087,7 +1087,7 @@
         "youtube"
       ],
       "steps": [
-        "Active Ajustes → Mostrar funciones preliminares / experimentales, marque Modo Academy debajo y pulse Guardar. También puede pulsar Vista → Academy, o escribir ACADEMY, para activarlo y desactivarlo.",
+        "Active o desactive Academy en Vista → Academy o en Ajustes. Pruebe LINE en una hoja en blanco. Haga clic en dos puntos y pulse Intro para terminar.",
         "Inicie un comando como siempre, con un botón de la cinta o escribiéndolo (por ejemplo L para LINE). El comando funciona con normalidad; una columna estrecha junto al dibujo (nunca encima) muestra la portada y el título de su vídeo corto.",
         "Pulse la portada para ver el vídeo. Se abre en YouTube en una ventana del navegador aparte; si su navegador no lo permite, se abre en una pestaña nueva como antes. No se carga nada de YouTube antes de que pulse.",
         "Elija en la parte inferior de la columna cómo se muestra. Abrir por sí solo (predeterminado): espera como una franja estrecha en el borde, se abre sola cuando inicia un comando con vídeo y se vuelve a plegar con un comando sin vídeo. Nunca se abre bajo el puntero del ratón ni mientras mantiene pulsado un botón del ratón; espera a que lo aparte. Siempre: permanece abierta. Manual: sigue siendo una franja hasta que la pulse.",
@@ -1097,7 +1097,7 @@
       ],
       "tips": [
         "El panel nunca toma el teclado: Esc en el dibujo cancela primero el comando en curso, y los objetos que seleccionó antes siguen seleccionados.",
-        "Los vídeos son los mismos que en la Ayuda F1, en Vídeos, así que una búsqueda allí también encuentra cada vídeo de comando."
+        "Los vídeos son los mismos que en la Ayuda F1, en Vídeos, así que una búsqueda allí también encuentra cada vídeo de comando. LASERCLEAN y NESTREMNANT están en Salida. Al guardar el DXF para láser, elija si desea incluir las cotas."
       ]
     },
     "laser-heal": {

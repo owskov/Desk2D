@@ -3865,8 +3865,7 @@ const UnitsModal: React.FC<{
     if (commaDraft !== null && commaDraft !== (commandComma ?? null)) {
       onSaveCommandComma?.(commaDraft);
     }
-    // Academy Mode belongs to Preview: it can only be changed while Preview features are being shown.
-    if (previewEnabled && academyEnabled !== academyMode) {
+    if (academyEnabled !== academyMode) {
       onSaveAcademyMode?.(academyEnabled);
     }
     if (telemetryConsent !== updateTelemetryConsent) {
@@ -3986,8 +3985,8 @@ const UnitsModal: React.FC<{
               {__tr("Laser-Heal: click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.")}
             </p>
           )}
-          {previewEnabled && onSaveAcademyMode && (
-            <div className="settings-preview-sub" data-testid="settings-academy-mode">
+          {onSaveAcademyMode && (
+            <div data-testid="settings-academy-mode">
               <label className="check-inline">
                 <input
                   type="checkbox"
@@ -3995,10 +3994,7 @@ const UnitsModal: React.FC<{
                   checked={academyEnabled}
                   onChange={(e) => setAcademyEnabled(e.target.checked)}
                 />
-                <span>
-                  <strong>{trBi('Academy Mode', 'Academy Mode', uiLang)}</strong>{' '}
-                  <span className="preview-badge">{trBi('Preview', 'Preview', uiLang)}</span>
-                </span>
+                <strong>{trBi('Academy Mode', 'Academy Mode', uiLang)}</strong>
               </label>
               <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
                 {trBi(

@@ -1748,7 +1748,7 @@ export const App: React.FC = () => {
   // used as a second point.
   // An angle step suggests 45+1/2, because 45-1/2 there is 44.5 (vinkel-broek-og-valg-01).
   const spaceWholeRef = useRef<{ text: string; command: string; angle: boolean } | null>(null);
-  // Academy Mode (Preview, off by default): the short guide video for the command just started.
+  // Academy Mode (off by default): the short guide video for the command just started.
   const [academyMode, setAcademyMode] = useState<boolean>(() => readAcademyMode());
   const academyActive = isAcademyModeActive(showPreviewFeatures, academyMode);
   const academyActiveRef = useRef(academyActive);
@@ -5134,16 +5134,6 @@ export const App: React.FC = () => {
   );
   const toggleAcademyModeRef = useRef<() => void>(() => {});
   toggleAcademyModeRef.current = () => {
-    if (!showPreviewFeatures) {
-      appendLogs([
-        trBi(
-          'ACADEMY: Academy Mode is a Preview feature. Turn on Settings → Show Preview / Experimental Features first.',
-          'ACADEMY: Academy Mode er en Preview-funktion. Slå først Indstillinger → Vis Preview / Eksperimentelle funktioner til.',
-          uiLang,
-        ),
-      ]);
-      return;
-    }
     handleUpdateAcademyMode(!academyMode);
   };
   /** Called for every accepted command start (Ribbon, command line, menu): shows its guide or the neutral empty state. */

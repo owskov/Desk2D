@@ -72,7 +72,7 @@ describe('Feature Maturity & Graduation Registry', () => {
       'GEOMCONSTRAINT', 'DIMCONSTRAINT', 'TOOLPALETTES', 'DWGCOMPARE', 'COUNT', 'DATAEXTRACTION', 'XREF', 'BEDIT', 'ENGRAVETEXT', 'MVIEW', 'REVERSE', 'ISOPLANE',
       'REGION', 'UNION', 'SUBTRACT', 'INTERSECT', 'GRADIENT', 'SUPERHATCH', 'SPIRAL', 'SKETCH', 'SPLINECV', 'ELLIPSEARC', 'BLEND',
       'STYLE', 'DIMSTYLE', 'SPELL',
-      'AIIMPORT', 'AILASER', 'FINDBLOCKS', 'APPLOAD', 'SCRIPT', 'JSRUN', 'ALIASEDIT', 'LASERCLEAN', 'FINGERBOX',
+      'AIIMPORT', 'AILASER', 'FINDBLOCKS', 'APPLOAD', 'SCRIPT', 'JSRUN', 'ALIASEDIT', 'LASERCLEAN', 'ACADEMY', 'FINGERBOX',
     ]) {
       expect(isCommandVisibleInUi(cmd, false), `${cmd} should be visible in Core mode`).toBe(true);
       expect(isCommandInPreview(cmd), `${cmd} should not be Preview`).toBe(false);
@@ -112,9 +112,9 @@ describe('Feature Maturity & Graduation Registry', () => {
   it('reports accurate feature graduation summary and command group lookup', () => {
     const summary = getFeatureGraduationSummary();
     expect(summary.coreGroups).toBe(2);
-    expect(summary.graduatedPreviewGroups).toBe(16);
+    expect(summary.graduatedPreviewGroups).toBe(17);
     expect(summary.totalGroups).toBe(FEATURE_REGISTRY.length);
-    expect(summary.pendingPreviewGroups).toBe(FEATURE_REGISTRY.length - 18);
+    expect(summary.pendingPreviewGroups).toBe(FEATURE_REGISTRY.length - 19);
     expect(getFeatureForCommand('GEOMCONSTRAINT').id).toBe('parametric_constraints');
     expect(getFeatureForCommand('NEST').id).toBe('nesting_2d');
     expect(getFeatureForCommand('GCODEOUT').id).toBe('cam_nesting');

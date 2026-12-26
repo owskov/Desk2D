@@ -747,7 +747,7 @@
   "videosPage": {
     "tag": "Videoguides",
     "title": "Videoguides.",
-    "lede": "Korte, konkrete gennemgange optaget direkte i Desk2D — med lyd og undertekster på op til 9 sprog. Filtrér efter emne eller søg på arbejdsgang eller CAD-kommando.",
+    "lede": "Korte, konkrete gennemgange optaget direkte i Desk2D — med lyd og undertekster på op til 9 sprog. Filtrér efter emne eller søg på arbejdsgang eller CAD-kommando. Knappen Visning → Academy er planlagt som standard i næste version.",
     "filterAria": "Filtrér videoguides efter kategori",
     "searchVisibleLabel": "Søg i videoer eller CAD-kommandoer",
     "searchHelp": "Eksempler: nesting, DWG, PDF, laser, HATCH, XREF, BLOCK",

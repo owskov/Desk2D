@@ -3,7 +3,7 @@ import path from 'node:path';
 import { waitForDesk2dReady } from '../../harness/browser.mjs';
 
 /**
- * Academy Mode (Preview): the short video for the command just started appears in a collapsible column docked
+ * Academy Mode: the short video for the command just started appears in a collapsible column docked
  * beside the canvas (never over the drawing). Mouse-first: Settings, Ribbon buttons and canvas clicks; the command
  * line only where typing IS the user path. Set ACADEMY_REVIEW_DIR to keep screenshots of each viewport.
  * User Test r1 regressions: B1 (panel covered the drawing and prompt), B2 (a click under the poster opened YouTube
@@ -16,44 +16,15 @@ const YOUTUBE_HOSTS = /(^|\.)(youtube\.com|youtube-nocookie\.com|ytimg\.com|goog
 
 export default {
   id: 'academy_mode',
-  title: 'Academy Mode: command video panel (Preview, off by default, poster only, Esc, verb/noun-first)',
+  title: 'Academy Mode: command video panel (off by default, poster only, Esc, verb/noun-first)',
   commands: ['ACADEMY'],
   async run(ctx) {
     const { assert, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf } = ctx;
     const shotDir = process.env.ACADEMY_REVIEW_DIR || '';
 
-    // 1. Core stays unchanged while Preview features are off.
-    {
-      const { page, context, guards } = await ctx.openWorkflowPage({ enablePreview: false });
-      try {
-        await ctx.recordStep('Academy Mode', 'Core (Preview off)', 'No Academy UI', async () => {
-          await ctx.startBlankViaRibbon(page);
-          await clickRibbonTab(page, 'View');
-          assert((await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^Academy$/i }).count()) === 0,
-            'Core View tab must not show the Academy button');
-          await page.evaluate(() => window.localStorage.setItem('desk2d_academy_mode_v1', '1'));
-          await clickRibbonTab(page, 'Home');
-          await clickRibbonTool(page, /^Line$/i);
-          await waitRaf(page);
-          assert((await page.locator('[data-testid="academy-panel"]').count()) === 0,
-            'A saved Academy choice must not show a panel while Preview is off');
-          await page.keyboard.press('Escape');
-          await page.locator('[data-testid="ribbon-settings"]').click();
-          await page.waitForSelector('[data-testid="settings-preview-features-toggle"]', { timeout: 4000 });
-          assert((await page.locator('[data-testid="settings-academy-mode-toggle"]').count()) === 0,
-            'Settings must not offer Academy Mode while Preview is off');
-          await page.locator('.modal-header button[aria-label]').first().click();
-          await page.evaluate(() => window.localStorage.removeItem('desk2d_academy_mode_v1'));
-          return 'No button, no panel and no setting in Core';
-        });
-        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors (Core)');
-      } finally {
-        await context.close();
-      }
-    }
-
+    // Use the standard workspace at the smaller size and check Preview compatibility at the larger one.
     for (const viewport of [{ width: 1280, height: 800 }, { width: 1920, height: 1080 }]) {
-      const { page, context, guards } = await ctx.openWorkflowPage({ viewport, enablePreview: true });
+      const { page, context, guards } = await ctx.openWorkflowPage({ viewport, enablePreview: viewport.width === 1920 });
       const external = [];
       page.on('request', (req) => {
         try {
@@ -96,7 +67,7 @@ export default {
       };
       try {
         await ctx.startBlankViaRibbon(page);
-        await ctx.recordStep('Academy Mode', 'Settings > Preview > Academy Mode', `Off by default (${viewport.width})`, async () => {
+        await ctx.recordStep('Academy Mode', 'Settings > Academy Mode', `Off by default (${viewport.width})`, async () => {
           await clickRibbonTab(page, 'Home');
           await clickRibbonTool(page, /^Line$/i);
           assert((await panel.count()) === 0, 'Academy Mode must be off by default');
@@ -110,7 +81,7 @@ export default {
           await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
           await clickRibbonTab(page, 'View');
           const btn = page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^Academy$/i }).first();
-          assert(await btn.isVisible(), 'View → Academy button must be visible with Preview on');
+          assert(await btn.isVisible(), 'View → Academy button must be visible with or without Preview');
           assert((await btn.getAttribute('class')).includes('active'), 'Academy button must show as on');
           await panel.waitFor({ state: 'visible', timeout: 4000 });
           assert(/Start a command/.test(await page.getByTestId('academy-empty').innerText()), 'Empty panel must say what to do');

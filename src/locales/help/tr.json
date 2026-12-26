@@ -1062,7 +1062,7 @@
     },
     "academy-mode": {
       "title": "Academy modu — başlattığınız komutun kısa videosu (ACADEMY)",
-      "summary": "Önizlemedeki bir öğrenme yardımı: açıkken, şeritten veya komut satırından başlattığınız her komut kısa videosunu çizimin yanındaki dar bir sütunda gösterir; örneğin LINE başlattığınızda LINE videosu.",
+      "summary": "Academy, çizimin yanında LINE gibi komutlar için kısa videolar gösterir. Video oynatmadan çevrimdışı pratik yapabilirsiniz.",
       "keywords": [
         "academy",
         "academy modu",
@@ -1077,7 +1077,7 @@
         "youtube"
       ],
       "steps": [
-        "Ayarlar → Önizleme / Deneysel özellikleri göster seçeneğini açın, altındaki Academy modu kutusunu işaretleyin ve Kaydet'e tıklayın. Görünüm → Academy'ye tıklayarak veya ACADEMY yazarak da açıp kapatabilirsiniz.",
+        "Academy modunu Görünüm → Academy üzerinden veya ayarlardan açıp kapatabilirsiniz. Boş bir sayfada LINE komutunu deneyin. İki noktaya tıklayıp bitirmek için Enter tuşuna basın.",
         "Bir komutu her zamanki gibi şeritteki bir düğmeyle veya yazarak başlatın (örneğin LINE için L). Komut normal çalışır; çizimin yanındaki dar bir sütun (asla üstünde değil) kısa videosunun kapak görselini ve başlığını gösterir.",
         "Videoyu izlemek için kapak görseline tıklayın. Video YouTube'da ayrı bir tarayıcı penceresinde açılır; tarayıcınız buna izin vermezse eskisi gibi yeni bir sekmede açılır. Siz tıklamadan önce YouTube'dan hiçbir şey yüklenmez.",
         "Sütunun nasıl görüneceğini altından seçin. Kendiliğinden aç (standart): kenarda dar bir şerit olarak bekler, videosu olan bir komut başlattığınızda kendiliğinden açılır ve videosu olmayan bir komutta yeniden daralır. Fare işaretçisinin altında veya bir fare düğmesini basılı tutarken asla açılmaz; fareyi uzaklaştırmanızı bekler. Her zaman: açık kalır. Elle: siz tıklayana kadar şerit olarak kalır.",
@@ -1087,7 +1087,7 @@
       ],
       "tips": [
         "Panel klavyeyi asla almaz: çizimde Esc önce çalışan komutu iptal eder ve önceden seçtiğiniz nesneler seçili kalır.",
-        "Videolar F1 Yardım'daki Videolar bölümündekilerle aynıdır; bu yüzden orada yapılan bir arama her komut videosunu da bulur."
+        "Videolar F1 Yardım'daki Videolar bölümündekilerle aynıdır; bu yüzden orada yapılan bir arama her komut videosunu da bulur. LASERCLEAN ve NESTREMNANT varsayılan olarak kullanılabilir. Lazer DXF dosyasını kaydederken ölçüleri dahil edip etmeyeceğinizi seçin."
       ]
     },
     "laser-heal": {

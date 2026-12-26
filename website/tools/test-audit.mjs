@@ -408,6 +408,13 @@ try {
       ok = false;
     }
   }
+  for (const lang of ['en', 'da']) {
+    const summary = JSON.parse(origFeat).items.find((item) => item.id === 'core-drafting-v2-essentials')[lang].summary;
+    if (!summary.includes('ACADEMY') || !/planned|planlagt/i.test(summary)) {
+      console.error('Missing planned ACADEMY change in ' + lang);
+      ok = false;
+    }
+  }
   fs.writeFileSync(featPath, origFeat.replace('"MEASUREGEOM"', '"NOT_A_REAL_CMD"'));
   {
     const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });

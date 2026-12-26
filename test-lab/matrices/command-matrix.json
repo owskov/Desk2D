@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "b147ee68f677240c0c4a5d3cf0755cfeec359dbc5ceaddacc0c562e2db97d4b7",
-    "featureRegistry.ts": "63ead5490106da6e4c949e76ed6c83f56a9749681ecf01315ab7c6f6317e202c"
+    "commands.ts": "2a626a16d5eb193f7eb53fcbb01dd8d5e38c7f648e187e4b0bb609f40e5684f0",
+    "featureRegistry.ts": "003f2e70c9a2a8734122596c0a34cb859ba0823b266dc552257a5e89911dc862"
   },
   "cleanGroups": [
     {
@@ -127,10 +127,8 @@
     },
     {
       "id": "academy_mode",
-      "graduated": false,
-      "previewCommands": [
-        "ACADEMY"
-      ]
+      "graduated": true,
+      "previewCommands": []
     },
     {
       "id": "sketch_dimensions",
@@ -157,7 +155,7 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T22:56:40.495Z",
+  "generatedAt": "2026-12-26T22:58:34.620Z",
   "totals": {
     "declared": 308,
     "v1Active": 305,

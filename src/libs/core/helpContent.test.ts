@@ -163,6 +163,8 @@ describe('English Help Center & Search', () => {
       expect(ids).toContain('regions-fills-curves');
       expect(ids).toContain('ai-to-laser-studio');
       expect(ids).toContain('dxf-laser-cleanup');
+      expect(ids).toContain('academy-mode');
+      expect(articles.find((a) => a.id === 'academy-mode')?.steps[0]).toContain('View → Academy');
       expect(ids).toContain('finger-joint-box');
       expect(ids).toContain('scripting-automation');
       expect(ids).not.toContain('split-parts-to-files');

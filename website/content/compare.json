@@ -281,7 +281,7 @@
           "en": {
             "cap": "Command line & built-in aliases",
             "cells": [
-              ["auto", "Full", "{{stats.commands}} cmds + {{stats.aliases}} aliases (custom alias editor in Preview)"],
+              ["auto", "Full", "{{stats.commands}} cmds + {{stats.aliases}} aliases (custom alias editor in Preview). The View → Academy button is planned for the standard workspace in the next release."],
               ["part", "Basic", "CLI with coords & command files"],
               ["part", "Basic", "Documented CLI"],
               ["auto", "Full", "AutoCAD CLI & PGP aliases"],
@@ -291,7 +291,7 @@
           "da": {
             "cap": "Kommandolinje & indbyggede aliaser",
             "cells": [
-              ["auto", "Fuld", "{{stats.commands}} komm. + {{stats.aliases}} aliaser (alias-editor i Preview)"],
+              ["auto", "Fuld", "{{stats.commands}} komm. + {{stats.aliases}} aliaser (alias-editor i Preview). Knappen Visning → Academy er planlagt som standard i næste version."],
               ["part", "Basis", "CLI med koordinater & kommandofiler"],
               ["part", "Basis", "Dokumenteret CLI"],
               ["auto", "Fuld", "AutoCAD-kommandolinje & PGP-aliaser"],

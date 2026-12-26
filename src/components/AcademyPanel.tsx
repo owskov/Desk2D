@@ -38,7 +38,7 @@ export interface AcademyPanelProps {
 }
 
 /**
- * Academy Mode (Preview): a slim, non-modal column docked beside the canvas with the short guide for the
+ * Academy Mode: a slim, non-modal column docked beside the canvas with the short guide for the
  * command just started. It sits next to the drawing, never on top of it, and never takes focus by itself,
  * so the command keeps the keyboard and mouse. Only the self-hosted poster and the title are shown; YouTube
  * opens in the browser on Play.
