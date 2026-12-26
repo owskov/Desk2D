@@ -187,7 +187,20 @@ export default {
         const note = await page.getByTestId('laser-nest-selection').innerText();
         assert(/5 parts twice/.test(note), `the selection's doubles are named: ${note}`);
         assert((await page.getByTestId('laser-nest-choice').count()) === 0, 'no Sheets only choice for a selection');
-        await closeStudio();
+        await page.getByTestId('bfs-file-input').setInputFiles({ name: 'other.dxf', mimeType: 'application/dxf', buffer: Buffer.from(fixtureDxf()) });
+        const other = page.locator('[data-testid="bfs-row"][data-file="other.dxf"]');
+        await other.waitFor();
+        await waitProcessed();
+        assert(await page.getByTestId('bfs-preview-name').getAttribute('title') === 'other.dxf', 'the imported file is selected');
+        assert(await page.getByTestId('laser-nest-selection').count() === 0, 'no stale warning on the other file');
+        await page.getByTestId('bfs-row').first().locator('td').nth(2).click();
+        assert(await page.getByTestId('laser-nest-selection').innerText() === note, 'the drawing still warns about doubles');
+        await other.locator('td').nth(2).click();
+        assert(await page.getByTestId('laser-nest-selection').count() === 0, 'switching back removes the warning');
+        // The extra file has unsaved output. Close the confirmation, not the studio's Close button.
+        await page.keyboard.press('Escape');
+        await page.getByTestId('bfs-confirm-close').getByRole('button', { name: 'Discard & Close' }).click();
+        await studio.waitFor({ state: 'detached', timeout: 5000 });
         await page.keyboard.press('Escape');
         return note;
       });
