@@ -86,6 +86,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Layers hidden or styled in a paper viewport stay that way when their name changes.** Binding or inserting an external reference (`XBIND`), renaming a layer (`RENAME` or scripts), merging layers (`LAYMRG`), or reloading an external reference now updates viewport freeze lists, per-viewport colour, linetype, lineweight and transparency overrides, layer states, dimension layer settings, worksheet layer filters and isolated-layer snapshots across all sheets. When `XBIND` Insert merges a hidden reference layer with a visible layer in the drawing, the layer stays hidden in that viewport and Desk2D explains why. Deleting, purging or detaching a layer clears its old viewport and state entries so a new layer with the same name starts visible, and one `Ctrl+Z` restores everything across screen, PDF, `.f2d`, DXF and DWG.
+
 - Rename a sheet from its tab or the Sheets dialog. One Undo restores its name and automatic title. A title you typed stays the same. PDF bookmarks follow sheet names, and FIELD offers Sheet name in all supported languages.
 
 - **Dog-bones** now stay on the part when you move, copy or nest it. Loose lines and arcs become one closed outline. Undo restores the original pieces. A matching router bit reaches the corners without tiny reverse arcs. CNC / CAM Studio reopens after the step and asks you to check the job again.

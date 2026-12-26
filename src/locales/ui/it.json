@@ -10609,5 +10609,7 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Stile di quota, altezza testo e griglia adattati a {units}.",
   "Date": "Data",
   "Object Count": "Numero di oggetti",
-  "field::Sheet name": "Nome foglio"
+  "field::Sheet name": "Nome foglio",
+  "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Il layer \"{layer}\" è stato mantenuto nascosto nella finestra {viewport} su \"{sheet}\" perché \"{xrefLayer}\" era nascosto lì. Premi Ctrl+Z per annullare oppure usa VPLAYER per modificarlo.",
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Il layer \"{layer}\" è rimasto nascosto nella finestra {viewport} su \"{sheet}\", quindi anche gli oggetti di \"{xrefLayer}\" risultano nascosti lì. Premi Ctrl+Z per annullare oppure usa VPLAYER per modificarlo."
 }

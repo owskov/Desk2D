@@ -10609,5 +10609,7 @@
   "UNITS: Matched dimension style, text height and grid to {units}.": "UNITS: Estilo de cota, altura de texto y rejilla adaptados a {units}.",
   "Date": "Fecha",
   "Object Count": "Número de objetos",
-  "field::Sheet name": "Nombre del plano"
+  "field::Sheet name": "Nombre del plano",
+  "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: La capa \"{layer}\" se mantuvo oculta en la ventana gráfica {viewport} de \"{sheet}\" porque \"{xrefLayer}\" estaba oculta allí. Pulse Ctrl+Z para deshacer o use VPLAYER para cambiarlo.",
+  "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: La capa \"{layer}\" permaneció oculta en la ventana gráfica {viewport} de \"{sheet}\", por lo que los objetos de \"{xrefLayer}\" también quedan ocultos allí. Pulse Ctrl+Z para deshacer o use VPLAYER para cambiarlo."
 }

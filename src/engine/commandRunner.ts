@@ -161,6 +161,7 @@ import {
   UserParameter,
   FREEZE_CURRENT_REFUSED,
   setAllXrefLayers,
+  xrefLayerSnapshot,
   layerMakeCurrent,
   auditAndRecoverDocument,
   auditDrawing,
@@ -2495,7 +2496,7 @@ function startCommandInner(
       return {
         nextState: null,
         // The Xref layers (`x|A`) too, as the layer list shows them (xref-lag-i-laglisten-01).
-        docPatch: (d) => setAllXrefLayers({ ...d, layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })) }, { visible: true, frozen: false }),
+        docPatch: (d) => setAllXrefLayers({ ...d, preIsolateLayers: undefined, layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })) }, { visible: true, frozen: false }),
         pushUndo: !doc.activeTraceId,
         logs: ['LAYON: All layers turned On and Thawed.'],
       };
@@ -2514,7 +2515,12 @@ function startCommandInner(
         return {
           nextState: null,
           // Facit: LAYISO turns the Xref layers (`x|A`) off as well (xref-lag-i-laglisten-01).
-          docPatch: (d) => setAllXrefLayers({ ...d, currentLayer: targetLayer, layers: d.layers.map((l) => ({ ...l, visible: l.name === targetLayer })) }, { visible: false }),
+          docPatch: (d) => setAllXrefLayers({
+            ...d,
+            preIsolateLayers: d.preIsolateLayers ?? [...d.layers.map((l) => ({ ...l })), ...xrefLayerSnapshot(d)],
+            currentLayer: targetLayer,
+            layers: d.layers.map((l) => ({ ...l, visible: l.name === targetLayer })),
+          }, { visible: false }),
           pushUndo: !doc.activeTraceId,
           logs: [`LAYISO: Isolated layer "${targetLayer}".`],
         };

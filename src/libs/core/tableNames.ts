@@ -9,7 +9,16 @@
  * `renameNamedObject` (RENAME) gives a block, layer or style a new name and moves every reference to it in one step.
  */
 
-import type { CadDocument, CadEntity, DimStyle, Layer, LayerSymbologyOverride, TextStyle } from './types';
+import type {
+  CadDocument,
+  CadEntity,
+  DimStyle,
+  Layer,
+  LayerSymbologyOverride,
+  NestLeftOutLayer,
+  PaperViewport,
+  TextStyle,
+} from './types';
 
 /** Locale-independent key: equal for names that differ only in letter case or Unicode composition. */
 export function tableNameKey(name: string): string {
@@ -126,11 +135,375 @@ function mapAllEntities(doc: CadDocument, fn: (e: CadEntity) => CadEntity): CadD
   };
 }
 
-function renameKeyOf<T>(rec: Record<string, T> | undefined, matches: (k: string) => boolean, to: string): Record<string, T> | undefined {
-  if (!rec || !Object.keys(rec).some(matches)) return rec;
-  const out: Record<string, T> = {};
-  for (const [k, v] of Object.entries(rec)) out[matches(k) ? to : k] = v;
+/**
+ * How a layer-name reference changes:
+ * - `string`: move/remap to this layer name
+ * - `null`: remove/prune the deleted layer from lists and settings
+ * - `undefined`: leave unchanged
+ */
+export type LayerNameResolver = (name: string) => string | null | undefined;
+
+export interface RemapLayerReferencesOptions {
+  /** Also remap entity layers, block attDefs, attribute overrides, worksheet filterLayer and nestCopy layer summaries (default true). */
+  includeEntities?: boolean;
+  /** Also remap `doc.layers` names themselves (default false; used by `renameLayer`). */
+  includeLayersTable?: boolean;
+  /** Also remap legacy Xref `layerOverrides` when `!xref.layers?.length` (default true). */
+  includeLegacyXrefOverrides?: boolean;
+  /** Keep the original entry alongside the mapped name in viewports, layerStates and preIsolateLayers (e.g. when another Xref insertion remains). */
+  keepSource?: boolean | ((name: string) => boolean);
+}
+
+/** Merge two per-layer overrides onto the same key: existing target look wins per property, hidden/frozen always wins. */
+function mergeLayerSymbologyOverride(
+  existing: LayerSymbologyOverride,
+  incoming: LayerSymbologyOverride,
+): LayerSymbologyOverride {
+  const out: LayerSymbologyOverride = {};
+  const color = existing.color ?? incoming.color;
+  if (color !== undefined) out.color = color;
+  const linetype = existing.linetype ?? incoming.linetype;
+  if (linetype !== undefined) out.linetype = linetype;
+  const lineweight = existing.lineweight ?? incoming.lineweight;
+  if (lineweight !== undefined) out.lineweight = lineweight;
+  const transparency = existing.transparency ?? incoming.transparency;
+  if (transparency !== undefined) out.transparency = transparency;
+  if (existing.visible === false || incoming.visible === false) out.visible = false;
+  else if (existing.visible !== undefined || incoming.visible !== undefined) out.visible = existing.visible ?? incoming.visible;
+  if (existing.frozen === true || incoming.frozen === true) out.frozen = true;
+  else if (existing.frozen !== undefined || incoming.frozen !== undefined) out.frozen = existing.frozen ?? incoming.frozen;
   return out;
+}
+
+function remapOverrideRecord(
+  rec: Record<string, LayerSymbologyOverride> | undefined,
+  resolve: LayerNameResolver,
+  keepSource: (name: string) => boolean,
+): { next: Record<string, LayerSymbologyOverride> | undefined; changed: boolean } {
+  if (!rec) return { next: rec, changed: false };
+  const entries = Object.entries(rec);
+  if (entries.length === 0) return { next: rec, changed: false };
+  let touched = false;
+  for (const [k] of entries) {
+    if (resolve(k) !== undefined) {
+      touched = true;
+      break;
+    }
+  }
+  if (!touched) return { next: rec, changed: false };
+
+  // Pass 1: preserve untouched entries (and their spelling) so target overrides win per property on collision.
+  const order: string[] = [];
+  const byKey = new Map<string, { key: string; value: LayerSymbologyOverride }>();
+  const put = (key: string, value: LayerSymbologyOverride, incoming = false) => {
+    const tk = tableNameKey(key);
+    const hit = byKey.get(tk);
+    if (hit) {
+      hit.value = incoming ? mergeLayerSymbologyOverride(hit.value, value) : mergeLayerSymbologyOverride(value, hit.value);
+    } else {
+      order.push(tk);
+      byKey.set(tk, { key, value });
+    }
+  };
+  for (const [k, v] of entries) {
+    if (resolve(k) === undefined) put(k, v, false);
+  }
+  // Pass 2: apply remapped / pruned entries.
+  for (const [k, v] of entries) {
+    const mapped = resolve(k);
+    if (mapped === undefined || mapped === null) continue;
+    if (keepSource(k)) put(k, v, true);
+    put(mapped, v, true);
+  }
+  if (order.length === 0) return { next: undefined, changed: true };
+  const out: Record<string, LayerSymbologyOverride> = {};
+  for (const tk of order) {
+    const item = byKey.get(tk)!;
+    out[item.key] = item.value;
+  }
+  return { next: out, changed: true };
+}
+
+function remapViewportLayerRefs(
+  vp: PaperViewport,
+  resolve: LayerNameResolver,
+  keepSource: (name: string) => boolean,
+): PaperViewport {
+  let frozenChanged = false;
+  const origFrozen = vp.frozenLayers ?? [];
+  let nextFrozen = origFrozen;
+  if (origFrozen.some((n) => resolve(n) !== undefined)) {
+    const untouched = new Set<string>();
+    for (const n of origFrozen) if (resolve(n) === undefined) untouched.add(tableNameKey(n));
+    const seen = new Set<string>();
+    const out: string[] = [];
+    const pushUnique = (name: string) => {
+      const k = tableNameKey(name);
+      if (seen.has(k)) return;
+      seen.add(k);
+      out.push(name);
+    };
+    for (const n of origFrozen) {
+      const mapped = resolve(n);
+      if (mapped === undefined) {
+        pushUnique(n);
+      } else if (mapped !== null) {
+        if (keepSource(n)) pushUnique(n);
+        if (!untouched.has(tableNameKey(mapped))) pushUnique(mapped);
+      }
+    }
+    if (out.length !== origFrozen.length || out.some((n, i) => n !== origFrozen[i])) {
+      nextFrozen = out;
+      frozenChanged = true;
+    }
+  }
+  const ovRes = remapOverrideRecord(vp.layerOverrides, resolve, keepSource);
+  if (!frozenChanged && !ovRes.changed) return vp;
+  const { layerOverrides: _oldOv, ...rest } = vp;
+  return {
+    ...rest,
+    frozenLayers: nextFrozen,
+    ...(ovRes.next ? { layerOverrides: ovRes.next } : {}),
+  };
+}
+
+function remapLayerSnapshots(
+  list: Layer[],
+  resolve: LayerNameResolver,
+  keepSource: (name: string) => boolean,
+): Layer[] {
+  if (!list.some((l) => resolve(l.name) !== undefined)) return list;
+  const untouched = new Set<string>();
+  for (const l of list) if (resolve(l.name) === undefined) untouched.add(tableNameKey(l.name));
+  const emitted = new Set<string>();
+  const out: Layer[] = [];
+  for (const l of list) {
+    const mapped = resolve(l.name);
+    if (mapped === undefined) {
+      const k = tableNameKey(l.name);
+      if (!emitted.has(k)) {
+        emitted.add(k);
+        out.push(l);
+      }
+    } else if (mapped !== null) {
+      if (keepSource(l.name)) {
+        const sk = tableNameKey(l.name);
+        if (!emitted.has(sk)) {
+          emitted.add(sk);
+          out.push(l);
+        }
+      }
+      const mk = tableNameKey(mapped);
+      if (!untouched.has(mk) && !emitted.has(mk)) {
+        emitted.add(mk);
+        out.push({ ...l, name: mapped });
+      }
+    }
+  }
+  return out;
+}
+
+function remapNestByLayer(
+  byLayer: NestLeftOutLayer[] | undefined,
+  resolve: LayerNameResolver,
+): NestLeftOutLayer[] | undefined {
+  if (!byLayer || !byLayer.some((item) => resolve(item.layer) !== undefined)) return byLayer;
+  const order: string[] = [];
+  const merged = new Map<string, NestLeftOutLayer>();
+  for (const item of byLayer) {
+    const mapped = resolve(item.layer);
+    if (mapped === null) continue;
+    const layer = mapped ?? item.layer;
+    const k = tableNameKey(layer);
+    const hit = merged.get(k);
+    if (hit) {
+      hit.texts += item.texts;
+      hit.lines += item.lines;
+      hit.other += item.other;
+    } else {
+      order.push(k);
+      merged.set(k, { ...item, layer });
+    }
+  }
+  return order.map((k) => merged.get(k)!);
+}
+
+/**
+ * Shared single-source-of-truth layer-name remapper and cleaner (xbind-visningsfelt-lag-01).
+ * Updates every place in `CadDocument` that stores a layer name: viewports on all layouts (`frozenLayers` &
+ * `layerOverrides`), `layerStates`, `preIsolateLayers`, `settings.dimLayer`, `currentLayer`, and (when
+ * `includeEntities` is true) entities, block `attDefs`, `insert.attributeOverrides`, `table.worksheetBinding.filterLayer`,
+ * `nestCopy.left.byLayer`, and legacy Xref `layerOverrides`.
+ */
+export function remapLayerReferences(
+  doc: CadDocument,
+  resolve: LayerNameResolver,
+  options: RemapLayerReferencesOptions = {},
+): CadDocument {
+  const includeEntities = options.includeEntities !== false;
+  const includeLayersTable = options.includeLayersTable === true;
+  const includeLegacyXrefOverrides = options.includeLegacyXrefOverrides !== false;
+  const keepSource: (name: string) => boolean =
+    typeof options.keepSource === 'function' ? options.keepSource : () => options.keepSource === true;
+
+  let changed = false;
+
+  let layers = doc.layers;
+  if (includeLayersTable) {
+    const nextLayers = doc.layers.map((l) => {
+      const mapped = resolve(l.name);
+      if (typeof mapped === 'string' && mapped !== l.name) {
+        changed = true;
+        return { ...l, name: mapped };
+      }
+      return l;
+    });
+    if (changed) layers = nextLayers;
+  }
+
+  let blocks = doc.blocks;
+  if (includeEntities) {
+    let attChanged = false;
+    const nextBlocks: CadDocument['blocks'] = {};
+    for (const [key, def] of Object.entries(doc.blocks)) {
+      if (def.attDefs?.some((a) => a.layer !== undefined && resolve(a.layer) !== undefined)) {
+        attChanged = true;
+        nextBlocks[key] = {
+          ...def,
+          attDefs: def.attDefs.map((a) => {
+            if (!a.layer) return a;
+            const mapped = resolve(a.layer);
+            if (mapped === undefined) return a;
+            return { ...a, layer: mapped ?? '0' };
+          }),
+        };
+      } else {
+        nextBlocks[key] = def;
+      }
+    }
+    if (attChanged) {
+      blocks = nextBlocks;
+      changed = true;
+    }
+  }
+
+  let layoutsChanged = false;
+  const nextLayouts = doc.layouts.map((l) => {
+    if (!l.viewports?.length) return l;
+    let vpChanged = false;
+    const nextVps = l.viewports.map((vp) => {
+      const nextVp = remapViewportLayerRefs(vp, resolve, keepSource);
+      if (nextVp !== vp) vpChanged = true;
+      return nextVp;
+    });
+    if (!vpChanged) return l;
+    layoutsChanged = true;
+    return { ...l, viewports: nextVps };
+  });
+  const layouts = layoutsChanged ? nextLayouts : doc.layouts;
+  if (layoutsChanged) changed = true;
+
+  let layerStates = doc.layerStates;
+  if (doc.layerStates?.length) {
+    let lsChanged = false;
+    const nextStates = doc.layerStates.map((s) => {
+      const nextLsLayers = remapLayerSnapshots(s.layers, resolve, keepSource);
+      if (nextLsLayers === s.layers) return s;
+      lsChanged = true;
+      return { ...s, layers: nextLsLayers };
+    });
+    if (lsChanged) {
+      layerStates = nextStates;
+      changed = true;
+    }
+  }
+
+  let preIsolateLayers = doc.preIsolateLayers;
+  if (doc.preIsolateLayers?.length) {
+    const nextPre = remapLayerSnapshots(doc.preIsolateLayers, resolve, keepSource);
+    if (nextPre !== doc.preIsolateLayers) {
+      preIsolateLayers = nextPre;
+      changed = true;
+    }
+  }
+
+  let settings = doc.settings;
+  const dimLayer = doc.settings?.dimLayer?.trim();
+  if (doc.settings && dimLayer && dimLayer !== '.') {
+    const mappedDim = resolve(dimLayer);
+    if (mappedDim === null) {
+      const { dimLayer: _removed, ...restSettings } = doc.settings;
+      settings = restSettings;
+      changed = true;
+    } else if (typeof mappedDim === 'string' && mappedDim !== dimLayer) {
+      settings = { ...doc.settings, dimLayer: mappedDim };
+      changed = true;
+    }
+  }
+
+  let currentLayer = doc.currentLayer;
+  const mappedCurrent = resolve(doc.currentLayer);
+  if (mappedCurrent === null && currentLayer !== '0') {
+    currentLayer = '0';
+    changed = true;
+  } else if (typeof mappedCurrent === 'string' && mappedCurrent !== currentLayer) {
+    currentLayer = mappedCurrent;
+    changed = true;
+  }
+
+  const baseDoc: CadDocument = changed
+    ? {
+        ...doc,
+        layers,
+        blocks,
+        layouts,
+        settings,
+        currentLayer,
+        ...(layerStates !== undefined ? { layerStates } : {}),
+        ...(preIsolateLayers !== undefined ? { preIsolateLayers } : {}),
+      }
+    : doc;
+
+  if (!includeEntities) return baseDoc;
+
+  const remap = (e: CadEntity): CadEntity => {
+    const mappedLayer = resolve(e.layer);
+    let next: CadEntity = typeof mappedLayer === 'string' && mappedLayer !== e.layer ? { ...e, layer: mappedLayer } : e;
+    if (next.type === 'insert' && next.attributeOverrides && Object.values(next.attributeOverrides).some((o) => o.layer !== undefined && resolve(o.layer) !== undefined)) {
+      const ov: NonNullable<typeof next.attributeOverrides> = {};
+      for (const [tag, o] of Object.entries(next.attributeOverrides)) {
+        const ml = o.layer !== undefined ? resolve(o.layer) : undefined;
+        ov[tag] = ml === undefined ? o : { ...o, layer: ml ?? '0' };
+      }
+      next = { ...next, attributeOverrides: ov };
+    }
+    // An Xref with its own layer table (xbind-lagfarver-01) keeps its overrides: they name its own layers, not host ones.
+    if (includeLegacyXrefOverrides && next.type === 'xref' && next.layerOverrides && !next.layers?.length) {
+      const ovRes = remapOverrideRecord(next.layerOverrides, resolve, keepSource);
+      if (ovRes.changed) {
+        const { layerOverrides: _old, ...rest } = next;
+        next = (ovRes.next ? { ...rest, layerOverrides: ovRes.next } : rest) as CadEntity;
+      }
+    }
+    if (next.type === 'table' && next.worksheetBinding?.filterLayer) {
+      const mf = resolve(next.worksheetBinding.filterLayer);
+      if (mf === null) {
+        const { filterLayer: _removed, ...restBinding } = next.worksheetBinding;
+        next = { ...next, worksheetBinding: restBinding };
+      } else if (typeof mf === 'string' && mf !== next.worksheetBinding.filterLayer) {
+        next = { ...next, worksheetBinding: { ...next.worksheetBinding, filterLayer: mf } };
+      }
+    }
+    if (next.nestCopy?.left?.byLayer) {
+      const nextByLayer = remapNestByLayer(next.nestCopy.left.byLayer, resolve);
+      if (nextByLayer !== next.nestCopy.left.byLayer) {
+        next = { ...next, nestCopy: { ...next.nestCopy, left: { ...next.nestCopy.left, byLayer: nextByLayer } } };
+      }
+    }
+    return next;
+  };
+
+  return mapAllEntities(baseDoc, remap);
 }
 
 /** True for the spellings of a name whose references move. */
@@ -167,63 +540,7 @@ function remapBlockReferences(doc: CadDocument, from: string, to: string): CadDo
 }
 
 function renameLayer(doc: CadDocument, isFrom: NameMatch, to: string): CadDocument {
-  const remapOverrides = (o: Record<string, LayerSymbologyOverride> | undefined) => renameKeyOf(o, isFrom, to);
-  const remap = (e: CadEntity): CadEntity => {
-    let next: CadEntity = isFrom(e.layer) ? { ...e, layer: to } : e;
-    if (next.type === 'insert' && next.attributeOverrides && Object.values(next.attributeOverrides).some((o) => isFrom(o.layer))) {
-      const ov: NonNullable<typeof next.attributeOverrides> = {};
-      for (const [tag, o] of Object.entries(next.attributeOverrides)) ov[tag] = isFrom(o.layer) ? { ...o, layer: to } : o;
-      next = { ...next, attributeOverrides: ov };
-    }
-    // An Xref with its own layer table (xbind-lagfarver-01) keeps its overrides: they name its own layers, not this one.
-    if (next.type === 'xref' && next.layerOverrides && !next.layers?.length) {
-      const lo = remapOverrides(next.layerOverrides);
-      if (lo !== next.layerOverrides) next = { ...next, layerOverrides: lo };
-    }
-    if (next.type === 'table' && next.worksheetBinding && isFrom(next.worksheetBinding.filterLayer)) {
-      next = { ...next, worksheetBinding: { ...next.worksheetBinding, filterLayer: to } };
-    }
-    return next;
-  };
-  const layers: Layer[] = doc.layers.map((l) => (isFrom(l.name) ? { ...l, name: to } : l));
-  const blocks: CadDocument['blocks'] = {};
-  for (const [key, def] of Object.entries(doc.blocks)) {
-    blocks[key] = def.attDefs?.some((a) => isFrom(a.layer))
-      ? { ...def, attDefs: def.attDefs.map((a) => (isFrom(a.layer) ? { ...a, layer: to } : a)) }
-      : def;
-  }
-  const layouts = doc.layouts.map((l) =>
-    l.viewports
-      ? {
-          ...l,
-          viewports: l.viewports.map((vp) => ({
-            ...vp,
-            frozenLayers: vp.frozenLayers.map((n) => (isFrom(n) ? to : n)),
-            ...(vp.layerOverrides ? { layerOverrides: remapOverrides(vp.layerOverrides) } : {}),
-          })),
-        }
-      : l,
-  );
-  const layerStates = doc.layerStates?.map((s) =>
-    s.layers.some((l) => isFrom(l.name)) ? { ...s, layers: s.layers.map((l) => (isFrom(l.name) ? { ...l, name: to } : l)) } : s,
-  );
-  const dimLayer = doc.settings?.dimLayer?.trim();
-  const settings =
-    doc.settings && dimLayer && dimLayer !== '.' && isFrom(dimLayer)
-      ? { ...doc.settings, dimLayer: to }
-      : doc.settings;
-  return mapAllEntities(
-    {
-      ...doc,
-      layers,
-      blocks,
-      layouts,
-      ...(settings !== doc.settings ? { settings } : {}),
-      currentLayer: isFrom(doc.currentLayer) ? to : doc.currentLayer,
-      ...(layerStates ? { layerStates } : {}),
-    },
-    remap,
-  );
+  return remapLayerReferences(doc, (n) => (isFrom(n) ? to : undefined), { includeLayersTable: true });
 }
 
 function renameTextStyle(doc: CadDocument, isFrom: NameMatch, to: string): CadDocument {

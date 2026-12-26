@@ -21,7 +21,7 @@ import {
 import type { CurvePrimitive, Point2D } from '@geom/index';
 import { freezeNonDefaultTableHandles, isEntityVisible, LAYER_HANDLE_PREFIX } from './colors';
 import { remapDynamicVisibilityIndices } from './blockOps';
-import { tableNameKey } from './tableNames';
+import { remapLayerReferences, tableNameKey } from './tableNames';
 import { isHostSharedLayer, xrefHasOwnLayers } from './xrefLayers';
 import {
   clipEntitiesToPolygon,
@@ -549,32 +549,8 @@ export function xrefHasLayer(doc: CadDocument, layerName: string): boolean {
   return false;
 }
 
-function removeLayer(doc: CadDocument, source: string, target?: string): CadDocument {
+function removeLayer(doc: CadDocument, source: string, target?: string, pruneRefs = false): CadDocument {
   const removedIds = new Set<string>();
-  const rewriteHostProps = (entity: CadEntity): CadEntity => {
-    if (entity.type === 'insert' && entity.attributeOverrides) {
-      let changed = false;
-      const nextOverrides: NonNullable<typeof entity.attributeOverrides> = {};
-      for (const [tag, ov] of Object.entries(entity.attributeOverrides)) {
-        if (ov && ov.layer && layerKey(ov.layer) === source) {
-          nextOverrides[tag] = { ...ov, layer: target ?? '0' };
-          changed = true;
-        } else {
-          nextOverrides[tag] = ov;
-        }
-      }
-      return changed ? { ...entity, attributeOverrides: nextOverrides } : entity;
-    }
-    if (
-      target !== undefined &&
-      entity.type === 'table' &&
-      entity.worksheetBinding?.filterLayer &&
-      layerKey(entity.worksheetBinding.filterLayer) === source
-    ) {
-      return { ...entity, worksheetBinding: { ...entity.worksheetBinding, filterLayer: target } };
-    }
-    return entity;
-  };
   // Never recurse into XrefEntity.entities: objects inside attached references belong to the reference, not the host.
   const rewriteEntities = (entities: CadEntity[]): CadEntity[] => entities.flatMap((entity): CadEntity[] => {
     if (layerKey(entity.layer) === source) {
@@ -582,9 +558,9 @@ function removeLayer(doc: CadDocument, source: string, target?: string): CadDocu
         removedIds.add(entity.id);
         return [];
       }
-      return [rewriteHostProps({ ...entity, layer: target })];
+      return [{ ...entity, layer: target }];
     }
-    return [rewriteHostProps(entity)];
+    return [entity];
   });
   const entities = rewriteEntities(doc.entities);
   const blocks = Object.fromEntries(
@@ -595,58 +571,36 @@ function removeLayer(doc: CadDocument, source: string, target?: string): CadDocu
         nextBlockEntities,
         block.dynamicParams,
       );
-      const nextAttDefs = block.attDefs?.map((att) =>
-        att.layer && layerKey(att.layer) === source
-          ? { ...att, layer: target ?? '0' }
-          : att,
-      );
       return [
         name,
         {
           ...block,
           entities: nextBlockEntities,
-          ...(nextAttDefs !== undefined ? { attDefs: nextAttDefs } : {}),
           ...(nextDynamicParams !== undefined ? { dynamicParams: nextDynamicParams } : {}),
         },
       ];
     }),
   );
-  const pruneViewportOverrides = (overrides: Record<string, import('./types').LayerSymbologyOverride> | undefined) => {
-    if (!overrides) return overrides;
-    let changed = false;
-    const out: Record<string, import('./types').LayerSymbologyOverride> = {};
-    for (const [k, v] of Object.entries(overrides)) {
-      if (layerKey(k) === source) changed = true;
-      else out[k] = v;
-    }
-    return changed ? out : overrides;
-  };
   const layouts = doc.layouts.map((layout) => ({
     ...layout,
-    paperEntities: layout.paperEntities && rewriteEntities(layout.paperEntities),
-    viewports: layout.viewports?.map((viewport) => ({
-      ...viewport,
-      frozenLayers: viewport.frozenLayers.filter((name) => layerKey(name) !== source),
-      ...(viewport.layerOverrides ? { layerOverrides: pruneViewportOverrides(viewport.layerOverrides) } : {}),
-    })),
+    ...(layout.paperEntities !== undefined ? { paperEntities: rewriteEntities(layout.paperEntities) } : {}),
   }));
   const traces = doc.traces?.map((trace) => ({ ...trace, entities: rewriteEntities(trace.entities) }));
   const frozenLayers = freezeNonDefaultTableHandles(LAYER_HANDLE_PREFIX, doc.layers);
-  const dimLayer = doc.settings?.dimLayer?.trim();
-  const settings =
-    doc.settings && target !== undefined && dimLayer && dimLayer !== '.' && layerKey(dimLayer) === source
-      ? { ...doc.settings, dimLayer: target }
-      : doc.settings;
-  const next = {
+  const baseDoc: CadDocument = {
     ...doc,
     layers: frozenLayers.filter((layer) => layerKey(layer.name) !== source),
     entities,
     blocks,
     layouts,
-    settings,
     ...(traces !== undefined ? { traces } : {}),
     constraints: removedIds.size ? doc.constraints?.filter((constraint) => !constraint.entityIds.some((id) => removedIds.has(id))) : doc.constraints,
   };
+  const next = remapLayerReferences(
+    baseDoc,
+    (name) => (layerKey(name) === source ? (pruneRefs || target === undefined ? null : target) : undefined),
+    { includeEntities: true },
+  );
   return layerKey(doc.currentLayer) === source ? layerMakeCurrent(next, target ?? '0') : next;
 }
 
@@ -654,13 +608,20 @@ export function layerMerge(doc: CadDocument, sourceLayer: string, targetLayer: s
   const source = layerKey(sourceLayer);
   const target = doc.layers.find((layer) => layerKey(layer.name) === layerKey(targetLayer));
   if (source === '0' || !target || layerKey(target.name) === source || !doc.layers.some((layer) => layerKey(layer.name) === source)) return doc;
-  return removeLayer(doc, source, target.name);
+  return removeLayer(doc, source, target.name, false);
+}
+
+/** Delete a layer from the Layers panel: move its entities to layer 0 and prune all stale viewport/state references. */
+export function layerDeleteToZero(doc: CadDocument, layerName: string): CadDocument {
+  const source = layerKey(layerName);
+  if (source === '0' || !doc.layers.some((layer) => layerKey(layer.name) === source)) return doc;
+  return removeLayer(doc, source, '0', true);
 }
 
 export function layerDeleteForce(doc: CadDocument, layerName: string): CadDocument {
   const key = layerKey(layerName);
   if (key === '0' || !doc.layers.some((layer) => layerKey(layer.name) === key)) return doc;
-  return removeLayer(doc, key);
+  return removeLayer(doc, key, undefined, true);
 }
 
 export function filterLayersByQuery(
