@@ -385,13 +385,15 @@ describe('points in SVG', () => {
 });
 
 describe('points on screen and in PNG (the canvas)', () => {
-  it('every PDMODE is drawn, PDMODE 1 is not, and the screen keeps its pixel size', () => {
+  it('every PDMODE is drawn, PDMODE 1 is not, and the screen takes the PDSIZE size', () => {
     for (const mode of [0, 2, 3, 4, 32, 33, 34, 35, 64, 66, 98]) {
       expect(screenMarks(drawing([pt(0, 0)], mode, 6)), `PDMODE ${mode}`).toHaveLength(1);
     }
     expect(screenMarks(drawing([pt(0, 0)], 1, 6))).toHaveLength(0);
-    // PDSIZE 6 → 4.8 px from the point: the plus is 9.6 px across at any zoom, as before.
-    near(screenMarks(drawing([pt(0, 0)], 2, 6))[0].w, 9.6, 0.01);
+    // tastatur-valg-01: the screen follows PDSIZE as on paper. PDSIZE 6 units at zoom 2 → S = 12 px, the plus 24 px across.
+    near(screenMarks(drawing([pt(0, 0)], 2, 6))[0].w, 24, 0.01);
+    // PDSIZE -10 → 10 % of the 800 px view height across.
+    near(screenMarks(drawing([pt(0, 0)], 2, -10))[0].h, 80, 0.01);
   });
 
   it('the plot preview shows the printed size', () => {
