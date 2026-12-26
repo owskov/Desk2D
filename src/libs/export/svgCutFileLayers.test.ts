@@ -144,11 +144,14 @@ describe('svg-skaerefil-lag-01: Sheets only, the cutting file', () => {
     expect(nestSheetsLeftOutNotice(info, 'da')).toMatch(/^Ikke med i filen: .*linjer på laget XYZ: 2.*»Behold som markering \(skæres ikke\)«/);
   });
 
-  it('the list says it counts what lies on the parts, so 1 of 3 dimensions does not read as a wrong total (User Test R1 F1)', async () => {
+  it('the notice counts dimensions and helper lines as the question does, and names other layers on the parts (User Test R1 F1, R2)', async () => {
     const info = inspectNestExport(nested('mm'));
-    expect(nestSheetsLeftOutNotice(info, 'en')).toMatch(/^Not in the file: on the parts \(.*lines on layer XYZ: 2.*\)\./);
+    // The question said "2 dimensions, 3 helper lines"; the notice says the same, not "MÅL: 1, CENTER: 2" on the parts.
+    expect(nestExportQuestionText(info, 'en').wholeNote).toMatch(/2 dimensions, 3 helper lines\./);
+    expect(nestSheetsLeftOutNotice(info, 'en')).toMatch(/^Not in the file: what is not for cutting \(2 dimensions, 3 helper lines\), on the parts \(lines on layer XYZ: 2\)\. /);
+    expect(nestSheetsLeftOutNotice(info, 'en')).not.toMatch(/layer (MÅL|CENTER|DEFPOINTS|NOPLOT)\b/);
     await loadAppLanguage('da');
-    expect(nestSheetsLeftOutNotice(info, 'da')).toMatch(/^Ikke med i filen: på delene \(.*linjer på laget XYZ: 2.*\)\./);
+    expect(nestSheetsLeftOutNotice(info, 'da')).toMatch(/^Ikke med i filen: det, der ikke skal skæres \(2 mål, 3 hjælpestreger\), på delene \(linjer på laget XYZ: 2\)\. /);
   });
 
   it('Keep as marking is only named when 2D Nesting has that button for a left-out layer (User Test R1 F2)', () => {
@@ -160,8 +163,8 @@ describe('svg-skaerefil-lag-01: Sheets only, the cutting file', () => {
     });
     const info = inspectNestExport(res.doc);
     const notice = nestSheetsLeftOutNotice(info, 'en');
-    expect(notice).toMatch(/lines on layer CENTER: 2/);
-    expect(notice).not.toMatch(/Keep as marking/);
+    expect(notice).toBe('Not in the file: what is not for cutting (2 dimensions, 3 helper lines).');
+    expect(info.helperLayers).toContain('CENTER');
     expect(info.keepableLayers).toEqual([]);
     // With it, XYZ is a layer 2D Nesting asks about, so the notice points there (and only XYZ is keepable).
     expect(inspectNestExport(nested('mm')).keepableLayers).toEqual(['XYZ']);

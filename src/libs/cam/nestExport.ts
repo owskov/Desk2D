@@ -34,6 +34,11 @@ export interface NestExportInfo {
    * file only points there when the button exists. Dimensions and centre lines are left out by name and are not here.
    */
   keepableLayers?: string[];
+  /**
+   * Layers in `left` that `notForCutting` already counts as helper layers (DEFPOINTS, Plot off, centre lines, notes …).
+   * The notice after a cutting file counts those with the numbers of the question, not again per layer on the parts.
+   */
+  helperLayers?: string[];
 }
 
 /**
@@ -50,10 +55,11 @@ export interface NestNotForCutting {
 const NOTHING_NOT_FOR_CUTTING: NestNotForCutting = { dimensions: 0, helperLines: 0, helperTexts: 0 };
 const DIMENSION_TYPES: ReadonlySet<CadEntity['type']> = new Set(['dimension', 'leader', 'tolerance']);
 
-function countNotForCutting(doc: Pick<CadDocument, 'entities'> & { layers?: CadDocument['layers'] }): NestNotForCutting {
+/** The helper-layer rule of `NestNotForCutting`: DEFPOINTS, Plot off, or a non-part layer that is not marking. */
+function helperLayerRule(doc: { layers?: CadDocument['layers'] }): (raw: string) => boolean {
   const plotOff = new Set((doc.layers ?? []).filter((l) => l.printable === false).map((l) => l.name));
   const helperByLayer = new Map<string, boolean>();
-  const isHelperLayer = (raw: string) => {
+  return (raw: string) => {
     let helper = helperByLayer.get(raw);
     if (helper === undefined) {
       const name = nestLayerName(raw);
@@ -62,6 +68,10 @@ function countNotForCutting(doc: Pick<CadDocument, 'entities'> & { layers?: CadD
     }
     return helper;
   };
+}
+
+function countNotForCutting(doc: Pick<CadDocument, 'entities'> & { layers?: CadDocument['layers'] }): NestNotForCutting {
+  const isHelperLayer = helperLayerRule(doc);
   const out = { ...NOTHING_NOT_FOR_CUTTING };
   for (const e of doc.entities) {
     if (e.nestCopy || e.camKerf) continue;
@@ -124,6 +134,7 @@ export function inspectNestExport(doc: Pick<CadDocument, 'entities'> & { layers?
   }
   const doubled = originals.size > 0;
   const left = [...leftByRun.values()].reduce(addLeftOut, NO_LEFT_OUT);
+  const isHelperLayer = helperLayerRule(doc);
   return {
     packedParts: places.size,
     originals: originals.size,
@@ -137,6 +148,7 @@ export function inspectNestExport(doc: Pick<CadDocument, 'entities'> & { layers?
     keepableLayers: (left.byLayer ?? [])
       .map((l) => l.layer)
       .filter((layer) => !cutLayers.has(layer) && nestLayerQuestion(layer) === 'always'),
+    helperLayers: (left.byLayer ?? []).map((l) => l.layer).filter((layer) => isHelperLayer(layer)),
   };
 }
 
@@ -370,14 +382,19 @@ export function nestExportQuestionText(info: NestExportInfo, lang: AppLanguage) 
 
 /** "Whole drawing also holds what is not for cutting: 2 dimensions, 3 helper lines." ('' when there is nothing). */
 export function nestNotForCuttingText(n: NestNotForCutting | undefined, lang: AppLanguage): string {
-  if (!n) return '';
-  const items = [
+  const items = notForCuttingItems(n, lang);
+  if (items.length === 0) return '';
+  return trFmt('Whole drawing also holds what is not for cutting: {list}.', { list: items.join(', ') }, lang, 'nestWhole');
+}
+
+/** "2 dimensions", "3 helper lines" … as the question counts them. */
+function notForCuttingItems(n: NestNotForCutting | undefined, lang: AppLanguage): string[] {
+  if (!n) return [];
+  return [
     n.dimensions > 0 ? trFmt(n.dimensions === 1 ? '1 dimension' : '{count} dimensions', { count: n.dimensions }, lang, 'nestWhole') : '',
     n.helperLines > 0 ? trFmt(n.helperLines === 1 ? '1 helper line' : '{count} helper lines', { count: n.helperLines }, lang, 'nestWhole') : '',
     n.helperTexts > 0 ? trFmt(n.helperTexts === 1 ? '1 helper text' : '{count} helper texts', { count: n.helperTexts }, lang, 'nestWhole') : '',
   ].filter(Boolean);
-  if (items.length === 0) return '';
-  return trFmt('Whole drawing also holds what is not for cutting: {list}.', { list: items.join(', ') }, lang, 'nestWhole');
 }
 
 /**
@@ -385,7 +402,17 @@ export function nestNotForCuttingText(n: NestNotForCutting | undefined, lang: Ap
  * of 2D Nesting, and how lines that belong to a part get in. '' when nothing was left out.
  */
 export function nestSheetsLeftOutNotice(info: NestExportInfo, lang: AppLanguage): string {
-  const list = nestLeftOutList(info.left, lang);
+  // Dimensions and helper layers are counted as the question counts them (the whole drawing), not again per layer on
+  // the parts with other numbers (User Test R2: "MAAL: 1" next to "3 dimensions"). Other layers stay named per layer.
+  const helper = new Set(info.helperLayers ?? []);
+  const notForCutting = notForCuttingItems(info.notForCutting, lang);
+  const own = info.left.byLayer
+    ? { ...info.left, byLayer: info.left.byLayer.filter((l) => !helper.has(l.layer)) }
+    : info.left;
+  const list = [
+    notForCutting.length ? trFmt('what is not for cutting ({list})', { list: notForCutting.join(', ') }, lang, 'nestWhole') : '',
+    nestLeftOutList(own, lang),
+  ].filter(Boolean).join(', ');
   if (!list) return '';
   // The way to keep them only where 2D Nesting has it: a layer it asks about (XYZ), not dimensions or centre lines.
   if (!info.keepableLayers?.length) return nestNotInFileText(list, lang);

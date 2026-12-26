@@ -9430,6 +9430,7 @@
   "nestWhole::1 helper text": "1 个辅助文字",
   "nestWhole::{count} helper texts": "{count} 个辅助文字",
   "nestWhole::Whole drawing also holds what is not for cutting: {list}.": "整张图纸还包含不用于切割的内容：{list}。",
+  "nestWhole::what is not for cutting ({list})": "不用于切割的内容（{list}）",
   "nestWhole::To keep lines that belong to a part, choose “{button}” for their layer in 2D Nesting and nest again.": "要保留属于零件的线条，请在 2D Nesting 中为其图层选择“{button}”，然后重新排料。",
   "Sheets only (recommended)": "仅板材（推荐）",
   "Saved the whole drawing, with the originals and their packed copies. For the laser, export the sheets only.": "已保存整张图纸，包括原始零件和排好的副本。激光加工请只导出板材。",

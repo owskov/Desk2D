@@ -9381,6 +9381,7 @@
   "nestWhole::1 helper text": "1 helper text",
   "nestWhole::{count} helper texts": "{count} helper texts",
   "nestWhole::Whole drawing also holds what is not for cutting: {list}.": "Whole drawing also holds what is not for cutting: {list}.",
+  "nestWhole::what is not for cutting ({list})": "what is not for cutting ({list})",
   "nestWhole::To keep lines that belong to a part, choose “{button}” for their layer in 2D Nesting and nest again.": "To keep lines that belong to a part, choose “{button}” for their layer in 2D Nesting and nest again.",
   "Sheets only (recommended)": "Sheets only (recommended)",
   "Saved the whole drawing, with the originals and their packed copies. For the laser, export the sheets only.": "Saved the whole drawing, with the originals and their packed copies. For the laser, export the sheets only.",

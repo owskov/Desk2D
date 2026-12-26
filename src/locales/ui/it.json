@@ -9381,6 +9381,7 @@
   "nestWhole::1 helper text": "1 testo di aiuto",
   "nestWhole::{count} helper texts": "{count} testi di aiuto",
   "nestWhole::Whole drawing also holds what is not for cutting: {list}.": "L’intero disegno contiene anche ciò che non va tagliato: {list}.",
+  "nestWhole::what is not for cutting ({list})": "ciò che non va tagliato ({list})",
   "nestWhole::To keep lines that belong to a part, choose “{button}” for their layer in 2D Nesting and nest again.": "Per tenere le linee che appartengono a un pezzo, scegli «{button}» per il loro layer in 2D Nesting e disponi di nuovo.",
   "Sheets only (recommended)": "Solo lamiere (consigliato)",
   "Saved the whole drawing, with the originals and their packed copies. For the laser, export the sheets only.": "L’intero disegno è stato salvato, con gli originali e le loro copie disposte. Per il laser, esporta solo le lamiere.",

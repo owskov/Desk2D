@@ -9381,6 +9381,7 @@
   "nestWhole::1 helper text": "1 hjälptext",
   "nestWhole::{count} helper texts": "{count} hjälptexter",
   "nestWhole::Whole drawing also holds what is not for cutting: {list}.": "Hela ritningen har också det som inte ska skäras: {list}.",
+  "nestWhole::what is not for cutting ({list})": "det som inte ska skäras ({list})",
   "nestWhole::To keep lines that belong to a part, choose “{button}” for their layer in 2D Nesting and nest again.": "Vill du ha med linjer som hör till en del, välj ”{button}” för deras lager i 2D Nesting och packa igen.",
   "Sheets only (recommended)": "Bara skivor (rekommenderas)",
   "Saved the whole drawing, with the originals and their packed copies. For the laser, export the sheets only.": "Hela ritningen har sparats med originalen och deras packade kopior. Exportera bara skivorna till lasern.",

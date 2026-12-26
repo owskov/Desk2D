@@ -9381,6 +9381,7 @@
   "nestWhole::1 helper text": "1 hulptekst",
   "nestWhole::{count} helper texts": "{count} hulpteksten",
   "nestWhole::Whole drawing also holds what is not for cutting: {list}.": "De hele tekening bevat ook wat niet gesneden moet worden: {list}.",
+  "nestWhole::what is not for cutting ({list})": "wat niet gesneden moet worden ({list})",
   "nestWhole::To keep lines that belong to a part, choose “{button}” for their layer in 2D Nesting and nest again.": "Wil je lijnen die bij een onderdeel horen meenemen, kies dan „{button}” voor hun laag in 2D Nesting en nest opnieuw.",
   "Sheets only (recommended)": "Alleen platen (aanbevolen)",
   "Saved the whole drawing, with the originals and their packed copies. For the laser, export the sheets only.": "De hele tekening is opgeslagen, met de originelen en hun geplaatste kopieën. Exporteer voor de laser alleen de platen.",

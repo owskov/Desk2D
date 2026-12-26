@@ -9429,6 +9429,7 @@
   "nestWhole::1 helper text": "1 yardımcı metin",
   "nestWhole::{count} helper texts": "{count} yardımcı metin",
   "nestWhole::Whole drawing also holds what is not for cutting: {list}.": "Tüm çizimde kesilmeyecek şeyler de var: {list}.",
+  "nestWhole::what is not for cutting ({list})": "kesilmeyecek şeyler ({list})",
   "nestWhole::To keep lines that belong to a part, choose “{button}” for their layer in 2D Nesting and nest again.": "Bir parçaya ait çizgileri tutmak için 2D Nesting’de katmanları için “{button}” seçin ve yeniden yerleştirin.",
   "Sheets only (recommended)": "Yalnızca levhalar (önerilen)",
   "Saved the whole drawing, with the originals and their packed copies. For the laser, export the sheets only.": "Çizimin tamamı orijinaller ve yerleştirilmiş kopyalarıyla birlikte kaydedildi. Lazer için yalnızca levhaları dışa aktarın.",
