@@ -10947,5 +10947,7 @@
   "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "Teksty na warstwach znakowania nie zostaną wycięte ({v0}): CNC / CAM tnie tylko linie. Zamień je na linie poleceniem TXTEXP albo zapisz jako tekst do grawerowania (ENGRAVETEXT).",
   "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "Tnie 1 ścieżkę kerf z CNC / CAM (szerokość cięcia {v0} {v1}) zamiast jej obrysu. Ustawiona tu szerokość cięcia nie jest dodawana ponownie.",
   "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Tnie {v2} ścieżek kerf z CNC / CAM (szerokość cięcia {v0} {v1}) zamiast ich obrysów. Ustawiona tu szerokość cięcia nie jest dodawana ponownie.",
-  "At startup": "Przy starcie"
+  "At startup": "Przy starcie",
+  "UNDO: Desk2D keeps the last {count} steps of this drawing. Older steps are removed as you work; the drawing itself does not change.": "UNDO: Desk2D przechowuje ostatnie {count} kroków tego rysunku. Starsze kroki są usuwane podczas pracy; sam rysunek się nie zmienia.",
+  "Nothing more to undo: only the last {count} steps of this drawing are kept. Older steps were removed.": "Nie ma nic więcej do cofnięcia: przechowywane są tylko ostatnie {count} kroków tego rysunku. Starsze kroki zostały usunięte."
 }

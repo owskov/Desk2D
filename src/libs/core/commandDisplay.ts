@@ -575,6 +575,11 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^(Desk2D v\S+) (— Strictly 2D CAD Studio: .+)$/, (m) => `{version} ${m[2]}`, ['version']],
   [/^NEW: Opened blank (\w+) drawing (".+" \([^)]+\))\.$/, 'NEW: Opened blank {format} drawing {file}.', ['format', 'file']],
   [/^Already open: (".+")\. Switched to its tab\.$/s, 'Already open: {file}. Switched to its tab.', ['file']],
+  // fortryd-graense (skabelon-indgange-01): the oldest Undo steps of a drawing are dropped.
+  [/^UNDO: Desk2D keeps the last (\d+) steps of this drawing\. Older steps are removed as you work; the drawing itself does not change\.$/,
+    'UNDO: Desk2D keeps the last {count} steps of this drawing. Older steps are removed as you work; the drawing itself does not change.', ['count']],
+  [/^Nothing more to undo: only the last (\d+) steps of this drawing are kept\. Older steps were removed\.$/,
+    'Nothing more to undo: only the last {count} steps of this drawing are kept. Older steps were removed.', ['count']],
   [/^ARRAY \(Rectangular\): Created (\d+) associative copies \((\d+)×(\d+)\)\. Edit live with ARRAYEDIT \(AE\)\.$/,
     'ARRAY (Rectangular): Created {count} associative copies ({rows}×{cols}). Edit live with ARRAYEDIT (AE).', ['count', 'rows', 'cols']],
   [/^ARRAY \(Polar\): Created (\d+) associative copies \((\d+) total items over (-?\d+(?:\.\d+)?)°\)\. Edit live with ARRAYEDIT \(AE\)\.$/,

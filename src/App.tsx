@@ -43,6 +43,7 @@ import {
   saveStartupPreferences,
   type StartupPreferences,
 } from '@core/startupPreferences';
+import { isTrimmedUndoStack, markTrimmedUndoStack, undoExhaustedLine, undoStepsToKeep, undoTrimmedLine } from '@core/undoBudget';
 import { isUntouchedStartTab, placeOpenedTab } from '@core/startDrawingTab';
 import { agentDrawingTabName, isUntitledDrawingName, nextUntitledDrawingName, untitledDrawingBase } from '@core/untitledDrawing';
 import { fileFingerprint, findOpenDuplicate } from '@core/duplicateOpen';
@@ -814,7 +815,11 @@ interface DocTabState {
   savedCopy?: SavedDrawingCopy | null;
 }
 
-const MAX_UNDO_HISTORY = 80;
+/** Redo keeps as many steps as Undo may (memory-based, at least 80; see undoBudget.ts). */
+function capRedoStack(redo: CadDocument[]): CadDocument[] {
+  const keep = undoStepsToKeep(redo);
+  return redo.length > keep ? redo.slice(-keep) : redo;
+}
 const MAX_OPEN_GROUP_UNDO_HISTORY = 10000;
 interface PlacementView {
   camera?: CameraState;
@@ -931,9 +936,11 @@ function capUndoStackState(
     }
     return { undoStack: nextStack, undoGroupStarts: nextGroups, undoMarks: nextMarks };
   }
-  const maxLen = control === 'ONE' ? 1 : MAX_UNDO_HISTORY;
+  // fortryd-graense: as many steps as fit in the memory budget, never fewer than 80 (undoBudget.ts).
+  const maxLen = control === 'ONE' ? 1 : undoStepsToKeep(stack);
   const dropped = Math.max(0, stack.length - maxLen);
   const nextStack = dropped > 0 ? stack.slice(dropped) : stack;
+  if (dropped > 0 && control !== 'ONE') markTrimmedUndoStack(nextStack);
   return {
     undoStack: nextStack,
     undoGroupStarts: shiftAndPruneUndoIndices(groupStarts, dropped, nextStack.length),
@@ -941,7 +948,7 @@ function capUndoStackState(
   };
 }
 
-/** Push a document snapshot onto an undo stack while honoring `undoControl`, open UNDO groups, the 80-entry cap, and mark/group index alignment. */
+/** Push a document snapshot onto an undo stack while honoring `undoControl`, open UNDO groups, the memory-based cap (at least 80), and mark/group index alignment. */
 function pushUndoToStack(
   stack: CadDocument[],
   snapshot: CadDocument,
@@ -2423,6 +2430,8 @@ export const App: React.FC = () => {
 
   const safeIdx = Math.min(activeTabIdx, tabs.length - 1);
   const currentTab = tabs[safeIdx];
+  const currentTabRef = useRef(currentTab);
+  currentTabRef.current = currentTab;
   useEffect(() => {
     plotMemory.syncTabs(tabs.map((t) => ({ tabId: t.tabId, fileName: t.sourceFileName })));
   }, [plotMemory, tabs]);
@@ -2560,6 +2569,28 @@ export const App: React.FC = () => {
     if (!lines || lines.length === 0) return;
     writeLogs(lines, false, 'passive');
   }, [writeLogs]);
+  // fortryd-graense: the first time a drawing's Undo history drops its oldest step, one quiet line in the command
+  // window says so (nothing covers the drawing). Undo with nothing left then explains why (nothingToUndoLine).
+  // Keyed by tab id (and its block editor session); the value is how many steps the history kept.
+  const undoTrimmedTabsRef = useRef(new Map<string, number>());
+  useEffect(() => {
+    const told = undoTrimmedTabsRef.current;
+    const lines: string[] = [];
+    for (const t of tabs) {
+      for (const [key, stack] of [[t.tabId, t.undoStack], [`${t.tabId}:bedit`, t.beditSession?.undoStack]] as const) {
+        if (!stack || !isTrimmedUndoStack(stack)) continue;
+        if (!told.has(key)) lines.push(undoTrimmedLine(stack.length));
+        told.set(key, stack.length);
+      }
+    }
+    if (lines.length) appendPassiveLogs(lines);
+  }, [tabs, appendPassiveLogs]);
+  /** The line for Undo with an empty history: explains it when this drawing's oldest steps were dropped. */
+  const nothingToUndoLine = useCallback((): string => {
+    const tab = currentTabRef.current;
+    const kept = tab ? undoTrimmedTabsRef.current.get(tab.beditSession ? `${tab.tabId}:bedit` : tab.tabId) : undefined;
+    return kept ? undoExhaustedLine(kept) : 'Nothing to undo.';
+  }, []);
   // Turning Scripts & Macros on mid-session loads the startup LISP files into the open drawings
   // (makeFreshTab only does it for drawings opened while the group was already on).
   const prevScriptingEnabled = useRef(scriptingEnabled);
@@ -4062,7 +4093,7 @@ export const App: React.FC = () => {
       }
       const activeStack = currentTab.beditSession ? currentTab.beditSession.undoStack : currentTab.undoStack;
       if (activeStack.length === 0) {
-        appendLogs(['Nothing to undo.']);
+        appendLogs([nothingToUndoLine()]);
         onOutcome?.('empty');
         return;
       }
@@ -4093,7 +4124,7 @@ export const App: React.FC = () => {
             appendLogs(['Command step undone.']);
           }
         } else {
-          appendLogs(['Nothing to undo.']);
+          appendLogs([nothingToUndoLine()]);
         }
         onOutcome?.(stepOutcome);
       });
@@ -4179,7 +4210,7 @@ export const App: React.FC = () => {
       } else {
         clearCliHint();
         clearRibbonHighlight();
-        appendLogs(['Nothing to undo.']);
+        appendLogs([nothingToUndoLine()]);
       }
       onOutcome?.(undoOutcome);
     });
@@ -4664,12 +4695,7 @@ export const App: React.FC = () => {
           const rawGroups = undoMeta?.undoGroupStarts ?? tab.beditSession.undoGroupStarts;
           const rawMarks = undoMeta?.undoMarks ?? tab.beditSession.undoMarks;
           const capped = capUndoStackState(nextUndo, nextControl, rawGroups, rawMarks);
-          const trimmedRedo =
-            nextControl === 'NONE'
-              ? []
-              : nextRedo.length > MAX_UNDO_HISTORY
-                ? nextRedo.slice(-MAX_UNDO_HISTORY)
-                : nextRedo;
+          const trimmedRedo = nextControl === 'NONE' ? [] : capRedoStack(nextRedo);
           return {
             ...tab,
             doc: rawNextDoc,
@@ -4698,12 +4724,7 @@ export const App: React.FC = () => {
         const rawGroups = undoMeta?.undoGroupStarts ?? tab.undoGroupStarts;
         const rawMarks = undoMeta?.undoMarks ?? tab.undoMarks;
         const capped = capUndoStackState(nextUndo, nextControl, rawGroups, rawMarks);
-        const trimmedRedo =
-          nextControl === 'NONE'
-            ? []
-            : nextRedo.length > MAX_UNDO_HISTORY
-              ? nextRedo.slice(-MAX_UNDO_HISTORY)
-              : nextRedo;
+        const trimmedRedo = nextControl === 'NONE' ? [] : capRedoStack(nextRedo);
         return {
           ...tab,
           doc: nextDoc,
@@ -4761,7 +4782,7 @@ export const App: React.FC = () => {
           if (blockedTrace) {
             appendLogs([`> UNDO ${count}`, 'TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.']);
           } else if (undoneCount === 0) {
-            appendLogs([`> UNDO ${count}`, 'Nothing to undo.']);
+            appendLogs([`> UNDO ${count}`, nothingToUndoLine()]);
           } else {
             appendLogs([`> UNDO ${count}`, `UNDO: Reverted ${undoneCount} ${undoneCount === 1 ? 'operation' : 'operations'}.`]);
           }
@@ -4908,7 +4929,7 @@ export const App: React.FC = () => {
           if (blockedTrace) {
             appendLogs([`> UNDO ${opt}`, 'TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.']);
           } else if (undoneCount === 0) {
-            appendLogs([`> UNDO ${opt}`, hadMark ? 'UNDO Back: Already at mark.' : 'Nothing to undo.']);
+            appendLogs([`> UNDO ${opt}`, hadMark ? 'UNDO Back: Already at mark.' : nothingToUndoLine()]);
           } else {
             appendLogs([`> UNDO ${opt}`, `UNDO Back: Reverted ${undoneCount} ${undoneCount === 1 ? 'operation' : 'operations'}${hadMark ? ' to mark' : ' (no mark set — reverted to start of history)'}.`]);
           }
@@ -12927,6 +12948,9 @@ export const App: React.FC = () => {
     !!panelUndo || activeCommand?.name === 'UX_PICK' ||
     (currentTab.beditSession ? currentTab.beditSession.undoStack.length > 0 : currentTab.undoStack.length > 0) ||
     Boolean(activeCommand && hasInCommandUndoWork(activeCommand));
+  // fortryd-graense: the disabled Undo button says why there is nothing left when old steps were dropped.
+  const undoTrimmedKept = undoTrimmedTabsRef.current.get(currentTab.beditSession ? `${currentTab.tabId}:bedit` : currentTab.tabId);
+  const undoExhaustedHint = !canUndo && undoTrimmedKept ? commandHistoryLine(undoExhaustedLine(undoTrimmedKept), uiLang) : undefined;
   const canRedo = panelUndo
     ? panelUndo.canRedoDraft(redoStack) || panelUndo.canRedoDocument(redoStack)
     : redoStack.length > 0;
@@ -13436,6 +13460,7 @@ export const App: React.FC = () => {
         lispCommands={currentTab.lispCommands}
         customAliases={effectiveAliases}
         canUndo={canUndo}
+        undoExhaustedHint={undoExhaustedHint}
         canRedo={canRedo}
         theme={theme}
         uiLang={uiLang}

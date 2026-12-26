@@ -11006,5 +11006,7 @@
   "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "{v0} tekster på mærkelag skæres ikke: CNC/CAM skærer kun streger. Lav dem om til streger med TXTEXP, eller skriv dem som gravertekst (ENGRAVETEXT).",
   "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "Skærer 1 kerf-bane fra CNC/CAM ({v0} {v1} snit) i stedet for dens omrids. Snitbredden her lægges ikke oven i igen.",
   "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Skærer {v2} kerf-baner fra CNC/CAM ({v0} {v1} snit) i stedet for deres omrids. Snitbredden her lægges ikke oven i igen.",
-  "At startup": "Ved start"
+  "At startup": "Ved start",
+  "UNDO: Desk2D keeps the last {count} steps of this drawing. Older steps are removed as you work; the drawing itself does not change.": "UNDO: Desk2D gemmer de seneste {count} trin i denne tegning. Ældre trin fjernes, mens du arbejder; selve tegningen ændres ikke.",
+  "Nothing more to undo: only the last {count} steps of this drawing are kept. Older steps were removed.": "Der er ikke mere at fortryde: kun de seneste {count} trin i denne tegning gemmes. Ældre trin er fjernet."
 }
