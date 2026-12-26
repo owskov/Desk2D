@@ -808,6 +808,7 @@ function isValidBlockDefinitionRecord(k: string, blk: unknown, depth = 0): boole
     (blk.connectionPins === undefined ||
       (Array.isArray(blk.connectionPins) && blk.connectionPins.every(isValidConnectionPin))) &&
     (blk.autoWipeout === undefined || typeof blk.autoWipeout === 'boolean') &&
+    (blk.units === undefined || (typeof blk.units === 'string' && VALID_UNITS.has(blk.units))) &&
     (blk.visibilityStates === undefined ||
       (Array.isArray(blk.visibilityStates) && blk.visibilityStates.every((s: unknown) => typeof s === 'string')))
   );

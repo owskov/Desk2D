@@ -274,6 +274,10 @@ export const camKerfLayerHintText = (layer: string, lang: AppLanguage) =>
 export const camReapplyForBitText = (dia: number, units: string, lang: AppLanguage) =>
   f('Re-apply step 3 for the Ø{v0} {v1} bit', { v0: dia, v1: units }, lang);
 
+/** One click in step 3: make the out-of-date toolpaths again for the cutter chosen now. */
+export const camReapplyForKerfText = (kerf: number, units: string, lang: AppLanguage) =>
+  f('Make the toolpaths again for {v0} {v1}', { v0: kerf, v1: units }, lang);
+
 export const camNoKerfOnTheLineText = (onTheLine: string, lang: AppLanguage) =>
   f('No kerf toolpaths: the bit would {v0}.', { v0: onTheLine }, lang);
 
@@ -484,6 +488,10 @@ export const camSkippedMarkingNoteText = (layers: readonly { layer: string; coun
   f('{v0} (select only marking to cut it).', {
     v0: layers.map((r) => camSkippedMarkingLayerText(r.count, r.layer, lang)).join(', '),
   }, lang);
+/** cnc-tekst-udeladt: selected TEXT / MTEXT on a marking layer is never cut — say so, and how it becomes lines. */
+export const camSkippedMarkingTextText = (n: number, lang: AppLanguage) => n === 1
+  ? f('1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).', {}, lang)
+  : f('{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).', { v0: n }, lang);
 // cnc-standardvaerktoej-01 (A1): visible bit, depth, sheet-thickness comparison and pre-export confirmation.
 
 const camPassLabel = (passes: number, lang: AppLanguage) =>

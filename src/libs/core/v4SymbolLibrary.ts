@@ -76,6 +76,30 @@ export function symbolUnitScale(nativeUnit: CadUnit | undefined, docUnit: CadUni
   return Number.isFinite(f) && f > 0 ? Number(f.toPrecision(10)) : 1;
 }
 
+/**
+ * The scale INSERT proposes for a block in a drawing with `docUnit` (indsaet-tommer-rest-01): the unit scale of a
+ * block drawn in its own unit (a standard part or symbol in mm), else 1 as before.
+ */
+export function blockInsertScale(block: Pick<BlockDefinition, 'units'> | undefined, docUnit: CadUnit): number {
+  return block?.units && block.units !== docUnit ? symbolUnitScale(block.units, docUnit) : 1;
+}
+
+/**
+ * The one scale every copy of `blockName` in the drawing has (same X and Y), or undefined when there is no copy or
+ * the copies differ. INSERT names it for a block that does not say its unit: a fact, not a guess from its size.
+ */
+export function sharedCopyScale(entities: readonly CadEntity[], blockName: string): number | undefined {
+  let found: number | undefined;
+  const same = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b));
+  for (const e of entities) {
+    if (e.type !== 'insert' || e.blockName !== blockName) continue;
+    const s = Math.abs(e.scaleX);
+    if (!(s > 0) || !same(s, Math.abs(e.scaleY)) || (found !== undefined && !same(s, found))) return undefined;
+    found ??= s;
+  }
+  return found;
+}
+
 const SIZE_IN_NAME_RE = /\s*\(((?:Ø)?\d+(?:[.,]\d+)?(?:\s*[×x/]\s*(?:Ø)?\d+(?:[.,]\d+)?)*)\)\s*/;
 
 /** Split "Single Swing Door (90)" into a clean display name and its nominal size token ("90"). */
@@ -731,6 +755,19 @@ export function computeBlockLocalBounds(
   };
 }
 
+/**
+ * Whether two definitions of the same part have the same size (indsaet-tommer-rest-01). A definition that came in by
+ * paste from a drawing with other units carries the same name, description and objects at another size: reusing it
+ * for a new insert would make the part that many times too large or too small.
+ */
+export function sameBlockSize(a: BlockDefinition, b: BlockDefinition): boolean {
+  const pa = computeBlockLocalBounds(a);
+  const pb = computeBlockLocalBounds(b);
+  const tol = 1e-5 * Math.max(pa.width, pa.height, pb.width, pb.height);
+  return Math.abs(pa.width - pb.width) <= tol && Math.abs(pa.height - pb.height) <= tol &&
+    Math.abs(pa.minX - pb.minX) <= tol && Math.abs(pa.minY - pb.minY) <= tol;
+}
+
 export type SymbolBatchLayout = 'row' | 'grid' | 'stack';
 
 export interface BatchSymbolInsertRequest {
@@ -874,7 +911,7 @@ export function insertExpandedSymbolsBatch(
     if (!blockKey) {
       blockKey = sym.block.name;
       const existing = nextBlocks[blockKey];
-      if (existing && existing.description !== sym.block.description) {
+      if (existing && (existing.description !== sym.block.description || !sameBlockSize(existing, sym.block))) {
         let n = 2;
         while (nextBlocks[`${blockKey}_${n}`]) n++;
         blockKey = `${blockKey}_${n}`;

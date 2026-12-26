@@ -221,7 +221,8 @@ function deepSignature(name: string, blocks: Readonly<Record<string, BlockDefini
   if (!def) return 'missing';
   if (seen.has(name)) return 'cycle';
   seen.add(name);
-  const { name: _n, entities, ...meta } = def;
+  // The unit is compared on its own (insertConflicts): a copy placed before blocks kept their unit is the same block.
+  const { name: _n, entities, units: _u, ...meta } = def;
   const own = stable({ ...meta, entities: entities.map(({ id: _id, ...rest }) => rest) });
   const kids = [...new Set(referencedNames(def))].sort().map((k) => `${k}=${deepSignature(k, blocks, new Set(seen))}`);
   return `${own}|${kids.join(';')}`;
@@ -257,7 +258,8 @@ export function entryFromDrawing(doc: Pick<CadDocument, 'blocks' | 'layers' | 's
   return {
     id,
     name: blockName,
-    unit: doc.settings.units,
+    // A standard part or symbol is drawn in its own unit (mm) whatever the drawing's unit (indsaet-tommer-rest-01).
+    unit: block.units ?? doc.settings.units,
     savedAt,
     block: structuredClone(block),
     nested: structuredClone(nested),
@@ -441,11 +443,14 @@ export function previewBlock(entry: MyBlockEntry): BlockDefinition {
 // ---------------------------------------------------------------------------------------------------------------
 // Placing an entry in a drawing
 
-/** Names of the entry's blocks that the drawing already has with different content. */
+/** Names of the entry's blocks that the drawing already has with different content (or another known unit). */
 export function insertConflicts(doc: Pick<CadDocument, 'blocks'>, entry: MyBlockEntry): string[] {
   const incoming = entryBlocks(entry);
+  const unitOf = (def: BlockDefinition) => def.units ?? (def === entry.block ? entry.unit : undefined);
+  const otherUnit = (a: BlockDefinition, b: BlockDefinition) => Boolean(unitOf(a) && unitOf(b) && unitOf(a) !== unitOf(b));
   return Object.keys(incoming).filter(
-    (n) => Object.prototype.hasOwnProperty.call(doc.blocks, n) && deepSignature(n, doc.blocks) !== deepSignature(n, incoming),
+    (n) => Object.prototype.hasOwnProperty.call(doc.blocks, n) &&
+      (deepSignature(n, doc.blocks) !== deepSignature(n, incoming) || otherUnit(doc.blocks[n], incoming[n])),
   );
 }
 
@@ -463,7 +468,11 @@ export interface PreparedInsert {
  * A name with different content is replaced (`replace`, every copy in the drawing changes) or the incoming block
  * gets a free name such as FRAME_2 (`keep`, the drawing's own block stays as it is).
  */
-export function prepareInsert(doc: Pick<CadDocument, 'blocks' | 'layers'>, entry: MyBlockEntry, choice: 'replace' | 'keep'): PreparedInsert {
+export function prepareInsert(
+  doc: Pick<CadDocument, 'blocks' | 'layers'> & Partial<Pick<CadDocument, 'settings'>>,
+  entry: MyBlockEntry,
+  choice: 'replace' | 'keep',
+): PreparedInsert {
   const incoming = entryBlocks(entry);
   const conflicts = new Set(insertConflicts(doc, entry));
   const rename: Record<string, string> = {};
@@ -487,6 +496,9 @@ export function prepareInsert(doc: Pick<CadDocument, 'blocks' | 'layers'>, entry
     if (has(n) && !conflicts.has(n)) continue; // the same block is already there
     const name = rename[n] ?? n;
     defs[name] = { ...structuredClone(def), name, entities: renameRefs(structuredClone(def.entities)) };
+    // Saved from a drawing with another unit: the numbers stay in that unit (the copy's scale converts them), so the
+    // definition says so, and INSERT by name in this drawing proposes the same scale (indsaet-tommer-rest-01).
+    if (!defs[name].units && doc.settings && entry.unit !== doc.settings.units) defs[name].units = entry.unit;
   }
   const present = new Set(doc.layers.map((l) => layerKey(l.name)));
   const layers = entry.layers.filter((l) => !present.has(layerKey(l.name))).map((l) => ({ ...l }));

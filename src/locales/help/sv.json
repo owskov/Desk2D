@@ -379,7 +379,7 @@
         "Transformera markerade objekt med MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) och STRETCH (S). MIRROR, COPY och ROTATE med kopia visar hur många kopior som ligger exakt ovanpå befintliga objekt på samma lager. Kopiorna finns kvar i ritningen tills du ångrar med Ctrl+Z.",
         "I TRIM kan du använda Välj skärkant för att begränsa nästa snitt till en kontur. Det hjälper när originalet och en förskjuten kopia korsar samma cirkel.",
         "Städa upp korsningar med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) och JOIN (J).",
-        "TRIM och BREAK fungerar även på ellipser, ellipsbågar samt öppna och slutna splines; JOIN slår samman kollineära linjer till en linje och bågar på samma cirkel till en båge; och LENGTHEN fungerar på öppna polylinjer (med bevarat centrum och radie på ändbågar) och öppna splines.",
+        "TRIM och BREAK fungerar även på ellipser, ellipsbågar samt öppna och slutna splines; STRETCH flyttar en ändpunkt på en båge medan den andra änden och båghöjden bevaras, och måtten och skrafferingarna på bågen följer med; JOIN slår samman kollineära linjer till en linje och bågar på samma cirkel till en båge; och LENGTHEN fungerar på öppna polylinjer (med bevarat centrum och radie på ändbågar) och öppna splines.",
         "Använd BREAKATPOINT för att dela ett objekt vid en enskild vald punkt.",
         "Skapa parallell geometri med OFFSET (O) — kopior läggs på källobjektets lager som standard (växla till Aktuellt lager på kommandoraden vid behov; ditt val sparas) — eller skapa mönsterkopior med ARRAY (rektangulär, polär eller längs bana). I ARRAY går Ångra, Ctrl+Z eller U tillbaka genom ändringarna i panelen och tar sedan bort markeringen. Stäng panelen för att ångra tidigare arbete.",
         "Markera valfritt objekt i viloläge för att visa blå grepp; klicka på ett grepp för att sträcka ändpunkter, centrum eller radier direkt.",
@@ -455,7 +455,7 @@
         "symbol"
       ],
       "steps": [
-        "Markera objekt och kör BLOCK (B) för att spara en återanvändbar blockdefinition med baspunkt, och placera sedan instanser med INSERT (I).",
+        "Markera objekt och kör BLOCK (B) för att spara en återanvändbar blockdefinition med baspunkt, och placera sedan instanser med INSERT (I). En standarddel eller en symbol ritad i mm föreslås i den skala som ger verklig storlek i en ritning i tum, cm eller m; en skala du skriver själv används som du skrev den.",
         "Infoga › Blockredigerare (BEDIT) › Redigera geometri på ritytan öppnar blocket. Du kan rita, radera eller flytta en fältetikett på ritytan. Spara block (BSAVE) uppdaterar varje kopia. Lägg till grepp (DYNBLOCKEDITOR) lägger till sträck-, vänd- eller rotationsgrepp. Klicka på blocket där greppet ska sitta. Förhandsvisningen visar vad som rör sig.",
         "Infoga › Lägg till fält (ATTDEF) placerar ett gemensamt fält i blocket med dess texthöjd. Utan block placeras fältet på ritningen och visar sitt namn; markera det tillsammans med ritningen och använd BLOCK, så blir det ett fält i blocket. INSERT frågar efter värdena innan du placerar kopian, och i en liten ruta vid varje ny kopia (Enter behåller de senaste värdena). Redigera värden (ATTEDIT) eller Egenskaper ändrar värdet på en kopia och lägger till ett saknat värde automatiskt. Synka fält (ATTSYNC) förhandsgranskar vilka kopior som får eller förlorar fält innan du tillämpar uppdateringen.",
         "WBlock sparar ett block (med dess fält och grepp), markerade objekt eller hela ritningen som en .DWG-fil (R2000-format, öppnas i andra CAD-program); utan markering frågar kommandot vad som ska sparas, baspunkt och filnamn.",
@@ -1093,7 +1093,8 @@
         "Flytande inre öar (djup ≥ 2 inuti ett utskuret hål) förankras automatiskt med skarpa motstående schablonbryggor så att ingenting faller ut vid skärningen. Öar som inte når kanten av hålet får en brygga till en grannö som redan hålls (Håll inre öar via grannöar, på som standard).",
         "Mjuk tangentbåganpassning ersätter tunga splines och täta mikrosegment med äkta cirkelbågar (≤ 0,03 mm kordfel), vilket ger snabb, svedjefri G02/G03-laserskärning i både DXF R12 och SVG.",
         "Utjämnade banor (kurvor anpassade till bågar) påverkar oftast nästan varje bana och är därför dolda från början i Visa ändringar — om inte utjämning är den enda geometriska ändringen i filen. Klicka på dess bricka för att se vilka kurvor som anpassades.",
-        "Märket visar ✓ Laserfärdig endast när inget kräver kontroll (import- eller rensningsvarningar); annars står det ⚠ Laserfärdig — kontrollera varningar, i linje med kontrollstatusen i fillistan."
+        "Märket visar ✓ Laserfärdig endast när inget kräver kontroll (import- eller rensningsvarningar); annars står det ⚠ Laserfärdig — kontrollera varningar, i linje med kontrollstatusen i fillistan.",
+        "Kerf-banor som gjorts i CNC/CAM skärs i stället för sin kontur, aldrig båda, och snittbredden här läggs inte till en gång till; detaljerna visar vilken snittbredd som används. Har en kontur ändrats efter att banan gjordes, görs filen först när du klickar på Beräkna banorna igen."
       ]
     },
     "academy-mode": {
@@ -1262,7 +1263,9 @@
         "Torrkör alltid ny G-kod ovanför skivan (upphöjt Z) före det första riktiga snittet och kontrollera nollpunkt, matning och spindelvarvtal för ditt material.",
         "G-kod skrivs i mm (G21) för metriska ritningar och i tum (G20) för tumritningar, med en styrsystemsäker kommentar överst med verktyg, diameter, skärdjup, antal passeringar och enhet. Utan radiekompensering i styrsystemet fräses slutna konturer alltid i fast medfräsningsriktning (ytterkontur medurs, hål moturs; motfräsning när högerkompensering väljs) utan att ritningen ändras.",
         "Ordningen spelar roll: rensa → hörnfrigångar → snittbredd → G-kod. Hörnfrigångar som läggs till efter snittbreddssteget gör snittbreddsbanorna inaktuella (Studion blockerar export tills du förskjuter snittbredden igen); G-kod före snittbredd gör detaljer en halv snittbredd för små.",
-        "Efter 2D-nästling får varje ark en egen fil med X0 Y0 i arkets nedre vänstra hörn; flera filer kommer i en ZIP. Exporten varnar för öppna banändar och banor som fräsen skulle skära två gånger."
+        "Efter 2D-nästling får varje ark en egen fil med X0 Y0 i arkets nedre vänstra hörn; flera filer kommer i en ZIP. Exporten varnar för öppna banändar och banor som fräsen skulle skära två gånger.",
+        "DXF- och SVG-skärfiler och plåtfilerna efter 2D-nesting följer samma regel som G-koden: Har en kontur eller verktyget ändrats efter snittbreddssteget, även med 0,01 mm, sparas inte filen, och meddelandet har ett klick som beräknar banorna igen.",
+        "Text på ett märk- eller graveringslager skärs inte: CNC/CAM skär bara linjer. Markerar du sådan text säger studion och exportmeddelandet det. Gör om den till linjer med TXTEXP, eller skriv den som graveringstext (ENGRAVETEXT)."
       ]
     },
     "v5-studio-production-tools": {

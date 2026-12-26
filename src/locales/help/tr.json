@@ -349,7 +349,7 @@
         "Seçili nesneleri MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) ve STRETCH (S) ile dönüştürün. MIRROR, COPY ve kopyalama seçeneğiyle ROTATE, aynı katmandaki mevcut nesnelerle tam olarak çakışan kopyaların sayısını gösterir. Ctrl+Z ile işlemi geri alana kadar kopyalar çizimde kalır.",
         "TRIM'de bir sonraki kesimi tek bir konturla sınırlamak için Kesme sınırını seç seçeneğini kullanın. Bu, orijinal ve ötelenmiş kopya aynı daireyi kestiğinde işe yarar.",
         "Kesişimleri TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) ve JOIN (J) ile düzenleyin.",
-        "TRIM ve BREAK elipslerde, elips yaylarında ve açık veya kapalı spline eğrilerinde de çalışır; JOIN doğrusal çizgileri tek çizgide ve aynı dairedeki yayları tek yayda birleştirir; LENGTHEN açık çoklu çizgilerde (uç yayının merkez ve yarıçapını koruyarak) ve açık spline eğrilerinde çalışır.",
+        "TRIM ve BREAK elipslerde, elips yaylarında ve açık veya kapalı spline eğrilerinde de çalışır; STRETCH bir yayın tek ucunu diğer ucu ve yay yüksekliğini koruyarak taşır; bu yaydaki ölçüler ve taramalar da onu izler; JOIN doğrusal çizgileri tek çizgide ve aynı dairedeki yayları tek yayda birleştirir; LENGTHEN açık çoklu çizgilerde (uç yayının merkez ve yarıçapını koruyarak) ve açık spline eğrilerinde çalışır.",
         "Bir nesneyi seçilen tek bir noktadan bölmek için BREAKATPOINT komutunu kullanın.",
         "OFFSET (O) ile paralel geometri oluşturun — kopyalar varsayılan olarak kaynak nesnenin katmanına yerleştirilir (gerekirse komut satırında Geçerli katman seçeneğine geçin; seçiminiz hatırlanır) — veya ARRAY (Dikdörtgen, Kutupsal ya da Yol) ile desenli kopyalar oluşturun. ARRAY içinde Geri Al, Ctrl+Z veya U önce paneldeki değişiklikleri geri alır, sonra seçimi kaldırır. Önceki çalışmayı geri almak için paneli kapatın.",
         "Mavi tutamaçları göstermek için boştayken herhangi bir nesneyi seçin; uç noktaları, merkezleri veya yarıçapları doğrudan esnetmek için bir tutamaca tıklayın.",
@@ -425,7 +425,7 @@
         "sembol"
       ],
       "steps": [
-        "Nesneleri seçin ve taban noktası olan yeniden kullanılabilir bir blok tanımı saklamak için BLOCK (B) komutunu çalıştırın, ardından INSERT (I) ile örneklerini yerleştirin.",
+        "Nesneleri seçin ve taban noktası olan yeniden kullanılabilir bir blok tanımı saklamak için BLOCK (B) komutunu çalıştırın, ardından INSERT (I) ile örneklerini yerleştirin. mm ile çizilmiş bir standart parça veya sembol, inç, cm veya m cinsinden bir çizimde gerçek boyutunu veren ölçekle önerilir; kendiniz yazdığınız ölçek yazıldığı gibi kullanılır.",
         "Ekle › Blok düzenleyici (BEDIT) › Geometriyi çizim alanında düzenle bloğu açar. Çizim alanında çizebilir, silebilir veya bir veri alanı etiketini taşıyabilirsiniz. Bloğu kaydet (BSAVE) her kopyayı günceller. Tutamaç ekle (DYNBLOCKEDITOR) esnetme, çevirme veya döndürme tutamaçları ekler. Tutamacın olacağı yerde bloğa tıklayın. Önizleme neyin hareket edeceğini gösterir.",
         "Ekle › Alan ekle (ATTDEF), blok üzerine yazı yüksekliğini kullanarak paylaşılan bir veri alanı yerleştirir. Blok yoksa alan çizime yerleştirilir ve adını gösterir; çizimle birlikte seçip BLOCK kullanın, alan bloğun alanı olur. INSERT kopyayı yerleştirmeden önce değerleri sorar ve sonraki her kopyada küçük bir kutuda sorar (Enter son değerleri korur). Değerleri düzenle (ATTEDIT) veya Özellikler, tek bir kopyadaki değeri değiştirir ve eksik bir değeri otomatik olarak ekler. Alanları eşitle (ATTSYNC), güncellemeyi uygulamadan önce hangi kopyaların veri alanı kazanacağını veya kaybedeceğini önizler.",
         "WBlock bir bloğu (veri alanları ve tutamaçlarıyla birlikte), seçili nesneleri veya tüm çizimi .DWG dosyası olarak kaydeder (R2000 biçimi, diğer CAD programlarında açılır); seçim yoksa neyin kaydedileceğini, taban noktasını ve dosya adını sorar.",
@@ -1048,7 +1048,8 @@
         "Serbest iç adalar (bir kesim deliği içinde derinlik ≥ 2), kesim sırasında hiçbir şeyin düşmemesi için karşılıklı net şablon köprüleriyle (tutucular) otomatik olarak sabitlenir. Deliğin kenarına ulaşamayan adalar, zaten tutulan komşu bir adaya köprü alır (İç adaları komşular üzerinden tut, varsayılan olarak açık).",
         "Düzgün teğet yay uydurma, ağır spline eğrilerini ve yoğun mikro parçaları gerçek dairesel yaylarla (<= 0.03 mm kiriş hatası) değiştirir; böylece hem DXF R12 hem SVG'de hızlı, yanık izi bırakmayan G02/G03 lazer kesimi sağlanır.",
         "Yumuşatılmış yollar (yay olarak yeniden uydurulan eğriler) genellikle neredeyse her yola dokunur; bu nedenle bu kategori, yumuşatma o dosyanın geometrisindeki tek değişiklik olmadığı sürece Değişiklikleri göster'de gizli başlar. Hangi eğrilerin yeniden uydurulduğunu görmek için etiketine tıklayın.",
-        "Rozet, yalnızca kontrol gerektiren hiçbir şey olmadığında (içe aktarma veya temizleme uyarıları) ✓ Lazere hazır gösterir; aksi halde dosya listesindeki Kontrol durumuyla eşleşecek şekilde ⚠ Lazere hazır — uyarıları kontrol edin yazar."
+        "Rozet, yalnızca kontrol gerektiren hiçbir şey olmadığında (içe aktarma veya temizleme uyarıları) ✓ Lazere hazır gösterir; aksi halde dosya listesindeki Kontrol durumuyla eşleşecek şekilde ⚠ Lazere hazır — uyarıları kontrol edin yazar.",
+        "CNC / CAM'de yapılan kerf yolları dış hatları yerine kesilir, asla ikisi birden kesilmez ve buradaki kesim genişliği onlara yeniden eklenmez; ayrıntılar hangi kesim genişliğinin kullanıldığını söyler. Bir dış hat, yolu yapıldıktan sonra değiştiyse dosya ancak Takım yollarını yeniden oluştur'a tıkladığınızda oluşturulur."
       ]
     },
     "academy-mode": {
@@ -1221,7 +1222,9 @@
         "Yeni G-code'u ilk gerçek kesimden önce her zaman levhanın üzerinde (Z kaldırılmış) kuru çalıştırın ve malzemeniz için sıfır noktasını, ilerlemeyi ve iş mili hızını kontrol edin.",
         "G-kodu metrik çizimler için mm (G21), inç çizimler için inç (G20) olarak yazılır ve dosyanın üstünde takım, çap, kesme derinliği, paso sayısı ve birimi belirten kontrolcü uyumlu bir yorum satırı yer alır. Kontrolcüde yarıçap telafisi olmadan kapalı konturlar çizimi değiştirmeden her zaman sabit aynı yönlü frezeleme yönünde kesilir (dış kontur saat yönünde, delik saat yönünün tersinde; sağ taraf telafisi seçildiğinde ters yönlü).",
         "Sıra önemlidir: temizle → dogbone köşeler → kesim aralığı → G-code. Kesim aralığı adımından sonra eklenen dogbone köşeler, kesim aralığı takım yollarını güncelliğini yitirmiş hale getirir (Stüdyo, kesim aralığını yeniden uygulayana kadar dışa aktarmayı engeller); kesim aralığından önce oluşturulan G-code parçaları yarım kesim aralığı kadar küçük keser.",
-        "2B yerleştirmeden sonra her levha, X0 Y0 noktası levhanın sol alt köşesinde olan kendi dosyasını alır; birden çok dosya tek bir ZIP içinde gelir. Dışa aktarma, açık yol uçları ve takımın iki kez keseceği yollar için uyarır."
+        "2B yerleştirmeden sonra her levha, X0 Y0 noktası levhanın sol alt köşesinde olan kendi dosyasını alır; birden çok dosya tek bir ZIP içinde gelir. Dışa aktarma, açık yol uçları ve takımın iki kez keseceği yollar için uyarır.",
+        "DXF ve SVG kesim dosyaları ile 2D yerleştirme sonrası levha dosyaları G-code ile aynı kurala uyar: kesim aralığı adımından sonra bir kontur veya takım 0,01 mm bile değiştiyse dosya kaydedilmez ve mesaj, takım yollarını tek tıkla yeniden oluşturmayı sunar.",
+        "İşaretleme veya gravür katmanındaki metin kesilmez: CNC / CAM yalnızca çizgileri keser. Böyle bir metni seçtiğinizde stüdyo ve dışa aktarma mesajı bunu belirtir. TXTEXP ile çizgiye dönüştürün veya gravür metni (ENGRAVETEXT) olarak yazın."
       ]
     },
     "v5-studio-production-tools": {

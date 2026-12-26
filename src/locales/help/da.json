@@ -381,7 +381,7 @@
         "Transformér valgte objekter med MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) og STRETCH (S). MIRROR, COPY og ROTATE med kopi viser, hvor mange kopier der ligger præcis oven på eksisterende objekter på samme lag. Kopierne bliver i tegningen, indtil du fortryder med Ctrl+Z.",
         "I TRIM kan du bruge Vælg skærekant til at begrænse næste snit til én kontur. Det hjælper, når originalen og en parallel kopi begge krydser den samme cirkel.",
         "Ryd op i skæringer med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) og JOIN (J).",
-        "TRIM og BREAK virker også på ellipser, ellipsebuer samt åbne og lukkede splines; JOIN samler kollineære linjer til én linje og buer på samme cirkel til én bue; og LENGTHEN virker på åbne polylinjer (med bevaret centrum og radius på endebuer) samt åbne splines.",
+        "TRIM og BREAK virker også på ellipser, ellipsebuer samt åbne og lukkede splines; STRETCH flytter ét endepunkt på en bue, mens den anden ende og buehøjden bevares, og mål og skraveringer på buen følger med; JOIN samler kollineære linjer til én linje og buer på samme cirkel til én bue; og LENGTHEN virker på åbne polylinjer (med bevaret centrum og radius på endebuer) samt åbne splines.",
         "Brug BREAKATPOINT til at opdele et objekt i ét valgt punkt.",
         "Opret parallel geometri med OFFSET (O) — kopien lægges som standard på kildens lag (skift til Aktivt lag i kommandolinjen ved behov; dit valg huskes) — eller lav mønsterkopier med ARRAY (Rektangulær, Polar eller Sti). I ARRAY går Fortryd, Ctrl+Z eller U tilbage gennem ændringerne i panelet og fjerner derefter markeringen. Luk panelet for at fortryde tidligere arbejde.",
         "Markér et objekt i hviletilstand for at vise blå greb; klik på et greb for at strække endepunkter, centre eller radier direkte.",
@@ -462,7 +462,7 @@
         "symbol"
       ],
       "steps": [
-        "Markér objekter og kør BLOCK (B) for at gemme en genanvendelig blokdefinition med basispunkt, og placér derefter kopier med INSERT (I).",
+        "Markér objekter og kør BLOCK (B) for at gemme en genanvendelig blokdefinition med basispunkt, og placér derefter kopier med INSERT (I). En standarddel eller et symbol tegnet i mm foreslås i den skala, der giver den rigtige størrelse i en tegning i tommer, cm eller m; en skala, du selv skriver, bruges som skrevet.",
         "Indsæt › Blok-editor (BEDIT) › Redigér geometri på tegningen åbner blokken. Du kan tegne, slette eller flytte et feltmærke direkte på tegningen. Gem blok (BSAVE) opdaterer alle kopier. Tilføj greb (DYNBLOCKEDITOR) tilføjer stræk-, vend- eller rotér-greb. Klik på blokken, hvor grebet skal sidde. Forhåndsvisningen viser hvad der flyttes.",
         "Indsæt › Tilføj felt (ATTDEF) placerer et delt felt på blokken med dens teksthøjde. Uden en blok placeres feltet på tegningen og viser sit navn; markér det sammen med tegningen og brug BLOCK, så bliver det et felt i blokken. INSERT spørger om værdierne, før du placerer kopien, og i en lille boks ved hver ny kopi (Enter beholder de sidste værdier). Redigér værdier (ATTEDIT) eller Egenskaber ændrer værdien på én kopi og tilføjer automatisk en manglende værdi. Synk. felter (ATTSYNC) forhåndsviser hvilke kopier der får eller mister felter, før du anvender opdateringen.",
         "WBlock gemmer en blok (med felter og greb), valgte objekter eller hele tegningen som en .DWG-fil (R2000-format, åbner i andre CAD-programmer); uden markering spørger den hvad der skal gemmes, basispunktet og filnavnet.",
@@ -1101,7 +1101,8 @@
         "Løse indre øer (dybde ≥ 2 inde i en udskæring) forankres automatisk med rene modstående stencilbroer (tappe), så intet falder ud under skæringen. Øer, der ikke kan nå hullets kant, får en bro til en naboø, der allerede holdes (Hold indre øer via naboøer, slået til som standard).",
         "Glat tangent-buetilpasning erstatter tunge splines og tætte mikrosegmenter med ægte cirkelbuer (≤ 0,03 mm kordefejl), hvilket giver hurtig, svidefri G02/G03-laserskæring i både DXF R12 og SVG.",
         "Udglattede baner (kurver omregnet til buer) berører typisk næsten hver bane, så kategorien starter skjult under Vis ændringer — medmindre udglatning er den eneste geometriændring i filen. Klik på chippen for at se hvilke kurver der blev omregnet.",
-        "Mærket viser kun ✓ 100 % laserklar når intet kræver kontrol (import- eller oprydningsadvarsler); ellers står der ⚠ Laserklar — tjek advarsler svarende til Tjek-status i fillisten."
+        "Mærket viser kun ✓ 100 % laserklar når intet kræver kontrol (import- eller oprydningsadvarsler); ellers står der ⚠ Laserklar — tjek advarsler svarende til Tjek-status i fillisten.",
+        "Kerf-baner lavet i CNC/CAM skæres i stedet for deres omrids, aldrig begge, og snitbredden her lægges ikke oven i igen; detaljerne siger, hvilken snitbredde der bruges. Er et omrids ændret, efter banen blev lavet, laves filen først, når du klikker Beregn banerne igen."
       ]
     },
     "academy-mode": {
@@ -1273,7 +1274,9 @@
         "Prøvekør altid ny G-code i luften over pladen (hævet Z) før det første rigtige snit, og kontrollér nulpunkt, fremføring og spindelhastighed til dit materiale.",
         "G-kode skrives i mm (G21) for metriske tegninger og i tommer (G20) for tommetegninger, med en styringssikker kommentar øverst om værktøj, diameter, skæredybde, antal gennemløb og enhed. Uden radiuskompensation i styringen fræses lukkede konturer altid i fast medløbsretning (med uret på yderkontur, mod uret i hul; modløb når højrekompensation vælges) uden at ændre tegningen.",
         "Rækkefølgen er vigtig: Reparér geometri → Fræsehjørner → Snitkompensation → G-code. Fræsehjørner tilføjet efter snitbreddetrinnet gør snitbreddebanerne forældede (studiet blokerer eksport, indtil snitbredde køres igen); G-code før snitbredde skærer emner en halv snitbredde for små.",
-        "Efter 2D Nesting får hver plade sin egen fil med X0 Y0 i pladens nederste venstre hjørne; flere filer kommer i én ZIP. Eksporten advarer om åbne baneender og baner, som fræseren ville skære to gange."
+        "Efter 2D Nesting får hver plade sin egen fil med X0 Y0 i pladens nederste venstre hjørne; flere filer kommer i én ZIP. Eksporten advarer om åbne baneender og baner, som fræseren ville skære to gange.",
+        "DXF- og SVG-skærefiler og pladefilerne efter 2D-nesting følger samme regel som G-koden: Er et omrids eller værktøjet ændret efter snitbreddetrinnet, også med 0,01 mm, gemmes filen ikke, og beskeden har ét klik, der beregner banerne igen.",
+        "Tekst på et mærke- eller graverlag skæres ikke: CNC/CAM skærer kun streger. Markerer du sådan tekst, siger studiet og eksportbeskeden det. Lav den om til streger med TXTEXP, eller skriv den som gravertekst (ENGRAVETEXT)."
       ]
     },
     "v5-studio-production-tools": {

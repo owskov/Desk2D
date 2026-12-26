@@ -397,8 +397,9 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     } catch {
       // storage unavailable — placement still works
     }
+    // A symbol drawn in real units keeps that unit on its block, so INSERT by name later gives the same size.
     if (old && onPlaceEntry) onPlaceEntry(old.entry, scale, 0);
-    else onPlaceSymbol(t.block, t.title, scale, 0, t.id);
+    else onPlaceSymbol(t.nativeUnit && !t.block.units ? { ...t.block, units: t.nativeUnit } : t.block, t.title, scale, 0, t.id);
   };
 
   const toggleStar = (id: string) => {

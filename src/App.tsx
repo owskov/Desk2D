@@ -523,6 +523,14 @@ import {
   type NestExportChoice,
   type NestExportInfo,
 } from './libs/cam/nestExport';
+import {
+  nestSheetsStaleKerf,
+  refreshStaleKerfToolpaths,
+  staleKerfFileText,
+  staleKerfRefreshLabel,
+  staleKerfRefreshedLog,
+  type KerfRefreshResult,
+} from './libs/cam/kerfCutFile';
 import type { NestAgainRequest } from './libs/cam/nestAgain';
 import {
   applySuperHatchFill,
@@ -3663,6 +3671,16 @@ export const App: React.FC = () => {
           detachedLine = `HATCH: ${++detachedFills} hatch(es) kept their new shape and are no longer associative: a boundary stayed in place (locked, frozen, off or not selected).`;
           warningSet.add(detachedLine);
         };
+        // A hatch on an arc that STRETCH reshaped kept its shape because its new outline does not close (counted once each).
+        const keptFillIds = new Set<string>();
+        let keptLine = '';
+        const countKept = (entity: CadEntity) => {
+          keptFillIds.add(entity.id);
+          warningSet.delete(keptLine);
+          const n = keptFillIds.size;
+          keptLine = formatUi(tUi(n === 1 ? 'hatch.arcStretchKept.one' : 'hatch.arcStretchKept.many', editLangRef.current), { n });
+          warningSet.add(keptLine);
+        };
         let detachedRegionDims = 0;
         const countDetachedRegionDim = () => {
           detachedRegionDims++;
@@ -3694,7 +3712,7 @@ export const App: React.FC = () => {
             }
             nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc, countDetachedRegionDim);
             emitDetachedRegionDimNotice();
-            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached);
+            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached, countKept);
             nextDoc = syncDocumentTableFormulas(nextDoc);
           }
           const pushedBedit = pushUndo
@@ -3812,7 +3830,7 @@ export const App: React.FC = () => {
             if (!isTraceActive && !opts?.skipConstraintSolve && (nextDoc.constraints?.length ?? 0) > 0) {
               // The solver re-syncs associative hatches without the previous document: detach the hatches the user
               // moved away from a boundary that stayed first, or the solver would pull them back onto it.
-              nextDoc = syncAssociativeHatches(nextDoc, tab.doc, countDetached);
+              nextDoc = syncAssociativeHatches(nextDoc, tab.doc, countDetached, countKept);
               const solveScope = computeSolveScope(tab.doc, nextDoc, opts?.priorityEntityIds);
               if (solveScope.fullSolve || solveScope.priorityEntityIds || solveScope.scopeEntityIds) {
                 const solved = solveConstraintsSafe(
@@ -3918,7 +3936,7 @@ export const App: React.FC = () => {
                 }
               }
             }
-            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached);
+            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached, countKept);
             if (nextDoc.entities !== tab.doc.entities) {
               const wsIds = nextDoc.entities.filter((e) => e.type === 'table' && e.worksheetBinding).map((e) => e.id);
               for (const wsId of wsIds) {
@@ -4343,8 +4361,9 @@ export const App: React.FC = () => {
           .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
         return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`).join(',')}}`;
       };
+      // The unit is compared on its own below: a definition saved before blocks kept their unit still matches.
       const blockSignature = (def: BlockDefinition) => {
-        const { name: _name, entities, ...meta } = def;
+        const { name: _name, entities, units: _units, ...meta } = def;
         return stableStringify({
           ...meta,
           description: def.description ?? '',
@@ -4361,7 +4380,7 @@ export const App: React.FC = () => {
       };
       const targetSig = blockSignature(block);
       const isMatchingDef = (existing: BlockDefinition | undefined) =>
-        Boolean(existing && blockSignature(existing) === targetSig);
+        Boolean(existing && (existing.units === undefined || existing.units === block.units) && blockSignature(existing) === targetSig);
       let blockKey = block.name;
       if (doc.blocks[blockKey] && !isMatchingDef(doc.blocks[blockKey])) {
         let n = 2;
@@ -5656,6 +5675,21 @@ export const App: React.FC = () => {
     if (choice === 'sheets') nestExportAnswers.current.set(tabId, { key: info.key, choice });
     return choice;
   }, [uiLang]);
+  /**
+   * kerf-foraeldet-skaerefil-01: a sheet file after NEST never carries an out-of-date kerf toolpath (the same rule as
+   * the G-code). The file is not written; the notice says what is old and offers the one click that makes it again.
+   */
+  const staleKerfNotice = useRef<{ notice: string; tabId: string } | null>(null);
+  const blockStaleSheetKerf = useCallback((tabId: string, target: CadDocument, drawingName?: string): boolean => {
+    const stale = nestSheetsStaleKerf(target);
+    if (stale.length === 0) return false;
+    const text = staleKerfFileText(stale.length, uiLang);
+    const notice = drawingName ? `“${drawingName}”: ${text}` : text;
+    staleKerfNotice.current = { notice, tabId };
+    setFileNotice(notice);
+    appendLogs([notice]);
+    return true;
+  }, [appendLogs, uiLang]);
   /** The command line, scripts and host actions never stop on the question: they write the whole drawing and warn. */
   const warnNestExport = useCallback((cmd: string, target: CadDocument) => {
     if (inspectNestExport(target).doubled) appendLogs([`${cmd}: ${nestExportWarning(uiLang)}`]);
@@ -6277,11 +6311,12 @@ export const App: React.FC = () => {
         if (info.doubled) appendLogs([`${cmd ? `${cmd}: ` : ''}${nestExportWarning(uiLang)}`]);
         return;
       }
+      if (ext !== 'pdf' && blockStaleSheetKerf(tab.tabId, live.doc)) return;
       const sheets = nestSheetsOnlyDoc(live.doc, '_sheets', { forPlot: ext === 'pdf' });
       const written = await run(sheets);
       if (written !== false) appendLogs([nestSheetsExportedLog(typeof written === 'string' ? written : `${sheets.name}.${ext}`, info, uiLang)]);
     },
-    [currentTab, chooseNestExport, appendLogs, uiLang],
+    [currentTab, chooseNestExport, appendLogs, uiLang, blockStaleSheetKerf],
   );
 
   /** One click after NEST: the packed parts only, as DXF. No question: the choice is the button. */
@@ -6290,9 +6325,10 @@ export const App: React.FC = () => {
     if (tab.beditSession) return;
     const info = inspectNestExport(tab.doc);
     if (info.packedParts === 0) return;
+    if (blockStaleSheetKerf(tab.tabId, tab.doc)) return;
     const sheets = nestSheetsOnlyDoc(tab.doc, '_sheets', { stripLayouts: true });
     if (await handleExportDxf(sheets)) appendLogs([nestSheetsExportedLog(`${sheets.name}.dxf`, info, uiLang)]);
-  }, [currentTab, handleExportDxf, appendLogs, uiLang]);
+  }, [currentTab, handleExportDxf, appendLogs, uiLang, blockStaleSheetKerf]);
 
   const saveLayout = (cfg: LayoutConfig) => {
     // An explicit sheet change is its own undo step and is named in the
@@ -6834,6 +6870,15 @@ export const App: React.FC = () => {
         );
         if (!resolved) return true;
         if (!batchSelectionIsCurrent(selected, tabsRef.current)) return false;
+        // A sheet file never carries an out-of-date kerf toolpath (PDF has none): nothing is written then.
+        const staleSheets = format === 'pdf-merged' || format === 'pdf-zip'
+          ? undefined
+          : resolved.answers.find((a) => a.choice === 'sheets' && nestSheetsStaleKerf(a.source.doc).length > 0);
+        if (staleSheets && blockStaleSheetKerf(staleSheets.source.tabId, staleSheets.source.doc,
+          selected.length > 1 ? staleSheets.source.sourceFileName ?? staleSheets.source.doc.name : undefined)) {
+          setDialog(null);
+          return true;
+        }
         sources = resolved.sources;
         nestAnswers = resolved.answers;
       }
@@ -6911,7 +6956,7 @@ export const App: React.FC = () => {
         return false;
       }
     },
-    [appendLogs, confirmArrayCopy, uiLang, downloadBlobWithUsage, chooseNestExport, askDwgLossFiles, askDxfLossFiles],
+    [appendLogs, confirmArrayCopy, uiLang, downloadBlobWithUsage, chooseNestExport, askDwgLossFiles, askDxfLossFiles, blockStaleSheetKerf],
   );
 
   const handleOpenRenameDrawing = useCallback(
@@ -7212,7 +7257,8 @@ export const App: React.FC = () => {
   useEffect(() => {
     // The one-click "Export sheets only" after NEST stays until OK, Esc, another notice or a tab switch.
     if (fileNotice && fileNoticeRef.current && !checkingSave && !pauseUpdateNotice && !verifyingDownload &&
-      fileNotice !== nestSheetsNotice.current?.notice && fileNotice !== nothingToPrintNotice.current) {
+      fileNotice !== nestSheetsNotice.current?.notice && fileNotice !== nothingToPrintNotice.current &&
+      fileNotice !== staleKerfNotice.current?.notice) {
       return clearNoticeAfter(fileNoticeRef.current, setFileNotice, 7000);
     }
   }, [fileNotice, pauseUpdateNotice, checkingSave, verifyingDownload]);
@@ -7892,7 +7938,7 @@ export const App: React.FC = () => {
     // Objects from a drawing with other units keep their real size (kopi-enheder-01). Same units: untouched.
     const unitPlan = planPasteUnits(copied.units, doc.settings, currentTab.tabId);
     // "Wall" from the other drawing uses this drawing's "WALL", as a name spelled the same does (lag-navne-store-smaa-02).
-    const fittedNames = fitIncomingTableNames(doc, scalePayloadForUnits(copied, unitPlan.factor));
+    const fittedNames = fitIncomingTableNames(doc, scalePayloadForUnits(copied, unitPlan.factor, doc));
     const clipboard = fittedNames.incoming;
     const nameParts = pasteNameCaseParts(fittedNames.fromHost, fittedNames.changes);
     const namesLine = nameParts.length ? historyLine('PASTE: {list}.', { list: historyJoin(nameParts, '; ') }) : null;
@@ -8082,7 +8128,7 @@ export const App: React.FC = () => {
     const doneMessage = externalPasteDoneMessage(kind, pasted.length, uiLang, unitsDiffer);
     showPasteNotice(replacedLine ? `${doneMessage}\n${commandHistoryLine(replacedLine, uiLang)}` : doneMessage, replacedLine, false);
     // The objects keep the other program's coordinates, so show where they landed.
-    const pastedBlocks = unitPlan.kind === 'scaled' ? scalePayloadForUnits(payload, unitPlan.factor).blocks : payload.blocks;
+    const pastedBlocks = unitPlan.kind === 'scaled' ? scalePayloadForUnits(payload, unitPlan.factor, doc).blocks : payload.blocks;
     const win = boundsOfEntities({ ...doc, blocks: { ...pastedBlocks, ...doc.blocks }, entities: pasted }, pasted.map((e) => e.id));
     if (win) {
       const fit = fitWindowInCurrentCanvas(boundsToPaddedWindow({ minX: win[0].x, minY: win[0].y, maxX: win[1].x, maxY: win[1].y }, 20));
@@ -8143,7 +8189,7 @@ export const App: React.FC = () => {
     }
     // The ghost, base point and unit note use the objects as they will be pasted: in this drawing's units.
     const unitPlan = planPasteUnits(own.units, doc.settings, currentTab.tabId);
-    const scaled = scalePayloadForUnits(own, unitPlan.factor);
+    const scaled = scalePayloadForUnits(own, unitPlan.factor, doc);
     // A paste that would be refused (a field already back in the block, a circular block, new blocks in Trace) says so
     // now, before the user places anything.
     const check = pasteCheck(fitIncomingTableNames(doc, scaled).incoming);
@@ -14657,6 +14703,22 @@ export const App: React.FC = () => {
                           setFileNotice(null);
                           void exportNestSheetsDxf();
                         }}>{nestExportSheetsLabel(uiLang)}</button>
+                    )}
+                    {fileNotice === staleKerfNotice.current?.notice && staleKerfNotice.current.tabId === currentTab.tabId && (
+                      <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-refresh-kerf"
+                        onClick={() => {
+                          staleKerfNotice.current = null;
+                          setFileNotice(null);
+                          let made: KerfRefreshResult | null = null;
+                          commitDocChange((d) => {
+                            made = refreshStaleKerfToolpaths(d, nestSheetsStaleKerf(d));
+                            return made.doc;
+                          }, true, {
+                            onOutcome: (applied) => {
+                              if (applied && made) appendLogs([staleKerfRefreshedLog(made)]);
+                            },
+                          });
+                        }}>{staleKerfRefreshLabel(uiLang)}</button>
                     )}
                     {fileNotice === unitStyleNoticeRef.current?.notice && unitStyleNoticeRef.current.tabId === currentTab.tabId && (
                       <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-adapt-unit-sizes"

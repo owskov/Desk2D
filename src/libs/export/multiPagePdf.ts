@@ -51,8 +51,10 @@ import {
   getPdfUnderlayPageSize,
   isAdaptiveColor7,
   resolvePlotEntityColorAndWeight,
+  resolvePlotInlineTextColor,
   resolvePlotGradientColor,
   SheetPlotColorContext,
+  type InlineTextColor,
   getPdfUnderlayWorldEntities,
   getToleranceDisplayRows,
   hexToRgb,
@@ -193,7 +195,7 @@ function luma(hex: string): number {
 
 /**
  * Map an object color / lineweight (mm) through a .ctb plot style table.
- * `monochrome` forces black ink (screening still applies). Object colors that are
+ * `monochrome` forces black ink (screening still applies); a pen marked grayscale prints gray. Object colors that are
  * near-white plot dark on paper, like AutoCAD color 7.
  */
 export function resolveCtbStyle(
@@ -212,6 +214,10 @@ export function resolveCtbStyle(
     out = '#111827';
   }
   if (monochrome) out = '#000000';
+  if (entry?.grayscale && !monochrome) {
+    const l = luma(out);
+    out = rgbToHex(l, l, l);
+  }
 
   if (entry) {
     const screen = Math.min(100, Math.max(0, entry.screening)) / 100;
@@ -2166,14 +2172,8 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         for (const sp of rLine.spans) {
           const spH = Math.max(1e-3, effH * sp.heightScale);
           const spObl = sp.italic && Math.abs(baseObl) < 1e-3 ? 12 : baseObl;
-          let spColor = !ctx.monochrome && sp.color ? sp.color : baseColor;
-          if (!ctx.monochrome && sp.color) {
-            if (spColor.toLowerCase() === '#e6edf3' || spColor.toLowerCase() === '#ffffff') spColor = '#000000';
-            if (ctx.grayscale) {
-              const l = luma(spColor);
-              spColor = rgbToHex(l, l, l);
-            }
-          }
+          // A coloured run prints through the same pen as an object of its colour (mtext-farver-udskrift-01).
+          const spColor = sp.color ? resolvePlotInlineTextColor(entity, doc, ctx, sp as InlineTextColor) : baseColor;
           ops.push(colorOps(spColor));
 
           if (sp.stack) {

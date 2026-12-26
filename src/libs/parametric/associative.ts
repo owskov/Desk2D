@@ -1,7 +1,13 @@
-import type { CadDocument, CadEntity, DimensionEntity, ParametricConstraint, RegionCurveSpan, RegionEntity } from '../core/types';
-import { isEntityLocked } from '../core/colors';
+import type { ArcEntity, CadDocument, CadEntity, DimensionEntity, ParametricConstraint, RegionCurveSpan, RegionEntity } from '../core/types';
+import { isEntityLocked, isEntityVisible } from '../core/colors';
 import { LOST_DIMENSION_VALUE, withLostDimensionValue } from '../core/dimensionLostValue';
-import { exactFillLoopTags, exactTagFromEntity, extractClosedLoop, extractLooseClosedLoops } from '../core/entityOps';
+import {
+  exactFillLoopTags,
+  exactTagFromEntity,
+  extractClosedLoop,
+  extractLooseClosedLoops,
+  getTracedLoopSourceIds,
+} from '../core/entityOps';
 import {
   type CompiledRegionSnap,
   findRegionCorner,
@@ -14,6 +20,7 @@ import {
   angleBetweenPoints,
   arcEndpoints,
   arcMidpoint,
+  arcSweepCCW,
   bulgeToArc,
   dist,
   eqPt,
@@ -485,6 +492,10 @@ export function repairDimensionVertexRefs(
   const modifiedRegions = new Map<string, { prev: RegionEntity; next: RegionEntity; nextSnap?: CompiledRegionSnap; exactReversed?: boolean }>();
   const swappedLines = new Set<string>();
   const swappedArcs = new Set<string>();
+  const reshapedArcs = new Map<string, { prev: ArcShape; next: ArcShape }>();
+  // Polylines whose vertices moved without a topology change (STRETCH of a rounded corner): their curved segments
+  // may be reshaped with one end kept, like an arc.
+  const movedPolylines = new Set<string>();
 
   for (const nextEnt of nextDoc.entities) {
     const prevEnt = prevById.get(nextEnt.id);
@@ -511,6 +522,8 @@ export function repairDimensionVertexRefs(
         eqPt(arcMidpoint(prevEnt), arcMidpoint(nextEnt), 1e-3)
       ) {
         swappedArcs.add(nextEnt.id);
+      } else if (isOneEndArcReshape(prevEnt, nextEnt, prevEnds, nextEnds)) {
+        reshapedArcs.set(nextEnt.id, { prev: prevEnt, next: nextEnt });
       }
       continue;
     }
@@ -538,10 +551,13 @@ export function repairDimensionVertexRefs(
     }
     if (changedTopology) {
       topoChanged.set(nextEnt.id, nextPts);
+    } else if (nextEnt.type === 'polyline' && prevPts !== nextPts) {
+      movedPolylines.add(nextEnt.id);
     }
   }
 
-  if (topoChanged.size === 0 && modifiedRegions.size === 0 && swappedLines.size === 0 && swappedArcs.size === 0) return nextDoc;
+  if (topoChanged.size === 0 && modifiedRegions.size === 0 && swappedLines.size === 0 && swappedArcs.size === 0 && reshapedArcs.size === 0 &&
+    movedPolylines.size === 0) return nextDoc;
   let nextById: Map<string, CadEntity> | null = null;
 
   const validateRegionRef = (ref: Ref): { ref: Ref | undefined; lost: boolean } => {
@@ -631,6 +647,14 @@ export function repairDimensionVertexRefs(
       if (!(ent.assocRef1 || ent.assocRef2 || ent.assocRef3)) return ent;
       let lostArc = false;
       let lostRegionLink = false;
+      let reshapedRim: { prev: ArcShape; next: ArcShape; angle: number } | undefined;
+      const reshapedSegment = (id: string, vi: number): { prev: ArcShape; next: ArcShape } | undefined => {
+        nextById ??= new Map(nextDoc.entities.map((e) => [e.id, e]));
+        const prev = segmentArcShape(prevById.get(id), vi);
+        const next = segmentArcShape(nextById.get(id), vi);
+        if (!prev || !next) return undefined;
+        return isOneEndArcReshape(prev, next, arcEndpoints(prev), arcEndpoints(next)) ? { prev, next } : undefined;
+      };
       const fixRef = (ref: Ref | undefined, currentPt: Point2D | undefined): Ref | undefined => {
         if (!ref) return ref;
         if (swappedLines.has(ref.entityId)) {
@@ -642,6 +666,18 @@ export function repairDimensionVertexRefs(
             anyUpdated = true;
             return { ...ref, pointRole: 'p1' };
           }
+        }
+        const reshaped = ref.pointRole !== 'rim' || ref.angle === undefined ? undefined
+          : ref.vertexIndex === undefined ? reshapedArcs.get(ref.entityId)
+          : movedPolylines.has(ref.entityId) ? reshapedSegment(ref.entityId, ref.vertexIndex) : undefined;
+        if (reshaped) {
+          // A radius or diameter on an arc that STRETCH reshaped (one end moved): keep its arrow at the same place
+          // along the arc, so it never points past the new arc end.
+          const angle = remapArcAngle(ref.angle!, reshaped.prev, reshaped.next);
+          reshapedRim = { ...reshaped, angle };
+          if (angle === ref.angle) return ref;
+          anyUpdated = true;
+          return { ...ref, angle };
         }
         if (swappedArcs.has(ref.entityId)) {
           if (ref.pointRole === 'start') {
@@ -709,6 +745,12 @@ export function repairDimensionVertexRefs(
         onDetach?.(detached);
         return detached;
       }
+      if (reshapedRim && (ent.dimType === 'radius' || ent.dimType === 'diameter')) {
+        // A radius or diameter dimension draws its arrow toward its value: move the value with the arc too, to the
+        // same place along it and the same distance from it, so the arrow stays on the reshaped arc.
+        anyUpdated = true;
+        return { ...placeOnReshapedArc(ent, reshapedRim), assocRef1: r1, assocRef2: r2, assocRef3: r3 };
+      }
       if (r1 !== ent.assocRef1 || r2 !== ent.assocRef2 || r3 !== ent.assocRef3) {
         return { ...ent, assocRef1: r1, assocRef2: r2, assocRef3: r3 };
       }
@@ -738,6 +780,82 @@ export function repairDimensionVertexRefs(
   return mainRes.changed || layoutsChanged
     ? { ...nextDoc, entities: mainRes.entities, layouts }
     : nextDoc;
+}
+
+type ArcShape = Pick<ArcEntity, 'center' | 'radius' | 'startAngle' | 'endAngle' | 'clockwise'>;
+
+/** The curved polyline segment starting at `vi` as a counter-clockwise arc, or null when it is straight. */
+function segmentArcShape(source: CadEntity | undefined, vi: number): ArcShape | null {
+  const seg = source ? polylineSegmentArc(source, vi) : null;
+  if (!seg) return null;
+  const { center, radius } = seg;
+  return {
+    center, radius, clockwise: false,
+    startAngle: Math.atan2(seg.start.y - center.y, seg.start.x - center.x),
+    endAngle: Math.atan2(seg.end.y - center.y, seg.end.x - center.x),
+  };
+}
+
+/**
+ * A radius or diameter dimension on an arc STRETCH reshaped: center and rim on the new arc, and the value (and a
+ * moved value) at the same place along the arc and the same distance outside it (or the same share of the radius
+ * inside it). A value at the center stays at the center. A value on the far side (its direction misses the arc, the
+ * opposite one hits it) stays exactly opposite the same place on the arc: a diameter keeps its other arrow on the
+ * arc, and a radius keeps pointing through the center away from it, as before the stretch.
+ */
+function placeOnReshapedArc(
+  dim: DimensionEntity, { prev, next, angle }: { prev: ArcShape; next: ArcShape; angle: number },
+): DimensionEntity {
+  const r0 = Math.max(prev.radius, 1e-12);
+  const move = (p: Point2D): Point2D => {
+    const d = dist(dim.p1, p);
+    if (d <= Math.max(r0, 1) * 1e-6) return { ...next.center };
+    const toward = angleBetweenPoints(dim.p1, p);
+    const onArc = (t: number | null) => t !== null && t >= -1e-9 && t <= 1 + 1e-9;
+    const farSide = !onArc(arcFraction(toward, prev)) && onArc(arcFraction(toward + Math.PI, prev));
+    const a = farSide ? remapArcAngle(toward + Math.PI, prev, next) + Math.PI : remapArcAngle(toward, prev, next);
+    return polarPoint(next.center, d >= r0 ? next.radius + (d - r0) : d * (next.radius / r0), a);
+  };
+  return {
+    ...dim,
+    p1: { ...next.center },
+    p2: polarPoint(next.center, next.radius, angle),
+    textPos: move(dim.textPos),
+    ...(dim.userTextPos ? { userTextPos: move(dim.userTextPos) } : {}),
+  };
+}
+
+/** Signed travel sweep of an arc from its start (negative for a clockwise arc). */
+function arcTravelSweep(a: ArcShape): number {
+  return a.clockwise ? -arcSweepCCW(a.endAngle, a.startAngle) : arcSweepCCW(a.startAngle, a.endAngle);
+}
+
+/** STRETCH moved exactly one end of the arc: the other end stayed, and the center or radius changed. */
+function isOneEndArcReshape(
+  prev: ArcShape, next: ArcShape, prevEnds: { start: Point2D; end: Point2D }, nextEnds: { start: Point2D; end: Point2D },
+): boolean {
+  const tol = 1e-7 * Math.max(prev.radius, next.radius, 1e-9);
+  const startStays = eqPt(prevEnds.start, nextEnds.start, tol);
+  const endStays = eqPt(prevEnds.end, nextEnds.end, tol);
+  if (startStays === endStays) return false;
+  return !eqPt(prev.center, next.center, tol) || Math.abs(prev.radius - next.radius) > tol;
+}
+
+/** How far along `arc` the direction `angle` lies: 0 at its start, 1 at its end (null for an arc without sweep). */
+function arcFraction(angle: number, arc: ArcShape): number | null {
+  const sweep = Math.abs(arcTravelSweep(arc));
+  if (!(sweep > 1e-12)) return null;
+  let off = arc.clockwise ? arcSweepCCW(angle, arc.startAngle) : arcSweepCCW(arc.startAngle, angle);
+  if (off >= Math.PI * 2 - 1e-12) off = 0;
+  // A point on the arc's extension before its start counts as a small negative offset, not almost a full turn.
+  if (off > (sweep + Math.PI * 2) / 2) off -= Math.PI * 2;
+  return off / sweep;
+}
+
+/** The angle at the same fraction along `next` as `angle` was along `prev` (both measured from the arc start). */
+function remapArcAngle(angle: number, prev: ArcShape, next: ArcShape): number {
+  const t = arcFraction(angle, prev);
+  return t === null ? angle : next.startAngle + t * arcTravelSweep(next);
 }
 
 type Sources = (id: string) => CadEntity | undefined;
@@ -994,6 +1112,147 @@ function pickBestCompositeLoop(candidates: readonly Point2D[][], previous?: read
   return best;
 }
 
+interface ArcReshape {
+  prev: ArcEntity;
+  next: ArcEntity;
+  /** Where the moved end was before this edit. */
+  movedFrom: Point2D;
+}
+
+/** The arc `id` had exactly one end moved by this edit (STRETCH of an arc end). */
+function arcReshapeOf(id: string, get: Sources, before: Sources): ArcReshape | undefined {
+  const next = get(id);
+  if (next?.type !== 'arc') return undefined;
+  const prev = before(id);
+  if (prev?.type !== 'arc' || prev === next) return undefined;
+  const prevEnds = arcEndpoints(prev);
+  const nextEnds = arcEndpoints(next);
+  if (!isOneEndArcReshape(prev, next, prevEnds, nextEnds)) return undefined;
+  const tol = 1e-7 * Math.max(prev.radius, next.radius, 1e-9);
+  return { prev, next, movedFrom: eqPt(prevEnds.start, nextEnds.start, tol) ? prevEnds.end : prevEnds.start };
+}
+
+/** The arcs of the model space whose one end this edit moved (looked up once, only when a fill needs it). */
+function collectArcReshapes(doc: CadDocument, before: Sources): ArcReshape[] {
+  const out: ArcReshape[] = [];
+  for (const e of doc.entities) {
+    if (e.type !== 'arc') continue;
+    const r = arcReshapeOf(e.id, () => e, before);
+    if (r) out.push(r);
+  }
+  return out;
+}
+
+/** Every vertex STRETCH moved in `now` sat exactly on the old position of a moved arc end. */
+function movedOnlyArcEndCorners(old: CadEntity, now: CadEntity, reshapes: readonly ArcReshape[]): boolean {
+  if (reshapes.length === 0) return false;
+  if ((old.type !== 'hatch' && old.type !== 'gradient') || now.type !== old.type) return false;
+  const a = old.loops;
+  const b = now.loops;
+  if (a.length !== b.length) return false;
+  let moved = 0;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i].length !== b[i].length) return false;
+    for (let j = 0; j < a[i].length; j++) {
+      const p = a[i][j];
+      if (eqPt(p, b[i][j], 0)) continue;
+      const tol = 1e-9 * Math.max(1, Math.abs(p.x), Math.abs(p.y));
+      if (!reshapes.some((r) => eqPt(r.movedFrom, p, tol))) return false;
+      moved++;
+    }
+  }
+  return moved > 0;
+}
+
+/** All points of `inner` lie inside `outer`. */
+function loopInsideLoop(inner: readonly Point2D[], outer: readonly Point2D[]): boolean {
+  return inner.every((p) => pointInPolygon(p, outer as Point2D[]));
+}
+
+/**
+ * A fill whose composite boundary contains an arc that this edit reshaped by moving one end (STRETCH): rebuild
+ * each loop that changed from exactly the same boundary objects as before. The fill never re-traces from a seed
+ * point, so it cannot run into a neighbour room. When a changed loop does not close as exactly one loop of those
+ * objects, or a hole would no longer sit inside its outline, the fill keeps its old shape and `onKept` is told.
+ * Hidden fills are left alone. Returns null when the fill has no such arc.
+ */
+function followReshapedArcs(
+  entity: CadEntity, old: CadEntity, get: Sources, before: Sources, doc: CadDocument, onKept?: (entity: CadEntity) => void,
+): CadEntity | null {
+  if ((entity.type !== 'hatch' && entity.type !== 'gradient') || old.type !== entity.type) return null;
+  const groups = old.associativeLoopGroups;
+  if (!groups?.some((g) => g?.some((id) => arcReshapeOf(id, get, before)))) return null;
+  if (!isEntityVisible(entity, doc)) return entity;
+  const keep = (): CadEntity => {
+    onKept?.(old);
+    return old;
+  };
+  const base = old.associativeBoundary?.loops ?? old.loops;
+  const loops = base.slice();
+  const followed: ExactLoopArea[] = [];
+  const gapTol = old.type === 'hatch' ? (old.gapTolerance ?? 0) : 0;
+  const slots = Math.max(old.associativeIds?.length ?? 0, groups.length);
+  for (let i = 0; i < slots && i < base.length; i++) {
+    const id = old.associativeIds?.[i] ?? null;
+    if (id) {
+      const source = get(id);
+      if (!source) continue;
+      const loop = source.type === 'circle' ? updateCircleFillBoundary(source, base[i]) : extractClosedLoop(source);
+      if (!loop || sameLoops([loop], [base[i]])) continue;
+      loops[i] = loop;
+      const tag = exactTagFromEntity(loop, source);
+      if (tag) followed.push(tag);
+      continue;
+    }
+    const group = groups[i];
+    if (!group || group.length === 0) continue;
+    const sources: CadEntity[] = [];
+    let allUnmoved = true;
+    for (const sid of group) {
+      const src = get(sid);
+      if (!src) return keep();
+      sources.push(src);
+      if (!unmoved(before(sid), src)) allUnmoved = false;
+    }
+    if (allUnmoved) continue;
+    const want = new Set(group);
+    const traced = sources.length >= 2 ? extractLooseClosedLoops(sources, undefined, gapTol).loops : [];
+    const same = traced.filter((loop) => {
+      const ids = getTracedLoopSourceIds(loop);
+      return ids !== undefined && ids.length === want.size && ids.every((x) => want.has(x));
+    });
+    if (same.length !== 1) return keep();
+    loops[i] = same[0];
+  }
+  const changed: number[] = [];
+  for (let i = 0; i < loops.length; i++) if (loops[i] !== base[i]) changed.push(i);
+  if (changed.length === 0) return old;
+  // Nesting stays as it was: a loop that lay inside a changed loop (a hole, or an island in a hole) still lies inside
+  // it, and a changed loop still lies inside every loop that held it.
+  const probes = new Map<number, { p: Point2D; area: number }>();
+  const probeOf = (i: number) => {
+    let r = probes.get(i);
+    if (!r) probes.set(i, (r = { p: interiorPointOfPolygon(base[i]) ?? base[i][0], area: Math.abs(polygonArea(base[i])) }));
+    return r;
+  };
+  for (const c of changed) {
+    const outer = probeOf(c);
+    for (let j = 0; j < base.length; j++) {
+      if (j === c || base[j].length < 3) continue;
+      const inner = probeOf(j);
+      if (inner.area < outer.area && pointInPolygon(inner.p, base[c]) && !loopInsideLoop(loops[j], loops[c])) return keep();
+      if (inner.area > outer.area && pointInPolygon(outer.p, base[j]) && !loopInsideLoop(loops[c], loops[j])) return keep();
+    }
+  }
+  const clipped = clipEditedFill(base, loops, old.associativeBoundary);
+  const { associativeBoundary: _b, exactLoops: _stale, ...rest } = old;
+  void _b;
+  void _stale;
+  const next = { ...rest, ...clipped } as CadEntity & { loops: Point2D[][] };
+  const exactLoops = exactFillLoopTags(null, next.loops, undefined, [...followed, ...(old.exactLoops ?? [])]);
+  return (exactLoops ? { ...next, exactLoops } : next) as CadEntity;
+}
+
 /**
  * Associative hatches and gradients follow their boundary objects (both single closed entities via
  * `associativeIds` and composite loose-piece chains via `associativeLoopGroups`). With `prev` (the
@@ -1005,14 +1264,25 @@ function pickBestCompositeLoop(candidates: readonly Point2D[][], previous?: read
  */
 export function syncAssociativeHatches(
   doc: CadDocument, prev?: CadDocument, onDetach?: (entity: CadEntity) => void,
+  /** A fill on an arc that STRETCH reshaped kept its old shape: its new outline does not close as one loop. */
+  onKept?: (entity: CadEntity) => void,
 ): CadDocument {
-  return syncEntities(doc, isAssociativeHatch, (entity, get, before) => {
-    if (entity.type !== 'hatch' && entity.type !== 'gradient') return entity;
-    const hasSingleIds = Boolean(entity.associativeIds?.length);
-    const hasGroupIds = Boolean(entity.associativeLoopGroups?.length);
-    if (!hasSingleIds && !hasGroupIds) return entity;
-    if (isEntityLocked(entity, doc)) return entity;
-    const old = before(entity.id);
+  let reshapes: ArcReshape[] | null = null;
+  return syncEntities(doc, isAssociativeHatch, (entityIn, get, before) => {
+    if (entityIn.type !== 'hatch' && entityIn.type !== 'gradient') return entityIn;
+    const hasSingleIds = Boolean(entityIn.associativeIds?.length);
+    const hasGroupIds = Boolean(entityIn.associativeLoopGroups?.length);
+    if (!hasSingleIds && !hasGroupIds) return entityIn;
+    if (isEntityLocked(entityIn, doc)) return entityIn;
+    const old = before(entityIn.id);
+    let entity = entityIn;
+    if (prev && old && (old.type === 'hatch' || old.type === 'gradient')) {
+      const onArc = followReshapedArcs(entity, old, get, before, doc, onKept);
+      if (onArc) return onArc;
+      // STRETCH moved only the corners this fill shares with a moved arc end (a neighbour room): that is not an
+      // edit of this fill, so it keeps its shape and its links.
+      if (old !== entity && movedOnlyArcEndCorners(old, entity, (reshapes ??= collectArcReshapes(doc, before)))) entity = old;
+    }
     const edited = old !== undefined && old !== entity && (old.type === 'hatch' || old.type === 'gradient')
       && !sameLoops(old.associativeBoundary?.loops ?? old.loops, entity.associativeBoundary?.loops ?? entity.loops);
     // Keep index alignment with source IDs even if a previous edit clipped away part of a hole.

@@ -829,6 +829,11 @@ function desk2dBlockMetaChunks(block: BlockDefinition): string[] | null | 'tooLa
     meta.description = block.description;
     any = true;
   }
+  // A block drawn in its own unit (a standard part in mm) keeps it after a save and open (indsaet-tommer-rest-01).
+  if (block.units) {
+    meta.units = block.units;
+    any = true;
+  }
   if (!any) return null;
   return jsonEedChunks(meta) ?? 'tooLarge';
 }
