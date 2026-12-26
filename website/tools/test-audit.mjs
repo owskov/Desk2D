@@ -830,7 +830,7 @@ try {
           const lastStep = [...nestHtml.matchAll(/<p class="nest-page__step">(.*?)<\/p>/g)].at(-1)?.[1] || '';
           for (const [where, text] of [['output', body], ['download item', item], ['last step', lastStep]]) {
             checkNest(/one sheet/i.test(text) && /\bDXF\b/.test(text), where + ' must describe the single-sheet DXF');
-            checkNest(/two or more sheets/i.test(text) && /one ZIP/i.test(text), where + ' must describe the multi-sheet ZIP');
+            checkNest(/two or more sheets/i.test(text) && /one ZIP/i.test(text) && /default/i.test(text), where + ' must describe the default multi-sheet ZIP');
           }
           checkNest(/one DXF per sheet/i.test(body), 'the ZIP must contain one DXF per sheet');
           checkNest(lastStep.includes('Export Sheet DXF') && lastStep.includes('Export DXF (3 sheets)'), 'wrong export button names');

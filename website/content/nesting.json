@@ -54,7 +54,7 @@
     },
     {
       "q": "Can I nest on a leftover plate?",
-      "a": "Yes. Output → Nest on Remnant (command NESTREMNANT) uses a closed outline in your drawing as the sheet: an L-shaped or skewed offcut, or a plate with holes, which are kept free. Margin, gap, kerf and rotation work as on a stock sheet. If 2D Nesting finds a remnant among your parts, it leaves it unticked and offers Nest on this remnant. In older downloaded versions, turn on Settings → Show Preview / Experimental Features first."
+      "a": "Yes. Output → Nest on Remnant (command NESTREMNANT) uses a closed outline in your drawing as the sheet: an L-shaped or skewed offcut, or a plate with holes, which are kept free. Margin, gap, kerf and rotation work as on a stock sheet. If 2D Nesting finds a remnant among your parts, it leaves it unticked. It offers Nest on this remnant when the outline is in the open drawing and is not part of a block. In older downloaded versions, turn on Settings → Show Preview / Experimental Features first."
     },
     {
       "q": "Some of my parts are missing from the list. Why?",
