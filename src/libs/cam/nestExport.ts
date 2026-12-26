@@ -108,20 +108,21 @@ function entityListBBox(entities: readonly CadEntity[], doc: CadDocument) {
 /**
  * The cutting file: only the packed parts, zeroed so Sheet 1 starts at (0, 0) just like the Nesting Studio sheet
  * export, with multiple sheets kept cleanly separated and never overlapping. The originals, the dashed sheet frames,
- * the sheet labels, other drawing content and Paper Space are left out. The drawing itself is not changed.
+ * the sheet labels and other drawing content are left out. For PDF, keep model coordinates so the same window,
+ * selection and paper viewports apply to both preview and output. The drawing itself is not changed.
  */
 export function nestSheetsOnlyDoc(
   doc: CadDocument,
   suffix = '_sheets',
-  options?: { stripLayouts?: boolean },
+  options?: { stripLayouts?: boolean; forPlot?: boolean },
 ): CadDocument {
   const stripLayouts = options?.stripLayouts ?? false;
   const packed = doc.entities.filter(isPackedPart);
-  if (packed.length === 0) {
+  if (packed.length === 0 || options?.forPlot) {
     return {
       ...doc,
       name: `${doc.name}${suffix}`,
-      entities: [],
+      entities: packed,
       ...(stripLayouts ? { blocks: {}, layouts: [] } : { layouts: doc.layouts.map((l) => (l.paperEntities?.length ? { ...l, paperEntities: [] } : l)) }),
     };
   }
@@ -143,6 +144,7 @@ export function nestSheetsOnlyDoc(
 
   const outEntities: CadEntity[] = [];
   let baseOrigin: { x: number; y: number } | null = null;
+  const shifts: Array<{ x: number; y: number; w: number; h: number; dx: number; dy: number }> = [];
 
   for (const sh of split.sheets) {
     const shEnts = sh.ids.map((id) => byId.get(id)).filter((e): e is CadEntity => Boolean(e));
@@ -178,7 +180,12 @@ export function nestSheetsOnlyDoc(
     }
 
     placedBoxes.push(targetBox);
-    outEntities.push(...shiftList(shEnts, dx, dy));
+    shifts.push({ ...origin, ...size, dx, dy });
+    // The live frame may have moved since nesting. Once removed, this is the only sheet reference left for CAM.
+    const sheetBox = { x: targetBox.minX, y: targetBox.minY, ...size };
+    for (const e of shiftList(shEnts, dx, dy)) {
+      outEntities.push({ ...e, nestCopy: { ...e.nestCopy!, sheetBox } });
+    }
   }
 
   if (split.rest.length > 0) {
@@ -204,11 +211,22 @@ export function nestSheetsOnlyDoc(
     }
   }
 
+  // Most sheets share one translation. A sheet separated from an overlap has its own translation.
+  const moveCamera = (camera: CadDocument['camera']) => {
+    const shift = shifts.find(s => camera.x >= s.x && camera.x <= s.x + s.w && camera.y >= s.y && camera.y <= s.y + s.h) ?? shifts[0];
+    return shift ? { ...camera, x: camera.x + shift.dx, y: camera.y + shift.dy } : camera;
+  };
   return {
     ...doc,
     name: `${doc.name}${suffix}`,
     entities: outEntities,
-    ...(stripLayouts ? { blocks: {}, layouts: [] } : { layouts: doc.layouts.map((l) => (l.paperEntities?.length ? { ...l, paperEntities: [] } : l)) }),
+    camera: moveCamera(doc.camera),
+    namedViews: doc.namedViews.map(v => ({ ...v, camera: moveCamera(v.camera) })),
+    ...(stripLayouts ? { blocks: {}, layouts: [] } : { layouts: doc.layouts.map(l => ({
+      ...l,
+      paperEntities: [],
+      viewports: l.viewports?.map(v => ({ ...v, camera: moveCamera(v.camera) })),
+    })) }),
   };
 }
 
@@ -307,6 +325,7 @@ export interface NestBatchAnswer<T> {
 export async function resolveNestBatchSources<T extends { doc: CadDocument }>(
   sources: readonly T[],
   choose: (source: T, info: NestExportInfo) => Promise<NestExportChoice>,
+  options?: { forPlot?: boolean },
 ): Promise<{ sources: T[]; answers: NestBatchAnswer<T>[] } | null> {
   const out: T[] = [];
   const answers: NestBatchAnswer<T>[] = [];
@@ -319,7 +338,7 @@ export async function resolveNestBatchSources<T extends { doc: CadDocument }>(
     const choice = await choose(source, info);
     if (choice === 'cancel') return null;
     answers.push({ source, info, choice });
-    out.push(choice === 'sheets' ? { ...source, doc: nestSheetsOnlyDoc(source.doc) } : source);
+    out.push(choice === 'sheets' ? { ...source, doc: nestSheetsOnlyDoc(source.doc, '_sheets', options) } : source);
   }
   return { sources: out, answers };
 }

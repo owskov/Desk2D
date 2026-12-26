@@ -655,11 +655,17 @@ export function analyzeCamContours(doc: CadDocument): CamContourAnalysis {
   const depthByIdx = new Int32Array(rings.length).fill(0);
   for (let i = 0; i < rings.length; i++) {
     const c = rings[i];
+    const sheet = c.entity.nestCopy;
     let parent = -1;
     for (let j = i - 1; j >= 0; j--) {
       const o = rings[j];
       if (o.area <= c.area) continue;
       if (c.minX < o.minX || c.maxX > o.maxX || c.minY < o.minY || c.maxY > o.maxY) continue;
+      // Neither a remnant border nor a part on another sheet turns a packed outline into a hole.
+      if (sheet?.role === 'part' && sheet.sheet !== undefined) {
+        const outer = o.entity.nestCopy;
+        if (outer?.role !== 'part' || outer.run !== sheet.run || outer.sheet !== sheet.sheet) continue;
+      }
       if (ringStrictlyInside(c.ring, o.ring) && (parent < 0 || o.area < rings[parent].area)) parent = j;
     }
     parentIdx[i] = parent;
