@@ -198,3 +198,9 @@ it('fits a single row of wool to a stud bay and respects manual overrides', () =
     expect(materialLimited({ pattern: 'D2_WOOL', loops, scale: scale / 1000 })).toBe(true);
   }
 });
+
+it('fits end grain across a narrow stud without changing a manually chosen pitch', () => {
+  const loops = [[{ x: 0, y: 0 }, { x: 45, y: 0 }, { x: 45, y: 145 }, { x: 0, y: 145 }]];
+  expect(placedHatch('D2_END', loops, 'mm', 1, 0).scale * 80).toBe(45);
+  expect(placedHatch('D2_END', loops, 'mm', 0.8, 0).scale * 80).toBe(64);
+});

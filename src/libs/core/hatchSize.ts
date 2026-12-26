@@ -201,13 +201,15 @@ export function placedHatch(pattern: HatchPatternName, loops: readonly (readonly
   // A picked boundary repeats its start, while a preselected polyline usually does not.
   const fourCorners = loop?.length === 4 ||
     (loop?.length === 5 && loop[0].x === loop[4].x && loop[0].y === loop[4].y);
-  if (pattern === 'D2_WOOL' && loops.length === 1 && fourCorners && angle === 0 && Math.abs(scale - mm) < mm * 1e-8) {
+  if ((pattern === 'D2_WOOL' || pattern === 'D2_END') && loops.length === 1 && fourCorners && angle === 0 && Math.abs(scale - mm) < mm * 1e-8) {
     const [a, b, c, d] = loop;
     const dx = b.x - a.x, dy = b.y - a.y, ex = c.x - b.x, ey = c.y - b.y;
     const w = Math.hypot(dx, dy), h = Math.hypot(ex, ey);
     const thickness = Math.min(w, h);
     if (thickness > 0 && thickness <= 600 * mm && Math.max(w, h) >= 2 * thickness &&
         Math.abs(dx * ex + dy * ey) < 1e-7 * w * h && Math.hypot(a.x + c.x - b.x - d.x, a.y + c.y - b.y - d.y) < thickness * 1e-7) {
+      // A stud narrower than one end-grain cell should show a complete ring across it.
+      if (pattern === 'D2_END') return { scale: Math.min(scale, thickness / 80), angle };
       scale = thickness / 100;
       angle = ((Math.atan2(w > h ? dy : ey, w > h ? dx : ex) * 180 / Math.PI) + 180) % 180;
     }

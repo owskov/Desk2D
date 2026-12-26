@@ -1,6 +1,8 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { PropertiesPanel } from './PropertiesPanel';
+import { createBlankDocument, makeBaseProps } from '@core/index';
 import { HatchModal } from './Dialogs';
 import { UiLanguageProvider } from './UiLanguageContext';
 import { createDefaultSettings, type CadUnit, type DrawingSettings } from '@core/types';
@@ -155,4 +157,17 @@ it('lets a builder enter the repeat directly, including on paper', () => {
     expect(Number(fieldValue(html))).toBeCloseTo(mm / 20);
   }
   expect(render('mm', {}, 'da')).toContain('Mursten');
+});
+
+it('shows editable drawing and paper sizes for selected material hatches', () => {
+  const doc = createBlankDocument('wall', 'mm');
+  doc.entities = [{ ...makeBaseProps(doc), type: 'hatch', pattern: 'D2_WOOL', angle: 0, scale: 1.45,
+    loops: [[{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 500, y: 145 }, { x: 0, y: 145 }]] }];
+  const html = renderToStaticMarkup(createElement(PropertiesPanel, {
+    doc, selectedIds: new Set([doc.entities[0].id]),
+    onUpdateEntities() {}, onSelectIds() {}, onClose() {},
+  }));
+  expect(html.includes('data-shared-field="Size in the drawing"')).toBe(true);
+  expect(html.includes('data-shared-field="Size on paper"')).toBe(true);
+  expect(html.includes('value="145"')).toBe(true);
 });
