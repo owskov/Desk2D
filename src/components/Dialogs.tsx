@@ -2153,7 +2153,7 @@ const PlotModal: React.FC<{
                       : tr("Color (raw)");
                 if (styleName.startsWith('none')) return modeLabel;
                 const stbActive = doc.plotStyleMode === 'stb' && (doc.stbTable?.length ?? 0) > 0;
-                const ctbActive = !stbActive && (doc.ctbTable?.length ?? 0) > 0;
+                const ctbActive = doc.plotStyleMode !== 'stb' && (doc.ctbTable?.length ?? 0) > 0;
                 if (stbActive) {
                   return `${modeLabel} · ${trFmt('STB ({count})', { count: doc.stbTable!.length })}`;
                 }
