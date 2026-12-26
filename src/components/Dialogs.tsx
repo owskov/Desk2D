@@ -1134,7 +1134,8 @@ const PlotModal: React.FC<{
         nextCfg = { ...nextCfg, ...carryOutput };
       }
       if (forceTiled) nextCfg = { ...nextCfg, tiledPrint: true };
-      const nextScaleText = rec?.choices.scaleText ?? String(nextCfg.scale);
+      // A recall without a scale (an untouched sheet suggestion, see rememberSnapshot) shows the fresh one.
+      const nextScaleText = (rec && rec.choices.fields.scale !== undefined ? rec.choices.scaleText : undefined) ?? String(nextCfg.scale);
       return { baseSheet: base, cfg: nextCfg, scaleText: nextScaleText, recall: rec };
     },
     [baseLayoutForSource, buildFreshCfg, memory],
@@ -1230,13 +1231,24 @@ const PlotModal: React.FC<{
       const fields = pickPlotChoiceFields(currentCfg);
       // Tiling is a one-file choice and must never stick to the next Plot opening.
       delete fields.tiledPrint;
+      // nybegynder-emne-01: an untouched sheet suggestion is not the user's choice. Leaving it out lets the next
+      // opening suggest again for the drawing as it is then, and the sheet is not offered an update it never asked for.
+      if (takesMetricSheetSuggestion(doc, sheetBase)) {
+        const fresh = buildFreshCfg(sheetBase, false);
+        if (currentCfg.paperSize === fresh.paperSize && currentCfg.orientation === fresh.orientation && currentCfg.scale === fresh.scale) {
+          delete fields.paperSize;
+          delete fields.orientation;
+          delete fields.scale;
+          if (fields.name === fresh.name) delete fields.name;
+        }
+      }
       memory?.remember(sheetBase, {
         fields,
         scaleText: currentScaleText,
         plotArea: currentArea.kind === 'extents' ? undefined : currentArea,
       });
     },
-    [memory],
+    [memory, doc, buildFreshCfg],
   );
 
   const latest = useRef({ sourceId, baseSheet, cfg, scaleText, plotArea });

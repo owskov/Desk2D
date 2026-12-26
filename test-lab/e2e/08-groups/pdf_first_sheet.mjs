@@ -4,7 +4,8 @@ import fs from 'node:fs';
 // nybegynder-emne-01 (2): a first-time user draws a 600 × 200 mm shelf with two holes and opens Plot. The dialog used
 // to start on Desk2D's automatic A3 sheet at Fit, and the title block said FIT. Now it starts on the smallest A sheet
 // the shelf fits on at a common scale (A4 at 1:5), and the title block in the PDF says 1:5. A sheet or scale the user
-// picks in the dialog is kept when the dialog opens again.
+// picks in the dialog is kept when the dialog opens again. A suggestion the user did not touch is not kept: it follows
+// the drawing the next time, and the app does not offer to update the sheet with it.
 
 const PT_PER_MM = 72 / 25.4;
 const mediaMm = (text) => {
@@ -66,6 +67,21 @@ export default {
         assert.ok(texts.includes('1:5'), `${pdf.name}: the title block does not say 1:5 (${texts.slice(0, 20).join(' | ')})`);
         assert.ok(!texts.includes('FIT'), `${pdf.name}: the title block still says FIT`);
         return `${pdf.name}: A4 landscape, 1:5 in the title block`;
+      });
+
+      await ctx.recordStep('A larger part gets a new suggestion', 'Plot PDF (untouched) › Download › RECTANG 2000 × 800 › Plot PDF', 'Mouse', async () => {
+        // The first PDF used the suggestion untouched: it is not remembered as a choice, and the sheet is not offered an update.
+        await page.waitForTimeout(600);
+        assert.equal(await page.getByText('This PDF uses different settings from the sheet.').count(), 0,
+          'An untouched suggestion made the app offer to update the sheet');
+        if (await page.locator('.modal-overlay').count()) await page.keyboard.press('Escape');
+        await cli('RECTANG', '0,300', '2000,1100');
+        await openPlot();
+        assert.equal(await paper().inputValue(), 'A4', 'The larger part should still start on A4');
+        assert.equal(await scaleOf(), 10, 'The suggestion did not follow the larger part (expected 1:10)');
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        return 'A4 at 1:10 after the part grew; no sheet update offered';
       });
 
       await ctx.recordStep('The user’s own choice is kept', 'Plot PDF › A3, 1:2 › Download › Plot PDF again', 'Mouse', async () => {
