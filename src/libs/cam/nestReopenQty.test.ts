@@ -17,6 +17,7 @@ import { serializeDrawingDwg } from '@export/drawingDwg';
 import { parseDwg } from '@dwg/reader';
 import { parseDxf, writeDxf } from '@dxf/index';
 import { extractNestableParts, nestParts2D, type ExtractedNestPart } from './nestingEngine';
+import { nestAgainRequest } from './nestAgain';
 
 function addRect(doc: CadDocument, x: number, y: number, w: number, h: number, layer = '0'): PolylineEntity {
   const ent: PolylineEntity = {
@@ -235,5 +236,17 @@ describe('Reopening 2D Nesting on laid-out parts (nest-genaabn-antal-01)', () =>
     addText(doc, 320, 50, 'x2', 'ENGRAVE');
     const ext = extractNestableParts(doc, doc.entities.map((e) => e.id), EXTRACT);
     expect(total(ext.parts)).toBe(4);
+  });
+
+  it('"Nest again" on a nest of laid-out parts asks for the same 10', () => {
+    const base = jobDoc();
+    const first = nestAndApply(base, base.entities.map((e) => e.id));
+    const firstIds = packedIds(first.copies);
+    expect(nestAgainRequest(first.doc, firstIds, 8)?.quantities.reduce((s, q) => s + q.count, 0)).toBe(10);
+    // Reopened on the copies and nested again: the new run holds 10, and so does "Nest again" on it.
+    const second = nestAndApply(first.doc, firstIds);
+    const secondIds = packedIds(second.copies);
+    const again = nestAgainRequest(second.doc, secondIds, 8);
+    expect(again?.quantities.reduce((s, q) => s + q.count, 0)).toBe(10);
   });
 });
