@@ -1279,7 +1279,7 @@
       ],
       "tips": [
         "Vælg et hjørne, midten eller tegningens nulpunkt. Kontrollér XY-bevægelsen og de nummererede baner. Grønne mærker viser holdetappe. Ved store gennemgående udskæringer skal du vælge to tappe eller tillade løse stykker. Angiv pladetykkelsen, så højden på tappene måles fra undersiden, også når du skærer dybere.",
-        "Prøvekør altid ny G-code i luften over pladen (hævet Z) før det første rigtige snit, og kontrollér nulpunkt, fremføring og spindelhastighed til dit materiale.",
+        "Prøvekør altid ny G-code i luften over pladen (hævet Z) før det første rigtige snit, og kontrollér nulpunkt, fremføring og spindelhastighed til dit materiale. Vælg et værktøj, der passer til æskens skærebredde. Trin 3 kompenserer kun de øvrige emner.",
         "G-kode skrives i mm (G21) for metriske tegninger og i tommer (G20) for tommetegninger, med en styringssikker kommentar øverst om værktøj, diameter, skæredybde, antal gennemløb og enhed. Uden radiuskompensation i styringen fræses lukkede konturer altid i fast medløbsretning (med uret på yderkontur, mod uret i hul; modløb når højrekompensation vælges) uden at ændre tegningen.",
         "Rækkefølgen er vigtig: Reparér geometri → Fræsehjørner → Snitkompensation → G-code. Fræsehjørner tilføjet efter snitbreddetrinnet gør snitbreddebanerne forældede (studiet blokerer eksport, indtil snitbredde køres igen); G-code før snitbredde skærer emner en halv snitbredde for små.",
         "Efter 2D Nesting får hver plade sin egen fil med X0 Y0 i pladens nederste venstre hjørne; flere filer kommer i én ZIP. Eksporten advarer om åbne baneender og baner, som fræseren ville skære to gange.",

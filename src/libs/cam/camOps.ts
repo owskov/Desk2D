@@ -1,4 +1,4 @@
-import { isKerfToolpath, nestSourceIds } from './kerfSources';
+import { includedKerf, isKerfToolpath, nestSourceIds } from './kerfSources';
 import {
   KERF_MATCH_TOL_MM,
   kerfMatchTolerance,
@@ -1145,6 +1145,8 @@ export function camContourSignature(doc: CadDocument, contour: CamContour, byId?
 }
 
 export interface KerfPathInfo {
+  /** The source itself is the finished cut path. Never substitute, drop or offset it again. */
+  embedded?: boolean;
   kerfId: string;
   /** Cutter width the path was generated for (document units). */
   width: number;
@@ -1178,7 +1180,7 @@ function computeExpectedKerfEntity(doc: CadDocument, contourId: string, width: n
   return null;
 }
 
-/** Kerf toolpaths on {@link CAM_KERF_LAYER}, keyed by the id of the outline they were generated from. */
+/** Current cut paths keyed by source contour, including outlines that already carry their kerf. */
 export function getKerfPaths(doc: CadDocument): Map<string, KerfPathInfo> {
   const hit = kerfInfoMemo.get(doc);
   if (hit) return hit;
@@ -1186,6 +1188,13 @@ export function getKerfPaths(doc: CadDocument): Map<string, KerfPathInfo> {
   const byId = new Map(doc.entities.map((e) => [e.id, e]));
   const out = new Map<string, KerfPathInfo>();
   const claims = new Map<string, number>();
+  for (const c of analysis.contours) {
+    const width = includedKerf(c.sourceEntityIds.map(id => byId.get(id)));
+    if (width === undefined) continue;
+    out.set(c.id, { kerfId: c.id, width, fresh: true, embedded: true });
+    // Any additional generated path for this plate is a conflicting claim and must be replaced.
+    claims.set(c.id, 1);
+  }
   const tol = kerfMatchTolerance(doc.settings.units);
   for (const e of doc.entities) {
     if (!e.camKerf || e.layer.toUpperCase() !== CAM_KERF_LAYER || !isEntityVisible(e, doc)) continue;
@@ -1234,7 +1243,23 @@ export function getKerfPaths(doc: CadDocument): Map<string, KerfPathInfo> {
   return out;
 }
 
-/** Map each closed source outline to its up-to-date kerf toolpath on {@link CAM_KERF_LAYER} (stale paths are left out). */
+/** Readiness in a cut scope, before any job-specific exceptions for drills or narrow cutouts. */
+export function kerfScope(info: ReadonlyMap<string, KerfPathInfo>, ids: readonly string[]) {
+  const fresh: string[] = [], stale: string[] = [], missing: string[] = [], embedded: string[] = [];
+  for (const id of ids) {
+    const path = info.get(id);
+    if (!path) missing.push(id);
+    else if (!path.fresh) stale.push(id);
+    else {
+      fresh.push(id);
+      if (path.embedded) embedded.push(id);
+    }
+  }
+  const active = fresh.length + stale.length > 0;
+  return { fresh, stale, embedded, active, missing: active ? missing : [] };
+}
+
+/** Map each closed source outline to its up-to-date cut path (stale paths are left out). */
 export function findKerfPathsFor(doc: CadDocument, sourceIds: readonly string[]): Map<string, string> {
   const info = getKerfPaths(doc);
   const out = new Map<string, string>();
@@ -2195,14 +2220,15 @@ export function planKerfToolpaths(doc: CadDocument, requestedIds: readonly strin
     : analysis.contours.map((c) => c.id);
   // A Box Maker plate is drawn as the cut path already (outline + kerf / 2): offsetting it again cuts the kerf twice.
   const entById = new Map(doc.entities.map((e) => [e.id, e]));
-  const kerfOf = (id: string): number | undefined => {
-    const ids = analysis.contourById.get(id)?.sourceEntityIds ?? [id];
-    const ks = ids.map((eid) => entById.get(eid)?.cutListMeta?.kerf);
-    return ks.length > 0 && ks.every((k) => typeof k === 'number' && k > 0) ? ks[0] : undefined;
-  };
-  const alreadyKerfIds = allSourceIds.filter((id) => kerfOf(id) !== undefined);
-  const alreadyKerfs = new Set(alreadyKerfIds.map(kerfOf));
-  const sourceIds = alreadyKerfIds.length > 0 ? allSourceIds.filter((id) => kerfOf(id) === undefined) : allSourceIds;
+  const embedded = new Map<string, number>();
+  for (const id of allSourceIds) {
+    const contour = analysis.contourById.get(id)!;
+    const width = includedKerf(contour.sourceEntityIds.map(eid => entById.get(eid)));
+    if (width !== undefined) embedded.set(id, width);
+  }
+  const alreadyKerfIds = [...embedded.keys()];
+  const alreadyKerfs = new Set(embedded.values());
+  const sourceIds = allSourceIds.filter(id => !embedded.has(id));
   const reqSet = requestedIds ? new Set(requestedIds) : null;
   const issues = reqSet
     ? analysis.issues.filter(
@@ -2212,7 +2238,7 @@ export function planKerfToolpaths(doc: CadDocument, requestedIds: readonly strin
       )
     : analysis.issues;
   const blockedContourIds = [...new Set(issues.flatMap((iss) => iss.blockedContourIds))];
-  const srcSet = new Set(sourceIds);
+  const srcSet = new Set(allSourceIds);
   // Every earlier toolpath of these outlines is replaced — also when the new cutter is too big for a hole,
   // so an old path can never be cut by mistake.
   const replacedKerfIds = doc.entities.filter((e) => e.camKerf && srcSet.has(e.camKerf.sourceId)).map((e) => e.id);
@@ -2237,7 +2263,6 @@ export function planKerfToolpaths(doc: CadDocument, requestedIds: readonly strin
       result.doc = { ...result.doc, entities: [...result.doc.entities, ...retry.createdEntities] };
     }
   }
-  const byId = new Map(doc.entities.map((e) => [e.id, e]));
   result.createdEntities.forEach((e, i) => {
     e.color = 'BYLAYER';
     const srcId = result.sourceIdsOfCreated[i];
@@ -2247,7 +2272,7 @@ export function planKerfToolpaths(doc: CadDocument, requestedIds: readonly strin
         sourceId: srcId,
         ...(contour.sourceEntityIds.length > 1 ? { sourceIds: contour.sourceEntityIds } : {}),
         width: kerfWidth,
-        sourceSig: camContourSignature(doc, contour, byId),
+        sourceSig: camContourSignature(doc, contour, entById),
         pathSig: camGeometrySignature(e),
         outer: contour.depth % 2 === 0,
       };

@@ -1259,7 +1259,7 @@
       ],
       "tips": [
         "Velg et hjørne, midten eller tegningens nullpunkt. Kontroller XY-bevegelsen og de nummererte banene. Grønne merker viser fester. Velg to fester eller tillat løse biter for store gjennomgående utskjæringer. Angi platetykkelsen slik at høyden på tappene måles fra undersiden også ved dypere kutt.",
-        "Kjør alltid ny G-code tørt over platen (hevet Z) før første ekte kutt, og kontroller nullpunkt, mating og spindelhastighet for materialet ditt.",
+        "Kjør alltid ny G-code tørt over platen (hevet Z) før første ekte kutt, og kontroller nullpunkt, mating og spindelhastighet for materialet ditt. Velg et verktøy som passer til eskens skjærebredde. Trinn 3 kompenserer bare de andre delene.",
         "G-kode skrives i mm (G21) for metriske tegninger og i tommer (G20) for tommetegninger, med en styringssikker kommentar øverst med verktøy, diameter, skjæredybde, antall gjennomganger og enhet. Uten radiuskompensering i styringen freses lukkede konturer alltid i fast medfresingsretning (ytterkontur med klokken, hull mot klokken; motfresing når høyrekompensering velges) uten å endre tegningen.",
         "Rekkefølgen er viktig: rydd → hjørneavlastning (dogbone) → snittbredde → G-code. Hjørneavlastning lagt til etter snittbreddetrinnet gjør snittbreddebanene utdaterte (Studio blokkerer eksport til du kjører snittbredde på nytt); G-code før snittbredde skjærer delene en halv snittbredde for små.",
         "Etter 2D-nesting får hver plate sin egen fil med X0 Y0 i platens nedre venstre hjørne; flere filer kommer i én ZIP. Eksporten advarer om åpne baneender og baner som freseren ville skåret to ganger.",

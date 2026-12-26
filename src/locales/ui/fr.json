@@ -11209,5 +11209,6 @@
   "Besides the part, the file would also get the sheets ({v0}) with the text on them.": "En plus de la pièce, le fichier contiendrait aussi les feuilles ({v0}) avec le texte qu'elles portent.",
   "Besides the part, the file would also get the dimensions ({v0}).": "En plus de la pièce, le fichier contiendrait aussi les cotes ({v0}).",
   "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "Un laser peut les découper comme des lignes. Laissez-les de côté et le fichier ne contient que la pièce. Votre dessin reste tel quel.",
-  "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "Sans épaisseur de plaque, les attaches risquent d’être trop fines ou absentes. Je confirme que l’épaisseur est au moins égale à la profondeur de coupe."
+  "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "Sans épaisseur de plaque, les attaches risquent d’être trop fines ou absentes. Je confirme que l’épaisseur est au moins égale à la profondeur de coupe.",
+  "Use the kerf of the box or make the box again for this cutter.": "Utilisez la largeur de coupe de la boîte ou recréez la boîte pour cet outil."
 }

@@ -1,4 +1,4 @@
-import { isKerfToolpath, nestSourceIds } from './kerfSources';
+import { includedKerf, isKerfToolpath, nestSourceIds } from './kerfSources';
 import {
   bboxFromPoints,
   bboxSize,
@@ -99,12 +99,7 @@ export function nestPartGrainDeg(part: Pick<ExtractedNestPart, 'outerEntities'>)
 
 /** Kerf already in the part's outline (drawing units, Box Maker plates), or undefined. */
 export function nestPartKerf(part: Pick<ExtractedNestPart, 'outerEntities'>): number | undefined {
-  const found = new Set<number>();
-  for (const e of part.outerEntities) {
-    const k = e.cutListMeta?.kerf;
-    if (typeof k === 'number' && Number.isFinite(k) && k > 0) found.add(k);
-  }
-  return found.size === 1 ? [...found][0] : undefined;
+  return includedKerf(part.outerEntities);
 }
 
 /** The part's own stock thickness from its cut-list data (drawing units), when its outline names exactly one. */
