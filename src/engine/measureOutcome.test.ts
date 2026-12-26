@@ -16,7 +16,7 @@ function run(cmd: string, points: { x: number; y: number }[]) {
   let state = startCommand(cmd, doc, new Set()).nextState as ActiveCommandState;
   let last = null as ReturnType<typeof handleCommandPoint> | null;
   for (const p of points) {
-    last = handleCommandPoint(state, p, doc, new Set());
+    last = handleCommandPoint(state, p, doc, 1);
     if (last.nextState) state = last.nextState;
   }
   return { doc, state, last: last! };
@@ -39,18 +39,18 @@ describe('DIST and AREA results in the result bar', () => {
     const doc = createBlankDocument();
     const fine = { ...doc, settings: { ...doc.settings, precision: 4 } };
     let state = startCommand('DIST', fine, new Set()).nextState as ActiveCommandState;
-    state = handleCommandPoint(state, { x: 0, y: 0 }, fine, new Set()).nextState as ActiveCommandState;
-    const res = handleCommandPoint(state, { x: 1, y: 1 }, fine, new Set());
+    state = handleCommandPoint(state, { x: 0, y: 0 }, fine, 1).nextState as ActiveCommandState;
+    const res = handleCommandPoint(state, { x: 1, y: 1 }, fine, 1);
     expect(res.outcome?.measure?.copyText).toBe('1.4142');
   });
 
   it('AREA by corners gives the area to copy, on Enter and on Calculate', () => {
     const { doc, state } = run('AREA', [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 5 }]);
-    const enter = handleCommandInput(state, '', doc, new Set());
+    const enter = handleCommandInput(state, '', doc, null, 1);
     expect(enter.nextState).toBeNull();
     expect(enter.outcome).toMatchObject({ cmd: 'AREA', measure: { copyText: '25.00' } }); // the triangle 0,0 10,0 10,5
     expect(enter.outcome?.summary).toBe(enter.logs?.[0]);
-    const calc = handleCommandInput(state, 'CALC', doc, new Set());
+    const calc = handleCommandInput(state, 'CALC', doc, null, 1);
     expect(calc.outcome?.measure?.copyText).toBe('25.00');
   });
 
