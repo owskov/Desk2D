@@ -2908,6 +2908,11 @@ function renderNestSheetSummaryLine(
   ops.push('0.12 0.14 0.18 rg', textOp(clipped, MARGIN_PT + 4, MARGIN_PT + TITLE_BLOCK_PT + 4, sizePt, false));
 }
 
+// Model-only exports can supply paper settings without a named layout.
+function printedSheetName(layout: LayoutConfig): string {
+  return layout.name ? autoLayoutNameForPaper(layout.name, layout.paperSize) : '';
+}
+
 function renderTitleBlock(
   ops: string[],
   doc: CadDocument,
@@ -2932,7 +2937,7 @@ function renderTitleBlock(
   for (const x of [col1, col2, col3]) ops.push(`${n(x)} ${n(y)} m ${n(x)} ${n(y + h)} l S`);
   ops.push(`${n(col1)} ${n(y + h * 0.5)} m ${n(marginPt + w)} ${n(y + h * 0.5)} l S`);
 
-  const footer = L.footer(autoLayoutNameForPaper(layout.name, layout.paperSize), sheet, sheetCount);
+  const footer = L.footer(printedSheetName(layout), sheet, sheetCount);
   for (const item of titleBlockTexts(doc, layout, pageW, footer, lang)) ops.push(textOp(item.text, item.x, item.y, item.sizePt, item.bold));
 }
 
@@ -2945,7 +2950,7 @@ function renderLayoutPage(
   ocgByLayer?: Map<string, string>,
   lang?: AppLanguage,
   plotArea?: PlotAreaChoice,
-): { width: number; height: number; content: string } {
+): RenderedPdfPage {
   const paper = PAPER_SIZES_MM[layout.paperSize] ?? PAPER_SIZES_MM.A3;
   const long = Math.max(paper.width, paper.height);
   const short = Math.min(paper.width, paper.height);
@@ -3012,7 +3017,7 @@ function renderLayoutPage(
     ops.push('Q');
   }
 
-  return { width: pageW, height: pageH, content: ops.join('\n') + '\n' };
+  return { width: pageW, height: pageH, content: ops.join('\n') + '\n', bookmark: printedSheetName(layout) };
 }
 
 // ---------- DOCUMENT ASSEMBLY ----------
@@ -3232,6 +3237,7 @@ function encodePdfNameString(name: string): string {
 }
 
 export interface RenderedPdfPage {
+  bookmark?: string;
   width: number;
   height: number;
   content: string;
@@ -3242,7 +3248,6 @@ function assemblePdfBinary(
   imageRegistry: PdfImageRegistry,
   ocgEntries: readonly OcgLayerEntry[],
   options: PdfExportOptions,
-  sheetNames?: readonly string[],
 ): Uint8Array {
   const includeLayers = Boolean(options.includeLayers && ocgEntries.length > 0);
   const pdfA = Boolean(options.pdfA);
@@ -3390,11 +3395,13 @@ function assemblePdfBinary(
   const propRes = ocgPropEntries.length > 0 ? ` /Properties << ${ocgPropEntries.join(' ')} >>` : '';
   const fontRes = `/Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R /F5 9 0 R /F6 12 0 R${cjkFontRes}${extraFontRes} >>`;
   const pageObjNums: number[] = [];
+  const bookmarks: { name: string; page: number }[] = [];
 
   for (const page of renderedPages) {
     const pageNum = pdfObjects.length + 1;
     const contentNum = pageNum + 1;
     pageObjNums.push(pageNum);
+    if (page.bookmark) bookmarks.push({ name: page.bookmark, page: pageNum });
     pdfObjects.push(
       asciiBytes(
         `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n(page.width)} ${n(page.height)}] ` +
@@ -3406,17 +3413,17 @@ function assemblePdfBinary(
 
   const catalogParts = ['/Type /Catalog', '/Pages 2 0 R'];
   // One flat outline in printed order. A copied sheet can have the same title as its source.
-  if (sheetNames?.length) {
+  if (bookmarks.length) {
     const root = pdfObjects.length + 1;
-    const count = sheetNames.length;
+    const count = bookmarks.length;
     catalogParts.push(`/Outlines ${root} 0 R`);
     pdfObjects.push(asciiBytes(`<< /Type /Outlines /First ${root + 1} 0 R /Last ${root + count} 0 R /Count ${count} >>`));
-    sheetNames.forEach((name, i) => {
+    bookmarks.forEach(({ name, page }, i) => {
       const item = root + 1 + i;
       const prev = i > 0 ? ` /Prev ${item - 1} 0 R` : '';
       const next = i + 1 < count ? ` /Next ${item + 1} 0 R` : '';
       pdfObjects.push(asciiBytes(
-        `<< /Title ${encodePdfNameString(name)} /Parent ${root} 0 R${prev}${next} /Dest [${pageObjNums[i]} 0 R /Fit] >>`,
+        `<< /Title ${encodePdfNameString(name)} /Parent ${root} 0 R${prev}${next} /Dest [${page} 0 R /Fit] >>`,
       ));
     });
   }
@@ -3518,7 +3525,7 @@ function exportMultiLayoutPdfPages(
     includeLayers,
     pdfA,
     title: options?.title ?? doc.name,
-  }, layouts.map((layout) => layout.name));
+  });
 }
 
 /**
@@ -3549,7 +3556,7 @@ function exportMultiDocumentPdfPages(
     includeLayers,
     pdfA,
     title: options?.title ?? 'Desk2D Sheet Set',
-  }, sheets.map((sheet) => sheet.layout.name));
+  });
 }
 
 // ============================================================================
