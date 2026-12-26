@@ -247,8 +247,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Known issues
 
-These issues will be fixed in the next beta (items 2–9 are also present in 1.0.0-beta.38):
+These issues will be fixed in the next beta (the first item is new in 1.0.0-beta.39; the Windows close issue and the remaining items below are also present in 1.0.0-beta.38):
 
+- **"Unsaved work" can offer changes you already undid (new in beta.39).** If you open a drawing, draw something, undo it and then reload the page or close the drawing tab, Desk2D can offer the undone version under **Unsaved work**. Your saved file is not changed, and the offer does not appear after saving. Choose **Discard** (if you already chose **Restore**, undo or delete the change, or reopen the file).
 - **Save before you close the installed Windows app.** The installed Windows app can close without asking you to save, and the last few seconds of work can be lost. Earlier changes are offered under **Unsaved work** the next time you start. The browser edition is not affected. Press `Ctrl+S` before you close.
 - **Mirrored or skewed `IMAGE` entities in DXF/DWG files.** Skipped on open with the unsupported-entity notice (same as in beta.38) rather than flipped on save; rotated and non-square-pixel orthogonal images open and save with their exact vectors.
 - **`TRIM` in the middle of a dimensioned line.** Trimming out the middle of a line can leave its dimension showing the shortened piece (for example `30 mm` instead of `100 mm`). Check and re-place dimensions on lines split by `TRIM`.

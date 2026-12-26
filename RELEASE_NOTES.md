@@ -28,6 +28,7 @@ Also fixed from beta.38's known issues and earlier versions:
 
 ## Known issues (to be fixed in the next beta)
 
+- **"Unsaved work" can offer changes you already undid (new in beta.39).** If you open a drawing, draw something, undo it and then reload the page or close the drawing tab, Desk2D can offer the undone version under **Unsaved work**. Your saved file is not changed, and the offer does not appear after saving. **Workaround:** Choose **Discard** (if you already chose **Restore**, undo or delete the change, or reopen the file).
 - **Save before you close the installed Windows app.** The installed Windows app can close without asking you to save, and the last few seconds of work can be lost. Earlier changes are offered under **Unsaved work** the next time you start. The browser edition is not affected. **Workaround:** Press `Ctrl+S` before you close.
 - **Mirrored or skewed `IMAGE` entities in DXF/DWG files (also in beta.38).** Mirrored or skewed `IMAGE` entities are skipped on open with the unsupported-entity notice (same as in beta.38) rather than flipped on save; rotated and non-square-pixel orthogonal images open and save with their exact vectors.
 - **`TRIM` in the middle of a dimensioned line (also in beta.38).** Trimming out the middle of a line can leave its dimension showing the shortened piece (for example `30 mm` instead of `100 mm`). **Workaround:** Check and re-place dimensions after using `TRIM` on the middle of a line.
