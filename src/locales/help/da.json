@@ -158,7 +158,7 @@
         "Klik på tomt område og træk fra højre mod venstre for en grøn krydsningsramme (markerer objekter inden i eller berørt af rammen).",
         "Brug QSELECT til at filtrere objekter efter type, lag eller farve.",
         "Brug SELECTSIMILAR til automatisk at markere matchende objekter.",
-        "Brug GROUP / UNGROUP til at samle beslægtede objekter som ét samlet valg.",
+        "Brug GROUP til at holde objekter, der hører sammen, samlet (UNGROUP opløser gruppen). En ny gruppe får et nummer eller det navn, du skriver efter GROUP (GROUP Sofa). Egenskaber viser navnet og antallet af objekter, og navnet kan rettes dér. Vil du kun vælge ét objekt i en valgt gruppe, så klik på det igen, eller dobbeltklik på det.",
         "Brug LASSO eller FENCE til uregelmæssige markeringsgrænser."
       ],
       "tips": [

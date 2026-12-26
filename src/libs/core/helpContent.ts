@@ -223,7 +223,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Click empty space and drag Right-to-Left for a green Crossing box (selects objects inside or touching the box).',
       'Use QSELECT to filter entities by type, layer, or color.',
       'Use SELECTSIMILAR to select matching objects automatically.',
-      'Use GROUP / UNGROUP to lock related objects into a single selectable set.',
+      'Use GROUP to keep related objects together (UNGROUP takes the group apart). A new group gets a number, or the name you type after GROUP (GROUP Sofa); Properties shows the name and the number of objects, and you can change the name there. To select one object of a selected group, click it again or double-click it.',
       'Use LASSO or FENCE for irregular selection boundaries.',
     ],
     tips: [

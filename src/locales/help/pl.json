@@ -158,7 +158,7 @@
         "Kliknij puste miejsce i przeciągnij od prawej do lewej, aby utworzyć zielone okno Przecinające (zaznacza obiekty wewnątrz ramki i stykające się z nią).",
         "Użyj QSELECT, aby filtrować obiekty według typu, warstwy lub koloru.",
         "Użyj SELECTSIMILAR, aby automatycznie zaznaczyć pasujące obiekty.",
-        "Użyj GROUP / UNGROUP, aby połączyć powiązane obiekty w jeden wspólnie zaznaczany zbiór.",
+        "Użyj GROUP, aby trzymać powiązane obiekty razem (UNGROUP rozdziela grupę). Nowa grupa otrzymuje numer albo nazwę wpisaną po GROUP (GROUP Sofa). Właściwości pokazują nazwę i liczbę obiektów i tam można zmienić nazwę. Aby zaznaczyć tylko jeden obiekt z zaznaczonej grupy, kliknij go ponownie lub kliknij dwukrotnie.",
         "Użyj LASSO lub FENCE do zaznaczania w nieregularnych granicach."
       ],
       "tips": [

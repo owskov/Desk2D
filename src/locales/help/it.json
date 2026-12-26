@@ -155,7 +155,7 @@
         "Fai clic in un punto vuoto e trascina da destra a sinistra per un riquadro verde di intersezione (seleziona gli oggetti compresi o toccati dal riquadro).",
         "Usa QSELECT per filtrare le entità per tipo, layer o colore.",
         "Usa SELECTSIMILAR per selezionare automaticamente oggetti con proprietà corrispondenti.",
-        "Usa GROUP / UNGROUP per raccogliere oggetti correlati in un unico gruppo selezionabile.",
+        "Usa GROUP per tenere insieme oggetti correlati (UNGROUP scioglie il gruppo). Un nuovo gruppo riceve un numero o il nome che scrivi dopo GROUP (GROUP Divano). Proprietà mostra il nome e il numero di oggetti, e lì puoi cambiare il nome. Per selezionare un solo oggetto di un gruppo selezionato, fai di nuovo clic su di esso o fai doppio clic.",
         "Usa LASSO o FENCE per contorni di selezione irregolari."
       ],
       "tips": [

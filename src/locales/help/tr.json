@@ -156,7 +156,7 @@
         "Yeşil bir Kesişen kutu için boş alana tıklayıp sağdan sola sürükleyin (kutunun içindeki veya kutuya değen nesneleri seçer).",
         "Nesneleri türe, katmana veya renge göre filtrelemek için QSELECT komutunu kullanın.",
         "Eşleşen nesneleri otomatik olarak seçmek için SELECTSIMILAR komutunu kullanın.",
-        "İlişkili nesneleri tek bir seçilebilir küme halinde bir arada tutmak için GROUP / UNGROUP komutlarını kullanın.",
+        "İlişkili nesneleri bir arada tutmak için GROUP kullanın (UNGROUP grubu dağıtır). Yeni bir grup bir numara ya da GROUP’tan sonra yazdığınız adı alır (GROUP Kanepe). Özellikler adı ve nesne sayısını gösterir; adı orada değiştirebilirsiniz. Seçili bir gruptan yalnızca bir nesne seçmek için ona yeniden tıklayın veya çift tıklayın.",
         "Düzensiz seçim sınırları için LASSO veya FENCE komutunu kullanın."
       ],
       "tips": [

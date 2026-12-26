@@ -156,7 +156,7 @@
         "Haz clic en un espacio vacío y arrastra de derecha a izquierda para crear un cuadro de Captura verde (selecciona los objetos incluidos o tocados por el cuadro).",
         "Usa QSELECT para filtrar entidades por tipo, capa o color.",
         "Usa SELECTSIMILAR para seleccionar automáticamente objetos coincidentes.",
-        "Usa GROUP / UNGROUP para agrupar objetos relacionados en un único conjunto seleccionable.",
+        "Use GROUP para mantener juntos los objetos relacionados (UNGROUP deshace el grupo). Un grupo nuevo recibe un número o el nombre que escriba después de GROUP (GROUP Sofá). Propiedades muestra el nombre y el número de objetos, y allí puede cambiar el nombre. Para seleccionar un solo objeto de un grupo seleccionado, haga clic en él otra vez o haga doble clic en él.",
         "Usa LASSO o FENCE para límites de selección irregulares."
       ],
       "tips": [

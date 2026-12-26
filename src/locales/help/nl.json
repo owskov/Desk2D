@@ -165,7 +165,7 @@
         "Klik in een leeg gebied en sleep van rechts naar links voor een groen Kruisend kader (selecteert objecten die binnen het kader liggen of de rand raken).",
         "Gebruik QSELECT om objecten te filteren op type, laag of kleur.",
         "Gebruik SELECTSIMILAR om automatisch vergelijkbare objecten te selecteren.",
-        "Gebruik GROUP / UNGROUP om bij elkaar horende objecten als één selecteerbare groep te koppelen of de groep op te heffen.",
+        "Gebruik GROUP om bij elkaar horende objecten samen te houden (UNGROUP heft de groep op). Een nieuwe groep krijgt een nummer of de naam die u na GROUP typt (GROUP Bank). Eigenschappen toont de naam en het aantal objecten, en daar kunt u de naam wijzigen. Klik nog eens op een object van een geselecteerde groep of dubbelklik erop om alleen dat object te selecteren.",
         "Gebruik LASSO of FENCE voor onregelmatige selectiegebieden."
       ],
       "tips": [

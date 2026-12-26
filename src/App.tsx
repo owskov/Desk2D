@@ -668,6 +668,7 @@ import {
 } from '@core/linetypePatterns';
 import { dxfTooLargeText, errorReportOfferText } from '@core/openErrorText';
 import { trBi } from '@core/i18n';
+import { tidyGroups } from '@core/drawingGroups';
 
 /** The download check banner (F4), from the app.history catalog keys. */
 const downloadText = (english: string, name: string, lang: AppLanguage) =>
@@ -3747,6 +3748,14 @@ export const App: React.FC = () => {
         if (nextDoc === tab.doc) {
           recordOutcome(false, []);
           return prev;
+        }
+        // gruppe-navn-01: a group left with one object or none is removed, and the other groups keep their names.
+        if (nextDoc.entities !== tab.doc.entities || nextDoc.layouts !== tab.doc.layouts || nextDoc.groups !== tab.doc.groups) {
+          const tidy = tidyGroups(tab.doc, nextDoc);
+          nextDoc = tidy.doc;
+          if (tidy.dissolved.length) {
+            warningSet.add(formatUi(tUi(tidy.dissolved.length === 1 ? 'group.dissolved.one' : 'group.dissolved.many', editLangRef.current), { names: tidy.dissolved.map((n) => `"${n}"`).join(', ') }));
+          }
         }
         if (pushUndo) {
           // 1. Active Trace non-destructive routing & base-drawing protection (no-op undo prevented on block!)

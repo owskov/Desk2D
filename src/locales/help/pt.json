@@ -157,7 +157,7 @@
         "Clique em um espaço vazio e arraste da direita para a esquerda para criar uma caixa de Cruzamento verde (seleciona objetos que estejam dentro ou tocando a caixa).",
         "Use QSELECT para filtrar entidades por tipo, camada ou cor.",
         "Use SELECTSIMILAR para selecionar objetos correspondentes automaticamente.",
-        "Use GROUP / UNGROUP para vincular objetos relacionados em um único conjunto selecionável.",
+        "Use GROUP para manter juntos objetos relacionados (UNGROUP desfaz o grupo). Um grupo novo recebe um número ou o nome que escrever depois de GROUP (GROUP Sofá). Propriedades mostra o nome e o número de objetos, e ali pode mudar o nome. Para selecionar só um objeto de um grupo selecionado, clique nele de novo ou clique duas vezes nele.",
         "Use LASSO ou FENCE para contornos de seleção irregulares."
       ],
       "tips": [

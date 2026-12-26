@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import type { CadDocument, CadEntity } from '@core/types';
 import type { AppLanguage } from '@core/i18n';
 import { trFmt } from '@core/i18n';
-import { checkGroupName, groupMemberCounts, groupName, renameGroup, type GroupNameProblem } from '@core/drawingGroups';
+import { checkGroupName, groupMemberCounts, groupMemberIds, groupName, renameGroup, type GroupNameProblem } from '@core/drawingGroups';
 import { useUiI18n } from './UiLanguageContext';
 
 /** Why the typed name was not used, in the user's language (nothing was changed). */
@@ -20,7 +20,8 @@ export function groupNameProblemText(problem: GroupNameProblem, lang: AppLanguag
 }
 
 /**
- * gruppe-navn-01: the group of the selection in Properties. One group: its name (editable) and number of objects. Several groups: how many, with their names.
+ * gruppe-navn-01: the group of the selection in Properties. One group: its name (editable) and number of objects,
+ * and how to pick one of its objects. Several groups: how many, with their names.
  */
 export const GroupProperties: React.FC<{
   doc: CadDocument;
@@ -55,6 +56,7 @@ export const GroupProperties: React.FC<{
     const total = counts.get(only) ?? 0;
     const inSelection = picked.byGroup.get(only) ?? 0;
     const name = groupName(doc, only);
+    const whole = inSelection >= total && picked.loose === 0;
     return (
       <div className="prop-section" data-testid="props-group">
         {title}
@@ -84,6 +86,20 @@ export const GroupProperties: React.FC<{
           <span>{tr('Objects in group')}</span>
           <strong>{inSelection < total ? trFmt('{n} of {total} selected', { n: inSelection, total }, uiLang) : total}</strong>
         </div>
+        {whole ? (
+          <p className="prop-hint" data-testid="props-group-hint">
+            {tr('To select one object of the group, click it again or double-click it. It stays in the group.')}
+          </p>
+        ) : inSelection < total ? (
+          <button
+            type="button"
+            className="mini-btn"
+            data-testid="props-group-select-all"
+            onClick={() => onSelectIds(new Set([...selected.map((e) => e.id), ...groupMemberIds(doc, only)]))}
+          >
+            {tr('Select the whole group')}
+          </button>
+        ) : null}
       </div>
     );
   }

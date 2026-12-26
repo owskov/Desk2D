@@ -158,7 +158,7 @@
         "Klikk i tomt område og dra fra høyre mot venstre for en grønn kryssingsramme (velger objekter som ligger inne i eller berører rammen).",
         "Bruk QSELECT for å filtrere objekter etter type, lag eller farge.",
         "Bruk SELECTSIMILAR for å velge tilsvarende objekter automatisk.",
-        "Bruk GROUP / UNGROUP for å samle beslektede objekter i én enkelt valgbar gruppe.",
+        "Bruk GROUP for å holde objekter som hører sammen, samlet (UNGROUP oppløser gruppen). En ny gruppe får et nummer eller navnet du skriver etter GROUP (GROUP Sofa). Egenskaper viser navnet og antall objekter, og du kan endre navnet der. Vil du bare velge ett objekt i en valgt gruppe, klikker du på det igjen eller dobbeltklikker på det.",
         "Bruk LASSO eller FENCE for uregelmessige utvalgsgrenser."
       ],
       "tips": [

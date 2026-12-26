@@ -160,7 +160,7 @@
         "Klicka på en tom yta och dra från höger till vänster för en grön korsande markering (markerar objekt som ligger innanför eller vidrör ramen).",
         "Använd QSELECT för att filtrera objekt efter typ, lager eller färg.",
         "Använd SELECTSIMILAR för att automatiskt markera matchande objekt.",
-        "Använd GROUP / UNGROUP för att samla tillhörande objekt i en gemensamt markerbar grupp.",
+        "Använd GROUP för att hålla ihop objekt som hör ihop (UNGROUP löser upp gruppen). En ny grupp får ett nummer eller det namn du skriver efter GROUP (GROUP Soffa). Egenskaper visar namnet och antalet objekt, och där kan du ändra namnet. Om du bara vill välja ett objekt i en vald grupp klickar du på det igen eller dubbelklickar på det.",
         "Använd LASSO eller FENCE för oregelbundna markeringsgränser."
       ],
       "tips": [

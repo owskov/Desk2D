@@ -157,7 +157,7 @@
         "Klicken Sie in eine freie Fläche und ziehen Sie von rechts nach links für ein grünes Kreuzen-Fenster (wählt alle Objekte innerhalb oder am Rand des Rahmens aus).",
         "Verwenden Sie QSELECT, um Objekte nach Typ, Layer oder Farbe zu filtern.",
         "Verwenden Sie SELECTSIMILAR, um automatisch passende Objekte auszuwählen.",
-        "Verwenden Sie GROUP / UNGROUP, um zusammengehörige Objekte zu einer gemeinsam auswählbaren Gruppe zu verbinden.",
+        "Verwenden Sie GROUP, um zusammengehörige Objekte zusammenzuhalten (UNGROUP löst die Gruppe auf). Eine neue Gruppe erhält eine Nummer oder den Namen, den Sie nach GROUP eingeben (GROUP Sofa). Die Eigenschaften zeigen den Namen und die Anzahl der Objekte, und Sie können den Namen dort ändern. Um nur ein Objekt einer ausgewählten Gruppe auszuwählen, klicken Sie es erneut an oder doppelklicken Sie darauf.",
         "Verwenden Sie LASSO oder FENCE für unregelmäßige Auswahlbereiche."
       ],
       "tips": [

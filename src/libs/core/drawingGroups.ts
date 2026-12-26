@@ -251,3 +251,67 @@ export function groupMemberIds(doc: CadDocument, gid: string): string[] {
 
 // A copied group (COPY, MIRROR, ARRAY, paste) gets a fresh id where the copy is made. Remember which group it copies,
 // so the drawing can give it the next free name of that group when the copy is kept.
+
+/** What `tidyGroups` changed: groups removed because one object or none was left (their names). */
+export interface GroupTidy {
+  doc: CadDocument;
+  dissolved: string[];
+}
+
+/**
+ * After an edit: a group that lost objects and has one or none left is removed (its last object keeps everything
+ * else). Details of groups without objects are dropped. A group from before the edit keeps its name.
+ */
+export function tidyGroups(prev: CadDocument, next: CadDocument): GroupTidy {
+  const counts = groupMemberCounts(next);
+  const info = next.groups ?? {};
+  const infoIds = Object.keys(info);
+  if (!counts.size && !infoIds.length) return { doc: next, dissolved: [] };
+  const before = groupMemberCounts(prev);
+  const dissolve = new Set<string>();
+  // A copy of one object of a group is an ordinary object, said nowhere.
+  const quiet = new Set<string>();
+  for (const [gid, n] of counts) {
+    if (n > 1) continue;
+    if ((before.get(gid) ?? 0) > n) dissolve.add(gid);
+    else if (!before.has(gid) && !hasOwn(info, gid)) {
+      dissolve.add(gid);
+      quiet.add(gid);
+    }
+  }
+  const groups: Record<string, GroupInfo> = {};
+  let changed = false;
+  const dissolved: string[] = [];
+  // A group whose objects went into a block definition (BLOCK) keeps its details.
+  const inBlocks = new Set<string>();
+  for (const def of Object.values(next.blocks ?? {})) for (const e of def.entities ?? []) if (e.groupId) inBlocks.add(e.groupId);
+  for (const gid of infoIds) {
+    if (!counts.has(gid) && !dissolve.has(gid) && inBlocks.has(gid)) {
+      groups[gid] = info[gid];
+      continue;
+    }
+    if (!counts.has(gid) || dissolve.has(gid)) {
+      changed = true;
+      if (dissolve.has(gid) && !quiet.has(gid) && groupName(next, gid)) dissolved.push(groupName(next, gid));
+      continue;
+    }
+    groups[gid] = info[gid];
+  }
+  if (!dissolve.size) return { doc: changed ? { ...next, groups } : next, dissolved };
+  const strip = (list: readonly CadEntity[]): CadEntity[] | null => {
+    if (!list.some((e) => e.groupId && dissolve.has(e.groupId))) return null;
+    return list.map((e) => {
+      if (!e.groupId || !dissolve.has(e.groupId)) return e;
+      const { groupId: _g, ...rest } = e;
+      return rest as CadEntity;
+    });
+  };
+  const entities = strip(next.entities) ?? next.entities;
+  const layouts = next.layouts?.some((l) => l.paperEntities && strip(l.paperEntities))
+    ? next.layouts.map((l) => {
+        const s = l.paperEntities ? strip(l.paperEntities) : null;
+        return s ? { ...l, paperEntities: s } : l;
+      })
+    : next.layouts;
+  return { doc: { ...next, entities, layouts, groups }, dissolved };
+}
