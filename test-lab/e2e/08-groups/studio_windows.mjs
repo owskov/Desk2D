@@ -91,6 +91,32 @@ export default {
         assert.equal(await replay.inputValue(), '1');
         await page.keyboard.press('Escape');
       });
+      await ctx.recordStep('Compare the cleaned plate', 'F, wheel, drag and Escape', 'LASERCLEAN', async () => {
+        await ctx.submitCli(page, 'LASERCLEAN');
+        const panes = page.locator('.bfs-compare-side .bfs-canvas svg');
+        await panes.nth(1).waitFor();
+        await card.locator('h3').click();
+        await page.keyboard.press('f');
+        const expanded = page.getByTestId('bfs-preview-expand');
+        assert.equal(await expanded.getAttribute('aria-pressed'), 'true');
+        const boxes = () => panes.evaluateAll(items => items.map(el => el.getAttribute('viewBox')));
+        const initial = await boxes();
+        await panes.first().hover();
+        await page.mouse.wheel(0, -180);
+        await page.waitForFunction(old => document.querySelector('.bfs-canvas svg').getAttribute('viewBox') !== old, initial[0]);
+        const zoomed = await boxes();
+        assert.equal(zoomed[0], zoomed[1]);
+        const b = await panes.nth(1).boundingBox();
+        await page.mouse.move(b.x + 100, b.y + 100);
+        await page.mouse.down();
+        await page.mouse.move(b.x + 140, b.y + 130, { steps: 4 });
+        await page.mouse.up();
+        const moved = await boxes();
+        assert.notEqual(moved[0], zoomed[0]);
+        assert.equal(moved[0], moved[1]);
+        await page.keyboard.press('Escape');
+        assert.equal(await expanded.getAttribute('aria-pressed'), 'false');
+      });
       assert.deepEqual(guards.telemetry.pageErrors, []);
     } finally {
       await context.close();

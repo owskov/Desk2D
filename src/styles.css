@@ -10574,8 +10574,8 @@ body {
 .bfs-modal[data-operation="laser-clean"] .bfs-preview-pane { scrollbar-gutter: stable; scrollbar-color: var(--text-muted) var(--bg-panel-alt); }
 .bfs-modal[data-operation="laser-clean"] .bfs-preview-pane > * { flex-shrink: 0; }
 @media (max-height: 790px) {
-  .bfs-modal[data-operation="laser-clean"] .bfs-compare-side .bfs-canvas { height: clamp(88px, 17vh, 135px); }
-  .bfs-modal[data-operation="laser-clean"] .bfs-slider-stack { height: clamp(105px, 20vh, 160px); }
+  .bfs-modal[data-operation="laser-clean"]:not(.bfs-preview-expanded) .bfs-compare-side .bfs-canvas { height: clamp(88px, 17vh, 135px); }
+  .bfs-modal[data-operation="laser-clean"]:not(.bfs-preview-expanded) .bfs-slider-stack { height: clamp(105px, 20vh, 160px); }
   .bfs-modal[data-operation="laser-clean"] .laser-layer-list { max-height: 60px; }
   .bfs-modal[data-operation="laser-clean"] .bfs-settings { max-height: 19vh; }
 }
@@ -10591,6 +10591,7 @@ body {
 }
 
 /* ===== AI -> Laser Studio (src/components/AiToLaserDialog.tsx) ===== */
+.bfs-modal[data-operation="laser-clean"]:not(.bfs-preview-expanded),
 .bfs-modal[data-operation="ai-to-laser"]:not(.bfs-preview-expanded) { width: min(1680px, 98vw); max-width: 98vw; height: min(980px, 95vh); max-height: 95vh; }
 .bfs-modal[data-operation="ai-to-laser"] .bfs-toolbar { padding: 6px 12px; gap: 5px; }
 .bfs-modal[data-operation="ai-to-laser"] .bfs-settings { padding: 5px 12px; max-height: 22vh; }

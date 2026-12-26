@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Laser Cleanup now opens as large as Illustrator → Laser. Press F for a full comparison, wheel to zoom both views together, drag to pan and press Esc to return.
+
 - Maximize CNC/CAM or open the simulated toolpath full screen. Replay stays at the same move.
 
 - Zoom around the pointer with the wheel in the Nesting sheet preview.
