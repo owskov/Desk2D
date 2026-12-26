@@ -10742,5 +10742,17 @@
   "A script is currently running. Closing now will stop it before its result is added.": "Uno script è attualmente in esecuzione. Se chiudi ora, verrà interrotto prima che il risultato venga aggiunto.",
   "Stay": "Rimani",
   "Close without saving": "Chiudi senza salvare",
-  "Save All": "Salva tutto"
+  "Save All": "Salva tutto",
+  "Print source": "Origine di stampa",
+  "Pen table (CTB/STB)": "Tabella penne (CTB/STB)",
+  "None (drawing colors)": "Nessuna (colori del disegno)",
+  "None (no CTB/STB rules)": "Nessuna (nessuna regola CTB/STB)",
+  "Drawing CTB ({count})": "CTB del disegno ({count})",
+  "Drawing STB ({count})": "STB del disegno ({count})",
+  "1:1 tiled print would need {cols} × {rows} = {total} {paper} sheets (maximum is {max}). Choose a scale that fits on 1 sheet.": "La stampa a tessere 1:1 richiederebbe {cols} × {rows} = {total} fogli {paper} (il massimo è {max}). Scegli una scala che entri in 1 foglio.",
+  "1:1 tiled print needs {cols} × {rows} = {total} {paper} sheets. Did you mean to fit this on 1 sheet instead?": "La stampa a tessere 1:1 richiede {cols} × {rows} = {total} fogli {paper}. Vuoi invece adattare il disegno a 1 foglio?",
+  "Fit on 1 sheet (1:{scale})": "Adatta a 1 foglio (1:{scale})",
+  "Return to 1 sheet": "Torna a 1 foglio",
+  "Plotted Vector PDF {file} ({paper} portrait, {scale}).": "PDF vettoriale stampato: {file} ({paper} verticale, {scale}).",
+  "Plotted Vector PDF {file} ({paper} landscape, {scale}).": "PDF vettoriale stampato: {file} ({paper} orizzontale, {scale})."
 }

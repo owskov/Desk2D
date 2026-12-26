@@ -12595,8 +12595,61 @@ div.ribbon-smart-wide {
   .sheet-preview { flex: 0 0 45%; }
 }
 .modal-card.modal-plot {
-  width: min(920px, 94vw);
+  width: min(940px, 94vw);
   max-height: 90vh;
+}
+
+.modal-card.modal-plot .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 12px 14px;
+}
+
+.modal-card.modal-plot .modal-footer {
+  flex-shrink: 0;
+}
+
+.plot-source-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.plot-source-label {
+  font-size: 11px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.plot-source-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.plot-source-pills .mini-btn {
+  flex: 0 0 auto;
+}
+
+.plot-pen-table-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.plot-pen-table-label {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.plot-pen-table-row > .mini-btn {
+  flex: 0 0 auto;
+  height: 28px;
 }
 
 .plot-modal-split {
@@ -12673,7 +12726,8 @@ div.ribbon-smart-wide {
 .plot-precheck-chip:has(.plot-precheck-items),
 .plot-precheck-chip.plot-sheet-fit,
 .plot-precheck-chip.plot-nothing-to-print,
-.plot-precheck-chip.plot-viewport-issue {
+.plot-precheck-chip.plot-viewport-issue,
+.plot-precheck-chip.plot-tiled-warning {
   flex-wrap: wrap;
 }
 
@@ -12687,7 +12741,8 @@ div.ribbon-smart-wide {
 
 .plot-precheck-chip.plot-sheet-fit > span:first-child,
 .plot-precheck-chip.plot-nothing-to-print > span:first-child,
-.plot-precheck-chip.plot-viewport-issue > span:first-child {
+.plot-precheck-chip.plot-viewport-issue > span:first-child,
+.plot-precheck-chip.plot-tiled-warning > span:first-child {
   flex: 1 1 100%;
   min-width: 0;
   overflow-wrap: break-word;

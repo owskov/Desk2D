@@ -10742,5 +10742,17 @@
   "A script is currently running. Closing now will stop it before its result is added.": "A script is currently running. Closing now will stop it before its result is added.",
   "Stay": "Stay",
   "Close without saving": "Close without saving",
-  "Save All": "Save All"
+  "Save All": "Save All",
+  "Print source": "Print source",
+  "Pen table (CTB/STB)": "Pen table (CTB/STB)",
+  "None (drawing colors)": "None (drawing colors)",
+  "None (no CTB/STB rules)": "None (no CTB/STB rules)",
+  "Drawing CTB ({count})": "Drawing CTB ({count})",
+  "Drawing STB ({count})": "Drawing STB ({count})",
+  "1:1 tiled print would need {cols} × {rows} = {total} {paper} sheets (maximum is {max}). Choose a scale that fits on 1 sheet.": "1:1 tiled print would need {cols} × {rows} = {total} {paper} sheets (maximum is {max}). Choose a scale that fits on 1 sheet.",
+  "1:1 tiled print needs {cols} × {rows} = {total} {paper} sheets. Did you mean to fit this on 1 sheet instead?": "1:1 tiled print needs {cols} × {rows} = {total} {paper} sheets. Did you mean to fit this on 1 sheet instead?",
+  "Fit on 1 sheet (1:{scale})": "Fit on 1 sheet (1:{scale})",
+  "Return to 1 sheet": "Return to 1 sheet",
+  "Plotted Vector PDF {file} ({paper} portrait, {scale}).": "Plotted Vector PDF {file} ({paper} portrait, {scale}).",
+  "Plotted Vector PDF {file} ({paper} landscape, {scale}).": "Plotted Vector PDF {file} ({paper} landscape, {scale})."
 }

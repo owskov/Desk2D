@@ -10742,5 +10742,17 @@
   "A script is currently running. Closing now will stop it before its result is added.": "Um script está em execução no momento. Se você fechar agora, ele será interrompido antes que o resultado seja adicionado.",
   "Stay": "Permanecer",
   "Close without saving": "Fechar sem salvar",
-  "Save All": "Salvar tudo"
+  "Save All": "Salvar tudo",
+  "Print source": "Origem da impressão",
+  "Pen table (CTB/STB)": "Tabela de penas (CTB/STB)",
+  "None (drawing colors)": "Nenhuma (cores do desenho)",
+  "None (no CTB/STB rules)": "Nenhuma (sem regras CTB/STB)",
+  "Drawing CTB ({count})": "CTB do desenho ({count})",
+  "Drawing STB ({count})": "STB do desenho ({count})",
+  "1:1 tiled print would need {cols} × {rows} = {total} {paper} sheets (maximum is {max}). Choose a scale that fits on 1 sheet.": "A impressão em mosaico 1:1 precisaria de {cols} × {rows} = {total} folhas {paper} (o máximo é {max}). Escolha uma escala que caiba em 1 folha.",
+  "1:1 tiled print needs {cols} × {rows} = {total} {paper} sheets. Did you mean to fit this on 1 sheet instead?": "A impressão em mosaico 1:1 precisa de {cols} × {rows} = {total} folhas {paper}. Prefere ajustar para 1 folha?",
+  "Fit on 1 sheet (1:{scale})": "Caber em 1 folha (1:{scale})",
+  "Return to 1 sheet": "Voltar para 1 folha",
+  "Plotted Vector PDF {file} ({paper} portrait, {scale}).": "PDF vetorial plotado: {file} ({paper} retrato, {scale}).",
+  "Plotted Vector PDF {file} ({paper} landscape, {scale}).": "PDF vetorial plotado: {file} ({paper} paisagem, {scale})."
 }
