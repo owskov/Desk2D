@@ -7824,8 +7824,11 @@ export function joinEntities(
     let bestDist = Infinity;
     let bestMatchedStart = true;
     const tieEps = 1e-12;
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dy = -1; dy <= 1; dy++) {
+    // Check the anchor's own cell first and return immediately on an exact coincident endpoint (d <= tieEps)
+    // so an n-spoke hub stays amortized O(n) while non-exact near-parallel edges (e.g. narrow meter slots)
+    // still yield to an exact corner match in the same or neighboring cell.
+    for (const dx of [0, -1, 1]) {
+      for (const dy of [0, -1, 1]) {
         const bKey = cellKey(cx + dx, cy + dy);
         const list = buckets.get(bKey);
         if (!list) continue;
@@ -7839,6 +7842,10 @@ export function joinEntities(
           const ds = dist(anchor, u.start);
           const de = dist(anchor, u.end);
           const d = ds <= de ? ds : de;
+          if (d <= tieEps) {
+            if (k === head) bucketHeads.set(bKey, k + 1);
+            return { idx: j, matchedStart: ds <= de };
+          }
           if (d <= tol && (d + tieEps < bestDist || (Math.abs(d - bestDist) <= tieEps && (bestIdx === -1 || j < bestIdx)))) {
             bestIdx = j;
             bestDist = d;
