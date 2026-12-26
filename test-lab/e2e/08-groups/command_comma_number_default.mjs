@@ -2,8 +2,9 @@
 // Verifies:
 // 1. CommaChoiceDialog pre-selects and focuses Decimal mark (12,5); Enter accepts 80,5 as 80.5; Esc keeps 80,5.
 // 2. Choosing or having saved "Separates x and y" refuses comma-pairs on number-only steps (RECTANG Dimensions,
-//    OFFSET, FILLET, CHAMFER, LENGTHEN, TEXT height) with text kept and nothing drawn, while point-capable steps
-//    (CIRCLE radius) still accept a real point.
+//    FILLET radius, CHAMFER, LENGTHEN, TEXT height) with text kept and nothing drawn, while point-capable steps
+//    (CIRCLE radius) still accept a real point. OFFSET's first step also picks an object (tastatur-valg-01): there 12,5
+//    is the point with the separator, the distance 12.5 with the decimal mark, and asks when nothing is chosen.
 // 3. Typing "95,5, 52,25" with a space never draws 95x5 and never triggers Unknown command "52,25".
 // 4. Point steps (LINE) and LISP keep x,y unchanged.
 import { selectLanguage } from '../select-language.mjs';
@@ -85,6 +86,44 @@ export default {
         assert(ents.length === 1 && sz && near(sz.w, 80.5) && near(sz.h, 45.25), `DA: Expected 80.5 x 45.25 rect, got ${JSON.stringify(sz)}`);
         return 'DA: Enter accepted Decimal mark and created 80.5 x 45.25';
       });
+
+      // tastatur-valg-01 with Ole's comma rule (24/12): with the decimal mark on, 12,5 at OFFSET's first step is the
+      // distance 12.5; at a step that only picks an object (FILLET) it is refused with the comma explanation, and a
+      // point is typed 12;5. With nothing chosen yet, OFFSET asks the same one-time question as elsewhere.
+      await recordStep('DA: Decimal mark at pick steps', 'Decimal saved; LINE through 12,5; OFFSET 12,5; FILLET 12,5 then 12;5; reset; OFFSET 12,5',
+        'OFFSET takes 12.5 as distance; FILLET keeps 12,5 and explains 12;5, which picks; unset asks', async () => {
+          assert((await stored()) === 'decimal', 'DA: decimal must still be saved');
+          await submitCli(page, 'LINE'); await submitCli(page, '0;5'); await submitCli(page, '50;5'); await submitCli(page, '');
+          await submitCli(page, 'LINE'); await submitCli(page, '12;-20'); await submitCli(page, '12;40'); await submitCli(page, '');
+          await typeKeys('OFFSET');
+          await typeKeys('12,5');
+          let st = await summary();
+          assert(!(await dialog.isVisible()), 'DA: decimal saved, so no question');
+          assert(st.activeCommand?.name === 'OFFSET' && st.activeCommand?.step === 0 && /Dist=12\.5\b/.test(st.activeCommand?.prompt ?? ''),
+            `DA: decimal on, OFFSET 12,5 must be the distance 12.5: ${JSON.stringify(st.activeCommand)}`);
+          await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await waitRaf(page);
+          await typeKeys('FILLET');
+          await typeKeys('12,5');
+          st = await summary();
+          assert(st.activeCommand?.name === 'FILLET' && st.activeCommand?.step === 0, `DA: FILLET 12,5 must not pick with the decimal mark: ${JSON.stringify(st.activeCommand)}`);
+          assert((await cli.inputValue()) === '12,5', `DA: FILLET must keep 12,5 on the line, got "${await cli.inputValue()}"`);
+          assert(st.lastLogs.some((l) => /12;5/.test(l)), `DA: FILLET must explain the point as 12;5: ${st.lastLogs.slice(-3).join(' | ')}`);
+          await typeKeys('12;5');
+          st = await summary();
+          assert(st.activeCommand?.name === 'FILLET' && st.activeCommand?.step === 1, `DA: FILLET 12;5 must pick the line there: ${JSON.stringify(st.activeCommand)}`);
+          await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await waitRaf(page);
+
+          await reloadCleanComma();
+          await submitCli(page, 'LINE'); await submitCli(page, '0,5'); await submitCli(page, '50,5'); await submitCli(page, '');
+          await typeKeys('OFFSET');
+          await typeKeys('12,5');
+          await dialog.waitFor({ state: 'visible', timeout: 3000 });
+          await page.keyboard.press('Escape');
+          await dialog.waitFor({ state: 'hidden', timeout: 3000 });
+          assert((await stored()) === null && (await cli.inputValue()) === '12,5', 'DA: unset OFFSET 12,5 must ask, and Esc keeps the text without a choice');
+          await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await waitRaf(page);
+          return 'DA: decimal OFFSET 12,5 = distance 12.5; FILLET 12,5 explained, 12;5 picked; unset OFFSET asked';
+        });
 
       await recordStep('DA: Separator refused on RECTANG & OFFSET', 'Choose separator on 80,5; OFFSET 12,5; CIRCLE 12,5', 'Number-only refused with text kept; OFFSET 12,5 picks the line; CIRCLE point works', async () => {
         await reloadCleanComma();
