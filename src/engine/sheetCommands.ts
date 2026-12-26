@@ -20,6 +20,7 @@ import {
   createViewportFromRect,
   isLayerHiddenInViewport,
   normalizePaperRect,
+  viewAt,
   viewportOverlap,
   paperSheetSizeMm,
   setLayerHiddenInViewport,
@@ -373,14 +374,8 @@ export function tryHandleSheetCommandPoint(
     const layout = doc.layouts.find((l) => l.id === state.entityIds?.[0]);
     if (!layout) return { nextState: null };
     const vps = layout.viewports ?? [];
-    let idx = -1;
-    for (let i = vps.length - 1; i >= 0; i--) {
-      const v = vps[i];
-      if (pt.x >= v.x && pt.x <= v.x + v.width && pt.y >= v.y && pt.y <= v.y + v.height) {
-        idx = i;
-        break;
-      }
-    }
+    const vp = viewAt(vps, pt);
+    const idx = vp ? vps.indexOf(vp) : -1;
     if (idx < 0) return { nextState: state, logs: ['VPLAYER: That click is not inside a viewport — click inside one of the viewport frames.'] };
     return { nextState: vplayerLayerState(doc, layout, idx, state), expectText: true, logs: [historyLine('VPLAYER: Viewport {number} selected.', { number: idx + 1 })] };
   }

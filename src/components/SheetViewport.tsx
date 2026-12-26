@@ -91,6 +91,10 @@ export function ViewControls() {
   return <div className="view-controls">
     <strong>{tr('Viewport')} {index + 1}</strong>
     <ViewScale key={vp.id + '/' + vp.scale} {...state} />
+    {(!vp.locked || state.inside) && <button className="mini-btn" type="button" onClick={() => {
+      if (state.inside) state.leave();
+      else state.enter(vp.id);
+    }}>{state.inside ? tr('Done') : tr('Pan', 'cmdLabel')}</button>}
     {vp.locked && <span>{tr('Locked viewports keep their scale and position')}</span>}
     {clippedView(doc, vp) && <span role="status">{tr('Part of the drawing is outside the view. Choose a smaller scale or a larger sheet.')}</span>}
   </div>;
@@ -103,6 +107,10 @@ export function ViewOverlay({ width, height, paper }: { width: number; height: n
   const t = computePaperSheetTransform(width, height, layout, paper);
   const at = paperMmToScreen({ x: vp.x, y: vp.y + vp.height }, t);
   const w = vp.width * t.pxPerMm, h = vp.height * t.pxPerMm;
+  // A small detail can be narrower than the controls. Keep the centre
+  // free for the second click and the first pan, even near the banner.
+  const left = Math.max(4, Math.min(at.x, width - 288));
+  const top = at.y > 174 ? at.y - 6 : at.y + h + 112 < height ? at.y + h + 6 : 68;
   return <>
     <svg className={state.inside ? 'view-outline inside' : 'view-outline'} width={width} height={height} aria-hidden="true">
       {vp.clipPolygon && vp.clipPolygon.length >= 3
@@ -110,7 +118,7 @@ export function ViewOverlay({ width, height, paper }: { width: number; height: n
         : <rect x={at.x} y={at.y} width={w} height={h} />}
     </svg>
     <div className="view-scale-card" data-testid="sheet-view"
-      style={{ left: Math.max(4, Math.min(at.x, width - 288)), top: Math.max(56, Math.min(at.y - 36, height - 108)) }}
+      style={{ left, top: Math.min(top, height - 12), transform: at.y > 174 ? 'translateY(-100%)' : undefined }}
       onMouseDown={e => e.stopPropagation()} onMouseUp={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
       <ViewControls />
     </div>

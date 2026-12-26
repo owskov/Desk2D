@@ -73,6 +73,52 @@ export default {
   title: 'Paper viewport preview and committed frame in screen coordinates',
   commands: ['MVIEW'],
   async run(ctx) {
+    const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 } });
+    try {
+      await ctx.recordStep('Sheet scale and navigation', 'Model → + → viewport', 'Paper placement', async () => {
+        await ctx.startBlankViaRibbon(page);
+        await page.getByTestId('sheet-add').click();
+        await ctx.waitRaf(page);
+        const box = await page.getByTestId('cad-scene-canvas').boundingBox();
+        const [x, y] = paperPoint(box, 1, 210, 145);
+        const sheet = async () => {
+          const doc = await ctx.getActiveDoc(page);
+          return doc.layouts.find(l => l.id === doc.activeSpace);
+        };
+        await page.mouse.click(x, y);
+        const card = page.getByTestId('sheet-view');
+        const scale = card.getByTestId('view-scale');
+        await scale.selectOption('50');
+        await ctx.waitRaf(page);
+        assert.equal(await scale.inputValue(), '50');
+        const before = await sheet();
+        assert.equal(before.viewports[0].scale, 50);
+        await page.mouse.dblclick(x, y);
+        await page.locator('.view-outline.inside').waitFor();
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + 32, y + 20, { steps: 4 });
+        await page.mouse.up();
+        await ctx.waitRaf(page);
+        const after = await sheet();
+        assert.equal(after.id, before.id);
+        assert.equal(after.viewports[0].scale, 50);
+        assert.notDeepEqual(after.viewports[0].camera, before.viewports[0].camera);
+        await page.keyboard.press('Control+z');
+        await ctx.waitRaf(page);
+        assert.deepEqual((await sheet()).viewports[0].camera, before.viewports[0].camera);
+        await page.keyboard.press('Escape');
+        await ctx.submitCli(page, 'MSPACE');
+        await page.locator('.view-outline.inside').waitFor();
+        await ctx.submitCli(page, 'PSPACE');
+        await page.locator('.view-outline.inside').waitFor({ state: 'detached' });
+        assert.equal((await sheet()).id, before.id);
+        assert.deepEqual(guards.telemetry.pageErrors, []);
+        return 'Fixed 1:50, drag, single undo, MSPACE and PSPACE on the same sheet';
+      });
+    } finally {
+      await context.close();
+    }
     for (const [width, x, zoomOut] of [
       [1920, 34, false], [1920, 236, false], [1920, 34, true], [1920, 236, true], [2172, 236, false],
     ]) {

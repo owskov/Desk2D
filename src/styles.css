@@ -14542,7 +14542,8 @@ div.ribbon-smart-wide {
 .view-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 5px 8px; font-size: 12px; }
 .view-controls span { flex-basis: 100%; line-height: 1.4; }
 .view-controls [role=status] { border-left: 3px solid #e69312; padding-left: 6px; }
-.view-controls select { max-width: 100%; }
+.view-controls select { max-width: 100%; flex: 0 1 auto; width: auto; }
+.view-controls .mini-btn { flex: 0 0 auto; }
 
 .space-add {
   flex: none; position: sticky; right: 0; z-index: 1;

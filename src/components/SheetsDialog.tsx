@@ -526,9 +526,9 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
         <button type="button" onClick={onClose} aria-label={t('Close dialog', 'Luk vindue')} title={t('Close (Esc)', 'Luk (Esc)')}>✕</button>
       </div>
       <div className="mini-row" role="tablist" style={{ flex: 'none', margin: '10px 14px 0', flexWrap: 'wrap' }}>
-          {sectionBtn('sheets', t('Sheets & viewports', 'Ark og visningsvinduer'))}
-          {sectionBtn('page', t('Page setup', 'Sideopsætning'))}
-          {sectionBtn('publish', t('Publish to PDF', 'Publicér til PDF'))}
+        {sectionBtn('sheets', t('Sheets & viewports', 'Ark og visningsvinduer'))}
+        {sectionBtn('page', t('Page setup', 'Sideopsætning'))}
+        {sectionBtn('publish', t('Publish to PDF', 'Publicér til PDF'))}
       </div>
       <div className="modal-body">
         {section !== 'publish' && (

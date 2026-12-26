@@ -991,7 +991,7 @@ export function tryApplyJsPluginDelta(
       doc: liveDoc,
       conflictReason:
         liveDoc.activeSpace !== 'model'
-          ? 'Macro result discarded: Paper Space is active. Switch to Model Space (click "Model" or type MSPACE) and run it again.'
+          ? 'Macro result discarded: Paper Space is active. Switch to Model Space (click "Model") and run it again.'
           : 'Macro result discarded: the drawing view changed (layout or TRACE) while the macro was running. Run it again.',
     };
   }

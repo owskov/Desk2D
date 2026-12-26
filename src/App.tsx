@@ -6294,7 +6294,7 @@ export const App: React.FC = () => {
       if (doc.activeSpace !== 'model') {
         const layoutName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name ?? 'Paper Space';
         appendLogs([
-          `Paper Space is active ("${layoutName}"): IMAGEATTACH targets Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) first.`,
+          `Paper Space is active ("${layoutName}"): IMAGEATTACH targets Model Space geometry. Switch to Model Space (click "Model") first.`,
         ]);
         return;
       }
@@ -9215,7 +9215,7 @@ export const App: React.FC = () => {
       clearRibbonHighlight();
       if (selectedIds.size > 0) setSelectedIds(new Set());
       const layoutName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name ?? 'Paper Space';
-      const msg = `Paper Space is active ("${layoutName}"): "${cmd}" targets Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) first.`;
+      const msg = `Paper Space is active ("${layoutName}"): "${cmd}" targets Model Space geometry. Switch to Model Space (click "Model") first.`;
       appendLogs(opts?.logCmdHeader ? [`> ${cmd}`, msg] : [msg]);
       publishOutcome(
         {

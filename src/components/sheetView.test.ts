@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument, makeBaseProps } from '@core/index';
-import { newPaperSheet, addPaperSheet, createViewportFromRect, sheetScaleLabel } from '@core/paperSheet';
-import { changeScale, panView, updateView, clippedView, viewAt, sheetViews } from './sheetView';
+import { viewAt, newPaperSheet, addPaperSheet, createViewportFromRect, sheetScaleLabel } from '@core/paperSheet';
+import { changeScale, panView, updateView, clippedView, sheetViews } from './sheetView';
 
 import { parseDxf, writeDxf } from '@dxf/index';
 import { parseDwg } from '@dwg/reader';
