@@ -847,7 +847,8 @@
       ],
       "steps": [
         "Elk geopend venster heeft een eigen geïsoleerde autosave-slot (veilig bij meerdere tabbladen en Windows RDS-servers met meerdere gebruikers).",
-        "Kleine en middelgrote tekeningen worden snel automatisch opgeslagen in de browseropslag; grote tekeningen (4.000+ hoofdniveau-objecten of 12.000+ blokobjecten) schakelen automatisch over op asynchroon opslaan in IndexedDB zodat typen en pannen nooit blokkeren.",
+        "Kleine en middelgrote tekeningen worden snel automatisch opgeslagen in de browseropslag; grote tekeningen (4.000+ objecten of 12.000+ blokobjecten) schakelen automatisch over op asynchroon opslaan in IndexedDB zodat tekenen en pannen vloeiend blijven. De herstelkopie wordt ook direct geschreven wanneer het venster de focus verliest, wordt verborgen of bij sluiten.",
+        "In de geïnstalleerde desktop-app vraagt Desk2D bij het sluiten van het venster met niet-opgeslagen wijzigingen, een geopende blokeditor of een actief script of je wilt Opslaan, Sluiten zonder opslaan of Blijven (Esc blijft). Als alles is opgeslagen, sluit het venster direct.",
         "Sluit een venster onverwacht met niet-opgeslagen wijzigingen, dan toont de startkaart bij de volgende start eerst de niet-opgeslagen tekeningen: klik op Alles herstellen of op Herstellen in één regel. Er wordt niets verwijderd tenzij je Weggooien kiest en bevestigt; de knop in de balk met tekeningtabbladen toont de lijst opnieuw.",
         "Grote tekeningen gebruiken een ruimtelijke 2D BVH-index, per stijl gegroepeerde Canvas2D-rendering, frustum culling en tweelaags canvas-updates zodat aanwijzen, snappen, pannen en zoomen vloeiend blijven."
       ],
