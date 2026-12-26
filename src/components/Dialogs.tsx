@@ -1607,17 +1607,20 @@ const PlotModal: React.FC<{
               </span>
               {onJumpToTableError && (
                 <span className="plot-sheet-fit-fixes">
-                  <button
-                    type="button"
-                    className="mini-btn accent"
-                    data-testid="plot-jump-table-error-btn"
-                    onClick={() => {
-                      onClose();
-                      onJumpToTableError(tableFormulaErrors[0]);
-                    }}
-                  >
-                    {trFmt('Go to cell {cell}', { cell: tableFormulaErrors[0].ref })}
-                  </button>
+                  {tableFormulaErrors.slice(0, 3).map((errHit, idx) => (
+                    <button
+                      key={`${errHit.entityId}:${errHit.row},${errHit.col}`}
+                      type="button"
+                      className={`mini-btn${idx === 0 ? ' accent' : ''}`}
+                      data-testid={idx === 0 ? 'plot-jump-table-error-btn' : `plot-jump-table-error-btn-${idx}`}
+                      onClick={() => {
+                        onClose();
+                        onJumpToTableError(errHit);
+                      }}
+                    >
+                      {trFmt('Go to cell {cell}', { cell: errHit.ref })}
+                    </button>
+                  ))}
                 </span>
               )}
             </div>

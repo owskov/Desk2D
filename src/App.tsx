@@ -10216,8 +10216,10 @@ export const App: React.FC = () => {
       if (zoomToTable && tbl && targetSpace === 'model') {
         const bb = entityBBoxForReveal(tbl, doc);
         if (isBBoxValid(bb)) {
-          const pad = Math.max(20, Math.max(bb.maxX - bb.minX, bb.maxY - bb.minY) * 0.25);
-          handleZoomWindow({ x: bb.minX - pad, y: bb.minY - pad }, { x: bb.maxX + pad, y: bb.maxY + pad });
+          const w = Math.max(40, bb.maxX - bb.minX);
+          const h = Math.max(40, bb.maxY - bb.minY);
+          // Leave extra room on the left so the open Properties dock never covers column 1 of the table.
+          handleZoomWindow({ x: bb.minX - w * 0.6, y: bb.minY - h * 0.35 }, { x: bb.maxX + w * 0.25, y: bb.maxY + h * 0.3 });
         }
       }
       setSelectedIds(new Set([entityId]));
