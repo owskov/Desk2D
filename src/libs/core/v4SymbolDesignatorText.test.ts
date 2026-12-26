@@ -42,7 +42,8 @@ describe('symbol designator text (symbol-k1-tekst-01)', () => {
   it('ELEC-RELAY-COIL has no fixed "K1" text; only the TAG attribute carries the designator', () => {
     const coil = sym('ELEC-RELAY-COIL');
     expect(texts(coil.block.entities)).toEqual([]);
-    expect(coil.block.attDefs?.map((a) => [a.tag, a.defaultValue])).toEqual([['TAG', 'K?']]);
+    // el-numre-01: plus the terminal numbers A1/A2 at the pins
+    expect(coil.block.attDefs?.map((a) => [a.tag, a.defaultValue])).toEqual([['TAG', 'K?'], ['TERMINAL1', 'A1'], ['TERMINAL2', 'A2']]);
     // the coil body and both pins are unchanged
     expect(coil.block.entities.map((e) => e.type)).toEqual(['polyline', 'line', 'line']);
     expect(coil.block.connectionPins?.map((p) => p.id)).toEqual(['A1', 'A2']);
@@ -71,7 +72,7 @@ describe('symbol designator text (symbol-k1-tekst-01)', () => {
 
     // canvas: what each coil insert resolves to (geometry + attribute texts)
     for (const [i, ins] of inserts.slice(0, 3).entries()) {
-      expect(texts(resolveInsertEntities(ins, doc))).toEqual([`K${i + 1}`]);
+      expect(texts(resolveInsertEntities(ins, doc))).toEqual([`K${i + 1}`, 'A1', 'A2']);
     }
 
     const svg = exportDocumentToSvg(doc, { theme: 'light', background: true });

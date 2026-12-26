@@ -197,6 +197,9 @@ const TERMINAL_TEXT_HEIGHT = 2.5;
 const TERMINAL_LABELS: Readonly<Record<string, ReadonlyArray<{ pin: string; x: number }>>> = {
   'ELEC-CONTACT-NO': [{ pin: '13', x: -13 }, { pin: '14', x: 13 }],
   'ELEC-PUSHBUTTON': [{ pin: '1', x: -11 }, { pin: '2', x: 11 }],
+  // el-numre-01 (K5): A1/A2 and X1/X2 are drawn at their pins, so they turn and mirror with the symbol
+  'ELEC-RELAY-COIL': [{ pin: 'A1', x: -16 }, { pin: 'A2', x: 16 }],
+  'ELEC-LAMP-PILOT': [{ pin: 'X1', x: -13.5 }, { pin: 'X2', x: 13.5 }],
 };
 
 function withTerminalLabels(item: ExpandedSymbolItem): ExpandedSymbolItem {

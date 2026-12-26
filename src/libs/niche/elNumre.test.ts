@@ -30,7 +30,7 @@ import { parseDxf } from '@dxf/parser';
 import { parseDwg } from '@dwg/reader';
 import { serializeDrawingDwg } from '@export/drawingDwg';
 import { exportDocumentToPdf } from '@export/index';
-import { applyInsertAttributeValues, getInsertAttributeRows } from '@core/index';
+import { applyInsertAttributeValues, getInsertAttributeRows, mirrorEntity, rotateEntity } from '@core/index';
 import { writeDxf } from '@dxf/writer';
 import { createPlaceBlockCommandState, handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
 import { deserializeProject, serializeProject } from '@export/projectIO';
@@ -108,7 +108,7 @@ describe('el-numre-01: reproduction on udvikling', () => {
     expect(generateElectricalCrossRefReport(doc).wires[0].fromPin).toBe('24');
   });
 
-  it.skip('K5: after a 90° turn A1 and A2 are shown on the drawing at the pins the wire list names', () => {
+  it('K5: after a 90° turn A1 and A2 are shown on the drawing at the pins the wire list names', () => {
     let doc = createBlankDocument('Styrestrøm', 'mm');
     doc = stamp(doc, 'ELEC-RELAY-COIL', 0, 0);
     const coil = doc.entities.find((e): e is InsertEntity => e.type === 'insert')!;
@@ -357,5 +357,69 @@ describe('3) terminal numbers of a contact and the relay designation', () => {
     doc = connectBlockPinsWithWire(doc, { insertId: k.id, pinId: '14' }, { insertId: h.id, pinId: 'X1' }).doc;
     expect(shownTexts(doc, k)).toEqual(['K1']);
     expect(generateElectricalCrossRefReport(doc).wires[0].fromPin).toBe('14');
+  });
+});
+
+describe('4) A1 and A2 follow the coil\'s terminals when it is turned or mirrored', () => {
+  /** K1 coil with a wire from S1:2 to A1 and from A2 to H1:X1, then turned/mirrored with the ROTATE/MIRROR maths. */
+  function turned(change: (ins: InsertEntity) => InsertEntity) {
+    let doc = createBlankDocument('Styrestrøm', 'mm');
+    doc = stamp(doc, 'ELEC-PUSHBUTTON', -80, 0);
+    doc = stamp(doc, 'ELEC-RELAY-COIL', 0, 0);
+    doc = stamp(doc, 'ELEC-LAMP-PILOT', 80, 0);
+    const [s, k, h] = inserts(doc);
+    doc = connectBlockPinsWithWire(doc, { insertId: s.id, pinId: '2' }, { insertId: k.id, pinId: 'A1' }).doc;
+    doc = connectBlockPinsWithWire(doc, { insertId: k.id, pinId: 'A2' }, { insertId: h.id, pinId: 'X1' }).doc;
+    const moved = change(k);
+    doc = rerouteConnectedWires({ ...doc, entities: doc.entities.map((e) => (e.id === k.id ? moved : e)) }, new Set([k.id])).doc;
+    return { doc, coil: moved };
+  }
+  const cases: Array<[string, (i: InsertEntity) => InsertEntity]> = [
+    ['as placed', (i) => i],
+    ['turned 90°', (i) => rotateEntity(i, i.position, Math.PI / 2)],
+    ['turned 180°', (i) => rotateEntity(i, i.position, Math.PI)],
+    ['turned 270°', (i) => rotateEntity(i, i.position, (3 * Math.PI) / 2)],
+    ['mirrored about a vertical line', (i) => mirrorEntity(i, i.position, { x: i.position.x, y: i.position.y + 10 })],
+    ['mirrored about a horizontal line', (i) => mirrorEntity(i, i.position, { x: i.position.x + 10, y: i.position.y })],
+    ['turned 90° and mirrored', (i) => mirrorEntity(rotateEntity(i, i.position, Math.PI / 2), i.position, { x: i.position.x, y: i.position.y + 10 })],
+  ];
+  for (const [name, change] of cases) {
+    it(`${name}: the text A1/A2 sits at the pin of that name, and the wire list names the same pin`, () => {
+      const { doc, coil } = turned(change);
+      const texts = resolveInsertEntities(coil, doc).filter((e): e is TextEntity => e.type === 'text');
+      const at: Record<string, { x: number; y: number }> = {};
+      for (const pin of ['A1', 'A2']) {
+        const p = resolveBlockPinWorldPosition(doc, { insertId: coil.id, pinId: pin })!.point;
+        at[pin] = p;
+        const t = texts.find((x) => x.text === pin)!;
+        expect(t, pin).toBeDefined();
+        const other = resolveBlockPinWorldPosition(doc, { insertId: coil.id, pinId: pin === 'A1' ? 'A2' : 'A1' })!.point;
+        // nearer its own pin than the other one, and close to it
+        expect(Math.hypot(t.position.x - p.x, t.position.y - p.y)).toBeLessThan(Math.hypot(t.position.x - other.x, t.position.y - other.y));
+        expect(Math.hypot(t.position.x - p.x, t.position.y - p.y)).toBeLessThan(8);
+      }
+      const rows = generateElectricalCrossRefReport(doc).wires.map((w) => [w.fromComponent, w.fromPin, w.toComponent, w.toPin]);
+      expect(rows).toEqual([['S1', '2', 'K1', 'A1'], ['K1', 'A2', 'H1', 'X1']]);
+      // each wire still ends at the pin it names
+      for (const [i, pin] of [[0, 'A1'], [1, 'A2']] as const) {
+        const net = doc.wireNets![i];
+        const wire = doc.entities.find((e) => e.id === net.entityId)!;
+        const pts = wire.type === 'polyline' ? wire.vertices : wire.type === 'line' ? [wire.p1, wire.p2] : [];
+        expect(pts.some((v) => Math.hypot(v.x - at[pin].x, v.y - at[pin].y) < 1e-6), `${pin} wire end`).toBe(true);
+      }
+    });
+  }
+
+  it('the lamp shows X1/X2 at its pins, and an old coil without the fields still names A1/A2 in the wire list', () => {
+    let doc = createBlankDocument('Styrestrøm', 'mm');
+    doc = stamp(doc, 'ELEC-LAMP-PILOT', 0, 0);
+    expect(shownTexts(doc, inserts(doc)[0])).toEqual(['H1', 'X1', 'X2']);
+    const old = { ...sym('ELEC-RELAY-COIL').block, attDefs: [{ tag: 'TAG', prompt: 'Designation', defaultValue: 'K?', position: { x: 0, y: 10.5 }, height: 3.5 }], connectionPins: sym('ELEC-RELAY-COIL').block.connectionPins!.map(({ labelTag: _t, ...p }) => p) };
+    doc.blocks[old.name] = old;
+    const k = { ...makeBaseProps(doc), id: createId(), type: 'insert' as const, blockName: old.name, position: { x: 0, y: 60 }, scaleX: 1, scaleY: 1, rotation: Math.PI / 2, attributes: { TAG: 'K1' } };
+    doc.entities.push(k);
+    doc = connectBlockPinsWithWire(doc, { insertId: k.id, pinId: 'A2' }, { insertId: inserts(doc)[0].id, pinId: 'X1' }).doc;
+    expect(shownTexts(doc, k)).toEqual(['K1']);
+    expect(generateElectricalCrossRefReport(doc).wires[0]).toMatchObject({ fromComponent: 'K1', fromPin: 'A2' });
   });
 });
