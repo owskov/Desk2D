@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyInsertAttributeValues, attributeKey, createBlankDocument, enterBlockEditorSession, freeFieldText,
-  makeBaseProps, planAttributeSync, resolveBlockAttributeTexts, saveBlockEditorSession, syncAllBlockAttributes,
+  makeBaseProps, newCopyValues, planAttributeSync, resolveBlockAttributeTexts, saveBlockEditorSession, syncAllBlockAttributes,
   type CadDocument, type InsertEntity, type TextEntity,
 } from '@core/index';
 import { scalePayloadForUnits } from '@core/pasteUnits';
@@ -72,17 +72,27 @@ describe('block editor fields', () => {
     }
   });
 
-  it('keeps an imported value and its position when a constant field has the same tag', () => {
+  it('adds defaults only for editable fields, even when a constant shares an imported value’s tag', async () => {
     const d = drawing();
     d.blocks.VALVE.attDefs!.push({ ...field, tag: 'EXTRA', constant: true, defaultValue: 'fixed' });
-    const synced = deserializeProject(serializeProject(syncAllBlockAttributes(d, ['VALVE'])));
-    expect(copies(synced)).toHaveLength(3);
-    for (const c of copies(synced)) {
-      expect(c.attributes?.EXTRA).toBe('keep');
-      expect(c.attributeOverrides?.EXTRA?.position).toEqual({ x: 50, y: 50 });
-    }
+    const saved = add(d);
+    expect(newCopyValues(saved.blocks.VALVE)).toEqual({ ID: '?', [second]: '?', PN: '16' });
+    const synced = syncAllBlockAttributes(saved, ['VALVE']);
     expect(planAttributeSync(synced, ['VALVE'])).toEqual([]);
-  });
+    for (const opened of [
+      deserializeProject(serializeProject(synced)),
+      parseDxfBytesWithStats(new TextEncoder().encode(writeDxf(synced)), 'valves.dxf').doc,
+      (await parseDwg(serializeDrawingDwg(synced).bytes, 'valves.dwg')).doc,
+    ]) {
+      expect(copies(opened).length).toBeGreaterThanOrEqual(2);
+      for (const c of copies(opened)) {
+        expect(c.attributes).toEqual({ ID: 'A', [second]: 'B', EXTRA: 'keep', PN: '16' });
+        expect(c.attributeOverrides?.EXTRA?.position).toEqual({ x: 50, y: 50 });
+        const values = resolveBlockAttributeTexts(c, opened.blocks.VALVE).map(t => t.text);
+        expect(values.sort()).toEqual(['16', 'A', 'B', 'fixed', 'keep']);
+      }
+    }
+  }, 30000);
 
   for (const [ext, reopen] of Object.entries({
     f2d: (d: CadDocument) => deserializeProject(serializeProject(d)),
