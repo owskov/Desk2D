@@ -566,7 +566,7 @@ import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText
 import { languageUnavailableNotice, rememberLanguageForOffline, startupLanguageUnavailableNotice } from '@core/localeOffline';
 import { openReplacementsLine, pastedReplacementsLine, pasteNameCaseParts, type OpenReplacements } from '@core/openReplacements';
 import { blockClipOpenNote } from '@core/blockClip';
-import { addPastedTables } from '@core/pasteTables';
+import { addPastedTables, collectCopyTables } from '@core/pasteTables';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
@@ -7288,50 +7288,9 @@ export const App: React.FC = () => {
       appendLogs(['COPYCLIP: Block fields have unique names. Use Add Field to create another field.']);
       return;
     }
-    const neededBlocks: Record<string, BlockDefinition> = {};
-    const neededLayerNames = new Set<string>();
-    const collectBlocks = (list: CadEntity[]) => {
-      for (const e of list) {
-        neededLayerNames.add(e.layer);
-        if (e.type === 'insert' && doc.blocks[e.blockName] && !neededBlocks[e.blockName]) {
-          const blk = doc.blocks[e.blockName];
-          neededBlocks[e.blockName] = JSON.parse(JSON.stringify(blk));
-          collectBlocks(blk.entities);
-        }
-      }
-    };
-    collectBlocks(ents);
-    const neededLayers = doc.layers
-      .filter((l) => neededLayerNames.has(l.name))
-      .map((l) => ({ ...l }));
-    const neededStyleNames = new Set<string>();
-    const neededDimStyleNames = new Set<string>();
-    const collectStyles = (list: CadEntity[]) => {
-      for (const e of list) {
-        if ((e.type === 'text' || e.type === 'mtext') && e.styleName) {
-          neededStyleNames.add(e.styleName.toLowerCase());
-        }
-        if (e.type === 'dimension' && e.styleName) {
-          neededDimStyleNames.add(e.styleName.toLowerCase());
-        }
-        if (e.type === 'insert' && neededBlocks[e.blockName]) {
-          collectStyles(neededBlocks[e.blockName].entities);
-        }
-      }
-    };
-    collectStyles(ents);
-    const neededTextStyles = (doc.textStyles ?? [])
-      .filter((ts) => neededStyleNames.has(ts.name.toLowerCase()))
-      .map((ts) => ({ ...ts }));
-    const neededDimStyles = (doc.dimStyles ?? [])
-      .filter((ds) => neededDimStyleNames.has(ds.name.toLowerCase()))
-      .map((ds) => ({ ...ds }));
     setClipboard({
       entities: ents.map((e) => cloneEntity(e)),
-      blocks: neededBlocks,
-      layers: neededLayers,
-      textStyles: neededTextStyles,
-      dimStyles: neededDimStyles,
+      ...collectCopyTables(doc, ents),
       cutFromBedit: includesField ? fields : undefined,
       units: clipboardUnitsOf(doc.settings, currentTab.tabId),
       linetypes: clipboardLinetypesOf(doc.settings),

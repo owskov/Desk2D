@@ -16,6 +16,7 @@ import {
   XrefEntity,
 } from './types';
 import { tableNameKey } from './tableNames';
+import { scaleEntityForUnits } from './pasteUnits';
 import { estimateTextWidth, leaderTextOrigin, TEXT_ASCENT, TEXT_DESCENT } from './textMetrics';
 import { applyLayerSymbologyOverride } from './xrefLayers';
 import { computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, makeBaseProps, resolveDimStyle, resolveInsertEntities, scaleEntity, transformAttributeOverrides } from './entityOps';
@@ -627,6 +628,7 @@ export function switchDocumentUnits(
   // block definition scale ONLY position & linear dynamic stretch values (NOT scaleX/scaleY,
   // because the block definition's own geometry is already rescaled by `factor`!).
   const scaleEntityForUnitSwitch = (e: CadEntity): CadEntity => {
+    if (e.type === 'xref') return scaleEntityForUnits(e, factor);
     if (e.type === 'insert' && scaledBlockNames.has(e.blockName)) {
       const nextPos = pt(e.position.x * factor, e.position.y * factor);
       const nextDyn = e.dynamicValues
@@ -1216,6 +1218,11 @@ export function switchDocumentUnits(
       settings: {
         ...doc.settings,
         units: targetUnit,
+        // A file's signed dash/gap lengths are drawing distances. Paper patterns and scale ratios stay put.
+        ...(rescaleGeometry && doc.settings.linetypeUnits === 'drawing' && doc.settings.linetypePatterns
+          ? { linetypePatterns: Object.fromEntries(Object.entries(doc.settings.linetypePatterns)
+              .map(([name, pattern]) => [name, pattern.map(scalePrecise)])) }
+          : {}),
         precision: isImp || targetUnit === 'm' ? 3 : 2,
         gridSpacing: scaleNum(doc.settings.gridSpacing),
         snapSpacing: scaleNum(doc.settings.snapSpacing),

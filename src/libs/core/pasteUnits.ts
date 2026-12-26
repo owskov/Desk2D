@@ -161,6 +161,7 @@ function scaleDimLengths<T extends Partial<DimStyle>>(s: T, f: number): T {
 /**
  * Scale one object by `f` about the origin for a unit change. Inserts move but keep their scale, because the block
  * definitions they use are converted too (new ones) or already belong to the target drawing (existing names).
+ * Entity ltscale is dimensionless. Paper dashes need no conversion, and planPasteLinetypes converts file patterns.
  */
 export function scaleEntityForUnits(e: CadEntity, f: number): CadEntity {
   if (e.type === 'insert') {
@@ -181,11 +182,11 @@ export function scaleEntityForUnits(e: CadEntity, f: number): CadEntity {
     }
     if (e.clipPolygon) ins.clipPolygon = e.clipPolygon.map((p) => scaleP(p, f));
     if (e.clipFilter) ins.clipFilter = scaleClipFilter(e.clipFilter, f);
-    ins.ltscale = (e.ltscale || 1) * f;
     return scaleBaseUnitMeta(ins, f);
   }
   const out = scaleEntity(e, { x: 0, y: 0 }, f) as CadEntity;
-  out.ltscale = (e.ltscale || 1) * f;
+  // Xref geometry stays in its source units. scaleEntity changes the insertion scale instead.
+  if (out.type === 'xref') out.linetypeUnitFactor = (out.linetypeUnitFactor ?? 1) * f;
   if (out.type === 'dimension') {
     const dim = out as DimensionEntity;
     if (dim.styleOverrides) dim.styleOverrides = scaleDimLengths(dim.styleOverrides, f);
