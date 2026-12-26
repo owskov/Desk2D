@@ -96,9 +96,20 @@ describe.each(transforms)('agent $action copy', transform => {
     checkPlate(copies);
     const next = mgr.getDocument();
     const reference = commandCopy(doc, transform.action);
-    const wall = copies[3];
-    const commandWall = reference.entities[doc.entities.length + 3];
-    expect(wall.type === 'mline' && wall.openings).toEqual(commandWall.type === 'mline' && commandWall.openings);
+    // Separate copy operations generate distinct IDs. Compare geometry after checking
+    // that each opening belongs to its own copied door, never to the source door.
+    const copiedOpening = (entities: CadEntity[]) => {
+      const wall = entities[3];
+      if (wall.type !== 'mline') throw Error('Expected copied wall');
+      expect(wall.openings).toHaveLength(1);
+      const { id, insertId, ...geometry } = wall.openings![0];
+      expect(id).toBeTruthy();
+      expect(id).not.toBe('gap');
+      expect(insertId).toBe(entities[4].id);
+      expect(insertId).not.toBe('door');
+      return geometry;
+    };
+    expect(copiedOpening(copies)).toEqual(copiedOpening(reference.entities.slice(doc.entities.length)));
     expect(next.constraints).toEqual(reference.constraints);
     expect(next.wireNets).toEqual(reference.wireNets);
     expect(next.entities.slice(0, doc.entities.length)).toEqual(reference.entities.slice(0, doc.entities.length));
