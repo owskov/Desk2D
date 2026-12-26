@@ -10973,6 +10973,7 @@
   "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "Analiz bitmeden sizin tarafınızdan durduruldu — hiçbir şey değiştirilmedi. Dosyayı yeniden analiz etmek için “{v0}” düğmesine tıklayın.",
   "laserClean::{name}: unknown layer name, engraved for now.": "{name}: bilinmeyen katman adı, şimdilik kazınır.",
   "laserClean::{name}: unknown layer name, scored for now.": "{name}: bilinmeyen katman adı, şimdilik çizilir.",
+  "laserClean::choose Cut, Engrave or Leave out for {names}": "{names} için Kes, Gravür veya Çıkar seçin",
   "Laser Studio": "Lazer stüdyosu",
   "cmdLabel::Laser Studio": "Lazer stüdyosu",
   "Laser Studio: prepare one or many DXF, DWG, Adobe Illustrator (.ai), SVG or PDF files as laser-ready CUT / SCORE / ENGRAVE files without losing detail (AILASER)": "Lazer stüdyosu: bir veya birden çok DXF, DWG, Adobe Illustrator (.ai), SVG veya PDF dosyasını ayrıntı kaybetmeden lazere hazır CUT / SCORE / ENGRAVE dosyaları olarak hazırlayın (AILASER)",

@@ -10906,6 +10906,7 @@
   "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "Zatrzymano przez Ciebie przed końcem analizy — nic nie zostało zmienione. Kliknij “{v0}”, aby przeanalizować plik ponownie.",
   "laserClean::{name}: unknown layer name, engraved for now.": "{name}: nieznana nazwa warstwy, na razie grawerowana.",
   "laserClean::{name}: unknown layer name, scored for now.": "{name}: nieznana nazwa warstwy, na razie rysowana.",
+  "laserClean::choose Cut, Engrave or Leave out for {names}": "wybierz Tnij, Graweruj lub Pomiń dla {names}",
   "Laser Studio": "Studio Laser",
   "cmdLabel::Laser Studio": "Studio Laser",
   "Laser Studio: prepare one or many DXF, DWG, Adobe Illustrator (.ai), SVG or PDF files as laser-ready CUT / SCORE / ENGRAVE files without losing detail (AILASER)": "Studio Laser: przygotuj jeden lub wiele plików DXF, DWG, Adobe Illustrator (.ai), SVG lub PDF jako gotowe pod laser pliki CUT / SCORE / ENGRAVE bez utraty szczegółów (AILASER)",

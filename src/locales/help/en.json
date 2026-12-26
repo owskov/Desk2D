@@ -1061,7 +1061,7 @@
         "Smooth tangent arc fitting replaces heavy splines and dense micro-segments with true circular arcs (<= 0.03 mm chord error), ensuring fast, scorch-free G02/G03 laser cutting in both DXF R12 and SVG.",
         "Smoothed paths (curves refitted as arcs) usually touch almost every path, so that category starts hidden in Show changes — unless smoothing is the only change to the geometry of that file. Click its chip to see which curves were refitted.",
         "The badge shows ✓ Laser-ready only when nothing needs checking (import or cleanup warnings); otherwise it reads ⚠ Laser-ready — check warnings, matching the Check status in the file list.",
-        "Layer names are read in all 13 app languages. A layer named for holes (HOLES, HULLER, OTWORY, AGUJEROS …) is always cut, even when it is drawn green or blue. A layer whose name says nothing (KONTROLA_QC) gets a yellow warning with Cut, Engrave and Leave out: the badge shows ⚠ until you choose, and the choice holds for every file in the list, Save and Apply to Drawing. Default names in .ai, SVG and PDF artwork (Layer 1) follow their colour as before."
+        "Layer names are read in all 13 app languages. A layer named for holes (HOLES, HULLER, OTWORY, AGUJEROS …) is always cut, even when it is drawn green or blue. A layer whose name says nothing (KONTROLA_QC) gets a yellow warning with Cut, Engrave and Leave out: the badge shows ⚠ and the file is neither saved nor applied until you choose, and the choice holds for every file in the list, Save and Apply to Drawing. Default names in .ai, SVG and PDF artwork (Layer 1) follow their colour as before."
       ]
     },
     "academy-mode": {

@@ -122,6 +122,14 @@ export default {
           for (const r of ['cut', 'engrave', 'remove']) {
             assert(await unknownRows.first().getByTestId(`laser-plan-role-${r}`).isVisible(), `Choice ${r} visible`);
           }
+          // User Test R1: nothing is saved or applied before the choice — the file is marked ⛔ in the Save column with the
+          // reason, and the Apply button says what to choose.
+          const blocked = page.locator('[data-testid="bfs-row"]').first().getByTestId('bfs-blocked');
+          assert(await blocked.isVisible(), 'The file is kept out of Save until KONTROLA_QC has a choice');
+          assert(/choose Cut, Engrave or Leave out for KONTROLA_QC/.test((await blocked.getAttribute('title')) || ''), `⛔ reason: "${await blocked.getAttribute('title')}"`);
+          const applyBtn = page.getByTestId('ailaser-heal-apply');
+          assert(await applyBtn.isDisabled(), 'Apply plan to drawing waits for the choice');
+          assert(/choose Cut, Engrave or Leave out for KONTROLA_QC/.test((await applyBtn.getAttribute('title')) || ''), `Apply says why: "${await applyBtn.getAttribute('title')}"`);
           // The After view keeps unchanged paths in their role colours with Show changes on (no grey).
           const showChanges = page.getByTestId('ailaser-show-changes');
           if ((await showChanges.getAttribute('aria-pressed')) !== 'true') await showChanges.click();
@@ -133,6 +141,7 @@ export default {
 
           await unknownRows.first().getByTestId('laser-plan-role-remove').click();
           await page.waitForFunction(() => document.querySelectorAll('[data-testid="laser-plan-unknown"]').length === 0, null, { timeout: 8000 });
+          assert((await page.getByTestId('bfs-blocked').count()) === 0, 'After the choice the file can be saved');
           await page.waitForFunction(() => document.querySelector('[data-testid="ailaser-ready-badge"]')?.classList.contains('ready'), null, { timeout: 8000 });
 
           const dxf = await save('dxf-r2000');

@@ -1096,7 +1096,7 @@
         "Mjuk tangentbåganpassning ersätter tunga splines och täta mikrosegment med äkta cirkelbågar (≤ 0,03 mm kordfel), vilket ger snabb, svedjefri G02/G03-laserskärning i både DXF R12 och SVG.",
         "Utjämnade banor (kurvor anpassade till bågar) påverkar oftast nästan varje bana och är därför dolda från början i Visa ändringar — om inte utjämning är den enda geometriska ändringen i filen. Klicka på dess bricka för att se vilka kurvor som anpassades.",
         "Märket visar ✓ Laserfärdig endast när inget kräver kontroll (import- eller rensningsvarningar); annars står det ⚠ Laserfärdig — kontrollera varningar, i linje med kontrollstatusen i fillistan.",
-        "Lagernamn läses på alla 13 språk i appen. Ett lager som heter något med hål (HOLES, HÅL, OTWORY, AGUJEROS …) skärs alltid, även när det är ritat grönt eller blått. Ett lager vars namn inte säger något (KONTROLA_QC) får en gul varning med Skär, Gravera och Utelämna: märket visar ⚠ tills du har valt, och valet gäller alla filer i listan, Spara och Använd på ritning. Standardnamn i .ai-, SVG- och PDF-filer (Lager 1) följer färgen som förut."
+        "Lagernamn läses på alla 13 språk i appen. Ett lager som heter något med hål (HOLES, HÅL, OTWORY, AGUJEROS …) skärs alltid, även när det är ritat grönt eller blått. Ett lager vars namn inte säger något (KONTROLA_QC) får en gul varning med Skär, Gravera och Utelämna: märket visar ⚠ och filen varken sparas eller används förrän du har valt, och valet gäller alla filer i listan, Spara och Använd på ritning. Standardnamn i .ai-, SVG- och PDF-filer (Lager 1) följer färgen som förut."
       ]
     },
     "academy-mode": {

@@ -526,6 +526,8 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
 const LAYER_FIELD_PREFIX = 'layer:';
 /** .ai, SVG, PDF and EPS artwork: a default layer name (`Layer 1`) is no real name there (ailaser-ukendt-lag-01). */
 const ARTWORK_FILE_RE = /\.(ai|svgz?|pdf|eps)$/i;
+/** Layers whose name says nothing and that still wait for Cut, Engrave or Leave out (ailaser-ukendt-lag-01). */
+const unknownLayerNames = (r: AiLaserResult | undefined | null): string[] => (r ? r.layers.filter((l) => l.unknown).map((l) => l.name) : []);
 /** Laser Clean's choice for an unknown layer → the layer role Laser Studio keeps for it. */
 const CHOICE_ROLE: Record<LaserLayerChoice | 'remove', AiLaserLayerOverride> = { cut: 'cut', engrave: 'engrave', remove: 'ignore' };
 const RULE_SKIP_HIDDEN = 'ignoreHiddenLayers';
@@ -1551,7 +1553,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               disabled={applyDisabled}
               title={
                 applyDisabled
-                  ? tr("Nothing to apply for this file right now.")
+                  ? unknownLayerNames(res).length > 0
+                    ? lcText(LC_STUDIO.unknownBlocker, uiLang, { names: unknownLayerNames(res).join(', ') })
+                    : tr("Nothing to apply for this file right now.")
                   : tr("Apply the plan to the drawing (one Undo step) and show the result")
               }
               onClick={() => api?.apply?.()}
@@ -1581,6 +1585,12 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
           {tr("Drop one or more Adobe Illustrator")} <b>.ai</b> {tr("files (or")} <b>.svg / .pdf / .dxf</b>{tr(") here — or click")} <b>{tr("+ Add Files…")}</b> {tr("for automatic cleanup, island bridging, micro-gap closing, smooth arc fitting, and 1-click DXF/SVG export.")}
         </>
       ),
+      // A file with an unknown layer name is not saved until the user has chosen (User Test R1: "cut for now" was easy
+      // to miss and the file was written anyway). The choice buttons sit next to the warning, so this is no dead end.
+      saveBlocker: (item) => {
+        const names = unknownLayerNames(item.result?.res);
+        return names.length > 0 ? lcText(LC_STUDIO.unknownBlocker, uiLang, { names: names.join(', ') }) : null;
+      },
       accept: '.ai,.svg,.pdf,.dxf,.dwg',
       acceptLabel: '.AI · .SVG · .PDF · .DXF · .DWG',
       outputExt: options.outputFormat === 'svg' ? '.svg' : '.dxf',
@@ -1701,6 +1711,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         footerButton: !heal,
         canApply: (item) =>
           Boolean(item.result && item.result.res.allEntities.length > 0) &&
+          unknownLayerNames(item.result?.res).length === 0 &&
           (item.source.kind !== 'custom' || (item.source.data as DrawingSourceData).doc.entities === docRef.current.entities),
         apply: (item, ctx) => {
           if (!item.result) return;

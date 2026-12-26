@@ -141,7 +141,7 @@ describe('artwork without real layer names follows the colour, without a warning
     return d;
   };
 
-  it.each(['Layer 1', 'Layer_1', 'layer1', 'Lag 1', 'Ebene 1', 'Calque 1', 'Capa 1', 'Warstwa 1', 'g12', 'Group_3', 'AI_Geometry', 'PDF_Geometry', 'SVG_IMPORT', '_x3C_Group_x3E_', '0'])(
+  it.each(['Layer 1', 'Layer_1', 'layer1', 'Lag 1', 'Ebene 1', 'Calque 1', 'Capa 1', 'Warstwa 1', 'g12', 'Group_3', 'AI_Geometry', 'PDF_Geometry', 'SVG_IMPORT', '_x3C_Group_x3E_', '0', 'Art', 'Artwork'])(
     '%s',
     (layer) => {
       expect(isLaserLayerNameKnown(layer, true)).toBe(true);
@@ -167,8 +167,18 @@ describe('artwork without real layer names follows the colour, without a warning
     expect(black.layers.filter((l) => l.unknown).map((l) => l.name)).toEqual(['Logo']);
   });
 
+  it('a named artwork layer with some lines in laser colours follows the colours, without a warning', () => {
+    // An Illustrator layer such as "Art" or "Body" mixes black outlines with red, blue and green lines.
+    const d = art('Art', '#000000');
+    d.entities = d.entities.map((e, i) => (i === 0 ? e : { ...e, color: i === 1 ? '#ff0000' : BLUE }));
+    d.entities = [...d.entities, { ...d.entities[0], id: 'k9', color: '#000000' } as CadEntity];
+    const res = prepareAiForLaser(d, { ...getAiLaserPreset('auto'), artworkLayerNames: true });
+    expect(res.layers.some((l) => l.unknown)).toBe(false);
+    expect(res.warnings.filter((w) => w.includes('unknown layer name'))).toEqual([]);
+  });
+
   it('still asks about a real name no word list knows', () => {
-    for (const name of ['KONTROLA_QC', 'PLATTE_A', 'Ramka QC']) {
+    for (const name of ['KONTROLA_QC', 'PLATTE_A', 'Ramka QC', 'Body']) {
       expect(isLaserLayerNameKnown(name), name).toBe(false);
       expect(isLaserLayerNameKnown(name, true), name).toBe(false);
     }

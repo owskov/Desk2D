@@ -193,6 +193,8 @@ const GENERIC_LAYER_WORDS = new Set([
 ]);
 const DEFAULT_LAYER_WORDS = new Set([
   'layer', 'lag', 'lager', 'ebene', 'calque', 'capa', 'livello', 'camada', 'warstwa', 'katman', 'laag', '图层', '圖層', 'sublayer',
+  // Default artwork names of drawing programs (Art, Artwork).
+  'art', 'artwork',
 ]);
 
 /**

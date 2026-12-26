@@ -1084,7 +1084,7 @@
         "Jevn tangentiell buetilpasning erstatter tunge splines og tette mikrosegmenter med ekte sirkelbuer (<= 0,03 mm kordefeil), som gir rask og svisporfri G02/G03-laserskjæring i både DXF R12 og SVG.",
         "Utjevnede baner (kurver omgjort til buer) berører som regel nesten hver bane, så denne kategorien starter skjult i Vis endringer – med mindre utjevning er den eneste geometriendringen i filen. Klikk på brikken for å se hvilke kurver som ble tilpasset.",
         "Merket viser ✓ Laser-klar bare når ingenting krever kontroll (import- eller oppryddingsadvarsler); ellers står det ⚠ Laser-klar – sjekk advarsler, i samsvar med Kontroller-statusen i fillisten.",
-        "Lagnavn leses på alle 13 språk i appen. Et lag som heter noe med hull (HOLES, HULLENE, OTWORY, AGUJEROS …), skjæres alltid, også når det er tegnet grønt eller blått. Et lag der navnet ikke sier noe (KONTROLA_QC), får en gul advarsel med Skjær, Graver og Utelat: merket viser ⚠ til du har valgt, og valget gjelder alle filene i listen, Lagre og Bruk på tegning. Standardnavn i .ai-, SVG- og PDF-filer (Lag 1) følger fargen som før."
+        "Lagnavn leses på alle 13 språk i appen. Et lag som heter noe med hull (HOLES, HULLENE, OTWORY, AGUJEROS …), skjæres alltid, også når det er tegnet grønt eller blått. Et lag der navnet ikke sier noe (KONTROLA_QC), får en gul advarsel med Skjær, Graver og Utelat: merket viser ⚠, og filen blir verken lagret eller brukt før du har valgt, og valget gjelder alle filene i listen, Lagre og Bruk på tegning. Standardnavn i .ai-, SVG- og PDF-filer (Lag 1) følger fargen som før."
       ]
     },
     "academy-mode": {

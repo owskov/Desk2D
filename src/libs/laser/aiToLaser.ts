@@ -6512,15 +6512,17 @@ function prepareAiForLaserPass(
     const effectiveRole: AiLaserRole = override && override !== 'auto' ? override : autoRole;
     layerRoleMap.set(name, effectiveRole);
     // Paths on a layer whose name says nothing, with no choice made: same warning as Laser Clean (ailaser-ukendt-lag-01).
-    // In .ai / SVG / PDF artwork the laser colours (red cut, blue score, green engrave) are the usual way to say it.
+    // In .ai / SVG / PDF artwork the laser colours (red cut, blue score, green engrave) are the usual way to say it:
+    // a layer with any line in a laser colour follows the colours (User Test R1: "Art" with red, blue and green lines).
     // A layer the .ai / PDF importer made keeps that note, also when the imported drawing is the open drawing.
     const artwork = options.artworkLayerNames === true || /^Imported /.test(getLayer(doc, name)?.description ?? '');
+    const laserColoured = artwork && [domColor, ...st.colors.keys()].some((c) => classifyColorRole(c) !== null);
     const unknown =
       (!override || override === 'auto') &&
       effectiveRole !== 'ignore' &&
       st.closedCount + st.openCount > 0 &&
       !isLaserLayerNameKnown(name, artwork) &&
-      !(artwork && classifyColorRole(domColor) !== null);
+      !laserColoured;
     layers.push({
       name,
       visible: st.visible,

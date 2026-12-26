@@ -10974,6 +10974,7 @@
   "Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.": "你在分析完成前停止了它——没有任何更改。点击“{v0}”重新分析该文件。",
   "laserClean::{name}: unknown layer name, engraved for now.": "{name}：未知图层名称，暂按雕刻处理。",
   "laserClean::{name}: unknown layer name, scored for now.": "{name}：未知图层名称，暂按刻线处理。",
+  "laserClean::choose Cut, Engrave or Leave out for {names}": "请为 {names} 选择切割、雕刻或省略",
   "Laser Studio": "激光工作室",
   "cmdLabel::Laser Studio": "激光工作室",
   "Laser Studio: prepare one or many DXF, DWG, Adobe Illustrator (.ai), SVG or PDF files as laser-ready CUT / SCORE / ENGRAVE files without losing detail (AILASER)": "激光工作室：将一个或多个 DXF、DWG、Adobe Illustrator (.ai)、SVG 或 PDF 文件准备为可用于激光加工的 CUT / SCORE / ENGRAVE 文件，且不丢失细节 (AILASER)",

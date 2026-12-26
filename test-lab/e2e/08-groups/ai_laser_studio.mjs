@@ -276,6 +276,20 @@ export default {
 
         const rows = await page.locator('[data-testid="bfs-row"]').count();
         assert(rows === 2, `Expected 2 batch rows, got ${rows}`);
+        // ailaser-ukendt-lag-01: »Art« is a default artwork name; »Body« in black is a real name no word list knows, so
+        // BadgeOutline.ai waits (⛔) for Cut / Engrave / Leave out. One click on Cut, as for the default before.
+        const rowLoc = page.locator('[data-testid="bfs-row"]');
+        await page.waitForFunction(() => document.querySelectorAll('[data-testid="bfs-row"] [data-testid="bfs-blocked"]').length === 1, null, { timeout: 10000 })
+          .catch(() => {});
+        assert((await page.getByTestId('bfs-blocked').count()) === 1, 'Only BadgeOutline.ai (layer Body) waits for a choice');
+        assert(/BadgeOutline/.test(await page.locator('[data-testid="bfs-row"]', { has: page.getByTestId('bfs-blocked') }).innerText()), 'The ⛔ is on BadgeOutline.ai');
+        await rowLoc.filter({ hasText: 'BadgeOutline' }).first().click();
+        const bodyRow = page.locator('[data-testid="laser-plan-unknown"][data-layer="Body"]');
+        await bodyRow.waitFor({ state: 'visible', timeout: 5000 });
+        await bodyRow.getByTestId('laser-plan-role-cut').click();
+        await page.waitForFunction(() => document.querySelectorAll('[data-testid="bfs-blocked"]').length === 0, null, { timeout: 8000 });
+        await rowLoc.filter({ hasText: 'StencilPlaque' }).first().click();
+        await ctx.waitRaf(page);
 
         const badgeText = await page.locator('[data-testid="ailaser-ready-badge"]').innerText();
         assert(/laser-ready|laserklar/i.test(badgeText), `Expected laser-ready badge, got "${badgeText}"`);
