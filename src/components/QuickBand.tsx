@@ -143,22 +143,38 @@ const QuickBandRow: React.FC<QuickBandProps> = ({
     if (settleTimer.current !== null) window.clearTimeout(settleTimer.current);
   }, []);
 
-  // Recently used shows as many buttons as fit; the icons never shrink.
-  useLayoutEffect(() => {
+  // Recently used shows as many buttons as fit; the icons never shrink. The room is what the band has left after
+  // the other groups, so a wide screen shows up to ten and a narrow one fewer.
+  const measure = useCallback(() => {
+    const band = bandRef.current;
     const el = recentRef.current;
-    if (!el) return;
-    const measure = () => {
-      const n = Math.max(0, Math.min(QUICK_BAND_RECENT_MAX, Math.floor((el.clientWidth + 2) / slotWidth(bandRef.current))));
-      setRecentSlots((prev) => (prev === n ? prev : n));
-    };
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
+    if (!band || !el) return;
+    const cs = getComputedStyle(band);
+    const gap = parseFloat(cs.columnGap) || 0;
+    const inner = band.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+    const kids = Array.from(band.children).filter((k): k is HTMLElement => k instanceof HTMLElement && getComputedStyle(k).position !== 'absolute' && getComputedStyle(k).position !== 'fixed');
+    const used = kids.reduce((sum, k) => sum + k.offsetWidth, 0) + gap * Math.max(0, kids.length - 1);
+    const free = inner - used + el.offsetWidth;
+    const n = Math.max(0, Math.min(QUICK_BAND_RECENT_MAX, Math.floor((free + 2) / slotWidth(band))));
+    setRecentSlots((prev) => (prev === n ? prev : n));
   }, []);
+  useLayoutEffect(() => {
+    const band = bandRef.current;
+    if (!band || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(band);
+    return () => ro.disconnect();
+  }, [measure]);
+  // The other groups change width with their buttons and the language, so measure again after each render.
+  useLayoutEffect(measure);
 
   const recent = shown.recent.slice(0, recentSlots);
+  // Recently used grows as it fills and keeps its widest width until the history is cleared, so the groups sit
+  // together on a wide screen and Most used does not move back and forth (User Test r2).
+  const recentCols = useRef(0);
+  recentCols.current = history.recent.length === 0 ? 0 : Math.max(recentCols.current, recent.length);
+  const cols = Math.min(recentCols.current, recentSlots);
+
   const groups: { id: Group; heading: string; cmds: readonly string[] }[] = [
     { id: 'recent', heading: trBi('Recently used', 'Senest brugte', uiLang), cmds: recent },
     { id: 'most', heading: trBi('Most used', 'Mest brugte', uiLang), cmds: shown.most },
@@ -212,8 +228,9 @@ const QuickBandRow: React.FC<QuickBandProps> = ({
   useLayoutEffect(() => {
     const items = Array.from(bandRef.current?.querySelectorAll<HTMLButtonElement>('button[data-quick-band-item]') ?? []);
     if (!items.length) return;
+    // Tab into the band lands on its first button; while focus is inside, the button in focus keeps the stop.
     const focused = items.indexOf(document.activeElement as HTMLButtonElement);
-    const current = focused >= 0 ? focused : Math.max(0, items.findIndex((b) => b.tabIndex === 0));
+    const current = focused >= 0 ? focused : 0;
     items.forEach((b, k) => (b.tabIndex = k === current ? 0 : -1));
   });
 
@@ -254,6 +271,9 @@ const QuickBandRow: React.FC<QuickBandProps> = ({
       onBlur={(e) => {
         if (bandRef.current?.contains(e.relatedTarget as Node | null)) return;
         holdRef.current.focus = false;
+        bandRef.current
+          ?.querySelectorAll<HTMLButtonElement>('button[data-quick-band-item]')
+          .forEach((b, k) => (b.tabIndex = k === 0 ? 0 : -1));
         setTip(null);
         release();
       }}
@@ -267,7 +287,11 @@ const QuickBandRow: React.FC<QuickBandProps> = ({
           data-quick-band-group={g.id}
         >
           <span className="quick-band-heading" id={`${baseId}-${g.id}`}>{g.heading}</span>
-          <div className="quick-band-buttons" ref={g.id === 'recent' ? recentRef : undefined}>
+          <div
+            className="quick-band-buttons"
+            ref={g.id === 'recent' ? recentRef : undefined}
+            style={g.id === 'recent' && cols > 0 ? { width: `calc(var(--quick-band-slot) * ${cols})` } : undefined}
+          >
             {g.id === 'recent' && g.cmds.length === 0 && (
               <span className="quick-band-empty" data-testid="quick-band-recent-empty">
                 {history.recent.length === 0

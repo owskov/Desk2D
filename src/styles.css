@@ -1000,11 +1000,10 @@ body {
   align-items: center;
   gap: var(--quick-band-gap);
 }
-/* Room for all ten, so the other groups never move when Recently used fills up; on a narrow screen it shrinks and
-   shows fewer buttons (never smaller ones), and the groups stay together on a wide one (User Test r1). */
+/* As wide as the buttons it has had (set inline, never narrower until the history is cleared); on a narrow screen
+   it shrinks and shows fewer buttons (never smaller ones), and the groups stay together on a wide one (User Test r2). */
 .quick-band-recent .quick-band-buttons {
   flex: 0 1 auto;
-  width: calc(var(--quick-band-slot) * 10);
   min-width: 0;
   overflow: hidden;
 }

@@ -274,13 +274,14 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <polygon points="21,18 15,18 15,7" stroke={accent} />
         </svg>
       );
-    // Offset: a line and its parallel copy at a distance (the arrow), so it is not read as Arc or Fillet (User Test r1)
+    // Offset: a curve and its parallel copy at a distance (the arrow). Two curves, so it is not read as Join, Arc or
+    // Fillet (User Test r1 and r2)
     case 'OFFSET':
       return (
         <svg {...s}>
-          <line x1="3" y1="18" x2="21" y2="18" opacity="0.65" />
-          <line x1="3" y1="6" x2="21" y2="6" stroke={accent} />
-          <path d="M12 8.5v7M9.8 10.7 12 8.5l2.2 2.2M9.8 13.3 12 15.5l2.2-2.2" strokeWidth={1.4} />
+          <path d="M8 20a4 4 0 0 1 8 0" opacity="0.65" />
+          <path d="M3 20a9 9 0 0 1 18 0" stroke={accent} />
+          <path d="M12 15.2V11.8M10.4 13.4 12 11.8l1.6 1.6" strokeWidth={1.4} />
         </svg>
       );
     // Trim: scissors cutting off the red dashed end of a line at the blue cutting edge (User Test r1: the bare
@@ -344,17 +345,15 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <line x1="15" y1="8" x2="15" y2="16" stroke={warn} />
         </svg>
       );
-    // Join: two loose pieces pushed together (above) become one line (below) (User Test r1)
+    // Join: two pieces pushed together (green arrows) meet in one point and become one line. One row, so it is not
+    // read as Offset (User Test r1 and r2)
     case 'JOIN':
       return (
         <svg {...s}>
-          <line x1="3" y1="8" x2="9" y2="8" />
-          <line x1="15" y1="8" x2="21" y2="8" />
-          <polyline points="7.5,5.5 10.5,8 7.5,10.5" stroke={hi} />
-          <polyline points="16.5,5.5 13.5,8 16.5,10.5" stroke={hi} />
-          <line x1="3" y1="17" x2="21" y2="17" stroke={accent} strokeWidth={2} />
-          <circle cx="3" cy="17" r="1.2" fill={accent} stroke={accent} />
-          <circle cx="21" cy="17" r="1.2" fill={accent} stroke={accent} />
+          <path d="M4 8h5M7 6l2 2-2 2M20 8h-5M17 6l-2 2 2 2" stroke={hi} strokeWidth={1.5} />
+          <line x1="3" y1="16" x2="12" y2="16" />
+          <line x1="12" y1="16" x2="21" y2="16" stroke={accent} />
+          <circle cx="12" cy="16" r="2.3" fill={hi} stroke={hi} />
         </svg>
       );
     case 'EXPLODE':

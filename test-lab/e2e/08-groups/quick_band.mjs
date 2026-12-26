@@ -194,6 +194,13 @@ export default {
             `Erase must be shown once: ${recent}`);
           const sizes = await page.evaluate(() => [...document.querySelectorAll('[data-quick-band-cmd]')].map((b) => Math.round(b.getBoundingClientRect().width)));
           assert(new Set(sizes).size === 1, `All buttons the same size: ${sizes}`);
+          // User Test r2: with only a few recent commands there is still no wide gap before Most used.
+          const gap = await page.evaluate(() => {
+            const r = document.querySelector('[data-quick-band-group="recent"]').getBoundingClientRect();
+            const m = document.querySelector('[data-quick-band-group="most"]').getBoundingClientRect();
+            return Math.round(m.left - r.right);
+          });
+          assert(gap <= 12, `Most used must follow Recently used directly: gap ${gap} px`);
           return `recent ${recent.join(',') || '—'}`;
         });
 
@@ -210,6 +217,9 @@ export default {
           const tip = await page.locator('[data-testid="quick-band-tip"]').innerText().catch(() => '');
           assert(tip.length > 1, 'Tooltip must show on keyboard focus');
           await page.keyboard.press('Escape');
+          // User Test r2: after leaving the band, Tab comes back to its first icon, not to the last button used.
+          const stop = await page.evaluate(() => [...document.querySelectorAll('[data-quick-band-item]')].findIndex((b) => b.tabIndex === 0));
+          assert(stop === 0, `Tab stop must go back to the first button: ${stop}`);
           return `focus on ${focused}: ${tip.split('\n')[0]}`;
         });
 
