@@ -70,6 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Illustrator → Laser Studio: after Apply with other files still open, the studio steps aside so you see the result. The island and size columns stay visible at 1280 px, and Previous/Next are greyed out when there is only one file.
 - **English 2D Nesting landing page (`desk2d.com/nesting/`).** Added an English-only landing page explaining the Core `NEST` workflow (DXF in, DXF out), steps, tutorial videos, and FAQ, linked from the English homepage and `/trades/` CNC tab, with top-bar and footer language links pointing to the other languages' homepages and English pointing to `/nesting/`.
 - **Groups get a name.** Group (Home › Group) still groups with one click, and the new group stays selected with a number such as "Group 1". Type `GROUP Sofa` on the command line to give it a name, or to rename a selected group. A name that is taken or cannot be used is explained, and nothing changes.
+- Properties shows the name of the selected group and how many objects it has, and you can change the name there. With several groups selected it says how many and names them.
 
 ### Fixed
 
