@@ -38,6 +38,12 @@ export interface FingerBoxParams {
   fingerWidth: number;
   /** true = closed box with a lid plate (6 plates); false = open top (5 plates). */
   lid: boolean;
+  /**
+   * Fixed grain (wood, veneer): every plate gets grain 0°, along its long horizontal edge as laid out (around the box
+   * on the walls, along the width on bottom and lid), so nesting lays it along the sheet's grain. Off = no grain (MDF,
+   * acrylic, card): the plates may turn freely. Default off.
+   */
+  fixedGrain?: boolean;
 }
 
 export type FingerBoxPlateId = 'bottom' | 'top' | 'front' | 'back' | 'left' | 'right';
@@ -97,6 +103,10 @@ export interface FingerBoxResult {
   readonly fingers: { readonly x: FingerBoxAxisFingers; readonly y: FingerBoxAxisFingers; readonly z: FingerBoxAxisFingers } | null;
   /** Size of the laid-out sheet including kerf (lower-left = 0,0). */
   readonly layout: { readonly width: number; readonly height: number; readonly gap: number };
+  /** Material thickness and kerf the plates were built with (drawing units). */
+  readonly thickness: number;
+  readonly kerf: number;
+  readonly fixedGrain: boolean;
 }
 
 const MM_PER_UNIT: Record<CadUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
@@ -341,7 +351,7 @@ export function buildFingerBox(p: FingerBoxParams, units: CadUnit = 'mm'): Finge
   const s = Number.isFinite(p.thickness) ? boxSizes(p) : null;
   const zero = { width: 0, depth: 0, height: 0 };
   if (errors.length || !s) {
-    return { ok: false, errors, warnings, plates: [], outer: s?.outer ?? zero, inner: s?.inner ?? zero, fingers: null, layout: { width: 0, height: 0, gap: 0 } };
+    return { ok: false, errors, warnings, plates: [], outer: s?.outer ?? zero, inner: s?.inner ?? zero, fingers: null, layout: { width: 0, height: 0, gap: 0 }, thickness: p.thickness, kerf: p.kerf, fixedGrain: p.fixedGrain === true };
   }
   const t = p.thickness;
   const o = s.outer;
@@ -413,6 +423,9 @@ export function buildFingerBox(p: FingerBoxParams, units: CadUnit = 'mm'): Finge
       z: { count: nz, width: wz, length: s.bandZ },
     },
     layout: { width: maxW, height: totalH, gap },
+    thickness: t,
+    kerf: p.kerf,
+    fixedGrain: p.fixedGrain === true,
   };
 }
 
@@ -422,12 +435,31 @@ export function plateCutPathAt(plate: FingerBoxPlate, at: Point2D = { x: 0, y: 0
   return plate.cutPath.map((q) => ({ x: q.x + ox, y: q.y + oy }));
 }
 
-/** One closed polyline per plate (kerf-compensated cut path) on the current layer, lower-left of the sheet at `at`. */
-export function fingerBoxEntities(result: FingerBoxResult, doc: CadDocument, at: Point2D = { x: 0, y: 0 }): PolylineEntity[] {
-  return result.plates.map((plate) => ({
-    ...makeBaseProps(doc),
-    type: 'polyline' as const,
-    closed: true,
-    vertices: plateCutPathAt(plate, at),
-  }));
+export interface FingerBoxEntityOptions {
+  /** The plate names as the dialog shows them (UI language); they become each plate's cut-list part name. */
+  readonly names?: Readonly<Partial<Record<FingerBoxPlateId, string>>>;
+}
+
+/**
+ * One closed polyline per plate (kerf-compensated cut path) on the current layer, lower-left of the sheet at `at`.
+ * Each plate carries its cut-list data: the name from the dialog, the material thickness and the kerf already in the
+ * outline, so the cut list and nesting keep them and never add the kerf again, and a fixed grain when chosen. The
+ * material stays open: the Box Maker does not know it.
+ */
+export function fingerBoxEntities(result: FingerBoxResult, doc: CadDocument, at: Point2D = { x: 0, y: 0 }, opts: FingerBoxEntityOptions = {}): PolylineEntity[] {
+  return result.plates.map((plate) => {
+    const partName = opts.names?.[plate.id]?.trim();
+    return {
+      ...makeBaseProps(doc),
+      type: 'polyline' as const,
+      closed: true,
+      vertices: plateCutPathAt(plate, at),
+      cutListMeta: {
+        ...(partName ? { partName } : {}),
+        thickness: result.thickness,
+        ...(result.kerf > 0 ? { kerf: result.kerf } : {}),
+        ...(result.fixedGrain ? { grainAngleDeg: 0 } : {}),
+      },
+    };
+  });
 }

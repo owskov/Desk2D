@@ -388,6 +388,8 @@ export interface ActiveCommandState {
   mode?: string;
   /** Entity IDs captured during command (e.g., first line for fillet, source entity for offset/matchprop) */
   entityIds?: string[];
+  /** HATCH: the last hatch this run made, so its settings can suggest a scale for that area (skravering-maal-i-mm-01). */
+  lastHatchId?: string;
   /** Applies only to the current REGION or boolean operation. */
   keepBooleanSources?: boolean;
   /** Extra click locations (e.g., fillet click1) */
@@ -414,6 +416,8 @@ export interface ActiveCommandState {
   pendingText?: string;
   /** CUTLIST table language, captured once for both the canvas ghost and the placed table. */
   cutListLanguage?: AppLanguage;
+  /** CUTLIST: the format of the last saved CSV (';' + decimal commas, or ',' + points); the other is one click away. */
+  cutListCsvFormat?: 'semicolon' | 'comma';
   /** Deferred block definition for live PLACEBLOCK ghost preview (registered atomically on first stamp!) */
   pendingBlockDef?: BlockDefinition;
   /**
@@ -1456,6 +1460,8 @@ export interface CommandActionResult {
   zoomAction?: 'extents' | 'all' | 'previous' | { window: [Point2D, Point2D]; onlyIfClipped?: boolean; restoreViewOnUndo?: boolean } | { factor: number };
   /** Open this (already normalized, safe-scheme) hyperlink in a new browser tab (GOTOURL › Open link). */
   openUrl?: string;
+  /** Save this text file for the user (CUTLIST › Save CSV), through the same save / download path as other exports. */
+  downloadFile?: { name: string; mime: string; text: string };
   exportAction?:
     | 'new'
     | 'dwg'
@@ -6377,7 +6383,7 @@ function handleCommandPointInner(
         ...(detected.exactLoops ? { exactLoops: detected.exactLoops } : {}),
       };
       return {
-        nextState: state,
+        nextState: { ...state, lastHatchId: ent.id },
         docPatch: (d) => ({ ...d, entities: insertFillInDrawOrder(d, ent, assocIds) }),
         pushUndo: true,
         logs: [

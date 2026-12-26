@@ -1,6 +1,8 @@
 import { getTauriInvoke, type DataTransferItemLike } from './appPreferences';
 import { DXF_BUFFER_LIMIT } from './dxfPreflight';
 import { noteFileWrite } from './savedDrawing';
+import { fileFingerprint } from './duplicateOpen';
+import { COPY_MAX_BYTES, recentDrawingsAvailable, recentKindOf, rememberRecentDrawing } from './recentDrawings';
 
 /** Picker hints are distinct from the last successful, user-selected write. In memory only. */
 export interface SaveOrigin {
@@ -259,7 +261,27 @@ export async function downloadBlobFile(
   const result = await writeBlobFile(blob, filename, opts);
   // Even a failed write may have reached the file: an open tab with this name can no longer trust its saved copy.
   if (!result.cancelled) noteFileWrite(filename, result.path);
+  if (result.saved && result.via !== 'tauri') void rememberSavedFile(blob, filename, result);
   return result;
+}
+
+/** Handles of files just written through the browser's own Save dialog (seneste-filer-web). */
+const pickedFiles = new WeakMap<DownloadBlobResult, FileSystemFileHandle>();
+
+/** seneste-filer-web: a drawing or template saved in the browser goes to the top of Recent Drawings. Never throws. */
+async function rememberSavedFile(blob: Blob, filename: string, result: DownloadBlobResult): Promise<void> {
+  try {
+    const name = result.via === 'picker' && result.path ? basenameFromPath(result.path) : (filename || '').trim();
+    if (!recentKindOf(name) || !recentDrawingsAvailable()) return;
+    const small = blob.size <= COPY_MAX_BYTES;
+    await rememberRecentDrawing({
+      name,
+      how: result.via === 'picker' ? 'picked' : 'downloaded',
+      handle: pickedFiles.get(result),
+      bytes: small ? blob : undefined,
+      hash: small ? await fileFingerprint(blob) : null,
+    });
+  } catch { /* the list is optional */ }
 }
 
 async function writeBlobFile(
@@ -398,7 +420,9 @@ async function writeBlobFile(
           };
         }
       }
-      return { saved: true, cancelled: false, via: 'picker', path: picked.name };
+      const written: DownloadBlobResult = { saved: true, cancelled: false, via: 'picker', path: picked.name };
+      pickedFiles.set(written, picked);
+      return written;
     } catch (error) {
       if ((error as Error)?.name === 'AbortError') return { saved: false, cancelled: true, via: 'picker' };
       return { saved: false, cancelled: false, via: 'picker', error: String(error) };

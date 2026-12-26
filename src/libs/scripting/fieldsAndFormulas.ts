@@ -1,3 +1,4 @@
+import { detectCsvDelimiter } from '@core/csvDelimiter';
 import { CadDocument, CadEntity, getEntityMetrics, hasOnlyDecimalCommas, insertAttributeSlots, LayoutConfig, TableEntity } from '@core/index';
 
 // ---------- DYNAMIC FIELD EVALUATOR ----------
@@ -1259,8 +1260,11 @@ export function evaluateTableFormulas(
 /**
  * Parse RFC 4180 CSV text into normalized rectangular table dimensions and cells.
  */
-export function parseCsvToTableData(csv: string): { rows: number; cols: number; cells: string[][] } {
-  if (!csv) return { rows: 0, cols: 0, cells: [] };
+export function parseCsvToTableData(text: string): { rows: number; cols: number; cells: string[][] } {
+  if (!text) return { rows: 0, cols: 0, cells: [] };
+  // An Excel CSV may start with a byte order mark and use ';' (Danish, German …), like Desk2D's cut list.
+  const csv = text.replace(/^\uFEFF/, '');
+  const sep = detectCsvDelimiter(csv);
 
   const parsedRows: string[][] = [];
   let row: string[] = [];
@@ -1294,7 +1298,7 @@ export function parseCsvToTableData(csv: string): { rows: number; cols: number; 
       continue;
     }
 
-    if (ch === ',') {
+    if (ch === sep) {
       row.push(field);
       field = '';
       i++;

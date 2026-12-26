@@ -631,6 +631,8 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
     ['count', 'entities']],
   [/^ERASE: Deleted (\d+) object(?:s|\(s\))?\. \(Type OOPS to restore\.\)$/,
     (m) => (m[1] === '1' ? 'ERASE: Deleted 1 object. (Type OOPS to restore.)' : 'ERASE: Deleted {count} objects. (Type OOPS to restore.)'), ['count']],
+  [/^ERASE: Deleted (\d+) objects? from the sheet\. \(Ctrl\+Z to undo\.\)$/,
+    (m) => (m[1] === '1' ? 'ERASE: Deleted 1 object from the sheet. (Ctrl+Z to undo.)' : 'ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)'), ['count']],
   [/^GROUP: Grouped (\d+) objects\.$/, 'GROUP: Grouped {count} objects.', ['count']],
   // The group name stays as written (gruppe-navn-01).
   [/^GROUP: Grouped (\d+) objects as (".+")\.$/s, 'GROUP: Grouped {count} objects as {name}.', ['count', 'name']],

@@ -38,7 +38,7 @@ import {
 } from '@core/index';
 import { evaluateTableFormulas, exportTableToCsv, tableCellRefKey, tableDefaultDecimalSeparator } from '@scripting/index';
 import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
-import { isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } from '@niche/index';
+import { cutListCsvFileName, cutListTableToExcelCsv, excelCsvFormatFor, otherExcelCsvFormat, isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } from '@niche/index';
 import { AttributeValuesEditor } from './BlockXrefPanels';
 import { useUiI18n } from './UiLanguageContext';
 import { GroupProperties } from './GroupProperties';
@@ -1169,16 +1169,19 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     />
                   </div>
                   <div className="prop-row">
-                    <label title={tr("Direction of the wood grain: 0° = along X, 90° = along Y. Length is measured along the grain.")}>{tr("Grain (°)")}</label>
-                    <DraftNumberInput
-                      value={single.cutListMeta?.grainAngleDeg ?? 0}
-                      step={90}
-                      angle
+                    <label title={tr("Direction of the wood grain: 0° = along X, 90° = along Y. Length is measured along the grain. Leave it empty when the material has no grain (MDF, acrylic): the part may then turn freely in nesting. A part with a grain lies along the sheet's grain in nesting.")}>{tr("Grain (°)")}</label>
+                    <DraftTextField
+                      key={`${single.id}:cutGrain`}
+                      placeholder={tr("— (none)")}
                       disabled={singleLocked}
+                      value={single.cutListMeta?.grainAngleDeg !== undefined ? String(single.cutListMeta.grainAngleDeg) : ''}
                       onCommit={(v) =>
                         updateSingle((c) => {
-                          const g = ((v % 360) + 360) % 360;
-                          setCutMeta(c, { grainAngleDeg: g === 0 ? undefined : g });
+                          // Empty = no grain; 0° is a fixed grain along X (it used to mean "none" and was not kept).
+                          const raw = v.trim().replace(/°$/, '').replace(',', '.');
+                          const n = raw === '' ? Number.NaN : Number(raw);
+                          if (raw !== '' && !Number.isFinite(n)) return;
+                          setCutMeta(c, { grainAngleDeg: Number.isFinite(n) ? Math.round((((n % 180) + 180) % 180) * 1e6) / 1e6 % 180 : undefined });
                         })
                       }
                     />
@@ -1514,6 +1517,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       className="mini-btn"
                       style={{ width: '100%' }}
                       onClick={() => {
+                        // A cut list opens right in Excel: ';' and decimal commas when the app's or the PC's language
+                        // writes a decimal comma, else ',' and points (the line below says which); other tables as before.
+                        if (single.cutList) {
+                          const blob = new Blob([cutListTableToExcelCsv(single, excelCsvFormatFor(uiLang))], { type: 'text/csv;charset=utf-8' });
+                          downloadBlob(blob, cutListCsvFileName(doc, single.cutList.language as AppLanguage));
+                          return;
+                        }
                         const csv = exportTableToCsv(single);
                         const blob = new Blob([csv], { type: 'text/csv' });
                         downloadBlob(blob, `${single.title || 'table'}.csv`);
@@ -1521,6 +1531,26 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     >
                       {tr("Export Table CSV")}
                     </button>
+                    {single.cutList && (
+                      <div className="prop-hint" data-testid="cutlist-csv-format">
+                        {excelCsvFormatFor(uiLang) === 'semicolon'
+                          ? tr('For Excel with semicolons and decimal commas (Danish, German and other languages with a decimal comma).', 'cutListCsv')
+                          : tr('For Excel with commas and decimal points (English).', 'cutListCsv')}{' '}
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          style={{ marginTop: 4 }}
+                          data-testid="cutlist-csv-other"
+                          onClick={() => {
+                            const other = otherExcelCsvFormat(excelCsvFormatFor(uiLang));
+                            const blob = new Blob([cutListTableToExcelCsv(single, other)], { type: 'text/csv;charset=utf-8' });
+                            downloadBlob(blob, cutListCsvFileName(doc, single.cutList!.language as AppLanguage));
+                          }}
+                        >
+                          {excelCsvFormatFor(uiLang) === 'semicolon' ? tr('Save CSV with , and .') : tr('Save CSV with ; and ,')}
+                        </button>
+                      </div>
+                    )}
                   </>
                 )}
 
