@@ -15,7 +15,7 @@
 import type { AppLanguage } from './i18n';
 import { formatUi, tUi } from './i18n';
 import { aciToHex } from './colors';
-import { clearDemoTitleFields, DEFAULT_LAYOUT_TITLE, drawingBaseName, PAPER_SHEET_MARGIN_MM, paperSheetSizeMm, resolveSheetTitle, revisionValue, sheetHasOwnTitleArea, sheetScaleLabel, titleBlockColumns, titleBlockMaterial } from './paperSheet';
+import { clearDemoTitleFields, isStoredUserSheetTitle, drawingBaseName, PAPER_SHEET_MARGIN_MM, paperSheetSizeMm, resolveSheetTitle, revisionValue, sheetHasOwnTitleArea, sheetScaleLabel, titleBlockColumns, titleBlockMaterial } from './paperSheet';
 import type { BlockAttributeDef, BlockDefinition, CadDocument, CadEntity, InsertEntity, LayoutConfig } from './types';
 
 /** Block names Desk2D writes: `DESK2D_TITLEBLOCK_1`, `DESK2D_TITLEBLOCK_2`, … (one per sheet). */
@@ -59,14 +59,7 @@ function shownValues(layout: LayoutConfig, docName: string): Record<TitleField, 
   };
 }
 
-const AUTO_PARSER_TITLE = 'Imported_DXF';
-
-/** True when a sheet title stored in file metadata was explicitly entered by the user (not an automatic filename/placeholder). */
-export function isStoredUserSheetTitle(title: unknown, autoTitle?: unknown): boolean {
-  const t = typeof title === 'string' ? title.trim() : '';
-  const a = typeof autoTitle === 'string' ? autoTitle.trim() : '';
-  return Boolean(t) && t !== DEFAULT_LAYOUT_TITLE && t !== AUTO_PARSER_TITLE && t !== a;
-}
+export { isStoredUserSheetTitle } from './paperSheet';
 
 /**
  * The sheet's title is one the user typed. The drawing name, which every sheet shows by default, does not count, and

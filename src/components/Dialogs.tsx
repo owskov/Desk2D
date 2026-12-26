@@ -1174,12 +1174,17 @@ const PlotModal: React.FC<{
       if (carryOutput) {
         nextCfg = { ...nextCfg, ...carryOutput };
       }
+      // An automatic suggestion can be stale after Save As. Keep a typed title, even if it matches the old name.
+      if (nextCfg.autoTitle && nextCfg.title === nextCfg.autoTitle) {
+        const title = resolveSheetTitle(nextCfg, doc.name);
+        nextCfg = { ...nextCfg, title, autoTitle: title };
+      }
       if (forceTiled) nextCfg = { ...nextCfg, tiledPrint: true };
       // A recall without a scale (an untouched sheet suggestion, see rememberSnapshot) shows the fresh one.
       const nextScaleText = (rec && rec.choices.fields.scale !== undefined ? rec.choices.scaleText : undefined) ?? String(nextCfg.scale);
       return { baseSheet: base, cfg: nextCfg, scaleText: nextScaleText, recall: rec };
     },
-    [baseLayoutForSource, buildFreshCfg, memory],
+    [baseLayoutForSource, buildFreshCfg, memory, doc.name],
   );
 
   const [sourceId, setSourceId] = usePanelState<PlotSourceId>(() => resolveInitialPlotSource(doc, initialSource));

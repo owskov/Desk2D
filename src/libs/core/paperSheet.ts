@@ -763,16 +763,32 @@ export function drawingBaseName(name: string): string {
   return name.replace(/\.(dwg|dxf|f2d|dwt|f2dt|json)$/i, '').trim() || 'Drawing';
 }
 
+const AUTO_PARSER_TITLE = 'Imported_DXF';
+
+/** True when a sheet title stored in file metadata was explicitly entered by the user (not an automatic filename/placeholder). */
+export function isStoredUserSheetTitle(title: unknown, autoTitle?: unknown): boolean {
+  const t = typeof title === 'string' ? title.trim() : '';
+  const a = typeof autoTitle === 'string' ? autoTitle.trim() : '';
+  return Boolean(t) && t !== DEFAULT_LAYOUT_TITLE && t !== AUTO_PARSER_TITLE && t !== a;
+}
+
+// nextSheetName uses the UI language at creation, which can differ from the current language.
+const GENERATED_SHEET = /^(?:Sheet|Ark|Plan|Plano|Feuille|Foglio|Blad|Arkusz|Folha|Pafta|图纸) \d+ \(([^)]+)\)$/;
+
+function hasCustomSheetName(layout: LayoutConfig): boolean {
+  const name = layout.name?.trim();
+  if (!name || name === 'Model' || isDefaultLayoutName(name)) return false;
+  const generated = GENERATED_SHEET.exec(name);
+  return !generated || !Object.hasOwn(PAPER_SIZES_MM, generated[1]);
+}
+
 /**
  * Human sheet title for title blocks & sheet lists: an explicit title wins, then a user-given
  * sheet name, then the drawing name (never the placeholder "UNTITLED DRAWING").
  */
 export function resolveSheetTitle(layout: LayoutConfig, drawingName: string): string {
-  const title = (layout.title ?? '').trim();
-  const auto = (layout.autoTitle ?? '').trim();
-  if (title === 'Imported_DXF' || (title && auto && title === auto)) return drawingBaseName(drawingName);
-  if (title && title !== DEFAULT_LAYOUT_TITLE) return layout.title!;
-  if (layout.name && !isDefaultLayoutName(layout.name)) return layout.name;
+  if (isStoredUserSheetTitle(layout.title, layout.autoTitle)) return layout.title;
+  if (hasCustomSheetName(layout)) return layout.name;
   return drawingBaseName(drawingName);
 }
 
