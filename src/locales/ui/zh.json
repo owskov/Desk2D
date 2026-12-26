@@ -10691,5 +10691,7 @@
   "These dimensions are not linked and their measurement points no longer touch geometry after an edit. Check or link them before exporting.": "这些标注尚未关联，编辑后其测量点不再接触几何体。请在导出前检查或关联它们。",
   "No unlinked dimensions were left behind after geometry edits.": "编辑几何体后没有未关联的标注遗留在原位。",
   "1 dimension left behind": "1 个未跟随的标注",
-  "{count} dimensions left behind": "{count} 个未跟随的标注"
+  "{count} dimensions left behind": "{count} 个未跟随的标注",
+  "cmd.history::1 dimension left behind": "1 个未跟随的标注",
+  "cmd.history::{count} dimensions left behind": "{count} 个未跟随的标注"
 }

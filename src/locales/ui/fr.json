@@ -10623,5 +10623,7 @@
   "These dimensions are not linked and their measurement points no longer touch geometry after an edit. Check or link them before exporting.": "Ces cotes ne sont pas liées et leurs points de mesure ne touchent plus de géométrie après une modification. Vérifiez-les ou liez-les avant d’exporter.",
   "No unlinked dimensions were left behind after geometry edits.": "Aucune cote non liée n’est restée en place après la modification de la géométrie.",
   "1 dimension left behind": "1 cote restée en place",
-  "{count} dimensions left behind": "{count} cotes restées en place"
+  "{count} dimensions left behind": "{count} cotes restées en place",
+  "cmd.history::1 dimension left behind": "1 cote restée en place",
+  "cmd.history::{count} dimensions left behind": "{count} cotes restées en place"
 }

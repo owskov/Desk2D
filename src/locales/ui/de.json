@@ -10623,5 +10623,7 @@
   "These dimensions are not linked and their measurement points no longer touch geometry after an edit. Check or link them before exporting.": "Diese Bemaßungen sind nicht verknüpft und ihre Messpunkte treffen nach einer Bearbeitung keine Geometrie mehr. Prüfen oder verknüpfen Sie sie vor dem Export.",
   "No unlinked dimensions were left behind after geometry edits.": "Nach Geometriebearbeitungen blieben keine unverknüpften Bemaßungen zurück.",
   "1 dimension left behind": "1 zurückgebliebene Bemaßung",
-  "{count} dimensions left behind": "{count} zurückgebliebene Bemaßungen"
+  "{count} dimensions left behind": "{count} zurückgebliebene Bemaßungen",
+  "cmd.history::1 dimension left behind": "1 zurückgebliebene Bemaßung",
+  "cmd.history::{count} dimensions left behind": "{count} zurückgebliebene Bemaßungen"
 }

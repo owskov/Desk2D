@@ -10623,5 +10623,7 @@
   "These dimensions are not linked and their measurement points no longer touch geometry after an edit. Check or link them before exporting.": "Queste quote non sono collegate e i loro punti di misura non toccano più la geometria dopo una modifica. Verificale o collegale prima di esportare.",
   "No unlinked dimensions were left behind after geometry edits.": "Nessuna quota non collegata è rimasta indietro dopo le modifiche alla geometria.",
   "1 dimension left behind": "1 quota rimasta indietro",
-  "{count} dimensions left behind": "{count} quote rimaste indietro"
+  "{count} dimensions left behind": "{count} quote rimaste indietro",
+  "cmd.history::1 dimension left behind": "1 quota rimasta indietro",
+  "cmd.history::{count} dimensions left behind": "{count} quote rimaste indietro"
 }

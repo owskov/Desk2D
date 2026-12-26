@@ -10690,5 +10690,7 @@
   "These dimensions are not linked and their measurement points no longer touch geometry after an edit. Check or link them before exporting.": "Bu ölçüler bağlı değil ve düzenlemeden sonra ölçüm noktaları artık geometriye değmiyor. Dışa aktarmadan önce kontrol edin veya bağlayın.",
   "No unlinked dimensions were left behind after geometry edits.": "Geometri düzenlemelerinden sonra geride bağlı olmayan ölçü kalmadı.",
   "1 dimension left behind": "1 geride kalan ölçü",
-  "{count} dimensions left behind": "{count} geride kalan ölçü"
+  "{count} dimensions left behind": "{count} geride kalan ölçü",
+  "cmd.history::1 dimension left behind": "1 geride kalan ölçü",
+  "cmd.history::{count} dimensions left behind": "{count} geride kalan ölçü"
 }

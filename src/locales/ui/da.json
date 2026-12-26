@@ -10682,5 +10682,7 @@
   "These dimensions are not linked and their measurement points no longer touch geometry after an edit. Check or link them before exporting.": "Disse mål er ikke koblet, og deres målepunkter rammer ikke længere geometri efter en redigering. Kontrollér eller kobl dem før eksport.",
   "No unlinked dimensions were left behind after geometry edits.": "Ingen ukoblede mål blev efterladt efter redigering af geometri.",
   "1 dimension left behind": "1 efterladt mål",
-  "{count} dimensions left behind": "{count} efterladte mål"
+  "{count} dimensions left behind": "{count} efterladte mål",
+  "cmd.history::1 dimension left behind": "1 efterladt mål",
+  "cmd.history::{count} dimensions left behind": "{count} efterladte mål"
 }

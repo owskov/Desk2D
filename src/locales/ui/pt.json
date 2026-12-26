@@ -10623,5 +10623,7 @@
   "These dimensions are not linked and their measurement points no longer touch geometry after an edit. Check or link them before exporting.": "Estas cotas não estão associadas e os seus pontos de medição já não tocam geometria após uma edição. Verifique-as ou associe-as antes de exportar.",
   "No unlinked dimensions were left behind after geometry edits.": "Nenhuma cota não associada ficou para trás após editar a geometria.",
   "1 dimension left behind": "1 cota deixada para trás",
-  "{count} dimensions left behind": "{count} cotas deixadas para trás"
+  "{count} dimensions left behind": "{count} cotas deixadas para trás",
+  "cmd.history::1 dimension left behind": "1 cota deixada para trás",
+  "cmd.history::{count} dimensions left behind": "{count} cotas deixadas para trás"
 }
