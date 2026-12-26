@@ -72,6 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Dimensions copied between drawings with other units show the right number and unit.** A 4 in dimension pasted into an mm drawing measured 101.6 mm but said "101.600 in [2580.640 mm]". Now it says "101.600 mm [4.000 in]": the unit, the alternate unit and its factor, tolerances and rounding follow the drawing you paste into, on screen and in F2D, DXF, DWG and PDF. This works between mm, cm, m, inches and feet, also for dimensions inside blocks and for a dimension's own settings. A dimension style the drawing already has keeps its own settings, and text you typed in a dimension stays as you typed it. The real length is never changed, and copies between drawings with the same units are unchanged.
 - Speed tests no longer fail just because the PC is busy. They count the work where they can, and otherwise time only the processor time the test itself uses, so slow code that grows too fast with the drawing still fails.
 - Illustrator → Laser: **Apply to drawing** keeps the drawing's unit (inches, feet, cm or m) also when nothing is left out. Laser-Heal's **Apply plan to drawing** does the same. The part keeps its size, and dimensions, texts, arrows, grid and hatch scale still fit. Before, the drawing silently changed to mm.
 - Notes layers in all 13 languages (for example NOTITIES, NOTIZEN, UWAGI, 备注) are left out in Illustrator → Laser and Laser Clean, like NOTES. Before, their notes and guide lines could be engraved.
