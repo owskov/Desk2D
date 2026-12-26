@@ -4686,7 +4686,7 @@
   "Not now": "Niet nu",
   "Message from Desk2D": "Bericht van Desk2D",
   "Don't show again": "Niet meer tonen",
-  "app.history::Your choice could not be saved. The message is hidden until the next start.": "Uw keuze kon niet worden opgeslagen. Het bericht blijft verborgen tot de volgende start.",
+  "app.history::Your choice could not be saved. The message is hidden until the next start.": "Je keuze kon niet worden opgeslagen. Het bericht blijft verborgen tot de volgende start.",
   "app.history::This message will not be shown again on this device.": "Dit bericht wordt op dit apparaat niet meer getoond.",
   "app.history::Opening in your browser: {url}": "Wordt geopend in je browser: {url}",
   "Not part of the batch Save — use “{v0}” to change the open drawing in place": "Geen onderdeel van batch-opslaan — gebruik “{v0}” om de geopende tekening direct te wijzigen",
