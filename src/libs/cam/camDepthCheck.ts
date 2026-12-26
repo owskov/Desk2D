@@ -70,3 +70,8 @@ export function initialSheetThicknessForCam(
   if (mm === null || !Number.isFinite(mm) || mm <= 0) return null;
   return round3(gcodeUnit === 'in' ? mm / 25.4 : mm);
 }
+
+/** Compare the final emitted Z (three decimals) with known material thickness. */
+export function reachesBottom(depth: number, stock: number | null): boolean {
+  return stock !== null && stock > 0 && Math.round(depth * 1000) >= stock * 1000 - 1e-8;
+}

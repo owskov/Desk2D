@@ -170,6 +170,13 @@ export default {
   title: 'CNC / CAM after 2D Nesting: one G-code / DXF / SVG file per sheet, zeroed at the sheet corner; a selection on two sheets is split too; without a nest nothing changes',
   commands: ['NEST', 'GCODEOUT'],
   async run(ctx) {
+    // Existing file comparisons intentionally keep drawing coordinates and release the waste.
+    const reviewTravelAndWaste = async () => {
+      const release = page.getByTestId('cam-release-inner');
+      if (await release.count() && await release.getAttribute('aria-pressed') !== 'true') await release.click();
+      const travel = page.getByTestId('cam-check-travel');
+      if (await travel.count()) await travel.check();
+    };
     const { assert, recordStep, clickRibbonTab, clickRibbonTool, waitRaf, worldToPagePoint, getActiveDoc, startBlankViaRibbon } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage();
     await page.evaluate(() => localStorage.setItem('desk2d_result_feedback_v1', JSON.stringify({ exports: 0, nextAt: 0, off: true })));
@@ -259,6 +266,7 @@ export default {
       });
 
       await recordStep('Export G-code', 'CNC / CAM › Export G-code (.nc)', 'One program per sheet in a ZIP, zeroed at the sheet corner', async () => {
+        await reviewTravelAndWaste();
         await page.getByTestId('cam-confirm-tool-depth').check();
         const out = await download('cam-export-gcode');
         const files = filesOf(out);
@@ -363,6 +371,7 @@ export default {
         assert(await page.getByTestId('cam-scope-selection').isChecked(), 'the studio starts on the selection');
         const note = await originNote();
         assert(/2 sheets/.test(note) && /2 files/.test(note), `the note says the selection is on 2 sheets: "${note}"`);
+        await reviewTravelAndWaste();
         await page.getByTestId('cam-confirm-tool-depth').check();
         const out = await download('cam-export-gcode');
         const files = filesOf(out);
@@ -401,6 +410,7 @@ export default {
         await openCam();
         const note = await originNote();
         assert(/drawing's coordinates/i.test(note) && /1 file/.test(note), `note without a nest: "${note}"`);
+        await reviewTravelAndWaste();
         await page.getByTestId('cam-confirm-tool-depth').check();
         const out = await download('cam-export-gcode');
         assert(/\.nc$/.test(out.name) && !/sheet/.test(out.name), `one .nc file as before: ${out.name}`);

@@ -1,6 +1,9 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isBBoxValid, Point2D, pt } from '@geom/index';
 import { CadDocument, CadEntity, entityBBox, isEntityVisible, trBi, type AppLanguage } from '@core/index';
+import { measureWork, workOrigin, type ZeroChoice } from '@cam/camWorkZero';
+import { reachesBottom } from '@cam/camDepthCheck';
+import { CamMarkers, CamOverview } from './CamOverview';
 import { writeDxf } from '@dxf/index';
 import { exportDocumentToSvg, svgConstructionLinesLeftOutText } from '@export/index';
 import {
@@ -162,6 +165,9 @@ interface StudioSettings {
   feedRate: number | null;
   spindleRpm: number | null;
   holdingTabs: number;
+  zeroChoice: ZeroChoice | '';
+  tabWidth?: number;
+  tabHeight?: number;
   includeOpen: boolean;
   arcs: boolean;
   /** Drawing units the dimensional values above were entered in (they are dropped when the units differ). */
@@ -349,9 +355,18 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       : tool.spindleRpm,
   );
   const [holdingTabs, setHoldingTabs] = useState(mem?.holdingTabs ?? 2);
+  const [zeroChoice, setZeroChoice] = useState<ZeroChoice | ''>(() => {
+    if (mem) return mem.zeroChoice;
+    try {
+      const v = localStorage.getItem('desk2d_cam_work_zero_v1');
+      return v && ['bottomLeft', 'bottomRight', 'topLeft', 'topRight', 'center', 'drawing'].includes(v) ? v as ZeroChoice : '';
+    } catch { return ''; }
+  });
+  const [tabWidth, setTabWidth] = useState(memU?.tabWidth);
+  const [tabHeight, setTabHeight] = useState(memU?.tabHeight);
   const [includeOpen, setIncludeOpen] = useState(mem?.includeOpen ?? false);
   const [arcs, setArcs] = useState(mem?.arcs ?? true);
-  const [camSim, setCamSim] = useState<{ sim: GcodeSimulationResult; key: string; comp: 'G41' | 'G42' | null; sheet: number | null } | null>(null);
+  const [camSim, setCamSim] = useState<{ sim: GcodeSimulationResult; key: string; zeroLabel: string; comp: 'G41' | 'G42' | null; sheet: number | null } | null>(null);
   const [camSimStep, setCamSimStep] = useState(0);
   const [statusText, setStatusText] = useState('');
   const [camMsgTone, setCamMsgTone] = useState<'ok' | 'warn'>('ok');
@@ -380,7 +395,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       stepDown,
       feedRate,
       spindleRpm,
-      holdingTabs,
+      holdingTabs, zeroChoice, tabWidth, tabHeight,
       includeOpen,
       arcs,
       docUnits: units,
@@ -885,7 +900,24 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     );
   };
 
+  const gcodeJobs = useMemo(() => cutJobs(splitCutByNestSheet(doc, cutIds), cutIds), [doc, cutIds]);
+  const through = reachesBottom(cutDepth, sheetThickness);
+  const work = useMemo(() => gcodeJobs.map(job => measureWork(doc, job.ids, depthById, toolDiaDoc, UNIT_TO_MM[units])),
+    [doc, gcodeJobs, depthById, toolDiaDoc, units]);
+  const freeJob = gcodeJobs.findIndex(j => j.sheet === null);
+  const stock = work[freeJob]?.box;
+  const zero = stock && zeroChoice ? workOrigin(stock, zeroChoice) : undefined;
+  const loose = through || sheetThickness === null ? work.flatMap((w, index) =>
+    w.loose.map(part => ({ ...part, sheet: gcodeJobs[index].sheet }))) : [];
+  const looseKey = JSON.stringify([cutIds, loose, cutDepth, sheetThickness, toolDiaDoc, camDrill]);
+  const [choice, setChoice] = useState<{ key: string; entities: CadDocument['entities']; hold: boolean } | null>(null);
+  const hold = choice && choice.key === looseKey && choice.entities === doc.entities ? choice.hold : null;
+  if (choice && hold === null) setChoice(null);
+  const innerTabs = hold ? new Set(loose.map(x => x.id)) : undefined;
+  const customTabs = !!(zero || innerTabs || tabWidth !== undefined || tabHeight !== undefined);
   const gcodeOptions = () => ({
+    tabWidth, tabHeight, innerTabs,
+    stockThickness: customTabs ? sheetThickness ?? cutDepth : undefined,
     cutDepth,
     stepDown,
     feedRate,
@@ -904,7 +936,6 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   });
   // cam-plader-nulpunkt-01: after 2D Nesting every sheet is its own file, zeroed at the sheet's lower-left corner
   // (the split and the names of Nesting Studio's own sheet export). Without a nest there is one job, exactly as before.
-  const gcodeJobs = useMemo(() => cutJobs(splitCutByNestSheet(doc, cutIds), cutIds), [doc, cutIds]);
   const fileJobs = useMemo(() => cutJobs(splitCutByNestSheet(doc, fileCutIds), fileCutIds), [doc, fileCutIds]);
   const [simJobIdx, setSimJobIdx] = useState(0);
   const simJobIndex = Math.min(simJobIdx, gcodeJobs.length - 1);
@@ -914,7 +945,13 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     const rest = sheets.length > 0 ? (jobs.find((j) => j.sheet === null)?.ids.length ?? 0) : 0;
     return camOriginNoteText(sheets, rest, jobs.filter((j) => j.sheet !== null && !j.origin).map((j) => j.sheet!), uiLang);
   };
-  const originNote = cutIds.length > 0 ? originNoteOf(gcodeJobs) : '';
+  const zeroLabels = {
+    bottomLeft: __tr('Lower left'), bottomRight: __tr('Lower right'),
+    topLeft: __tr('Upper left'), topRight: __tr('Upper right'),
+    center: __tr('Part center'), drawing: __tr('Drawing (0,0)'),
+  };
+  const zeroText = zeroLabels[zero && zeroChoice ? zeroChoice : 'drawing'];
+  const originNote = !cutIds.length ? '' : zero && freeJob === 0 ? 'X0 Y0 · ' + zeroText : originNoteOf(gcodeJobs);
   const hasSheetJobs = (jobs: readonly CutJob[]) => jobs.some((j) => j.sheet !== null);
   const baseName = doc.name.replace(/\W+/g, '_');
   /** Drawing units → G-code units. */
@@ -933,6 +970,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     const leftDetails = left.length > 0 ? describeLeftOutOutlines(doc, left, toolDiaDoc, units) : [];
     return exportDocumentToGcode(job.origin ? sheetLocalCutDoc(doc, job.ids, job.origin) : doc, job.ids, {
       ...gcodeOptions(),
+      workZero: job.sheet === null ? zero : customTabs && job.origin ? { name: 'sheet', x: 0, y: 0 } : undefined,
       leftOut: {
         count: left.length,
         sizes: leftOutHeaderText(leftOutSizes(doc, left), docToOut, camGcodeUnit, leftDetails),
@@ -944,6 +982,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
    * how far apart the two parts are and what the bit needs; the two parts can then be shown on the canvas.
    */
   const explainGcodeError = (job: CutJob, res: GcodeExportResult): string => {
+    if (res.invalidTabs) return __tr('Tabs do not fit. Reduce their width, height or count.');
     if (!res.tabClash) return res.error ?? '';
     const byId = new Map(doc.entities.map((e) => [e.id, e]));
     const src = (id: string) => byId.get(id)?.camKerf?.sourceId ?? id;
@@ -962,8 +1001,33 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   // Immutable entity revisions catch edits, Undo and re-generated paths even with identical IDs.
   const programKey = JSON.stringify([
     units, effectiveMode, partIds, cutIds, tooSmall.skip, cutter, kerfW, camToolId, customBitUnit,
+    zero, hold, tabWidth, tabHeight, sheetThickness,
     { ...gcodeOptions(), depthById: [...depthById] },
   ]);
+  const innerRef = useRef<HTMLButtonElement>(null);
+  const riskRef = useRef<HTMLInputElement>(null);
+  const [accepted, setAccepted] = useState<{ key: string; entities: CadDocument['entities'] } | null>(null);
+  const riskAccepted = accepted?.key === programKey && accepted.entities === doc.entities;
+  if (accepted && !riskAccepted) setAccepted(null);
+  // Generate from the same immutable job as export. Scrubbing or zooming never rebuilds it.
+  const programs = useMemo(() => gcodeJobs.map(job => {
+    const res = jobGcode(job);
+    return { job, res, sim: res.error ? null : simulateGcodeToolpath(res.gcode) };
+  }), [doc, programKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const overview = programs[simJobIndex]?.sim;
+  const range = (b: GcodeSimulationResult['bbox']) => {
+    const n = (v: number) => Number(v.toFixed(camGcodeUnit === 'in' ? 4 : 3));
+    return `X ${n(b.minX)} … ${n(b.maxX)} · Y ${n(b.minY)} … ${n(b.maxY)} ${camGcodeUnit}`;
+  };
+  const ext = freeJob >= 0 ? cutExtent(programs[freeJob].sim?.segments ?? []) : null;
+  const unsure = freeJob >= 0 && (!stock || ((!zero || zero.name === 'drawing') && (stock.minX > 0 || stock.minY > 0 || stock.maxX < 0 || stock.maxY < 0)));
+  const outside = stock && ext && !extentOnSheet({
+    minX: ext.minX + ((zero?.x ?? 0) - stock.minX)*docToOut,
+    maxX: ext.maxX + ((zero?.x ?? 0) - stock.minX)*docToOut,
+    minY: ext.minY + ((zero?.y ?? 0) - stock.minY)*docToOut,
+    maxY: ext.maxY + ((zero?.y ?? 0) - stock.minY)*docToOut,
+  }, (stock.maxX-stock.minX)*docToOut, (stock.maxY-stock.minY)*docToOut, gcodeTol);
+  const risk = unsure || outside;
   const [confirmation, setConfirmation] = useState<{
     programKey: string; entities: CadDocument['entities']; sheetThickness: number | null;
   } | null>(null);
@@ -984,9 +1048,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     : statusText;
   const plannedPasses = camPassCount(cutDepth, stepDown);
   const depthCmp = compareCutDepthToSheet(cutDepth, sheetThickness, camGcodeUnit);
-  const sheetWarning = sheetThickness === null
-    ? __tr('Thickness unknown. Enter it to check the cut depth.')
-    : cutDepth > sheetThickness ? __tr('The cut goes deeper than the sheet.') : null;
+  const cutFeatures = cutIds.some(id => (depthById.get(id) ?? 0) % 2 === 1) || (cutOpen && openIds.length > 0) || pointIds.length > 0;
   const cutDepthError = Number.isFinite(cutDepth) && cutDepth > 0
     ? ''
     : tr('Enter a cut depth greater than 0.', 'Indtast en skæredybde større end 0.');
@@ -1012,7 +1074,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const runSimulation = (gcode: string, sheet: number | null = null) => {
     const sim = simulateGcodeToolpath(gcode);
     const comp = gcode.match(/^(G41|G42)\b/m)?.[1];
-    setCamSim({ sim, key: jobKey, comp: comp === 'G41' || comp === 'G42' ? comp : null, sheet });
+    setCamSim({ sim, zeroLabel: sheet === null ? zeroText : simJob?.origin ? zeroLabels.bottomLeft : zeroLabels.drawing, key: jobKey, comp: comp === 'G41' || comp === 'G42' ? comp : null, sheet });
     setCamSimStep(sim.segments.length);
     setView(null);
     return sim;
@@ -1102,7 +1164,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       else revealBlocker(clashRef);
       return;
     }
-    const results = gcodeJobs.map((job) => ({ job, res: jobGcode(job) }));
+    const results = programs;
     const failed = results.find((r) => r.res.error);
     if (failed) {
       setStatusMsg(camGcodeBlockedText(explainGcodeError(failed.job, failed.res), uiLang), 'warn');
@@ -1120,6 +1182,16 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       setLeftOutHighlighted(true);
       setStatusMsg(camLeftOutExportBlockedText(tooSmall.skip.length, leftOutDetailsMsg || leftOutSizesMsg, uiLang), 'warn');
       revealBlocker(confirmLeftOutRef);
+      return;
+    }
+    if (loose.length && hold === null) {
+      setStatusMsg(__tr('Choose how to hold the cutouts.'), 'warn');
+      revealBlocker(innerRef);
+      return;
+    }
+    if (risk && !riskAccepted) {
+      setStatusMsg(__tr('Check XY zero and travel before export.'), 'warn');
+      revealBlocker(riskRef);
       return;
     }
     const files = results.map(({ job, res }) => ({ name: jobFileName(baseName, job, gcodeJobs, 'nc'), data: res.gcode }));
@@ -1295,7 +1367,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const fitView = (sim: GcodeSimulationResult) => {
     const spanX = Math.max(1e-3, sim.bbox.maxX - sim.bbox.minX);
     const spanY = Math.max(1e-3, sim.bbox.maxY - sim.bbox.minY);
-    return { cx: (sim.bbox.minX + sim.bbox.maxX) / 2, cy: (sim.bbox.minY + sim.bbox.maxY) / 2, span: Math.max(spanY, spanX / aspect) * 1.12 };
+    return { cx: (sim.bbox.minX + sim.bbox.maxX) / 2, cy: (sim.bbox.minY + sim.bbox.maxY) / 2, span: Math.max(spanY, spanX / aspect) * 1.48 };
   };
   const curView = camSim ? (view ?? fitView(camSim.sim)) : null;
   const camSimRef = useRef(camSim);
@@ -1312,7 +1384,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       const base = v ?? {
         cx: (s.sim.bbox.minX + s.sim.bbox.maxX) / 2,
         cy: (s.sim.bbox.minY + s.sim.bbox.maxY) / 2,
-        span: Math.max(spanY, spanX / viewAspect) * 1.12,
+        span: Math.max(spanY, spanX / viewAspect) * 1.48,
       };
       return { ...base, span: Math.max(1e-3, base.span * factor) };
     });
@@ -1803,7 +1875,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                     style={control}
                     min={0}
                     step={camGcodeUnit === 'in' ? '0.025' : '0.5'}
-                    aria-describedby={sheetWarning ? 'cam-sheet-warning' : undefined}
+                    aria-describedby="cam-depth-summary"
                     value={sheetThickness ?? ''}
                     onChange={(e) => {
                       const raw = e.target.value.trim();
@@ -1818,9 +1890,6 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                       if (t.trim() === '') setSheetThickness(null);
                     }}
                   />
-                  {sheetWarning && (
-                    <p id="cam-sheet-warning" role="status" style={{ ...hint, color: 'var(--amber)' }}>⚠ {sheetWarning}</p>
-                  )}
                 </div>
                 <div style={field}>
                   <label htmlFor="cam-cut-depth" title={`${tr('To cut through: material thickness + about', 'Ved gennemskæring: materialetykkelse plus ca.')} ${camGcodeUnit === 'in' ? tr('0.01 in', '0,01 in') : tr('0.3 mm', '0,3 mm')}`}>
@@ -1839,9 +1908,32 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   <NumberInput style={control} min={0} max={16} step={1} value={holdingTabs} onChange={(e) => setHoldingTabs(Math.min(16, Math.max(0, Math.floor(Number(e.target.value) || 0))))} onDraftChange={(t) => t.trim() === '' && setHoldingTabs(0)} />
                 </label>
               </div>
+              <div style={{ ...fieldGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))' }}>
+                {freeJob >= 0 && <label style={field}>
+                  {__tr('Work zero')} · X0 Y0
+                  <select data-testid="cam-work-zero" style={control} value={zeroChoice}
+                    onChange={e => {
+                      setZeroChoice(e.target.value as ZeroChoice | '');
+                      try { localStorage.setItem('desk2d_cam_work_zero_v1', e.target.value); } catch { /* Session only */ }
+                    }}>
+                    <option value="">{zeroLabels.drawing} · {__tr('Original file')}</option>
+                    {Object.entries(zeroLabels).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                  </select>
+                </label>}
+                <label style={field}>{__tr('Tab width')} ({camGcodeUnit})
+                  <NumberInput data-testid="cam-tab-width" style={control} min={0} step={camGcodeUnit === 'in' ? 0.01 : 0.5}
+                    value={tabWidth ?? (camGcodeUnit === 'in' ? 0.16 : 4)} onChange={e => setTabWidth(Number(e.target.value))}
+                    onDraftChange={t => t.trim() === '' && setTabWidth(0)} />
+                </label>
+                <label style={field}>{__tr('Tab height')} ({camGcodeUnit})
+                  <NumberInput data-testid="cam-tab-height" style={control} min={0} step={camGcodeUnit === 'in' ? 0.005 : 0.1}
+                    value={tabHeight ?? (camGcodeUnit === 'in' ? 0.06 : 1.5)} onChange={e => setTabHeight(Number(e.target.value))}
+                    onDraftChange={t => t.trim() === '' && setTabHeight(0)} />
+                </label>
+              </div>
               {cutDepth > 0 && (
                 <div
-                  data-testid="cam-depth-summary"
+                  id="cam-depth-summary" data-testid="cam-depth-summary"
                   role="status"
                   style={{
                     fontSize: 12,
@@ -1870,6 +1962,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                       uiLang,
                     )}
                   </span>
+                  {through && cutFeatures && <span style={{ color: 'var(--amber)' }} data-testid="cam-same-depth-note">
+                    ⚠ {camSameDepthText(cutDepth, camGcodeUnit, uiLang)}
+                  </span>}
                   {(depthCmp.status === 'shallower' || depthCmp.status === 'equal') && depthCmp.throughDepth !== null && (
                     <button
                       type="button"
@@ -1882,6 +1977,41 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   )}
                 </div>
               )}
+              {cutIds.length > 0 && <div style={{ ...fieldGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 310px), 1fr))', alignItems: 'center' }}>
+                <div style={{ ...stepCard, fontSize: 12 }}>
+                  {programs.map(({ job, sim }, idx) => <div data-testid="cam-travel" key={idx}>
+                    <strong>{job.sheet === null ? zeroText : camSheetName(job.sheet, uiLang) + ' · ' + (job.origin ? zeroLabels.bottomLeft : zeroLabels.drawing)}</strong>
+                    {sim && <div style={{ fontVariantNumeric: 'tabular-nums' }}>{range(sim.bbox)}</div>}
+                  </div>)}
+                  {loose.length > 0 && <div data-testid="cam-cutouts" style={{ display: 'grid', gap: 6 }}>
+                    <strong style={{ color: hold ? 'var(--green)' : 'var(--amber)' }}>
+                      {hold === null ? __tr('Cutouts may come loose') : hold ? __tr('Two tabs per cutout') : __tr('Cut loose without tabs')} · {loose.length}
+                    </strong>
+                    <div style={{ maxHeight: 75, overflowY: 'auto' }}>{loose.map(({ id, box: b, sheet }) => <div key={id}>
+                      {sheet !== null && camSheetName(sheet, uiLang) + ' · '}
+                      {num(b.maxX-b.minX)} × {num(b.maxY-b.minY)} {units} · X {num((b.minX+b.maxX)/2)} Y {num((b.minY+b.maxY)/2)} ({zeroLabels.drawing})
+                    </div>)}</div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      <button type="button" ref={innerRef} className="mini-btn" aria-pressed={hold === true} data-testid="cam-hold-inner"
+                        onClick={() => setChoice({ key: looseKey, entities: doc.entities, hold: true })}>{__tr('Two tabs per cutout')}</button>
+                      <button type="button" className="mini-btn" aria-pressed={hold === false} data-testid="cam-release-inner"
+                        onClick={() => setChoice({ key: looseKey, entities: doc.entities, hold: false })}>{__tr('Cut loose without tabs')}</button>
+                    </div>
+                  </div>}
+                  {programs.some(p => p.res.invalidTabs) && <strong role="alert" style={{ color: 'var(--amber)' }}>
+                    {__tr('Tabs do not fit. Reduce their width, height or count.')}
+                  </strong>}
+                  {risk && <label style={{ display: 'flex', gap: 6, alignItems: 'center', color: 'var(--amber)' }}>
+                    <input type="checkbox" ref={riskRef} data-testid="cam-check-travel" checked={riskAccepted}
+                      onChange={e => setAccepted(e.target.checked ? { key: programKey, entities: doc.entities } : null)} />
+                    <span>{unsure && __tr('Check XY zero and travel before export.')} {outside && __tr('The path extends beyond the part.')} {__tr('I checked the travel and stock.')}</span>
+                  </label>}
+                </div>
+                {overview && <div style={{ textAlign: 'center' }}>
+                  <CamOverview sim={overview} />
+                  <div style={hint}>1 → 2 → 3 · <strong style={{ color: 'var(--green)' }}>{__tr('Holding tabs')}</strong></div>
+                </div>}
+              </div>}
               <label
                 className="check-inline"
                 data-testid="cam-confirm-tool-depth-wrap"
@@ -1920,12 +2050,6 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 {' '}{tr("Feed and spindle start from the bit's recommended values. Holding tabs keep parts attached to the sheet (0 = off).",
                   'Fremføring og spindelhastighed starter ved værktøjets anbefalede værdier. Holdetappe holder emnerne fast i pladen (0 = slået fra).')}
               </p>
-              {/* One depth for the whole job: a blind hole (hinge cup) or an engraving in it is cut through */}
-              {(holeCount > 0 || (cutOpen && openIds.length > 0)) && cutDepth > 0 && (
-                <p style={{ ...hint, color: 'var(--amber)' }} data-testid="cam-same-depth-note">
-                  ⚠ {camSameDepthText(cutDepth, camGcodeUnit, uiLang)}
-                </p>
-              )}
               <p style={hint}>
                 <strong>{tr('Laser or plasma?', 'Laser eller plasma?')}</strong> {tr('After step 3, export only the cut paths as', 'Efter trin 3 kan du eksportere selve skærebanerne som')}{' '}
                 <button type="button" className="mini-btn" data-testid="cam-export-dxf" onClick={() => exportCutFile('dxf')}>DXF</button>{' '}{tr('or', 'eller')}{' '}
@@ -2224,7 +2348,13 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                       />
                     ),
                   )}
+                  <CamMarkers sim={sim} span={curView.span} step={camSimStep} />
                 </svg>
+                <div style={{ ...hint, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  <strong>X0 Y0 · {camSim.zeroLabel}</strong> {range(sim.bbox)}
+                  <strong style={{ color: 'var(--green)' }}>{__tr('Holding tabs')}</strong>
+                  {sim.segments[camSimStep-1] && <span>#{sim.segments[camSimStep-1].path ?? '–'} · Z {num(sim.segments[camSimStep-1].zTo)} {sim.units}</span>}
+                </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, fontSize: 12, color: 'var(--text-main)' }}>
                   <label className="check-inline" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
                     {tr('Replay', 'Afspilning')}
