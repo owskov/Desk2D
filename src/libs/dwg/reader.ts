@@ -1,5 +1,5 @@
 import { DESK2D_TEXT_CAP_APPID, dxfFactorToLineSpacing, estimateTextWidth, restoreLegacyDesk2dMTextSpacing, TEXT_CHAR_WIDTH } from '@core/textMetrics';
-import { restoreBlockDimensionSpace } from '@core/entityOps';
+import { applyParsedDimAltPost, applyParsedDimPost, restoreBlockDimensionSpace } from '@core/entityOps';
 import { importedFont } from '@core/cadExchange';
 import { applyOwnTitleBlockDefault } from '@core/titleBlockDetect';
 import { applySheetFieldsFromFile, restoreFileTitleBlocks } from '@core/titleBlockFile';
@@ -330,15 +330,6 @@ const KNOWN_HATCH_PATTERNS = new Set<HatchPatternName>([
   'ZIGZAG',
   'GRASS',
 ]);
-
-function extractDwgDimPostSuffix(raw?: string): string {
-  if (!raw) return '';
-  const trimmed = decodeAutoCadText(raw).trim();
-  if (!trimmed || trimmed === '.') return '';
-  const idx = trimmed.indexOf('<>');
-  if (idx >= 0) return trimmed.slice(idx + 2).trim();
-  return trimmed;
-}
 
 /**
  * Per-dimension `DSTYLE` overrides from libredwg XDATA, read the same way as DXF. libredwg can mis-decode the
@@ -2555,15 +2546,9 @@ function convertDwgDatabase(
     if (blkName.includes('DOT')) ds.tickStyle = 'dot';
     else if (blkName.includes('TICK') || blkName.includes('OBLIQUE')) ds.tickStyle = 'archtick';
     const rawPost = typeof rawDs.DIMPOST === 'string' ? decodeAutoCadText(rawDs.DIMPOST) : '';
-    if (rawPost.trim() && rawPost.trim() !== '.') {
-      if (/^<> \S/.test(rawPost)) ds.unitSuffix = rawPost.slice(3).trim();
-      else ds.dimPost = rawPost;
-    }
+    applyParsedDimPost(ds, rawPost);
     const rawAlt = typeof rawDs.DIMAPOST === 'string' ? decodeAutoCadText(rawDs.DIMAPOST) : '';
-    if (rawAlt.trim() && rawAlt.trim() !== '.') {
-      if (!rawAlt.includes('[]') && /^(?:<>)? \S/.test(rawAlt)) ds.altSuffix = extractDwgDimPostSuffix(rawDs.DIMAPOST);
-      else ds.altPost = rawAlt;
-    }
+    applyParsedDimAltPost(ds, rawAlt);
     if (rawDs.DIMLIM === 1) {
       ds.toleranceMode = 'limits';
     } else if (rawDs.DIMTOL === 1) {
@@ -2625,10 +2610,8 @@ function convertDwgDatabase(
     const hBlk = String(hdr?.DIMBLK ?? '').toUpperCase();
     if (hBlk.includes('DOT')) doc.dimStyle.tickStyle = 'dot';
     else if (hBlk.includes('TICK') || hBlk.includes('OBLIQUE')) doc.dimStyle.tickStyle = 'archtick';
-    const hSuf = extractDwgDimPostSuffix(hdr?.DIMPOST);
-    if (hSuf) doc.dimStyle.unitSuffix = hSuf;
-    const hAltSuf = extractDwgDimPostSuffix(hdr?.DIMAPOST);
-    if (hAltSuf) doc.dimStyle.altSuffix = hAltSuf;
+    if (typeof hdr?.DIMPOST === 'string') applyParsedDimPost(doc.dimStyle, decodeAutoCadText(hdr.DIMPOST));
+    if (typeof hdr?.DIMAPOST === 'string') applyParsedDimAltPost(doc.dimStyle, decodeAutoCadText(hdr.DIMAPOST));
     if (hdr?.DIMLIM === 1) {
       doc.dimStyle.toleranceMode = 'limits';
     } else if (hdr?.DIMTOL === 1) {

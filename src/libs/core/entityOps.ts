@@ -2518,6 +2518,56 @@ function formatDimensionTolerances(
     withDimDecimalSeparator(preservesTolerance(value, digits) ? value.toFixed(digits) : value.toExponential(), sep));
 }
 
+/**
+ * Normalize a decoded DXF/DWG `DIMPOST` string onto a `DimStyle` (or header patch):
+ * plain `"<> <suffix>"` becomes `unitSuffix`; prefixes, bare suffixes and multi-space forms stay verbatim in `dimPost`.
+ */
+export function applyParsedDimPost(target: Partial<DimStyle>, decodedRaw: string, clearOpposite = false): void {
+  const trimmed = decodedRaw.trim();
+  if (!trimmed || trimmed === '.') return;
+  if (/^<> \S(?:.*\S)?$/.test(decodedRaw)) {
+    target.unitSuffix = decodedRaw.slice(3);
+    if (clearOpposite) target.dimPost = undefined;
+    else delete target.dimPost;
+  } else {
+    target.dimPost = decodedRaw;
+    target.unitSuffix = '';
+  }
+}
+
+/**
+ * Normalize a decoded DXF/DWG `DIMAPOST` string onto a `DimStyle` (or header patch):
+ * - `"[]"` forms (including prefix + suffix like `"ALT [] in"`) stay verbatim in `altPost`.
+ * - Legacy Desk2D beta.30–beta.38 `"<> <spaces><suffix>"` forms (written when `altSuffix` had or lacked a leading space)
+ *   are cleaned to `altSuffix` so they show `[4.000 in]` without stray `<>`.
+ * - Single-space suffix `" <suffix>"` becomes `altSuffix`; all other forms (bare suffix, multi-space suffix) stay in `altPost`.
+ */
+export function applyParsedDimAltPost(target: Partial<DimStyle>, decodedRaw: string, clearOpposite = false): void {
+  const trimmed = decodedRaw.trim();
+  if (!trimmed || trimmed === '.') return;
+  if (!decodedRaw.includes('[]') && /^<>\s+\S/.test(decodedRaw)) {
+    target.altSuffix = decodedRaw.slice(2).trim();
+    if (clearOpposite) target.altPost = undefined;
+    else delete target.altPost;
+  } else if (!decodedRaw.includes('[]') && /^ \S(?:.*\S)?$/.test(decodedRaw)) {
+    target.altSuffix = decodedRaw.slice(1);
+    if (clearOpposite) target.altPost = undefined;
+    else delete target.altPost;
+  } else {
+    target.altPost = decodedRaw;
+    if (clearOpposite) target.altSuffix = undefined;
+    else delete target.altSuffix;
+  }
+}
+
+/** Clean a legacy Desk2D `"<>  in"` `DIMAPOST` per-dimension override to `" in"`, leaving valid `[]` / AutoCAD forms untouched. */
+export function normalizeLegacyAltPostOverride(decodedRaw: string): string {
+  if (!decodedRaw.includes('[]') && /^<>\s+\S/.test(decodedRaw)) {
+    return ` ${decodedRaw.slice(2).trim()}`;
+  }
+  return decodedRaw;
+}
+
 function splitDimPost(dimPost: string): { prefix: string; suffix: string } {
   if (!dimPost) return { prefix: '', suffix: '' };
   const idx = dimPost.indexOf('<>');
@@ -2664,8 +2714,10 @@ function formatDimMeasurement(val: number, ds: DimStyle, dim: DimensionEntity, p
     const altNum = withDimDecimalSeparator((scaled * factor).toFixed(altPrec), ds.decimalSeparator);
     let altBody: string;
     if (ds.altPost !== undefined) {
+      const idx = ds.altPost.indexOf('[]');
       if (!ds.altPost) altBody = altNum;
-      else if (ds.altPost.includes('[]')) altBody = ds.altPost.replace('[]', altNum);
+      else if (idx >= 0) altBody = `${ds.altPost.slice(0, idx)}${altNum}${ds.altPost.slice(idx + 2)}`;
+      else if (/^<>\s+\S/.test(ds.altPost)) altBody = `${altNum} ${ds.altPost.slice(2).trim()}`;
       else altBody = `${altNum}${ds.altPost}`;
     } else {
       const altSuffix = ds.altSuffix ? ` ${ds.altSuffix}` : '';
@@ -2687,12 +2739,12 @@ function applyAngZeroSuppression(s: string, prec: number, azin: number): string 
   return out;
 }
 
-function formatSingleAngleValue(deg: number, ds: DimStyle, prec: number): string {
+function formatDisplayedAngleValue(displayVal: number, ds: DimStyle, prec: number): string {
   const aunit = ds.angularUnitFormat ?? 0;
   const azin = ds.angularZeroSuppression ?? 0;
   if (aunit === 1) {
-    const sign = deg < 0 ? '-' : '';
-    const absDeg = Math.abs(deg);
+    const sign = displayVal < 0 ? '-' : '';
+    const absDeg = Math.abs(displayVal);
     if (prec <= 0) return `${sign}${Math.round(absDeg + 1e-7)}°`;
     if (prec <= 2) {
       const totalMin = Math.round(absDeg * 60 + 1e-6);
@@ -2719,15 +2771,8 @@ function formatSingleAngleValue(deg: number, ds: DimStyle, prec: number): string
     const secStr = applyAngZeroSuppression(sec.toFixed(secDec), secDec, azin & 2);
     return `${sign}${d}°${m}'${secStr}"`;
   }
-  if (aunit === 2) {
-    const g = deg * (10 / 9);
-    return `${withDimDecimalSeparator(applyAngZeroSuppression(g.toFixed(prec), prec, azin), ds.decimalSeparator)}g`;
-  }
-  if (aunit === 3) {
-    const r = deg / RAD2DEG;
-    return `${withDimDecimalSeparator(applyAngZeroSuppression(r.toFixed(prec), prec, azin), ds.decimalSeparator)}r`;
-  }
-  return `${withDimDecimalSeparator(applyAngZeroSuppression(deg.toFixed(prec), prec, azin), ds.decimalSeparator)}°`;
+  const unitTag = aunit === 2 ? 'g' : aunit === 3 ? 'r' : '°';
+  return `${withDimDecimalSeparator(applyAngZeroSuppression(displayVal.toFixed(prec), prec, azin), ds.decimalSeparator)}${unitTag}`;
 }
 
 function formatAngularMeasurement(deg: number, ds: DimStyle): string {
@@ -2738,22 +2783,20 @@ function formatAngularMeasurement(deg: number, ds: DimStyle): string {
       : ds.angularPrecision < 0
         ? Math.max(0, Math.min(8, ds.precision))
         : Math.max(0, Math.min(8, Math.round(ds.angularPrecision)));
-  let main = formatSingleAngleValue(deg, ds, adec);
+  // Facit (AutoCAD LT 2027): angular DIMTP/DIMTM are in the displayed angular unit (degrees for deg/DMS, gon for gon,
+  // radians for rad) and all three tolerance modes use DIMADEC and DIMAZIN (never DIMTDEC or DIMTZIN).
+  const displayVal = aunit === 2 ? deg * (10 / 9) : aunit === 3 ? deg / RAD2DEG : deg;
+  let main = formatDisplayedAngleValue(displayVal, ds, adec);
   const rawUp = ds.toleranceUpper ?? 0;
   const rawLo = ds.toleranceLower ?? 0;
-  const tdec = ds.tolerancePrecision !== undefined ? Math.max(0, Math.min(8, Math.round(ds.tolerancePrecision))) : adec;
-  const unitTag = aunit === 2 ? 'g' : aunit === 3 ? 'r' : '°';
   if (ds.toleranceMode === 'symmetrical' && ds.toleranceUpper != null) {
-    if (aunit === 1) {
-      main += ` ±${formatSingleAngleValue(Math.abs(rawUp), ds, tdec)}`;
-    } else {
-      const [bound] = formatDimensionTolerances(adec, [Math.abs(rawUp)], ds.decimalSeparator, ds.tolerancePrecision);
-      main += ` ±${bound}${unitTag}`;
-    }
+    main += ` ±${formatDisplayedAngleValue(Math.abs(rawUp), ds, adec)}`;
   } else if (ds.toleranceMode === 'deviation' && (ds.toleranceUpper != null || ds.toleranceLower != null)) {
-    main += ` ${formatDeviationPair(rawUp, rawLo, adec, ds.decimalSeparator, ds.tolerancePrecision, unitTag)}`;
+    const upSign = rawUp > 1e-12 ? '+' : rawUp < -1e-12 ? '-' : '';
+    const loSign = rawLo > 1e-12 ? '-' : rawLo < -1e-12 ? '+' : '';
+    main += ` ${upSign}${formatDisplayedAngleValue(Math.abs(rawUp), ds, adec)}/${loSign}${formatDisplayedAngleValue(Math.abs(rawLo), ds, adec)}`;
   } else if (ds.toleranceMode === 'limits' && (ds.toleranceUpper != null || ds.toleranceLower != null)) {
-    main = `${formatSingleAngleValue(deg + rawUp, ds, tdec)}/${formatSingleAngleValue(deg - rawLo, ds, tdec)}`;
+    main = `${formatDisplayedAngleValue(displayVal + rawUp, ds, adec)}/${formatDisplayedAngleValue(displayVal - rawLo, ds, adec)}`;
   }
   if (ds.dimPost !== undefined) {
     const post = splitDimPost(ds.dimPost);

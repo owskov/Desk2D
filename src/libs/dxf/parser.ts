@@ -43,8 +43,11 @@ function createDxfExpansionBudget(): DxfExpansionBudget {
 import {
   aciToHex,
   ALL_LINETYPES,
+  applyParsedDimAltPost,
+  applyParsedDimPost,
   decodeRegionCurvesXdata,
   mirrorRegionCurves,
+  normalizeLegacyAltPostOverride,
   BlockDefinition,
   InsertEntity,
   CadDocument,
@@ -1191,17 +1194,6 @@ export function adjustMTextAnchorToTopLeft(
   };
 }
 
-function extractDxfDimPostSuffix(raw: string): string {
-  const trimmed = decodeAutoCadText(raw).trim();
-  if (!trimmed || trimmed === '.') return '';
-  const idx = trimmed.indexOf('<>');
-  if (idx >= 0) {
-    // Only take suffix AFTER `<>` so prefixes like `Ø<>` are never duplicated as trailing suffixes!
-    return trimmed.slice(idx + 2).trim();
-  }
-  return trimmed;
-}
-
 /** Numeric/boolean DimStyle fields a DSTYLE entry can override (DIMDSEP, DIMTOL/DIMLIM, DIMPOST/DIMAPOST are read on their own). */
 type NumericDimOverride = Exclude<keyof DimStyleOverrides, 'decimalSeparator' | 'toleranceMode' | 'dimPost' | 'altPost'>;
 
@@ -1324,7 +1316,8 @@ export function parseDxfDimensionDstyle(pairs: readonly DxfPair[]): Pick<Dimensi
     }
     if ((dimvar === 3 || dimvar === 4) && next.code === 1000) {
       const decoded = decodeAutoCadText(next.value);
-      const norm = decoded.trim() === '.' ? '' : decoded;
+      const baseNorm = decoded.trim() === '.' ? '' : decoded;
+      const norm = dimvar === 4 ? normalizeLegacyAltPostOverride(baseNorm) : baseNorm;
       (out.styleOverrides ??= {})[dimvar === 3 ? 'dimPost' : 'altPost'] = norm;
       continue;
     }
@@ -3919,8 +3912,7 @@ function* parseDxfCore(
             if (blk.includes('DOT')) headerDimPatch.tickStyle = 'dot';
             else if (blk.includes('TICK') || blk.includes('OBLIQUE')) headerDimPatch.tickStyle = 'archtick';
           } else if (varName === '$DIMPOST') {
-            const suf = extractDxfDimPostSuffix(valStr);
-            if (suf) headerDimPatch.unitSuffix = suf;
+            applyParsedDimPost(headerDimPatch, decodeAutoCadText(valStr), true);
           } else if (varName === '$DIMTOL') {
             headerDimTol = parseInt(valStr, 10) || 0;
           } else if (varName === '$DIMLIM') {
@@ -3937,8 +3929,7 @@ function* parseDxfCore(
             const v = parseFloat(valStr);
             if (v > 0) headerDimPatch.altScale = v;
           } else if (varName === '$DIMAPOST') {
-            const suf = extractDxfDimPostSuffix(valStr);
-            if (suf) headerDimPatch.altSuffix = suf;
+            applyParsedDimAltPost(headerDimPatch, decodeAutoCadText(valStr), true);
           } else if (varName === '$DIMTDEC') {
             const v = parseInt(valStr, 10);
             if (Number.isFinite(v) && v >= 0 && v <= 8) headerDimPatch.tolerancePrecision = v;
@@ -4074,19 +4065,9 @@ function* parseDxfCore(
               const p = secPairs[k++];
               if (p.code === 2) dsName = decodeDxfSymbolName(p.value.trim());
               else if (p.code === 3) {
-                const rawPost = decodeAutoCadText(p.value);
-                const trimmedPost = rawPost.trim();
-                if (trimmedPost && trimmedPost !== '.') {
-                  if (/^<> \S/.test(rawPost)) ds.unitSuffix = rawPost.slice(3).trim();
-                  else ds.dimPost = rawPost;
-                }
+                applyParsedDimPost(ds, decodeAutoCadText(p.value));
               } else if (p.code === 4) {
-                const rawAlt = decodeAutoCadText(p.value);
-                const trimmedAlt = rawAlt.trim();
-                if (trimmedAlt && trimmedAlt !== '.') {
-                  if (!rawAlt.includes('[]') && /^(?:<>)? \S/.test(rawAlt)) ds.altSuffix = extractDxfDimPostSuffix(p.value);
-                  else ds.altPost = rawAlt;
-                }
+                applyParsedDimAltPost(ds, decodeAutoCadText(p.value));
               } else if (p.code === 5) {
                 const blk = p.value.toUpperCase();
                 if (blk.includes('DOT')) ds.tickStyle = 'dot';
@@ -4754,6 +4735,9 @@ function* parseDxfCore(
   // DIMDSEP the active style's own record carries (absent in DXF = '.'), before the header value is applied.
   const activeRecordSep = baseActive === defaultUnitDim ? headerDimPatch.decimalSeparator : baseActive.decimalSeparator;
   doc.dimStyle = { ...baseActive, ...headerDimPatch };
+  if (doc.dimStyle.dimPost === undefined) delete doc.dimStyle.dimPost;
+  if (doc.dimStyle.altPost === undefined) delete doc.dimStyle.altPost;
+  if (doc.dimStyle.altSuffix === undefined) delete doc.dimStyle.altSuffix;
   if (doc.dimStyle.decimalSeparator === '.') delete doc.dimStyle.decimalSeparator;
   putTableRecord(dimStylesMap, { ...doc.dimStyle, name: doc.dimStyle.name || defaultUnitDim.name });
   doc.dimStyle = getTableRecord(dimStylesMap, doc.dimStyle.name || defaultUnitDim.name) ?? doc.dimStyle;
