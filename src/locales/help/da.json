@@ -994,6 +994,7 @@
       "steps": [
         "Åbn Eksport -> 2D Nesting (eller skriv NEST / NESTING i Kommandolinjen).",
         "Brug geometri fra den aktuelle tegning eller importér flere .dxf-, .dwg-, .svg- eller .f2d-emnefiler i én batch direkte i Nesting-studiet.",
+        "Markér yderkonturen for at få huller, gravering, bukkelinjer og tekst med efter lagvalgene. Et emne i en udskæring tæller som et selvstændigt emne.",
         "Redigér antal, tilladte rotationer, låsning af åreretning, prioritet samt plademål og margener i den Excel-lignende emnetabel. Et emne med fast åreretning (Egenskaber › Skæreliste-emne, eller Fast åreretning i Æskegeneratoren) lægges med åreretningen parallelt med pladens: et 0°-emne drejes 0° eller 180°, et 90°-emne 90° eller 270°. Vælg Pladens åreretning langs X (standard) eller langs Y; vinduet viser, hvor mange emner der har fast åreretning. Et emne, der ikke kan ligge sådan, udelades med grunden, og din egen drejning på en række gælder stadig, med en synlig advarsel. Plader med deres egen tykkelse, fx en kasse i 6 mm og en i 3 mm, nestes på hver sine plader, og hver emnerække viser tykkelsen.",
         "Kør baggrunds-nesting i sand form (indvendige bolthuller holdes låst til deres emne), og brug derefter Eksportér plade-DXF pr. plade eller klik Overfør til tegning.",
         "NEST bruger de oprindelige konturer, også når du kun vælger fræserbaner. Kør KERFCOMP på de pakkede emner før GCODEOUT.",

@@ -326,6 +326,7 @@ function remapNestByLayer(
     if (hit) {
       hit.texts += item.texts;
       hit.lines += item.lines;
+      if (item.circles) hit.circles = (hit.circles ?? 0) + item.circles;
       hit.other += item.other;
     } else {
       order.push(k);

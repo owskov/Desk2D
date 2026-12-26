@@ -9833,6 +9833,8 @@
   "nestFiles::engraving texts: {count}": "Gravurtexte: {count}",
   "nestFiles::open lines (bend lines): {count}": "offene Linien (Biegelinien): {count}",
   "nestFiles::texts on layer {layer}: {count}": "Texte auf Layer {layer}: {count}",
+  "nestFiles::circles on layer {layer}: {count}": "Kreise auf Layer {layer}: {count}",
+  "Holes selected without their part are left out. Select the outer outline or use Whole Drawing.": "Ohne Bauteil ausgewählte Löcher werden ausgelassen. Wählen Sie die Außenkontur oder die gesamte Zeichnung.",
   "nestFiles::lines on layer {layer}: {count}": "Linien auf Layer {layer}: {count}",
   "nestFiles::dimensions and other notes on layer {layer}: {count}": "Bemaßungen und andere Notizen auf Layer {layer}: {count}",
   "nestFiles::marking on layer {layer}: {count}": "Markierung auf Layer {layer}: {count}",

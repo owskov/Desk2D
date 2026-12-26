@@ -105,6 +105,7 @@ export function marksOnParts(doc: CadDocument, parts: readonly ExtractedNestPart
       m.byLayer.push(row);
     }
     row[kind]++;
+    if (e.type === 'circle') row.circles = (row.circles ?? 0) + 1;
     out.set(best.id, m);
   }
   return out;
@@ -120,6 +121,7 @@ export function addLeftOutLayers(into: NestLeftOutLayer[], rows: readonly NestLe
     }
     row.texts += r.texts * times;
     row.lines += r.lines * times;
+    if (r.circles) row.circles = (row.circles ?? 0) + r.circles * times;
     row.other += (r.other ?? 0) * times;
   }
   return into;

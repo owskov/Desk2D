@@ -66,7 +66,9 @@ export function nestLeftOutList(left: NestLeftOut, lang: AppLanguage): string {
   if (left.byLayer) {
     for (const l of left.byLayer) {
       if (l.texts > 0) items.push(f('texts on layer {layer}: {count}', { layer: l.layer, count: l.texts }, lang));
-      if (l.lines > 0) items.push(f('lines on layer {layer}: {count}', { layer: l.layer, count: l.lines }, lang));
+      const lines = l.lines - (l.circles ?? 0);
+      if (l.circles) items.push(f('circles on layer {layer}: {count}', { layer: l.layer, count: l.circles }, lang));
+      if (lines > 0) items.push(f('lines on layer {layer}: {count}', { layer: l.layer, count: lines }, lang));
       if (l.other > 0) items.push(f('dimensions and other notes on layer {layer}: {count}', { layer: l.layer, count: l.other }, lang));
     }
     return items.join(', ');

@@ -50,6 +50,7 @@ import {
   NEST_PART_ROTATION_OPTIONS,
   NEST_ROTATION_PRESETS,
   grainRotationsDeg,
+  nestDrawingScope,
   nestPartGrainDeg,
   nestPartKerf,
   nestPartThickness,
@@ -110,8 +111,8 @@ import { formatUi } from '../libs/core/i18n';
 import { useUiI18n } from './UiLanguageContext';
 import { withoutNestRun, type NestAgainRequest } from '../libs/cam/nestAgain';
 import { nestSourceIdsOf, planPriorNests, stampNestRun, withoutPriorNests, type PriorNest } from '../libs/cam/nestReplace';
-import { isKerfToolpath, nestSourceIds, withoutSourcesAndKerf } from '../libs/cam/kerfSources';
-import { camNestAgainNoteText, camSheetSafetyBlockedText, camUseDrawingCoordsButtonText, camUsedDrawingCoordsText } from './camStudioText';
+import { isKerfToolpath, withoutSourcesAndKerf } from '../libs/cam/kerfSources';
+import { camAddedHolesText, camNestAgainNoteText, camSheetSafetyBlockedText, camUseDrawingCoordsButtonText, camUsedDrawingCoordsText } from './camStudioText';
 
 export interface NestingOpenTabOption {
   id: string;
@@ -567,16 +568,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const [excludeNonCutting, setExcludeNonCutting] = usePanelState(true);
 
   const includeBaseDoc = effectiveScope !== 'files-only';
-  const baseEntityIds = useMemo(() => {
-    if (!includeBaseDoc) return [];
-    if (effectiveScope === 'selection' && selectedPartIds.length > 0) {
-      return remnantEntityIds ? nestSourceIds(doc, selectedPartIds, remnantEntityIds) : selectedPartIds;
-    }
-    return doc.entities
-      .filter((e) => !isKerfToolpath(e) && !(e.type === 'polyline' && e.nestedOutput) && !e.nestCopy && !remnantEntityIds?.has(e.id))
-      .map((e) => e.id);
-  }, [doc, effectiveScope, includeBaseDoc, remnantEntityIds, selectedPartIds]);
-
   // Check before cutting (nesting-rodet-fil-01). bridgeTol: chaining tolerance chosen with "Close gaps up to …".
   const defaultChainTol = useMemo(() => 0.05 / (NEST_UNIT_TO_MM[doc.settings.units] ?? 1), [doc.settings.units]);
   const [bridgeTol, setBridgeTol] = usePanelState<number | null>(restored?.bridgeTol ?? null);
@@ -625,7 +616,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
   // A title block or drawing frame is never a part without a word: a sure one is left out (it can be nested with one
   // click), an unsure one stays with a warning. Leaving a frame out can free the parts it held, so look again.
-  const { composite, suspects } = useMemo(() => {
+  const { composite, suspects, skippedHoles, addedHoles } = useMemo(() => {
     const opts = {
       groupHoles,
       attachMarkings: true,
@@ -636,7 +627,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       layerChoices,
       undecidedLayers: 'mark' as const,
     };
-    let ids = baseEntityIds;
+    const selection = effectiveScope === 'selection' ? selectedPartIds : null;
+    const source = includeBaseDoc ? nestDrawingScope(doc, selection, remnantEntityIds, opts) : null;
+    let ids = source?.ids ?? [];
     let comp = buildCompositeNestDocument(doc, ids, includeBaseDoc, externalSources, opts);
     const found: NestNonPartSuspect[] = [];
     const seen = new Set<string>();
@@ -653,8 +646,17 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       ids = ids.filter((id) => !drop.has(id));
       comp = buildCompositeNestDocument(doc, ids, includeBaseDoc, externalSources, opts);
     }
-    return { composite: comp, suspects: found };
-  }, [doc, baseEntityIds, includeBaseDoc, externalSources, groupHoles, autoChain, bridgeTol, resolveBlocks, excludeNonCutting, suspectState, layerChoices]);
+    let addedHoles = 0;
+    if (selection && source) {
+      for (const part of comp.parts) {
+        if (comp.partMetaById.get(part.id)?.sourceKind !== 'drawing') continue;
+        for (const hole of part.holes) {
+          if (!hole.sourceEntityIds.some(id => source.picked.has(id))) addedHoles++;
+        }
+      }
+    }
+    return { composite: comp, suspects: found, skippedHoles: source?.skippedHoles, addedHoles };
+  }, [doc, selectedPartIds, remnantEntityIds, effectiveScope, includeBaseDoc, externalSources, groupHoles, autoChain, bridgeTol, resolveBlocks, excludeNonCutting, suspectState, layerChoices]);
   // A sure title block inside a block that also holds real parts cannot be left out by id: its row starts unticked.
   const defaultOffParts = useMemo(
     () => new Set(suspects.filter((x) => x.outerIds.length === 0 && suspectState(x) === 'left-out').map((x) => x.partId)),
@@ -3635,6 +3637,14 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 </div>
               );
             })()}
+            {(addedHoles > 0 || skippedHoles) && (
+              <div className="nest-parts-changed-banner" data-testid="nest-selection-info" role="status">
+                <span>
+                  {addedHoles > 0 && camAddedHolesText(addedHoles, lang)}
+                  {skippedHoles && __tr('Holes selected without their part are left out. Select the outer outline or use Whole Drawing.')}
+                </span>
+              </div>
+            )}
             {displayDoubtfulLayers.length > 0 && (
               <NestLayerQuestions
                 layers={displayDoubtfulLayers}
