@@ -104,6 +104,12 @@ export default {
         assert.equal((await dims()).filter((d) => d.dimScale !== undefined).length, 0, 'One Undo removes all three');
         await page.getByTestId('plot-dim-fix-btn').click();
         await page.getByTestId('plot-dim-fixed').waitFor({ state: 'visible', timeout: 4000 });
+        // The confirmation and its Undo stay with sheet 2: picking sheet 1 as print source does not show them there.
+        const flangeId = (await getActiveDoc(page)).layouts.find((l) => l.name === 'Flange A4 1-1').id;
+        await page.getByTestId(`plot-source-${flangeId}`).click();
+        await page.waitForTimeout(300);
+        assert.equal(await page.getByTestId('plot-dim-fixed').count(), 0, 'No fix confirmation on sheet 1, where nothing changed');
+        assert.equal(await page.getByTestId('plot-dim-undo-btn').count(), 0, 'No Undo for sheet 2 on sheet 1');
         await closeModal();
         // Sheet 1 is untouched: its Plot shows no dimension warning.
         await toSheet('Flange A4 1-1');
@@ -148,6 +154,19 @@ export default {
         assert.equal(await page.getByTestId('sheets-publish-dim-item').filter({ visible: true }).count(), 6, 'All six after opening');
         await closeModal();
         return 'Publish: "on 6 of 6 sheets", 3 lines + "+3 more sheets"; Plot named the 5 other sheets before the click';
+      });
+
+      await recordStep('Sheets', 'Plot › Edit viewports… › viewport 1 to 1:50', 'The sheet card shows the scale that prints (1:50)', async () => {
+        await openPlot();
+        await page.getByTestId('plot-edit-viewports').click();
+        await page.getByTestId('sheets-overview-grid').waitFor({ state: 'visible', timeout: 4000 });
+        const lock = page.locator('label', { hasText: /^\s*Lock\s*$/ }).first().locator('input[type="checkbox"]');
+        if (await lock.isChecked()) await lock.uncheck();
+        await page.getByLabel('Viewport 1 scale').selectOption('50');
+        const pills = await page.locator('.sheet-overview-card.active [data-testid="sheet-overview-scale"]').allInnerTexts();
+        assert.deepEqual(pills, ['1:50'], `Sheet card scale: ${pills.join(', ')}`);
+        await closeModal();
+        return `sheet card shows ${pills.join(', ')}`;
       });
 
       await recordStep('Plot', 'Plot banner at 1280 px in Danish and German', 'Nothing cut off', async () => {

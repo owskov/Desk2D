@@ -1199,7 +1199,7 @@ const PlotModal: React.FC<{
   // Loose ends or double paths in a drawing that is not plain cut work: one neutral line, never the green tick (K4).
   const precheckQuiet = useMemo(() => plotPrecheckQuietLaser(precheckAll, doc), [precheckAll, doc]);
   const fromModelSpace = sourceId === MODEL_PLOT_SOURCE_ID;
-  const [dimFixed, setDimFixed] = usePanelState<{ kind: 'scale'; factor: number } | { kind: 'arrows' } | { kind: 'sheetOnly'; factor: string; count: number } | null>(null);
+  const [dimFixed, setDimFixed] = usePanelState<({ kind: 'scale'; factor: number } | { kind: 'arrows' } | { kind: 'sheetOnly'; factor: string; count: number }) & { at: PlotSourceId } | null>(null);
   const [viewportFixedPrev, setViewportFixedPrev] = usePanelState<LayoutConfig | null>(null);
   const fmtMm = (mm: number) =>
     new Intl.NumberFormat(uiLang, { maximumFractionDigits: mm < 1 ? 2 : 1 }).format(mm);
@@ -1370,7 +1370,7 @@ const PlotModal: React.FC<{
                 onClick={() => {
                   if (plan.fixKind === 'arrows') {
                     apply(plan.patch, trFmt('PLOT: Dimension arrows enlarged for {scale}. Undo restores them.', { scale: scaleStr }));
-                    setDimFixed({ kind: 'arrows' });
+                    setDimFixed({ kind: 'arrows', at: sourceId });
                   } else if (factor !== null) {
                     apply(
                       plan.patch,
@@ -1378,7 +1378,7 @@ const PlotModal: React.FC<{
                         ? trFmt('PLOT: Dimension scale set to {factor} so dimensions print legibly on all sheets. Undo restores it.', { factor })
                         : trFmt('PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.', { factor, scale: scaleStr }),
                     );
-                    setDimFixed({ kind: 'scale', factor });
+                    setDimFixed({ kind: 'scale', factor, at: sourceId });
                   }
                 }}
               >
@@ -1410,7 +1410,10 @@ const PlotModal: React.FC<{
         {plan.shared.count > 0 && (
           <span className="plot-dim-shared" data-testid="plot-dim-shared">
             {plan.kind === 'blocked'
-              ? trFmt('The illegible dimensions are also shown on {sheets}, so nothing is changed here.', { sheets: sheetList(plan.shared.sheets) })
+              ? `${trFmt('The same dimensions are also printed on {sheets}, so nothing is changed here.', { sheets: sheetList(plan.shared.sheets) })} ${trFmt(
+                  'To make them readable on this sheet, change its viewport scale ({button}) or add dimensions on the sheet itself.',
+                  { button: `»${tr('Edit viewports…')}«` },
+                )}`
               : trFmt(plan.shared.count === 1 ? '1 dimension also shown on {sheets} stays unchanged.' : '{count} dimensions also shown on {sheets} stay unchanged.', {
                   count: plan.shared.count,
                   sheets: sheetList(plan.shared.sheets),
@@ -1444,7 +1447,7 @@ const PlotModal: React.FC<{
                     count: plan.count,
                   }),
                 );
-                setDimFixed({ kind: 'sheetOnly', factor: factorText, count: plan.count });
+                setDimFixed({ kind: 'sheetOnly', factor: factorText, count: plan.count, at: sourceId });
               }}
             >
               {trFmt(plan.count === 1 ? 'Only the 1 dimension on this sheet: dimension scale {factor}' : 'Only the {count} dimensions on this sheet: dimension scale {factor}', {
@@ -1816,7 +1819,8 @@ const PlotModal: React.FC<{
               </span>
             </div>
           )}
-          {dimFixed !== null && (!dimCheck || dimFixed.kind === 'sheetOnly') && (
+          {/* The confirmation and its Undo belong to the sheet the fix was made on, not to the next sheet picked. */}
+          {dimFixed !== null && dimFixed.at === sourceId && (!dimCheck || dimFixed.kind === 'sheetOnly') && (
             <div className="plot-precheck-chip is-clean plot-dim-fixed span-2" data-testid="plot-dim-fixed" role="status">
               <span>
                 {dimFixed.kind === 'arrows'

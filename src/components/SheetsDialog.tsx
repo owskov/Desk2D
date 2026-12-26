@@ -659,7 +659,10 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                     <div className="sheet-overview-pills">
                       <span className="sheet-meta-pill">{l.paperSize}</span>
                       <span className="sheet-meta-pill">{isLandscape ? t('Landscape', 'Liggende') : t('Portrait', 'Stående')}</span>
-                      {l.scale > 0 && <span className="sheet-meta-pill">1:{l.scale}</span>}
+                      {/* With viewports, each viewport's own scale is what prints (as in Plot); the page scale only without. */}
+                      {(vps.length > 0 ? [...new Set(vps.map((v) => v.scale).filter((s) => s > 0))] : l.scale > 0 ? [l.scale] : []).map((s) => (
+                        <span key={s} className="sheet-meta-pill" data-testid="sheet-overview-scale">1:{s}</span>
+                      ))}
                     </div>
                   </div>
                 </button>
@@ -1080,7 +1083,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                     <ul style={{ margin: '2px 0', paddingLeft: 18 }}>{publishDims.slice(PUBLISH_DIM_LINES).map((c) => publishDimLine(c))}</ul>
                   </details>
                 )}
-                <span>{tr('The PDF can still be saved. Plot shows the fix for each sheet.')}</span>
+                <span>{tr('The PDF can still be saved. Plot shows what can be fixed on each sheet.')}</span>
               </div>
             )}
             {publishPrintsNothing && (
