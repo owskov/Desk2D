@@ -724,6 +724,13 @@
                     "vertical"
                   ]
                 },
+                "ordinateAxis": {
+                  "type": "string",
+                  "enum": [
+                    "x",
+                    "y"
+                  ]
+                },
                 "textOverride": {
                   "type": "string"
                 },

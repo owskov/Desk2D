@@ -402,6 +402,7 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
               },
               textPos: POINT_SCHEMA,
               linearDir: { type: 'string', enum: ['auto', 'horizontal', 'vertical'] },
+              ordinateAxis: { type: 'string', enum: ['x', 'y'] },
               textOverride: { type: 'string' },
               loops: {
                 type: 'array',

@@ -429,6 +429,8 @@ export interface NestCopyTag {
    * each sheet's file at its corner also without a sheet frame (remnants, frames switched off).
    */
   sheetBox?: { x: number; y: number; w: number; h: number };
+  /** Existing stock boundary and cut-outs used by this remnant nest. Never cut them again. */
+  remnantIds?: readonly string[];
   /**
    * Part only: a marking that travels with the packed part (engraving, bend line, its text) on its own layer. It is
    * never cut: CNC / CAM Studio, G-code and the cut-path check leave it out (nesting-bukkelinjer-02).
@@ -673,6 +675,8 @@ export interface HatchEntity extends BaseEntity {
   solidOpacity?: number;
   /** Associative boundary source entity IDs (null/empty entries preserve loop index alignment for unmatched loops) */
   associativeIds?: (string | null)[];
+  /** Composite boundary source entity ID groups per loop (for loops traced from multiple loose pieces such as half-arcs). */
+  associativeLoopGroups?: (string[] | null)[];
   /** Source loops and their original hole ownership when the displayed loops need clipping. */
   associativeBoundary?: AssociativeFillBoundary;
   /** Exact area of each loop whose points sample arcs (null = the points are the outline). */
@@ -697,6 +701,8 @@ export interface GradientEntity extends BaseEntity {
   opacity?: number;
   /** Associative boundary source entity IDs per loop (null = loop traced from loose segments), shared with HATCH. */
   associativeIds?: (string | null)[];
+  /** Composite boundary source entity ID groups per loop, shared with HATCH. */
+  associativeLoopGroups?: (string[] | null)[];
   associativeBoundary?: AssociativeFillBoundary;
   /** Exact area of each loop whose points sample arcs, shared with HATCH. */
   exactLoops?: (ExactLoopArea | null)[];
@@ -1079,6 +1085,8 @@ export interface LayerSymbologyOverride {
   color?: string;
   linetype?: Exclude<LinetypeName, 'BYLAYER'>;
   lineweight?: number;
+  /** Per-viewport layer transparency override (0..0.9). */
+  transparency?: number;
   visible?: boolean;
   /** xref-lag-i-laglisten-01: an Xref layer frozen in this drawing (`x|A`), or in one viewport. */
   frozen?: boolean;
@@ -1428,6 +1436,8 @@ export interface CadDocument {
   textStyles?: TextStyle[];
   currentTextStyle?: string;
   layerStates?: LayerState[];
+  /** Transient snapshot before LAYISO; follows layer renames/deletes/binds and is restored by LAYUNISO and Undo. Not saved. */
+  preIsolateLayers?: Layer[];
   groups?: Record<string, GroupInfo>;
   constraints?: ParametricConstraint[];
   parameters?: UserParameter[];

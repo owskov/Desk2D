@@ -177,7 +177,7 @@ import {
   dashCommandName,
   Layer,
   LAYER_HANDLE_PREFIX,
-  layerMerge,
+  layerDeleteToZero,
   restoreXrefLayerSnapshot,
   setAllXrefLayers,
   setXrefLayerProps,
@@ -478,6 +478,7 @@ import {
   syncCommandStateWithDoc,
   undoActiveCommand,
 } from './engine/commandRunner';
+import { nextEraseBuffer, restoreErased, type EraseBuffer } from './engine/eraseBuffer';
 import { pointStyleAfterHistoryStep } from './engine/pointStyleCommand';
 import { isAngleInputStep } from './engine/angleInput';
 import { createWireTablePlacementState, resolveInterruptingCommand } from './engine/symbolDomainCommands';
@@ -669,6 +670,7 @@ const RELOAD_ALL_XREFS = '\u0000all-xrefs';
 const IMPORT_BANNER_DELAY_MS = 300;
 
 interface BeditTabSession {
+  historyId: symbol;
   blockName: string;
   savedDoc: CadDocument;
   basePoint: Point2D;
@@ -679,8 +681,7 @@ interface BeditTabSession {
   undoMarks: number[];
   undoControl: UndoControlMode;
   undoAuto: boolean;
-  lastErased: CadEntity[];
-  lastErasedConstraints: ParametricConstraint[];
+  lastErased: EraseBuffer | null;
   dirty: boolean;
 }
 
@@ -720,6 +721,12 @@ function trackSettling(ref: { current: Promise<unknown> | null }, run: Promise<u
   ref.current = tracked;
 }
 
+function withEraseBuffer(tab: DocTabState, lastErased: EraseBuffer | null): DocTabState {
+  return tab.beditSession
+    ? { ...tab, beditSession: { ...tab.beditSession, lastErased } }
+    : { ...tab, lastErased };
+}
+
 interface DocTabState {
   example?: boolean;
   tabId: string;
@@ -754,9 +761,7 @@ interface DocTabState {
   undoAuto: boolean;
   selectedIds: Set<string>;
   beditSession: BeditTabSession | null;
-  lastErased: CadEntity[];
-  lastErasedConstraints: ParametricConstraint[];
-  preIsolateLayers: Layer[] | null;
+  lastErased: EraseBuffer | null;
   compareOverlay: DwgCompareResult | null;
   /** Finished DWG Compare run shown in the non-blocking result panel (overlay = its filtered view). */
   compareSession?: CompareSession | null;
@@ -1083,9 +1088,7 @@ function makeFreshTab(
     undoAuto: true,
     selectedIds: new Set(),
     beditSession: null,
-    lastErased: [],
-    lastErasedConstraints: [],
-    preIsolateLayers: null,
+    lastErased: null,
     compareOverlay: null,
     lispCommands: startup.commands,
     lispEnv: startup.env,
@@ -3651,22 +3654,29 @@ export const App: React.FC = () => {
 
   // Keep the dock's steps while a modal is on top. Persistent workspace tools (Layers, Properties,
   // calculator, parameters and constraints) have no pending command and do not own drawing undo.
-  const undoStack = (currentTab.beditSession ?? currentTab).undoStack;
-  const dockUndo = useMemo(() => {
+  const { undoStack, redoStack } = currentTab.beditSession ?? currentTab;
+  const historyOwner = currentTab.beditSession?.historyId ?? currentTab.tabId;
+  const [, refreshHistory] = useState(0);
+  const openHistory = (name: string) =>
+    new PanelUndo(name, undoStack, redoStack, historyOwner, () => refreshHistory(n => n + 1));
+  // Keep the opening boundary and draft steps mounted, but suspend them on other drawings.
+  const dockHistory = useMemo(() => {
     if (!toolPanel || toolPanel.id === 'calc') return null;
     const name = toolPanel.id === 'array' && toolPanel.tab?.startsWith('edit:') ? 'ARRAYEDIT' : toolPanel.id.toUpperCase();
-    return new PanelUndo(name, undoStack);
-  }, [toolPanel, currentTab.tabId]); // capture the opening stack once, not on every edit
-  const modalUndo = useMemo(() => {
+    return openHistory(name);
+  }, [toolPanel]);
+  const modalHistory = useMemo(() => {
     if (!dialog || ['parameters', 'constraints', 'help', 'feedback', 'update', 'saveAs', 'renameDrawing',
       'batchExport', 'defaultApps', 'units'].includes(dialog)) return null;
-    return new PanelUndo(dialog.toUpperCase(), undoStack);
-  }, [dialog, currentTab.tabId]);
+    return openHistory(dialog.toUpperCase());
+  }, [dialog]);
+  const dockUndo = dockHistory?.forOwner(historyOwner) ?? null;
+  const modalUndo = modalHistory?.forOwner(historyOwner) ?? null;
   const panelUndo = modalUndo ?? dockUndo;
   useLayoutEffect(() => {
-    dockUndo?.sync(undoStack);
-    modalUndo?.sync(undoStack);
-  }, [dockUndo, modalUndo, undoStack]);
+    dockUndo?.sync(undoStack, redoStack);
+    modalUndo?.sync(undoStack, redoStack);
+  }, [dockUndo, modalUndo, undoStack, redoStack]);
 
   const panelTab = useRef(currentTab.tabId);
   useLayoutEffect(() => {
@@ -3828,9 +3838,15 @@ export const App: React.FC = () => {
   const handleRedo = useCallback(
     (onOutcome?: (outcome: 'ok' | 'empty' | 'blocked_trace') => void) => {
       setCommandOutcome(null);
+      if (panelUndo?.redoDraft(redoStack, ids => setSelectedIds(new Set(ids)))) {
+        appendLogs(['REDO']);
+        onOutcome?.('ok');
+        return;
+      }
       let redoOutcome: 'ok' | 'empty' | 'blocked_trace' = 'empty';
       let redoneDoc: CadDocument | undefined;
     mutateTab((tab) => {
+      if (panelUndo && !panelUndo.canRedoDocument((tab.beditSession ?? tab).redoStack)) return tab;
       if (tab.beditSession) {
         if (tab.beditSession.redoStack.length === 0) return tab;
         const next = tab.beditSession.redoStack[tab.beditSession.redoStack.length - 1];
@@ -3959,7 +3975,7 @@ export const App: React.FC = () => {
       }
       onOutcome?.(redoOutcome);
     });
-  }, [mutateTab, appendLogs]);
+  }, [mutateTab, appendLogs, panelUndo, redoStack]);
 
   const setSelectedIds = useCallback(
     (ids: Set<string>) => {
@@ -5881,7 +5897,7 @@ export const App: React.FC = () => {
         if (info.doubled) appendLogs([`${cmd ? `${cmd}: ` : ''}${nestExportWarning(uiLang)}`]);
         return;
       }
-      const sheets = nestSheetsOnlyDoc(live.doc);
+      const sheets = nestSheetsOnlyDoc(live.doc, '_sheets', { forPlot: ext === 'pdf' });
       const written = await run(sheets);
       if (written !== false) appendLogs([nestSheetsExportedLog(typeof written === 'string' ? written : `${sheets.name}.${ext}`, info, uiLang)]);
     },
@@ -6429,8 +6445,11 @@ export const App: React.FC = () => {
       const selected = sources;
       let nestAnswers: NestBatchAnswer<BatchSource>[] = [];
       if (format !== 'f2d-zip') {
-        const resolved = await resolveNestBatchSources(selected, (s, info) =>
-          chooseNestExport(s.tabId, info, selected.length > 1 ? s.sourceFileName ?? s.doc.name : undefined));
+        const resolved = await resolveNestBatchSources(
+          selected,
+          (s, info) => chooseNestExport(s.tabId, info, selected.length > 1 ? s.sourceFileName ?? s.doc.name : undefined),
+          { forPlot: format === 'pdf-merged' || format === 'pdf-zip' },
+        );
         if (!resolved) return true;
         if (!batchSelectionIsCurrent(selected, tabsRef.current)) return false;
         sources = resolved.sources;
@@ -6499,7 +6518,7 @@ export const App: React.FC = () => {
           `${format.startsWith('pdf') ? 'EXPORTALLPDF' : 'BATCHEXPORT'}: Exported ${result.count} ${unitLabel} to "${result.fileName}" (${result.bytes.length} bytes).`,
           ...result.notices.slice(0, 3).map((n) => `${trBi('Batch export notice', 'Bemærkning ved batch-eksport', uiLang)}: ${batchNotice(n.replace(/\.+$/, ''), uiLang)}.`),
           ...nestAnswers.filter((a) => a.choice === 'sheets')
-            .map((a) => nestSheetsExportedLog(`${sanitizeDrawingBaseName(nestSheetsOnlyDoc(a.source.doc).name)}.${batchExt}`, a.info, uiLang)),
+            .map((a) => nestSheetsExportedLog(`${sanitizeDrawingBaseName(a.source.doc.name + '_sheets')}.${batchExt}`, a.info, uiLang)),
           ...nestAnswers.filter((a) => a.choice === 'whole' && a.info.doubled)
             .map((a) => `${a.source.sourceFileName ?? a.source.doc.name} · ${nestExportWarning(uiLang)}`),
         ]);
@@ -6882,11 +6901,8 @@ export const App: React.FC = () => {
 
   const handleOops = useCallback(() => {
     // Isolate BEDIT erase buffer from main Model Space erase buffer so OOPS never leaks block entities into Model!
-    const erasedPool = currentTab.beditSession ? currentTab.beditSession.lastErased : currentTab.lastErased;
-    const erasedConsPool = currentTab.beditSession
-      ? currentTab.beditSession.lastErasedConstraints
-      : currentTab.lastErasedConstraints;
-    if (erasedPool.length === 0) {
+    const buffer = (currentTab.beditSession ?? currentTab).lastErased;
+    if (!buffer) {
       appendLogs([
         currentTab.beditSession
           ? 'OOPS: Nothing recently erased in this Block Editor session.'
@@ -6894,57 +6910,25 @@ export const App: React.FC = () => {
       ]);
       return;
     }
-    const existingIds = new Set(doc.entities.map((e) => e.id));
-    // Preserve original IDs when no collision exists so associative dims/hatches/constraints reconnect!
-    const restore = erasedPool.map((e) => cloneEntity(e, existingIds.has(e.id)));
-    mutateTab((tab) =>
-      tab.beditSession
-        ? { ...tab, beditSession: { ...tab.beditSession, lastErased: [], lastErasedConstraints: [] } }
-        : { ...tab, lastErased: [], lastErasedConstraints: [] },
-    );
-    let restoredConstraintCount = 0;
+    let log = '';
     commitDocChange(
       (d) => {
-        const nextEntities = [...d.entities, ...restore];
-        const allIds = new Set(nextEntities.map((e) => e.id));
-        const existingConIds = new Set((d.constraints ?? []).map((c) => c.id));
-        const eligibleCons = (erasedConsPool ?? []).filter(
-          (c) => !existingConIds.has(c.id) && c.entityIds.every((id) => allIds.has(id)),
-        );
-        if (eligibleCons.length === 0) return { ...d, entities: nextEntities };
-        // Restore constraints individually so one conflicting constraint never drops unrelated valid constraints!
-        let running: CadDocument = { ...d, entities: nextEntities };
-        let restoredCons = 0;
-        for (const c of eligibleCons) {
-          const trialDoc: CadDocument = { ...running, constraints: [...(running.constraints ?? []), c] };
-          const solved = solveConstraintsSafe(trialDoc, { scopeEntityIds: new Set(c.entityIds) });
-          if (!solved.rolledBack) {
-            running = trialDoc;
-            restoredCons++;
-          }
-        }
-        restoredConstraintCount = restoredCons;
-        return running;
+        const restored = restoreErased(d, buffer);
+        log = restored.log;
+        return restored.doc;
       },
       true,
       {
         onOutcome: (applied) => {
-          if (applied) {
-            appendLogs([
-              `OOPS: Restored ${restore.length} erased object(s)${
-                restoredConstraintCount > 0 ? ` and ${restoredConstraintCount} constraint(s)` : ''
-              }.`,
-            ]);
-          }
+          if (!applied) return;
+          mutateTab((tab) => (tab.beditSession ?? tab).lastErased === buffer ? withEraseBuffer(tab, null) : tab);
+          appendLogs([log]);
         },
       },
     );
-    // Like OOPS elsewhere, the objects come back unselected: a following ERASE must not take them away again.
   }, [
     currentTab.beditSession,
     currentTab.lastErased,
-    currentTab.lastErasedConstraints,
-    doc.entities,
     mutateTab,
     commitDocChange,
     appendLogs,
@@ -6981,6 +6965,7 @@ export const App: React.FC = () => {
         doc: editingDoc,
         selectedIds: new Set(),
         beditSession: {
+          historyId: Symbol(),
           blockName,
           savedDoc,
           basePoint: sess.basePoint,
@@ -6991,8 +6976,7 @@ export const App: React.FC = () => {
           undoMarks: [],
           undoControl: 'ALL',
           undoAuto: true,
-          lastErased: [],
-          lastErasedConstraints: [],
+          lastErased: null,
           dirty: false,
         },
       }));
@@ -7429,14 +7413,8 @@ export const App: React.FC = () => {
     const rm = new Set(ents.map((e) => e.id));
     const erasedClones = ents.map((e) => cloneEntity(e));
     const erasedCons = (doc.constraints ?? []).filter((c) => c.entityIds.some((id) => rm.has(id)));
-    mutateTab((tab) =>
-      tab.beditSession
-        ? {
-            ...tab,
-            beditSession: { ...tab.beditSession, lastErased: erasedClones, lastErasedConstraints: erasedCons },
-          }
-        : { ...tab, lastErased: erasedClones, lastErasedConstraints: erasedCons },
-    );
+    const buffer = nextEraseBuffer(doc, null, { erasedEntities: erasedClones, erasedConstraints: erasedCons });
+    mutateTab((tab) => withEraseBuffer(tab, buffer));
     commitDocChange(
       (d) => pruneOrphanedConstraints({ ...d, entities: d.entities.filter((e) => !rm.has(e.id)) }),
       true,
@@ -8016,21 +7994,7 @@ export const App: React.FC = () => {
       }
 
       if (!blockedByTrace && res.erasedEntities && res.erasedEntities.length > 0 && !doc.activeTraceId) {
-        // A later click in the same ERASE adds to what OOPS brings back; a new ERASE starts the buffer again.
-        const erasedNow = res.erasedEntities;
-        const erasedConsNow = res.erasedConstraints ?? [];
-        const join = <T extends { id: string }>(earlier: readonly T[], now: readonly T[]): T[] => {
-          const ids = new Set(now.map((x) => x.id));
-          return [...earlier.filter((x) => !ids.has(x.id)), ...now];
-        };
-        mutateTab((tab) => {
-          const pool = tab.beditSession ?? tab;
-          const lastErased = res.appendErased ? join(pool.lastErased, erasedNow) : erasedNow;
-          const lastErasedConstraints = res.appendErased ? join(pool.lastErasedConstraints, erasedConsNow) : erasedConsNow;
-          return tab.beditSession
-            ? { ...tab, beditSession: { ...tab.beditSession, lastErased, lastErasedConstraints } }
-            : { ...tab, lastErased, lastErasedConstraints };
-        });
+        mutateTab((tab) => withEraseBuffer(tab, nextEraseBuffer(doc, (tab.beditSession ?? tab).lastErased, res)));
       }
 
       const windowZoom = typeof res.zoomAction === 'object' && 'window' in res.zoomAction ? res.zoomAction : undefined;
@@ -8329,14 +8293,14 @@ export const App: React.FC = () => {
         appendLogs([`MEASUREGEOM (Quick Measure): ${nextVal ? 'ON — hover cursor inside geometry for live distances.' : 'OFF.'}`]);
       } else if (res.exportAction === 'layUniso') {
         const isTrace = Boolean(doc.activeTraceId);
-        if (currentTab.preIsolateLayers) {
-          const prevByName = new Map(currentTab.preIsolateLayers.map((l) => [l.name.toLowerCase(), l]));
-          mutateTab((tab) => ({ ...tab, preIsolateLayers: null }));
+        const savedLayers = doc.preIsolateLayers;
+        if (savedLayers) {
+          const prevByName = new Map(savedLayers.map((l) => [l.name.toLowerCase(), l]));
           // Restore prior layer visibility/freeze (and lock outside TRACE) while PRESERVING any layers created during isolation!
-          const savedLayers = currentTab.preIsolateLayers;
           commitDocChange(
             (d) => restoreXrefLayerSnapshot({
               ...d,
+              preIsolateLayers: undefined,
               layers: d.layers.map((l) => {
                 const saved = prevByName.get(l.name.toLowerCase());
                 return saved
@@ -8353,7 +8317,7 @@ export const App: React.FC = () => {
           );
           appendLogs(['LAYUNISO: Restored layers to pre-isolation state (preserving new layers).']);
         } else {
-          commitDocChange((d) => setAllXrefLayers({ ...d, layers: d.layers.map((l) => ({ ...l, visible: true })) }, { visible: true }), !isTrace);
+          commitDocChange((d) => setAllXrefLayers({ ...d, preIsolateLayers: undefined, layers: d.layers.map((l) => ({ ...l, visible: true })) }, { visible: true }), !isTrace);
           appendLogs(['LAYUNISO: All layers turned On.']);
         }
       }
@@ -8430,7 +8394,6 @@ export const App: React.FC = () => {
       pasteClipboardPayload,
       currentTab.tabId,
       quickMeasureActive,
-      currentTab.preIsolateLayers,
       openModal,
       openPropsPanel,
       openLayersPanel,
@@ -8666,11 +8629,6 @@ export const App: React.FC = () => {
           showPreviewGateNotice(resolved, rawCmd, previewGroup);
           return;
         }
-      }
-
-      // Only snapshot preIsolateLayers if not already isolated (so double LAYISO keeps original visibility!)
-      if (resolved === 'LAYISO' && !currentTab.preIsolateLayers) {
-        mutateTab((tab) => ({ ...tab, preIsolateLayers: [...tab.doc.layers.map((l) => ({ ...l })), ...xrefLayerSnapshot(tab.doc)] }));
       }
 
       if (resolved === 'BSAVE') {
@@ -9738,18 +9696,8 @@ export const App: React.FC = () => {
     const rm = new Set(erased.map((e) => e.id));
     const erasedClones = erased.map((e) => cloneEntity(e));
     const erasedCons = (doc.constraints ?? []).filter((c) => c.entityIds.some((id) => rm.has(id)));
-    mutateTab((tab) =>
-      tab.beditSession
-        ? {
-            ...tab,
-            beditSession: {
-              ...tab.beditSession,
-              lastErased: erasedClones,
-              lastErasedConstraints: erasedCons,
-            },
-          }
-        : { ...tab, lastErased: erasedClones, lastErasedConstraints: erasedCons },
-    );
+    const buffer = nextEraseBuffer(doc, null, { erasedEntities: erasedClones, erasedConstraints: erasedCons });
+    mutateTab((tab) => withEraseBuffer(tab, buffer));
     commitDocChange(
       (d) => pruneOrphanedConstraints({ ...d, entities: d.entities.filter((e) => !rm.has(e.id)) }),
       true,
@@ -11615,17 +11563,25 @@ export const App: React.FC = () => {
       const control = e.target instanceof HTMLElement ? e.target : null;
       const numberField = control instanceof HTMLInputElement && control.hasAttribute('data-number-input');
       const inPanel = modalUndo || (dockUndo && control?.closest('.tool-dock'));
-      const undoKey = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && k === 'z';
+      const shortcut = (e.ctrlKey || e.metaKey) && !e.altKey;
+      const undoKey = shortcut && !e.shiftKey && k === 'z';
+      const redoKey = shortcut && (k === 'y' || (k === 'z' && e.shiftKey));
       const plainU = !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && k === 'u';
-      if (inPanel && (undoKey || plainU) &&
-          (numberField || (modalUndo && !control?.matches('input:not([type=checkbox],[type=radio]), textarea, [contenteditable=true]')))) {
+      // Native list type-ahead owns U, even when a mouse click would otherwise route it to the CLI.
+      if (plainU && control instanceof HTMLSelectElement && (modalUndo || control.closest('.tool-dock'))) return;
+      const textField = control?.isContentEditable || control?.matches(
+        'textarea, input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=button])',
+      );
+      if (inPanel && (numberField || (modalUndo && !textField)) &&
+          (undoKey || redoKey || (plainU && (numberField || !(control instanceof HTMLInputElement))))) {
         e.preventDefault();
         // NumberInput holds its own formatted draft while focused. Release it before restoring the step.
         if (numberField) {
           control.blur();
           requestAnimationFrame(() => { if (control.isConnected && document.activeElement === document.body) control.focus({ preventScroll: true }); });
         }
-        handleUndo();
+        if (redoKey) handleRedo();
+        else handleUndo();
         return;
       }
       if (dialog && !dockedPanelOpen) {
@@ -11641,25 +11597,6 @@ export const App: React.FC = () => {
           setDialogTab(undefined);
           setRenameTabId(null);
           return;
-        }
-        // CNC / CAM Studio edits the drawing in place (Apply Kerf, Re-apply step 3, Move border): let Ctrl+Z/Y undo
-        // those drawing edits directly while the studio is open whenever focus is not in a text/number input.
-        if (dialog === 'camStudio' && (e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y')) {
-          const tgt = e.target instanceof Element ? (e.target as HTMLElement) : null;
-          const inEditable = Boolean(
-            tgt &&
-              (tgt.tagName === 'TEXTAREA' ||
-                tgt.isContentEditable ||
-                (tgt.tagName === 'INPUT' &&
-                  !['checkbox', 'radio', 'color', 'range', 'file', 'button', 'submit', 'reset', 'image'].includes(
-                    ((tgt as HTMLInputElement).type || 'text').toLowerCase(),
-                  ))),
-          );
-          if (!inEditable) {
-            e.preventDefault();
-            if (k === 'y' || e.shiftKey) handleRedo();
-            else handleUndo();
-          }
         }
         return;
       }
@@ -12277,9 +12214,9 @@ export const App: React.FC = () => {
     !!panelUndo || activeCommand?.name === 'UX_PICK' ||
     (currentTab.beditSession ? currentTab.beditSession.undoStack.length > 0 : currentTab.undoStack.length > 0) ||
     Boolean(activeCommand && hasInCommandUndoWork(activeCommand));
-  const canRedo = currentTab.beditSession
-    ? currentTab.beditSession.redoStack.length > 0
-    : currentTab.redoStack.length > 0;
+  const canRedo = panelUndo
+    ? panelUndo.canRedoDraft(redoStack) || panelUndo.canRedoDocument(redoStack)
+    : redoStack.length > 0;
 
   // Post-commit test probe registration & revision bumps (100% dead-code-eliminated in production builds!)
   useLayoutEffect(() => {
@@ -13490,20 +13427,18 @@ export const App: React.FC = () => {
                 appendLogs(['TRACE mode active: exit Trace before deleting layers from the base drawing.']);
                 return;
               }
-              commitDocChange((d) => layerMerge(d, name, '0'), true);
+              commitDocChange((d) => layerDeleteToZero(d, name), true);
               appendLogs([
                 `Deleted layer "${name}" (all entities moved to layer 0).`,
                 ...(xrefHasLayer(doc, name) ? [historyLine(XREF_LAYER_UNCHANGED_NOTE, { cmd: 'LAYER', layer: name })] : []),
               ]);
             }}
             onIsolateLayer={(name) => {
-              if (!currentTab.preIsolateLayers) {
-                mutateTab((tab) => ({ ...tab, preIsolateLayers: [...tab.doc.layers.map((l) => ({ ...l })), ...xrefLayerSnapshot(tab.doc)] }));
-              }
               // As LAYISO: the Xref layers (`x|A`) are turned off too (xref-lag-i-laglisten-01).
               commitDocChange(
                 (d) => setAllXrefLayers({
                   ...d,
+                  preIsolateLayers: d.preIsolateLayers ?? [...d.layers.map((l) => ({ ...l })), ...xrefLayerSnapshot(d)],
                   currentLayer: name,
                   layers: d.layers.map((l) => ({ ...l, visible: l.name === name })),
                 }, { visible: false }),
@@ -13512,10 +13447,10 @@ export const App: React.FC = () => {
               appendLogs([`Isolated layer "${name}". (Use LAYUNISO to restore.)`]);
             }}
             onShowAllLayers={() => {
-              mutateTab((tab) => ({ ...tab, preIsolateLayers: null }));
               commitDocChange(
                 (d) => setAllXrefLayers({
                   ...d,
+                  preIsolateLayers: undefined,
                   layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })),
                 }, { visible: true, frozen: false }),
                 !doc.activeTraceId,

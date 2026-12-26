@@ -1174,7 +1174,7 @@ const PlotModal: React.FC<{
     setRecall(null);
   };
   const plotSheetsOnly = nestInfo.ask && nestSheetsOnly;
-  const plotDoc = useMemo(() => (plotSheetsOnly ? nestSheetsOnlyDoc(doc) : doc), [doc, plotSheetsOnly]);
+  const plotDoc = useMemo(() => (plotSheetsOnly ? nestSheetsOnlyDoc(doc, '_sheets', { forPlot: true }) : doc), [doc, plotSheetsOnly]);
   const viewportCheck = useMemo(() => inspectLayoutViewports(plotDoc, cfg), [plotDoc, cfg]);
   // Opening PDF from Model Space always previews/exports the drawing even when Layout 1 has a tiny/empty/off-paper
   // imported viewport — without mutating Layout 1 unless the user explicitly clicks "Fit view to sheet".

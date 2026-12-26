@@ -19,7 +19,12 @@ import {
 } from './index';
 import type { CurvePrimitive } from './types';
 import { intersectPrimitives } from './intersections';
-import { sampleBulgeLoopForFill, traceEnclosedPolyline } from './boundaryTrace';
+import {
+  interiorPointOfPolygon,
+  sampleBulgeLoopForFill,
+  traceEnclosedFaces,
+  type TracedFace,
+} from './boundaryTrace';
 import { FlatBvh2D } from './flatBvh2D';
 
 /**
@@ -188,7 +193,7 @@ export function filterHatchLoopsByIslandMode(
   }
   // 'outer': keep outer loop (depth 0) and direct children (depth 1), discard nested islands (depth >= 2)
   const depths = sorted.map((loop, idx) => {
-    const sample = loop[0];
+    const sample = interiorPointOfPolygon(loop) ?? loop[0];
     if (!sample) return 0;
     let depth = 0;
     for (let j = 0; j < idx; j++) {
@@ -302,15 +307,15 @@ export function findBoundaryLeakPoints(primitives: readonly CurvePrimitive[], ga
 
 /**
  * FR-014: Bridge small boundary gaps up to `gapTolerance` (HPGAPTOL) by inserting synthetic closing segments
- * between pairs of dangling endpoints within tolerance, then tracing the minimal enclosing curved polyline
- * around `seedPt` in near-O(N) time while preserving true arcs.
+ * between pairs of dangling endpoints within tolerance, then tracing the minimal enclosing curved face
+ * (and all other bounded faces in the arrangement for island detection) via `traceEnclosedFaces`.
  */
-export function traceEnclosedPolylineWithGapTolerance(
+export function traceEnclosedFacesWithGapTolerance(
   primitives: readonly CurvePrimitive[],
-  seedPt: Point2D,
+  seedPt: Point2D | null,
   gapTolerance: number,
   precomputedLeaks?: readonly Point2D[],
-): { loop: PolylineVertex[] | null; leaks: Point2D[] } {
+): { outer: TracedFace | null; faces: TracedFace[]; leaks: Point2D[] } {
   const leaks = precomputedLeaks ? [...precomputedLeaks] : findBoundaryLeakPoints(primitives, 1e-4);
   const bridged: CurvePrimitive[] = [...primitives];
   if (gapTolerance > 1e-6 && leaks.length >= 2) {
@@ -335,8 +340,18 @@ export function traceEnclosedPolylineWithGapTolerance(
     }
   }
   const traceTol = Math.max(1e-4, Math.min(1e-3, gapTolerance > 0 ? gapTolerance * 0.25 : 1e-3));
-  const loop = traceEnclosedPolyline(bridged, seedPt, traceTol);
-  return { loop, leaks };
+  const { outer, faces } = traceEnclosedFaces(bridged, seedPt, traceTol);
+  return { outer, faces, leaks };
+}
+
+export function traceEnclosedPolylineWithGapTolerance(
+  primitives: readonly CurvePrimitive[],
+  seedPt: Point2D,
+  gapTolerance: number,
+  precomputedLeaks?: readonly Point2D[],
+): { loop: PolylineVertex[] | null; leaks: Point2D[] } {
+  const { outer, leaks } = traceEnclosedFacesWithGapTolerance(primitives, seedPt, gapTolerance, precomputedLeaks);
+  return { loop: outer?.vertices ?? null, leaks };
 }
 
 export function traceEnclosedCycleWithGapTolerance(

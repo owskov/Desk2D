@@ -20,6 +20,7 @@ import {
   trBi,
   applyTextStyleToDoc,
   bindXrefGroup,
+  xbindViewportConflictLines,
   buildEditedDimStyle,
   buildEditedTextStyle,
   findDimStyleByName,
@@ -910,8 +911,9 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                     className="mini-btn accent"
                     title={tr("Make it a normal block in this drawing and merge its layers into yours (XBIND › Insert)")}
                     onClick={() => {
+                      const conflictLines = xbindViewportConflictLines(doc, xr.id, 'insert');
                       onCommitDoc((d) => bindXrefGroup(d, xr.id, 'insert'), true);
-                      onLog([historyLine('XBIND: Inserted Xref "{name}" as a block, layers merged (clipping kept).', { name: xr.name }), ...xbindWithoutLayersLines(xr)]);
+                      onLog([historyLine('XBIND: Inserted Xref "{name}" as a block, layers merged (clipping kept).', { name: xr.name }), ...conflictLines, ...xbindWithoutLayersLines(xr)]);
                     }}
                   >
                     {tr("Insert")}
@@ -921,8 +923,9 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                     className="mini-btn"
                     title={`Make it a block but keep its layers apart as "${xr.name}$0$LAYER" (XBIND › Bind)`}
                     onClick={() => {
+                      const conflictLines = xbindViewportConflictLines(doc, xr.id, 'bind');
                       onCommitDoc((d) => bindXrefGroup(d, xr.id, 'bind'), true);
-                      onLog([historyLine('XBIND: Bound Xref "{name}" as a block, layers kept as "{name}$0$<layer>" (clipping kept).', { name: xr.name }), ...xbindWithoutLayersLines(xr)]);
+                      onLog([historyLine('XBIND: Bound Xref "{name}" as a block, layers kept as "{name}$0$<layer>" (clipping kept).', { name: xr.name }), ...conflictLines, ...xbindWithoutLayersLines(xr)]);
                     }}
                   >
                     {tr("Bind")}
@@ -1123,13 +1126,16 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
       <div className="modal-body grid-2">
         <div className="span-2 mini-row" style={{ flexWrap: 'wrap' }}>
           {[
-            ['Date', '%<\\AcVar Date>%'],
-            ['Filename', '%<\\AcVar Filename>%'],
-            ['Object Count', 'Objects: %<\\AcVar EntityCount>%'],
-            ['Units', 'Units: %<\\AcVar Units>%'],
-            ['Layers', 'Layers: %<\\AcVar LayerCount>%'],
+            [tr('Date'), '%<\\AcVar Date>%'],
+            [tr('File name'), '%<\\AcVar Filename>%'],
+            [tr('Object Count'), tr('Objects') + ': %<\\AcVar EntityCount>%'],
+            [tr('Units'), tr('Units') + ': %<\\AcVar Units>%'],
+            [tr('Layers'), tr('Layers') + ': %<\\AcVar LayerCount>%'],
+            [tr('Sheet name', 'field'), '%<\\AcVar Layout>%'],
           ].map(([lbl, expr]) => (
-            <button key={lbl} type="button" className="mini-btn" onClick={() => setTpl(expr)}>{lbl}</button>
+            <button key={lbl} type="button" className="mini-btn" style={{ flex: '1 0 auto', whiteSpace: 'nowrap' }} onClick={() => setTpl(expr)}>
+              {lbl}
+            </button>
           ))}
         </div>
         <label className="span-2">{tr("Field Expression")}<input type="text" value={tpl} onChange={(e) => setTpl(e.target.value)} /></label>

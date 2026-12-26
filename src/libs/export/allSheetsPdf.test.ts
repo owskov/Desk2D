@@ -17,6 +17,7 @@ import { PlotChoiceMemory } from '@core/plotChoices';
 import { parseDxf, writeDxf } from '@dxf/index';
 import { parseDwg } from '@dwg/reader';
 import { serializeDrawingDwg } from './drawingDwg';
+import { exportMultiLayoutPdf } from './multiPagePdf';
 import { BATCH_PDF_DEFAULTS, batchPdfPageCount, batchPdfSheetCount, buildBatchPdfExport, planBatchPdf, type BatchPdfConfig, type BatchTabSource } from './batchFileOps';
 
 // pdf-alle-ark-01: Export All as PDF, with the dialog's defaults (nothing ticked), prints every sheet the user set up,
@@ -140,6 +141,39 @@ describe('a new drawing: Layout 1 and Layout 2 print the same way (ark-sorthvid-
 });
 
 describe('what the dialog says before the export is what the PDF gets', () => {
+  it('keeps the existing multi-sheet titles while file names and bookmarks follow renames', () => {
+    const doc = drawing('Plan', [['A3', 'landscape'], ['A4', 'portrait']]);
+    Object.assign(doc.layouts[0], { name: 'North', title: '' });
+    Object.assign(doc.layouts[1], { name: 'South', title: 'Elevation' });
+    for (const name of ['Detail', 'North', 'Detail']) {
+      doc.layouts[0].name = name;
+      expect(planBatchPdf([{ doc }], CFG).pages.map((p) => [p.baseName, p.layout.title]))
+        .toEqual([['Plan_' + name, 'Plan — ' + name], ['Plan_South', 'Elevation']]);
+      const pdf = new TextDecoder('latin1').decode(buildBatchPdfExport([{ doc }], 'merged', CFG).bytes);
+      const pages = [...pdf.matchAll(/(\d+) 0 obj\n<< \/Type \/Page /g)].map((m) => m[1]);
+      expect(pdf).toContain('/Outlines ');
+      expect([...pdf.matchAll(/\/Title \(([^)]+)\).*?\/Dest \[(\d+) 0 R \/Fit\]/g)].map((m) => [m[1], m[2]]))
+        .toEqual([[name, pages[0]], ['South', pages[1]]]);
+      const zip = new TextDecoder('latin1').decode(buildBatchPdfExport([{ doc }], 'zip', CFG).bytes);
+      expect(zip).toContain('Plan_' + name + '.pdf');
+    }
+  });
+
+  it('uses the drawing name for a single sheet without its own title in Export All', () => {
+    const doc = drawing('Montage', [['A3', 'landscape']]);
+    Object.assign(doc.layouts[0], { name: 'Plan', title: '' });
+    expect(planBatchPdf([{ doc }], CFG).pages[0].layout.title).toBe('Montage');
+  });
+
+  it('escapes bookmark names and follows the selected page order', () => {
+    const doc = drawing('Plan', [['A3', 'landscape'], ['A4', 'portrait']]);
+    doc.layouts[0].name = 'Øst';
+    doc.layouts[1].name = 'Detail (B)';
+    const pdf = new TextDecoder('latin1').decode(exportMultiLayoutPdf(doc, ['S2', 'S1']));
+    const names = [...pdf.matchAll(/\/Title (.*?) \/Parent/g)].map((m) => m[1]);
+    expect(names).toEqual(['(Detail \\(B\\))', '<FEFF00D800730074>']);
+  });
+
   it('counts the untouched default sheets that are left out, per drawing and in total', () => {
     const docs = [newDrawing('A'), drawing('B', [['A3', 'landscape'], ['A4', 'portrait']], { untouchedLayout2: true }), modelOnly('C')];
     const plan = planBatchPdf(docs.map((doc) => ({ doc })), CFG);

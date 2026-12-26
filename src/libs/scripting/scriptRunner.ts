@@ -38,7 +38,8 @@ import {
   UndoControlMode,
   OBJECTS_FIRST_COMMANDS,
 } from './lisp';
-import { nextScriptEraseBuffer, restoreScriptErased, SCRIPT_OOPS_NOTHING, type ScriptEraseBuffer } from './scriptOops';
+import { nextEraseBuffer, restoreErased, type EraseBuffer } from '../../engine/eraseBuffer';
+import { SCRIPT_OOPS_NOTHING } from './scriptOops';
 
 export interface CadScriptResult {
   doc: CadDocument;
@@ -504,7 +505,7 @@ function* runCadScriptSteps(
   let activeState: ActiveCommandState | null = null;
   const suspendedStack: ActiveCommandState[] = [];
   // OOPS in the script brings back what the latest ERASE of the same script took away (erase-oops-alt).
-  let eraseBuffer: ScriptEraseBuffer | null = null;
+  let eraseBuffer: EraseBuffer | null = null;
   const liveIds = initialSelection ? new Set(doc.entities.map((e) => e.id)) : null;
   let selection = new Set<string>(initialSelection ? [...initialSelection].filter((id) => liveIds!.has(id)) : []);
   let prevSelection = new Set<string>(selection);
@@ -662,11 +663,12 @@ function* runCadScriptSteps(
       if (!buffer) {
         res = { ...rest, logs: [...(rest.logs ?? []), SCRIPT_OOPS_NOTHING] };
       } else {
-        const restored = restoreScriptErased(currentDoc, buffer);
+        const restored = restoreErased(currentDoc, buffer);
         eraseBuffer = null;
         res = { ...rest, docPatch: () => restored.doc, pushUndo: true, logs: [...(rest.logs ?? []), restored.log] };
       }
     }
+    const before = currentDoc;
     let blockedByTrace = false;
     if (res.undoRedo === 'undo') {
       applyUndoOrRedo('undo');
@@ -700,7 +702,7 @@ function* runCadScriptSteps(
       }
     }
     if (!blockedByTrace && res.logs && res.logs.length > 0) logs.push(...res.logs);
-    if (!blockedByTrace) eraseBuffer = nextScriptEraseBuffer(eraseBuffer, res);
+    if (!blockedByTrace) eraseBuffer = nextEraseBuffer(before, eraseBuffer, res);
     if (!blockedByTrace && res.selection) {
       if (res.selection.size > 0) prevSelection = new Set(res.selection);
       selection = res.selection;
