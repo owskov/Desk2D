@@ -112,9 +112,9 @@ describe('Feature Maturity & Graduation Registry', () => {
   it('reports accurate feature graduation summary and command group lookup', () => {
     const summary = getFeatureGraduationSummary();
     expect(summary.coreGroups).toBe(2);
-    expect(summary.graduatedPreviewGroups).toBe(13);
+    expect(summary.graduatedPreviewGroups).toBe(14);
     expect(summary.totalGroups).toBe(FEATURE_REGISTRY.length);
-    expect(summary.pendingPreviewGroups).toBe(FEATURE_REGISTRY.length - 15);
+    expect(summary.pendingPreviewGroups).toBe(FEATURE_REGISTRY.length - 16);
     expect(getFeatureForCommand('GEOMCONSTRAINT').id).toBe('parametric_constraints');
     expect(getFeatureForCommand('NEST').id).toBe('nesting_2d');
     expect(getFeatureForCommand('GCODEOUT').id).toBe('cam_nesting');
