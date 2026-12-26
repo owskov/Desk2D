@@ -21,6 +21,7 @@ import { writeDxf } from '../dxf/writer';
 import { parseDwg } from '../dwg/reader';
 import { serializeDrawingDwg } from '../export/drawingDwg';
 import { handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
+import { expectGrowth } from '../../test-support/growth';
 
 /**
  * xref-lag-i-laglisten-01. Facit from another CAD program's console on synthetic files (private report): the Xref `x`
@@ -283,21 +284,37 @@ describe('xref-lag-i-laglisten-01 · Xref layers in the layer list', () => {
     expect(core.xrefLayerGroups(d)).toHaveLength(1);
   });
 
-  it('filters 5 Xrefs with 200 layers each quickly (5 × 200)', () => {
-    let d = hostDrawing();
-    for (let k = 0; k < 5; k++) {
-      const x = createBlankDocument(`ref${k}`, 'mm');
-      x.layers = [...x.layers.filter((l) => l.name === '0'), ...Array.from({ length: 200 }, (_, i) => layer(`L${i}`, 1 + (i % 250)))];
-      x.entities = x.layers.slice(1).map((l, i) => line(x, `r${k}-${i}`, l.name, i));
-      d = attach(d, x, `ref${k}.dxf`);
-    }
-    const t0 = performance.now();
-    const groups = core.xrefLayerGroups(d);
-    const hits = groups.flatMap((g) => g.layers.filter((r) => r.qualified.toLowerCase().includes('l19')));
-    const ms = performance.now() - t0;
-    expect(groups.reduce((n, g) => n + g.layers.length, 0)).toBe(1000);
-    expect(hits.length).toBe(5 * 11);
-    expect(ms).toBeLessThan(200);
+  it('filters 5 Xrefs with 200 layers each quickly (5 × 200, linear scaling)', () => {
+    const build = (layersPerXref: number): CadDocument => {
+      let d = hostDrawing();
+      for (let k = 0; k < 5; k++) {
+        const x = createBlankDocument(`ref${k}`, 'mm');
+        x.layers = [
+          ...x.layers.filter((l) => l.name === '0'),
+          ...Array.from({ length: layersPerXref }, (_, i) => layer(`L${i}`, 1 + (i % 250))),
+        ];
+        x.entities = x.layers.slice(1).map((l, i) => line(x, `r${k}-${i}`, l.name, i));
+        d = attach(d, x, `ref${k}.dxf`);
+      }
+      return d;
+    };
+    const small = build(50);
+    const big = build(200);
+    expectGrowth({
+      label: 'xrefLayerGroups + filter (5 x 50 -> 5 x 200)',
+      sizes: [50, 200],
+      // Fresh document shell each run so the WeakMap groupCache never short-circuits.
+      prepare: (n) => ({ ...(n === 50 ? small : big) }),
+      measure: (d) => {
+        const groups = core.xrefLayerGroups(d);
+        const hits = groups.flatMap((g) => g.layers.filter((r) => r.qualified.toLowerCase().includes('l19')));
+        return { groups, hits };
+      },
+      check: ({ groups, hits }, n) => {
+        expect(groups.reduce((sum, g) => sum + g.layers.length, 0)).toBe(5 * n);
+        if (n === 200) expect(hits.length).toBe(5 * 11);
+      },
+    });
   });
 });
 
