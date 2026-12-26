@@ -175,6 +175,7 @@ import { healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
 import {
   AutoDimHint,
   bindDimensionAssociations,
+  type DimensionPickedSnap,
   pickCurveTarget,
   polylineSegmentRefs,
   createInferredConstraintsForNewEntity,
@@ -366,7 +367,7 @@ export interface ActiveCommandState {
   /** Snap metadata captured at center-point pick (e.g. ARC CSE/CSA/CSL step 0 or SCE/SCA/SCL step 1) */
   centerSnap?: SnapResult | null;
   /** Per-point OSNAP metadata captured for dimension anchor binding (DIMLINEAR/DIMALIGNED/DIMANGULAR/DIMORDINATE). */
-  dimPointSnaps?: (SnapResult | null)[];
+  dimPointSnaps?: (DimensionPickedSnap | null)[];
   /** Accumulated live inferred constraint previews across multi-step commands (PLINE/RECTANG) */
   inferredPreviews?: InferredConstraintPreview[];
   /** Polyline segment indices where user held Ctrl to suppress constraint inference */
@@ -2285,6 +2286,7 @@ function startCommandInner(
         return { nextState: null, logs: [`${name}: Create a Linear or Aligned dimension first.`] };
       }
       const anchor = name === 'DIMCONTINUE' ? lastDim.p2 : lastDim.p1;
+      const anchorSnap = assocRefToPickedSnap(doc, name === 'DIMCONTINUE' ? lastDim.assocRef2 : lastDim.assocRef1, anchor);
       const midX = (lastDim.p1.x + lastDim.p2.x) * 0.5;
       const midY = (lastDim.p1.y + lastDim.p2.y) * 0.5;
       if (lastDim.dimType === 'aligned') {
@@ -2295,6 +2297,7 @@ function startCommandInner(
             name,
             step: 0,
             points: [anchor, lastDim.textPos, lastDim.p1, lastDim.p2],
+            dimPointSnaps: [anchorSnap],
             mode: 'aligned:aligned',
             numbers: [1, sideSign],
             entityIds: [lastDim.id], // the base dimension: its style gives the spacing (DIMDLI × DIMSCALE)
@@ -2320,6 +2323,7 @@ function startCommandInner(
           name,
           step: 0,
           points: [anchor, lastDim.textPos, lastDim.p1, lastDim.p2],
+          dimPointSnaps: [anchorSnap],
           mode: `linear:${effectiveDir}`,
           numbers: [1, sideSign, rot], // [stacking index, outward sign, rotation radians]
           entityIds: [lastDim.id], // the base dimension: its style gives the spacing (DIMDLI × DIMSCALE)
@@ -3515,6 +3519,29 @@ function linearDimAxis(state: ActiveCommandState, doc: CadDocument, textPos: Poi
     state.mode === 'H' ? { axis: 'H' } : state.mode === 'V' ? { axis: 'V' }
       : state.mode === 'R' && angle !== undefined && Number.isFinite(angle) ? { angle } : undefined;
   return newLinearDimensionAxis(state.points[0], state.points[1], textPos, doc.ucs?.rotation ?? 0, choice);
+}
+
+function assocRefToPickedSnap(
+  doc: CadDocument,
+  ref: DimensionEntity['assocRef1'],
+  point: Point2D,
+): DimensionPickedSnap | null {
+  if (!ref) return null;
+  const target = doc.entities.find((e) => e.id === ref.entityId);
+  if (!target) return null;
+  if (ref.pointRole === 'center') {
+    return { entityId: ref.entityId, kind: 'center', point, ...(target.type === 'arc' ? { pointIndex: 2 } : {}) };
+  }
+  if (target.type === 'point' && ref.pointRole === 'vertex') {
+    return { entityId: ref.entityId, kind: 'node', point };
+  }
+  const pointIndex =
+    ref.pointRole === 'p1' || ref.pointRole === 'start'
+      ? 0
+      : ref.pointRole === 'p2' || ref.pointRole === 'end'
+        ? 1
+        : ref.vertexIndex;
+  return { entityId: ref.entityId, kind: 'endpoint', point, ...(pointIndex !== undefined ? { pointIndex } : {}) };
 }
 
 /** The base dimension of a DIMBASELINE / DIMCONTINUE run (its first entity id), if it is still in the drawing. */
@@ -6621,13 +6648,17 @@ function handleCommandPointInner(
         ...(inheritedRot !== undefined ? { rotation: inheritedRot } : {}),
         ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
       };
+      const anchorSnap = state.dimPointSnaps?.[0] ?? null;
       const pickedSnap = pointMeta?.typedPoint ? null : (pointMeta?.endSnap ?? null);
-      const ent = bindDimensionAssociations(rawDim, doc, 1e-2, undefined, [null, pickedSnap]);
+      const ent = bindDimensionAssociations(rawDim, doc, 1e-2, undefined, [anchorSnap, pickedSnap]);
       const nextAnchor = state.name === 'DIMCONTINUE' ? worldPt : anchor;
+      const nextAnchorSnap =
+        state.name === 'DIMCONTINUE' ? assocRefToPickedSnap(doc, ent.assocRef2, worldPt) : anchorSnap;
       return {
         nextState: {
           ...state,
           points: [nextAnchor, baseTextPos, ...state.points.slice(2)],
+          dimPointSnaps: [nextAnchorSnap],
           numbers: inheritedRot !== undefined ? [stackIdx + 1, sideSign, inheritedRot] : [stackIdx + 1, sideSign],
           basePoint: nextAnchor,
         },

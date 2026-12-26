@@ -3824,6 +3824,57 @@ function closestDistToEllipse(p: Point2D, entity: EllipseEntity): number {
   return Math.sqrt(Math.max(0, finalSq));
 }
 
+/**
+ * Split dimension hit-test distance into `main` (dimension line / arc / jog path / arrows / text / external leader)
+ * and `ext` (extension lines only, for linear/aligned/angular/arcLength dimensions).
+ */
+function dimensionDistanceParts(entity: DimensionEntity, p: Point2D, doc: CadDocument): { main: number; ext: number } {
+  const g = computeDimensionGeometry(entity, doc);
+  // Only what is drawn can be clicked (vinkel-broek-og-valg-01): an angular or arc length dimension draws its
+  // arc, never the straight chord between the arc's ends, and a jogged radius with a jog point draws its path.
+  let main = Infinity;
+  if (g.arc) {
+    main = closestPointOnArc(p, g.arc).dist;
+  } else if (g.jogPath) {
+    for (let i = 0; i < g.jogPath.length - 1; i++) main = Math.min(main, distPointToSegment(p, g.jogPath[i], g.jogPath[i + 1]));
+  } else {
+    main = distPointToSegment(p, g.dimLineStart, g.dimLineEnd);
+  }
+  main = Math.min(main, dist(p, g.textPoint));
+  // The label is a real click target at any zoom level (e.g. a Ø40 text placed away from its leader line).
+  if (g.label) {
+    const ds = resolveDimStyle(entity, doc);
+    const th = Math.max(1e-9, ds.textHeight * (entity.dimScale ?? ds.scale ?? 1));
+    const halfW = Math.max(th, estimateTextWidth(g.label, th) * 0.5);
+    const c = Math.cos(-g.textAngle);
+    const sn = Math.sin(-g.textAngle);
+    const dx = p.x - g.textPoint.x;
+    const dy = p.y - g.textPoint.y;
+    const lx = dx * c - dy * sn;
+    const ly = dx * sn + dy * c;
+    // Inside the label box the dimension wins (as text drawn on top does). A fixed positive distance would
+    // fall outside the pick tolerance when zoomed in and bring back RAPPORT 2.4 (Ø label not clickable).
+    if (Math.abs(lx) <= halfW && Math.abs(ly) <= th) main = 0;
+  }
+  const hasExtensionLines =
+    entity.dimType === 'linear' ||
+    entity.dimType === 'aligned' ||
+    entity.dimType === 'angular' ||
+    entity.dimType === 'arcLength';
+  let ext = Infinity;
+  if (g.ext1Start && g.ext1End) {
+    const d1 = distPointToSegment(p, g.ext1Start, g.ext1End);
+    if (hasExtensionLines) ext = Math.min(ext, d1);
+    else main = Math.min(main, d1);
+  }
+  if (g.ext2Start && g.ext2End) {
+    const d2 = distPointToSegment(p, g.ext2Start, g.ext2End);
+    if (hasExtensionLines) ext = Math.min(ext, d2);
+    else main = Math.min(main, d2);
+  }
+  return { main, ext };
+}
+
 export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDocument, depth = 0): number {
   if (depth > MAX_BLOCK_RECURSION_DEPTH) return Infinity;
   switch (entity.type) {
@@ -3894,40 +3945,8 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
       return bestEdge;
     }
     case 'dimension': {
-      const g = computeDimensionGeometry(entity, doc);
-      // Only what is drawn can be clicked (vinkel-broek-og-valg-01): an angular or arc length dimension draws its
-      // arc, never the straight chord between the arc's ends, and a jogged radius with a jog point draws its path.
-      let best = Infinity;
-      if (g.arc) {
-        best = closestPointOnArc(p, g.arc).dist;
-      } else if (g.jogPath) {
-        for (let i = 0; i < g.jogPath.length - 1; i++) best = Math.min(best, distPointToSegment(p, g.jogPath[i], g.jogPath[i + 1]));
-      } else {
-        best = distPointToSegment(p, g.dimLineStart, g.dimLineEnd);
-      }
-      if (g.ext1Start && g.ext1End) {
-        best = Math.min(best, distPointToSegment(p, g.ext1Start, g.ext1End));
-      }
-      if (g.ext2Start && g.ext2End) {
-        best = Math.min(best, distPointToSegment(p, g.ext2Start, g.ext2End));
-      }
-      best = Math.min(best, dist(p, g.textPoint));
-      // The label is a real click target at any zoom level (e.g. a Ø40 text placed away from its leader line).
-      if (g.label) {
-        const ds = resolveDimStyle(entity, doc);
-        const th = Math.max(1e-9, ds.textHeight * (entity.dimScale ?? ds.scale ?? 1));
-        const halfW = Math.max(th, estimateTextWidth(g.label, th) * 0.5);
-        const c = Math.cos(-g.textAngle);
-        const sn = Math.sin(-g.textAngle);
-        const dx = p.x - g.textPoint.x;
-        const dy = p.y - g.textPoint.y;
-        const lx = dx * c - dy * sn;
-        const ly = dx * sn + dy * c;
-        // Inside the label box the dimension wins (as text drawn on top does). A fixed positive distance would
-        // fall outside the pick tolerance when zoomed in and bring back RAPPORT 2.4 (Ø label not clickable).
-        if (Math.abs(lx) <= halfW && Math.abs(ly) <= th) best = 0;
-      }
-      return best;
+      const { main, ext } = dimensionDistanceParts(entity, p, doc);
+      return Math.min(main, ext);
     }
     case 'leader': {
       let best = Infinity;
@@ -5160,6 +5179,7 @@ export function pickBestEntity(
   let interior: CadEntity | null = null;
   let bestCurve: CadEntity | null = null;
   let bestCurveD = pickTol;
+  let bestCurveDimExtOnly = false;
   let bestFill: CadEntity | null = null;
   let bestFillD = pickTol;
 
@@ -5167,6 +5187,7 @@ export function pickBestEntity(
     if (filter && !filter(e)) return;
     const isFill = AREA_FILL_TYPES.has(e.type);
     let rawD: number;
+    let dimExtOnly = false;
     if (compiledIns) {
       if (compiledIns.leaves.length === 0) {
         if (e.type === 'insert' && e.clipPolygon && e.clipPolygon.length >= 3 && !pointInPolygon(worldPt, e.clipPolygon)) {
@@ -5197,6 +5218,10 @@ export function pickBestEntity(
           }
         }
       }
+    } else if (e.type === 'dimension') {
+      const parts = dimensionDistanceParts(e, worldPt, doc);
+      rawD = Math.min(parts.main, parts.ext);
+      dimExtOnly = parts.ext < parts.main - 1e-6;
     } else {
       rawD = entityDistanceToPoint(e, worldPt, doc);
     }
@@ -5217,13 +5242,14 @@ export function pickBestEntity(
     if (!isFill) {
       // Strictly `<` when iterating back-to-front so exact ties favor the TOPMOST entity!
       // Except a dimension against other geometry (vinkel-broek-og-valg-01): where a line lies exactly under a
-      // dimension's extension or dimension line (an angular dimension's legs run along the lines it measures), the
-      // dimension's stroke is hidden there, so the click takes the line. Elsewhere (the arc, the arrows, the text and
-      // extension lines with nothing under them) the nearest stroke still wins, as before.
-      const geometryUnderDimension = bestCurve?.type === 'dimension' && e.type !== 'dimension' && rawD <= bestCurveD + 1e-6;
+      // dimension's extension line (e.g. an angular dimension's leg or linear extension running along a part edge),
+      // the click takes the underlying geometry. On text, dimension line, arc, arrows, leader or jog path, the
+      // topmost dimension still wins.
+      const geometryUnderDimension = bestCurveDimExtOnly && e.type !== 'dimension' && rawD <= bestCurveD + 1e-6;
       if (rawD <= pickTol && (!bestCurve || rawD < bestCurveD - 1e-6 || geometryUnderDimension)) {
         bestCurveD = rawD;
         bestCurve = e;
+        bestCurveDimExtOnly = e.type === 'dimension' ? dimExtOnly : false;
       }
     } else {
       // Scale area-fill interior hits with zoom-based pickTol so fills never outrank a nearby curve
@@ -7795,30 +7821,28 @@ export function joinEntities(
     const cx = Math.floor(anchor.x / cellSize);
     const cy = Math.floor(anchor.y / cellSize);
     let bestIdx = -1;
+    let bestDist = Infinity;
     let bestMatchedStart = true;
+    const tieEps = 1e-12;
     for (let dx = -1; dx <= 1; dx++) {
       for (let dy = -1; dy <= 1; dy++) {
         const bKey = cellKey(cx + dx, cy + dy);
         const list = buckets.get(bKey);
         if (!list) continue;
-        // Buckets are inserted in strictly ascending unit index order: advance head past consumed units
-        // in amortized O(1) and stop at the first match in each bucket (smallest index guaranteed!).
         let head = bucketHeads.get(bKey) ?? 0;
         while (head < list.length && used[list[head]]) head++;
         bucketHeads.set(bKey, head);
         for (let k = head; k < list.length; k++) {
           const j = list[k];
           if (used[j]) continue;
-          if (bestIdx !== -1 && j >= bestIdx) break;
           const u = units[j];
-          if (eqPt(anchor, u.start, tol)) {
+          const ds = dist(anchor, u.start);
+          const de = dist(anchor, u.end);
+          const d = ds <= de ? ds : de;
+          if (d <= tol && (d + tieEps < bestDist || (Math.abs(d - bestDist) <= tieEps && (bestIdx === -1 || j < bestIdx)))) {
             bestIdx = j;
-            bestMatchedStart = true;
-            break;
-          } else if (eqPt(anchor, u.end, tol)) {
-            bestIdx = j;
-            bestMatchedStart = false;
-            break;
+            bestDist = d;
+            bestMatchedStart = ds <= de;
           }
         }
       }
@@ -7907,6 +7931,33 @@ export function joinEntities(
 }
 
 /**
+ * Scale-aware geometric rounding tolerance for JOIN collinear/cocircular simplification:
+ * depends ONLY on coordinate magnitude and span (never on drawing units or gap-closing `tol`),
+ * so narrow slots (0.1 × 0.00015 m), thin rectangles (100 × 0.001 / 1 × 0.001 m), and flat meter arcs
+ * stay polylines while truly collinear/cocircular segments still merge cleanly even at UTM (500000, 6000000).
+ */
+function joinGeomRoundingTol(points: readonly Point2D[], span = 0): number {
+  let maxCoord = 1;
+  for (const p of points) {
+    const ax = Math.abs(p.x);
+    const ay = Math.abs(p.y);
+    if (ax > maxCoord) maxCoord = ax;
+    if (ay > maxCoord) maxCoord = ay;
+  }
+  return Math.max(1e-9, maxCoord * 1e-12, span * 1e-6);
+}
+
+function joinPolygonAreaAbs(pts: readonly Point2D[]): number {
+  let area2 = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    area2 += (a.x - pts[0].x) * (b.y - pts[0].y) - (b.x - pts[0].x) * (a.y - pts[0].y);
+  }
+  return Math.abs(area2) * 0.5;
+}
+
+/**
  * JOIN command wrapper: delegates chain assembly to `joinEntities`, then simplifies open chains
  * made purely of collinear lines into one `LineEntity` and open chains made purely of cocircular
  * arcs (< 360°) into one `ArcEntity`. Keeps `joinEntities` untouched for Laser Clean, Nesting,
@@ -7960,10 +8011,11 @@ export function joinEntitiesForCommand(
         const pStart = poly.vertices[0];
         const pEnd = poly.vertices[poly.vertices.length - 1];
         const span = dist(pStart, pEnd);
-        if (span > tol) {
+        const perpTol = joinGeomRoundingTol(poly.vertices, span);
+        const closedArea = poly.vertices.length >= 3 ? joinPolygonAreaAbs(poly.vertices) : 0;
+        if (span > perpTol && closedArea <= perpTol * span) {
           const ux = (pEnd.x - pStart.x) / span;
           const uy = (pEnd.y - pStart.y) / span;
-          const perpTol = Math.max(tol, span * 1e-6);
           let collinear = true;
           let prevProj = 0;
           for (let k = 1; k < poly.vertices.length - 1; k++) {
@@ -7995,8 +8047,9 @@ export function joinEntitiesForCommand(
     // 2. Open chain made solely of cocircular ArcEntity pieces (< 360°) -> single ArcEntity
     if (!poly.closed && sources.length >= 2 && sources.every((s): s is ArcEntity => s.type === 'arc') && poly.vertices.length >= 2) {
       const ref = sources[0];
+      const arcTol = joinGeomRoundingTol([ref.center, ...poly.vertices], ref.radius);
       const sameCircle = sources.every(
-        (a) => dist(a.center, ref.center) <= tol && Math.abs(a.radius - ref.radius) <= tol,
+        (a) => dist(a.center, ref.center) <= arcTol && Math.abs(a.radius - ref.radius) <= arcTol,
       );
       if (sameCircle && ref.radius > EPS) {
         let sign = 0;
@@ -8092,7 +8145,8 @@ function mergeOverlappingJoinLines(
     if (e.type !== 'line') continue;
     const dx = e.p2.x - e.p1.x;
     const dy = e.p2.y - e.p1.y;
-    if (Math.hypot(dx, dy) <= tol) continue;
+    const len = Math.hypot(dx, dy);
+    if (len <= joinGeomRoundingTol([e.p1, e.p2], len)) continue;
     let theta = Math.atan2(dy, dx);
     if (theta < 0) theta += Math.PI;
     if (theta >= Math.PI - 1e-9) theta = 0;
@@ -8116,12 +8170,14 @@ function mergeOverlappingJoinLines(
     let open: Group[] = [];
     const groups: Group[] = [];
     for (const line of bucket.lines) {
-      open = open.filter((g) => g.hi > line.s + tol);
+      const lineLen = Math.hypot(line.p2.x - line.p1.x, line.p2.y - line.p1.y);
+      open = open.filter((g) => g.hi > line.s + joinGeomRoundingTol([g.base, line.p1, line.p2], Math.max(g.glen, lineLen)));
       let into: Group | null = null;
       for (const g of open) {
+        const lineTol = joinGeomRoundingTol([g.base, line.p1, line.p2], Math.max(g.glen, lineLen));
         const off = (p: Point2D) => Math.abs(g.gx * (p.y - g.base.y) - g.gy * (p.x - g.base.x)) / g.glen;
-        if (off(line.p1) > tol || off(line.p2) > tol) continue;
-        if (Math.min(g.hi, line.t) - Math.max(g.lo, line.s) <= tol) continue;
+        if (off(line.p1) > lineTol || off(line.p2) > lineTol) continue;
+        if (Math.min(g.hi, line.t) - Math.max(g.lo, line.s) <= lineTol) continue;
         into = g;
         break;
       }

@@ -78,11 +78,14 @@ function* anchors(entity: CadEntity): Generator<Anchor> {
 
 /**
  * Priority when multiple geometric anchors coincide at the same point (lower is preferred):
- * line/polyline endpoints beat arc/spline/point endpoints, and all endpoints beat curve centers so
- * a linear dimension on a corner that happens to sit on an arc center follows the line rather than the arc center.
+ * demote ARC centers below coincident endpoints (578e6bd95: so a linear dimension on a corner sitting
+ * on an arc center follows the line rather than the arc center), while full CIRCLE centers (holes)
+ * keep beta.38's draw-order parity with coincident lines and polylines.
  */
 function anchorCoincidentRank(anchor: Anchor): number {
-  if (anchor.ref.pointRole === 'center') return 2;
+  if (anchor.ref.pointRole === 'center') {
+    return anchor.entity.type === 'arc' ? 2 : 0;
+  }
   if (anchor.entity.type === 'line' || anchor.entity.type === 'polyline') return 0;
   return 1;
 }
@@ -147,11 +150,13 @@ export function bindDimensionAssociations(
   tol = 1e-4,
   preferredEntityId?: string,
   pickedSnaps?: readonly (DimensionPickedSnap | null | undefined)[],
+  allowedEntityIds?: ReadonlySet<string>,
 ): DimensionEntity {
   const block = Object.values(doc.blocks).find(b => b.entities.some(e => e.id === dim.id));
   const paper = doc.layouts.find(l => l.paperEntities?.some(e => e.id === dim.id))
     ?? (doc.entities.some(e => e.id === dim.id) ? undefined : doc.layouts.find(l => l.id === doc.activeSpace));
-  const candidates = block?.entities ?? (paper?.paperEntities ? [...paper.paperEntities, ...doc.entities] : doc.entities);
+  const allCandidates = block?.entities ?? (paper?.paperEntities ? [...paper.paperEntities, ...doc.entities] : doc.entities);
+  const candidates = allowedEntityIds ? allCandidates.filter((e) => allowedEntityIds.has(e.id)) : allCandidates;
 
   // Direct binding when caller knows the exact picked circle/arc (prevents concentric circles or lines at center from hijacking!)
   if (preferredEntityId) {
@@ -237,16 +242,21 @@ export function bindDimensionAssociations(
     best[i] = nearBest[0]?.anchor;
   }
 
-  // For linear/aligned dimensions, if neither endpoint was explicitly pinned elsewhere and a single line/polyline
-  // has coincident endpoints at BOTH p1 and p2, prefer that shared entity for both ends.
+  // For linear/aligned dimensions, if neither endpoint was explicitly pinned elsewhere (nor already bound
+  // to a circle center by draw order) and a single line/polyline has coincident endpoints at BOTH p1 and p2,
+  // prefer that shared entity for both ends.
   if (
     (dim.dimType === 'linear' || dim.dimType === 'aligned') &&
     positions.length >= 2 &&
     !explicit[0] &&
-    !explicit[1]
+    !explicit[1] &&
+    best[0]?.entity.type !== 'circle' &&
+    best[1]?.entity.type !== 'circle'
   ) {
-    const near0 = perPos[0].filter((c) => c.dist <= minDist[0] + tieTol && c.rank === 0);
-    const near1 = perPos[1].filter((c) => c.dist <= minDist[1] + tieTol && c.rank === 0);
+    const isLineOrPoly = (c: { anchor: Anchor; dist: number; rank: number }) =>
+      c.rank === 0 && (c.anchor.entity.type === 'line' || c.anchor.entity.type === 'polyline');
+    const near0 = perPos[0].filter((c) => c.dist <= minDist[0] + tieTol && isLineOrPoly(c));
+    const near1 = perPos[1].filter((c) => c.dist <= minDist[1] + tieTol && isLineOrPoly(c));
     let shared: [Anchor, Anchor] | undefined;
     for (const a0 of near0) {
       const a1 = near1.find((c) => c.anchor.entity.id === a0.anchor.entity.id);

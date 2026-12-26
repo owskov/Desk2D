@@ -147,3 +147,187 @@ describe('other dimension types along drawn geometry', () => {
     expect(pickBestEntity(doc, { x: g.arc!.radius * Math.SQRT1_2, y: g.arc!.radius * Math.SQRT1_2 }, tol)?.id).toBe('D');
   });
 });
+
+describe('dimension text, dimension line, arc, arrow, and jog win over geometry behind them', () => {
+  it('Case 1: DIMLINEAR text and dimension line win over lines crossing behind them (while extension legs still yield)', () => {
+    const lin: DimensionEntity = {
+      ...base,
+      id: 'D1',
+      type: 'dimension',
+      dimType: 'linear',
+      linearDir: 'horizontal',
+      p1: { x: 0, y: 0 },
+      p2: { x: 100, y: 0 },
+      textPos: { x: 50, y: 20 },
+    };
+    const doc = drawing([
+      line('edge_left', 0, 0, 0, 20),
+      line('interior_line', 0, 20, 100, 20), // runs right through text and dim line
+      line('cross_line', 25, 0, 25, 40), // crosses dim line at (25, 20)
+      lin,
+    ]);
+    const g = computeDimensionGeometry(lin, doc);
+    expect(pickBestEntity(doc, g.textPoint, tol)?.id).toBe('D1');
+    expect(pickBestEntity(doc, { x: g.textPoint.x + 3, y: g.textPoint.y }, tol)?.id).toBe('D1');
+    expect(pickBestEntity(doc, { x: 25, y: 20 }, tol)?.id).toBe('D1');
+    // Arrow tip at (0, 20) also belongs to the dimension
+    expect(pickBestEntity(doc, { x: 0, y: 20 }, tol)?.id).toBe('D1');
+    // Clicking along the extension leg away from the dim line still picks the underlying edge
+    expect(pickBestEntity(doc, { x: 0, y: 10 }, tol)?.id).toBe('edge_left');
+  });
+
+  it('Case 2: DIMANGULAR text and arc win over a diagonal line behind them (while extension legs still yield)', () => {
+    const ang: DimensionEntity = {
+      ...base,
+      id: 'ANG1',
+      type: 'dimension',
+      dimType: 'angular',
+      p1: { x: 0, y: 0 },
+      p2: { x: 80, y: 0 },
+      p3: { x: 0, y: 80 },
+      textPos: { x: 40, y: 40 },
+    };
+    const doc = drawing([
+      line('leg1', 0, 0, 80, 0),
+      line('leg2', 0, 0, 0, 80),
+      line('diag_line', 0, 0, 80, 80),
+      ang,
+    ]);
+    const g = computeDimensionGeometry(ang, doc);
+    expect(pickBestEntity(doc, g.textPoint, tol)?.id).toBe('ANG1');
+    const midA = (g.arc!.startAngle + g.arc!.endAngle) / 2;
+    expect(pickBestEntity(doc, { x: g.arc!.radius * Math.cos(midA), y: g.arc!.radius * Math.sin(midA) }, tol)?.id).toBe('ANG1');
+    // Leg away from the arc still picks leg1
+    expect(pickBestEntity(doc, { x: 25, y: 0 }, tol)?.id).toBe('leg1');
+  });
+
+  it('Case 3: DIMRADIUS and moved external text/leader win over a centerline behind them (and jogged path wins)', () => {
+    const rad: DimensionEntity = {
+      ...base,
+      id: 'RAD1',
+      type: 'dimension',
+      dimType: 'radius',
+      p1: { x: 0, y: 0 },
+      p2: { x: 30, y: 0 },
+      textPos: { x: 65, y: 0 },
+      diameterLeader: true,
+    };
+    const doc = drawing([
+      { ...base, id: 'c1', type: 'circle', center: { x: 0, y: 0 }, radius: 30 },
+      line('cl_horiz', -40, 0, 90, 0),
+      rad,
+    ]);
+    expect(pickBestEntity(doc, { x: 65, y: 0 }, tol)?.id).toBe('RAD1'); // text moved outside circle
+    expect(pickBestEntity(doc, { x: 45, y: 0 }, tol)?.id).toBe('RAD1'); // external leader
+    expect(pickBestEntity(doc, { x: 15, y: 0 }, tol)?.id).toBe('RAD1'); // radius line
+
+    // Jogged radius wins on jog path over line behind it
+    const jog: DimensionEntity = {
+      ...base,
+      id: 'JOG1',
+      type: 'dimension',
+      dimType: 'jogged',
+      p1: { x: 0, y: 0 },
+      p2: { x: 40, y: 0 },
+      jogPoint: { x: 10, y: 10 },
+      textPos: { x: 25, y: 0 },
+    };
+    const jDoc = drawing([line('bg', 0, 10, 40, 10), jog]);
+    expect(pickBestEntity(jDoc, { x: 15, y: 10 }, tol)?.id).toBe('JOG1');
+  });
+
+  it('works with rotated UCS, scaled dimStyle, dimension inside a block, and large drawings', () => {
+    // 1. Rotated UCS linear dimension (30°)
+    const rot = Math.PI / 6;
+    const ux = Math.cos(rot), uy = Math.sin(rot);
+    const nx = -uy, ny = ux;
+    const p1 = { x: 0, y: 0 };
+    const p2 = { x: 100 * ux, y: 100 * uy };
+    const mid = { x: 50 * ux + 25 * nx, y: 50 * uy + 25 * ny };
+    const rotDim: DimensionEntity = {
+      ...base,
+      id: 'ROT_D',
+      type: 'dimension',
+      dimType: 'linear',
+      rotation: rot,
+      p1,
+      p2,
+      textPos: mid,
+    };
+    const rotDoc = {
+      ...drawing([
+        line('rot_edge', 0, 0, 25 * nx, 25 * ny),
+        line('rot_cross', mid.x - 20 * nx, mid.y - 20 * ny, mid.x + 20 * nx, mid.y + 20 * ny),
+        rotDim,
+      ]),
+      ucs: { origin: { x: 0, y: 0 }, rotation: rot },
+    };
+    expect(pickBestEntity(rotDoc, mid, tol)?.id).toBe('ROT_D');
+    expect(pickBestEntity(rotDoc, { x: 12 * nx, y: 12 * ny }, tol)?.id).toBe('rot_edge');
+
+    // 2. Scaled dimStyle (scale = 10 -> textHeight = 25)
+    const scaledDim: DimensionEntity = {
+      ...base,
+      id: 'SC_D',
+      type: 'dimension',
+      dimType: 'linear',
+      linearDir: 'horizontal',
+      p1: { x: 0, y: 0 },
+      p2: { x: 400, y: 0 },
+      textPos: { x: 200, y: 150 },
+    };
+    const scDoc: CadDocument = {
+      ...drawing([line('sc_line', 0, 160, 400, 160), line('sc_leg', 0, 0, 0, 150), scaledDim]),
+      dimStyle: { ...drawing([]).dimStyle, textHeight: 2.5, scale: 10 },
+    };
+    // (200, 160) is inside the scaled label box (150 ± 25) over sc_line -> dimension wins
+    expect(pickBestEntity(scDoc, { x: 200, y: 160 }, 2)?.id).toBe('SC_D');
+    // (0, 60) is on the extension leg over sc_leg -> line wins
+    expect(pickBestEntity(scDoc, { x: 0, y: 60 }, 2)?.id).toBe('sc_leg');
+
+    // 3. Dimension inside a block INSERT over a loose line picks the block on text/dimLine
+    const blkDoc = drawing([
+      line('loose_under', 0, 20, 100, 20),
+      { ...base, id: 'blk_ins', type: 'insert', blockName: 'DIM_BLK', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 },
+    ]);
+    blkDoc.blocks.DIM_BLK = {
+      name: 'DIM_BLK',
+      basePoint: { x: 0, y: 0 },
+      entities: [
+        {
+          ...base,
+          id: 'blk_dim',
+          type: 'dimension',
+          dimType: 'linear',
+          linearDir: 'horizontal',
+          p1: { x: 0, y: 0 },
+          p2: { x: 100, y: 0 },
+          textPos: { x: 50, y: 20 },
+        },
+      ],
+    };
+    expect(pickBestEntity(blkDoc, { x: 50, y: 20 }, tol)?.id).toBe('blk_ins');
+
+    // 4. Large drawing pick speed remains fast
+    const many: CadEntity[] = [];
+    for (let i = 0; i < 3000; i++) {
+      const x = 1000 + (i % 100) * 15;
+      const y = Math.floor(i / 100) * 15;
+      many.push(line(`m_${i}`, x, y, x + 10, y));
+    }
+    many.push(line('bg_cross', 0, 20, 100, 20), {
+      ...base,
+      id: 'big_dim',
+      type: 'dimension',
+      dimType: 'linear',
+      linearDir: 'horizontal',
+      p1: { x: 0, y: 0 },
+      p2: { x: 100, y: 0 },
+      textPos: { x: 50, y: 20 },
+    });
+    const bigDoc = drawing(many);
+    const t0 = performance.now();
+    expect(pickBestEntity(bigDoc, { x: 50, y: 20 }, tol)?.id).toBe('big_dim');
+    expect(performance.now() - t0).toBeLessThan(200);
+  });
+});
