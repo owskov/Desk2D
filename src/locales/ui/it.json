@@ -11206,8 +11206,8 @@
   "Leave them out": "Lasciali fuori",
   "Save without them": "Salva senza",
   "Saved {v0} without dimensions and sheets.": "{v0} salvato senza quote e fogli.",
-  "Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.": "Oltre al pezzo, il file conterrebbe anche le quote ({v0}) e i fogli ({v1}) con il testo che hanno sopra.",
-  "Besides the part, the file would also get the sheets ({v0}) with the text on them.": "Oltre al pezzo, il file conterrebbe anche i fogli ({v0}) con il testo che hanno sopra.",
-  "Besides the part, the file would also get the dimensions ({v0}).": "Oltre al pezzo, il file conterrebbe anche le quote ({v0}).",
-  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "Un laser può tagliarli come linee. Lasciali fuori e il file contiene solo il pezzo. Il tuo disegno resta com'è."
+  "Also in the file: dimensions ({v0}) and sheets with content ({v1}).": "Il file include anche quote ({v0}) e fogli con contenuto ({v1}).",
+  "Also in the file: sheets with content ({v0}).": "Il file include anche fogli con contenuto ({v0}).",
+  "Also in the file: dimensions ({v0}).": "Il file include anche quote ({v0}).",
+  "A laser may cut them as lines. Your drawing stays as it is.": "Il laser può tagliare questi elementi come linee. Il disegno resta invariato."
 }

@@ -92,9 +92,9 @@ export default {
         const from = downloads.length;
         await laserBtn.click();
         const text = await asked(4000);
-        assert(/dimensions \(1\)/.test(text) && /sheets \(2\) with the text on them/.test(text),
+        assert(/dimensions \(1\)/.test(text) && !/sheet/i.test(text),
           `The question does not say in plain words what comes along: "${text.slice(0, 300)}"`);
-        assert(/only the part/.test(text) && /drawing stays as it is/.test(text),
+        assert(/cut them as lines/.test(text) && /drawing stays as it is/.test(text),
           `The question does not say what is left out and that the drawing stays: "${text.slice(0, 300)}"`);
         assert(!/viewport|paper space/i.test(text) && !/\bDIMENSION\b/.test(text), `The question uses technical words: "${text.slice(0, 300)}"`);
         const focused = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
@@ -146,6 +146,18 @@ export default {
         assert(count(laser, 'DIMENSION') === 0 && count(laser, 'VIEWPORT') === 0, 'Save without them still wrote them');
         await unchanged();
         return 'Export DXF unchanged; Save without them gives the laser file';
+      });
+
+      await recordStep('Automatic sheets only', 'Laser file (DXF)', 'Mouse', async () => {
+        await ctx.startBlankViaRibbon(page);
+        for (const t of ['RECTANG', '0,0', '600,200']) await submitCli(page, t);
+        await clickRibbonTab(page, 'Output');
+        const from = downloads.length;
+        await laserBtn.click();
+        const dxf = await takeDownload(from);
+        assert(count(dxf, 'VIEWPORT') === 0 && count(dxf, 'LWPOLYLINE') === 1, 'Expected only the part');
+        assert((await getActiveDoc(page)).layouts.length === 2, 'The original lost its two sheets');
+        return 'Automatic download without sheet viewports';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

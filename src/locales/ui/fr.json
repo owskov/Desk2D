@@ -11206,8 +11206,8 @@
   "Leave them out": "Les laisser de côté",
   "Save without them": "Enregistrer sans eux",
   "Saved {v0} without dimensions and sheets.": "{v0} enregistré sans cotes ni feuilles.",
-  "Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.": "En plus de la pièce, le fichier contiendrait aussi les cotes ({v0}) et les feuilles ({v1}) avec le texte qu'elles portent.",
-  "Besides the part, the file would also get the sheets ({v0}) with the text on them.": "En plus de la pièce, le fichier contiendrait aussi les feuilles ({v0}) avec le texte qu'elles portent.",
-  "Besides the part, the file would also get the dimensions ({v0}).": "En plus de la pièce, le fichier contiendrait aussi les cotes ({v0}).",
-  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "Un laser peut les découper comme des lignes. Laissez-les de côté et le fichier ne contient que la pièce. Votre dessin reste tel quel."
+  "Also in the file: dimensions ({v0}) and sheets with content ({v1}).": "Le fichier inclut aussi les cotes ({v0}) et les feuilles avec contenu ({v1}).",
+  "Also in the file: sheets with content ({v0}).": "Le fichier inclut aussi les feuilles avec contenu ({v0}).",
+  "Also in the file: dimensions ({v0}).": "Le fichier inclut aussi les cotes ({v0}).",
+  "A laser may cut them as lines. Your drawing stays as it is.": "Le laser peut les découper comme des lignes. Votre dessin reste intact."
 }

@@ -632,6 +632,7 @@ import { DesktopAppNudge } from './components/DesktopAppNudge';
 import { ResultFeedbackPrompt, type ResultFeedbackCloseReason } from './components/ResultFeedbackPrompt';
 import { FloatingCardSlot } from './components/FloatingCardSlot';
 import { guessedSheetPapers } from '@dxf/sheetPaper';
+import { laserQuestion } from '@dxf/laserQuestion';
 import { hasLaserFileExtras, laserFileExtras, withoutLaserFileExtras, type LaserFileExtras } from '@dxf/laserFile';
 import { ActiveDialog, type BlockCreateDraft, Dialogs, type ModalDialog, type MTextDraft } from './components/Dialogs';
 import { bindPlotMemory, PlotChoiceMemory } from '@core/plotChoices';
@@ -5803,11 +5804,11 @@ export const App: React.FC = () => {
   const askLaserExtras = useCallback((x: LaserFileExtras) => new Promise<'keep' | 'leave' | 'cancel'>(resolve => setDownloadQuestion({
     title: trUi('Laser file (DXF)', uiLang),
     message: x.dimensions > 0 && x.sheets > 0
-      ? trFmt('Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.', { v0: x.dimensions, v1: x.sheets }, uiLang)
+      ? trFmt('Also in the file: dimensions ({v0}) and sheets with content ({v1}).', { v0: x.dimensions, v1: x.sheets }, uiLang)
       : x.sheets > 0
-        ? trFmt('Besides the part, the file would also get the sheets ({v0}) with the text on them.', { v0: x.sheets }, uiLang)
-        : trFmt('Besides the part, the file would also get the dimensions ({v0}).', { v0: x.dimensions }, uiLang),
-    detail: trUi('A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.', uiLang),
+        ? trFmt('Also in the file: sheets with content ({v0}).', { v0: x.sheets }, uiLang)
+        : trFmt('Also in the file: dimensions ({v0}).', { v0: x.dimensions }, uiLang),
+    detail: trUi('A laser may cut them as lines. Your drawing stays as it is.', uiLang),
     confirmLabel: trUi('Leave them out', uiLang), confirmTone: 'primary', defaultFocus: 'confirm',
     secondaryLabel: trUi('Keep them', uiLang), cancelLabel: trUi('Cancel', uiLang),
     onConfirm: () => resolve('leave'), onSecondary: () => resolve('keep'), onCancel: () => resolve('cancel'),
@@ -6190,9 +6191,11 @@ export const App: React.FC = () => {
           ? overrideDoc
           : exportableDoc;
       const found = laserFileExtras(targetDoc);
-      let leftOut = extras === 'leave-out' && hasLaserFileExtras(found);
-      if (extras === 'ask' && hasLaserFileExtras(found)) {
-        const answer = await askLaserExtras(found);
+      // A silent laser download uses the same default as Enter, including removal of automatic viewports.
+      let leftOut = extras !== 'keep' && hasLaserFileExtras(found);
+      const question = extras === 'ask' ? laserQuestion(targetDoc) : null;
+      if (question) {
+        const answer = await askLaserExtras(question);
         if (answer === 'cancel') {
           setFileNotice(null);
           appendLogs([`Save cancelled ("${targetDoc.name}.dxf").`]);

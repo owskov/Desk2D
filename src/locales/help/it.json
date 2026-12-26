@@ -96,7 +96,7 @@
         "Usa Illustrator → Laser Studio (Strumenti → Illustrator → Laser o AILASER) per trasformare automaticamente file .ai complessi in file DXF/SVG pronti al 100% per il taglio laser (chiusura automatica delle aperture, instradamento dei dettagli interni aperti su SCORE, fusione dei tagli sovrapposti, aggiunta di ponticelli stencil alle isole interne e adattamento di archi fluidi).",
         "Usa TEMPLATE (DWT) per salvare i layer aziendali, gli stili di testo, gli stili di quota e i cartigli come modello riutilizzabile.",
         "Se scegli un altro disegno iniziale in Inizio → Benvenuto e fai clic su Salva impostazioni, la barra dei risultati offre Nuovo disegno ora. Si apre in una nuova scheda; il disegno aperto resta com’è, anche con lavoro non salvato.",
-        "Per un file laser di un pezzo usa Output › Parti, laser e nesting › File laser (DXF). Se il file conterrebbe anche quote o i fogli con il testo sopra, chiede prima: Lasciali fuori (anche Invio) dà un file con il solo pezzo, Mantienili salva tutto. Il tuo disegno resta com’è. Dopo Esporta DXF la barra dei risultati dice lo stesso e offre Salva senza.",
+        "Il file laser (DXF) chiede se includere le quote e i fogli con note o oggetti propri. Invio li esclude. Puoi anche conservare tutto. Se ci sono solo fogli automatici, vengono esclusi senza chiedere. Il disegno resta invariato.",
         "La prima volta, in Configurazione rapida è scelto Vuoto metrico (mm), così inizi su un foglio vuoto. La pianta di esempio è a un clic in Disegni di esempio: Pianta architettonica (mm). Un disegno iniziale scelto prima resta com’è."
       ]
     },

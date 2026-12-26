@@ -11206,8 +11206,8 @@
   "Leave them out": "Weglassen",
   "Save without them": "Ohne sie speichern",
   "Saved {v0} without dimensions and sheets.": "{v0} ohne Bemaßungen und Blätter gespeichert.",
-  "Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.": "Neben dem Teil würde die Datei auch die Bemaßungen ({v0}) und die Blätter ({v1}) mit dem Text darauf enthalten.",
-  "Besides the part, the file would also get the sheets ({v0}) with the text on them.": "Neben dem Teil würde die Datei auch die Blätter ({v0}) mit dem Text darauf enthalten.",
-  "Besides the part, the file would also get the dimensions ({v0}).": "Neben dem Teil würde die Datei auch die Bemaßungen ({v0}) enthalten.",
-  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "Ein Laser kann sie als Linien schneiden. Lassen Sie sie weg, dann enthält die Datei nur das Teil. Ihre Zeichnung bleibt, wie sie ist."
+  "Also in the file: dimensions ({v0}) and sheets with content ({v1}).": "Auch in der Datei: Maße ({v0}) und Blätter mit Inhalt ({v1}).",
+  "Also in the file: sheets with content ({v0}).": "Auch in der Datei: Blätter mit Inhalt ({v0}).",
+  "Also in the file: dimensions ({v0}).": "Auch in der Datei: Maße ({v0}).",
+  "A laser may cut them as lines. Your drawing stays as it is.": "Der Laser kann sie als Linien schneiden. Ihre Zeichnung bleibt unverändert."
 }

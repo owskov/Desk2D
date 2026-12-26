@@ -96,7 +96,7 @@
         "Usa Illustrator → Estudio láser (Herramientas → Illustrator → Láser o AILASER) para convertir automáticamente archivos .ai complejos en archivos DXF/SVG 100 % listos para corte láser (cierre automático de brechas, desvío de detalles internos abiertos a SCORE, fusión de cortes solapados, puentes de plantilla en islas flotantes y ajuste de arcos suaves).",
         "Usa TEMPLATE (DWT) para guardar las capas de tu empresa, estilos de texto, estilos de cota y cajetines como una plantilla reutilizable.",
         "Si elige otro dibujo inicial en Inicio → Bienvenida y hace clic en Guardar ajustes, la barra de resultados ofrece Nuevo dibujo ahora. Se abre en una pestaña nueva; el dibujo que tiene abierto queda como está, también con trabajo sin guardar.",
-        "Para un archivo láser de una pieza, use Salida › Piezas, láser y anidado › Archivo láser (DXF). Si el archivo también llevaría cotas o las hojas con el texto que tienen, pregunta primero: Dejarlos fuera (también Intro) da un archivo solo con la pieza, Conservarlos lo guarda todo. Su dibujo se queda como está. Después de Exportar DXF, la barra de resultados dice lo mismo y ofrece Guardar sin ellos.",
+        "Al crear un archivo para láser (DXF) se le pregunta por las cotas y las hojas con notas u objetos propios. Pulse Intro para omitirlas o elija conservar todo. Si solo hay hojas automáticas, se omiten sin preguntar. Su dibujo no cambia.",
         "La primera vez, Configuración rápida tiene elegido En blanco métrico (mm), así que empieza en una hoja vacía. El plano de ejemplo está a un clic en Dibujos de ejemplo: Plano arquitectónico de planta (mm). Un dibujo inicial que haya elegido antes se queda como está."
       ]
     },

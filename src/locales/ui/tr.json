@@ -11273,8 +11273,8 @@
   "Leave them out": "Dışarıda bırak",
   "Save without them": "Bunlar olmadan kaydet",
   "Saved {v0} without dimensions and sheets.": "{v0} ölçüler ve paftalar olmadan kaydedildi.",
-  "Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.": "Parçanın yanında dosya ölçüleri ({v0}) ve üzerindeki yazılarla birlikte paftaları ({v1}) da alırdı.",
-  "Besides the part, the file would also get the sheets ({v0}) with the text on them.": "Parçanın yanında dosya, üzerindeki yazılarla birlikte paftaları ({v0}) da alırdı.",
-  "Besides the part, the file would also get the dimensions ({v0}).": "Parçanın yanında dosya ölçüleri ({v0}) de alırdı.",
-  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "Bir lazer bunları çizgi olarak kesebilir. Dışarıda bırakırsanız dosyada yalnızca parça olur. Çiziminiz olduğu gibi kalır."
+  "Also in the file: dimensions ({v0}) and sheets with content ({v1}).": "Dosyada ayrıca ölçüler ({v0}) ve içerikli paftalar ({v1}) var.",
+  "Also in the file: sheets with content ({v0}).": "Dosyada ayrıca içerikli paftalar ({v0}) var.",
+  "Also in the file: dimensions ({v0}).": "Dosyada ayrıca ölçüler ({v0}) var.",
+  "A laser may cut them as lines. Your drawing stays as it is.": "Lazer bunları çizgi olarak kesebilir. Çiziminiz değişmez."
 }
