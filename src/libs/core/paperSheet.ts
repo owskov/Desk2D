@@ -645,12 +645,16 @@ export function drawingBaseName(name: string): string {
   return name.replace(/\.(dwg|dxf|f2d|dwt|f2dt|json)$/i, '').trim() || 'Drawing';
 }
 
-/** The drawing title is independent of the sheet name, which belongs in the footer. */
+/**
+ * Human sheet title for title blocks & sheet lists: an explicit title wins, then a user-given
+ * sheet name, then the drawing name (never the placeholder "UNTITLED DRAWING").
+ */
 export function resolveSheetTitle(layout: LayoutConfig, drawingName: string): string {
   const title = (layout.title ?? '').trim();
   const auto = (layout.autoTitle ?? '').trim();
   if (title === 'Imported_DXF' || (title && auto && title === auto)) return drawingBaseName(drawingName);
   if (title && title !== DEFAULT_LAYOUT_TITLE) return layout.title!;
+  if (layout.name && !isDefaultLayoutName(layout.name)) return layout.name;
   return drawingBaseName(drawingName);
 }
 

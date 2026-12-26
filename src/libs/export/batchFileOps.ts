@@ -14,7 +14,7 @@ import { serializeDrawingDwg } from './drawingDwg';
 import { describeBlockMetaDropped, describeLayoutViewportReport } from '@dwg/r2000Writer';
 import type { AppLanguage } from '@core/i18n';
 import { findOwnTitleBlock, titleBlockIsDefault } from '@core/titleBlockDetect';
-import { isPristineDefaultLayout, resolveSheetTitle } from '@core/paperSheet';
+import { isPristineDefaultLayout } from '@core/paperSheet';
 import type { PlotChoiceFields } from '@core/plotChoices';
 import { noteFileWrite } from '@core/savedDrawing';
 import { inspectDxfExport, summarizeDxfExportSimplifications, writeDxf, writeDxfBlobAsync } from '@dxf/writer';
@@ -383,12 +383,16 @@ export function batchPdfPrintsNothing(tabs: ReadonlyArray<Pick<BatchTabSource, '
   return sheets > 0;
 }
 
-function resolveBatchSheet(tab: BatchTabSource, layout: LayoutConfig, config: BatchPdfConfig): LayoutConfig {
+function resolveBatchSheet(tab: BatchTabSource, layout: LayoutConfig, idx: number, count: number, config: BatchPdfConfig): LayoutConfig {
   const doc = tab.doc;
   // The last PDF dialog on this sheet of this drawing (also a drawing without sheets): those are its own choices.
   const remembered = tab.plotChoices?.(layout) ?? null;
   const base: LayoutConfig = remembered ? { ...layout, ...remembered } : layout;
-  const title = resolveSheetTitle(base, doc.name);
+  const title = base.title && base.title !== 'Desk2D Drawing'
+    ? base.title
+    : count > 1
+      ? `${doc.name} — ${base.name || `Sheet ${idx + 1}`}`
+      : doc.name;
   // Desk2D's title block only by default (no sheets, an untouched auto sheet): the last explicit choice, else off on a
   // drawing that has its own. The same rule as the PDF dialog and Publish PDF.
   const tbDefault = titleBlockIsDefault(doc, layout);
@@ -447,8 +451,8 @@ export function planBatchPdf(tabs: ReadonlyArray<BatchTabSource>, config: BatchP
   for (const tab of tabs) {
     const { sheets, untouchedLeftOut: untouched } = batchSheetsOf(tab.doc, config.includeAllLayouts);
     untouchedLeftOut += untouched;
-    sheets.forEach((sheet) => {
-      const layout = resolveBatchSheet(tab, sheet, config);
+    sheets.forEach((sheet, idx) => {
+      const layout = resolveBatchSheet(tab, sheet, idx, sheets.length, config);
       const baseName =
         sheets.length > 1
           ? `${sanitizeDrawingBaseName(tab.doc.name)}_${sanitizeDrawingBaseName(layout.name, 'Sheet')}`

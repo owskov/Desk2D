@@ -455,7 +455,7 @@ describe('what cannot be kept is named before saving', () => {
     expect(resolveSheetTitle(withUserDxf.layouts[0], withUserDxf.name)).toBe('Hovedhal Syd');
   }, 60000);
 
-  it.each(['f2d', 'dxf', 'dwg'])('keeps copied sheets, reused names, field values and independent titles in %s', async (ext) => {
+  it.each(['f2d', 'dxf', 'dwg'])('keeps copied sheets, reused names, field values and automatic or typed titles in %s', async (ext) => {
     const original = drawing();
     const sheet = original.layouts[0];
     const previous = 'Plan';
@@ -472,7 +472,7 @@ describe('what cannot be kept is named before saving', () => {
     const reopened = ext === 'f2d' ? deserializeProject(serializeProject(doc), 'Tegning1.f2d')
       : ext === 'dxf' ? viaDxf(doc) : await viaDwg(doc);
     expect(reopened.layouts.map((l) => l.name)).toEqual(['Detail', previous]);
-    expect(reopened.layouts.map((l) => resolveSheetTitle(l, reopened.name))).toEqual(['Tegning1', 'North elevation']);
+    expect(reopened.layouts.map((l) => resolveSheetTitle(l, reopened.name))).toEqual(['Detail', 'North elevation']);
     for (const layout of reopened.layouts) {
       const field = layout.paperEntities?.find((e) => e.type === 'text');
       expect(field).toMatchObject({ text: layout.name });

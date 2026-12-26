@@ -86,7 +86,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Rename a sheet from its tab or the Sheets dialog. One Undo restores its name without changing the drawing title. PDF bookmarks follow sheet names, and FIELD offers Sheet name in all supported languages.
+- Rename a sheet from its tab or the Sheets dialog. One Undo restores its name and automatic title. A title you typed stays the same. PDF bookmarks follow sheet names, and FIELD offers Sheet name in all supported languages.
 
 - **Dog-bones** now stay on the part when you move, copy or nest it. Loose lines and arcs become one closed outline. Undo restores the original pieces. A matching router bit reaches the corners without tiny reverse arcs. CNC / CAM Studio reopens after the step and asks you to check the job again.
 - **Editing a constraint badge, constraint list value, or sketch dimension no longer drifts a bound figure's origin.** Changing a driving dimension directly on the canvas badge, in the constraints list, or via a sketch dimension now keeps the figure's lower-left corner anchored identically to `PARAMETERS` (including rounded corners and expressions, while honoring explicit `GCFIX` anchors first).
