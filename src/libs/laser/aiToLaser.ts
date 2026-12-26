@@ -8928,8 +8928,9 @@ export function applyAiLaserToDocument(
       existing.set(l.name, { ...prev, visible: true, frozen: false });
     }
   }
-  const retainExisting = Boolean(opts?.append) || Boolean(opts?.scopeIds && opts.scopeIds.size > 0);
-  const keepDestUnits = retainExisting && doc.entities.length > 0 && doc.settings.units !== 'mm';
+  // The drawing always keeps its own unit, so its sizes, dimension style, texts, grid and hatch scale still fit: the
+  // laser output (built in mm) is scaled into that unit — also when Apply replaces everything (laserclean-rester-01).
+  const keepDestUnits = doc.settings.units !== 'mm';
   const fromMm = keepDestUnits ? 1 / unitToMmFactor(doc.settings.units) : 1;
   const scaledBuilt =
     Math.abs(fromMm - 1) > 1e-9
