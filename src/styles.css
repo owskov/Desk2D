@@ -13141,6 +13141,21 @@ div.ribbon-smart-wide {
   overflow-wrap: break-word;
 }
 
+/* Plot dimension fix: what it changes on other sheets, then the button, read top to bottom. */
+.plot-precheck-chip .plot-dim-fix {
+  flex: 1 1 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.plot-precheck-chip .plot-dim-fix > span {
+  overflow-wrap: break-word;
+  max-width: 100%;
+}
+
 .plot-precheck-chip .mini-btn {
   flex: 0 1 auto;
   height: auto;
