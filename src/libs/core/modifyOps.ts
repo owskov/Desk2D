@@ -1780,6 +1780,23 @@ export function cloneEntitySetWithRemap(
   }
 
   return rawCopies.map((e) => {
+    if (e.type === 'mline' && (e.joints?.length || e.openings?.length)) {
+      // Reconnect only within the copy, before MIRROR checks for detached openings.
+      const joints = e.joints?.flatMap(joint => {
+        const host = idMap.get(joint.host);
+        const branch = idMap.get(joint.branch);
+        return host && branch ? [{ ...joint, host, branch }] : [];
+      });
+      const openings = e.openings?.flatMap(opening => {
+        const insertId = idMap.get(opening.insertId);
+        return insertId ? [{ ...opening, id: createId(), insertId }] : [];
+      });
+      return {
+        ...e,
+        joints: joints?.length ? joints : undefined,
+        openings: openings?.length ? openings : undefined,
+      };
+    }
     if (e.type === 'dimension') {
       const remapRef = (ref: typeof e.assocRef1) => {
         if (!ref) return undefined;

@@ -47,6 +47,7 @@ import {
   extentOnSheet,
   nestSheetSuffix,
   nestSheetsZipName,
+  sanitizeExportFileSegment,
   sheetLocalCutDoc,
   splitCutByNestSheet,
   type NestCutSplit,
@@ -93,20 +94,30 @@ interface CutJob {
   sheet: number | null;
   origin: Point2D | null;
   size: { w: number; h: number } | null;
+  material?: string;
   ids: string[];
 }
 
 /** One job per sheet (in sheet order), then the outlines on no sheet; a drawing without a nest is one job as before. */
 function cutJobs(split: NestCutSplit, allIds: readonly string[]): CutJob[] {
   if (split.sheets.length === 0) return [{ sheet: null, origin: null, size: null, ids: [...allIds] }];
-  const jobs: CutJob[] = split.sheets.map((s) => ({ sheet: s.sheet + 1, origin: s.origin, size: s.size, ids: s.ids }));
+  const jobs: CutJob[] = split.sheets.map((s) => ({
+    sheet: s.sheet + 1,
+    origin: s.origin,
+    size: s.size,
+    ...(s.material ? { material: s.material } : {}),
+    ids: s.ids,
+  }));
   if (split.rest.length > 0) jobs.push({ sheet: null, origin: null, size: null, ids: split.rest });
   return jobs;
 }
 
-/** File name of a job: "<base>_sheet_2.nc"; outlines on no sheet next to sheets: "<base>_drawing.nc"; no nest: "<base>.nc". */
+/** File name of a job: "<base>_sheet_2.nc" (or "<base>_<material>_sheet_2.nc" when tagged with a material); outlines on no sheet next to sheets: "<base>_drawing.nc"; no nest: "<base>.nc". */
 function jobFileName(base: string, job: CutJob, jobs: readonly CutJob[], ext: string): string {
-  if (job.sheet !== null) return `${base}_${nestSheetSuffix(job.sheet - 1)}.${ext}`;
+  if (job.sheet !== null) {
+    const mat = job.material ? `_${sanitizeExportFileSegment(job.material, 'mat')}` : '';
+    return `${base}${mat}_${nestSheetSuffix(job.sheet - 1)}.${ext}`;
+  }
   return jobs.length > 1 ? `${base}_drawing.${ext}` : `${base}.${ext}`;
 }
 
@@ -2288,7 +2299,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               {camSimSheetLabel(uiLang)}
               <select data-testid="cam-sim-sheet" value={simJobIndex} onChange={(e) => setSimJobIdx(Number(e.target.value))}>
                 {gcodeJobs.map((j, i) => (
-                  <option key={j.sheet ?? 'rest'} value={i}>{camSheetName(j.sheet, uiLang)}</option>
+                  <option key={j.sheet ?? 'rest'} value={i}>
+                    {j.material ? `${j.material} · ${camSheetName(j.sheet, uiLang)}` : camSheetName(j.sheet, uiLang)}
+                  </option>
                 ))}
               </select>
             </label>

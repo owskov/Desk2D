@@ -1,3 +1,4 @@
+import { finishWallSegments, jointOutlines } from './wallJoints';
 import {
   angleBetweenPoints,
   arcEndpoints,
@@ -1164,13 +1165,13 @@ export function clipEntitiesToPolygon(
       }
       case 'mline': {
         const { left, right } = computeMLineOutlines(e.points, e.width, e.justification, e.closed);
-        if (e.openings?.length) {
-          for (const segment of computeMLineOutlineSegments(e)) pushClippedPath(e, segment, false);
+        if (e.joints?.length || e.openings?.length) {
+          for (const segment of wallSegments(e, doc)) pushClippedPath(e, segment, false);
         } else {
           pushClippedPath(e, left, e.closed);
           pushClippedPath(e, right, e.closed);
         }
-        if (!e.closed && e.caps && left.length >= 2 && right.length >= 2) {
+        if (!e.joints?.length && !e.openings?.length && !e.closed && e.caps && left.length >= 2 && right.length >= 2) {
           pushClippedPath(e, [left[0], right[0]], false);
           pushClippedPath(e, [left[left.length - 1], right[right.length - 1]], false);
         }
@@ -1621,10 +1622,16 @@ export function resolveBlockAttributeTexts(
  * FR-042: Geometrically split MLINE wall outlines around any smart openings (doors/windows)
  * and generate square jambs. Shared by rendering and export.
  */
+export function wallSegments(wall: MLineEntity, doc?: CadDocument): Array<[Point2D, Point2D]> {
+  const joints = jointOutlines(wall, doc);
+  return finishWallSegments(computeMLineOutlineSegments(wall, joints.outlines), joints);
+}
+
 export function computeMLineOutlineSegments(
   entity: Pick<MLineEntity, 'points' | 'width' | 'justification' | 'closed' | 'openings'>,
+  outlines = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed),
 ): Array<[Point2D, Point2D]> {
-  const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
+  const { left, right } = outlines;
   const segCount = entity.closed ? entity.points.length : entity.points.length - 1;
   if (segCount <= 0) return [];
   const openings = entity.openings ?? [];
@@ -4409,6 +4416,9 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       ]);
     }
     case 'mline': {
+      if (entity.joints?.length || entity.openings?.length) {
+        return bboxFromPoints([...entity.points, ...wallSegments(entity,doc).flat()]);
+      }
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
       return bboxFromPoints([...entity.points, ...left, ...right]);
     }
@@ -4737,6 +4747,11 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
       return Math.hypot(p.x - cx, p.y - cy);
     }
     case 'mline': {
+      if (entity.joints?.length || entity.openings?.length) {
+        let nearest = Infinity;
+        for (const [a,b] of wallSegments(entity,doc)) nearest = Math.min(nearest,distPointToSegment(p,a,b));
+        return nearest;
+      }
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
       let best = Infinity;
       for (const arr of [left, right]) {
@@ -5473,6 +5488,9 @@ export function entityMatchesBox(
     case 'wipeout':
       return loopsIntersectRect([entity.points], box);
     case 'mline': {
+      if (entity.joints?.length || entity.openings?.length) {
+        return wallSegments(entity,doc).some(([a,b]) => segmentIntersectsRect(a,b,box.minX,box.minY,box.maxX,box.maxY));
+      }
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
       for (const arr of [left, right]) {
         const count = entity.closed ? arr.length : arr.length - 1;
@@ -5681,6 +5699,9 @@ export function entityToPrimitives(entity: CadEntity, doc: CadDocument, depth = 
       return out;
     }
     case 'mline': {
+      if (entity.joints?.length || entity.openings?.length) {
+        return wallSegments(entity,doc).map(([p1,p2]) => ({ kind: 'segment', p1, p2 }));
+      }
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
       const out: CurvePrimitive[] = [];
       for (const arr of [left, right]) {
@@ -7915,8 +7936,8 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
   if (entity.type === 'mline') {
     const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
     const out: CadEntity[] = [];
-    if (entity.openings?.length) {
-      for (const [p1, p2] of computeMLineOutlineSegments(entity)) {
+    if (entity.joints?.length || entity.openings?.length) {
+      for (const [p1, p2] of wallSegments(entity, doc)) {
         out.push({ ...style, id: createId(), type: 'line', p1, p2 });
       }
     } else {
@@ -7927,7 +7948,7 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
         }
       }
     }
-    if (!entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
+    if (!entity.joints?.length && !entity.openings?.length && !entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
       out.push({ ...style, id: createId(), type: 'line', p1: left[0], p2: right[0] });
       out.push({ ...style, id: createId(), type: 'line', p1: left[left.length - 1], p2: right[right.length - 1] });
     }

@@ -37,7 +37,7 @@ import {
   computeDimensionTextPos,
   dimensionLinePieces,
   computeDimensionTicks,
-  computeMLineOutlineSegments,
+  wallSegments,
   createDefaultLayouts,
   constructionLinesOf,
   insertAttributeSlots,
@@ -2470,15 +2470,15 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
 
     case 'mline': {
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
-      if (entity.openings && entity.openings.length > 0) {
-        for (const [p1, p2] of computeMLineOutlineSegments(entity)) {
+      if (entity.joints?.length || entity.openings?.length) {
+        for (const [p1, p2] of wallSegments(entity, doc)) {
           stroke([p1, p2]);
         }
       } else {
         stroke(left, entity.closed);
         stroke(right, entity.closed);
       }
-      if (!entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
+      if (!entity.joints?.length && !entity.openings?.length && !entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
         stroke([left[0], right[0]]);
         stroke([left[left.length - 1], right[right.length - 1]]);
       }
@@ -2883,15 +2883,17 @@ function renderNestSheetSummaryLine(
   pageW: number,
   lang: AppLanguage = 'en',
 ): void {
-  const perSheet = new Map<string, { sheetNum: number; places: Map<string, string> }>();
+  const perSheet = new Map<string, { sheetNum: number; material?: string; places: Map<string, string> }>();
   for (const e of doc.entities) {
     const tag = e.nestCopy;
     if (tag?.role !== 'part' || typeof tag.sheet !== 'number') continue;
     const key = `${tag.run}:${tag.sheet}`;
     let entry = perSheet.get(key);
     if (!entry) {
-      entry = { sheetNum: perSheet.size + 1, places: new Map<string, string>() };
+      entry = { sheetNum: perSheet.size + 1, ...(tag.material ? { material: tag.material } : {}), places: new Map<string, string>() };
       perSheet.set(key, entry);
+    } else if (!entry.material && tag.material) {
+      entry.material = tag.material;
     }
     const placeKey = `${tag.run}:${tag.place ?? e.id}`;
     if (!entry.places.has(placeKey)) {
@@ -2906,7 +2908,7 @@ function renderNestSheetSummaryLine(
     const counts = new Map<string, number>();
     for (const name of entry.places.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
     const items = [...counts.entries()].map(([name, cnt]) => `${name} ×${cnt}`).join(', ');
-    segments.push(`${sheetWord} ${entry.sheetNum}: ${items}`);
+    segments.push(entry.material ? `${entry.material} · ${sheetWord} ${entry.sheetNum}: ${items}` : `${sheetWord} ${entry.sheetNum}: ${items}`);
   }
   const fullLine = segments.join('  ·  ');
   const maxWidthPt = Math.max(120, pageW - 2 * MARGIN_PT - 12);
