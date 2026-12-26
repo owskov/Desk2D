@@ -11017,6 +11017,8 @@
   "Width of the laser cut (kerf). Typical 0.1–0.3 mm. The recommended values follow it.": "Ancho del corte láser (kerf). Normalmente 0,1–0,3 mm. Los valores recomendados lo siguen.",
   "Your value": "Su valor",
   "skipped": "omitido",
+  "Dust strokes to remove: {v0}. Nothing will remain to cut or save.": "Trazos de polvo que se eliminarán: {v0}. No quedará nada que cortar ni guardar.",
+  "Dust strokes filtered out: {v0}. There is nothing to insert or save. The original file is unchanged.": "Trazos de polvo descartados: {v0}. No hay nada que insertar ni guardar. El archivo original no cambia.",
   "Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.": "No hay nada que cortar: el archivo o la selección no tiene líneas, curvas ni formas (el texto no se corta). Selecciona geometría en el dibujo o añade otro archivo.",
   "Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.": "Aplicado: el resultado se muestra en el dibujo (Ctrl+Z lo deshace). Sus otros archivos siguen en el estudio.",
   "Back to {v0}": "Volver a {v0}",

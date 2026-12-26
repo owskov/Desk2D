@@ -1482,6 +1482,40 @@ export default {
         },
       );
 
+      await ctx.recordStep('Laser-Heal: dust-only selection', 'Select two specks → Apply → Undo', 'LASERHEAL', async () => {
+        await ctx.startBlankViaRibbon(page);
+        for (const cmd of ['RECTANG', '0,0', '100,60', 'LINE', '50,30', '50.1,30.05', '', 'LINE', '55,35', '55.1,35.05', '', 'ZOOM', 'E']) {
+          await ctx.submitCli(page, cmd);
+        }
+        await ctx.waitRaf(page);
+        const before = await ctx.getActiveDoc(page);
+        const a = await ctx.worldToPagePoint(page, 40, 40);
+        const b = await ctx.worldToPagePoint(page, 60, 20);
+        await page.mouse.move(a.x, a.y);
+        await page.mouse.down();
+        await page.mouse.move(b.x, b.y, { steps: 8 });
+        await page.mouse.up();
+        await ctx.waitRaf(page);
+        const { selectionIds, undoDepth } = await summary();
+        assert(selectionIds.length === 2, 'Select only the two dust strokes');
+        const studio = await openAilaser('Output');
+        await waitHeal('dust', 2, 'Dust only');
+        assert((await page.getByTestId('ailaser-heal-status').innerText()).includes('Dust strokes to remove: 2'), 'Explain the empty result');
+        assert(await page.getByTestId('bfs-save').isDisabled(), 'No empty cutting file');
+        await page.getByTestId('ailaser-heal-apply').click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 1);
+        const close = page.getByTestId('bfs-peek-close');
+        if (await close.isVisible()) await close.click();
+        await studio.waitFor({ state: 'detached', timeout: 5000 });
+        const after = await ctx.getActiveDoc(page);
+        assert(after.entities.length === 1 && after.entities[0].id === before.entities[0].id, 'Keep the unselected plate');
+        assert((await summary()).undoDepth === undoDepth + 1, 'Delete in one operation');
+        await page.keyboard.press('Control+z');
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 3);
+        assert(JSON.stringify((await ctx.getActiveDoc(page)).entities) === JSON.stringify(before.entities), 'Restore the exact strokes');
+        return 'Two selected strokes removed, plate kept, no empty output, one Undo restores both';
+      });
+
       await ctx.recordStep(
         'Laser-Heal Noun-First: Window-Selected Part Only, Apply plan & 1-Step Undo',
         'CLI draw plate + defects + far dust -> mouse window-select plate -> Output -> Illustrator -> Laser -> plan for selection -> Apply plan -> Ctrl+Z -> add a file -> lands beside the drawing',

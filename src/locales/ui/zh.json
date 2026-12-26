@@ -11085,6 +11085,8 @@
   "Width of the laser cut (kerf). Typical 0.1–0.3 mm. The recommended values follow it.": "激光切割宽度（kerf）。通常为 0.1–0.3 mm。推荐值会随之变化。",
   "Your value": "您的值",
   "skipped": "已跳过",
+  "Dust strokes to remove: {v0}. Nothing will remain to cut or save.": "将移除的细小杂线数：{v0}。移除后将没有可切割或保存的内容。",
+  "Dust strokes filtered out: {v0}. There is nothing to insert or save. The original file is unchanged.": "已滤除的细小杂线数：{v0}。没有可插入或保存的内容。原文件保持不变。",
   "Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.": "此处没有可切割的内容：该文件或选择中没有线条、曲线或形状（文字不会被切割）。请在图纸中选择几何图形，或添加其他文件。",
   "Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.": "已应用 — 结果显示在图纸中（Ctrl+Z 可撤销）。你的其他文件仍在工作室中。",
   "Back to {v0}": "返回 {v0}",

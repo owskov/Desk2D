@@ -9036,6 +9036,12 @@ export function applyAiLaserToDocument(
    */
   opts?: { scopeIds?: ReadonlySet<string> | null; append?: boolean; placeBeside?: boolean },
 ): CadDocument {
+  // Deletion only: keep the current layer and do not add or thaw any output layers.
+  if (!result.allEntities.length && result.stats.dustRemoved > 0) {
+    if (opts?.append) return doc;
+    const scope = opts?.scopeIds;
+    return { ...doc, entities: scope?.size ? doc.entities.filter(e => !scope.has(e.id)) : [] };
+  }
   const built = buildAiLaserDocument(result, doc.name);
   const existing = new Map(doc.layers.map((l) => [l.name, l]));
   for (const l of built.layers) {

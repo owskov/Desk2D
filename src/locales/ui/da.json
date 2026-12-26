@@ -11076,6 +11076,8 @@
   "Width of the laser cut (kerf). Typical 0.1–0.3 mm. The recommended values follow it.": "Bredden af lasersnittet (kerf). Typisk 0,1–0,3 mm. De anbefalede værdier følger den.",
   "Your value": "Din værdi",
   "skipped": "springes over",
+  "Dust strokes to remove: {v0}. Nothing will remain to cut or save.": "Støvstreger, der fjernes: {v0}. Der bliver intet tilbage at skære eller gemme.",
+  "Dust strokes filtered out: {v0}. There is nothing to insert or save. The original file is unchanged.": "Frasorterede støvstreger: {v0}. Der er intet at indsætte eller gemme. Den oprindelige fil er uændret.",
   "Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.": "Intet at skære her: filen eller markeringen har ingen linjer, kurver eller former (tekst skæres ikke). Markér geometri i tegningen, eller tilføj en anden fil.",
   "Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.": "Anvendt — resultatet vises i tegningen (Ctrl+Z fortryder). Dine andre filer ligger stadig i studiet.",
   "Back to {v0}": "Tilbage til {v0}",
