@@ -180,6 +180,11 @@ export function nestSheetFilesMessage(args: {
   return out.join(' ');
 }
 
+/** "Not in the file: {list}." in the words of the 2D Nesting DXF message. */
+export function nestNotInFileText(list: string, lang: AppLanguage): string {
+  return f('Not in the file: {list}.', { list }, lang);
+}
+
 /** "2 sheets: sheet 1: 11, sheet 2: 1." and what is not on them, for the notice after Apply and the sheets-only logs. */
 export function nestSheetsSummary(
   counts: readonly { sheet: number; parts: number }[],

@@ -1,13 +1,14 @@
 // After 2D Nesting the packed copies lie next to their originals. A cutting file of the whole drawing then holds every
 // part twice, and a laser cuts every part twice. These helpers let an export see that and write the sheets only.
 
-import { entityBBox, translateEntity, type CadDocument, type CadEntity } from '@core/index';
+import { entityBBox, isEntityVisible, NON_PART_LAYER_RE, translateEntity, type CadDocument, type CadEntity } from '@core/index';
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
 import { historyLine, historyPart } from '@core/historyMessage';
 import { analyzeCamContours, camContourSignature, camGeometrySignature, getKerfPaths } from './camOps';
-import { NO_LEFT_OUT, addLeftOut, type NestLeftOut } from './nestLeftOut';
+import { isMarkLayerName } from '../laser/layerRoles';
+import { NO_LEFT_OUT, addLeftOut, nestLayerName, type NestLeftOut } from './nestLeftOut';
 import { splitCutByNestSheet } from './nestSheetCut';
-import { nestSheetsSummary } from './nestSheetFiles';
+import { nestLeftOutList, nestNotInFileText, nestSheetsSummary } from './nestSheetFiles';
 
 export interface NestExportInfo {
   /** Packed parts (placements) in the drawing. */
@@ -26,14 +27,56 @@ export interface NestExportInfo {
   sheetParts: { sheet: number; parts: number }[];
   /** What the runs left off their sheets: parts that did not fit, text and open lines on the parts. */
   left: NestLeftOut;
+  /** What a file of the whole drawing holds besides parts, frames and labels that is not for cutting. */
+  notForCutting?: NestNotForCutting;
+}
+
+/**
+ * Objects of the drawing itself (not of a NEST run) that are not for cutting, by the shared layer rule of 2D Nesting,
+ * CNC and Laser Studio (svg-skaerefil-lag-01): dimensions and leaders, and what lies on DEFPOINTS, on a layer with
+ * Plot off or on a helper layer (centre lines, construction, notes …). Marking layers (engrave, bend) are not counted.
+ */
+export interface NestNotForCutting {
+  dimensions: number;
+  helperLines: number;
+  helperTexts: number;
+}
+
+const NOTHING_NOT_FOR_CUTTING: NestNotForCutting = { dimensions: 0, helperLines: 0, helperTexts: 0 };
+const DIMENSION_TYPES: ReadonlySet<CadEntity['type']> = new Set(['dimension', 'leader', 'tolerance']);
+
+function countNotForCutting(doc: Pick<CadDocument, 'entities'> & { layers?: CadDocument['layers'] }): NestNotForCutting {
+  const plotOff = new Set((doc.layers ?? []).filter((l) => l.printable === false).map((l) => l.name));
+  const helperByLayer = new Map<string, boolean>();
+  const isHelperLayer = (raw: string) => {
+    let helper = helperByLayer.get(raw);
+    if (helper === undefined) {
+      const name = nestLayerName(raw);
+      helper = plotOff.has(raw) || name.toUpperCase() === 'DEFPOINTS' || (NON_PART_LAYER_RE.test(name) && !isMarkLayerName(name));
+      helperByLayer.set(raw, helper);
+    }
+    return helper;
+  };
+  const out = { ...NOTHING_NOT_FOR_CUTTING };
+  for (const e of doc.entities) {
+    if (e.nestCopy || e.camKerf) continue;
+    if (doc.layers && !isEntityVisible(e, doc as CadDocument)) continue;
+    if (DIMENSION_TYPES.has(e.type)) out.dimensions++;
+    else if (isHelperLayer(e.layer)) {
+      if (e.type === 'text' || e.type === 'mtext') out.helperTexts++;
+      else out.helperLines++;
+    }
+  }
+  return out;
 }
 
 export const NO_NEST_EXPORT: NestExportInfo = {
   packedParts: 0, originals: 0, doubled: false, sheetMarks: 0, ask: false, key: '', sheetParts: [], left: NO_LEFT_OUT,
+  notForCutting: NOTHING_NOT_FOR_CUTTING,
 };
 
 /** Reads the drawing only: it is never changed. Undo, Save and reopening .f2d give the same answer for the same drawing. */
-export function inspectNestExport(doc: Pick<CadDocument, 'entities'>): NestExportInfo {
+export function inspectNestExport(doc: Pick<CadDocument, 'entities'> & { layers?: CadDocument['layers'] }): NestExportInfo {
   let hasPart = false;
   for (const e of doc.entities) {
     if (e.nestCopy?.role === 'part') {
@@ -82,6 +125,7 @@ export function inspectNestExport(doc: Pick<CadDocument, 'entities'>): NestExpor
     key: [...runs].sort().join('|'),
     sheetParts: untagged ? [] : [...perSheet.values()].map((set, sheet) => ({ sheet, parts: set.size })),
     left: [...leftByRun.values()].reduce(addLeftOut, NO_LEFT_OUT),
+    notForCutting: countNotForCutting(doc),
   };
 }
 
@@ -301,14 +345,43 @@ export function nestExportQuestionText(info: NestExportInfo, lang: AppLanguage) 
         lang,
       ),
     detail: trFmt(
-      'Sheets only saves the packed parts ({count}) without the originals and sheet frames. Your drawing is not changed.',
+      'Sheets only is the file for cutting: the packed parts ({count}) without the originals and sheet frames. Your drawing is not changed.',
       { count: info.packedParts },
       lang,
     ),
+    /** Said with Whole drawing: what else it holds that is not for cutting ('' when nothing). */
+    wholeNote: nestNotForCuttingText(info.notForCutting, lang),
     sheets: trUi('Sheets only (recommended)', lang),
     whole: trUi('Whole drawing', lang),
     cancel: trUi('Cancel', lang),
   };
+}
+
+/** "Whole drawing also holds what is not for cutting: 2 dimensions, 3 helper lines." ('' when there is nothing). */
+export function nestNotForCuttingText(n: NestNotForCutting | undefined, lang: AppLanguage): string {
+  if (!n) return '';
+  const items = [
+    n.dimensions > 0 ? trFmt(n.dimensions === 1 ? '1 dimension' : '{count} dimensions', { count: n.dimensions }, lang, 'nestWhole') : '',
+    n.helperLines > 0 ? trFmt(n.helperLines === 1 ? '1 helper line' : '{count} helper lines', { count: n.helperLines }, lang, 'nestWhole') : '',
+    n.helperTexts > 0 ? trFmt(n.helperTexts === 1 ? '1 helper text' : '{count} helper texts', { count: n.helperTexts }, lang, 'nestWhole') : '',
+  ].filter(Boolean);
+  if (items.length === 0) return '';
+  return trFmt('Whole drawing also holds what is not for cutting: {list}.', { list: items.join(', ') }, lang, 'nestWhole');
+}
+
+/**
+ * The notice after a sheets-only file, SVG or DXF (svg-skaerefil-lag-01): what is not in it, by layer, as in the DXF
+ * of 2D Nesting, and how lines that belong to a part get in. '' when nothing was left out.
+ */
+export function nestSheetsLeftOutNotice(info: NestExportInfo, lang: AppLanguage): string {
+  const list = nestLeftOutList(info.left, lang);
+  if (!list) return '';
+  return `${nestNotInFileText(list, lang)} ${trFmt(
+    'To keep lines that belong to a part, choose “{button}” for their layer in 2D Nesting and nest again.',
+    { button: trUi('Keep as marking (not cut)', lang, 'nestLayers') },
+    lang,
+    'nestWhole',
+  )}`;
 }
 
 /** Command line, scripts and CLI never stop on a question: they keep writing the whole drawing and say this. */
