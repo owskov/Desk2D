@@ -494,7 +494,7 @@ const EngravePreview: React.FC<{
       )}
       <g transform="scale(1,-1)">
         <path d={shape.d} fill="none" stroke="var(--text-main, #e6edf3)" strokeWidth={1} vectorEffect="non-scaling-stroke" data-testid="eng-preview-geometry" />
-        {side === 'before' && plan.conflictIds.length > 0 && (
+        {side === 'before' && !plan.marksConfirmed && plan.conflictIds.length > 0 && (
           <path d={docShape(shownDoc, [], plan.conflictIds).d} fill="none" stroke="#ef4444" strokeWidth={2} vectorEffect="non-scaling-stroke" data-testid="eng-preview-conflict" />
         )}
         {side === 'before' && plan.framePolygon && (
@@ -510,8 +510,8 @@ const EngravePreview: React.FC<{
       {res.outlines.length > 1 && (list?.order ?? res.outlines.map((_, i) => i)).map((idx, i) => {
         const ring = res.outlines[idx];
         if (!ring?.length) return null;
-        const x = Math.min(...ring.map(q => q.x));
-        const y = -Math.max(...ring.map(q => q.y));
+        let x = Infinity, y = Infinity;
+        for (const q of ring) { x = Math.min(x, q.x); y = Math.min(y, -q.y); }
         const radius = Math.min(viewH / 13, viewW / 26);
         const color = list && active === i ? 'var(--accent)' : 'var(--text-muted)';
         return (
@@ -638,6 +638,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
   const [profile, setProfileState] = usePanelState<EngraveProfile>(() => sanitizeEngraveProfile({
     ...loadJson(PROFILE_KEY, DEFAULT_ENGRAVE_PROFILE), ...props.preferences?.profile,
   }));
+  const [showList, setShowList] = useState(false);
   const [activeSign, setActiveSign] = useState(0);
   const signInputs = useRef<(HTMLInputElement | null)[]>([]);
   const selectSign = (index: number) => {
@@ -980,7 +981,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             {tr("Delete preset")}
           </button>
         )}
-        <span className="bfs-dim eng-live-example" data-testid="eng-template-example">
+        {!showList && <span className="bfs-dim eng-live-example" data-testid="eng-template-example">
           {templateErrors.length > 0 ? (
             <span className="bfs-err-text">⚠ {templateErrors.join(' · ')}</span>
           ) : (
@@ -994,7 +995,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
               )}
             </>
           )}
-        </span>
+        </span>}
       </div>
       <div className="eng-row">
         <label>
@@ -1077,15 +1078,15 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             />
           ))}
         </div>
-        <label>
+        {!showList && <label>
           {tr("Height (mm)")}{' '}
           <DraftInput type="number" className="eng-w-sm" min={0.1} step={0.5} data-testid="eng-height" value={profile.textHeightMm} onCommit={(v) => Number.isFinite(num(v)) && setProfile({ textHeightMm: num(v) })} />
-        </label>
+        </label>}
         <label title={tr("Shrink down to this height when the text does not fit")}>
           {tr("Min height")}{' '}
           <DraftInput type="number" className="eng-w-sm" min={0.1} step={0.5} data-testid="eng-minheight" value={profile.minTextHeightMm} onCommit={(v) => Number.isFinite(num(v)) && setProfile({ minTextHeightMm: num(v) })} />
         </label>
-        <label title={tr("Sub-line height as a percentage of the main text height")}>
+        {!showList && <label title={tr("Sub-line height as a percentage of the main text height")}>
           {tr("Sub %")}{' '}
           <DraftInput
             type="number"
@@ -1100,7 +1101,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
               if (Number.isFinite(pct) && pct > 0) setProfile({ subLineRatio: pct / 100 });
             }}
           />
-        </label>
+        </label>}
         <label title={tr("0 = only limited by the part")}>
           {tr("Max width")}{' '}
           <DraftInput type="number" className="eng-w-sm" min={0} step={1} data-testid="eng-maxwidth" value={profile.maxWidthMm} onCommit={(v) => Number.isFinite(num(v)) && setProfile({ maxWidthMm: num(v) })} />
@@ -1144,6 +1145,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           </select>
         </label>
       </div>
+      {!showList && <>
       <div className="eng-row eng-rules-bar" data-testid="eng-name-rules">
         <span className="eng-label" title={tr("Extract part of each file name before rendering {base} — e.g. 1_1234-rev3_dex2.dxf → 1234-rev3")}>
           {tr("Filename rules")}
@@ -1433,6 +1435,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           </button>
         ))}
       </div>
+      </>}
     </div>
   );
 
@@ -1488,6 +1491,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       const ctx = { fileName: batchItemOutputName(item), index: seq, date: sessionDate };
       const resolved = resolveEngraveProfileTexts(profile, ctx);
       const warnings = [...(cached?.warnings ?? []), ...plan.warnings];
+      // The list has a numbered, actionable error instead of the single-text placement instructions.
+      const shown = warnings.filter(w => !plan.signs || !/^(Nothing to engrave:|Text does not fit inside the part)/.test(w));
       return {
         result: {
           plan, outlines,
@@ -1497,7 +1502,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           units: doc.settings.units,
         },
         // The cache and the plan keep English (lossyWarning, reports); the studio shows the UI language.
-        warnings: warnings.map((w) => engraveWarning(w, lang)),
+        warnings: shown.map((w) => engraveWarning(w, lang)),
       };
     },
     columns: [
@@ -1608,7 +1613,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                 }}
                 onPaste={e => {
                   const raw = e.clipboardData.getData('text/plain');
-                  if (!/[\r\n]/.test(raw)) return;
+                  if (!raw) return;
                   e.preventDefault();
                   api.setFields(pastedSigns(list.order.length === count ? list : blank(), raw));
                 }} />
@@ -1913,7 +1918,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
               {tr("✓ Engraved in this drawing (Ctrl+Z undoes it). To move it, turn on “Replace old engraving” and place it again — with Replace off another Apply would add a second copy.")}
             </div>
           )}
-          {isDrawing && existing > 0 && (profile.replaceExisting || liveOwnIds().length === 0) && (
+          {isDrawing && existing > 0 && (!p.signs || p.removeIds.length > 0) && (profile.replaceExisting || liveOwnIds().length === 0) && (
             <div className="bfs-dim" data-testid="eng-already">
               {engraveAlreadyHasText(existing, profile.layer, lang)}{' '}
               {profile.replaceExisting ? replacementNote : et(ADDS_ANOTHER)}
@@ -2052,6 +2057,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       onDownload={props.onDownload}
       onLog={props.onLog}
       onSelectionChange={(sel) => {
+        setShowList(!!sel?.fields._signs);
         if (!sel) {
           setSelectedSample((prev) => (prev === null ? prev : null));
           return;

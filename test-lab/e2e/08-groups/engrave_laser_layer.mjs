@@ -6,6 +6,7 @@
 // unchanged) and one short line points to the laser file.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { buildDxf } from '../../fixtures/synthetic-laser-dxf.mjs';
 import { makeEngraveFramePlateDxf } from '../../fixtures/synthetic-engrave-frame-dxf.mjs';
 
 /** Entities of an ASCII DXF as { type, codes: { [code]: string[] } } (only what this check reads). */
@@ -175,6 +176,83 @@ export default {
           assert(/prepared for laser/.test(notice) && /save the laser file in Illustrator → Laser/.test(notice), `No laser-file line after Export DXF: "${notice}"`);
           assert((await page.locator('[role="dialog"]').count()) === 0 || !(await page.locator('[role="dialog"]').first().isVisible()), 'Export DXF opened a dialog');
           return `ENGRAVE pen 3 · ${eng.length} objects · letters ${heightMm.toFixed(2)} mm (shown ${shownH}) · CUT ${cut.length} · "${notice.trim()}"`;
+        });
+      }
+
+      for (const units of ['mm', 'in']) {
+        await recordStep(`Four signs (${units})`, 'Output > Engrave Name > One text per part', 'Paste, reorder, DXF and one Undo', async () => {
+          const k = units === 'mm' ? 1 : 25.4;
+          const names = ['RUM 101', 'RUM 102', 'RUM 103', 'TEKNIKRUM'];
+          const signs = buildDxf({
+            units: k === 1 ? 4 : 1,
+            layers: [{ name: 'CUT', color: 1 }, { name: 'ENGRAVE', color: 3 }],
+            entities: [[150, 0], [0, 80], [0, 0], [150, 80]].map(([x, y]) => ({
+              t: 'LWPOLYLINE', layer: 'CUT', closed: true,
+              pts: [[x, y], [x + 120, y], [x + 120, y + 50], [x, y + 50]].map(([a,b]) => [a/k, b/k]),
+            })),
+          });
+          await ctx.startBlankViaRibbon(page);
+          await openDxf(`Signs-${units}.dxf`, signs, 4);
+          await clickRibbonTab(page, 'Output');
+          await clickRibbonTool(page, /^Engrave Name$/i);
+          const id = name => page.getByTestId(name);
+          await id('eng-output').selectOption('text');
+          await id('eng-sign-list').click();
+          const fields = id('eng-sign-text');
+          const apply = id('bfs-apply-drawing');
+          const paste = async lines => {
+            await fields.first().evaluate((el, text) => {
+              const clipboardData = new DataTransfer();
+              clipboardData.setData('text/plain', text);
+              el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+            }, lines.join('\r\n') + '\r\n');
+            await waitRaf(page);
+            await waitIdle();
+          };
+          for (const rows of [names.slice(1), [...names, 'EXTRA']]) {
+            await paste(rows);
+            assert(await apply.isDisabled() && await fields.first().inputValue() === '', 'Wrong line count must not apply or partially fill');
+            assert((await page.locator('.eng-signs [role=status]').innerText()).includes(String(rows.length)), 'Missing count warning');
+          }
+          await paste(names);
+          await id('eng-saved-as').waitFor();
+          const height = id('eng-sign-height');
+          const max = Number(await height.inputValue());
+          assert(max > 5, 'Automatic height should use available space');
+          await id('eng-preview-after').getByTestId('eng-part-3').locator('polygon').click();
+          assert(await fields.nth(2).evaluate(e => document.activeElement === e), 'Clicking part 3 did not focus line 3');
+          await page.locator('.eng-sign-row').first().locator('button').last().click();
+          await height.fill(String(max + 1));
+          await height.press('Enter');
+          await page.locator('.eng-signs [role=status]').filter({ hasText: '4' }).waitFor();
+          assert(await apply.isDisabled(), 'The long name does not fit at this height');
+          await height.fill('9');
+          await height.press('Enter');
+          await id('eng-saved-as').waitFor();
+          await apply.click();
+          await studio.waitFor({ state: 'detached' });
+          await clickRibbonTab(page, 'Output');
+          const [download] = await Promise.all([page.waitForEvent('download'),
+            page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="DXFOUT"]').first().click()]);
+          const { entities } = dxfSections(await fs.readFile(await download.path(), 'utf8'));
+          const labels = entities.filter(e => e.type === 'TEXT');
+          assert(labels.length === 4 && entities.length === 8, 'Four labels and four original outlines expected');
+          for (const [i, name] of names.entries()) {
+            const c = labels.find(e => e.codes[1][0] === name)?.codes;
+            assert(c && Math.abs(Number(c[40][0])*k - 9) < 0.001, 'Incorrect height or missing name');
+            assert(c[8][0] === 'ENGRAVE' && Number(c[62][0]) === 3, 'Incorrect layer or pen');
+            assert((Number(c[10][0])*k > 140) === [0,3].includes(i) && (Number(c[20][0])*k > 70) === (i < 2), 'Wrong order');
+          }
+          await page.keyboard.press('Control+z');
+          await waitRaf(page);
+          assert((await getActiveDoc(page)).entities.length === 4, 'Undo must remove all four labels');
+          await clickRibbonTab(page, 'Output');
+          await clickRibbonTool(page, /^Engrave Name$/i);
+          await id('eng-sign-list').click();
+          assert(await height.inputValue() === '9', 'Common height forgotten');
+          await page.keyboard.press('Escape');
+          await studio.waitFor({ state: 'detached' });
+          return `4 names, 9 mm, ENGRAVE 3, common maximum ${max} mm, Undo OK`;
         });
       }
 

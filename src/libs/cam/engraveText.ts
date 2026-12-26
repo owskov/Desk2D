@@ -2692,7 +2692,11 @@ export function planEngraving(
     for (let i = 0; i < texts.length; i++) {
       if (!texts[i].trim()) continue;
       const limit = run(i, common, true);
-      if (limit.fits) common = Math.min(common, Math.floor(limit.height / mmToDocUnits(doc, 1) * 100 + 1e-7) / 100);
+      if (!limit.fits) {
+        common = profile.minTextHeightMm;
+        break;
+      }
+      common = Math.min(common, Math.floor(limit.height / mmToDocUnits(doc, 1) * 100 + 1e-7) / 100);
     }
     if (!texts.some(s => s.trim())) common = profile.textHeightMm;
   }

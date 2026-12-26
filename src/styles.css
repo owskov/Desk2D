@@ -10543,6 +10543,8 @@ body {
 .eng-fit-bad { background: rgba(239, 68, 68, 0.2); color: var(--text-main); }
 .bfs-modal[data-operation="engrave"] .bfs-side-panel:empty { display: none; }
 .bfs-modal[data-operation="engrave"] .bfs-list-pane:has(.bfs-side-panel:empty) .bfs-table-wrap { flex: 1; max-height: none; }
+.bfs-modal[data-operation="engrave"]:not(.bfs-preview-expanded):has(.eng-signs) .bfs-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.bfs-modal[data-operation="engrave"]:not(.bfs-preview-expanded):has(.eng-signs) .bfs-compare-side .bfs-canvas { height: clamp(150px, 23vh, 350px); }
 .eng-signs { display: grid; gap: 5px; font-size: 12px; padding-block-end: 8px; }
 .eng-signs .eng-detail-actions > button:last-child { margin-inline-start: auto; }
 .eng-signs [aria-pressed="true"] { border-color: var(--accent); }
