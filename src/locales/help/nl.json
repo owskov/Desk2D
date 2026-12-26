@@ -100,7 +100,7 @@
         "Gebruik Illustrator → Laser Studio (Extra → Illustrator → Laser of AILASER) om complexe .ai-bestanden automatisch om te zetten in 100% lasersnijklaar DXF/SVG (openingen automatisch sluiten, open binnendetails naar SCORE sturen, overlappende snijlijnen samenvoegen, bruggen toevoegen aan losse eilanden en vloeiende bogen fitten).",
         "Gebruik TEMPLATE (DWT) om je bedrijfslagen, tekststijlen, maatvoeringsstijlen en onderhoeken op te slaan als herbruikbaar sjabloon.",
         "Kies je in Start → Welkom een andere starttekening en klik je op Instellingen opslaan, dan biedt de resultaatbalk Nu nieuwe tekening aan. Die opent in een nieuw tabblad; de open tekening blijft zoals ze is, ook met niet-opgeslagen werk.",
-        "Voor een laserbestand van een onderdeel gebruik je Uitvoer › Onderdelen, Laser & Nesting › Laserbestand (DXF). Het zegt wanneer de DXF ook maten of de bladen met hun viewports zou bevatten en laat je ze weglaten; Behouden slaat de DXF op zoals DXF exporteren. Na DXF exporteren zegt de resultaatbalk hetzelfde en biedt Opslaan zonder aan."
+        "Voor een laserbestand van een onderdeel gebruik je Uitvoer › Onderdelen, Laser & Nesting › Laserbestand (DXF). Zou het bestand ook maten of de bladen met de tekst erop bevatten, dan vraagt het eerst: Weglaten (ook Enter) geeft een bestand met alleen het onderdeel, Behouden slaat alles op. Je tekening blijft zoals ze is. Na DXF exporteren zegt de resultaatbalk hetzelfde en biedt Opslaan zonder aan."
       ]
     },
     "navigation-zoom-pan": {

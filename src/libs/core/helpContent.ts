@@ -183,7 +183,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Use Illustrator → Laser Studio (Tools → Illustrator → Laser or AILASER) to automatically turn complex .ai files into 100% laser-cut-ready DXF/SVG files (auto-close gaps, route internal open details to SCORE, merge overlapping cuts, add stencil bridges to floating islands, and fit smooth arcs).',
       'Use TEMPLATE (DWT) to save your company layers, text styles, dim styles, and title blocks as a reusable template.',
       'When you choose another startup drawing in Home → Welcome and click Save settings, the result bar offers New drawing now. It opens a new tab; the drawing you have open stays as it is, also with unsaved work.',
-      'For a laser file of a part, use Output › Parts, Laser & Nesting › Laser file (DXF). It says when the DXF would also hold dimensions or the sheets with their viewports, and lets you leave them out; Keep them saves the DXF as Export DXF does. After Export DXF the result bar says the same and offers Save without them.',
+      'For a laser file of a part, use Output › Parts, Laser & Nesting › Laser file (DXF). When the file would also get dimensions or the sheets with the text on them, it asks first: Leave them out (also Enter) gives a file with only the part, Keep them saves it all. Your drawing stays as it is. After Export DXF the result bar says the same and offers Save without them.',
     ],
     relatedCommands: ['NEW', 'SAVE', 'DWGOUT', 'DXFOUT', 'PDFIMPORT', 'AIIMPORT', 'AILASER', 'SVGIMPORT', 'TEMPLATE'],
   },

@@ -10941,5 +10941,9 @@
   "Keep them": "Behåll dem",
   "Leave them out": "Lämna dem utanför",
   "Save without them": "Spara utan dem",
-  "Saved {v0} without dimensions and sheets.": "Sparade {v0} utan mått och ark."
+  "Saved {v0} without dimensions and sheets.": "Sparade {v0} utan mått och ark.",
+  "Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.": "Utöver detaljen skulle filen också få måtten ({v0}) och arken ({v1}) med texten på dem.",
+  "Besides the part, the file would also get the sheets ({v0}) with the text on them.": "Utöver detaljen skulle filen också få arken ({v0}) med texten på dem.",
+  "Besides the part, the file would also get the dimensions ({v0}).": "Utöver detaljen skulle filen också få måtten ({v0}).",
+  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "En laser kan skära dem som linjer. Lämna dem utanför, så innehåller filen bara detaljen. Din ritning förblir som den är."
 }

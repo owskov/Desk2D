@@ -10941,5 +10941,9 @@
   "Keep them": "Behouden",
   "Leave them out": "Weglaten",
   "Save without them": "Opslaan zonder",
-  "Saved {v0} without dimensions and sheets.": "{v0} opgeslagen zonder maten en bladen."
+  "Saved {v0} without dimensions and sheets.": "{v0} opgeslagen zonder maten en bladen.",
+  "Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.": "Naast het onderdeel zou het bestand ook de maten ({v0}) en de bladen ({v1}) met de tekst erop bevatten.",
+  "Besides the part, the file would also get the sheets ({v0}) with the text on them.": "Naast het onderdeel zou het bestand ook de bladen ({v0}) met de tekst erop bevatten.",
+  "Besides the part, the file would also get the dimensions ({v0}).": "Naast het onderdeel zou het bestand ook de maten ({v0}) bevatten.",
+  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "Een laser kan ze als lijnen snijden. Laat ze weg, dan bevat het bestand alleen het onderdeel. Je tekening blijft zoals ze is."
 }

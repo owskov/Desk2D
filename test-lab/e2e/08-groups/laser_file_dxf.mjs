@@ -1,8 +1,9 @@
 // nybegynder-emne-01 (4): a new user with a 600 × 200 mm shelf, two holes and one dimension wants a laser file. In Core,
 // Output › Parts, Laser & Nesting only had 2D Nesting, and Export DXF wrote the dimension and both sheets with their
 // viewports without a word. Now Laser file (DXF) sits in that group and says what else the DXF would hold, with a clear
-// choice: Keep them (the first choice, the DXF as always) or Leave them out. After Export DXF the result bar says the
-// same and offers Save without them. The drawing itself never changes. Only synthetic geometry; downloads go to a
+// choice. nybegynder-emne-02 (B): Leave them out is the first choice, also on Enter, the question names dimensions,
+// the text on the sheet and the sheets in plain words, and Keep them is one click away. After Export DXF the result bar
+// says the same and offers Save without them. The drawing itself never changes. Only synthetic geometry; downloads go to a
 // temporary folder.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -87,23 +88,38 @@ export default {
         return title;
       });
 
-      await recordStep('Laser file: leave them out', 'Laser file (DXF) › Leave them out', 'Mouse', async () => {
+      await recordStep('Laser file: Enter leaves them out', 'Laser file (DXF) › Enter', 'Mouse + Enter', async () => {
         const from = downloads.length;
         await laserBtn.click();
         const text = await asked(4000);
-        assert(/dimensions \(1\)/.test(text) && /sheets with their viewports \(2\)/.test(text), `The question does not say what comes along: "${text.slice(0, 300)}"`);
-        assert(/cut them as lines/.test(text), 'The question does not say why it matters');
+        assert(/dimensions \(1\)/.test(text) && /sheets \(2\) with the text on them/.test(text),
+          `The question does not say in plain words what comes along: "${text.slice(0, 300)}"`);
+        assert(/only the part/.test(text) && /drawing stays as it is/.test(text),
+          `The question does not say what is left out and that the drawing stays: "${text.slice(0, 300)}"`);
+        assert(!/viewport|paper space|DIMENSION/i.test(text), `The question uses technical words: "${text.slice(0, 300)}"`);
         const focused = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
-        assert(focused === 'confirm-dialog-confirm' && /Keep them/.test(await page.getByTestId('confirm-dialog-confirm').innerText()),
-          `The first choice must stay Keep them, focus is on "${focused}"`);
-        await page.getByTestId('confirm-dialog-secondary').click();
+        assert(focused === 'confirm-dialog-confirm' && /Leave them out/.test(await page.getByTestId('confirm-dialog-confirm').innerText()),
+          `The first choice must be Leave them out, focus is on "${focused}"`);
+        assert(/Keep them/.test(await page.getByTestId('confirm-dialog-secondary').innerText()), 'Keep them is not one click away');
+        await page.keyboard.press('Enter');
         const dxf = await takeDownload(from);
         assert(count(dxf, 'DIMENSION') === 0 && count(dxf, 'VIEWPORT') === 0, 'The laser file still holds a dimension or a viewport');
         assert(count(dxf, 'CIRCLE') === 2 && count(dxf, 'LWPOLYLINE') + count(dxf, 'POLYLINE') >= 1, 'The laser file lost the shelf or its holes');
         await bar.waitFor();
         assert(/without dimensions and sheets/.test(await bar.innerText()), 'No visible confirmation after the laser file');
         await unchanged();
-        return 'no DIMENSION, no VIEWPORT, 2 holes kept';
+        return 'Enter: no DIMENSION, no VIEWPORT, 2 holes kept';
+      });
+
+      await recordStep('Laser file: keep them is one click away', 'Laser file (DXF) › Keep them', 'Mouse', async () => {
+        const from = downloads.length;
+        await laserBtn.click();
+        await asked(4000);
+        await page.getByTestId('confirm-dialog-secondary').click();
+        const dxf = await takeDownload(from);
+        assert(count(dxf, 'DIMENSION') === 1 && count(dxf, 'VIEWPORT') > 0, 'Keep them did not keep the dimension and the sheets');
+        await unchanged();
+        return 'Keep them: DIMENSION and VIEWPORT written';
       });
 
       await recordStep('Laser file: cancel', 'Laser file (DXF) › Cancel', 'Mouse', async () => {

@@ -94,7 +94,7 @@
         "Brug Illustrator → Laser-studie (Værktøjer → Illustrator → Laser eller AILASER) til automatisk at omdanne komplekse .ai-filer til 100 % laserklare DXF/SVG-filer (auto-lukning af gab, indvendige åbne detaljer til SCORE, forening af overlappende snit, stencilbroer til løse øer og glat buetilpasning).",
         "Brug TEMPLATE (DWT) til at gemme firmaets lag, tekststile, målsætningsstile og tegnehoveder som en genanvendelig skabelon.",
         "Vælger du en anden starttegning i Start → Velkomst og klikker på Gem indstillinger, tilbyder resultatlinjen Ny tegning nu. Den åbner en ny fane; den tegning, du har åben, bliver, som den er, også med ikke-gemt arbejde.",
-        "Til en laserfil af et emne: brug Eksport › Emner, laser og nesting › Laserfil (DXF). Den siger, når DXF-filen også ville indeholde mål eller arkene med deres visningsfelter, og lader dig lade dem være ude; Behold dem gemmer DXF-filen som Eksportér DXF. Efter Eksportér DXF siger resultatlinjen det samme og tilbyder Gem uden dem."
+        "Til en laserfil af et emne: brug Eksport › Emner, laser og nesting › Laserfil (DXF). Ville filen også få mål eller arkene med teksten på dem, spørger den først: Lad dem være ude (også Enter) giver en fil med kun emnet, Behold dem gemmer det hele. Din tegning forbliver, som den er. Efter Eksportér DXF siger resultatlinjen det samme og tilbyder Gem uden dem."
       ]
     },
     "navigation-zoom-pan": {

@@ -10941,5 +10941,9 @@
   "Keep them": "Keep them",
   "Leave them out": "Leave them out",
   "Save without them": "Save without them",
-  "Saved {v0} without dimensions and sheets.": "Saved {v0} without dimensions and sheets."
+  "Saved {v0} without dimensions and sheets.": "Saved {v0} without dimensions and sheets.",
+  "Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.": "Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.",
+  "Besides the part, the file would also get the sheets ({v0}) with the text on them.": "Besides the part, the file would also get the sheets ({v0}) with the text on them.",
+  "Besides the part, the file would also get the dimensions ({v0}).": "Besides the part, the file would also get the dimensions ({v0}).",
+  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is."
 }

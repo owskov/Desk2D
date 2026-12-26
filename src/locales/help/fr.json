@@ -96,7 +96,7 @@
         "Utilisez Illustrator → Laser Studio (Outils → Illustrator → Laser ou AILASER) pour transformer automatiquement des fichiers .ai complexes en fichiers DXF/SVG 100 % prêts pour la découpe laser (fermeture automatique des jeux, redirection des détails internes ouverts vers SCORE, fusion des découpes superposées, ajout de ponts de pochoir sur les îlots flottants et ajustement d'arcs lisses).",
         "Utilisez TEMPLATE (DWT) pour enregistrer les calques, styles de texte, styles de cote et cartouches de votre entreprise dans un gabarit réutilisable.",
         "Si vous choisissez un autre dessin de départ dans Début → Bienvenue et cliquez sur Enregistrer les paramètres, la barre de résultat propose Nouveau dessin maintenant. Il s’ouvre dans un nouvel onglet ; le dessin ouvert reste tel quel, même avec un travail non enregistré.",
-        "Pour un fichier laser d’une pièce, utilisez Sortie › Pièces, laser et imbrication › Fichier laser (DXF). Il indique quand le DXF contiendrait aussi des cotes ou les feuilles avec leurs fenêtres, et vous permet de les laisser de côté ; Les garder enregistre le DXF comme Exporter DXF. Après Exporter DXF, la barre de résultat dit la même chose et propose Enregistrer sans eux."
+        "Pour un fichier laser d’une pièce, utilisez Sortie › Pièces, laser et imbrication › Fichier laser (DXF). Si le fichier contiendrait aussi des cotes ou les feuilles avec leur texte, il demande d’abord : Les laisser de côté (aussi Entrée) donne un fichier avec la seule pièce, Les garder enregistre tout. Votre dessin reste tel quel. Après Exporter DXF, la barre de résultat dit la même chose et propose Enregistrer sans eux."
       ]
     },
     "navigation-zoom-pan": {

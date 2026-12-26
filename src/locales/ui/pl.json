@@ -10941,5 +10941,9 @@
   "Keep them": "Zachowaj je",
   "Leave them out": "Pomiń je",
   "Save without them": "Zapisz bez nich",
-  "Saved {v0} without dimensions and sheets.": "Zapisano {v0} bez wymiarów i arkuszy."
+  "Saved {v0} without dimensions and sheets.": "Zapisano {v0} bez wymiarów i arkuszy.",
+  "Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.": "Oprócz części plik zawierałby też wymiary ({v0}) i arkusze ({v1}) z tekstem na nich.",
+  "Besides the part, the file would also get the sheets ({v0}) with the text on them.": "Oprócz części plik zawierałby też arkusze ({v0}) z tekstem na nich.",
+  "Besides the part, the file would also get the dimensions ({v0}).": "Oprócz części plik zawierałby też wymiary ({v0}).",
+  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "Laser może wyciąć je jako linie. Pomiń je, a plik będzie zawierał tylko część. Twój rysunek pozostanie bez zmian."
 }

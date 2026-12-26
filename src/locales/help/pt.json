@@ -95,7 +95,7 @@
         "Use Illustrator → Laser Studio (Ferramentas → Illustrator → Laser ou AILASER) para transformar automaticamente arquivos .ai complexos em arquivos DXF/SVG 100% prontos para corte a laser (fechar lacunas automaticamente, direcionar detalhes internos abertos para SCORE, unir cortes sobrepostos, adicionar pontes de estêncil em ilhas soltas e ajustar arcos suaves).",
         "Use TEMPLATE (DWT) para salvar camadas, estilos de texto, estilos de cota e carimbos da sua empresa como um modelo reutilizável.",
         "Ao escolher outro desenho inicial em Início → Boas-vindas e clicar em Salvar configurações, a barra de resultados oferece Novo desenho agora. Ele abre numa nova aba; o desenho aberto fica como está, também com trabalho não salvo.",
-        "Para um arquivo para laser de uma peça, use Saída › Peças, laser e aninhamento › Arquivo para laser (DXF). Ele avisa quando o DXF também conteria cotas ou as folhas com suas janelas de visualização e permite deixá-las de fora; Mantê-los salva o DXF como Exportar DXF. Depois de Exportar DXF, a barra de resultados diz o mesmo e oferece Salvar sem eles."
+        "Para um arquivo para laser de uma peça, use Saída › Peças, laser e aninhamento › Arquivo para laser (DXF). Se o arquivo também levaria cotas ou as folhas com o texto que têm, ele pergunta antes: Deixá-los de fora (também Enter) dá um arquivo só com a peça, Mantê-los salva tudo. Seu desenho fica como está. Depois de Exportar DXF, a barra de resultados diz o mesmo e oferece Salvar sem eles."
       ]
     },
     "navigation-zoom-pan": {

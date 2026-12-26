@@ -95,7 +95,7 @@
         "Verwenden Sie Illustrator → Laser Studio (Extras → Illustrator → Laser oder AILASER), um komplexe .ai-Dateien automatisch in 100 % laserschneidfertige DXF/SVG-Dateien umzuwandeln (Lücken automatisch schließen, offene Innendetails auf SCORE legen, doppelte Schnitte zusammenführen, Schablonenstege für schwebende Inseln anfügen und glatte Bögen einpassen).",
         "Verwenden Sie TEMPLATE (DWT), um Ihre Firmen-Layer, Textstile, Bemaßungsstile und Schriftfelder als wiederverwendbare Vorlage zu speichern.",
         "Wählen Sie unter Start → Willkommen eine andere Startzeichnung und klicken auf Einstellungen speichern, bietet die Ergebnisleiste Jetzt neue Zeichnung an. Sie öffnet einen neuen Tab; die geöffnete Zeichnung bleibt unverändert, auch mit ungespeicherter Arbeit.",
-        "Für eine Laserdatei eines Teils nutzen Sie Ausgabe › Teile, Laser & Verschachtelung › Laserdatei (DXF). Sie sagt, wenn die DXF-Datei auch Bemaßungen oder die Blätter mit ihren Ansichtsfenstern enthielte, und lässt Sie sie weglassen; Behalten speichert die DXF wie DXF exportieren. Nach DXF exportieren sagt die Ergebnisleiste dasselbe und bietet Ohne sie speichern an."
+        "Für eine Laserdatei eines Teils nutzen Sie Ausgabe › Teile, Laser & Verschachtelung › Laserdatei (DXF). Würde die Datei auch Bemaßungen oder die Blätter mit dem Text darauf enthalten, fragt sie zuerst: Weglassen (auch Enter) ergibt eine Datei nur mit dem Teil, Behalten speichert alles. Ihre Zeichnung bleibt, wie sie ist. Nach DXF exportieren sagt die Ergebnisleiste dasselbe und bietet Ohne sie speichern an."
       ]
     },
     "navigation-zoom-pan": {
