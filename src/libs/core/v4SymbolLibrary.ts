@@ -731,6 +731,19 @@ export function computeBlockLocalBounds(
   };
 }
 
+/**
+ * Whether two definitions of the same part have the same size (indsaet-tommer-rest-01). A definition that came in by
+ * paste from a drawing with other units carries the same name, description and objects at another size: reusing it
+ * for a new insert would make the part that many times too large or too small.
+ */
+export function sameBlockSize(a: BlockDefinition, b: BlockDefinition): boolean {
+  const pa = computeBlockLocalBounds(a);
+  const pb = computeBlockLocalBounds(b);
+  const tol = 1e-5 * Math.max(pa.width, pa.height, pb.width, pb.height);
+  return Math.abs(pa.width - pb.width) <= tol && Math.abs(pa.height - pb.height) <= tol &&
+    Math.abs(pa.minX - pb.minX) <= tol && Math.abs(pa.minY - pb.minY) <= tol;
+}
+
 export type SymbolBatchLayout = 'row' | 'grid' | 'stack';
 
 export interface BatchSymbolInsertRequest {
@@ -874,7 +887,7 @@ export function insertExpandedSymbolsBatch(
     if (!blockKey) {
       blockKey = sym.block.name;
       const existing = nextBlocks[blockKey];
-      if (existing && existing.description !== sym.block.description) {
+      if (existing && (existing.description !== sym.block.description || !sameBlockSize(existing, sym.block))) {
         let n = 2;
         while (nextBlocks[`${blockKey}_${n}`]) n++;
         blockKey = `${blockKey}_${n}`;

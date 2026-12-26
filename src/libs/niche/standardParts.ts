@@ -12,6 +12,7 @@ import {
   METRIC_SIZES,
   MetricFastenerSpec,
   MetricSize,
+  sameBlockSize,
 } from '@core/index';
 
 export { METRIC_FASTENER_TABLE, METRIC_SIZES };
@@ -482,11 +483,14 @@ export function insertStandardPartInDocument(
   const block = buildStandardPartBlock(params);
   let resolvedName = block.name;
   let nextBlocks = doc.blocks;
+  // Same part and same size: a definition pasted from a drawing with other units has another size under the same
+  // name, and reusing it would make this part that many times too large (indsaet-tommer-rest-01).
   const matchesBlock = (candidate: BlockDefinition | undefined): boolean =>
     Boolean(
       candidate &&
         candidate.description === block.description &&
-        candidate.entities.length === block.entities.length,
+        candidate.entities.length === block.entities.length &&
+        sameBlockSize(candidate, block),
     );
   const existing = doc.blocks[resolvedName];
   if (!existing) {
