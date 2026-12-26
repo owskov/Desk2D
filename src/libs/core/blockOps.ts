@@ -1598,14 +1598,11 @@ export function bindXrefIntoDocument(
     return mappedLayer;
   };
 
-  // Unlike an Xref, an INSERT scales file dashes with its geometry. Only the user's scale should do that.
-  const unitFactor = xref.linetypeUnitFactor;
-  const adjustDashes = doc.settings.linetypeUnits === 'drawing' && unitFactor !== undefined && Number.isFinite(unitFactor) && unitFactor > 0;
+  // An INSERT keeps a dash's length at any scale, as an Xref does (dxf-doerbue-stiplet-01): the objects keep theirs.
   const boundEntities = xref.entities.map((child) => {
     const mappedLayer = ensureBoundLayer(child.layer);
     return mapLinetype({
       ...cloneEntity(child, true),
-      ...(adjustDashes ? { ltscale: (child.ltscale > 0 ? child.ltscale : 1) / unitFactor } : {}),
       layer: mappedLayer,
     }) as CadEntity;
   });
