@@ -1,4 +1,4 @@
-import { acceptsPaperHeight, setPaperHeight, validPaperHeight } from '@core/paperHeight';
+import { acceptsPaperHeight, mainViewRatio, setPaperHeight, validPaperHeight } from '@core/paperHeight';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { DEG2RAD, HatchPatternName, RAD2DEG } from '@geom/index';
@@ -980,8 +980,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       ref={box => { if (box) box.indeterminate = paperMixed; }}
                       onChange={event => {
                         const on = event.target.checked;
+                        const ratio = on ? mainViewRatio(doc) : undefined;
                         updateUnlockedSelected(e => setPaperHeight(doc, e,
-                          on ? e.paperHeightMm ?? (inInches ? 2.54 : 2.5) : undefined));
+                          on ? e.paperHeightMm ?? (inInches ? 2.54 : 2.5) : undefined, ratio));
                       }} />
                     {tr('Same height on paper at every scale')}
                   </label>
@@ -997,7 +998,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                             setNotice({ text: trFmt(numberRuleError('positive', value) ?? '{field} must be a number.', { field: paperLabel }, uiLang), error: true });
                             return;
                           }
-                          updateUnlockedSelected(e => setPaperHeight(doc, e, mm));
+                          const ratio = mainViewRatio(doc);
+                          updateUnlockedSelected(e => setPaperHeight(doc, e, mm, ratio));
                         }} />
                     </div>
                   )}

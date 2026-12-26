@@ -6,6 +6,9 @@ import { parseDwg } from '@dwg/reader';
 import { writeDwgR2000 } from '@dwg/r2000Writer';
 import { serializeProject, deserializeProject } from './projectIO';
 import { exportDocumentToPdf } from './pdfExporter';
+import { startCommand, handleCommandPoint } from '../../engine/commandRunner';
+import { exportDocumentToGcode, analyzeCamContours } from '@cam/camOps';
+import { nestParts2D } from '@cam/nestingEngine';
 import { cloneEntity, createWBlockDocument } from '@core/index';
 import { editedView, forPaper, setPaperHeight, readPaperHeight } from '@core/paperHeight';
 import { checkDimLegibility } from '@core/dimLegibility';
@@ -132,4 +135,39 @@ it('uses the actual view scale in sheet SVG and leaves model/cutting SVG at 1:1'
   expect(runs).toHaveLength(3);
   for (const [,ratio,size] of runs) expect(Number(ratio)*Number(size)*1467/2048).toBeCloseTo(2.5, 3);
   expect(exportDocumentToSvg(d,{cutFile:true})).toBe(cut);
+});
+
+it('transfers printed size via MATCHPROP and leaves the prior document available for undo', () => {
+  const d = drawing();
+  const first = d.entities[0];
+  if (first.type !== 'text') throw new Error('Expected a note');
+  d.entities = [first, { ...first, id:'other', position:{x:200,y:0}, paperHeightMm:undefined }];
+  const cmd = startCommand('MATCHPROP',d,new Set()).nextState!;
+  const source = handleCommandPoint(cmd,{x:1,y:1},d,2).nextState!;
+  const target = handleCommandPoint(source,{x:201,y:1},d,2);
+  expect(target.pushUndo).toBe(true);
+  expect(target.docPatch!(d).entities[1]).toMatchObject({ height:125,paperHeightMm:2.5 });
+  expect(d.entities[1].paperHeightMm).toBeUndefined();
+});
+
+it('preserves nesting, contour areas, cutting SVG and machine instructions', () => {
+  const d = drawing();
+  const plate = { ...makeBaseProps(d), type:'polyline' as const, id:'p', closed:true,
+    vertices:[{x:0,y:0},{x:80,y:0},{x:80,y:60},{x:0,y:60}] };
+  d.entities.push(plate);
+  function output(doc: CadDocument) {
+    const geometry = doc.entities.filter(e=>e.id==='p');
+    const nested = nestParts2D(doc,['p'],{sheetWidth:240,sheetHeight:140,spacing:8,sheetMargin:10,quantities:{p:2}}).doc;
+    const copies = nested.entities.filter(e=>e.nestCopy?.role==='part').map(e=>e.type==='polyline' ? e.vertices : []);
+    const gcode = exportDocumentToGcode(doc,['p']).gcode;
+    expect(gcode.length).toBeGreaterThan(0);
+    expect(copies).toHaveLength(2);
+    return { copies, gcode, contours:analyzeCamContours(doc).contours.map(c=>c.area),
+      laser: exportDocumentToSvg({...doc,entities:geometry},{cutFile:true,background:false}) };
+  }
+  const ordinary = { ...d, entities:d.entities.map(e=>setPaperHeight(d,e,undefined)) };
+  const enabled = { ...d, entities:d.entities.map(e=>setPaperHeight(d,e,3.5)) };
+  const result = output(enabled);
+  expect(result.contours).toEqual([4800]);
+  expect(result).toEqual(output(ordinary));
 });

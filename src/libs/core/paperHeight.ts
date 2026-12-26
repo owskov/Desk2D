@@ -66,14 +66,14 @@ export function atPaperHeight(doc: CadDocument, e: CadEntity, ratio: number): Ca
   }
 }
 
-export function setPaperHeight(doc: CadDocument, e: CadEntity, mm?: number): CadEntity {
+export function setPaperHeight(doc: CadDocument, e: CadEntity, mm?: number, ratio?: number): CadEntity {
   if (!acceptsPaperHeight(e)) return e;
   if (mm === undefined) {
     if (e.paperHeightMm === undefined) return e;
     const { paperHeightMm, ...plain } = e;
     return plain;
   }
-  return validPaperHeight(mm) ? atPaperHeight(doc, { ...e, paperHeightMm: mm }, mainViewRatio(doc)) : e;
+  return validPaperHeight(mm) ? atPaperHeight(doc, { ...e, paperHeightMm: mm }, ratio ?? mainViewRatio(doc)) : e;
 }
 
 // Share unmodified arrays and objects, including in large drawings with just a handful of notes.
@@ -101,11 +101,7 @@ export function paperBlockChild(doc: CadDocument, child: CadEntity): CadEntity {
   return ratio ? atPaperHeight(doc, child, ratio) : child;
 }
 
-const cache = new WeakMap<CadDocument, Map<number, CadDocument>>();
-export function forPaper(doc: CadDocument, ratio: number): CadDocument {
-  let views = cache.get(doc);
-  const hit = views?.get(ratio);
-  if (hit) return hit;
+function projectNotes(doc: CadDocument, ratio: number): CadDocument {
   const entities = mapNotes(doc, doc.entities, ratio);
   let blocks = doc.blocks;
   for (const [key, block] of Object.entries(doc.blocks)) {
@@ -114,7 +110,15 @@ export function forPaper(doc: CadDocument, ratio: number): CadDocument {
     if (blocks === doc.blocks) blocks = { ...doc.blocks };
     blocks[key] = { ...block, entities: children };
   }
-  const out = entities === doc.entities && blocks === doc.blocks ? doc : { ...doc, entities, blocks };
+  return entities === doc.entities && blocks === doc.blocks ? doc : { ...doc, entities, blocks };
+}
+
+const cache = new WeakMap<CadDocument, Map<number, CadDocument>>();
+export function forPaper(doc: CadDocument, ratio: number): CadDocument {
+  let views = cache.get(doc);
+  const hit = views?.get(ratio);
+  if (hit) return hit;
+  const out = projectNotes(doc, ratio);
   if (!views) cache.set(doc, views = new Map());
   if (views.size >= 8) views.clear();
   if (out !== doc) sheetRatio.set(out, ratio);
@@ -132,10 +136,5 @@ export function hasPaperHeight(doc: CadDocument): boolean {
 
 export function withModelSizes(doc: CadDocument): CadDocument {
   // Writers can also receive mutable documents from scripts. Do not reuse a screen projection.
-  if (!hasPaperHeight(doc)) return doc;
-  cache.delete(doc);
-  const out = forPaper(doc, mainViewRatio(doc));
-  sheetRatio.delete(out);
-  cache.delete(doc);
-  return out;
+  return hasPaperHeight(doc) ? projectNotes(doc, mainViewRatio(doc)) : doc;
 }
