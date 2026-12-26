@@ -104,6 +104,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Laser Clean removes a Spanish, French, Italian, Dutch or Swedish title block. A title block inserted as a block named CAJETÍN, CARTOUCHE, CARTIGLIO, TITELVELD or NAMNRUTA (also with A3 or A4 in the name) was saved as cutting lines. It is now removed like TEGNINGSHOVED and SCHRIFTFELD, in DXF and DWG files.
 - Dashed symbols in DWG files stay dashed. When a block copy has a linetype such as DASHED, the lines in the block that take their linetype from the block (ByBlock) now open dashed from DWG files saved in 2000 format or newer, as they already did from DXF. Lines set to Continuous on a dashed layer now open solid. PDF, DXF and DWG made from the drawing keep both. Drawings without such lines open as before.
 - Laser Clean cuts each edge once. A line or arc that lies partly on top of another cut is cut back to the part that is not cut yet, also on arcs and polylines; the shape of the part stays the same and a closed contour stays closed. Loose stubs with a free end no longer than the join tolerance are removed, but small holes and short pieces that are part of the contour stay. Cut, engraving, bend and notes layers are never merged.
 - Laser Clean: a join tolerance above 1 mm is no longer cut short silently. The field uses 1 mm and says so, and the preview follows while you type.
