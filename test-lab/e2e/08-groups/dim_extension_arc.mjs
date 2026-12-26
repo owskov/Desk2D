@@ -200,7 +200,8 @@ export default {
             for (const input of ['ZOOM', 'W', '205,-2', '245,22']) await submitCli(page, input);
             await key('Escape');
             await waitRaf(page);
-            const bgHere = await pixel(240, 20);
+            // Empty canvas left of the value, off the grid lines (the right side may be under the layer panel).
+            const bgHere = await pixel(211.3, 17.7);
             // Text 2.5: baseline 0.875 above the value's point, capitals 2.625 high, DIMGAP 0.625 around them.
             const tp = r.textPos;
             const onLine = (y) => [r.p1.x + ((tp.x - r.p1.x) * (y - r.p1.y)) / (tp.y - r.p1.y), y];
