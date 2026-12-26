@@ -357,6 +357,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dimensions in blocks now keep their original values when a measurement factor applies only to sheets.
 - Properties shows the full selection count and custom colors. The dimension layer notice follows the latest dimension. New and Save tooltips and paper space instructions use the selected language.
 - SVG import reports one object correctly and skips an unused default layer. DGN files get a short conversion tip. `DWGUNITS` opens the same settings as `UNITS`.
+- **PDF and cleanup from a sheet.** Downloading a PDF leaves the drawing unchanged. Publish and Export All use the saved sheet settings. If the PDF differs, click Update Layout Sheet in the download notice to apply its settings. Ctrl+Z undoes the change. Clean & prepare now previews model changes from the current sheet or review trace. Esc cancels the preview.
 
 ## [1.0.0-beta.38] - 2026-12-25
 
