@@ -169,9 +169,10 @@ export default {
           return `${clouds(saved)} clouds on REVISION_CLOUDS, one undo step, second click adds none, Ctrl+Z removes all`;
         });
         await recordStep('Compare to laser DXF', 'Output > Laser file (DXF)', 'Keep dimensions, never the five clouds', async () => {
+          await page.evaluate(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true }));
           await page.getByRole('button', { name: 'Clear compare result' }).click();
           await clickRibbonTab(page, 'Output');
-          await page.locator('.cad-ribbon-strip [data-ribbon-cmd="LASERFILE"]').first().click();
+          await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: 'Laser file (DXF)' }).first().click();
           const keep = page.getByTestId('confirm-dialog-secondary');
           await keep.waitFor({ timeout: 5000 });
           assert(/Keep them/.test(await keep.innerText()), 'Expected the choice to keep dimensions and sheets');

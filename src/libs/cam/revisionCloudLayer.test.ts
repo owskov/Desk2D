@@ -9,7 +9,8 @@ import { generateRevCloudVertices } from '@geom/index';
 import { parseDxf, writeDxf } from '@dxf/index';
 import { laserFileDocument } from '@dxf/laserFile';
 import { exportDocumentToSvg } from '@export/index';
-import { isNonCuttingLayer, nestParts2D } from './nestingEngine';
+import { buildSheetLocalExportDocument, isNonCuttingLayer, nestParts2D } from './nestingEngine';
+import { resolveNestRemnant } from './nestRemnant';
 import { exportDocumentToGcode, isCamPartCandidate } from './camOps';
 import { classifyLayerAutoRole, getAiLaserPreset, prepareAiForLaser } from '../laser/aiToLaser';
 import { cleanDocumentForLaser, getDefaultLaserProfile, writeLaserDxf } from '../laser/laserCleanup';
@@ -38,6 +39,23 @@ function drawingWithClouds(): CadDocument {
 const onClouds = (layer: string) => layer.toUpperCase() === REVISION_CLOUD_LAYER;
 
 describe('REVISION_CLOUDS is never cut (sammenlign-panel-01)', () => {
+  it('never nests a cloud on a remnant or exports one in the sheet DXF', () => {
+    const doc = drawingWithClouds();
+    const sheet = rect(doc, 500, 0, 600, 400);
+    const ids = doc.entities.map(e => e.id);
+    doc.entities.push(sheet);
+    const remnant = resolveNestRemnant(doc, sheet.id);
+    if (!remnant.ok) throw new Error(remnant.problem);
+    const res = nestParts2D(doc, ids, {
+      sheetWidth: 600, sheetHeight: 400, spacing: 5, quality: 'fast', excludeNonCuttingLayers: false, sheetContour: remnant.contour,
+    });
+    expect(res.placedCount).toBe(2);
+    const out = buildSheetLocalExportDocument(doc, res, 0, { includeRemnantOutline: true })!;
+    const back = parseDxf(writeDxf(out.exportDoc));
+    expect(back.entities.filter(e => onClouds(e.layer))).toHaveLength(0);
+    expect(back.entities.filter(e => e.layer === 'CUT')).toHaveLength(2);
+  });
+
   it.each([false, true])('laser DXF omits clouds in model, blocks and paper space (keep extras: %s)', (keepExtras) => {
     const doc = drawingWithClouds();
     const [plate, secondPlate, modelCloud, cloud] = doc.entities;
