@@ -243,6 +243,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CNC / CAM cuts Box Maker plates and other parts together. It applies the kerf once and stops if the cutter does not match the plates.
 - Laser file (DXF) now counts and removes dimensions inside blocks when you choose Leave them out.
 - CNC holding tabs keep their height above the bottom of the sheet even when the bit cuts deeper. With no sheet thickness entered, confirm the thickness before exporting.
+- **PDF import uses the labelled drawing scale.** Slopes, mixing ratios and detail views no longer set the sheet scale. If the scale is unclear, choose one before importing and check a known length afterwards.
 
 ## [1.0.0-beta.39] - 2026-12-26
 
