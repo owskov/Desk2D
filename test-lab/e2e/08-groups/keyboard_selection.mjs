@@ -1,9 +1,10 @@
 // tastatur-valg-01: a keyboard user can recall every earlier command with Up/Down (the half-typed text comes back
-// at the bottom), and Up never touches the cursor fields of dynamic input.
+// at the bottom), and Up never touches the cursor fields of dynamic input. L, P, ALL and x,y work at one-object picks,
+// Settings has PERSISTSEL, GRANULARUNDO and PDSIZE, and draw order is on the Ribbon and the right-click menu.
 export default {
   id: 'keyboard_selection',
-  title: 'Keyboard: Up/Down walk the command history; L, P, ALL and x,y at one-object picks; PERSISTSEL, GRANULARUNDO and PDSIZE in Settings',
-  commands: ['LINE', 'CIRCLE', 'RECTANG'],
+  title: 'Keyboard: Up/Down walk the command history; L, P, ALL and x,y at one-object picks; PERSISTSEL, GRANULARUNDO and PDSIZE in Settings; draw order on the Ribbon and right-click menu',
+  commands: ['LINE', 'CIRCLE', 'RECTANG', 'FILLET', 'OFFSET', 'PERSISTSEL', 'GRANULARUNDO', 'PDSIZE', 'HATCH', 'TEXT', 'DRAWORDER'],
   async run(ctx) {
     const { assert, submitCli, recordStep, waitRaf, startBlankViaRibbon, worldToPagePoint } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1440, height: 900 }, enablePreview: false });
@@ -158,6 +159,70 @@ export default {
           assert(!(await page.getByTestId('settings-granularundo').isChecked()), 'Settings must show GRANULARUNDO OFF');
           await page.locator('.modal-footer .btn-secondary').click();
           return `Saved; GRANULARUNDO said "${on}" / "${off}"; PDSIZE -2 shown in Settings`;
+        });
+
+      await recordStep('Draw order from the Ribbon and the right-click menu', 'Home › Modify › Draw Order with nothing selected > click text > Enter > Back; select hatch > right-click > Send to Back / Bring Above Objects… > click text > Enter; Ctrl+Z',
+        'The Ribbon button selects first, the right-click menu has Front, Back, Above and Under, and each change is one undo step', async () => {
+          await startBlankViaRibbon(page);
+          const doc = () => ctx.getActiveDoc(page);
+          const at = async (x, y, opts) => { const p = await worldToPagePoint(page, x, y); await page.mouse.click(p.x, p.y, opts); await waitRaf(page); };
+          for (const input of ['ZOOM', 'W', '-20,-20', '160,100']) await submitCli(page, input);
+          for (const input of ['RECTANG', '0,0', '120,70']) await submitCli(page, input);
+          await submitCli(page, 'HATCH');
+          await at(8, 8);
+          await key('Enter'); await key('Escape');
+          for (const input of ['TEXT', '30,30', '10', '0', 'ROOM']) await submitCli(page, input);
+          await key('Enter'); await key('Escape'); await key('Escape');
+          const order = async () => {
+            const ents = (await doc()).entities;
+            return { hatch: ents.findIndex((e) => e.type === 'hatch'), text: ents.findIndex((e) => e.type === 'text' || e.type === 'mtext'), ents };
+          };
+          let o = await order();
+          assert(o.hatch >= 0 && o.text >= 0, `Need a hatch and a text: ${JSON.stringify(o.ents.map((e) => e.type))}`);
+          assert(o.text > o.hatch, 'A new hatch goes behind the text');
+
+          // Verb-first from the Ribbon: nothing selected, so the button asks for objects first.
+          await page.locator('.cad-ribbon-strip [data-ribbon-cmd="DRAWORDER"]').click();
+          await waitRaf(page);
+          let s = await summary();
+          assert(s.activeCommand?.name === 'DRAWORDER' && s.activeCommand?.mode === 'SELECT', `Draw Order must ask for objects first: ${JSON.stringify(s.activeCommand)}`);
+          await at(36, 34);
+          await key('Enter');
+          await page.locator('.cli-opt-chip', { hasText: /^Back$/ }).first().click();
+          await waitRaf(page);
+          o = await order();
+          assert(o.text < o.hatch, `Back must put the text behind the hatch (text ${o.text}, hatch ${o.hatch})`);
+
+          // Right-click menu on the selected hatch: Send to Back brings the text in front again.
+          await key('Escape');
+          await at(8, 60);
+          s = await summary();
+          assert(s.selectionIds.length === 1 && s.selectionIds[0] === o.ents[o.hatch].id, `Click in the fill must select the hatch: ${JSON.stringify(s.selectionIds)}`);
+          await at(8, 60, { button: 'right' });
+          for (const id of ['front', 'back', 'above', 'under']) {
+            assert(await page.getByTestId(`ctx-draworder-${id}`).isEnabled(), `Right-click menu needs ${id}`);
+          }
+          await page.getByTestId('ctx-draworder-back').click();
+          await waitRaf(page);
+          o = await order();
+          assert(o.hatch < o.text, `Send to Back must put the hatch behind the text (hatch ${o.hatch}, text ${o.text})`);
+
+          // Above: the hatch goes just on top of the text, then one Ctrl+Z puts it back.
+          await at(8, 60);
+          await at(8, 60, { button: 'right' });
+          await page.getByTestId('ctx-draworder-above').click();
+          await waitRaf(page);
+          s = await summary();
+          assert(s.activeCommand?.name === 'DRAWORDER' && s.activeCommand?.mode === 'ABOVE', `Above must ask for the objects to compare with: ${JSON.stringify(s.activeCommand)}`);
+          await at(36, 34);
+          await key('Enter');
+          o = await order();
+          assert(o.hatch > o.text, `Above must put the hatch over the text (hatch ${o.hatch}, text ${o.text})`);
+          await key('Escape');
+          await page.keyboard.press('Control+z'); await waitRaf(page);
+          o = await order();
+          assert(o.hatch < o.text, 'One Ctrl+Z must undo Above');
+          return 'Ribbon Draw Order selected first; right-click Back and Above worked; Ctrl+Z undid Above';
         });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors');

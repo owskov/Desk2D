@@ -52,6 +52,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   MTEXT: 'MText',
   ARCTEXT: 'ArcText',
   MATCHPROP: 'MatchProp',
+  DRAWORDER: 'DrawOrder',
   DIMLINEAR: 'DimLinear',
   SMARTDIM: 'Smart Dimension',
   DIMALIGNED: 'DimAligned',
@@ -278,6 +279,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   MATCHPROP: [{ location: 'home' }],
   OVERKILL: [{ location: 'home' }, { location: 'output' }],
   ERASE: [{ location: 'home' }],
+  DRAWORDER: [{ location: 'home' }],
 
   // Home — Annotate / Layers & Blocks / Utilities
   TEXT: [{ location: 'home' }, { location: 'annotate' }],

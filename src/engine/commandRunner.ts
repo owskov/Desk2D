@@ -187,6 +187,7 @@ import {
   withInputUnits,
 } from '@core/index';
 import { commandStepCommaRole } from './commandStepComma';
+import { drawOrderOptionState, drawOrderSelectState, handleDrawOrderInput, handleDrawOrderPick, isDrawOrderRefStep } from './drawOrder';
 import {
   LENGTHEN_MESSAGES,
   lengthenModeKeyword,
@@ -387,6 +388,8 @@ export interface ActiveCommandState {
   mode?: string;
   /** Entity IDs captured during command (e.g., first line for fillet, source entity for offset/matchprop) */
   entityIds?: string[];
+  /** DRAWORDER Above / Under objects: the reference objects clicked so far. */
+  refIds?: string[];
   /** Applies only to the current REGION or boolean operation. */
   keepBooleanSources?: boolean;
   /** Extra click locations (e.g., fillet click1) */
@@ -1257,6 +1260,7 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (state.name === 'UX_PICK' && state.mode === 'array-path') return true;
   if (isArrayPromptPickStep(state)) return true;
   if (state.mode === 'SELECT' || state.mode === 'PICKOBJ') return true;
+  if (isDrawOrderRefStep(state)) return true;
   if (isLayerMergePickStep(state) || isXrefLayerPickStep(state)) return true;
   const powerPick = powerEditObjectPick(state);
   if (powerPick !== undefined) return powerPick;
@@ -3082,22 +3086,13 @@ function startCommandInner(
     }
 
     case 'DRAWORDER': {
+      // Verb-first: with nothing selected the Ribbon button and the typed command let you select first. A script keeps
+      // its old answer, so a script without a selection does the same as before.
       if (selEntities.length === 0) {
-        return { nextState: null, logs: ['DRAWORDER: Select objects first.'] };
+        if (opts?.fromScript) return { nextState: null, logs: ['DRAWORDER: Select objects first.'] };
+        return { nextState: drawOrderSelectState() };
       }
-      return {
-        nextState: {
-          name: 'DRAWORDER',
-          step: 0,
-          prompt: 'DRAWORDER Enter option [Front/Back]:',
-          options: [
-            { label: 'Front', keyword: 'F' },
-            { label: 'Back', keyword: 'B' },
-          ],
-          points: [],
-          entityIds: selEntities.map((e) => e.id),
-        },
-      };
+      return { nextState: drawOrderOptionState(selEntities.map((e) => e.id)) };
     }
 
     case 'LIST': {
@@ -5093,6 +5088,10 @@ function handleCommandPointInner(
   pickTol: number,
   pointMeta?: CommandPointMeta,
 ): CommandActionResult {
+  if (isDrawOrderRefStep(state)) {
+    const picked = pickEntityAt(doc, worldPt, pickTol, (e) => isEntityVisible(e, doc));
+    return handleDrawOrderPick(state, picked)!;
+  }
   const layerMergePt = tryHandleLayerMergePoint(state, worldPt, doc, pickTol);
   if (layerMergePt) return layerMergePt;
   const xrefLayerPt = tryHandleXrefLayerPickPoint(state, worldPt, doc, pickTol);
@@ -8456,6 +8455,20 @@ function handleCommandInputInner(
 ): CommandActionResult {
   const uxPointIn = tryHandleUxPointPickInput(state, rawInput, doc, cursorWorld);
   if (uxPointIn) return uxPointIn;
+  // DRAWORDER Front / Back / Above objects / Under objects (drawOrder.ts). The compare step takes clicks, x,y, L, P,
+  // ALL and Enter; any other text keeps the step and says what to do.
+  if (state.name === 'DRAWORDER' && ((state.step === 0 && !state.mode) || isDrawOrderRefStep(state))) {
+    const drawOrder = handleDrawOrderInput(state, rawInput, {
+      visible: spaceEntities(doc).filter((e) => isEntityVisible(e, doc)),
+      previous: prevSelectionIds ?? null,
+    });
+    if (drawOrder) return drawOrder;
+    if (isDrawOrderRefStep(state)) {
+      const typed = parseCadInput(rawInput.trim(), null, cursorWorld, doc.ucs);
+      if (typed.kind === 'point') return handleCommandPoint(state, typed.point, doc, pickTol);
+      return { nextState: state, logs: [historyLine('DRAWORDER: Click the objects to compare with, type x,y, L, P or ALL, then press Enter.')] };
+    }
+  }
   const trimmedUndoWord = rawInput.trim().toUpperCase();
   if (trimmedUndoWord === 'U') {
     const inCmdUndo = tryHandleInCommandUndo(state, doc, false);
@@ -10765,32 +10778,6 @@ function handleCommandInputInner(
     }
   }
 
-  // DRAWORDER
-  if (state.name === 'DRAWORDER') {
-    const ids = new Set(state.entityIds ?? []);
-    if (upper === 'F' || upper === 'FRONT') {
-      return {
-        nextState: null,
-        docPatch: (d) => ({
-          ...d,
-          entities: [...d.entities.filter((e) => !ids.has(e.id)), ...d.entities.filter((e) => ids.has(e.id))],
-        }),
-        pushUndo: true,
-        logs: ['DRAWORDER: Brought selected object(s) to front.'],
-      };
-    }
-    if (upper === 'B' || upper === 'BACK') {
-      return {
-        nextState: null,
-        docPatch: (d) => ({
-          ...d,
-          entities: [...d.entities.filter((e) => ids.has(e.id)), ...d.entities.filter((e) => !ids.has(e.id))],
-        }),
-        pushUndo: true,
-        logs: ['DRAWORDER: Sent selected object(s) to back.'],
-      };
-    }
-  }
 
   // TEXT Height option
   if (state.name === 'TEXT' && state.step === 0) {

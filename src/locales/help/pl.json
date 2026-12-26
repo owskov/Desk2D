@@ -349,7 +349,14 @@
         "oops",
         "uzgodnij właściwości",
         "usuń duplikaty",
-        "pedit"
+        "pedit",
+        "kolejność rysowania",
+        "draworder",
+        "na wierzch",
+        "na spód",
+        "za",
+        "nad",
+        "pod"
       ],
       "steps": [
         "Przekształcaj zaznaczone obiekty poleceniami MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) i STRETCH (S). MIRROR, COPY i ROTATE z kopiowaniem pokazują, ile kopii dokładnie pokrywa się z istniejącymi obiektami na tej samej warstwie. Kopie pozostają na rysunku do chwili cofnięcia operacji klawiszami Ctrl+Z.",
@@ -360,6 +367,7 @@
         "Twórz równoległą geometrię poleceniem OFFSET (O) — kopie trafiają domyślnie na warstwę źródłową (w razie potrzeby przełącz na Bieżąca warstwa w wierszu poleceń; wybór jest zapamiętywany) — lub powtarzalne kopie poleceniem ARRAY (Prostokątny, Biegunowy lub Ścieżkowy). W ARRAY polecenie Cofnij, Ctrl+Z lub U cofa zmiany w panelu, a następnie usuwa zaznaczenie. Zamknij panel, aby cofnąć wcześniejsze działania.",
         "Zaznacz dowolny obiekt w stanie bezczynności, aby wyświetlić niebieskie uchwyty; kliknij uchwyt, aby bezpośrednio rozciągnąć końce, środki lub promienie.",
         "Użyj MATCHPROP (MA), aby skopiować warstwę/kolor/rodzaj linii między obiektami, oraz OVERKILL, aby usunąć nakładające się duplikaty linii.",
+        "Wybierz, który obiekt leży na wierzchu, za pomocą Kolejności rysowania (DRAWORDER): zaznacz obiekty, kliknij prawym przyciskiem i wybierz Przenieś na wierzch, Przenieś na spód, Połóż nad obiektami… lub Połóż pod obiektami…, albo kliknij Start → Modyfikuj → Kolejność rysowania. Przy Nad i Pod kliknij obiekty do porównania i naciśnij Enter. Przykład: zaznacz kreskowanie zasłaniające tekst i wybierz Przenieś na spód.",
         "ERASE (E) działa w obie strony: najpierw zaznacz obiekty i naciśnij Delete lub ERASE, albo najpierw uruchom ERASE, klikaj lub przeciągnij ramkę okna/przecinającą, aby dodać obiekty (przytrzymaj Shift podczas klikania lub przeciągania ramki, aby usunąć z wyboru), a potem naciśnij Enter, kliknij prawym przyciskiem lub kliknij Usuń, aby usunąć je razem w jednym kroku Cofnij (Esc anuluje). Użyj OOPS, aby przywrócić ostatnio usunięte obiekty. Po użyciu PURGE polecenie OOPS przywraca również brakujące bloki i warstwy. Jeśli blok o tej samej nazwie ma inną zawartość, przywrócony blok otrzymuje nową nazwę.",
         "Ctrl+V i Wklej w menu prawego przycisku umieszczają skopiowane obiekty przy kursorze z przyciąganiem do obiektów: kliknij lub wpisz x,y dla lewego dolnego narożnika kopii albo naciśnij Esc, aby niczego nie wklejać. PASTEORIG wkleja obiekty skopiowane w innym rysunku we współrzędnych, z których zostały skopiowane.",
         "FILLET i CHAMFER działają też na prostokącie lub zamkniętej polilinii: wskaż dwie jej krawędzie, aby zaokrąglić lub sfazować narożnik między nimi (promień 0 przywraca ostry narożnik).",

@@ -346,7 +346,14 @@
         "oops",
         "matchprop",
         "overkill",
-        "pedit"
+        "pedit",
+        "çizim sırası",
+        "draworder",
+        "en öne",
+        "en arkaya",
+        "arkasına",
+        "üstüne",
+        "altına"
       ],
       "steps": [
         "Seçili nesneleri MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) ve STRETCH (S) ile dönüştürün. MIRROR, COPY ve kopyalama seçeneğiyle ROTATE, aynı katmandaki mevcut nesnelerle tam olarak çakışan kopyaların sayısını gösterir. Ctrl+Z ile işlemi geri alana kadar kopyalar çizimde kalır.",
@@ -357,6 +364,7 @@
         "OFFSET (O) ile paralel geometri oluşturun — kopyalar varsayılan olarak kaynak nesnenin katmanına yerleştirilir (gerekirse komut satırında Geçerli katman seçeneğine geçin; seçiminiz hatırlanır) — veya ARRAY (Dikdörtgen, Kutupsal ya da Yol) ile desenli kopyalar oluşturun. ARRAY içinde Geri Al, Ctrl+Z veya U önce paneldeki değişiklikleri geri alır, sonra seçimi kaldırır. Önceki çalışmayı geri almak için paneli kapatın.",
         "Mavi tutamaçları göstermek için boştayken herhangi bir nesneyi seçin; uç noktaları, merkezleri veya yarıçapları doğrudan esnetmek için bir tutamaca tıklayın.",
         "Nesneler arasında katman/renk/çizgi tipi kopyalamak için MATCHPROP (MA), yinelenen üst üste binen çizgileri kaldırmak için OVERKILL kullanın.",
+        "Hangi nesnenin üstte duracağını Çizim sırası (DRAWORDER) ile seçin: nesneleri seçin, sağ tıklayın ve En öne getir, En arkaya gönder, Nesnelerin üstüne koy… veya Nesnelerin altına koy… seçeneğini seçin ya da Ana → Düzenle → Çizim sırası düğmesine tıklayın. Üstüne ve Altına, karşılaştırılacak nesnelere tıklamanızı ve Enter tuşuna basmanızı ister. Örnek: bir metni kapatan taramayı seçin ve En arkaya gönder'i seçin.",
         "ERASE (E) her iki şekilde de çalışır: önce nesneleri seçip Delete veya ERASE komutunu kullanın ya da önce ERASE başlatın, nesne eklemek için tıklayın veya pencere/kesişen çerçeve sürükleyin (çıkarmak için tıklarken veya çerçeve sürüklerken Shift tuşunu basılı tutun), ardından tek bir Geri Al adımında topluca silmek için Enter'a basın, sağ tıklayın veya Sil düğmesine tıklayın (Esc iptal eder). Son silinen nesneleri geri yüklemek için OOPS kullanın. PURGE sonrasında OOPS eksik blokları ve katmanları da geri getirir. Aynı adlı bir bloğun içeriği farklıysa geri getirilen bloğa yeni bir ad verilir.",
         "Ctrl+V ve sağ tık menüsündeki Yapıştır, kopyalanan nesneleri nesne yakalamayla imlece getirir: kopyanın sol alt köşesi için tıklayın veya x,y yazın; hiçbir şey yapıştırmamak için Esc tuşuna basın. PASTEORIG, başka bir çizimde kopyalanan nesneleri kopyalandıkları koordinatlara yapıştırır.",
         "FILLET ve CHAMFER bir dikdörtgende veya kapalı bir çoklu çizgide de çalışır: aradaki köşeyi yuvarlatmak veya pahlamak için iki kenarını seçin (yarıçap 0 köşeyi yeniden keskinleştirir).",

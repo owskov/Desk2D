@@ -348,7 +348,14 @@
         "oops",
         "matchprop",
         "overkill",
-        "pedit"
+        "pedit",
+        "draw order",
+        "draworder",
+        "front",
+        "back",
+        "behind",
+        "above",
+        "under"
       ],
       "steps": [
         "Transform selected objects with MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL), and STRETCH (S). MIRROR, COPY and ROTATE with Copy report how many copies lie exactly on top of existing objects on the same layer. The copies stay in the drawing until you undo the operation with Ctrl+Z.",
@@ -359,6 +366,7 @@
         "Create parallel geometry with OFFSET (O) — copies go on the source object's layer by default (switch to Current layer on the command line if needed; your choice is remembered) — or make patterned copies with ARRAY (Rectangular, Polar, or Path). In ARRAY, Undo, Ctrl+Z or U steps back through panel changes and then clears the selection. Close the panel to undo earlier work.",
         "Select any entity when idle to reveal blue Grips; click a grip to stretch endpoints, centers, or radii directly.",
         "Use MATCHPROP (MA) to copy layer/color/linetype between objects and OVERKILL to remove duplicate overlapping lines.",
+        "Choose which object lies on top with Draw Order (DRAWORDER): select the objects, right-click and choose Bring to Front, Send to Back, Bring Above Objects… or Send Under Objects…, or click Home → Modify → Draw Order. Above and Under ask you to click the objects to compare with, then press Enter. Example: select a hatch that covers a text and choose Send to Back.",
         "ERASE (E) works both ways: select objects first and press Delete or ERASE, or start ERASE first, click or drag a window/crossing box to add objects (hold Shift while clicking or dragging a box to remove), then press Enter, right-click, or click Erase to delete them together in one Undo step (Esc cancels). Use OOPS to restore the last erased objects. After PURGE, OOPS also restores missing blocks and layers. If a block name is in use for different content, the restored block gets a new name.",
         "Ctrl+V and right-click Paste put the copied objects on the cursor with object snap: click or type x,y for the lower-left corner of the copy, or press Esc to paste nothing. PASTEORIG pastes objects copied in another drawing at the coordinates they were copied from.",
         "FILLET and CHAMFER also work on a rectangle or closed polyline: pick two of its edges to round or bevel the corner between them (radius 0 makes it sharp again).",

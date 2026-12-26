@@ -74,7 +74,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'DIVIDE', aliases: ['DIV'], label: 'Divide', category: 'modify', description: 'Place points dividing an object into N equal segments' },
   { name: 'MEASURE', aliases: ['ME'], label: 'Measure', category: 'modify', description: 'Place points at fixed intervals along an object' },
   { name: 'PEDIT', aliases: ['PE'], label: 'PEdit', category: 'modify', description: 'Toggle Close/Open or set width on selected polyline' },
-  { name: 'DRAWORDER', aliases: ['DR', 'FRONT', 'BACK'], label: 'Draw Order', category: 'modify', description: 'Bring selected objects to front or send to back' },
+  { name: 'DRAWORDER', aliases: ['DR', 'FRONT', 'BACK'], label: 'Draw Order', category: 'modify', description: 'Put selected objects in front of or behind other objects: Front, Back, Above objects or Under objects' },
 
   // ANNOTATE
   { name: 'TEXT', aliases: ['DT', 'DTEXT'], label: 'Single Text', category: 'annotate', description: 'Create single-line CAD text annotation' },
@@ -439,6 +439,8 @@ export function resolveCommandName(input: string, customAliases?: Record<string,
         if (/^\d*\.?\d+(?:XP|X)?$/i.test(parts[1])) return 'ZOOM';
         if (/^(P|PREVIOUS|O|OBJECT)$/.test(parts[1])) return 'ZOOM';
       }
+      // `DRAWORDER F|B|A|U`: the right-click menu items answer the choice in one go (tastatur-valg-01).
+      if (first === 'DRAWORDER' && /^(F|FRONT|B|BACK|A|ABOVE|U|UNDER)$/.test(parts[1])) return 'DRAWORDER';
       if (
         first &&
         (first === 'ORTHO' ||

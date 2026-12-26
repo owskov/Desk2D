@@ -1062,6 +1062,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="OVERKILL" label="Overkill" icon="TRIM" />
                   <ToolBtn cmd="ERASE" label="Erase" />
                 </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="DRAWORDER" label="Draw Order" title="Put the selected objects in front of or behind other objects: Front, Back, Above objects or Under objects (DRAWORDER). Also on the right-click menu." />
+                </div>
               </div>
               <RibbonSlideOut title={tr("Modify · PowerScale")} testId="ribbon-powerscale" hint={da ? 'Vælg to punkter, og angiv den faktiske afstand mellem dem' : 'Pick two points and enter their true distance'}>
                 <ToolBtn cmd="CALIBRATE" label="PowerScale" icon="SCALE" title="Scale selected objects using two reference points and a known distance (POWERSCALE)" />

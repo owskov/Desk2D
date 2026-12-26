@@ -343,7 +343,14 @@
         "oops",
         "matchprop",
         "overkill",
-        "pedit"
+        "pedit",
+        "ordine di disegno",
+        "draworder",
+        "primo piano",
+        "secondo piano",
+        "dietro",
+        "sopra",
+        "sotto"
       ],
       "steps": [
         "Trasforma gli oggetti selezionati con MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) e STRETCH (S). MIRROR, COPY e ROTATE con copia indicano quante copie coincidono esattamente con oggetti esistenti sullo stesso layer. Le copie restano nel disegno finché non annulli l’operazione con Ctrl+Z.",
@@ -354,6 +361,7 @@
         "Crea geometrie parallele con OFFSET (O) — per impostazione predefinita le copie vengono posizionate sul layer dell'oggetto di origine (passa a Layer corrente nella riga di comando se necessario; la scelta viene ricordata) — oppure crea copie in serie con ARRAY (Rettangolare, Polare o Traiettoria). In ARRAY, Annulla, Ctrl+Z o U annulla le modifiche nel pannello e poi cancella la selezione. Chiudi il pannello per annullare il lavoro precedente.",
         "Seleziona qualsiasi entità a comando inattivo per mostrare i grip blu; fai clic su un grip per stirare direttamente estremità, centri o raggi.",
         "Usa MATCHPROP (MA) per copiare layer, colore e tipo di linea tra oggetti e OVERKILL per rimuovere linee duplicate sovrapposte.",
+        "Scegli quale oggetto sta sopra con Ordine di disegno (DRAWORDER): seleziona gli oggetti, fai clic con il tasto destro e scegli Porta in primo piano, Porta in secondo piano, Metti sopra oggetti… o Metti sotto oggetti…, oppure fai clic su Inizio → Modifica → Ordine di disegno. Sopra e Sotto ti chiedono di fare clic sugli oggetti di riferimento e premere Enter. Esempio: seleziona un tratteggio che copre un testo e scegli Porta in secondo piano.",
         "ERASE (E) funziona in entrambi i modi: seleziona prima gli oggetti e premi Delete o ERASE, oppure avvia prima ERASE, fai clic o trascina un riquadro finestra/intersezione per aggiungere oggetti (tieni premuto Shift mentre fai clic o trascini un riquadro per rimuovere), quindi premi Enter, fai clic destro o fai clic su Cancella per eliminarli insieme in un solo passaggio Annulla (Esc annulla). Usa OOPS per ripristinare gli ultimi oggetti cancellati. Dopo PURGE, OOPS ripristina anche i blocchi e i layer mancanti. Se un blocco con lo stesso nome ha un contenuto diverso, il blocco ripristinato riceve un nuovo nome.",
         "Ctrl+V e Incolla nel menu del tasto destro mettono gli oggetti copiati sul cursore con lo snap ad oggetto: fai clic o digita x,y per l'angolo in basso a sinistra della copia, oppure premi Esc per non incollare nulla. PASTEORIG incolla gli oggetti copiati in un altro disegno alle coordinate da cui sono stati copiati.",
         "FILLET e CHAMFER funzionano anche su un rettangolo o una polilinea chiusa: scegli due dei suoi lati per raccordare o smussare l'angolo tra di essi (raggio 0 lo rende di nuovo vivo).",

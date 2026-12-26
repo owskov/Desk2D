@@ -361,7 +361,14 @@
         "igualar propriedades",
         "matchprop",
         "overkill",
-        "pedit"
+        "pedit",
+        "ordem de desenho",
+        "draworder",
+        "frente",
+        "fundo",
+        "atrás",
+        "acima",
+        "abaixo"
       ],
       "steps": [
         "Transforme objetos selecionados com MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) e STRETCH (S). MIRROR, COPY e ROTATE com cópia indicam quantas cópias coincidem exatamente com objetos existentes na mesma camada. As cópias permanecem no desenho até você desfazer a operação com Ctrl+Z.",
@@ -372,6 +379,7 @@
         "Crie geometria paralela com OFFSET (O) — as cópias são colocadas na camada de origem por padrão (mude para Camada atual na linha de comando se precisar; sua escolha é lembrada) — ou faça cópias padronizadas com ARRAY (Retangular, Polar ou por Caminho). Em ARRAY, Desfazer, Ctrl+Z ou U desfaz as alterações no painel e depois limpa a seleção. Feche o painel para desfazer o trabalho anterior.",
         "Selecione qualquer entidade sem comando ativo para exibir as Alças (Grips) azuis; clique em uma alça para esticar extremidades, centros ou raios diretamente.",
         "Use MATCHPROP (MA) para copiar camada/cor/tipo de linha entre objetos e OVERKILL para remover linhas duplicadas sobrepostas.",
+        "Escolha qual objeto fica por cima com Ordem de desenho (DRAWORDER): selecione os objetos, clique com o botão direito e escolha Trazer para a frente, Enviar para o fundo, Pôr acima de objetos… ou Pôr abaixo de objetos…, ou clique em Início → Modificar → Ordem de desenho. Acima e Abaixo pedem que você clique nos objetos de referência e pressione Enter. Exemplo: selecione uma hachura que cobre um texto e escolha Enviar para o fundo.",
         "ERASE (E) funciona das duas formas: selecione os objetos primeiro e pressione Delete ou ERASE, ou inicie ERASE primeiro, clique ou arraste uma caixa de janela/cruzamento para adicionar objetos (segure Shift ao clicar ou arrastar uma caixa para remover), e pressione Enter, clique com o botão direito ou clique em Apagar para excluí-los juntos em uma única etapa de Desfazer (Esc cancela). Use OOPS para restaurar os últimos objetos apagados. Após PURGE, OOPS também restaura os blocos e as camadas em falta. Se um bloco com o mesmo nome tiver outro conteúdo, o bloco restaurado recebe um novo nome.",
         "Ctrl+V e Colar no menu do botão direito colocam os objetos copiados no cursor com snap de objeto: clique ou digite x,y para o canto inferior esquerdo da cópia, ou pressione Esc para não colar nada. PASTEORIG cola objetos copiados em outro desenho nas coordenadas de onde foram copiados.",
         "FILLET e CHAMFER também funcionam em um retângulo ou polilinha fechada: escolha duas das arestas para arredondar ou chanfrar o canto entre elas (raio 0 deixa o canto vivo de novo).",

@@ -131,7 +131,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     primaryCommands: [
       'LINE', 'PLINE', 'CIRCLE', 'MOVE', 'TRIM', 'OFFSET',
       'DIMLINEAR', 'TEXT', 'HATCH', 'BLOCK', 'INSERT', 'LAYER',
-      'PLOT', 'EXPORTALLPDF', 'BATCHEXPORT', 'STDPART', 'GEAR', 'SVGIMPORT', 'IMAGECLIP',
+      'PLOT', 'EXPORTALLPDF', 'BATCHEXPORT', 'STDPART', 'GEAR', 'SVGIMPORT', 'IMAGECLIP', 'DRAWORDER',
     ],
     ribbonTabs: ['home', 'insert', 'annotate', 'view', 'tools', 'output'],
   },

@@ -390,7 +390,14 @@
         "matchprop",
         "épurer doublons",
         "overkill",
-        "pedit"
+        "pedit",
+        "ordre de tracé",
+        "draworder",
+        "premier plan",
+        "arrière-plan",
+        "derrière",
+        "au-dessus",
+        "sous"
       ],
       "steps": [
         "Transformez les objets sélectionnés avec MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) et STRETCH (S). MIRROR, COPY et ROTATE avec copie indiquent combien de copies se superposent exactement à des objets existants sur le même calque. Les copies restent dans le dessin tant que vous n’annulez pas l’opération avec Ctrl+Z.",
@@ -401,6 +408,7 @@
         "Créez des géométries parallèles avec OFFSET (O) — les copies sont placées sur le calque source par défaut (passez à Calque courant dans la ligne de commande si besoin ; votre choix est mémorisé) — ou créez des répétitions avec ARRAY (Réseau rectangulaire, polaire ou le long d'une trajectoire). Dans ARRAY, Annuler, Ctrl+Z ou U annule les modifications du panneau puis efface la sélection. Fermez le panneau pour annuler le travail précédent.",
         "Sélectionnez n'importe quelle entité au repos pour faire apparaître les poignées bleues ; cliquez sur une poignée pour étirer directement des extrémités, centres ou rayons.",
         "Utilisez MATCHPROP (MA) pour copier le calque, la couleur et le type de ligne d'un objet à un autre, et OVERKILL (Épurer doublons) pour supprimer les lignes superposées en double.",
+        "Choisissez quel objet est au-dessus avec Ordre de tracé (DRAWORDER) : sélectionnez les objets, faites un clic droit et choisissez Mettre au premier plan, Mettre à l’arrière-plan, Placer au-dessus d’objets… ou Placer sous des objets…, ou cliquez sur Début → Modifier → Ordre de tracé. Au-dessus et Sous vous demandent de cliquer sur les objets de référence, puis d’appuyer sur Enter. Exemple : sélectionnez une hachure qui couvre un texte et choisissez Mettre à l’arrière-plan.",
         "ERASE (E) fonctionne dans les deux sens : sélectionnez d’abord des objets puis appuyez sur Delete ou ERASE, ou lancez d’abord ERASE, cliquez ou tracez une fenêtre/capture pour ajouter des objets (maintenez Shift en cliquant ou en traçant un cadre pour retirer), puis appuyez sur Enter, faites un clic droit ou cliquez sur Effacer pour les supprimer ensemble en une seule étape Annuler (Esc annule). Utilisez OOPS pour restaurer les derniers objets effacés. Après PURGE, OOPS restaure aussi les blocs et les calques manquants. Si un bloc du même nom a un contenu différent, le bloc restauré reçoit un nouveau nom.",
         "Ctrl+V et Coller dans le menu contextuel placent les objets copiés sur le curseur avec l'accrochage aux objets : cliquez ou tapez x,y pour le coin inférieur gauche de la copie, ou appuyez sur Esc pour ne rien coller. PASTEORIG colle les objets copiés dans un autre dessin aux coordonnées d'où ils ont été copiés.",
         "FILLET et CHAMFER fonctionnent aussi sur un rectangle ou une polyligne fermée : choisissez deux de ses côtés pour arrondir ou chanfreiner le coin entre eux (un rayon de 0 le rend de nouveau vif).",
