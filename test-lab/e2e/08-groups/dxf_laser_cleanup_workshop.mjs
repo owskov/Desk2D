@@ -231,11 +231,13 @@ export default {
         await page.getByTestId('bfs-search').fill('');
         // The user looks at the hole in Before/After and keeps it as a cut: one click for every file.
         await page.locator(`[data-testid="laser-plan-unknown"][data-layer="${UNKNOWN_LAYER}"] [data-testid="laser-plan-role-cut"]`).click();
-        await page.waitForFunction(() => {
+        // The files are cleaned again a moment after the click, so wait for the question to go, not only for idle rows.
+        const settled = await page.waitForFunction(() => {
           const rs = [...document.querySelectorAll('[data-testid="bfs-row"]')];
-          return rs.length === 100 && rs.every((r) => !['queued', 'processing'].includes(r.getAttribute('data-status')));
-        }, null, { timeout: 120000 });
-        assert((await page.getByTestId('laser-plan-unknown').count()) === 0, 'after the choice the layer is no longer asked about');
+          return document.querySelectorAll('[data-testid="laser-plan-unknown"]').length === 0
+            && rs.length === 100 && rs.every((r) => !['queued', 'processing'].includes(r.getAttribute('data-status')));
+        }, null, { timeout: 120000 }).then(() => true, () => false);
+        assert(settled, 'after the choice the layer is no longer asked about');
         await page.getByTestId('bfs-search').fill(UNKNOWN_LAYER);
         await page.waitForFunction(() => document.querySelectorAll('[data-testid="bfs-row"]').length === 0, null, { timeout: 5000 });
         await page.getByTestId('bfs-search').fill('');
