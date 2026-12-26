@@ -409,6 +409,9 @@ export interface NestStudioExportDocInfo {
  * Export-time safety net for Nesting Studio's own sheet DXF and multi-sheet ZIP export.
  * Verifies every sheet's origin, dimensions, and actual exported cut-entity bounds before download.
  */
+/** NEST_SHEET_FRAME_LAYER and NEST_SHEET_LABEL_LAYER (nestingEngine imports this file, so no import back). */
+const NEST_EXPORT_EXTRA_LAYERS: ReadonlySet<string> = new Set(['NEST_SHEET', 'NEST_LABELS']);
+
 export function checkNestStudioExportSafety(
   nestResult: { sheets: readonly NestStudioSheetInfo[] },
   filters: readonly (number | 'all')[],
@@ -428,10 +431,10 @@ export function checkNestStudioExportSafety(
     const roundTol = 0.01 / (SHEET_UNIT_TO_MM[doc.settings.units] ?? 1);
     const cutterRadius = Number.isFinite(kerfAllowance) && kerfAllowance > 0 ? kerfAllowance * 0.5 : 0;
 
-    // Measure actual exported part geometry (exclude sheet frames and labels).
+    // Measure actual exported part geometry (exclude sheet frames and labels: the sheet title sits above the sheet).
     let ext: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
     for (const e of doc.entities) {
-      if (e.nestCopy?.role === 'sheet') continue;
+      if (e.nestCopy?.role === 'sheet' || NEST_EXPORT_EXTRA_LAYERS.has(e.layer)) continue;
       const bb = entityBBox(e, doc);
       if (!isBBoxValid(bb)) continue;
       ext = ext

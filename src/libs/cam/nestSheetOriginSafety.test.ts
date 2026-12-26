@@ -24,7 +24,7 @@ import { writeDwgR2000, parseDwg } from '@dwg/index';
 import { loadAppLanguage, SUPPORTED_APP_LANGUAGES } from '@core/i18n';
 import { startCommand, handleCommandInput, handleCommandPoint } from '../../engine/commandRunner';
 import { createRectangularArray } from '@core/modifyOps';
-import { nestParts2D, buildSheetLocalExportDocument, type NestOptions } from './nestingEngine';
+import { nestParts2D, buildSheetLocalExportDocument, NEST_SHEET_LABEL_LAYER, type NestOptions } from './nestingEngine';
 import {
   applyKerfToolpathPlan,
   CAM_TOOL_LIBRARY,
@@ -550,6 +550,13 @@ describe('Nest sheet origin across unit changes, transforms without frame, and e
     // Nesting Studio export safety net: normal nest passes; shifted/corrupted sheet blocks; drawing-coords override succeeds!
     const builtOk = [0, 1].map((i) => buildSheetLocalExportDocument(res2.doc, res2, i)!);
     expect(checkNestStudioExportSafety(res2, [0, 1], builtOk, 0).ok).toBe(true);
+    // Sheet titles sit above each sheet on NEST_LABELS and frames on NEST_SHEET: neither is cut geometry, also in one file.
+    const labelled = { includeFrames: true, includeLabels: true };
+    const builtAll = buildSheetLocalExportDocument(res2.doc, res2, 'all', labelled)!;
+    expect(builtAll.exportDoc.entities.some((e) => e.layer === NEST_SHEET_LABEL_LAYER)).toBe(true);
+    expect(checkNestStudioExportSafety(res2, ['all'], [builtAll], 0).ok).toBe(true);
+    const builtLabelled = [0, 1].map((i) => buildSheetLocalExportDocument(res2.doc, res2, i, labelled)!);
+    expect(checkNestStudioExportSafety(res2, [0, 1], builtLabelled, 0).ok).toBe(true);
 
     // Corrupt a sheet's exported entity off the sheet to verify Nesting Studio's independent export safety net blocks it:
     const badBuilt = [
