@@ -2710,12 +2710,9 @@ export function planEngraving(
     );
     return blank('layer-conflict');
   }
-  if (region.marksConfirmed) {
-    warnings.push(
-      region.marksByLayerName
-        ? `${region.conflictIds.length} frame(s) on engraving layer "${profile.layer}" are marks, not cuts — the text keeps clear of them.`
-        : `${region.conflictIds.length} closed shape(s) on layer "${profile.layer}" kept as marks (confirmed) — the text keeps clear of them.`,
-    );
+  // A frame on a layer named for engraving is no warning (the row only notes it); a confirmed mark is.
+  if (region.marksConfirmed && !region.marksByLayerName) {
+    warnings.push(`${region.conflictIds.length} closed shape(s) on layer "${profile.layer}" kept as marks (confirmed) — the text keeps clear of them.`);
   }
   {
     // Each engraving object carries the pen itself; an existing layer keeps its own colour (other objects on it

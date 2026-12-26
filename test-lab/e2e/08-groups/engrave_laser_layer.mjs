@@ -91,6 +91,8 @@ export default {
           await clickRibbonTab(page, 'Output');
           await clickRibbonTool(page, /^Engrave Name$/i);
           await studio.waitFor({ state: 'visible', timeout: 5000 });
+          // The settings are remembered between runs: start each unit round with TEXT output.
+          if ((await page.getByTestId('eng-output').inputValue()) !== 'text') await page.getByTestId('eng-output').selectOption('text');
           await waitIdle();
           const fit = await page.getByTestId('eng-fit').first().getAttribute('data-fit');
           assert(fit !== 'layer-conflict' && ['ok', 'scaled', 'manual'].includes(fit), `Fit status on a laser-ready plate: ${fit}`);
@@ -101,6 +103,8 @@ export default {
           assert((await page.getByTestId('eng-saved-as').getAttribute('data-output')) === 'text', 'Studio does not say it saves TEXT');
           assert(/saved as text/i.test(await page.getByTestId('eng-saved-as').innerText()), 'Saved-as line does not say text');
           assert(!(await page.getByTestId('bfs-apply-drawing').isDisabled()), 'Apply is disabled although nothing clashes');
+          const summary = await page.getByTestId('bfs-summary').innerText();
+          assert(/1 OK/.test(summary) && /0 to check/.test(summary), `The row is not OK without a warning: "${summary}"`);
           return `fit ${fit} · "${marks.trim()}" · pen 3 · saved as text`;
         });
 

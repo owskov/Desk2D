@@ -45,7 +45,7 @@ import {
   PREVIEW_BEFORE, PREVIEW_CLICK, PREVIEW_CLICK_DRAG, REPLACES_IN_PART, REPLACES_ROW, RULE_COUNT, RULE_DELIMITER,
   RULE_DIRECTION, RULE_DOWN, RULE_FIND, RULE_OCCURRENCE, RULE_REMOVE, RULE_REPLACE, RULE_REPLACE_WITH, RULE_TRIM_LEFT,
   RULE_TRIM_RIGHT, RULE_TYPE, RULE_UP, engraveAlreadyHasText, engraveBlockReasonText, engraveFitLabel, engraveHolesAvoidedText, engravePlaceAtLabel,
-  engravePlacementLabel, engraveReadError, engraveSavedAsLinesText, engraveTemplateError, engraveText, engraveWarning, unitsAssumedWarning,
+  engravePlacementLabel, engraveReadError, engraveFramesKeptText, engraveSavedAsLinesText, engraveTemplateError, engraveText, engraveWarning, unitsAssumedWarning,
 } from '../libs/cam/engraveStudioText';
 import { NumberInput } from './NumberInput';
 
@@ -1643,7 +1643,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           )}
           {p.marksByLayerName && p.conflictIds.length > 0 && (
             <div className="bfs-dim" data-testid="eng-marks-layer">
-              {engraveWarning(`${p.conflictIds.length} frame(s) on engraving layer "${profile.layer}" are marks, not cuts — the text keeps clear of them.`, lang)}
+              {engraveFramesKeptText(p.conflictIds.length, profile.layer, lang)}
             </div>
           )}
           {(p.status === 'layer-conflict' || p.marksConfirmed) && !p.marksByLayerName && p.conflictIds.length > 0 && (

@@ -231,6 +231,10 @@ const T_FRAMES_KEPT = pair(
   '1 frame on engraving layer "{layer}" is a mark, not a cut — the text keeps clear of it.',
   '{count} frames on engraving layer "{layer}" are marks, not cuts — the text keeps clear of them.',
 );
+/** "1 frame on engraving layer ENGRAVE is a mark, not a cut …" in the row details (graveringsramme-konflikt-01). */
+export function engraveFramesKeptText(count: number, layer: string, lang: AppLanguage): string {
+  return counted(count, T_FRAMES_KEPT, lang, { layer });
+}
 const T_PEN = key('Layer "{layer}" already exists with colour {colour}: the engraving objects get pen {pen} themselves, the layer keeps colour {colour}. If your CAM program reads the pen from the layer, choose pen {colour} or another layer.');
 const T_LOOKALIKES = pair(
   '1 line on layer "{layer}" in this part looks like old engraving but lacks a Desk2D engraving mark, so it is kept. Check the After view and remove it in the drawing only if it is old engraving.',
@@ -348,8 +352,6 @@ const RULES: readonly Rule[] = [
     }],
   [/^(\d+) closed shape\(s\) on layer "(.*)" kept as marks \(confirmed\) — the text keeps clear of them\.$/s,
     (m, l) => counted(Number(m[1]), T_MARKS_KEPT, l, { layer: m[2] })],
-  [/^(\d+) frame\(s\) on engraving layer "(.*)" are marks, not cuts — the text keeps clear of them\.$/s,
-    (m, l) => counted(Number(m[1]), T_FRAMES_KEPT, l, { layer: m[2] })],
   [/^Layer "(.*)" already exists with colour (\d+): the engraving objects get pen (\d+) themselves, the layer keeps colour \2\. If your CAM program reads the pen from the layer, choose pen \2 or another layer\.$/s,
     (m, l) => engraveText(T_PEN, l, { layer: m[1], colour: m[2], pen: m[3] })],
   [/^(\d+) line\(s\) on layer "(.*)" in this part look like old engraving but lack a Desk2D engraving mark, so they are kept\. Check the After view and remove them in the drawing only if they are old engraving\.$/s,

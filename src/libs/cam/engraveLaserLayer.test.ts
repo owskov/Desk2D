@@ -54,6 +54,8 @@ describe('graveringsramme-konflikt-01 · engraving layer of a laser-ready drawin
       expect(plan.status).not.toBe('layer-conflict');
       expect(plan.fits).toBe(true);
       expect(plan.marksByLayerName).toBe(true);
+      // Only a note in the row, not a warning that sends the row to "To check".
+      expect(plan.warnings).toEqual([]);
       // The text sits inside the frame (16..114 × 6..54 mm) and keeps clear of it.
       const k = units === 'in' ? 1 / 25.4 : 1;
       for (const q of plan.box) {
