@@ -383,6 +383,13 @@ export function titleBlockZoneMm(layout: Pick<LayoutConfig, 'paperSize' | 'orien
   return { x: m, y: m, width: paperSheetSizeMm(layout).pw - 2 * m, height: TITLE_HEIGHT_MM };
 }
 
+/** `p` (sheet mm) is on Desk2D's own title block where the sheet shows it (also with a Full page margin). */
+export function onDesk2dTitleBlock(layout: Pick<LayoutConfig, 'paperSize' | 'orientation' | 'showTitleBlock' | 'pageMargin'>, p: Point2D): boolean {
+  if (!layout.showTitleBlock) return false;
+  const m = layout.pageMargin === 'full' ? 0 : PAPER_SHEET_MARGIN_MM;
+  return p.x >= m && p.x <= paperSheetSizeMm(layout).pw - m && p.y >= m && p.y <= m + TITLE_HEIGHT_MM;
+}
+
 /**
  * True when something drawn on the sheet itself (paper space) lies where Desk2D's title block
  * would be printed, typically the customer's own title block. Viewports do not count.

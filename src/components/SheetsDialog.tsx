@@ -65,7 +65,7 @@ export type SheetsSection = 'sheets' | 'page' | 'publish';
  * Text field that edits a draft and commits once on blur, Enter, Esc or when the dialog closes
  * (one undo step, marks the drawing as changed) — typing never gets lost.
  */
-const CommitTextInput: React.FC<{ value: string; onCommit: (v: string) => void; placeholder?: string; testId?: string }> = ({ value, onCommit, placeholder, testId }) => {
+const CommitTextInput: React.FC<{ value: string; onCommit: (v: string) => void; placeholder?: string; testId?: string; focusOnOpen?: boolean }> = ({ value, onCommit, placeholder, testId, focusOnOpen }) => {
   const [draft, setDraft] = useState(value);
   const focused = React.useRef(false);
   const latest = React.useRef({ draft, value, onCommit });
@@ -88,6 +88,8 @@ const CommitTextInput: React.FC<{ value: string; onCommit: (v: string) => void; 
       value={draft}
       placeholder={placeholder}
       data-testid={testId}
+      // Opened by a double-click on the title block: the dialog starts in this field with its text selected.
+      data-autofocus={focusOnOpen ? 'select' : undefined}
       onFocus={() => (focused.current = true)}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => {
@@ -108,7 +110,7 @@ const CommitTextInput: React.FC<{ value: string; onCommit: (v: string) => void; 
 };
 
 export function resolveSheetsSection(initialTab?: string): SheetsSection {
-  return initialTab === 'page' || initialTab === 'publish' ? initialTab : 'sheets';
+  return initialTab === 'page' || initialTab === 'page:title' ? 'page' : initialTab === 'publish' ? 'publish' : 'sheets';
 }
 
 /** The overview stays fitted to the model while the chosen viewport moves. */
@@ -932,6 +934,8 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
               {t('Title', 'Titel')}
               <CommitTextInput
                 key={`title-${activeLayout.id}`}
+                testId="sheets-title"
+                focusOnOpen={initialTab === 'page:title'}
                 placeholder={resolveSheetTitle(activeLayout, doc.name)}
                 value={isPristineDefaultLayout(activeLayout) || activeLayout.title === 'UNTITLED DRAWING' ? '' : activeLayout.title}
                 onCommit={(v) => updateLayout(activeLayout.id, (l) => ({ ...l, title: v, autoTitle: undefined }))}

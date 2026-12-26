@@ -10382,6 +10382,12 @@ export const App: React.FC = () => {
     [doc, setSelectedIds, appendLogs, openModal, showLockedRefusal],
   );
 
+  // A double-click on Desk2D's own title block on a sheet: Page Setup (PAGESETUP) with the title ready to type.
+  const handleEditTitleBlock = useCallback(() => {
+    appendLogs(['> PAGESETUP']);
+    applyActionResult({ ...startCommand('PAGESETUP', doc, new Set()), dialogTab: 'page:title' });
+  }, [doc, appendLogs, applyActionResult]);
+
   // SKETCHDIM: a value typed into a double-clicked dimension. A driving one updates its rule (same path, conflict help
   // and Undo as a badge edit); a driven or ordinary edge dimension becomes driving when the value can apply.
   const handleSketchDimValue = useCallback(
@@ -13956,6 +13962,7 @@ export const App: React.FC = () => {
           onDeleteConstraint={handleDeleteConstraint}
           onSketchDimValue={isFeatureEnabled('sketch_dimensions', showPreviewFeatures) ? handleSketchDimValue : undefined}
           onDoubleClickEdit={handleDoubleClickEdit}
+          onEditTitleBlock={handleEditTitleBlock}
           onSketchDimMakeDriven={isFeatureEnabled('sketch_dimensions', showPreviewFeatures) ? handleSketchDimMakeDriven : undefined}
           constraintFocusRequest={constraintFocusRequest}
           onSelectedConstraintChange={setCanvasSelectedConstraintId}
