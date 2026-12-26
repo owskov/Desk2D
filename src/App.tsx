@@ -4370,7 +4370,7 @@ export const App: React.FC = () => {
     [currentTab.tabId, mutateTab],
   );
 
-  const sheetView = useSheetView(doc, currentTab.tabId, !!activeCommand || !!selectedIds.size, commitDocChange);
+  const sheetView = useSheetView(doc, currentTab.tabId, !!activeCommand, commitDocChange);
 
   const handleStartPlaceSymbol = useCallback(
     (
@@ -9466,6 +9466,18 @@ export const App: React.FC = () => {
         return;
       }
 
+      // Interactive MSPACE navigates a viewport, never the model drawing.
+      // Keep scripts' document-space semantics separate from this UI state.
+      if (sheetView && (resolved === 'MSPACE' || resolved === 'PSPACE')) {
+        if (resolved === 'MSPACE') {
+          setSelectedIds(new Set());
+          sheetView.enter(sheetView.vp?.id ?? sheetView.views[0].id);
+        }
+        else sheetView.leave();
+        return;
+      }
+      if (sheetView?.inside && !['PROPERTIES', 'UNDO', 'REDO'].includes(resolved)) sheetView.leave();
+
       // Protect Model Space geometry whenever Paper Space is active: only allow sheet-safe/navigation/read-only commands,
       // and NEVER silently switch to Model Space and run destructive edits (e.g. ERASE ALL / EXPLODE ALL) against Model geometry!
       const paperSpaceSafe = [
@@ -9966,6 +9978,7 @@ export const App: React.FC = () => {
     },
     [
       activeCommand,
+      sheetView,
       currentTab.tabId,
       currentTab.beditSession,
       currentTab.undoStack,
@@ -10460,7 +10473,7 @@ export const App: React.FC = () => {
   // next Esc leaves the tool (bank-f-049 #5). The ✕ on the instruction still ends the command at once.
   const handleEscapeKey = useCallback(() => {
     const dialogFirst = windowClosePrompt || closeConfirmState || (dialog && !((dialog === 'parameters' || dialog === 'constraints') && activeCommand));
-    if (!dialogFirst && sheetView?.vp) { sheetView.pick(null); return; }
+    if (!dialogFirst && sheetView?.vp) { sheetView.leave(); return; }
     const back = !dialogFirst && suspendedStack.length === 0 ? escapeFirstPick(activeCommand, doc) : null;
     if (!back) {
       handleCancel();

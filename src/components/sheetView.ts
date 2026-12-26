@@ -1,5 +1,6 @@
 import type { CadDocument, LayoutConfig, PaperViewport } from '@core/types';
-import { computeViewportModelTransform, paperSheetSizeMm, viewportModelToPaperMm } from '@core/paperSheet';
+import { createId } from '@core/entityOps';
+import { docUnitToMm, viewportPaperMmToModel, computeViewportModelTransform, paperSheetSizeMm, viewportModelToPaperMm } from '@core/paperSheet';
 import { viewportDocument } from '@core/xrefLayerTable';
 import { pointInPolygon, type Point2D } from '@geom/index';
 import { viewportFitBox } from '@renderer/canvasRenderer';
@@ -50,13 +51,26 @@ export function clippedView(doc: CadDocument, vp: PaperViewport) {
   return false;
 }
 
-export function updateView(doc: CadDocument, sheet: string, vp: PaperViewport): CadDocument {
+// Drag distances are in paper mm (+Y up). Fit must become a fixed camera
+// on the first move, otherwise the next paint would centre it again.
+export function panView(doc: CadDocument, vp: PaperViewport, delta: Point2D): PaperViewport {
+  if (vp.locked || (!delta.x && !delta.y)) return vp;
+  const fit = viewBox(doc, vp);
+  const camera = vp.id ? vp.camera : { ...vp.camera, ...fit.center };
+  const t = computeViewportModelTransform({ ...vp, camera }, doc.settings.units, fit);
+  const center = viewportPaperMmToModel({ x: t.paperCx - delta.x, y: t.paperCy - delta.y }, t);
+  const scale = vp.scale || Number((docUnitToMm(doc.settings.units) / t.paperMmPerModelUnit).toPrecision(8));
+  return { ...vp, scale, camera: { ...camera, ...center } };
+}
+
+export function updateView(doc: CadDocument, sheet: string, vp: PaperViewport, pan = false): CadDocument {
   const layout = doc.layouts.find(l => l.id === sheet);
   if (!layout || doc.activeSpace !== sheet) return doc;
   const current = sheetViews(doc, layout).find(v => v.id === vp.id);
   if (!current || current.locked || current === vp) return doc;
   const next = vp.id
     ? { ...layout, viewports: layout.viewports!.map(v => v.id === vp.id ? vp : v) }
+    : pan ? { ...layout, viewports: [{ ...vp, id: createId('vp') }] }
     : { ...layout, scale: vp.scale };
   return { ...doc, layouts: doc.layouts.map(l => l === layout ? next : l) };
 }

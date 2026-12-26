@@ -14533,6 +14533,7 @@ div.ribbon-smart-wide {
 }
 
 .view-outline { position: absolute; inset: 0; fill: none; stroke: #0284c7; stroke-width: 2; pointer-events: none; }
+.view-outline.inside { stroke: #059669; stroke-width: 4; }
 .view-scale-card {
   position: absolute; z-index: 4; width: max-content; max-width: min(280px, 98%);
   background: var(--bg-panel); color: var(--text); border: 1px solid var(--accent);

@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument, makeBaseProps } from '@core/index';
 import { createViewportFromRect, sheetScaleLabel } from '@core/paperSheet';
-import { changeScale, clippedView, viewAt, sheetViews } from './sheetView';
+import { changeScale, panView, updateView, clippedView, viewAt, sheetViews } from './sheetView';
+
+import { parseDxf, writeDxf } from '@dxf/index';
+import { parseDwg } from '@dwg/reader';
+import { writeDwgR2000WithReport } from '@dwg/r2000Writer';
+import { serializeProject, deserializeProject } from '@export/projectIO';
 
 const doc = createBlankDocument('Plan', 'mm');
 doc.entities = [{ ...makeBaseProps(doc), type: 'line', p1: { x: 700, y: 200 }, p2: { x: 1300, y: 600 } }];
@@ -29,5 +34,23 @@ describe('viewport scale on the sheet', () => {
     const before = JSON.stringify(layout);
     expect(sheetViews(doc, layout)).toHaveLength(1);
     expect(JSON.stringify(layout)).toBe(before);
+  });
+  it('pans in paper axes and preserves the camera and scale in native files', async () => {
+    const fixed = changeScale(doc, { ...vp, viewTwistAngle: Math.PI / 2 }, 10);
+    const moved = panView(doc, fixed, { x: 4, y: 1 });
+    expect(moved.camera.x).toBeCloseTo(990);
+    expect(moved.camera.y).toBeCloseTo(440);
+    const source = { ...doc, activeSpace: layout.id, layouts: [{ ...layout, viewports: [fixed] }] };
+    const edited = updateView(source, layout.id, moved, true);
+    expect(edited.entities).toBe(doc.entities);
+    expect(source.layouts[0].viewports[0]).toBe(fixed);
+    const { bytes } = writeDwgR2000WithReport(edited);
+    for (const result of [deserializeProject(serializeProject(edited), 'plan.f2d'),
+      parseDxf(writeDxf(edited), 'plan.dxf'), (await parseDwg(bytes, 'plan.dwg')).doc]) {
+      const back = result.layouts[0].viewports![0];
+      expect(back.scale).toBeCloseTo(10);
+      expect(back.camera.x).toBeCloseTo(990);
+      expect(back.camera.y).toBeCloseTo(440);
+    }
   });
 });

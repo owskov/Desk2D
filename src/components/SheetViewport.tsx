@@ -11,17 +11,32 @@ type Commit = (patch: (d: CadDocument) => CadDocument, undo: boolean) => void;
 export function useSheetView(doc: CadDocument, tab: string, busy: boolean, commit: Commit) {
   const layout = activePaperLayout(doc);
   const [picked, pick] = useState<string | null>(null);
-  useEffect(() => { pick(null); }, [tab, doc.activeSpace, busy]);
+  const [inside, setInside] = useState(false);
+  useEffect(() => { pick(null); setInside(false); }, [tab, doc.activeSpace, busy]);
+  // The automatic view gets its first persistent id only after a pan.
+  const firstId = layout?.viewports?.[0]?.id;
+  useEffect(() => {
+    if (picked === '' && firstId) pick(firstId);
+    else if (picked !== null && picked !== '' && !layout?.viewports?.some(v => v.id === picked)) {
+      pick(null);
+      setInside(false);
+    }
+  }, [picked, firstId, layout]);
   return useMemo(() => {
     if (!layout || busy) return null;
     const views = sheetViews(doc, layout);
     const index = views.findIndex(v => v.id === picked);
     const vp = views[index];
     return {
-      doc, layout, views, vp, index, pick,
+      doc, layout, views, vp, index, pick, inside: inside && !!vp,
+      enter: (id: string) => { pick(id); setInside(true); },
+      leave: () => { setInside(false); pick(null); },
+      pan: (next: PaperViewport) => {
+        if (next !== vp) commit(d => d === doc ? updateView(d, layout.id, next, true) : d, true);
+      },
       change: (next: PaperViewport) => commit(d => updateView(d, layout.id, next), true),
     };
-  }, [doc, layout, busy, picked, commit]);
+  }, [doc, layout, busy, picked, inside, commit]);
 }
 
 export const SheetViewContext = React.createContext<ReturnType<typeof useSheetView>>(null);
@@ -89,7 +104,7 @@ export function ViewOverlay({ width, height, paper }: { width: number; height: n
   const at = paperMmToScreen({ x: vp.x, y: vp.y + vp.height }, t);
   const w = vp.width * t.pxPerMm, h = vp.height * t.pxPerMm;
   return <>
-    <svg className="view-outline" width={width} height={height} aria-hidden="true">
+    <svg className={state.inside ? 'view-outline inside' : 'view-outline'} width={width} height={height} aria-hidden="true">
       {vp.clipPolygon && vp.clipPolygon.length >= 3
         ? <polygon points={vp.clipPolygon.map(p => { const s = paperMmToScreen(p, t); return s.x + ',' + s.y; }).join(' ')} />
         : <rect x={at.x} y={at.y} width={w} height={h} />}
