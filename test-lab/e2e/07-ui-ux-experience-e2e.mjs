@@ -2898,7 +2898,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
               return props && card && card.width > 0 && card.left >= props.right;
             }, null, { timeout: 3000 });
             await page.getByTestId('app-message-link').click({ trial: true, timeout: 3000 });
-            await page.getByTestId('cli-input').click();
+            await panel.getByRole('button', { name: /Close Properties/i }).click();
             await panel.waitFor({ state: 'hidden', timeout: 3000 });
             await page.setViewportSize({ width: 640, height: 400 });
             await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
