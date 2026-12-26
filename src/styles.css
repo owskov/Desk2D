@@ -10790,12 +10790,28 @@ body {
 .ailaser-note-pos { flex: 0 0 auto; color: var(--accent); font-weight: 600; white-space: nowrap; }
 .ailaser-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
-/* Almost full-browser Before/After & Slider inspection mode (must trail per-operation rules) */
+/* Keep the list usable but give the extra space to the comparison. */
+@media (min-width: 1000px) {
+  .bfs-modal[data-operation]:not(.bfs-preview-expanded):has(.studio-maximize[aria-pressed="true"]) .bfs-body {
+    grid-template-columns: minmax(0, 40%) minmax(0, 1fr);
+  }
+  .bfs-modal:not(.bfs-preview-expanded):has(.studio-maximize[aria-pressed="true"]) .bfs-preview-pane {
+    container-type: size;
+  }
+  .bfs-modal[data-operation]:not(.bfs-preview-expanded):has(.studio-maximize[aria-pressed="true"]) .bfs-canvas {
+    height: max(150px, calc(100cqh - 108px));
+    flex-shrink: 0;
+  }
+  .bfs-modal:not(.bfs-preview-expanded):has(.studio-maximize[aria-pressed="true"]) :is(.bfs-compare-side, .bfs-compare-slider) {
+    flex-shrink: 0;
+  }
+}
 .bfs-modal.bfs-preview-expanded {
-  width: 98vw;
-  max-width: 98vw;
-  height: 96vh;
-  max-height: 96vh;
+  width: 100vw;
+  max-width: 100vw;
+  height: 100vh;
+  max-height: 100vh;
+  border-radius: 0;
 }
 .bfs-modal.bfs-preview-expanded .bfs-header,
 .bfs-modal.bfs-preview-expanded .bfs-toolbar,
@@ -14580,6 +14596,7 @@ div.ribbon-smart-wide {
 }
 .modal-header .studio-maximize:hover { background: var(--bg-hover); }
 
+.cam-path .studio-expand { flex: 0 0 auto; white-space: nowrap; }
 .cam-path > svg { height: min(380px, 42vh); }
 .cam-studio:has(.studio-maximize[aria-pressed="true"]) .cam-path > svg { height: 56vh; }
 .cam-studio:has(.studio-expand[aria-pressed="true"]) :is(.modal-header, .modal-footer, .modal-body > :not(.cam-path)) {

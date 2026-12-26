@@ -1948,7 +1948,11 @@ export function searchHelpContent(
   showPreviewFeatures = true,
   lang: AppLanguage = 'en',
 ): HelpSearchResults {
-  const helpArticles = getVisibleHelpArticles(showPreviewFeatures).map((a) => localizeHelpArticle(a, lang, showPreviewFeatures));
+  const helpArticles = getVisibleHelpArticles(showPreviewFeatures).map((a) => {
+    const article = localizeHelpArticle(a, lang, showPreviewFeatures);
+    const tip = studioTip(a.id, lang);
+    return tip ? { ...article, tips: [...(article.tips ?? []), tip] } : article;
+  });
   const helpVideos = getVisibleHelpVideos(showPreviewFeatures, lang);
   const helpShortcuts = getVisibleHelpShortcuts(showPreviewFeatures, lang);
   if (!showPreviewFeatures) {
@@ -2048,4 +2052,34 @@ export function searchHelpContent(
     shortcuts,
     totalMatches: articles.length + videos.length + matchedCommands.length + shortcuts.length,
   };
+}
+
+
+// Added after translation and Core filtering to preserve the alignment of the existing translated steps.
+const studioTips: Record<AppLanguage, [string, string, string]> = {
+  en: ['Double-click the title to maximize or restore this window. Its size is remembered. Wheel to zoom at the pointer.', 'Drag to pan. F opens the full preview. Esc returns to the dialog.', 'Fit page shows the whole sheet. Preview zoom does not change the PDF or print scale.'],
+  da: ['Dobbeltklik på titlen for at maksimere eller gendanne vinduet. Størrelsen huskes. Zoom med hjulet ved markøren.', 'Træk for at panorere. F viser eksemplet i fuldskærm. Esc går tilbage til dialogen.', 'Tilpas viser hele arket. Zoom ændrer hverken PDF eller udskriftsmålestok.'],
+  de: ['Doppelklicken Sie zum Maximieren oder Wiederherstellen auf den Titel. Die Größe wird gespeichert. Zoomen Sie mit dem Mausrad am Zeiger.', 'Ziehen Sie zum Verschieben. F zeigt die Vorschau im Vollbild. Esc führt zurück zum Dialog.', 'Ganze Seite zeigt das Blatt. Der Zoom ändert weder PDF noch Druckmaßstab.'],
+  es: ['Haga doble clic en el título para maximizar o restaurar la ventana. Se recuerda el tamaño. Use la rueda para ampliar donde apunta.', 'Arrastre para desplazar. F abre la vista a pantalla completa. Esc vuelve al diálogo.', 'Ajustar página muestra la hoja entera. El zoom no cambia el PDF ni la escala de impresión.'],
+  fr: ['Double-cliquez sur le titre pour agrandir ou restaurer la fenêtre. La taille est mémorisée. Zoomez à la molette sous le pointeur.', 'Faites glisser pour déplacer la vue. F ouvre le plein écran. Échap revient à la boîte de dialogue.', 'Page entière affiche la feuille. Le zoom ne change ni le PDF ni l’échelle d’impression.'],
+  it: ['Fai doppio clic sul titolo per ingrandire o ripristinare la finestra. La dimensione viene salvata. Usa la rotella per lo zoom sul puntatore.', 'Trascina per spostare la vista. F apre lo schermo intero. Esc torna alla finestra.', 'Adatta pagina mostra il foglio intero. Lo zoom non cambia il PDF o la scala di stampa.'],
+  nl: ['Dubbelklik op de titel om het venster te maximaliseren of te herstellen. De grootte wordt onthouden. Zoom met het wiel bij de aanwijzer.', 'Sleep om te verschuiven. F opent het volledige scherm. Esc gaat terug naar het venster.', 'Pagina passend toont het hele blad. Zoomen verandert de PDF en de afdrukschaal niet.'],
+  pl: ['Kliknij dwukrotnie tytuł, aby zmaksymalizować lub przywrócić okno. Rozmiar zostanie zapamiętany. Kółko powiększa widok przy wskaźniku.', 'Przeciągnij, aby przesunąć widok. F włącza pełny ekran. Esc wraca do okna.', 'Dopasuj stronę pokazuje cały arkusz. Powiększenie nie zmienia pliku PDF ani skali wydruku.'],
+  pt: ['Clique duas vezes no título para maximizar ou restaurar a janela. O tamanho fica guardado. Use a roda para ampliar no ponteiro.', 'Arraste para deslocar. F abre o ecrã inteiro. Esc volta à janela.', 'Ajustar página mostra a folha inteira. O zoom não altera o PDF nem a escala de impressão.'],
+  sv: ['Dubbelklicka på titeln för att maximera eller återställa fönstret. Storleken sparas. Zooma med hjulet vid pekaren.', 'Dra för att panorera. F visar helskärm. Esc går tillbaka till dialogrutan.', 'Anpassa sidan visar hela arket. Zoom ändrar inte PDF eller utskriftsskala.'],
+  no: ['Dobbeltklikk på tittelen for å maksimere eller gjenopprette vinduet. Størrelsen huskes. Zoom med hjulet ved pekeren.', 'Dra for å panorere. F viser fullskjerm. Esc går tilbake til dialogen.', 'Tilpass side viser hele arket. Zoom endrer ikke PDF eller utskriftsmålestokk.'],
+  tr: ['Pencereyi büyütmek veya geri yüklemek için başlığa çift tıklayın. Boyut kaydedilir. İşaretçide yakınlaştırmak için tekerleği kullanın.', 'Kaydırmak için sürükleyin. F tam ekranı açar. Esc iletişim kutusuna döner.', 'Sayfayı sığdır tüm sayfayı gösterir. Yakınlaştırma PDF veya baskı ölçeğini değiştirmez.'],
+  zh: ['双击标题可最大化或还原窗口。窗口大小会被记住。滚动滚轮可在指针位置缩放。', '拖动可平移。按 F 全屏预览，按 Esc 返回对话框。', '适合页面可显示整张图纸。缩放不会改变 PDF 或打印比例。'],
+};
+
+function studioTip(id: string, lang: AppLanguage): string | undefined {
+  const [size, full, print] = studioTips[lang];
+  switch (id) {
+    case 'engrave-file-name': return size + ' Shift + ' + full;
+    case '2d-sheet-nesting': return size;
+    case 'layouts-plotting-pdf': return [size, full, print].join(' ');
+    case 'cnc-cam-workflow':
+    case 'ai-to-laser-studio':
+    case 'dxf-laser-cleanup': return size + ' ' + full;
+  }
 }

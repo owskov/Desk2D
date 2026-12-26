@@ -34,8 +34,10 @@ export default {
         const initial = await pixels();
         await preview.hover();
         await page.mouse.wheel(0, -120);
-        await page.waitForFunction(() => document.querySelector('.plot-preview-canvas').style.transform);
-        await page.waitForFunction(() => !document.querySelector('.plot-preview-canvas').style.transform);
+        await page.waitForFunction(data => {
+          const canvas = document.querySelector('.plot-preview-canvas');
+          return !canvas.style.transform && canvas.toDataURL() !== data;
+        }, initial);
         const zoomed = await pixels();
         assert.ok(zoomed !== initial);
         await page.mouse.down();
@@ -95,11 +97,16 @@ export default {
         await ctx.submitCli(page, 'LASERCLEAN');
         const panes = page.locator('.bfs-compare-side .bfs-canvas svg');
         await panes.nth(1).waitFor();
+        const small = await panes.first().boundingBox();
+        await maximize.click();
+        const large = await panes.first().boundingBox();
+        assert.ok(large.width > small.width && large.height > small.height);
         await card.locator('h3').click();
         await page.keyboard.press('f');
         const expanded = page.getByTestId('bfs-preview-expand');
         assert.equal(await expanded.getAttribute('aria-pressed'), 'true');
         const boxes = () => panes.evaluateAll(items => items.map(el => el.getAttribute('viewBox')));
+        await ctx.waitRaf(page);
         const initial = await boxes();
         await panes.first().hover();
         await page.mouse.wheel(0, -180);
@@ -115,6 +122,20 @@ export default {
         assert.notEqual(moved[0], zoomed[0]);
         assert.equal(moved[0], moved[1]);
         await page.keyboard.press('Escape');
+        assert.equal(await expanded.getAttribute('aria-pressed'), 'false');
+        for (const scope of ['part', 'sheet']) {
+          const fit = page.getByTestId('laser-fit-' + scope);
+          await fit.click();
+          await page.getByTestId('bfs-zoom-in').click();
+          assert.notEqual(await page.getByTestId('bfs-zoom-reset').innerText(), '100%');
+          await fit.click();
+          await ctx.waitRaf(page);
+          assert.equal(await page.getByTestId('bfs-zoom-reset').innerText(), '100%');
+        }
+        const search = page.getByTestId('bfs-search');
+        await search.click();
+        await search.pressSequentially('f ');
+        assert.equal(await search.inputValue(), 'f ');
         assert.equal(await expanded.getAttribute('aria-pressed'), 'false');
       });
       assert.deepEqual(guards.telemetry.pageErrors, []);

@@ -1537,7 +1537,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   camSimRef.current = camSim;
   const aspectRef = useRef(aspect);
   aspectRef.current = aspect;
-  const zoomBy = (factor: number) => {
+  const zoomBy = (factor: number, x = 0, y = 0) => {
     const s = camSimRef.current;
     if (!s) return;
     const viewAspect = aspectRef.current;
@@ -1549,7 +1549,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
         cy: (s.sim.bbox.minY + s.sim.bbox.maxY) / 2,
         span: Math.max(spanY, spanX / viewAspect) * 1.48,
       };
-      return { ...base, span: Math.max(1e-3, base.span * factor) };
+      const span = Math.max(1e-3, base.span * factor);
+      return { span, cx: base.cx + x * (base.span - span), cy: base.cy - y * (base.span - span) };
     });
   };
   // Non-passive wheel listener so scrolling over the preview zooms instead of scrolling the dialog
@@ -1558,7 +1559,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      zoomBy(e.deltaY < 0 ? 1 / 1.25 : 1.25);
+      const box = el.getBoundingClientRect();
+      if (box.height && e.deltaY) zoomBy(e.deltaY < 0 ? 1 / 1.25 : 1.25,
+        (e.clientX - box.left - box.width / 2) / box.height, (e.clientY - box.top) / box.height - 0.5);
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);

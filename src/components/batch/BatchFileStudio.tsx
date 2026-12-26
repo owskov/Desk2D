@@ -1763,6 +1763,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           t.isContentEditable);
       if (textLike) return;
       if (e.key === 'f' || e.key === 'F') {
+        if (e.repeat || e.isComposing) return;
         if (!previewExpanded && !canZoomSelected) return;
         e.preventDefault();
         setPreviewExpanded((v) => !v);

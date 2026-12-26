@@ -215,17 +215,17 @@ const LaserPreviewSvg = React.memo(function LaserPreviewSvg({
   const paths = side === 'before' ? result.preview.before : result.preview.after;
   // Only the view box and open-end marker size change during a gesture.
   const geometry = useMemo(() => paths.map((p, i) => (
-          <path
-            key={`${p.cat}-${i}`}
-            d={p.d}
-            data-cat={p.cat}
-            stroke={CAT_COLORS[p.cat]}
-            strokeWidth={p.cat === 'keep' ? 1.4 : 1}
-            strokeOpacity={side === 'before' && layer?.path ? 0.22 : p.cat === 'keep' || side === 'after' ? 1 : 0.75}
-            strokeDasharray={(side === 'before' && p.cat !== 'keep') || (side === 'after' && p.cat === 'bend') ? '4 3' : undefined}
-            vectorEffect="non-scaling-stroke"
-          />
-        )), [paths, side, layer]);
+    <path
+      key={`${p.cat}-${i}`}
+      d={p.d}
+      data-cat={p.cat}
+      stroke={CAT_COLORS[p.cat]}
+      strokeWidth={p.cat === 'keep' ? 1.4 : 1}
+      strokeOpacity={side === 'before' && layer?.path ? 0.22 : p.cat === 'keep' || side === 'after' ? 1 : 0.75}
+      strokeDasharray={(side === 'before' && p.cat !== 'keep') || (side === 'after' && p.cat === 'bend') ? '4 3' : undefined}
+      vectorEffect="non-scaling-stroke"
+    />
+  )), [paths, side, layer]);
   const frame = laserFrame(result, fit);
   if (!frame) return <div className="bfs-preview-empty bfs-dim">{tr("Nothing to draw.")}</div>;
   const { width, height, bb, pad } = frame;
@@ -855,10 +855,10 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
             )}
             <div className="laser-legend" aria-label={tr("Legend")}>
               <span className="bfs-seg" role="group" aria-label={tr("Preview zoom")}>
-                <button type="button" className={`bfs-seg-btn ${fit === 'sheet' ? 'active' : ''}`} aria-pressed={fit === 'sheet'} data-testid="laser-fit-sheet" onClick={() => setFit('sheet')}>
+                <button type="button" className={`bfs-seg-btn ${fit === 'sheet' ? 'active' : ''}`} aria-pressed={fit === 'sheet'} data-testid="laser-fit-sheet" onClick={() => { setFit('sheet'); api.resetPreview?.(); }}>
                   {tr("Fit sheet")}
                 </button>
-                <button type="button" className={`bfs-seg-btn ${fit === 'part' ? 'active' : ''}`} aria-pressed={fit === 'part'} data-testid="laser-fit-part" onClick={() => setFit('part')}>
+                <button type="button" className={`bfs-seg-btn ${fit === 'part' ? 'active' : ''}`} aria-pressed={fit === 'part'} data-testid="laser-fit-part" onClick={() => { setFit('part'); api.resetPreview?.(); }}>
                   {tr("Fit part")}
                 </button>
               </span>
