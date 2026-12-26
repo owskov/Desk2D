@@ -11009,5 +11009,9 @@
   "between two objects": "iki nesne arasında",
   "angle of one object to the X axis": "bir nesnenin X eksenine açısı",
   "its object is missing": "nesnesi eksik",
-  "no single dimension can show it": "tek bir ölçü bunu gösteremez"
+  "no single dimension can show it": "tek bir ölçü bunu gösteremez",
+  "Print border": "Çerçeveyi yazdır",
+  "Viewport {v0}: print border": "{v0}. görünüm penceresi: çerçeveyi yazdır",
+  "Show the frame around this view in PDF and print. Turn it off for a clean sheet without a box around the drawing.": "Bu görünümün çerçevesini PDF'de ve baskıda gösterir. Çizimin etrafında kutu olmadan temiz bir sayfa için kapatın.",
+  "The frame is on layer {layer}, which does not print, so it stays off the paper.": "Çerçeve yazdırılmayan {layer} katmanında, bu yüzden kâğıtta görünmez."
 }

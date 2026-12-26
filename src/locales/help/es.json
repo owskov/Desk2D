@@ -708,7 +708,8 @@
       ],
       "tips": [
         "Cada exportación muestra exactamente qué escribió (archivos, tamaños, versión DWG); nada se descarga en silencio.",
-        "Abre un archivo .dwt o .f2dt con Abrir para empezar un dibujo nuevo a partir de la plantilla."
+        "Abre un archivo .dwt o .f2dt con Abrir para empezar un dibujo nuevo a partir de la plantilla.",
+        "Imprimir marco, junto a cada ventana gráfica en Planos, decide si el marco de la vista sale en el PDF y en la impresión. Las ventanas gráficas nuevas empiezan con él desactivado. Las hojas guardadas antes y los archivos DXF o DWG recibidos conservan su marco, salvo que esté en una capa que no se imprime, como DEFPOINTS. Lo que muestra la ventana gráfica siempre se imprime, y en pantalla el marco sigue visible para que usted pueda seleccionarlo."
       ]
     },
     "scripting-automation": {

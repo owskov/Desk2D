@@ -10942,5 +10942,9 @@
   "between two objects": "mellan två objekt",
   "angle of one object to the X axis": "ett objekts vinkel mot X-axeln",
   "its object is missing": "dess objekt saknas",
-  "no single dimension can show it": "inget enskilt mått kan visa det"
+  "no single dimension can show it": "inget enskilt mått kan visa det",
+  "Print border": "Skriv ut ram",
+  "Viewport {v0}: print border": "Vyfönster {v0}: skriv ut ram",
+  "Show the frame around this view in PDF and print. Turn it off for a clean sheet without a box around the drawing.": "Visa ramen runt vyn i PDF och utskrift. Stäng av den för ett rent ark utan ruta runt ritningen.",
+  "The frame is on layer {layer}, which does not print, so it stays off the paper.": "Ramen ligger på lagret {layer}, som inte skrivs ut, så den kommer inte med på papperet."
 }

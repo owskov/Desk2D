@@ -10942,5 +10942,9 @@
   "between two objects": "między dwoma obiektami",
   "angle of one object to the X axis": "kąt jednego obiektu względem osi X",
   "its object is missing": "brak jego obiektu",
-  "no single dimension can show it": "żaden pojedynczy wymiar tego nie pokaże"
+  "no single dimension can show it": "żaden pojedynczy wymiar tego nie pokaże",
+  "Print border": "Drukuj ramkę",
+  "Viewport {v0}: print border": "Rzutnia {v0}: drukuj ramkę",
+  "Show the frame around this view in PDF and print. Turn it off for a clean sheet without a box around the drawing.": "Pokazuje ramkę wokół tego widoku w PDF i na wydruku. Wyłącz ją, aby arkusz był czysty, bez ramki wokół rysunku.",
+  "The frame is on layer {layer}, which does not print, so it stays off the paper.": "Ramka jest na warstwie {layer}, która się nie drukuje, więc nie pojawi się na papierze."
 }

@@ -719,7 +719,8 @@
       ],
       "tips": [
         "Toda exportação mostra exatamente o que gravou (arquivos, tamanhos, versão de DWG) — nada é baixado silenciosamente.",
-        "Abra um .dwt ou .f2dt com Abrir para iniciar um novo desenho a partir do modelo."
+        "Abra um .dwt ou .f2dt com Abrir para iniciar um novo desenho a partir do modelo.",
+        "Imprimir moldura, ao lado de cada viewport em Folhas, decide se a moldura da vista aparece no PDF e na impressão. Viewports novos começam com ela desligada. Folhas salvas antes e arquivos DXF ou DWG recebidos mantêm a moldura, a menos que ela esteja numa camada que não é impressa, como DEFPOINTS. O que o viewport mostra sempre é impresso, e na tela a moldura continua visível para você ainda poder selecioná-la."
       ]
     },
     "scripting-automation": {

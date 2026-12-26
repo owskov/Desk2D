@@ -10942,5 +10942,9 @@
   "between two objects": "entre dos objetos",
   "angle of one object to the X axis": "ángulo de un objeto respecto al eje X",
   "its object is missing": "falta su objeto",
-  "no single dimension can show it": "ninguna cota sola puede mostrarlo"
+  "no single dimension can show it": "ninguna cota sola puede mostrarlo",
+  "Print border": "Imprimir marco",
+  "Viewport {v0}: print border": "Ventana gráfica {v0}: imprimir marco",
+  "Show the frame around this view in PDF and print. Turn it off for a clean sheet without a box around the drawing.": "Muestra el marco de esta vista en el PDF y al imprimir. Desactívelo si quiere una hoja limpia sin recuadro alrededor del dibujo.",
+  "The frame is on layer {layer}, which does not print, so it stays off the paper.": "El marco está en la capa {layer}, que no se imprime, así que no aparece en el papel."
 }

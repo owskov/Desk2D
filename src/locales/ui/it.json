@@ -10942,5 +10942,9 @@
   "between two objects": "tra due oggetti",
   "angle of one object to the X axis": "angolo di un oggetto rispetto all'asse X",
   "its object is missing": "manca il suo oggetto",
-  "no single dimension can show it": "nessuna quota singola può mostrarlo"
+  "no single dimension can show it": "nessuna quota singola può mostrarlo",
+  "Print border": "Stampa cornice",
+  "Viewport {v0}: print border": "Finestra di layout {v0}: stampa cornice",
+  "Show the frame around this view in PDF and print. Turn it off for a clean sheet without a box around the drawing.": "Mostra la cornice di questa vista nel PDF e in stampa. Disattivala per un foglio pulito senza riquadro intorno al disegno.",
+  "The frame is on layer {layer}, which does not print, so it stays off the paper.": "La cornice è sul layer {layer}, che non viene stampato, quindi non compare sulla carta."
 }

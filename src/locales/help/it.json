@@ -698,7 +698,8 @@
       ],
       "tips": [
         "Ogni esportazione mostra cosa ha scritto (file, dimensioni, versione DWG): nulla viene scaricato silenziosamente.",
-        "Apri un file .dwt o .f2dt con Apri per iniziare un nuovo disegno dal modello."
+        "Apri un file .dwt o .f2dt con Apri per iniziare un nuovo disegno dal modello.",
+        "Stampa cornice, accanto a ogni finestra di layout in Fogli, decide se la cornice della vista compare nel PDF e in stampa. Le nuove finestre di layout partono senza cornice. I fogli salvati prima e i file DXF o DWG ricevuti mantengono la cornice, a meno che non sia su un layer che non viene stampato, come DEFPOINTS. Il contenuto della finestra viene sempre stampato, e sullo schermo la cornice resta visibile per poterla ancora selezionare."
       ]
     },
     "scripting-automation": {

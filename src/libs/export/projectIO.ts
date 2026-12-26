@@ -359,6 +359,8 @@ function isValidViewportRecord(vp: unknown): boolean {
   }
   if (vp.clipPolygon !== undefined && !isValidClipPolygon(vp.clipPolygon)) return false;
   if (vp.viewTwistAngle !== undefined && !isFiniteNum(vp.viewTwistAngle)) return false;
+  if (vp.layer !== undefined && typeof vp.layer !== 'string') return false;
+  if (vp.plotBorder !== undefined && typeof vp.plotBorder !== 'boolean') return false;
   return true;
 }
 

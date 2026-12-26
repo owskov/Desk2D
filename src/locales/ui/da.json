@@ -11001,5 +11001,9 @@
   "between two objects": "mellem to objekter",
   "angle of one object to the X axis": "et objekts vinkel til X-aksen",
   "its object is missing": "dets objekt mangler",
-  "no single dimension can show it": "intet enkelt mål kan vise det"
+  "no single dimension can show it": "intet enkelt mål kan vise det",
+  "Print border": "Udskriv ramme",
+  "Viewport {v0}: print border": "Visningsvindue {v0}: udskriv ramme",
+  "Show the frame around this view in PDF and print. Turn it off for a clean sheet without a box around the drawing.": "Vis rammen om visningen i PDF og udskrift. Slå den fra for et rent ark uden kasse om tegningen.",
+  "The frame is on layer {layer}, which does not print, so it stays off the paper.": "Rammen ligger på laget {layer}, som ikke udskrives, så den kommer ikke med på papiret."
 }

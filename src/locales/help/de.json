@@ -748,7 +748,8 @@
       ],
       "tips": [
         "Jeder Export zeigt genau an, was geschrieben wurde (Dateien, Größen, DWG-Version) — nichts wird stillschweigend heruntergeladen.",
-        "Öffnen Sie eine .dwt- oder .f2dt-Datei über „Öffnen“, um eine neue Zeichnung auf Basis dieser Vorlage zu starten."
+        "Öffnen Sie eine .dwt- oder .f2dt-Datei über „Öffnen“, um eine neue Zeichnung auf Basis dieser Vorlage zu starten.",
+        "Rahmen drucken neben jedem Ansichtsfenster unter Pläne legt fest, ob der Rahmen um die Ansicht im PDF und im Druck erscheint. Neue Ansichtsfenster beginnen ohne Rahmen. Früher gespeicherte Blätter und erhaltene DXF- oder DWG-Dateien behalten ihren Rahmen, außer er liegt auf einem Layer, der nicht gedruckt wird, etwa DEFPOINTS. Der Inhalt des Ansichtsfensters wird immer gedruckt, und am Bildschirm bleibt der Rahmen sichtbar, damit Sie ihn weiter auswählen können."
       ]
     },
     "scripting-automation": {

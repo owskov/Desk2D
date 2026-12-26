@@ -98,7 +98,7 @@ import { applyFileDimensionAssociations, type FileDimAssoc, type FileDimAssocRef
 import { fileDimLayer } from '@core/dimLayerFile';
 import { parseArrayXdata, restoreArraysFromFile, type ArrayFileTag } from '@core/arrayExchange';
 import { imageFromFileRecord, PENDING_IMAGE_DEF, resolveImageFiles } from '@core/imageExchange';
-import { normalizeViewportTwistRad, viewportDcsToWcsCenter } from '@core/paperSheet';
+import { cleanViewportBorderFields, normalizeViewportTwistRad, viewportDcsToWcsCenter } from '@core/paperSheet';
 
 /** Infer font family + bold/italic from a DXF/DWG STYLE font filename and optional ACAD TrueType XDATA (`1000` family / `1071` flags). */
 export function inferTextStyleFontMeta(
@@ -2901,6 +2901,8 @@ interface RawDxfViewport {
   statusFlags: number;
   frozenLayerHandles: string[];
   frozenLayerNames: string[];
+  /** Layer of the viewport frame (group 8). On a layer that does not print, the frame stays off paper. */
+  layer: string;
 }
 
 interface EntitySeqOptions {
@@ -3071,11 +3073,13 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
         let viewH = 0;
         let viewTwistDeg = 0;
         let statusFlags = 0;
+        let vpLayer = '';
         const frozenLayerHandles: string[] = [];
         const frozenLayerNames: string[] = [];
         let inMviewXdata = false;
         for (const p of body) {
           if (p.code === 69) vpId = parseInt(p.value, 10) || 0;
+          else if (p.code === 8 && !inMviewXdata) vpLayer = decodeDxfSymbolName(p.value.trim());
           else if (p.code === 68) status = parseInt(p.value, 10) || 0;
           else if (p.code === 10) cx = parseFloat(p.value) || 0;
           else if (p.code === 20) cy = parseFloat(p.value) || 0;
@@ -3115,6 +3119,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
           statusFlags,
           frozenLayerHandles,
           frozenLayerNames,
+          layer: vpLayer,
         });
       }
       continue;
@@ -4525,6 +4530,7 @@ function* parseDxfCore(
         ...(twistRad !== 0 ? { viewTwistAngle: twistRad } : {}),
         locked: (rv.statusFlags & 16384) !== 0,
         frozenLayers: Array.from(frozenSet),
+        ...(rv.layer && rv.layer !== '0' ? { layer: rv.layer } : {}),
       });
     }
     return out;
@@ -4567,7 +4573,7 @@ function* parseDxfCore(
           ? {
               viewports: l.viewports.map((vp) => {
                 const twistRad = normalizeViewportTwistRad(vp.viewTwistAngle);
-                const { viewTwistAngle: _t, ...restVp } = vp;
+                const { viewTwistAngle: _t, ...restVp } = cleanViewportBorderFields(vp);
                 return twistRad !== 0 ? { ...restVp, viewTwistAngle: twistRad } : restVp;
               }),
             }

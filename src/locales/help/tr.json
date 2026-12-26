@@ -698,7 +698,8 @@
       ],
       "tips": [
         "Her dışa aktarma neyi yazdığını gösterir (dosyalar, boyutlar, DWG sürümü) — hiçbir şey sessizce indirilmez.",
-        "Şablondan yeni bir çizim başlatmak için Aç ile bir .dwt veya .f2dt dosyası açın."
+        "Şablondan yeni bir çizim başlatmak için Aç ile bir .dwt veya .f2dt dosyası açın.",
+        "Paftalar'da her görünüm penceresinin yanındaki Çerçeveyi yazdır, görünümün çerçevesinin PDF'de ve baskıda yer alıp almayacağını belirler. Yeni görünüm pencereleri bu seçenek kapalı başlar. Daha önce kaydedilmiş paftalar ve alınan DXF ya da DWG dosyaları çerçevelerini korur; çerçeve DEFPOINTS gibi yazdırılmayan bir katmandaysa korunmaz. Görünüm penceresinin gösterdiği her zaman yazdırılır ve ekranda çerçeve görünür kalır, böylece onu yine seçebilirsiniz."
       ]
     },
     "scripting-automation": {

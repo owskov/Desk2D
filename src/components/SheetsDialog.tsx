@@ -36,6 +36,7 @@ import {
   sheetNameTaken,
   viewportFrameCornersInModel,
   viewportsOffPaper,
+  isNonPrintingLayerName,
   VIEWPORT_SCALE_PRESETS,
 } from '@core/paperSheet';
 import { getRasterImageReadyRev, renderCadScene, screenToWorld, subscribeRasterImageReady, viewportFitBox, worldToScreen } from '@renderer/canvasRenderer';
@@ -741,6 +742,26 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                             <input type="checkbox" checked={vp.locked} onChange={(e) => updateViewport(vp.id, (v) => ({ ...v, locked: e.target.checked }))} />
                             {t('Lock', 'Lås')}
                           </label>
+                          {(() => {
+                            // »Print border«: the frame around the view in PDF and print. The view itself always prints.
+                            const offLayer = vp.layer && isNonPrintingLayerName(doc, vp.layer) ? vp.layer : '';
+                            const tip = offLayer
+                              ? trFmt('The frame is on layer {layer}, which does not print, so it stays off the paper.', { layer: offLayer }, uiLang)
+                              : t('Show the frame around this view in PDF and print. Turn it off for a clean sheet without a box around the drawing.', 'Vis rammen om visningen i PDF og udskrift. Slå den fra for et rent ark uden kasse om tegningen.');
+                            return (
+                              <label style={{ display: 'inline-flex', flexDirection: 'row', alignItems: 'center', gap: 3 }} title={tip}>
+                                <input
+                                  type="checkbox"
+                                  data-testid="sheets-vp-print-border"
+                                  aria-label={trFmt('Viewport {v0}: print border', { v0: idx + 1 }, uiLang)}
+                                  checked={!offLayer && vp.plotBorder !== false}
+                                  disabled={Boolean(offLayer)}
+                                  onChange={(e) => updateViewport(vp.id, (v) => ({ ...v, plotBorder: e.target.checked }))}
+                                />
+                                {t('Print border', 'Udskriv ramme')}
+                              </label>
+                            );
+                          })()}
                           <button
                             type="button"
                             className="mini-btn"
