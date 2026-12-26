@@ -209,6 +209,15 @@ export default {
         );
         assert(boxes.some((b) => /Non posizionato|Troppo grande/.test(b.text)), `the bar shows an Italian status: ${JSON.stringify(boxes)}`);
         assert(boxes.every((b) => b.inside && b.clear), `every status stays inside its column: ${JSON.stringify(boxes)}`);
+        // User Test core-pladerest-01 R1: one decimal mark on the screen, "at most" translated, no tag cut off.
+        const kpi = await page.locator('.nest-kpi-val.accent').first().innerText();
+        const info = await page.getByTestId('nest-remnant-info').innerText();
+        assert(/^\d+,\d%$/.test(kpi.trim()) && /520,0\s*×\s*360,0/.test(info), `decimal comma in Italian: ${kpi} · ${info}`);
+        const reason = await page.locator('.col-status .nest-status-pill.warn').first().getAttribute('title');
+        assert(/al massimo/.test(reason ?? '') && !/at most|Larger than/.test(reason ?? ''), `the reason is in Italian: ${reason}`);
+        const clipped = await page.locator('[data-testid="nest-part-row"] .nest-part-sub .nest-tag').evaluateAll((tags) =>
+          tags.filter((t) => { const sub = t.closest('.nest-part-sub').getBoundingClientRect(); const r = t.getBoundingClientRect(); return r.right > sub.right + 0.5 || r.bottom > sub.bottom + 0.5; }).map((t) => t.textContent));
+        assert(clipped.length === 0, `no tag is cut off beside the size: ${JSON.stringify(clipped)}`);
         await closeNesting();
         await page.evaluate(() => localStorage.setItem('desk2d_ui_language_v1', 'en'));
         return `reason in Italian; statuses ${boxes.map((b) => b.text).join(' / ')} inside their column`;

@@ -10967,5 +10967,8 @@
   "{v0} marking objects on layer {v1} are left out": "{v0} marking objects on layer {v1} are left out",
   "{v0} (select only marking to cut it).": "{v0} (select only marking to cut it).",
   "nestTabs::a sheet file of an earlier nesting. Its part keeps its nest data, so it is not nested or cut again.": "a sheet file of an earlier nesting. Its part keeps its nest data, so it is not nested or cut again.",
-  "nestTabs::a sheet file of an earlier nesting. Its {count} parts keep their nest data, so they are not nested or cut again.": "a sheet file of an earlier nesting. Its {count} parts keep their nest data, so they are not nested or cut again."
+  "nestTabs::a sheet file of an earlier nesting. Its {count} parts keep their nest data, so they are not nested or cut again.": "a sheet file of an earlier nesting. Its {count} parts keep their nest data, so they are not nested or cut again.",
+  "cmd.history::NESTREMNANT: Click the outline of the remnant (closed polyline, circle or region), or click inside it. Esc cancels.": "NESTREMNANT: Click the outline of the remnant (closed polyline, circle or region), or click inside it. Esc cancels.",
+  "nestOverview::Larger than the remnant inside its margin (at most {size})": "Larger than the remnant inside its margin (at most {size})",
+  "nestPrep::An earlier nesting in this drawing used it as the remnant sheet.": "An earlier nesting in this drawing used it as the remnant sheet."
 }

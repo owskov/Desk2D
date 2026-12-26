@@ -11035,5 +11035,8 @@
   "{v0} marking objects on layer {v1} are left out": "已忽略图层 {v1} 上的 {v0} 个标记对象",
   "{v0} (select only marking to cut it).": "{v0}（仅选择标记对象时才会切割）。",
   "nestTabs::a sheet file of an earlier nesting. Its part keeps its nest data, so it is not nested or cut again.": "之前排样的板材文件。该零件仍带有排样数据，因此不会再次排样或切割。",
-  "nestTabs::a sheet file of an earlier nesting. Its {count} parts keep their nest data, so they are not nested or cut again.": "之前排样的板材文件。其中 {count} 个零件仍带有排样数据，因此不会再次排样或切割。"
+  "nestTabs::a sheet file of an earlier nesting. Its {count} parts keep their nest data, so they are not nested or cut again.": "之前排样的板材文件。其中 {count} 个零件仍带有排样数据，因此不会再次排样或切割。",
+  "cmd.history::NESTREMNANT: Click the outline of the remnant (closed polyline, circle or region), or click inside it. Esc cancels.": "NESTREMNANT: 单击余料的轮廓（闭合多段线、圆或面域），或在其内部单击。按 Esc 取消。",
+  "nestOverview::Larger than the remnant inside its margin (at most {size})": "超出余料边距内的可用尺寸（最大 {size}）",
+  "nestPrep::An earlier nesting in this drawing used it as the remnant sheet.": "此图形中先前的一次排样已将其用作余料。"
 }

@@ -5585,9 +5585,14 @@ body {
   font-size: 11.5px;
   font-weight: 600;
   color: var(--text-main);
-  white-space: nowrap;
+  /* Up to two lines, so a long name ("Scheibe #4 (90,0×90,0, 1 Loch)") is read, not cut (User Test core-pladerest-01 R1). */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
   overflow: hidden;
-  text-overflow: ellipsis;
   cursor: text;
   flex: 1;
   min-width: 0;
@@ -5646,8 +5651,9 @@ body {
 .nest-part-sub {
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
-  gap: 4px;
+  /* A tag that does not fit beside the size ("1 Loch") goes to the next line instead of being cut. */
+  flex-wrap: wrap;
+  gap: 2px 4px;
   font-size: 10px;
   line-height: 1.2;
   color: var(--text-muted);
@@ -5761,13 +5767,15 @@ body {
   border-radius: 99px;
   white-space: nowrap;
 }
-/* A long word ("Non posizionato", "Niet geplaatst") wraps inside the column instead of running into the × beside it. */
+/* A long word ("Non posizionato", "Niet geplaatst") wraps inside the column instead of running into the × beside it.
+   Two lines sit in a tag with small round corners, not in a squeezed oval (User Test core-pladerest-01 R1). */
 .nest-grid-table .col-status .nest-status-pill {
   max-width: 100%;
   box-sizing: border-box;
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   line-height: 1.2;
+  border-radius: 6px;
 }
 .nest-status-pill.ok {
   background: rgba(139, 209, 165, 0.16);
@@ -5995,12 +6003,12 @@ body {
   width: auto;
 }
 .nest-overview-table .col-ov-yield {
-  width: 82px;
+  width: 88px;
   text-align: right;
   white-space: nowrap;
 }
 .nest-overview-table .col-ov-scrap {
-  width: 66px;
+  width: 72px;
   text-align: right;
   white-space: nowrap;
 }
@@ -6697,10 +6705,10 @@ body {
     width: 78px;
   }
   .nest-overview-table .col-ov-yield {
-    width: 68px;
+    width: 74px;
   }
   .nest-overview-table .col-ov-scrap {
-    width: 54px;
+    width: 62px;
   }
   .nest-ov-grand-total {
     margin-left: 0;

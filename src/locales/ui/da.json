@@ -10866,7 +10866,7 @@
   "nestOverview::Total parts": "Emner i alt",
   "nestOverview::Unplaced parts": "Ikke placerede emner",
   "nestOverview::Unplaced qty": "Ikke placeret antal",
-  "nestOverview::Used": "Udnyttelse",
+  "nestOverview::Used": "Brugt",
   "nestOverview::Used area ({unit})": "Udnyttet areal ({unit})",
   "nestOverview::Utilization (%)": "Udnyttelse (%)",
   "nestOverview::Width ({units})": "Bredde ({units})",
@@ -11026,5 +11026,8 @@
   "{v0} marking objects on layer {v1} are left out": "{v0} mærkningsobjekter på lag {v1} er udeladt",
   "{v0} (select only marking to cut it).": "{v0} (vælg kun mærkning for at skære den).",
   "nestTabs::a sheet file of an earlier nesting. Its part keeps its nest data, so it is not nested or cut again.": "en pladefil fra en tidligere nesting. Emnet har stadig sine nestingdata, så det nestes og skæres ikke igen.",
-  "nestTabs::a sheet file of an earlier nesting. Its {count} parts keep their nest data, so they are not nested or cut again.": "en pladefil fra en tidligere nesting. De {count} emner har stadig deres nestingdata, så de nestes og skæres ikke igen."
+  "nestTabs::a sheet file of an earlier nesting. Its {count} parts keep their nest data, so they are not nested or cut again.": "en pladefil fra en tidligere nesting. De {count} emner har stadig deres nestingdata, så de nestes og skæres ikke igen.",
+  "cmd.history::NESTREMNANT: Click the outline of the remnant (closed polyline, circle or region), or click inside it. Esc cancels.": "NESTREMNANT: Klik på pladerestens omrids (lukket polylinje, cirkel eller region), eller klik inden i den. Esc afbryder.",
+  "nestOverview::Larger than the remnant inside its margin (at most {size})": "Større end pladeresten inden for margen (højst {size})",
+  "nestPrep::An earlier nesting in this drawing used it as the remnant sheet.": "En tidligere nesting i denne tegning brugte den som pladerest."
 }

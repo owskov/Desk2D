@@ -35,6 +35,7 @@ import {
   formatOverviewNumber,
   isNonCuttingLayer,
   layoutNestSheetTitle,
+  localizeUnplacedReason,
   nestPartGeomSig,
   nestPartStableKey,
   reconcileRememberedParts,
@@ -650,10 +651,14 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   // Parts of an open tab that an earlier nesting already laid out (a sheet file, or a nested sheet saved without its
   // tags) start unticked, so they are not cut twice (nesting-pladerest K2).
   const earlierNestByPart = useMemo(() => earlierNestParts(composite.parts, externalSources), [composite.parts, externalSources]);
-  // A remnant sheet drawn among the parts (a remnant word in its layer, block or a text inside it) is not nested as a
-  // part without a word: its row starts unticked, with the way to Nest on Remnant (nesting-pladerest K2).
+  // A remnant sheet drawn among the parts (a remnant word in its layer, block or a text inside it, or the remnant of an
+  // earlier nesting in the same drawing or tab) is not nested as a part without a word: its row starts unticked, with
+  // the way to Nest on Remnant (nesting-pladerest K2).
   const allSuspects = useMemo(
-    () => [...suspects, ...findRemnantSuspects(composite.compositeDoc, composite.parts, new Set(suspects.map((x) => x.partId)))],
+    () => [
+      ...suspects,
+      ...findRemnantSuspects(composite.compositeDoc, composite.parts, new Set(suspects.map((x) => x.partId)), composite.earlierRemnantIds),
+    ],
     [composite, suspects],
   );
   // A sure title block inside a block that also holds real parts cannot be left out by id: its row starts unticked.
@@ -1795,7 +1800,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
           const firstReason = Object.values(relabeledResult.unplacedReasons)[0];
           setStatusMsg(
             relabeledResult.placedCount > 0
-              ? `${__tr('Preview only — click Apply to Drawing to place')} ${relabeledResult.placedCount} ${__tr('part(s) on the remnant')} · ${relabeledResult.utilizationPct.toFixed(1)}% ${__tr('of the remnant used')} (${relabeledResult.durationMs} ms)${missed > 0 ? ` · ${missed} ${__tr('part(s) do not fit on the remnant')}` : ''}${fillNote}${budgetNote}.`
+              ? `${__tr('Preview only — click Apply to Drawing to place')} ${relabeledResult.placedCount} ${__tr('part(s) on the remnant')} · ${formatOverviewNumber(relabeledResult.utilizationPct, 1, lang)}% ${__tr('of the remnant used')} (${relabeledResult.durationMs} ms)${missed > 0 ? ` · ${missed} ${__tr('part(s) do not fit on the remnant')}` : ''}${fillNote}${budgetNote}.`
               : `${__tr('0 parts fit on the remnant')}${firstReason ? ` — ${firstReason}` : ''}. ${__tr('Lower the margin or gap, allow rotation, or pick a larger remnant.')}`,
           );
           return;
@@ -1809,7 +1814,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 {
                   count: relabeledResult.placedCount,
                   sheets: relabeledResult.sheetsUsed,
-                  pct: relabeledResult.utilizationPct.toFixed(1),
+                  pct: formatOverviewNumber(relabeledResult.utilizationPct, 1, lang),
                   ms: relabeledResult.durationMs,
                   engine: usedWorker ? ` · ${__tr('in background', 'nestEngine')}` : '',
                 },
@@ -1853,6 +1858,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     doc.settings.units,
     hw.workerSupported,
     __tr,
+    lang,
     dimPrec,
     nestOptions,
     placementMode,
@@ -2337,24 +2343,24 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       ? res.unplacedIds.length > 0
         ? historyLine('NEST (remnant): Packed {count} part(s) on the remnant — {pct}% used, {unplaced} did not fit. Ctrl+Z undoes.', {
             count: res.placedCount,
-            pct: res.utilizationPct.toFixed(1),
+            pct: formatOverviewNumber(res.utilizationPct, 1, lang),
             unplaced: res.unplacedIds.length,
           })
         : historyLine('NEST (remnant): Packed {count} part(s) on the remnant — {pct}% used. Ctrl+Z undoes.', {
             count: res.placedCount,
-            pct: res.utilizationPct.toFixed(1),
+            pct: formatOverviewNumber(res.utilizationPct, 1, lang),
           })
       : res.unplacedIds.length > 0
         ? historyLine('NEST: Packed {count} part(s) on {sheets} sheet(s) ({pct}% used, {unplaced} unplaced).', {
             count: res.placedCount,
             sheets: res.sheetsUsed,
-            pct: res.utilizationPct.toFixed(1),
+            pct: formatOverviewNumber(res.utilizationPct, 1, lang),
             unplaced: res.unplacedIds.length,
           }) + preservedNote
         : historyLine('NEST: Packed {count} part(s) on {sheets} sheet(s) ({pct}% used).', {
             count: res.placedCount,
             sheets: res.sheetsUsed,
-            pct: res.utilizationPct.toFixed(1),
+            pct: formatOverviewNumber(res.utilizationPct, 1, lang),
           }) + preservedNote;
 
     const frameAndLabelIds = new Set<string>([...res.frameEntityIds, ...res.labelEntityIds]);
@@ -2779,6 +2785,26 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     };
   }, [renderSheetH, renderSheetW, svgDec, visibleSheets.length]);
 
+  // The preview's width on screen, so the sheet's size labels stay readable in a small window (User Test
+  // core-pladerest-01 R1: about 5 px high at 1366 × 768).
+  const [previewPx, setPreviewPx] = useState({ w: 0, h: 0 });
+  const previewObserver = useRef<ResizeObserver | null>(null);
+  const previewSvgRef = useCallback((el: SVGSVGElement | null) => {
+    previewObserver.current?.disconnect();
+    previewObserver.current = null;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((entries) => {
+      const w = Math.round(entries[0]?.contentRect.width ?? 0);
+      const h = Math.round(entries[0]?.contentRect.height ?? 0);
+      setPreviewPx((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+    });
+    ro.observe(el);
+    previewObserver.current = ro;
+  }, []);
+  useEffect(() => () => previewObserver.current?.disconnect(), []);
+  /** Numbers on screen with the UI language's decimal mark (27,0 % in German, 27.0 % in English). */
+  const fmtUi = useCallback((n: number, decimals: number) => formatOverviewNumber(n, decimals, lang), [lang]);
+
   const activeSheetSummary =
     previewResult && activeSheetIdx !== 'all' ? previewResult.sheets[activeSheetIdx] ?? previewResult.sheets[0] : null;
   const kpiUtil = activeSheetSummary ? activeSheetSummary.utilizationPct : previewResult?.utilizationPct ?? 0;
@@ -3194,7 +3220,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   <span className="nest-remnant-text">{__tr("No remnant picked yet.")}</span>
                 ) : remnantOk ? (
                   <span className="nest-remnant-text" title={__tr("Closed contours inside the remnant are cut-outs: parts keep the margin to them")}>
-                    {__tr("Remnant")} {remnantOk.width.toFixed(dimPrec)} × {remnantOk.height.toFixed(dimPrec)} {doc.settings.units}
+                    {__tr("Remnant")} {fmtUi(remnantOk.width, dimPrec)} × {fmtUi(remnantOk.height, dimPrec)} {doc.settings.units}
                     {' · '}
                     {remnantOk.holeCount} {__tr("cut-out(s) kept free")}
                   </span>
@@ -4142,7 +4168,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                   </div>
                                   <div className="nest-part-sub">
                                     <span className="nest-part-dims">
-                                      {part.width.toFixed(dimPrec)} × {part.height.toFixed(dimPrec)} {doc.settings.units}
+                                      {fmtUi(part.width, dimPrec)} × {fmtUi(part.height, dimPrec)} {doc.settings.units}
                                     </span>
                                     {part.holes.length > 0 && (
                                       <span className="nest-tag" data-holes={part.holes.length}>
@@ -4378,7 +4404,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                   className={`nest-status-pill ${
                                     !enabled ? 'muted' : unplacedReason || placed < qty ? 'warn' : 'ok'
                                   }`}
-                                  title={unplacedReason ?? (enabled ? (placed === 1 ? __tr('Placed 1 copy') : __trFmt('Placed {count} copies', { count: placed })) : __tr('Excluded (Qty = 0)'))}
+                                  title={unplacedReason ? localizeUnplacedReason(unplacedReason, lang) : (enabled ? (placed === 1 ? __tr('Placed 1 copy') : __trFmt('Placed {count} copies', { count: placed })) : __tr('Excluded (Qty = 0)'))}
                                 >
                                   {statusBadge}
                                 </span>
@@ -4510,7 +4536,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                           : formatUi(__tr('Sheet {n} Yield', 'tekstfejl'), { n: activeSheetSummary.sheetIndex + 1 })
                         : __tr('Total Utilization', 'tekstfejl')}
                   </span>
-                  <strong className="nest-kpi-val accent">{kpiUtil.toFixed(1)}%</strong>
+                  <strong className="nest-kpi-val accent">{fmtUi(kpiUtil, 1)}%</strong>
                 </div>
                 <div className="nest-util-bar" aria-hidden="true">
                   <div className="nest-util-fill" style={{ width: `${Math.min(100, Math.max(0, kpiUtil))}%` }} />
@@ -4518,7 +4544,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               </div>
               <div className="nest-kpi">
                 <span className="nest-kpi-label">{__tr('Scrap / Waste', 'tekstfejl')}</span>
-                <strong className="nest-kpi-val">{kpiWaste.toFixed(1)}%</strong>
+                <strong className="nest-kpi-val">{fmtUi(kpiWaste, 1)}%</strong>
               </div>
               <div className="nest-kpi">
                 <span className="nest-kpi-label">{__tr("Solver")}</span>
@@ -4872,11 +4898,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 <div className="nest-hover-hud">
                   <strong>{partCustomNames[hoveredPlacement.partId]?.trim() || showPartLabel(hoveredPlacement.partLabel)}</strong>
                   <span>
-                    {hoveredPlacement.width.toFixed(dimPrec)} × {hoveredPlacement.height.toFixed(dimPrec)} {doc.settings.units}
+                    {fmtUi(hoveredPlacement.width, dimPrec)} × {fmtUi(hoveredPlacement.height, dimPrec)} {doc.settings.units}
                   </span>
                   <span>{__tr("Rot:")} {hoveredPlacement.rotationDeg}°</span>
                   <span>
-                    {__tr("Pos: (")}{hoveredPlacement.localX.toFixed(dimPrec)}, {hoveredPlacement.localY.toFixed(dimPrec)})
+                    {__tr("Pos: (")}{fmtUi(hoveredPlacement.localX, dimPrec)}{fmtUi(0.5, 1).includes(',') ? '; ' : ', '}{fmtUi(hoveredPlacement.localY, dimPrec)})
                   </span>
                   {hoveredPlacement.nestedInHole && <span className="nest-tag chained">{__tr("Nested in Hole")}</span>}
                 </div>
@@ -4919,6 +4945,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               ) : (
                 <div className="nest-svg-scroller" tabIndex={0} aria-label={__tr("2D Nesting Sheet Preview Viewport")}>
                   <svg
+                    ref={previewSvgRef}
                     className={`nest-preview-svg ${!isPreviewFresh ? 'stale' : ''}`}
                     viewBox={svgScene.viewBox}
                     style={{
@@ -4952,7 +4979,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                       const shOffsetX = renderIdx * (shW + svgScene.gap);
                       const shPlacements = placementsBySheet.get(sh.sheetIndex) ?? [];
                       const labelFontSize = Math.max(shW, shH) * 0.022;
-                      const dimFontSize = Math.max(shW, shH) * 0.017;
+                      // At least about 11 px on screen, but never larger than the free band around the sheet allows.
+                      // The SVG keeps its aspect ratio, so the tighter of width and height sets the scale.
+                      const unitsPerPx = previewPx.w > 0 && previewPx.h > 0 ? Math.max(svgScene.vbW / previewPx.w, svgScene.vbH / previewPx.h) : 0;
+                      const dimFontSize = Math.min(Math.max(shW, shH) * 0.032, Math.max(Math.max(shW, shH) * 0.017, 11 * unitsPerPx));
                       const minReadableFont = (Math.max(shW, shH) * 0.0075) / Math.max(0.5, previewZoom);
                       const rem = previewResult.remnant;
                       const remD = rem ? buildSvgPathWithHoles(rem.outerLocal, rem.holesLocal, shH, svgDec) : '';
@@ -5028,7 +5058,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                             fontSize={dimFontSize}
                             className="nest-svg-dim"
                           >
-                            {shW.toFixed(dimPrec)} {doc.settings.units}
+                            {fmtUi(shW, dimPrec)} {doc.settings.units}
                           </text>
                           <text
                             x={-dimFontSize * 0.9}
@@ -5038,7 +5068,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                             transform={`rotate(-90 ${(-dimFontSize * 0.9).toFixed(svgDec)} ${(shH * 0.5).toFixed(svgDec)})`}
                             className="nest-svg-dim"
                           >
-                            {shH.toFixed(dimPrec)} {doc.settings.units}
+                            {fmtUi(shH, dimPrec)} {doc.settings.units}
                           </text>
 
                           {shPlacements.map((pl) => {

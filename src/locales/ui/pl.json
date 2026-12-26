@@ -10967,5 +10967,8 @@
   "{v0} marking objects on layer {v1} are left out": "{v0} obiektów znakowania na warstwie {v1} zostało pominiętych",
   "{v0} (select only marking to cut it).": "{v0} (zaznacz tylko znakowanie, aby je wyciąć).",
   "nestTabs::a sheet file of an earlier nesting. Its part keeps its nest data, so it is not nested or cut again.": "plik arkusza z wcześniejszego nestingu. Część zachowuje dane nestingu, więc nie jest ponownie zagnieżdżana ani cięta.",
-  "nestTabs::a sheet file of an earlier nesting. Its {count} parts keep their nest data, so they are not nested or cut again.": "plik arkusza z wcześniejszego nestingu. Części zachowują dane nestingu (liczba: {count}), więc nie są ponownie zagnieżdżane ani cięte."
+  "nestTabs::a sheet file of an earlier nesting. Its {count} parts keep their nest data, so they are not nested or cut again.": "plik arkusza z wcześniejszego nestingu. Części zachowują dane nestingu (liczba: {count}), więc nie są ponownie zagnieżdżane ani cięte.",
+  "cmd.history::NESTREMNANT: Click the outline of the remnant (closed polyline, circle or region), or click inside it. Esc cancels.": "NESTREMNANT: Kliknij kontur resztki (zamknięta polilinia, okrąg lub region) lub kliknij wewnątrz niej. Esc anuluje.",
+  "nestOverview::Larger than the remnant inside its margin (at most {size})": "Większy niż odpad w obrębie marginesu (najwyżej {size})",
+  "nestPrep::An earlier nesting in this drawing used it as the remnant sheet.": "Wcześniejszy nesting w tym rysunku użył go jako resztki blachy."
 }

@@ -10967,5 +10967,8 @@
   "{v0} marking objects on layer {v1} are left out": "{v0} oggetti di marcatura sul layer {v1} vengono esclusi",
   "{v0} (select only marking to cut it).": "{v0} (seleziona solo la marcatura per tagliarla).",
   "nestTabs::a sheet file of an earlier nesting. Its part keeps its nest data, so it is not nested or cut again.": "un file di lamiera di un nesting precedente. Il pezzo conserva i suoi dati di nesting, quindi non viene nidificato né tagliato di nuovo.",
-  "nestTabs::a sheet file of an earlier nesting. Its {count} parts keep their nest data, so they are not nested or cut again.": "un file di lamiera di un nesting precedente. I suoi {count} pezzi conservano i dati di nesting, quindi non vengono nidificati né tagliati di nuovo."
+  "nestTabs::a sheet file of an earlier nesting. Its {count} parts keep their nest data, so they are not nested or cut again.": "un file di lamiera di un nesting precedente. I suoi {count} pezzi conservano i dati di nesting, quindi non vengono nidificati né tagliati di nuovo.",
+  "cmd.history::NESTREMNANT: Click the outline of the remnant (closed polyline, circle or region), or click inside it. Esc cancels.": "NESTREMNANT: Fai clic sul contorno del ritaglio (polilinea chiusa, cerchio o regione) o fai clic al suo interno. Esc annulla.",
+  "nestOverview::Larger than the remnant inside its margin (at most {size})": "Più grande dello sfrido entro il margine (al massimo {size})",
+  "nestPrep::An earlier nesting in this drawing used it as the remnant sheet.": "Un nesting precedente in questo disegno lo ha usato come sfrido."
 }

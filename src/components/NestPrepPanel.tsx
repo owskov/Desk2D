@@ -179,6 +179,7 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
         const why = [
           s.name ? __trFmt('Name: {name}.', { name: s.name }, 'nestPrep') : '',
           s.remnantText ? __trFmt('Text inside: {name}.', { name: s.remnantText }, 'nestPrep') : '',
+          s.remnantEarlier ? __tr('An earlier nesting in this drawing used it as the remnant sheet.', 'nestPrep') : '',
           s.enclosedParts > 0 ? n(s.enclosedParts, '1 part lies inside it.', '{count} parts lie inside it.') : '',
           s.texts > 0 && s.kind !== 'remnant' ? n(s.texts, '1 text inside.', '{count} texts inside.') : '',
         ].filter(Boolean).join(' ');

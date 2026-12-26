@@ -988,6 +988,8 @@ export interface NestNonPartSuspect {
   remnantEntityId?: string;
   /** `remnant`: the remnant word in a text inside the outline. */
   remnantText?: string;
+  /** `remnant`: an earlier nesting in the same drawing used this outline as its remnant sheet. */
+  remnantEarlier?: boolean;
 }
 
 function textAnchors(doc: CadDocument): Point2D[] {
@@ -1121,15 +1123,32 @@ function textItems(doc: CadDocument): Array<{ text: string; at: Point2D }> {
 }
 
 /**
+ * Outlines that a nesting in this drawing used as its remnant sheet: every packed part of a remnant nest records
+ * them in `nestCopy.remnantIds`. They are stock, not parts (the same rule CNC / CAM Studio uses).
+ */
+export function nestRemnantStockIds(doc: Pick<CadDocument, 'entities'>): Set<string> {
+  const stock = new Set<string>();
+  const runs = new Set<string>();
+  for (const { nestCopy: tag } of doc.entities) {
+    if (!tag?.remnantIds || runs.has(tag.run)) continue;
+    runs.add(tag.run);
+    for (const id of tag.remnantIds) stock.add(id);
+  }
+  return stock;
+}
+
+/**
  * Parts that are a remnant sheet rather than a part (nesting-pladerest K2): the outline's own layer or block name is
  * a remnant word, or a text with one lies inside exactly that outline (not in one of its holes, not in a smaller
- * part inside it). Other parts on the same layer as the text are not touched; nothing is guessed from the shape.
- * The parts start unticked: `outerIds` is empty, so the row is unticked and its holes stay with it.
+ * part inside it), or an earlier nesting in the same drawing used it as its remnant (`earlierRemnantIds`, from
+ * `nestRemnantStockIds`). Other parts on the same layer as the text are not touched; nothing is guessed from the
+ * shape. The parts start unticked: `outerIds` is empty, so the row is unticked and its holes stay with it.
  */
 export function findRemnantSuspects(
   doc: CadDocument,
   parts: readonly ExtractedNestPart[],
   skipPartIds: ReadonlySet<string> = new Set(),
+  earlierRemnantIds: ReadonlySet<string> = nestRemnantStockIds(doc),
 ): NestNonPartSuspect[] {
   if (parts.length === 0) return [];
   const byId = new Map(doc.entities.map((e) => [e.id, e]));
@@ -1158,8 +1177,9 @@ export function findRemnantSuspects(
       if (name) break;
     }
     const remnantText = word.get(p.id);
-    if (!name && !remnantText) continue;
     const holeIds = new Set(p.holes.flatMap((h) => h.sourceEntityIds));
+    const remnantEarlier = earlierRemnantIds.size > 0 && p.sourceEntityIds.some((id) => !holeIds.has(id) && earlierRemnantIds.has(id));
+    if (!name && !remnantText && !remnantEarlier) continue;
     const outline = insert ? undefined : p.sourceEntityIds.find((id) => !holeIds.has(id) && byId.has(id));
     found.push({
       key: `remnant:${p.id}`,
@@ -1175,6 +1195,7 @@ export function findRemnantSuspects(
       label: p.label,
       remnantEntityId: outline,
       remnantText,
+      ...(remnantEarlier && { remnantEarlier: true }),
     });
   }
   return found;
