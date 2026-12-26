@@ -119,7 +119,7 @@ describe('overlapping copies', () => {
         const shown = commandHistoryLine(line, lang);
         if (lang !== 'en') expect(shown, lang).not.toBe(line);
         expect(shown, lang).toContain(String(i + 1));
-        expect(shown, lang).toMatch(/(Ctrl|Strg)\+Z/);
+        expect(shown, lang).toContain('Ctrl+Z');
       }
     }
   });

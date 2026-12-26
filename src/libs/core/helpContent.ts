@@ -325,8 +325,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     summary: 'Edit existing drawings quickly with full CAD modify commands and live grip dragging.',
     keywords: ['edit', 'modify', 'move', 'copy', 'rotate', 'mirror', 'scale', 'stretch', 'trim', 'extend', 'fillet', 'chamfer', 'offset', 'break', 'join', 'explode', 'array', 'grip', 'grips', 'erase', 'oops', 'matchprop', 'overkill', 'pedit'],
     steps: [
-      'Transform selected objects with MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL), and STRETCH (S).',
-      'MIRROR, COPY and ROTATE with Copy report how many copies lie exactly on top of existing objects on the same layer. The copies stay in the drawing until you undo the operation with Ctrl+Z.',
+      'Transform selected objects with MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL), and STRETCH (S). MIRROR, COPY and ROTATE with Copy report how many copies lie exactly on top of existing objects on the same layer. The copies stay in the drawing until you undo the operation with Ctrl+Z.',
       'In TRIM, use Pick boundary to limit the next cut to one contour. This helps when the original and an offset both cross the same circle.',
       'Clean up intersections with TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR), and JOIN (J).',
       'TRIM and BREAK also work on ellipses, ellipse arcs, and open or closed splines; STRETCH moves one endpoint of an arc while keeping the other end and the arc height; JOIN merges collinear lines into one line and cocircular arcs into one arc; and LENGTHEN works on open polylines (keeping an end arc’s center and radius) and open splines.',
