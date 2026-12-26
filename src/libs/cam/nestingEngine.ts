@@ -1,3 +1,4 @@
+import { isKerfToolpath, nestSourceIds } from './kerfSources';
 import {
   bboxFromPoints,
   bboxSize,
@@ -19,7 +20,8 @@ import {
   samplePolyline,
 } from '@geom/index';
 import { removePolylineSpikes } from './nestPrep';
-import { addLeftOutLayers, entityCentre, marksOnParts, nestLayerName, partLocator, type NestLeftOut } from './nestLeftOut';
+import { addLeftOut, addLeftOutLayers, entityCentre, marksOnParts, nestLayerName, NO_LEFT_OUT, partLocator, type NestLeftOut } from './nestLeftOut';
+import { parsePartTextNameAndQty } from './nestMaterials';
 import { classifyCadName, isMarkLayerName, layerRoleByName } from '../laser/layerRoles';
 import { nestSheetSuffix } from './nestSheetFiles';
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
@@ -85,6 +87,13 @@ export type NestLayerChoice = 'cut' | 'mark';
  * A layer whose name says neither cut nor mark, holding closed shapes inside parts drawn on another layer, or text
  * and open lines on parts (an engraving frame on layer GRAVYR, bend lines on PIEGA). Nesting Studio asks about it.
  */
+export interface NestDoubtfulLayerPartCount {
+  partId: string;
+  closed: number;
+  open: number;
+  texts: number;
+}
+
 export interface NestDoubtfulLayer {
   layer: string;
   /** Closed shapes that would be holes of a part on another layer. */
@@ -95,6 +104,8 @@ export interface NestDoubtfulLayer {
   texts: number;
   /** The answer given (`layerChoices`), undefined while not answered. */
   choice?: NestLayerChoice;
+  /** Per-part counts so the UI can scale live counters when part quantities change. */
+  byPart?: NestDoubtfulLayerPartCount[];
 }
 
 export type NestQuality = 'fast' | 'balanced' | 'high';
@@ -220,6 +231,13 @@ export interface NestOptions {
   lang?: AppLanguage;
   /** Optional user-edited part names keyed by `partId` (reflected in sheet titles, labels, and `nestCopy.partName`). */
   partNameOverrides?: Record<string, string>;
+  /**
+   * Separate-sheets-per-material groups: each group is nested independently onto its own sheets so materials are
+   * never mixed on the same sheet and no part is ever counted twice (nesting-materialer-01).
+   */
+  materialGroups?: ReadonlyArray<{ name: string; partIds: readonly string[] }>;
+  /** Optional single-material label for sheet headers and `nestCopy.material` (e.g. remnant nested for one material). */
+  materialLabel?: string;
 }
 
 /** Dedicated non-cutting DXF layer for sheet boundary frames in Sheet DXF exports. */
@@ -318,6 +336,10 @@ export interface ExtractedNestPart {
   label: string;
   /** Own part name discovered from marking text inside the part, block name, or inner label text (absent if unnamed). */
   partName?: string;
+  /** Quantity suggested from drawing text near/inside the part (e.g. "ST-01 x2", "2 x ST-01", "2 stk."). */
+  suggestedQty?: number;
+  /** Raw text snippet that supplied `suggestedQty`, shown in UI tooltips so the user sees where it came from. */
+  suggestedQtySource?: string;
   /** Original entity IDs from `doc.entities` that belong to this part (outer + holes). */
   sourceEntityIds: string[];
   /** Primary entity type / origin tag (`polyline`, `circle`, `ellipse`, `spline`, `chained`, `block`). */
@@ -410,6 +432,12 @@ export interface NestSheetPartCount {
 
 export interface NestSheetSummary {
   sheetIndex: number;
+  /** Material/layer group name when sheets are separated per material (nesting-materialer-01). */
+  material?: string;
+  /** 0-based sheet index within this material group (0 = Sheet 1 of this material). */
+  materialSheetIndex?: number;
+  /** Total sheet count for this material group. */
+  materialSheetCount?: number;
   originX: number;
   originY: number;
   width: number;
@@ -4412,7 +4440,7 @@ function makePartLabel(
 }
 
 const BEND_LAYER_NAME_RE = /\b(buk|bukke|bend|fold|crease|kante|bieg|pli|plie|dobr|pieg|vouw|bock|buig)\b/i;
-const BEND_OR_DIM_TEXT_RE = /^(?:(?:buk|bend|fold|up|down|op|ned)\s*)?\d+(?:[.,]\d+)?\s*(?:°|deg|mm|cm|m|in|ft)?$|^[røØ∅]\s*\d+(?:[.,]\d+)?$/i;
+const BEND_OR_DIM_TEXT_RE = /^(?:(?:buk|bend|fold|up|down|op|ned)\s*)?\d+(?:[.,]\d+)?\s*(?:°|deg|mm|cm|m|in|ft)?$|^[røØ∅d]\s*\d+(?:[.,]\d+)?(?:\s*(?:mm|cm|m|in|ft))?(?:\s*[/×x]\s*[røØ∅d]?\s*\d+(?:[.,]\d+)?(?:\s*(?:mm|cm|m|in|ft))?)?$/i;
 const ANON_BLOCK_NAME_RE = /^(?:\*|a\$c|_)/i;
 const MAX_PART_NAME_LEN = 48;
 
@@ -4505,6 +4533,8 @@ interface PartsOnce {
   result: PartExtractionResult;
   /** Layer (own name) → closed shapes that are holes of a part drawn on another layer. */
   holeLayers: Map<string, number>;
+  /** Layer (own name) → partId → closed hole count on that part. */
+  holeLayersByPart: Map<string, Map<string, number>>;
   /** Layers (own name) that hold a part outline. */
   outlineLayers: Set<string>;
 }
@@ -4522,23 +4552,49 @@ function findDoubtfulLayers(doc: CadDocument, once: PartsOnce): NestDoubtfulLaye
     return true;
   };
   const rows = new Map<string, NestDoubtfulLayer>();
+  const byPartMaps = new Map<string, Map<string, NestDoubtfulLayerPartCount>>();
   const row = (layer: string) => {
     let r = rows.get(layer);
     if (!r) {
       r = { layer, closed: 0, open: 0, texts: 0 };
       rows.set(layer, r);
+      byPartMaps.set(layer, new Map());
     }
     return r;
   };
-  for (const [layer, n] of once.holeLayers) if (asked(layer, true)) row(layer).closed += n;
-  for (const m of marksOnParts(doc, once.result.parts).values()) {
+  const partRow = (layer: string, partId: string) => {
+    row(layer);
+    const pm = byPartMaps.get(layer)!;
+    let pr = pm.get(partId);
+    if (!pr) {
+      pr = { partId, closed: 0, open: 0, texts: 0 };
+      pm.set(partId, pr);
+    }
+    return pr;
+  };
+  for (const [layer, n] of once.holeLayers) {
+    if (!asked(layer, true)) continue;
+    row(layer).closed += n;
+    const perPart = once.holeLayersByPart.get(layer);
+    if (perPart) {
+      for (const [partId, cnt] of perPart) partRow(layer, partId).closed += cnt;
+    }
+  }
+  for (const [partId, m] of marksOnParts(doc, once.result.parts)) {
     for (const l of m.byLayer) {
       const layer = nestLayerName(l.layer);
       if (!asked(layer, false) || l.lines + l.texts === 0) continue;
       const r = row(layer);
       r.open += l.lines;
       r.texts += l.texts;
+      const pr = partRow(layer, partId);
+      pr.open += l.lines;
+      pr.texts += l.texts;
     }
+  }
+  for (const [layer, r] of rows) {
+    const pm = byPartMaps.get(layer);
+    if (pm && pm.size > 0) r.byPart = [...pm.values()];
   }
   return [...rows.values()];
 }
@@ -4592,6 +4648,7 @@ function extractPartsOnce(
   };
 
   const collectEntity = (ent: CadEntity, originId: string, fromBlock: boolean, blockNames?: readonly string[]): void => {
+    if (isKerfToolpath(ent)) return;
     if (excludeNonCutting) {
       if (!isEntityVisible(ent, doc)) {
         skipped.push({ entityId: originId, entityType: ent.type, layer: ent.layer, reason: 'Hidden or frozen layer' });
@@ -4950,6 +5007,7 @@ function extractPartsOnce(
   }
 
   const holeLayers = new Map<string, number>();
+  const holeLayersByPart = new Map<string, Map<string, number>>();
   const outlineLayers = new Set<string>();
   const holesByParent = new Map<number, ExtractedNestHole[]>();
   for (let i = 0; i < rawLoops.length; i++) {
@@ -4960,7 +5018,16 @@ function extractPartsOnce(
       continue;
     }
     const own = nestLayerName(rawLoops[i].layer);
-    if (own !== nestLayerName(rawLoops[parentIdx[i]].layer)) holeLayers.set(own, (holeLayers.get(own) ?? 0) + 1);
+    if (own !== nestLayerName(rawLoops[parentIdx[i]].layer)) {
+      holeLayers.set(own, (holeLayers.get(own) ?? 0) + 1);
+      let pm = holeLayersByPart.get(own);
+      if (!pm) {
+        pm = new Map();
+        holeLayersByPart.set(own, pm);
+      }
+      const parentId = rawLoops[parentIdx[i]].id;
+      pm.set(parentId, (pm.get(parentId) ?? 0) + 1);
+    }
     {
       const p = parentIdx[i];
       const list = holesByParent.get(p) ?? [];
@@ -5079,18 +5146,21 @@ function extractPartsOnce(
     return (oa?.extractOrder ?? 0) - (ob?.extractOrder ?? 0);
   });
 
-  // Discover own part names (read-only: never converts text or bend lines into cutting geometry!).
+  // Discover own part names & suggested quantities (read-only: never converts text or bend lines into cutting geometry!).
   // Priority:
   //   1. text on a marking layer inside the part,
   //   2. block name,
-  //   3. unambiguous visible inner text on non-dim layers (multiple distinct texts inside = ambiguous -> keep number),
+  //   3. unambiguous visible inner text on non-dim layers (multiple distinct name texts inside = ambiguous -> keep number),
   //   4. unambiguous nearby text beside/above/below the part in the same source boundary (ambiguous -> keep number).
-  const DIM_PAIR_TEXT_RE = /^\d+(?:[.,]\d+)?\s*[×x]\s*\d+(?:[.,]\d+)?(?:\s*(?:mm|cm|m|in|ft))?$/i;
+  const DIM_PAIR_TEXT_RE = /^\d+(?:[.,]\d+)?\s*[×x]\s*\d+(?:[.,]\d+)?(?:\s*[×x]\s*\d+(?:[.,]\d+)?)?(?:\s*(?:mm|cm|m|in|ft))?$/i;
   const innerTextsByPartId = new Map<string, Set<string>>();
+  const innerQtyByPartId = new Map<string, Array<{ qty: number; source: string }>>();
   const textInsideAnyPart = new Set<string>();
   const nearbyTextCandidates: Array<{
     ent: CadEntity;
     text: string;
+    parsedName?: string;
+    parsedQty?: number;
     boundary: string;
     box: { minX: number; minY: number; maxX: number; maxY: number };
     textH: number;
@@ -5099,6 +5169,12 @@ function extractPartsOnce(
   if (parts.length > 0) {
     const locate = partLocator(parts);
     const partBoundaries = new Set<string>(parts.map((p) => sourceBoundaryKey(p.sourceEntityIds[0] ?? p.id)));
+    const partBoxById = new Map<string, { minX: number; minY: number; maxX: number; maxY: number }>();
+    for (const p of parts) {
+      partBoxById.set(p.id, bboxFromPoints(p.outerPolygon));
+    }
+    const inBox = (ptCheck: Point2D, b: { minX: number; minY: number; maxX: number; maxY: number }): boolean =>
+      ptCheck.x >= b.minX && ptCheck.x <= b.maxX && ptCheck.y >= b.minY && ptCheck.y <= b.maxY;
     for (const ent of doc.entities) {
       if (ent.nestCopy) continue;
       if (!NEST_TEXT_TYPES.has(ent.type)) continue;
@@ -5109,20 +5185,44 @@ function extractPartsOnce(
       if (SKIP_NAME_TEXT_LAYER_RE.test(cleanLayer)) continue;
       const text = textStringOfEntity(ent);
       if (!text || BEND_OR_DIM_TEXT_RE.test(text) || DIM_PAIR_TEXT_RE.test(text)) continue;
+      const parsed = parsePartTextNameAndQty(text);
+      if (!parsed.name && parsed.qty === undefined) continue;
       const c = entityCentre(ent, doc);
       const anchorPt = 'position' in ent && ent.position ? ent.position : c;
+      const rawH = 'height' in ent && typeof ent.height === 'number' && Number.isFinite(ent.height) ? ent.height : mmToDoc(4);
       const insideCenter = c ? locate(c) : null;
       const insideAnchor = anchorPt ? locate(anchorPt) : null;
-      const insidePart = insideCenter && insideAnchor && insideCenter.id === insideAnchor.id ? insideCenter : null;
+      let insidePart: ExtractedNestPart | null = null;
+      if (insideCenter && insideAnchor && insideCenter.id === insideAnchor.id) {
+        insidePart = insideCenter;
+      } else if (insideCenter && !insideAnchor && anchorPt) {
+        // Round discs / curved parts often have left-aligned text whose center is inside the circle while its
+        // bottom-left anchor sits inside the circle's bounding box just outside the curved arc.
+        const pb = partBoxById.get(insideCenter.id);
+        if (pb && inBox(anchorPt, pb)) insidePart = insideCenter;
+      } else if (insideAnchor && !insideCenter && c) {
+        const pb = partBoxById.get(insideAnchor.id);
+        if (pb && inBox(c, pb)) insidePart = insideAnchor;
+      }
       if (insidePart && sourceBoundaryKey(insidePart.sourceEntityIds[0] ?? insidePart.id) === boundary) {
         textInsideAnyPart.add(ent.id);
         if (!idSet || idSet.has(ent.id)) {
-          let set = innerTextsByPartId.get(insidePart.id);
-          if (!set) {
-            set = new Set<string>();
-            innerTextsByPartId.set(insidePart.id, set);
+          if (parsed.name) {
+            let set = innerTextsByPartId.get(insidePart.id);
+            if (!set) {
+              set = new Set<string>();
+              innerTextsByPartId.set(insidePart.id, set);
+            }
+            set.add(parsed.name);
           }
-          set.add(text);
+          if (parsed.qty !== undefined) {
+            let qList = innerQtyByPartId.get(insidePart.id);
+            if (!qList) {
+              qList = [];
+              innerQtyByPartId.set(insidePart.id, qList);
+            }
+            qList.push({ qty: parsed.qty, source: text });
+          }
         }
         continue;
       }
@@ -5130,21 +5230,35 @@ function extractPartsOnce(
       try {
         const bb = entityBBox(ent, doc);
         if (!Number.isFinite(bb.minX) || !Number.isFinite(bb.maxX)) continue;
-        const rawH = 'height' in ent && typeof ent.height === 'number' && Number.isFinite(ent.height) ? ent.height : 0;
         const textH = Math.max(rawH, bb.maxY - bb.minY, mmToDoc(4));
-        nearbyTextCandidates.push({ ent, text, boundary, box: bb, textH });
+        nearbyTextCandidates.push({
+          ent,
+          text,
+          parsedName: parsed.name,
+          parsedQty: parsed.qty,
+          boundary,
+          box: bb,
+          textH,
+        });
       } catch {
         // Ignore unmeasurable text
       }
     }
   }
 
-  // First pass: assign Priorities 1–3 (marking text, block name, unambiguous inner text)
+  // First pass: assign Priorities 1–3 (marking text, block name, unambiguous inner text) + suggested quantities
   const resolvedNames = new Map<string, string>();
+  const resolvedQtys = new Map<string, { qty: number; source: string }>();
   const ambiguousInnerParts = new Set<string>();
+  const pickUnambiguousQty = (entries: ReadonlyArray<{ qty: number; source: string }> | undefined) => {
+    if (!entries || entries.length === 0) return undefined;
+    const distinct = new Set(entries.map((e) => e.qty));
+    return distinct.size === 1 ? entries[0] : undefined;
+  };
   for (let idx = 0; idx < parts.length; idx++) {
     const part = parts[idx];
     let discoveredName: string | undefined;
+    const markQtys: Array<{ qty: number; source: string }> = [];
 
     // 1. Marking texts inside this part (prefer non-bend marking layer and non-bend-angle text)
     if (part.markingEntities && part.markingEntities.length > 0) {
@@ -5152,12 +5266,15 @@ function extractPartsOnce(
       for (const me of part.markingEntities) {
         const text = textStringOfEntity(me);
         if (!text) continue;
+        const parsed = parsePartTextNameAndQty(text);
+        if (parsed.qty !== undefined) markQtys.push({ qty: parsed.qty, source: text });
+        if (!parsed.name) continue;
         const isBendLayer = BEND_LAYER_NAME_RE.test(nestLayerName(me.layer));
         const isBendNote = BEND_OR_DIM_TEXT_RE.test(text);
         const prio = !isBendLayer && !isBendNote ? 0 : !isBendNote ? 1 : !isBendLayer ? 2 : 3;
         if (prio < bestPriority) {
           bestPriority = prio;
-          discoveredName = text;
+          discoveredName = parsed.name;
           if (prio === 0) break;
         }
       }
@@ -5178,10 +5295,14 @@ function extractPartsOnce(
       }
     }
 
+    const qFromMark = pickUnambiguousQty(markQtys);
+    const qFromInner = pickUnambiguousQty(innerQtyByPartId.get(part.id));
+    const chosenQty = qFromMark ?? qFromInner;
+    if (chosenQty) resolvedQtys.set(part.id, chosenQty);
     if (discoveredName) resolvedNames.set(part.id, discoveredName);
   }
 
-  // Second pass (Priority 4): unambiguous nearby text beside/above/below parts without a name yet
+  // Second pass (Priority 4): unambiguous nearby text beside/above/below parts without a name or qty yet
   if (nearbyTextCandidates.length > 0 && parts.length > 0) {
     const partBoxes = parts.map((p) => ({
       part: p,
@@ -5199,14 +5320,15 @@ function extractPartsOnce(
     };
 
     const nearbyByPartId = new Map<string, Set<string>>();
+    const nearbyQtyByPartId = new Map<string, Array<{ qty: number; source: string }>>();
     for (const cand of nearbyTextCandidates) {
       if (textInsideAnyPart.has(cand.ent.id)) continue;
       const hits: Array<{ partId: string; dist: number; maxReach: number }> = [];
       for (const pb of partBoxes) {
         if (pb.boundary !== cand.boundary) continue;
         const maxReach = Math.max(
-          cand.textH * 4,
-          Math.min(pb.maxDim * 0.45, Math.max(cand.textH * 8, mmToDoc(120))),
+          cand.textH * 5,
+          Math.min(pb.maxDim * 0.65, Math.max(cand.textH * 8, mmToDoc(120))),
         );
         const d = boxDist(cand.box, pb.box);
         if (d <= maxReach) {
@@ -5222,19 +5344,34 @@ function extractPartsOnce(
         if (second <= Math.max(best * 1.5, best + cand.textH * 1.5)) continue;
       }
       const winnerId = hits[0].partId;
-      let set = nearbyByPartId.get(winnerId);
-      if (!set) {
-        set = new Set<string>();
-        nearbyByPartId.set(winnerId, set);
+      if (cand.parsedName) {
+        let set = nearbyByPartId.get(winnerId);
+        if (!set) {
+          set = new Set<string>();
+          nearbyByPartId.set(winnerId, set);
+        }
+        set.add(cand.parsedName);
       }
-      set.add(cand.text);
+      if (cand.parsedQty !== undefined) {
+        let qList = nearbyQtyByPartId.get(winnerId);
+        if (!qList) {
+          qList = [];
+          nearbyQtyByPartId.set(winnerId, qList);
+        }
+        qList.push({ qty: cand.parsedQty, source: cand.text });
+      }
     }
 
     for (const part of parts) {
-      if (resolvedNames.has(part.id) || ambiguousInnerParts.has(part.id)) continue;
-      const cands = nearbyByPartId.get(part.id);
-      if (cands && cands.size === 1) {
-        resolvedNames.set(part.id, [...cands][0]);
+      if (!resolvedNames.has(part.id) && !ambiguousInnerParts.has(part.id)) {
+        const cands = nearbyByPartId.get(part.id);
+        if (cands && cands.size === 1) {
+          resolvedNames.set(part.id, [...cands][0]);
+        }
+      }
+      if (!resolvedQtys.has(part.id)) {
+        const q = pickUnambiguousQty(nearbyQtyByPartId.get(part.id));
+        if (q) resolvedQtys.set(part.id, q);
       }
     }
   }
@@ -5248,9 +5385,14 @@ function extractPartsOnce(
     } else {
       part.label = makePartLabel(part.sourceKind, idx, part.width, part.height, part.holes.length, doc.settings.units);
     }
+    const q = resolvedQtys.get(part.id);
+    if (q) {
+      part.suggestedQty = q.qty;
+      part.suggestedQtySource = q.source;
+    }
   }
 
-  return { result: { parts, skipped, detachedHoleCount }, holeLayers, outlineLayers };
+  return { result: { parts, skipped, detachedHoleCount }, holeLayers, holeLayersByPart, outlineLayers };
 }
 
 // ============================================================================
@@ -5292,7 +5434,7 @@ export interface SheetExportDocumentResult {
  */
 /** Format a localized sheet header title with singular/plural and width-safe truncation. */
 export function formatNestSheetTitle(
-  sheet: Pick<NestSheetSummary, 'sheetIndex' | 'width' | 'height' | 'placedCount' | 'utilizationPct'>,
+  sheet: Pick<NestSheetSummary, 'sheetIndex' | 'material' | 'materialSheetIndex' | 'width' | 'height' | 'placedCount' | 'utilizationPct'>,
   units: string,
   dimPrec: number,
   remnant: boolean,
@@ -5301,6 +5443,8 @@ export function formatNestSheetTitle(
   maxChars?: number,
 ): string {
   const pct = sheet.utilizationPct.toFixed(1);
+  const displayNum = (sheet.material && typeof sheet.materialSheetIndex === 'number' ? sheet.materialSheetIndex : sheet.sheetIndex) + 1;
+  const matPrefix = sheet.material ? `${sheet.material} · ` : '';
   const head = remnant
     ? sheet.placedCount === 1
       ? trFmt('REMNANT — 1 part · {pct}% of remnant used', { pct }, lang, 'nest')
@@ -5308,17 +5452,18 @@ export function formatNestSheetTitle(
     : sheet.placedCount === 1
       ? trFmt(
           'SHEET {n} — {w}×{h} {units} · 1 part · {pct}% used',
-          { n: sheet.sheetIndex + 1, w: sheet.width.toFixed(dimPrec), h: sheet.height.toFixed(dimPrec), units, pct },
+          { n: displayNum, w: sheet.width.toFixed(dimPrec), h: sheet.height.toFixed(dimPrec), units, pct },
           lang,
           'nest',
         )
       : trFmt(
           'SHEET {n} — {w}×{h} {units} · {count} parts · {pct}% used',
-          { n: sheet.sheetIndex + 1, w: sheet.width.toFixed(dimPrec), h: sheet.height.toFixed(dimPrec), units, count: sheet.placedCount, pct },
+          { n: displayNum, w: sheet.width.toFixed(dimPrec), h: sheet.height.toFixed(dimPrec), units, count: sheet.placedCount, pct },
           lang,
           'nest',
         );
-  const full = partsBrief ? `${head} · ${partsBrief}` : head;
+  const titledHead = `${matPrefix}${head}`;
+  const full = partsBrief ? `${titledHead} · ${partsBrief}` : titledHead;
   if (maxChars && maxChars > 8 && full.length > maxChars) {
     return `${full.slice(0, Math.max(8, maxChars - 1)).trimEnd()}…`;
   }
@@ -5328,7 +5473,7 @@ export function formatNestSheetTitle(
 export function buildSheetLocalExportDocument(
   sourceDoc: CadDocument,
   nestResult: NestResult,
-  sheetFilter: number | 'all',
+  sheetFilter: number | 'all' | readonly number[],
   options?: {
     includeFrames?: boolean;
     includeLabels?: boolean;
@@ -5345,22 +5490,24 @@ export function buildSheetLocalExportDocument(
   const entityById = new Map<string, CadEntity>();
   for (const e of nestResult.addedEntities) entityById.set(e.id, e);
 
-  const refSheet =
-    sheetFilter === 'all' ? nestResult.sheets[0] : (nestResult.sheets[sheetFilter] ?? nestResult.sheets[0]);
-  if (!refSheet) return null;
+  const selectedIndices = Array.isArray(sheetFilter)
+    ? new Set<number>(sheetFilter)
+    : typeof sheetFilter === 'number'
+      ? new Set<number>([sheetFilter])
+      : null;
 
+  const selectedSheets = selectedIndices
+    ? nestResult.sheets.filter((s) => selectedIndices.has(s.sheetIndex))
+    : nestResult.sheets;
+  if (selectedSheets.length === 0) return null;
+
+  const refSheet = selectedSheets[0];
   const shiftX = -refSheet.originX;
   const shiftY = -refSheet.originY;
 
-  const selectedSheets =
-    sheetFilter === 'all'
-      ? nestResult.sheets
-      : nestResult.sheets.filter((s) => s.sheetIndex === sheetFilter);
-
-  const pickedPlacements =
-    sheetFilter === 'all'
-      ? nestResult.placements
-      : nestResult.placements.filter((pl) => pl.sheetIndex === sheetFilter);
+  const pickedPlacements = selectedIndices
+    ? nestResult.placements.filter((pl) => selectedIndices.has(pl.sheetIndex))
+    : nestResult.placements;
 
   const sanitizeExportLayerName = (rawLayer: string): string => {
     const stripped = rawLayer.replace(/^__nfl:(?:hid:)?[^:]+:/, '');
@@ -5395,14 +5542,13 @@ export function buildSheetLocalExportDocument(
   const dimPrec = sourceDoc.settings.units === 'm' || sourceDoc.settings.units === 'ft' ? 3 : sourceDoc.settings.units === 'in' ? 2 : 1;
 
   const keepFrameOrLabel = (e: CadEntity): boolean => {
-    if (sheetFilter === 'all') return true;
-    const sh = nestResult.sheets[sheetFilter];
-    if (!sh) return false;
-    if (e.type === 'polyline' && e.vertices.length > 0) {
-      return Math.abs(e.vertices[0].x - sh.originX) < 1e-3 && Math.abs(e.vertices[0].y - sh.originY) < 1e-3;
-    }
-    if (e.type === 'text') {
-      return Math.abs(e.position.x - sh.originX) < 1e-3;
+    if (!selectedIndices) return true;
+    for (const sh of selectedSheets) {
+      if (e.type === 'polyline' && e.vertices.length > 0) {
+        if (Math.abs(e.vertices[0].x - sh.originX) < 1e-3 && Math.abs(e.vertices[0].y - sh.originY) < 1e-3) return true;
+      } else if (e.type === 'text') {
+        if (Math.abs(e.position.x - sh.originX) < 1e-3) return true;
+      }
     }
     return false;
   };
@@ -5457,7 +5603,7 @@ export function buildSheetLocalExportDocument(
     for (const sh of selectedSheets) {
       const ox = sh.originX + shiftX;
       const oy = sh.originY + shiftY;
-      const textH = Math.max(mmToExportDoc(8), Math.min(sh.height * 0.035, mmToExportDoc(32)));
+      const textH = Math.max(mmToExportDoc(6), Math.min(sh.height * 0.022, mmToExportDoc(22)));
       const sheetPlacements = pickedPlacements.filter((pl) => pl.sheetIndex === sh.sheetIndex);
       const countByName = new Map<string, number>();
       for (const pl of sheetPlacements) {
@@ -5465,7 +5611,7 @@ export function buildSheetLocalExportDocument(
         countByName.set(nm, (countByName.get(nm) ?? 0) + 1);
       }
       const partsBrief = [...countByName.entries()].map(([nm, cnt]) => `${nm} ×${cnt}`).join(', ');
-      const maxChars = Math.max(32, Math.floor((sh.width * 0.96) / Math.max(1e-6, textH * 0.6)));
+      const maxChars = Math.max(18, Math.floor((sh.width * 0.96) / Math.max(1e-6, textH * 0.92)));
       const title = formatNestSheetTitle(sh, sourceDoc.settings.units, dimPrec, Boolean(nestResult.remnant), partsBrief, lang, maxChars);
       extraEntities.push({
         ...baseProps,
@@ -5506,9 +5652,21 @@ export function buildSheetLocalExportDocument(
   }
 
   // Create a completely clean sheet-only CadDocument (zero leaked blocks, zero internal __nfl: layers,
-  // and EVERY cutting part layer guaranteed visible, thawed, unlocked & printable for DXF/G-code parity!)
-  const suffix = nestSheetSuffix(sheetFilter);
+  // preserving source linetype settings & patterns so dashed bend/engraving lines stay dashed in DXF!).
+  const suffixArg: number | 'all' =
+    selectedSheets.length === 1
+      ? (selectedSheets[0].material && typeof selectedSheets[0].materialSheetIndex === 'number'
+          ? selectedSheets[0].materialSheetIndex
+          : selectedSheets[0].sheetIndex)
+      : 'all';
+  const suffix = nestSheetSuffix(suffixArg);
   const cleanDoc = createBlankDocument(`${sourceDoc.name}_${suffix}`, sourceDoc.settings.units);
+  cleanDoc.settings = {
+    ...cleanDoc.settings,
+    ltscale: sourceDoc.settings.ltscale,
+    ...(sourceDoc.settings.linetypeUnits ? { linetypeUnits: sourceDoc.settings.linetypeUnits } : {}),
+    ...(sourceDoc.settings.linetypePatterns ? { linetypePatterns: { ...sourceDoc.settings.linetypePatterns } } : {}),
+  };
   cleanDoc.blocks = {};
   cleanDoc.layouts = [];
 
@@ -5525,6 +5683,7 @@ export function buildSheetLocalExportDocument(
       if (srcMeta) {
         existing.color = srcMeta.color;
         existing.linetype = srcMeta.linetype;
+        if (srcMeta.linetypeName) existing.linetypeName = srcMeta.linetypeName;
         existing.lineweight = srcMeta.lineweight;
       }
       existing.visible = true;
@@ -5539,6 +5698,7 @@ export function buildSheetLocalExportDocument(
         locked: false,
         frozen: false,
         linetype: srcMeta?.linetype ?? 'CONTINUOUS',
+        ...(srcMeta?.linetypeName ? { linetypeName: srcMeta.linetypeName } : {}),
         lineweight: srcMeta?.lineweight ?? 0.25,
         printable: true,
       };
@@ -6955,16 +7115,234 @@ let nestNow: () => number = Date.now;
 
 export function nestParts2D(
   doc: CadDocument,
-  entityIds: readonly string[],
+  requestedIds: readonly string[],
   options: NestOptions,
 ): NestResult {
+  const stock = options.sheetContour?.sourceEntityIds;
+  const entityIds = nestSourceIds(doc, requestedIds, stock?.length ? new Set(stock) : undefined);
   const outerClock = nestNow;
   nestNow = options.clock ?? Date.now;
   try {
+    if (options.materialGroups && options.materialGroups.length > 0 && !options.sheetContour) {
+      return nestPartsByMaterialGroups(doc, entityIds, options);
+    }
     return nestParts2DOnClock(doc, entityIds, options);
   } finally {
     nestNow = outerClock;
   }
+}
+
+function nestPartsByMaterialGroups(
+  doc: CadDocument,
+  entityIds: readonly string[],
+  options: NestOptions,
+): NestResult {
+  const wallStartMs = Date.now();
+  const mmToDoc = (mm: number) => mm / (UNIT_TO_MM[doc.settings.units] ?? 1);
+  const minSheet = mmToDoc(1);
+  const sheetW = Number.isFinite(options.sheetWidth) ? Math.max(minSheet, options.sheetWidth) : mmToDoc(1250);
+  const sheetH = Number.isFinite(options.sheetHeight) ? Math.max(minSheet, options.sheetHeight) : mmToDoc(2500);
+  const sheetGap = options.sheetGap ?? Math.max(mmToDoc(20), sheetW * 0.08);
+  const rawOrigin = options.origin ?? options.originOffset;
+  const baseOrigin: Point2D = {
+    x: rawOrigin && Number.isFinite(rawOrigin.x) ? rawOrigin.x : 0,
+    y: rawOrigin && Number.isFinite(rawOrigin.y) ? rawOrigin.y : 0,
+  };
+
+  const extraction = extractNestableParts(doc, entityIds, {
+    groupHoles: options.groupHoles ?? true,
+    attachMarkings: options.attachMarkings ?? true,
+    autoChainOpenContours: options.autoChainOpenContours ?? true,
+    chainTolerance: options.chainTolerance,
+    resolveBlocks: options.resolveBlocks ?? true,
+    excludeNonCuttingLayers: options.excludeNonCuttingLayers ?? false,
+    layerChoices: options.layerChoices,
+    undecidedLayers: options.undecidedLayers,
+  });
+
+  const qtyOfPart = (p: ExtractedNestPart): number => {
+    const raw =
+      options.quantities?.[p.id] ??
+      (p.sourceEntityIds.length === 1 ? options.quantities?.[p.sourceEntityIds[0]] : undefined) ??
+      1;
+    return Number.isFinite(raw) ? Math.max(0, Math.min(NEST_MAX_PART_QTY, Math.floor(raw))) : 0;
+  };
+
+  // Partition parts strictly across material groups so no part can ever be nested or counted twice.
+  const assignedPartIds = new Set<string>();
+  const activeGroups: Array<{ name: string; partIdSet: Set<string> }> = [];
+  for (const grp of options.materialGroups ?? []) {
+    const set = new Set<string>();
+    for (const pid of grp.partIds) {
+      if (assignedPartIds.has(pid)) continue;
+      const part = extraction.parts.find((p) => p.id === pid);
+      if (part && qtyOfPart(part) > 0) {
+        assignedPartIds.add(pid);
+        set.add(pid);
+      }
+    }
+    if (set.size > 0) activeGroups.push({ name: grp.name, partIdSet: set });
+  }
+
+  if (activeGroups.length === 0) {
+    return nestParts2DOnClock(doc, entityIds, { ...options, materialGroups: undefined });
+  }
+
+  const sharedRun = createId();
+  const perGroupBudget = Math.max(400, Math.floor((options.timeBudgetMs ?? 4500) / activeGroups.length));
+  let cursorX = baseOrigin.x;
+  let globalSheetIdx = 0;
+  let globalPlaceIdx = 0;
+
+  const allSheets: NestSheetSummary[] = [];
+  const allPlacements: NestedPartPlacement[] = [];
+  const allAdded: CadEntity[] = [];
+  const allFrameIds: string[] = [];
+  const allLabelIds: string[] = [];
+  const allUnplacedIds: string[] = [];
+  const allUnplacedReasons: Record<string, string> = {};
+  let totalUsedArea = 0;
+  let totalLeftOut: NestLeftOut = NO_LEFT_OUT;
+  let anyTimedOut = false;
+  let anyFillCapped = false;
+  let fillStopReason: NestFillStopReason | undefined;
+  let fillAddedTotal = 0;
+  let lastFillLimit: number | undefined;
+  let lastFillBudget: number | undefined;
+  let lastStrategy = '';
+  let effSpacing = 0;
+  let effMargin = 0;
+
+  const layerMap = new Map(doc.layers.map((l) => [l.name.toLowerCase(), l]));
+  const nextLayers = [...doc.layers];
+
+  for (const grp of activeGroups) {
+    const groupQuantities: Record<string, number> = {};
+    for (const p of extraction.parts) {
+      groupQuantities[p.id] = grp.partIdSet.has(p.id) ? qtyOfPart(p) : 0;
+    }
+
+    const sub = nestParts2DOnClock(doc, entityIds, {
+      ...options,
+      materialGroups: undefined,
+      materialLabel: grp.name,
+      quantities: groupQuantities,
+      origin: { x: cursorX, y: baseOrigin.y },
+      timeBudgetMs: perGroupBudget,
+    });
+
+    effSpacing = sub.effectiveSpacing;
+    effMargin = sub.effectiveMargin;
+    lastStrategy = sub.strategyUsed;
+    if (sub.timedOut) anyTimedOut = true;
+    if (sub.fillCapped) {
+      anyFillCapped = true;
+      fillStopReason = sub.fillStopReason;
+    }
+    if (sub.fillAdded) fillAddedTotal += sub.fillAdded;
+    if (sub.fillLimit !== undefined) lastFillLimit = sub.fillLimit;
+    if (sub.fillTimeBudgetMs !== undefined) lastFillBudget = sub.fillTimeBudgetMs;
+
+    for (const l of sub.doc.layers) {
+      if (!layerMap.has(l.name.toLowerCase())) {
+        layerMap.set(l.name.toLowerCase(), l);
+        nextLayers.push(l);
+      }
+    }
+
+    const sheetOffset = globalSheetIdx;
+    const placeOffset = globalPlaceIdx;
+    const localSheetCount = sub.sheets.length;
+
+    for (const sh of sub.sheets) {
+      allSheets.push({
+        ...sh,
+        sheetIndex: sheetOffset + sh.sheetIndex,
+        material: grp.name,
+        materialSheetIndex: sh.sheetIndex,
+        materialSheetCount: localSheetCount,
+      });
+      totalUsedArea += sh.usedArea;
+    }
+
+    for (const pl of sub.placements) {
+      allPlacements.push({
+        ...pl,
+        sheetIndex: sheetOffset + pl.sheetIndex,
+      });
+    }
+
+    for (const ent of sub.addedEntities) {
+      if (ent.nestCopy) {
+        allAdded.push({
+          ...ent,
+          nestCopy: {
+            ...ent.nestCopy,
+            run: sharedRun,
+            material: grp.name,
+            ...(typeof ent.nestCopy.sheet === 'number' ? { sheet: sheetOffset + ent.nestCopy.sheet } : {}),
+            ...(typeof ent.nestCopy.place === 'number' ? { place: placeOffset + ent.nestCopy.place } : {}),
+          },
+        });
+      } else {
+        allAdded.push(ent);
+      }
+    }
+
+    allFrameIds.push(...sub.frameEntityIds);
+    allLabelIds.push(...sub.labelEntityIds);
+    allUnplacedIds.push(...sub.unplacedIds);
+    Object.assign(allUnplacedReasons, sub.unplacedReasons);
+    totalLeftOut = addLeftOut(totalLeftOut, sub.leftOut);
+
+    globalSheetIdx += localSheetCount;
+    globalPlaceIdx += sub.placements.length;
+    if (sub.sheetsUsed > 0) {
+      cursorX += sub.sheetsUsed * (sheetW + sheetGap) + sheetGap * 0.5;
+    }
+  }
+
+  const sheetsUsed = allSheets.length;
+  // Stamp the combined totalLeftOut onto every sheet frame/label of this shared run so inspectNestExport matches dialog leftOut.
+  const allAddedSynced = allAdded.map((ent) =>
+    ent.nestCopy?.role === 'sheet'
+      ? { ...ent, nestCopy: { ...ent.nestCopy, left: totalLeftOut } }
+      : ent,
+  );
+  const totalSheetArea = Math.max(1e-12, sheetsUsed * sheetW * sheetH);
+  const utilizationPct = sheetsUsed === 0 ? 0 : Number(((totalUsedArea / totalSheetArea) * 100).toFixed(2));
+  assertValidNestUtilization(allSheets, utilizationPct);
+  const wastePct = sheetsUsed === 0 ? 0 : Number(Math.max(0, 100 - utilizationPct).toFixed(2));
+
+  return {
+    doc: { ...doc, layers: nextLayers, entities: [...doc.entities, ...allAddedSynced] },
+    sheetsUsed,
+    utilizationPct,
+    wastePct,
+    placedCount: allPlacements.length,
+    unplacedIds: allUnplacedIds,
+    unplacedReasons: allUnplacedReasons,
+    leftOut: totalLeftOut,
+    placements: allPlacements,
+    sheets: allSheets,
+    addedEntities: allAddedSynced,
+    frameEntityIds: allFrameIds,
+    labelEntityIds: allLabelIds,
+    effectiveSheetWidth: sheetW,
+    effectiveSheetHeight: sheetH,
+    effectiveSpacing: effSpacing,
+    effectiveMargin: effMargin,
+    extractedParts: extraction.parts,
+    skippedEntities: extraction.skipped,
+    doubtfulLayers: extraction.doubtfulLayers ?? [],
+    strategyUsed: lastStrategy,
+    timedOut: anyTimedOut,
+    ...(anyFillCapped ? { fillCapped: true, fillStopReason } : {}),
+    ...(fillAddedTotal > 0 ? { fillAdded: fillAddedTotal } : {}),
+    ...(lastFillLimit !== undefined ? { fillLimit: lastFillLimit } : {}),
+    ...(lastFillBudget !== undefined ? { fillTimeBudgetMs: lastFillBudget } : {}),
+    durationMs: Date.now() - wallStartMs,
+  };
 }
 
 function nestParts2DOnClock(
@@ -7473,6 +7851,9 @@ function nestParts2DOnClock(
 
     sheetSummaries.push({
       sheetIndex: sIdx,
+      ...(options.materialLabel
+        ? { material: options.materialLabel, materialSheetIndex: sIdx, materialSheetCount: finalPlan.sheets.length }
+        : {}),
       originX: ox,
       originY: oy,
       width: sheetW,
@@ -7493,7 +7874,7 @@ function nestParts2DOnClock(
       frames.push({
         ...base,
         id: createId(),
-        nestCopy: frameTag,
+        nestCopy: options.materialLabel ? { ...frameTag, material: options.materialLabel } : frameTag,
         layer: 'DEFPOINTS',
         color: '#64748b',
         linetype: 'DASHED',
@@ -7509,10 +7890,17 @@ function nestParts2DOnClock(
     }
 
     if (options.drawSheetLabels) {
-      const textH = Math.max(mmToDoc(8), Math.min(sheetH * 0.035, mmToDoc(32)));
-      const maxChars = Math.max(32, Math.floor((sheetW * 0.96) / Math.max(1e-6, textH * 0.6)));
+      const textH = Math.max(mmToDoc(6), Math.min(sheetH * 0.022, mmToDoc(22)));
+      const maxChars = Math.max(18, Math.floor((sheetW * 0.96) / Math.max(1e-6, textH * 0.92)));
       const titleText = formatNestSheetTitle(
-        { sheetIndex: sIdx, width: sheetW, height: sheetH, placedCount: sh.items.length, utilizationPct: shUtil },
+        {
+          sheetIndex: sIdx,
+          ...(options.materialLabel ? { material: options.materialLabel, materialSheetIndex: sIdx } : {}),
+          width: sheetW,
+          height: sheetH,
+          placedCount: sh.items.length,
+          utilizationPct: shUtil,
+        },
         doc.settings.units,
         dimPrec,
         Boolean(sheetShape),
@@ -7523,7 +7911,7 @@ function nestParts2DOnClock(
       const labelEnt: TextEntity = {
         ...base,
         id: createId(),
-        nestCopy: frameTag,
+        nestCopy: options.materialLabel ? { ...frameTag, material: options.materialLabel } : frameTag,
         layer: 'DEFPOINTS',
         color: '#94a3b8',
         type: 'text',
@@ -7547,6 +7935,7 @@ function nestParts2DOnClock(
         place: placements.length,
         sheet: sIdx,
         partName: effectiveLabel(item.prepared.part),
+        ...(options.materialLabel ? { material: options.materialLabel } : {}),
         // The sheet's corner and size: CNC / CAM Studio zeroes each sheet's file there (cam-plader-nulpunkt-01).
         sheetBox: { x: ox, y: oy, w: sheetW, h: sheetH },
         ...(options.sheetContour?.sourceEntityIds && { remnantIds: options.sheetContour.sourceEntityIds }),

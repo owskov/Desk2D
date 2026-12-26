@@ -92,7 +92,6 @@ export default {
       assert(!await share.count() && await industry.inputValue() === 'unknown', 'Changing purpose kept stale industry');
       await industry.selectOption('metal');
       assert(!await share.isChecked() && await saved() === null, 'Editing answers submitted a choice');
-      await startWith('blank-mm').click();
       await theme.selectOption('light');
       // Danish is fetched on demand (ca97f4d08): the setup keeps German until Danish is loaded, then switches by
       // itself, without Save or a restart, and never shows English or a mix in between.
@@ -172,13 +171,11 @@ export default {
       await page.reload();
       await setup.waitFor();
       await startWith('floorplan').click();
-      await setup.locator('.btn-primary').click();
       await waitRaf(page);
       assert((await getActiveDoc(page)).entities.length > 0, 'Returning setup could not switch from blank to sample');
       await page.reload();
       await setup.waitFor();
       await startWith('blank-in').click();
-      await setup.locator('.btn-primary').click();
       await waitRaf(page);
       assert((await getActiveDoc(page)).entities.length === 0, 'Returning setup could not switch back to blank');
       await cli('AREA','0,0','100,0','','100,50','0,50','');

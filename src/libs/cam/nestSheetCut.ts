@@ -14,6 +14,8 @@ export interface NestCutSheet {
   origin: Point2D | null;
   /** Sheet width and height in drawing units (null when unknown). */
   size: { w: number; h: number } | null;
+  /** Material / thickness layer name when the nest separated sheets by material. */
+  material?: string;
   /** Cut ids on this sheet, in the order given. */
   ids: string[];
 }
@@ -137,6 +139,7 @@ export function splitCutByNestSheet(doc: CadDocument, cutIds: readonly string[])
       sheet,
       origin: box ? { x: box.minX, y: box.minY } : null,
       size: box ? { w: box.maxX - box.minX, h: box.maxY - box.minY } : null,
+      ...(tag.material ? { material: tag.material } : {}),
       ids: g.ids,
     });
   }

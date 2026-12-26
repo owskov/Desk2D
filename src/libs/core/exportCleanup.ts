@@ -6,11 +6,20 @@ import { linkedEntityIds, overkillDocument } from './modifyOps';
 import { mmPerUnit } from './v4SymbolLibrary';
 import { hasCenterPattern } from './partCenters';
 
+/** Only these known, translatable messages may be shown in the preview. */
+export class ExportCleanupError extends Error {
+  constructor(message:
+    | 'Exit the review trace first'
+    | 'Duplicate object identifiers. Run AUDIT before cleaning.'
+    | 'Too many objects for combined cleanup. Run Overkill on smaller selections.'
+    | 'Complex overlaps. Run Overkill on smaller selections first.'
+  ) { super(message); }
+}
+
 /** Plan one immutable revision for both the panel and MCP. Never export as a side effect. */
 export function planExportCleanup(source: CadDocument, join = false) {
-  if (source.activeTraceId || source.activeSpace !== 'model') {
-    throw new Error('Return to Model and close any review trace before cleaning.');
-  }
+  // entities is always model geometry. Sheet objects live separately in layouts[].paperEntities.
+  if (source.activeTraceId) throw new ExportCleanupError('Exit the review trace first');
   // The same links OVERKILL keeps (constraints, associative dimensions and hatches, CAM, array, nesting, FILLET).
   const linked = linkedEntityIds(source);
   const editable = (e: CadEntity) => !linked.has(e.id) && !e.groupId && !e.camKerf && !e.cutListMeta &&
@@ -18,7 +27,7 @@ export function planExportCleanup(source: CadDocument, join = false) {
   const editableEntities = source.entities.filter(editable);
   const safeIds = new Set(editableEntities.map(e => e.id));
   if (new Set(source.entities.map(e => e.id)).size !== source.entities.length) {
-    throw new Error('Duplicate object identifiers. Run AUDIT before cleaning.');
+    throw new ExportCleanupError('Duplicate object identifiers. Run AUDIT before cleaning.');
   }
   // Restrict repairs too. The full audit also repairs numbers on locked and linked entities.
   const audit = planAudit({...source, entities:editableEntities});
@@ -58,7 +67,7 @@ export function planExportCleanup(source: CadDocument, join = false) {
     (e.type === 'line' || e.type === 'circle' || (e.type === 'polyline' && e.closed)));
   // OVERKILL compares each segment against preceding geometry. Keep interactive work bounded.
   if (candidates.length * doc.entities.length > 25_000_000) {
-    throw new Error('Too many objects for combined cleanup. Run Overkill on smaller selections.');
+    throw new ExportCleanupError('Too many objects for combined cleanup. Run Overkill on smaller selections.');
   }
   const buckets = new Map<string, Set<string>>();
   for (const e of candidates) {
@@ -70,7 +79,7 @@ export function planExportCleanup(source: CadDocument, join = false) {
     if (ids.size < 2) continue;
     // A late bridging segment can connect two earlier intervals. Recheck until stable.
     for (let round = 0; ; round++) {
-      if (round === 8) throw new Error('Complex overlaps. Run Overkill on smaller selections first.');
+      if (round === 8) throw new ExportCleanupError('Complex overlaps. Run Overkill on smaller selections first.');
       const pass = overkillDocument(doc, Math.min(tol, 1e-8), ids, true);
       doc = pass.doc;
       counts.duplicates += pass.removedCount;

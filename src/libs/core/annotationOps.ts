@@ -467,7 +467,16 @@ export function buildEditedTextStyle(
 export function upsertDimStyle(doc: CadDocument, style: DimStyle, setCurrent = false): CadDocument {
   const { styles, saved } = upsertStyle(doc.dimStyles ?? [doc.dimStyle], style);
   const isCurrent = doc.dimStyle.name.toLowerCase() === saved.name.toLowerCase();
-  return { ...doc, dimStyles: styles, dimStyle: setCurrent || isCurrent ? saved : doc.dimStyle };
+  const nextCurrent = setCurrent || isCurrent;
+  const prevScale = doc.dimStyle?.scale > 0 && Number.isFinite(doc.dimStyle.scale) ? doc.dimStyle.scale : 1;
+  const nextScale = saved.scale > 0 && Number.isFinite(saved.scale) ? saved.scale : 1;
+  const syncAnnoScale = nextCurrent && Math.abs(nextScale - prevScale) > 1e-9;
+  return {
+    ...doc,
+    dimStyles: styles,
+    dimStyle: nextCurrent ? saved : doc.dimStyle,
+    ...(syncAnnoScale ? { settings: { ...doc.settings, annotativeScale: nextScale } } : {}),
+  };
 }
 
 /** A new current style applies to new dimensions. Keep legacy dimensions on their previous style. */
@@ -521,6 +530,43 @@ function sameDimStyleDefinition(first: DimStyle, second: DimStyle): boolean {
   return [...keys].every((key) => key === 'name' || first[key] === second[key]);
 }
 
+/**
+ * Active annotation scale denominator (the N in 1:N) shared by the Status Bar, Ribbon, CANNOSCALE,
+ * dimensions, and annotative text. Uses `settings.annotativeScale` when explicitly set, otherwise
+ * falls back to the active `dimStyle.scale` so saved drawings and DXF/DWG files with `$DIMSCALE`
+ * always show and use the exact same scale.
+ */
+export function getActiveAnnotationScale(doc: Pick<CadDocument, 'settings' | 'dimStyle'>): number {
+  const anno = doc.settings?.annotativeScale;
+  if (anno !== undefined && Number.isFinite(anno) && anno > 0) return anno;
+  const dimScale = doc.dimStyle?.scale;
+  if (dimScale !== undefined && Number.isFinite(dimScale) && dimScale > 0) return dimScale;
+  return 1;
+}
+
+/**
+ * Switch the active drawing annotation scale (1:N) while keeping `settings.annotativeScale`,
+ * the active `dimStyle.scale` (and its entry in `dimStyles`), and `settings.textHeight` in lockstep.
+ */
+export function applyAnnotationScale(doc: CadDocument, nextScale: number): CadDocument {
+  if (!Number.isFinite(nextScale) || nextScale <= 0 || nextScale > 1e6) return doc;
+  const prevScale = getActiveAnnotationScale(doc);
+  const rawTextH = doc.settings.textHeight;
+  const nextTextHeight =
+    Number.isFinite(rawTextH) && rawTextH > 0 && prevScale > 0 && Math.abs(nextScale - prevScale) > 1e-9
+      ? Math.max(1e-6, Math.min(1e9, Number((rawTextH * (nextScale / prevScale)).toPrecision(6))))
+      : rawTextH;
+  const withSettings: CadDocument = {
+    ...doc,
+    settings: {
+      ...doc.settings,
+      annotativeScale: nextScale,
+      textHeight: nextTextHeight,
+    },
+  };
+  return upsertDimStyle(withSettings, { ...withSettings.dimStyle, scale: nextScale }, true);
+}
+
 export function getAnnotativeScaleFactor(doc: CadDocument, entity: CadEntity): number {
   let annotative = entity.annotative;
   if (annotative === undefined && entity.type === 'dimension') {
@@ -528,7 +574,7 @@ export function getAnnotativeScaleFactor(doc: CadDocument, entity: CadEntity): n
     const style = name ? doc.dimStyles?.find((item) => item.name.toLowerCase() === name) : undefined;
     annotative = (style ?? doc.dimStyle).annotative;
   }
-  const factor = doc.settings.annotativeScale ?? 1;
+  const factor = getActiveAnnotationScale(doc);
   return annotative && Number.isFinite(factor) && factor > 0 ? factor : 1;
 }
 

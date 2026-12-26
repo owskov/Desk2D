@@ -86,6 +86,7 @@ import {
   createId,
   entityBBox,
   entityToPrimitives,
+  getDocumentSceneIndex,
   rotateEntity,
   sampleSplineEntity,
   scaleEntity,
@@ -1779,6 +1780,23 @@ export function cloneEntitySetWithRemap(
   }
 
   return rawCopies.map((e) => {
+    if (e.type === 'mline' && (e.joints?.length || e.openings?.length)) {
+      // Reconnect only within the copy, before MIRROR checks for detached openings.
+      const joints = e.joints?.flatMap(joint => {
+        const host = idMap.get(joint.host);
+        const branch = idMap.get(joint.branch);
+        return host && branch ? [{ ...joint, host, branch }] : [];
+      });
+      const openings = e.openings?.flatMap(opening => {
+        const insertId = idMap.get(opening.insertId);
+        return insertId ? [{ ...opening, id: createId(), insertId }] : [];
+      });
+      return {
+        ...e,
+        joints: joints?.length ? joints : undefined,
+        openings: openings?.length ? openings : undefined,
+      };
+    }
     if (e.type === 'dimension') {
       const remapRef = (ref: typeof e.assocRef1) => {
         if (!ref) return undefined;
@@ -1798,7 +1816,7 @@ export function cloneEntitySetWithRemap(
       const mappedGroups = e.associativeLoopGroups?.map((g) => {
         if (!g) return null;
         const m = g.map((id) => idMap.get(id)).filter((id): id is string => Boolean(id));
-        return m.length > 0 ? m : null;
+        return m.length > 0 && m.length === g.length ? m : null;
       });
       const hasAnyGroup = Boolean(mappedGroups?.some((g) => Boolean(g)));
       return {
@@ -2499,6 +2517,9 @@ export function polylineGeometryKey(e: PolylineEntity, tol: number, exactBulges 
   return `P:1:${f <= r ? f : r}`;
 }
 
+export const OVERKILL_TOLERANCE = 1e-3;
+const OVERKILL_ANGLE_TOLERANCE = 1e-3;
+
 /** Object types OVERKILL compares. Everything else (text, blocks, hatches …) is always kept unchanged. */
 const OVERKILL_TYPES: ReadonlySet<CadEntity['type']> = new Set(['line', 'circle', 'arc', 'point', 'polyline']);
 
@@ -2511,6 +2532,61 @@ export function overkillStyleKey(e: CadEntity): string {
   return JSON.stringify([e.layer, e.color, e.colorAci, e.colorTrueColor, e.linetype, e.lineweight, e.ltscale,
     e.type === 'polyline' ? e.width ?? 0 : 0, e.transparency, e.annotative, e.plotStyleName, e.sectionStyleId,
     e.importedZ]);
+}
+
+/** Exact matches only. OVERKILL can also merge partial lines, which are not duplicate copies. */
+function sameOverkillGeometry(k: CadEntity, e: CadEntity, tol: number): boolean {
+  switch (e.type) {
+    case 'line':
+      return k.type === 'line' && (
+        (eqPt(k.p1, e.p1, tol) && eqPt(k.p2, e.p2, tol)) ||
+        (eqPt(k.p1, e.p2, tol) && eqPt(k.p2, e.p1, tol))
+      );
+    case 'circle':
+      return k.type === 'circle' && eqPt(k.center, e.center, tol) && Math.abs(k.radius - e.radius) <= tol;
+    case 'arc':
+      return k.type === 'arc' &&
+        Boolean(k.clockwise) === Boolean(e.clockwise) &&
+        eqPt(k.center, e.center, tol) &&
+        Math.abs(k.radius - e.radius) <= tol &&
+        Math.abs(normalizeAngle(k.startAngle) - normalizeAngle(e.startAngle)) <= OVERKILL_ANGLE_TOLERANCE &&
+        Math.abs(normalizeAngle(k.endAngle) - normalizeAngle(e.endAngle)) <= OVERKILL_ANGLE_TOLERANCE;
+    case 'point':
+      return k.type === 'point' && eqPt(k.position, e.position, tol);
+    default:
+      return false;
+  }
+}
+
+function overkillPolylineKey(e: PolylineEntity, tol: number): string | null {
+  return e.vertices.length < 2 ? null : overkillStyleKey(e) + polylineGeometryKey(e, tol, true);
+}
+
+/** Query the original drawing only. Associations prevent deletion by OVERKILL, but not a warning. */
+export function countOverlappingCopies(doc: CadDocument, copies: readonly CadEntity[]): number {
+  const tol = OVERKILL_TOLERANCE;
+  let count = 0;
+  let index: ReturnType<typeof getDocumentSceneIndex> | undefined;
+  for (const copy of copies) {
+    if (!OVERKILL_TYPES.has(copy.type) || !isEntityVisible(copy, doc)) continue;
+    const box = entityBBox(copy, doc);
+    if (!isBBoxValid(box)) continue;
+    // Very short arcs can be apart by the angular tolerance times the radius.
+    const pad = copy.type === 'arc' ? 2 * tol + copy.radius * OVERKILL_ANGLE_TOLERANCE : tol;
+    const key = copy.type === 'polyline' ? overkillPolylineKey(copy, tol) : null;
+    let found = false;
+    index ??= getDocumentSceneIndex(doc);
+    index.topBvh.forEachIntersecting(box.minX - pad, box.minY - pad, box.maxX + pad, box.maxY + pad, (i) => {
+      if (found) return;
+      const e = doc.entities[i];
+      if (e.type !== copy.type || e.layer !== copy.layer || !isEntityVisible(e, doc)) return;
+      found = e.type === 'polyline'
+        ? key !== null && key === overkillPolylineKey(e, tol)
+        : sameOverkillGeometry(e, copy, tol) && overkillStyleKey(e) === overkillStyleKey(copy);
+    });
+    if (found) count++;
+  }
+  return count;
 }
 
 /**
@@ -2554,7 +2630,7 @@ function hasOwnAssociation(e: CadEntity): boolean {
  */
 export function overkillDocument(
   doc: CadDocument,
-  tol = 1e-3,
+  tol = OVERKILL_TOLERANCE,
   scopeIds?: ReadonlySet<string>,
   strictOverlap = false,
 ): {
@@ -2594,15 +2670,14 @@ export function overkillDocument(
       kept.push(e);
       continue;
     }
-    const style = overkillStyleKey(e);
 
     // RECTANG creates a closed polyline. Keep the first matching contour in scope.
     if (e.type === 'polyline') {
-      if (e.vertices.length < 2) {
+      const key = overkillPolylineKey(e, tol);
+      if (key === null) {
         kept.push(e);
         continue;
       }
-      const key = style + polylineGeometryKey(e, tol, true);
       if (polylines.has(key)) {
         removedCount++;
         removedEntities.push(e);
@@ -2613,7 +2688,7 @@ export function overkillDocument(
       continue;
     }
 
-    const bucketKey = `${e.type}\u0000${style}`;
+    const bucketKey = `${e.type}\u0000${overkillStyleKey(e)}`;
     let bucket = buckets.get(bucketKey);
     if (!bucket) {
       bucket = [];
@@ -2629,11 +2704,7 @@ export function overkillDocument(
       for (const i of bucket) {
         const k = kept[i];
         if (k.type !== 'line') continue;
-        // Exact duplicate
-        if (
-          (eqPt(k.p1, e.p1, tol) && eqPt(k.p2, e.p2, tol)) ||
-          (eqPt(k.p1, e.p2, tol) && eqPt(k.p2, e.p1, tol))
-        ) {
+        if (sameOverkillGeometry(k, e, tol)) {
           removedCount++;
           removedEntities.push(e);
           merged = true;
@@ -2664,28 +2735,7 @@ export function overkillDocument(
       continue;
     }
 
-    let dup = false;
-    if (e.type === 'circle') {
-      dup = bucket.some((i) => {
-        const k = kept[i];
-        return k.type === 'circle' && eqPt(k.center, e.center, tol) && Math.abs(k.radius - e.radius) <= tol;
-      });
-    } else if (e.type === 'arc') {
-      dup = bucket.some((i) => {
-        const k = kept[i];
-        return k.type === 'arc' &&
-          Boolean(k.clockwise) === Boolean(e.clockwise) &&
-          eqPt(k.center, e.center, tol) &&
-          Math.abs(k.radius - e.radius) <= tol &&
-          Math.abs(normalizeAngle(k.startAngle) - normalizeAngle(e.startAngle)) <= 1e-3 &&
-          Math.abs(normalizeAngle(k.endAngle) - normalizeAngle(e.endAngle)) <= 1e-3;
-      });
-    } else if (e.type === 'point') {
-      dup = bucket.some((i) => {
-        const k = kept[i];
-        return k.type === 'point' && eqPt(k.position, e.position, tol);
-      });
-    }
+    const dup = bucket.some((i) => sameOverkillGeometry(kept[i], e, tol));
     if (dup) {
       removedCount++;
       removedEntities.push(e);

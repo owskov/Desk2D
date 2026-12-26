@@ -1,7 +1,7 @@
 import type { CadDocument, CadEntity, DimensionEntity, ParametricConstraint, RegionCurveSpan, RegionEntity } from '../core/types';
 import { isEntityLocked } from '../core/colors';
 import { LOST_DIMENSION_VALUE, withLostDimensionValue } from '../core/dimensionLostValue';
-import { exactFillLoopTags, exactTagFromEntity, extractClosedLoop, extractLooseClosedLoops, getTracedLoopSourceIds } from '../core/entityOps';
+import { exactFillLoopTags, exactTagFromEntity, extractClosedLoop, extractLooseClosedLoops } from '../core/entityOps';
 import {
   type CompiledRegionSnap,
   findRegionCorner,
@@ -934,20 +934,22 @@ export function syncAssociativeHatches(
       const group = entity.associativeLoopGroups?.[i] ?? null;
       if (!group || group.length === 0 || i >= loops.length) continue;
       const sources: CadEntity[] = [];
-      let allPresent = true;
       let allUnmoved = true;
       for (let gi = 0; gi < group.length; gi++) {
         const sid = group[gi];
         const src = get(sid);
-        if (!src) {
-          allPresent = false;
-          allUnmoved = false;
-        } else {
-          sources.push(src);
-          if (!unmoved(before(sid), src)) allUnmoved = false;
-        }
+        if (!src) break;
+        sources.push(src);
+        if (!unmoved(before(sid), src)) allUnmoved = false;
       }
-      if (prev && allPresent && allUnmoved) {
+      // An incomplete chain cannot define a replacement outline, even if a subset closes.
+      // Keep the last shape and its exact area, just as for a missing outer boundary.
+      if (sources.length !== group.length) {
+        nextGroups![i] = null;
+        changed = true;
+        continue;
+      }
+      if (prev && allUnmoved) {
         if (edited) return detachAll();
         continue;
       }
@@ -958,21 +960,15 @@ export function syncAssociativeHatches(
         const previous = loops[i];
         const samePts = previous?.length === loop.length && previous.every((p, j) => eqPt(p, loop[j], 0));
         if (!samePts) {
-          if (edited && allPresent && allUnmoved) return detachAll();
           loops[i] = loop;
           changed = true;
         }
-        if (!allPresent && nextGroups) {
-          const surviving = getTracedLoopSourceIds(loop) ?? sources.map((s) => s.id);
-          nextGroups[i] = surviving.length > 0 ? surviving : null;
-          changed = true;
-        }
       } else if (isInteriorHoleLoop(original, i)) {
-        // Composite island boundary was opened or a piece was deleted: remove the broken hole so the fill follows.
+        // All pieces remain but were reshaped or moved apart.
         removedIndices.add(i);
         changed = true;
       } else if (nextGroups) {
-        // Outer composite boundary opened or lost a piece: keep the fill shape and detach that link.
+        // Outer composite boundary opened: keep the fill shape and detach that link.
         nextGroups[i] = null;
         changed = true;
       }

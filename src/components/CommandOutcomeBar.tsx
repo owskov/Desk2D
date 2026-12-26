@@ -41,6 +41,8 @@ export interface CommandOutcomeBanner {
   details?: readonly string[];
   /** Optional extra action button (e.g. "Run on whole drawing"). */
   extraAction?: CommandOutcomeAction;
+  /** A still-visible dimension layer notice is refreshed when the next dimension is placed. */
+  dimLayerNotice?: boolean;
   /** Persistent warnings stay visible until dismissed; normal results auto-hide after 8 s. */
   persistent?: boolean;
 }

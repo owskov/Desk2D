@@ -1,4 +1,4 @@
-import { planExportCleanup } from '@core/exportCleanup';
+import { ExportCleanupError, planExportCleanup } from '@core/exportCleanup';
 /**
  * Dialogs for the `compare_data_qa` preview group: DWG Compare, Count, BOM / parts list (DATAEXTRACTION),
  * Review Trace and the pre-export drawing check (PREEXPORTAUDIT).
@@ -858,11 +858,28 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
   const { tr } = useUiI18n();
   const [cleaning, setCleaning] = useState(false);
   const [join, setJoin] = useState(false);
+  const cancelPreview = () => { setCleaning(false); setJoin(false); };
+  useEffect(() => {
+    if (!cleaning) return;
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      if (document.querySelector('[aria-modal="true"]') && modeless) return;
+      e.preventDefault();
+      e.stopPropagation();
+      cancelPreview();
+    };
+    window.addEventListener('keydown', escape, true);
+    return () => window.removeEventListener('keydown', escape, true);
+  }, [cleaning, modeless]);
+  // A trace stays active throughout preview. Only an explicit confirmation may leave it.
+  const base = useMemo(() => doc.activeTraceId ? { ...doc, activeTraceId: null } : doc, [doc]);
   const cleanup = useMemo(() => {
     if (!cleaning) return null;
-    try { return planExportCleanup(doc, join); }
-    catch (err) { return {error: (err as Error).message}; }
-  }, [cleaning, doc, join]);
+    try { return planExportCleanup(base, join); }
+    catch (err) {
+      return {error: err instanceof ExportCleanupError ? err.message : 'Cleanup failed. Run AUDIT and try again.'};
+    }
+  }, [cleaning, base, join]);
   const proposal = cleanup && 'doc' in cleanup ? cleanup : null;
   useEffect(() => {
     if (!proposal || !onUxOverlayChange) return;
@@ -871,12 +888,13 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
   }, [proposal, onUxOverlayChange]);
   const applyCleanup = () => {
     if (!proposal?.changed) return;
-    onCommitDoc(live => live === doc && !live.activeTraceId ? proposal.doc : live, true, {
+    // Queue the normal view-only trace exit before the undoable edit. Both require the exact preview revision.
+    if (doc.activeTraceId) onCommitDoc(live => live === doc ? base : live, false);
+    onCommitDoc(live => live === base && !live.activeTraceId ? proposal.doc : live, true, {
       undoLabel: 'Clean & prepare',
       onOutcome: applied => {
         if (!applied) { onLog(['Drawing changed. Check the cleanup preview again.']); return; }
-        setCleaning(false);
-        setJoin(false);
+        cancelPreview();
         onSelectIds(new Set());
         const summary = trFmt("Cleaned {v0} → {v1} objects. {v2} checks need review.", { v0: proposal.before, v1: proposal.after, v2: proposal.remaining.length }, uiLang);
         onLog([`PREEXPORTAUDIT: ${summary} Ctrl+Z to undo.`]);
@@ -903,7 +921,7 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
   const [stepIdx, setStepIdx] = useState(0);
   const traceActive = Boolean(doc.activeTraceId);
   // One plan for both the confirmation text and the repair: exactly the listed objects are deleted.
-  const audit = useMemo(() => (confirmAudit ? planAudit(doc) : null), [confirmAudit, doc]);
+  const audit = useMemo(() => (confirmAudit ? planAudit(doc, uiLang) : null), [confirmAudit, doc, uiLang]);
   const confirmRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => { if (confirmAudit) confirmRef.current?.scrollIntoView({ block: 'nearest' }); }, [confirmAudit]);
   useEffect(() => () => onUxOverlayChange?.(null), [onUxOverlayChange]);
@@ -997,7 +1015,7 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
   };
 
   const traceMessage = 'A review trace is active. Exit it first to change the drawing.';
-  const commitFix = (action: PreflightFix, explanation: string, plan?: AuditPlan, category?: PreflightCategory) => {
+  const commitFix = (action: PreflightFix, category?: PreflightCategory, plan?: AuditPlan) => {
     const affectedIds = category?.entityIds ?? [];
     const removedBefore = affectedIds.length > 0 ? doc.entities.filter((e) => affectedIds.includes(e.id)) : [];
     let result: ReturnType<typeof applyPreflightFix> | undefined;
@@ -1012,19 +1030,22 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
       undoLabel: `Pre-Export: ${category?.title ?? action}`,
       onOutcome: (applied) => {
         if (applied && result) {
-          onLog([`PREEXPORTAUDIT: ${result.log} (Ctrl+Z to undo)`]);
+          const summary = !uiLang || uiLang === 'en' ? result.log
+            : `${category ? shown(category).title : tr('Drawing errors')} · ${trFmt('Changes made: {count}.', { count: result.changed }, uiLang)}`;
+          onLog([`PREEXPORTAUDIT: ${summary} Ctrl+Z to undo.`]);
           onUxOverlayChange?.(null);
           onPublishOutcome?.({
             cmd: 'PREEXPORT',
-            summary: result.log,
+            summary,
             tone: 'success',
             removedEntities: action === 'deleteZeroLength' || action === 'deleteStackedCopies' || action === 'audit' ? removedBefore : undefined,
             changedIds: action === 'flattenZ' ? affectedIds : undefined,
           });
         } else if (blockedReason) {
-          onLog([`PREEXPORTAUDIT: ${blockedReason}`]);
+          onLog([blockedReason === traceMessage ? `PREEXPORTAUDIT: ${traceMessage}` : 'Drawing changed. Check the cleanup preview again.']);
         } else if (result?.changed === 0) {
-          onLog([`PREEXPORTAUDIT: Nothing changed. ${explanation}`]);
+          const explanation = category ? shown(category).explanation : '';
+          onLog([`PREEXPORTAUDIT: ${!uiLang || uiLang === 'en' ? 'Nothing changed.' : tr('Nothing to change.')} ${explanation}`]);
         }
       },
     });
@@ -1037,7 +1058,7 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
     }
     setCleaning(false);
     if (c.fix === 'audit') { setConfirmAudit(true); return; }
-    commitFix(c.fix, c.explanation, undefined, c);
+    commitFix(c.fix, c);
   };
 
   return (
@@ -1091,11 +1112,12 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
             </span>
           </div>
         )}
-        {!traceActive && !confirmAudit && <div className="export-cleanup">
+        {!confirmAudit && <div className="export-cleanup">
           {!cleaning && <button className="mini-btn accent" onClick={() => setCleaning(true)}>{tr("Clean & prepare…")}</button>}
           {cleanup && <>
             <strong>{tr("Cleanup preview")}</strong>
-            {'error' in cleanup ? <p role="alert">{cleanup.error}</p> : <>
+            {'error' in cleanup ? <p role="alert">{tr(cleanup.error)}</p> : <>
+              {(traceActive || doc.activeSpace !== 'model') && <p>{tr('Cleanup affects only the model. Sheets and review comments stay unchanged.')}</p>}
               <div role="status">{tr("Objects")} {cleanup.before} → {cleanup.after}
                 <ul>
                   <li>{cleanup.counts.repaired} {tr("repairs")}</li>
@@ -1107,15 +1129,15 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
                 </ul>
               </div>
               <label><input type="checkbox" checked={join} onChange={e => setJoin(e.target.checked)}/> {tr("Join matching lines on the same layer (0.001 mm)")}</label>
-              {cleanup.skipped.map(note => <div key={note}>{note}</div>)}
+              {cleanup.skipped.map(note => <div key={note}>{tr(note)}</div>)}
               <div>{cleanup.remaining.length ? (tr("Still to review: ")) + cleanup.remaining.map(c => tr(c.title, 'preflightRemaining') + ' (' + c.count + ')').join(', ') : (tr("No remaining pre-export findings."))}</div>
-              {cleanup.changed ? <button className="mini-btn accent" onClick={applyCleanup}>{tr("Apply cleanup")}</button> : <span>{tr("Nothing to change.")}</span>}
+              {cleanup.changed ? <button className="mini-btn accent" onClick={applyCleanup}>{traceActive ? tr('Exit trace and apply cleanup') : tr("Apply cleanup")}</button> : <span>{tr("Nothing to change.")}</span>}
             </>}
-            <button className="mini-btn" onClick={() => {setCleaning(false); setJoin(false);}}>{tr("Cancel preview")}</button>
+            <button className="mini-btn" onClick={cancelPreview}>{tr("Cancel preview")}</button>
           </>}
-          {!problems.some(c => c.key !== 'hidden') && !proposal?.changed && !(cleanup && 'error' in cleanup) && onRunHostAction && <button className="mini-btn" onClick={() => onRunHostAction('dxf')}>{tr("Export DXF")}</button>}
+          {!traceActive && !problems.some(c => c.key !== 'hidden') && !proposal?.changed && !(cleanup && 'error' in cleanup) && onRunHostAction && <button className="mini-btn" onClick={() => onRunHostAction('dxf')}>{tr("Export DXF")}</button>}
         </div>}
-        {traceActive && (
+        {traceActive && !cleaning && (
           <p className="warning-box" data-testid="preflight-trace-active">
             {tr("A review trace is active. The fix buttons change the drawing itself — exit the trace first (blue banner on the canvas).")}
           </p>
@@ -1175,7 +1197,7 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
                 className="btn-primary"
                 disabled={audit.repairs.length + audit.deletions.length === 0}
                 onClick={() => {
-                  commitFix('audit', 'Review the remaining locked objects in the repair list.', audit, cats.find((x) => x.key === 'database'));
+                  commitFix('audit', cats.find((x) => x.key === 'database'), audit);
                   setConfirmAudit(false);
                 }}
               >

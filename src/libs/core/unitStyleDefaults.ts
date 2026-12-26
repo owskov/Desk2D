@@ -26,6 +26,30 @@ import {
   defaultCameraZoomForUnits,
 } from './types';
 
+/**
+ * When the first object in a blank mm drawing is a wall, size upcoming dimensions
+ * for the same A3 scale as the floor plan template. Keep fractional millimetres,
+ * but omit padding on whole numbers. Never restyle an existing drawing.
+ */
+export function withFirstWallDimensions(doc: CadDocument): CadDocument {
+  if (doc.activeSpace !== 'model' || doc.settings.units !== 'mm' || !isDrawingEmpty(doc)) return doc;
+  const sheet = doc.layouts[0];
+  if (!sheet || sheet.paperSize !== 'A3' || !isPristineDefaultLayout(sheet)) return doc;
+  const standard = createDefaultDimStyle('mm');
+  const unchanged = (style: DimStyle) =>
+    Object.keys(style).length === Object.keys(standard).length &&
+    (Object.keys(standard) as (keyof DimStyle)[]).every(key => style[key] === standard[key]);
+  if (!unchanged(doc.dimStyle) || !doc.dimStyles?.some(unchanged)) return doc;
+
+  const dimStyle = { ...standard, scale: 50, zeroSuppression: 8 };
+  return {
+    ...doc,
+    dimStyle,
+    dimStyles: doc.dimStyles.map(style => style.name === standard.name ? dimStyle : style),
+    layouts: [{ ...sheet, scale: dimStyle.scale }, ...doc.layouts.slice(1)],
+  };
+}
+
 const BUILTIN_UNIT_DIM_STYLE_NAMES = new Set(['ISO-25', 'ISO-CM', 'ISO-M', 'ANSI-IN', 'ANSI-FT']);
 
 /** True when the drawing contains at least one dimension entity in model space or any layout sheet. */

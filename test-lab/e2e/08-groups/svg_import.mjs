@@ -241,6 +241,59 @@ export default {
         return `opened at ${ext.width.toFixed(3)} mm as one closed contour`;
       });
 
+      await recordStep('SVG relative lengths', 'Open a transformed symbol', 'Compare both endpoints to native SVG bounds', async () => {
+        const source = `<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100">
+          <defs><symbol id="segment" viewBox="0 0 100 50">
+            <line x1="25%" x2="1in" y1="10%" y2="80%" stroke="black"/>
+          </symbol></defs>
+          <g transform="translate(7 3) scale(1.25)">
+            <use href="#segment" x="10%" y="5%" width="50%" height="50%"/>
+          </g>
+        </svg>`;
+        const ref = await page.evaluate((xml) => {
+          const svg = document.importNode(new DOMParser().parseFromString(xml, 'image/svg+xml').documentElement, true);
+          svg.style.position = 'absolute';
+          svg.style.visibility = 'hidden';
+          document.body.appendChild(svg);
+          try {
+            const { x, y, width, height } = svg.getBBox();
+            return [x, 100 - y, x + width, 100 - y - height];
+          } finally {
+            svg.remove();
+          }
+        }, source);
+        const file = path.join(tmp, 'Relative coordinates.svg');
+        fs.writeFileSync(file, source);
+        await page.setInputFiles('[data-testid="file-open-input"]', file);
+        await dialog.waitFor({ state: 'visible', timeout: 5000 });
+        await page.keyboard.press('Enter');
+        await dialog.waitFor({ state: 'hidden', timeout: 5000 });
+        await waitRaf(page);
+        const entities = (await doc()).entities;
+        assert(entities.length === 1 && entities[0].type === 'line', 'Expected one transformed line');
+        const { p1, p2 } = entities[0];
+        const actual = [p1.x, p1.y, p2.x, p2.y];
+        assert(ref[2] > ref[0] && ref[1] > ref[3] && actual.every((v, i) => Math.abs(v - ref[i]) < 0.001),
+          `SVG endpoints ${actual} differ from native getBBox ${ref}`);
+        return `Native getBBox ${ref}, imported ${actual} mm`;
+      });
+
+      await recordStep('Unreadable SVG lengths', 'Insert > SVG Import', 'Count skipped objects even if none can be placed', async () => {
+        const file = path.join(tmp, 'Unreadable lengths.svg');
+        const bad = '<line x2="unknown"/><circle r="calc(5% + 2px)"/>';
+        fs.writeFileSync(file, `<svg viewBox="0 0 20 10">${bad}</svg>`);
+        await startSvgImport(file);
+        assert((await dialog.innerText()).includes('Objects with unreadable lengths: 2'), 'Missing count for empty import');
+        await page.getByTestId('svg-import-cancel').click();
+        fs.writeFileSync(file, `<svg viewBox="0 0 20 10">${bad}<line x2="50%" stroke="black"/></svg>`);
+        await startSvgImport(file);
+        await page.keyboard.press('Enter');
+        await notice.waitFor({ state: 'visible', timeout: 5000 });
+        assert((await notice.innerText()).includes('Objects with unreadable lengths: 2'), 'Missing count in SVG notice');
+        await closeNotice();
+        return 'Both messages counted two unreadable lengths';
+      });
+
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`);
     } finally {
