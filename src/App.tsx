@@ -14629,7 +14629,11 @@ export const App: React.FC = () => {
         onUpdateSettings={(patch, opts) => {
           updateSettings(patch, opts);
           if (patch.units && patch.units !== doc.settings.units) {
-            appendLogs([`${trUi("Units", uiLang)} ${doc.settings.units} → ${patch.units}. ${trUi("Changing units does not scale geometry.", uiLang)}`]);
+            appendLogs([opts?.convertDrawing
+              ? historyLine('UNITSWITCH: Converted drawing to "{unit}" (scale factor {factor}).', {
+                  unit: patch.units, factor: symbolUnitScale(doc.settings.units, patch.units).toFixed(5),
+                })
+              : `${trUi("Units", uiLang)} ${doc.settings.units} → ${patch.units}. ${trUi("Coordinates stay unchanged unless you convert the whole drawing.", uiLang)}`]);
           }
         }}
         onUpdateDimStyle={updateDimStyle}

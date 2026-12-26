@@ -50,6 +50,27 @@ export default {
 
         const adaptBtn = page.getByTestId('file-notice-adapt-unit-sizes');
         await adaptBtn.waitFor({ state: 'visible', timeout: 4000 });
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        assert((await getActiveDoc(page)).settings.units === 'mm' && !(await adaptBtn.isVisible()), 'Undo must dismiss the old unit offer');
+
+        await submitCli(page, 'UNITS');
+        await page.getByTestId('settings-units-select').selectOption('in');
+        await page.getByTestId('settings-convert-drawing').check();
+        await page.locator('.modal-card .btn-primary').click();
+        await page.locator('.modal-card').waitFor({ state: 'hidden' });
+        doc = await getActiveDoc(page);
+        const dim = doc.entities.find(e => e.type === 'dimension');
+        assert(doc.settings.units === 'in' && Math.abs(dim.p2.x * 25.4 - 90) < 1e-6 &&
+          Math.abs(doc.dimStyle.textHeight * 25.4 - 2.5) < 1e-6, 'Conversion scales coordinates and style together');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        assert((await getActiveDoc(page)).settings.units === 'mm', 'One Undo must reverse conversion');
+
+        await submitCli(page, 'UNITS');
+        await page.getByTestId('settings-units-select').selectOption('m');
+        await page.locator('.modal-card .btn-primary').click();
+        await adaptBtn.waitFor({ state: 'visible', timeout: 4000 });
         await adaptBtn.click();
         await waitRaf(page);
         doc = await getActiveDoc(page);
