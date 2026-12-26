@@ -75,9 +75,9 @@ function checkPlate([outline, dim, fill]: CadEntity[]) {
   expect.soft((fill as HatchEntity).associativeIds).toEqual([outline.id]);
 }
 
-function commandCopy(doc: ReturnType<typeof assembly>, action: string) {
+function commandCopy(doc: ReturnType<typeof assembly>, action: string, ids = doc.entities.map(e => e.id)) {
   const cmd = action === 'move' ? 'COPY' : action === 'mirror' ? 'MIRROR' : action === 'scale' ? 'SCALE' : 'ROTATE';
-  const start = startCommand(cmd, doc, new Set(doc.entities.map(e => e.id))).nextState!;
+  const start = startCommand(cmd, doc, new Set(ids)).nextState!;
   const first = handleCommandPoint(start, { x: 0, y: 0 }, doc, 2).nextState!;
   if (cmd === 'COPY') return handleCommandPoint(first, { x: 100, y: 20 }, doc, 2).docPatch!(doc);
   if (cmd === 'MIRROR') {
@@ -138,7 +138,7 @@ it('drops external links, including targets omitted by a layer lock', async () =
     createdIds: [fill.id, dim.id, wall.id, wire.id, a.id] });
   expect.soft((dim as DimensionEntity).assocRef1).toBeUndefined();
   expect.soft((fill as HatchEntity).associativeIds).toBeUndefined();
-  const reference = commandCopy(doc, 'move').entities[doc.entities.length + 3];
+  const reference = commandCopy(doc, 'move', ['wall']).entities.at(-1)!;
   expect(wall.type === 'mline' && wall.openings).toEqual(reference.type === 'mline' && reference.openings);
   expect(mgr.getDocument().wireNets).toEqual(doc.wireNets);
 });
