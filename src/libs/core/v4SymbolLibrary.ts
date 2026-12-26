@@ -76,6 +76,14 @@ export function symbolUnitScale(nativeUnit: CadUnit | undefined, docUnit: CadUni
   return Number.isFinite(f) && f > 0 ? Number(f.toPrecision(10)) : 1;
 }
 
+/**
+ * The scale INSERT proposes for a block in a drawing with `docUnit` (indsaet-tommer-rest-01): the unit scale of a
+ * block drawn in its own unit (a standard part or symbol in mm), else 1 as before.
+ */
+export function blockInsertScale(block: Pick<BlockDefinition, 'units'> | undefined, docUnit: CadUnit): number {
+  return block?.units && block.units !== docUnit ? symbolUnitScale(block.units, docUnit) : 1;
+}
+
 const SIZE_IN_NAME_RE = /\s*\(((?:Ø)?\d+(?:[.,]\d+)?(?:\s*[×x/]\s*(?:Ø)?\d+(?:[.,]\d+)?)*)\)\s*/;
 
 /** Split "Single Swing Door (90)" into a clean display name and its nominal size token ("90"). */

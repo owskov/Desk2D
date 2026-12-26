@@ -4343,8 +4343,9 @@ export const App: React.FC = () => {
           .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
         return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`).join(',')}}`;
       };
+      // The unit is compared on its own below: a definition saved before blocks kept their unit still matches.
       const blockSignature = (def: BlockDefinition) => {
-        const { name: _name, entities, ...meta } = def;
+        const { name: _name, entities, units: _units, ...meta } = def;
         return stableStringify({
           ...meta,
           description: def.description ?? '',
@@ -4361,7 +4362,7 @@ export const App: React.FC = () => {
       };
       const targetSig = blockSignature(block);
       const isMatchingDef = (existing: BlockDefinition | undefined) =>
-        Boolean(existing && blockSignature(existing) === targetSig);
+        Boolean(existing && (existing.units === undefined || existing.units === block.units) && blockSignature(existing) === targetSig);
       let blockKey = block.name;
       if (doc.blocks[blockKey] && !isMatchingDef(doc.blocks[blockKey])) {
         let n = 2;
@@ -7886,7 +7887,7 @@ export const App: React.FC = () => {
     // Objects from a drawing with other units keep their real size (kopi-enheder-01). Same units: untouched.
     const unitPlan = planPasteUnits(copied.units, doc.settings, currentTab.tabId);
     // "Wall" from the other drawing uses this drawing's "WALL", as a name spelled the same does (lag-navne-store-smaa-02).
-    const fittedNames = fitIncomingTableNames(doc, scalePayloadForUnits(copied, unitPlan.factor));
+    const fittedNames = fitIncomingTableNames(doc, scalePayloadForUnits(copied, unitPlan.factor, doc));
     const clipboard = fittedNames.incoming;
     const nameParts = pasteNameCaseParts(fittedNames.fromHost, fittedNames.changes);
     const namesLine = nameParts.length ? historyLine('PASTE: {list}.', { list: historyJoin(nameParts, '; ') }) : null;
@@ -8076,7 +8077,7 @@ export const App: React.FC = () => {
     const doneMessage = externalPasteDoneMessage(kind, pasted.length, uiLang, unitsDiffer);
     showPasteNotice(replacedLine ? `${doneMessage}\n${commandHistoryLine(replacedLine, uiLang)}` : doneMessage, replacedLine, false);
     // The objects keep the other program's coordinates, so show where they landed.
-    const pastedBlocks = unitPlan.kind === 'scaled' ? scalePayloadForUnits(payload, unitPlan.factor).blocks : payload.blocks;
+    const pastedBlocks = unitPlan.kind === 'scaled' ? scalePayloadForUnits(payload, unitPlan.factor, doc).blocks : payload.blocks;
     const win = boundsOfEntities({ ...doc, blocks: { ...pastedBlocks, ...doc.blocks }, entities: pasted }, pasted.map((e) => e.id));
     if (win) {
       const fit = fitWindowInCurrentCanvas(boundsToPaddedWindow({ minX: win[0].x, minY: win[0].y, maxX: win[1].x, maxY: win[1].y }, 20));
@@ -8137,7 +8138,7 @@ export const App: React.FC = () => {
     }
     // The ghost, base point and unit note use the objects as they will be pasted: in this drawing's units.
     const unitPlan = planPasteUnits(own.units, doc.settings, currentTab.tabId);
-    const scaled = scalePayloadForUnits(own, unitPlan.factor);
+    const scaled = scalePayloadForUnits(own, unitPlan.factor, doc);
     // A paste that would be refused (a field already back in the block, a circular block, new blocks in Trace) says so
     // now, before the user places anything.
     const check = pasteCheck(fitIncomingTableNames(doc, scaled).incoming);

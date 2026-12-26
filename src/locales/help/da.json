@@ -462,7 +462,7 @@
         "symbol"
       ],
       "steps": [
-        "Markér objekter og kør BLOCK (B) for at gemme en genanvendelig blokdefinition med basispunkt, og placér derefter kopier med INSERT (I).",
+        "Markér objekter og kør BLOCK (B) for at gemme en genanvendelig blokdefinition med basispunkt, og placér derefter kopier med INSERT (I). En standarddel eller et symbol tegnet i mm foreslås i den skala, der giver den rigtige størrelse i en tegning i tommer, cm eller m; en skala, du selv skriver, bruges som skrevet.",
         "Indsæt › Blok-editor (BEDIT) › Redigér geometri på tegningen åbner blokken. Du kan tegne, slette eller flytte et feltmærke direkte på tegningen. Gem blok (BSAVE) opdaterer alle kopier. Tilføj greb (DYNBLOCKEDITOR) tilføjer stræk-, vend- eller rotér-greb. Klik på blokken, hvor grebet skal sidde. Forhåndsvisningen viser hvad der flyttes.",
         "Indsæt › Tilføj felt (ATTDEF) placerer et delt felt på blokken med dens teksthøjde. Uden en blok placeres feltet på tegningen og viser sit navn; markér det sammen med tegningen og brug BLOCK, så bliver det et felt i blokken. INSERT spørger om værdierne, før du placerer kopien, og i en lille boks ved hver ny kopi (Enter beholder de sidste værdier). Redigér værdier (ATTEDIT) eller Egenskaber ændrer værdien på én kopi og tilføjer automatisk en manglende værdi. Synk. felter (ATTSYNC) forhåndsviser hvilke kopier der får eller mister felter, før du anvender opdateringen.",
         "WBlock gemmer en blok (med felter og greb), valgte objekter eller hele tegningen som en .DWG-fil (R2000-format, åbner i andre CAD-programmer); uden markering spørger den hvad der skal gemmes, basispunktet og filnavnet.",

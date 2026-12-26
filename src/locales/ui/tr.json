@@ -10994,5 +10994,7 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} blok doğrudan kesilemez — parçalayın (EXPLODE) veya ayrı konturları seçin.",
   "1 marking object on layer {v1} is left out": "{v1} katmanındaki 1 işaretleme nesnesi hariç tutuldu",
   "{v0} marking objects on layer {v1} are left out": "{v1} katmanındaki {v0} işaretleme nesnesi hariç tutuldu",
-  "{v0} (select only marking to cut it).": "{v0} (kesmek için yalnızca işaretlemeyi seçin)."
+  "{v0} (select only marking to cut it).": "{v0} (kesmek için yalnızca işaretlemeyi seçin).",
+  "Drawn in {unit}: scale {scale} gives its real size in this drawing.": "{unit} cinsinden çizilmiş: {scale} ölçeği bu çizimde gerçek boyutunu verir.",
+  "This block does not say which unit it is drawn in. Check its size: a standard part drawn in mm needs scale {scale} here.": "Bu blok hangi birimle çizildiğini belirtmiyor. Boyutunu kontrol edin: mm ile çizilmiş bir standart parça burada {scale} ölçeği gerektirir."
 }

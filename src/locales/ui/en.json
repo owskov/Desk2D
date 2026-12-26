@@ -10927,5 +10927,7 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.",
   "1 marking object on layer {v1} is left out": "1 marking object on layer {v1} is left out",
   "{v0} marking objects on layer {v1} are left out": "{v0} marking objects on layer {v1} are left out",
-  "{v0} (select only marking to cut it).": "{v0} (select only marking to cut it)."
+  "{v0} (select only marking to cut it).": "{v0} (select only marking to cut it).",
+  "Drawn in {unit}: scale {scale} gives its real size in this drawing.": "Drawn in {unit}: scale {scale} gives its real size in this drawing.",
+  "This block does not say which unit it is drawn in. Check its size: a standard part drawn in mm needs scale {scale} here.": "This block does not say which unit it is drawn in. Check its size: a standard part drawn in mm needs scale {scale} here."
 }

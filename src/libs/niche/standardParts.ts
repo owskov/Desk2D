@@ -466,7 +466,16 @@ export function buildStandardPartBlock(params: StandardPartParams): BlockDefinit
     entities: ents,
     description,
     ...(attDefs.length > 0 ? { attDefs } : {}),
+    // ISO/DIN parts are drawn in mm in every drawing: INSERT and Paste read this to give them their real size.
+    units: 'mm',
   };
+}
+
+const STANDARD_PART_NAME_RE = /^(ISO4017|ISO4032|ISO7089|ISO4762|DIN867_GEAR)_/;
+
+/** A block STDPART or GEAR made (its name), for example in a drawing saved before blocks kept their unit. */
+export function isStandardPartBlockName(name: string): boolean {
+  return STANDARD_PART_NAME_RE.test(name);
 }
 
 /**
@@ -490,12 +499,20 @@ export function insertStandardPartInDocument(
       candidate &&
         candidate.description === block.description &&
         candidate.entities.length === block.entities.length &&
+        (candidate.units === undefined || candidate.units === block.units) &&
         sameBlockSize(candidate, block),
     );
+  // A reused definition from before blocks kept their unit, of exactly the size made here, is in mm: say so.
+  const knowUnit = (name: string) => {
+    const def = nextBlocks[name];
+    if (def && def.units === undefined) nextBlocks = { ...nextBlocks, [name]: { ...def, units: block.units } };
+  };
   const existing = doc.blocks[resolvedName];
   if (!existing) {
     nextBlocks = { ...doc.blocks, [resolvedName]: block };
-  } else if (!matchesBlock(existing)) {
+  } else if (matchesBlock(existing)) {
+    knowUnit(resolvedName);
+  } else {
     // Disambiguate instead of silently mutating existing inserts — and reuse an already-disambiguated identical block!
     let suffix = 2;
     while (doc.blocks[`${block.name}_${suffix}`] && !matchesBlock(doc.blocks[`${block.name}_${suffix}`])) {
@@ -504,6 +521,8 @@ export function insertStandardPartInDocument(
     resolvedName = `${block.name}_${suffix}`;
     if (!doc.blocks[resolvedName]) {
       nextBlocks = { ...doc.blocks, [resolvedName]: { ...block, name: resolvedName } };
+    } else {
+      knowUnit(resolvedName);
     }
   }
 

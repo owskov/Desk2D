@@ -10927,5 +10927,7 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} blokker kan ikke skjæres direkte — spreng dem (EXPLODE) eller velg løse konturer.",
   "1 marking object on layer {v1} is left out": "1 merkeobjekt på lag {v1} er utelatt",
   "{v0} marking objects on layer {v1} are left out": "{v0} merkeobjekter på lag {v1} er utelatt",
-  "{v0} (select only marking to cut it).": "{v0} (velg kun merking for å skjære den)."
+  "{v0} (select only marking to cut it).": "{v0} (velg kun merking for å skjære den).",
+  "Drawn in {unit}: scale {scale} gives its real size in this drawing.": "Tegnet i {unit}: skala {scale} gir riktig størrelse i denne tegningen.",
+  "This block does not say which unit it is drawn in. Check its size: a standard part drawn in mm needs scale {scale} here.": "Blokken sier ikke hvilken enhet den er tegnet i. Kontroller størrelsen: en standarddel tegnet i mm trenger skala {scale} her."
 }

@@ -10927,5 +10927,7 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} blocchi non possono essere tagliati direttamente — esplodili (EXPLODE) o seleziona contorni sciolti.",
   "1 marking object on layer {v1} is left out": "1 oggetto di marcatura sul layer {v1} viene escluso",
   "{v0} marking objects on layer {v1} are left out": "{v0} oggetti di marcatura sul layer {v1} vengono esclusi",
-  "{v0} (select only marking to cut it).": "{v0} (seleziona solo la marcatura per tagliarla)."
+  "{v0} (select only marking to cut it).": "{v0} (seleziona solo la marcatura per tagliarla).",
+  "Drawn in {unit}: scale {scale} gives its real size in this drawing.": "Disegnato in {unit}: la scala {scale} gli dà la dimensione reale in questo disegno.",
+  "This block does not say which unit it is drawn in. Check its size: a standard part drawn in mm needs scale {scale} here.": "Questo blocco non indica in quale unità è disegnato. Controlla la dimensione: un pezzo normalizzato disegnato in mm richiede qui la scala {scale}."
 }

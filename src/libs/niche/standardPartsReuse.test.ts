@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument, type CadDocument, type CadEntity, type CadUnit, type InsertEntity } from '@core/types';
-import { clipboardUnitsOf, planPasteUnits, scalePayloadForUnits } from '@core/pasteUnits';
+import { clipboardUnitsOf, planPasteUnits, scaleBlockForUnits, scalePayloadForUnits } from '@core/pasteUnits';
 import { addPastedTables, collectCopyTables } from '@core/pasteTables';
 import { fitIncomingTableNames } from '@core/tableNames';
 import { insertStandardPartInDocument } from './standardParts';
@@ -35,9 +35,35 @@ describe('the next standard part after a paste from a drawing with other units h
     const next = insertStandardPartInDocument(metric, gear);
     const ins = inserts(next.doc);
     expect(pitchDiameter(next.doc, ins[1])).toBeCloseTo(40, 9);
-    // The pasted copy is untouched and stays Ø40.
+    // The pasted copy is untouched and stays Ø40; its definition kept its mm numbers, so both share it.
     expect(pitchDiameter(next.doc, ins[0])).toBeCloseTo(40, 9);
-    expect(next.blockName).not.toBe(ins[0].blockName);
+    expect(next.blockName).toBe(ins[0].blockName);
+    expect(ins.map((i) => i.scaleX)).toEqual([1, 1]);
+  });
+
+  /** The mm drawing as a paste before this fix left it: definition × 25.4 without a unit, copy at 1/25.4. */
+  const pastedBeforeFix = () => {
+    const inch = insertStandardPartInDocument(createBlankDocument('Imp', 'in'), gear);
+    const { units: _u, ...old } = inch.doc.blocks[inch.blockName];
+    const ins = inserts(inch.doc)[0];
+    const metric = createBlankDocument('Metric1', 'mm');
+    return {
+      ...metric,
+      blocks: { ...metric.blocks, [inch.blockName]: scaleBlockForUnits(old, 25.4) },
+      entities: [{ ...ins, position: { x: ins.position.x * 25.4, y: ins.position.y * 25.4 } }],
+    } as CadDocument;
+  };
+
+  it('a definition pasted before this fix (converted × 25.4) is not reused: the next gear gets its own block', () => {
+    const metric = pastedBeforeFix();
+    expect(pitchDiameter(metric, inserts(metric)[0])).toBeCloseTo(40, 9);
+    const next = insertStandardPartInDocument(metric, gear);
+    const ins = inserts(next.doc);
+    expect(pitchDiameter(next.doc, ins[1])).toBeCloseTo(40, 9);
+    expect(pitchDiameter(next.doc, ins[0])).toBeCloseTo(40, 9);
+    expect(next.blockName).toBe(`${ins[0].blockName}_2`);
+    // The old definition is left exactly as it was.
+    expect(next.doc.blocks[ins[0].blockName]).toBe(metric.blocks[ins[0].blockName]);
   });
 
   it.each<[CadUnit, CadUnit]>([['mm', 'in'], ['in', 'cm'], ['cm', 'm'], ['m', 'mm'], ['ft', 'mm']])('%s → %s: the next gear is Ø40 mm in the receiving unit', (from, to) => {
@@ -63,8 +89,7 @@ describe('the next standard part after a paste from a drawing with other units h
   });
 
   it('a second wrong-size copy is not reused either, and a right _2 is', () => {
-    const inch = insertStandardPartInDocument(createBlankDocument('Imp', 'in'), gear).doc;
-    const metric = paste(inch, createBlankDocument('Metric1', 'mm'));
+    const metric = pastedBeforeFix();
     const a = insertStandardPartInDocument(metric, gear);
     const b = insertStandardPartInDocument(a.doc, gear);
     expect(b.blockName).toBe(a.blockName);

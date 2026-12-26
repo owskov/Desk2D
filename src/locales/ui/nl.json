@@ -10927,5 +10927,7 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} blokken kunnen niet direct worden gesneden — breek ze op (EXPLODE) of selecteer losse contouren.",
   "1 marking object on layer {v1} is left out": "1 markeerobject op laag {v1} wordt weggelaten",
   "{v0} marking objects on layer {v1} are left out": "{v0} markeerobjecten op laag {v1} worden weggelaten",
-  "{v0} (select only marking to cut it).": "{v0} (selecteer alleen markering om die te snijden)."
+  "{v0} (select only marking to cut it).": "{v0} (selecteer alleen markering om die te snijden).",
+  "Drawn in {unit}: scale {scale} gives its real size in this drawing.": "Getekend in {unit}: schaal {scale} geeft de werkelijke grootte in deze tekening.",
+  "This block does not say which unit it is drawn in. Check its size: a standard part drawn in mm needs scale {scale} here.": "Dit blok vermeldt niet in welke eenheid het getekend is. Controleer de grootte: een normdeel getekend in mm heeft hier schaal {scale} nodig."
 }
