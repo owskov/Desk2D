@@ -10026,6 +10026,11 @@ body {
   font-size: 11px;
   color: var(--amber);
 }
+.symlib-tile-warn {
+  font-size: 10px;
+  line-height: 1.2;
+  color: var(--amber);
+}
 .block-checklist {
   margin: 0;
   padding: 4px 6px 6px;

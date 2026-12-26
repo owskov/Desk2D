@@ -5,6 +5,7 @@ import {
   deleteEntry,
   entryFromDrawing,
   insertConflicts,
+  legacyFolderEntry,
   MY_BLOCKS_STORAGE_KEY,
   myBlocksFileText,
   nestedBlocks,
@@ -187,5 +188,44 @@ describe('My Blocks library (mine-blokke-vaek-01)', () => {
     const next = applySave([], plan, 'keep');
     expect(next.map((e) => e.name)).toEqual(['LEAF']);
     expect(Object.keys(next[0].nested)).toEqual(['KNOB']);
+  });
+
+  it('places a block saved in a drawing by beta.38 with the blocks it held, from the data beta.38 saved (mine-blokke-valg-01)', () => {
+    const old = drawing('in');
+    // beta.38 kept "My Blocks" inside the drawing: a folder with a copy of every block at that time.
+    const folder = { id: 'pal1', name: 'My Blocks', blocks: structuredClone(old.blocks) };
+    const doc = { ...createBlankDocument('Later'), settings: { ...old.settings, units: 'in' as const }, layers: old.layers };
+    const { entry, missing } = legacyFolderEntry(doc, folder, 'FRAME');
+    expect(missing).toEqual([]);
+    expect(entry.unit).toBe('in');
+    expect(Object.keys(entry.nested).sort()).toEqual(['KNOB', 'LEAF']);
+    expect(entry.block.attDefs?.[0].defaultValue).toBe('D1');
+    const prep = prepareInsert(doc, entry, 'keep');
+    expect(Object.keys(prep.defs).sort()).toEqual(['FRAME', 'KNOB', 'LEAF']);
+  });
+
+  it('names the blocks inside an old block that were never saved, instead of placing a broken block', () => {
+    const old = drawing('mm');
+    const { KNOB: _gone, ...blocks } = structuredClone(old.blocks);
+    const folder = { id: 'pal1', name: 'My Blocks', blocks };
+    expect(legacyFolderEntry(createBlankDocument('Later'), folder, 'FRAME').missing).toEqual(['KNOB']);
+    // a block the drawing itself still has is not missing
+    const withKnob = { ...createBlankDocument('Later'), blocks: { KNOB: old.blocks.KNOB } };
+    expect(legacyFolderEntry(withKnob, folder, 'FRAME').missing).toEqual([]);
+  });
+
+  it('keeps stored entries it cannot read when it writes the library, so nothing saved earlier is lost', () => {
+    const store = new MemoryStorage();
+    const good = entryFromDrawing(drawing('mm'), 'KNOB', 'g', 'now');
+    const unknown = { ...good, id: 'u', name: 'FUTURE', unit: 'parsec' };
+    store.data.set(MY_BLOCKS_STORAGE_KEY, JSON.stringify({ version: 1, blocks: [good, unknown] }));
+    expect(readMyBlocks(store).map((e) => e.name)).toEqual(['KNOB']);
+    const added = entryFromDrawing(drawing('mm'), 'LEAF', 'n', 'now');
+    expect(writeMyBlocks([...readMyBlocks(store), added], store)).toEqual({ ok: true });
+    const raw = JSON.parse(store.data.get(MY_BLOCKS_STORAGE_KEY)!).blocks.map((e: { name: string }) => e.name);
+    expect(raw).toEqual(['KNOB', 'LEAF', 'FUTURE']);
+    // deleting a readable entry still deletes it
+    writeMyBlocks(readMyBlocks(store).filter((e) => e.name !== 'KNOB'), store);
+    expect(JSON.parse(store.data.get(MY_BLOCKS_STORAGE_KEY)!).blocks.map((e: { name: string }) => e.name)).toEqual(['LEAF', 'FUTURE']);
   });
 });

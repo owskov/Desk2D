@@ -572,7 +572,7 @@ import {
 } from '@core/sidePanelLayout';
 import { MY_BLOCK_ID_PREFIX, SymbolPalettePanel } from './components/SymbolLibraryPanel';
 import { currentMyBlocks } from './components/useMyBlocks';
-import { applySave, entryFromDrawing, insertConflicts, planSave, prepareInsert, readMyBlocks, writeMyBlocks } from '@export/myBlocks';
+import { applySave, entryFromDrawing, insertConflicts, planSave, prepareInsert, readMyBlocks, writeMyBlocks, type MyBlockEntry } from '@export/myBlocks';
 import { isToolPanelId, type ToolPanelId } from './components/ToolDock';
 import { QuickCalcPanel, ToolDockHost } from './components/Wave1ToolPanels';
 import { CommandOutcomeBar, type CommandOutcomeAction, type CommandOutcomeBanner } from './components/CommandOutcomeBar';
@@ -4349,19 +4349,14 @@ export const App: React.FC = () => {
    * A name the drawing already has with other content asks Keep both (new name) or Replace, never overwrites silently.
    * `scaleX`/`scaleY` already include the unit conversion.
    */
-  const handleStartPlaceMyBlock = useCallback(
-    (entryId: string, scaleX: number, scaleY: number, rotDeg: number, workflowId?: UsageWorkflowId) => {
+  const handleStartPlaceEntry = useCallback(
+    (entry: MyBlockEntry, scaleX: number, scaleY: number, rotDeg: number, workflowId?: UsageWorkflowId) => {
       if (doc.activeSpace !== 'model') {
         appendLogs(['SYMBOLS: Switch to Model Space before placing symbols on canvas.']);
         return;
       }
       if (doc.activeTraceId) {
         appendLogs(['TRACE mode active: exit Trace before placing new symbol block definitions.']);
-        return;
-      }
-      const entry = currentMyBlocks().find((e) => e.id === entryId);
-      if (!entry) {
-        appendLogs(['SYMBOLS: That block is no longer in My Blocks.']);
         return;
       }
       const start = (choice: 'replace' | 'keep') => {
@@ -4405,6 +4400,17 @@ export const App: React.FC = () => {
       });
     },
     [doc, currentTab.beditSession, appendLogs, uiLang],
+  );
+  const handleStartPlaceMyBlock = useCallback(
+    (entryId: string, scaleX: number, scaleY: number, rotDeg: number, workflowId?: UsageWorkflowId) => {
+      const entry = currentMyBlocks().find((e) => e.id === entryId);
+      if (!entry) {
+        appendLogs(['SYMBOLS: That block is no longer in My Blocks.']);
+        return;
+      }
+      handleStartPlaceEntry(entry, scaleX, scaleY, rotDeg, workflowId);
+    },
+    [handleStartPlaceEntry, appendLogs],
   );
 
   /** Canvas-first annotation placement (TABLE / FIELD / TOLERANCE / DATALINK) with ghost preview + OSNAP. */
@@ -13948,6 +13954,7 @@ export const App: React.FC = () => {
               if (symbolId?.startsWith(MY_BLOCK_ID_PREFIX)) handleStartPlaceMyBlock(symbolId.slice(MY_BLOCK_ID_PREFIX.length), scale, scale, rotDeg, 'palettes');
               else handleStartPlaceSymbol(block, displayName, scale, rotDeg, 'palettes');
             }}
+            onPlaceEntry={(entry, scale, rotDeg) => handleStartPlaceEntry(entry, scale, scale, rotDeg, 'palettes')}
             onActiveSizeChange={(change) => {
               setActiveCommand((prev) => (prev ? rescalePlaceBlockState(prev, change) : prev));
               appendLogs(['SYMBOLS: The symbol on the cursor now uses the new size (the tile shows its real size).']);

@@ -8,7 +8,8 @@
 // there. A name that already exists asks Replace / Keep both (on save and on insert), never a silent overwrite.
 // Rename and delete in My Blocks; deleting leaves drawings alone. A failing save says so (no success line).
 // My Blocks save to a file and load back. Right after Create Block, the result bar saves the new block to My Blocks
-// with one click (mine-blokke-valg-01). The drawings are synthetic (built here).
+// with one click, and blocks an older Desk2D (beta.38) kept inside a drawing are placed with the blocks they hold
+// (mine-blokke-valg-01). The drawings are synthetic (built here).
 
 const LEAF_LINE = { from: [0, 0], to: [0, 20] };
 
@@ -366,6 +367,41 @@ export default {
         const tiles = await myTiles();
         assert(tiles.includes('PLATE_A'), `PLATE_A must be in My Blocks, got [${tiles.join(', ')}]`);
         return `Result bar: Save to My Blocks → My Blocks: ${tiles.join(', ')}`;
+      });
+
+      await recordStep('Blocks saved inside a drawing by beta.38', 'Open an older .f2d › Symbol Library › My Blocks / FRAME › click', 'Placed with LEAF; a block without its inner blocks says why', async () => {
+        await closePalette();
+        // beta.38 kept "My Blocks" inside the drawing (paletteFolders): a copy of every block of that drawing.
+        const old = await buildDrawing({ units: 'cm', frameLength: 9 });
+        const broken = { ...old.blocks.FRAME, name: 'BROKEN', entities: old.blocks.FRAME.entities.map((e) => (e.type === 'insert' ? { ...e, id: 'broken-ins', blockName: 'GONE' } : { ...e, id: 'broken-line' })) };
+        const legacyDoc = { ...old, blocks: {}, paletteFolders: [{ id: 'pal-b38', name: 'Old blocks', blocks: { FRAME: old.blocks.FRAME, LEAF: old.blocks.LEAF, BROKEN: broken } }] };
+        await openF2d(page, 'beta38-blocks.f2d', legacyDoc);
+        await openPalette();
+        await page.getByTestId('symbol-search-input').fill('Old blocks');
+        await waitRaf(page);
+        const frameTile = page.getByTestId('symbol-place-pal-b38:FRAME');
+        await frameTile.click();
+        await waitRaf(page);
+        await clickWorld(page, 0, 0);
+        await esc();
+        let doc = await getActiveDoc(page);
+        const ins = doc.entities.find((e) => e.type === 'insert' && e.blockName === 'FRAME');
+        assert(ins, `The old FRAME must be placed:\n${await logs()}`);
+        assert(doc.blocks.LEAF?.entities?.length === 1 && doc.blocks.FRAME.entities.some((e) => e.type === 'insert' && e.blockName === 'LEAF'),
+          `FRAME must come with its inner block LEAF from the data beta.38 saved, got blocks [${Object.keys(doc.blocks).join(', ')}]`);
+        const brokenTile = page.getByTestId('symbol-place-pal-b38:BROKEN');
+        assert(/missing/i.test(await brokenTile.innerText()), `The broken tile must say its inner blocks are missing, got: ${await brokenTile.innerText()}`);
+        const before = (await getActiveDoc(page)).entities.length;
+        await brokenTile.click();
+        await waitRaf(page);
+        const warning = await page.getByTestId('symbol-place-warning').innerText();
+        assert(/BROKEN/.test(warning) && /GONE/.test(warning), `Clicking the broken block must say why, got: ${warning}`);
+        const state = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+        assert(state.activeCommand?.name !== 'PLACEBLOCK', 'A broken old block must not be put on the cursor');
+        doc = await getActiveDoc(page);
+        assert(doc.entities.length === before && !doc.blocks.BROKEN, 'A broken old block must not be placed');
+        await page.getByTestId('symbol-search-input').fill('');
+        return `Old FRAME placed with LEAF; BROKEN: ${warning}`;
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

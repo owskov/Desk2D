@@ -105,11 +105,29 @@ function isQuotaError(e: unknown): boolean {
   return Boolean(err && (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED' || err.code === 22 || err.code === 1014));
 }
 
+/**
+ * Stored entries this version cannot read (for example saved by a newer Desk2D): kept as they are when the library
+ * is written, after the readable ones, so a save here never deletes them (mine-blokke-valg-01).
+ */
+function unreadStoredEntries(storage: StorageLike, readable: ReadonlySet<string>): unknown[] {
+  try {
+    const raw = storage.getItem(MY_BLOCKS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    const list = Array.isArray(parsed) ? parsed : isRecord(parsed) && Array.isArray(parsed.blocks) ? parsed.blocks : [];
+    const known = new Set(parseMyBlockEntries(list).map((e) => e.id));
+    return list.filter((e) => !(isRecord(e) && typeof e.id === 'string' && (known.has(e.id) || readable.has(e.id))));
+  } catch {
+    return [];
+  }
+}
+
 /** Store the whole library. A failure (full, or storage not allowed) is returned, never hidden. */
 export function writeMyBlocks(entries: readonly MyBlockEntry[], storage: StorageLike | null = defaultStorage()): MyBlocksWriteResult {
   if (!storage) return { ok: false, reason: 'unavailable' };
+  const kept = unreadStoredEntries(storage, new Set(entries.map((e) => e.id)));
   try {
-    storage.setItem(MY_BLOCKS_STORAGE_KEY, JSON.stringify({ version: 1, blocks: entries }));
+    storage.setItem(MY_BLOCKS_STORAGE_KEY, JSON.stringify({ version: 1, blocks: [...entries, ...kept] }));
   } catch (e) {
     return { ok: false, reason: isQuotaError(e) ? 'quota' : 'unavailable' };
   }
@@ -263,6 +281,52 @@ export function saveStatusOf(
     else out[n] = entrySignature(existing) === entrySignature(entryFromDrawing(doc, n, existing.id, existing.savedAt)) ? 'same' : 'different';
   }
   return out;
+}
+
+/** A folder of blocks that Desk2D up to beta.38 kept inside the drawing (`paletteFolders`). */
+export interface LegacyBlockFolder {
+  id: string;
+  name: string;
+  blocks: Record<string, BlockDefinition>;
+}
+
+/**
+ * A block from an older drawing's folder as a My Blocks entry, so it is placed with the blocks it holds from the
+ * copy that version saved (beta.38 placed only the block itself, and the blocks inside it were lost). `missing` names
+ * the blocks it holds that were never saved with it and that the drawing does not have either: such a block is not
+ * placed, the caller says why instead.
+ */
+export function legacyFolderEntry(
+  doc: Pick<CadDocument, 'blocks' | 'layers' | 'settings'>,
+  folder: LegacyBlockFolder,
+  blockName: string,
+): { entry: MyBlockEntry; missing: string[] } {
+  const own = (n: string) => Object.prototype.hasOwnProperty.call(folder.blocks, n);
+  const missing = new Set<string>();
+  const seen = new Set<string>();
+  const visit = (name: string, depth: number) => {
+    if (depth > 32 || seen.has(name) || !own(name)) return;
+    seen.add(name);
+    for (const ref of referencedNames(folder.blocks[name])) {
+      if (own(ref)) visit(ref, depth + 1);
+      else if (!Object.prototype.hasOwnProperty.call(doc.blocks, ref)) missing.add(ref);
+    }
+  };
+  visit(blockName, 0);
+  const block = folder.blocks[blockName];
+  const nested = nestedBlocks(folder.blocks, blockName);
+  return {
+    entry: {
+      id: `${folder.id}:${blockName}`,
+      name: blockName,
+      unit: doc.settings.units,
+      savedAt: '',
+      block: structuredClone(block),
+      nested: structuredClone(nested),
+      layers: layersUsedBy(doc, [block, ...Object.values(nested)]),
+    },
+    missing: [...missing].sort(),
+  };
 }
 
 export interface SavePlan {
