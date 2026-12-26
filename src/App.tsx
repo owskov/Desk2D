@@ -2436,7 +2436,9 @@ export const App: React.FC = () => {
     prevLiveTabIdsRef.current = liveTabIdsKey;
     const liveIds = new Set(liveTabIdsKey.split('\n'));
     if (prevIds.every((id) => liveIds.has(id))) return;
-    finishTabClose();
+    // Opening a file can also replace a pristine start tab. Only a close shrinks the
+    // list or replaces the last drawing with a new blank one.
+    if (tabsRef.current.length < prevIds.length || tabsRef.current[0]?.newDrawing) finishTabClose();
     const liveEntityArrays = new Set<CadDocument['entities']>();
     const addDocs = (docs: ReadonlyArray<CadDocument>) => {
       for (const d of docs) liveEntityArrays.add(d.entities);
