@@ -44,6 +44,7 @@ import { hasCutWord, tokenizeCadName } from '../core/cutLayerNames';
 import { TEXT_CHAR_WIDTH } from '../core/textMetrics';
 import { encodeDxfSpecialChars, parseDxfWithStats, unsupportedDxfUnitsReason, writeDxf } from '@dxf/index';
 import { polylineIsClosedLoop, type Point2D, type PolylineVertex } from '@geom/index';
+import { resolveLaserLeftovers } from './laserLeftovers';
 
 export { hasCutWord, tokenizeCadName };
 import { classifyCadName, isBendNoteText, isEngraveLayerName, isStrongTitleBlockName, layerRoleByName, WORD_SETS, type NameCategory } from './layerRoles';
@@ -87,8 +88,8 @@ export const LASER_RULES: readonly LaserRuleSpec[] = [
   { id: 'centerline', label: 'Centre lines & marks', heuristic: true, description: 'CENTER/DASHDOT linetypes, CENTER/AKSE layers and short centre-mark crosses through hole centres.' },
   { id: 'hatch', label: 'Hatches, fills & images', heuristic: false, description: 'HATCH, gradient, solid fills, wipeouts, images and PDF underlays.' },
   { id: 'construction', label: 'Construction & hidden lines', heuristic: false, description: 'XLINE/RAY/POINT, DEFPOINTS/HJÆLP/CONSTRUCTION layers and hidden/dashed lines that are not bend lines.' },
-  { id: 'duplicates', label: 'Duplicates', heuristic: false, description: 'Identical objects drawn on top of each other (one copy is kept).' },
-  { id: 'tiny', label: 'Zero-length debris', heuristic: false, description: 'Zero-length lines and zero-radius circles (exact — small holes and chamfers are never debris).' },
+  { id: 'duplicates', label: 'Duplicates', heuristic: false, description: 'Identical objects drawn on top of each other (one copy is kept), and lines or arcs partly on top of another cut (cut back, so each edge is cut once).' },
+  { id: 'tiny', label: 'Zero-length debris', heuristic: false, description: 'Zero-length lines and zero-radius circles, and loose stubs with a free end no longer than the join tolerance (small holes, chamfers and closed contours are never debris).' },
 ];
 
 export const LASER_RULE_IDS: readonly LaserRuleId[] = LASER_RULES.map((r) => r.id);
@@ -2952,8 +2953,39 @@ export function cleanDocumentForLaser(
     counts[cat] += 1;
     removedBySource.set(it.sourceId, (removedBySource.get(it.sourceId) ?? 0) + 1);
   }
-  const joined = joinContours(keptRaw, ctx.tol, profile.joinContours, exactEps(units));
-  const consumedSet = new Set(joined.consumed);
+  // Lines and arcs partly on top of another cut are cut back to what is not cut already (Duplicates), and loose stubs
+  // within the tolerance go (Zero-length debris). Only cut objects: marks on their own layers are never merged in.
+  const itemOf = new Map(flat.map((it) => [it.e, it]));
+  const leftovers = resolveLaserLeftovers(keptRaw, {
+    overlapTol: 0.001 / mmPerUnit(units),
+    trimOverlaps: rules.duplicates,
+    stubLength: rules.tiny ? tol : 0,
+    removeStubs: rules.tiny,
+    endpointsOf: openEndpoints,
+    isClosed: (e) => isClosedEntity(e, ctx.tol),
+  });
+  for (const [e, cat] of leftovers.removed) {
+    const it = itemOf.get(e);
+    if (!it) continue;
+    it.cat = cat;
+    counts[cat] += 1;
+    removedBySource.set(it.sourceId, (removedBySource.get(it.sourceId) ?? 0) + 1);
+    const arr = keptBySource.get(it.sourceId);
+    if (arr) keptBySource.set(it.sourceId, arr.filter((k) => k !== e));
+    keptSourceIds.delete(e);
+  }
+  for (const [piece, src] of leftovers.pieceSource) {
+    const id = keptSourceIds.get(src);
+    if (id) keptSourceIds.set(piece, id);
+  }
+  const trimmedCount = leftovers.replaced.size;
+  const cutSources = leftovers.entities;
+  const joined = joinContours(cutSources, ctx.tol, profile.joinContours, exactEps(units));
+  // Objects cut back are replaced in the drawing by their pieces, as joined objects are by their polylines.
+  const joinedInDrawing = [...joined.consumed.filter((e) => !leftovers.pieceSource.has(e)), ...leftovers.replaced.keys()];
+  const outputSet = new Set(joined.entities);
+  const createdInDrawing = [...joined.created, ...[...leftovers.pieceSource.keys()].filter((p) => outputSet.has(p))];
+  const consumedSet = new Set(joinedInDrawing);
 
   const removedTopLevelIds: string[] = [];
   const partialInserts: Record<string, CadEntity[]> = {};
@@ -2979,7 +3011,8 @@ export function cleanDocumentForLaser(
     const names = [...unresolved].slice(0, 5).join(', ');
     warnings.push(`Could not resolve ${unresolved.size} block reference path(s): ${names}${unresolved.size > 5 ? ', …' : ''}. Cut geometry may be missing. Restore the block definitions in the source drawing and reopen it.`);
   }
-  if (keptRaw.length === 0) {
+  if (trimmedCount > 0) notes.push(`${trimmedCount} line(s)/arc(s) partly on top of another cut were cut back — each edge is cut once.`);
+  if (cutSources.length === 0) {
     warnings.push(
       flat.length === 0
         ? 'The file contains no drawable objects.'
@@ -3105,7 +3138,7 @@ export function cleanDocumentForLaser(
     counts,
     removedTotal,
     kept: joined.entities,
-    keptSourceCount: keptRaw.length,
+    keptSourceCount: cutSources.length,
     closedContours: joined.closed,
     openContours: joined.open,
     joinedSegments: joined.joinedSegments,
@@ -3115,8 +3148,8 @@ export function cleanDocumentForLaser(
     notes,
     removedTopLevelIds,
     partialInserts,
-    joinedSources: joined.consumed,
-    joinedCreated: joined.created,
+    joinedSources: joinedInDrawing,
+    joinedCreated: createdInDrawing,
     leftovers: { open: joined.openEntities, overlapping: overlapScan.entities },
     keptSourceIds,
     bendLines,

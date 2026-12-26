@@ -38,8 +38,8 @@ import { laserLayerPlanView } from '../libs/laser/laserLayerPlanView';
 import { LayerRoleButtons } from './LaserLayerRoleButtons';
 import type { Point2D } from '@geom/index';
 import { useUiI18n } from './UiLanguageContext';
-import { CommitNumberInput } from './NumberInput';
-import { trFmt } from '@core/i18n';
+import { CommitNumberInput, NumberInput } from './NumberInput';
+import { trFmt, type AppLanguage } from '@core/i18n';
 import { filterByLayerName } from '@core/layerFilter';
 
 const PROFILE_STORE_KEY = 'desk2d.laserCleanup.profiles.v1';
@@ -125,6 +125,67 @@ const OTHER_CATS: LaserCategory[] = ['construction', 'duplicates', 'tiny', 'cust
 type PreviewFit = 'sheet' | 'part';
 
 /** Memoised: the list re-renders on every queue tick / note keystroke, results stay the same objects. */
+/** Largest join tolerance (mm) the studio takes. */
+const LASER_MAX_TOLERANCE_MM = 1;
+
+/**
+ * Join tolerance (mm). The preview follows while you type (after a short pause, so 100 files are not re-processed on
+ * every key). A value above the limit is never cut short silently: the limit is used and the field says so
+ * (laserclean-rester-01, K4).
+ */
+function LaserToleranceInput({ value, lang, onChange }: { value: number; lang: AppLanguage; onChange: (mm: number) => void }) {
+  const [notice, setNotice] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pending = useRef<number | null>(null);
+  const changeRef = useRef(onChange);
+  changeRef.current = onChange;
+  const flush = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    const v = pending.current;
+    pending.current = null;
+    if (v !== null) changeRef.current(v);
+  }, []);
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+  const show = (n: number) => String(Math.round(n * 1e6) / 1e6);
+  return (
+    <>
+      <NumberInput
+        className="laser-short"
+        data-testid="laser-tolerance"
+        min={0}
+        max={LASER_MAX_TOLERANCE_MM}
+        step={0.001}
+        value={value}
+        aria-describedby={notice ? 'laser-tolerance-limit' : undefined}
+        onChange={(e) => {
+          const typed = Number(e.target.value);
+          if (!Number.isFinite(typed) || typed < 0) return;
+          const mm = Math.min(typed, LASER_MAX_TOLERANCE_MM);
+          setNotice(typed > LASER_MAX_TOLERANCE_MM
+            ? trFmt('Max {max} mm: {typed} mm was changed to {max} mm.', { max: show(LASER_MAX_TOLERANCE_MM), typed: show(typed) }, lang)
+            : null);
+          pending.current = mm;
+          if (timer.current) clearTimeout(timer.current);
+          timer.current = setTimeout(flush, 250);
+        }}
+        onBlur={flush}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') flush();
+        }}
+      />{' '}
+      mm
+      {notice && (
+        <span id="laser-tolerance-limit" className="laser-tolerance-limit" role="status" data-testid="laser-tolerance-limit">
+          {notice}
+        </span>
+      )}
+    </>
+  );
+}
+
 const LaserPreviewSvg = React.memo(function LaserPreviewSvg({
   result,
   side,
@@ -975,18 +1036,12 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
             </label>
             <label title={tr("End points closer than this are treated as touching (mm). Kept geometry is never moved more than this.")}>
               {tr("tolerance")}{' '}
-              <CommitNumberInput
-                className="laser-short"
-                min={0}
-                max={1}
-                step={0.001}
+              <LaserToleranceInput
                 value={profile.joinToleranceMm}
                 key={`tol-${baseProfileId}`}
-                onCommit={(v) => {
-                  if (v !== null && v >= 0 && v <= 1) patchProfile({ joinToleranceMm: v });
-                }}
-              />{' '}
-              mm
+                lang={lang}
+                onChange={(joinToleranceMm) => patchProfile({ joinToleranceMm })}
+              />
             </label>
             <span className="laser-sep" />
             <label>

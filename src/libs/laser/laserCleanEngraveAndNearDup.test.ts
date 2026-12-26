@@ -204,7 +204,11 @@ describe('K1 · Laser Clean near-duplicates across rounding boundaries & nanoJoi
       ],
     });
     const { doc } = parseDxfForLaser(dxf, 'partial-overlap.dxf');
-    const res = cleanDocumentForLaser(doc, getDefaultLaserProfile());
+    // Duplicates on: the shared 30–70 stretch is cut once (laserclean-rester-01).
+    const trimmed = cleanDocumentForLaser(doc, getDefaultLaserProfile());
+    expect(trimmed.overlaps).toBe(0);
+    expect(trimmed.notes.some((n) => n.includes('cut back'))).toBe(true);
+    const res = cleanDocumentForLaser(doc, getDefaultLaserProfile(), { overrides: { duplicates: false } });
     expect(res.overlaps).toBeGreaterThanOrEqual(1);
     expect(res.warnings.some((w) => /overlapping line\(s\)\/arc\(s\)/i.test(w))).toBe(true);
   });

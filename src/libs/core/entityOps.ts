@@ -2133,7 +2133,7 @@ function resolveInsertLevel(
   const effParentLayer = ins.layer === '0' && inheritedLayer ? inheritedLayer : ins.layer;
   const { localEntities, m } = insertFrame(ins, block, doc, parentMatrix);
   const conformal = isConformalLinear(m.a, m.b, m.c, m.d);
-  // DXF/DWG linetypes grow with the block (linetypeScale.ts): carry the area scale of the whole insert chain.
+  // The area scale of the whole insert chain, for dimensions in a block (linetypes ignore it, linetypeScale.ts).
   const linetypeBlockScale = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
 
   const out: CadEntity[] = [];
