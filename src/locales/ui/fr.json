@@ -10620,7 +10620,7 @@
   "Save .{format} drawing (Ctrl+S)": "Enregistrer le dessin .{format} (Ctrl+S)",
   "Paper Space Layout ({zoom}%) — Drag to Pan · Scroll to Zoom": "Espace papier ({zoom} %) · Glissez pour déplacer · Molette pour zoomer",
   "Edit view & scale…": "Vue et échelle…",
-  "Click two corners · Scroll to zoom · Enter/Esc": "Cliquez sur deux coins · Zoom à la molette · Entrée/Échap",
+  "Click two corners · Scroll to zoom · Enter/Esc": "Cliquez sur deux coins · Zoom à la molette · Enter/Esc",
   "Click a viewport to choose it · Scroll to zoom": "Cliquez sur une fenêtre pour la sélectionner · Zoom à la molette",
   "First frame replaces the automatic view": "Le premier cadre remplace la vue automatique",
   "paper::Scale": "Échelle"

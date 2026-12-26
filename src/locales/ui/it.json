@@ -10620,7 +10620,7 @@
   "Save .{format} drawing (Ctrl+S)": "Salva disegno .{format} (Ctrl+S)",
   "Paper Space Layout ({zoom}%) — Drag to Pan · Scroll to Zoom": "Spazio carta ({zoom}%) · Trascina per spostare · Rotella per lo zoom",
   "Edit view & scale…": "Vista e scala…",
-  "Click two corners · Scroll to zoom · Enter/Esc": "Fai clic su due angoli · Zoom con la rotella · Invio/Esc",
+  "Click two corners · Scroll to zoom · Enter/Esc": "Fai clic su due angoli · Zoom con la rotella · Enter/Esc",
   "Click a viewport to choose it · Scroll to zoom": "Fai clic su una finestra per selezionarla · Zoom con la rotella",
   "First frame replaces the automatic view": "Il primo riquadro sostituisce la vista automatica",
   "paper::Scale": "Scala"
