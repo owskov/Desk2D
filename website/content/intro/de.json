@@ -39,6 +39,17 @@
     "imageAlt": "Grundriss in Desk2D mit Wänden und Türöffnungen",
     "caption": "Desk2D · Grundriss"
   },
+  "phone": {
+    "heading": "Auf dem Handy? Mit Desk2D zeichnen Sie am Computer.",
+    "body": "Senden Sie sich den Link und öffnen Sie ihn später am PC.",
+    "share": "Link an mich senden",
+    "copy": "Link kopieren",
+    "linkLabel": "Link:",
+    "copied": "Link kopiert. Fügen Sie ihn in eine Nachricht oder Notiz an sich selbst ein.",
+    "copyFailed": "Der Link konnte nicht kopiert werden. Halten Sie den Link oben gedrückt und wählen Sie „Kopieren“.",
+    "film": "Kurzes Video ansehen (1 Min.)",
+    "downloads": "Download-Übersicht (Englisch)"
+  },
   "guide": {
     "heading": "Ihre erste Zeichnung: ein Rechteck mit 100 × 60 Einheiten",
     "intro": "Öffnet sich das Fenster <strong>Schnelleinrichtung</strong>, wählen Sie unter <strong>Starten mit</strong> die Option <strong>Leere Zeichnung</strong> und klicken Sie auf <strong>Zeichnen starten</strong>. Ist bereits die Beispielzeichnung geöffnet, öffnen Sie oben links mit <strong>+ Neu</strong> eine leere Zeichnung.",

@@ -39,6 +39,17 @@
     "imageAlt": "Planta baixa no Desk2D com paredes e vãos de portas",
     "caption": "Desk2D · Planta baixa"
   },
+  "phone": {
+    "heading": "No celular? O Desk2D é para desenhar no computador.",
+    "body": "Envie o link para você mesmo e abra-o depois no PC.",
+    "share": "Enviar o link para mim",
+    "copy": "Copiar link",
+    "linkLabel": "Link:",
+    "copied": "Link copiado. Cole-o em uma mensagem ou nota para você mesmo.",
+    "copyFailed": "Não foi possível copiar o link. Toque e segure o link acima e escolha Copiar.",
+    "film": "Ver um vídeo curto (1 min)",
+    "downloads": "Opções de download (em inglês)"
+  },
   "guide": {
     "heading": "Seu primeiro desenho: um retângulo de 100 × 60 unidades",
     "intro": "Se a janela <strong>Configuração rápida</strong> abrir, escolha <strong>Desenho em branco</strong> na lista <strong>Iniciar com</strong> e clique em <strong>Começar a desenhar</strong>. Se o desenho de exemplo já estiver aberto, abra um desenho em branco com <strong>+ Novo</strong>, no canto superior esquerdo.",

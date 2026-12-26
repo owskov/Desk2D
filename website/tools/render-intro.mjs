@@ -1,7 +1,7 @@
 // Short introduction pages in languages without a full site (/tr/, /zh/, …), all from this one template.
 // The texts live in content/intro/<path>.json; the list of pages in content/intro/languages.json (see intro-languages.mjs).
 // Text values are trusted, reviewed HTML fragments from the repository. {repo} is replaced by the source code link.
-import { APP_ICON, BRAND_SVG, DL_ICON, esc, renderCookieUi, renderHead, renderLanguageMenu } from './render-pages.mjs';
+import { APP_ICON, BRAND_SVG, DL_ICON, esc, renderCookieUi, renderHead, renderLanguageMenu, renderPhonePath } from './render-pages.mjs';
 import { INTRO_LANGUAGES, languageLinks } from './intro-languages.mjs';
 
 const fill = (html, vars) => html.replace(/\{(\w+)\}/g, (all, key) => (Object.prototype.hasOwnProperty.call(vars, key) ? vars[key] : all));
@@ -75,6 +75,7 @@ export function renderIntroPage(s, { config, youtubeData }) {
         <p class="tr-intro">${h.intro}</p>
         <p class="tr-note">${h.note}</p>
         ${demo ? `<p class="tr-device">${h.device}</p>` : ''}
+        ${renderPhonePath(s.phone, { url: `${config.siteUrl}/${s.path}/`, filmHref: lessons ? `#${s.ids.videos}` : `#${s.ids.start}`, downloadHref: '/#download', downloadHreflang: 'en' })}
         <div class="tr-actions">
           ${demo ? `<a class="btn btn--primary btn--lg" href="${esc(demo)}" target="_blank" rel="noopener" data-track-event="cta_launch_app" data-track-label="${esc(s.track)}-browser">${APP_ICON} ${h.openBrowser}<span class="sr-only">${h.openBrowserNewTab}</span></a>` : ''}
           ${setup?.url ? `<a class="btn btn--quiet btn--lg" href="${esc(setup.redirectPath || setup.url)}" data-track-event="cta_download" data-track-label="${esc(s.track)}-windows">${DL_ICON} ${h.download}</a>` : ''}
