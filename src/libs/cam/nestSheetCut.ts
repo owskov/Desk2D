@@ -3,7 +3,7 @@
 // the same split (by the sheet each packed part was nested on) and the same sheet numbers and file names.
 
 import type { Point2D } from '@geom/index';
-import { entityBBox, translateEntity, type CadDocument, type CadEntity, type NestCopyTag } from '@core/index';
+import { createId, entityBBox, translateEntity, type CadDocument, type CadEntity, type NestCopyTag } from '@core/index';
 import { analyzeCamContours } from './camOps';
 
 /** One sheet of the cut job. */
@@ -25,6 +25,28 @@ export interface NestCutSplit {
 }
 
 const sheetKey = (tag: NestCopyTag) => `${tag.run}:${tag.sheet}`;
+
+/** MOVE/COPY of a complete sheet also moves its corner. Editing individual parts leaves the stock in place. */
+export function sheetTranslation(doc: CadDocument, ids: ReadonlySet<string>, dx: number, dy: number, copy: boolean) {
+  const incomplete = new Set<string>();
+  const runs = new Map<string, string>();
+  for (const e of doc.entities) {
+    const tag = e.nestCopy;
+    if (!tag || tag.sheet === undefined || ids.has(e.id)) continue;
+    if (tag.role === 'part' || e.type === 'polyline') incomplete.add(sheetKey(tag));
+  }
+  return (e: CadEntity): CadEntity => {
+    const moved = translateEntity(e, dx, dy);
+    const tag = e.nestCopy;
+    if (!tag || tag.sheet === undefined || incomplete.has(sheetKey(tag))) return moved;
+    if (copy && !runs.has(tag.run)) runs.set(tag.run, createId());
+    const b = tag.sheetBox;
+    return { ...moved, nestCopy: {
+      ...tag, run: runs.get(tag.run) ?? tag.run,
+      ...(b && { sheetBox: { ...b, x: b.x + dx, y: b.y + dy } }),
+    } };
+  };
+}
 
 /** "run:sheet" → sheet number over all runs, in the order the sheets first appear in the drawing. */
 export function nestSheetNumbers(doc: Pick<CadDocument, 'entities'>): Map<string, number> {

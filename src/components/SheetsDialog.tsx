@@ -420,7 +420,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   // publishDoc is rebuilt from sourceDoc on each render, so the memo follows sourceDoc.
   const publishSheetsOnly = nestInfo.ask && nestSheetsOnly;
   const publishPrintsNothing = useMemo(() => {
-    const d = publishSheetsOnly ? nestSheetsOnlyDoc(publishDoc, '') : publishDoc;
+    const d = publishSheetsOnly ? nestSheetsOnlyDoc(publishDoc, '', { forPlot: true }) : publishDoc;
     const chosen = d.layouts.filter((l) => publishIds.has(l.id));
     return chosen.length > 0 && chosen.every((l) => sheetPrintsNothing(d, l));
   }, [sourceDoc, modelOnly, publishIds, publishSheetsOnly]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -453,7 +453,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     }
     const sheetsOnly = nestInfo.ask && nestSheetsOnly;
     // Sheets only: the viewports show the packed parts only (no originals, sheet frames or labels).
-    const plotDoc = sheetsOnly ? nestSheetsOnlyDoc(publishDoc, '') : publishDoc;
+    const plotDoc = sheetsOnly ? nestSheetsOnlyDoc(publishDoc, '', { forPlot: true }) : publishDoc;
     // Same title rule as Sheet Set: never print the "UNTITLED DRAWING" placeholder in the title block.
     const titledDoc: CadDocument = {
       ...plotDoc,
