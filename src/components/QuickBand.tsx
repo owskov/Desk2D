@@ -173,7 +173,7 @@ const QuickBandRow: React.FC<QuickBandProps> = ({
     const how = title.startsWith(`${name} — `) ? title.slice(name.length + 3) : title === name ? '' : title;
     const lines = how ? [how] : [];
     if (group === 'next') lines.push(reason);
-    else if (shown.marked.includes(cmd)) lines.push(trBi('Also suggested now', 'Også foreslået nu', uiLang) + ` · ${reason}`);
+    else if (shown.marked.includes(cmd)) lines.push(`${trBi('Also suggested next (dashed frame)', 'Også et forslag til næste (stiplet ramme)', uiLang)} · ${reason}`);
     return { name, lines };
   };
 
@@ -269,7 +269,15 @@ const QuickBandRow: React.FC<QuickBandProps> = ({
           <span className="quick-band-heading" id={`${baseId}-${g.id}`}>{g.heading}</span>
           <div className="quick-band-buttons" ref={g.id === 'recent' ? recentRef : undefined}>
             {g.id === 'recent' && g.cmds.length === 0 && (
-              <span className="quick-band-empty">{trBi('Your last commands appear here', 'Dine seneste kommandoer kommer her', uiLang)}</span>
+              <span className="quick-band-empty" data-testid="quick-band-recent-empty">
+                {history.recent.length === 0
+                  ? trBi('Your last commands appear here', 'Dine seneste kommandoer kommer her', uiLang)
+                  : trBi(
+                      'Your last commands are already in the groups to the right',
+                      'Dine seneste kommandoer står allerede i grupperne til højre',
+                      uiLang,
+                    )}
+              </span>
             )}
             {g.cmds.map((cmd) => {
               const b = QUICK_BAND_BUTTONS[cmd];

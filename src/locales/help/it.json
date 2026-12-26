@@ -1096,7 +1096,7 @@
       ],
       "steps": [
         "Attiva Impostazioni → Mostra funzioni in anteprima / sperimentali e fai clic su Salva: la barra rapida compare subito sotto la barra multifunzione. Fai clic su Vista → Barra rapida, o digita QUICKBAR, per nasconderla e mostrarla di nuovo. La scelta viene ricordata.",
-        "Usati di recente mostra i comandi avviati per ultimi, il più nuovo per primo. Su uno schermo stretto mostra meno pulsanti invece di pulsanti più piccoli.",
+        "Usati di recente mostra i comandi avviati per ultimi, il più nuovo per primo. Su uno schermo stretto mostra meno pulsanti invece di pulsanti più piccoli. Un comando che è già in Più usati o Suggeriti dopo non compare qui una seconda volta.",
         "Più usati parte dai comandi che usano quasi tutti e passa ai tuoi quando hai usato un comando cinque volte. Viene calcolato quando la barra compare, così i pulsanti non cambiano mai posto mentre lavori.",
         "Suggeriti dopo, nella propria cornice, mostra quattro comandi che spesso vengono dopo: dopo una linea per esempio Offset, Taglia, Quota e Raccordo. Quando hai fatto la stessa cosa tre volte dopo un comando, la tua abitudine viene prima. Con oggetti selezionati mostra gli stessi comandi del menu contestuale. Un comando già in Più usati è segnato lì con una cornice tratteggiata invece di comparire due volte.",
         "Punta un pulsante, o raggiungilo con Tab e le frecce, per vederne il nome, come digitarlo e perché è suggerito. Fai clic per avviare il comando, come nella barra multifunzione.",

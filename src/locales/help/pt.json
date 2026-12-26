@@ -1125,7 +1125,7 @@
       ],
       "steps": [
         "Ative Configurações → Mostrar recursos de prévia / experimentais e clique em Salvar: a barra rápida aparece logo abaixo da faixa de opções. Clique em Vista → Barra rápida, ou digite QUICKBAR, para ocultá-la e mostrá-la de novo. Sua escolha é lembrada.",
-        "Usados recentemente mostra os comandos que você iniciou por último, o mais novo primeiro. Numa tela estreita mostra menos botões em vez de botões menores.",
+        "Usados recentemente mostra os comandos que você iniciou por último, o mais novo primeiro. Numa tela estreita mostra menos botões em vez de botões menores. Um comando que já está em Mais usados ou Sugestões a seguir não aparece aqui uma segunda vez.",
         "Mais usados começa com os comandos que a maioria usa e passa aos seus quando você usou um comando cinco vezes. É calculado quando a barra aparece, para que os botões nunca troquem de lugar enquanto você trabalha.",
         "Sugestões a seguir, em sua própria moldura, mostra quatro comandos que costumam vir depois: após uma linha, por exemplo Deslocamento, Aparar, Cota e Concordância. Quando você fez a mesma coisa três vezes depois de um comando, o seu próprio hábito vem primeiro. Com objetos selecionados mostra os mesmos comandos do menu de contexto. Um comando que já está em Mais usados é marcado ali com uma moldura tracejada em vez de aparecer duas vezes.",
         "Aponte para um botão, ou chegue a ele com Tab e as setas, para ver o nome, como digitá-lo e por que é sugerido. Clique para iniciar o comando, como na faixa de opções.",

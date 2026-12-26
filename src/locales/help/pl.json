@@ -1096,7 +1096,7 @@
       ],
       "steps": [
         "Włącz Ustawienia → Pokaż funkcje podglądu / eksperymentalne i kliknij Zapisz: szybki pasek pojawi się tuż pod wstążką. Kliknij Widok → Szybki pasek albo wpisz QUICKBAR, aby go ukryć i pokazać ponownie. Wybór zostaje zapamiętany.",
-        "Ostatnio używane pokazuje ostatnio uruchomione polecenia, najnowsze najpierw. Na wąskim ekranie pokazuje mniej przycisków zamiast mniejszych.",
+        "Ostatnio używane pokazuje ostatnio uruchomione polecenia, najnowsze najpierw. Na wąskim ekranie pokazuje mniej przycisków zamiast mniejszych. Polecenie, które już jest w Najczęściej używanych lub Sugerowanych następnych, nie pojawia się tu drugi raz.",
         "Najczęściej używane zaczyna od poleceń, których używa najwięcej osób, i przechodzi na Twoje, gdy użyjesz polecenia pięć razy. Jest wyliczane, gdy pasek się pojawia, więc przyciski nigdy nie zmieniają miejsc podczas pracy.",
         "Sugerowane następne, we własnej ramce, pokazuje cztery polecenia, które często następują potem: po linii na przykład Odsuń, Utnij, Wymiar i Zaokrąglenie. Gdy trzy razy zrobisz to samo po danym poleceniu, najpierw pojawi się Twój własny nawyk. Przy zaznaczonych obiektach pokazuje te same polecenia co menu kontekstowe. Polecenie, które już jest w Najczęściej używanych, jest tam oznaczone przerywaną ramką zamiast pokazywać się dwa razy.",
         "Wskaż przycisk albo przejdź do niego klawiszem Tab i strzałkami, aby zobaczyć jego nazwę, sposób wpisania i powód sugestii. Kliknij, aby uruchomić polecenie, jak na wstążce.",

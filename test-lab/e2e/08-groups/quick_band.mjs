@@ -61,6 +61,13 @@ export default {
           assert(layout.b.top >= layout.ribbonBottom - 1 && layout.b.bottom <= layout.tabsTop + 1, `Band must sit between the Ribbon and the drawing tabs: ${JSON.stringify(layout)}`);
           assert(JSON.stringify(layout.heads.map((h) => h.text)) === JSON.stringify(HEADINGS), `Full headings in order: ${layout.heads.map((h) => h.text)}`);
           for (const h of layout.heads) assert(!h.clipped && h.r.right <= layout.vw, `Heading "${h.text}" must be fully visible`);
+          // User Test r1: the groups stay together on a wide screen (no wide gap after Recently used).
+          const gap = await page.evaluate(() => {
+            const r = document.querySelector('[data-quick-band-group="recent"]').getBoundingClientRect();
+            const m = document.querySelector('[data-quick-band-group="most"]').getBoundingClientRect();
+            return Math.round(m.left - r.right);
+          });
+          assert(gap <= 12, `Most used must follow Recently used directly: gap ${gap} px`);
           return `Band ${Math.round(layout.b.bottom - layout.b.top)} px high, headings ${HEADINGS.join(' · ')}`;
         });
 
@@ -124,6 +131,11 @@ export default {
           const all = [...most, ...next, ...recent];
           assert(new Set(all).size === all.length, `Each command in one place only: ${all}`);
           assert(!next.includes('LINE'), 'The last command is never suggested');
+          // User Test r1 F1: Line was used but stands in Most used, so Recently used must say where it is, not "appear here".
+          if (recent.length === 0) {
+            const empty = await page.locator('[data-testid="quick-band-recent-empty"]').innerText();
+            assert(/already in the groups to the right/.test(empty), `Recently used must not look broken: "${empty}"`);
+          }
           // OFFSET, TRIM and DIMLINEAR follow a line; those already in Most used are marked there.
           const marked = await page.evaluate(() => [...document.querySelectorAll('[data-quick-band-group="most"] .quick-band-btn.suggested')].map((b) => b.getAttribute('data-quick-band-cmd')));
           assert(['OFFSET', 'TRIM', 'DIMLINEAR'].every((c) => marked.includes(c) || next.includes(c)), `Rule after Line: marked ${marked}, next ${next}`);

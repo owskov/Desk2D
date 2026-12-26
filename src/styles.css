@@ -979,7 +979,7 @@ body {
   border-right: 1px solid var(--border);
 }
 .quick-band-recent {
-  flex: 1 1 0;
+  flex: 0 1 auto;
 }
 .quick-band-next {
   padding: 0 6px 0 8px;
@@ -1000,8 +1000,11 @@ body {
   align-items: center;
   gap: var(--quick-band-gap);
 }
+/* Room for all ten, so the other groups never move when Recently used fills up; on a narrow screen it shrinks and
+   shows fewer buttons (never smaller ones), and the groups stay together on a wide one (User Test r1). */
 .quick-band-recent .quick-band-buttons {
-  flex: 1 1 0;
+  flex: 0 1 auto;
+  width: calc(var(--quick-band-slot) * 10);
   min-width: 0;
   overflow: hidden;
 }

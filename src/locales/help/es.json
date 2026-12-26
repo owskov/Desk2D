@@ -1105,7 +1105,7 @@
       ],
       "steps": [
         "Active Ajustes → Mostrar funciones preliminares / experimentales y haga clic en Guardar: la barra rápida aparece justo debajo de la cinta. Haga clic en Vista → Barra rápida, o escriba QUICKBAR, para ocultarla y volver a mostrarla. Su elección se recuerda.",
-        "Usados recientemente muestra los comandos que inició por última vez, el más nuevo primero. En una pantalla estrecha muestra menos botones en lugar de botones más pequeños.",
+        "Usados recientemente muestra los comandos que inició por última vez, el más nuevo primero. En una pantalla estrecha muestra menos botones en lugar de botones más pequeños. Un comando que ya está en Más usados o Sugeridos a continuación no se muestra aquí una segunda vez.",
         "Más usados empieza con los comandos que más gente usa y cambia a los suyos cuando ha usado un comando cinco veces. Se calcula cuando aparece la barra, así los botones nunca cambian de sitio mientras trabaja.",
         "Sugeridos a continuación, en su propio marco, muestra cuatro comandos que suelen venir después: tras una línea, por ejemplo Desfase, Recortar, Cota y Empalme. Cuando ha hecho lo mismo tres veces después de un comando, su propio hábito va primero. Con objetos seleccionados muestra los mismos comandos que el menú contextual. Un comando que ya está en Más usados se marca allí con un marco discontinuo en lugar de mostrarse dos veces.",
         "Señale un botón, o llegue a él con Tab y las flechas, para ver su nombre, cómo escribirlo y por qué se sugiere. Haga clic para iniciar el comando, como en la cinta.",

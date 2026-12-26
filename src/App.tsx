@@ -6,7 +6,7 @@ import { openedDxfVersion, verifyDrawingSave } from '@export/verifyDrawingSave';
 import { hasComplexDxf, preserveComplexDxf, rememberComplexDxf } from '@dxf/preserveComplexDxf';
 import { QuickSetup } from './components/QuickSetup';
 import { QuickBand } from './components/QuickBand';
-import { clearQuickBandHistory, getQuickBandPrefs, noteQuickBandCommand, setQuickBandSuggestions, setQuickBandVisible, subscribeQuickBand } from '@core/quickBand';
+import { QUICK_BAND_COMMAND, clearQuickBandHistory, getQuickBandPrefs, noteQuickBandCommand, setQuickBandSuggestions, setQuickBandVisible, subscribeQuickBand } from '@core/quickBand';
 import { MyTemplatesList, RecentDrawingsList, recentTimeText } from './components/RecentDrawings';
 import { clearRecentDrawings, copyFileOf, readRecent, recentDrawingsAvailable, recentKindOf, rememberRecentDrawing,
   removeRecentDrawing, subscribeRecentDrawings, COPY_MAX_BYTES, type RecentEntry } from '@core/recentDrawings';
@@ -5125,6 +5125,8 @@ export const App: React.FC = () => {
   const setQuickBandShown = useCallback(
     (visible: boolean) => {
       setQuickBandVisible(visible);
+      // Hidden: point at the way back (View › Quick Bar), not only in the history (User Test r1).
+      if (!visible) triggerCliRibbonSpotlight(QUICK_BAND_COMMAND);
       appendLogs([
         visible
           ? 'Quick Bar shown below the Ribbon. Hide it with the arrow at its right end or in View → Quick Bar.'

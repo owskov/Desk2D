@@ -1140,7 +1140,7 @@
       ],
       "steps": [
         "Slå på Inställningar → Visa förhands- / experimentella funktioner och klicka på Spara: snabbfältet visas direkt under menyfliksområdet. Klicka på Vy → Snabbfält, eller skriv QUICKBAR, för att dölja det och visa det igen. Ditt val sparas.",
-        "Senast använda visar kommandona du startade sist, det nyaste först. På en smal skärm visar det färre knappar i stället för mindre.",
+        "Senast använda visar kommandona du startade sist, det nyaste först. På en smal skärm visar det färre knappar i stället för mindre. Ett kommando som redan står under Mest använda eller Förslag på nästa visas inte här en gång till.",
         "Mest använda börjar med de kommandon som flest använder och byter till dina egna när du har använt ett kommando fem gånger. Det räknas ut när fältet visas, så knapparna aldrig byter plats medan du arbetar.",
         "Förslag på nästa, i en egen ram, visar fyra kommandon som ofta kommer efter: efter en linje till exempel Förskjutning, Trimma, Mått och Avrundning. När du har gjort samma sak tre gånger efter ett kommando kommer din egen vana först. Med markerade objekt visar det samma kommandon som snabbmenyn. Ett kommando som redan står under Mest använda markeras där med en streckad ram i stället för att visas två gånger.",
         "Peka på en knapp, eller gå till den med Tabb och piltangenterna, för att se dess namn, hur du skriver den och varför den föreslås. Klicka för att starta kommandot, som i menyfliksområdet.",

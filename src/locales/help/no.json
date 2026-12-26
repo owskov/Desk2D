@@ -1128,7 +1128,7 @@
       ],
       "steps": [
         "Slå på Innstillinger → Vis forhåndsvisning / eksperimentelle funksjoner og klikk Lagre: hurtiglinjen vises rett under båndet. Klikk Visning → Hurtiglinje, eller skriv QUICKBAR, for å skjule den og vise den igjen. Valget ditt huskes.",
-        "Sist brukte viser kommandoene du startet sist, den nyeste først. På en smal skjerm viser den færre knapper i stedet for mindre.",
+        "Sist brukte viser kommandoene du startet sist, den nyeste først. På en smal skjerm viser den færre knapper i stedet for mindre. En kommando som allerede står under Mest brukte eller Forslag til neste, vises ikke her en gang til.",
         "Mest brukte begynner med kommandoene de fleste bruker, og bytter til dine egne når du har brukt en kommando fem ganger. Den regnes ut når linjen vises, så knappene aldri bytter plass mens du arbeider.",
         "Forslag til neste, i sin egen ramme, viser fire kommandoer som ofte kommer etterpå: etter en linje for eksempel Forskyv, Trim, Mål og Avrunding. Når du har gjort det samme tre ganger etter en kommando, kommer din egen vane først. Med valgte objekter viser den de samme kommandoene som høyreklikkmenyen. En kommando som allerede står under Mest brukte, markeres der med en stiplet ramme i stedet for å vises to ganger.",
         "Pek på en knapp, eller gå til den med Tab og piltastene, for å se navnet, hvordan du skriver den og hvorfor den foreslås. Klikk for å starte kommandoen, som i båndet.",

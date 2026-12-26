@@ -1188,7 +1188,7 @@
       ],
       "steps": [
         "Activez Paramètres → Afficher les fonctionnalités en aperçu / expérimentales et cliquez sur Enregistrer : la barre rapide apparaît juste sous le ruban. Cliquez sur Vue → Barre rapide, ou tapez QUICKBAR, pour la masquer et la réafficher. Votre choix est mémorisé.",
-        "Utilisées récemment montre les commandes lancées en dernier, la plus récente d’abord. Sur un écran étroit, elle montre moins de boutons plutôt que des boutons plus petits.",
+        "Utilisées récemment montre les commandes lancées en dernier, la plus récente d’abord. Sur un écran étroit, elle montre moins de boutons plutôt que des boutons plus petits. Une commande déjà présente dans Les plus utilisées ou Suggestions pour la suite n’apparaît pas une seconde fois ici.",
         "Les plus utilisées commence par les commandes que la plupart des gens utilisent et passe aux vôtres dès que vous avez utilisé une commande cinq fois. Elle est calculée à l’affichage de la barre, pour que les boutons ne changent jamais de place pendant votre travail.",
         "Suggestions pour la suite, dans son propre cadre, montre quatre commandes qui suivent souvent : après une ligne, par exemple Décaler, Ajuster, Cote et Raccord. Quand vous avez fait la même chose trois fois après une commande, votre propre habitude passe en premier. Avec des objets sélectionnés, elle montre les mêmes commandes que le menu contextuel. Une commande déjà dans Les plus utilisées y est marquée d’un cadre en pointillés au lieu d’apparaître deux fois.",
         "Pointez un bouton, ou atteignez-le avec Tab et les flèches, pour voir son nom, comment le taper et pourquoi il est suggéré. Cliquez pour lancer la commande, comme dans le ruban.",

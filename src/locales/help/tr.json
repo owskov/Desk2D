@@ -1095,7 +1095,7 @@
       ],
       "steps": [
         "Ayarlar → Önizleme / Deneysel özellikleri göster seçeneğini açıp Kaydet'e tıklayın: hızlı çubuk şeridin hemen altında görünür. Gizlemek ve yeniden göstermek için Görünüm → Hızlı çubuk'a tıklayın veya QUICKBAR yazın. Seçiminiz hatırlanır.",
-        "Son kullanılanlar en son başlattığınız komutları en yenisi önce olacak şekilde gösterir. Dar bir ekranda daha küçük değil, daha az düğme gösterir.",
+        "Son kullanılanlar en son başlattığınız komutları en yenisi önce olacak şekilde gösterir. Dar bir ekranda daha küçük değil, daha az düğme gösterir. En çok kullanılanlar veya Sonraki öneriler içinde zaten olan bir komut burada ikinci kez gösterilmez.",
         "En çok kullanılanlar çoğu kişinin kullandığı komutlarla başlar ve bir komutu beş kez kullandığınızda sizinkilere geçer. Çubuk göründüğünde hesaplanır, böylece düğmeler siz çalışırken asla yer değiştirmez.",
         "Sonraki öneriler, kendi çerçevesinde, sık sık ardından gelen dört komutu gösterir: bir çizgiden sonra örneğin Ötele, Kırp, Ölçü ve Köşe yuvarlatma. Bir komuttan sonra aynı şeyi üç kez yaptığınızda kendi alışkanlığınız önce gelir. Seçili nesneler varken sağ tık menüsüyle aynı komutları gösterir. En çok kullanılanlar'da zaten olan bir komut iki kez gösterilmek yerine orada kesikli bir çerçeveyle işaretlenir.",
         "Adını, nasıl yazılacağını ve neden önerildiğini görmek için bir düğmenin üzerine gelin veya Tab ve ok tuşlarıyla ona gidin. Komutu başlatmak için şeritteki gibi tıklayın.",

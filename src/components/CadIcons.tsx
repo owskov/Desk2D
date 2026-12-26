@@ -274,19 +274,26 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <polygon points="21,18 15,18 15,7" stroke={accent} />
         </svg>
       );
+    // Offset: a line and its parallel copy at a distance (the arrow), so it is not read as Arc or Fillet (User Test r1)
     case 'OFFSET':
       return (
         <svg {...s}>
-          <path d="M4 19 Q4 5 18 5" opacity="0.6" />
-          <path d="M9 21 Q9 10 20 10" stroke={accent} />
+          <line x1="3" y1="18" x2="21" y2="18" opacity="0.65" />
+          <line x1="3" y1="6" x2="21" y2="6" stroke={accent} />
+          <path d="M12 8.5v7M9.8 10.7 12 8.5l2.2 2.2M9.8 13.3 12 15.5l2.2-2.2" strokeWidth={1.4} />
         </svg>
       );
+    // Trim: scissors cutting off the red dashed end of a line at the blue cutting edge (User Test r1: the bare
+    // cross was not recognised)
     case 'TRIM':
       return (
         <svg {...s}>
-          <line x1="12" y1="3" x2="12" y2="21" stroke={accent} />
-          <line x1="3" y1="12" x2="12" y2="12" />
-          <line x1="12" y1="12" x2="21" y2="12" stroke="#f87171" strokeDasharray="2 2" />
+          <line x1="10" y1="2.5" x2="10" y2="11.5" stroke={accent} />
+          <line x1="2.5" y1="7" x2="10" y2="7" />
+          <line x1="10" y1="7" x2="21.5" y2="7" stroke="#f87171" strokeDasharray="2 2" />
+          <circle cx="11.5" cy="19.3" r="2.4" />
+          <circle cx="19" cy="19.3" r="2.4" />
+          <path d="M13.2 17.6 20.5 10M17.3 17.6 10 10" strokeWidth={1.6} />
         </svg>
       );
     case 'EXTEND':
@@ -337,13 +344,17 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <line x1="15" y1="8" x2="15" y2="16" stroke={warn} />
         </svg>
       );
+    // Join: two loose pieces pushed together (above) become one line (below) (User Test r1)
     case 'JOIN':
       return (
         <svg {...s}>
-          <line x1="3" y1="12" x2="10" y2="12" />
-          <line x1="14" y1="12" x2="21" y2="12" />
-          <polyline points="8,9 11,12 8,15" stroke={hi} />
-          <polyline points="16,9 13,12 16,15" stroke={hi} />
+          <line x1="3" y1="8" x2="9" y2="8" />
+          <line x1="15" y1="8" x2="21" y2="8" />
+          <polyline points="7.5,5.5 10.5,8 7.5,10.5" stroke={hi} />
+          <polyline points="16.5,5.5 13.5,8 16.5,10.5" stroke={hi} />
+          <line x1="3" y1="17" x2="21" y2="17" stroke={accent} strokeWidth={2} />
+          <circle cx="3" cy="17" r="1.2" fill={accent} stroke={accent} />
+          <circle cx="21" cy="17" r="1.2" fill={accent} stroke={accent} />
         </svg>
       );
     case 'EXPLODE':
