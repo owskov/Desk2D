@@ -54,9 +54,25 @@ function dxfTextValues(dxf: string): string[] {
 }
 
 describe('Table formula units', () => {
+  it('refreshes only results that depend on units when opening a saved table', () => {
+    const table = makeTable([
+      ['120 mm', '2 cm', '60', '120', '240'],
+      ['1.5', '7', '0.214286', '0.428572', ''],
+    ]);
+    table.formulas = {
+      '0,2': '=A1/B1', '0,3': '=C1*2', '0,4': '=SUM(D1;D1)',
+      '1,2': '=A2/B2', '1,3': '=C2*2',
+    };
+    const result = evaluateTableFormulas(table, { refreshUnitFormulasOnly: true });
+    expect(result.cells[0].slice(2)).toEqual(['#VALUE!', '#VALUE!', '#VALUE!']);
+    expect(result.cells[1]).toEqual(table.cells[1]);
+    expect(result.formulas).toEqual(table.formulas);
+  });
+
   it.each([
     ['120 mm', '2 cm'], ['12 cm', '20 mm'], ['-1,5 m', '2.5 ft'], ['12 in', '1 ft'], ['12"', "1'"],
     ['1 m²', '2 cm2'], ['1 m3', '2 dm³'], ['1 m³', '2 L'], ['1 kg', '2 g'], ['1 rad', '2°'],
+    ['1 Mm', '2 mm'], ['1 Mm²', '2 mm²'], ['1 Mm3', '2 mm³'],
     ['1 MPa', '1 mPa'], ['1 MW', '1 mW'], ['1 MN', '1 mN'], ['1 MHz', '1 mHz'],
     ['1 MV', '1 mV'], ['1 MA', '1 mA'], ['1 Mg', '1 mg'], ['1 ML', '1 ml'], ['1 Mbar', '1 mbar'],
     ['1 kPa', '1 bar'], ['1 kNm', '1 Nm'], ['1 nm', '1 mm'], ['1 €', '1 usd'],
@@ -74,7 +90,7 @@ describe('Table formula units', () => {
   });
 
   it.each([['MM', 'mm'], ['KG', 'kg'], ['m²', 'm2'], ['m3', 'm³'], ['μm', 'um'], ['"', 'in'], ["'", 'ft'],
-    ['MPa', 'MPa'], ['mW', 'mW'], ['Nm', 'Nm']])('accepts equivalent %s and %s', (a, b) => {
+    ['MPa', 'MPa'], ['mW', 'mW'], ['Nm', 'Nm'], ['MM²', 'mm2']])('accepts equivalent %s and %s', (a, b) => {
     const { cells } = evaluateTableFormulas(makeTable([
       [`12 ${a}`, `2 ${b}`, '=A1/B1', '=A1*B1', '=SUM(A1:B1)', '=A1+B1'],
     ]));

@@ -276,6 +276,8 @@ export type TableDecimalSeparator = '.' | ',';
 export interface EvaluateTableFormulasOptions {
   /** Fallback decimal mark when a table has only integer cells/literals and produces a fraction. */
   decimalSeparator?: TableDecimalSeparator;
+  /** On F2D open, preserve unrelated cached results and their original precision. */
+  refreshUnitFormulasOnly?: boolean;
 }
 
 const COMMA_DECIMAL_UI_LANGS = new Set([
@@ -342,9 +344,9 @@ class FormulaEvalError extends Error {
 
 // Canonical units grouped by quantity. No scale conversion is performed.
 const UNIT_GROUPS = {
-  length: ['nm', 'µm', 'mm', 'cm', 'dm', 'm', 'km', 'in', 'ft', 'yd', 'mil'],
-  area: ['mm²', 'cm²', 'dm²', 'm²', 'km²', 'in²', 'ft²'],
-  volume: ['mm³', 'cm³', 'dm³', 'm³', 'ml', 'Ml', 'cl', 'dl', 'l'],
+  length: ['nm', 'µm', 'mm', 'cm', 'dm', 'm', 'km', 'Mm', 'in', 'ft', 'yd', 'mil'],
+  area: ['mm²', 'cm²', 'dm²', 'm²', 'km²', 'Mm²', 'in²', 'ft²'],
+  volume: ['mm³', 'cm³', 'dm³', 'm³', 'Mm³', 'ml', 'Ml', 'cl', 'dl', 'l'],
   mass: ['mg', 'Mg', 'g', 'kg', 't', 'lb', 'oz'],
   angle: ['deg', 'rad'],
   power: ['kw', 'mw', 'Mw'],
@@ -357,7 +359,7 @@ const UNIT_GROUPS = {
   count: ['stk', 'pcs', 'ea'],
   currency: ['kr', 'dkk', 'eur', 'usd', 'gbp', 'chf', 'sek', 'nok'],
 };
-const unitGroup = new Map(Object.entries(UNIT_GROUPS).flatMap(([group, units]) => units.map(u => [u, group] as const)));
+const unitGroup = new Map(Object.entries(UNIT_GROUPS).flatMap(([group, units]) => units.map((u) => [u, group] as const)));
 
 const UNIT_ALIASES = new Map(Object.entries({
   'μm': 'µm', um: 'µm', 'sq in': 'in²', 'sq ft': 'ft²',
@@ -387,10 +389,11 @@ const SUFFIX_UNIT_RE = /^(.+?)(\s*)([A-Za-zµμ°€$£"'′″][A-Za-z0-9²³. 
 
 function suffixUnit(raw: string): string | null {
   const lower = raw.toLowerCase().replace(/2$/, '²').replace(/3$/, '³');
-  // Only fold case if it cannot conflate two units, e.g. Nm (torque) and nm (length).
-  if (lower === 'nm') return raw === 'Nm' || raw === 'nm' ? raw : null;
-  const mega = 'M' + lower.slice(1);
-  if (raw.startsWith('M') && unitGroup.has(mega)) return mega;
+  // Keep the prefix where it changes scale. MM is the customary spelling of mm, unlike Mm.
+  if (raw.startsWith('M') && !raw.startsWith('MM')) {
+    const mega = 'M' + lower.slice(1);
+    if (unitGroup.has(mega)) return mega;
+  }
   return UNIT_ALIASES.get(lower) ?? (unitGroup.has(lower) ? lower : null);
 }
 
@@ -405,7 +408,7 @@ type ParsedCellValue =
   | { kind: 'empty' }
   | { kind: 'error'; code: FormulaErrorCode }
   | ({ kind: 'number'; unit: string | null } & ParsedNumericToken)
-  | { kind: 'text'; looksNumeric: boolean };
+  | { kind: 'text'; looksNumeric: boolean; ambiguousUnit?: boolean };
 
 function parseUnsignedCellNumber(unsigned: string): ParsedNumericToken | null {
   if (!unsigned) return null;
@@ -552,9 +555,12 @@ function parseTableCellValue(raw: string): ParsedCellValue {
       const rawUnit = suf[3].trim();
       // Do not mistake scientific notation exponent (e.g. "1,5e3" or "2E4") for a unit suffix.
       if (!/^[eE][+-]?\d+$/.test(rawUnit)) {
-        if (rawUnit.length > 1) {
+        if (rawUnit.toLowerCase() === 'nm') {
+          // Nm (torque) and nm (length) are distinct. Never skip an ambiguous value as a header.
+          if (rawUnit !== 'Nm' && rawUnit !== 'nm') return { kind: 'text', looksNumeric: true, ambiguousUnit: true };
+          unit = rawUnit;
+        } else if (rawUnit.length > 1) {
           unit = suffixUnit(rawUnit);
-          if (!unit && rawUnit.toLowerCase() === 'nm') return { kind: 'text', looksNumeric: true };
         } else if (SYMBOL_UNITS[rawUnit]) {
           unit = SYMBOL_UNITS[rawUnit];
         } else if (SINGLE_LETTER_UNITS[rawUnit] && (gap.length > 0 || /[.,]/.test(candidateBody))) {
@@ -852,13 +858,13 @@ export function evaluateTableFormulas(
       const key = `${r},${c}`;
       const a1Key = toCellRef(r, c);
       const raw = cells[r][c] ?? '';
-      if (raw.trim().startsWith('=')) {
+      if (!options?.refreshUnitFormulasOnly && raw.trim().startsWith('=')) {
         const f = raw.trim();
         formulas[key] = f;
         activeFormulas.set(key, f);
-      } else if (formulas[key]?.trim().startsWith('=')) {
+      } else if (typeof formulas[key] === 'string' && formulas[key].trim().startsWith('=')) {
         activeFormulas.set(key, formulas[key].trim());
-      } else if (formulas[a1Key]?.trim().startsWith('=')) {
+      } else if (typeof formulas[a1Key] === 'string' && formulas[a1Key].trim().startsWith('=')) {
         activeFormulas.set(key, formulas[a1Key].trim());
       }
     }
@@ -902,6 +908,9 @@ export function evaluateTableFormulas(
 
   const memo = new Map<string, MemoEntry>();
   const visiting = new Set<string>();
+  // A product, COUNT or error can depend on a unit even when its result carries none.
+  const unitDependent = options?.refreshUnitFormulasOnly ? new Set<string>() : null;
+  let evaluatingKey = '';
 
   const evalCellEntry = (r: number, c: number): MemoEntry => {
     if (r < 0 || r >= table.rows || c < 0 || c >= table.cols) return { text: '' };
@@ -916,6 +925,8 @@ export function evaluateTableFormulas(
       return { text: '#CIRC!', error: '#CIRC!' };
     }
     visiting.add(key);
+    const parentKey = evaluatingKey;
+    evaluatingKey = key;
     try {
       const samples: FormatSample[] = [];
       const res = evalFormulaExpr(formula.slice(1), samples);
@@ -936,6 +947,7 @@ export function evaluateTableFormulas(
       memo.set(key, entry);
       return entry;
     } finally {
+      evaluatingKey = parentKey;
       visiting.delete(key);
     }
   };
@@ -945,6 +957,7 @@ export function evaluateTableFormulas(
     const key = `${r},${c}`;
     if (activeFormulas.has(key)) {
       const entry = evalCellEntry(r, c);
+      if (unitDependent?.has(key)) unitDependent.add(evaluatingKey);
       if (entry.error) return { kind: 'error', code: entry.error };
       if (entry.value !== undefined) {
         return {
@@ -959,6 +972,9 @@ export function evaluateTableFormulas(
       return parseTableCellValue(entry.text);
     }
     const parsed = parseTableCellValue(cells[r]?.[c] ?? '');
+    if (unitDependent && ((parsed.kind === 'number' && parsed.unit) || (parsed.kind === 'text' && parsed.ambiguousUnit))) {
+      unitDependent.add(evaluatingKey);
+    }
     if (parsed.kind === 'number' && parsed.decimals > 0 && !parsed.hasTrailingZero) {
       const colFixed = colFixedDecimals.get(c);
       if (colFixed !== undefined && colFixed === parsed.decimals) {
@@ -1217,6 +1233,7 @@ export function evaluateTableFormulas(
     const r = Number(rStr);
     const c = Number(cStr);
     const nextVal = evalCellEntry(r, c).text;
+    if (unitDependent && !unitDependent.has(key)) continue;
     if (cells[r][c] !== nextVal) anyCellChanged = true;
     cells[r][c] = nextVal;
   }
