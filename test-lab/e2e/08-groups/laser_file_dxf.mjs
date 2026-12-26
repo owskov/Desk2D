@@ -1,0 +1,176 @@
+// nybegynder-emne-01 (4): a new user with a 600 × 200 mm shelf, two holes and one dimension wants a laser file. In Core,
+// Output › Parts, Laser & Nesting only had 2D Nesting, and Export DXF wrote the dimension and both sheets with their
+// viewports without a word. Now Laser file (DXF) sits in that group and says what else the DXF would hold, with a clear
+// choice. nybegynder-emne-02 (B): Leave them out is the first choice, also on Enter, the question names dimensions,
+// the text on the sheet and the sheets in plain words, and Keep them is one click away. After Export DXF the result bar
+// says the same and offers Save without them. The drawing itself never changes. Only synthetic geometry; downloads go to a
+// temporary folder.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+export default {
+  id: 'laser_file_dxf',
+  title: 'Laser file (DXF) in Core says when dimensions or sheet viewports go into the DXF and lets the user leave them out; Export DXF says it afterwards',
+  commands: ['DXFOUT', 'RECTANG', 'CIRCLE', 'DIMLINEAR'],
+  async run(ctx) {
+    const { assert, recordStep, submitCli, waitRaf, clickRibbonTab, getActiveDoc } = ctx;
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'd2d-laser-file-'));
+    const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: false });
+    page.setDefaultTimeout(5000);
+    try {
+      const setup = page.locator('.quick-setup');
+      if (await setup.waitFor({ timeout: 4000 }).then(() => true, () => false)) {
+        await setup.locator('.btn-secondary').click();
+        await setup.waitFor({ state: 'detached', timeout: 4000 });
+      }
+      await page.evaluate(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true }));
+      const downloads = [];
+      page.on('download', (d) => downloads.push(d));
+      const question = page.getByTestId('confirm-dialog');
+      const bar = page.getByTestId('command-outcome-bar');
+      const confirmFinished = async () => {
+        const verified = page.getByTestId('file-notice-download-verified');
+        if (await verified.isVisible().catch(() => false)) await verified.click().catch(() => {});
+        if (/Did the download finish\?/.test(await question.innerText({ timeout: 200 }).catch(() => ''))) {
+          await page.getByTestId('confirm-dialog-confirm').click().catch(() => {});
+        }
+      };
+      const takeDownload = async (from) => {
+        const t0 = Date.now();
+        while (downloads.length <= from && Date.now() - t0 < 15000) { await confirmFinished(); await page.waitForTimeout(100); }
+        assert(downloads.length > from, 'A file must be downloaded');
+        const d = downloads[from];
+        const file = path.join(tmp, String(from), d.suggestedFilename());
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        await d.saveAs(file);
+        await page.waitForTimeout(300);
+        await confirmFinished();
+        return fs.readFileSync(file, 'utf8');
+      };
+      const asked = async (ms) => {
+        const t0 = Date.now();
+        while (Date.now() - t0 < ms) {
+          const text = await question.innerText({ timeout: 100 }).catch(() => '');
+          if (text && !/Did the download finish\?/.test(text)) return text;
+          await page.waitForTimeout(100);
+        }
+        return '';
+      };
+      const count = (dxf, name) => (dxf.match(new RegExp(`\\r?\\n\\s*0\\r?\\n${name}\\r?\\n`, 'g')) ?? []).length;
+      const unchanged = async () => {
+        const doc = await getActiveDoc(page);
+        assert(doc.entities.filter((e) => e.type === 'dimension').length === 1 && doc.layouts.length === 2,
+          'The drawing itself lost its dimension or its sheets');
+      };
+      const laserBtn = page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: 'Laser file (DXF)' }).first();
+
+      await ctx.startBlankViaRibbon(page);
+      for (const t of ['RECTANG', '0,0', '600,200', 'CIRCLE', '100,100', '4', 'CIRCLE', '500,100', '4', 'DIMLINEAR', '0,0', '600,0', '300,-30']) {
+        await submitCli(page, t);
+        await waitRaf(page);
+      }
+      await page.keyboard.press('Escape');
+      const start = await getActiveDoc(page);
+      assert(start.entities.filter((e) => e.type === 'circle').length === 2 && start.entities.filter((e) => e.type === 'dimension').length === 1,
+        'The shelf should have two holes and one dimension');
+
+      await recordStep('Find the laser file', 'Output › Parts, Laser & Nesting', 'Core, 1280 px', async () => {
+        await clickRibbonTab(page, 'Output');
+        await laserBtn.waitFor({ state: 'visible' }).catch(() => { throw new Error('No Laser file (DXF) on the Output tab in Core'); });
+        const group = laserBtn.locator('xpath=ancestor::div[contains(concat(" ",@class," ")," ribbon-group ")][1]');
+        const title = (await group.locator('.ribbon-group-title').innerText()).trim();
+        assert(title === 'Parts, Laser & Nesting', `The group is called "${title}"`);
+        assert(/Laser file \(DXF\)/.test(await laserBtn.innerText()), 'The button does not say Laser file (DXF)');
+        await laserBtn.scrollIntoViewIfNeeded();
+        const box = await laserBtn.boundingBox();
+        assert(box && box.x >= 0 && box.x + box.width <= 1280, 'The button is cut off at 1280 px');
+        return title;
+      });
+
+      await recordStep('Laser file: Enter leaves them out', 'Laser file (DXF) › Enter', 'Mouse + Enter', async () => {
+        const from = downloads.length;
+        await laserBtn.click();
+        const text = await asked(4000);
+        assert(/dimensions \(1\)/.test(text) && /sheets \(2\) with the text on them/.test(text),
+          `The question does not say in plain words what comes along: "${text.slice(0, 300)}"`);
+        assert(/only the part/.test(text) && /drawing stays as it is/.test(text),
+          `The question does not say what is left out and that the drawing stays: "${text.slice(0, 300)}"`);
+        assert(!/viewport|paper space/i.test(text) && !/\bDIMENSION\b/.test(text), `The question uses technical words: "${text.slice(0, 300)}"`);
+        const focused = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+        assert(focused === 'confirm-dialog-confirm' && /Leave them out/.test(await page.getByTestId('confirm-dialog-confirm').innerText()),
+          `The first choice must be Leave them out, focus is on "${focused}"`);
+        assert(/Keep them/.test(await page.getByTestId('confirm-dialog-secondary').innerText()), 'Keep them is not one click away');
+        await page.keyboard.press('Enter');
+        const dxf = await takeDownload(from);
+        assert(count(dxf, 'DIMENSION') === 0 && count(dxf, 'VIEWPORT') === 0, 'The laser file still holds a dimension or a viewport');
+        assert(count(dxf, 'CIRCLE') === 2 && count(dxf, 'LWPOLYLINE') + count(dxf, 'POLYLINE') >= 1, 'The laser file lost the shelf or its holes');
+        await bar.waitFor();
+        assert(/without dimensions and sheets/.test(await bar.innerText()), 'No visible confirmation after the laser file');
+        await unchanged();
+        return 'Enter: no DIMENSION, no VIEWPORT, 2 holes kept';
+      });
+
+      await recordStep('Laser file: keep them is one click away', 'Laser file (DXF) › Keep them', 'Mouse', async () => {
+        const from = downloads.length;
+        await laserBtn.click();
+        await asked(4000);
+        await page.getByTestId('confirm-dialog-secondary').click();
+        const dxf = await takeDownload(from);
+        assert(count(dxf, 'DIMENSION') === 1 && count(dxf, 'VIEWPORT') > 0, 'Keep them did not keep the dimension and the sheets');
+        await unchanged();
+        return 'Keep them: DIMENSION and VIEWPORT written';
+      });
+
+      await recordStep('Laser file: cancel', 'Laser file (DXF) › Cancel', 'Mouse', async () => {
+        const from = downloads.length;
+        await laserBtn.click();
+        await asked(4000);
+        await page.getByTestId('confirm-dialog-cancel').click();
+        await page.waitForTimeout(800);
+        assert(downloads.length === from, 'Cancel saved a file');
+        return 'nothing saved';
+      });
+
+      await recordStep('Export DXF says it afterwards', 'Output › Export DXF › Save without them', 'Mouse', async () => {
+        const from = downloads.length;
+        await page.locator('.cad-ribbon-strip [data-ribbon-cmd="DXFOUT"]').first().click();
+        const full = await takeDownload(from);
+        assert(count(full, 'DIMENSION') === 1 && count(full, 'VIEWPORT') > 0, 'Export DXF changed what it writes');
+        const offer = page.getByTestId('outcome-dxf-without-extras-btn');
+        await offer.waitFor({ timeout: 3000 }).catch(() => { throw new Error('Export DXF did not say that dimensions and sheets came along'); });
+        const text = await bar.innerText();
+        assert(/dimensions \(1\)/.test(text) && /viewports \(2\)/.test(text), `The result bar does not say what came along: "${text}"`);
+        await offer.click();
+        const laser = await takeDownload(from + 1);
+        assert(count(laser, 'DIMENSION') === 0 && count(laser, 'VIEWPORT') === 0, 'Save without them still wrote them');
+        await unchanged();
+        return 'Export DXF unchanged; Save without them gives the laser file';
+      });
+
+      await recordStep('Shelf in a block', 'Select all › BLOCK › SHELF › Laser file (DXF)', 'Count the dimension and omit its graphics', async () => {
+        await submitCli(page, 'SELECTALL');
+        await submitCli(page, 'BLOCK');
+        await page.locator('label:has-text("Block Name") input').fill('SHELF');
+        await page.locator('.modal-card button.btn-primary').first().click();
+        await page.locator('.modal-card').waitFor({ state: 'detached' });
+        await clickRibbonTab(page, 'Output');
+        const from = downloads.length;
+        await laserBtn.click();
+        assert(/dimensions \(1\)/.test(await asked(4000)), 'SHELF dimension missing from count');
+        await page.getByTestId('confirm-dialog-confirm').click();
+        const dxf = await takeDownload(from);
+        for (const kind of ['DIMENSION', 'TEXT', 'LINE', 'VIEWPORT']) assert(!count(dxf, kind), kind + ' in laser file');
+        assert(count(dxf, 'INSERT') === 1 && count(dxf, 'CIRCLE') === 2 && count(dxf, 'LWPOLYLINE') === 1, 'Shelf geometry changed');
+        assert((await getActiveDoc(page)).blocks.SHELF.entities.some(e => e.type === 'dimension'), 'SHELF changed');
+        return '1 insert, 1 shelf, 2 holes, no dimension graphics';
+      });
+
+      assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
+        'Console/page errors: ' + JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400));
+    } finally {
+      await context.close();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  },
+};

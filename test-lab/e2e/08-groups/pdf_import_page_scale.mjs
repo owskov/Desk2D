@@ -1,6 +1,6 @@
 // Suite 08 · 8.G[pdf_import_page_scale] — pdf-import-side-01: a plan drawn at 1:50 comes in from a PDF at its real
 // size. The user picks the page (or all pages side by side) and the drawing scale in a small window (Enter imports,
-// Esc cancels); a common scale written in the PDF is suggested, several or unclear ones give 1:1 and the window says
+// Esc cancels); a labelled drawing scale is suggested. Unclear scales require a manual choice and the window says
 // so. The notice after the import names page and scale and has a Calibrate Scale button; PDFATTACH and IMAGEATTACH
 // point to it as well, and after calibrating the view shows the drawing. All PDFs are synthetic and built here.
 import fs from 'node:fs';
@@ -58,7 +58,8 @@ export default {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'desk2d-8g-pdf-import-'));
     const write = (name, bytes) => { const f = path.join(tmp, name); fs.writeFileSync(f, bytes); return f; };
     const plan = write('plan-2pages.pdf', buildPdf([planPage(['SCALE 1:50', 'DRAWN 2026-12-26 11:50']), detailPage()]));
-    const mixed = write('plan-mixed.pdf', buildPdf([planPage(['PLAN 1:50', 'DETAIL A 1:20'])]));
+    const mixed = write('plan-mixed.pdf', buildPdf([planPage(['SCALE 1:50', 'SCALE 1:20'])]));
+    const bare = write('plan-bare.pdf', buildPdf([planPage(['1:50'])]));
     const clock = write('plan-clock.pdf', buildPdf([planPage(['PRINTED 11:50', 'kl. 1:50'])]));
     const locked = write('locked.pdf', buildPdf([planPage(['SCALE 1:50'])], { encrypt: true }));
     const blank = write('scan-only.pdf', buildPdf(['']));
@@ -189,6 +190,24 @@ export default {
         return 'Calibrated 180 → 9000 mm from the notice, wall in view, one Undo back to 180';
       });
 
+      for (const [factor, grade] of [[40, 'FALL 1:50'], [48, 'SLOPE 1:20']]) {
+        await recordStep('Drawing scale ' + factor, 'Import a 100 mm line and press Enter', 'Only the labelled scale sets the length', async () => {
+          const name = 'graded-plan-' + factor;
+          const content = [
+            `0 0 m ${pt(100)} 0 l S`, text(20, 20, 10, 'SCALE 1:' + factor),
+            text(20, 40, 10, grade), text(20, 60, 10, factor * 100 + ' mm'),
+          ].join('\n');
+          await importPdf(write(name + '.pdf', buildPdf([content])));
+          await dialog.waitFor({ state: 'visible', timeout: 15000 });
+          assert(await page.getByTestId('pdf-import-scale-custom').inputValue() === String(factor), 'Custom scale must match the label');
+          await page.keyboard.press('Enter');
+          await page.waitForFunction((id) => window.__DESK2D_TEST__.getStateSummary().activeTabName.startsWith(id), name, { timeout: 15000 });
+          const length = wall(await doc());
+          assert(Math.abs(length - factor * 100) < 0.01, 'Unexpected length ' + length);
+          return length.toFixed(2) + ' mm';
+        });
+      }
+
       for (const [units, factor, eps] of [['m', 1000, 0.5 / 1000], ['in', 25.4, 0.5 / 25.4]]) {
         await recordStep(`True size in ${units}`, `UNITS ${units} > PDF Import at 1:50`, `9000 mm wall in a drawing in ${units}`, async () => {
           await page.keyboard.press('Escape');
@@ -214,21 +233,30 @@ export default {
         });
       }
 
-      await recordStep('Never a silent guess', 'Window on a page with 1:50 and 1:20, and on one with clock times', '1:1 suggested and said', async () => {
-        await importPdf(mixed);
-        await dialog.waitFor({ state: 'visible', timeout: 15000 });
+      await recordStep('Never a silent guess', 'Try Enter on mixed scales and a bare ratio', 'A scale must be chosen first', async () => {
         const note = page.getByTestId('pdf-import-scale-note');
-        assert(await page.getByTestId('pdf-import-scale').inputValue() === '1' && await note.getAttribute('data-status') === 'several'
-          && /several scales \(1:50, 1:20\), so 1:1 is suggested/.test(await note.innerText()), `Mixed: "${await note.innerText()}"`);
-        await page.keyboard.press('Escape');
-        await dialog.waitFor({ state: 'hidden', timeout: 5000 });
+        const list = page.getByTestId('pdf-import-scale');
+        const ok = page.getByTestId('pdf-import-ok');
+        for (const [file, status] of [[mixed, 'several'], [bare, 'uncertain']]) {
+          await importPdf(file);
+          await dialog.waitFor({ state: 'visible', timeout: 15000 });
+          assert(await list.inputValue() === '' && await note.getAttribute('data-status') === status
+            && /uncertain.*check a known length/.test(await note.innerText()), 'Missing warning: ' + await note.innerText());
+          await page.keyboard.press('Enter');
+          await waitRaf(page);
+          assert(await dialog.isVisible() && await ok.isDisabled(), 'Enter must wait for an explicit choice');
+          await list.selectOption('1');
+          assert(await ok.isEnabled(), 'Explicit 1:1 must be allowed');
+          await page.keyboard.press('Escape');
+          await dialog.waitFor({ state: 'hidden', timeout: 5000 });
+        }
         await importPdf(clock);
         await dialog.waitFor({ state: 'visible', timeout: 15000 });
         assert(await page.getByTestId('pdf-import-scale').inputValue() === '1' && await note.getAttribute('data-status') === 'none',
           `Clock times must not be read as a scale: "${await note.innerText()}"`);
         await page.keyboard.press('Escape');
         await dialog.waitFor({ state: 'hidden', timeout: 5000 });
-        return 'Several scales → 1:1 and said; 11:50 and "kl. 1:50" → no scale';
+        return 'Several scales or one bare ratio → explicit choice; 11:50 and "kl. 1:50" → no scale';
       });
 
       await recordStep('Clear messages', 'Password PDF, PDF without vectors, PDF with 60 pages', 'Clear message, nothing hangs', async () => {

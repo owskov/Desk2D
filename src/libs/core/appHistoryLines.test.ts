@@ -226,7 +226,7 @@ describe('app history lines in the UI language (oversaet-rest-app-01)', () => {
   it('finds the app history lines in App.tsx', () => {
     expect(appLines()).toEqual(expect.arrayContaining([
       // The PURGE "Found …" line is built by purgeFoundText since it got singular and plural; purgeHistoryLine shows it.
-      'SHAREVIEWER: Saved "2_review.html" on this computer (nothing is uploaded).',
+      'SHAREVIEWER: Saved "2" on this computer (nothing is uploaded).',
       'Exported viewport snapshot "2.png".', 'BEDIT: Deleted block "2" and 2 model insertions.',
     ]));
     expect(appLines().length).toBeGreaterThanOrEqual(130);

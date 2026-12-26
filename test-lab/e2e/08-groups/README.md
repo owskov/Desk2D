@@ -26,7 +26,7 @@ export default {
 ```
 
 `ctx` provides: `browser`, `baseUrl`, `assert`, `submitCli`, `recordStep`, `openWorkflowPage({ viewport, enablePreview })`,
-`ensurePreviewFeaturesEnabled`, `startBlankViaRibbon`, `getActiveDoc`, `worldToPagePoint`, `clickRibbonTab`,
+`ensurePreviewFeaturesEnabled`, `startBlankViaRibbon`, `startSampleViaQuickSetup`, `getActiveDoc`, `worldToPagePoint`, `clickRibbonTab`,
 `clickRibbonTool`, `waitRaf`, `inspectOpenModalForDeadEnd`.
 
 ## What each group section must prove (AGENTS.md §7)

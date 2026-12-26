@@ -960,9 +960,12 @@ function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/** NEST_SHEET and NEST_LABELS: the sheet edge and labels 2D Nesting writes into a sheet DXF (reference, never cut). */
+/**
+ * NEST_SHEET and NEST_LABELS: the sheet edge and labels 2D Nesting writes into a sheet DXF; REVISION_CLOUDS: the
+ * revision clouds saved from DWG Compare (reference, never cut).
+ */
 const NON_PART_LAYER_NAMES_RE =
-  /^(DEFPOINTS|DIMENSIONS?|DIMS?|CENTER|CENTERLINES?|HATCH|TEXT|ANNOT(ATION)?|NOTES?|TITLEBLOCK|VIEWPORTS?|CONSTRUCTION|GRID|NEST_SHEET|NEST_LABELS)$/i;
+  /^(DEFPOINTS|DIMENSIONS?|DIMS?|CENTER|CENTERLINES?|HATCH|TEXT|ANNOT(ATION)?|NOTES?|TITLEBLOCK|VIEWPORTS?|CONSTRUCTION|GRID|NEST_SHEET|NEST_LABELS|REVISION_CLOUDS)$/i;
 
 /** Dimension, text, centre-line and construction words of the shared 13-language list (COTAS, TEKST, HARTLIJN, 辅助线). */
 const NON_PART_LAYER_WORDS: ReadonlySet<string> = new Set(

@@ -1,3 +1,5 @@
+import { PlotPreview } from './PlotPreview';
+import { useStudioWindow } from './StudioWindow';
 import { usePanelState } from './panelUndo';
 import { ProgressSettings } from './ProgressSettings';
 import { progress as trackActivity } from '@core/progressMetrics';
@@ -128,6 +130,7 @@ import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, tableDefa
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { checkSheetFit, computeTiledPdfGrid, modelPlotExtents } from '@export/index';
 import { inspectNestExport, nestSheetsOnlyDoc } from '@cam/index';
+import { suggestMetricSheet, takesMetricSheetSuggestion } from '@export/metricPaper';
 import { NestExportChoice } from './NestExportChoice';
 import { getRasterImageReadyRev, renderPlotPreview, subscribeRasterImageReady, type UxCanvasOverlay } from '@renderer/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
@@ -254,6 +257,7 @@ interface DialogsProps {
   previousCompare?: CompareSession;
   /** DWG Compare: what each tab knows about its file (current tab, then the other tabs in otherDocs order). */
   compareFacts?: { current: CompareFileFacts; others: CompareFileFacts[] };
+  compareOpened?: { tabId: string; n: number } | null;
   selectedIds: Set<string>;
   cursorWorld: Point2D;
   onClose: () => void;
@@ -1004,6 +1008,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             currentTabIndex={props.currentTabIndex}
             previousCompare={props.previousCompare}
             compareFacts={props.compareFacts}
+            compareOpened={props.compareOpened}
             selectedIds={selectedIds}
             cursorWorld={cursorWorld}
             onClose={onClose}
@@ -1139,6 +1144,18 @@ const PlotModal: React.FC<{
         if (chosen !== undefined) c.showTitleBlock = chosen;
         else if (own.status === 'found') c.showTitleBlock = false;
       }
+      // nybegynder-emne-01: a metric drawing on Desk2D's untouched A3 sheet at Fit starts on the smallest A sheet at a
+      // common scale, so the title block says 1:5 instead of FIT. A remembered choice is applied over this by
+      // initSourceState, and a sheet the user set up keeps its paper and scale.
+      if (takesMetricSheetSuggestion(doc, base)) {
+        const metric = suggestMetricSheet(doc, c);
+        if (metric) {
+          c.paperSize = metric.paperSize;
+          c.orientation = metric.orientation;
+          c.scale = metric.scale;
+          if (!isPureModelLayout(base)) c.name = autoLayoutNameForPaper(c.name, metric.paperSize);
+        }
+      }
       return c;
     },
     [doc, memory],
@@ -1158,7 +1175,8 @@ const PlotModal: React.FC<{
         nextCfg = { ...nextCfg, ...carryOutput };
       }
       if (forceTiled) nextCfg = { ...nextCfg, tiledPrint: true };
-      const nextScaleText = rec?.choices.scaleText ?? String(nextCfg.scale);
+      // A recall without a scale (an untouched sheet suggestion, see rememberSnapshot) shows the fresh one.
+      const nextScaleText = (rec && rec.choices.fields.scale !== undefined ? rec.choices.scaleText : undefined) ?? String(nextCfg.scale);
       return { baseSheet: base, cfg: nextCfg, scaleText: nextScaleText, recall: rec };
     },
     [baseLayoutForSource, buildFreshCfg, memory],
@@ -1229,7 +1247,7 @@ const PlotModal: React.FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const studio = useStudioWindow('plot');
   const paleColorCount = useMemo(() => countPalePlotColors(doc), [doc]);
   const precheckAll = useMemo(() => getPreExportCheck(doc), [doc]);
   const precheckIssues = useMemo(() => precheckAll.filter((c) => isPlotPrecheckIssue(c, doc)), [precheckAll, doc]);
@@ -1254,13 +1272,24 @@ const PlotModal: React.FC<{
       const fields = pickPlotChoiceFields(currentCfg);
       // Tiling is a one-file choice and must never stick to the next Plot opening.
       delete fields.tiledPrint;
+      // nybegynder-emne-01: an untouched sheet suggestion is not the user's choice. Leaving it out lets the next
+      // opening suggest again for the drawing as it is then, and the sheet is not offered an update it never asked for.
+      if (takesMetricSheetSuggestion(doc, sheetBase)) {
+        const fresh = buildFreshCfg(sheetBase, false);
+        if (currentCfg.paperSize === fresh.paperSize && currentCfg.orientation === fresh.orientation && currentCfg.scale === fresh.scale) {
+          delete fields.paperSize;
+          delete fields.orientation;
+          delete fields.scale;
+          if (fields.name === fresh.name) delete fields.name;
+        }
+      }
       memory?.remember(sheetBase, {
         fields,
         scaleText: currentScaleText,
         plotArea: currentArea.kind === 'extents' ? undefined : currentArea,
       });
     },
-    [memory],
+    [memory, doc, buildFreshCfg],
   );
 
   const latest = useRef({ sourceId, baseSheet, cfg, scaleText, plotArea });
@@ -1390,17 +1419,7 @@ const PlotModal: React.FC<{
 
   const rasterImageRev = useSyncExternalStore(subscribeRasterImageReady, getRasterImageReadyRev);
 
-  useEffect(() => {
-    const canvas = previewCanvasRef.current;
-    if (!canvas) return;
-    const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
-    const cssW = 360;
-    const cssH = 290;
-    canvas.width = Math.round(cssW * dpr);
-    canvas.height = Math.round(cssH * dpr);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const drawPreview = useCallback((ctx: CanvasRenderingContext2D, cssW: number, cssH: number) => {
     renderPlotPreview(
       ctx,
       cssW,
@@ -1456,8 +1475,9 @@ const PlotModal: React.FC<{
 
   return (
     <>
-      <div className="modal-header">
+      <div className="modal-header" onDoubleClick={studio.onDoubleClick}>
         <h3>{tr("Plot & Export Vector PDF")}</h3>
+        {studio.button}
         <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-body plot-modal-split">
@@ -2165,13 +2185,10 @@ const PlotModal: React.FC<{
                 : `${cfg.paperSize} ${cfg.orientation === 'landscape' ? tr('Landscape') : tr('Portrait')} · ${formatPlotScaleLabel(effectiveCfg, uiLang)}${areaPreviewBadge}`}
             </span>
           </div>
-          <canvas
-            ref={previewCanvasRef}
-            className="plot-preview-canvas"
-            data-testid="plot-live-preview"
-            width={360}
-            height={290}
-          />
+          <PlotPreview draw={drawPreview} paper={effectiveCfg} poster={tileGrid ? {
+            width: tileGrid.sheetWidthMm + (tileGrid.cols - 1) * Math.max(10, tileGrid.sheetWidthMm - tileGrid.overlapMm),
+            height: tileGrid.sheetHeightMm + (tileGrid.rows - 1) * Math.max(10, tileGrid.sheetHeightMm - tileGrid.overlapMm),
+          } : undefined} />
           <div className="plot-preview-caption">
             <span>{sheetDimText}</span>
             <span data-testid="plot-preview-style">
@@ -3962,11 +3979,11 @@ const UnitsModal: React.FC<{
             </span>
           </label>
           <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
-            {__tr("By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal CNC/CAM, Split Parts, Tables/GD&amp;T &amp; DXF Laser Cleanup while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.")}
+            {__tr("By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal CNC/CAM, Split Parts &amp; Tables/GD&amp;T while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.")}
           </p>
           {previewEnabled && (
             <p className="prop-hint" style={{ margin: '0 0 6px' }} data-testid="settings-preview-laser-heal">
-              {__tr("Laser-Heal: click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.")}
+              {__tr("Laser-Heal requires Preview. Click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Illustrator → Laser Studio.")}
             </p>
           )}
           {previewEnabled && onSaveAcademyMode && (

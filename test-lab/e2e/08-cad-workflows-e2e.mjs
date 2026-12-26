@@ -161,6 +161,19 @@ async function startBlankViaRibbon(page) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 
+/**
+ * nybegynder-emne-02: a new user starts on a blank sheet. A check that needs the sample floor plan chooses it the way a
+ * user does: the Architectural Floor Plan chip in the first-run Quick setup (one click, it starts at once).
+ */
+async function startSampleViaQuickSetup(page) {
+  const setup = page.locator('.quick-setup');
+  await setup.waitFor({ timeout: 8000 });
+  await setup.getByTestId('welcome-template-floorplan').click();
+  await setup.waitFor({ state: 'detached', timeout: 8000 });
+  await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCount ?? 0) > 0, null, { timeout: 8000 });
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
+
 async function getActiveDoc(page) {
   const raw = await page.evaluate(() => window.__DESK2D_TEST__.serializeActiveProject());
   return JSON.parse(raw).document;
@@ -422,6 +435,7 @@ export async function runCadWorkflowsSuite({
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="DWGCOMPARE"]').count() >= 1, 'Graduated DWG Compare missing on Tools in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="NESTREMNANT"]').count() >= 1, 'Graduated Nest on Remnant missing on Tools in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="SPLITPARTS"]').count() === 0, 'Preview-gated Split Parts must stay hidden in Core mode');
         for (const cmd of ['SCRIPT', 'APPLOAD', 'JSRUN', 'ALIASEDIT']) {
           assert(await page.locator(`.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="${cmd}"]`).count() >= 1, `Graduated Scripts & Macros button ${cmd} missing on Tools in Core mode`);
@@ -434,6 +448,8 @@ export async function runCadWorkflowsSuite({
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="ENGRAVETEXT"]').count() >= 1, 'Graduated Engrave Name missing on Output in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="MVIEW"]').count() >= 1, 'Graduated MVIEW missing on Output in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="LASERCLEAN"]').count() >= 1, 'Graduated Laser Clean missing on Output in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="NESTREMNANT"]').count() >= 1, 'Graduated Nest on Remnant missing on Output in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="GCODEOUT"]').count() === 0, 'Preview-gated CNC/CAM must stay hidden in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="SPLITPARTS"]').count() === 0, 'Preview-gated Split Parts must stay hidden on Output in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="LASERHEAL"]').count() === 0, 'Preview-gated Laser-Heal must stay hidden on Output in Core mode');
@@ -463,7 +479,7 @@ export async function runCadWorkflowsSuite({
         );
         await clickRibbonTab(page, 'Home');
         assert(await page.locator('[data-testid="ribbon-draw-more"]').count() >= 1, 'Graduated Draw · More curves slide-out missing on Home in Core mode');
-        return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: graduated groups active (incl. AI Import / Illustrator → Laser, Find Blocks, Scripts & Macros) & Preview-only groups (CAM, Split Parts, Laser Cleanup, GD&T) gated off`;
+        return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: graduated groups active (incl. AI Import / Illustrator → Laser, Laser Clean, Nest on Remnant, Find Blocks, Scripts & Macros) & Preview-only groups (CAM, Split Parts, GD&T) gated off`;
       });
 
       await ensurePreviewFeaturesEnabled(page);
@@ -1928,25 +1944,38 @@ export async function runCadWorkflowsSuite({
         await page.waitForFunction(() => !document.querySelector('[data-testid="cli-command-hint"]'), null, { timeout: 2000 });
         await page.keyboard.press('Escape');
 
-        // Blocked action guard: in Paper Space, blocked Ribbon Line click & CLI LINE submit show ZERO hint/spotlight
-        const layoutTabs = page.locator('[data-testid^="space-tab-"]').filter({ hasNotText: /^Model$/i });
-        if ((await layoutTabs.count()) > 0) {
-          await layoutTabs.first().click();
-          await waitRaf(page);
-          await clickRibbonTool(page, /^Line$/);
-          await waitRaf(page);
-          assert((await page.locator('[data-testid="cli-command-hint"]').count()) === 0, 'Blocked Paper Space Ribbon click should not show CLI hint!');
-          await cliInput.click();
-          await cliInput.fill('line');
-          await cliInput.press('Enter');
-          await waitRaf(page);
-          assert(
-            (await page.evaluate(() => document.querySelector('[data-ribbon-cmd="LINE"]')?.getAttribute('data-cli-highlight'))) === null,
-            'Blocked Paper Space CLI submit should not spotlight LINE button!',
-          );
-          await page.click('[data-testid="space-tab-model"]');
-          await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeSpace === 'model', null, { timeout: 4000 });
-        }
+        // LINE runs on the sheet created above. Each entry point should teach the other one.
+        await page.getByTestId('space-tab-Shop Sheet A3 Rev B').click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeSpace !== 'model', null, { timeout: 4000 });
+        const waitForSheetLine = () => page.waitForFunction(() => {
+          const state = window.__DESK2D_TEST__.getStateSummary();
+          return state.activeSpace !== 'model' && state.activeCommand?.name === 'LINE';
+        }, null, { timeout: 2000 });
+        await clickRibbonTool(page, /^Line$/);
+        await waitForSheetLine();
+        await page.waitForSelector('[data-testid="cli-command-hint"][data-hint-cmd="LINE"]', { timeout: 2000 });
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !window.__DESK2D_TEST__.getStateSummary().activeCommand, null, { timeout: 2000 });
+
+        await cliInput.fill('line');
+        await cliInput.press('Enter');
+        await waitForSheetLine();
+        await page.waitForSelector('[data-ribbon-cmd="LINE"][data-cli-highlight="spotlight"]', { timeout: 2000 });
+        assert(await page.getByTestId('cli-command-hint').count() === 0, 'CLI LINE on a sheet should not repeat the Ribbon hint');
+        await page.keyboard.press('Escape');
+
+        // EXPLODE is still model-only. Neither entry point should advertise a rejected command.
+        await clickRibbonTool(page, /^Explode$/);
+        await waitRaf(page);
+        assert(await page.getByTestId('cli-command-hint').count() === 0, 'Blocked Explode should not show a CLI hint');
+        await cliInput.fill('explode');
+        await cliInput.press('Enter');
+        await waitRaf(page);
+        const paperState = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+        assert(paperState.activeSpace !== 'model' && !paperState.activeCommand, 'EXPLODE must stay blocked on a sheet');
+        assert(await page.locator('[data-ribbon-cmd="EXPLODE"][data-cli-highlight]').count() === 0, 'Blocked EXPLODE should not highlight the Ribbon');
+        await page.getByTestId('space-tab-model').click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeSpace === 'model', null, { timeout: 4000 });
 
         // Both grouping commands accept tool-first selection.
         await page.keyboard.press('Escape');
@@ -1971,7 +2000,7 @@ export async function runCadWorkflowsSuite({
         assert(saveF2dAttr === null, `Save .f2d should not carry data-ribbon-cmd="SAVE", got "${saveF2dAttr}"`);
         await clickRibbonTab(page, 'Home');
 
-        return 'CLI->Ribbon live preview + arrow-pick + cross-tab dot + submit spotlight + Ribbon->CLI bold-prefix (**L**ine), Explode · X, ZW->ZOOM adopt, QSelect/Plot modal hold, Paper Space guard & truthfulness verified';
+        return 'CLI->Ribbon live preview + arrow-pick + cross-tab dot + submit spotlight + Ribbon->CLI bold-prefix (**L**ine), Explode · X, ZW->ZOOM adopt, QSelect/Plot modal hold, Paper Space LINE hints & EXPLODE guard verified';
       });
 
       // 8.21 TOP-MENU RIBBON TAB CUSTOMIZATION (SHOW/HIDE, ACTIVE-TAB FALLBACK, PERSISTENCE & SETTINGS SYNC)
@@ -2448,6 +2477,7 @@ export async function runCadWorkflowsSuite({
         evidence.watch(await openWorkflowPage(browser, srv.baseUrl, opts.viewport, { enablePreview: opts.enablePreview ?? true })),
       ensurePreviewFeaturesEnabled,
       startBlankViaRibbon,
+      startSampleViaQuickSetup,
       getActiveDoc,
       worldToPagePoint,
       waitForMeasuredCanvas,

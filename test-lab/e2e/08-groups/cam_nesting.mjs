@@ -608,8 +608,10 @@ export default {
         const summary = page.getByTestId('cam-depth-summary');
         const blind = page.getByTestId('cam-same-depth-note');
         assert(/enter sheet thickness/i.test(await summary.innerText()) && !await blind.count(), 'unknown thickness asserted a through cut');
+        assert(await page.getByTestId('cam-confirm-tab-stock').isVisible(), 'unverified tab height was not part of confirmation');
         await confirm.check();
         await sheetInput.fill('4');
+        assert(!await page.getByTestId('cam-confirm-tab-stock').count(), 'known thickness still asks to assume cut depth');
         assert(!await confirm.isChecked() && /deeper/.test(await summary.innerText()) && await blind.count(), 'through cut not flagged');
         await sheetInput.fill('6');
         assert(/matches/.test(await summary.innerText()) && await blind.count(), 'equal depth did not reach underside');
@@ -942,6 +944,8 @@ export default {
         await page.getByTestId('cam-confirm-tool-depth').check();
         const [all] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.locator('[data-testid="cam-export-gcode"]').click()]);
         const allText = await readFile(await all.path(), 'utf8');
+        const tabTops = [...allText.matchAll(/G1 Z(-?[\d.]+).*Holding tab/g)].map(m => Number(m[1]));
+        assert(tabTops.length >= 2 && tabTops.every(z => z === -16.5), 'default tabs measured from cut depth instead of stock');
         const cupBlock = allText.split('(Inner Cutout)')[1]?.split('; Path')[0] ?? '';
         assert(Math.min(...zOf(cupBlock)) === -18.3, `the cup is not cut at the job depth (Z ${zOf(cupBlock).join(', ')})`);
         await page.keyboard.press('Escape');

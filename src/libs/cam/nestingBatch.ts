@@ -1,5 +1,6 @@
 import { isBBoxValid } from '@geom/index';
 import { isKerfToolpath, nestSourceIds } from './kerfSources';
+import { nestRemnantStockIds } from './nestPrep';
 import {
   BlockDefinition,
   CadDocument,
@@ -107,6 +108,11 @@ export interface CompositeNestBuildResult {
   doubtfulLayers: NestDoubtfulLayer[];
   /** Interior contours treated as separate parts because `groupHoles` is false. */
   detachedHoleCount: number;
+  /**
+   * Composite ids of outlines that an earlier nesting in their own drawing or tab used as its remnant sheet
+   * (`nestRemnantStockIds`). Absent: read them from `compositeDoc` itself.
+   */
+  earlierRemnantIds?: Set<string>;
 }
 
 const EXT_ENTITY_PREFIX = '__nf:';
@@ -118,6 +124,15 @@ function parseExternalSourceIdFromEntityId(entityId: string): string | null {
   const secondColon = entityId.indexOf(':', EXT_ENTITY_PREFIX.length);
   if (secondColon <= EXT_ENTITY_PREFIX.length) return null;
   return entityId.slice(EXT_ENTITY_PREFIX.length, secondColon);
+}
+
+/** The open tab or file a composite entity came from, and its index in that source's entities. */
+export function externalEntityRef(entityId: string): { sourceId: string; index: number } | null {
+  const sourceId = parseExternalSourceIdFromEntityId(entityId);
+  if (!sourceId) return null;
+  const rest = entityId.slice(EXT_ENTITY_PREFIX.length + sourceId.length + 1);
+  const index = Number.parseInt(rest, 10);
+  return Number.isInteger(index) && index >= 0 ? { sourceId, index } : null;
 }
 
 function remapBlockNamesInEntity(ent: CadEntity, blockMap: ReadonlyMap<string, string>): CadEntity {
@@ -364,6 +379,7 @@ export function buildCompositeNestDocument(
   const laneGap = Math.max(mmToTarget(500), hasBaseBounds ? (baseMaxX - baseMinX) * 0.05 : 0);
 
   // Pre-compute external scaled geometry so we know exact per-source bbox
+  const extRemnantIds = new Set<string>();
   const preparedExternal: Array<{
     src: NestExternalSource;
     entities: CadEntity[];
@@ -536,6 +552,8 @@ export function buildCompositeNestDocument(
       entities: [],
     };
 
+    // The packed copies are left out below, so read which outline they were nested on first.
+    const srcStock = nestRemnantStockIds(src.doc);
     for (let i = 0; i < src.doc.entities.length; i++) {
       const orig = src.doc.entities[i];
       if (isKerfToolpath(orig) || (orig.type === 'polyline' && orig.nestedOutput) || orig.nestCopy) continue;
@@ -547,6 +565,7 @@ export function buildCompositeNestDocument(
         id: `${EXT_ENTITY_PREFIX}${src.sourceId}:${i}:${orig.id}`,
         layer: resolveLayerName(orig.layer, vis),
       };
+      if (srcStock.has(orig.id)) extRemnantIds.add(nsEnt.id);
       scaledEnts.push(nsEnt);
       const bb = entityBBox(nsEnt, tempDoc);
       if (isBBoxValid(bb)) {
@@ -695,6 +714,7 @@ export function buildCompositeNestDocument(
     skippedCountBySourceId,
     doubtfulLayers: extraction.doubtfulLayers ?? [],
     detachedHoleCount: extraction.detachedHoleCount ?? 0,
+    earlierRemnantIds: new Set([...nestRemnantStockIds(compositeDoc), ...extRemnantIds]),
   };
 }
 

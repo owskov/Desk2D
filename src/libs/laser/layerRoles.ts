@@ -24,7 +24,9 @@ const SHARED_CATEGORIES = ['text', 'dimension', 'bend', 'centerline', 'construct
  * (`AM_7_DIM_ISO`, `TEKST-1`, `BUKKELINJER`, `Lineas_auxiliares`).
  */
 const NAME_WORDS: Record<NameCategory, string[]> = {
-  titleblock: ['title', 'titleblock', 'titel', 'tittel', 'tegningshoved', 'tegnhoved', 'schriftfeld', 'zeichnungsrahmen', 'formatramme', 'blankett', 'titelblok', 'titleblk', 'titelblock', 'drawingframe'],
+  titleblock: ['title', 'titleblock', 'titel', 'tittel', 'tegningshoved', 'tegnhoved', 'schriftfeld', 'zeichnungsrahmen', 'formatramme', 'blankett', 'titelblok', 'titleblk', 'titelblock', 'drawingframe',
+    // The other app languages, as the PDF title-block check reads them (core/titleBlockDetect.ts): ES, FR, IT, NL, SV.
+    'cajetin', 'cartouche', 'cartiglio', 'titelfeld', 'titelveld', 'stempelveld', 'titelhoved', 'titlebox', 'namnruta'],
   text: layerWordsOf('text'),
   dimension: layerWordsOf('dimension'),
   bend: layerWordsOf('bend'),
@@ -76,8 +78,11 @@ const WHOLE_SETS: Record<NameCategory, Set<string>> = Object.fromEntries(
   (Object.keys(WHOLE_NAME_WORDS) as NameCategory[]).map((k) => [k, new Set(WHOLE_NAME_WORDS[k])]),
 ) as Record<NameCategory, Set<string>>;
 
-/** Layers 2D Nesting writes into a sheet DXF for reference: the sheet or remnant edge and the labels. */
-const NEST_REFERENCE_LAYERS: ReadonlySet<string> = new Set(['nest_sheet', 'nest_labels']);
+/**
+ * Reference layers Desk2D writes itself and never cuts: the sheet or remnant edge and the labels of a 2D Nesting
+ * sheet DXF, and the revision clouds saved from DWG Compare (REVISION_CLOUDS).
+ */
+const NEST_REFERENCE_LAYERS: ReadonlySet<string> = new Set(['nest_sheet', 'nest_labels', 'revision_clouds']);
 
 const NAME_ORDER: readonly NameCategory[] = ['titleblock', 'dimension', 'text', 'bend', 'countersink', 'thread', 'centerline', 'hatch', 'construction', 'hidden'];
 
@@ -91,7 +96,7 @@ export function classifyCadName(name: string | undefined, wholeNameOnly = false)
   if (!name) return null;
   const lower = name.toLowerCase();
   if (lower === '0') return null;
-  // The sheet edge and labels of a 2D Nesting sheet DXF: reference only, never cut (also when the file is opened again).
+  // The sheet edge and labels of a 2D Nesting sheet DXF and saved revision clouds: reference only, never cut.
   if (NEST_REFERENCE_LAYERS.has(lower)) return 'construction';
   const tokens = tokenizeCadName(name);
   if (tokens.some((t) => CUT_WORDS.has(t))) return null;

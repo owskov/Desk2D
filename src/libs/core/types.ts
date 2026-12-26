@@ -1416,6 +1416,11 @@ export interface LayoutConfig {
   paperSize: PaperSizeName;
   orientation: 'landscape' | 'portrait';
   scale: number; // 0 = Fit to paper, otherwise 1:N (e.g. 50 means 1:50)
+  /**
+   * The scale a drawing template gave its own sheet (Parts and workshop: 1). While the sheet is otherwise untouched and
+   * still has this scale, the PDF dialog may suggest a sheet like it does for an untouched sheet at Fit.
+   */
+  templateScale?: number;
   monochrome: boolean;
   showTitleBlock: boolean;
   /**

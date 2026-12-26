@@ -7,7 +7,9 @@ import {
   SCRIPT_DASH_NO_OPTIONS,
   SCRIPT_DIALOG_HINTS,
   SCRIPT_DIALOG_STOP,
+  SCRIPT_DIALOG_STOP_NAMELESS,
 } from './scriptDialogStop';
+import { scriptAnswerErrorText } from './scriptAnswerText';
 
 /**
  * Texts of the Scripts & Macros console in the UI language. Every English source string is a catalog key.
@@ -206,9 +208,11 @@ export function scriptErrorText(text: string, lang: AppLanguage = 'en'): string 
   if ((m = /^(.*): (Paper Space is active\. Switch to Model Space(?: \(MSPACE\))? first\.)$/s.exec(text)) && /^(entdel|entmod|entmake|entmakex)$/.test(m[1]))
     return `${m[1]}: ${trUi(m[2], lang, TF)}`;
   // array-fra-script-01: a dialog or a dash word without options stopped the run.
+  const answer = scriptAnswerErrorText(text, lang);
+  if (answer) return answer;
   const stop = parseScriptDialogStop(text);
   if (stop) {
-    const parts = [trFmt(SCRIPT_DIALOG_STOP, { command: stop.command }, lang, TF)];
+    const parts = [stop.command === 'This command' ? trUi(SCRIPT_DIALOG_STOP_NAMELESS, lang, TF) : trFmt(SCRIPT_DIALOG_STOP, { command: stop.command }, lang, TF)];
     const dash = stop.hint ? /^Desk2D has no typed prompts for (.+) yet\.$/.exec(stop.hint) : null;
     if (dash) parts.push(trFmt(SCRIPT_DASH_HINT, { command: dash[1] }, lang, TF));
     else if (stop.hint) parts.push(Object.values(SCRIPT_DIALOG_HINTS).includes(stop.hint) ? trUi(stop.hint, lang, TF) : stop.hint);
