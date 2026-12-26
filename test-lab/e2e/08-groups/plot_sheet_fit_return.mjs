@@ -168,7 +168,10 @@ export default {
         await page.keyboard.press('Escape');
         await waitRaf(page);
         assert.equal(await panel.locator('strong').count(), 0);
-        assert.deepEqual(await getActiveDoc(page), before);
+        // serializeProject stamps each read with the current time.
+        const cancelled = await getActiveDoc(page);
+        assert.deepEqual(cancelled, { ...before, modifiedAt: cancelled.modifiedAt });
+        assert.doesNotMatch(await page.locator('.doc-tab.active').innerText(), /[*]/);
         assert.equal(await depth(), undo);
         await panel.getByRole('button', { name: /Clean & prepare/ }).click();
         await panel.getByRole('button', { name: 'Apply cleanup' }).click();

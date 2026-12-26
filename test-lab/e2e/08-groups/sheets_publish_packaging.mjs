@@ -830,9 +830,9 @@ export default {
         assert(!content.includes('Desk2D User') && !content.includes('DWG-001') && !content.includes('REV A'), 'PDF title block prints demo text');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         doc = await getActiveDoc(page);
-        assert.equal(doc.layouts[0].paperSize, 'A3', 'Download wrote the PDF choices to the drawing');
-        assert.equal(doc.layouts[0].name, 'Layout 1 (A3)');
-        assert.equal(await page.getByText(/PLOT: Sheet .* saved/).count(), 0, 'A PDF download reported a sheet edit');
+        assert(doc.layouts[0].paperSize === 'A3', 'Download wrote the PDF choices to the drawing');
+        assert(doc.layouts[0].name === 'Layout 1 (A3)', 'Download renamed the layout');
+        assert(await page.getByText(/PLOT: Sheet .* saved/).count() === 0, 'A PDF download reported a sheet edit');
         // One undo reaches the real edit, the dimension scale.
         await page.keyboard.press('Control+z');
         await page.waitForFunction(() => {
