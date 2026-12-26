@@ -118,9 +118,12 @@ export default {
         await field.fill('145');
         await field.press('Tab');
         assert.notEqual(await path(), before);
+        // The new SVG exists before ResizeObserver sets its first viewBox.
+        await page.waitForFunction(() => document.querySelector('.fbox-preview svg')?.viewBox.baseVal.width > 0);
         const zoom = await width();
         await fit.click();
-        assert.ok(Math.abs((await width()) / zoom - 1.25) < 0.001);
+        const fitted = await width();
+        assert.ok(Math.abs(fitted / zoom - 1.25) < 0.001, 'Unexpected plate widths: ' + zoom + ' to ' + fitted);
         await page.setViewportSize({ width: 640, height: 360 });
         await ctx.waitRaf(page);
         const compact = await svg.boundingBox();
