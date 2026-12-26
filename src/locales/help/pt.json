@@ -896,7 +896,7 @@
         "A geometria restringida recebe cores conforme os graus de liberdade: azul-claro = ainda pode se mover, verde = totalmente definida, vermelho = sobredefinida/em conflito (ative ou desative com Emblemas).",
         "Novas cotas mantêm fixo o primeiro objeto escolhido, de modo que alterar uma largura não desloca o lado oposto nem a altura.",
         "Arraste alças em formas restringidas para ver linhas e arcos conectados se ajustarem em tempo real.",
-        "As cotas criadas com Restrição de cota, DCHORIZ, DCVERT, DCDISTANCE ou Cota automática só aparecem no ecrã. Para as imprimir e exportar, clique em Mostrar cotas de esboço como cotas em Parâmetros e restrições ou em Verificar desenho antes de exportar: cada uma passa a cota do desenho que continua a controlar a forma, e um só Ctrl+Z anula."
+        "As cotas criadas com Restrição de cota, DCHORIZ, DCVERT, DCDISTANCE ou Cota automática só aparecem na tela. Para imprimi-las e exportar, clique em Mostrar cotas de esboço como cotas em Parâmetros e restrições ou em Verificar desenho antes de exportar: cada uma passa a cota do desenho que continua a controlar a forma, e um só Ctrl+Z anula."
       ]
     },
     "sketch-dimensions": {
