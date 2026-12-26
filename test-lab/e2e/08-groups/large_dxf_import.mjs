@@ -44,6 +44,7 @@ export default {
       await banner.waitFor({ state: 'visible', timeout: 15000 });
     };
     const cdp = await context.newCDPSession(page);
+    let originalEntity;
     const heapAfterGcMb = async () => {
       for (let i = 0; i < 3; i++) await cdp.send('HeapProfiler.collectGarbage');
       return Math.round((await page.evaluate(() => performance.memory.usedJSHeapSize)) / 1048576);
@@ -268,6 +269,12 @@ export default {
         await waitRaf(page);
         const selectMs = Date.now() - t;
         assert(selectMs < 10000, `Ctrl+A on ${expected} objects took ${selectMs} ms`);
+        // Track the original object without keeping it alive. A stale Ribbon callback can retain
+        // the first drawing (including its undo history) even after the second one is released.
+        originalEntity = await page.evaluateHandle(() => {
+          const api = window.__DESK2D_TEST__;
+          return new WeakRef(api.getEntityGeometry(api.getStateSummary().selectionIds[0]));
+        });
         t = Date.now();
         await page.keyboard.press('Delete');
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 0, null, { timeout: 30000 });
@@ -342,12 +349,15 @@ export default {
         await waitRaf(page);
         await waitRaf(page);
         const closedHeapMb = await heapAfterGcMb();
+        const released = await originalEntity.evaluate((ref) => ref.deref() === undefined);
+        await originalEntity.dispose();
         await page.setViewportSize(viewport);
         // Two large drawings were open; after closing them the heap must fall back close to where it started.
         assert(
           closedHeapMb < baselineHeapMb + (openHeapMb - baselineHeapMb) * 0.25,
-          `Closed drawings were not released: heap ${baselineHeapMb} MB at start, ${openHeapMb} MB open, ${closedHeapMb} MB after closing`,
+          `Closed drawings were not released: heap ${baselineHeapMb} MB at start, ${openHeapMb} MB open, ${closedHeapMb} MB after closing, original entity released: ${released}`,
         );
+        assert(released, 'An object from the first drawing is still reachable after CLOSEALL');
         return `heap ${baselineHeapMb} MB at start, ${openHeapMb} MB with two large drawings, ${closedHeapMb} MB after resizing the window and closing them (Alt+W, CLOSEALL)`;
       });
 

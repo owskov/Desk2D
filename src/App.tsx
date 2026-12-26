@@ -3346,12 +3346,15 @@ export const App: React.FC = () => {
         appendLogs(['TRACE is not available inside Block Editor (BEDIT). Save or close the block first.']);
         return;
       }
-      if (dlg === 'mtext' && doc.activeSpace !== 'model' && !doc.layouts?.some((l) => l.id === doc.activeSpace)) {
+      // Read the space when opening the dialog. Depending on each drawing's layouts recreates
+      // Ribbon handlers whose previous render can keep an entire closed drawing alive.
+      const { activeSpace, layouts } = liveDocRef.current;
+      if (dlg === 'mtext' && activeSpace !== 'model' && !layouts?.some((l) => l.id === activeSpace)) {
         rejectModelCommandInPaperSpaceRef.current?.('MTEXT');
         return;
       }
       if (dlg === 'palettes') {
-        if (doc.activeSpace !== 'model') {
+        if (activeSpace !== 'model') {
           clearCliHint();
           clearRibbonHighlight();
           appendLogs(['SYMBOLS: Switch to Model Space to place symbols.']);
@@ -3406,7 +3409,7 @@ export const App: React.FC = () => {
       setDialogTab(initialSubTab);
       setDialog(dlg);
     },
-    [currentTab.beditSession, appendLogs, doc.activeSpace, doc.layouts, openScriptConsole, openToolPanel, openLayersPanel],
+    [currentTab.beditSession, appendLogs, openScriptConsole, openToolPanel, openLayersPanel],
   );
   /** Esc, or Enter alone, at a panel or dialog pick: the pick ends, the values stay, and a dialog comes back. */
   const endUxPick = useCallback(
