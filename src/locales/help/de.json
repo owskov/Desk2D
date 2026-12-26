@@ -1341,7 +1341,7 @@
     },
     "linked-iso-views": {
       "title": "Verknüpfte Iso-Ansichten (ISOLINK, Vorschau)",
-      "summary": "Erstellen Sie eine Iso-Ansicht, die mit ihren 2D-Originalen verknüpft bleibt: Verschieben, strecken, skalieren, abrunden, stutzen oder löschen Sie die Originale oder fügen Sie eine Bohrung hinzu, und die Ansicht wird im selben Strg+Z-Schritt aktualisiert.",
+      "summary": "Erstellen Sie eine Iso-Ansicht, die mit ihren 2D-Originalen verknüpft bleibt: Verschieben, strecken, skalieren, abrunden, stutzen oder löschen Sie die Originale oder fügen Sie eine Bohrung hinzu, und die Ansicht wird im selben Ctrl+Z-Schritt aktualisiert.",
       "keywords": [
         "isolink",
         "verknüpfte iso",
