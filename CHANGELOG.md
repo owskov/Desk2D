@@ -94,6 +94,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Copied fillets and locked layers in FILLETRAD and RESTORECORNER.** Copying a fillet or chamfer (COPY, MIRROR, ROTATE/SCALE Copy, ARRAY, Clipboard, blocks, exploded blocks, and AI copy) now links the copy's remembered corner to the copy's own lines, or clears the memory when its lines were not copied (including OFFSET). In drawings saved earlier with stale corner links, FILLETRAD and RESTORECORNER leave the drawing unchanged and explain how to round the corner again with FILLET. Both commands now refuse corners whose arc or lines lie on a locked layer with the same unlock notice as FILLET, and FILLETRAD keeps the arc on its own layer.
 - When AI copies objects or creates a block, copied dimensions and hatches now follow the copied shapes. The copies also get their own groups.
 
 - **Ordinate dimensions (`DIMORDINATE`) now keep their X or Y axis after stretching, dragging grips, or other edits.** Previously, stretching a feature point without its text could flip an X ordinate to Y (and save the wrong axis to `.f2d`, DXF, DWG, and PDF), and dragging the feature grip could miss the feature point. The axis is now stored when the dimension is created, locked in when older `.f2d` files are opened, and kept across edits and file round-trips.

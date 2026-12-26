@@ -86,6 +86,13 @@ import {
   polylineGeometryKey,
 } from './modifyOps';
 import { isEntityLocked, isEntityVisible } from './colors';
+import {
+  filletMemoryLockedSplit,
+  isArcTangentToCornerLines,
+  resolveValidFilletMemory,
+  stripFilletMemory,
+} from './filletMemory';
+import type { LockedSplit } from './lockedLayers';
 import { flattenDocument2D } from './expressTools';
 import { withLostDimensionValue } from './dimensionLostValue';
 
@@ -134,11 +141,12 @@ export function offsetEntitySymmetricDetailed(
         ],
       };
     }
+    const cleanLine = stripFilletMemory(ent);
     return {
       status: 'ok',
       entities: [
-        { ...ent, id: createId(), p1: geom.sideA[0], p2: geom.sideA[1] },
-        { ...ent, id: createId(), p1: geom.sideB[0], p2: geom.sideB[1] },
+        { ...cleanLine, id: createId(), p1: geom.sideA[0], p2: geom.sideA[1] },
+        { ...cleanLine, id: createId(), p1: geom.sideB[0], p2: geom.sideB[1] },
       ],
     };
   }
@@ -450,7 +458,8 @@ export function findCornerFilletArcs(
     const remembered =
       mem?.kind === 'fillet' &&
       ((mem.line1Id === l1.id && mem.line2Id === l2.id) || (mem.line1Id === l2.id && mem.line2Id === l1.id)) &&
-      dist(mem.corner, corner) <= cornerTol;
+      dist(mem.corner, corner) <= cornerTol &&
+      isArcTangentToCornerLines(e, l1, l2, corner);
     let joins = false;
     if (!remembered && linesOpen) {
       const tol = Math.max(1e-6, e.radius * 1e-6);
@@ -474,7 +483,8 @@ export function findFilletArcOtherLine(doc: CadDocument, line: LineEntity, arc: 
   const tol = Math.max(1e-6, arc.radius * 1e-6);
   const touches = (p: Point2D) => dist(p, start) <= tol || dist(p, end) <= tol;
   if (!touches(line.p1) && !touches(line.p2)) return null;
-  const mem = arc.filletMemory?.kind === 'fillet' ? arc.filletMemory : null;
+  const validMem = resolveValidFilletMemory(doc, arc);
+  const mem = validMem?.mem.kind === 'fillet' ? validMem.mem : null;
   const remembered = mem ? (mem.line1Id === line.id ? mem.line2Id : mem.line2Id === line.id ? mem.line1Id : null) : null;
   const candidates = doc.entities.filter(
     (e): e is LineEntity =>
@@ -532,16 +542,26 @@ export function restoreFilletOrChamferCorner(
   doc: CadDocument,
   filletEntityId: string,
   resolveUnindexedPair?: (a: CadEntity, b: CadEntity, includeCenter: boolean) => [number, number],
-): { doc: CadDocument; restored: boolean; blockedByFix?: boolean } {
+): {
+  doc: CadDocument;
+  restored: boolean;
+  blockedByFix?: boolean;
+  blockedByLock?: boolean;
+  lockedSplit?: LockedSplit;
+  invalidMemory?: boolean;
+} {
   const target = doc.entities.find((e) => e.id === filletEntityId);
   if (!target || (target.type !== 'arc' && target.type !== 'line') || !target.filletMemory) {
     return { doc, restored: false };
   }
-  const mem = target.filletMemory;
-  const origL1 = doc.entities.find((e): e is LineEntity => e.id === mem.line1Id && e.type === 'line');
-  const origL2 = doc.entities.find((e): e is LineEntity => e.id === mem.line2Id && e.type === 'line');
-  if (!origL1 || !origL2) {
-    return { doc, restored: false };
+  const valid = resolveValidFilletMemory(doc, target);
+  if (!valid) {
+    return { doc, restored: false, invalidMemory: true };
+  }
+  const { mem, line1: origL1, line2: origL2 } = valid;
+  const lockedSplit = filletMemoryLockedSplit(doc, target, origL1, origL2);
+  if (lockedSplit.locked.length > 0) {
+    return { doc, restored: false, blockedByLock: true, lockedSplit };
   }
   if (
     (doc.constraints ?? []).some(
@@ -587,15 +607,28 @@ export function updateSmartFilletRadius(
   filletEntityId: string,
   newRadius: number,
   resolveUnindexedPair?: (a: CadEntity, b: CadEntity, includeCenter: boolean) => [number, number],
-): { doc: CadDocument; updated: boolean; unchanged?: boolean; blockedByFix?: boolean } {
+): {
+  doc: CadDocument;
+  updated: boolean;
+  unchanged?: boolean;
+  blockedByFix?: boolean;
+  blockedByLock?: boolean;
+  lockedSplit?: LockedSplit;
+  invalidMemory?: boolean;
+} {
   const target = doc.entities.find((e) => e.id === filletEntityId);
   if (!target || target.type !== 'arc' || !target.filletMemory || target.filletMemory.kind !== 'fillet') {
     return { doc, updated: false };
   }
-  const mem = target.filletMemory;
-  const origL1 = doc.entities.find((e): e is LineEntity => e.id === mem.line1Id && e.type === 'line');
-  const origL2 = doc.entities.find((e): e is LineEntity => e.id === mem.line2Id && e.type === 'line');
-  if (!origL1 || !origL2) return { doc, updated: false };
+  const valid = resolveValidFilletMemory(doc, target);
+  if (!valid) {
+    return { doc, updated: false, invalidMemory: true };
+  }
+  const { mem, line1: origL1, line2: origL2 } = valid;
+  const lockedSplit = filletMemoryLockedSplit(doc, target, origL1, origL2);
+  if (lockedSplit.locked.length > 0) {
+    return { doc, updated: false, blockedByLock: true, lockedSplit };
+  }
   if (
     (doc.constraints ?? []).some(
       (c) =>
@@ -613,7 +646,18 @@ export function updateSmartFilletRadius(
   const click2 = mem.line2End === 0 ? restoredL2.p2 : restoredL2.p1;
   const rebuilt = smartFilletTwoLines(restoredL1, restoredL2, newRadius, click1, click2, doc);
   if (!rebuilt) return { doc, updated: false };
-  const nextArc: ArcEntity | null = rebuilt.arc ? { ...rebuilt.arc, id: filletEntityId } : null;
+  // Keep the arc's own layer, style, group and metadata; never move the arc to line1's layer.
+  const nextArc: ArcEntity | null = rebuilt.arc
+    ? {
+        ...target,
+        center: rebuilt.arc.center,
+        radius: rebuilt.arc.radius,
+        startAngle: rebuilt.arc.startAngle,
+        endAngle: rebuilt.arc.endAngle,
+        clockwise: rebuilt.arc.clockwise,
+        filletMemory: rebuilt.arc.filletMemory,
+      }
+    : null;
   if (
     nextArc &&
     Math.abs(newRadius - target.radius) <= 1e-9 &&
@@ -725,16 +769,20 @@ export function updateSmartFilletRadius(
       });
     }
   }
-  const entities = prunedDoc.entities
-    .filter((e) => e.id !== filletEntityId)
-    .map((e) => {
-      if (e.id === origL1.id) return rebuilt.line1;
-      if (e.id === origL2.id) return rebuilt.line2;
-      return e;
-    });
-  if (nextArc) {
-    entities.push(nextArc);
-  }
+  const entities = nextArc
+    ? prunedDoc.entities.map((e) => {
+        if (e.id === filletEntityId) return nextArc;
+        if (e.id === origL1.id) return rebuilt.line1;
+        if (e.id === origL2.id) return rebuilt.line2;
+        return e;
+      })
+    : prunedDoc.entities
+        .filter((e) => e.id !== filletEntityId)
+        .map((e) => {
+          if (e.id === origL1.id) return rebuilt.line1;
+          if (e.id === origL2.id) return rebuilt.line2;
+          return e;
+        });
   return {
     doc: {
       ...prunedDoc,
