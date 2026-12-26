@@ -11251,5 +11251,7 @@
   "Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.": "Oltre al pezzo, il file conterrebbe anche le quote ({v0}) e i fogli ({v1}) con il testo che hanno sopra.",
   "Besides the part, the file would also get the sheets ({v0}) with the text on them.": "Oltre al pezzo, il file conterrebbe anche i fogli ({v0}) con il testo che hanno sopra.",
   "Besides the part, the file would also get the dimensions ({v0}).": "Oltre al pezzo, il file conterrebbe anche le quote ({v0}).",
-  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "Un laser può tagliarli come linee. Lasciali fuori e il file contiene solo il pezzo. Il tuo disegno resta com'è."
+  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "Un laser può tagliarli come linee. Lasciali fuori e il file contiene solo il pezzo. Il tuo disegno resta com'è.",
+  "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "Senza lo spessore del pannello, i ponticelli possono essere troppo sottili o mancare. Confermo che lo spessore è almeno pari alla profondità di taglio.",
+  "Use the kerf of the box or make the box again for this cutter.": "Usa la larghezza di taglio della scatola o ricrea la scatola per questo utensile."
 }

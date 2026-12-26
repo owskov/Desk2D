@@ -11318,5 +11318,7 @@
   "Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.": "Parçanın yanında dosya ölçüleri ({v0}) ve üzerindeki yazılarla birlikte paftaları ({v1}) da alırdı.",
   "Besides the part, the file would also get the sheets ({v0}) with the text on them.": "Parçanın yanında dosya, üzerindeki yazılarla birlikte paftaları ({v0}) da alırdı.",
   "Besides the part, the file would also get the dimensions ({v0}).": "Parçanın yanında dosya ölçüleri ({v0}) de alırdı.",
-  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "Bir lazer bunları çizgi olarak kesebilir. Dışarıda bırakırsanız dosyada yalnızca parça olur. Çiziminiz olduğu gibi kalır."
+  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "Bir lazer bunları çizgi olarak kesebilir. Dışarıda bırakırsanız dosyada yalnızca parça olur. Çiziminiz olduğu gibi kalır.",
+  "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "Levha kalınlığı girilmezse köprüler çok ince olabilir veya hiç kalmayabilir. Levhanın en az kesme derinliği kadar kalın olduğunu onaylıyorum.",
+  "Use the kerf of the box or make the box again for this cutter.": "Kutunun kesim genişliğini kullanın veya kutuyu bu takıma göre yeniden oluşturun."
 }

@@ -11251,5 +11251,7 @@
   "Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.": "Utöver detaljen skulle filen också få måtten ({v0}) och arken ({v1}) med texten på dem.",
   "Besides the part, the file would also get the sheets ({v0}) with the text on them.": "Utöver detaljen skulle filen också få arken ({v0}) med texten på dem.",
   "Besides the part, the file would also get the dimensions ({v0}).": "Utöver detaljen skulle filen också få måtten ({v0}).",
-  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "En laser kan skära dem som linjer. Lämna dem utanför, så innehåller filen bara detaljen. Din ritning förblir som den är."
+  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "En laser kan skära dem som linjer. Lämna dem utanför, så innehåller filen bara detaljen. Din ritning förblir som den är.",
+  "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "Utan skivtjocklek kan bryggorna bli för tunna eller saknas. Jag bekräftar att skivan är minst lika tjock som skärdjupet.",
+  "Use the kerf of the box or make the box again for this cutter.": "Välj lådans skärbredd eller skapa lådan på nytt för detta verktyg."
 }

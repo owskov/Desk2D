@@ -11251,5 +11251,7 @@
   "Besides the part, the file would also get the dimensions ({v0}) and the sheets ({v1}) with the text on them.": "Além da peça, o arquivo também levaria as cotas ({v0}) e as folhas ({v1}) com o texto que têm.",
   "Besides the part, the file would also get the sheets ({v0}) with the text on them.": "Além da peça, o arquivo também levaria as folhas ({v0}) com o texto que têm.",
   "Besides the part, the file would also get the dimensions ({v0}).": "Além da peça, o arquivo também levaria as cotas ({v0}).",
-  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "Um laser pode cortá-los como linhas. Deixe-os de fora e o arquivo terá só a peça. Seu desenho fica como está."
+  "A laser may cut them as lines. Leave them out and the file holds only the part. Your drawing stays as it is.": "Um laser pode cortá-los como linhas. Deixe-os de fora e o arquivo terá só a peça. Seu desenho fica como está.",
+  "Without sheet thickness, tabs may be too thin or missing. I confirm the sheet is at least as thick as the cut depth.": "Sem a espessura da chapa, as pontes podem ficar demasiado finas ou faltar. Confirmo que a espessura é pelo menos igual à profundidade de corte.",
+  "Use the kerf of the box or make the box again for this cutter.": "Use a largura de corte da caixa ou crie a caixa de novo para esta ferramenta."
 }
