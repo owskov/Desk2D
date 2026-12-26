@@ -10922,5 +10922,14 @@
   "nestFiles::The remnant outline is in the file on layer NEST_SHEET, which is not cut.": "Le contour de la chute est dans le fichier sur le calque NEST_SHEET, qui n’est pas découpé.",
   "nestFiles::The remnant outline is not in the file.": "Le contour de la chute n’est pas dans le fichier.",
   "nestFiles::Remnant outline in DXF (NEST_SHEET, not cut)": "Contour de la chute en DXF (NEST_SHEET, non découpé)",
-  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "Mettre le contour de la chute et ses trous dans le DXF sur le calque NEST_SHEET, en tirets, pour aligner la tôle. Desk2D ne découpe ni n’imprime jamais ce calque ; vérifiez que votre logiciel laser l’ignore aussi."
+  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "Mettre le contour de la chute et ses trous dans le DXF sur le calque NEST_SHEET, en tirets, pour aligner la tôle. Desk2D ne découpe ni n’imprime jamais ce calque ; vérifiez que votre logiciel laser l’ignore aussi.",
+  "nestPrep::remnant sheet": "chute",
+  "nestPrep::1 remnant sheet not nested": "1 chute n’est pas imbriquée",
+  "nestPrep::{count} remnant sheets not nested": "{count} chutes ne sont pas imbriquées",
+  "nestPrep::{label} looks like a remnant sheet, not a part. Nest the parts of the drawing on it instead.": "{label} ressemble à une chute, pas à une pièce. Imbriquez plutôt les pièces du dessin dessus.",
+  "nestPrep::Nest on this remnant →": "Imbriquer sur cette chute →",
+  "nestPrep::Not nested: {label} ({w} × {h} {units}) looks like a remnant sheet, not a part.": "Non imbriqué : {label} ({w} × {h} {units}) ressemble à une chute, pas à une pièce.",
+  "nestPrep::{label} ({w} × {h} {units}) looks like a remnant sheet. Nested now, it is cut as a part.": "{label} ({w} × {h} {units}) ressemble à une chute. Elle est maintenant imbriquée et découpée comme une pièce.",
+  "nestPrep::Text inside: {name}.": "Texte à l’intérieur : {name}.",
+  "nestPrep::Nest on Remnant: this outline becomes the sheet, its holes stay free, and the other parts go on it": "Imbriquer sur chute : ce contour devient la tôle, ses trous restent libres et les autres pièces vont dessus"
 }

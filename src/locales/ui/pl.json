@@ -10922,5 +10922,14 @@
   "nestFiles::The remnant outline is in the file on layer NEST_SHEET, which is not cut.": "Kontur resztki jest w pliku na warstwie NEST_SHEET, która nie jest cięta.",
   "nestFiles::The remnant outline is not in the file.": "Konturu resztki nie ma w pliku.",
   "nestFiles::Remnant outline in DXF (NEST_SHEET, not cut)": "Kontur resztki w DXF (NEST_SHEET, bez cięcia)",
-  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "Umieść kontur resztki i jej otwory w DXF na warstwie NEST_SHEET, linią przerywaną, aby ustawić arkusz. Desk2D nigdy nie tnie ani nie drukuje tej warstwy; sprawdź, czy program lasera też ją pomija."
+  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "Umieść kontur resztki i jej otwory w DXF na warstwie NEST_SHEET, linią przerywaną, aby ustawić arkusz. Desk2D nigdy nie tnie ani nie drukuje tej warstwy; sprawdź, czy program lasera też ją pomija.",
+  "nestPrep::remnant sheet": "resztka",
+  "nestPrep::1 remnant sheet not nested": "1 resztka nie jest zagnieżdżana",
+  "nestPrep::{count} remnant sheets not nested": "Resztki niezagnieżdżane: {count}",
+  "nestPrep::{label} looks like a remnant sheet, not a part. Nest the parts of the drawing on it instead.": "{label} wygląda jak resztka, nie część. Zamiast tego zagnieźdź na niej części rysunku.",
+  "nestPrep::Nest on this remnant →": "Nesting na tej resztce →",
+  "nestPrep::Not nested: {label} ({w} × {h} {units}) looks like a remnant sheet, not a part.": "Bez nestingu: {label} ({w} × {h} {units}) wygląda jak resztka, nie część.",
+  "nestPrep::{label} ({w} × {h} {units}) looks like a remnant sheet. Nested now, it is cut as a part.": "{label} ({w} × {h} {units}) wygląda jak resztka. Teraz jest zagnieżdżana i cięta jako część.",
+  "nestPrep::Text inside: {name}.": "Tekst wewnątrz: {name}.",
+  "nestPrep::Nest on Remnant: this outline becomes the sheet, its holes stay free, and the other parts go on it": "Nesting na resztce: ten kontur staje się arkuszem, jego otwory pozostają wolne, a pozostałe części trafiają na niego"
 }

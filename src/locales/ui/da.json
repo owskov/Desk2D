@@ -10981,5 +10981,14 @@
   "nestFiles::The remnant outline is in the file on layer NEST_SHEET, which is not cut.": "Pladerestens kontur er med i filen på laget NEST_SHEET, som ikke skæres.",
   "nestFiles::The remnant outline is not in the file.": "Pladerestens kontur er ikke med i filen.",
   "nestFiles::Remnant outline in DXF (NEST_SHEET, not cut)": "Pladerestens kontur i DXF (NEST_SHEET, skæres ikke)",
-  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "Læg pladerestens kontur og huller i DXF'en på laget NEST_SHEET, stiplet, så pladen kan rettes ind. Desk2D skærer og udskriver aldrig dette lag; kontrollér, at dit laserprogram også udelader det."
+  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "Læg pladerestens kontur og huller i DXF'en på laget NEST_SHEET, stiplet, så pladen kan rettes ind. Desk2D skærer og udskriver aldrig dette lag; kontrollér, at dit laserprogram også udelader det.",
+  "nestPrep::remnant sheet": "pladerest",
+  "nestPrep::1 remnant sheet not nested": "1 pladerest nestes ikke",
+  "nestPrep::{count} remnant sheets not nested": "{count} pladerester nestes ikke",
+  "nestPrep::{label} looks like a remnant sheet, not a part. Nest the parts of the drawing on it instead.": "{label} ligner en pladerest, ikke et emne. Nest i stedet tegningens emner på den.",
+  "nestPrep::Nest on this remnant →": "Nest på denne pladerest →",
+  "nestPrep::Not nested: {label} ({w} × {h} {units}) looks like a remnant sheet, not a part.": "Nestes ikke: {label} ({w} × {h} {units}) ligner en pladerest, ikke et emne.",
+  "nestPrep::{label} ({w} × {h} {units}) looks like a remnant sheet. Nested now, it is cut as a part.": "{label} ({w} × {h} {units}) ligner en pladerest. Nu nestes den og skæres som et emne.",
+  "nestPrep::Text inside: {name}.": "Tekst indeni: {name}.",
+  "nestPrep::Nest on Remnant: this outline becomes the sheet, its holes stay free, and the other parts go on it": "Nest på pladerest: denne kontur bliver pladen, dens huller holdes fri, og de andre emner lægges på den"
 }

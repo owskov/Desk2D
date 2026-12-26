@@ -10989,5 +10989,14 @@
   "nestFiles::The remnant outline is in the file on layer NEST_SHEET, which is not cut.": "Artık parçanın konturu dosyada, kesilmeyen NEST_SHEET katmanında.",
   "nestFiles::The remnant outline is not in the file.": "Artık parçanın konturu dosyada yok.",
   "nestFiles::Remnant outline in DXF (NEST_SHEET, not cut)": "DXF içinde artık parça konturu (NEST_SHEET, kesilmez)",
-  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "Levhayı hizalamak için artık parçanın konturunu ve deliklerini DXF içinde NEST_SHEET katmanına kesik çizgiyle koyun. Desk2D bu katmanı asla kesmez veya yazdırmaz; lazer programınızın da onu dışarıda bıraktığını kontrol edin."
+  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "Levhayı hizalamak için artık parçanın konturunu ve deliklerini DXF içinde NEST_SHEET katmanına kesik çizgiyle koyun. Desk2D bu katmanı asla kesmez veya yazdırmaz; lazer programınızın da onu dışarıda bıraktığını kontrol edin.",
+  "nestPrep::remnant sheet": "artık parça",
+  "nestPrep::1 remnant sheet not nested": "1 artık parça yerleştirilmiyor",
+  "nestPrep::{count} remnant sheets not nested": "{count} artık parça yerleştirilmiyor",
+  "nestPrep::{label} looks like a remnant sheet, not a part. Nest the parts of the drawing on it instead.": "{label} bir parça değil, artık parça gibi görünüyor. Bunun yerine çizimdeki parçaları onun üzerine yerleştirin.",
+  "nestPrep::Nest on this remnant →": "Bu artık parçaya yerleştir →",
+  "nestPrep::Not nested: {label} ({w} × {h} {units}) looks like a remnant sheet, not a part.": "Yerleştirilmiyor: {label} ({w} × {h} {units}) bir parça değil, artık parça gibi görünüyor.",
+  "nestPrep::{label} ({w} × {h} {units}) looks like a remnant sheet. Nested now, it is cut as a part.": "{label} ({w} × {h} {units}) artık parça gibi görünüyor. Şimdi yerleştiriliyor ve parça olarak kesiliyor.",
+  "nestPrep::Text inside: {name}.": "İçindeki metin: {name}.",
+  "nestPrep::Nest on Remnant: this outline becomes the sheet, its holes stay free, and the other parts go on it": "Artık parçaya yerleştir: bu kontur sac olur, delikleri boş kalır ve diğer parçalar üzerine yerleştirilir"
 }

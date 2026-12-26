@@ -26,6 +26,9 @@ export interface NestPrepPanelProps {
   onResetBridge: () => void;
   onShowOnDrawing?: (outline: NestOpenOutline) => void;
   onSuspect: (suspect: NestNonPartSuspect, next: NestSuspectState) => void;
+  /** A remnant sheet that Nest on Remnant can take as the sheet. */
+  canNestOnRemnant?: (suspect: NestNonPartSuspect) => boolean;
+  onNestOnRemnant?: (suspect: NestNonPartSuspect) => void;
 }
 
 const decimalMarkCache = new Map<AppLanguage, string>();
@@ -104,6 +107,8 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
   onResetBridge,
   onShowOnDrawing,
   onSuspect,
+  canNestOnRemnant,
+  onNestOnRemnant,
 }) => {
   const { lang, tr: __tr, trFmt: __trFmt } = useUiI18n();
   const fmt = (val: number, prec: number) => formatPrepNumber(val, prec, lang);
@@ -156,7 +161,11 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
         const label = stripTrailingDims(rawLabel);
         const w = fmt(s.width, dimPrec);
         const h = fmt(s.height, dimPrec);
-        const looks = s.kind === 'marking'
+        const looks = s.kind === 'remnant'
+          ? state === 'left-out'
+            ? __trFmt('Not nested: {label} ({w} × {h} {units}) looks like a remnant sheet, not a part.', { label, w, h, units: u }, 'nestPrep')
+            : __trFmt('{label} ({w} × {h} {units}) looks like a remnant sheet. Nested now, it is cut as a part.', { label, w, h, units: u }, 'nestPrep')
+          : s.kind === 'marking'
           ? state === 'left-out'
             ? __trFmt('Left out: {label} ({w} × {h} {units}) lies on a bend or marking layer outside every part, so it is not cut.', { label, w, h, units: u }, 'nestPrep')
             : __trFmt('{label} ({w} × {h} {units}) lies on a bend or marking layer outside every part. Nested now, it is cut as a part.', { label, w, h, units: u }, 'nestPrep')
@@ -169,8 +178,9 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
             : __trFmt('{label} ({w} × {h} {units}) may be a title block.', { label, w, h, units: u }, 'nestPrep');
         const why = [
           s.name ? __trFmt('Name: {name}.', { name: s.name }, 'nestPrep') : '',
+          s.remnantText ? __trFmt('Text inside: {name}.', { name: s.remnantText }, 'nestPrep') : '',
           s.enclosedParts > 0 ? n(s.enclosedParts, '1 part lies inside it.', '{count} parts lie inside it.') : '',
-          s.texts > 0 ? n(s.texts, '1 text inside.', '{count} texts inside.') : '',
+          s.texts > 0 && s.kind !== 'remnant' ? n(s.texts, '1 text inside.', '{count} texts inside.') : '',
         ].filter(Boolean).join(' ');
         return (
           <div
@@ -182,6 +192,17 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
             role="status"
           >
             <span>{looks} {why}</span>
+            {s.kind === 'remnant' && onNestOnRemnant && canNestOnRemnant?.(s) && (
+              <button
+                type="button"
+                className="mini-btn accent"
+                data-testid="nest-prep-nest-on-remnant"
+                onClick={() => onNestOnRemnant(s)}
+                title={__tr('Nest on Remnant: this outline becomes the sheet, its holes stay free, and the other parts go on it', 'nestPrep')}
+              >
+                {__tr('Nest on this remnant →', 'nestPrep')}
+              </button>
+            )}
             <button
               type="button"
               className="mini-btn"

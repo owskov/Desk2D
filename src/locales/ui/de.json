@@ -10922,5 +10922,14 @@
   "nestFiles::The remnant outline is in the file on layer NEST_SHEET, which is not cut.": "Die Kontur des Reststücks ist in der Datei auf dem Layer NEST_SHEET, der nicht geschnitten wird.",
   "nestFiles::The remnant outline is not in the file.": "Die Kontur des Reststücks ist nicht in der Datei.",
   "nestFiles::Remnant outline in DXF (NEST_SHEET, not cut)": "Reststück-Kontur in DXF (NEST_SHEET, nicht geschnitten)",
-  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "Kontur und Löcher des Reststücks gestrichelt auf dem Layer NEST_SHEET in die DXF legen, um die Platte auszurichten. Desk2D schneidet und druckt diesen Layer nie; prüfen Sie, ob Ihr Laserprogramm ihn ebenfalls auslässt."
+  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "Kontur und Löcher des Reststücks gestrichelt auf dem Layer NEST_SHEET in die DXF legen, um die Platte auszurichten. Desk2D schneidet und druckt diesen Layer nie; prüfen Sie, ob Ihr Laserprogramm ihn ebenfalls auslässt.",
+  "nestPrep::remnant sheet": "Reststück",
+  "nestPrep::1 remnant sheet not nested": "1 Reststück wird nicht verschachtelt",
+  "nestPrep::{count} remnant sheets not nested": "{count} Reststücke werden nicht verschachtelt",
+  "nestPrep::{label} looks like a remnant sheet, not a part. Nest the parts of the drawing on it instead.": "{label} sieht wie ein Reststück aus, nicht wie ein Teil. Verschachteln Sie stattdessen die Teile der Zeichnung darauf.",
+  "nestPrep::Nest on this remnant →": "Auf diesem Reststück verschachteln →",
+  "nestPrep::Not nested: {label} ({w} × {h} {units}) looks like a remnant sheet, not a part.": "Nicht verschachtelt: {label} ({w} × {h} {units}) sieht wie ein Reststück aus, nicht wie ein Teil.",
+  "nestPrep::{label} ({w} × {h} {units}) looks like a remnant sheet. Nested now, it is cut as a part.": "{label} ({w} × {h} {units}) sieht wie ein Reststück aus. Jetzt wird es verschachtelt und als Teil geschnitten.",
+  "nestPrep::Text inside: {name}.": "Text darin: {name}.",
+  "nestPrep::Nest on Remnant: this outline becomes the sheet, its holes stay free, and the other parts go on it": "Auf Reststück verschachteln: Diese Kontur wird zum Blech, ihre Löcher bleiben frei, und die anderen Teile kommen darauf"
 }

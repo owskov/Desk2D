@@ -10990,5 +10990,14 @@
   "nestFiles::The remnant outline is in the file on layer NEST_SHEET, which is not cut.": "余料轮廓已包含在文件的 NEST_SHEET 图层上，该图层不切割。",
   "nestFiles::The remnant outline is not in the file.": "文件中不包含余料轮廓。",
   "nestFiles::Remnant outline in DXF (NEST_SHEET, not cut)": "DXF 中包含余料轮廓（NEST_SHEET，不切割）",
-  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "将余料轮廓及其孔以虚线放入 DXF 的 NEST_SHEET 图层，便于对齐板材。Desk2D 从不切割或打印此图层；请确认您的激光软件也会忽略它。"
+  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "将余料轮廓及其孔以虚线放入 DXF 的 NEST_SHEET 图层，便于对齐板材。Desk2D 从不切割或打印此图层；请确认您的激光软件也会忽略它。",
+  "nestPrep::remnant sheet": "余料",
+  "nestPrep::1 remnant sheet not nested": "1 块余料不参与排样",
+  "nestPrep::{count} remnant sheets not nested": "{count} 块余料不参与排样",
+  "nestPrep::{label} looks like a remnant sheet, not a part. Nest the parts of the drawing on it instead.": "{label} 看起来是余料，不是零件。请改为把图纸中的零件排样到它上面。",
+  "nestPrep::Nest on this remnant →": "在此余料上排样 →",
+  "nestPrep::Not nested: {label} ({w} × {h} {units}) looks like a remnant sheet, not a part.": "不参与排样：{label}（{w} × {h} {units}）看起来是余料，不是零件。",
+  "nestPrep::{label} ({w} × {h} {units}) looks like a remnant sheet. Nested now, it is cut as a part.": "{label}（{w} × {h} {units}）看起来是余料。现在它会参与排样，并作为零件切割。",
+  "nestPrep::Text inside: {name}.": "内部文字：{name}。",
+  "nestPrep::Nest on Remnant: this outline becomes the sheet, its holes stay free, and the other parts go on it": "余料排样：此轮廓作为板材，孔保持空白，其他零件排在上面"
 }

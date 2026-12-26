@@ -10922,5 +10922,14 @@
   "nestFiles::The remnant outline is in the file on layer NEST_SHEET, which is not cut.": "O contorno da sobra está no arquivo na camada NEST_SHEET, que não é cortada.",
   "nestFiles::The remnant outline is not in the file.": "O contorno da sobra não está no arquivo.",
   "nestFiles::Remnant outline in DXF (NEST_SHEET, not cut)": "Contorno da sobra no DXF (NEST_SHEET, não cortado)",
-  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "Colocar o contorno da sobra e os furos no DXF na camada NEST_SHEET, tracejados, para alinhar a chapa. O Desk2D nunca corta nem imprime esta camada; verifique se o seu programa laser também a ignora."
+  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "Colocar o contorno da sobra e os furos no DXF na camada NEST_SHEET, tracejados, para alinhar a chapa. O Desk2D nunca corta nem imprime esta camada; verifique se o seu programa laser também a ignora.",
+  "nestPrep::remnant sheet": "sobra",
+  "nestPrep::1 remnant sheet not nested": "1 sobra não é aninhada",
+  "nestPrep::{count} remnant sheets not nested": "{count} sobras não são aninhadas",
+  "nestPrep::{label} looks like a remnant sheet, not a part. Nest the parts of the drawing on it instead.": "{label} parece uma sobra, não uma peça. Aninhe antes as peças do desenho nela.",
+  "nestPrep::Nest on this remnant →": "Aninhar nesta sobra →",
+  "nestPrep::Not nested: {label} ({w} × {h} {units}) looks like a remnant sheet, not a part.": "Não aninhado: {label} ({w} × {h} {units}) parece uma sobra, não uma peça.",
+  "nestPrep::{label} ({w} × {h} {units}) looks like a remnant sheet. Nested now, it is cut as a part.": "{label} ({w} × {h} {units}) parece uma sobra. Agora é aninhada e cortada como uma peça.",
+  "nestPrep::Text inside: {name}.": "Texto dentro: {name}.",
+  "nestPrep::Nest on Remnant: this outline becomes the sheet, its holes stay free, and the other parts go on it": "Aninhar em sobra: este contorno passa a ser a chapa, os furos ficam livres e as outras peças vão sobre ele"
 }

@@ -1,0 +1,180 @@
+// Suite 08 · 8.G[nesting_remnant_as_part] — a remnant sheet drawn among the parts is not quietly nested as a part
+// in standard 2D Nesting (nesting-pladerest K2, point 4; AGENTS.md §7: no dead end, visible outcome, one Undo).
+// Synthetic DXF from test-lab/fixtures/nest-remnant-as-part-dxf.mjs, opened through File › Open:
+//   1. The L-shaped remnant with "RESTPLADE …" inside it starts unticked with the reason, the count says so, and the
+//      two parts stay ticked ("ARMREST" in a part is no remnant word).
+//   2. "Nest it as a part" ticks it, and it stays ticked for that nesting; "Leave it out" unticks it again.
+//   3. "Nest on this remnant →" nests the two parts on it: inside the L, outside the notch, clear of the hole; Apply
+//      adds them in one undo step.
+//   4. With only the remnant selected, the Studio offers to nest the drawing's parts on it instead of an empty nest.
+
+import { PARTS, REMNANT, remnantAmongParts } from '../../fixtures/nest-remnant-as-part-dxf.mjs';
+
+const TOL = 1e-6;
+
+export default {
+  id: 'nesting_remnant_as_part',
+  title: '2D Nesting: a remnant drawn among the parts starts unticked, with Nest on this remnant →',
+  commands: ['NEST', 'NESTREMNANT'],
+  async run(ctx) {
+    const { assert, recordStep, clickRibbonTab, clickRibbonTool, waitRaf, inspectOpenModalForDeadEnd, getActiveDoc, worldToPagePoint, submitCli } = ctx;
+    // Nest on Remnant is a Preview feature until it graduates; the leave-out part works with Preview off too.
+    const { page, context, guards } = await ctx.openWorkflowPage({ enablePreview: true });
+
+    const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+    const openFile = async (name, dxf) => {
+      await page.setInputFiles('[data-testid="file-open-input"]', { name, mimeType: 'application/dxf', buffer: Buffer.from(dxf) });
+      await page.locator(`.doc-tab.active[title^="${name}"]`).waitFor({ timeout: 15000 });
+      await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount > 0, null, { timeout: 15000 });
+      await page.keyboard.press('Escape');
+      await waitRaf(page);
+    };
+    const openNesting = async () => {
+      await clickRibbonTab(page, 'Output');
+      await clickRibbonTool(page, /^2D Nesting$/i);
+      await page.waitForSelector('[data-testid="nest-part-row"]', { timeout: 20000 });
+      await waitRaf(page);
+    };
+    const closeNesting = async () => {
+      for (let i = 0; i < 3 && (await page.getByTestId('nest-apply-btn').count()) > 0; i++) {
+        await page.keyboard.press('Escape');
+        await page.waitForTimeout(150);
+        const discard = page.getByTestId('nest-discard-close-btn');
+        if (await discard.isVisible().catch(() => false)) await discard.click();
+      }
+      await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 10000 });
+      await waitRaf(page);
+    };
+    const partRows = () =>
+      page.locator('[data-testid="nest-part-row"]').evaluateAll((rows) =>
+        rows.map((r) => {
+          const size = (r.querySelector('.nest-part-sub span')?.textContent ?? '').match(/([\d.,]+)\s*×\s*([\d.,]+)/);
+          const num = (s) => Math.round(Number(String(s).replace(',', '.')));
+          return {
+            w: size ? num(size[1]) : NaN,
+            h: size ? num(size[2]) : NaN,
+            on: !!r.querySelector('.col-check input')?.checked,
+            tag: r.querySelector('[data-testid="nest-part-suspect-tag"]')?.textContent ?? '',
+          };
+        }),
+      );
+    const fmtRows = (rows) => rows.map((r) => `${r.w}x${r.h}${r.on ? '' : ' off'}${r.tag ? ` [${r.tag}]` : ''}`).join(', ');
+    const noDeadEnd = async (label) => {
+      const info = await inspectOpenModalForDeadEnd(page);
+      assert(info?.open && !info.isDeadEnd, `${label}: the nesting window is a dead end: ${JSON.stringify(info).slice(0, 300)}`);
+    };
+    const remnantSuspect = page.locator('[data-testid="nest-prep-suspect"][data-kind="remnant"]');
+    const waitState = (state) =>
+      page.waitForFunction((s) => document.querySelector('[data-testid="nest-prep-suspect"][data-kind="remnant"]')?.getAttribute('data-state') === s, state, { timeout: 8000 });
+    const waitRemnantStatus = () =>
+      page.waitForFunction(() => /on the remnant/i.test(document.querySelector('[data-testid="nest-status"]')?.textContent || ''), null, { timeout: 15000 });
+    const isRemnant = (r) => r.w === REMNANT.w && r.h === REMNANT.h;
+
+    try {
+      await recordStep('Remnant among the parts', 'File › Open › Output › 2D Nesting', 'Remnant unticked with the reason, parts ticked', async () => {
+        await openFile('Remnant-among-parts.dxf', remnantAmongParts());
+        await openNesting();
+        await remnantSuspect.waitFor({ state: 'visible', timeout: 10000 });
+        const text = await remnantSuspect.innerText();
+        assert((await remnantSuspect.getAttribute('data-state')) === 'left-out' && /RESTPLADE/.test(text) && /remnant sheet/i.test(text), `remnant left out with the reason: ${text}`);
+        const rows = await partRows();
+        assert(rows.length === 3, `remnant and 2 parts listed: ${fmtRows(rows)}`);
+        assert(rows.some((r) => isRemnant(r) && !r.on && /remnant/i.test(r.tag)), `remnant row unticked and tagged: ${fmtRows(rows)}`);
+        for (const p of PARTS) assert(rows.some((r) => r.w === p.w && r.h === p.h && r.on && !r.tag), `part ${p.w}x${p.h} ticked: ${fmtRows(rows)}`);
+        const count = await page.getByTestId('nest-parts-remnant-off').innerText();
+        assert(/1 remnant sheet not nested/i.test(count), `the count says so: ${count}`);
+        assert(await page.getByTestId('nest-prep-nest-on-remnant').isVisible(), 'Nest on this remnant → is offered');
+        await noDeadEnd('remnant among parts');
+        return `${text.split('.')[0]}; ${fmtRows(rows)}; ${count}`;
+      });
+
+      await recordStep('Remnant among the parts', '2D Nesting › Nest it as a part / Leave it out', 'Ticked on request and stays ticked', async () => {
+        await remnantSuspect.getByTestId('nest-prep-suspect-toggle').click();
+        await waitState('included');
+        let rows = await partRows();
+        assert(rows.some((r) => isRemnant(r) && r.on), `ticked on request: ${fmtRows(rows)}`);
+        assert((await page.getByTestId('nest-parts-remnant-off').count()) === 0, 'count no longer says not nested');
+        // Another setting changes the nesting: the choice stays.
+        const spacing = page.getByTestId('nest-gap');
+        if ((await spacing.count()) > 0) {
+          await spacing.fill('6');
+          await spacing.press('Tab');
+          await waitRaf(page);
+        }
+        rows = await partRows();
+        assert(rows.some((r) => isRemnant(r) && r.on), `still ticked after a change: ${fmtRows(rows)}`);
+        await remnantSuspect.getByTestId('nest-prep-suspect-toggle').click();
+        await waitState('left-out');
+        rows = await partRows();
+        assert(rows.some((r) => isRemnant(r) && !r.on), `unticked again: ${fmtRows(rows)}`);
+        return 'Nest it as a part → ticked, kept after a change; Leave it out → unticked';
+      });
+
+      await recordStep('Remnant among the parts', '2D Nesting › Nest on this remnant → › Apply to Drawing', 'Parts inside the L, clear of notch and hole, one undo', async () => {
+        const base = await getActiveDoc(page);
+        await page.getByTestId('nest-prep-nest-on-remnant').click();
+        await page.waitForFunction(() => document.querySelector('[data-testid="nest-source-remnant"]')?.getAttribute('aria-pressed') === 'true', null, { timeout: 8000 });
+        const info = await page.getByTestId('nest-remnant-info').innerText();
+        assert(/520([.,]0+)?\s*×\s*360([.,]0+)?/.test(info) && /1 cut-out/i.test(info), `remnant info 520 × 360 with 1 cut-out: ${info}`);
+        const rows = await partRows();
+        assert(rows.length === 2 && rows.every((r) => r.on), `the two parts go on the remnant: ${fmtRows(rows)}`);
+        await waitRemnantStatus();
+        await noDeadEnd('nest on this remnant');
+        const undo0 = (await summary()).undoDepth;
+        await page.getByTestId('nest-apply-btn').click();
+        await page.getByTestId('nest-apply-btn').waitFor({ state: 'detached', timeout: 8000 });
+        await waitRaf(page);
+        const after = await getActiveDoc(page);
+        const added = after.entities.filter((e) => !base.entities.some((b) => b.id === e.id) && e.type === 'polyline' && e.nestCopy?.role === 'part');
+        assert(added.length === 2, `2 parts added on the remnant, got ${added.length}`);
+        for (const e of added) {
+          const xs = e.vertices.map((v) => v.x), ys = e.vertices.map((v) => v.y);
+          const b = { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+          assert(b.minX >= -TOL && b.minY >= -TOL && b.maxX <= REMNANT.w + TOL && b.maxY <= REMNANT.h + TOL, `part outside the remnant: ${JSON.stringify(b)}`);
+          assert(!(b.maxX > REMNANT.notch.minX + TOL && b.maxY > REMNANT.notch.minY + TOL), `part in the notch: ${JSON.stringify(b)}`);
+          const cx = Math.max(b.minX, Math.min(REMNANT.hole.x, b.maxX)), cy = Math.max(b.minY, Math.min(REMNANT.hole.y, b.maxY));
+          assert(Math.hypot(cx - REMNANT.hole.x, cy - REMNANT.hole.y) >= REMNANT.hole.r - TOL, `part over the hole: ${JSON.stringify(b)}`);
+          // The rounded corner: nothing beyond the 45° chord's outside of the arc is reachable for a rectangle here.
+          assert(!(b.maxX > 470 + TOL && b.minY < 50 - TOL), `part in the rounded corner: ${JSON.stringify(b)}`);
+        }
+        const s = await summary();
+        assert(s.undoDepth === undo0 + 1, `one undo step, got +${s.undoDepth - undo0}`);
+        await page.keyboard.press('Control+z');
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, base.entities.length, { timeout: 8000 });
+        return `${info.replace(/\s+/g, ' ').slice(0, 80)}; 2 parts inside, Ctrl+Z restored ${base.entities.length} objects`;
+      });
+
+      await recordStep('Only the remnant selected', 'Select the remnant › Output › 2D Nesting › Nest on this remnant →', 'Offer instead of an empty nest', async () => {
+        const doc = await getActiveDoc(page);
+        const rest = doc.entities.find((e) => e.type === 'polyline' && e.vertices?.length === REMNANT.pts.length);
+        assert(rest, 'remnant outline in the drawing');
+        await submitCli(page, 'ZOOM');
+        await submitCli(page, 'E');
+        await waitRaf(page);
+        const p = await worldToPagePoint(page, 150, 0);
+        await page.mouse.click(p.x, p.y);
+        await waitRaf(page);
+        const sel = (await summary()).selectionIds;
+        assert(sel.length === 1 && sel[0] === rest.id, `only the remnant selected: ${JSON.stringify(sel)}`);
+        await openNesting();
+        const offer = page.getByTestId('nest-only-remnant-offer');
+        await offer.waitFor({ state: 'visible', timeout: 10000 });
+        const text = await offer.innerText();
+        assert(/remnant sheet/i.test(text), `offer explains: ${text}`);
+        await noDeadEnd('only remnant');
+        await page.getByTestId('nest-only-remnant-go').click();
+        await page.waitForFunction(() => document.querySelector('[data-testid="nest-source-remnant"]')?.getAttribute('aria-pressed') === 'true', null, { timeout: 8000 });
+        const rows = await partRows();
+        assert(rows.length === 2 && rows.every((r) => r.on), `the drawing's parts go on it: ${fmtRows(rows)}`);
+        await waitRemnantStatus();
+        await closeNesting();
+        return `${text.split('.')[0]}; → remnant mode with ${fmtRows(rows)}`;
+      });
+
+      assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
+        `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`);
+    } finally {
+      await context.close();
+    }
+  },
+};

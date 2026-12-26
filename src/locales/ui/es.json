@@ -10922,5 +10922,14 @@
   "nestFiles::The remnant outline is in the file on layer NEST_SHEET, which is not cut.": "El contorno del retal está en el archivo en la capa NEST_SHEET, que no se corta.",
   "nestFiles::The remnant outline is not in the file.": "El contorno del retal no está en el archivo.",
   "nestFiles::Remnant outline in DXF (NEST_SHEET, not cut)": "Contorno del retal en DXF (NEST_SHEET, no se corta)",
-  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "Incluir el contorno del retal y sus agujeros en el DXF en la capa NEST_SHEET, discontinuos, para alinear la chapa. Desk2D nunca corta ni imprime esta capa; compruebe que su programa láser también la omite."
+  "nestFiles::Put the remnant outline and its holes in the DXF on layer NEST_SHEET, dashed, to line up the plate. Desk2D never cuts or prints this layer; check that your laser program leaves it out too.": "Incluir el contorno del retal y sus agujeros en el DXF en la capa NEST_SHEET, discontinuos, para alinear la chapa. Desk2D nunca corta ni imprime esta capa; compruebe que su programa láser también la omite.",
+  "nestPrep::remnant sheet": "retal",
+  "nestPrep::1 remnant sheet not nested": "1 retal no se anida",
+  "nestPrep::{count} remnant sheets not nested": "{count} retales no se anidan",
+  "nestPrep::{label} looks like a remnant sheet, not a part. Nest the parts of the drawing on it instead.": "{label} parece un retal, no una pieza. Anide en su lugar las piezas del dibujo sobre él.",
+  "nestPrep::Nest on this remnant →": "Anidar en este retal →",
+  "nestPrep::Not nested: {label} ({w} × {h} {units}) looks like a remnant sheet, not a part.": "No se anida: {label} ({w} × {h} {units}) parece un retal, no una pieza.",
+  "nestPrep::{label} ({w} × {h} {units}) looks like a remnant sheet. Nested now, it is cut as a part.": "{label} ({w} × {h} {units}) parece un retal. Ahora se anida y se corta como una pieza.",
+  "nestPrep::Text inside: {name}.": "Texto dentro: {name}.",
+  "nestPrep::Nest on Remnant: this outline becomes the sheet, its holes stay free, and the other parts go on it": "Anidar en retal: este contorno pasa a ser la chapa, sus agujeros quedan libres y las demás piezas van sobre él"
 }

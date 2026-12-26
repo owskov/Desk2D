@@ -28,6 +28,7 @@ import {
   diagnoseOpenOutlines,
   disambiguateSourceFileName,
   findNonPartSuspects,
+  findRemnantSuspects,
   fitPartLabelInContour,
   formatOverviewArea,
   formatOverviewNumber,
@@ -88,7 +89,7 @@ import {
   rememberNestDialogSettings,
   type NestExportScope,
 } from '@cam/index';
-import { formatPrepNumber, NestPrepPanel, type NestSuspectState } from './NestPrepPanel';
+import { formatPrepNumber, NestPrepPanel, stripTrailingDims, type NestSuspectState } from './NestPrepPanel';
 import { historyCount, historyJoin, historyLine } from '@core/historyMessage';
 import { writeDxf } from '@dxf/index';
 import { createZipArchive } from '@export/zipPackager';
@@ -648,14 +649,20 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   // Parts of an open tab that an earlier nesting already laid out (a sheet file, or a nested sheet saved without its
   // tags) start unticked, so they are not cut twice (nesting-pladerest K2).
   const earlierNestByPart = useMemo(() => earlierNestParts(composite.parts, externalSources), [composite.parts, externalSources]);
+  // A remnant sheet drawn among the parts (a remnant word in its layer, block or a text inside it) is not nested as a
+  // part without a word: its row starts unticked, with the way to Nest on Remnant (nesting-pladerest K2).
+  const allSuspects = useMemo(
+    () => [...suspects, ...findRemnantSuspects(composite.compositeDoc, composite.parts, new Set(suspects.map((x) => x.partId)))],
+    [composite, suspects],
+  );
   // A sure title block inside a block that also holds real parts cannot be left out by id: its row starts unticked.
   const defaultOffParts = useMemo(
     () =>
       new Set([
-        ...suspects.filter((x) => x.outerIds.length === 0 && suspectState(x) === 'left-out').map((x) => x.partId),
+        ...allSuspects.filter((x) => x.outerIds.length === 0 && suspectState(x) === 'left-out').map((x) => x.partId),
         ...earlierNestByPart.keys(),
       ]),
-    [earlierNestByPart, suspects, suspectState],
+    [allSuspects, earlierNestByPart, suspectState],
   );
 
   // The geometry that feeds the parts: every visible line, arc, circle and polyline of the drawing in scope.
@@ -697,7 +704,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     return m;
   }, [openOutlines, prepFailed]);
   const discsInOpenOutline = useMemo(() => new Set(openOutlines.flatMap((o) => o.discPartIds)), [openOutlines]);
-  const suspectByPart = useMemo(() => new Map(suspects.map((x) => [x.partId, x])), [suspects]);
+  const suspectByPart = useMemo(() => new Map(allSuspects.map((x) => [x.partId, x])), [allSuspects]);
 
   // Multi-material detection across extracted outer parts (hole/bend/engrave layers inside parts are excluded).
   const materialDetection = useMemo(() => detectNestMaterialGroups(composite.parts), [composite.parts]);
@@ -2927,7 +2934,22 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   // A cleanup that was undone (Ctrl+Z) or replaced is no longer reported.
   const duplicatesTried = prepDocRef.current !== null && prepDocRef.current !== doc && prepDocRef.current.modifiedAt !== doc.modifiedAt;
   const visiblePrepFailed = prepFailed?.kind === 'bridge' ? (bridgeTol !== null ? prepFailedByKey : new Map()) : duplicatesTried ? prepFailedByKey : new Map();
-  const prepSuspects = suspects.map((x) => ({ suspect: x, state: suspectState(x), label: showPartLabel(x.label) }));
+  const prepSuspects = allSuspects.map((x) => ({ suspect: x, state: suspectState(x), label: showPartLabel(x.label) }));
+  // Nest on Remnant with this outline as the sheet: the other parts of the drawing (or of the selection) go on it.
+  const remnantTargetId = (x: NestNonPartSuspect) =>
+    remnantEnabled && x.kind === 'remnant' && x.remnantEntityId && doc.entities.some((e) => e.id === x.remnantEntityId) ? x.remnantEntityId : null;
+  const nestOnSuspectRemnant = (x: NestNonPartSuspect) => {
+    const id = remnantTargetId(x);
+    if (!id) return;
+    setRemnantId(id);
+    setSheetSource('remnant');
+  };
+  const leftOutRemnants = prepSuspects.filter((x) => x.suspect.kind === 'remnant' && x.state === 'left-out');
+  // Only remnants in the list: offer to nest on one of them instead of an empty nesting.
+  const onlyRemnantOffer =
+    !remnantMode && leftOutRemnants.length > 0 && composite.parts.every((p) => suspectByPart.get(p.id)?.kind === 'remnant')
+      ? leftOutRemnants.find((x) => remnantTargetId(x.suspect)) ?? null
+      : null;
   const remnantFix = remnant && !remnant.ok ? remnant.fix : undefined;
   const closeRemnantOutline = () => {
     if (!remnantFix || !onRepairDoc) return;
@@ -3614,6 +3636,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               onResetBridge={resetBridge}
               onShowOnDrawing={onShowOnDrawing ? showOutlineOnDrawing : undefined}
               onSuspect={setSuspect}
+              canNestOnRemnant={(x) => remnantTargetId(x) !== null}
+              onNestOnRemnant={nestOnSuspectRemnant}
             />
             {/* File Intake / Dropzone Bar */}
             {composite.parts.length === 0 && externalSources.length === 0 ? (
@@ -3794,6 +3818,13 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     {__tr("Parts (")}{isFiltered ? `${visibleParts.length}/${composite.parts.length}` : composite.parts.length}) ·{' '}
                     {fillSheetMode ? __tr('Fill Sheet') : __trFmt('{count} pcs', { count: totalRequestedCopies })}
                   </strong>
+                  {leftOutRemnants.length > 0 && (
+                    <span className="nest-tag warn" data-testid="nest-parts-remnant-off">
+                      {leftOutRemnants.length === 1
+                        ? __tr('1 remnant sheet not nested', 'nestPrep')
+                        : __trFmt('{count} remnant sheets not nested', { count: leftOutRemnants.length }, 'nestPrep')}
+                    </span>
+                  )}
                   {qtyNotice && (
                     <span className="nest-qty-notice" data-testid="nest-qty-notice" role="status">
                       {qtyNotice}
@@ -4083,7 +4114,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                     )}
                                     {suspectByPart.has(part.id) && (
                                       <span className="nest-tag warn" data-testid="nest-part-suspect-tag">
-                                        {suspectByPart.get(part.id)!.kind === 'frame'
+                                        {suspectByPart.get(part.id)!.kind === 'remnant'
+                                          ? __tr('remnant sheet', 'nestPrep')
+                                          : suspectByPart.get(part.id)!.kind === 'frame'
                                           ? __tr('frame?', 'nestPrep')
                                           : suspectByPart.get(part.id)!.kind === 'marking'
                                             ? __tr('bend or marking layer', 'nestPrep')
@@ -4823,6 +4856,15 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                               : __tr('Pick the remnant outline on the canvas: click "Pick Objects on Canvas →".')
                           : composite.parts.length === 0
                             ? __tr('Live sheet preview appears here automatically as soon as parts are added.')
+                            : totalRequestedCopies === 0 && onlyRemnantOffer
+                              ? (
+                                <span className="nest-remnant-offer" data-testid="nest-only-remnant-offer">
+                                  {__trFmt('{label} looks like a remnant sheet, not a part. Nest the parts of the drawing on it instead.', { label: stripTrailingDims(onlyRemnantOffer.label) }, 'nestPrep')}{' '}
+                                  <button type="button" className="mini-btn accent" data-testid="nest-only-remnant-go" onClick={() => nestOnSuspectRemnant(onlyRemnantOffer.suspect)}>
+                                    {__tr('Nest on this remnant →', 'nestPrep')}
+                                  </button>
+                                </span>
+                              )
                             : totalRequestedCopies === 0
                               ? __tr('All parts are disabled (Qty = 0) — set Qty >= 1 in the Parts sheet to nest.')
                               : !previewResult

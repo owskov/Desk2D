@@ -970,7 +970,7 @@ export interface NestNonPartSuspect {
   key: string;
   partId: string;
   /** `marking`: a closed loop on a bend or marking layer that lies outside every part. */
-  kind: 'title-block' | 'frame' | 'marking';
+  kind: 'title-block' | 'frame' | 'marking' | 'remnant';
   /** Sure enough to leave it out by default (a telling layer or block name); otherwise only a warning. */
   certain: boolean;
   /** The layer or block name that gave it away, if any. */
@@ -984,6 +984,10 @@ export interface NestNonPartSuspect {
   width: number;
   height: number;
   label: string;
+  /** `remnant`: an entity of the drawing that Nest on Remnant can take as the sheet (absent for files and blocks). */
+  remnantEntityId?: string;
+  /** `remnant`: the remnant word in a text inside the outline. */
+  remnantText?: string;
 }
 
 function textAnchors(doc: CadDocument): Point2D[] {
@@ -1067,6 +1071,111 @@ export function findNonPartSuspects(doc: CadDocument, parts: readonly ExtractedN
     if (s.outerIds.length === 1 && byId.get(s.outerIds[0])?.type === 'insert' &&
       parts.some((q) => !suspectIds.has(q.id) && q.sourceEntityIds.includes(s.outerIds[0]))) s.outerIds = [];
     s.key = s.outerIds.length ? [...s.outerIds].sort().join('|') : `part:${s.partId}`;
+  }
+  return found;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Remnant sheets drawn among the parts
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * Whole words that only mean a remnant sheet, in the 13 app languages. Words that also mean something else on their
+ * own (REST, CHUTE, RESZTKA, ARTIK) count only together with the word for sheet.
+ */
+const REMNANT_TERMS = [
+  'remnants?', 'off-?cuts?', // en
+  'restplade(?:n|r|rne)?', 'pladerest(?:en|er|erne)?', // da
+  'restbleche?', 'restplatten?', 'blechreste?', 'reststücke?', // de
+  'chutes? de t[oô]les?', 'restes? de t[oô]les?', // fr
+  'retal(?:es)?', // es
+  'avanz[oi]', 'ritagli[o]? di lamiera', // it
+  'restpla(?:at|ten)', 'plaatrest(?:en)?', // nl
+  'restplate(?:n|r|ne)?', 'platerest(?:en|er|ene)?', // no
+  'restpl[aå]t(?:en|ar|arna)?', 'pl[aå]trest(?:en|er|erna)?', // sv
+  'resztk[ai] blachy', 'blacha resztkowa', // pl
+  'retalhos?', 'sobras? de chapa', // pt
+  'art[ıiIİ]k sac', 'sac art[ıiIİ]ğ[ıiIİ]', 'art[ıiIİ]k levha', 'art[ıiIİ]k par[çc]a', // tr
+];
+const REMNANT_WORD_RE = new RegExp(`(?<![\\p{L}\\p{N}])(?:${REMNANT_TERMS.join('|')})(?![\\p{L}\\p{N}])`, 'iu');
+/** Chinese has no spaces between words: the terms are matched as they stand. */
+const REMNANT_CJK_RE = /余料|边角料|剩余板料|余板/u;
+
+/** The remnant word in a text, layer or block name (as written), or null. */
+export function remnantWord(text: string): string | null {
+  const plain = text.replace(/\\[A-Za-z][^;\\]*;|\\P|[{}]/g, ' ').replace(/[_]+/g, ' ');
+  return plain.match(REMNANT_WORD_RE)?.[0] ?? plain.match(REMNANT_CJK_RE)?.[0] ?? null;
+}
+
+function textItems(doc: CadDocument): Array<{ text: string; at: Point2D }> {
+  const out: Array<{ text: string; at: Point2D }> = [];
+  let inserts = 0;
+  const visit = (e: CadEntity, depth: number) => {
+    if ((e.type === 'text' || e.type === 'mtext') && e.text.trim()) out.push({ text: e.text, at: e.position });
+    else if (e.type === 'insert' && depth < 2 && inserts++ < 400) {
+      for (const child of explodeEntity(e, doc) ?? []) visit(child, depth + 1);
+    }
+  };
+  for (const e of doc.entities) if (isEntityVisible(e, doc)) visit(e, 0);
+  return out;
+}
+
+/**
+ * Parts that are a remnant sheet rather than a part (nesting-pladerest K2): the outline's own layer or block name is
+ * a remnant word, or a text with one lies inside exactly that outline (not in one of its holes, not in a smaller
+ * part inside it). Other parts on the same layer as the text are not touched; nothing is guessed from the shape.
+ * The parts start unticked: `outerIds` is empty, so the row is unticked and its holes stay with it.
+ */
+export function findRemnantSuspects(
+  doc: CadDocument,
+  parts: readonly ExtractedNestPart[],
+  skipPartIds: ReadonlySet<string> = new Set(),
+): NestNonPartSuspect[] {
+  if (parts.length === 0) return [];
+  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  const word = new Map<string, string>();
+  const texts = new Map<string, number>();
+  for (const t of textItems(doc)) {
+    const w = remnantWord(t.text);
+    if (!w) continue;
+    let best: ExtractedNestPart | undefined;
+    for (const p of parts) {
+      if ((best && p.grossArea >= best.grossArea) || !pointInPolygon(t.at, p.outerPolygon)) continue;
+      best = p;
+    }
+    if (!best || best.holes.some((h) => pointInPolygon(t.at, h.polygon))) continue;
+    if (!word.has(best.id)) word.set(best.id, w);
+    texts.set(best.id, (texts.get(best.id) ?? 0) + 1);
+  }
+  const found: NestNonPartSuspect[] = [];
+  for (const p of parts) {
+    if (skipPartIds.has(p.id)) continue;
+    const insert = p.sourceKind === 'block' ? byId.get(p.sourceEntityIds[0]) : undefined;
+    const names = [p.layer, ...(p.blockNames ?? []), ...(insert?.type === 'insert' ? [insert.blockName, insert.layer] : [])];
+    let name: string | undefined;
+    for (const n of names) {
+      name = remnantWord(n) ? n : undefined;
+      if (name) break;
+    }
+    const remnantText = word.get(p.id);
+    if (!name && !remnantText) continue;
+    const holeIds = new Set(p.holes.flatMap((h) => h.sourceEntityIds));
+    const outline = insert ? undefined : p.sourceEntityIds.find((id) => !holeIds.has(id) && byId.has(id));
+    found.push({
+      key: `remnant:${p.id}`,
+      partId: p.id,
+      kind: 'remnant',
+      certain: true,
+      name,
+      enclosedParts: 0,
+      texts: texts.get(p.id) ?? 0,
+      outerIds: [],
+      width: p.width,
+      height: p.height,
+      label: p.label,
+      remnantEntityId: outline,
+      remnantText,
+    });
   }
   return found;
 }
