@@ -79,7 +79,6 @@ import {
   CadEntity,
   chamferTwoLines,
   cloneEntity,
-  cloneEntitySetWithRemap,
   createCenterLineBetweenLines,
   defaultLengthenDelta,
   defaultOffsetDistance,
@@ -269,6 +268,7 @@ import {
   tryStartV4Command,
 } from './v4Commands';
 import { tryComputeCursorFreeCamPreview } from './camCommands';
+import { prepareSelectionCopy, swapMirroredArcDimRefs } from './copySelection';
 import { sheetTranslation } from '@cam/nestSheetCut';
 import {
   tryComputeSketchDimPreview,
@@ -2026,26 +2026,6 @@ function scaleSelection(d: CadDocument, ids: ReadonlySet<string>, center: Point2
     doc: adapted.doc,
     logs: adapted.rescaled > 0 ? [paramMsg('scaleRulesScaled', { cmd: 'SCALE', n: adapted.rescaled, k: Number(factor.toPrecision(6)) })] : [],
   };
-}
-
-/**
- * MIRROR reverses every arc's CCW winding (`startAngle` ↔ `endAngle`), so non-arcLength dimension refs
- * attached to a mirrored arc's `start` or `end` swap roles to keep tracking the mirrored geometric point.
- * `arcLength` keeps `start`/`end` in CCW order so its sweep stays on the mirrored arc itself.
- */
-function swapMirroredArcDimRefs(dim: DimensionEntity, mirroredArcIds: ReadonlySet<string>): DimensionEntity {
-  if (mirroredArcIds.size === 0 || dim.dimType === 'arcLength') return dim;
-  const swap = (ref: DimensionEntity['assocRef1']): DimensionEntity['assocRef1'] => {
-    if (!ref || !mirroredArcIds.has(ref.entityId)) return ref;
-    if (ref.pointRole === 'start') return { ...ref, pointRole: 'end' };
-    if (ref.pointRole === 'end') return { ...ref, pointRole: 'start' };
-    return ref;
-  };
-  const r1 = swap(dim.assocRef1);
-  const r2 = swap(dim.assocRef2);
-  const r3 = swap(dim.assocRef3);
-  if (r1 === dim.assocRef1 && r2 === dim.assocRef2 && r3 === dim.assocRef3) return dim;
-  return { ...dim, assocRef1: r1, assocRef2: r2, assocRef3: r3 };
 }
 
 /**
@@ -6233,12 +6213,12 @@ function handleCommandPointInner(
       const dy = worldPt.y - state.points[0].y;
       const ids = new Set(state.entityIds ?? []);
       const srcEntities = doc.entities.filter((e) => ids.has(e.id));
-      const copies = cloneEntitySetWithRemap(srcEntities, sheetTranslation(doc, ids, dx, dy, true));
+      const copy = prepareSelectionCopy(doc, srcEntities, { action: 'move', ids, dx, dy });
       return {
         nextState: state,
-        docPatch: (d) => ({ ...d, entities: [...d.entities, ...copies] }),
+        docPatch: copy.apply,
         pushUndo: true,
-        logs: [`COPY: Placed ${copies.length} copied object(s).`],
+        logs: [`COPY: Placed ${copy.copies.length} copied object(s).`],
       };
     }
 
@@ -6268,8 +6248,7 @@ function handleCommandPointInner(
         docPatch: (d) => {
           if (isCopy) {
             const src = d.entities.filter((e) => ids.has(e.id));
-            const copies = cloneEntitySetWithRemap(src, (e) => rotateEntity(e, center, ang));
-            return { ...d, entities: [...d.entities, ...copies] };
+            return prepareSelectionCopy(d, src, { action: 'rotate', center, radians: ang }).apply(d);
           }
           return rotateSelection(d, ids, center, ang).doc;
         },
@@ -6316,8 +6295,7 @@ function handleCommandPointInner(
         docPatch: (d) => {
           if (isCopy) {
             const src = d.entities.filter((e) => ids.has(e.id));
-            const copies = cloneEntitySetWithRemap(src, (e) => scaleEntity(e, center, factor));
-            return { ...d, entities: [...d.entities, ...copies] };
+            return prepareSelectionCopy(d, src, { action: 'scale', center, factor }).apply(d);
           }
           return scaleSelection(d, ids, center, factor).doc;
         },
@@ -6503,7 +6481,16 @@ function handleCommandPointInner(
         let nextDoc: CadDocument = {
           ...prunedDoc,
           // Replace trimmed target in-place to preserve original draw order!
-          entities: prunedDoc.entities.flatMap((e) => (e.id === hit.id ? res.addEntities : rm.has(e.id) ? [] : [e])),
+          entities: prunedDoc.entities.flatMap((e) => {
+            if (e.id === hit.id) return res.addEntities;
+            if (rm.has(e.id)) return [];
+            // TRIM may reuse the cut curve's ID for only a fragment of the old boundary.
+            if ((e.type === 'hatch' || e.type === 'gradient') && e.associativeLoopGroups?.some((g) => g?.includes(hit.id))) {
+              const groups = e.associativeLoopGroups.map((g) => g?.includes(hit.id) ? null : g);
+              return [{ ...e, associativeLoopGroups: groups.some(Boolean) ? groups : undefined }];
+            }
+            return [e];
+          }),
         };
         if (beforeHit?.type === 'polyline') {
           const polyPieces = res.addEntities.filter((e): e is typeof beforeHit => e.type === 'polyline');
@@ -10185,8 +10172,7 @@ function handleCommandInputInner(
         docPatch: (d) => {
           if (isCopy) {
             const src = d.entities.filter((e) => ids.has(e.id));
-            const copies = cloneEntitySetWithRemap(src, (e) => rotateEntity(e, center, angRad));
-            return { ...d, entities: [...d.entities, ...copies] };
+            return prepareSelectionCopy(d, src, { action: 'rotate', center, radians: angRad }).apply(d);
           }
           return rotateSelection(d, ids, center, angRad).doc;
         },
@@ -10228,8 +10214,7 @@ function handleCommandInputInner(
         docPatch: (d) => {
           if (isCopy) {
             const src = d.entities.filter((e) => ids.has(e.id));
-            const copies = cloneEntitySetWithRemap(src, (e) => scaleEntity(e, center, factor));
-            return { ...d, entities: [...d.entities, ...copies] };
+            return prepareSelectionCopy(d, src, { action: 'scale', center, factor }).apply(d);
           }
           return scaleSelection(d, ids, center, factor).doc;
         },
@@ -10711,20 +10696,13 @@ function executeMirror(state: ActiveCommandState, doc: CadDocument, eraseSource:
     };
   }
   const srcEntities = doc.entities.filter((e) => ids.has(e.id));
-  const rawMirrored = cloneEntitySetWithRemap(srcEntities, (e) => mirrorEntity(e, p1, p2));
-  const copiedArcIds = new Set(rawMirrored.filter((e) => e.type === 'arc').map((e) => e.id));
-  const mirrored = copiedArcIds.size > 0
-    ? rawMirrored.map((e) => (e.type === 'dimension' ? swapMirroredArcDimRefs(e, copiedArcIds) : e))
-    : rawMirrored;
+  const copy = prepareSelectionCopy(doc, srcEntities, { action: 'mirror', p1, p2 });
   return {
     nextState: null,
-    docPatch: (d) => {
-      const nextDoc: CadDocument = { ...d, entities: [...d.entities, ...mirrored] };
-      return rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc).doc;
-    },
+    docPatch: copy.apply,
     pushUndo: true,
     selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-    logs: [`MIRROR: Mirrored ${mirrored.length} object(s).`],
+    logs: [`MIRROR: Mirrored ${copy.copies.length} object(s).`],
   };
 }
 

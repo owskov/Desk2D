@@ -38,7 +38,7 @@
       "steps": [
         "Use the top Quick Access bar to create a new blank drawing (+ New), open a DWG/DXF/F2D file, save, export DWG/PDF, or undo/redo.",
         "Switch Ribbon tabs (Home, Insert, Annotate, Parametric, View, Tools, Power Edit, Output) to access all 2D drafting tools, or type any command or alias directly in the bottom Command Line.",
-        "Open multiple drawings simultaneously in the Drawing Tabs bar above the viewport.",
+        "Open multiple drawings simultaneously in the Drawing Tabs bar above the viewport. In the tab where you open a command panel, Ctrl+Z and Ctrl+Y only undo and redo changes made since it opened. Close the panel to reach earlier changes. Other tabs keep their own history.",
         "Inspect or edit selected geometry on the left Properties panel and manage layers on the right Layer Properties Manager. With several objects of the same kind selected (six holes, all texts), Properties shows their shared sizes: one change sets them all as one Undo step, and Filter narrows a mixed selection to one type.",
         "Closed a side panel? It leaves a slim Properties or Layers tab on the screen edge — click it to bring the panel back. In the panel header, the pin button switches between pinned (docked) and auto-hide (slides out when you point at the edge tab), and the arrows button moves the panel to the other side.",
         "Toggle drafting aids (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) and switch between Model Space and Paper Space layouts along the bottom Status Bar."
@@ -83,6 +83,7 @@
         "Quick setup lets you choose a blank template (including the empty 1:50 floor plan sheet in mm) or a sample drawing, theme, language and units. It returns at startup until you select “Don’t show the welcome screen at startup” and confirm. Skip or Esc keeps only the language you chose and discards the other choices. Use Home → Welcome to reopen it (there, Esc cancels without saving), or Settings → Startup & defaults. Clear the checkbox and save to show it at startup again. The unit default only affects new drawings. Use UNITS for the current drawing.",
         "New drawings are saved as lossless Desk2D files (.f2d), which keep dimensions and hatches. Opened DWG and DXF files keep their own format. To start new drawings as .dwg or .dxf instead, choose Settings (⚙ Settings or OPTIONS) -> Default New Drawing File Type.",
         "Open existing files with Ctrl+O, Open Files…, Insert → PDF Import / SVG Import, or by dragging and dropping .dwg, .dxf, .f2d, .dwt, .pdf, .svg, or raster images directly onto the canvas.",
+        "SVG import reads percentages and units on individual values. The import message counts objects skipped because a length could not be read.",
         "Import Adobe Illustrator (.ai) artwork via Insert → AI Import (AIIMPORT) or drag-and-drop.",
         "On Windows, Ctrl+S can save a verified DXF, R2000 DWG or F2D in place. If conversion could discard data, use a new name. Ctrl+Shift+S opens Save As. File → Restore previous version opens a local backup in a new tab. Older copies are pruned on save after 30 days or when over the storage limit (4 GiB by default). Keep independent backups.",
         "For DXFs with tables or leaders, Save can keep the original records intact while you edit simple model geometry. If an edit cannot be verified, the original stays untouched. Choose Save As to create a separate copy.",
@@ -270,7 +271,7 @@
         "CIRCLE (C) supports Center-Radius, Diameter, 2P, 3P, and TTR; ARC (A) draws 3-point or center-based circular arcs.",
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL), and SPLINE create closed profiles and smooth NURBS curves.",
         "SPLINECV draws splines by placing control vertices.",
-        "HATCH (H, BH) fills closed boundaries with standard CAD patterns (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) and stays associative when boundaries move.",
+        "HATCH (H, BH) fills closed boundaries with standard CAD patterns (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) and stays associative when boundaries move. If you erase part of a multi-piece boundary or copy only part of it with the hatch, the hatch keeps its shape and only that boundary loses its link. OOPS restores the link with the erased pieces.",
         "GRADIENT fills the area you click inside with a smooth two-colour gradient (same area detection as HATCH).",
         "Use MLINE for parallel double walls, WIPEOUT to mask underlying geometry, and REVCLOUD for revision markup clouds."
       ]
@@ -355,7 +356,7 @@
         "Create parallel geometry with OFFSET (O) — copies go on the source object's layer by default (switch to Current layer on the command line if needed; your choice is remembered) — or make patterned copies with ARRAY (Rectangular, Polar, or Path). In ARRAY, Undo, Ctrl+Z or U steps back through panel changes and then clears the selection. Close the panel to undo earlier work.",
         "Select any entity when idle to reveal blue Grips; click a grip to stretch endpoints, centers, or radii directly.",
         "Use MATCHPROP (MA) to copy layer/color/linetype between objects and OVERKILL to remove duplicate overlapping lines.",
-        "ERASE (E) works both ways: select objects first and press Delete or ERASE, or start ERASE first, click or drag a window/crossing box to add objects (hold Shift while clicking or dragging a box to remove), then press Enter, right-click, or click Erase to delete them together in one Undo step (Esc cancels). Use OOPS to restore the last erased objects.",
+        "ERASE (E) works both ways: select objects first and press Delete or ERASE, or start ERASE first, click or drag a window/crossing box to add objects (hold Shift while clicking or dragging a box to remove), then press Enter, right-click, or click Erase to delete them together in one Undo step (Esc cancels). Use OOPS to restore the last erased objects. After PURGE, OOPS also restores missing blocks and layers. If a block name is in use for different content, the restored block gets a new name.",
         "Ctrl+V and right-click Paste put the copied objects on the cursor with object snap: click or type x,y for the lower-left corner of the copy, or press Esc to paste nothing. PASTEORIG pastes objects copied in another drawing at the coordinates they were copied from.",
         "FILLET and CHAMFER also work on a rectangle or closed polyline: pick two of its edges to round or bevel the corner between them (radius 0 makes it sharp again).",
         "FILLET also rounds between a line and a circle, two arcs, an arc and a circle, or two circles (circles are not trimmed; lines and arcs are trimmed or extended to the tangent point).",

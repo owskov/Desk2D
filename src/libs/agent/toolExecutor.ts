@@ -9,6 +9,7 @@ import {
   CadEntity,
   CadUnit,
   cloneEntity,
+  cloneEntitySetWithRemap,
   createBlankDocument,
   createDefaultDimStyle,
   createFloorPlanSample,
@@ -41,6 +42,7 @@ import {
 } from '@export/index';
 import { decodeDxfBytes, parseDxfWithStats, writeDxf } from '@dxf/index';
 import { imagesInDrawing } from '@core/imageExchange';
+import { prepareSelectionCopy, type CopyTransform } from '../../engine/copySelection';
 import { inspectNestExport, NEST_EXPORT_AGENT_WARNING } from '../cam/nestExport';
 import * as dwgCodec from '@dwg/index';
 import { runCadLisp, runCadScript } from '@scripting/index';
@@ -1807,7 +1809,8 @@ export async function executeAgentTool(
         const createdIds: string[] = [];
         const modifiedIds: string[] = [];
         const deletedIds: string[] = [];
-        let nextEntities: CadEntity[];
+        let nextEntities = doc.entities;
+        let copyOp: CopyTransform | undefined;
 
         switch (action) {
           case 'move': {
@@ -1817,13 +1820,7 @@ export async function executeAgentTool(
             const dx = args.dx;
             const dy = args.dy;
             if (copyMode) {
-              const copies = found.map((e) => {
-                const c = translateEntity(cloneEntity(e, true), dx, dy);
-                assertEntityCoordsWithinBounds(c, doc);
-                return c;
-              });
-              copies.forEach((c) => createdIds.push(c.id));
-              nextEntities = [...doc.entities, ...copies];
+              copyOp = { action, ids: modifiableSet, dx, dy };
             } else if (dx === 0 && dy === 0) {
               nextEntities = doc.entities;
             } else {
@@ -1845,13 +1842,7 @@ export async function executeAgentTool(
             }
             const rad = args.angleDeg * DEG2RAD;
             if (copyMode) {
-              const copies = found.map((e) => {
-                const c = rotateEntity(cloneEntity(e, true), center, rad);
-                assertEntityCoordsWithinBounds(c, doc);
-                return c;
-              });
-              copies.forEach((c) => createdIds.push(c.id));
-              nextEntities = [...doc.entities, ...copies];
+              copyOp = { action, center, radians: rad };
             } else if (args.angleDeg === 0) {
               nextEntities = doc.entities;
             } else {
@@ -1873,13 +1864,7 @@ export async function executeAgentTool(
             }
             const factor = args.factor;
             if (copyMode) {
-              const copies = found.map((e) => {
-                const c = scaleEntity(cloneEntity(e, true), center, factor);
-                assertEntityCoordsWithinBounds(c, doc);
-                return c;
-              });
-              copies.forEach((c) => createdIds.push(c.id));
-              nextEntities = [...doc.entities, ...copies];
+              copyOp = { action, center, factor };
             } else if (factor === 1) {
               nextEntities = doc.entities;
             } else {
@@ -1901,13 +1886,7 @@ export async function executeAgentTool(
               throw new Error('mirror axisP1 and axisP2 must be distinct.');
             }
             if (copyMode) {
-              const copies = found.map((e) => {
-                const c = mirrorEntity(cloneEntity(e, true), axisP1, axisP2);
-                assertEntityCoordsWithinBounds(c, doc);
-                return c;
-              });
-              copies.forEach((c) => createdIds.push(c.id));
-              nextEntities = [...doc.entities, ...copies];
+              copyOp = { action, p1: axisP1, p2: axisP2 };
             } else {
               nextEntities = doc.entities.map((e) => {
                 if (!modifiableSet.has(e.id)) return e;
@@ -2051,6 +2030,16 @@ export async function executeAgentTool(
             };
         }
 
+        let copiedDoc: CadDocument | undefined;
+        if (copyOp) {
+          const result = prepareSelectionCopy(doc, found, copyOp);
+          for (const copy of result.copies) {
+            assertEntityCoordsWithinBounds(copy, doc);
+            createdIds.push(copy.id);
+          }
+          copiedDoc = result.apply(doc);
+        }
+
         const didMutate = modifiedIds.length > 0 || createdIds.length > 0 || deletedIds.length > 0;
         if (!didMutate) {
           return {
@@ -2101,7 +2090,7 @@ export async function executeAgentTool(
           if (rulesRescaled > 0) ruleNotes.push(`${rulesRescaled} dimension(s) on the scaled objects were multiplied by ${Number((args.factor as number).toPrecision(6))}`);
         }
 
-        const nextDoc: CadDocument = {
+        const nextDoc: CadDocument = copiedDoc ?? {
           ...doc,
           entities: nextEntities,
           ...(nextConstraints !== doc.constraints ? { constraints: nextConstraints } : {}),
@@ -2385,7 +2374,7 @@ export async function executeAgentTool(
               throw new Error(`Block "${canonicalName}" cannot create a circular block reference.`);
             }
 
-            const blockEntities = picked.map((e) => cloneEntity(e, true));
+            const blockEntities = cloneEntitySetWithRemap(picked, e => cloneEntity(e));
             const blk: BlockDefinition = {
               name: canonicalName,
               basePoint,
