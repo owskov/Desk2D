@@ -20,6 +20,7 @@ import {
   buildBom,
   BomGroupBy,
   CadDocument,
+  compareDocInUnits,
   compareDrawings,
   countDrawingObjects,
   createCountTableEntity,
@@ -58,6 +59,8 @@ export interface CompareDataDialogProps {
   previousCompare?: CompareSession;
   /** DWG Compare: what each tab knows about its file (current tab, then the other tabs in otherDocs order). */
   compareFacts?: { current: CompareFileFacts; others: CompareFileFacts[] };
+  /** DWG Compare: the drawing just opened with "Open drawing to compare →" (compared with right away). */
+  compareOpened?: { tabId: string; n: number } | null;
   selectedIds: Set<string>;
   /** True when rendered inside the modeless right ToolDock (no modal header/backdrop, stays open on Select & zoom). */
   modeless?: boolean;
@@ -104,7 +107,7 @@ function useDefaultSeparator(): ',' | ';' {
 // =============================================================================================
 
 export const CompareDialog: React.FC<CompareDataDialogProps> = ({
-  doc, otherDocs, otherTabIds, currentTabIndex, previousCompare, compareFacts, onClose, onLog, onSetCompareOverlay, onSetCompareSession, onZoomWindow, onRunHostAction,
+  doc, otherDocs, otherTabIds, currentTabIndex, previousCompare, compareFacts, compareOpened, onClose, onLog, onSetCompareOverlay, onSetCompareSession, onZoomWindow, onRunHostAction,
 }) => {
   const { tr, lang } = useUiI18n();
   const [selection, setSelection] = useState(() => {
@@ -144,9 +147,12 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
   const currentDate = compareSideDate(currentFacts), targetDate = compareSideDate(targetFacts);
   const basis = newerChoice !== null ? orderBasisText({ chosen: true }, tr) : suggestion ? orderBasisText(suggestion, tr) : '';
 
+  // A drawing in another unit is compared at its real size, in this drawing's unit (sammenlign-panel-01).
+  const compared = target ? compareDocInUnits(target, doc.settings) : null;
+  const unitsDiffer = Boolean(target && compared && compared !== target);
   const run = () => {
-    if (!target || currentIsNewer === null) return;
-    const raw = compareDrawings(doc, target, 1e-6, { skipHiddenLayers: skipHidden, detectMoves: true, detectChanges: true });
+    if (!target || !compared || currentIsNewer === null) return;
+    const raw = compareDrawings(doc, compared, 1e-6, { skipHiddenLayers: skipHidden, detectMoves: true, detectChanges: true });
     const session: CompareSession = {
       raw, filter: 'all', currentName: doc.name, comparedName: target.name, comparedDocId: target.id,
       comparedTabId: otherTabIds?.[targetIdx], currentIsNewer, runId: Date.now() + Math.random(),
@@ -161,14 +167,39 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
     const outcome = raw.moveMatchingIncomplete
       ? 'Move matching incomplete. Run Compare again with fewer objects.'
       : `${removed} removed, ${added} added, ${raw.moved?.length ?? 0} moved, ${raw.changed?.length ?? 0} changed, ${raw.unchanged.length} unchanged.`;
+    if (unitsDiffer) onLog([`DWGCOMPARE: "${target.name}" is drawn in ${target.settings.units}: compared at real size in ${doc.settings.units}.`]);
     onLog([`DWGCOMPARE: "${doc.name}" (${currentIsNewer ? 'newer' : 'older'}) compared with "${target.name}" (${currentIsNewer ? 'older' : 'newer'}): ${outcome}`]);
     // §7.3 visible outcome: close the dialog and zoom to the changes; the small result panel stays open.
     // With the result panel, the panel itself zooms (it knows its own size and keeps the changes beside it).
     if (!onSetCompareSession) {
-      const win = compareChangeWindow(raw, doc, target);
+      const win = compareChangeWindow(raw, doc, compared);
       if (win && onZoomWindow) onZoomWindow(win[0], win[1]);
     }
     onClose();
+  };
+  // The drawing opened with "Open drawing to compare →" becomes the drawing to compare with, and when the order is
+  // known the result is shown right away; otherwise the dialog asks which one is newer first.
+  const [autoRunId, setAutoRunId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!compareOpened) return;
+    const index = otherTabIds?.indexOf(compareOpened.tabId) ?? -1;
+    if (index < 0) return;
+    setSelection({ index, id: compareOpened.tabId });
+    setNewerChoice(null);
+    setAutoRunId(compareOpened.tabId);
+    onLog([`DWGCOMPARE: Opened "${otherDocs[index]?.name ?? ''}" to compare with "${doc.name}".`]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compareOpened?.n]);
+  useEffect(() => {
+    if (!autoRunId || selection.id !== autoRunId || !target) return;
+    setAutoRunId(null);
+    if (known) run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoRunId, selection.id, target, known]);
+  const openToCompare = () => {
+    if (!onRunHostAction) return;
+    // Compare stays open; a cancelled file picker leaves everything as it was.
+    onRunHostAction('open-compare');
   };
 
   const side = (label: string, date: ReturnType<typeof compareSideDate>, d: CadDocument, older: boolean, testId: string) => (
@@ -190,7 +221,7 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
           <>
             <p className="prop-hint">{tr("Compare needs two drawings. Open the other revision (.dwg, .dxf or .f2d) in a second tab, then run DWG Compare again.")}</p>
             {onRunHostAction && (
-              <button type="button" className="btn-primary" onClick={() => { onClose(); onRunHostAction('open'); }}>
+              <button type="button" className="btn-primary" data-testid="compare-open-first-btn" onClick={openToCompare}>
                 {tr("Open drawing to compare →")}
               </button>
             )}
@@ -236,6 +267,12 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
               </div>
             )}
             {target && known && basis && <p className="prop-hint" data-testid="compare-order-basis">{basis}</p>}
+            {unitsDiffer && target && (
+              <p className="prop-hint" data-testid="compare-units-note">
+                {trFmt('"{v0}" is drawn in {v1}. It is compared at its real size in {v2}, the unit of this drawing.',
+                  { v0: targetLabel, v1: target.settings.units, v2: doc.settings.units }, lang)}
+              </p>
+            )}
             {target && !known && (
               <div className="warning-box" role="status" data-testid="compare-order-question">
                 <strong>{tr("Which drawing is newer?")}</strong>{' '}
@@ -266,7 +303,7 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
         <button type="button" className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
         {/* §7.1: always a way forward, also while Compare waits for the direction (e.g. a blank drawing and one other). */}
         {otherDocs.length > 0 && onRunHostAction && (
-          <button type="button" className="btn-secondary" data-testid="compare-open-other-btn" onClick={() => { onClose(); onRunHostAction('open'); }}>
+          <button type="button" className="btn-secondary" data-testid="compare-open-other-btn" onClick={openToCompare}>
             {tr("Open drawing to compare →")}
           </button>
         )}

@@ -58,6 +58,7 @@ import {
   resolveDynamicInsertEntities,
   xrefChildDoc,
   resolveEntityColor,
+  inlineRunObject,
   getPdfUnderlayPageSize,
   getPdfUnderlayWorldEntities,
   resolveEntityLinetype,
@@ -72,6 +73,7 @@ import {
   ARC_SYMBOL_STROKE_EM,
   splitArcSymbolRuns,
   leaderTextPlacement,
+  isRevisionCloudLayer,
 } from '@core/index';
 import {
   ARIAL_CAP_EM,
@@ -589,7 +591,10 @@ function renderEntitySvg(
                     ? ' text-decoration="overline"'
                     : '';
               const isLightBg = opts.theme !== 'dark';
-              let resolvedSpanColor = opts.monochrome ? '#000000' : (sp.color ?? '');
+              // A `\C256;` / `\C0;` run shows like the text with the colour ByLayer / ByBlock (mtext-lagfarve-01).
+              let resolvedSpanColor = sp.colorBy
+                ? (opts.monochrome ? color : safeSvgColor(resolveEntityColor(inlineRunObject(entity, sp.colorBy), doc, opts.theme, parentColor), fallbackCol))
+                : opts.monochrome ? '#000000' : (sp.color ?? '');
               if (!opts.monochrome && isLightBg && (resolvedSpanColor.toLowerCase() === '#e6edf3' || resolvedSpanColor.toLowerCase() === '#ffffff')) {
                 resolvedSpanColor = '#111827';
               }
@@ -1121,6 +1126,14 @@ function svgArrow(tip: Point2D, dirAngle: number, size: number, color: string): 
  * Export a `CadDocument` as a clean, layered, true-scale Vector SVG string.
  */
 export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions = {}): string {
+  // A cutting file never holds the revision clouds saved from DWG Compare (sammenlign-panel-01).
+  if ((options.cutFile ?? options.constructionLines === false) && doc.entities.some((e) => isRevisionCloudLayer(e.layer))) {
+    return exportDocumentToSvg({
+      ...doc,
+      entities: doc.entities.filter((e) => !isRevisionCloudLayer(e.layer)),
+      layers: doc.layers.filter((l) => !isRevisionCloudLayer(l.name)),
+    }, options);
+  }
   const opts: RenderOptions = {
     theme: options.theme ?? 'light',
     monochrome: options.monochrome ?? false,

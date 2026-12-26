@@ -5,6 +5,7 @@
  *
  * API documentation: `src/components/batch/README.md`. Pure model: `src/libs/batch/batchModel.ts`.
  */
+import { useStudioWindow } from '../StudioWindow';
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ContextFeedbackButton } from '../ContextFeedback';
 import {
@@ -213,7 +214,7 @@ export interface BatchOperation<R> {
    */
   renderSidePanel?: (item: BatchItem<R> | null, api: BatchItemApi | null) => React.ReactNode;
   /** Optional batch-wide inspection controls above the file list. */
-  renderListTools?: (items: readonly BatchItem<R>[]) => React.ReactNode;
+  renderListTools?: (items: readonly BatchItem<R>[], selected: BatchItem<R> | null) => React.ReactNode;
   /** Visually highlight related rows without selecting them or changing filters. */
   isRowHighlighted?: (item: BatchItem<R>) => boolean;
   /**
@@ -425,6 +426,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const operationRef = useRef(operation);
   operationRef.current = operation;
   // Studios that do not pass uiLang (Engrave) still follow the UI language.
+  const studio = useStudioWindow(operation.id);
   const lang = props.uiLang ?? contextLang;
   const titleId = useId();
   const STATUS_LABEL = statusLabels(lang);
@@ -1364,7 +1366,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       canSave: op.canSave,
       formatError: shown,
       noOutputReason: batchText(BATCH_SAVE_TEXT.noOutput, lang),
-    }).map((s) => `${s.fileName} (${s.reason})`);
+    }).map((s) => `${s.fileName} (${s.reason.replace(/[.。]$/u, '')})`);
     const revs = new Map(saveable.map((it) => [it.id, revRef.current.get(it.id) ?? 0]));
     const names = uniquifyBatchFileNames(saveable.map((it) => buildBatchOutputFileName(batchItemOutputName(it), naming)));
     const files: BatchSaveFile[] = [];
@@ -1765,6 +1767,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           t.isContentEditable);
       if (textLike) return;
       if (e.key === 'f' || e.key === 'F') {
+        if (e.repeat || e.isComposing) return;
         if (!previewExpanded && !canZoomSelected) return;
         e.preventDefault();
         setPreviewExpanded((v) => !v);
@@ -2288,7 +2291,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           </div>
         )}
 
-        <div className="modal-header bfs-header">
+        <div className="modal-header bfs-header" onDoubleClick={studio.onDoubleClick}>
           <div className="bfs-title">
             <h3 id={titleId} style={{ margin: 0 }}>{operation.title}</h3>
             <span className="bfs-subtitle" data-testid="bfs-summary">
@@ -2297,6 +2300,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             </span>
           </div>
           <ContextFeedbackButton toolId={`batch:${operation.id}`} toolLabel={operation.title} />
+          {studio.button}
           <button
             type="button"
             className="mini-btn"
@@ -2358,7 +2362,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
         <div className="bfs-body">
           <div className="bfs-list-pane">
-            {operation.renderListTools?.(items)}
+            {operation.renderListTools?.(items, visible.length ? selected : null)}
             {items.length === 0 ? (
               <div className="bfs-empty" data-testid="bfs-empty">
                 <div className="bfs-empty-title">{__tr("No files yet")}</div>

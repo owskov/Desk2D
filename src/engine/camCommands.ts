@@ -30,6 +30,10 @@ import {
   type CamContourIssue,
 } from '@cam/index';
 import {
+  cutListCsvFileName,
+  cutListToExcelCsv,
+  excelCsvFormatFor,
+  otherExcelCsvFormat,
   cutListToTableEntity,
   generateWoodworkingCutList,
   getDefaultCutListStock,
@@ -77,11 +81,15 @@ function doctorReport(doc: CadDocument, scopeIds: readonly string[] | undefined)
 }
 
 const cutListMemo = new WeakMap<CadDocument, { key: string; report: CutListReport }>();
-function cutListReport(doc: CadDocument, scopeIds: readonly string[] | undefined, material: string, thickness: number): CutListReport {
-  const key = `${scopeIds ? scopeIds.join('|') : '*'}::${material}::${thickness}`;
+/** Without material / thickness the report picks the default itself: the panels' own thickness when they all have one. */
+function cutListReport(doc: CadDocument, scopeIds: readonly string[] | undefined, material?: string, thickness?: number): CutListReport {
+  const key = `${scopeIds ? scopeIds.join('|') : '*'}::${material ?? '\u0000'}::${thickness ?? '\u0000'}`;
   const hit = cutListMemo.get(doc);
   if (hit && hit.key === key) return hit.report;
-  const report = generateWoodworkingCutList(doc, scopeIds, { material, thickness });
+  const report = generateWoodworkingCutList(doc, scopeIds, {
+    ...(material !== undefined ? { material } : {}),
+    ...(thickness !== undefined ? { thickness } : {}),
+  });
   cutListMemo.set(doc, { key, report });
   return report;
 }
@@ -280,8 +288,10 @@ function openOutlineNote(n: number): HistoryText {
 
 function startCutList(doc: CadDocument, selectedIds: ReadonlySet<string>): CommandActionResult {
   const scopeIds = selectedIds.size > 0 ? [...selectedIds] : undefined;
-  const stock = getDefaultCutListStock(doc.settings.units);
-  const report = cutListReport(doc, scopeIds, stock.material, stock.thickness);
+  // The default is the panels' own thickness when they all have one (a 6 mm box stays 6 mm, material left open);
+  // the 18 mm plywood suggestion only stands for panels without a thickness of their own.
+  const report = cutListReport(doc, scopeIds);
+  const stock = { material: report.material, thickness: report.thickness };
   const openIds = report.skippedOpenIds;
   const borders = findLikelySheetBorders(doc, scopeIds);
   const borderNote =
@@ -328,7 +338,7 @@ function startCutList(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
       name: 'CUTLIST',
       step: 0,
       mode: 'MATERIAL',
-      prompt: `CUTLIST: ${found}${openPart}.${borderNote} Material and thickness (${u}) <${stock.material} ${stock.thickness}>, e.g. "Birch ${exampleThickness}":`,
+      prompt: `CUTLIST: ${found}${openPart}.${borderNote} Material and thickness (${u}) <${[stock.material, stock.thickness].filter((x) => x !== '').join(' ')}>, e.g. "Birch ${exampleThickness}":`,
       options: [
         ...cutListStockOptions(u),
         ...(openIds.length > 0 ? [{ label: `Fix ${plural(openIds.length, 'open outline')} first`, keyword: 'FIX' }] : []),
@@ -338,7 +348,16 @@ function startCutList(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
       pendingText: stock.material,
       numbers: [stock.thickness],
     },
-    logs: [historyLine('CUTLIST: Found {found}{open}.', { found, open: openPart })],
+    logs: [
+      historyLine('CUTLIST: Found {found}{open}.', { found, open: openPart }),
+      ...(report.ownThicknessCount === 0 ? [] : report.thicknessesMm.length >= 2 && report.ownThicknessCount >= report.rows.length
+        ? [historyLine('CUTLIST: The panels have their own thicknesses ({thicknesses} {units}), and they are kept. A material you type goes to the panels of the thickness you type, e.g. "Birch {thickness}".', {
+          thicknesses: report.thicknessesMm.map((mm) => Number((mm / UNIT_TO_MM[u]).toPrecision(4))).join(' / '), units: u, thickness: stock.thickness,
+        })]
+        : report.ownThicknessCount >= report.rows.length
+        ? [historyLine('CUTLIST: Every panel has its own thickness ({thickness} {units}), and it is kept. The material stays open unless you type one.', { thickness: stock.thickness, units: u })]
+        : [historyLine('CUTLIST: {count} panels keep their own thickness. The material and thickness you choose apply to the other {rest}.', { count: report.ownThicknessCount, rest: report.rows.length - report.ownThicknessCount })]),
+    ],
   };
 }
 
@@ -369,8 +388,8 @@ function placeCutListState(state: ActiveCommandState, material: string, thicknes
     pendingText: material,
     numbers: [thickness],
     cutListLanguage: readAppLanguage(),
-    prompt: `CUTLIST (${material} ${thickness} ${units}): Click where to place the table (top-left corner) [Cancel]:`,
-    options: [{ label: 'Cancel', keyword: 'CANCEL' }],
+    prompt: `CUTLIST (${[material, thickness, units].filter((x) => x !== '').join(' ')}): Click where to place the table (top-left corner) [Save CSV/Cancel]:`,
+    options: [{ label: 'Save CSV', keyword: 'CSV' }, { label: 'Cancel', keyword: 'CANCEL' }],
   };
 }
 
@@ -410,6 +429,35 @@ function handleCutListInput(state: ActiveCommandState, raw: string, up: string, 
   }
   if (state.mode === 'PLACE') {
     if (up === '') return { nextState: null, logs: ['CUTLIST: Cancelled (no table placed).'] };
+    if (up === 'CSV' || up === 'SAVE CSV' || up === 'S' || up === 'CSVOTHER') {
+      // The same rows as the table, as a file Excel opens right (BOM, CRLF): ';' and decimal commas when the app's
+      // language or the PC's language writes a decimal comma, else ',' and points. The history names the format, and
+      // the other format is one click away.
+      const report = cutListReport(doc, scopeIds, material, thickness);
+      if (report.rows.length === 0) return { nextState: null, logs: ['CUTLIST: The panels changed — nothing left to list.'] };
+      const lang = state.cutListLanguage ?? readAppLanguage();
+      const auto = excelCsvFormatFor(lang);
+      const format = up === 'CSVOTHER' ? otherExcelCsvFormat(state.cutListCsvFormat ?? auto) : auto;
+      const name = cutListCsvFileName(doc, lang);
+      return {
+        nextState: {
+          ...state,
+          cutListCsvFormat: format,
+          options: [
+            { label: 'Save CSV', keyword: 'CSV' },
+            { label: format === 'semicolon' ? 'Save CSV with , and .' : 'Save CSV with ; and ,', keyword: 'CSVOTHER' },
+            { label: 'Cancel', keyword: 'CANCEL' },
+          ],
+        },
+        downloadFile: { name, mime: 'text/csv;charset=utf-8', text: cutListToExcelCsv(report, doc, lang, format) },
+        logs: [
+          format === 'semicolon'
+            ? historyLine('CUTLIST: Saved the cut list as {file} with semicolons and decimal commas (Excel in Danish, German and other languages with a decimal comma). Click where to place the table, or press Esc.', { file: name })
+            : historyLine('CUTLIST: Saved the cut list as {file} with commas and decimal points (Excel in English). Click where to place the table, or press Esc.', { file: name }),
+          ...otherThicknessNote(report, doc),
+        ],
+      };
+    }
     const xy = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(raw);
     if (xy) return handleCutListPoint(state, { x: Number(xy[1]), y: Number(xy[2]) }, doc);
     return { nextState: state, logs: ['CUTLIST: Click on the canvas (or type x,y) to place the table, or Cancel.'] };
@@ -425,7 +473,7 @@ function handleCutListPoint(state: ActiveCommandState, worldPt: Point2D, doc: Ca
   const thickness = state.numbers?.[0] ?? stock.thickness;
   const report = cutListReport(doc, scopeIds, material, thickness);
   if (report.rows.length === 0) return { nextState: null, logs: ['CUTLIST: The panels changed — nothing left to list.'] };
-  const tbl = cutListToTableEntity(report, doc, worldPt, state.cutListLanguage);
+  const tbl = { ...cutListToTableEntity(report, doc, worldPt, state.cutListLanguage), cutList: { language: state.cutListLanguage ?? readAppLanguage() } };
   const { minX, minY, maxX, maxY } = entityBBox(tbl, doc);
   const openNote = report.skippedOpenIds.length > 0
     ? historyPart(' {note}: run GEOMDOCTOR, then CUTLIST again.', { note: openOutlineNote(report.skippedOpenIds.length) }) : '';
@@ -447,8 +495,18 @@ function handleCutListPoint(state: ActiveCommandState, worldPt: Point2D, doc: Ca
         units: doc.settings.units,
         note: openNote,
       }),
+      ...otherThicknessNote(report, doc),
     ],
   };
+}
+
+/** Says which panels did not get the typed material because their own thickness is another one. */
+function otherThicknessNote(report: CutListReport, doc: CadDocument): string[] {
+  if (report.otherThicknessCount === 0) return [];
+  return [historyLineCount(report.otherThicknessCount,
+    'CUTLIST: {material} goes to the panels of {thickness} {units}. 1 panel of another thickness keeps the material open.',
+    'CUTLIST: {material} goes to the panels of {thickness} {units}. {count} panels of another thickness keep the material open.',
+    { material: report.material, thickness: report.thickness, units: doc.settings.units })];
 }
 
 function cutListPreview(state: ActiveCommandState, cursor: Point2D, doc: CadDocument): CommandPreview | null {
@@ -727,7 +785,7 @@ function handleDogboneInput(state: ActiveCommandState, raw: string, up: string, 
     selection.add(id);
   }
   const kerf = getKerfPaths(doc);
-  const staleKerf = [...created.keys()].filter(id => kerf.has(id)).length;
+  const staleKerf = [...created.keys()].filter(id => kerf.has(id) && !kerf.get(id)?.embedded).length;
   return {
     nextState: null,
     joinedIds,
@@ -853,10 +911,19 @@ function handleKerfCompInput(state: ActiveCommandState, raw: string, doc: CadDoc
   const plan = planKerfToolpaths(doc, scopeIds, val);
   const res = plan.result;
   const issueInfo = camContourIssuesParts(plan.issues);
+  const alreadyKerfLog = plan.alreadyKerfIds.length > 0
+    ? [historyLineCount(plan.alreadyKerfIds.length,
+      'KERFCOMP: 1 outline already includes the kerf (Box Maker) and is not offset again: CNC / CAM Studio cuts it as drawn. For another cutter width, make the box again with that kerf.',
+      'KERFCOMP: {count} outlines already include the kerf (Box Maker) and are not offset again: CNC / CAM Studio cuts them as drawn. For another cutter width, make the box again with that kerf.')]
+    : [];
+  if (!kerfPlanChangesDoc(plan) && plan.sourceIds.length === 0 && plan.alreadyKerfIds.length > 0 && !issueInfo) {
+    return { nextState: null, executed: true, logs: alreadyKerfLog };
+  }
   if (!kerfPlanChangesDoc(plan)) {
     return {
       nextState: null,
       logs: [
+        ...alreadyKerfLog,
         plan.sourceIds.length === 0
           ? issueInfo
             ? historyLine('KERFCOMP: No kerf toolpaths made — {issues}{held}. Fix them with GEOMDOCTOR first.', {
@@ -919,6 +986,7 @@ function handleKerfCompInput(state: ActiveCommandState, raw: string, doc: CadDoc
           held: issueInfo.held,
         })]
         : []),
+      ...alreadyKerfLog,
     ],
   };
 }

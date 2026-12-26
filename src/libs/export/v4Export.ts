@@ -12,6 +12,7 @@ import {
 import {
   CadDocument,
   CadEntity,
+  type CadUnit,
   changeCloudsFromBoxes,
   createId,
   csvFormulaGuard,
@@ -23,6 +24,8 @@ import {
   scaleEntity,
 } from '@core/index';
 import { decodeImageDataUrlForPdf } from './pdfUnicodeAndImages';
+import { trFmt, trUi, type AppLanguage } from '@core/i18n';
+import { compareChangeText, formatCompareLength } from './compareChangeText';
 
 /**
  * FR-032: 2-Point Calibration for imported PDFs, images, or arbitrary entity selections.
@@ -381,13 +384,14 @@ export function filterCompareResult(
   const changed = res.changed?.filter((c) => keep(c.to));
   // Clouds must follow the filter: rebuild them from the boxes of the changes that are still shown.
   const boxes = res.changeBoxes;
+  const parts = (key: string) => res.cloudParts?.[key] ?? (boxes?.[key] ? [boxes[key]] : []);
   const revClouds = boxes
     ? changeCloudsFromBoxes([
-        ...onlyInA.map((e) => boxes[`A:${e.id}`]),
-        ...onlyInB.map((e) => boxes[`B:${e.id}`]),
-        ...(moved ?? []).flatMap((m) => [boxes[`A:${m.from.id}`], boxes[`B:${m.to.id}`]]),
-        ...(changed ?? []).flatMap((c) => [boxes[`A:${c.from.id}`], boxes[`B:${c.to.id}`]]),
-      ].filter((b): b is NonNullable<typeof b> => Boolean(b)))
+        ...onlyInA.flatMap((e) => parts(`A:${e.id}`)),
+        ...onlyInB.flatMap((e) => parts(`B:${e.id}`)),
+        ...(moved ?? []).flatMap((m) => [...parts(`A:${m.from.id}`), ...parts(`B:${m.to.id}`)]),
+        ...(changed ?? []).flatMap((c) => [...parts(`A:${c.from.id}`), ...parts(`B:${c.to.id}`)]),
+      ])
     : res.revClouds;
   return {
     ...res,
@@ -401,17 +405,30 @@ export function filterCompareResult(
   };
 }
 
+/** Language, unit and decimals of the CSV (sammenlign-panel-01): the app's language, the drawing's unit and decimals. */
+export interface CompareCsvFormat {
+  lang?: AppLanguage;
+  units?: CadUnit;
+  /** The drawing's decimals (Settings › precision). Default 2. */
+  precision?: number;
+}
+
 export function compareResultToCsv(
   res: DwgCompareResult,
   names?: { current?: string; compared?: string; /** The open drawing is the NEWER revision (A-only = added). */ currentIsNewer?: boolean },
   /** ';' (with decimal commas) for Danish / European Excel. */
   separator: ',' | ';' = ',',
+  format: CompareCsvFormat = {},
 ): string {
+  const lang = format.lang ?? 'en';
+  const tr = (s: string) => trUi(s, lang);
+  const decimalMark = separator === ';' ? ',' : '.';
+  const changeFormat = { lang, units: format.units ?? 'mm', precision: format.precision ?? 2, decimalMark } as const;
   const esc = (v: unknown) => {
     const s = csvFormulaGuard(String(v ?? ''));
     return s.includes(separator) || /["\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const num = (v: number) => (Number.isFinite(v) ? String(Math.round(v * 100) / 100).replace('.', separator === ';' ? ',' : '.') : '');
+  const num = (v: number) => formatCompareLength(v, changeFormat);
   const anchor = (e: CadEntity): { x: string; y: string } => {
     const p = 'position' in e && e.position ? e.position as Point2D
       : 'center' in e && e.center ? e.center as Point2D
@@ -420,35 +437,37 @@ export function compareResultToCsv(
     return p ? { x: num(p.x), y: num(p.y) } : { x: '', y: '' };
   };
   const nameOf = (e: CadEntity) => (e.type === 'insert' ? e.blockName : 'text' in e && typeof e.text === 'string' ? e.text : '');
-  const where = (side: 'current' | 'compared') => (side === 'current' ? names?.current ?? 'current drawing' : names?.compared ?? 'compared drawing');
+  const typeOf = (e: CadEntity) => tr(friendlyEntityTypeName(e.type));
+  const where = (side: 'current' | 'compared') => (side === 'current' ? names?.current ?? tr('current drawing') : names?.compared ?? tr('compared drawing'));
+  const only = (side: 'current' | 'compared') => trFmt('only in {v0}', { v0: where(side) }, lang);
+  const [REMOVED, ADDED, MOVED, CHANGED, UNCHANGED] = ['REMOVED', 'ADDED', 'MOVED', 'CHANGED', 'UNCHANGED'].map(tr);
   // "Handle" is the object's DXF handle (when the drawing came from DXF/DWG), so rows can be found in other CAD programs.
-  const rows: string[][] = [['Status', 'Type', 'Block / text', 'Layer', 'X', 'Y', 'Handle', 'Details']];
+  const rows: string[][] = [['Status', 'Type', 'Block / text', 'Layer', 'X', 'Y', 'Handle', 'Details'].map((h) => tr(h))];
   for (const e of res.onlyInA) {
     const p = anchor(e);
-    rows.push([names?.currentIsNewer ? 'ADDED' : 'REMOVED', friendlyEntityTypeName(e.type), nameOf(e), e.layer, p.x, p.y, e.dxfHandle ?? '', `only in ${where('current')}`]);
+    rows.push([names?.currentIsNewer ? ADDED : REMOVED, typeOf(e), nameOf(e), e.layer, p.x, p.y, e.dxfHandle ?? '', only('current')]);
   }
   for (const e of res.onlyInB) {
     const p = anchor(e);
-    rows.push([names?.currentIsNewer ? 'REMOVED' : 'ADDED', friendlyEntityTypeName(e.type), nameOf(e), e.layer, p.x, p.y, e.dxfHandle ?? '', `only in ${where('compared')}`]);
+    rows.push([names?.currentIsNewer ? REMOVED : ADDED, typeOf(e), nameOf(e), e.layer, p.x, p.y, e.dxfHandle ?? '', only('compared')]);
   }
   for (const m of res.moved ?? []) {
     // Row shows the NEW position; the offset points from the old to the new place.
     const newer = names?.currentIsNewer ? m.from : m.to;
     const sign = names?.currentIsNewer ? -1 : 1;
     const p = anchor(newer);
-    rows.push(['MOVED', friendlyEntityTypeName(newer.type), nameOf(newer), newer.layer, p.x, p.y, newer.dxfHandle ?? '', `moved by X ${num(sign * m.dx)} / Y ${num(sign * m.dy)}`]);
+    rows.push([MOVED, typeOf(newer), nameOf(newer), newer.layer, p.x, p.y, newer.dxfHandle ?? '', trFmt('moved by X {v0} / Y {v1}', { v0: num(sign * m.dx), v1: num(sign * m.dy) }, lang)]);
   }
   for (const c of res.changed ?? []) {
-    // Row shows the newer object; Details reads older → newer.
+    // Row shows the newer object; Details reads older → newer, as the result list does.
     const newer = names?.currentIsNewer ? c.from : c.to;
-    const [before, after] = names?.currentIsNewer ? [c.valueB, c.valueA] : [c.valueA, c.valueB];
-    const value = (v: number | string) => (typeof v === 'number' ? num(v) : v);
+    const text = compareChangeText(c, Boolean(names?.currentIsNewer), changeFormat, false);
     const p = anchor(newer);
-    rows.push(['CHANGED', friendlyEntityTypeName(newer.type), nameOf(newer), newer.layer, p.x, p.y, newer.dxfHandle ?? '', `${c.kind} ${value(before)} → ${value(after)}`]);
+    rows.push([CHANGED, typeOf(newer), nameOf(newer), newer.layer, p.x, p.y, newer.dxfHandle ?? '', `${text.label}: ${text.values}`]);
   }
   for (const e of res.unchanged) {
     const p = anchor(e);
-    rows.push(['UNCHANGED', friendlyEntityTypeName(e.type), nameOf(e), e.layer, p.x, p.y, e.dxfHandle ?? '', '']);
+    rows.push([UNCHANGED, typeOf(e), nameOf(e), e.layer, p.x, p.y, e.dxfHandle ?? '', '']);
   }
   return rows.map((r) => r.map(esc).join(separator)).join('\r\n');
 }

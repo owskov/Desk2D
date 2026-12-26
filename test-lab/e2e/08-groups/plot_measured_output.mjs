@@ -127,6 +127,10 @@ export default {
       await recordStep('Import the PDF again: the line is still 100 mm, and the Cyrillic, Chinese, Polish and Turkish text come back as text, one per line', 'Insert › PDF Import › the plotted PDF', 'File → drawing', async () => {
         assert.ok(roundTripPdf, 'No PDF from the step before');
         await page.getByTestId('pdf-import-input').setInputFiles({ name: 'scale-bar-roundtrip.pdf', mimeType: 'application/pdf', buffer: roundTripPdf.bytes });
+        // The import asks for the page and the scale (pdf-import-side-01): the sheet is plotted at 1:1.
+        await page.getByTestId('pdf-import-dialog').waitFor({ state: 'visible', timeout: 15000 });
+        await page.getByTestId('pdf-import-scale').selectOption('1');
+        await page.getByTestId('pdf-import-ok').click();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeTabName.startsWith('scale-bar-roundtrip'));
         const doc = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document);
         const lines = doc.entities.filter((e) => e.type === 'line').map((e) => Math.hypot(e.p2.x - e.p1.x, e.p2.y - e.p1.y));

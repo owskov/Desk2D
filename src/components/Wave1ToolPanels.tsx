@@ -81,7 +81,8 @@ const lastFindInput: {
   matchCase: boolean;
   wholeWord: boolean;
   includeHidden: boolean;
-} = { query: '', replacement: '', matchCase: false, ...FIND_DEFAULTS };
+  includeBlocks: boolean;
+} = { query: '', replacement: '', matchCase: false, ...FIND_DEFAULTS, includeBlocks: false };
 
 interface FindReplacePanelProps {
   doc: CadDocument;
@@ -108,7 +109,7 @@ interface FindReplacePanelProps {
 }
 
 const sameSlot = (a: FindMatchItem, b: FindMatchItem) =>
-  a.entityId === b.entityId && a.space === b.space && a.field === b.field && a.rowIdx === b.rowIdx && a.colIdx === b.colIdx && a.attrTag === b.attrTag;
+  a.entityId === b.entityId && a.blockEntityId === b.blockEntityId && a.space === b.space && a.field === b.field && a.rowIdx === b.rowIdx && a.colIdx === b.colIdx && a.attrTag === b.attrTag;
 
 export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
   doc,
@@ -132,6 +133,8 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
   // On from the start: a match too few is named in the panel, a match too many changes the drawing unseen (K5).
   const [wholeWord, setWholeWord] = usePanelState(() => lastFindInput.wholeWord);
   const [includeHidden, setIncludeHidden] = usePanelState(() => lastFindInput.includeHidden);
+  // Text inside blocks (a customer's title block) changes every copy of the block: only when asked for.
+  const [includeBlocks, setIncludeBlocks] = usePanelState(() => lastFindInput.includeBlocks);
   const [useSelection, setUseSelection] = usePanelState(false);
   /** Said after Replace stepped past a match it does not change. Cleared by the next input. */
   const [stepNote, setStepNote] = useState<string | null>(null);
@@ -141,15 +144,16 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
     lastFindInput.matchCase = matchCase;
     lastFindInput.wholeWord = wholeWord;
     lastFindInput.includeHidden = includeHidden;
+    lastFindInput.includeBlocks = includeBlocks;
     setStepNote(null);
-  }, [query, replacement, matchCase, wholeWord, includeHidden]);
+  }, [query, replacement, matchCase, wholeWord, includeHidden, includeBlocks]);
   const [activeIdx, setActiveIdx] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
 
   const scopeIds = useSelection && selectedIds.size > 0 ? selectedIds : undefined;
   const findOpts = useMemo(
-    () => ({ modelOnly: blockEditor, wholeWord, includeHidden, replacement }),
-    [blockEditor, wholeWord, includeHidden, replacement],
+    () => ({ modelOnly: blockEditor, wholeWord, includeHidden, replacement, includeBlocks }),
+    [blockEditor, wholeWord, includeHidden, replacement, includeBlocks],
   );
   const search = useMemo(
     () => searchText(doc, query, matchCase, scopeIds, findOpts),
@@ -413,8 +417,29 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
           <p className="prop-hint" data-testid="find-scope-hint">
             {blockEditor
               ? tr("Searches the block you are editing: text, MText, leaders, tables, dimension text and attributes of blocks in it.")
-              : tr("Searches Model and every layout: text, MText, leaders, tables, dimension text and block attributes. Not included: text inside block definitions, field expressions and the engineering title block that Print adds.")}
+              : includeBlocks
+                ? tr("Searches Model and every layout: text, MText, leaders, tables, dimension text, block attributes and text inside blocks. Not included: field expressions and the engineering title block that Print adds.")
+                : tr("Searches Model and every layout: text, MText, leaders, tables, dimension text and block attributes. Not included: text inside block definitions, field expressions and the engineering title block that Print adds.")}
           </p>
+        )}
+        {query && !blockEditor && (search.inBlocks > 0 || includeBlocks) && (
+          <div className="prop-hint" role="status" data-testid="find-blocks-note">
+            {includeBlocks
+              ? trFmt("{v0} of these are inside blocks. Replacing one changes the block, so every copy of it.", { v0: search.inBlocks }, uiLang)
+              : trFmt("{v0} more inside blocks (for example a title block from another program).", { v0: search.inBlocks }, uiLang)}
+            <label className="check-inline">
+              <input
+                type="checkbox"
+                data-testid="find-include-blocks"
+                checked={includeBlocks}
+                onChange={(e) => {
+                  setIncludeBlocks(e.target.checked);
+                  setActiveIdx(0);
+                }}
+              />
+              {tr("Include text in blocks")}
+            </label>
+          </div>
         )}
         {query && search.partial > 0 && (
           <p className="prop-hint" role="status" data-testid="find-partial-note">
@@ -522,6 +547,7 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
               >
                 <span className="tool-dock-match-layer">
                   {m.space !== 'model' ? `${m.spaceName} · ` : ''}
+                  {m.blockName ? `${trFmt("Block {v0}", { v0: m.blockName }, uiLang)} · ` : ''}
                   {m.layer}
                   {m.locked ? ' 🔒' : ''}
                   {m.hidden ? ` · ${tr("not visible")}` : ''}
@@ -1518,20 +1544,20 @@ const StylesPanel: React.FC<{
   };
 
   // Dim Style state
-  const [dsBase, setDsBase] = usePanelState<DimStyle>(doc.dimStyle);
+  const [dsBase, setDsBase, followDsBase] = usePanelState<DimStyle>(doc.dimStyle);
   const [dsName, setDsName] = usePanelState(doc.dimStyle.name || 'CustomDim');
-  const [dsTextH, setDsTextH] = usePanelState(doc.dimStyle.textHeight);
-  const [dsArrow, setDsArrow] = usePanelState(doc.dimStyle.arrowSize);
-  const [dsPrec, setDsPrec] = usePanelState(doc.dimStyle.precision);
-  const [dsSep, setDsSep] = usePanelState<DimDecimalSeparator>(doc.dimStyle.decimalSeparator ?? '.');
-  const [dsTick, setDsTick] = usePanelState<DimStyle['tickStyle']>(doc.dimStyle.tickStyle);
-  const [dsSuffix, setDsSuffix] = usePanelState(doc.dimStyle.unitSuffix ?? '');
-  const [dsScale, setDsScale] = usePanelState(doc.dimStyle.scale ?? 1);
-  const [dsTolMode, setDsTolMode] = usePanelState<NonNullable<DimStyle['toleranceMode']>>(doc.dimStyle.toleranceMode ?? 'none');
-  const [dsTolUp, setDsTolUp] = usePanelState(doc.dimStyle.toleranceUpper ?? 0.05);
-  const [dsTolLo, setDsTolLo] = usePanelState(doc.dimStyle.toleranceLower ?? 0.05);
-  const [dsAlt, setDsAlt] = usePanelState(Boolean(doc.dimStyle.altUnits));
-  const [dsTextMove, setDsTextMove] = usePanelState<0 | 1 | 2>(doc.dimStyle.textMove ?? 0);
+  const [dsTextH, setDsTextH, followDsTextH] = usePanelState(doc.dimStyle.textHeight);
+  const [dsArrow, setDsArrow, followDsArrow] = usePanelState(doc.dimStyle.arrowSize);
+  const [dsPrec, setDsPrec, followDsPrec] = usePanelState(doc.dimStyle.precision);
+  const [dsSep, setDsSep, followDsSep] = usePanelState<DimDecimalSeparator>(doc.dimStyle.decimalSeparator ?? '.');
+  const [dsTick, setDsTick, followDsTick] = usePanelState<DimStyle['tickStyle']>(doc.dimStyle.tickStyle);
+  const [dsSuffix, setDsSuffix, followDsSuffix] = usePanelState(doc.dimStyle.unitSuffix ?? '');
+  const [dsScale, setDsScale, followDsScale] = usePanelState(doc.dimStyle.scale ?? 1);
+  const [dsTolMode, setDsTolMode, followDsTolMode] = usePanelState<NonNullable<DimStyle['toleranceMode']>>(doc.dimStyle.toleranceMode ?? 'none');
+  const [dsTolUp, setDsTolUp, followDsTolUp] = usePanelState(doc.dimStyle.toleranceUpper ?? 0.05);
+  const [dsTolLo, setDsTolLo, followDsTolLo] = usePanelState(doc.dimStyle.toleranceLower ?? 0.05);
+  const [dsAlt, setDsAlt, followDsAlt] = usePanelState(Boolean(doc.dimStyle.altUnits));
+  const [dsTextMove, setDsTextMove, followDsTextMove] = usePanelState<0 | 1 | 2>(doc.dimStyle.textMove ?? 0);
 
   const loadDimStyleIntoForm = (ds: DimStyle) => {
     setDsBase(ds);
@@ -1549,6 +1575,34 @@ const StylesPanel: React.FC<{
     setDsAlt(Boolean(ds.altUnits));
     setDsTextMove(ds.textMove ?? 0);
   };
+
+  // mtext-lagfarve-01: the style shown here changed outside the panel (the PDF dialog's "Set drawing dimension scale",
+  // DIMSCALE, Undo). Every field the user has not changed shows the drawing's new value at once. Following is no edit
+  // of the panel's own, so it is no undo step of the panel either.
+  const sameStyleName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const storedDim = sameStyleName(doc.dimStyle.name, dsBase.name)
+    ? doc.dimStyle
+    : (doc.dimStyles ?? []).find((s) => sameStyleName(s.name, dsBase.name));
+  useEffect(() => {
+    if (!storedDim || storedDim === dsBase) return;
+    const follow = <T,>(shown: T, was: T, now: T, set: (v: T) => void) => {
+      if (Object.is(shown, was) && !Object.is(was, now)) set(now);
+    };
+    follow(dsTextH, dsBase.textHeight, storedDim.textHeight, followDsTextH);
+    follow(dsArrow, dsBase.arrowSize, storedDim.arrowSize, followDsArrow);
+    follow(dsPrec, dsBase.precision, storedDim.precision, followDsPrec);
+    follow(dsSep, dsBase.decimalSeparator ?? '.', storedDim.decimalSeparator ?? '.', followDsSep);
+    follow(dsTick, dsBase.tickStyle, storedDim.tickStyle, followDsTick);
+    follow(dsSuffix, dsBase.unitSuffix ?? '', storedDim.unitSuffix ?? '', followDsSuffix);
+    follow(dsScale, dsBase.scale ?? 1, storedDim.scale ?? 1, followDsScale);
+    follow(dsTolMode, dsBase.toleranceMode ?? 'none', storedDim.toleranceMode ?? 'none', followDsTolMode);
+    follow(dsTolUp, dsBase.toleranceUpper ?? 0.05, storedDim.toleranceUpper ?? 0.05, followDsTolUp);
+    follow(dsTolLo, dsBase.toleranceLower ?? 0.05, storedDim.toleranceLower ?? 0.05, followDsTolLo);
+    follow(dsAlt, Boolean(dsBase.altUnits), Boolean(storedDim.altUnits), followDsAlt);
+    follow(dsTextMove, dsBase.textMove ?? 0, storedDim.textMove ?? 0, followDsTextMove);
+    followDsBase(storedDim);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storedDim]);
 
   const editableLayer = (name: string) => {
     const l = doc.layers.find((x) => x.name === name);

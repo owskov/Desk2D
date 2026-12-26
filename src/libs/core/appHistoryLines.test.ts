@@ -148,6 +148,10 @@ describe('app history lines in the UI language (oversaet-rest-app-01)', () => {
   ]);
   // Lines the scan cannot fill in (a nested template or a value that must be a command or a noun), with real examples.
   const DYNAMIC: Record<string, string[]> = {
+    // pdf-import-side-01: the page and scale the import used.
+    'PDFIMPORT: Used 2 at 2 (2). Check a known length with DIST; Calibrate Scale (CALIBRATE) corrects it.': [
+      'PDFIMPORT: Used page 1 of 2 at 1:50 (mm). Check a known length with DIST; Calibrate Scale (CALIBRATE) corrects it.',
+      'PDFIMPORT: Used 2 pages side by side at 1:20 (m). Check a known length with DIST; Calibrate Scale (CALIBRATE) corrects it.'],
     // tekstfejl-samlekort-2: the singular/plural choices give each combination; all are the one AIIMPORT summary line.
     ...Object.fromEntries(['artboard', 'artboards'].flatMap((a) => ['vector2', 'vectors2'].flatMap((v) => ['text2', 'texts2'].map((t) => [
       `AIIMPORT: Imported "2" [2] (2 ${a}, 2 ${v}, 2 ${t}).`, [
@@ -222,7 +226,7 @@ describe('app history lines in the UI language (oversaet-rest-app-01)', () => {
   it('finds the app history lines in App.tsx', () => {
     expect(appLines()).toEqual(expect.arrayContaining([
       // The PURGE "Found …" line is built by purgeFoundText since it got singular and plural; purgeHistoryLine shows it.
-      'SHAREVIEWER: Saved "2_review.html" on this computer (nothing is uploaded).',
+      'SHAREVIEWER: Saved "2" on this computer (nothing is uploaded).',
       'Exported viewport snapshot "2.png".', 'BEDIT: Deleted block "2" and 2 model insertions.',
     ]));
     expect(appLines().length).toBeGreaterThanOrEqual(130);

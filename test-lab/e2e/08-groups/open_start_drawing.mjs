@@ -14,12 +14,9 @@ export default {
     const fresh = async () => {
       const opened = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 }, enablePreview: false });
       const { page } = opened;
-      // A first-time user sees Quick setup; Skip keeps the sample as the start drawing.
-      const setup = page.locator('.quick-setup');
-      if (await setup.waitFor({ timeout: 4000 }).then(() => true, () => false)) {
-        await setup.locator('.btn-secondary').click();
-        await setup.waitFor({ state: 'detached', timeout: 4000 });
-      }
+      // A first-time user sees Quick setup. New users start blank (nybegynder-emne-02), so this check chooses the
+      // sample there with one click, as a user who wants it does.
+      await ctx.startSampleViaQuickSetup(page);
       return opened;
     };
     const tabNames = (page) => page.locator('.cad-doc-tabs-scroll .doc-tab > span:first-child').allTextContents()

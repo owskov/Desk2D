@@ -109,13 +109,30 @@ export interface NestMaterialDetection {
  * Hole, bend, and engraving layers inside parts are already attached to their parent part and excluded;
  * detached auxiliary hole/marking layers never trigger a false multi-material prompt either.
  */
-export function detectNestMaterialGroups(parts: readonly Pick<ExtractedNestPart, 'id' | 'layer'>[]): NestMaterialDetection {
+export function detectNestMaterialGroups(
+  parts: readonly (Pick<ExtractedNestPart, 'id' | 'layer'> & { outerEntities?: ExtractedNestPart['outerEntities'] })[],
+  units = '',
+): NestMaterialDetection {
   const empty: NestMaterialDetection = { hasMultipleMaterials: false, groups: [], materialByPartId: new Map() };
   if (parts.length < 2) return empty;
 
+  // A part that carries its own stock (cut-list material and thickness, e.g. a Box Maker plate) is grouped by that stock
+  // when the parts name two or more different stocks (a 6 mm birch box and a 3 mm MDF box). With one stock only, every
+  // part is grouped by its layer as before, so older drawings ask nothing new.
+  const stockOf = (p: (typeof parts)[number]): string => {
+    const meta = p.outerEntities?.find((e) => e.cutListMeta)?.cutListMeta;
+    const t = meta?.thickness;
+    const thickness = typeof t === 'number' && Number.isFinite(t) && t > 0 ? `${Number(t.toPrecision(6))}${units ? ` ${units}` : ''}` : '';
+    return [meta?.material?.trim() ?? '', thickness].filter(Boolean).join(' ');
+  };
+  const stocks = new Map(parts.map((p) => [p.id, stockOf(p)]));
+  const byStock = new Set([...stocks.values()].filter(Boolean)).size >= 2;
+
   const byKey = new Map<string, NestMaterialGroup>();
   for (const p of parts) {
-    const clean = nestLayerName(p.layer).trim() || '0';
+    const stock = byStock ? stocks.get(p.id) ?? '' : '';
+    const clean = stock || nestLayerName(p.layer).trim() || '0';
+    // The key is the lower-case name: the material chips in NEST filter the part list by it.
     const key = clean.toLowerCase();
     let grp = byKey.get(key);
     if (!grp) {
@@ -123,7 +140,7 @@ export function detectNestMaterialGroups(parts: readonly Pick<ExtractedNestPart,
         key,
         name: clean,
         partIds: [],
-        isMaterialLike: looksLikeMaterialOrThicknessLayer(clean),
+        isMaterialLike: stock ? true : looksLikeMaterialOrThicknessLayer(clean),
       };
       byKey.set(key, grp);
     }
@@ -158,6 +175,9 @@ export function detectNestMaterialGroups(parts: readonly Pick<ExtractedNestPart,
 
 const QTY_UNIT_RE =
   '(?:stk\\.?|st\\.?|stuks?|stück|stueck|pcs?\\.?|pce\\.?|pi[èe]ces?|uds?\\.?|pzas?\\.?|piezas?|pz\\.?|pezzi|pezzo|szt\\.?|un\\.?|p[çc]s?|pe[çc]as?|adet|ad\\.?|ea\\.?|off|件|个|個|块|片)';
+// An explicit unit can be its own field between the part name and a workshop instruction.
+// Require a field boundary, so neither the tail of a decimal nor a position number supplies a count.
+const NOTE_QTY_RE = new RegExp(String.raw`(?:^|[\s,;，])(\d{1,3})\s*${QTY_UNIT_RE}(?=$|[\s,;，])`, 'giu');
 const QTY_PREFIX_WORD_RE = '(?:qty|antal|ant\\.?|cant\\.?|qt[ée]|qta|qtd)';
 
 const PURE_DIM_PAIR_RE = /^\d+(?:[.,]\d+)?\s*[×x]\s*\d+(?:[.,]\d+)?(?:\s*[×x]\s*\d+(?:[.,]\d+)?)?(?:\s*(?:mm|cm|m|in|ft))?$/i;
@@ -202,6 +222,19 @@ export function parsePartTextNameAndQty(rawText: string): { name?: string; qty?:
   const s = rawText.replace(/\s+/g, ' ').trim();
   if (!s) return {};
   if (PURE_DIM_PAIR_RE.test(s) || PURE_BEND_OR_DIA_RE.test(s)) return {};
+
+  const units = [...s.matchAll(NOTE_QTY_RE)];
+  if (units.length > 1) return { name: s };
+  const field = units[0];
+  if (field && field.index) {
+    const before = s.slice(0, field.index);
+    if (field[0].startsWith(',') && /\d$/.test(before)) return { name: s }; // decimal comma
+    const tail = s.slice(field.index + field[0].length);
+    if (/^\s*[,;，]/.test(tail)) {
+      const qty = validSuggestedQty(field[1]);
+      if (qty) return { name: tidyExtractedName(before.replace(/，$/, '')), qty };
+    }
+  }
 
   // 1. Pure quantity-only text (e.g. "2 stk.", "x3", "×2", "3x", "Qty: 4", "2件")
   const pureMultLead = /^[×x]\s*(\d{1,3})$/i.exec(s);

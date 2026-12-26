@@ -5,7 +5,7 @@ import {
   makeBaseProps,
   TableEntity,
 } from '@core/index';
-import { defaultPublishLayouts, drawingBaseName, isPristineDefaultLayout, paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
+import { clearDemoTitleFields, defaultPublishLayouts, drawingBaseName, isPristineDefaultLayout, paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
 import { exportMultiDocumentPdf, unitToMm, type PdfExportOptions } from './multiPagePdf';
 import { deserializeProject } from './projectIO';
 
@@ -359,7 +359,8 @@ export function publishSheetSetToPdf(
       ...foundLayout,
       title: expandSheetFields(entry.sheetTitle || resolveSheetTitle(foundLayout, entry.fileName), project, entry, idx),
       drawingNumber: entry.sheetNumber,
-      author: project.author || foundLayout.author,
+      // Each drawing's own "Drawn by" stays; the set's Author / studio only fills in a sheet that has none.
+      author: clearDemoTitleFields(foundLayout).author?.trim() ? foundLayout.author : project.author,
       revision: entry.revision || foundLayout.revision,
     };
     return { doc: entry.doc, layout: patchedLayout };

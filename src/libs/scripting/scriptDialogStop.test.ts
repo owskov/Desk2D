@@ -16,25 +16,14 @@ const doc = (): CadDocument => ({
 const STOP = 'opens a dialog, which a script cannot fill in. The script stopped here, so the next lines are not run as commands.';
 
 describe('dash commands in a script', () => {
+  // script-svar-01: -INSERT, -BLOCK, -MTEXT, -VIEW, -PLOT and -PURGE now take their answers (scriptSvar01.test.ts).
   it.each([
-    ['-INSERT FOO 0,0 1 1 0', '-INSERT', 'Desk2D has no typed prompts for -INSERT yet.'],
-    ['-BLOCK B1 0,0 L ', '-BLOCK', 'Desk2D has no typed prompts for -BLOCK yet.'],
-    ['-MTEXT 0,0 10,10 Hi', '-MTEXT', 'Desk2D has no typed prompts for -MTEXT yet.'],
-    ['-VIEW S V1', '-VIEW', 'Desk2D has no typed prompts for -VIEW yet.'],
-    ['-PLOT Y', '-PLOT', 'A script can write a file with SAVE, DXFOUT, DWGOUT or SVGOUT. Print or make the PDF in the Plot dialog afterwards.'],
+    ['-TABLE 0,0', '-TABLE', 'Desk2D has no typed prompts for -TABLE yet.'],
+    ['-FIND OLD NEW', '-FIND', 'Desk2D has no typed prompts for -FIND yet.'],
   ])('%s stops at the command and says why', (line, word, hint) => {
     const res = runCadScript(`${line}\nCIRCLE 50,0 3\n`, doc());
     expect(res.error).toBe(`Line 1: ${word} ${STOP} ${hint}`);
     expect(res.doc.entities).toHaveLength(1);
-  });
-
-  it('-PURGE A * N stops before it purges anything, so A never starts ARC', () => {
-    const before = doc();
-    const res = runCadScript('-PURGE A * N\nCIRCLE 50,0 3\n', before);
-    expect(res.error).toBe('Line 1: -PURGE takes no options in Desk2D, so "A * N" after it would run as commands. The script stopped here, before -PURGE ran.');
-    expect(res.doc.layers).toEqual(before.layers);
-    // PURGE alone on its line still runs as before.
-    expect(runCadScript('PURGE\nCIRCLE 50,0 3\n', doc()).error).toBeUndefined();
   });
 
   it('-OSNAP END stops instead of turning object snap off and running END', () => {

@@ -16,7 +16,7 @@
   "whatTitle": "What 2D Nesting does",
   "whatIntro": "2D Nesting (command NEST) packs flat parts onto one or more sheets, so you can cut them with less leftover material.",
   "whatItems": [
-    "Finds the closed outlines in your drawing, or only in what you selected, and treats each one as a part.",
+    "Finds parts by their closed outlines in your drawing, or only in what you selected.",
     "Lets you add more part files at once: DXF, DWG, SVG, F2D, DWT, PDF and AI.",
     "Sets the quantity and the allowed rotation for each part in a table, including a 0° lock to keep the grain direction.",
     "Uses a sheet size from the list or your own size, plus a gap between parts and a margin to the sheet edge.",
@@ -24,9 +24,9 @@
     "Uses more sheets when the parts do not fit on one, and shows how many sheets are used and how much of each sheet is covered."
   ],
   "outTitle": "What you get out",
-  "outBody": "Export Sheet DXF downloads the sheet you are looking at as a DXF file, with the corner of the sheet at 0,0. Apply to Drawing places the nested parts in your drawing instead, so you can keep editing or save them.",
+  "outBody": "For one sheet, Export Sheet DXF downloads a DXF file. For two or more sheets, Export DXF downloads one ZIP with one DXF per sheet by default. In each DXF, the sheet corner is at 0,0. Apply to Drawing places the nested parts in your drawing instead, so you can keep editing or save them.",
   "outItems": [
-    "DXF file per sheet, saved to your browser's download folder",
+    "One DXF for one sheet, or one ZIP for two or more sheets by default",
     "Nested parts placed in your drawing (Apply to Drawing)",
     "Preview of every sheet before you export"
   ],
@@ -37,7 +37,7 @@
     "Click Open and choose your DXF, or drag the file onto the window.",
     "On the Output tab, click 2D Nesting. The 2D True-Shape Nesting Studio opens. You can also type NEST in the command line.",
     "Check the parts list, set the quantity of each part, then choose the sheet size, gap and margin. The preview updates on its own.",
-    "Click Export Sheet DXF. If the job needs more than one sheet, pick each sheet and export it."
+    "For one sheet, click Export Sheet DXF. For two or more sheets, keep the default selection and click Export DXF to download all sheets in one ZIP. The button shows the sheet count, for example Export DXF (3 sheets)."
   ],
   "videoTitle": "See it in a video",
   "videoIntro": "The short video shows the steps above. The in-depth video covers the options one by one.",
@@ -53,8 +53,12 @@
       "a": "No. Desk2D runs in your browser, and nesting runs on your own computer. Your DXF files stay on your device."
     },
     {
+      "q": "Can I nest on a leftover plate?",
+      "a": "Yes. Output → Nest on Remnant (command NESTREMNANT) uses a closed outline in your drawing as the sheet: an L-shaped or skewed offcut, or a plate with holes, which are kept free. Margin, gap, kerf and rotation work as on a stock sheet. If 2D Nesting finds a remnant among your parts, it leaves it unticked. It offers Nest on this remnant when the outline is in the open drawing and is not part of a block. In older downloaded versions, turn on Settings → Show Preview / Experimental Features first."
+    },
+    {
       "q": "Some of my parts are missing from the list. Why?",
-      "a": "Only closed outlines become parts. Lines and arcs that meet end to end are joined into one outline for you (Options → Auto-chain lines/arcs, on by default). If a part is still missing, its outline has a gap: close it in the drawing and open 2D Nesting again."
+      "a": "Only closed outlines become parts. Lines and arcs that meet end to end are joined into one outline for you (Options → Auto-chain lines/arcs, on by default). If a part is still missing, check for gaps in its outline. Under Options, also check Ignore non-cutting layers and Keep holes with part. An outline inside another part may be treated as a hole."
     },
     {
       "q": "Can I nest parts from several files?",

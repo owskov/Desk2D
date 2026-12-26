@@ -108,7 +108,11 @@ export default {
 
       await recordStep('Choices kept through the Pre-Export Check, Cancel, Esc and ✕', 'Output › Plot PDF › A4 portrait 1:50 › item / Pre-Export Check → / Cancel / Esc / ✕ › Plot PDF', 'Dialog → panel / canvas → dialog', async () => {
         await openPlot();
-        assert.equal(await paper().inputValue(), 'A3', 'A drawing without sheets should start on A3');
+        // nybegynder-emne-01: a drawing without sheets starts on the smallest A sheet at a common scale (5 m plate: A4, 1:20).
+        // The scale field shows 20 or, with the 1:N field of pdf-ark-filnavn-01, 1:20.
+        assert.equal(await paper().inputValue(), 'A4', 'A drawing without sheets should start on A4 for the 5 m plate');
+        assert.equal(await orientation().inputValue(), 'landscape', 'The 5 m plate should start on a landscape sheet');
+        assert.match(await scaleBox().inputValue(), /^(1:)?20$/, 'The 5 m plate should start at 1:20');
         await paper().selectOption('A4');
         await orientation().selectOption('portrait');
         await scaleBox().fill('1:50');
@@ -200,21 +204,24 @@ export default {
         const note = page.getByTestId('plot-choices-recalled');
         assert.match(await note.innerText(), /last PDF of “Plate K3\.dxf” are back/, 'Opened again, the dialog does not say where the choices come from');
         await page.getByTestId('plot-choices-defaults').click();
-        assert.equal(await paper().inputValue(), 'A3', 'Use the defaults did not go back to A3');
-        assert.equal(await scaleBox().inputValue(), '0', 'Use the defaults did not go back to Fit');
+        assert.equal(await paper().inputValue(), 'A4', 'Use the defaults did not go back to the suggested A4');
+        assert.equal(await orientation().inputValue(), 'landscape', 'Use the defaults did not go back to landscape');
+        assert.match(await scaleBox().inputValue(), /^(1:)?20$/, 'Use the defaults did not go back to the suggested 1:20');
         assert.equal(await note.count(), 0, 'The note stays after Use the defaults');
         await page.keyboard.press('Escape');
         await openPlot();
-        assert.equal(await paper().inputValue(), 'A3', 'Use the defaults was not kept');
+        assert.equal(await orientation().inputValue(), 'landscape', 'Use the defaults was not kept');
+        assert.match(await scaleBox().inputValue(), /^(1:)?20$/, 'Use the defaults was not kept');
         await page.keyboard.press('Escape');
         await openFile('Other plate.dxf', PLATE, 'Other plate');
         await openPlot();
-        assert.equal(await paper().inputValue(), 'A3', 'Another drawing inherited the paper');
+        assert.equal(await orientation().inputValue(), 'landscape', 'Another drawing inherited the orientation');
+        assert.match(await scaleBox().inputValue(), /^(1:)?20$/, 'Another drawing inherited the scale');
         assert.equal(await page.getByTestId('plot-choices-recalled').count(), 0, 'Another drawing was told about old choices');
         await page.keyboard.press('Escape');
         assert.deepEqual(guards.telemetry.pageErrors, []);
         assert.deepEqual(guards.telemetry.consoleErrors, []);
-        return 'Reopened: A4 portrait 1:50 back with "The choices from your last PDF of “Plate K3.dxf” are back."; Use the defaults → A3/Fit; Other plate.dxf: A3, no note';
+        return 'Reopened: A4 portrait 1:50 back with "The choices from your last PDF of “Plate K3.dxf” are back."; Use the defaults → A4/1:20; Other plate.dxf: A4/1:20, no note';
       });
 
       await recordStep('Each sheet keeps its own choices when switching sheets', 'Sheet 1 › Plot PDF › A2 1:20 › Esc › Sheet 2 › Plot PDF › Sheet 1 › Plot PDF', 'Sheet → dialog → sheet', async () => {

@@ -1106,16 +1106,16 @@
         "ALIASEDIT"
       ],
       "en": {
-        "kicker": "Preview · 1 min",
+        "kicker": "Free 2D CAD · 1 min",
         "langBadge": "Audio + subtitles in 9 languages",
         "title": "LISP, Scripts & JS Macros",
-        "summary": "Repeating the same CAD steps on every drawing? Enable Settings → Preview to automate them with CAD LISP, .scr command scripts, JavaScript macros, and custom command aliases right inside Desk2D."
+        "summary": "Repeating the same CAD steps on every drawing? Automate them with CAD LISP, .scr command scripts, JavaScript macros, and custom command aliases right inside Desk2D."
       },
       "da": {
-        "kicker": "Preview · 1 min",
+        "kicker": "Gratis 2D CAD · 1 min",
         "langBadge": "Lyd + undertekster på 9 sprog",
         "title": "LISP, scripts og JS-makroer",
-        "summary": "Gentager du de samme CAD-trin på hver tegning? Slå Indstillinger → Preview til for at automatisere dem med CAD LISP, .scr-kommandoscripts, JavaScript-makroer og egne kommando-genveje direkte i Desk2D."
+        "summary": "Gentager du de samme CAD-trin på hver tegning? Automatisér dem med CAD LISP, .scr-kommandoscripts, JavaScript-makroer og egne kommando-genveje direkte i Desk2D."
       }
     },
     {
@@ -1133,16 +1133,16 @@
         "LASERCLEAN"
       ],
       "en": {
-        "kicker": "Preview · 1 min",
+        "kicker": "Free 2D CAD · 1 min",
         "langBadge": "Audio in 4 languages · Subtitles in 19",
         "title": "Batch-Clean Customer DXF Files for Laser Cutting",
-        "summary": "Got DXF workshop drawings packed with title blocks, dimensions, bend lines and extra layers? Laser Clean (Settings → Preview) strips non-cut annotations across a whole batch with before/after review and exports clean DXF files in one ZIP."
+        "summary": "Got DXF workshop drawings packed with title blocks, dimensions, bend lines and extra layers? Laser Clean (Output → Laser Clean) strips non-cut annotations across a whole batch with before/after review and exports clean DXF files in one ZIP."
       },
       "da": {
-        "kicker": "Preview · 1 min",
+        "kicker": "Gratis 2D CAD · 1 min",
         "langBadge": "Lyd på 4 sprog · Undertekster på 19",
         "title": "Batchrens kunders DXF-filer til laserskæring",
-        "summary": "Har du værkstedstegninger i DXF fyldt med tegningshoveder, mål, bukkelinjer og ekstra lag? Laser Clean (Indstillinger → Preview) fjerner alt der ikke skal skæres i en hel batch med før/efter-gennemgang og gemmer rene DXF-filer i én ZIP."
+        "summary": "Har du værkstedstegninger i DXF fyldt med tegningshoveder, mål, bukkelinjer og ekstra lag? Laserrens (Eksport → Laserrens) fjerner alt der ikke skal skæres i en hel batch med før/efter-gennemgang og gemmer rene DXF-filer i én ZIP."
       }
     },
     {
