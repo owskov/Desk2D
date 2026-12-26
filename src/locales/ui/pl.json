@@ -4686,6 +4686,7 @@
   "Not now": "Nie teraz",
   "Message from Desk2D": "Wiadomość od Desk2D",
   "Don't show again": "Nie pokazuj ponownie",
+  "app.history::Your choice could not be saved. The message is hidden until the next start.": "Nie udało się zapisać wyboru. Wiadomość pozostanie ukryta do następnego uruchomienia.",
   "app.history::This message will not be shown again on this device.": "Ta wiadomość nie będzie już wyświetlana na tym urządzeniu.",
   "app.history::Opening in your browser: {url}": "Otwieranie w przeglądarce: {url}",
   "Not part of the batch Save — use “{v0}” to change the open drawing in place": "Nie należy do zapisu wsadowego — użyj „{v0}”, aby zmienić otwarty rysunek na miejscu",

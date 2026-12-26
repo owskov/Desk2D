@@ -1594,6 +1594,7 @@ async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateStat
 
   // 1) Native Tauri Desktop path
   if (state.runtime === 'tauri' && invoke) {
+    let receivedBundle = false;
     let caps: TauriUpdaterCapabilities = {
       configured: state.nativeUpdaterConfigured,
       inAppSupported: state.nativeInstallSupported,
@@ -1610,7 +1611,12 @@ async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateStat
     try {
       const rawCaps = await invoke('get_updater_capabilities');
       const parsedCaps = normalizeCapabilities(rawCaps, state.currentVersion);
-      if (parsedCaps) {
+      // A Windows Store installation must never fall back to the public manifest.
+      // An explicit 'unknown' from a dev build differs from a missing host reply.
+      if (parsedCaps && rawCaps && typeof rawCaps === 'object' && 'bundleKind' in rawCaps &&
+          typeof rawCaps.bundleKind === 'string' && rawCaps.bundleKind.trim() &&
+          (state.bundleKind !== 'msix' || parsedCaps.bundleKind === 'msix')) {
+        receivedBundle = true;
         caps = parsedCaps;
         applyTauriCapabilitiesTelemetry(parsedCaps);
         const capArch = normalizeTelemetryArch(parsedCaps.arch);
@@ -1632,9 +1638,21 @@ async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateStat
         });
       }
     } catch {
-      // Older or custom Tauri host without updater commands -> fall back to manifest check
+      // Keep the installation type already established at startup, if any.
     }
 
+    // The startup query may have completed while this request was in flight.
+    if (!receivedBundle) caps.bundleKind = state.bundleKind;
+    if (!receivedBundle && caps.bundleKind === 'unknown' && (state.platform === 'windows' || state.platform === 'unknown')) {
+      patchState({
+        status: manual ? 'error' : prevStatus === 'available' ? 'available' : 'idle',
+        lastCheckedAt: now,
+        error: manual ? 'INSTALLATION_TYPE_UNAVAILABLE' : null,
+        errorPhase: manual ? 'check' : null,
+        errorCode: manual ? 'generic' : null,
+      });
+      return getAppUpdateState();
+    }
     if (caps.bundleKind === 'msix') {
       try {
         const result = await invoke('store_update', { action: 'check' });

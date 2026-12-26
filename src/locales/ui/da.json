@@ -4101,6 +4101,7 @@
   "Not now": "Ikke nu",
   "Message from Desk2D": "Besked fra Desk2D",
   "Don't show again": "Vis ikke igen",
+  "app.history::Your choice could not be saved. The message is hidden until the next start.": "Dit valg kunne ikke gemmes. Beskeden er skjult indtil næste start.",
   "app.history::This message will not be shown again on this device.": "Beskeden vises ikke igen på denne enhed.",
   "app.history::Opening in your browser: {url}": "Åbner i din browser: {url}",
   "Not part of the batch Save — use “{v0}” to change the open drawing in place": "Ikke med i batch-gem — brug “{v0}” for at ændre den åbne tegning direkte",

@@ -4677,6 +4677,7 @@
   "Not now": "Şimdi değil",
   "Message from Desk2D": "Desk2D'den mesaj",
   "Don't show again": "Bir daha gösterme",
+  "app.history::Your choice could not be saved. The message is hidden until the next start.": "Seçiminiz kaydedilemedi. İleti bir sonraki başlatmaya kadar gizli kalacak.",
   "app.history::This message will not be shown again on this device.": "Bu mesaj bu cihazda bir daha gösterilmeyecek.",
   "app.history::Opening in your browser: {url}": "Tarayıcınızda açılıyor: {url}",
   "Not part of the batch Save — use “{v0}” to change the open drawing in place": "Toplu kaydetmenin parçası değil — açık çizimi yerinde değiştirmek için “{v0}” kullanın",

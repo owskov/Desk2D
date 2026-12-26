@@ -4686,6 +4686,7 @@
   "Not now": "Inte nu",
   "Message from Desk2D": "Meddelande från Desk2D",
   "Don't show again": "Visa inte igen",
+  "app.history::Your choice could not be saved. The message is hidden until the next start.": "Det gick inte att spara ditt val. Meddelandet döljs till nästa start.",
   "app.history::This message will not be shown again on this device.": "Meddelandet visas inte igen på den här enheten.",
   "app.history::Opening in your browser: {url}": "Öppnas i din webbläsare: {url}",
   "Not part of the batch Save — use “{v0}” to change the open drawing in place": "Ingår inte i batchsparning — använd ”{v0}” för att ändra den öppna ritningen direkt",

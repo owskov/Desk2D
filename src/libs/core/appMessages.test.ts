@@ -22,7 +22,7 @@ import {
 } from './appUpdater';
 import type { PreferenceStorageLike } from './appPreferences';
 // The website build validates the source file with its own copy of the rules. Both must agree.
-import { validateAppMessages } from '../../../website/tools/app-messages.mjs';
+import { earliestMessageDate, validateAppMessages } from '../../../website/tools/app-messages.mjs';
 import fixtureFile from '../../../test-lab/fixtures/app-messages/test-message.json';
 import websiteFile from '../../../website/content/app-messages.json';
 
@@ -167,6 +167,14 @@ describe('which message is shown', () => {
 });
 
 describe('message sources', () => {
+  it('keeps the last local day available even west of UTC', () => {
+    const data = { schemaVersion: 1, messages: [message({ expires: '2026-12-26' })] };
+    const published = (at: string) => validateAppMessages(data, earliestMessageDate(Date.parse(at))).messages;
+    expect(published('2026-12-27T00:01:00Z')).toHaveLength(1);
+    expect(published('2026-12-27T11:59:59Z')).toHaveLength(1);
+    expect(published('2026-12-27T12:00:00Z')).toHaveLength(0);
+  });
+
   it('ships no active messages', () => {
     expect(website.messages).toEqual([]);
     const check = validateAppMessages(website, '2026-12-22');
@@ -194,6 +202,7 @@ describe('message sources', () => {
       message({ expires: '2027-13-01' }),
       message({ channels: ['mobile'] }),
       message({ link: { url: 'https://example.com/', labelEn: 'a', labelDa: 'b' } }),
+      message({ link: { url: 'MS-WINDOWS-STORE://pdp/?productid=9PDX50LBDZB5', labelEn: 'Store', labelDa: 'Store' } }),
       message({ titleEn: 'x'.repeat(121) }),
     ];
     for (const raw of examples) {
@@ -281,6 +290,16 @@ describe('messages arrive with the existing update check', () => {
     await checkForAppUpdates({ manual: false });
     expect(fetchFn.mock.calls.map((c) => c[0])).toEqual(['/__check-update']);
     expect(parseAppMessages(feed)).toHaveLength(1);
+  });
+
+  it('does not contact the website when Windows cannot identify the package at all', async () => {
+    const fetchFn = vi.fn().mockResolvedValue(json(manifest));
+    const invoke = vi.fn(async () => { throw new Error('No response from host'); });
+    start('tauri', fetchFn, invoke);
+    await checkForAppUpdates({ manual: false });
+    expect((await checkForAppUpdates({ manual: true })).status).toBe('error');
+    expect(fetchFn).not.toHaveBeenCalled();
+    expect(feed).toEqual([]);
   });
 
   it('Microsoft Store: the check asks only the Store, so no request to desk2d.com and no message', async () => {

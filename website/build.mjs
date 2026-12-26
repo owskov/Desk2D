@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { effectiveHeaders, parseCsp, parseHeaders } from './tools/headers.mjs';
 import { acquireBuildLock } from './tools/build-lock.mjs';
-import { validateAppMessages } from './tools/app-messages.mjs';
+import { earliestMessageDate, validateAppMessages } from './tools/app-messages.mjs';
 import { INTRO_LANGUAGES, renderIntroPage } from './tools/render-intro.mjs';
 import { makeJsonLd, renderChangelogPage, renderCookiesPage, renderFeaturesPage, renderFeedbackPage, renderHomePage, renderTradesPage, renderVideosPage } from './tools/render-pages.mjs';
 
@@ -875,7 +875,7 @@ fs.writeFileSync(
 // Messages to selected app versions (docs/APP_MESSAGES.md). A mistake fails the build; expired ones are left out.
 const appMessagesCheck = validateAppMessages(
   JSON.parse(fs.readFileSync(path.join(CONTENT, 'app-messages.json'), 'utf8')),
-  new Date().toISOString().slice(0, 10),
+  earliestMessageDate(),
 );
 if (appMessagesCheck.problems.length) fail(`content/app-messages.json is invalid:\n  - ${appMessagesCheck.problems.join('\n  - ')}`);
 if (appMessagesCheck.expired.length) console.warn(`  app messages past their last day, not published: ${appMessagesCheck.expired.join(', ')}`);
@@ -910,7 +910,7 @@ const versionManifest = {
     ...(downloadRedirectTargets['linux-deb'] ? { linuxDeb: `${siteBase}/dl/linux-deb` } : {}),
     releasesPage: `${repoBase}/releases/tag/v${latestRelease.version}`,
   },
-  // Read by Desk2D releases after 1.0.0-beta.35 (src/libs/core/appMessages.ts); older versions ignore the field.
+  // Read by Desk2D releases after 1.0.0-beta.38 (src/libs/core/appMessages.ts); older versions ignore the field.
   messages: appMessagesCheck.messages,
 };
 fs.writeFileSync(path.join(DIST, 'version.json'), `${JSON.stringify(versionManifest, null, 2)}\n`);

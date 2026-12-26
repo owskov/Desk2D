@@ -8,6 +8,12 @@
  * build instead of being silently dropped by the app.
  */
 
+// Keep a message until its last local day has ended even at UTC-12.
+// Each app applies the user's own calendar date when choosing what to show.
+export function earliestMessageDate(now = Date.now()) {
+  return new Date(now - 12 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
 const ID_RE = /^[a-z0-9][a-z0-9-]{2,63}$/;
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const SEMVER_RE =
@@ -53,7 +59,7 @@ export function isValidDate(raw) {
 }
 
 function isAllowedLink(raw) {
-  if (typeof raw !== 'string' || raw !== raw.trim() || raw.length > 512 || /[\s\\"'`<>]/.test(raw)) return false;
+  if (typeof raw !== 'string' || raw !== raw.trim() || raw.length > 512 || /[\u0000-\u001F\s\\"'`<>]/.test(raw)) return false;
   const lower = raw.toLowerCase();
   if (lower.includes('..') || lower.includes('%2e') || lower.includes('%2f') || lower.includes('%5c')) return false;
   try {

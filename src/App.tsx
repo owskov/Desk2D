@@ -18,6 +18,7 @@ import { AppMessageNotice } from './components/AppMessageNotice';
 import {
   APP_MESSAGES_DISMISSED_STORAGE_KEY,
   dismissAppMessage,
+  localDateString,
   parseAppMessages,
   readDismissedAppMessages,
   resolveAppMessageChannel,
@@ -6720,6 +6721,29 @@ export const App: React.FC = () => {
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
+  // The expiry date belongs to the viewer. An open drawing may span midnight or a suspended tab.
+  const [messageDay, setMessageDay] = useState(() => localDateString(new Date()));
+  useEffect(() => {
+    if (!appMessages.length) return;
+    let timer: number;
+    const refresh = () => {
+      window.clearTimeout(timer);
+      const now = new Date();
+      setMessageDay(localDateString(now));
+      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      timer = window.setTimeout(refresh, midnight.getTime() - now.getTime());
+    };
+    refresh();
+    window.addEventListener('pageshow', refresh);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pageshow', refresh);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [appMessages.length]);
   const appMessage = useMemo(
     () => selectAppMessage(appMessages, {
       currentVersion: appUpdate.currentVersion,
@@ -6728,7 +6752,7 @@ export const App: React.FC = () => {
       dismissed: dismissedAppMessages,
       hidden: hiddenAppMessages,
     }),
-    [appMessages, appUpdate.currentVersion, appUpdate.runtime, appUpdate.bundleKind, dismissedAppMessages, hiddenAppMessages],
+    [appMessages, messageDay, appUpdate.currentVersion, appUpdate.runtime, appUpdate.bundleKind, dismissedAppMessages, hiddenAppMessages],
   );
   // A download that waits for the user's answer keeps its notice until the user answers it. The question goes
   // away with its notice or when all its drawings are closed, so it never keeps a closed drawing in memory.
@@ -6740,7 +6764,7 @@ export const App: React.FC = () => {
   const floatingQueueBusy = verifyingDownload || !!errorReportOffer || !!importProgress || drawingFailures.length > 0 ||
     unsupportedOpens.length > 0 || recoveryCardShown || !!downloadQuestion || !!confirmRequest || !!commaQuestion;
   // The drawing, recovery and actionable notices take priority over a general message.
-  const showAppMessage = startupReady && !showingWelcome && !dialog && !floatingQueueBusy &&
+  const showAppMessage = startupReady && !cliHistoryExpanded && !showingWelcome && !dialog && !floatingQueueBusy &&
     !desktopNudgeVisible && !resultFeedbackVisible && appUpdate.mode !== 'off' && appUpdate.bundleKind !== 'msix';
   floatingQueueBusyRef.current = floatingQueueBusy;
   useEffect(() => {
@@ -13809,8 +13833,15 @@ export const App: React.FC = () => {
               lang={uiLang}
               onNotNow={() => setHiddenAppMessages((prev) => new Set(prev).add(appMessage.id))}
               onDismiss={() => {
-                setDismissedAppMessages(dismissAppMessage(appMessage.id));
-                appendLogs(['This message will not be shown again on this device.']);
+                // A failed storage write must not bring back a previously closed message.
+                setHiddenAppMessages((prev) => new Set(prev).add(appMessage.id));
+                const dismissed = dismissAppMessage(appMessage.id);
+                setDismissedAppMessages((prev) => new Set([...prev, ...dismissed]));
+                if (readDismissedAppMessages().has(appMessage.id)) {
+                  appendLogs(['This message will not be shown again on this device.']);
+                } else {
+                  appendLogs(['Your choice could not be saved. The message is hidden until the next start.']);
+                }
               }}
               onOpenLink={(url) => {
                 appendLogs([`Opening in your browser: ${url}`]);

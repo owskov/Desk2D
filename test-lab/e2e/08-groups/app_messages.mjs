@@ -24,7 +24,7 @@ const MESSAGE = FIXTURE.messages[0];
 const DISMISSED_KEY = 'desk2d_app_messages_dismissed_v1';
 
 /** One browser profile with a local portable launcher that serves the given messages. */
-async function openPortable(ctx, { viewport = { width: 1280, height: 800 }, messages = () => FIXTURE.messages } = {}) {
+async function openPortable(ctx, { viewport = { width: 1280, height: 800 }, messages = () => FIXTURE.messages, prepare } = {}) {
   const context = await ctx.browser.newContext({ viewport });
   const page = await context.newPage();
   const guards = await attachDesk2dPageGuards(page);
@@ -52,6 +52,7 @@ async function openPortable(ctx, { viewport = { width: 1280, height: 800 }, mess
       }),
     });
   });
+  if (prepare) await prepare(page);
   await page.goto(ctx.baseUrl + '/', { waitUntil: 'load' });
   await waitForDesk2dReady(page, { requireTestHooks: true });
   version = /Desk2D v(\S+)$/.exec(await page.title())?.[1] ?? version;
@@ -214,12 +215,69 @@ export default {
           await message(page).waitFor({ timeout: 10000 });
           await selectLanguage(page, 'da');
           const text = await message(page).innerText();
+          await page.keyboard.press('F2');
+          await page.locator('.cli-history-drawer').waitFor();
+          await page.getByTestId('ribbon-settings').click();
+          await page.locator('.modal-card').first().waitFor();
+          await page.keyboard.press('Escape');
+          await page.locator('.modal-card').first().waitFor({ state: 'hidden' });
+          await page.keyboard.press('F2');
+          await message(page).waitFor();
+          const card = await message(page).boundingBox();
+          const panel = await page.locator('[data-side-panel="props"]').boundingBox();
+          assert(card && panel && card.x >= panel.x + panel.width, 'Remounting after F2 must respect docked Properties');
           for (const s of ['Besked fra Desk2D', MESSAGE.titleDa, MESSAGE.bodyDa, MESSAGE.link.labelDa, 'Ikke nu', 'Vis ikke igen']) {
             assert(text.includes(s), `Danish message should contain "${s}": ${text}`);
           }
           return 'all Danish texts shown';
         });
         assert(guards.telemetry.consoleErrors.length === 0, `Console errors: ${guards.telemetry.consoleErrors.join(' | ')}`);
+      } finally {
+        await context.close();
+      }
+    }
+
+    {
+      const { context, page, requests } = await openPortable(ctx, {
+        prepare: (p) => p.clock.install({ time: new Date(2099, 11, 31, 23, 58) }),
+      });
+      try {
+        await recordStep('Local expiry', 'Leave the drawing open overnight', 'Remove the expired card without a network check', async () => {
+          await startDesk2d(page);
+          await message(page).waitFor({ timeout: 10000 });
+          const before = requests.check;
+          await page.clock.fastForward(140000);
+          await message(page).waitFor({ state: 'hidden', timeout: 4000 });
+          assert(requests.check === before, 'Expiry must not trigger an update check');
+          return 'Expired at local midnight';
+        });
+      } finally {
+        await context.close();
+      }
+    }
+
+    {
+      const { context, page } = await openPortable(ctx, {
+        messages: () => [MESSAGE, { ...MESSAGE, id: 'test-fixture-second' }],
+        prepare: (p) => p.addInitScript((key) => {
+          const set = Storage.prototype.setItem;
+          Storage.prototype.setItem = function (k, value) {
+            if (k === key) throw new DOMException('Full', 'QuotaExceededError');
+            return set.call(this, k, value);
+          };
+        }, DISMISSED_KEY),
+      });
+      try {
+        await recordStep('Storage full', 'Dismiss two messages', 'Neither message returns in the session', async () => {
+          await startDesk2d(page);
+          await message(page).waitFor({ timeout: 10000 });
+          for (const id of [MESSAGE.id, 'test-fixture-second']) {
+            assert(await message(page).getAttribute('data-message-id') === id, 'Unexpected message order');
+            await page.getByTestId('app-message-dismiss').click();
+          }
+          await message(page).waitFor({ state: 'hidden', timeout: 4000 });
+          return 'Session dismissals survive failed writes';
+        });
       } finally {
         await context.close();
       }

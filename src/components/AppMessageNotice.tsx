@@ -50,7 +50,7 @@ export function AppMessageNotice({ message, lang, onNotNow, onDismiss, onOpenLin
   // Float over the drawing itself, never over a docked side panel: follow the left edge and width of the canvas.
   useLayoutEffect(() => {
     const el = ref.current;
-    const host = el?.offsetParent;
+    const host = el?.closest<HTMLElement>('.cad-cli');
     if (!el || !(host instanceof HTMLElement)) return;
     const workspace = document.querySelector<HTMLElement>('.cad-workspace');
     const edges = () => workspace?.querySelectorAll<HTMLElement>(':scope > .dock-edge-rail, :scope > [data-side-panel]');

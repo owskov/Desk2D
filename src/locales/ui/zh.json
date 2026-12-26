@@ -4677,6 +4677,7 @@
   "Not now": "以后再说",
   "Message from Desk2D": "来自 Desk2D 的消息",
   "Don't show again": "不再显示",
+  "app.history::Your choice could not be saved. The message is hidden until the next start.": "无法保存您的选择。此消息将隐藏至下次启动。",
   "app.history::This message will not be shown again on this device.": "此消息将不再在此设备上显示。",
   "app.history::Opening in your browser: {url}": "正在浏览器中打开： {url}",
   "Not part of the batch Save — use “{v0}” to change the open drawing in place": "不属于批量保存——使用“{v0}”可直接修改已打开的图纸",

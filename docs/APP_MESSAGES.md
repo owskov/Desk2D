@@ -63,8 +63,10 @@ The message floats over the lower left corner of the drawing, just above the com
 shown. It never appears over a dialog or the welcome screen, never takes focus and never moves or shrinks the
 drawing. Drawing and typing commands continue as usual. **Alt+M** (shown on the card) moves the keyboard into
 it. The card waits while command history or a higher-priority notice is open. One message is shown at a time, in file order. **Not now** (or Esc inside the message) hides it until the
-next start; **Don't show again** hides it for good on that device and says so in the command history. A later
-manifest without the message withdraws it.
+next start. **Don't show again** saves the choice on the device. If local storage is unavailable, the
+message stays hidden for the session and the command history explains that the choice could not be saved.
+A later manifest without the message withdraws it. The app checks expiry at local midnight and when the
+viewer returns. The website retains the message until its last day has ended in UTC−12.
 
 ## Tests
 

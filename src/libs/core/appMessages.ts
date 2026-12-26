@@ -149,10 +149,10 @@ export function parseAppMessage(raw: unknown): AppMessage | null {
   if (obj.link !== undefined) {
     const l = obj.link as Record<string, unknown> | null;
     if (!l || typeof l !== 'object' || Array.isArray(l)) return null;
-    const url = typeof l.url === 'string' ? l.url.trim() : '';
+    const url = typeof l.url === 'string' && l.url === l.url.trim() ? l.url : '';
     const labelEn = text(l.labelEn, 40);
     const labelDa = text(l.labelDa, 40);
-    if (!isAllowedUpdateUrl(url) || url.startsWith('ms-windows-store:') || !labelEn || !labelDa) return null;
+    if (!isAllowedUpdateUrl(url) || url.toLowerCase().startsWith('ms-windows-store:') || !labelEn || !labelDa) return null;
     link = { url, labelEn, labelDa };
   }
   return {
