@@ -87,3 +87,18 @@ it('does not put a tab across the corner of a square', () => {
     }
   }
 });
+
+it('measures a downloaded-style inch program from the chosen corner, including curved bridges', () => {
+  const doc = createBlankDocument('Two concentric circles');
+  doc.settings.units = 'in';
+  for (const radius of [3, 1]) doc.entities.push({
+    ...makeBaseProps(doc), type: 'circle', id: String(radius), center: { x: 5, y: 5 }, radius,
+  });
+  const result = exportDocumentToGcode(doc, undefined, {
+    cutDepth: 0.25, stockThickness: 0.24, toolDiameter: 0.125, units: 'in', innerTabs: new Set(['1']),
+    workZero: { x: 2, y: 2, name: 'bottomLeft' }, holdingTabs: 2,
+  });
+  expect(result.gcode).toContain('G0 X4 Y3');
+  expect(result.gcode).toContain('G0 X6 Y3');
+  expect(result.gcode).toContain('G1 Z-0.18');
+});

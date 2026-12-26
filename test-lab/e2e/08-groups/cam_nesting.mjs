@@ -879,7 +879,7 @@ export default {
         await drill.selectOption('G83');
         await simulate.click();
         const preview = page.locator('[data-testid="cam-toolpath-preview"]');
-        const boreMarker = preview.locator('svg circle');
+        const boreMarker = preview.locator('svg > circle'); // Exclude the zero and path-label groups.
         await boreMarker.waitFor({ timeout: 4000 });
         assert(await boreMarker.count() === 1, 'One GRBL G83 hole must have one bore marker');
         if (captureDir) await boreMarker.scrollIntoViewIfNeeded();
