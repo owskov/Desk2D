@@ -1107,7 +1107,7 @@
         "youtube"
       ],
       "steps": [
-        "Ative ou desative Academy em Vista → Academy ou nas configurações. Experimente LINE numa folha em branco. Clique em dois pontos e prima Enter para terminar.",
+        "Ative ou desative Academy em Vista → Academy ou nas configurações. Experimente LINE numa folha em branco. Clique em dois pontos e pressione Enter para terminar.",
         "Inicie um comando como de costume, por um botão da faixa de opções ou digitando-o (por exemplo L para LINE). O comando funciona normalmente; uma coluna estreita ao lado do desenho (nunca por cima dele) mostra a capa e o título do vídeo curto.",
         "Clique na capa para assistir ao vídeo. Ele abre no YouTube em uma janela separada do navegador; se o navegador não permitir, abre em uma nova aba como antes. Nada é carregado do YouTube antes do seu clique.",
         "Escolha na parte inferior da coluna como ela é exibida. Abrir sozinho (padrão): ela espera como uma faixa estreita na borda, abre sozinha quando você inicia um comando com vídeo e recolhe de novo para um comando sem vídeo. Ela nunca abre sob o ponteiro do mouse nem enquanto você segura um botão do mouse; espera até você afastar o mouse. Sempre: ela fica aberta. Manual: ela continua uma faixa até você clicar nela.",

@@ -1170,7 +1170,7 @@
         "youtube"
       ],
       "steps": [
-        "Activez ou désactivez Academy dans Vue → Academy ou dans les paramètres. Essayez LINE sur une feuille vierge. Cliquez sur deux points et appuyez sur Entrée pour terminer.",
+        "Activez ou désactivez Academy dans Vue → Academy ou dans les paramètres. Essayez LINE sur une feuille vierge. Cliquez sur deux points et appuyez sur Enter pour terminer.",
         "Lancez une commande comme d’habitude, depuis un bouton du ruban ou en la tapant (par exemple L pour LINE). La commande fonctionne normalement ; une colonne étroite à côté du dessin (jamais par-dessus) affiche l’affiche et le titre de sa courte vidéo.",
         "Cliquez sur l’affiche pour regarder la vidéo. Elle s’ouvre sur YouTube dans une fenêtre de navigateur séparée ; si votre navigateur ne le permet pas, elle s’ouvre dans un nouvel onglet comme avant. Rien n’est chargé depuis YouTube avant votre clic.",
         "Choisissez en bas de la colonne comment elle s’affiche. S’ouvrir tout seul (standard) : elle attend sous forme de bande étroite au bord, s’ouvre d’elle-même quand vous lancez une commande qui a une vidéo et se replie pour une commande sans vidéo. Elle ne s’ouvre jamais sous le pointeur de la souris ni pendant que vous maintenez un bouton de la souris ; elle attend que vous vous éloigniez. Toujours : elle reste ouverte. Manuel : elle reste une bande jusqu’à ce que vous cliquiez dessus.",

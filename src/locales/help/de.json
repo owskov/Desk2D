@@ -1136,7 +1136,7 @@
         "youtube"
       ],
       "steps": [
-        "Schalten Sie Academy unter Ansicht → Academy oder in den Einstellungen ein oder aus. Probieren Sie LINE auf einem leeren Blatt aus. Klicken Sie auf zwei Punkte und drücken Sie die Eingabetaste.",
+        "Schalten Sie Academy unter Ansicht → Academy oder in den Einstellungen ein oder aus. Probieren Sie LINE auf einem leeren Blatt aus. Klicken Sie auf zwei Punkte und drücken Sie Enter.",
         "Starten Sie einen Befehl wie gewohnt, über eine Schaltfläche der Multifunktionsleiste oder durch Eingabe (z. B. L für LINE). Der Befehl läuft normal; eine schmale Spalte neben der Zeichnung (nie darüber) zeigt das Vorschaubild und den Titel seines kurzen Anleitungsvideos.",
         "Klicken Sie auf das Vorschaubild, um das Video anzusehen. Es öffnet sich auf YouTube in einem eigenen Browserfenster; lässt Ihr Browser das nicht zu, öffnet es sich wie bisher in einem neuen Tab. Vor Ihrem Klick wird nichts von YouTube geladen.",
         "Wählen Sie unten in der Spalte, wie sie angezeigt wird. Von selbst ausklappen (Standard): Sie wartet als schmaler Streifen am Rand, öffnet sich von selbst, wenn Sie einen Befehl mit Video starten, und klappt bei einem Befehl ohne Video wieder ein. Sie öffnet sich nie unter dem Mauszeiger oder während Sie eine Maustaste gedrückt halten; sie wartet, bis Sie die Maus wegbewegen. Immer: Sie bleibt offen. Manuell: Sie bleibt ein Streifen, bis Sie darauf klicken.",

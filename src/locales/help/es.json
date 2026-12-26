@@ -1087,7 +1087,7 @@
         "youtube"
       ],
       "steps": [
-        "Active o desactive Academy en Vista → Academy o en Ajustes. Pruebe LINE en una hoja en blanco. Haga clic en dos puntos y pulse Intro para terminar.",
+        "Active o desactive Academy en Vista → Academy o en Ajustes. Pruebe LINE en una hoja en blanco. Haga clic en dos puntos y pulse Enter para terminar.",
         "Inicie un comando como siempre, con un botón de la cinta o escribiéndolo (por ejemplo L para LINE). El comando funciona con normalidad; una columna estrecha junto al dibujo (nunca encima) muestra la portada y el título de su vídeo corto.",
         "Pulse la portada para ver el vídeo. Se abre en YouTube en una ventana del navegador aparte; si su navegador no lo permite, se abre en una pestaña nueva como antes. No se carga nada de YouTube antes de que pulse.",
         "Elija en la parte inferior de la columna cómo se muestra. Abrir por sí solo (predeterminado): espera como una franja estrecha en el borde, se abre sola cuando inicia un comando con vídeo y se vuelve a plegar con un comando sin vídeo. Nunca se abre bajo el puntero del ratón ni mientras mantiene pulsado un botón del ratón; espera a que lo aparte. Siempre: permanece abierta. Manual: sigue siendo una franja hasta que la pulse.",
