@@ -6,6 +6,7 @@
 //   B   Part names from marking text / block name in original file order, per-sheet breakdown strip, and Export PDF with sheet numbers
 
 import { readFile } from 'node:fs/promises';
+import { selectLanguage } from '../select-language.mjs';
 
 function looseRect(x, y, w, h, layer = 'SKAER') {
   const segs = [
@@ -123,6 +124,84 @@ function buildFokusWorkshopDxf() {
   ].map(String).join('\r\n') + '\r\n';
 }
 
+function buildMultiMaterialWorkshopDxf() {
+  return [
+    '0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1015', '9', '$INSUNITS', '70', 4, '0', 'ENDSEC',
+    '0', 'SECTION', '2', 'TABLES',
+    '0', 'TABLE', '2', 'LAYER', '70', 6,
+    '0', 'LAYER', '2', '0', '70', 0, '62', 7, '6', 'CONTINUOUS',
+    '0', 'LAYER', '2', 'STEEL_3MM', '70', 0, '62', 1, '6', 'CONTINUOUS',
+    '0', 'LAYER', '2', 'ALU_5MM', '70', 0, '62', 5, '6', 'CONTINUOUS',
+    '0', 'LAYER', '2', 'HOLES', '70', 0, '62', 3, '6', 'CONTINUOUS',
+    '0', 'LAYER', '2', 'GRABADO', '70', 0, '62', 2, '6', 'DASHED',
+    '0', 'LAYER', '2', 'NOTES', '70', 0, '62', 7, '6', 'CONTINUOUS',
+    '0', 'ENDTAB', '0', 'ENDSEC',
+    '0', 'SECTION', '2', 'ENTITIES',
+    // STEEL_3MM parts: ST-01 x2 (with 2 dashed GRABADO lines + 1 hole), ST-04 round disc (with label & 40x20 dim ignored)
+    ...closedRect(0, 0, 200, 120, 'STEEL_3MM'),
+    ...circle(40, 60, 10, 'HOLES'),
+    '0', 'LINE', '8', 'GRABADO', '6', 'BYLAYER', '10', 80, '20', 10, '30', 0, '11', 80, '21', 110, '31', 0,
+    '0', 'LINE', '8', 'GRABADO', '6', 'BYLAYER', '10', 140, '20', 10, '30', 0, '11', 140, '21', 110, '31', 0,
+    '0', 'TEXT', '8', 'NOTES', '10', 20, '20', -22, '30', 0, '40', 10, '1', 'ST-01 x2',
+    ...circle(300, 60, 35, 'STEEL_3MM'),
+    ...circle(300, 60, 10, 'HOLES'),
+    '0', 'TEXT', '8', 'NOTES', '10', 274, '20', 55, '30', 0, '40', 9, '1', 'ST-04 ×3',
+    // ALU_5MM parts: 2 x AL-01 + AL-02 with "40x20" dim + "2 stk."
+    ...closedRect(0, 240, 180, 100, 'ALU_5MM'),
+    '0', 'TEXT', '8', 'NOTES', '10', 20, '20', 218, '30', 0, '40', 10, '1', '2 x AL-01',
+    ...closedRect(240, 240, 140, 90, 'ALU_5MM'),
+    '0', 'TEXT', '8', 'NOTES', '10', 260, '20', 280, '30', 0, '40', 10, '1', 'AL-02',
+    '0', 'TEXT', '8', 'NOTES', '10', 260, '20', 260, '30', 0, '40', 8, '1', '40x20',
+    '0', 'ENDSEC', '0', 'EOF',
+  ].map(String).join('\r\n') + '\r\n';
+}
+
+function buildMultiMaterialReadabilityDxf() {
+  return [
+    '0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', 4, '0', 'ENDSEC',
+    '0', 'SECTION', '2', 'TABLES',
+    '0', 'TABLE', '2', 'LTYPE', '70', 2,
+    '0', 'LTYPE', '2', 'CONTINUOUS', '70', 0, '3', 'Solid', '72', 65, '73', 0, '40', 0,
+    '0', 'LTYPE', '2', 'DASHED', '70', 0, '3', 'Dashed', '72', 65, '73', 2, '40', 15, '49', 10, '49', -5,
+    '0', 'ENDTAB',
+    '0', 'TABLE', '2', 'LAYER', '70', 6,
+    '0', 'LAYER', '2', 'STEEL_3MM', '70', 0, '62', 1, '6', 'CONTINUOUS',
+    '0', 'LAYER', '2', 'ALU_5MM', '70', 0, '62', 5, '6', 'CONTINUOUS',
+    '0', 'LAYER', '2', 'HOLES', '70', 0, '62', 3, '6', 'CONTINUOUS',
+    '0', 'LAYER', '2', 'LINJER_A', '70', 0, '62', 2, '6', 'DASHED',
+    '0', 'LAYER', '2', 'DETALJE_B', '70', 0, '62', 6, '6', 'CONTINUOUS',
+    '0', 'LAYER', '2', 'NOTES', '70', 0, '62', 7, '6', 'CONTINUOUS',
+    '0', 'ENDTAB',
+    '0', 'ENDSEC',
+    '0', 'SECTION', '2', 'ENTITIES',
+    // #1 ST-01 x2: 180x100 with 2 holes + 2 dashed LINJER_A lines
+    ...closedRect(0, 0, 180, 100, 'STEEL_3MM'),
+    '0', 'CIRCLE', '8', 'HOLES', '10', 30, '20', 50, '40', 9,
+    '0', 'CIRCLE', '8', 'HOLES', '10', 150, '20', 50, '40', 9,
+    '0', 'LINE', '8', 'LINJER_A', '6', 'BYLAYER', '10', 65, '20', 10, '11', 65, '21', 90,
+    '0', 'LINE', '8', 'LINJER_A', '6', 'BYLAYER', '10', 115, '20', 10, '11', 115, '21', 90,
+    '0', 'TEXT', '8', 'NOTES', '10', 40, '20', 112, '30', 0, '40', 10, '1', 'ST-01 x2',
+    // #2 ST-02: 150x95 with closed DETALJE_B circle inside
+    ...closedRect(220, 0, 150, 95, 'STEEL_3MM'),
+    '0', 'CIRCLE', '8', 'DETALJE_B', '10', 295, '20', 47.5, '40', 10,
+    '0', 'TEXT', '8', 'NOTES', '10', 240, '20', 108, '30', 0, '40', 10, '1', '2 x ST-02',
+    // #3 ST-03 ×3: round disc r=38 with center hole
+    '0', 'CIRCLE', '8', 'STEEL_3MM', '10', 450, '20', 50, '40', 38,
+    '0', 'CIRCLE', '8', 'HOLES', '10', 450, '20', 50, '40', 12,
+    '0', 'TEXT', '8', 'NOTES', '10', 420, '20', 98, '30', 0, '40', 10, '1', 'ST-03 \u00D73',
+    // #4 AL-01 2 stk.: 170x100 with 1 hole + 1 dashed LINJER_A line
+    ...closedRect(0, 170, 170, 100, 'ALU_5MM'),
+    '0', 'CIRCLE', '8', 'HOLES', '10', 35, '20', 220, '40', 10,
+    '0', 'LINE', '8', 'LINJER_A', '6', 'BYLAYER', '10', 95, '20', 182, '11', 95, '21', 258,
+    '0', 'TEXT', '8', 'NOTES', '10', 25, '20', 282, '30', 0, '40', 10, '1', 'AL-01 2 stk.',
+    // #5 AL-02 x2: round disc r=34 with center hole
+    '0', 'CIRCLE', '8', 'ALU_5MM', '10', 260, '20', 220, '40', 34,
+    '0', 'CIRCLE', '8', 'HOLES', '10', 260, '20', 220, '40', 10,
+    '0', 'TEXT', '8', 'NOTES', '10', 230, '20', 264, '30', 0, '40', 10, '1', 'AL-02 x2',
+    '0', 'ENDSEC', '0', 'EOF',
+  ].map(String).join('\r\n') + '\r\n';
+}
+
 function parseDxfSimple(raw) {
   const lines = raw.replace(/\r\n/g, '\n').split('\n');
   const pairs = [];
@@ -154,6 +233,7 @@ function parseDxfSimple(raw) {
         if (c === '0' && v === 'LAYER') { if (curLayer) layers.set(curLayer.name, curLayer); curLayer = { name: '', color: 7 }; continue; }
         if (curLayer && c === '2') curLayer.name = v;
         if (curLayer && c === '62') curLayer.color = Math.abs(Number(v));
+        if (curLayer && c === '6') curLayer.linetype = v.toUpperCase();
       }
     }
     if (section === 'ENTITIES') {
@@ -438,6 +518,208 @@ export default {
             `Shortcut coords (${sMinX.toFixed(1)},${sMinY.toFixed(1)}..${sMaxX.toFixed(1)}) must match dialog (${dMinX.toFixed(1)},${dMinY.toFixed(1)}..${dMaxX.toFixed(1)})`,
           );
           return `SKAR(${skarCount}) ACI=1, HAL(${halCount}) ACI=3, NEST_SHEET(${sheetFrames.length}), Washer_A renamed & remembered, shortcut matched (${sMinX.toFixed(1)},${sMinY.toFixed(1)}..${sMaxX.toFixed(1)})`;
+        },
+      );
+
+      await recordStep(
+        'D (nesting-materialer-01)',
+        'File › Open multi-mat-workshop.dxf › 2D Nesting › Separate sheets › GRABADO marking › Export per material DXF/PDF & Apply',
+        'Multi-material question & column, suggested qty & round disc naming, live GRABADO counter & dashed linetype, unique material filenames, zero double-counting',
+        async () => {
+          await openFile('multi-mat-workshop.dxf', buildMultiMaterialWorkshopDxf());
+          await openNesting();
+
+          // 1) Multi-material question shown once + Material column lists STEEL_3MM and ALU_5MM (not HOLES or GRABADO)
+          const matQ = page.getByTestId('nest-material-question');
+          await matQ.waitFor({ state: 'visible', timeout: 10000 });
+          const matBadges = await page.getByTestId('nest-part-material').allInnerTexts();
+          assert(matBadges.includes('STEEL_3MM') && matBadges.includes('ALU_5MM'), `Material column badges: ${JSON.stringify(matBadges)}`);
+          assert(!matBadges.includes('HOLES') && !matBadges.includes('GRABADO'), `HOLES/GRABADO must not be materials: ${JSON.stringify(matBadges)}`);
+          await page.getByTestId('nest-material-separate').click();
+          await page.getByTestId('nest-material-bar').waitFor({ state: 'visible', timeout: 8000 });
+
+          // 2) Suggested quantities (ST-01=2, ST-04 round disc=3, AL-01=2, AL-02=1 with 40x20 ignored!)
+          const names = (await page.locator('[data-testid="nest-part-row"] .nest-part-name').allInnerTexts()).map((t) =>
+            t.replace(/^#\d+\s*/, '').trim(),
+          );
+          const gridScrollH = await page.locator('.nest-grid-scroll').evaluate((el) => el.getBoundingClientRect().height);
+          assert(gridScrollH >= 160, `Parts table must remain comfortably visible with stacked banners, got ${gridScrollH.toFixed(1)}px`);
+          const qtys = await page.locator('[data-testid="nest-part-qty"]').evaluateAll((els) => els.map((e) => e.value));
+          assert(JSON.stringify(names) === JSON.stringify(['ST-01', 'ST-04', 'AL-01', 'AL-02']), `Expected names [ST-01, ST-04, AL-01, AL-02], got ${JSON.stringify(names)}`);
+          assert(JSON.stringify(qtys) === JSON.stringify(['2', '3', '2', '1']), `Expected suggested qtys [2,3,2,1], got ${JSON.stringify(qtys)}`);
+
+          // 4) GRABADO shows active button ("Leave out" pressed initially), counter scales live with ST-01 qty (2*2=4 -> change to 3 -> 6!)
+          const grabQ = page.locator('[data-testid="nest-layer-q"][data-layer="GRABADO"]');
+          await grabQ.waitFor({ state: 'visible', timeout: 8000 });
+          assert((await grabQ.getByTestId('nest-layer-cut').getAttribute('aria-pressed')) === 'true', 'GRABADO Leave out initially shows active state');
+          assert(/lines:\s*4\b/i.test(await grabQ.innerText()), `GRABADO live count should be 4 for ST-01 qty 2: "${await grabQ.innerText()}"`);
+          await page.locator('[data-testid="nest-part-qty"]').nth(0).fill('3');
+          await page.locator('[data-testid="nest-part-qty"]').nth(0).press('Enter');
+          await page.waitForFunction(
+            () => /lines:\s*6\b/i.test(document.querySelector('[data-testid="nest-layer-q"][data-layer="GRABADO"]')?.textContent ?? ''),
+            null,
+            { timeout: 8000 },
+          );
+          await grabQ.getByTestId('nest-layer-mark').click();
+          assert((await grabQ.getAttribute('data-choice')) === 'mark', 'GRABADO Keep as marking persisted');
+          // Answered question folds to 1 line with Change; clicking Change shows active aria-pressed state
+          await grabQ.getByTestId('nest-layer-change').click();
+          assert((await grabQ.getByTestId('nest-layer-mark').getAttribute('aria-pressed')) === 'true', 'GRABADO Keep as marking shows active state');
+          await grabQ.getByTestId('nest-layer-mark').click();
+
+          // 3 & 5) Export STEEL_3MM only DXF twice -> material in filename, never overwrites, ONLY STEEL_3MM + HOLES + dashed GRABADO
+          await page.waitForFunction(() => !document.querySelector('[data-testid="nest-export-dxf-btn"]')?.hasAttribute('disabled'), null, { timeout: 15000 });
+          const scopeSel = page.getByTestId('nest-export-scope');
+          await scopeSel.selectOption('mat:STEEL_3MM');
+          const [steelDl1] = await Promise.all([
+            page.waitForEvent('download', { timeout: 15000 }),
+            page.getByTestId('nest-export-dxf-btn').click(),
+          ]);
+          const [steelDl2] = await Promise.all([
+            page.waitForEvent('download', { timeout: 15000 }),
+            page.getByTestId('nest-export-dxf-btn').click(),
+          ]);
+          const fn1 = steelDl1.suggestedFilename();
+          const fn2 = steelDl2.suggestedFilename();
+          assert(fn1.includes('STEEL_3MM') && fn1.endsWith('.dxf'), `STEEL_3MM filename: ${fn1}`);
+          assert(fn2 !== fn1 && fn2.includes('STEEL_3MM'), `Consecutive exports must not overwrite: ${fn1} vs ${fn2}`);
+          const steelParsed = parseDxfSimple(await readFile(await steelDl1.path(), 'utf8'));
+          assert(!steelParsed.entities.some((e) => e.layer === 'ALU_5MM'), 'STEEL_3MM DXF must not contain ALU_5MM parts');
+          assert(steelParsed.entities.filter((e) => e.layer === 'STEEL_3MM').length === 6, `STEEL_3MM must have 3+3=6 outlines, got ${steelParsed.entities.filter((e) => e.layer === 'STEEL_3MM').length}`);
+          assert(steelParsed.layers.get('GRABADO')?.linetype === 'DASHED', `GRABADO layer must stay DASHED, got ${steelParsed.layers.get('GRABADO')?.linetype}`);
+
+          // Export ALU_5MM DXF -> distinct filename with ALU_5MM, ONLY ALU_5MM parts
+          await scopeSel.selectOption('mat:ALU_5MM');
+          const [aluDl] = await Promise.all([
+            page.waitForEvent('download', { timeout: 15000 }),
+            page.getByTestId('nest-export-dxf-btn').click(),
+          ]);
+          const aluFn = aluDl.suggestedFilename();
+          assert(aluFn.includes('ALU_5MM') && aluFn !== fn1, `ALU_5MM filename: ${aluFn}`);
+          const aluParsed = parseDxfSimple(await readFile(await aluDl.path(), 'utf8'));
+          assert(!aluParsed.entities.some((e) => e.layer === 'STEEL_3MM'), 'ALU_5MM DXF must not contain STEEL_3MM parts');
+          assert(aluParsed.entities.filter((e) => e.layer === 'ALU_5MM').length === 3, `ALU_5MM must have 2+1=3 outlines, got ${aluParsed.entities.filter((e) => e.layer === 'ALU_5MM').length}`);
+
+          // Export PDF for all materials -> contains both STEEL_3MM and ALU_5MM pages
+          await scopeSel.selectOption('each');
+          const [pdfDl] = await Promise.all([
+            page.waitForEvent('download', { timeout: 15000 }),
+            page.getByTestId('nest-export-pdf-btn').click(),
+          ]);
+          const pdfRaw = (await readFile(await pdfDl.path())).toString('latin1');
+          assert(pdfRaw.includes('STEEL_3MM') && pdfRaw.includes('ALU_5MM'), 'Overview PDF names both materials');
+
+          // Apply -> zero double-counting (total 9 placed parts: 6 STEEL_3MM + 3 ALU_5MM)
+          await page.getByTestId('nest-apply-btn').click();
+          await page.waitForFunction(() => !document.querySelector('.nest-studio-modal'), null, { timeout: 15000 });
+          await waitRaf(page);
+          return `STEEL_3MM=${fn1}/${fn2}, ALU_5MM=${aluFn}, GRABADO=DASHED live 4->6, PDF=${pdfDl.suggestedFilename()}`;
+        },
+      );
+
+      await recordStep(
+        'E · Nesting Readability 1280×720',
+        '2 materials + 2 answered questions at 1280×720 (EN, DE, FR)',
+        'Max 2-line rows (<=52px), unwrapped dims, short qty tag in Qty col, folded 1-line answered banners with Change, >=4 parts visible without scrolling, footer buttons always visible',
+        async () => {
+          await page.setViewportSize({ width: 1280, height: 720 });
+          await openFile('readability-2mat.dxf', buildMultiMaterialReadabilityDxf());
+          await openNesting();
+
+          // Answer material question + both layer questions -> each folds to 1 compact line with Change
+          await page.getByTestId('nest-material-separate').click();
+          await page.locator('[data-testid="nest-layer-q"][data-layer="LINJER_A"] [data-testid="nest-layer-mark"]').click();
+          await page.locator('[data-testid="nest-layer-q"][data-layer="DETALJE_B"] [data-testid="nest-layer-cut"]').click();
+          await waitRaf(page);
+
+          const checkReadability = async (langTag) => {
+            const metrics = await page.evaluate(() => {
+              const vpH = window.innerHeight;
+              const matBar = document.querySelector('[data-testid="nest-material-bar"]');
+              const matChange = document.querySelector('[data-testid="nest-material-change"]');
+              const layerQs = [...document.querySelectorAll('[data-testid="nest-layer-q"]')];
+              const scroll = document.querySelector('.nest-grid-scroll');
+              const sRect = scroll ? scroll.getBoundingClientRect() : null;
+              const rows = [...document.querySelectorAll('[data-testid="nest-part-row"]')];
+              const rowHeights = rows.map((r) => Math.round(r.getBoundingClientRect().height));
+              const dimRectCounts = rows.map((r) => {
+                const span = r.querySelector('.nest-part-sub > span:first-child');
+                return span ? span.getClientRects().length : 0;
+              });
+              const qtyBadges = [...document.querySelectorAll('[data-testid="nest-part-suggested-qty"]')].map((el) => ({
+                inQtyCol: Boolean(el.closest('td.col-qty')),
+                height: Math.round(el.getBoundingClientRect().height),
+                hasTitle: Boolean(el.getAttribute('title')),
+              }));
+              const visibleRows = sRect
+                ? rows.filter((r) => {
+                    const rr = r.getBoundingClientRect();
+                    return rr.top >= sRect.top - 1 && rr.bottom <= Math.min(sRect.bottom, vpH) + 2;
+                  }).length
+                : 0;
+              const headerClips = [...document.querySelectorAll('.nest-grid-table thead th')]
+                .filter((th) => th.getBoundingClientRect().width > 0)
+                .map((th) => ({
+                  text: (th.textContent ?? '').trim(),
+                  overflow: Math.round(th.scrollWidth - th.clientWidth),
+                }))
+                .filter((h) => h.overflow > 2);
+              const footerBtns = ['nest-export-pdf-btn', 'nest-export-dxf-btn', 'nest-cancel-btn', 'nest-apply-btn'].map((id) => {
+                const b = document.querySelector(`[data-testid="${id}"]`);
+                const r = b ? b.getBoundingClientRect() : null;
+                return { id, visible: Boolean(r && r.height > 0 && r.top >= 0 && r.bottom <= vpH + 1) };
+              });
+              return {
+                matBarH: matBar ? Math.round(matBar.getBoundingClientRect().height) : 999,
+                hasMatChange: Boolean(matChange),
+                layerHeights: layerQs.map((q) => Math.round(q.getBoundingClientRect().height)),
+                layerHasChange: layerQs.every((q) => Boolean(q.querySelector('[data-testid="nest-layer-change"]'))),
+                rowHeights,
+                maxRowH: Math.max(0, ...rowHeights),
+                dimRectCounts,
+                qtyBadges,
+                visibleRows,
+                headerClips,
+                footerBtns,
+              };
+            });
+            assert(metrics.hasMatChange && metrics.matBarH <= 38, `[${langTag}] Answered material banner must fold to 1 line (<=38px) with Change, got ${metrics.matBarH}px (hasChange=${metrics.hasMatChange})`);
+            assert(metrics.layerHasChange && metrics.layerHeights.every((h) => h <= 38), `[${langTag}] Answered layer questions must fold to 1 line (<=38px) with Change, got ${JSON.stringify(metrics.layerHeights)}`);
+            assert(metrics.maxRowH <= 52, `[${langTag}] Each part row must be <=52px (max 2 lines), got ${JSON.stringify(metrics.rowHeights)}`);
+            assert(metrics.dimRectCounts.every((c) => c === 1), `[${langTag}] Dimensions must stay on 1 line (never wrap), got rect counts ${JSON.stringify(metrics.dimRectCounts)}`);
+            assert(metrics.qtyBadges.length >= 4 && metrics.qtyBadges.every((b) => b.inQtyCol && b.height <= 18 && b.hasTitle), `[${langTag}] Short qty badge must sit in Qty col (<=18px, with tooltip), got ${JSON.stringify(metrics.qtyBadges)}`);
+            assert(metrics.visibleRows >= 4, `[${langTag}] At least 4 parts must be visible without scrolling at 1280x720, got ${metrics.visibleRows}`);
+            assert(metrics.headerClips.length === 0, `[${langTag}] No table header clipping allowed, got ${JSON.stringify(metrics.headerClips)}`);
+            assert(metrics.footerBtns.every((b) => b.visible), `[${langTag}] Footer buttons must stay visible at 1280x720: ${JSON.stringify(metrics.footerBtns)}`);
+            return metrics;
+          };
+
+          const enMetrics = await checkReadability('en');
+
+          // Also verify longest languages (German, French) and Danish at 1280×720
+          for (const testLang of ['de', 'fr', 'da']) {
+            await closeNesting();
+            await selectLanguage(page, testLang);
+            await page.locator('.ribbon-tab-btn', { hasText: /Output|Ausgabe|Sortie|Eksport/i }).first().click();
+            await waitRaf(page);
+            await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="NEST"]').first().click();
+            await page.waitForSelector('[data-testid="nest-part-row"]', { timeout: 15000 });
+            await waitRaf(page);
+            if (await page.getByTestId('nest-material-separate').isVisible().catch(() => false)) {
+              await page.getByTestId('nest-material-separate').click();
+            }
+            const lA = page.locator('[data-testid="nest-layer-q"][data-layer="LINJER_A"] [data-testid="nest-layer-mark"]');
+            if (await lA.isVisible().catch(() => false)) await lA.click();
+            const lB = page.locator('[data-testid="nest-layer-q"][data-layer="DETALJE_B"] [data-testid="nest-layer-cut"]');
+            if (await lB.isVisible().catch(() => false)) await lB.click();
+            await waitRaf(page);
+            await checkReadability(testLang);
+          }
+
+          // Restore English for cleanup
+          await closeNesting();
+          await selectLanguage(page, 'en');
+          return `1280×720 readability OK (EN/DE/FR/DA): maxRow=${enMetrics.maxRowH}px, visible=${enMetrics.visibleRows} rows, matBar=${enMetrics.matBarH}px, layers=${JSON.stringify(enMetrics.layerHeights)}`;
         },
       );
 

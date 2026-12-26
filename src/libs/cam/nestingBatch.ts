@@ -218,6 +218,7 @@ export function prepareAppliedNestEntitiesAndLayers(
           locked: false,
           frozen: false,
           linetype: srcMeta?.linetype ?? 'CONTINUOUS',
+          ...(srcMeta?.linetypeName ? { linetypeName: srcMeta.linetypeName } : {}),
           lineweight: srcMeta?.lineweight ?? 0.25,
           printable: true,
         };
@@ -408,6 +409,7 @@ export function buildCompositeNestDocument(
             locked: false,
             frozen: true,
             linetype: srcLayer?.linetype ?? 'CONTINUOUS',
+            ...(srcLayer?.linetypeName ? { linetypeName: srcLayer.linetypeName } : {}),
             lineweight: srcLayer?.lineweight ?? 0.25,
             printable: false,
           };
@@ -427,6 +429,7 @@ export function buildCompositeNestDocument(
             locked: false,
             frozen: false,
             linetype: srcLayer?.linetype ?? 'CONTINUOUS',
+            ...(srcLayer?.linetypeName ? { linetypeName: srcLayer.linetypeName } : {}),
             lineweight: srcLayer?.lineweight ?? 0.25,
             printable: srcLayer?.printable ?? false,
           };
@@ -442,6 +445,7 @@ export function buildCompositeNestDocument(
               locked: false,
               frozen: false,
               linetype: srcLayer?.linetype ?? 'CONTINUOUS',
+              ...(srcLayer?.linetypeName ? { linetypeName: srcLayer.linetypeName } : {}),
               lineweight: srcLayer?.lineweight ?? 0.25,
               printable: true,
             };
@@ -464,6 +468,7 @@ export function buildCompositeNestDocument(
           locked: false,
           frozen: false,
           linetype: srcLayer?.linetype ?? 'CONTINUOUS',
+          ...(srcLayer?.linetypeName ? { linetypeName: srcLayer.linetypeName } : {}),
           lineweight: srcLayer?.lineweight ?? 0.25,
           printable: srcPrintable,
         };
@@ -486,6 +491,7 @@ export function buildCompositeNestDocument(
           locked: false,
           frozen: false,
           linetype: srcLayer?.linetype ?? 'CONTINUOUS',
+          ...(srcLayer?.linetypeName ? { linetypeName: srcLayer.linetypeName } : {}),
           lineweight: srcLayer?.lineweight ?? 0.25,
           printable: true,
         };

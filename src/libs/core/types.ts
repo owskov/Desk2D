@@ -424,6 +424,8 @@ export interface NestCopyTag {
   sheet?: number;
   /** Part only: human-readable part name (marking text, block name, or label) for sheet summaries and PDFs. */
   partName?: string;
+  /** Optional material/layer group name when nested per material (nesting-materialer-01). */
+  material?: string;
   /**
    * Part only: that sheet's lower-left corner and size in the drawing when it was nested, so CNC / CAM Studio can zero
    * each sheet's file at its corner also without a sheet frame (remnants, frames switched off).
