@@ -65,7 +65,7 @@ function jobDoc(): CadDocument {
 }
 
 /** Runs NEST with the quantities read from text and applies it (packed copies added next to the drawing). */
-function nestAndApply(doc: CadDocument, ids: readonly string[]): { doc: CadDocument; copies: CadEntity[] } {
+function nestAndApply(doc: CadDocument, ids: readonly string[], drawSheetFrames = true): { doc: CadDocument; copies: CadEntity[] } {
   const ext = extractNestableParts(doc, ids, EXTRACT);
   const quantities = Object.fromEntries(ext.parts.map((p) => [p.id, startQty(p)]));
   const res = nestParts2D(doc, ids, {
@@ -76,6 +76,7 @@ function nestAndApply(doc: CadDocument, ids: readonly string[]): { doc: CadDocum
     attachMarkings: true,
     quantities,
     quality: 'fast',
+    drawSheetFrames,
   });
   return { doc: { ...doc, entities: [...doc.entities, ...res.addedEntities] }, copies: res.addedEntities };
 }
@@ -248,5 +249,27 @@ describe('Reopening 2D Nesting on laid-out parts (nest-genaabn-antal-01)', () =>
     const secondIds = packedIds(second.copies);
     const again = nestAgainRequest(second.doc, secondIds, 8);
     expect(again?.quantities.reduce((s, q) => s + q.count, 0)).toBe(10);
+  });
+
+  it('two identical parts the user drew and marked x2 stay 4: too few is as wrong as too many', () => {
+    const doc = createBlankDocument('qty_twins', 'mm');
+    doc.layers.push({ name: 'ENGRAVE', color: '#22c55e', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true });
+    addRect(doc, 0, 0, 200, 150);
+    addText(doc, 20, 60, 'LUG x2', 'ENGRAVE');
+    addRect(doc, 300, 0, 200, 150);
+    addText(doc, 320, 60, 'LUG x2', 'ENGRAVE');
+    const ext = extractNestableParts(doc, doc.entities.map((e) => e.id), EXTRACT);
+    expect(ext.parts.map((p) => p.suggestedQty)).toEqual([2, 2]);
+    expect(total(ext.parts)).toBe(4);
+  });
+
+  it('without nest tags and without a Desk2D sheet frame the text quantity stays, shown as from text', () => {
+    const base = jobDoc();
+    const { doc } = nestAndApply(base, base.entities.map((e) => e.id), false);
+    const back = parseDxf(writeDxf(doc));
+    const ext = extractNestableParts(back, back.entities.slice(base.entities.length).map((e) => e.id), EXTRACT);
+    expect(ext.parts).toHaveLength(10);
+    // Cannot be told from parts the user drew: each row keeps its suggestion from the text, visible in the window.
+    expect(ext.parts.every((p) => p.suggestedQty !== undefined && p.suggestedQtySource)).toBe(true);
   });
 });

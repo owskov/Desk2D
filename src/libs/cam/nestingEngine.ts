@@ -5422,10 +5422,23 @@ function extractPartsOnce(
   }
 
   // A file saved without the nest tags (another program, an older DXF / DWG): exactly N identical parts that all carry
-  // the same "xN" are the N copies a nest laid out, not N × N parts (nest-genaabn-antal-01). Each counts once.
+  // the same "xN" and all lie on a Desk2D sheet (its dashed frame on DEFPOINTS, kept by DXF and DWG) are the N copies
+  // a nest laid out, not N × N parts (nest-genaabn-antal-01). Each counts once. Two identical parts the user drew
+  // and marked "x2" lie on no sheet frame and keep 2 each: too few parts is as wrong as too many.
+  const sheetFrames: Array<{ minX: number; minY: number; maxX: number; maxY: number }> = [];
+  for (const ent of doc.entities) {
+    if (ent.type !== 'polyline' || !ent.closed || ent.vertices.length !== 4) continue;
+    if (nestLayerName(ent.layer).toUpperCase() !== 'DEFPOINTS' || String(ent.linetype ?? '').toUpperCase() !== 'DASHED') continue;
+    if (ent.vertices.some((v) => v.bulge)) continue;
+    sheetFrames.push(bboxFromPoints(ent.vertices));
+  }
+  const onSheet = (part: ExtractedNestPart): boolean => {
+    const b = bboxFromPoints(part.outerPolygon);
+    return sheetFrames.some((f) => b.minX >= f.minX && b.maxX <= f.maxX && b.minY >= f.minY && b.maxY <= f.maxY);
+  };
   const sameText = new Map<string, ExtractedNestPart[]>();
-  for (const part of parts) {
-    if (!part.suggestedQty || part.suggestedQty < 2) continue;
+  for (const part of sheetFrames.length > 0 ? parts : []) {
+    if (!part.suggestedQty || part.suggestedQty < 2 || !onSheet(part)) continue;
     const key = [part.suggestedQtySource, part.partName ?? '', part.holes.length, part.grossArea.toPrecision(6), part.netArea.toPrecision(6)].join('|');
     const list = sameText.get(key);
     if (list) list.push(part);
