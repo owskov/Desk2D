@@ -87,6 +87,7 @@ import {
   exchangeLinetypePattern,
   exchangeLtscale,
   extraLinetypeNames,
+  linetypeDefinitionOf,
   makeArrowTriangle,
   mtextLineBaselines,
   PAPER_SIZES_MM,
@@ -3489,9 +3490,11 @@ function* buildDxfSteps(
     b.pair(5, ltHandle);
     b.pair(100, 'AcDbSymbolTableRecord');
     b.pair(100, 'AcDbLinetypeTableRecord');
-    b.pair(2, lt);
+    // linjetyper-bevares-01: the file's spelling and description of its own linetypes.
+    const def = linetypeDefinitionOf(doc.settings, lt);
+    b.pair(2, def?.name ?? lt);
     b.pair(70, 0);
-    b.pair(3, lt);
+    b.pair(3, def?.description ?? lt);
     b.pair(72, 65);
     b.pair(73, elements.length);
     b.pair(40, elements.reduce((acc, v) => acc + Math.abs(v), 0));

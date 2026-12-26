@@ -74,6 +74,7 @@ import {
   exchangeLinetypeName,
   exchangeLinetypePattern,
   extraLinetypeNames,
+  linetypeDefinitionOf,
   exchangeLtscale,
   PAPER_SIZES_MM,
   insertAttributeSlots,
@@ -480,6 +481,8 @@ const LWEIGHT_MM: readonly number[] = [
   0.0, 0.05, 0.09, 0.13, 0.15, 0.18, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.53, 0.6, 0.7, 0.8, 0.9, 1.0, 1.06, 1.2, 1.4,
   1.58, 2.0, 2.11,
 ];
+/** DWG keeps a file's simple linetypes; one with text or shapes is written as before (linjetyper-bevares-01). */
+const DWG_LINETYPES = { complex: false } as const;
 const LW_BYLAYER = 29;
 const LW_BYBLOCK = 30;
 const LW_DEFAULT = 31;
@@ -1154,10 +1157,12 @@ class R2000Builder {
     this.ltypeByKey.set('BYBLOCK', this.H_LT_BYBLOCK);
     this.ltypeByKey.set('BYLAYER', this.H_LT_BYLAYER);
     // linjetype-skala-03: built-in linetypes with the drawing's own lengths, then the file's other dashed linetypes.
-    for (const name of [...Object.keys(LINETYPE_DASHES), ...extraLinetypeNames(doc.settings)]) {
+    // linjetyper-bevares-01: with the file's spelling and description; one with text or shapes DWG does not keep.
+    for (const name of [...Object.keys(LINETYPE_DASHES), ...extraLinetypeNames(doc.settings, DWG_LINETYPES)]) {
       if (name === 'CONTINUOUS') continue;
       const h = this.alloc();
-      this.ltypes.push({ handle: h, name, desc: name, dashes: exchangeLinetypePattern(doc.settings, name) });
+      const def = linetypeDefinitionOf(doc.settings, name);
+      this.ltypes.push({ handle: h, name: def?.name ?? name, desc: def?.description ?? name, dashes: exchangeLinetypePattern(doc.settings, name) });
       this.ltypeByKey.set(name.toUpperCase(), h);
     }
 
@@ -1567,7 +1572,7 @@ class R2000Builder {
     if (lt === 'BYBLOCK') ltFlag = 1;
     else if (lt !== 'BYLAYER') {
       ltFlag = 3;
-      ltype = this.ltypeByKey.get(exchangeLinetypeName(this.doc.settings, lt, e.linetypeName)) ?? this.ltypeByKey.get(lt) ?? this.H_LT_CONTINUOUS;
+      ltype = this.ltypeByKey.get(exchangeLinetypeName(this.doc.settings, lt, e.linetypeName, DWG_LINETYPES)) ?? this.ltypeByKey.get(lt) ?? this.H_LT_CONTINUOUS;
     }
     return {
       layer,
@@ -2495,7 +2500,7 @@ class R2000Builder {
       this.tableHandles(w, sizePos, this.H_LAYER_CONTROL);
       w.H(5, this.H_PLACEHOLDER); // plot style
       const layerLt = String(layer.linetype || 'CONTINUOUS').toUpperCase();
-      w.H(5, this.ltypeByKey.get(exchangeLinetypeName(this.doc.settings, layerLt, layer.linetypeName)) ?? this.ltypeByKey.get(layerLt) ?? this.H_LT_CONTINUOUS);
+      w.H(5, this.ltypeByKey.get(exchangeLinetypeName(this.doc.settings, layerLt, layer.linetypeName, DWG_LINETYPES)) ?? this.ltypeByKey.get(layerLt) ?? this.H_LT_CONTINUOUS);
       this.finish(handle, w);
     }
 

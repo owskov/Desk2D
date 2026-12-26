@@ -7500,6 +7500,9 @@ function handleCommandPointInner(
       updated.colorAci = src.colorAci;
       updated.colorTrueColor = src.colorTrueColor;
       updated.linetype = src.linetype;
+      // The file's own linetype (linjetyper-bevares-01) comes along, or the destination's old one goes.
+      if (src.linetypeName !== undefined) updated.linetypeName = src.linetypeName;
+      else delete updated.linetypeName;
       updated.lineweight = src.lineweight;
       updated.ltscale = src.ltscale;
       return {

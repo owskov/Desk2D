@@ -75,6 +75,7 @@ import {
   Layer,
   LayoutConfig,
   LinetypeName,
+  LinetypeDefinition,
   PaperViewport,
   attributeKey,
   TextEntity,
@@ -82,7 +83,8 @@ import {
   translateEntity,
   ucsFromFileAxes,
 } from '@core/index';
-import { cleanLinetypePattern } from '@core/linetypePatterns';
+import { cleanLinetypePattern, fileLinetypeNameOf } from '@core/linetypePatterns';
+import { settleFileLinetypes } from '@core/fileLinetypes';
 import { DESK2D_COLOR_APPID, DESK2D_DWG_APPID, XREF_LAYER_SEPARATOR } from './r2000Writer';
 import { parseXrefFileMeta, restoreXrefsFromBlocks, type XrefFileMeta } from '@core/xrefExchange';
 import { parseArrayXdata, restoreArraysFromFile, type ArrayFileTag } from '@core/arrayExchange';
@@ -159,11 +161,7 @@ function mapLinetype(raw?: string, onLayer = false): LinetypeName {
 const mapDwgLinetype = (raw?: string): LinetypeName => mapDxfLinetype(raw?.trim());
 
 /** The file's own linetype name beside the built-in one (linjetype-skala-03), when they differ. */
-function dwgLinetypeName(raw: string | undefined, mapped: LinetypeName): { linetypeName?: string } {
-  if (!raw || mapped === 'BYLAYER' || (mapped as string) === 'BYBLOCK' || mapped === 'CONTINUOUS') return {};
-  const u = raw.trim().toUpperCase();
-  return u && u !== mapped ? { linetypeName: u } : {};
-}
+const dwgLinetypeName = fileLinetypeNameOf;
 
 /**
  * An object's linetype name from its DWG linetype flags (R2000 and later: 0 ByLayer, 1 ByBlock, 2 Continuous,
@@ -230,6 +228,28 @@ function dwgLinetypePatterns(db: DwgDatabase): Record<string, number[]> | undefi
     if (!name || !Array.isArray(t.pattern)) continue;
     const p = cleanLinetypePattern(t.pattern.map((e) => Number(e?.elementLength)));
     if (p) (out ??= {})[name] = p;
+  }
+  return out;
+}
+
+/**
+ * linjetyper-bevares-01: the spelling and description of the file's linetypes, and which have text or shapes. Those
+ * are not kept: the reader does not give the text style they point to, so a save writes them as before.
+ */
+function dwgLinetypeDefinitions(db: DwgDatabase): Record<string, LinetypeDefinition> | undefined {
+  let out: Record<string, LinetypeDefinition> | undefined;
+  for (const t of (db.tables?.LTYPE?.entries ?? []) as Array<{ name?: unknown; description?: unknown; pattern?: Array<{ elementTypeFlag?: unknown }> }>) {
+    const spelled = typeof t.name === 'string' ? t.name.trim() : '';
+    const key = spelled.toUpperCase();
+    if (!key || key === 'BYLAYER' || key === 'BYBLOCK') continue;
+    const description = typeof t.description === 'string' ? t.description : '';
+    const complex = Array.isArray(t.pattern) && t.pattern.some((e) => (Number(e?.elementTypeFlag) & 6) !== 0);
+    const def: LinetypeDefinition = {
+      ...(spelled !== key ? { name: spelled } : {}),
+      ...(description ? { description } : {}),
+      ...(complex ? { complex: {} } : {}),
+    };
+    if (Object.keys(def).length > 0) (out ??= {})[key] = def;
   }
   return out;
 }
@@ -2550,6 +2570,7 @@ function convertDwgDatabase(
     // Patterns of a DWG are drawing units (linetypeScale.ts); PSLTSCALE 0 sizes viewport linetypes like model space.
     linetypeUnits: 'drawing',
     ...((linetypePatterns) => (linetypePatterns ? { linetypePatterns } : {}))(dwgLinetypePatterns(db)),
+    ...((linetypeDefinitions) => (linetypeDefinitions ? { linetypeDefinitions } : {}))(dwgLinetypeDefinitions(db)),
     ...(hdr?.PSLTSCALE === 0 || hdr?.PSLTSCALE === false ? { psltscale: false } : {}),
   };
   // tekst-i-drejet-ucs-01: the file's current UCS (origin and X axis), so a rotated or moved UCS survives a save.
@@ -3216,6 +3237,7 @@ function convertDwgDatabase(
     ]);
   }
   doc.layers = withoutUnusedStarterLayers(doc, sourceLayers);
+  settleFileLinetypes(doc, dwgReplaced);
   // maal-paa-valgt-lag-01: the file's current layer (CLAYER), as for DXF, so new objects go where the drawing left off.
   const clayer = typeof hdr?.CLAYER === 'string' ? decodeDxfSymbolName(hdr.CLAYER.trim()) : '';
   const currentHit = clayer ? doc.layers.find((l) => l.name.toLowerCase() === clayer.toLowerCase()) : undefined;

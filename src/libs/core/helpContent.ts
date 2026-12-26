@@ -354,6 +354,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Open the Layer Properties Manager (LA or Layers button) to create layers, set the active layer, and assign default color, linetype, lineweight, and plot visibility.',
       'Use the layer toggles to turn layers On/Off (☀), Freeze/Thaw (❄), Lock/Unlock (🔒), or Isolate a single layer (◎ / LAYISO). Restore isolated layers with LAYUNISO or All On.',
       'Keep entity color, linetype, and lineweight set to BYLAYER so changing a layer updates all objects on it consistently.',
+      "A DXF or DWG you open keeps its own linetypes: each is drawn with the file's own pattern, also when Desk2D does not know its name, and saving writes it back under its own name. Choose another linetype in Properties or Layers, and your choice is saved instead.",
       'Toggle LWT on the Status Bar to preview real millimeter lineweights on screen.',
       'Run PURGE to remove unused layers, blocks, and styles from heavy imported drawings.',
       'Insert › Rename (RENAME) gives a block, layer, text style or dimension style a new name, and everything that uses it follows in one Undo step. Names keep the letters you type: Walls stays Walls, and Walls and WALLS count as the same name.',

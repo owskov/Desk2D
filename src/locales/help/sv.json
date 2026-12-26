@@ -419,6 +419,7 @@
         "Öppna Lagerhanteraren (LA eller knappen Lager) för att skapa lager, ange aktivt lager och tilldela standardfärg, linjetyp, linjetjocklek och plottsynlighet.",
         "Använd lagerreglagen för att slå lager På/Av (☀), Frysa/Tina (❄), Låsa/Låsa upp (🔒) eller Isolera ett enskilt lager (◎ / LAYISO). Återställ isolerade lager med LAYUNISO eller Alla på.",
         "Låt objektens färg, linjetyp och linjetjocklek stå på BYLAYER så att ändringar på ett lager uppdaterar alla objekt på lagret konsekvent.",
+        "En DXF eller DWG som du öppnar behåller sina egna linjetyper: var och en ritas med filens eget mönster, även när Desk2D inte känner till namnet, och när du sparar skrivs den tillbaka under sitt eget namn. Väljer du en annan linjetyp i Egenskaper eller Lager är det ditt val som sparas.",
         "Slå på LWT i statusfältet för att förhandsgranska verkliga linjetjocklekar i millimeter på skärmen.",
         "Kör PURGE för att rensa oanvända lager, block och stilar ur tunga importerade ritningar.",
         "Infoga › Byt namn (RENAME) ger ett block, ett lager, en textstil eller en måttstil ett nytt namn, och allt som använder det följer med i ett ångra-steg. Namn behåller bokstäverna du skriver: Väggar förblir Väggar, och Väggar och VÄGGAR är samma namn.",

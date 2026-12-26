@@ -77,6 +77,7 @@ import {
   Layer,
   LayoutConfig,
   LinetypeName,
+  LinetypeDefinition,
   PAPER_SIZES_MM,
   PaperSizeName,
   PaperViewport,
@@ -91,9 +92,10 @@ import { noteGuessedSheetPaper, paperFromMediaName } from './sheetPaper';
 import { getTableRecord, putTableRecord, resolveTableNameCase } from '@core/tableNames';
 import { julianDateToMs } from '@core/compareOrder';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
+import { settleFileLinetypes } from '@core/fileLinetypes';
 import { applyFileObjects } from '@core/fileObjects';
 import { applyFileClipFilters, fileClipFilters, hasBlockClipReadNote, type FileSpatialFilter } from '@core/blockClip';
-import { cleanLinetypePattern, mapDxfLinetype } from '@core/linetypePatterns';
+import { cleanLinetypePattern, fileLinetypeNameOf, mapDxfLinetype } from '@core/linetypePatterns';
 import { applyFileDimensionAssociations, type FileDimAssoc, type FileDimAssocRef } from '@core/dimensionAssociation';
 import { fileDimLayer } from '@core/dimLayerFile';
 import { parseArrayXdata, restoreArraysFromFile, type ArrayFileTag } from '@core/arrayExchange';
@@ -1056,12 +1058,8 @@ function parseLinetype(raw?: string, replaced?: OpenReplacements, onLayer = fals
 /** The Desk2D linetype a DXF or DWG linetype name is read as (core `linetypePatterns.ts`, shared with the DWG reader). */
 export { mapDxfLinetype };
 
-/** The file's own linetype name to keep beside the built-in one (linjetype-skala-03), when they differ. */
-function linetypeNameOf(raw: string | undefined, mapped: LinetypeName): { linetypeName?: string } {
-  if (!raw || mapped === 'BYLAYER' || (mapped as string) === 'BYBLOCK' || mapped === 'CONTINUOUS') return {};
-  const u = raw.trim().toUpperCase();
-  return u && u !== mapped ? { linetypeName: u } : {};
-}
+/** The file's own linetype name to keep beside the built-in one (linjetype-skala-03, linjetyper-bevares-01). */
+const linetypeNameOf = fileLinetypeNameOf;
 
 function parseColor(aci?: number, trueColor?: number): EntityColor {
   if (trueColor !== undefined && trueColor >= 0) {
@@ -3632,6 +3630,7 @@ function* parseDxfCore(
   // grupper-lagtilstande-gem-01: dictionaries, GROUP and XRECORD objects and linetype handles, for groups and layer states.
   const ltypeHandleToName = new Map<string, string>();
   const ltypePatterns: Record<string, number[]> = {};
+  const ltypeDefinitions: Record<string, LinetypeDefinition> = {};
   const objectDicts = new Map<string, Array<[string, string]>>();
   const objectGroups = new Map<string, { description: string; unnamed: boolean; selectable: boolean; handles: string[] }>();
   const objectXrecords = new Map<string, DxfPair[]>();
@@ -4045,17 +4044,31 @@ function* parseDxfCore(
             k++;
             let handle = '';
             let name = '';
+            let description = '';
+            let complex = false;
             const elements: number[] = [];
             while (k < secPairs.length && secPairs[k].code !== 0) {
               const p = secPairs[k++];
               if (p.code === 5 && !handle) handle = normalizeObjectHandle(p.value);
               else if (p.code === 2) name = decodeDxfSymbolName(p.value);
+              else if (p.code === 3) description = p.value;
               else if (p.code === 49) elements.push(parseFloat(p.value));
+              else if (p.code === 74 && (parseInt(p.value, 10) & 6) !== 0) complex = true;
             }
             if (handle && name) ltypeHandleToName.set(handle, name);
             // linjetype-skala-03: the file's own pattern lengths (drawing units), kept by the upper-case name.
             const pattern = cleanLinetypePattern(elements);
-            if (name && pattern) ltypePatterns[name.trim().toUpperCase()] = pattern;
+            const key = name.trim().toUpperCase();
+            if (key && pattern) ltypePatterns[key] = pattern;
+            // linjetyper-bevares-01: its spelling and description, and whether it has text or shapes.
+            if (key && key !== 'BYLAYER' && key !== 'BYBLOCK') {
+              const def: LinetypeDefinition = {
+                ...(name.trim() !== key ? { name: name.trim() } : {}),
+                ...(description ? { description } : {}),
+                ...(complex ? { complex: {} } : {}),
+              };
+              if (Object.keys(def).length > 0) ltypeDefinitions[key] = def;
+            }
           } else if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'DIMSTYLE') {
             k++;
             const ds: DimStyle = createLegacyImportDimStyle(resolvedUnitsNow);
@@ -4482,6 +4495,7 @@ function* parseDxfCore(
     // Patterns of a DXF are drawing units (linetypeScale.ts).
     linetypeUnits: 'drawing',
     ...(Object.keys(ltypePatterns).length > 0 ? { linetypePatterns: ltypePatterns } : {}),
+    ...(Object.keys(ltypeDefinitions).length > 0 ? { linetypeDefinitions: ltypeDefinitions } : {}),
     ...(headerPsltscale === 0 ? { psltscale: false } : {}),
     ...(headerMsltscale === 1 && headerCannoscale !== undefined && Math.abs(headerCannoscale - 1) > 1e-9
       ? { linetypeModelScale: headerCannoscale }
@@ -4862,6 +4876,7 @@ function* parseDxfCore(
     doc.customProperties = headerCustomProperties;
   }
   doc.layers = withoutUnusedStarterLayers(doc, sourceLayerNames);
+  settleFileLinetypes(doc, replaced);
   // "Wall" and "WALL" are one name elsewhere: keep both records' properties (lag-navne-store-smaa-01).
   const caseNames = resolveTableNameCase(doc);
   if (caseNames.changes.length) replaced.names = [...caseNames.changes];

@@ -334,7 +334,8 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                   <select
                     value={layer.linetype}
                     onChange={(e) =>
-                      onUpdateLayer(layer.name, { linetype: e.target.value as Exclude<LinetypeName, 'BYLAYER'> })
+                      // The user's choice wins over the file's own linetype name (linjetyper-bevares-01).
+                      onUpdateLayer(layer.name, { linetype: e.target.value as Exclude<LinetypeName, 'BYLAYER'>, linetypeName: undefined })
                     }
                     title={tr("Layer Linetype")}
                   >

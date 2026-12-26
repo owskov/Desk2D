@@ -655,6 +655,7 @@ import {
   collectLinetypeKeys,
   PASTE_LINETYPE_NOTE,
   planPasteLinetypes,
+  withPastedLinetypes,
   XATTACH_LINETYPE_NOTE,
   type ClipboardLinetypes,
 } from '@core/linetypePatterns';
@@ -1235,6 +1236,7 @@ function restoreFixedEntityGeometry(prev: CadEntity, next: CadEntity): CadEntity
     layer: next.layer,
     color: next.color,
     linetype: next.linetype,
+    linetypeName: next.linetypeName,
     lineweight: next.lineweight,
     ltscale: next.ltscale,
     visible: next.visible,
@@ -7768,8 +7770,8 @@ export const App: React.FC = () => {
         const unitPlan = planPasteUnits(clipboardUnitsOf(refDoc.settings), liveDoc.settings, undefined, 'XATTACH');
         // linjetype-skala-03 / xbind-lagfarver-01: the attached drawing's linetype lengths, as far as this drawing's rule
         // allows; a linetype this drawing names another length keeps the Xref's own as `X$0$NAME`.
-        const { xref: xr, patterns: ltPatterns, note: ltNote } = createXrefWithLinetypes(liveDoc, refDoc, file.name, { x: 0, y: 0 }, unitPlan.factor);
-        const placeState = createXrefPlaceState(xr, file.name, ltPatterns);
+        const { xref: xr, patterns: ltPatterns, definitions: ltDefinitions, note: ltNote } = createXrefWithLinetypes(liveDoc, refDoc, file.name, { x: 0, y: 0 }, unitPlan.factor);
+        const placeState = createXrefPlaceState(xr, file.name, ltPatterns, ltDefinitions);
         setActiveCommand(placeState);
         // Move focus off the Ribbon/file picker so a plain Enter means "0,0" and never re-opens the picker.
         setTimeout(() => cliInputRef.current?.focus(), 0);
@@ -7969,7 +7971,7 @@ export const App: React.FC = () => {
         ...d,
         ...tables,
         blocks,
-        ...(ltPlan.patterns ? { settings: { ...d.settings, linetypePatterns: { ...ltPlan.patterns, ...d.settings.linetypePatterns } } } : {}),
+        ...(ltPlan.patterns || ltPlan.definitions ? { settings: withPastedLinetypes(d.settings, ltPlan) } : {}),
         entities: [...d.entities, ...pasted],
         ...(links?.constraints.length ? { constraints: [...(d.constraints ?? []), ...links.constraints] } : {}),
         ...(links?.wireNets.length ? { wireNets: [...(d.wireNets ?? []), ...links.wireNets] } : {}),

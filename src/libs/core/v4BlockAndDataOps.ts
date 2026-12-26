@@ -18,6 +18,7 @@ import {
 } from './types';
 import { scaleBaseUnitMeta, scaleDimLengths } from './pasteUnits';
 import { tableNameKey } from './tableNames';
+import { scaleLinetypeDefinition } from './linetypePatterns';
 import { scaleEntityForUnits } from './pasteUnits';
 import { estimateTextWidth, leaderTextOrigin, TEXT_ASCENT, TEXT_DESCENT } from './textMetrics';
 import { applyLayerSymbologyOverride } from './xrefLayers';
@@ -1252,6 +1253,11 @@ export function switchDocumentUnits(
         ...(rescaleGeometry && doc.settings.linetypeUnits === 'drawing' && doc.settings.linetypePatterns
           ? { linetypePatterns: Object.fromEntries(Object.entries(doc.settings.linetypePatterns)
               .map(([name, pattern]) => [name, pattern.map(scalePrecise)])) }
+          : {}),
+        // linjetyper-bevares-01: the lengths of a linetype with text or shapes too.
+        ...(rescaleGeometry && doc.settings.linetypeUnits === 'drawing' && doc.settings.linetypeDefinitions
+          ? { linetypeDefinitions: Object.fromEntries(Object.entries(doc.settings.linetypeDefinitions)
+              .map(([name, def]) => [name, scaleLinetypeDefinition(def, scalePrecise(1))])) }
           : {}),
         precision: isImp || targetUnit === 'm' ? 3 : 2,
         gridSpacing: scaleNum(doc.settings.gridSpacing),

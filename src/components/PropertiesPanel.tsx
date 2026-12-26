@@ -910,7 +910,11 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   onChange={(e) => {
                     const lt = e.target.value as LinetypeName;
                     if ((lt as string) === '*VARIES*') return;
-                    updateUnlockedSelected((ent) => ({ ...ent, linetype: lt }));
+                    // The user's choice wins over the file's own linetype name (linjetyper-bevares-01).
+                    updateUnlockedSelected((ent) => {
+                      const { linetypeName: _fileName, ...rest } = ent;
+                      return { ...rest, linetype: lt } as CadEntity;
+                    });
                   }}
                 >
                   {commonVal((e) => e.linetype) === '*VARIES*' && <option value="*VARIES*">{tr("Varies")}</option>}
