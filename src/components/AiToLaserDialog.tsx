@@ -1,8 +1,8 @@
 import { usePanelState } from './panelUndo';
 /**
  * AILASER — "AI → Laser Studio": transform complex Adobe Illustrator (.ai), SVG, PDF, or
- * active Desk2D drawings into 100% laser-cut-ready multi-layer DXF/SVG files (CUT / SCORE /
- * ENGRAVE) without losing detail. Built on the shared BatchFileStudio (single file or batch).
+ * active Desk2D drawings into multi-layer DXF/SVG files (CUT / SCORE / ENGRAVE).
+ * Review the proposed changes before applying or exporting. Built on the shared BatchFileStudio (single file or batch).
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppLanguage, CadDocument } from '@core/index';

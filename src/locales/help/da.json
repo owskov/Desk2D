@@ -1069,7 +1069,7 @@
     },
     "ai-to-laser-studio": {
       "title": "Illustrator → Laser-studie — Illustrator-filer (.ai) til laserklare filer (AILASER)",
-      "summary": "Klargør automatisk komplekse Adobe Illustrator (.ai)-, SVG-, PDF- eller åbne CAD-tegninger til laserskæring uden detaljetab: lag-/operationsfordeling (CUT / SCORE / ENGRAVE), lukning af mikrogab, forening af overlap, automatiske stencilbroer på løse øer, glat tangent-buetilpasning og 1-kliks DXF/SVG-eksport.",
+      "summary": "Klargør .ai-, SVG-, PDF- eller CAD-tegninger til laserskæring. Rensningen kan fjerne dobbeltstreger, lukke gab og forenkle kurver inden for den valgte tolerance. Sammenlign Før og Efter, inden du anvender eller eksporterer resultatet.",
       "keywords": [
         "ai",
         "illustrator",
@@ -1104,7 +1104,8 @@
         "Klik Anvend på tegning for at erstatte det aktive lærred med rene CUT/SCORE/ENGRAVE-lag i ét Fortryd-trin (Ctrl+Z), eller klik Gem for at eksportere laserklar DXF R12, DXF R2000 eller 1:1 mm SVG (enkelt fil eller batch-ZIP + CSV/JSON-rapport)."
       ],
       "tips": [
-        "Indvendige åbne linjer inde i lukkede former (dekorative detaljer, årer, bukkelinjer) sendes automatisk til SCORE, så ingen fine detaljer går tabt, mens CUT forbliver 100 % lukket.",
+        "Åbne streger inde i en lukket kontur kan flyttes til SCORE, så de bliver ridset i stedet for skåret.",
+        "Laser-Heal kan fjerne støvstreger og mikrohuller under de valgte grænser og erstatte tynde, lige spalter med en SCORE-streg. Er der kun støv, fjerner Anvend det fra tegningen eller markeringen. Ctrl+Z gendanner det. Et tomt resultat kan ikke gemmes.",
         "Løse indre øer (dybde ≥ 2 inde i en udskæring) forankres automatisk med rene modstående stencilbroer (tappe), så intet falder ud under skæringen. Øer, der ikke kan nå hullets kant, får en bro til en naboø, der allerede holdes (Hold indre øer via naboøer, slået til som standard).",
         "Glat tangent-buetilpasning erstatter tunge splines og tætte mikrosegmenter med ægte cirkelbuer (≤ 0,03 mm kordefejl), hvilket giver hurtig, svidefri G02/G03-laserskæring i både DXF R12 og SVG.",
         "Udglattede baner (kurver omregnet til buer) berører typisk næsten hver bane, så kategorien starter skjult under Vis ændringer — medmindre udglatning er den eneste geometriændring i filen. Klik på chippen for at se hvilke kurver der blev omregnet.",

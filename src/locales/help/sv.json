@@ -1059,7 +1059,7 @@
     },
     "ai-to-laser-studio": {
       "title": "Illustrator → Laser Studio — Illustrator-filer (.ai) till laserfärdiga filer (AILASER)",
-      "summary": "Förbered automatiskt komplexa Adobe Illustrator- (.ai), SVG-, PDF- eller öppna CAD-ritningar för laserskärning utan detaljförlust: lager-/operationsmappning (CUT / SCORE / ENGRAVE), stängning av mikroglipor, sammanslagning av överlappningar, automatiska schablonbryggor på flytande öar, mjuk tangentbåganpassning och DXF-/SVG-export med 1 klick.",
+      "summary": "Förbered .ai-, SVG-, PDF- eller CAD-ritningar för laserskärning. Rensningen kan ta bort dubbla banor, sluta glapp och förenkla kurvor inom vald tolerans. Jämför Före och Efter innan du tillämpar eller exporterar resultatet.",
       "keywords": [
         "ai",
         "illustrator",
@@ -1096,7 +1096,8 @@
         "Klicka på Tillämpa på ritning för att ersätta den aktiva ritytan med rena CUT-/SCORE-/ENGRAVE-lager i ett ångrasteg (Ctrl+Z), eller klicka på Spara för att exportera laserfärdig DXF R12, DXF R2000 eller 1:1 mm SVG (enskild fil eller batch-ZIP + CSV-/JSON-rapport)."
       ],
       "tips": [
-        "Öppna inre linjer inuti slutna former (dekorativa detaljer, nerver, bocklinjer) styrs automatiskt till SCORE så att ingen fin detalj går förlorad medan CUT förblir 100 % sluten.",
+        "Öppna banor inuti en sluten kontur kan flyttas till SCORE för märkning i stället för skärning.",
+        "Laser-Heal kan ta bort dammstreck och mikrohål under de valda gränserna och ersätta smala raka spalter med en SCORE-linje. Om det bara finns damm tar Tillämpa bort det från ritningen eller markeringen. Ctrl+Z återställer det. Ett tomt resultat kan inte sparas.",
         "Flytande inre öar (djup ≥ 2 inuti ett utskuret hål) förankras automatiskt med skarpa motstående schablonbryggor så att ingenting faller ut vid skärningen. Öar som inte når kanten av hålet får en brygga till en grannö som redan hålls (Håll inre öar via grannöar, på som standard).",
         "Mjuk tangentbåganpassning ersätter tunga splines och täta mikrosegment med äkta cirkelbågar (≤ 0,03 mm kordfel), vilket ger snabb, svedjefri G02/G03-laserskärning i både DXF R12 och SVG.",
         "Utjämnade banor (kurvor anpassade till bågar) påverkar oftast nästan varje bana och är därför dolda från början i Visa ändringar — om inte utjämning är den enda geometriska ändringen i filen. Klicka på dess bricka för att se vilka kurvor som anpassades.",

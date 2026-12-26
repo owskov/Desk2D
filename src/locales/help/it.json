@@ -1016,7 +1016,7 @@
     },
     "ai-to-laser-studio": {
       "title": "Illustrator → Laser Studio — Da file Illustrator (.ai) a file pronti per il laser (AILASER)",
-      "summary": "Prepara automaticamente file Adobe Illustrator (.ai), SVG, PDF o disegni CAD aperti per il taglio laser senza perdita di dettagli: mappatura layer/operazioni (CUT / SCORE / ENGRAVE), chiusura micro-aperture, unione sovrapposizioni, ponticelli stencil automatici sulle isole flottanti, adattamento archi tangenti fluidi ed esportazione DXF/SVG in 1 clic.",
+      "summary": "Prepara i disegni .ai, SVG, PDF o CAD per il taglio laser. La pulizia può eliminare tracciati duplicati, chiudere spazi e semplificare le curve entro la tolleranza scelta. Confronta Prima e Dopo prima di applicare o esportare il risultato.",
       "keywords": [
         "ai",
         "illustrator",
@@ -1052,7 +1052,8 @@
         "Fai clic su Applica al disegno per sostituire l'area grafica attiva con layer CUT/SCORE/ENGRAVE puliti in un solo passaggio di Annulla (Ctrl+Z), oppure fai clic su Salva per esportare DXF R12, DXF R2000 o SVG 1:1 mm pronti per il laser (file singolo o archivio ZIP batch + report CSV/JSON)."
       ],
       "tips": [
-        "I tratti aperti interni alle forme chiuse (dettagli decorativi, nervature, linee di piega) vengono instradati automaticamente su SCORE, così non si perde alcun dettaglio fine mentre CUT rimane chiuso al 100%.",
+        "I tracciati aperti dentro un contorno chiuso possono passare a SCORE per la marcatura anziché per il taglio.",
+        "Laser-Heal può eliminare microtratti e microfori sotto le soglie scelte e sostituire le fessure strette e diritte con una linea SCORE. Se ci sono solo microtratti, Applica li elimina dal disegno o dalla selezione. Ctrl+Z li ripristina. Non si può salvare un risultato vuoto.",
         "Le isole interne flottanti (profondità ≥ 2 dentro un foro ritagliato) vengono ancorate automaticamente con ponticelli stencil opposti e nitidi affinché nessun pezzo cada durante il taglio. Le isole che non raggiungono il bordo del foro ricevono un ponte verso un'isola vicina già trattenuta (Trattieni le isole interne tramite le vicine, attivo per impostazione predefinita).",
         "L'adattamento ad archi tangenti sostituisce spline pesanti e fitti micro-segmenti con veri archi circolari (errore di corda <= 0.03 mm), garantendo tagli laser G02/G03 rapidi e senza bruciature sia in DXF R12 sia in SVG.",
         "I percorsi levigati (curve riadattate ad archi) interessano in genere quasi ogni tracciato, quindi tale categoria parte nascosta in Mostra modifiche — a meno che la levigatura non sia l'unica modifica geometrica di quel file. Fai clic sul relativo chip per vedere quali curve sono state riadattate.",

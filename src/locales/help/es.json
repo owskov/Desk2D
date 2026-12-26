@@ -1026,7 +1026,7 @@
     },
     "ai-to-laser-studio": {
       "title": "Estudio Illustrator → Láser — De archivos de Illustrator (.ai) a archivos listos para láser (AILASER)",
-      "summary": "Prepara automáticamente archivos complejos de Adobe Illustrator (.ai), SVG, PDF o dibujos CAD abiertos para corte láser sin pérdida de detalle: asignación de capas/operaciones (CUT / SCORE / ENGRAVE), cierre de microbrechas, unión de solapes, puentes de plantilla automáticos en islas flotantes, ajuste suave de arcos tangentes y exportación DXF/SVG en 1 clic.",
+      "summary": "Prepare dibujos .ai, SVG, PDF o CAD para el corte láser. La limpieza puede eliminar trazados duplicados, cerrar huecos y simplificar curvas dentro de la tolerancia elegida. Compare Antes y Después antes de aplicar o exportar el resultado.",
       "keywords": [
         "ai",
         "illustrator",
@@ -1061,7 +1061,8 @@
         "Haz clic en Aplicar al dibujo para sustituir el lienzo activo con capas CUT/SCORE/ENGRAVE limpias en un paso de Deshacer (Ctrl+Z), o haz clic en Guardar para exportar DXF R12, DXF R2000 o SVG 1:1 en mm listo para láser (archivo único o lote ZIP + informe CSV/JSON)."
       ],
       "tips": [
-        "Los trazos abiertos interiores dentro de formas cerradas (detalles decorativos, nervaduras, líneas de pliegue) se desvían automáticamente a SCORE para no perder ningún detalle fino mientras CUT queda 100 % cerrado.",
+        "Los trazados abiertos dentro de un contorno cerrado pueden pasar a SCORE para marcar en lugar de cortar.",
+        "Laser-Heal puede eliminar trazos de polvo y microagujeros por debajo de los límites que usted elija y sustituir ranuras rectas y estrechas por una línea SCORE. Si solo hay polvo, Aplicar lo elimina del dibujo o de la selección. Pulse Ctrl+Z para recuperarlo. No se pueden guardar resultados vacíos.",
         "Las islas interiores flotantes (profundidad ≥ 2 dentro de un recorte) se sujetan automáticamente con puentes opuestos limpios (pestañas) para que nada se desprenda al cortar. Las islas que no alcanzan el borde del hueco reciben un puente hacia una isla vecina que ya está sujeta (Sujetar islas interiores mediante vecinas, activado por defecto).",
         "El ajuste suave de arcos tangentes sustituye splines pesadas y microsegmentos densos por arcos circulares reales (<= 0.03 mm de error de cuerda), logrando un corte láser G02/G03 rápido y sin quemaduras tanto en DXF R12 como en SVG.",
         "Los trazados suavizados (curvas ajustadas a arcos) suelen afectar a casi todos los trazados, por lo que esa categoría empieza oculta en Mostrar cambios — salvo cuando el suavizado es el único cambio geométrico del archivo. Haz clic en su etiqueta para ver qué curvas se ajustaron.",

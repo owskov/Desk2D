@@ -1043,7 +1043,7 @@
     },
     "ai-to-laser-studio": {
       "title": "Illustrator → Laser Studio — De arquivos Illustrator (.ai) para arquivos prontos para laser (AILASER)",
-      "summary": "Prepare automaticamente arquivos complexos do Adobe Illustrator (.ai), SVG, PDF ou desenhos CAD abertos para corte a laser sem perda de detalhes: mapeamento de camadas/operações (CUT / SCORE / ENGRAVE), fechamento de microlacunas, união de sobreposições, pontes automáticas de estêncil em ilhas soltas, ajuste suave de arcos tangentes e exportação DXF/SVG em 1 clique.",
+      "summary": "Prepare desenhos .ai, SVG, PDF ou CAD para corte a laser. A limpeza pode remover caminhos duplicados, fechar lacunas e simplificar curvas dentro da tolerância escolhida. Compare Antes e Depois antes de aplicar ou exportar o resultado.",
       "keywords": [
         "ai",
         "illustrator",
@@ -1081,7 +1081,8 @@
         "Clique em Aplicar ao desenho para substituir a tela ativa por camadas CUT/SCORE/ENGRAVE limpas em uma única etapa de Desfazer (Ctrl+Z), ou clique em Salvar para exportar DXF R12, DXF R2000 ou SVG 1:1 em mm prontos para laser (arquivo único ou ZIP em lote + relatório CSV/JSON)."
       ],
       "tips": [
-        "Traços internos abertos dentro de formas fechadas (detalhes decorativos, nervuras, linhas de dobra) são direcionados automaticamente para SCORE, preservando todos os detalhes finos enquanto CUT permanece 100% fechado.",
+        "Caminhos abertos dentro de um contorno fechado podem ir para SCORE para marcação em vez de corte.",
+        "O Laser-Heal pode remover traços de poeira e microfuros abaixo dos limites definidos e substituir fendas estreitas e retas por uma linha SCORE. Se houver apenas poeira, Aplicar a remove do desenho ou da seleção. Ctrl+Z a restaura. Não é possível salvar um resultado vazio.",
         "Ilhas internas soltas (profundidade ≥ 2 dentro de um recorte) são ancoradas automaticamente com pontes de estêncil (abas) opostas e limpas para que nada caia durante o corte. As ilhas que não alcançam a borda do furo recebem uma ponte para uma ilha vizinha que já está presa (Prender ilhas interiores pelas vizinhas, ativado por padrão).",
         "O ajuste suave de arcos tangentes substitui splines pesadas e microssegmentos densos por arcos circulares verdadeiros (erro de corda <= 0,03 mm), garantindo corte a laser G02/G03 rápido e sem marcas de queima tanto em DXF R12 quanto em SVG.",
         "Caminhos suavizados (curvas reajustadas como arcos) costumam tocar quase todos os caminhos, por isso essa categoria começa oculta em Mostrar alterações — a menos que a suavização seja a única alteração na geometria daquele arquivo. Clique no marcador dela para ver quais curvas foram reajustadas.",
