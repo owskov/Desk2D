@@ -1016,6 +1016,37 @@ export default {
         return '4 loose pieces replaced by one pocket, 4 reliefs, depth and scope restored, verification cleared, one Undo, picked edge follows pocket';
       });
 
+      await recordStep('Dog-bones', 'Output > Dog-bones > T-bone', 'Acute corner, cancel, accept diagonal, undo', async () => {
+        await startBlankViaRibbon(page);
+        const points = ['0,0', '80,0', '80,30', '40,30', '60,60', '0,60'];
+        for (let i = 0; i < points.length; i++) await line(points[i], points[(i + 1) % points.length]);
+        await zoomExtents();
+        await clickRibbonTab(page, 'Output');
+        const before = (await getActiveDoc(page)).entities;
+        const chooseT = async () => {
+          await clearSelection();
+          await clickWorld(20, 0);
+          await clickRibbonTool(page, /^Dog-bones$/i);
+          await clickChip(page, /^T-bone style/);
+          await submitCli(page, '6');
+          await waitPrompt(page, /T-bone cannot reach/);
+          await assertCommandFits();
+          assert(JSON.stringify((await getActiveDoc(page)).entities) === JSON.stringify(before), 'T-bone changed an acute corner before confirmation');
+        };
+        await chooseT();
+        await page.keyboard.press('Escape');
+        await waitNoCommand(page);
+        await chooseT();
+        await clickChip(page, /^Dog-bone style/);
+        await waitNoCommand(page);
+        const after = (await getActiveDoc(page)).entities;
+        assert(after.length === 1 && after[0].camDogbone?.style === 'dogbone', 'expected a single diagonal relief');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        assert(JSON.stringify((await getActiveDoc(page)).entities) === JSON.stringify(before), 'one Undo must restore all six edges');
+        return 'T-bone declined, Esc unchanged, dog-bone applied only on request, restored with one Undo';
+      });
+
       // 11. fokus-cnc-01 (K1, K2, K3): custom 4 mm bit remembered across DOGBONE/KERFCOMP/Studio, safe Re-apply step 3
       //     with selection kept + 1x Ctrl+Z, skipped dog-bone cutout reason + 1-click bit fix, Z0 + per-controller G4 dwell.
       await recordStep('CNC / CAM fokus-cnc-01', 'Custom Ø4 mm + Re-apply + Dog-bone Ø6 vs Ø6.35 + Z0/G4', 'K1 custom bit & undo, K2 skipped cutout fix, K3 Z0 & 5-controller G4', async () => {
