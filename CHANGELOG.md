@@ -70,6 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Part labels in the preview, PDF, and DXF stay strictly inside their contour: labels shrink, fall back to a numbered key shown in the overview, or are omitted on tiny parts so text never runs outside the part or into a neighbor.
 - Laser-Heal (LASERHEAL, Preview, off by default): Output › Laser-Heal opens Illustrator → Laser Studio with an action plan for the cut width (kerf) you give. It finds dust, small gaps, micro-holes, double cuts, ultra-sharp corners and micro-notches, over-detailed curves, thin slits and loose islands, and shows how many it found for each rule, with a recommended value you can change. Click a count to zoom to the spot. Apply plan to drawing repairs what is ticked in one Undo step.
 - Illustrator → Laser Studio: after Apply with other files still open, the studio steps aside so you see the result. The island and size columns stay visible at 1280 px, and Previous/Next are greyed out when there is only one file.
+- **English 2D Nesting landing page (`desk2d.com/nesting/`).** Added an English-only landing page explaining the Core `NEST` workflow (DXF in, DXF out), steps, tutorial videos, and FAQ, linked from the English homepage and `/trades/` CNC tab, with top-bar and footer language links pointing to the other languages' homepages and English pointing to `/nesting/`.
 
 ### Changed
 

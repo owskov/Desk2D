@@ -616,7 +616,7 @@ try {
         const sitemap = fs.readFileSync(path.join(distDir, 'sitemap.xml'), 'utf8');
         const expectedRoutes = [
           ...INTRO_LANGUAGES.map((l) => `/${l.path}/`),
-          '/', '/videos/', '/trades/', '/features/', '/changelog/', '/feedback/', '/cookies/',
+          '/', '/videos/', '/trades/', '/features/', '/changelog/', '/feedback/', '/cookies/', '/nesting/',
           '/da/', '/da/videos/', '/da/trades/', '/da/features/', '/da/changelog/', '/da/feedback/', '/da/cookies/',
         ];
         const missingSitemap = expectedRoutes.filter((p) => !sitemap.includes(`<loc>${storeOnCfg.siteUrl}${p}</loc>`));
@@ -712,7 +712,8 @@ try {
             const intro = INTRO_LANGUAGES.find((l) => route === `/${l.path}/`);
             const currentPath = intro ? intro.path : (route.startsWith('/da/') ? 'da' : '');
             const slug = intro ? '' : route.replace(/^\/(da\/)?/, '').replace(/\/$/, '');
-            const expected = languageLinks(currentPath, slug);
+            const hasDa = !slug || routeHtml.has(`/da/${slug}/`);
+            const expected = languageLinks(currentPath, hasDa ? slug : '').map((l) => (l.current ? { ...l, href: route } : l));
             const menus = html.match(/<details class="lang-menu">[\s\S]*?<\/details>/g) || [];
             if (menus.length !== 1) { langProblems.push(`${route}: ${menus.length} language menus (expected 1)`); continue; }
             const menu = menus[0];
@@ -766,6 +767,41 @@ try {
             introOk = false;
           } else {
             console.log(`✔ verified the language menu on all ${routeHtml.size} pages: ${SITE_LANGUAGES.length} languages, current marked, existing targets, same as the footer`);
+          }
+        }
+        // English-only /nesting/ landing page: canonical, hreflang (en + x-default, no da), JSON-LD, sitemap, and EN-only links.
+        {
+          const nestProblems = [];
+          const nestHtml = routeHtml.get('/nesting/') || '';
+          const nestUrl = `${storeOnCfg.siteUrl}/nesting/`;
+          const checkNest = (cond, msg) => { if (!cond) nestProblems.push(msg); };
+          checkNest(nestHtml.includes('<html lang="en">'), 'missing html lang="en"');
+          checkNest(nestHtml.includes(`<link rel="canonical" href="${nestUrl}">`), 'wrong or missing canonical');
+          checkNest(nestHtml.includes(`<link rel="alternate" hreflang="en" href="${nestUrl}">`), 'missing hreflang="en"');
+          checkNest(nestHtml.includes(`<link rel="alternate" hreflang="x-default" href="${nestUrl}">`), 'missing hreflang="x-default"');
+          checkNest(!nestHtml.includes('hreflang="da" href="https://desk2d.com/da/nesting/"') && !/<link rel="alternate" hreflang="da"/.test(nestHtml), 'must not declare a Danish hreflang alternate');
+          checkNest(!nestHtml.includes('og:locale:alternate'), 'must not declare og:locale:alternate');
+          checkNest(!nestHtml.includes('/da/nesting/'), 'must not link to non-existent /da/nesting/');
+          checkNest(nestHtml.includes('href="/da/" hreflang="da" lang="da"'), 'topbar DA button must link to /da/');
+          const nestSitemapBlock = (sitemap.match(new RegExp(`<url>\\s*<loc>${nestUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}</loc>[\\s\\S]*?</url>`)) || [''])[0];
+          checkNest(Boolean(nestSitemapBlock), 'missing /nesting/ url block in sitemap.xml');
+          checkNest(nestSitemapBlock.includes(`<xhtml:link rel="alternate" hreflang="en" href="${nestUrl}"/>`), 'sitemap missing en alternate');
+          checkNest(nestSitemapBlock.includes(`<xhtml:link rel="alternate" hreflang="x-default" href="${nestUrl}"/>`), 'sitemap missing x-default alternate');
+          checkNest(!nestSitemapBlock.includes('hreflang="da"'), 'sitemap must not declare a Danish alternate for /nesting/');
+          const ldMatch = nestHtml.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+          let ldGraph = [];
+          try { ldGraph = JSON.parse(ldMatch?.[1] || '{}')['@graph'] || []; } catch { ldGraph = []; }
+          const webPage = ldGraph.find((x) => x['@type'] === 'WebPage');
+          const crumbs = ldGraph.find((x) => x['@type'] === 'BreadcrumbList');
+          checkNest(Boolean(webPage && webPage.url === nestUrl && webPage.inLanguage === 'en'), 'JSON-LD WebPage missing or wrong url/inLanguage');
+          checkNest(Boolean(crumbs && Array.isArray(crumbs.itemListElement) && crumbs.itemListElement.length === 2 && crumbs.itemListElement[1].item === nestUrl), 'JSON-LD BreadcrumbList missing or wrong');
+          checkNest((routeHtml.get('/') || '').includes('href="/nesting/"') && (routeHtml.get('/trades/') || '').includes('href="/nesting/"'), 'EN home and /trades/ must link to /nesting/');
+          checkNest(!(routeHtml.get('/da/') || '').includes('href="/nesting/"') && !(routeHtml.get('/da/trades/') || '').includes('href="/nesting/"'), 'DA home and /da/trades/ must not link to /nesting/');
+          if (nestProblems.length) {
+            console.log(`✖ /nesting/ SEO/metadata check: ${nestProblems.join('; ')}`);
+            ok = false;
+          } else {
+            console.log('✔ verified English-only /nesting/ page: canonical, hreflang (en + x-default), JSON-LD, sitemap, EN-only links');
           }
         }
         if (introOk) console.log(`✔ verified ${INTRO_LANGUAGES.length} introduction pages (${introRoutes.join(', ')}): app labels, links, consent, hreflang, sitemap`);
