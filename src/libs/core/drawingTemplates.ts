@@ -179,8 +179,10 @@ export function createWorkshopPartMm(name = 'Drawing1'): CadDocument {
   doc.settings.snapSpacing = 5;
   doc.currentLayer = '0';
   doc.layouts[0].scale = 1;
+  doc.layouts[0].templateScale = 1;
   if (doc.layouts[1]) {
     doc.layouts[1].scale = 1;
+    doc.layouts[1].templateScale = 1;
   }
   // Frame a typical workshop plate (e.g. 180 × 100 mm drawn from 0,0) comfortably in view.
   doc.camera = { x: 90, y: 50, zoom: 2.2 };

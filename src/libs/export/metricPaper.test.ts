@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildModelPlotBaseLayout, createBlankDocument, type CadDocument, type CadUnit } from '@core/index';
 import { sheetScaleLabel } from '@core/paperSheet';
+import { createWorkshopPartMm } from '@core/drawingTemplates';
 import { checkSheetFit } from './sheetFit';
 import { suggestMetricSheet, takesMetricSheetSuggestion } from './metricPaper';
 
@@ -62,5 +63,34 @@ describe('nybegynder-emne-01: metric sheet and scale suggestion', () => {
     expect(takesMetricSheetSuggestion(inch, buildModelPlotBaseLayout(inch))).toBe(false);
     const empty = createBlankDocument('Empty', 'mm');
     expect(suggestMetricSheet(empty, buildModelPlotBaseLayout(empty))).toBeNull();
+  });
+});
+
+describe('nybegynder-emne-02 (C): the untouched sheet of the Parts and workshop template', () => {
+  const workshop = (w: number, h: number) => ({ ...createWorkshopPartMm('Part'), entities: part('mm', w, h).entities });
+
+  it('gets the same sheet and scale as a blank drawing when the part does not fit at 1:1', () => {
+    const doc = workshop(600, 200);
+    const base = buildModelPlotBaseLayout(doc);
+    expect(base.scale).toBe(1);
+    expect(takesMetricSheetSuggestion(doc, base)).toBe(true);
+    expect(suggestMetricSheet(doc, base)).toEqual({ paperSize: 'A4', orientation: 'landscape', scale: 5 });
+    expect(takesMetricSheetSuggestion(doc, doc.layouts[0])).toBe(true);
+  });
+
+  it('keeps the template’s A3 at 1:1 when the part fits there', () => {
+    const doc = workshop(180, 100);
+    expect(takesMetricSheetSuggestion(doc, buildModelPlotBaseLayout(doc))).toBe(false);
+  });
+
+  it('never changes a sheet the user touched, nor a blank drawing’s sheet set to 1:1 by the user', () => {
+    const doc = workshop(600, 200);
+    const titled = { ...doc.layouts[0], title: 'Shelf' };
+    expect(takesMetricSheetSuggestion({ ...doc, layouts: [titled, doc.layouts[1]] }, titled)).toBe(false);
+    const scaled = { ...doc.layouts[0], scale: 2 };
+    expect(takesMetricSheetSuggestion({ ...doc, layouts: [scaled, doc.layouts[1]] }, scaled)).toBe(false);
+    const plain = part('mm', 600, 200);
+    const oneToOne = { ...plain.layouts[0], scale: 1 };
+    expect(takesMetricSheetSuggestion({ ...plain, layouts: [oneToOne, plain.layouts[1]] }, oneToOne)).toBe(false);
   });
 });

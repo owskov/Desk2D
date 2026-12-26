@@ -22,12 +22,19 @@ const SLACK_MM = 0.5;
  * True when the PDF dialog may suggest a sheet and scale: a metric drawing whose sheet is still Desk2D's untouched
  * automatic first sheet (A3 at Fit, also behind Model). A sheet the user set up keeps its paper and scale; a choice
  * made in the dialog is applied over the suggestion by the dialog.
+ * nybegynder-emne-02 (C): the untouched A3 sheet of the Parts and workshop template (1:1) gets the same suggestion
+ * when the part does not fit it at 1:1. A part that fits keeps the template's A3 at 1:1.
  */
 export function takesMetricSheetSuggestion(doc: CadDocument, base: LayoutConfig): boolean {
   const units = doc.settings.units;
-  if (units === 'in' || units === 'ft' || base.paperSize !== 'A3' || (base.scale ?? 0) !== 0) return false;
+  if (units === 'in' || units === 'ft' || base.paperSize !== 'A3') return false;
   const sheet = isPureModelLayout(base) ? paperLayoutsForPublishing(doc)[0] : base;
-  return Boolean(sheet) && sheet.paperSize === 'A3' && isPristineDefaultLayout(sheet);
+  if (!sheet || sheet.paperSize !== 'A3') return false;
+  const scale = base.scale ?? 0;
+  if (scale === 0) return isPristineDefaultLayout(sheet);
+  if (scale !== 1 || sheet.templateScale !== 1 || sheet.scale !== 1 || !isPristineDefaultLayout({ ...sheet, scale: 0 })) return false;
+  const ext = modelPlotExtents(doc);
+  return Boolean(ext) && largestScaleThatFits(ext!, unitToMm(doc), sheet, [1]) === null;
 }
 
 function largestScaleThatFits(ext: Extents, mmPerUnit: number, sheet: Sheet, scales: readonly number[]): number | null {
