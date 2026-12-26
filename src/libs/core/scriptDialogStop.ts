@@ -7,6 +7,9 @@
 
 export const SCRIPT_DIALOG_STOP = '{command} opens a dialog, which a script cannot fill in. The script stopped here, so the next lines are not run as commands.';
 
+/** The same stop when the command has no name to show (script-svar-01: the reserve text was the English "This command"). */
+export const SCRIPT_DIALOG_STOP_NAMELESS = 'This command opens a dialog, which a script cannot fill in. The script stopped here, so the next lines are not run as commands.';
+
 /** One extra sentence for the commands people write in scripts, keyed by the dialog the command opens. */
 export const SCRIPT_DIALOG_HINTS: Readonly<Record<string, string>> = {
   array: 'For a new array, use -ARRAY: it asks for its values one by one.',
@@ -24,7 +27,7 @@ const ARRAY_DIALOGS = new Set(['array']);
 /** The run error for `word` (as written in the script) when its command opened `dialog`. */
 export function scriptDialogStopText(word: string, dialog: string): string {
   const command = word.trim();
-  const parts = [SCRIPT_DIALOG_STOP.replace('{command}', command)];
+  const parts = [command ? SCRIPT_DIALOG_STOP.replace('{command}', command) : SCRIPT_DIALOG_STOP_NAMELESS];
   const hint = SCRIPT_DIALOG_HINTS[dialog];
   if (hint) parts.push(hint);
   else if (/^'?[_.]*-/.test(command) && !ARRAY_DIALOGS.has(dialog)) parts.push(SCRIPT_DASH_HINT.replace('{command}', command.replace(/^'?[_.]*/, '')));

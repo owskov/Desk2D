@@ -7,6 +7,7 @@ import {
   SCRIPT_DASH_NO_OPTIONS,
   SCRIPT_DIALOG_HINTS,
   SCRIPT_DIALOG_STOP,
+  SCRIPT_DIALOG_STOP_NAMELESS,
 } from './scriptDialogStop';
 import { scriptAnswerErrorText } from './scriptAnswerText';
 
@@ -205,7 +206,7 @@ export function scriptErrorText(text: string, lang: AppLanguage = 'en'): string 
   if (answer) return answer;
   const stop = parseScriptDialogStop(text);
   if (stop) {
-    const parts = [trFmt(SCRIPT_DIALOG_STOP, { command: stop.command }, lang, TF)];
+    const parts = [stop.command === 'This command' ? trUi(SCRIPT_DIALOG_STOP_NAMELESS, lang, TF) : trFmt(SCRIPT_DIALOG_STOP, { command: stop.command }, lang, TF)];
     const dash = stop.hint ? /^Desk2D has no typed prompts for (.+) yet\.$/.exec(stop.hint) : null;
     if (dash) parts.push(trFmt(SCRIPT_DASH_HINT, { command: dash[1] }, lang, TF));
     else if (stop.hint) parts.push(Object.values(SCRIPT_DIALOG_HINTS).includes(stop.hint) ? trUi(stop.hint, lang, TF) : stop.hint);

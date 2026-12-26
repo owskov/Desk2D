@@ -1325,8 +1325,9 @@ function* runCadScriptSteps(
   for (let guard = 0; !error && activeState !== null && guard < 64; guard++) {
     const finalState: ActiveCommandState = activeState;
     const res = handleCommandInput(finalState, '', currentDoc, null, 5, prevSelection);
+    // The dialog after the last line also names that line (script-svar-01).
     if (res.openDialog) {
-      error = scriptDialogStopText(midCommandWord(finalState, ''), res.openDialog);
+      error = `Line ${lastLine}: ${scriptDialogStopText(midCommandWord(finalState, ''), res.openDialog)}`;
       break;
     }
     if (finalState.scriptDash && res.logs?.some((l) => l.startsWith('Invalid input'))) {
