@@ -1948,10 +1948,13 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const isPreviewFresh = Boolean(
     previewSnapshot && !busy && previewInvalidReason === null && previewSnapshot.signature === configSignature,
   );
-  const priorNests = useMemo(
-    () => (previewResult ? planPriorNests(doc, nestSourceIdsOf(previewResult.addedEntities), againRun) : null),
-    [againRun, doc, previewResult],
-  );
+  const priorNests = useMemo(() => {
+    if (!previewResult) return null;
+    const placed = nestSourceIdsOf(previewResult.addedEntities);
+    // On a remnant read without the earlier copies of the ticked parts, those copies go even for a part that did not fit.
+    const sources = remnantMode && remnantAfterReplace ? new Set([...placed, ...remnantAfterReplace.sources]) : placed;
+    return planPriorNests(doc, sources, againRun);
+  }, [againRun, doc, previewResult, remnantAfterReplace, remnantMode]);
   const sheetsOf = (list: readonly PriorNest[]) => list.reduce((s, r) => s + r.sheets, 0);
 
   const partColorMap = useMemo(() => {
@@ -2509,14 +2512,12 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         // Nest again (from CNC / CAM Studio), and an earlier nest of the same parts: it gives way to the new one with
         // its sheet frames, labels and kerf toolpaths. Nothing the user drew is removed (one Apply = one Undo).
         let newSources = nestSourceIdsOf(res.addedEntities);
-        const prior = planPriorNests(d, newSources, again?.run);
-        let replaceRuns = [...prior.replace, ...(replaceChangedNest ? prior.ask : [])].map((r) => r.run);
         // Nested on a remnant read without the earlier copies of these parts: those copies go, also of a part that did
         // not fit this time, or they would lie under the new parts.
-        if (snapAfterReplace) {
-          replaceRuns = [...new Set([...replaceRuns, ...snapAfterReplace.runs])];
-          newSources = new Set([...newSources, ...snapAfterReplace.sources]);
-        }
+        if (snapAfterReplace) newSources = new Set([...newSources, ...snapAfterReplace.sources]);
+        const prior = planPriorNests(d, newSources, again?.run);
+        let replaceRuns = [...prior.replace, ...(replaceChangedNest ? prior.ask : [])].map((r) => r.run);
+        if (snapAfterReplace) replaceRuns = [...new Set([...replaceRuns, ...snapAfterReplace.runs])];
         const base = withoutPriorNests(again ? withoutNestRun(d, again.run) : d, replaceRuns, newSources).entities;
         const kept = withoutSourcesAndKerf(base, removeSourceIds);
         const freshRaw = res.addedEntities
