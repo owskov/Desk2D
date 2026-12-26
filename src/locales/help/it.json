@@ -264,7 +264,7 @@
         "punto"
       ],
       "steps": [
-        "LINE (L) traccia singoli segmenti di linea; PLINE (PL) disegna una polilinea continua multi-segmento con supporto per archi e larghezza costante.",
+        "LINE (L) disegna singoli segmenti di linea; PLINE (PL) disegna un'unica polilinea continua di linee e archi. Dopo il primo punto, Larghezza (W) o Mezza larghezza (H) imposta la larghezza iniziale e finale dei segmenti successivi (una freccia larga: W 2 2, poi W 6 0 per la punta). Arco (A) disegna archi che proseguono la linea; in modalità arco Raggio (R), Centro (CE), Angolo (AN) e Secondo punto (S) definiscono l'arco successivo. U rimuove l'ultimo segmento.",
         "CIRCLE (C) supporta Centro-Raggio, Diametro, 2P, 3P e TTR; ARC (A) disegna archi circolari per 3 punti o tramite centro.",
         "RECTANG (REC) mostra i campi Larghezza e Altezza vicino al cursore dopo il primo angolo (Tab cambia campo, Invio disegna, i valori senza segno seguono il cursore e il segno meno imposta la direzione); POLYGON (POL), ELLIPSE (EL) e SPLINE creano profili chiusi e curve NURBS fluide.",
         "SPLINECV disegna spline posizionando i vertici di controllo.",

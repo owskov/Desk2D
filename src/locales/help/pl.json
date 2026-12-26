@@ -268,7 +268,7 @@
         "punkt"
       ],
       "steps": [
-        "LINE (L) rysuje pojedyncze odcinki linii; PLINE (PL) rysuje ciągłą wielosegmentową polilinię obsługującą segmenty łukowe i stałą szerokość.",
+        "LINE (L) rysuje pojedyncze odcinki; PLINE (PL) rysuje jedną ciągłą polilinię z linii i łuków. Po pierwszym punkcie Szerokość (W) lub Półszerokość (H) ustala szerokość początkową i końcową kolejnych segmentów (szeroka strzałka: W 2 2, a potem W 6 0 na grot). Łuk (A) rysuje łuki przedłużające linię; w trybie łuku Promień (R), Środek (CE), Kąt (AN) i Drugi punkt (S) określają następny łuk. U usuwa ostatni segment.",
         "CIRCLE (C) obsługuje metody Środek-Promień, Średnica, 2P, 3P i TTR; ARC (A) rysuje łuki kołowe 3-punktowe lub oparte na środku.",
         "RECTANG (REC) wyświetla pola Szerokość i Wysokość przy kursorze po wskazaniu pierwszego narożnika (Tab przełącza pole, Enter rysuje, wartości bez znaku podążają za kursorem, a minus określa kierunek); POLYGON (POL), ELLIPSE (EL) i SPLINE tworzą zamknięte profile i gładkie krzywe NURBS.",
         "SPLINECV rysuje splajny poprzez wskazywanie wierzchołków kontrolnych.",

@@ -279,7 +279,7 @@
         "point"
       ],
       "steps": [
-        "LINE (L) tegner individuelle linjestykker; PLINE (PL) tegner en sammenhængende polylinje med understøttelse af buesegmenter og konstant bredde.",
+        "LINE (L) tegner enkelte linjestykker; PLINE (PL) tegner én sammenhængende polylinje af linjer og buer. Efter første punkt sætter Bredde (W) eller Halv bredde (H) start- og slutbredden for de næste stykker (en bred pil: W 2 2 og derefter W 6 0 til spidsen). Bue (A) tegner buer, der fortsætter linjen; i buetilstand former Radius (R), Centrum (CE), Vinkel (AN) og Andet punkt (S) den næste bue. U fjerner det sidste stykke.",
         "CIRCLE (C) understøtter Center-Radius, Diameter, 2P, 3P og TTR; ARC (A) tegner 3-punkts- eller centerbaserede cirkelbuer.",
         "RECTANG (REC) viser felterne Bredde og Højde ved markøren efter første hjørne (Tab skifter felt, Enter tegner, tal uden fortegn følger markøren og minus bestemmer retningen); POLYGON (POL), ELLIPSE (EL) og SPLINE opretter lukkede profiler og bløde NURBS-kurver.",
         "SPLINECV tegner splines ved at placere kontrolpunkter.",

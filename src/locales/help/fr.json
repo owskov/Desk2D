@@ -284,7 +284,7 @@
         "point"
       ],
       "steps": [
-        "LINE (L) trace des segments de ligne individuels ; PLINE (PL) trace une polyligne continue à plusieurs segments prenant en charge les arcs (renflements) et une largeur constante.",
+        "LINE (L) dessine des segments de ligne isolés ; PLINE (PL) dessine une polyligne continue de lignes et d'arcs. Après le premier point, Largeur (W) ou Demi-largeur (H) fixe la largeur de départ et de fin des segments suivants (une flèche large : W 2 2, puis W 6 0 pour la pointe). Arc (A) dessine des arcs qui prolongent la ligne ; en mode arc, Rayon (R), Centre (CE), Angle (AN) et Deuxième point (S) définissent l'arc suivant. U retire le dernier segment.",
         "CIRCLE (C) prend en charge Centre-Rayon, Diamètre, 2P, 3P et TTR ; ARC (A) trace des arcs circulaires par 3 points ou par centre.",
         "RECTANG (REC) affiche les champs Largeur et Hauteur près du curseur après le premier coin (Tab change de champ, Entrée trace, les valeurs sans signe suivent le curseur et le signe moins fixe le sens) ; POLYGON (POL), ELLIPSE (EL) et SPLINE créent des profils fermés et des courbes NURBS lisses.",
         "SPLINECV trace des splines en plaçant des sommets de contrôle.",

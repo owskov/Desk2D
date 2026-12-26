@@ -80,6 +80,14 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
       if (mode === 'REF_BASE' || mode === 'REF_SECOND') return 'number-only';
       return 'number-or-point';
 
+    case 'PLINE': {
+      // Width, Halfwidth, Radius and Angle wait for one number; the Center choice's endpoint takes a point or an angle.
+      const ask = state.plineAsk;
+      if (ask === 'W0' || ask === 'W1' || ask === 'H0' || ask === 'H1' || ask === 'R' || ask === 'AN') return 'number-only';
+      if (ask === 'CE_END') return 'number-or-point';
+      return 'point';
+    }
+
     case 'ELLIPSE':
       return step === 2 ? 'number-or-point' : 'point';
 

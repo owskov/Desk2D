@@ -267,7 +267,7 @@
         "point"
       ],
       "steps": [
-        "LINE (L) draws individual line segments; PLINE (PL) draws a continuous multi-segment polyline supporting arc bulges and constant width.",
+        "LINE (L) draws individual line segments; PLINE (PL) draws one connected polyline of lines and arcs. After the first point, Width (W) or Halfwidth (H) sets the start and end width of the next segments (a wide arrow: W 2 2, then W 6 0 for the head). Arc (A) draws arcs that continue the line; in arc mode Radius (R), Center (CE), Angle (AN) and Second pt (S) shape the next arc. U removes the last segment.",
         "CIRCLE (C) supports Center-Radius, Diameter, 2P, 3P, and TTR; ARC (A) draws 3-point or center-based circular arcs.",
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL), and SPLINE create closed profiles and smooth NURBS curves. In RECTANG, Width and Height fields appear at the cursor after the first corner (Tab switches fields, Enter draws, unsigned values follow the cursor, minus sets the direction).",
         "SPLINECV draws splines by placing control vertices.",

@@ -279,7 +279,7 @@
         "point"
       ],
       "steps": [
-        "LINE (L) zeichnet einzelne Liniensegmente; PLINE (PL) zeichnet eine durchgehende mehrsegmentige Polylinie mit Unterstützung für Bogensegmente und konstante Breite.",
+        "LINE (L) zeichnet einzelne Liniensegmente; PLINE (PL) zeichnet eine zusammenhängende Polylinie aus Linien und Bögen. Nach dem ersten Punkt legt Breite (W) oder Halbbreite (H) die Start- und Endbreite der nächsten Segmente fest (ein breiter Pfeil: W 2 2, dann W 6 0 für die Spitze). Bogen (A) zeichnet Bögen, die die Linie fortsetzen; im Bogenmodus bestimmen Radius (R), Mittelpunkt (CE), Winkel (AN) und Zweiter Punkt (S) den nächsten Bogen. U entfernt das letzte Segment.",
         "CIRCLE (C) unterstützt Zentrum-Radius, Durchmesser, 2P, 3P und TTR; ARC (A) zeichnet 3-Punkt- oder zentrumsbasierte Kreisbögen.",
         "RECTANG (REC) zeigt nach der ersten Ecke die Felder Breite und Höhe am Zeiger an (Tab wechselt das Feld, Eingabe zeichnet, Werte ohne Vorzeichen folgen dem Zeiger, ein Minus legt die Richtung fest); POLYGON (POL), ELLIPSE (EL) und SPLINE erstellen geschlossene Profile und glatte NURBS-Kurven.",
         "SPLINECV zeichnet Splines durch Platzieren von Kontrollpunkten.",

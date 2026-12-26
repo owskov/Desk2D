@@ -59,6 +59,15 @@ const LINES: ReadonlySet<string> = new Set([
   'PLINE: Arc mode is already on. Type L for lines or C to close.',
   'PLINE: Arc mode is already on. Type L for lines.',
   'PLINE: Zero-length segment ignored — specify a distinct next point.',
+  'PLINE: Enter a width of 0 or more.',
+  'EXPLODE: The polyline width is not kept; lines and arcs have no width.',
+  'PLINE: Enter a radius greater than 0.',
+  'PLINE: Enter an included angle between -360 and 360, not 0.',
+  'PLINE: The center must be away from the current point.',
+  'PLINE: Pick the second point away from the current point.',
+  'PLINE: That endpoint is more than twice the radius away. Pick a nearer point or type R for a larger radius.',
+  'PLINE: The three points are on one line. Pick an end point off that line.',
+  'PLINE: Radius, Center, Angle and Second point are arc choices. Type A for arc first.',
   'SPLINE: Fit point ignored — it is the same as the previous point.',
   'XLINE: Pick a through point away from the first point.',
   'RAY: Pick a through point away from the start point.',
@@ -169,6 +178,7 @@ const LINES: ReadonlySet<string> = new Set([
 const hatchDetail: Fill = (flag, lang) => trUi(flag === 'gap' ? 'HATCH detail: gap-bridged' : 'HATCH detail: associative', lang, 'log');
 
 const TEMPLATES: readonly Template[] = [
+  [/^PLINE: "(.+?)" is not a choice here\. Type (.+), or click a point or enter coordinates, e\.g\. 10,20\.$/, 'PLINE: "{input}" is not a choice here. Type {keys}, or click a point or enter coordinates, e.g. 10,20.', ['input', 'keys']],
   [/^(ORTHO|GRID|SNAP|POLAR|OSNAP|OTRACK|DYNMODE|LWT): (ON|OFF)\.$/, (m) => `{cmd}: ${m[2]}.`, ['cmd']],
   [/^LAYISO: Isolated layer (".*")\.$/s, 'LAYISO: Isolated layer {name}.', ['name']],
   [/^LAYOFF: Turned off layer (".*")\.$/s, 'LAYOFF: Turned off layer {name}.', ['name']],

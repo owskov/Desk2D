@@ -278,7 +278,7 @@
         "point"
       ],
       "steps": [
-        "LINE (L) ritar fristående linjesegment; PLINE (PL) ritar en sammanhängande polylinje med stöd för bågsegment och konstant bredd.",
+        "LINE (L) ritar enskilda linjestycken; PLINE (PL) ritar en sammanhängande polylinje av linjer och bågar. Efter första punkten sätter Bredd (W) eller Halv bredd (H) start- och slutbredden för nästa stycken (en bred pil: W 2 2 och sedan W 6 0 för spetsen). Båge (A) ritar bågar som fortsätter linjen; i bågläge formar Radie (R), Centrum (CE), Vinkel (AN) och Andra punkt (S) nästa båge. U tar bort det sista stycket.",
         "CIRCLE (C) stöder Centrum-Radie, Diameter, 2P, 3P och TTR; ARC (A) ritar trepunkts- eller centrumbaserade cirkelbågar.",
         "RECTANG (REC) visar fälten Bredd och Höjd vid markören efter första hörnet (Tab byter fält, Enter ritar, tal utan tecken följer markören och minus bestämmer riktningen); POLYGON (POL), ELLIPSE (EL) och SPLINE skapar slutna profiler och mjuka NURBS-kurvor.",
         "SPLINECV ritar splines genom att placera styrpunkter (kontrollpunkter).",

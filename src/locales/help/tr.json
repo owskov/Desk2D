@@ -265,7 +265,7 @@
         "nokta"
       ],
       "steps": [
-        "LINE (L) tek tek çizgi parçaları çizer; PLINE (PL) yay şişkinliklerini ve sabit genişliği destekleyen sürekli, çok parçalı bir çoklu çizgi çizer.",
+        "LINE (L) tek tek çizgi parçaları çizer; PLINE (PL) çizgi ve yaylardan oluşan tek bir bağlı çoklu çizgi çizer. İlk noktadan sonra Genişlik (W) veya Yarım genişlik (H) sonraki parçaların başlangıç ve bitiş genişliğini ayarlar (geniş bir ok: W 2 2, sonra uç için W 6 0). Yay (A) çizgiyi sürdüren yaylar çizer; yay modunda Yarıçap (R), Merkez (CE), Açı (AN) ve İkinci nokta (S) sonraki yayı belirler. U son parçayı kaldırır.",
         "CIRCLE (C) Merkez-Yarıçap, Çap, 2P, 3P ve TTR seçeneklerini destekler; ARC (A) 3 noktalı veya merkez tabanlı dairesel yaylar çizer.",
         "RECTANG (REC) ilk köşeden sonra imleç yanında Genişlik ve Yükseklik alanlarını gösterir (Tab alanı değiştirir, Enter çizer, işaretsiz değerler imleci izler, eksi işareti yönü belirler); POLYGON (POL), ELLIPSE (EL) ve SPLINE kapalı profiller ve düzgün NURBS eğrileri oluşturur.",
         "SPLINECV, kontrol noktaları yerleştirerek spline eğrileri çizer.",

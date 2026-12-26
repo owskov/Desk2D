@@ -269,7 +269,7 @@
         "ponto"
       ],
       "steps": [
-        "LINE (L) desenha segmentos de linha individuais; PLINE (PL) desenha uma polilinha contínua de vários segmentos com suporte a trechos em arco e largura constante.",
+        "LINE (L) desenha segmentos de linha soltos; PLINE (PL) desenha uma polilinha contínua de linhas e arcos. Após o primeiro ponto, Largura (W) ou Meia largura (H) define a largura inicial e final dos próximos segmentos (uma seta larga: W 2 2 e depois W 6 0 para a ponta). Arco (A) desenha arcos que continuam a linha; no modo arco, Raio (R), Centro (CE), Ângulo (AN) e Segundo ponto (S) definem o próximo arco. U remove o último segmento.",
         "CIRCLE (C) oferece suporte a Centro-Raio, Diâmetro, 2P, 3P e TTR; ARC (A) desenha arcos circulares por 3 pontos ou baseados no centro.",
         "RECTANG (REC) mostra os campos Largura e Altura junto ao cursor após o primeiro canto (Tab alterna o campo, Enter desenha, valores sem sinal seguem o cursor e o sinal de menos define a direção); POLYGON (POL), ELLIPSE (EL) e SPLINE criam perfis fechados e curvas NURBS suaves.",
         "SPLINECV desenha splines posicionando vértices de controle.",
