@@ -104,7 +104,8 @@ export const FingerBoxDialog: React.FC<Props> = ({ doc, onClose, onStartPlaceEnt
       return;
     }
     const anchor = { x: Math.round(doc.camera.x), y: Math.round(doc.camera.y) };
-    const entities = fingerBoxEntities(result, doc, anchor);
+    const names = Object.fromEntries(result.plates.map((pl) => [pl.id, plateName(pl.id)]));
+    const entities = fingerBoxEntities(result, doc, anchor, { names });
     const layerBlocked = unusableLayerMessage(doc, [doc.currentLayer], 'FINGERBOX');
     if (layerBlocked) {
       setPlaceError(tr('The current layer is hidden, frozen or locked. Make a visible, unlocked layer current (Layers panel), then try again.'));

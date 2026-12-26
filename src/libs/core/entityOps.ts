@@ -5811,6 +5811,17 @@ function transformEntityV4Meta(
       ...(e.slotMeta.arcCenter ? { arcCenter: mapPoint(e.slotMeta.arcCenter) } : {}),
     };
   }
+  // A fixed wood grain turns and mirrors with its part (a line: kept as 0–180°), so the cut list and nesting still
+  // read the direction the grain really has in the drawing.
+  const grain = e.cutListMeta?.grainAngleDeg;
+  if (typeof grain === 'number' && Number.isFinite(grain)) {
+    const rad = (grain * Math.PI) / 180;
+    const o = mapPoint({ x: 0, y: 0 });
+    const q = mapPoint({ x: Math.cos(rad), y: Math.sin(rad) });
+    const deg = (Math.atan2(q.y - o.y, q.x - o.x) * 180) / Math.PI;
+    const folded = Math.round((((deg % 180) + 180) % 180) * 1e6) / 1e6 % 180;
+    if (Number.isFinite(folded) && Math.abs(q.x - o.x) + Math.abs(q.y - o.y) > 0) e.cutListMeta = { ...e.cutListMeta, grainAngleDeg: folded };
+  }
   if (e.type === 'mline' && e.openings && scaleFactor !== 1) {
     e.openings = e.openings.map((op) => ({
       ...op,

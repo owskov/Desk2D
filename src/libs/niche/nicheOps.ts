@@ -72,8 +72,16 @@ export interface CutListRow {
   partName: string;
   material: string;
   thicknessMm: number;
+  /** Measured outline along / across the grain: the cut size when the outline is a kerf-compensated cut path. */
   length: number; // along grain
   width: number;  // across grain
+  /**
+   * Only for a panel whose outline already includes the kerf (`cutListMeta.kerf`, e.g. a Box Maker plate): the finished
+   * size (outline minus the kerf) and that kerf, in mm. `length` / `width` are then the cut size.
+   */
+  finishedLength?: number;
+  finishedWidth?: number;
+  kerfMm?: number;
   grainAngleDeg: number;
   quantity: number;
   areaM2: number;
@@ -90,8 +98,13 @@ export interface CutListReport {
   holeCount: number;
   /** Open outlines (open polylines, lines, arcs, open splines) that could not be measured as panels. */
   skippedOpenIds: string[];
+  /** Material and thickness for panels without their own (the prompt's default); `''` = material left open. */
   material: string;
   thicknessMm: number;
+  /** The same default thickness in drawing units. */
+  thickness: number;
+  /** Panels listed with their own thickness from the drawing (e.g. Box Maker plates). */
+  ownThicknessCount: number;
 }
 
 export interface CutListOptions {
@@ -173,8 +186,6 @@ export function generateWoodworkingCutList(
   const toMm =
     doc.settings.units === 'm' ? 1000 : doc.settings.units === 'cm' ? 10 : doc.settings.units === 'in' ? 25.4 : doc.settings.units === 'ft' ? 304.8 : 1;
   const stock = getDefaultCutListStock(doc.settings.units);
-  const defaultMaterial = (opts.material ?? '').trim() || stock.material;
-  const defaultThickness = opts.thickness !== undefined && Number.isFinite(opts.thickness) && opts.thickness > 0 ? opts.thickness : stock.thickness;
 
   // Part / hole classification is the CAM contour tree itself (same eligibility, containment and depth as the
   // kerf step and the G-code), always against the WHOLE drawing, so selecting just a cut-out never lists it as a panel.
@@ -218,6 +229,20 @@ export function generateWoodworkingCutList(
       .map((c) => c.ent),
     ...metaOnly,
   ]);
+
+  // Panels that know their own thickness (Box Maker plates) never get the 18 mm stock silently: when every listed panel
+  // has one, the default is that thickness (the most common) and the material stays open unless the user names one.
+  const ownThickness = [...panelEntities].map((e) => e.cutListMeta?.thickness).filter((t): t is number => typeof t === 'number' && Number.isFinite(t) && t > 0);
+  const allOwn = panelEntities.size > 0 && ownThickness.length === panelEntities.size;
+  const commonThickness = (() => {
+    const n = new Map<number, number>();
+    for (const t of ownThickness) n.set(t, (n.get(t) ?? 0) + 1);
+    return [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  })();
+  const defaultMaterial = opts.material !== undefined ? opts.material.trim() : allOwn && ![...panelEntities].some((e) => e.cutListMeta?.material?.trim()) ? '' : stock.material;
+  const defaultThickness = opts.thickness !== undefined && Number.isFinite(opts.thickness) && opts.thickness > 0
+    ? opts.thickness
+    : allOwn && commonThickness !== undefined ? commonThickness : stock.thickness;
 
   // Every closed panel (polyline, circle, ellipse, closed spline) is measured in the grain frame from its outline
   const ringByEnt = new Map(contours.filter((c) => c.ring.length >= 3).map((c) => [c.ent, c.ring]));
@@ -264,14 +289,19 @@ export function generateWoodworkingCutList(
     const thicknessMm = Number(((meta.thickness ?? defaultThickness) * toMm).toFixed(2));
     const length = Number(lengthMm.toFixed(2));
     const width = Number(widthMm.toFixed(2));
+    const kerfMm = typeof meta.kerf === 'number' && Number.isFinite(meta.kerf) && meta.kerf > 0 ? meta.kerf * toMm : 0;
+    const finished = kerfMm > 0 && lengthMm > kerfMm && widthMm > kerfMm
+      ? { finishedLength: Number((lengthMm - kerfMm).toFixed(2)), finishedWidth: Number((widthMm - kerfMm).toFixed(2)), kerfMm: Number(kerfMm.toFixed(3)) }
+      : {};
     const areaM2 = Number(((length * width * qty) / 1_000_000).toFixed(4));
     rows.push({
       entityId: e.id,
-      partName: meta.partName ?? e.nestCopy?.partName ?? `Panel ${idx++}`,
+      partName: meta.partName?.trim() || e.nestCopy?.partName || `Panel ${idx++}`,
       material: meta.material ?? e.nestCopy?.material ?? defaultMaterial,
       thicknessMm,
       length,
       width,
+      ...finished,
       grainAngleDeg: grainDeg,
       quantity: qty,
       areaM2,
@@ -298,6 +328,8 @@ export function generateWoodworkingCutList(
     skippedOpenIds,
     material: defaultMaterial,
     thicknessMm: Number((defaultThickness * toMm).toFixed(2)),
+    thickness: defaultThickness,
+    ownThicknessCount: ownThickness.length,
   };
 }
 

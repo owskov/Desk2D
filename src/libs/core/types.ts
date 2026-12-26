@@ -504,6 +504,12 @@ export interface BaseEntity {
     thickness?: number;
     grainAngleDeg?: number;
     quantity?: number;
+    /**
+     * The outline is already the cut path for this kerf (drawing units): offset outwards by kerf / 2, as the Box
+     * Maker draws it. The cut list then shows the finished size (cut path minus kerf) beside the cut size, so the
+     * kerf is never added a second time.
+     */
+    kerf?: number;
   };
 }
 
