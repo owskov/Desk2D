@@ -10929,5 +10929,19 @@
   "{v0} marking objects on layer {v1} are left out": "{v0} marking objects on layer {v1} are left out",
   "{v0} (select only marking to cut it).": "{v0} (select only marking to cut it).",
   "Drawn in {unit}: scale {scale} gives its real size in this drawing.": "Drawn in {unit}: scale {scale} gives its real size in this drawing.",
-  "This block does not say which unit it is drawn in. Check its size: a standard part drawn in mm needs scale {scale} here.": "This block does not say which unit it is drawn in. Check its size: a standard part drawn in mm needs scale {scale} here."
+  "This block does not say which unit it is drawn in. Check its size: a standard part drawn in mm needs scale {scale} here.": "This block does not say which unit it is drawn in. Check its size: a standard part drawn in mm needs scale {scale} here.",
+  "Make the toolpaths again for {v0} {v1}": "Make the toolpaths again for {v0} {v1}",
+  "Not saved: 1 kerf toolpath is out of date. Its outline changed after the toolpath was made, so the file would cut the old path. Make the toolpaths again, then save the file.": "Not saved: 1 kerf toolpath is out of date. Its outline changed after the toolpath was made, so the file would cut the old path. Make the toolpaths again, then save the file.",
+  "Not saved: {v0} kerf toolpaths are out of date. Their outlines changed after the toolpaths were made, so the file would cut the old paths. Make the toolpaths again, then save the file.": "Not saved: {v0} kerf toolpaths are out of date. Their outlines changed after the toolpaths were made, so the file would cut the old paths. Make the toolpaths again, then save the file.",
+  "Make the toolpaths again": "Make the toolpaths again",
+  "cmd.history::KERFCOMP: {made} {removed}": "KERFCOMP: {made} {removed}",
+  "cmd.history::KERFCOMP: {made}": "KERFCOMP: {made}",
+  "cmd.history::Made 1 out-of-date kerf toolpath again for its outline as it is now.": "Made 1 out-of-date kerf toolpath again for its outline as it is now.",
+  "cmd.history::Made {count} out-of-date kerf toolpaths again for their outlines as they are now.": "Made {count} out-of-date kerf toolpaths again for their outlines as they are now.",
+  "cmd.history::Removed 1 toolpath whose outline is gone or too narrow for the cutter.": "Removed 1 toolpath whose outline is gone or too narrow for the cutter.",
+  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.",
+  "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).",
+  "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).",
+  "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.",
+  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again."
 }

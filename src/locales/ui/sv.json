@@ -10929,5 +10929,19 @@
   "{v0} marking objects on layer {v1} are left out": "{v0} märkningsobjekt på lager {v1} utelämnas",
   "{v0} (select only marking to cut it).": "{v0} (välj endast märkning för att skära den).",
   "Drawn in {unit}: scale {scale} gives its real size in this drawing.": "Ritad i {unit}: skala {scale} ger verklig storlek i den här ritningen.",
-  "This block does not say which unit it is drawn in. Check its size: a standard part drawn in mm needs scale {scale} here.": "Blocket anger inte vilken enhet det är ritat i. Kontrollera storleken: en standarddel ritad i mm behöver skala {scale} här."
+  "This block does not say which unit it is drawn in. Check its size: a standard part drawn in mm needs scale {scale} here.": "Blocket anger inte vilken enhet det är ritat i. Kontrollera storleken: en standarddel ritad i mm behöver skala {scale} här.",
+  "Make the toolpaths again for {v0} {v1}": "Beräkna banorna igen för {v0} {v1}",
+  "Not saved: 1 kerf toolpath is out of date. Its outline changed after the toolpath was made, so the file would cut the old path. Make the toolpaths again, then save the file.": "Inte sparad: 1 snittbreddsbana är inaktuell. Konturen ändrades efter att banan skapades, så filen skulle skära den gamla banan. Beräkna banorna igen och spara sedan filen.",
+  "Not saved: {v0} kerf toolpaths are out of date. Their outlines changed after the toolpaths were made, so the file would cut the old paths. Make the toolpaths again, then save the file.": "Inte sparad: {v0} snittbreddsbanor är inaktuella. Konturerna ändrades efter att banorna skapades, så filen skulle skära de gamla banorna. Beräkna banorna igen och spara sedan filen.",
+  "Make the toolpaths again": "Beräkna banorna igen",
+  "cmd.history::KERFCOMP: {made} {removed}": "KERFCOMP: {made} {removed}",
+  "cmd.history::KERFCOMP: {made}": "KERFCOMP: {made}",
+  "cmd.history::Made 1 out-of-date kerf toolpath again for its outline as it is now.": "Beräknade 1 inaktuell snittbreddsbana igen för konturen som den är nu.",
+  "cmd.history::Made {count} out-of-date kerf toolpaths again for their outlines as they are now.": "Beräknade {count} inaktuella snittbreddsbanor igen för konturerna som de är nu.",
+  "cmd.history::Removed 1 toolpath whose outline is gone or too narrow for the cutter.": "Tog bort 1 bana vars kontur är borta eller för smal för verktyget.",
+  "cmd.history::Removed {count} toolpaths whose outlines are gone or too narrow for the cutter.": "Tog bort {count} banor vars konturer är borta eller för smala för verktyget.",
+  "1 text on a marking layer is not cut: CNC / CAM cuts lines only. Turn it into lines with TXTEXP, or write it as engraving text (ENGRAVETEXT).": "1 text på ett märklager skärs inte: CNC/CAM skär bara linjer. Gör om den till linjer med TXTEXP, eller skriv den som graveringstext (ENGRAVETEXT).",
+  "{v0} texts on marking layers are not cut: CNC / CAM cuts lines only. Turn them into lines with TXTEXP, or write them as engraving text (ENGRAVETEXT).": "{v0} texter på märklager skärs inte: CNC/CAM skär bara linjer. Gör om dem till linjer med TXTEXP, eller skriv dem som graveringstext (ENGRAVETEXT).",
+  "Cuts 1 kerf toolpath from CNC / CAM ({v0} {v1} kerf) instead of its outline. The kerf set here is not added to it again.": "Skär 1 kerf-bana från CNC/CAM ({v0} {v1} snitt) i stället för dess kontur. Snittbredden här läggs inte till en gång till.",
+  "Cuts {v2} kerf toolpaths from CNC / CAM ({v0} {v1} kerf) instead of their outlines. The kerf set here is not added to them again.": "Skär {v2} kerf-banor från CNC/CAM ({v0} {v1} snitt) i stället för deras konturer. Snittbredden här läggs inte till en gång till."
 }

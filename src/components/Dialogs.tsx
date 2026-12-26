@@ -144,6 +144,7 @@ import { SuperHatchDialog } from './SuperHatchDialog';
 import { FingerBoxDialog } from './FingerBoxDialog';
 import type { SuperHatchOptions } from '@core/index';
 import { PackageExportDialog } from './PackageExportDialog';
+import { nestSheetsStaleKerf, refreshStaleKerfToolpaths, staleKerfRefreshedLog, type KerfRefreshResult } from '@cam/kerfCutFile';
 import { PdfExportButton } from './PdfExportButton';
 import { UpdateDialog } from './UpdateDialog';
 import { buildHatchThumbnailSegments } from '../libs/ui/hatchPreview';
@@ -958,6 +959,17 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onDownloadBlob={props.onDownloadBlob}
             onLog={props.onLog}
             onConfirmArrayCopy={props.onConfirmArrayCopy}
+            onRefreshKerf={() => {
+              let made: KerfRefreshResult | null = null;
+              props.onCommitDoc((d) => {
+                made = refreshStaleKerfToolpaths(d, nestSheetsStaleKerf(d));
+                return made.doc;
+              }, true, {
+                onOutcome: (applied) => {
+                  if (applied && made) props.onLog([staleKerfRefreshedLog(made)]);
+                },
+              });
+            }}
           />
         )}
         {V3_DIALOG_SET.has(dialog) && (
