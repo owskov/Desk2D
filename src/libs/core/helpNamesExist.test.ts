@@ -24,7 +24,7 @@ const NOT_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   'file formats and versions': ['DWG', 'DXF', 'F2D', 'PDF', 'SVG', 'PNG', 'CSV', 'JSON', 'XLSX', 'HTML', 'TXT', 'ZIP', 'MSI', 'XMP', 'ICC', 'OCG', 'TOC', 'R12', 'R15', 'R2000', 'NURBS'],
   'paper, standards and units': ['A0', 'A3', 'A4', 'ANSI', 'IEC', 'DK', 'DE', 'EN', 'RPM'],
   'object snap modes and options typed at a prompt': ['END', 'MID', 'CEN', 'QUA', 'INT', 'PER', 'TAN', 'EXT', 'INS', 'NOD', 'NEA', 'TTR', 'FIT', 'ARRANGE', 'CCW', 'BOTH', 'AND'],
-  'layer, pattern and property names in the drawing': ['BYLAYER', 'CENTER', 'CURVES', 'BEND', 'SCORE', 'HOLES', 'NESTED', 'SOLID', 'ANSI31', 'ANSI32', 'ANSI37', 'CROSS', 'BRICK', 'CONC', 'HEX', 'ROOM', 'CUSTOMPROPERTY', 'WCS', 'NOTES', 'NOTITIES', 'NOTIZEN', 'NOTAS', 'NOTE', 'UWAGI', 'ANTECKNINGAR', 'NOTATER', 'NOTLAR'],
+  'layer, pattern and property names in the drawing': ['BYLAYER', 'CENTER', 'DEFPOINTS', 'CURVES', 'BEND', 'SCORE', 'HOLES', 'NESTED', 'SOLID', 'ANSI31', 'ANSI32', 'ANSI37', 'CROSS', 'BRICK', 'CONC', 'HEX', 'ROOM', 'CUSTOMPROPERTY', 'WCS', 'NOTES', 'NOTITIES', 'NOTIZEN', 'NOTAS', 'NOTE', 'UWAGI', 'ANTECKNINGAR', 'NOTATER', 'NOTLAR'],
   'example values the user types or sees': ['FURNITURE', 'WALLS', 'STOOL', 'UPPERCASE', 'NAME', 'HUL', 'HULLER', 'CIRCEL', 'W001', 'F1', 'S1', 'H1', 'C2', 'C4', 'SUM', 'VALUE', 'M8', 'R32', 'R60', 'DN100', 'XY'],
   'G-code words': ['G02', 'G03', 'G2', 'G3', 'G4', 'G20', 'G21', 'GRBL', 'X0', 'Y0', 'Z0'],
   'function keys (checked as shortcuts below)': ['F2', 'F3', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'],
