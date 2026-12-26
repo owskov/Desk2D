@@ -3675,6 +3675,9 @@ export const App: React.FC = () => {
     return new PanelUndo(dialog.toUpperCase(), undoStack);
   }, [dialog, currentTab.tabId]);
   const panelUndo = modalUndo ?? dockUndo;
+  // Like Undo, Redo inside Sheets stops at the dialog's opening boundary.
+  const earlierSheetRedo = useMemo(() => dialog === 'layouts'
+    ? new WeakSet((currentTab.beditSession ?? currentTab).redoStack) : null, [dialog, currentTab.tabId]);
   useLayoutEffect(() => {
     dockUndo?.sync(undoStack);
     modalUndo?.sync(undoStack);
@@ -11682,6 +11685,14 @@ export const App: React.FC = () => {
         handleUndo();
         return;
       }
+      if (earlierSheetRedo && (e.ctrlKey || e.metaKey) && !e.altKey && (k === 'y' || (k === 'z' && e.shiftKey)) &&
+          !control?.matches('input:not([type=checkbox],[type=radio]), textarea, [contenteditable=true]')) {
+        e.preventDefault();
+        const stack = (currentTab.beditSession ?? currentTab).redoStack;
+        const next = stack[stack.length - 1];
+        if (next && !earlierSheetRedo.has(next)) handleRedo();
+        return;
+      }
       if (dialog && !dockedPanelOpen) {
         if (e.key === 'Escape') {
           // Feedback with typed input asks "Discard your feedback?" first; Esc on that question keeps editing.
@@ -12086,6 +12097,9 @@ export const App: React.FC = () => {
     appendLogs,
     handleUndo,
     handleRedo,
+    earlierSheetRedo,
+    currentTab.redoStack,
+    currentTab.beditSession,
     modalUndo,
     dockUndo,
     handleNewBlankDrawing,

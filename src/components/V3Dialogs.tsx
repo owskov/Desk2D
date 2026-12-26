@@ -1123,13 +1123,16 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
       <div className="modal-body grid-2">
         <div className="span-2 mini-row" style={{ flexWrap: 'wrap' }}>
           {[
-            ['Date', '%<\\AcVar Date>%'],
-            ['Filename', '%<\\AcVar Filename>%'],
-            ['Object Count', 'Objects: %<\\AcVar EntityCount>%'],
-            ['Units', 'Units: %<\\AcVar Units>%'],
-            ['Layers', 'Layers: %<\\AcVar LayerCount>%'],
+            [tr('Date'), '%<\\AcVar Date>%'],
+            [tr('File name'), '%<\\AcVar Filename>%'],
+            [tr('Object Count'), tr('Objects') + ': %<\\AcVar EntityCount>%'],
+            [tr('Units'), tr('Units') + ': %<\\AcVar Units>%'],
+            [tr('Layers'), tr('Layers') + ': %<\\AcVar LayerCount>%'],
+            [tr('Sheet name', 'field'), '%<\\AcVar Layout>%'],
           ].map(([lbl, expr]) => (
-            <button key={lbl} type="button" className="mini-btn" onClick={() => setTpl(expr)}>{lbl}</button>
+            <button key={lbl} type="button" className="mini-btn" style={{ flex: '1 0 auto', whiteSpace: 'nowrap' }} onClick={() => setTpl(expr)}>
+              {lbl}
+            </button>
           ))}
         </div>
         <label className="span-2">{tr("Field Expression")}<input type="text" value={tpl} onChange={(e) => setTpl(e.target.value)} /></label>

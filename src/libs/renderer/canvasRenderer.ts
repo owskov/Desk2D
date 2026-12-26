@@ -4275,7 +4275,7 @@ export function renderPaperSpaceLayout(
     ctx.clip();
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    for (const item of titleBlockTexts(doc, layout, pw * (72 / 25.4), 'Desk2D', canvasLabelLang)) {
+    for (const item of titleBlockTexts(doc, layout, pw * (72 / 25.4), 'Desk2D - ' + layout.name, canvasLabelLang)) {
       const capPx = item.sizePt * HELVETICA_CAP_EM * ptToPx;
       if (!item.text) continue;
       ctx.fillStyle = item.role === 'label' ? '#475569' : item.role === 'footer' ? '#64748b' : '#0f172a';

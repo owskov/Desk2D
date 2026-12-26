@@ -750,7 +750,7 @@
         "git"
       ],
       "steps": [
-        "Uitvoer › Bladen & publiceren › Bladen (LAYOUT) toont je bladen. Desk2D start elke tekening met twee automatische bladen; hernoem er een of voeg een viewport toe en het wordt jouw eigen blad.",
+        "Uitvoer › Bladen & publiceren › Bladen (LAYOUT) toont je bladen. Desk2D start elke tekening met twee automatische bladen; hernoem er een of voeg een viewport toe en het wordt jouw eigen blad. Dubbelklik op het tabblad van een blad om de naam te wijzigen. Ctrl+Z maakt de wijziging ongedaan en Ctrl+Y herstelt deze. Een zelf ingevoerde titel blijft staan. Anders toont het titelblok de naam die u het blad hebt gegeven of, bij de standaardnaam, de naam van de tekening. Kies in FIELD de optie Bladnaam voor de huidige ruimte.",
         "MVIEW plaatst een viewport met de muis: klik twee hoekpunten op het blad. Hoeken snappen op de bladrand, marge, onderhoek en andere viewports. Typ 50 voor 1:50 of FIT voor automatische schaal; ARRANGE vult het blad met gelijkmatige viewports. Enter of Esc rondt af.",
         "VPLAYER verbergt of toont een laag in slechts één viewport: typ de laagnaam (bijv. MEUBELS). Typ de naam opnieuw om de laag weer te tonen. Werkt ook vanuit Modelruimte — Desk2D schakelt automatisch naar het blad.",
         "PAGESETUP stelt papierformaat, richting, schaal, marges (Standaard 10 mm of Volledige pagina 0 mm), titelblok, titel en tekeningnummer in. PLOTSTYLE stelt de pentabel in: schermkleur → papierkleur en lijndikte.",
