@@ -591,12 +591,66 @@ describe('Laser-Heal plan counts what the studio repairs (user test bank-f-002-0
     const doc = () => docWith([rect(0, 0, 120, 80), line(10, 0, 13, 0), line(13.05, 0, 16, 0)]);
     const res = prepareAiForLaser(doc(), all);
     expect(res.allEntities).toHaveLength(1);
-    expect(laserHealFindings(res).duplicates).toBe(1);
+    // Two drawn strokes removed as duplicates — the same count as with the gap rule off (council R5).
+    expect(laserHealFindings(res).duplicates).toBe(2);
+    const off = prepareAiForLaser(doc(), applyLaserHealPlan(getAiLaserPreset('auto'), setLaserHealRuleOn(createLaserHealPlan(), 'gaps', false)));
+    expect(laserHealFindings(off).duplicates).toBe(2);
     expect(laserHealFindings(res).gaps).toBe(0);
     expect(res.preview.changes.some((c) => c.sub === 'gap-join')).toBe(false);
     // A stroke joined onto a kept path across the same gap still counts.
     const kept = prepareAiForLaser(docWith([rect(0, 0, 120, 80), line(30, 40, 50, 40), line(50.05, 40, 50.15, 40)]), all);
     expect(laserHealFindings(kept).gaps).toBe(1);
+  });
+
+  describe('gaps are counted by what the joiner built, not by position (council R5)', () => {
+    const plateWithGap = () => [line(0, 0, 120, 0), line(120, 0, 120, 80), line(120, 80, 0, 80), line(0, 80, 0, 0.05)];
+    const gapSpots = (r: ReturnType<typeof prepareAiForLaser>) => r.preview.changes.filter((c) => c.kind === 'closed' && c.sub === 'gap-join');
+
+    it('a loose stroke ending right at the closed gap does not hide it', () => {
+      const res = prepareAiForLaser(docWith([...plateWithGap(), line(0, 0.025, -10, 0.025)]), all);
+      expect(res.stats.cutCount).toBe(1);
+      expect(laserHealFindings(res).gaps).toBe(1);
+      expect(gapSpots(res)).toHaveLength(1);
+    });
+
+    it('a removed duplicate stroke across the closed gap does not hide it', () => {
+      const res = prepareAiForLaser(docWith([...plateWithGap(), line(-10, 0.025, 10, 0.025), line(-10, 0.025, 10, 0.025)]), all);
+      expect(res.stats.cutCount).toBe(1);
+      expect(res.stats.duplicatesRemoved).toBeGreaterThan(0);
+      expect(laserHealFindings(res).gaps).toBe(1);
+    });
+
+    it('a removed duplicate edge next to the closed gap does not hide it', () => {
+      const res = prepareAiForLaser(docWith([...plateWithGap(), line(0, 0.02, 120, 0.02)]), all);
+      expect(res.stats.cutCount).toBe(1);
+      expect(laserHealFindings(res).gaps).toBe(1);
+    });
+
+    it('a gap between doubled loose strokes is found, and the rule decides whether it closes', () => {
+      const doubled = () => docWith([...plateWithGap(), ...plateWithGap()]);
+      const on = prepareAiForLaser(doubled(), all);
+      expect(on.stats.cutCount).toBe(1);
+      expect(laserHealFindings(on).gaps).toBe(1);
+      expect(gapSpots(on)).toHaveLength(1);
+      const off = prepareAiForLaser(doubled(), applyLaserHealPlan(getAiLaserPreset('auto'), setLaserHealRuleOn(plan, 'gaps', false)));
+      expect(off.stats.cutCount).toBe(0);
+      // The duplicates count does not move with the gap rule: four drawn copies removed either way.
+      const onPlan = prepareAiForLaser(doubled(), applyLaserHealPlan(getAiLaserPreset('auto'), plan));
+      expect(laserHealFindings(onPlan).duplicates).toBe(4);
+      expect(laserHealFindings(off).duplicates).toBe(4);
+    });
+
+    it('a gap wider than the join distance that slot expansion closes is not a gap the rule closed', () => {
+      const slotted = { ...getAiLaserPreset('auto'), openInsideAction: 'expand-slot' as const, openOutsideAction: 'keep-cut' as const };
+      for (const g of [0.25, 0.3, 0.45]) {
+        const doc = () => docWith([rect(0, 0, 100, 40), line(20, 20, 50, 20), line(50 + g, 20, 80, 20)]);
+        const on = prepareAiForLaser(doc(), applyLaserHealPlan(slotted, plan));
+        const off = prepareAiForLaser(doc(), applyLaserHealPlan(slotted, setLaserHealRuleOn(plan, 'gaps', false)));
+        expect(laserHealFindings(on).gaps).toBe(0);
+        expect(gapSpots(on)).toHaveLength(0);
+        expect(off.allEntities.length).toBe(on.allEntities.length);
+      }
+    });
   });
 
   it('the duplicates rule acts the same whether the gap rule is on or off (council R4)', () => {

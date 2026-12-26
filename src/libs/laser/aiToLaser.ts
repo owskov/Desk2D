@@ -57,7 +57,6 @@ import {
   LASER_HEAL_SHARP_CORNER_DEG,
   type HealDustItem,
   closedDustRings,
-  closedEndGaps,
   createParityIndex,
   findEndGaps,
   insideByParity,
@@ -2476,13 +2475,16 @@ function joinOpenEntities(
   joinedSegKinds: Map<string, JoinSegKind[]>;
   /** Output ids that really join 2+ original entities (provenance for the "Show changes" join spots). */
   joinedOutIds: Set<string>;
+  /** For each new output path: the ids of the input items it is built from (Laser-Heal counts closed gaps by this). */
+  joinedOutSources: Map<string, Set<string>>;
 } {
   const curvedSourceIds = new Set<string>();
   const joinedSegKinds = new Map<string, JoinSegKind[]>();
   const joinedOutIds = new Set<string>();
+  const joinedOutSources = new Map<string, Set<string>>();
   const shapeTol = shapeTolMm ?? tolMm;
   if (items.length < 2 || tolMm <= 0) {
-    return { joined: items, joinedCount: 0, curvedSourceIds, joinedSegKinds, joinedOutIds };
+    return { joined: items, joinedCount: 0, curvedSourceIds, joinedSegKinds, joinedOutIds, joinedOutSources };
   }
 
   let used = new Uint8Array(items.length);
@@ -4376,7 +4378,9 @@ function joinOpenEntities(
         for (const eIdx of cycEdges) edgeUseCount.set(eIdx, (edgeUseCount.get(eIdx) ?? 0) + 1);
         const base = items[cycEdges[0]].entity;
         const newId = createId();
-        if (new Set(cycEdges.map((eIdx) => origIdByEntId.get(items[eIdx].entity.id) ?? items[eIdx].entity.id)).size >= 2) joinedOutIds.add(newId);
+        const cycSources = new Set(cycEdges.map((eIdx) => origIdByEntId.get(items[eIdx].entity.id) ?? items[eIdx].entity.id));
+        joinedOutSources.set(newId, cycSources);
+        if (cycSources.size >= 2) joinedOutIds.add(newId);
         if (cycEdges.some((eIdx) => isNativeCurved(items[eIdx].entity))) curvedSourceIds.add(newId);
         const closeGap = dist(cycVerts[0], cycVerts[cycVerts.length - 1]);
         const lastSegBulged = Boolean(cycVerts.length >= 2 && cycVerts[cycVerts.length - 2].bulge && Math.abs(cycVerts[cycVerts.length - 2].bulge!) > 1e-6);
@@ -4879,6 +4883,7 @@ function joinOpenEntities(
         }
       }
       const newId = createId();
+      joinedOutSources.set(newId, new Set(memberIdxs.map((mIdx) => origIdByEntId.get(items[mIdx].entity.id) ?? items[mIdx].entity.id)));
       if (chainJoinsOriginals) joinedOutIds.add(newId);
       if (chainHasCurved) curvedSourceIds.add(newId);
       if (chainSegKinds) joinedSegKinds.set(newId, chainSegKinds);
@@ -4903,7 +4908,7 @@ function joinOpenEntities(
     }
   }
 
-  return { joined: out, joinedCount: joinedOrigIds.size, curvedSourceIds, joinedSegKinds, joinedOutIds };
+  return { joined: out, joinedCount: joinedOrigIds.size, curvedSourceIds, joinedSegKinds, joinedOutIds, joinedOutSources };
 }
 
 /** Expand an open stroke into a closed laser-cut slot of width `slotWidthMm` with rounded caps. */
@@ -6675,10 +6680,10 @@ function prepareAiForLaserPass(
     cappedChanges.add(key);
     return true;
   };
-  /** Laser-Heal: paths removed after the loose ends were measured (a gap on one of them was not closed, it went). */
-  let removedAfterGaps: CadEntity[] | null = null;
+  /** Laser-Heal: ids of paths removed after joining (a gap the joiner closed on one of them went with it). */
+  let removedAfterGaps: Set<string> | null = null;
   const pushRemoved = (e: CadEntity, sub: AiLaserChangeSub) => {
-    removedAfterGaps?.push(e);
+    removedAfterGaps?.add(e.id);
     if (countIfCapped('removed', sub)) return;
     const bb = entityExactBBox(e, sampleTol);
     if (!bb) {
@@ -6888,25 +6893,59 @@ function prepareAiForLaserPass(
   let joinedSegKinds = new Map<string, JoinSegKind[]>();
   // Laser-Heal may narrow the join distance (its gap rule off = ends in contact only); Core uses joinToleranceMm.
   const joinTol = options.joinGapMm ?? options.joinToleranceMm;
-  // Laser-Heal only: gaps between the free ends of different paths, measured before joining; after the run, the ones
-  // no longer open are the gaps the rule closed (counted and located, whichever stage closed them).
-  const healEndGaps: HealEndGap[] =
-    options.laserHeal && cutOpen.length > 1
-      ? findEndGaps(
-          cutOpen.flatMap((c, owner) => {
-            const ep = entityEndpoints(c.entity);
-            return ep ? [{ p: ep.start, owner }, { p: ep.end, owner }] : [];
-          }),
-          LASER_JOIN_CONTACT_MM,
-          Math.max(joinTol, options.closeMicroGapMm),
-        )
-      : [];
-  if (healEndGaps.length > 0) removedAfterGaps = [];
+  // Laser-Heal only: gaps between the free ends of different paths that the joiner can close (≤ join distance),
+  // measured before joining. A gap counts as closed only when ONE joined path is built from the paths on both sides
+  // and has no open end left at the gap, and that path is not removed later (provenance, not position: council R5).
+  const gapPaths: Array<{ id: string; start: Point2D; end: Point2D }> = [];
+  if (options.laserHeal && cutOpen.length > 1) {
+    for (const c of cutOpen) {
+      const ep = entityEndpoints(c.entity);
+      if (ep) gapPaths.push({ id: c.entity.id, start: ep.start, end: ep.end });
+    }
+  }
+  const healEndGaps: HealEndGap[] = gapPaths.length > 1 ? findEndGaps(gapPaths, LASER_JOIN_CONTACT_MM, joinTol) : [];
+  const healGapsJoined: Array<{ gap: HealEndGap; outId: string }> = [];
+  // Laser-Heal: how many drawn paths a joined path is made of, so a removed duplicate counts in drawn paths whether
+  // or not the gap rule joined its copies first (the duplicates count does not move with the gap rule; council R5).
+  const healJoinedSourceCount = new Map<string, number>();
+  if (healEndGaps.length > 0) removedAfterGaps = new Set();
   if (cutOpen.length > 1 && joinTol > 0) {
     const jRes = joinOpenEntities(cutOpen, joinTol, curveSampleTol, options.closeMicroGapMm, options.joinToleranceMm);
     joinedSegments = jRes.joinedCount;
     for (const id of jRes.curvedSourceIds) curvedSourceIds.add(id);
     joinedSegKinds = jRes.joinedSegKinds;
+    if (options.laserHeal) for (const [id, src] of jRes.joinedOutSources) healJoinedSourceCount.set(id, src.size);
+    if (healEndGaps.length > 0) {
+      const outsBySource = new Map<string, CadEntity[]>();
+      for (const j of jRes.joined) {
+        const src = jRes.joinedOutSources.get(j.entity.id);
+        if (!src || src.size < 2) continue;
+        for (const id of src) {
+          const list = outsBySource.get(id);
+          if (list) list.push(j.entity);
+          else outsBySource.set(id, [j.entity]);
+        }
+      }
+      const usedEnds = new Set<number>();
+      for (const g of healEndGaps) {
+        if (usedEnds.has(g.ka) || usedEnds.has(g.kb)) continue;
+        const bIds = g.b.map((o) => gapPaths[o].id);
+        const out = g.a
+          .flatMap((o) => outsBySource.get(gapPaths[o].id) ?? [])
+          .find((e) => {
+            const src = jRes.joinedOutSources.get(e.id)!;
+            if (!bIds.some((id) => src.has(id))) return false;
+            if (isEntityClosed(e)) return true;
+            const ep = entityEndpoints(e);
+            const reach = g.d / 2 + LASER_JOIN_CONTACT_MM;
+            return !ep || (dist(ep.start, g.mid) > reach && dist(ep.end, g.mid) > reach);
+          });
+        if (!out) continue;
+        usedEnds.add(g.ka);
+        usedEnds.add(g.kb);
+        healGapsJoined.push({ gap: g, outId: out.id });
+      }
+    }
     const stillOpen: Array<{ entity: CadEntity; sourceLayer: string }> = [];
     if (joinedSegments > 0) {
       // Only outputs that really join 2+ originals (same attribution as `joinedCount`): snapped double-cut copies,
@@ -7166,7 +7205,7 @@ function prepareAiForLaserPass(
         }
         if (allCovered) {
           droppedOpen[oi] = 1;
-          duplicatesRemoved++;
+          duplicatesRemoved += healJoinedSourceCount.get(cutOpen[oi].entity.id) ?? 1;
           retireTag(cutOpen[oi].entity);
           pushRemoved(cutOpen[oi].entity, 'duplicate');
         }
@@ -7177,7 +7216,6 @@ function prepareAiForLaserPass(
 
   // Auto-close micro-gaps on near-closed open paths (rejecting zero-area back-and-forth hairpins!)
   let microGapsClosed = 0;
-  const microGapSpots: Point2D[] = [];
   if (options.closeMicroGapMm > 0 && cutOpen.length > 0) {
     const stillOpen: Array<{ entity: CadEntity; sourceLayer: string }> = [];
     for (const item of cutOpen) {
@@ -7198,7 +7236,6 @@ function prepareAiForLaserPass(
         const closedFrom = cutClosed.length;
         const gapAt = ep ? { x: (ep.start.x + ep.end.x) / 2, y: (ep.start.y + ep.end.y) / 2 } : undefined;
         const gapBox = ep && gapAt ? pointBox(gapAt, Math.max(gap, 0.25) * 2) : undefined;
-        if (gapAt) microGapSpots.push(gapAt);
         const e = item.entity;
         retireTag(e);
         if (e.type === 'polyline') {
@@ -8443,29 +8480,13 @@ function prepareAiForLaserPass(
   const cutEntities: CadEntity[] = [...orderedCutClosed, ...optCutOpen];
   const allEntities: CadEntity[] = [...optEngrave, ...optScore, ...cutEntities];
 
-  // Laser-Heal: gaps between loose ends that the run closed. One a near-closed path closed is already counted and
-  // marked as a micro-gap; the others get their own spot, so the plan can zoom to every gap it counts.
+  // Laser-Heal: gaps between loose ends the joiner closed, each with its own spot so the plan can zoom to every gap it
+  // counts. A joined path removed later (duplicate, ignored) took its gap with it: that rule counts it, not this one.
   let gapsJoined = 0;
-  if (healEndGaps.length > 0) {
-    const openEndsAfter: Point2D[] = [];
-    for (const e of allEntities) {
-      if (isEntityClosed(e)) continue;
-      const ep = entityEndpoints(e);
-      if (ep) openEndsAfter.push(ep.start, ep.end);
-    }
-    // A gap on a path that was then removed (duplicate, ignored) went with it: that rule counts it, not this one.
-    const removedPaths = (removedAfterGaps ?? []).map((e) => sampleEntityPoints(e, 0.05).pts);
-    const onRemoved = (g: HealEndGap) =>
-      removedPaths.some((pts) => {
-        for (let k = 0; k + 1 < pts.length; k++) if (pointToSegDist(g.mid, pts[k], pts[k + 1]).d <= g.d / 2 + LASER_JOIN_CONTACT_MM) return true;
-        return pts.length === 1 && dist(pts[0], g.mid) <= g.d / 2 + LASER_JOIN_CONTACT_MM;
-      });
-    for (const g of closedEndGaps(healEndGaps, openEndsAfter, LASER_JOIN_CONTACT_MM)) {
-      if (microGapSpots.some((m) => dist(m, g.mid) <= g.d / 2 + LASER_JOIN_CONTACT_MM)) continue;
-      if (onRemoved(g)) continue;
-      gapsJoined++;
-      pushChange({ kind: 'closed', sub: 'gap-join', at: g.mid, bbox: pointBox(g.mid, Math.max(g.d, 0.25) * 2) });
-    }
+  for (const { gap: g, outId } of healGapsJoined) {
+    if (removedAfterGaps?.has(outId)) continue;
+    gapsJoined++;
+    pushChange({ kind: 'closed', sub: 'gap-join', at: g.mid, bbox: pointBox(g.mid, Math.max(g.d, 0.25) * 2) });
   }
 
   // Build After preview & vertex count
