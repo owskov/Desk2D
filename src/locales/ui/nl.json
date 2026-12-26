@@ -10927,5 +10927,11 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} blokken kunnen niet direct worden gesneden — breek ze op (EXPLODE) of selecteer losse contouren.",
   "1 marking object on layer {v1} is left out": "1 markeerobject op laag {v1} wordt weggelaten",
   "{v0} marking objects on layer {v1} are left out": "{v0} markeerobjecten op laag {v1} worden weggelaten",
-  "{v0} (select only marking to cut it).": "{v0} (selecteer alleen markering om die te snijden)."
+  "{v0} (select only marking to cut it).": "{v0} (selecteer alleen markering om die te snijden).",
+  "You are drawing on the sheet \"{name}\" (mm, {zoom}%) — Drag to Pan · Scroll to Zoom": "Je tekent op het blad ‘{name}’ (mm, {zoom}%) · Sleep om te verschuiven · Zoom met het wiel",
+  "Works on the objects of this sheet, in millimetres on the paper. The model is not changed.": "Werkt op de objecten van dit blad, in millimeters op het papier. Het model verandert niet.",
+  "On the sheet · mm": "Op het blad · mm",
+  "Sheet coordinates in mm (from the lower-left corner of the paper)": "Bladcoördinaten in mm (vanaf de linkeronderhoek van het papier)",
+  "ERASE: Deleted 1 object from the sheet. (Ctrl+Z to undo.)": "ERASE: 1 object van het blad gewist. (Ctrl+Z om ongedaan te maken.)",
+  "ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)": "ERASE: {count} objecten van het blad gewist. (Ctrl+Z om ongedaan te maken.)"
 }

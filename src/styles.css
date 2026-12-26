@@ -1259,6 +1259,12 @@ body {
   font-family: var(--font-mono);
   font-size: 10.5px;
 }
+/* papirrum-skriv: a command working on the sheet says so next to its name (cyan like the sheet frame). */
+.cmd-badge.sheet-badge {
+  background: #0e7490;
+  color: #ffffff;
+  font-family: inherit;
+}
 .cmd-cancel-x {
   border: none;
   background: transparent;

@@ -16,6 +16,7 @@ import {
 } from '@core/index';
 import { getCachedParametricDof, paramMsg } from '@parametric/index';
 import { VisibilityStatus } from './VisibilityStatus';
+import { spaceEntities } from '@core/spaceEntities';
 
 interface StatusBarProps {
   doc: CadDocument;
@@ -166,10 +167,12 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         : dofInfo.underConstrainedIds.length === 0 && dofInfo.fullyConstrainedIds.length > 0
           ? '#4ade80'
           : '#38bdf8';
+  // On a layout sheet the cursor is in paper millimetres from the sheet's lower-left corner (the UCS is the model's).
+  const onSheet = doc.activeSpace !== 'model';
   const ucsCustom =
-    Math.abs(doc.ucs.origin.x) > 1e-6 ||
+    !onSheet && (Math.abs(doc.ucs.origin.x) > 1e-6 ||
     Math.abs(doc.ucs.origin.y) > 1e-6 ||
-    Math.abs(doc.ucs.rotation) > 1e-6;
+    Math.abs(doc.ucs.rotation) > 1e-6);
   const safePrec = Number.isFinite(s.precision) ? Math.max(0, Math.min(10, Math.round(s.precision))) : 2;
   const xSpanRef = useRef<HTMLSpanElement | null>(null);
   const ySpanRef = useRef<HTMLSpanElement | null>(null);
@@ -182,12 +185,12 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
       lastWorldRef.current = pt;
       const disp = ucsCustom ? worldToUcs(pt, doc.ucs) : pt;
       if (xSpanRef.current) xSpanRef.current.textContent = `${ucsCustom ? 'uX:' : 'X:'} ${disp.x.toFixed(safePrec)}`;
-      if (ySpanRef.current) ySpanRef.current.textContent = `${ucsCustom ? 'uY:' : 'Y:'} ${disp.y.toFixed(safePrec)}`;
+      if (ySpanRef.current) ySpanRef.current.textContent = `${ucsCustom ? 'uY:' : 'Y:'} ${disp.y.toFixed(safePrec)}${onSheet ? ' mm' : ''}`;
     };
     updateDom(lastWorldRef.current);
     if (!subscribeCursorWorld) return undefined;
     return subscribeCursorWorld(updateDom);
-  }, [subscribeCursorWorld, ucsCustom, doc.ucs, safePrec]);
+  }, [subscribeCursorWorld, ucsCustom, doc.ucs, safePrec, onSheet]);
 
   const initialDisp = ucsCustom ? worldToUcs(lastWorldRef.current, doc.ucs) : lastWorldRef.current;
 
@@ -213,17 +216,19 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
       <div
         className="status-coords"
         title={
-          ucsCustom
+          onSheet
+            ? tr('Sheet coordinates in mm (from the lower-left corner of the paper)')
+            : ucsCustom
             ? trFmt('UCS Coordinates ({deg}°)', { deg: (doc.ucs.rotation * RAD2DEG).toFixed(1) }, uiLang)
             : tr('World Coordinates (X, Y)')
         }
       >
         <span ref={xSpanRef}>{ucsCustom ? 'uX:' : 'X:'} {initialDisp.x.toFixed(safePrec)}</span>
-        <span ref={ySpanRef}>{ucsCustom ? 'uY:' : 'Y:'} {initialDisp.y.toFixed(safePrec)}</span>
+        <span ref={ySpanRef}>{ucsCustom ? 'uY:' : 'Y:'} {initialDisp.y.toFixed(safePrec)}{onSheet ? ' mm' : ''}</span>
         <span className="status-sel-badge" data-testid="status-sel-badge">
           {selectedCount > 0
             ? trFmt('{count} sel', { count: selectedCount }, uiLang)
-            : trFmt('{count} obj', { count: doc.entities.length }, uiLang)}
+            : trFmt('{count} obj', { count: spaceEntities(doc).length }, uiLang)}
         </span>
       </div>
 

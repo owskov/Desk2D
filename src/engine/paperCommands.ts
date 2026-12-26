@@ -1,0 +1,124 @@
+import { activePaperLayout, paperPatch, paperSpaceView } from '@core/paperSpaceView';
+import { pickBestEntity } from '@core/entityOps';
+import type { CadDocument, CadEntity } from '@core/types';
+import type { Point2D } from '@geom/index';
+import { pickPaperBlockAt } from './blockXrefCommands';
+import {
+  computeCommandPreview,
+  handleCommandInput,
+  handleCommandPoint,
+  startCommand,
+  type ActiveCommandState,
+  type CommandActionResult,
+} from './commandRunner';
+
+/**
+ * papirrum-skriv: the commands that work directly on a layout sheet. They run on the sheet view (`paperSpaceView`), so
+ * their points, objects and heights are paper millimetres, and their changes are written back to that sheet only.
+ * Every other command that changes geometry keeps the Paper Space refusal with its one-click way to the Model tab.
+ */
+export const PAPER_EDIT_COMMANDS: ReadonlySet<string> = new Set(['ERASE']);
+
+/** The command `name` (as resolved by the Command Line) runs on the active sheet in `doc`. */
+export function runsOnSheet(doc: CadDocument, name: string | null | undefined): boolean {
+  return !!name && doc.activeSpace !== 'model' && !!activePaperLayout(doc) && PAPER_EDIT_COMMANDS.has(name.toUpperCase());
+}
+
+/**
+ * A result made on the sheet view, for the real drawing: its change is written to the sheet `layoutId` only. Objects
+ * erased on a sheet do not go to the OOPS buffer (OOPS brings objects back into Model Space); Ctrl+Z restores them.
+ */
+export function onSheetResult(res: CommandActionResult, layoutId: string): CommandActionResult {
+  if (!res.docPatch && !res.erasedEntities) return res;
+  const out: CommandActionResult = { ...res };
+  if (res.docPatch) out.docPatch = paperPatch(layoutId, res.docPatch);
+  if (res.erasedEntities) {
+    delete out.erasedEntities;
+    delete out.erasedConstraints;
+    delete out.appendErased;
+    if (out.logs) out.logs = out.logs.map(sheetEraseLine);
+  }
+  return out;
+}
+
+/** "ERASE: Deleted 2 objects. (Type OOPS to restore.)" said for a sheet, where Ctrl+Z (not OOPS) restores them. */
+export function sheetEraseLine(line: string): string {
+  const m = /^ERASE: Deleted (\d+) (objects?)\. \(Type OOPS to restore\.\)$/.exec(line);
+  return m ? `ERASE: Deleted ${m[1]} ${m[2]} from the sheet. (Ctrl+Z to undo.)` : line;
+}
+
+function sheetOf(doc: CadDocument, name: string | null | undefined): { view: CadDocument; layoutId: string } | null {
+  if (!runsOnSheet(doc, name)) return null;
+  const view = paperSpaceView(doc);
+  return view ? { view, layoutId: doc.activeSpace } : null;
+}
+
+/** `startCommand`, on the active sheet for a sheet command (see `PAPER_EDIT_COMMANDS`). */
+export function startCommandInSpace(
+  name: string,
+  doc: CadDocument,
+  selectedIds: ReadonlySet<string>,
+  opts?: Parameters<typeof startCommand>[3],
+): CommandActionResult {
+  const sheet = sheetOf(doc, name);
+  if (!sheet) return startCommand(name, doc, selectedIds, opts);
+  return onSheetResult(startCommand(name, sheet.view, selectedIds, opts), sheet.layoutId);
+}
+
+/** `handleCommandPoint`, on the active sheet for a sheet command. `pt` is then in paper millimetres. */
+export function handleCommandPointInSpace(
+  state: ActiveCommandState,
+  pt: Point2D,
+  doc: CadDocument,
+  pickTol: number,
+  meta?: Parameters<typeof handleCommandPoint>[4],
+): CommandActionResult {
+  const sheet = sheetOf(doc, state.name);
+  if (!sheet) return handleCommandPoint(state, pt, doc, pickTol, meta);
+  return onSheetResult(handleCommandPoint(state, pt, sheet.view, pickTol, meta), sheet.layoutId);
+}
+
+/** `handleCommandInput`, on the active sheet for a sheet command. */
+export function handleCommandInputInSpace(
+  state: ActiveCommandState,
+  input: string,
+  doc: CadDocument,
+  ...rest: Parameters<typeof handleCommandInput> extends [unknown, unknown, unknown, ...infer R] ? R : never
+): CommandActionResult {
+  const sheet = sheetOf(doc, state.name);
+  if (!sheet) return handleCommandInput(state, input, doc, ...rest);
+  return onSheetResult(handleCommandInput(state, input, sheet.view, ...rest), sheet.layoutId);
+}
+
+/** `computeCommandPreview`, on the active sheet for a sheet command (the ghost is then in paper millimetres). */
+export function computeCommandPreviewInSpace(
+  state: ActiveCommandState | null,
+  pt: Point2D | null,
+  doc: CadDocument,
+  ...rest: Parameters<typeof computeCommandPreview> extends [unknown, unknown, unknown, ...infer R] ? R : never
+): ReturnType<typeof computeCommandPreview> {
+  const sheet = sheetOf(doc, state?.name);
+  return computeCommandPreview(state, pt, sheet ? sheet.view : doc, ...rest);
+}
+
+/**
+ * The object on the active sheet under `mm` (paper millimetres): a text, line, circle, polyline, cloud … whose outline
+ * is within `tol`, else the smallest block whose box holds the point (a click inside a title block picks it).
+ */
+export function pickPaperEntityAt(doc: CadDocument, mm: Point2D, tol: number): CadEntity | null {
+  const view = paperSpaceView(doc);
+  if (!view) return null;
+  return pickBestEntity(view, mm, tol) ?? pickPaperBlockAt(doc, mm, tol) ?? null;
+}
+
+/**
+ * The selection after a click on the sheet, as in Model Space: a click adds the object, Shift (or Ctrl) + click adds or
+ * removes it, and a click on empty paper clears the selection.
+ */
+export function paperClickSelection(current: ReadonlySet<string>, hitId: string | null, toggle: boolean): Set<string> {
+  if (!hitId) return toggle ? new Set(current) : new Set();
+  const next = new Set(current);
+  if (toggle && next.has(hitId)) next.delete(hitId);
+  else next.add(hitId);
+  return next;
+}

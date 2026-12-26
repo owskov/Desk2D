@@ -10995,5 +10995,11 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} 个块无法直接切割 — 请先分解（EXPLODE）或选择独立轮廓。",
   "1 marking object on layer {v1} is left out": "已忽略图层 {v1} 上的 1 个标记对象",
   "{v0} marking objects on layer {v1} are left out": "已忽略图层 {v1} 上的 {v0} 个标记对象",
-  "{v0} (select only marking to cut it).": "{v0}（仅选择标记对象时才会切割）。"
+  "{v0} (select only marking to cut it).": "{v0}（仅选择标记对象时才会切割）。",
+  "You are drawing on the sheet \"{name}\" (mm, {zoom}%) — Drag to Pan · Scroll to Zoom": "您正在图纸“{name}”上绘图（mm，{zoom}%）· 拖动平移 · 滚轮缩放",
+  "Works on the objects of this sheet, in millimetres on the paper. The model is not changed.": "作用于此图纸上的对象，单位为纸面毫米。模型不会被更改。",
+  "On the sheet · mm": "在图纸上 · mm",
+  "Sheet coordinates in mm (from the lower-left corner of the paper)": "图纸坐标，单位 mm（自纸张左下角起）",
+  "ERASE: Deleted 1 object from the sheet. (Ctrl+Z to undo.)": "ERASE：已从图纸删除 1 个对象。（Ctrl+Z 撤销。）",
+  "ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)": "ERASE：已从图纸删除 {count} 个对象。（Ctrl+Z 撤销。）"
 }

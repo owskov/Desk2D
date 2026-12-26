@@ -489,8 +489,6 @@ import {
   isCommandTextStep,
   type PlaceEntitiesRequest,
   DRAFTING_TOGGLE_COMMANDS,
-  handleCommandInput,
-  handleCommandPoint,
   invalidateLengthenState,
   commandEscapeSummary,
   escapeFirstPick,
@@ -502,6 +500,7 @@ import {
   syncCommandStateWithDoc,
   undoActiveCommand,
 } from './engine/commandRunner';
+import { handleCommandInputInSpace, handleCommandPointInSpace, runsOnSheet, startCommandInSpace } from './engine/paperCommands';
 import { nextEraseBuffer, restoreErased, type EraseBuffer } from './engine/eraseBuffer';
 import { pointStyleAfterHistoryStep } from './engine/pointStyleCommand';
 import { isAngleInputStep } from './engine/angleInput';
@@ -9272,7 +9271,7 @@ export const App: React.FC = () => {
         appendLogs(['> AICHAT', 'Opened AI Chat.']);
         return;
       }
-      if (doc.activeSpace !== 'model' && !paperSpaceSafe && !(typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M14_PAPER_SPACE_ALLOW_DRAW'))) {
+      if (doc.activeSpace !== 'model' && !paperSpaceSafe && !runsOnSheet(doc, resolved) && !(typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M14_PAPER_SPACE_ALLOW_DRAW'))) {
         rejectModelCommandInPaperSpace(resolved, { logCmdHeader: true });
         return;
       }
@@ -9363,11 +9362,11 @@ export const App: React.FC = () => {
       if (!isTransparent && toolPanel?.id === 'array' && (resolved === 'ARRAY' || resolved === 'ARRAYEDIT')) {
         closeToolPanel();
       }
-      let res = startCommand(resolved, doc, replacesPlacement ? new Set<string>() : (selectionOverride ?? selectedIds));
+      let res = startCommandInSpace(resolved, doc, replacesPlacement ? new Set<string>() : (selectionOverride ?? selectedIds));
       // One-line `ZOOM P` / `ZOOM O` (also transparent inside another command) answer the ZOOM prompt at once.
       const zoomOption = resolved === 'ZOOM' && strippedTokens.length === 2 && /^(P|PREVIOUS|O|OBJECT)$/i.test(strippedTokens[1]) ? strippedTokens[1] : null;
       if (zoomOption && res.nextState) {
-        res = handleCommandInput(res.nextState, zoomOption, doc, null, 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM));
+        res = handleCommandInputInSpace(res.nextState, zoomOption, doc, null, 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM));
       }
       // LIST finishes synchronously. There is no active command for the
       // canvas to observe, and the reported objects must stay selected.
@@ -9580,7 +9579,7 @@ export const App: React.FC = () => {
           return;
         }
         const pickTol = 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM);
-        const res = handleCommandInput(
+        const res = handleCommandInputInSpace(
           activeCommand,
           rawInput,
           doc,
@@ -9793,7 +9792,7 @@ export const App: React.FC = () => {
       const dryRun = (m: TypedCommaMode) => {
         try {
           const pickTol = 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM);
-          const run = withTypedCommaMode(m, () => handleCommandInput(
+          const run = withTypedCommaMode(m, () => handleCommandInputInSpace(
             activeCommand, rawInput, doc, cursorWorldRef.current, pickTol, prevSelectionByTabRef.current.get(currentTab.tabId), inputMeta,
           ));
           return { readings: run.readings, refused: (run.result.logs ?? []).some((l) => l.startsWith('Invalid input')) };
@@ -10009,10 +10008,10 @@ export const App: React.FC = () => {
       if (draft && activeCommand.name === 'PLACEBLOCK' && activeCommand.mode === PLACEBLOCK_FIELD_VALUES) {
         const typed = applyPlaceBlockFieldValues(activeCommand, draft);
         applyActionResult(typed);
-        if (typed.nextState) applyActionResult(handleCommandPoint(typed.nextState, worldPt, doc, pickTol, pointMeta));
+        if (typed.nextState) applyActionResult(handleCommandPointInSpace(typed.nextState, worldPt, doc, pickTol, pointMeta));
         return;
       }
-      const res = handleCommandPoint(activeCommand, worldPt, doc, pickTol, pointMeta);
+      const res = handleCommandPointInSpace(activeCommand, worldPt, doc, pickTol, pointMeta);
       applyActionResult(res);
     },
     [activeCommand, doc, selectedIds, applyActionResult, appendLogs, openModal],
@@ -10138,7 +10137,7 @@ export const App: React.FC = () => {
         // Match LINE & AutoCAD ergonomics: Esc finishes an in-progress polyline keeping all drawn segments
         // instead of silently discarding work (Ctrl+Z can still undo the created polyline cleanly).
         pendingWorkflowDoneRef.current = null;
-        const finished = handleCommandInput(activeCommand, '', doc, null, 0);
+        const finished = handleCommandInputInSpace(activeCommand, '', doc, null, 0);
         applyActionResult(finished);
         setSelectedIds(new Set());
       } else {
@@ -10197,8 +10196,11 @@ export const App: React.FC = () => {
   const handleEraseSelected = useCallback(() => {
     if (activeCommand || selectedIds.size === 0) return;
     if (doc.activeSpace !== 'model') {
-      // No silent dead end: objects on a layout sheet are not erased here yet.
-      appendLogs(['ERASE: Erasing objects on a layout sheet is not supported yet — edit the drawing in the Model tab.']);
+      // The Delete key on objects of a layout sheet erases them from that sheet only (locked layers stay; Ctrl+Z undoes).
+      if (runsOnSheet(doc, 'ERASE')) {
+        appendLogs(['> ERASE']);
+        applyActionResult(startCommandInSpace('ERASE', doc, selectedIds));
+      }
       return;
     }
     if (doc.activeTraceId) {
@@ -10227,7 +10229,7 @@ export const App: React.FC = () => {
       ...(split.locked.length > 0 ? [lockedSkippedLine('ERASE', split.locked.length)] : []),
       `ERASE: Deleted ${rm.size} ${rm.size === 1 ? 'object' : 'objects'}. (Type OOPS to restore.)`,
     ]);
-  }, [activeCommand, doc, selectedIds, mutateTab, commitDocChange, setSelectedIds, appendLogs, showLockedRefusal]);
+  }, [activeCommand, doc, selectedIds, mutateTab, commitDocChange, setSelectedIds, appendLogs, showLockedRefusal, applyActionResult]);
 
   const handleUpdateConstraint = useCallback(
     (

@@ -10927,5 +10927,11 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} blocchi non possono essere tagliati direttamente — esplodili (EXPLODE) o seleziona contorni sciolti.",
   "1 marking object on layer {v1} is left out": "1 oggetto di marcatura sul layer {v1} viene escluso",
   "{v0} marking objects on layer {v1} are left out": "{v0} oggetti di marcatura sul layer {v1} vengono esclusi",
-  "{v0} (select only marking to cut it).": "{v0} (seleziona solo la marcatura per tagliarla)."
+  "{v0} (select only marking to cut it).": "{v0} (seleziona solo la marcatura per tagliarla).",
+  "You are drawing on the sheet \"{name}\" (mm, {zoom}%) — Drag to Pan · Scroll to Zoom": "Stai disegnando sul foglio «{name}» (mm, {zoom}%) · Trascina per spostare · Rotella per lo zoom",
+  "Works on the objects of this sheet, in millimetres on the paper. The model is not changed.": "Agisce sugli oggetti di questo foglio, in millimetri sulla carta. Il modello non viene modificato.",
+  "On the sheet · mm": "Sul foglio · mm",
+  "Sheet coordinates in mm (from the lower-left corner of the paper)": "Coordinate del foglio in mm (dall’angolo in basso a sinistra della carta)",
+  "ERASE: Deleted 1 object from the sheet. (Ctrl+Z to undo.)": "ERASE: 1 oggetto cancellato dal foglio. (Ctrl+Z per annullare.)",
+  "ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)": "ERASE: {count} oggetti cancellati dal foglio. (Ctrl+Z per annullare.)"
 }

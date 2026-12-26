@@ -113,7 +113,7 @@ import {
   scaleFactorFromDrag,
   PLACEBLOCK_FIELD_VALUES,
 } from '../engine/commandRunner';
-import { pickPaperBlockAt } from '../engine/blockXrefCommands';
+import { computeCommandPreviewInSpace, paperClickSelection, pickPaperEntityAt, runsOnSheet } from '../engine/paperCommands';
 import {
   cursorCommaText,
   formatRectReadout,
@@ -1323,7 +1323,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         }
         rubberBands = [{ p1: activeGrip.point, p2: effectiveCursor, color: '#f59e0b' }];
       }
-    } else if (activeCommand && (doc.activeSpace === 'model' || paperPickCommand)) {
+    } else if (activeCommand && (doc.activeSpace === 'model' || paperPickCommand || sheetCommand)) {
       // On a layout only sheet-placing commands have a ghost (their cursor is in paper mm; ZOOM etc. use pixels).
       // Null cursor (mouse over the command line): static previews stay visible (CALIBRATE's confirm ghost,
       // ARCTEXT/STROKEFONT/DIMAUTOSPACE options).
@@ -1361,7 +1361,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         if (typedCorner) previewPoint = typedCorner;
       }
       // A typed scale factor previews exactly that factor, as Enter or a click will apply it.
-      const prev = computeCommandPreview(activeCommand, previewPoint ?? null, doc, viewZoom,
+      const prev = computeCommandPreviewInSpace(activeCommand, previewPoint ?? null, doc, viewZoom,
         typedFactor !== null ? { scaleFactor: typedFactor } : undefined);
       previewEntities = prev.entities;
       rubberBands = prev.rubberBands;
@@ -2033,12 +2033,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const panX = pan.startPanX + (sp.x - pan.startScreen.x);
         const panY = pan.startPanY + (sp.y - pan.startScreen.y);
         setPaperView((prev) => ({ ...prev, panX, panY }));
-      } else if (paperPickCommand) {
-        // Live ghost for field placement on a layout: the cursor in paper millimetres.
+      } else {
+        // The cursor in paper millimetres: live ghosts of commands on the sheet and the X/Y of the status bar.
         const layout = doc.layouts?.find((l) => l.id === doc.activeSpace);
         if (layout) {
           const pl = paperSheetPlacement(size.width, size.height, layout, paperView);
-          setCursorWorld({ x: (sp.x - pl.sx) / pl.pxPerMm, y: (pl.sy + pl.sheetH - sp.y) / pl.pxPerMm });
+          const mm = { x: (sp.x - pl.sx) / pl.pxPerMm, y: (pl.sy + pl.sheetH - sp.y) / pl.pxPerMm };
+          setCursorWorld(mm);
+          onCursorMove(mm);
         }
       }
       return;
@@ -2263,6 +2265,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     (((activeCommand.name === 'ATTEDIT' || activeCommand.name === 'WBLOCK') && activeCommand.blockXref?.kind === 'pick') ||
       activeCommand.blockXref?.kind === 'attdef' ||
       (activeCommand.name === 'LIST' && activeCommand.mode === 'SELECT'));
+  // papirrum-skriv: a command that works on the sheet's own objects gets its clicks in paper millimetres.
+  const sheetCommand = runsOnSheet(doc, activeCommand?.name);
 
   const handleMouseDown = (e: React.MouseEvent) => {
     // A field in Properties or another side panel still has the focus: save its value on the object it was typed for
@@ -2309,7 +2313,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
       // Block fields on a layout (title blocks live here): ATTEDIT picks and ATTDEF placement get the
       // click mapped to paper millimetres instead of starting a pan.
-      if (e.button === 0 && paperPickCommand) {
+      if (e.button === 0 && (paperPickCommand || sheetCommand)) {
         const layout = doc.layouts?.find((l) => l.id === doc.activeSpace);
         if (layout) {
           const pl = paperSheetPlacement(size.width, size.height, layout, paperView);
@@ -2682,10 +2686,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       if (st.selectOnClick && !st.moved && e.button === 0 && layout && Math.hypot(sp.x - st.startScreen.x, sp.y - st.startScreen.y) < 4) {
         const pl = paperSheetPlacement(size.width, size.height, layout, paperView);
         const mm = { x: (sp.x - pl.sx) / pl.pxPerMm, y: (pl.sy + pl.sheetH - sp.y) / pl.pxPerMm };
-        const hit = pickPaperBlockAt(doc, mm, 6 / pl.pxPerMm);
-        // A double-click on a field of a title block on the sheet opens ATTEDIT on that field.
+        const hit = pickPaperEntityAt(doc, mm, 6 / pl.pxPerMm);
+        // A double-click on an object of the sheet edits it: a field of a title block opens ATTEDIT on that field, a
+        // text its contents in Properties.
         if (hit && e.detail >= 2 && !e.shiftKey && !e.ctrlKey && !e.metaKey && onDoubleClickEdit?.(hit.id, mm, 6 / pl.pxPerMm)) return;
-        onSelectChange(hit ? new Set([hit.id]) : new Set());
+        // As in Model Space: a click adds the object, Shift+click (or Ctrl+click) adds or removes it, empty paper clears.
+        onSelectChange(paperClickSelection(selectedIds, hit?.id ?? null, e.shiftKey || e.ctrlKey || e.metaKey));
       }
       return;
     }
@@ -3692,23 +3698,28 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           </div>
         )}
 
-        {paperPickCommand && activeCommand && (
+        {(paperPickCommand || sheetCommand) && activeCommand && (
           <div className="canvas-command-banner" data-testid="paper-command-banner">
             <span className="cmd-badge">{activeCommand.name}</span>
+            {sheetCommand && (
+              <span className="cmd-badge sheet-badge" data-testid="sheet-command-badge" title={__tr('Works on the objects of this sheet, in millimetres on the paper. The model is not changed.')}>
+                {__tr('On the sheet · mm')}
+              </span>
+            )}
             <span className="cmd-prompt">{stripLeadingCommandName(activeCommand.name, commandPrompt(activeCommand, uiLang))}</span>
             <button type="button" className="cmd-cancel-x" onClick={onCancelCommand} title={__tr("Cancel (Esc)")}>
               ✕
             </button>
           </div>
         )}
-        {doc.activeSpace !== 'model' && !paperPickCommand && (
-          <div className="canvas-command-banner paper-banner">
+        {doc.activeSpace !== 'model' && !paperPickCommand && !sheetCommand && (
+          <div className="canvas-command-banner paper-banner" data-testid="sheet-banner">
             <span className="cmd-prompt">
               {mviewLayout
                 ? __tr('Click two corners · Scroll to zoom · Enter/Esc')
                 : vplayerPickLayout
                   ? __tr('Click a viewport to choose it · Scroll to zoom')
-                  : trFmt('Paper Space Layout ({zoom}%) — Drag to Pan · Scroll to Zoom', { zoom: Math.round(paperView.zoom * 100) }, uiLang)}
+                  : trFmt('You are drawing on the sheet "{name}" (mm, {zoom}%) — Drag to Pan · Scroll to Zoom', { name: paperLayout?.name ?? '', zoom: Math.round(paperView.zoom * 100) }, uiLang)}
               {mviewLayout && !mviewLayout.viewports?.length && ' · ' + __tr('First frame replaces the automatic view')}
             </span>
             {mviewLayout && onCommandInput && (

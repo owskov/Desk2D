@@ -10927,5 +10927,11 @@
   "{v0} blocks cannot be cut directly — explode them (EXPLODE) or select loose outlines.": "{v0} blokker kan ikke skjæres direkte — spreng dem (EXPLODE) eller velg løse konturer.",
   "1 marking object on layer {v1} is left out": "1 merkeobjekt på lag {v1} er utelatt",
   "{v0} marking objects on layer {v1} are left out": "{v0} merkeobjekter på lag {v1} er utelatt",
-  "{v0} (select only marking to cut it).": "{v0} (velg kun merking for å skjære den)."
+  "{v0} (select only marking to cut it).": "{v0} (velg kun merking for å skjære den).",
+  "You are drawing on the sheet \"{name}\" (mm, {zoom}%) — Drag to Pan · Scroll to Zoom": "Du tegner på arket «{name}» (mm, {zoom} %) · Dra for å panorere · Zoom med hjulet",
+  "Works on the objects of this sheet, in millimetres on the paper. The model is not changed.": "Virker på arkets egne objekter i millimeter på papiret. Modellen blir ikke endret.",
+  "On the sheet · mm": "På arket · mm",
+  "Sheet coordinates in mm (from the lower-left corner of the paper)": "Arkkoordinater i mm (fra papirets nedre venstre hjørne)",
+  "ERASE: Deleted 1 object from the sheet. (Ctrl+Z to undo.)": "ERASE: Slettet 1 objekt fra arket. (Ctrl+Z angrer.)",
+  "ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)": "ERASE: Slettet {count} objekter fra arket. (Ctrl+Z angrer.)"
 }
