@@ -14665,6 +14665,7 @@ export const App: React.FC = () => {
       )}
       {dialog === 'camStudio' && (
         <CamStudioDialog
+          key={currentTab.tabId}
           doc={doc}
           uiLang={uiLang}
           selectedIds={selectedIds}

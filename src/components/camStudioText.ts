@@ -491,7 +491,7 @@ export const camConfirmToolDepthRequiredText = (
   units: 'mm' | 'in',
   lang: AppLanguage,
 ) =>
-  f('Check and confirm the bit (T{v0} Ø{v1} {v3}) and cut depth ({v2} {v3}) in step 4 before saving the first G-code file.', {
+  f('Check and confirm the bit (T{v0} Ø{v1} {v3}) and cut depth ({v2} {v3}) in step 4 before saving the G-code file.', {
     v0: toolNumber,
     v1: n4(dia),
     v2: n4(cutDepth),

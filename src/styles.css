@@ -2849,6 +2849,13 @@ body {
 .cam-step-pill.warn {
   border-color: var(--amber);
 }
+.cam-gcode-blocker .mini-btn {
+  flex: 0 1 auto;
+  height: auto;
+  min-height: 24px;
+  padding: 4px 8px;
+  line-height: 1.3;
+}
 .cam-step-arrow {
   color: var(--text-dim);
   font-size: 11px;
