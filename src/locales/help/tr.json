@@ -824,6 +824,7 @@
         "Microsoft Store sürümü: güncellemeler Microsoft Store üzerinden otomatik olarak yüklenir. Hemen güncellemek için Microsoft Store -> Kitaplık -> Güncelleştirmeleri al yolunu açın.",
         "Uygulama içi \"Varsayılan yap\" için Yönetici hakları gerekmez: dosya türlerini Windows kullanıcınız için kaydeder. MSI yükleyicisi ayrıca Desk2D'yi bilgisayarın tüm kullanıcıları için kaydeder; Windows yine de her kullanıcıdan varsayılanı Ayarlar'da onaylamasını ister.",
         "Desk2D varsayılan olarak otomatik güncellenir: yeni sürümler arka planda indirilir ve Desk2D'yi kapattığınızda ya da hiçbir çizim açık değilken başlattığınızda yüklenir — asla kaydedilmemiş düzenlemelerin üzerine yüklenmez. Bunu Ayarlar (OPTIONS) -> Uygulama güncellemeleri ve gizlilik bölümünden değiştirin (Otomatik, Önce bana sor veya Kapalı) ya da CHECKUPDATE (UPDATE) komutuyla hemen denetleyin. Pencere başlığı açık çizimi ve Desk2D sürümünüzü gösterir.",
+        "Güncelleme denetimi sürümünüze yönelik bir ileti gösterebilir. Alt+M ile iletiye gidin. Esc iletiyi sonraki başlatmaya kadar gizler. İletiyi bu cihazda kalıcı olarak da gizleyebilirsiniz. Microsoft Store sürümü ileti almaz.",
         "Son Uygulama modu penceresini kapattığınızda, yerel geri döngü (loopback) arka ucu 30 saniyelik etkinliksizlikten sonra otomatik olarak kapanır."
       ],
       "tips": [
