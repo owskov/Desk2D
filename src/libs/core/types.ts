@@ -326,6 +326,11 @@ export interface DrawingSettings {
   annotativeScale?: number;
   /** Default transparency for newly created objects (0..0.9) */
   defaultTransparency?: number;
+  /**
+   * Linetype of newly drawn objects (CELTYPE), chosen on the Ribbon with nothing selected. Missing: ByLayer, the
+   * usual choice: new objects follow their layer (stregtype-indgang-01).
+   */
+  currentLinetype?: Exclude<LinetypeName, 'BYLAYER'>;
   /** Show parametric constraint icon badges on canvas */
   showConstraints?: boolean;
   /** Live dynamic constraint inference while drawing (CONSTRAINTINFER) */

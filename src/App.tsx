@@ -30,6 +30,9 @@ import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
 import { formatImageLength, imageHeightForWidth } from '@core/imageSize';
 import { mapSpaceEntities } from '@core/spaceEntities';
+import { applyLinetypeToSelection, linetypeChoiceState, linetypeLabel, linetypeSolidReason, withCurrentLinetype } from '@core/linetypeChoice';
+import type { LinetypeName } from '@core/types';
+import { openLinetypeChoice } from './components/LinetypePicker';
 import { isEarlierBuiltinWord, isOwnCommandWord, unavailableCommandLines } from '@core/commandWords';
 import { type ArrayCreateSpec } from '@core/arrayCreate';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
@@ -959,6 +962,7 @@ const TRANSPARENT_COMMANDS = new Set([
   'LAYER',
   '-LAYER',
   'PROPERTIES',
+  'LINETYPE',
   'ZE',
   'ZA',
   'ZW',
@@ -8206,6 +8210,87 @@ export const App: React.FC = () => {
     [doc, currentTab.tabId],
   );
 
+  // stregtype-indgang-01: Home › Linetype. With objects selected it changes them (one Ctrl+Z), with nothing selected it
+  // sets the linetype of the next lines. The result bar says which, and explains a pattern that cannot show on screen.
+  const linetypeState = useMemo(() => linetypeChoiceState(doc, selectedIds), [doc, selectedIds]);
+  const handleChooseLinetype = useCallback(
+    (lt: LinetypeName) => {
+      const name = trUi(linetypeLabel(lt), uiLang, 'linetype');
+      const state = linetypeChoiceState(doc, selectedIds);
+      if (state.target === 'next') {
+        commitDocChange((d) => withCurrentLinetype(d, lt), false);
+        publishOutcome({
+          cmd: 'LINETYPE',
+          summary: lt === 'BYLAYER'
+            ? trUi('New lines follow their layer again.', uiLang)
+            : trFmt('New lines will be {name}. Choose {byLayer} to follow the layer again.', { name, byLayer: trUi('ByLayer', uiLang, 'linetype') }, uiLang),
+          tone: 'info',
+        });
+        return;
+      }
+      if (state.count === 0) {
+        publishOutcome({ cmd: 'LINETYPE', summary: trUi('The selected objects are on locked layers. Unlock the layer to change them.', uiLang), tone: 'warn', zero: true });
+        return;
+      }
+      const ids = new Set(selectedIds);
+      let changed: string[] = [];
+      commitDocChange(
+        (d) => {
+          const r = applyLinetypeToSelection(d, ids, lt);
+          changed = r.changedIds;
+          return r.doc;
+        },
+        true,
+        {
+          undoLabel: 'Linetype',
+          onOutcome: (applied, rejected, finalDoc) => {
+            if (!applied || rejected) return;
+            const after = finalDoc ?? doc;
+            const tabNow = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
+            const depth = tabNow ? (tabNow.beditSession ? tabNow.beditSession.undoStack.length : tabNow.undoStack.length) : undefined;
+            const count = changed.length > 0 ? changed.length : state.count;
+            const done = count === 1
+              ? trFmt('1 object is now {name}.', { name }, uiLang)
+              : trFmt('{count} objects are now {name}.', { count, name }, uiLang);
+            const locked = state.locked > 0 ? ' ' + trFmt('{count} on locked layers were not changed.', { count: state.locked }, uiLang) : '';
+            const shownIds = changed.length > 0 ? changed : [...ids];
+            const reason = linetypeSolidReason(after, shownIds, after.camera.zoom);
+            // The selection is drawn dashed: clear it so the new linetype shows at once.
+            setSelectedIds(new Set());
+            const reselect = {
+              label: trUi('Open in Properties', uiLang),
+              tone: 'primary' as const,
+              testId: 'outcome-linetype-properties-btn',
+              onClick: () => {
+                setCommandOutcome(null);
+                setSelectedIds(new Set(shownIds));
+                openPropsPanel();
+              },
+            };
+            publishOutcome(
+              {
+                cmd: 'LINETYPE',
+                summary: reason === 'short'
+                  ? `${done} ${trFmt('{name} looks like a full line here: the line is shorter than one dash. Make the pattern smaller with {field} in Properties.', { name, field: trUi('LT Scale', uiLang, 'prop') }, uiLang)}${locked}`
+                  : reason === 'fine'
+                    ? `${done} ${trFmt('{name} looks like a full line at this zoom: the pattern is too small to show. Zoom in, or make the pattern larger with {field} in Properties.', { name, field: trUi('LT Scale', uiLang, 'prop') }, uiLang)}${locked}`
+                    : done + locked,
+                tone: reason || state.locked > 0 ? 'warn' : 'success',
+                scopeLabel: 'Selection',
+                changedIds: shownIds,
+                undoDepth: depth,
+                ...(reason ? { persistent: true, extraAction: reselect } : {}),
+              },
+              after,
+            );
+          },
+        },
+      );
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [doc, selectedIds, uiLang, commitDocChange, publishOutcome, setSelectedIds, openPropsPanel, currentTab.tabId],
+  );
+
   // maal-paa-valgt-lag-01: new dimensions that did not go on the current layer. The banner shows where they went, and
   // one click moves exactly those dimensions to the layer that is current at the click (one Ctrl+Z puts them back).
   // Pairs (current layer → dimension layer) whose note the result bar already showed, per drawing tab.
@@ -8693,6 +8778,7 @@ export const App: React.FC = () => {
       // LA / LAYER and PROPERTIES commands always open the panel (enforcing < 720px drawer mutual exclusion)
       if (res.togglePanel === 'properties') openPropsPanel();
       else if (res.togglePanel === 'layers') openLayersPanel();
+      else if (res.togglePanel === 'linetype') openLinetypeChoice();
 
       if (res.textScreenAction === 'open') setCliHistoryExpanded(true);
       else if (res.textScreenAction === 'close') setCliHistoryExpanded(false);
@@ -9088,7 +9174,7 @@ export const App: React.FC = () => {
         'PLOT', 'PUBLISH', 'TILEDPLOT', 'SHEETSET', 'LANGUAGE', 'LAYOUT', 'MVIEW', 'PSPACE', 'MSPACE', 'PAGESETUP',
         'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'SAVEAS', 'SAVEALL', 'EXPORTALLPDF', 'BATCHEXPORT', 'SPLITPARTS', 'RENAMEDWG',
         'DUPLICATETAB', 'CLOSE', 'CLOSEOTHERS', 'CLOSEALL',
-        'HELP', 'TEXTSCR', 'GRAPHSCR', 'FEEDBACK', 'CHECKUPDATE', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
+        'HELP', 'TEXTSCR', 'GRAPHSCR', 'FEEDBACK', 'CHECKUPDATE', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'LINETYPE', 'CAL',
         'UNDO', 'REDO', 'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'ISOPLANE',
         'ORTHO', 'GRID', 'SNAP', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT', 'CONSTRAINTINFER',
         'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
@@ -13347,6 +13433,8 @@ export const App: React.FC = () => {
           commitDocChange((d) => layerMakeCurrent(d, layerName), false);
           appendLogs([`Current layer set to "${layerName}".`]);
         }}
+        linetypeState={linetypeState}
+        onChooseLinetype={handleChooseLinetype}
         onToggleTheme={() => saveDefaults({...defaults, theme: theme === 'dark' ? 'light' : 'dark'})}
         onTogglePropsPanel={togglePropsPanel}
         onToggleLayersPanel={toggleLayersPanel}

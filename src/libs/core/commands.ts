@@ -242,6 +242,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'LAYMRG', aliases: ['LMRG'], label: 'Layer Merge', category: 'layers', description: 'Merge layers into a layer you choose' },
   { name: 'LAYDEL', aliases: ['LDEL'], label: 'Layer Delete Force', category: 'layers', description: 'Delete layer and all entities on it' },
   { name: 'LAYERSTATE', aliases: ['LAS'], label: 'Layer States', category: 'layers', description: 'Save and restore named Layer State snapshots' },
+  { name: 'LINETYPE', aliases: ['LT', 'LTYPE'], label: 'Linetype', category: 'layers', description: 'Make lines dashed, dotted or centre lines: choose a linetype for the selected objects, or for the next lines you draw' },
   { name: 'CETRANSPARENCY', aliases: ['TRANSP'], label: 'Transparency', category: 'layers', description: 'Set default object transparency (0-90%)' },
 
   // BLOCKS, ATTRIBUTES & XREFS v3

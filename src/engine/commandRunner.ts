@@ -1491,7 +1491,8 @@ export interface CommandActionResult {
   pastePlacement?: PastePlacement;
   /** What WBLOCK should write (block / selection / whole drawing, base point, file name). */
   wblockRequest?: WBlockRequest;
-  togglePanel?: 'properties' | 'layers';
+  /** `linetype`: open Home › Linetype (stregtype-indgang-01). */
+  togglePanel?: 'properties' | 'layers' | 'linetype';
   textScreenAction?: 'open' | 'close' | 'toggle';
   undoRedo?: 'undo' | 'redo';
   /** Explicitly marks a log-only command (e.g. REGEN, LIST, AUDIT) as having executed cleanly rather than rejecting. */
@@ -2341,6 +2342,8 @@ function startCommandInner(
       return { nextState: null, togglePanel: 'layers', logs: ['Layer Properties Manager opened.'] };
     case 'PROPERTIES':
       return { nextState: null, togglePanel: 'properties', logs: ['Properties Inspector opened.'] };
+    case 'LINETYPE':
+      return { nextState: null, togglePanel: 'linetype', executed: true };
     case 'UNITS': return { nextState: null, openDialog: 'units', dialogTab: 'drawingUnits' };
     case 'OPTIONS':
       return { nextState: null, openDialog: 'units' };

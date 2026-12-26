@@ -16,6 +16,8 @@ export const LATER_ALIASES: ReadonlySet<string> = new Set([
   'BH', 'SU', 'IN', 'QLEADER', 'MLD', 'CHPROP', 'PROPS', 'PAINTER', 'DIMCENTER', 'DCE', 'JOG', 'DST', 'DIMSTY',
   'AP', 'IAT', 'REGENALL', 'REA', 'REDRAW', 'REDRAWALL', 'DDPTYPE', 'PTYPE', 'DWGUNITS', 'SNAP', 'SN', 'SNAPMODE', 'ISODRAFT', 'ISOMETRIC',
   'RENAME', 'REN',
+  // stregtype-indgang-01: LT and LINETYPE open Home › Linetype; before, they only named Properties and Layers.
+  'LT', 'LTYPE', 'LINETYPE',
 ]);
 
 /** True when a shortcut target names a built-in command that is not one of `LATER_ALIASES`. */
@@ -29,7 +31,6 @@ export const UNAVAILABLE_TEXT = {
   textEdit: 'To change a text, select it and edit it in Properties (PROPERTIES or Ctrl+1).',
   hatchEdit: 'To change a hatch, select it and change its pattern, scale or angle in Properties (PROPERTIES or Ctrl+1).',
   color: 'New objects take the color of their layer. Change a layer color in LAYER, or the color of selected objects in PROPERTIES.',
-  linetype: 'Set the linetype of a layer in LAYER, or of selected objects in PROPERTIES. The linetype scale (LTSCALE) is in UNITS.',
   draftingSettings: 'Grid and snap spacing are in UNITS. Choose object snap modes with the arrow next to OSNAP in the status bar. Switch snaps with F3 (object snap), F8 (ortho), F9 (grid snap) and F10 (polar).',
   dim: 'Choose the dimension type: DIMLINEAR (DLI), DIMALIGNED (DAL), DIMRADIUS (DRA), DIMDIAMETER (DDI) or DIMANGULAR (DAN).',
   pasteBlock: 'Paste with PASTE (Ctrl+V), then make the pasted objects a block with BLOCK.',
@@ -55,7 +56,6 @@ const HINT_BY_WORD: Readonly<Record<string, HintKey>> = {
   ED: 'textEdit', DDEDIT: 'textEdit', TEXTEDIT: 'textEdit', TEDIT: 'textEdit',
   HE: 'hatchEdit', HATCHEDIT: 'hatchEdit',
   COLOR: 'color', COL: 'color', COLOUR: 'color',
-  LT: 'linetype', LTYPE: 'linetype', LINETYPE: 'linetype',
   DS: 'draftingSettings', DSETTINGS: 'draftingSettings', SE: 'draftingSettings', DDRMODES: 'draftingSettings',
   DIM: 'dim',
   PASTEBLOCK: 'pasteBlock', COPYBASE: 'copyBase',

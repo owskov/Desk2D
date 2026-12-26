@@ -972,6 +972,7 @@ function isValidDrawingSettings(s: unknown): boolean {
   if (s.mlineJustification !== undefined && s.mlineJustification !== 'top' && s.mlineJustification !== 'zero' && s.mlineJustification !== 'bottom') return false;
   if (s.annotativeScale !== undefined && (!isFiniteNum(s.annotativeScale) || s.annotativeScale <= 0 || s.annotativeScale > 1e6)) return false;
   if (s.defaultTransparency !== undefined && (!isFiniteNum(s.defaultTransparency) || s.defaultTransparency < 0 || s.defaultTransparency > 1)) return false;
+  if (s.currentLinetype !== undefined && (typeof s.currentLinetype !== 'string' || s.currentLinetype.length > 64)) return false;
   if (s.osmode !== undefined && (typeof s.osmode !== 'number' || !Number.isInteger(s.osmode) || s.osmode < 0 || s.osmode > 32767)) return false;
   if (s.autosnap !== undefined && (typeof s.autosnap !== 'number' || !Number.isInteger(s.autosnap) || s.autosnap < 0 || s.autosnap > 63)) return false;
   if (s.dynmode !== undefined && (typeof s.dynmode !== 'number' || !Number.isInteger(s.dynmode) || s.dynmode < -3 || s.dynmode > 3)) return false;
