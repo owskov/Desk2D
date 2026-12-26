@@ -5882,7 +5882,7 @@ export const App: React.FC = () => {
         if (info.doubled) appendLogs([`${cmd ? `${cmd}: ` : ''}${nestExportWarning(uiLang)}`]);
         return;
       }
-      const sheets = nestSheetsOnlyDoc(live.doc);
+      const sheets = nestSheetsOnlyDoc(live.doc, '_sheets', { forPlot: ext === 'pdf' });
       const written = await run(sheets);
       if (written !== false) appendLogs([nestSheetsExportedLog(typeof written === 'string' ? written : `${sheets.name}.${ext}`, info, uiLang)]);
     },
@@ -6401,8 +6401,11 @@ export const App: React.FC = () => {
       const selected = sources;
       let nestAnswers: NestBatchAnswer<BatchSource>[] = [];
       if (format !== 'f2d-zip') {
-        const resolved = await resolveNestBatchSources(selected, (s, info) =>
-          chooseNestExport(s.tabId, info, selected.length > 1 ? s.sourceFileName ?? s.doc.name : undefined));
+        const resolved = await resolveNestBatchSources(
+          selected,
+          (s, info) => chooseNestExport(s.tabId, info, selected.length > 1 ? s.sourceFileName ?? s.doc.name : undefined),
+          { forPlot: format === 'pdf-merged' || format === 'pdf-zip' },
+        );
         if (!resolved) return true;
         if (!batchSelectionIsCurrent(selected, tabsRef.current)) return false;
         sources = resolved.sources;
@@ -6471,7 +6474,7 @@ export const App: React.FC = () => {
           `${format.startsWith('pdf') ? 'EXPORTALLPDF' : 'BATCHEXPORT'}: Exported ${result.count} ${unitLabel} to "${result.fileName}" (${result.bytes.length} bytes).`,
           ...result.notices.slice(0, 3).map((n) => `${trBi('Batch export notice', 'Bemærkning ved batch-eksport', uiLang)}: ${batchNotice(n.replace(/\.+$/, ''), uiLang)}.`),
           ...nestAnswers.filter((a) => a.choice === 'sheets')
-            .map((a) => nestSheetsExportedLog(`${sanitizeDrawingBaseName(nestSheetsOnlyDoc(a.source.doc).name)}.${batchExt}`, a.info, uiLang)),
+            .map((a) => nestSheetsExportedLog(`${sanitizeDrawingBaseName(a.source.doc.name + '_sheets')}.${batchExt}`, a.info, uiLang)),
           ...nestAnswers.filter((a) => a.choice === 'whole' && a.info.doubled)
             .map((a) => `${a.source.sourceFileName ?? a.source.doc.name} · ${nestExportWarning(uiLang)}`),
         ]);

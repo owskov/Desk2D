@@ -267,6 +267,7 @@ import {
   tryStartV4Command,
 } from './v4Commands';
 import { tryComputeCursorFreeCamPreview } from './camCommands';
+import { sheetTranslation } from '@cam/nestSheetCut';
 import {
   tryComputeSketchDimPreview,
   tryHandleSketchDimInput,
@@ -6203,9 +6204,10 @@ function handleCommandPointInner(
       return {
         nextState: null,
         docPatch: (d) => {
+          const move = sheetTranslation(d, ids, dx, dy, false);
           const moved: CadDocument = {
             ...d,
-            entities: d.entities.map((e) => (ids.has(e.id) ? translateEntity(e, dx, dy) : e)),
+            entities: d.entities.map((e) => (ids.has(e.id) ? move(e) : e)),
           };
           const healed = healSmartWallOpenings(moved).doc;
           return rerouteConnectedWires(healed, ids).doc;
@@ -6224,7 +6226,7 @@ function handleCommandPointInner(
       const dy = worldPt.y - state.points[0].y;
       const ids = new Set(state.entityIds ?? []);
       const srcEntities = doc.entities.filter((e) => ids.has(e.id));
-      const copies = cloneEntitySetWithRemap(srcEntities, (e) => translateEntity(e, dx, dy));
+      const copies = cloneEntitySetWithRemap(srcEntities, sheetTranslation(doc, ids, dx, dy, true));
       return {
         nextState: state,
         docPatch: (d) => ({ ...d, entities: [...d.entities, ...copies] }),

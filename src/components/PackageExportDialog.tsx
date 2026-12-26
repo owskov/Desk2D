@@ -203,9 +203,10 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         let pdfLeftOut = false;
         if (includePdf) {
           // Choose the sheets first (same default as Publish), then give them real titles.
-          const layouts = paperLayoutsForPublishing(namedDoc);
+          const plotDoc = sheetsOnly ? nestSheetsOnlyDoc({ ...doc, name: pkgBase }, '', { forPlot: true }) : namedDoc;
+          const layouts = paperLayoutsForPublishing(plotDoc);
           const ids = defaultPublishLayouts(layouts).map((l) => l.id);
-          const titled = { ...namedDoc, layouts: layouts.map((l) => ({ ...l, title: resolveSheetTitle(l, base) })) };
+          const titled = { ...plotDoc, layouts: layouts.map((l) => ({ ...l, title: resolveSheetTitle(l, base) })) };
           // After NEST "_sheets" means the packed parts only (nest-eksport-rest-01 R3 S3): the PDF of a nested drawing is
           // named like the package, so a whole-drawing PDF is never called "…_sheets.pdf". Other drawings keep the name.
           const pdfName = nestInfo.ask ? `${pkgBase}.pdf` : `${base}_sheets.pdf`;
