@@ -408,6 +408,7 @@
         "Bruk lagbryterne til å slå lag På/Av (☀), Fryse/Tine (❄), Låse/Låse opp (🔒) eller isolere ett enkelt lag (◎ / LAYISO). Gjenopprett isolerte lag med LAYUNISO eller Alle på.",
         "Hold objektenes farge, linjetype og linjetykkelse satt til BYLAYER, slik at endringer på et lag oppdaterer alle objekter på laget konsekvent.",
         "En DXF eller DWG du åpner, beholder sine egne linjetyper: hver tegnes med filens eget mønster, også når Desk2D ikke kjenner navnet, og når du lagrer, skrives den tilbake under sitt eget navn. Velger du en annen linjetype i Egenskaper eller Lag, er det ditt valg som lagres.",
+        "En linjetype med tekst eller figurer i (for eksempel GAS_LINE eller ZIGZAG) vises her uten dem, og det sies når filen åpnes. Lagrer du som DXF, forblir den som i filen; lagrer du som DWG, skrives den som før, uten teksten eller figurene.",
         "Slå på LWT på statuslinjen for å forhåndsvise reelle millimeter-linjetykkelser på skjermen.",
         "Kjør PURGE (rydd ubrukte) for å fjerne ubrukte lag, blokker og stiler fra tunge importerte tegninger.",
         "Sett inn › Gi nytt navn (RENAME) gir en blokk, et lag, en tekststil eller en målstil et nytt navn, og alt som bruker den, følger med i ett angretrinn. Navn beholder bokstavene du skriver: Vegger forblir Vegger, og Vegger og VEGGER er samme navn.",

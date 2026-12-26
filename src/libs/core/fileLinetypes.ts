@@ -49,7 +49,10 @@ export function settleFileLinetypes(doc: CadDocument, replaced?: OpenReplacement
   for (const b of Object.values(doc.blocks ?? {})) settleList(b.entities, doc, seen);
   for (const layout of doc.layouts ?? []) settleList(layout.paperEntities, doc, seen);
   if (!replaced) return;
-  for (const key of Object.keys(replaced.linetypes)) {
-    if (writesOwnLinetype(s, key)) delete replaced.linetypes[key];
+  for (const [key, entry] of Object.entries(replaced.linetypes)) {
+    if (!writesOwnLinetype(s, key)) continue;
+    // Kept with its text or shapes for a DXF save, but drawn without them: said apart, not as replaced.
+    if (isKeptComplexLinetype(s, key)) (replaced.drawnPlain ??= []).push(entry.name || key);
+    delete replaced.linetypes[key];
   }
 }

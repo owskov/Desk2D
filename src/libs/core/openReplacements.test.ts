@@ -141,7 +141,8 @@ describe('what reading a DWG replaced (dxf-besked-erstattet-01)', () => {
     // linjetyper-bevares-01: the file defines it, so it keeps its name and pattern and is not replaced any more.
     expect(dwg.replaced?.linetypes.ACAD_ISO02W100).toBeUndefined();
     expect(dwg.doc.entities.filter((e) => e.linetypeName === 'ACAD_ISO02W100').length).toBeGreaterThanOrEqual(8);
-    expect(dwg.replaced?.linetypes).toEqual(dxf.replaced.linetypes);
+    // The DXF keeps its linetypes with text or shapes (shown without them); a DWG cannot, so it still replaces them.
+    expect(Object.keys(dwg.replaced!.linetypes).sort()).toEqual([...Object.keys(dxf.replaced.linetypes), ...(dxf.replaced.drawnPlain ?? [])].sort());
     expect(dwg.replaced?.hatchPatterns).toEqual(dxf.replaced.hatchPatterns);
     expect(dwg.replaced?.solidFills).toEqual(dxf.replaced.solidFills);
     const dashedLines = dwg.doc.entities.filter((e) => e.linetype === 'DASHED');
@@ -164,7 +165,7 @@ const FACIT: Record<string, string | null> = {
   'dxf/r2004-ac1018-example.dxf': '3 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline; hatch pattern ANGLE → ANSI31 (1 hatch)',
   'dxf/r2018-ac1032-uncommon.dxf': '1 SOLID object → solid-fill hatch; 2 3D meshes → polylines',
   'dxf/r2018-ac1032-wipeout-door.dxf': null,
-  'dxf-binary/r2018-ac1032-binary.dxf': 'linetypes GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 3 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline; hatch patterns AR-PARQ1, HSBDR3E0, HSHP21E0, HSHP31E0, HVEGE100 → ANSI31 (5 hatches)',
+  'dxf-binary/r2018-ac1032-binary.dxf': '3 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline; hatch patterns AR-PARQ1, HSBDR3E0, HSHP21E0, HSHP31E0, HVEGE100 → ANSI31 (5 hatches)',
   'dxf/r2013-ac1027-nested-block-dims.dxf': null,
   'regressions/ai-plan-ezdxf-dstyle-mm.dxf': '1 SOLID object → solid-fill hatch',
   'dwg/r11-ac1009-entities-2d.dwg': '2 SOLID/TRACE objects → solid-fill hatches',
@@ -179,13 +180,19 @@ const FACIT: Record<string, string | null> = {
   'regressions/pure-3d-non2d-skipped.dxf': null,
 };
 
+/** linjetyper-bevares-01: linetypes with text or shapes a DXF keeps (a save writes them back) but shows without them. */
+const DRAWN_PLAIN: Record<string, string> = {
+  'dxf-binary/r2018-ac1032-binary.dxf': 'Linetypes GAS_LINE, TRACKS, ZIGZAG, BATTING are shown without their text or shapes; saved as DXF they stay as in the file.',
+};
+
 describe('the public corpus matches the facit (dxf-besked-erstattet-01)', () => {
   for (const [path, expected] of Object.entries(FACIT)) {
     it(path, async () => {
       const bytes = corpus(path);
       const r = path.endsWith('.dwg') ? (await parseDwg(bytes, path)).replaced : parseDxfBytesWithStats(bytes, path).replaced;
       const line = openReplacementsLine('f', r);
-      expect(line).toBe(expected === null ? null : `Replaced when reading "f": ${expected}. Save writes them this way.`);
+      const plain = DRAWN_PLAIN[path] ? ` ${DRAWN_PLAIN[path]}` : '';
+      expect(line).toBe(expected === null ? null : `Replaced when reading "f": ${expected}. Save writes them this way.${plain}`);
     });
   }
 });

@@ -412,8 +412,18 @@ export function scaleLinetypeDefinition(def: LinetypeDefinition, factor: number)
   };
 }
 
+/**
+ * What a complex definition means: its elements, and per style its name (a save points to the drawing's own style of
+ * that name) or, for a shape file, its record. Equal for a file and the same file saved again.
+ */
+export function linetypeDefinitionKey(def: LinetypeDefinition | undefined): string {
+  const c = def?.complex;
+  if (!c) return 'null';
+  return JSON.stringify({ pairs: c.pairs ?? null, styles: (c.styles ?? []).map((s) => (s.name.trim() ? s.name.trim().toUpperCase() : s.pairs)) });
+}
+
 function sameDefinition(a: LinetypeDefinition | undefined, b: LinetypeDefinition | undefined): boolean {
-  return JSON.stringify(a?.complex ?? null) === JSON.stringify(b?.complex ?? null);
+  return linetypeDefinitionKey(a) === linetypeDefinitionKey(b);
 }
 
 /** The tables of a drawing with copied linetypes added; the drawing's own names win (see `planPasteLinetypes`). */

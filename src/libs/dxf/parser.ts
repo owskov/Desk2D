@@ -78,6 +78,8 @@ import {
   LayoutConfig,
   LinetypeName,
   LinetypeDefinition,
+  LinetypeStyleRecord,
+  DxfRawPair,
   PAPER_SIZES_MM,
   PaperSizeName,
   PaperViewport,
@@ -1046,6 +1048,67 @@ export function annotationScaleRatio(name: string): number | undefined {
     return paperIn > 0 && modelIn > 0 ? modelIn / paperIn : undefined;
   }
   return undefined;
+}
+
+/** LTYPE groups after the name and description that make up the pattern (linjetyper-bevares-01). */
+const LTYPE_ELEMENT_CODES = new Set([72, 73, 40, 49, 74, 75, 340, 46, 50, 44, 45, 9]);
+/** STYLE groups after the name a complex linetype's style is written back with. */
+const STYLE_RECORD_CODES = new Set([70, 40, 41, 50, 71, 42, 3, 4]);
+
+/**
+ * A complex linetype keeps its elements when every style it points to was found: 340 values become `@n` into
+ * `styles`. One whose style is missing is not kept (a save writes the built-in, as before).
+ */
+function resolveComplexLinetypes(
+  defs: Record<string, LinetypeDefinition>,
+  raw: ReadonlyMap<string, DxfRawPair[]>,
+  styles: ReadonlyMap<string, LinetypeStyleRecord>,
+): void {
+  for (const [key, pairs] of raw) {
+    const used: LinetypeStyleRecord[] = [];
+    const index = new Map<string, number>();
+    let ok = true;
+    const out = pairs.map(([code, value]): DxfRawPair => {
+      if (code !== 340) return [code, value];
+      const style = styles.get(value);
+      if (!style) {
+        // A 340 of 0 (no style) is right for an element without text or shape; any other handle must be found.
+        if (!/^0*$/.test(value)) ok = false;
+        return [code, value];
+      }
+      let n = index.get(value);
+      if (n === undefined) {
+        n = used.length;
+        used.push(style);
+        index.set(value, n);
+      }
+      return [code, `@${n}`];
+    });
+    if (!ok) continue;
+    defs[key] = { ...defs[key], complex: { pairs: out, ...(used.length ? { styles: used } : {}) } };
+  }
+}
+
+/**
+ * A DXF in an older version keeps the element flags it cannot write (text or shape "upright", 74 bit 8) in an XRECORD
+ * `ACAD_ROUNDTRIP_2011_LINETYPE`: little-endian int32 values, the element count + 1 first, then every element's full
+ * flags. Those flags replace the file's 74 values when they agree with them in every bit the version can write, so a
+ * save, in any version, keeps the upright text (linjetyper-bevares-01). Anything else leaves the pairs as they are.
+ */
+export function withRoundtripLinetypeFlags(pairs: readonly DxfRawPair[], hex: string | undefined): DxfRawPair[] {
+  const flags = pairs.filter(([c]) => c === 74).map(([, v]) => parseInt(v, 10));
+  const clean = (hex ?? '').replace(/\s+/g, '');
+  if (!clean || clean.length % 8 !== 0 || !/^[0-9a-fA-F]+$/.test(clean)) return [...pairs];
+  const words: number[] = [];
+  for (let i = 0; i < clean.length; i += 8) {
+    const b = clean.slice(i, i + 8).match(/../g)!.map((x) => parseInt(x, 16));
+    words.push((b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24)) >>> 0);
+  }
+  if (words[0] !== flags.length + 1 || words.length !== flags.length + 1) return [...pairs];
+  const full = words.slice(1);
+  if (full.some((f, i) => !Number.isFinite(flags[i]) || f > 0xffff || (f & 7) !== (flags[i] & 7))) return [...pairs];
+  let i = 0;
+  return pairs.map(([c, v]): DxfRawPair => (c === 74 ? [c, String(full[i++])] : [c, v]));
 }
 
 /** The Desk2D linetype for a DXF name; a name it does not have is counted in `replaced` (dxf-besked-erstattet-01). */
@@ -3631,6 +3694,13 @@ function* parseDxfCore(
   const ltypeHandleToName = new Map<string, string>();
   const ltypePatterns: Record<string, number[]> = {};
   const ltypeDefinitions: Record<string, LinetypeDefinition> = {};
+  // linjetyper-bevares-01: a complex linetype's elements as the file wrote them, with the STYLE handles they point to,
+  // resolved once all tables are read (STYLE usually comes after LTYPE).
+  const ltypeComplexRaw = new Map<string, DxfRawPair[]>();
+  const styleRecordsByHandle = new Map<string, LinetypeStyleRecord>();
+  // Its extension dictionary, and the round-trip XRECORDs an older version keeps the newer element flags in.
+  const ltypeXdicts = new Map<string, string>();
+  const ltypeRoundtrip2011 = new Map<string, string>();
   const objectDicts = new Map<string, Array<[string, string]>>();
   const objectGroups = new Map<string, { description: string; unnamed: boolean; selectable: boolean; handles: string[] }>();
   const objectXrecords = new Map<string, DxfPair[]>();
@@ -4047,13 +4117,19 @@ function* parseDxfCore(
             let description = '';
             let complex = false;
             const elements: number[] = [];
+            const raw: DxfRawPair[] = [];
+            let xdict = '';
+            let inXdict = false;
             while (k < secPairs.length && secPairs[k].code !== 0) {
               const p = secPairs[k++];
+              if (p.code === 102) inXdict = p.value.trim().toUpperCase() === '{ACAD_XDICTIONARY';
+              else if (inXdict && p.code === 360 && !xdict) xdict = normalizeObjectHandle(p.value);
               if (p.code === 5 && !handle) handle = normalizeObjectHandle(p.value);
               else if (p.code === 2) name = decodeDxfSymbolName(p.value);
               else if (p.code === 3) description = p.value;
               else if (p.code === 49) elements.push(parseFloat(p.value));
               else if (p.code === 74 && (parseInt(p.value, 10) & 6) !== 0) complex = true;
+              if (LTYPE_ELEMENT_CODES.has(p.code)) raw.push([p.code, p.code === 340 ? normalizeObjectHandle(p.value) : p.value]);
             }
             if (handle && name) ltypeHandleToName.set(handle, name);
             // linjetype-skala-03: the file's own pattern lengths (drawing units), kept by the upper-case name.
@@ -4068,6 +4144,8 @@ function* parseDxfCore(
                 ...(complex ? { complex: {} } : {}),
               };
               if (Object.keys(def).length > 0) ltypeDefinitions[key] = def;
+              if (complex) ltypeComplexRaw.set(key, raw);
+              if (complex && xdict) ltypeXdicts.set(key, xdict);
             }
           } else if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'DIMSTYLE') {
             k++;
@@ -4184,6 +4262,7 @@ function* parseDxfCore(
             }
           } else if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'STYLE') {
             k++;
+            const styleStart = k;
             let sName = '';
             let sHeight = 0;
             let sWf = 1;
@@ -4206,6 +4285,14 @@ function* parseDxfCore(
               else if (p.code === 1001) inAcadXdata = p.value.trim().toUpperCase() === 'ACAD';
               else if (inAcadXdata && p.code === 1000 && !sTtFamily) sTtFamily = decodeDxfSymbolName(p.value.trim());
               else if (inAcadXdata && p.code === 1071) sTtFlags = parseInt(p.value, 10) || 0;
+            }
+            // linjetyper-bevares-01: the record as written, for a complex linetype that points to it (also a shape file).
+            const sHandle = secPairs.slice(styleStart, k).find((p) => p.code === 5)?.value;
+            if (sHandle) {
+              styleRecordsByHandle.set(normalizeObjectHandle(sHandle), {
+                name: secPairs.slice(styleStart, k).find((p) => p.code === 2)?.value.trim() ?? '',
+                pairs: secPairs.slice(styleStart, k).filter((p) => STYLE_RECORD_CODES.has(p.code) || p.code >= 1000).map((p) => [p.code, p.value] as DxfRawPair),
+              });
             }
             // Skip SHX shape-file records (bit 1 in flags) and empty style names
             if (sName && (sFlags & 1) === 0) {
@@ -4426,8 +4513,16 @@ function* parseDxfCore(
             const data: DxfPair[] = [];
             let entryName: string | null = null;
             let inGroup = false;
+            let roundtrip: string[] | null = null;
+            let inRoundtrip = false;
             while (k < secPairs.length && secPairs[k].code !== 0) {
               const p = secPairs[k++];
+              // linjetyper-bevares-01: the newer linetype element flags an older version keeps for itself.
+              if (kind === 'XRECORD' && p.code === 102) {
+                inRoundtrip = p.value.trim() === 'ACAD_ROUNDTRIP_2011_LINETYPE';
+                if (inRoundtrip) roundtrip = [];
+              } else if (inRoundtrip && p.code === 310) roundtrip!.push(p.value.trim());
+              else if (p.code !== 310) inRoundtrip = false;
               // An inverted clip's XRECORD marks its point lists with 102 ACAD_INVERTEDCLIP_ROUNDTRIP(_COMPARE).
               if (kind === 'XRECORD' && subclass === 'AcDbXrecord' && !inGroup) clipData.push(dxfClipDatum(p));
               if (p.code === 5 && !handle) handle = normalizeObjectHandle(p.value);
@@ -4453,6 +4548,7 @@ function* parseDxfCore(
               if (kind === 'DICTIONARY') objectDicts.set(handle, entries);
               else if (kind === 'GROUP') objectGroups.set(handle, group);
               else objectXrecords.set(handle, data);
+              if (roundtrip?.length) ltypeRoundtrip2011.set(handle, roundtrip.join(''));
             }
           } else {
             k++;
@@ -4488,6 +4584,12 @@ function* parseDxfCore(
     (headerLunits === 3 || headerLunits === 4 ? 'in' : headerMeasurement === 0 ? 'in' : 'mm');
   const unitMm =
     finalUnits === 'in' ? 25.4 : finalUnits === 'ft' ? 304.8 : finalUnits === 'cm' ? 10 : finalUnits === 'm' ? 1000 : 1;
+  for (const [key, xdict] of ltypeXdicts) {
+    const rec = objectDicts.get(xdict)?.find(([n]) => n === 'ACAD_XREC_ROUNDTRIP')?.[1];
+    const hex = rec ? ltypeRoundtrip2011.get(rec) : undefined;
+    if (hex) ltypeComplexRaw.set(key, withRoundtripLinetypeFlags(ltypeComplexRaw.get(key)!, hex));
+  }
+  resolveComplexLinetypes(ltypeDefinitions, ltypeComplexRaw, styleRecordsByHandle);
   doc.settings = {
     ...createLegacyImportSettings(finalUnits),
     ...headerSettingsPatch,

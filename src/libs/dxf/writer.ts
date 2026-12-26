@@ -88,6 +88,9 @@ import {
   exchangeLtscale,
   extraLinetypeNames,
   linetypeDefinitionOf,
+  isKeptComplexLinetype,
+  type DxfRawPair,
+  type LinetypeStyleRecord,
   makeArrowTriangle,
   mtextLineBaselines,
   PAPER_SIZES_MM,
@@ -634,6 +637,83 @@ interface DxfStyleExportTable {
   byLowerName: Map<string, StyleExportEntry>;
   /** Synthesized STYLE entries for TEXT/MTEXT entities whose inline fontFamily/bold/italic overrides their style. */
   byInlineFont: Map<string, StyleExportEntry>;
+}
+
+/** STYLE groups of a record written back for a complex linetype, with the value used when the file had none. */
+const RAW_STYLE_DEFAULTS: ReadonlyArray<readonly [number, string]> = [
+  [70, '0'], [40, '0'], [41, '1'], [50, '0'], [71, '0'], [42, '2.5'], [3, ''], [4, ''],
+];
+
+interface ComplexLinetypeStyles {
+  /** LTYPE element groups to write per kept complex linetype, 340 values set to this file's STYLE handles. */
+  pairs: Map<string, DxfRawPair[]>;
+  /** Handles given out early to exported text styles a complex linetype points to, by exported name. */
+  handles: Map<string, string>;
+  /** STYLE records this file does not otherwise write (a shape file, or a style that is gone), written as kept. */
+  extra: Array<{ handle: string; style: LinetypeStyleRecord }>;
+}
+
+/**
+ * The STYLE handles the kept complex linetypes point to (linjetyper-bevares-01). A named style that is written anyway
+ * keeps its record; any other (a shape file has no name) is written from the record the file had. Equal records share one.
+ */
+function planComplexLinetypeStyles(
+  settings: DrawingSettings,
+  names: readonly string[],
+  styleTable: DxfStyleExportTable,
+  nextHandle: () => string,
+): ComplexLinetypeStyles {
+  const out: ComplexLinetypeStyles = { pairs: new Map(), handles: new Map(), extra: [] };
+  const extraByKey = new Map<string, string>();
+  const handleFor = (style: LinetypeStyleRecord): string => {
+    const named = style.name.trim();
+    const exported = named ? styleTable.byLowerName.get(named.toLowerCase()) : undefined;
+    if (exported) {
+      let h = out.handles.get(exported.exportedName);
+      if (!h) {
+        h = nextHandle();
+        out.handles.set(exported.exportedName, h);
+      }
+      return h;
+    }
+    const key = named ? `name:${named.toUpperCase()}` : `shape:${JSON.stringify(style.pairs)}`;
+    let h = extraByKey.get(key);
+    if (!h) {
+      h = nextHandle();
+      extraByKey.set(key, h);
+      out.extra.push({ handle: h, style });
+    }
+    return h;
+  };
+  for (const name of names) {
+    if (!isKeptComplexLinetype(settings, name)) continue;
+    const complex = settings.linetypeDefinitions![name].complex!;
+    const styles = complex.styles ?? [];
+    out.pairs.set(name, complex.pairs!.map(([code, value]): DxfRawPair => {
+      if (code !== 340 || !value.startsWith('@')) return [code, value];
+      const style = styles[Number(value.slice(1))];
+      return [code, style ? handleFor(style) : '0'];
+    }));
+  }
+  return out;
+}
+
+/** A STYLE record kept for a complex linetype: its own groups in table order, and only XDATA of the registered ACAD app. */
+function emitRawStyleRecord(b: { pair(code: number, value: string | number): void }, handle: string, style: LinetypeStyleRecord): void {
+  b.pair(0, 'STYLE');
+  b.pair(5, handle);
+  b.pair(100, 'AcDbSymbolTableRecord');
+  b.pair(100, 'AcDbTextStyleTableRecord');
+  b.pair(2, style.name);
+  for (const [code, fallback] of RAW_STYLE_DEFAULTS) {
+    const found = style.pairs.find(([c]) => c === code);
+    b.pair(code, found ? found[1] : fallback);
+  }
+  let inAcad = false;
+  for (const [code, value] of style.pairs) {
+    if (code === 1001) inAcad = value.trim().toUpperCase() === 'ACAD';
+    if (code >= 1000 && inAcad) b.pair(code, value);
+  }
 }
 
 /** Build a collision-free STYLE table mapping so sanitized names like `A/B` and `A_B` never silently merge! */
@@ -3481,9 +3561,13 @@ function* buildDxfSteps(
     b.pair(40, 0);
   }
   const linetypeHandles = new Map<string, string>();
+  // linjetyper-bevares-01: a kept linetype with text or shapes points to STYLE records, which come after this table.
+  const complexStyles = planComplexLinetypeStyles(doc.settings, extraLinetypes, styleTable, () => b.nextHandle());
   for (const lt of [...ALL_LINETYPES, ...extraLinetypes]) {
     // Positive = dash, negative = gap, 0 = dot (signed, as the file had it).
-    const elements = lt === 'CONTINUOUS' ? [] : exchangeLinetypePattern(doc.settings, lt);
+    const def = linetypeDefinitionOf(doc.settings, lt);
+    const complexPairs = complexStyles.pairs.get(lt);
+    const elements = lt === 'CONTINUOUS' || complexPairs ? [] : exchangeLinetypePattern(doc.settings, lt);
     b.pair(0, 'LTYPE');
     const ltHandle = b.nextHandle();
     linetypeHandles.set(lt, ltHandle);
@@ -3491,10 +3575,14 @@ function* buildDxfSteps(
     b.pair(100, 'AcDbSymbolTableRecord');
     b.pair(100, 'AcDbLinetypeTableRecord');
     // linjetyper-bevares-01: the file's spelling and description of its own linetypes.
-    const def = linetypeDefinitionOf(doc.settings, lt);
     b.pair(2, def?.name ?? lt);
     b.pair(70, 0);
     b.pair(3, def?.description ?? lt);
+    if (complexPairs) {
+      // The elements as the file wrote them, with their style pointers moved to this file's STYLE handles.
+      for (const [code, value] of complexPairs) b.pair(code, value);
+      continue;
+    }
     b.pair(72, 65);
     b.pair(73, elements.length);
     b.pair(40, elements.reduce((acc, v) => acc + Math.abs(v), 0));
@@ -3551,10 +3639,10 @@ function* buildDxfSteps(
   b.pair(2, 'STYLE');
   b.pair(5, b.nextHandle());
   b.pair(100, 'AcDbSymbolTable');
-  b.pair(70, 1 + styleTable.customEntries.length);
+  b.pair(70, 1 + styleTable.customEntries.length + complexStyles.extra.length);
   const emitStyleRecord = (exportedName: string, ts: TextStyle): string => {
     const fontInfo = textStyleToDxfFont(ts);
-    const handle = b.nextHandle();
+    const handle = complexStyles.handles.get(exportedName) ?? b.nextHandle();
     b.pair(0, 'STYLE');
     b.pair(5, handle);
     b.pair(100, 'AcDbSymbolTableRecord');
@@ -3580,6 +3668,7 @@ function* buildDxfSteps(
   for (const entry of styleTable.customEntries) {
     emitStyleRecord(entry.exportedName, entry.style);
   }
+  for (const extra of complexStyles.extra) emitRawStyleRecord(b, extra.handle, extra.style);
   b.pair(0, 'ENDTAB');
 
   // VIEW Table (standard AC1015 table)

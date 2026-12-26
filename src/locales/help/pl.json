@@ -393,6 +393,7 @@
         "Używaj przełączników warstw, aby włączać/wyłączać warstwy (☀), zamrażać/odmrażać (❄), blokować/odblokowywać (🔒) lub izolować jedną warstwę (◎ / LAYISO). Przywracaj odizolowane warstwy za pomocą LAYUNISO lub Włącz wszystkie.",
         "Pozostawiaj kolor, rodzaj linii i szerokość linii obiektów ustawione na BYLAYER, aby zmiana warstwy spójnie aktualizowała wszystkie jej obiekty.",
         "Otwarty plik DXF lub DWG zachowuje własne rodzaje linii: każdy jest rysowany wzorem z pliku, nawet gdy Desk2D nie zna jego nazwy, a przy zapisie wraca do pliku pod własną nazwą. Jeśli wybierzesz inny rodzaj linii we Właściwościach lub Warstwach, zapisany zostanie Twój wybór.",
+        "Rodzaj linii z tekstem lub kształtami (na przykład GAS_LINE lub ZIGZAG) jest tu pokazany bez nich, a otwarcie pliku o tym informuje. Zapisany jako DXF pozostaje jak w pliku; zapisany jako DWG jest zapisywany jak dotąd, bez tekstu i kształtów.",
         "Przełącz LWT na Pasku stanu, aby podglądać rzeczywiste milimetrowe szerokości linii na ekranie.",
         "Uruchom PURGE, aby usunąć nieużywane warstwy, bloki i style z ciężkich zaimportowanych rysunków.",
         "Wstaw › Zmień nazwę (RENAME) nadaje nową nazwę blokowi, warstwie, stylowi tekstu lub stylowi wymiarowania, a wszystko, co go używa, podąża za nim w jednym kroku cofania. Nazwy zachowują litery, które wpisujesz: Ściany pozostają Ściany, a Ściany i ŚCIANY to ta sama nazwa.",
