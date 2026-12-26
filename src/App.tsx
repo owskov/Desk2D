@@ -88,13 +88,17 @@ import {
   classifyEntitySizeBucket,
   cloneEntity,
   cloneEntitySetWithRemap,
+  applyAnnotationScale,
   createBlankDocument,
   createFloorPlanSample,
   createId,
   createMechanicalFlangeSample,
   createTemplateDocument,
   type DrawingTemplateId,
+  formatTemplateSetupNotice,
+  getActiveAnnotationScale,
   getDrawingTemplate,
+  isDrawingTemplateId,
   isSampleTemplateId,
   updateAssociativeArray,
   upsertDimStyle,
@@ -1517,9 +1521,10 @@ export const App: React.FC = () => {
       defaults.units,
       untitledDrawingBase(defaults.language) + '1',
     );
-    const fromTemplate = defaults.drawing === 'floorplan-empty-mm'
-      ? getDrawingTemplate('floorplan-empty-mm').label
-      : undefined;
+    const fromTemplate =
+      defaults.drawing === 'floorplan-empty-mm' || defaults.drawing === 'workshop-part-mm'
+        ? getDrawingTemplate(defaults.drawing).label
+        : undefined;
     return withSavedCopies([
       { ...makeFreshTab(start.doc), example: start.example, fromTemplate },
     ]);
@@ -10433,6 +10438,7 @@ export const App: React.FC = () => {
           opened.camera = fitDockedCamera(opened.camera, canvas);
         }
         if (getAppUpdateState().status === 'installing') return;
+        let createdTabId: string | undefined;
         setTabs((prev) => {
           let nextTab: DocTabState;
           if (isTemplateFile) {
@@ -10444,12 +10450,17 @@ export const App: React.FC = () => {
           } else {
             nextTab = makeFreshTab(opened, file.name, openedSource, origin, openedHash);
           }
+          createdTabId = nextTab.tabId;
           const next = placeImportedTab(prev, nextTab);
           setActiveTabIdx(next.length - 1);
           return next;
         });
         setFailedOpenFile(null);
         clearAllCommands();
+        if (isTemplateFile) {
+          const tplNotice = formatTemplateSetupNotice(file.name, opened, uiLang);
+          publishOutcome({ cmd: 'NEW', summary: tplNotice, tone: 'info', tabId: createdTabId }, opened);
+        }
         recordUsageFileOpen(lower);
         // Wire connections the other program broke are released, never redrawn (ledning-dwg-forbindelse-01).
         const releasedWires = releasedWireConnections(opened);
@@ -11472,13 +11483,19 @@ export const App: React.FC = () => {
     (patch: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean }) => {
       let promptUnits: CadUnit | null = null;
       const changedUnit = patch.units !== undefined && patch.units !== doc.settings.units;
+      const scaleChanged =
+        patch.annotativeScale !== undefined &&
+        Math.abs(patch.annotativeScale - getActiveAnnotationScale(doc)) > 1e-9;
       commitDocChange((d) => {
-        const res = applyUnitChange(d, patch, opts);
+        const { annotativeScale: nextAnnoScale, ...restPatch } = patch;
+        const res = applyUnitChange(d, restPatch, opts);
         if (res.needsStylePrompt && patch.units) {
           promptUnits = patch.units;
         }
-        return res.doc;
-      }, changedUnit);
+        return nextAnnoScale !== undefined && Math.abs(nextAnnoScale - getActiveAnnotationScale(res.doc)) > 1e-9
+          ? applyAnnotationScale(res.doc, nextAnnoScale)
+          : res.doc;
+      }, changedUnit || scaleChanged);
       if (promptUnits) {
         const targetUnit = promptUnits as CadUnit;
         const msg = trFmt(
@@ -11490,7 +11507,7 @@ export const App: React.FC = () => {
         setFileNotice(msg);
       }
     },
-    [commitDocChange, currentTab.tabId, doc.settings.units, uiLang],
+    [commitDocChange, currentTab.tabId, doc, uiLang],
   );
 
   const updateOsnap = useCallback(
@@ -11999,7 +12016,7 @@ export const App: React.FC = () => {
   ]);
 
   // Tab management
-  const addNewTab = (newDoc: CadDocument, sourceFileName?: string) => {
+  const addNewTab = (newDoc: CadDocument, sourceFileName?: string, quietLog = false): string => {
     const cw = canvasRef.current?.clientWidth || 900;
     const ch = canvasRef.current?.clientHeight || 600;
     const fittedDoc =
@@ -12007,33 +12024,40 @@ export const App: React.FC = () => {
         ? { ...newDoc, camera: fitCameraForDoc(newDoc, cw, ch) }
         : newDoc;
     const resolvedFileName = sourceFileName ?? formatDrawingFileName(fittedDoc.name, defaultDrawingFormat);
+    const createdTab = { ...makeFreshTab(fittedDoc, resolvedFileName), example: true };
     setTabs((prev) => {
-      const next = [...prev, {...makeFreshTab(fittedDoc, resolvedFileName), example:true}];
+      const next = [...prev, createdTab];
       setActiveTabIdx(next.length - 1);
       return next;
     });
     clearAllCommands();
-    appendLogs([`Opened drawing "${resolvedFileName}".`]);
+    if (!quietLog) appendLogs([`Opened drawing "${resolvedFileName}".`]);
+    return createdTab.tabId;
   };
 
   const handleNewFromTemplate = (id: DrawingTemplateId) => {
+    const tpl = getDrawingTemplate(id);
     if (isSampleTemplateId(id)) {
       recordUsageFileOpen('sample', { isSample: true });
-      addNewTab(createTemplateDocument(id));
+      const sampleDoc = createTemplateDocument(id);
+      const createdTabId = addNewTab(sampleDoc, undefined, true);
+      const notice = formatTemplateSetupNotice(tpl.label, sampleDoc, uiLang);
+      publishOutcome({ cmd: 'NEW', summary: notice, tone: 'info', tabId: createdTabId }, sampleDoc);
+      appendLogs([notice]);
       return;
     }
-    const tpl = getDrawingTemplate(id);
     const name = untitledTabName(tabsRef.current, uiLang);
     const tplDoc = createTemplateDocument(id, name);
     const fileName = formatDrawingFileName(tplDoc.name, defaultDrawingFormat);
-    const nextTabs = [...tabsRef.current, { ...makeNewDrawingTab(tplDoc, fileName), fromTemplate: tpl.label }];
+    const newTab = { ...makeNewDrawingTab(tplDoc, fileName), fromTemplate: tpl.label };
+    const nextTabs = [...tabsRef.current, newTab];
     tabsRef.current = nextTabs;
     setTabs(nextTabs);
     setActiveTabIdx(nextTabs.length - 1);
     clearAllCommands();
-    appendLogs([
-      `NEW: Opened ${tpl.label} "${fileName}" (${tpl.units}).`,
-    ]);
+    const notice = formatTemplateSetupNotice(tpl.label, tplDoc, uiLang);
+    publishOutcome({ cmd: 'NEW', summary: notice, tone: 'info', tabId: newTab.tabId }, tplDoc);
+    appendLogs([notice]);
   };
 
   const executeCloseTab = (idx: number) => {
@@ -12448,9 +12472,9 @@ export const App: React.FC = () => {
             if (defaults.configured) setWelcome(null);
             else saveDefaults(defaults);
           }}
-          onAccept={() => {
-            const lang = welcomeLoadedLangRef.current ?? welcome.draft.language;
-            const draft = { ...welcome.draft, language: lang };
+          onAccept={(acceptedDraft) => {
+            const lang = welcomeLoadedLangRef.current ?? acceptedDraft?.language ?? welcome.draft.language;
+            const draft = { ...(acceptedDraft ?? welcome.draft), language: lang };
             const manual = welcome.manual;
             welcomeLoadedLangRef.current = null;
             laterRecovery();
@@ -12460,17 +12484,38 @@ export const App: React.FC = () => {
             confirmWelcome(draft);
             if (manual || currentTab.editRevision || currentTab.beditSession || currentTab.sourceFileName ||
                 currentTab.openedSourceFile || currentTab.undoStack.length) return;
-            if (draft.drawing !== defaults.drawing || draft.units !== defaults.units || draft.language !== defaults.language) {
+            const chosenTpl = isDrawingTemplateId(draft.drawing)
+              ? getDrawingTemplate(draft.drawing)
+              : draft.drawing === 'sample'
+                ? getDrawingTemplate('floorplan')
+                : null;
+            if (
+              draft.drawing !== defaults.drawing ||
+              draft.units !== defaults.units ||
+              draft.language !== defaults.language ||
+              (isStartupBlankDrawing(draft.drawing) && currentTab.example)
+            ) {
               const start = createStartupDocument(
                 draft.drawing,
                 draft.units,
                 untitledDrawingBase(draft.language) + '1',
               );
               const fileName = start.example ? undefined : formatDrawingFileName(start.doc.name, defaultDrawingFormat);
-              const fromTemplate = draft.drawing === 'floorplan-empty-mm'
-                ? getDrawingTemplate('floorplan-empty-mm').label
-                : undefined;
-              setTabs([{ ...makeNewDrawingTab(start.doc, fileName), example: start.example, fromTemplate }]);
+              const fromTemplate =
+                draft.drawing === 'floorplan-empty-mm' || draft.drawing === 'workshop-part-mm'
+                  ? getDrawingTemplate(draft.drawing).label
+                  : undefined;
+              const newTab = { ...makeNewDrawingTab(start.doc, fileName), example: start.example, fromTemplate };
+              setTabs([newTab]);
+              if (chosenTpl) {
+                const notice = formatTemplateSetupNotice(chosenTpl.label, start.doc, draft.language);
+                publishOutcome({ cmd: 'NEW', summary: notice, tone: 'info', tabId: newTab.tabId }, start.doc);
+                appendLogs([notice]);
+              }
+            } else if (chosenTpl) {
+              const notice = formatTemplateSetupNotice(chosenTpl.label, currentTab.doc, draft.language);
+              publishOutcome({ cmd: 'NEW', summary: notice, tone: 'info', tabId: currentTab.tabId }, currentTab.doc);
+              appendLogs([notice]);
             }
           }}/>
       )}

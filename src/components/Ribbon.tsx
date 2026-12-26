@@ -13,6 +13,7 @@ import {
   filterVisibleRibbonTabs,
   formatRibbonButtonTitle,
   formatPowerEditTooltip,
+  getActiveAnnotationScale,
   getRibbonTabLabel,
   getLayer,
   getRibbonTabSummary,
@@ -893,14 +894,14 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             </option>
             <optgroup label={tr("Blank Templates")}>
               {BLANK_DRAWING_TEMPLATES.map((tpl) => (
-                <option key={tpl.id} value={tpl.id}>
+                <option key={tpl.id} value={tpl.id} title={tr(tpl.description)}>
                   {tr(tpl.label)}
                 </option>
               ))}
             </optgroup>
             <optgroup label={tr("Sample Drawings")}>
               {SAMPLE_DRAWING_TEMPLATES.map((tpl) => (
-                <option key={tpl.id} value={tpl.id}>
+                <option key={tpl.id} value={tpl.id} title={tr(tpl.description)}>
                   {tr(tpl.label)}
                 </option>
               ))}
@@ -1013,7 +1014,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
               </div>
               {feat('regions_boolean_curves') ? (
-                <RibbonSlideOut title={tr("Draw · More curves")} testId="ribbon-draw-more" hint={da ? 'Flere kurver · Frihånd, CV-spline, ellipsebue, overgangskurve og spiral' : 'More curves: Freehand, CV Spline, Ellip Arc, Blend, Spiral'}>
+                <RibbonSlideOut title={tr("Draw · More curves")} testId="ribbon-draw-more" hint={tr('More curves: Freehand, CV Spline, Ellip Arc, Blend, Spiral')}>
                   <ToolBtn cmd="SKETCH" label="Freehand" icon="SPLINE" title="Freehand sketch: hold the mouse button and drag; the stroke is smoothed into a polyline (SKETCH)" />
                   <ToolBtn cmd="SPLINECV" label="CV Spline" icon="SPLINE" title="Control-point spline: the curve is pulled towards the points but does not pass through them — unlike Spline, which passes through every point (SPLINECV)" />
                   <ToolBtn cmd="ELLIPSEARC" label="Ellip Arc" icon="ELLIPSE" title="Elliptical arc: part of an ellipse — centre, axes, then start and end (ELLIPSEARC)" />
@@ -1405,7 +1406,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="SPELL" annotateWord="Recht-schreibung" label="Spell" icon="TEXT" onClick={() => props.onOpenDialog('spell')} />
                   )}
                   {feat('advanced_annotate_gdt') && (
-                    <ToolBtn cmd="CANNOSCALE" label={`1:${doc.settings.annotativeScale ?? 1}`} icon="SCALE" />
+                    <ToolBtn cmd="CANNOSCALE" label={`1:${getActiveAnnotationScale(doc)}`} icon="SCALE" />
                   )}
                 </div>
               </div>

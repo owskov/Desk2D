@@ -113,9 +113,9 @@ export const LAYER_NAME_WORDS: Record<LayerWordRole, Partial<Record<LayerWordLan
     sv: { words: ['texter'] },
     nl: { words: ['teksten'] },
     fr: { words: ['texte', 'textes'] },
-    es: { words: ['texto', 'textos', 'anotación'] },
-    it: { words: ['testo'] },
-    pt: { words: ['texto', 'textos', 'anotação'] },
+    es: { words: ['texto', 'textos', 'nota', 'notas', 'anotación'] },
+    it: { words: ['testo', 'nota'] },
+    pt: { words: ['texto', 'textos', 'nota', 'notas', 'anotação'] },
     pl: { words: ['teksty', 'opis', 'opisy'] },
     tr: { words: ['metin', 'metinler', 'yazı', 'yazılar'] },
     zh: { words: ['文字', '文本', '注释'] },
@@ -153,7 +153,7 @@ export const LAYER_NAME_WORDS: Record<LayerWordRole, Partial<Record<LayerWordLan
 
 /**
  * Left out on purpose, because they mean something else in another app language or in the same one (laser-lagnavne-01):
- * dobra (pt bend; pl "good"), nota/notas (es, it, pt, pl note; da "bill"), maten (nl dimensions; sv "the food"),
+ * dobra (pt bend; pl "good"), maten (nl dimensions; sv "the food"),
  * matt (sv dimension; en "matte"), hull (no hole; en ship hull), hal (sv hole without ring; da/nl "hall"),
  * testi (it texts; tr "jug"), axe (fr axis; en "axe", a part shape), assi (it axes; de slang), quote (it dimensions; en "quote"), oś/os (pl axis; da "us"),
  * middellijn (nl centre line; also "diameter"), ausschnitt (de cutout; also "detail view"), konstruktion /
@@ -161,7 +161,7 @@ export const LAYER_NAME_WORDS: Record<LayerWordRole, Partial<Record<LayerWordLan
  * (markering is also "selection" in da/sv), not (tr note; en "not"), boy (no bend without ø; en "boy").
  */
 export const LEFT_OUT_LAYER_WORDS: readonly string[] = [
-  'dobra', 'axe', 'nota', 'notas', 'maten', 'matt', 'hull', 'hal', 'testi', 'assi', 'quote', 'os', 'middellijn', 'ausschnitt',
+  'dobra', 'axe', 'maten', 'matt', 'hull', 'hal', 'testi', 'assi', 'quote', 'os', 'middellijn', 'ausschnitt',
   'konstruktion', 'construccion', 'costruzione', 'construcao', 'markering', 'not', 'boy',
 ];
 

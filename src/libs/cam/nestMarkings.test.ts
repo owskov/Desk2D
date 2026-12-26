@@ -255,7 +255,8 @@ describe('files without marking nest exactly as before (nesting-bukkelinjer-02)'
     const { doc, ids } = holesOn('DETALJE');
     const before = extractNestableParts(doc, ids, { excludeNonCuttingLayers: true });
     const pending = extractNestableParts(doc, ids, studio);
-    expect(pending.doubtfulLayers).toEqual([{ layer: 'DETALJE', closed: 2, open: 0, texts: 0, choice: undefined }]);
+    expect(pending.doubtfulLayers).toHaveLength(1);
+    expect(pending.doubtfulLayers).toMatchObject([{ layer: 'DETALJE', closed: 2, open: 0, texts: 0, choice: undefined }]);
     expect(pending.parts[0].holes).toHaveLength(0);
     const cut = extractNestableParts(doc, ids, { ...studio, layerChoices: { DETALJE: 'cut' } });
     expect(cut.parts.map((p) => [p.holes.length, p.netArea])).toEqual(before.parts.map((p) => [p.holes.length, p.netArea]));

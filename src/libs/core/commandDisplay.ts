@@ -110,6 +110,8 @@ export function liveCommandText(text: string, lang: AppLanguage, ctx: 'prompt' |
 export function commandOptionLabel(label: string, command: string, lang: AppLanguage): string {
   const routerBit = /^Router bit Ø(.+)$/.exec(label);
   if (routerBit) return trFmt('Router bit Ø{v0}', { v0: routerBit[1] }, lang, 'option');
+  const makeAnno = /^Make (\d+) selected annotative$/.exec(label);
+  if (makeAnno) return trFmt('Make {v0} selected annotative', { v0: makeAnno[1] }, lang, 'option');
   const own = `option:${command}::${label}`;
   const hit = trUi(own, lang);
   return hit === own ? trUi(label, lang, 'option') : hit;
