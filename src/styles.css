@@ -13178,7 +13178,8 @@ div.ribbon-smart-wide {
    ========================================================================== */
 .modal-card:has(.sheet-editor) { width: min(1160px, 95vw); }
 .sheet-editor { display: grid; grid-template-columns: minmax(270px, 30%) 1fr; height: min(690px, 74vh); min-height: 0; overflow: auto; }
-.sheet-editor section { overflow: auto; padding: 14px; }
+.sheet-editor section { overflow: auto; padding: 14px; overflow-wrap: anywhere; }
+.sheet-editor :is(.sheet-checks, [role=alert], .btn-secondary) { white-space: normal; overflow-wrap: anywhere; }
 .sheet-editor label { display: grid; gap: 4px; margin-bottom: 10px; min-width: 0; color: var(--text-dim); }
 .sheet-editor input, .sheet-editor select {
   width: 100%; min-width: 0; min-height: 30px; padding: 5px 7px;
@@ -13190,7 +13191,8 @@ div.ribbon-smart-wide {
 .sheet-editor label.sheet-choice input { width:16px; height:16px; flex:none; }
 .sheet-learn, .sheet-audit { padding:10px; line-height:1.55; background:var(--bg-panel-alt); overflow-wrap:anywhere; }
 .sheet-learn button { margin-top:8px; }
-.sheet-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sheet-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.sheet-editor details .sheet-fields { grid-template-columns: 1fr; }
 .sheet-preview { display: flex; flex-direction: column; min-width: 0; min-height: 0; justify-content: center; background: var(--bg-chrome); }
 .sheet-preview .plot-preview-frame { flex: 1; min-height: 0; aspect-ratio: auto; }
 .sheet-preview .plot-preview-actions { padding: 6px; }

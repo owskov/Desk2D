@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Working Drawing now shows settings, warnings and suggestions in the app language. The sheet still uses the language in its template.
+
 - Maximize Working Drawing and Box Maker, or press F for a full preview. Zoom with the wheel, drag to move and press Esc to return. The sheet and plates stay unchanged.
 
 - Nest on Remnant (NESTREMNANT) is now part of the standard workspace: Output → Nest on Remnant and Tools → Nest on Remnant are there without Settings → Show Preview / Experimental Features, and 2D Nesting has the Remnant switch. Pick a closed outline, also L-shaped, skewed or with holes, and the parts are nested inside it with margin, gap, kerf and rotation; parts that do not fit are listed with the reason. F1 Help and the website say so.
