@@ -2879,6 +2879,13 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           problems.push(...dark.failures, ...light.failures);
           const worst = [...dark.results, ...light.results].reduce((m, r) => Math.min(m, r.ratio), Infinity);
 
+          const link = page.getByTestId('app-message-link');
+          await link.hover();
+          const hovered = await auditModalContrast(page, 'light', [
+            { name: 'app_message_link_hover', sel: '[data-testid="app-message-link"]:hover', min: 4.5 },
+          ], { modalHeader: false });
+          problems.push(...hovered.failures);
+
           await page.getByTestId('cli-input').click();
           await page.keyboard.press('F2');
           await page.locator('.cli-history-drawer').waitFor({ timeout: 3000 });
@@ -2913,7 +2920,23 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
               };
             });
             if (!compact.visible || compact.overlaps || compact.horizontal) problems.push('narrow viewport: ' + JSON.stringify(compact));
+            // A trial click scrolls its target into view. Test visibility before any such click.
+            const actionsInView = () => msg.evaluate((el) => {
+              const card = el.getBoundingClientRect();
+              const buttons = [...el.querySelectorAll('button')];
+              return buttons.length === 3 && buttons.every((button) => {
+                const r = button.getBoundingClientRect();
+                return r.top >= card.top && r.bottom <= card.bottom &&
+                  button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+              });
+            });
+            if (!await actionsInView()) problems.push('clipped message actions at 200% zoom');
+            await page.getByTestId('dock-tab-props').click();
+            await panel.waitFor({ timeout: 3000 });
+            await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            if (!await actionsInView()) problems.push('clipped message actions with Properties at 200% zoom');
             await page.getByTestId('app-message-dismiss').click({ trial: true, timeout: 3000 });
+            await panel.getByRole('button', { name: /Close Properties/i }).click();
             await page.setViewportSize(viewport);
           }
 
@@ -2921,6 +2944,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           await page.getByTestId('cli-input').click();
           await page.keyboard.press('Alt+M');
           if (!(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="app-message"]')))) problems.push('Alt+M did not move focus into the message');
+          if (await link.evaluate((el) => getComputedStyle(el).outlineStyle === 'none')) problems.push('Alt+M has no visible focus ring');
           await page.keyboard.press('Escape');
           await msg.waitFor({ state: 'hidden', timeout: 2000 }).catch(() => problems.push('Esc did not close it'));
           await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'cli-input', null, { timeout: 2000 })
