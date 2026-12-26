@@ -2056,7 +2056,7 @@
   "cmdLabel::RevCloud": "Nuvoletta di revisione",
   "cmdLabel::Reverse Direction": "Inverti direzione",
   "cmdLabel::Review Trace": "Traccia revisione",
-  "cmdLabel::Room Area Tag": "Etichetta area locale",
+  "cmdLabel::Room Area Tag": "Area e nome",
   "cmdLabel::Rotate": "Ruota",
   "cmdLabel::Run .scr Script": "Esegui script .scr",
   "cmdLabel::Save .dwt Template": "Salva modello .dwt",
@@ -10637,6 +10637,11 @@
   "field::Sheet name": "Nome foglio",
   "cmd.history::XBIND: Layer \"{layer}\" was kept hidden in viewport {viewport} on \"{sheet}\" because \"{xrefLayer}\" was hidden there. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Il layer \"{layer}\" è stato mantenuto nascosto nella finestra {viewport} su \"{sheet}\" perché \"{xrefLayer}\" era nascosto lì. Premi Ctrl+Z per annullare oppure usa VPLAYER per modificarlo.",
   "cmd.history::XBIND: Layer \"{layer}\" stayed hidden in viewport {viewport} on \"{sheet}\", so objects from \"{xrefLayer}\" are hidden there too. Press Ctrl+Z to undo, or use VPLAYER to change it.": "XBIND: Il layer \"{layer}\" è rimasto nascosto nella finestra {viewport} su \"{sheet}\", quindi anche gli oggetti di \"{xrefLayer}\" risultano nascosti lì. Premi Ctrl+Z per annullare oppure usa VPLAYER per modificarlo.",
+  "Room Area Tag": "Area e nome",
+  "Door width": "Larghezza porta",
+  "Opening width": "Larghezza vano",
+  "cmd.history::Symbol placed. No opening cut. Check the wall or use Wall Opening.": "Simbolo inserito senza apertura. Verificare la parete o usare Apertura parete.",
+  "cmdDesc::Click inside a room to show its name and area.": "Fai clic in una stanza per mostrarne il nome e l’area.",
   "2D Nesting Preview: {placed} parts on {sheets} sheets": "Anteprima nesting 2D: {placed} pezzi su {sheets} fogli",
   "More curves: Freehand, CV Spline, Ellip Arc, Blend, Spiral": "Altre curve: Mano libera, Spline CV, Arco ellittico, Raccordo, Spirale",
   "Placed 1 copy": "1 copia posizionata",
@@ -10746,5 +10751,6 @@
   "Click two corners · Scroll to zoom · Enter/Esc": "Fai clic su due angoli · Zoom con la rotella · Enter/Esc",
   "Click a viewport to choose it · Scroll to zoom": "Fai clic su una finestra per selezionarla · Zoom con la rotella",
   "First frame replaces the automatic view": "Il primo riquadro sostituisce la vista automatica",
-  "paper::Scale": "Scala"
+  "paper::Scale": "Scala",
+  "Dynamic Height": "Altezza dinamica"
 }
