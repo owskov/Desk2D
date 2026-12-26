@@ -394,10 +394,10 @@ export default {
           const probe = await drawingProbe();
           await clickRibbonTool(page, /^Line$/i);
           await waitRaf(page);
-          // R1-1: the mouse is still on the Ribbon, from where it may go anywhere in the drawing: the panel waits.
-          assert(await isFolded(), 'With the mouse on the Ribbon the panel must wait as a strip');
+          // Stay on the Ribbon after a command without a guide. No canvas movement or extra click required.
+          await page.getByTestId('academy-play').waitFor({ state: 'visible', timeout: 3000 });
+          assert(!(await isFolded()), 'LINE must open the guide while the pointer rests on its Ribbon button');
           await toDrawing();
-          assert(!(await isFolded()), 'LINE has a film: the panel must pop out once the mouse is in the drawing');
           assert((await panel.getAttribute('data-academy-slug')) === 'cmd-line', 'The popped-out panel shows the LINE film');
           assert((await state()).activeCommand?.name === 'LINE', 'Popping out must not interrupt LINE');
           assert(await focusOutsidePanel(), 'Popping out must not take focus');

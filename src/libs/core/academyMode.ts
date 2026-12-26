@@ -210,10 +210,9 @@ export interface AcademyDockRect {
 
 /**
  * True when popping the panel out now could cover the place the user is about to click. The panel then waits as a
- * strip. It pops out only while the pointer rests in the workspace clear of the area the open panel would take
- * (plus a margin), with no mouse button held. A pointer over the Ribbon, the command line or outside the window
- * waits too: the next click may land anywhere in the drawing (User Test R1-1). Without any pointer (keyboard
- * only) nothing can be covered.
+ * strip. Allow a stationary pointer above the workspace after a short pause, but keep the same horizontal
+ * clearance as in the drawing. Moving across the Ribbon, dragging, the command line and leaving the window
+ * still defer opening. A keyboard-only user has no pointer to cover.
  * `canvasRight` is the drawing's right edge: a panel docked between the drawing and the strip (Layers, Properties)
  * slides left by the same amount when the strip opens, so the place under the pointer would change there too.
  */
@@ -222,10 +221,11 @@ export function academyPopOutWouldCover(
   dock: AcademyDockRect | null,
   openWidth: number,
   canvasRight?: number | null,
+  restedAboveDrawing = false,
 ): boolean {
   if (!pointer || !dock) return false;
   if (pointer.outside || pointer.buttons !== 0) return true;
-  if (pointer.y < dock.top || pointer.y > dock.bottom) return true;
+  if ((!restedAboveDrawing && pointer.y < dock.top) || pointer.y > dock.bottom) return true;
   const growth = Math.max(0, openWidth - Math.max(0, dock.right - dock.left));
   const shiftFrom = typeof canvasRight === 'number' && Number.isFinite(canvasRight)
     ? Math.min(canvasRight, dock.left)

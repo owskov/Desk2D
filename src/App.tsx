@@ -5169,8 +5169,10 @@ export const App: React.FC = () => {
     [],
   );
   /** Pops the waiting panel out, unless that would cover the pointer or a click in progress (then it waits). */
-  const tryAcademyPopOutRef = useRef<() => void>(() => {});
-  tryAcademyPopOutRef.current = () => {
+  const academyRestTimer = useRef<number | undefined>(undefined);
+  const tryAcademyPopOutRef = useRef<(rested?: boolean) => void>(() => {});
+  tryAcademyPopOutRef.current = (rested = false) => {
+    window.clearTimeout(academyRestTimer.current);
     if (!academyPopOutPendingRef.current) return;
     if (!academyActiveRef.current || !academyCollapsedRef.current) {
       academyPopOutPendingRef.current = false;
@@ -5187,7 +5189,13 @@ export const App: React.FC = () => {
       const right = el.getBoundingClientRect().right;
       if (canvasRight === null || right > canvasRight) canvasRight = right;
     });
-    if (academyPopOutWouldCover(academyPointerRef.current, dock, openWidth, canvasRight)) return;
+    const pointer = academyPointerRef.current;
+    // Do not open across a moving pointer. If the user pauses on the Ribbon to watch, recheck clearance.
+    if (!rested && dock && pointer && !pointer.outside && !pointer.buttons && pointer.y < dock.top) {
+      academyRestTimer.current = window.setTimeout(() => tryAcademyPopOutRef.current(true), 250);
+      return;
+    }
+    if (academyPopOutWouldCover(pointer, dock, openWidth, canvasRight, rested)) return;
     academyPopOutPendingRef.current = false;
     academyCollapsedRef.current = false;
     setAcademyCollapsed(false);
@@ -5211,6 +5219,7 @@ export const App: React.FC = () => {
     window.addEventListener('pointerup', track, opts);
     window.addEventListener('mouseout', leave, opts);
     return () => {
+      window.clearTimeout(academyRestTimer.current);
       window.removeEventListener('pointermove', track, opts);
       window.removeEventListener('pointerdown', track, opts);
       window.removeEventListener('pointerup', track, opts);
