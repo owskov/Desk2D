@@ -879,8 +879,11 @@ export function buildSheetPlotColorContext(
 ): SheetPlotColorContext {
   const styleName = (layout.plotStyleName ?? '').toLowerCase();
   const monochrome = Boolean(layout.monochrome || styleName.startsWith('monochrome'));
+  // Named plot styles switch the colour table off: an object without a named style prints with its own colour and
+  // lineweight, never through the CTB pens (plotstil-stb-graatone-01).
+  const stbMode = doc.plotStyleMode === 'stb';
   return {
-    ctb: styleName.startsWith('none') ? undefined : doc.ctbTable,
+    ctb: styleName.startsWith('none') || stbMode ? undefined : doc.ctbTable,
     stb: styleName.startsWith('none') ? undefined : doc.stbTable,
     useStb: doc.plotStyleMode === 'stb' && Boolean(doc.stbTable?.length),
     monochrome,
@@ -1048,7 +1051,7 @@ export function plotDocForSheet(doc: CadDocument, sheet: { monochrome?: boolean;
  * Preserves raw colors on non-Color-7 area fills (`SOLID` hatches & `gradient`s) while darkening pale lines/text.
  */
 export function applyAutoDarkenDocForPlot(doc: CadDocument): CadDocument {
-  const ctbSources = new Set((doc.ctbTable ?? []).map((e) => e.sourceColor.trim().toLowerCase()));
+  const ctbSources = new Set((doc.plotStyleMode === 'stb' ? [] : doc.ctbTable ?? []).map((e) => e.sourceColor.trim().toLowerCase()));
   const origLayerColors = new Map<string, string>();
   for (const l of doc.layers) origLayerColors.set(l.name.toLowerCase(), l.color);
   let layersChanged = false;
