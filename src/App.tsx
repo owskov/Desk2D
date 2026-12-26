@@ -4788,8 +4788,7 @@ export const App: React.FC = () => {
       }
     }
     if (!remainingDirtyDocs.length) {
-      releaseInstanceAutosave(instanceIdRef.current);
-      void deleteLargeAutosaveIdb(instanceIdRef.current);
+      void deleteRecoveryCopy(instanceIdRef.current);
       return;
     }
     if (remainingDirtyDocs.length > 0) {
@@ -11552,8 +11551,7 @@ export const App: React.FC = () => {
     const prevTabs = tabsRef.current;
     clearAllCommands();
     cleanupClosedTabs(prevTabs);
-    releaseInstanceAutosave(instanceIdRef.current);
-    void deleteLargeAutosaveIdb(instanceIdRef.current);
+    void deleteRecoveryCopy(instanceIdRef.current);
     const freshDoc = createBlankDocument(untitledDrawingBase(uiLang) + '1', defaults.units);
     const freshTab = makeNewDrawingTab(freshDoc, formatDrawingFileName(freshDoc.name, defaultDrawingFormat));
     setTabs([freshTab]);
@@ -11631,8 +11629,7 @@ export const App: React.FC = () => {
     clearAllCommands();
     cleanupClosedTabs(closedTabs);
     if (keptTabs.length === 0) {
-      releaseInstanceAutosave(instanceIdRef.current);
-      void deleteLargeAutosaveIdb(instanceIdRef.current);
+      void deleteRecoveryCopy(instanceIdRef.current);
       const freshDoc = createBlankDocument(untitledDrawingBase(uiLang) + '1', defaults.units);
       setTabs([makeNewDrawingTab(freshDoc, formatDrawingFileName(freshDoc.name, defaultDrawingFormat))]);
       setActiveTabIdx(0);

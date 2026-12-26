@@ -940,16 +940,50 @@ export function readBestAutosave(
 const IDB_NAME = 'free2dcad_autosave_idb_v1';
 const IDB_STORE = 'slots';
 const IDB_VERSION = 1;
+/** Keep durable deletion tombstones for at least 10 min (>10x Chromium's ~1 min localStorage disk flush). */
+export const RECOVERY_TOMBSTONE_TTL_MS = 10 * 60 * 1000;
+const MAX_RECOVERY_TOMBSTONES = 64;
 
 interface IdBAutosaveRecord {
   id: string;
-  name: string;
-  /** Blob since large-drawing autosaves stream to disk; older slots may still hold a string. */
-  raw: string | Blob;
+  name?: string;
+  /** Blob since large-drawing autosaves stream to disk; older slots may still hold a string. Absent on tombstones. */
+  raw?: string | Blob;
   updatedAt: number;
   drawings?: AutosaveDrawingInfo[];
   /** Size of `raw` when written (gendan-varig-kopi-01); absent on records from beta.38 and older. */
   bytes?: number;
+  /** Durable deletion marker (no drawing data): suppresses stale unflushed localStorage copies with updatedAt <= deletedAt. */
+  deletedAt?: number;
+}
+
+function isIdbTombstone(r: IdBAutosaveRecord | undefined | null): r is IdBAutosaveRecord & { deletedAt: number } {
+  return Boolean(r && r.id && !r.raw && typeof r.deletedAt === 'number' && Number.isFinite(r.deletedAt) && r.deletedAt > 0);
+}
+
+function pruneTombstonesInStore(
+  store: IDBObjectStore,
+  all: readonly IdBAutosaveRecord[],
+  excludeId: string | null,
+  nowMs: number,
+  localStore?: StorageLike | null,
+): void {
+  const localIds = new Set(readAutosaveIndex(localStore).map((e) => e.id));
+  const kept: Array<IdBAutosaveRecord & { deletedAt: number }> = [];
+  for (const r of all) {
+    if (!isIdbTombstone(r) || r.id === excludeId) continue;
+    if (!localIds.has(r.id) && nowMs - r.deletedAt > RECOVERY_TOMBSTONE_TTL_MS) {
+      store.delete(r.id);
+    } else {
+      kept.push(r);
+    }
+  }
+  if (kept.length > MAX_RECOVERY_TOMBSTONES) {
+    kept.sort((a, b) => b.deletedAt - a.deletedAt);
+    for (let i = MAX_RECOVERY_TOMBSTONES; i < kept.length; i++) {
+      store.delete(kept[i].id);
+    }
+  }
 }
 
 /**
@@ -1053,9 +1087,10 @@ export function writeLargeAutosaveIdb(
   docName: AutosaveLabel,
   raw: string | Blob,
   nowMs = Date.now(),
+  localStore?: StorageLike | null,
 ): Promise<boolean> {
   bumpAutosaveGeneration(instanceId);
-  return enqueueAutosaveIdbOp(instanceId, (txCreated) => writeLargeAutosaveIdbNow(instanceId, docName, raw, nowMs, txCreated));
+  return enqueueAutosaveIdbOp(instanceId, (txCreated) => writeLargeAutosaveIdbNow(instanceId, docName, raw, nowMs, txCreated, localStore));
 }
 
 async function writeLargeAutosaveIdbNow(
@@ -1064,28 +1099,33 @@ async function writeLargeAutosaveIdbNow(
   raw: string | Blob,
   nowMs: number,
   txCreated: () => void,
+  localStore?: StorageLike | null,
 ): Promise<boolean> {
   const db = await openAutosaveIdb();
   if (!db) return false;
+  let ok = false;
   try {
-    const liveMap = readLiveInstances(undefined, nowMs);
+    const liveMap = readLiveInstances(localStore, nowMs);
     const payload = typeof raw === 'string' ? new Blob([raw], { type: 'application/json' }) : raw;
-    return await new Promise<boolean>((resolve) => {
+    ok = await new Promise<boolean>((resolve) => {
       const tx = db.transaction(IDB_STORE, 'readwrite', DURABLE_TX);
       const store = tx.objectStore(IDB_STORE);
+      // Replaces any prior copy or deletion tombstone on the same slot key atomically in one transaction.
       store.put({ id: instanceId, ...labelParts(docName), raw: payload, updatedAt: nowMs, bytes: payload.size } satisfies IdBAutosaveRecord);
       txCreated();
 
-      // Prune oldest inactive IDB recovery slots beyond MAX_INACTIVE_AUTOSAVE_SLOTS
+      // Prune oldest inactive real IDB recovery slots beyond MAX_INACTIVE_AUTOSAVE_SLOTS (never count tombstones
+      // against real copies) and prune expired tombstones separately.
       const getAllReq = store.getAll();
       getAllReq.onsuccess = () => {
         const all = (getAllReq.result as IdBAutosaveRecord[] | undefined) ?? [];
         const inactive = all
-          .filter((r) => r.id !== instanceId && !(r.id in liveMap))
+          .filter((r) => Boolean(r.raw) && r.id !== instanceId && !(r.id in liveMap))
           .sort((a, b) => b.updatedAt - a.updatedAt);
         for (let i = MAX_INACTIVE_AUTOSAVE_SLOTS; i < inactive.length; i++) {
           store.delete(inactive[i].id);
         }
+        pruneTombstonesInStore(store, all, instanceId, nowMs, localStore);
       };
 
       tx.oncomplete = () => {
@@ -1107,8 +1147,14 @@ async function writeLargeAutosaveIdbNow(
     } catch {
       // ignore
     }
-    return false;
+    ok = false;
   }
+  // If writing the new copy to IDB failed (e.g. quota full while localStorage succeeded), clear any stale
+  // tombstone on this slot key so a backward-adjusted clock never hides the new localStorage-only copy.
+  if (!ok) {
+    await deleteLargeAutosaveIdbNow(instanceId, () => {});
+  }
+  return ok;
 }
 
 /**
@@ -1285,26 +1331,119 @@ async function detachOwnLargeAutosaveIdbNow(instanceId: string, nowMs: number, t
   }
 }
 
-/** List recoverable non-live IndexedDB autosaves, newest first. */
-export async function listLargeAutosavesIdb(
+export function markRecoveryCopyDeletedIdb(
+  slotId: string,
+  minDeletedAt = Date.now(),
+  localStore?: StorageLike | null,
+): Promise<void> {
+  bumpAutosaveGeneration(slotId);
+  return enqueueAutosaveIdbOp(slotId, (txCreated) => markRecoveryCopyDeletedIdbNow(slotId, minDeletedAt, localStore, txCreated));
+}
+
+async function markRecoveryCopyDeletedIdbNow(
+  slotId: string,
+  minDeletedAt: number,
+  localStore: StorageLike | null | undefined,
+  txCreated: () => void,
+): Promise<void> {
+  const db = await openAutosaveIdb();
+  if (!db) return;
+  let ok = false;
+  try {
+    ok = await new Promise<boolean>((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite', DURABLE_TX);
+      const store = tx.objectStore(IDB_STORE);
+      const getReq = store.get(slotId);
+      txCreated();
+      getReq.onsuccess = () => {
+        const existing = getReq.result as IdBAutosaveRecord | undefined;
+        const prevUpdated = existing && typeof existing.updatedAt === 'number' && Number.isFinite(existing.updatedAt) ? existing.updatedAt : 0;
+        const prevDeleted = existing && typeof existing.deletedAt === 'number' && Number.isFinite(existing.deletedAt) ? existing.deletedAt : 0;
+        const deletedAt = Math.max(minDeletedAt, prevUpdated, prevDeleted);
+        store.put({ id: slotId, deletedAt, updatedAt: deletedAt } satisfies IdBAutosaveRecord);
+        const allReq = store.getAll();
+        allReq.onsuccess = () => {
+          const all = (allReq.result as IdBAutosaveRecord[] | undefined) ?? [];
+          pruneTombstonesInStore(store, all, slotId, deletedAt, localStore);
+        };
+      };
+      tx.oncomplete = () => {
+        db.close();
+        resolve(true);
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve(false);
+      };
+      tx.onabort = () => {
+        db.close();
+        resolve(false);
+      };
+    });
+  } catch {
+    try {
+      db.close();
+    } catch {
+      // ignore
+    }
+    ok = false;
+  }
+  if (!ok) {
+    // If the tombstone could not be written, fall back to deleting the record as before.
+    await deleteLargeAutosaveIdbNow(slotId, () => {});
+  }
+}
+
+async function pruneExpiredTombstonesIdb(ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const db = await openAutosaveIdb();
+  if (!db) return;
+  try {
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite', DURABLE_TX);
+      const store = tx.objectStore(IDB_STORE);
+      for (const id of ids) {
+        const req = store.get(id);
+        req.onsuccess = () => {
+          const rec = req.result as IdBAutosaveRecord | undefined;
+          if (isIdbTombstone(rec)) store.delete(id);
+        };
+      }
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); resolve(); };
+      tx.onabort = () => { db.close(); resolve(); };
+    });
+  } catch {
+    try { db.close(); } catch { /* ignore */ }
+  }
+}
+
+async function readAutosaveIdbState(
   excludeInstanceId?: string,
   nowMs = Date.now(),
-): Promise<RecoverableIdbAutosave[]> {
+  localStore?: StorageLike | null,
+): Promise<{ copies: RecoverableIdbAutosave[]; tombstones: Map<string, number> }> {
   const db = await openAutosaveIdb();
-  if (!db) return [];
+  if (!db) return { copies: [], tombstones: new Map() };
   try {
-    const liveMap = readLiveInstances(undefined, nowMs);
-    return await new Promise<RecoverableIdbAutosave[]>((resolve) => {
+    const liveMap = readLiveInstances(localStore, nowMs);
+    return await new Promise<{ copies: RecoverableIdbAutosave[]; tombstones: Map<string, number> }>((resolve) => {
       const tx = db.transaction(IDB_STORE, 'readonly');
       const req = tx.objectStore(IDB_STORE).getAll();
       req.onsuccess = () => {
         const rows = (req.result as IdBAutosaveRecord[] | undefined) ?? [];
-        const out: RecoverableIdbAutosave[] = [];
+        const copies: RecoverableIdbAutosave[] = [];
+        const tombstones = new Map<string, number>();
         for (const r of rows) {
-          if (!r || !r.id || !r.raw) continue;
+          if (!r || !r.id) continue;
+          if (isIdbTombstone(r)) {
+            tombstones.set(r.id, r.deletedAt);
+            continue;
+          }
+          if (!r.raw) continue;
           if (r.id === excludeInstanceId || r.id in liveMap) continue;
           const drawings = sanitizeDrawingInfos(r.drawings);
-          out.push({
+          copies.push({
             id: r.id,
             name: r.name || 'Autosave_Restored',
             raw: r.raw,
@@ -1314,13 +1453,13 @@ export async function listLargeAutosavesIdb(
             ...(typeof r.bytes === 'number' && Number.isFinite(r.bytes) ? { bytes: r.bytes } : {}),
           });
         }
-        out.sort((a, b) => b.updatedAt - a.updatedAt);
+        copies.sort((a, b) => b.updatedAt - a.updatedAt);
         db.close();
-        resolve(out);
+        resolve({ copies, tombstones });
       };
       req.onerror = () => {
         db.close();
-        resolve([]);
+        resolve({ copies: [], tombstones: new Map() });
       };
     });
   } catch {
@@ -1329,8 +1468,16 @@ export async function listLargeAutosavesIdb(
     } catch {
       // ignore
     }
-    return [];
+    return { copies: [], tombstones: new Map() };
   }
+}
+
+/** List recoverable non-live IndexedDB autosaves, newest first. */
+export async function listLargeAutosavesIdb(
+  excludeInstanceId?: string,
+  nowMs = Date.now(),
+): Promise<RecoverableIdbAutosave[]> {
+  return (await readAutosaveIdbState(excludeInstanceId, nowMs)).copies;
 }
 
 /* ============================================================================
@@ -1364,15 +1511,25 @@ export function writeRecoveryCopy(
   } catch {
     local = false;
   }
-  const durable = writeLargeAutosaveIdb(instanceId, docName, serialized, nowMs).catch(() => false);
+  const durable = writeLargeAutosaveIdb(instanceId, docName, serialized, nowMs, opts.localStore).catch(() => false);
   return { local, durable };
 }
 
-/** Remove a recovery copy for good from both stores (Discard, or after its drawings were restored). */
-export async function deleteRecoveryCopy(slotId: string, alsoClearMatchingLegacyRaw?: string, localStore?: StorageLike | null): Promise<void> {
+/** Remove a recovery copy for good from both stores (Restore, Discard, Save, Close). Writes a durable IndexedDB tombstone so unflushed localStorage copies cannot resurrect after a crash. */
+export async function deleteRecoveryCopy(
+  slotId: string,
+  alsoClearMatchingLegacyRaw?: string,
+  localStore?: StorageLike | null,
+  nowMs = Date.now(),
+): Promise<void> {
+  const existingLocal = readAutosaveIndex(localStore).find((e) => e.id === slotId);
+  const localUpdatedAt =
+    existingLocal && typeof existingLocal.updatedAt === 'number' && Number.isFinite(existingLocal.updatedAt)
+      ? existingLocal.updatedAt
+      : 0;
   deleteAutosaveSlot(slotId, localStore, alsoClearMatchingLegacyRaw);
   if (slotId === LEGACY_AUTOSAVE_KEY) return;
-  await deleteLargeAutosaveIdb(slotId);
+  await markRecoveryCopyDeletedIdb(slotId, Math.max(nowMs, localUpdatedAt), localStore);
 }
 
 /**
@@ -1473,8 +1630,33 @@ export async function pickNewestWholeCopies(
 }
 
 /** Every recovery copy other windows left behind (crashed, closed or reloaded), newest whole copy per slot. */
-export async function listRecoveryCopies(currentInstanceId: string, nowMs = Date.now()): Promise<AnyRecoverableAutosave[]> {
-  const local = listRecoverableAutosaves(currentInstanceId, undefined, nowMs);
-  const durable = await listLargeAutosavesIdb(currentInstanceId, nowMs);
-  return pickNewestWholeCopies([...local, ...durable]);
+export async function listRecoveryCopies(
+  currentInstanceId: string,
+  nowMs = Date.now(),
+  localStore?: StorageLike | null,
+): Promise<AnyRecoverableAutosave[]> {
+  const local = listRecoverableAutosaves(currentInstanceId, localStore, nowMs);
+  const { copies: durable, tombstones } = await readAutosaveIdbState(currentInstanceId, nowMs, localStore);
+  const localIds = new Set(local.map((c) => c.id));
+  const liveLocal = local.filter((c) => {
+    const deletedAt = tombstones.get(c.id);
+    if (deletedAt === undefined) return true;
+    // Never filter a copy without a readable positive timestamp.
+    if (typeof c.updatedAt !== 'number' || !Number.isFinite(c.updatedAt) || c.updatedAt <= 0) return true;
+    if (c.updatedAt <= deletedAt) {
+      deleteAutosaveSlot(c.id, localStore);
+      return false;
+    }
+    return true;
+  });
+  const expiredTombIds: string[] = [];
+  for (const [id, deletedAt] of tombstones) {
+    if (!localIds.has(id) && nowMs - deletedAt > RECOVERY_TOMBSTONE_TTL_MS) {
+      expiredTombIds.push(id);
+    }
+  }
+  if (expiredTombIds.length > 0) {
+    void pruneExpiredTombstonesIdb(expiredTombIds);
+  }
+  return pickNewestWholeCopies([...liveLocal, ...durable]);
 }

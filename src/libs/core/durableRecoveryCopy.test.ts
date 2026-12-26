@@ -1,18 +1,21 @@
 // gendan-varig-kopi-01: every recovery copy is kept twice (localStorage + durable IndexedDB); at start the newest
 // whole copy of each slot is shown, a half-written or damaged copy never wins over an older whole one, no slot is
 // listed twice, and copies written by beta.38 (without recorded sizes) still count as whole.
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   AUTOSAVE_INDEX_KEY,
   deleteRecoveryCopy,
   detachOwnAutosaveForRecovery,
   instanceAutosaveKey,
   isWholeRecoveryCopy,
+  listLargeAutosavesIdb,
   listRecoverableAutosaves,
+  listRecoveryCopies,
   pickNewestWholeCopies,
   readAutosaveIndex,
   rewriteRecoveryCopy,
   writeInstanceAutosave,
+  writeLargeAutosaveIdb,
   writeRecoveryCopy,
   type AnyRecoverableAutosave,
   type StorageLike,
@@ -130,5 +133,230 @@ describe('gendan-varig-kopi-01 recorded sizes and both stores', () => {
     await deleteRecoveryCopy('rec_x', undefined, store);
     expect(store.getItem(instanceAutosaveKey('rec_x'))).toBeNull();
     expect(readAutosaveIndex(store)).toHaveLength(0);
+  });
+});
+
+/** Minimal in-memory IndexedDB shim for testing durable tombstones & failure modes without extra dependencies. */
+function installFakeIndexedDb(opts: { failPut?: (val: Record<string, unknown>) => boolean } = {}) {
+  const rows = new Map<string, Record<string, unknown>>();
+  const storeNames = new Set<string>();
+  const fire = (fn: (() => void) | null | undefined) => {
+    if (fn) queueMicrotask(fn);
+  };
+  const fakeIdb = {
+    open: () => {
+      const req: Record<string, unknown> = {};
+      const db = {
+        objectStoreNames: { contains: (n: string) => storeNames.has(n) },
+        createObjectStore: (n: string) => { storeNames.add(n); return {}; },
+        close: () => {},
+        transaction: () => {
+          let failed = false;
+          const tx: Record<string, unknown> = { oncomplete: null, onerror: null, onabort: null };
+          const scheduleEnd = () => {
+            if ((tx as { _scheduled?: boolean })._scheduled) return;
+            (tx as { _scheduled?: boolean })._scheduled = true;
+            queueMicrotask(() => queueMicrotask(() => {
+              if (failed) (tx.onerror as (() => void) | null)?.();
+              else (tx.oncomplete as (() => void) | null)?.();
+            }));
+          };
+          tx.objectStore = () => ({
+            get: (key: string) => {
+              const r: Record<string, unknown> = { result: rows.get(key) };
+              fire(() => (r.onsuccess as (() => void) | null)?.());
+              scheduleEnd();
+              return r;
+            },
+            getAll: () => {
+              const r: Record<string, unknown> = { result: [...rows.values()] };
+              fire(() => (r.onsuccess as (() => void) | null)?.());
+              scheduleEnd();
+              return r;
+            },
+            put: (val: Record<string, unknown>) => {
+              if (opts.failPut?.(val)) {
+                failed = true;
+                scheduleEnd();
+                return {};
+              }
+              rows.set(String(val.id), val);
+              scheduleEnd();
+              return {};
+            },
+            delete: (key: string) => {
+              rows.delete(key);
+              scheduleEnd();
+              return {};
+            },
+          });
+          return tx;
+        },
+      };
+      req.result = db;
+      queueMicrotask(() => {
+        if (!storeNames.has('snapshots')) (req.onupgradeneeded as (() => void) | null)?.();
+        (req.onsuccess as (() => void) | null)?.();
+      });
+      return req;
+    },
+  };
+  const orig = (globalThis as Record<string, unknown>).indexedDB;
+  Object.defineProperty(globalThis, 'indexedDB', { value: fakeIdb, configurable: true, writable: true });
+  return {
+    rows,
+    restore: () => {
+      if (orig === undefined) delete (globalThis as Record<string, unknown>).indexedDB;
+      else Object.defineProperty(globalThis, 'indexedDB', { value: orig, configurable: true, writable: true });
+    },
+  };
+}
+
+describe('durable deletion tombstones (prevent resurrected localStorage ghosts after crash)', () => {
+  let cleanupIdb: (() => void) | null = null;
+  afterEach(() => {
+    cleanupIdb?.();
+    cleanupIdb = null;
+  });
+
+  it('Req 1 & 2: deleteRecoveryCopy writes a raw-less IDB tombstone that filters stale localStorage ghosts (updatedAt <= deletedAt), never filters copies without readable time or IDB copies, and falls back to delete if tombstone write fails', async () => {
+    const store = new MemStore();
+    const idbEnv = installFakeIndexedDb();
+    cleanupIdb = idbEnv.restore;
+
+    // Simulate two crashed windows written to both localStorage (stale flush) and IDB
+    const w1Stale = doc('W1', 5);
+    const w1Fresh = doc('W1', 6);
+    writeInstanceAutosave('inst_w1', 'W1', w1Stale, store, 4000);
+    await writeLargeAutosaveIdb('inst_w1', 'W1', w1Fresh, 5000);
+
+    // Restore / Discard / Ctrl+S calls deleteRecoveryCopy
+    await deleteRecoveryCopy('inst_w1', undefined, store, 5500);
+
+    // Tombstone exists on the same key with NO raw drawing data
+    const tomb = idbEnv.rows.get('inst_w1');
+    expect(tomb).toBeDefined();
+    expect(tomb?.raw).toBeUndefined();
+    expect(tomb?.deletedAt).toBeGreaterThanOrEqual(5500);
+
+    // Simulate browser crash before localStorage flush: stale copy reappears in localStorage!
+    writeInstanceAutosave('inst_w1', 'W1', w1Stale, store, 4000);
+    // Also put a copy with unreadable/0 timestamp in another tombstoned slot -> MUST still be shown (Req 2)
+    await deleteRecoveryCopy('inst_notime', undefined, store, 5500);
+    store.setItem(instanceAutosaveKey('inst_notime'), doc('NoTime', 2));
+    store.setItem(
+      AUTOSAVE_INDEX_KEY,
+      JSON.stringify([
+        ...readAutosaveIndex(store),
+        { id: 'inst_notime', name: 'NoTime', updatedAt: 0 },
+      ]),
+    );
+
+    // Advance past LIVE_HEARTBEAT_TTL_MS (180s) to simulate crashed/non-live windows (< 10 min tombstone TTL)
+    const listed = await listRecoveryCopies('inst_new', 5500 + 200_000, store);
+    expect(listed.map((c) => c.id)).not.toContain('inst_w1');
+    expect(listed.map((c) => c.id)).toContain('inst_notime');
+    // Stale ghost was opportunistically cleaned from localStorage too
+    expect(store.getItem(instanceAutosaveKey('inst_w1'))).toBeNull();
+
+    // Older versions (listLargeAutosavesIdb checks `if (!r.raw) continue`) ignore tombstones without error
+    const idbOnly = await listLargeAutosavesIdb('inst_new', 6000);
+    expect(idbOnly).toHaveLength(0);
+
+    // Fallback when tombstone write fails: deletes the existing IDB record as before
+    cleanupIdb();
+    const failEnv = installFakeIndexedDb({ failPut: (val) => val.deletedAt !== undefined });
+    cleanupIdb = failEnv.restore;
+    await writeLargeAutosaveIdb('inst_fb', 'FB', doc('FB', 2), 1000);
+    expect(failEnv.rows.has('inst_fb')).toBe(true);
+    await deleteRecoveryCopy('inst_fb', undefined, store, 2000);
+    expect(failEnv.rows.has('inst_fb')).toBe(false);
+  });
+
+  it('Req 3: a new copy in the same slot replaces the tombstone in the same transaction even when the clock moved backwards (both IDB-writable and localStorage-only)', async () => {
+    const store = new MemStore();
+    const idbEnv = installFakeIndexedDb();
+    cleanupIdb = idbEnv.restore;
+
+    await writeLargeAutosaveIdb('inst_clk', 'Clk', doc('Clk', 2), 9000);
+    await deleteRecoveryCopy('inst_clk', undefined, store, 10000);
+    expect(idbEnv.rows.get('inst_clk')?.deletedAt).toBe(10000);
+
+    // Clock turns backwards to 4000; new write in the SAME slot replaces the tombstone atomically
+    const w1 = writeRecoveryCopy('inst_clk', 'ClkNew', doc('ClkNew', 3), { localStore: store, nowMs: 4000 });
+    expect(await w1.durable).toBe(true);
+    expect(idbEnv.rows.get('inst_clk')?.deletedAt).toBeUndefined();
+    expect(idbEnv.rows.get('inst_clk')?.raw).toBeDefined();
+    const listed1 = await listRecoveryCopies('inst_other', 4000 + 200_000, store);
+    expect(listed1.map((c) => c.id)).toContain('inst_clk');
+
+    // Now test clock moved backwards when ONLY localStorage can be written (IDB put fails with quota error)
+    cleanupIdb();
+    let blockRealPut = false;
+    const quotaEnv = installFakeIndexedDb({ failPut: (val) => blockRealPut && val.raw !== undefined });
+    cleanupIdb = quotaEnv.restore;
+    const store2 = new MemStore();
+    await deleteRecoveryCopy('inst_ls_only', undefined, store2, 10000);
+    expect(quotaEnv.rows.get('inst_ls_only')?.deletedAt).toBe(10000);
+
+    blockRealPut = true;
+    const w2 = writeRecoveryCopy('inst_ls_only', 'OnlyLS', doc('OnlyLS', 4), { localStore: store2, nowMs: 3000 });
+    expect(w2.local).toBe(true);
+    expect(await w2.durable).toBe(false);
+    // The stale tombstone was cleared so the localStorage-only copy with an earlier clock is NOT hidden!
+    expect(quotaEnv.rows.has('inst_ls_only')).toBe(false);
+    const listed2 = await listRecoveryCopies('inst_other', 3000 + 200_000, store2);
+    expect(listed2.map((c) => c.id)).toContain('inst_ls_only');
+  });
+
+  it('Req 4: rewriteRecoveryCopy keeps updatedAt and its durable IDB copy beats a resurrected old localStorage copy of the same time', async () => {
+    const store = new MemStore();
+    const idbEnv = installFakeIndexedDb();
+    cleanupIdb = idbEnv.restore;
+
+    const twoDocs = JSON.stringify({
+      format: 'Free2dCadBundle',
+      schemaVersion: 1,
+      drawings: [
+        { name: 'A', data: doc('A', 3) },
+        { name: 'B', data: doc('B', 4) },
+      ],
+    });
+    const oneDocLeft = doc('B', 4);
+    writeInstanceAutosave('inst_rw', 'A + B', twoDocs, store, 7000);
+    await writeLargeAutosaveIdb('inst_rw', 'A + B', twoDocs, 7000);
+
+    // Partial restore rewrites IDB keeping updatedAt=7000 and removes localStorage copy
+    expect(await rewriteRecoveryCopy('inst_rw', 'B', oneDocLeft, 7000, store)).toBe(true);
+    // Simulate crash before localStorage flush: old twoDocs resurrects with the SAME updatedAt=7000
+    writeInstanceAutosave('inst_rw', 'A + B', twoDocs, store, 7000);
+
+    const listed = await listRecoveryCopies('inst_other', 7000 + 200_000, store);
+    expect(listed).toHaveLength(1);
+    expect(listed[0].isIdb).toBe(true);
+    expect(listed[0].name).toBe('B');
+  });
+
+  it('Req 5: old tombstones are pruned once no longer useful, never evict real copies, and beta.38 copies still restore', async () => {
+    const store = new MemStore();
+    const idbEnv = installFakeIndexedDb();
+    cleanupIdb = idbEnv.restore;
+
+    // 10 deleted slots must NEVER evict a real unsaved copy (MAX_INACTIVE_AUTOSAVE_SLOTS = 8)
+    await writeLargeAutosaveIdb('real_slot', 'Real', doc('Real', 5), 1000);
+    for (let i = 0; i < 10; i++) {
+      await deleteRecoveryCopy(`old_tomb_${i}`, undefined, store, 2000 + i);
+    }
+    // Writing a new real copy triggers pruning: real_slot stays intact, expired tombstones with no LS ghost are pruned
+    await writeLargeAutosaveIdb('active_slot', 'Active', doc('Active', 1), 2000 + 60 * 60 * 1000);
+    expect(idbEnv.rows.has('real_slot')).toBe(true);
+    expect(idbEnv.rows.has('old_tomb_0')).toBe(false);
+
+    // Beta.38 localStorage copy (no chars field, no IDB entry) still lists cleanly alongside tombstones
+    store.setItem(instanceAutosaveKey('b38_slot'), doc('Beta38', 2));
+    store.setItem(AUTOSAVE_INDEX_KEY, JSON.stringify([{ id: 'b38_slot', name: 'Beta38', updatedAt: 500 }]));
+    const listed = await listRecoveryCopies('active_slot', 2000 + 60 * 60 * 1000, store);
+    expect(listed.map((c) => c.id)).toContain('b38_slot');
+    expect(listed.map((c) => c.id)).toContain('real_slot');
   });
 });
