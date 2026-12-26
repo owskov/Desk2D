@@ -1894,6 +1894,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     return map;
   }, [composite.parts, previewSnapshot?.extractedParts]);
 
+  const hoveredSize = hoveredPlacement && (extractedPartById.get(hoveredPlacement.partId)?.cutSize ?? hoveredPlacement);
   const placementsBySheet = useMemo(() => {
     const map = new Map<number, NestedPartPlacement[]>();
     if (!previewResult) return map;
@@ -4031,6 +4032,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                           (partQty[part.id] === undefined || partQty[part.id] === part.suggestedQty) &&
                           qtyDrafts[part.id] === undefined,
                         );
+                        const size = part.cutSize ?? part;
+                        const kerf = nestPartKerf(part);
                         const qtyDisplay =
                           qtyDrafts[part.id] !== undefined ? qtyDrafts[part.id] : enabled ? String(qty) : '0';
                         const partMaterialName = hasMultipleMaterials ? materialDetection.materialByPartId.get(part.id) : undefined;
@@ -4130,18 +4133,18 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                       </>
                                     )}
                                   </div>
-                                  <div className={`nest-part-sub${nestPartKerf(part) !== undefined ? ' nest-part-sub-wrap' : ''}`}>
-                                    {nestPartKerf(part) !== undefined ? (
+                                  <div className={`nest-part-sub${kerf !== undefined ? ' nest-part-sub-wrap' : ''}`}>
+                                    {kerf !== undefined ? (
                                       <span className="nest-part-dims nest-part-finished-cut" data-testid="nest-part-finished-cut">
                                         {/* Finished size and cut size each on their own line; in a narrow column they wrap
                                             between words and never run under the tags below them. */}
-                                        {formatFinishedAndCutSize(part.width, part.height, nestPartKerf(part)!, doc.settings.units, lang)
+                                        {formatFinishedAndCutSize(size.width, size.height, kerf, doc.settings.units, lang)
                                           .split(' · ')
                                           .map((line, i) => <span key={i} className="nest-part-size-line">{line}</span>)}
                                       </span>
                                     ) : (
                                     <span className="nest-part-dims">
-                                      {formatOverviewNumber(part.width, dimPrec, lang)} × {formatOverviewNumber(part.height, dimPrec, lang)} {doc.settings.units}
+                                      {formatOverviewNumber(size.width, dimPrec, lang)} × {formatOverviewNumber(size.height, dimPrec, lang)} {doc.settings.units}
                                     </span>
                                     )}
                                     {nestPartThickness(part) !== undefined && (
@@ -4859,11 +4862,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 </div>
               )}
 
-              {hoveredPlacement && (
+              {hoveredPlacement && hoveredSize && (
                 <div className="nest-hover-hud">
                   <strong>{partCustomNames[hoveredPlacement.partId]?.trim() || showPartLabel(hoveredPlacement.partLabel)}</strong>
                   <span>
-                    {hoveredPlacement.width.toFixed(dimPrec)} × {hoveredPlacement.height.toFixed(dimPrec)} {doc.settings.units}
+                    {formatOverviewNumber(hoveredSize.width, dimPrec, lang)} × {formatOverviewNumber(hoveredSize.height, dimPrec, lang)} {doc.settings.units}
                   </span>
                   <span>{__tr("Rot:")} {hoveredPlacement.rotationDeg}°</span>
                   <span>

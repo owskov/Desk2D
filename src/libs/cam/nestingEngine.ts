@@ -1,3 +1,4 @@
+import { panelSize } from '@core/panelSize';
 import { isKerfToolpath, nestSourceIds } from './kerfSources';
 import {
   bboxFromPoints,
@@ -428,6 +429,8 @@ export interface ExtractedNestPart {
    * with the points of the part that is kept. Top-level entities only: lines inside a resolved block are not reported.
    */
   trimmedSourceGeometry?: Record<string, Point2D[]>;
+  /** Reported dimensions, separate from the packing bounds. */
+  cutSize?: { width: number; height: number };
   /** Width and height of the unrotated conservative bounding box. */
   width: number;
   height: number;
@@ -5540,12 +5543,15 @@ function extractPartsOnce(
 
   for (let idx = 0; idx < parts.length; idx++) {
     const part = parts[idx];
+    const single = part.outerEntities.length === 1 ? part.outerEntities[0] : undefined;
+    part.cutSize = single ? panelSize(single) : panelSize(undefined, part.outerPolygon, nestPartGrainDeg(part));
     const discoveredName = resolvedNames.get(part.id);
     if (discoveredName) {
       part.partName = discoveredName;
       part.label = discoveredName;
     } else {
-      part.label = makePartLabel(part.sourceKind, idx, part.width, part.height, part.holes.length, doc.settings.units);
+      const { width, height } = part.cutSize ?? part;
+      part.label = makePartLabel(part.sourceKind, idx, width, height, part.holes.length, doc.settings.units);
     }
     const q = resolvedQtys.get(part.id);
     if (q) {
@@ -8026,8 +8032,8 @@ function nestParts2DOnClock(
         shPartCounts.set(p.id, {
           partId: p.id,
           label: effectiveLabel(p),
-          width: p.width,
-          height: p.height,
+          width: p.cutSize?.width ?? p.width,
+          height: p.cutSize?.height ?? p.height,
           count: 1,
           ...(nestPartKerf(p) !== undefined ? { kerf: nestPartKerf(p) } : {}),
         });

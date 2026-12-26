@@ -976,6 +976,7 @@
         "Åpne Utdata -> 2D-nesting (eller skriv NEST / NESTING på kommandolinjen).",
         "Bruk geometri fra gjeldende tegning, eller importer flere .dxf-, .dwg-, .svg- eller .f2d-delfiler i én operasjon rett inne i Nesting Studio.",
         "Velg ytterkonturen for å ta med hull, gravering, bøyelinjer og tekst i henhold til lagvalgene. En del i en utsparing teller som en egen del.",
+        "Målene følger fiberretningen på langs og på tvers. Uten fast fiberretning brukes tegningsaksene som i kapplisten.",
         "Rediger antall, tillatte rotasjoner, låst fiberretning, prioritet og platemål/marginer i den Excel-lignende deletabellen. Et emne med fast fiberretning (Egenskaper › Kappelisteemne, eller Fast fiberretning i eskegeneratoren) legges med fiberretningen parallelt med platens: et 0°-emne dreies 0° eller 180°, et 90°-emne 90° eller 270°. Velg platens fiberretning langs X (standard) eller langs Y; vinduet viser hvor mange emner som har fast fiberretning. Et emne som ikke kan ligge slik, utelates med grunnen, og din egen dreiing på en rad gjelder fortsatt, med en synlig advarsel. Plater med egen tykkelse, for eksempel en eske i 6 mm og en i 3 mm, nestes på hver sine plater, og hver emnerad viser tykkelsen.",
         "Kjør ekte form-nesting i bakgrunnen (innvendige boltehull forblir låst til sin hoveddel), og velg deretter Eksporter plate-DXF per ark eller klikk Apply to Drawing (Bruk på tegning).",
         "NEST bruker de opprinnelige konturene selv om du bare velger fresebaner. Kjør KERFCOMP på de plasserte delene før GCODEOUT.",

@@ -681,6 +681,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Open Output -> 2D Nesting (or type NEST / NESTING in the Command Line).',
       'Use geometry from the current drawing or import multiple .dxf, .dwg, .svg, or .f2d part files in one batch directly inside Nesting Studio.',
       'Select the outer outline to include holes, engraving, bend lines and text according to the layer settings. An island inside a hole is a separate part.',
+      'Sizes are measured along and across the grain. Without fixed grain, the drawing axes are used, as in the cut list.',
       'Edit quantities, allowed rotations, grain lock, priority, and sheet dimensions/margins in the Excel-style parts table. A part with a fixed grain (Properties › Cut list part, or Fixed grain direction in the Box Maker) lies with its grain parallel to the sheet’s grain: a 0° part turns 0° or 180°, a 90° part 90° or 270°. Choose Sheet grain along X (the default) or along Y; the window shows how many parts have a fixed grain. A part that cannot lie that way is left out with the reason, and your own rotation on a row still wins, with a visible warning. Plates that carry their own thickness, such as a 6 mm and a 3 mm box, are nested on separate sheets, and each part row shows its thickness.',
       'Run background true-shape nesting (internal bolt holes stay locked to their parent part), then Export Sheet DXF per sheet or click Apply to Drawing.',
       'NEST uses the original outlines, even when you select only cutter paths. Run KERFCOMP on the packed parts before GCODEOUT.',
