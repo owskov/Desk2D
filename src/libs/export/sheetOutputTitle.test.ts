@@ -58,3 +58,37 @@ describe('one title per sheet', () => {
     expect(titles(buildBatchPdfExport(tabs, 'merged', BATCH_PDF_DEFAULTS).bytes)).toEqual(['Drawing1', 'Drawing2']);
   });
 });
+
+function infoTitle(bytes: Uint8Array) {
+  const pdf = raw(bytes);
+  const info = /\/Info (\d+) 0 R/.exec(pdf)?.[1];
+  return info && pdf.split('\n' + info + ' 0 obj\n')[1]?.split('endobj')[0].match(/\/Title (.*) >>/)?.[1];
+}
+
+describe('PDF document properties', () => {
+  it.each([false, true])('uses the printed sheets, independent of file name and bookmarks (PDF/A %s)', pdfA => {
+    const doc = drawing();
+    const plot = exportDocumentToPdf(doc, { ...doc.layouts[0], title: 'Old', autoTitle: 'Old' }, { pdfA });
+    const publish = exportMultiLayoutPdf(doc, ['s1'], { pdfA });
+    const multiple = exportMultiLayoutPdf(doc, ['s1', 's0'], { pdfA });
+    const batch = (docs: typeof doc[]) => buildBatchPdfExport(docs.map(doc => ({ doc })), 'merged',
+      { ...BATCH_PDF_DEFAULTS, archiveBaseName: 'Collection', pdfA }).bytes;
+    const one = { ...doc, layouts: [doc.layouts[1]] };
+    for (const [bytes, title] of [
+      [plot, 'Plan'], [publish, 'Nordfacade'], [multiple, 'Montage'],
+      [batch([one]), 'Nordfacade'], [batch([doc]), 'Montage'], [batch([one, drawing()]), 'Collection'],
+    ] as const) {
+      expect(infoTitle(bytes)).toBe('(' + title + ')');
+      if (pdfA) expect(raw(bytes)).toContain('xml:lang="x-default">' + title + '</rdf:li>');
+    }
+  });
+
+  it('encodes Unicode and escapes XML and PDF syntax independently', () => {
+    const doc = drawing();
+    doc.layouts[0].title = 'Ø & <';
+    const bytes = exportMultiLayoutPdf(doc, ['s0'], { pdfA: true });
+    expect(infoTitle(bytes)).toBe('<FEFF00D8002000260020003C>');
+    expect(new TextDecoder().decode(bytes)).toContain('Ø &amp; &lt;');
+    expect(infoTitle(exportDocumentToPdf(doc, { ...doc.layouts[0], title: 'A (B)' }))).toBe('(A \\(B\\))');
+  });
+});

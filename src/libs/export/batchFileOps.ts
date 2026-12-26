@@ -519,7 +519,6 @@ export function buildBatchPdfExport(
     data: exportDocumentToPdf(s.doc, s.layout, {
       includeLayers: config.includeLayers,
       pdfA: config.pdfA,
-      title: s.layout.title || s.doc.name,
       lang: config.lang,
     }),
   }));
