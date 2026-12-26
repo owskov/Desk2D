@@ -2,7 +2,7 @@
  * ailaser-gravyrtekst-01: AI → Laser Studio keeps engraving text and never deletes what it does not mention
  * (finde-ux-20261225-0422 K1: plaque PL-07, 14 objects became 8 and both texts on GRAVURE were gone, »100 % laser-ready«).
  *
- * Facit (private FACIT.md of the task) on four synthetic plates: T1 text on GRAVURE, T2 dimensions + title block,
+ * Facit (private FACIT.md of the task) on four synthetic plates: T1 text on SKYLT (K1 had GRAVURE, now read as engraving), T2 dimensions + title block,
  * T3 text and a field inside a block, T4 no text.
  */
 import { describe, expect, it } from 'vitest';
@@ -49,13 +49,13 @@ function leftOut(r: AiLaserTextResult): Record<string, { count: number; layers: 
 
 const plate = (dxf: string, name: string) => parseDxf(dxf, name);
 
-describe('T1 · plate with text on GRAVURE (K1)', () => {
+describe('T1 · plate with text on SKYLT (K1)', () => {
   const n = strokes('PL-07', 'PUMPE', 'RUM 2');
 
-  it('GRAVURE = ENGRAVE: both texts become engraving strokes, never CUT, and nothing is left out', () => {
+  it('SKYLT = ENGRAVE: both texts become engraving strokes, never CUT, and nothing is left out', () => {
     const doc = plate(makeTextPlaqueDxf(), 'pl07.dxf');
-    expect(perLayer(doc.entities)).toEqual({ KONTUR: 3, GRAVURE: 2 });
-    const r = run(doc, { GRAVURE: 'engrave' });
+    expect(perLayer(doc.entities)).toEqual({ KONTUR: 3, SKYLT: 2 });
+    const r = run(doc, { SKYLT: 'engrave' });
     expect(r.stats.cutCount).toBe(3);
     expect(r.stats.scoreCount).toBe(0);
     expect(r.stats.engraveCount).toBe(n);
@@ -67,37 +67,37 @@ describe('T1 · plate with text on GRAVURE (K1)', () => {
     expect(r.preview.before.filter((p) => p.role === 'engrave').length).toBeGreaterThanOrEqual(n);
     expect(r.preview.after.filter((p) => p.role === 'engrave').length).toBe(n);
     // The synthetic layer the strokes travel on is never offered as a layer.
-    expect(r.layers.map((l) => l.name).sort()).toEqual(['GRAVURE', 'KONTUR']);
+    expect(r.layers.map((l) => l.name).sort()).toEqual(['KONTUR', 'SKYLT']);
   });
 
   it('Apply: CUT 3 and the strokes on ENGRAVE; one undo (the old document) has the 5 objects with the same ids', () => {
     const doc = plate(makeTextPlaqueDxf(), 'pl07.dxf');
-    const r = run(doc, { GRAVURE: 'engrave' });
+    const r = run(doc, { SKYLT: 'engrave' });
     const next = applyAiLaserKeepingLeftOut(doc, r, { scopeIds: null, append: false });
     expect(perLayer(next.entities)).toEqual({ CUT: 3, ENGRAVE: n });
     expect(doc.entities.length).toBe(5);
   });
 
-  it('Auto (GRAVURE only holds text, so it is ignored): the 2 texts are named as left out and stay in the drawing', () => {
+  it('Auto (SKYLT only holds text, so it is ignored): the 2 texts are named as left out and stay in the drawing', () => {
     const doc = plate(makeTextPlaqueDxf(), 'pl07.dxf');
     const r = run(doc);
     expect(r.stats.cutCount).toBe(3);
     expect(r.stats.engraveCount).toBe(0);
-    expect(leftOut(r)).toEqual({ text: { count: 2, layers: ['GRAVURE'] } });
-    expect(r.text?.leftOut[0].textOnlyLayers).toEqual(['GRAVURE']);
+    expect(leftOut(r)).toEqual({ text: { count: 2, layers: ['SKYLT'] } });
+    expect(r.text?.leftOut[0].textOnlyLayers).toEqual(['SKYLT']);
     expect(aiLaserLeftOutCount(r)).toBe(2);
     const next = applyAiLaserKeepingLeftOut(doc, r, { scopeIds: null, append: false });
-    expect(perLayer(next.entities)).toEqual({ CUT: 3, GRAVURE: 2 });
+    expect(perLayer(next.entities)).toEqual({ CUT: 3, SKYLT: 2 });
     const kept = new Set(next.entities.map((e) => e.id));
-    for (const e of doc.entities.filter((x) => x.layer === 'GRAVURE')) expect(kept.has(e.id)).toBe(true);
+    for (const e of doc.entities.filter((x) => x.layer === 'SKYLT')) expect(kept.has(e.id)).toBe(true);
   });
 
   it('»Show« frames each text as it is drawn (the stroke font), not a narrower text box', () => {
     const doc = plate(makeTextPlaqueDxf(), 'pl07.dxf');
-    // Where the strokes are, in the preview frame: the same texts engraved (GRAVURE = ENGRAVE). »PL-07« (h 20) lies
+    // Where the strokes are, in the preview frame: the same texts engraved (SKYLT = ENGRAVE). »PL-07« (h 20) lies
     // above y 55, »PUMPE / RUM 2« (h 6) below.
     const pts: { x: number; y: number }[] = [];
-    for (const p of run(doc, { GRAVURE: 'engrave' }).preview.before.filter((x) => x.role === 'engrave')) {
+    for (const p of run(doc, { SKYLT: 'engrave' }).preview.before.filter((x) => x.role === 'engrave')) {
       const n = (p.d.match(/-?\d+(?:\.\d+)?(?:e-?\d+)?/gi) ?? []).map(Number);
       for (let i = 0; i + 1 < n.length; i += 2) pts.push({ x: n[i], y: n[i + 1] });
     }
@@ -118,7 +118,7 @@ describe('T1 · plate with text on GRAVURE (K1)', () => {
   });
 
   it('DXF R12, DXF R2000 and SVG hold the same CUT and ENGRAVE objects', () => {
-    const r = run(plate(makeTextPlaqueDxf(), 'pl07.dxf'), { GRAVURE: 'engrave' });
+    const r = run(plate(makeTextPlaqueDxf(), 'pl07.dxf'), { SKYLT: 'engrave' });
     for (const fmt of ['dxf-r12', 'dxf-r2000'] as const) {
       const out = writeAiLaserOutput(r, 'pl07', fmt);
       const back = parseDxf(new TextDecoder().decode(out.bytes), 'out.dxf');
@@ -132,7 +132,7 @@ describe('T1 · plate with text on GRAVURE (K1)', () => {
 
   it('the app path (worker or direct) gives the same result as the module', async () => {
     const doc = plate(makeTextPlaqueDxf(), 'pl07.dxf');
-    const r = (await prepareAiForLaserAsync(doc, opts({ GRAVURE: 'engrave' }), null, 'en')) as AiLaserTextResult;
+    const r = (await prepareAiForLaserAsync(doc, opts({ SKYLT: 'engrave' }), null, 'en')) as AiLaserTextResult;
     expect(r.stats.engraveCount).toBe(n);
     expect(aiLaserLeftOutCount(r)).toBe(0);
   });
@@ -307,8 +307,8 @@ describe('extra cases', () => {
 
   it('several files at once give the same result as one by one', () => {
     const files = [makeTextPlaqueDxf(), makeDimTitlePlaqueDxf(), makeBlockTextPlaqueDxf(), makeNoTextPlaqueDxf()];
-    const once = files.map((f, i) => run(plate(f, `f${i}.dxf`), { GRAVURE: 'engrave' }));
-    const again = files.map((f, i) => run(plate(f, `f${i}.dxf`), { GRAVURE: 'engrave' }));
+    const once = files.map((f, i) => run(plate(f, `f${i}.dxf`), { SKYLT: 'engrave' }));
+    const again = files.map((f, i) => run(plate(f, `f${i}.dxf`), { SKYLT: 'engrave' }));
     expect(once.map((r) => [r.stats.cutCount, r.stats.engraveCount, aiLaserLeftOutCount(r)])).toEqual(
       again.map((r) => [r.stats.cutCount, r.stats.engraveCount, aiLaserLeftOutCount(r)]),
     );

@@ -66,17 +66,59 @@ async function runWorkflow(ctx, page) {
   });
   const watchRenderedText = () => page.evaluate(() => {
     window.annotateDrawnText = [];
-    for (const canvas of document.querySelectorAll('[data-testid="cad-scene-canvas"]')) {
+    window.annotateFrameText = { scene: [], overlay: [] };
+    const patchCanvas = (canvas, kind) => {
       const ctx = canvas.getContext('2d');
-      const fillText = ctx.fillText.bind(ctx);
-      ctx.fillText = (...args) => {
-        window.annotateDrawnText.push({ label: args[0], font: ctx.font });
-        window.annotateDrawnText = window.annotateDrawnText.slice(-600);
-        fillText(...args);
+      if (!ctx || ctx.__annotateTextPatched) return;
+      ctx.__annotateTextPatched = true;
+      const clearRect = ctx.clearRect.bind(ctx);
+      ctx.clearRect = (x, y, w, h) => {
+        const rect = canvas.getBoundingClientRect();
+        if (w >= rect.width - 1 && h >= rect.height - 1) window.annotateFrameText[kind] = [];
+        clearRect(x, y, w, h);
       };
-    }
+      const fillRect = ctx.fillRect.bind(ctx);
+      ctx.fillRect = (x, y, w, h) => {
+        const rect = canvas.getBoundingClientRect();
+        if (kind === 'scene' && w >= rect.width - 1 && h >= rect.height - 1) window.annotateFrameText.scene = [];
+        fillRect(x, y, w, h);
+      };
+      const fillText = ctx.fillText.bind(ctx);
+      ctx.fillText = (text, x = 0, y = 0, ...rest) => {
+        const label = String(text);
+        const rect = canvas.getBoundingClientRect();
+        const m = ctx.getTransform();
+        const sx = canvas.width > 0 ? rect.width / canvas.width : 1;
+        const sy = canvas.height > 0 ? rect.height / canvas.height : 1;
+        const tm = ctx.measureText(label);
+        const lx0 = -(tm.actualBoundingBoxLeft || 0);
+        const lx1 = tm.actualBoundingBoxRight || tm.width;
+        const ly0 = -(tm.actualBoundingBoxAscent || 0);
+        const ly1 = tm.actualBoundingBoxDescent || 0;
+        const corners = [[x + lx0, y + ly0], [x + lx1, y + ly0], [x + lx1, y + ly1], [x + lx0, y + ly1]].map(([cx, cy]) => ({
+          x: rect.left + (m.a * cx + m.c * cy + m.e) * sx,
+          y: rect.top + (m.b * cx + m.d * cy + m.f) * sy,
+        }));
+        const box = {
+          left: Math.min(...corners.map((p) => p.x)),
+          right: Math.max(...corners.map((p) => p.x)),
+          top: Math.min(...corners.map((p) => p.y)),
+          bottom: Math.max(...corners.map((p) => p.y)),
+        };
+        const entry = { label, font: ctx.font, box };
+        window.annotateFrameText[kind].push(entry);
+        if (kind === 'scene') {
+          window.annotateDrawnText.push(entry);
+          window.annotateDrawnText = window.annotateDrawnText.slice(-600);
+        }
+        fillText(text, x, y, ...rest);
+      };
+    };
+    for (const canvas of document.querySelectorAll('[data-testid="cad-scene-canvas"]')) patchCanvas(canvas, 'scene');
+    for (const canvas of document.querySelectorAll('[data-testid="cad-overlay-canvas"]')) patchCanvas(canvas, 'overlay');
   });
   const renderedText = () => page.evaluate(() => window.annotateDrawnText);
+  const currentFrameText = () => page.evaluate(() => [...(window.annotateFrameText?.overlay || []), ...(window.annotateFrameText?.scene || [])]);
   // Section Style's "Select Objects on Canvas" closes its dock and widens the canvas before the app measures it:
   // the shared helpers wait for the measured canvas (test-lab/harness/browser.mjs).
   const scenePixel = async (x, y) => {
@@ -790,11 +832,43 @@ async function runWorkflow(ctx, page) {
         assert(await props.evaluate(el => el.classList.contains('dock-flyout')) === (viewport.width === 1280),
           'Expected a floating inspector on the laptop and a pinned one on the wide screen');
       };
+      const outerDimBounds = async () => {
+        const [labels, doc, summary] = await Promise.all([
+          currentFrameText(),
+          getActiveDoc(page),
+          page.evaluate(() => window.__DESK2D_TEST__.getStateSummary()),
+        ]);
+        const leftCandidates = labels.filter((t) => /^80(?:\.0+)?$/.test(t.label.trim()));
+        const bottomCandidates = labels.filter((t) => /^160(?:\.0+)?$/.test(t.label.trim()));
+        const topCandidates = labels.filter((t) => /^[24]x\s/.test(t.label.trim()));
+        const leftLabel = leftCandidates.sort((a, b) => a.box.left - b.box.left)[0];
+        const bottomLabel = bottomCandidates.sort((a, b) => b.box.bottom - a.box.bottom)[0];
+        const topLabel = topCandidates.sort((a, b) => a.box.top - b.box.top)[0];
+        const ds = doc.dimStyle || { textHeight: 2.5, arrowSize: 2.5, scale: 1 };
+        const scale = ds.scale > 0 ? ds.scale : 1;
+        const zoom = summary.camera?.zoom || 1;
+        // computeDimensionTextPos offsets horizontal dimension text 0.35 * textHeight above the dim line,
+        // and arrowheads extend 0.5 * arrowSize around the dim line.
+        const dimLineBelowPx = (0.35 * (ds.textHeight || 2.5) + 0.5 * (ds.arrowSize || 2.5)) * scale * zoom;
+        // Also derive committed world bounds whenever the dimensions are already in the drawing.
+        const committed = doc.entities.filter((e) => e.type === 'dimension');
+        let committedLeft = null;
+        if (committed.length > 0) {
+          const minWorldX = Math.min(...committed.map((d) => d.textPos?.x ?? Infinity));
+          if (Number.isFinite(minWorldX)) {
+            committedLeft = await worldToPagePoint(page, minWorldX - (ds.textHeight || 2.5) * scale, 40);
+          }
+        }
+        return { leftLabel, bottomLabel, topLabel, dimLineBelowPx, committedLeft, labelCount: labels.length };
+      };
       const checkInspector = async () => {
         if (viewport.width === 1920) assert(await props.isVisible(), 'Smart Dimension hid a pinned inspector');
         const panel = await props.isVisible() ? await props.boundingBox() : null;
-        const outer = await worldToPagePoint(page, -39, 40);
-        assert(!panel || outer.x > panel.x + panel.width, 'Properties covers the vertical dimension row');
+        const { leftLabel, committedLeft } = await outerDimBounds();
+        const outerX = leftLabel?.box.left ?? committedLeft?.x;
+        assert(Number.isFinite(outerX), 'Could not locate the outer vertical dimension (80) on the canvas');
+        assert(!panel || outerX > panel.x + panel.width,
+          `Properties covers the vertical dimension row (${JSON.stringify({ panel, outerX, leftLabel, committedLeft })})`);
       };
       await showInspector();
       await clickRibbonTool(page, /^Smart Dimension$/i);
@@ -805,12 +879,15 @@ async function runWorkflow(ctx, page) {
       const previewFits = async () => {
         await screenshot('SmartDim-fit');
         const view = await page.locator('[data-testid="cad-viewport"]').boundingBox();
-        const left = await worldToPagePoint(page, -39, 40);
-        const bottom = await worldToPagePoint(page, 80, -37);
-        const top = await worldToPagePoint(page, 140, 90);
-        assert(left.x >= view.x && bottom.y <= view.y + view.height && top.y >= view.y + 44,
+        const { leftLabel, bottomLabel, topLabel, dimLineBelowPx, labelCount } = await outerDimBounds();
+        assert(leftLabel && bottomLabel && topLabel,
+          `Smart Dimension preview is missing expected outer labels (80, 160, 2x/4x): ${JSON.stringify({ leftLabel, bottomLabel, topLabel, labelCount })}`);
+        const leftX = leftLabel.box.left;
+        const bottomY = bottomLabel.box.bottom + dimLineBelowPx;
+        const topY = topLabel.box.top;
+        assert(leftX >= view.x && bottomY <= view.y + view.height && topY >= view.y + 44 && topLabel.box.right <= view.x + view.width,
           'Smart Dimension preview clips the outer dimensions or hides the diameter under the prompt ' +
-          JSON.stringify({ view, left, bottom, top }));
+          JSON.stringify({ view, leftX, bottomY, topY, leftLabel, bottomLabel, topLabel, dimLineBelowPx }));
       };
       await previewFits();
       const activeMethod = () => page.locator('.cli-opt-chip[aria-pressed="true"]').allTextContents();
@@ -1083,9 +1160,13 @@ async function runWorkflow(ctx, page) {
       await cli('LINE', '5,-5', '15,-5', '');
       await cli('ZOOM', 'W', '-15,-40', '115,20');
       await annotate();
-      const internalDim = (await ents('dimension'))[0];
-      const beforeVertexGap = await scenePixel(24.5, -10);
-      const beforeExtensionGap = await scenePixel(10, -6);
+      const internalDoc = await getActiveDoc(page);
+      const internalDim = internalDoc.entities.find((e) => e.type === 'dimension');
+      const breakScale = internalDoc.dimStyle?.scale > 0 ? internalDoc.dimStyle.scale : 1;
+      const breakHalfGap = (internalDoc.dimStyle?.arrowSize || 2.5) * breakScale * 0.375;
+      const gapSample = breakHalfGap * 0.5;
+      const beforeVertexGap = await scenePixel(25 - gapSample, -10);
+      const beforeExtensionGap = await scenePixel(10, -5 - gapSample);
       await clickRibbonTool(page, /^Dim Break$/i);
       await clickChip(page, /^Automatic/);
       await waitForNoCommand(page);
@@ -1096,8 +1177,8 @@ async function runWorkflow(ctx, page) {
         assert(internalBreaks.some((p) => Math.hypot(p.x - x, p.y - y) < 1e-5), `Missing automatic internal/extension crossing ${x},${y}: ${JSON.stringify(internalBreaks)}`);
       }
       assert(internalBreaks.length === 4, 'Internal primitive boundaries produced duplicate automatic gaps');
-      const afterVertexGap = await scenePixel(24.5, -10);
-      const afterExtensionGap = await scenePixel(10, -6);
+      const afterVertexGap = await scenePixel(25 - gapSample, -10);
+      const afterExtensionGap = await scenePixel(10, -5 - gapSample);
       await screenshot('Automatic-internal-and-extension-crossings');
       assert(beforeVertexGap.slice(0, 3).some((c, i) => Math.abs(c - afterVertexGap[i]) > 25), 'Polyline vertex gap is not visible');
       assert(beforeExtensionGap.slice(0, 3).some((c, i) => Math.abs(c - afterExtensionGap[i]) > 25), `Automatic extension-line gap is not visible: ${beforeExtensionGap} -> ${afterExtensionGap}`);

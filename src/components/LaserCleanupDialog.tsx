@@ -25,12 +25,16 @@ import {
   type LaserBendNotesChoice,
   type LaserCategory,
   type LaserCleanupProfile,
+  type LaserLayerChoice,
+  type LaserEngraveTextChoice,
+  type LaserOutputOptions,
   type LaserCleanupResult,
   type LaserRuleId,
 } from '../libs/laser/laserCleanup';
 import { laserCleanApplySummary } from '../libs/laser/laserCleanSummary';
 import { readerUnitsMessage } from '../libs/dxf/unitsText';
-import { LC_STUDIO, laserCleanMessage, laserCountsSummary, laserRuleText, lcCount, lcText } from '../libs/laser/laserCleanText';
+import { LC_STUDIO, laserCleanMessage, laserCountsSummary, laserLayerRoleText, laserRuleText, lcCount, lcText } from '../libs/laser/laserCleanText';
+import { laserLayerPlanView, type LaserLayerRoleView } from '../libs/laser/laserLayerPlanView';
 import type { Point2D } from '@geom/index';
 import { useUiI18n } from './UiLanguageContext';
 import { CommitNumberInput } from './NumberInput';
@@ -173,6 +177,117 @@ const LaserPreviewSvg = React.memo(function LaserPreviewSvg({
     </svg>
   );
 });
+
+/** Cut, Engrave or Leave out for one layer: one click, for every file in the batch. */
+function LayerRoleButtons({ name, layerKey, role, choose }: { name: string; layerKey: string; role: LaserLayerRoleView; choose: (key: string, role: LaserLayerChoice | 'remove') => void }) {
+  const { lang } = useUiI18n();
+  return (
+    <span className="bfs-seg" role="group" aria-label={lcText(LC_STUDIO.planRoleAria, lang, { name })}>
+      {(['cut', 'engrave', 'remove'] as const).map((r) => (
+        <button
+          key={r}
+          type="button"
+          className={`bfs-seg-btn ${role === r ? 'active' : ''}`}
+          aria-pressed={role === r}
+          data-testid={`laser-plan-role-${r}`}
+          onClick={() => choose(layerKey, r)}
+        >
+          {laserLayerRoleText(r, lang)}
+        </button>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * Which layers are cut, engraved, kept as bend lines or left out — for the open drawing or the whole batch, always in
+ * view above the file list, so Save never cuts a layer the user has not seen (laser-lagnavne-01, K3).
+ */
+function LaserLayerPlan({
+  items, out, removedLayers, choose, engraveText, chooseEngraveText,
+}: {
+  items: readonly BatchItem<LaserItemResult>[];
+  out: LaserOutputOptions;
+  removedLayers: ReadonlySet<string>;
+  choose: (key: string, role: LaserLayerChoice | 'remove') => void;
+  engraveText: LaserEngraveTextChoice;
+  chooseEngraveText: (choice: LaserEngraveTextChoice) => void;
+}) {
+  const { lang } = useUiI18n();
+  const view = useMemo(
+    () => laserLayerPlanView(items.flatMap((it) => (it.result?.res ? [it.result.res.layerPlan] : [])), out, removedLayers),
+    [items, out, removedLayers],
+  );
+  const engravedText = useMemo(() => items.reduce((sum, it) => {
+    const t = it.result?.res?.engraveText;
+    return t ? { removed: sum.removed + t.removed, kept: sum.kept + t.kept } : sum;
+  }, { removed: 0, kept: 0 }), [items]);
+  if (view.rows.length === 0) return null;
+  const unknown = new Set(view.unknown);
+  const names = (list: string[]) => list.join(', ');
+  return (
+    <div className="laser-layer-plan" data-testid="laser-layer-plan" role="group" aria-label={lcText(LC_STUDIO.planAria, lang)}>
+      {/* Short lists share a line; a long one wraps onto its own. */}
+      <div className="laser-plan-groups">
+        {view.cut.length > 0 && (
+          <span data-testid="laser-plan-cut">
+            {lcText(LC_STUDIO.planCut, lang, { layers: names(view.cut.map((n) => (unknown.has(n.toLowerCase()) ? `${n} ⚠` : n))) })}
+          </span>
+        )}
+        {view.engrave.length > 0 && <span data-testid="laser-plan-engrave">{lcText(LC_STUDIO.planEngrave, lang, { layers: names(view.engrave) })}</span>}
+        {view.bend.length > 0 && <span data-testid="laser-plan-bend">{lcText(LC_STUDIO.planBend, lang, { layers: names(view.bend) })}</span>}
+        {view.removed.length > 0 && <span data-testid="laser-plan-removed">{lcText(LC_STUDIO.planRemoved, lang, { layers: names(view.removed) })}</span>}
+      </div>
+      {view.rows.filter((r) => unknown.has(r.key)).map((r) => (
+        <div key={r.key} className="laser-plan-unknown" data-testid="laser-plan-unknown" data-layer={r.name}>
+          <span>⚠ {lcText(LC_STUDIO.planUnknown, lang, { name: r.name })}</span>{' '}
+          <LayerRoleButtons name={r.name} layerKey={r.key} role={r.role} choose={choose} />
+        </div>
+      ))}
+      {engravedText.removed + engravedText.kept > 0 && (
+        <div className="laser-plan-engrave-text" data-testid="laser-plan-engrave-text" data-choice={engraveText}>
+          <span>
+            {engravedText.removed > 0
+              ? lcCount(engravedText.removed, ...LC_STUDIO.planEngraveTextRemoved, lang)
+              : lcCount(engravedText.kept, ...LC_STUDIO.planEngraveTextKept, lang)}
+          </span>{' '}
+          <span className="bfs-seg" role="group" aria-label={lcText(LC_STUDIO.planEngraveTextAria, lang)}>
+            {(['keep', 'remove'] as const).map((choice) => (
+              <button
+                key={choice}
+                type="button"
+                className={`bfs-seg-btn ${engraveText === choice ? 'active' : ''}`}
+                aria-pressed={engraveText === choice}
+                data-testid={`laser-engrave-text-${choice}`}
+                onClick={() => chooseEngraveText(choice)}
+              >
+                {lcText(choice === 'keep' ? LC_STUDIO.planEngraveTextKeep : LC_STUDIO.planEngraveTextRemove, lang)}
+              </button>
+            ))}
+          </span>
+        </div>
+      )}
+      {/* »Change a layer« shares its line with the notes on the saved file while it is folded. */}
+      <div className="laser-plan-foot">
+      {view.merged && <span className="bfs-dim" data-testid="laser-plan-merged">{lcText(LC_STUDIO.planMerged, lang, { layer: out.layerName || 'CUT' })}</span>}
+      {view.renamed.map((r) => (
+        <span key={r.name} className="bfs-dim" data-testid="laser-plan-renamed">{lcText(LC_STUDIO.planRenamed, lang, { name: r.name, file: r.file })}</span>
+      ))}
+      <details className="laser-plan-change" data-testid="laser-plan-change">
+        <summary>{lcText(LC_STUDIO.planChange, lang)}</summary>
+        <ul>
+          {view.rows.map((r) => (
+            <li key={r.key} data-testid="laser-plan-row" data-layer={r.name}>
+              <span title={r.name}>{r.name}</span>
+              <LayerRoleButtons name={r.name} layerKey={r.key} role={r.role} choose={choose} />
+            </li>
+          ))}
+        </ul>
+      </details>
+      </div>
+    </div>
+  );
+}
 
 function BatchLayers({
   items, activeLayer, removedLayers, selectLayer, toggleLayer, resetRemovals,
@@ -328,6 +443,24 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   const [fit, setFit] = useState<PreviewFit>('sheet');
   const [activeLayer, setActiveLayer] = useState<string | null>(null);
   const [removedLayers, setRemovedLayers] = usePanelState<ReadonlySet<string>>(() => new Set());
+  // The user's role for a layer, for every file in the batch (Leave out is a removal above).
+  const [layerChoices, setLayerChoices] = usePanelState<ReadonlyMap<string, LaserLayerChoice>>(() => new Map());
+  // Texts on engraving layers (a part number on GRABADO): engraved with their layer, or removed by the Texts rule.
+  const [engraveText, setEngraveText] = usePanelState<LaserEngraveTextChoice>('keep');
+  const chooseLayerRole = useCallback((key: string, role: LaserLayerChoice | 'remove') => {
+    setLayerChoices((cur) => {
+      const next = new Map(cur);
+      if (role === 'remove') next.delete(key);
+      else next.set(key, role);
+      return next;
+    });
+    setRemovedLayers((cur) => {
+      const next = new Set(cur);
+      if (role === 'remove') next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
 
   const allProfiles = useMemo(() => [...BUILTIN_LASER_PROFILES, ...customProfiles], [customProfiles]);
   const baseProfile = allProfiles.find((p) => p.id === baseProfileId);
@@ -395,6 +528,10 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   profileRef.current = profile;
   const removedLayersRef = useRef(removedLayers);
   removedLayersRef.current = removedLayers;
+  const layerChoicesRef = useRef(layerChoices);
+  layerChoicesRef.current = layerChoices;
+  const engraveTextRef = useRef(engraveText);
+  engraveTextRef.current = engraveText;
 
   const process = useCallback(async (item: BatchItem<LaserItemResult>) => {
     const l = langRef.current;
@@ -430,6 +567,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       overrides: item.overrides,
       scopeIds: scope,
       removedLayerKeys: removedLayersRef.current,
+      layerChoices: layerChoicesRef.current,
+      engraveText: engraveTextRef.current,
       uncertainBends: item.fields[BEND_CHOICE] === 'bend' || item.fields[BEND_CHOICE] === 'cut' ? item.fields[BEND_CHOICE] : undefined,
       bendNotes: item.fields[BEND_NOTES] === 'remove' ? 'remove' : 'keep',
     });
@@ -486,7 +625,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   // Only what changes the cleanup result: saving the same settings as a named profile (new id/name,
   // builtIn false) must not re-process the batch and wipe the review marks.
   // The language too: warnings are written in it when a file is processed.
-  const configKey = `${laserCleanupConfigKey(profile, removedLayers)}|${lang}`;
+  const configKey = `${laserCleanupConfigKey(profile, removedLayers, layerChoices, engraveText)}|${lang}`;
 
   const operation = useMemo<BatchOperation<LaserItemResult>>(
     () => ({
@@ -529,7 +668,10 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       onRemoveItems: (ids) => {
         for (const id of ids) parsedCache.current.delete(id);
       },
-      renderListTools: (items) => <BatchLayers items={items} activeLayer={activeLayer} removedLayers={removedLayers}
+      // The layer overview and Batch layers never take more than part of the pane: the file list keeps its rows.
+      renderListTools: (items) => <div className="laser-list-tools">
+        <LaserLayerPlan items={items} out={profile.output} removedLayers={removedLayers} choose={chooseLayerRole} engraveText={engraveText} chooseEngraveText={setEngraveText} />
+        <BatchLayers items={items} activeLayer={activeLayer} removedLayers={removedLayers}
         selectLayer={(key) => {
           setActiveLayer(key);
           if (key !== null) setFit('sheet');
@@ -543,7 +685,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
             if (!next.delete(key)) next.add(key);
             return next;
           });
-        }} />,
+        }} />
+      </div>,
       isRowHighlighted: (item) => activeLayer !== null && Boolean(item.result?.sourceLayers.has(activeLayer)),
       renderPreview: (item, side) => (item.result?.res ? <LaserPreviewSvg result={item.result.res} side={side} fit={fit} activeLayer={activeLayer} /> : null),
       renderDetails: (item, api) => {
@@ -685,6 +828,9 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
           bendLayers: [...new Set(r.bendLines.map((b) => b.layer))].join(', '),
           engraveObjectsKept: r.engraveItems?.length ?? 0,
           engraveLayers: [...new Set((r.engraveItems ?? []).map((b) => b.layer))].join(', '),
+          cutLayers: r.layerPlan.filter((l) => l.cut > 0).map((l) => l.name).join(', '),
+          unknownCutLayers: r.layerPlan.filter((l) => l.cut > 0 && !l.byName).map((l) => l.name).join(', '),
+          leftOutLayers: r.layerPlan.filter((l) => l.cut + l.engrave + l.bend === 0 && l.removed > 0).map((l) => l.name).join(', '),
           uncertainBendObjects: r.uncertainBends.length,
           uncertainBendChoice: r.uncertainChoice ?? (r.uncertainBends.length > 0 ? 'undecided' : ''),
           removedTotal: r.removedTotal,
@@ -694,7 +840,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         };
       },
       // Closes over THIS profile: one Save = one operation object = one set of settings.
-      reportMeta: () => ({ profile, removedLayerKeys: [...removedLayers].sort() }),
+      reportMeta: () => ({ profile, removedLayerKeys: [...removedLayers].sort(), layerChoices: Object.fromEntries([...layerChoices].sort(([a], [b]) => a.localeCompare(b))), engraveText }),
       applyToDrawing: {
         label: tr('Apply to Drawing'),
         allowUploadedFiles: true,
@@ -906,7 +1052,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       ),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [profileKey, configKey, columns, process, baseProfileId, allProfiles, modified, newProfileName, customProfiles, fit, activeLayer, removedLayers, lang],
+    [profileKey, configKey, columns, process, baseProfileId, allProfiles, modified, newProfileName, customProfiles, fit, activeLayer, removedLayers, layerChoices, chooseLayerRole, engraveText, lang],
   );
 
   return (

@@ -48,6 +48,7 @@ import {
   CadDocument,
   CadEntity,
   clipEntitiesToPolygon,
+  blockDimensionMeasurement,
   computeDimensionGeometry,
   ordinateMeasurement,
   computeDimensionTicks,
@@ -94,7 +95,7 @@ import { WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetRoles, wireNetXdataStr
 import { XREF_LAYER_SEPARATOR, XREF_UNSAFE_NAME, xrefCopyKey, xrefFileForFile, xrefFileMeta, xrefHelperLayer, xrefXdataChunks } from '@core/xrefExchange';
 import { tableNameKey } from '@core/tableNames';
 import { isHostSharedLayer } from '@core/xrefLayers';
-import { planProductionExchange } from '@cam/productionExchange';
+import { planProductionExchange, sheetDrawingForExchange } from '@cam/productionExchange';
 import { planArrayExchange } from '@core/arrayExchange';
 import { DIM_LAYER_VARIABLE, dimLayerToWrite, VARIABLE_DICTIONARY } from '@core/dimLayerFile';
 import { withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
@@ -922,7 +923,7 @@ export function describeBlockMetaDropped(names: readonly string[]): string {
 export function writeDwgR2000WithReport(doc: CadDocument, opts: WriteDwgR2000Options = {}): DwgR2000WriteReport {
   // Sheets showing Desk2D's title block get it as a block with attributes, so other programs show the fields.
   // A name twice in another letter case would be dropped (one layer, one block): write the second under a free name.
-  const fileDoc = withFileTitleBlocks(resolveTableNameCase(doc).doc);
+  const fileDoc = sheetDrawingForExchange(withFileTitleBlocks(resolveTableNameCase(doc).doc));
   const builder = new R2000Builder(fileDoc, opts);
   const bytes = builder.build();
   return {
@@ -2066,7 +2067,7 @@ class R2000Builder {
       textMid: userPlaced ? e.userTextPos! : g.textPoint,
       ...(userPlaced ? { userPlaced } : {}),
       userText: e.textOverride ? encodeMText(e.textOverride) : '',
-      measurement,
+      measurement: blockDimensionMeasurement(e, doc, measurement),
       ...(horizDir ? { horizDir } : {}),
       tail,
       dimstyle: this.dimstyleHandle(e.styleName),

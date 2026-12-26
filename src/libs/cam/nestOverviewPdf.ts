@@ -1,7 +1,22 @@
-import { bboxFromPoints, type Point2D } from '@geom/index';
+import { type Point2D } from '@geom/index';
 import type { CadUnit } from '@core/index';
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
-import { computePartLabelPoint, type NestResult, type NestSheetPartCount } from './nestingEngine';
+import { HELVETICA_CAP_EM } from '@core/textMetrics';
+import {
+  decomposeLatinDiacritic,
+  encodePdfUtf16BeHex,
+  helveticaAdvanceEm,
+  isCjkChar,
+} from '@export/pdfUnicodeAndImages';
+import { type NestResult, type NestSheetPartCount } from './nestingEngine';
+import { fitMaterialAndSheetTag } from './nestSheetTitle';
+import {
+  buildNestSheetOverview,
+  fitPartLabelInContour,
+  formatOverviewArea,
+  formatOverviewNumber,
+  type NestSheetOverview,
+} from './nestSheetOverview';
 
 const MM_TO_PT = 72 / 25.4;
 const A4_W_PT = 297 * MM_TO_PT;
@@ -17,31 +32,130 @@ function pdfNum(v: number): string {
   return Number.isFinite(v) ? (Math.abs(v) < 1e-6 ? '0' : v.toFixed(2)) : '0';
 }
 
-function pdfEscapeWinAnsi(str: string): string {
-  let out = '';
-  for (const ch of str) {
-    let code: number | null = null;
-    if (WIN_ANSI_EXTRA[ch] !== undefined) {
-      code = WIN_ANSI_EXTRA[ch];
-    } else {
-      const cp = ch.codePointAt(0) ?? 0;
-      if ((cp >= 0x20 && cp <= 0x7e) || (cp >= 0xa0 && cp <= 0xff)) code = cp;
-    }
-    if (code === null) {
-      out += '?';
-    } else if (code === 0x5c || code === 0x28 || code === 0x29) {
-      out += `\\${String.fromCharCode(code)}`;
-    } else if (code >= 0x20 && code <= 0x7e) {
-      out += String.fromCharCode(code);
-    } else {
-      out += `\\${code.toString(8).padStart(3, '0')}`;
-    }
-  }
-  return out;
+function winAnsiCodeOf(ch: string): number | null {
+  if (WIN_ANSI_EXTRA[ch] !== undefined) return WIN_ANSI_EXTRA[ch];
+  const cp = ch.codePointAt(0) ?? 0;
+  if ((cp >= 0x20 && cp <= 0x7e) || (cp >= 0xa0 && cp <= 0xff)) return cp;
+  return null;
 }
 
-function pdfText(text: string, x: number, y: number, sizePt: number, bold = false, rgb = '0.07 0.09 0.15'): string {
-  return `BT /${bold ? 'F2' : 'F1'} ${pdfNum(sizePt)} Tf ${rgb} rg 1 0 0 1 ${pdfNum(x)} ${pdfNum(y)} Tm (${pdfEscapeWinAnsi(text)}) Tj ET`;
+function escapeWinAnsiCode(code: number): string {
+  if (code === 0x5c || code === 0x28 || code === 0x29) return `\\${String.fromCharCode(code)}`;
+  if (code >= 0x20 && code <= 0x7e) return String.fromCharCode(code);
+  return `\\${code.toString(8).padStart(3, '0')}`;
+}
+
+function measurePdfTextWidthPt(text: string, sizePt: number, bold = false): number {
+  let em = 0;
+  for (const ch of text) {
+    if (isCjkChar(ch)) {
+      em += 1.0;
+    } else if (winAnsiCodeOf(ch) !== null) {
+      em += helveticaAdvanceEm(ch, bold);
+    } else {
+      const dec = decomposeLatinDiacritic(ch, (b) => helveticaAdvanceEm(b, bold));
+      em += dec ? helveticaAdvanceEm(dec.base, bold) : 0.56;
+    }
+  }
+  return em * sizePt;
+}
+
+/**
+ * Emit PDF text supporting all 13 UI languages cleanly:
+ * - WinAnsi Latin (`en, da, de, es, fr, it, nl, no, pt, sv`) via Type1 Helvetica / Helvetica-Bold
+ * - Extended Latin (`pl, tr` such as ł, ą, ę, ğ, ş, ı, İ) via base Latin + `/ActualText` (never `?`)
+ * - Chinese (`zh`) via Type0 CIDFont `/F5` (`STSong-Light` `/UniGB-UTF16-H`) + `/ActualText`
+ */
+function pdfText(
+  text: string,
+  x: number,
+  y: number,
+  sizePt: number,
+  bold = false,
+  rgb = '0.07 0.09 0.15',
+  onCjkUsed?: () => void,
+): string {
+  if (!text) return '';
+  let hasNonWinAnsi = false;
+  let hasCjk = false;
+  for (const ch of text) {
+    if (isCjkChar(ch)) {
+      hasCjk = true;
+      hasNonWinAnsi = true;
+      break;
+    }
+    if (winAnsiCodeOf(ch) === null) hasNonWinAnsi = true;
+  }
+
+  if (!hasNonWinAnsi) {
+    let encoded = '';
+    for (const ch of text) encoded += escapeWinAnsiCode(winAnsiCodeOf(ch)!);
+    return `BT /${bold ? 'F2' : 'F1'} ${pdfNum(sizePt)} Tf ${rgb} rg 1 0 0 1 ${pdfNum(x)} ${pdfNum(y)} Tm (${encoded}) Tj ET`;
+  }
+
+  if (hasCjk) onCjkUsed?.();
+
+  // Split into WinAnsi/Latin and CJK runs so mixed strings (e.g. "钢板_3mm · 53.2%") render cleanly
+  type Run = { cjk: boolean; text: string };
+  const runs: Run[] = [];
+  for (const ch of text) {
+    const cjk = isCjkChar(ch);
+    const prev = runs[runs.length - 1];
+    if (prev && prev.cjk === cjk) prev.text += ch;
+    else runs.push({ cjk, text: ch });
+  }
+
+  const ops: string[] = [];
+  let cursorX = x;
+  for (const run of runs) {
+    if (run.cjk) {
+      const hex = encodePdfUtf16BeHex(run.text, false);
+      const actualHex = encodePdfUtf16BeHex(run.text, true);
+      ops.push(
+        `/Span << /ActualText <${actualHex}> >> BDC BT /F5 ${pdfNum(sizePt)} Tf ${rgb} rg 1 0 0 1 ${pdfNum(cursorX)} ${pdfNum(y)} Tm <${hex}> Tj ET EMC`,
+      );
+      cursorX += run.text.length * sizePt;
+    } else {
+      let encoded = '';
+      let needActual = false;
+      for (const ch of run.text) {
+        const code = winAnsiCodeOf(ch);
+        if (code !== null) {
+          encoded += escapeWinAnsiCode(code);
+        } else {
+          needActual = true;
+          const dec = decomposeLatinDiacritic(ch, (b) => helveticaAdvanceEm(b, bold));
+          const fallback = dec ? dec.base : ch.normalize('NFKD').replace(/[\u0300-\u036f]/g, '') || ' ';
+          for (const fc of fallback) {
+            const fcCode = winAnsiCodeOf(fc);
+            encoded += escapeWinAnsiCode(fcCode ?? 0x20);
+          }
+        }
+      }
+      const core = `BT /${bold ? 'F2' : 'F1'} ${pdfNum(sizePt)} Tf ${rgb} rg 1 0 0 1 ${pdfNum(cursorX)} ${pdfNum(y)} Tm (${encoded}) Tj ET`;
+      if (needActual) {
+        const actualHex = encodePdfUtf16BeHex(run.text, true);
+        ops.push(`/Span << /ActualText <${actualHex}> >> BDC ${core} EMC`);
+      } else {
+        ops.push(core);
+      }
+      cursorX += measurePdfTextWidthPt(run.text, sizePt, bold);
+    }
+  }
+  return ops.join('\n');
+}
+
+function pdfRightText(
+  text: string,
+  rightX: number,
+  y: number,
+  sizePt: number,
+  bold = false,
+  rgb = '0.07 0.09 0.15',
+  onCjkUsed?: () => void,
+): string {
+  const w = measurePdfTextWidthPt(text, sizePt, bold);
+  return pdfText(text, rightX - w, y, sizePt, bold, rgb, onCjkUsed);
 }
 
 function pdfCenteredText(
@@ -51,16 +165,24 @@ function pdfCenteredText(
   sizePt: number,
   bold = false,
   rgb = '0.07 0.09 0.15',
+  onCjkUsed?: () => void,
 ): string {
-  const estWidth = text.length * sizePt * (bold ? 0.56 : 0.52);
-  const x = cx - estWidth * 0.5;
+  const w = measurePdfTextWidthPt(text, sizePt, bold);
+  const x = cx - w * 0.5;
   const y = cy - sizePt * 0.34;
-  return pdfText(text, x, y, sizePt, bold, rgb);
+  return pdfText(text, x, y, sizePt, bold, rgb, onCjkUsed);
 }
 
-function truncateText(text: string, maxChars: number): string {
-  if (text.length <= maxChars) return text;
-  return maxChars > 2 ? `${text.slice(0, maxChars - 1)}…` : text.slice(0, maxChars);
+function truncateTextToWidth(text: string, maxWidthPt: number, sizePt: number, bold = false): string {
+  if (measurePdfTextWidthPt(text, sizePt, bold) <= maxWidthPt) return text;
+  const ellW = measurePdfTextWidthPt('…', sizePt, bold);
+  const budget = Math.max(sizePt, maxWidthPt - ellW);
+  let acc = '';
+  for (const ch of text) {
+    if (measurePdfTextWidthPt(acc + ch, sizePt, bold) > budget) break;
+    acc += ch;
+  }
+  return `${acc.trimEnd()}…`;
 }
 
 function asciiBytes(str: string): Uint8Array {
@@ -95,12 +217,14 @@ export interface NestOverviewPdfOptions {
   docName: string;
   units: CadUnit;
   lang?: AppLanguage;
-  /** Optional single 0-based sheet index to export, or `'all'` (default) for every sheet. */
-  sheetFilter?: number | 'all';
+  /** Optional single 0-based sheet index to export, a list of sheet indices, or `'all'` (default) for every sheet. */
+  sheetFilter?: number | 'all' | readonly number[];
   /** Optional display label resolver per partId (for localized generic labels, edited names, or external filenames). */
   displayLabelByPartId?: ReadonlyMap<string, string>;
   /** Optional explicit short part names (auto-discovered or user-edited) shown inside placed contours. */
   partNameByPartId?: ReadonlyMap<string, string>;
+  /** Optional requested copy counts per partId so unplaced parts match the UI overview exactly. */
+  requestedQtyByPart?: ReadonlyMap<string, number>;
 }
 
 /** Format a compact single-line breakdown of parts on a sheet: `"A ×4 · B ×3"`. */
@@ -111,25 +235,243 @@ export function formatNestSheetPartsLine(
   return parts.map((p) => `${p.label} ×${p.count}`).join(separator);
 }
 
+/** Render Page 1 (and continuation pages if 40+ distinct sheet rows) with the exact Sheet Overview + Material Totals + Unplaced Parts. */
+function buildSummaryPages(
+  overview: NestSheetOverview,
+  docName: string,
+  lang: AppLanguage,
+  onCjkUsed: () => void,
+): string[] {
+  const margin = 28;
+  const headerH = 44;
+  const contentW = A4_W_PT - 2 * margin;
+  const headY = A4_H_PT - margin - headerH;
+  const tableLeft = margin + 12;
+  const tableRight = A4_W_PT - margin - 12;
+  const tableW = tableRight - tableLeft;
+
+  const fmtDim = (v: number) => formatOverviewNumber(v, overview.dimPrec, lang);
+  const fmtPct = (v: number) => formatOverviewNumber(v, 1, lang);
+  const fmtArea = (v: number) => formatOverviewArea(v, lang);
+
+  // Column X positions inside tableW (~762 pt)
+  const colSheet = tableLeft;
+  const colMat = tableLeft + 92;
+  const colSize = tableLeft + 216;
+  const colParts = tableLeft + 324;
+  const colQtyRight = tableRight - 108;
+  const colUtilRight = tableRight - 54;
+  const colScrapRight = tableRight;
+
+  const sheetTitleHeading = trUi('Sheet overview', lang, 'nestOverview');
+  const kpiSummary = `${overview.totalSheets} ${trUi(overview.totalSheets === 1 ? 'sheet' : 'sheets', lang, 'nestOverview')}  ·  ${overview.totalPlacedParts} ${trUi('parts', lang)}  ·  ${fmtArea(overview.totalArea)} ${overview.areaUnit}  ·  ${fmtPct(overview.utilizationPct)}% ${trUi('used', lang)}`;
+
+  const pages: string[] = [];
+  let ops: string[] = [];
+  let y = 0;
+
+  const startOverviewPage = (pageNumInSummary: number) => {
+    ops = ['1 J 1 j'];
+    // Outer frame
+    ops.push(
+      '0.82 0.85 0.89 RG 0.6 w',
+      `${pdfNum(margin)} ${pdfNum(margin)} ${pdfNum(contentW)} ${pdfNum(A4_H_PT - 2 * margin)} re S`,
+    );
+    // Header band
+    ops.push('0.95 0.97 0.99 rg', `${pdfNum(margin)} ${pdfNum(headY)} ${pdfNum(contentW)} ${pdfNum(headerH)} re f`);
+    ops.push('0.82 0.85 0.89 RG 0.6 w', `${pdfNum(margin)} ${pdfNum(headY)} m ${pdfNum(A4_W_PT - margin)} ${pdfNum(headY)} l S`);
+
+    const titleText = pageNumInSummary > 1 ? `${sheetTitleHeading} (${pageNumInSummary})` : sheetTitleHeading;
+    ops.push(pdfText(titleText, tableLeft, headY + 24, 14, true, '0.07 0.09 0.15', onCjkUsed));
+    ops.push(
+      pdfText(
+        truncateTextToWidth(docName || 'Desk2D', 340, 9, false),
+        tableLeft,
+        headY + 9,
+        9,
+        false,
+        '0.35 0.40 0.48',
+        onCjkUsed,
+      ),
+    );
+    ops.push(pdfRightText(kpiSummary, tableRight, headY + 19, 9.2, true, '0.12 0.18 0.28', onCjkUsed));
+    y = headY - 14;
+  };
+
+  const drawSheetTableHeader = () => {
+    ops.push('0.93 0.95 0.98 rg', `${pdfNum(tableLeft)} ${pdfNum(y - 13)} ${pdfNum(tableW)} 16 re f`);
+    ops.push('0.80 0.84 0.89 RG 0.5 w', `${pdfNum(tableLeft)} ${pdfNum(y - 13)} m ${pdfNum(tableRight)} ${pdfNum(y - 13)} l S`);
+    const ty = y - 9;
+    ops.push(pdfText(trUi('Sheet', lang, 'nest'), colSheet + 4, ty, 8, true, '0.20 0.25 0.33', onCjkUsed));
+    ops.push(pdfText(trUi('Material / Thk.', lang, 'nestOverview'), colMat, ty, 8, true, '0.20 0.25 0.33', onCjkUsed));
+    ops.push(pdfText(trUi('Sheet size', lang, 'nestOverview'), colSize, ty, 8, true, '0.20 0.25 0.33', onCjkUsed));
+    ops.push(pdfText(trUi('Parts on sheet', lang, 'nestOverview'), colParts, ty, 8, true, '0.20 0.25 0.33', onCjkUsed));
+    ops.push(pdfRightText(trUi('Parts', lang, 'nestOverview'), colQtyRight, ty, 8, true, '0.20 0.25 0.33', onCjkUsed));
+    ops.push(pdfRightText(trUi('Used', lang, 'nestOverview'), colUtilRight, ty, 8, true, '0.20 0.25 0.33', onCjkUsed));
+    ops.push(pdfRightText(trUi('Scrap', lang, 'nestOverview'), colScrapRight - 4, ty, 8, true, '0.20 0.25 0.33', onCjkUsed));
+    y -= 17;
+  };
+
+  let summaryPageNum = 1;
+  startOverviewPage(summaryPageNum);
+  drawSheetTableHeader();
+
+  const rowH = 15;
+  const bottomLimit = margin + 18;
+
+  for (let i = 0; i < overview.rows.length; i++) {
+    const r = overview.rows[i];
+    if (y - rowH < bottomLimit) {
+      pages.push(ops.join('\n') + '\n');
+      summaryPageNum += 1;
+      startOverviewPage(summaryPageNum);
+      drawSheetTableHeader();
+    }
+    if (i % 2 === 1) {
+      ops.push('0.98 0.99 1.00 rg', `${pdfNum(tableLeft)} ${pdfNum(y - rowH + 3)} ${pdfNum(tableW)} ${pdfNum(rowH)} re f`);
+    }
+    ops.push('0.90 0.92 0.95 RG 0.35 w', `${pdfNum(tableLeft)} ${pdfNum(y - rowH + 3)} m ${pdfNum(tableRight)} ${pdfNum(y - rowH + 3)} l S`);
+
+    const ty = y - 9;
+    const matStr = r.material
+      ? r.thicknessLabel && !r.material.toLowerCase().includes(r.thicknessLabel.replace(/\s+/g, '').toLowerCase())
+        ? `${r.material} · ${r.thicknessLabel}`
+        : r.material
+      : r.thicknessLabel || trUi('Default', lang, 'nestOverview');
+    const sizeStr = `${fmtDim(r.width)} × ${fmtDim(r.height)} ${overview.units}`;
+    const partsStr = r.parts
+      .map((p) => (p.partNumber > 0 ? `#${p.partNumber} ${p.label} ×${p.countPerSheet}` : `${p.label} ×${p.countPerSheet}`))
+      .join(' · ');
+    const qtyStr = r.sheetCount > 1 ? `${r.placedCountPerSheet} (${r.totalPlacedCount})` : String(r.placedCountPerSheet);
+
+    ops.push(pdfText(truncateTextToWidth(r.sheetLabel, colMat - colSheet - 8, 8.2, true), colSheet + 4, ty, 8.2, true, '0.07 0.09 0.15', onCjkUsed));
+    ops.push(pdfText(truncateTextToWidth(matStr, colSize - colMat - 8, 8, false), colMat, ty, 8, false, '0.14 0.18 0.26', onCjkUsed));
+    ops.push(pdfText(truncateTextToWidth(sizeStr, colParts - colSize - 8, 8, false), colSize, ty, 8, false, '0.14 0.18 0.26', onCjkUsed));
+    ops.push(pdfText(truncateTextToWidth(partsStr, colQtyRight - colParts - 28, 7.8, false), colParts, ty, 7.8, false, '0.14 0.18 0.26', onCjkUsed));
+    ops.push(pdfRightText(qtyStr, colQtyRight, ty, 8, true, '0.07 0.09 0.15', onCjkUsed));
+    ops.push(pdfRightText(`${fmtPct(r.utilizationPct)}%`, colUtilRight, ty, 8, true, '0.07 0.42 0.26', onCjkUsed));
+    ops.push(pdfRightText(`${fmtPct(r.wastePct)}%`, colScrapRight - 4, ty, 8, false, '0.35 0.40 0.48', onCjkUsed));
+    y -= rowH;
+  }
+
+  // Totals by material block
+  const totRowCount = overview.materialTotals.length + (overview.materialTotals.length > 1 ? 1 : 0);
+  const totBlockH = 22 + 16 + totRowCount * 15;
+  if (y - totBlockH < bottomLimit) {
+    pages.push(ops.join('\n') + '\n');
+    summaryPageNum += 1;
+    startOverviewPage(summaryPageNum);
+  }
+
+  y -= 12;
+  ops.push(pdfText(trUi('Total by material', lang, 'nestOverview'), tableLeft, y, 9.5, true, '0.07 0.09 0.15', onCjkUsed));
+  y -= 6;
+
+  // Material totals table header
+  const tColMat = tableLeft;
+  const tColThk = tableLeft + 190;
+  const tColSheetsRight = tableLeft + 335;
+  const tColAreaRight = tableLeft + 465;
+  const tColScrapRight = tableLeft + 585;
+  const tColUtilRight = tableRight - 82;
+  const tColPartsRight = tableRight;
+
+  ops.push('0.93 0.95 0.98 rg', `${pdfNum(tableLeft)} ${pdfNum(y - 13)} ${pdfNum(tableW)} 16 re f`);
+  ops.push('0.80 0.84 0.89 RG 0.5 w', `${pdfNum(tableLeft)} ${pdfNum(y - 13)} m ${pdfNum(tableRight)} ${pdfNum(y - 13)} l S`);
+  const thY = y - 9;
+  ops.push(pdfText(trUi('Material', lang, 'nestMat'), tColMat + 4, thY, 8, true, '0.20 0.25 0.33', onCjkUsed));
+  ops.push(pdfText(trUi('Thickness', lang, 'nestOverview'), tColThk, thY, 8, true, '0.20 0.25 0.33', onCjkUsed));
+  ops.push(pdfRightText(trUi('Sheets', lang, 'nestOverview'), tColSheetsRight, thY, 8, true, '0.20 0.25 0.33', onCjkUsed));
+  ops.push(pdfRightText(trFmt('Area ({unit})', { unit: overview.areaUnit }, lang, 'nestOverview'), tColAreaRight, thY, 8, true, '0.20 0.25 0.33', onCjkUsed));
+  ops.push(pdfRightText(trFmt('Scrap ({unit})', { unit: overview.areaUnit }, lang, 'nestOverview'), tColScrapRight, thY, 8, true, '0.20 0.25 0.33', onCjkUsed));
+  ops.push(pdfRightText(trUi('Used', lang, 'nestOverview'), tColUtilRight, thY, 8, true, '0.20 0.25 0.33', onCjkUsed));
+  ops.push(pdfRightText(trUi('Parts', lang, 'nestOverview'), tColPartsRight - 4, thY, 8, true, '0.20 0.25 0.33', onCjkUsed));
+  y -= 17;
+
+  for (const tot of overview.materialTotals) {
+    const ty = y - 9;
+    ops.push('0.90 0.92 0.95 RG 0.35 w', `${pdfNum(tableLeft)} ${pdfNum(y - rowH + 3)} m ${pdfNum(tableRight)} ${pdfNum(y - rowH + 3)} l S`);
+    ops.push(pdfText(truncateTextToWidth(tot.material || trUi('Default', lang, 'nestOverview'), 178, 8.3, true), tColMat + 4, ty, 8.3, true, '0.07 0.09 0.15', onCjkUsed));
+    ops.push(pdfText(tot.thicknessLabel || '—', tColThk, ty, 8, false, '0.25 0.30 0.38', onCjkUsed));
+    ops.push(pdfRightText(String(tot.sheetCount), tColSheetsRight, ty, 8.5, true, '0.07 0.09 0.15', onCjkUsed));
+    ops.push(pdfRightText(`${fmtArea(tot.totalArea)} ${overview.areaUnit}`, tColAreaRight, ty, 8.2, false, '0.14 0.18 0.26', onCjkUsed));
+    ops.push(pdfRightText(`${fmtArea(tot.scrapArea)} ${overview.areaUnit}`, tColScrapRight, ty, 8.2, false, '0.35 0.40 0.48', onCjkUsed));
+    ops.push(pdfRightText(`${fmtPct(tot.utilizationPct)}%`, tColUtilRight, ty, 8.2, true, '0.07 0.42 0.26', onCjkUsed));
+    ops.push(pdfRightText(String(tot.placedPartsCount), tColPartsRight - 4, ty, 8.5, true, '0.07 0.09 0.15', onCjkUsed));
+    y -= rowH;
+  }
+
+  if (overview.materialTotals.length > 1) {
+    const ty = y - 9;
+    ops.push('0.94 0.96 0.99 rg', `${pdfNum(tableLeft)} ${pdfNum(y - rowH + 3)} ${pdfNum(tableW)} ${pdfNum(rowH)} re f`);
+    ops.push('0.70 0.76 0.84 RG 0.6 w', `${pdfNum(tableLeft)} ${pdfNum(y - rowH + 3)} m ${pdfNum(tableRight)} ${pdfNum(y - rowH + 3)} l S`);
+    ops.push(pdfText(trUi('Grand total', lang, 'nestOverview'), tColMat + 4, ty, 8.5, true, '0.07 0.09 0.15', onCjkUsed));
+    ops.push(pdfRightText(String(overview.totalSheets), tColSheetsRight, ty, 8.5, true, '0.07 0.09 0.15', onCjkUsed));
+    ops.push(pdfRightText(`${fmtArea(overview.totalArea)} ${overview.areaUnit}`, tColAreaRight, ty, 8.5, true, '0.07 0.09 0.15', onCjkUsed));
+    ops.push(pdfRightText(`${fmtArea(overview.totalScrapArea)} ${overview.areaUnit}`, tColScrapRight, ty, 8.5, false, '0.25 0.30 0.38', onCjkUsed));
+    ops.push(pdfRightText(`${fmtPct(overview.utilizationPct)}%`, tColUtilRight, ty, 8.5, true, '0.07 0.42 0.26', onCjkUsed));
+    ops.push(pdfRightText(String(overview.totalPlacedParts), tColPartsRight - 4, ty, 8.5, true, '0.07 0.09 0.15', onCjkUsed));
+    y -= rowH;
+  }
+
+  // Unplaced parts callout block (clearly separated)
+  if (overview.unplacedParts.length > 0) {
+    const unpNeeded = 26 + overview.unplacedParts.length * 14;
+    if (y - unpNeeded < bottomLimit) {
+      pages.push(ops.join('\n') + '\n');
+      summaryPageNum += 1;
+      startOverviewPage(summaryPageNum);
+    }
+    y -= 12;
+    const boxTop = y;
+    const boxH = Math.min(boxTop - bottomLimit, 20 + overview.unplacedParts.length * 14 + 4);
+    ops.push('1.00 0.96 0.94 rg 0.82 0.30 0.24 RG 0.8 w', `${pdfNum(tableLeft)} ${pdfNum(boxTop - boxH)} ${pdfNum(tableW)} ${pdfNum(boxH)} re B`);
+    ops.push(
+      pdfText(
+        `${trUi('Unplaced parts', lang, 'nestOverview')} (${overview.totalUnplacedParts})`,
+        tableLeft + 8,
+        boxTop - 13,
+        8.8,
+        true,
+        '0.68 0.14 0.12',
+        onCjkUsed,
+      ),
+    );
+    let uy = boxTop - 27;
+    for (const u of overview.unplacedParts) {
+      if (uy < boxTop - boxH + 4) break;
+      const matTag = u.material ? ` [${u.material}]` : '';
+      const line = `${u.partNumber > 0 ? `#${u.partNumber} ` : ''}${u.label}${matTag} (${fmtDim(u.width)}×${fmtDim(u.height)} ${overview.units})  ·  ×${u.unplacedCount}  —  ${u.reason}`;
+      ops.push(pdfText(truncateTextToWidth(line, tableW - 16, 8, false), tableLeft + 8, uy, 8, false, '0.25 0.10 0.10', onCjkUsed));
+      uy -= 14;
+    }
+  }
+
+  pages.push(ops.join('\n') + '\n');
+  return pages;
+}
+
 /**
- * Build a multi-page Vector PDF 1.4 nesting overview (one landscape A4 page per sheet)
- * showing the sheet number, scaled part layout with part names, and per-sheet part counts.
+ * Build a multi-page Vector PDF 1.4 nesting overview:
+ * - Page 1: Consolidated Sheet Overview (identical sheets grouped, material totals, unplaced parts)
+ * - Pages 2..N+1: One landscape A4 diagram per sheet with contour-bounded part labels & numbered legend.
  * Zero external dependencies.
  */
 export function buildNestOverviewPdf(result: NestResult, options: NestOverviewPdfOptions): Uint8Array {
   const lang: AppLanguage = options.lang ?? 'en';
   const totalSheets = result.sheets.length;
-  const selectedSheets =
-    typeof options.sheetFilter === 'number'
+  const selectedSheets = Array.isArray(options.sheetFilter)
+    ? result.sheets.filter((s) => (options.sheetFilter as readonly number[]).includes(s.sheetIndex))
+    : typeof options.sheetFilter === 'number'
       ? result.sheets.filter((s) => s.sheetIndex === options.sheetFilter)
       : result.sheets;
   const sheetsToRender = selectedSheets.length > 0 ? selectedSheets : result.sheets;
   const dimPrec = options.units === 'm' || options.units === 'ft' ? 3 : options.units === 'in' ? 2 : 1;
 
   const partIndexMap = new Map<string, number>();
-  result.extractedParts.forEach((p, idx) => partIndexMap.set(p.id, idx));
   const partNameById = new Map<string, string>();
-  result.extractedParts.forEach((p) => {
+  result.extractedParts.forEach((p, idx) => {
+    partIndexMap.set(p.id, idx);
     if (p.partName) partNameById.set(p.id, p.partName);
   });
 
@@ -142,7 +484,36 @@ export function buildNestOverviewPdf(result: NestResult, options: NestOverviewPd
   const remnantWord = trUi('Remnant', lang);
   const partsOnSheetHeading = trUi('Parts on this sheet', lang);
 
+  let usedCjkFont = false;
+  const markCjk = () => {
+    usedCjkFont = true;
+  };
+
+  // Page 1: Consolidated Sheet Overview (single source of truth shared with UI and CSV)
+  const overview = buildNestSheetOverview(result, {
+    units: options.units,
+    lang,
+    sheetFilter: options.sheetFilter,
+    displayLabelByPartId: options.displayLabelByPartId,
+    partNameByPartId: options.partNameByPartId,
+    requestedQtyByPart: options.requestedQtyByPart,
+  });
+
   const pageStreams: string[] = [];
+  if (overview.rows.length > 0 || overview.unplacedParts.length > 0) {
+    pageStreams.push(...buildSummaryPages(overview, options.docName, lang, markCjk));
+  }
+
+  // Group placements by sheet once (O(P) instead of O(S*P) for 40+ sheets)
+  const placementsBySheet = new Map<number, typeof result.placements>();
+  for (const pl of result.placements) {
+    let arr = placementsBySheet.get(pl.sheetIndex);
+    if (!arr) {
+      arr = [];
+      placementsBySheet.set(pl.sheetIndex, arr);
+    }
+    arr.push(pl);
+  }
 
   for (const sh of sheetsToRender) {
     const ops: string[] = ['1 J 1 j'];
@@ -153,7 +524,6 @@ export function buildNestOverviewPdf(result: NestResult, options: NestOverviewPd
       label: labelFor(entry.partId, entry.label),
     }));
 
-    // Reserve clean bottom table space for per-sheet part breakdown
     const maxCols = shParts.length > 10 ? 3 : shParts.length > 5 ? 2 : 1;
     const rowsPerCol = Math.max(1, Math.min(8, Math.ceil(shParts.length / maxCols)));
     const tableH = Math.min(138, 28 + rowsPerCol * 13);
@@ -166,25 +536,26 @@ export function buildNestOverviewPdf(result: NestResult, options: NestOverviewPd
     ops.push('0.96 0.97 0.99 rg', `${pdfNum(margin)} ${pdfNum(headY)} ${pdfNum(A4_W_PT - 2 * margin)} ${pdfNum(headerH)} re f`);
     ops.push('0.82 0.85 0.89 RG 0.6 w', `${pdfNum(margin)} ${pdfNum(headY)} m ${pdfNum(A4_W_PT - margin)} ${pdfNum(headY)} l S`);
 
-    const sheetTitle = result.remnant
-      ? remnantWord
-      : `${sheetWord} ${sh.sheetIndex + 1} / ${totalSheets}`;
-    ops.push(pdfText(sheetTitle, margin + 12, headY + 23, 14, true, '0.07 0.09 0.15'));
+    const sheetNum = sh.material && typeof sh.materialSheetIndex === 'number' ? sh.materialSheetIndex + 1 : sh.sheetIndex + 1;
+    const sheetDenom = sh.material && typeof sh.materialSheetCount === 'number' ? sh.materialSheetCount : totalSheets;
+    const kpiLine = `${formatOverviewNumber(sh.width, dimPrec, lang)} × ${formatOverviewNumber(sh.height, dimPrec, lang)} ${options.units}  ·  ${sh.placedCount} ${partsWord}  ·  ${formatOverviewNumber(sh.utilizationPct, 1, lang)}% ${usedWord}`;
+    const kpiW = measurePdfTextWidthPt(kpiLine, 9.5, true);
+    const titleMaxW = Math.max(80, A4_W_PT - 2 * margin - 24 - kpiW - 14);
+    const baseSheetTag = result.remnant ? remnantWord : `${sheetWord} ${sheetNum} / ${sheetDenom}`;
+    const sheetTitle = fitMaterialAndSheetTag(sh.material, baseSheetTag, titleMaxW, 14 * HELVETICA_CAP_EM);
+    ops.push(pdfText(sheetTitle, margin + 12, headY + 23, 14, true, '0.07 0.09 0.15', markCjk));
     ops.push(
       pdfText(
-        truncateText(options.docName || 'Desk2D', 58),
+        truncateTextToWidth(options.docName || 'Desk2D', Math.min(330, titleMaxW), 9, false),
         margin + 12,
         headY + 8,
         9,
         false,
         '0.35 0.40 0.48',
+        markCjk,
       ),
     );
-
-    const kpiLine = `${sh.width.toFixed(dimPrec)} × ${sh.height.toFixed(dimPrec)} ${options.units}  ·  ${sh.placedCount} ${partsWord}  ·  ${sh.utilizationPct.toFixed(1)}% ${usedWord}`;
-    ops.push(
-      pdfText(kpiLine, A4_W_PT - margin - 12 - kpiLine.length * 4.8, headY + 18, 9.5, true, '0.12 0.18 0.28'),
-    );
+    ops.push(pdfRightText(kpiLine, A4_W_PT - margin - 12, headY + 18, 9.5, true, '0.12 0.18 0.28', markCjk));
 
     // Drawing area for scaled sheet vector diagram
     const drawX = margin + 24;
@@ -224,11 +595,21 @@ export function buildNestOverviewPdf(result: NestResult, options: NestOverviewPd
       }
     }
 
-    // Sheet dimension labels along bottom & left edges
-    ops.push(pdfCenteredText(`${sh.width.toFixed(dimPrec)} ${options.units}`, ox + sw * 0.5, oy - 9, 8, false, '0.35 0.40 0.48'));
+    // Sheet dimension label along bottom edge
+    ops.push(
+      pdfCenteredText(
+        `${formatOverviewNumber(sh.width, dimPrec, lang)} ${options.units}`,
+        ox + sw * 0.5,
+        oy - 9,
+        8,
+        false,
+        '0.35 0.40 0.48',
+        markCjk,
+      ),
+    );
 
     // Placed parts on this sheet
-    const shPlacements = result.placements.filter((pl) => pl.sheetIndex === sh.sheetIndex);
+    const shPlacements = placementsBySheet.get(sh.sheetIndex) ?? [];
     for (const pl of shPlacements) {
       if (pl.previewOuter.length < 3) continue;
       const colorIdx = partIndexMap.get(pl.partId) ?? 0;
@@ -258,33 +639,35 @@ export function buildNestOverviewPdf(result: NestResult, options: NestOverviewPd
         }
       }
 
-      // Part name inside the placed contour (interior anchor avoids holes & concave notches)
-      const pb = bboxFromPoints(pl.previewOuter);
-      const anchor = computePartLabelPoint(pl.previewOuter, pl.previewHoles);
-      const cx = ox + anchor.x * scale;
-      const cy = oy + anchor.y * scale;
-      const pwPt = (pb.maxX - pb.minX) * scale;
-      const phPt = (pb.maxY - pb.minY) * scale;
+      // Contour-bounded part label: shrinks, falls back to #N (explained in legend/overview), or omits
       const overrideLabel = options.partNameByPartId?.get(pl.partId);
       const dispLabel = options.displayLabelByPartId?.get(pl.partId);
       const ownName =
         overrideLabel?.trim() ||
         partNameById.get(pl.partId) ||
         (dispLabel && !/\(\d+(?:[.,]\d+)?×\d+(?:[.,]\d+)?/.test(dispLabel) ? dispLabel.trim() : undefined);
-      const tagText = ownName ? truncateText(ownName, 16) : `#${colorIdx + 1}`;
-      const maxSize = Math.min(11, phPt * 0.42, (pwPt * 0.86) / Math.max(1, tagText.length * 0.56));
-      if (maxSize >= 4.5) {
-        ops.push(pdfCenteredText(tagText, cx, cy, maxSize, true, '0.08 0.12 0.20'));
+      const shortName = ownName ? (ownName.length > 16 ? `${ownName.slice(0, 15)}…` : ownName) : undefined;
+      const numberTag = `#${colorIdx + 1}`;
+      const candidates = shortName && shortName !== numberTag ? [shortName, numberTag] : [numberTag];
+      const fitted = fitPartLabelInContour(pl.previewOuter, pl.previewHoles, {
+        candidates,
+        maxFontSize: 11 / Math.max(1e-6, scale),
+        minFontSize: 4.5 / Math.max(1e-6, scale),
+        measureEm: (s) => measurePdfTextWidthPt(s, 1, true),
+      });
+      if (fitted) {
+        const ptPos = tx({ x: fitted.x, y: fitted.y });
+        ops.push(pdfCenteredText(fitted.text, ptPos.x, ptPos.y, fitted.fontSize * scale, true, '0.08 0.12 0.20', markCjk));
       }
     }
 
-    // Bottom per-sheet parts table
+    // Bottom per-sheet parts legend (includes #N so numbered labels on small parts are always explained)
     const tableTopY = margin + tableH;
     ops.push('0.97 0.98 0.99 rg', `${pdfNum(margin)} ${pdfNum(margin)} ${pdfNum(A4_W_PT - 2 * margin)} ${pdfNum(tableH)} re f`);
     ops.push('0.82 0.85 0.89 RG 0.6 w', `${pdfNum(margin)} ${pdfNum(tableTopY)} m ${pdfNum(A4_W_PT - margin)} ${pdfNum(tableTopY)} l S`);
 
     const headingLine = `${partsOnSheetHeading} (${sh.placedCount})`;
-    ops.push(pdfText(headingLine, margin + 12, tableTopY - 14, 9.5, true, '0.10 0.14 0.22'));
+    ops.push(pdfText(headingLine, margin + 12, tableTopY - 14, 9.5, true, '0.10 0.14 0.22', markCjk));
 
     const colW = (A4_W_PT - 2 * margin - 24) / maxCols;
     const maxVisible = maxCols * rowsPerCol;
@@ -298,15 +681,16 @@ export function buildNestOverviewPdf(result: NestResult, options: NestOverviewPd
       const colorIdx = partIndexMap.get(p.partId) ?? i;
       const dotRgb = PART_STROKE_PALETTE[colorIdx % PART_STROKE_PALETTE.length];
       ops.push(`${dotRgb} rg`, `${pdfNum(rx)} ${pdfNum(ry + 1)} 6 6 re f`);
-      const nameBudget = maxCols === 1 ? 46 : maxCols === 2 ? 24 : 15;
-      const rowLabel = `${truncateText(p.label, nameBudget)}  (${p.width.toFixed(dimPrec)}×${p.height.toFixed(dimPrec)} ${options.units})`;
-      ops.push(pdfText(rowLabel, rx + 10, ry + 1, 8.2, false, '0.14 0.18 0.26'));
       const qtyStr = `×${p.count}`;
-      ops.push(pdfText(qtyStr, rx + colW - 14 - qtyStr.length * 5, ry + 1, 8.5, true, '0.07 0.09 0.15'));
+      const qtyW = measurePdfTextWidthPt(qtyStr, 8.5, true) + 16;
+      const dimsStr = `(${formatOverviewNumber(p.width, dimPrec, lang)}×${formatOverviewNumber(p.height, dimPrec, lang)} ${options.units})`;
+      const rowLabel = truncateTextToWidth(`#${colorIdx + 1} ${p.label}  ${dimsStr}`, Math.max(40, colW - qtyW - 14), 8.2, false);
+      ops.push(pdfText(rowLabel, rx + 10, ry + 1, 8.2, false, '0.14 0.18 0.26', markCjk));
+      ops.push(pdfRightText(qtyStr, rx + colW - 10, ry + 1, 8.5, true, '0.07 0.09 0.15', markCjk));
     }
     if (shParts.length > maxVisible) {
       const moreText = trFmt('+{count} more', { count: shParts.length - maxVisible }, lang);
-      ops.push(pdfText(moreText, A4_W_PT - margin - 72, margin + 6, 8, false, '0.35 0.40 0.48'));
+      ops.push(pdfRightText(moreText, A4_W_PT - margin - 12, margin + 6, 8, false, '0.35 0.40 0.48', markCjk));
     }
 
     pageStreams.push(ops.join('\n') + '\n');
@@ -320,6 +704,23 @@ export function buildNestOverviewPdf(result: NestResult, options: NestOverviewPd
     asciiBytes('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'),
   ];
 
+  let cjkFontRef = '';
+  if (usedCjkFont) {
+    const f5Num = objects.length + 1;
+    const cidNum = f5Num + 1;
+    const descNum = f5Num + 2;
+    objects.push(
+      asciiBytes(`<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UTF16-H /DescendantFonts [${cidNum} 0 R] >>`),
+      asciiBytes(
+        `<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 4 >> /DW 1000 /FontDescriptor ${descNum} 0 R >>`,
+      ),
+      asciiBytes(
+        '<< /Type /FontDescriptor /FontName /STSong-Light /Flags 4 /FontBBox [-100 -250 1100 950] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 750 /StemV 80 >>',
+      ),
+    );
+    cjkFontRef = ` /F5 ${f5Num} 0 R`;
+  }
+
   const pageObjNums: number[] = [];
   for (const streamStr of pageStreams) {
     const pageNum = objects.length + 1;
@@ -327,7 +728,7 @@ export function buildNestOverviewPdf(result: NestResult, options: NestOverviewPd
     pageObjNums.push(pageNum);
     objects.push(
       asciiBytes(
-        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pdfNum(A4_W_PT)} ${pdfNum(A4_H_PT)}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentNum} 0 R >>`,
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pdfNum(A4_W_PT)} ${pdfNum(A4_H_PT)}] /Resources << /Font << /F1 3 0 R /F2 4 0 R${cjkFontRef} >> >> /Contents ${contentNum} 0 R >>`,
       ),
     );
     const streamBytes = asciiBytes(streamStr);

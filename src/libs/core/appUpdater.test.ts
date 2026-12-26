@@ -1292,12 +1292,13 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
       return null;
     });
 
+    const fetchManifest = vi.fn().mockResolvedValue(makeJsonResponse(SAMPLE_MANIFEST));
     initAppUpdater({
       currentVersion: '1.0.0-beta.5',
       runtime: 'tauri',
       platform: 'windows',
       storage: store,
-      fetchFn: vi.fn().mockResolvedValue(makeJsonResponse(SAMPLE_MANIFEST)) as unknown as typeof fetch,
+      fetchFn: fetchManifest as unknown as typeof fetch,
       tauriInvoke: invoke,
       startupDelayMs: Infinity,
     });
@@ -1305,9 +1306,11 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
     const state = await checkForAppUpdates({ manual: true });
     expect(state.bundleKind).toBe('msix');
     expect(state.nativeInstallSupported).toBe(false);
-    expect(state.updateSource).toBe('manifest-download');
-    expect(state.status).toBe('available');
-    expect(state.releaseNotes?.downloadUrl).toBe(DESK2D_MS_STORE_APP_URL);
+    // An unexpected Store reply must not send the user to the website manifest.
+    expect(fetchManifest).not.toHaveBeenCalled();
+    expect(state.updateSource).toBe('store');
+    expect(state.status).toBe('error');
+    expect(state.error).toBe('STORE_UNAVAILABLE');
     expect(invoke).not.toHaveBeenCalledWith('check_desktop_update', expect.anything());
     expect(invoke).not.toHaveBeenCalledWith('download_desktop_update', expect.anything());
     expect(invoke).not.toHaveBeenCalledWith('install_desktop_update', expect.anything());

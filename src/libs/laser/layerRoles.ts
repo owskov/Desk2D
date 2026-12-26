@@ -5,29 +5,34 @@
  */
 import { hexToRgb } from '../core/colors';
 import { CUT_WORDS, hasCutWord, hasHoleWord, tokenizeCadName } from '../core/cutLayerNames';
+import { layerWordsOf, type LayerWordRole } from '../core/layerNameWords';
 
 export type LayerRole = 'cut' | 'score' | 'engrave' | 'ignore';
 
 // ---------------------------------------------------------------------------------------------
-// Name dictionaries (EN / DA / DE / SV / NO)
+// Name dictionaries: text, dimension, bend, centre line and construction come from the shared 13-language list
+// (core/layerNameWords.ts); title block, countersink, thread, hatch and hidden stay here (EN / DA / DE / SV / NO).
 // ---------------------------------------------------------------------------------------------
 
 export type NameCategory = 'titleblock' | 'text' | 'dimension' | 'bend' | 'centerline' | 'countersink' | 'thread' | 'hatch' | 'construction' | 'hidden';
 
+/** The categories read from the shared word list. */
+const SHARED_CATEGORIES = ['text', 'dimension', 'bend', 'centerline', 'construction'] as const satisfies readonly LayerWordRole[];
+
 /**
  * Distinctive words: a layer/block name matches when any of its tokens is one of these
- * (`AM_7_DIM_ISO`, `TEKST-1`, `BUKKELINJER`).
+ * (`AM_7_DIM_ISO`, `TEKST-1`, `BUKKELINJER`, `Lineas_auxiliares`).
  */
 const NAME_WORDS: Record<NameCategory, string[]> = {
   titleblock: ['title', 'titleblock', 'titel', 'tittel', 'tegningshoved', 'tegnhoved', 'schriftfeld', 'zeichnungsrahmen', 'formatramme', 'blankett', 'titelblok', 'titleblk', 'titelblock', 'drawingframe'],
-  text: ['text', 'texts', 'txt', 'tekst', 'tekster', 'note', 'notes', 'anno', 'annotation', 'beschriftung', 'attrib', 'attribute', 'stykliste', 'bom'],
-  dimension: ['dim', 'dims', 'dimension', 'dimensions', 'dimensioning', 'maal', 'mål', 'maalsaetning', 'målsætning', 'bemaal', 'bemål', 'bemaaling', 'bemåling', 'bemassung', 'bemaßung', 'gdt', 'leader', 'leaders'],
-  bend: ['bend', 'bends', 'bendline', 'bendlines', 'buk', 'bukke', 'bukkelinje', 'bukkelinjer', 'bukning', 'foldline', 'foldlines', 'kantbuk', 'kantbukning', 'biegelinie', 'biegelinien', 'bockning', 'bendup', 'benddown', 'tangent', 'tangents'],
-  centerline: ['centerline', 'centerlines', 'centreline', 'centrelines', 'midtlinje', 'midtlinjer', 'mittellinie', 'mittellinien', 'centermark', 'centermarks', 'centremark'],
+  text: layerWordsOf('text'),
+  dimension: layerWordsOf('dimension'),
+  bend: layerWordsOf('bend'),
+  centerline: layerWordsOf('centerline'),
   countersink: ['csk', 'countersink', 'countersinks', 'countersunk', 'undersænk', 'undersaenk', 'undersænkning', 'undersaenkning', 'forsænk', 'forsaenk', 'forsænkning', 'forsaenkning', 'senkung', 'forsenkning', 'försänkning'],
   thread: ['thread', 'threads', 'gevind', 'gew', 'gewinde', 'cosmetic', 'gänga', 'gjenge'],
   hatch: ['hatch', 'hatching', 'skravering', 'skravur', 'schraffur'],
-  construction: ['construction', 'constr', 'hjælp', 'hjaelp', 'hjælpelinje', 'hjælpelinjer', 'hjaelpelinje', 'hjaelpelinjer', 'auxiliary', 'defpoints', 'viewport', 'vport', 'hilfslinie', 'hilfslinien', 'xref'],
+  construction: layerWordsOf('construction'),
   hidden: ['hidden', 'skjult', 'skjulte', 'verdeckt', 'phantom', 'dashed', 'stiplet', 'dold'],
 };
 
@@ -38,27 +43,29 @@ const NAME_WORDS: Record<NameCategory, string[]> = {
  */
 const WHOLE_NAME_WORDS: Record<NameCategory, string[]> = {
   titleblock: ['frame', 'border', 'ramme', 'rahmen', 'tb', 'stamp', 'stempel'],
-  text: ['label', 'labels'],
-  dimension: ['mass', 'masse', 'measure', 'tol', 'tolerance'],
-  bend: ['fold', 'folds', 'biege', 'bock'],
-  centerline: ['center', 'centre', 'cl', 'axis', 'axes', 'akse', 'akser', 'midt', 'mitte', 'centrum', 'centers', 'centres'],
+  text: layerWordsOf('text', ['whole']),
+  dimension: layerWordsOf('dimension', ['whole']),
+  bend: layerWordsOf('bend', ['whole']),
+  centerline: layerWordsOf('centerline', ['whole']),
   countersink: ['senk', 'cbore', 'counterbore'],
   thread: ['tap', 'tapping'],
   hatch: ['fill'],
-  construction: ['const', 'aux', 'ref', 'reference', 'guide', 'guides', 'help'],
+  construction: layerWordsOf('construction', ['whole']),
   hidden: [],
 };
 
-/** Long, distinctive words that also match inside compound names (`PLADE_BUKKELINJER2`). */
+const inside = (cat: (typeof SHARED_CATEGORIES)[number]): Array<[string, NameCategory]> => layerWordsOf(cat, ['inside']).map((w) => [w, cat]);
+
+/** Long, distinctive words that also match inside compound names (`PLADE_BUKKELINJER2`). The first category wins. */
 const SUBSTRING_WORDS: ReadonlyArray<[string, NameCategory]> = [
   ['titleblock', 'titleblock'], ['tegningshoved', 'titleblock'], ['schriftfeld', 'titleblock'], ['zeichnungsrahmen', 'titleblock'], ['formatramme', 'titleblock'],
-  ['dimension', 'dimension'], ['maalsaetning', 'dimension'], ['målsætning', 'dimension'], ['bemaaling', 'dimension'], ['bemassung', 'dimension'], ['bemaßung', 'dimension'],
-  ['bukkelinje', 'bend'], ['bendline', 'bend'], ['foldline', 'bend'], ['biegelinie', 'bend'],
-  ['centerline', 'centerline'], ['centreline', 'centerline'], ['midtlinje', 'centerline'], ['mittellinie', 'centerline'],
+  ...inside('dimension'),
+  ...inside('bend'),
+  ...inside('centerline'),
   ['countersink', 'countersink'], ['undersænk', 'countersink'], ['undersaenk', 'countersink'], ['forsænk', 'countersink'], ['forsaenk', 'countersink'],
   ['gewinde', 'thread'],
   ['skravering', 'hatch'], ['schraffur', 'hatch'],
-  ['hjælpelinje', 'construction'], ['hjaelpelinje', 'construction'], ['hilfslinie', 'construction'], ['defpoints', 'construction'], ['construction', 'construction'],
+  ...inside('construction'),
 ];
 
 
@@ -106,7 +113,9 @@ export function classifyCadName(name: string | undefined, wholeNameOnly = false)
 }
 
 const SCORE_WORDS = new Set(['score', 'scoring', 'fold', 'crease', 'bend', 'buk', 'rids', 'mark', 'marking', 'etchline', 'kiss']);
-const ENGRAVE_WORDS = new Set(['engrave', 'engraving', 'etch', 'etching', 'raster', 'graver', 'gravering', 'fill', 'fills']);
+const ENGRAVE_WORDS = new Set(layerWordsOf('engrave'));
+/** Engraving words that also count inside a longer name (`LOGOGRAVERING`). */
+const ENGRAVE_INSIDE = layerWordsOf('engrave', ['inside']);
 const IGNORE_WORDS = new Set([
   'guide', 'guides', 'hjælp', 'hjaelp', 'ref', 'reference', 'template', 'artboard', 'frame', 'border', 'ramme',
   'title', 'notes', 'note', 'info', 'dim', 'dims', 'text', 'tekst', 'defpoints', 'hidden', 'draft', 'skitse', 'bg', 'background',
@@ -227,5 +236,5 @@ export function isEngraveLayerName(name: string | undefined): boolean {
   const tokens = tokenizeCadName(name);
   if (tokens.some((t) => ENGRAVE_WORDS.has(t) || ENGRAVE_LAYER_EXTRA_WORDS.has(t))) return true;
   const lower = name.toLowerCase();
-  return lower.includes('gravering') || lower.includes('engraving') || lower.includes('engrave');
+  return ENGRAVE_INSIDE.some((w) => lower.includes(w));
 }

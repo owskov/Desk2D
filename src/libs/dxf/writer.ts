@@ -9,7 +9,7 @@ import { boundXrefChild, originalFont } from '@core/cadExchange';
 import { XREF_BLOCK_CLIPS, XREF_INSERT_XDATA, xrefsToBlocks } from '@core/xrefExchange';
 import { blockClipLossSentence, xrefBlocksNote } from '@export/saveNotice';
 import { blockPinsXdataStrings, wireConnectionsLostOnSave, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetXdataStrings, wireNetRoles } from '@core/wireNetExchange';
-import { planProductionExchange } from '@cam/productionExchange';
+import { planProductionExchange, sheetDrawingForExchange } from '@cam/productionExchange';
 import { planArrayExchange, type ArrayExchangePlan } from '@core/arrayExchange';
 import { pdfUnderlaysInDrawing, withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
 import { imageLinkFile, imagePixels, imagesInDrawing, imageToFileRecord } from '@core/imageExchange';
@@ -61,11 +61,12 @@ import {
   BlockDefinition,
   CadDocument,
   CadEntity,
+  blockDimensionMeasurement,
   computeDimensionGeometry,
   computeDimensionTextPos,
   dimensionLinePieces,
   computeDimensionTicks,
-  computeMLineOutlineSegments,
+  wallSegments,
   ordinateMeasurement,
   DimensionEntity,
   DimStyle,
@@ -2214,6 +2215,7 @@ function* writeEntity(
       writeCommonProps(b, e, ownerHandle, inPaperSpace);
       b.pair(100, 'AcDbDimension');
       if (anonName) b.pair(2, anonName);
+      if (e.blockPaperSpace && e.dimType !== 'angular') b.pair(42, blockDimensionMeasurement(e, doc, g.value));
       if (e.dimType === 'diameter') {
         // AutoCAD DXF kind 3: group 10 and group 15 are OPPOSITE RIM POINTS
         b.pair(10, g.dimLineStart.x);
@@ -2398,8 +2400,8 @@ function* writeEntity(
 
     case 'mline': {
       const { left, right } = computeMLineOutlines(e.points, e.width, e.justification, e.closed);
-      if (e.openings?.length) {
-        for (const [p1, p2] of computeMLineOutlineSegments(e)) {
+      if (e.joints?.length || e.openings?.length) {
+        for (const [p1, p2] of wallSegments(e, doc)) {
           emitDxfLine(b, e, p1, p2, activeClips, ownerHandle, inPaperSpace);
         }
       } else {
@@ -2420,7 +2422,7 @@ function* writeEntity(
           }
         }
       }
-      if (!e.closed && e.caps && left.length >= 2 && right.length >= 2) {
+      if (!e.joints?.length && !e.openings?.length && !e.closed && e.caps && left.length >= 2 && right.length >= 2) {
         emitDxfLine(b, e, left[0], right[0], activeClips, ownerHandle, inPaperSpace);
         emitDxfLine(b, e, left[left.length - 1], right[right.length - 1], activeClips, ownerHandle, inPaperSpace);
       }
@@ -2880,7 +2882,7 @@ function* buildDxfSteps(
 ): Generator<void, DxfBuilder> {
   // Sheets showing Desk2D's title block get it as a block with attributes, so other programs show the fields.
   // A name twice in another letter case would be dropped by other programs: write the second under a free name.
-  doc = withFileTitleBlocks(resolveTableNameCase(doc).doc);
+  doc = sheetDrawingForExchange(withFileTitleBlocks(resolveTableNameCase(doc).doc));
   // XREFs as blocks with Desk2D data (dxf-xref-tab-01), the same as in DWG. Their layers are made unique in any letter
   // case there, with the source name kept in the data, so the guard above stays true.
   if (options?.xrefsAsBlocks) doc = xrefsToBlocks(doc).doc;
@@ -4151,7 +4153,7 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en', ver
     images.lostCount ? formatUi(tUi(images.lostCount === 1 ? 'imageLink.dxfLost.one' : 'imageLink.dxfLost.many', lang),
       { n: images.lostCount, names: images.lost.join(', ') }) : '',
   ].filter(Boolean).join(' ') || undefined;
-  const productionText = dxfProductionPlan(withFileTitleBlocks(doc)).lost ? tUi('productionExchange.save', lang) : undefined;
+  const productionText = dxfProductionPlan(sheetDrawingForExchange(withFileTitleBlocks(doc))).lost ? tUi('productionExchange.save', lang) : undefined;
   const losses = [productionText, underlayText, imageText, clipText, arrayText, wireText, annotativeText, linkText];
   const arrayNotice = losses.filter(Boolean).join(' ') || undefined;
   // The log wraps each list in a sentence. Keep the dialog's final period out of that list.

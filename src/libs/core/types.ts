@@ -424,6 +424,8 @@ export interface NestCopyTag {
   sheet?: number;
   /** Part only: human-readable part name (marking text, block name, or label) for sheet summaries and PDFs. */
   partName?: string;
+  /** Optional material/layer group name when nested per material (nesting-materialer-01). */
+  material?: string;
   /**
    * Part only: that sheet's lower-left corner and size in the drawing when it was nested, so CNC / CAM Studio can zero
    * each sheet's file at its corner also without a sheet frame (remnants, frames switched off).
@@ -477,6 +479,8 @@ export interface BaseEntity {
     sourceId: string;
     /** For chained contours assembled from multiple loose entities: all original entity IDs in the contour. */
     sourceIds?: string[];
+    /** Sheets-only toolpath. In DXF/DWG store its verified offset on the source instead of a second cut curve. */
+    sheetOffset?: boolean;
     width: number;
     sourceSig: string;
     /** Geometry signature of the toolpath itself when it was made (a moved, copied or edited path is out of date). */
@@ -782,6 +786,8 @@ export interface DimensionAssocRef {
 export interface DimensionEntity extends BaseEntity {
   type: 'dimension';
   dimType: DimensionKind;
+  /** A dimension taken from paper space into a block keeps its paper-only measurement until exploded. */
+  blockPaperSpace?: boolean;
   p1: Point2D; // linear/aligned start, angular vertex, circle/arc center
   p2: Point2D; // linear/aligned end, angular ray1 point, circle rim / arc start
   p3?: Point2D; // angular ray2 point, arcLength end point
@@ -1053,6 +1059,8 @@ export interface MLineEntity extends BaseEntity {
   caps: boolean;
   /** Smart wall openings auto-cut by door/window inserts (FR-042) */
   openings?: MLineOpening[];
+  /** Explicit endpoint contacts, stored on both walls. Paths remain editable. */
+  joints?: { branch: string; host: string; end: 0 | 1; segment: number }[];
 }
 
 export interface ImageEntity extends BaseEntity {
@@ -1631,7 +1639,9 @@ export function createDefaultSettings(units: CadUnit = 'mm'): DrawingSettings {
     polygonSides: 6,
     donutInner: isIn ? 0.25 : Number((10 * s).toFixed(4)),
     donutOuter: isIn ? 0.5 : Number((20 * s).toFixed(4)),
-    mlineWidth: isIn ? 0.5 : Number((20 * s).toFixed(4)),
+    // SLOT previously borrowed the initial MLINE width. Keep its own default independent.
+    slotWidth: isIn ? 0.5 : Number((20 * s).toFixed(4)),
+    mlineWidth: isIn ? 6 : isFt ? 0.5 : isCm ? 15 : isM ? 0.15 : 150,
     mlineJustification: 'zero',
     wipeoutFrame: true,
   };
@@ -1724,7 +1734,6 @@ export function createLegacyImportDimStyle(units: CadUnit = 'mm'): DimStyle {
     lineColor: 'BYLAYER',
   };
 }
-
 export function createDefaultDimStyle(units: CadUnit = 'mm'): DimStyle {
   if (units === 'in') {
     return {

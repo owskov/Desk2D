@@ -26,6 +26,7 @@ import {
   XrefEntity,
 } from './types';
 import { isEntityVisible } from './colors';
+import { remapFilletMemoryIds } from './filletMemory';
 import {
   attributeDefKeys,
   attributeKeyTag,
@@ -1207,9 +1208,11 @@ export function createWBlockDocument(
       originShift = blk.basePoint;
     }
   } else {
-    rawEntities = doc.entities
+    const picked = doc.entities
       .filter((e) => target.entityIds.has(e.id))
       .map((e) => cloneEntity(e, false));
+    const keepIds = new Map(picked.map((e) => [e.id, e.id]));
+    rawEntities = picked.map((e) => remapFilletMemoryIds(e, keepIds));
     originShift = target.basePoint;
   }
 

@@ -21,6 +21,7 @@ import {
   typedCommandHint,
   withoutEndStop,
 } from '@core/helpButtons';
+import { previewGateButtonLabel } from '@core/previewGate';
 import { CadIcon } from './CadIcons';
 
 /** The button as it looks on the Ribbon, Quick Access bar, File menu or status bar (not clickable). */
@@ -137,10 +138,12 @@ export interface HelpFunctionCardProps {
   showRef?: React.Ref<HTMLButtonElement>;
   /** A Preview tool shown while Preview features are off: it has no button yet, so say how to get it. */
   previewOff?: boolean;
+  /** Turns Preview features on so the user gets the button right away. */
+  onEnablePreview?: () => void;
 }
 
 /** The answer: the button as it looks, what it does, where it sits, a map, and »Show on the Ribbon«. */
-export const HelpFunctionCard: React.FC<HelpFunctionCardProps> = ({ fn, ctx, badge, video, canRun, onShow, onRun, onVideo, showRef, previewOff }) => {
+export const HelpFunctionCard: React.FC<HelpFunctionCardProps> = ({ fn, ctx, badge, video, canRun, onShow, onRun, onVideo, showRef, previewOff, onEnablePreview }) => {
   const { lang } = ctx;
   const place = fn.places[0];
   const avail = placeAvailability(fn, ctx);
@@ -182,7 +185,12 @@ export const HelpFunctionCard: React.FC<HelpFunctionCardProps> = ({ fn, ctx, bad
             {place.at === 'ribbon' ? trUi('Show on the Ribbon', lang) : trUi('Show the button', lang)}
           </button>
         )}
-        {place?.at === 'context' && (
+        {previewOff && onEnablePreview && (
+          <button type="button" ref={showRef} className="help-card-show" data-testid="help-turn-on-preview" onClick={onEnablePreview}>
+            {previewGateButtonLabel(lang)}
+          </button>
+        )}
+        {place?.at === 'context' && !previewOff && (
           <span className="help-card-note">{trUi('Right-click on the drawing to open this menu.', lang)}</span>
         )}
         {canRun && fn.command && (

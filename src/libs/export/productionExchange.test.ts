@@ -46,9 +46,14 @@ for (const [format, reopen] of Object.entries({
     const ids = d.entities.filter(e => e.nestCopy?.role === 'part').map(e => e.id);
     const job = applyKerfToolpathPlan(d, planKerfToolpaths(d, ids, 1.5));
     const filtered = nestSheetsOnlyDoc(job);
-    expect(filtered.entities).toHaveLength(10);
+    expect(filtered.entities.filter(e => !e.camKerf)).toHaveLength(10);
+    expect(filtered.entities.filter(e => e.camKerf)).toHaveLength(10);
     expect(writeDxf(filtered).match(/\nLWPOLYLINE\r?\n/g)).toHaveLength(10);
-    const back = await reopen(filtered);
+    const first = await reopen(filtered);
+    expect(first.entities).toHaveLength(20);
+    expect(writeDxf(first).match(/\nLWPOLYLINE\r?\n/g)).toHaveLength(10);
+    const back = await reopen(first);
+    expect(back.entities.filter(e => e.camKerf)).toHaveLength(10);
     const paths = [...getKerfPaths(back).values()];
     expect(paths.filter(k => k.fresh && k.width === 1.5)).toHaveLength(10);
     expect(splitCutByNestSheet(back, paths.map(k => k.kerfId)).sheets.map(s => s.origin))
@@ -146,6 +151,18 @@ it('only warns about actual losses, before saving and on open', () => {
   large.entities[0].cutListMeta!.material = 'x'.repeat(16000);
   expect(inspectDxfExport(large).arrayNotice).toContain('.f2d');
   expect(dwgLossQuestion(serializeDrawingDwg(large).notices, 'en')?.message).toContain('.f2d');
+});
+
+it('warns if the sheets-only source changed after filtering and never writes an extra cutting curve', () => {
+  const d = twoSheets();
+  const ids = d.entities.filter(e => e.nestCopy?.role === 'part').map(e => e.id);
+  const filtered = nestSheetsOnlyDoc(applyKerfToolpathPlan(d, planKerfToolpaths(d, ids, 1.5)));
+  const edited = { ...filtered, entities: filtered.entities.map(e => e.id === ids[0] ? translateEntity(e, 0.01, 0) : e) };
+  expect(inspectDxfExport(edited).arrayNotice).toContain('.f2d');
+  expect(serializeDrawingDwg(edited).notices).toContain(productionLossNote);
+  expect(parseDxf(writeDxf(edited)).entities).toHaveLength(10);
+  expect(inspectDxfExport(filtered).arrayNotice).toBeUndefined();
+  expect(serializeDrawingDwg(filtered).notices).not.toContain(productionLossNote);
 });
 
 it('drops the entire set when a layer change breaks a source link after the geometry check', () => {

@@ -50,6 +50,7 @@ export const SUITE08_VERIFIED_COMMANDS = [
   'AIIMPORT',
   'AILASER',
   'FINDBLOCKS',
+  'LASERHEAL',
 ];
 
 async function ensurePreviewFeaturesEnabled(page) {
@@ -433,6 +434,7 @@ export async function runCadWorkflowsSuite({
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="MVIEW"]').count() >= 1, 'Graduated MVIEW missing on Output in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="GCODEOUT"]').count() === 0, 'Preview-gated CNC/CAM must stay hidden in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="SPLITPARTS"]').count() === 0, 'Preview-gated Split Parts must stay hidden on Output in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="LASERHEAL"]').count() === 0, 'Preview-gated Laser-Heal must stay hidden on Output in Core mode');
 
         await clickRibbonTab(page, 'Insert');
         for (const lbl of [/^Spur Gear$/i, /^SVG Import$/i, /^Img Clip$/i]) {
@@ -763,7 +765,7 @@ export async function runCadWorkflowsSuite({
         let doc = await getActiveDoc(page);
         const lines = doc.entities.filter((e) => e.type === 'line');
         const jambs = lines.filter((l) => Math.abs(l.p1.x - l.p2.x) < 1e-6 && Math.abs(Math.abs(l.p1.y - l.p2.y) - 150) < 1e-6);
-        assert(jambs.length === 10, `Expected 10 square jamb lines for 5 door openings, got ${jambs.length} (${lines.length} lines)`);
+        assert(jambs.length === 16, `Expected 16 square jamb lines for 5 door and 3 window openings, got ${jambs.length} (${lines.length} lines)`);
         for (const d of byBlock('DOOR')) {
           const now = doc.entities.find((e) => e.id === d.id);
           assert(Math.abs(now.position.y - 75) < 1e-6, `Door not centred in the wall: x=${now.position.x} y=${now.position.y}`);

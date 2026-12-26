@@ -1,3 +1,5 @@
+import { createDefaultSettings } from '@core/types';
+import { appendWall } from '@core/wallJoints';
 import { isMutantActive } from '@core/testHooks';
 import { hasOwnNonUndoUKeyword, isFreeTextUndoStep, isRepeatingUndoCommand, STEP_UNDO_CMDS } from './commandUndoGuard';
 import { LIST_REPORT_HEADER, overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
@@ -61,6 +63,7 @@ import {
   nextFreeDesignator,
   detectFillArea,
   insertFillInDrawOrder,
+  resolveBuiltInHatchPattern,
   groupSelectedFillAreas,
   matchLoopsToSources,
   normalizeFillLoops,
@@ -208,7 +211,7 @@ import { UNAVAILABLE_TEXT } from '@core/commandWords';
 import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
 import { layerNameMatches } from '@core/layerFilter';
 import { LOCK_CHECKED_COMMANDS, lockedRefusalLine, lockedSkippedLine, splitLocked, type LockedSplit } from '@core/lockedLayers';
-import { healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
+import { openingPlacement, cutPlacedOpening, healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
 import {
   AutoDimHint,
   bindDimensionAssociations,
@@ -711,25 +714,19 @@ function placeBlockPrompt(blockName: string, sx: number, sy: number, rot: number
   return `PLACEBLOCK "${blockName}" (${count > 0 ? `${count} placed · ` : ''}scale ${formatScaleLabel(sx, sy)}, rot ${rot}°) — Click to place · R rotate 90° · F flip · Esc/Enter done:`;
 }
 
-/**
- * Switch an active PLACEBLOCK to another symbol without leaving the command (palette stays open,
- * rotation & flip carry over so the next symbol is stamped the same way).
- */
+// A new tile starts in its native orientation. Re-selecting the active one keeps its transform.
 export function switchPlaceBlockSymbol(
   state: ActiveCommandState,
   blockName: string,
   scale: number,
   pendingBlockDef?: BlockDefinition,
+  rotation = 0,
+  scaleY = scale,
 ): ActiveCommandState {
-  const prevSx = state.numbers?.[0] ?? 1;
-  const rot = state.numbers?.[2] ?? 0;
-  const s = Number.isFinite(scale) && scale > 0 ? scale : 1;
-  const sx = prevSx < 0 ? -s : s;
-  return {
-    ...createPlaceBlockCommandState(blockName, sx, s, rot, pendingBlockDef),
-    step: state.step ?? 0,
-    prompt: placeBlockPrompt(blockName, sx, s, rot, state.step ?? 0),
-  };
+  const same = state.pendingText === blockName;
+  const [sx,sy,rot] = same && state.numbers ? state.numbers : [scale,scaleY,rotation];
+  const next = createPlaceBlockCommandState(blockName, sx, sy, rot, pendingBlockDef);
+  return same ? { ...next, step: state.step, prompt: placeBlockPrompt(blockName,sx,sy,rot,state.step) } : next;
 }
 
 export function createConstrainPickCommandState(
@@ -1514,6 +1511,7 @@ const UX_POINT_PICK_COMMAND: Readonly<Record<string, string>> = {
   'array-center': 'ARRAY',
   'block-base': 'BLOCK',
   'mtext-point': 'MTEXT',
+  'plot-window': 'PLOT',
 };
 
 /**
@@ -1534,7 +1532,7 @@ function tryHandleUxPointPickInput(state: ActiveCommandState, rawInput: string, 
     nextState: state,
     logs: [
       // The command is spelled out so the history-translation guard sees each line (historyUndoLines.test.ts).
-      `Invalid input "${typed}" for ${cmd === 'BLOCK' ? 'BLOCK' : cmd === 'MTEXT' ? 'MTEXT' : 'ARRAY'}.`,
+      `Invalid input "${typed}" for ${cmd === 'BLOCK' ? 'BLOCK' : cmd === 'MTEXT' ? 'MTEXT' : cmd === 'PLOT' ? 'PLOT' : 'ARRAY'}.`,
       historyLine('{cmd}: Click the point on the drawing, or type x,y, @dx,dy from the point in the fields, or distance<angle. Esc cancels.', { cmd }),
     ],
   };
@@ -2074,21 +2072,31 @@ function mirrorSelection(
   for (const e of d.entities) {
     if (e.type === 'arc' && ids.has(e.id)) mirroredArcIds.add(e.id);
   }
-  const entities = d.entities.map((e) => {
+  const mirroredFills: CadEntity[] = [];
+  const entities: CadEntity[] = [];
+  for (const e of d.entities) {
     if (ids.has(e.id)) {
       const m = mirrorEntity(e, p1, p2);
-      return m.type === 'dimension' ? swapMirroredArcDimRefs(m, mirroredArcIds) : m;
+      const out = m.type === 'dimension' ? swapMirroredArcDimRefs(m, mirroredArcIds) : m;
+      if (out.type === 'hatch' || out.type === 'gradient') {
+        mirroredFills.push(out);
+      } else {
+        entities.push(out);
+      }
+      continue;
     }
     if (e.type === 'dimension') {
       if (shouldMirrorAssociatedDim(e, d, ids)) {
-        return swapMirroredArcDimRefs(mirrorEntity(e, p1, p2), mirroredArcIds);
+        entities.push(swapMirroredArcDimRefs(mirrorEntity(e, p1, p2), mirroredArcIds));
+        continue;
       }
       if (mirroredArcIds.size > 0) {
-        return swapMirroredArcDimRefs(e, mirroredArcIds);
+        entities.push(swapMirroredArcDimRefs(e, mirroredArcIds));
+        continue;
       }
     }
-    return e;
-  });
+    entities.push(e);
+  }
   let layouts = d.layouts;
   if (mirroredArcIds.size > 0) {
     let layoutsChanged = false;
@@ -2107,7 +2115,10 @@ function mirrorSelection(
     });
     if (layoutsChanged) layouts = nextLayouts;
   }
-  const nextDoc: CadDocument = { ...d, entities, layouts };
+  let nextDoc: CadDocument = { ...d, entities, layouts };
+  for (const fill of mirroredFills) {
+    nextDoc = { ...nextDoc, entities: insertFillInDrawOrder(nextDoc, fill) };
+  }
   const moved = rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc, ids).doc;
   const identity = new Map<string, string>();
   for (const id of ids) identity.set(id, id);
@@ -2586,7 +2597,7 @@ function startCommandInner(
         },
       };
     case 'MLINE': {
-      const defMlW = doc.settings.mlineWidth > 0 ? doc.settings.mlineWidth : doc.settings.units === 'in' ? 0.5 : 20;
+      const defMlW = doc.settings.mlineWidth > 0 ? doc.settings.mlineWidth : createDefaultSettings(doc.settings.units).mlineWidth;
       return {
         nextState: {
           name: 'MLINE',
@@ -3676,6 +3687,62 @@ export function cursorValueKind(state: ActiveCommandState | null | undefined): C
   if (state.name === 'SLOT' && (state.mode === 'WAIT_W' || state.mode === 'WAIT_W_ARC')) return 'width';
   if (state.name === 'SPIRAL' && state.mode === 'TURNS') return 'count';
   return null;
+}
+
+/**
+ * Two-corner rectangular box steps asking for the opposite corner:
+ * - Cursor fields show Width and Height in drawing units instead of diagonal polar length and angle (rektangel-dyn-felter-01 / K2).
+ * - POLAR, ORTHO and Isometric angle locks are suppressed via `snapDocForCommandStep` so opposite corners follow the cursor freely
+ *   while OSNAP, OTrack and Grid Snap keep working (pdf-vindue-polar-01).
+ * LINE, PLINE, WIPEOUT, polygonal XCLIP/IMAGECLIP (`mode === 'POLY'`) and other directional steps keep POLAR/ORTHO.
+ */
+export function isRectSizeStep(state: ActiveCommandState | null | undefined): boolean {
+  if (!state || state.pointModifier || state.points.length !== 1) return false;
+  if (state.name === 'UX_PICK' && state.mode === 'plot-window' && state.step === 1) return true;
+  if (state.mode) return false;
+  return (
+    (state.name === 'RECTANG' && state.step === 1) ||
+    (state.name === 'PDFCLIP' && state.step === 1) ||
+    ((state.name === 'XCLIP' || state.name === 'IMAGECLIP') && state.step === 1) ||
+    (state.name === 'ZOOM' && state.step === 1)
+  );
+}
+
+/**
+ * Single source of truth for per-command snap overrides before `resolveSnap`:
+ * Two-corner rectangular steps (`isRectSizeStep`) turn off POLAR, ORTHO and Isometric angle locks so
+ * the opposite corner is never snapped to a 45° square or collapsed onto an axis, while OSNAP, OTrack
+ * and Grid Snap remain active.
+ */
+export function snapDocForCommandStep(
+  doc: CadDocument,
+  state: ActiveCommandState | null | undefined,
+): CadDocument {
+  if (!isRectSizeStep(state)) return doc;
+  const s = doc.settings;
+  if (!s.polar && !s.ortho && !s.isometricSnap) return doc;
+  return {
+    ...doc,
+    settings: {
+      ...s,
+      polar: false,
+      ortho: false,
+      isometricSnap: false,
+    },
+  };
+}
+
+/** Local rotation (radians) of the rectangular box being drawn (RECTANG Rotation + UCS rotation; 0 for axis-aligned boxes). */
+export function rectSizeRotationRad(
+  state: ActiveCommandState | null | undefined,
+  ucs?: CadDocument['ucs'] | null,
+): number {
+  if (state?.name === 'RECTANG') {
+    const deg = state.numbers?.[2] ?? 0;
+    const baseRad = Number.isFinite(deg) && deg !== 0 ? deg * DEG2RAD : 0;
+    return baseRad + ucsRotation(ucs);
+  }
+  return 0;
 }
 
 function rotateTarget(state: ActiveCommandState, angle: number, precision?: number): CommandActionResult {
@@ -5003,6 +5070,25 @@ function handleCommandPointInner(
     const askNow = Boolean(state.blockValues?.ask) && placedCount > 1 && perCopyBlockFields(blockDef).length > 0;
     const extraDefs = state.pendingBlockDefs;
     const extraLayers = state.pendingLayers;
+    const placement = state.fromSymbolLibrary ? openingPlacement(doc, ins, blockDef) : undefined;
+    if (placement && (isEntityLocked(placement.ins,doc) || !isEntityVisible(placement.ins,doc))) {
+      return { nextState: state, logs: ['WALLOPENING: That door/window is on a locked layer — unlock it first.'] };
+    }
+    const addCopy = (d: CadDocument): CadDocument => {
+      // Register symbol block definition atomically with first stamp so Esc never leaks orphan blocks & Ctrl+Z undoes cleanly!
+      let blocks = d.blocks[blockName] ? d.blocks : { ...d.blocks, [blockName]: { ...(pendingDef ?? blockDef), name: blockName } };
+      for (const [n, def] of Object.entries(extraDefs ?? {})) {
+        if (blocks[n] !== def) blocks = { ...blocks, [n]: def };
+      }
+      const missing = (extraLayers ?? []).filter((l) => !d.layers.some((x) => x.name.toLowerCase() === l.name.toLowerCase()));
+      return {
+        ...d,
+        blocks,
+        ...(missing.length ? { layers: [...d.layers, ...missing] } : {}),
+        entities: [...d.entities, placement?.ins ?? ins],
+      };
+    };
+    const placed = placement ? cutPlacedOpening(addCopy(doc), placement) : undefined;
     return {
       nextState: {
         ...state,
@@ -5013,22 +5099,14 @@ function handleCommandPointInner(
         prompt: placeBlockPrompt(blockName, sx, sy, rotDeg, placedCount),
       },
       docPatch: (d) => {
-        // Register symbol block definition atomically with first stamp so Esc never leaks orphan blocks & Ctrl+Z undoes cleanly!
-        let blocks = d.blocks[blockName] ? d.blocks : { ...d.blocks, [blockName]: { ...(pendingDef ?? blockDef), name: blockName } };
-        for (const [n, def] of Object.entries(extraDefs ?? {})) {
-          if (blocks[n] !== def) blocks = { ...blocks, [n]: def };
-        }
-        const missing = (extraLayers ?? []).filter((l) => !d.layers.some((x) => x.name.toLowerCase() === l.name.toLowerCase()));
-        return {
-          ...d,
-          blocks,
-          ...(missing.length ? { layers: [...d.layers, ...missing] } : {}),
-          entities: [...d.entities, ins],
-        };
+        if (!placement) return addCopy(d);
+        return d === doc && placed ? placed.doc : cutPlacedOpening(addCopy(d), placement).doc;
       },
       pushUndo: true,
       selection: new Set([ins.id]),
-      logs: [`PLACEBLOCK: Placed "${blockName}"${designator ? ` ${designator}` : ''} at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${rotDeg}°, scale ${formatScaleLabel(sx, sy)}.`],
+      ...(placed?.failed
+        ? { logs: [historyLine('Symbol placed. No opening cut. Check the wall or use Wall Opening.', {})] }
+        : { logs: [`PLACEBLOCK: Placed "${blockName}"${designator ? ` ${designator}` : ''} at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${rotDeg}°, scale ${formatScaleLabel(sx, sy)}.`] }),
     };
   }
 
@@ -6142,12 +6220,14 @@ function handleCommandPointInner(
       const hasAnySingleAssoc = assocIds.some((id) => id !== null);
       const hasAnyGroupAssoc = Boolean(assocLoopGroups?.some((g) => g !== null && g.length > 0));
       const hasAnyAssoc = hasAnySingleAssoc || hasAnyGroupAssoc;
-      const customPatName = state.pendingText;
+      const builtInPending = resolveBuiltInHatchPattern(state.pendingText);
+      const customPatName = builtInPending ? undefined : state.pendingText;
+      const activePattern = builtInPending ?? doc.settings.hatchPattern;
       const ent: CadEntity = {
         ...base(),
         type: 'hatch',
         loops,
-        pattern: doc.settings.hatchPattern,
+        pattern: activePattern,
         scale: doc.settings.hatchScale,
         angle: doc.settings.hatchAngle + ucsRotationDeg(doc.ucs),
         islandMode,
@@ -6161,7 +6241,7 @@ function handleCommandPointInner(
         docPatch: (d) => ({ ...d, entities: insertFillInDrawOrder(d, ent, assocIds) }),
         pushUndo: true,
         logs: [
-          `HATCH: Created ${customPatName ?? doc.settings.hatchPattern} hatch (${loops.length} loop${loops.length > 1 ? 's' : ''}${
+          `HATCH: Created ${customPatName ?? activePattern} hatch (${loops.length} loop${loops.length > 1 ? 's' : ''}${
             detected.usedGapBridge ? ', gap-bridged' : ''
           }${hasAnyAssoc ? ', associative' : ''}).`,
         ],
@@ -7644,7 +7724,7 @@ function handleCommandPointInner(
 
     case 'MLINE': {
       const pts = [...state.points, worldPt];
-      const width = state.numbers?.[0] ?? doc.settings.mlineWidth ?? 20;
+      const width = state.numbers?.[0] ?? doc.settings.mlineWidth ?? createDefaultSettings(doc.settings.units).mlineWidth;
       const just = mlineJustification(state.mode, doc);
       return {
         nextState: {
@@ -9166,12 +9246,12 @@ function handleCommandInputInner(
         ...base(),
         type: 'mline',
         points: state.points,
-        width: state.numbers?.[0] ?? doc.settings.mlineWidth ?? 20,
+        width: state.numbers?.[0] ?? doc.settings.mlineWidth ?? createDefaultSettings(doc.settings.units).mlineWidth,
         justification: mlineJustification(state.mode, doc),
         closed: false,
         caps: true,
       };
-      return { nextState: null, docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }), pushUndo: true, logs: ['MLINE created.'] };
+      return { nextState: null, docPatch: (d) => appendWall(d, ent), pushUndo: true, logs: ['MLINE created.'] };
     }
     if (state.name === 'WIPEOUT' && state.points.length >= 3) {
       const ent: CadEntity = { ...base(), type: 'wipeout', points: state.points, showFrame: doc.settings.wipeoutFrame };
@@ -9846,7 +9926,7 @@ function handleCommandInputInner(
     }
     if (upper === 'TOP' || upper === 'T' || upper === 'ZERO' || upper === 'Z' || upper === 'BOT' || upper === 'BOTTOM' || upper === 'B') {
       const j = upper === 'TOP' || upper === 'T' ? 'top' : upper === 'BOT' || upper === 'BOTTOM' || upper === 'B' ? 'bottom' : 'zero';
-      const w = state.numbers?.[0] ?? doc.settings.mlineWidth ?? 20;
+      const w = state.numbers?.[0] ?? doc.settings.mlineWidth ?? createDefaultSettings(doc.settings.units).mlineWidth;
       return {
         nextState: {
           ...state,
@@ -9865,17 +9945,17 @@ function handleCommandInputInner(
         ...base(),
         type: 'mline',
         points: state.points,
-        width: state.numbers?.[0] ?? doc.settings.mlineWidth ?? 20,
+        width: state.numbers?.[0] ?? doc.settings.mlineWidth ?? createDefaultSettings(doc.settings.units).mlineWidth,
         justification: mlineJustification(state.mode, doc),
         closed: upper === 'C' && state.points.length >= 3,
         caps: true,
       };
-      return { nextState: null, docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }), pushUndo: true, logs: ['MLINE created.'] };
+      return { nextState: null, docPatch: (d) => appendWall(d, ent), pushUndo: true, logs: ['MLINE created.'] };
     }
     if (upper === 'U' && state.points.length > 0) {
       const pts = state.points.slice(0, -1);
       const just = mlineJustification(state.mode, doc);
-      const w = state.numbers?.[0] ?? doc.settings.mlineWidth ?? 20;
+      const w = state.numbers?.[0] ?? doc.settings.mlineWidth ?? createDefaultSettings(doc.settings.units).mlineWidth;
       return {
         nextState: {
           ...state,
@@ -10067,6 +10147,14 @@ function handleCommandInputInner(
       };
     }
     if (state.mode === 'WAIT_PAT') {
+      const builtIn = resolveBuiltInHatchPattern(trimmed);
+      if (builtIn) {
+        return {
+          nextState: { ...state, mode: undefined, pendingText: undefined, prompt: `HATCH (Pattern=${builtIn}) Pick internal point:` },
+          docPatch: (d) => ({ ...d, settings: { ...d.settings, hatchPattern: builtIn } }),
+          logs: [`HATCH: Active pattern set to "${builtIn}".`],
+        };
+      }
       return {
         nextState: { ...state, mode: undefined, pendingText: trimmed, prompt: `HATCH (Pattern=${trimmed}) Pick internal point:` },
         logs: [`HATCH: Active custom .PAT pattern set to "${trimmed}".`],
@@ -11111,7 +11199,7 @@ export function computeCommandPreview(
           ...base(),
           type: 'mline',
           points: [...state.points, cursor],
-          width: state.numbers?.[0] ?? doc.settings.mlineWidth ?? 20,
+          width: state.numbers?.[0] ?? doc.settings.mlineWidth ?? createDefaultSettings(doc.settings.units).mlineWidth,
           justification: mlineJustification(state.mode, doc),
           closed: false,
           caps: true,
@@ -11220,7 +11308,7 @@ export function computeCommandPreview(
         // The ghost shows the values the next copy gets (the last ones typed), not the block's defaults.
         const blockDef = doc.blocks[blockName] ?? state.pendingBlockDef;
         const attributes = state.blockValues && blockDef ? newCopyValues(blockDef, state.blockValues.values) : undefined;
-        entities.push({
+        const ghost: InsertEntity = {
           ...base(),
           type: 'insert',
           blockName,
@@ -11229,7 +11317,8 @@ export function computeCommandPreview(
           scaleY: sy,
           rotation: rotDeg * DEG2RAD + ucsRotation(doc.ucs),
           ...(attributes ? { attributes } : {}),
-        });
+        };
+        entities.push(state.fromSymbolLibrary && blockDef ? openingPlacement(doc,ghost,blockDef)?.ins ?? ghost : ghost);
       }
       break;
     }

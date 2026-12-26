@@ -1,3 +1,5 @@
+import { finishWallSegments, jointOutlines } from './wallJoints';
+import { remapFilletMemoryIds } from './filletMemory';
 import {
   angleBetweenPoints,
   arcEndpoints,
@@ -136,7 +138,7 @@ import { withDimDecimalSeparator, type DimDecimalSeparator } from './dimDecimalS
 import { getLayer, getLayerExactMap, isEntityLocked, isEntityVisible, layerColorAci, resolveEntityLinetype } from './colors';
 import { layoutToleranceCell, parseToleranceCellTokens } from './gdtFrameText';
 import { xrefChildDoc } from './xrefLayers';
-import { setBlockLinetypeScale } from './linetypeScale';
+import { blockInsertionScale, setBlockLinetypeScale } from './linetypeScale';
 import { entityLinetypeName } from './linetypePatterns';
 import { parseRichMText } from './richMtext';
 import {
@@ -380,12 +382,15 @@ export function effectiveTextHeight(
   inPaperSpace = false,
 ): number {
   if (inPaperSpace || !entity.annotative) return entity.height;
-  const factor = doc.settings.annotativeScale ?? 1;
+  const anno = doc.settings.annotativeScale;
+  const factor = anno !== undefined && Number.isFinite(anno) && anno > 0
+    ? anno
+    : (doc.dimStyle?.scale !== undefined && Number.isFinite(doc.dimStyle.scale) && doc.dimStyle.scale > 0 ? doc.dimStyle.scale : 1);
   return Number.isFinite(factor) && factor > 0 ? entity.height * factor : entity.height;
 }
 
 /**
- * Effective frame width of an `mtext` entity in drawing units: multiplied by `doc.settings.annotativeScale`
+ * Effective frame width of an `mtext` entity in drawing units: multiplied by the active annotation scale
  * when `entity.annotative` is true in model space, and kept raw (`entity.width`) in paper space.
  */
 export function effectiveMTextWidth(
@@ -394,7 +399,10 @@ export function effectiveMTextWidth(
   inPaperSpace = false,
 ): number {
   if (inPaperSpace || !entity.annotative) return entity.width;
-  const factor = doc.settings.annotativeScale ?? 1;
+  const anno = doc.settings.annotativeScale;
+  const factor = anno !== undefined && Number.isFinite(anno) && anno > 0
+    ? anno
+    : (doc.dimStyle?.scale !== undefined && Number.isFinite(doc.dimStyle.scale) && doc.dimStyle.scale > 0 ? doc.dimStyle.scale : 1);
   return Number.isFinite(factor) && factor > 0 ? entity.width * factor : entity.width;
 }
 
@@ -1158,13 +1166,13 @@ export function clipEntitiesToPolygon(
       }
       case 'mline': {
         const { left, right } = computeMLineOutlines(e.points, e.width, e.justification, e.closed);
-        if (e.openings?.length) {
-          for (const segment of computeMLineOutlineSegments(e)) pushClippedPath(e, segment, false);
+        if (e.joints?.length || e.openings?.length) {
+          for (const segment of wallSegments(e, doc)) pushClippedPath(e, segment, false);
         } else {
           pushClippedPath(e, left, e.closed);
           pushClippedPath(e, right, e.closed);
         }
-        if (!e.closed && e.caps && left.length >= 2 && right.length >= 2) {
+        if (!e.joints?.length && !e.openings?.length && !e.closed && e.caps && left.length >= 2 && right.length >= 2) {
           pushClippedPath(e, [left[0], right[0]], false);
           pushClippedPath(e, [left[left.length - 1], right[right.length - 1]], false);
         }
@@ -1615,10 +1623,16 @@ export function resolveBlockAttributeTexts(
  * FR-042: Geometrically split MLINE wall outlines around any smart openings (doors/windows)
  * and generate square jambs. Shared by rendering and export.
  */
+export function wallSegments(wall: MLineEntity, doc?: CadDocument): Array<[Point2D, Point2D]> {
+  const joints = jointOutlines(wall, doc);
+  return finishWallSegments(computeMLineOutlineSegments(wall, joints.outlines), joints);
+}
+
 export function computeMLineOutlineSegments(
   entity: Pick<MLineEntity, 'points' | 'width' | 'justification' | 'closed' | 'openings'>,
+  outlines = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed),
 ): Array<[Point2D, Point2D]> {
-  const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
+  const { left, right } = outlines;
   const segCount = entity.closed ? entity.points.length : entity.points.length - 1;
   if (segCount <= 0) return [];
   const openings = entity.openings ?? [];
@@ -2140,6 +2154,15 @@ function resolveInsertLevel(
       continue;
     }
     const placed = placeBlockChild(child, ins, m, effParentLayer, nextAncestors, doc);
+    if (child.type === 'dimension' && placed.type === 'dimension') {
+      // A reference uses its definition's measurement, even when its IDs coincide with sheet IDs.
+      placed.blockPaperSpace = child.blockPaperSpace ?? false;
+      // Uniform scaling is undone by the existing insertion scale. Under a stretch or shear
+      // lengths depend on direction, so retain the original value on this resolved copy only.
+      if (!conformal && (resolveDimStyle(child, doc).linearFactor ?? 1) < 0) {
+        stretchedMeasurements.set(placed, computeDimensionGeometry(child, doc, false, placed.blockPaperSpace).value);
+      }
+    }
     setBlockLinetypeScale(placed, linetypeBlockScale);
     out.push(placed);
   }
@@ -2496,6 +2519,56 @@ function formatDimensionTolerances(
     withDimDecimalSeparator(preservesTolerance(value, digits) ? value.toFixed(digits) : value.toExponential(), sep));
 }
 
+/**
+ * Normalize a decoded DXF/DWG `DIMPOST` string onto a `DimStyle` (or header patch):
+ * plain `"<> <suffix>"` becomes `unitSuffix`; prefixes, bare suffixes and multi-space forms stay verbatim in `dimPost`.
+ */
+export function applyParsedDimPost(target: Partial<DimStyle>, decodedRaw: string, clearOpposite = false): void {
+  const trimmed = decodedRaw.trim();
+  if (!trimmed || trimmed === '.') return;
+  if (/^<> \S(?:.*\S)?$/.test(decodedRaw)) {
+    target.unitSuffix = decodedRaw.slice(3);
+    if (clearOpposite) target.dimPost = undefined;
+    else delete target.dimPost;
+  } else {
+    target.dimPost = decodedRaw;
+    target.unitSuffix = '';
+  }
+}
+
+/**
+ * Normalize a decoded DXF/DWG `DIMAPOST` string onto a `DimStyle` (or header patch):
+ * - `"[]"` forms (including prefix + suffix like `"ALT [] in"`) stay verbatim in `altPost`.
+ * - Legacy Desk2D beta.30–beta.38 `"<> <spaces><suffix>"` forms (written when `altSuffix` had or lacked a leading space)
+ *   are cleaned to `altSuffix` so they show `[4.000 in]` without stray `<>`.
+ * - Single-space suffix `" <suffix>"` becomes `altSuffix`; all other forms (bare suffix, multi-space suffix) stay in `altPost`.
+ */
+export function applyParsedDimAltPost(target: Partial<DimStyle>, decodedRaw: string, clearOpposite = false): void {
+  const trimmed = decodedRaw.trim();
+  if (!trimmed || trimmed === '.') return;
+  if (!decodedRaw.includes('[]') && /^<>\s+\S/.test(decodedRaw)) {
+    target.altSuffix = decodedRaw.slice(2).trim();
+    if (clearOpposite) target.altPost = undefined;
+    else delete target.altPost;
+  } else if (!decodedRaw.includes('[]') && /^ \S(?:.*\S)?$/.test(decodedRaw)) {
+    target.altSuffix = decodedRaw.slice(1);
+    if (clearOpposite) target.altPost = undefined;
+    else delete target.altPost;
+  } else {
+    target.altPost = decodedRaw;
+    if (clearOpposite) target.altSuffix = undefined;
+    else delete target.altSuffix;
+  }
+}
+
+/** Clean a legacy Desk2D `"<>  in"` `DIMAPOST` per-dimension override to `" in"`, leaving valid `[]` / AutoCAD forms untouched. */
+export function normalizeLegacyAltPostOverride(decodedRaw: string): string {
+  if (!decodedRaw.includes('[]') && /^<>\s+\S/.test(decodedRaw)) {
+    return ` ${decodedRaw.slice(2).trim()}`;
+  }
+  return decodedRaw;
+}
+
 function splitDimPost(dimPost: string): { prefix: string; suffix: string } {
   if (!dimPost) return { prefix: '', suffix: '' };
   const idx = dimPost.indexOf('<>');
@@ -2517,6 +2590,7 @@ function formatDeviationPair(
   return `${upSign}${u}${unitTag}/${loSign}${l}${unitTag}`;
 }
 
+const stretchedMeasurements = new WeakMap<DimensionEntity, number>();
 const paperDimCache = new WeakMap<readonly CadEntity[], { refs: Set<CadEntity>; ids: Set<string> }>();
 const modelDimRefCache = new WeakMap<readonly CadEntity[], Set<CadEntity>>();
 
@@ -2524,7 +2598,8 @@ const modelDimRefCache = new WeakMap<readonly CadEntity[], Set<CadEntity>>();
  * True when `dim` belongs to a layout's `paperEntities` (paper space) rather than model space.
  * Cached per entity array so hot render/hit-test loops stay O(1) with zero allocations.
  */
-function isPaperSpaceDimension(dim: DimensionEntity, doc: CadDocument): boolean {
+export function isPaperSpaceDimension(dim: DimensionEntity, doc: CadDocument): boolean {
+  if (dim.blockPaperSpace !== undefined) return dim.blockPaperSpace;
   const layouts = doc.layouts;
   if (!layouts?.length) return false;
   let idCandidate = false;
@@ -2570,7 +2645,29 @@ export function effectiveLinearFactor(linearFactor: number | undefined, inPaperS
   return linearFactor;
 }
 
-function formatDimMeasurement(val: number, ds: CadDocument['dimStyle'], prefix = '', inPaperSpace = false): string {
+// A shared block has one set of dimension graphics for all its references. The stored actual
+// measurement (DXF 42 / DWG act_measurement) distinguishes a paper-derived dimension from
+// a model one. Never infer paper space from an INSERT, a text override or a stale measurement.
+export function restoreBlockDimensionSpace(dim: DimensionEntity, doc: CadDocument, stored: number): void {
+  if (!(stored > 0) || !Number.isFinite(stored) || dim.dimType === 'angular') return;
+  const factor = resolveDimStyle(dim, doc).linearFactor;
+  if (factor == null || factor >= 0) return;
+  const raw = computeDimensionGeometry(dim, doc, false, false).value;
+  const paper = raw * effectiveLinearFactor(factor, true);
+  const tolerance = 1e-8 * Math.max(stored, raw, paper);
+  if (Math.abs(stored - paper) <= tolerance && Math.abs(stored - raw) > tolerance) dim.blockPaperSpace = true;
+}
+
+export function blockDimensionMeasurement(dim: DimensionEntity, doc: CadDocument, raw: number): number {
+  if (!dim.blockPaperSpace || dim.dimType === 'angular') return raw;
+  const factor = resolveDimStyle(dim, doc).linearFactor;
+  return factor != null && factor < 0 ? raw * effectiveLinearFactor(factor, true) : raw;
+}
+
+function formatDimMeasurement(val: number, ds: DimStyle, dim: DimensionEntity, prefix: string, inPaperSpace: boolean): string {
+  if ((ds.linearFactor ?? 1) < 0 && dim.blockPaperSpace !== undefined) {
+    val = stretchedMeasurements.get(dim) ?? val / blockInsertionScale(dim);
+  }
   const prec = ds.precision;
   const lfac = effectiveLinearFactor(ds.linearFactor, inPaperSpace);
   let scaled = val * lfac;
@@ -2618,8 +2715,10 @@ function formatDimMeasurement(val: number, ds: CadDocument['dimStyle'], prefix =
     const altNum = withDimDecimalSeparator((scaled * factor).toFixed(altPrec), ds.decimalSeparator);
     let altBody: string;
     if (ds.altPost !== undefined) {
+      const idx = ds.altPost.indexOf('[]');
       if (!ds.altPost) altBody = altNum;
-      else if (ds.altPost.includes('[]')) altBody = ds.altPost.replace('[]', altNum);
+      else if (idx >= 0) altBody = `${ds.altPost.slice(0, idx)}${altNum}${ds.altPost.slice(idx + 2)}`;
+      else if (/^<>\s+\S/.test(ds.altPost)) altBody = `${altNum} ${ds.altPost.slice(2).trim()}`;
       else altBody = `${altNum}${ds.altPost}`;
     } else {
       const altSuffix = ds.altSuffix ? ` ${ds.altSuffix}` : '';
@@ -2641,12 +2740,12 @@ function applyAngZeroSuppression(s: string, prec: number, azin: number): string 
   return out;
 }
 
-function formatSingleAngleValue(deg: number, ds: DimStyle, prec: number): string {
+function formatDisplayedAngleValue(displayVal: number, ds: DimStyle, prec: number): string {
   const aunit = ds.angularUnitFormat ?? 0;
   const azin = ds.angularZeroSuppression ?? 0;
   if (aunit === 1) {
-    const sign = deg < 0 ? '-' : '';
-    const absDeg = Math.abs(deg);
+    const sign = displayVal < 0 ? '-' : '';
+    const absDeg = Math.abs(displayVal);
     if (prec <= 0) return `${sign}${Math.round(absDeg + 1e-7)}°`;
     if (prec <= 2) {
       const totalMin = Math.round(absDeg * 60 + 1e-6);
@@ -2673,15 +2772,8 @@ function formatSingleAngleValue(deg: number, ds: DimStyle, prec: number): string
     const secStr = applyAngZeroSuppression(sec.toFixed(secDec), secDec, azin & 2);
     return `${sign}${d}°${m}'${secStr}"`;
   }
-  if (aunit === 2) {
-    const g = deg * (10 / 9);
-    return `${withDimDecimalSeparator(applyAngZeroSuppression(g.toFixed(prec), prec, azin), ds.decimalSeparator)}g`;
-  }
-  if (aunit === 3) {
-    const r = deg / RAD2DEG;
-    return `${withDimDecimalSeparator(applyAngZeroSuppression(r.toFixed(prec), prec, azin), ds.decimalSeparator)}r`;
-  }
-  return `${withDimDecimalSeparator(applyAngZeroSuppression(deg.toFixed(prec), prec, azin), ds.decimalSeparator)}°`;
+  const unitTag = aunit === 2 ? 'g' : aunit === 3 ? 'r' : '°';
+  return `${withDimDecimalSeparator(applyAngZeroSuppression(displayVal.toFixed(prec), prec, azin), ds.decimalSeparator)}${unitTag}`;
 }
 
 function formatAngularMeasurement(deg: number, ds: DimStyle): string {
@@ -2692,22 +2784,20 @@ function formatAngularMeasurement(deg: number, ds: DimStyle): string {
       : ds.angularPrecision < 0
         ? Math.max(0, Math.min(8, ds.precision))
         : Math.max(0, Math.min(8, Math.round(ds.angularPrecision)));
-  let main = formatSingleAngleValue(deg, ds, adec);
+  // Facit (AutoCAD LT 2027): angular DIMTP/DIMTM are in the displayed angular unit (degrees for deg/DMS, gon for gon,
+  // radians for rad) and all three tolerance modes use DIMADEC and DIMAZIN (never DIMTDEC or DIMTZIN).
+  const displayVal = aunit === 2 ? deg * (10 / 9) : aunit === 3 ? deg / RAD2DEG : deg;
+  let main = formatDisplayedAngleValue(displayVal, ds, adec);
   const rawUp = ds.toleranceUpper ?? 0;
   const rawLo = ds.toleranceLower ?? 0;
-  const tdec = ds.tolerancePrecision !== undefined ? Math.max(0, Math.min(8, Math.round(ds.tolerancePrecision))) : adec;
-  const unitTag = aunit === 2 ? 'g' : aunit === 3 ? 'r' : '°';
   if (ds.toleranceMode === 'symmetrical' && ds.toleranceUpper != null) {
-    if (aunit === 1) {
-      main += ` ±${formatSingleAngleValue(Math.abs(rawUp), ds, tdec)}`;
-    } else {
-      const [bound] = formatDimensionTolerances(adec, [Math.abs(rawUp)], ds.decimalSeparator, ds.tolerancePrecision);
-      main += ` ±${bound}${unitTag}`;
-    }
+    main += ` ±${formatDisplayedAngleValue(Math.abs(rawUp), ds, adec)}`;
   } else if (ds.toleranceMode === 'deviation' && (ds.toleranceUpper != null || ds.toleranceLower != null)) {
-    main += ` ${formatDeviationPair(rawUp, rawLo, adec, ds.decimalSeparator, ds.tolerancePrecision, unitTag)}`;
+    const upSign = rawUp > 1e-12 ? '+' : rawUp < -1e-12 ? '-' : '';
+    const loSign = rawLo > 1e-12 ? '-' : rawLo < -1e-12 ? '+' : '';
+    main += ` ${upSign}${formatDisplayedAngleValue(Math.abs(rawUp), ds, adec)}/${loSign}${formatDisplayedAngleValue(Math.abs(rawLo), ds, adec)}`;
   } else if (ds.toleranceMode === 'limits' && (ds.toleranceUpper != null || ds.toleranceLower != null)) {
-    main = `${formatSingleAngleValue(deg + rawUp, ds, tdec)}/${formatSingleAngleValue(deg - rawLo, ds, tdec)}`;
+    main = `${formatDisplayedAngleValue(displayVal + rawUp, ds, adec)}/${formatDisplayedAngleValue(displayVal - rawLo, ds, adec)}`;
   }
   if (ds.dimPost !== undefined) {
     const post = splitDimPost(ds.dimPost);
@@ -2866,7 +2956,8 @@ export function computeDimensionGeometry(
   inPaperSpace?: boolean,
 ): ComputedDimension {
   const ds = resolveDimStyle(dim, doc);
-  const isPaper = inPaperSpace ?? isPaperSpaceDimension(dim, doc);
+  const negative = (ds.linearFactor ?? 1) < 0;
+  const isPaper = negative && (inPaperSpace ?? isPaperSpaceDimension(dim, doc));
   const sc = dim.dimScale ?? ds.scale ?? 1;
   const extOff = ds.extOffset * sc;
   const extExt = ds.extExtend * sc;
@@ -2916,7 +3007,7 @@ export function computeDimensionGeometry(
     const ext2Start = dist2 > extOff ? { x: dim.p2.x + dirExt2.x * extOff, y: dim.p2.y + dirExt2.y * extOff } : dim.p2;
     const ext2End = { x: dEnd.x + dirExt2.x * extExt, y: dEnd.y + dirExt2.y * extExt };
 
-    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, '', isPaper));
+    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, dim, '', isPaper));
     const layout = straightDimensionLayout(dim, ds, sc, dStart, dEnd, textAngle, label);
 
     return {
@@ -2943,7 +3034,7 @@ export function computeDimensionGeometry(
     const rim2 = polarPoint(dim.p1, r, ang + Math.PI);
     const val = dim.dimType === 'diameter' ? r * 2 : r;
     const prefix = dim.dimType === 'diameter' ? 'Ø' : 'R';
-    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, prefix, isPaper));
+    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, dim, prefix, isPaper));
     const dStart = dim.dimType === 'diameter' ? rim2 : dim.dimType === 'jogged' && dim.jogPoint ? dim.jogPoint : dim.p1;
     const dEnd = rim1;
     // The label sits above textPos. A downward leader must stop above the
@@ -3033,7 +3124,7 @@ export function computeDimensionGeometry(
     const len = r * sweep;
     const dimR = Math.max(r + extOff, dist(dim.p1, dim.textPos));
     const midA = a1 + sweep * 0.5;
-    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(len, ds, '⌒', isPaper));
+    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(len, ds, dim, '⌒', isPaper));
     const moved = movedArcDimensionText(dim, ds, sc, label, polarPoint(dim.p1, dimR, midA), 0.65);
     return {
       value: len,
@@ -3054,7 +3145,7 @@ export function computeDimensionGeometry(
   // Ordinate: distance from the dimension's own origin along its UCS axes (explicit `ordinateAxis` = DXF group 70 bit 64).
   // Received DXF/DWG ordinates (`ordinatePlain`) show the bare value as in AutoCAD; new Desk2D ordinates keep `X=`/`Y=`.
   const { isY, value: val } = ordinateMeasurement(dim);
-  const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, dim.ordinatePlain ? '' : isY ? 'Y=' : 'X=', isPaper));
+  const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, dim, dim.ordinatePlain ? '' : isY ? 'Y=' : 'X=', isPaper));
   return {
     value: val,
     label,
@@ -4369,6 +4460,9 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       ]);
     }
     case 'mline': {
+      if (entity.joints?.length || entity.openings?.length) {
+        return bboxFromPoints([...entity.points, ...wallSegments(entity,doc).flat()]);
+      }
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
       return bboxFromPoints([...entity.points, ...left, ...right]);
     }
@@ -4697,6 +4791,11 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
       return Math.hypot(p.x - cx, p.y - cy);
     }
     case 'mline': {
+      if (entity.joints?.length || entity.openings?.length) {
+        let nearest = Infinity;
+        for (const [a,b] of wallSegments(entity,doc)) nearest = Math.min(nearest,distPointToSegment(p,a,b));
+        return nearest;
+      }
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
       let best = Infinity;
       for (const arr of [left, right]) {
@@ -5433,6 +5532,9 @@ export function entityMatchesBox(
     case 'wipeout':
       return loopsIntersectRect([entity.points], box);
     case 'mline': {
+      if (entity.joints?.length || entity.openings?.length) {
+        return wallSegments(entity,doc).some(([a,b]) => segmentIntersectsRect(a,b,box.minX,box.minY,box.maxX,box.maxY));
+      }
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
       for (const arr of [left, right]) {
         const count = entity.closed ? arr.length : arr.length - 1;
@@ -5641,6 +5743,9 @@ export function entityToPrimitives(entity: CadEntity, doc: CadDocument, depth = 
       return out;
     }
     case 'mline': {
+      if (entity.joints?.length || entity.openings?.length) {
+        return wallSegments(entity,doc).map(([p1,p2]) => ({ kind: 'segment', p1, p2 }));
+      }
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
       const out: CurvePrimitive[] = [];
       for (const arr of [left, right]) {
@@ -7678,12 +7783,19 @@ export function explodeInsertOneLevel(ins: InsertEntity, doc: CadDocument): Expl
     }
     flush();
   }
+  const idMap = new Map<string, string>();
+  const ambiguous = new Set<string>();
   entities = entities.map((c) => {
     if (kept.has(c)) return c;
-    const next = { ...c, id: createId() } as CadEntity;
+    const newId = createId();
+    if (idMap.has(c.id)) ambiguous.add(c.id);
+    else idMap.set(c.id, newId);
+    const next = { ...c, id: newId } as CadEntity;
+    if (next.type === 'dimension') delete next.blockPaperSpace;
     if ('dxfHandle' in next) delete (next as { dxfHandle?: string }).dxfHandle;
     return next;
   });
+  entities = entities.map((e) => (kept.has(e) ? e : remapFilletMemoryIds(e, idMap, ambiguous)));
   return { entities, keptBlocks: kept.size, skewedBlocks, clippedBlocks };
 }
 
@@ -7722,12 +7834,22 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
       children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
     }
     const paths = options?.blockPaths;
-    return children.map((c) => {
-      const next = { ...c, id: createId() } as CadEntity;
+    const idMap = new Map<string, string>();
+    const ambiguous = new Set<string>();
+    const mapped = children.map((c) => {
+      const newId = createId();
+      if (idMap.has(c.id)) ambiguous.add(c.id);
+      else idMap.set(c.id, newId);
+      const next = { ...c, id: newId } as CadEntity;
+      if (next.type === 'dimension') delete next.blockPaperSpace;
       if ('dxfHandle' in next) delete (next as { dxfHandle?: string }).dxfHandle;
-      const path = paths?.get(c);
-      if (path) paths!.set(next, path);
-      return next;
+      return { orig: c, next };
+    });
+    return mapped.map(({ orig, next }) => {
+      const finalEnt = remapFilletMemoryIds(next, idMap, ambiguous);
+      const path = paths?.get(orig);
+      if (path) paths!.set(finalEnt, path);
+      return finalEnt;
     });
   }
 
@@ -7873,8 +7995,8 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
   if (entity.type === 'mline') {
     const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
     const out: CadEntity[] = [];
-    if (entity.openings?.length) {
-      for (const [p1, p2] of computeMLineOutlineSegments(entity)) {
+    if (entity.joints?.length || entity.openings?.length) {
+      for (const [p1, p2] of wallSegments(entity, doc)) {
         out.push({ ...style, id: createId(), type: 'line', p1, p2 });
       }
     } else {
@@ -7885,7 +8007,7 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
         }
       }
     }
-    if (!entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
+    if (!entity.joints?.length && !entity.openings?.length && !entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
       out.push({ ...style, id: createId(), type: 'line', p1: left[0], p2: right[0] });
       out.push({ ...style, id: createId(), type: 'line', p1: left[left.length - 1], p2: right[right.length - 1] });
     }

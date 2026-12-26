@@ -268,6 +268,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
         : tUi('update.dialog.errorCheckTitle', uiLang);
 
   const localizedErrorMessage = (() => {
+    if (updateState.errorCode === 'installation-type-unavailable') return tUi('update.dialog.errorInstallationType', uiLang);
     if (updateState.errorCode === 'offline') return tUi('update.dialog.errorOffline', uiLang);
     if (updateState.errorCode === 'busy') return tUi('update.dialog.errorBusy', uiLang);
     if (updateState.errorCode === 'sw-not-ready') return tUi('update.dialog.errorSwNotReady', uiLang);

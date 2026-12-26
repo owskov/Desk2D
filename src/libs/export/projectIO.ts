@@ -1,4 +1,5 @@
 import {
+  applyParsedDimAltPost,
   CadDocument,
   createBlankDocument,
   createDefaultLayers,
@@ -8,8 +9,10 @@ import {
   CUSTOM_PROPERTY_MAX_COUNT,
   CUSTOM_PROPERTY_MAX_KEY_LEN,
   CUSTOM_PROPERTY_MAX_VALUE_LEN,
+  type DimStyle,
   MAX_CAMERA_ZOOM,
   MIN_CAMERA_ZOOM,
+  normalizeLegacyAltPostOverride,
   ordinateMeasurement,
   sanitizeCustomProperties,
   sanitizeRegionCurves,
@@ -689,6 +692,9 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         isFiniteNum(e.width) &&
         typeof e.closed === 'boolean' &&
         typeof e.caps === 'boolean' &&
+        (e.joints === undefined || (Array.isArray(e.joints) && e.joints.every((j: unknown) =>
+          isPlainObject(j) && typeof j.branch === 'string' && typeof j.host === 'string' &&
+          (j.end === 0 || j.end === 1) && isFiniteNum(j.segment) && Number.isInteger(j.segment) && j.segment >= 0))) &&
         (e.openings === undefined ||
           (Array.isArray(e.openings) &&
             e.openings.every(
@@ -1363,12 +1369,32 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
   // Attribute keys of a repeated field saved by beta.38 or a development build after it (`TAG (n)`) get today's keys.
   // A layer reference saved in another letter case than its layer gets the layer's spelling (laymrg-retning-01).
   // Sanitize optional RegionEntity.curves helper metadata so empty/invalid/stale curves are stripped without losing regions.
+  const cleanLegacyDimStyleAltPost = (ds: DimStyle): DimStyle => {
+    if (!ds.altPost || ds.altPost.includes('[]') || !/^<>\s+\S/.test(ds.altPost)) return ds;
+    const next: DimStyle = { ...ds };
+    applyParsedDimAltPost(next, ds.altPost);
+    return next;
+  };
   const sanitizeEntityList = (list: CadDocument['entities']): CadDocument['entities'] => {
     let changed = false;
     const out = list.map((ent) => {
-      if (ent.type === 'dimension' && ent.dimType === 'ordinate' && ent.ordinateAxis === undefined) {
-        changed = true;
-        return { ...ent, ordinateAxis: ordinateMeasurement(ent).isY ? ('y' as const) : ('x' as const) };
+      if (ent.type === 'dimension') {
+        let nextDim = ent;
+        if (nextDim.dimType === 'ordinate' && nextDim.ordinateAxis === undefined) {
+          nextDim = { ...nextDim, ordinateAxis: ordinateMeasurement(nextDim).isY ? ('y' as const) : ('x' as const) };
+        }
+        const rawAltOv = nextDim.styleOverrides?.altPost;
+        if (rawAltOv) {
+          const cleanAltOv = normalizeLegacyAltPostOverride(rawAltOv);
+          if (cleanAltOv !== rawAltOv) {
+            nextDim = { ...nextDim, styleOverrides: { ...nextDim.styleOverrides, altPost: cleanAltOv } };
+          }
+        }
+        if (nextDim !== ent) {
+          changed = true;
+          return nextDim;
+        }
+        return ent;
       }
       if (ent.type === 'region' && 'curves' in ent && ent.curves !== undefined) {
         const clean = sanitizeRegionCurves(ent.curves, ent.loops);
@@ -1419,8 +1445,11 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
     currentLayer: typeof src.currentLayer === 'string' && src.currentLayer.trim() ? src.currentLayer : blank.currentLayer,
     layers: Array.isArray(src.layers) && src.layers.length > 0 ? (src.layers as CadDocument['layers']) : createDefaultLayers(),
     blocks: isPlainObject(src.blocks) ? (src.blocks as CadDocument['blocks']) : {},
-    dimStyle: { ...legacyDim, ...(rawDimStyle as Partial<CadDocument['dimStyle']>) },
-    dimStyles: Array.isArray(src.dimStyles) && src.dimStyles.length > 0 ? (src.dimStyles as CadDocument['dimStyles']) : [legacyDim],
+    dimStyle: cleanLegacyDimStyleAltPost({ ...legacyDim, ...(rawDimStyle as Partial<CadDocument['dimStyle']>) }),
+    dimStyles:
+      Array.isArray(src.dimStyles) && src.dimStyles.length > 0
+        ? (src.dimStyles as DimStyle[]).map(cleanLegacyDimStyleAltPost)
+        : [legacyDim],
     textStyles: Array.isArray(src.textStyles) && src.textStyles.length > 0 ? (src.textStyles as CadDocument['textStyles']) : blank.textStyles,
     currentTextStyle: typeof src.currentTextStyle === 'string' ? src.currentTextStyle : blank.currentTextStyle,
     layerStates: Array.isArray(src.layerStates) ? (src.layerStates as CadDocument['layerStates']) : [],
