@@ -548,7 +548,7 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
             {__tr("Rows:")}
             <select value={groupBy} onChange={(e) => setGroupBy(e.target.value as BomGroupBy)}>
               <option value="blockAndAttributes">{__tr("One row per block + attribute values (with Qty)")}</option>
-              <option value="block">{__tr("One row per block name (with Qty)")}</option>
+              <option value="block">{__tr("Group by variant (with Qty)")}</option>
               <option value="none">{__tr("One row per object")}</option>
             </select>
           </label>
@@ -566,6 +566,7 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
             <input type="checkbox" checked={includeHidden} onChange={(e) => setIncludeHidden(e.target.checked)} /> {__tr("Include objects on hidden layers")}
           </label>
         </div>
+        {groupBy === 'block' && bom.hasBlocks && <p className="prop-hint">{__tr("Within each block name, a field with a different non-empty value on every copy is listed together. Other differences create separate rows. The placed table follows block edits.")}</p>}
         {bom.hasBlocks && countNested && bom.nestedQty > 0 && (
           <p className="prop-hint" data-testid="bom-nested-note">
             {__tr("A block that holds other blocks has its own row, and each block inside it is counted once in its own row (column “Inside other blocks”). Nothing is counted twice.")}
@@ -624,7 +625,7 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
             </div>
           </div>
         )}
-        {bom.rows.length > BOM_TABLE_MAX_ROWS && (
+        {!bom.source && bom.rows.length > BOM_TABLE_MAX_ROWS && (
           <p className="warning-box" role="status">
             {__tr("The table placed on the drawing holds the first")} {BOM_TABLE_MAX_ROWS} {__tr("of")} {bom.rows.length} {__tr("rows. Download CSV for the complete list.")}
           </p>
@@ -651,7 +652,7 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
                     if (win && onZoomWindow) onZoomWindow(win[0], win[1]);
                   }}
                 >
-                  {chosenCols.map((c) => <td key={c.key}>{String(r.values[c.key] ?? '')}</td>)}
+                  {chosenCols.map((c) => <td key={c.key} style={bom.source ? { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } : undefined}>{String(r.values[c.key] ?? '')}</td>)}
                 </tr>
               ))}
             </tbody>
@@ -690,7 +691,7 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
           disabled={bom.rows.length === 0 || chosenCols.length === 0 || !(Number(tableHeight) > 0 && Number(tableHeight) <= 1e9)}
           onClick={() => {
             const tbl = bomToTable(bom, chosen, { ...doc, settings: { ...doc.settings, textHeight: Number(tableHeight) } }, { x: 0, y: 0 });
-            if (bom.rows.length > BOM_TABLE_MAX_ROWS) {
+            if (!bom.source && bom.rows.length > BOM_TABLE_MAX_ROWS) {
               onLog([`DATAEXTRACTION: The table holds the first ${BOM_TABLE_MAX_ROWS} of ${bom.rows.length} rows — the CSV has all of them.`]);
             }
             if (onStartPlaceTable) onStartPlaceTable(tbl, 'Parts list table');

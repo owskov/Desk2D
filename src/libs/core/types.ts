@@ -1006,6 +1006,15 @@ export interface TableEntity extends BaseEntity {
   mergedCells?: Array<{ row: number; col: number; rowSpan: number; colSpan: number }>;
   /** Optional raw formula expressions matching cells[r][c] */
   formulas?: Record<string, string>;
+  /** Source of a grouped parts list. Omitted on ordinary tables and static per-object reports. */
+  bomBinding?: {
+    ids?: string[];
+    blockNames?: string[];
+    includeHidden: boolean;
+    blocksOnly: boolean;
+    nested: boolean;
+    columns: string[];
+  };
   /** Optional bidirectional live worksheet binding (FR-022) */
   worksheetBinding?: {
     filterTypes?: EntityType[];

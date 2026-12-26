@@ -843,6 +843,8 @@ export function evaluateTableFormulas(
   table: TableEntity,
   options?: EvaluateTableFormulasOptions,
 ): TableEntity {
+  // Attribute text in generated reports is literal, even when it starts with '='.
+  if (table.bomBinding) return table;
   const cells = table.cells.map((row) => [...row]);
   const formulas: Record<string, string> = { ...(table.formulas ?? {}) };
 
