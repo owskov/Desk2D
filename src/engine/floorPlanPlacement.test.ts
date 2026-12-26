@@ -83,6 +83,44 @@ describe('Floor plan placement', () => {
     }
   });
 
+  it.each(['COPY', 'MIRROR'] as const)('%s keeps copied openings and wall joints independent of the source', command => {
+    const base = wall(createEmptyFloorPlanSheetMm(), p(0,0), p(6000,0));
+    const room = wall(base, p(1000,0), p(1000,3000));
+    const doc = handleCommandPoint(stamp(), p(4000,0), room, 2).docPatch!(room);
+    const ids = new Set(doc.entities.map(e => e.id));
+    const start = startCommand(command, doc, ids).nextState!;
+    const first = handleCommandPoint(start, p(0,0), doc, 2).nextState!;
+    const next = handleCommandPoint(first, p(0,8000), doc, 2);
+    const result = command === 'COPY' ? next : handleCommandInput(next.nextState!, 'N', doc, null, 2);
+    const after = healSmartWallOpenings(result.docPatch!(doc)).doc;
+    const [host, branch, door] = after.entities.slice(3);
+    if (host.type !== 'mline' || branch.type !== 'mline' || door.type !== 'insert') throw Error('Expected copied plan');
+    expect(host.openings?.[0]?.insertId).toBe(door.id);
+    expect(host.openings?.[0].id).not.toBe((doc.entities[0] as MLineEntity).openings?.[0].id);
+    expect(host.joints?.[0]).toMatchObject({ host: host.id, branch: branch.id });
+    expect(branch.joints).toEqual(host.joints);
+    expect(lines(after,3)).toHaveLength(lines(doc,0).length);
+    expect(lines(after,4)).toHaveLength(3);
+    expect(after.entities.slice(0,3)).toEqual(doc.entities);
+    const reopened = deserializeProject(serializeProject(after));
+    expect(lines(reopened, 3)).toEqual(lines(after, 3));
+    expect(lines(reopened, 4)).toEqual(lines(after, 4));
+  });
+
+  it('does not bind a copied wall to a door or partition left in the original plan', () => {
+    const base = wall(createEmptyFloorPlanSheetMm(), p(0,0), p(6000,0));
+    const room = wall(base, p(1000,0), p(1000,3000));
+    const doc = handleCommandPoint(stamp(), p(4000,0), room, 2).docPatch!(room);
+    const start = startCommand('COPY', doc, new Set([doc.entities[0].id])).nextState!;
+    const first = handleCommandPoint(start, p(0,0), doc, 2).nextState!;
+    const after = handleCommandPoint(first, p(0,8000), doc, 2).docPatch!(doc);
+    const copy = after.entities[3] as MLineEntity;
+    expect(copy.openings).toBeUndefined();
+    expect(copy.joints).toBeUndefined();
+    expect(lines(after,3)).toHaveLength(4);
+    expect(lines(after,0)).toEqual(lines(doc,0));
+  });
+
   it('can specify a 900 mm opening instead of the default 900 mm leaf', () => {
     const doc = wall(createEmptyFloorPlanSheetMm(), p(0,0), p(6000,0));
     const result = handleCommandPoint({ ...stamp(), numbers: [900/98,900/98,0] }, p(3000,0), doc, 2);
