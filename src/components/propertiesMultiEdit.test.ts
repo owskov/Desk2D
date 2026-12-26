@@ -3,6 +3,7 @@ import { createBlankDocument } from '@core/types';
 import type { CadDocument, CadEntity, CircleEntity, ParametricConstraint } from '@core/index';
 import { isEntityLocked } from '@core/index';
 import { applyMultiEdit, countReverted, numberRuleError, sharedKindOf, sharedValue, VARIES } from './propertiesMultiEdit';
+import { expectGrowth } from '../test-support/growth';
 
 const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1 } as const;
 const circle = (id: string, x: number, r: number, layer = '0'): CircleEntity => ({ ...base, layer, id, type: 'circle', center: { x, y: 0 }, radius: r });
@@ -116,15 +117,27 @@ describe('Properties with several objects selected', () => {
     expect(numberRuleError('positive', 0.5)).toBeNull();
   });
 
-  it('changes 5,000 circles quickly', () => {
-    const many = Array.from({ length: 5000 }, (_, i) => circle(`c${i}`, i * 10, 4));
-    const doc = docWith(many);
-    const ids = new Set(many.map((e) => e.id));
-    const t0 = performance.now();
-    expect(sharedValue(many, (e) => e.radius)).toBe(4);
-    const res = applyMultiEdit(doc, ids, setRadius(5), opts(doc));
-    const ms = performance.now() - t0;
-    expect(res.changed).toBe(5000);
-    expect(ms).toBeLessThan(200);
+  it('changes 5,000 circles quickly (linear scaling)', () => {
+    const make = (n: number) => {
+      const many = Array.from({ length: n }, (_, i) => circle(`c${i}`, i * 10, 4));
+      const doc = docWith(many);
+      const ids = new Set(many.map((e) => e.id));
+      return { many, doc, ids };
+    };
+    const small = make(1250);
+    const big = make(5000);
+    expectGrowth({
+      label: 'propertiesMultiEdit sharedValue + applyMultiEdit (1.25k -> 5k circles)',
+      sizes: [1250, 5000],
+      prepare: (n) => (n === 1250 ? small : big),
+      measure: ({ many, doc, ids }) => ({
+        shared: sharedValue(many, (e) => e.radius),
+        res: applyMultiEdit(doc, ids, setRadius(5), opts(doc)),
+      }),
+      check: ({ shared, res }, n) => {
+        expect(shared).toBe(4);
+        expect(res.changed).toBe(n);
+      },
+    });
   });
 });

@@ -5,6 +5,7 @@ import { fitIncomingTableNames, renameNamedObject, type IncomingTables, resolveT
 import { openReplacementsLine, emptyOpenReplacements, pasteNameCaseParts } from './openReplacements';
 import { addPastedTables } from './pasteTables';
 import { renderHistoryText, HistoryText, historyJoin, historyLine } from './historyMessage';
+import { expectGrowth } from '../../test-support/growth';
 
 /**
  * lag-navne-store-smaa-01 (facit F1–F4, F6, F7, F10, F15). Names that differ only in letter case ("Wall" and "WALL")
@@ -113,13 +114,24 @@ describe('layers whose names differ only in letter case', () => {
     expect(res.changes).toEqual([]);
   });
 
-  it('F15: checking 20 000 layers and blocks without twins takes well under the time of reading them', () => {
-    const doc = createBlankDocument('Big', 'mm');
-    doc.layers = Array.from({ length: 20000 }, (_, i) => layer(`Layer ${i}`));
-    for (let i = 0; i < 20000; i++) doc.blocks[`Block ${i}`] = { name: `Block ${i}`, basePoint: { x: 0, y: 0 }, entities: [] };
-    const t0 = performance.now();
-    expect(resolveTableNameCase(doc).doc).toBe(doc);
-    expect(performance.now() - t0).toBeLessThan(500);
+  it('F15: checking 20 000 layers and blocks without twins scales linearly', () => {
+    const make = (n: number) => {
+      const doc = createBlankDocument('Big', 'mm');
+      doc.layers = Array.from({ length: n }, (_, i) => layer(`Layer ${i}`));
+      for (let i = 0; i < n; i++) doc.blocks[`Block ${i}`] = { name: `Block ${i}`, basePoint: { x: 0, y: 0 }, entities: [] };
+      return doc;
+    };
+    const small = make(5000);
+    const big = make(20000);
+    expectGrowth({
+      label: 'resolveTableNameCase without twins (5k -> 20k layers+blocks)',
+      sizes: [5000, 20000],
+      prepare: (n) => (n === 5000 ? small : big),
+      measure: (doc) => ({ doc, res: resolveTableNameCase(doc) }),
+      check: ({ doc, res }) => {
+        expect(res.doc).toBe(doc);
+      },
+    });
   });
 });
 
