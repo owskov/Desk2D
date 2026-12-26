@@ -8363,8 +8363,13 @@ export const App: React.FC = () => {
           setActiveCommand(clearCommandPointModifier(activeCommandRef.current));
         }
       }
-      if (res.expectText || res.focusCli) {
-        setTimeout(() => cliInputRef.current?.focus({ preventScroll: true }), 0);
+      if ((res.expectText || res.focusCli) && !res.openDialog) {
+        cliInputRef.current?.focus({ preventScroll: true });
+        setTimeout(() => {
+          if (!document.querySelector('.modal-card')) {
+            cliInputRef.current?.focus({ preventScroll: true });
+          }
+        }, 0);
       }
       return { blockedByTrace };
     },
@@ -14461,7 +14466,11 @@ export const App: React.FC = () => {
               : {}),
             prompt: trBi("MTEXT: Click placement point on canvas (OSNAP active · Esc to cancel):", "MTEXT: Klik placeringspunkt på tegningen (OSNAP aktiv · Esc fortryd):", uiLang),
           });
-          setTimeout(() => cliInputRef.current?.focus({ preventScroll: true }), 0);
+          setTimeout(() => {
+            if (!document.querySelector('.modal-card')) {
+              cliInputRef.current?.focus({ preventScroll: true });
+            }
+          }, 0);
         }}
         plotMemory={plotMemoryHandle}
         onOpenPreExportCheck={(focusKey, fromPlot) => {

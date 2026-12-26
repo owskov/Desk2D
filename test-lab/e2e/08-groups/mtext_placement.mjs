@@ -152,6 +152,7 @@ export default {
             await key('Enter');
             await waitForModalTextarea('place-1-modal');
             assert((await page.locator('.modal-card textarea').inputValue()) === '', 'Fresh MTEXT must not retain cancelled draft');
+            assert(await textareaFocused(), 'MTEXT textarea must have focus immediately on open before typing');
             await page.keyboard.type('NOTE ONE\nLINE TWO');
             await page.locator('.modal-card button.btn-primary').click();
             await waitModalClosed('place-1-close');
