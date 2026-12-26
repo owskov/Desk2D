@@ -85,6 +85,11 @@ const hasVisibleGeometry = (entities: readonly CadEntity[]): boolean =>
 export interface BlockTally {
   /** All block copies inside one copy of `insert` drawn on `layer` (all levels, multiplied). */
   contentsOf(insert: InsertEntity, layer?: string): readonly NestedBlockCopy[];
+  /**
+   * Shared-count key for copies that are guaranteed to have the same nested block counts.
+   * Returns `null` when this copy must be counted individually (clipped, or dynamically deformed with clips inside).
+   */
+  groupKey(insert: InsertEntity, layer?: string): string | null;
   /** Blocks that contain themselves through other blocks (the loop is not followed). */
   readonly rings: ReadonlySet<string>;
 }
@@ -243,10 +248,16 @@ export function createBlockTally(doc: CadDocument, opts: BlockTallyOptions = {})
     return result;
   };
 
+  const groupKey = (insert: InsertEntity, layer = insert.layer): string | null => {
+    if (hasClip(insert) || (hasDynamicDeform(insert) && hasClipInTree(insert.blockName))) return null;
+    return `${insert.blockName}\u0000${layer}\u0000${insert.dynamicValues?.visibilityState ?? ''}`;
+  };
+
   return {
+    groupKey,
     contentsOf: (insert, layer = insert.layer) => {
       cutAt = Infinity;
-      if (hasClip(insert) || (hasDynamicDeform(insert) && hasClipInTree(insert.blockName))) {
+      if (groupKey(insert, layer) === null) {
         const acc = new Map<InsertEntity, Map<string, number>>();
         const add = (child: InsertEntity, onLayer: string, n: number) => {
           let byLayer = acc.get(child);
@@ -289,7 +300,6 @@ export function countBlocksWithNested(
   opts: BlockTallyOptions = {},
 ): { rows: Map<string, BlockCountRow>; rings: string[] } {
   const tally = createBlockTally(doc, opts);
-  const clipTreeCache = new Map<string, boolean>();
   const rows = new Map<string, BlockCountRow>();
   const row = (name: string): BlockCountRow => {
     let r = rows.get(name);
@@ -297,14 +307,12 @@ export function countBlocksWithNested(
     return r;
   };
   const groups = new Map<string, InsertEntity[]>();
-  let clippedIdx = 0;
+  let soloIdx = 0;
   for (const e of inserts) {
     const r = row(e.blockName);
     r.loose++;
     r.looseIds.push(e.id);
-    const key = hasClip(e) || (hasDynamicDeform(e) && blockTreeHasClip(doc, e.blockName, clipTreeCache))
-      ? `\u0001${clippedIdx++}`
-      : `${e.blockName}\u0000${e.layer}\u0000${e.dynamicValues?.visibilityState ?? ''}`;
+    const key = tally.groupKey(e) ?? `\u0001${soloIdx++}`;
     const list = groups.get(key);
     if (list) list.push(e); else groups.set(key, [e]);
   }
